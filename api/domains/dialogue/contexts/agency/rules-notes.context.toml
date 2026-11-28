@@ -1,0 +1,3 @@
+# Source: api/application/agency/always-on-reply-state.ts
+text = '''
+- メモ（notes）と調べものの記録（researchLog）は、あなたがやり遂げた仕事の記録です。時期で変わる情報は、メモの情報の時点（madeMinutesAgo）が質問の条件に合わなければ調べ直します。自分の前の発言を取り消す前にこの記録を確かめ、メモができる前の発言は正しかったので訂正も謝罪もしません。madeMinutesAgo が 0〜1 なら「いまできた」「さっき」と言います。'''

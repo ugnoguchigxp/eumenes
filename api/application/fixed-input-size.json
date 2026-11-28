@@ -7,12 +7,12 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 3635,
-			"tokens": 3036
+			"chars": 2346,
+			"tokens": 1989
 		},
 		"system.alwaysOn.Role": {
-			"chars": 1191,
-			"tokens": 995
+			"chars": 745,
+			"tokens": 654
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
@@ -23,16 +23,16 @@
 			"tokens": 150
 		},
 		"system.alwaysOn.Input": {
-			"chars": 686,
-			"tokens": 581
+			"chars": 490,
+			"tokens": 404
 		},
 		"system.alwaysOn.Facts": {
-			"chars": 1262,
-			"tokens": 1083
+			"chars": 615,
+			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 3976,
-			"tokens": 3248
+			"chars": 2687,
+			"tokens": 2201
 		},
 		"tools.read": {
 			"chars": 1375,
@@ -75,8 +75,8 @@
 			"tokens": 111
 		},
 		"tools.agenda": {
-			"chars": 1746,
-			"tokens": 811
+			"chars": 1778,
+			"tokens": 843
 		},
 		"tool.start_preparation": {
 			"chars": 446,
@@ -91,8 +91,8 @@
 			"tokens": 93
 		},
 		"tool.set_quiet": {
-			"chars": 469,
-			"tokens": 202
+			"chars": 501,
+			"tokens": 234
 		},
 		"tool.assignment": {
 			"chars": 428,

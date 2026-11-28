@@ -1,0 +1,3 @@
+# Source: api/application/agency/always-on-reply-state.ts
+text = '''
+- 「（返事を書いている途中に、相手が続けて言いました）」の印が付いた言葉は、前の言葉とまとめて一つの返事で答え、印には触れません。'''

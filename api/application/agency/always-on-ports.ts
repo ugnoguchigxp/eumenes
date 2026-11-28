@@ -28,6 +28,12 @@ import { getLogger } from "../../infrastructure/logger";
 import { currentInput, referencedInput } from "./input";
 import { logNoteDisplayFailure } from "./always-on-flow";
 import { agencyReplyParts } from "./system-context";
+import {
+	quietRule,
+	replyNotes,
+	replyRules,
+	replyStateData,
+} from "./always-on-reply-state";
 import { deliveryEmotionOf } from "./speech";
 import {
 	agendaInterval,
@@ -83,7 +89,7 @@ const AGENDA_TOOL_SPECS: Record<
 	},
 	[SET_QUIET]: {
 		description:
-			"自発の話しかけ・探索を休む。scope: speech=話しかけだけ / all=探索も。kind: soft=控えめな要望 / asked=はっきり頼まれた（どちらも minutes 不要）/ said=長さ・時刻の指定（minutes、0 で解除）/ leaving=離席・就寝（minutes に戻りの目安）。",
+			"自発の話しかけ・探索を休む。scope: speech=話しかけだけ / all=探索も。kind: soft=控えめな要望 / asked=はっきり頼まれた（どちらも minutes 不要）/ said=長さ・時刻の指定（minutes、0 で解除）/ leaving=離席・就寝（minutes に戻りの目安）。「その話は調べなくていい」は話題をやめるだけで、これは呼ばない。",
 	},
 };
 
@@ -123,6 +129,8 @@ function compactAgendaTool<
 const AGENCY_STATE_OPEN = "<あなたの今の状態";
 /** The section the state takes at the start of the user's last message. */
 const AGENCY_HEADING = "## Agency";
+/** The rules of this reply only, before the state they speak of. */
+const RULES_HEADING = "## Rules";
 const AGENCY_STATE_PATTERN =
 	/^(<あなたの今の状態[^>]*>)(.*)(<\/あなたの今の状態>)$/su;
 /** The conversation's read tool for the user's memory (the memory is read there, not carried in the state). */
@@ -132,14 +140,18 @@ const READ_MEMORY = "read_memory";
  * The state's data without what the reply's prompt holds elsewhere: the time is `## State`'s (`今:`), and the memory is
  * read with `read_memory` (the package writes both into its state whatever the host gives it).
  */
-function agencyStateData(content: string) {
+function agencyStateData(content: string, lastMessage: string) {
 	const parts = AGENCY_STATE_PATTERN.exec(content);
-	if (!parts) return content;
+	if (!parts) return `${AGENCY_HEADING}\n${content}`;
 	try {
-		const { now: _now, memory: _memory, ...data } = JSON.parse(parts[2]!);
-		return `${parts[1]}${asData(data)}${parts[3]}`;
+		const data = replyStateData(JSON.parse(parts[2]!));
+		const rules = replyRules(data, lastMessage);
+		return [
+			...(rules.length ? [`${RULES_HEADING}\n${rules.join("\n")}`] : []),
+			`${AGENCY_HEADING}\n${parts[1]}${asData(data)}${parts[3]}`,
+		].join("\n\n");
 	} catch {
-		return content;
+		return `${AGENCY_HEADING}\n${content}`;
 	}
 }
 
@@ -282,14 +294,17 @@ async function executeAgendaReply(
 	const state = agendaReplyMessages({
 		agent: asks ? c.agent : { ...c.agent, askForReply: () => null },
 		known: [],
-		notes: c.notes.map(noteRef),
+		notes: replyNotes(c.notes.map(noteRef), c.agent.view().said),
 		clock: null,
 		now: at,
 	}).find((m) => m.role === "user" && m.content.startsWith(AGENCY_STATE_OPEN));
 	const agencyState: AgentMessage | null = state
 		? {
 				role: "user",
-				content: `${AGENCY_HEADING}\n${agencyStateData(state.content)}`,
+				content: agencyStateData(
+					state.content,
+					args.messages.at(-1)?.content ?? "",
+				),
 			}
 		: null;
 	if (agencyState && args.traceInput)
@@ -446,7 +461,11 @@ async function executeAgendaReply(
 						at: now(),
 						save: input.save,
 					});
-				return own.call(call, signal);
+				const result = await own.call(call, signal);
+				// The rule of a quiet time comes with the result of setting one.
+				return call.name === SET_QUIET
+					? { ...result, content: `${result.content}\n${quietRule()}` }
+					: result;
 			},
 		};
 		const goalWork = goals ? deps.agendaGoals?.reply?.(c.id, goals) : undefined;

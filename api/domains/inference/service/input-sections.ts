@@ -39,6 +39,7 @@ const HEADINGS: ReadonlyMap<string, string> = new Map(
 		"Memory",
 		"Summary",
 		"Earlier",
+		"Rules",
 		"Agency",
 		"State",
 		"User",
@@ -127,6 +128,9 @@ const STATE_FIELDS: readonly (readonly [prefix: string, label: string])[] = [
 	["受領した生成画像:", "media"],
 	["あなた自身の関心・問い", "interests"],
 ];
+/** A key of the product's own JSON as a label; anything else (a name someone wrote) is named by a fixed word. */
+const safeKey = (key: string) =>
+	/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(key) ? key : "other";
 const AGENCY_STATE = /^<あなたの今の状態[^>]*>(.*)<\/あなたの今の状態>$/su;
 
 /**
@@ -135,7 +139,11 @@ const AGENCY_STATE = /^<あなたの今の状態[^>]*>(.*)<\/あなたの今の�
  * `Agency.notes`, a key of the state's own JSON), estimated tokens and a short hash; never text. Empty when the last
  * message has none of the product's headings.
  */
-export function tailSections(messages: Messages): InputSection[] {
+export function tailSections(
+	messages: Messages,
+	/** The input is a background call's (the host's own data): a last message that is one JSON object is told by its keys. */
+	hostData = false,
+): InputSection[] {
 	const last = messages.at(-1);
 	if (!last || last.role !== "user") return [];
 	const parts: InputSection[] = [];
@@ -179,10 +187,7 @@ export function tailSections(messages: Messages): InputSection[] {
 			if (state && typeof state === "object" && !Array.isArray(state))
 				for (const [key, value] of Object.entries(state))
 					// A key of the package's own state, never a name a user wrote.
-					add(
-						`Agency.${/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(key) ? key : "other"}`,
-						JSON.stringify(value),
-					);
+					add(`Agency.${safeKey(key)}`, JSON.stringify(value));
 			else add("Agency", text);
 		} else add(heading, body.join("\n"));
 		body = [];
@@ -195,6 +200,18 @@ export function tailSections(messages: Messages): InputSection[] {
 		} else if (heading !== null) body.push(line);
 	}
 	close();
+	// A message that is one JSON object (a background call's data): its top-level keys.
+	if (!parts.length && hostData) {
+		let data: unknown;
+		try {
+			data = JSON.parse(last.content);
+		} catch {
+			data = null;
+		}
+		if (data && typeof data === "object" && !Array.isArray(data))
+			for (const [key, value] of Object.entries(data))
+				add(`Data.${safeKey(key)}`, JSON.stringify(value));
+	}
 	return parts;
 }
 

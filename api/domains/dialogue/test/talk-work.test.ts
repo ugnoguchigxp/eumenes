@@ -51,7 +51,7 @@ test("conversation and discussion do not start a toolchain search", async () => 
 	expect(h.dialogue.answerText(run.id)).toContain("見つけやすい");
 	expect(h.state.calls).toHaveLength(1);
 	expect(h.state.calls[0]!.messages[0]!.content).toContain(
-		"今実行を頼まれていることを見極めます",
+		"今実行を頼まれていることを見分けます",
 	);
 	expect(h.state.searchSlots).toHaveLength(0);
 });
@@ -103,6 +103,8 @@ test("a reply that agreed to make something finds the toolchain and hands it the
 					execution: INSTANT.execution,
 				},
 			],
+			// How to ask one of them comes with the candidates, not in every reply's system.
+			rule: expect.stringContaining("作業・対象・条件・指定の担当をそろえます"),
 		},
 	]);
 	expect(toolResults(afterDelegate!).at(-1)).toMatchObject({

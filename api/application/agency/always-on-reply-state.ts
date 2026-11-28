@@ -1,0 +1,90 @@
+import { relevantNotes } from "eumenes-agency/agenda";
+import type { NoteRef, Said } from "eumenes-agency/agenda";
+import { systemContext } from "../../infrastructure/system-context";
+import budget from "./input-budget.json";
+
+/**
+ * How much of the agent's state a reply reads (spec/.todo/conversation-input-size-budget-design-2026-11-28.md,
+ * section 14.5). The package writes the state; what it is given and what is kept of it are the host's, bounded by
+ * `input-budget.json`. A note's text is read with `read_note`, so the state carries the notes' titles and the head
+ * of each summary only.
+ */
+export const REPLY_STATE_BUDGET = budget.replyState;
+
+const clip = (text: string, max: number) =>
+	text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
+
+/**
+ * The notes a reply's state lists: the newest and the ones nearest the user's last words (the package's own choice,
+ * with the host's counts), and every note the agent itself spoke of lately (one it cannot see is not one it made
+ * up). Each summary is cut to its head.
+ */
+export function replyNotes(
+	notes: readonly NoteRef[],
+	said: readonly Said[],
+): NoteRef[] {
+	const { newest, related, summaryChars } = REPLY_STATE_BUDGET.notes;
+	const lastUser =
+		[...said].reverse().find((s) => s.who === "user")?.text ?? "";
+	const cited = notes.filter((n) =>
+		said
+			.slice(-12)
+			.some((s) => s.who === "own" && s.refs.includes(`note:${n.id}`)),
+	);
+	return [
+		...new Set([...relevantNotes(notes, lastUser, newest, related), ...cited]),
+	].map((n) => ({ ...n, summary: clip(n.summary, summaryChars) }));
+}
+
+/**
+ * The state's data as the reply reads it: without what the prompt holds elsewhere (the time is `## State`'s, the
+ * memory is read with `read_memory`), and with the research log at its newest entries.
+ */
+export function replyStateData(state: Record<string, unknown>) {
+	const { now: _now, memory: _memory, ...data } = state;
+	const log = data.researchLog;
+	return Array.isArray(log)
+		? { ...data, researchLog: log.slice(-REPLY_STATE_BUDGET.researchLog.count) }
+		: data;
+}
+
+/** The mark the host puts on words the user added while a reply was being written. */
+const ADDED_WORDS_MARK = "（返事を書いている途中に、相手が続けて言いました）";
+
+const filled = (value: unknown) => Array.isArray(value) && value.length > 0;
+
+/**
+ * The rules of this reply only (section 14.3): a rule is given when what it speaks of is in the reply's input, by the
+ * keys of the agent's state and the host's own mark, never by what the user's words say. The reply's system holds
+ * the rules that every reply needs; these stand in `## Rules` of the last message.
+ */
+export function replyRules(
+	state: Record<string, unknown>,
+	lastMessage: string,
+): string[] {
+	const quiet = (state.quiet ?? {}) as Record<string, unknown>;
+	return [
+		...(filled(state.notes) || filled(state.researchLog)
+			? [systemContext("dialogue.contexts.agency.rules-notes", {}).trim()]
+			: []),
+		...(quiet.speechForMin != null || quiet.pausedForMin != null
+			? [quietRule()]
+			: []),
+		...(state.whileAway
+			? [systemContext("dialogue.contexts.agency.rules-away", {}).trim()]
+			: []),
+		...(lastMessage.includes(ADDED_WORDS_MARK)
+			? [systemContext("dialogue.contexts.agency.rules-added-words", {}).trim()]
+			: []),
+		...(typeof state.askIfFits === "string" && state.askIfFits
+			? [systemContext("dialogue.contexts.agency.rules-ask", {}).trim()]
+			: []),
+		...(filled(state.assignments)
+			? [systemContext("dialogue.contexts.agency.rules-assignments", {}).trim()]
+			: []),
+	];
+}
+
+/** The rule of the quiet time: with the state while a quiet time runs, and with the result of setting one. */
+export const quietRule = () =>
+	systemContext("dialogue.contexts.agency.rules-quiet", {}).trim();

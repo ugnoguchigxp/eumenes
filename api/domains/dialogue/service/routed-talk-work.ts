@@ -119,12 +119,15 @@ export function createTalkWork(turn: Turn) {
 			};
 		return answer({
 			candidates: shown,
-			...(!shown.length
+			...(shown.length
 				? {
+						// How to ask one of them: said with the candidates, not in every reply's system.
+						rule: systemContext("dialogue.contexts.local.talk-find-rule", {}),
+					}
+				: {
 						code:
 							typeof result.code === "string" ? result.code : "no_candidate",
-					}
-				: {}),
+					}),
 		});
 	}
 
