@@ -27,6 +27,7 @@ export function createMarkdown(deps: {
 	const saves = createArchiveSave(archive, queue, deps.publish);
 	queue.registerHandler(saves.handler);
 	return {
+		observeArchiveSave: saves.observe,
 		generated: createGeneratedDocuments(store, queue, archive, deps.publish),
 		...createLibraryManagement(store, archive, deps.publish),
 		available: archive.available,

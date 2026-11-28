@@ -44,7 +44,10 @@ for (const request of [
 				return f.host.inspect("ao")!.snapshot.notes.length === 1;
 			});
 			expect(prompts).toHaveLength(1);
-			expect(prompts[0]).toEndWith(`依頼:\n${request}`);
+			// A research the user asked for is handed the user's words it rests on (no note exists yet).
+			expect(prompts[0]).toEndWith(
+				`依頼:\n${request}\n\n利用者の言葉:\n${request}`,
+			);
 			const note = f.host.inspect("ao")!.snapshot.notes[0]!;
 			expect(note.documentId).toBe(f.documents.started[0]!.id);
 			expect(note.markdown.length).toBeLessThanOrEqual(8000);

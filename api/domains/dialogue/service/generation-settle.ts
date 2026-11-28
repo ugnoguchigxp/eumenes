@@ -38,6 +38,7 @@ export type GenerationResult = {
 	imageAnswer?: ImageAnswerTrace;
 	/** The speech the generation ends with ("" for silence or a handover). */
 	text: string;
+	replyError?: GenerationOutcome["replyError"];
 	receipt?: Receipt;
 	/** The feeling the agent chose for its reply: the reply's voice tone and motion (never judged again). */
 	emotion?: DeliveryEmotion;
@@ -357,7 +358,14 @@ export function createGenerationSettlement(
 					requestId: run.requestId ?? null,
 					...result.selection,
 				});
-			const done = endRun(deps, tx, run, "completed", null, messageId);
+			const done = endRun(
+				deps,
+				tx,
+				run,
+				"completed",
+				result.replyError ?? null,
+				messageId,
+			);
 			if (done && result.selection)
 				deps.toolchains?.settleSelectionInTransaction(tx, run.id, {
 					outcome: "completed",

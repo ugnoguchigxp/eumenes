@@ -20,7 +20,11 @@ import {
 import { structuredSpecialistControl } from "./specialist-output";
 import { specialistControl } from "./specialist-prompt";
 import { turnRefusal } from "./specialist-core";
-import { specialistHandoffContext } from "./specialist-handoff-context";
+import {
+	materialReadTool,
+	specialistHandoffContext,
+	specialistHandoffMaterials,
+} from "./specialist-handoff-context";
 import type { TurnInput } from "./specialist-turn";
 
 const HOST_EVENT_NOTICE = systemContext(
@@ -91,11 +95,16 @@ export function prepareSpecialistPrompt(
 		document && hostEvent === null ? port.guidance?.tool(set) : undefined;
 	const candidates =
 		guidance && report ? port.guidance?.candidates(tx, language) : undefined;
+	const materials =
+		set.agent.handoffMaterials && hostEvent === null
+			? specialistHandoffMaterials(deps, tx, session.id)
+			: [];
 	const control = specialistControl(
 		set,
 		[
 			...documentTools(set, document?.outlined ?? false),
 			...(guidance ? [guidance] : []),
+			...(materials.length ? [materialReadTool] : []),
 		],
 		hostEvent !== null,
 	);
@@ -138,9 +147,17 @@ export function prepareSpecialistPrompt(
 			role: "user",
 			content: "GUIDANCE_CANDIDATES=" + JSON.stringify(delivery),
 		});
+	if (materials.length)
+		messages.splice(messages.length - 1, 0, {
+			role: "user",
+			content:
+				"MATERIAL_REFERENCES=" +
+				JSON.stringify(materials.map(({ ref, label }) => ({ ref, label }))),
+		});
 	return {
 		control: modelControl,
 		messages,
+		...(materials.length ? { materials } : {}),
 		...(hostEvent !== null ? { observation: true as const } : {}),
 		observedExcerpt: observationExcerpt(hostEvent),
 		...(notice.success ? { guidanceNoticeRef: notice.data.requestRef } : {}),

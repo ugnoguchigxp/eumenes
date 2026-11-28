@@ -28,6 +28,7 @@ export function createInputCollector({
 	sessions,
 	controllers,
 	respond,
+	observeSpeechFailure,
 	clock,
 }: {
 	store: SqliteStore;
@@ -35,6 +36,15 @@ export function createInputCollector({
 	sessions: Map<string, number>;
 	controllers: Map<string, AbortController>;
 	respond: ReturnType<typeof createVoiceResponder>;
+	observeSpeechFailure?: (
+		db: Database,
+		failure: {
+			runId: string;
+			utteranceId: string;
+			code: string;
+			operation: "voice.speech";
+		},
+	) => void;
 	clock: () => string;
 }) {
 	const tails = new Map<string, Promise<void>>();
@@ -238,9 +248,18 @@ export function createInputCollector({
 						});
 						await store.write((db) => {
 							const current = get(db, id);
-							if (current)
+							if (
+								current &&
 								update(db, id, current.revision, "failed", clock(), {
 									error: reason,
+								}) &&
+								current.runId
+							)
+								observeSpeechFailure?.(db, {
+									runId: current.runId,
+									utteranceId: id,
+									code: reason,
+									operation: "voice.speech",
 								});
 						});
 					})

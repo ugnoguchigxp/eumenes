@@ -1,6 +1,10 @@
 {
 	"model": "gpt-6-luna",
-	"reasoning": "low",
+	"reasoning": { "first": "low", "deepen": "high" },
+	"limitMs": { "normal": 300000, "thorough": 900000 },
+	"deepenMinRemainingMs": 120000,
+	"userWordsMaxChars": 1000,
+	"knownNotesMax": 5,
 	"webSearch": "live",
 	"outputMaxBytes": 65536,
 	"requestMaxChars": 8000,

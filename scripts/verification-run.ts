@@ -12,6 +12,7 @@ import {
 	type WriteStream,
 	writeFileSync,
 } from "node:fs";
+import { cpus } from "node:os";
 import { join } from "node:path";
 import { verificationRevision } from "./verification-inputs";
 
@@ -131,7 +132,64 @@ function finishLog(stream: WriteStream) {
 	});
 }
 
-/** Runs one command, mirroring its output to the terminal and a step log. */
+const BUN_SHARD_MIN_FILES = 20;
+
+export function bunTestShards(args: string[]): string[][] | null {
+	if (process.env.EUMENES_VERIFY_SERIAL_TESTS === "1") return null;
+	if (args[0] !== "test") return null;
+	const files = args.slice(1);
+	if (
+		files.length < BUN_SHARD_MIN_FILES ||
+		!files.every((arg) => arg.startsWith("./"))
+	)
+		return null;
+	const configured = Number(process.env.EUMENES_VERIFY_SHARDS);
+	const defaultShards = Math.min(4, Math.max(1, Math.floor(cpus().length / 2)));
+	const count =
+		Number.isInteger(configured) && configured >= 1
+			? Math.min(configured, files.length)
+			: defaultShards;
+	if (count <= 1) return null;
+	const buckets: string[][] = Array.from({ length: count }, () => []);
+	for (const [index, file] of files.entries())
+		buckets[index % count]!.push(file);
+	return buckets.filter((b) => b.length > 0).map((b) => ["test", ...b]);
+}
+
+function spawnLogged(
+	root: string,
+	log: WriteStream,
+	file: string,
+	args: string[],
+	onSpawn: (child: ChildProcess) => void,
+	onExit: (child: ChildProcess) => void,
+): Promise<number> {
+	const forward = (chunk: Buffer, dest: NodeJS.WriteStream) => {
+		dest.write(chunk);
+		log.write(chunk);
+	};
+	return new Promise<number>((resolve, reject) => {
+		const child = spawn(file, args, {
+			cwd: root,
+			stdio: ["inherit", "pipe", "pipe"],
+			detached: process.platform !== "win32",
+		});
+		onSpawn(child);
+		child.stdout?.on("data", (chunk: Buffer) => forward(chunk, process.stdout));
+		child.stderr?.on("data", (chunk: Buffer) => forward(chunk, process.stderr));
+		child.once("error", (error) => {
+			onExit(child);
+			reject(error);
+		});
+		child.once("close", (code, signal) => {
+			onExit(child);
+			if (signal) reject(new Error(`terminated by ${signal}`));
+			else resolve(code ?? 1);
+		});
+	});
+}
+
+/** Runs one command (or parallel bun test shards), mirroring output to terminal and step log. */
 async function runCommand(
 	root: string,
 	directory: string,
@@ -139,34 +197,28 @@ async function runCommand(
 	file: string,
 	args: string[],
 	onSpawn: (child: ChildProcess) => void,
+	onExit: (child: ChildProcess) => void,
 ): Promise<number> {
 	mkdirSync(join(directory, "steps"), { recursive: true });
 	const log = createWriteStream(join(directory, logPath), { flags: "a" });
-	const forward = (chunk: Buffer, dest: NodeJS.WriteStream) => {
-		dest.write(chunk);
-		log.write(chunk);
-	};
 	try {
-		return await new Promise<number>((resolve, reject) => {
-			const child = spawn(file, args, {
-				cwd: root,
-				stdio: ["inherit", "pipe", "pipe"],
-				detached: process.platform !== "win32",
-			});
-			onSpawn(child);
-			child.stdout?.on("data", (chunk: Buffer) =>
-				forward(chunk, process.stdout),
-			);
-			child.stderr?.on("data", (chunk: Buffer) =>
-				forward(chunk, process.stderr),
-			);
-			child.once("error", reject);
-			child.once("close", (code, signal) =>
-				signal
-					? reject(new Error(`terminated by ${signal}`))
-					: resolve(code ?? 1),
-			);
-		});
+		const shards = bunTestShards(args);
+		if (!shards)
+			return await spawnLogged(root, log, file, args, onSpawn, onExit);
+		const results = await Promise.allSettled(
+			shards.map((shardArgs) =>
+				spawnLogged(root, log, file, shardArgs, onSpawn, onExit),
+			),
+		);
+		let firstFailure = 0;
+		let firstError: unknown;
+		for (const item of results) {
+			if (item.status === "rejected") firstError ??= item.reason;
+			else if (item.value !== 0 && firstFailure === 0)
+				firstFailure = item.value;
+		}
+		if (firstError !== undefined) throw firstError;
+		return firstFailure;
 	} finally {
 		await finishLog(log);
 	}
@@ -271,25 +323,30 @@ export async function executeVerification(
 			renameSync(temporary, path);
 		}
 	}
-	let active: ChildProcess | undefined;
+	const active = new Set<ChildProcess>();
 	let interrupted: NodeJS.Signals | undefined;
-	let interruptedGroup: number | undefined;
+	const interruptedGroups = new Set<number>();
 	let escalation: ReturnType<typeof setTimeout> | undefined;
-	function killGroup(signal: NodeJS.Signals) {
-		const pid = interruptedGroup ?? active?.pid;
-		if (!pid) return;
-		try {
-			if (process.platform === "win32") active?.kill(signal);
-			else process.kill(-pid, signal);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+	function killGroups(signal: NodeJS.Signals) {
+		const pids = new Set(interruptedGroups);
+		for (const child of active) if (child.pid) pids.add(child.pid);
+		for (const pid of pids) {
+			try {
+				if (process.platform === "win32") {
+					for (const child of active) if (child.pid === pid) child.kill(signal);
+				} else {
+					process.kill(-pid, signal);
+				}
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+			}
 		}
 	}
 	function onSignal(signal: NodeJS.Signals) {
 		interrupted = signal;
-		interruptedGroup ??= active?.pid;
-		killGroup(signal);
-		escalation ??= setTimeout(() => killGroup("SIGKILL"), 3000);
+		for (const child of active) if (child.pid) interruptedGroups.add(child.pid);
+		killGroups(signal);
+		escalation ??= setTimeout(() => killGroups("SIGKILL"), 3000);
 	}
 	const sigint = () => onSignal("SIGINT");
 	const sigterm = () => onSignal("SIGTERM");
@@ -320,7 +377,10 @@ export async function executeVerification(
 							file,
 							args,
 							(child) => {
-								active = child;
+								active.add(child);
+							},
+							(child) => {
+								active.delete(child);
 							},
 						);
 					} catch (error) {
@@ -339,7 +399,7 @@ export async function executeVerification(
 								: message,
 						);
 					} finally {
-						active = undefined;
+						active.clear();
 					}
 					if (result.exitCode !== 0) {
 						result.failures = stepFailures(
@@ -376,7 +436,7 @@ export async function executeVerification(
 			: String(error);
 	} finally {
 		// The group leader may exit before a descendant; never leave cancelled commands running.
-		if (interruptedGroup) killGroup("SIGKILL");
+		if (interruptedGroups.size > 0) killGroups("SIGKILL");
 		if (escalation) clearTimeout(escalation);
 		process.off("SIGINT", sigint);
 		process.off("SIGTERM", sigterm);

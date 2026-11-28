@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { harness } from "../toolchain/toolchain.fixture";
 import { assignmentFixture } from "../toolchain/assignment.fixture";
-import { waitFor } from "../../infrastructure/wait-for";
 
 /** The bound timer toolchain's adapter operation for a timer tool. */
 const timerBinding = (toolId: string) => ({

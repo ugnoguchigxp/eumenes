@@ -4,7 +4,6 @@ import { createSpeechSynthesis } from "./synthesis";
 import { createVoiceIntake } from "./intake";
 import { createVoiceResponder } from "./respond";
 import { createInputCollector } from "./input";
-import type { Database } from "bun:sqlite";
 import type { Speech } from "./speech-state";
 import { getLogger } from "../../../infrastructure/logger";
 import { toErrorCode } from "../../../infrastructure/error-code";
@@ -167,13 +166,12 @@ export function createVoiceDialogue(
 		else log.debug("voice.transition_skipped", { utteranceId: id, status });
 		return result;
 	}
-	const linkRunInTransaction = (db: Database, id: string, runId: string) =>
-		linkVoiceRun(db, id, runId, sessions, clock());
 	const input = createInputCollector({
 		store,
 		larm,
 		sessions,
 		controllers,
+		observeSpeechFailure: dialogue.recordRunFailureInTransaction,
 		respond: createVoiceResponder({
 			store,
 			dialogue,
@@ -181,7 +179,8 @@ export function createVoiceDialogue(
 			advance,
 			createSpeech,
 			audio,
-			linkRunInTransaction,
+			linkRunInTransaction: (db, id, runId) =>
+				linkVoiceRun(db, id, runId, sessions, clock()),
 			clock,
 		}),
 		clock,

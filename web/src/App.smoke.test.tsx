@@ -123,6 +123,73 @@ test("a rejected chat submission shows a copyable diagnostic in the chat history
 	fireEvent.click(screen.getByRole("button", { name: "レポートをコピー" }));
 	expect(writeText).toHaveBeenCalledWith(report.textContent);
 });
+
+test("only the timed-out conversation reply has a link to its stage and reason", async () => {
+	const createdAt = new Date().toISOString();
+	const makeRun = (id: string, error: string | null): Run => ({
+		id,
+		requestId: id,
+		conversationId: "main",
+		utteranceId: null,
+		status: "completed",
+		revision: 2,
+		inputMessageId: `${id}-user`,
+		answerMessageId: `${id}-reply`,
+		error,
+		jobId: null,
+		deadlineAt: null,
+		sourceKind: "manual",
+		scheduleId: null,
+		occurrenceId: null,
+		specialistSessionId: null,
+		createdAt,
+		updatedAt: createdAt,
+	});
+	const timedOut = makeRun("timed-out", "local_timeout");
+	const normal = makeRun("normal", null);
+	const replies = [
+		{
+			run: timedOut,
+			text: "うまく答えられませんでした。もう一度言ってもらえますか。",
+		},
+		{ run: normal, text: "確認できました。" },
+	];
+	const runErrorReport = vi.fn(async (id: string) => ({
+		runId: id,
+		text: "失敗した段階: 会話の回答生成\nreason: local_timeout",
+	}));
+	api.current = mockClient({
+		conversation: async () => ({
+			id: "main",
+			revision: 1,
+			messages: replies.map(({ run, text }) => ({
+				id: run.answerMessageId,
+				conversationId: "main",
+				role: "assistant",
+				text,
+				runId: run.id,
+				createdAt,
+			})),
+		}),
+		runs: async () => [timedOut, normal],
+		runErrorReport,
+	});
+	render(<App />);
+	const answer = (await screen.findByText(replies[0]!.text)).closest(
+		"article",
+	)!;
+	const ok = (await screen.findByText(replies[1]!.text)).closest("article")!;
+	expect(within(ok).queryByRole("button", { name: "エラーの詳細" })).toBeNull();
+	expect(runErrorReport).not.toHaveBeenCalled();
+	fireEvent.click(within(answer).getByRole("button", { name: "エラーの詳細" }));
+	const report = await screen.findByLabelText("エラーレポート本文");
+	expect(report.textContent).toContain("失敗した段階: 会話の回答生成");
+	expect(report.textContent).toContain("reason: local_timeout");
+	expect(runErrorReport).toHaveBeenCalledExactlyOnceWith(
+		timedOut.id,
+		expect.any(AbortSignal),
+	);
+});
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();

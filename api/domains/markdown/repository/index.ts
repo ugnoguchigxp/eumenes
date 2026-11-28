@@ -60,6 +60,19 @@ CREATE UNIQUE INDEX markdown_workspace_remote ON markdown_workspaces(source_id,r
 		after: ["markdown/0005-library-operations"],
 		sql: `CREATE TABLE markdown_generated(id TEXT PRIMARY KEY,digest TEXT NOT NULL,input_json TEXT NOT NULL,binding TEXT,source_id TEXT NOT NULL,state TEXT NOT NULL,local_json TEXT NOT NULL,archive_json TEXT NOT NULL,job_id TEXT NOT NULL,created_at INTEGER NOT NULL);`,
 	},
+	{
+		id: "markdown/0007-compose",
+		after: ["markdown/0006-generated-documents"],
+		sql: `CREATE TABLE markdown_compositions (
+			id TEXT PRIMARY KEY,
+			conversation_id TEXT NOT NULL,
+			revision INTEGER NOT NULL,
+			deadline INTEGER NOT NULL,
+			job_id TEXT,
+			state TEXT NOT NULL,
+			data_json TEXT NOT NULL
+		);`,
+	},
 ];
 export type Workspace = {
 	id: string;

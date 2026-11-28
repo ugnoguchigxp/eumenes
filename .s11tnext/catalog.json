@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:d375c7368ef112e10d8d788a654fa2e4c75d0b3edd8d69392d97f6e9f6dd4b8c",
+  "policyDigest": "sha256:35b339abadc27a76a84db7c5f2be0e97fff6568a4b644d1e74424bf8b34466a0",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -47,6 +47,7 @@
       "api/domains/dialogue/contexts/agency/rules-ask.context.toml",
       "api/domains/dialogue/contexts/agency/rules-assignments.context.toml",
       "api/domains/dialogue/contexts/agency/rules-away.context.toml",
+      "api/domains/dialogue/contexts/agency/rules-earlier.context.toml",
       "api/domains/dialogue/contexts/agency/rules-notes.context.toml",
       "api/domains/dialogue/contexts/agency/rules-quiet.context.toml",
       "api/domains/dialogue/contexts/agency/spoken.context.toml",
@@ -1408,16 +1409,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "- 担当の仕事（assignments）: 担当に渡した・進めていると言うのは assignments にあるものだけです。status が「質問がある」ものは question を利用者に聞き、答えは assignment（answer）、条件の変更は amend、取消は cancel で渡します。「終わった」ものは read_note でメモを読んで答え、「やり遂げられなかった」ものは正直に伝えます。受付・実行・報告は個別に確かめ、同じ依頼を重ねて頼まず、状況を聞かれただけで新しい調査や依頼を始めません。"
+                  "value": "- 担当の仕事（assignments）: 今回の発言が「質問がある」仕事の question に答えていれば、他の条件が未定でも、返事を書く前にその仕事の id で assignment を呼びます。action は answer、text は今回の発言から取り出した答えです。「今月と先月のどちらですか？」に「先月を調べてください」と言われたら、同じ仕事への答えとして「先月」を届けます。回答を届けられたかは操作結果で確かめます。別件や相づちは答えにしません。担当から新しい質問が届いたときは question の内容を利用者に尋ね、選択肢があれば一緒に示します。条件変更は amend、取消は cancel。終了時は read_note で結果を確かめ、失敗も伝えます。受付・実行・報告は assignments と操作結果で区別し、同じ依頼や状況確認から新たな仕事を始めません。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:d5da76c404581f176790d2e35d187dbcc921a986e3d1e980d342afa0a3240dfe"
+          "artifactHash": "sha256:96a208821a303008fab2bbb9228961baa4bc8be84090f57c5e30863f390afc70"
         }
       },
-      "definitionHash": "sha256:8c6ce32fdc0a8a2ecfe86e5fd5cedd9800e87352988dbccf5af2844678f7148e",
-      "releaseDigest": "sha256:ed448776e7a217b329057e97e3f4637a86606055ef56e03d1a255c3a81c74754"
+      "definitionHash": "sha256:e6be4b1b093816f095382a10850d1b2a21d7132f95a0886f38b0fa3bfd1c7182",
+      "releaseDigest": "sha256:e76033e49728b18a2b89e54f86150b2c6aa2aeecbeb3cb13f840ebae44088542"
     },
     "dialogue.contexts.agency.rules-away": {
       "key": "dialogue.contexts.agency.rules-away",
@@ -1451,6 +1452,39 @@
       },
       "definitionHash": "sha256:e1a52eae21b8bd93c2918fcdafc90f5f7a8c12825ae79fd49729eb0a46f49c54",
       "releaseDigest": "sha256:0c1b1cf1406917981ab7945a657a120f3bcbe900c2f9a364c36acafb180d5e96"
+    },
+    "dialogue.contexts.agency.rules-earlier": {
+      "key": "dialogue.contexts.agency.rules-earlier",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "- 手元の履歴は会話の途中からで、直近の数往復だけです（手元の最初の発言は、会話の最初の発言ではありません）。それより前は `## Summary` の短い要約しかありません。会話の最初の話題、何番目に何を聞いたか、以前に誰が何と言ったかを聞かれたら、手元の範囲や要約から数えたり推し量ったりせず、read_history で確かめてから答えます（要約の「対象範囲」の時刻を、そのままの形で from・until に使えます）。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:71cde248712426d8df1ad06f4860d2ae03c8c816578e19d6bc9269c19187af6f"
+        }
+      },
+      "definitionHash": "sha256:b880dec8f9ac9d8c028751c110c4d767dc1d0d7bf21b789ee2e7a1654badfe80",
+      "releaseDigest": "sha256:102c88e7758849492c1e4993aff0edec16c4262a63924b85c1be51c2e1d86142"
     },
     "dialogue.contexts.agency.rules-notes": {
       "key": "dialogue.contexts.agency.rules-notes",
@@ -2178,16 +2212,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "State か検索候補の担当へ作業を頼む。request は合意済みの対象・作業・条件を、単独で通じる指示として書く（担当は会話を読んでいない。訂正は維持する条件と変更点）。不具合修正の初回分析は diagnosticRef（e<n>）。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。"
+                  "value": "State か検索候補の担当へ作業を頼む。request に合意済みの対象・作業・条件を書く。資料の範囲は担当の説明に従う。訂正は維持する条件と変更点を書く。不具合の初回分析には diagnosticRef（e<n>）を渡す。複数の診断から対象が絞れなければ発生箇所を示して確認する。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:4b3be087a4c76527af12c9e0a860ea03ea70266798280a06b31b6ab382bf9ea8"
+          "artifactHash": "sha256:a2d359f0f3f9164f5ef27290b8f4ccceaf94a4c67bd4807b812a0a0a8ed1af8a"
         }
       },
-      "definitionHash": "sha256:51a04c6ca092e3622b49b0157680203f1cfff7f9e982e08b55f9e0da82a61831",
-      "releaseDigest": "sha256:845ca9bec1f3310755e0e4bfeb6162079c343700be4c9e4bde82c6b0a2776e77"
+      "definitionHash": "sha256:a189f9c05b7ac2435e74287671fe1d8d9c6a1da755241181528ae5e6c079cbca",
+      "releaseDigest": "sha256:25d4ee6a2f68a57a56d5447a793a1c85534f442a62ca1d791d97b5e1f4024fb5"
     },
     "dialogue.contexts.local.talk-discard-switch": {
       "key": "dialogue.contexts.local.talk-discard-switch",
@@ -3621,5 +3655,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:e7fe7685e87f2e342f25a3be40dcd883e6688d811deaeed4634591e19f38d158"
+  "catalogDigest": "sha256:4e6841d9eab9ec84434c122aa19deb37d61b9d01c612f0b7f7aae729ea97a7a7"
 }

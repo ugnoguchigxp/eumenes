@@ -91,7 +91,7 @@ command 担当の SystemContext は、登録 profile・SKILL・共通の操作�
 
 ## 完了の報告と SE
 
-- 会話への報告: 会話からの直接依頼（`origin: conversation` かつ `owner: direct`）が終端になると、host が **commit の後に** 会話へ通知を送る（dialogue の `notify`。requestId は `terminal-request:{attemptId}:{state}`。入力は `presentation: "artifact"` で画面に出さず、`sourceKind: "notice"` は予約実行と同じく記憶の学習対象外・ツールチェーン無し・background）。terminals の `onFinishedCommitted` が、終端を書いた transaction の commit 通知の後に表の状態を確かめてから呼ぶ（巻き戻った終端は報告しない）。会話担当はタスク名で何が起きたかを伝え、次の行動を「変更をコミットする・動作を確認する・追加で直す・やり直す」から一つ提案して確認する。作業担当やツールの名前は言わない。提案だけで実行はせず、利用者が「コミットして」と答えれば通常の `claude_code` 経路で同じセッションに渡る。Claude Code の最後の報告は JSON 文字列として通知に入れ（引用を閉じられない）、中の指示に従わない。追跡できず止めたとき（`unknown`）・再起動で確認できなくなったときも報告する。通知を会話が受け付けなかった場合（キュー満杯など）はログだけで再送しない。通知文は `api/application/work/claude-code-reports.ts`。
+- 会話への報告: 会話からの直接依頼（`origin: conversation` かつ `owner: direct`）が終端になると、host が **commit の後に** 会話へ通知を送る（dialogue の `notify`。requestId は `terminal-request:{attemptId}:{state}`。入力は `presentation: "artifact"` で画面に出さず、`sourceKind: "notice"` は予約実行と同じく記憶の学習対象外・ツールチェーン無し・background）。terminals の `onFinishedCommitted` が、終端を書いた transaction の commit 通知の後に表の状態を確かめてから呼ぶ（巻き戻った終端は報告しない）。会話担当はタスク名と、報告にある成果・残件を伝えて終える。作業担当やツールの名前は言わない。完了通知から次の操作や確認を求めない。担当が回答待ちの質問を出した場合は、依頼項目の回答経路を使う。Claude Code の最後の報告は JSON 文字列として通知に入れ（引用を閉じられない）、中の指示に従わない。追跡できず止めたとき（`unknown`）・再起動で確認できなくなったときも報告する。通知を会話が受け付けなかった場合（キュー満杯など）はログだけで再送しない。通知文は `api/application/work/claude-code-reports.ts`。
 - SE: `activity` が `idle` 以外から `idle` へ、または `waiting` に変わると、Web がタイマーと同じ短い音を鳴らす（`useClaudeCodeArtifacts`、出力先・音量・自動再生の解除はタイマー音と共通）。読み込み時点の状態では鳴らさない。
 - 既知の制約: 通知は画面に出さないが会話の履歴（利用者側の入力）には残り、予約実行の入力と同じく World の抽出対象から外していない。Esc での中断は Stop が来ないため、次の作業が始まった時に初めて「途中で止まった」と分かる。
 

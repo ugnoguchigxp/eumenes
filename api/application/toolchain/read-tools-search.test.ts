@@ -115,7 +115,7 @@ test("a read tool's card carries execution read and the JSON Schema of its argum
 	expect(card).toMatchObject({
 		id: "read_history",
 		functionName: "read_history",
-		revisionId: "host:read_history@3",
+		revisionId: "host:read_history@4",
 		execution: "read",
 	});
 	expect(

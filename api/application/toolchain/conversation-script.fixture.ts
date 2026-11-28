@@ -392,6 +392,7 @@ function choiceOf(
 		...(typeof a.request === "string" ? { request: a.request } : {}),
 		say: typeof a.announcement === "string" ? a.announcement : SAY,
 		...(a.target ? { target: a.target } : {}),
+		...(a.diagnosticRef ? { diagnosticRef: a.diagnosticRef } : {}),
 		...(a.refs ? { refs: a.refs } : {}),
 	};
 }

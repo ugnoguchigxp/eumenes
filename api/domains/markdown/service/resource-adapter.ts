@@ -18,7 +18,10 @@ import type { MarkdownService } from "./index";
 export function createMarkdownResourceAdapter(
 	store: SqliteStore,
 	hasLocal?: (id: string) => boolean,
-	generated?: Pick<MarkdownService["generated"], "localPreviewInTransaction">,
+	generated?: Pick<
+		MarkdownService["generated"],
+		"localPreviewInTransaction" | "visibleInTransaction"
+	>,
 ): ResourceAdapter {
 	const local = (
 		db: Database,
@@ -34,6 +37,7 @@ export function createMarkdownResourceAdapter(
 		const receipt = generatedReceipt(value);
 		return (
 			value.state === "settled" &&
+			generated?.visibleInTransaction(db, value.id) !== false &&
 			(receipt.archive.state === "saved" ||
 				(receipt.local.state === "saved" && local(db, value)))
 		);

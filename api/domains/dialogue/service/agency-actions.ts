@@ -21,6 +21,7 @@ import {
 	claimAgencyDispatch,
 } from "../repository/agency";
 import { agencyActionWork, eraseAgencyActionWork } from "./agency-action-work";
+import { REPAIR_TOOLCHAIN } from "./diagnostic-evidence";
 import {
 	type AssignmentDetails,
 	type AssignmentSource,
@@ -50,6 +51,11 @@ export type AgencyActionDeps = {
 	memory?: Pick<import("../../memory").MemoryService, "referenceInputs">;
 	/** Aborts the jobs a stop cancelled (the owner cancels them in the stop's transaction; LARM is told on abort). */
 	queue?: Pick<QueueService, "list" | "flushCancellations">;
+	repairDiagnostic?: (
+		db: Database,
+		conversationId: string,
+		ref: string,
+	) => ExecutionReference | null;
 	now(): number;
 };
 /** What the agency asks to start: its research, or an assignment the user asked for. */
@@ -92,6 +98,21 @@ function launch(
 			? deps.toolchains!.taskInTransaction?.(db, input.revisionId)
 			: undefined;
 	const references = [...(input.references ?? [])];
+	if (input.details?.diagnosticRef) {
+		const diagnostic =
+			input.assignment &&
+			owner &&
+			deps.toolchains!.cardInTransaction(db, input.revisionId)?.id ===
+				REPAIR_TOOLCHAIN
+				? deps.repairDiagnostic?.(
+						db,
+						input.conversationId,
+						input.details.diagnosticRef,
+					)
+				: null;
+		if (!diagnostic) throw new Error("diagnostic_evidence_changed");
+		references.push(diagnostic);
+	}
 	const view = owner
 		? owner.startInTransaction(db, {
 				source,

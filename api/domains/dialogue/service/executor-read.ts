@@ -3,6 +3,7 @@ import { imageReferenceText } from "../../conversation";
 import type { z } from "zod";
 import {
 	hash,
+	historyRange,
 	READ_TOOLS,
 	readToolParameters,
 	type readToolInputs,
@@ -259,7 +260,13 @@ function historyFound(
 					deadline: Date.now() + LIMITS.historyMs,
 					...(current ? { excludeMessageId: current } : {}),
 				},
-				{ ...args, query: args.query ?? "", limit: LIMITS.historySearch },
+				{
+					...args,
+					// The history is searched by ISO times: the forms the model may write are resolved here.
+					...historyRange(args),
+					query: args.query ?? "",
+					limit: LIMITS.historySearch,
+				},
 			);
 		const kept = candidates.filter((view) => !blocked.has(view.messageId));
 		const shown = kept.slice(0, LIMITS.history);

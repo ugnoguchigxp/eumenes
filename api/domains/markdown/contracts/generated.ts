@@ -36,10 +36,17 @@ export type GeneratedReceipt = {
 		state: "saved" | "unsaved" | "unknown" | "conflict";
 		sourceId?: string;
 		code?: string;
+		httpStatus?: number;
 	};
 };
 export type GeneratedHost = {
 	validInTransaction(db: Database, id: string, ownerRef: string): boolean;
+	visibleInTransaction?(db: Database, id: string): boolean;
+	settledInTransaction?(
+		db: Database,
+		input: GeneratedInput,
+		archive: GeneratedReceipt["archive"],
+	): void;
 } & (
 	| {
 			/** Frozen Markdown in the application store, with owner validation on every read. */

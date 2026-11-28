@@ -14,8 +14,14 @@ import {
 } from "./verification-run";
 
 export const DEFAULT_INVESTIGATION_DAYS = 14;
+const PROTECTED_TOP_FILES = new Set([
+	"latest.json",
+	"verify.lock",
+	"preparation.json",
+]);
 
-export type ReportEntryKind = "runs" | "nl-acceptance" | "investigation";
+export type ReportEntryKind =
+	"runs" | "nl-acceptance" | "investigation" | "top-file";
 
 export type ReportDirectoryInfo = {
 	name: string;
@@ -120,7 +126,29 @@ export function planPrune(
 	for (const entry of readdirSync(reportsDir, { withFileTypes: true })) {
 		const full = join(reportsDir, entry.name);
 		if (entry.isFile()) {
-			totalBytes += statSync(full).size;
+			const st = statSync(full);
+			const bytes = st.size;
+			totalBytes += bytes;
+			if (PROTECTED_TOP_FILES.has(entry.name)) continue;
+			const ageDays = Math.max(0, (now - st.mtimeMs) / 86_400_000);
+			const isProtected = keepSet.has(entry.name);
+			const candidate = !isProtected && ageDays > days;
+			if (candidate) reclaimableBytes += bytes;
+			entries.push({
+				name: entry.name,
+				kind: "top-file",
+				bytes,
+				mtimeMs: st.mtimeMs,
+				ageDays,
+				running: false,
+				protected: isProtected,
+				candidate,
+				reason: isProtected
+					? "skipped (--keep)"
+					: candidate
+						? `ad-hoc file older than ${days}d`
+						: `recent file (${ageDays.toFixed(1)}d <= ${days}d)`,
+			});
 			continue;
 		}
 		if (!entry.isDirectory()) continue;
@@ -207,7 +235,10 @@ export function applyPrune(
 	pruneVerificationReports(reportsDir);
 	const removedInvestigations: string[] = [];
 	for (const entry of plan.entries) {
-		if (entry.kind === "investigation" && entry.candidate) {
+		if (
+			(entry.kind === "investigation" || entry.kind === "top-file") &&
+			entry.candidate
+		) {
 			rmSync(join(reportsDir, entry.name), { recursive: true, force: true });
 			removedInvestigations.push(entry.name);
 		}

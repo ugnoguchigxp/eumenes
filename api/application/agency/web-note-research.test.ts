@@ -70,10 +70,18 @@ test("the agenda's research ticket starts the web note task, and its note reache
 			db.query("SELECT toolchain_revision_id FROM dialogue_agency_work").all(),
 		) as Array<{ toolchain_revision_id: string }>;
 		expect(works.map((w) => w.toolchain_revision_id)).toEqual([
-			"toolchain:web.note@4",
+			"toolchain:web.note@6",
 		]);
 		expect(prompts).toHaveLength(1);
 		expect(prompts[0]).toContain("依頼:\n明日の七里ヶ浜の日の出時刻");
+		// The agent's own research is handed neither the user's words nor the notes, and waits at most ten minutes.
+		expect(prompts[0]).not.toContain("利用者の言葉:");
+		expect(prompts[0]).not.toContain("前に調べたメモ（題と要約）:");
+		const [run] = f.h.store.read((db) =>
+			db.query("SELECT deadline, created_at FROM web_note_runs").all(),
+		) as Array<{ deadline: number; created_at: number }>;
+		// The ticket's ten minutes bound it (the fixture's clocks differ by a second), not the binding's fifteen.
+		expect(run!.deadline - run!.created_at).toBeLessThan(11 * 60_000);
 		const [note] = f.host.inspect("ao")!.snapshot.notes;
 		expect(note).toMatchObject({
 			title: "七里ヶ浜の日の出",

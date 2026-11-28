@@ -70,8 +70,12 @@ export function compileArtifact(input: string, snapshot: Snapshot) {
 	validateParsed(lang, request);
 	return { request, lang };
 }
+let cachedParser: ReturnType<typeof createParser> | undefined;
+function artifactParser() {
+	return (cachedParser ??= createParser(artifactLibrary.toJSONSchema()));
+}
 function validateParsed(lang: string, request: ArtifactDefinition) {
-	const parsed = createParser(artifactLibrary.toJSONSchema()).parse(lang);
+	const parsed = artifactParser().parse(lang);
 	if (
 		!parsed.root ||
 		parsed.root.partial ||

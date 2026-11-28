@@ -30,7 +30,6 @@ const selectionSchema: z.ZodType<Selection> = z.object({
 	toolchainRevisionId: z.string().nullable(),
 	functionName: z.string().nullable(),
 	request: z.string().nullable(),
-	repaired: z.boolean(),
 	taskId: z.string().nullable(),
 	outcome: z
 		.enum([

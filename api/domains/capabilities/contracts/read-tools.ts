@@ -8,6 +8,62 @@ export const scheduleReadTarget = z.strictObject({
 export type ScheduleReadTarget = z.infer<typeof scheduleReadTarget>;
 
 /**
+ * A time a read is bounded by, as the model writes it: an ISO 8601 time with an offset, or a time in the form the
+ * conversation's own input shows (`11-28 23:43`, as in `今:` and a summary's range; Japan time), which has no year:
+ * the latest such moment not after `nowMs`. Epoch milliseconds, or null when it is neither.
+ */
+export function historyTimeMs(text: string, nowMs = Date.now()): number | null {
+	const trimmed = text.trim();
+	const shown = /^(\d{2})-(\d{2})(?:（.）)?[ T]?(\d{2}):(\d{2})$/u.exec(
+		trimmed,
+	);
+	if (shown) {
+		const [, month, day, hour, minute] = shown;
+		const year = new Date(nowMs + 9 * 3_600_000).getUTCFullYear();
+		for (const y of [year, year - 1]) {
+			const ms = Date.parse(`${y}-${month}-${day}T${hour}:${minute}:00+09:00`);
+			// A minute's slack: the range a summary shows ends at the minute the newest word was said in.
+			if (Number.isFinite(ms) && ms <= nowMs + 60_000) return ms;
+		}
+		return null;
+	}
+	if (
+		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(
+			trimmed,
+		)
+	)
+		return null;
+	const ms = Date.parse(trimmed);
+	return Number.isFinite(ms) ? ms : null;
+}
+/**
+ * The span a history read covers, `from` inclusive and `until` exclusive. An `until` in the form the input shows names
+ * a minute and covers the whole of it, so a summary's own range (`11-28 23:43〜11-28 23:43` when it was all said
+ * within one minute) is a span that holds those words. Null when the span is empty.
+ */
+export function historyRange(
+	range: { from?: string; until?: string },
+	nowMs = Date.now(),
+): { from?: string; until?: string } | null {
+	const from = range.from ? historyTimeMs(range.from, nowMs) : null;
+	const until = range.until ? historyTimeMs(range.until, nowMs) : null;
+	if ((range.from && from === null) || (range.until && until === null))
+		return null;
+	const end =
+		until !== null && !/^\d{4}-/.test(range.until!.trim())
+			? until + 60_000
+			: until;
+	if (from !== null && end !== null && from >= end) return null;
+	return {
+		...(from !== null ? { from: new Date(from).toISOString() } : {}),
+		...(end !== null ? { until: new Date(end).toISOString() } : {}),
+	};
+}
+const historyTime = z
+	.string()
+	.refine((text) => historyTimeMs(text) !== null, { error: "invalid_format" });
+
+/**
  * The conversation's read tools (spec conversation-read-tools-design 2026-10-31): the host reads its own records for
  * the conversation agent, with no sub-agent and no bundle. Each is a native tool of the talk call, and its search
  * texts are indexed with the toolchains (key `host:<name>@<revision>`), so a request turn's search can offer it.
@@ -22,14 +78,12 @@ export const readToolInputs = {
 	read_history: z
 		.object({
 			query: z.string().trim().min(1).max(100).optional(),
-			from: z.string().datetime({ offset: true }).optional(),
-			until: z.string().datetime({ offset: true }).optional(),
+			from: historyTime.optional(),
+			until: historyTime.optional(),
 			speaker: z.enum(["user", "assistant"]).optional(),
 		})
 		.strict()
-		.refine(
-			(v) => !v.from || !v.until || Date.parse(v.from) < Date.parse(v.until),
-		),
+		.refine((v) => historyRange(v) !== null),
 	read_runs: z
 		.object({
 			count: z.number().int().min(1).max(5).optional(),
@@ -90,11 +144,11 @@ export const READ_TOOLS: readonly ReadTool[] = [
 	},
 	{
 		name: "read_history",
-		revision: 3,
+		revision: 4,
 		title: "会話ログの確認",
 		subject: "会話ログ",
 		description:
-			"この会話の保存済みの発言から、誰がいつ何を言ったかを確かめる。query は発言に現れる短い語、from・until は「今」から解いた時差付きの日時。",
+			"この会話の保存済みの発言から、誰がいつ何を言ったかを確かめる。query は発言に現れる短い語（無ければその範囲の発言を返す）。from・until は「今:」や要約の対象範囲と同じ形（11-28 23:43）か、時差付きの ISO 8601。",
 		useWhen: [
 			"「会話ログを確認して」「会話履歴を見せて」と、保存されている会話の記録を確かめたい",
 			"この会話でさっき自分が伝えたことや、相手が返した言葉を読み返したい",

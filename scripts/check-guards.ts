@@ -1,16 +1,8 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-	allSourceFiles,
-	checkBoundaries,
-	unusedDependencies,
-} from "./boundaries";
+import { allSourceFiles, checkBoundariesAndUnused } from "./boundaries";
 import { checkFixedNames } from "./fixed-names";
-import {
-	parseSelection,
-	sourceFiles,
-	staticSelectionPaths,
-} from "./verification-selection";
+import { parseSelection, staticSelectionPaths } from "./verification-selection";
 import {
 	boundaryFindings,
 	contextFindings,
@@ -61,23 +53,7 @@ export function runGuards(root: string, scope: StaticScope): GuardStepResult[] {
 	const steps: Array<{ name: string; run: () => Finding[] }> = [
 		{
 			name: "boundaries",
-			run: () => {
-				const files = [
-					"api",
-					"web/src",
-					"client",
-					"cli",
-					"packages/artifact-ui/src",
-					"packages/coding-runner/src",
-					"packages/coding-runner/test",
-				]
-					.flatMap((path) => sourceFiles(root, path))
-					.filter((path) => /\.tsx?$/.test(path));
-				return boundaryFindings([
-					...checkBoundaries(files),
-					...unusedDependencies(allSourceFiles()),
-				]);
-			},
+			run: () => boundaryFindings(checkBoundariesAndUnused(allSourceFiles())),
 		},
 		{
 			name: "sql-boundaries",

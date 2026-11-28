@@ -190,6 +190,84 @@ function entitiesOf(
 	return { entities: listed.entities, truncated: listed.truncated };
 }
 
+function findWorldTargets(
+	world: WorldService,
+	goalsPort: WorldResearchGoals | undefined,
+	db: Database,
+	ctx: WorldQueryContext,
+	scopeKey: string,
+	raw: unknown,
+) {
+	const { names } = worldFind.parse(raw);
+	if (!world.statusInTransaction(db).usable)
+		throw new Error("world_unavailable");
+	const wanted = [...new Set(names.map(normalize))].filter(usableName);
+	const listing = entitiesOf(world, db, ctx, scopeKey);
+	const rank = (entity: {
+		displayName: string;
+		aliases: readonly string[];
+	}) => {
+		const forms = [entity.displayName, ...entity.aliases].map(normalize);
+		if (forms.some((f) => wanted.includes(f))) return 0;
+		return forms.some((f) => wanted.some((w) => f.includes(w))) ? 1 : 2;
+	};
+	const matched = wanted.length
+		? listing.entities
+				.map((entity) => ({ entity, rank: rank(entity) }))
+				.filter((m) => m.rank < 2)
+				.sort((a, b) => a.rank - b.rank)
+		: [];
+	let cut = listing.truncated;
+	const entities: Array<{ id: string; name: string; aliases: string[] }> = [];
+	for (const { entity } of matched.slice(0, MAX_FOUND_ENTITIES)) {
+		const next = {
+			id: entity.id,
+			name: clip(entity.displayName, NAME_CHARS),
+			aliases: entity.aliases
+				.slice(0, MAX_ALIASES)
+				.map((a) => clip(a, ALIAS_CHARS)),
+		};
+		if (bytesOf({ entities: [...entities, next] }) > FIND_ENTITY_BYTES) break;
+		entities.push(next);
+	}
+	if (entities.length < matched.length) cut = true;
+	// A goal matches by the names asked for or by the display names of the targets found.
+	const goalTerms = [
+		...wanted,
+		...entities.map((e) => normalize(e.name)),
+	].filter(usableName);
+	const goals: Array<{ id: string; desiredState: string }> = [];
+	for (const g of goalsPort?.adoptedForContextInTransaction(db, {
+		principal: ctx.principal,
+		scopeKeys: [scopeKey],
+	}) ?? []) {
+		const text = normalize(g.desiredState);
+		if (!goalTerms.some((t) => text.includes(t))) continue;
+		const next = {
+			id: g.goalId,
+			desiredState: clip(g.desiredState, GOAL_CHARS),
+		};
+		if (
+			goals.length >= MAX_FOUND_GOALS ||
+			bytesOf({ entities, goals: [...goals, next] }) > FIND_BYTES
+		) {
+			cut = true;
+			break;
+		}
+		goals.push(next);
+	}
+	return {
+		entities,
+		goals,
+		...(cut
+			? {
+					truncated: true,
+					note: "候補が多いため一部だけを表示している。全体ではない。",
+				}
+			: {}),
+	};
+}
+
 /**
  * The ports of the World investigation (`world.find`, `world.query`): local reads of the host's own
  * World for the research sub-agent. The Scope and the purpose are bound by the host from the root
@@ -252,75 +330,8 @@ export function createWorldResearchPorts(options: {
 	}
 
 	function find(db: Database, owner: Owner, raw: unknown) {
-		const { names } = worldFind.parse(raw);
 		const { ctx, scopeKey } = scopeOf(db, owner, "read");
-		if (!world.statusInTransaction(db).usable)
-			throw new Error("world_unavailable");
-		const wanted = [...new Set(names.map(normalize))].filter(usableName);
-		const listing = entitiesOf(world, db, ctx, scopeKey);
-		const rank = (entity: {
-			displayName: string;
-			aliases: readonly string[];
-		}) => {
-			const forms = [entity.displayName, ...entity.aliases].map(normalize);
-			if (forms.some((f) => wanted.includes(f))) return 0;
-			return forms.some((f) => wanted.some((w) => f.includes(w))) ? 1 : 2;
-		};
-		const matched = wanted.length
-			? listing.entities
-					.map((entity) => ({ entity, rank: rank(entity) }))
-					.filter((m) => m.rank < 2)
-					.sort((a, b) => a.rank - b.rank)
-			: [];
-		let cut = listing.truncated;
-		const entities: Array<{ id: string; name: string; aliases: string[] }> = [];
-		for (const { entity } of matched.slice(0, MAX_FOUND_ENTITIES)) {
-			const next = {
-				id: entity.id,
-				name: clip(entity.displayName, NAME_CHARS),
-				aliases: entity.aliases
-					.slice(0, MAX_ALIASES)
-					.map((a) => clip(a, ALIAS_CHARS)),
-			};
-			if (bytesOf({ entities: [...entities, next] }) > FIND_ENTITY_BYTES) break;
-			entities.push(next);
-		}
-		if (entities.length < matched.length) cut = true;
-		// A goal matches by the names asked for or by the display names of the targets found.
-		const goalTerms = [
-			...wanted,
-			...entities.map((e) => normalize(e.name)),
-		].filter(usableName);
-		const goals: Array<{ id: string; desiredState: string }> = [];
-		for (const g of options.goals?.adoptedForContextInTransaction(db, {
-			principal: ctx.principal,
-			scopeKeys: [scopeKey],
-		}) ?? []) {
-			const text = normalize(g.desiredState);
-			if (!goalTerms.some((t) => text.includes(t))) continue;
-			const next = {
-				id: g.goalId,
-				desiredState: clip(g.desiredState, GOAL_CHARS),
-			};
-			if (
-				goals.length >= MAX_FOUND_GOALS ||
-				bytesOf({ entities, goals: [...goals, next] }) > FIND_BYTES
-			) {
-				cut = true;
-				break;
-			}
-			goals.push(next);
-		}
-		return {
-			entities,
-			goals,
-			...(cut
-				? {
-						truncated: true,
-						note: "候補が多いため一部だけを表示している。全体ではない。",
-					}
-				: {}),
-		};
+		return findWorldTargets(world, options.goals, db, ctx, scopeKey, raw);
 	}
 
 	function run(db: Database, owner: Owner, raw: unknown) {

@@ -325,7 +325,11 @@ test("delegate takes only a toolchain actually offered to this conversation, and
 		"すみません、まだ頼めていません。",
 	);
 	expect(toolResults(h.state.calls.at(-1)!)).toEqual([
-		{ delegated: false, code: "unknown_toolchain" },
+		{
+			delegated: false,
+			code: "toolchain_search_required",
+			next: "find_toolchain",
+		},
 	]);
 });
 
@@ -437,7 +441,8 @@ test("a previously shown list is usable without prior dispatch, but its correcte
 	await h.say("さっきの担当で");
 	expect(toolResults(h.state.calls.at(-1)!)).toContainEqual({
 		delegated: false,
-		code: "unknown_toolchain",
+		code: "toolchain_search_required",
+		next: "find_toolchain",
 	});
 	expect(h.state.searchSlots).toHaveLength(1);
 });
@@ -481,7 +486,8 @@ test("one persistent search per conversation: a new list replaces all old candid
 	expect(current).not.toContain("検索済みの担当候補");
 	expect(toolResults(h.state.calls.at(-1)!)).toContainEqual({
 		delegated: false,
-		code: "unknown_toolchain",
+		code: "toolchain_search_required",
+		next: "find_toolchain",
 	});
 	expect(h.state.searchSlots).toHaveLength(3);
 	const slots = h.store.read((db) =>

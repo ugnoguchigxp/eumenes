@@ -70,3 +70,37 @@ test("planPrune is read-only and separates old, recent, running, and protected i
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("planPrune and applyPrune prune old ad-hoc top-level files while protecting core files", () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-prune-files-"));
+	try {
+		const now = Date.parse("2026-11-22T12:00:00Z");
+		const oldTime = new Date(now - 20 * 86_400_000);
+		const recentTime = new Date(now - 2 * 86_400_000);
+		for (const [name, time] of [
+			["latest.json", oldTime],
+			["verify.lock", oldTime],
+			["preparation.json", oldTime],
+			["old-report.json", oldTime],
+			["recent-report.json", recentTime],
+		] as const) {
+			const full = join(dir, name);
+			writeFileSync(full, "data");
+			utimesSync(full, time, time);
+		}
+		const plan = planPrune(dir, { days: 14, now });
+		expect(plan.entries.map((e) => [e.name, e.kind, e.candidate])).toEqual([
+			["old-report.json", "top-file", true],
+			["recent-report.json", "top-file", false],
+		]);
+		const { removedInvestigations } = applyPrune(dir, { days: 14, now });
+		expect(removedInvestigations).toEqual(["old-report.json"]);
+		expect(existsSync(join(dir, "old-report.json"))).toBe(false);
+		expect(existsSync(join(dir, "recent-report.json"))).toBe(true);
+		expect(existsSync(join(dir, "latest.json"))).toBe(true);
+		expect(existsSync(join(dir, "verify.lock"))).toBe(true);
+		expect(existsSync(join(dir, "preparation.json"))).toBe(true);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

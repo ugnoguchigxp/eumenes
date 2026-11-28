@@ -51,6 +51,8 @@ export function createNoteDocuments(options: {
 		const item = scratch?.get(id);
 		if (item) scratch?.forgetWritten(id, item.conversationId);
 	};
+	const read = (db: Database, id: string) =>
+		forgotten.has(id) ? null : generated.originalInTransaction(db, id);
 	generated.configureOwner(OWNER, {
 		// A note the agent's list let go is still saved; only a forgotten one is not.
 		validInTransaction: (_db, id) => started.has(id) && !forgotten.has(id),
@@ -103,8 +105,36 @@ export function createNoteDocuments(options: {
 			});
 			return id;
 		},
-		readInTransaction: (db, id) =>
-			forgotten.has(id) ? null : generated.originalInTransaction(db, id),
+		readInTransaction: read,
+		listComposeSourcesInTransaction(db, conversationId, until, limit) {
+			return generated
+				.listOriginalsInTransaction(db, OWNER, conversationId, until, limit)
+				.filter(({ id }) => !forgotten.has(id));
+		},
+		readComposeSourceInTransaction(db, source, id) {
+			if (
+				!generated.ownsOriginalInTransaction(
+					db,
+					id,
+					OWNER,
+					source.conversationId,
+				)
+			)
+				return null;
+			const original = read(db, id);
+			return (
+				original && {
+					id,
+					kind: "note",
+					revision: "original",
+					label: original.title,
+					text: original.markdown,
+					digest: sha256Hex(
+						JSON.stringify([original.title, original.markdown]),
+					),
+				}
+			);
+		},
 		stateInTransaction(db, id) {
 			const receipt = generated.currentInTransaction(db, id);
 			if (!receipt) return { code: "markdown_not_found" };

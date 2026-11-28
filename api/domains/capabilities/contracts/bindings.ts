@@ -130,6 +130,7 @@ const timeLimitsV1 = z
  */
 const agentV1 = z.strictObject({
 	conversationHandoff: z.literal(true).optional(),
+	handoffMaterials: z.literal(true).optional(),
 	collaborationState: z
 		.union([z.literal(true), z.literal("host-bound")])
 		.optional(),
@@ -232,6 +233,13 @@ export const taskBindingV1 = z.strictObject({
 		childCalls: z.number().int().min(1).max(32),
 		searches: z.number().int().min(1).max(12),
 		modelCalls: z.number().int().min(2).max(96),
+		materials: z
+			.strictObject({
+				notes: z.number().int().min(1).max(60),
+				historyPages: z.number().int().min(1).max(8),
+				bytes: z.number().int().min(1_024).max(60_000),
+			})
+			.optional(),
 	}),
 });
 /**

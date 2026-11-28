@@ -34,7 +34,13 @@ const sourceSchema = z.object({
 	),
 	archiveAvailable: z.boolean(),
 	openSourceId: z.string().optional(),
-	preview: z.object({ title: z.string(), markdown: z.string() }).optional(),
+	preview: z
+		.object({
+			title: z.string(),
+			markdown: z.string(),
+			checkId: z.uuid().optional(),
+		})
+		.optional(),
 });
 const live = createLiveScreen<{
 	id: string | undefined;
@@ -87,10 +93,17 @@ export const markdownWebAdapter: WebArtifactAdapter = {
 				),
 			refetchInterval: visible ? 1500 : false,
 		});
+		const runId = session?.latestUserRunId ?? session?.activeRunId;
 		const capabilities = useQuery({
-			queryKey: [...root, "capabilities"],
+			queryKey: [...root, "capabilities", session?.id, runId, session?.epoch],
 			enabled: visible,
-			queryFn: ({ signal }) => client.markdownCapabilities(signal),
+			queryFn: ({ signal }) =>
+				client.markdownCapabilities(
+					signal,
+					session?.state === "active" && runId
+						? { runId, specialistSessionId: session.id, epoch: session.epoch }
+						: undefined,
+				),
 			refetchInterval: visible ? 60000 : false,
 		});
 		const refresh = useCallback(() => {
@@ -240,13 +253,37 @@ export const markdownWebAdapter: WebArtifactAdapter = {
 				capabilities.data?.maxRequestBytes,
 			),
 			async local(binding, event) {
-				if (
-					["markdown-files", "markdown-manage", "markdown-check"].includes(
-						binding.eventAction,
-					)
-				)
-					return management.local(event);
 				switch (binding.eventAction) {
+					case "markdown-files":
+					case "markdown-manage":
+						return management.local(event);
+					case "markdown-check": {
+						if (!data?.preview) return management.local(event);
+						const id = data.preview.checkId;
+						if (!id || id !== event.values.id)
+							return {
+								status: "rejected",
+								message: "確認する文書を開いてください。",
+							};
+						try {
+							const { archive } = await client.markdownCheckGenerated(id);
+							refresh();
+							return {
+								status: "accepted",
+								message:
+									archive.state === "saved"
+										? "Doclingへの保存を確認しました。"
+										: archive.state === "unknown"
+											? "Doclingの保存結果は未確定です。"
+											: "Doclingへの保存を確認できませんでした。",
+							};
+						} catch {
+							return {
+								status: "rejected",
+								message: "Doclingの保存結果を照会できませんでした。",
+							};
+						}
+					}
 					case "markdown-select":
 						return select(String(event.values.id));
 					case "markdown-reload":

@@ -36,7 +36,11 @@ export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
 			additionalProperties: false,
 			required: ["toolchain", "request"],
 			properties: {
-				toolchain: { type: "string", description: "宛先候補ID" },
+				toolchain: {
+					type: "string",
+					minLength: 1,
+					description: "提示された宛先候補ID",
+				},
 				request: {
 					type: "string",
 					minLength: 1,
@@ -144,6 +148,12 @@ export function createTalkWork(turn: Turn) {
 				delegated: false,
 				code: "invalid_arguments",
 				field: "toolchain",
+			});
+		if (!args.toolchain.trim() || !found.size)
+			return answer({
+				delegated: false,
+				code: "toolchain_search_required",
+				next: TOOL_NAMES.search,
 			});
 		const choice = found.get(args.toolchain);
 		if (!choice) return answer({ delegated: false, code: "unknown_toolchain" });

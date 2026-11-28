@@ -90,44 +90,45 @@ function watchSpokenAnswer({
 	audio: Map<string, Speech>;
 	append: (body: string, final?: boolean) => void;
 }) {
+	let handoff: string | undefined;
+	let departedGeneration: string | undefined;
+	const rotateSpeech = () => {
+		bindings.detachBody();
+		previousSpeech.push(bindings.speech!);
+		bindings.speechController.abort();
+		bindings.speechController = new AbortController();
+		sequence.generation++;
+		bindings.bodyPrefix = "";
+		bindings.sourcePrefix = "";
+		bindings.speech = startSpeech();
+		// Update the player's generation even while the next phase has nothing to play.
+		const scoped = bindings.speechController.signal;
+		void store
+			.write((db) => {
+				const current = get(db, utteranceId);
+				if (!scoped.aborted && current?.status === "responding")
+					update(db, utteranceId, current.revision, current.status, clock());
+			})
+			.catch((error) => {
+				if (!scoped.aborted) failSpeech(error);
+			});
+	};
 	const unsubscribeBody = dialogue.subscribeAnswerStream(run.id, (body) => {
-		if (controller.signal.aborted || speechFailure.signal.aborted) return;
+		if (
+			controller.signal.aborted ||
+			speechFailure.signal.aborted ||
+			body.generationId === departedGeneration
+		)
+			return;
 		try {
 			if (bindings.generationId !== body.generationId) {
 				bindings.detachBody();
 				const replacing = bindings.generationId !== undefined;
 				bindings.generationId = body.generationId;
-				if (replacing) {
-					previousSpeech.push(bindings.speech!);
-					bindings.speech = undefined;
-				}
 				// Freeze the prepared input's conversation once for this generation.
 				preparation.context =
 					dialogue.answerContext(run.id) ?? preparation.context;
-				if (replacing) {
-					bindings.speechController = new AbortController();
-					sequence.generation++;
-					bindings.bodyPrefix = "";
-					bindings.sourcePrefix = "";
-					bindings.speech = startSpeech();
-					// Notify the browser even if the new generation takes time to speak.
-					const scoped = bindings.speechController.signal;
-					void store
-						.write((db) => {
-							const current = get(db, utteranceId);
-							if (!scoped.aborted && current?.status === "responding")
-								update(
-									db,
-									utteranceId,
-									current.revision,
-									current.status,
-									clock(),
-								);
-						})
-						.catch((error) => {
-							if (!scoped.aborted) failSpeech(error);
-						});
-				}
+				if (replacing) rotateSpeech();
 				const revoke = () => {
 					const reason =
 						body.signal.reason ?? new Error("generation_cancelled");
@@ -161,6 +162,20 @@ function watchSpokenAnswer({
 			if (["failed", "cancelled", "interrupted"].includes(progress.status)) {
 				bindings.speechController.abort();
 				audio.delete(utteranceId);
+				return;
+			}
+			if (progress.handoff) {
+				if (progress.handoff === handoff) return;
+				try {
+					handoff = progress.handoff;
+					departedGeneration = bindings.generationId;
+					bindings.generationId = undefined;
+					bindings.announcement =
+						progress.announcement ?? bindings.announcement;
+					rotateSpeech();
+				} catch (error) {
+					failSpeech(error);
+				}
 				return;
 			}
 			const newNotice =

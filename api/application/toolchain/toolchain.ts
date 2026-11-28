@@ -14,6 +14,9 @@ import { createSupervisionAdapter } from "../work/supervision-adapter";
 import { createClaudeCodeTaskAdapter } from "../work/claude-code-task-adapter";
 import { createWebNoteAdapters } from "../web-note/web-note-adapter";
 import { createMarkdownAdapter } from "../markdown/markdown-adapter";
+import { createMarkdownComposeAdapter } from "../markdown/compose-adapter";
+import { createMarkdownCompose } from "../../domains/markdown";
+import type { Receipt } from "../../domains/inference";
 import { createArchiveResearchAdapter } from "../markdown/archive-research-adapter";
 import {
 	createArchiveResearchTools,
@@ -268,7 +271,9 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.uiCompositions ? ["ui-compositions"] : []),
 		...(options.objectRecognition ? ["object-recognition"] : []),
 		...(options.shell ? ["shell"] : []),
-		...(options.terminals || options.worksEnabled ? ["claude-code"] : []),
+		...(options.claudeRunner || options.terminals || options.worksEnabled
+			? ["claude-code"]
+			: []),
 		...(options.kanban && options.terminals ? ["kanban"] : []),
 		...(options.kanbanSdk ? ["codex-tasks"] : []),
 		...(options.weather ? ["weather"] : []),
@@ -306,6 +311,33 @@ async function seedToolchainCapabilities(
 	return capabilities;
 }
 
+function registeredCompose(
+	store: SqliteStore,
+	queue: QueueService,
+	markdown: ToolchainOptions["markdown"],
+	capabilities: () => ReturnType<typeof createCapabilities>,
+) {
+	if (!markdown) return undefined;
+	const service = createMarkdownCompose<Receipt>({
+		store,
+		queue,
+		generated: markdown.generated,
+		bindingCurrentInTransaction(db, work) {
+			return (
+				capabilities().toolchainBindingInTransaction(
+					db,
+					work.toolchainRevisionId,
+					{ retained: true },
+				)?.binding.revisionId === work.bindingRevisionId
+			);
+		},
+	});
+	return {
+		service,
+		adapter: createMarkdownComposeAdapter(service, capabilities),
+	};
+}
+
 export async function createToolchain(
 	store: SqliteStore,
 	queue: QueueService,
@@ -335,9 +367,16 @@ export async function createToolchain(
 	const stock = options.stock && createStockAdapter(options.stock);
 	// Typed domain adapters this host offers; bundles naming any other adapter are not registered.
 	const collaboration = createCollaborationHost(queue, options.schedules);
+	const markdownCompose = registeredCompose(
+		store,
+		queue,
+		options.markdown,
+		() => capabilities,
+	);
 	const registry = createAdapterRegistry([
 		...collaboration.adapters,
 		...(options.markdown ? [createMarkdownAdapter(options.markdown)] : []),
+		...(markdownCompose ? [markdownCompose.adapter] : []),
 		...(options.markdown
 			? [createArchiveResearchAdapter(options.markdown, () => taskRuntime)]
 			: []),
@@ -561,6 +600,7 @@ export async function createToolchain(
 	return {
 		capabilities,
 		webNote: webNoteRuntime,
+		markdownCompose: markdownCompose?.service,
 		developmentSupervision: supervision,
 		claudeCode,
 		collaboration,

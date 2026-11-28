@@ -7,7 +7,10 @@ import { isSystemPrompt } from "../contracts";
 import type { AssignmentDetails } from "../contracts/agency-always-on";
 import { saveAnnouncement, transition } from "../repository";
 import { resolveDelegateRefs } from "./delegate-refs";
-import { REPAIR_TOOLCHAIN, verifiedDiagnostic } from "./diagnostic-evidence";
+import {
+	REPAIR_TOOLCHAIN,
+	repairDiagnosticReference,
+} from "./diagnostic-evidence";
 import { eventText } from "./event-text";
 import { executionSourceInTransaction } from "./execution-source";
 import {
@@ -158,7 +161,7 @@ async function handOver(
 			const run = current(tx);
 			if (
 				chosen.diagnosticRef &&
-				!verifiedDiagnostic(
+				!repairDiagnosticReference(
 					deps,
 					tx,
 					run.conversationId,
@@ -407,6 +410,21 @@ export async function delegate(
 	if (args.diagnosticRef && card.id !== REPAIR_TOOLCHAIN)
 		return {
 			result: { delegated: false, code: "diagnostic_ref_not_supported" },
+		};
+	if (
+		args.diagnosticRef &&
+		!store.read((db) =>
+			repairDiagnosticReference(
+				deps,
+				db,
+				x.input.conversationId,
+				args.diagnosticRef!,
+				x.current(db).id,
+			),
+		)
+	)
+		return {
+			result: { delegated: false, code: "diagnostic_evidence_changed" },
 		};
 	const { diagnosticRef: _reserved, ...inputs } = args.inputs ?? {};
 	const { uris, references } = await resolveDelegateRefs(

@@ -1,17 +1,15 @@
 import {
 	closeSync,
 	constants,
+	existsSync,
 	mkdirSync,
 	openSync,
+	readFileSync,
 	writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { flock } from "../api/infrastructure/flock";
-import {
-	allSourceFiles,
-	checkBoundaries,
-	unusedDependencies,
-} from "./boundaries";
+import { allSourceFiles, checkBoundariesAndUnused } from "./boundaries";
 import { closure } from "./domains";
 import { checkFixedNames } from "./fixed-names";
 import { testInventory } from "./test-inventory";
@@ -45,6 +43,84 @@ import {
 	type Finding,
 	type StaticScope,
 } from "./verification-static";
+
+const DS_CACHE_REL = "node_modules/.cache/eumenes-ds-verify.json";
+
+function dsInputRevision(root: string): string {
+	const hash = new Bun.CryptoHasher("sha256");
+	const paths = [
+		"packages/design-system/package.json",
+		"packages/design-system/tsconfig.json",
+		"packages/design-system/tsconfig.build.json",
+		"packages/design-system/vite.config.ts",
+		...sourceFiles(root, "packages/design-system/src"),
+	]
+		.filter((path) => existsSync(join(root, path)))
+		.sort();
+	for (const path of paths) {
+		const content = readFileSync(join(root, path));
+		hash.update(`${Buffer.byteLength(path)}:${path}:${content.length}:`);
+		hash.update(content);
+	}
+	return hash.digest("hex");
+}
+
+function readDsCache(root: string): {
+	inputRevision: string;
+	distRevision: string;
+} | null {
+	try {
+		const raw = JSON.parse(
+			readFileSync(join(root, DS_CACHE_REL), "utf8"),
+		) as Partial<{ inputRevision: string; distRevision: string }>;
+		return raw.inputRevision && raw.distRevision
+			? { inputRevision: raw.inputRevision, distRevision: raw.distRevision }
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+function writeDsCache(
+	root: string,
+	data: { inputRevision: string; distRevision: string },
+) {
+	const path = join(root, DS_CACHE_REL);
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, `${JSON.stringify(data, null, "\t")}\n`);
+}
+
+function isDsUpToDate(root: string): {
+	upToDate: boolean;
+	inputRevision: string;
+	currentDist?: string;
+} {
+	const inputRevision = dsInputRevision(root);
+	const cache = readDsCache(root);
+	if (!cache || cache.inputRevision !== inputRevision)
+		return { upToDate: false, inputRevision };
+	try {
+		const currentDist = distRevision(join(root, "packages/design-system/dist"));
+		return currentDist === cache.distRevision
+			? { upToDate: true, inputRevision, currentDist }
+			: { upToDate: false, inputRevision };
+	} catch {
+		return { upToDate: false, inputRevision };
+	}
+}
+
+function runSyncOrThrow(root: string, args: string[], label: string) {
+	const result = Bun.spawnSync([process.execPath, ...args], {
+		cwd: root,
+		stdio: ["inherit", "pipe", "pipe"],
+	});
+	const out = result.stdout.toString();
+	const err = result.stderr.toString();
+	if (out) process.stdout.write(out);
+	if (err) process.stderr.write(err);
+	if (result.exitCode !== 0)
+		throw new Error(`${label} failed (${result.exitCode})`);
+}
 
 export function verificationPlan(
 	root: string,
@@ -102,23 +178,9 @@ export function verificationPlan(
 			);
 		},
 	});
-	check("boundaries", () => {
-		const files = [
-			"api",
-			"web/src",
-			"client",
-			"cli",
-			"packages/artifact-ui/src",
-			"packages/coding-runner/src",
-			"packages/coding-runner/test",
-		]
-			.flatMap((path) => sourceFiles(root, path))
-			.filter((path) => /\.tsx?$/.test(path));
-		return boundaryFindings([
-			...checkBoundaries(files),
-			...unusedDependencies(allSourceFiles()),
-		]);
-	});
+	check("boundaries", () =>
+		boundaryFindings(checkBoundariesAndUnused(allSourceFiles())),
+	);
 	check(
 		"system-context",
 		tool(["run", "context:check"], (output) => contextFindings(output, root)),
@@ -138,27 +200,52 @@ export function verificationPlan(
 	);
 	check("format", tool(["run", "format:check"], formatFindings));
 	check("lint", tool(["run", "lint", "--format", "unix"], lintFindings));
+	let dsState: ReturnType<typeof isDsUpToDate> | undefined;
+	const checkDsState = () => (dsState ??= isDsUpToDate(root));
 	// Regular check includes stories/tests; build's tsconfig deliberately excludes them.
-	command("design-system typecheck", [
-		"run",
-		"--cwd",
-		"packages/design-system",
-		"typecheck",
-	]);
+	// Skips re-running when packages/design-system inputs and dist match the verified cache.
+	plan.push({
+		name: "design-system typecheck",
+		action() {
+			if (checkDsState().upToDate) {
+				console.log("[verify] design-system unchanged; reusing cached check");
+				return;
+			}
+			runSyncOrThrow(
+				root,
+				["run", "--cwd", "packages/design-system", "typecheck"],
+				"design-system typecheck",
+			);
+		},
+	});
 	plan.push({
 		name: "design-system build",
-		command: [
-			process.execPath,
-			"run",
-			"--cwd",
-			"packages/design-system",
-			"build",
-		],
 		action() {
-			report.build.inputRevision = report.revision;
-			report.build.distAfterBuild = distRevision(
-				join(root, "packages/design-system/dist"),
+			const state = checkDsState();
+			if (state.upToDate && state.currentDist) {
+				console.log("[verify] design-system unchanged; reusing cached dist");
+				report.build.inputRevision = report.revision;
+				report.build.distAfterBuild = state.currentDist;
+				return;
+			}
+			runSyncOrThrow(
+				root,
+				[
+					"run",
+					...(Bun.which("node") ? [] : ["--bun"]),
+					"--cwd",
+					"packages/design-system",
+					"build",
+				],
+				"design-system build",
 			);
+			const builtDist = distRevision(join(root, "packages/design-system/dist"));
+			writeDsCache(root, {
+				inputRevision: state.inputRevision,
+				distRevision: builtDist,
+			});
+			report.build.inputRevision = report.revision;
+			report.build.distAfterBuild = builtDist;
 		},
 	});
 	check(

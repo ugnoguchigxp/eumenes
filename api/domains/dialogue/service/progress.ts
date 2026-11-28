@@ -24,6 +24,9 @@ export function createProgress(deps: DialogueDeps) {
 			text: answer?.conversationId === run.conversationId ? answer.text : "",
 			provisional: null,
 			announcement: run.announcement ?? null,
+			...(run.announcement && run.specialistSessionId
+				? { handoff: run.specialistSessionId }
+				: {}),
 			error: run.status === "failed" ? run.error : null,
 		};
 	}
@@ -94,6 +97,7 @@ export function createProgress(deps: DialogueDeps) {
 				value.status !== previous?.status ||
 				value.text !== previous.text ||
 				value.announcement !== previous.announcement ||
+				value.handoff !== previous.handoff ||
 				value.error !== previous.error
 			)
 				publish(id);

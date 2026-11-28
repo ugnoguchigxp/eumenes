@@ -7,7 +7,16 @@ import {
 	createDebugDiagnostics,
 	type DebugDiagnosticsOptions,
 } from "./debug-diagnostics";
-import { backgroundDiagnostic } from "./diagnostic-evidence";
+import {
+	backgroundDiagnostic,
+	repairDiagnosticReference,
+} from "./diagnostic-evidence";
+import {
+	recordMarkdownRecovery,
+	recordRunFailure,
+	runFailures,
+	specialistRunForSave,
+} from "./run-failures";
 import { createSpecialistOps } from "./specialist-commands";
 import { activeSpecialistAgentLabel } from "./specialist-intake";
 import { flushCancelled } from "./specialist-core";
@@ -248,6 +257,7 @@ export function createDialogueService({
 		store,
 		agents,
 		logFile: logFile ?? (() => undefined),
+		observedInTransaction: (db, run) => runFailures(deps, db, run),
 	});
 	let eraseRetiredResearch: RetiredResearchErase | undefined;
 	const service = {
@@ -263,6 +273,16 @@ export function createDialogueService({
 		backgroundDiagnosticInTransaction: (db: Database, conversationId: string) =>
 			backgroundDiagnostic(deps, db, conversationId),
 		executionSourceInTransaction: executionSourceInTransaction.bind(null, deps),
+		recordRunFailureInTransaction: recordRunFailure.bind(null, deps),
+		recordMarkdownRecoveryInTransaction: recordMarkdownRecovery.bind(
+			null,
+			deps,
+		),
+		specialistRunForSaveInTransaction: specialistRunForSave.bind(null, deps),
+		repairDiagnosticReferenceInTransaction: repairDiagnosticReference.bind(
+			null,
+			deps,
+		),
 		notifyInTransaction: intake.notifyInTransaction,
 		revokeExecutionNoticeInTransaction: (db: Database, eventId: string) =>
 			revokeExecutionNotice(deps, db, eventId),

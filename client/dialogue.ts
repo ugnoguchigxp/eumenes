@@ -13,7 +13,7 @@ import {
 	type SpecialistCommandKind,
 	type SpecialistRetarget,
 } from "../api/domains/dialogue/contracts";
-import { callJson, json, withQuery, type Transport } from "./transport";
+import { callJson, json, type Transport } from "./transport";
 import { watchRun } from "./run-stream";
 export function dialogueClient(transport: Transport) {
 	return {

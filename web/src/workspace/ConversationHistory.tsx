@@ -1,7 +1,8 @@
 /* eslint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- This labelled scroll region needs focus for keyboard history navigation. */
-import { lazy, Suspense, useCallback } from "react";
+import { lazy, Suspense, useCallback, useMemo } from "react";
 import type { EumenesClient } from "../../../client";
 import type { Message } from "../../../api/domains/conversation/contracts";
+import { isCompletedAnswerTimeout } from "../../../api/domains/dialogue/contracts";
 import { ResourceChips } from "../domains/resources";
 import { formatResourceUri } from "../../../api/domains/resources/contracts";
 import { SCRATCH_RESOURCE_KIND } from "../../../api/domains/scratch/contracts";
@@ -9,6 +10,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { LiveMessageList } from "./LiveMessageList";
 import { ConversationFailures } from "./ConversationFailures";
 import { RunDetails, RunFailure } from "./RunDetails";
+import { ErrorReportButton, RUN_FAILURE_HEADING } from "./ErrorReportDialog";
 import { ThinkingRow } from "./ThinkingRow";
 import { LiveVoicePanel } from "../domains/live-voice";
 import type { usePanelResources } from "./usePanelResources";
@@ -54,6 +56,10 @@ export function ConversationHistory({
 	const { openResource } = resources;
 	const resourceData = resources.resources.data;
 	const runList = runs.data;
+	const runsById = useMemo(
+		() => new Map(runList?.map((run) => [run.id, run])),
+		[runList],
+	);
 	const agentName = settings.data?.general.agentName;
 	const { playingId, play, stop } = replay;
 	const onOpenResource = useCallback(
@@ -61,8 +67,14 @@ export function ConversationHistory({
 		[openResource],
 	);
 	const renderInsideMessage = useCallback(
-		(message: Message) =>
-			message.role === "assistant" || message.role === "user" ? (
+		(message: Message) => {
+			if (message.role !== "assistant" && message.role !== "user") return null;
+			const run =
+				message.role === "assistant" && message.runId
+					? runsById.get(message.runId)
+					: undefined;
+			const answerRun = run?.answerMessageId === message.id ? run : undefined;
+			return (
 				<>
 					<ResourceChips
 						messageId={message.id}
@@ -77,27 +89,29 @@ export function ConversationHistory({
 							)
 						}
 					/>
-					{onInspectContext &&
-						message.role === "assistant" &&
-						message.runId &&
-						runList?.some(
-							(run) =>
-								run.id === message.runId && run.answerMessageId === message.id,
-						) && (
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								onClick={(event) =>
-									onInspectContext(message.runId!, event.currentTarget)
-								}
-							>
-								この返答の入力を見る
-							</Button>
-						)}
+					{answerRun && isCompletedAnswerTimeout(answerRun) && (
+						<ErrorReportButton
+							load={(signal) => client.runErrorReport(answerRun.id, signal)}
+							heading={RUN_FAILURE_HEADING}
+							summary="回答の生成が時間切れになりました"
+						/>
+					)}
+					{onInspectContext && answerRun && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={(event) =>
+								onInspectContext(answerRun.id, event.currentTarget)
+							}
+						>
+							この返答の入力を見る
+						</Button>
+					)}
 				</>
-			) : null,
-		[resourceData, openResource, onInspectContext, runList],
+			);
+		},
+		[client, resourceData, openResource, onInspectContext, runsById],
 	);
 	const debugEntries =
 		debugMode && !debugDiagnostics.isError

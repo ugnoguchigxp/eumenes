@@ -44,6 +44,7 @@ const specialistSessionSchema = z.object({
 	 */
 	epoch: z.number().int(),
 	activeRunId: z.string().nullable(),
+	latestUserRunId: z.string().nullable().optional(),
 	/** The work's unsaved/busy state as the domain reports it now. */
 	dirty: z.boolean(),
 	busy: z.boolean(),
@@ -186,6 +187,8 @@ export type SpecialistSet = {
 	agent: {
 		/** Read recent same-conversation context when taking over an ongoing task. */
 		conversationHandoff?: true;
+		/** Read the verified materials offered with a handoff. */
+		handoffMaterials?: true;
 		/** Opt-in source-backed state, extracted in the same control call. Frozen in a new binding revision. */
 		collaborationState?: true | "host-bound";
 		document: {

@@ -13,6 +13,7 @@ import {
 	generatedRow,
 	generatedReceipt,
 	generatedValue,
+	listGeneratedOriginals,
 } from "../repository/generated";
 import {
 	registerGeneratedJob,
@@ -31,6 +32,15 @@ export function createGeneratedDocuments(
 	const owners = new Map<string, GeneratedHost>();
 	const hostFor = (ownerRef: string) =>
 		owners.get(ownerRef.slice(0, ownerRef.indexOf(":"))) ?? host;
+	const visible = (
+		db: Database,
+		row: NonNullable<ReturnType<typeof generatedRow>>,
+	) =>
+		row.state !== "cancelled" &&
+		hostFor(generatedValue(row).ownerRef)?.visibleInTransaction?.(
+			db,
+			row.id,
+		) !== false;
 	const storedPreview = (db: Database, input: GeneratedInput) => {
 		const owner = hostFor(input.ownerRef);
 		return (
@@ -52,7 +62,10 @@ export function createGeneratedDocuments(
 			aborted.clear();
 		},
 		async reconcile(id: string, signal: AbortSignal) {
-			const r = store.read((db) => generatedRow(db, id));
+			const r = store.read((db) => {
+				const found = generatedRow(db, id);
+				return found && visible(db, found) ? found : null;
+			});
 			if (!r || r.state === "pending") throw new Error("markdown_not_found");
 			if (
 				generatedReceipt(r).archive.state !== "unknown" ||
@@ -64,6 +77,7 @@ export function createGeneratedDocuments(
 				const current = generatedRow(db, id);
 				if (
 					!current ||
+					!visible(db, current) ||
 					current.digest !== r.digest ||
 					archive.binding() !== r.binding
 				)
@@ -90,6 +104,7 @@ export function createGeneratedDocuments(
 			const r = generatedRow(db, id);
 			if (
 				!r ||
+				!visible(db, r) ||
 				r.state !== "settled" ||
 				generatedReceipt(r).local.state !== "saved" ||
 				!hasLocal(db, generatedValue(r))
@@ -98,7 +113,27 @@ export function createGeneratedDocuments(
 			const { title, markdown } = generatedValue(r);
 			return { title, markdown };
 		},
+		visibleInTransaction(db: Database, id: string) {
+			const row = generatedRow(db, id);
+			return !!row && visible(db, row);
+		},
 		/** The frozen input retained by this owner, not a claim that external saving succeeded. */
+		listOriginalsInTransaction: listGeneratedOriginals,
+		ownsOriginalInTransaction(
+			db: Database,
+			id: string,
+			owner: string,
+			conversationId: string,
+		) {
+			const row = generatedRow(db, id);
+			if (!row || row.state === "cancelled") return false;
+			const input = generatedValue(row);
+			return (
+				"conversationId" in input &&
+				input.conversationId === conversationId &&
+				input.ownerRef.startsWith(`${owner}:${conversationId}:`)
+			);
+		},
 		originalInTransaction(db: Database, id: string) {
 			const r = generatedRow(db, id);
 			if (!r || r.state === "cancelled") return null;

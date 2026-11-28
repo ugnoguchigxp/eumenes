@@ -6,6 +6,7 @@ import { migrations } from "../../../application/migrations";
 import { offlineBundleHost } from "../../../application/toolchain/toolchain-adapters";
 import { createCapabilities, hash } from "../../capabilities";
 import { createQueue } from "../../queue";
+import type { ExecutionReference } from "../../tool-runtime";
 import {
 	createWebNote,
 	type SourcePort,
@@ -92,7 +93,10 @@ export async function fixture(
 	});
 	service.configure(source);
 	const request = "明日の七里ヶ浜の日の出時刻を調べる";
-	const start = (text = request, extra: { deadline?: number } = {}) =>
+	const start = (
+		text = request,
+		extra: { deadline?: number; references?: ExecutionReference[] } = {},
+	) =>
 		store.write((db) =>
 			service.task.startInTransaction(db, {
 				source: {
@@ -104,8 +108,8 @@ export async function fixture(
 				},
 				request: text,
 				references: [],
-				toolchainRevisionId: "toolchain:web.note@4",
-				bindingRevisionId: "binding:web.note@2",
+				toolchainRevisionId: "toolchain:web.note@6",
+				bindingRevisionId: "binding:web.note@3",
 				...extra,
 			}),
 		);
@@ -114,7 +118,7 @@ export async function fixture(
 		instructions: store.read((db) => {
 			const set = capabilities.toolchainSetInTransaction(
 				db,
-				"toolchain:web.note@4",
+				"toolchain:web.note@6",
 			);
 			return [set.profile, ...set.skills].join("\n");
 		}),
@@ -129,6 +133,18 @@ export async function fixture(
 		run() {
 			queue.start();
 		},
+		/** The run's kept state (`data_json`). */
+		state: (id: string) =>
+			store.read(
+				(db) =>
+					JSON.parse(
+						(
+							db
+								.query("SELECT data_json FROM web_note_runs WHERE id=?")
+								.get(id) as { data_json: string }
+						).data_json,
+					) as Record<string, unknown>,
+			),
 		view: (id: string) =>
 			store.readSnapshot((db) => service.task.viewInTransaction(db, id)),
 		invalidate: () => {

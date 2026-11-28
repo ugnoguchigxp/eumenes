@@ -43,6 +43,7 @@ export type SaveOutcome =
 			code: string;
 			state: "unknown" | "conflict" | "unsaved";
 			remote?: ArchivedDocument;
+			httpStatus?: number;
 	  };
 /** Bounded GET-only confirmation; even repeated 404s cannot prove a pending PUT never committed. */
 export async function confirmSave(
@@ -105,6 +106,8 @@ export async function executeArchiveSave(
 			AbortSignal.any([signal, AbortSignal.timeout(30000)]),
 		);
 	} catch (error) {
+		const httpStatus =
+			error instanceof ArchiveFailure ? error.httpStatus : undefined;
 		if (signal.aborted || archive.binding() !== frozen.binding)
 			return {
 				ok: false,
@@ -112,7 +115,7 @@ export async function executeArchiveSave(
 				state: "unknown",
 			};
 		if (error instanceof ArchiveFailure && error.outcome === "failed")
-			return { ok: false, code: error.code, state: "unsaved" };
+			return { ok: false, code: error.code, state: "unsaved", httpStatus };
 		const result = await confirmSave(
 			archive,
 			frozen,
@@ -129,8 +132,9 @@ export async function executeArchiveSave(
 				ok: false,
 				code: "markdown_archive_conflict",
 				state: "conflict",
+				httpStatus,
 			};
-		return result;
+		return result.ok ? result : { ...result, httpStatus };
 	}
 }
 export function adoptSave(
@@ -180,10 +184,29 @@ export function createArchiveSave(
 	queue: QueueService,
 	publish?: () => void,
 ) {
-	const handler: HandlerDefinition<{ id: string }, PendingSave, SaveOutcome> = {
+	const payload = z.strictObject({ id: z.uuid(), runId: z.uuid().optional() });
+	let observer:
+		| {
+				runForSessionInTransaction(
+					db: Database,
+					sessionId: string,
+				): string | null;
+				failureInTransaction(
+					db: Database,
+					runId: string,
+					code: string,
+					status?: number,
+				): void;
+		  }
+		| undefined;
+	const handler: HandlerDefinition<
+		z.infer<typeof payload>,
+		PendingSave,
+		SaveOutcome
+	> = {
 		kind: "markdown.archive",
 		payloadVersions: [1],
-		schema: z.strictObject({ id: z.uuid() }),
+		schema: payload,
 		recovery: "interrupt",
 		prepareInTransaction(db, claim) {
 			const input = db
@@ -207,6 +230,13 @@ export function createArchiveSave(
 					? result.result
 					: { ok: false, code: "markdown_archive_unknown", state: "unknown" };
 			adoptSave(db, input, outcome);
+			if (!outcome.ok && claim.payload.runId)
+				observer?.failureInTransaction(
+					db,
+					claim.payload.runId,
+					outcome.code,
+					outcome.httpStatus,
+				);
 			return outcome.ok
 				? "applied"
 				: { status: "failed", errorCode: outcome.code };
@@ -220,6 +250,9 @@ export function createArchiveSave(
 	};
 	return {
 		handler,
+		observe(value: NonNullable<typeof observer>) {
+			observer = value;
+		},
 		enqueue(
 			db: Database,
 			requestId: string,
@@ -266,6 +299,15 @@ export function createArchiveSave(
 					? document.saved_recovery
 					: document.content_json;
 			const digest = archiveDigest(markdown, recovery);
+			const session =
+				observer &&
+				db
+					.query<{ session_id: string }, [string]>(
+						"SELECT session_id FROM markdown_sessions WHERE document_id=?",
+					)
+					.get(document.id);
+			const runId =
+				session && observer?.runForSessionInTransaction(db, session.session_id);
 			db.query(
 				`INSERT INTO markdown_saves(id,document_id,title,content_json,markdown,revision,source_id,remote_revision,binding,namespace,path,recovery,content_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			).run(
@@ -287,7 +329,7 @@ export function createArchiveSave(
 				scope: "markdown",
 				kind: "markdown.archive",
 				dedupeKey: requestId,
-				payload: { id: requestId },
+				payload: { id: requestId, ...(runId ? { runId } : {}) },
 				subjectRef: document.id,
 				lane: "interactive",
 				concurrencyKey: `markdown:${document.id}`,

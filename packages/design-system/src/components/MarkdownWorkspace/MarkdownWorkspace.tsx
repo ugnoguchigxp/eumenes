@@ -38,7 +38,11 @@ const signature = (title: string, document: unknown) =>
 	JSON.stringify({ title, document });
 export function MarkdownWorkspace(props: MarkdownWorkspaceProps) {
 	return props.preview ? (
-		<ReadOnlyDocument {...props.preview} />
+		<ReadOnlyDocument
+			{...props.preview}
+			onCheck={props.onCheck}
+			pending={props.pending}
+		/>
 	) : (
 		<EditableWorkspace {...props} />
 	);
@@ -47,10 +51,11 @@ export function MarkdownWorkspace(props: MarkdownWorkspaceProps) {
 function ReadOnlyDocument({
 	title,
 	markdown,
-}: {
-	title: string;
-	markdown: string;
-}) {
+	checkId,
+	onCheck,
+	pending,
+}: NonNullable<MarkdownWorkspaceProps["preview"]> &
+	Pick<MarkdownWorkspaceProps, "onCheck" | "pending">) {
 	const editor = useMemo(
 		() => createMarkdownEditor(importMarkdown(markdown)),
 		[markdown],
@@ -60,6 +65,21 @@ function ReadOnlyDocument({
 			<header className="ds-markdown-documentbar">
 				<strong>{title}</strong>
 				<span>一時保存 · 閲覧のみ</span>
+				<button
+					type="button"
+					onClick={() => downloadMarkdown(markdown, `${title || "無題"}.md`)}
+				>
+					Markdownを書き出す
+				</button>
+				{checkId && onCheck && (
+					<button
+						type="button"
+						disabled={pending}
+						onClick={() => void onCheck(checkId)}
+					>
+						Doclingの保存状態を確認
+					</button>
+				)}
 			</header>
 			<Plate editor={editor} readOnly>
 				<PlateContent aria-label="文書本文" className="ds-markdown-content" />

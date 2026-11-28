@@ -97,6 +97,8 @@ export async function agendaFixture(
 			NonNullable<Parameters<typeof harness>[0]>,
 			"voiceText" | "firstRound"
 		>;
+		/** Drive assignments through dialogue's actual delegate operation. */
+		connectAssignments?: boolean;
 		backgroundPaused?: AgencyHostDeps["backgroundPaused"];
 		goals?: Pick<
 			NonNullable<AgencyHostDeps["agendaGoals"]>,
@@ -111,7 +113,16 @@ export async function agendaFixture(
 		memory: true,
 		resources: true,
 		everyday: true,
-		...(options.dialogue
+		...(options.connectAssignments
+			? {
+					agency: {
+						assign: (input) => host.dialoguePort.assign!(input),
+						servesRepliesInTransaction: (db, id) =>
+							host.dialoguePort.servesRepliesInTransaction!(db, id),
+					},
+				}
+			: {}),
+		...(options.dialogue || options.connectAssignments
 			? {
 					...options.dialogue,
 					conversationAgent: {
@@ -163,6 +174,7 @@ export async function agendaFixture(
 		producesInTransaction: h.toolchain.capabilities.producesInTransaction,
 		memory: h.memory!,
 		queue: h.queue,
+		repairDiagnostic: h.dialogue.repairDiagnosticReferenceInTransaction,
 		now: () => now,
 	});
 	const catalogOf = (db: Parameters<typeof port.catalogInTransaction>[0]) =>

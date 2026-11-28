@@ -139,6 +139,8 @@ export function finish(
 	row.state = status as RunRow["state"];
 	const state = stateOf(row);
 	state.result = result;
+	// The user's words and the notes were for the researcher only: an ended run keeps neither.
+	delete state.briefing;
 	if (state.source.origin === "goal") {
 		save(db, row, state, ctx.now());
 		ctx.goal()?.observeInTransaction(db, state.source, goalReceipt(row, state));

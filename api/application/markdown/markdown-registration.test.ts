@@ -65,9 +65,17 @@ test("seeding upgrades the published editor without rewriting v1, and repeated s
 				.read((db) => capabilities.toolchainsInTransaction(db))
 				.find((t) => t.id === "markdown.collaborate"),
 		).toMatchObject({
-			revisionId: "toolchain:markdown.collaborate@5",
-			bindingRevisionId: "binding:markdown.collaborate@5",
+			revisionId: "toolchain:markdown.collaborate@6",
+			bindingRevisionId: "binding:markdown.collaborate@6",
 			artifactRevisionId: "artifact:markdown.workspace@4",
+		});
+		expect(
+			store
+				.read((db) => capabilities.toolchainsInTransaction(db))
+				.find((t) => t.id === "markdown.compose"),
+		).toMatchObject({
+			revisionId: "toolchain:markdown.compose@1",
+			bindingRevisionId: "binding:markdown.compose@1",
 		});
 	} finally {
 		await store.close();

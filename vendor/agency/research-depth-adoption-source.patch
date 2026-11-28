@@ -1,0 +1,289 @@
+diff --git a/package.json b/package.json
+index c58b051..e713064 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.14",
++	"version": "0.1.16",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/runtime/agenda/goal-permits.ts b/runtime/agenda/goal-permits.ts
+index 870160b..a6531be 100644
+--- a/runtime/agenda/goal-permits.ts
++++ b/runtime/agenda/goal-permits.ts
+@@ -52,7 +52,8 @@ export function decodePermit({
+ 	...row
+ }: PermitRow): GoalPermit {
+ 	const scope = JSON.parse(scopeJson) as GoalPermitScope;
+-	if (scope.version !== 1) throw new Error("goal_permit_version_unknown");
++	if (scope.version !== 1 && scope.version !== 2)
++		throw new Error("goal_permit_version_unknown");
+ 	return {
+ 		...row,
+ 		scope,
+@@ -86,6 +87,16 @@ export function permitForOperation(
+ }
+ 
+ export function normalizedPermitScope(scope: GoalPermitScope): GoalPermitScope {
++	if (scope.version === 2)
++		return {
++			version: 2,
++			basis: { kind: "policy", revision: scope.basis.revision },
++			workspaceRef: scope.workspaceRef,
++			readablePaths: [],
++			writablePaths: [],
++			checks: [],
++			expiresAtMs: scope.expiresAtMs,
++		};
+ 	const sorted = (values: readonly string[]) => [...new Set(values)].sort();
+ 	return {
+ 		version: 1,
+@@ -178,22 +189,40 @@ export function matchesPolicy(permit: GoalPermit, policy: GoalReadPolicyGrant) {
+ 	);
+ }
+ 
+-export function applyReadPolicy(
++export function applyGoalPolicy(
+ 	db: Database,
+ 	row: GoalProgress,
+ 	policy: GoalReadPolicyGrant,
+ ) {
++	const workspace = policy.scope.version === 2;
+ 	if (
+ 		!policy.policyKey ||
+ 		!policy.policyGeneration ||
+ 		policy.scope.basis.kind !== "policy" ||
+ 		policy.scope.writablePaths.length ||
+-		policy.impact !== "read"
++		policy.impact !== (workspace ? "workspace" : "read") ||
++		(workspace &&
++			(policy.scope.readablePaths.length ||
++				policy.scope.checks.length ||
++				policy.scope.baselineCommit !== undefined))
+ 	)
+-		throw new Error("goal_policy_read_required");
+-	const matches = readGoalPermits(db, row).filter((permit) =>
+-		matchesPolicy(permit, policy),
+-	);
++		throw new Error("goal_policy_scope_invalid");
++	const permits = readGoalPermits(db, row);
++	const matches = permits.filter((permit) => matchesPolicy(permit, policy));
++	if (
++		workspace &&
++		permits.some(
++			(permit) =>
++				(permit.scope.basis.kind === "message" &&
++					(!permit.revoked || permit.revocationReason === "user")) ||
++				(permit.workspace === policy.workspace &&
++					permit.revocationReason === "user"),
++		)
++	) {
++		const active = matches.find((permit) => !permit.revoked);
++		if (active) revokeGoalPermit(db, active, "configuration");
++		return { status: "suppressed" } as const;
++	}
+ 	const current = matches.find((permit) => !permit.revoked);
+ 	if (current?.policyGeneration === policy.policyGeneration) {
+ 		if (permitSpec(current) !== permitSpec(policy))
+diff --git a/runtime/agenda/goal-progress-contracts.ts b/runtime/agenda/goal-progress-contracts.ts
+index 539027f..1dde39f 100644
+--- a/runtime/agenda/goal-progress-contracts.ts
++++ b/runtime/agenda/goal-progress-contracts.ts
+@@ -151,7 +151,9 @@ export interface GoalCheckAuthorization {
+ 	readonly expectationDigest?: string;
+ }
+ 
+-export interface GoalPermitScope {
++export type GoalPermitScope = FileGoalPermitScope | WorkspaceGoalPermitScope;
++
++interface FileGoalPermitScope {
+ 	readonly version: 1;
+ 	readonly basis:
+ 		| { readonly kind: "message"; readonly sourceRefs: readonly string[] }
+@@ -165,6 +167,19 @@ export interface GoalPermitScope {
+ 	readonly limits?: Readonly<Record<string, number>>;
+ }
+ 
++/** Authority over the host's ordinary working directory, with the runner's ordinary tool rules. */
++interface WorkspaceGoalPermitScope {
++	readonly version: 2;
++	readonly basis: { readonly kind: "policy"; readonly revision: string };
++	readonly workspaceRef: string;
++	readonly baselineCommit?: never;
++	readonly readablePaths: readonly [];
++	readonly writablePaths: readonly [];
++	readonly checks: readonly [];
++	readonly expiresAtMs: number | null;
++	readonly limits?: Readonly<Record<string, number>>;
++}
++
+ export interface GoalPermit extends GoalProgressKey {
+ 	readonly id: string;
+ 	readonly revision: number;
+diff --git a/runtime/agenda/goal-progress-store.ts b/runtime/agenda/goal-progress-store.ts
+index 0bf7df0..30813a7 100644
+--- a/runtime/agenda/goal-progress-store.ts
++++ b/runtime/agenda/goal-progress-store.ts
+@@ -27,7 +27,7 @@ import type {
+ } from "./goal-progress-contracts.ts";
+ import type { GoalAccess, GoalSource, StoredGoal } from "./goal-store.ts";
+ import {
+-	applyReadPolicy,
++	applyGoalPolicy,
+ 	insertGoalPermit,
+ 	matchesPolicy,
+ 	permitForOperation,
+@@ -620,8 +620,9 @@ export function createGoalProgressStore(owners: {
+ 			if (!progress) throw new Error("goal_state_conflict");
+ 			const prior = permitForOperation(db, key.principal, grant.operationKey);
+ 			if (
+-				grant.scope.basis.kind === "policy" &&
+-				grant.scope.writablePaths.length
++				grant.scope.version !== 1 ||
++				(grant.scope.basis.kind === "policy" &&
++					grant.scope.writablePaths.length)
+ 			)
+ 				throw new Error("goal_policy_write_forbidden");
+ 			if (prior) {
+@@ -665,7 +666,9 @@ export function createGoalProgressStore(owners: {
+ 		) {
+ 			const progress = active(db, access, key);
+ 			if (!progress) return { status: "stale" as const };
+-			const result = applyReadPolicy(db, progress, policy);
++			if (policy.scope.version !== 1)
++				throw new Error("goal_policy_read_required");
++			const result = applyGoalPolicy(db, progress, policy);
+ 			if (result.status !== "applied") return { ...result, progress };
+ 			const advanced = advance(db, progress, {
+ 				phase: progress.currentWorkId
+@@ -706,7 +709,7 @@ export function createGoalProgressStore(owners: {
+ 					revokeGoalPermit(db, existing, "configuration");
+ 			}
+ 			for (const policy of configuration.policies)
+-				applyReadPolicy(db, progress, policy);
++				applyGoalPolicy(db, progress, policy);
+ 			const phase =
+ 				progress.currentWorkId || progress.phase === "verifying"
+ 					? progress.phase
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 77380de..2d527c0 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -12,7 +12,7 @@ import {
+ 	defaultSpeechIntervalSec,
+ 	IDLE_PLAN_MS,
+ 	RESEARCH_RETRY_MS,
+-	RESEARCH_TTL_MS,
++	researchTtlMs,
+ 	TOPIC_RECENT_MS,
+ 	WRITE_AHEAD_MS,
+ 	speechIntervals,
+@@ -580,7 +580,10 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			if (st.stopped) return { ...base, skipped: "stopped" };
+ 			endQuiet(st, now);
+ 			// The researcher's time limit only: an assignment's deadline is the host's.
+-			if (st.researching && st.researching.at + RESEARCH_TTL_MS <= now) {
++			if (
++				st.researching &&
++				st.researching.at + researchTtlMs(st.researching.ticket) <= now
++			) {
+ 				const t = st.researching.ticket;
+ 				st.issued.delete(t.id);
+ 				st.researching = null;
+@@ -701,7 +704,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 									: now,
+ 							),
+ 						);
+-			} else times.push(st.researching.at + RESEARCH_TTL_MS);
++			} else
++				times.push(st.researching.at + researchTtlMs(st.researching.ticket));
+ 			// A line written ahead is said when speech opens for it; else the next is written ahead
+ 			// of the gap since the agent last spoke (not of a quiet: nothing is written while it lasts).
+ 			const ahead = speechQuiet(st, now) ? 0 : WRITE_AHEAD_MS;
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 0955970..351a799 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -52,6 +52,17 @@ export const RESEARCH_RETRY_MS = 10_000;
+  * was six hours, so one lost research stopped all research for six hours.
+  */
+ export const RESEARCH_TTL_MS = 10 * 60_000;
++/**
++ * The same for a research the user asked for: the researcher decides how deep it goes (up to 15 minutes when the user
++ * asked for a thorough look, 2026-11-28), so a requested one counts as running for longer.
++ */
++export const REQUESTED_RESEARCH_TTL_MS = 20 * 60_000;
++/** How long a research counts as running: a requested one longer (`REQUESTED_RESEARCH_TTL_MS`). */
++export function researchTtlMs(ticket: object): number {
++	return "requested" in ticket && ticket.requested === true
++		? REQUESTED_RESEARCH_TTL_MS
++		: RESEARCH_TTL_MS;
++}
+ /** When the user asks for quiet in so many words («黙って») but names no length. */
+ export const DEFAULT_QUIET_MIN = 60;
+ /**
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index 1dd80bc..b2295c2 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -54,7 +54,7 @@ const tools: readonly ToolDefinition[] = [
+ 			properties: {
+ 				request: {
+ 					type: "string",
+-					description: "調べる対象、条件、利用者が指定した詳しさを一文で",
++					description: "調べる対象と条件を一文で",
+ 				},
+ 				askedByUser: {
+ 					type: "boolean",
+@@ -379,7 +379,7 @@ export function agendaReplySystem(
+ 		"",
+ 		"【あなたの仕組み】",
+ 		"- 利用者について覚えていることは「記憶」、調べもの担当がまとめたものは「メモ」として、参照資料「あなたの今の状態」にあります。それがあなたの知識です。",
+-		`- 調べものは ${START_PREPARATION} で担当に頼みます。実行中なら次に回り、結果はメモになります。指定がなければ短めです。詳しさの希望があれば対象・条件とともに request に残し、詳しさだけを聞き返しません。`,
++		`- 調べものは ${START_PREPARATION} で担当に頼みます。実行中なら次に回り、結果はメモになります。調べ方を聞き返さずに頼みます。`,
+ 		`- メモは ${SHOW_NOTE} で表示できます。`,
+ 		...(options.toolchains
+ 			? [
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index 51c0176..47f711a 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -7,6 +7,7 @@ import type { LlmPort, LlmRequest } from "../../src/index.ts";
+ import {
+ 	asksQuestion,
+ 	createAgendaAgent,
++	REQUESTED_RESEARCH_TTL_MS,
+ 	RESEARCH_TTL_MS,
+ 	type AgendaDeps,
+ 	type AgendaSnapshot,
+@@ -2146,6 +2147,27 @@ describe("agenda agent", () => {
+ 		});
+ 	});
+ 
++	test("2026-11-28: a research the user asked for counts as running for 20 minutes, not 10", async () => {
++		const agent = make({ llm: scripted({ plan: () => plan() }).llm });
++		agent.observe({
++			id: "u1",
++			who: "user",
++			text: "京都の朝を詳しく調べて",
++			at: 0,
++		});
++		agent.requestResearch({ text: "京都の朝", at: 0 });
++		const out = await agent.step(0, () => ({ busy: true }), sig());
++		expect(out.tickets.map((x) => x.kind)).toEqual(["research"]);
++		await agent.step(RESEARCH_TTL_MS + 1, () => ({ busy: true }), sig());
++		expect(agent.view().items.find((i) => i.text === "京都の朝")).toMatchObject(
++			{ status: "doing" },
++		);
++		await agent.step(REQUESTED_RESEARCH_TTL_MS, () => ({ busy: true }), sig());
++		expect(agent.view().items.find((i) => i.text === "京都の朝")).toMatchObject(
++			{ status: "failed" },
++		);
++	});
++
+ 	test("review 2026-11-10: the promises still open and the quiet outlive a restart; working memory does not", async () => {
+ 		const m = scripted({
+ 			plan: (_d, n) =>

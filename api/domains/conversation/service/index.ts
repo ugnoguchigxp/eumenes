@@ -70,6 +70,7 @@ import {
 	stagedSummary,
 } from "../repository/summaries";
 import { createHistory } from "./history";
+import { historyRange } from "../repository/history";
 import { imageReferences } from "./image-context";
 import { recordImageAnswer } from "../repository/image-answers";
 import type { HistoryOwner } from "../contracts/history";
@@ -196,6 +197,7 @@ export function createConversationService(
 		historyFingerprintInTransaction: history.fingerprint,
 		historySearchInTransaction: history.search,
 		historyReadInTransaction: history.read,
+		historyRangeInTransaction: historyRange,
 		validateHistoryInTransaction: history.validate,
 		releaseHistory: history.release,
 		searchHistory(id: string, raw: unknown) {

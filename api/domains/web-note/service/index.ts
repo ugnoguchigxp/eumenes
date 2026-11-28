@@ -20,6 +20,7 @@ import {
 import { createGoalWebNotePort } from "./goal";
 import { createSupervisedWebNotePort } from "./supervised";
 import { registerJobs, WEB_NOTE_JOB } from "./jobs";
+import { briefingOf } from "./depth";
 import {
 	current,
 	end,
@@ -148,6 +149,7 @@ export function createWebNote(deps: WebNoteDeps) {
 			);
 		if (operationId !== undefined && deadline <= at)
 			throw new Error("web_note_deadline_exceeded");
+		const briefing = inspection ? undefined : briefingOf(input.references);
 		const state: HostState = {
 			source: input.source,
 			...(startDigest ? { startDigest } : {}),
@@ -156,6 +158,7 @@ export function createWebNote(deps: WebNoteDeps) {
 			bindingRevisionId: input.bindingRevisionId,
 			instructions: [set.profile, ...set.skills].join("\n"),
 			...(inspection ? { inspection: {} } : {}),
+			...(briefing ? { briefing } : {}),
 			result: null,
 		};
 		const job = ctx.queue.enqueueInTransaction(db, {

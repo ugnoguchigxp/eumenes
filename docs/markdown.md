@@ -12,6 +12,8 @@ Artifactの「ファイル一覧」と「編集」を切り替えて使う。一
 
 ## 保存と一時ファイル
 
+会話から調査メモをまとめる依頼では、完了報告の文書チップからMarkdownを開く。Doclingに保存できた場合は編集画面からダウンロードできる。一時保存の場合はプレビューの「Markdownを書き出す」で本文を取得できる。保存結果が未確定のときは「Doclingの保存状態を確認」で同じ文書を照会する。
+
 編集画面の保存アイコンからDoclingへ保存する。既存文書は同じ文書IDを更新する。本文、Plateの装飾・表・段組み等の編集データ、取込原文を維持し、変更していないMarkdownとopaque recoveryを再シリアライズしない。
 
 新規保存するMarkdownのファイル名には文書タイトルを使う。同じ保存先に同名ファイルがある場合は、タイトルを変更して再保存できる。
@@ -68,7 +70,7 @@ Eumenesの既存APIに加え、次を公開する。すべて通常の認証・O
 | GET `/api/markdown/management` | 現接続の管理操作の結果・未確定状態 |
 | POST `/api/markdown/management/{id}/check` | GETだけによる現在状態の照合 |
 
-Artifactは `artifact:markdown.workspace@4`、binding/toolchainは `markdown.collaborate@4`。新しい担当や自律削除ツールは追加していない。既存revisionは変更しない。
+Artifactは `artifact:markdown.workspace@4`、共同編集のbindingとtoolchainは `markdown.collaborate@6`。会話と調査メモから単発で文書を作る依頼は `markdown.compose@1` が担当する。
 
 ## 結果不明と競合
 

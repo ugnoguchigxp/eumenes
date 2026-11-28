@@ -55,6 +55,8 @@ export function sourceFiles(root: string, directory: string): string[] {
 					"dist",
 					"dist-web",
 					"data",
+					"artifacts",
+					".s11tnext",
 					"verification-reports",
 					"test-results",
 					"playwright-report",

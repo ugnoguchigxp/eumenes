@@ -1,10 +1,22 @@
 import { z } from "zod";
 import { toErrorCode } from "../../../infrastructure/error-code";
 import type { ExecutionResult } from "../../tool-runtime";
-import type { WebNoteAttempt, WebNoteTurn } from "../contracts";
+import { getLogger } from "../../../infrastructure/logger";
+import type {
+	WebNoteAttempt,
+	WebNoteBriefing,
+	WebNoteDepth,
+	WebNoteTurn,
+} from "../contracts";
 import { active, rowOf, save, stateOf } from "../repository";
 import { WEB_NOTE_RESOURCE, type Context } from "./context";
 import { current, end, finish, forget } from "./lifecycle";
+import {
+	briefingText,
+	splitVerdict,
+	turnInstructions,
+	type Section,
+} from "./depth";
 import { noteResult, parseNote, today, type Note } from "./note";
 import policy from "./policy.json";
 
@@ -18,9 +30,22 @@ type Prepared = {
 	instructions: string;
 	request: string;
 	inspection?: { commit?: string };
+	briefing?: WebNoteBriefing;
+	/** The run's own deadline (the queue ends the turn there): a second turn ends before it. */
+	deadline: number;
 	retainSourceEvidence: boolean;
 };
-type Done = { note: Note } | { inspection: ExecutionResult };
+type Done =
+	{ note: Note; depth: WebNoteDepth } | { inspection: ExecutionResult };
+
+const log = getLogger("web-note");
+/**
+ * How long before the run's own deadline a turn of ours ends: a second turn that ran into the queue's deadline would
+ * end the whole run (and lose the first note), and the settlement after it must still be inside the deadline.
+ */
+const DEADLINE_MARGIN_MS = 10_000;
+/** The Codex turn's own output, checked before it is read as a note. */
+type TurnText = Awaited<ReturnType<WebNoteTurn>>;
 
 async function inspect(ctx: Context, input: Prepared, signal: AbortSignal) {
 	const source = ctx.inspectSource;
@@ -97,7 +122,165 @@ function turnCode(error: unknown): string {
 	return "web_note_turn_failed";
 }
 
-/** The queue handler of a run: one Codex turn, answered with a note, settled into the task. */
+/** The code a turn that did not end ends with: the queue's own reason when it aborted (deadline, cancel, shutdown). */
+function abortCode(error: unknown, signal: AbortSignal): string {
+	if (!signal.aborted) return turnCode(error);
+	const reason = signal.reason instanceof Error ? signal.reason.message : "";
+	return reason === "deadline_exceeded"
+		? "web_note_deadline_exceeded"
+		: reason === "cancelled" || reason === ""
+			? "web_note_cancelled"
+			: `web_note_${reason}`;
+}
+
+/** A turn's text that is no note: too long or empty (the code), else null. */
+function unusable(turn: TurnText): string | null {
+	if (Buffer.byteLength(turn.text) > policy.outputMaxBytes)
+		return "web_note_output_limit";
+	if (!turn.text.trim()) return "web_note_empty_output";
+	return null;
+}
+
+/**
+ * One research: the first turn (`low`) looks it up and ends with the researcher's verdict; on "要" a second turn
+ * (`high`) looks at what was left within the normal limit, and on "詳しく" — only when the user's words came with the
+ * request — a thorough one within the longer limit. A second turn that does not end in time or fails leaves the first
+ * turn's note as the result; only the queue's own abort (deadline, cancel, shutdown) ends the run.
+ */
+async function research(
+	ctx: Context,
+	input: Prepared,
+	signal: AbortSignal,
+): Promise<Done> {
+	if (!ctx.turn) throw new Error("web_note_codex_unavailable");
+	const turnOf = ctx.turn;
+	// The research model is fixed, whatever LLM the conversation is set to (user, 2026-11-11).
+	const model = policy.model;
+	const began = ctx.now();
+	const instructions = (section: Section) =>
+		turnInstructions(input.instructions, section)?.replaceAll(
+			"{{today}}",
+			today(began),
+		) ?? null;
+	const material = briefingText(input.briefing);
+	const turn = async (
+		subject: string,
+		reasoning: "low" | "high",
+		prompt: string,
+		limitMs: number,
+	): Promise<TurnText> => {
+		const started = ctx.now();
+		const attempt = (
+			status: WebNoteAttempt["status"],
+			reason: string | null,
+			usage: WebNoteAttempt["usage"],
+		) =>
+			ctx
+				.record?.({
+					subject,
+					model,
+					started,
+					ended: ctx.now(),
+					status,
+					reason,
+					usage,
+				})
+				.catch(() => {});
+		// The turn's own limit: the queue's deadline still ends it first when that comes sooner.
+		const limit = new AbortController();
+		const timer = setTimeout(
+			() => limit.abort(new Error("deadline_exceeded")),
+			Math.max(0, limitMs),
+		);
+		const turnSignal = AbortSignal.any([signal, limit.signal]);
+		let out: TurnText;
+		try {
+			out = await turnOf({
+				model,
+				reasoning,
+				webSearch: policy.webSearch as "live",
+				prompt,
+				signal: turnSignal,
+			});
+			turnSignal.throwIfAborted();
+		} catch (error) {
+			const code = abortCode(error, turnSignal);
+			await attempt("failed", code, null);
+			throw new Error(code);
+		} finally {
+			clearTimeout(timer);
+		}
+		const bad = unusable(out);
+		await attempt(bad ? "failed" : "succeeded", bad, out.usage);
+		if (bad) throw new Error(bad);
+		return out;
+	};
+	const first = await turn(
+		`web-note:${input.id}`,
+		policy.reasoning.first as "low",
+		`${instructions("first") ?? input.instructions.replaceAll("{{today}}", today(began))}\n\n依頼:\n${input.request}${material}`,
+		policy.limitMs.normal,
+	);
+	const firstEnded = ctx.now();
+	const { note: firstNote, verdict } = splitVerdict(first.text);
+	const done = (text: string, depth: WebNoteDepth): Done => {
+		if (depth.depth !== "not_needed")
+			log.info("web_note.deepen", {
+				runId: input.id,
+				kind: depth.depth,
+				outcome: depth.outcome ?? "none",
+				durationMs: firstEnded - began,
+				totalMs: ctx.now() - began,
+			});
+		return { note: parseNote(text), depth };
+	};
+	// "詳しく" is the user's to ask for: without their words it is one more turn within the normal limit.
+	const depth =
+		verdict.depth === "thorough" && !input.briefing?.userWords
+			? "deepen"
+			: verdict.depth;
+	if (depth === "not_needed") return done(firstNote, { depth });
+	const reason = verdict.reason ? { reason: verdict.reason } : {};
+	const section = depth === "thorough" ? "thorough" : "deepen";
+	const text = instructions(section);
+	if (!text) return done(firstNote, { depth: "not_needed" });
+	const remaining = Math.min(
+		began +
+			(depth === "thorough" ? policy.limitMs.thorough : policy.limitMs.normal) -
+			firstEnded,
+		input.deadline - DEADLINE_MARGIN_MS - firstEnded,
+	);
+	if (remaining < policy.deepenMinRemainingMs)
+		return done(firstNote, { depth, outcome: "no_time", ...reason });
+	try {
+		const second = await turn(
+			`web-note:${input.id}:deepen`,
+			policy.reasoning.deepen as "high",
+			[
+				`${text}\n\n依頼:\n${input.request}${material}`,
+				...(verdict.reason ? [`調べる論点:\n${verdict.reason}`] : []),
+				`前のメモ:\n${firstNote}`,
+			].join("\n\n"),
+			remaining,
+		);
+		return done(splitVerdict(second.text).note, {
+			depth,
+			outcome: "done",
+			...reason,
+		});
+	} catch (error) {
+		// Cancelled, lost or shut down: the run ends as the queue says, not with the first note.
+		if (signal.aborted) throw error;
+		const code = error instanceof Error ? error.message : "";
+		return done(firstNote, {
+			depth,
+			outcome: code === "web_note_deadline_exceeded" ? "timed_out" : "failed",
+			...reason,
+		});
+	}
+}
+
+/** The queue handler of a run: one or two Codex turns, answered with a note, settled into the task. */
 export function registerJobs(ctx: Context) {
 	ctx.queue.registerHandler<Payload, Prepared, Done>({
 		kind: WEB_NOTE_JOB,
@@ -131,68 +314,15 @@ export function registerJobs(ctx: Context) {
 					instructions: state.instructions,
 					request: state.request,
 					inspection: state.inspection,
+					...(state.briefing ? { briefing: state.briefing } : {}),
+					deadline: row.deadline,
 					retainSourceEvidence: state.source.origin === "supervised",
 				},
 			};
 		},
 		async execute(input, { signal }) {
 			if (input.inspection) return inspect(ctx, input, signal);
-			if (!ctx.turn) throw new Error("web_note_codex_unavailable");
-			// The research model is fixed, whatever LLM the conversation is set to (user, 2026-11-11).
-			const model = policy.model;
-			const started = ctx.now();
-			const subject = `web-note:${input.id}`;
-			const attempt = (
-				status: WebNoteAttempt["status"],
-				reason: string | null,
-				usage: WebNoteAttempt["usage"],
-			) =>
-				ctx.record?.({
-					subject,
-					model,
-					started,
-					ended: ctx.now(),
-					status,
-					reason,
-					usage,
-				});
-			let turn: Awaited<ReturnType<WebNoteTurn>>;
-			try {
-				turn = await ctx.turn({
-					model,
-					reasoning: policy.reasoning as "low",
-					webSearch: policy.webSearch as "live",
-					prompt: `${input.instructions.replaceAll("{{today}}", today(started))}\n\n依頼:\n${input.request}`,
-					signal,
-				});
-			} catch (error) {
-				// The queue aborts for more than a cancel (deadline, lost lease, shutdown): the ledger names which.
-				const reason =
-					signal.reason instanceof Error ? signal.reason.message : "";
-				const code = !signal.aborted
-					? turnCode(error)
-					: reason === "deadline_exceeded"
-						? "web_note_deadline_exceeded"
-						: reason === "cancelled" || reason === ""
-							? "web_note_cancelled"
-							: `web_note_${reason}`;
-				await attempt("failed", code, null)?.catch(() => {});
-				throw new Error(code);
-			}
-			if (Buffer.byteLength(turn.text) > policy.outputMaxBytes) {
-				await attempt("failed", "web_note_output_limit", turn.usage)?.catch(
-					() => {},
-				);
-				throw new Error("web_note_output_limit");
-			}
-			if (!turn.text.trim()) {
-				await attempt("failed", "web_note_empty_output", turn.usage)?.catch(
-					() => {},
-				);
-				throw new Error("web_note_empty_output");
-			}
-			await attempt("succeeded", null, turn.usage)?.catch(() => {});
-			return { note: parseNote(turn.text) };
+			return research(ctx, input, signal);
 		},
 		classify: () => "fail",
 		settleInTransaction(db, claim, _input, outcome) {
@@ -214,6 +344,11 @@ export function registerJobs(ctx: Context) {
 				return "stale";
 			}
 			if (outcome.type === "success") {
+				if ("note" in outcome.result)
+					row.data_json = JSON.stringify({
+						...stateOf(row),
+						depth: outcome.result.depth,
+					});
 				const result =
 					"inspection" in outcome.result
 						? outcome.result.inspection

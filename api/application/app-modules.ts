@@ -51,10 +51,7 @@ import {
 	type ConversationService,
 	registerConversation,
 } from "../domains/conversation";
-import {
-	type DialogueService,
-	registerDialogue,
-} from "../domains/dialogue";
+import { type DialogueService, registerDialogue } from "../domains/dialogue";
 import { type LarmPort, registerLarmStatus } from "../domains/larm";
 import { type QueueService, registerQueue } from "../domains/queue";
 import { registerMemory, type MemoryService } from "../domains/memory";
@@ -150,6 +147,10 @@ export type AppServices = {
 	image?: ImageService;
 	docling?: DoclingService;
 	markdown?: MarkdownService;
+	markdownObservations?: Pick<
+		import("../infrastructure/sqlite").SqliteStore,
+		"write"
+	>;
 	/** Server-lifetime shared files (absent: the routes do not exist). */
 	scratch?: ScratchStore;
 	excalidraw?: ExcalidrawService;
@@ -186,6 +187,17 @@ export type AppServices = {
  */
 export function appModules(services: AppServices): AppModule[] {
 	const s = services;
+	s.markdown?.observeArchiveSave({
+		runForSessionInTransaction: s.dialogue.specialistRunForSaveInTransaction,
+		failureInTransaction(db, runId, code, status) {
+			s.dialogue.recordRunFailureInTransaction(db, {
+				runId,
+				operation: "markdown.archive",
+				code,
+				status,
+			});
+		},
+	});
 	const modules: Array<AppModule | undefined> = [
 		s.video && { mount: (app) => registerVideoAdmission(app, s.video!) },
 		s.agency && { mount: (app) => registerAgency(app, s.agency!) },
@@ -204,7 +216,32 @@ export function appModules(services: AppServices): AppModule[] {
 			mount: (app) =>
 				registerCanvasRoutes(app, s.canvas!.runtime, s.canvas!.jobs),
 		},
-		s.markdown && { mount: (app) => registerMarkdown(app, s.markdown!) },
+		s.markdown && {
+			mount: (app) =>
+				registerMarkdown(
+					app,
+					s.markdown!,
+					s.markdownObservations
+						? async ({ specialistSessionId, epoch, ...observation }) => {
+								const scope = { specialistSessionId, epoch };
+								await s.markdownObservations!.write((db) => {
+									if (observation.ok)
+										return s.dialogue.recordMarkdownRecoveryInTransaction(
+											db,
+											observation.runId,
+											scope,
+										);
+									const { ok: _failed, ...failure } = observation;
+									return s.dialogue.recordRunFailureInTransaction(
+										db,
+										{ ...failure, operation: "markdown.capabilities" },
+										scope,
+									);
+								});
+							}
+						: undefined,
+				),
+		},
 		s.scratch && { mount: (app) => registerScratch(app, s.scratch!) },
 		s.changes && {
 			mount: (app) =>

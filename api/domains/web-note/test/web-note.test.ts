@@ -5,6 +5,7 @@ import type { GoalWebNoteReceipt } from "..";
 import { waitFor } from "../../../infrastructure/wait-for";
 import { parseNote, today } from "..";
 import { noteSources } from "../service/note";
+import { turnInstructions } from "../service/depth";
 import policy from "../service/policy.json";
 import { fixture, NOTE_TEXT } from "./web-note.fixture";
 
@@ -92,8 +93,12 @@ test("a research request runs one Codex turn with the researcher's instructions 
 		expect(call.reasoning).toBe("low");
 		expect(call.webSearch).toBe("live");
 		expect(call.prompt).toBe(
-			`${f.instructions.replaceAll("{{today}}", "2026年11月11日(水)")}\n\n依頼:\n${f.request}`,
+			`${turnInstructions(f.instructions, "first")!.replaceAll("{{today}}", "2026年11月11日(水)")}\n\n依頼:\n${f.request}`,
 		);
+		// The first turn reads the shared rules and its own section, not the later turns'.
+		expect(call.prompt).toContain("深掘り: 不要");
+		expect(call.prompt).not.toContain("【深掘り】");
+		expect(call.prompt).not.toContain("利用者は詳しい調査を求めています");
 		const result = f.view(view.id)!.result!;
 		expect(result).toMatchObject({
 			status: "completed",
@@ -342,8 +347,8 @@ test("a goal-owned note uses one durable run and returns its result only to the 
 			attemptId: crypto.randomUUID(),
 			permitId: crypto.randomUUID(),
 			permitRevision: 1,
-			toolchainRevisionId: "toolchain:web.note@4",
-			bindingRevisionId: "binding:web.note@2",
+			toolchainRevisionId: "toolchain:web.note@6",
+			bindingRevisionId: "binding:web.note@3",
 			request: f.request,
 			expectedObservation,
 			digest: hash([f.request, expectedObservation]),
