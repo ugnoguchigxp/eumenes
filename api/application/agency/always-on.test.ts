@@ -392,17 +392,25 @@ test("the reply's system holds the package's rules for the agenda, with the tool
 		await f.start();
 		await f.user("user-a");
 		const { toolDefinitions } = await replyWith(f, []);
+		const noteParameters = expect.objectContaining({
+			type: "object",
+			additionalProperties: false,
+			required: ["id"],
+			properties: { id: expect.objectContaining({ type: "string" }) },
+		});
 		expect(toolDefinitions[0]).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
 					name: READ_NOTE,
-					description: expect.stringContaining("メモの内容についての質問"),
+					description: expect.stringContaining("メモの本文を読む"),
+					parameters: noteParameters,
 				}),
 				expect.objectContaining({
 					name: SHOW_NOTE,
 					description: expect.stringMatching(
-						/表示の提案への了承.*Markdown 画面/u,
+						/画面に開く.*表示を頼まれた.*了承された/u,
 					),
+					parameters: noteParameters,
 				}),
 			]),
 		);
