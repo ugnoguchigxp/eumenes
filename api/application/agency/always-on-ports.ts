@@ -263,6 +263,7 @@ async function executeAgendaReply(
 	const { deps, now, catchUp, changed } = input;
 	catchUp();
 	input.heard(c);
+	c.readNotes.delete(run.runId);
 	c.shows.delete(run.runId);
 	const at = now();
 	const userIds = new Set(
@@ -314,6 +315,7 @@ async function executeAgendaReply(
 	]);
 	// The notes an explicit read takes (set only while that read runs: the tool reads synchronously, at its start).
 	let reading: AgendaNoteText[] | null = null;
+	const readNotes = new Set<string>();
 	const own = createAgendaReplyTools({
 		agent: c.agent,
 		read: (id: string) => {
@@ -427,6 +429,7 @@ async function executeAgendaReply(
 						reading = null;
 					}
 					const result = await pending;
+					if (read[0]) readNotes.add(read[0].id);
 					return read[0]
 						? {
 								...result,
@@ -489,6 +492,8 @@ async function executeAgendaReply(
 		});
 		// A reply that said something before a tool and again after says it once in the record.
 		const text = dropRepeatedSentences(reply.text);
+		if (readNotes.size && text.trim())
+			remember(c.readNotes, run.runId, [...readNotes]);
 		for (const id of notesMentioned(text, c.notes.map(noteRef)))
 			c.agent.noteUsed(id, now());
 		remember(c.calls, run.runId, reply.calls);
@@ -639,6 +644,21 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 		// A scope exists for every conversation the agenda has seen (no scope is made inside a prompt's transaction).
 		servesRepliesInTransaction: (_db: Database, conversationId: string) =>
 			convs.has(conversationId) && agendaReady(deps),
+		linkReplyResourcesInTransaction(db, conversationId, runId, messageId) {
+			const c = convs.get(conversationId);
+			const read = c?.readNotes.get(runId);
+			if (!c || !read?.length) return;
+			const tickets = c.notes
+				.filter((note) => read.includes(note.id))
+				.map((note) => note.ticketId);
+			if (tickets.length)
+				deps.state?.linkFindingsInTransaction(
+					db,
+					conversationId,
+					messageId,
+					tickets,
+				);
+		},
 		// What the reply was given, captured again at its adoption: gone means forgotten meanwhile.
 		replyInputInTransaction: (db: Database, runId: string) => {
 			const c = [...convs.values()].find((x) => x.given.has(runId));

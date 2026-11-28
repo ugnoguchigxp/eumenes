@@ -477,6 +477,7 @@ test("supervisor escalates ambiguous runner question via ask_user while preservi
 					summary: "API 形式の選択を確認します。",
 					memo: "need api choice",
 					question: "API 形式は REST と GraphQL のどちらにしますか？",
+					dependency: null,
 				};
 			}
 			const obs = payload.observation as {

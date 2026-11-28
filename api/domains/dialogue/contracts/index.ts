@@ -370,6 +370,13 @@ export interface AgencyLayerPort {
 		db: Database,
 		runId: string,
 	): { sources: readonly string[]; complete: boolean } | null;
+	/** Attach verified resources from work reports read for the adopted reply. */
+	linkReplyResourcesInTransaction?(
+		db: Database,
+		conversationId: string,
+		runId: string,
+		messageId: string,
+	): void;
 }
 
 /** A message of a conversation agent's reply, in the chat shape the model reads. */

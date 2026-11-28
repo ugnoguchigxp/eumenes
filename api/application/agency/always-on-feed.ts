@@ -100,6 +100,7 @@ export function feedAgenda(input: {
 	const shows = m.runId ? c.shows.get(m.runId) : undefined;
 	if (m.runId) {
 		c.calls.delete(m.runId);
+		c.readNotes.delete(m.runId);
 		c.shows.delete(m.runId);
 		c.given.delete(m.runId);
 	}

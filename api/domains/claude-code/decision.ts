@@ -39,6 +39,14 @@ const questionRules = [
 	"Use ask_user when the user must choose, clarify requirements, or approve anything outside known facts. Keep the question concise with concrete options.",
 	"Do not call invoke or finish while handling pendingQuestion.",
 ].join("\n");
+const worksRules = [
+	"Assess the requested source changes and cite the refs from the registered checks when finishing.",
+	"Read events only for evidence still missing from the supplied results.",
+	"Eumenes attaches the Works preview to the conversation report after verified completion.",
+	"For a missing Works package, use ask_user with dependency only after a failed registered check identifies that package.",
+	"Include its exact registry version, package-relative browser JavaScript entry and TypeScript declaration, intended usage, and evidenceRef.",
+	"Ask Claude Code to report candidates without installing them.",
+].join("\n");
 
 export function capture(
 	db: Database,
@@ -73,10 +81,9 @@ export async function decide(
 					"\nA Claude Code execution is active. Return wait with a brief, evidence-based progress summary."
 				: work.decisionMode === "question"
 					? questionRules
-					: rules +
-						(work.works
-							? "\nFor a missing Works package, use ask_user with dependency only after a failed registered check identifies that package. Include its exact registry version, package-relative browser JavaScript entry and TypeScript declaration, intended usage, and evidenceRef. Ask Claude Code to report candidates without installing them."
-							: ""),
+					: work.works
+						? rules + "\n" + worksRules
+						: rules,
 		tools: work.decisionMode === "work" ? tools : [],
 		outputSchema: schema,
 	});
@@ -112,11 +119,15 @@ export async function decide(
 		...(work.works && work.observation?.structuredEvidence
 			? {
 					checks: work.observation.structuredEvidence
-						.filter((e) => e.kind === "check" && !e.passed)
+						.filter((e) => e.kind === "check")
 						.slice(-4)
-						.map(({ ref, stderr }) => ({
+						.map(({ ref, passed, exitCode, stderr }) => ({
 							ref,
-							diagnostics: stderr?.slice(0, 600),
+							passed,
+							exitCode,
+							...(!passed && stderr
+								? { diagnostics: stderr.slice(0, 600) }
+								: {}),
 						})),
 				}
 			: {}),
