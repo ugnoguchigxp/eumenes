@@ -215,7 +215,7 @@ LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `infer
 区画は次の順です。ツール定義があれば1区画（`tools:tools:…`）、出力スキーマがあれば1区画（`schema:schema:…`）、その後に各メッセージ。実際の送信順（Codex は instructions とツール、他経路はツール配列が先頭側）に合わせています。
 
 - `role` は `system`・`user`・`assistant`・`tool`、またはツール定義・スキーマを示す `tools`・`schema`。
-- `label` は固定の語だけです。本文の先頭行が、製品が入力に書く見出し（`## Memory`・`## Summary`・`## Earlier`・`## Agency`・`## State`・`## User`・`## Host notice`・`## Candidates`・`## Pending`・`## Retry`・`## Points`・`## Task`）と完全に一致するときだけ、その見出し名（`## ` を除く）。`<あなたの今の状態` で始まるものは `agency-state`。それ以外は、利用者や道具が `## ` で始まる文を書いた場合も含めて `system`・`text`・`tool-calls`・`tool-result` の固定語で、本文の一部は出ません。
+- `label` は固定の語だけです。本文の先頭行が、製品が入力に書く見出し（`## Memory`・`## Summary`・`## Earlier`・`## Rules`・`## Agency`・`## State`・`## User`・`## Host notice`・`## Candidates`・`## Pending`・`## Retry`・`## Points`・`## Task`）と完全に一致するときだけ、その見出し名（`## ` を除く）。`<あなたの今の状態` で始まるものは `agency-state`。それ以外は、利用者や道具が `## ` で始まる文を書いた場合も含めて `system`・`text`・`tool-calls`・`tool-result` の固定語で、本文の一部は出ません。
 - `tokens` は推定トークン数（`estimateTextTokens` / `estimateJsonTokens` / メッセージ枠の見積り）で、課金や利用量の値ではありません。
 - `hash` は区画の本文（メッセージは本文・ツール呼出し・画像枚数、ツール定義・スキーマは JSON 化したもの）の HMAC-SHA256 の先頭12桁です。鍵は起動のたびに乱数で作り、メモリだけに置いて保存も出力もしません。短い発話でも、鍵がないと候補を試して本文を割り出せません。同じ値かどうかの比較にだけ使い、**同じ起動の中でしか比べられません**（再起動をまたぐと一致しません）。同じ行の `bootId` が起動の区別です。
 - `sections` は4096文字までです（他の文字列項目は256文字まで）。超える場合は、区画を途中で切らず先頭から入るだけ入れ、最後に省略した区画数を `|…+N` で示します。
@@ -227,6 +227,8 @@ LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `infer
 | `Memory`・`Summary`・`Earlier`・`User`・`Host notice` ほか | その見出しの区画 |
 | `State.now`・`State.work`・`State.presented`・`State.shared`・`State.plans`・`State.goals`・`State.media`・`State.interests`・`State.other` | `## State` の項目（今・仕事・提示中・共有中・予定・目標・受領した生成画像・関心と問い・そのほか） |
 | `Agency.<キー>` | `## Agency` の状態（JSON）の最上位のキーごと（`notes`・`researchLog`・`assignments` など、パッケージが書くキー名。英数字でないキーは `Agency.other`） |
+| `Rules` | その回にだけ載る規則の区画（`## Rules`） |
+| `Data.<キー>` | 背景呼び出し（`subjectId` が `background:` で始まる）で、最後のメッセージが JSON の object 1つのとき、その最上位のキーごと。利用者の発言が JSON でも、背景呼び出し以外では出さない |
 
 返事が使ったツールは、返事ごとに `agency.reply_tool_called`（`info`、`runId`、`kind`＝ツール名）で1行ずつ記録します。引数と結果は出しません。どのツールがどれだけ使われているかを数えるための記録です（[計画](../spec/.todo/conversation-input-size-budget-design-2026-11-28.md)）。
 

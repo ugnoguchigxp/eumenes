@@ -378,14 +378,15 @@ test("the reply's system holds the package's rules for the agenda, with the tool
 		expect(base).not.toMatch(/\b(?:read_note|show_note)\b/u);
 		// The way to a toolchain: the tools' own descriptions say how, the talk turn offers the two tools, and the facts
 		// leave the making to them. The package's lines a tool's description or Eumenes' own rule already says are left out.
-		expect(base).toContain("whileAway があれば");
+		// The rules of a scene (a quiet time, a return after a while, the notes) are not in every reply's system: they
+		// come in `## Rules` when the state holds what they speak of (always-on-reply-state.test.ts).
+		expect(base).not.toContain("whileAway");
 		expect(base).not.toContain("【あなたの仕組み】");
 		expect(base).not.toContain("【返事の仕方】");
-		expect(base).toContain("kind=said、minutes=0 で呼んで解除します");
-		expect(base).toContain("「その話は調べなくていい」");
+		expect(base).not.toContain("kind=said");
 		expect(f.host.conversationAgent.handsWork?.()).toBe(true);
 		expect(f.host.conversationAgent.system().facts).toContain(
-			"制作物は、この返事では書かず、担当へ頼みます",
+			"この返事では作らず担当へ頼みます",
 		);
 		// Eumenes' own persona and emotion rules stay outside the package's span.
 		expect(base).not.toContain("【気持ちの絵文字】");
@@ -470,7 +471,9 @@ test("a reply sees the agent's state, reads a note, asks for research and shows 
 		);
 		// The first model call: the system, then the user's last message that starts with the agent's state.
 		expect(seen[0]!.map((m) => m.role)).toEqual(["system", "user"]);
-		expect(seen[0]![1]!.content).toStartWith("## Agency\n<あなたの今の状態");
+		// The state holds a note: the rule of the notes comes first, in `## Rules`.
+		expect(seen[0]![1]!.content).toStartWith("## Rules\n- メモ（notes）");
+		expect(seen[0]![1]!.content).toContain("\n\n## Agency\n<あなたの今の状態");
 		expect(seen[0]![1]!.content).toContain(note.id);
 		expect(seen[0]![1]!.content).toEndWith("\n\n## User\nfixture user");
 		// The second: what the three tools answered.
@@ -744,7 +747,7 @@ test("a reply is given the agent's state and tools whatever turn it answers, and
 			runId: "run-notice",
 			messageIds: [],
 		});
-		expect(seen[0]![1]!.content).toStartWith("## Agency\n<あなたの今の状態");
+		expect(seen[0]![1]!.content).toContain("## Agency\n<あなたの今の状態");
 		expect(offered[0]).toEqual(
 			expect.arrayContaining(["start_preparation", "read_note", "set_quiet"]),
 		);

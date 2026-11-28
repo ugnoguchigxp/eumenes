@@ -164,3 +164,16 @@ test("the last message is told by its sections, the fields of State and the keys
 		tailSections([{ role: "assistant", content: "## State\n今: x" }]),
 	).toEqual([]);
 });
+
+test("a background call's data is told by the keys of its JSON; a user's own JSON is not", () => {
+	const data = JSON.stringify({ said: ["秘密"], notes: [], 利用者の名前: 1 });
+	const messages = [{ role: "user" as const, content: data }];
+	expect(tailSections(messages)).toEqual([]);
+	const parts = tailSections(messages, true);
+	expect(parts.map((part) => part.label)).toEqual([
+		"Data.said",
+		"Data.notes",
+		"Data.other",
+	]);
+	expect(encodeSections(parts)).not.toContain("秘密");
+});

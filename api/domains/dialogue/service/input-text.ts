@@ -12,6 +12,7 @@ export const INPUT_HEADINGS = {
 	summary: "## Summary",
 	earlier: "## Earlier",
 	state: "## State",
+	rules: "## Rules",
 	user: "## User",
 	notice: "## Host notice",
 	candidates: "## Candidates",

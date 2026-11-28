@@ -1,0 +1,3 @@
+# Source: api/application/agency/always-on-reply-state.ts
+text = '''
+- 担当の仕事（assignments）: 担当に渡した・進めていると言うのは assignments にあるものだけです。status が「質問がある」ものは question を利用者に聞き、答えは assignment（answer）、条件の変更は amend、取消は cancel で渡します。「終わった」ものは read_note でメモを読んで答え、「やり遂げられなかった」ものは正直に伝えます。受付・実行・報告は個別に確かめ、同じ依頼を重ねて頼まず、状況を聞かれただけで新しい調査や依頼を始めません。'''

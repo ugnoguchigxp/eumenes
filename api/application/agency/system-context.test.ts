@@ -7,6 +7,7 @@ import {
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
 import { agencyReplyParts } from "./system-context";
 import { LEFT_OUT, agendaReplyRules, missingLeftOut } from "./always-on-system";
+import { quietRule, replyRules } from "./always-on-reply-state";
 
 test("the real dialogue composes Eumenes-owned reply parts and keeps user text outside system", async () => {
 	const settings = defaults({});
@@ -52,7 +53,7 @@ test("the real dialogue composes Eumenes-owned reply parts and keeps user text o
 	}
 });
 
-test("the agenda reply's system says where the memory is, and keeps the quiet and date rules the package's lines carried", () => {
+test("the agenda reply's system says where the memory is; the quiet and date rules the package's lines carried come with the state", () => {
 	const base = agencyReplyParts(defaults({}).agency, true).base;
 	// The memory is read in `## Memory` and with `read_memory`; the state is the last user message's `## Agency`.
 	expect(base).toContain("`## Agency`");
@@ -61,13 +62,17 @@ test("the agenda reply's system says where the memory is, and keeps the quiet an
 	expect(base).not.toContain(
 		"利用者について覚えていること（記憶）と、調べもの担当",
 	);
+	// The rules of a quiet time and of a return after a while come with the state that holds them (`## Rules`).
+	const quiet = quietRule();
 	// A short pause does not promise today, tonight or never speaking again.
-	expect(base).toContain("「今日は」「今夜は」「もう話しかけません」");
+	expect(quiet).toContain("「今日は」「今夜は」「もう話しかけません」");
 	// The quiet time ends when the user speaks; only a clear wish for more quiet sets it again.
-	expect(base).toContain("利用者が話しかけると終わります");
-	expect(base).toContain("もう一度 set_quiet で決めます");
+	expect(quiet).toContain("利用者が話しかけると終わり");
+	expect(quiet).toContain("もう一度 set_quiet で決めます");
 	// The date is the `## State` time (`今:`), not the state's removed `now`.
-	expect(base).toContain("`## State` の「今:」の日付");
+	const away = replyRules({ whileAway: {} }, "")[0]!;
+	expect(away).toContain("`## State` の「今:」の日付");
+	expect(away).not.toContain("now の日付");
 	expect(base).not.toContain("now の日付");
 });
 

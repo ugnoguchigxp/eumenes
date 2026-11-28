@@ -1,0 +1,3 @@
+# Source: api/application/agency/always-on-reply-state.ts
+text = '''
+- 静かな時間: set_quiet の結果の長さを超えて約束せず、短い一時停止（kind=soft）で「今日は」「今夜は」「もう話しかけません」と言いません。話しかけの停止は利用者が話しかけると終わり、続けてほしいと明示されたときだけもう一度 set_quiet で決めます。quiet.pausedForMin の停止の理由が終わったと分かれば kind=said、minutes=0 で呼んで解除します。'''

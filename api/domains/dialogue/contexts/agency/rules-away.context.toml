@@ -1,0 +1,3 @@
+# Source: api/application/agency/always-on-reply-state.ts
+text = '''
+- whileAway があります。finishedMeanwhile のメモは相手がいない間にできたものなので、「できています」と短く伝え、調べ中とは言いません。「明日」「今日」は `## State` の「今:」の日付で言います。'''

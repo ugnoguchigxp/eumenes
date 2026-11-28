@@ -93,7 +93,7 @@ async function attempt(
 				sections: encodeSections(sections),
 			});
 			// What the last message is made of (the part that changes with every call), by fixed labels and sizes.
-			const tail = tailSections(r.input);
+			const tail = tailSections(r.input, row.subject.startsWith("background:"));
 			if (tail.length)
 				log.info("inference.input_tail", {
 					...logFields,
