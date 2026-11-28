@@ -34,6 +34,25 @@
 
 `prototype`、`claude-code`、`dialogue`、`capabilities`、`tool-runtime` の一括検証は1093件合格、2件スキップ、1件失敗。失敗した既存のCollaboration移行テストは変更前のHEADでも同じ `migration_after_unknown:dialogue/0049-drop-retired-todos` で失敗した。 [移行テスト](../../../api/application/toolchain/capability-seed.test.ts#L253)
 
+## 実LLMでの結果リンク受入
+
+2026-11-28 JST。隔離したEumenesに新規の試験用SQLiteを用意し、`gxp-ui-session-tutorial` の一時コピーをWorks固定版 `3.0` で登録した。会話と監督判断にはEumenesのCodex SDK接続を使い、固定応答は使わなかった。会話から作品名を指定すると、実LLMが登録済みの作品を選び、Claude Codeが `src/layout.tsx` の見出しを「対話記録の読み方」に変更した。
+
+| 確認項目 | 結果 |
+| --- | --- |
+| 登録済み検査 | 型検査・ビルドともに終了コード0。 |
+| 会話の完了報告 | 完了報告の発言に、対象作品のプレビュー参照が登録された。 |
+| Chromeでのリンク操作 | 会話欄の結果リンクをクリックし、検査後と同じプレビュー版で新しい見出しと既存の17章を確認した。 |
+| 隔離と保全 | ループバックの試験サーバーとClaude Codeランナーを停止した。元の作品ソースと既存公開物13ファイルのハッシュは試験前と一致した。製品サーバーと既存の公開先は操作していない。 |
+
+監督判断には合格した検査の終了コードと証跡IDも渡し、作品の検証が済んだ後のリンク表示はEumenesが担うと明示した。依存追加の申請がない場合も実LLMの厳密な出力スキーマに合うよう、`dependency` は `null` を受け付ける。会話への回答を保存する際、回答が読んだ作業報告に紐づく検証済みリソースを同じ発言に添付する。 [監督判断](../../../api/domains/claude-code/decision.ts) · [出力スキーマ](../../../api/domains/claude-code/contracts.ts) · [会話へのリンク添付](../../../api/domains/dialogue/service/generation-settle.ts)
+
+隔離試験の会話実行IDは `ea4fe013-f4ec-4187-ba39-0854a381d418`。一時チェックアウトで `bun run verify -- --domain dialogue --domain claude-code --domain prototype` が通り、バックエンド692件とWeb18件が合格した。
+
+コミット対象の差分だけを適用した一時チェックアウトでは、型検査と関連テスト32件が合格した。会話ツール定義の期待値を確認する既存テスト1件は、変更前の `5e87e3bb` でも同じアサーションで失敗した。 [既存テスト](../../../api/application/agency/always-on.test.ts#L369)
+
+## 固定応答を用いた受入の実行
+
 ```sh
 bun --no-env-file spec/verification/instant-project-sandbox-p2-2026-11-28/acceptance.ts
 bun --no-env-file spec/verification/instant-project-sandbox-p2-2026-11-28/acceptance.ts --dependency

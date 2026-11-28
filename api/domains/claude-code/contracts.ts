@@ -77,7 +77,11 @@ export const decisionSchema = z.discriminatedUnion("action", [
 		action: z.literal("ask_user"),
 		...brief,
 		question: questionAnswer,
-		dependency: worksDependencyRequest.optional(),
+		// Strict provider schemas require every property. Older replies may omit this one.
+		dependency: z.preprocess(
+			(value) => value ?? null,
+			worksDependencyRequest.nullable(),
+		),
 	}),
 	z.strictObject({
 		action: z.literal("reply"),

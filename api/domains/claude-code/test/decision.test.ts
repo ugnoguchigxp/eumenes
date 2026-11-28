@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Work } from "../contracts";
+import { z } from "zod";
+import { decisionSchema, type Work } from "../contracts";
 import { decide } from "../decision";
 
 /** A work whose last execution came back with a long report and many read results, as a goal's read does. */
@@ -53,4 +54,96 @@ test("a long report of the last execution is shortened to its opening and end, n
 	expect(sent).toContain("…");
 	expect(sent).toContain("読み取った結果");
 	expect(sent).toContain("結論：既存の実装で条件を満たす。");
+});
+
+test("strict decision output requires the nullable dependency and accepts older replies that omit it", () => {
+	const askUser = decisionSchema.options.find(
+		(option) => option.shape.action.value === "ask_user",
+	)!;
+	expect(z.toJSONSchema(askUser)).toMatchObject({
+		required: expect.arrayContaining(["dependency"]),
+		properties: {
+			dependency: { anyOf: [{ type: "object" }, { type: "null" }] },
+		},
+	});
+	const question = {
+		action: "ask_user" as const,
+		summary: "確認を待っています。",
+		memo: "",
+		question: "表示名を教えてください。",
+	};
+	expect(decisionSchema.parse(question)).toEqual({
+		...question,
+		dependency: null,
+	});
+});
+
+test("Works completion decisions receive the reference and outcome of each registered check", async () => {
+	const evidence = {
+		executionId: "execution-1",
+		targetRevision: "1:3.0",
+		text: "tool output",
+	};
+	const subject: Work = {
+		...work,
+		works: {
+			id: "work",
+			generation: 1,
+			root: "/workspace",
+			environment: "3.0",
+			runtime: "/runtime/3.0",
+			name: "Example",
+			include: [],
+		},
+		observation: {
+			...work.observation!,
+			state: "finished",
+			structuredEvidence: [
+				{
+					...evidence,
+					kind: "check",
+					ref: "execution-1:2",
+					passed: false,
+					exitCode: 1,
+					stderr: "type error",
+				},
+				{
+					...evidence,
+					kind: "check",
+					ref: "execution-1:3",
+					passed: true,
+					exitCode: 0,
+					stderr: "ignored",
+				},
+				{
+					...evidence,
+					kind: "check",
+					ref: "execution-1:4",
+					passed: true,
+					exitCode: 0,
+				},
+			],
+		},
+	};
+	let checks: unknown;
+	const captured = new Error("checks captured");
+	const inference = {
+		async executeControl(_id: string, messages: { content: string }[]) {
+			checks = JSON.parse(messages[1]!.content).checks;
+			throw captured;
+		},
+	} as never;
+	await expect(
+		decide(inference, "decision-1", subject, new AbortController().signal),
+	).rejects.toBe(captured);
+	expect(checks).toEqual([
+		{
+			ref: "execution-1:2",
+			passed: false,
+			exitCode: 1,
+			diagnostics: "type error",
+		},
+		{ ref: "execution-1:3", passed: true, exitCode: 0 },
+		{ ref: "execution-1:4", passed: true, exitCode: 0 },
+	]);
 });

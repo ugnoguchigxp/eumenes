@@ -310,6 +310,12 @@ export function createGenerationSettlement(
 					createdAt: clock(),
 					runId: run.id,
 				});
+				deps.agency?.linkReplyResourcesInTransaction?.(
+					tx,
+					run.conversationId,
+					run.id,
+					messageId,
+				);
 				if (result.imageAnswer) {
 					if (
 						result.imageAnswer.requestId !== result.receipt?.requestId ||

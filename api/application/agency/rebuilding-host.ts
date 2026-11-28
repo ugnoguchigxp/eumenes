@@ -111,6 +111,13 @@ export function createRebuildingAgencyHost(
 					NonNullable<typeof current.dialoguePort.replyInputInTransaction>
 				>
 			) => current.dialoguePort.replyInputInTransaction?.(...args) ?? null,
+			linkReplyResourcesInTransaction: (
+				...args: Parameters<
+					NonNullable<
+						typeof current.dialoguePort.linkReplyResourcesInTransaction
+					>
+				>
+			) => current.dialoguePort.linkReplyResourcesInTransaction?.(...args),
 			goalSlotsInTransaction: (
 				...args: Parameters<
 					NonNullable<typeof current.dialoguePort.goalSlotsInTransaction>
