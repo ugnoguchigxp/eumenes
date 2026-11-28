@@ -56,6 +56,8 @@ export type GenerationOutcome = {
 	imageAnswer?: ImageAnswerTrace;
 	/** The speech the generation ends with ("" when it said nothing). */
 	text: string;
+	/** Failure recorded alongside the host's saved fallback reply. */
+	replyError?: string;
 	receipt?: Receipt;
 	/** The feeling the agent said it with. */
 	emotion?: DeliveryEmotion;

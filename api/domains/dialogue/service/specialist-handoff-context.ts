@@ -10,6 +10,8 @@ import {
 import type { DialogueDeps } from "./context";
 import { specialistReviewConditions } from "./collaboration-state";
 import { withAttachmentNotes } from "./attachment-context";
+import { z } from "zod";
+import { REFERENCE_TEXT_CHARS } from "./delegate-refs";
 
 /** Preserve the actual messages and confirmed conditions behind the switch, as reference data. */
 export function specialistHandoffContext(
@@ -107,4 +109,70 @@ export function specialistHandoffMaterials(
 				preview: message.text.slice(0, 2000),
 			})),
 	].slice(0, 32);
+}
+
+const materialInput = z.strictObject({ ref: z.string().min(1).max(160) });
+export const materialReadTool = {
+	id: "material.read",
+	description: "引き継ぎで提示された資料の参照から本文を読む。",
+	inputSchema: z.toJSONSchema(materialInput),
+};
+
+export async function readSpecialistMaterial(
+	deps: DialogueDeps,
+	scope: { conversationId: string; materials?: ExecutionReference[] },
+	raw: unknown,
+	assertCurrent: (db: Database) => void,
+	signal: AbortSignal,
+) {
+	const parsed = materialInput.safeParse(raw);
+	const ref =
+		parsed.success &&
+		scope.materials?.find((item) => item.ref === parsed.data.ref);
+	if (!ref) throw new Error("material_ref_invalid");
+	const check = (db: Database) => {
+		signal.throwIfAborted();
+		assertCurrent(db);
+	};
+	if (ref.kind === "message") {
+		return deps.store.read((db) => {
+			check(db);
+			const message = deps.conversation.messageInTransaction(
+				db,
+				ref.id,
+			)?.message;
+			if (
+				message?.conversationId !== scope.conversationId ||
+				hash(message.text) !== ref.digest ||
+				deps.memory?.isSourceRevokedInTransaction(db, ref.id)
+			)
+				throw new Error("material_source_changed");
+			return { label: ref.label, text: message.text.slice(0, 8000) };
+		});
+	}
+	if (ref.kind !== "resource" || !deps.resources || !deps.resourceLedger)
+		throw new Error("material_ref_invalid");
+	const resource = (db: Database) => {
+		assertResource(db);
+		return deps.resources!.registry.read(db, ref.ref, signal);
+	};
+	const assertResource = (db: Database) => {
+		check(db);
+		if (
+			!deps.resourceLedger!.byUriInTransaction(
+				db,
+				scope.conversationId,
+				ref.ref,
+			)
+		)
+			throw new Error("material_source_changed");
+	};
+	const result = await deps.store.read(resource);
+	deps.store.read(assertResource);
+	const text = result.ok
+		? [...result.text].slice(0, REFERENCE_TEXT_CHARS).join("")
+		: null;
+	if (text === null || hash(text) !== ref.digest)
+		throw new Error("material_source_changed");
+	return { label: ref.label, text };
 }

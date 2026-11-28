@@ -172,6 +172,20 @@ export function recentRuns(
 			.all(conversationId, excludeRunId, limit) as Record<string, unknown>[]
 	).map((row) => map(row));
 }
+
+export function latestUserRunForSession(
+	db: Database,
+	conversationId: string,
+	sessionId: string,
+) {
+	return (
+		db
+			.query<{ id: string }, [string, string]>(
+				"SELECT id FROM dialogue_runs WHERE conversation_id=? AND specialist_session_id=? AND source_kind IN ('manual','voice') ORDER BY seq DESC LIMIT 1",
+			)
+			.get(conversationId, sessionId)?.id ?? null
+	);
+}
 /** The conversation of the newest run: the one the user talked in last. */
 export function latestConversationId(db: Database): string | null {
 	const row = db

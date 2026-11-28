@@ -10,6 +10,12 @@ import { diagnosticRef } from "../contracts/diagnostics";
 import { runViewingSchema } from "../contracts/specialist";
 import { byId, runViewing } from "../repository";
 import type { DialogueDeps } from "./context";
+import type { ExecutionReference } from "../../tool-runtime";
+import {
+	failureLabel,
+	observedRunFailure,
+	runFailureRef,
+} from "./run-failures";
 
 export const REPAIR_TOOLCHAIN = "claude-code.repair";
 const savedEvidence = z.object({
@@ -182,17 +188,71 @@ export function recentDiagnostics(
 	db: Database,
 	conversationId: string,
 ) {
-	return recentReads(deps, db, conversationId).flatMap((event) => {
-		const evidence = verifiedDiagnostic(deps, db, conversationId, event.id);
-		return evidence
-			? [
+	const events = deps.continuity.events;
+	const recent = events.loggedAfterInTransaction(
+		db,
+		conversationId,
+		Math.max(0, events.latestSeqInTransaction(db, conversationId) - 40),
+	);
+	return recent
+		.flatMap((event) => {
+			const failed = observedRunFailure(deps, db, event);
+			if (failed)
+				return [
 					{
 						ref: event.id,
-						line: `- 予約の診断 ${event.id}（${event.at}${evidence.target.id ? `、予約 ${evidence.target.id}` : ""}）`,
+						line: `- ${failureLabel[failed.operation]}の失敗 ${event.id}（${failed.at}、${failed.status ?? failed.code}）`,
 					},
-				]
-			: [];
-	});
+				];
+			const evidence = verifiedDiagnostic(deps, db, conversationId, event.id);
+			return evidence
+				? [
+						{
+							ref: event.id,
+							line: `- 予約の診断 ${event.id}（${event.at}${evidence.target.id ? `、予約 ${evidence.target.id}` : ""}）`,
+						},
+					]
+				: [];
+		})
+		.slice(-3);
+}
+
+export function repairDiagnosticReference(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	ref: string,
+	currentRunId?: string,
+): ExecutionReference | null {
+	const failed = runFailureRef(deps, db, conversationId, ref);
+	const schedule = failed
+		? null
+		: verifiedDiagnostic(deps, db, conversationId, ref, currentRunId);
+	const preview = failed
+		? JSON.stringify(failed)
+		: schedule
+			? JSON.stringify({
+					at: schedule.observedAt,
+					runId: schedule.sourceRunId,
+					scope: schedule.scope,
+					coverage: schedule.coverage,
+					items: schedule.items.filter(
+						(_item, i) =>
+							JSON.stringify(schedule.items.slice(0, i + 1)).length <= 1200,
+					),
+				})
+			: null;
+	if (!preview || preview.length > 2000) return null;
+	return {
+		ref,
+		owner: "dialogue",
+		kind: "result",
+		id: failed?.runId ?? schedule!.sourceRunId,
+		revision: ref,
+		label: failed ? failureLabel[failed.operation] : "予約の診断",
+		digest: hash(preview),
+		preview,
+	};
 }
 
 export function backgroundDiagnostic(

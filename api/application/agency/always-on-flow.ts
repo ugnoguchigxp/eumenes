@@ -2,10 +2,12 @@ import type { Database } from "bun:sqlite";
 import { emotionName, type InputContext } from "eumenes-agency";
 import {
 	RESEARCH_RETRY_MS,
-	RESEARCH_TTL_MS,
+	researchTtlMs,
 	type AgendaTicket,
 } from "eumenes-agency/agenda";
 import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
+import type { ExecutionReference } from "../../domains/tool-runtime";
+import { sha256Hex } from "../../infrastructure/digest";
 import { currentInput, referencedInput } from "./input";
 import { persistSpeech } from "./speech";
 import {
@@ -90,6 +92,72 @@ function markResearchAccepted(
  * what authorizes the work), then the work is started in the writer. After a restart the same item may come back with
  * a new ticket: the work already running for it is taken over, never started twice.
  */
+/** How many of the conversation's notes a requested research is told of (title and summary). */
+const BRIEFED_NOTES = 5;
+/** The longest user's words a requested research is handed. */
+const BRIEFED_WORDS_CHARS = 1000;
+const briefed = (references: ExecutionReference[]) =>
+	references.length ? { references } : {};
+
+/**
+ * What a research the user asked for is handed, read when its ticket is made and kept with it (the start must match
+ * the saved ticket, as an assignment's references do): the user's words it rests on (whether a thorough look was asked for is the researcher's to read) and the titles and summaries
+ * of the conversation's newest notes (not to look them up again). The agent's own research is handed neither.
+ */
+export function researchBriefing(
+	deps: Pick<AgencyHostDeps, "conversation" | "memory">,
+	db: Database,
+	c: Pick<AgendaScope, "id" | "notes">,
+	ticket: Pick<ResearchTicket, "refs">,
+): ExecutionReference[] {
+	const words = ticket.refs
+		.map((ref) => {
+			const source = deps.conversation.sourceInTransaction(db, ref);
+			return source.state === "available" &&
+				source.message.role === "user" &&
+				source.message.conversationId === c.id &&
+				!deps.memory.isBlockedInTransaction?.(db, ref)
+				? { ref, source }
+				: null;
+		})
+		.filter((w) => w !== null)
+		.at(-1);
+	const text = words
+		? [...words.source.message.text.trim()]
+				.slice(0, BRIEFED_WORDS_CHARS)
+				.join("")
+		: "";
+	const notes = [...c.notes]
+		.sort((a, b) => b.at - a.at)
+		.slice(0, BRIEFED_NOTES);
+	return [
+		...(words && text
+			? [
+					{
+						ref: `message:${words.ref}`.slice(0, 160),
+						owner: "conversation",
+						id: words.ref.slice(0, 160),
+						revision: words.source.revision.slice(0, 160),
+						digest: sha256Hex(text),
+						label: "利用者の言葉",
+						kind: "message" as const,
+						preview: text,
+					},
+				]
+			: []),
+		...notes.map((n) => ({
+			ref: `note:${n.id}`.slice(0, 160),
+			owner: "agency",
+			id: n.id.slice(0, 160),
+			revision: String(n.at),
+			digest: sha256Hex(`${n.title}\n${n.summary}`),
+			label: n.title.slice(0, 200),
+			kind: "result" as const,
+			preview: [...n.summary].slice(0, 2000).join(""),
+		})),
+	];
+}
+
 export async function startResearch(input: {
 	deps: AgencyHostDeps;
 	c: AgendaScope;
@@ -150,7 +218,7 @@ export async function startResearch(input: {
 	const taken = c.tickets.find((t) => t.itemId === ticket.itemId);
 	const deadline =
 		(taken?.at ?? ticket.at) +
-		(assignment ? ASSIGNMENT_TTL_MS : RESEARCH_TTL_MS);
+		(assignment ? ASSIGNMENT_TTL_MS : researchTtlMs(ticket));
 	const receipt = taken ? researchReceipt(deps, c, taken.id) : "missing";
 	if (taken && receipt === "accepted")
 		return markResearchAccepted(c, taken, ticket, input.now());
@@ -227,7 +295,11 @@ export async function startResearch(input: {
 						? { details: structuredClone(assignment.details) }
 						: {}),
 				}
-			: {}),
+			: ticket.requested
+				? briefed(
+						deps.store.read((db) => researchBriefing(deps, db, c, ticket)),
+					)
+				: {}),
 	};
 	if (!taken) c.tickets.push(held);
 	held.agentTicketId = ticket.id;
@@ -270,7 +342,9 @@ export async function startResearch(input: {
 							source: assignment.source,
 							...(held.details ? { details: held.details } : {}),
 						}
-					: {}),
+					: held.references
+						? { references: held.references }
+						: {}),
 				sourceRefs: held.inputs,
 				// Pacing is the agent's rule; the ledger only fences the epoch (budgets stay in the actions).
 				outboundIntervalMs: 0,

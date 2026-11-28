@@ -13,7 +13,7 @@ export const ASSIGNMENT = "assignment";
 export const assignmentTool = {
 	name: ASSIGNMENT,
 	description:
-		"状態の assignments にある担当の仕事を操作する。answer=担当の質問に利用者が答えた、amend=利用者が依頼の条件を変えた、cancel=利用者がやめると言った。",
+		"既存の仕事の質問へ回答を届ける。該当する id、action=answer、答えの text を指定。条件変更は amend、取消は cancel。",
 	parameters: {
 		type: "object",
 		additionalProperties: false,

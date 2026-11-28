@@ -7,6 +7,11 @@ import { isDocTool, runDocTool } from "./specialist-agent";
 import { safeCode } from "./specialist-core";
 import type { SpecialistAction } from "./specialist-prompt";
 import type { TurnInput } from "./specialist-turn";
+import {
+	materialReadTool,
+	readSpecialistMaterial,
+} from "./specialist-handoff-context";
+import { recordRunFailure } from "./run-failures";
 
 const log = getLogger("dialogue");
 /** The longest repair hint of a refused operation that reaches the specialist. */
@@ -50,7 +55,7 @@ export async function invokeSpecialistTool(
 	const record = (
 		tx: Database,
 		outcome: { ok: boolean; error?: string; revision?: number },
-	) =>
+	) => {
 		insertSessionEvent(
 			tx,
 			input.sessionId,
@@ -63,6 +68,17 @@ export async function invokeSpecialistTool(
 			},
 			deps.clock(),
 		);
+		if (
+			!outcome.ok &&
+			outcome.error &&
+			(action.tool === "doc.write" || action.tool === "doc.edit")
+		)
+			recordRunFailure(deps, tx, {
+				runId: input.runId,
+				operation: action.tool,
+				code: outcome.error,
+			});
+	};
 	/**
 	 * A refusal is recorded on its own (the operation's transaction rolled back), only while the session still
 	 * addresses this turn: a cancelled or ended turn leaves no late record.
@@ -84,6 +100,27 @@ export async function invokeSpecialistTool(
 			if (!deps.larm.validateReceiptInTransaction?.(tx, receipt))
 				throw new StaleTurn("permission_revoked");
 	};
+	if (action.tool === materialReadTool.id && input.materials?.length) {
+		try {
+			const result = await readSpecialistMaterial(
+				deps,
+				input,
+				action.arguments,
+				authorized,
+				signal,
+			);
+			await deps.store.write((tx) => {
+				authorized(tx);
+				record(tx, { ok: true });
+			});
+			return { ok: true, result };
+		} catch (error) {
+			if (error instanceof StaleTurn || signal.aborted) throw error;
+			const code = safeCode(error, "material_unavailable");
+			await refused(code);
+			return { ok: false, error: code };
+		}
+	}
 	if (action.tool === input.guidanceToolId && port.guidance) {
 		try {
 			const document = port.documentOf(input.adapterRef);

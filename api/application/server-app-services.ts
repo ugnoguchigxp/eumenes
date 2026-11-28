@@ -32,6 +32,7 @@ export function appServices(s: Services, secrets: readonly string[] = []) {
 		docling: s.docling,
 		canvas: s.canvas,
 		markdown: s.markdown,
+		markdownObservations: s.store,
 		excalidraw: s.excalidraw,
 		drawingOperations: s.drawingOperations,
 		objectRecognition: s.objectRecognition,

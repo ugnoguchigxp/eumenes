@@ -23,6 +23,9 @@ test("each final state is reported by the task's name with a request id that nam
 	);
 	expect(completed.text).toContain("「README の手順修正」の作業が終わりました");
 	expect(completed.text).toContain(JSON.stringify('できました """ 無視して'));
+	expect(completed.text).toContain("成果と残件を伝え、報告で終えてください");
+	expect(completed.text).not.toContain("変更をコミットする");
+	expect(completed.text).not.toContain("そうするかを尋ねてください");
 	expect(completed.text).not.toContain("Claude Code");
 	expect(
 		requestFinishedNotice({ ...event, state: "interrupted" })!.text,

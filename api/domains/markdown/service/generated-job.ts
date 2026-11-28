@@ -213,7 +213,11 @@ export function registerGeneratedJob(
 				);
 				return outcome.ok
 					? { state: "saved", sourceId: outcome.entry.sourceId }
-					: { state: outcome.state, code: outcome.code };
+					: {
+							state: outcome.state,
+							code: outcome.code,
+							...(outcome.httpStatus ? { httpStatus: outcome.httpStatus } : {}),
+						};
 			} catch (e) {
 				const sent = store.read((db) => generatedRow(db, r.id)?.archive_json);
 				return {
@@ -225,6 +229,9 @@ export function registerGeneratedJob(
 						e instanceof ArchiveFailure
 							? e.code
 							: toErrorCode(e, "markdown_archive_unavailable"),
+					...(e instanceof ArchiveFailure && e.httpStatus !== undefined
+						? { httpStatus: e.httpStatus }
+						: {}),
 				};
 			}
 		},
@@ -240,6 +247,8 @@ export function registerGeneratedJob(
 			db.query(
 				"UPDATE markdown_generated SET state='settled',archive_json=? WHERE id=?",
 			).run(JSON.stringify(value), r.id);
+			const input = generatedValue(r);
+			host(input.ownerRef)?.settledInTransaction?.(db, input, value);
 			return "applied";
 		},
 		cancelInTransaction(db, job) {

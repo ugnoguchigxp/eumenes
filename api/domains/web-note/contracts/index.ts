@@ -20,7 +20,32 @@ export type HostState = {
 	instructions: string;
 	/** Present only for a source inspection. Once captured, the commit is immutable. */
 	inspection?: { commit?: string };
+	/** What the host hands the researcher with a request the user asked for (none for the agent's own research). */
+	briefing?: WebNoteBriefing;
+	/** How deep the finished note went: the researcher's own verdict, as the host accepted it. */
+	depth?: WebNoteDepth;
 	result: ExecutionResult | null;
+};
+
+/**
+ * Material the researcher reads with a request the user asked for: the user's own words (whether a thorough look was
+ * asked for is the researcher's to read) and the notes the conversation has already (not to look them up again).
+ */
+export type WebNoteBriefing = {
+	userWords?: string;
+	knownNotes?: Array<{ title: string; summary: string }>;
+};
+
+/**
+ * The researcher's verdict after its first turn, as the host accepted it: no deeper look, one more turn on what was
+ * left (`deepen`, within the normal limit), or a thorough look the user asked for (`thorough`, within the longer one).
+ */
+export type WebNoteDepth = {
+	depth: "not_needed" | "deepen" | "thorough";
+	/** What came of the second turn: absent when there was none to run. */
+	outcome?: "done" | "no_time" | "timed_out" | "failed";
+	/** The point the researcher named for the second turn (one sentence). */
+	reason?: string;
 };
 
 export type InspectSource = {

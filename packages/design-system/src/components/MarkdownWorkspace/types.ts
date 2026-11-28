@@ -47,7 +47,7 @@ export type MarkdownLibraryEntry = {
 	updatedAt?: string;
 };
 export type MarkdownWorkspaceProps = {
-	preview?: { title: string; markdown: string };
+	preview?: { title: string; markdown: string; checkId?: string };
 	files?: import("./library-types").LibraryFiles;
 	knownFolders?: import("./library-types").LibraryItem[];
 	filesLoading?: boolean;

@@ -37,13 +37,18 @@ const wav = () => {
 
 /** The utterance the next voice turn transcribes to. */
 let spoken = requests.create;
-function model(): LarmPort {
-	return {
+const preamble = "構成を確認しました。";
+const announcement = "制作担当に引き継ぎます。";
+function model(synthesized: string[]): LarmPort {
+	const port: LarmPort = {
 		status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
 		connect: async () => {},
 		close: async () => {},
 		transcribe: async () => spoken,
-		speak: async () => wav(),
+		speak: async (text) => {
+			synthesized.push(text);
+			return wav();
+		},
 		answer: async (messages, _signal, options) => {
 			const system = messages[0]!.content;
 			if (system.includes("転記された発話の主要な言語"))
@@ -74,16 +79,25 @@ function model(): LarmPort {
 				);
 			}
 			// The conversation finds the studio and hands it the request.
-			const conversation = conversationByScript(options, messages, (loop) =>
-				searchThenDelegate(
+			const conversation = conversationByScript(options, messages, (loop) => {
+				const step = searchThenDelegate(
 					(candidate) => candidate.id === "ui.compose",
 					utteranceOf(loop),
-					{ announcement: "制作担当に引き継ぎます。", impact: "create" },
-				)(loop),
-			);
+					{ announcement, impact: "create" },
+				)(loop);
+				return step.calls?.[0]?.name === "delegate"
+					? { ...step, text: preamble }
+					: step;
+			});
 			return conversation ?? "かしこまりました。";
 		},
 	};
+	port.answerStream = async (messages, signal, onDelta, options) => {
+		const text = await port.answer(messages, signal, options);
+		if (text) onDelta(text);
+		return text;
+	};
+	return port;
 }
 
 const rigs: Array<{ close: () => Promise<void> }> = [];
@@ -104,12 +118,18 @@ async function speak(
 	await waitFor(() => h.voice.get(id)?.status === "input_ready");
 	await h.voice.commit(id, h.voice.get(id)!.revision);
 	const played = new Set<number>();
+	const generations = new Set<number>();
 	for (let tick = 0; tick < 100; tick++) {
 		const turn = h.voice.get(id)!;
 		for (const chunk of turn.audioChunks ?? [])
 			if (!played.has(chunk.index)) {
 				played.add(chunk.index);
-				await h.voice.played(id, chunk.index).catch(() => {});
+				generations.add(turn.audioGeneration!);
+				const ack = await h.request(
+					`/api/voice/turns/${id}/played?index=${chunk.index}`,
+					{ audible: true },
+				);
+				expect(ack.status).toBe(200);
 			}
 		const run = turn.runId ? h.dialogue.get(turn.runId) : null;
 		if (
@@ -121,11 +141,16 @@ async function speak(
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	const turn = h.voice.get(id)!;
-	return { turn, run: h.dialogue.get(turn.runId!)! };
+	return {
+		turn,
+		run: h.dialogue.get(turn.runId!)!,
+		generations: [...generations],
+	};
 }
 
 test("a spoken request switches to the specialist; its reply is spoken, and so is the reply to the next spoken request", async () => {
-	const h = await harness({ uiCompositions: true, model: model() });
+	const synthesized: string[] = [];
+	const h = await harness({ uiCompositions: true, model: model(synthesized) });
 	rigs.push(h);
 	const sessionId = crypto.randomUUID();
 	h.voice.start(sessionId, 1);
@@ -141,6 +166,13 @@ test("a spoken request switches to the specialist; its reply is spoken, and so i
 	expect(first.turn.error ?? null).toBeNull();
 	expect(first.turn.status).not.toBe("failed");
 	expect(h.dialogue.answerText(first.run.id)).toBe(replies[requests.create]!);
+	expect(first.run.announcement).toBeTruthy();
+	expect(synthesized).toEqual([
+		preamble,
+		first.run.announcement!,
+		replies[requests.create]!,
+	]);
+	expect(first.generations).toEqual([0, 1]);
 
 	// The specialist is now the addressee: the next request never reaches the conversation's model.
 	const second = await speak(h, sessionId, 2, requests.soften);

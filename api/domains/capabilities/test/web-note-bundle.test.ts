@@ -48,14 +48,23 @@ for (const upgrade of [false, true]) {
 			expect(repeated).toEqual({ issues: [], registered: [] });
 			const active = store.read((db) => caps.toolchainsInTransaction(db));
 			expect(active.map((d) => [d.revisionId, d.functionName])).toEqual([
-				["toolchain:web.note@4", "web_note"],
+				["toolchain:web.note@6", "web_note"],
 			]);
 			const set = store.read((db) =>
-				caps.toolchainSetInTransaction(db, "toolchain:web.note@4"),
+				caps.toolchainSetInTransaction(db, "toolchain:web.note@6"),
 			);
 			expect(set.skills).toHaveLength(1);
+			// The card the conversation agent finds says nothing of how deep a research goes.
+			const card = JSON.stringify(
+				bundle.definitions.find(
+					(d) => d.kind === "toolchain" && d.revision === 6,
+				),
+			);
+			for (const word of ["詳し", "短め", "長め", "リサーチ", "深掘り"])
+				expect(card).not.toContain(word);
 			expect(set.binding?.document).toMatchObject({
-				revision: 2,
+				revision: 3,
+				timeLimits: { runMs: 900_000, turnMs: 900_000, inferenceMs: 900_000 },
 				adapterRef: "adapter:web-note@1",
 				inputSchemaRef: "schema:web.note.request@1",
 				outputSchemaRef: "schema:web.note.result@2",

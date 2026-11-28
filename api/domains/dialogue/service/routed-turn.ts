@@ -8,10 +8,11 @@ import { ValidationFailure } from "../../../infrastructure/validation-log";
 import { emotionEmojis } from "eumenes-agency";
 import { z } from "zod";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
-import type {
-	AgentMessage,
-	AgentToolCall,
-	AgentToolDefinition,
+import {
+	ANSWER_TIMEOUT_CODE,
+	type AgentMessage,
+	type AgentToolCall,
+	type AgentToolDefinition,
 } from "../contracts";
 import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
 import { conversationOutput } from "./conversation-output";
@@ -73,7 +74,7 @@ export type RoutedTurnOptions = {
  * that said nothing to the user who spoke is one of them.
  */
 const CALL_FAILURES = new Set([
-	"local_timeout",
+	ANSWER_TIMEOUT_CODE,
 	"network_unavailable",
 	"inference_failed",
 	"chat_output_empty",
@@ -158,15 +159,17 @@ export async function runConversationTurn(
 		const code = error instanceof Error ? error.message : "";
 		if (options.signal.aborted || turn.published() || !callFailed(code))
 			throw error;
-		log.warn("dialogue.turn_failed", { kind: "talk", reason: code });
+		turn.recordReplyFailure(code);
 		turn.answer(SAID_FAILED);
 	}
 	log.info("dialogue.turn_routed", { kind: "talk", count: turn.calls() });
 	options.signal.throwIfAborted();
-	const { receipt, emotion, imageAnswer, writeOutput } = turn.result();
+	const { receipt, emotion, imageAnswer, writeOutput, replyError } =
+		turn.result();
 	const readSources = collectReadSources(turn.executed);
 	return {
 		text: turn.said().trim(),
+		...(replyError ? { replyError } : {}),
 		...(writeOutput
 			? {
 					finishSilentReplyInTransaction(db: Database) {
@@ -277,6 +280,7 @@ function createTurn(
 	let receipt: Receipt | undefined;
 	let imageAnswer: GenerationOutcome["imageAnswer"];
 	let writeOutput: ((db: Database) => boolean) | undefined;
+	let replyError: GenerationOutcome["replyError"];
 	let said = "";
 	let emotion: GenerationOutcome["emotion"];
 	let calls = 0;
@@ -349,7 +353,11 @@ function createTurn(
 		calls: () => calls,
 		said: () => said,
 		published: () => published,
-		result: () => ({ receipt, emotion, imageAnswer, writeOutput }),
+		result: () => ({ receipt, emotion, imageAnswer, writeOutput, replyError }),
+		recordReplyFailure(code: string) {
+			if (code === ANSWER_TIMEOUT_CODE) replyError = code;
+			log.warn("dialogue.turn_failed", { kind: "talk", reason: code });
+		},
 
 		/** The host's own words: spoken as they are, and part of the answer. */
 		speak(text: string) {
@@ -510,7 +518,7 @@ function createTurn(
 			} catch (error) {
 				const code = error instanceof Error ? error.message : "";
 				if (signal.aborted || !toolMade || !callFailed(code)) throw error;
-				log.warn("dialogue.turn_failed", { kind: "talk", reason: code });
+				this.recordReplyFailure(code);
 				said = [said, spoken.trim()].filter(Boolean).join("\n");
 				this.speak(SAID_FAILED);
 				return;

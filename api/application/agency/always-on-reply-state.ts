@@ -61,9 +61,14 @@ const filled = (value: unknown) => Array.isArray(value) && value.length > 0;
 export function replyRules(
 	state: Record<string, unknown>,
 	lastMessage: string,
+	/** The history starts after a cut: older exchanges are in `## Summary` only. */
+	summarized = false,
 ): string[] {
 	const quiet = (state.quiet ?? {}) as Record<string, unknown>;
 	return [
+		...(summarized
+			? [systemContext("dialogue.contexts.agency.rules-earlier", {}).trim()]
+			: []),
 		...(filled(state.notes) || filled(state.researchLog)
 			? [systemContext("dialogue.contexts.agency.rules-notes", {}).trim()]
 			: []),

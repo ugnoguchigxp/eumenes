@@ -72,10 +72,10 @@ const AGENDA_TOOL_SPECS: Record<
 > = {
 	[START_PREPARATION]: {
 		description:
-			"公開情報を調べてメモにしてもらう（1件ずつ、できたら知らせる）。request は今回の対象・条件・詳しさ（別件や仮説を足さない）。askedByUser は利用者の明示の依頼なら true。",
+			"公開情報を調べてメモにしてもらう（1件ずつ、できたら知らせる）。request は今回の対象・条件（別件や仮説を足さない）。askedByUser は利用者の明示の依頼なら true。",
 		props: {
 			request:
-				"今回依頼の対象・URL・条件・詳しさを書く。過去発話からは指示語の対象と利用者が今回、明示的に引き継いだ条件のみ補い、別件や仮説を足さない。",
+				"今回依頼の対象・URL・条件を書く。過去発話からは指示語の対象と利用者が今回、明示的に引き継いだ条件のみ補い、別件や仮説を足さない。",
 			askedByUser: "利用者の明示依頼なら true、自発調査なら false",
 		},
 	},
@@ -140,12 +140,16 @@ const READ_MEMORY = "read_memory";
  * The state's data without what the reply's prompt holds elsewhere: the time is `## State`'s (`今:`), and the memory is
  * read with `read_memory` (the package writes both into its state whatever the host gives it).
  */
-function agencyStateData(content: string, lastMessage: string) {
+function agencyStateData(
+	content: string,
+	lastMessage: string,
+	summarized: boolean,
+) {
 	const parts = AGENCY_STATE_PATTERN.exec(content);
 	if (!parts) return `${AGENCY_HEADING}\n${content}`;
 	try {
 		const data = replyStateData(JSON.parse(parts[2]!));
-		const rules = replyRules(data, lastMessage);
+		const rules = replyRules(data, lastMessage, summarized);
 		return [
 			...(rules.length ? [`${RULES_HEADING}\n${rules.join("\n")}`] : []),
 			`${AGENCY_HEADING}\n${parts[1]}${asData(data)}${parts[3]}`,
@@ -304,6 +308,8 @@ async function executeAgendaReply(
 				content: agencyStateData(
 					state.content,
 					args.messages.at(-1)?.content ?? "",
+					// The host's own heading (a user's `#` is escaped): a summary stands in for older exchanges.
+					args.messages.some((m) => /^## Summary$/mu.test(m.content)),
 				),
 			}
 		: null;

@@ -86,6 +86,52 @@ export function historyIdentity(db: Database, id: string) {
 		throw new Error("history_source_unavailable");
 	return { revision: event.revision, digest: event.digest };
 }
+/** Read the accepted interval, independent of newer messages appended to the conversation. */
+export function historyRange(
+	db: Database,
+	conversationId: string,
+	input: { first: string; before: string; after?: string },
+) {
+	const find = (id: string) =>
+		db
+			.query(
+				`SELECT rowid AS ordinal FROM messages WHERE conversation_id=? AND id=?${live(db)}`,
+			)
+			.get(conversationId, id) as { ordinal: number } | null;
+	const first = find(input.first),
+		before = find(input.before),
+		after = input.after ? find(input.after) : null;
+	if (
+		!first ||
+		!before ||
+		first.ordinal >= before.ordinal ||
+		(input.after &&
+			(!after ||
+				after.ordinal < first.ordinal ||
+				after.ordinal >= before.ordinal))
+	)
+		throw new Error("history_ref_invalid");
+	const limit = 16;
+	const rows = db
+		.query(
+			`SELECT id,role,created_at,length(text) AS size FROM messages WHERE conversation_id=? AND rowid >= ? AND rowid < ?${live(db)} ORDER BY rowid LIMIT ?`,
+		)
+		.all(
+			conversationId,
+			after ? after.ordinal + 1 : first.ordinal,
+			before.ordinal,
+			limit + 1,
+		) as HistoryRow[];
+	const items = rows.slice(0, limit).map((row) => ({
+		id: row.id,
+		role: row.role,
+		at: row.created_at,
+		text: historyChunk(db, conversationId, row.id, 0, 4096),
+		truncated: row.size > 4096,
+		...historyIdentity(db, row.id),
+	}));
+	return { items, next: rows.length > limit ? items.at(-1)!.id : null };
+}
 export function historyNeighbors(
 	db: Database,
 	conversationId: string,

@@ -178,6 +178,47 @@ test("header download exports the current unsaved title and body as Markdown wit
 	);
 });
 
+test("the temporary preview downloads the exact Markdown and can check an uncertain save", async () => {
+	const markdown = "# 港の調査\n\n資料の原文です。\n";
+	const createObjectURL = vi.fn((_blob: Blob) => "blob:temporary-markdown");
+	vi.stubGlobal(
+		"URL",
+		class extends URL {
+			static createObjectURL = createObjectURL;
+			static revokeObjectURL = vi.fn();
+		},
+	);
+	const click = vi
+		.spyOn(HTMLAnchorElement.prototype, "click")
+		.mockImplementation(() => {});
+	const check = vi.fn(async () => ({
+		status: "accepted" as const,
+		message: "",
+	}));
+	render(
+		<MarkdownWorkspace
+			{...props()}
+			preview={{ title: "港の調査", markdown, checkId: "doc" }}
+			onCheck={check}
+		/>,
+	);
+	expect(screen.getByText("資料の原文です。")).toBeVisible();
+	fireEvent.click(screen.getByRole("button", { name: "Markdownを書き出す" }));
+	expect(click.mock.instances[0]).toHaveAttribute("download", "港の調査.md");
+	const blob = createObjectURL.mock.calls[0]![0];
+	const text = await new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result));
+		reader.onerror = reject;
+		reader.readAsText(blob);
+	});
+	expect(text).toBe(markdown);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Doclingの保存状態を確認" }),
+	);
+	expect(check).toHaveBeenCalledWith("doc");
+});
+
 test("Markdown download is disabled without an open document and the footer is removed", () => {
 	const p = props();
 	const view = render(<MarkdownWorkspace {...p} />);

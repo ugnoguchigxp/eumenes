@@ -134,6 +134,24 @@ export function taskExecutionSources(
 							.includes(ref.id)
 					);
 				}
+				if (
+					ref.owner === "dialogue" &&
+					ref.kind === "result" &&
+					source.conversationId
+				) {
+					const actual = dialogue.repairDiagnosticReferenceInTransaction?.(
+						db,
+						source.conversationId,
+						ref.ref,
+					);
+					return (
+						!!actual &&
+						actual.id === ref.id &&
+						actual.revision === ref.revision &&
+						actual.digest === ref.digest &&
+						actual.preview === ref.preview
+					);
+				}
 				if (ref.owner === "memory")
 					return (
 						memory?.executionReferenceInTransaction(db, ref) !== null &&

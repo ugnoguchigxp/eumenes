@@ -167,6 +167,9 @@ export function createGenerationHandler(
 									}
 								: {}),
 							text: generated.text,
+							...(generated.replyError
+								? { replyError: generated.replyError }
+								: {}),
 							...(generated.imageAnswer
 								? { imageAnswer: generated.imageAnswer }
 								: {}),

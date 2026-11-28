@@ -73,8 +73,8 @@ test("conversation and supervised research use the same Codex search turn with o
 				source,
 				request: h.request,
 				references: refs,
-				toolchainRevisionId: "toolchain:web.note@4",
-				bindingRevisionId: "binding:web.note@2",
+				toolchainRevisionId: "toolchain:web.note@6",
+				bindingRevisionId: "binding:web.note@3",
 			}),
 		);
 		const view = () =>

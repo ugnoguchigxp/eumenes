@@ -16,6 +16,7 @@ import { setImmediate as yieldToIo } from "node:timers/promises";
 import { flock, LOCK_EX_NB, LOCK_UN } from "../flock";
 import { getLogger } from "../logger";
 import { backupBeforeMigration } from "./pre-migration-backup";
+import { copyMigratedTemplate, shouldUseTestTemplate } from "./test-template";
 import { measureStoreStep } from "./timing";
 
 const log = getLogger("sqlite");
@@ -180,16 +181,23 @@ export function openStore(
 	let writer: Database | undefined;
 	let reader: Database | undefined;
 	try {
+		const ordered = orderMigrations(migrations);
+		const byId = new Map(ordered.map((m) => [m.id, m]));
 		const newDatabase = !existsSync(canonical);
+		if (newDatabase && shouldUseTestTemplate(ordered.length)) {
+			copyMigratedTemplate(canonical, ordered, !!options.incrementalVacuum);
+		}
 		const migrationWriter = new Database(canonical, { create: true });
 		writer = migrationWriter;
-		if (newDatabase && options.incrementalVacuum)
+		if (
+			newDatabase &&
+			options.incrementalVacuum &&
+			!shouldUseTestTemplate(ordered.length)
+		)
 			migrationWriter.exec("PRAGMA auto_vacuum=INCREMENTAL");
 		migrationWriter.exec(
 			"PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
 		);
-		const ordered = orderMigrations(migrations);
-		const byId = new Map(ordered.map((m) => [m.id, m]));
 		migrationWriter.exec(
 			"CREATE TABLE IF NOT EXISTS schema_migrations_v2 (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)",
 		);

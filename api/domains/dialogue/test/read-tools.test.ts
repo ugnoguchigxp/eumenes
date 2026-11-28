@@ -1,6 +1,8 @@
 import { testConversationAgent } from "./conversation-agent.fixture";
 import { afterEach, expect, test } from "bun:test";
+import { Hono } from "hono";
 import type { ToolchainCard } from "../../capabilities";
+import { registerDialogue } from "..";
 import {
 	choice,
 	reply,
@@ -485,4 +487,36 @@ test("a read that cannot be made says so and the run goes on; a failed answer af
 			"うまく答えられませんでした。もう一度言ってもらえますか。",
 		);
 	}
+});
+
+test("the conversation reports a generation timeout even after saving its fallback reply", async () => {
+	h = await setup();
+	const app = new Hono();
+	registerDialogue(app, h.dialogue);
+	for (const preceding of [
+		[],
+		[{ calls: [{ name: "read_runs", args: {} }] }],
+	]) {
+		h.state.steps.push(choice({ choice: "none" }), ...preceding, {
+			fail: "local_timeout",
+		});
+		const run = await h.say("先ほどの依頼はどうなりましたか。");
+		expect(run.status).toBe("completed");
+		expect(h.dialogue.answerText(run.id)).toBe(
+			"うまく答えられませんでした。もう一度言ってもらえますか。",
+		);
+		const response = await app.request(`/api/runs/${run.id}/error-report`);
+		expect(response.status).toBe(200);
+		const { text } = await response.json();
+		expect(text).toContain("失敗した段階: 会話の回答生成");
+		expect(text).toContain("reason: local_timeout");
+		expect(text).not.toContain("先ほどの依頼はどうなりましたか。");
+	}
+	h.state.steps.push(...reply("確認できました。"));
+	const normal = await h.say("もう一度確認してください。");
+	expect(normal.status).toBe("completed");
+	expect(h.dialogue.answerText(normal.id)).toBe("確認できました。");
+	expect(
+		(await app.request(`/api/runs/${normal.id}/error-report`)).status,
+	).toBe(409);
 });

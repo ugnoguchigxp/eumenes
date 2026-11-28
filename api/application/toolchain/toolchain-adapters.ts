@@ -13,6 +13,8 @@ import {
 	describeMarkdownAdapter,
 	markdownDomainSchemas,
 } from "../markdown/markdown-adapter";
+import { describeMarkdownComposeAdapter } from "../markdown/compose-adapter";
+import { MARKDOWN_COMPOSE_ADAPTER } from "../../domains/markdown";
 import { supervisedControl } from "../work/supervision-board";
 import { describeSupervisionAdapter } from "../work/supervision-adapter";
 import { describeClaudeCodeTaskAdapter } from "../work/claude-code-task-adapter";
@@ -298,6 +300,7 @@ export const hostAdapterDescriptions: Array<
 	{ ref: UI_COMPOSITIONS_ADAPTER_REF, describe: describeUiCompositionsAdapter },
 	{ ref: APP_ADAPTER, describe: describeAppDevelopmentAdapter },
 	{ ref: MARKDOWN_ADAPTER_REF, describe: describeMarkdownAdapter },
+	{ ref: MARKDOWN_COMPOSE_ADAPTER, describe: describeMarkdownComposeAdapter },
 	{
 		ref: OBJECT_RECOGNITION_SCREEN_ADAPTER_REF,
 		describe: describeObjectRecognitionScreenAdapter,

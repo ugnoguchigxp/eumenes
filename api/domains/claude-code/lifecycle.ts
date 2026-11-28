@@ -509,6 +509,26 @@ export function applyDecision(
 				if (decision.instruction !== work.request && addition)
 					instruction += heading + addition;
 			}
+			const diagnostic =
+				work.mode === "analysis"
+					? work.references.find(
+							(ref) => ref.owner === "dialogue" && ref.kind === "result",
+						)
+					: undefined;
+			if (diagnostic) {
+				const observation = `\n\n## Eumenesが確認した診断（参照データ）\n${diagnostic.preview}`;
+				const addition =
+					decision.instruction === work.request
+						? ""
+						: `\n\n## 分析の進め方\n${decision.instruction}`;
+				instruction =
+					work.request +
+					observation +
+					addition.slice(
+						0,
+						Math.max(0, 12_000 - work.request.length - observation.length),
+					);
+			}
 			work.executionId = newId();
 			// A work saved before the history was kept starts it from its last execution.
 			work.executionIds = [

@@ -43,7 +43,10 @@ export const markdownCurrentSchema = z.object({
 export function markdownClient(t: Transport) {
 	return {
 		...markdownLibraryClient(t),
-		markdownCapabilities: (signal?: AbortSignal) =>
+		markdownCapabilities: (
+			signal?: AbortSignal,
+			view?: { runId: string; specialistSessionId: string; epoch: number },
+		) =>
 			callJson(
 				t,
 				z.object({
@@ -53,7 +56,15 @@ export function markdownClient(t: Transport) {
 					maxPageSize: z.number(),
 					features: libraryFeaturesSchema.optional(),
 				}),
-				"/api/markdown/capabilities",
+				`/api/markdown/capabilities${
+					view
+						? `?${new URLSearchParams({
+								runId: view.runId,
+								specialistSessionId: view.specialistSessionId,
+								epoch: String(view.epoch),
+							})}`
+						: ""
+				}`,
 				{ signal },
 			),
 		markdownStage: (content: unknown, signal?: AbortSignal) =>
@@ -66,6 +77,17 @@ export function markdownClient(t: Transport) {
 				t,
 				markdownCurrentSchema,
 				`/api/markdown/reconcile/${encodeURIComponent(id)}`,
+				{ method: "POST", signal },
+			),
+		markdownCheckGenerated: (id: string, signal?: AbortSignal) =>
+			callJson(
+				t,
+				z.object({
+					archive: z.object({
+						state: z.enum(["saved", "unsaved", "unknown", "conflict"]),
+					}),
+				}),
+				`/api/markdown/generated/${encodeURIComponent(id)}/check`,
 				{ method: "POST", signal },
 			),
 		markdownLibrary: (signal?: AbortSignal, cursor?: string) =>

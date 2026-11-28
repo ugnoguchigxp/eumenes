@@ -8,6 +8,7 @@ import type {
 } from "../contracts";
 import {
 	byId,
+	latestUserRunForSession,
 	extendRunDeadline,
 	patchSession,
 	sessionById,
@@ -157,6 +158,11 @@ export function sessionView(
 		revision: record.revision,
 		epoch: record.epoch,
 		activeRunId: record.activeRunId,
+		latestUserRunId: latestUserRunForSession(
+			tx,
+			record.conversationId,
+			record.id,
+		),
 		// A closing or expired session cannot confirm whether the retained work is saved.
 		dirty:
 			(!workReadable && record.state !== "ended") || (work?.dirty ?? false),

@@ -17,3 +17,5 @@ Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts
 0.1.14 の土台は `3873882`（0.1.13 をコミットしたもの）。その上に、画面に出ていない会話の段取りで、計画せず約束した報告（頼まれた仕事の完成報告・担当の質問）だけを話す `StepHost.promisedOnly` と、計画が進行中の依頼（`inProgress`）を終わったものとして話題にしない規則を加えた。`promised-only-adoption-source.patch` は `baseCommit` からの全差分。直接の採用元は 0.1.13 の tgz。直接の採用元でなくなった 0.1.12 の tgz と SHA-256 ファイルは削除した。
 
 0.1.15 は 0.1.14 の上に、通常の Claude Code 作業先を目標に結び付ける scope 版2を加える。従来のファイル指定は版1として読み、本人による取消と明示的な限定を継承する。差分は `workspace-goal-adoption-source.patch` に含まれる。
+
+0.1.16 は 0.1.15 の上に、利用者が頼んだ調べものを待つ上限を 20 分にする変更（`REQUESTED_RESEARCH_TTL_MS`・`researchTtlMs`。自発の調べものは `RESEARCH_TTL_MS` の 10 分のまま）と、`start_preparation` の `request` の説明と返事の規則（`agendaReplySystem`）から詳しさを外す変更（`spec/.todo/web-note-auto-depth-2026-11-28.md` §6・§7）を加えた。調べものの深さは調べもの担当が決め、会話エージェントは持たない。`research-depth-adoption-source.patch` は `baseCommit` からの全差分。直接の採用元は 0.1.15 の tgz。

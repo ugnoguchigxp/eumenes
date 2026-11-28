@@ -424,6 +424,7 @@ function agentOf(
 		...(agent?.conversationHandoff
 			? { conversationHandoff: true as const }
 			: {}),
+		...(agent?.handoffMaterials ? { handoffMaterials: true as const } : {}),
 		...(agent?.collaborationState
 			? { collaborationState: agent.collaborationState }
 			: {}),

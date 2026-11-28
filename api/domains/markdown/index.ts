@@ -16,3 +16,10 @@ export type {
 	GeneratedInput,
 	GeneratedReceipt,
 } from "./contracts/generated";
+
+export { createMarkdownCompose } from "./service/compose";
+export {
+	MARKDOWN_COMPOSE_ADAPTER,
+	type ComposeHost,
+	type ComposeSources,
+} from "./contracts/compose";

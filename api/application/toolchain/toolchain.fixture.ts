@@ -773,6 +773,7 @@ export async function harness(options: HarnessOptions = {}) {
 	if (
 		options.everyday ||
 		options.works ||
+		options.claudeRunner ||
 		options.pipelines ||
 		options.webNote ||
 		appRuntime ||
@@ -829,6 +830,7 @@ export async function harness(options: HarnessOptions = {}) {
 			video,
 			scratch: options.scratch,
 			markdown,
+			markdownObservations: store,
 			docling: options.docling,
 			changes,
 			excalidraw,
@@ -857,7 +859,7 @@ export async function harness(options: HarnessOptions = {}) {
 		}),
 	});
 	toolchain.agents.start();
-	if (options.works) toolchain.claudeCode.start();
+	if (options.works || options.claudeRunner) toolchain.claudeCode.start();
 	queue.start();
 	const request = async (path: string, body?: unknown) =>
 		app.request(path, {

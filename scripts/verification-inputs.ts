@@ -2,6 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const generated = new Set([
+	"artifacts",
+	".s11tnext",
 	"data",
 	"dist-web",
 	"verification-reports",
@@ -12,6 +14,7 @@ const generated = new Set([
 ]);
 const sourceExtension =
 	/\.(?:[cm]?[jt]sx?|css|jsonc?|md|mdx|html|ya?ml|toml|py|sh|svg|png|jpe?g|webp|gif|woff2?|ttf|glb|wav|tgz)$/;
+const specMediaExtension = /\.(?:png|jpe?g|webp|gif|mp4|mov|mp3|wav)$/i;
 
 /** Exclude another Eumenes checkout from the product's tests and input hash. */
 export function isParkedCheckout(root: string, directory: string): boolean {
@@ -59,6 +62,7 @@ export function verificationRevision(root: string) {
 					walk(path);
 			} else if (
 				entry.isFile() &&
+				!(path.startsWith("spec/") && specMediaExtension.test(path)) &&
 				(sourceExtension.test(path) ||
 					path === "bun.lock" ||
 					path === ".gitignore")

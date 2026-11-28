@@ -34,11 +34,12 @@ export function useImagePicker(props: ImagePickerProps) {
 		setUploading(false);
 	};
 	useEffect(() => () => current.current?.abort(), []);
+	const fileUrl = file?.url;
 	useEffect(() => {
 		return () => {
-			if (file) URL.revokeObjectURL(file.url);
+			if (fileUrl) URL.revokeObjectURL(fileUrl);
 		};
-	}, [file]);
+	}, [fileUrl]);
 
 	const candidates =
 		uploaded && !images.some((i) => i.id === uploaded.id)

@@ -99,6 +99,7 @@ export const runSchema = z.object({
 	answerMessageId: z.string().nullable(),
 	/** Adopted pre-delegation notice; separate from the final answer and conversation memory. */
 	announcement: z.string().max(65_536).nullable().optional(),
+	/** Machine-readable failure, including a completed run that saved a timeout fallback. */
 	error: z.string().nullable(),
 	jobId: z.string().nullable(),
 	deadlineAt: z.string().nullable(),
@@ -114,6 +115,14 @@ export const runSchema = z.object({
 	updatedAt: z.string(),
 });
 export type Run = z.infer<typeof runSchema>;
+
+export const ANSWER_TIMEOUT_CODE = "local_timeout";
+
+/** The host saved a fallback reply after the conversation model timed out. */
+export function isCompletedAnswerTimeout(run: Pick<Run, "status" | "error">) {
+	return run.status === "completed" && run.error === ANSWER_TIMEOUT_CODE;
+}
+
 /**
  * A prompt of the system's (a scheduled prompt, or a notice such as a finished delegated task):
  * stored as a user message but never learned from, offered no toolchain, run in the background.
@@ -140,6 +149,8 @@ export const progressSchema = z.object({
 		.nullable()
 		.optional(),
 	announcement: z.string().max(65_536).nullable().optional(),
+	/** Present after the announcement was delivered and the same run was handed to a specialist. */
+	handoff: z.string().optional(),
 	/** Machine-readable end reason of a failed run (never body text). */
 	error: z.string().nullable().optional(),
 });

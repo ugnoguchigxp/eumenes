@@ -49,6 +49,7 @@ export function assembleAgency(
 				DialogueService,
 				| "backgroundDiagnosticInTransaction"
 				| "activeSpecialistAgentLabelInTransaction"
+				| "repairDiagnosticReferenceInTransaction"
 			>
 		> &
 		Partial<NonNullable<AgencyHostDeps["dialogueTargets"]>>,
@@ -63,6 +64,12 @@ export function assembleAgency(
 						? { memory: { referenceInputs: deps.memory.referenceInputs } }
 						: {}),
 					now: Date.now,
+					repairDiagnostic: (db, conversationId, ref) =>
+						dialogue().repairDiagnosticReferenceInTransaction?.(
+							db,
+							conversationId,
+							ref,
+						) ?? null,
 				})
 			: undefined);
 	return createRebuildingAgencyHost({

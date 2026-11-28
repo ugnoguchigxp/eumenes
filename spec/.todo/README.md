@@ -127,11 +127,13 @@
 | [会話のトークン効率・負債](conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md) | 一部実施。複数項目の実装記録がある一方、live計測や設計変更候補が残る。 |
 | [会話のキャッシュ・圧縮](conversation-cache-compaction-and-history-design-2026-11-22.md) | 一部実施。Phase 1〜3とCLI liveの記録あり。ただし追試9ターン中2件が失敗し、先行要約の採用と例外詳細は未確認。実機器も未受入。 |
 | [1回の入力を 2,000 token 以下にする最適化計画](conversation-input-size-budget-design-2026-11-28.md) | 計画。未実装。今は1呼出し平均 約 11,600。ツールを 17 本から 9 本へ（退避 6・削除 2、利用者の決定済み）、Codex 組込み・system・履歴・`## State`・背景呼び出しの上限と進める順。着手は利用者の指示待ち。 |
+| [記憶の更新と思考を1本のセッションに重ねる設計](background-session-design-2026-11-28.md) | 見送り（2026-11-28、利用者の判断）。背景の呼出し（steward の記憶の段、agency の思考）を1本の Codex スレッドに重ねる案。事実確認と評価まで。実装しない。 |
 | [会話デバッグ診断](conversation-debug-diagnostics-implementation-plan-2026-11-15.md) | 未実施の計画。導入の実施記録を確認できず、既存診断と同一と判断できない。 |
+| [会話と調査メモのMarkdown文書化と障害引き継ぎ](conversation-markdown-and-error-handoff-design-2026-11-28.md) | 文書作成、共同編集への資料参照、失敗記録からClaude Code分析への引き継ぎ、音声切り替えが残る。[回答生成の時間切れの診断](../.archived/conversation-answer-timeout-diagnostic-2026-11-28.md)は完了。 |
 | [会話の読取りツール](conversation-read-tools-design-2026-10-31.md) | 一部実施。R1〜R3と履歴担当は固定検証済み。§7.1にR4のWorld読取り口、反映後の検索・live測定が未実施と明記。 |
 | [会話サブエージェント整理](conversation-subagent-llm-refactoring-plan-2026-10-17.md) | 一部実施。P2・P3はfixture済み、D項目とP1・P4・P5は未了。 |
 | [ツール呼出しの安定化](conversation-toolcall-reliability-design-2026-10-27.md) | 一部実施・一部撤回。P1・P2はfixture済みで、順序案の一部は利用者判断で撤回。会話入力と呼出し方式は後続設計で変更された。 |
-| [会話からの仕事引継ぎ](conversation-work-handoff-design-2026-11-23.md) | 担当との引継ぎと句の公開通知が残る。完了記録は[単発の通信失敗](../.archived/voice-playback-transport-retry-2026-11-28.md)、[再試行後の再生位置の表示](../.archived/voice-playback-position-2026-11-28.md)、[再起動後の中断表示](../.archived/voice-playback-restart-notice-2026-11-28.md)。 |
+| [会話からの仕事引継ぎ](conversation-work-handoff-design-2026-11-23.md) | 担当との引継ぎと句の公開通知が残る。完了記録は[端末作業の完了報告](../.archived/terminal-completion-report-only-2026-11-28.md)、[単発の通信失敗](../.archived/voice-playback-transport-retry-2026-11-28.md)、[再試行後の再生位置の表示](../.archived/voice-playback-position-2026-11-28.md)、[再起動後の中断表示](../.archived/voice-playback-restart-notice-2026-11-28.md)。 |
 | [LARM後続計画](eumenes-larm-followup-plan-2026-10-24.md) | 一部実施。A〜CとD切分けは完了、通常配置の受入と接続寿命の追加設計が保留。 |
 | [LARM空き待ち](larm-capacity-wait-design-2026-11-01.md) | 一部実施。各domainの固定検証は成功したがT7・T8の専用試験、live・実機器受入は未了。 |
 | [LARM接続キャッシュ](larm-connection-cache-design-2026-10-25.md) | 一部実施。Q1・Q2は実装済み、Q3は未着手と記載。 |

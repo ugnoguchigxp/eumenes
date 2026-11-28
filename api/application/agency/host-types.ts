@@ -48,6 +48,13 @@ export type NoteDocumentPort = {
 		db: Database,
 		id: string,
 	): { title: string; markdown: string } | null;
+	listComposeSourcesInTransaction?(
+		db: Database,
+		conversationId: string,
+		until: number,
+		limit: number,
+	): ReturnType<import("../../domains/markdown").ComposeSources["notes"]>;
+	readComposeSourceInTransaction?: import("../../domains/markdown").ComposeSources["note"];
 	/** `pending` while it is saved; then the document's resource, or why there is none. */
 	stateInTransaction(
 		db: Database,

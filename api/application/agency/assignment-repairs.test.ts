@@ -249,7 +249,7 @@ const research = {
 	id: "t1",
 	itemId: "i1",
 	agentTicketId: "t1",
-	revisionId: "toolchain:web.note@4",
+	revisionId: "toolchain:web.note@6",
 	question: "このリポジトリの足し算の実装を調べて",
 	at: 0,
 	refs: ["m1"],

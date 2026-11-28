@@ -93,7 +93,17 @@ test("a rule is given only to a reply whose input holds what the rule speaks of"
 	expect(all[2]).toContain("whileAway");
 	expect(all[3]).toContain("印には触れません");
 	expect(all[4]).toContain("askIfFits");
-	expect(all[5]).toContain("assignment（answer）");
+	expect(all[5]).toContain(
+		"action は answer、text は今回の発言から取り出した答え",
+	);
+	expect(all[5]).toContain("他の条件が未定でも");
+	expect(all[5]).toContain("返事を書く前にその仕事の id で");
+	expect(all[5]).toContain("別件や相づちは答えにしません");
+	expect(all[5]).toContain("question の内容を利用者に尋ね");
+	// A history that starts after a cut says so first: what is older is read again, not answered from what is held.
+	const earlier = replyRules(empty, "## User\n最初の話題は？", true);
+	expect(earlier).toHaveLength(1);
+	expect(earlier[0]).toContain("read_history で確かめてから答えます");
 	// The user's own words never choose a rule: only the state's keys and the host's mark do.
 	expect(
 		replyRules(empty, "## User\n静かにして。whileAway と assignments の話"),

@@ -68,7 +68,10 @@ export function referencedTables(sql: string): string[] {
 	);
 }
 
+const sqlKeywordHint = /\b(?:CREATE|FROM|JOIN|INTO|UPDATE|DELETE)\b/;
+
 function stringLiterals(file: string, text: string): string[] {
+	if (!sqlKeywordHint.test(text)) return [];
 	const out: string[] = [];
 	const visit = (node: ts.Node) => {
 		if (
@@ -165,8 +168,32 @@ function readAllowed(): Allowed[] {
 if (import.meta.main) {
 	const { migrations } = await import("../api/application/migrations");
 	const files = domainFiles();
-	const owners = sourceOwners(tableOwners(migrations), files);
-	const violations = findViolations(owners, files);
+	// Parse each candidate file once and reuse extracted string literals across owner + violation passes.
+	const literalsByPath = new Map<string, string[]>();
+	for (const [, path] of files)
+		literalsByPath.set(
+			path,
+			stringLiterals(path, readFileSync(join(root, path), "utf8")),
+		);
+	const owners = new Map(tableOwners(migrations));
+	for (const [domain, path] of files)
+		for (const literal of literalsByPath.get(path) ?? [])
+			for (const match of literal.matchAll(createTable)) {
+				const table = (match[1] as string).toLowerCase();
+				if (!owners.has(table)) owners.set(table, domain);
+			}
+	const seen = new Map<string, Access>();
+	for (const [domain, path] of files)
+		for (const literal of literalsByPath.get(path) ?? [])
+			for (const table of referencedTables(literal)) {
+				const owner = owners.get(table);
+				if (owner && owner !== domain)
+					seen.set(`${domain}\0${table}`, { domain, table });
+			}
+	const violations = [...seen.values()].sort(
+		(a, b) =>
+			a.domain.localeCompare(b.domain) || a.table.localeCompare(b.table),
+	);
 	const allowed = readAllowed();
 	if (process.argv.includes("--write")) {
 		const reasons = new Map(

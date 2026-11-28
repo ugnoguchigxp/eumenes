@@ -35,16 +35,16 @@
 			"tokens": 2201
 		},
 		"tools.read": {
-			"chars": 1375,
-			"tokens": 607
+			"chars": 1421,
+			"tokens": 637
 		},
 		"tool.read_memory": {
 			"chars": 250,
 			"tokens": 120
 		},
 		"tool.read_history": {
-			"chars": 354,
-			"tokens": 158
+			"chars": 400,
+			"tokens": 189
 		},
 		"tool.read_runs": {
 			"chars": 436,
@@ -55,16 +55,16 @@
 			"tokens": 149
 		},
 		"tools.talkWork": {
-			"chars": 791,
-			"tokens": 382
+			"chars": 810,
+			"tokens": 392
 		},
 		"tool.find_toolchain": {
 			"chars": 250,
 			"tokens": 125
 		},
 		"tool.delegate": {
-			"chars": 538,
-			"tokens": 255
+			"chars": 557,
+			"tokens": 265
 		},
 		"tools.workControls": {
 			"chars": 241,
@@ -75,12 +75,12 @@
 			"tokens": 111
 		},
 		"tools.agenda": {
-			"chars": 1778,
-			"tokens": 843
+			"chars": 1754,
+			"tokens": 818
 		},
 		"tool.start_preparation": {
-			"chars": 446,
-			"tokens": 247
+			"chars": 438,
+			"tokens": 239
 		},
 		"tool.read_note": {
 			"chars": 188,
@@ -95,8 +95,8 @@
 			"tokens": 234
 		},
 		"tool.assignment": {
-			"chars": 428,
-			"tokens": 196
+			"chars": 412,
+			"tokens": 178
 		},
 		"tools.goalReply": {
 			"chars": 1843,

@@ -5,7 +5,7 @@ import {
 	Modal,
 	type ServerDataTableProps,
 } from "@eumenes/design-system";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useAction } from "./action";
 import type {
 	CollectionResource,
@@ -226,6 +226,13 @@ function MediaCell({ path, mime }: { path: string; mime: string }) {
 		loading?: boolean;
 		error?: string;
 	}>({});
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 	const url = state.url;
 	useEffect(
 		() => () => {
@@ -255,9 +262,15 @@ function MediaCell({ path, mime }: { path: string; mime: string }) {
 				disabled={state.loading}
 				onClick={() => {
 					setState({ loading: true });
-					runtime.fetchMedia!(path)
-						.then((blob) => setState({ url: URL.createObjectURL(blob) }))
-						.catch(() => setState({ error: "読み込めませんでした。" }));
+					runtime
+						.fetchMedia!(path)
+						.then((blob) => {
+							if (!mounted.current) return;
+							setState({ url: URL.createObjectURL(blob) });
+						})
+						.catch(() => {
+							if (mounted.current) setState({ error: "読み込めませんでした。" });
+						});
 				}}
 			>
 				{kind === "image" ? "画像を表示" : "音声を再生"}

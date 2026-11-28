@@ -71,7 +71,7 @@ const fileLayer = (path: string): Layer =>
 		: inside(path, "web/src") || inside(path, "packages/artifact-ui")
 			? "web"
 			: "api";
-const apiContracts = /^api\/domains\/[a-z-]+\/contracts$/;
+const apiContracts = /^api\/domains\/[a-z0-9-]+\/contracts$/;
 /** World's host contracts import vendor types; web/client may only use its view contract. */
 const worldViewContract = "api/domains/world/contracts/view";
 const worldContracts = "api/domains/world/contracts";
@@ -129,7 +129,7 @@ function checkApplication(
 	target: string,
 ): string[] {
 	if (!inside(path, "api/application")) return [];
-	const match = /^api\/domains\/([a-z-]+)(?:\/(.*))?$/.exec(
+	const match = /^api\/domains\/([a-z0-9-]+)(?:\/(.*))?$/.exec(
 		posix(relative(root, target)),
 	);
 	if (!match) return [];
@@ -179,8 +179,12 @@ export function applicationDomainEntries(name: string, text: string): Domain[] {
 	return [...found];
 }
 
-/** Checks one file's source text; `name` is only used in messages. */
-export function checkSource(name: string, text: string): string[] {
+/** Checks one file's source text; `name` is only used in messages. Optionally records edges for unused-dep check. */
+export function checkSource(
+	name: string,
+	text: string,
+	edges?: Record<Layer, Set<string>>,
+): string[] {
 	const errors: string[] = [];
 	const path = resolve(root, name);
 	const source = owner(path);
@@ -218,6 +222,7 @@ export function checkSource(name: string, text: string): string[] {
 		const target = owner(targetPath);
 		if (!target || target.domain === source.domain) continue;
 		const layer = fileLayer(path);
+		if (edges) edges[layer].add(`${source.domain} -> ${target.domain}`);
 		const allowed = (
 			layer === "test"
 				? closure(source.domain, "test")
@@ -269,15 +274,36 @@ export function actualEdges(files: string[]): Record<Layer, Set<string>> {
 	return edges;
 }
 
-/** Declared dependencies no file uses. Needs the whole tree, so `--all` only. */
-export function unusedDependencies(files: string[]): string[] {
-	const edges = actualEdges(files);
+function unusedFromEdges(edges: Record<Layer, Set<string>>): string[] {
 	const errors: string[] = [];
 	for (const domain of Object.keys(domains) as Domain[])
 		for (const layer of ["api", "web", "test"] as const)
 			for (const dep of domains[domain].depends[layer])
 				if (!edges[layer].has(`${domain} -> ${dep}`))
 					errors.push(`unused dependency ${domain} -> ${dep} (${layer})`);
+	return errors;
+}
+
+/** Declared dependencies no file uses. Needs the whole tree, so `--all` only. */
+export function unusedDependencies(files: string[]): string[] {
+	return unusedFromEdges(actualEdges(files));
+}
+
+/** Single-pass check of both boundary rules and unused declared dependencies. */
+export function checkBoundariesAndUnused(files: string[]): string[] {
+	const errors = checkTiers();
+	const edges: Record<Layer, Set<string>> = {
+		api: new Set(),
+		web: new Set(),
+		test: new Set(),
+	};
+	for (const name of files) {
+		const path = resolve(root, name);
+		if (!checked(path) || !existsSync(path)) continue;
+		if (!/\.[cm]?[tj]sx?$/.test(path)) continue;
+		errors.push(...checkSource(name, readFileSync(path, "utf8"), edges));
+	}
+	errors.push(...unusedFromEdges(edges));
 	return errors;
 }
 
@@ -362,7 +388,7 @@ if (import.meta.main) {
 					.join("\n")}`,
 			);
 	} else {
-		const errors = [...checkBoundaries(files), ...unusedDependencies(files)];
+		const errors = checkBoundariesAndUnused(files);
 		if (errors.length) {
 			console.error(errors.join("\n"));
 			process.exit(1);

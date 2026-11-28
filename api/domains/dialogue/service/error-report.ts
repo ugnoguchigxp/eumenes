@@ -8,14 +8,20 @@ import {
 	type LogEntry,
 } from "../../../infrastructure/log-reader";
 import type { TaskDto } from "../../agent-runtime";
-import type { Run } from "../contracts";
+import { isCompletedAnswerTimeout, type Run } from "../contracts";
 import { byId } from "../repository";
+import type { Database } from "bun:sqlite";
+import { failureLabel, type ObservedRunFailure } from "./run-failures";
 
 /** The whole report stays within this many characters (about 1,000 to 1,500 tokens). */
 export const ERROR_REPORT_LIMIT = 3000;
 
-/** What the report is about: a run that failed, or one that ended with the host's fixed reply to a failed research. */
-export type ErrorReportKind = "failed" | "interrupted" | "research_failed";
+export type ErrorReportKind =
+	| "failed"
+	| "interrupted"
+	| "research_failed"
+	| "answer_timeout"
+	| "observed_failure";
 
 /** The root task of a run is its coordinator. */
 const rootOf = (tasks: TaskDto[]) =>
@@ -27,11 +33,12 @@ const rootOf = (tasks: TaskDto[]) =>
  * with the fixed reply (`researchFailed`); a clarification request is not a failure.
  */
 function errorReportKind(
-	run: Pick<Run, "status">,
+	run: Pick<Run, "status" | "error">,
 	tasks: TaskDto[],
 ): ErrorReportKind | null {
 	if (run.status === "failed" || run.status === "interrupted")
 		return run.status;
+	if (isCompletedAnswerTimeout(run)) return "answer_timeout";
 	const code = rootOf(tasks)?.errorCode;
 	if (run.status === "completed" && code && code !== "clarification_required")
 		return "research_failed";
@@ -442,16 +449,19 @@ type ErrorReportInput = {
 	kind: ErrorReportKind;
 	tasks: TaskDto[];
 	entries: LogEntry[];
+	observed?: ObservedRunFailure[];
 	/** True when no log was available to read (disabled or missing). */
 	logMissing?: boolean;
 };
 
 /** The fixed-format diagnostic text of a failed run; see spec/.todo/run-error-report-design-2026-10-17.md. */
 function formatErrorReport(input: ErrorReportInput): string {
-	const { run, kind, tasks, entries } = input;
+	const { run, kind, tasks, entries, observed = [] } = input;
 	const root = rootOf(tasks);
 	const code =
-		kind === "research_failed" ? safe(root?.errorCode) : safe(run.error);
+		kind === "research_failed"
+			? safe(root?.errorCode)
+			: (safe(run.error) ?? observed[0]?.code);
 	const built = build(
 		entries,
 		new Set(
@@ -468,15 +478,20 @@ function formatErrorReport(input: ErrorReportInput): string {
 	const ended = Number.isFinite(at)
 		? at
 		: (built.rows.at(-1)?.at ?? Date.now());
-	const stage = first
-		? stageOf(first, built.toolchainId)
-		: failedTask?.errorCode
-			? `サブエージェント（${safe(failedTask.kind) ?? "?"} / ${safe(failedTask.phase) ?? "?"}）`
-			: "不明（ログに失敗の記録がありません）";
+	const stage =
+		kind === "answer_timeout"
+			? "会話の回答生成"
+			: observed[0] && kind === "observed_failure"
+				? failureLabel[observed[0].operation]
+				: first
+					? stageOf(first, built.toolchainId)
+					: failedTask?.errorCode
+						? `サブエージェント（${safe(failedTask.kind) ?? "?"} / ${safe(failedTask.phase) ?? "?"}）`
+						: "不明（ログに失敗の記録がありません）";
 	const result =
 		kind === "research_failed"
 			? `completed / 調査失敗の固定返答 / ${code ?? "不明"}`
-			: `${kind} / ${code ?? "不明"}`;
+			: `${run.status} / ${code ?? "不明"}`;
 	const taskLines = tasks
 		.slice(0, 4)
 		.map(
@@ -493,6 +508,16 @@ function formatErrorReport(input: ErrorReportInput): string {
 		`- 結果: ${result}`,
 		`- 失敗した段階: ${stage}`,
 		...(taskLines.length ? [`- タスク: ${taskLines.join(" ; ")}`] : []),
+		...(observed.length
+			? [
+					"",
+					"## この実行に紐付いた失敗",
+					...observed.map(
+						(failure) =>
+							`- ${failure.ref} ${failureLabel[failure.operation]} / ${failure.code}${failure.status ? ` (HTTP ${failure.status})` : ""} / ${failure.at}${failure.requestId ? ` / HTTP requestId ${failure.requestId}` : ""}${failure.utteranceId ? ` / utteranceId ${failure.utteranceId}` : ""}${failure.recoveredAt ? ` / 接続の回復を確認 ${failure.recoveredAt}` : ""}`,
+					),
+				]
+			: []),
 	];
 	const failureLines: string[] = [];
 	if (first) {
@@ -606,13 +631,20 @@ export function createErrorReport(deps: {
 	agents?: { list(rootRunId: string): TaskDto[] };
 	/** The operational log file the backend writes (`config.logFile`); undefined when the file log is disabled. */
 	logFile: () => string | undefined;
+	observedInTransaction?: (db: Database, run: Run) => ObservedRunFailure[];
 }) {
 	return async function errorReport(runId: string): Promise<ErrorReportResult> {
 		const run = deps.store.read((db) => byId(db, runId));
 		if (!run) return { ok: false, reason: "not_found" };
 		const tasks =
 			run.agentTaskId && deps.agents ? deps.agents.list(run.id) : [];
-		const kind = errorReportKind(run, tasks);
+		const observed =
+			deps.store.read((db) => deps.observedInTransaction?.(db, run)) ?? [];
+		const kind =
+			errorReportKind(run, tasks) ??
+			(run.status === "completed" && observed.length
+				? "observed_failure"
+				: null);
 		if (!kind) return { ok: false, reason: "not_applicable" };
 		const { entries, logMissing } = await readRunLogs(
 			deps.logFile(),
@@ -627,6 +659,7 @@ export function createErrorReport(deps: {
 				kind,
 				tasks,
 				entries,
+				observed,
 				logMissing,
 			}),
 		};

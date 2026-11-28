@@ -23,15 +23,19 @@ export const maxSeriesPoints = 1_200;
 const maxTextLength = 120;
 const parseCacheLimit = 500;
 
-const parseCache = new Map<string, Ast | null>();
-function parsedAst(source: string): Ast | null {
+type ParsedEntry = { ast: Ast; names: string[] };
+const parseCache = new Map<string, ParsedEntry | null>();
+function parsedEntry(source: string): ParsedEntry | null {
 	const cached = parseCache.get(source);
 	if (cached !== undefined) return cached;
 	const parsed = parseExpression(source);
 	if (parseCache.size >= parseCacheLimit) parseCache.clear();
-	const ast = parsed.ok ? parsed.ast : null;
-	parseCache.set(source, ast);
-	return ast;
+	const entry = parsed.ok ? { ast: parsed.ast, names: parsed.names } : null;
+	parseCache.set(source, entry);
+	return entry;
+}
+function parsedAst(source: string): Ast | null {
+	return parsedEntry(source)?.ast ?? null;
 }
 
 export type StateValue = number | string | boolean;
@@ -148,10 +152,9 @@ export function computeValues(
 	const computed = new Map(Object.entries(definition.computed ?? {}));
 	const graph = new Map<string, string[]>();
 	for (const [name, entry] of computed) {
-		const used = sourcesOf(entry).flatMap((source) => {
-			const parsed = parseExpression(source);
-			return parsed.ok ? parsed.names : [];
-		});
+		const used = sourcesOf(entry).flatMap(
+			(source) => parsedEntry(source)?.names ?? [],
+		);
 		graph.set(
 			name,
 			used.filter((used) => computed.has(used)),

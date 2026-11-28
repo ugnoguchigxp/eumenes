@@ -17,6 +17,7 @@ import {
 	goalForgetDeps,
 } from "./agency/goal-agenda";
 import { createNoteDocuments } from "./agency/note-documents";
+import { markdownComposeHost } from "./markdown/compose-host";
 import { createRegisteredGoals } from "./agency/registered-goals";
 import { createGoalWorkspaceRegistry } from "./agency/goal-workspaces";
 import { createLiveBridge } from "./media/live-bridge";
@@ -384,6 +385,27 @@ export async function buildServices(
 		knowledge,
 	});
 	workflow.attachDialogue(dialogue);
+	const composeHost =
+		core.scratch &&
+		markdownComposeHost({
+			store,
+			conversation,
+			dialogue,
+			memory,
+			inference,
+			notes: noteDocuments,
+			scratch: core.scratch,
+			onArchiveFailureInTransaction(db, source, archive) {
+				if (archive.code)
+					dialogue.recordRunFailureInTransaction(db, {
+						runId: source.runId,
+						operation: "markdown.archive",
+						code: archive.code,
+						status: archive.httpStatus,
+					});
+			},
+		});
+	if (composeHost) toolchain.markdownCompose?.configure(composeHost);
 	links.attachDialogue(dialogue);
 	knowledge.attachDialogue(dialogue);
 	if (enabled && toolchains) {

@@ -110,6 +110,9 @@ export function measure(
 	path: string,
 	text: string,
 ): { lines: number; functions: Record<string, number> } {
+	const lines = text.endsWith("\n")
+		? text.split("\n").length - 1
+		: text.split("\n").length;
 	const tree = ts.createSourceFile(
 		path,
 		text,
@@ -134,9 +137,6 @@ export function measure(
 		ts.forEachChild(node, (child) => visit(child, next));
 	};
 	visit(tree, []);
-	const lines = text.endsWith("\n")
-		? text.split("\n").length - 1
-		: text.split("\n").length;
 	return { lines, functions };
 }
 
@@ -166,10 +166,13 @@ export function measureAll(
 		testFiles: measureTests(testPaths),
 	};
 	for (const path of paths) {
-		const { lines, functions } = measure(
-			path,
-			readFileSync(join(root, path), "utf8"),
-		);
+		const text = readFileSync(join(root, path), "utf8");
+		const lines = text.endsWith("\n")
+			? text.split("\n").length - 1
+			: text.split("\n").length;
+		// A file at or below FUNCTION_LIMIT cannot exceed FILE_LIMIT or hold any function over FUNCTION_LIMIT.
+		if (lines <= FUNCTION_LIMIT) continue;
+		const { functions } = measure(path, text);
 		if (lines > FILE_LIMIT) budget.files[path] = lines;
 		for (const [name, size] of Object.entries(functions))
 			if (size > FUNCTION_LIMIT) budget.functions[`${path}#${name}`] = size;

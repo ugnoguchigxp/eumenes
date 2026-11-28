@@ -1,22 +1,3 @@
-import { VideoWorkspaceView } from "./video-components";
-import { CanvasWorkspaceView } from "./canvas-components";
-import { ExternalAppLauncherView } from "./external-app-components";
-import { DotsMessagingView } from "./dots-messaging-components";
-import { WorkMenuView, WorkResultView } from "./work-components";
-import { ScheduleAgendaView } from "./schedule-agenda";
-import { GoogleAccountsView } from "./google-accounts-components";
-import { OcrMediaView, OcrPanelView } from "./ocr-components";
-import { ObjectRecognitionWorkspaceView } from "./object-recognition-components";
-import { TerminalWorkspaceView } from "./terminal-components";
-import { KanbanBoardView } from "./kanban-components";
-import { ActivityTimelineView } from "./activity-components";
-import { DrawingWorkspaceView } from "./drawing-components";
-import {
-	ImageWorkspaceView,
-	ImageCreationView,
-	ImagePreviewView,
-	ImageGalleryView,
-} from "./image-components";
 import { createLibrary, defineComponent } from "./sdk";
 import {
 	SettingsSectionView,
@@ -49,32 +30,14 @@ import {
 	type ArtifactRequest,
 	type Layout,
 } from "./contracts";
-
-import {
-	MusicView,
-	PlaylistView,
-	GenerationView,
-	MusicLibraryView,
-	MusicWorkspaceView,
-} from "./media-components";
 import { TimerWorkspaceView } from "./timer-components";
 import { SubtitlePreviewView } from "./subtitle-components";
-import { AvatarMotionLabView } from "./avatar-components";
-import { ComputeWorkspaceView } from "./compute-components";
-import { Model3dWorkspaceView } from "./model3d-components";
-import {
-	BrowserSettingsView,
-	BrowserWorkspaceView,
-} from "./browser-components";
 import { CollectionWorkspaceView } from "./collection-components";
-import { RecordsWorkspaceView } from "./records-components";
-import { ServiceTestWorkspaceView } from "./service-test-components";
 import {
 	GroupedListView,
 	TextBlockView,
 	InfoCardView,
 } from "./ui-composition-components";
-import { UiStudioView } from "./ui-studio-components";
 import {
 	CompositionModelProvider,
 	useCompositionModel,
@@ -102,7 +65,7 @@ import {
 import { DiagramView, StepperView } from "./composition-diagram-components";
 
 type ViewProps = { request: ArtifactRequest };
-/** Charts, formulas and the calculator pull in recharts and KaTeX; load them on first use. */
+/** Heavy domain workspaces and chart/formula views load on first use to keep initial artifact opens light. */
 function lazyView(load: () => Promise<ComponentType<ViewProps>>) {
 	const Loaded = lazy(() =>
 		load().then((component) => ({ default: component })),
@@ -127,6 +90,102 @@ const CalculatorView = lazyView(() =>
 
 const MarkdownWorkspaceView = lazyView(() =>
 	import("./markdown-components").then((m) => m.MarkdownWorkspaceView),
+);
+const TerminalWorkspaceView = lazyView(() =>
+	import("./terminal-components").then((m) => m.TerminalWorkspaceView),
+);
+const KanbanBoardView = lazyView(() =>
+	import("./kanban-components").then((m) => m.KanbanBoardView),
+);
+const UiStudioView = lazyView(() =>
+	import("./ui-studio-components").then((m) => m.UiStudioView),
+);
+const RecordsWorkspaceView = lazyView(() =>
+	import("./records-components").then((m) => m.RecordsWorkspaceView),
+);
+const CanvasWorkspaceView = lazyView(() =>
+	import("./canvas-components").then((m) => m.CanvasWorkspaceView),
+);
+const DrawingWorkspaceView = lazyView(() =>
+	import("./drawing-components").then((m) => m.DrawingWorkspaceView),
+);
+const VideoWorkspaceView = lazyView(() =>
+	import("./video-components").then((m) => m.VideoWorkspaceView),
+);
+const Model3dWorkspaceView = lazyView(() =>
+	import("./model3d-components").then((m) => m.Model3dWorkspaceView),
+);
+const ComputeWorkspaceView = lazyView(() =>
+	import("./compute-components").then((m) => m.ComputeWorkspaceView),
+);
+const ObjectRecognitionWorkspaceView = lazyView(() =>
+	import("./object-recognition-components").then(
+		(m) => m.ObjectRecognitionWorkspaceView,
+	),
+);
+const ocrViews = () => import("./ocr-components");
+const OcrMediaView = lazyView(() => ocrViews().then((m) => m.OcrMediaView));
+const OcrPanelView = lazyView(() => ocrViews().then((m) => m.OcrPanelView));
+const browserViews = () => import("./browser-components");
+const BrowserWorkspaceView = lazyView(() =>
+	browserViews().then((m) => m.BrowserWorkspaceView),
+);
+const BrowserSettingsView = lazyView(() =>
+	browserViews().then((m) => m.BrowserSettingsView),
+);
+const imageViews = () => import("./image-components");
+const ImageWorkspaceView = lazyView(() =>
+	imageViews().then((m) => m.ImageWorkspaceView),
+);
+const ImageCreationView = lazyView(() =>
+	imageViews().then((m) => m.ImageCreationView),
+);
+const ImagePreviewView = lazyView(() =>
+	imageViews().then((m) => m.ImagePreviewView),
+);
+const ImageGalleryView = lazyView(() =>
+	imageViews().then((m) => m.ImageGalleryView),
+);
+const mediaViews = () => import("./media-components");
+const MusicWorkspaceView = lazyView(() =>
+	mediaViews().then((m) => m.MusicWorkspaceView),
+);
+const MusicLibraryView = lazyView(() =>
+	mediaViews().then((m) => m.MusicLibraryView),
+);
+const MusicView = lazyView(() => mediaViews().then((m) => m.MusicView));
+const PlaylistView = lazyView(() => mediaViews().then((m) => m.PlaylistView));
+const GenerationView = lazyView(() =>
+	mediaViews().then((m) => m.GenerationView),
+);
+const UsageDashboardView = lazyView(() =>
+	import("./usage-components").then((m) => m.UsageDashboardView),
+);
+const AvatarMotionLabView = lazyView(() =>
+	import("./avatar-components").then((m) => m.AvatarMotionLabView),
+);
+const ServiceTestWorkspaceView = lazyView(() =>
+	import("./service-test-components").then((m) => m.ServiceTestWorkspaceView),
+);
+const GoogleAccountsView = lazyView(() =>
+	import("./google-accounts-components").then((m) => m.GoogleAccountsView),
+);
+const DotsMessagingView = lazyView(() =>
+	import("./dots-messaging-components").then((m) => m.DotsMessagingView),
+);
+const ActivityTimelineView = lazyView(() =>
+	import("./activity-components").then((m) => m.ActivityTimelineView),
+);
+const ExternalAppLauncherView = lazyView(() =>
+	import("./external-app-components").then((m) => m.ExternalAppLauncherView),
+);
+const workViews = () => import("./work-components");
+const WorkMenuView = lazyView(() => workViews().then((m) => m.WorkMenuView));
+const WorkResultView = lazyView(() =>
+	workViews().then((m) => m.WorkResultView),
+);
+const ScheduleAgendaView = lazyView(() =>
+	import("./schedule-agenda").then((m) => m.ScheduleAgendaView),
 );
 const renderers = {
 	"markdown-workspace": MarkdownWorkspaceView,
@@ -442,4 +501,3 @@ export const artifactLibrary = createLibrary({
 		}),
 	],
 });
-import { UsageDashboardView } from "./usage-components";

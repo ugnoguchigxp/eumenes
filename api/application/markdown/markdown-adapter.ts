@@ -145,15 +145,25 @@ export function createMarkdownAdapter(service: MarkdownService): DomainAdapter {
 			if (targetRef?.startsWith("generated-")) {
 				const id = targetRef.slice("generated-".length),
 					saved = service.generated.currentInTransaction(db, id);
-				if (saved?.state !== "settled") return null;
+				if (
+					saved?.state !== "settled" ||
+					!service.generated.visibleInTransaction(db, id)
+				)
+					return null;
 				const openSourceId =
 					saved.archive.state === "saved" ? saved.archive.sourceId : undefined;
-				const preview = openSourceId
+				const local = openSourceId
 					? undefined
 					: service.generated.localPreviewInTransaction(db, id);
+				const preview = local
+					? {
+							...local,
+							...(saved.archive.state === "unknown" ? { checkId: id } : {}),
+						}
+					: undefined;
 				if (!openSourceId && !preview) return null;
 				return {
-					revision: 1,
+					revision: openSourceId ? 2 : 1,
 					data: {
 						...service.currentInTransaction(db),
 						...(openSourceId ? { openSourceId } : { preview }),

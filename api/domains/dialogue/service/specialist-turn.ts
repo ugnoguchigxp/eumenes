@@ -31,6 +31,7 @@ import {
 } from "./specialist-prompt";
 import { agentPolicy } from "./specialist-agent";
 import { invokeSpecialistTool, StaleTurn } from "./specialist-invoke";
+import { materialReadTool } from "./specialist-handoff-context";
 import {
 	decodeSpecialistOutput,
 	SpecialistOutputError,
@@ -89,6 +90,7 @@ export type TurnInput = {
 	set: SpecialistSet;
 	control: ControlContract;
 	guidanceToolId?: string;
+	materials?: import("../../tool-runtime").ExecutionReference[];
 	guidanceLanguage?: GuidanceLanguage;
 	guidanceReport?: string;
 	candidateDelivery?: {
@@ -531,7 +533,9 @@ async function runTurn(
 		repaired = false;
 		replySchema = specialistOutputSchema;
 		if (action.kind !== "invoke") return { receipts, action };
-		const lookup = action.tool === input.guidanceToolId;
+		const lookup =
+			action.tool === input.guidanceToolId ||
+			action.tool === materialReadTool.id;
 		// A lookup needs a following call to consume the result.
 		if (call === max && (!action.text || lookup)) {
 			if (applied) return updated();
