@@ -2,10 +2,6 @@ import { registerCanvasRoutes } from "./canvas/routes";
 import { registerKnowledge } from "./knowledge/routes";
 import type { Knowledge } from "./knowledge/service";
 import { registerAgency } from "./agency/routes";
-import {
-	registerRouterExport,
-	type createRouterExport,
-} from "./toolchain/router-export";
 import { registerMarkdown, type MarkdownService } from "../domains/markdown";
 import { registerScratch, type ScratchStore } from "../domains/scratch";
 import { registerDocling, type DoclingService } from "../domains/docling";
@@ -149,7 +145,7 @@ export type AppServices = {
 	markdown?: MarkdownService;
 	markdownObservations?: Pick<
 		import("../infrastructure/sqlite").SqliteStore,
-		"write"
+		"read" | "write"
 	>;
 	/** Server-lifetime shared files (absent: the routes do not exist). */
 	scratch?: ScratchStore;
@@ -162,7 +158,6 @@ export type AppServices = {
 	browser?: BrowserService;
 	tasks?: TasksService;
 	toolchainHistory?: ToolchainHistory;
-	routerExport?: ReturnType<typeof createRouterExport>;
 	timers?: TimersService;
 	/** Resource URIs (absent: the routes do not exist). */
 	resources?: Pick<Resources, "access">;
@@ -242,7 +237,19 @@ export function appModules(services: AppServices): AppModule[] {
 						: undefined,
 				),
 		},
-		s.scratch && { mount: (app) => registerScratch(app, s.scratch!) },
+		s.scratch && {
+			mount: (app) =>
+				registerScratch(
+					app,
+					s.scratch!,
+					s.markdown && s.markdownObservations
+						? (id) =>
+								s.markdownObservations!.read((db) =>
+									s.markdown!.generated.allowsScratchReadInTransaction(db, id),
+								)
+						: undefined,
+				),
+		},
 		s.changes && {
 			mount: (app) =>
 				app.get("/api/events", (c) =>
@@ -335,9 +342,6 @@ export function appModules(services: AppServices): AppModule[] {
 			mount: (app) => registerMonitoring(app, s.monitoring!),
 		},
 		s.tasks && { mount: (app) => registerTasks(app, s.tasks!) },
-		s.routerExport && {
-			mount: (app) => registerRouterExport(app, s.routerExport!),
-		},
 		s.toolchainHistory && {
 			mount: (app) => registerToolchainHistory(app, s.toolchainHistory!),
 		},

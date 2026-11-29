@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
 	atomicWrite,
@@ -16,7 +16,15 @@ import {
 } from "./sdk-contracts";
 import { sdkReceiptSchema } from "./sdk-schema";
 
-/** Execution bookkeeping only. Native Codex sessions remain the sole transcript store. */
+const SPOOL_LIMIT_BYTES = 200 * 1024 * 1024;
+const SPOOL_TARGET_BYTES = 150 * 1024 * 1024;
+const TERMINAL_STATES = new Set([
+	"succeeded",
+	"blocked",
+	"failed",
+	"cancelled",
+	"unknown",
+]);
 export class SdkStore {
 	constructor(readonly root: string) {
 		privateDirectory(root);
@@ -40,8 +48,30 @@ export class SdkStore {
 	spec(id: string): SdkSpec {
 		return JSON.parse(readPrivate(join(this.path(id), "spec.json")));
 	}
+	private pruneOldRuns() {
+		const finished: Array<{ id: string; updatedAt: string }> = [];
+		for (const id of this.ids()) {
+			try {
+				const receipt = this.read(id);
+				if (
+					receipt &&
+					!receipt.workspaceHeld &&
+					TERMINAL_STATES.has(receipt.state)
+				)
+					finished.push({ id, updatedAt: receipt.updatedAt });
+			} catch {
+				/* leave unreadable receipts untouched */
+			}
+		}
+		finished.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+		for (const item of finished) {
+			if (totalSize(this.root) <= SPOOL_TARGET_BYTES) break;
+			rmSync(this.path(item.id), { recursive: true, force: true });
+		}
+	}
 	create(spec: SdkSpec, epoch: string): SdkReceipt {
-		if (totalSize(this.root) > 200 * 1024 * 1024)
+		if (totalSize(this.root) > SPOOL_LIMIT_BYTES) this.pruneOldRuns();
+		if (totalSize(this.root) > SPOOL_LIMIT_BYTES)
 			throw new Error("sdk_spool_full");
 		const path = privateDirectory(this.path(spec.executionId));
 		privateDirectory(join(path, "events"));

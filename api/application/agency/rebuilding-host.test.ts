@@ -48,7 +48,6 @@ const kept: Change[] = [
 			}),
 	],
 	["world.enabled", (s) => void (s.world.enabled = !s.world.enabled)],
-	["router", (s) => void (s.router.structureTimeoutMs += 1000)],
 	["larm.baseUrl", (s) => void (s.larm.baseUrl = "http://localhost:9")],
 	["voice.outputVolume", (s) => void (s.voice.outputVolume = 0.3)],
 ];

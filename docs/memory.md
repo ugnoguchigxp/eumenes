@@ -15,7 +15,7 @@
 
 - steward は memory、continuity、conversation を使う。dialogue は memory だけを見る。複数 domain への保存は、step の settle が1つの transaction の中で各 domain の公開操作を呼んで行う。
 - 通常の記憶の変更は会話で伝える（依頼キュー）。設定画面は閲覧と「メモリーの接続」の入り切りに限る。導入時の例外として、本人の許可を得た未確認Seed候補を追加する管理API・CLIがある（下記）。
-- 会話にも既存の `memory(operation=request)` を渡し、保存・訂正・忘却・目標の依頼を受け付ける。Memoryが有効で整合しstewardがある場合だけ公開し、読む道具と同じ会話loopから共通executor・依頼キューへ渡す。Routerの `memory.request` も同じ受付を使う。受付と反映完了を区別し、完了はstewardの結果とStateで確認する。Routerの設定・判断データは[既存の導入手順](../spec/.archived/router-package-integration-2026-11-04.md#3-設定sqlite-が正本)を使う。
+- 会話にも既存の `memory(operation=request)` を渡し、保存・訂正・忘却・目標の依頼を受け付ける。Memoryが有効で整合しstewardがある場合だけ公開し、読む道具と同じ会話loopから共通executor・依頼キューへ渡す。受付と反映完了を区別し、完了はstewardの結果とStateで確認する。
 - profile 名・モデル名はコードに固定しない。steward の推論は会話と同じ route、同じ接続先で行われる。例外は World の記録（curate-world）で、設定 `world.curationResourceId` に登録済みのクラウドの会話モデルを選ぶと、その resource だけで推論する（未設定・resource がない・接続が無効・会話の route がクラウドを許可しないときは会話と同じ route）。
 
 ## パッケージの利用とSeedの導入

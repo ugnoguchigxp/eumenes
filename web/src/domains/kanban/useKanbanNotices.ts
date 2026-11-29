@@ -32,18 +32,26 @@ export function useKanbanNotices(
 	useEffect(() => {
 		if (!data) return;
 		const before = seen.current;
-		seen.current = new Set(data.notices.map((notice) => notice.id));
-		if (before) {
-			const fresh = data.notices.filter((n) => !n.read && !before.has(n.id));
-			if (fresh.length)
-				chime(
-					fresh.some((n) => n.kind === "done"),
-					{
-						source: "kanban",
-						ids: fresh.map((n) => n.id),
-					},
-				);
+		if (!before) {
+			seen.current = new Set(data.notices.map((notice) => notice.id));
+			return;
 		}
+		const fresh = data.notices.filter((n) => !n.read && !before.has(n.id));
+		for (const notice of data.notices) before.add(notice.id);
+		// Keep a bounded memory of seen ids so 50-item window eviction does not re-chime older notices.
+		while (before.size > 500) {
+			const oldest = before.values().next().value;
+			if (oldest === undefined) break;
+			before.delete(oldest);
+		}
+		if (fresh.length)
+			chime(
+				fresh.some((n) => n.kind === "done"),
+				{
+					source: "kanban",
+					ids: fresh.map((n) => n.id),
+				},
+			);
 	}, [data, chime]);
 	const [readingIds, setReadingIds] = useState<string[]>([]);
 	const [readError, setReadError] = useState<string | null>(null);

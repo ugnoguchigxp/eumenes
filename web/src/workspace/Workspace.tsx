@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type { EumenesClient } from "../../../client";
 import type { AudioStore } from "../domains/audio";
 import { ArtifactLauncher } from "../components/domains/artifact/ArtifactLauncher";
@@ -92,6 +92,40 @@ export function Workspace({
 	const inspectedAnswer = state.conversation.data?.messages.find(
 		(message) => message.id === answerId,
 	)?.text;
+	const { entries: toolchainEntries, openEntry: openToolchainEntry } =
+		toolchain;
+	const playTimerAudio = timerAudio.play;
+	const voiceAudio = voice.audio;
+	const launcherEntries = useMemo(
+		() => [
+			{
+				label: "Works",
+				onSelect: () => {
+					window.location.hash = "works";
+				},
+			},
+			{ label: "図を描く・編集する", onSelect: openDrawing },
+			{ label: "音楽プレイリスト", onSelect: openPlaylist },
+			...menuEntries(toolchainEntries).map((entry) => ({
+				label: entryLabel(entry),
+				onSelect: () => openToolchainEntry(entry),
+			})),
+		],
+		[openDrawing, openPlaylist, toolchainEntries, openToolchainEntry],
+	);
+	const playTimerTone = useCallback(
+		(
+			signal: AbortSignal,
+			message?: string,
+			delivered?: () => void,
+			onTurn?: () => void,
+		) => playTimerAudio(signal, message, delivered, false, undefined, onTurn),
+		[playTimerAudio],
+	);
+	const isVoiceInputBusy = useCallback(
+		() => voiceAudio()?.isInputBusy?.() ?? false,
+		[voiceAudio],
+	);
 	return (
 		<main
 			className="app-shell"
@@ -139,32 +173,15 @@ export function Workspace({
 					/>
 				</div>
 			)}
-			<ArtifactLauncher
-				entries={[
-					{
-						label: "Works",
-						onSelect: () => {
-							window.location.hash = "works";
-						},
-					},
-					{ label: "図を描く・編集する", onSelect: openDrawing },
-					{ label: "音楽プレイリスト", onSelect: openPlaylist },
-					...menuEntries(toolchain.entries).map((entry) => ({
-						label: entryLabel(entry),
-						onSelect: () => toolchain.openEntry(entry),
-					})),
-				]}
-			/>
+			<ArtifactLauncher entries={launcherEntries} />
 			<TimerNotifications
 				client={client}
-				playTone={(signal, message, delivered, onTurn) =>
-					timerAudio.play(signal, message, delivered, false, undefined, onTurn)
-				}
+				playTone={playTimerTone}
 				repeatTone={timerAudio.repeat}
 				audioReady={timerAudio.ready}
 				prepareAudio={timerAudio.prepare}
 				kanban={kanbanNotices}
-				inputBusy={() => voice.audio()?.isInputBusy?.() ?? false}
+				inputBusy={isVoiceInputBusy}
 				muted={mute.muted || settings.data?.voice.outputVolume === 0}
 				busy={
 					// Another screen plays sound: this one never claims a notice.
@@ -183,21 +200,24 @@ export function Workspace({
 				fullscreen={fullscreen}
 				artifact={
 					artifacts.tabs.length > 0 ? (
-						<Suspense
-							fallback={
-								<output className="artifact-loading">
-									アーティファクトを読み込み中です。
-								</output>
-							}
-						>
-							<SpecialistBridgeContext.Provider value={specialist.bridge}>
-								<WorkspaceArtifacts
-									client={client}
-									artifacts={artifacts}
-									onCloseTab={specialist.closeTab}
-								/>
-							</SpecialistBridgeContext.Provider>
-						</Suspense>
+						<ErrorBoundary label="artifact">
+							<Suspense
+								fallback={
+									<output className="artifact-loading">
+										アーティファクトを読み込み中です。
+									</output>
+								}
+							>
+								<SpecialistBridgeContext.Provider value={specialist.bridge}>
+									<WorkspaceArtifacts
+										client={client}
+										artifacts={artifacts}
+										openById={toolchain.openById}
+										onCloseTab={specialist.closeTab}
+									/>
+								</SpecialistBridgeContext.Provider>
+							</Suspense>
+						</ErrorBoundary>
 					) : null
 				}
 			>

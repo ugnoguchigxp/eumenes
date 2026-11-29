@@ -122,8 +122,23 @@ export async function createLivePcm(options: {
 		close();
 		throw error;
 	}
+	const clear = () => {
+		for (const p of playing) {
+			p.onended = null;
+			try {
+				p.stop();
+			} catch {
+				/* already stopped */
+			}
+			p.disconnect();
+		}
+		playing.clear();
+		nextAt = 0;
+		options.onPlaying(false);
+	};
 	return {
 		close,
+		clear,
 		mute(value: boolean) {
 			muted = value;
 			for (const track of stream?.getAudioTracks() ?? [])
@@ -135,7 +150,8 @@ export async function createLivePcm(options: {
 			if (binary.length % 2) throw new Error("live_audio_invalid");
 			const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
 			const view = new DataView(bytes.buffer);
-			if (nextAt - context.currentTime > 2)
+			// Allow brief TTS bursts without tearing down the session; only fail on extreme backlog.
+			if (nextAt - context.currentTime > 8)
 				throw new Error("live_audio_backpressure");
 			const buffer = context.createBuffer(1, bytes.length / 2, 24000);
 			const channel = buffer.getChannelData(0);

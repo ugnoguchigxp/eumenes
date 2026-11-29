@@ -262,14 +262,14 @@ function MediaCell({ path, mime }: { path: string; mime: string }) {
 				disabled={state.loading}
 				onClick={() => {
 					setState({ loading: true });
-					runtime
-						.fetchMedia!(path)
+					runtime.fetchMedia!(path)
 						.then((blob) => {
 							if (!mounted.current) return;
 							setState({ url: URL.createObjectURL(blob) });
 						})
 						.catch(() => {
-							if (mounted.current) setState({ error: "読み込めませんでした。" });
+							if (mounted.current)
+								setState({ error: "読み込めませんでした。" });
 						});
 				}}
 			>

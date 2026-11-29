@@ -28,12 +28,6 @@ const settings: Settings = {
 		startWithMicrophone: true,
 		instructions: "",
 	},
-	router: {
-		feedbackNear: 0.95,
-		feedbackWeight: 2,
-		structureResourceId: null,
-		structureTimeoutMs: 8000,
-	},
 	world: { enabled: false, curationResourceId: null },
 	larm: {
 		baseUrl: "http://127.0.0.1:9000",

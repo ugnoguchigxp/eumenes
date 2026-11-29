@@ -53,9 +53,6 @@ import { parkGenerationInTransaction } from "./targets-hold";
 
 const log = getLogger("dialogue");
 
-/** A gap this long since the last delivery is a break in the talk (section 7.3). */
-export const TALK_BREAK_MS = 2 * 60 * 1000;
-
 /**
  * Where the answer's messages split for a provider that keeps a history (the call's `context`): the one system
  * message, then the adopted conversation, then this turn's input. The turn joins the prefix's last message when that

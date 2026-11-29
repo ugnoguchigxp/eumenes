@@ -83,9 +83,12 @@ export function useLiveVoice(
 	const [playing, setPlaying] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const runtime = useRef<LiveRuntime | null>(null);
+	const mounted = useRef(true);
 	const stopRef = useRef<() => Promise<void>>(async () => {});
-	useEffect(
-		() => () => {
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
 			const old = runtime.current;
 			runtime.current = null;
 			if (old) {
@@ -98,9 +101,8 @@ export function useLiveVoice(
 					})
 					.catch(() => {});
 			}
-		},
-		[client, setSession],
-	);
+		};
+	}, [client, setSession]);
 	const stop = useCallback(async () => {
 		const old = runtime.current;
 		const id = old?.id ?? session?.id;
@@ -160,12 +162,21 @@ export function useLiveVoice(
 						if (rt?.ready) rt.upload.push(chunk);
 					},
 				});
+				if (!mounted.current) {
+					audio.close();
+					return;
+				}
 				const created = await client.liveStart(
 					crypto.randomUUID(),
 					"main",
 					test,
 				);
 				id = created.id;
+				if (!mounted.current) {
+					audio.close();
+					void client.liveStop(id).catch(() => {});
+					return;
+				}
 				setSession(created);
 				if (!activeStatuses.includes(created.status))
 					throw new Error(created.error ?? "live_connect_failed");
@@ -249,7 +260,7 @@ export function useLiveVoice(
 	const mute = useCallback(async () => {
 		if (!session) return;
 		const value = !session.muted;
-		runtime.current?.audio.mute(true);
+		if (value) runtime.current?.audio.mute(true);
 		try {
 			await client.liveMute(session.id, value);
 		} catch (e) {

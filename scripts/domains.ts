@@ -275,6 +275,13 @@ export const domains = {
 		components: "web/src/components/domains/artifact",
 		depends: { api: [], web: ["conversation"], test: [] },
 	},
+	canvas: {
+		tier: 0,
+		backend: null,
+		web: "web/src/domains/canvas",
+		components: null,
+		depends: { api: [], web: [], test: [] },
+	},
 	tasks: {
 		tier: 0,
 		backend: "api/domains/tasks",
@@ -794,7 +801,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/conversation-prewarm.ts",
 		"api/application/conversation-prewarm.test.ts",
 		"api/application/history-cli.test.ts",
-		"api/application/router-forget-purge.test.ts",
 	],
 	docling: ["api/application/docling"],
 	goals: [
@@ -858,7 +864,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	world: ["api/application/world"],
 	application: [
 		"api/application/media",
-		"api/application/evaluator",
 		"api/application/app.ts",
 		"api/application/app.test.ts",
 		"api/application/app-modules.ts",

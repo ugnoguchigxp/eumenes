@@ -113,7 +113,7 @@ async function main() {
 			token,
 			origin: config.origin,
 			modules: [
-				...appModules(appServices(services, [token])),
+				...appModules(appServices(services)),
 				...(works ? [works.module] : []),
 			],
 		});

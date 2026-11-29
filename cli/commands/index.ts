@@ -1,4 +1,3 @@
-import { run as routerExport } from "./router-export";
 import { run as requirements } from "./requirements";
 import type { CommandRun } from "./types";
 import { run as cancel } from "./cancel";
@@ -9,7 +8,6 @@ import { run as history } from "./history";
 import { run as memory } from "./memory";
 import { run as recentClear } from "./recent";
 import { run as toolchainHistory } from "./toolchain-history";
-import { run as router } from "./router";
 import { run as runCommand } from "./run";
 import { run as send } from "./send";
 import { run as status } from "./status";
@@ -30,8 +28,6 @@ export const commands: Readonly<Record<string, CommandRun>> = {
 	"history-read": history,
 	memory,
 	"recent-clear": recentClear,
-	router,
-	"router-export": routerExport,
 	run: runCommand,
 	send,
 	status,

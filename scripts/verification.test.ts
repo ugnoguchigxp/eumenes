@@ -156,11 +156,10 @@ describe("verification selection and runner coverage", () => {
 		expect(command.some((arg) => arg.startsWith("src/"))).toBe(true);
 		expect(() => groupTests(["unknown/new.test.ts"])).toThrow();
 	});
-	test("inventory includes generated Storybook sources and explicit browser exclusions", () => {
+	test("inventory covers unit DS project and explicit browser exclusions", () => {
 		const inventory = testInventory(root);
-		const stories = inventory.projects.find((p) => p.project === "storybook");
-		expect(stories?.sources?.length).toBeGreaterThan(0);
-		expect(stories?.route).toBeNull();
+		const unit = inventory.projects.find((p) => p.project === "unit");
+		expect(unit?.files?.length).toBeGreaterThan(0);
 		expect(inventory.excludedFromVerifyAll.every((item) => item.reason)).toBe(
 			true,
 		);

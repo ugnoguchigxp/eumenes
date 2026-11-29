@@ -21,10 +21,14 @@ CREATE INDEX attachment_pending_expiry ON conversation_attachments(expires_at);
 CREATE INDEX message_attachment_id ON message_attachments(attachment_id);
 `,
 };
+const attachmentsTable = new WeakMap<Database, boolean>();
 function attachmentsReady(db: Database) {
-	return !!db
+	if (attachmentsTable.get(db)) return true;
+	const ready = !!db
 		.query("SELECT 1 FROM sqlite_master WHERE name='conversation_attachments'")
 		.get();
+	if (ready) attachmentsTable.set(db, true);
+	return ready;
 }
 /**
  * Whether a user's utterance that stands in the conversation has an attachment on its message: one `EXISTS`, which

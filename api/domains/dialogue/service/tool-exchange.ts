@@ -377,13 +377,6 @@ export function callsMark(calls: readonly UtteranceToolCall[]): string {
 	return `[道具: ${labels.join("、")}${more > 0 ? ` ほか${more}件` : ""}]`;
 }
 
-/** The agenda tool calls an agent utterance carries (legacy subset helper). */
-export function agendaCalls(utterance: {
-	toolCalls: readonly UtteranceToolCall[];
-}): UtteranceToolCall[] {
-	return utterance.toolCalls.filter((call) => AGENDA_TOOLS.has(call.name));
-}
-
 /** All native replayable tool calls an agent utterance carries for cache-preserving conversation history. */
 export function replayableCalls(
 	utterance: {

@@ -63,13 +63,23 @@ export function sseStream(options: {
 			/* already closed */
 		}
 	}
-	const room = () => (controller.desiredSize ?? 0) > 0;
+	const safeEnqueue = (frame: string): boolean => {
+		if (ended) return false;
+		try {
+			controller.enqueue(encoder.encode(frame));
+			return true;
+		} catch {
+			cleanup();
+			return false;
+		}
+	};
+	const room = () => !ended && (controller.desiredSize ?? 0) > 0;
 	const flush = () => {
 		if (ended || pending === undefined || !room()) return;
 		// Taken before enqueueing: enqueue may call `pull` (this function) again at once.
 		const frame = pending;
 		pending = undefined;
-		controller.enqueue(encoder.encode(frame));
+		if (!safeEnqueue(frame)) return;
 		if (last) close();
 	};
 	const sink: SseSink =
@@ -79,11 +89,11 @@ export function sseStream(options: {
 						if (ended) return;
 						// Disconnect a slow client rather than retaining unbounded frames.
 						if (!room()) close();
-						else controller.enqueue(encoder.encode(frame));
+						else safeEnqueue(frame);
 					},
 					end(frame) {
 						if (ended) return;
-						if (frame !== undefined) controller.enqueue(encoder.encode(frame));
+						if (frame !== undefined) safeEnqueue(frame);
 						close();
 					},
 				}
@@ -123,9 +133,9 @@ export function sseStream(options: {
 				}
 				if (ended) return;
 				heartbeat = setInterval(() => {
+					if (ended) return;
 					if (options.lagging === "disconnect") sink.send(HEARTBEAT);
-					else if (pending === undefined && room())
-						controller.enqueue(encoder.encode(HEARTBEAT));
+					else if (pending === undefined && room()) safeEnqueue(HEARTBEAT);
 				}, options.heartbeatMs ?? SSE_HEARTBEAT_MS);
 				(heartbeat as { unref?: () => void }).unref?.();
 			},

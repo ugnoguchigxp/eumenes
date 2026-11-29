@@ -49,7 +49,10 @@ test("seed publishes the selectable source inspection task from an existing hidd
 		const offered = () =>
 			store.read((db) =>
 				caps
-					.routerCardsInTransaction(db)
+					.toolchainCandidatesInTransaction(db, {
+						text: "",
+						available: () => true,
+					})
 					.find(({ id }) => id === "inspect.source"),
 			);
 		const archived = () =>
@@ -68,7 +71,7 @@ test("seed publishes the selectable source inspection task from an existing hidd
 		});
 		expect(offered()).toBeUndefined();
 		await caps.seed();
-		expect(offered()?.revision).toBe("4");
+		expect(offered()?.revisionId).toBe("toolchain:inspect.source@4");
 		expect(
 			store.read((db) =>
 				caps.toolchainSetInTransaction(db, "toolchain:inspect.source@4"),

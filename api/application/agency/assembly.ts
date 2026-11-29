@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { createAgencyStatePort } from "../../domains/dialogue";
 import type { DialogueService } from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
@@ -38,6 +39,15 @@ export function assembleAgency(
 						inputTokens: number | null;
 						outputTokens: number | null;
 					}>;
+					usageOfInTransaction?(
+						db: Database,
+						receipt: { requestId: string; attemptId: string; value: unknown },
+					): {
+						model: string | null;
+						inputTokens: number | null;
+						outputTokens: number | null;
+						cacheReadTokens: number | null;
+					} | null;
 				};
 		},
 	dialogue: () => Pick<
@@ -99,14 +109,24 @@ export function assembleAgency(
 				inference,
 				next,
 				// The receipt of a control call carries no token counts: read them from the attempt record.
-				attemptUsage: (attemptId) => {
-					const used = inference.usage().find((a) => a.id === attemptId);
+				attemptUsage: (attemptId, requestId) => {
+					const used =
+						requestId && inference.usageOfInTransaction
+							? store.read((db) =>
+									inference.usageOfInTransaction!(db, {
+										requestId,
+										attemptId,
+										value: "",
+									}),
+								)
+							: inference.usage().find((a) => a.id === attemptId);
 					return used
 						? {
 								model: used.model,
 								inputTokens: used.inputTokens,
 								outputTokens: used.outputTokens,
-								cacheReadTokens: null,
+								cacheReadTokens:
+									"cacheReadTokens" in used ? used.cacheReadTokens : null,
 							}
 						: null;
 				},

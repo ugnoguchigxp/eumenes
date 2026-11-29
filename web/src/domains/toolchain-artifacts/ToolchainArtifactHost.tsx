@@ -225,8 +225,8 @@ function AdapterScreen({
 		notify,
 	});
 	// Documents whose shared draft has unapplied changes: row actions that need a clean one wait.
-	const dirtyDocuments = new Set(
-		documents.filter((ref) => {
+	const dirtyKey = documents
+		.filter((ref) => {
 			const view = drafts[ref];
 			return (
 				!!view &&
@@ -235,7 +235,11 @@ function AdapterScreen({
 					view.structural.length > 0 ||
 					view.secrets.length > 0)
 			);
-		}),
+		})
+		.join("\0");
+	const dirtyDocuments = useMemo(
+		() => new Set(dirtyKey ? dirtyKey.split("\0") : []),
+		[dirtyKey],
 	);
 	const collections = useCollections(
 		client,
@@ -245,17 +249,27 @@ function AdapterScreen({
 	);
 	// A change to the saved data (a settled write, a conflict) reads the lists again too.
 	const reload = collections.reload;
-	const state: AdapterState = {
-		...own,
-		settled: async (...args) => {
-			await own.settled(...args);
+	const ownSettled = own.settled;
+	const ownRefresh = own.refresh;
+	const settled = useCallback(
+		async (...args: Parameters<AdapterState["settled"]>) => {
+			await ownSettled(...args);
 			await reload();
 		},
-		refresh: () => {
-			own.refresh();
-			reload();
-		},
-	};
+		[ownSettled, reload],
+	);
+	const refresh = useCallback(() => {
+		ownRefresh();
+		reload();
+	}, [ownRefresh, reload]);
+	const state: AdapterState = useMemo(
+		() => ({
+			...own,
+			settled,
+			refresh,
+		}),
+		[own, settled, refresh],
+	);
 	const snapshot = useMemo<Snapshot>(
 		() =>
 			withEditingState(

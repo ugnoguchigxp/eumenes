@@ -34,8 +34,14 @@ export function createRebuildingAgencyHost(
 				if (closed || key() === ownerKey) return;
 				await current.close();
 				const nextKey = key();
-				current = create(deps);
-				await current.recover();
+				const next = create(deps);
+				try {
+					await next.recover();
+				} catch (error) {
+					await next.close().catch(() => {});
+					throw error;
+				}
+				current = next;
 				ownerKey = nextKey;
 				if (started && !closed) current.start();
 			})

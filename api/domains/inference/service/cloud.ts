@@ -272,6 +272,7 @@ async function agentRequest(
 		attemptId,
 	);
 	const observations: Promise<void>[] = [];
+	const recorded: { last: AttemptUsage | null } = { last: null };
 	log.info("inference.agent_tools_offered", {
 		count: options?.tools?.length ?? 0,
 		kind: options?.toolOutputFormat ?? "native",
@@ -308,16 +309,19 @@ async function agentRequest(
 			signal,
 			onDelta,
 			onUsage: (usage) => {
-				const pending = recordUsage(env, attemptId, connection, {
+				const snapshot: AttemptUsage = {
 					input: usage.inputTokens,
 					output: usage.outputTokens,
 					cacheRead: usage.cacheReadTokens,
 					cacheCreation: usage.cacheCreationTokens,
 					reasoning: usage.reasoningTokens,
 					model: usage.usageModel,
-				});
-				// Attach immediately; drain before leaving even when the turn fails or is cancelled.
-				pending.catch(() => {});
+				};
+				const pending = recordUsage(env, attemptId, connection, snapshot)
+					.then(() => {
+						recorded.last = snapshot;
+					})
+					.catch(() => {});
 				observations.push(pending);
 			},
 		})
@@ -332,7 +336,7 @@ async function agentRequest(
 	}
 	if (session && result.contextWindow)
 		await learnContextWindow(env.store, session.id, result.contextWindow);
-	await recordUsage(env, attemptId, connection, {
+	const finalUsage: AttemptUsage = {
 		input: result.inputTokens,
 		output: result.outputTokens,
 		cacheRead: result.cacheReadTokens,
@@ -340,7 +344,19 @@ async function agentRequest(
 		costUsd: result.costUsd,
 		reasoning: result.reasoningTokens,
 		model: result.usageModel,
-	});
+	};
+	const prev = recorded.last;
+	const alreadyRecorded =
+		prev !== null &&
+		finalUsage.costUsd === undefined &&
+		prev.input === finalUsage.input &&
+		prev.output === finalUsage.output &&
+		prev.cacheRead === finalUsage.cacheRead &&
+		prev.cacheCreation === finalUsage.cacheCreation &&
+		prev.reasoning === finalUsage.reasoning &&
+		prev.model === finalUsage.model;
+	if (!alreadyRecorded)
+		await recordUsage(env, attemptId, connection, finalUsage);
 	return result.text;
 }
 

@@ -553,6 +553,7 @@ export function getLogger(component: string) {
 		});
 	}
 	return {
+		isDebugEnabled: () => writer.isLevelEnabled("debug"),
 		debug: (event: string, fields?: LogFields, error?: unknown) =>
 			log("debug", event, fields, error),
 		info: (event: string, fields?: LogFields) => log("info", event, fields),

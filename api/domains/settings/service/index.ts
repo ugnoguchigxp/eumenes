@@ -31,12 +31,10 @@ import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
 	defaultSubtitles,
 	googleCloudTts,
-	routerPatchSchema,
 	purposeSchema,
 	settingsSchema,
 	type ApplySettings,
 	type Connection,
-	type RouterSettings,
 	type Settings,
 } from "../contracts";
 import { persistStoredMigration, read, save } from "../repository";
@@ -300,25 +298,6 @@ export async function createSettings(
 		valid: validSettings,
 		applyInTransaction,
 		notifyChanged,
-		/** Patch the decision resource, deadline and search feedback. */
-		async configureRouter(raw: unknown): Promise<RouterSettings> {
-			const patch = routerPatchSchema.safeParse(raw);
-			if (!patch.success) throw new Error("invalid_router_settings");
-			const saved = await store.write((db) => {
-				const current = read(db);
-				const router = { ...current.router, ...patch.data };
-				const parsed = settingsSchema.safeParse({
-					...current,
-					revision: current.revision + 1,
-					router,
-				});
-				if (!parsed.success) throw new Error("invalid_router_settings");
-				save(db, parsed.data);
-				return parsed.data.router;
-			});
-			notifyChanged();
-			return saved;
-		},
 		/** Idempotent replay is guaranteed only for the newest 64 requests. */
 		async apply(raw: ApplySettings) {
 			const result = await store.write((db) => applyInTransaction(db, raw));

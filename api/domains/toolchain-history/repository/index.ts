@@ -56,38 +56,6 @@ export type SelectionRow = {
 	settled_at: number | null;
 	expires_at: number;
 };
-export type RouterTraceRow = {
-	run_id: string;
-	conversation_id: string;
-	message_id: string;
-	message_ids_json: string;
-	query_text: string;
-	query_space: string | null;
-	query_space_json: string | null;
-	query_vector: Uint8Array | null;
-	decided_id: string | null;
-	work_id: string | null;
-	set_json: string;
-	trace_json: string;
-	created_at: number;
-	expires_at: number;
-};
-export type RouterFeedbackRow = {
-	id: string;
-	conversation_id: string;
-	message_id: string;
-	message_ids_json: string;
-	run_id: string;
-	source: "redirect" | "ask_answer" | "ui_pick" | "review";
-	query_text: string;
-	query_space: string;
-	query_vector: Uint8Array;
-	wrong_id: string | null;
-	right_id: string;
-	state: "active" | "retracted" | "stale" | "conflict";
-	created_at: number;
-	updated_at: number;
-};
 export type RecipeRow = {
 	id: string;
 	toolchain_id: string;

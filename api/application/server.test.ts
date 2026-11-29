@@ -156,6 +156,8 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		"shell",
 		"kanban",
 		"registered_goals",
+		"toolchain_vectors",
+		"agency",
 		"claude_code_task",
 		"web_note",
 		"development_supervision",

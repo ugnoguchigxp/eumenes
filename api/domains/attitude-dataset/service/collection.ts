@@ -13,7 +13,7 @@ import { containsCredential } from "./privacy";
 import { adoption, readAdoption } from "./adoption";
 export function createDatasetCollection(deps: {
 	target: number;
-	store: SqliteStore;
+	currentStore: () => SqliteStore | null;
 	control: () => NonNullable<ReturnType<typeof records.readControl>>;
 	unitId: (identity: Identity) => string;
 	hash: (value: string) => string;
@@ -23,7 +23,7 @@ export function createDatasetCollection(deps: {
 }) {
 	const {
 		target,
-		store,
+		currentStore,
 		control,
 		unitId,
 		hash,
@@ -43,6 +43,7 @@ export function createDatasetCollection(deps: {
 		collectionSignal: AbortSignal;
 		budgetMs?: number;
 	}) {
+		const active = currentStore();
 		const c = control();
 		const identity = args.identity;
 		// A chunk must not inherit a complete answer (which can contain future chunks).
@@ -51,11 +52,11 @@ export function createDatasetCollection(deps: {
 				? { ...args.context, answer: args.text }
 				: args.context;
 		// Only an actual product turn is eligible. Probes, synthetic fixtures, replay without a run and benchmarks have no identity.
-		const id = identity ? unitId(identity) : null;
+		const id = active && c.enabled && identity ? unitId(identity) : null;
 		let reserved = false;
-		if (c.enabled && id && identity) {
+		if (active && c.enabled && id && identity) {
 			try {
-				reserved = await store.write((db) => {
+				reserved = await active.write((db) => {
 					const now = records.readControl(db)!;
 					if (!now.enabled || now.epoch !== c.epoch) return false;
 					const n = records.countReserved(db)!.n;
@@ -97,10 +98,11 @@ export function createDatasetCollection(deps: {
 				decisionContext,
 			);
 		} catch (error) {
-			if (reserved) track(store.write((db) => records.cancelUnit(db, id!)));
+			if (reserved && active)
+				track(active.write((db) => records.cancelUnit(db, id!)));
 			throw error;
 		}
-		if (!reserved || !id || !identity) return delivery;
+		if (!reserved || !active || !id || !identity) return delivery;
 		const normalInvoked = invoked;
 		const normalDelivery = delivery;
 		const collectionOnly = !normalInvoked;
@@ -192,7 +194,7 @@ export function createDatasetCollection(deps: {
 					split: null,
 				};
 			}
-			await store.write((db) => {
+			await active.write((db) => {
 				const now = records.readControl(db)!;
 				// A stop/restart or cancellation invalidates outstanding results, including adapters that ignore abort.
 				if (signal.aborted || !now.enabled || now.epoch !== c.epoch) {
@@ -228,7 +230,7 @@ export function createDatasetCollection(deps: {
 		};
 		track(
 			collect().catch(async () => {
-				await store.write((db) =>
+				await active.write((db) =>
 					records.failUnit(db, originalSkip ?? "decision-failed", id),
 				);
 			}),

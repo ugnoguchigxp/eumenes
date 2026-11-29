@@ -2,17 +2,28 @@ import { createHmac } from "node:crypto";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import { type SpeechDelivery } from "../../delivery";
 import { type Identity, type Sample, type VoiceAdoption } from "../contracts";
+import type { LazyAttitudeStore } from "../repository";
 import * as records from "../repository/records";
 import { adoption, readAdoption, type SavedAdoption } from "./adoption";
 import { createDatasetCollection } from "./collection";
 import { createDatasetReview } from "./review";
 
 const target = 300;
-export function createAttitudeDataset(store: SqliteStore, path: string) {
+const disabledControl = { enabled: 0, epoch: 0, salt: "" } as const;
+
+export function createAttitudeDataset(
+	storeInput: SqliteStore | LazyAttitudeStore,
+	path: string,
+) {
+	const currentStore = (): SqliteStore | null =>
+		"current" in storeInput ? storeInput.current() : storeInput;
+	const ensureStore = (): SqliteStore =>
+		"open" in storeInput ? storeInput.open() : storeInput;
 	const pending = new Set<Promise<unknown>>();
 	let lifetime = new AbortController();
 	let volatileErrors = 0;
-	const control = () => store.read((db) => records.readControl(db)!);
+	const control = () =>
+		currentStore()?.read((db) => records.readControl(db)!) ?? disabledControl;
 	const hash = (value: string) =>
 		createHmac("sha256", control().salt).update(value).digest("hex");
 	const unitId = (identity: Identity) =>
@@ -24,14 +35,14 @@ export function createAttitudeDataset(store: SqliteStore, path: string) {
 				identity.chunkOrder,
 			]),
 		);
-	const units = () => store.read((db) => records.listUnits(db));
+	const units = () => currentStore()?.read((db) => records.listUnits(db)) ?? [];
 	const samples = () =>
 		units()
 			.filter((u) => u.sample)
 			.map((u) => JSON.parse(u.sample!) as Sample);
 	const review = createDatasetReview({
 		target,
-		store,
+		currentStore,
 		path,
 		control,
 		units,
@@ -44,7 +55,9 @@ export function createAttitudeDataset(store: SqliteStore, path: string) {
 		void work
 			.catch(async () => {
 				volatileErrors++;
-				await store.write((db) => records.recordError(db)).catch(() => {});
+				const active = currentStore();
+				if (active)
+					await active.write((db) => records.recordError(db)).catch(() => {});
 			})
 			.finally(() => pending.delete(work));
 	}
@@ -52,22 +65,33 @@ export function createAttitudeDataset(store: SqliteStore, path: string) {
 		if (!enabled) {
 			lifetime.abort();
 			lifetime = new AbortController();
+			const active = currentStore();
+			if (!active) {
+				await Promise.allSettled(pending);
+				return status();
+			}
+			await active.write((db) => {
+				const previous = records.readControl(db)!;
+				if (!previous.enabled) return;
+				records.setEnabled(db, 0);
+				records.cancelPending(db);
+			});
+			await Promise.allSettled(pending);
+			return status();
 		}
-		await store.write((db) => {
+		const active = ensureStore();
+		await active.write((db) => {
 			const previous = records.readControl(db)!;
-			if (!!previous.enabled === enabled) return;
+			if (previous.enabled) return;
 			const count = records.countSamples(db)!.n;
-			if (enabled && count >= target)
-				throw new Error("invalid_collection_target_reached");
-			records.setEnabled(db, enabled ? 1 : 0);
-			if (!enabled) records.cancelPending(db);
+			if (count >= target) throw new Error("invalid_collection_target_reached");
+			records.setEnabled(db, 1);
 		});
-		if (!enabled) await Promise.allSettled(pending);
 		return status();
 	}
 	const { decide } = createDatasetCollection({
 		target,
-		store,
+		currentStore,
 		control,
 		unitId,
 		hash,
@@ -81,9 +105,11 @@ export function createAttitudeDataset(store: SqliteStore, path: string) {
 		decide,
 		setEnabled,
 		adopt(identity: Identity, delivery: SpeechDelivery, voice?: VoiceAdoption) {
+			const active = currentStore();
+			if (!active) return;
 			const id = unitId(identity);
 			track(
-				store.write((db) => {
+				active.write((db) => {
 					const unit = records.readUnit(db, id);
 					if (!unit) return;
 					const previous = records.readAdoption(db, id);
@@ -104,7 +130,9 @@ export function createAttitudeDataset(store: SqliteStore, path: string) {
 		},
 		...review,
 		async recover() {
-			await store.write((db) => records.recover(db));
+			const active = currentStore();
+			if (!active) return;
+			await active.write((db) => records.recover(db));
 		},
 		async close() {
 			await setEnabled(false);

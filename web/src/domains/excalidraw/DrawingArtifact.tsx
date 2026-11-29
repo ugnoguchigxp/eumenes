@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArtifactRenderer, type ArtifactRuntime } from "@eumenes/artifact-ui";
 import type { EumenesClient } from "../../../../client";
@@ -16,6 +16,43 @@ import { useLiveDrawingScreen } from "./resource-screen";
 import { LARM_CAPACITY_BUSY, useCapacityWait } from "../../hooks/capacity-wait";
 const emptyReferences: Awaited<ReturnType<EumenesClient["drawingReferences"]>> =
 	[];
+
+function drawingStatusText(
+	waiting: boolean,
+	busy: boolean,
+	shown: DrawingSession | null | undefined,
+	latestOp: { state: string; errorCode?: string | null } | undefined,
+) {
+	if (waiting) return capacityWaitingMessage;
+	if (busy) return "Excalidrawを準備中です。";
+	if (shown?.state === "ready") return "利用可能です。";
+	if (shown?.state === "idle")
+		return "接続を解放しています。Excalidrawを開くと再接続します。";
+	if (shown?.state === "failed")
+		return "起動できませんでした。接続設定を確認して再度開いてください。";
+	if (
+		latestOp?.state === "failed" &&
+		latestOp.errorCode === "larm_capacity_timeout"
+	)
+		return capacityTimeoutMessage;
+	return "保存済みの図を開くか、新しい図を作成できます。";
+}
+function drawingShownUrl(
+	busy: boolean,
+	shown: DrawingSession | null | undefined,
+	latestOp: { sessionId?: string | null; url?: string | null } | undefined,
+	draftUrl: string,
+) {
+	if (busy) return undefined;
+	if (!shown) return draftUrl;
+	return (
+		shown.url ??
+		(shown.state === "idle" && latestOp?.sessionId === shown.id
+			? (latestOp.url ?? undefined)
+			: undefined)
+	);
+}
+
 export function DrawingArtifact({
 	client,
 	definition,
@@ -168,14 +205,21 @@ export function DrawingArtifact({
 		(!!latestOp &&
 			["planning", "starting", "waiting_capacity"].includes(latestOp.state));
 	/** Connects the editor to the saved drawing, replacing the one it was on. */
-	async function openReference(referenceId: string, requestId: string) {
-		if (active.current) await client.releaseDrawing(active.current);
-		const s = await client.openDrawing({ requestId, referenceId });
-		active.current = s.id;
-		setSession(s);
-	}
+	const openReference = useCallback(
+		async (referenceId: string, requestId: string) => {
+			if (active.current) await client.releaseDrawing(active.current);
+			const s = await client.openDrawing({ requestId, referenceId });
+			active.current = s.id;
+			setSession(s);
+		},
+		[client],
+	);
+	const referenceIds = useMemo(
+		() => new Set(refs.data?.map((r) => r.id)),
+		[refs.data],
+	);
 	useLiveDrawingScreen({
-		referenceIds: new Set(refs.data?.map((r) => r.id)),
+		referenceIds,
 		shownReferenceId: shown?.referenceId ?? undefined,
 		busy,
 		open: async (referenceId) => {
@@ -189,40 +233,29 @@ export function DrawingArtifact({
 			}
 		},
 	});
-	const runtime: ArtifactRuntime = {
-		snapshot: {
-			drawings: {
-				kind: "drawing-workspace",
-				revision,
-				references: refs.data ?? [],
-				previews,
-				status: waiting
-					? capacityWaitingMessage
-					: busy
-						? "Excalidrawを準備中です。"
-						: shown?.state === "ready"
-							? "利用可能です。"
-							: shown?.state === "idle"
-								? "接続を解放しています。Excalidrawを開くと再接続します。"
-								: shown?.state === "failed"
-									? "起動できませんでした。接続設定を確認して再度開いてください。"
-									: latestOp?.state === "failed" &&
-										  latestOp.errorCode === "larm_capacity_timeout"
-										? capacityTimeoutMessage
-										: "保存済みの図を開くか、新しい図を作成できます。",
-				error,
-				busy,
-				url: busy
-					? undefined
-					: shown
-						? (shown.url ??
-							(shown.state === "idle" && latestOp?.sessionId === shown.id
-								? (latestOp.url ?? undefined)
-								: undefined))
-						: draftUrl,
-			},
-		},
-		dispatch: async (e) => {
+	const statusText = drawingStatusText(waiting, busy, shown, latestOp);
+	const shownUrl = drawingShownUrl(busy, shown, latestOp, draftUrl);
+	const latestDispatch = useRef({
+		revision,
+		busy,
+		refsData: refs.data,
+		shownReferenceId: shown?.referenceId,
+		refetch: refs.refetch,
+		openReference,
+	});
+	useEffect(() => {
+		latestDispatch.current = {
+			revision,
+			busy,
+			refsData: refs.data,
+			shownReferenceId: shown?.referenceId,
+			refetch: refs.refetch,
+			openReference,
+		};
+	});
+	const dispatch = useCallback<ArtifactRuntime["dispatch"]>(
+		async (e) => {
+			const cur = latestDispatch.current;
 			if (
 				e.source === "drawings" &&
 				e.action === "drawing-browse" &&
@@ -233,7 +266,7 @@ export function DrawingArtifact({
 			}
 			if (events.current.has(e.id))
 				return { status: "duplicate", message: "実行済みです" };
-			if (e.source !== "drawings" || e.revision !== revision || busy)
+			if (e.source !== "drawings" || e.revision !== cur.revision || cur.busy)
 				return { status: "conflict", message: "画面を再表示してください" };
 			if (
 				![
@@ -247,14 +280,17 @@ export function DrawingArtifact({
 			events.current.add(e.id);
 			setError("");
 			try {
-				if (e.action === "drawing-refresh") await refs.refetch();
+				if (e.action === "drawing-refresh") await cur.refetch();
 				else if (e.action === "drawing-delete") {
 					const id = typeof e.values.id === "string" ? e.values.id : "";
 					// The open drawing is never deleted underneath its editor.
-					if (!refs.data?.some((r) => r.id === id) || shown?.referenceId === id)
+					if (
+						!cur.refsData?.some((r) => r.id === id) ||
+						cur.shownReferenceId === id
+					)
 						throw new Error("図を確認できませんでした。");
 					await client.deleteDrawing(id);
-					await refs.refetch();
+					await cur.refetch();
 				} else if (e.action === "drawing-new") {
 					if (active.current) await client.releaseDrawing(active.current);
 					active.current = null;
@@ -264,10 +300,10 @@ export function DrawingArtifact({
 					const refId = e.values.id;
 					if (
 						typeof refId !== "string" ||
-						!refs.data?.some((r) => r.id === refId)
+						!cur.refsData?.some((r) => r.id === refId)
 					)
 						throw new Error("図を確認できませんでした。");
-					await openReference(refId, e.id);
+					await cur.openReference(refId, e.id);
 				}
 				return { status: "accepted", message: "操作を受け付けました" };
 			} catch {
@@ -279,7 +315,36 @@ export function DrawingArtifact({
 				return { status: "rejected", message: "接続できませんでした" };
 			}
 		},
-	};
+		[client],
+	);
+	const referencesList = refs.data ?? emptyReferences;
+	const runtime = useMemo<ArtifactRuntime>(
+		() => ({
+			snapshot: {
+				drawings: {
+					kind: "drawing-workspace",
+					revision,
+					references: referencesList,
+					previews,
+					status: statusText,
+					error,
+					busy,
+					url: shownUrl,
+				},
+			},
+			dispatch,
+		}),
+		[
+			revision,
+			referencesList,
+			previews,
+			statusText,
+			error,
+			busy,
+			shownUrl,
+			dispatch,
+		],
+	);
 	return (
 		<div ref={root} className="drawing-artifact">
 			<ArtifactRenderer definition={definition} runtime={runtime} />

@@ -5,9 +5,6 @@
  * the change itself requires.
  */
 
-/** Additions waiting beside the profile before it is republished. */
-export const PENDING_LIMIT = 5;
-
 /** Kinds in the order the profile lists them and, when the budget is short, keeps them; tendencies last. */
 export const PROFILE_KIND_ORDER = [
 	"constraint",

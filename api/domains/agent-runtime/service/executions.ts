@@ -39,12 +39,17 @@ export function createTaskExecutions(deps: Omit<ExecutionContext, "port">) {
 	queue.registerHandler(executionChild(ctx, ops));
 	const pipeline = executionPipeline(ctx, ops);
 	queue.registerHandler(executionCompose(ctx, ops, pipeline));
-	const table = (db: Database) =>
-		!!db
+	const executionsTable = new WeakMap<Database, boolean>();
+	const table = (db: Database) => {
+		if (executionsTable.get(db)) return true;
+		const ready = !!db
 			.query(
 				"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_executions'",
 			)
 			.get();
+		if (ready) executionsTable.set(db, true);
+		return ready;
+	};
 	const available = (db: Database) =>
 		!!port && table(db) && !!port.controlInTransaction(db);
 	function schedule() {

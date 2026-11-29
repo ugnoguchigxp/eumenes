@@ -24,6 +24,7 @@ import type { TimerDeps } from "./deps";
 import { toDto } from "./dto";
 import { createExpiry, notificationDto } from "./expiry";
 import {
+	hasMaintenanceWork,
 	maintenanceInTransaction as runMaintenance,
 	type MaintenanceState,
 } from "./maintenance";
@@ -317,6 +318,8 @@ export function createTimers(
 		silence: (id: string, input: unknown) =>
 			commit((tx) => silenceInTransaction(tx, deps, id, scope, input), true),
 		async maintenance() {
+			if (!store.read((tx) => hasMaintenanceWork(tx, deps, maintenanceState)))
+				return { operations: 0, timers: 0, deleted: 0 };
 			return commit((tx) => maintenanceInTransaction(tx, deps), true);
 		},
 		async recover() {

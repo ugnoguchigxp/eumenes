@@ -1,17 +1,16 @@
-import { routerExportSinceSchema } from "../api/domains/toolchain-history/contracts";
 import { resolve } from "node:path";
 import { createClient } from "../client";
 import { cliFailure } from "./failure";
+import { submitSchema } from "../api/domains/dialogue/contracts";
+import { readApiToken } from "../api/infrastructure/auth-config";
+import { commands } from "./commands";
+import { USAGE, type CliArgs, type CliIo } from "./commands/types";
 
 /**
  * How long a request waits for a starting backend, which refuses everything but its status with 503 (spec
  * server-listen-first-startup 2026-11-07 §6). The client sends the same request once more when it is ready.
  */
 const STARTING_WAIT_MS = 60_000;
-import { submitSchema } from "../api/domains/dialogue/contracts";
-import { readApiToken } from "../api/infrastructure/auth-config";
-import { commands } from "./commands";
-import { USAGE, type CliArgs, type CliIo } from "./commands/types";
 
 const args = process.argv.slice(2);
 if (args[0] === "codex-runner") {
@@ -39,9 +38,6 @@ let toolchainId: string | undefined;
 let listCursor: string | undefined;
 let listLimit: number | undefined;
 const historyOptions: NonNullable<CliArgs["historyOptions"]> = {};
-let exportOut: string | undefined;
-let exportSince: string | undefined;
-let withEmbeddings = false;
 let historyBefore: number | undefined;
 let historyAfter: number | undefined;
 const positional: string[] = [];
@@ -53,27 +49,6 @@ for (let i = 0; i < args.length; i++) {
 			console.error("--call requires a positive input number");
 			process.exit(2);
 		}
-		continue;
-	}
-	if (value === "--with-embeddings") {
-		withEmbeddings = true;
-		continue;
-	}
-	if (value === "--out" || value === "--since") {
-		const option = args[++i];
-		if (
-			!option ||
-			option.startsWith("--") ||
-			(value === "--since" &&
-				!routerExportSinceSchema.safeParse(option).success)
-		) {
-			console.error(
-				"router-export requires --out <dir> and --since ISO date/time with timezone",
-			);
-			process.exit(2);
-		}
-		if (value === "--out") exportOut = option;
-		else exportSince = new Date(option).toISOString();
 		continue;
 	}
 
@@ -176,15 +151,6 @@ for (let i = 0; i < args.length; i++) {
 	positional.push(value);
 }
 const command = positional.shift();
-if (
-	command !== "router-export" &&
-	(exportOut || exportSince || withEmbeddings)
-) {
-	console.error(
-		"--out, --since and --with-embeddings are router-export options",
-	);
-	process.exit(2);
-}
 
 if (command !== "web" && (fresh || stable || readPages)) {
 	console.error("--fresh, --stable and --read-pages are web options");
@@ -214,11 +180,7 @@ try {
 	);
 } catch (error) {
 	console.error(
-		command === "router-export"
-			? "router_export_auth_unavailable"
-			: error instanceof Error
-				? error.message
-				: "API auth is not configured",
+		error instanceof Error ? error.message : "API auth is not configured",
 	);
 	console.error("Start the backend once to create the API token.");
 	process.exit(2);
@@ -240,9 +202,6 @@ async function main(): Promise<number> {
 	if (!run) throw new Error(USAGE);
 	const cliArgs: CliArgs = {
 		command: command!,
-		exportOut,
-		exportSince,
-		withEmbeddings,
 		positional,
 		json,
 		wait,
@@ -271,23 +230,14 @@ async function main(): Promise<number> {
 try {
 	process.exitCode = await main();
 } catch (error) {
-	if (command === "router-export") {
-		console.error(
-			error instanceof Error && /^router_export_[a-z_]+$/.test(error.message)
-				? error.message
-				: "router_export_failed (check arguments, output directory and API availability)",
-		);
-		process.exitCode = 2;
-	} else {
-		const failure = cliFailure(
-			error,
-			command === "web" &&
-				error instanceof Error &&
-				["TimeoutError", "AbortError"].includes(error.name)
-				? 4
-				: 2,
-		);
-		for (const line of failure.lines) console.error(line);
-		process.exitCode = failure.exitCode;
-	}
+	const failure = cliFailure(
+		error,
+		command === "web" &&
+			error instanceof Error &&
+			["TimeoutError", "AbortError"].includes(error.name)
+			? 4
+			: 2,
+	);
+	for (const line of failure.lines) console.error(line);
+	process.exitCode = failure.exitCode;
 }

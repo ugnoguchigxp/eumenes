@@ -7,12 +7,10 @@ import {
 } from "../larm/contracts";
 
 export {
-	videoArtifact,
 	videoId,
 	videoInput,
 	videoList,
 	videoMetadata,
-	videoOptions,
 	type VideoInput,
 } from "../larm/contracts";
 

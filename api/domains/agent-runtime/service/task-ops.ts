@@ -13,13 +13,17 @@ import {
 /** Upper bound of one operation result handed to the answer. */
 const MAX_ACTION_CONTEXT_BYTES = 32_768;
 
+const actionResultsTable = new WeakMap<Database, boolean>();
 function actionInvocation(db: Database, taskId: string) {
-	const table = db
-		.query(
-			"SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='agent_action_results'",
-		)
-		.get() as { ok: number } | null;
-	if (!table) return null;
+	if (!actionResultsTable.get(db)) {
+		const table = db
+			.query(
+				"SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='agent_action_results'",
+			)
+			.get() as { ok: number } | null;
+		if (!table) return null;
+		actionResultsTable.set(db, true);
+	}
 	const row = db
 		.query("SELECT invocation_id FROM agent_action_results WHERE task_id=?")
 		.get(taskId) as { invocation_id: string } | null;

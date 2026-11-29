@@ -9,6 +9,7 @@ import {
 	openSync,
 	readFileSync,
 	readSync,
+	statSync,
 	writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -127,17 +128,44 @@ export function verifyWorldJournal(
 	});
 }
 
+type JournalTailCache = {
+	size: number;
+	mtimeMs: number;
+	head: WorldJournalEntry | undefined;
+	byForgetId: Map<string, WorldJournalEntry>;
+};
+const tailCache = new Map<string, JournalTailCache>();
+
+function readCachedTail(path: string): JournalTailCache | null {
+	const cached = tailCache.get(path);
+	if (!cached) return null;
+	try {
+		const st = statSync(path);
+		if (st.size === cached.size && st.mtimeMs === cached.mtimeMs) return cached;
+	} catch {
+		/* file removed or unreadable */
+	}
+	tailCache.delete(path);
+	return null;
+}
+
 /**
  * Reads and verifies the whole journal. A missing file is an empty journal
  * (the caller decides whether the database expects entries). A torn last line
  * is corruption, not silently dropped.
  */
 export function readWorldJournal(path: string): WorldJournalEntry[] {
-	if (!existsSync(path)) return [];
+	if (!existsSync(path)) {
+		tailCache.delete(path);
+		return [];
+	}
 	let text: string;
+	let st: ReturnType<typeof statSync>;
 	try {
+		st = statSync(path);
 		text = readFileSync(path, "utf8");
 	} catch {
+		tailCache.delete(path);
 		throw new WorldJournalCorruptError("unreadable");
 	}
 	if (text.length > 0 && !text.endsWith("\n"))
@@ -147,6 +175,12 @@ export function readWorldJournal(path: string): WorldJournalEntry[] {
 		.filter((line) => line.trim() !== "")
 		.map(parseEntry);
 	verifyWorldJournal(entries);
+	tailCache.set(path, {
+		size: st.size,
+		mtimeMs: st.mtimeMs,
+		head: entries[entries.length - 1],
+		byForgetId: new Map(entries.map((entry) => [entry.forgetId, entry])),
+	});
 	return entries;
 }
 
@@ -160,10 +194,19 @@ export function appendWorldJournal(
 	path: string,
 	draft: WorldJournalDraft,
 ): WorldJournalEntry {
-	const existing = readWorldJournal(path);
-	const found = existing.find((entry) => entry.forgetId === draft.forgetId);
+	let cached = readCachedTail(path);
+	if (!cached) {
+		const existing = readWorldJournal(path);
+		cached = tailCache.get(path) ?? {
+			size: 0,
+			mtimeMs: 0,
+			head: existing[existing.length - 1],
+			byForgetId: new Map(existing.map((entry) => [entry.forgetId, entry])),
+		};
+	}
+	const found = cached.byForgetId.get(draft.forgetId);
 	if (found) return found;
-	const head = existing[existing.length - 1];
+	const head = cached.head;
 	const unsigned = {
 		journalFormat: WORLD_JOURNAL_FORMAT,
 		seq: (head?.seq ?? 0) + 1,
@@ -197,7 +240,16 @@ export function appendWorldJournal(
 				closeSync(dir);
 			}
 		}
+		const after = fstatSync(fd);
+		cached.byForgetId.set(entry.forgetId, entry);
+		tailCache.set(path, {
+			size: after.size,
+			mtimeMs: after.mtimeMs,
+			head: entry,
+			byForgetId: cached.byForgetId,
+		});
 	} catch (error) {
+		tailCache.delete(path);
 		try {
 			ftruncateSync(fd, before);
 		} catch {

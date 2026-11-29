@@ -2,11 +2,13 @@ import type { Database } from "bun:sqlite";
 import { TIMER_EXPIRE_KIND } from "../contracts";
 import {
 	attachExpiryJob,
+	expiredClaims,
 	findDueActive,
 	getTimer,
 	insertNotificationIfAbsent,
 	markDispatchExhausted,
 	pruneBatch,
+	stalePending,
 } from "../repository";
 import type { TimerDeps } from "./deps";
 import { isOpenJob } from "./expiry";
@@ -14,6 +16,21 @@ import { releaseExpiredClaims } from "./notifications";
 import { TIMER_POLICY } from "./policy";
 
 export type MaintenanceState = { lastPruneAt: number };
+
+/** Cheap read-only probe so idle 1 s ticks skip acquiring the single SQLite writer lock. */
+export function hasMaintenanceWork(
+	tx: Database,
+	deps: Pick<TimerDeps, "now">,
+	state: MaintenanceState,
+): boolean {
+	const at = deps.now();
+	if (at - state.lastPruneAt >= TIMER_POLICY.pruneEveryMs) return true;
+	if (findDueActive(tx, at, 1).length > 0) return true;
+	if (expiredClaims(tx, at, 1).length > 0) return true;
+	if (stalePending(tx, at, TIMER_POLICY.soundFreshMs, 1).length > 0)
+		return true;
+	return false;
+}
 
 export function maintenanceInTransaction(
 	tx: Database,

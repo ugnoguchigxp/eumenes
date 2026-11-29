@@ -270,22 +270,34 @@ export function createGenerationSettlement(
 				});
 				return retried ? "applied" : fail(deps, tx, run, "memory_stale", input);
 			}
+			// Keep sub-agent answer consumption atomic with memory/LARM adoption so a failed adoption never loses the report.
+			tx.exec("SAVEPOINT settle_adopt");
+			const rollbackAdopt = () => {
+				tx.exec("ROLLBACK TO settle_adopt");
+				tx.exec("RELEASE settle_adopt");
+			};
 			// The answer spoke of a report whose evidence changed since (H4/R8): it is not adopted, nor is the report.
-			if (input.agent && !consumeAnswer(deps, tx, run, input.agent))
+			if (input.agent && !consumeAnswer(deps, tx, run, input.agent)) {
+				rollbackAdopt();
 				return fail(deps, tx, run, "report_invalidated", input);
+			}
 			if (input.memory && memory) {
 				const adopted = adoptMemoryWindow(memory, tx, run, input.memory);
-				if (!adopted.ok)
+				if (!adopted.ok) {
+					rollbackAdopt();
 					return retryNotAdopted(deps, tx, run, input, claim.payload)
 						? "applied"
 						: fail(deps, tx, run, adopted.reason, input);
+				}
 			}
 			if (result.receipt && !larm.acceptInTransaction?.(tx, result.receipt)) {
+				rollbackAdopt();
 				memory?.discardUsageInTransaction(tx, run.id);
 				return retryNotAdopted(deps, tx, run, input, claim.payload)
 					? "applied"
 					: fail(deps, tx, run, "permission_revoked", input);
 			}
+			tx.exec("RELEASE settle_adopt");
 			// A turn the host answered itself (its own words, or nothing) has no model answer to accept: its request is
 			// accepted as the host's answer, so what stands on it (the voice turn) goes on as for a model answer. One that
 			// can no longer be accepted only means nothing stands on it: the run still completes.

@@ -557,7 +557,7 @@ export async function fixture(input: {
 	};
 }
 
-export async function readLocalSettings(name: "router" | "docling") {
+export async function readLocalSettings(name: "docling") {
 	const env = process.env;
 	const api = new URL(env.EUMENES_URL ?? "http://127.0.0.1:8787");
 	if (!["127.0.0.1", "localhost"].includes(api.hostname))

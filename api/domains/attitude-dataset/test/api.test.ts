@@ -9,12 +9,14 @@ import {
 	readdirSync,
 	statSync,
 	chmodSync,
+	existsSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openStore } from "../../../infrastructure/sqlite";
 import {
 	createAttitudeDataset,
+	createLazyAttitudeStore,
 	registerAttitudeDataset,
 	migration,
 	openAttitudeStore,
@@ -63,6 +65,44 @@ test("API provides control, blind sample lookup, review validation and empty saf
 	} finally {
 		await service.close();
 		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("lazy attitude store avoids creating a database until collection is enabled and reopens an existing database", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-lazy-dataset-"));
+	const path = join(dir, "attitude.sqlite3");
+	const lazy = createLazyAttitudeStore(path);
+	const service = createAttitudeDataset(lazy, path);
+	try {
+		expect(lazy.opened).toBe(false);
+		expect(existsSync(path)).toBe(false);
+		await service.recover();
+		expect(service.status().enabled).toBe(false);
+		expect(service.list()).toEqual([]);
+		expect(service.get("missing")).toBeNull();
+		expect(service.export().jsonl).toBe("");
+		expect((await service.split()).groups).toBe(0);
+		await service.setEnabled(false);
+		expect(lazy.opened).toBe(false);
+		expect(existsSync(path)).toBe(false);
+		await service.setEnabled(true);
+		expect(lazy.opened).toBe(true);
+		expect(existsSync(path)).toBe(true);
+		expect(statSync(path).mode & 0o777).toBe(0o600);
+		expect(service.status().enabled).toBe(true);
+		await service.close();
+		await lazy.close();
+
+		const reopened = createLazyAttitudeStore(path);
+		try {
+			expect(reopened.opened).toBe(true);
+		} finally {
+			await reopened.close();
+		}
+	} finally {
+		await service.close();
+		await lazy.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
 });

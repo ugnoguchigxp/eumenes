@@ -6,7 +6,7 @@ import {
 } from "../domains/google-accounts";
 import {
 	createAttitudeDataset,
-	openAttitudeStore,
+	createLazyAttitudeStore,
 } from "../domains/attitude-dataset";
 import { createConversationService } from "../domains/conversation";
 import { buildScratch } from "./scratch/scratch-composition";
@@ -62,7 +62,7 @@ export async function buildCore(
 	});
 	const ttsDictionary = createTtsDictionary(store);
 	const datasetPath = resolve(config.attitudeDatasetPath);
-	const datasetStore = openAttitudeStore(datasetPath);
+	const datasetStore = createLazyAttitudeStore(datasetPath);
 	const attitudeDataset = createAttitudeDataset(datasetStore, datasetPath);
 	await attitudeDataset.recover();
 	// Monitoring reads these; the judge and embedding calls leave no attempt record of their own.

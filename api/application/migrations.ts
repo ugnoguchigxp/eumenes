@@ -33,6 +33,7 @@ import { migrations as goalsMigrations } from "../domains/goals";
 import { goalMigrations } from "eumenes-agency/agenda/runtime";
 import { thoughtPlanMigrations } from "eumenes-thought-plan";
 import { migrations as inferenceMigrations } from "../domains/inference";
+import { migrations as liveVoiceMigrations } from "../domains/live-voice";
 import { migrations as memoryMigrations } from "../domains/memory";
 import { migrations as stewardMigrations } from "../domains/steward";
 import { migrations as shellMigrations } from "../domains/shell";
@@ -43,6 +44,7 @@ import {
 	retiredCodingMigrations,
 	retiredCodingSupervisionMigrations,
 	retiredResearchRoutesMigrations,
+	retiredRouterPackageMigrations,
 	retiredScreenMigrations,
 } from "./retired-migrations";
 import { migrations as toolchainHistoryMigrations } from "../domains/toolchain-history";
@@ -56,12 +58,12 @@ import { migrations as tasksMigrations } from "../domains/tasks";
 import { migrations as timersMigrations } from "../domains/timers";
 import { migrations as toolRuntimeMigrations } from "../domains/tool-runtime";
 import { migrations as ttsDictionaryMigrations } from "../domains/tts-dictionary";
+import { migrations as usageMigrations } from "../domains/usage";
 import { migrations as voiceMigrations } from "../domains/voice-dialogue";
 import { migrations as webResearchMigrations } from "../domains/web-research";
 import { migrations as worldMigrations } from "../domains/world";
 import { migrations as memoryPackageSql } from "eumenes-memory/sqlite";
 import { migrations as worldPackageSql } from "eumenes-world-model/sqlite";
-import { migrations as routerPackageSql } from "eumenes_router/sqlite";
 
 /**
  * The positional order the databases deployed before 2026-10-10 were built in. Row N of the old
@@ -162,21 +164,6 @@ function packageMigrations(
 	});
 }
 
-/**
- * The router package's tables (spec router-package-integration 2026-11-04 §1 #2), after the router's traces and
- * corrections: its `router_feedback` is the same table, which it keeps.
- */
-const routerPackageMigrations: Migration[] = routerPackageSql.map((sql, i) => ({
-	id: `router-package/${String(i + 1).padStart(4, "0")}`,
-	sql,
-	after: [
-		i
-			? `router-package/${String(i).padStart(4, "0")}`
-			: "toolchain-history/0005-router",
-	],
-}));
-
-import { migrations as liveVoiceMigrations } from "../domains/live-voice";
 /** Every migration of the product, in no meaningful order. */
 const catalog: readonly Migration[] = [
 	...pursuitMigrations,
@@ -243,7 +230,7 @@ const catalog: readonly Migration[] = [
 	...dotsMigrations,
 	...retiredResearchRoutesMigrations,
 	...toolchainHistoryMigrations,
-	...routerPackageMigrations,
+	...retiredRouterPackageMigrations,
 	...packageMigrations("world-package", worldPackageSql),
 	...worldMigrations,
 	...timersMigrations,
@@ -279,4 +266,3 @@ function resolve(all: readonly Migration[]): Migration[] {
 
 /** Everything, ordered topologically (for the frozen part: exactly the legacy order). */
 export const migrations: readonly Migration[] = resolve(catalog);
-import { migrations as usageMigrations } from "../domains/usage";

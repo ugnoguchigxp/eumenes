@@ -41,10 +41,13 @@ export function createConversationPrewarm(deps: {
 	let running = false;
 	let closed = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let activeAbort: AbortController | undefined;
 
 	async function prewarm(reason: "shown" | "idle" | "started") {
 		if (running || closed) return;
 		running = true;
+		const abort = new AbortController();
+		activeAbort = abort;
 		try {
 			const prepared = store.read((db) => {
 				// A conversation on a cloud model holds no LARM prompt: nothing is read and nothing is recorded.
@@ -55,7 +58,7 @@ export function createConversationPrewarm(deps: {
 					: null;
 				return prompt && conversationId ? { ...prompt, conversationId } : null;
 			});
-			if (!prepared) return;
+			if (!prepared || closed) return;
 			const requestId = await store.write((db) =>
 				inference.captureMaintenanceControlInTransaction(db, {
 					subject: `background:prewarm:${Date.now()}`,
@@ -63,11 +66,15 @@ export function createConversationPrewarm(deps: {
 					maxOutputTokens: 1,
 				}),
 			);
+			if (closed) return;
 			const started = Date.now();
 			const receipt = await inference.executeControl(
 				requestId,
 				prepared.messages,
-				AbortSignal.timeout(PREWARM_DEADLINE_MS),
+				AbortSignal.any([
+					abort.signal,
+					AbortSignal.timeout(PREWARM_DEADLINE_MS),
+				]),
 				{ instructions: "", outputSchema: { type: "object" } },
 				{
 					sessionRole: "auxiliary",
@@ -97,6 +104,7 @@ export function createConversationPrewarm(deps: {
 						: "failed",
 			});
 		} finally {
+			if (activeAbort === abort) activeAbort = undefined;
 			running = false;
 			schedule();
 		}
@@ -124,6 +132,7 @@ export function createConversationPrewarm(deps: {
 		close() {
 			closed = true;
 			clearTimeout(timer);
+			activeAbort?.abort(new Error("prewarm_closed"));
 			for (const stop of unsubscribe) stop();
 		},
 	};

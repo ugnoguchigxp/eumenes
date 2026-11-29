@@ -64,13 +64,13 @@ streamでは、function名や制御区切りになり得る末尾だけを保留
 
 候補の提示: 依頼かどうかの判断と担当の選択は会話エージェントが行い、新しい依頼の担当は `find_toolchain` で探します（次の段落）。仕事の実行（委任された仕事が担当を探す `find`）と `find_toolchain` の検索は、ツールチェーンの`title: summary`・`useWhen`の各行・`examples`の各文をLARMのembedding（担当の文はpassage、依頼はquery）で埋め込み、担当ごとに一番近い1文の内積で並べ、種類ごとの枠（専用の担当の上位3件と、1位との差が0.05以内のパイプライン・汎用の担当を各2件まで。[担当の検索と選び方の設計](../spec/.todo/toolchain-search-choice-design-2026-10-30.md) §3）で候補にします。
 
-会話主導の担当選択（2026-11-21の合意、[設計](../spec/.archived/conversation-first-toolchain-2026-11-21.md)）: 通常の会話から独立した自動の Router（会話前の判定）は動かしません。会話エージェントが最近の会話と `State` から、雑談か実行依頼かを判断します。依頼なら、作業・対象・範囲・指定担当を読み取り、単独で通じる依頼文を `find_toolchain` に渡します。検索は上の埋め込み検索で、返った候補だけから `delegate` で選びます。担当の質問への回答・既存の仕事への参照は、`assignments` に出た担当から会話モデルが選びます。利用者の発言は4,000文字まで受け付けます。`eumenes_router` パッケージは、保存済み履歴と過去の比較に使う検証資産（`scripts/router-issue-eval.ts` など）としてだけ残っています。
+会話主導の担当選択（2026-11-21の合意、[設計](../spec/.archived/conversation-first-toolchain-2026-11-21.md)）: 通常の会話から独立した自動の Router（会話前の判定）は動かしません。会話エージェントが最近の会話と `State` から、雑談か実行依頼かを判断します。依頼なら、作業・対象・範囲・指定担当を読み取り、単独で通じる依頼文を `find_toolchain` に渡します。検索は上の埋め込み検索（未一致時は FTS5 の trigram 検索）で、返った候補だけから `delegate` で選びます。担当の質問への回答・既存の仕事への参照は、`assignments` に出た担当から会話モデルが選びます。利用者の発言は4,000文字まで受け付けます。独立パッケージ `eumenes_router` は退役済みです。
 
 ホストが提示する実在の担当（`assignments`）・質問・切替待ちだけを、会話エージェントは参照できます。選択した担当は `find_toolchain` の候補提示と既存の権限・Queueを通して、利用者の依頼として確認なしで実行します。複数作業の決定は登録済みPipelineへ元依頼全体を渡し、利用できない場合に先頭の仕事だけを代わりに実行しません。
 
 agendaが返事を担う会話では、返事が `find_toolchain`（検索）と `delegate`（その返事で見つけた担当への依頼）を使えます。依頼は担当（assignment）になり、上と同じ権限・Queueを通って確認なしで始まります。agendaが会話を担当していなければ `agency_unavailable` で断ります（[agency.md](agency.md)の「会話の返事から担当に頼む」、[assignments.md](assignments.md)）。
 
-引数を要する担当は、その担当に限定した欄埋めを会話モデルが行います。担当の質問への回答は `assignment(answer)` で同じ仕事へ渡します。構造化回答の形に合わない文は、必要な形を添えて断り、会話エージェントが答え直します（ホストは形を補いません）。過去の訂正（`router_feedback`）と記録（`router_traces`）は保存済みの履歴として残り、一覧は `GET /api/toolchain-history/router-feedback`、取消は `POST /api/toolchain-history/router-feedback/:id/state` で扱えます。新しい会話はこれらを書き足しません。元発言の忘却で派生記録も削除します。hostの操作・成果物・通知はEumenesの結合と通常会話の受入で確認します。
+引数を要する担当は、その担当に限定した欄埋めを会話モデルが行います。担当の質問への回答は `assignment(answer)` で同じ仕事へ渡します。構造化回答の形に合わない文は、必要な形を添えて断り、会話エージェントが答え直します（ホストは形を補いません）。旧 Router のテーブル（`router_traces` / `router_feedback` 等）は退役マイグレーションで削除済みです。hostの操作・成果物・通知はEumenesの結合と通常会話の受入で確認します。
 
 読む道具: 会話の回の読む道具（`read_memory` 記憶・`read_history` 会話ログ・`read_runs` 最近の回・`read_world` World）は担当ではなく、bundle も持たないが、検索の文を `api/domains/capabilities/contracts/read-tools.ts` に持ち、担当と同じ索引（key `host:<関数名>@<版>`）で専用の担当の枠を取り合う。候補に出ると execution は `read` で、選ぶ呼出しは即答の担当と同じ形（`choice` と `inputs`）で選び、ホストが読んで会話の回が話す。候補に出なくても、会話の回の呼出しに native tools として渡り、1回だけ呼べる（[設計](../spec/.todo/conversation-read-tools-design-2026-10-31.md)）。
 

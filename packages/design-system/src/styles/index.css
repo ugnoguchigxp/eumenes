@@ -7,7 +7,6 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="tokyonight"], [data-theme="tokyonight"] *, [data-theme="fire"], [data-theme="fire"] *, [data-theme="classicterminal"], [data-theme="classicterminal"] *, .ds-theme-dark, .ds-theme-dark *));
 
 @source "../**/*.{js,ts,jsx,tsx}";
-@source "../../.storybook/**/*.{js,ts,jsx,tsx}";
 
 /* Tailwind v4: Register CSS variables as theme tokens */
 @theme {

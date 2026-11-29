@@ -128,11 +128,9 @@ export function ConversationHistory({
 				/>
 				{message.role === "user" &&
 					debugEntries
-						?.filter((entry) =>
-							runList?.some(
-								(run) =>
-									run.id === entry.runId && run.inputMessageId === message.id,
-							),
+						?.filter(
+							(entry) =>
+								runsById.get(entry.runId)?.inputMessageId === message.id,
 						)
 						.map((entry) => (
 							<ErrorBoundary key={entry.id} label="実行診断">
@@ -147,7 +145,7 @@ export function ConversationHistory({
 						))}
 			</>
 		),
-		[client, runList, agentName, debugEntries],
+		[client, runList, runsById, agentName, debugEntries],
 	);
 	const renderHiddenMessage = useCallback(
 		(message: Message) => (

@@ -53,14 +53,13 @@ export function liveVoiceClient(t: Transport) {
 			t.call(`${path(id)}/stream`, { signal }),
 	};
 }
+const liveEventSchema = z.discriminatedUnion("type", [
+	z.object({ type: z.literal("state"), state: liveSnapshotSchema }),
+	z.object({
+		type: z.literal("audio"),
+		sequence: z.number().int().positive(),
+		audio: z.string().max(256000),
+	}),
+]);
 export const parseLiveEvent = (value: unknown): LiveEvent =>
-	z
-		.discriminatedUnion("type", [
-			z.object({ type: z.literal("state"), state: liveSnapshotSchema }),
-			z.object({
-				type: z.literal("audio"),
-				sequence: z.number().int().positive(),
-				audio: z.string().max(256000),
-			}),
-		])
-		.parse(value);
+	liveEventSchema.parse(value);

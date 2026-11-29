@@ -46,7 +46,6 @@ export type {
 } from "./contracts/recall";
 export { touchesSuppressedTerm } from "./service/suppression";
 export {
-	PENDING_LIMIT,
 	type ProfileItem,
 	/** @public */ profileItemFields,
 	keepOrder,
