@@ -29,6 +29,7 @@ export function createScreenPresence(
 	let playing: string | null = null;
 	/** Told when a conversation screen comes to be shown after none was. */
 	const shown = new Set<() => void>();
+	const playbackListeners = new Set<() => void>();
 	function playbackScreen(): string | null {
 		let best: [string, Tab] | undefined;
 		const rank = (tab: Tab) =>
@@ -63,6 +64,7 @@ export function createScreenPresence(
 		if (player !== playing) {
 			playing = player;
 			playbackChanged();
+			for (const listener of playbackListeners) listener();
 		}
 		if (tabs.size) {
 			const deadline = Math.min(
@@ -126,6 +128,12 @@ export function createScreenPresence(
 				shown.delete(listener);
 			};
 		},
+		onPlaybackChanged(listener: () => void) {
+			playbackListeners.add(listener);
+			return () => {
+				playbackListeners.delete(listener);
+			};
+		},
 		close() {
 			closed = true;
 			unsubscribe();
@@ -141,4 +149,5 @@ export const screenOperations = (screen: ScreenPresence) => ({
 	isPlaybackScreen: screen.isPlaybackScreen,
 	screenPresent: screen.present,
 	onScreenShown: screen.onShown,
+	onPlaybackScreenChanged: screen.onPlaybackChanged,
 });

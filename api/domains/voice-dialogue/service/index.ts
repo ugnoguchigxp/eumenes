@@ -8,7 +8,7 @@ import type { Speech } from "./speech-state";
 import { getLogger } from "../../../infrastructure/logger";
 import { toErrorCode } from "../../../infrastructure/error-code";
 const log = getLogger("voice-dialogue");
-import { cancelHeard, recordPlayed } from "./playback";
+import { cancelHeard } from "./playback";
 import { createReplaySpeech, replaySentences } from "./replay-playback";
 import { createSpeechClaims } from "./speech-claims";
 import { connectAnnouncementDelivery } from "./announcement-delivery";
@@ -19,6 +19,7 @@ import type { DialogueService } from "../../dialogue";
 import type { InferencePort, SpeechOverride } from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { activeIds, activeRunIds, get, interrupt, update } from "../repository";
+import { createVoiceTurnOutput } from "./turn-output";
 
 function audibleRun(run: ReturnType<DialogueService["get"]>) {
 	return (
@@ -36,6 +37,8 @@ export function createVoiceDialogue(
 	externalActive: () => boolean = () => false,
 ) {
 	const sessions = new Map<string, number>();
+	const owners = new Map<string, { screenId: string; committed?: string }>();
+	const closing = new AbortController();
 	const controllers = new Map<string, AbortController>();
 
 	const audio = new Map<string, Speech>();
@@ -125,6 +128,7 @@ export function createVoiceDialogue(
 			)
 				continue;
 			sessions.delete(id);
+			owners.delete(id);
 			sessionUsed.delete(id);
 			warming.get(id)?.abort();
 			warming.delete(id);
@@ -171,6 +175,15 @@ export function createVoiceDialogue(
 		larm,
 		sessions,
 		controllers,
+		assertOwner(turn, screenId) {
+			if (owners.get(turn.sessionId)?.screenId !== screenId)
+				throw new Error("not_playback_screen");
+		},
+		confirmed(turn) {
+			const owner = owners.get(turn.sessionId);
+			if (owner && sessions.get(turn.sessionId) === turn.generation)
+				owner.committed = turn.utteranceId;
+		},
 		observeSpeechFailure: dialogue.recordRunFailureInTransaction,
 		respond: createVoiceResponder({
 			store,
@@ -193,6 +206,17 @@ export function createVoiceDialogue(
 		clock,
 		externalActive,
 		claim: speechClaims.claimStream,
+	});
+	const output = createVoiceTurnOutput({
+		store,
+		dialogue,
+		larm,
+		audio,
+		clock,
+		owners,
+		sessions,
+		externalActive,
+		closing: closing.signal,
 	});
 	return {
 		available: () => !externalActive(),
@@ -230,10 +254,13 @@ export function createVoiceDialogue(
 			await store.write((db) => interrupt(db, clock()));
 			for (const runId of runIds) await dialogue.cancel(runId);
 		},
-		start(sessionId: string, generation: number) {
+		start(sessionId: string, generation: number, screenId?: string) {
 			if (externalActive()) throw new Error("live_legacy_voice_disabled");
 			const previous = sessions.get(sessionId) ?? 0;
 			if (generation <= previous) throw new Error("stale_voice_generation");
+			if (previous && owners.get(sessionId)?.screenId !== screenId)
+				throw new Error("not_playback_screen");
+			if (screenId) owners.set(sessionId, { screenId });
 			sessions.set(sessionId, generation);
 			touchSession(sessionId);
 			log.info("voice.session_started", { sessionId, generation });
@@ -263,49 +290,7 @@ export function createVoiceDialogue(
 
 		inputEvents: (id: string, signal: AbortSignal) =>
 			inputEvents(store, id, signal),
-
-		get(id: string) {
-			const turn = store.read((db) => get(db, id));
-			if (!turn) return null;
-			const state = audio.get(id);
-			return {
-				...turn,
-				audioGeneration: state?.generation,
-				audioChunks: [...(state?.chunks.values() ?? [])].map((c) => ({
-					index: c.index,
-					text: c.text,
-					...(c.delivery ? { delivery: c.delivery } : {}),
-				})),
-				audioComplete: state?.finished ?? turn.status === "played",
-				audioSkipped: state?.skipped ?? 0,
-			};
-		},
-		takeAudio(id: string, index = 0) {
-			const turn = store.read((db) => get(db, id));
-			if (
-				!turn ||
-				!["responding", "synthesizing", "ready"].includes(turn.status) ||
-				!turn.runId
-			)
-				return null;
-			const chunk = audio.get(id)?.chunks.get(index);
-			const refs = store.read((db) => ({
-				asr: larm.requestFor?.(db, id, "asr"),
-				llm: larm.requestFor?.(db, turn.runId!, "llm"),
-			}));
-			if (
-				(refs.asr && !larm.validRequest?.(refs.asr)) ||
-				(refs.llm &&
-					!(larm.liveRequest?.(refs.llm) ?? larm.validRequest?.(refs.llm))) ||
-				(chunk?.requestId && !larm.validRequest?.(chunk.requestId))
-			)
-				return null;
-			return chunk?.wav ?? null;
-		},
-		async played(id: string, index = 0, audible = true) {
-			await recordPlayed(store, dialogue, audio, id, index, clock, audible);
-			return this.get(id);
-		},
+		...output,
 		async cancel(id: string) {
 			const cancel = () =>
 				advance(id, "cancelled", { error: "cancel_requested" });
@@ -326,6 +311,7 @@ export function createVoiceDialogue(
 			warming.get(sessionId)?.abort();
 			const ids = store.read((db) => activeIds(db, sessionId, generation));
 			await Promise.all(ids.map((id) => this.cancel(id)));
+			if (!sessions.has(sessionId)) owners.delete(sessionId);
 			log.info("voice.session_stopped", {
 				sessionId,
 				generation,
@@ -333,6 +319,7 @@ export function createVoiceDialogue(
 			});
 		},
 		async close() {
+			closing.abort();
 			runSpeech.close();
 			disconnectAnnouncementDelivery?.();
 			for (const c of controllers.values()) c.abort();
@@ -341,6 +328,7 @@ export function createVoiceDialogue(
 			warming.clear();
 			for (const a of audio.values()) a.wake();
 			sessions.clear();
+			owners.clear();
 			sessionUsed.clear();
 			audio.clear();
 		},

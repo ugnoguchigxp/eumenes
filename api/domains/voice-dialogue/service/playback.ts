@@ -1,6 +1,7 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
 import type { Speech } from "./speech-state";
+import type { VoiceTurn } from "../contracts";
 import { get, update } from "../repository";
 import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
@@ -17,6 +18,7 @@ export async function recordPlayed(
 	index: number,
 	clock: () => string,
 	audible = true,
+	permits: (turn: VoiceTurn, state: Speech) => boolean = () => true,
 ) {
 	log.info("voice.playback_report_received", {
 		utteranceId: id,
@@ -27,6 +29,8 @@ export async function recordPlayed(
 	const recorded = await store.write((db) => {
 		const chunk = state.chunks.get(index);
 		const current = get(db, id);
+		if (current && (!permits(current, state) || audio.get(id) !== state))
+			throw new Error("voice_turn_inactive");
 		if (
 			!chunk ||
 			!current ||

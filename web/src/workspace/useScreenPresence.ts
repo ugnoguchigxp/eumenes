@@ -17,8 +17,10 @@ export function useScreenPresence(
 		"screenPresence" | "playbackScreen" | "subscribeChanges"
 	>,
 	voiceSession = false,
+	boundScreenId?: string,
 ) {
-	const [screenId] = useState(() => crypto.randomUUID());
+	const [generatedId] = useState(() => boundScreenId ?? crypto.randomUUID());
+	const screenId = boundScreenId ?? generatedId;
 	const [playbackScreen, setPlaybackScreen] = useState(false);
 	const session = useRef(voiceSession);
 	const report = useRef<() => void>(() => {});

@@ -1,4 +1,5 @@
 import { watchVoiceInput } from "./voice-input";
+import { watchVoiceResponse } from "./voice-response";
 import {
 	replaySentencesSchema,
 	voiceSessionStatusSchema,
@@ -6,6 +7,8 @@ import {
 	type InputTiming,
 	type ChunkGap,
 	type RunSpeechPlayed,
+	type VoiceResponseOwner,
+	type VoiceAudioOwner,
 } from "../api/domains/voice-dialogue/contracts";
 import type { RunViewing } from "../api/domains/dialogue/contracts";
 import { watchRunSpeech } from "./run-speech";
@@ -49,12 +52,12 @@ export function voiceDialogueClient(transport: Transport) {
 				`/api/voice/runs/${encodeURIComponent(runId)}/speech/${encodeURIComponent(sessionId)}/played`,
 				{ ...json(input), signal },
 			),
-		voiceStart: (sessionId: string, generation: number) =>
+		voiceStart: (sessionId: string, generation: number, screenId?: string) =>
 			callJson(
 				transport,
 				voiceSessionSchema,
 				"/api/voice/sessions",
-				json({ sessionId, generation }),
+				json({ sessionId, generation, screenId }),
 			),
 		voiceStop: (sessionId: string, generation: number) =>
 			callJson(
@@ -102,11 +105,18 @@ export function voiceDialogueClient(transport: Transport) {
 			signal: AbortSignal,
 			receive: Parameters<typeof watchVoiceInput>[3],
 		) => watchVoiceInput(transport, id, signal, receive),
+		watchVoiceResponse: (
+			id: string,
+			owner: VoiceResponseOwner,
+			signal: AbortSignal,
+			receive: Parameters<typeof watchVoiceResponse>[4],
+		) => watchVoiceResponse(transport, id, owner, signal, receive),
 		voiceCommit: async (
 			id: string,
 			revision: number,
 			viewing?: RunViewing,
 			timing?: InputTiming,
+			screenId?: string,
 		) =>
 			callJson(
 				transport,
@@ -114,6 +124,7 @@ export function voiceDialogueClient(transport: Transport) {
 				`/api/voice/turns/${encodeURIComponent(id)}/commit`,
 				json({
 					revision,
+					screenId,
 					...(viewing ? { viewing } : {}),
 					...(timing ? { timing } : {}),
 				}),
@@ -125,12 +136,18 @@ export function voiceDialogueClient(transport: Transport) {
 				`/api/voice/turns/${encodeURIComponent(id)}`,
 				{ signal },
 			),
-		voiceAudio: async (id: string, index?: number, signal?: AbortSignal) =>
+		voiceAudio: async (
+			id: string,
+			index?: number,
+			signal?: AbortSignal,
+			owner?: VoiceAudioOwner,
+		) =>
 			new Uint8Array(
 				await (
 					await transport.call(
 						withQuery(`/api/voice/turns/${encodeURIComponent(id)}/audio`, {
 							index,
+							...owner,
 						}),
 						{ signal },
 					)
@@ -141,12 +158,14 @@ export function voiceDialogueClient(transport: Transport) {
 			index?: number,
 			gap?: Partial<ChunkGap> & { audible?: boolean },
 			signal?: AbortSignal,
+			owner?: VoiceAudioOwner,
 		) =>
 			callJson(
 				transport,
 				voiceTurnSchema,
 				withQuery(`/api/voice/turns/${encodeURIComponent(id)}/played`, {
 					index,
+					...owner,
 				}),
 				{ ...json(gap ?? {}), signal },
 			),

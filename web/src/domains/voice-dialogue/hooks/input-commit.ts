@@ -18,6 +18,7 @@ export function commitIdleInput(
 	controller: AudioController | null,
 	inputs: InputLedger,
 	setError: (error: VoiceIssue) => void,
+	screen?: { id: string; committed: (turn: VoiceTurn) => void },
 ) {
 	const session = machine.get().session;
 	if (
@@ -37,14 +38,18 @@ export function commitIdleInput(
 			value.revision,
 			undefined,
 			inputs.shown(value.utteranceId),
+			...(screen ? ([screen.id] as const) : ([] as const)),
 		)
 		.then((accepted) => {
 			const state = machine.get();
-			if (isCurrent(state, session.token) && !state.session?.inactive)
+			if (isCurrent(state, session.token) && !state.session?.inactive) {
+				screen?.committed(accepted);
 				cache.setQueryData(
 					[queryRoots.voiceDialogue, client.identity, value.utteranceId],
-					accepted,
+					(old: VoiceTurn | undefined) =>
+						old && old.revision > accepted.revision ? old : accepted,
 				);
+			}
 		})
 		.catch((e) => {
 			// A segment that arrived meanwhile continues this input; it is sent with that one.

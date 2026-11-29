@@ -19,6 +19,7 @@ import {
 	chunkPlayedSchema,
 	inputCommitSchema,
 	speechClaimSchema,
+	voiceResponseOwnerSchema,
 } from "../contracts";
 
 const log = getLogger("voice");
@@ -30,7 +31,27 @@ const sessionStatusQuery = z.object({
 		.transform(Number)
 		.pipe(voiceStartSchema.shape.generation),
 });
-const chunkQuery = z.object({ index: queryInt.default(0) });
+const responseOwnerQuery = voiceResponseOwnerSchema.extend({
+	generation: queryInt,
+});
+const chunkQuery = z
+	.object({
+		index: queryInt.default(0),
+		screenId: z.uuid().optional(),
+		sessionId: z.uuid().optional(),
+		generation: queryInt.optional(),
+		audioGeneration: queryInt.optional(),
+	})
+	.transform(({ index, ...fields }, ctx) => {
+		if (Object.values(fields).every((field) => field === undefined))
+			return { index };
+		const owner = voiceResponseOwnerSchema
+			.extend({ audioGeneration: z.number().int().nonnegative() })
+			.safeParse(fields);
+		if (owner.success) return { index, owner: owner.data };
+		ctx.addIssue({ code: "custom", message: "invalid_voice_ids" });
+		return z.NEVER;
+	});
 async function readAudio(body: ReadableStream<Uint8Array> | null) {
 	const wav = await readBounded(body, {
 		limit: MAX_AUDIO_BYTES,
@@ -64,7 +85,11 @@ export function registerVoiceDialogue(
 		const parsed = await parseJsonBody(c, voiceStartSchema);
 		if (!parsed.ok) return parsed.response;
 		return c.json(
-			service.start(parsed.data.sessionId, parsed.data.generation),
+			service.start(
+				parsed.data.sessionId,
+				parsed.data.generation,
+				parsed.data.screenId,
+			),
 			201,
 		);
 	});
@@ -135,6 +160,7 @@ export function registerVoiceDialogue(
 				c.req.param("id"),
 				parsed.data.revision,
 				parsed.data.viewing,
+				parsed.data.screenId,
 			),
 			202,
 		);
@@ -228,6 +254,17 @@ export function registerVoiceDialogue(
 			SSE_HEADERS,
 		),
 	);
+	app.get("/api/voice/turns/:id/response-events", (c) => {
+		const query = parseQuery(c, responseOwnerQuery, {
+			code: "invalid_voice_ids",
+		});
+		if (!query.ok) return query.response;
+		return c.body(
+			service.responseEvents(c.req.param("id"), query.data, c.req.raw.signal),
+			200,
+			SSE_HEADERS,
+		);
+	});
 	app.get("/api/voice/turns/:id", (c) => {
 		const turn = service.get(c.req.param("id"));
 		return turn ? c.json(turn) : c.json({ error: "not_found" }, 404);
@@ -235,7 +272,11 @@ export function registerVoiceDialogue(
 	app.get("/api/voice/turns/:id/audio", (c) => {
 		const query = parseQuery(c, chunkQuery, { code: "invalid_audio_index" });
 		if (!query.ok) return query.response;
-		const wav = service.takeAudio(c.req.param("id"), query.data.index);
+		const wav = service.takeAudio(
+			c.req.param("id"),
+			query.data.index,
+			query.data.owner,
+		);
 		return wav
 			? c.body(new Uint8Array(wav), 200, {
 					"Content-Type": "audio/wav",
@@ -259,6 +300,7 @@ export function registerVoiceDialogue(
 			c.req.param("id"),
 			index,
 			parsed.data.audible,
+			query.data.owner,
 		);
 		return turn ? c.json(turn) : c.json({ error: "not_found" }, 404);
 	});

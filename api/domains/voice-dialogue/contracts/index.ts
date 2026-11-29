@@ -6,6 +6,7 @@ export * from "./run-speech";
 export const voiceStartSchema = z.object({
 	sessionId: z.uuid(),
 	generation: z.number().int().positive(),
+	screenId: z.uuid().optional(),
 });
 export const voiceSessionStatusSchema = z.object({ active: z.boolean() });
 export const sampleInputSchema = z
@@ -64,6 +65,27 @@ export const voiceTurnSchema = z.object({
 	audioSkipped: z.number().int().nonnegative().optional(),
 });
 export type VoiceTurn = z.infer<typeof voiceTurnSchema>;
+
+export const voiceResponseOwnerSchema = z.object({
+	screenId: z.uuid(),
+	sessionId: z.uuid(),
+	generation: z.number().int().positive(),
+});
+export type VoiceResponseOwner = z.infer<typeof voiceResponseOwnerSchema>;
+export type VoiceAudioOwner = VoiceResponseOwner & { audioGeneration: number };
+export const voiceResponseEventSchema = z.discriminatedUnion("type", [
+	z.object({ type: z.literal("revoked") }),
+	z.object({
+		type: z.literal("snapshot"),
+		utteranceId: z.uuid(),
+		generation: z.number().int().positive(),
+		revision: z.number().int().nonnegative(),
+		audioGeneration: z.number().int().nonnegative().optional(),
+		indices: z.array(z.number().int().nonnegative()),
+		terminal: z.boolean(),
+	}),
+]);
+export type VoiceResponseEvent = z.infer<typeof voiceResponseEventSchema>;
 
 export const replaySentencesSchema = z.object({
 	sentences: z.array(z.string()),
@@ -128,6 +150,7 @@ export type ChunkGap = { gapMs: number; fetchLateMs: number };
 export const inputCommitSchema = z
 	.object({
 		revision: z.number().int().nonnegative(),
+		screenId: z.uuid().optional(),
 		/** The saved item on screen when the user spoke; re-checked by the host like a typed message's. */
 		viewing: runViewingSchema.optional(),
 		timing: inputTimingSchema.optional(),

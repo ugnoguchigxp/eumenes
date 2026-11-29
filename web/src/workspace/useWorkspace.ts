@@ -158,25 +158,28 @@ export function useWorkspace({
 	const voiceClient = useMemo<EumenesClient>(
 		() => ({
 			...client,
-			voiceCommit: (id, revision, viewing, timing) =>
+			voiceCommit: (id, revision, viewing, timing, screenId) =>
 				client.voiceCommit(
 					id,
 					revision,
 					viewing ?? viewingNow.current(),
 					timing,
+					screenId,
 				),
 		}),
 		[client],
 	);
 	const [screenOutput] = useState(() => createScreenOutput());
+	const [screenId] = useState(() => crypto.randomUUID());
 	const voice = useVoiceDialogue(
 		voiceClient,
 		store,
 		undefined,
 		settings.data?.voice,
 		screenOutput.noticeQuiet,
+		screenId,
 	);
-	const sound = useScreenSound(client, screenOutput, voice);
+	const sound = useScreenSound(client, screenOutput, voice, screenId);
 	const timerAudio = useNotificationAudio(
 		settings.data?.voice,
 		voice.audio,

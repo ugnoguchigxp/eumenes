@@ -1,5 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
+import type {
+	VoiceAudioOwner,
+	VoiceTurn,
+} from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { ApiError } from "../../../../../client/transport";
 import type { AudioController } from "../../audio";
@@ -68,6 +71,11 @@ export function queueChunks(
 	chunkQueue: ChunkQueue,
 	deps: {
 		client: VoiceDialogueClient;
+		owner?: VoiceAudioOwner;
+		prefetched?: (
+			index: number,
+		) => Promise<{ bytes: Uint8Array; at: number }> | undefined;
+		waitForPlayback?: () => Promise<void> | undefined;
 		cache: QueryClient;
 		controller: () => AudioController | null;
 		volume: () => number | undefined;
@@ -95,29 +103,29 @@ export function queueChunks(
 		deps.markDelivered(key);
 		const identity = chunkTiming(turn.utteranceId, chunk.index);
 		const audio = retryTransport(
-			() => timedVoiceAudio(client, identity, signal),
+			() =>
+				deps.prefetched?.(chunk.index) ??
+				timedVoiceAudio(client, identity, signal, deps.owner).then((bytes) => ({
+					bytes,
+					at: performance.now(),
+				})),
 			signal,
 			playable,
-		)
-			.then((bytes) => ({ bytes, at: performance.now() }))
-			.catch(async (error: unknown) => {
+		).catch(async (error: unknown) => {
+			if (error instanceof ApiError && error.message === "audio_unavailable") {
+				if (!playable()) return null;
+				// The old URL can expire before the change notification reaches the screen.
+				const current = await client
+					.voiceTurn(turn.utteranceId, signal)
+					.catch(() => null);
 				if (
-					error instanceof ApiError &&
-					error.message === "audio_unavailable"
-				) {
-					if (!playable()) return null;
-					// The old URL can expire before the change notification reaches the screen.
-					const current = await client
-						.voiceTurn(turn.utteranceId, signal)
-						.catch(() => null);
-					if (
-						current &&
-						(current.audioGeneration ?? 0) !== (turn.audioGeneration ?? 0)
-					)
-						return null;
-				}
-				throw error;
-			});
+					current &&
+					(current.audioGeneration ?? 0) !== (turn.audioGeneration ?? 0)
+				)
+					return null;
+			}
+			throw error;
+		});
 		// Awaited in turn below; a failure before then must not surface as unhandled.
 		audio.catch(() => {});
 		const scheduled = chunkQueue.tail
@@ -149,6 +157,7 @@ export function queueChunks(
 									chunk.index,
 									audible ? gap : { ...gap, audible: false },
 									signal,
+									...(deps.owner ? ([deps.owner] as const) : ([] as const)),
 								),
 							),
 						signal,
@@ -164,7 +173,15 @@ export function queueChunks(
 								],
 							});
 						})
-						.catch(fail);
+						.catch((error) => {
+							if (
+								deps.owner &&
+								error instanceof ApiError &&
+								error.message === "voice_turn_inactive"
+							)
+								return;
+							fail(error);
+						});
 				};
 				let skipped = false;
 				await deps.controller()?.play(bytes, ended, {
@@ -172,6 +189,7 @@ export function queueChunks(
 					waitForPrevious: true,
 					timing: identity,
 					volume,
+					beforePlayback: deps.waitForPlayback,
 					shouldPlay: playable,
 					onInterrupted: () => {
 						skipped = true;
