@@ -44,3 +44,30 @@ test("opted-in editors keep their DOM on tab switches and can protect a close", 
 	fireEvent.click(screen.getByRole("button", { name: "編集を閉じる" }));
 	expect(onClose).toHaveBeenCalledWith("editor");
 });
+
+test("Markdown opens a resource inside the workspace and leaves external links alone", () => {
+	vi.stubGlobal("matchMedia", () => ({ matches: false }));
+	const openResource = vi.fn();
+	render(
+		<ArtifactPanel
+			tabs={[
+				{
+					id: "report",
+					kind: "markdown",
+					title: "レポート",
+					content:
+						"[**成果物**](eumenes://image/i1) と [出典](https://example.com)",
+				},
+			]}
+			activeTabId="report"
+			onSelect={() => {}}
+			onClose={() => {}}
+			onOpenResource={openResource}
+		/>,
+	);
+	expect(fireEvent.click(screen.getByText("成果物"))).toBe(false);
+	expect(
+		fireEvent.click(screen.getByRole("link", { name: "出典(example.com)" })),
+	).toBe(true);
+	expect(openResource).toHaveBeenCalledExactlyOnceWith("eumenes://image/i1");
+});

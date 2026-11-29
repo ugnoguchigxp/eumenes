@@ -134,6 +134,7 @@ export function MarkdownWorkspaceView({
 		<>
 			<MarkdownWorkspace
 				{...r}
+				onOpenResource={runtime.openResource}
 				recovery={recovery}
 				pending={action.pending}
 				message={

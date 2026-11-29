@@ -48,6 +48,7 @@ export type MarkdownLibraryEntry = {
 };
 export type MarkdownWorkspaceProps = {
 	preview?: { title: string; markdown: string; checkId?: string };
+	onOpenResource?(uri: string): void;
 	files?: import("./library-types").LibraryFiles;
 	knownFolders?: import("./library-types").LibraryItem[];
 	filesLoading?: boolean;

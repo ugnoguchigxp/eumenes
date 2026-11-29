@@ -25,6 +25,7 @@ import { useCacheAutosave } from "./use-cache-autosave";
 import {
 	createMarkdownEditor,
 	importMarkdown,
+	MarkdownResourceLinkContext,
 	serializeMarkdown,
 } from "./editor";
 import { MarkdownToolbar } from "./toolbar";
@@ -37,14 +38,18 @@ import "./markdown-workspace.css";
 const signature = (title: string, document: unknown) =>
 	JSON.stringify({ title, document });
 export function MarkdownWorkspace(props: MarkdownWorkspaceProps) {
-	return props.preview ? (
-		<ReadOnlyDocument
-			{...props.preview}
-			onCheck={props.onCheck}
-			pending={props.pending}
-		/>
-	) : (
-		<EditableWorkspace {...props} />
+	return (
+		<MarkdownResourceLinkContext.Provider value={props.onOpenResource}>
+			{props.preview ? (
+				<ReadOnlyDocument
+					{...props.preview}
+					onCheck={props.onCheck}
+					pending={props.pending}
+				/>
+			) : (
+				<EditableWorkspace {...props} />
+			)}
+		</MarkdownResourceLinkContext.Provider>
 	);
 }
 

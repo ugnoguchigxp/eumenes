@@ -51,6 +51,7 @@ export type ToolchainArtifactHostProps = {
 	onTargetChange?: (ref: string | undefined) => void;
 	/** Opens the registered artifact with this id (a navigate binding); false when unknown. */
 	onNavigate?: (artifactId: string) => Promise<boolean> | boolean;
+	onOpenResource?: (uri: string) => void;
 	conversationId?: string;
 	/**
 	 * Loads the domain screen for this artifact. Absent when `adapters.get` already
@@ -179,6 +180,7 @@ function AdapterScreen({
 	visible = true,
 	onTargetChange,
 	onNavigate,
+	onOpenResource,
 	conversationId = "main",
 }: ToolchainArtifactHostProps & {
 	adapter: WebArtifactAdapter;
@@ -363,6 +365,7 @@ function AdapterScreen({
 			fetchMedia: (path: string) => client.toolchainMedia(path),
 			deleteLibraryImage: deleteImage,
 			hostViews,
+			openResource: onOpenResource,
 			...(state.uploadFile ? { uploadFile: state.uploadFile } : {}),
 			...(state.openTerminal ? { openTerminal: state.openTerminal } : {}),
 		}),
@@ -375,6 +378,7 @@ function AdapterScreen({
 			client,
 			deleteImage,
 			hostViews,
+			onOpenResource,
 			state.uploadFile,
 			state.openTerminal,
 			state.refresh,

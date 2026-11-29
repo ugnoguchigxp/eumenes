@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import {
 	createPlateEditor,
 	PlateElement,
@@ -43,7 +44,12 @@ const safeUrl = (value: unknown) =>
 	typeof value === "string" && /^(https?:|mailto:)/i.test(value)
 		? value
 		: undefined;
+export const MarkdownResourceLinkContext = createContext<
+	((uri: string) => void) | undefined
+>(undefined);
+
 function Element(props: PlateElementProps) {
+	const openResource = useContext(MarkdownResourceLinkContext);
 	const { element, children, editor } = props;
 	const type = element.type;
 	const attributes = {
@@ -56,30 +62,42 @@ function Element(props: PlateElementProps) {
 	};
 	if (type === "a") {
 		const href = safeUrl(element.url);
+		const resource =
+			openResource &&
+			typeof element.url === "string" &&
+			/^eumenes:\/\//i.test(element.url)
+				? element.url
+				: undefined;
 		return (
 			<PlateElement {...props} attributes={attributes} as="span">
 				<a
 					href={href}
-					tabIndex={href ? 0 : undefined}
+					role={resource ? "link" : undefined}
+					tabIndex={href || resource ? 0 : undefined}
 					target="_blank"
 					rel="noopener noreferrer"
 					onClick={(event) => {
 						const link = event.currentTarget;
-						if (!href || !link.isContentEditable || event.defaultPrevented)
+						if (
+							event.defaultPrevented ||
+							(!resource && (!href || !link.isContentEditable))
+						)
 							return;
 						// Chromium suppresses native link navigation inside editable content.
 						event.preventDefault();
 						if (
 							event.detail === 0 ||
+							!link.isContentEditable ||
 							link.ownerDocument.getSelection()?.isCollapsed !== false
-						)
-							window.open(link.href, "_blank", "noopener,noreferrer");
+						) {
+							if (resource) openResource?.(resource);
+							else window.open(link.href, "_blank", "noopener,noreferrer");
+						}
 					}}
 					onKeyDown={(event) => {
 						const link = event.currentTarget;
 						if (
-							href &&
-							link.isContentEditable &&
+							(resource || (href && link.isContentEditable)) &&
 							link.ownerDocument.activeElement === link &&
 							event.key === "Enter"
 						) {
