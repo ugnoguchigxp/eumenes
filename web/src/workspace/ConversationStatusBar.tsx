@@ -36,21 +36,23 @@ export function ConversationStatusBar({
 	const model = useConversationModel(client);
 	const speechModels = useSpeechModels(client);
 	const background = useBackground(client);
+	const { addressee } = state.specialist;
+	const hold =
+		addressee.kind === "normal" && addressee.suspended
+			? `（${addressee.suspended}は一時保留）`
+			: "";
+	const healthState = describeConnectionState(connectionState);
 	return (
 		<>
 			<div className="conversation-status" aria-label="接続状態とモデル">
 				<span
 					className="conversation-addressee"
-					data-kind={state.specialist.addressee.kind}
+					data-kind={addressee.kind}
+					title={`宛先 ${addressee.label}${hold}`}
 				>
 					<span className="conversation-addressee-label">宛先</span>
-					<strong>{state.specialist.addressee.label}</strong>
-					{state.specialist.addressee.kind === "normal" &&
-						state.specialist.addressee.suspended && (
-							<span className="conversation-addressee-hold">
-								（{state.specialist.addressee.suspended}は一時保留）
-							</span>
-						)}
+					<strong>{addressee.label}</strong>
+					{hold && <span className="conversation-addressee-hold">{hold}</span>}
 				</span>
 				<ConversationModelSelect
 					model={model}
@@ -87,12 +89,12 @@ export function ConversationStatusBar({
 				<span
 					className="connection-health"
 					data-state={connectionState}
-					aria-label={`LARMの接続状態: ${describeConnectionState(connectionState)}`}
+					aria-label={`LARMの接続状態: ${healthState}`}
+					title={`LARM ${healthState}`}
 				>
 					<i className="health-dot" aria-hidden="true" />
-					<span>LARM</span>
-					<span className="health-state">
-						{describeConnectionState(connectionState)}
+					<span className="connection-health-label">
+						LARM <span className="health-state">{healthState}</span>
 					</span>
 				</span>
 			</div>

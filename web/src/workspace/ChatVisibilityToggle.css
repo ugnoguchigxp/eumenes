@@ -29,10 +29,7 @@
 	background: color-mix(in srgb, var(--primary) 16%, var(--card));
 }
 .app-shell[data-context-available] .conversation-status {
-	max-width: calc(
-		100% - 208px - env(safe-area-inset-left, 0px) -
-			env(safe-area-inset-right, 0px)
-	);
+	--conversation-status-clearance: 208px;
 }
 /* A warning inside the hidden chat (connection failures and the like) marks the button. */
 .app-shell:has(.chat-panel[data-chat-hidden] [role="alert"])
