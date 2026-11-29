@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Settings } from "../../../../../api/domains/settings/contracts";
 import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
@@ -33,6 +33,128 @@ export type VoiceIssue =
 			/** Present on playback failures. Null means this screen did not confirm a completed clause. */
 			playbackPosition?: string | null;
 	  };
+function deriveVoiceStatus(
+	active: boolean,
+	capturing: boolean,
+	recognizing: boolean,
+	currentInput: VoiceTurn | undefined,
+	turn: VoiceTurn | undefined,
+) {
+	if (active && capturing) return "capturing" as const;
+	if (recognizing) return "recognizing" as const;
+	if (currentInput?.status === "input_ready") return "ready" as const;
+	if (turn?.runId || turn?.status === "responding") return "sent" as const;
+	return "idle" as const;
+}
+
+function formatVoiceError(
+	notice: string | null,
+	failure: { cause: unknown; summary?: string } | null,
+): string | null {
+	if (notice) return notice;
+	if (!failure) return null;
+	return "summary" in failure && failure.summary
+		? failure.summary
+		: describeError(failure.cause);
+}
+
+function useStableVoiceActions(deps: {
+	client: VoiceDialogueClient;
+	machine: ReturnType<typeof createVoiceMachine>;
+	controller: { current: AudioController | null };
+	cancelPlayback: () => void;
+	inputSession: ReturnType<typeof createInputSession>;
+	upload: { current: { token: number; tail: Promise<void> } | null };
+	setRecognitionId: (id: string | null) => void;
+	setInputVersion: (update: (v: number) => number) => void;
+	setError: (issue: VoiceIssue | null) => void;
+	start: () => Promise<void>;
+	stop: () => Promise<void>;
+	pause: () => void | Promise<void>;
+	active: boolean;
+	recognitionId: string | null;
+}) {
+	const {
+		client,
+		machine,
+		controller,
+		cancelPlayback,
+		inputSession,
+		upload,
+		setRecognitionId,
+		setInputVersion,
+		setError,
+		start,
+		stop,
+		pause,
+		active,
+		recognitionId,
+	} = deps;
+	const draftCleanup = useRef<Promise<void> | null>(null);
+	const actionsRef = useRef({ start, stop, pause, active, recognitionId });
+	useEffect(() => {
+		actionsRef.current = { start, stop, pause, active, recognitionId };
+	});
+	const startStable = useCallback(() => actionsRef.current.start(), []);
+	const stopStable = useCallback(() => actionsRef.current.stop(), []);
+	const pauseStable = useCallback(() => actionsRef.current.pause(), []);
+	const audioStable = useCallback(() => controller.current, [controller]);
+	const interruptStable = useCallback(() => {
+		controller.current?.stopPlayback();
+		cancelPlayback();
+		const id = machine.get().current;
+		if (!id) return;
+		machine.dispatch({ type: "turn_released" });
+		void client.voiceCancel(id).catch(() => {});
+	}, [cancelPlayback, machine, client, controller]);
+	const takeInputOwnershipStable = useCallback(() => {
+		const { active: isActive, recognitionId: recId } = actionsRef.current;
+		if (!isActive && !recId) return;
+		actionsRef.current.pause();
+		const id = inputSession.submittedId();
+		inputSession.hold("edited");
+		setRecognitionId(null);
+		setInputVersion((v) => v + 1);
+		const cleanup = (upload.current?.tail ?? Promise.resolve())
+			.then(async () => {
+				if (!id) return;
+				const value = await client.voiceTurn(id);
+				if (!value.runId) await client.voiceCancel(id);
+			})
+			.catch((cause) => setError({ cause }))
+			.finally(() => {
+				if (draftCleanup.current === cleanup) draftCleanup.current = null;
+			});
+		draftCleanup.current = cleanup;
+	}, [
+		client,
+		inputSession,
+		upload,
+		setRecognitionId,
+		setInputVersion,
+		setError,
+	]);
+	return useMemo(
+		() => ({
+			start: startStable,
+			stop: stopStable,
+			pause: pauseStable,
+			audio: audioStable,
+			interrupt: interruptStable,
+			takeInputOwnership: takeInputOwnershipStable,
+			waitForDraftCleanup: () => draftCleanup.current,
+		}),
+		[
+			startStable,
+			stopStable,
+			pauseStable,
+			audioStable,
+			interruptStable,
+			takeInputOwnershipStable,
+		],
+	);
+}
+
 /** `noticeQuiet` holds a reply chunk while a notice sounds on the screen (spec tts-single-lane §4.4). */
 export function useVoiceDialogue(
 	client: VoiceDialogueClient,
@@ -43,10 +165,12 @@ export function useVoiceDialogue(
 ) {
 	const cache = useQueryClient();
 	const options = useRef(settings);
-	options.current = settings;
+	useEffect(() => {
+		options.current = settings;
+	});
 	const controller = useRef<AudioController | null>(null);
 	const inputEnabled = useRef(false);
-	const draftCleanup = useRef<Promise<void> | null>(null);
+	const waitCleanup = useRef<() => Promise<void> | null>(() => null);
 	const replacement = useRef<{ id: string; previous: string | null } | null>(
 		null,
 	);
@@ -146,9 +270,10 @@ export function useVoiceDialogue(
 		inputSession,
 	]);
 	async function start() {
-		if (draftCleanup.current) {
+		const pendingCleanup = waitCleanup.current();
+		if (pendingCleanup) {
 			const token = machine.get().session?.token;
-			await draftCleanup.current;
+			await pendingCleanup;
 			if (machine.get().session?.token !== token) return;
 		}
 		if (machine.get().phase === "active" && machine.get().session?.failed) {
@@ -258,7 +383,7 @@ export function useVoiceDialogue(
 					// Without barge-in nothing may interrupt a reply, so it must not be heard either.
 					halfDuplex: () => options.current?.bargeIn === false,
 					onLost: (reason) => {
-						if (!inputLive()) return;
+						if (reason === "audio_output_lost" ? !live() : !inputLive()) return;
 						void pause();
 						setError({ cause: reason });
 					},
@@ -367,81 +492,77 @@ export function useVoiceDialogue(
 		inputSession.isRecognizing() &&
 		!!recognitionId &&
 		(!currentInput || currentInput.status === "recognizing");
-	const failure =
-		issue && "cause" in issue
-			? issue
-			: !issue && turn.isError
-				? {
-						cause: turn.error,
-						turn: turn.data,
-						summary:
-							"音声処理の結果を取得できません。接続を再確認してください。",
-					}
-				: null;
+	const failure = useMemo(
+		() =>
+			issue && "cause" in issue
+				? issue
+				: !issue && turn.isError
+					? {
+							cause: turn.error,
+							turn: turn.data,
+							summary:
+								"音声処理の結果を取得できません。接続を再確認してください。",
+						}
+					: null,
+		[issue, turn.isError, turn.error, turn.data],
+	);
 	const notice = issue && "notice" in issue ? issue.notice : null;
-	return {
-		ownsSpeech: machine.ownsSpeech,
+	const actions = useStableVoiceActions({
+		client,
+		machine,
+		controller,
+		cancelPlayback,
+		inputSession,
+		upload,
+		setRecognitionId,
+		setInputVersion,
+		setError,
 		start,
 		stop,
 		pause,
-		/** The running session's controller; replay shares its gate and playback epoch. */
-		audio: () => controller.current,
-		/** Cuts off the reply being spoken (as barge-in does) so another playback can start. */
-		interrupt: () => {
-			controller.current?.stopPlayback();
-			cancelPlayback();
-			const id = machine.get().current;
-			if (!id) return;
-			machine.dispatch({ type: "turn_released" });
-			void client.voiceCancel(id).catch(() => {});
-		},
-		subtitle: subtitle?.text ?? null,
-		turn: turn.data,
-		inputHold: inputSession.reason(),
-		inputStatus:
-			active && inputSession.isCapturing()
-				? ("capturing" as const)
-				: recognizing
-					? ("recognizing" as const)
-					: currentInput?.status === "input_ready"
-						? ("ready" as const)
-						: turn.data?.runId || turn.data?.status === "responding"
-							? ("sent" as const)
-							: ("idle" as const),
-		takeInputOwnership: () => {
-			if (!active && !recognitionId) return;
-			pause();
-			// pause may submit a last segment or discard a recording that is too short.
-			const id = inputSession.submittedId();
-			inputSession.hold("edited");
-			setRecognitionId(null);
-			setInputVersion((v) => v + 1);
-			// Wait for an upload already accepted locally, then retire only the unsent input.
-			// A reply being spoken keeps its output controller and authority.
-			const cleanup = (upload.current?.tail ?? Promise.resolve())
-				.then(async () => {
-					if (!id) return;
-					const value = await client.voiceTurn(id);
-					if (!value.runId) await client.voiceCancel(id);
-				})
-				.catch((cause) => setError({ cause }))
-				.finally(() => {
-					if (draftCleanup.current === cleanup) draftCleanup.current = null;
-				});
-			draftCleanup.current = cleanup;
-		},
-		recognitionId,
-		transcription,
-		failure,
-		notice,
-		error:
-			notice ??
-			(failure
-				? "summary" in failure
-					? failure.summary
-					: describeError(failure.cause)
-				: null),
 		active,
-		avatarCue,
-	};
+		recognitionId,
+	});
+	useEffect(() => {
+		waitCleanup.current = actions.waitForDraftCleanup;
+	}, [actions]);
+	const inputHold = inputSession.reason();
+	const inputStatus = deriveVoiceStatus(
+		active,
+		inputSession.isCapturing(),
+		recognizing,
+		currentInput,
+		turn.data,
+	);
+	return useMemo(
+		() => ({
+			ownsSpeech: machine.ownsSpeech,
+			...actions,
+			subtitle: subtitle?.text ?? null,
+			turn: turn.data,
+			inputHold,
+			inputStatus,
+			recognitionId,
+			transcription,
+			failure,
+			notice,
+			error: formatVoiceError(notice, failure),
+			active,
+			avatarCue,
+		}),
+		[
+			machine.ownsSpeech,
+			actions,
+			subtitle,
+			turn.data,
+			inputHold,
+			inputStatus,
+			recognitionId,
+			transcription,
+			failure,
+			notice,
+			active,
+			avatarCue,
+		],
+	);
 }

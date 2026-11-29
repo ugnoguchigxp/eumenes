@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import {
 	createScreenOutput,
@@ -31,6 +31,28 @@ export type ReplayDeps = {
 	createOutput?: (outputDevice: string) => OutputController;
 };
 
+function clampedVolume(volume: number | undefined) {
+	return Math.min(1, Math.max(0, volume ?? 1));
+}
+
+function replayAvatarCue(
+	key: string,
+	volume: number,
+	gestureKey: string,
+	motion: AvatarCue["motion"],
+	emotion?: AvatarCue["emotion"],
+): AvatarCue | null {
+	return volume > 0 || emotion
+		? {
+				key,
+				motion,
+				...(emotion ? { emotion } : {}),
+				gestureKey,
+				speaking: volume > 0,
+			}
+		: null;
+}
+
 /**
  * Reads a finished answer aloud again, clause by clause, outside any voice turn. A reading holds the
  * screen output's speech lane, so a notice waits for it; each clause waits for a sounding notice.
@@ -52,17 +74,20 @@ export function useReplay(
 	useEffect(() => {
 		latest.current = { settings, deps };
 	});
-	const stop = useCallback(() => {
-		const current = run.current;
-		run.current = null;
-		if (current) current.abort.abort();
-		const cut = sounding.current;
-		sounding.current = null;
-		cut?.stopPlayback();
+	const resetUi = useCallback(() => {
 		setPlayingId(null);
 		setSubtitle(null);
 		setAvatarCue(null);
 	}, []);
+	const stop = useCallback(() => {
+		const current = run.current;
+		run.current = null;
+		current?.abort.abort();
+		const cut = sounding.current;
+		sounding.current = null;
+		cut?.stopPlayback();
+		resetUi();
+	}, [resetUi]);
 	const stopAutomatic = useCallback(() => {
 		if (run.current?.automatic) stop();
 	}, [stop]);
@@ -139,10 +164,7 @@ export function useReplay(
 					next?.catch(() => {});
 					if (!speech) continue;
 					const key = `replay:${playbackKey}:${i}`;
-					const volume = Math.min(
-						1,
-						Math.max(0, latest.current.settings.outputVolume ?? 1),
-					);
+					const volume = clampedVolume(latest.current.settings.outputVolume);
 					let cut = false;
 					// A notice that is sounding finishes before the clause (spec tts-single-lane §4.4).
 					await output.noticeQuiet(signal);
@@ -160,15 +182,15 @@ export function useReplay(
 								spoken = true;
 								sounding.current = target;
 								setSubtitle(sentences[i] ?? null);
-								if (volume > 0 || speech.emotion)
-									setAvatarCue({
+								setAvatarCue(
+									replayAvatarCue(
 										key,
-										motion: speech.motion,
-										...(speech.emotion ? { emotion: speech.emotion } : {}),
-										gestureKey: mine.automatic ? `message:${id}` : playbackKey,
-										speaking: volume > 0,
-									});
-								else setAvatarCue(null);
+										volume,
+										mine.automatic ? `message:${id}` : playbackKey,
+										speech.motion,
+										speech.emotion,
+									),
+								);
 							},
 						},
 						() => {
@@ -197,13 +219,11 @@ export function useReplay(
 				mine.abort.abort();
 				if (run.current === mine) {
 					run.current = null;
-					setPlayingId(null);
-					setSubtitle(null);
-					setAvatarCue(null);
+					resetUi();
 				}
 			}
 		},
-		[client, stop, prepare, ownOutput],
+		[client, stop, prepare, ownOutput, resetUi],
 	);
 	const prepareStream = useCallback(
 		(runId: string, screenId: string) =>
@@ -234,10 +254,7 @@ export function useReplay(
 					const current = () => valid() && !signal.aborted;
 					await output.noticeQuiet(mine.abort.signal);
 					if (!current()) continue;
-					const volume = Math.min(
-						1,
-						Math.max(0, latest.current.settings.outputVolume ?? 1),
-					);
+					const volume = clampedVolume(latest.current.settings.outputVolume);
 					const key = `stream:${source.runId}:${chunk.index}`;
 					const played = await playClause(
 						target,
@@ -253,15 +270,15 @@ export function useReplay(
 								gap?.abort();
 								sounding.current = target;
 								setSubtitle(chunk.text);
-								if (volume > 0 || chunk.emotion)
-									setAvatarCue({
+								setAvatarCue(
+									replayAvatarCue(
 										key,
-										motion: chunk.motion,
-										...(chunk.emotion ? { emotion: chunk.emotion } : {}),
-										gestureKey: `run:${source.runId}`,
-										speaking: volume > 0,
-									});
-								else setAvatarCue(null);
+										volume,
+										`run:${source.runId}`,
+										chunk.motion,
+										chunk.emotion,
+									),
+								);
 							},
 						},
 						() => {
@@ -306,25 +323,37 @@ export function useReplay(
 				mine.abort.signal.removeEventListener("abort", source.stop);
 				if (run.current === mine) {
 					run.current = null;
-					setPlayingId(null);
-					setSubtitle(null);
-					setAvatarCue(null);
+					resetUi();
 				}
 			}
 		},
-		[stop, prepare, ownOutput],
+		[stop, prepare, ownOutput, resetUi],
 	);
 
-	return {
-		playingId,
-		error,
-		subtitle,
-		avatarCue,
-		play,
-		prepareStream,
-		playStream,
-		stop,
-		stopAutomatic,
-		prepare,
-	};
+	return useMemo(
+		() => ({
+			playingId,
+			error,
+			subtitle,
+			avatarCue,
+			play,
+			prepareStream,
+			playStream,
+			stop,
+			stopAutomatic,
+			prepare,
+		}),
+		[
+			playingId,
+			error,
+			subtitle,
+			avatarCue,
+			play,
+			prepareStream,
+			playStream,
+			stop,
+			stopAutomatic,
+			prepare,
+		],
+	);
 }

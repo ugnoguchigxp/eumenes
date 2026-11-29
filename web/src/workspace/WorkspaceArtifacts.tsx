@@ -5,23 +5,31 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ArtifactPanel } from "../components/domains/artifact/ArtifactPanel";
 import { MusicArtifact } from "../components/domains/music/MusicArtifact";
 import { ToolchainArtifactHost } from "../domains/toolchain-artifacts/ToolchainArtifactHost";
-import { useToolchainArtifacts } from "../domains/toolchain-artifacts";
 import {
 	prepareToolchainAdapter,
 	toolchainWebAdapters,
 } from "./toolchain-adapters";
 
+function openUIViewOf(definition: string): unknown {
+	try {
+		return (JSON.parse(definition) as { view?: unknown }).view;
+	} catch {
+		return undefined;
+	}
+}
+
 export default function WorkspaceArtifacts({
 	client,
 	artifacts,
+	openById,
 	onCloseTab,
 }: {
 	client: EumenesClient;
 	artifacts: ReturnType<typeof useArtifactWorkspace>;
+	openById: (artifactId: string) => Promise<boolean>;
 	/** Closing a tab goes through the specialist session: unsaved work asks first. */
 	onCloseTab: (tabId: string) => void;
 }) {
-	const { openById } = useToolchainArtifacts(client, artifacts.open);
 	return artifacts.tabs.length > 0 ? (
 		<ErrorBoundary label="artifact">
 			<ArtifactPanel
@@ -30,22 +38,24 @@ export default function WorkspaceArtifacts({
 				onSelect={artifacts.select}
 				onClose={onCloseTab}
 				renderToolchain={(tab, visible) => (
-					<ToolchainArtifactHost
-						client={client}
-						adapters={toolchainWebAdapters}
-						artifactRevisionId={tab.artifactRevisionId}
-						artifactId={tab.id}
-						variantId={tab.variantId}
-						targetRef={tab.targetRef}
-						visible={visible}
-						onTargetChange={(ref) => artifacts.setTarget(tab.id, ref)}
-						onNavigate={openById}
-						prepareAdapter={prepareToolchainAdapter}
-					/>
+					<ErrorBoundary key={tab.id} label="artifact-tab">
+						<ToolchainArtifactHost
+							client={client}
+							adapters={toolchainWebAdapters}
+							artifactRevisionId={tab.artifactRevisionId}
+							artifactId={tab.id}
+							variantId={tab.variantId}
+							targetRef={tab.targetRef}
+							visible={visible}
+							onTargetChange={(ref) => artifacts.setTarget(tab.id, ref)}
+							onNavigate={openById}
+							prepareAdapter={prepareToolchainAdapter}
+						/>
+					</ErrorBoundary>
 				)}
 				renderOpenUI={(definition) => (
-					<>
-						{JSON.parse(definition).view === "drawing-workspace" ? (
+					<ErrorBoundary label="artifact-tab">
+						{openUIViewOf(definition) === "drawing-workspace" ? (
 							<DrawingArtifact client={client} definition={definition} />
 						) : (
 							<MusicArtifact
@@ -54,7 +64,7 @@ export default function WorkspaceArtifacts({
 								definition={definition}
 							/>
 						)}
-					</>
+					</ErrorBoundary>
 				)}
 			/>
 		</ErrorBoundary>

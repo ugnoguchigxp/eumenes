@@ -970,3 +970,31 @@ test("research/history metadata migrations append after the frozen legacy order 
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("retired router-package migration keeps its deployed checksum and drops router tables on upgrade", async () => {
+	const dir = tmp("eumenes-router-retire-upgrade-");
+	const path = join(dir, "db");
+	try {
+		const before = migrations.filter(
+			(m) => m.id !== "router-package/0002-retired-drop",
+		);
+		const sql = before.find((m) => m.id === "router-package/0001")!.sql;
+		expect(sha256(sql)).toBe(
+			"64548da9bb2e30270b62a13b6c7517d023f9dd49fb92ecf8d615e7e57cc38d59",
+		);
+		const pre = openStore(path, before);
+		await pre.write((db) =>
+			db.exec(
+				"INSERT INTO router_traces(run_id,conversation_id,message_id,message_ids_json,query_text,set_json,trace_json,created_at,expires_at) VALUES('r1','main','m1','[]','q','[]','{}',1,2)",
+			),
+		);
+		await pre.close();
+		const upgraded = openStore(path, migrations);
+		const q =
+			"SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'router_%'";
+		expect(upgraded.read((db) => db.query(q).all())).toEqual([]);
+		await upgraded.close();
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

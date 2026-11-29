@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createClient } from "../../client";
 import { createAudioStore } from "./domains/audio";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Workspace } from "./workspace/Workspace";
 import { ServerReady } from "./workspace/ServerReady";
 import { drawingLocation } from "./domains/excalidraw/location";
@@ -34,24 +35,28 @@ export function App() {
 	return (
 		<QueryClientProvider client={queryClient}>
 			{drawing ? (
-				<Suspense fallback={<output>編集画面を読み込み中です。</output>}>
-					<DrawingEditor
-						key={hash}
-						client={client}
-						location={drawing}
-						embedded={
-							window.location.pathname === "/excalidraw" &&
-							new URLSearchParams(window.location.search).get("embedded") ===
-								"1"
-						}
-					/>
-				</Suspense>
+				<ErrorBoundary label="編集画面">
+					<Suspense fallback={<output>編集画面を読み込み中です。</output>}>
+						<DrawingEditor
+							key={hash}
+							client={client}
+							location={drawing}
+							embedded={
+								window.location.pathname === "/excalidraw" &&
+								new URLSearchParams(window.location.search).get("embedded") ===
+									"1"
+							}
+						/>
+					</Suspense>
+				</ErrorBoundary>
 			) : (
 				<ServerReady client={client}>
 					{hash === "#works" || worksTarget ? (
-						<Suspense fallback={<output>Worksを読み込み中です。</output>}>
-							<Works client={client} target={worksTarget} />
-						</Suspense>
+						<ErrorBoundary label="Works">
+							<Suspense fallback={<output>Worksを読み込み中です。</output>}>
+								<Works client={client} target={worksTarget} />
+							</Suspense>
+						</ErrorBoundary>
 					) : (
 						<Workspace client={client} store={store} />
 					)}

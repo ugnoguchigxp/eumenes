@@ -166,12 +166,16 @@ export function queueChunks(
 						})
 						.catch(fail);
 				};
+				let skipped = false;
 				await deps.controller()?.play(bytes, ended, {
 					assistantSpeech: true,
 					waitForPrevious: true,
 					timing: identity,
 					volume,
 					shouldPlay: playable,
+					onInterrupted: () => {
+						skipped = true;
+					},
 					onStarted: () => {
 						const previous = chunkQueue.lastEndedAt;
 						if (previous !== undefined)
@@ -191,7 +195,8 @@ export function queueChunks(
 						else deps.setAvatarCue(() => null);
 					},
 				});
-				if (playable() && text) deps.setSubtitle(() => ({ key, text }));
+				if (!skipped && playable() && text)
+					deps.setSubtitle(() => ({ key, text }));
 			})
 			.catch(fail);
 		chunkQueue.tail = scheduled;

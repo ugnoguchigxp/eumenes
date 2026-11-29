@@ -32,10 +32,15 @@ CREATE TABLE agent_action_results (
 `;
 export const get = (db: Database, id: string) =>
 	db.query("SELECT * FROM agent_tasks WHERE id=?").get(id) as Task | null;
-export const hasExecutionScope = (db: Database) =>
-	(db.query("PRAGMA table_info(agent_tasks)").all() as { name: string }[]).some(
-		(c) => c.name === "execution_call_id",
-	);
+const executionScopeColumn = new WeakMap<Database, boolean>();
+export const hasExecutionScope = (db: Database) => {
+	if (executionScopeColumn.get(db)) return true;
+	const ready = (
+		db.query("PRAGMA table_info(agent_tasks)").all() as { name: string }[]
+	).some((c) => c.name === "execution_call_id");
+	if (ready) executionScopeColumn.set(db, true);
+	return ready;
+};
 export const byRoot = (db: Database, id: string) =>
 	db
 		.query(

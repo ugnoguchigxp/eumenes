@@ -578,3 +578,41 @@ test("a saved http cloud URL still loads, but applying it is rejected", async ()
 		}).success,
 	).toBe(false);
 });
+
+test("stored settings containing the retired router section load cleanly and strip it", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-settings-router-retire-"));
+	const dbPath = join(dir, "test.db");
+	const store = openStore(dbPath, [migration, epochsMigration]);
+	cleanup.push(async () => {
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	const initial = await createSettings(store, { dbPath });
+	const legacy = {
+		...initial.get(),
+		router: {
+			structureResourceId: "00000000-0000-4000-8000-000000000001",
+			structureTimeoutMs: 5000,
+			feedbackNear: 0.9,
+			feedbackWeight: 2,
+		},
+	};
+	await store.write((db) => {
+		db.query("UPDATE settings_document SET document=? WHERE id=1").run(
+			JSON.stringify(legacy),
+		);
+	});
+	const reopened = await createSettings(store, { dbPath });
+	expect("router" in reopened.get()).toBe(false);
+	const stored = store.read(
+		(db) =>
+			JSON.parse(
+				(
+					db
+						.query("SELECT document FROM settings_document WHERE id=1")
+						.get() as { document: string }
+				).document,
+			) as Record<string, unknown>,
+	);
+	expect("router" in stored).toBe(false);
+});

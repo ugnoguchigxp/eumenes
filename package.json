@@ -68,7 +68,6 @@
 		"eumenes-steer": "file:vendor/steer/eumenes-steer-0.1.0-1ca04b8bee9b.tgz",
 		"eumenes-thought-plan": "file:vendor/thought-plan/eumenes-thought-plan-0.3.0-996cb530c03e.tgz",
 		"eumenes-world-model": "file:vendor/world/eumenes-world-model-0.0.1-2cbdf5a5b960.tgz",
-		"eumenes_router": "file:vendor/router/eumenes_router-0.0.3-5167c9f6fe48.tgz",
 		"google-auth-library": "11.1.0",
 		"hono": "4.12.34",
 		"llm-fetch": "file:vendor/llm-fetch/llm-fetch-0.1.4-eumenes.1.tgz",

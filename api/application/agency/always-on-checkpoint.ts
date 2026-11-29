@@ -104,8 +104,9 @@ export function createAgendaCheckpoints(input: {
 
 	function saveInTransaction(db: Database, patch?: Map<string, ScopePatch>) {
 		for (const c of convs.values()) {
-			const record = agendaRecord(c, hostDigest, now());
 			const change = patch?.get(c.id);
+			if (patch && !change && persisted.get(c.id) === c.revision) continue;
+			const record = agendaRecord(c, hostDigest, now());
 			if (change) {
 				const original = record.snapshot as ReturnType<typeof agendaEnvelope>;
 				const snapshot = {

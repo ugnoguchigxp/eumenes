@@ -1,4 +1,3 @@
-import { routerExportClient } from "./router-export";
 import { agencyClient } from "./agency";
 import { visualAnalysisClient } from "./visual-analysis";
 import { markdownClient } from "./markdown";
@@ -76,7 +75,6 @@ export function createClient(
 		...agentRuntimeClient(transport),
 		...tasksClient(transport),
 		...toolchainHistoryClient(transport),
-		...routerExportClient(transport),
 		...timersClient(transport),
 		...terminalsClient(transport),
 		...shellClient(transport),

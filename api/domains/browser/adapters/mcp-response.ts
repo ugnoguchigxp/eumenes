@@ -4,15 +4,8 @@ import {
 	type ParsedToolResult as PlaywrightToolResult,
 } from "eumenes-interact/adapters/playwright-mcp/response";
 
-export {
-	linkFileName,
-	parseTabList,
-} from "eumenes-interact/adapters/playwright-mcp/response";
-export type {
-	McpContent,
-	McpSnapshotBody,
-	McpToolResult,
-} from "eumenes-interact/adapters/playwright-mcp/response";
+export { parseTabList } from "eumenes-interact/adapters/playwright-mcp/response";
+export type { McpToolResult } from "eumenes-interact/adapters/playwright-mcp/response";
 
 export type ParsedToolResult = Omit<PlaywrightToolResult, "page"> & {
 	page?: { url: string; title: string };

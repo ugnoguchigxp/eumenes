@@ -546,13 +546,17 @@ export function savePinnedToolchain(
 	);
 }
 
+const deadlineFixedColumn = new WeakMap<Database, boolean>();
 /** Explicit caller deadlines stay fixed; old installations without the column keep their current policy. */
 export function saveDeadlinePolicy(db: Database, id: string, fixed: boolean) {
-	if (
-		(
+	let ready = deadlineFixedColumn.get(db);
+	if (!ready) {
+		ready = (
 			db.query("PRAGMA table_info(dialogue_runs)").all() as { name: string }[]
-		).some((c) => c.name === "deadline_fixed")
-	)
+		).some((c) => c.name === "deadline_fixed");
+		if (ready) deadlineFixedColumn.set(db, true);
+	}
+	if (ready)
 		db.query("UPDATE dialogue_runs SET deadline_fixed=? WHERE id=?").run(
 			fixed ? 1 : 0,
 			id,

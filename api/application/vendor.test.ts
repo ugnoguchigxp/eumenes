@@ -8,15 +8,6 @@ import { HOST_RULES_VERSION, INSTRUCTION_VERSION } from "eumenes-agency";
 import pkg from "eumenes-memory/package.json";
 import worldPkg from "eumenes-world-model/package.json";
 import worldDistribution from "eumenes-world-model/distribution-manifest.json";
-import routerPkg from "eumenes_router/package.json";
-import { contractVersions, TURN_STRUCTURE_PROMPT } from "eumenes_router";
-import {
-	dbSchemaVersion as routerDbSchemaVersion,
-	insertFeedbackInTransaction,
-	migrations as routerSql,
-	searchFeedback,
-	updateFeedbackStateInTransaction,
-} from "eumenes_router/sqlite";
 
 const root = join(import.meta.dir, "../..");
 const read = (path: string) => readFileSync(join(root, path));
@@ -172,52 +163,6 @@ test("the vendored steer package matches its manifest, package.json, the lockfil
 	expect(lock).toContain(integrity);
 });
 
-const routerManifest = JSON.parse(
-	read("vendor/router/manifest.json").toString(),
-);
-
-test("the vendored router package matches its manifest, package.json, the lockfile and the installed copy", () => {
-	const artifact = read(`vendor/router/${routerManifest.artifact}`);
-	expect(routerManifest.package).toBe("eumenes_router");
-	expect(routerManifest.source.dirty).toBe(false);
-	expect(routerManifest.source.commit).toBe(
-		"40b9fa0de2ef8e7cb7d1d3bf4a4d1cec0990a592",
-	);
-	expect(createHash("sha256").update(artifact).digest("hex")).toBe(
-		routerManifest.sha256,
-	);
-	expect(
-		read(`vendor/router/${routerManifest.artifact}.sha256`)
-			.toString()
-			.split(/\s+/)[0],
-	).toBe(routerManifest.sha256);
-	const dependency = JSON.parse(read("package.json").toString()).dependencies[
-		routerManifest.package
-	];
-	expect(dependency).toBe(`file:vendor/router/${routerManifest.artifact}`);
-	expect(routerPkg.version).toBe(routerManifest.version);
-	expect(contractVersions).toEqual(routerManifest.contractVersions);
-	expect(contractVersions.feedback).toBe(2);
-	expect(routerDbSchemaVersion).toBe(1);
-	expect(routerSql.length).toBe(routerManifest.dbSchemaVersion);
-	expect(typeof insertFeedbackInTransaction).toBe("function");
-	expect(typeof searchFeedback).toBe("function");
-	expect(typeof updateFeedbackStateInTransaction).toBe("function");
-	expect(TURN_STRUCTURE_PROMPT.version).toBe(
-		routerManifest.entries.routeWithSelection.structurePrompt,
-	);
-	expect(routerManifest.entries.routeWithSelection.modes).toEqual([
-		"conversation",
-		"tools-only",
-	]);
-	const lock = read("bun.lock").toString();
-	const integrity = `sha512-${createHash("sha512").update(artifact).digest("base64")}`;
-	expect(lock).toContain(
-		`${routerManifest.package}@vendor/router/${routerManifest.artifact}`,
-	);
-	expect(lock).toContain(integrity);
-});
-
 test("the installed memory host matches its vendored artifact and the adopted core runtime", () => {
 	const manifest = JSON.parse(
 		read("vendor/eumenes-memory-host/manifest.json").toString(),
@@ -302,6 +247,12 @@ const additionalTarballVendors = [
 	},
 	{
 		dir: "skill-smith",
+		metaFile: "manifest.json",
+		artifactKey: "artifact",
+		shaKey: "sha256",
+	},
+	{
+		dir: "thought-plan",
 		metaFile: "manifest.json",
 		artifactKey: "artifact",
 		shaKey: "sha256",

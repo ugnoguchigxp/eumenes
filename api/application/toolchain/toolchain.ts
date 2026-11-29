@@ -61,6 +61,7 @@ import {
 import { DEFAULT_TIMER_SCOPE } from "../../domains/timers";
 import { createAgentRuntime } from "../../domains/agent-runtime";
 import { createTimerAdapter } from "../timers/timer-adapter";
+import { createUsageAdapter } from "../usage/usage-adapter";
 import type { SchedulerAdapterPorts } from "../scheduler/scheduler-adapter";
 import {
 	createSettingsAdapter,
@@ -794,4 +795,3 @@ function configureResearchReview(
 		}),
 	);
 }
-import { createUsageAdapter } from "../usage/usage-adapter";

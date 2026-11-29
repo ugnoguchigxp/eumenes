@@ -97,6 +97,16 @@ const release = (load: Promise<SpeechClassifier> | undefined) => {
 };
 /** Output-to-ear latency allowance after playback ends (Bluetooth can add ~300 ms). */
 
+async function applyOutputDevice(
+	ctx: AudioContext,
+	outputDevice: string | undefined,
+) {
+	if (outputDevice && "setSinkId" in ctx)
+		await (
+			ctx as AudioContext & { setSinkId: (id: string) => Promise<void> }
+		).setSinkId(outputDevice);
+}
+
 export function createAudioController(
 	onState: (state: AudioState) => void,
 	onSpeech: () => void,
@@ -164,18 +174,33 @@ export function createAudioController(
 		sampleCount += frame.length;
 	}
 	function resetRecording() {
-		encoder = undefined;
-		lastFrame = undefined;
+		encoder = lastFrame = undefined;
 		sampleCount = 0;
 	}
-	function encodeFrames(): Uint8Array {
-		encoder ??= createIncrementalEncoder(state.context!.sampleRate);
-		return encoder.wav();
+	function resetGated() {
+		const discarded = speaking;
+		if (discarded) setSpeaking(false);
+		resetRecording();
+		candidateFrames = [];
+		candidateSamples = 0;
+		detector?.restart();
+		if (discarded) options.onDiscard?.();
+	}
+	function emitReady(now: number) {
+		if (!inputReady || now - lastEmit > 200) {
+			inputReady = true;
+			lastEmit = now;
+			emit(output.playing ? "playing" : "listening");
+		}
 	}
 	function flush() {
 		const segment =
 			state.context && sampleCount >= state.context.sampleRate * 0.25
-				? clock.take(sampleCount, state.context.sampleRate, encodeFrames)
+				? clock.take(sampleCount, state.context.sampleRate, () =>
+						(encoder ??= createIncrementalEncoder(
+							state.context!.sampleRate,
+						)).wav(),
+					)
 				: undefined;
 		resetRecording();
 		// A consumer may pause capture synchronously when its upload queue fills.
@@ -197,10 +222,7 @@ export function createAudioController(
 		worklet?.disconnect();
 		source?.disconnect();
 		stream?.getTracks().forEach((track) => track.stop());
-		stream = undefined;
-		worklet = undefined;
-		source = undefined;
-		detector = undefined;
+		stream = worklet = source = detector = undefined;
 		if (shouldFlush) flush();
 		resetRecording();
 		candidateFrames = [];
@@ -228,12 +250,7 @@ export function createAudioController(
 				stream = opened;
 				const startedContext = state.context ?? new AudioContext();
 				state.context = startedContext;
-				if (options.outputDevice && "setSinkId" in startedContext)
-					await (
-						startedContext as AudioContext & {
-							setSinkId: (id: string) => Promise<void>;
-						}
-					).setSinkId(options.outputDevice);
+				await applyOutputDevice(startedContext, options.outputDevice);
 				if (
 					state.disposed ||
 					inputPaused ||
@@ -295,19 +312,13 @@ export function createAudioController(
 						output.suppressInput ||
 						now < output.forcedGateUntil;
 					if (gated) {
-						// Drop anything heard so far; the reply must not become input.
-						frame.fill(0);
-						if (!wasGated) {
-							const discarded = speaking;
-							if (discarded) setSpeaking(false);
-							resetRecording();
-							candidateFrames = [];
-							candidateSamples = 0;
-							detector?.restart();
-							if (discarded) options.onDiscard?.();
-						}
+						if (!wasGated) resetGated();
+						wasGated = true;
+						lastLevel = 0;
+						emitReady(now);
+						return;
 					}
-					wasGated = gated;
+					wasGated = false;
 					// Our own reply (and its output tail) may reach the microphone while barge-in is on.
 					const observation = detector?.observe(frame, {
 						strict: mayHearOutput,
@@ -355,11 +366,7 @@ export function createAudioController(
 							flush();
 						}
 					}
-					if (!inputReady || performance.now() - lastEmit > 200) {
-						inputReady = true;
-						lastEmit = performance.now();
-						emit(output.playing ? "playing" : "listening");
-					}
+					emitReady(performance.now());
 				};
 				const recorder = await openRecorderNode(
 					state.context,

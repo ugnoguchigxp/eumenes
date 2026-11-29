@@ -65,7 +65,10 @@ export type AgencyLlmPortDeps = {
 	 */
 	task?(conversationId: string, task: string): { messages: Messages } | null;
 	/** Token counts and model of the served attempt (the receipt carries none). Absent: zeros. */
-	attemptUsage?(attemptId: string): AgencyAttemptUsage | null;
+	attemptUsage?(
+		attemptId: string,
+		requestId?: string,
+	): AgencyAttemptUsage | null;
 	nowMs?(): number;
 };
 
@@ -189,7 +192,8 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			// A result that arrives after cancellation is never adopted.
 			signal.throwIfAborted();
 
-			const used = deps.attemptUsage?.(receipt.attemptId) ?? null;
+			const used =
+				deps.attemptUsage?.(receipt.attemptId, receipt.requestId) ?? null;
 			const usage = {
 				model: used?.model ?? "conversation",
 				inputTokens: used?.inputTokens ?? 0,

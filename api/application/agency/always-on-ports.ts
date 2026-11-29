@@ -531,22 +531,29 @@ async function executeAgendaReply(
 		ok = true;
 		return { ...reply, text };
 	} finally {
-		// A reply that failed is news too: the plan looks again.
+		// Release steering inbox and reply handle synchronously before any async cleanup.
 		if (!ok) c.agent.infoChanged(now());
 		const latestQuiet = c.agent.view().quiet;
 		quietThought(c, now(), quiet, latestQuiet);
-		if (
-			quiet.speechUntil !== latestQuiet.speechUntil ||
-			quiet.allUntil !== latestQuiet.allUntil
-		)
-			await deps.agendaGoals?.quiet?.(latestQuiet);
-		// The target is closed whatever happened (one inbox serves the whole server).
 		if (steer) taken = steer.end();
 		remember(c.taken, run.runId, taken);
 		c.reply = null;
 		// The reply may have set a quiet or asked for research: saved with the next checkpoint.
 		c.revision++;
 		changed();
+		if (
+			quiet.speechUntil !== latestQuiet.speechUntil ||
+			quiet.allUntil !== latestQuiet.allUntil
+		)
+			await deps.agendaGoals
+				?.quiet?.(latestQuiet)
+				.catch((error) =>
+					log.warn(
+						"agency.quiet_sync_failed",
+						{ runId: run.runId, reason: "quiet_sync_failed" },
+						error,
+					),
+				);
 	}
 }
 

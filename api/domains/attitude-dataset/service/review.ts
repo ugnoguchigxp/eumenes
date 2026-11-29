@@ -8,16 +8,25 @@ import { groupSplit } from "./split";
 import { datasetReport } from "./report";
 export function createDatasetReview(deps: {
 	target: number;
-	store: SqliteStore;
+	currentStore: () => SqliteStore | null;
 	path: string;
 	control: () => NonNullable<ReturnType<typeof records.readControl>>;
 	units: () => ReturnType<typeof records.listUnits>;
 	samples: () => Sample[];
 	volatileErrors: () => number;
 }) {
-	const { target, store, path, control, units, samples, volatileErrors } = deps;
+	const {
+		target,
+		currentStore,
+		path,
+		control,
+		units,
+		samples,
+		volatileErrors,
+	} = deps;
 
 	function status() {
+		const active = currentStore();
 		const all = units(),
 			data = all
 				.filter((u) => u.sample)
@@ -39,7 +48,7 @@ export function createDatasetReview(deps: {
 			failed: all.filter((u) => u.status === "failed").length,
 			storage_errors: Math.max(
 				volatileErrors(),
-				store.read((db) => records.readErrorCount(db)!.count),
+				active?.read((db) => records.readErrorCount(db)!.count) ?? 0,
 			),
 			path,
 			score_notice:
@@ -86,7 +95,9 @@ export function createDatasetReview(deps: {
 				)
 			)
 				throw new Error("invalid_review_sensitive_text");
-			return store.write((db) => {
+			const active = currentStore();
+			if (!active) throw new Error("invalid_sample");
+			return active.write((db) => {
 				const row = records.readUnit(db, id);
 				if (!row?.sample) throw new Error("invalid_sample");
 				const sample = JSON.parse(row.sample) as Sample;
@@ -113,7 +124,17 @@ export function createDatasetReview(deps: {
 			});
 		},
 		async split() {
-			return store.write((db) => {
+			const active = currentStore();
+			if (!active) {
+				const empty = groupSplit([]);
+				return {
+					counts: empty.counts,
+					groups: empty.groups,
+					warning:
+						"独立グループが3未満です。会話・テンプレートを分割せず、追加収集してください。",
+				};
+			}
+			return active.write((db) => {
 				const data = records
 					.listSamplesOrdered(db)
 					.map((r) => JSON.parse(r.sample!) as Sample);

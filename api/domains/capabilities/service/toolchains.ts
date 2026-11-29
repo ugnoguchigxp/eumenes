@@ -1,5 +1,4 @@
 import type { Database } from "bun:sqlite";
-import { capByKind, cardDigest, trigramQuery, type Card } from "eumenes_router";
 import { get, retainedDefinition } from "../repository";
 import { zSchema } from "./schema";
 import { createArtifacts } from "./artifacts";
@@ -60,6 +59,37 @@ type Slots = {
 	near: number;
 };
 type CandidateKind = "dedicated" | "pipeline" | "general";
+
+/** Trigram FTS5 query matching 3-character spans of NFKC-normalized text (null when <3 chars). */
+function trigramQuery(text: string): string | null {
+	const chars = [
+		...text.normalize("NFKC").replace(/\s+/g, "").replaceAll("\x00", ""),
+	];
+	const grams = new Set<string>();
+	for (let i = 0; i + 3 <= chars.length; i++)
+		grams.add(chars.slice(i, i + 3).join(""));
+	if (!grams.size) return null;
+	return [...grams].map((g) => `"${g.replaceAll('"', '""')}"`).join(" OR ");
+}
+
+/** Keeps up to `slots[kind]` ranked ids per candidate kind, preserving rank order. */
+function capByKind(
+	ranked: readonly string[],
+	kind: (id: string) => CandidateKind,
+	slots: Pick<Slots, CandidateKind> = CANDIDATE_SLOTS,
+): string[] {
+	const used: Record<CandidateKind, number> = {
+		dedicated: 0,
+		pipeline: 0,
+		general: 0,
+	};
+	return ranked.filter((id) => {
+		const k = kind(id);
+		if (used[k] >= slots[k]) return false;
+		used[k]++;
+		return true;
+	});
+}
 
 /**
  * The conversation's read tools as the search sees them (spec conversation-read-tools-design 2026-10-31 §2.6): in no
@@ -264,10 +294,7 @@ type ToolchainSearch = {
 	lexicalFallback?: boolean;
 	/** Fill the slots of each kind (`CANDIDATE_SLOTS`) instead of the first `limit`. */
 	slots?: true;
-	/**
-	 * Exactly these toolchains and read tools, in this order, without a search: the ones the router (the
-	 * eumenes_router package) offered for the turn.
-	 */
+	/** Exactly these toolchains and read tools, in this order, without a search. */
 	ids?: readonly string[];
 	/** Every active toolchain, withdrawn ones too: the exact revision of a work asks for its own card. */
 	unselectable?: true;
@@ -524,29 +551,6 @@ export function createToolchains(
 		).run(revisionId, key);
 		indexSearch(db, d);
 	}
-	/**
-	 * The router package's cards (spec router-package-integration 2026-11-04 §1 #7): every enabled toolchain and the
-	 * read tools, by their purpose, use cases and examples (the passages they are searched by), kind and least impact.
-	 */
-	function routerCardsInTransaction(db: Database): Card[] {
-		const card = (d: FixedDefinition, read: boolean): Card => {
-			const body = {
-				id: d.id,
-				revision: String(d.revision),
-				kind: read ? ("read" as const) : kindOf(db, d),
-				title: d.title,
-				summary: d.summary,
-				useWhen: d.useWhen,
-				examples: d.examples ?? [],
-				impact: read ? ("none" as const) : (d.minImpact ?? "none"),
-			};
-			return { ...body, digest: cardDigest(body) };
-		};
-		return [
-			...selectableInTransaction(db).map((d) => card(d, false)),
-			...readToolEntries.map((d) => card(d, true)),
-		];
-	}
 	/** Every active toolchain's examples, for routing evaluation. */
 	function examplesInTransaction(db: Database) {
 		return selectableInTransaction(db).map((d) => ({
@@ -589,7 +593,6 @@ export function createToolchains(
 		}),
 		publishToolchainRevisionInTransaction: publishRevisionInTransaction,
 		toolchainExamplesInTransaction: examplesInTransaction,
-		routerCardsInTransaction,
 		producesInTransaction,
 		resourceKindsInTransaction,
 	};

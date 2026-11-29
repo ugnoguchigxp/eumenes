@@ -24,30 +24,96 @@ export const TOKEN_ESTIMATE = {
 /** The window the budgets are cut for when the window of the model is not known yet (256k tokens). */
 export const REFERENCE_WINDOW_TOKENS = 262_144;
 
-// Han (with extension A and the compatibility block), kana, hangul, and the CJK symbols and full-width forms.
-const CJK = /[ᄀ-ᇿ⺀-⿟　-〿぀-ヿ㄀-ㄯ㄰-㆏ㇰ-ㇿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]/u;
+function isCjkCodePoint(code: number): boolean {
+	return (
+		(code >= 0x4e00 && code <= 0x9fff) ||
+		(code >= 0x3040 && code <= 0x30ff) ||
+		(code >= 0x3000 && code <= 0x303f) ||
+		(code >= 0x3400 && code <= 0x4dbf) ||
+		(code >= 0xac00 && code <= 0xd7af) ||
+		(code >= 0xff00 && code <= 0xffef) ||
+		(code >= 0x2e80 && code <= 0x2fdf) ||
+		(code >= 0x1100 && code <= 0x11ff) ||
+		(code >= 0x3100 && code <= 0x318f) ||
+		(code >= 0x31f0 && code <= 0x31ff) ||
+		(code >= 0xf900 && code <= 0xfaff)
+	);
+}
 
-/** Tokens of a text: CJK and kana count one per character, the rest by UTF-8 bytes. */
-export function estimateTextTokens(text: string): number {
+function utf8BytesForCodeUnit(
+	text: string,
+	index: number,
+	code: number,
+): [number, number] {
+	if (code <= 0x7f) return [1, 1];
+	if (code <= 0x7ff) return [2, 1];
+	if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+		const next = text.charCodeAt(index + 1);
+		if (next >= 0xdc00 && next <= 0xdfff) return [4, 2];
+	}
+	return [3, 1];
+}
+
+function measureTextParts(text: string): { cjk: number; bytes: number } {
 	let cjk = 0;
 	let bytes = 0;
-	for (const char of text) {
-		if (CJK.test(char)) cjk++;
-		else bytes += Buffer.byteLength(char, "utf8");
+	for (let i = 0; i < text.length;) {
+		const code = text.charCodeAt(i);
+		if (isCjkCodePoint(code)) {
+			cjk++;
+			i++;
+		} else {
+			const [b, step] = utf8BytesForCodeUnit(text, i, code);
+			bytes += b;
+			i += step;
+		}
 	}
+	return { cjk, bytes };
+}
+
+function tokensFromParts(cjk: number, bytes: number): number {
 	return Math.ceil(
 		cjk * TOKEN_ESTIMATE.cjkTokensPerChar +
 			bytes / TOKEN_ESTIMATE.otherBytesPerToken,
 	);
 }
 
-const STRUCTURE = /[{}[\]",:]/g;
+/** Tokens of a text: CJK and kana count one per character, the rest by UTF-8 bytes. */
+export function estimateTextTokens(text: string): number {
+	const { cjk, bytes } = measureTextParts(text);
+	return tokensFromParts(cjk, bytes);
+}
+
 /** Tokens of a JSON text: the structure characters are counted apart from the text between them. */
 function estimateJsonTextTokens(json: string): number {
-	const structure = json.match(STRUCTURE)?.length ?? 0;
+	let structure = 0;
+	let cjk = 0;
+	let bytes = 0;
+	for (let i = 0; i < json.length;) {
+		const code = json.charCodeAt(i);
+		if (
+			code === 0x7b || // {
+			code === 0x7d || // }
+			code === 0x5b || // [
+			code === 0x5d || // ]
+			code === 0x22 || // "
+			code === 0x2c || // ,
+			code === 0x3a // :
+		) {
+			structure++;
+			i++;
+		} else if (isCjkCodePoint(code)) {
+			cjk++;
+			i++;
+		} else {
+			const [b, step] = utf8BytesForCodeUnit(json, i, code);
+			bytes += b;
+			i += step;
+		}
+	}
 	return (
 		Math.ceil(structure / TOKEN_ESTIMATE.jsonStructureCharsPerToken) +
-		estimateTextTokens(json.replace(STRUCTURE, ""))
+		tokensFromParts(cjk, bytes)
 	);
 }
 
@@ -194,18 +260,28 @@ export function headWithin(
 	/** What ends a cut text (within the bound). */
 	marker = "…",
 ): { text: string; cut: boolean } {
-	if (estimateTextTokens(text) <= maxTokens) return { text, cut: false };
-	const chars = [...text];
-	let low = 0;
-	let high = chars.length;
-	while (low < high) {
-		const mid = Math.ceil((low + high) / 2);
+	const markerParts = measureTextParts(marker);
+	let cjk = 0;
+	let bytes = 0;
+	let fitIndex = 0;
+	for (let i = 0; i < text.length;) {
+		const code = text.charCodeAt(i);
+		let step = 1;
+		if (isCjkCodePoint(code)) {
+			cjk++;
+		} else {
+			const [b, s] = utf8BytesForCodeUnit(text, i, code);
+			bytes += b;
+			step = s;
+		}
+		i += step;
 		if (
-			estimateTextTokens(`${chars.slice(0, mid).join("")}${marker}`) <=
+			tokensFromParts(cjk + markerParts.cjk, bytes + markerParts.bytes) <=
 			maxTokens
-		)
-			low = mid;
-		else high = mid - 1;
+		) {
+			fitIndex = i;
+		}
 	}
-	return { text: `${chars.slice(0, low).join("")}${marker}`, cut: true };
+	if (tokensFromParts(cjk, bytes) <= maxTokens) return { text, cut: false };
+	return { text: `${text.slice(0, fitIndex)}${marker}`, cut: true };
 }

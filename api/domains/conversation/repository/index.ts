@@ -104,13 +104,17 @@ export function textRevision(text: string): TextRevision {
 	const digest = createHash("sha256").update(text).digest("hex");
 	return { revision: `sha256:${digest}`, digest };
 }
+const outboxTable = new WeakMap<Database, boolean>();
 /** True once outboxMigration has been applied to this database. */
 export function outboxReady(db: Database): boolean {
-	return !!db
+	if (outboxTable.get(db)) return true;
+	const ready = !!db
 		.query(
 			"SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_outbox'",
 		)
 		.get();
+	if (ready) outboxTable.set(db, true);
+	return ready;
 }
 const retractionColumn = new WeakMap<Database, boolean>();
 const presentationColumn = new WeakMap<Database, boolean>();
@@ -559,6 +563,7 @@ function toMessage(
 					.query("SELECT text FROM message_displays WHERE message_id = ?")
 					.get(row.id) as { text: string } | null)
 			: null;
+	const attachments = messageAttachments(db, row.id);
 	return {
 		...readAttribution(db, row.id),
 		id: row.id,
@@ -571,9 +576,7 @@ function toMessage(
 			: {}),
 		createdAt: row.created_at,
 		runId: row.run_id,
-		...(messageAttachments(db, row.id).length
-			? { attachments: messageAttachments(db, row.id) }
-			: {}),
+		...(attachments.length ? { attachments } : {}),
 		...(row.motion ? { avatarMotion: row.motion } : {}),
 		...(delivery ? { delivery } : {}),
 	};
@@ -728,6 +731,7 @@ export function getMessage(
 		presentation: "conversation" | "artifact";
 	} | null;
 	if (!row) return null;
+	const attachments = messageAttachments(db, row.id);
 	return {
 		ordinal: row.ordinal,
 		message: {
@@ -741,9 +745,7 @@ export function getMessage(
 			...(row.presentation === "artifact"
 				? { presentation: "artifact" as const }
 				: {}),
-			...(messageAttachments(db, row.id).length
-				? { attachments: messageAttachments(db, row.id) }
-				: {}),
+			...(attachments.length ? { attachments } : {}),
 		},
 	};
 }

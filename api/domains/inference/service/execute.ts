@@ -430,19 +430,21 @@ export async function executeRequest(
 	}
 	if (row.purpose === "llm" && Array.isArray(input)) {
 		input = modelMessages(input);
-		log.debug("inference.input_measured", {
-			requestId,
-			kind: "estimated_tokens",
-			count: estimateMessageTokens(input),
-			bytes: Buffer.byteLength(JSON.stringify(input)),
-			messageCount: input.length,
-		});
-		if (outputContract)
-			log.debug("inference.output_contract_measured", {
+		if (log.isDebugEnabled()) {
+			log.debug("inference.input_measured", {
 				requestId,
 				kind: "estimated_tokens",
-				count: estimateJsonTokens(outputContract.outputSchema),
+				count: estimateMessageTokens(input),
+				bytes: Buffer.byteLength(JSON.stringify(input)),
+				messageCount: input.length,
 			});
+			if (outputContract)
+				log.debug("inference.output_contract_measured", {
+					requestId,
+					kind: "estimated_tokens",
+					count: estimateJsonTokens(outputContract.outputSchema),
+				});
+		}
 	}
 	if (voiceOverride && row.purpose !== "tts")
 		throw new Error("invalid_voice_override");

@@ -93,11 +93,6 @@ function checkRunnerPatterns(root: string) {
 			"include",
 			[["src"], ["src/**/*.test.ts", "src/**/*.test.tsx"]],
 		],
-		[
-			"packages/design-system/.storybook/main.ts",
-			"stories",
-			[["../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"]],
-		],
 	] as const) {
 		const actual = configuredStringArrays(
 			readFileSync(join(root, path), "utf8"),
@@ -116,7 +111,7 @@ export function testInventory(root: string) {
 	const projects = configuredProjects(
 		readFileSync(join(root, "packages/design-system/vite.config.ts"), "utf8"),
 	);
-	if (projects.join(",") !== "storybook,unit")
+	if (projects.join(",") !== "unit")
 		throw new Error(
 			`Update test inventory for DS projects: ${projects.join(",")}`,
 		);
@@ -165,20 +160,6 @@ export function testInventory(root: string) {
 				config: "packages/design-system/vite.config.ts",
 				files: tests.filter((p) => runnerFor(p) === "design-system"),
 				route: "verify:all; test:domain for owned components",
-			},
-			{
-				runner: "vitest",
-				project: "storybook",
-				config: "packages/design-system/vite.config.ts",
-				sources: files.filter((p) =>
-					/^packages\/design-system\/src\/.*\.stories\.(js|jsx|mjs|ts|tsx)$/.test(
-						p,
-					),
-				),
-				sourceConfig: "packages/design-system/.storybook/main.ts",
-				route: null,
-				reason:
-					"Browser project: excluded from initial CI under AGENTS.md; explicit story-file execution with --project storybook requires browser preparation",
 			},
 			{
 				runner: "playwright",

@@ -1,8 +1,7 @@
-import { createRouterExport } from "./toolchain/router-export";
 import type { Services } from "./server-services";
 import { registerDots } from "./work/dots-http";
 
-export function appServices(s: Services, secrets: readonly string[] = []) {
+export function appServices(s: Services) {
 	return {
 		agency: { ...s.agency, listGoals: s.registeredGoals.list },
 		knowledge: s.knowledge,
@@ -48,7 +47,6 @@ export function appServices(s: Services, secrets: readonly string[] = []) {
 				registerDots(app, s.dots, s.dotsEvents, undefined, s.dotsMessages),
 		},
 		toolchainHistory: s.toolchain.history,
-		routerExport: createRouterExport(s.store, secrets),
 		timers: s.timers,
 		resources: s.resources,
 		shell: s.toolchain.shell,

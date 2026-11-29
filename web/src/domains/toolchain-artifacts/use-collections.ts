@@ -4,7 +4,7 @@ import {
 	useQueries,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import type { EumenesClient } from "../../../../client";
 import { queryRoots } from "../../queryKeys";
@@ -39,19 +39,27 @@ export const collectionQueryKey = (
  * `params` when it pages), and its resource is built from the registration and the data.
  * Paging, sorting and search are further reads of the same source.
  */
+const EMPTY_DIRTY_DOCUMENTS: ReadonlySet<string> = new Set();
+
 export function useCollections(
 	client: EumenesClient,
 	artifact: ArtifactDefinitionV1,
 	artifactRevisionId: string,
-	dirtyDocuments: ReadonlySet<string> = new Set(),
+	dirtyDocuments: ReadonlySet<string> = EMPTY_DIRTY_DOCUMENTS,
 ) {
 	const cache = useQueryClient();
 	// Consecutive failed reads per source: the watched polling stops after a few of them.
 	const failures = useRef(new Map<string, number>());
-	const collections = artifact.collections ?? [];
+	const collections = useMemo(
+		() => artifact.collections ?? [],
+		[artifact.collections],
+	);
 	const [queries, setQueries] = useState<Record<string, PagingQuery>>({});
 	const [messages, setMessages] = useState<Record<string, string>>({});
-	const queryOf = (source: string) => queries[source] ?? defaultPaging;
+	const queryOf = useCallback(
+		(source: string) => queries[source] ?? defaultPaging,
+		[queries],
+	);
 	const reads = useQueries({
 		queries: collections.map((collection) => ({
 			queryKey: [
@@ -99,19 +107,23 @@ export function useCollections(
 	});
 	// Choices of form fields that name an `optionsSource`: the source of this artifact whose
 	// binding query matches, read for its `data.options`.
-	const optionQueries = [
-		...new Set(
-			collections.flatMap((c) =>
-				[
-					...(c.create?.fields ?? []),
-					...c.rowActions.flatMap((a) => a.form?.fields ?? []),
-				].flatMap((f) => (f.optionsSource ? [f.optionsSource] : [])),
-			),
-		),
-	].flatMap((query) => {
-		const source = artifact.sourceBindings.find((s) => s.query === query);
-		return source ? [{ query, source: source.source }] : [];
-	});
+	const optionQueries = useMemo(
+		() =>
+			[
+				...new Set(
+					collections.flatMap((c) =>
+						[
+							...(c.create?.fields ?? []),
+							...c.rowActions.flatMap((a) => a.form?.fields ?? []),
+						].flatMap((f) => (f.optionsSource ? [f.optionsSource] : [])),
+					),
+				),
+			].flatMap((query) => {
+				const source = artifact.sourceBindings.find((s) => s.query === query);
+				return source ? [{ query, source: source.source }] : [];
+			}),
+		[collections, artifact.sourceBindings],
+	);
 	const optionReads = useQueries({
 		queries: optionQueries.map(({ source }) => ({
 			queryKey: [
@@ -133,54 +145,90 @@ export function useCollections(
 			retry: false,
 		})),
 	});
-	const formOptions: Map<
-		string,
-		Array<{ value: string; label: string }>
-	> = new Map();
-	optionQueries.forEach(({ query }, index) => {
-		const options = (
-			optionReads[index]?.data as { options?: unknown } | undefined
-		)?.options;
-		if (Array.isArray(options))
-			formOptions.set(
-				query,
-				options.flatMap((o) =>
-					o &&
-					typeof o === "object" &&
-					typeof (o as { value: unknown }).value === "string" &&
-					typeof (o as { label: unknown }).label === "string"
-						? [o as { value: string; label: string }]
-						: [],
-				),
-			);
-	});
-	const resources: Record<string, CollectionResource> = {};
-	const data: Record<string, unknown> = {};
-	collections.forEach((collection, index) => {
-		const read = reads[index]!;
-		data[collection.source] = read.data;
-		resources[collection.source] = collectionResource({
-			collection,
-			data: read.data,
-			bindings: artifact.actionBindings,
-			// A new read always has a later time; stale events are refused by this number.
-			revision: read.dataUpdatedAt,
-			query: queryOf(collection.source),
-			busy: read.isFetching,
-			error: read.isError
-				? "一覧を読み込めません。画面を更新して再試行してください。"
-				: undefined,
-			message: messages[collection.source],
-			formOptions,
-			dirtyDocuments,
+	const optionReadsSig = optionReads
+		.map((r) => `${r.dataUpdatedAt}:${r.isFetching ? 1 : 0}`)
+		.join("|");
+	const formOptions = useMemo(() => {
+		const map: Map<string, Array<{ value: string; label: string }>> = new Map();
+		optionQueries.forEach(({ query }, index) => {
+			const options = (
+				optionReads[index]?.data as { options?: unknown } | undefined
+			)?.options;
+			if (Array.isArray(options))
+				map.set(
+					query,
+					options.flatMap((o) =>
+						o &&
+						typeof o === "object" &&
+						typeof (o as { value: unknown }).value === "string" &&
+						typeof (o as { label: unknown }).label === "string"
+							? [o as { value: string; label: string }]
+							: [],
+					),
+				);
 		});
-	});
+		return map;
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- optionReads array identity changes every render; optionReadsSig tracks data updates
+	}, [optionQueries, optionReadsSig]);
+	const readsSig = reads
+		.map(
+			(r) =>
+				`${r.dataUpdatedAt}:${r.isFetching ? 1 : 0}:${r.isError ? 1 : 0}:${r.data === undefined ? 0 : 1}`,
+		)
+		.join("|");
+	const { resources, data } = useMemo(() => {
+		const nextResources: Record<string, CollectionResource> = {};
+		const nextData: Record<string, unknown> = {};
+		collections.forEach((collection, index) => {
+			const read = reads[index]!;
+			nextData[collection.source] = read.data;
+			nextResources[collection.source] = collectionResource({
+				collection,
+				data: read.data,
+				bindings: artifact.actionBindings,
+				// A new read always has a later time; stale events are refused by this number.
+				revision: read.dataUpdatedAt,
+				query: queryOf(collection.source),
+				busy: read.isFetching,
+				error: read.isError
+					? "一覧を読み込めません。画面を更新して再試行してください。"
+					: undefined,
+				message: messages[collection.source],
+				formOptions,
+				dirtyDocuments,
+			});
+		});
+		return { resources: nextResources, data: nextData };
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- reads array identity changes every render; readsSig tracks query state transitions
+	}, [
+		collections,
+		readsSig,
+		artifact.actionBindings,
+		queryOf,
+		messages,
+		formOptions,
+		dirtyDocuments,
+	]);
 	const reload = useCallback(() => {
 		failures.current.clear();
 		return cache.invalidateQueries({
 			queryKey: collectionQueryKey(client.identity, artifactRevisionId),
 		});
 	}, [cache, client.identity, artifactRevisionId]);
+	const isDirty = useCallback(
+		(document: string) => dirtyDocuments.has(document),
+		[dirtyDocuments],
+	);
+	const page = useCallback(
+		(source: string, query: PagingQuery) =>
+			setQueries((old) => ({ ...old, [source]: query })),
+		[],
+	);
+	const say = useCallback(
+		(source: string, message: string) =>
+			setMessages((old) => ({ ...old, [source]: message })),
+		[],
+	);
 	return {
 		collections,
 		formOptions: formOptions as FormOptions,
@@ -188,11 +236,9 @@ export function useCollections(
 		data,
 		reload,
 		/** The shared draft of this document has unapplied changes. */
-		isDirty: (document: string) => dirtyDocuments.has(document),
-		page: (source: string, query: PagingQuery) =>
-			setQueries((old) => ({ ...old, [source]: query })),
-		say: (source: string, message: string) =>
-			setMessages((old) => ({ ...old, [source]: message })),
+		isDirty,
+		page,
+		say,
 	};
 }
 export type Collections = ReturnType<typeof useCollections>;

@@ -33,9 +33,11 @@ function createIntervalWorkers(s: Services) {
 		600_000,
 		refreshVectors,
 	);
-	const reportDelivery = intervalLifecycle("task_report_delivery", 1000, () =>
-		s.store.write(s.deliverTaskReports),
-	);
+	const reportDelivery = intervalLifecycle("task_report_delivery", 1000, () => {
+		if (!s.store.read((db) => s.taskReports.pendingInTransaction(db, 1).length))
+			return;
+		return s.store.write(s.deliverTaskReports);
+	});
 	const taskMaintenance = intervalLifecycle("task_maintenance", 60_000, () =>
 		Promise.allSettled([
 			s.dotsMessages
@@ -167,6 +169,7 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		browserSweep,
 	} = createIntervalWorkers(s);
 	let feedResyncRequired = false;
+	let initialVectorRefresh: Promise<void> = Promise.resolve();
 	return [
 		// Recovery runs to completion before any worker starts; a failure aborts startup.
 		{
@@ -267,7 +270,13 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 			name: "toolchain_vectors_start",
 			start: () => {
 				vectorRefresh.start?.();
-				void refreshVectors();
+				initialVectorRefresh = refreshVectors().catch((error) =>
+					log.warn(
+						"toolchain.vectors_refresh_failed",
+						{ reason: "refresh_failed" },
+						error,
+					),
+				);
 			},
 		},
 		// This boot's shared files start empty; the last boot's are removed in the background.
@@ -314,13 +323,9 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 			close: () => Promise.race([s.inference.close(), Bun.sleep(5_000)]),
 		},
 		{
-			// Spontaneous speech stops (its in-flight cycles end) before the dialogue service closes.
+			// In-flight dialogue settlement ends before closing dialogue.
 			name: "dialogue",
-			close: async () => {
-				s.prewarm.close();
-				await s.agency.close();
-				await s.dialogue.close();
-			},
+			close: () => s.dialogue.close(),
 		},
 		{ name: "monitoring", close: () => s.monitoring.close() },
 		createSpecialistSessionsLifecycle(s.dialogue),
@@ -345,6 +350,21 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 			name: "claude_code_task",
 			close: async () => {
 				await s.toolchain.claudeCode?.close();
+			},
+		},
+		{
+			// Stop prewarm and always-on agency cycles before draining the queue and sub-agents.
+			name: "agency",
+			close: async () => {
+				s.prewarm.close();
+				await s.agency.close();
+			},
+		},
+		{
+			name: "toolchain_vectors",
+			close: async () => {
+				await vectorRefresh.idle();
+				await initialVectorRefresh;
 			},
 		},
 		{

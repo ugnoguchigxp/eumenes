@@ -158,3 +158,32 @@ CREATE INDEX coding_steps_task ON coding_steps(task_id);
 `,
 	},
 ];
+
+/**
+ * The standalone `eumenes_router` package was retired after conversation-first toolchain selection
+ * (spec conversation-first-toolchain-2026-11-21) replaced automatic pre-turn routing. Its deployed
+ * migration SQL is preserved byte-for-byte so existing databases keep their checksum, and the
+ * follow-up migration drops the router tables (`router_traces` / `router_feedback` included).
+ */
+const routerPackageInit =
+	"CREATE TABLE IF NOT EXISTS router_cards (\n id TEXT PRIMARY KEY,\n revision TEXT NOT NULL,\n kind TEXT NOT NULL CHECK(kind IN ('dedicated','pipeline','general','read')),\n title TEXT NOT NULL,\n summary TEXT NOT NULL,\n use_when_json TEXT NOT NULL,\n examples_json TEXT NOT NULL,\n impact TEXT NOT NULL CHECK(impact IN ('none','create','modify_existing','irreversible')),\n digest TEXT NOT NULL,\n enabled INTEGER NOT NULL CHECK(enabled IN (0,1))\n);\nCREATE TABLE IF NOT EXISTS router_passages (\n card_id TEXT NOT NULL,\n revision TEXT NOT NULL,\n item INTEGER NOT NULL,\n space TEXT NOT NULL,\n text_digest TEXT NOT NULL,\n vector BLOB NOT NULL,\n PRIMARY KEY (card_id, item, space)\n);\nCREATE INDEX IF NOT EXISTS router_passages_card ON router_passages(card_id);\nCREATE INDEX IF NOT EXISTS router_passages_space ON router_passages(space);\nCREATE TABLE IF NOT EXISTS router_feedback (\n id TEXT PRIMARY KEY,\n conversation_id TEXT NOT NULL,\n message_id TEXT NOT NULL,\n message_ids_json TEXT NOT NULL,\n run_id TEXT NOT NULL,\n source TEXT NOT NULL CHECK(source IN ('redirect','ask_answer','ui_pick','review')),\n query_text TEXT NOT NULL,\n query_space TEXT NOT NULL,\n query_vector BLOB NOT NULL,\n wrong_id TEXT,\n right_id TEXT NOT NULL,\n state TEXT NOT NULL CHECK(state IN ('active','retracted','stale','conflict')),\n created_at INTEGER NOT NULL,\n updated_at INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS router_feedback_space ON router_feedback(query_space, state);\nCREATE INDEX IF NOT EXISTS router_feedback_message ON router_feedback(message_id);\nCREATE VIRTUAL TABLE IF NOT EXISTS router_passages_fts USING fts5(\n card_id UNINDEXED, text, tokenize='trigram'\n);\nCREATE TABLE IF NOT EXISTS router_examples (\n source TEXT NOT NULL,\n space TEXT NOT NULL,\n item INTEGER NOT NULL,\n label TEXT NOT NULL,\n vector BLOB NOT NULL,\n PRIMARY KEY (source, space, item)\n);\n";
+
+export const retiredRouterPackageMigrations: readonly Migration[] = [
+	{
+		id: "router-package/0001",
+		after: ["toolchain-history/0005-router"],
+		sql: routerPackageInit,
+	},
+	{
+		id: "router-package/0002-retired-drop",
+		after: ["router-package/0001"],
+		sql: `
+DROP TABLE IF EXISTS router_examples;
+DROP TABLE IF EXISTS router_passages_fts;
+DROP TABLE IF EXISTS router_passages;
+DROP TABLE IF EXISTS router_cards;
+DROP TABLE IF EXISTS router_feedback;
+DROP TABLE IF EXISTS router_traces;
+`,
+	},
+];

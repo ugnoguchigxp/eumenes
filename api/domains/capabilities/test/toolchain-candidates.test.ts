@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { parseCard } from "eumenes_router";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +7,6 @@ import { offlineBundleHost } from "../../../application/toolchain/toolchain-adap
 import {
 	createCapabilities,
 	migrations,
-	ROUTER_PASSAGE_CHARS,
-	routerPassage,
 	toolchainPassages,
 	type VectorSpace,
 } from "..";
@@ -213,8 +210,8 @@ test("the search fills each kind's slots: the three closest dedicated toolchains
 	}
 });
 
-test("the router's offer is exactly the ids given, in their order, read tools among them; the router's cards are valid", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "eumenes-router-offer-"));
+test("explicit ids offer exact available toolchains in order and lexical trigram fallback respects kind slots", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-candidates-lexical-"));
 	const store = openStore(join(dir, "db"), migrations);
 	const caps = createCapabilities(
 		store,
@@ -243,37 +240,27 @@ test("the router's offer is exactly the ids given, in their order, read tools am
 		);
 		expect(offered.map((c) => c.id)).toEqual(["read_memory", first]);
 		expect(offered[0]!.execution).toBe("read");
-		const cards = store.read((db) => caps.routerCardsInTransaction(db));
-		for (const card of cards) expect(parseCard(card)).toEqual(card);
-		// The router is offered what selection may offer: not the Web search a revision withdrew.
-		expect(cards.map((c) => c.id)).toEqual([
-			...active.filter((d) => d.selectable !== false).map((d) => d.id),
-			...cards.filter((c) => c.kind === "read").map((c) => c.id),
-		]);
-		expect(cards.map((c) => c.id)).not.toContain("web.search");
-		expect(cards.find((c) => c.id === "read_memory")).toMatchObject({
-			kind: "read",
-			impact: "none",
-		});
-		expect(cards.find((c) => c.id === "web.note")?.kind).toBe("general");
+		const lexical = store.read((db) =>
+			caps.toolchainCandidatesInTransaction(db, {
+				text: "音楽を作って",
+				available: () => true,
+				lexicalFallback: true,
+				slots: true,
+			}),
+		);
+		expect(lexical.some((c) => c.id === "music.create")).toBe(true);
+		expect(lexical.every((c) => c.score.ftsRank !== null)).toBe(true);
+		expect(
+			store.read((db) =>
+				caps.toolchainCandidatesInTransaction(db, {
+					text: "短",
+					available: () => true,
+					lexicalFallback: true,
+				}),
+			),
+		).toEqual([]);
 	} finally {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
-});
-
-test("a router passage is the name, the summary and the first two use cases, at most the criterion's length", () => {
-	expect(
-		routerPassage({
-			title: "天気予報",
-			summary: "地名と日の天気を答える",
-			useWhen: ["天気を聞かれた", "気温を聞かれた", "傘が要るか聞かれた"],
-		}),
-	).toBe("天気予報: 地名と日の天気を答える（天気を聞かれた／気温を聞かれた）");
-	expect(routerPassage({ title: "計算", summary: "式を計算する" })).toBe(
-		"計算: 式を計算する",
-	);
-	expect(
-		routerPassage({ title: "長い", summary: "あ".repeat(400) }).length,
-	).toBe(ROUTER_PASSAGE_CHARS);
 });

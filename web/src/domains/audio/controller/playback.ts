@@ -138,8 +138,10 @@ export function createAudioPlayback(deps: {
 				!state.context ||
 				waitingEpoch !== playbackEpoch ||
 				playOptions.shouldPlay?.() === false
-			)
+			) {
+				playOptions.onInterrupted?.();
 				return;
+			}
 			this.stopPlayback();
 			const next = state.context.createBufferSource();
 			next.buffer = buffer;

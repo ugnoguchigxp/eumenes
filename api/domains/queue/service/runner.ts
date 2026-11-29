@@ -2,7 +2,6 @@ import { getLogger, withLogContext } from "../../../infrastructure/logger";
 const log = getLogger("queue");
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
-	candidates,
 	claimJob,
 	endAttempt,
 	expiredQueued,
@@ -32,6 +31,57 @@ import {
 	toErrorCode,
 } from "./runner-shared";
 import { createSettler } from "./settle";
+
+function candidateGate(
+	db: Tx,
+	job: JobRecord,
+	handler: HandlerDefinition<unknown, unknown, unknown> | undefined,
+	opts: Resolved,
+	reserved: ReadonlySet<string>,
+	usage: (resource: string) => number,
+	now: number,
+) {
+	const originalResource = job.resourceKey ?? handler?.resourceKey ?? null;
+	const resource = originalResource
+		? (opts.resourceAliases[originalResource] ?? originalResource)
+		: null;
+	let reason = handler ? null : handlerGraceReason(opts, now);
+	if (handler && resource && usage(resource) >= (opts.resources[resource] ?? 1))
+		reason = "resource_busy";
+	if (
+		!reason &&
+		job.concurrencyKey &&
+		(reserved.has(job.concurrencyKey) || earlierOpenSameKey(db, job))
+	)
+		reason = "conversation_order";
+	return { resource, reason };
+}
+
+function hasClaimCandidate(
+	db: Tx,
+	registry: Registry,
+	opts: Resolved,
+	active: ReadonlyMap<string, Active>,
+	usage: (resource: string) => number,
+	now: number,
+): boolean {
+	const reserved = new Set<string>();
+	for (const a of active.values())
+		if (a.concurrencyKey) reserved.add(a.concurrencyKey);
+	for (const job of scanCandidates(db, now)) {
+		const { reason } = candidateGate(
+			db,
+			job,
+			registry.get(job.kind),
+			opts,
+			reserved,
+			usage,
+			now,
+		);
+		if (!reason || job.waitReason !== reason) return true;
+	}
+	return false;
+}
 
 function rollbackPrepare(db: Tx, running: JobRecord, error: unknown) {
 	db.exec("ROLLBACK TO queue_prepare");
@@ -276,21 +326,15 @@ export function createRunner(
 			if (a.concurrencyKey) reserved.add(a.concurrencyKey);
 		for (const job of scanCandidates(db, now)) {
 			const handler = registry.get(job.kind);
-			const originalResource = job.resourceKey ?? handler?.resourceKey ?? null;
-			const resource = originalResource
-				? (opts.resourceAliases[originalResource] ?? originalResource)
-				: null;
-			let reason = handler ? null : handlerGraceReason(opts, now);
-			if (handler && resource) {
-				const cap = opts.resources[resource] ?? 1;
-				if (usage(resource) >= cap) reason = "resource_busy";
-			}
-			if (
-				!reason &&
-				job.concurrencyKey &&
-				(reserved.has(job.concurrencyKey) || earlierOpenSameKey(db, job))
-			)
-				reason = "conversation_order";
+			const { resource, reason } = candidateGate(
+				db,
+				job,
+				handler,
+				opts,
+				reserved,
+				usage,
+				now,
+			);
 			if (reason) {
 				if (job.waitReason !== reason) setWaitReason(db, job.id, reason, now);
 				continue;
@@ -504,7 +548,12 @@ export function createRunner(
 		const now = opts.now();
 		await sweep(now);
 		for (let i = 0; i < opts.tickClaims && !closing; i++) {
-			if (!store.read((db) => candidates(db, opts.now(), 1).length > 0)) break;
+			if (
+				!store.read((db) =>
+					hasClaimCandidate(db, registry, opts, active, usage, opts.now()),
+				)
+			)
+				break;
 			const result = await writeAndFlush(
 				(db) => claimOne(db, opts.now()),
 				false,

@@ -1,8 +1,4 @@
 export type { GeneratedImagePort } from "./service/generated-images";
-export {
-	routingExportRuns,
-	routingExportFixedCards,
-} from "./service/routing-export";
 export { registerDialogue } from "./controller";
 export { /** @public */ migration } from "./repository";
 export type { DialogueService } from "./service";

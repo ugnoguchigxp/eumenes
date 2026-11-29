@@ -25,8 +25,7 @@ const isObject = (v: unknown): v is Json =>
  *   layer is gone.
  * - The removed `codingSupervision` section (instruction approval for the retired CLI runner) is dropped.
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
- * - The router decides every utterance turn (spec router-package-integration 2026-11-04 §1 #12): its `mode` and the
- *   user-intent judge's settings (`intent`), whose routing it replaced, are dropped.
+ * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
  * It is idempotent: a migrated document passes through unchanged.
  */
 export function migrateStoredSettings(
@@ -66,23 +65,8 @@ export function migrateStoredSettings(
 		raw = { ...raw, larm };
 	}
 	if (isObject(raw)) {
-		const { intent: _intent, ...rest } = raw;
+		const { intent: _intent, router: _router, ...rest } = raw;
 		raw = rest;
-		if (isObject(rest.router)) {
-			const {
-				mode: _mode,
-				profile: _profile,
-				entry: _entry,
-				timeoutMs: _timeout,
-				accept: _accept,
-				low: _low,
-				margin: _margin,
-				approve: _approve,
-				multi: _multi,
-				...router
-			} = rest.router;
-			raw = { ...rest, router };
-		}
 	}
 	if (
 		isObject(raw) &&
@@ -152,12 +136,6 @@ export function migrateStoredSettings(
 	const world = raw.world;
 	if (isObject(world) && removedResources.has(String(world.curationResourceId)))
 		out.world = { ...world, curationResourceId: null };
-	const router = raw.router;
-	if (
-		isObject(router) &&
-		removedResources.has(String(router.structureResourceId))
-	)
-		out.router = { ...router, structureResourceId: null };
 	return { document: out, removedConnectionIds: [...removed] };
 }
 

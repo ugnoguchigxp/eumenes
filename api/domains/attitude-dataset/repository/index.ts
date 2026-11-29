@@ -1,6 +1,17 @@
-import { mkdirSync, openSync, fchmodSync, closeSync, chmodSync } from "node:fs";
+import {
+	chmodSync,
+	closeSync,
+	existsSync,
+	fchmodSync,
+	mkdirSync,
+	openSync,
+} from "node:fs";
 import { dirname } from "node:path";
-import { openStore, type Migration } from "../../../infrastructure/sqlite";
+import {
+	openStore,
+	type Migration,
+	type SqliteStore,
+} from "../../../infrastructure/sqlite";
 
 /** Set the database mode before SQLite creates its WAL/SHM sidecars. */
 export function openAttitudeStore(path: string) {
@@ -19,6 +30,35 @@ export function openAttitudeStore(path: string) {
 		}
 	}
 	return openStore(path, migrations);
+}
+
+/** Handle that defers creating the private dataset DB until collection is enabled (or an existing DB is found). */
+export type LazyAttitudeStore = {
+	readonly opened: boolean;
+	current(): SqliteStore | null;
+	open(): SqliteStore;
+	close(): Promise<void>;
+};
+
+export function createLazyAttitudeStore(path: string): LazyAttitudeStore {
+	let store: SqliteStore | null = existsSync(path)
+		? openAttitudeStore(path)
+		: null;
+	return {
+		get opened() {
+			return store !== null;
+		},
+		current: () => store,
+		open() {
+			if (!store) store = openAttitudeStore(path);
+			return store;
+		},
+		async close() {
+			const opened = store;
+			store = null;
+			if (opened) await opened.close();
+		},
+	};
 }
 
 export const migration = `

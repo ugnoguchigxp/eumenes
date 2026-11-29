@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { cardPassages } from "eumenes_router";
 import { z } from "zod";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +14,11 @@ import {
 	WEB,
 	type Env,
 } from "../../domains/browser/test/fakes";
-import { createCapabilities, validators } from "../../domains/capabilities";
+import {
+	createCapabilities,
+	toolchainPassages,
+	validators,
+} from "../../domains/capabilities";
 import { createQueue } from "../../domains/queue";
 import {
 	createAdapterRegistry,
@@ -205,21 +208,21 @@ test("a validated invocation reaches the adapter and starts a capture of that ta
 const OPERATE = "toolchain:browser.operate@12";
 const OPERATE_BINDING = "binding:browser.operate@6";
 
-test("the active router descriptions distinguish opening a link from taking a screenshot", async () => {
+test("the active browser descriptions distinguish opening a link from taking a screenshot", async () => {
 	const s = await setup();
-	const cards = s.store.read((db) =>
-		s.capabilities.routerCardsInTransaction(db),
+	const active = s.store.read((db) =>
+		s.capabilities.toolchainsInTransaction(db),
 	);
-	const operate = cards.find((card) => card.id === "browser.operate")!;
-	const capture = cards.find((card) => card.id === "browser.capture")!;
-	expect(operate.revision).toBe("12");
-	expect(capture.revision).toBe("9");
-	expect(cardPassages(operate).join("\n")).toContain("このURLを開いて");
-	expect(cardPassages(operate).join("\n")).toContain(
+	const operate = active.find((card) => card.id === "browser.operate")!;
+	const capture = active.find((card) => card.id === "browser.capture")!;
+	expect(operate.revision).toBe(12);
+	expect(capture.revision).toBe(9);
+	expect(toolchainPassages(operate).join("\n")).toContain("このURLを開いて");
+	expect(toolchainPassages(operate).join("\n")).toContain(
 		"このリンクをブラウザで開いて",
 	);
-	expect(cardPassages(capture).join("\n")).toContain("スクリーンショット");
-	expect(cardPassages(capture).join("\n")).not.toContain("接続");
+	expect(toolchainPassages(capture).join("\n")).toContain("スクリーンショット");
+	expect(toolchainPassages(capture).join("\n")).not.toContain("接続");
 });
 
 test("the operate toolchain is a command toolchain that starts a single-shot task with the binding's policy", async () => {

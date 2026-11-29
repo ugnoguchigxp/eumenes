@@ -182,6 +182,7 @@ export function createTerminator(
 	const causes = new Set<string>();
 	return (cause) => {
 		if (causes.size) {
+			if (cause === "process_guard") return;
 			if (!causes.has(cause)) {
 				causes.add(cause);
 				return;

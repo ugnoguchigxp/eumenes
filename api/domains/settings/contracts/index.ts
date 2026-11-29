@@ -238,46 +238,6 @@ const personas = ["butler", "maid", "strategist", "sage"] as const;
 const backgroundSchema = z.enum(["light-fairy", "spatial", "live2d-hiyori"]);
 export type BackgroundKind = z.infer<typeof backgroundSchema>;
 export const backgroundKinds = backgroundSchema.options;
-const routerStructureTimeoutMs = z.number().int().min(1000).max(30000);
-const routerUnit = z.number().min(0).max(1);
-const routerFeedbackWeight = z.number().min(0).max(5);
-const routerSettingsShape = {
-	/** The decision resource, with the conversation's cloud resource as the default. */
-	structureResourceId: z.uuid().nullable(),
-	/** One deadline across structure, retrieval and selection. */
-	structureTimeoutMs: routerStructureTimeoutMs,
-	/** Minimum vector similarity for applying a saved correction. */
-	feedbackNear: routerUnit,
-	/** A positive weight enables candidate expansion from agreeing nearby corrections. */
-	feedbackWeight: routerFeedbackWeight,
-};
-const routerDefaults = {
-	structureResourceId: null,
-	structureTimeoutMs: 8000,
-	feedbackNear: 0.95,
-	feedbackWeight: 2,
-};
-export const routerSettingsSchema = z
-	.object({
-		structureResourceId: routerSettingsShape.structureResourceId.default(
-			routerDefaults.structureResourceId,
-		),
-		structureTimeoutMs: routerSettingsShape.structureTimeoutMs.default(
-			routerDefaults.structureTimeoutMs,
-		),
-		feedbackNear: routerSettingsShape.feedbackNear.default(
-			routerDefaults.feedbackNear,
-		),
-		feedbackWeight: routerSettingsShape.feedbackWeight.default(
-			routerDefaults.feedbackWeight,
-		),
-	})
-	.strict();
-export type RouterSettings = z.infer<typeof routerSettingsSchema>;
-export const routerPatchSchema = z
-	.object(routerSettingsShape)
-	.partial()
-	.strict();
 export const settingsSchema = z
 	.object({
 		revision: z.number().int().nonnegative(),
@@ -385,7 +345,6 @@ export const settingsSchema = z
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})
 			.strict(),
-		router: routerSettingsSchema.default(routerDefaults),
 		world: z
 			.object({
 				/**
@@ -556,18 +515,6 @@ export const settingsSchema = z
 					path: ["routes", "tts", "mode"],
 				});
 		}
-		const structureResource = s.router.structureResourceId;
-		if (
-			structureResource &&
-			!s.resources.some(
-				(r) => r.id === structureResource && r.purpose === "llm",
-			)
-		)
-			ctx.addIssue({
-				code: "custom",
-				message: "構造の判断に使うAIが会話モデルとして登録されていません",
-				path: ["router", "structureResourceId"],
-			});
 		const worldResource = s.world.curationResourceId;
 		if (
 			worldResource &&
