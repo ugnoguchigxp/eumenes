@@ -53,7 +53,7 @@ const refused = (reason: string, more: Record<string, unknown> = {}) => ({
 
 /**
  * The registered goals are operated through the conversation's `memory` tool (`kind: goal` with a `goal` operation;
- * spec/.todo/goal-memory-tool-integration-design-2026-11-29.md): no goal tool of its own is offered. The goal host's
+ * spec/.archived/goal-memory-tool-integration-design-2026-11-29.md): no goal tool of its own is offered. The goal host's
  * contract (the package's `withGoalReplyTools`: the quote stands in the user's words of this reply, the work
  * permission, the goal's current revision) applies each operation as before; this names the goal's id, its revision
  * and the design's digest from the slot, so the model copies none of them. A permission for a design that is no

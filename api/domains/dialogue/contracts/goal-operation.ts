@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * An operation on the registered goals (the agenda's ten slots), asked through the `memory` tool with `kind: goal`
- * (spec/.todo/goal-memory-tool-integration-design-2026-11-29.md). The agent names a slot and, for a design it was
+ * (spec/.archived/goal-memory-tool-integration-design-2026-11-29.md). The agent names a slot and, for a design it was
  * shown, the design note: the host resolves the goal's id, its revision and the design's digest, so none of them is
  * copied by the model. The agency's host applies it; a conversation without one refuses it.
  */
@@ -30,13 +30,14 @@ const workPermission = z
 	})
 	.strict();
 
-export const goalOperation = z
+const desiredState = z.string().trim().min(1).max(500);
+const goalFields = z
 	.object({
 		action: z.enum(GOAL_ACTIONS),
 		/** The slot (1 to 10). A registration without one takes the first free slot. */
 		slot: z.number().int().min(1).max(10).optional(),
 		/** What is to be reached and how it is known to be reached (`register`, `revise`). */
-		desiredState: z.string().trim().min(1).max(500).optional(),
+		desiredState: desiredState.optional(),
 		priority: z.number().int().min(0).max(100).optional(),
 		/** The design note the user was shown (`goal-design-…`), for `authorize_mock`. */
 		design: z.string().trim().min(1).max(160).optional(),
@@ -47,13 +48,18 @@ export const goalOperation = z
 			.strict()
 			.optional(),
 	})
-	.strict()
-	.superRefine((goal, ctx) => {
-		const missing = (key: string) =>
-			ctx.addIssue({ code: "custom", path: [key], message: "required" });
-		if (goal.action === "register" && !goal.desiredState)
-			missing("desiredState");
-		if (goal.action !== "list" && goal.action !== "register" && !goal.slot)
-			missing("slot");
-	});
+	.strict();
+
+// A refinement alone would omit the registration requirement from the model's tool schema.
+export const goalOperation = z.union([
+	goalFields.extend({ action: z.literal("register"), desiredState }),
+	goalFields
+		.extend({
+			action: z.enum(GOAL_ACTIONS.filter((action) => action !== "register")),
+		})
+		.superRefine((goal, ctx) => {
+			if (goal.action !== "list" && !goal.slot)
+				ctx.addIssue({ code: "custom", path: ["slot"], message: "required" });
+		}),
+]);
 export type GoalOperation = z.infer<typeof goalOperation>;

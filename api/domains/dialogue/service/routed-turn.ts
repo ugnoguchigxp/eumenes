@@ -34,24 +34,21 @@ const log = getLogger("dialogue");
 /** The host's words for a turn whose call failed before anything was said. */
 const SAID_FAILED = systemContext("dialogue.contexts.local.turn-failed", {});
 /** Strip non-structural string length bounds from the tool schema sent to the model; Zod still enforces them. */
-function compactToolSchema(
-	schema: Record<string, unknown>,
-): Record<string, unknown> {
+function compactToolSchema(schema: unknown): unknown {
+	if (Array.isArray(schema)) return schema.map(compactToolSchema);
+	if (!schema || typeof schema !== "object") return schema;
 	const out: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(schema)) {
 		if (key === "$schema" || key === "minLength" || key === "maxLength")
 			continue;
-		out[key] =
-			value && typeof value === "object" && !Array.isArray(value)
-				? compactToolSchema(value as Record<string, unknown>)
-				: value;
+		out[key] = compactToolSchema(value);
 	}
 	return out;
 }
 
 const memoryParameters = compactToolSchema(
-	z.toJSONSchema(memoryArgs.options[0]!) as Record<string, unknown>,
-);
+	z.toJSONSchema(memoryArgs.options[0]!),
+) as Record<string, unknown>;
 /** The memory calls one reply may make: a request, and the repairs of a refused one. */
 const MEMORY_CALLS = 3;
 /**
