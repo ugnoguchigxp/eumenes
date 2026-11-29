@@ -116,7 +116,7 @@
 		{
 			"kind": "artifact",
 			"id": "image.generation",
-			"revision": 2,
+			"revision": 3,
 			"title": "画像生成",
 			"variants": [
 				{

@@ -27,7 +27,7 @@ test("image screen bundle seeds one registered screen and reads the image domain
 			entries.filter((entry) => entry.artifactId === "image.generation"),
 		).toEqual([
 			expect.objectContaining({
-				artifactRevisionId: "artifact:image.generation@2",
+				artifactRevisionId: "artifact:image.generation@3",
 				adapterRefs: [IMAGE_SCREEN_ADAPTER_REF],
 				title: "画像生成",
 			}),
@@ -35,7 +35,7 @@ test("image screen bundle seeds one registered screen and reads the image domain
 
 		const artifact = store.read((db) =>
 			artifactDefinitionV1.parse(
-				caps.documentInTransaction(db, "artifact:image.generation@2")?.document,
+				caps.documentInTransaction(db, "artifact:image.generation@3")?.document,
 			),
 		);
 		expect(artifact.variants[0]!.definition).toMatchObject({
