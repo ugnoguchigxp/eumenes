@@ -51,28 +51,28 @@
 			"tokens": 149
 		},
 		"tools.talkWork": {
-			"chars": 1170,
-			"tokens": 553
+			"chars": 1360,
+			"tokens": 667
 		},
 		"tool.find_toolchain": {
 			"chars": 250,
 			"tokens": 125
 		},
 		"tool.delegate": {
-			"chars": 917,
-			"tokens": 426
+			"chars": 1107,
+			"tokens": 540
 		},
 		"tools.agenda": {
-			"chars": 1341,
-			"tokens": 640
+			"chars": 1434,
+			"tokens": 710
 		},
 		"tool.start_preparation": {
 			"chars": 438,
 			"tokens": 239
 		},
 		"tool.read_note": {
-			"chars": 188,
-			"tokens": 72
+			"chars": 281,
+			"tokens": 143
 		},
 		"tool.show_note": {
 			"chars": 209,

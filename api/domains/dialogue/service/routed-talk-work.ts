@@ -1,6 +1,7 @@
+import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import type { AgentToolDefinition } from "../contracts";
-import { TOOL_NAMES } from "./generation-tools";
+import { delegateArgs, TOOL_NAMES } from "./generation-tools";
 import { handWith, type Fields } from "./routed-actions";
 import type { ChoiceCandidate } from "./routed-choice";
 import { offerSources } from "./conversation-offers";
@@ -14,6 +15,7 @@ const RESOURCE_REFS = 8;
 /** What a search's query and a hand-over's request keep of the reply's words. */
 const QUERY_CHARS = 2000;
 const REQUEST_CHARS = 8000;
+const log = getLogger("dialogue");
 
 /**
  * What `delegate` may do to work already handed over (the agent's `assignments`): the user's answer to its question,
@@ -53,6 +55,13 @@ export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
 					description: "担当への作業指示全文",
 				},
 				diagnosticRef: { type: "string", description: "該当診断参照 e<n>" },
+				refs: {
+					type: "array",
+					maxItems: RESOURCE_REFS,
+					items: { type: "string", pattern: "^a[0-9]+$" },
+					description:
+						"依頼で指定された資料番号だけ。画像を読む担当には対象画像の番号を1件渡す。",
+				},
 				resolveUnsaved: {
 					type: "string",
 					enum: ["discard"],
@@ -183,6 +192,18 @@ export function createTalkWork(turn: Turn) {
 			});
 		const choice = found.get(args.toolchain);
 		if (!choice) return answer({ delegated: false, code: "unknown_toolchain" });
+		const selectedRefs = delegateArgs.shape.refs.safeParse(args.refs);
+		if (!selectedRefs.success) {
+			log.warn("dialogue.operation_rejected", {
+				kind: TOOL_NAMES.delegate,
+				reason: "invalid_refs",
+			});
+			return answer({
+				delegated: false,
+				code: "invalid_arguments",
+				field: "refs",
+			});
+		}
 		// The reply owns the request. The fill supplies arguments specific to the selected toolchain.
 		const said = turn.said();
 		const filled = await fieldsOf(
@@ -231,6 +252,7 @@ export function createTalkWork(turn: Turn) {
 				? { refs: resources }
 				: {}),
 			...given,
+			...(selectedRefs.data === undefined ? {} : { refs: selectedRefs.data }),
 			...(typeof args.diagnosticRef === "string"
 				? { diagnosticRef: args.diagnosticRef }
 				: {}),

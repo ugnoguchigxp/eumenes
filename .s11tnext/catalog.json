@@ -2295,16 +2295,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "State か検索候補の担当へ頼む。request に対象・作業・合意条件を書く。資料の範囲は担当の説明を参照。訂正は維持条件と変更点。不具合の初回分析は diagnosticRef（e<n>）を渡し、対象が曖昧なら発生箇所を示して確認する。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。"
+                  "value": "State か検索候補の担当へ頼む。request に対象・作業・合意条件を書く。refs には利用者が指定した資料番号だけを入れる。画像を読む担当には画像1件を refs で渡す。資料が特定できなければ確認する。訂正は維持条件と変更点。不具合の初回分析は diagnosticRef（e<n>）を渡し、対象が曖昧なら発生箇所を示して確認する。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:fdbe9db0204193823cb6412062ef4416189cf89a97b10f1e0101b265b8ab69b3"
+          "artifactHash": "sha256:cf1db39dd09e71945813a981d08c60343f169ec6b7c402afa7d5282987d5c72c"
         }
       },
-      "definitionHash": "sha256:9b74a235288d4b665546b018c693170158c13cb54d1fffbdbea5618489a8524a",
-      "releaseDigest": "sha256:95bee943186b71b5f818c0d70a9b07749962edd2ff03a808ec212723156c937b"
+      "definitionHash": "sha256:70837a330ec3c8517158df50c3b36e32ee6a9feb46e6af9fcb661a9287df1196",
+      "releaseDigest": "sha256:67fe9e607f44d2d241fbcea9c392d4ae83a1087f11820ac22f1e25372ea18287"
     },
     "dialogue.contexts.local.talk-find": {
       "key": "dialogue.contexts.local.talk-find",
@@ -3705,5 +3705,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:bbc157289d99297e5b9f020aed0b1585ef1630d607a5857601a51c55027b9fbb"
+  "catalogDigest": "sha256:f9bd7721b92128ba2ad2b1b3d8e0a620d80dfad8400b1ed363e4f29bbceac5ac"
 }
