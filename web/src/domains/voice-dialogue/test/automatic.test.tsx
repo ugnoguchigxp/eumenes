@@ -359,6 +359,33 @@ test("a refused claim is skipped and the next answer is still read", async () =>
 	expect(player.play.mock.calls[0]?.[0]).toBe("answer:next");
 });
 
+test("an answer claimed just as the user's voice turn starts is read once the turn ends", async () => {
+	const { hook, player, claim } = fixture();
+	let grant!: (claimed: boolean) => void;
+	claim.mockImplementationOnce(
+		() =>
+			new Promise<boolean>((resolve) => {
+				grant = resolve;
+			}),
+	);
+	const adopted = answer("held");
+	const props = {
+		runs: [adopted.run],
+		messages: [adopted.message],
+		enabled: true,
+	};
+	hook.rerender(props);
+	await waitFor(() => expect(claim).toHaveBeenCalledOnce());
+	hook.rerender({ ...props, blocked: true });
+	await act(async () => grant(true));
+	expect(player.play).not.toHaveBeenCalled();
+	hook.rerender({ ...props, blocked: false });
+	await waitFor(() => expect(player.play).toHaveBeenCalledOnce());
+	expect(player.play.mock.calls[0]?.[0]).toBe("answer:held");
+	// The claim is held already; asking again would be refused as already claimed.
+	expect(claim).toHaveBeenCalledOnce();
+});
+
 test("a screen that does not play sound reads nothing, claims nothing and does not catch up later", async () => {
 	const { hook, player, claim } = fixture();
 	const quiet = answer("quiet");

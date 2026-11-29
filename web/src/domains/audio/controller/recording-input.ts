@@ -2,15 +2,31 @@ import recorderWorkletUrl from "../worklet/recorder.worklet.ts?worker&url";
 import type { AudioOptions, LostReason } from "./audio-options";
 const FRAME_SAMPLES = 2048;
 
+const recorderModules = new WeakMap<BaseAudioContext, Promise<void>>();
+
+/** Loads the recorder worklet once per context; a failed load is tried again next time. */
+export function loadRecorderModule(ctx: BaseAudioContext): Promise<void> {
+	const known = recorderModules.get(ctx);
+	if (known) return known;
+	const loading = (async () => {
+		if (typeof ctx.audioWorklet?.addModule !== "function")
+			throw new Error("audio_worklet_unavailable");
+		await ctx.audioWorklet.addModule(recorderWorkletUrl);
+	})();
+	recorderModules.set(ctx, loading);
+	loading.catch(() => {
+		if (recorderModules.get(ctx) === loading) recorderModules.delete(ctx);
+	});
+	return loading;
+}
+
 /** Captures microphone frames with an AudioWorklet (off the main thread). */
 export async function openRecorderNode(
 	ctx: AudioContext,
 	onFrame: (frame: Float32Array) => void,
 	onFailure: () => void,
 ): Promise<{ node: AudioWorkletNode; drain: () => void }> {
-	if (typeof ctx.audioWorklet?.addModule !== "function")
-		throw new Error("audio_worklet_unavailable");
-	await ctx.audioWorklet.addModule(recorderWorkletUrl);
+	await loadRecorderModule(ctx);
 	const node = new AudioWorkletNode(ctx, "eumenes-recorder", {
 		numberOfInputs: 1,
 		numberOfOutputs: 1,

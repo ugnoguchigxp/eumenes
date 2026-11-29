@@ -15,6 +15,8 @@ type Pending = {
 	/** The claim's key (spec tts-single-lane §4.3). */
 	sourceKey: string;
 	stream?: RunSpeechSource;
+	/** This screen already holds the claim; the speech waits for the block to clear. */
+	claimed?: boolean;
 };
 
 /**
@@ -233,10 +235,15 @@ export function useAutomaticSpeech({
 						}
 						continue;
 					}
-					const claimed = await latest.current
-						.claim(answer.sourceKey)
-						.catch(() => false);
-					if (!claimed || !current()) continue;
+					const claimed =
+						answer.claimed ||
+						(await latest.current.claim(answer.sourceKey).catch(() => false));
+					if (!claimed) continue;
+					if (!current()) {
+						// The claim cannot be taken twice: keep the speech for when the block clears.
+						pending.current.unshift({ ...answer, claimed: true });
+						break;
+					}
 					await latest.current.player.play(
 						answer.id,
 						answer.text,

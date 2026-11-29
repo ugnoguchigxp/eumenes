@@ -106,6 +106,141 @@ test("cancelled microphone permission cannot make capture ready", async () => {
 	await audio.stop();
 });
 
+test("the voice model loads while microphone permission is pending", async () => {
+	const mic = recorder();
+	const created = vi.mocked(createSpeechClassifier);
+	created.mockClear();
+	let allow!: (stream: {
+		getTracks: () => { stop: typeof mic.stop }[];
+	}) => void;
+	vi.stubGlobal("navigator", {
+		mediaDevices: {
+			getUserMedia: () =>
+				new Promise((resolve) => {
+					allow = resolve;
+				}),
+		},
+	});
+	const audio = createAudioController(
+		() => {},
+		() => {},
+		() => {},
+	);
+	try {
+		const starting = audio.start();
+		expect(created).toHaveBeenCalledTimes(1);
+		allow({ getTracks: () => [{ stop: mic.stop }] });
+		await starting;
+		expect(created).toHaveBeenCalledTimes(1);
+	} finally {
+		await audio.stop();
+	}
+});
+
+test("a failed model load before the microphone opens is loaded again on the next start", async () => {
+	const mic = recorder();
+	const created = vi.mocked(createSpeechClassifier);
+	created.mockClear();
+	created.mockImplementationOnce(async () => {
+		throw new Error("voice_detector_unavailable");
+	});
+	let deny!: (error: Error) => void;
+	vi.stubGlobal("navigator", {
+		mediaDevices: {
+			getUserMedia: () =>
+				new Promise((_resolve, reject) => {
+					deny = reject;
+				}),
+		},
+	});
+	const audio = createAudioController(
+		() => {},
+		() => {},
+		() => {},
+	);
+	try {
+		const first = audio.start();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		deny(new Error("denied"));
+		await expect(first).rejects.toThrow("denied");
+		vi.stubGlobal("navigator", {
+			mediaDevices: {
+				getUserMedia: async () => ({ getTracks: () => [{ stop: mic.stop }] }),
+			},
+		});
+		await audio.start();
+		expect(created).toHaveBeenCalledTimes(2);
+	} finally {
+		await audio.stop();
+	}
+});
+
+test("a voice model that cannot even be created fails the start through the error state", async () => {
+	const mic = recorder();
+	const created = vi.mocked(createSpeechClassifier);
+	created.mockClear();
+	created.mockImplementationOnce(() => {
+		throw new Error("worker_blocked");
+	});
+	const states = vi.fn();
+	const audio = createAudioController(
+		states,
+		() => {},
+		() => {},
+	);
+	try {
+		await expect(audio.start()).rejects.toThrow("worker_blocked");
+		expect(states.mock.lastCall?.[0]).toMatchObject({
+			phase: "error",
+			error: "worker_blocked",
+			inputPhase: "idle",
+		});
+		expect(mic.stop).not.toHaveBeenCalled();
+		await audio.start();
+		expect(created).toHaveBeenCalledTimes(2);
+	} finally {
+		await audio.stop();
+	}
+});
+
+test("a second stop while the first is closing still releases the voice model", async () => {
+	recorder();
+	const created = vi.mocked(createSpeechClassifier);
+	created.mockClear();
+	const close = vi.fn();
+	created.mockImplementationOnce(async () => ({
+		classify: () => 0,
+		reset() {},
+		close,
+	}));
+	let closes = 0;
+	vi.stubGlobal(
+		"AudioContext",
+		class {
+			sampleRate = 16000;
+			audioWorklet = workletModule;
+			destination = {};
+			async resume() {}
+			async close() {
+				// A context closes once; closing it again is an InvalidStateError.
+				if (closes++) throw new Error("InvalidStateError");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+			createMediaStreamSource() {
+				return { connect() {}, disconnect() {} };
+			}
+		},
+	);
+	const audio = createAudioController(
+		() => {},
+		() => {},
+		() => {},
+	);
+	await audio.start();
+	await Promise.all([audio.stop(), audio.stop()]);
+	expect(close).toHaveBeenCalled();
+});
+
 test("microphone failure clears capture preparation", async () => {
 	recorder();
 	vi.stubGlobal("navigator", {

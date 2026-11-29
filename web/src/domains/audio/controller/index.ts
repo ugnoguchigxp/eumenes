@@ -4,6 +4,7 @@ import { createAudioPlayback } from "./playback";
 import { traceAudioOutput } from "./playback-trace";
 import {
 	openMicrophone,
+	loadRecorderModule,
 	openRecorderNode,
 	watchInputDevices,
 } from "./recording-input";
@@ -240,16 +241,22 @@ export function createAudioController(
 			lostReported = false;
 			const recordingEpoch = ++inputEpoch;
 			try {
+				// The model (and later the recorder worklet) loads while the microphone and output open: speech
+				// before capture is ready is lost, so the start waits for the slowest step, not each in turn.
+				const loading = (classifier ??= createSpeechClassifier());
+				// A failed load is not kept: the next start tries again (also when an earlier step failed).
+				loading.catch(() => {
+					if (classifier === loading) classifier = undefined;
+				});
 				const opened = await openMicrophone(options);
 				if (state.disposed || inputPaused || recordingEpoch !== inputEpoch) {
-					opened.getTracks().forEach((t) => {
-						t.stop();
-					});
+					for (const track of opened.getTracks()) track.stop();
 					return;
 				}
 				stream = opened;
 				const startedContext = state.context ?? new AudioContext();
 				state.context = startedContext;
+				loadRecorderModule(startedContext).catch(() => {});
 				await applyOutputDevice(startedContext, options.outputDevice);
 				if (
 					state.disposed ||
@@ -268,12 +275,7 @@ export function createAudioController(
 					return;
 				outputWatch.watch(startedContext);
 				output.startKeepAlive(startedContext);
-				const loading = (classifier ??= createSpeechClassifier());
-				// A failed load is not kept: the next start tries again.
-				const model = await loading.catch((error: unknown) => {
-					if (classifier === loading) classifier = undefined;
-					throw error;
-				});
+				const model = await loading;
 				// stop() during the load released nothing yet; this start owns the release.
 				if (state.disposed) return model.close();
 				if (
@@ -421,7 +423,7 @@ export function createAudioController(
 			stream?.getTracks().forEach((t) => {
 				t.stop();
 			});
-			await state.context?.close();
+			await state.context?.close().catch(() => {}); // a second stop() must still release
 			source = undefined;
 			stream = undefined;
 			state.context = undefined;

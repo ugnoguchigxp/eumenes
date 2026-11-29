@@ -152,6 +152,15 @@ export function registerVoiceDialogue(
 				...(emotion ? { "X-Avatar-Emotion": emotion } : {}),
 			});
 		} catch (error) {
+			// The screen dropped the clause (stopped, interrupted, or moved on): a cancellation, not a TTS failure.
+			if (c.req.raw.signal.aborted) {
+				log.info("voice.replay_cancelled", {
+					route: "/api/voice/replay/audio",
+					reason: "cancelled",
+				});
+				// Nobody reads the answer; 499 is the usual "client closed request".
+				return new Response(null, { status: 499 });
+			}
 			// Only machine-readable codes (e.g. larm_inference_401) reach the client.
 			const code = toErrorCode(error, "replay_failed");
 			log.error(
@@ -175,6 +184,14 @@ export function registerVoiceDialogue(
 				"Cache-Control": "no-store",
 			});
 		} catch (error) {
+			// Settings stopped the sample before it was ready: a cancellation, not a TTS failure.
+			if (c.req.raw.signal.aborted) {
+				log.info("voice.sample_cancelled", {
+					route: "/api/voice/sample",
+					reason: "cancelled",
+				});
+				return new Response(null, { status: 499 });
+			}
 			const code = toErrorCode(error, "sample_failed");
 			log.error(
 				"voice.sample_failed",

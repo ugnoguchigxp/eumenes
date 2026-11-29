@@ -78,6 +78,84 @@ test("valid bounded WAV reaches voice service once", async () => {
 	expect(accepted).toBe(1);
 });
 
+test("a replay the screen abandons is a cancellation, not a TTS failure", async () => {
+	const lines: string[] = [];
+	configureLogging({
+		level: "debug",
+		destination: { write: (line) => void lines.push(line) },
+	});
+	try {
+		const app = new Hono();
+		registerVoiceDialogue(app, {
+			available: () => true,
+			replaySpeech: (_text: string, signal: AbortSignal) =>
+				new Promise((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				}),
+		} as unknown as VoiceDialogueService);
+		const screen = new AbortController();
+		const pending = app.request(
+			new Request("http://localhost/api/voice/replay/audio", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ text: "よかったですね。" }),
+				signal: screen.signal,
+			}),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		screen.abort();
+		expect((await pending).status).toBe(499);
+		const events = lines.map((line) => JSON.parse(line));
+		expect(events.some((e) => e.event === "voice.replay_failed")).toBe(false);
+		expect(
+			events.find((e) => e.event === "voice.replay_cancelled"),
+		).toMatchObject({ level: "info", reason: "cancelled" });
+	} finally {
+		configureLogging({ level: "silent" });
+	}
+});
+
+test("a sample the settings screen abandons is a cancellation, not a TTS failure", async () => {
+	const lines: string[] = [];
+	configureLogging({
+		level: "debug",
+		destination: { write: (line) => void lines.push(line) },
+	});
+	try {
+		const app = new Hono();
+		registerVoiceDialogue(app, {
+			available: () => true,
+			sampleAudio: (_input: unknown, signal: AbortSignal) =>
+				new Promise((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				}),
+		} as unknown as VoiceDialogueService);
+		const screen = new AbortController();
+		const pending = app.request(
+			new Request("http://localhost/api/voice/sample", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ speed: 1 }),
+				signal: screen.signal,
+			}),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		screen.abort();
+		expect((await pending).status).toBe(499);
+		const events = lines.map((line) => JSON.parse(line));
+		expect(events.some((e) => e.event === "voice.sample_failed")).toBe(false);
+		expect(
+			events.find((e) => e.event === "voice.sample_cancelled"),
+		).toMatchObject({ level: "info", reason: "cancelled" });
+	} finally {
+		configureLogging({ level: "silent" });
+	}
+});
+
 test("replay failure logs and returns a code, never the raw message", async () => {
 	const lines: string[] = [];
 	configureLogging({

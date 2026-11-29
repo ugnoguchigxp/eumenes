@@ -38,6 +38,14 @@ test("no clause exceeds 240 characters even when the first boundary is far away"
 	expect(urlChunks.length).toBeGreaterThan(1);
 	expect(urlChunks.every((c) => c.length <= 240)).toBe(true);
 });
+test("a forced cut never splits an emoji into broken halves", () => {
+	const long = "あ".repeat(239) + "😀" + "い".repeat(100) + "。";
+	const chunks = new SpeechSentences().append(long, true);
+	expect(chunks.join("")).toBe(long);
+	expect(chunks.some((c) => /[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/.test(c))).toBe(
+		false,
+	);
+});
 test("finished clauses split at Japanese/English boundaries for every token split", () => {
 	const source =
 		"設定は Open the settings で変えます。API キーは Docker に入れます。Thank you for waiting.";
