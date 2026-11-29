@@ -108,9 +108,9 @@ export function useWorkspace({
 	usePlaylistArtifacts(client, "main", openPlaylist);
 	const activeTimers = useQuery(activeTimersQuery(client));
 	const settings = useSettings(client);
-	const usage = useQuery({
+	const lastAccepted = useQuery({
 		queryKey: [queryRoots.inferenceUsage, client.identity],
-		queryFn: () => client.inferenceUsage(),
+		queryFn: () => client.inferenceLastAccepted(),
 		retry: 0,
 	});
 	const stewardActivity = useQuery({
@@ -118,9 +118,13 @@ export function useWorkspace({
 		queryFn: ({ signal }) => client.stewardActivity("main", signal),
 		retry: 0,
 	});
-	const actualModel = usage.data?.find(
-		(u) => u.purpose === "llm" && u.accepted,
-	);
+	const actualModel = lastAccepted.data?.llm?.model
+		? {
+				source: lastAccepted.data.llm.source,
+				model: lastAccepted.data.llm.model,
+				billingPath: lastAccepted.data.llm.billingPath,
+			}
+		: undefined;
 	useDocumentTheme(settings.data?.general.theme);
 	const historyScroll = useConversationScroll();
 	const conversation = useConversation(client, "main");

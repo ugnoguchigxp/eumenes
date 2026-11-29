@@ -14,6 +14,7 @@ import type { ExecutionReference } from "../../tool-runtime";
 import {
 	failureLabel,
 	observedRunFailure,
+	recentMemoryCapabilitiesFailures,
 	runFailureRef,
 } from "./run-failures";
 
@@ -194,27 +195,40 @@ export function recentDiagnostics(
 		conversationId,
 		Math.max(0, events.latestSeqInTransaction(db, conversationId) - 40),
 	);
-	return recent
-		.flatMap((event) => {
-			const failed = observedRunFailure(deps, db, event);
-			if (failed)
-				return [
+	const fromEvents = recent.flatMap((event) => {
+		const failed = observedRunFailure(deps, db, event);
+		if (failed)
+			return [
+				{
+					at: failed.at,
+					ref: event.id,
+					line: `- ${failureLabel[failed.operation]}の失敗 ${event.id}（${failed.at}、${failed.status ?? failed.code}）`,
+				},
+			];
+		const evidence = verifiedDiagnostic(deps, db, conversationId, event.id);
+		return evidence
+			? [
 					{
+						at: event.at,
 						ref: event.id,
-						line: `- ${failureLabel[failed.operation]}の失敗 ${event.id}（${failed.at}、${failed.status ?? failed.code}）`,
+						line: `- 予約の診断 ${event.id}（${event.at}${evidence.target.id ? `、予約 ${evidence.target.id}` : ""}）`,
 					},
-				];
-			const evidence = verifiedDiagnostic(deps, db, conversationId, event.id);
-			return evidence
-				? [
-						{
-							ref: event.id,
-							line: `- 予約の診断 ${event.id}（${event.at}${evidence.target.id ? `、予約 ${evidence.target.id}` : ""}）`,
-						},
-					]
-				: [];
-		})
-		.slice(-3);
+				]
+			: [];
+	});
+	const fromMemory = recentMemoryCapabilitiesFailures(
+		deps,
+		db,
+		conversationId,
+	).map((failed) => ({
+		at: failed.at,
+		ref: failed.ref,
+		line: `- ${failureLabel[failed.operation]}の失敗 ${failed.ref}（${failed.at}、${failed.status ?? failed.code}）`,
+	}));
+	return [...fromEvents, ...fromMemory]
+		.sort((a, b) => a.at.localeCompare(b.at) || a.ref.localeCompare(b.ref))
+		.slice(-3)
+		.map(({ ref, line }) => ({ ref, line }));
 }
 
 export function repairDiagnosticReference(

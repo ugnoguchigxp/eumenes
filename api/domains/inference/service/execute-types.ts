@@ -16,6 +16,7 @@ import {
 import { type RequestRow } from "../repository";
 import { type CallSessionRole } from "./attempt-record";
 import type { CloudAgents } from "../adapters/cloud-agents";
+import type { InferenceMemoryLedger } from "./memory-ledger";
 import type { SpeechLane } from "./speech-lane";
 
 export type InferenceOptions = {
@@ -60,6 +61,7 @@ export type CollectionAdoption = {
 /** The service-wide state an execution reads and updates. */
 export type Env = {
 	store: SqliteStore;
+	ledger: InferenceMemoryLedger;
 	settings: SettingsService;
 	options: InferenceOptions;
 	active: Map<string, Running>;

@@ -50,7 +50,7 @@ export function collectorHarness() {
 		Response.json(idleSnapshot());
 	let eventsReply: (url: URL) => Promise<Response> = async () =>
 		Response.json(eventsPage());
-	const repository = createLarmRepository(store, () => clock);
+	const repository = createLarmRepository(() => clock);
 	const make = () =>
 		createLarmCollector({
 			config: () => config,

@@ -208,6 +208,15 @@ export interface InferencePort {
 				cacheReadTokens?: number | null;
 		  })
 		| null;
+	/** Direct in-memory lookup of an attempt's usage by attempt ID. */
+	attemptUsage?(
+		attemptId: string,
+	):
+		| (Omit<Usage, "model"> & {
+				model: string | null;
+				cacheReadTokens?: number | null;
+		  })
+		| null;
 	captureBackgroundControlInTransaction?(
 		db: Database,
 		input: BackgroundControl,
@@ -433,6 +442,17 @@ export const usageSchema = z.object({
 	providerDetails: z.array(exchangeSchema).optional(),
 });
 export type Usage = z.infer<typeof usageSchema>;
+const lastAcceptedEntrySchema = z.object({
+	source: z.string(),
+	model: z.string().nullable(),
+	billingPath: z.string().nullable().optional(),
+});
+export const lastAcceptedSchema = z.object({
+	llm: lastAcceptedEntrySchema.nullable(),
+	asr: lastAcceptedEntrySchema.nullable(),
+	tts: lastAcceptedEntrySchema.nullable(),
+});
+export type LastAccepted = z.infer<typeof lastAcceptedSchema>;
 export const larmDetailsSchema = z.object({
 	profile: z.string(),
 	connectionId: z.string().optional(),
@@ -492,7 +512,6 @@ export const connectionModelsSchema = z.object({
 	}),
 });
 export type ConnectionModels = z.infer<typeof connectionModelsSchema>;
-export * from "./record-pages";
 export * from "./context-render";
 export * from "./context-budget";
 /** HTTP status of each code the screen presence report throws. */

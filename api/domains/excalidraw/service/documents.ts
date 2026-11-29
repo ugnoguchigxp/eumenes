@@ -38,14 +38,6 @@ export function drawingDocuments(
 			(s.revision !== null && doc.revision !== s.revision)
 		)
 			throw new Error("excalidraw_document_identity_mismatch");
-		await store.write((db) => {
-			if (getSession(db, id)?.epoch === s.epoch)
-				updateSession(db, id, {
-					state: "ready",
-					errorCode: null,
-					lastOperation: clock(),
-				});
-		});
 		if (get(id)?.epoch !== s.epoch)
 			throw new Error("excalidraw_connection_invalidated");
 		return doc;

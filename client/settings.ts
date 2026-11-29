@@ -8,7 +8,7 @@ import {
 	connectionModelsSchema,
 	larmDetailsSchema,
 	larmProfilesSchema,
-	usageSchema,
+	lastAcceptedSchema,
 } from "../api/domains/inference/contracts";
 import {
 	diagnosticsSchema,
@@ -17,7 +17,7 @@ import {
 } from "../api/domains/settings/contracts";
 import { callJson, json, withQuery, type Transport } from "./transport";
 
-export type { Usage } from "../api/domains/inference/contracts";
+export type { LastAccepted } from "../api/domains/inference/contracts";
 
 export function settingsClient(t: Transport) {
 	return {
@@ -57,12 +57,11 @@ export function settingsClient(t: Transport) {
 			),
 		settingsDiagnostics: async () =>
 			callJson(t, diagnosticsSchema, "/api/settings/diagnostics"),
-		inferenceUsage: async () =>
-			callJson(t, usageSchema.array(), "/api/inference/usage"),
+		inferenceLastAccepted: async () =>
+			callJson(t, lastAcceptedSchema, "/api/inference/last-accepted"),
 		larmDetails: async () =>
 			callJson(t, larmDetailsSchema, "/api/inference/larm"),
 		larmProfiles: async () =>
 			callJson(t, larmProfilesSchema, "/api/inference/larm/profiles"),
 	};
 }
-export { usagePageQuerySchema } from "../api/domains/inference/contracts";

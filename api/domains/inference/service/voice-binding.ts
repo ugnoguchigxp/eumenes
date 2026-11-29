@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { RequestRow } from "../repository";
-import { get } from "../repository";
+import type { InferenceMemoryLedger } from "./memory-ledger";
+
 export function createVoiceBinding(
+	ledger: InferenceMemoryLedger,
 	valid: (db: Database, id: string) => boolean,
 	allowed: (db: Database, row: RequestRow) => boolean,
 ) {
@@ -12,29 +14,20 @@ export function createVoiceBinding(
 		deadline?: number,
 		transcriptions: string[] = [],
 	) {
-		const transcription = db
-			.query(
-				"SELECT id FROM inference_requests WHERE subject=? AND purpose='asr'",
-			)
-			.get(voiceSubject) as { id: string } | null;
+		const transcription = ledger.findRequest(db, voiceSubject, "asr");
 		if (transcription && !valid(db, transcription.id))
 			throw new Error("permission_revoked");
-		const row = db
-			.query(
-				"SELECT id,status FROM inference_requests WHERE subject=? AND purpose='llm'",
-			)
-			.get(voiceSubject) as { id: string; status: string } | null;
-		if (!row || row.status !== "pending")
+		const policy = ledger.findRequest(db, voiceSubject, "llm");
+		if (!policy || policy.status !== "pending")
 			throw new Error("invalid_voice_inference");
-		const policy = get(db, row.id);
-		if (!policy || !allowed(db, policy)) throw new Error("permission_revoked");
+		if (!allowed(db, policy)) throw new Error("permission_revoked");
 		if (
 			transcriptions.length > 32 ||
 			new Set(transcriptions).size !== transcriptions.length
 		)
 			throw new Error("invalid_voice_inference");
 		for (const id of transcriptions) {
-			const r = get(db, id);
+			const r = ledger.getRequest(db, id);
 			if (
 				!r ||
 				r.purpose !== "asr" ||
@@ -50,16 +43,19 @@ export function createVoiceBinding(
 			]),
 		];
 		if (parents.length) {
-			db.query("UPDATE inference_requests SET parents=? WHERE id=?").run(
-				JSON.stringify(parents),
-				row.id,
-			);
-			db.query(
-				"UPDATE inference_requests SET parents=? WHERE subject=? AND purpose='tts'",
-			).run(JSON.stringify([...parents, row.id]), voiceSubject);
+			ledger.updateRequest(db, policy.id, { parents });
+			const tts = ledger.findRequest(db, voiceSubject, "tts");
+			if (tts)
+				ledger.updateRequest(db, tts.id, { parents: [...parents, policy.id] });
 		}
-		db.query(
-			"UPDATE inference_requests SET subject=?,deadline=MIN(deadline,?) WHERE id=?",
-		).run(runSubject, deadline ?? Number.MAX_SAFE_INTEGER, row.id);
+		const current = ledger.getRequest(db, policy.id);
+		const nextDeadline = Math.min(
+			current?.deadline ?? policy.deadline,
+			deadline ?? Number.MAX_SAFE_INTEGER,
+		);
+		ledger.updateRequest(db, policy.id, {
+			subject: runSubject,
+			deadline: nextDeadline,
+		});
 	};
 }

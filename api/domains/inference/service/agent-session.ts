@@ -110,12 +110,22 @@ export function sweepTaskSessions(
 	now = Date.now(),
 	ttlMs = TASK_SESSION_TTL_MS,
 ) {
+	const cutoff = now - ttlMs;
+	const hasExpired = store.read(
+		(db) =>
+			db
+				.query(
+					"SELECT 1 FROM inference_agent_sessions WHERE role='subagent' AND updated<? LIMIT 1",
+				)
+				.get(cutoff) !== null,
+	);
+	if (!hasExpired) return Promise.resolve(0);
 	return store.write(
 		(db) =>
 			db
 				.query(
 					"DELETE FROM inference_agent_sessions WHERE role='subagent' AND updated<?",
 				)
-				.run(now - ttlMs).changes,
+				.run(cutoff).changes,
 	);
 }

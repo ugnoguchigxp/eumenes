@@ -6,6 +6,7 @@ import { createUsageReader } from "./usage";
 import { createVoiceAccess } from "./voice-access";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
+import { getLogger } from "../../../infrastructure/logger";
 import type { LarmPort } from "../../larm";
 import { createGenerationLanes } from "../../larm";
 import {
@@ -20,7 +21,7 @@ import {
 	type AgentAttemptRevocation,
 	type InferencePort,
 } from "../contracts";
-import { get } from "../repository";
+import { insertInferenceError } from "../repository";
 import { snapshotPort } from "./snapshot-port";
 import type {
 	CollectionAdoption,
@@ -31,7 +32,13 @@ import type {
 import { createAgentSweeper } from "./agent-sweep";
 import { releaseTaskSessions } from "./agent-session";
 import { revokeAgentAttempts } from "./agent-revoke";
+import {
+	createInferenceMemoryLedger,
+	toInferenceError,
+} from "./memory-ledger";
 import { createSpeechLane } from "./speech-lane";
+
+const log = getLogger("inference");
 
 /** Subjects of requests that do not serve the user right now (World extraction, background controls, probes). */
 const BACKGROUND_SUBJECT = /^(world-extract|background|probe):/;
@@ -45,6 +52,68 @@ function taskSessionRelease(store: SqliteStore, ports: Map<string, LarmPort>) {
 	};
 }
 
+type ExternalCodexAttemptInput = {
+	subject: string;
+	model: string | null;
+	started: number;
+	ended: number;
+	status: "succeeded" | "failed";
+	reason: string | null;
+	usage: {
+		input: number;
+		cachedInput: number;
+		output: number;
+		reasoning: number;
+	} | null;
+};
+
+async function recordExternalCodex(
+	deps: {
+		store: SqliteStore;
+		ledger: ReturnType<typeof createInferenceMemoryLedger>;
+		settings: SettingsService;
+		isClosed: () => boolean;
+	},
+	input: ExternalCodexAttemptInput,
+) {
+	const recorded = deps.ledger.recordExternalAttempt({
+		...input,
+		snapshot: deps.settings.get(),
+	});
+	const durationMs = Math.max(0, input.ended - input.started);
+	if (input.status === "succeeded") {
+		log.info("inference.external_codex_succeeded", {
+			subjectId: input.subject,
+			purpose: "llm",
+			source: "cloud",
+			durationMs,
+			...(input.usage
+				? {
+						providerPromptTokens: input.usage.input,
+						providerCachedTokens: input.usage.cachedInput,
+						providerOutputTokens: input.usage.output,
+					}
+				: {}),
+		});
+		return;
+	}
+	log.warn("inference.external_codex_failed", {
+		subjectId: input.subject,
+		purpose: "llm",
+		source: "cloud",
+		reason: input.reason ?? "failed",
+		durationMs,
+	});
+	if (!deps.isClosed() && input.reason !== "cancelled") {
+		await deps.store.write((db) =>
+			insertInferenceError(
+				db,
+				toInferenceError(recorded.request, recorded.attempt),
+			),
+		);
+	}
+}
+
 export function createInference(
 	store: SqliteStore,
 	settings: SettingsService,
@@ -53,22 +122,6 @@ export function createInference(
 	const ports = new Map<string, LarmPort>();
 	const larmLanes = createGenerationLanes();
 	const collectionAdoptions = new Map<string, CollectionAdoption>();
-	const unsubscribeCollection = options.attitudeDataset
-		? store.onCommit(() => {
-				for (const [id, entry] of collectionAdoptions) {
-					const state = store.read((db) => get(db, id))?.status;
-					if (state === "accepted") {
-						collectionAdoptions.delete(id);
-						options.attitudeDataset!.adopt(
-							entry.identity,
-							entry.delivery,
-							entry.voice,
-						);
-					} else if (state && state !== "pending")
-						collectionAdoptions.delete(id);
-				}
-			})
-		: () => {};
 	const listeners = new Set<() => void>();
 	/** Told when a request starts or ends running (see foregroundBusy). */
 	const activityListeners = new Set<() => void>();
@@ -76,6 +129,37 @@ export function createInference(
 	const active = new Map<string, Running>();
 	const cooldown = new Map<string, number>();
 	const closingPorts = new Set<Promise<void>>();
+	let commitGeneration = 0;
+
+	const ledger = createInferenceMemoryLedger(store, {
+		activeIds: () => new Set(active.keys()),
+		onCommitted(revoked) {
+			commitGeneration++;
+			if (options.attitudeDataset) {
+				for (const [id, entry] of collectionAdoptions) {
+					const state = ledger.getRequestCommitted(id)?.status;
+					if (state === "accepted") {
+						collectionAdoptions.delete(id);
+						options.attitudeDataset.adopt(
+							entry.identity,
+							entry.delivery,
+							entry.voice,
+						);
+					} else if (state && state !== "pending")
+						collectionAdoptions.delete(id);
+				}
+			}
+			for (const requestId of revoked) {
+				if (!ledger.hasRevokedAttempt(requestId)) continue;
+				const running = active.get(requestId);
+				// A call that keeps its request is told its input is stale: the host prepares the answer again.
+				running?.controller.abort(
+					running.retained ? new StaleAnswerInput() : undefined,
+				);
+			}
+		},
+	});
+
 	const screen = createScreenPresence(
 		() => port(settings.get()),
 		(changed) => settings.onChange(changed),
@@ -126,6 +210,7 @@ export function createInference(
 		return p;
 	}
 	const { resolve, allowed, valid, usable } = createRequestValidity({
+		ledger,
 		settings,
 		active,
 	});
@@ -135,31 +220,13 @@ export function createInference(
 			if (!store.read((db) => allowed(db, a.row, a.connection)))
 				a.controller.abort();
 	});
-	let commitGeneration = 0;
-	/** Requests whose running agent call a forget revoked; aborted once that transaction has committed. */
-	const revokedRequests = new Set<string>();
 	const sweeper = createAgentSweeper(store);
 	const stopCommits = store.onCommit(() => {
 		commitGeneration++;
-		for (const requestId of revokedRequests) {
-			const revoked = store.read((db) =>
-				db
-					.query(
-						"SELECT 1 FROM inference_attempts WHERE request_id=? AND status='revoked'",
-					)
-					.get(requestId),
-			);
-			const running = active.get(requestId);
-			// A call that keeps its request is told its input is stale: the host prepares the answer again.
-			if (revoked)
-				running?.controller.abort(
-					running.retained ? new StaleAnswerInput() : undefined,
-				);
-		}
-		revokedRequests.clear();
 	});
 	const env: Env = {
 		store,
+		ledger,
 		settings,
 		options,
 		active,
@@ -182,75 +249,33 @@ export function createInference(
 			}
 		},
 	};
-	const { capture, executeRequest, accept, standaloneReceipt, operations } =
+	const { captureDirect, executeRequest, acceptDirect, standaloneReceipt, operations } =
 		createRequestOperations(env, { valid, usable });
 	const probes = createProbes({
 		store,
 		settings,
 		port,
-		capture,
+		captureDirect,
 		executeRequest,
-		accept,
+		acceptDirect,
 	});
 	const service = {
 		...operations,
-		...snapshotPort(settings, port),
+		...snapshotPort(ledger, settings, port),
 		revokeAgentAttemptsInTransaction(
 			db: Database,
 			input: AgentAttemptRevocation,
 		) {
-			for (const requestId of revokeAgentAttempts(db, input, () =>
+			revokeAgentAttempts(db, ledger, input, () =>
 				options.cloudAgents?.forget?.(),
-			))
-				revokedRequests.add(requestId);
+			);
 		},
 		releaseTaskSession: taskSessionRelease(store, ports),
-		async recordExternalCodexAttempt(input: {
-			subject: string;
-			model: string | null;
-			started: number;
-			ended: number;
-			status: "succeeded" | "failed";
-			reason: string | null;
-			usage: {
-				input: number;
-				cachedInput: number;
-				output: number;
-				reasoning: number;
-			} | null;
-		}) {
-			await store.write((db) => {
-				const requestId = capture(
-					db,
-					input.subject,
-					"llm",
-					input.ended,
-					settings.inTransaction(db),
-				);
-				db.query("UPDATE inference_requests SET status=? WHERE id=?").run(
-					input.status === "succeeded" ? "accepted" : "failed",
-					requestId,
-				);
-				db.query(
-					"INSERT INTO inference_attempts(id,request_id,source,model,status,reason,started,ended,accepted,input_tokens,output_tokens,cache_read_tokens,reasoning_tokens,usage_model,usage_observed,session_role,billing_path,connection_name,connection_kind) VALUES(?,?,'cloud',?,?,?,?,?,?,?,?,?,?,?,?,'auxiliary','codex','Codex SDK','codex-sdk')",
-				).run(
-					crypto.randomUUID(),
-					requestId,
-					input.model,
-					input.status,
-					input.reason,
-					input.started,
-					input.ended,
-					input.status === "succeeded" ? 1 : 0,
-					input.usage?.input ?? null,
-					input.usage?.output ?? null,
-					input.usage?.cachedInput ?? null,
-					input.usage?.reasoning ?? null,
-					input.usage ? input.model : null,
-					input.usage ? 1 : 0,
-				);
-			});
-		},
+		recordExternalCodexAttempt: (input: ExternalCodexAttemptInput) =>
+			recordExternalCodex(
+				{ store, ledger, settings, isClosed: () => closed },
+				input,
+			),
 		...connectionAccess(settings, port, options.connectionModels),
 		async embed(
 			...args: Parameters<NonNullable<ReturnType<typeof port>["embed"]>>
@@ -289,30 +314,34 @@ export function createInference(
 		larmProfiles: async (signal: AbortSignal) =>
 			(await port(settings.get()).conversationProfiles?.(signal)) ?? [],
 		...createVoiceAccess({ settings, port, standaloneReceipt }),
-		...createUsageReader(store),
+		...createUsageReader(store, ledger),
 		...probes,
 		async recover() {
-			await store.write((db) => {
-				db.query(
-					"UPDATE inference_requests SET status='interrupted' WHERE status='pending' AND EXISTS(SELECT 1 FROM inference_attempts WHERE request_id=inference_requests.id)",
-				).run();
-				db.query(
-					"UPDATE inference_attempts SET status='interrupted',ended=? WHERE status='running'",
-				).run(Date.now());
-				db.query(
-					"UPDATE inference_probes SET status='interrupted' WHERE status IN ('running','cancelling')",
-				).run();
-			});
-			// Task sessions nobody released and a crashed host's temporary directories, now and then hourly.
+			const hasRunningProbes = store.read(
+				(db) =>
+					db
+						.query(
+							"SELECT 1 FROM inference_probes WHERE status IN ('running','cancelling') LIMIT 1",
+						)
+						.get() !== null,
+			);
+			if (hasRunningProbes) {
+				await store.write((db) => {
+					db.query(
+						"UPDATE inference_probes SET status='interrupted' WHERE status IN ('running','cancelling')",
+					).run();
+				});
+			}
+			// Task sessions nobody released, expired inference_errors, and temp dirs, now and then hourly.
 			await sweeper.start();
 		},
 		async close() {
 			screen.close();
-			unsubscribeCollection();
 			collectionAdoptions.clear();
 			closed = true;
 			unsubscribe();
 			stopCommits();
+			ledger.close();
 			sweeper.stop();
 			for (const stop of statusSubscriptions.values()) stop();
 			statusSubscriptions.clear();

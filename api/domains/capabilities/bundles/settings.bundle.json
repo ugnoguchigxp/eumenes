@@ -1161,7 +1161,7 @@
 		{
 			"kind": "artifact",
 			"id": "settings.records",
-			"revision": 3,
+			"revision": 4,
 			"title": "記録",
 			"variants": [
 				{
@@ -1178,13 +1178,6 @@
 			"sourceBindings": [
 				{
 					"source": "settings-records",
-					"adapterRef": "adapter:records@1",
-					"query": "query:records.usage@1",
-					"target": "none",
-					"paramsSchemaRef": "schema:records-usage-page@1"
-				},
-				{
-					"source": "records-selections",
 					"adapterRef": "adapter:records@1",
 					"query": "query:records.selections@1",
 					"target": "none",
@@ -1247,7 +1240,7 @@
 				"label": "記録",
 				"group": "管理と確認",
 				"order": 40,
-				"description": "AIの利用 ツールチェーン"
+				"description": "ツールチェーン"
 			}
 		},
 		{
@@ -5867,37 +5860,6 @@
 					}
 				},
 				"required": ["expectedRevision"]
-			}
-		},
-		{
-			"kind": "schema",
-			"id": "records-usage-page",
-			"revision": 1,
-			"schema": {
-				"type": "object",
-				"additionalProperties": false,
-				"properties": {
-					"pageIndex": {
-						"type": "integer",
-						"minimum": 0,
-						"maximum": 100000
-					},
-					"pageSize": {
-						"type": "integer",
-						"enum": [10, 25, 50]
-					},
-					"sort": {
-						"type": "string",
-						"enum": ["started", "purpose", "source", "model", "status"]
-					},
-					"desc": {
-						"type": "boolean"
-					},
-					"q": {
-						"type": "string",
-						"maxLength": 200
-					}
-				}
 			}
 		},
 		{

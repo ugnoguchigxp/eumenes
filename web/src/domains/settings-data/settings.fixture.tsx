@@ -340,7 +340,6 @@ export function createSettingsBackend(
 							},
 						};
 					case "settings-records":
-						return { revision: 0, data: records.usage };
 					case "records-selections":
 						return { revision: 0, data: records.selections };
 					case "records-recipes":
@@ -350,7 +349,7 @@ export function createSettingsBackend(
 					default:
 						return {
 							revision: 0,
-							data: { diagnostics: {}, larm: {}, usage: [] },
+							data: { diagnostics: {}, larm: {} },
 						};
 				}
 			},

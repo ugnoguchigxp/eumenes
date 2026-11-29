@@ -1,9 +1,9 @@
-import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Connection, Resource } from "../../settings";
 import { billingPath } from "../../settings/contracts";
 import { isAgentConnection } from "../../settings";
 import type { CallSession } from "../contracts";
 import type { RequestRow } from "../repository";
+import type { InferenceMemoryLedger } from "./memory-ledger";
 
 /** A call's resolved session lifetime (LLM calls only). */
 export type CallSessionRole = {
@@ -201,9 +201,9 @@ function attemptBillingPath(source: Source, connection?: Connection) {
 	return connection ? billingPath(connection) : null;
 }
 
-/** Writes the attempt row when an attempt starts: its source, session role and task, and the path that bills it. */
-export async function recordAttemptStart(
-	store: SqliteStore,
+/** Records the attempt row in memory when an attempt starts (zero SQLite writes). */
+export function recordAttemptStart(
+	ledger: InferenceMemoryLedger,
 	a: {
 		row: RequestRow;
 		source: Source;
@@ -214,30 +214,28 @@ export async function recordAttemptStart(
 ) {
 	const cloud = a.source === "cloud" ? a.selected : null;
 	const attemptId = crypto.randomUUID();
-	await store.write((db) =>
-		db
-			.query(
-				"INSERT INTO inference_attempts(id,request_id,source,connection_id,resource_id,model,status,reason,started,session_role,task_id,billing_path,refs,connection_name,connection_kind) VALUES(?,?,?,?,?,?,'running',?,?,?,?,?,?,?,?)",
-			)
-			.run(
-				attemptId,
-				a.row.id,
-				a.source,
-				cloud?.connection.id ?? null,
-				cloud?.resource.id ?? null,
-				cloud ? cloud.resource.model : (a.row.snapshot.larm.profile ?? null),
-				a.reason,
-				Date.now(),
-				a.session?.sessionRole ?? null,
-				a.session?.taskId ?? null,
-				attemptBillingPath(a.source, a.selected?.connection),
-				// Only an agent attempt can be revoked; the references it stood on are what a forget matches.
-				a.session?.refs && cloud && isAgentConnection(cloud.connection)
-					? JSON.stringify(a.session.refs)
-					: null,
-				cloud?.connection.name ?? null,
-				cloud?.connection.kind ?? null,
-			),
-	);
+	ledger.startAttempt({
+		id: attemptId,
+		requestId: a.row.id,
+		source: a.source,
+		connectionId: cloud?.connection.id ?? null,
+		connectionName: cloud?.connection.name ?? null,
+		connectionKind: cloud?.connection.kind ?? null,
+		resourceId: cloud?.resource.id ?? null,
+		model: cloud ? cloud.resource.model : (a.row.snapshot.larm.profile ?? null),
+		reason: a.reason,
+		started: Date.now(),
+		sessionRole: a.session?.sessionRole ?? null,
+		taskId: a.session?.taskId ?? null,
+		billingPath: attemptBillingPath(a.source, a.selected?.connection),
+		// Only an agent attempt can be revoked; the references it stood on are what a forget matches.
+		refs:
+			a.session?.refs && cloud && isAgentConnection(cloud.connection)
+				? {
+						messageIds: [...a.session.refs.messageIds],
+						itemIds: [...a.session.refs.itemIds],
+					}
+				: null,
+	});
 	return attemptId;
 }

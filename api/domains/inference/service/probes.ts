@@ -12,15 +12,14 @@ export function createProbes({
 	store,
 	settings,
 	port,
-	capture,
+	captureDirect,
 	executeRequest,
-	accept,
+	acceptDirect,
 }: {
 	store: SqliteStore;
 	settings: SettingsService;
 	port: (s: Settings) => LarmPort;
-	capture: (
-		db: Database,
+	captureDirect: (
 		subject: string,
 		purpose: Purpose,
 		deadline: number,
@@ -31,7 +30,7 @@ export function createProbes({
 		input: Messages | string | Uint8Array,
 		signal: AbortSignal,
 	) => Promise<Receipt>;
-	accept: (db: Database, receipt: Receipt) => boolean;
+	acceptDirect: (receipt: Receipt) => boolean;
 }) {
 	const api = {
 		getProbe: (id: string) =>
@@ -57,19 +56,15 @@ export function createProbes({
 			const fixed = structuredClone(snapshot);
 			fixed.routes[resource.purpose].mode = "cloud-only";
 			fixed.routes[resource.purpose].fallbackId = resourceId;
-			const id = await store.write((db) =>
-				capture(
-					db,
-					`probe:${crypto.randomUUID()}`,
-					resource.purpose,
-					Date.now() + 120_000,
-					fixed,
-				),
+			const id = captureDirect(
+				`probe:${crypto.randomUUID()}`,
+				resource.purpose,
+				Date.now() + 120_000,
+				fixed,
 			);
 			const receipt = await executeRequest(id, input, signal);
 			signal.throwIfAborted();
-			if (!(await store.write((db) => accept(db, receipt))))
-				throw new Error("permission_revoked");
+			if (!acceptDirect(receipt)) throw new Error("permission_revoked");
 			return receipt.value;
 		},
 		/**
@@ -127,14 +122,11 @@ export function createProbes({
 					const snap = structuredClone(current);
 					snap.routes[resource.purpose].mode = "cloud-only";
 					snap.routes[resource.purpose].fallbackId = resource.id;
-					const requestId = await store.write((db) =>
-						capture(
-							db,
-							`probe:${id}`,
-							resource.purpose,
-							Date.now() + 15_000,
-							snap,
-						),
+					const requestId = captureDirect(
+						`probe:${id}`,
+						resource.purpose,
+						Date.now() + 15_000,
+						snap,
 					);
 					const receipt = await executeRequest(
 						requestId,
@@ -145,8 +137,7 @@ export function createProbes({
 								: probeWav(),
 						controller.signal,
 					);
-					if (!(await store.write((db) => accept(db, receipt))))
-						throw new Error("permission_revoked");
+					if (!acceptDirect(receipt)) throw new Error("permission_revoked");
 				}
 				controller.signal.throwIfAborted();
 				await finishProbe(

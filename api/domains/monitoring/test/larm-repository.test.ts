@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { collectorHarness, eventsPage, NOW } from "./larm.fixture";
 import { emptyLarm } from "../contracts/larm";
+
 test("checkpoint rollback cannot consume a cursor, and source changes cannot leak previous history", async () => {
 	const h = collectorHarness(),
 		state = emptyLarm(NOW);
@@ -18,47 +19,35 @@ test("checkpoint rollback cannot consume a cursor, and source changes cannot lea
 	expect(h.repository.events("source")).toHaveLength(0);
 	expect(h.repository.read("other").snapshot).toBeUndefined();
 });
-test("local history enforces the upstream count and byte bounds and records pruned ranges", async () => {
+
+test("memory cache keeps only the latest 5 events within the 10-minute window and drops legacy SQLite tables", async () => {
 	const h = collectorHarness(),
-		e = eventsPage().events[1]!;
-	await h.store.write((db) => {
-		db.query(
-			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100001)
-INSERT INTO monitoring_larm_events SELECT 'source','event:'||i,?,1,json_set(?,'$.id','event:'||i,'$.sequence',cast(i AS TEXT)) FROM n`,
-		).run(NOW - 1, JSON.stringify(e));
-	});
-	await h.repository.save("source", emptyLarm(NOW), [], () => {});
-	expect(
-		h.store.read(
-			(db) =>
-				(
-					db
-						.query("SELECT count(*) AS n FROM monitoring_larm_events")
-						.get() as { n: number }
-				).n,
-		),
-	).toBe(100000);
-	expect(h.repository.read("source").localPrunedBefore).toBe(NOW - 1);
-	await h.store.write((db) => {
-		db.query("DELETE FROM monitoring_larm_events").run();
-		const insert = db.query(
-			"INSERT INTO monitoring_larm_events VALUES('source',?,?,?,?)",
-		);
-		insert.run("a", NOW - 2, 40000000, JSON.stringify(e));
-		insert.run("b", NOW - 1, 40000000, JSON.stringify(e));
-	});
-	await h.repository.save("source", emptyLarm(NOW), [], () => {});
-	expect(
-		h.store.read(
-			(db) =>
-				(
-					db
-						.query("SELECT count(*) AS n FROM monitoring_larm_events")
-						.get() as { n: number }
-				).n,
-		),
-	).toBe(1);
-	h.advance(600001);
+		template = eventsPage().events[1]!;
+	const tables = h.store.read((db) =>
+		db
+			.query(
+				"SELECT name FROM sqlite_master WHERE name LIKE 'monitoring_larm_%'",
+			)
+			.all(),
+	);
+	expect(tables).toEqual([]);
+	const batch = Array.from({ length: 8 }, (_, index) => ({
+		...structuredClone(template),
+		id: `event:${index + 1}`,
+		sequence: String(index + 1),
+		occurredAt: new Date(NOW - (8 - index) * 1000).toISOString(),
+	}));
+	await h.repository.save("source", emptyLarm(NOW), batch, () => {});
+	const kept = h.repository.events("source");
+	expect(kept.map((item) => item.id)).toEqual([
+		"event:4",
+		"event:5",
+		"event:6",
+		"event:7",
+		"event:8",
+	]);
+	expect(h.repository.read("source").localPrunedBefore).toBe(NOW - 6000);
+	h.advance(600_001);
 	await h.repository.save("source", h.repository.read("source"), [], () => {});
 	expect(h.repository.events("source")).toHaveLength(0);
 });

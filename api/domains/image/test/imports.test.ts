@@ -29,6 +29,15 @@ async function setup(
 		return s;
 	};
 	let store = open();
+	let writes = 0;
+	const wrap = (s: SqliteStore): SqliteStore => ({
+		...s,
+		write: (fn, opts) => {
+			writes++;
+			return s.write(fn, opts);
+		},
+	});
+	let countedStore = wrap(store);
 	let token = "first-token",
 		now = Date.now(),
 		posts = 0,
@@ -46,14 +55,14 @@ async function setup(
 				if (route === "/v1/image-artifacts/imports") {
 					posts++;
 					const id = new Headers(init!.headers).get("Idempotency-Key")!;
-					// The immutable body and UUID exist before any external POST.
+					// In-progress upload bytes stay in memory and are never written to SQLite before completion.
 					expect(
 						store.read((db) =>
 							db
-								.query("SELECT attempted FROM image_imports WHERE request_id=?")
+								.query("SELECT bytes FROM image_imports WHERE request_id=?")
 								.get(id),
 						),
-					).toMatchObject({ attempted: 1 });
+					).toBeNull();
 					const bytes = new Uint8Array(
 						await ((init!.body as FormData).get("file") as File).arrayBuffer(),
 					);
@@ -120,7 +129,8 @@ async function setup(
 				);
 			}) as typeof fetch,
 		});
-	const service = () => createImageUpload({ store, gateway, now: () => now });
+	const service = () =>
+		createImageUpload({ store: countedStore, gateway, now: () => now });
 	const file = new File(
 		[
 			await sharp({
@@ -141,6 +151,11 @@ async function setup(
 		file,
 		service,
 		bodies,
+		store: () => store,
+		writes: () => writes,
+		resetWrites: () => {
+			writes = 0;
+		},
 		stats: () => ({ posts, gets }),
 		rotate: () => {
 			token = "second-token";
@@ -155,10 +170,12 @@ async function setup(
 			await store.close();
 			stores.splice(stores.indexOf(store), 1);
 			store = open();
+			countedStore = wrap(store);
 		},
 	};
 }
-test("upload persists before sending, coalesces a concurrent UUID and uses the same artifact", async () => {
+
+test("upload keeps binary in memory, writes metadata once on success, coalesces UUIDs, and GET never writes", async () => {
 	const h = await setup();
 	const s = h.service(),
 		id = crypto.randomUUID();
@@ -169,6 +186,17 @@ test("upload persists before sending, coalesces a concurrent UUID and uses the s
 	expect(a.status).toBe("succeeded");
 	expect(b.artifact?.id).toBe(a.artifact?.id);
 	expect(h.stats().posts).toBe(1);
+	// Persisted metadata carries no binary bytes.
+	expect(
+		h
+			.store()
+			.read((db) =>
+				db.query("SELECT bytes FROM image_imports WHERE request_id=?").get(id),
+			),
+	).toEqual({ bytes: null });
+	h.resetWrites();
+	expect((await s.read(id, signal)).status).toBe("succeeded");
+	expect(h.writes()).toBe(0);
 	await expect(
 		s.upload(
 			id,
@@ -176,7 +204,14 @@ test("upload persists before sending, coalesces a concurrent UUID and uses the s
 			signal,
 		),
 	).rejects.toThrow("idempotency_conflict");
+	// Succeeded metadata survives restart for resource resolution.
+	await h.restart();
+	const restarted = h.service();
+	h.resetWrites();
+	expect((await restarted.read(id, signal)).artifact?.id).toBe(a.artifact?.id);
+	expect(h.writes()).toBe(0);
 });
+
 test("an expected connection is enforced for new and previously accepted imports", async () => {
 	const h = await setup();
 	const service = h.service(),
@@ -191,47 +226,60 @@ test("an expected connection is enforced for new and previously accepted imports
 	).rejects.toThrow("image_import_connection_changed");
 	expect(h.stats().posts).toBe(1);
 });
-test("lost completion is queried after restart without another POST; deleted receipt never recreates", async () => {
+
+test("lost completion is queried on resume without another POST; deleted receipt never recreates", async () => {
 	const h = await setup("lost-after"),
+		service = h.service(),
 		id = crypto.randomUUID();
-	expect((await h.service().upload(id, h.file, signal)).status).toBe("unknown");
-	await h.restart();
-	expect((await h.service().resume(id, signal)).status).toBe("succeeded");
+	expect((await service.upload(id, h.file, signal)).status).toBe("unknown");
+	expect(h.writes()).toBe(0);
+	expect((await service.resume(id, signal)).status).toBe("succeeded");
+	expect(h.writes()).toBe(1);
 	expect(h.stats().posts).toBe(1);
 	h.remove();
-	expect((await h.service().resume(id, signal)).status).toBe("deleted");
+	expect((await service.resume(id, signal)).status).toBe("deleted");
 	expect(h.stats().posts).toBe(1);
 });
-test("only a queried 404 resends the same persisted WebP bytes, even after restart", async () => {
+
+test("GET read never writes to SQLite; only a queried 404 on resume resends the exact same WebP bytes", async () => {
 	const h = await setup("lost-before"),
+		service = h.service(),
 		id = crypto.randomUUID();
-	await h.service().upload(id, h.file, signal);
-	await h.restart();
-	expect((await h.service().read(id, signal)).status).toBe("ready");
+	await service.upload(id, h.file, signal);
+	expect(h.writes()).toBe(0);
+	expect((await service.read(id, signal)).status).toBe("ready");
+	expect(h.writes()).toBe(0);
 	expect(h.stats().posts).toBe(1);
-	expect((await h.service().resume(id, signal)).status).toBe("succeeded");
+	expect((await service.resume(id, signal)).status).toBe("succeeded");
+	expect(h.writes()).toBe(1);
 	expect(h.stats().posts).toBe(2);
 	expect(Buffer.from(h.bodies[0]!).equals(Buffer.from(h.bodies[1]!))).toBe(
 		true,
 	);
 });
-test("a failed receipt, expired UUID or changed authentication never silently sends again", async () => {
+
+test("a failed receipt, expired UUID or changed authentication never silently sends again or writes to SQLite", async () => {
 	const failed = await setup("failed"),
+		failedService = failed.service(),
 		id = crypto.randomUUID();
-	expect((await failed.service().upload(id, failed.file, signal)).status).toBe(
+	expect((await failedService.upload(id, failed.file, signal)).status).toBe(
 		"failed",
 	);
-	await failed.service().resume(id, signal);
+	expect(failed.writes()).toBe(0);
+	await failedService.resume(id, signal);
 	expect(failed.stats().posts).toBe(1);
 	failed.expire();
-	expect((await failed.service().read(id, signal)).status).toBe("expired");
+	expect((await failedService.read(id, signal)).status).toBe("expired");
+	expect(failed.writes()).toBe(0);
 	const changed = await setup("lost-before"),
+		changedService = changed.service(),
 		next = crypto.randomUUID();
-	await changed.service().upload(next, changed.file, signal);
+	await changedService.upload(next, changed.file, signal);
 	changed.rotate();
-	expect((await changed.service().resume(next, signal)).status).toBe("blocked");
+	expect((await changedService.resume(next, signal)).status).toBe("blocked");
 	expect(changed.stats()).toEqual({ posts: 1, gets: 0 });
 	changed.expire();
-	expect((await changed.service().resume(next, signal)).status).toBe("expired");
+	expect((await changedService.resume(next, signal)).status).toBe("expired");
 	expect(changed.stats().posts).toBe(1);
+	expect(changed.writes()).toBe(0);
 });

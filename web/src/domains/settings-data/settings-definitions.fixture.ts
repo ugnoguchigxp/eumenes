@@ -544,16 +544,15 @@ export const settingsArtifacts: Record<string, ArtifactDefinitionV1> = {
 		fields: voiceFields,
 	},
 	records: {
-		...base("records", "記録", "管理と確認", "AIの利用 ツールチェーン"),
-		revision: 2,
+		...base("records", "記録", "管理と確認", "ツールチェーン"),
+		revision: 4,
 		variants: variant({
 			view: "records-workspace",
 			source: "settings-records",
 			title: "記録",
 		}),
 		sourceBindings: [
-			["settings-records", "usage"],
-			["records-selections", "selections"],
+			["settings-records", "selections"],
 			["records-recipes", "recipes"],
 			["records-diagnostics", "diagnostics"],
 			["records-export", "export"],

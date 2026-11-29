@@ -54,7 +54,6 @@ export {
 	/** @public */ parentsMigration,
 } from "./repository";
 export { createInference, type InferenceService } from "./service";
-export { codexUsageInTransaction } from "./service/accounting";
 export {
 	createConnectionModels,
 	type ConnectionModelsService,

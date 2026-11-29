@@ -3,6 +3,7 @@ import type { Purpose, Settings } from "../../settings";
 import { billingPath } from "../../settings/contracts";
 import { getLogger } from "../../../infrastructure/logger";
 import type { BackgroundControl } from "../contracts";
+import type { InferenceMemoryLedger } from "./memory-ledger";
 
 const log = getLogger("inference");
 
@@ -76,6 +77,7 @@ export function captureBackgroundControl(
 	db: Database,
 	input: BackgroundControl,
 	deps: {
+		ledger: InferenceMemoryLedger;
 		snapshot(): Settings;
 		capture(
 			db: Database,
@@ -118,13 +120,10 @@ export function captureBackgroundControl(
 		!!input.structuredOutput,
 	]);
 	const subject = `background:${input.taskId}:${input.decisionId}`;
-	const old = db
-		.query(
-			"SELECT r.id,b.binding FROM inference_requests r LEFT JOIN inference_background_controls b ON b.request_id=r.id WHERE r.subject=? AND r.purpose='llm'",
-		)
-		.get(subject) as { id: string; binding: string | null } | null;
+	const old = deps.ledger.findRequest(db, subject, "llm");
 	if (old) {
-		if (old.binding !== binding) throw new Error("background_control_conflict");
+		if (old.backgroundBinding !== binding)
+			throw new Error("background_control_conflict");
 		return old.id;
 	}
 	const snapshot = deps.snapshot();
@@ -140,17 +139,13 @@ export function captureBackgroundControl(
 			selectedRoute.strict ? "background_resource_unavailable" : undefined,
 		);
 	const requestId = deps.capture(db, subject, "llm", input.deadline, snapshot);
-	db.query(
-		"UPDATE inference_requests SET mode='control',output_limit=?,context_policy='exact',parents='[]' WHERE id=?",
-	).run(input.maxOutputTokens, requestId);
-	// Written only when set, so databases without the column keep working for every other caller.
-	if (input.structuredOutput)
-		db.query(
-			"UPDATE inference_requests SET structured_output=1 WHERE id=?",
-		).run(requestId);
-	db.query("INSERT INTO inference_background_controls VALUES(?,?)").run(
-		requestId,
-		binding,
-	);
+	deps.ledger.updateRequest(db, requestId, {
+		mode: "control",
+		outputLimit: input.maxOutputTokens,
+		contextPolicy: "exact",
+		parents: [],
+		structuredOutput: !!input.structuredOutput,
+		backgroundBinding: binding,
+	});
 	return requestId;
 }

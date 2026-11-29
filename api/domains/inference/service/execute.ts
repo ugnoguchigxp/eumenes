@@ -17,8 +17,9 @@ import {
 	type Receipt,
 	type SpeechOverride,
 } from "../contracts";
-import { get, type RequestRow } from "../repository";
+import { insertInferenceError, type RequestRow } from "../repository";
 import { recordAttemptStart, resolveSession } from "./attempt-record";
+import { toInferenceError } from "./memory-ledger";
 import { encodeSections, inputSections, tailSections } from "./input-sections";
 import { fallbackErrors, safeError } from "./errors";
 import { operationOutputMessages } from "../contracts/operation-output";
@@ -56,7 +57,7 @@ async function attempt(
 	)
 		throw new Error("cloud_fallback_unconfigured");
 	const started = performance.now();
-	const attemptId = await recordAttemptStart(env.store, {
+	const attemptId = recordAttemptStart(env.ledger, {
 		row,
 		source,
 		selected: r.selected,
@@ -263,15 +264,12 @@ async function attempt(
 						)?.model
 				: undefined;
 		// A forget may have revoked the attempt meanwhile: it stays revoked and its receipt is never adopted.
-		const finished = await env.store.write(
-			(db) =>
-				db
-					.query(
-						"UPDATE inference_attempts SET status='succeeded',ended=?,model=COALESCE(?,model) WHERE id=? AND status='running'",
-					)
-					.run(Date.now(), localModel ?? null, attemptId).changes,
+		const finished = env.ledger.finishAttemptSucceeded(
+			attemptId,
+			Date.now(),
+			localModel ?? null,
 		);
-		if (finished !== 1) throw new Error("permission_revoked");
+		if (!finished) throw new Error("permission_revoked");
 		log.info("inference.attempt_succeeded", {
 			...logFields,
 			durationMs: Math.round(performance.now() - started),
@@ -294,13 +292,23 @@ async function attempt(
 			abort.signal.aborted && !r.signal.aborted
 				? "local_timeout"
 				: safeError(error, r.signal);
-		await env.store.write((db) =>
-			db
-				.query(
-					"UPDATE inference_attempts SET status='failed',reason=?,ended=? WHERE id=? AND status='running'",
-				)
-				.run(code, Date.now(), attemptId),
-		);
+		const failed = env.ledger.finishAttemptFailed(attemptId, code, Date.now());
+		if (failed && code !== "cancelled" && !env.isClosed()) {
+			try {
+				await env.store.write((db) =>
+					insertInferenceError(
+						db,
+						toInferenceError(failed.request, failed.attempt),
+					),
+				);
+			} catch (recordError) {
+				log.warn(
+					"inference.error_record_failed",
+					{ ...logFields, reason: "error_record_failed" },
+					recordError,
+				);
+			}
+		}
 		log.warn(
 			"inference.attempt_failed",
 			{
@@ -405,9 +413,9 @@ export async function executeRequest(
 ): Promise<Receipt> {
 	caller.throwIfAborted();
 	if (env.isClosed()) throw new Error("inference_closed");
-	const found = env.store.read((db) => get(db, requestId));
+	const found = env.ledger.getRequestCommitted(requestId);
 	if (!found) throw new Error("inference_request_missing");
-	const row: RequestRow = found;
+	const row: RequestRow = { ...found, parents: [...found.parents] };
 	if (
 		outputContract &&
 		(row.purpose !== "llm" ||
@@ -472,13 +480,7 @@ export async function executeRequest(
 			Math.max(row.purpose === "llm" ? 180_000 : 45_000, row.attemptMs ?? 0),
 	);
 	row.deadline = deadline;
-	await env.store.write((db) =>
-		db
-			.query(
-				"UPDATE inference_requests SET deadline=MIN(deadline,?) WHERE id=?",
-			)
-			.run(deadline, row.id),
-	);
+	env.ledger.tightenDeadline(row.id, deadline);
 	const signal = AbortSignal.any([
 		caller,
 		controller.signal,
@@ -556,13 +558,7 @@ export async function executeRequest(
 			Date.now() < deadline
 		) {
 			// Keep the captured authority for the host's retry. No earlier tool-step receipt may be adopted.
-			await env.store.write((db) =>
-				db
-					.query(
-						"UPDATE inference_attempts SET status='revoked',reason='memory_stale' WHERE request_id=? AND status='succeeded' AND accepted=0",
-					)
-					.run(row.id),
-			);
+			env.ledger.revokeUnacceptedSucceeded(row.id, "memory_stale");
 			// A forget revoked the call: the host is told its input is stale, not that the call was cancelled.
 			if (controller.signal.aborted) throw signal.reason;
 		} else if (
@@ -572,13 +568,7 @@ export async function executeRequest(
 			signal.aborted ||
 			request.published
 		)
-			await env.store.write((db) =>
-				db
-					.query(
-						"UPDATE inference_requests SET status='failed' WHERE id=? AND status='pending'",
-					)
-					.run(row.id),
-			);
+			env.ledger.failPendingRequest(row.id);
 		throw error;
 	} finally {
 		env.active.delete(row.id);

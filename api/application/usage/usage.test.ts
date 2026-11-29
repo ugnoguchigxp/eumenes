@@ -151,17 +151,10 @@ test("registered artifact reads owner records across pages and stores reviewed r
 			db.query(
 				"INSERT INTO live_voice_sessions(id,request_id,conversation_id,status,muted,test,started_at,connection_id,connection_epoch,model,connection_name,observed_seconds,usage_confirmed) VALUES('live','live-request','chat','closed',0,1,'2026-10-30T15:00:00.000Z','connection',0,'voice-fixture','Original',61,1)",
 			).run();
-			db.query(
-				"INSERT INTO inference_requests(id,subject,purpose,status,deadline,snapshot) VALUES('r','probe:fixture','llm','failed',0,'{}')",
-			).run();
-			for (let i = 0; i < 105; i++)
-				db.query(
-					"INSERT INTO inference_attempts(id,request_id,source,connection_id,model,status,started,ended,input_tokens,output_tokens,cache_read_tokens,billing_path,connection_kind,usage_model,usage_observed,session_role) VALUES(?,'r','cloud','sdk','selected-fixture','failed',?,?,1000,100,400,'codex','codex-sdk','selected-fixture',1,'subagent')",
-				).run(
-					"a" + i,
-					+new Date("2026-10-31T01:00:00Z"),
-					+new Date("2026-10-31T01:01:00Z"),
-				);
+			const insert = db.query(
+				"INSERT INTO live_voice_sessions(id,request_id,conversation_id,status,muted,test,started_at,connection_id,connection_epoch,model,connection_name,usage_confirmed) VALUES(?,?,'chat','closed',0,0,'2026-10-31T01:00:00.000Z','connection',0,'voice-fixture','Original',0)",
+			);
+			for (let i = 0; i < 105; i++) insert.run("live-" + i, "request-" + i);
 		});
 		const params = { start: "2026-10-31", end: "2026-10-31" };
 		const data = store.read(
@@ -177,8 +170,8 @@ test("registered artifact reads owner records across pages and stores reviewed r
 			total: number;
 			summary: {
 				seconds: number;
-				inputTokens: number;
-				cacheReadTokens: number;
+				inputTokens: number | null;
+				cacheReadTokens: number | null;
 				estimate: string | null;
 			};
 			rows: unknown[];
@@ -187,8 +180,8 @@ test("registered artifact reads owner records across pages and stores reviewed r
 		expect(data.total).toBe(106);
 		expect(data.summary).toMatchObject({
 			seconds: 61,
-			inputTokens: 105000,
-			cacheReadTokens: 42000,
+			inputTokens: null,
+			cacheReadTokens: null,
 			estimate: null,
 		});
 		expect(data.rows).toHaveLength(25);

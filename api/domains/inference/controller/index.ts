@@ -60,5 +60,5 @@ export function registerInference(
 			),
 		);
 	});
-	app.get("/api/inference/usage", (c) => c.json(service.usage()));
+	app.get("/api/inference/last-accepted", (c) => c.json(service.lastAccepted()));
 }

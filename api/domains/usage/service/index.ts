@@ -27,7 +27,7 @@ export function createUsage(
 		const query = parsed.data;
 		const { start, end } = usageRange(query);
 		const rates = ratesInTransaction(db);
-		const choices = ports.choices(db);
+		const configuredModels = ports.liveModels(db);
 		const ongoing = (ports.activeLive?.(db) ?? [])
 			.filter(
 				(r) =>
@@ -40,10 +40,9 @@ export function createUsage(
 				outsidePeriod:
 					+new Date(r.startedAt) < start || +new Date(r.startedAt) >= end,
 			}));
-		const live = ports.live(db, start, end);
-		const codex = ports.codex(db, start, end);
-		const rows = [
-			...live.map((r) => {
+		const rows = ports
+			.live(db, start, end)
+			.map((r) => {
 				const price = liveCost(
 					r.seconds,
 					r.model,
@@ -60,81 +59,54 @@ export function createUsage(
 					started: r.startedAt,
 					ended: r.endedAt,
 					status: r.status,
-					role: null as string | null,
+					role: null,
 					seconds: r.seconds,
-					inputTokens: null as number | null,
-					outputTokens: null as number | null,
-					cacheReadTokens: null as number | null,
-					cacheCreationTokens: null as number | null,
-					reasoningTokens: null as number | null,
+					inputTokens: null,
+					outputTokens: null,
+					cacheReadTokens: null,
+					cacheCreationTokens: null,
+					reasoningTokens: null,
 					confirmed: !!r.confirmed,
 					test: !!r.test,
 					estimate: price ? decimal(price.amount) : null,
 					rateId: price?.rateId ?? null,
-					reportedUsd: null as number | null,
+					reportedUsd: null,
 				};
-			}),
-			...codex.map((r) => ({
-				id: r.id,
-				service: "codex" as const,
-				model: r.model,
-				requestedModel: r.requestedModel,
-				connectionId: r.connectionId,
-				connectionName: r.connectionName,
-				started: new Date(r.started).toISOString(),
-				ended: r.ended === null ? null : new Date(r.ended).toISOString(),
-				status: r.status,
-				role: r.role,
-				seconds: null as number | null,
-				inputTokens: r.inputTokens,
-				outputTokens: r.outputTokens,
-				cacheReadTokens: r.cacheReadTokens,
-				cacheCreationTokens: r.cacheCreationTokens,
-				reasoningTokens: r.reasoningTokens,
-				confirmed: !!r.observed && r.status === "succeeded",
-				test: false,
-				estimate: null as string | null,
-				rateId: null as string | null,
-				reportedUsd: r.costUsd,
-			})),
-		].sort(
-			(a, b) => b.started.localeCompare(a.started) || a.id.localeCompare(b.id),
-		);
+			})
+			.sort(
+				(a, b) =>
+					b.started.localeCompare(a.started) || a.id.localeCompare(b.id),
+			);
 		const filtered = rows.filter(
 			(r) =>
-				(query.service === "all" || r.service === query.service) &&
+				query.service !== "codex" &&
 				(!query.model || r.model === query.model) &&
 				(!query.connectionId || r.connectionId === query.connectionId),
 		);
 		type Row = (typeof rows)[number];
 		function aggregate(items: Row[]) {
-			const lv = items.filter((r) => r.service === "live");
-			const sdk = items.filter((r) => r.service === "codex");
-			const amounts = lv.flatMap((r) =>
+			const amounts = items.flatMap((r) =>
 				r.estimate === null ? [] : [BigInt(r.estimate.replace(".", ""))],
 			);
 			return {
 				count: items.length,
-				liveCount: lv.length,
-				codexCount: sdk.length,
-				seconds: sum(lv.map((r) => r.seconds)),
-				inputTokens: sum(sdk.map((r) => r.inputTokens)),
-				outputTokens: sum(sdk.map((r) => r.outputTokens)),
-				cacheReadTokens: sum(sdk.map((r) => r.cacheReadTokens)),
-				cacheCreationTokens: sum(sdk.map((r) => r.cacheCreationTokens)),
-				reasoningTokens: sum(sdk.map((r) => r.reasoningTokens)),
+				liveCount: items.length,
+				// Keep the existing artifact response shape for clients with a saved dashboard view.
+				codexCount: 0,
+				seconds: sum(items.map((r) => r.seconds)),
+				inputTokens: null,
+				outputTokens: null,
+				cacheReadTokens: null,
+				cacheCreationTokens: null,
+				reasoningTokens: null,
 				estimate: amounts.length
 					? decimal(amounts.reduce((a, b) => a + b, 0n))
 					: null,
-				reportedUsd: sum(sdk.map((r) => r.reportedUsd)),
+				reportedUsd: null,
 				unconfirmed: items.filter((r) => !r.confirmed).length,
-				missing: items.filter((r) =>
-					r.service === "live"
-						? r.seconds === null
-						: r.inputTokens === null || r.outputTokens === null,
-				).length,
-				cacheMissing: sdk.filter((r) => r.cacheReadTokens === null).length,
-				unpriced: lv.filter((r) => r.estimate === null).length,
+				missing: items.filter((r) => r.seconds === null).length,
+				cacheMissing: 0,
+				unpriced: items.filter((r) => r.estimate === null).length,
 				active: items.filter((r) =>
 					["connecting", "active", "closing", "running"].includes(r.status),
 				).length,
@@ -162,6 +134,12 @@ export function createUsage(
 			group.push(row);
 			groups.set(key, group);
 		}
+		const models = [
+			...new Set([
+				...configuredModels,
+				...rows.flatMap((r) => (r.model ? [r.model] : [])),
+			]),
+		].sort();
 		const total = filtered.length;
 		const pageIndex = Math.min(
 			query.pageIndex,
@@ -187,18 +165,8 @@ export function createUsage(
 			total,
 			pageSize: 25,
 			rates,
-			models: [
-				...new Set([
-					...choices.models,
-					...rows.flatMap((r) => (r.model ? [r.model] : [])),
-				]),
-			].sort(),
-			liveModels: [
-				...new Set([
-					...choices.liveModels,
-					...live.flatMap((r) => (r.model ? [r.model] : [])),
-				]),
-			].sort(),
+			models,
+			liveModels: models,
 			connections: [
 				...new Map(
 					rows
@@ -212,7 +180,7 @@ export function createUsage(
 						]),
 				).values(),
 			],
-			currentCodexModel: choices.currentCodexModel,
+			currentCodexModel: "",
 		};
 	}
 	function saveRateInTransaction(
@@ -230,7 +198,7 @@ export function createUsage(
 		if (input.expectedRevision !== rateRevision(db))
 			throw new Error("usage_revision_conflict");
 		// Models come from saved settings or observed Live records; this is a contract check, not semantic classification.
-		if (!ports.choices(db).liveModels.includes(input.model))
+		if (!ports.liveModels(db).includes(input.model))
 			throw new Error("usage_model_unknown");
 		const effective = new Date(input.effectiveFrom).toISOString();
 		if (

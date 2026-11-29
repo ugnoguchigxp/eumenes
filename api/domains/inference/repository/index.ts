@@ -33,33 +33,135 @@ export interface RequestRow {
 	/** The control output schema is enforced as a strict provider schema. */
 	structuredOutput: boolean;
 }
-export function get(db: Database, id: string): RequestRow | null {
-	const row = db
-		.query("SELECT * FROM inference_requests WHERE id=?")
-		.get(id) as
-		| (Omit<RequestRow, "snapshot" | "parents"> & {
-				snapshot: string;
-				parents: string;
-				output_limit?: number | null;
-				attempt_ms?: number | null;
-				context_policy?: "legacy" | "exact";
-				control_policy_request_id?: string | null;
-				structured_output?: number;
-		  })
-		| null;
-	return row
-		? {
-				...row,
-				snapshot: JSON.parse(row.snapshot) as Settings,
-				parents: JSON.parse(row.parents) as string[],
-				mode: row.mode ?? "answer",
-				outputLimit: row.output_limit ?? null,
-				attemptMs: row.attempt_ms ?? null,
-				contextPolicy: row.context_policy ?? "legacy",
-				controlPolicyRequestId: row.control_policy_request_id ?? null,
-				structuredOutput: row.structured_output === 1,
-			}
-		: null;
+
+export const INFERENCE_ERROR_RETENTION_MS = 30 * 86_400_000;
+export const INFERENCE_ERROR_MAX_ROWS = 5_000;
+
+export interface InferenceErrorRecord {
+	id: string;
+	requestId: string;
+	subject: string;
+	purpose: Purpose;
+	mode: "answer" | "control";
+	source: string;
+	connectionId: string | null;
+	connectionName: string | null;
+	connectionKind: string | null;
+	resourceId: string | null;
+	model: string | null;
+	status: "failed" | "rejected" | "revoked" | "interrupted";
+	reason: string | null;
+	started: number;
+	ended: number;
+	inputTokens: number | null;
+	outputTokens: number | null;
+	billingPath: string | null;
+	sessionRole: string | null;
+	providerDetails: string;
+}
+
+export function insertInferenceError(db: Database, row: InferenceErrorRecord) {
+	db.query(
+		`INSERT OR REPLACE INTO inference_errors (
+	id, request_id, subject, purpose, mode, source,
+	connection_id, connection_name, connection_kind, resource_id, model,
+	status, reason, started, ended,
+	input_tokens, output_tokens, billing_path, session_role, provider_details
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	).run(
+		row.id,
+		row.requestId,
+		row.subject,
+		row.purpose,
+		row.mode,
+		row.source,
+		row.connectionId,
+		row.connectionName,
+		row.connectionKind,
+		row.resourceId,
+		row.model,
+		row.status,
+		row.reason,
+		row.started,
+		row.ended,
+		row.inputTokens,
+		row.outputTokens,
+		row.billingPath,
+		row.sessionRole,
+		row.providerDetails,
+	);
+}
+
+export function listInferenceErrors(
+	db: Database,
+	limit = 100,
+): InferenceErrorRecord[] {
+	const bounded = Math.max(1, Math.min(500, Math.floor(limit)));
+	return db
+		.query(
+			`SELECT id, request_id AS requestId, subject, purpose, mode, source,
+	connection_id AS connectionId, connection_name AS connectionName,
+	connection_kind AS connectionKind, resource_id AS resourceId, model,
+	status, reason, started, ended,
+	input_tokens AS inputTokens, output_tokens AS outputTokens,
+	billing_path AS billingPath, session_role AS sessionRole,
+	provider_details AS providerDetails
+FROM inference_errors
+ORDER BY started DESC, id DESC
+LIMIT ?`,
+		)
+		.all(bounded) as InferenceErrorRecord[];
+}
+
+export function hasPrunableInferenceErrors(
+	db: Database,
+	now = Date.now(),
+	retentionMs = INFERENCE_ERROR_RETENTION_MS,
+	maxRows = INFERENCE_ERROR_MAX_ROWS,
+): boolean {
+	const cutoff = now - retentionMs;
+	const expired = db
+		.query("SELECT 1 FROM inference_errors WHERE started < ? LIMIT 1")
+		.get(cutoff);
+	if (expired) return true;
+	const total =
+		(
+			db.query("SELECT COUNT(*) AS count FROM inference_errors").get() as {
+				count: number;
+			} | null
+		)?.count ?? 0;
+	return total > maxRows;
+}
+
+export function pruneInferenceErrors(
+	db: Database,
+	now = Date.now(),
+	retentionMs = INFERENCE_ERROR_RETENTION_MS,
+	maxRows = INFERENCE_ERROR_MAX_ROWS,
+): number {
+	const cutoff = now - retentionMs;
+	let removed = db
+		.query("DELETE FROM inference_errors WHERE started < ?")
+		.run(cutoff).changes;
+	const total =
+		(
+			db.query("SELECT COUNT(*) AS count FROM inference_errors").get() as {
+				count: number;
+			} | null
+		)?.count ?? 0;
+	if (total > maxRows) {
+		removed += db
+			.query(
+				`DELETE FROM inference_errors
+WHERE id IN (
+	SELECT id FROM inference_errors
+	ORDER BY started DESC, id DESC
+	LIMIT -1 OFFSET ?
+)`,
+			)
+			.run(maxRows).changes;
+	}
+	return removed;
 }
 
 /** Named migrations of this domain; the SQL above is frozen once deployed. */
@@ -159,5 +261,54 @@ ALTER TABLE inference_attempts ADD COLUMN usage_observed INTEGER NOT NULL DEFAUL
 ALTER TABLE inference_attempts ADD COLUMN reasoning_tokens INTEGER;
 CREATE INDEX inference_usage_started ON inference_attempts(started,billing_path);
 `,
+	},
+	{
+		// Normal inference execution stays in memory; only lightweight error records persist in SQLite.
+		id: "inference/0015-errors-only",
+		after: ["inference/0014-usage"],
+		sql: `CREATE TABLE inference_errors (
+	id TEXT PRIMARY KEY,
+	request_id TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	purpose TEXT NOT NULL,
+	mode TEXT NOT NULL,
+	source TEXT NOT NULL,
+	connection_id TEXT,
+	connection_name TEXT,
+	connection_kind TEXT,
+	resource_id TEXT,
+	model TEXT,
+	status TEXT NOT NULL CHECK(status IN ('failed','rejected','revoked','interrupted')),
+	reason TEXT,
+	started INTEGER NOT NULL,
+	ended INTEGER NOT NULL,
+	input_tokens INTEGER,
+	output_tokens INTEGER,
+	billing_path TEXT,
+	session_role TEXT,
+	provider_details TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX inference_errors_started ON inference_errors(started DESC, id);
+CREATE INDEX inference_errors_purpose_started ON inference_errors(purpose, started DESC);
+INSERT INTO inference_errors (
+	id, request_id, subject, purpose, mode, source,
+	connection_id, connection_name, connection_kind, resource_id, model,
+	status, reason, started, ended,
+	input_tokens, output_tokens, billing_path, session_role, provider_details
+)
+SELECT
+	a.id, a.request_id, r.subject, r.purpose, r.mode, a.source,
+	a.connection_id, a.connection_name, a.connection_kind, a.resource_id, a.model,
+	a.status, a.reason, a.started, COALESCE(a.ended, a.started),
+	a.input_tokens, a.output_tokens, a.billing_path, a.session_role,
+	COALESCE(a.provider_details, '[]')
+FROM inference_attempts a
+JOIN inference_requests r ON r.id = a.request_id
+WHERE a.status IN ('failed', 'interrupted', 'revoked')
+	AND COALESCE(a.reason, '') <> 'cancelled'
+	AND a.started >= (CAST(strftime('%s', 'now') AS INTEGER) - 30 * 86400) * 1000;
+DROP TABLE IF EXISTS inference_background_controls;
+DROP TABLE IF EXISTS inference_attempts;
+DROP TABLE IF EXISTS inference_requests;`,
 	},
 ];

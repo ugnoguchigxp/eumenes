@@ -2,10 +2,6 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-	usagePageQuerySchema,
-	type UsagePageQuery,
-} from "../../domains/inference/contracts";
-import {
 	recipePageQuerySchema,
 	selectionPageQuerySchema,
 	type ToolchainHistory,
@@ -13,7 +9,6 @@ import {
 import type { AdapterResult, DomainAdapter } from "../../domains/tool-runtime";
 
 export const RECORDS_ADAPTER_REF = "adapter:records@1";
-const USAGE = "query:records.usage@1";
 const SELECTIONS = "query:records.selections@1";
 const RECIPES = "query:records.recipes@1";
 const DIAGNOSTICS = "query:records.diagnostics@1";
@@ -25,8 +20,6 @@ const recipeDelete = z.strictObject({ id: recipeId });
 
 /** What the records adapter reads and changes; each is a domain's public operation. */
 export type RecordsPorts = {
-	usagePage(query: UsagePageQuery): unknown;
-	usage(): unknown;
 	/** The LARM connection details of the inference domain (`inspect`). */
 	larm(): unknown;
 	/** The settings domain's diagnostics (key state, connection credential state). */
@@ -62,15 +55,15 @@ export const describeRecordsAdapter = () => ({
 			},
 		],
 	]),
-	queries: new Set([USAGE, SELECTIONS, RECIPES, DIAGNOSTICS, EXPORT]),
+	queries: new Set([SELECTIONS, RECIPES, DIAGNOSTICS, EXPORT]),
 	inputAdapters: new Map(),
 	projections: new Set<string>(),
 	availability: "availability:records@1",
 });
 
 /**
- * The typed records adapter: AI usage, toolchain selection and fetch-procedure pages (read with page parameters), the
- * diagnostics bundle, and the two procedure operations. Reads go through the domains' page
+ * The typed records adapter: toolchain selection and fetch-procedure pages (read with page parameters),
+ * the diagnostics bundle, and the two procedure operations. Reads go through the domains' page
  * readers and procedures change through toolchain-history's transaction operations.
  */
 export function createRecordsAdapter(ports: RecordsPorts): DomainAdapter {
@@ -133,11 +126,6 @@ export function createRecordsAdapter(ports: RecordsPorts): DomainAdapter {
 				if (!parsed.success) throw new Error("invalid_input");
 				return parsed.data;
 			};
-			if (query === USAGE)
-				return {
-					revision: 0,
-					data: ports.usagePage(page(usagePageQuerySchema)),
-				};
 			if (query === SELECTIONS)
 				return {
 					revision: 0,
@@ -156,7 +144,6 @@ export function createRecordsAdapter(ports: RecordsPorts): DomainAdapter {
 					data: {
 						diagnostics: ports.diagnostics(),
 						larm: ports.larm(),
-						usage: ports.usage(),
 					},
 				};
 			return null;

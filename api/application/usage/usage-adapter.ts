@@ -6,7 +6,6 @@ import {
 	liveUsageModelsInTransaction,
 	activeLiveUsageInTransaction,
 } from "../../domains/live-voice";
-import { codexUsageInTransaction } from "../../domains/inference";
 import type { SettingsService } from "../../domains/settings";
 
 export const USAGE_ADAPTER_REF = "adapter:usage@1";
@@ -29,33 +28,9 @@ export function createUsageAdapter(
 	const usage = createUsage({
 		live: liveUsageInTransaction,
 		activeLive: activeLiveUsageInTransaction,
-		codex: codexUsageInTransaction,
-		choices(db) {
-			const doc = settings.inTransaction(db);
-			const resource = doc.resources.find(
-				(r) => r.id === doc.routes.llm.fallbackId,
-			);
-			const connection = doc.connections.find(
-				(c) => c.id === resource?.connectionId,
-			);
-			return {
-				models: [
-					...doc.resources
-						.filter((r) =>
-							doc.connections.some(
-								(c) => c.id === r.connectionId && c.kind === "codex-sdk",
-							),
-						)
-						.map((r) => r.model),
-					...(doc.live.model ? [doc.live.model] : []),
-				],
-				liveModels: [
-					...liveUsageModelsInTransaction(db),
-					...(doc.live.model ? [doc.live.model] : []),
-				],
-				currentCodexModel:
-					connection?.kind === "codex-sdk" ? (resource?.model ?? "") : "",
-			};
+		liveModels(db) {
+			const model = settings.inTransaction(db).live.model;
+			return [...liveUsageModelsInTransaction(db), ...(model ? [model] : [])];
 		},
 	});
 	function result(receipt: { id: string }, replay: boolean): AdapterResult {

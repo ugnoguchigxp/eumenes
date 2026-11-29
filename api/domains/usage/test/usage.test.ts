@@ -4,12 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createUsage, migrations } from "..";
-import {
-	usageQuerySchema,
-	usageRange,
-	type LiveUsage,
-	type CodexUsage,
-} from "../contracts";
+import { usageQuerySchema, usageRange, type LiveUsage } from "../contracts";
 
 const at = "2026-10-31T01:00:00.000Z";
 const liveRow = (n: number): LiveUsage => ({
@@ -25,25 +20,6 @@ const liveRow = (n: number): LiveUsage => ({
 	confirmed: 1,
 	error: null,
 });
-const sdkRow = (n: number): CodexUsage => ({
-	id: "s" + n,
-	model: n % 2 ? "model-a" : "model-b",
-	requestedModel: "model-a",
-	connectionId: "sdk",
-	connectionName: "SDK",
-	started: +new Date(at),
-	ended: +new Date(at),
-	status: n % 2 ? "failed" : "cancelled",
-	role: n % 2 ? "subagent" : "main",
-	inputTokens: 1000,
-	outputTokens: 100,
-	cacheReadTokens: 400,
-	cacheCreationTokens: 0,
-	reasoningTokens: 20,
-	costUsd: null,
-	billingPath: "codex",
-	observed: 1,
-});
 const query = { start: "2026-10-01", end: "2026-10-31" };
 const directories: string[] = [];
 afterEach(() => {
@@ -58,27 +34,14 @@ function database() {
 		migrations.map((m) => m.sql),
 	);
 }
-test("all retained facts aggregate before paging; failed, cancelled and test consumption remain visible", async () => {
+test("Live records aggregate before paging, including test consumption", async () => {
 	const store = database();
 	const lv = Array.from({ length: 151 }, (_, i) => liveRow(i));
-	const sdk = Array.from({ length: 152 }, (_, i) => sdkRow(i));
 	lv.push({ ...liveRow(200), seconds: null, confirmed: 0 });
-	sdk.push({
-		...sdkRow(200),
-		inputTokens: null,
-		outputTokens: null,
-		cacheReadTokens: null,
-		observed: 0,
-	});
 	const usage = createUsage(
 		{
 			live: () => lv,
-			codex: () => sdk,
-			choices: () => ({
-				models: ["model-a", "model-b"],
-				liveModels: ["voice-a"],
-				currentCodexModel: "model-a",
-			}),
+			liveModels: () => ["voice-a"],
 		},
 		() => at,
 	);
@@ -93,26 +56,25 @@ test("all retained facts aggregate before paging; failed, cancelled and test con
 			}),
 		);
 		const result = store.read((db) => usage.dashboardInTransaction(db, query));
-		expect(result.total).toBe(305);
+		expect(result.total).toBe(152);
 		expect(result.rows).toHaveLength(25);
 		expect(result.summary).toMatchObject({
 			seconds: 9060,
-			inputTokens: 152000,
-			outputTokens: 15200,
-			cacheReadTokens: 60800,
+			inputTokens: null,
+			outputTokens: null,
+			cacheReadTokens: null,
 			estimate: "4.530000000000",
-			missing: 2,
+			missing: 1,
 			unpriced: 1,
 		});
-		const one = store.read((db) =>
+		const legacyCodexFilter = store.read((db) =>
 			usage.dashboardInTransaction(db, {
 				...query,
 				service: "codex",
-				model: "model-a",
 			}),
 		);
-		expect(one.summary.codexCount).toBe(76);
-		expect(one.summary.inputTokens).toBe(76000);
+		expect(legacyCodexFilter.rows).toEqual([]);
+		expect(legacyCodexFilter.total).toBe(0);
 		const replay = await store.write((db) =>
 			usage.saveRateInTransaction(db, "r1", { invalid: true }),
 		);
@@ -137,7 +99,6 @@ test("active sessions outside the chosen dates are shown separately without addi
 	const usage = createUsage(
 		{
 			live: () => [],
-			codex: () => [],
 			activeLive: () => [
 				{
 					id: "outside",
@@ -147,7 +108,7 @@ test("active sessions outside the chosen dates are shown separately without addi
 					seconds: 15,
 				},
 			],
-			choices: () => ({ models: [], liveModels: [], currentCodexModel: "" }),
+			liveModels: () => [],
 		},
 		() => at,
 	);
@@ -189,12 +150,7 @@ test("rate revisions apply only from their effective date; unknown quantity neve
 	const usage = createUsage(
 		{
 			live: () => lv,
-			codex: () => [],
-			choices: () => ({
-				models: [],
-				liveModels: ["voice-a"],
-				currentCodexModel: "",
-			}),
+			liveModels: () => ["voice-a"],
 		},
 		() => at,
 	);
