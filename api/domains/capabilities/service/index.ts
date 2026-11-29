@@ -1,4 +1,5 @@
-import { seedBuiltins } from "./builtin-seed";
+import { hasBuiltinSeedWork, seedBuiltins } from "./builtin-seed";
+import { bundleFiles } from "./bundle-files";
 import { createDotsPackages } from "./dots-packages";
 import { registerRevision } from "./registry";
 import { zSchema } from "./schema";
@@ -226,11 +227,49 @@ export function createCapabilities(
 		validateInTransaction: validate,
 		searchInTransaction: search,
 		prepareInTransaction: prepare,
-		seed: () =>
-			store.write((db) => {
+		/** Cheap version stamp over the catalog tables so commit listeners skip full parses when unchanged. */
+		catalogVersionInTransaction(db: Database): string {
+			const items = db
+				.query(
+					"SELECT COUNT(*) AS n, COALESCE(SUM(generation), 0) AS g, COALESCE(SUM(enabled), 0) AS e FROM capability_items",
+				)
+				.get() as { n: number; g: number; e: number };
+			const revs = db
+				.query("SELECT COUNT(*) AS n FROM capability_revisions")
+				.get() as { n: number };
+			const docs = db
+				.query("SELECT COUNT(*) AS n FROM capability_documents")
+				.get() as { n: number };
+			const ptrs = db
+				.query(
+					"SELECT COUNT(*) AS n, COALESCE(MAX(updated_at_ms), 0) AS u FROM capability_artifact_pointers",
+				)
+				.get() as { n: number; u: number };
+			return `${items.n}:${items.g}:${items.e}:${revs.n}:${docs.n}:${ptrs.n}:${ptrs.u}`;
+		},
+		seed: async () => {
+			const host = options.bundleHost?.();
+			const files = bundleFiles();
+			const plan = store.read((db) => {
+				if (hasBuiltinSeedWork(db, backends))
+					return { needsWrite: true as const, skipped: [] };
+				return bound.planBundleSeedInTransaction(db, host, files);
+			});
+			if (!plan.needsWrite) {
+				for (const item of plan.skipped)
+					bound.logBundleSkipped(
+						item.name,
+						item.reason,
+						item.count,
+						item.issue,
+					);
+				return;
+			}
+			await store.write((db) => {
 				seedBuiltins(db, backends, registerBuiltinInTransaction);
-				bound.seedBundlesInTransaction(db, options.bundleHost?.());
-			}),
+				bound.seedBundlesInTransaction(db, host, files);
+			});
+		},
 		list(cursor = "", limit = 50) {
 			return store.read((db) => {
 				const rows = db

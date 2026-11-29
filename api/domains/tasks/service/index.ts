@@ -42,7 +42,11 @@ export function createTasks(store: SqliteStore, options: TasksOptions = {}) {
 		askInTransaction,
 		answerInTransaction,
 	} = progress;
-	const { maintenanceInTransaction, recoverInTransaction } = maintenance;
+	const {
+		hasMaintenanceWorkInTransaction,
+		maintenanceInTransaction,
+		recoverInTransaction,
+	} = maintenance;
 	return {
 		createInTransaction,
 		requestStopInTransaction,
@@ -89,7 +93,11 @@ export function createTasks(store: SqliteStore, options: TasksOptions = {}) {
 		liveInTransaction: repo.live,
 		kindPageInTransaction: repo.kindPage,
 		hasConnectionHistoryInTransaction: repo.hasConnectionHistory,
-		maintenance: () => store.write(maintenanceInTransaction),
+		maintenance: () => {
+			if (!store.read(hasMaintenanceWorkInTransaction))
+				return Promise.resolve(0);
+			return store.write(maintenanceInTransaction);
+		},
 		async recover() {
 			return store.write(recoverInTransaction);
 		},

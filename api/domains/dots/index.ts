@@ -16,6 +16,7 @@ export { createMessaging } from "./service/messaging";
 export { acceptMessageReply } from "./service/messaging-replies";
 export * from "./contracts/messaging";
 export {
+	hasMessageMaintenanceWork,
 	invalidateMessageSource,
 	maintainMessages,
 } from "./service/messaging-maintenance";

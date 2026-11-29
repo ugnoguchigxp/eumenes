@@ -11,8 +11,11 @@ import { z } from "zod";
 import type { InferencePort, Messages } from "../../domains/inference";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { LlmJsonError, parseLlmJson } from "../../infrastructure/llm-json";
+import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { shareNullableSchemas } from "./schema";
+
+const log = getLogger("agency");
 
 /** The background control limits of the inference domain (`background-control.ts`). */
 export const BACKGROUND_OUTPUT_LIMIT = 2400;
@@ -76,7 +79,11 @@ const TRANSIENT =
 	/^(deadline_exceeded|local_timeout|network_unavailable|larm_connection_failed|larm_(control|inference)_(429|502|503|504))$/;
 
 /** Maps an inference failure to the core's call error; an abort of the caller's signal propagates as is. */
-function callError(error: unknown, signal: AbortSignal): never {
+function callError(
+	error: unknown,
+	signal: AbortSignal,
+	onFailure: (code: string) => void,
+): never {
 	if (signal.aborted) throw error;
 	const code = toErrorCode(error, "inference_failed");
 	// The call yielded its LARM slot to the foreground: an abort from below, so the core neither tries it again at
@@ -86,9 +93,15 @@ function callError(error: unknown, signal: AbortSignal): never {
 		yielded.name = "AbortError";
 		throw yielded;
 	}
-	if (TRANSIENT.test(code)) throw new LlmCallError("connection", true);
-	if (error instanceof DOMException && error.name === "TimeoutError")
+	if (TRANSIENT.test(code)) {
+		onFailure(code);
 		throw new LlmCallError("connection", true);
+	}
+	if (error instanceof DOMException && error.name === "TimeoutError") {
+		onFailure("local_timeout");
+		throw new LlmCallError("connection", true);
+	}
+	onFailure(code);
 	throw new LlmCallError(code, false);
 }
 
@@ -105,6 +118,17 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			if (typeof request.system !== "string" || !request.system.trim())
 				throw new SystemContextConfigurationError(request.purpose);
 			const identity = deps.next(request);
+			const logFailure = (
+				phase: "capture" | "execute" | "output" | "accept",
+				reason: string,
+			) => {
+				log.warn("agency.llm_call_failed", {
+					subjectId: identity.conversationId ?? "agency",
+					purpose: request.purpose,
+					phase,
+					reason,
+				});
+			};
 			const maxOutputTokens = Math.min(
 				BACKGROUND_OUTPUT_LIMIT,
 				Math.max(1, Math.floor(request.maxOutputTokens)),
@@ -112,8 +136,10 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			const outputSchema = shareNullableSchemas(
 				llmOutputJsonSchema(request.schema),
 			);
-			if (!DECISION_ID.test(identity.decisionId))
+			if (!DECISION_ID.test(identity.decisionId)) {
+				logFailure("capture", "invalid_background_control");
 				throw new LlmCallError("invalid_background_control", false);
+			}
 
 			const deadline = nowMs() + BACKGROUND_DEADLINE_MS;
 			let requestId: string;
@@ -135,7 +161,9 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 					}),
 				);
 			} catch (error) {
-				throw new LlmCallError(toErrorCode(error, "capture_failed"), false);
+				const code = toErrorCode(error, "capture_failed");
+				logFailure("capture", code);
+				throw new LlmCallError(code, false);
 			}
 
 			const conversationId = identity.conversationId;
@@ -186,7 +214,7 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 							: { sessionRole: "auxiliary", yields: true, outputSchema },
 				);
 			} catch (error) {
-				return callError(error, signal);
+				return callError(error, signal, (code) => logFailure("execute", code));
 			}
 			const latencyMs = Math.max(0, nowMs() - started);
 			// A result that arrives after cancellation is never adopted.
@@ -201,6 +229,7 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 				cacheReadTokens: used?.cacheReadTokens ?? 0,
 			};
 			const rejectOutput = async (reasonCode: string): Promise<never> => {
+				logFailure("output", reasonCode);
 				await deps.store
 					.write((db) =>
 						inference.rejectControlInTransaction?.(db, receipt, reasonCode),
@@ -225,7 +254,10 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			const accepted = await deps.store
 				.write((db) => inference.acceptInTransaction(db, receipt))
 				.catch(() => false);
-			if (!accepted) throw new LlmCallError("receipt_rejected", false);
+			if (!accepted) {
+				logFailure("accept", "receipt_rejected");
+				throw new LlmCallError("receipt_rejected", false);
+			}
 			signal.throwIfAborted();
 			return { value: parsed.data, ...usage, latencyMs };
 		},

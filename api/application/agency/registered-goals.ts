@@ -137,6 +137,25 @@ function attemptUsage(inference: Inference) {
 		: {};
 }
 
+function watchGoalBindings(
+	store: SqliteStore,
+	version: (db: Database) => string,
+	fingerprint: (db: Database) => string,
+	listener: () => void,
+) {
+	let currentVersion = store.read(version);
+	let current = store.read(fingerprint);
+	return store.onCommit(() => {
+		const nextVersion = store.read(version);
+		if (nextVersion === currentVersion) return;
+		currentVersion = nextVersion;
+		const next = store.read(fingerprint);
+		if (next === current) return;
+		current = next;
+		listener();
+	});
+}
+
 export function createRegisteredGoals(ports: {
 	store: SqliteStore;
 	goals: GoalStore;
@@ -289,19 +308,18 @@ export function createRegisteredGoals(ports: {
 		onConfigurationChange(listener) {
 			const stopSettings = settings.onChange(listener);
 			const stopWorkers = ports.onWorkerAvailabilityChange?.(listener);
-			const fingerprint = (db: Database) =>
-				goalDigest([
-					binding(db),
-					ordinary?.binding(db),
-					research?.readPolicy(db),
-				]);
-			let current = store.read(fingerprint);
-			const stopBindings = store.onCommit(() => {
-				const next = store.read(fingerprint);
-				if (next === current) return;
-				current = next;
-				listener();
-			});
+			const stopBindings = watchGoalBindings(
+				store,
+				(db) =>
+					`${ports.capabilities.catalogVersionInTransaction(db)}:${ports.webNote?.availableInTransaction() ? 1 : 0}`,
+				(db) =>
+					goalDigest([
+						binding(db),
+						ordinary?.binding(db),
+						research?.readPolicy(db),
+					]),
+				listener,
+			);
 			return () => {
 				stopSettings();
 				stopWorkers?.();

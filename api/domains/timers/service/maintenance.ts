@@ -5,6 +5,7 @@ import {
 	expiredClaims,
 	findDueActive,
 	getTimer,
+	hasPrunable,
 	insertNotificationIfAbsent,
 	markDispatchExhausted,
 	pruneBatch,
@@ -20,15 +21,29 @@ export type MaintenanceState = { lastPruneAt: number };
 /** Cheap read-only probe so idle 1 s ticks skip acquiring the single SQLite writer lock. */
 export function hasMaintenanceWork(
 	tx: Database,
-	deps: Pick<TimerDeps, "now">,
+	deps: Pick<TimerDeps, "now" | "protectedIds">,
 	state: MaintenanceState,
 ): boolean {
 	const at = deps.now();
-	if (at - state.lastPruneAt >= TIMER_POLICY.pruneEveryMs) return true;
 	if (findDueActive(tx, at, 1).length > 0) return true;
 	if (expiredClaims(tx, at, 1).length > 0) return true;
 	if (stalePending(tx, at, TIMER_POLICY.soundFreshMs, 1).length > 0)
 		return true;
+	if (at - state.lastPruneAt >= TIMER_POLICY.pruneEveryMs) {
+		const protectedIds = deps.protectedIds?.(tx) ?? [];
+		if (
+			hasPrunable(
+				tx,
+				at,
+				TIMER_POLICY.retentionMs,
+				TIMER_POLICY.tombstoneMs,
+				protectedIds,
+				TIMER_POLICY.listRetentionMs,
+			)
+		)
+			return true;
+		state.lastPruneAt = at;
+	}
 	return false;
 }
 

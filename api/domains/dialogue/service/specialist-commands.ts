@@ -406,6 +406,9 @@ export function createSpecialistOps(deps: DialogueDeps) {
 		sweepInTransaction,
 		recoverInTransaction,
 		async sweep(): Promise<void> {
+			if (!deps.specialist) return;
+			if (!store.read((db) => hasSpecialistSweepWork(deps, db, clock())))
+				return;
 			const cancelled = await store.write((db) =>
 				sweepInTransaction(db, clock()),
 			);
@@ -416,4 +419,21 @@ export function createSpecialistOps(deps: DialogueDeps) {
 			flushCancelled(deps, cancelled.jobs, cancelled.runs);
 		},
 	};
+}
+
+function hasSpecialistSweepWork(
+	deps: DialogueDeps,
+	db: Database,
+	now: string,
+): boolean {
+	if (sweepCandidates(db, now).length > 0) return true;
+	for (const record of suspendedSessions(db)) {
+		const work = deps.specialist!.workStateInTransaction(
+			db,
+			record.adapterRef,
+			record.workRef,
+		);
+		if (!work || !work.dirty) return true;
+	}
+	return false;
 }

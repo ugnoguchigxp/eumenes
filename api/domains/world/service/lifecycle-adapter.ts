@@ -5,6 +5,7 @@ import {
 	listIntakesOfScope,
 	type IntakeRow,
 } from "../repository/lifecycle";
+import { listReleasePending } from "../repository/usage";
 import { prepareInitialSourceSync } from "../repository/initial-sync";
 import { createFeedOps } from "./lifecycle-feed";
 import { createForgetOps } from "./lifecycle-forget";
@@ -97,20 +98,28 @@ export function createWorldLifecycle(options: LifecycleOptions) {
 		 * Retry sweep for Memory dependents whose unregistration was refused
 		 * (host rows marked release_pending). Idempotent, never throws on Memory.
 		 */
-		sweepPendingReleases: (limit = 200) =>
-			store.write((db) =>
+		sweepPendingReleases: (limit = 200) => {
+			if (!store.read((db) => listReleasePending(db, 1).length))
+				return Promise.resolve({ released: 0, stillPending: 0 });
+			return store.write((db) =>
 				sweepReleasePending(db, limit, (scope) => unregisterFor(db, scope)),
-			),
+			);
+		},
 		/** Explicit restore: same procedure as a detected one. */
 		startRestore: () => recover.recoverWorld({ restored: true }),
 		consumeMemoryChanges: feed.consumeMemoryChanges,
 		consumeSourceChanges: feed.consumeSourceChanges,
 		consumeInitialSourceChanges: feed.consumeInitialSourceChanges,
-		prepareInitialSourceSync: (scope: ScopeRef) =>
-			store.write((db) => {
+		prepareInitialSourceSync: (scope: ScopeRef) => {
+			if (
+				store.read((db) => options.world.initialSyncCompleteInTransaction(db))
+			)
+				return Promise.resolve();
+			return store.write((db) => {
 				if (!options.world.initialSyncCompleteInTransaction(db))
 					prepareInitialSourceSync(db, scope);
-			}),
+			});
+		},
 		/** Each checkpoint stage of both feeds (owner, scanned, received, applied). */
 		feedStages: feed.feedStages,
 	};

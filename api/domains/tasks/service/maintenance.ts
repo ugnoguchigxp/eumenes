@@ -65,6 +65,26 @@ export function createTaskMaintenance(
 		}
 		return expired;
 	}
+	function hasMaintenanceWorkInTransaction(tx: Database) {
+		const at = now();
+		for (const t of repo.live(tx)) {
+			if (
+				t.state === "stopping" ||
+				Date.parse(t.grant.expiresAt) <= at ||
+				(t.executionDeadlineAt !== null &&
+					Date.parse(t.executionDeadlineAt) <= at)
+			)
+				return true;
+		}
+		if (repo.expiredBodies(tx, at - 7 * 86_400_000, 1).length > 0) return true;
+		if (repo.expiredMetadata(tx, at - 30 * 86_400_000).length > 0) return true;
+		for (const [id, retryAt] of purgeRetryAt)
+			if (retryAt <= at) purgeRetryAt.delete(id);
+		return (
+			repo.purgeCandidates(tx, at - PURGE_AFTER_MS, 1, [...purgeRetryAt.keys()])
+				.length > 0
+		);
+	}
 	function maintenanceInTransaction(tx: Database) {
 		for (const t of repo.live(tx)) {
 			const expired =
@@ -108,5 +128,9 @@ export function createTaskMaintenance(
 			}
 		return { live: repo.live(tx).length };
 	}
-	return { maintenanceInTransaction, recoverInTransaction };
+	return {
+		hasMaintenanceWorkInTransaction,
+		maintenanceInTransaction,
+		recoverInTransaction,
+	};
 }

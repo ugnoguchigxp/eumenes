@@ -389,6 +389,30 @@ export const revokeGrants = (db: Database, taskId: string, now: number) =>
 		)
 		.run(now, taskId);
 
+export const hasPurgeableEnded = (db: Database, before: number) =>
+	Boolean(
+		db
+			.query(
+				"SELECT 1 FROM browser_tasks WHERE state NOT IN ('queued','running') AND updated_at<? LIMIT 1",
+			)
+			.get(before) ??
+		db
+			.query(
+				"SELECT 1 FROM browser_operations WHERE task_id IS NULL AND state NOT IN ('prepared','dispatched') AND updated_at<? LIMIT 1",
+			)
+			.get(before) ??
+		db
+			.query(
+				"SELECT 1 FROM browser_approvals WHERE status IN ('consumed','expired') AND updated_at<? LIMIT 1",
+			)
+			.get(before) ??
+		db
+			.query(
+				"SELECT 1 FROM browser_replays WHERE state!='running' AND ended_at<? LIMIT 1",
+			)
+			.get(before),
+	);
+
 /**
  * Deletes tasks that ended before `before` with their operations, grants and approvals, and the operations
  * that belonged to no task. Active tasks and anything younger stay.

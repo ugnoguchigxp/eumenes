@@ -75,6 +75,7 @@ export function countActive(db: Database, scope: string): number {
 
 export { countTimers, countOperations, countListOperations } from "./counts";
 export {
+	hasPrunable,
 	markDispatchExhausted,
 	pruneBatch,
 	deleteExpiredListOperations,

@@ -38,8 +38,32 @@ export function createBrowserInteract(deps: InteractDeps) {
 				);
 		}
 	}
+	function hasLostOrExpired(db: Database, checkExpiry: boolean): boolean {
+		const at = now();
+		const rows = runs(db);
+		for (const meta of rows) {
+			if (checkExpiry && meta.expires_at <= at) return true;
+			const run = getRun(db, meta.owner, meta.run_id)!;
+			if (isTerminalRunStatus(run.status)) continue;
+			if (Date.parse(run.deadlineAt!) <= at || !memory.has(meta.run_id))
+				return true;
+		}
+		if (
+			checkExpiry &&
+			db
+				.query(
+					"SELECT 1 FROM browser_interact_captures WHERE expires_at<=? LIMIT 1",
+				)
+				.get(at)
+		)
+			return true;
+		return false;
+	}
 	return {
-		recover: () => store.write((db) => settleLostRuns(db, runs(db))),
+		recover: () =>
+			store.read((db) => hasLostOrExpired(db, false))
+				? store.write((db) => settleLostRuns(db, runs(db)))
+				: Promise.resolve(),
 		afterCommit() {
 			scheduleFlush();
 		},
@@ -92,23 +116,25 @@ export function createBrowserInteract(deps: InteractDeps) {
 			} | null;
 		},
 		async sweep() {
-			await store.write((db) => {
-				const rows = runs(db);
-				settleLostRuns(db, rows);
-				for (const meta of rows) {
-					if (meta.expires_at <= now())
-						forget(db, meta.owner, meta.conversation_id, meta.run_id);
-				}
-				const expired = db
-					.query(
-						"SELECT file_ref FROM browser_interact_captures WHERE expires_at<=?",
-					)
-					.all(now()) as { file_ref: string }[];
-				for (const c of expired) pendingFiles.add(c.file_ref);
-				db.query(
-					"DELETE FROM browser_interact_captures WHERE expires_at<=?",
-				).run(now());
-			});
+			if (store.read((db) => hasLostOrExpired(db, true))) {
+				await store.write((db) => {
+					const rows = runs(db);
+					settleLostRuns(db, rows);
+					for (const meta of rows) {
+						if (meta.expires_at <= now())
+							forget(db, meta.owner, meta.conversation_id, meta.run_id);
+					}
+					const expired = db
+						.query(
+							"SELECT file_ref FROM browser_interact_captures WHERE expires_at<=?",
+						)
+						.all(now()) as { file_ref: string }[];
+					for (const c of expired) pendingFiles.add(c.file_ref);
+					db.query(
+						"DELETE FROM browser_interact_captures WHERE expires_at<=?",
+					).run(now());
+				});
+			}
 			await flush();
 			for (const file of await deps.files.listTemp()) {
 				const id = file.replace(/\.tmp$/, "");

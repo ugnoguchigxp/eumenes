@@ -200,6 +200,31 @@ export function reconcileTabs(
 		if (!claimed.has(t.tab_ref)) markLost(ctx, db, t.tab_ref);
 }
 
+function needsReconcile(
+	db: Database,
+	connectionId: string,
+	list: readonly DriverTab[],
+	blocked: BlockedEntries,
+	appended = false,
+): boolean {
+	const tracked = openTabs(db, connectionId);
+	const matched = matchTabs(tracked, list, appended);
+	const claimed = new Set<string>();
+	for (const entry of list) {
+		const hit = tracked.find((t) => matched.get(t.tab_ref) === entry);
+		if (hit) claimed.add(hit.tab_ref);
+		if (blocked.has(entry.index)) {
+			if (hit) return true;
+		} else if (hit) {
+			if (hit.title !== entry.title || !!hit.is_current !== entry.current)
+				return true;
+		} else {
+			return true;
+		}
+	}
+	return tracked.some((t) => !claimed.has(t.tab_ref));
+}
+
 /** Outside a transaction: checks every listed page, then reconciles the inventory with the list. */
 export async function reconcileChecked(
 	ctx: Ctx,
@@ -207,9 +232,11 @@ export async function reconcileChecked(
 	list: readonly DriverTab[],
 ) {
 	const blocked = await blockedEntries(ctx, list);
-	await ctx.store.write((db) =>
-		reconcileTabs(ctx, db, connectionId, list, blocked),
-	);
+	if (ctx.store.read((db) => needsReconcile(db, connectionId, list, blocked))) {
+		await ctx.store.write((db) =>
+			reconcileTabs(ctx, db, connectionId, list, blocked),
+		);
+	}
 	return blocked;
 }
 

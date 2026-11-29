@@ -323,6 +323,8 @@ export function createTimers(
 			return commit((tx) => maintenanceInTransaction(tx, deps), true);
 		},
 		async recover() {
+			if (!store.read((tx) => hasMaintenanceWork(tx, deps, maintenanceState)))
+				return { operations: 0, timers: 0, deleted: 0 };
 			return commit((tx) => maintenanceInTransaction(tx, deps), true);
 		},
 		readTimer: (tx: Database, id: string) => getTimer(tx, id),

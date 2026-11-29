@@ -59,6 +59,26 @@ export function invalidateMessageSource(
 		}
 	return ids;
 }
+export function hasMessageMaintenanceWork(db: Database, now: number): boolean {
+	for (const m of records.allMessages(db)) {
+		if (activeMessage(m)) {
+			const c = repo.connection(db, m.connectionRef),
+				s = records.setting(db, m.connectionRef);
+			if (
+				!c?.enabled ||
+				c.revision !== m.connectionRevision ||
+				!s.enabled ||
+				s.epoch !== m.settingsEpoch ||
+				m.expiresAt <= now
+			)
+				return true;
+		}
+		if (m.terminalAt !== null && m.terminalAt + 7 * DAY <= now && !m.redacted)
+			return true;
+		if (m.terminalAt !== null && m.terminalAt + 30 * DAY <= now) return true;
+	}
+	return false;
+}
 export function maintainMessages(db: Database, now: number) {
 	const redactions = new Set<string>();
 	for (const m of records.allMessages(db)) {

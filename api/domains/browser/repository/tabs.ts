@@ -158,6 +158,18 @@ export function insertObservation(
 	patchTab(db, o.tabRef, { observation_ref: o.ref }, now);
 }
 
+export const hasPrunableTabs = (db: Database, before: number) =>
+	Boolean(
+		db
+			.query("SELECT 1 FROM browser_observations WHERE created_at<? LIMIT 1")
+			.get(before) ??
+		db
+			.query(
+				"SELECT 1 FROM browser_tabs WHERE status!='open' AND updated_at<? AND lease_holder IS NULL LIMIT 1",
+			)
+			.get(before),
+	);
+
 export function pruneTabs(db: Database, before: number) {
 	db.query("DELETE FROM browser_observations WHERE created_at<?").run(before);
 	db.query(

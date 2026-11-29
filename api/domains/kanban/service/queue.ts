@@ -77,11 +77,7 @@ export function createQueue(core: Core) {
 		return true;
 	}
 
-	/** Hands the oldest waiting run over when the queue runs and no run is in progress. */
-	function nextDispatch(
-		tx: Database,
-		executorId = DEFAULT_EXECUTOR_ID,
-	): KanbanDispatch | undefined {
+	function findDispatchable(tx: Database, executorId = DEFAULT_EXECUTOR_ID) {
 		if (
 			getQueue(tx, executorId).state === "paused" ||
 			handedRuns(tx, executorId).length > 0
@@ -103,6 +99,24 @@ export function createQueue(core: Core) {
 			)
 		)
 			return undefined;
+		return next;
+	}
+
+	/** Read-only check so idle maintenance skips opening a write transaction when nothing can dispatch. */
+	function canDispatch(
+		tx: Database,
+		executorId = DEFAULT_EXECUTOR_ID,
+	): boolean {
+		return findDispatchable(tx, executorId) !== undefined;
+	}
+
+	/** Hands the oldest waiting run over when the queue runs and no run is in progress. */
+	function nextDispatch(
+		tx: Database,
+		executorId = DEFAULT_EXECUTOR_ID,
+	): KanbanDispatch | undefined {
+		const next = findDispatchable(tx, executorId);
+		if (!next) return undefined;
 		transitionRun(tx, next.id, ["queued"], {
 			state: "dispatched",
 			handedAt: now(),
@@ -116,6 +130,6 @@ export function createQueue(core: Core) {
 		return dispatch;
 	}
 
-	return { notify, pauseQueue, nextDispatch };
+	return { notify, pauseQueue, canDispatch, nextDispatch };
 }
 export type Queue = ReturnType<typeof createQueue>;

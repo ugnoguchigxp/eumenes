@@ -188,6 +188,32 @@ export function createDotsQueries(
 			});
 		},
 		async maintenance() {
+			const hasStale = store.read((db) => {
+				for (const t of tasks().liveInTransaction(db)) {
+					if (
+						t.kind !== "orchestration" ||
+						["registered", "paused", "stopping"].includes(t.state)
+					)
+						continue;
+					const last = inbox
+						.commandsInTransaction(db, t.id)
+						.reverse()
+						.find((c) => c.state !== "superseded" && c.kind !== "reminder");
+					if (!last) continue;
+					try {
+						current(db, t.grant.connectionRef, last);
+					} catch (e) {
+						if (
+							!(e instanceof Error) ||
+							!["dots_stale", "capability_revoked"].includes(e.message)
+						)
+							throw e;
+						return true;
+					}
+				}
+				return false;
+			});
+			if (!hasStale) return;
 			return store.write((db) => {
 				for (const t of tasks().liveInTransaction(db)) {
 					if (
@@ -218,6 +244,16 @@ export function createDotsQueries(
 			});
 		},
 		async recover() {
+			if (
+				!store.read((db) =>
+					tasks()
+						.liveInTransaction(db)
+						.some(
+							(t) => t.kind === "orchestration" && t.state === "reconciling",
+						),
+				)
+			)
+				return;
 			await store.write((db) => {
 				for (const t of tasks().liveInTransaction(db))
 					if (t.kind === "orchestration" && t.state === "reconciling") {

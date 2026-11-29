@@ -26,7 +26,12 @@ import type {
 } from "../contracts/ports";
 import {
 	activeConnection,
+	dueCaptures,
+	dueTasks,
 	expireApprovals,
+	hasExpiredApprovals,
+	hasPrunableTabs,
+	hasPurgeableEnded,
 	listTasks,
 	pendingApprovals,
 	pruneTabs,
@@ -60,6 +65,16 @@ import { createTasks, type StartTaskInput } from "./tasks";
 export type { StartCaptureInput } from "./captures";
 export type { StartTaskInput } from "./tasks";
 export type { TaskApi, TaskStepRunner } from "./context";
+
+function hasBrowserSweepWork(db: Database, at: number, before: number) {
+	return (
+		dueTasks(db, at).length > 0 ||
+		dueCaptures(db, at).length > 0 ||
+		hasExpiredApprovals(db, at) ||
+		hasPrunableTabs(db, before) ||
+		hasPurgeableEnded(db, before)
+	);
+}
 
 function taskExecutionPorts(ctx: Ctx, tasks: ReturnType<typeof createTasks>) {
 	return {
@@ -365,17 +380,22 @@ export function createBrowser(deps: {
 		 */
 		async sweep() {
 			await connection.ready;
-			const result = await store.write((db) => {
-				const ended = {
-					tasks: tasks.expireDue(db),
-					captures: captures.expireDue(db),
-				};
-				expireApprovals(db, ctx.now());
-				const before = ctx.now() - RETENTION_MS;
-				pruneTabs(db, before);
-				purgeEnded(db, before);
-				return ended;
-			});
+			const hasWork = store.read((db) =>
+				hasBrowserSweepWork(db, ctx.now(), ctx.now() - RETENTION_MS),
+			);
+			const result = hasWork
+				? await store.write((db) => {
+						const ended = {
+							tasks: tasks.expireDue(db),
+							captures: captures.expireDue(db),
+						};
+						expireApprovals(db, ctx.now());
+						const before = ctx.now() - RETENTION_MS;
+						pruneTabs(db, before);
+						purgeEnded(db, before);
+						return ended;
+					})
+				: { tasks: [], captures: [] };
 			ended(result);
 			await captures.removeOrphans();
 			return result;

@@ -8,6 +8,8 @@ import {
 } from "eumenes-agency";
 import { z } from "zod";
 import type { InferencePort, Receipt } from "../../domains/inference";
+import { configureLogging } from "../../infrastructure/logger";
+import { WriterBusyError } from "../../infrastructure/sqlite";
 import {
 	BACKGROUND_OUTPUT_LIMIT,
 	createAgencyLlmPort,
@@ -425,5 +427,63 @@ test("missing host system never captures or calls inference", async () => {
 		).rejects.toBeInstanceOf(SystemContextConfigurationError);
 		expect(h.calls.captured).toHaveLength(0);
 		expect(h.calls.executed).toHaveLength(0);
+	}
+});
+
+test("capture failure logs a fixed reason code without leaking raw error text or prompt content", async () => {
+	const lines: string[] = [];
+	configureLogging({
+		level: "warn",
+		destination: {
+			write(line: string) {
+				lines.push(line);
+			},
+		},
+	});
+	try {
+		const port = createAgencyLlmPort({
+			store: {
+				write: async () => {
+					throw new WriterBusyError();
+				},
+			},
+			inference: {
+				captureBackgroundControlInTransaction: () => "req-1",
+				executeControl: async () => {
+					throw new Error("should_not_execute");
+				},
+				acceptInTransaction: () => true,
+				rejectControlInTransaction: () => {},
+			},
+			next: () => ({
+				decisionId: "main.plan.1",
+				generation: 1,
+				conversationId: "main",
+			}),
+			nowMs: () => 1_000,
+		});
+		await expect(
+			port.complete(
+				request({ purpose: "select", prompt: "SECRET_PROMPT_TEXT" }),
+				new AbortController().signal,
+			),
+		).rejects.toBeInstanceOf(LlmCallError);
+		const records = lines.map(
+			(line) => JSON.parse(line) as Record<string, unknown>,
+		);
+		expect(records).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				component: "agency",
+				event: "agency.llm_call_failed",
+				subjectId: "main",
+				purpose: "select",
+				phase: "capture",
+				reason: "database_writer_queue_full",
+			}),
+		);
+		expect(lines.join("\n")).not.toContain("SECRET_PROMPT_TEXT");
+	} finally {
+		configureLogging({ level: "silent" });
 	}
 });

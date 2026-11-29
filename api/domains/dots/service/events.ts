@@ -73,7 +73,7 @@ export function createEvents(input: {
 		enqueueInTransaction: enqueue,
 		wake: () => queue.wake(),
 		async maintenance() {
-			await store.write((db) => {
+			const hasPending = store.read((db) => {
 				const owners = db
 					.query("SELECT connection_ref FROM dots_subscriptions")
 					.all() as { connection_ref: string }[];
@@ -88,10 +88,34 @@ export function createEvents(input: {
 							repo.connection(db, connection_ref)?.enabled ||
 							command.kind === "stop"
 						)
-							enqueue(db, command);
+							return true;
 					}
+				return false;
 			});
-			queue.wake();
+			if (!hasPending) return;
+			const enqueued = await store.write((db) => {
+				let count = 0;
+				const owners = db
+					.query("SELECT connection_ref FROM dots_subscriptions")
+					.all() as { connection_ref: string }[];
+				for (const { connection_ref } of owners)
+					for (const { command } of repo.commands(
+						db,
+						connection_ref,
+						0,
+						4096,
+					)) {
+						if (
+							repo.connection(db, connection_ref)?.enabled ||
+							command.kind === "stop"
+						) {
+							enqueue(db, command);
+							count++;
+						}
+					}
+				return count;
+			});
+			if (enqueued > 0) queue.wake();
 		},
 		statusInTransaction,
 		status: (owner: string) =>

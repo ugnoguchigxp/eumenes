@@ -20,6 +20,7 @@ import {
 	type ResolvedArtifact,
 } from "./action-artifacts";
 import {
+	hasPurgeWork,
 	hasRoom,
 	purge,
 	recordConflict,
@@ -578,6 +579,8 @@ export function createActionRequests(deps: {
 		},
 		/** Delete old bodies and tombstones (30 days each). */
 		maintenance() {
+			if (!store.read((db) => hasPurgeWork(ctx, db)))
+				return Promise.resolve({ bodies: 0, tombstones: 0, conflicts: 0 });
 			return store.write((db) => purge(ctx, db));
 		},
 	};

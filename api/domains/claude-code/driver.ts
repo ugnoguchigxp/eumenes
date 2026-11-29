@@ -181,6 +181,16 @@ export async function drive(
 			}
 		}
 	}
+	if (
+		!replyUnconfirmed &&
+		!effect &&
+		observation &&
+		!observation.blocked &&
+		snapshot.observation &&
+		observation.executionId === snapshot.executionId &&
+		observation.seq <= snapshot.observation.seq
+	)
+		return;
 	await store.write((db) => {
 		const work = current(db);
 		if (!work || (effect?.kind !== "stop" && !authorized(db, work, "inspect")))

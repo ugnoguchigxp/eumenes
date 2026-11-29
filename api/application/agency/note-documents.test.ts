@@ -7,6 +7,9 @@ import { createScratchStore } from "../../domains/scratch";
 import type { ArchivePort } from "../../domains/markdown";
 import type { ArchivedDocument } from "../../domains/markdown/contracts";
 import { waitFor } from "../../infrastructure/wait-for";
+import { restoreNoteDocuments } from "./always-on-flow";
+import type { AgendaScope } from "./always-on-scope";
+import type { AgencyHostDeps } from "./host-types";
 import { createNoteDocuments } from "./note-documents";
 
 const NOTE = {
@@ -164,3 +167,137 @@ for (const online of [true, false]) {
 		}
 	}, 20000);
 }
+
+test("startup note restoration batches >64 notes without saturating the writer queue, skips usable docs, and isolates per-note failures", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-note-restore-")),
+		scratch = createScratchStore({
+			root: dir,
+			freeBytes: () => 20 * 1024 ** 3,
+		});
+	scratch.start();
+	const archive: ArchivePort = {
+		binding: () => null,
+		available: () => false,
+		capabilities: async () => {
+			throw new Error("offline");
+		},
+		list: async () => {
+			throw new Error("offline");
+		},
+		read: async () => {
+			throw new Error("offline");
+		},
+		save: async () => {
+			throw new Error("offline");
+		},
+	};
+	const h = await harness({ scratch, markdown: archive, resources: true });
+	try {
+		const documents = createNoteDocuments({
+			store: h.store,
+			markdown: h.markdown!,
+			scratch,
+			ledger: () => h.dialogue.resourceLedger,
+		});
+		let writes = 0;
+		const countedStore = {
+			...h.store,
+			write: <T>(fn: Parameters<typeof h.store.write<T>>[0]) => {
+				writes++;
+				return h.store.write(fn);
+			},
+		};
+		const notes = Array.from({ length: 80 }, (_, index) => ({
+			id: `n${String(index).padStart(3, "0")}`,
+			ticketId: `t${index}`,
+			title: `メモ ${index}`,
+			summary: `要約 ${index}`,
+			markdown: `# メモ ${index}\n\n本文 ${index}`,
+			refs: [],
+			sources: [],
+			at: Date.parse("2026-11-29T00:00:00Z") + index * 1000,
+		}));
+		const scope = {
+			id: "main",
+			scope: "main",
+			notes,
+			retired: [],
+		} as unknown as AgendaScope;
+		const deps = {
+			store: countedStore,
+			noteDocuments: documents,
+		} as unknown as AgencyHostDeps;
+		// First restore: 80 notes (> WRITER_PENDING_LIMIT = 64) are serialized in batches of 16 (5 writes).
+		await restoreNoteDocuments(
+			deps,
+			notes.map((note) => ({ scope, note })),
+		);
+		expect(writes).toBe(5);
+		// Second restore on a fresh NoteDocuments instance (simulating server restart): all 80 are usable, so 0 writes.
+		const restarted = createNoteDocuments({
+			store: h.store,
+			markdown: {
+				...h.markdown!,
+				generated: {
+					...h.markdown!.generated,
+					configureOwner() {},
+				},
+			},
+			scratch,
+			ledger: () => h.dialogue.resourceLedger,
+		});
+		writes = 0;
+		await restoreNoteDocuments(
+			{
+				store: countedStore,
+				noteDocuments: restarted,
+			} as unknown as AgencyHostDeps,
+			notes.map((note) => ({ scope, note })),
+		);
+		expect(writes).toBe(0);
+		// A failing note inside a batch is rolled back by SAVEPOINT without blocking siblings.
+		const bad = {
+			...notes[0]!,
+			id: "bad-note",
+			documentId: "missing-doc-id",
+		};
+		const good = {
+			...notes[0]!,
+			id: "good-note",
+			title: "新しいメモ",
+			markdown: "# 新しいメモ\n\n本文",
+		};
+		const mixedScope = {
+			id: "main",
+			scope: "main",
+			notes: [bad, good],
+			retired: [],
+		} as unknown as AgendaScope;
+		await restoreNoteDocuments(
+			{
+				store: countedStore,
+				noteDocuments: {
+					...documents,
+					// Force `bad` through the write path to verify SAVEPOINT isolation against a real error.
+					needsStartInTransaction: () => true,
+				},
+			} as unknown as AgencyHostDeps,
+			[
+				{ scope: mixedScope, note: bad },
+				{ scope: mixedScope, note: good },
+			],
+		);
+		expect(
+			h.store.read((db) =>
+				documents.needsStartInTransaction!(db, {
+					conversationId: "main",
+					noteId: "good-note",
+				}),
+			),
+		).toBe(false);
+	} finally {
+		await h.close();
+		scratch.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+}, 20000);
