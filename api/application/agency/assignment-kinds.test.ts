@@ -13,6 +13,7 @@ import {
 	replyWith,
 	type CallKind,
 } from "./always-on.fixture";
+import { assignmentCall } from "./assignment-call.fixture";
 
 /**
  * Every toolchain kind that is not instant and not a session starts as an agenda assignment (spec
@@ -249,12 +250,7 @@ test("a command assignment's question reaches the agent, the user's answer goes 
 		const answer = await userWords(f, "お茶のタイマーです");
 		const { seen } = await replyWith(
 			f,
-			[
-				{
-					name: "assignment",
-					arguments: { id: asked.id, action: "answer", text: "お茶のタイマー" },
-				},
-			],
+			[assignmentCall(asked.id, "answer", "お茶のタイマー")],
 			{ runId: "run-answer", messageIds: [answer.messageId] },
 		);
 		expect(

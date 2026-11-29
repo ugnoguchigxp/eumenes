@@ -38,14 +38,18 @@ test("ambiguous permission holds unsaved work and explicit permission switches t
 	expect(h.answerText(unsure.id)).toContain(
 		"未保存の作業を破棄してよいですか？",
 	);
-	expect(h.state.calls.at(-1)?.tools).toContain("discard_for_pending_switch");
+	expect(h.state.calls.at(-1)?.tools).toContain("delegate");
 	expect((await h.session())!.id).toBe(suspended.id);
 	expect(h.state.calledPort).not.toContain("end:discard");
 	h.state.steps.push({
 		calls: [
 			{
-				name: "discard_for_pending_switch",
-				args: { request: "別のものを作ってください" },
+				name: "delegate",
+				args: {
+					toolchain: "fake.other",
+					request: "別のものを作ってください",
+					resolveUnsaved: "discard",
+				},
 			},
 		],
 	});

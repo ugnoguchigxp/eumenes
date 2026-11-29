@@ -511,3 +511,22 @@ system はこれ以上詰めない。`read_history` で読み直した回は 2,0
 
 移行 `memory/0019-restored-input-budget`。0018 が入れた値（100・`responses`）だけを戻し、設定 API で保存した別の値は変えない。`## Memory` は最初の発言の先頭にあり、記憶が変わらない間は発言をまたいで同じ文面になる。固定試験: `memory/test/migration.test.ts`、`bun run verify -- --domain memory`。実測は未実施。
 
+### 15.8 残りの 3 本の扱い（2026-11-29、利用者「どれも要らないかな他で代替できそう」「toolchain でサブエージェント等に依頼をする Path と同質の物を使えば良い」）
+
+§4 の「担当へ退避」は行わない。担当へ頼むのと同じ入口（`delegate`）に寄せた。目標の 3 本は [`memory` に統合](goal-memory-tool-integration-design-2026-11-29.md)した。
+
+| ツール | 扱い | 今の形 |
+| --- | --- | --- |
+| `assignment` | ツールをなくした | `delegate` に `assignment`（`assignments` の id と `action`: answer・amend・cancel）を付け、利用者の答え・変更後の条件・取消の言葉を `request` に書く。agency のホストが受け、今までと同じ経路（担当の持ち主の操作、取消は実行元での停止）で届ける。新しい仕事は始めない |
+| `discard_for_pending_switch` | ツールをなくした | `delegate` に `resolveUnsaved: "discard"`。その回の記録に切替の確認待ちがあるときだけ、待っている担当へ渡す（今までと同じ検査） |
+| `read_runs` | 通常の会話では出さない | デバッグ診断（設定のデバッグモード）が有効なときだけ出す。自己診断の入口（`target.kind=run`）と、予約の診断を修復担当へ渡す根拠に使われているため、定義は残した。検索の候補にも、有効なときだけ出る |
+
+| 変えた点 | 理由 |
+| --- | --- |
+| 取消を「キャンセルの文を送る」にしなかった | タイマー・画像生成・パイプラインの実行は文を読む相手がいない。今ある停止の処理は、どの種類の仕事も実行元で止める |
+| `discard_for_pending_switch` を機能ごと消さなかった | `delegate` の引数 1 つで同じ機能を残せる。消すと、未保存の作業がある担当から会話だけでは切り替えられなくなる |
+
+固定入力量（JSON 形の推定 token）: 読取りツール 637 → 459（`read_runs` 179 が外れる）、`delegate` 265 → 426、`discard_for_pending_switch` 112 → 0、`assignment` 178 → 0。合計で約 310 減。会話のツールは 9 本（`read_memory`・`read_history`・`memory`・`find_toolchain`・`delegate`・`start_preparation`・`read_note`・`show_note`・`set_quiet`）。
+
+固定試験: `always-on-assignments.test.ts`（`delegate` の呼出しの解釈）、`talk-work.test.ts`（agency が無い会話での拒否、切替待ちが無いときの拒否）、切替の破棄の既存の試験（`routed-router-switch`・`specialist`）と、担当への回答・取消の既存の試験（タイマー、パイプライン、開発の監督、Dots の委任、Markdown の引継ぎ、画像）を `delegate` の入口に替えて成功。`bun run verify -- --domain dialogue` は成功、`api/application` の試験 1,390 件は成功。実測は未実施。
+

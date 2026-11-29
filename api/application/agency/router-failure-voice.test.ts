@@ -113,10 +113,10 @@ test("voice playback finishes when adoption removes a repeated tool preamble", a
 			voiceText: "実行の結果を教えてください。",
 			firstRound(tools, _question, messages) {
 				if (messages.at(-1)?.role === "tool") return { text: preamble + tail };
-				if (tools.some(({ function: tool }) => tool.name === "read_runs"))
+				if (tools.some(({ function: tool }) => tool.name === "read_history"))
 					return {
 						text: preamble,
-						calls: [{ name: "read_runs", args: {} }],
+						calls: [{ name: "read_history", args: {} }],
 					};
 			},
 		},

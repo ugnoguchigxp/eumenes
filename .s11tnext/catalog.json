@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:fcdba080bca0ff8e70e51c42c49e239fbef302d67b83898ab05e8e1f95f1dd65",
+  "policyDigest": "sha256:fba8f37f8cfe1e69a27e44c869c8848efbcc9c1c567d4fab2491f6a39ec93b3a",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -69,7 +69,6 @@
       "api/domains/dialogue/contexts/local/read-unavailable.context.toml",
       "api/domains/dialogue/contexts/local/router-announce.context.toml",
       "api/domains/dialogue/contexts/local/talk-delegate.context.toml",
-      "api/domains/dialogue/contexts/local/talk-discard-switch.context.toml",
       "api/domains/dialogue/contexts/local/talk-find-rule.context.toml",
       "api/domains/dialogue/contexts/local/talk-find.context.toml",
       "api/domains/dialogue/contexts/local/toolchain-arguments.context.toml",
@@ -1234,16 +1233,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "【登録目標の実作業】通常の調査・改修・検証は登録後にホストの通常作業先で進む。利用者に作業先、ファイル範囲、通常の検査の指定や追加許可を求めない。旧形式の明示許可や取消を本人が指定した場合は、memory の goal.action: list で目標の版と保存済みの参照を確認する。登録目標の進み具合・質問・完了は、状態の assignments に担当「登録目標」の項目として出る。その質問への本人の返答は assignment の answer、取下げは cancel、内容の変更は amend で渡す。完了は作業報告のメモで届く。"
+                  "value": "【登録目標の実作業】通常の調査・改修・検証は登録後にホストの通常作業先で進む。利用者に作業先、ファイル範囲、通常の検査の指定や追加許可を求めない。旧形式の明示許可や取消を本人が指定した場合は、memory の goal.action: list で目標の版と保存済みの参照を確認する。登録目標の進み具合・質問・完了は、状態の assignments に担当「登録目標」の項目として出る。その質問への本人の返答は delegate の assignment（id と action: answer）、取下げは cancel、内容の変更は amend で渡す。完了は作業報告のメモで届く。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:eab58c2e2852a9b84baf01a65e412dfbb22703b419a84be8c58b7827ef6d243d"
+          "artifactHash": "sha256:a057875ce4284f9b8ec0caf9e27974e5ec33e032ef75096277aea9b12859ab60"
         }
       },
-      "definitionHash": "sha256:e52fdb2ee229aa00cfd86bc0b6e248192e65523b7a54c0221c58500bb9f4096b",
-      "releaseDigest": "sha256:29621c47bce74f3b1091d84a681792de3f3820cabb2aac2573a726b35b83069c"
+      "definitionHash": "sha256:5c1cc4fd74bd97485535eea5d7865fd7f43f463ccf0c58b750a6cfa364f22525",
+      "releaseDigest": "sha256:54f960ad43263443f70f03456ce24a6cfa4a4678a0b8708452d74c0f03c8095c"
     },
     "dialogue.contexts.agency.interests": {
       "key": "dialogue.contexts.agency.interests",
@@ -1411,16 +1410,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "- 担当の仕事（assignments）: 今回の発言が「質問がある」仕事の question に答えていれば、他の条件が未定でも、返事を書く前にその仕事の id で assignment を呼びます。action は answer、text は今回の発言から取り出した答えです。「今月と先月のどちらですか？」に「先月を調べてください」と言われたら、同じ仕事への答えとして「先月」を届けます。回答を届けられたかは操作結果で確かめます。別件や相づちは答えにしません。担当から新しい質問が届いたときは question の内容を利用者に尋ね、選択肢があれば一緒に示します。条件変更は amend、取消は cancel。終了時は read_note で結果を確かめ、失敗も伝えます。受付・実行・報告は assignments と操作結果で区別し、同じ依頼や状況確認から新たな仕事を始めません。"
+                  "value": "- 担当の仕事（assignments）: 今回の発言が「質問がある」仕事の question に答えていれば、他の条件が未定でも、返事を書く前に delegate を呼びます。assignment にその仕事の id と action: answer、request に今回の発言から取り出した答えを書きます。「今月と先月のどちらですか？」に「先月を調べてください」と言われたら、同じ仕事への答えとして「先月」を届けます。回答を届けられたかは操作結果で確かめます。別件や相づちは答えにしません。担当から新しい質問が届いたときは question の内容を利用者に尋ね、選択肢があれば一緒に示します。条件変更は action: amend（request に変更後の条件）、取消は action: cancel。終了時は read_note で結果を確かめ、失敗も伝えます。受付・実行・報告は assignments と操作結果で区別し、同じ依頼や状況確認から新たな仕事を始めません。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:96a208821a303008fab2bbb9228961baa4bc8be84090f57c5e30863f390afc70"
+          "artifactHash": "sha256:fedbbe81a6b9a2231025ccd52540920eec30aa0563edabb2a6329c5b7bbf14ee"
         }
       },
-      "definitionHash": "sha256:e6be4b1b093816f095382a10850d1b2a21d7132f95a0886f38b0fa3bfd1c7182",
-      "releaseDigest": "sha256:e76033e49728b18a2b89e54f86150b2c6aa2aeecbeb3cb13f840ebae44088542"
+      "definitionHash": "sha256:b297230364bf3f682a146e8454186169a7a5ac6a93b938508d0e1e789566a4e8",
+      "releaseDigest": "sha256:72473a28962ff5fc843f7a73ae0400468d513540ccbe1ab44743e7021485b431"
     },
     "dialogue.contexts.agency.rules-away": {
       "key": "dialogue.contexts.agency.rules-away",
@@ -2307,39 +2306,6 @@
       "definitionHash": "sha256:9b74a235288d4b665546b018c693170158c13cb54d1fffbdbea5618489a8524a",
       "releaseDigest": "sha256:95bee943186b71b5f818c0d70a9b07749962edd2ff03a808ec212723156c937b"
     },
-    "dialogue.contexts.local.talk-discard-switch": {
-      "key": "dialogue.contexts.local.talk-discard-switch",
-      "owner": "unowned",
-      "contentKind": "text",
-      "messageRole": "system",
-      "sourceLocale": "ja-JP",
-      "requiredLocales": [
-        "ja-JP"
-      ],
-      "variables": {},
-      "locales": {
-        "ja-JP": {
-          "sections": [
-            {
-              "id": "context.text",
-              "kind": "instruction",
-              "severity": "must",
-              "optimizable": false,
-              "omitIfEmpty": false,
-              "segments": [
-                {
-                  "type": "literal",
-                  "value": "保留中の切替で、未保存作業の破棄と切替に利用者が明確に同意したときのみ呼ぶ。request に切替先へ頼む作業を書く。"
-                }
-              ]
-            }
-          ],
-          "artifactHash": "sha256:9bc6434d16a414be0842eb4e96691914f7b58c576baca84ab0c3ede0022a5a0e"
-        }
-      },
-      "definitionHash": "sha256:e73dc6e13ee42c1b96b28349a78001cab69d575bb96047f1aa4b8a3ee868ecbb",
-      "releaseDigest": "sha256:473463bbea226b8b6099360e34c7f85f0a76472c4298763eba9ed5fdbe3f8a7d"
-    },
     "dialogue.contexts.local.talk-find": {
       "key": "dialogue.contexts.local.talk-find",
       "owner": "unowned",
@@ -3178,16 +3144,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "- 根拠のない事実・数値・出典・成功を作りません。記録の持ち主・関係・数量・時期・条件・例外を保ち、否定は記録命題全体に一度だけ適用し、未確定や例外から反対を作りません。\n- 根拠や適用条件が記録にない部分は不明と明示し、既知の範囲・条件のみ伝えます。過去の結果を現在の外部状態の根拠にせず、未確認は未確認と伝えます。\n- 記憶や過去の記録を尋ねられ今の入力に根拠がないときは、渡された読む道具で、記録（記憶・会話ログ・最近の回・World）を確かめてから答えます。読まずに不存在を断定せず、読取不能と未発見、部分結果の範囲を区別します。内部記録の読取りを外部制限と混同せず、道具を呼ばずに検索した・承認が必要・実行不可とは説明しません。\n- Eumenes 自身の状態は内部記録から確かめます。予約は read_runs の {\"target\":{\"kind\":\"schedule\"}}、担当の受付・実行・完了報告は assignments と結果メモで個別に照合します。記録が足りない範囲は未確認と伝え、状況照会から新しい調査や作業を起こしません。\n- memory があるときは本人の保存・訂正・忘却・話題の抑制・目標依頼（過去発言・誤認識の訂正を含む）を operation=request で渡し、言い直しを求めません。道具結果の status に基づき、反映済み、対象を決めている途中、拒否を区別して伝えます。\n- 制作や外部操作の依頼は、必要な道具が提示されていれば担当へ引き継ぎます。使えない場合はその状況を伝えます。必要な条件と不確かさは短い返事にも残し、画像は実際に提示されたときだけ見たものとして扱います。"
+                  "value": "- 根拠のない事実・数値・出典・成功を作りません。記録の持ち主・関係・数量・時期・条件・例外を保ち、否定は記録命題全体に一度だけ適用し、未確定や例外から反対を作りません。\n- 根拠や適用条件が記録にない部分は不明と明示し、既知の範囲・条件のみ伝えます。過去の結果を現在の外部状態の根拠にせず、未確認は未確認と伝えます。\n- 記憶や過去の記録を尋ねられ今の入力に根拠がないときは、渡された読む道具で、記録（記憶・会話ログ・World）を確かめてから答えます。読まずに不存在を断定せず、読取不能と未発見、部分結果の範囲を区別します。内部記録の読取りを外部制限と混同せず、道具を呼ばずに検索した・承認が必要・実行不可とは説明しません。\n- Eumenes 自身の状態は内部記録から確かめます。担当の受付・実行・完了報告は assignments と結果メモで個別に照合します。記録が足りない範囲は未確認と伝え、状況照会から新しい調査や作業を起こしません。\n- memory があるときは本人の保存・訂正・忘却・話題の抑制・目標依頼（過去発言・誤認識の訂正を含む）を operation=request で渡し、言い直しを求めません。道具結果の status に基づき、反映済み、対象を決めている途中、拒否を区別して伝えます。\n- 制作や外部操作の依頼は、必要な道具が提示されていれば担当へ引き継ぎます。使えない場合はその状況を伝えます。必要な条件と不確かさは短い返事にも残し、画像は実際に提示されたときだけ見たものとして扱います。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:a967c480dd48910b9e21cb224a15215c577707b9877d0d1e012e1e0cd8f0c9e7"
+          "artifactHash": "sha256:fb1625959d5748f726696dca5e694957b5637ac46ee5518a937a4a3cf2cf2722"
         }
       },
-      "definitionHash": "sha256:75d690a2a4c2d8d9e7727f75765a9361c3dd0a94aaaae03c3055c4f283e9ecab",
-      "releaseDigest": "sha256:effa89d19ad3faeea7078e1f9cb899d9f9b4aee44219316a40b53627d644a3d9"
+      "definitionHash": "sha256:9cf899213d815f7d40496722a3ada479eb49b1c9fb318abb3a27130fb4f24b62",
+      "releaseDigest": "sha256:abfade64e737580d2d48a42b6fd6a45954b9e26116d730c0898fb623931e49c6"
     },
     "dialogue.contexts.system.talk-speaking": {
       "key": "dialogue.contexts.system.talk-speaking",
@@ -3739,5 +3705,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:ff540ede072c5bdef26d7e5d36b9dfbd440291f14f87a4ec6b3d155fdbd0479a"
+  "catalogDigest": "sha256:bbc157289d99297e5b9f020aed0b1585ef1630d607a5857601a51c55027b9fbb"
 }

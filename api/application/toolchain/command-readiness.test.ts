@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { waitFor, settle } from "../../infrastructure/wait-for";
 import { replyWith } from "../agency/always-on.fixture";
 import { assignmentFixture } from "./assignment.fixture";
+import { assignmentCall } from "../agency/assignment-call.fixture";
 
 const command = JSON.stringify({
 	action: "invoke",
@@ -78,16 +79,10 @@ test("cancelling the assignment while a command is preparing prevents its late a
 		await waitFor(() => f.h.commandContexts.length === 1);
 		await f.until(() => f.items().length === 1);
 		const words = await f.userWords("やっぱりやめて");
-		await replyWith(
-			f.f,
-			[
-				{
-					name: "assignment",
-					arguments: { id: f.items()[0]!.id, action: "cancel" },
-				},
-			],
-			{ runId: "run-cancel", messageIds: [words.messageId] },
-		);
+		await replyWith(f.f, [assignmentCall(f.items()[0]!.id, "cancel")], {
+			runId: "run-cancel",
+			messageIds: [words.messageId],
+		});
 		await f.until(() => f.executions()[0]?.status === "cancelled");
 		ready.resolve();
 		await returned.promise;

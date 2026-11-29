@@ -285,12 +285,10 @@ test("a hand-over to another toolchain while unsaved work stands waits for the u
 	);
 	h.state.steps.push({ text: "もう一度確認します" });
 	await h.ask("破棄していいよ");
-	// The word that the unsaved work may go is the host's own candidate, offered beside the router's search.
-	expect(
-		h.state.calls.some(({ tools }) =>
-			tools.includes("discard_for_pending_switch"),
-		),
-	).toBe(true);
+	// The word that the unsaved work may go is said through the hand-over itself (`delegate` with `resolveUnsaved`).
+	expect(h.state.calls.some(({ tools }) => tools.includes("delegate"))).toBe(
+		true,
+	);
 	expect((await h.session())!.id).toBe(suspended.id);
 	expect((await h.session())!.pendingSwitch!.workRevision).toBe(
 		h.work()[0]!.revision,

@@ -5,6 +5,7 @@ export type { DialogueService } from "./service";
 export type { DiagnosticScope, DiagnosticsPort } from "./contracts/diagnostics";
 export { goalOperation, type GoalOperation } from "./contracts/goal-operation";
 export { MEMORY_REQUEST_TOOL } from "./service/routed-turn";
+export { ASSIGNMENT_ACTIONS } from "./service/routed-talk-work";
 export { createDialogueService } from "./service";
 export {
 	readActionOriginInTransaction,

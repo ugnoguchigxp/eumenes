@@ -10,6 +10,7 @@ import {
 import { TASK_TOOLCHAIN } from "./task-delegation.fixture";
 import { assignmentFixture } from "./assignment.fixture";
 import { replyWith } from "../agency/always-on.fixture";
+import { assignmentCall } from "../agency/assignment-call.fixture";
 
 test("an assignment of the task toolchain executes two registered timer commands without merging their source run", async () => {
 	let steps = 0,
@@ -197,16 +198,10 @@ test("a question of a task is the assignment's question, ordinary chat keeps it 
 		});
 		// The user's choice is handed to the waiting task through the assignment.
 		const answer = await f.userWords("二番目で続けて");
-		await replyWith(
-			f.f,
-			[
-				{
-					name: "assignment",
-					arguments: { id: asked.id, action: "answer", text: "二番目" },
-				},
-			],
-			{ runId: "run-answer", messageIds: [answer.messageId] },
-		);
+		await replyWith(f.f, [assignmentCall(asked.id, "answer", "二番目")], {
+			runId: "run-answer",
+			messageIds: [answer.messageId],
+		});
 		await f.until(() => f.executions()[0]?.status === "completed");
 		expect(steps).toBe(2);
 		expect(events().length).toBeGreaterThan(0);

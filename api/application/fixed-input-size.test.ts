@@ -254,14 +254,8 @@ async function measure() {
 			return tool;
 		});
 	const groups: Record<string, ReturnType<typeof definitionOf>[]> = {
-		"tools.read": toolsNamed([
-			"read_memory",
-			"read_history",
-			"read_runs",
-			"read_world",
-		]),
+		"tools.read": toolsNamed(["read_memory", "read_history", "read_world"]),
 		"tools.talkWork": toolsNamed(["find_toolchain", "delegate"]),
-		"tools.workControls": toolsNamed(["discard_for_pending_switch"]),
 		"tools.agenda": agency.agendaTools,
 	};
 	for (const [group, tools] of Object.entries(groups)) {

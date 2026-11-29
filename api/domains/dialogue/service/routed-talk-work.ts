@@ -4,9 +4,8 @@ import { TOOL_NAMES } from "./generation-tools";
 import { handWith, type Fields } from "./routed-actions";
 import type { ChoiceCandidate } from "./routed-choice";
 import { offerSources } from "./conversation-offers";
-import { retainedChoice } from "./routed-search";
+import { retainedChoice, switchingOf } from "./routed-search";
 import { fieldsOf } from "./routed-fields";
-import { createWorkControls } from "./talk-work-controls";
 import type { Turn } from "./routed-turn";
 import { ASK_STEP } from "./tool-exchange";
 
@@ -15,6 +14,12 @@ const RESOURCE_REFS = 8;
 /** What a search's query and a hand-over's request keep of the reply's words. */
 const QUERY_CHARS = 2000;
 const REQUEST_CHARS = 8000;
+
+/**
+ * What `delegate` may do to work already handed over (the agent's `assignments`): the user's answer to its question,
+ * a change of its conditions, or calling it off. It goes the way a request does; the agency's host takes it.
+ */
+export const ASSIGNMENT_ACTIONS = ["answer", "amend", "cancel"] as const;
 
 /** The reply's two tools; what they do is the host's text, when to use them the agent's rules. */
 export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
@@ -48,6 +53,23 @@ export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
 					description: "担当への作業指示全文",
 				},
 				diagnosticRef: { type: "string", description: "該当診断参照 e<n>" },
+				resolveUnsaved: {
+					type: "string",
+					enum: ["discard"],
+					description:
+						"切替の確認待ちで、未保存作業の破棄と切替に利用者が明確に同意したときだけ",
+				},
+				assignment: {
+					type: "object",
+					additionalProperties: false,
+					required: ["id", "action"],
+					description:
+						"進行中の仕事（assignments の id）への操作。答え・変更後の条件は request",
+					properties: {
+						id: { type: "string" },
+						action: { type: "string", enum: [...ASSIGNMENT_ACTIONS] },
+					},
+				},
 			},
 		},
 	},
@@ -65,8 +87,7 @@ export function createTalkWork(turn: Turn) {
 	const found = new Map<string, ChoiceCandidate>(
 		turn.input.offers?.map(({ card }) => [card.id, retainedChoice(turn, card)]),
 	);
-	const controls = createWorkControls(turn);
-	const tools = [...TALK_WORK_TOOLS, ...controls.tools];
+	const tools = TALK_WORK_TOOLS;
 
 	async function find(args: Record<string, unknown>): Promise<Answer> {
 		const query = typeof args.query === "string" ? args.query.trim() : "";
@@ -136,6 +157,10 @@ export function createTalkWork(turn: Turn) {
 	}
 
 	async function delegate(args: Record<string, unknown>): Promise<Answer> {
+		// Work already handed over is the agency's: its host takes the call before it comes here, and a conversation
+		// without one has no assignments.
+		if (args.assignment !== undefined)
+			return answer({ delegated: false, code: "assignment_unavailable" });
 		const request = typeof args.request === "string" ? args.request.trim() : "";
 		if (!request || request.length > REQUEST_CHARS)
 			return answer({
@@ -143,6 +168,7 @@ export function createTalkWork(turn: Turn) {
 				code: "invalid_arguments",
 				field: "request",
 			});
+		if (args.resolveUnsaved !== undefined) return discard(args, request);
 		if (typeof args.toolchain !== "string")
 			return answer({
 				delegated: false,
@@ -198,7 +224,7 @@ export function createTalkWork(turn: Turn) {
 					});
 		}
 		const resources = turn.routed!.resources.slice(0, RESOURCE_REFS);
-		// The pending-switch control is the only path here that can request discard of unsaved work.
+		// Unsaved work is let go only by the reply's own word on a switch that waits for it (`discard` above).
 		const { resolveUnsaved: _unsaved, ...given } = filled.fields;
 		const fields: Fields = {
 			...(resources.length && !(choice.execution === "task" && choice.inputs)
@@ -222,13 +248,45 @@ export function createTalkWork(turn: Turn) {
 		});
 	}
 
+	/**
+	 * The user agreed to let the unsaved work go: the request goes to the toolchain the switch waits for, whatever
+	 * the call names, and only while this turn's records hold such a switch.
+	 */
+	async function discard(
+		args: Record<string, unknown>,
+		request: string,
+	): Promise<Answer> {
+		const switching = switchingOf(turn);
+		if (!switching || args.resolveUnsaved !== "discard")
+			return answer({ delegated: false, code: "switch_unavailable" });
+		const step = await handWith(
+			turn,
+			retainedChoice(turn, switching.card),
+			{
+				request,
+				resolveUnsaved: "discard",
+				...(turn.routed!.switchTarget
+					? { target: turn.routed!.switchTarget }
+					: {}),
+			},
+			request,
+		);
+		return step === "done"
+			? answer({ delegated: true }, true)
+			: answer({
+					delegated: false,
+					code:
+						typeof step === "object" && "retry" in step
+							? step.retry
+							: "switch_unavailable",
+				});
+	}
+
 	return {
 		tools,
 		handles: (name: string) => tools.some((tool) => tool.name === name),
 		call(name: string, args: Record<string, unknown>) {
-			if (name === TOOL_NAMES.search) return find(args);
-			if (name === TOOL_NAMES.delegate) return delegate(args);
-			return controls.call(args);
+			return name === TOOL_NAMES.search ? find(args) : delegate(args);
 		},
 	};
 }

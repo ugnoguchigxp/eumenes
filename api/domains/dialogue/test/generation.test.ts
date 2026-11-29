@@ -31,11 +31,9 @@ test("an utterance is answered with plain text: the said events, a full delivery
 	// The talk turn offers static read, memory, and work tools (no memory/agents read tools in this fixture).
 	expect(call.tools).toEqual([
 		"read_history",
-		"read_runs",
 		"memory",
 		"find_toolchain",
 		"delegate",
-		"discard_for_pending_switch",
 	]);
 	const log = h.log();
 	expect(log.map((e) => [e.type, e.by, h!.fields(e).action ?? null])).toEqual([

@@ -9,6 +9,7 @@ import {
 	type CallKind,
 } from "../agency/always-on.fixture";
 import { answerUtterance } from "./conversation-turn.fixture";
+import { assignmentCall } from "../agency/assignment-call.fixture";
 
 /**
  * A toolchain that is not instant and not a session is the agent's assignment (spec
@@ -203,12 +204,8 @@ export async function cancelAssignment(
 	text = "やめて",
 ) {
 	const words = await userWords(f, text);
-	return replyWith(
-		f,
-		[{ name: "assignment", arguments: { id, action: "cancel" } }],
-		{
-			runId: `run-cancel-${id}`,
-			messageIds: [words.messageId],
-		},
-	);
+	return replyWith(f, [assignmentCall(id, "cancel")], {
+		runId: `run-cancel-${id}`,
+		messageIds: [words.messageId],
+	});
 }

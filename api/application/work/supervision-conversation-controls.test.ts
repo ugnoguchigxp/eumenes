@@ -20,6 +20,7 @@ import {
 	userWords,
 } from "../media/assignment.fixture";
 import { configureDevelopmentSupervision } from "./development-supervision-host";
+import { assignmentCall } from "../agency/assignment-call.fixture";
 
 const TOOLCHAIN = "development-supervision.request";
 const request = "入力処理を読んでください。集計の試験も実行してください。";
@@ -294,14 +295,10 @@ test("the agent holds the owner's questions as the assignment's question, passes
 		// The user's answer goes to the question that is open; the runner's question follows it.
 		const answer = (id: string, text: string) =>
 			userWords(a, text).then((words) =>
-				replyWith(
-					a,
-					[{ name: "assignment", arguments: { id, action: "answer", text } }],
-					{
-						runId: `run-${crypto.randomUUID()}`,
-						messageIds: [words.messageId],
-					},
-				),
+				replyWith(a, [assignmentCall(id, "answer", text)], {
+					runId: `run-${crypto.randomUUID()}`,
+					messageIds: [words.messageId],
+				}),
 			);
 		const answered = await answer(first.id, "入力は配列です。");
 		expect(
