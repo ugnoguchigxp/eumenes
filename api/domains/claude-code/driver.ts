@@ -9,16 +9,19 @@ import {
 	newId,
 	supervisedAuthority,
 } from "./lifecycle";
-import { read, save } from "./repository";
+import { supportsDisplayProgress, type ProgressCache } from "./progress";
+import { read, save, terminal } from "./repository";
 
 export async function drive(
 	{
 		store,
+		progress,
 		now,
 		cancel,
 		cancelDecision,
 	}: {
 		store: SqliteStore;
+		progress: ProgressCache;
 		now(): number;
 		cancel(db: Database, work: Work, reason: "expired"): void;
 		cancelDecision(db: Database, jobId: string): void;
@@ -37,6 +40,7 @@ export async function drive(
 		const work = read(db, snapshot.id);
 		return work?.generation === snapshot.generation &&
 			work.executionId === executionId &&
+			!terminal(work) &&
 			codingCanonicalJSON(work.effect) === codingCanonicalJSON(effect)
 			? work
 			: null;
@@ -181,16 +185,31 @@ export async function drive(
 			}
 		}
 	}
-	if (
+	const inspected =
 		!replyUnconfirmed &&
 		!effect &&
 		observation &&
 		!observation.blocked &&
-		snapshot.observation &&
-		observation.executionId === snapshot.executionId &&
-		observation.seq <= snapshot.observation.seq
-	)
-		return;
+		observation.executionId === executionId
+			? observation
+			: null;
+	if (inspected) {
+		if (inspected.seq <= (dispatch.observation?.seq ?? -1)) return;
+		if (
+			supportsDisplayProgress(dispatch) &&
+			store.readSnapshot((db) => {
+				const work = current(db);
+				if (!work || !authorized(db, work, "inspect")) return true;
+				const at = now();
+				const latest = progress.current(work, at);
+				return (
+					inspected.seq <= (latest?.seq ?? work.observation?.seq ?? -1) ||
+					progress.record(work, inspected, at)
+				);
+			})
+		)
+			return;
+	}
 	await store.write((db) => {
 		const work = current(db);
 		if (!work || (effect?.kind !== "stop" && !authorized(db, work, "inspect")))
@@ -204,6 +223,11 @@ export async function drive(
 			work.notice = newId();
 			save(db, work, now());
 			return;
+		}
+		if (inspected) {
+			const latest = progress.current(work, now());
+			if (latest && inspected.seq <= latest.seq) return;
+			if (latest) work.summary = latest.summary;
 		}
 		if (!acceptObservation(db, currentHost, work, observation, now())) return;
 		if (

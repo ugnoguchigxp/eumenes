@@ -18,7 +18,14 @@ import {
 	type Work,
 	type WorksTarget,
 } from "./contracts";
-import { closeQuestion, newId, view, workWorkspace } from "./lifecycle";
+import {
+	authorityCurrent,
+	closeQuestion,
+	newId,
+	view,
+	workWorkspace,
+} from "./lifecycle";
+import type { ProgressCache } from "./progress";
 import { read, save, terminal } from "./repository";
 import { createSupervisedTaskPort } from "./supervised-task";
 import { createGoalTaskPort } from "./goal-task";
@@ -81,8 +88,23 @@ function selectedImage(db: Database, input: StartInput, host: Host) {
 	return image;
 }
 
+function statusView(
+	db: Database,
+	work: Work,
+	host: Host | undefined,
+	progress: ProgressCache,
+	at: number,
+) {
+	const result = view(work);
+	const entry = progress.current(work, at);
+	if (entry && host && authorityCurrent(host, db, work))
+		result.progress = { summary: entry.summary, observedAt: entry.observedAt };
+	return result;
+}
+
 export function createTaskPort({
 	capabilities,
+	progress,
 	getHost,
 	available,
 	supervisedAvailable,
@@ -91,6 +113,7 @@ export function createTaskPort({
 	queueDependency,
 }: {
 	capabilities: Capabilities;
+	progress: ProgressCache;
 	getHost(): Host | undefined;
 	available(): boolean;
 	supervisedAvailable(goal: boolean, workspaceRef?: string): boolean;
@@ -230,7 +253,8 @@ export function createTaskPort({
 			const { source } = work;
 			if (!isStandardExecutionSource(source))
 				throw new Error("claude_work_not_found");
-			if (input.action === "status") return view(work);
+			if (input.action === "status")
+				return statusView(db, work, host, progress, now());
 			if (work.revision !== input.expectedRevision)
 				throw new Error("execution_revision_conflict");
 			if (terminal(work)) throw new Error("execution_terminal");
@@ -298,7 +322,7 @@ export function createTaskPort({
 		viewInTransaction(db, id) {
 			const work = read(db, id);
 			return work && !work.forgotten && isStandardExecutionSource(work.source)
-				? view(work)
+				? statusView(db, work, getHost(), progress, now())
 				: null;
 		},
 		cancelInTransaction(db, conversationId, id) {
@@ -396,6 +420,7 @@ function applyDirectAnswer(
 	messageId: string,
 	answer: string,
 ) {
+	work.answers.push({ messageId, question: question.prompt, answer });
 	if (work.questionFromRunner) {
 		work.effect = {
 			kind: "reply",
@@ -406,11 +431,6 @@ function applyDirectAnswer(
 		work.status = "waiting_child";
 		work.summary = "回答を受け取り、Claude Code の作業を再開しています。";
 	} else {
-		work.answers.push({
-			messageId,
-			question: question.prompt,
-			answer: answer,
-		});
 		work.status = "deciding";
 		work.summary = "回答を受け取り、次の作業を判断しています。";
 	}

@@ -14,6 +14,7 @@ import type {
 	SupervisedAuthority,
 	Work,
 } from "./contracts";
+import { describeRunningProgress, knownEvidenceRefs } from "./progress";
 import { terminal } from "./repository";
 import { requestWorksDependency } from "./works-dependency";
 
@@ -120,24 +121,6 @@ export function escalatePendingQuestion(work: Work, prompt?: string) {
 			: "Claude Code からの質問に対する利用者の回答を待っています。";
 	work.notice = newId();
 	return true;
-}
-
-function recordKnownEvidence(work: Work, observation: Observation) {
-	const refs = new Set(work.knownEvidenceRefs ?? []);
-	for (const item of observation.evidence ?? []) refs.add(item.ref);
-	for (const item of observation.structuredEvidence ?? []) refs.add(item.ref);
-	if (refs.size) work.knownEvidenceRefs = [...refs].slice(-128);
-}
-
-function describeRunningProgress(observation: Observation): string | null {
-	const tool = observation.lastTool?.trim();
-	const count = observation.eventCount;
-	if (tool && typeof count === "number" && count > 0)
-		return `Claude Code が実行中です（直近操作: ${tool} / イベント ${count} 件）。`;
-	if (tool) return `Claude Code が実行中です（直近操作: ${tool}）。`;
-	if (typeof count === "number" && count > 0)
-		return `Claude Code が実行中です（イベント ${count} 件）。`;
-	return null;
 }
 
 export function finish(
@@ -322,7 +305,8 @@ export function acceptObservation(
 		return false;
 	work.effect = null;
 	work.observation = observation;
-	recordKnownEvidence(work, observation);
+	const evidenceRefs = knownEvidenceRefs(work, observation);
+	if (evidenceRefs) work.knownEvidenceRefs = evidenceRefs;
 	if (supervised) {
 		supervised.blocked = undefined;
 		if (observation.structuredEvidence?.length) {
