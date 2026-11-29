@@ -83,7 +83,8 @@ export function goalMemoryTools(
 					: base.call(call, signal);
 			if (!asked.success) return refused("invalid_goal_input");
 			const { goal, quote } = asked.data;
-			if (goal.action === "list") return ask(call, "list_goals", {}, signal);
+			if (goal.action === "list")
+				return briefList(await ask(call, "list_goals", {}, signal));
 			if (!quote) return refused("user_request_not_found");
 			const work = goal.workPermission
 				? { workPermission: goal.workPermission }
@@ -130,6 +131,76 @@ export function goalMemoryTools(
 				},
 				signal,
 			);
+		},
+	};
+}
+
+type Json = Record<string, unknown>;
+const isJson = (value: unknown): value is Json =>
+	!!value && typeof value === "object" && !Array.isArray(value);
+const head = (value: unknown, chars: number) =>
+	typeof value === "string" && value.length > chars
+		? `${value.slice(0, chars - 1)}…`
+		: value;
+/** What a reply reads of an attempt's request, of what it observed and of a report. */
+const LIST_CHARS = { request: 200, observed: 300, report: 300, reports: 2 };
+
+/**
+ * The slots as a reply reads them: the goals that are there, without what the host resolves for the model (the
+ * goal's id, its scope, the design's digest) and without the evidence references (they name records the reply does
+ * not read); the free slots by number. An attempt's and a report's words are cut to their heads: the whole is in the
+ * work report note.
+ */
+function briefList(result: { content: string }) {
+	let all: unknown;
+	try {
+		all = JSON.parse(result.content);
+	} catch {
+		return result;
+	}
+	if (!isJson(all) || !Array.isArray(all.slots)) return result;
+	const rows = all.slots.filter(isJson);
+	return {
+		...result,
+		content: JSON.stringify({
+			slots: rows.filter((row) => isJson(row.goal)).map(briefSlot),
+			freeSlots: rows.filter((row) => !isJson(row.goal)).map((row) => row.slot),
+			...(all.workspaces === undefined ? {} : { workspaces: all.workspaces }),
+		}),
+	};
+}
+
+function briefSlot(row: Json) {
+	const {
+		designDigest: _digest,
+		progressVersion: _version,
+		goal,
+		progress,
+		...rest
+	} = row;
+	const { goalId: _id, scopeKey: _scope, ...words } = goal as Json;
+	if (!isJson(progress)) return { ...rest, goal: words, progress: null };
+	const { evidence: _evidence, attempt, reports, ...state } = progress;
+	return {
+		...rest,
+		goal: words,
+		progress: {
+			...state,
+			attempt: isJson(attempt)
+				? {
+						request: head(attempt.request, LIST_CHARS.request),
+						outcome: attempt.outcome,
+						observed: head(attempt.observed, LIST_CHARS.observed),
+					}
+				: null,
+			...(Array.isArray(reports)
+				? {
+						reports: reports
+							.filter(isJson)
+							.slice(-LIST_CHARS.reports)
+							.map((report) => head(report.text, LIST_CHARS.report)),
+					}
+				: {}),
 		},
 	};
 }
