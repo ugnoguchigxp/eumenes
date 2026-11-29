@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createAgendaAgent } from "eumenes-agency/agenda";
-import { controlAssignment } from "./always-on-assignments";
+import { assignmentCall, controlAssignment } from "./always-on-assignments";
 import { noteFromResult } from "./always-on-memory";
 import type { AgendaScope } from "./always-on-scope";
 import {
@@ -406,4 +406,30 @@ test("a media assignment's record is told by its title and description, not as J
 	);
 	expect(note!.markdown).not.toContain("artifactId");
 	expect(note!.markdown).toContain("- eumenes://image/image_6a");
+});
+
+test("an operation on handed-over work comes through `delegate`: its id and action, with the request as the user's words", () => {
+	const call = (args: unknown, name = "delegate") =>
+		assignmentCall({ name, arguments: JSON.stringify(args) });
+	expect(
+		call({
+			toolchain: "timers.manage",
+			request: " 5分でお願いします ",
+			assignment: { id: "a1", action: "answer" },
+		}),
+	).toBe(
+		JSON.stringify({ id: "a1", action: "answer", text: "5分でお願いします" }),
+	);
+	expect(
+		call({ toolchain: "x", assignment: { id: "a1", action: "cancel" } }),
+	).toBe(JSON.stringify({ id: "a1", action: "cancel" }));
+	// A request for new work, and any other tool, is not this host's.
+	expect(call({ toolchain: "x", request: "絵を描いて" })).toBeNull();
+	expect(
+		call({ assignment: { id: "a1", action: "cancel" } }, "memory"),
+	).toBeNull();
+	expect(assignmentCall({ name: "delegate", arguments: "{" })).toBeNull();
+	// A malformed operation stays here (the control refuses it): it never starts new work.
+	for (const assignment of [null, { id: "a1" }, { id: "a1", action: "stop" }])
+		expect(call({ toolchain: "x", request: "やめて", assignment })).toBe("{}");
 });

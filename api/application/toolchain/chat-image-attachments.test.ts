@@ -108,13 +108,7 @@ test("Eumenes upload, atomic acceptance, image-only streaming, ordered history r
 		const generation = requests.filter(talks);
 		expect(generation).toHaveLength(2);
 		// The reads, and the tools that hand a request for work to a toolchain.
-		const reads = [
-			"read_history",
-			"read_runs",
-			"find_toolchain",
-			"delegate",
-			"discard_for_pending_switch",
-		];
+		const reads = ["read_history", "find_toolchain", "delegate"];
 		expect(
 			generation.map((r) =>
 				(r.tools ?? []).map(

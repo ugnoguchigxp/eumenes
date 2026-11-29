@@ -1,2 +1,0 @@
-# Source: api/domains/dialogue/service/talk-work-controls.ts
-text = '''保留中の切替で、未保存作業の破棄と切替に利用者が明確に同意したときのみ呼ぶ。request に切替先へ頼む作業を書く。'''

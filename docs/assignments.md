@@ -31,7 +31,7 @@
 | 担当の起動・観測・回答・取消 | `api/domains/dialogue/service/agency-actions.ts`、`agency-action-work.ts` |
 | 起動の分岐（`delegatedTo`）、期限（2時間） | `api/application/agency/always-on-flow.ts` |
 | 進捗と質問の観測 | `api/application/agency/work-observation.ts` |
-| `assignment` ツール | `api/application/agency/always-on-assignments.ts` |
+| 進行中の仕事への操作（`delegate` の `assignment`） | `api/application/agency/always-on-assignments.ts` |
 | 作業報告メモ（`reportNote`）と文書への保存 | `api/application/agency/always-on-memory.ts` |
 | 起動を一件ずつの開始鍵にする（一つの発言から複数件） | `api/domains/agent-runtime/service/execution-single.ts`・`execution-pipeline.ts`（`startKey`） |
 | 旧 TODO の表の削除と、その痕跡の忘却 | `api/domains/dialogue/repository/retired-todos.ts`（マイグレーション）、`api/domains/dialogue/service/retired-todo-traces.ts`（`recover()` から呼ぶ） |
@@ -102,18 +102,18 @@
 
 `progress` は担当の持ち主の view から毎回読み、写しは持たない。進捗を持たない担当では出ない。
 
-## `assignment` ツール
+## 進行中の仕事への操作（`delegate` の `assignment`）
 
-返事の道具。`id` は `assignments` のもの。利用者の発言に答える回だけが使える（通知・自分の発話の回は `utterance_required`）。
+専用のツールは無い（2026-11-29 に `assignment` ツールをなくした）。担当へ頼むのと同じ `delegate` に、`assignment`（`assignments` の `id` と `action`）を付け、利用者の答え・変更後の条件・取消の言葉を `request` に書く。利用者の発言に答える回だけが使える（通知・自分の発話の回は `utterance_required`）。agency のホストが受け、新しい仕事は始めない。
 
 ```json
-{"id":"a7","action":"answer","text":"設定の表示欄だけに適用する"}
+{"toolchain":"claude-code.task","request":"設定の表示欄だけに適用する","assignment":{"id":"a7","action":"answer"}}
 ```
 
 | `action` | 使う場面 | 結果の文 |
 | --- | --- | --- |
-| `answer` | 担当の質問に利用者が答えた。`text` は利用者の答え | `answered: Claude Codeに回答を渡した` |
-| `amend` | 利用者が依頼の条件を変えた。`text` は変更後の条件 | `amended: Claude Codeに変更を渡した` |
+| `answer` | 担当の質問に利用者が答えた。`request` は利用者の答え | `answered: Claude Codeに回答を渡した` |
+| `amend` | 利用者が依頼の条件を変えた。`request` は変更後の条件 | `amended: Claude Codeに変更を渡した` |
 | `cancel` | 利用者がやめると言った | `cancelled: Claude Codeへの依頼をやめた` |
 
 構造化された質問（選択肢・項目）には、`text` に JSON を渡す。形に合わなければ断りと形を返す。

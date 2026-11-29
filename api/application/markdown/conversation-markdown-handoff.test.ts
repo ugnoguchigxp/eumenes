@@ -194,11 +194,11 @@ for (const saved of [true, false]) {
 						return {
 							calls: [
 								{
-									name: "assignment",
+									name: "delegate",
 									args: {
-										id: assignmentId,
-										action: "answer",
-										text: clarification,
+										toolchain: "assigned",
+										request: clarification,
+										assignment: { id: assignmentId, action: "answer" },
 									},
 								},
 							],

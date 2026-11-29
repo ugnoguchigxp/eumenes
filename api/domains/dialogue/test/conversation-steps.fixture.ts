@@ -80,7 +80,11 @@ export function conversationSteps(
 		if (choice === "none") return steps.shift();
 		if (choice === "ask") return { text: say };
 		if (resolveUnsaved === "discard")
-			return call("discard_for_pending_switch", { request: fields.request });
+			return call("delegate", {
+				toolchain: choice,
+				request: fields.request,
+				resolveUnsaved: "discard",
+			});
 		if (choice === "memory.request") {
 			finish(say ?? "承知しました。");
 			return call("memory", { operation: "request", ...fields });

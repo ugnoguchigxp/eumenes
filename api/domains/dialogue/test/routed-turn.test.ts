@@ -141,11 +141,9 @@ test("a plain exchange can answer without calling its offered tools", async () =
 	// The read tools and static work/control tools this host has (kept fixed for KV cache stability).
 	expect(talk.tools).toEqual([
 		"read_history",
-		"read_runs",
 		"memory",
 		"find_toolchain",
 		"delegate",
-		"discard_for_pending_switch",
 	]);
 	expect(talk.session?.outputSchema).toBeUndefined();
 	const system = talk.messages[0]!.content;

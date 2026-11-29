@@ -134,7 +134,11 @@ function blockedOf(
 	}
 }
 
-/** The read tools the conversation may use now: memory while it is usable, World with its reader, the rest always. */
+/**
+ * The read tools the conversation may use now: memory while it is usable, World with its reader, the log always. The
+ * runs and the schedule ledger are read only while the debug diagnostics are on (the agent diagnosing itself): an
+ * ordinary conversation is told of a failure by its diagnostics in `## State`, and does not carry the tool.
+ */
 export function availableReadTools(
 	deps: DialogueDeps,
 	db: Database,
@@ -144,7 +148,9 @@ export function availableReadTools(
 			? !!deps.memory?.readyInTransaction(db)
 			: name === "read_world"
 				? !!deps.worldContext?.recordsInTransaction
-				: true,
+				: name === "read_runs"
+					? !!deps.debugDiagnostics?.enabledInTransaction(db)
+					: true,
 	).map(({ name }) => name);
 }
 

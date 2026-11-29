@@ -35,8 +35,8 @@
 			"tokens": 2200
 		},
 		"tools.read": {
-			"chars": 1421,
-			"tokens": 637
+			"chars": 984,
+			"tokens": 459
 		},
 		"tool.read_memory": {
 			"chars": 250,
@@ -46,37 +46,25 @@
 			"chars": 400,
 			"tokens": 189
 		},
-		"tool.read_runs": {
-			"chars": 436,
-			"tokens": 179
-		},
 		"tool.read_world": {
 			"chars": 330,
 			"tokens": 149
 		},
 		"tools.talkWork": {
-			"chars": 810,
-			"tokens": 392
+			"chars": 1170,
+			"tokens": 553
 		},
 		"tool.find_toolchain": {
 			"chars": 250,
 			"tokens": 125
 		},
 		"tool.delegate": {
-			"chars": 557,
-			"tokens": 265
-		},
-		"tools.workControls": {
-			"chars": 241,
-			"tokens": 112
-		},
-		"tool.discard_for_pending_switch": {
-			"chars": 239,
-			"tokens": 111
+			"chars": 917,
+			"tokens": 426
 		},
 		"tools.agenda": {
-			"chars": 1754,
-			"tokens": 818
+			"chars": 1341,
+			"tokens": 640
 		},
 		"tool.start_preparation": {
 			"chars": 438,
@@ -93,10 +81,6 @@
 		"tool.set_quiet": {
 			"chars": 501,
 			"tokens": 234
-		},
-		"tool.assignment": {
-			"chars": 412,
-			"tokens": 178
 		},
 		"tool.memory": {
 			"chars": 2387,

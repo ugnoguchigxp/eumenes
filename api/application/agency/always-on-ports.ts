@@ -50,11 +50,7 @@ import type { AgencyHostDeps } from "./host-types";
 import { quietThought } from "./always-on-thoughts";
 import { recentScreens } from "./always-on-screens";
 import { heldMemoryRefs } from "./always-on-recall";
-import {
-	ASSIGNMENT,
-	assignmentTool,
-	controlAssignment,
-} from "./always-on-assignments";
+import { assignmentCall, controlAssignment } from "./always-on-assignments";
 
 const log = getLogger("agency");
 /** The calls a reply keeps in its history: the agenda's own tools. */
@@ -63,7 +59,6 @@ const AGENDA_TOOL_NAMES: ReadonlySet<string> = new Set([
 	READ_NOTE,
 	SHOW_NOTE,
 	SET_QUIET,
-	ASSIGNMENT,
 ]);
 /** Tool calls a reply may add for the agenda's own tools (the host's read tools keep theirs). */
 const AGENDA_TOOL_CALLS = 3;
@@ -356,15 +351,11 @@ async function executeAgendaReply(
 		},
 	});
 	const hostNames = new Set(args.tools.tools.map((t) => t.name));
-	const offered = [
-		...own.tools
-			.filter(
-				(t) =>
-					!hostNames.has(t.name) && (!args.readOnly || t.name === READ_NOTE),
-			)
-			.map((tool) => compactAgendaTool(tool)),
-		...(args.readOnly ? [] : [assignmentTool]),
-	];
+	const offered = own.tools
+		.filter(
+			(t) => !hostNames.has(t.name) && (!args.readOnly || t.name === READ_NOTE),
+		)
+		.map((tool) => compactAgendaTool(tool));
 	// The user's latest words the reply answers (those it took in meanwhile included): what an answer to an assignee is.
 	const userMessage = () =>
 		deps.store.read((db) => {
@@ -417,6 +408,17 @@ async function executeAgendaReply(
 					]);
 					return result;
 				}
+				// Work already handed over is answered, changed or called off through `delegate`, as it was asked for.
+				const assignment = args.readOnly ? null : assignmentCall(call);
+				if (assignment !== null)
+					return controlAssignment({
+						deps,
+						c,
+						arguments: assignment,
+						messageId: userMessage(),
+						at: now(),
+						save: input.save,
+					});
 				if (!offeredNames.has(call.name)) return args.tools.call(call, signal);
 				if (
 					input.goalAgenda &&
@@ -460,15 +462,6 @@ async function executeAgendaReply(
 							}
 						: result;
 				}
-				if (call.name === ASSIGNMENT)
-					return controlAssignment({
-						deps,
-						c,
-						arguments: call.arguments,
-						messageId: userMessage(),
-						at: now(),
-						save: input.save,
-					});
 				const result = await own.call(call, signal);
 				// The rule of a quiet time comes with the result of setting one.
 				return call.name === SET_QUIET
@@ -742,11 +735,13 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 				ended: reply.ended,
 				...(c && run
 					? {
-							// A goal operation came through `memory` and was applied here: the conversation did not
-							// record that call itself.
+							// A goal operation (through `memory`) and an operation on handed-over work (through
+							// `delegate`) were applied here: the conversation did not record those calls itself.
 							calls: reply.calls.filter(
 								(call) =>
-									AGENDA_TOOL_NAMES.has(call.name) || isGoalMemoryCall(call),
+									AGENDA_TOOL_NAMES.has(call.name) ||
+									isGoalMemoryCall(call) ||
+									assignmentCall(call) !== null,
 							),
 						}
 					: {}),

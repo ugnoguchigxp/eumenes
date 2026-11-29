@@ -2,37 +2,59 @@ import { z } from "zod";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
 import { workRoot } from "./always-on-flow";
-import type { AgendaResearchTicket } from "../../domains/dialogue";
+import {
+	ASSIGNMENT_ACTIONS,
+	type AgendaResearchTicket,
+} from "../../domains/dialogue";
 import type { AgendaScope } from "./always-on-scope";
 import { GOAL_ASSIGNEE } from "./goal-assignments";
 import type { AgencyHostDeps } from "./host-types";
 
-/** The reply's tool for the work the user asked toolchains for (the agent's `assignments`). */
-export const ASSIGNMENT = "assignment";
+/** The conversation's `delegate`: an operation on work already handed over comes through it too. */
+const DELEGATE = "delegate";
 
-export const assignmentTool = {
-	name: ASSIGNMENT,
-	description:
-		"既存の仕事の質問へ回答を届ける。該当する id、action=answer、答えの text を指定。条件変更は amend、取消は cancel。",
-	parameters: {
-		type: "object",
-		additionalProperties: false,
-		required: ["id", "action"],
-		properties: {
-			id: { type: "string", description: "assignments の id" },
-			action: { type: "string", enum: ["answer", "amend", "cancel"] },
-			text: {
-				type: "string",
-				description:
-					"answer は利用者の答え、amend は変更後の条件（利用者の言葉から）",
-			},
-		},
-	},
-};
+const operation = z.object({
+	assignment: z.strictObject({
+		id: z.string().min(1),
+		action: z.enum(ASSIGNMENT_ACTIONS),
+	}),
+	request: z.string().optional(),
+});
+
+/**
+ * A `delegate` call that names work already handed over (`assignment`: its id and what to do to it; the user's
+ * answer or the changed conditions are the call's `request`), as the arguments of `controlAssignment`; null for any
+ * other call. A malformed one is still this host's: the control refuses it, and it never starts new work.
+ */
+export function assignmentCall(call: {
+	name: string;
+	arguments: string;
+}): string | null {
+	if (call.name !== DELEGATE) return null;
+	let raw: unknown;
+	try {
+		raw = JSON.parse(call.arguments);
+	} catch {
+		return null;
+	}
+	if (
+		!raw ||
+		typeof raw !== "object" ||
+		(raw as { assignment?: unknown }).assignment === undefined
+	)
+		return null;
+	const parsed = operation.safeParse(raw);
+	if (!parsed.success) return "{}";
+	const text = parsed.data.request?.trim();
+	return JSON.stringify({
+		...parsed.data.assignment,
+		...(text ? { text } : {}),
+	});
+}
 
 const args = z.strictObject({
 	id: z.string().min(1),
-	action: z.enum(["answer", "amend", "cancel"]),
+	action: z.enum(ASSIGNMENT_ACTIONS),
 	text: z.string().trim().max(8000).optional(),
 });
 

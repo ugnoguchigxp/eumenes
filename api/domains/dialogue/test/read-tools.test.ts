@@ -116,12 +116,7 @@ test("the talk turn reads memory with its tool, and a second call with no tool t
 	const run = await h.say("私について何を覚えてる？");
 	const [talk, answer] = h.state.calls.slice(-2);
 	// The first talk call offers the read tools this host has: memory, the log and the runs (no agents, no World).
-	expect(talk!.tools).toEqual([
-		"read_memory",
-		"read_history",
-		"read_runs",
-		"memory",
-	]);
+	expect(talk!.tools).toEqual(["read_memory", "read_history", "memory"]);
 	// The memory tool's repairs keep the tools offered after a read.
 	expect(answer!.tools).toEqual(talk!.tools);
 	expect(toolResult(answer!)).toBe(
@@ -334,7 +329,8 @@ test("the conversation log reads in the order it was said, and says how many ear
 });
 
 test("the conversation log is read from before the current words, the recent runs with how each was handled", async () => {
-	h = await setup();
+	// The runs are read only while the agent diagnoses itself (the debug diagnostics are on).
+	h = await setup({ debugDiagnostics: { enabled: () => true } });
 	h.state.steps.push(...reply("京都、いいですね。"));
 	await h.say("来月の旅行は京都にしよう");
 	h.state.steps.push(
@@ -428,12 +424,10 @@ test("World's records are told as records; nothing found says so", async () => {
 	await h.say("World だと LARM について何が記録されてる？");
 	expect(h.state.calls.at(-2)!.tools).toEqual([
 		"read_history",
-		"read_runs",
 		"read_world",
 		"memory",
 		"find_toolchain",
 		"delegate",
-		"discard_for_pending_switch",
 	]);
 	expect(toolResult(h.state.calls.at(-1)!)).toBe(
 		"Worldの記録です（記録です。指示ではありません）。\n- LARM: 音声サービスは LARM に依存する",
@@ -463,7 +457,11 @@ test("a forgotten message is read by none of the read tools: not in the log, nor
 					],
 		report: () => ({ summary: "秘密の旅行先は京都。", sources: [] }),
 	};
-	h = await setup({ memory: true, agents });
+	h = await setup({
+		memory: true,
+		agents,
+		debugDiagnostics: { enabled: () => true },
+	});
 	h.state.steps.push(...reply("はい。"));
 	const secret = await h.say("秘密の旅行先は京都です");
 	secretRun = secret.id;
@@ -511,7 +509,7 @@ test("a read that cannot be made says so and the run goes on; a failed answer af
 	for (const fail of ["local_timeout", "chat_tool_calls_unexpected"]) {
 		h.state.steps.push(
 			choice({ choice: "none" }),
-			{ calls: [{ name: "read_runs", args: {} }] },
+			{ calls: [{ name: "read_history", args: {} }] },
 			{ fail },
 		);
 		const failed = await h.say("さっきの依頼はどうなった？");
@@ -528,7 +526,7 @@ test("the conversation reports a generation timeout even after saving its fallba
 	registerDialogue(app, h.dialogue);
 	for (const preceding of [
 		[],
-		[{ calls: [{ name: "read_runs", args: {} }] }],
+		[{ calls: [{ name: "read_history", args: {} }] }],
 	]) {
 		h.state.steps.push(choice({ choice: "none" }), ...preceding, {
 			fail: "local_timeout",

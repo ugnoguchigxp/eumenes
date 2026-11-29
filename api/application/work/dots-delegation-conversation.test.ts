@@ -10,6 +10,7 @@ import {
 	until,
 	userWords,
 } from "../media/assignment.fixture";
+import { assignmentCall } from "../agency/assignment-call.fixture";
 const start = {
 	projectRef: "fixture-project",
 	projectRevision: 1,
@@ -90,16 +91,7 @@ test("a clarification is the assignment's question, and its answer resumes the s
 		const answer = await userWords(a, "確認用でお願いします");
 		const { seen } = await replyWith(
 			a,
-			[
-				{
-					name: "assignment",
-					arguments: {
-						id: asked.id,
-						action: "answer",
-						text: "確認用でお願いします",
-					},
-				},
-			],
+			[assignmentCall(asked.id, "answer", "確認用でお願いします")],
 			{ runId: "run-answer", messageIds: [answer.messageId] },
 		);
 		expect(

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { assignmentFixture } from "../toolchain/assignment.fixture";
 import { replyWith } from "../agency/always-on.fixture";
+import { assignmentCall } from "../agency/assignment-call.fixture";
 
 // Real seed, agent, package, scheduler, queue, child adoption and report notes; model outputs alone are scripted.
 test("the agent's assignment sends the whole request to the planner and two ordered commands complete under one pipeline execution", async () => {
@@ -221,13 +222,9 @@ for (const operation of ["answer", "cancel"] as const) {
 			const { seen } = await replyWith(
 				f.f,
 				[
-					{
-						name: "assignment",
-						arguments:
-							operation === "answer"
-								? { id: asked.id, action: "answer", text: reply }
-								: { id: asked.id, action: "cancel" },
-					},
+					operation === "answer"
+						? assignmentCall(asked.id, "answer", reply)
+						: assignmentCall(asked.id, "cancel"),
 				],
 				{ runId: `run-${operation}`, messageIds: [words.messageId] },
 			);

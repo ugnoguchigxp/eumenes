@@ -198,6 +198,8 @@ export function createDebugDiagnostics(
 
 	return {
 		enabled: () => enabled && store.read(options.enabled),
+		/** The same, read in the caller's transaction. */
+		enabledInTransaction: (tx: Database) => enabled && options.enabled(tx),
 		/** References are exposed only on demand, and valid only within this conversation. */
 		candidates(conversationId: string, currentRunId: string) {
 			if (!enabled) return [];

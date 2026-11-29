@@ -78,11 +78,9 @@ test("a reply that agreed to make something finds the toolchain and hands it the
 	).toBe(true);
 	expect(talk!.tools).toEqual([
 		"read_history",
-		"read_runs",
 		"memory",
 		"find_toolchain",
 		"delegate",
-		"discard_for_pending_switch",
 	]);
 	// It sees the toolchains only (the read tools are its own), by what they do; inputs are the host's to fill.
 	expect(toolResults(afterFind!)).toEqual([
@@ -393,6 +391,45 @@ test("a request the fill cannot read is not handed over: the reply is told and g
 	});
 });
 
+test("an operation on handed-over work, and a discard with no switch waiting, start nothing here", async () => {
+	h = await setup({ conversationAgent: handing });
+	h.state.steps.push(
+		{
+			calls: [
+				{
+					name: "delegate",
+					args: {
+						toolchain: "image.create",
+						request: "やめてください",
+						assignment: { id: "a1", action: "cancel" },
+					},
+				},
+			],
+		},
+		{
+			calls: [
+				{
+					name: "delegate",
+					args: {
+						toolchain: "image.create",
+						request: "別のものを作って",
+						resolveUnsaved: "discard",
+					},
+				},
+			],
+		},
+		{ text: "いまは進められません。" },
+	);
+	await h.say("やっぱりやめて");
+	// Work already handed over is the agency host's; a conversation without one has none. Unsaved work is let go
+	// only for a switch this turn's records hold.
+	expect(toolResults(h.state.calls.at(-1)!)).toEqual([
+		{ delegated: false, code: "assignment_unavailable" },
+		{ delegated: false, code: "switch_unavailable" },
+	]);
+	expect(h.state.searchSlots).toHaveLength(0);
+});
+
 test("an agent whose reply does not hand work over is offered neither tool, and a call of one is refused", async () => {
 	h = await setup({
 		conversationAgent: { ...testConversationAgent, handsWork: () => false },
@@ -403,7 +440,7 @@ test("an agent whose reply does not hand work over is offered neither tool, and 
 	const run = await h.say("お願い");
 	expect(h.dialogue.answerText(run.id)).toBe("いまは頼めません。");
 	const [talk, answer] = h.state.calls.slice(-2);
-	expect(talk!.tools).toEqual(["read_history", "read_runs", "memory"]);
+	expect(talk!.tools).toEqual(["read_history", "memory"]);
 	expect(
 		answer!.messages.find((m) => (m.role as string) === "tool")?.content,
 	).toContain("invalid_tool_call");

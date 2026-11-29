@@ -23,10 +23,7 @@ const READ_TOOL_NAMES = new Set<string>([
 	"read_runs",
 	"read_world",
 ]);
-const WORK_CONTROL_TOOLS = new Set<string>([
-	"discard_for_pending_switch",
-	TOOL_NAMES.memory,
-]);
+const WORK_CONTROL_TOOLS = new Set<string>([TOOL_NAMES.memory]);
 
 /** The step a routed turn keeps when it asked back instead of choosing (the local harness rebuild plan, 4.3). */
 export const ASK_STEP = "ask";

@@ -120,10 +120,10 @@ test("a rule is given only to a reply whose input holds what the rule speaks of"
 	expect(all[3]).toContain("印には触れません");
 	expect(all[4]).toContain("askIfFits");
 	expect(all[5]).toContain(
-		"action は answer、text は今回の発言から取り出した答え",
+		"action: answer、request に今回の発言から取り出した答え",
 	);
 	expect(all[5]).toContain("他の条件が未定でも");
-	expect(all[5]).toContain("返事を書く前にその仕事の id で");
+	expect(all[5]).toContain("返事を書く前に delegate を呼びます");
 	expect(all[5]).toContain("別件や相づちは答えにしません");
 	expect(all[5]).toContain("question の内容を利用者に尋ね");
 	// A history that starts after a cut says so first: what is older is read again, not answered from what is held.
