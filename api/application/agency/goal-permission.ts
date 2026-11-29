@@ -14,6 +14,7 @@ import type { SqliteStore } from "../../infrastructure/sqlite";
 import { goalDigest } from "./goal-progress-context";
 import type { createGoalProgress } from "./goal-progress";
 import type { GoalWorkspaceRegistry } from "./goal-workspaces";
+import { goalDecisionSummary } from "./goal-decision-summary";
 
 type WorkPorts = {
 	readonly store: Pick<SqliteStore, "read" | "write">;
@@ -99,6 +100,7 @@ function createGoalList(ports: WorkPorts) {
 					designDigest: row.state.design?.digest ?? null,
 					progress: {
 						state: row.phase,
+						...goalDecisionSummary(db, row, goal.revision),
 						reason: row.state.problem ?? row.state.watch?.condition ?? null,
 						attempt: attempt && {
 							id: attempt.id,

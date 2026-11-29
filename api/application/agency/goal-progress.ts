@@ -290,6 +290,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 						...parkedCycle(current, note, cycle),
 						parks: cycleOf(current).parks + 1,
 						pending: null,
+						pendingThought: null,
 					}),
 					problem: note,
 					next: null,
