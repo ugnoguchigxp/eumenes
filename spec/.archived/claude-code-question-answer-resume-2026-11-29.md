@@ -15,4 +15,4 @@
 | 質問への回答 | 「起動用の scripts.start を確認してください。」で回答操作1回。同じ作業IDで実際の Claude Code が1回実行され、`Grep` と `Read` を使って完了した。 | `c4d46520-25cd-404e-8981-4437a8c37346` |
 | 結果の返送 | `scripts.start` の値 `bun api/application/server.ts` が、同じ作業IDの完了報告として元の会話に1回届いた。 | `ee96fbde-81e0-4d53-bef8-7a0d5d53670e` |
 
-[元の計画と残件](../.todo/conversation-work-handoff-design-2026-11-23.md#22-同意を届け端末で続けた結果を戻す)
+[元の計画と残件](../.archived/conversation-work-handoff-design-2026-11-23.md#22-同意を届け端末で続けた結果を戻す)

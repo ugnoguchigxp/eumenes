@@ -8,4 +8,4 @@
 - 稼働中のWebが、再起動後に修正版を配信していることを確認した。
 - 隔離環境の消音Chromiumでは、1句目「承知しました。」の終了報告を実APIが受理し、2句目の再生中にAPIプロセスを再起動した。ページを開いたまま再接続すると2句目が停止した。同じ会話画面に再起動の理由と、最後に再生完了を確認した句が「承知しました。」であることが表示された。利用中の環境での再起動試験は未実施。
 
-[画面の回帰試験](../../web/src/workspace/ConversationFailures.test.tsx) · [中断の処理](../../web/src/domains/voice-dialogue/hooks/playback.ts) · [元の計画と残件](../.todo/conversation-work-handoff-design-2026-11-23.md#4-ttsの実測再現結果と実装方針)
+[画面の回帰試験](../../web/src/workspace/ConversationFailures.test.tsx) · [中断の処理](../../web/src/domains/voice-dialogue/hooks/playback.ts) · [元の計画と残件](../.archived/conversation-work-handoff-design-2026-11-23.md#4-ttsの実測再現結果と実装方針)
