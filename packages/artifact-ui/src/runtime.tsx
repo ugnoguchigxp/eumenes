@@ -23,6 +23,8 @@ export type ArtifactRuntime = {
 	dispatch: (event: ArtifactEvent) => Promise<Receipt>;
 	/** Re-read this screen's registered sources after a failed read. */
 	refresh?: () => void;
+	/** Opens a resource URI through the host's authorized workspace launcher. */
+	openResource?: (uri: string) => void;
 	/**
 	 * Reads a media file the host allows (a same-origin `/api/` path, with the session's
 	 * credentials) for a preview. The host refuses any other path.

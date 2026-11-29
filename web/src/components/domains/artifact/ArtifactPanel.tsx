@@ -13,6 +13,7 @@ export function ArtifactPanel({
 	activeTabId,
 	onSelect,
 	onClose,
+	onOpenResource,
 	renderToolchain,
 	renderOpenUI,
 }: {
@@ -20,6 +21,7 @@ export function ArtifactPanel({
 	activeTabId: string | null;
 	onSelect: (tabId: string) => void;
 	onClose: (tabId: string) => void;
+	onOpenResource?: (uri: string) => void;
 	/** Registered (data-driven) artifacts stay mounted while hidden, like their clocks. */
 	renderToolchain?: (
 		tab: Extract<ArtifactTab, { kind: "toolchain" }>,
@@ -81,14 +83,16 @@ export function ArtifactPanel({
 				)}
 				{active?.kind === "markdown" && (
 					<TabsContent value={active.id} className="artifact-panel-body">
-						{/* A resource link opens nothing here (no screen launcher): it never navigates the page away. */}
+						{/* Native links dispatch click on Enter as well. */}
 						{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
 						<div
 							className="markdown-content"
 							onClick={(event) => {
 								if (!(event.target instanceof Element)) return;
 								const href = event.target.closest("a")?.getAttribute("href");
-								if (href && /^eumenes:/i.test(href)) event.preventDefault();
+								if (!href || !/^eumenes:/i.test(href)) return;
+								event.preventDefault();
+								onOpenResource?.(href);
 							}}
 							// sanitized by renderSafeMarkdown
 							dangerouslySetInnerHTML={{

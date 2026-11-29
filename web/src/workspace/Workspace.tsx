@@ -10,6 +10,7 @@ import { ConversationPanel } from "./ConversationPanel";
 import { SpecialistCloseConfirm } from "./SpecialistCloseConfirm";
 import { SpecialistBridgeContext } from "../domains/toolchain-artifacts/specialist-bridge";
 import { useWorkspace } from "./useWorkspace";
+import { usePanelResources } from "./usePanelResources";
 import { Button } from "../design-system";
 import type { ContextSelection } from "./ConversationContextPanel";
 import {
@@ -33,6 +34,7 @@ export function Workspace({
 	store: AudioStore;
 }) {
 	const state = useWorkspace({ client, store });
+	const resources = usePanelResources(client, state);
 	const {
 		openDrawing,
 		openPlaylist,
@@ -213,6 +215,7 @@ export function Workspace({
 										client={client}
 										artifacts={artifacts}
 										openById={toolchain.openById}
+										openResource={resources.openResource}
 										onCloseTab={specialist.closeTab}
 									/>
 								</SpecialistBridgeContext.Provider>
@@ -225,6 +228,7 @@ export function Workspace({
 					client={client}
 					store={store}
 					state={state}
+					resources={resources}
 					chatHidden={chatHidden}
 					onInspectContext={contextAvailable ? openReplyContext : undefined}
 				/>

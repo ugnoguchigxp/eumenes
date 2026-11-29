@@ -22,11 +22,13 @@ export default function WorkspaceArtifacts({
 	client,
 	artifacts,
 	openById,
+	openResource,
 	onCloseTab,
 }: {
 	client: EumenesClient;
 	artifacts: ReturnType<typeof useArtifactWorkspace>;
 	openById: (artifactId: string) => Promise<boolean>;
+	openResource: (uri: string) => void;
 	/** Closing a tab goes through the specialist session: unsaved work asks first. */
 	onCloseTab: (tabId: string) => void;
 }) {
@@ -37,6 +39,7 @@ export default function WorkspaceArtifacts({
 				activeTabId={artifacts.activeTabId}
 				onSelect={artifacts.select}
 				onClose={onCloseTab}
+				onOpenResource={openResource}
 				renderToolchain={(tab, visible) => (
 					<ErrorBoundary key={tab.id} label="artifact-tab">
 						<ToolchainArtifactHost
@@ -49,6 +52,7 @@ export default function WorkspaceArtifacts({
 							visible={visible}
 							onTargetChange={(ref) => artifacts.setTarget(tab.id, ref)}
 							onNavigate={openById}
+							onOpenResource={openResource}
 							prepareAdapter={prepareToolchainAdapter}
 						/>
 					</ErrorBoundary>

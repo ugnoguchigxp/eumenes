@@ -219,6 +219,38 @@ test("the temporary preview downloads the exact Markdown and can check an uncert
 	expect(check).toHaveBeenCalledWith("doc");
 });
 
+test.each(["preview", "editor"])(
+	"the %s opens resource links through the host",
+	(view) => {
+		const uri = "eumenes://image/i1";
+		const markdown = `[成果物](${uri}) [出典](https://example.com)`;
+		const onOpenResource = vi.fn();
+		const currentDocument = {
+			...current(),
+			document: importMarkdown(markdown),
+		};
+		render(
+			<MarkdownWorkspace
+				{...props(currentDocument)}
+				preview={view === "preview" ? { title: "資料", markdown } : undefined}
+				onOpenResource={onOpenResource}
+			/>,
+		);
+		const resource = screen.getByRole("link", { name: "成果物" });
+		expect(resource).not.toHaveAttribute("href");
+		expect(resource).toHaveAttribute("tabindex", "0");
+		if (view === "editor") {
+			act(() => resource.focus());
+			fireEvent.keyDown(resource, { key: "Enter" });
+		} else fireEvent.click(resource);
+		expect(onOpenResource).toHaveBeenCalledExactlyOnceWith(uri);
+		expect(screen.getByRole("link", { name: "出典" })).toHaveAttribute(
+			"href",
+			"https://example.com",
+		);
+	},
+);
+
 test("Markdown download is disabled without an open document and the footer is removed", () => {
 	const p = props();
 	const view = render(<MarkdownWorkspace {...p} />);

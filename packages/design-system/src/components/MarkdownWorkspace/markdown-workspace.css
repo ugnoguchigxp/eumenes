@@ -114,12 +114,12 @@
 .ds-markdown-content [data-slate-node="element"] {
 	position: relative;
 }
-.ds-markdown-content a[href] {
+.ds-markdown-content a:is([href], [role="link"]) {
 	cursor: pointer;
 	text-decoration: underline;
 	text-underline-offset: 0.15em;
 }
-.ds-markdown-content a[href]:focus-visible {
+.ds-markdown-content a:is([href], [role="link"]):focus-visible {
 	outline: 2px solid currentColor;
 	outline-offset: 2px;
 }

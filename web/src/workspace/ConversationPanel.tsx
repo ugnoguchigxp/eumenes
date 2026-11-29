@@ -17,7 +17,7 @@ import { ConversationHistory } from "./ConversationHistory";
 import { ConversationStatusBar } from "./ConversationStatusBar";
 import { useAnswerAvatarCue } from "./useAnswerAvatarCue";
 import { usePanelFileDrop } from "./usePanelFileDrop";
-import { usePanelResources } from "./usePanelResources";
+import type { usePanelResources } from "./usePanelResources";
 import { ScratchViewer } from "./ScratchViewer";
 import type { WorkspaceState } from "./useWorkspace";
 
@@ -25,17 +25,18 @@ export function ConversationPanel({
 	client,
 	store,
 	state,
+	resources,
 	chatHidden = false,
 	onInspectContext,
 }: {
 	client: EumenesClient;
 	store: AudioStore;
 	state: WorkspaceState;
+	resources: ReturnType<typeof usePanelResources>;
 	/** Background mode: the chat stays mounted but hidden, and the background takes input. */
 	chatHidden?: boolean;
 	onInspectContext?(runId: string, trigger: HTMLButtonElement): void;
 }) {
-	const resources = usePanelResources(client, state);
 	const admission = useVideoAdmission(client).data?.state;
 	const { panel, dragging } = usePanelFileDrop(state);
 	const {
