@@ -63,7 +63,7 @@ bun run logs -- --since 2026-10-08T10:00:00+09:00 --component inference --json
 
 本文取得が安全検査で拒否された場合は、同じWeb run/jobに `web.acquisition_rejected` を記録します。`reason=SEGMENT_COUNT_LIMIT` は検査対象の件数上限、`CHARACTER_BUDGET_LIMIT` は検査文字数上限、`INSPECTION_INCOMPLETE` は検査が完了できなかったことを示します。ライブラリが定義した7種類の理由だけを許可し、検出箇所・本文・生メッセージや未知の理由は渡しません。拒否したページの安全検査は省略しません。
 
-音声は同じ会話runIdで `voice.synthesis_started` → `voice.synthesis_completed` を確認します。`voice.synthesis_skipped` の `reason=auto_speak_disabled` は自動読上げ設定による省略です。`voice.processing_failed` には停止した `phase` と固定の `reason` を残します。回答の推論成功と音声合成成功は別です。取消は音声turnのcancel、`voice.session_stopping`、会話runのcancelをHTTPの `X-Request-Id` とsession/utterance/runのIDで追います。セッション停止と次の発話による割込みで進行中の回答が取り消される場合は、LLMの停止障害と区別します。
+音声は同じ会話runIdで `voice.synthesis_started` → `voice.synthesis_completed` を確認します。`voice.synthesis_skipped` の `reason=auto_speak_disabled` は自動読上げ設定による省略です。`voice.processing_failed` には停止した `phase` と固定の `reason` を残します。再生ボタンや自発発話の読み上げ（`/api/voice/replay/audio`）を画面が停止・割込みで取りやめた場合は、合成の失敗ではないので `voice.replay_cancelled`（info、`reason=cancelled`、HTTP 499）を記録し、`voice.replay_failed`（error）は合成そのものの失敗だけに使います。設定画面の試聴（`/api/voice/sample`）の取りやめも同様に `voice.sample_cancelled`（info、HTTP 499）で、`voice.sample_failed`（error）とは分けます。回答の推論成功と音声合成成功は別です。取消は音声turnのcancel、`voice.session_stopping`、会話runのcancelをHTTPの `X-Request-Id` とsession/utterance/runのIDで追います。セッション停止と次の発話による割込みで進行中の回答が取り消される場合は、LLMの停止障害と区別します。
 
 空の音声認識は `voice.input_ignored` の `reason=empty_transcript` で確認します。本文や音声は記録せず、会話runを作らずに終了します。画面の「マイクを停止」は録音だけを止め、受付済みの推論・検索・読上げを続行します。雑音の検出だけでは割り込まず、新しい認識文の会話runが受け付けられた後に以前の回答を取り消します。明示的な回答中止・権限失効・画面終了時の取消は維持します。
 

@@ -58,6 +58,8 @@ export class SpeechSentences {
 					/[a-zA-Z0-9]/.test(this.buffer[boundary] ?? "")
 				)
 					boundary--;
+				// Never cut between the two halves of an emoji or other non-BMP character.
+				if (/[\uD800-\uDBFF]/.test(this.buffer[boundary - 1] ?? "")) boundary--;
 			}
 			if (!boundary) {
 				if (final) chunks.push(...parts(this.buffer.trim()));
