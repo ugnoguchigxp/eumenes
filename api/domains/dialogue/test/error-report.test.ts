@@ -542,6 +542,45 @@ test("a warning the run went on from is not the failure; the record with the run
 	}
 });
 
+test("a run the restart interrupted names the shutdown, not a slow-step warning before it", async () => {
+	const s = await scenario({
+		status: "interrupted",
+		error: "shutdown",
+		lines: ({ run, request, job }) => {
+			const base = { runId: run, requestId: request, jobId: job };
+			return [
+				entry("info", 0, "dialogue", "dialogue.accepted")(base),
+				entry(
+					"warn",
+					1000,
+					"sqlite",
+					"sqlite.slow_operation",
+				)({ ...base, phase: "read", purpose: "llm", durationMs: 358 }),
+				entry(
+					"warn",
+					8000,
+					"inference",
+					"inference.attempt_failed",
+				)({ ...base, purpose: "llm", reason: "cancelled" }),
+				entry(
+					"info",
+					8010,
+					"queue",
+					"queue.settled",
+				)({ ...base, status: "interrupted", reason: "shutdown" }),
+			];
+		},
+	});
+	try {
+		const text = (await s.report()) as string;
+		expect(text).toContain("- 失敗した段階: ジョブ（queue.settled）");
+		expect(text).toContain("- reason: shutdown");
+		expect(text).toContain("sqlite.slow_operation");
+	} finally {
+		await s.close();
+	}
+});
+
 test("records from the rotated generations and the other IDs of the run are read", async () => {
 	const s = await scenario({
 		error: "invalid_conversation_operation",

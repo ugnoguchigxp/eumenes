@@ -231,7 +231,9 @@ const ECHO_EVENTS = new Set(["toolchain.selection_settled", "queue.settled"]);
  * (the run's error or the root task's code), has the status `failed`, or is the request to cancel. A repaired
  * violation or a warning the run went on from (`dialogue.recall_failed`) is a row of the table, not the cause.
  * The earliest record of the same failure (repeats fold into one row) is where it began. Records that only
- * echo the settlement do not count; when no other record matches, the oldest failure is taken.
+ * echo the settlement do not count. A run the queue interrupted (restart, shutdown, lost lease) was stopped from
+ * outside: when no other record matches, its settlement is the cause, not a slow-step warning before it. Otherwise
+ * the oldest failure is taken.
  */
 function pickFirst(
 	failures: LogEntry[],
@@ -246,7 +248,13 @@ function pickFirst(
 					(code) => code !== undefined && finalCodes.has(code),
 				)),
 	);
-	if (!final) return failures[0];
+	if (!final)
+		return (
+			failures.find(
+				(entry) =>
+					entry.event === "queue.settled" && entry.status === "interrupted",
+			) ?? failures[0]
+		);
 	const key = foldKey(final);
 	return failures.find((entry) => foldKey(entry) === key) ?? final;
 }
