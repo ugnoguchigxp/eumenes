@@ -126,7 +126,7 @@ for (const online of [true, false]) {
 			// The screen opens it in the Markdown view: the library's document, or the local file read-only.
 			const source = await (
 				await h.request(
-					`/api/toolchain-artifacts/${encodeURIComponent("artifact:markdown.workspace@4")}/sources/markdown-workspace?target=generated-${id}`,
+					`/api/toolchain-artifacts/${encodeURIComponent("artifact:markdown.workspace@6")}/sources/markdown-workspace?target=generated-${id}`,
 				)
 			).json();
 			if (online) {

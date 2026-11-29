@@ -545,7 +545,7 @@ for (const saved of [true, false]) {
 				uris: [uri],
 			});
 			const artifact =
-				"/api/toolchain-artifacts/artifact:markdown.workspace@4/sources/markdown-workspace";
+				"/api/toolchain-artifacts/artifact:markdown.workspace@6/sources/markdown-workspace";
 			const display = await (
 				await h.request(`${artifact}?target=generated-${id}`)
 			).json();
