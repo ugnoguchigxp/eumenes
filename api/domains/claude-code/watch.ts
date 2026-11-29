@@ -9,21 +9,6 @@ import { isStandardExecutionSource } from "../tool-runtime";
 import type { Runner, Work } from "./contracts";
 import { read, terminal } from "./repository";
 
-/**
- * A work the conversation handed to Claude Code, shown read-only beside the terminal sessions
- * (spec claude-code-task-terminal-view-2026-11-25). The runner's tool events and Claude's own
- * words are the record; this only formats them into lines.
- */
-export type WatchPane = {
-	id: string;
-	title: string;
-	status: "running" | "exited";
-	activity: "working" | "waiting" | "idle";
-	startedAt: string;
-	endedAt?: string;
-	statusMessage?: string;
-};
-
 type Execution = {
 	id: string;
 	events: number;
@@ -49,7 +34,6 @@ type Session = {
 	chain?: Promise<void>;
 };
 
-const SHOWN_FINISHED = 3;
 const BACKLOG_BYTES = 512 * 1024;
 const POLL_MS = 1_000;
 const KEEP_IDLE_MS = 5 * 60_000;
@@ -187,51 +171,7 @@ function watchable(work: Work | null): work is Work {
 	return !!work && !work.forgotten && isStandardExecutionSource(work.source);
 }
 
-function listInTransaction(db: Database): WatchPane[] {
-	const rows = db
-		.query<{ data: string; updated_at: number }, []>(
-			`SELECT data, updated_at FROM claude_code_work WHERE ${WATCHED} ORDER BY updated_at DESC LIMIT 32`,
-		)
-		.all();
-	const panes: WatchPane[] = [];
-	let finished = 0;
-	for (const row of rows) {
-		const work = JSON.parse(row.data) as Work;
-		if (!watchable(work)) continue;
-		const ended = terminal(work);
-		if (ended && ++finished > SHOWN_FINISHED) continue;
-		panes.push({
-			id: work.id,
-			title: clip(lines(work.request)[0] ?? "", 60),
-			status: ended ? "exited" : "running",
-			activity: ended ? "idle" : work.question ? "waiting" : "working",
-			startedAt: new Date(work.startedAt ?? work.observedAt).toISOString(),
-			...(ended
-				? {
-						endedAt: new Date(row.updated_at).toISOString(),
-						statusMessage: ENDED[work.status] ?? "終了",
-					}
-				: {}),
-		});
-	}
-	// A fixed order: the screen keeps each pane's connection while the works move on.
-	return panes.sort(
-		(a, b) =>
-			a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id),
-	);
-}
-
-/** Grows by one with every work handed over (the screen opens when it does). */
-function requestsInTransaction(db: Database): number {
-	return (
-		db
-			.query<{ n: number }, []>(
-				`SELECT COUNT(*) AS n FROM claude_code_work WHERE ${WATCHED}`,
-			)
-			.get()?.n ?? 0
-	);
-}
-
+/** Formats the recorded events and narration of a specific Claude Code work. */
 export function createWatch(input: {
 	store: SqliteStore;
 	runnerFor(work: Work): Runner | undefined;
@@ -242,11 +182,8 @@ export function createWatch(input: {
 	const { store } = input;
 	const now = input.now ?? Date.now;
 	const sessions = new Map<string, Session>();
-	const subscribers = new Set<() => void>();
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let ticking: Promise<void> | undefined;
-	let digest = "";
-	let pendingCheck: ReturnType<typeof setTimeout> | undefined;
 
 	function write(session: Session, text: string[]) {
 		if (!text.length) return;
@@ -462,34 +399,8 @@ export function createWatch(input: {
 		return session;
 	}
 
-	/** Tells the subscribers when the list of panes changed (a new work, a status, a question). */
-	function check() {
-		pendingCheck = undefined;
-		let next = "";
-		try {
-			// Only what the list shows changes it: the rows are not parsed for this.
-			next = JSON.stringify(
-				store.read((db) =>
-					db
-						.query(
-							`SELECT id, json_extract(data,'$.status'), json_type(data,'$.question'), json_extract(data,'$.forgotten')
-							 FROM claude_code_work WHERE ${WATCHED} ORDER BY updated_at DESC LIMIT 32`,
-						)
-						.values(),
-				),
-			);
-		} catch {
-			return;
-		}
-		if (next === digest) return;
-		digest = next;
-		for (const listener of subscribers) listener();
-	}
-
 	return {
-		listInTransaction,
-		requestsInTransaction,
-		/** Asked on every output and resize of the screen: one indexed row, not parsed. */
+		/** One indexed row for the requested work id. */
 		hasInTransaction(db: Database, id: string) {
 			return !!db
 				.query(
@@ -513,20 +424,8 @@ export function createWatch(input: {
 			watching();
 			return outputStream(session, signal, 15_000);
 		},
-		subscribe(listener: () => void) {
-			subscribers.add(listener);
-			const off = store.onCommit(() => {
-				pendingCheck ??= setTimeout(check, 300);
-				pendingCheck.unref?.();
-			});
-			return () => {
-				subscribers.delete(listener);
-				off();
-			};
-		},
 		close() {
 			clearInterval(timer);
-			clearTimeout(pendingCheck);
 			for (const session of sessions.values()) end(session);
 			sessions.clear();
 		},

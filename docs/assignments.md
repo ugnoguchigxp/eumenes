@@ -178,7 +178,7 @@ refused: invalid_answer（回答の形: {"type":"object","properties":{…}}）
 | 合図 | `GET /api/agency/conversations/:id/status` の `assignments: [{ assignment, adapterRef, at }]`。担当の起動が成功した時点で記録し（起動を断られた依頼は載らない）、10分間（終わった後も）、会話ごとに新しい8件まで載る。`at` は起動の時刻（epoch ms） |
 | Web | `useAssignmentArtifacts`（`web/src/domains/dialogue/hooks/assignments.ts`）が、ページの読み込み時刻より後に起動した `assignment` ごとに一度だけ `openByAdapter(adapterRef)` で開く。読み込みより前に起動したものは開かない |
 | 開かないもの | agency 自身の調べもの、画面のフォーム送信からの依頼（その画面はもう開いている）、instant・session、対応する画面の無い担当 |
-| Claude Code | 対応する画面が無く、受け付けで「Claude Code」画面を開く既存の仕組み（`useClaudeCodeArtifacts`）が開く |
+| Claude Code | 専任担当の質問と報告は依頼元の会話で確認する。対話用端末に直接渡した依頼は `useClaudeCodeArtifacts` で「Claude Code」画面を開く |
 
 ```json
 {"conversationId":"main","assignments":[{"assignment":"a7","adapterRef":"adapter:music@1","at":1795651200000}]}

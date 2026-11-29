@@ -155,8 +155,6 @@ export function createTerminals(options: TerminalsOptions = {}) {
 	}
 	const panes = createWatchPanes({
 		store: options.store,
-		list,
-		changed: rt.changed,
 		resize: sessions.resize,
 	});
 
@@ -167,8 +165,6 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		trackable: rt.trackable,
 		list,
 		configureWatch: panes.configureWatch,
-		screensInTransaction: panes.screensInTransaction,
-		screens: panes.screens,
 		start: (request: { title?: string } & TerminalSize): TerminalSessionView =>
 			sessionView(sessions.open(request)),
 		restart: (id: string, size: TerminalSize): TerminalSessionView =>
@@ -306,7 +302,6 @@ export function createTerminals(options: TerminalsOptions = {}) {
 			rt.closing = true;
 			clearInterval(sweep);
 			unsubscribe?.();
-			panes.close();
 			if (!options.workspace) return sessions.closeAll();
 			shutdown = (async () => {
 				try {

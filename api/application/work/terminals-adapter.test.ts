@@ -32,9 +32,10 @@ const spawn: SpawnPty = () => ({
 	exited: new Promise(() => {}),
 });
 
-test("Claude Code screen is registered as a launcher and reads the live session list", async () => {
+test("Claude Code screen is registered as a launcher and shows one direct terminal", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-terminals-screen-"));
 	const store = openStore(join(dir, "db"), withTerminals(migrations));
+	const terminals = createTerminals({ command: ["claude"], spawn, store });
 	try {
 		const caps = createCapabilities(store, new Set(["claude-code"]), {
 			bundleHost: offlineBundleHost,
@@ -51,7 +52,6 @@ test("Claude Code screen is registered as a launcher and reads the live session 
 			}),
 		]);
 
-		const terminals = createTerminals({ command: ["claude"], spawn, store });
 		const adapter = createTerminalsAdapter(terminals);
 		const read = () =>
 			store.read((db) => adapter.sourceInTransaction(db, SESSIONS, undefined));
@@ -68,6 +68,12 @@ test("Claude Code screen is registered as a launcher and reads the live session 
 				],
 			},
 		});
+		const latest = terminals.start({ cols: 80, rows: 24 });
+		expect(terminals.list().sessions).toEqual([session, latest]);
+		expect(read()).toEqual({
+			revision: 2,
+			data: { ...terminals.list(), sessions: [latest] },
+		});
 		expect(
 			store.read((db) => adapter.sourceInTransaction(db, SESSIONS, "other")),
 		).toBeNull();
@@ -77,6 +83,7 @@ test("Claude Code screen is registered as a launcher and reads the live session 
 		);
 		expect(store.read((db) => missing.availableInTransaction(db))).toBe(false);
 	} finally {
+		terminals.closeAll();
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });
 	}

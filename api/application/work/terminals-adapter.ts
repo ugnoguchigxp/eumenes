@@ -54,12 +54,7 @@ export function createTerminalsAdapter(
 		TerminalsService,
 		"available" | "list" | "enqueueInTransaction" | "requestInTransaction"
 	> &
-		Partial<
-			Pick<
-				TerminalsService,
-				"cancelQueuedInTransaction" | "stop" | "screensInTransaction"
-			>
-		>,
+		Partial<Pick<TerminalsService, "cancelQueuedInTransaction" | "stop">>,
 ): DomainAdapter {
 	function result(
 		receipt: ClaudeCodeReceipt,
@@ -204,11 +199,19 @@ export function createTerminalsAdapter(
 					)
 				: null;
 		},
-		sourceInTransaction(tx, query, targetRef) {
+		sourceInTransaction(_tx, query, targetRef) {
 			if (query !== SESSIONS || targetRef !== undefined) return null;
-			// The screen shows the works handed to Claude Code too, read-only.
-			const list = terminals.screensInTransaction?.(tx) ?? terminals.list();
-			return { revision: list.revision, data: list };
+			const list = terminals.list();
+			const direct = list.sessions.filter(
+				(session) => session.owner === "direct",
+			);
+			const session =
+				direct.findLast((session) => session.status === "running") ??
+				direct.at(-1);
+			return {
+				revision: list.revision,
+				data: { ...list, sessions: session ? [session] : [] },
+			};
 		},
 		targetInput: () => ({}),
 	};

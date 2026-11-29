@@ -266,68 +266,36 @@ test("a finished work is written in full: its executions, Claude's words, the ow
 	}
 });
 
-test("the list shows the works handed over, not the supervised goal runs, and a few finished ones", async () => {
+test("the work output reader accepts a standard work id and rejects supervised or forgotten work", async () => {
 	const { store, close } = openTestStore();
+	const watch = createWatch({ store, runnerFor: () => undefined });
 	try {
 		const at = Date.now();
-		const asking = work({
-			id: crypto.randomUUID(),
-			startedAt: at - 120_000,
-			status: "waiting_user",
-			question: {
-				id: crypto.randomUUID(),
-				prompt: "どの画面ですか？",
-				expiresAt: at + 60_000,
-				inputSchema: {},
-			},
-		});
+		const finished = work({ id: crypto.randomUUID(), status: "completed" });
 		const supervised = work({
 			id: crypto.randomUUID(),
 			source: { origin: "supervised" } as unknown as Work["source"],
 		});
 		const forgotten = work({ id: crypto.randomUUID(), forgotten: true });
-		// Shown in the order they were accepted, whatever was saved last.
-		const finished = [1, 2, 3, 4].map((i) =>
-			work({
-				id: crypto.randomUUID(),
-				status: "completed",
-				request: `終わった仕事 ${i}`,
-				startedAt: at - 60_000 + i,
-			}),
-		);
 		await store.write((db) => {
-			finished.forEach((w, i) => save(db, w, at - 10_000 + i));
-			save(db, asking, at);
+			save(db, finished, at);
 			save(db, supervised, at);
 			save(db, forgotten, at);
 		});
-		const watch = createWatch({ store, runnerFor: () => undefined });
-		const panes = store.read((db) => watch.listInTransaction(db));
-		expect(panes.map((p) => p.title)).toEqual([
-			"設定から背景色を変えられるようにしてください。",
-			"終わった仕事 2",
-			"終わった仕事 3",
-			"終わった仕事 4",
-		]);
-		expect(panes[0]).toMatchObject({
-			status: "running",
-			activity: "waiting",
-		});
-		expect(panes[1]).toMatchObject({
-			status: "exited",
-			activity: "idle",
-			statusMessage: "完了",
-		});
-		// Every work handed over counts (the screen opens when the count grows); the others do not.
-		expect(store.read((db) => watch.requestsInTransaction(db))).toBe(6);
+		expect(store.read((db) => watch.hasInTransaction(db, finished.id))).toBe(
+			true,
+		);
 		expect(store.read((db) => watch.hasInTransaction(db, supervised.id))).toBe(
+			false,
+		);
+		expect(store.read((db) => watch.hasInTransaction(db, forgotten.id))).toBe(
 			false,
 		);
 		expect(
 			await watch.stream(forgotten.id, new AbortController().signal),
 		).toBeNull();
-		watch.close();
 	} finally {
+		watch.close();
 		await close();
 	}
 });

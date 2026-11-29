@@ -26,7 +26,7 @@ const invalid = (c: Context) =>
 const options = { code: "invalid_terminal_input" };
 
 export function registerTerminals(app: Hono, service: TerminalsService) {
-	app.get("/api/terminals", (c) => c.json(service.screens()));
+	app.get("/api/terminals", (c) => c.json(service.list()));
 	app.post("/api/terminals", async (c) => {
 		const parsed = await parseJsonBody(c, terminalStartSchema, options);
 		if (!parsed.ok) return parsed.response;

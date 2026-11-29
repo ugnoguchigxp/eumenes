@@ -284,7 +284,7 @@ live（実モデル・実 Claude Code）での確認は、利用者の指示が�
 | 開く時点 | 利用者の依頼から作った依頼項目が受け付けられたとき、1回だけ |
 | 開く画面 | 担当の binding の `adapterRef` を `sourceBindings` に持つ、登録済みの画面（Web の `openByAdapter(adapterRef, targetRef)` が引くもの）。対応する画面がない担当は開かない |
 | 開かないもの | agency が自分から始める調べもの。画面のフォーム送信から作った依頼（その画面はすでに開いている）。instant・session（session は今の専門担当の画面の開き方のまま） |
-| Claude Code | 受け付けで「Claude Code」画面を開く既存の仕組み（`useClaudeCodeArtifacts`、`spec/claude-code-task-terminal-view-2026-11-25.md`）を使い、二重に開かない |
+| Claude Code | 専任担当の質問と報告を依頼元の会話に返す。対話用端末への直接依頼は `useClaudeCodeArtifacts` で画面を開く（[2026年11月29日の表示方針](../.archived/claude-code-task-terminal-view-2026-11-25.md)） |
 | 合図 | 会話の状態の読み取り（Web が読む agency の状態）に、起動した依頼項目ごとの `{ assignment, adapterRef, at, targetRef? }` を載せる（起動の成功時に記録し、10分間残す）。Web は、ページの読み込み時刻より後に起動した依頼項目の画面だけを一度開く |
 | 対象の参照 | 担当の実行が作った対象（例: 曲・画像の資源）がまだ無い時点で開くので、`targetRef` は持てるときだけ付ける。無ければ画面の既定の表示 |
 
