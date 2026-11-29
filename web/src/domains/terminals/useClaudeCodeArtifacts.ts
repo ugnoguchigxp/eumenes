@@ -6,11 +6,10 @@ import { queryRoots } from "../../queryKeys";
 type Activity = "working" | "idle" | "waiting" | undefined;
 
 /**
- * Follows the sessions on backend change events: opens the screen when the conversation hands a
- * request over (the request count grows), and sounds a chime when a session finishes its work or
+ * Follows the sessions on backend change events: opens the screen when a request is delivered
+ * directly to a terminal (the request count grows), and sounds a chime when a session finishes work or
  * starts waiting for the person. What was already so when the page loaded does neither.
  * Kanban task sessions never chime here: their results arrive as Kanban notices, which sound once.
- * Nor do the read-only panes of works handed to Claude Code: the conversation reports those.
  */
 export function useClaudeCodeArtifacts(
 	client: EumenesClient,
@@ -37,11 +36,7 @@ export function useClaudeCodeArtifacts(
 		const previous = activities.current;
 		const next = new Map(
 			data.sessions
-				.filter(
-					(s) =>
-						!s.owner.startsWith("kanban:") &&
-						!s.owner.startsWith("claude-task:"),
-				)
+				.filter((s) => s.owner === "direct")
 				.map((s) => [`${s.id}:${s.run}`, s.activity]),
 		);
 		activities.current = next;

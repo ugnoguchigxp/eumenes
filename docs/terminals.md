@@ -5,30 +5,14 @@
 ## 使い方
 
 1. 画面右上の「アーティファクトを開く」から「Claude Code」を選ぶ。
-2. 開くとすぐ Claude Code が一つ起動し、見出しやボタンの無い端末がアーティファクト領域いっぱいに表示される。
+2. 対話用の Claude Code 端末が一つ、アーティファクト領域いっぱいに表示される。対話用端末がまだなければ起動する。
 3. Claude Code を終了すると下端に状態と「再起動」が出て、同じ枠に新しく起動できる。タブを閉じてもセッションは backend に残り、開き直すと同じセッションへ再接続する。
 
 起動するプログラムは `claude` に固定し、作業ディレクトリは backend の作業ディレクトリ（通常はリポジトリのルート）。`claude` が backend の PATH に無いと、画面は理由を表示し、入口は会話にもランチャーにも出ない（adapter の可用性が false）。
 
 公開版は `artifact:terminals.workspace@2`。名称「ターミナル」で見出し・追加・閉じるを持っていた `@1` は bundle から外し、登録済み DB には旧 revision のデータとして残る（`@2` が公開される）。
 
-## 専任担当の作業を見守る（読み取り専用ペイン）
-
-2026年11月25日。会話から Claude Code に頼んだ作業（`claude-code.request@7` 以降、専任担当が SDK runner を監督する方式。[設計](../spec/.archived/claude-code-task-terminal-view-2026-11-25.md)）は、PTY ではなく画面の無い runner で動く。その経過を、この画面に **読み取り専用のペイン** として並べる。
-
-| 項目 | 動作 |
-| --- | --- |
-| 並ぶもの | 手動の端末・Kanban のペインの後ろに、会話から頼んだ作業（`claude_code_work` のうち監督つきの目標実行を除くもの）。進行中のものすべてと、終わったもの直近3件 |
-| 見出し | 「Claude Code（専任担当）」と依頼の1行目。終わると状態欄に「完了・一部完了・失敗・取消・中断」 |
-| 流れる行 | 受付・依頼文、`▶ 実行 n`、Claude の説明（`Claude: …`）、コマンド（`$ …`）と出力の先頭6行、読んだ・編集したファイル（`· Read` / `✎ Edit`）、`■ 実行 n 終了（終了理由・ターン数）`、担当のメモと判断（`担当メモ:` / `担当:`）、質問（`？ …（会話で答えてください）`）、最後に `━━ 完了: 結果の要約` |
-| 操作 | 入力・再起動はできない。止める・条件を変える・質問に答えるは会話から |
-| 開くとき | 新しい作業を受け付けると、この画面が自動で開く（一覧の `requests` が増えるため）。進行中のペインがあるときは、開いても手動の Claude Code を起動しない |
-| 正本 | runner の記録（`data/claude-code-runner/<実行ID>/event-<n>.json` のツール記録と、`text-<n>.json` の Claude の説明）と、claude-code の仕事の状態。ペイン用の状態は持たず、開くたびに記録から書き直す |
-
-- Claude の説明は runner の `narration` 操作で読む（ツール記録とは別。専任担当の判断の入力には入らない）。古い runner（この操作を持たないもの）ではツール記録だけを表示する。
-- 一覧 `GET /api/terminals` と画面の source（`query:terminals.sessions@1`）はペインを含む。会話の snapshot と作業場所の排他は `list()`（PTY のセッションだけ）を使い、ペインを含まない。
-- ペインの id は仕事の id、`owner` は `claude-task:<仕事の id>`、`readOnly: true`。出力は `/api/terminals/:id/output` で同じ server-sent events 形式。
-- 2026-11-25 より前に始まった仕事は実行の履歴（`executionIds`）を持たないため、直近の2実行までしか表示しない。
+会話からの依頼が対話用端末に届くと、この画面が自動で開く。専任担当に任せた作業の質問と報告は依頼元の会話に届く。 [2026年11月29日の表示方針](../spec/.archived/claude-code-task-terminal-view-2026-11-25.md)
 
 ## 作業依頼（会話からの直接依頼と Kanban の土台）
 
@@ -100,10 +84,10 @@ command 担当の SystemContext は、登録 profile・SKILL・共通の操作�
 | 層 | 置き場所 | 役割 |
 | --- | --- | --- |
 | domain | `api/domains/terminals/` | `Bun.spawn` の `terminal`（PTY、POSIXのみ）でセッションを保持（生きているプロセスの上限4）。出力の直近 512 KiB を保持し、開き直した画面へ先に流す。セッションは保存せず（サーバー停止で全て終了）、作業依頼だけを SQLite に保存する（`repository/`＝migration `terminals/0001-requests`、`service/ledger.ts`＝状態遷移と購読者、`service/dispatcher.ts`＝送信器、`service/sessions.ts`＝PTY、`service/hook-events.ts`＝フック） |
-| HTTP | `GET/POST /api/terminals`、`POST …/:id/input`・`/resize`・`/restart`、`GET …/:id/output`（SSE: `output` は base64 の PTY 出力、`exit` は実行終了） | 他の API と同じ Bearer token・同一 origin・loopback を通る |
+| HTTP | `GET/POST /api/terminals`、`POST …/:id/input`・`/resize`・`/restart`、`GET …/:id/output`（SSE） | 一覧は PTY セッションを返す。出力の `output` は base64、`exit` は実行終了。出力 API は専任担当の作業IDでも記録を取得できる。Bearer token・同一 origin・loopback を通る |
 | bundle | `api/domains/capabilities/bundles/terminals-screen.bundle.json` | 単独公開 artifact `artifact:terminals.workspace@2`（launcher「Claude Code」）。source `terminals` → `adapter:terminals@1` の `query:terminals.sessions@1`。起動・再起動は `local` action |
-| backend adapter | `api/application/work/terminals-adapter.ts` | セッション一覧の source と可用性、会話からの `claude-code.request`（write、`enqueueInTransaction`、requestId で replay） |
-| OpenUI | `packages/artifact-ui/src/terminal-components.tsx`（view `terminal-workspace`） | source の一覧を DesignSystem の `TerminalWorkspace` へ渡す。Kanban のセッション（`owner` が `kanban:`）のペインには持ち主（タスク名）を小さな見出しで出す（直接のセッションは現行の枠なし表示）。セッションが無ければ開いた時に一つ起動する。出力・入力は `ArtifactRuntime.openTerminal` 経由。領域いっぱいの高さは `web/src/app.css` の `.artifact-panel-body:has(.terminal-workspace)` が渡す |
+| backend adapter | `api/application/work/terminals-adapter.ts` | 表示する対話用端末1件の source と可用性、会話からの `claude-code.request`（write、`enqueueInTransaction`、requestId で replay） |
+| OpenUI | `packages/artifact-ui/src/terminal-components.tsx`（view `terminal-workspace`） | source の端末を DesignSystem の `TerminalWorkspace` へ渡す。対話用端末が無ければ開いた時に一つ起動する。出力・入力は `ArtifactRuntime.openTerminal` 経由。領域いっぱいの高さは `web/src/app.css` の `.artifact-panel-body:has(.terminal-workspace)` が渡す |
 | Web adapter | `web/src/domains/terminals/` | 一覧の取得、local action の API 呼出し、出力の購読（`exit` 無しで切れたら端末を初期化して再接続）、入力の順序保証（一度に一件、待つ間の入力をまとめる）、resize の間引き |
 
 PTY の入出力・会話本文・依頼本文はログに出さない。ログは `terminals.started` / `terminals.exited`（セッションIDと終了コードだけ）、`terminals.tracking_lost`・`terminals.finish_save_failed`・`terminals.dispatch_failed`（セッション ID・attemptId・理由だけ）。入力・resize の HTTP 完了ログは debug にする（キー入力ごとに info を出さない）。
