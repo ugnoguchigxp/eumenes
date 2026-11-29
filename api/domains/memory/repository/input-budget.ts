@@ -25,6 +25,16 @@ UPDATE memory_host_settings SET always_tokens = 100 WHERE always_tokens > 100;
 UPDATE memory_host_settings SET always_scope = 'responses';
 `;
 
+/**
+ * `## Memory` holds what the agent's stance toward the user rests on: the user's goals, interests and basic facts
+ * belong in the context (the user's decision, 2026-11-29; the same spec, section 15.7). The bound and the scope that
+ * 0018 lowered go back to what they were; a value the settings API saved since is kept.
+ */
+export const restoredInputBudgetMigration = `
+UPDATE memory_host_settings SET always_tokens = 2000 WHERE always_tokens = 100;
+UPDATE memory_host_settings SET always_scope = 'facts' WHERE always_scope = 'responses';
+`;
+
 export function readInputBudget(db: Database): MemoryInputBudget {
 	return db
 		.query(

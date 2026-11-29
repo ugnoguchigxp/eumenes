@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { estimateJsonTokens } from "../../infrastructure/context-budget";
 import {
 	REPLY_STATE_BUDGET,
 	quietRule,
@@ -20,32 +21,57 @@ const said = (
 	refs: string[] = [],
 ) => ({ id: `${who}-${text}`, who, text, at: 0, refs });
 
-test("a reply's state lists the newest notes, the ones nearest the user's words and the ones the agent spoke of, each summary cut to its head", () => {
-	const { newest, related, summaryChars } = REPLY_STATE_BUDGET.notes;
+/** A note as the reply's state shows it. */
+const shown = (notes: ReturnType<typeof replyNotes>) =>
+	notes.map((n) => ({
+		id: n.id,
+		title: n.title,
+		summary: n.summary,
+		madeMinutesAgo: 0,
+	}));
+
+test("a reply's state lists the newest notes, the ones nearest the user's words and the ones the agent spoke of, with whole summaries within the notes' tokens", () => {
+	const { newest, related, tokens, headChars } = REPLY_STATE_BUDGET.notes;
 	const notes = [
 		note(1, "鎌倉の紅葉の名所"),
 		note(2, "古い自発の話題"),
 		...Array.from({ length: 12 }, (_, i) => note(i + 3)),
 	];
-	const listed = replyNotes(notes, [
+	const talk = [
 		said("own", "調べておきました", ["note:n2"]),
 		said("user", "鎌倉の紅葉の名所はどこ"),
-	]);
+	];
+	const listed = replyNotes(notes, talk);
 	const ids = listed.map((n) => n.id);
 	// The newest by time, the one that shares the user's words, and the one the agent itself cited.
-	expect(ids.slice(0, newest)).toEqual(["n14", "n13", "n12", "n11"]);
+	expect(ids.slice(0, newest)).toEqual([
+		"n14",
+		"n13",
+		"n12",
+		"n11",
+		"n10",
+		"n9",
+	]);
 	expect(ids).toContain("n1");
 	expect(ids).toContain("n2");
 	expect(listed.length).toBeLessThanOrEqual(newest + related + 1);
-	for (const n of listed) {
-		expect(n.summary.length).toBeLessThanOrEqual(summaryChars);
-		expect(n.summary.endsWith("…")).toBe(true);
-	}
-	// A short summary is left as it is.
-	expect(
-		replyNotes([{ ...note(1), summary: "短い" }], [said("user", "x")])[0]!
-			.summary,
-	).toBe("短い");
+	// These summaries fit the notes' tokens: each is read whole.
+	for (const n of listed)
+		expect(n.summary).toBe(note(Number(n.id.slice(1)), n.title).summary);
+	expect(estimateJsonTokens(shown(listed))).toBeLessThanOrEqual(tokens);
+
+	// Long summaries: the note the agent spoke of stays whole, the one nearest the user's words keeps what the tokens
+	// leave, and the others keep their heads; the list stays within its tokens.
+	const long = notes.map((n) => ({ ...n, summary: n.summary.repeat(4) }));
+	const cut = replyNotes(long, talk);
+	const length = (id: string) => cut.find((n) => n.id === id)!.summary.length;
+	expect(length("n2")).toBe(long[1]!.summary.length);
+	expect(length("n1")).toBeGreaterThan(headChars);
+	expect(length("n1")).toBeLessThan(long[0]!.summary.length);
+	for (const n of cut.filter((n) => n.id !== "n1" && n.id !== "n2"))
+		expect(n.summary.length).toBeLessThanOrEqual(headChars);
+	expect(cut.map((n) => n.id)).toEqual(ids);
+	expect(estimateJsonTokens(shown(cut))).toBeLessThanOrEqual(tokens);
 });
 
 test("the state's data leaves out the time and the memory and keeps the newest of the research log", () => {

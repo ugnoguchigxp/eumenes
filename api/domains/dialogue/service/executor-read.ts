@@ -79,6 +79,8 @@ type Found = {
 	 * question about what came first or second is counted from the top).
 	 */
 	log?: true;
+	/** The read looked for a word: when nothing holds it, the result says the span can be read without one. */
+	worded?: true;
 	partial?: true;
 	partialMatch?: true;
 	sources?: ReadSources;
@@ -164,6 +166,9 @@ function resultText(tool: ReadTool, found: Found): string {
 	if (!found.lines.length)
 		return [
 			systemContext("dialogue.contexts.local.read-none", subject),
+			...(found.worded
+				? [systemContext("dialogue.contexts.local.read-log-no-word", {})]
+				: []),
 			...partial,
 		].join("\n");
 	const head = systemContext("dialogue.contexts.local.read-found", subject);
@@ -309,6 +314,7 @@ function historyFound(
 		return {
 			lines,
 			log: true,
+			...(args.query ? { worded: true as const } : {}),
 			more: Math.max(0, kept.length - shown.length),
 			...(partialMatch && lines.length ? { partialMatch: true as const } : {}),
 			...(messageIds.length ? { sources: { messageIds } } : {}),

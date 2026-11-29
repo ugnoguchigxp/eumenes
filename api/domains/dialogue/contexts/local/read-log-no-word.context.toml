@@ -1,0 +1,2 @@
+# Source: api/domains/dialogue/service/executor-read.ts
+text = '''query の語を含む発言がありませんでした。語を変えるか、query を外すとその範囲の発言を読めます。'''

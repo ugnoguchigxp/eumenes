@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:255c13cf2ab627c681e86220cdf5679483542d8103b51101dc493b2467f5bc2a",
+  "policyDigest": "sha256:fcdba080bca0ff8e70e51c42c49e239fbef302d67b83898ab05e8e1f95f1dd65",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -61,6 +61,7 @@
       "api/domains/dialogue/contexts/local/memory-request.context.toml",
       "api/domains/dialogue/contexts/local/read-found.context.toml",
       "api/domains/dialogue/contexts/local/read-log-before.context.toml",
+      "api/domains/dialogue/contexts/local/read-log-no-word.context.toml",
       "api/domains/dialogue/contexts/local/read-log-order.context.toml",
       "api/domains/dialogue/contexts/local/read-more.context.toml",
       "api/domains/dialogue/contexts/local/read-none.context.toml",
@@ -1986,6 +1987,39 @@
       "definitionHash": "sha256:895ce2a2aa37af0b3eebf8cea0771aae03751d4bea006df97a19209510c2c403",
       "releaseDigest": "sha256:0824d5b3f10aff28c187ff37f4cdc0d1f6df9e1657f953c6f7f308613d4fa143"
     },
+    "dialogue.contexts.local.read-log-no-word": {
+      "key": "dialogue.contexts.local.read-log-no-word",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "query の語を含む発言がありませんでした。語を変えるか、query を外すとその範囲の発言を読めます。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:2bf975b18d1e8ae47176cd42dc7032e1d07d7319ff292c1c5f00e5e6dd10c8e0"
+        }
+      },
+      "definitionHash": "sha256:14eec946487cbf49aa918eeaa92cbf90cfcba05fdcab83c01bf89bcbb3f0860b",
+      "releaseDigest": "sha256:a92f0adff8b32f1cdc74f773141f12d888a306965db71b0ed3d21c45c5e58aff"
+    },
     "dialogue.contexts.local.read-log-order": {
       "key": "dialogue.contexts.local.read-log-order",
       "owner": "unowned",
@@ -3705,5 +3739,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:1a231fbdb400788fb93caa521e3a9cc201dc2141b11932ce05f827ef720d30ee"
+  "catalogDigest": "sha256:a42912ac4b240a9385997595137373780f8b1b811fcd0c88971b64152212872c"
 }

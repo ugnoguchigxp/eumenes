@@ -321,6 +321,16 @@ test("the conversation log reads in the order it was said, and says how many ear
 	expect(lines[3]).toMatch(/利用者: 発言2です$/);
 	expect(lines.at(-1)).toMatch(/Eumenes: 返事7です。$/);
 	expect(lines).toHaveLength(15);
+	// A word no saved message holds: the result says the span can be read without it.
+	h.state.steps.push(
+		choice({ choice: "none" }),
+		{ calls: [{ name: "read_history", args: { query: "紫陽花" } }] },
+		{ text: "見つかりませんでした。" },
+	);
+	await h.say("花の話はしましたか");
+	expect(toolResult(h.state.calls.at(-1)!)).toBe(
+		"会話ログに当たる記録は見つかりませんでした。\nquery の語を含む発言がありませんでした。語を変えるか、query を外すとその範囲の発言を読めます。",
+	);
 });
 
 test("the conversation log is read from before the current words, the recent runs with how each was handled", async () => {
