@@ -25,7 +25,10 @@ const normalized = (text: string) =>
 function requestKey(args: MemoryArgs): string {
 	if (args.kind === "remember" && args.memory)
 		return `remember:${args.memory.kind}:${normalized(args.memory.semanticKey ?? "")}`;
-	if (args.kind === "goal") return `goal:${normalized(args.what)}`;
+	if (args.kind === "goal")
+		return args.goal
+			? `goal:${args.goal.action}:${args.goal.slot ?? ""}:${normalized(args.what)}`
+			: `goal:${normalized(args.what)}`;
 	return args.ref
 		? `${args.kind}:${args.ref}`
 		: `${args.kind}:${normalized(args.what)}`;
@@ -108,6 +111,9 @@ function goal(
 	requestId: string,
 ): ToolOutcome {
 	const { deps, input } = x;
+	// An operation on the registered goals is the agency host's (it takes the call before it comes here): a
+	// conversation that has no such host has no slots to change.
+	if (args.goal) return rejected("goal_unavailable");
 	if (!deps.steward) return rejected("steward_unavailable");
 	const accepted = deps.steward.requestInTransaction(tx, {
 		conversationId: input.conversationId,

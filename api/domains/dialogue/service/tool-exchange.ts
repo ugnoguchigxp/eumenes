@@ -5,7 +5,6 @@ import {
 	SHOW_NOTE,
 	START_PREPARATION,
 } from "eumenes-agency/agenda";
-import { goalReplyToolNames } from "eumenes-agency/agenda/runtime";
 import { TOOL_NAMES } from "./generation-tools";
 
 /**
@@ -18,7 +17,6 @@ const AGENDA_TOOLS = new Set<string>([
 	SHOW_NOTE,
 	SET_QUIET,
 ]);
-const GOAL_TOOLS = new Set<string>(goalReplyToolNames);
 const READ_TOOL_NAMES = new Set<string>([
 	"read_memory",
 	"read_history",
@@ -35,7 +33,6 @@ export const ASK_STEP = "ask";
 
 const CARRIED = new Set<string>([
 	...AGENDA_TOOLS,
-	...GOAL_TOOLS,
 	...READ_TOOL_NAMES,
 	...WORK_CONTROL_TOOLS,
 	TOOL_NAMES.search,
@@ -53,7 +50,6 @@ const RESULT_CHARS = {
 	readNote: 4000,
 	agendaOther: 800,
 	readTool: 2000,
-	goal: 1500,
 	searchDelegate: 1200,
 	workControl: 1000,
 	turnTotal: 6000,
@@ -285,13 +281,6 @@ function normalizeStepResult(
 					: JSON.stringify(rec);
 		return clipText(text, cap(RESULT_CHARS.readTool));
 	}
-	if (GOAL_TOOLS.has(step.name)) {
-		const parsed =
-			typeof step.result === "string" ? tryParseJson(step.result) : step.result;
-		if (parsed !== undefined)
-			return boundedJson(parsed, cap(RESULT_CHARS.goal));
-		return clipText(String(step.result ?? ""), cap(RESULT_CHARS.goal));
-	}
 	if (WORK_CONTROL_TOOLS.has(step.name)) {
 		const parsed =
 			typeof step.result === "string" ? tryParseJson(step.result) : step.result;
@@ -387,7 +376,6 @@ export function replayableCalls(
 	return utterance.toolCalls.filter(
 		(call) =>
 			REPLAYABLE.has(call.name) &&
-			(includeAgency ||
-				(!AGENDA_TOOLS.has(call.name) && !GOAL_TOOLS.has(call.name))),
+			(includeAgency || !AGENDA_TOOLS.has(call.name)),
 	);
 }

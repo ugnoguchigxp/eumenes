@@ -14,6 +14,7 @@ import { createGoalsService } from "../../domains/goals";
 import { MAX_ADOPTED_GOALS } from "../../domains/goals/contracts";
 import { PRINCIPAL, PROFILE_SCOPE } from "../../domains/memory/contracts";
 import { waitFor } from "../../infrastructure/wait-for";
+import { goalMemory } from "./goal-memory.fixture";
 import { agendaFixture, planNothing } from "./always-on.fixture";
 import {
 	agendaText,
@@ -130,15 +131,14 @@ test("a full steward ledger leaves all ten conversation slots available through 
 			const requestedSlot = i === 1 ? null : i;
 			const quote = `${requestedSlot === null ? "" : `${i}番に`}目標を登録してください。${target}`;
 			const [registration] = await say(quote, [
-				{
-					name: "register_goal",
-					args: {
-						slot: requestedSlot,
+				goalMemory(
+					{
+						action: "register",
+						...(requestedSlot === null ? {} : { slot: requestedSlot }),
 						desiredState: target,
-						priority: null,
-						quote,
 					},
-				},
+					quote,
+				),
 			]);
 			expect(JSON.parse(registration!)).toMatchObject({
 				status: "registered",
@@ -152,15 +152,10 @@ test("a full steward ledger leaves all ten conversation slots available through 
 		).toEqual(existing);
 		const overflow = "さらに目標を登録してください。";
 		const [refused] = await say(overflow, [
-			{
-				name: "register_goal",
-				args: {
-					slot: null,
-					desiredState: "11番目の目標です。",
-					priority: null,
-					quote: overflow,
-				},
-			},
+			goalMemory(
+				{ action: "register", desiredState: "11番目の目標です。" },
+				overflow,
+			),
 		]);
 		expect(JSON.parse(refused!)).toEqual({
 			status: "refused",
@@ -181,7 +176,7 @@ test("a full steward ledger leaves all ten conversation slots available through 
 		).toBe(body);
 		f.setBusy(true);
 		const [listed] = await say("3番に設計書はありますか？", [
-			{ name: "list_goals", args: {} },
+			goalMemory({ action: "list" }),
 		]);
 		expect(JSON.parse(listed!).slots[2]).toMatchObject({
 			designNoteId: design.id,
@@ -200,19 +195,10 @@ test("a full steward ledger leaves all ten conversation slots available through 
 		const permit =
 			"3番の表示された設計書で Claude Code モックの実行を許可します。";
 		await say(permit, [
-			{
-				name: "update_goal",
-				args: {
-					action: "authorize_mock",
-					slot: 3,
-					goalId: slot()!.goalId,
-					revision: 1,
-					design,
-					desiredState: null,
-					priority: null,
-					quote: permit,
-				},
-			},
+			goalMemory(
+				{ action: "authorize_mock", slot: 3, design: design.id },
+				permit,
+			),
 		]);
 		expect(work()).toHaveLength(0);
 		f.setBusy(false);
@@ -266,7 +252,7 @@ test("a full steward ledger leaves all ten conversation slots available through 
 		const [status, savedDesign] = await say(
 			"3番の進み具合と設計書の本文を確認したいです。",
 			[
-				{ name: "list_goals", args: {} },
+				goalMemory({ action: "list" }),
 				{ name: READ_NOTE, args: { id: design.id } },
 			],
 		);

@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+/**
+ * An operation on the registered goals (the agenda's ten slots), asked through the `memory` tool with `kind: goal`
+ * (spec/.todo/goal-memory-tool-integration-design-2026-11-29.md). The agent names a slot and, for a design it was
+ * shown, the design note: the host resolves the goal's id, its revision and the design's digest, so none of them is
+ * copied by the model. The agency's host applies it; a conversation without one refuses it.
+ */
+export const GOAL_ACTIONS = [
+	"list",
+	"register",
+	"revise",
+	"withdraw",
+	"release",
+	"authorize_mock",
+	"revoke_mock",
+	"authorize_work",
+	"revoke_work",
+] as const;
+
+/** The scope of real work the user allowed in the same words (the goal host's own contract checks it again). */
+const workPermission = z
+	.object({
+		quote: z.string().trim().min(1).max(500),
+		workspaceRef: z.string().min(1),
+		mode: z.enum(["read", "verify", "edit"]),
+		readablePaths: z.array(z.string().min(1)).min(1).max(32),
+		writablePaths: z.array(z.string().min(1)).max(32),
+		checkRefs: z.array(z.string().min(1)).max(12),
+	})
+	.strict();
+
+export const goalOperation = z
+	.object({
+		action: z.enum(GOAL_ACTIONS),
+		/** The slot (1 to 10). A registration without one takes the first free slot. */
+		slot: z.number().int().min(1).max(10).optional(),
+		/** What is to be reached and how it is known to be reached (`register`, `revise`). */
+		desiredState: z.string().trim().min(1).max(500).optional(),
+		priority: z.number().int().min(0).max(100).optional(),
+		/** The design note the user was shown (`goal-design-…`), for `authorize_mock`. */
+		design: z.string().trim().min(1).max(160).optional(),
+		workPermission: workPermission.optional(),
+		/** The permit a `revoke_work` names (from `list`). */
+		permit: z
+			.object({ id: z.string().min(1), revision: z.number().int().min(1) })
+			.strict()
+			.optional(),
+	})
+	.strict()
+	.superRefine((goal, ctx) => {
+		const missing = (key: string) =>
+			ctx.addIssue({ code: "custom", path: [key], message: "required" });
+		if (goal.action === "register" && !goal.desiredState)
+			missing("desiredState");
+		if (goal.action !== "list" && goal.action !== "register" && !goal.slot)
+			missing("slot");
+	});
+export type GoalOperation = z.infer<typeof goalOperation>;

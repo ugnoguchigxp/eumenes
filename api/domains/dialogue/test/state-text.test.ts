@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { PlanItem } from "../../continuity";
 import type { DialogueDeps } from "../service/context";
-import { PLAN_GOAL_TOKENS, planGoalFields } from "../service/state-plans";
+import {
+	GOAL_LINE_CHARS,
+	PLAN_TOKENS,
+	planGoalFields,
+} from "../service/state-plans";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
 import {
 	stateLinesInTransaction,
@@ -90,8 +94,9 @@ test("`## State` lists the plans soonest first with their date and the goals by 
 	expect(text.indexOf("予定:")).toBeLessThan(text.indexOf("目標:"));
 });
 
-test("the plans and goals fields share their token bound, and a full list of plans leaves the goals their first line", () => {
+test("the plans keep within their tokens, and every goal slot is shown with its words cut to their head", () => {
 	const deps = depsOf();
+	const long = "目標の内容を長めに書いたもの。".repeat(20);
 	Object.assign(deps, {
 		continuity: plansOf(
 			Array.from({ length: 40 }, (_, i) =>
@@ -101,23 +106,26 @@ test("the plans and goals fields share their token bound, and a full list of pla
 			),
 		),
 		agency: {
-			goalSlotsInTransaction: () => [
-				{ slot: 1, text: "目標の内容を少し長めに書いたもの", state: "進行中" },
-				{
-					slot: 2,
-					text: "二つ目の目標を少し長めに書いたもの",
+			goalSlotsInTransaction: () =>
+				Array.from({ length: 10 }, (_, i) => ({
+					slot: i + 1,
+					text: i === 0 ? "短い目標" : long,
 					state: "進行中",
-				},
-			],
+				})),
 		},
 	});
 	const text = lines(deps).join("\n");
-	const fields = text.slice(text.indexOf("予定:"));
-	expect(estimateTextTokens(fields)).toBeLessThanOrEqual(PLAN_GOAL_TOKENS);
-	expect(fields).toContain("- p1 ");
-	expect(fields).not.toContain("- p40 ");
-	// The plans did not take the whole bound: the goals' first line has its room.
-	expect(fields).toContain("目標:\n- 枠1 ");
+	const plans = text.slice(text.indexOf("予定:"), text.indexOf("目標:"));
+	expect(estimateTextTokens(plans.trimEnd())).toBeLessThanOrEqual(PLAN_TOKENS);
+	expect(plans).toContain("- p1 ");
+	expect(plans).not.toContain("- p40 ");
+	// A full list of plans takes nothing from the goals: all ten slots are there.
+	const goals = text.slice(text.indexOf("目標:")).split("\n").slice(1);
+	expect(goals).toHaveLength(10);
+	expect(goals[0]).toBe("- 枠1 短い目標（進行中）");
+	expect(goals[9]).toBe(
+		`- 枠10 ${long.slice(0, GOAL_LINE_CHARS - 1)}…（進行中）`,
+	);
 });
 
 test("when memory cannot say which topics are suppressed, the plans and goals are not shown", () => {

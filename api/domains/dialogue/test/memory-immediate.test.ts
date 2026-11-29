@@ -70,6 +70,27 @@ const memorySection = () =>
 		.at(-1)!
 		.messages.flatMap((m) => sectionLines(m.content, "Memory"));
 
+test("an operation on the registered goals is refused where no agency host takes it, and nothing reaches the steward", async () => {
+	await open();
+	h!.state.steps.push(
+		choice({ choice: "none" }),
+		memoryCall({
+			kind: "goal",
+			what: "登録目標",
+			quote: "目標に登録して",
+			goal: { action: "register", desiredState: "毎朝走る" },
+		}),
+		{ text: "いまは登録できません。" },
+	);
+	await h!.say("目標に登録して、毎朝走る");
+	expect(JSON.parse(toolResult(h!.state.calls.at(-1)!))).toEqual({
+		accepted: false,
+		status: "rejected",
+		reason: "goal_unavailable",
+	});
+	expect(h!.state.stewardRequests).toEqual([]);
+});
+
 test("a remembered fact is saved at once with its reference, and the next utterance reads it", async () => {
 	await open();
 	h!.state.steps.push(

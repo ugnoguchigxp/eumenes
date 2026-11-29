@@ -1,9 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { markInput, prependInput } from "../../infrastructure/model-input";
 import { runRespond, emotionName } from "eumenes-agency";
-import { goalReplyToolNames } from "eumenes-agency/agenda/runtime";
 import { readToolInputs } from "../../domains/capabilities";
-import { goalReplyInstructions, goalReplyTools } from "./always-on-goal-reply";
+import {
+	goalMemoryTools,
+	goalReplyInstructions,
+	isGoalMemoryCall,
+} from "./always-on-goal-reply";
 import { goalScope, goalSlots, type createGoalAgenda } from "./goal-agenda";
 import { z } from "zod";
 import {
@@ -61,7 +64,6 @@ const AGENDA_TOOL_NAMES: ReadonlySet<string> = new Set([
 	SHOW_NOTE,
 	SET_QUIET,
 	ASSIGNMENT,
-	...goalReplyToolNames,
 ]);
 /** Tool calls a reply may add for the agenda's own tools (the host's read tools keep theirs). */
 const AGENDA_TOOL_CALLS = 3;
@@ -481,7 +483,7 @@ async function executeAgendaReply(
 				: messages,
 			chat: steer ? steer.wrap(args.chat) : args.chat,
 			tools: goals
-				? goalReplyTools(
+				? goalMemoryTools(
 						tools,
 						goals,
 						() =>
@@ -740,8 +742,11 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 				ended: reply.ended,
 				...(c && run
 					? {
-							calls: reply.calls.filter((call) =>
-								AGENDA_TOOL_NAMES.has(call.name),
+							// A goal operation came through `memory` and was applied here: the conversation did not
+							// record that call itself.
+							calls: reply.calls.filter(
+								(call) =>
+									AGENDA_TOOL_NAMES.has(call.name) || isGoalMemoryCall(call),
 							),
 						}
 					: {}),

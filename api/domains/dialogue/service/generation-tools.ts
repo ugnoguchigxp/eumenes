@@ -4,6 +4,7 @@ import { readToolInputs, type ReadToolName } from "../../capabilities";
 import { stateKinds } from "../../memory/contracts";
 import { MEMORY_KINDS } from "./routed-choice";
 import { diagnosticRef } from "../contracts/diagnostics";
+import { goalOperation } from "../contracts/goal-operation";
 import {
 	ValidationFailure,
 	repairIssues,
@@ -67,11 +68,26 @@ export const memoryArgs = z.discriminatedUnion("operation", [
 			/** A part of the user's own words in this turn, copied as they are. */
 			quote: z.string().trim().min(1).max(500).optional(),
 			memory: memoryRecord.optional(),
+			/**
+			 * With `kind: goal`: an operation on the registered goals (the ten slots). A goal request without it tells
+			 * the steward of a goal the user spoke of.
+			 */
+			goal: goalOperation.optional(),
 		})
 		.strict()
 		.superRefine((args, ctx) => {
 			const missing = (path: string[]) =>
 				ctx.addIssue({ code: "custom", path, message: "required" });
+			if (args.goal) {
+				if (args.kind !== "goal")
+					ctx.addIssue({
+						code: "custom",
+						path: ["goal"],
+						message: "unexpected",
+					});
+				// Every change of a goal stands on the user's own words of this turn; reading the slots does not.
+				else if (args.goal.action !== "list" && !args.quote) missing(["quote"]);
+			}
 			if (args.kind !== "remember" && args.kind !== "correct") return;
 			if (!args.quote) missing(["quote"]);
 			if (!args.memory) return missing(["memory"]);

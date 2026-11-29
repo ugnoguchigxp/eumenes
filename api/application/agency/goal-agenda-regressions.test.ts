@@ -15,6 +15,7 @@ import { readProfile, request } from "eumenes-memory-host";
 import { createGoalsService } from "../../domains/goals";
 import { PRINCIPAL, PROFILE_SCOPE } from "../../domains/memory/contracts";
 import { waitFor } from "../../infrastructure/wait-for";
+import { goalMemory } from "./goal-memory.fixture";
 import { agendaClock } from "./always-on-scope";
 import { agendaFixture, planNothing } from "./always-on.fixture";
 import {
@@ -201,19 +202,10 @@ async function goalCase(
 				? "3番の Claude Code モックを許可します。"
 				: "3番の Claude Code モックの許可を取り消します。";
 		const [response] = await say(quote, [
-			{
-				name: "update_goal",
-				args: {
-					action,
-					slot: 3,
-					goalId: slot().goalId,
-					revision: slot().revision,
-					design,
-					desiredState: null,
-					priority: null,
-					quote,
-				},
-			},
+			goalMemory(
+				{ action, slot: 3, ...(design ? { design: design.id } : {}) },
+				quote,
+			),
 		]);
 		return JSON.parse(response!);
 	};
@@ -249,10 +241,7 @@ async function goalCase(
 			f.setBusy(true);
 			const quote = "3番に README の目標を登録してください。";
 			const [response] = await say(quote, [
-				{
-					name: "register_goal",
-					args: { slot: 3, desiredState, priority: null, quote },
-				},
+				goalMemory({ action: "register", slot: 3, desiredState }, quote),
 			]);
 			expect(JSON.parse(response!)).toMatchObject({
 				status: "registered",
@@ -542,13 +531,13 @@ test("a goal requested in a delivered steering message is registered in that rep
 							toolCalls: [
 								{
 									id: "register",
-									name: "register_goal",
-									arguments: JSON.stringify({
-										slot: 3,
-										quote,
-										desiredState,
-										priority: null,
-									}),
+									name: "memory",
+									arguments: JSON.stringify(
+										goalMemory(
+											{ action: "register", slot: 3, desiredState },
+											quote,
+										).args,
+									),
 								},
 							],
 						};

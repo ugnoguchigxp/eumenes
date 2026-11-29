@@ -1201,16 +1201,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "【登録目標】明示依頼の目標のみ register_goal で保存（単なる関心・一般依頼は登録しない）。保存完了は status: registered 後に伝える。状態・設計書は list_goals で枠・版を確認し、本文は read_note、表示は show_note を使う。モック実行許可の明示時は list_goals の枠・goalId・版と現行設計書 design で update_goal(authorize_mock) を使う（利用者が見た設計書が旧版なら現行版を提示して待つ）。quote は今回発話の原文引用とし、ツール確認済みの状態のみ伝える。通常作業は start_preparation・find_toolchain・delegate を使う。"
+                  "value": "【登録目標】明示して頼まれた目標だけを memory（kind: goal、goal.action: register）で保存する（単なる関心・一般依頼は登録しない）。完了は status: registered を確かめて伝える。状態・版・設計書は goal.action: list、設計書の本文は read_note、表示は show_note。モック実行の許可は authorize_mock に slot と、利用者が見た設計書のメモID（design）を渡す（design_not_current なら返された現行版を見せて待つ）。quote は今回発話の原文引用。ツールで確かめた状態だけを伝える。通常作業は start_preparation・find_toolchain・delegate。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:2cada4fdf0ceea40227c8c65c1fd7610bd01dfde34dd316ba3948c486c945f24"
+          "artifactHash": "sha256:f73fc2942606a144836aef5588e349103402cbd04362a0f8b3783fbdb7b85c44"
         }
       },
-      "definitionHash": "sha256:6dc96781c5a940eb071d49c0e9e50dc9466d688226ee149e1b64e1b67487d351",
-      "releaseDigest": "sha256:5bcdcd57bf4ee74e07623ad94a4ba4c4c5d62fc02cde4b4322b9b0c2670442d0"
+      "definitionHash": "sha256:d29280a5c94e38a08f1349119b534e73e339c4b7378dc664af49a02a4a0f8d08",
+      "releaseDigest": "sha256:13d6c2a0d1b8b8a749d7ee0fafc5440f89167e404afe1e4a2f46fadea8a25c5f"
     },
     "dialogue.contexts.agency.goal-work": {
       "key": "dialogue.contexts.agency.goal-work",
@@ -1234,16 +1234,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "【登録目標の実作業】通常の調査・改修・検証は登録後にホストの通常作業先で進む。利用者に作業先、ファイル範囲、通常の検査の指定や追加許可を求めない。旧形式の明示許可や取消を本人が指定した場合は、list_goals で目標の版と保存済みの参照を確認する。登録目標の進み具合・質問・完了は、状態の assignments に担当「登録目標」の項目として出る。その質問への本人の返答は assignment の answer、取下げは cancel、内容の変更は amend で渡す。完了は作業報告のメモで届く。"
+                  "value": "【登録目標の実作業】通常の調査・改修・検証は登録後にホストの通常作業先で進む。利用者に作業先、ファイル範囲、通常の検査の指定や追加許可を求めない。旧形式の明示許可や取消を本人が指定した場合は、memory の goal.action: list で目標の版と保存済みの参照を確認する。登録目標の進み具合・質問・完了は、状態の assignments に担当「登録目標」の項目として出る。その質問への本人の返答は assignment の answer、取下げは cancel、内容の変更は amend で渡す。完了は作業報告のメモで届く。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:ddcc1988d85ff9d3a153c1b395950629f356236ed330cf60027b0d8f7fb5cecf"
+          "artifactHash": "sha256:eab58c2e2852a9b84baf01a65e412dfbb22703b419a84be8c58b7827ef6d243d"
         }
       },
-      "definitionHash": "sha256:58a2fb4fd6479f99dca0ebb97958c1998e2f799a87315e9835958a8935a452fd",
-      "releaseDigest": "sha256:f6b3375a97146e678a718945a395b8c3c1ec150864b63e1f55501ff8f328f51e"
+      "definitionHash": "sha256:e52fdb2ee229aa00cfd86bc0b6e248192e65523b7a54c0221c58500bb9f4096b",
+      "releaseDigest": "sha256:29621c47bce74f3b1091d84a681792de3f3820cabb2aac2573a726b35b83069c"
     },
     "dialogue.contexts.agency.interests": {
       "key": "dialogue.contexts.agency.interests",
@@ -1882,16 +1882,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "記憶の変更を頼む。what に対象か内容。remember・correct は quote に今回の発言の原文の一部、memory に text（remember は kind・semanticKey も。sensitive は健康・宗教・信条・性的指向・政治的立場、subject は本人なら self）。correct・forget・suppress・withdraw は ref に m番号（無ければ what に書く）。結果が rejected なら reason を直して同じ返事の中で呼び直す。"
+                  "value": "記憶の変更を頼む。what に対象か内容。remember・correct は quote に今回の発言の原文の一部、memory に text（remember は kind・semanticKey も。sensitive は健康・宗教・信条・性的指向・政治的立場、subject は本人なら self）。correct・forget・suppress・withdraw は ref に m番号（無ければ what に書く）。kind: goal は本人が口にした目標を伝える。goal を付けると登録目標（10枠）の操作で、action と slot を書く（list 以外は quote が要る）。結果が rejected・refused なら reason を直して同じ返事の中で呼び直す。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:1835bc8eca227bc1f5dba4aed8c9fb174e9c0bf4243e3e35c4e021b4b52b303d"
+          "artifactHash": "sha256:6af143b2d75c8788b5c0b97e3d97af5683549f508666591502a4eed6d7be9860"
         }
       },
-      "definitionHash": "sha256:7b5cb15ef701379a1a8b7c4aced95a0f6746804ce3e4e7cfe0889a82a512e847",
-      "releaseDigest": "sha256:ac4d6f5ef6a7f0e877e79fd7cfc43f9582bb4dde8bf551f4b3b61bb680576654"
+      "definitionHash": "sha256:0f2f7934462533d15b8138d52a868bbf2c798b7df9f1b2e615c520e6efba6f13",
+      "releaseDigest": "sha256:cb247a29af6e67a6cb5fc083f551cdbc18e89f2850c6cb6d4967fde55d4fd635"
     },
     "dialogue.contexts.local.read-found": {
       "key": "dialogue.contexts.local.read-found",
@@ -3739,5 +3739,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:a42912ac4b240a9385997595137373780f8b1b811fcd0c88971b64152212872c"
+  "catalogDigest": "sha256:ff540ede072c5bdef26d7e5d36b9dfbd440291f14f87a4ec6b3d155fdbd0479a"
 }

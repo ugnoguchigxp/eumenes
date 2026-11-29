@@ -1,7 +1,7 @@
 # 目標の操作を `memory` に統合する設計
 
 - 日付: 2026-11-29
-- 状態: 未合意・未実装（設計案）
+- 状態: 合意（2026-11-29、利用者「メモリー関連の登録、更新は一元化してしまいましょう」）。実装済み・固定試験済み（§6）。実測は未実施
 - 利用者の方針（2026-11-29）: 「ゴール周りは独自ツールになってるのか。memory と統合したい。関心とかとおなじく goal 関係の更新をできる様にしたい」「メモリー由来から、目標だったり、私の関心事だったり、私の基本情報は ContextWindow に存在していい」「目標は10スロットまであって構わない」
 - 対象 domain: `dialogue`（`memory` の引数と実行）、`application`（agency の目標の口）、`capabilities`（`read_memory` の結果）。agency パッケージは変えない
 - 位置付け: [1回の入力を小さくする計画](conversation-input-size-budget-design-2026-11-28.md) §4 の「目標の 3 本」の行き先を、担当への退避からこの設計に置き換える。[目標の再設計](goal-idle-deliberation-redesign-2026-11-26.md)（登録・設計書・許可・進行）の筋書きは変えない
@@ -96,3 +96,40 @@
 | steward の本人の目標を返答の入力に載せるか | 載せない（今と同じ）。載せるなら `## State` の「目標:」に枠の後へ足す |
 | 状態の読取り | `read_memory` に含める（ツールを増やさない） |
 | 進める順 | 1 `memory` に目標の操作を足して 3 本を外す → 2 `read_memory` に枠の詳細 → 3 規則の短縮。それぞれ固定試験 |
+
+## 6 実施記録（2026-11-29）
+
+設計から変えた点。
+
+| 点 | 設計（§2） | 実装 | 理由 |
+| --- | --- | --- | --- |
+| 状態の読取り | `read_memory` の結果に含める | `memory` の `goal.action: list`（発言の引用は要らない） | 目標の操作を 1 か所に集める。`read_memory` は記憶の保存先だけを読み、目標の一覧は agency のホストが持つ |
+| 本人が口にした目標（steward への依頼） | 口をなくす | 残す。`goal` の操作が無い `kind: goal` は、今までどおり steward への依頼 | agency が無い会話の構成でも同じ依頼を使っている |
+| 入力の「目標:」 | 決めること（§5） | 10 枠すべてを載せる。予定の上限（150 token）とは別にし、目標の文は 1 枠 100 字まで（全文は `goal.action: list`） | 利用者「目標は10スロットまであって構わない」 |
+
+| 変えたもの | 内容 |
+| --- | --- |
+| `memory` の引数 | `goal`（`action`・`slot`・`desiredState`・`priority`・`design`・`workPermission`・`permit`）。`list` 以外は `quote` が要る（`dialogue/contracts/goal-operation.ts`） |
+| agency のホスト | 返答のツールに目標の 3 本を出さない。`memory` の目標の操作を受けて、パッケージの目標の口（`withGoalReplyTools`）に渡す。枠から目標の ID・版・設計書の digest を解く（`application/agency/always-on-goal-reply.ts`） |
+| 古い設計書への許可 | 渡された設計書のメモ ID が現行と違えば `design_not_current` と現行のメモ ID を返す。設計書がまだ無い目標は、設計書なしで許可する（今までと同じ） |
+| agency が無い会話 | `goal` の操作は `rejected: goal_unavailable` |
+| 会話が `memory` を出さない構成（steward なし） | agency のホストが目標のために `memory` を出す。目標以外の `memory` は `refused: memory_unavailable` |
+| 規則文 | `goal-reply`・`goal-work` を `memory` の形に。`memory` の説明に目標の操作を 1 文 |
+| 履歴の印 | 目標の操作は `[道具: memory]` として残る。3 本の名前の扱いは消した |
+
+固定入力量（JSON 形の推定 token）: 目標の 3 本 732 → 0、`memory` 456 → 883、目標の規則込みの system 2,201 → 2,200。Codex 経路の 1 行の形では、`memory` の引数は 194（うち目標の部分 98）。
+
+固定試験: `always-on-goal-reply.test.ts`（振り分け、設計書の版、枠の空き、不正な引数、`memory` を出さない構成）、`generation-tools.test.ts`（引数の検査）、`memory-immediate.test.ts`（agency が無いときの拒否）、`state-text.test.ts`（10 枠の表示）、既存の目標の試験（`goal-agenda`・`goal-agenda-regressions`・`always-on-state`）を `memory` の入口に替えて成功。`bun run verify -- --domain dialogue` は成功、`api/application/agency` の試験 279 件は成功。
+
+### 6.1 独立レビュー（2026-11-29、1 回）
+
+重大な不具合はなし。発言の引用の検査、版の検査、作業の許可の引数の受け渡しは、パッケージの口で今までどおり行われていることを確認した。
+
+| 指摘 | 対処 |
+| --- | --- |
+| 枠に設計書が無いとき、渡された設計書を無視して設計書なしで許可していた（作り直し中に、利用者が見ていない次の設計書への許可になりうる） | 設計書を渡されたのに枠に現行の設計書が無い・違うときは `design_not_current` で拒否する。試験を追加 |
+| `memory` の `operation` を見ずに目標の操作として扱い、知らない項目を黙って捨てていた | `operation: request` と `memory` の項目だけを受け、ほかは `invalid_goal_input`。試験を追加 |
+| 目標の文を 100 字で切るとき、絵文字の途中で切れうる | 文字単位で切る |
+
+残した点: 設計書の一致はメモ ID で見る。設計書は保存のたびに新しい ID になるが、同じ ID のまま本文を編集された場合は見分けない（§2.1 の「見せた版に結び付ける」は実装していない）。3 本のときも、許可の直前に `list_goals` で読んだ値を渡す手順だったので、この点は同じ。
+
