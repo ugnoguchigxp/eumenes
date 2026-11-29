@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:35b339abadc27a76a84db7c5f2be0e97fff6568a4b644d1e74424bf8b34466a0",
+  "policyDigest": "sha256:255c13cf2ab627c681e86220cdf5679483542d8103b51101dc493b2467f5bc2a",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -60,12 +60,13 @@
       "api/domains/dialogue/contexts/local/generated-image-observation.context.toml",
       "api/domains/dialogue/contexts/local/memory-request.context.toml",
       "api/domains/dialogue/contexts/local/read-found.context.toml",
+      "api/domains/dialogue/contexts/local/read-log-before.context.toml",
+      "api/domains/dialogue/contexts/local/read-log-order.context.toml",
       "api/domains/dialogue/contexts/local/read-more.context.toml",
       "api/domains/dialogue/contexts/local/read-none.context.toml",
       "api/domains/dialogue/contexts/local/read-partial.context.toml",
       "api/domains/dialogue/contexts/local/read-unavailable.context.toml",
       "api/domains/dialogue/contexts/local/router-announce.context.toml",
-      "api/domains/dialogue/contexts/local/router-conversation.context.toml",
       "api/domains/dialogue/contexts/local/talk-delegate.context.toml",
       "api/domains/dialogue/contexts/local/talk-discard-switch.context.toml",
       "api/domains/dialogue/contexts/local/talk-find-rule.context.toml",
@@ -1936,6 +1937,88 @@
       "definitionHash": "sha256:34b65c9868357564ffa771b3c49e09f674cb8fa1f2a7ef51793b78b367d64a95",
       "releaseDigest": "sha256:4146cb03e3660076486c38244bde59cef60e2de5e1fdf38c7c71c3fc1f7f75f5"
     },
+    "dialogue.contexts.local.read-log-before": {
+      "key": "dialogue.contexts.local.read-log-before",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {
+        "count": {
+          "required": true,
+          "type": "string",
+          "trust": "trusted",
+          "placement": "inline",
+          "encoding": "raw"
+        }
+      },
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "これより前に、ほかに"
+                },
+                {
+                  "type": "variable",
+                  "name": "count"
+                },
+                {
+                  "type": "literal",
+                  "value": "件あります（until を早めると読めます）。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:cde9403262bf98cf4b8c10543f5e5f934aabd08f8c848b95053ded0867ac5488"
+        }
+      },
+      "definitionHash": "sha256:895ce2a2aa37af0b3eebf8cea0771aae03751d4bea006df97a19209510c2c403",
+      "releaseDigest": "sha256:0824d5b3f10aff28c187ff37f4cdc0d1f6df9e1657f953c6f7f308613d4fa143"
+    },
+    "dialogue.contexts.local.read-log-order": {
+      "key": "dialogue.contexts.local.read-log-order",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "古い発言から順に並べています。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:151710bb57636e8b50a875cbfd9ffe61d60690c041494b7c5e3ca0e0a613a26f"
+        }
+      },
+      "definitionHash": "sha256:0cf98d1bc113d9fb1a9b9051396580cc119d26a59eee63ef02fb8d4023e79946",
+      "releaseDigest": "sha256:e91f0661f3257b868de99b8dd00c20a01940b534bd61ca9e33ab16ff7e023718"
+    },
     "dialogue.contexts.local.read-more": {
       "key": "dialogue.contexts.local.read-more",
       "owner": "unowned",
@@ -2157,39 +2240,6 @@
       "definitionHash": "sha256:e17abc790e8c744b1b76c14a8d19c05067bc365e29ef695c20090630ce3bb7c8",
       "releaseDigest": "sha256:ef46e2f34fff62042d9359650ec200ce72f499acfa6ae6c9cf08b383a12006c5"
     },
-    "dialogue.contexts.local.router-conversation": {
-      "key": "dialogue.contexts.local.router-conversation",
-      "owner": "unowned",
-      "contentKind": "text",
-      "messageRole": "system",
-      "sourceLocale": "ja-JP",
-      "requiredLocales": [
-        "ja-JP"
-      ],
-      "variables": {},
-      "locales": {
-        "ja-JP": {
-          "sections": [
-            {
-              "id": "context.text",
-              "kind": "instruction",
-              "severity": "must",
-              "optimizable": false,
-              "omitIfEmpty": false,
-              "segments": [
-                {
-                  "type": "literal",
-                  "value": "仕事を始めず、話し相手として返事をする（雑談、感想、気持ち、相づち、エージェントへの質問）"
-                }
-              ]
-            }
-          ],
-          "artifactHash": "sha256:594b9ced962b1cbf29f8d97843cddd1cc5dcbd28e7237aa2afdfcdd884ea2931"
-        }
-      },
-      "definitionHash": "sha256:a7309ecb3ebfa90f4ad81e713f468ef4744ddcac618ecfec52e858f9a85080ce",
-      "releaseDigest": "sha256:eee4eb082563ec15b7f351202734829c24e9e50db37cf729dfb466ca267a1d45"
-    },
     "dialogue.contexts.local.talk-delegate": {
       "key": "dialogue.contexts.local.talk-delegate",
       "owner": "unowned",
@@ -2212,16 +2262,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "State か検索候補の担当へ作業を頼む。request に合意済みの対象・作業・条件を書く。資料の範囲は担当の説明に従う。訂正は維持する条件と変更点を書く。不具合の初回分析には diagnosticRef（e<n>）を渡す。複数の診断から対象が絞れなければ発生箇所を示して確認する。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。"
+                  "value": "State か検索候補の担当へ頼む。request に対象・作業・合意条件を書く。資料の範囲は担当の説明を参照。訂正は維持条件と変更点。不具合の初回分析は diagnosticRef（e<n>）を渡し、対象が曖昧なら発生箇所を示して確認する。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:a2d359f0f3f9164f5ef27290b8f4ccceaf94a4c67bd4807b812a0a0a8ed1af8a"
+          "artifactHash": "sha256:fdbe9db0204193823cb6412062ef4416189cf89a97b10f1e0101b265b8ab69b3"
         }
       },
-      "definitionHash": "sha256:a189f9c05b7ac2435e74287671fe1d8d9c6a1da755241181528ae5e6c079cbca",
-      "releaseDigest": "sha256:25d4ee6a2f68a57a56d5447a793a1c85534f442a62ca1d791d97b5e1f4024fb5"
+      "definitionHash": "sha256:9b74a235288d4b665546b018c693170158c13cb54d1fffbdbea5618489a8524a",
+      "releaseDigest": "sha256:95bee943186b71b5f818c0d70a9b07749962edd2ff03a808ec212723156c937b"
     },
     "dialogue.contexts.local.talk-discard-switch": {
       "key": "dialogue.contexts.local.talk-discard-switch",
@@ -3655,5 +3705,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:4e6841d9eab9ec84434c122aa19deb37d61b9d01c612f0b7f7aae729ea97a7a7"
+  "catalogDigest": "sha256:1a231fbdb400788fb93caa521e3a9cc201dc2141b11932ce05f827ef720d30ee"
 }

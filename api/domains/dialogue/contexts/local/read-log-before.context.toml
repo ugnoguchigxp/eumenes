@@ -1,0 +1,8 @@
+# Source: api/domains/dialogue/service/executor-read.ts
+text = '''これより前に、ほかに[[count]]件あります（until を早めると読めます）。'''
+
+[variables.count]
+type = "string"
+trust = "trusted"
+placement = "inline"
+encoding = "raw"
