@@ -1,13 +1,14 @@
 import { relevantNotes } from "eumenes-agency/agenda";
 import type { NoteRef, Said } from "eumenes-agency/agenda";
+import { estimateJsonTokens } from "../../infrastructure/context-budget";
 import { systemContext } from "../../infrastructure/system-context";
 import budget from "./input-budget.json";
 
 /**
  * How much of the agent's state a reply reads (spec/.todo/conversation-input-size-budget-design-2026-11-28.md,
- * section 14.5). The package writes the state; what it is given and what is kept of it are the host's, bounded by
- * `input-budget.json`. A note's text is read with `read_note`, so the state carries the notes' titles and the head
- * of each summary only.
+ * sections 14.5 and 15.6). The package writes the state; what it is given and what is kept of it are the host's,
+ * bounded by `input-budget.json`. The notes are what the conversation is about, so their summaries are read whole
+ * up to the notes' tokens; past that a note keeps its title and the head of its summary, and `read_note` reads it.
  */
 export const REPLY_STATE_BUDGET = budget.replyState;
 
@@ -17,13 +18,14 @@ const clip = (text: string, max: number) =>
 /**
  * The notes a reply's state lists: the newest and the ones nearest the user's last words (the package's own choice,
  * with the host's counts), and every note the agent itself spoke of lately (one it cannot see is not one it made
- * up). Each summary is cut to its head.
+ * up). Summaries are kept whole while the list is within its tokens, first the ones the agent spoke of, then the
+ * ones nearest the user's words, then the newest; the one the tokens end in is cut there, the others to their heads.
  */
 export function replyNotes(
 	notes: readonly NoteRef[],
 	said: readonly Said[],
 ): NoteRef[] {
-	const { newest, related, summaryChars } = REPLY_STATE_BUDGET.notes;
+	const { newest, related, tokens, headChars } = REPLY_STATE_BUDGET.notes;
 	const lastUser =
 		[...said].reverse().find((s) => s.who === "user")?.text ?? "";
 	const cited = notes.filter((n) =>
@@ -31,9 +33,31 @@ export function replyNotes(
 			.slice(-12)
 			.some((s) => s.who === "own" && s.refs.includes(`note:${n.id}`)),
 	);
-	return [
-		...new Set([...relevantNotes(notes, lastUser, newest, related), ...cited]),
-	].map((n) => ({ ...n, summary: clip(n.summary, summaryChars) }));
+	const chosen = relevantNotes(notes, lastUser, newest, related);
+	const recent = Math.min(newest, notes.length);
+	const listed = [...new Set([...chosen, ...cited])];
+	const head = (n: NoteRef) => clip(n.summary, headChars);
+	const size = (n: NoteRef, summary: string) =>
+		estimateJsonTokens({
+			id: n.id,
+			title: n.title,
+			summary,
+			madeMinutesAgo: 0,
+		});
+	let room = tokens - listed.reduce((sum, n) => sum + size(n, head(n)), 0);
+	const kept = new Map<NoteRef, string>();
+	for (const n of new Set([
+		...cited,
+		...chosen.slice(recent),
+		...chosen.slice(0, recent),
+	])) {
+		if (room <= 0) break;
+		const more = size(n, n.summary) - size(n, head(n));
+		// The one the room ends in keeps as much as is left (a token is a character at most).
+		kept.set(n, more <= room ? n.summary : clip(n.summary, headChars + room));
+		room -= more;
+	}
+	return listed.map((n) => ({ ...n, summary: kept.get(n) ?? head(n) }));
 }
 
 /**

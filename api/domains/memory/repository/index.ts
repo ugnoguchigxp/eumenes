@@ -3,6 +3,7 @@ import type { Migration } from "../../../infrastructure/sqlite";
 import type { MemoryInputBudget } from "../contracts/recall";
 import {
 	inputBudgetMigration,
+	restoredInputBudgetMigration,
 	sizeFirstInputBudgetMigration,
 } from "./input-budget";
 import { itemMarksMigration } from "./marks";
@@ -333,5 +334,10 @@ export const migrations: readonly Migration[] = [
 		id: "memory/0018-size-first-input-budget",
 		after: ["memory/0017-input-budget"],
 		sql: sizeFirstInputBudgetMigration,
+	},
+	{
+		id: "memory/0019-restored-input-budget",
+		after: ["memory/0018-size-first-input-budget"],
+		sql: restoredInputBudgetMigration,
 	},
 ];

@@ -1,6 +1,6 @@
 {
 	"replyState": {
-		"notes": { "newest": 4, "related": 4, "summaryChars": 40 },
+		"notes": { "newest": 6, "related": 8, "tokens": 2000, "headChars": 40 },
 		"researchLog": { "count": 4 }
 	}
 }
