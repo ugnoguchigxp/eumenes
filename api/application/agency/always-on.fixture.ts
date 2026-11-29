@@ -119,6 +119,8 @@ export async function agendaFixture(
 						assign: (input) => host.dialoguePort.assign!(input),
 						servesRepliesInTransaction: (db, id) =>
 							host.dialoguePort.servesRepliesInTransaction!(db, id),
+						linkReplyResourcesInTransaction: (...args) =>
+							host.dialoguePort.linkReplyResourcesInTransaction?.(...args),
 					},
 				}
 			: {}),

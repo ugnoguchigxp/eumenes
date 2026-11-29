@@ -181,3 +181,26 @@ test("a spoken request switches to the specialist; its reply is spoken, and so i
 	expect(second.turn.status).not.toBe("failed");
 	expect(h.dialogue.answerText(second.run.id)).toBe(replies[requests.soften]!);
 }, 20000);
+
+test("speech delivery failure stays available on the completed run's diagnostic report", async () => {
+	const h = await harness({
+		voiceText: "配信の確認をお願いします。",
+		firstRound: () => ({ text: "音声の配信を確認します。" }),
+		speechFailure: true,
+	});
+	rigs.push(h);
+	const sessionId = crypto.randomUUID(),
+		id = crypto.randomUUID();
+	h.voice.start(sessionId, 1);
+	await h.voice.accept(sessionId, 1, 1, id, wav());
+	await waitFor(() => h.voice.get(id)?.status === "input_ready");
+	await h.voice.commit(id, h.voice.get(id)!.revision);
+	await waitFor(() => h.voice.get(id)?.status === "failed");
+	const runId = h.voice.get(id)!.runId!;
+	expect(h.dialogue.get(runId)?.status).toBe("completed");
+	const report = await h.request(`/api/runs/${runId}/error-report`);
+	expect(report.status).toBe(200);
+	const { text } = await report.json();
+	expect(text).toContain(`utteranceId ${id}`);
+	expect(text).toMatch(/- e\d+ 音声の配信 \/ fixture_tts_failed/u);
+});

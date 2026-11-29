@@ -5,10 +5,35 @@ import { runViewing } from "../repository";
 import { runViewingResource } from "../repository/resources";
 import type { DialogueDeps } from "./context";
 import { lineText } from "./input-text";
+import { replaceResourceUris } from "./resource-text";
 import { viewedSpecialistTarget } from "./specialist-context";
 
 /** The displayed text and the ledger reference the host actually placed on this line. */
 export type ResourceContextLine = { text: string; resource?: string };
+
+/** Historical replies can name the document; the host supplies an actionable link when it is shown again. */
+export function documentReferencesInText(
+	deps: Pick<DialogueDeps, "resources" | "resourceLedger">,
+	db: Database,
+	conversationId: string,
+	text: string,
+): string {
+	return replaceResourceUris(text, (uri) => {
+		if (!uri.startsWith("eumenes://markdown.document/")) return uri;
+		const row = deps.resourceLedger?.byUriInTransaction(
+			db,
+			conversationId,
+			uri,
+		);
+		const resolved =
+			row && !row.forgottenAt
+				? deps.resources?.registry.resolveInTransaction(db, uri)
+				: undefined;
+		return resolved?.ok
+			? `文書「${lineText(resolved.resource.label)}」`
+			: "文書の参照";
+	});
+}
 
 const phases = {
 	loading: "読込中",

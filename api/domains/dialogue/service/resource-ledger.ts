@@ -120,7 +120,9 @@ export function createResourceLedger(deps: Pick<DialogueDeps, "clock" | "id">) {
 			messageId: string,
 			workIds: readonly string[],
 		) {
-			const ids = resourcesOfWorks(db, conversationId, workIds);
+			const ids = resourcesOfWorks(db, conversationId, workIds).map(
+				(row) => row.id,
+			);
 			if (ids.length) port.linkMessageInTransaction(db, messageId, ids);
 		},
 		/** `GET /api/conversations/:id/resources`: the ledger as the Web shows it, and each message's chips. */

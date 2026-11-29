@@ -117,6 +117,10 @@ export function createGeneratedDocuments(
 			const row = generatedRow(db, id);
 			return !!row && visible(db, row);
 		},
+		allowsScratchReadInTransaction(db: Database, id: string) {
+			const row = generatedRow(db, id);
+			return !row || visible(db, row);
+		},
 		/** The frozen input retained by this owner, not a claim that external saving succeeded. */
 		listOriginalsInTransaction: listGeneratedOriginals,
 		ownsOriginalInTransaction(

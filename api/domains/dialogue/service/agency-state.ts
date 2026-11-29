@@ -36,6 +36,7 @@ import type { MemoryService } from "../../memory";
 import type { AgentRuntime } from "../../agent-runtime";
 import type { ToolchainRoutingPort } from "../contracts/toolchains";
 import { agencyObservations } from "../repository/agency-observations";
+import { resourcesOfWorks } from "../repository/resources";
 
 type AgencyStateDeps = AgencyActionDeps & {
 	agents?: AgentRuntime;
@@ -43,6 +44,18 @@ type AgencyStateDeps = AgencyActionDeps & {
 	now: () => number;
 	memory?: Pick<MemoryService, "referenceInputs">;
 };
+
+function findingWorks(
+	db: Database,
+	conversationId: string,
+	ticketIds: readonly string[],
+) {
+	return new Map(
+		agencyWorks(db, conversationId, true)
+			.filter((work) => ticketIds.includes(work.ticket_id) && work.execution_id)
+			.map((work) => [work.root_id, work.ticket_id]),
+	);
+}
 
 export function createAgencyStatePort(deps: AgencyStateDeps) {
 	const actions = createAgencyActions(deps);
@@ -182,20 +195,36 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 		saveInTransaction: saveAgency,
 		saveFeedInTransaction: saveAgencyFeed,
 		catalogInTransaction: catalog,
+		/** The resource labels of work reports the conversation can still open. */
+		workFindingsInTransaction(
+			db: Database,
+			conversationId: string,
+			ticketIds: readonly string[],
+		) {
+			const resources = deps.resources;
+			if (!resources || !ticketIds.length) return [];
+			const roots = findingWorks(db, conversationId, ticketIds);
+			return resourcesOfWorks(db, conversationId, [...roots.keys()]).flatMap(
+				(row) => {
+					const ticketId = row.workId && roots.get(row.workId);
+					if (!ticketId) return [];
+					const resolved = resources.resolveInTransaction(db, row.uri);
+					if (!resolved.ok || !resolved.resource.actions.includes("open"))
+						return [];
+					const { kind, label } = resolved.resource;
+					return [{ ticketId, kind, label }];
+				},
+			);
+		},
 		linkFindingsInTransaction(
 			db: Database,
 			conversationId: string,
 			messageId: string,
 			ticketIds: readonly string[],
 		) {
-			actions.link(
-				db,
-				conversationId,
-				messageId,
-				agencyWorks(db, conversationId, true)
-					.filter((w) => ticketIds.includes(w.ticket_id) && !!w.execution_id)
-					.map((w) => w.root_id),
-			);
+			actions.link(db, conversationId, messageId, [
+				...findingWorks(db, conversationId, ticketIds).keys(),
+			]);
 		},
 		startInTransaction(db: Database, input: AgencyStartInput) {
 			if (actions.available()) return actions.start(db, input);
