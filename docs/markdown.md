@@ -70,7 +70,7 @@ Eumenesの既存APIに加え、次を公開する。すべて通常の認証・O
 | GET `/api/markdown/management` | 現接続の管理操作の結果・未確定状態 |
 | POST `/api/markdown/management/{id}/check` | GETだけによる現在状態の照合 |
 
-Artifactは `artifact:markdown.workspace@4`、共同編集のbindingとtoolchainは `markdown.collaborate@6`。会話と調査メモから単発で文書を作る依頼は `markdown.compose@1` が担当する。
+Artifactは `artifact:markdown.workspace@6`、共同編集のbindingとtoolchainは `markdown.collaborate@7`。会話と調査メモから単発で文書を作る依頼は `toolchain:markdown.compose@3`（`binding:markdown.compose@2`）が担当する。
 
 ## 結果不明と競合
 
