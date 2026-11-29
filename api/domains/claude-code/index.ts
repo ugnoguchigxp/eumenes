@@ -10,7 +10,12 @@ import {
 	isSupervisedExecutionSource,
 	type OwnedSupervisedExecutionSource,
 } from "../tool-runtime";
-import { type Host, type Runner, type Work } from "./contracts";
+import {
+	type Host,
+	type Observation,
+	type Runner,
+	type Work,
+} from "./contracts";
 import { DECISION_JOB, registerDecisionJobs } from "./jobs";
 import { drive, recover, tryRecovery } from "./driver";
 import { createTaskPort } from "./task";
@@ -27,6 +32,7 @@ import {
 	supervisedView,
 	workWorkspace,
 } from "./lifecycle";
+import { createProgressCache, type ProgressCache } from "./progress";
 import { pending, read, save, terminal } from "./repository";
 import { createWatch } from "./watch";
 import {
@@ -98,21 +104,48 @@ const canSchedule = (work: Work) =>
 	work.supervision?.blocked !== "workspace_inputs_changed";
 const isNewProgress = (
 	work: Work,
+	observation: Observation | null,
 	at: number,
-): work is Work & { observation: NonNullable<Work["observation"]> } =>
+): observation is Observation =>
 	work.status === "waiting_child" &&
-	Boolean(work.observation?.evidence?.length) &&
-	work.observation!.seq > work.progressSeq &&
+	!!observation?.evidence?.length &&
+	observation.seq > work.progressSeq &&
 	at - work.progressAt >= 60_000 &&
 	work.progressCalls < 6 &&
 	work.maxCalls - work.calls > 4;
+
+function queueDecision(
+	db: Database,
+	queue: QueueService,
+	work: Work,
+	mode: Work["decisionMode"],
+) {
+	work.decisionMode = mode;
+	work.decisionId = queue.enqueueInTransaction(db, {
+		scope: "claude-code",
+		kind: DECISION_JOB,
+		dedupeKey: newId(),
+		subjectRef: work.id,
+		concurrencyKey: `claude-code:${work.id}`,
+		lane:
+			work.supervision ||
+			isGoalExecutionSource(work.source) ||
+			mode === "progress"
+				? "background"
+				: "interactive",
+		deadlineAtMs: work.deadline,
+		payload: { id: work.id },
+		maxAttempts: 1,
+	}).job.id;
+}
 
 function schedule(
 	db: Database,
 	host: Host,
 	work: Work,
 	now: () => number,
-	queueDecision: (db: Database, work: Work, mode: Work["decisionMode"]) => void,
+	progress: ProgressCache,
+	queue: QueueService,
 ) {
 	if (!canSchedule(work)) return;
 	if (work.pendingRunnerQuestion) {
@@ -121,16 +154,19 @@ function schedule(
 			releaseGoalQuestionSlot(db, host, work);
 		} else {
 			work.status = "deciding";
-			queueDecision(db, work, "question");
+			queueDecision(db, queue, work, "question");
 		}
 		save(db, work, now());
 		return;
 	}
 	if (work.executionId) {
-		if (!isNewProgress(work, now())) return;
-		work.progressSeq = work.observation.seq;
-		work.progressAt = now();
-		queueDecision(db, work, "progress");
+		const at = now();
+		const effective = progress.effective(work, at);
+		if (!isNewProgress(work, effective.observation, at)) return;
+		Object.assign(work, effective);
+		work.progressSeq = effective.observation.seq;
+		work.progressAt = at;
+		queueDecision(db, queue, work, "progress");
 	} else {
 		if (!work.holdsWorkspace) {
 			const workspace = workWorkspace(host, work);
@@ -170,7 +206,7 @@ function schedule(
 			finish(db, host, work, "partial", "判断回数の上限に達しました。");
 		else {
 			work.status = "deciding";
-			queueDecision(db, work, "work");
+			queueDecision(db, queue, work, "work");
 		}
 	}
 	save(db, work, now());
@@ -194,6 +230,7 @@ export function createClaudeCode({
 	let nextProbe = 0;
 	let nextRecoveryCheck = 0;
 	const abortJobs = new Set<string>();
+	const progress = createProgressCache();
 	const configured = () =>
 		!closed &&
 		!!host &&
@@ -252,6 +289,7 @@ export function createClaudeCode({
 	registerWorksDependencyJobs(queue, store, () => host, now, kick);
 	const { task, worksTask, goal, supervised } = createTaskPort({
 		capabilities,
+		progress,
 		getHost: () => host,
 		available,
 		supervisedAvailable,
@@ -259,26 +297,6 @@ export function createClaudeCode({
 		cancel,
 		queueDependency: (db, work) => enqueueWorksDependency(queue, db, work),
 	});
-
-	function queueDecision(db: Database, work: Work, mode: Work["decisionMode"]) {
-		work.decisionMode = mode;
-		work.decisionId = queue.enqueueInTransaction(db, {
-			scope: "claude-code",
-			kind: DECISION_JOB,
-			dedupeKey: newId(),
-			subjectRef: work.id,
-			concurrencyKey: `claude-code:${work.id}`,
-			lane:
-				work.supervision ||
-				isGoalExecutionSource(work.source) ||
-				mode === "progress"
-					? "background"
-					: "interactive",
-			deadlineAtMs: work.deadline,
-			payload: { id: work.id },
-			maxAttempts: 1,
-		}).job.id;
-	}
 
 	async function maintain() {
 		const currentHost = host;
@@ -298,11 +316,12 @@ export function createClaudeCode({
 		if (checkRecovery) nextRecoveryCheck = now() + 5_000;
 		const scan = store.readSnapshot((db) => {
 			const list = pending(db);
-			if (!list.length) return null;
 			const at = now();
+			progress.prune(list, at);
+			if (!list.length) return null;
 			return {
 				needsWrite: list.some((w) =>
-					needsMaintainWrite(db, currentHost, w, at),
+					needsMaintainWrite(db, currentHost, w, progress, at),
 				),
 				collected: collectPendingWork(list, checkRecovery),
 			};
@@ -314,7 +333,7 @@ export function createClaudeCode({
 					for (const work of list) {
 						enforceDeadlines(db, currentHost, work, now(), cancel);
 						deliverNotice(db, currentHost, work, now());
-						schedule(db, currentHost, work, now, queueDecision);
+						schedule(db, currentHost, work, now, progress, queue);
 					}
 					return collectPendingWork(list, checkRecovery);
 				})
@@ -331,6 +350,7 @@ export function createClaudeCode({
 				return drive(
 					{
 						store,
+						progress,
 						now,
 						cancel,
 						cancelDecision(db, jobId) {
@@ -469,6 +489,7 @@ export function createClaudeCode({
 			closed = true;
 			clearInterval(timer);
 			await maintenance;
+			progress.clear();
 		},
 	};
 }
@@ -521,6 +542,7 @@ function needsMaintainWrite(
 	db: Database,
 	currentHost: Host,
 	work: Work,
+	progress: ProgressCache,
 	at: number,
 ): boolean {
 	if (!terminal(work) && work.effect?.kind !== "stop") {
@@ -540,7 +562,8 @@ function needsMaintainWrite(
 	if (canSchedule(work)) {
 		if (work.pendingRunnerQuestion) return true;
 		if (work.executionId) {
-			if (isNewProgress(work, at)) return true;
+			if (isNewProgress(work, progress.effective(work, at).observation, at))
+				return true;
 		} else {
 			return true;
 		}

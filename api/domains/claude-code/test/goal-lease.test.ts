@@ -7,6 +7,7 @@ import type {
 } from "../../tool-runtime";
 import type { Host, Observation } from "../contracts";
 import { acceptObservation, applyDecision } from "../lifecycle";
+import { createProgressCache } from "../progress";
 import { migrations, read, save } from "../repository";
 import { createTaskPort } from "../task";
 
@@ -50,6 +51,7 @@ test("a goal child has one invocation, with one continuation after a parked ques
 		},
 	};
 	const ports = createTaskPort({
+		progress: createProgressCache(),
 		getHost: () => host,
 		available: () => true,
 		supervisedAvailable: () => true,
