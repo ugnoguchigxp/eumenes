@@ -184,6 +184,42 @@ function buildServerAgency(
 	return { agency, agendaGoalStore, registeredGoals, memoryHost };
 }
 
+function buildMemoryAndCuration(
+	config: Config,
+	core: Awaited<ReturnType<typeof buildCore>>,
+	continuity: ReturnType<typeof createContinuityService>,
+	embedder: Awaited<ReturnType<typeof buildCore>>["inference"]["embed"],
+) {
+	const { store, conversation, inference, queue, settings } = core;
+	const memoryJournalPath = resolve(config.memoryJournalPath);
+	const memory = createMemoryService(store, conversation, continuity, {
+		journalPath: memoryJournalPath,
+		embed: () => embedder,
+		// The saved model's window plan (the reference window while it is not known): background work sizes from it.
+		windowPlan: () =>
+			planWindow({
+				window: inference.savedLlmContextWindow?.() ?? REFERENCE_WINDOW_TOKENS,
+				fixed: NOMINAL_FIXED_TOKENS,
+			}),
+	});
+	// Forgetting revokes agent calls still running on what was forgotten (a no-op when replayed at startup).
+	memory.registerForgetPurge((db, purge) =>
+		inference.revokeAgentAttemptsInTransaction(db, purge),
+	);
+	const curation = assembleCuration(config, {
+		store,
+		memory,
+		conversation,
+		continuity,
+		queue,
+		inference,
+		dbPath: config.dbPath,
+		memoryJournalPath,
+		settings,
+	});
+	return { memory, ...curation };
+}
+
 /**
  * Constructs every service. Nothing is recovered, started or listening yet, and
  * the process environment is not read: all values come from `config`.
@@ -233,30 +269,8 @@ export async function buildServices(
 		commands: tasks.dots.commands,
 		events: tasks.dotsEvents,
 	});
-	const memoryJournalPath = resolve(config.memoryJournalPath);
-	const memory = createMemoryService(store, conversation, continuity, {
-		journalPath: memoryJournalPath,
-		embed: () => embedder,
-		// The saved model's window plan (the reference window while it is not known): background work sizes from it.
-		windowPlan: () =>
-			planWindow({
-				window: inference.savedLlmContextWindow?.() ?? REFERENCE_WINDOW_TOKENS,
-				fixed: NOMINAL_FIXED_TOKENS,
-			}),
-	});
-	// Forgetting revokes agent calls still running on what was forgotten (a no-op when replayed at startup).
-	memory.registerForgetPurge(inference.revokeAgentAttemptsInTransaction);
-	const { stewardAssembly, steward, goals, world } = assembleCuration(config, {
-		store,
-		memory,
-		conversation,
-		continuity,
-		queue,
-		inference,
-		dbPath,
-		memoryJournalPath,
-		settings,
-	});
+	const { memory, stewardAssembly, steward, goals, world } =
+		buildMemoryAndCuration(config, core, continuity, embedder);
 	let toolchainCapabilities: Capabilities | null = null;
 	const workspace = buildWorkspaceServices(config, {
 		core,

@@ -74,11 +74,32 @@ test("Claude Agent SDK connections must name their auth; other kinds must not", 
 function fakeEnv(agents: CloudAgents, credential: string | null = null) {
 	const usage: unknown[][] = [];
 	const env = {
-		store: {
-			write: async (fn: (db: unknown) => unknown) =>
-				fn({
-					query: () => ({ run: (...args: unknown[]) => usage.push(args) }),
-				}),
+		store: {},
+		ledger: {
+			updateAttemptUsage: (
+				attemptId: string,
+				u: {
+					inputTokens: number | null;
+					outputTokens: number | null;
+					cacheReadTokens: number | null;
+					cacheCreationTokens: number | null;
+					reasoningTokens: number | null;
+					costUsd: number | null;
+					billingPath: string | null;
+				},
+			) => {
+				usage.push([
+					u.inputTokens,
+					u.outputTokens,
+					u.cacheReadTokens,
+					u.cacheCreationTokens,
+					u.costUsd,
+					u.billingPath,
+					u.reasoningTokens,
+					null,
+					attemptId,
+				]);
+			},
 		},
 		settings: { credential: () => credential },
 		agents,

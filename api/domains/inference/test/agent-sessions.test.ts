@@ -193,18 +193,20 @@ test("a main call uses the ledger's one session id per connection, auth and mode
 	expect(seen[0]!.connectionId).toBe(h.connectionId);
 	expect(seen[1]!.session!.id).toBe(seen[0]!.session!.id);
 	expect(seen[0]!.session!.id).toMatch(/^[0-9a-f-]{36}$/);
-	const rows = h.store.read((db) => ({
-		sessions: db
-			.query(
-				"SELECT id,role,task_id,connection_id,auth,model,learned_context_window FROM inference_agent_sessions",
-			)
-			.all(),
-		attempts: db
-			.query(
-				"SELECT agent_session_id,refs,session_role FROM inference_attempts ORDER BY started,rowid",
-			)
-			.all(),
-	}));
+	const rows = {
+		sessions: h.store.read((db) =>
+			db
+				.query(
+					"SELECT id,role,task_id,connection_id,auth,model,learned_context_window FROM inference_agent_sessions",
+				)
+				.all(),
+		),
+		attempts: h.inference.inspectAttempts().map((a) => ({
+			agent_session_id: a.agentSessionId,
+			refs: a.refs ? JSON.stringify(a.refs) : null,
+			session_role: a.sessionRole,
+		})),
+	};
 	expect(rows.sessions).toEqual([
 		{
 			id: seen[0]!.session!.id,
@@ -369,16 +371,17 @@ test("forgetting what a running agent call stood on aborts it, and its attempt i
 	expect(await settled).not.toBe("resolved");
 	expect(aborted).toBe(true);
 	expect(
-		h.store.read((db) =>
-			db.query("SELECT status,reason,accepted FROM inference_attempts").all(),
-		),
+		h.inference
+			.inspectAttempts()
+			.map(({ status, reason, accepted }) => ({ status, reason, accepted })),
 	).toEqual([{ status: "revoked", reason: "memory_forgotten", accepted: 0 }]);
+	expect(h.inference.errors()).toMatchObject([
+		{ status: "revoked", reason: "memory_forgotten" },
+	]);
 	// Replaying the purge (startup) finds nothing left to revoke.
 	await forget(h, { messageIds: ["m1"], itemIds: ["i1"] });
 	expect(
-		h.store.read((db) =>
-			db.query("SELECT status FROM inference_attempts").all(),
-		),
+		h.inference.inspectAttempts().map(({ status }) => ({ status })),
 	).toEqual([{ status: "revoked" }]);
 });
 
@@ -471,14 +474,7 @@ test("a purge leaves the call of the run that made the forget, and revokes the o
 		}).catch(() => "ended"),
 	);
 	await waitFor(() => started === 2);
-	const subject = h.store.read(
-		(db) =>
-			(
-				db
-					.query("SELECT subject FROM inference_requests WHERE id=?")
-					.get(ids[0]!) as { subject: string }
-			).subject,
-	);
+	const subject = h.inference.inspectRequest(ids[0]!)!.subject;
 	await h.store.write((db) =>
 		h.inference.revokeAgentAttemptsInTransaction(db, {
 			messageIds: [],
@@ -488,13 +484,9 @@ test("a purge leaves the call of the run that made the forget, and revokes the o
 	);
 	await waitFor(() => aborted === 1);
 	expect(
-		h.store.read((db) =>
-			db
-				.query(
-					"SELECT r.id AS id, a.status AS status FROM inference_attempts a JOIN inference_requests r ON r.id=a.request_id ORDER BY a.status",
-				)
-				.all(),
-		),
+		h.inference
+			.inspectAttempts()
+			.map((a) => ({ id: a.requestId, status: a.status })),
 	).toEqual(
 		expect.arrayContaining([
 			{ id: ids[0]!, status: "running" },
@@ -533,11 +525,7 @@ test("a forget that revokes a retained call keeps the request, so the host's ret
 	await forget(h, { messageIds: [], itemIds: ["i1"] });
 	// The retry is told the answer's input is stale, the same as for a change the host made itself.
 	expect(await first).toBe("memory_stale");
-	expect(
-		h.store.read((db) =>
-			db.query("SELECT status FROM inference_requests WHERE id=?").get(id),
-		),
-	).toEqual({ status: "pending" });
+	expect(h.inference.inspectRequest(id)?.status).toBe("pending");
 	const fresh = await stream(h, id, new AbortController().signal, session);
 	expect(
 		await h.store.write((db) => h.inference.acceptInTransaction(db, fresh)),

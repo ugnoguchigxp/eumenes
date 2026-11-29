@@ -228,7 +228,7 @@ try {
 				continue;
 			}
 		}
-		const prior = new Set((await c.inferenceUsage()).map((u) => u.id)),
+		const prior = new Set(s.inference.usage().map((u) => u.id)),
 			start = performance.now();
 		let run = await c.submit({
 			requestId: crypto.randomUUID(),
@@ -349,7 +349,7 @@ try {
 		const answers = (await c.conversation(conv)).messages
 			.filter((m) => m.role === "assistant")
 			.map((m) => m.text);
-		const usage = (await c.inferenceUsage()).filter((u) => !prior.has(u.id));
+		const usage = s.inference.usage().filter((u) => !prior.has(u.id));
 		const active = timers.items.filter((t) => t.state === "active");
 		const a = active.find((t) => t.label === "受入A"),
 			b = active.find((t) => t.label === "受入B");

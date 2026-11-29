@@ -14,7 +14,7 @@ const day = z
 export const usageQuerySchema = z.strictObject({
 	start: day,
 	end: day,
-	service: z.enum(["all", "live", "codex"]).default("all"),
+	service: z.enum(["all", "live"]).default("live"),
 	model: z.string().max(200).default(""),
 	connectionId: z.string().max(200).default(""),
 	pageIndex: z.number().int().min(0).max(100000).default(0),
@@ -61,5 +61,8 @@ export type UsagePorts = {
 		seconds: number | null;
 	}>;
 	live(db: Database, start: number, end: number): LiveUsage[];
-	liveModels(db: Database): string[];
+	choices(db: Database): {
+		models: string[];
+		liveModels: string[];
+	};
 };

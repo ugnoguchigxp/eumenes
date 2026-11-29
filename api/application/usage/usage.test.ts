@@ -33,7 +33,7 @@ test("settings navigation and authenticated usage are available without a model 
 			),
 		).toMatchObject({
 			title: "利用状況",
-			artifactRevisionId: "artifact:usage.dashboard@2",
+			artifactRevisionId: "artifact:usage.dashboard@3",
 			launcher: { group: "管理と確認" },
 		});
 		const hubEntry = entries.find(
@@ -51,14 +51,14 @@ test("settings navigation and authenticated usage are available without a model 
 		);
 		const base =
 			"/api/toolchain-artifacts/" +
-			encodeURIComponent("artifact:usage.dashboard@2");
+			encodeURIComponent("artifact:usage.dashboard@3");
 		const response = await h.request(base + "/sources/usage");
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({
 			data: {
 				kind: "usage-dashboard",
 				total: 0,
-				summary: { seconds: null, estimate: null, inputTokens: null },
+				summary: { seconds: null, estimate: null },
 			},
 		});
 		const invalid = encodeURIComponent(
@@ -89,7 +89,7 @@ test("settings navigation and authenticated usage are available without a model 
 			eventCreatedAt: new Date().toISOString(),
 			eventExpiresAt: new Date(Date.now() + 60000).toISOString(),
 			artifactId: "usage-fixture",
-			artifactRevisionId: "artifact:usage.dashboard@2",
+			artifactRevisionId: "artifact:usage.dashboard@3",
 			scopeRef: registration.scopeRef,
 			source: "usage",
 			sourceRevision: 0,
@@ -141,7 +141,7 @@ test("registered artifact reads owner records across pages and stores reviewed r
 		const checked = capabilityBundleV1.parse(bundle);
 		expect(
 			checked.artifacts.find(
-				(a) => a.id === "usage.dashboard" && a.revision === 2,
+				(a) => a.id === "usage.dashboard" && a.revision === 3,
 			)!.launcher,
 		).toHaveProperty("group", "管理と確認");
 		await caps.seed();
@@ -170,8 +170,6 @@ test("registered artifact reads owner records across pages and stores reviewed r
 			total: number;
 			summary: {
 				seconds: number;
-				inputTokens: number | null;
-				cacheReadTokens: number | null;
 				estimate: string | null;
 			};
 			rows: unknown[];
@@ -180,8 +178,6 @@ test("registered artifact reads owner records across pages and stores reviewed r
 		expect(data.total).toBe(106);
 		expect(data.summary).toMatchObject({
 			seconds: 61,
-			inputTokens: null,
-			cacheReadTokens: null,
 			estimate: null,
 		});
 		expect(data.rows).toHaveLength(25);

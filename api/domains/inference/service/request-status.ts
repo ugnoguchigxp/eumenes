@@ -2,10 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Purpose } from "../../settings";
 import { insertInferenceError, type RequestRow } from "../repository";
 import type { Receipt } from "../contracts";
-import {
-	toInferenceError,
-	type InferenceMemoryLedger,
-} from "./memory-ledger";
+import { toInferenceError, type InferenceMemoryLedger } from "./memory-ledger";
 
 /** The moves of a pending request to a state other than a model answer's acceptance. */
 export function createRequestStatus(

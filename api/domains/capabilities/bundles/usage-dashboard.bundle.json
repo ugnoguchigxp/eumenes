@@ -120,6 +120,63 @@
 		},
 		{
 			"kind": "artifact",
+			"id": "usage.dashboard",
+			"revision": 3,
+			"title": "利用状況",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "usage-dashboard",
+						"source": "usage",
+						"title": "利用状況"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "usage",
+					"adapterRef": "adapter:usage@1",
+					"query": "query:usage.dashboard@1",
+					"target": "none",
+					"paramsSchemaRef": "schema:usage-query@2"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "query",
+					"eventAction": "usage-query",
+					"source": "usage",
+					"inputSchemaRef": "schema:usage-query-form@2",
+					"effect": "local"
+				},
+				{
+					"actionId": "refresh",
+					"eventAction": "usage-refresh",
+					"source": "usage",
+					"inputSchemaRef": "builtin:emptyInput",
+					"effect": "local"
+				},
+				{
+					"actionId": "save",
+					"eventAction": "usage-rate-save",
+					"source": "usage",
+					"inputSchemaRef": "schema:usage-rate@1",
+					"effect": "write",
+					"operationId": "usage.rate-save"
+				}
+			],
+			"launcher": {
+				"label": "利用状況",
+				"description": "Liveの利用時間・概算費用",
+				"order": 85,
+				"group": "管理と確認"
+			}
+		},
+		{
+			"kind": "artifact",
 			"id": "settings.hub",
 			"revision": 10,
 			"title": "設定",
@@ -302,6 +359,89 @@
 					"amount",
 					"effectiveFrom",
 					"source"
+				]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "usage-query",
+			"revision": 2,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"start": {
+						"type": "string"
+					},
+					"end": {
+						"type": "string"
+					},
+					"service": {
+						"type": "string",
+						"enum": ["all", "live"]
+					},
+					"model": {
+						"type": "string",
+						"maxLength": 200
+					},
+					"connectionId": {
+						"type": "string",
+						"maxLength": 200
+					},
+					"pageIndex": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 100000
+					}
+				},
+				"required": [
+					"start",
+					"end",
+					"service",
+					"model",
+					"connectionId",
+					"pageIndex"
+				]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "usage-query-form",
+			"revision": 2,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"start": {
+						"type": "string"
+					},
+					"end": {
+						"type": "string"
+					},
+					"service": {
+						"type": "string",
+						"enum": ["all", "live"]
+					},
+					"model": {
+						"type": "string",
+						"maxLength": 200
+					},
+					"connectionId": {
+						"type": "string",
+						"maxLength": 200
+					},
+					"pageIndex": {
+						"type": "string",
+						"maxLength": 6
+					}
+				},
+				"required": [
+					"start",
+					"end",
+					"service",
+					"model",
+					"connectionId",
+					"pageIndex"
 				]
 			}
 		}

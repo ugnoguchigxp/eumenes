@@ -79,8 +79,9 @@ test("onTransaction observes begin, commit, rollback, SAVEPOINT, RELEASE, ROLLBA
 	expect(
 		store.read((db) => ({
 			isWriter: store.isWriter!(db),
-			count: (db.query("SELECT COUNT(*) AS n FROM items").get() as { n: number })
-				.n,
+			count: (
+				db.query("SELECT COUNT(*) AS n FROM items").get() as { n: number }
+			).n,
 		})),
 	).toEqual({ isWriter: false, count: 1 });
 	unsubscribe();

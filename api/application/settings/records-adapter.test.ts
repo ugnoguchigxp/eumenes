@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { usagePageQuerySchema } from "../../domains/inference/contracts";
 import { createToolchainHistory } from "../../domains/toolchain-history";
 import { openStore, type SqliteStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
@@ -24,13 +23,7 @@ async function setup() {
 	dir = mkdtempSync(join(tmpdir(), "records-adapter-"));
 	store = openStore(join(dir, "db"), migrations);
 	const history = createToolchainHistory(store, () => 1_000_000);
-	const usageQueries: unknown[] = [];
 	const adapter = createRecordsAdapter({
-		usagePage: (query) => {
-			usageQueries.push(query);
-			return { ...query, total: 0, items: [] };
-		},
-		usage: () => [{ id: "attempt" }],
 		larm: () => ({ profile: "p" }),
 		diagnostics: () => ({ keyError: null, connections: [] }),
 		history: () => history,
@@ -43,7 +36,7 @@ async function setup() {
 				readHint: "本文を読む",
 			});
 	});
-	return { store, history, adapter, usageQueries };
+	return { store, history, adapter };
 }
 type Harness = Awaited<ReturnType<typeof setup>>;
 
@@ -93,7 +86,6 @@ test("describe offers the records queries, the page read and the two procedure w
 		"query:records.export@1",
 		"query:records.recipes@1",
 		"query:records.selections@1",
-		"query:records.usage@1",
 	]);
 	expect(
 		Object.fromEntries(
@@ -109,12 +101,7 @@ test("describe offers the records queries, the page read and the two procedure w
 
 test("sources give the first page of each table, the diagnostics and the export", async () => {
 	const h = await setup();
-	const defaults = usagePageQuerySchema.parse({});
-	expect(read(h, "query:records.usage@1")!.data).toEqual({
-		...defaults,
-		total: 0,
-		items: [],
-	});
+	expect(read(h, "query:records.usage@1")).toBeNull();
 	const recipes = read(h, "query:records.recipes@1")!.data as {
 		total: number;
 		items: Array<{ signature: string }>;
@@ -132,7 +119,6 @@ test("sources give the first page of each table, the diagnostics and the export"
 	expect(read(h, "query:records.export@1")!.data).toEqual({
 		diagnostics: { keyError: null, connections: [] },
 		larm: { profile: "p" },
-		usage: [{ id: "attempt" }],
 	});
 	expect(read(h, "query:records.nothing@1")).toBeNull();
 });
@@ -148,24 +134,10 @@ test("page sources return the page the parameters ask for, per table", async () 
 	})!.data as { total: number; items: Array<{ signature: string }> };
 	expect(recipes.total).toBe(1);
 	expect(recipes.items[0]!.signature).toBe("手順-2");
-	read(h, "query:records.usage@1", {
-		pageIndex: 2,
-		pageSize: 50,
-		sort: "model",
-		desc: true,
-		q: "",
-	});
-	expect(h.usageQueries.at(-1)).toEqual({
-		pageIndex: 2,
-		pageSize: 50,
-		sort: "model",
-		desc: true,
-		q: "",
-	});
 	// A sort of another table or a page size outside the allowed sizes is refused.
-	expect(() => read(h, "query:records.usage@1", { sort: "signature" })).toThrow(
-		"invalid_input",
-	);
+	expect(() =>
+		read(h, "query:records.selections@1", { sort: "signature" }),
+	).toThrow("invalid_input");
 	expect(() => read(h, "query:records.recipes@1", { pageSize: 7 })).toThrow(
 		"invalid_input",
 	);

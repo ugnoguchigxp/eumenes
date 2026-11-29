@@ -64,10 +64,6 @@ export function RatePanel({
 				LiveのUSD /
 				分を登録します。秒単位で換算し、適用開始以前の記録には使いません。単価履歴は追記して残します。
 			</p>
-			<p className="ds-usage-muted">
-				Codex
-				SDKはトークン量を集計します。契約残量・追加請求額・クレジットへの換算には対応していません。
-			</p>
 			<form
 				className="ds-usage-rate"
 				onSubmit={(e) => {

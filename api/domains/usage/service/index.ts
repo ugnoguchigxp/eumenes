@@ -24,14 +24,13 @@ export function createUsage(
 			raw ?? { start: today.slice(0, 8) + "01", end: today },
 		);
 		if (!parsed.success) throw new Error("invalid_usage_query");
-		const query = parsed.data;
+		const query = { ...parsed.data, service: "live" as const };
 		const { start, end } = usageRange(query);
 		const rates = ratesInTransaction(db);
-		const configuredModels = ports.liveModels(db);
+		const choices = ports.choices(db);
 		const ongoing = (ports.activeLive?.(db) ?? [])
 			.filter(
 				(r) =>
-					query.service !== "codex" &&
 					(!query.model || r.model === query.model) &&
 					(!query.connectionId || r.connectionId === query.connectionId),
 			)
@@ -40,8 +39,8 @@ export function createUsage(
 				outsidePeriod:
 					+new Date(r.startedAt) < start || +new Date(r.startedAt) >= end,
 			}));
-		const rows = ports
-			.live(db, start, end)
+		const live = ports.live(db, start, end);
+		const rows = live
 			.map((r) => {
 				const price = liveCost(
 					r.seconds,
@@ -53,24 +52,16 @@ export function createUsage(
 					id: r.id,
 					service: "live" as const,
 					model: r.model,
-					requestedModel: r.model,
 					connectionId: r.connectionId,
 					connectionName: r.connectionName,
 					started: r.startedAt,
 					ended: r.endedAt,
 					status: r.status,
-					role: null,
 					seconds: r.seconds,
-					inputTokens: null,
-					outputTokens: null,
-					cacheReadTokens: null,
-					cacheCreationTokens: null,
-					reasoningTokens: null,
 					confirmed: !!r.confirmed,
 					test: !!r.test,
 					estimate: price ? decimal(price.amount) : null,
 					rateId: price?.rateId ?? null,
-					reportedUsd: null,
 				};
 			})
 			.sort(
@@ -79,7 +70,6 @@ export function createUsage(
 			);
 		const filtered = rows.filter(
 			(r) =>
-				query.service !== "codex" &&
 				(!query.model || r.model === query.model) &&
 				(!query.connectionId || r.connectionId === query.connectionId),
 		);
@@ -91,24 +81,15 @@ export function createUsage(
 			return {
 				count: items.length,
 				liveCount: items.length,
-				// Keep the existing artifact response shape for clients with a saved dashboard view.
-				codexCount: 0,
 				seconds: sum(items.map((r) => r.seconds)),
-				inputTokens: null,
-				outputTokens: null,
-				cacheReadTokens: null,
-				cacheCreationTokens: null,
-				reasoningTokens: null,
 				estimate: amounts.length
 					? decimal(amounts.reduce((a, b) => a + b, 0n))
 					: null,
-				reportedUsd: null,
 				unconfirmed: items.filter((r) => !r.confirmed).length,
 				missing: items.filter((r) => r.seconds === null).length,
-				cacheMissing: 0,
 				unpriced: items.filter((r) => r.estimate === null).length,
 				active: items.filter((r) =>
-					["connecting", "active", "closing", "running"].includes(r.status),
+					["connecting", "active", "closing"].includes(r.status),
 				).length,
 			};
 		}
@@ -124,27 +105,22 @@ export function createUsage(
 		}
 		const groups = new Map<string, Row[]>();
 		for (const row of filtered) {
-			const key = JSON.stringify([
-				row.service,
-				row.model,
-				row.connectionId,
-				row.role,
-			]);
+			const key = JSON.stringify([row.service, row.model, row.connectionId]);
 			const group = groups.get(key) ?? [];
 			group.push(row);
 			groups.set(key, group);
 		}
-		const models = [
-			...new Set([
-				...configuredModels,
-				...rows.flatMap((r) => (r.model ? [r.model] : [])),
-			]),
-		].sort();
 		const total = filtered.length;
 		const pageIndex = Math.min(
 			query.pageIndex,
 			Math.max(0, Math.ceil(total / 25) - 1),
 		);
+		const liveModels = [
+			...new Set([
+				...choices.liveModels,
+				...live.flatMap((r) => (r.model ? [r.model] : [])),
+			]),
+		].sort();
 		return {
 			kind: "usage-dashboard" as const,
 			revision: rateRevision(db),
@@ -158,15 +134,19 @@ export function createUsage(
 				service: items[0]!.service,
 				model: items[0]!.model,
 				connectionName: items[0]!.connectionName,
-				role: items[0]!.role,
 				...aggregate(items),
 			})),
 			rows: filtered.slice(pageIndex * 25, (pageIndex + 1) * 25),
 			total,
 			pageSize: 25,
 			rates,
-			models,
-			liveModels: models,
+			models: [
+				...new Set([
+					...choices.models,
+					...rows.flatMap((r) => (r.model ? [r.model] : [])),
+				]),
+			].sort(),
+			liveModels,
 			connections: [
 				...new Map(
 					rows
@@ -180,7 +160,6 @@ export function createUsage(
 						]),
 				).values(),
 			],
-			currentCodexModel: "",
 		};
 	}
 	function saveRateInTransaction(
@@ -198,7 +177,7 @@ export function createUsage(
 		if (input.expectedRevision !== rateRevision(db))
 			throw new Error("usage_revision_conflict");
 		// Models come from saved settings or observed Live records; this is a contract check, not semantic classification.
-		if (!ports.liveModels(db).includes(input.model))
+		if (!ports.choices(db).liveModels.includes(input.model))
 			throw new Error("usage_model_unknown");
 		const effective = new Date(input.effectiveFrom).toISOString();
 		if (

@@ -128,11 +128,24 @@ function chatEnv(respond: (body: Record<string, unknown>) => Response) {
 	const recorded: unknown[][] = [];
 	const bodies: Record<string, unknown>[] = [];
 	const env = {
-		store: {
-			write: async (fn: (db: unknown) => unknown) =>
-				fn({
-					query: () => ({ run: (...args: unknown[]) => recorded.push(args) }),
-				}),
+		store: {},
+		ledger: {
+			updateAttemptUsage: (
+				_id: string,
+				u: {
+					inputTokens: number | null;
+					outputTokens: number | null;
+					cacheReadTokens: number | null;
+					cacheCreationTokens: number | null;
+				},
+			) => {
+				recorded.push([
+					u.inputTokens,
+					u.outputTokens,
+					u.cacheReadTokens,
+					u.cacheCreationTokens,
+				]);
+			},
 		},
 		settings: { credential: () => "fixture-key" },
 		fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
@@ -253,8 +266,15 @@ test("the total-input migration adds the cache counters for Claude Agent SDK att
 			insert.run("gone", "removed-connection", 7, 40, 9);
 			insert.run("unlinked", null, 7, 40, 9);
 		});
+		const throughLegacy = [
+			...settingsMigrations,
+			...migrations.slice(
+				0,
+				migrations.findIndex((m) => m.id === "inference/0015-errors-only"),
+			),
+		];
 		await store.close();
-		store = openStore(path, [...settingsMigrations, ...migrations]);
+		store = openStore(path, throughLegacy);
 		const rows = () =>
 			store.read((db) =>
 				db
@@ -273,8 +293,20 @@ test("the total-input migration adds the cache counters for Claude Agent SDK att
 		expect(rows()).toEqual(expected);
 		// Applied once: reopening does not add the counters again.
 		await store.close();
-		store = openStore(path, [...settingsMigrations, ...migrations]);
+		store = openStore(path, throughLegacy);
 		expect(rows()).toEqual(expected);
+		// Final upgrade through 0015 drops legacy tables cleanly.
+		await store.close();
+		store = openStore(path, [...settingsMigrations, ...migrations]);
+		expect(
+			store.read((db) =>
+				db
+					.query(
+						"SELECT name FROM sqlite_master WHERE type='table' AND name='inference_errors'",
+					)
+					.all(),
+			),
+		).toHaveLength(1);
 	} finally {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });

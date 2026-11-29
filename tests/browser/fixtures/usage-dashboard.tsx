@@ -13,9 +13,9 @@ import "@eumenes/design-system/styles";
 import "@eumenes/artifact-ui/styles";
 
 const artifact = bundle.artifacts.find(
-	(a) => a.id === "usage.dashboard" && a.revision === 2,
+	(a) => a.id === "usage.dashboard" && a.revision === 3,
 ) as ArtifactDefinitionV1;
-const revision = "artifact:usage.dashboard@2";
+const revision = "artifact:usage.dashboard@3";
 const hub = bundle.artifacts.find(
 	(a) => a.id === "settings.hub" && a.revision === 10,
 ) as ArtifactDefinitionV1;
@@ -44,19 +44,11 @@ const localDay = (n: number) =>
 const today = localDay(Date.now());
 const summary = {
 	count: 108,
-	liveCount: 2,
-	codexCount: 106,
+	liveCount: 108,
 	seconds: 2538,
-	inputTokens: 120000,
-	outputTokens: 8400,
-	cacheReadTokens: 72000,
-	cacheCreationTokens: 0,
-	reasoningTokens: 1200,
 	estimate: "1.269000000000",
-	reportedUsd: null,
 	unconfirmed: 1,
 	missing: 1,
-	cacheMissing: 1,
 	unpriced: 1,
 	active: 0,
 };
@@ -83,7 +75,7 @@ const client = {
 		const query = params ?? {
 			start: today.slice(0, 8) + "01",
 			end: today,
-			service: "all",
+			service: "live",
 			model: "",
 			connectionId: "",
 			pageIndex: 0,
@@ -95,8 +87,8 @@ const client = {
 			timezone: "Asia/Tokyo",
 			query,
 			summary:
-				query.model === "model-other"
-					? { ...summary, inputTokens: 999, outputTokens: 1, codexCount: 1 }
+				query.model === "voice-other"
+					? { ...summary, seconds: 120, liveCount: 1, count: 1 }
 					: summary,
 			daily: Array.from({ length: 7 }, (_, i) => ({
 				...summary,
@@ -108,48 +100,31 @@ const client = {
 				{
 					...summary,
 					service: "live",
-					model: "voice-fixture",
+					model: query.model || "voice-fixture",
 					connectionName: "Voice",
-					role: null,
-				},
-				{
-					...summary,
-					service: "codex",
-					model: query.model || "model-current",
-					connectionName: "SDK",
-					role: "subagent",
 				},
 			],
 			rows: Array.from({ length: 25 }, (_, i) => ({
 				id: String(i + query.pageIndex * 25),
-				service: "codex",
-				model: query.model || "model-current",
-				requestedModel: "model-current",
-				connectionName: "SDK",
-				connectionId: "sdk",
+				service: "live",
+				model: query.model || "voice-fixture",
+				connectionName: "Voice",
+				connectionId: "voice",
 				started: new Date().toISOString(),
 				ended: new Date().toISOString(),
-				status: "succeeded",
-				role: "subagent",
-				seconds: null,
-				inputTokens: 1000,
-				outputTokens: 100,
-				cacheReadTokens: 400,
-				cacheCreationTokens: 0,
-				reasoningTokens: 10,
+				status: "closed",
+				seconds: 60,
 				confirmed: true,
 				test: false,
-				estimate: null,
+				estimate: "0.030000000000",
 				rateId: null,
-				reportedUsd: null,
 			})),
 			total: 108,
 			pageSize: 25,
 			rates,
-			models: ["voice-fixture", "model-current", "model-other"],
-			liveModels: ["voice-fixture"],
-			currentCodexModel: "model-current",
-			connections: [{ id: "sdk", name: "SDK" }],
+			models: ["voice-fixture", "voice-other"],
+			liveModels: ["voice-fixture", "voice-other"],
+			connections: [{ id: "voice", name: "Voice" }],
 		};
 		document.documentElement.dataset.reads = String(sourceReads);
 		document.documentElement.dataset.queryModel = query.model;

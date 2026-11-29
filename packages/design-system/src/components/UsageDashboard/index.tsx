@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
-import { Activity, AudioLines, Coins, Database, RefreshCw } from "lucide-react";
+import { AudioLines, Coins, RefreshCw } from "lucide-react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../Tabs";
 import { UsageTables } from "./UsageTables";
 import { Chart } from "../Chart";
 import { RatePanel } from "./RatePanel";
-import { UsageSelect, token, duration, money, stamp } from "./controls";
+import { UsageSelect, duration, money, stamp } from "./controls";
 import type { UsageDashboardProps, UsageQuery } from "./types";
 import "./style.css";
 export type * from "./types";
@@ -23,7 +23,7 @@ export function UsageDashboard({
 	onRateSave,
 }: UsageDashboardProps) {
 	const fieldId = useId();
-	const [tab, setTab] = useState("overview");
+	const [tab, setTab] = useState("live");
 	const [metric, setMetric] = useState("seconds");
 	const q = data.query,
 		s = data.summary;
@@ -40,27 +40,21 @@ export function UsageDashboard({
 	function switchTab(next: string) {
 		setTab(next);
 		if (next === "rates") return;
-		const service =
-			next === "live" ? "live" : next === "codex" ? "codex" : "all";
-		patch({ service, model: next === "codex" ? data.currentCodexModel : "" });
+		patch({ service: "live", model: "" });
 	}
 	const values = data.daily.map((d) =>
 		metric === "seconds"
 			? d.seconds
-			: metric === "tokens"
-				? d.inputTokens === null && d.outputTokens === null
-					? null
-					: (d.inputTokens ?? 0) + (d.outputTokens ?? 0)
-				: d.estimate === null
-					? null
-					: Number(d.estimate),
+			: d.estimate === null
+				? null
+				: Number(d.estimate),
 	);
 	return (
 		<section className="ds-usage" aria-label={title}>
 			<header className="ds-usage-header">
 				<div>
 					<h2>{title}</h2>
-					<p>Eumenes経由の利用 · 開始日で集計 · 日本時間</p>
+					<p>Eumenes経由のLive利用 · 開始日で集計 · 日本時間</p>
 				</div>
 				<Button variant="outline" size="sm" disabled={busy} onClick={onRefresh}>
 					<RefreshCw size={14} />
@@ -154,9 +148,7 @@ export function UsageDashboard({
 			<Tabs value={tab} onValueChange={switchTab}>
 				<TabsList aria-label="利用状況の種類" className="ds-usage-tabs">
 					{[
-						["overview", "概要"],
 						["live", "Live"],
-						["codex", "Codex SDK"],
 						["rates", "料金設定"],
 					].map(([value, label]) => (
 						<TabsTrigger key={value} value={value!} disabled={busy}>
@@ -164,100 +156,57 @@ export function UsageDashboard({
 						</TabsTrigger>
 					))}
 				</TabsList>
-				{["overview", "live", "codex"].map((view) => (
-					<TabsContent key={view} value={view}>
-						<div className="ds-usage-cards">
-							{view !== "codex" && (
-								<>
-									<article>
-										<AudioLines size={20} />
-										<h3>Live 接続時間</h3>
-										<strong>{duration(s.seconds)}</strong>
-										<small>API報告済み · {s.liveCount}件（試用も含む）</small>
-									</article>
-									<article>
-										<Coins size={20} />
-										<h3>Live 概算費用</h3>
-										<strong>{money(s.estimate)}</strong>
-										<small>
-											登録単価で換算 · 単価未設定・欠測 {s.unpriced}件
-										</small>
-									</article>
-								</>
-							)}
-							{view !== "live" && (
-								<>
-									<article>
-										<Activity size={20} />
-										<h3>Codex SDK</h3>
-										<strong>
-											{s.inputTokens === null && s.outputTokens === null
-												? "未取得"
-												: token((s.inputTokens ?? 0) + (s.outputTokens ?? 0)) +
-													" token"}
-										</strong>
-										<small>
-											入力 {token(s.inputTokens)} / 出力 {token(s.outputTokens)}{" "}
-											· {s.codexCount}回
-										</small>
-									</article>
-									<article>
-										<Database size={20} />
-										<h3>キャッシュ読取</h3>
-										<strong>
-											{token(s.cacheReadTokens)}
-											{s.cacheReadTokens === null ? "" : " token"}
-										</strong>
-										<small>
-											入力の内訳 · キャッシュ量未取得 {s.cacheMissing}件
-										</small>
-									</article>
-								</>
-							)}
+				<TabsContent value="live">
+					<div className="ds-usage-cards">
+						<article>
+							<AudioLines size={20} />
+							<h3>Live 接続時間</h3>
+							<strong>{duration(s.seconds)}</strong>
+							<small>API報告済み · {s.liveCount}件（試用も含む）</small>
+						</article>
+						<article>
+							<Coins size={20} />
+							<h3>Live 概算費用</h3>
+							<strong>{money(s.estimate)}</strong>
+							<small>登録単価で換算 · 単価未設定・欠測 {s.unpriced}件</small>
+						</article>
+					</div>
+					<div className="ds-usage-section">
+						<div className="ds-usage-section-heading">
+							<h3>日別の利用</h3>
+							<UsageSelect
+								label="指標"
+								value={metric}
+								options={[
+									{ value: "seconds", label: "Live 時間" },
+									{ value: "estimate", label: "Live 概算USD" },
+								]}
+								onChange={setMetric}
+							/>
 						</div>
-						<div className="ds-usage-section">
-							<div className="ds-usage-section-heading">
-								<h3>日別の利用</h3>
-								<UsageSelect
-									label="指標"
-									value={metric}
-									options={[
-										{ value: "seconds", label: "Live 時間" },
-										{ value: "tokens", label: "SDK token" },
-										{ value: "estimate", label: "Live 概算USD" },
-									]}
-									onChange={setMetric}
-								/>
-							</div>
-							{values.some((v) => v !== null) ? (
-								<Chart
-									kind="bar"
-									series={[
-										{
-											name:
-												metric === "seconds"
-													? "秒"
-													: metric === "tokens"
-														? "token"
-														: "概算USD",
-											points: data.daily.flatMap((d, i) =>
-												values[i] === null
-													? []
-													: [{ x: d.date.slice(5), y: values[i]! }],
-											),
-										},
-									]}
-									note="既知の利用量の小計。欠測を含む日は全量ではありません。"
-								/>
-							) : (
-								<p className="ds-usage-empty">
-									この期間の利用量はまだ記録されていません。
-								</p>
-							)}
-						</div>
-						<UsageTables data={data} busy={busy} onQuery={onQuery} />
-					</TabsContent>
-				))}
+						{values.some((v) => v !== null) ? (
+							<Chart
+								kind="bar"
+								series={[
+									{
+										name: metric === "seconds" ? "秒" : "概算USD",
+										points: data.daily.flatMap((d, i) =>
+											values[i] === null
+												? []
+												: [{ x: d.date.slice(5), y: values[i]! }],
+										),
+									},
+								]}
+								note="既知の利用量の小計。欠測を含む日は全量ではありません。"
+							/>
+						) : (
+							<p className="ds-usage-empty">
+								この期間の利用量はまだ記録されていません。
+							</p>
+						)}
+					</div>
+					<UsageTables data={data} busy={busy} onQuery={onQuery} />
+				</TabsContent>
 				<TabsContent value="rates">
 					<RatePanel data={data} busy={busy} onRateSave={onRateSave} />
 				</TabsContent>

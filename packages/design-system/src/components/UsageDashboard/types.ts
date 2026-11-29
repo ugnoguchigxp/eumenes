@@ -1,7 +1,7 @@
 export type UsageQuery = {
 	start: string;
 	end: string;
-	service: "all" | "live" | "codex";
+	service: "all" | "live";
 	model: string;
 	connectionId: string;
 	pageIndex: number;
@@ -9,43 +9,27 @@ export type UsageQuery = {
 export type UsageSummary = {
 	count: number;
 	liveCount: number;
-	codexCount: number;
 	seconds: number | null;
-	inputTokens: number | null;
-	outputTokens: number | null;
-	cacheReadTokens: number | null;
-	cacheCreationTokens: number | null;
-	reasoningTokens: number | null;
 	estimate: string | null;
-	reportedUsd: number | null;
 	unconfirmed: number;
 	missing: number;
-	cacheMissing: number;
 	unpriced: number;
 	active: number;
 };
 export type UsageRow = {
 	id: string;
-	service: "live" | "codex";
+	service: "live";
 	model: string | null;
-	requestedModel: string | null;
 	connectionName: string | null;
 	connectionId: string | null;
 	started: string;
 	ended: string | null;
 	status: string;
-	role: string | null;
 	seconds: number | null;
-	inputTokens: number | null;
-	outputTokens: number | null;
-	cacheReadTokens: number | null;
-	cacheCreationTokens: number | null;
-	reasoningTokens: number | null;
 	confirmed: boolean;
 	test: boolean;
 	estimate: string | null;
 	rateId: string | null;
-	reportedUsd: number | null;
 };
 export type UsageRate = {
 	id: string;
@@ -77,10 +61,9 @@ export type UsageDashboardData = {
 	daily: Array<UsageSummary & { date: string }>;
 	groups: Array<
 		UsageSummary & {
-			service: "live" | "codex";
+			service: "live";
 			model: string | null;
 			connectionName: string | null;
-			role: string | null;
 		}
 	>;
 	rows: UsageRow[];
@@ -88,7 +71,6 @@ export type UsageDashboardData = {
 	pageSize: number;
 	models: string[];
 	liveModels: string[];
-	currentCodexModel: string;
 	connections: Array<{ id: string; name: string }>;
 	rates: UsageRate[];
 };

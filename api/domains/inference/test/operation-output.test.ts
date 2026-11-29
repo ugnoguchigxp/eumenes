@@ -74,13 +74,13 @@ test("a structured decision shares the answer request, snapshot and authority an
 			Date.now() + 10000,
 		),
 	);
-	const before = h.store.read((db) =>
-		db
-			.query(
-				"SELECT mode,snapshot,deadline,parents FROM inference_requests WHERE id=?",
-			)
-			.get(id),
-	);
+	const beforeRow = h.inference.inspectRequest(id)!;
+	const before = {
+		mode: beforeRow.mode,
+		snapshot: beforeRow.snapshot,
+		deadline: beforeRow.deadline,
+		parents: beforeRow.parents,
+	};
 	const result = await h.inference.executeStream(
 		id,
 		messages,
@@ -97,15 +97,13 @@ test("a structured decision shares the answer request, snapshot and authority an
 		jsonSchema: decision.outputSchema,
 	});
 	expect(JSON.stringify(seenMessages)).toContain("OUTPUT_SCHEMA=");
-	expect(
-		h.store.read((db) =>
-			db
-				.query(
-					"SELECT mode,snapshot,deadline,parents FROM inference_requests WHERE id=?",
-				)
-				.get(id),
-		),
-	).toEqual(before);
+	const afterRow = h.inference.inspectRequest(id)!;
+	expect({
+		mode: afterRow.mode,
+		snapshot: afterRow.snapshot,
+		deadline: afterRow.deadline,
+		parents: afterRow.parents,
+	}).toEqual(before);
 	expect(result.requestId).toBe(id);
 	expect(result.delivery).toBeUndefined();
 	expect(judged).toBe(0);

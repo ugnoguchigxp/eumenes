@@ -281,7 +281,7 @@ try {
 			childStatus: child?.status,
 			packageRevisionId: child?.packageRevisionId,
 			childError: child?.errorCode,
-			...researchLiveMetrics(await client.inferenceUsage(), run.id, tasks),
+			...researchLiveMetrics([], run.id, tasks),
 			toolCalls: child?.toolCalls,
 			toolOutcomes: child?.toolOutcomes,
 			sourceCount: report?.sources.length,

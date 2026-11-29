@@ -172,7 +172,10 @@ export function applyRequestToCommitted(
 	next: StoredRequest,
 ) {
 	const prev = committed.requests.get(next.id);
-	if (prev && (prev.subject !== next.subject || prev.purpose !== next.purpose)) {
+	if (
+		prev &&
+		(prev.subject !== next.subject || prev.purpose !== next.purpose)
+	) {
 		const prevKey = subjectPurposeKey(prev.subject, prev.purpose);
 		if (committed.bySubjectPurpose.get(prevKey) === next.id)
 			committed.bySubjectPurpose.delete(prevKey);

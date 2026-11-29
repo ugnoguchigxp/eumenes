@@ -128,17 +128,28 @@ out({method:"turn/completed",params:{threadId:"t",turn:{id:turnId,status:"comple
 	}
 });
 
-test("usage writes drain even when the SDK turn fails after reporting cumulative usage", async () => {
-	const saved: unknown[][] = [];
+test("usage updates are recorded even when the SDK turn fails after reporting cumulative usage", async () => {
+	const saved: Array<{
+		inputTokens: number | null;
+		outputTokens: number | null;
+		cacheReadTokens: number | null;
+		cacheCreationTokens: number | null;
+	}> = [];
 	const env: CloudEnv = {
-		store: {
-			write: async (fn: (db: unknown) => unknown) => {
-				await Bun.sleep(5);
-				return fn({
-					query: () => ({ run: (...args: unknown[]) => saved.push(args) }),
-				});
+		store: {} as CloudEnv["store"],
+		ledger: {
+			updateAttemptUsage: (
+				_attemptId: string,
+				usage: {
+					inputTokens: number | null;
+					outputTokens: number | null;
+					cacheReadTokens: number | null;
+					cacheCreationTokens: number | null;
+				},
+			) => {
+				saved.push(usage);
 			},
-		} as unknown as CloudEnv["store"],
+		} as unknown as NonNullable<CloudEnv["ledger"]>,
 		settings: { credential: () => null },
 		agents: {
 			async run(call) {
@@ -184,7 +195,12 @@ test("usage writes drain even when the SDK turn fails after reporting cumulative
 		),
 	).rejects.toThrow("fixture_failed");
 	expect(saved).toHaveLength(1);
-	expect(saved[0]!.slice(0, 4)).toEqual([1000, 100, 400, 0]);
+	expect([
+		saved[0]!.inputTokens,
+		saved[0]!.outputTokens,
+		saved[0]!.cacheReadTokens,
+		saved[0]!.cacheCreationTokens,
+	]).toEqual([1000, 100, 400, 0]);
 });
 
 test("native Web search is isolated and requires a completed search in the current turn", async () => {

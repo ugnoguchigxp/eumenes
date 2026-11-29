@@ -25,7 +25,10 @@ export function createUsageReader(
 		/** Last accepted `{ source, model }` per purpose in this process. */
 		lastAccepted: () => ledger.lastAccepted(),
 		/** Persisted inference error records (`inference_errors`). */
-		errors: (limit = 100) =>
-			store.read((db) => listInferenceErrors(db, limit)),
+		errors: (limit = 100) => store.read((db) => listInferenceErrors(db, limit)),
+		/** Read-only in-memory request/attempt snapshots for domain tests and diagnostics. */
+		inspectRequest: (id: string) => ledger.inspectRequest(id),
+		inspectRequests: () => ledger.inspectRequests(),
+		inspectAttempts: (requestId?: string) => ledger.inspectAttempts(requestId),
 	};
 }

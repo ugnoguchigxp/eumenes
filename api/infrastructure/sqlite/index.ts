@@ -18,10 +18,7 @@ import { getLogger } from "../logger";
 import { backupBeforeMigration } from "./pre-migration-backup";
 import { copyMigratedTemplate, shouldUseTestTemplate } from "./test-template";
 import { measureStoreStep } from "./timing";
-import {
-	createTransactionWriter,
-	type TransactionObserver,
-} from "./tx-hooks";
+import { createTransactionWriter, type TransactionObserver } from "./tx-hooks";
 
 export type { TransactionObserver } from "./tx-hooks";
 

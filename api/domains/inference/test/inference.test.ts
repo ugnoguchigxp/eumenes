@@ -445,12 +445,7 @@ test("a speech chunk gets its own short deadline when the turn's deadline is nea
 		h.inference.captureInTransaction(db, "voice-1", "tts", Date.now() + 1000);
 		return h.inference.captureSpeechChunkInTransaction(db, "voice-1", 0);
 	});
-	const row = h.store.read(
-		(db) =>
-			db
-				.query("SELECT deadline FROM inference_requests WHERE id=?")
-				.get(chunkId) as { deadline: number },
-	);
+	const row = h.inference.inspectRequest(chunkId)!;
 	expect(row.deadline).toBeGreaterThanOrEqual(before + 60_000);
 });
 test("streaming checks authority once per commit generation, not once per delta", async () => {
@@ -495,8 +490,12 @@ test("a request revoked mid-stream stops delivering deltas at the next delta", a
 		.answerStream(messages, new AbortController().signal, (x) => parts.push(x))
 		.catch((error: Error) => error);
 	await waiting;
+	const pendingIds = h.inference
+		.inspectRequests()
+		.filter((r) => r.status === "pending")
+		.map((r) => r.id);
 	await h.store.write((db) => {
-		db.query("UPDATE inference_requests SET status='cancelled'").run();
+		h.inference.cancelRequestsInTransaction(db, pendingIds);
 	});
 	gate();
 	const result = await work;
@@ -508,17 +507,7 @@ test("a host-fixed answer accepts its pending llm request without an accepted at
 	const id = await h.store.write((db) =>
 		h.inference.captureInTransaction(db, "host-run", "llm", Date.now() + 10000),
 	);
-	const attempts = () =>
-		h.store.read(
-			(db) =>
-				(
-					db
-						.query(
-							"SELECT count(*) AS n FROM inference_attempts WHERE request_id=?",
-						)
-						.get(id) as { n: number }
-				).n,
-		);
+	const attempts = () => h.inference.inspectAttempts(id).length;
 	expect(h.store.read((db) => h.inference.validInTransaction(db, id))).toBe(
 		false,
 	);
@@ -597,14 +586,7 @@ test("a host-fixed answer follows earlier unadopted rounds, never an adopted ans
 		),
 	).toBe(true);
 	expect(
-		h.store.read(
-			(db) =>
-				db
-					.query(
-						"SELECT count(*) AS n FROM inference_attempts WHERE request_id=? AND accepted=1",
-					)
-					.get(open) as { n: number },
-		).n,
+		h.inference.inspectAttempts(open).filter((a) => a.accepted === 1).length,
 	).toBe(0);
 	const adopted = await h.store.write((db) =>
 		h.inference.captureInTransaction(

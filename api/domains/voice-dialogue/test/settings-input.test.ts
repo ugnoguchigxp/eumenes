@@ -7,14 +7,9 @@ import {
 } from "./settings-voice.fixture";
 const { setup } = createSettingsVoiceFixture();
 
-const controlRequests = (h: Awaited<ReturnType<typeof setup>>) =>
-	h.store.read((db) =>
-		db
-			.query(
-				"SELECT COUNT(*) AS n FROM inference_requests WHERE mode='control'",
-			)
-			.get(),
-	);
+const controlRequests = (h: Awaited<ReturnType<typeof setup>>) => ({
+	n: h.inference.inspectRequests().filter((r) => r.mode === "control").length,
+});
 
 test("cancelling during ASR rejects the late transcript before dialogue or speech", async () => {
 	let finish!: (value: string) => void;

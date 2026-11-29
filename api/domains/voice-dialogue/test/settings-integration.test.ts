@@ -108,15 +108,10 @@ test("autoSpeak false is captured at voice acceptance and ends successfully with
 	expect(h.calls).toHaveLength(2);
 	expect(h.voice.takeAudio(id)).toBeNull();
 	expect(h.dialogue.list("main")[0]?.status).toBe("completed");
-	expect(
-		h.store.read((db) =>
-			db
-				.query(
-					"SELECT status FROM inference_requests WHERE subject=? AND purpose='tts'",
-				)
-				.get(id),
-		),
-	).toEqual({ status: "skipped" });
+	const ttsId = h.store.read((db) => h.inference.requestFor(db, id, "tts"));
+	expect(ttsId ? h.inference.inspectRequest(ttsId)?.status : null).toBe(
+		"skipped",
+	);
 });
 test("cancellation during cloud ASR cannot create a dialogue run even with late HTTP completion", async () => {
 	let finish!: (r: Response) => void;

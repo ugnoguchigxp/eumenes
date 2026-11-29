@@ -56,11 +56,17 @@ test("control calls preserve exact context, stay local, skip emotion judgement, 
 	expect(
 		await h.store.write((db) => h.inference.acceptInTransaction(db, receipt)),
 	).toBe(false);
-	expect(
-		h.store.read((db) =>
-			db.query("SELECT status,mode FROM inference_requests WHERE id=?").get(id),
-		),
-	).toEqual({ status: "rejected", mode: "control" });
+	expect(h.inference.inspectRequest(id)).toMatchObject({
+		status: "rejected",
+		mode: "control",
+	});
+	expect(h.inference.errors()).toMatchObject([
+		{
+			requestId: id,
+			status: "rejected",
+			reason: "invalid_control_json",
+		},
+	]);
 });
 test("only a structured-output control request sends the output schema to LARM; others stay plain JSON-object", async () => {
 	const seen: Array<Record<string, unknown> | undefined> = [];
@@ -130,14 +136,10 @@ test("a background control keeps the conversation route only when asked, and a d
 				...(route ? { route } : {}),
 			}),
 		);
-	const routeOf = (id: string) =>
-		h.store.read((db) => {
-			const row = db
-				.query("SELECT snapshot FROM inference_requests WHERE id=?")
-				.get(id) as { snapshot: string };
-			const { llm } = JSON.parse(row.snapshot).routes;
-			return [llm.mode, llm.cloudAllowed];
-		});
+	const routeOf = (id: string) => {
+		const { llm } = h.inference.inspectRequest(id)!.snapshot.routes;
+		return [llm.mode, llm.cloudAllowed];
+	};
 	const larmOnly = await capture("a");
 	expect(routeOf(larmOnly)).toEqual(["larm-only", false]);
 	const conversation = await capture("b", "conversation");
@@ -159,14 +161,10 @@ test("a background control on a saved resource goes to that resource only, and f
 				route: { resourceId },
 			}),
 		);
-	const routeOf = (id: string) =>
-		h.store.read((db) => {
-			const row = db
-				.query("SELECT snapshot FROM inference_requests WHERE id=?")
-				.get(id) as { snapshot: string };
-			const { llm } = JSON.parse(row.snapshot).routes;
-			return [llm.mode, llm.fallbackId];
-		});
+	const routeOf = (id: string) => {
+		const { llm } = h.inference.inspectRequest(id)!.snapshot.routes;
+		return [llm.mode, llm.fallbackId];
+	};
 	const saved = h.settings.get();
 	const llm = saved.resources.find((r) => r.purpose === "llm")!;
 	const extra = crypto.randomUUID();
@@ -238,14 +236,10 @@ test("a dedicated resource that can not be used falls back to the conversation r
 		},
 		keys: [],
 	});
-	const routeOf = (id: string) =>
-		h.store.read((db) => {
-			const row = db
-				.query("SELECT snapshot FROM inference_requests WHERE id=?")
-				.get(id) as { snapshot: string };
-			const { llm } = JSON.parse(row.snapshot).routes;
-			return [llm.mode, llm.cloudAllowed, llm.fallbackId];
-		});
+	const routeOf = (id: string) => {
+		const { llm } = h.inference.inspectRequest(id)!.snapshot.routes;
+		return [llm.mode, llm.cloudAllowed, llm.fallbackId];
+	};
 	const background = (decisionId: string, resourceId: string) =>
 		h.store.write((db) =>
 			h.inference.captureBackgroundControlInTransaction!(db, {
@@ -332,14 +326,7 @@ test("a toolchain's own limits: the run's requests are moved later (never earlie
 	});
 	const now = Date.now();
 	const deadlineOf = (subject: string) =>
-		h.store.read(
-			(db) =>
-				(
-					db
-						.query("SELECT deadline FROM inference_requests WHERE subject=?")
-						.get(subject) as { deadline: number }
-				).deadline,
-		);
+		h.inference.inspectRequests().find((r) => r.subject === subject)!.deadline;
 	const id = await h.store.write((db) => {
 		h.inference.captureInTransaction(db, "root-slow", "llm", now + 10_000);
 		h.inference.extendDeadlineInTransaction(db, "root-slow", now + 900_000);

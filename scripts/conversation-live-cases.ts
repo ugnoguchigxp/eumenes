@@ -38,11 +38,7 @@ export async function conversationLiveCases(client: EumenesClient) {
 		const answer = (await client.conversation(conversationId)).messages.find(
 			(m) => m.id === run.answerMessageId,
 		)?.text;
-		const metrics = researchLiveMetrics(
-			await client.inferenceUsage(),
-			run.id,
-			tasks,
-		);
+		const metrics = researchLiveMetrics([], run.id, tasks);
 		return {
 			run,
 			tasks,
