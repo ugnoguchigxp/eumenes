@@ -107,12 +107,14 @@ agenda が動いている会話では、考えたこと（足した・落とし�
 | 要 | 5 分 | 残りが 2 分以上のときだけ2手目を始める（足りなければ `no_time`） |
 | 詳しく | 15 分 | 利用者が頼んだ調べもので、利用者の言葉が付いているときだけ。満たさなければ「要」 |
 
-- 利用者が頼んだ調べもの（`askedByUser`）は、票を作るときに host が根拠の発言（1,000 字まで）と会話の新しいメモ 5 件の題と要約を `references` として付ける。自発の調べものには付けない。
+- 利用者が頼んだ調べもの（`askedByUser`）は、票を作るときに host が本人の発言と会話の新しいメモ 5 件の題と要約を `references` として付ける。自発の調べものには付けない。
+  - 本人の発言は、前に調べものを頼んだ返事（`start_preparation` を呼んだもの）か、新しいメモのどちらか遅い方より後の発言すべてで、合わせて 1,000 字まで（溢れれば古い発言から外す）。依頼のあとに続けた答え（時点・範囲・詳しさ）も届く。
+- 時点や範囲の指定がなければ、担当が今日時点の最新として調べる。会話エージェントは聞き返さずに頼む（`eumenes-agency` 0.1.17 の返事の規則と `skill:web.note@5`）。
 - 頼まれた調べものの票は 20 分、自発のものは 10 分まで待つ（`eumenes-agency` 0.1.16 の `researchTtlMs`）。
 - 2手目の上限は、1手目の開始からの上限と run 自体の期限の 10 秒前の早い方。2手目が時間切れ・失敗のときは1手目のメモが結果になる。取消・停止は今までどおり run を終える。
 - 渡した利用者の言葉とメモは、run が終わると `web_note_runs.data_json` から消える。
 - 結果は `web_note_runs.data_json` の `depth`（`depth`・`outcome`・`reason`）と、ログ `web_note.deepen`（`kind`・`outcome`・`durationMs`・`totalMs`）で見る。推論の台帳には手ごとに1件（2手目は subject の末尾が `:deepen`）。
-- 時間・推論の段階は `api/domains/web-note/service/policy.json`、担当のカードは `toolchain:web.note@6`、手ごとの指示文は bundle の `skill:web.note@4`（見出し `【下調べ】`・`【深掘り】`・`【リサーチ】`）。
+- 時間・推論の段階は `api/domains/web-note/service/policy.json`、担当のカードは `toolchain:web.note@7`、手ごとの指示文は bundle の `skill:web.note@5`（見出し `【下調べ】`・`【深掘り】`・`【リサーチ】`）。
 
 ## 調べもののメモを見る
 

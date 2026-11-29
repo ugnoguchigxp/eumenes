@@ -108,7 +108,7 @@ export async function fixture(
 				},
 				request: text,
 				references: [],
-				toolchainRevisionId: "toolchain:web.note@6",
+				toolchainRevisionId: "toolchain:web.note@7",
 				bindingRevisionId: "binding:web.note@3",
 				...extra,
 			}),
@@ -118,7 +118,7 @@ export async function fixture(
 		instructions: store.read((db) => {
 			const set = capabilities.toolchainSetInTransaction(
 				db,
-				"toolchain:web.note@6",
+				"toolchain:web.note@7",
 			);
 			return [set.profile, ...set.skills].join("\n");
 		}),

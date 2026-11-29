@@ -89,6 +89,63 @@ test("a requested research is handed the user's words and the notes so far, and 
 	}
 }, 30000);
 
+test("the researcher is handed all the user said since research was last asked for, not only the last answer", async () => {
+	const prompts: string[] = [];
+	const f = await agendaFixture({
+		webNote: {
+			turn: async (call) => {
+				prompts.push(call.prompt);
+				return {
+					text: note(`保存方式${prompts.length}`),
+					searches: 1,
+					usage: null,
+				};
+			},
+		},
+	});
+	try {
+		await f.start();
+		await f.user("user-a", "ao", "保存方式を調べて");
+		await replyWith(f, [
+			{
+				name: "start_preparation",
+				arguments: { request: "保存方式", askedByUser: true },
+			},
+		]);
+		await waitFor(async () => {
+			await f.advance(1000);
+			return f.host.inspect("ao")!.snapshot.notes.length === 1;
+		});
+		await f.advance(1000);
+		await f.user("user-b", "ao", "もっと詳しく。特に書き込みの競合まで");
+		// The reply asks back instead of asking for the research.
+		await replyWith(f, [], { runId: "run-2", messageIds: ["user-b"] });
+		await f.advance(1000);
+		await f.user("user-c", "ao", "最新の情報でいいよ");
+		await replyWith(
+			f,
+			[
+				{
+					name: "start_preparation",
+					arguments: { request: "保存方式の競合", askedByUser: true },
+				},
+			],
+			{ runId: "run-3", messageIds: ["user-c"] },
+		);
+		await waitFor(async () => {
+			await f.advance(1000);
+			return f.host.inspect("ao")!.snapshot.notes.length === 2;
+		});
+		expect(prompts[1]).toContain(
+			"利用者の言葉:\nもっと詳しく。特に書き込みの競合まで\n最新の情報でいいよ\n\n",
+		);
+		// What came before the last research was asked for is not handed again.
+		expect(prompts[1]).not.toContain("保存方式を調べて");
+	} finally {
+		await f.close();
+	}
+}, 30000);
+
 test("the conversation agent's instructions and research tool say nothing of depth", async () => {
 	const f = await agendaFixture({});
 	try {
@@ -105,6 +162,10 @@ test("the conversation agent's instructions and research tool say nothing of dep
 			...seen[0]!.filter((m) => m.role === "system").map((m) => m.content),
 		].join("\n");
 		for (const word of DEPTH_WORDS) expect(text).not.toContain(word);
+		// How far and as of when are the researcher's: the agent asks for the research without asking back.
+		expect(text).toContain(
+			"調べ方や時点・範囲は担当が決めるので、聞き返さずに頼みます。",
+		);
 	} finally {
 		await f.close();
 	}

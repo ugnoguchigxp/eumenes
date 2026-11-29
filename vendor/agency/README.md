@@ -19,3 +19,5 @@ Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts
 0.1.15 は 0.1.14 の上に、通常の Claude Code 作業先を目標に結び付ける scope 版2を加える。従来のファイル指定は版1として読み、本人による取消と明示的な限定を継承する。差分は `workspace-goal-adoption-source.patch` に含まれる。
 
 0.1.16 は 0.1.15 の上に、利用者が頼んだ調べものを待つ上限を 20 分にする変更（`REQUESTED_RESEARCH_TTL_MS`・`researchTtlMs`。自発の調べものは `RESEARCH_TTL_MS` の 10 分のまま）と、`start_preparation` の `request` の説明と返事の規則（`agendaReplySystem`）から詳しさを外す変更（`spec/.todo/web-note-auto-depth-2026-11-28.md` §6・§7）を加えた。調べものの深さは調べもの担当が決め、会話エージェントは持たない。`research-depth-adoption-source.patch` は `baseCommit` からの全差分。直接の採用元は 0.1.15 の tgz。
+
+0.1.17 は 0.1.16（`eumenes_agency` の `944f29a` にコミット済み）の上に、返事の規則（`agendaReplySystem`）の調べものの一文を「調べ方や時点・範囲は担当が決めるので、聞き返さずに頼みます。」にする変更を加えた。live 確認で、会話エージェントが基準日を聞き返して調べものを頼まなかったため（`spec/.todo/web-note-auto-depth-2026-11-28.md` §12）。`research-conditions-adoption-source.patch` は `baseCommit`（`944f29a`）からの差分。

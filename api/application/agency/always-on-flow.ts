@@ -2,10 +2,15 @@ import type { Database } from "bun:sqlite";
 import { emotionName, type InputContext } from "eumenes-agency";
 import {
 	RESEARCH_RETRY_MS,
+	START_PREPARATION,
 	researchTtlMs,
 	type AgendaTicket,
 } from "eumenes-agency/agenda";
-import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
+import {
+	baseRef,
+	type AgendaNote,
+	type AgendaResearchTicket,
+} from "../../domains/dialogue";
 import type { ExecutionReference } from "../../domains/tool-runtime";
 import { sha256Hex } from "../../infrastructure/digest";
 import { currentInput, referencedInput } from "./input";
@@ -101,43 +106,86 @@ const briefed = (references: ExecutionReference[]) =>
 
 /**
  * What a research the user asked for is handed, read when its ticket is made and kept with it (the start must match
- * the saved ticket, as an assignment's references do): the user's words it rests on (whether a thorough look was asked for is the researcher's to read) and the titles and summaries
- * of the conversation's newest notes (not to look them up again). The agent's own research is handed neither.
+ * the saved ticket, as an assignment's references do): the user's words it rests on and the titles and summaries of the
+ * conversation's newest notes (not to look them up again). The agent's own research is handed neither.
+ *
+ * The words are all the user said since research was last asked for (the reply that last called start_preparation, or
+ * the newest note), up to the ticket's own: what to look into, how far and as of when may be spread over a request and
+ * the answers that followed it, and are the researcher's to read (spec web-note-auto-depth-2026-11-28 §12).
  */
 export function researchBriefing(
 	deps: Pick<AgencyHostDeps, "conversation" | "memory">,
 	db: Database,
-	c: Pick<AgendaScope, "id" | "notes">,
+	c: Pick<AgendaScope, "id" | "notes" | "agent">,
 	ticket: Pick<ResearchTicket, "refs">,
 ): ExecutionReference[] {
-	const words = ticket.refs
-		.map((ref) => {
-			const source = deps.conversation.sourceInTransaction(db, ref);
-			return source.state === "available" &&
-				source.message.role === "user" &&
-				source.message.conversationId === c.id &&
-				!deps.memory.isBlockedInTransaction?.(db, ref)
-				? { ref, source }
-				: null;
-		})
+	const userWords = (ref: string) => {
+		const source = deps.conversation.sourceInTransaction(db, ref);
+		return source.state === "available" &&
+			source.message.role === "user" &&
+			source.message.conversationId === c.id &&
+			!deps.memory.isBlockedInTransaction?.(db, ref)
+			? { ref, source }
+			: null;
+	};
+	const last = ticket.refs
+		.map(userWords)
 		.filter((w) => w !== null)
 		.at(-1);
-	const text = words
-		? [...words.source.message.text.trim()]
-				.slice(0, BRIEFED_WORDS_CHARS)
-				.join("")
-		: "";
+	const said = c.agent.view().said;
+	const lastAt = said.find((s) => baseRef(s.id) === last?.ref)?.at;
+	const asked = said
+		.filter(
+			(s) =>
+				s.who === "reply" &&
+				s.calls?.some((k) => k.name === START_PREPARATION) &&
+				(lastAt === undefined || s.at < lastAt),
+		)
+		.at(-1)?.at;
+	const since = Math.max(
+		asked ?? -Infinity,
+		...c.notes
+			.map((n) => n.at)
+			.filter((at) => lastAt === undefined || at <= lastAt),
+	);
+	const earlier =
+		last && lastAt !== undefined
+			? [
+					...new Set(
+						said
+							.filter((s) => s.who === "user" && s.at > since && s.at < lastAt)
+							.map((s) => baseRef(s.id))
+							.filter((ref) => ref !== last.ref),
+					),
+				]
+					.map(userWords)
+					.filter((w) => w !== null)
+			: [];
+	const words = last ? [...earlier, last] : [];
+	// Past the limit the oldest words give way first; one that does not fit keeps its start.
+	const kept: string[] = [];
+	let room = BRIEFED_WORDS_CHARS;
+	for (const w of [...words].reverse()) {
+		if (room <= 0) break;
+		const chars = [...w.source.message.text.trim()];
+		if (!chars.length) continue;
+		kept.unshift(chars.slice(0, room).join(""));
+		room -= chars.length + 1;
+	}
+	const text = kept.join("\n");
 	const notes = [...c.notes]
 		.sort((a, b) => b.at - a.at)
 		.slice(0, BRIEFED_NOTES);
 	return [
-		...(words && text
+		...(last && text
 			? [
 					{
-						ref: `message:${words.ref}`.slice(0, 160),
+						ref: `message:${last.ref}`.slice(0, 160),
 						owner: "conversation",
-						id: words.ref.slice(0, 160),
-						revision: words.source.revision.slice(0, 160),
+						id: last.ref.slice(0, 160),
+						revision: sha256Hex(
+							words.map((w) => `${w.ref}:${w.source.revision}`).join("\n"),
+						).slice(0, 160),
 						digest: sha256Hex(text),
 						label: "利用者の言葉",
 						kind: "message" as const,
