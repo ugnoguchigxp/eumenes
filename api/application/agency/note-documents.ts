@@ -105,6 +105,23 @@ export function createNoteDocuments(options: {
 			});
 			return id;
 		},
+		needsStartInTransaction(db, note) {
+			const id = documentId(note.conversationId, note.noteId);
+			if (forgotten.has(id)) return false;
+			const old = generated.currentInTransaction(db, id);
+			if (old) {
+				const usable =
+					old.state === "pending" ||
+					(old.state === "settled" &&
+						(old.archive.state === "saved" || old.local.state === "saved"));
+				if (usable || old.archive.state !== "unsaved") {
+					started.add(id);
+					return false;
+				}
+			}
+			if (note.documentId && !read(db, note.documentId)) return false;
+			return true;
+		},
 		readInTransaction: read,
 		listComposeSourcesInTransaction(db, conversationId, until, limit) {
 			return generated

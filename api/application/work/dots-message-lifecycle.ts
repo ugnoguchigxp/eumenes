@@ -2,7 +2,11 @@ import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { ContinuityService } from "../../domains/continuity";
 import type { ConversationService } from "../../domains/conversation";
-import { invalidateMessageSource, maintainMessages } from "../../domains/dots";
+import {
+	hasMessageMaintenanceWork,
+	invalidateMessageSource,
+	maintainMessages,
+} from "../../domains/dots";
 export function createMessageLifecycle(input: {
 	store: SqliteStore;
 	conversation: ConversationService;
@@ -27,9 +31,12 @@ export function createMessageLifecycle(input: {
 		invalidateMessageInTransaction(db: Database, id: string) {
 			retract(db, invalidateMessageSource(db, id, now()), id);
 		},
-		maintenance: () =>
-			store.write((db) => {
+		maintenance: () => {
+			if (!store.read((db) => hasMessageMaintenanceWork(db, now())))
+				return Promise.resolve();
+			return store.write((db) => {
 				retract(db, maintainMessages(db, now()));
-			}),
+			});
+		},
 	};
 }

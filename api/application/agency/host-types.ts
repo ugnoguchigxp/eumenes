@@ -43,6 +43,14 @@ export type NoteDocumentPort = {
 			at: number;
 		},
 	): string;
+	/**
+	 * Checks inside a read transaction whether this note still needs a write transaction to create or recreate its
+	 * document, marking already-usable documents active for this server run.
+	 */
+	needsStartInTransaction?(
+		db: Database,
+		note: { conversationId: string; noteId: string; documentId?: string },
+	): boolean;
 	/** Reads the original accepted body, including while its external save is pending. */
 	readInTransaction(
 		db: Database,

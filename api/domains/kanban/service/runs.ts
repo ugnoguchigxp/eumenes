@@ -39,7 +39,7 @@ export type CancelUnsent = (runId: string) => boolean;
 export function createRuns(core: Core) {
 	const { now, newId, operate, receiptOf, appendToColumn } = core;
 	const queue = createQueue(core);
-	const { pauseQueue, nextDispatch } = queue;
+	const { pauseQueue, canDispatch, nextDispatch } = queue;
 	const { blockRun, ...settled } = createSettle(core, queue);
 
 	const action = (kind: RunKind) =>
@@ -310,6 +310,7 @@ export function createRuns(core: Core) {
 
 	return {
 		...settled,
+		canDispatchInTransaction: canDispatch,
 		dispatchNextInTransaction: nextDispatch,
 		runInTransaction,
 		followupInTransaction,

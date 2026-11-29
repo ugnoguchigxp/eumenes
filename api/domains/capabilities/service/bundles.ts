@@ -1,10 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { getLogger } from "../../../infrastructure/logger";
 import {
 	bytes,
 	artifactDefinitionV1,
-	capabilityBundleV1,
 	hash,
 	validators,
 	type ArtifactDefinitionV1,
@@ -13,6 +11,7 @@ import {
 	type BundleIssue,
 	type CapabilityBundleV1,
 	type Definition,
+	type FixedDocument,
 } from "../contracts";
 import { getDocument, insertDocument, type DocumentKind } from "../repository";
 import { publishedArtifacts, publishRegisteredArtifact } from "./artifacts";
@@ -24,7 +23,7 @@ import {
 	schemaProperties,
 	schemaShape,
 } from "./bundle-fields";
-import { bundleFiles } from "./bundle-files";
+import { createBundleSeeder, parseBundle } from "./bundle-seed";
 import { isWorkflowSchema } from "./workflow-schemas";
 import {
 	compileJsonSchemaSubset,
@@ -150,6 +149,7 @@ function createCheck(
 	host: BundleHost,
 	bundle: Parsed,
 	issue: Issue,
+	publishedList?: FixedDocument<ArtifactDefinitionV1>[],
 ): Check {
 	const definitions: Entry[] = [];
 	bundle.definitions.forEach((raw, i) => {
@@ -187,7 +187,7 @@ function createCheck(
 	};
 	// Artifacts of this bundle replace the published revisions of the same ids.
 	const bundleArtifacts = new Set(bundle.artifacts.map((a) => a.id));
-	const published = publishedArtifacts(db);
+	const published = publishedList ?? publishedArtifacts(db);
 	const fieldClaims = new Map<
 		string,
 		{ artifactId: string; revision: number }
@@ -614,39 +614,49 @@ function registerAll(
 	return registered;
 }
 
+function checkParsedBundleReadOnly(
+	db: Database,
+	bundle: Parsed,
+	host: BundleHost,
+	publishedList?: FixedDocument<ArtifactDefinitionV1>[],
+): { check: Check; order: Entry[]; issues: BundleIssue[] } {
+	const issues: BundleIssue[] = [];
+	const check = createCheck(
+		db,
+		host,
+		bundle,
+		(code, path, ref) =>
+			issues.push(ref === undefined ? { code, path } : { code, path, ref }),
+		publishedList,
+	);
+	checkPins(check);
+	checkDocuments(check);
+	checkBindingsAndArtifacts(check);
+	const order = orderDefinitions(check);
+	return { check, order, issues };
+}
+
 export function createBundles(deps: {
 	register: (db: Database, d: Definition) => void;
 	now: () => number;
 }) {
-	function importBundleInTransaction(
+	function importParsedBundleInTransaction(
 		db: Database,
-		raw: unknown,
+		bundle: Parsed,
 		host: BundleHost,
-		options: { dryRun?: boolean } = {},
+		options: {
+			dryRun?: boolean;
+			throwOnIssues?: boolean;
+			published?: FixedDocument<ArtifactDefinitionV1>[];
+		} = {},
 	): { issues: BundleIssue[]; registered: string[] } {
 		const dryRun = options.dryRun === true;
-		const done = (issues: BundleIssue[], registered: string[]) => {
-			if (issues.length && !dryRun)
-				throw new Error("invalid_capability_bundle");
-			return { issues, registered };
-		};
-		const parsed = capabilityBundleV1.safeParse(raw);
-		if (!parsed.success)
-			return done(
-				parsed.error.issues.map((i) => ({
-					code: "invalid_format" as const,
-					path: i.path.join("/"),
-				})),
-				[],
-			);
-		const issues: BundleIssue[] = [];
-		const c = createCheck(db, host, parsed.data, (code, path, ref) =>
-			issues.push(ref === undefined ? { code, path } : { code, path, ref }),
-		);
-		checkPins(c);
-		checkDocuments(c);
-		checkBindingsAndArtifacts(c);
-		const order = orderDefinitions(c);
+		const throwOnIssues = options.throwOnIssues !== false;
+		const {
+			check: c,
+			order,
+			issues,
+		} = checkParsedBundleReadOnly(db, bundle, host, options.published);
 		// Register for real inside a savepoint: the registry is the one place that judges a
 		// definition, and everything is rolled back unless the bundle is clean and not a dry run.
 		let registered: string[];
@@ -660,39 +670,39 @@ export function createBundles(deps: {
 		}
 		if (dryRun || issues.length) db.exec("ROLLBACK TO capability_bundle");
 		db.exec("RELEASE capability_bundle");
-		return done(issues, registered);
+		if (issues.length && !dryRun && throwOnIssues)
+			throw new Error("invalid_capability_bundle");
+		return { issues, registered };
 	}
 
-	/**
-	 * Register the reviewed bundles of the repository. A bundle the host cannot run (a missing
-	 * adapter, an unavailable runtime) is skipped whole and logged; it never fails startup.
-	 */
-	function seedBundlesInTransaction(
+	function importBundleInTransaction(
 		db: Database,
-		host: BundleHost | undefined,
-	) {
-		for (const { name, raw } of bundleFiles()) {
-			const log = (reason: string, count?: number, issue?: BundleIssue) =>
-				getLogger("capabilities").warn("capability.bundle_skipped", {
-					subjectId: issue?.ref ?? name,
-					source: name,
-					reason,
-					...(count === undefined ? {} : { issueCount: count }),
-					...(issue ? { validationPath: issue.path } : {}),
-				});
-			if (!host) {
-				log("no_bundle_host");
-				continue;
-			}
-			const result = importBundleInTransaction(db, raw, host, {
-				dryRun: true,
-			});
-			if (result.issues.length) {
-				log(result.issues[0]!.code, result.issues.length, result.issues[0]);
-				continue;
-			}
-			importBundleInTransaction(db, raw, host);
+		raw: unknown,
+		host: BundleHost,
+		options: {
+			dryRun?: boolean;
+			throwOnIssues?: boolean;
+			published?: FixedDocument<ArtifactDefinitionV1>[];
+		} = {},
+	): { issues: BundleIssue[]; registered: string[] } {
+		const parsed = parseBundle(raw);
+		if (!parsed.parsed) {
+			if (
+				parsed.issues.length &&
+				options.dryRun !== true &&
+				options.throwOnIssues !== false
+			)
+				throw new Error("invalid_capability_bundle");
+			return { issues: parsed.issues, registered: [] };
 		}
+		return importParsedBundleInTransaction(db, parsed.data, host, options);
 	}
-	return { importBundleInTransaction, seedBundlesInTransaction };
+
+	return {
+		importBundleInTransaction,
+		...createBundleSeeder({
+			checkParsed: checkParsedBundleReadOnly,
+			importParsed: importParsedBundleInTransaction,
+		}),
+	};
 }

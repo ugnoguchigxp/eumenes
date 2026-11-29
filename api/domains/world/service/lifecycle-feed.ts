@@ -120,50 +120,15 @@ export function createFeedOps(ctx: LifecycleCtx, forget: ForgetOps) {
 		scope: ScopeRef,
 		settings: { namespace?: string } = {},
 	): FeedStages {
-		const adapter = adapters.get(settings.namespace ?? "conversation");
-		return store.read((db) => {
-			let sourceAhead: boolean | "unknown" = "unknown";
-			if (adapter) {
-				const cursor = world.feedCursor(db, "source", scope);
-				const scopeKeys = scopeSetOf(options.scopes ?? [], scope);
-				try {
-					const head = adapter.listChanges(db, accessFor(db, scope), {
-						cursor: scopeSetChanged(db, "source", scope, scopeKeys)
-							? null
-							: cursor.cursor,
-						limit: 1,
-					});
-					sourceAhead = head.changes.length > 0 || head.hasMore;
-				} catch {
-					sourceAhead = "unknown";
-				}
-			}
-			let memoryAhead: boolean | "unknown" = "unknown";
-			const memoryCursor = world.feedCursor(db, "memory", scope);
-			const memoryKeys = scopeSetOf(options.scopes ?? [], scope);
-			const after = scopeSetChanged(db, "memory", scope, memoryKeys)
-				? 0
-				: memoryCursor.cursor === null
-					? 0
-					: Number(memoryCursor.cursor);
-			if (Number.isSafeInteger(after) && after >= 0) {
-				try {
-					const page = memory.listChanges(db, accessFor(db, scope), {
-						scopeKey: scope.scopeKey,
-						afterSeq: after,
-						limit: 1,
-					});
-					if (page.status === "ok")
-						memoryAhead = page.changes.length > 0 || page.hasMore;
-				} catch {
-					memoryAhead = "unknown";
-				}
-			}
-			return {
-				source: sourceFeedStages(db, scope, sourceAhead),
-				memory: memoryFeedStages(db, scope, memoryAhead),
-			};
-		});
+		return readFeedStages(
+			store,
+			world,
+			memory,
+			adapters.get(settings.namespace ?? "conversation"),
+			scope,
+			options.scopes ?? [],
+			accessFor,
+		);
 	}
 
 	/**
@@ -204,6 +169,28 @@ export function createFeedOps(ctx: LifecycleCtx, forget: ForgetOps) {
 			conversationIds: string[];
 		};
 		try {
+			if (
+				!initial &&
+				isSourceFeedIdle(
+					store,
+					world,
+					adapter,
+					scope,
+					options.scopes ?? [],
+					accessFor,
+				)
+			)
+				return {
+					resync: false,
+					changes: 0,
+					forgets: [],
+					invalidated: 0,
+					hasMore: false,
+					blocked: null,
+					rejectedRoots: 0,
+					received: 0,
+					skippedInputs: 0,
+				};
 			out = await store.write((db) => {
 				const staging =
 					initial ||
@@ -343,6 +330,89 @@ export function createFeedOps(ctx: LifecycleCtx, forget: ForgetOps) {
 			consumeSourceChanges(scope, {}, true),
 	};
 }
+function readFeedStages(
+	store: LifecycleCtx["store"],
+	world: LifecycleCtx["world"],
+	memory: LifecycleCtx["memory"],
+	adapter: SourceAdapter | undefined,
+	scope: ScopeRef,
+	scopes: readonly ScopeRef[],
+	accessFor: (db: Database, scope: ScopeRef) => AccessContext,
+): FeedStages {
+	return store.read((db) => {
+		let sourceAhead: boolean | "unknown" = "unknown";
+		if (adapter) {
+			const cursor = world.feedCursor(db, "source", scope);
+			const scopeKeys = scopeSetOf(scopes, scope);
+			try {
+				const head = adapter.listChanges(db, accessFor(db, scope), {
+					cursor: scopeSetChanged(db, "source", scope, scopeKeys)
+						? null
+						: cursor.cursor,
+					limit: 1,
+				});
+				sourceAhead = head.changes.length > 0 || head.hasMore;
+			} catch {
+				sourceAhead = "unknown";
+			}
+		}
+		let memoryAhead: boolean | "unknown" = "unknown";
+		const memoryCursor = world.feedCursor(db, "memory", scope);
+		const memoryKeys = scopeSetOf(scopes, scope);
+		const after = scopeSetChanged(db, "memory", scope, memoryKeys)
+			? 0
+			: memoryCursor.cursor === null
+				? 0
+				: Number(memoryCursor.cursor);
+		if (Number.isSafeInteger(after) && after >= 0) {
+			try {
+				const page = memory.listChanges(db, accessFor(db, scope), {
+					scopeKey: scope.scopeKey,
+					afterSeq: after,
+					limit: 1,
+				});
+				if (page.status === "ok")
+					memoryAhead = page.changes.length > 0 || page.hasMore;
+			} catch {
+				memoryAhead = "unknown";
+			}
+		}
+		return {
+			source: sourceFeedStages(db, scope, sourceAhead),
+			memory: memoryFeedStages(db, scope, memoryAhead),
+		};
+	});
+}
+
+function isSourceFeedIdle(
+	store: LifecycleCtx["store"],
+	world: LifecycleCtx["world"],
+	adapter: SourceAdapter,
+	scope: ScopeRef,
+	scopes: readonly ScopeRef[],
+	accessFor: (db: Database, scope: ScopeRef) => AccessContext,
+): boolean {
+	return store.read((db) => {
+		const staging =
+			world.initialSourceSyncStartedInTransaction(db) &&
+			!world.initialSyncCompleteInTransaction(db);
+		if (staging) return false;
+		const cursor = world.feedCursor(db, "source", scope);
+		if (cursor.stale || cursor.cursor === null) return false;
+		const scopeKeys = scopeSetOf(scopes, scope);
+		if (scopeSetChanged(db, "source", scope, scopeKeys)) return false;
+		const page = adapter.listChanges(db, accessFor(db, scope), {
+			cursor: cursor.cursor,
+			limit: 1,
+		});
+		return (
+			page.changes.length === 0 &&
+			page.nextCursor === cursor.cursor &&
+			!page.hasMore
+		);
+	});
+}
+
 export type FeedHelpers = {
 	invalidateKeys: (
 		db: Database,

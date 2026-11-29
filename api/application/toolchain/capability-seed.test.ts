@@ -242,7 +242,16 @@ test("reopening and seeding preserves disabled toolchains and explicitly publish
 		const before = catalogSnapshot(store);
 		await store.close();
 		store = openStore(path, migrations);
-		await create(store).seed();
+		let writes = 0;
+		const counted = {
+			...store,
+			write: <T>(fn: Parameters<typeof store.write<T>>[0]) => {
+				writes++;
+				return store.write(fn);
+			},
+		};
+		await create(counted).seed();
+		expect(writes).toBe(0);
 		expect(catalogSnapshot(store)).toEqual(before);
 	} finally {
 		await store.close();
@@ -260,6 +269,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"dialogue/0046-forget-hidden",
 		"dialogue/0047-memory-refs",
 		"dialogue/0048-assignment-images",
+		"dialogue/0049-drop-retired-todos",
 		"collaboration/0005-retire-task-works",
 	]);
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-collaboration-retire-"));

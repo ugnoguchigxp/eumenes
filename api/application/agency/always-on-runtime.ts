@@ -7,9 +7,9 @@ import type { createAgencyActivity } from "./always-on-activity";
 import { mayStep } from "./always-on-cycle";
 import { feedAgenda, pumpAgendaHost } from "./always-on-feed";
 import {
-	keepNote,
 	logChipLinkFailure,
 	logNoteDisplayFailure,
+	restoreNoteDocuments,
 } from "./always-on-flow";
 import type { createAgendaHearing } from "./always-on-heard";
 import { recallConversation } from "./always-on-recovery";
@@ -83,7 +83,11 @@ export function createAgendaScopeStore(ctx: {
 			track: ctx.track,
 			save: ctx.saveScope,
 		});
-	function make(id: string, previous?: AgencyRecord) {
+	function make(
+		id: string,
+		previous?: AgencyRecord,
+		options?: { deferNoteDocuments?: boolean },
+	) {
 		const c = createAgendaScope({
 			deps: ctx.deps,
 			id,
@@ -102,7 +106,13 @@ export function createAgendaScopeStore(ctx: {
 			ctx.persisted.set(id, c.revision);
 			ctx.recovering.add(id);
 			// The notes a restart brought back are kept as documents too (one made before is not made again).
-			for (const note of c.notes) void ctx.track(keepNote(ctx.deps, c, note));
+			if (!options?.deferNoteDocuments && c.notes.length)
+				void ctx.track(
+					restoreNoteDocuments(
+						ctx.deps,
+						c.notes.map((note) => ({ scope: c, note })),
+					),
+				);
 			records(c);
 		}
 		return c;
@@ -381,22 +391,34 @@ export function createAgendaPumpScheduler(ctx: {
 	let requested = false;
 	/** What the database held for each conversation when the last pump began (see `commitDue`). */
 	const observed = new Map<string, string>();
+	type GoalWorkView = ReturnType<
+		NonNullable<AgencyHostDeps["goalWork"]>["viewsInTransaction"]
+	>[number];
+	/** Group registered goal views by conversation once per read so every commit does not re-parse settings per conversation. */
+	const goalViewsByConversation = (db: Database) => {
+		const grouped = new Map<string, GoalWorkView[]>();
+		for (const view of ctx.deps.goalWork?.viewsInTransaction(db) ?? []) {
+			const list = grouped.get(view.conversationId);
+			if (list) list.push(view);
+			else grouped.set(view.conversationId, [view]);
+		}
+		return grouped;
+	};
 	/** What the conversation's registered goals show (their progress, question and report): a change is news to it. */
-	const goalSignature = (db: Database, c: AgendaScope) =>
+	const goalSignature = (views: readonly GoalWorkView[]) =>
 		JSON.stringify(
-			(ctx.deps.goalWork?.viewsInTransaction(db) ?? [])
-				.filter(({ conversationId }) => conversationId === c.id)
-				.map((view) => [
-					view.goalId,
-					view.revision,
-					view.progress,
-					view.question?.ref ?? null,
-					view.report?.id ?? null,
-				]),
+			views.map((view) => [
+				view.goalId,
+				view.revision,
+				view.progress,
+				view.question?.ref ?? null,
+				view.report?.id ?? null,
+			]),
 		);
 	const dbSignature = (
 		db: Database,
 		c: AgendaScope,
+		goalViews: readonly GoalWorkView[],
 		work = workVersionInTransaction(ctx.deps, db, c),
 	) =>
 		[
@@ -404,7 +426,7 @@ export function createAgendaPumpScheduler(ctx: {
 			ctx.deps.conversationBusy(db, c.id),
 			!!ctx.deps.backgroundPaused?.(db, c.id),
 			work,
-			goalSignature(db, c),
+			goalSignature(goalViews),
 		].join(":");
 	/** A goal question the goals' own quiet holds back is taken up when that quiet ends, with no commit to wake it. */
 	let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -447,17 +469,24 @@ export function createAgendaPumpScheduler(ctx: {
 		)
 			return true;
 		try {
-			return ctx.deps.store.read(
-				(db) =>
+			return ctx.deps.store.read((db) => {
+				if (
 					ctx.deps.conversation.outboxHeadInTransaction(db) >
 						ctx.state.cursor ||
-					ctx.deps.state!.resultsInTransaction(db).length > 0 ||
-					[...ctx.convs.values()].some(
-						(c) =>
-							c.epoch !== ctx.deps.state!.epochInTransaction(db, c.id) ||
-							observed.get(c.id) !== dbSignature(db, c),
-					),
-			);
+					ctx.deps.state!.resultsInTransaction(db).length > 0
+				)
+					return true;
+				if (!ctx.convs.size) return false;
+				const goalViews = goalViewsByConversation(db);
+				for (const c of ctx.convs.values()) {
+					if (
+						c.epoch !== ctx.deps.state!.epochInTransaction(db, c.id) ||
+						observed.get(c.id) !== dbSignature(db, c, goalViews.get(c.id) ?? [])
+					)
+						return true;
+				}
+				return false;
+			});
 		} catch {
 			// A read that fails says nothing: the pump itself reports what is wrong.
 			return true;
@@ -466,9 +495,15 @@ export function createAgendaPumpScheduler(ctx: {
 	const pump = () => {
 		try {
 			ctx.deps.store.read((db) => {
+				const goalViews = ctx.convs.size
+					? goalViewsByConversation(db)
+					: new Map<string, GoalWorkView[]>();
 				for (const c of ctx.convs.values()) {
 					const version = workVersionInTransaction(ctx.deps, db, c);
-					observed.set(c.id, dbSignature(db, c, version));
+					observed.set(
+						c.id,
+						dbSignature(db, c, goalViews.get(c.id) ?? [], version),
+					);
 					if (c.workVersion !== undefined && c.workVersion !== version)
 						c.agent.infoChanged(ctx.now());
 					c.workVersion = version;
@@ -535,12 +570,17 @@ export function createAgendaPumpScheduler(ctx: {
 export function startAgendaHost(ctx: {
 	deps: AgencyHostDeps;
 	state: AgendaHostState;
-	make(id: string, previous?: AgencyRecord): AgendaScope;
+	make(
+		id: string,
+		previous?: AgencyRecord,
+		options?: { deferNoteDocuments?: boolean },
+	): AgendaScope;
 	stoppers: Array<() => void>;
 	schedule(): void;
 	/** A database commit: schedules a pump when it may matter (see `createAgendaPumpScheduler`). */
 	onCommit(): void;
 	syncBusy(): void;
+	track<T>(p: Promise<T>): Promise<T>;
 }) {
 	if (ctx.state.started || ctx.state.closed) return;
 	ctx.state.started = true;
@@ -555,10 +595,19 @@ export function startAgendaHost(ctx: {
 		);
 	ctx.state.savedCursor = ctx.state.cursor;
 	ctx.state.activeId = feed?.activeId ?? null;
+	const restoredNotes: Array<{
+		scope: AgendaScope;
+		note: AgendaScope["notes"][number];
+	}> = [];
 	for (const r of ctx.deps.store.read((db) =>
 		ctx.deps.state!.recordsInTransaction(db),
 	))
-		if (isAgendaSnapshot(r.snapshot)) ctx.make(r.conversationId, r);
+		if (isAgendaSnapshot(r.snapshot)) {
+			const c = ctx.make(r.conversationId, r, { deferNoteDocuments: true });
+			for (const note of c.notes) restoredNotes.push({ scope: c, note });
+		}
+	if (restoredNotes.length)
+		void ctx.track(restoreNoteDocuments(ctx.deps, restoredNotes));
 	ctx.stoppers.push(ctx.deps.store.onCommit(ctx.onCommit));
 	if (ctx.deps.inference.onActivity)
 		ctx.stoppers.push(ctx.deps.inference.onActivity(ctx.syncBusy));

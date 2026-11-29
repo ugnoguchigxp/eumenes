@@ -55,6 +55,35 @@ export function createMemoryFeed(
 			rejectedRoots: number;
 		};
 		try {
+			const idle = store.read((db) => {
+				const cursor = world.feedCursor(db, "memory", scope);
+				if (cursor.stale || cursor.cursor === null) return false;
+				const scopeKeys = scopeSetOf(options.scopes ?? [], scope);
+				if (scopeSetChanged(db, "memory", scope, scopeKeys)) return false;
+				const afterSeq = Number(cursor.cursor);
+				if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) return false;
+				const page = memory.listChanges(db, accessFor(db, scope), {
+					scopeKey: scope.scopeKey,
+					afterSeq,
+					limit: 1,
+				});
+				return (
+					page.status === "ok" &&
+					page.changes.length === 0 &&
+					String(page.nextAfterSeq) === cursor.cursor &&
+					!page.hasMore
+				);
+			});
+			if (idle)
+				return {
+					resync: false,
+					changes: 0,
+					forgets: [],
+					invalidated: 0,
+					hasMore: false,
+					blocked: null,
+					rejectedRoots: 0,
+				};
 			out = await store.write((db) => {
 				const cursor = world.feedCursor(db, "memory", scope);
 				// A different Scope set discards the cursor: the feed is read again.

@@ -311,6 +311,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 				schedule,
 				onCommit,
 				syncBusy,
+				track,
 			}),
 		close: () =>
 			closeAgendaHost({

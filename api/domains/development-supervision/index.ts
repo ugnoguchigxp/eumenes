@@ -81,10 +81,13 @@ export function createDevelopmentSupervision({
 	async function recover() {
 		if (!host || closed) return;
 		if (!maintaining) {
+			if (!store.read((db) => parents(db, { pending: true }).length)) return;
 			const currentHost = host;
 			maintaining = store
 				.write((db) => {
+					let ran = false;
 					for (const parent of parents(db, { pending: true })) {
+						ran = true;
 						try {
 							db.transaction(() =>
 								reconcileInTransaction(db, currentHost, parent, {
@@ -102,9 +105,10 @@ export function createDevelopmentSupervision({
 							});
 						}
 					}
+					return ran;
 				})
-				.then(() => {
-					queue.wake();
+				.then((ran) => {
+					if (ran) queue.wake();
 				})
 				.finally(() => {
 					maintaining = undefined;
@@ -117,8 +121,8 @@ export function createDevelopmentSupervision({
 		if (abortJobs.size) {
 			queue.flushCancellations([...abortJobs]);
 			abortJobs.clear();
+			queue.wake();
 		}
-		queue.wake();
 		void recover().catch(() =>
 			log.warn("supervision.maintenance_failed", {
 				reason: "store_unavailable",

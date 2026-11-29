@@ -127,6 +127,15 @@ export const endTaskApprovals = (db: Database, taskId: string, now: number) =>
 		)
 		.run(now, taskId);
 
+export const hasExpiredApprovals = (db: Database, now: number) =>
+	Boolean(
+		db
+			.query(
+				"SELECT 1 FROM browser_approvals WHERE status IN ('pending','approved') AND expires_at<=? LIMIT 1",
+			)
+			.get(now),
+	);
+
 export const expireApprovals = (db: Database, now: number) =>
 	db
 		.query(

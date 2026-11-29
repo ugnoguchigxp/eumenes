@@ -125,20 +125,30 @@ export function createShell(input: ShellOptions = {}) {
 		for (const [id, change] of pending) {
 			await finish(id, change);
 		}
-		await store().write((db) => {
-			for (const r of repository.list(db, true))
-				if (
+		let rows = store().read((db) => repository.list(db, true));
+		const nowMs = Date.parse(now());
+		if (
+			rows.some(
+				(r) =>
 					r.state === "awaiting_approval" &&
-					Date.parse(r.createdAt) + APPROVAL_MS <= Date.parse(now())
-				)
-					ledger.finalize(
-						db,
-						r.id,
-						{ state: "cancelled", reason: "approval_expired" },
-						["awaiting_approval"],
-					);
-		});
-		const rows = store().read((db) => repository.list(db, true));
+					Date.parse(r.createdAt) + APPROVAL_MS <= nowMs,
+			)
+		) {
+			await store().write((db) => {
+				for (const r of repository.list(db, true))
+					if (
+						r.state === "awaiting_approval" &&
+						Date.parse(r.createdAt) + APPROVAL_MS <= Date.parse(now())
+					)
+						ledger.finalize(
+							db,
+							r.id,
+							{ state: "cancelled", reason: "approval_expired" },
+							["awaiting_approval"],
+						);
+			});
+			rows = store().read((db) => repository.list(db, true));
+		}
 		if (
 			rows.some((r) => r.state === "running") ||
 			[...sessions.entries.values()].some(
@@ -159,8 +169,22 @@ export function createShell(input: ShellOptions = {}) {
 				busy = undefined;
 			});
 	};
+	let observedRuns: string | undefined;
+	const runsSignature = () =>
+		options.store?.read((db) => {
+			const row = db
+				.query(
+					"SELECT count(*) AS count, coalesce(max(updated_at),'') AS latest FROM shell_runs",
+				)
+				.get() as { count: number; latest: string } | null;
+			return row ? `${row.count}:${row.latest}` : "";
+		});
 	const unsubscribe = options.store?.onCommit(() => {
-		ledger.flushCommitted();
+		const emitted = ledger.flushCommitted();
+		const next = runsSignature();
+		const mutated = emitted || next !== observedRuns;
+		observedRuns = next;
+		if (!mutated) return;
 		changed();
 		kick();
 	});

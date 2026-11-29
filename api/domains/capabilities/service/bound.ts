@@ -116,7 +116,9 @@ export function createBound(deps: {
 			: null;
 	}
 	return {
+		planBundleSeedInTransaction: bundles.planBundleSeedInTransaction,
 		seedBundlesInTransaction: bundles.seedBundlesInTransaction,
+		logBundleSkipped: bundles.logBundleSkipped,
 		api: {
 			activePackageRevisionInTransaction(db: Database, id: string): string {
 				const row = db

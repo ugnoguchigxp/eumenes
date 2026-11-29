@@ -401,6 +401,19 @@ export async function startResearch(input: {
 				return { status: "retry", code: retry };
 			return fail("agency_research_admission_expired", held);
 		}
+		if (assignment && !START_REFUSALS.has(code)) {
+			log.warn(
+				"agency.assignment_admission_failed",
+				{
+					runId: assignment.source.runId,
+					subjectId: c.id,
+					stepId: held.id,
+					toolchainId: held.revisionId,
+					reason: code,
+				},
+				error,
+			);
+		}
 		return fail(
 			START_REFUSALS.has(code) ? code : "agency_research_failed",
 			held,
@@ -487,6 +500,9 @@ export function findingWorkRefs(c: AgendaScope, refs: readonly string[]) {
 	];
 }
 
+/** Notes restored per serialized write transaction on startup (avoids saturating the SQLite writer queue). */
+const NOTE_RESTORE_BATCH = 16;
+
 /**
  * Keeps a note as a Markdown document from the moment the scope holds it (a research came back, or a restart brought
  * the note back): the documents pile up in the document library, so a note the agent's own list lets go later is
@@ -498,20 +514,63 @@ export function keepNote(
 	c: AgendaScope,
 	note: AgendaNote,
 ): Promise<void> {
+	return restoreNoteDocuments(deps, [{ scope: c, note }]);
+}
+
+/**
+ * Restores note documents across one or more recovered scopes: filters already-usable documents inside a single read
+ * transaction, then writes only the notes that still need creation in small serialized batches.
+ */
+export async function restoreNoteDocuments(
+	deps: AgencyHostDeps,
+	entries: ReadonlyArray<{ scope: AgendaScope; note: AgendaNote }>,
+): Promise<void> {
 	const documents = deps.noteDocuments;
-	if (!documents) return Promise.resolve();
-	return deps.store
-		.write((db) => {
-			// Forgotten meanwhile: no document is made of it.
-			if (!citableNotes(c).some((n) => n.id === note.id)) return;
-			startNoteDocument(deps, db, c.id, note);
-		})
-		.catch((error: unknown) => {
-			log.warn("agency.note_document_failed", {
-				subjectId: c.id,
-				reason: toErrorCode(error, "note_document_failed"),
+	if (!documents || !entries.length) return;
+	const pending = deps.store.read((db) =>
+		entries.filter(({ scope, note }) => {
+			if (!citableNotes(scope).some((n) => n.id === note.id)) return false;
+			return documents.needsStartInTransaction
+				? documents.needsStartInTransaction(db, {
+						conversationId: scope.id,
+						noteId: note.id,
+						...(note.documentId ? { documentId: note.documentId } : {}),
+					})
+				: true;
+		}),
+	);
+	for (let i = 0; i < pending.length; i += NOTE_RESTORE_BATCH) {
+		const chunk = pending.slice(i, i + NOTE_RESTORE_BATCH);
+		try {
+			await deps.store.write((db) => {
+				for (let j = 0; j < chunk.length; j++) {
+					const { scope, note } = chunk[j]!;
+					if (!citableNotes(scope).some((n) => n.id === note.id)) continue;
+					const sp = `agency_note_restore_${j}`;
+					db.exec(`SAVEPOINT ${sp}`);
+					try {
+						startNoteDocument(deps, db, scope.id, note);
+						db.exec(`RELEASE ${sp}`);
+					} catch (error: unknown) {
+						db.exec(`ROLLBACK TO ${sp}`);
+						db.exec(`RELEASE ${sp}`);
+						log.warn("agency.note_document_failed", {
+							subjectId: scope.id,
+							reason: toErrorCode(error, "note_document_failed"),
+						});
+					}
+				}
 			});
-		});
+		} catch (error: unknown) {
+			const reason = toErrorCode(error, "note_document_failed");
+			for (const { scope } of chunk) {
+				log.warn("agency.note_document_failed", {
+					subjectId: scope.id,
+					reason,
+				});
+			}
+		}
+	}
 }
 
 /** Reattaching a saved note must use its original, never its checkpoint preview. */

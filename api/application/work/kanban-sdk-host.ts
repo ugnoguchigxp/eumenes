@@ -18,6 +18,7 @@ import {
 	beginWorkspaceReleaseInTransaction,
 	finishWorkspaceReleaseInTransaction,
 	type KanbanExecutor,
+	type KanbanService,
 } from "../../domains/kanban";
 import { createTerminals } from "../../domains/terminals";
 import { createKanbanExecutorRegistry } from "./kanban-executors";
@@ -223,28 +224,23 @@ export function createKanbanSdkHost(options: {
 						);
 				}
 			}
-			await options.store.write((tx) => {
-				for (const entry of terminals.list().sessions) {
-					const owner =
-						entry.owner === "direct" ? `direct:${entry.id}` : entry.owner;
-					const guard = readWorkspaceGuard(tx, workspaceRef, {
-						ownerRef: owner,
-						executorId: "claude-code",
-					});
-					if (
-						entry.status === "exited" &&
-						guard?.state === "held" &&
-						guard.ownerRef === owner &&
-						guard.executorId === "claude-code" &&
-						beginWorkspaceReleaseInTransaction(tx, guard)
-					)
-						finishWorkspaceReleaseInTransaction(tx, guard, true);
-				}
-				for (const executor of registry.definitions()) {
-					const dispatch = kanban.dispatchNextInTransaction(tx, executor.id);
-					if (dispatch) registry.enqueueInTransaction(tx, kanban, dispatch);
-				}
-			});
+			if (
+				needsKanbanSdkMaintenance(
+					options.store,
+					workspaceRef,
+					terminals.list().sessions,
+					registry.definitions(),
+					kanban.canDispatchInTransaction,
+				)
+			) {
+				await runKanbanSdkMaintenance(
+					options.store,
+					workspaceRef,
+					terminals,
+					registry,
+					kanban,
+				);
+			}
 		})().finally(() => {
 			maintenance = undefined;
 		}));
@@ -364,4 +360,75 @@ function codexConfiguration(
 				c.id === resource.connectionId && c.kind === "codex-sdk" && c.enabled,
 		);
 	return { saved, resource, connection };
+}
+
+function needsKanbanSdkMaintenance(
+	store: Parameters<typeof createKanbanSdkHost>[0]["store"],
+	workspaceRef: string,
+	sessions: readonly { id: string; owner: string; status: string }[],
+	definitions: readonly { id: string }[],
+	canDispatch: (tx: Database, executorId: string) => boolean,
+): boolean {
+	return store.read((tx) => {
+		for (const entry of sessions) {
+			if (entry.status !== "exited") continue;
+			const owner =
+				entry.owner === "direct" ? `direct:${entry.id}` : entry.owner;
+			const guard = readWorkspaceGuard(tx, workspaceRef, {
+				ownerRef: owner,
+				executorId: "claude-code",
+			});
+			if (
+				guard?.state === "held" &&
+				guard.ownerRef === owner &&
+				guard.executorId === "claude-code"
+			)
+				return true;
+		}
+		return definitions.some((executor) => canDispatch(tx, executor.id));
+	});
+}
+
+async function runKanbanSdkMaintenance(
+	store: Parameters<typeof createKanbanSdkHost>[0]["store"],
+	workspaceRef: string,
+	terminals: {
+		list(): {
+			sessions: readonly { id: string; owner: string; status: string }[];
+		};
+	},
+	registry: {
+		definitions(): readonly { id: string }[];
+		enqueueInTransaction(
+			tx: Database,
+			kanban: KanbanService,
+			dispatch: NonNullable<
+				ReturnType<KanbanService["dispatchNextInTransaction"]>
+			>,
+		): void;
+	},
+	kanban: KanbanService,
+) {
+	await store.write((tx) => {
+		for (const entry of terminals.list().sessions) {
+			const owner =
+				entry.owner === "direct" ? `direct:${entry.id}` : entry.owner;
+			const guard = readWorkspaceGuard(tx, workspaceRef, {
+				ownerRef: owner,
+				executorId: "claude-code",
+			});
+			if (
+				entry.status === "exited" &&
+				guard?.state === "held" &&
+				guard.ownerRef === owner &&
+				guard.executorId === "claude-code" &&
+				beginWorkspaceReleaseInTransaction(tx, guard)
+			)
+				finishWorkspaceReleaseInTransaction(tx, guard, true);
+		}
+		for (const executor of registry.definitions()) {
+			const dispatch = kanban.dispatchNextInTransaction(tx, executor.id);
+			if (dispatch) registry.enqueueInTransaction(tx, kanban, dispatch);
+		}
+	});
 }

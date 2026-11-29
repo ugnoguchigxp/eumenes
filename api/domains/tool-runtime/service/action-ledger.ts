@@ -90,6 +90,30 @@ export function viewOf(
 	};
 }
 
+/** Cheap read-only check so idle 60s ticks avoid acquiring the SQLite writer when nothing is prunable. */
+export function hasPurgeWork(ctx: LedgerContext, db: Database): boolean {
+	const t = ctx.now();
+	const bodyCutoff = t - ACTION_POLICY.bodyMs;
+	const tombCutoff = bodyCutoff - ACTION_POLICY.tombstoneMs;
+	return Boolean(
+		db
+			.query(
+				"SELECT 1 FROM tool_action_requests WHERE body_deleted_at IS NULL AND settled_at IS NOT NULL AND settled_at<=? LIMIT 1",
+			)
+			.get(bodyCutoff) ??
+		db
+			.query(
+				"SELECT 1 FROM tool_action_requests WHERE settled_at IS NOT NULL AND settled_at<=? LIMIT 1",
+			)
+			.get(tombCutoff) ??
+		db
+			.query(
+				"SELECT 1 FROM tool_action_request_conflicts WHERE created_at<=? LIMIT 1",
+			)
+			.get(tombCutoff),
+	);
+}
+
 /** Delete bodies 30 days after settlement and whole rows 30 days after that. */
 export function purge(ctx: LedgerContext, db: Database) {
 	const t = ctx.now();

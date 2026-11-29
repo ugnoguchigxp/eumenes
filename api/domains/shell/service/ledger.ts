@@ -119,7 +119,9 @@ export function createLedger(options: ShellOptions) {
 			);
 		},
 		async recover() {
-			await options.store?.write((db) => {
+			if (!options.store?.read((db) => repository.list(db, true).length))
+				return;
+			await options.store.write((db) => {
 				for (const r of repository.list(db, true)) {
 					if (r.state === "awaiting_approval") {
 						if (expired(r))
@@ -141,9 +143,11 @@ export function createLedger(options: ShellOptions) {
 		flushCommitted() {
 			const held = [...waiting.values()];
 			waiting.clear();
+			let emitted = false;
 			for (const run of held) {
 				const saved = options.store?.read((db) => repository.get(db, run.id));
 				if (!saved || saved.state !== "awaiting_approval") continue;
+				emitted = true;
 				for (const listener of awaitingListeners) listener(saved);
 			}
 			const events = [...pending.values()];
@@ -157,8 +161,10 @@ export function createLedger(options: ShellOptions) {
 					saved.updatedAt !== r.updatedAt
 				)
 					continue;
+				emitted = true;
 				for (const listener of committed) listener(r);
 			}
+			return emitted;
 		},
 		onFinishedInTransaction(
 			listener: (db: Database, run: RunFinished) => void,

@@ -22,6 +22,85 @@ export function markDispatchExhausted(
 	);
 }
 
+export function hasPrunable(
+	db: Database,
+	now: number,
+	retentionMs: number,
+	tombstoneMs: number,
+	protectedIds: readonly string[],
+	listRetentionMs: number,
+): boolean {
+	const cutoff = now - retentionMs;
+	const tombCutoff = now - tombstoneMs;
+	const protectedJson = JSON.stringify(protectedIds);
+	return Boolean(
+		db
+			.query(
+				"SELECT 1 FROM timer_operations WHERE receipt_json IS NOT NULL AND created_at_ms<=? AND operation='list' LIMIT 1",
+			)
+			.get(now - listRetentionMs) ??
+		db
+			.query(
+				`SELECT 1 FROM timer_operations
+         WHERE receipt_json IS NOT NULL AND created_at_ms<=?
+           AND id NOT IN (SELECT value FROM json_each(?))
+         LIMIT 1`,
+			)
+			.get(cutoff, protectedJson) ??
+		db
+			.query(
+				`SELECT 1 FROM timers t
+         WHERE t.state IN ('elapsed','cancelled') AND t.body_expired=0 AND t.updated_at_ms<=?
+           AND NOT EXISTS (
+             SELECT 1 FROM timer_notifications n
+             WHERE n.timer_id=t.id AND n.status!='dismissed'
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM timer_operations o
+             WHERE o.timer_id=t.id AND o.id IN (SELECT value FROM json_each(?))
+           )
+         LIMIT 1`,
+			)
+			.get(cutoff, protectedJson) ??
+		db
+			.query(
+				`SELECT 1 FROM timer_notifications
+         WHERE status IN ('played','dismissed') AND timer_id IN (
+           SELECT t.id FROM timers t
+           WHERE t.body_expired=1 AND t.state IN ('elapsed','cancelled') AND t.updated_at_ms<=?
+             AND NOT EXISTS (
+               SELECT 1 FROM timer_notifications n
+               WHERE n.timer_id=t.id AND n.status IN ('pending','claimed','silent')
+             )
+         )
+         LIMIT 1`,
+			)
+			.get(tombCutoff) ??
+		db
+			.query(
+				`SELECT 1 FROM timer_operations
+         WHERE expired_at_ms IS NOT NULL AND expired_at_ms<=?
+           AND id NOT IN (SELECT value FROM json_each(?))
+         LIMIT 1`,
+			)
+			.get(tombCutoff, protectedJson) ??
+		db
+			.query(
+				`SELECT 1 FROM timers t
+         WHERE t.body_expired=1 AND t.state IN ('elapsed','cancelled') AND t.updated_at_ms<=?
+           AND NOT EXISTS (
+             SELECT 1 FROM timer_notifications n
+             WHERE n.timer_id=t.id AND n.status IN ('pending','claimed','silent')
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM timer_operations o WHERE o.timer_id=t.id
+           )
+         LIMIT 1`,
+			)
+			.get(tombCutoff),
+	);
+}
+
 export function pruneBatch(
 	db: Database,
 	now: number,

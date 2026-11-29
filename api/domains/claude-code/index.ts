@@ -38,6 +38,7 @@ export { migrations } from "./repository";
 export type { GoalTaskView } from "./goal-task";
 export {
 	adapterRef,
+	imageAdapterRef,
 	worksAdapterRef,
 	WorksSelectionRequired,
 	type WorksTarget,
@@ -70,6 +71,22 @@ const capableRunner = (client: Runner | undefined) =>
 	!!client.present &&
 	!!client.recover &&
 	!!client.approveTool;
+
+function runnerForWork(
+	{
+		source,
+		supervision,
+		works,
+	}: Pick<Work, "source" | "supervision" | "works">,
+	runner: Runner | undefined,
+	goals: ReadonlyMap<string, Runner> | undefined,
+	host: Host | undefined,
+) {
+	if (works) return host?.works?.runner(works);
+	if (isSupervisedExecutionSource(source) && source.goal)
+		return goals?.get(supervision?.authorization.workspaceRef ?? "");
+	return runner;
+}
 
 const canSchedule = (work: Work) =>
 	!terminal(work) &&
@@ -184,16 +201,12 @@ export function createClaudeCode({
 		!!inference.executeControl &&
 		!!inference.acceptInTransaction;
 	const available = () => configured() && !!runner?.ready();
-	const runnerFor = ({
-		source,
-		supervision,
-		works,
-	}: Pick<Work, "source" | "supervision" | "works">) =>
-		works
-			? host?.works?.runner(works)
-			: isSupervisedExecutionSource(source) && source.goal
-				? goalRunners?.get(supervision?.authorization.workspaceRef ?? "")
-				: runner;
+	const imageAvailable = () =>
+		available() &&
+		!!host?.imageInTransaction &&
+		!!runner?.supportsImageRead?.();
+	const runnerFor = (work: Pick<Work, "source" | "supervision" | "works">) =>
+		runnerForWork(work, runner, goalRunners, host);
 	const runners = [
 		...new Set(
 			[runner, ...(goalRunners?.values() ?? [])].filter(
@@ -203,7 +216,11 @@ export function createClaudeCode({
 	];
 	const availabilityListeners = new Set<() => void>();
 	const readiness = () =>
-		[runner?.ready() ?? false, ...runners.map(capableRunner)].join(",");
+		[
+			runner?.ready() ?? false,
+			imageAvailable(),
+			...runners.map(capableRunner),
+		].join(",");
 	const supervisedAvailable = (forGoal = false, workspaceRef?: string) =>
 		configured() &&
 		!!host?.supervised &&
@@ -277,33 +294,32 @@ export function createClaudeCode({
 			queue.flushCancellations([...abortJobs]);
 			abortJobs.clear();
 		}
-		if (!store.readSnapshot((db) => pending(db).length)) return;
 		const checkRecovery = now() >= nextRecoveryCheck;
 		if (checkRecovery) nextRecoveryCheck = now() + 5_000;
-		const rows = await store.write((db) => {
-			const external: Work[] = [];
-			const unconfirmed: Work[] = [];
-			const idle: Work[] = [];
-			for (const work of pending(db)) {
-				enforceDeadlines(db, currentHost, work, now(), cancel);
-				deliverNotice(db, currentHost, work, now());
-				schedule(db, currentHost, work, now, queueDecision);
-				if (work.idlePending) idle.push(work);
-				if (
-					(work.executionId || work.effect?.kind === "read_events") &&
-					!terminal(work)
-				)
-					external.push(work);
-				if (
-					checkRecovery &&
-					work.stop === "unconfirmed" &&
-					(work.works || isSupervisedExecutionSource(work.source))
-				)
-					unconfirmed.push(work);
-			}
-			return { external, unconfirmed, idle };
+		const scan = store.readSnapshot((db) => {
+			const list = pending(db);
+			if (!list.length) return null;
+			const at = now();
+			return {
+				needsWrite: list.some((w) =>
+					needsMaintainWrite(db, currentHost, w, at),
+				),
+				collected: collectPendingWork(list, checkRecovery),
+			};
 		});
-		queue.wake();
+		if (!scan) return;
+		const rows = scan.needsWrite
+			? await store.write((db) => {
+					const list = pending(db);
+					for (const work of list) {
+						enforceDeadlines(db, currentHost, work, now(), cancel);
+						deliverNotice(db, currentHost, work, now());
+						schedule(db, currentHost, work, now, queueDecision);
+					}
+					return collectPendingWork(list, checkRecovery);
+				})
+			: scan.collected;
+		if (scan.needsWrite) queue.wake();
 		if (abortJobs.size) {
 			queue.flushCancellations([...abortJobs]);
 			abortJobs.clear();
@@ -412,6 +428,7 @@ export function createClaudeCode({
 		task,
 		worksTask,
 		worksAvailableInTransaction: () => configured() && !!host?.works,
+		imageAvailableInTransaction: imageAvailable,
 		goal,
 		workingDirectory: root,
 		protectedPaths,
@@ -477,6 +494,58 @@ async function retireWorksRunners(
 			});
 		}),
 	);
+}
+
+function collectPendingWork(rows: Work[], checkRecovery: boolean) {
+	const external: Work[] = [];
+	const unconfirmed: Work[] = [];
+	const idle: Work[] = [];
+	for (const work of rows) {
+		if (work.idlePending) idle.push(work);
+		if (
+			(work.executionId || work.effect?.kind === "read_events") &&
+			!terminal(work)
+		)
+			external.push(work);
+		if (
+			checkRecovery &&
+			work.stop === "unconfirmed" &&
+			(work.works || isSupervisedExecutionSource(work.source))
+		)
+			unconfirmed.push(work);
+	}
+	return { external, unconfirmed, idle };
+}
+
+function needsMaintainWrite(
+	db: Database,
+	currentHost: Host,
+	work: Work,
+	at: number,
+): boolean {
+	if (!terminal(work) && work.effect?.kind !== "stop") {
+		const authorityRevoked = work.dependency?.jobId
+			? !currentHost.works?.dependencies ||
+				!isStandardExecutionSource(work.source) ||
+				!currentHost.validSourceInTransaction(db, work.source)
+			: !authorityCurrent(currentHost, db, work);
+		if (
+			work.deadline <= at ||
+			authorityRevoked ||
+			(work.question && work.question.expiresAt <= at)
+		)
+			return true;
+	}
+	if (work.notice) return true;
+	if (canSchedule(work)) {
+		if (work.pendingRunnerQuestion) return true;
+		if (work.executionId) {
+			if (isNewProgress(work, at)) return true;
+		} else {
+			return true;
+		}
+	}
+	return false;
 }
 
 function enforceDeadlines(
