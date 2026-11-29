@@ -19,7 +19,10 @@ import {
 } from "../../domains/goals";
 import { openStore } from "../../infrastructure/sqlite";
 import { createApp } from "../app";
+import { goalMemoryTools } from "./always-on-goal-reply";
+import { goalMemory } from "./goal-memory.fixture";
 import { createGoalReplyWork } from "./goal-permission";
+import { access, fixture } from "./goal-progress.fixture";
 import { createGoalWorkspaceRegistry } from "./goal-workspaces";
 import { registerAgency } from "./routes";
 
@@ -65,6 +68,103 @@ async function verifyGoalListRoute(
 		unsubscribe();
 	}
 }
+
+test("a scheduled goal review publishes the adopted judgment through HTTP and memory without advancing it", async () => {
+	const reason = "次の観測まで時間を置く必要がある";
+	let calls = 0;
+	const f = fixture(() => ({}), {
+		deliberate: undefined,
+		llm: () => ({
+			async complete<T>() {
+				const value =
+					calls++ === 0
+						? {
+								done: [],
+								learned: ["現時点では追加の根拠がない"],
+								failures: [],
+							}
+						: {
+								criteria: [{ id: "root", state: "likely", basis: "観測待ち" }],
+								decision: "wait",
+								reason,
+								waitRef: "recheck-later",
+								question: null,
+								missing: null,
+							};
+				return {
+					value: value as T,
+					model: "fixture",
+					inputTokens: 1,
+					outputTokens: 1,
+					cacheReadTokens: 0,
+					latencyMs: 1,
+				};
+			},
+		}),
+	});
+	try {
+		const key = await f.register();
+		f.advance(1_000);
+		await f.until(
+			() => f.state(key).phase === "waiting" && f.state(key).jobId !== null,
+		);
+		const row = f.state(key);
+		expect(f.queue.get(row.jobId!)?.availableAtMs).toBe(row.dueAtMs!);
+		const unexpected = () => {
+			throw new Error("goal_list_must_only_read");
+		};
+		const work = createGoalReplyWork({
+			store: f.store,
+			goals: f.goals,
+			progress: f.progress,
+			conversation: { sourceInTransaction: unexpected },
+			blocked: unexpected,
+			binding: unexpected,
+			workspaces: createGoalWorkspaceRegistry(undefined),
+			access,
+			scopeKey: "work",
+		});
+		const list = work.list();
+		const progress = list.slots[0]?.progress;
+		expect(progress).toMatchObject({
+			lastDecision: {
+				decision: "wait",
+				reason,
+				review: ["現時点では追加の根拠がない"],
+				method: null,
+			},
+			nextReviewAt: new Date(row.dueAtMs!).toISOString(),
+		});
+		await verifyGoalListRoute(f.store, work.list, list);
+		const host = { list: unexpected } as unknown as GoalHost;
+		const memory = goalMemoryTools(
+			{ tools: [], call: unexpected },
+			host,
+			() => undefined,
+			"work",
+			work("chat", host),
+		);
+		const { name, args } = goalMemory({ action: "list" });
+		let commits = 0;
+		const stop = f.store.onCommit(() => commits++);
+		try {
+			const result = await memory.call(
+				{ id: "list", name, arguments: JSON.stringify(args) },
+				new AbortController().signal,
+			);
+			expect(JSON.parse(result.content).slots[0].progress).toMatchObject({
+				lastDecision: expect.objectContaining({ decision: "wait", reason }),
+				nextReviewAt: new Date(row.dueAtMs!).toISOString(),
+			});
+			expect(commits).toBe(0);
+			expect(calls).toBe(2);
+		} finally {
+			stop();
+		}
+	} finally {
+		await f.close();
+	}
+});
 
 test("one utterance registers and grants once, even on replay, and stale authority cannot execute", async () => {
 	const root = mkdtempSync(join(tmpdir(), "goal-permission-"));

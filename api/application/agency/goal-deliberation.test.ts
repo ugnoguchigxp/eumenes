@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import type { GoalStepContext } from "eumenes-agency/agenda";
+import type { GoalProgress } from "eumenes-agency/agenda/runtime";
+import { goalDecisionSummary } from "./goal-decision-summary";
 import {
 	createLedger,
 	openLedgerStore,
@@ -9,13 +11,14 @@ import {
 import {
 	cycleOf,
 	deliberateGoal,
+	goalSubject,
 	goalThoughtPlan,
 	parkDelayMs,
 	planInputs,
-	SESSION_SYSTEM,
 	stepOffered,
 	type GoalCycle,
 } from "./goal-deliberation";
+import { SESSION_SYSTEM } from "./goal-thought-port";
 import type { GoalCapability } from "./goal-progress-context";
 import { THOUGHT_LIMIT, thoughtCounted } from "./goal-thought-budget";
 import { createIdleWatch, GOAL_IDLE_AFTER_MS } from "./registered-goals";
@@ -336,6 +339,91 @@ test("a step that went wrong opens the next round of the same session, which ref
 	});
 	expect(ledger.readRun(first.cycle!.runId!)?.run.rounds).toBe(2);
 	store.close();
+});
+
+test("only the adopted round of the current goal is read, with a scheduled review only while waiting", async () => {
+	const store = openLedgerStore(":memory:");
+	try {
+		const ledger = createLedger(store);
+		const ctx = context();
+		const { llm } = model({
+			recall,
+			judge: judge("continue"),
+			devise: [procedure(verify), procedure(read, verify)],
+			reflect: [
+				reflect("replan", { differed: "第2周の振り返り" }),
+				reflect("wait", {
+					differed: "未採用の第3周",
+					waitRef: "recheck-later",
+				}),
+			],
+		});
+		const first = await turn(llm, ctx, cycle(), ledger);
+		const second = await turn(llm, ctx, after(cycle(), first), ledger, {
+			verificationFailed: true,
+		});
+		const newer = {
+			...ctx,
+			attempts: [...ctx.attempts, { ...ctx.attempts[0]!, ref: "attempt-new" }],
+		};
+		const third = await turn(llm, newer, after(cycle(), second), ledger);
+		expect(third.thought).toEqual({ runId: second.thought!.runId, round: 3 });
+		const row = {
+			goalId: ctx.goal.id,
+			goalRevision: 1,
+			phase: "waiting",
+			jobId: "goal-review-job",
+			currentWorkId: null,
+			dueAtMs: 30_000,
+			state: {
+				watch: { ref: "configuration-or-input" },
+				cycle: {
+					...cycle(),
+					adoptedThought: { ...second.thought, revision: 1 },
+				},
+			},
+		} as unknown as GoalProgress;
+		const readSummary = (progress: GoalProgress, revision = 1) =>
+			store.read((db) => goalDecisionSummary(db, progress, revision));
+		const summary = readSummary(row)!;
+		expect(summary).toMatchObject({
+			nextReviewAt: "1970-01-01T00:00:30.000Z",
+			lastDecision: {
+				decision: "replan",
+				review: expect.arrayContaining(["第2周の振り返り"]),
+				method: {
+					approach: "検査で確かめる",
+					impact: { changes: "none", minutes: 2 },
+				},
+			},
+		});
+		expect(JSON.stringify(summary)).not.toContain("未採用の第3周");
+		expect(JSON.stringify(summary)).not.toContain(second.thought!.runId);
+		expect(readSummary(row, 2)).toEqual({
+			lastDecision: null,
+			nextReviewAt: null,
+		});
+		expect(
+			readSummary({ ...row, goalId: "another-goal", phase: "observing" }),
+		).toEqual({ lastDecision: null, nextReviewAt: null });
+		expect(
+			readSummary({ ...row, phase: "needs_user" })?.nextReviewAt,
+		).toBeNull();
+		expect(
+			readSummary({ ...row, phase: "completed" })?.nextReviewAt,
+		).toBeNull();
+		expect(readSummary({ ...row, jobId: null }).nextReviewAt).toBeNull();
+		expect(
+			readSummary({ ...row, currentWorkId: "owner-work" }).nextReviewAt,
+		).toBeNull();
+		await ledger.purgeSubject(goalSubject(ctx.goal.id));
+		expect(readSummary(row)).toEqual({
+			lastDecision: null,
+			nextReviewAt: summary.nextReviewAt,
+		});
+	} finally {
+		store.close();
+	}
 });
 
 test("waiting on nothing in particular stops the goal for a while; asking ends the round with the question", async () => {

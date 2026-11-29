@@ -188,13 +188,10 @@ export function createGoalAdvanceHandler(
 		claimRow,
 		finishReceipt,
 		pendingParkedReceipt,
-		now,
 		problem,
 		retryReceipt,
 		scopeAllowed,
-		snapshot,
 		stopped,
-		slotTurn,
 		submit,
 		wake,
 	} = ops;
@@ -344,127 +341,15 @@ export function createGoalAdvanceHandler(
 						throw new Error("goal_completion_conflict");
 				} else submit(db, finished, claim.jobId);
 			} else if (result.kind === "decide" && input?.kind === "decide") {
-				const current = snapshot(db, row);
-				if (
-					!current ||
-					current.context.contextId !== input.snapshot.context.contextId
-				) {
-					// The goal moved on meanwhile: the step is not taken, but what was thought is kept.
-					advance(
-						db,
-						row,
-						(latest) => ({
-							phase: "ready",
-							state: keepingThought(latest, result),
-						}),
-						claim.jobId,
-					);
-					return "stale";
-				}
-				const deliberation = result.deliberation;
-				if (deliberation.kind === "pause") {
-					problem(
-						db,
-						row,
-						deliberation.reason,
-						claim.jobId,
-						deliberation.cycle,
-					);
-					return "applied";
-				}
-				const step = deliberation.step;
-				const capability =
-					step.kind === "act" &&
-					current.capabilities.find(({ ref }) => ref === step.capabilityRef);
-				const watch =
-					step.kind === "wait" &&
-					current.watches.find(({ ref }) => ref === step.watchRef);
-				const retryWhileAsking =
-					step.kind === "ask"
-						? current.watches.find(
-								({ ref }) => ref === goalEditAvailabilityWatch,
-							)
-						: undefined;
-				const accepted =
-					step.kind === "act" && !slotTurn(db, row)
-						? ({ status: "busy" } as const)
-						: goals.applyDecisionInTransaction(db, access, row, step, {
-								nowMs: now(),
-								contextId: current.context.contextId,
-								current: () => true,
-								...(capability
-									? {
-											act: {
-												owner: capability.owner,
-												bindingRevisionId: capability.bindingRevisionId,
-												permitId: capability.permitId,
-												permitRevision: capability.permitRevision,
-												operationRef: capability.operationRef,
-											},
-										}
-									: {}),
-								...(watch ? { watch } : {}),
-								...(retryWhileAsking ? { retryWhileAsking } : {}),
-								...(step.kind === "ask" && {
-									questionSources: current.input.sources,
-								}),
-								...(current.context.configuration && {
-									configurationRef: current.context.configuration.ref,
-								}),
-								canProceedWhileAsking:
-									current.capabilities.length > 0 &&
-									current.context.criteria.some(
-										({ id, status }) =>
-											status === "open" && !step.criterionIds.includes(id),
-									),
-							});
-				if (accepted.status === "applied") {
-					// The rest of the chosen method waits for this step's result; a stop count starts again.
-					const cycle: GoalCycle = {
-						...cycleOf(row),
-						...deliberation.cycle,
-						pending: null,
-						parks: 0,
-					};
-					const kept = goals.transitionProgressInTransaction(
-						db,
-						access,
-						accepted.progress,
-						accepted.progress.progressVersion,
-						(latest) => ({
-							phase: latest.phase,
-							dueAtMs: latest.dueAtMs,
-							state: withCycle(latest.state, cycle),
-						}),
-					);
-					submit(db, kept ?? accepted.progress, claim.jobId);
-				} else if (accepted.status === "busy")
-					advance(
-						db,
-						row,
-						(latest) => ({
-							phase: "waiting",
-							dueAtMs: now() + goalPollMs,
-							state: {
-								...withCycle(latest.state, {
-									...cycleOf(latest),
-									...deliberation.cycle,
-									pending: deliberation.planned,
-								}),
-								next: step,
-								problem: goalSlotBusy,
-							},
-						}),
-						claim.jobId,
-					);
-				else if (accepted.status !== "replayed")
-					problem(
-						db,
-						row,
-						"goal_decision_" + accepted.status,
-						claim.jobId,
-						deliberation.cycle && budgetOf(deliberation.cycle),
-					);
+				return settleGoalDecision(
+					goals,
+					ops,
+					db,
+					row,
+					claim.jobId,
+					input,
+					result,
+				);
 			} else problem(db, row, "goal_worker_unavailable", claim.jobId);
 			return "applied";
 		},
@@ -473,6 +358,151 @@ export function createGoalAdvanceHandler(
 			goals.clearGoalJobInTransaction(db, job.payload, job.jobId);
 		},
 	};
+}
+
+function settleGoalDecision(
+	goals: GoalStore,
+	ops: Pick<
+		GoalAdvanceOps,
+		"snapshot" | "advance" | "problem" | "now" | "slotTurn" | "submit"
+	>,
+	db: Database,
+	row: GoalProgress,
+	jobId: string,
+	input: Extract<Prepared, { kind: "decide" }>,
+	result: Extract<Result, { kind: "decide" }>,
+) {
+	const { snapshot, advance, problem, now, slotTurn, submit } = ops;
+	const access = goalAccess(row);
+	const current = snapshot(db, row);
+	if (
+		!current ||
+		current.context.contextId !== input.snapshot.context.contextId
+	) {
+		// The goal moved on meanwhile: the step is not taken, but what was thought is kept.
+		advance(
+			db,
+			row,
+			(latest) => ({
+				phase: "ready",
+				state: keepingThought(latest, result),
+			}),
+			jobId,
+		);
+		return "stale";
+	}
+	const deliberation = result.deliberation;
+	const adoptedThought = deliberation.thought && {
+		...deliberation.thought,
+		revision: row.goalRevision,
+	};
+	if (deliberation.kind === "pause") {
+		problem(
+			db,
+			row,
+			deliberation.reason,
+			jobId,
+			adoptedThought && deliberation.reason === "goal_wait_recheck"
+				? { ...deliberation.cycle, adoptedThought }
+				: deliberation.cycle,
+		);
+		return "applied";
+	}
+	const step = deliberation.step;
+	const capability =
+		step.kind === "act" &&
+		current.capabilities.find(({ ref }) => ref === step.capabilityRef);
+	const watch =
+		step.kind === "wait" &&
+		current.watches.find(({ ref }) => ref === step.watchRef);
+	const retryWhileAsking =
+		step.kind === "ask"
+			? current.watches.find(({ ref }) => ref === goalEditAvailabilityWatch)
+			: undefined;
+	const accepted =
+		step.kind === "act" && !slotTurn(db, row)
+			? ({ status: "busy" } as const)
+			: goals.applyDecisionInTransaction(db, access, row, step, {
+					nowMs: now(),
+					contextId: current.context.contextId,
+					current: () => true,
+					...(capability
+						? {
+								act: {
+									owner: capability.owner,
+									bindingRevisionId: capability.bindingRevisionId,
+									permitId: capability.permitId,
+									permitRevision: capability.permitRevision,
+									operationRef: capability.operationRef,
+								},
+							}
+						: {}),
+					...(watch ? { watch } : {}),
+					...(retryWhileAsking ? { retryWhileAsking } : {}),
+					...(step.kind === "ask" && {
+						questionSources: current.input.sources,
+					}),
+					...(current.context.configuration && {
+						configurationRef: current.context.configuration.ref,
+					}),
+					canProceedWhileAsking:
+						current.capabilities.length > 0 &&
+						current.context.criteria.some(
+							({ id, status }) =>
+								status === "open" && !step.criterionIds.includes(id),
+						),
+				});
+	if (accepted.status === "applied") {
+		// The rest of the chosen method waits for this step's result; a stop count starts again.
+		const cycle: GoalCycle = {
+			...cycleOf(row),
+			...deliberation.cycle,
+			...(adoptedThought && { adoptedThought }),
+			pending: null,
+			pendingThought: null,
+			parks: 0,
+		};
+		const kept = goals.transitionProgressInTransaction(
+			db,
+			access,
+			accepted.progress,
+			accepted.progress.progressVersion,
+			(latest) => ({
+				phase: latest.phase,
+				dueAtMs: latest.dueAtMs,
+				state: withCycle(latest.state, cycle),
+			}),
+		);
+		submit(db, kept ?? accepted.progress, jobId);
+	} else if (accepted.status === "busy")
+		advance(
+			db,
+			row,
+			(latest) => ({
+				phase: "waiting",
+				dueAtMs: now() + goalPollMs,
+				state: {
+					...withCycle(latest.state, {
+						...cycleOf(latest),
+						...deliberation.cycle,
+						pending: deliberation.planned,
+						pendingThought: deliberation.thought ?? null,
+					}),
+					next: step,
+					problem: goalSlotBusy,
+				},
+			}),
+			jobId,
+		);
+	else if (accepted.status !== "replayed")
+		problem(
+			db,
+			row,
+			"goal_decision_" + accepted.status,
+			jobId,
+			deliberation.cycle && budgetOf(deliberation.cycle),
+		);
+	return "applied";
 }
 
 async function executeGoalAdvance(

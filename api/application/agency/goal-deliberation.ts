@@ -7,10 +7,10 @@ import {
 	runPlan,
 	type Ledger,
 	type LlmPort,
-	type LlmRequest,
 	type RunResult,
 } from "eumenes-thought-plan";
 import document from "eumenes-thought-plan/plans/goal-pursuit.json" with { type: "json" };
+import { portForTurn } from "./goal-thought-port";
 import type { GoalCapability } from "./goal-progress-context";
 import {
 	ownerNotice,
@@ -52,6 +52,11 @@ type Current = {
 	readonly kind: "act" | "verify" | "wait";
 };
 
+export type GoalThoughtRound = {
+	readonly runId: string;
+	readonly round: number;
+};
+
 /**
  * What the host keeps between turns, under `state.cycle` of the goal's progress: the session this autonomous run
  * thinks in, the step carried out last and the rest of the procedure, the steps that went as expected since the
@@ -64,6 +69,9 @@ export type GoalCycle = {
 	readonly remaining: readonly PlannedStep[];
 	readonly since: readonly { step: string; observed: string | null }[];
 	readonly pending: PlannedStep | null;
+	readonly pendingThought?: GoalThoughtRound | null;
+	readonly adoptedThought?:
+		(GoalThoughtRound & { readonly revision: number }) | null;
 	readonly parks: number;
 	/** The latest finished attempt when the goal last took a step or read a result: older ones are not news. */
 	readonly consumed: string | null;
@@ -137,7 +145,10 @@ export type Deliberation = (
 			readonly planned: PlannedStep | null;
 	  }
 	| { readonly kind: "pause"; readonly reason: string }
-) & { readonly cycle?: Partial<GoalCycle> };
+) & {
+	readonly cycle?: Partial<GoalCycle>;
+	readonly thought?: GoalThoughtRound | null;
+};
 
 type Snapshot = {
 	readonly ordinaryWorkspace?: boolean;
@@ -464,10 +475,10 @@ export async function deliberateGoal(input: {
 		const resumed = take(
 			cycle.pending,
 			"決めた手を、実行先が空いたので始める。",
-			{ pending: null },
+			{ pending: null, pendingThought: null },
 		);
-		if (resumed) return resumed;
-		cycle = { ...cycle, pending: null, remaining: [] };
+		if (resumed) return { ...resumed, thought: cycle.pendingThought };
+		cycle = { ...cycle, pending: null, pendingThought: null, remaining: [] };
 	}
 	const due = dueVerification(context);
 	if (due) {
@@ -580,6 +591,7 @@ export async function deliberateGoal(input: {
 		procedure: Procedure | null;
 	};
 	const first = run.round === 1;
+	const thought = { runId: run.runId, round: run.round };
 	const said = first ? outputs.judgment : outputs.reflection;
 	const reason =
 		outputs.procedure?.reason ??
@@ -608,12 +620,14 @@ export async function deliberateGoal(input: {
 				kind: "pause",
 				reason: "goal_wait_recheck",
 				cycle: { ...cycle, ...spent, current },
+				thought,
 			};
 		return offeredOrPause(context, {
 			kind: "step",
 			step: { ...base, kind: "wait", watchRef: said.waitRef! },
 			planned: null,
 			cycle: { ...cycle, ...spent, current },
+			thought,
 		});
 	}
 	if (said?.decision === "ask")
@@ -627,6 +641,7 @@ export async function deliberateGoal(input: {
 			},
 			planned: null,
 			cycle: { ...cycle, ...spent, current: null },
+			thought,
 		});
 	const procedure = outputs.procedure;
 	const [next, ...rest] = procedure?.candidates[procedure.chosen]?.steps ?? [];
@@ -641,6 +656,7 @@ export async function deliberateGoal(input: {
 		step: toGoalStep(context, next, reason ?? ""),
 		planned: next,
 		cycle: { ...cycle, ...spent, remaining: rest, current: currentOf(next) },
+		thought,
 	});
 }
 
@@ -659,69 +675,6 @@ function offeredOrPause(
 				reason: "goal_step_not_offered",
 				...(deliberation.cycle && { cycle: budgetOf(deliberation.cycle) }),
 			};
-}
-
-/**
- * How a session reaches the Eumenes model connection, which sends a system message and the messages after it:
- * the system is the same for every stage, and each stage's own system context opens its turn, so the leading
- * messages stay the same from stage to stage and their cached prefix carries over.
- */
-export const SESSION_SYSTEM =
-	"思考プランの段に、一段ずつ答える。各段の指示はその段の依頼の先頭にあり、それまでのやり取りはこのセッションの前の段である。出力は指定の形式だけにする。";
-const turnText = (system: string, prompt: string) =>
-	`# この段の指示\n${system}\n\n# 入力\n${prompt}`;
-export function sessionMessages(request: LlmRequest<unknown>) {
-	const turns = request.session?.turns ?? [];
-	return [
-		...turns.flatMap((turn) => [
-			{ role: "user" as const, content: turnText(turn.system, turn.prompt) },
-			{ role: "assistant" as const, content: turn.output },
-		]),
-		{
-			role: "user" as const,
-			content: turnText(request.system, request.prompt),
-		},
-	];
-}
-
-/**
- * The model port for a turn: the session as messages; a call the host preempted (an `AbortError` with no code while the job still runs)
- * is marked retryable, and an unusable answer keeps its own reason as the code.
- */
-function portForTurn(llm: LlmPort): LlmPort {
-	return {
-		async complete(request, signal) {
-			try {
-				// The session goes as messages under one system; the host port sends them as they are.
-				return await llm.complete(
-					{
-						...request,
-						system: SESSION_SYSTEM,
-						messages: sessionMessages(request),
-					} as typeof request,
-					signal,
-				);
-			} catch (error) {
-				const failure = (error ?? {}) as {
-					name?: unknown;
-					code?: unknown;
-					reasonCode?: unknown;
-				};
-				if (typeof failure.code === "string") throw error;
-				if (failure.name === "AbortError" && !signal.aborted)
-					throw Object.assign(new Error("llm_preempted"), {
-						code: "llm_preempted",
-						retryable: true,
-					});
-				if (typeof failure.reasonCode === "string")
-					throw Object.assign(new Error(failure.reasonCode), {
-						code: `llm_${failure.reasonCode}`.replace(/[^a-z0-9_]/g, "_"),
-						retryable: false,
-					});
-				throw error;
-			}
-		},
-	};
 }
 
 /**

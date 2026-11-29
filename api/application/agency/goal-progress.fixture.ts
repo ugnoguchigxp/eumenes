@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { LlmPort } from "eumenes-agency";
 import { goalStepSchema, type GoalStepContext } from "eumenes-agency/agenda";
 import { createGoalStore, goalMigrations } from "eumenes-agency/agenda/runtime";
+import { createLedger, thoughtPlanMigrations } from "eumenes-thought-plan";
 import {
 	createGoalsService,
 	migrations as goalsMigrations,
@@ -42,6 +43,7 @@ export function fixture(
 		...goalsMigrations,
 		...goalMigrations,
 		...queueMigrations,
+		...thoughtPlanMigrations,
 	]);
 	const goals = createGoalStore(
 		store,
@@ -79,6 +81,7 @@ export function fixture(
 		goals,
 		queue,
 		llm: () => llm,
+		thoughtLedger: createLedger(store),
 		deliberate,
 		nowMs: () => now,
 		enabled: () => true,
