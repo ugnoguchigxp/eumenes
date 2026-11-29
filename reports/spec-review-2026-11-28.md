@@ -204,7 +204,7 @@
 | [会話の読取りツール](../spec/.todo/conversation-read-tools-design-2026-10-31.md) | 一部実施。R1〜R3と履歴担当は固定検証済み。§7.1にR4のWorld読取り口、反映後の検索・live測定が未実施と明記。 |
 | [会話サブエージェント整理](../spec/.todo/conversation-subagent-llm-refactoring-plan-2026-10-17.md) | 一部実施。P2・P3はfixture済み、D項目とP1・P4・P5は未了。 |
 | [ツール呼出しの安定化](../spec/.todo/conversation-toolcall-reliability-design-2026-10-27.md) | 一部実施・一部撤回。P1・P2はfixture済みで、順序案の一部は利用者判断で撤回。会話入力と呼出し方式は後続設計で変更された。 |
-| [会話からの仕事引継ぎ](../spec/.todo/conversation-work-handoff-design-2026-11-23.md) | 未実施の設計案。合意前で、現行の訂正試験にも失敗が残る。 |
+| [会話からの仕事引継ぎ](../spec/.archived/conversation-work-handoff-design-2026-11-23.md) | 未実施の設計案。合意前で、現行の訂正試験にも失敗が残る。 |
 | [判断モデル比較](../spec/.todo/decision-model-benchmark-design.md) | 一部実施。初版CLI・集計はあるが、実時間保持・GPU/NPU・bootstrap等が未実装。 |
 | [開発監督](../spec/.todo/development-supervisor-design-2026-11-22.md) | 一部実施。初版の実編集と隔離検証を§7に記録。後続の登録目標・Claude実行設計にも変更があり、最新版の実目標受入は未完了。 |
 | [Docling Desk接続](../spec/.todo/docling-desk-integration-design-2026-10-25.md) | 未完。修正済み上流版の配備・実接続再受入と全体gateが未了。 |
@@ -214,7 +214,7 @@
 | [日常作業の進行契約](../spec/.archived/everyday-task-agent-progress-contract-proposal-2026-10-21.md) | 一部実施。固定検証済みだが実モデル受入未達で有効化しない。 |
 | [外部アプリ共通契約](../spec/.archived/external-apps-artifacts-implementation-plan-2026-10-09.md) | 未実施の草案。個別Artifactの実装を汎用契約の完成と混同しない。 |
 | [生成画像・音楽の会話への配達](../spec/.todo/generated-media-delivery-design-2026-11-15.md) | 一部実施。段階1・2は記録済み、音声ファイルの受口と音の分析（段階3・4）は計画。 |
-| [目標の待機中思考](../spec/.todo/goal-idle-deliberation-redesign-2026-11-26.md) | 一部実施・進行中差分。§9に最終周の読取口が未実装とあり、思考方式の一部は後続で置換。 |
+| [目標の待機中思考](../spec/.archived/goal-idle-deliberation-redesign-2026-11-26.md) | 一部実施・進行中差分。§9に最終周の読取口が未実装とあり、思考方式の一部は後続で置換。 |
 | [改善計画1：会話・Pipeline](../spec/.todo/grok-improvement-plan-1-dialogue-pipeline-2026-11-17.md) | 一部実施。[検証記録](../spec/verification/grok-plan-1-dialogue-pipeline-2026-11-17.md)では1-01・1-02を確認し、1-03以降の多くの評価・修正、domain検証、liveが未実施。 |
 | [改善計画2：状態・復旧](../spec/.todo/grok-improvement-plan-2-state-recovery-2026-11-17.md) | 一部実施。[検証記録](../spec/verification/grok-plan-2-state-recovery-2026-11-17.md)では2-01・02の既存差分を検証し、2-04・10を修正。2-03・07〜09・11・13〜19等は未実施または未実装。 |
 | [改善計画3：Web・音声・検証](../spec/.todo/grok-improvement-plan-3-web-voice-verification-2026-11-17.md) | 一部実施。[検証記録](../spec/verification/grok-plan-3-web-voice-verification-2026-11-17.md)では初回JSを削減したが当時の上限に未達。複数項目の評価、統合検証、音声実機3往復は未実施。 |
@@ -261,7 +261,7 @@
 | [再利用可能な制作](../spec/.todo/reusable-content-workflows-design-2026-11-09.md) | 一部実施。Web本文等の固定試験済み、実モデルの生成時間と結果確認が残る。 |
 | [取消対象の構造解析](../spec/.archived/router-cancellation-structure-design-2026-11-06.md) | 一部実施。EUM002の固定実装済みだが実モデル受入は継続。 |
 | [Routerパッケージ統合](../spec/.archived/router-package-integration-2026-11-04.md) | 一部実施・後続方式へ変更。固定・実モデル検証の記録あり。独立Routerは会話主導方式で撤去対象となり、旧設計全体の現行適用は確認できない。 |
-| [runエラー報告](../spec/.todo/run-error-report-design-2026-10-17.md) | 一部実施。2026-11-28にAPIとCLIの固定・結合16件が成功。一方、設計のbuild commit hash表示は本文に未掲載と記録され、現行の組立コードにも確認できない。実機確認も未実施。 |
+| [runエラー報告](../spec/.archived/run-error-report-design-2026-10-17.md) | 一部実施。2026-11-28にAPIとCLIの固定・結合16件が成功。一方、設計のbuild commit hash表示は本文に未掲載と記録され、現行の組立コードにも確認できない。実機確認も未実施。 |
 | [評価点改善計画](../spec/.todo/score-improvement-plan-2026-10-31.md) | 一部実施。音声実機受入・性能live測定等は未実施、再起動継続案は実施しないと決定。 |
 | [Skillによるレビュー](../spec/.todo/skill-based-review-design-2026-11-14.md) | 一部実施。実モデルの評価は2回とも期限内に完了せず、稼働画面の受入も未確認。 |
 | [Spatialモデル目録](../spec/spatial-model-catalog-2026-10-18.md) | 一部合意。アニメーションの周期・位相は未制作・未実装。 |

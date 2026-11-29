@@ -175,7 +175,7 @@ refused: duplicate（同じ依頼を Claude Code が a7 で進めている）
 | 文書 | 扱い |
 | --- | --- |
 | [作業場所・担当・承認の引き継ぎ](../.archived/conversation-delegation-continuity-2026-11-22.md) §3（実行確認への同意をそのターンの受付に結び付ける） | 確認の台帳の廃止に伴い置き換える。§1・§2・§4 は残す |
-| [会話から依頼した仕事の継続・結果共有と読み上げの実装計画書](conversation-work-handoff-design-2026-11-23.md)（合意前） | 「仕事台帳から次の会話に渡す」は、本書の `assignments` と作業報告メモで置き換える。質問・確認を一度だけ届ける規則は、§4.4 の `answer` で満たす |
+| [会話から依頼した仕事の継続・結果共有と読み上げの実装計画書](../.archived/conversation-work-handoff-design-2026-11-23.md)（合意前） | 「仕事台帳から次の会話に渡す」は、本書の `assignments` と作業報告メモで置き換える。質問・確認を一度だけ届ける規則は、§4.4 の `answer` で満たす |
 | ContextWindow 仕様 §10.1（会話の TODO） | 本書で置き換える |
 
 ## 9. 実装順と合格条件

@@ -25,7 +25,7 @@
 | 本家の目標処理とキュー | 登録・結果・期限から対象を起こし、現在版・許可・副作用を照合する。既存の背景キュー、同一処理の重複排除、期限付きの実行権、起動時の復旧を使う。この処理をサーバーのライフサイクルに登録する。[目標の組立](../../api/application/agency/goal-agenda.ts)・[キュー](../../api/domains/queue/service/index.ts)・[ライフサイクル](../../api/application/server-lifecycles.ts) |
 | 作業の担当と会話 | 登録済みの実行先が仕事を受け付け、照会可能なIDと証拠を返す。会話は登録・許可・訂正・質問への返答・報告の配送を扱う。進捗は `list_goals` からも読める。[実行契約](../../api/domains/tool-runtime/contracts/task-execution.ts)・[会話の目標ツール](../../api/application/agency/always-on-goal-reply.ts) |
 
-初回の対象は利用者が明示登録した10枠。既存の二つの Goals スコープは枠が指す元のID・所有者・版で解決する。記憶担当の提案を仕事に昇格させる操作、二区画の統合、別の会話への通知はこの変更に含めない。会話から委任した仕事と共用する質問・作業ID・参照の照合は、同日の引き渡し設計と同じ所有元を使う。[記憶の設計](memory-architecture-redesign-2026-11-22.md)・[仕事の引き渡し設計 §2–3](conversation-work-handoff-design-2026-11-23.md)
+初回の対象は利用者が明示登録した10枠。既存の二つの Goals スコープは枠が指す元のID・所有者・版で解決する。記憶担当の提案を仕事に昇格させる操作、二区画の統合、別の会話への通知はこの変更に含めない。会話から委任した仕事と共用する質問・作業ID・参照の照合は、同日の引き渡し設計と同じ所有元を使う。[記憶の設計](memory-architecture-redesign-2026-11-22.md)・[仕事の引き渡し設計 §2–3](../.archived/conversation-work-handoff-design-2026-11-23.md)
 
 ## 3. 未達の目標に次の手を残す
 

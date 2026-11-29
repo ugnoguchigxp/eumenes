@@ -10,4 +10,4 @@
 - 稼働環境では、検証用の会話から Claude Code に `package.json` の `scripts.start` と対応するファイルの照合を読み取り専用で頼んだ。現行の管理型 Claude Code（`toolchain:claude-code.request@7`）が依頼を受け、端末画面に対応する実行が終了した。元の会話に、`bun api/application/server.ts`、起動先ファイルの存在、ファイル変更なしが1件の完了報告として届いた。実行を伴わない確認は出なかった。会話の実行IDは `ffe0feb3-63a6-4a04-a87b-d44c7fc9a7ee`。
 - 稼働環境で確認したのは現行の依頼と作業報告の経路。直接端末用の通知処理は隔離環境で再検証した。
 
-[完了通知の処理](../../api/application/work/claude-code-reports.ts) · [回帰試験](../../api/application/work/claude-code-reports.test.ts) · [元の計画と残件](../.todo/conversation-work-handoff-design-2026-11-23.md#22-同意を届け端末で続けた結果を戻す)
+[完了通知の処理](../../api/application/work/claude-code-reports.ts) · [回帰試験](../../api/application/work/claude-code-reports.test.ts) · [元の計画と残件](../.archived/conversation-work-handoff-design-2026-11-23.md#22-同意を届け端末で続けた結果を戻す)

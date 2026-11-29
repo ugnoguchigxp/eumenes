@@ -87,7 +87,7 @@ Doclingに保存した文書をチップから既存の取込みで作業用文�
 4. 起動時に `AssignmentDetails.diagnosticRef` を解決し、ホストが確認済みの時刻・段階・理由・状態・追跡IDを `ExecutionReference` として `TaskLifecyclePort.startInTransaction` に渡す。登録する参照の所有元はdialogueとし、applicationの `validReferenceInTransaction` から観測の会話、出所、digestを検証する。実際のClaude Code起動指示にも、ホストが同じ診断を添える。assignmentのroot IDが同じ再送は既存の仕事に合流させる。 [起動時に使う詳細](../../api/domains/dialogue/service/agency-actions.ts) · [参照の検証口](../../api/application/toolchain/task-execution-sources.ts)
 5. 初回のタスクは既存の分析モードと読み取り権限で実行する。原因、調べた結果、修正案、受入条件を作業報告にする。実装は、利用者が提案の範囲を承認し、別途依頼した回に始める。 [担当からの復帰](../../api/domains/dialogue/service/specialist-settle.ts) · [診断参照の検証](../../api/domains/dialogue/service/diagnostic-evidence.ts) · [管理型エラー修正](../../api/domains/capabilities/bundles/claude-code-task.bundle.json) · [読み取り権限での起動](../../api/domains/claude-code/lifecycle.ts)
 
-通常の障害観測はデバッグモードの入力採取と独立して扱う。通常会話は短い観測一覧を受け取り、詳細は選んだ参照を起動時に解決する。この構成なら `read_runs` の退避後も状態の `e<n>` から分析を頼める。調査時に見つかった選択履歴CLIの契約ずれも直し、削除済みの `repaired` がないAPI応答を読めるようにする。 [エラーレポートの設計](run-error-report-design-2026-10-17.md) · [入力の最適化計画](conversation-input-size-budget-design-2026-11-28.md) · [選択履歴クライアント](../../client/toolchain-history.ts)
+通常の障害観測はデバッグモードの入力採取と独立して扱う。通常会話は短い観測一覧を受け取り、詳細は選んだ参照を起動時に解決する。この構成なら `read_runs` の退避後も状態の `e<n>` から分析を頼める。調査時に見つかった選択履歴CLIの契約ずれも直し、削除済みの `repaired` がないAPI応答を読めるようにする。 [エラーレポートの設計](../.archived/run-error-report-design-2026-10-17.md) · [入力の最適化計画](conversation-input-size-budget-design-2026-11-28.md) · [選択履歴クライアント](../../client/toolchain-history.ts)
 
 ## 6. 音声で担当を切り替える
 

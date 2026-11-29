@@ -8,4 +8,4 @@
 
 関連するWeb試験189件が合格した。固定コピーでの `voice-dialogue`、`audio`、`dialogue`、`inference` の標準検証も合格し、Bun 1082件とWeb 199件が通った。稼働環境での確認は未実施。
 
-[画面の回帰試験](../../web/src/workspace/ConversationFailures.test.tsx) · [画面の表示](../../web/src/workspace/ConversationFailures.tsx) · [元の計画と残件](../.todo/conversation-work-handoff-design-2026-11-23.md#4-ttsの実測再現結果と実装方針)
+[画面の回帰試験](../../web/src/workspace/ConversationFailures.test.tsx) · [画面の表示](../../web/src/workspace/ConversationFailures.tsx) · [元の計画と残件](../.archived/conversation-work-handoff-design-2026-11-23.md#4-ttsの実測再現結果と実装方針)

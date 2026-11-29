@@ -11,4 +11,4 @@
 - サーバーが受理した再生終了報告を再送しても、発話の版や記録が二重に更新されないことを確認した。
 - 固定コピーで `bun run verify -- --domain voice-dialogue --domain audio --domain dialogue --domain inference` が合格した。Bun 1082件、Web 199件が合格し、検証前後の入力は一致した。試験では通信と音声出力を制御し、稼働環境や実機器での受入は未実施。
 
-[Webの回帰試験](../../web/src/domains/voice-dialogue/test/playback-retry.test.tsx) · [再生処理](../../web/src/domains/voice-dialogue/hooks/chunk-player.ts) · [元の計画と残件](../.todo/conversation-work-handoff-design-2026-11-23.md#4-ttsの実測再現結果と実装方針)
+[Webの回帰試験](../../web/src/domains/voice-dialogue/test/playback-retry.test.tsx) · [再生処理](../../web/src/domains/voice-dialogue/hooks/chunk-player.ts) · [元の計画と残件](../.archived/conversation-work-handoff-design-2026-11-23.md#4-ttsの実測再現結果と実装方針)
