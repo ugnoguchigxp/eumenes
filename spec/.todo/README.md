@@ -61,7 +61,7 @@
 | [Markdown共同編集フルbundle](markdown-collaboration-full-bundle-design-2026-11-07.md) | 未完。構築中・Docling保存を優先し、受入までを残す。 |
 | [Pipeline強化](pipeline-0.1.0-hardening-2026-11-06.md) | 一部実施。実モデル記録ではPipelineに届いた1題材で子2件が完了。一方、通常の複数依頼の選択は未達で、計算した値を会話に届けない問題も残った。 |
 | [調査失敗と先読み](research-failure-reply-and-readahead-2026-10-17.md) | 一部実施。fixture済みだが古い登録文面の相違と、調査失敗時の音声読み上げの実機確認が残る。 |
-| [調査経路の性能](research-routing-performance-2026-11-08.md) | 一部実施。固定試験・実接続検証の結果、自然文取消と報告品質が未達。 |
+| [調査経路の性能](research-routing-performance-2026-11-08.md) | 一部実施。調査報告の品質と性能改善の確認が残る。[会話からの調査の中止](../.archived/conversation-research-cancellation-2026-11-29.md)は完了。 |
 | [Skillによるレビュー](skill-based-review-design-2026-11-14.md) | 一部実施。実モデルの評価は2回とも期限内に完了せず、稼働画面の受入も未確認。 |
 | [専門担当の評価](specialist-evaluator-design-2026-11-13.md) | 提案・一部方針のみ合意。PursuitとCollaborationの廃案およびEvaluator任意利用は利用者方針だが、後継構成・移行順・評価範囲は合意前。 |
 | [担当検索と選択](toolchain-search-choice-design-2026-10-30.md) | 一部実施。段階1・2は実装、予約とブラウザー汎用担当・パイプラインの段階3・4は本文で未実装。後続の各機能と元の全条件が同一かは未確定。 |
@@ -75,7 +75,7 @@
 | [Canvas改善](canvas-app-improvement-plan-2026-11-23.md) | 一部実施。改善・固定検証済み、保持方針とArtifact正式gateが残る。 |
 | [Canvas統合](canvas-app-integration-2026-11-12.md) | 一部実施。描画・画面操作まで実受入した後、受付票の不具合を修正。修正後の会話通しは未確認。 |
 | [Docling Desk接続](docling-desk-integration-design-2026-10-25.md) | 未完。修正済み上流版の配備・実接続再受入と全体gateが未了。 |
-| [MarkdownとLARM文書](markdown-larm-documents-integration-2026-11-07.md) | 一部実施。検証記録で実LARM保存・読戻しは確認、競合ダイアログ操作の完了は未観測。 |
+| [MarkdownとLARM文書](markdown-larm-documents-integration-2026-11-07.md) | 実LARMの保存・読戻しと、[手元の編集を残す競合解決](../.archived/markdown-save-conflict-local-edit-2026-11-29.md)は確認済み。一括検証の再確認が残る。 |
 | [3D命令の準備](model3d-command-readiness-fix-2026-10-31.md) | 一部実施。domain検証は成功、実LARM依頼はwaiting_gpuからの完成・GLB取得未確認。 |
 | [物体認識の対象・引継ぎ](object-recognition-targets-and-llm-handoff-design-2026-10-18.md) | 一部実施。対象指定は上流対応待ち、§5.3はfixture済み。 |
 | [OCR補正・範囲・QR](ocr-correction-region-qr-design-2026-10-25.md) | 一部実施。固定・ブラウザー検証あり、実LLMの補正品質受入は未達。 |
@@ -100,7 +100,6 @@
 
 | 計画 | 残ること・制約 |
 | --- | --- |
-| [`dev:apply` で開発環境を反映](dev-apply-implementation-plan-2026-11-29.md) | 実装済み。固定コピーで application 103 件、Chromium での反映・二重実行・失敗後の再試行、CSP 試験が通過。 |
 | [クラウド画像入力](cloud-image-input-implementation-plan-2026-11-07.md) | 一部実施。§11では稼働Webからの画像送信・実モデル回答・再読込が成功。一方、能力を公開しない他の接続方式の有効化と全体gateはチェック未完了。 |
 | [CPU計算統合](compute-cpu-integration-design-2026-10-21.md) | 一部実施。実CPU計算と表示は確認、親会話の最終文が形式エラーで失敗し通し受入は未完。 |
 | [判断モデル比較](decision-model-benchmark-design.md) | 一部実施。初版CLI・集計はあるが、実時間保持・GPU/NPU・bootstrap等が未実装。 |
@@ -131,11 +130,11 @@
 | [記憶の更新と思考を1本のセッションに重ねる設計](background-session-design-2026-11-28.md) | 見送り（2026-11-28、利用者の判断）。背景の呼出し（steward の記憶の段、agency の思考）を1本の Codex スレッドに重ねる案。事実確認と評価まで。実装しない。 |
 | [目標の操作を memory に統合する設計](goal-memory-tool-integration-design-2026-11-29.md) | 実装済み・固定試験済み（2026-11-29）。登録目標の 3 本（`list_goals`・`register_goal`・`update_goal`）をなくし、`memory` の `kind: goal` で操作・確認する。実測は未実施。 |
 | [会話デバッグ診断](conversation-debug-diagnostics-implementation-plan-2026-11-15.md) | 未実施の計画。導入の実施記録を確認できず、既存診断と同一と判断できない。 |
-| [会話と調査メモのMarkdown文書化と障害引き継ぎ](conversation-markdown-and-error-handoff-design-2026-11-28.md) | 文書作成、共同編集への資料参照、失敗記録からClaude Code分析への引き継ぎ、音声切り替えが残る。[回答生成の時間切れの診断](../.archived/conversation-answer-timeout-diagnostic-2026-11-28.md)は完了。 |
+| [会話と調査メモのMarkdown文書化と障害引き継ぎ](conversation-markdown-and-error-handoff-design-2026-11-28.md) | 共同編集への資料参照、失敗記録からClaude Code分析への引き継ぎ、音声切り替えが残る。[会話からのMarkdown作成・保存・チップ表示](../.archived/conversation-markdown-compose-live-2026-11-29.md)と[回答生成の時間切れの診断](../.archived/conversation-answer-timeout-diagnostic-2026-11-28.md)は完了。 |
 | [会話の読取りツール](conversation-read-tools-design-2026-10-31.md) | 一部実施。R1〜R3と履歴担当は固定検証済み。§7.1にR4のWorld読取り口、反映後の検索・live測定が未実施と明記。 |
 | [会話サブエージェント整理](conversation-subagent-llm-refactoring-plan-2026-10-17.md) | 一部実施。P2・P3はfixture済み、D項目とP1・P4・P5は未了。 |
 | [ツール呼出しの安定化](conversation-toolcall-reliability-design-2026-10-27.md) | 一部実施・一部撤回。P1・P2はfixture済みで、順序案の一部は利用者判断で撤回。会話入力と呼出し方式は後続設計で変更された。 |
-| [会話からの仕事引継ぎ](conversation-work-handoff-design-2026-11-23.md) | 担当との引継ぎと句の公開通知が残る。完了記録は[端末作業の完了報告](../.archived/terminal-completion-report-only-2026-11-28.md)、[単発の通信失敗](../.archived/voice-playback-transport-retry-2026-11-28.md)、[再試行後の再生位置の表示](../.archived/voice-playback-position-2026-11-28.md)、[再起動後の中断表示](../.archived/voice-playback-restart-notice-2026-11-28.md)。 |
+| [会話からの仕事引継ぎ](conversation-work-handoff-design-2026-11-23.md) | 直接端末との引継ぎや句の公開通知が残る。完了記録は[管理型 Claude Code の質問への回答と再開](../.archived/claude-code-question-answer-resume-2026-11-29.md)、[端末作業の完了報告](../.archived/terminal-completion-report-only-2026-11-28.md)、[単発の通信失敗](../.archived/voice-playback-transport-retry-2026-11-28.md)、[再試行後の再生位置の表示](../.archived/voice-playback-position-2026-11-28.md)、[再起動後の中断表示](../.archived/voice-playback-restart-notice-2026-11-28.md)。 |
 | [LARM後続計画](eumenes-larm-followup-plan-2026-10-24.md) | 一部実施。A〜CとD切分けは完了、通常配置の受入と接続寿命の追加設計が保留。 |
 | [LARM空き待ち](larm-capacity-wait-design-2026-11-01.md) | 一部実施。各domainの固定検証は成功したがT7・T8の専用試験、live・実機器受入は未了。 |
 | [LARM接続キャッシュ](larm-connection-cache-design-2026-10-25.md) | 一部実施。Q1・Q2は実装済み、Q3は未着手と記載。 |
