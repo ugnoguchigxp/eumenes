@@ -26,6 +26,8 @@
 
 ## 3. 会話とメモから文書を作成する
 
+開始点付きの会話と調査メモからMarkdownを作成し、Doclingへ保存して完了報告のチップから開く項目は、[通し確認の完了記録](../.archived/conversation-markdown-compose-live-2026-11-29.md)へ移した。
+
 ### 担当を選んで受け付ける
 
 - 単発の文書作成を、task型の `markdown.compose` として登録する。候補カードには、会話と既存メモを読みMarkdown文書を返すと記載する。共同編集のカードには、作業用文書を画面で開いて継続編集する用途を記載する。LLMが依頼全体から担当を選ぶ。作成担当の可用性は推論、資料の読み取り、文書の書き出しで判定する。Doclingの保存可否は作成後のreceiptで伝える。
@@ -97,7 +99,7 @@ Doclingに保存した文書をチップから既存の取込みで作業用文�
 
 | 順序 | 変更する箇所 | 完了の証拠 |
 | --- | --- | --- |
-| 1 | `dialogue` の候補IDと拒否結果、`conversation` の範囲読み取り、メモ本文の解決、`markdown` の作成タスク。 | 発言から資料取得、生成、保存receipt、文書チップまで通る。 |
+| 1 | `dialogue` の候補IDと拒否結果、`conversation` の範囲読み取り、メモ本文の解決、`markdown` の作成タスク。 | 資料取得からDocling保存、文書チップまでの [通し確認が完了](../.archived/conversation-markdown-compose-live-2026-11-29.md)。 |
 | 2 | Markdown共同編集binding、作業用文書IDと資料参照。 | 作成済み文書を開いて編集し、更新後の本文と版を読み戻せる。 |
 | 3 | Markdown・音声の失敗観測、`dialogue` の診断参照と転送、`claude-code` の管理タスクの起動。 | 503を発生させ、該当する観測を読み取り専用の分析へ一度だけ渡せる。 |
 | 4 | `dialogue` の引き継ぎ確定通知と `voice-dialogue` の世代切り替え。 | 案内と担当の回答を順に一度ずつ再生できる。 |
@@ -117,3 +119,39 @@ Doclingに保存した文書をチップから既存の取込みで作業用文�
 | 実モデル・実機器 | 検証用会話で自然な複数の言い方と別題材を通す。候補検索と委任の回数、受付までの時間を記録する。実機器での3往復は個別に記録する。 |
 
 部分、結合、通しの順で確認する。変更箇所と利用側に応じて `bun run verify -- --domain <name>` で `capabilities`、`conversation`、`dialogue`、`agent-runtime`、`markdown`、`scratch`、`docling`、`voice-dialogue`、`claude-code`、`toolchain-history`、`artifact` を選ぶ。既存のMarkdown・担当・管理タスクの結合試験に公開入口からのケースを足し、ブラウザーは対象の試験を個別に指定する。固定試験、live、実機器の結果と、期待値に対応する差分を確認して記録する。稼働環境への反映に必要なサーバー操作は、対象と操作について利用者の許可を得てから行う。 [CLI対話での再現](../../docs/cli-chat.md#aiによる再現デバッグ) · [検証とログ](../../docs/verification.md)
+
+## 9. 実装と検証の記録
+
+文書作成を `markdown.compose@1`、共同編集を `markdown.collaborate@6` として登録した。共同編集と一時プレビューは `artifact:markdown.workspace@4` の操作を使う。
+
+| 確認方法 | 観測した結果 |
+| --- | --- |
+| 公開APIを使った固定試験 | 会話区間の補足に答えると、指定区間の発言、利用者が変更した方針、同じ会話の関連メモ6件の本文・出典を含む `.md` を取得できた。Docling保存成功時は文書チップから保存本文を読み戻し、503時はチップから一時プレビューを開けた。 |
+| 共同編集と障害観測の固定試験 | 会話から引き継いだ参照の本文を取得し、共同編集の版更新と保存失敗を確認した。機能確認の503は完了runのエラーレポートに1件残り、接続回復後も発生時の観測を参照できた。Claude Codeへの依頼を通常会話へ転送した後、保持した下書きを再開できた。 |
+| 実際のClaude Codeによる分析 | 隔離した検証用の作業場所で、管理runnerの読み取り専用起動に検証用の503を渡した。Claude Codeの回答に同じ `e<n>`、`markdown.capabilities`、`503` が現れた。実行は1件で、編集は0件だった。 |
+| 訂正と再送 | 同じ受付IDを再送しても、文書の作成とClaude Codeの起動は各1件だった。根拠の発言を訂正すると、古い文書チップと一時ファイルのURL、該当する診断参照が失効した。 |
+| 音声の固定試験 | 通常担当の前置き、引き継ぎ案内、UI制作担当の回答の順で再生確認を通した。合成に失敗した完了runも、発話IDから報告を取得できた。 |
+
+検証用チェックアウトで `markdown`、`scratch`、`docling`、`claude-code` のドメイン検証が型検査を含めて合格した。音声ドメインの固定試験はバックエンド144件とWeb97件が合格した。横断のWeb検証ではUI制作とアバター表示に関係する4ファイル25件が失敗した。共有作業ツリーの型検査では、並行変更中の推論、タイマー、Web画面の3ファイルで8件のエラーが出た。
+
+固定試験では会話モデルとDoclingに検証用の応答を使った。 [通し試験](../../api/application/markdown/conversation-markdown-handoff.test.ts) · [共同編集と保存](../../api/application/markdown/markdown-integration.test.ts) · [音声の切り替え](../../api/application/toolchain/specialist-voice.test.ts)
+
+### 2026-11-29 稼働環境での確認
+
+検証用会話 `live-markdown-handoff-20261129-98b64a` で、横浜港大さん橋の名称・住所と最寄り駅の調査メモを作った。文書リンクから実際のDoclingに保存された原文2件を取得した。共同編集には `artifact:markdown.workspace@5` が選ばれた。
+
+| 確認項目 | 観測した結果 |
+| --- | --- |
+| 会話からの自動作成 | 最初の依頼では担当検索が呼ばれなかった。検索と委任を明示したrun `d0772027-4722-4b67-8c16-dbd25c9eebf1` では、`markdown.compose` への委任後の受付が `agency_research_failed` で拒否された。会話には「受付済み」と表示された。文書作成の通し確認は未達。 |
+| Doclingへの保存と取得 | 調査メモ2件と地図の表示方針を手動でまとめ、WebのMarkdown画面で取り込み、保存、ダウンロードを確認した。Docling保存本文 `wiki-3f59022c8c9341328da3ed8157fbb011` で、本文と出典4件を読み戻し、保存ダイジェストを照合した。Webのダウンロードでは箇条書き記号と改行の表記が変わり、本文と出典は一致した。 |
+| 共同編集からClaude Codeへの引き継ぎ | 検証用の下書きを更新してから、存在しない文字列の置換を試した。run `3cc8ccb5-330a-4a80-85c2-78f24ef68509` に `e30`、`doc.edit`、`edit_not_found` が残り、下書きの本文と版は保たれた。Eumenesが委任したClaude Codeの読み取り専用実行 `e58b4bfa-f514-4c9a-80c1-d96dd6afb4b8` に同じ診断が届いた。実行は成功し、ファイル編集は0件。追加ログは確認範囲に含まれず、作業画面では一部完了と表示された。 |
+
+Doclingの機能確認はHTTP 200だったため、診断の引き継ぎには実際の編集エラーを使った。サーバーの再起動は行っていない。マイクを使う3往復の実機器受入は未確認。 [受付時の失敗処理](../../api/application/agency/always-on-flow.ts) · [編集失敗の記録](../../api/domains/dialogue/service/specialist-invoke.ts) · [Claude Codeへの診断添付](../../api/domains/claude-code/lifecycle.ts)
+
+#### 10:18 JSTの再起動後の再検証
+
+再起動後も、Doclingの原文2件と検証文書を読み戻せた。診断 `e30` のエラーレポートも取得できた。通常の文書作成依頼 `ec0d696d-7b64-4260-91bc-df49831b4422` では共同編集が選ばれた。別の検証用会話で文書作成担当を明示したrun `e7023184-6577-4e0e-8739-826fc9fb3dfe` では、受付が `markdown_compose_binding_invalid` で拒否され、会話には「受付済み」と表示された。
+
+起動ログに `binding:markdown.compose@1` の `revision_conflict` があり、同じ版番号の保存済み定義と今回の定義が衝突していた。資料の上限を持つ定義を `binding:markdown.compose@2` として登録し、`toolchain:markdown.compose@2` から参照するようにした。
+
+旧版を登録した隔離DBで、新版の公開、旧版の保持、再登録の冪等性を確認した。bundle検査、固定応答による公開APIの結合試験、`capabilities`、`markdown`、`dialogue`、`tool-runtime` のドメイン検証が合格した。12:16 JSTの再起動後、新版の反映と会話からの自動作成・取得を確認した。 [新版の定義](../../api/domains/capabilities/bundles/markdown-compose.bundle.json) · [旧版からの更新試験](../../api/application/markdown/markdown-registration.test.ts) · [通し確認の完了記録](../.archived/conversation-markdown-compose-live-2026-11-29.md)

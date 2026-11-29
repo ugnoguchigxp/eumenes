@@ -13,6 +13,9 @@ import { offlineBundleHost } from "../toolchain/toolchain-adapters";
 const bundle = capabilityBundleV1.parse(
 	bundleFiles().find((b) => b.name === "markdown.bundle.json")!.raw,
 );
+const composeBundle = capabilityBundleV1.parse(
+	bundleFiles().find((b) => b.name === "markdown-compose.bundle.json")!.raw,
+);
 
 test("seeding upgrades the published editor without rewriting v1, and repeated seeding is stable", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-markdown-registration-")),
@@ -74,11 +77,113 @@ test("seeding upgrades the published editor without rewriting v1, and repeated s
 				.read((db) => capabilities.toolchainsInTransaction(db))
 				.find((t) => t.id === "markdown.compose"),
 		).toMatchObject({
-			revisionId: "toolchain:markdown.compose@1",
-			bindingRevisionId: "binding:markdown.compose@1",
+			revisionId: "toolchain:markdown.compose@3",
+			bindingRevisionId: "binding:markdown.compose@2",
+			packageRevisionId: "package:markdown.compose@2",
 		});
 	} finally {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test.each([1, 2])(
+	"seeding publishes the composer over an installed v%i",
+	async (version) => {
+		const dir = mkdtempSync(
+			join(tmpdir(), "eumenes-markdown-compose-upgrade-"),
+		);
+		const store = openStore(join(dir, "test.sqlite"), migrations);
+		try {
+			const capabilities = createCapabilities(store, new Set(["markdown"]), {
+				bundleHost: offlineBundleHost,
+			});
+			const old = structuredClone(composeBundle);
+			const oldToolchain = old.definitions.find((d) => d.kind === "toolchain")!;
+			const oldBindingId = `binding:markdown.compose@${version}`;
+			oldToolchain.revision = version;
+			oldToolchain.bindingRevisionId = oldBindingId;
+			oldToolchain.packageRevisionId = "package:markdown.compose@1";
+			oldToolchain.dependencies = ["package:markdown.compose@1"];
+			const oldPackage = old.definitions.find((d) => d.kind === "package")!;
+			oldPackage.revision = 1;
+			oldPackage.requiredSkillRevisionIds = ["skill:markdown.compose@1"];
+			oldPackage.dependencies = [
+				"profile:markdown.compose@1",
+				"skill:markdown.compose@1",
+			];
+			const oldSkill = old.definitions.find((d) => d.kind === "skill")!;
+			oldSkill.revision = 1;
+			const oldSkillBody =
+				"選んだ資料から文書を作る。文書が取得できたかはホストの保存結果で伝える。";
+			oldSkill.body = oldSkillBody;
+			const oldBinding = old.bindings.find(
+				(binding) => binding.execution === "task",
+			)!;
+			oldBinding.revision = version;
+			if (version === 1) delete oldBinding.limits.materials;
+			const before = await store.write((db) => {
+				const result = capabilities.importBundleInTransaction(
+					db,
+					old,
+					offlineBundleHost(),
+				);
+				expect(result.issues).toEqual([]);
+				return capabilities.documentInTransaction(db, oldBindingId);
+			});
+			expect(before).not.toBeNull();
+
+			const snapshot = () =>
+				store.read((db) => ({
+					active: capabilities
+						.toolchainsInTransaction(db)
+						.find((t) => t.id === "markdown.compose"),
+					previous: capabilities.documentInTransaction(db, oldBindingId),
+					previousSkillBody: capabilities.getDefinitionInTransaction(
+						db,
+						"skill:markdown.compose@1",
+					)?.body,
+					published: capabilities.documentInTransaction(
+						db,
+						"binding:markdown.compose@2",
+					),
+				}));
+			await capabilities.seed();
+			const upgraded = snapshot();
+			expect(upgraded.previous).toEqual(before);
+			expect(upgraded.previousSkillBody).toBe(oldSkillBody);
+			expect(upgraded.active).toMatchObject({
+				revisionId: "toolchain:markdown.compose@3",
+				bindingRevisionId: "binding:markdown.compose@2",
+				packageRevisionId: "package:markdown.compose@2",
+			});
+			store.read((db) => {
+				const skill = capabilities.getDefinitionInTransaction(
+					db,
+					"skill:markdown.compose@2",
+				);
+				const set = capabilities.toolchainSetInTransaction(
+					db,
+					"toolchain:markdown.compose@3",
+				);
+				expect(set.skills).toHaveLength(1);
+				expect(set.skills[0]).toBeTruthy();
+				expect(skill?.body).toBe(set.skills[0]);
+			});
+			expect(upgraded.published?.document).toMatchObject({
+				limits: {
+					materials: {
+						notes: expect.any(Number),
+						historyPages: expect.any(Number),
+						bytes: expect.any(Number),
+					},
+				},
+			});
+			await capabilities.seed();
+			expect(snapshot()).toEqual(upgraded);
+		} finally {
+			await store.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+);

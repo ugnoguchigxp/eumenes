@@ -2,6 +2,8 @@ import { relevantNotes } from "eumenes-agency/agenda";
 import type { NoteRef, Said } from "eumenes-agency/agenda";
 import { estimateJsonTokens } from "../../infrastructure/context-budget";
 import { systemContext } from "../../infrastructure/system-context";
+import { noteRef, type AgendaScope } from "./always-on-scope";
+import type { AgencyHostDeps } from "./host-types";
 import budget from "./input-budget.json";
 
 /**
@@ -58,6 +60,47 @@ export function replyNotes(
 		room -= more;
 	}
 	return listed.map((n) => ({ ...n, summary: kept.get(n) ?? head(n) }));
+}
+
+export function workDocumentTitles(
+	deps: Pick<AgencyHostDeps, "state" | "store">,
+	conversationId: string,
+	ticketIds: readonly string[],
+) {
+	const titles = new Map<string, string[]>();
+	const { state, store } = deps;
+	if (!state || !ticketIds.length) return titles;
+	const findings = store.read((db) =>
+		state.workFindingsInTransaction(db, conversationId, ticketIds),
+	);
+	for (const { ticketId, kind, label } of findings) {
+		if (kind !== "markdown.document") continue;
+		titles.set(ticketId, [...(titles.get(ticketId) ?? []), label]);
+	}
+	return titles;
+}
+
+/** Names the work's document beside the report whose read attaches its link to the reply. */
+export function replyNoteReferences(
+	deps: Pick<AgencyHostDeps, "state" | "store">,
+	c: AgendaScope,
+) {
+	const titles = workDocumentTitles(
+		deps,
+		c.id,
+		c.notes.map((n) => n.ticketId),
+	);
+	const refs = c.notes.map((note) => {
+		const ref = noteRef(note);
+		const documents = titles.get(note.ticketId);
+		return documents
+			? {
+					...ref,
+					summary: `文書リンク: ${documents.join("、")}\n${ref.summary}`,
+				}
+			: ref;
+	});
+	return { titles, notes: replyNotes(refs, c.agent.view().said) };
 }
 
 /**

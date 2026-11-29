@@ -40,6 +40,7 @@ import {
 } from "./summary-format";
 import { callsMark, replayableCalls } from "./tool-exchange";
 import { stateLinesInTransaction, stateText } from "./state-text";
+import { documentReferencesInText } from "./resource-context";
 
 export {
 	RECENT,
@@ -439,7 +440,19 @@ export function conversationPrefixFrom(
 			imageNotes.set(utterance.messageId, imageReferenceText(references));
 	}
 	const conversation = recentMessages(
-		recent,
+		recent.map((utterance) =>
+			utterance.speaker === "agent" && utterance.text.includes("eumenes://")
+				? {
+						...utterance,
+						text: documentReferencesInText(
+							deps,
+							tx,
+							conversationId,
+							utterance.text,
+						),
+					}
+				: utterance,
+		),
 		imageNotes,
 		input.harness.history.withCalls ?? serves,
 		input.traceInput
@@ -461,7 +474,11 @@ export function conversationPrefixFrom(
 			? rawSummary
 			: null;
 	const summarySection = validSummary
-		? section(INPUT_HEADINGS.summary, [dataText(validSummary.text)])
+		? section(INPUT_HEADINGS.summary, [
+				dataText(
+					documentReferencesInText(deps, tx, conversationId, validSummary.text),
+				),
+			])
 		: null;
 	const semiStatic = joinSections([memory, summarySection]);
 	const messages: ChatMessage[] = [{ role: "system", content: input.system }];

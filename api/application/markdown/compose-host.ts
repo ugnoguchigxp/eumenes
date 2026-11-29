@@ -16,19 +16,22 @@ import type { NoteDocumentPort } from "../agency/host-types";
 export function markdownComposeHost(options: {
 	store: SqliteStore;
 	conversation: ConversationService;
-	dialogue: Pick<DialogueService, "executionSourceInTransaction">;
+	dialogue: Pick<
+		DialogueService,
+		"executionSourceInTransaction" | "recordRunFailureInTransaction"
+	>;
 	memory?: Pick<MemoryService, "isSourceRevokedInTransaction">;
 	inference: InferencePort;
 	notes: Pick<
 		NoteDocumentPort,
 		"listComposeSourcesInTransaction" | "readComposeSourceInTransaction"
 	>;
-	scratch: ScratchStore;
-	onArchiveFailureInTransaction?: ComposeHost<Receipt>["onArchiveFailureInTransaction"];
+	scratch?: ScratchStore;
 }): ComposeHost<Receipt> | undefined {
 	const { store, conversation, dialogue, memory, inference, notes, scratch } =
 		options;
 	if (
+		!scratch ||
 		!inference.captureUserControlInTransaction ||
 		!inference.executeControl ||
 		!inference.acceptInTransaction ||
@@ -199,6 +202,14 @@ export function markdownComposeHost(options: {
 			const item = scratch.get(id);
 			if (item) scratch.forgetWritten(id, item.conversationId);
 		},
-		onArchiveFailureInTransaction: options.onArchiveFailureInTransaction,
+		onArchiveFailureInTransaction(db, source, archive) {
+			if (archive.code)
+				dialogue.recordRunFailureInTransaction(db, {
+					runId: source.runId,
+					operation: "markdown.archive",
+					code: archive.code,
+					status: archive.httpStatus,
+				});
+		},
 	};
 }

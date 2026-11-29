@@ -57,7 +57,11 @@ export function itemResponse(item: ScratchItem): ScratchItemResponse {
 const uploadQuery = z.object({ requestId: z.uuid() });
 
 /** `GET /api/scratch/:id`, its content, and the user's file upload (§10). Auth and Origin are the app's. */
-export function registerScratch(app: Hono, store: ScratchStore) {
+export function registerScratch(
+	app: Hono,
+	store: ScratchStore,
+	allowsRead?: (id: string) => boolean,
+) {
 	app.post(
 		"/api/conversations/:id/scratch",
 		limitConcurrency(2, "scratch_busy"),
@@ -108,13 +112,18 @@ export function registerScratch(app: Hono, store: ScratchStore) {
 	app.get("/api/scratch/:id", (c) => {
 		const id = scratchId.safeParse(c.req.param("id"));
 		const item = id.success ? store.get(id.data) : null;
-		if (!item) return c.json({ error: "item_not_found" }, 404);
+		if (!item || (item.internal && allowsRead?.(item.id) === false))
+			return c.json({ error: "item_not_found" }, 404);
 		return c.json(itemResponse(item), 200, { "Cache-Control": "no-store" });
 	});
 	app.get("/api/scratch/:id/content", (c) => {
 		const id = scratchId.safeParse(c.req.param("id"));
 		const found = id.success ? store.file(id.data) : null;
-		if (!found) return c.json({ error: "item_not_found" }, 404);
+		if (
+			!found ||
+			(found.item.internal && allowsRead?.(found.item.id) === false)
+		)
+			return c.json({ error: "item_not_found" }, 404);
 		const { item, path } = found;
 		const inline = isScratchImage(item.mime) || item.mime.startsWith("text/");
 		return new Response(Bun.file(path), {

@@ -18,8 +18,10 @@ import { createNoteDocuments } from "../agency/note-documents";
 import { composeSay, agendaFixture } from "../agency/always-on.fixture";
 import { items, until, works } from "../media/assignment.fixture";
 import {
+	afterUtterance,
 	candidatesOf,
 	searchThenDelegate,
+	toolResults,
 } from "../toolchain/conversation-script.fixture";
 import { markdownComposeHost } from "./compose-host";
 import { liveDiagnosticRunner } from "./diagnostic-claude.fixture";
@@ -29,13 +31,15 @@ const mapStart = "地図では港の住所を表示してください。";
 const policy =
 	"方針を変えます。God’s Eye Viewは参考にし、概略航路として掲載してください。";
 const make =
-	"前に地図の話をした時から、関連する調査メモをまとめたMarkdownがほしいです。";
+	"前に地図の話をした時から、関連する調査メモをMarkdownにまとめ、Doclingに保存して文書リンクを返してください。";
 const newDraft = "作った文書を開いて、共同編集で注記を足してください。";
 const repair = "文書のエラーをClaude Codeで調べてください。";
 const modelQuestion = "地図の住所を表示すると話した発言からでよいですか？";
 const clarification =
 	"はい。港の住所を表示すると話したところからでお願いします。";
 const title = "港の地図と概略航路";
+const earlierRedisplay = "さっき作った文書を見せてください。";
+const redisplay = `この会話で作った「${title}」の文書リンクをもう一度見せてください。`;
 const notes = [
 	"桟橋は北岸",
 	"鳥瞰表示の縮尺",
@@ -151,6 +155,7 @@ for (const saved of [true, false]) {
 		let diagnosticRef = "";
 		let target: string | undefined;
 		let assignmentId: string | undefined;
+		let earlierDocumentUri = "";
 		let composes = 0;
 		let edited = false;
 		const rounds: Array<{ question: string; results: string[] }> = [];
@@ -184,6 +189,33 @@ for (const saved of [true, false]) {
 							.filter((m) => m.role === "tool")
 							.map((m) => m.content),
 					});
+					if (question === earlierRedisplay)
+						return { text: `こちらです。${earlierDocumentUri}` };
+					if (question === redisplay) {
+						const [read] = toolResults(afterUtterance(messages), "read_note");
+						if (read) {
+							expect(read).toContain(`"availableDocumentTitles":["${title}"]`);
+							expect(read).not.toContain("eumenes://");
+							return { text: "こちらが作成済みの文書です。" };
+						}
+						const history = messages
+							.filter((m) => m.role === "assistant")
+							.map((m) => m.content)
+							.join("\n");
+						expect(history).toContain(`こちらです。文書「${title}」`);
+						expect(history).not.toContain(earlierDocumentUri);
+						const state = messages
+							.at(-1)!
+							.content.match(
+								/<あなたの今の状態[^>]*>(.*?)<\/あなたの今の状態>/su,
+							);
+						const report = JSON.parse(state![1]!).notes.find(
+							(note: { summary: string }) =>
+								note.summary.startsWith(`文書リンク: ${title}\n`),
+						);
+						expect(report?.title).toMatch(/^作業報告:/u);
+						return { calls: [{ name: "read_note", args: { id: report.id } }] };
+					}
 					if (
 						question === clarification &&
 						assignmentId &&
@@ -378,14 +410,6 @@ for (const saved of [true, false]) {
 				inference: h.inference,
 				notes: documents,
 				scratch,
-				onArchiveFailureInTransaction(db, source, receipt) {
-					h.dialogue.recordRunFailureInTransaction(db, {
-						runId: source.runId,
-						operation: "markdown.archive",
-						code: receipt.code!,
-						status: receipt.httpStatus,
-					});
-				},
 			});
 			h.toolchain.markdownCompose!.configure(host!);
 			await fixture.start();
@@ -405,7 +429,7 @@ for (const saved of [true, false]) {
 			}
 			await say("前の話題は博物館です。");
 			await say(mapStart);
-			await say(policy);
+			const { run: policyRun } = await say(policy);
 			const entries = [
 				...notes.map((fact, i) => ({
 					title: `港の調査 ${i + 1}`,
@@ -480,6 +504,14 @@ for (const saved of [true, false]) {
 			expect(scratch.get(id)?.name).toBe(`${title}.md`);
 			expect(markdown).toContain(policy);
 			expect(markdown).toContain(mapStart);
+			expect(markdown).not.toMatch(/Docling|保存状況|保存未確認|文書リンク/);
+			const result = h.store.read(
+				(db) => h.toolchain.markdownCompose!.viewInTransaction(db, id)?.result,
+			);
+			expect(result?.summary).toContain(
+				saved ? "Doclingに保存しました。" : "Doclingへの保存は未完了です",
+			);
+			expect(result?.missing).toEqual([]);
 			for (const [i, fact] of notes.entries()) {
 				expect(markdown).toContain(fact);
 				expect(markdown).toContain(`https://example.test/harbor/${i + 1}`);
@@ -496,6 +528,21 @@ for (const saved of [true, false]) {
 				return (await (await h.request(resourceRoute)).json()).messages.some(
 					(m: { uris: string[] }) => m.uris.includes(uri),
 				);
+			});
+			earlierDocumentUri = uri;
+			const { run: previous } = await say(earlierRedisplay);
+			expect(h.dialogue.answerText(previous.id)).toContain(uri);
+			const { run: replayed } = await say(redisplay);
+			expect(
+				h.dialogue.answerText(replayed.id),
+				JSON.stringify(rounds.filter((round) => round.question === redisplay)),
+			).toBe("こちらが作成済みの文書です。");
+			const answerMessageId = h.dialogue.get(replayed.id)?.answerMessageId;
+			expect(answerMessageId).toBeTruthy();
+			const shownAgain = await (await h.request(resourceRoute)).json();
+			expect(shownAgain.messages).toContainEqual({
+				messageId: answerMessageId,
+				uris: [uri],
 			});
 			const artifact =
 				"/api/toolchain-artifacts/artifact:markdown.workspace@4/sources/markdown-workspace";
@@ -680,6 +727,29 @@ for (const saved of [true, false]) {
 					) ?? false,
 				).toBe(false);
 			}
+			await h.store.write((db) => {
+				h.conversation.correctInTransaction(db, {
+					messageId: policyRun.inputMessageId,
+					text: "概略航路の記載を取り下げます。",
+				});
+				h.conversation.correctInTransaction(db, {
+					messageId: editing.inputMessageId,
+					text: "共同編集に関する以前の依頼を訂正します。",
+				});
+			});
+			expect(
+				(await h.request(`${artifact}?target=generated-${id}`)).status,
+			).toBe(404);
+			expect((await h.request(`/api/scratch/${id}/content`)).status).toBe(404);
+			expect(
+				h.store.read((db) =>
+					h.dialogue.repairDiagnosticReferenceInTransaction(
+						db,
+						conversationId,
+						diagnosticRef,
+					),
+				),
+			).toBeNull();
 		} finally {
 			await fixture.close();
 			await live?.close();

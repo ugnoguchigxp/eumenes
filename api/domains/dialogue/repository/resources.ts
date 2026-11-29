@@ -229,20 +229,20 @@ export function messageResourceUris(
 	).map((row) => ({ messageId: row.messageId, uri: row.uri }));
 }
 
-/** The ids of the shown resources entered under these works, in the order they were entered. */
+/** The shown resources entered under these works, in the order they were entered. */
 export function resourcesOfWorks(
 	db: Database,
 	conversationId: string,
 	workIds: readonly string[],
-): string[] {
+): ConversationResource[] {
 	if (workIds.length === 0) return [];
 	return (
 		db
 			.query(
-				`SELECT id FROM dialogue_resources WHERE conversation_id = ? AND source = 'work' AND forgotten_at IS NULL AND work_id IN (${workIds.map(() => "?").join(",")}) ORDER BY ref`,
+				`SELECT ${columns} FROM dialogue_resources WHERE conversation_id = ? AND source = 'work' AND forgotten_at IS NULL AND work_id IN (${workIds.map(() => "?").join(",")}) ORDER BY ref`,
 			)
-			.all(conversationId, ...workIds) as Array<{ id: string }>
-	).map((row) => row.id);
+			.all(conversationId, ...workIds) as Record<string, unknown>[]
+	).map(map);
 }
 
 /**
