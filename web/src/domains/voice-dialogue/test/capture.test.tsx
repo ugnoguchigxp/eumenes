@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "vitest";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
+import { ApiError } from "../../../../../client/transport";
 import { createAudioStore, type CreateAudio } from "../../audio";
 import { useVoiceDialogue } from "..";
 
@@ -15,10 +16,16 @@ function harness(send: (...args: unknown[]) => Promise<unknown>) {
 		<QueryClientProvider client={cache}>{children}</QueryClientProvider>
 	);
 	const microphones: Array<(wav: Uint8Array) => void> = [];
+	let connection: "connected" | "failed" | "connecting" = "connected";
+	let notifyConnection: (() => void) | undefined;
+	const voiceSessionActive = vi.fn(
+		async (_id: string, _generation: number, _signal: AbortSignal) => true,
+	);
 	let notice: (reason: "recording_limit") => void = () => {};
 	const start = vi.fn(async () => {}),
+		stop = vi.fn(async () => {}),
 		pauseInput = vi.fn(),
-		voiceStart = vi.fn(async () => ({})),
+		voiceStart = vi.fn(async (_id: string, _generation: number) => ({})),
 		voiceStop = vi.fn(async () => ({}));
 	const createAudio: CreateAudio = (_state, _speech, segment, options) => {
 		microphones.push(segment);
@@ -26,7 +33,7 @@ function harness(send: (...args: unknown[]) => Promise<unknown>) {
 		return {
 			start,
 			pauseInput,
-			stop: async () => {},
+			stop,
 			stopPlayback() {},
 			play: async () => {},
 		};
@@ -37,6 +44,14 @@ function harness(send: (...args: unknown[]) => Promise<unknown>) {
 		voiceStart,
 		voiceStop,
 		voiceSend,
+		voiceSessionActive,
+		changesState: () => connection,
+		subscribeChangesState: (listener: () => void) => {
+			notifyConnection = listener;
+			return () => {
+				notifyConnection = undefined;
+			};
+		},
 		voiceTurn: async (id: string) => ({
 			utteranceId: id,
 			status: "completed",
@@ -53,10 +68,16 @@ function harness(send: (...args: unknown[]) => Promise<unknown>) {
 		store,
 		hook,
 		start,
+		stop,
 		pauseInput,
 		voiceStart,
 		voiceStop,
 		voiceSend,
+		voiceSessionActive,
+		connection: (next: typeof connection) => {
+			connection = next;
+			notifyConnection?.();
+		},
 		segment: () => microphones.at(-1)!(new Uint8Array(44)),
 		notice: () => notice("recording_limit"),
 		done: () => {
@@ -234,6 +255,122 @@ test("an upload failure pauses the mic and an explicit restart opens a usable ne
 		expect(h.voiceSend.mock.calls[1]![0]).not.toBe(
 			h.voiceSend.mock.calls[0]![0],
 		);
+	} finally {
+		h.done();
+	}
+});
+
+test("a rejected session closes local capture and the next start uses a fresh session", async () => {
+	const inactive = new ApiError(400, "voice_session_inactive", "request-id");
+	const h = harness(async () => ({}));
+	h.voiceSend.mockRejectedValueOnce(inactive);
+	try {
+		await act(async () => h.hook.result.current.start());
+		act(() => {
+			h.segment();
+			h.segment();
+		});
+		await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+		expect(h.stop).toHaveBeenCalledTimes(1);
+		expect(h.store.getState().phase).toBe("idle");
+		expect(h.hook.result.current.inputStatus).toBe("idle");
+		expect(h.hook.result.current.failure?.cause).toBe(inactive);
+		expect(h.hook.result.current.error).toContain("「音声を開始」");
+		expect(h.voiceSend).toHaveBeenCalledTimes(1);
+		expect(h.voiceStop).not.toHaveBeenCalled();
+		expect(h.voiceStart).toHaveBeenCalledTimes(1);
+
+		await act(async () => h.hook.result.current.start());
+		act(() => h.segment());
+		await waitFor(() => expect(h.voiceSend).toHaveBeenCalledTimes(2));
+		const [rejected, fresh] = h.voiceSend.mock.calls;
+		expect(fresh![0]).not.toBe(rejected![0]);
+		expect(fresh![2]).toBe(1);
+		expect(h.hook.result.current.failure).toBeNull();
+	} finally {
+		h.done();
+	}
+});
+
+test("reconnect detects an expired session before a recording is sent", async () => {
+	const h = harness(async () => ({}));
+	h.voiceSessionActive.mockResolvedValueOnce(false);
+	try {
+		await act(async () => h.hook.result.current.start());
+		const oldId = h.voiceStart.mock.calls[0]?.[0];
+		act(() => h.connection("failed"));
+		expect(h.hook.result.current.active).toBe(false);
+		expect(h.hook.result.current.checkingSession).toBe(true);
+		expect(h.pauseInput).toHaveBeenCalledTimes(1);
+		await act(async () => {
+			await h.hook.result.current.start();
+			h.segment();
+		});
+		expect(h.start).toHaveBeenCalledTimes(1);
+		expect(h.voiceSend).not.toHaveBeenCalled();
+
+		await act(async () => h.connection("connected"));
+		expect(h.hook.result.current.checkingSession).toBe(false);
+		expect(h.hook.result.current.notice).toContain(
+			"音声セッションが終了しました",
+		);
+		expect(h.voiceSessionActive).toHaveBeenCalledWith(
+			oldId,
+			1,
+			expect.any(AbortSignal),
+		);
+		expect(h.voiceStart).toHaveBeenCalledTimes(1);
+		expect(h.voiceSend).not.toHaveBeenCalled();
+
+		await act(async () => h.hook.result.current.start());
+		expect(h.voiceStart).toHaveBeenCalledTimes(2);
+		expect(h.hook.result.current.notice).toBeNull();
+		act(() => h.segment());
+		await waitFor(() => expect(h.voiceSend).toHaveBeenCalledTimes(1));
+		expect(h.voiceSend.mock.calls[0]?.[0]).toBe(
+			h.voiceStart.mock.calls[1]?.[0],
+		);
+		expect(h.voiceSend.mock.calls[0]?.[0]).not.toBe(oldId);
+		expect(h.voiceSend.mock.calls[0]?.[2]).toBe(1);
+		expect(h.voiceStop).not.toHaveBeenCalled();
+	} finally {
+		h.done();
+	}
+});
+
+test("reconnecting to a live session keeps its identity, even if the first check failed", async () => {
+	const h = harness(async () => ({}));
+	h.voiceSessionActive.mockRejectedValueOnce(new TypeError("connection lost"));
+	try {
+		await act(async () => h.hook.result.current.start());
+		act(() => h.connection("failed"));
+		await act(async () => h.connection("connected"));
+		expect(h.hook.result.current.notice).toContain("確認できませんでした");
+		expect(h.hook.result.current.active).toBe(false);
+		await act(async () => h.hook.result.current.start());
+		expect(h.hook.result.current.active).toBe(true);
+		expect(h.hook.result.current.notice).toBeNull();
+		expect(h.voiceStart).toHaveBeenCalledTimes(1);
+		expect(h.voiceSessionActive).toHaveBeenCalledTimes(2);
+	} finally {
+		h.done();
+	}
+});
+
+test("a validity check finishing after stop cannot invalidate a new session", async () => {
+	const h = harness(async () => ({}));
+	const stale = Promise.withResolvers<boolean>();
+	h.voiceSessionActive.mockReturnValueOnce(stale.promise);
+	try {
+		await act(async () => h.hook.result.current.start());
+		act(() => h.connection("failed"));
+		act(() => h.connection("connected"));
+		await act(async () => h.hook.result.current.stop());
+		await act(async () => h.hook.result.current.start());
+		await act(async () => stale.resolve(false));
+		expect(h.hook.result.current.active).toBe(true);
+		expect(h.hook.result.current.notice).toBeNull();
+		expect(h.voiceSessionActive.mock.calls[0]?.[2].aborted).toBe(true);
 	} finally {
 		h.done();
 	}

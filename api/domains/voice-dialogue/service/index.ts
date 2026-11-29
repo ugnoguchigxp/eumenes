@@ -248,7 +248,7 @@ export function createVoiceDialogue(
 				});
 			return { sessionId, generation };
 		},
-		accept: createVoiceIntake({
+		...createVoiceIntake({
 			store,
 			larm,
 			sessions,

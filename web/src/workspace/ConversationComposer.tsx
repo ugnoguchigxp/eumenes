@@ -273,6 +273,7 @@ export function ConversationComposer({
 							}
 							disabled={
 								live?.active ||
+								voice.checkingSession ||
 								(!voice.active && (videoBusy || phase !== "idle" || !!editing))
 							}
 							aria-label={voice.active ? "マイクを停止" : "音声を開始"}

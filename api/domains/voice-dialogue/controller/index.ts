@@ -23,6 +23,13 @@ import {
 
 const log = getLogger("voice");
 const MAX_AUDIO_BYTES = 4_000_000;
+const sessionStatusQuery = z.object({
+	generation: z
+		.string()
+		.regex(/^\d{1,16}$/)
+		.transform(Number)
+		.pipe(voiceStartSchema.shape.generation),
+});
 const chunkQuery = z.object({ index: queryInt.default(0) });
 async function readAudio(body: ReadableStream<Uint8Array> | null) {
 	const wav = await readBounded(body, {
@@ -66,6 +73,18 @@ export function registerVoiceDialogue(
 		if (!parsed.ok) return parsed.response;
 		await service.stop(parsed.data.sessionId, parsed.data.generation);
 		return c.json({ stopped: true });
+	});
+	app.get("/api/voice/sessions/:id", (c) => {
+		const id = voiceStartSchema.shape.sessionId.safeParse(c.req.param("id"));
+		if (!id.success) return c.json({ error: "invalid_voice_ids" }, 400);
+		const query = parseQuery(c, sessionStatusQuery, {
+			code: "invalid_voice_ids",
+		});
+		if (!query.ok) return query.response;
+		c.header("Cache-Control", "no-store");
+		return c.json({
+			active: service.sessionActive(id.data, query.data.generation),
+		});
 	});
 	const receive = async (c: Context) => {
 		const sessionId = c.req.header("x-session-id") ?? "";

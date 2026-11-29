@@ -13,6 +13,7 @@
  *   segment_accepted  sequence++, pending++, current = utterance, delivered cleared
  *   upload_settled    pending--                       (only for the same session)
  *   upload_failed     session failed, current = previous utterance
+ *   session_inactive  old session rejected, retain the accepted turn for playback status
  *   playback_cancelled player cleared, epoch++        (barge-in, failure, mute, stop)
  *   turn_released     current cleared                 (mute, barge-in over audio, failure)
  *   player_installed  player = this utterance's chunk queue (fresh epoch)
@@ -26,6 +27,7 @@ type Session = {
 	sequence: number;
 	pending: number;
 	failed: boolean;
+	inactive?: true;
 };
 type VoicePhase = "idle" | "starting" | "active";
 export type VoiceState = {
@@ -57,6 +59,7 @@ export type VoiceEvent =
 	| { type: "turn_selected"; utteranceId: string }
 	| { type: "upload_settled"; sessionToken: number }
 	| { type: "upload_failed"; sessionToken: number; previous: string | null }
+	| { type: "session_inactive"; sessionToken: number }
 	| { type: "playback_cancelled" }
 	| { type: "turn_released" }
 	| { type: "player_installed"; id: string }
@@ -139,6 +142,12 @@ export function reduce(state: VoiceState, event: VoiceEvent): VoiceState {
 				...state,
 				session: { ...state.session, failed: true },
 				current: event.previous,
+			};
+		case "session_inactive":
+			if (state.session?.token !== event.sessionToken) return state;
+			return {
+				...state,
+				session: { ...state.session, failed: true, inactive: true },
 			};
 		case "playback_cancelled":
 			return cancelled(state);
