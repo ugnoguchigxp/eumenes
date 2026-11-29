@@ -1,0 +1,313 @@
+diff --git a/package.json b/package.json
+index 1d9e0aa..da1cfbd 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.17",
++	"version": "0.1.18",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 2d527c0..24183c0 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -12,6 +12,7 @@ import {
+ 	defaultSpeechIntervalSec,
+ 	IDLE_PLAN_MS,
+ 	RESEARCH_RETRY_MS,
++	RUNNING_THEME_OVERLAP,
+ 	researchTtlMs,
+ 	TOPIC_RECENT_MS,
+ 	WRITE_AHEAD_MS,
+@@ -31,6 +32,7 @@ import {
+ 	type AskRepeat,
+ 	type StepOutcome,
+ } from "./contracts.ts";
++import { wordsSinceAsked } from "./asked.ts";
+ import { check } from "./check.ts";
+ import { compose, type SpeakTicket } from "./compose.ts";
+ import { speechHeld } from "./marks.ts";
+@@ -61,12 +63,13 @@ import {
+ 	isAssignment,
+ 	makeItem,
+ 	nextId,
++	notes,
+ 	remember,
+ 	wantPlan,
+ 	type AgendaDeps,
+ 	type AgendaState,
+ } from "./state.ts";
+-import { asksQuestion, linksIn, normalize } from "./text.ts";
++import { asksQuestion, linksIn, normalize, themeOverlap } from "./text.ts";
+ 
+ export type { AgendaDeps } from "./state.ts";
+ 
+@@ -172,7 +175,12 @@ export interface AgendaAgent {
+ 		 */
+ 		userRef?: { readonly id: string };
+ 	}):
+-		| { readonly item: AgendaItem; readonly queued: boolean }
++		| {
++				readonly item: AgendaItem;
++				readonly queued: boolean;
++				/** The agent's own research already running on the same words of the user's: it is theirs now. */
++				readonly running?: true;
++		  }
+ 		| { readonly rejected: string };
+ 	/** The reply's tool: quiet for speech only or for everything; 0 minutes ends it. */
+ 	setQuiet(r: { scope: QuietScope; minutes: number | null; at: number }): Quiet;
+@@ -933,6 +941,35 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 					? r.userRef
+ 					: [...st.said].reverse().find((s) => s.who === "user");
+ 			if (!asked) return { rejected: "needs_user_request" };
++			// The user asks for what the agent is already looking into on its own (it rests on the same
++			// words of theirs): no second research. The running one becomes theirs, reported when ready
++			// (user, 2026-11-29: "自発で調べ物と被った依頼なら、既に調査中と解答してください").
++			const running = st.researching?.ticket;
++			if (
++				requested &&
++				r.delegatedTo === undefined &&
++				running?.kind === "research" &&
++				!running.requested
++			) {
++				const words = new Set(wordsSinceAsked(st.said, notes(st), asked.id));
++				const at = st.items.findIndex((i) => i.id === running.itemId);
++				if (
++					at >= 0 &&
++					running.refs.some((x) => words.has(x)) &&
++					themeOverlap(running.text, text) >= RUNNING_THEME_OVERLAP
++				) {
++					const ticket = { ...running, requested: true };
++					st.researching = { ...st.researching!, ticket };
++					st.issued.set(ticket.id, ticket);
++					const item = {
++						...st.items[at]!,
++						requested: true,
++						reason: "利用者に頼まれた",
++					};
++					st.items[at] = item;
++					return { item, queued: false, running: true };
++				}
++			}
+ 			const same = normalize(text);
+ 			// An assignment is the same one only for the same assignee; research and assignments
+ 			// are not each other's duplicates.
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 351a799..46252a9 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -490,6 +490,13 @@ export type AskCheckOutput = z.infer<typeof askCheckSchema>;
+  * tryptophan, 0.39) goes on to the check, which reads meaning (user, 2026-11-09).
+  */
+ export const SAME_THEME_OVERLAP = 0.6;
++/**
++ * A request on the same words of the user's as the agent's own research running is that research
++ * only when its theme shares this much with it too: words that ran on (an answer to a question of
++ * the agent's, then another wish) do not make another wish the same one. The live case of
++ * 2026-11-29 shared 0.47; unrelated themes share next to nothing.
++ */
++export const RUNNING_THEME_OVERLAP = 0.3;
+ /**
+  * Notes this new are compared with a new research in code; an older one may be out of date
+  * (tomorrow's weather, this week's news, another day's showings), and whether it still answers is
+diff --git a/src/agenda/index.ts b/src/agenda/index.ts
+index edc1feb..33ef2f7 100644
+--- a/src/agenda/index.ts
++++ b/src/agenda/index.ts
+@@ -1,4 +1,5 @@
+ export * from "./contracts.ts";
++export { wordsSinceAsked } from "./asked.ts";
+ export {
+ 	decideGoalStep,
+ 	goalStepSchema,
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index 4493ab6..b3e22eb 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -223,6 +223,12 @@ export function createAgendaReplyTools(input: {
+ 					requested: args["askedByUser"] !== false,
+ 				});
+ 				if ("rejected" in r) return { content: `refused: ${r.rejected}` };
++				// The same words are being looked into already: nothing new starts.
++				if (r.running)
++					return {
++						content:
++							"running: 同じ件をもう調べている（まもなく結果が出て、できたら自分から知らせる）",
++					};
+ 				input.events?.onResearch?.({ text: r.item.text, queued: r.queued });
+ 				const told = r.item.requested
+ 					? "できたら自分から知らせる"
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index 47f711a..5164e7d 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -168,8 +168,11 @@ describe("agenda agent", () => {
+ 		const first = await agent.step(0, idle, sig());
+ 		const r1 = first.tickets.filter((t) => t.kind === "research");
+ 		expect(r1.map((t) => t.kind === "research" && t.text)).toEqual(["A"]);
++		agent.observe({ id: "r1", who: "reply", text: "いいですね。", at: 500 });
++		agent.observe({ id: "u2", who: "user", text: "Cを調べて", at: 900 });
+ 		const asked = agent.requestResearch({ text: "頼まれたC", at: 1_000 });
+ 		expect("item" in asked && asked.queued).toBe(true);
++		expect("item" in asked && asked.running).toBeUndefined();
+ 		const busy = await agent.step(2_000, idle, sig());
+ 		expect(busy.tickets.filter((t) => t.kind === "research")).toEqual([]);
+ 		agent.researchReturned({
+@@ -185,6 +188,95 @@ describe("agenda agent", () => {
+ 		});
+ 	});
+ 
++	test("live 2026-11-29: asked for what its own research is already on, nothing new starts and the running one is theirs", async () => {
++		const m = scripted({
++			plan: (d, n) =>
++				n === 1
++					? plan(
++							add("research", "署名の章と執行", [
++								(d["conversation"] as { id: string }[])[0]!.id,
++							]),
++						)
++					: plan(),
++		});
++		const agent = make({ llm: m.llm });
++		agent.observe({ id: "u1", who: "user", text: "もっと詳しく調べて", at: 0 });
++		agent.observe({
++			id: "r1",
++			who: "reply",
++			text: "基準日はいつにしますか？",
++			at: 100,
++		});
++		const out = await agent.step(200, idle, sig());
++		const own = out.tickets.find((t) => t.kind === "research")!;
++		expect(own).toMatchObject({ requested: false });
++		agent.observe({ id: "u2", who: "user", text: "最新でいい", at: 300 });
++		// Another wish after the answer, on other words: not the running one.
++		agent.observe({ id: "u3", who: "user", text: "あと明日の天気も", at: 350 });
++		const other = agent.requestResearch({ text: "明日の東京の天気", at: 360 });
++		expect(other).toMatchObject({ queued: true });
++		expect("item" in other && other.running).toBeUndefined();
++		const asked = agent.requestResearch({
++			text: "署名の章と執行の詳細",
++			at: 400,
++		});
++		expect(asked).toMatchObject({ running: true, queued: false });
++		expect("item" in asked && asked.item).toMatchObject({
++			id: own.itemId,
++			requested: true,
++		});
++		expect(
++			agent.view().items.filter((i) => i.kind === "research"),
++		).toHaveLength(2);
++		expect(agent.view().researching).toMatchObject({
++			id: own.itemId,
++			requested: true,
++		});
++		// Its result is told as what they asked for, once.
++		agent.researchReturned({
++			ticketId: own.id,
++			at: 120_000,
++			status: "succeeded",
++			note: {
++				id: "n1",
++				title: "章と執行",
++				summary: "要約",
++				at: 120_000,
++				refs: ["u1"],
++			},
++		});
++		const told = agent.view().items.filter((i) => i.kind === "talk");
++		expect(told.map((i) => i.text)).toEqual([
++			"頼まれた調べもの「章と執行」ができた",
++		]);
++	});
++
++	test("words already answered are not what a new request rests on: other words of the user's start a new research", async () => {
++		const m = scripted({
++			plan: (d, n) =>
++				n === 1
++					? plan(
++							add("research", "ラーメン", [
++								(d["conversation"] as { id: string }[])[0]!.id,
++							]),
++						)
++					: plan(),
++		});
++		const agent = make({ llm: m.llm });
++		agent.observe({ id: "u1", who: "user", text: "辛いラーメンが好き", at: 0 });
++		agent.observe({ id: "r1", who: "reply", text: "いいですね。", at: 100 });
++		await agent.step(200, idle, sig());
++		agent.observe({
++			id: "u2",
++			who: "user",
++			text: "明日の天気を調べて",
++			at: 300,
++		});
++		const asked = agent.requestResearch({ text: "明日の天気", at: 400 });
++		expect(asked).toMatchObject({ queued: true });
++		expect("item" in asked && asked.running).toBeUndefined();
++	});
++
+ 	test("CLI 2026-11-10: what the user asked for is not dropped by the plan before the user speaks again", async () => {
+ 		let asked = "";
+ 		const m = scripted({
+@@ -204,6 +296,13 @@ describe("agenda agent", () => {
+ 		const agent = make({ llm: m.llm });
+ 		agent.observe({ id: "u1", who: "user", text: "ゴジラ-0.0を見たい", at: 0 });
+ 		await agent.step(0, idle, sig());
++		agent.observe({ id: "r1", who: "reply", text: "いいですね。", at: 500 });
++		agent.observe({
++			id: "u1b",
++			who: "user",
++			text: "見どころも調べて",
++			at: 900,
++		});
+ 		const r = agent.requestResearch({ text: "-0.0の見どころ", at: 1_000 });
+ 		if (!("item" in r)) throw new Error("refused");
+ 		asked = r.item.id;
+diff --git a/src/agenda/asked.ts b/src/agenda/asked.ts
+new file mode 100644
+index 0000000..4301cee
+--- /dev/null
++++ b/src/agenda/asked.ts
+@@ -0,0 +1,39 @@
++import type { Said } from "./contracts.ts";
++import { START_PREPARATION } from "./reply.ts";
++import { asksQuestion } from "./text.ts";
++
++/**
++ * The user's words a research asked for rests on: what they said since their words were last
++ * taken up, up to and with `until` (a said id). Taken up: a reply that called start_preparation, a
++ * reply that asked nothing back (it answered what came before), or the newest note before them.
++ * What to look into, how far and as of when may be spread over a request and the answers to the
++ * agent's questions after it (spec web-note-auto-depth-2026-11-28 §12). Ids in the order said;
++ * empty when `until` is not a user's line.
++ */
++export function wordsSinceAsked(
++	said: readonly Said[],
++	notes: readonly { readonly at: number }[],
++	until: string,
++): string[] {
++	const last = said.find((s) => s.id === until && s.who === "user");
++	if (!last) return [];
++	const taken = said
++		.filter(
++			(s) =>
++				s.who === "reply" &&
++				s.at < last.at &&
++				(s.calls?.some((c) => c.name === START_PREPARATION) ||
++					!asksQuestion(s.text)),
++		)
++		.at(-1)?.at;
++	const since = Math.max(
++		taken ?? -Infinity,
++		...notes.map((n) => n.at).filter((at) => at <= last.at),
++	);
++	return said
++		.filter(
++			(s) =>
++				s.who === "user" && (s === last || (s.at > since && s.at < last.at)),
++		)
++		.map((s) => s.id);
++}

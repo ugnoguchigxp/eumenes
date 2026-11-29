@@ -2,8 +2,8 @@ import type { Database } from "bun:sqlite";
 import { emotionName, type InputContext } from "eumenes-agency";
 import {
 	RESEARCH_RETRY_MS,
-	START_PREPARATION,
 	researchTtlMs,
+	wordsSinceAsked,
 	type AgendaTicket,
 } from "eumenes-agency/agenda";
 import {
@@ -109,9 +109,10 @@ const briefed = (references: ExecutionReference[]) =>
  * the saved ticket, as an assignment's references do): the user's words it rests on and the titles and summaries of the
  * conversation's newest notes (not to look them up again). The agent's own research is handed neither.
  *
- * The words are all the user said since research was last asked for (the reply that last called start_preparation, or
- * the newest note), up to the ticket's own: what to look into, how far and as of when may be spread over a request and
- * the answers that followed it, and are the researcher's to read (spec web-note-auto-depth-2026-11-28 §12).
+ * The words are what the user said since their words were last taken up, up to the ticket's own (`wordsSinceAsked`,
+ * the range the agent reads when a request meets its own research): what to look into, how far and as of when may be
+ * spread over a request and the answers to the agent's questions after it, and are the researcher's to read (spec
+ * web-note-auto-depth-2026-11-28 §12).
  */
 export function researchBriefing(
 	deps: Pick<AgencyHostDeps, "conversation" | "memory">,
@@ -133,28 +134,13 @@ export function researchBriefing(
 		.filter((w) => w !== null)
 		.at(-1);
 	const said = c.agent.view().said;
-	const lastAt = said.find((s) => baseRef(s.id) === last?.ref)?.at;
-	const asked = said
-		.filter(
-			(s) =>
-				s.who === "reply" &&
-				s.calls?.some((k) => k.name === START_PREPARATION) &&
-				(lastAt === undefined || s.at < lastAt),
-		)
-		.at(-1)?.at;
-	const since = Math.max(
-		asked ?? -Infinity,
-		...c.notes
-			.map((n) => n.at)
-			.filter((at) => lastAt === undefined || at <= lastAt),
-	);
+	const lastId = said.find((s) => baseRef(s.id) === last?.ref)?.id;
 	const earlier =
-		last && lastAt !== undefined
+		last && lastId !== undefined
 			? [
 					...new Set(
-						said
-							.filter((s) => s.who === "user" && s.at > since && s.at < lastAt)
-							.map((s) => baseRef(s.id))
+						wordsSinceAsked(said, c.notes, lastId)
+							.map(baseRef)
 							.filter((ref) => ref !== last.ref),
 					),
 				]
