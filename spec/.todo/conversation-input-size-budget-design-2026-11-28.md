@@ -134,7 +134,7 @@
 | 利用者の発言の検査 | 今の `assignment` と目標の 3 本が行っている検査（発言の原文・発言の持ち主）を、担当側で同じに保つ |
 | 状態にあるものの渡し方 | 状態の行に担当の id を出し、`find_toolchain` を挟まずに `delegate` で渡す（`delegate` は今も「State または検索候補の担当」を受ける） |
 | 増える要求 | 状態にあるものは 1、検索が要るものは 2 |
-| 目標 | [目標の再設計](goal-idle-deliberation-redesign-2026-11-26.md) の筋書き（登録・設計書・許可・進行）を変えないことを、移す前に照合する |
+| 目標 | [目標の再設計](../.archived/goal-idle-deliberation-redesign-2026-11-26.md) の筋書き（登録・設計書・許可・進行）を変えないことを、移す前に照合する |
 
 ### 4.3 残す 9 本の載せ方
 
@@ -305,7 +305,7 @@ Codex がモデルの一覧（`shell_type`・`tool_mode`・`multi_agent_version`
 | 末尾の大半は `## Agency` の状態（JSON）の可能性 | agency が返事を担う会話では、末尾に `## Agency`（メモの一覧・調べものの記録・担当の仕事）が付く。作っているのは agency パッケージで、ホストは `now` と `memory` だけ外している | `inference.input_tail` の実測を見てから、どのキーを絞るか決める |
 | `## State` の「提示中」「共有中」は参照（`a<n>`）を運ぶ | 件数だけにすると、担当へ渡す資料の参照が見えなくなる | 計画 §8 の「共有中は件数の1行」は実測と合わせて見直す |
 | ツールの説明文を1句にすると、引数の意味が署名だけになる | `memory` は種類ごとに要る引数が違い、説明が無いと拒否と呼び直しが増える | 引数の意味だけは短く残した。Codex 経路のツール定義は推定 約 1,050（行 826 ＋ 選び方の説明 228、退避前の 11 本）。350 には届いていない |
-| 退避の対象は、ほかの作業が進行中の領域にある | 目標の 3 本は agency パッケージの返答用ツール（`eumenes-agency/agenda/runtime`）で、[目標の再設計](goal-idle-deliberation-redesign-2026-11-26.md) の作業が並行している。`assignment` は会話ごとの agency の状態（メモリ上）を操作する | 並行作業と衝突しない時点で着手する |
+| 退避の対象は、ほかの作業が進行中の領域にある | 目標の 3 本は agency パッケージの返答用ツール（`eumenes-agency/agenda/runtime`）で、[目標の再設計](../.archived/goal-idle-deliberation-redesign-2026-11-26.md) の作業が並行している。`assignment` は会話ごとの agency の状態（メモリ上）を操作する | 並行作業と衝突しない時点で着手する |
 | system の書き直しは評価が要る | 今の system は 推定 2,835（固定環境、目標の規則なし）。各行が過去の不具合の直しで、試験が文言を直接確かめている | 文脈の評価（`bun run context:eval`）で比べながら書く。実モデルの評価は利用者の指示があったとき |
 | 結合試験 1 件が今回と無関係に落ちている | `api/application/toolchain/capability-seed.test.ts` の「upgrading retires the generic Collaboration entry…」が `migration_after_unknown:dialogue/0049-drop-retired-todos`（除外する移行の一覧に 0049 が無い） | 今回の変更の対象外 |
 
@@ -513,7 +513,7 @@ system はこれ以上詰めない。`read_history` で読み直した回は 2,0
 
 ### 15.8 残りの 3 本の扱い（2026-11-29、利用者「どれも要らないかな他で代替できそう」「toolchain でサブエージェント等に依頼をする Path と同質の物を使えば良い」）
 
-§4 の「担当へ退避」は行わない。担当へ頼むのと同じ入口（`delegate`）に寄せた。目標の 3 本は [`memory` に統合](goal-memory-tool-integration-design-2026-11-29.md)した。
+§4 の「担当へ退避」は行わない。担当へ頼むのと同じ入口（`delegate`）に寄せた。目標の 3 本は [`memory` に統合](../.archived/goal-memory-tool-integration-design-2026-11-29.md)した。目標一覧は根拠の参照を省いた後の入力サイズが未計測。 [前回の計測](../.archived/goal-memory-tool-integration-design-2026-11-29.md#62-一覧の結果を絞る2026-11-29反映後の実測を受けて)
 
 | ツール | 扱い | 今の形 |
 | --- | --- | --- |

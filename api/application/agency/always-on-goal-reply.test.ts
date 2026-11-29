@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { z } from "zod";
+import { MEMORY_REQUEST_TOOL } from "../../domains/dialogue";
 import { goalMemoryTools, isGoalMemoryCall } from "./always-on-goal-reply";
 import { goalMemory } from "./goal-memory.fixture";
 
@@ -94,6 +96,48 @@ test("the goals are read and registered through `memory`, with no goal tool offe
 		reason: "user_request_not_found",
 	});
 	expect(g.passed).toEqual([]);
+});
+
+test("registration requires the desired outcome and the user's request before calling the goal host", async () => {
+	const g = goals();
+	const quote = "目標に登録して。README を直す。";
+	for (const operation of [
+		{ action: "register", slot: 1 },
+		{ action: "register", slot: 1, desiredState: " " },
+	])
+		expect(await g.goal(operation, quote)).toEqual({
+			status: "refused",
+			reason: "invalid_goal_input",
+		});
+	const registration = {
+		action: "register",
+		slot: 1,
+		desiredState: "README を更新し、初回起動手順が載っていれば達成。",
+	};
+	for (const forbiddenQuote of [undefined, "確認していない依頼"])
+		expect(await g.goal(registration, forbiddenQuote)).toEqual({
+			status: "refused",
+			reason: "user_request_not_found",
+		});
+	expect(g.asked).toEqual([]);
+	expect(await g.goal(registration, quote)).toMatchObject({
+		status: "registered",
+	});
+	expect(g.asked).toEqual([["register", 1, registration.desiredState]]);
+});
+
+test("the model's memory schema requires desiredState for registration and accepts listing without it", () => {
+	const schema = z.fromJSONSchema(MEMORY_REQUEST_TOOL.parameters);
+	const register = (goal: Record<string, unknown>) =>
+		goalMemory({ action: "register", ...goal }, "目標に登録してください").args;
+	expect(schema.safeParse(register({ slot: 1 })).success).toBe(false);
+	expect(
+		schema.safeParse(register({ desiredState: "受付票の確認を報告する" }))
+			.success,
+	).toBe(true);
+	expect(schema.safeParse(goalMemory({ action: "list" }).args).success).toBe(
+		true,
+	);
 });
 
 test("a change names the slot only: the host fills the goal's id, its revision and the design's digest", async () => {

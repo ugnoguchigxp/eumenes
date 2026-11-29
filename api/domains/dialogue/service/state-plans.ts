@@ -11,7 +11,7 @@ export const PLAN_TOKENS = 150;
  * The registered goals are what the agent works toward: every slot (ten at most) is shown, each goal's words cut to
  * this many characters (the whole of it is read with `memory`, `goal.action: list`). The user's decision,
  * 2026-11-29: the goals belong in the context
- * (spec/.todo/goal-memory-tool-integration-design-2026-11-29.md, section 2.4).
+ * (spec/.archived/goal-memory-tool-integration-design-2026-11-29.md, section 2.4).
  */
 export const GOAL_LINE_CHARS = 100;
 
