@@ -112,36 +112,29 @@ const cap = (
 
 test("I01 captures after the source answer was accepted, with its own deadline and fixed control limits", async () => {
 	const h = await setup();
-	const expiry = Date.now() + 1;
+	const expiry = Date.now() + 20;
 	const source = await h.store.write((db) =>
 		h.inference.captureInTransaction(db, "answer-1", "llm", expiry),
 	);
-	await h.store.write((db) =>
-		db
-			.query("UPDATE inference_requests SET status='accepted' WHERE id=?")
-			.run(source),
-	);
+	expect(
+		await h.store.write((db) =>
+			h.inference.acceptHostAnswerInTransaction(db, source),
+		),
+	).toBe(true);
 	await waitFor(() => Date.now() > expiry); // original deadline is now past
 	const before = Date.now();
 	const id = await cap(h, "research-route:d1:author-1");
-	const row = h.store.read((db) =>
-		db
-			.query(
-				"SELECT status,mode,output_limit,context_policy,parents,deadline,snapshot FROM inference_requests WHERE id=?",
-			)
-			.get(id),
-	) as Record<string, unknown>;
+	const row = h.inference.inspectRequest(id)!;
 	expect(row).toMatchObject({
 		status: "pending",
 		mode: "control",
-		output_limit: 2048,
-		context_policy: "exact",
-		parents: "[]",
+		outputLimit: 2048,
+		contextPolicy: "exact",
+		parents: [],
 	});
-	expect(Number(row.deadline)).toBeGreaterThan(before + 5000);
-	const snap = JSON.parse(row.snapshot as string);
-	expect(snap.routes.llm.mode).toBe("larm-only");
-	expect(snap.routes.llm.cloudAllowed).toBe(false);
+	expect(row.deadline).toBeGreaterThan(before + 5000);
+	expect(row.snapshot.routes.llm.mode).toBe("larm-only");
+	expect(row.snapshot.routes.llm.cloudAllowed).toBe(false);
 	const receipt = await h.inference.executeControl(
 		id,
 		messages,
@@ -184,7 +177,7 @@ test("I01 rejects expired deadlines, cancelled requests and settings changes bef
 		settings: s,
 		keys: [],
 	});
-	const b = await cap(h, "research-route:d3:author-1");
+	const b = await cap(h, "research-route:d3:author-1", 40);
 	const snap = h.store.read((db) =>
 		h.inference.snapshotFor(db, "research-route:d3:author-1"),
 	);
@@ -196,11 +189,7 @@ test("I01 rejects expired deadlines, cancelled requests and settings changes bef
 		new AbortController().signal,
 	);
 	// a receipt for an already-expired request is refused
-	await h.store.write((db) =>
-		db
-			.query("UPDATE inference_requests SET deadline=? WHERE id=?")
-			.run(Date.now() - 1, b),
-	);
+	await waitFor(() => Date.now() > h.inference.inspectRequest(b)!.deadline);
 	expect(
 		await h.store.write((db) => h.inference.acceptInTransaction(db, ok)),
 	).toBe(false);
@@ -211,11 +200,11 @@ test("I01 normal captureControl still requires a pending parent", async () => {
 	const source = await h.store.write((db) =>
 		h.inference.captureInTransaction(db, "answer-2", "llm", Date.now() + 10000),
 	);
-	await h.store.write((db) =>
-		db
-			.query("UPDATE inference_requests SET status='accepted' WHERE id=?")
-			.run(source),
-	);
+	expect(
+		await h.store.write((db) =>
+			h.inference.acceptHostAnswerInTransaction(db, source),
+		),
+	).toBe(true);
 	await expect(
 		h.store.write((db) =>
 			h.inference.captureControlInTransaction(db, {
@@ -278,13 +267,9 @@ test("background control binds task authority independently of an expired conver
 	expect(
 		await h.store.write((db) => h.inference.acceptInTransaction(db, receipt)),
 	).toBe(true);
-	const row = h.store.read((db) =>
-		db
-			.query("SELECT parents,snapshot FROM inference_requests WHERE id=?")
-			.get(id),
-	) as { parents: string; snapshot: string };
-	expect(row.parents).toBe("[]");
-	expect(JSON.parse(row.snapshot).routes.llm).toMatchObject({
+	const row = h.inference.inspectRequest(id)!;
+	expect(row.parents).toEqual([]);
+	expect(row.snapshot.routes.llm).toMatchObject({
 		mode: "larm-only",
 		cloudAllowed: false,
 	});
@@ -357,15 +342,11 @@ test("user control runs without a dialogue parent and keeps its own bounded LARM
 	expect(
 		await h.store.write((db) => h.inference.acceptInTransaction(db, receipt)),
 	).toBe(true);
-	expect(
-		h.store.read((db) =>
-			db
-				.query(
-					"SELECT mode,output_limit,context_policy FROM inference_requests WHERE id=?",
-				)
-				.get(id),
-		),
-	).toEqual({ mode: "control", output_limit: 2048, context_policy: "exact" });
+	expect(h.inference.inspectRequest(id)).toMatchObject({
+		mode: "control",
+		outputLimit: 2048,
+		contextPolicy: "exact",
+	});
 	await expect(
 		h.store.write((db) =>
 			h.inference.captureUserControlInTransaction(db, {

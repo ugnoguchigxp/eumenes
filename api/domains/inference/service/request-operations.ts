@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { Purpose, Settings } from "../../settings";
+import type { Purpose } from "../../settings";
 import type { SpeechPreparation } from "../../delivery/contracts";
 import type {
 	BackgroundControl,

@@ -619,13 +619,29 @@ test("a thread older than the limit is deleted when its turn ends", async () => 
 
 test("revoking attempts that stood on a forgotten reference makes the agents forget their threads", () => {
 	const db = new Database(":memory:");
-	db.exec(`CREATE TABLE inference_requests (id TEXT, status TEXT, subject TEXT);
-		CREATE TABLE inference_attempts (id TEXT, request_id TEXT, refs TEXT, accepted INT, status TEXT, reason TEXT, ended INT);`);
+	const { createInferenceMemoryLedger } =
+		require("../service/memory-ledger") as typeof import("../service/memory-ledger");
+	const ledger = createInferenceMemoryLedger(
+		{
+			read: (fn) => fn(db),
+			readSnapshot: (fn) => fn(db),
+			write: async (fn) => fn(db),
+			onCommit: () => () => {},
+			close: async () => {},
+		},
+		{ activeIds: () => new Set(), onCommitted: () => {} },
+	);
 	let forgotten = 0;
-	revokeAgentAttempts(db, { messageIds: [], itemIds: [] }, () => forgotten++);
+	revokeAgentAttempts(
+		db,
+		ledger,
+		{ messageIds: [], itemIds: [] },
+		() => forgotten++,
+	);
 	expect(forgotten).toBe(0);
 	revokeAgentAttempts(
 		db,
+		ledger,
 		{ messageIds: ["m"], itemIds: [] },
 		() => forgotten++,
 	);

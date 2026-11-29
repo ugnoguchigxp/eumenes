@@ -58,13 +58,14 @@ test("records open from the registered screen; existing APIs update recipes with
 	render(
 		<Screens backend={backend} start="records" cache={newCache(backend)} />,
 	);
-	await screen.findByRole("tab", { name: "AIの利用" });
+	await screen.findByRole("tab", { name: "ツールチェーン" });
+	expect(screen.queryByRole("tab", { name: "AIの利用" })).toBeNull();
 	expect(
 		screen.queryByRole("button", { name: /設定の変更をすべて保存/ }),
 	).toBeNull();
 	// Searching reads the source again with the table's query as params: no action, no ledger.
 	const search = screen.getAllByLabelText(/を検索$/)[0]!;
-	fireEvent.change(search, { target: { value: "model" } });
+	fireEvent.change(search, { target: { value: "fixture" } });
 	fireEvent.submit(search.closest("form")!);
 	await waitFor(() =>
 		expect(backend.records.reads).toContainEqual({
@@ -72,17 +73,13 @@ test("records open from the registered screen; existing APIs update recipes with
 			params: {
 				pageIndex: 0,
 				pageSize: 10,
-				q: "model",
-				sort: "started",
+				q: "fixture",
+				sort: "createdAt",
 				desc: true,
 			},
 		}),
 	);
 	expect(backend.client.submitToolchainAction).not.toHaveBeenCalled();
-	fireEvent.mouseDown(screen.getByRole("tab", { name: "ツールチェーン" }), {
-		button: 0,
-		ctrlKey: false,
-	});
 	await screen.findByText("fixture_search");
 	fireEvent.click(screen.getByText("保存済みの取得手順"));
 	expect(screen.queryByRole("link")).toBeNull();

@@ -46,7 +46,7 @@ const FIT_MARGIN_TOKENS = 512;
 
 export type CloudEnv = {
 	store: SqliteStore;
-	ledger: InferenceMemoryLedger;
+	ledger?: InferenceMemoryLedger;
 	settings: Pick<SettingsService, "credential">;
 	fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 	agents?: CloudAgents;
@@ -188,7 +188,7 @@ function recordUsage(
 		usage.costUsd >= 0
 			? usage.costUsd
 			: null;
-	env.ledger.updateAttemptUsage(attemptId, {
+	env.ledger?.updateAttemptUsage(attemptId, {
 		inputTokens: count(usage.input),
 		outputTokens: count(usage.output),
 		cacheReadTokens: count(usage.cacheRead),
@@ -224,7 +224,7 @@ async function agentSession(
 		auth: connection.auth,
 		model: resource.model,
 	});
-	env.ledger.setAttemptAgentSession(attemptId, id);
+	env.ledger?.setAttemptAgentSession(attemptId, id);
 	return {
 		id,
 		role: role.sessionRole,

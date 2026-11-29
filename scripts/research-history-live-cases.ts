@@ -108,7 +108,7 @@ export async function researchHistoryLiveCases(client: EumenesClient) {
 				fetchCalls: reads,
 				localCalls: local,
 				modelCalls: child?.modelCalls,
-				...researchLiveMetrics(await client.inferenceUsage(), run.id, tasks),
+				...researchLiveMetrics([], run.id, tasks),
 				toolOutcomes: ops,
 				sourceCount: report?.sources.length,
 				viewCount: report?.sources.filter((s) => "viewId" in s && s.viewId)

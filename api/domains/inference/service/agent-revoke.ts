@@ -1,10 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { AgentAttemptRevocation } from "../contracts";
 import { insertInferenceError } from "../repository";
-import {
-	toInferenceError,
-	type InferenceMemoryLedger,
-} from "./memory-ledger";
+import { toInferenceError, type InferenceMemoryLedger } from "./memory-ledger";
 
 /**
  * Marks the agent attempts that stood on a forgotten reference (a message or a memory item) as `revoked`: the ones still running, and the ones
@@ -35,9 +32,17 @@ export function revokeAgentAttempts(
 			!refs.itemIds.some((id) => items.has(id))
 		)
 			continue;
-		const revoked = ledger.revokeAttempt(db, attempt.id, "memory_forgotten", now);
+		const revoked = ledger.revokeAttempt(
+			db,
+			attempt.id,
+			"memory_forgotten",
+			now,
+		);
 		if (!revoked) continue;
-		insertInferenceError(db, toInferenceError(revoked.request, revoked.attempt));
+		insertInferenceError(
+			db,
+			toInferenceError(revoked.request, revoked.attempt),
+		);
 		requests.add(revoked.request.id);
 	}
 	return [...requests];

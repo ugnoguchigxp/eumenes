@@ -6,7 +6,7 @@ import { openStore } from "../../../infrastructure/sqlite";
 import { migrations } from "..";
 import { migrations as settingsMigrations } from "../../settings";
 
-test("a control engine saved under the model-derived name becomes the model-neutral engine", async () => {
+test("a control engine saved under the model-derived name becomes the model-neutral engine, then upgrades cleanly to inference_errors", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-engine-migration-"));
 	const path = join(dir, "test.db");
 	const before = [
@@ -16,6 +16,13 @@ test("a control engine saved under the model-derived name becomes the model-neut
 			migrations.findIndex(
 				(m) => m.id === "inference/0011-control-engine-codex",
 			),
+		),
+	];
+	const throughLegacy = [
+		...settingsMigrations,
+		...migrations.slice(
+			0,
+			migrations.findIndex((m) => m.id === "inference/0015-errors-only"),
 		),
 	];
 	let store = openStore(path, before);
@@ -30,7 +37,7 @@ test("a control engine saved under the model-derived name becomes the model-neut
 				).run(id, `subject-${id}`, engine);
 		});
 		await store.close();
-		store = openStore(path, [...settingsMigrations, ...migrations]);
+		store = openStore(path, throughLegacy);
 		expect(
 			store.read((db) =>
 				db
@@ -61,6 +68,17 @@ test("a control engine saved under the model-derived name becomes the model-neut
 					.get(),
 			),
 		).toEqual({ control_engine: "larm" });
+		await store.close();
+		store = openStore(path, [...settingsMigrations, ...migrations]);
+		expect(
+			store.read((db) =>
+				db
+					.query(
+						"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('inference_requests','inference_attempts','inference_background_controls','inference_errors') ORDER BY name",
+					)
+					.all(),
+			),
+		).toEqual([{ name: "inference_errors" }]);
 	} finally {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });

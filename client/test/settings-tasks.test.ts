@@ -65,21 +65,6 @@ const voices = {
 	model: "tts-1",
 	voices: [{ id: "v1", display_name: "V1", styles: [], capabilities: {} }],
 };
-const usage = {
-	id: "u1",
-	requestId: "q1",
-	subject: "run:r1",
-	purpose: "llm",
-	source: "larm",
-	model: "m",
-	status: "ok",
-	reason: null,
-	started: 1,
-	ended: 2,
-	accepted: 1,
-	inputTokens: 10,
-	outputTokens: 5,
-};
 contracts("settings client", [
 	{
 		name: "larmVoices",

@@ -249,17 +249,14 @@ test("a collaborative draft is edited, confirmed and executed exactly once witho
 		);
 		expect((await session()).id).toBe(owner.id);
 		expect(compose).toBe(0);
-		const commandSnapshots = h.store.read((db) =>
-			db
-				.query<{ snapshot: string }, []>(
-					"SELECT snapshot FROM inference_requests WHERE subject LIKE 'execution-command:%' ORDER BY subject",
-				)
-				.all(),
-		);
+		const commandSnapshots = h.inference
+			.inspectRequests()
+			.filter((row) => row.subject.startsWith("execution-command:"))
+			.sort((a, b) => a.subject.localeCompare(b.subject));
 		expect(commandSnapshots).toHaveLength(2);
-		expect(
-			commandSnapshots.map((row) => JSON.parse(row.snapshot).routes.llm.mode),
-		).toEqual(["larm-preferred", "larm-preferred"]);
+		expect(commandSnapshots.map((row) => row.snapshot.routes.llm.mode)).toEqual(
+			["larm-preferred", "larm-preferred"],
+		);
 		expect(h.toolchain.agents.executions.list("main")).toHaveLength(1);
 		const timers = await (await h.request("/api/timers")).json();
 		expect(

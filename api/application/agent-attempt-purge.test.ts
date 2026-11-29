@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ afterEach(() => {
 		rmSync(dir, { recursive: true, force: true });
 });
 
-test("a forget revokes the running agent attempt that stood on the forgotten message, in the forget's own transaction", async () => {
+test("a forget invokes inference agent attempt revocation inside the forget's own writer transaction", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-purge-"));
 	dirs.push(dir);
 	const services = await buildServices(
@@ -33,18 +33,21 @@ test("a forget revokes the running agent attempt that stood on the forgotten mes
 				text: "forget me",
 				createdAt: new Date().toISOString(),
 			} as never);
-			db.query(
-				"INSERT INTO inference_requests(id,subject,purpose,snapshot,deadline) VALUES('r1','s','llm','{}',?)",
-			).run(Date.now() + 60_000);
-			db.query(
-				"INSERT INTO inference_attempts(id,request_id,source,status,started,refs) VALUES('a1','r1','cloud','running',?,?)",
-			).run(
-				Date.now(),
-				JSON.stringify({ messageIds: [messageId], itemIds: [] }),
-			);
-			db.query(
-				"INSERT INTO inference_attempts(id,request_id,source,status,started,refs) VALUES('a2','r1','cloud','running',?,?)",
-			).run(Date.now(), JSON.stringify({ messageIds: ["other"], itemIds: [] }));
+		});
+		const calls: Array<{
+			inWriterTx: boolean;
+			messageIds: readonly string[];
+			itemIds: readonly string[];
+		}> = [];
+		const spy = spyOn(
+			services.inference,
+			"revokeAgentAttemptsInTransaction",
+		).mockImplementation((db, input) => {
+			calls.push({
+				inWriterTx: services.store.isWriter?.(db) === true,
+				messageIds: [...input.messageIds],
+				itemIds: [...input.itemIds],
+			});
 		});
 		await services.memory.recover();
 		await services.memory.forget({
@@ -52,13 +55,13 @@ test("a forget revokes the running agent attempt that stood on the forgotten mes
 			itemIds: [],
 			messageIds: [messageId],
 		});
-		expect(
-			services.store.read((db) =>
-				db.query("SELECT id,status FROM inference_attempts ORDER BY id").all(),
-			),
-		).toEqual([
-			{ id: "a1", status: "revoked" },
-			{ id: "a2", status: "running" },
+		spy.mockRestore();
+		expect(calls).toEqual([
+			{
+				inWriterTx: true,
+				messageIds: [messageId],
+				itemIds: [],
+			},
 		]);
 	} finally {
 		const items = createLifecycles(services, { name: "http", close: () => {} });

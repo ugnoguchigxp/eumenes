@@ -34,14 +34,14 @@ function database() {
 		migrations.map((m) => m.sql),
 	);
 }
-test("Live records aggregate before paging, including test consumption", async () => {
+test("Live records aggregate before paging, including test consumption, and codex service is rejected", async () => {
 	const store = database();
 	const lv = Array.from({ length: 151 }, (_, i) => liveRow(i));
 	lv.push({ ...liveRow(200), seconds: null, confirmed: 0 });
 	const usage = createUsage(
 		{
 			live: () => lv,
-			liveModels: () => ["voice-a"],
+			choices: () => ({ models: ["voice-a"], liveModels: ["voice-a"] }),
 		},
 		() => at,
 	);
@@ -59,22 +59,21 @@ test("Live records aggregate before paging, including test consumption", async (
 		expect(result.total).toBe(152);
 		expect(result.rows).toHaveLength(25);
 		expect(result.summary).toMatchObject({
+			count: 152,
+			liveCount: 152,
 			seconds: 9060,
-			inputTokens: null,
-			outputTokens: null,
-			cacheReadTokens: null,
 			estimate: "4.530000000000",
 			missing: 1,
 			unpriced: 1,
 		});
-		const legacyCodexFilter = store.read((db) =>
-			usage.dashboardInTransaction(db, {
-				...query,
-				service: "codex",
-			}),
-		);
-		expect(legacyCodexFilter.rows).toEqual([]);
-		expect(legacyCodexFilter.total).toBe(0);
+		expect(() =>
+			store.read((db) =>
+				usage.dashboardInTransaction(db, {
+					...query,
+					service: "codex",
+				}),
+			),
+		).toThrow("invalid_usage_query");
 		const replay = await store.write((db) =>
 			usage.saveRateInTransaction(db, "r1", { invalid: true }),
 		);
@@ -108,7 +107,7 @@ test("active sessions outside the chosen dates are shown separately without addi
 					seconds: 15,
 				},
 			],
-			liveModels: () => [],
+			choices: () => ({ models: [], liveModels: [] }),
 		},
 		() => at,
 	);
@@ -150,7 +149,7 @@ test("rate revisions apply only from their effective date; unknown quantity neve
 	const usage = createUsage(
 		{
 			live: () => lv,
-			liveModels: () => ["voice-a"],
+			choices: () => ({ models: ["voice-a"], liveModels: ["voice-a"] }),
 		},
 		() => at,
 	);

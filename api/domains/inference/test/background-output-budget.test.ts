@@ -83,11 +83,7 @@ test.each([4096, 20_000])(
 		await expect(
 			h.inference.executeControl(h.id, messages, freshSignal()),
 		).rejects.toThrow("chat_stream_incomplete");
-		expect(
-			h.store.read((db) =>
-				db.query("SELECT status FROM inference_requests WHERE id=?").get(h.id),
-			),
-		).toEqual({ status: "failed" });
+		expect(h.inference.inspectRequest(h.id)?.status).toBe("failed");
 		expect(h.calls).toHaveLength(0);
 	},
 );

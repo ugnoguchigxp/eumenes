@@ -28,9 +28,18 @@ export function createUsageAdapter(
 	const usage = createUsage({
 		live: liveUsageInTransaction,
 		activeLive: activeLiveUsageInTransaction,
-		liveModels(db) {
-			const model = settings.inTransaction(db).live.model;
-			return [...liveUsageModelsInTransaction(db), ...(model ? [model] : [])];
+		choices(db) {
+			const doc = settings.inTransaction(db);
+			const liveModels = [
+				...new Set([
+					...liveUsageModelsInTransaction(db),
+					...(doc.live.model ? [doc.live.model] : []),
+				]),
+			];
+			return {
+				models: liveModels,
+				liveModels,
+			};
 		},
 	});
 	function result(receipt: { id: string }, replay: boolean): AdapterResult {

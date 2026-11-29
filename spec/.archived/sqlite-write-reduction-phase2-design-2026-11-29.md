@@ -1,7 +1,7 @@
 # SQLite 書込み削減・永続化見直し（Phase 2 設計書）
 
 - 日付: 2026-11-29
-- 状態: **合意（2026-11-29、利用者「推奨案で構いません。進めてください。」）・実装中**
+- 状態: **実装済み・固定試験済み・`dev:apply` 起動確認済み（2026-11-29）**
 - 関連調査: 起動時「計画できませんでした」（`database_writer_queue_full`）原因調査および全非エージェント SQLite 書込み監査（2026-11-29）
 - 利用者の方針（2026-11-29）:
   - `WRITER_PENDING_LIMIT = 64` は無下に引き上げない。
@@ -223,4 +223,48 @@ CREATE INDEX inference_errors_purpose_started ON inference_errors(purpose, start
 | 1 | **Usage Dashboard の Codex SDK 集計** | **確定（削除）**: Codex 集計を機能削除し、Usage Dashboard は Live 音声専用とする。 |
 | 2 | **Settings「AI 記録」一覧と推論エラー保存** | **確定**: 「AI 記録」画面・API は削除し、推論エラー自体は軽量テーブル `inference_errors`（30 日／5,000 件パージ、`snapshot` なし）として SQLite に保存する。 |
 | 3 | **`model3d_assets` / `image_imports`** | **確定（案 A）**: 既存コマンド機能は維持し、`GET` からの SQLite 書込みのみ全面廃止する。`model3d_assets` は生成完了・更新・削除コマンド時の 1 件更新のみ、`image_imports` は進行中データ・一時バイナリをメモリ処理とし、アップロード成功確定時のメタデータ 1 回保存のみとする。 |
-| 4 | **既存 211 MB の物理ファイル縮小タイミング** | **確定（案 A）**: migration で `DROP TABLE` 後、通常稼働中の `auto_vacuum=INCREMENTAL` で段階回収する（ロックなし）。 |
+| 4 | **既存 211 MB の物理ファイル縮小タイミング** | **確定（案 A）**: migration で `DROP TABLE` 後、ブロッキングな `VACUUM` は行わない。実 DB 確認の結果 `PRAGMA auto_vacuum = 0`（`NONE`）であったため、解放された約 235 MB（57,410 ページ）は SQLite の freelist へ即座に戻り今後の書込みで自動再利用される（物理ファイル縮小が必要な場合のみ、別途メンテナンス時に手動 `VACUUM` を検討）。 |
+
+---
+
+## 7 実装・検証記録（2026-11-29）
+
+### 7.1 実装済み
+
+- **Step 2-1 (`monitoring`)**: `monitoring/0002-drop-larm-tables` で `monitoring_larm_state` / `monitoring_larm_events` を削除し、直近 5 件・10 分窓の純粋インメモリキャッシュへ置換。
+- **Step 2-2 (`GET` 副作用書込み 6 経路)**: `GET /api/browser/tabs`, `GET /api/google-accounts/photos/:handle`, `GET /api/model3d/assets` / `/:id`, `GET /api/excalidraw/sessions/:id/document`, `GET /api/images/imports/:id`, `GET /api/markdown/capabilities` からの SQLite 書込みを全面廃止（既存コマンド機能は維持、`image_imports` は進行中データ・一時バイナリをメモリ処理し `succeeded` 確定時のメタデータ 1 回保存のみ）。
+- **Step 2-3 (`inference` 案 2-A)**:
+  - `api/infrastructure/sqlite/tx-hooks.ts` で単一 writer のトランザクション／`SAVEPOINT`／`RELEASE`／`ROLLBACK TO` に連動する通知フックを追加。
+  - `api/domains/inference/service/memory-ledger*.ts` で正常推論・prewarm を SQLite 書込み 0 回で完結するトランザクション連動インメモリ台帳を実装（TTL 10 分・上限 512 requests / 1,024 attempts、`activity` / `lastAccepted` は固定 3 系統）。
+  - `inference/0015-errors-only` で `inference_errors`（`Settings` snapshot なし、30 日／5,000 件パージ）を作成し、直近 30 日以内の非取消エラーを移行後、`inference_background_controls` / `inference_attempts` / `inference_requests` を削除。
+- **Step 2-4 (UI / API 整理)**:
+  - Settings「AI 記録」一覧・`GET /api/inference/usage`・`query:records.usage@1`・`EXPORT.usage` を削除（`settings.records@4` を登録）。ワークスペース状態バーの実モデル表示用に軽量な `GET /api/inference/last-accepted`（固定 3 系統メモリ読取り）を新設。
+  - Usage Dashboard から Codex SDK 集計を削除して Live 音声専用化（`usage.dashboard@3`, `schema:usage-query@2`, `schema:usage-query-form@2` を追記登録、`@eumenes/design-system` を再ビルド）。
+
+### 7.2 固定試験（Fixture）検証済み
+
+- `bun run verify -- --domain monitoring`: PASS（bun 30 件・web 16 件）
+- `bun run verify -- --domain google-accounts --domain model3d --domain excalidraw --domain image --domain markdown`: 全静的検査＋bun 33 テストファイル PASS（`image-artifact.test.tsx` / `model3d-artifact.test.tsx` の既存無関係な Suspense ローディング失敗 2 件を除く）
+- `bun run verify -- --domain monitoring --domain inference --domain usage --domain settings --domain dialogue --domain voice-dialogue --domain steward --domain world`: **PASS（55,852 ms）**
+  - 全静的検査（`inventory`, `boundaries`, `system-context`, `size-budget`, `fixed-names`, `sql-boundaries`, `domain-docs`, `format`, `lint`, `design-system build`, `typecheck`）: スコープ内指摘 0 件
+  - 依存閉包 27 domain の bun テスト: **1,527 pass / 0 fail**（新規 `api/infrastructure/sqlite/tx-hooks.test.ts`・`api/domains/inference/test/errors-only-ledger.test.ts` を含む）
+  - web テスト: **26 ファイル / 154 pass / 0 fail**
+- 移行前実バックアップ（`data/eumenes.sqlite3.pre-migration-20261129073722080.bak`、502.73 MB）のコピーでのドライラン検証:
+  - 移行前: `inference_requests` 37,331 行 / `inference_attempts` 36,439 行 / `inference_background_controls` 17,190 行 / `freelist_count` 0
+  - `openStore` 移行（バックアップ作成込み）: **3,819 ms**、旧 3 テーブル完全削除、`inference_errors` へ直近 30 日エラー **337 行**（`failed`: 323, `revoked`: 12, `interrupted`: 2）移行、`freelist_count` **57,313 ページ（約 234.75 MB）** 解放
+  - 移行後 `inference.recover()`: **3 ms**（旧 2,080–3,500 ms の 1,304 万行スキャン消滅）
+
+### 7.3 開発環境反映（`bun run dev:apply`）・live 起動確認済み
+
+- `bun run dev:apply`: `Applied API and Web changes. Both are ready.`（`bootId: 4d1f8297-20fb-459d-bf8c-2bd4cc6af112`, `pid: 44883`）
+- 起動ログ確認（`bun run logs -- --level warn` / `--component server`）:
+  - `server.recovery_started` → `server.recovery_completed`: **162 ms**（総起動 `server.starting` → `server.ready`: **778 ms**）
+  - `ERROR` 0 件、`database_writer_queue_full` 0 件、`inference.recover()` 遅延警告 0 件、`commit_listener` 遅延警告 0 件、`settings.bundle.json` / `usage-dashboard.bundle.json` の `capability.bundle_skipped` 0 件
+- 実 DB 読取り確認（`data/eumenes.sqlite3`）:
+  - `schema_migrations_v2` に `monitoring/0002-drop-larm-tables`・`inference/0015-errors-only` 適用済み、旧 5 テーブル不在
+  - `capability_artifact_pointers` に `artifact:settings.records@4`・`artifact:usage.dashboard@3` が有効登録済み
+  - `inference_errors`: 移行済み 337 行に加え、シャットダウン中断による `web_note_shutdown` 失敗 1 行が live 記録され計 338 行、`freelist_count` 57,410 ページ（約 235.15 MB）
+
+### 7.4 未実施（手動・Web UI 確認残り）
+
+- ブラウザー実画面での Settings「記録」（AI タブ削除後の表示）、Usage Dashboard（Live 音声専用表示）、およびワークスペース状態バーの実モデル表示（`/api/inference/last-accepted`）の目視確認。

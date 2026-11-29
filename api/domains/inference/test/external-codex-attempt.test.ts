@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, setup } from "./inference.fixture";
-import { codexUsageInTransaction } from "../service/accounting";
-import { createUsageReader } from "../service/usage";
 
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });
 
-test("a Codex SDK turn run outside any request is a finished, accepted attempt with its tokens in the usage views", async () => {
+test("external Codex SDK attempt keeps success in memory (0 SQLite writes) and persists failures to inference_errors", async () => {
 	const h = await setup();
+	const changesBefore = h.store.read(
+		(db) => (db.query("SELECT total_changes() AS n").get() as { n: number }).n,
+	);
 	await h.inference.recordExternalCodexAttempt!({
 		subject: "web-note:one",
 		model: "fixture-codex-model",
@@ -18,6 +19,15 @@ test("a Codex SDK turn run outside any request is a finished, accepted attempt w
 		reason: null,
 		usage: { input: 25_000, cachedInput: 20_000, output: 900, reasoning: 300 },
 	});
+	// Normal succeeded external attempt performs 0 SQLite writes.
+	expect(h.inference.errors()).toEqual([]);
+	expect(
+		h.store.read(
+			(db) =>
+				(db.query("SELECT total_changes() AS n").get() as { n: number }).n,
+		),
+	).toBe(changesBefore);
+
 	await h.inference.recordExternalCodexAttempt!({
 		subject: "web-note:two",
 		model: "fixture-codex-model",
@@ -27,45 +37,29 @@ test("a Codex SDK turn run outside any request is a finished, accepted attempt w
 		reason: "web_note_codex_exit",
 		usage: null,
 	});
-	const rows = h.store.read((db) => codexUsageInTransaction(db, 0, 100_000));
-	expect(rows).toHaveLength(2);
-	const ok = rows.find((r) => r.started === 1_000)!;
-	expect(ok).toMatchObject({
-		status: "succeeded",
-		model: "fixture-codex-model",
-		requestedModel: "fixture-codex-model",
-		role: "auxiliary",
-		inputTokens: 25_000,
-		outputTokens: 900,
-		cacheReadTokens: 20_000,
-		reasoningTokens: 300,
-		billingPath: "codex",
-		observed: 1,
-		connectionName: "Codex SDK",
-	});
-	expect(rows.find((r) => r.started === 2_000)).toMatchObject({
-		status: "failed",
-		inputTokens: null,
-		billingPath: "codex",
-		observed: 0,
-	});
-	// The general usage list shows both, with the request they belong to.
-	const listed = createUsageReader(h.store).usage();
+	// Failed external attempt is persisted to inference_errors without Settings snapshot.
+	expect(h.inference.errors()).toMatchObject([
+		{
+			subject: "web-note:two",
+			purpose: "llm",
+			source: "cloud",
+			model: "fixture-codex-model",
+			status: "failed",
+			reason: "web_note_codex_exit",
+			billingPath: "codex",
+			connectionKind: "codex-sdk",
+			connectionName: "Codex SDK",
+			sessionRole: "auxiliary",
+		},
+	]);
+	// In-memory usage listing reflects both attempts.
 	expect(
-		listed.map((u) => [u.subject, u.status, u.billingPath]).sort(),
+		h.inference
+			.usage()
+			.map((u) => [u.subject, u.status, u.billingPath])
+			.sort(),
 	).toEqual([
 		["web-note:one", "succeeded", "codex"],
 		["web-note:two", "failed", "codex"],
-	]);
-	const kinds = h.store.read((db) =>
-		db
-			.query(
-				"SELECT connection_kind AS kind, accepted FROM inference_attempts ORDER BY started",
-			)
-			.all(),
-	);
-	expect(kinds).toEqual([
-		{ kind: "codex-sdk", accepted: 1 },
-		{ kind: "codex-sdk", accepted: 0 },
 	]);
 });

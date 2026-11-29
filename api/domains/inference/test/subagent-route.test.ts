@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, messages, setup } from "./inference.fixture";
-import { get } from "../repository";
 import { attemptDuration } from "../service/attempt-work";
 import type { Request } from "../service/execute-types";
 
@@ -20,13 +19,13 @@ test("an independent control carries its declared attempt budget to cloud execut
 				...(attemptMs ? { attemptMs } : {}),
 			}),
 		);
-		const row = h.store.read((db) => get(db, id))!;
+		const row = h.inference.inspectRequest(id)!;
 		expect(row.attemptMs).toBe(attemptMs ?? null);
 		const request = {
 			row,
 			deadline: row.deadline,
 			env: { options: { cloudMs: 60000 } },
-		} as Request;
+		} as unknown as Request;
 		const budget = attemptDuration(request, "cloud");
 		expect(budget).toBeGreaterThan((attemptMs ?? 60000) - 1000);
 		expect(budget).toBeLessThanOrEqual(attemptMs ?? 60000);
@@ -87,24 +86,11 @@ for (const mode of ["cloud-only", "larm-only"] as const)
 				maxOutputTokens: 512,
 			});
 		});
-		const saved = h.store.read((db) =>
-			db
-				.query(
-					"SELECT snapshot,context_policy,deadline,control_policy_request_id FROM inference_requests WHERE id=?",
-				)
-				.get(id),
-		) as {
-			snapshot: string;
-			context_policy: string;
-			deadline: number;
-			control_policy_request_id: string;
-		};
-		expect(JSON.parse(saved.snapshot).routes.llm).toEqual(
-			h.settings.get().routes.llm,
-		);
-		expect(saved.context_policy).toBe("exact");
+		const saved = h.inference.inspectRequest(id)!;
+		expect(saved.snapshot.routes.llm).toEqual(h.settings.get().routes.llm);
+		expect(saved.contextPolicy).toBe("exact");
 		expect(saved.deadline).toBe(parentDeadline);
-		expect(saved.control_policy_request_id).toBeTruthy();
+		expect(saved.controlPolicyRequestId).toBeTruthy();
 		const receipt = await h.inference.executeControl(
 			id,
 			messages,

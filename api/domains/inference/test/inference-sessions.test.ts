@@ -48,13 +48,7 @@ test("a failed optional auxiliary call leaves the answer request usable, with th
 		await h.store.write((db) => h.inference.acceptInTransaction(db, result)),
 	).toBe(true);
 	expect(
-		h.store.read((db) =>
-			db
-				.query(
-					"SELECT status FROM inference_attempts WHERE request_id=? ORDER BY rowid",
-				)
-				.all(id),
-		),
+		h.inference.inspectAttempts(id).map(({ status }) => ({ status })),
 	).toEqual([{ status: "failed" }, { status: "succeeded" }]);
 });
 test("optional work cannot weaken a main/control request or cancellation, and never streams hidden text", async () => {
@@ -286,13 +280,12 @@ test("the caller sets the session role per call; it is validated and recorded wi
 		}),
 	).rejects.toThrow("invalid_session_role");
 	expect(h.inference.usage()).toHaveLength(before);
-	const attempts = h.store.read((db) =>
-		db
-			.query(
-				"SELECT source,session_role,task_id,billing_path FROM inference_attempts ORDER BY started,rowid",
-			)
-			.all(),
-	);
+	const attempts = h.inference.inspectAttempts().map((a) => ({
+		source: a.source,
+		session_role: a.sessionRole,
+		task_id: a.taskId,
+		billing_path: a.billingPath,
+	}));
 	expect(attempts).toEqual([
 		{
 			source: "larm",
@@ -323,14 +316,15 @@ test("the caller sets the session role per call; it is validated and recorded wi
 test("a cloud fallback attempt records the role and the connection's billing path", async () => {
 	const h = await setup();
 	await h.inference.answer(messages, new AbortController().signal);
-	const row = h.store.read((db) =>
-		db
-			.query(
-				"SELECT session_role,billing_path FROM inference_attempts WHERE source='cloud'",
-			)
-			.get(),
-	);
-	expect(row).toEqual({
+	const cloudAttempt = h.inference
+		.inspectAttempts()
+		.find((a) => a.source === "cloud");
+	expect(
+		cloudAttempt && {
+			session_role: cloudAttempt.sessionRole,
+			billing_path: cloudAttempt.billingPath,
+		},
+	).toEqual({
 		session_role: "auxiliary",
 		billing_path: "openai-compatible",
 	}); // The usage listing carries the path, for the chat screen's last-used display.

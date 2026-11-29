@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
+import type { Purpose, Settings } from "../../settings/contracts";
 import { migrations } from "../repository";
 import { migrations as settingsMigrations } from "../../settings";
 import { createActivityReader } from "../service/activity";
+import { createInferenceMemoryLedger } from "../service/memory-ledger";
 
 let store: SqliteStore, dir: string;
 afterEach(async () => {
@@ -13,32 +15,55 @@ afterEach(async () => {
 	if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-async function seed(
+function seed(
 	rows: [
 		subject: string,
-		purpose: string,
-		status: string,
+		purpose: Purpose,
+		status: "running" | "succeeded" | "failed",
 		ended: number | null,
 		reason?: string,
 	][],
 ) {
 	dir = mkdtempSync(join(tmpdir(), "attempt-activity-"));
 	store = openStore(join(dir, "db"), [...settingsMigrations, ...migrations]);
-	await store.write((db) =>
-		rows.forEach(([subject, purpose, status, ended, reason], i) => {
-			db.query(
-				"INSERT INTO inference_requests(id,subject,purpose,snapshot,deadline) VALUES(?,?,?,?,?)",
-			).run(`r${i}`, subject, purpose, "{}", 1);
-			db.query(
-				"INSERT INTO inference_attempts(id,request_id,source,status,reason,started,ended) VALUES(?,?,?,?,?,?,?)",
-			).run(`a${i}`, `r${i}`, "larm", status, reason ?? null, 1, ended);
-		}),
-	);
-	return createActivityReader(store);
+	const ledger = createInferenceMemoryLedger(store, {
+		activeIds: () => new Set(),
+		onCommitted: () => {},
+	});
+	rows.forEach(([subject, purpose, status, ended, reason], i) => {
+		const requestId = ledger.captureRequest(null, {
+			subject,
+			purpose,
+			deadline: Date.now() + 60_000,
+			snapshot: {} as Settings,
+		});
+		const attemptId = `a${i}`;
+		ledger.startAttempt({
+			id: attemptId,
+			requestId,
+			source: "larm",
+			connectionId: null,
+			connectionName: null,
+			connectionKind: null,
+			resourceId: null,
+			model: null,
+			reason: null,
+			started: 1,
+			sessionRole: null,
+			taskId: null,
+			billingPath: "larm",
+			refs: null,
+		});
+		if (status === "succeeded")
+			ledger.finishAttemptSucceeded(attemptId, ended ?? 1, null);
+		else if (status === "failed")
+			ledger.finishAttemptFailed(attemptId, reason ?? "failed", ended ?? 1);
+	});
+	return createActivityReader(ledger);
 }
 
-test("groups attempts by purpose and ignores probes and cancellations", async () => {
-	const reader = await seed([
+test("groups attempts by purpose and ignores probes and cancellations", () => {
+	const reader = seed([
 		["conversation:1", "llm", "running", null],
 		["conversation:2", "llm", "succeeded", 500],
 		["conversation:3", "llm", "failed", 600, "inference_failed"],

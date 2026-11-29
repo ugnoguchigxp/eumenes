@@ -568,19 +568,20 @@ test("a request whose snapshot holds no thinking level runs at the setting's def
 		{ text: "cloud" },
 		{ mode: "larm-preferred", localStream: larm.localStream, effort: "high" },
 	);
-	const id = await h.request();
 	// A request made before the level was a setting.
-	await h.store.write((db) => {
-		const row = db
-			.query("SELECT snapshot FROM inference_requests WHERE id=?")
-			.get(id) as { snapshot: string };
-		const snapshot = JSON.parse(row.snapshot) as Settings;
-		delete (snapshot.general as Partial<Settings["general"]>).reasoningEffort;
-		db.query("UPDATE inference_requests SET snapshot=? WHERE id=?").run(
-			JSON.stringify(snapshot),
-			id,
-		);
-	});
+	const snapshot = structuredClone(
+		h.store.read((db) => h.inference.snapshotInTransaction(db)),
+	);
+	delete (snapshot.general as Partial<Settings["general"]>).reasoningEffort;
+	const id = await h.store.write((db) =>
+		h.inference.captureInTransaction(
+			db,
+			`legacy-effort:${crypto.randomUUID()}`,
+			"llm",
+			Date.now() + 30_000,
+			snapshot,
+		),
+	);
 	await h.inference.executeStream(
 		id,
 		messages,
@@ -616,20 +617,13 @@ test("an output schema or a target on a non-main call is refused", async () => {
 });
 
 const status = (h: Awaited<ReturnType<typeof setup>>, id: string) =>
-	(
-		h.store.read((db) =>
-			db.query("SELECT status FROM inference_requests WHERE id=?").get(id),
-		) as { status: string }
-	).status;
+	h.inference.inspectRequest(id)!.status;
 
 const attempts = (h: Awaited<ReturnType<typeof setup>>, id: string) =>
-	h.store.read((db) =>
-		db
-			.query(
-				"SELECT source,status FROM inference_attempts WHERE request_id=? ORDER BY started",
-			)
-			.all(id),
-	);
+	h.inference
+		.inspectAttempts(id)
+		.sort((a, b) => a.started - b.started)
+		.map(({ source, status: s }) => ({ source, status: s }));
 
 /** A first call whose delta function refuses the first text, as the dialogue does when the held head fails its checks. */
 async function refusedFirstCall(retain: boolean) {

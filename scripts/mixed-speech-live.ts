@@ -86,7 +86,6 @@ if (import.meta.main) {
 			throw new Error("mixed_answer_not_split");
 		for (const [i, text] of parts.entries()) {
 			const language = speechLanguage(text);
-			const before = new Set((await client.inferenceUsage()).map((x) => x.id));
 			const bytes = await client.replayAudio(text, AbortSignal.timeout(60_000));
 			if (
 				bytes.length <= 44 ||
@@ -94,9 +93,7 @@ if (import.meta.main) {
 			)
 				throw new Error("api_audio_invalid");
 			writeFileSync(join(output, `${i}-${language}.wav`), bytes);
-			const attempt = (await client.inferenceUsage()).find(
-				(x) => !before.has(x.id) && x.purpose === "tts" && x.accepted === 1,
-			);
+			const attempt = (await client.inferenceLastAccepted()).tts;
 			if (!attempt || attempt.model !== models[language])
 				throw new Error("api_speech_route_invalid");
 			(report.segments as unknown[]).push({

@@ -32,10 +32,7 @@ import type {
 import { createAgentSweeper } from "./agent-sweep";
 import { releaseTaskSessions } from "./agent-session";
 import { revokeAgentAttempts } from "./agent-revoke";
-import {
-	createInferenceMemoryLedger,
-	toInferenceError,
-} from "./memory-ledger";
+import { createInferenceMemoryLedger, toInferenceError } from "./memory-ledger";
 import { createSpeechLane } from "./speech-lane";
 
 const log = getLogger("inference");
@@ -249,8 +246,13 @@ export function createInference(
 			}
 		},
 	};
-	const { captureDirect, executeRequest, acceptDirect, standaloneReceipt, operations } =
-		createRequestOperations(env, { valid, usable });
+	const {
+		captureDirect,
+		executeRequest,
+		acceptDirect,
+		standaloneReceipt,
+		operations,
+	} = createRequestOperations(env, { valid, usable });
 	const probes = createProbes({
 		store,
 		settings,
@@ -317,6 +319,7 @@ export function createInference(
 		...createUsageReader(store, ledger),
 		...probes,
 		async recover() {
+			ledger.recoverInMemory(Date.now());
 			const hasRunningProbes = store.read(
 				(db) =>
 					db
