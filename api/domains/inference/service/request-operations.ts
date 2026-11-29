@@ -10,7 +10,6 @@ import type {
 	Receipt,
 	SpeechOverride,
 } from "../contracts";
-import { get } from "../repository";
 import type { Env } from "./execute-types";
 import type { createRequestValidity } from "./request-validity";
 import { createRequestStatus } from "./request-status";
@@ -57,7 +56,7 @@ export function createRequestOperations(
 		usable,
 	}: Pick<ReturnType<typeof createRequestValidity>, "valid" | "usable">,
 ) {
-	const { store, settings, options, allowed, active } = env;
+	const { store, ledger, settings, options, allowed, active } = env;
 	function capture(
 		db: Database,
 		subject: string,
@@ -65,33 +64,38 @@ export function createRequestOperations(
 		deadline: number,
 		snapshot = settings.inTransaction(db),
 	) {
-		const old = db
-			.query("SELECT id FROM inference_requests WHERE subject=? AND purpose=?")
-			.get(subject, purpose) as { id: string } | null;
-		if (old) return old.id;
-		const id = crypto.randomUUID();
-		db.query(
-			"INSERT INTO inference_requests(id,subject,purpose,snapshot,deadline) VALUES(?,?,?,?,?)",
-		).run(id, subject, purpose, JSON.stringify(snapshot), deadline);
-		return id;
+		return ledger.captureRequest(db, { subject, purpose, deadline, snapshot });
+	}
+	function captureDirect(
+		subject: string,
+		purpose: Purpose,
+		deadline: number,
+		snapshot = settings.get(),
+	) {
+		return ledger.captureRequest(null, {
+			subject,
+			purpose,
+			deadline,
+			snapshot,
+		});
 	}
 	const executeRequest = (...args: RequestArgs) => runRequest(env, ...args);
 	function validateReceipt(db: Database, receipt: Receipt) {
-		const captured = get(db, receipt.requestId);
+		const captured = ledger.getRequest(db, receipt.requestId);
 		if (captured?.controlPolicyRequestId) {
-			const policy = get(db, captured.controlPolicyRequestId);
+			const policy = ledger.getRequest(db, captured.controlPolicyRequestId);
 			if (!policy || !allowed(db, policy)) return false;
 		}
-		return checkReceipt(db, receipt, allowed);
+		return checkReceipt(db, ledger, receipt, allowed);
 	}
 	function accept(db: Database, receipt: Receipt) {
 		if (!validateReceipt(db, receipt)) return false;
-		db.query("UPDATE inference_attempts SET accepted=1 WHERE id=?").run(
-			receipt.attemptId,
-		);
-		db.query("UPDATE inference_requests SET status='accepted' WHERE id=?").run(
-			receipt.requestId,
-		);
+		ledger.acceptAttempt(db, receipt.requestId, receipt.attemptId);
+		return true;
+	}
+	function acceptDirect(receipt: Receipt) {
+		if (!store.read((db) => validateReceipt(db, receipt))) return false;
+		ledger.acceptAttempt(null, receipt.requestId, receipt.attemptId);
 		return true;
 	}
 	async function standaloneReceipt(
@@ -102,16 +106,12 @@ export function createRequestOperations(
 		override?: SpeechOverride,
 		preparation?: SpeechPreparation,
 	) {
-		const id = await store.write((db) => {
-			const current = settings.inTransaction(db);
-			return capture(
-				db,
-				crypto.randomUUID(),
-				purpose,
-				Date.now() + (purpose === "llm" ? 180_000 : 45_000),
-				current,
-			);
-		});
+		const id = captureDirect(
+			crypto.randomUUID(),
+			purpose,
+			Date.now() + (purpose === "llm" ? 180_000 : 45_000),
+			settings.get(),
+		);
 		const receipt = await executeRequest(
 			id,
 			input,
@@ -122,8 +122,7 @@ export function createRequestOperations(
 			undefined,
 			override,
 		);
-		if (!(await store.write((db) => accept(db, receipt))))
-			throw new Error("permission_revoked");
+		if (!acceptDirect(receipt)) throw new Error("permission_revoked");
 		return receipt;
 	}
 	async function standalone(
@@ -148,6 +147,7 @@ export function createRequestOperations(
 			input: BackgroundControl,
 		) {
 			return captureBackgroundControl(db, input, {
+				ledger,
 				snapshot: () => structuredClone(settings.inTransaction(db)),
 				capture,
 			});
@@ -162,12 +162,7 @@ export function createRequestOperations(
 				attemptMs?: number;
 			},
 		) {
-			const policy = db
-				.query(
-					"SELECT id FROM inference_requests WHERE subject=? AND purpose='llm'",
-				)
-				.get(input.policySubject) as { id: string } | null;
-			const root = policy ? get(db, policy.id) : null;
+			const root = ledger.findRequest(db, input.policySubject, "llm");
 			if (!root || !allowed(db, root)) throw new Error("permission_revoked");
 			const snapshot = structuredClone(root.snapshot);
 			const requestId = capture(
@@ -177,16 +172,24 @@ export function createRequestOperations(
 				Math.min(input.deadline, root.deadline),
 				snapshot,
 			);
-			bindControlPolicy(db, requestId, root.id);
-			db.query(
-				"UPDATE inference_requests SET mode='control',output_limit=?,attempt_ms=?,context_policy='exact',parents=? WHERE id=? AND status='pending'",
-			).run(
-				Math.min(MAX_CONTROL_OUTPUT_TOKENS, Math.max(1, input.maxOutputTokens)),
-				input.attemptMs === undefined
-					? null
-					: Math.min(MAX_ATTEMPT_MS, Math.max(1000, input.attemptMs)),
-				JSON.stringify(root.parents),
+			bindControlPolicy(db, ledger, requestId, root.id);
+			ledger.updateRequest(
+				db,
 				requestId,
+				{
+					mode: "control",
+					outputLimit: Math.min(
+						MAX_CONTROL_OUTPUT_TOKENS,
+						Math.max(1, input.maxOutputTokens),
+					),
+					attemptMs:
+						input.attemptMs === undefined
+							? null
+							: Math.min(MAX_ATTEMPT_MS, Math.max(1000, input.attemptMs)),
+					contextPolicy: "exact",
+					parents: [...root.parents],
+				},
+				(r) => r.status === "pending",
 			);
 			return requestId;
 		},
@@ -196,13 +199,11 @@ export function createRequestOperations(
 			deadline: number,
 		) {
 			// Every row of the subject: a control request is bounded by its root's deadline even after the root's answer.
-			db.query(
-				"UPDATE inference_requests SET deadline=? WHERE subject=? AND deadline<?",
-			).run(deadline, subject, deadline);
+			ledger.extendSubjectDeadline(db, subject, deadline);
 		},
-		...createIndependentControls(settings.inTransaction, capture),
+		...createIndependentControls(ledger, settings.inTransaction, capture),
 		executeControl(...[id, messages, signal, control, session]: ControlArgs) {
-			if (store.read((db) => get(db, id))?.mode !== "control")
+			if (ledger.getRequestCommitted(id)?.mode !== "control")
 				throw new Error("invalid_control_request");
 			return runControl(env, id, messages, signal, control, session);
 		},
@@ -212,36 +213,26 @@ export function createRequestOperations(
 			_policy: "exact",
 		) {
 			if (
-				db
-					.query(
-						"UPDATE inference_requests SET context_policy='exact' WHERE id=? AND status='pending'",
-					)
-					.run(requestId).changes !== 1
+				!ledger.updateRequest(
+					db,
+					requestId,
+					{ contextPolicy: "exact" },
+					(r) => r.status === "pending",
+				)
 			)
 				throw new Error("permission_revoked");
 		},
 		flushCancelledRequests(requestIds: string[]) {
 			for (const requestId of requestIds)
-				if (store.read((db) => get(db, requestId))?.status === "cancelled")
+				if (ledger.getRequestCommitted(requestId)?.status === "cancelled")
 					active.get(requestId)?.controller.abort();
 		},
 		snapshotFor(db: Database, subject: string) {
-			const row = db
-				.query(
-					"SELECT snapshot FROM inference_requests WHERE subject=? LIMIT 1",
-				)
-				.get(subject) as { snapshot: string } | null;
-			return row ? (JSON.parse(row.snapshot) as Settings) : null;
+			return ledger.findAnyBySubject(db, subject)?.snapshot ?? null;
 		},
-		bindInTransaction: createVoiceBinding(valid, allowed),
+		bindInTransaction: createVoiceBinding(ledger, valid, allowed),
 		async cancelSubject(subject: string) {
-			await store.write((db) =>
-				db
-					.query(
-						"UPDATE inference_requests SET status='cancelled' WHERE (subject=? OR substr(subject,1,?)=?) AND status='pending'",
-					)
-					.run(subject, `${subject}:speech:`.length, `${subject}:speech:`),
-			);
+			ledger.cancelSubject(null, subject);
 			for (const a of active.values())
 				if (
 					a.row.subject === subject ||
@@ -298,12 +289,7 @@ export function createRequestOperations(
 			voiceSubject: string,
 			index: number,
 		) {
-			const parent = db
-				.query(
-					"SELECT id FROM inference_requests WHERE subject=? AND purpose='tts'",
-				)
-				.get(voiceSubject) as { id: string } | null;
-			const original = parent ? get(db, parent.id) : null;
+			const original = ledger.findRequest(db, voiceSubject, "tts");
 			if (!original || !original.parents.every((id) => usable(db, id)))
 				throw new Error("permission_revoked");
 			const id = capture(
@@ -313,25 +299,14 @@ export function createRequestOperations(
 				Math.max(original.deadline, Date.now() + SPEECH_CHUNK_DEADLINE_MS),
 				original.snapshot,
 			);
-			db.query("UPDATE inference_requests SET parents=? WHERE id=?").run(
-				JSON.stringify(original.parents),
-				id,
-			);
+			ledger.updateRequest(db, id, { parents: [...original.parents] });
 			return id;
 		},
 		acceptInTransaction: accept,
-		...createRequestStatus(allowed),
+		...createRequestStatus(ledger, allowed),
 		validateReceiptInTransaction: validateReceipt,
 		requestFor(db: Database, subject: string, purpose: Purpose) {
-			return (
-				(
-					db
-						.query(
-							"SELECT id FROM inference_requests WHERE subject=? AND purpose=?",
-						)
-						.get(subject, purpose) as { id: string } | null
-				)?.id ?? null
-			);
+			return ledger.findRequest(db, subject, purpose)?.id ?? null;
 		},
 		validInTransaction: valid,
 		validRequest(id: string) {
@@ -347,5 +322,13 @@ export function createRequestOperations(
 		transcribe: (wav: Uint8Array, signal: AbortSignal) =>
 			standalone("asr", wav, signal) as Promise<string>,
 	};
-	return { capture, executeRequest, accept, standaloneReceipt, operations };
+	return {
+		capture,
+		captureDirect,
+		executeRequest,
+		accept,
+		acceptDirect,
+		standaloneReceipt,
+		operations,
+	};
 }

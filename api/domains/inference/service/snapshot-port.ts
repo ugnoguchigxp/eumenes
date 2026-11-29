@@ -3,7 +3,7 @@ import type { Settings } from "../../settings/contracts";
 import type { SettingsService } from "../../settings";
 import type { LarmPort } from "../../larm";
 import type { InferencePort } from "../contracts";
-import { get } from "../repository";
+import type { InferenceMemoryLedger } from "./memory-ledger";
 
 /**
  * The model window (tokens) the LLM route of these settings gives: the saved resource's `contextWindow` on a
@@ -27,6 +27,7 @@ function routeWindow(
 
 /** The settings a captured request stands on, and the model window those settings (or the saved ones) give. */
 export function snapshotPort(
+	ledger: InferenceMemoryLedger,
 	settings: Pick<SettingsService, "get" | "inTransaction">,
 	port: (settings: Settings) => LarmPort,
 ): Required<
@@ -40,7 +41,7 @@ export function snapshotPort(
 	return {
 		snapshotInTransaction: settings.inTransaction,
 		llmContextWindowInTransaction(db: Database, requestId: string) {
-			const snapshot = get(db, requestId)?.snapshot;
+			const snapshot = ledger.getRequest(db, requestId)?.snapshot;
 			return snapshot ? routeWindow(snapshot, port) : null;
 		},
 		savedLlmContextWindow: () => routeWindow(settings.get(), port),

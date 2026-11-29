@@ -468,7 +468,17 @@ test("the same screen request is idempotent and a different body conflicts", asy
 
 test("conversation commands: generate reports completion, find/show focus, delete forgets", async () => {
 	const { service, store, notices, calls, state: larm } = setup();
+	// GET /api/model3d/assets is read-only and never writes to SQLite; command updates/completions maintain the local index.
 	await service.assets("owner", {}, new AbortController().signal);
+	expect(
+		store.read((db) => service.snapshotInTransaction(db, "owner").assets),
+	).toEqual([]);
+	await service.update(
+		"owner",
+		"asset-old",
+		{ title: "前のモデル" },
+		new AbortController().signal,
+	);
 	larm.jobs.push({
 		status: "completed",
 		assetId: "asset-new",

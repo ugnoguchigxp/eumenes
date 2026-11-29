@@ -1,4 +1,5 @@
 import { dirname, join, resolve } from "node:path";
+import { claudeImageMaterial } from "./work/claude-image-material";
 import type { Capabilities } from "../domains/capabilities";
 import { CONVERSATION_DEFAULT_PRINCIPAL } from "../domains/conversation/contracts";
 import type { createContinuityService } from "../domains/continuity";
@@ -230,7 +231,7 @@ export function buildMonitoringService(
 				token: config.larmToken,
 			}),
 			onChange: deps.settings.onChange,
-			repository: createLarmRepository(deps.store),
+			repository: createLarmRepository(),
 		}),
 		settings: deps.settings,
 		larmStatus: () => deps.inference.status(),
@@ -356,6 +357,7 @@ export function buildDialogueService(
 }
 
 export function wireToolchainExecution(deps: {
+	scratch?: CoreServices["scratch"];
 	works?: import("../domains/claude-code").Host["works"];
 	goalWorkspaces?: import("./agency/goal-workspaces").GoalWorkspaceRegistry;
 	goalAuthority?: NonNullable<
@@ -382,6 +384,8 @@ export function wireToolchainExecution(deps: {
 	world: ReturnType<typeof assembleCuration>["world"];
 }) {
 	const execution = configureTaskExecution({
+		claudeImage:
+			deps.scratch && claudeImageMaterial(deps.scratch, deps.dialogue),
 		works: deps.works,
 		settings: deps.settings,
 		...deps.workflowPorts,

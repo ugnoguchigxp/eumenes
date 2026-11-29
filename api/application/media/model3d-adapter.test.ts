@@ -52,6 +52,8 @@ function setup(shared?: ScratchStore) {
 				retryAfterMs: null,
 			});
 		},
+		update: async () => saved,
+		remove: async () => ({ id: saved.id }),
 	} as unknown as Model3dLarm;
 	const held: string[] = [];
 	const service = createModel3d({
@@ -107,7 +109,12 @@ test("each operation takes the builtin schema its tool declares", () => {
 
 test("the conversation may only name assets and images its snapshot showed", async () => {
 	const { service, store, adapter } = setup();
-	await service.assets("owner-unused", {}, new AbortController().signal);
+	await service.update(
+		"owner-unused",
+		"asset_1",
+		{ title: saved.title, tags: saved.tags },
+		new AbortController().signal,
+	);
 	const invoke = (operationName: string, input: unknown) =>
 		store.write((db) =>
 			adapter.invokeInTransaction(db, {
@@ -251,7 +258,7 @@ test("a pipeline step may name an image its own conversation made; an image of a
 	);
 });
 
-test("HTTP: the request is validated, and a missing asset is a 404 that leaves the index", async () => {
+test("HTTP: the request is validated, GET routes leave the index untouched, and commands update it", async () => {
 	const { service, store } = setup();
 	const app = new Hono();
 	registerModel3d(app, service, "owner");
@@ -265,12 +272,30 @@ test("HTTP: the request is validated, and a missing asset is a 404 that leaves t
 		}),
 	});
 	expect(bad.status).toBe(400);
-	await service.assets("owner", {}, new AbortController().signal);
+	const listed = await service.assets(
+		"owner",
+		{},
+		new AbortController().signal,
+	);
+	expect(listed.assets).toHaveLength(1);
+	expect(
+		store.read((db) => service.snapshotInTransaction(db, "owner")).assets,
+	).toHaveLength(0);
+	await service.update(
+		"owner",
+		"asset_1",
+		{ title: saved.title, tags: saved.tags },
+		new AbortController().signal,
+	);
 	expect(
 		store.read((db) => service.snapshotInTransaction(db, "owner")).assets,
 	).toHaveLength(1);
 	const missing = await app.request("/api/model3d/assets/asset_1");
 	expect(missing.status).toBe(404);
+	expect(
+		store.read((db) => service.snapshotInTransaction(db, "owner")).assets,
+	).toHaveLength(1);
+	await service.remove("owner", "asset_1", new AbortController().signal);
 	expect(
 		store.read((db) => service.snapshotInTransaction(db, "owner")).assets,
 	).toHaveLength(0);

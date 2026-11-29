@@ -2,8 +2,6 @@ import type { Receipt, Resource } from "@eumenes/artifact-ui";
 import type { TableQuery } from "@eumenes/design-system";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Usage } from "../../../../client/settings";
-import { usagePageQuerySchema } from "../../../../client/settings";
 import {
 	recipePageQuerySchema,
 	selectionPageQuerySchema,
@@ -12,7 +10,6 @@ import { queryRoots } from "../../queryKeys";
 import {
 	procedureRow,
 	selectionRow,
-	usageRow,
 	type Recipe,
 	type Selection,
 } from "./records-presentation";
@@ -24,7 +21,6 @@ import type {
 
 const RECORDS_ADAPTER_REF = "adapter:records@1";
 const QUERY = {
-	usage: "query:records.usage@1",
 	selections: "query:records.selections@1",
 	recipes: "query:records.recipes@1",
 	diagnostics: "query:records.diagnostics@1",
@@ -38,31 +34,27 @@ type Page<T> = {
 	pageSize: number;
 };
 type Tables = {
-	ai: Page<Usage>;
 	toolchains: Page<Selection>;
 	procedures: Page<Recipe>;
 };
 type TableId = keyof Tables;
 const defaults = {
-	ai: usagePageQuerySchema.parse({}),
 	toolchains: selectionPageQuerySchema.parse({}),
 	procedures: recipePageQuerySchema.parse({}),
 };
 const querySchemas = {
-	ai: usagePageQuerySchema,
 	toolchains: selectionPageQuerySchema,
 	procedures: recipePageQuerySchema,
 };
 const tableName = {
-	ai: "usage",
 	toolchains: "selections",
 	procedures: "recipes",
 } as const;
 const isTable = (value: unknown): value is TableId =>
-	value === "ai" || value === "toolchains" || value === "procedures";
+	value === "toolchains" || value === "procedures";
 
 /**
- * The records screen (AI usage, toolchain selections, saved procedures, diagnostics) on the
+ * The records screen (toolchain selections, saved procedures, diagnostics) on the
  * registered path: the first pages come from the artifact's sources, paging/sorting/search is a
  * read of the same source with `params` (no action, nothing written), and procedure changes are
  * the `records.recipe-*` writes whose receipts make the screen read the procedures source again.
@@ -76,7 +68,6 @@ function useRecordsArtifact({
 	const sourceOf = (query: string) =>
 		artifact.sourceBindings.find((s) => s.query === query)?.source;
 	const names = {
-		usage: sourceOf(QUERY.usage),
 		selections: sourceOf(QUERY.selections),
 		recipes: sourceOf(QUERY.recipes),
 		diagnostics: sourceOf(QUERY.diagnostics),
@@ -111,7 +102,6 @@ function useRecordsArtifact({
 	});
 	const read = (name: keyof typeof names) =>
 		reads[keys.findIndex((k) => k.name === name)]!;
-	const usage = read("usage");
 	const selections = read("selections");
 	const recipes = read("recipes");
 	const diagnostics = read("diagnostics");
@@ -121,21 +111,17 @@ function useRecordsArtifact({
 	const [pages, setPages] = useState<Partial<Tables>>({});
 	const [queries, setQueries] = useState<Record<TableId, TableQuery>>(defaults);
 	const data = {
-		ai: pages.ai ?? (usage.data as Page<Usage> | undefined),
 		toolchains:
 			pages.toolchains ?? (selections.data as Page<Selection> | undefined),
 		procedures: pages.procedures ?? (recipes.data as Page<Recipe> | undefined),
 	};
 	const observed = [
-		data.ai,
 		data.toolchains,
 		data.procedures,
 		queries,
 		diagnostics.data,
-		usage.isFetching,
 		selections.isFetching,
 		recipes.isFetching,
-		usage.isError,
 		selections.isError,
 		recipes.isError,
 		diagnostics.isError,
@@ -155,32 +141,9 @@ function useRecordsArtifact({
 	const resource: Resource = {
 		kind: "records-workspace",
 		compact: true,
-		busy: usage.isFetching || selections.isFetching || recipes.isFetching,
+		busy: selections.isFetching || recipes.isFetching,
 		revision,
 		tabs: [
-			{
-				id: "ai",
-				label: "AIの利用",
-				rows: (data.ai?.items ?? []).map(usageRow),
-				page: {
-					query: {
-						...queries.ai,
-						pageIndex: data.ai?.pageIndex ?? queries.ai.pageIndex,
-					},
-					total: data.ai?.total ?? 0,
-				},
-				columns: [
-					{ id: "started", label: "日時" },
-					{ id: "purpose", label: "用途" },
-					{ id: "source", label: "利用先" },
-					{ id: "model", label: "モデル" },
-					{ id: "status", label: "結果" },
-				],
-				loading: usage.isFetching && !data.ai,
-				error: usage.isError
-					? "利用記録を読み込めません。記録を更新して再試行してください。"
-					: undefined,
-			},
 			{
 				id: "toolchains",
 				label: "ツールチェーン",
@@ -219,8 +182,8 @@ function useRecordsArtifact({
 		],
 		dataDescription: [
 			"会話と設定はこの端末に保存します。APIキーは暗号化して保管します。",
-			"クラウド送信の許可は各用途の設定で確認します。移行中は既存設定の「AIの使い方」から変更できます。費用は利用したサービスで確認してください。",
-			"診断データには接続状態とAIの利用先の記録を保存します。",
+			"クラウド送信の許可は各用途の設定で確認します。費用は利用したサービスで確認してください。",
+			"診断データには接続状態を保存します。",
 		],
 		dataError: diagnostics.isError
 			? "接続状態を読み込めません。記録を更新して再試行してください。"

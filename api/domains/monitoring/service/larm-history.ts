@@ -20,7 +20,7 @@ export function rememberGap(
 		...(detail ? { detail } : {}),
 	});
 	state.gapCount = String(BigInt(state.gapCount) + 1n);
-	state.gaps = state.gaps.slice(-64);
+	state.gaps = state.gaps.slice(-5);
 }
 
 /** Only request terminals count, once per opaque work ID in the current stream. */
@@ -113,7 +113,7 @@ export function larmView(
 				: {}),
 			hasMore: page?.hasMore ?? false,
 			coverageComplete,
-			events: events.slice(-200),
+			events: events.slice(-5),
 			faults: [...faults.values()],
 			results,
 		},

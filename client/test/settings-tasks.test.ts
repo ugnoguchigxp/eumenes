@@ -120,11 +120,15 @@ contracts("settings client", [
 		},
 	},
 	{
-		name: "inferenceUsage",
-		call: (c) => c.inferenceUsage(),
+		name: "inferenceLastAccepted",
+		call: (c) => c.inferenceLastAccepted(),
 		method: "GET",
-		path: "/api/inference/usage",
-		response: [usage],
+		path: "/api/inference/last-accepted",
+		response: {
+			llm: { source: "larm", model: "m", billingPath: "larm" },
+			asr: null,
+			tts: null,
+		},
 	},
 	{
 		name: "larmDetails",

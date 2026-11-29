@@ -1,11 +1,43 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { getLogger } from "../../../infrastructure/logger";
 import { hash } from "../../capabilities";
 import type { ConversationEvent } from "../../continuity";
 import type { Run } from "../contracts";
 import { diagnosticRef } from "../contracts/diagnostics";
 import { byId, latestUserRunForSession, sessionById } from "../repository";
 import type { DialogueDeps } from "./context";
+
+const log = getLogger("dialogue");
+const MEMORY_FAILURE_LIMIT = 32;
+const SYNTHETIC_REF_START = 900_000_000;
+
+type MemoryCapabilitiesFailure = {
+	ref: string;
+	conversationId: string;
+	inputMessageId: string;
+	sourceDigest: string;
+	failure: RunFailure;
+	at: string;
+	runStatus: Run["status"];
+	recoveredAt?: string;
+	dedupeKey: string;
+};
+
+type MemoryCapabilitiesStore = {
+	seq: number;
+	items: MemoryCapabilitiesFailure[];
+};
+
+const memoryCapabilities = new WeakMap<DialogueDeps, MemoryCapabilitiesStore>();
+function capabilitiesStore(deps: DialogueDeps): MemoryCapabilitiesStore {
+	let entry = memoryCapabilities.get(deps);
+	if (!entry) {
+		entry = { seq: SYNTHETIC_REF_START, items: [] };
+		memoryCapabilities.set(deps, entry);
+	}
+	return entry;
+}
 
 const code = z.string().regex(/^[a-z][a-z0-9_]{1,119}$/u);
 const failure = z.strictObject({
@@ -111,12 +143,35 @@ export function recordRunFailure(
 		return;
 	const source = origin(deps, db, run);
 	if (!source) return;
-	const cycle =
-		input.operation === "markdown.capabilities"
-			? (deps.continuity.events
-					.ofMessageInTransaction(db, source.id)
-					.findLast(recoveredRef)?.id ?? "")
-			: "";
+	if (input.operation === "markdown.capabilities") {
+		const mem = capabilitiesStore(deps);
+		const lastRecovered = mem.items.findLast(
+			(item) => item.failure.runId === run.id && item.recoveredAt,
+		);
+		const cycle = lastRecovered?.ref ?? "";
+		const dedupeKey = `run-failure:${run.id}:${input.operation}:${input.code}:${input.status ?? ""}:${cycle}`;
+		if (mem.items.some((item) => item.dedupeKey === dedupeKey)) return;
+		mem.seq++;
+		const ref = `e${mem.seq}`;
+		mem.items.push({
+			ref,
+			conversationId: run.conversationId,
+			inputMessageId: source.id,
+			sourceDigest: hash(source.text),
+			failure: parsed.data,
+			at: deps.clock(),
+			runStatus: run.status,
+			dedupeKey,
+		});
+		if (mem.items.length > MEMORY_FAILURE_LIMIT)
+			mem.items.splice(0, mem.items.length - MEMORY_FAILURE_LIMIT);
+		log.warn("dialogue.markdown_capabilities_failed", {
+			runId: run.id,
+			reason: parsed.data.code,
+			...(parsed.data.status ? { status: parsed.data.status } : {}),
+		});
+		return;
+	}
 	deps.continuity.events.appendInTransaction(db, {
 		conversationId: run.conversationId,
 		at: deps.clock(),
@@ -129,7 +184,7 @@ export function recordRunFailure(
 			runStatus: run.status,
 		},
 		messageIds: [source.id],
-		dedupeKey: `run-failure:${run.id}:${input.operation}:${input.code}:${input.status ?? ""}:${cycle}`,
+		dedupeKey: `run-failure:${run.id}:${input.operation}:${input.code}:${input.status ?? ""}:`,
 	});
 }
 
@@ -165,18 +220,14 @@ export function recordMarkdownRecovery(
 		!origin(deps, db, run)
 	)
 		return;
-	const failure = runFailures(deps, db, run).findLast(
-		(item) => item.operation === "markdown.capabilities",
+	const mem = capabilitiesStore(deps);
+	const item = mem.items.findLast(
+		(entry) => entry.failure.runId === run.id && !entry.recoveredAt,
 	);
-	if (!failure || failure.recoveredAt) return;
-	deps.continuity.events.appendInTransaction(db, {
-		conversationId: run.conversationId,
-		at: deps.clock(),
-		type: "notice",
-		by: "host",
-		fields: { action: "run_failure_recovered", ref: failure.ref },
-		messageIds: [run.inputMessageId],
-		dedupeKey: `run-failure-recovered:${failure.ref}`,
+	if (!item) return;
+	item.recoveredAt = deps.clock();
+	log.info("dialogue.markdown_capabilities_recovered", {
+		runId: run.id,
 	});
 }
 
@@ -218,23 +269,60 @@ export function observedRunFailure(
 	}
 }
 
+function observedMemoryFailure(
+	deps: DialogueDeps,
+	db: Database,
+	item: MemoryCapabilitiesFailure,
+): ObservedRunFailure | null {
+	const run = byId(db, item.failure.runId);
+	if (
+		!run ||
+		run.conversationId !== item.conversationId ||
+		run.inputMessageId !== item.inputMessageId
+	)
+		return null;
+	const source = origin(deps, db, run);
+	if (!source || hash(source.text) !== item.sourceDigest) return null;
+	return {
+		...item.failure,
+		ref: item.ref,
+		at: item.at,
+		runStatus: item.runStatus,
+	};
+}
+
 export function runFailureRef(
 	deps: DialogueDeps,
 	db: Database,
 	conversationId: string,
 	ref: string,
 ) {
-	return diagnosticRef.safeParse(ref).success
-		? observedRunFailure(
-				deps,
-				db,
-				deps.continuity.events.eventInTransaction(
-					db,
-					conversationId,
-					Number(ref.slice(1)),
-				),
-			)
-		: null;
+	if (!diagnosticRef.safeParse(ref).success) return null;
+	const memItem = capabilitiesStore(deps).items.find(
+		(item) => item.ref === ref && item.conversationId === conversationId,
+	);
+	if (memItem) return observedMemoryFailure(deps, db, memItem);
+	return observedRunFailure(
+		deps,
+		db,
+		deps.continuity.events.eventInTransaction(
+			db,
+			conversationId,
+			Number(ref.slice(1)),
+		),
+	);
+}
+
+export function recentMemoryCapabilitiesFailures(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+): ObservedRunFailure[] {
+	return capabilitiesStore(deps).items.flatMap((item) => {
+		if (item.conversationId !== conversationId) return [];
+		const observed = observedMemoryFailure(deps, db, item);
+		return observed ? [observed] : [];
+	});
 }
 
 export function runFailures(deps: DialogueDeps, db: Database, run: Run) {
@@ -248,14 +336,27 @@ export function runFailures(deps: DialogueDeps, db: Database, run: Run) {
 			return ref ? [[ref, event.at] as const] : [];
 		}),
 	);
-	return events
-		.flatMap((event) => {
-			const failure = observedRunFailure(deps, db, event);
-			const recoveredAt = recovered.get(event.id);
-			return failure?.runId === run.id
-				? [{ ...failure, ...(recoveredAt ? { recoveredAt } : {}) }]
-				: [];
-		})
+	const persisted = events.flatMap((event) => {
+		const failure = observedRunFailure(deps, db, event);
+		const recoveredAt = recovered.get(event.id);
+		return failure?.runId === run.id
+			? [{ ...failure, ...(recoveredAt ? { recoveredAt } : {}) }]
+			: [];
+	});
+	const ephemeral = capabilitiesStore(deps).items.flatMap((item) => {
+		if (item.failure.runId !== run.id) return [];
+		const observed = observedMemoryFailure(deps, db, item);
+		return observed
+			? [
+					{
+						...observed,
+						...(item.recoveredAt ? { recoveredAt: item.recoveredAt } : {}),
+					},
+				]
+			: [];
+	});
+	return [...persisted, ...ephemeral]
+		.sort((a, b) => a.at.localeCompare(b.at) || a.ref.localeCompare(b.ref))
 		.slice(-6);
 }
 

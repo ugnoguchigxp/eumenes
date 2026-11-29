@@ -1,9 +1,12 @@
 import { z } from "zod";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import { readBounded } from "../../../infrastructure/bounded-read";
+import { getLogger } from "../../../infrastructure/logger";
 import { PHOTOS_SCOPE, type GoogleProvider } from "../contracts";
 import type { PhotosView } from "../contracts/photos";
 import type { createPersistence } from "./state";
+
+const log = getLogger("google-accounts");
 
 const API = "https://photospicker.googleapis.com/v1";
 const duration = z
@@ -58,10 +61,12 @@ type Options = {
 export function createPhotos(options: Options) {
 	const {
 		store,
-		persistence: { load, write },
+		persistence: { load },
 		now,
 	} = options;
 	const request = options.fetch ?? fetch;
+	/** Short-lived Photos Picker session (max 10 min): kept in memory only, never written to SQLite. */
+	let activeSession: PhotoSession | undefined;
 	function account() {
 		const s = store.read(load).state;
 		if (
@@ -70,15 +75,22 @@ export function createPhotos(options: Options) {
 			!s.tokens?.scopes?.includes(PHOTOS_SCOPE)
 		)
 			throw new PhotosError("photos_authorization_required");
+		if (activeSession && activeSession.epoch !== s.epoch)
+			activeSession = undefined;
 		return { state: s, token: s.tokens.access };
 	}
 	function current(handle: string) {
 		const { state, token } = account(),
-			p = state.photos;
+			p = activeSession;
 		if (!p || p.handle !== handle || p.epoch !== state.epoch)
 			throw new PhotosError("photos_session_changed");
-		if (p.expires <= now())
+		if (p.expires <= now()) {
+			log.info("google_accounts.photos_session_expired", {
+				subjectId: handle,
+				reason: "photos_session_expired",
+			});
 			throw new PhotosError("photos_session_expired", 410);
+		}
 		return { state, token, session: p };
 	}
 	function view(p: PhotoSession): PhotosView {
@@ -143,23 +155,19 @@ export function createPhotos(options: Options) {
 			),
 		);
 	}
-	async function save(p: PhotoSession, epoch: string, previous?: string) {
-		await store.write((db) => {
-			const s = load(db);
-			if (
-				s.state.epoch !== epoch ||
-				s.state.status !== "connected" ||
-				s.state.photos?.handle !== previous
-			)
-				throw new PhotosError("photos_session_changed");
-			write(db, s.revision, { ...s.state, photos: p }, false);
-		});
+	function save(p: PhotoSession, epoch: string, previous?: string) {
+		const { state } = account();
+		if (state.epoch !== epoch || activeSession?.handle !== previous)
+			throw new PhotosError("photos_session_changed");
+		activeSession = p;
 	}
 	return {
 		async begin(signal: AbortSignal) {
 			await options.maintain();
 			const { state, token } = account();
-			if (state.photos) throw new PhotosError("photos_session_exists");
+			if (activeSession && activeSession.expires > now())
+				throw new PhotosError("photos_session_exists");
+			activeSession = undefined;
 			const raw = sessionSchema.parse(
 				await api("/sessions", token, signal, "POST", {
 					pickingConfig: { maxItemCount: "1" },
@@ -186,7 +194,7 @@ export function createPhotos(options: Options) {
 				items: [],
 			};
 			try {
-				await save(p, state.epoch);
+				save(p, state.epoch);
 			} catch (error) {
 				await api(
 					`/sessions/${encodeURIComponent(raw.id)}`,
@@ -234,7 +242,7 @@ export function createPhotos(options: Options) {
 				next.items = items.mediaItems;
 			}
 			current(handle);
-			await save(next, p.epoch, handle);
+			save(next, p.epoch, handle);
 			return view(next);
 		},
 		async file(
@@ -287,19 +295,15 @@ export function createPhotos(options: Options) {
 		},
 		status: () => {
 			const { state } = account();
-			const p = state.photos;
+			const p = activeSession;
 			return p && p.epoch === state.epoch ? view(p) : null;
 		},
 		async cancel(handle: string, signal: AbortSignal) {
 			const { state, token } = account(),
-				p = state.photos;
+				p = activeSession;
 			if (!p || p.handle !== handle || p.epoch !== state.epoch)
 				throw new PhotosError("photos_session_changed");
-			await store.write((db) => {
-				const s = load(db);
-				if (s.state.photos?.handle === handle)
-					write(db, s.revision, { ...s.state, photos: undefined }, false);
-			});
+			activeSession = undefined;
 			await api(
 				`/sessions/${encodeURIComponent(p.id)}`,
 				token,

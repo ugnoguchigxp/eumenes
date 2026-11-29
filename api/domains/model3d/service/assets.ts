@@ -1,7 +1,9 @@
+import { getLogger } from "../../../infrastructure/logger";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Model3dAsset, Model3dLarm } from "../contracts";
 import { forgetAsset, rememberAssets } from "../repository";
 
+const log = getLogger("model3d");
 const signalOf = (signal: AbortSignal, ms: number) =>
 	AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 
@@ -34,22 +36,21 @@ export function createModel3dAssets(
 			return status;
 		},
 		async assets(
-			owner: string,
+			_owner: string,
 			query: Parameters<Model3dLarm["assets"]>[0],
 			signal: AbortSignal,
 		) {
-			const page = await larm().assets(query, signalOf(signal, 20_000));
-			await store.write((db) => rememberAssets(db, owner, page.assets));
-			return page;
+			return larm().assets(query, signalOf(signal, 20_000));
 		},
-		async asset(owner: string, id: string, signal: AbortSignal) {
+		async asset(_owner: string, id: string, signal: AbortSignal) {
 			try {
-				const a = await larm().asset(id, signalOf(signal, 20_000));
-				await store.write((db) => rememberAssets(db, owner, [a]));
-				return a;
+				return await larm().asset(id, signalOf(signal, 20_000));
 			} catch (e) {
 				if (e instanceof Error && e.message === "larm_http_404")
-					await store.write((db) => forgetAsset(db, owner, id));
+					log.info("model3d.asset_not_found", {
+						subjectId: id,
+						reason: "larm_http_404",
+					});
 				throw e;
 			}
 		},

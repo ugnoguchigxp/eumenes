@@ -52,25 +52,6 @@ export type LiveUsage = {
 	confirmed: number;
 	error: string | null;
 };
-export type CodexUsage = {
-	id: string;
-	connectionId: string | null;
-	connectionName: string | null;
-	model: string | null;
-	requestedModel: string | null;
-	started: number;
-	ended: number | null;
-	status: string;
-	role: string | null;
-	inputTokens: number | null;
-	outputTokens: number | null;
-	cacheReadTokens: number | null;
-	cacheCreationTokens: number | null;
-	reasoningTokens: number | null;
-	costUsd: number | null;
-	billingPath: string | null;
-	observed: number;
-};
 export type UsagePorts = {
 	activeLive?(db: Database): Array<{
 		id: string;
@@ -80,10 +61,5 @@ export type UsagePorts = {
 		seconds: number | null;
 	}>;
 	live(db: Database, start: number, end: number): LiveUsage[];
-	codex(db: Database, start: number, end: number): CodexUsage[];
-	choices(db: Database): {
-		models: string[];
-		liveModels: string[];
-		currentCodexModel: string;
-	};
+	liveModels(db: Database): string[];
 };

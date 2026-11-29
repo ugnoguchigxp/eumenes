@@ -180,18 +180,12 @@ export function callOptionsFor(
 			// A call can use the old lease and one replacement. Keep both for correlation.
 			if (exchanges.length >= 8) return;
 			exchanges.push(exchange);
-			await r.env.store.write((db) =>
-				db
-					.query(
-						"UPDATE inference_attempts SET provider_details=?,model=COALESCE(?,model) WHERE id=?",
-					)
-					.run(
-						JSON.stringify(exchanges),
-						exchange.operation === "audio/speech" || r.row.purpose !== "tts"
-							? exchange.model
-							: null,
-						attemptId,
-					),
+			r.env.ledger.updateAttemptExchanges(
+				attemptId,
+				exchanges,
+				exchange.operation === "audio/speech" || r.row.purpose !== "tts"
+					? exchange.model
+					: null,
 			);
 		},
 	};
@@ -319,6 +313,7 @@ export async function startWork(
 		return cloudRequest(
 			{
 				store: env.store,
+				ledger: env.ledger,
 				settings: env.settings,
 				fetch: env.options.fetch,
 				agents: env.options.cloudAgents,

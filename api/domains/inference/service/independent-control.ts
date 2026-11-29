@@ -1,8 +1,11 @@
 import type { Database } from "bun:sqlite";
 import type { Settings } from "../../settings/contracts";
 import { routeToResource } from "./background-control";
+import type { InferenceMemoryLedger } from "./memory-ledger";
+
 /** Control requests authorized by their host operation, independent of a dialogue parent. */
 export function createIndependentControls(
+	ledger: InferenceMemoryLedger,
 	snapshotInTransaction: (db: Database) => Settings,
 	capture: (
 		db: Database,
@@ -40,13 +43,18 @@ export function createIndependentControls(
 				input.deadline,
 				snapshot,
 			);
-			db.query(
-				"UPDATE inference_requests SET mode='control',output_limit=?,context_policy='exact',parents='[]' WHERE id=? AND status='pending'",
-			).run(Math.min(2048, Math.max(1, input.maxOutputTokens)), requestId);
-			if (input.structuredOutput)
-				db.query(
-					"UPDATE inference_requests SET structured_output=1 WHERE id=?",
-				).run(requestId);
+			ledger.updateRequest(
+				db,
+				requestId,
+				{
+					mode: "control",
+					outputLimit: Math.min(2048, Math.max(1, input.maxOutputTokens)),
+					contextPolicy: "exact",
+					parents: [],
+					...(input.structuredOutput ? { structuredOutput: true } : {}),
+				},
+				(r) => r.status === "pending",
+			);
 			return requestId;
 		},
 		captureUserControlInTransaction(
@@ -94,13 +102,19 @@ export function createIndependentControls(
 				input.deadline,
 				snapshot,
 			);
-			db.query(
-				"UPDATE inference_requests SET mode='control',output_limit=?,attempt_ms=?,context_policy='exact',parents='[]' WHERE id=? AND status='pending'",
-			).run(input.maxOutputTokens, input.attemptMs ?? null, requestId);
-			if (input.structuredOutput)
-				db.query(
-					"UPDATE inference_requests SET structured_output=1 WHERE id=?",
-				).run(requestId);
+			ledger.updateRequest(
+				db,
+				requestId,
+				{
+					mode: "control",
+					outputLimit: input.maxOutputTokens,
+					attemptMs: input.attemptMs ?? null,
+					contextPolicy: "exact",
+					parents: [],
+					...(input.structuredOutput ? { structuredOutput: true } : {}),
+				},
+				(r) => r.status === "pending",
+			);
 			return requestId;
 		},
 	};

@@ -44,7 +44,7 @@ export function createToolchainHostLinks(services: {
 		derivedKey(purpose: string): Uint8Array | undefined;
 		diagnostics: RecordsPorts["diagnostics"];
 	};
-	inference: InferenceAdapterPorts & { usagePage: RecordsPorts["usagePage"] };
+	inference: InferenceAdapterPorts;
 	conversation: ConversationService;
 	dotsMessages?: import("../work/dots-messages").DotsMessages;
 	dotsWork?: import("../work/dots-work").DotsWork;
@@ -102,8 +102,6 @@ export function createToolchainHostLinks(services: {
 			worldResearch,
 			serviceTests: services.serviceTests,
 			records: {
-				usagePage: inference.usagePage,
-				usage: inference.usage as RecordsPorts["usage"],
 				larm: inference.inspect as RecordsPorts["larm"],
 				diagnostics: settings.diagnostics,
 			},
@@ -233,7 +231,7 @@ export async function createHostToolchain(
 		},
 	);
 	loadedCapabilities = toolchain.capabilities;
-	// The works handed to Claude Code show on the Claude Code screen, read-only.
+	// The output API can read the recording of a specific Claude Code work by id.
 	if (toolchain.claudeCode)
 		terminals.configureWatch(toolchain.claudeCode.watch);
 	return {

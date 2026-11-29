@@ -34,7 +34,11 @@ export type InferenceAdapterPorts = {
 	probes(): unknown;
 	getProbe(id: string): unknown;
 	inspect(): unknown;
-	usage(): unknown;
+	lastAccepted?(): Record<
+		Purpose,
+		{ source: string; model: string | null } | null
+	>;
+	usage?(): unknown;
 	startProbeInTransaction(
 		db: Database,
 		target: string,
@@ -194,7 +198,10 @@ export function createInferenceAdapter(
 			}
 			if (query === LARM) return { revision: 0, data: inference.inspect() };
 			if (query === LAST_USAGE) {
-				const rows = inference.usage() as UsageRow[];
+				if (inference.lastAccepted) {
+					return { revision: 0, data: inference.lastAccepted() };
+				}
+				const rows = (inference.usage?.() ?? []) as UsageRow[];
 				const last = (purpose: Purpose) => {
 					const row = rows.find((u) => u.purpose === purpose && u.accepted);
 					return row ? { source: row.source, model: row.model } : null;

@@ -219,7 +219,7 @@ export function appModules(services: AppServices): AppModule[] {
 					s.markdownObservations
 						? async ({ specialistSessionId, epoch, ...observation }) => {
 								const scope = { specialistSessionId, epoch };
-								await s.markdownObservations!.write((db) => {
+								s.markdownObservations!.read((db) => {
 									if (observation.ok)
 										return s.dialogue.recordMarkdownRecoveryInTransaction(
 											db,

@@ -1,13 +1,10 @@
-import type { Migration, SqliteStore } from "../../../infrastructure/sqlite";
-import {
-	monitoringEventSchema,
-	type MonitoringEvent,
-} from "../../larm/contracts";
-import {
-	collectedLarmSchema,
-	emptyLarm,
-	type CollectedLarm,
-} from "../contracts/larm";
+import type { Migration } from "../../../infrastructure/sqlite";
+import type { MonitoringEvent } from "../../larm/contracts";
+import { emptyLarm, type CollectedLarm } from "../contracts/larm";
+
+/** Maximum recent LARM monitoring events retained in memory (10-minute window). */
+export const LARM_EVENT_CACHE_LIMIT = 5;
+const LARM_EVENT_WINDOW_MS = 600_000;
 
 export const migrations: readonly Migration[] = [
 	{
@@ -19,22 +16,32 @@ CREATE TABLE monitoring_larm_events (source_key TEXT NOT NULL, id TEXT NOT NULL,
 CREATE INDEX monitoring_larm_events_time ON monitoring_larm_events(source_key,occurred);
 `,
 	},
+	{
+		id: "monitoring/0002-drop-larm-tables",
+		after: ["monitoring/0001-larm"],
+		sql: `
+DROP TABLE IF EXISTS monitoring_larm_events;
+DROP TABLE IF EXISTS monitoring_larm_state;
+`,
+	},
 ];
 
-/** The same ten-minute window and 100k/64MiB bounds as the upstream event store. */
-export function createLarmRepository(store: SqliteStore, now = Date.now) {
+type CachedEvent = { id: string; occurred: number; event: MonitoringEvent };
+
+const byOrder = (a: CachedEvent, b: CachedEvent) =>
+	a.occurred - b.occurred || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Process-local memory cache for LARM monitoring state and the latest 5 events (no SQLite writes). */
+export function createLarmRepository(now = Date.now) {
+	let sourceKey: string | null = null;
+	let savedState: CollectedLarm | null = null;
+	let savedEvents: CachedEvent[] = [];
+
 	return {
 		read(key: string): CollectedLarm {
-			return store.read((db) => {
-				const row = db
-					.query(
-						"SELECT source_key,document FROM monitoring_larm_state WHERE id=1",
-					)
-					.get() as { source_key: string; document: string } | null;
-				return row?.source_key === key
-					? collectedLarmSchema.parse(JSON.parse(row.document))
-					: emptyLarm(now());
-			});
+			return sourceKey === key && savedState
+				? structuredClone(savedState)
+				: emptyLarm(now());
 		},
 		async save(
 			key: string,
@@ -42,77 +49,54 @@ export function createLarmRepository(store: SqliteStore, now = Date.now) {
 			events: readonly MonitoringEvent[],
 			current: () => void,
 		) {
-			await store.write((db) => {
-				current();
-				db.query("DELETE FROM monitoring_larm_events WHERE source_key<>?").run(
-					key,
-				);
-				const insert = db.query(
-					"INSERT OR IGNORE INTO monitoring_larm_events VALUES(?,?,?,?,?)",
-				);
-				for (const event of events) {
-					const document = JSON.stringify(event);
-					insert.run(
-						key,
-						event.id,
-						Date.parse(event.occurredAt),
-						Buffer.byteLength(document),
-						document,
+			current();
+			const nextState = structuredClone(state);
+			const byId = new Map<string, CachedEvent>();
+			if (sourceKey === key) {
+				for (const item of savedEvents) byId.set(item.id, item);
+			}
+			for (const event of events) {
+				if (!byId.has(event.id)) {
+					byId.set(event.id, {
+						id: event.id,
+						occurred: Date.parse(event.occurredAt),
+						event: structuredClone(event),
+					});
+				}
+			}
+			const cutoff = now() - LARM_EVENT_WINDOW_MS;
+			const active: CachedEvent[] = [];
+			for (const item of byId.values()) {
+				if (item.occurred < cutoff) {
+					nextState.localPrunedBefore = Math.max(
+						nextState.localPrunedBefore ?? 0,
+						item.occurred,
+					);
+				} else {
+					active.push(item);
+				}
+			}
+			active.sort(byOrder);
+			if (active.length > LARM_EVENT_CACHE_LIMIT) {
+				const dropCount = active.length - LARM_EVENT_CACHE_LIMIT;
+				for (let i = 0; i < dropCount; i++) {
+					nextState.localPrunedBefore = Math.max(
+						nextState.localPrunedBefore ?? 0,
+						active[i]!.occurred,
 					);
 				}
-				const expired = db
-					.query(
-						"SELECT max(occurred) AS through FROM monitoring_larm_events WHERE occurred<?",
-					)
-					.get(now() - 600_000) as { through: number | null };
-				if (expired.through !== null)
-					state.localPrunedBefore = Math.max(
-						state.localPrunedBefore ?? 0,
-						expired.through,
-					);
-				db.query("DELETE FROM monitoring_larm_events WHERE occurred<?").run(
-					now() - 600_000,
-				);
-				const totals = db
-					.query(
-						"SELECT count(*) AS count,coalesce(sum(bytes),0) AS bytes FROM monitoring_larm_events WHERE source_key=?",
-					)
-					.get(key) as { count: number; bytes: number };
-				if (totals.count > 100_000 || totals.bytes > 67_108_864) {
-					const rows = db
-						.query(
-							"SELECT id,occurred,bytes FROM monitoring_larm_events WHERE source_key=? ORDER BY occurred,id",
-						)
-						.all(key) as { id: string; occurred: number; bytes: number }[];
-					const remove = db.query(
-						"DELETE FROM monitoring_larm_events WHERE source_key=? AND id=?",
-					);
-					for (const row of rows) {
-						if (totals.count <= 100_000 && totals.bytes <= 67_108_864) break;
-						remove.run(key, row.id);
-						totals.count--;
-						totals.bytes -= row.bytes;
-						state.localPrunedBefore = Math.max(
-							state.localPrunedBefore ?? 0,
-							row.occurred,
-						);
-					}
-				}
-				db.query(
-					"INSERT INTO monitoring_larm_state VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET source_key=excluded.source_key,document=excluded.document",
-				).run(key, JSON.stringify(state));
-			});
+				active.splice(0, dropCount);
+			}
+			sourceKey = key;
+			savedState = nextState;
+			savedEvents = active;
 		},
-		events(key: string) {
-			return store.read((db) =>
-				(
-					db
-						.query(
-							"SELECT document FROM monitoring_larm_events WHERE source_key=? AND occurred>=? ORDER BY occurred,id",
-						)
-						.all(key, now() - 600_000) as { document: string }[]
-				).map((row) => monitoringEventSchema.parse(JSON.parse(row.document))),
-			);
+		events(key: string): MonitoringEvent[] {
+			if (sourceKey !== key) return [];
+			const cutoff = now() - LARM_EVENT_WINDOW_MS;
+			return savedEvents
+				.filter((item) => item.occurred >= cutoff)
+				.map((item) => structuredClone(item.event));
 		},
 	};
 }

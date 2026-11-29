@@ -33,7 +33,13 @@ export function assembleAgency(
 	> & {
 			inference: AgencyHostDeps["inference"] &
 				Parameters<typeof createAgencyLlmPort>[0]["inference"] & {
-					usage(): Array<{
+					attemptUsage?(attemptId: string): {
+						model: string | null;
+						inputTokens: number | null;
+						outputTokens: number | null;
+						cacheReadTokens: number | null;
+					} | null;
+					usage?(): Array<{
 						id: string;
 						model: string | null;
 						inputTokens: number | null;
@@ -108,7 +114,7 @@ export function assembleAgency(
 				store,
 				inference,
 				next,
-				// The receipt of a control call carries no token counts: read them from the attempt record.
+				// The receipt of a control call carries no token counts: read them from the in-memory attempt record.
 				attemptUsage: (attemptId, requestId) => {
 					const used =
 						requestId && inference.usageOfInTransaction
@@ -119,7 +125,9 @@ export function assembleAgency(
 										value: "",
 									}),
 								)
-							: inference.usage().find((a) => a.id === attemptId);
+							: inference.attemptUsage
+								? inference.attemptUsage(attemptId)
+								: inference.usage?.().find((a) => a.id === attemptId);
 					return used
 						? {
 								model: used.model,

@@ -38,6 +38,7 @@ import {
 	learnContextWindow,
 } from "./agent-session";
 import type { CallSessionRole } from "./attempt-record";
+import type { InferenceMemoryLedger } from "./memory-ledger";
 
 const log = getLogger("inference");
 /** Tokens kept free below the window for the estimate's error. */
@@ -45,6 +46,7 @@ const FIT_MARGIN_TOKENS = 512;
 
 export type CloudEnv = {
 	store: SqliteStore;
+	ledger: InferenceMemoryLedger;
 	settings: Pick<SettingsService, "credential">;
 	fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 	agents?: CloudAgents;
@@ -172,7 +174,7 @@ export function chatUsage(usage: unknown): AttemptUsage {
 }
 
 /** Token counts, prompt-cache usage, cost and the billing path of the connection that served the attempt. */
-async function recordUsage(
+function recordUsage(
 	env: CloudEnv,
 	attemptId: string,
 	connection: Connection,
@@ -186,23 +188,15 @@ async function recordUsage(
 		usage.costUsd >= 0
 			? usage.costUsd
 			: null;
-	await env.store.write((db) =>
-		db
-			.query(
-				"UPDATE inference_attempts SET input_tokens=?,output_tokens=?,cache_read_tokens=?,cache_creation_tokens=?,cost_usd=?,billing_path=?,reasoning_tokens=?,usage_model=?,usage_observed=1 WHERE id=?",
-			)
-			.run(
-				count(usage.input),
-				count(usage.output),
-				count(usage.cacheRead),
-				count(usage.cacheCreation),
-				cost,
-				billingPath(connection),
-				count(usage.reasoning),
-				usage.model === undefined ? null : usage.model,
-				attemptId,
-			),
-	);
+	env.ledger.updateAttemptUsage(attemptId, {
+		inputTokens: count(usage.input),
+		outputTokens: count(usage.output),
+		cacheReadTokens: count(usage.cacheRead),
+		cacheCreationTokens: count(usage.cacheCreation),
+		reasoningTokens: count(usage.reasoning),
+		costUsd: cost,
+		billingPath: billingPath(connection),
+	});
 }
 
 /**
@@ -230,11 +224,7 @@ async function agentSession(
 		auth: connection.auth,
 		model: resource.model,
 	});
-	await env.store.write((db) =>
-		db
-			.query("UPDATE inference_attempts SET agent_session_id=? WHERE id=?")
-			.run(id, attemptId),
-	);
+	env.ledger.setAttemptAgentSession(attemptId, id);
 	return {
 		id,
 		role: role.sessionRole,
@@ -271,63 +261,52 @@ async function agentRequest(
 		role && fitted.context ? { ...role, context: fitted.context } : role,
 		attemptId,
 	);
-	const observations: Promise<void>[] = [];
 	const recorded: { last: AttemptUsage | null } = { last: null };
 	log.info("inference.agent_tools_offered", {
 		count: options?.tools?.length ?? 0,
 		kind: options?.toolOutputFormat ?? "native",
 	});
-	const result = await env.agents
-		.run({
-			kind: connection.kind as CloudAgentKind,
-			connectionId: connection.id,
-			attemptId,
-			requestId: row.id,
-			...(session ? { session } : {}),
-			model: resource.model,
-			baseUrl: connection.baseUrl,
-			credential,
-			auth: connection.auth,
-			nativeWebSearch,
-			messages: fitted.messages,
-			...(options?.observeInput
-				? {
-						observeInput: options.observeInput,
-						omittedMessages: input.length - fitted.messages.length,
-					}
-				: {}),
-			tools:
-				options?.toolOutputFormat === "json-schema"
-					? undefined
-					: options?.tools,
-			outputSchema: options?.jsonOutput ? options.jsonSchema : undefined,
-			// The saved level, checked against this model before the attempt (`reasoningToSend`); an agent SDK takes it
-			// by its own name.
-			...(options?.reasoning && options.reasoning !== "off"
-				? { reasoningEffort: options.reasoning }
-				: {}),
-			signal,
-			onDelta,
-			onUsage: (usage) => {
-				const snapshot: AttemptUsage = {
-					input: usage.inputTokens,
-					output: usage.outputTokens,
-					cacheRead: usage.cacheReadTokens,
-					cacheCreation: usage.cacheCreationTokens,
-					reasoning: usage.reasoningTokens,
-					model: usage.usageModel,
-				};
-				const pending = recordUsage(env, attemptId, connection, snapshot)
-					.then(() => {
-						recorded.last = snapshot;
-					})
-					.catch(() => {});
-				observations.push(pending);
-			},
-		})
-		.finally(async () => {
-			await Promise.all(observations);
-		});
+	const result = await env.agents.run({
+		kind: connection.kind as CloudAgentKind,
+		connectionId: connection.id,
+		attemptId,
+		requestId: row.id,
+		...(session ? { session } : {}),
+		model: resource.model,
+		baseUrl: connection.baseUrl,
+		credential,
+		auth: connection.auth,
+		nativeWebSearch,
+		messages: fitted.messages,
+		...(options?.observeInput
+			? {
+					observeInput: options.observeInput,
+					omittedMessages: input.length - fitted.messages.length,
+				}
+			: {}),
+		tools:
+			options?.toolOutputFormat === "json-schema" ? undefined : options?.tools,
+		outputSchema: options?.jsonOutput ? options.jsonSchema : undefined,
+		// The saved level, checked against this model before the attempt (`reasoningToSend`); an agent SDK takes it
+		// by its own name.
+		...(options?.reasoning && options.reasoning !== "off"
+			? { reasoningEffort: options.reasoning }
+			: {}),
+		signal,
+		onDelta,
+		onUsage: (usage) => {
+			const snapshot: AttemptUsage = {
+				input: usage.inputTokens,
+				output: usage.outputTokens,
+				cacheRead: usage.cacheReadTokens,
+				cacheCreation: usage.cacheCreationTokens,
+				reasoning: usage.reasoningTokens,
+				model: usage.usageModel,
+			};
+			recordUsage(env, attemptId, connection, snapshot);
+			recorded.last = snapshot;
+		},
+	});
 	signal.throwIfAborted();
 	if (result.toolCalls?.length) {
 		if (!options?.tools?.length || !options.onToolCalls)
@@ -355,8 +334,7 @@ async function agentRequest(
 		prev.cacheCreation === finalUsage.cacheCreation &&
 		prev.reasoning === finalUsage.reasoning &&
 		prev.model === finalUsage.model;
-	if (!alreadyRecorded)
-		await recordUsage(env, attemptId, connection, finalUsage);
+	if (!alreadyRecorded) recordUsage(env, attemptId, connection, finalUsage);
 	return result.text;
 }
 
@@ -414,7 +392,7 @@ export async function cloudRequest(
 			input,
 			signal,
 		);
-		await recordUsage(env, attemptId, connection, {});
+		recordUsage(env, attemptId, connection, {});
 		return audio;
 	}
 	if (connection.kind === "cloudflare-workers-ai") {
@@ -426,7 +404,7 @@ export async function cloudRequest(
 			input as string | Uint8Array,
 			signal,
 		);
-		await recordUsage(env, attemptId, connection, {});
+		recordUsage(env, attemptId, connection, {});
 		return value;
 	}
 	const base = new URL(
@@ -537,7 +515,7 @@ export async function cloudRequest(
 			options.onToolCalls(result.toolCalls);
 		}
 		signal.throwIfAborted();
-		await recordUsage(env, attemptId, connection, chatUsage(result.usage));
+		recordUsage(env, attemptId, connection, chatUsage(result.usage));
 		return result.text;
 	}
 
@@ -559,6 +537,6 @@ export async function cloudRequest(
 	const value = json?.text;
 	if (typeof value !== "string") throw new Error("invalid_response_text");
 	signal.throwIfAborted();
-	await recordUsage(env, attemptId, connection, chatUsage(json?.usage));
+	recordUsage(env, attemptId, connection, chatUsage(json?.usage));
 	return value;
 }

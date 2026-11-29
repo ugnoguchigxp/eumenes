@@ -15,6 +15,32 @@ export const findImport = (db: Database, id: string, principal: string) =>
 	db
 		.query("SELECT * FROM image_imports WHERE request_id=? AND principal=?")
 		.get(id, principal) as ImportRow | null;
+export function saveImportMetadata(
+	db: Database,
+	input: {
+		id: string;
+		principal: string;
+		connection: string;
+		digest: string;
+		view: ImageImportView;
+	},
+) {
+	db.query(
+		`INSERT INTO image_imports(request_id,principal,connection,original_digest,bytes,attempted,view_json,expires_at)
+		 VALUES(?,?,?,?,NULL,1,?,?)
+		 ON CONFLICT(request_id) DO UPDATE SET view_json=excluded.view_json, expires_at=excluded.expires_at, attempted=1, bytes=NULL
+		 WHERE image_imports.principal=excluded.principal`,
+	).run(
+		input.id,
+		input.principal,
+		input.connection,
+		input.digest,
+		JSON.stringify(input.view),
+		input.view.expiresAt,
+	);
+	return input.view;
+}
+
 export function insertImport(
 	db: Database,
 	input: {

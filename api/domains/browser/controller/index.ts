@@ -56,9 +56,7 @@ export function registerBrowser(app: Hono, s: BrowserService, owner: string) {
 			return failure(c, e);
 		}
 	});
-	app.get("/api/browser/tabs", async (c) =>
-		c.json({ tabs: await s.refreshTabs() }, 200, noStore),
-	);
+	app.get("/api/browser/tabs", (c) => c.json({ tabs: s.tabs() }, 200, noStore));
 	app.get("/api/browser/tasks", (c) => {
 		const query = parseQuery(c, tasksQuery, {
 			code: "invalid_browser_conversation",

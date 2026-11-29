@@ -1,5 +1,10 @@
 import type { Database } from "bun:sqlite";
 import type { AgentAttemptRevocation } from "../contracts";
+import { insertInferenceError } from "../repository";
+import {
+	toInferenceError,
+	type InferenceMemoryLedger,
+} from "./memory-ledger";
 
 /**
  * Marks the agent attempts that stood on a forgotten reference (a message or a memory item) as `revoked`: the ones still running, and the ones
@@ -11,6 +16,7 @@ import type { AgentAttemptRevocation } from "../contracts";
  */
 export function revokeAgentAttempts(
 	db: Database,
+	ledger: InferenceMemoryLedger,
 	input: AgentAttemptRevocation,
 	forgetThreads?: () => void,
 	now = Date.now(),
@@ -19,39 +25,20 @@ export function revokeAgentAttempts(
 	const items = new Set(input.itemIds);
 	if (!messages.size && !items.size) return [];
 	forgetThreads?.();
-	const rows = db
-		.query(
-			`SELECT a.id, a.request_id AS requestId, a.refs FROM inference_attempts a
-			 JOIN inference_requests r ON r.id=a.request_id
-			 WHERE a.refs IS NOT NULL AND a.accepted=0
-			 AND (a.status='running' OR (a.status='succeeded' AND r.status='pending'))
-			 AND r.subject NOT IN (SELECT value FROM json_each(?))`,
-		)
-		.all(JSON.stringify(input.exceptSubjects ?? [])) as Array<{
-		id: string;
-		requestId: string;
-		refs: string;
-	}>;
+	const candidates = ledger.revocableAttempts(db, input.exceptSubjects);
 	const requests = new Set<string>();
-	for (const row of rows) {
-		let refs: {
-			messageIds?: string[];
-			itemIds?: string[];
-		};
-		try {
-			refs = JSON.parse(row.refs);
-		} catch {
-			continue;
-		}
+	for (const { attempt } of candidates) {
+		const refs = attempt.refs;
+		if (!refs) continue;
 		if (
-			!refs.messageIds?.some((id) => messages.has(id)) &&
-			!refs.itemIds?.some((id) => items.has(id))
+			!refs.messageIds.some((id) => messages.has(id)) &&
+			!refs.itemIds.some((id) => items.has(id))
 		)
 			continue;
-		db.query(
-			"UPDATE inference_attempts SET status='revoked',reason='memory_forgotten',ended=COALESCE(ended,?) WHERE id=?",
-		).run(now, row.id);
-		requests.add(row.requestId);
+		const revoked = ledger.revokeAttempt(db, attempt.id, "memory_forgotten", now);
+		if (!revoked) continue;
+		insertInferenceError(db, toInferenceError(revoked.request, revoked.attempt));
+		requests.add(revoked.request.id);
 	}
 	return [...requests];
 }

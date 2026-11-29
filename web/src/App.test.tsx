@@ -22,7 +22,7 @@ function mockClient() {
 			phase: "ready",
 			larm: { state: "ready", error: null },
 		}),
-		inferenceUsage: async () => [],
+		inferenceLastAccepted: async () => ({ llm: null, asr: null, tts: null }),
 		timerNotifications: async () => ({
 			serverNow: new Date().toISOString(),
 			items: [],

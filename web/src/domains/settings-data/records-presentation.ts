@@ -1,5 +1,4 @@
 import type { EumenesClient } from "../../../../client";
-import type { Usage } from "../../../../client/settings";
 import type { RecordRow, SavedProcedure } from "@eumenes/design-system";
 
 export type Selection = Awaited<
@@ -30,36 +29,6 @@ const recipeLabels = {
 	missed: "保存済み手順なし",
 	saved: "手順を保存",
 };
-export function usageRow(item: Usage): RecordRow {
-	return {
-		id: item.id,
-		label: { llm: "会話", asr: "聞き取り", tts: "読み上げ" }[item.purpose],
-		cells: {
-			started: time(item.started),
-			purpose: { llm: "会話", asr: "聞き取り", tts: "読み上げ" }[item.purpose],
-			source: item.source,
-			model: item.model,
-			status: item.accepted ? "採用済み" : item.status,
-		},
-		summary: [
-			time(item.started),
-			`${item.source} / ${item.model}`,
-			item.accepted ? "採用済み" : item.status,
-		],
-		details: [
-			{ label: "切替・失敗理由", value: item.reason ?? "—" },
-			{
-				label: "入力 / 出力トークン",
-				value: `${item.inputTokens ?? "不明"} / ${item.outputTokens ?? "不明"}`,
-			},
-			{
-				label: "開始 / 終了",
-				value: `${time(item.started)} / ${time(item.ended)}`,
-			},
-			{ label: "要求ID", value: item.requestId },
-		],
-	};
-}
 export function selectionRow(item: Selection): RecordRow {
 	return {
 		id: item.id,

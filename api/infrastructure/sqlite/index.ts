@@ -18,6 +18,12 @@ import { getLogger } from "../logger";
 import { backupBeforeMigration } from "./pre-migration-backup";
 import { copyMigratedTemplate, shouldUseTestTemplate } from "./test-template";
 import { measureStoreStep } from "./timing";
+import {
+	createTransactionWriter,
+	type TransactionObserver,
+} from "./tx-hooks";
+
+export type { TransactionObserver } from "./tx-hooks";
 
 const log = getLogger("sqlite");
 
@@ -139,6 +145,10 @@ export interface SqliteStore {
 	/** Serialized writer operation outside a transaction (checkpoint / incremental vacuum only). */
 	maintenance?<T>(operation: (db: Database) => T): Promise<T>;
 	onCommit(listener: () => void): () => void;
+	/** Observes writer transaction begin/commit/rollback and SAVEPOINT / RELEASE / ROLLBACK TO. */
+	onTransaction?(observer: TransactionObserver): () => void;
+	/** True when `db` is the active writer handle inside `store.write()`. */
+	isWriter?(db: Database): boolean;
 	close(): Promise<void>;
 }
 
@@ -247,6 +257,9 @@ export function openStore(
 	let batchStarted = 0;
 	let closing = false;
 	const listeners = new Map<() => void, () => void>();
+	const txObservers = new Set<TransactionObserver>();
+	const txWriter = createTransactionWriter(w, txObservers);
+	let activeTx = false;
 	const changes = w.query<{ count: number }, []>(
 		"SELECT total_changes() AS count",
 	);
@@ -296,26 +309,39 @@ export function openStore(
 		write: (operation, options) => {
 			return serialized(() => {
 				const before = changes.get()?.count;
-				const result = measureStoreStep("write", () =>
-					w.transaction(() => {
-						const value = operation(w);
-						if (isThenable(value)) {
-							void Promise.resolve(value).catch(() => {});
-							throw new Error("async_write_callback");
+				activeTx = true;
+				for (const observer of txObservers) observer.begin();
+				let committed = false;
+				try {
+					const result = measureStoreStep("write", () =>
+						w.transaction(() => {
+							const value = operation(txWriter);
+							if (isThenable(value)) {
+								void Promise.resolve(value).catch(() => {});
+								throw new Error("async_write_callback");
+							}
+							return value;
+						})(),
+					);
+					committed = true;
+					activeTx = false;
+					for (const observer of txObservers) observer.commit();
+					// Only committed mutations notify. Idle worker scans and rollbacks do not.
+					if (changes.get()?.count !== before)
+						for (const listener of listeners.values()) {
+							try {
+								listener();
+							} catch {
+								// Notification failures cannot turn a committed write into a failure.
+							}
 						}
-						return value;
-					})(),
-				);
-				// Only committed mutations notify. Idle worker scans and rollbacks do not.
-				if (changes.get()?.count !== before)
-					for (const listener of listeners.values()) {
-						try {
-							listener();
-						} catch {
-							// Notification failures cannot turn a committed write into a failure.
-						}
+					return result;
+				} finally {
+					if (!committed) {
+						activeTx = false;
+						for (const observer of txObservers) observer.rollback();
 					}
-				return result;
+				}
 			}, options?.reserved);
 		},
 		maintenance: (operation) =>
@@ -337,11 +363,20 @@ export function openStore(
 				listeners.delete(listener);
 			};
 		},
+		onTransaction(observer) {
+			if (closing) throw new Error("database_closing");
+			txObservers.add(observer);
+			return () => {
+				txObservers.delete(observer);
+			};
+		},
+		isWriter: (db) => activeTx && (db === txWriter || db === w),
 		async close() {
 			if (closing) return;
 			closing = true;
 			await tail;
 			listeners.clear();
+			txObservers.clear();
 			r.close();
 			w.close();
 			flock(lockFd, LOCK_UN);
