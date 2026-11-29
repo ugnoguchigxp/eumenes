@@ -49,20 +49,26 @@ select:focus-visible {
 	background: var(--background);
 }
 .conversation-status {
-	position: fixed;
+	--status-padding: 8px;
+	position: absolute;
 	z-index: 10;
 	top: calc(12px + env(safe-area-inset-top, 0px));
 	left: calc(16px + env(safe-area-inset-left, 0px));
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, max-content);
 	align-items: center;
-	gap: 4px 10px;
-	width: fit-content;
-	max-width: calc(
-		100% - 136px - env(safe-area-inset-left, 0px) -
-			env(safe-area-inset-right, 0px)
+	gap: 2px;
+	width: max-content;
+	/* Fit the chat pane and leave room for the fixed buttons on the right. */
+	max-width: min(
+		calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+		calc(
+			100vw - var(--conversation-status-clearance, 164px) -
+				env(safe-area-inset-left) - env(safe-area-inset-right)
+		)
 	);
-	padding: 8px 12px;
+	padding: var(--status-padding) 6px;
 	border: 1px solid var(--border);
 	border-radius: 12px;
 	color: var(--muted-foreground);
@@ -71,12 +77,25 @@ select:focus-visible {
 	font-size: 0.6875rem;
 	line-height: 1.5;
 }
+.conversation-status:has(> .model-hint) {
+	padding-bottom: calc(var(--status-padding) + 1lh + 4px);
+}
+.conversation-addressee,
+.connection-health-label,
+.model-label,
+.model-select,
+.model-select > span,
+.model-hint {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .conversation-addressee {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 2px 6px;
 	color: var(--foreground);
+}
+.conversation-addressee > :not(:first-child) {
+	margin-inline-start: 6px;
 }
 .conversation-addressee-label,
 .conversation-addressee-hold {
@@ -103,9 +122,9 @@ select:focus-visible {
 }
 .connection-health {
 	display: inline-flex;
+	min-width: 0;
 	align-items: center;
-	gap: 6px;
-	white-space: nowrap;
+	gap: 4px;
 }
 .health-dot {
 	width: 6px;
@@ -217,28 +236,24 @@ select:focus-visible {
 		animation: light-avatar-touch-still 0.4s steps(1, end) forwards;
 	}
 }
-.model-label {
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
 .model-select {
 	width: auto;
 	max-width: min(260px, 100%);
 	min-height: 28px;
-	padding: 0 6px;
+	gap: 1px;
+	padding: 0 1px;
 	color: var(--foreground);
 	font-size: 0.75rem;
 }
-.model-select > span {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+.model-select > svg {
+	width: 1em;
+	height: 1em;
+	max-width: 25%;
 }
 .model-hint {
-	flex-basis: 100%;
+	position: absolute;
+	inset-inline: 6px;
+	bottom: var(--status-padding);
 	color: var(--muted-foreground);
 }
 .chat-history {
@@ -661,11 +676,6 @@ select:focus-visible {
 	}
 }
 
-@media (max-width: 700px) {
-	.app-shell:has(.artifact-panel) .conversation-status {
-		position: absolute;
-	}
-}
 @media (max-width: 700px) {
 	body {
 		overflow: auto;
