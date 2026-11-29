@@ -65,8 +65,19 @@ function goals(options: { memoryOffered?: boolean; design?: boolean } = {}) {
 test("the goals are read and registered through `memory`, with no goal tool offered", async () => {
 	const g = goals();
 	expect(g.port.tools.map((tool) => tool.name)).toEqual(["memory"]);
-	// Reading the slots needs no words of the user.
-	expect((await g.goal({ action: "list" })).slots).toHaveLength(2);
+	// Reading the slots needs no words of the user. The list holds the goals that are there, without what the host
+	// resolves for the model, and the free slots by number.
+	expect(await g.goal({ action: "list" })).toEqual({
+		slots: [
+			{
+				slot: 2,
+				goal: { revision: 3 },
+				designNoteId: design.id,
+				progress: null,
+			},
+		],
+		freeSlots: [1],
+	});
 	expect(
 		await g.goal(
 			{ action: "register", desiredState: "README を直す。" },
@@ -177,10 +188,75 @@ test("any other call is the conversation's, and `memory` is offered for the goal
 
 	const alone = goals({ memoryOffered: false });
 	expect(alone.port.tools.map((tool) => tool.name)).toEqual(["memory"]);
-	expect((await alone.goal({ action: "list" })).slots).toHaveLength(2);
+	expect((await alone.goal({ action: "list" })).freeSlots).toEqual([1]);
 	expect(await alone.call("memory", remember)).toEqual({
 		status: "refused",
 		reason: "memory_unavailable",
 	});
 	expect(alone.passed).toEqual([]);
+});
+
+test("the list keeps what a reply reads of a goal's progress: its state and questions, the heads of the attempt and reports, no evidence references", async () => {
+	const long = "観測した内容。".repeat(100);
+	const port = goalMemoryTools(
+		{
+			tools: [{ name: "memory", description: "", parameters: {} }],
+			call: async () => ({ content: "" }),
+		},
+		{
+			list: () => [
+				{
+					slot: 1,
+					goal: { goalId: "g1", scopeKey: "s", revision: 2, status: "adopted" },
+					designNoteId: null,
+					designDigest: null,
+					progressVersion: 9,
+					progress: {
+						state: "waiting",
+						questions: [{ ref: "q1", question: "どちらにしますか？" }],
+						attempt: {
+							id: "a",
+							request: "調べる",
+							outcome: "partial",
+							observed: long,
+						},
+						evidence: [{ ref: "e1", version: "1" }],
+						reports: [
+							{ id: "r1", text: "一つ目" },
+							{ id: "r2", text: "二つ目" },
+							{ id: "r3", text: long },
+						],
+					},
+				},
+			],
+		} as never,
+		() => undefined,
+	);
+	const listed = JSON.parse(
+		(
+			await port.call(
+				{
+					id: "c",
+					name: "memory",
+					arguments: JSON.stringify(goalMemory({ action: "list" }).args),
+				},
+				new AbortController().signal,
+			)
+		).content,
+	);
+	expect(listed.freeSlots).toEqual([]);
+	const [slot] = listed.slots;
+	expect(slot.goal).toEqual({ revision: 2, status: "adopted" });
+	expect(slot).not.toHaveProperty("progressVersion");
+	expect(slot.progress.state).toBe("waiting");
+	expect(slot.progress.questions).toEqual([
+		{ ref: "q1", question: "どちらにしますか？" },
+	]);
+	expect(slot.progress).not.toHaveProperty("evidence");
+	expect(slot.progress.attempt).toEqual({
+		request: "調べる",
+		outcome: "partial",
+		observed: `${long.slice(0, 299)}…`,
+	});
+	expect(slot.progress.reports).toEqual(["二つ目", `${long.slice(0, 299)}…`]);
 });

@@ -178,11 +178,16 @@ test("a full steward ledger leaves all ten conversation slots available through 
 		const [listed] = await say("3番に設計書はありますか？", [
 			goalMemory({ action: "list" }),
 		]);
-		expect(JSON.parse(listed!).slots[2]).toMatchObject({
+		// All ten slots hold a goal here; the list names the design by its note, and the host keeps its digest.
+		const third = JSON.parse(listed!).slots[2];
+		expect(third).toMatchObject({
+			slot: 3,
 			designNoteId: design.id,
-			designDigest: design.digest,
 			mockAuthorized: false,
 		});
+		expect(third).not.toHaveProperty("designDigest");
+		expect(third.goal).not.toHaveProperty("goalId");
+		expect(JSON.parse(listed!).freeSlots).toEqual([]);
 		const [read] = await say("3番の設計書をメモとして見せてください。", [
 			{ name: READ_NOTE, args: { id: design.id } },
 			{ name: SHOW_NOTE, args: { id: design.id } },
@@ -257,7 +262,8 @@ test("a full steward ledger leaves all ten conversation slots available through 
 			],
 		);
 		expect(JSON.parse(status!).slots[2]).toMatchObject({
-			goal: { goalId: slot()!.goalId, status: "completed" },
+			slot: 3,
+			goal: { status: "completed" },
 			designNoteId: design.id,
 		});
 		expect(savedDesign).toContain(JSON.stringify(body));
