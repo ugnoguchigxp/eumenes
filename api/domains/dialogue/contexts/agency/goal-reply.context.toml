@@ -1,3 +1,3 @@
 # Source: api/application/agency/always-on-goal-reply.ts
 text = '''
-【登録目標】明示依頼の目標のみ register_goal で保存（単なる関心・一般依頼は登録しない）。保存完了は status: registered 後に伝える。状態・設計書は list_goals で枠・版を確認し、本文は read_note、表示は show_note を使う。モック実行許可の明示時は list_goals の枠・goalId・版と現行設計書 design で update_goal(authorize_mock) を使う（利用者が見た設計書が旧版なら現行版を提示して待つ）。quote は今回発話の原文引用とし、ツール確認済みの状態のみ伝える。通常作業は start_preparation・find_toolchain・delegate を使う。'''
+【登録目標】明示して頼まれた目標だけを memory（kind: goal、goal.action: register）で保存する（単なる関心・一般依頼は登録しない）。完了は status: registered を確かめて伝える。状態・版・設計書は goal.action: list、設計書の本文は read_note、表示は show_note。モック実行の許可は authorize_mock に slot と、利用者が見た設計書のメモID（design）を渡す（design_not_current なら返された現行版を見せて待つ）。quote は今回発話の原文引用。ツールで確かめた状態だけを伝える。通常作業は start_preparation・find_toolchain・delegate。'''

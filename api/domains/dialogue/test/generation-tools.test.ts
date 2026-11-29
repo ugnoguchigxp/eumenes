@@ -64,3 +64,52 @@ test("the memory tool takes the marks of a record: sensitive, and whose it is", 
 	expect(() => parseCall(call({ subject: "pet" }))).toThrow();
 	expect(() => parseCall(call({ sensitive: "yes" }))).toThrow();
 });
+
+test("a goal operation rides on a goal request, with the user's words for every change", () => {
+	const call = (args: Record<string, unknown>) => ({
+		id: "c1",
+		name: "memory",
+		arguments: JSON.stringify({
+			operation: "request",
+			kind: "goal",
+			what: "登録目標",
+			...args,
+		}),
+	});
+	// A goal the user spoke of, with no operation, is still a request (the steward's).
+	expect(parseCall(call({})).name).toBe("memory");
+	// Reading the slots needs no quote; a change does.
+	expect(parseCall(call({ goal: { action: "list" } })).name).toBe("memory");
+	const register = { action: "register", desiredState: "README を直す。" };
+	expect(() => parseCall(call({ goal: register }))).toThrow();
+	expect(parseCall(call({ goal: register, quote: "登録して" })).name).toBe(
+		"memory",
+	);
+	// A registration says what is to be reached; any other change names its slot.
+	expect(() =>
+		parseCall(call({ goal: { action: "register" }, quote: "登録して" })),
+	).toThrow();
+	expect(() =>
+		parseCall(call({ goal: { action: "withdraw" }, quote: "やめる" })),
+	).toThrow();
+	expect(
+		parseCall(
+			call({
+				goal: { action: "authorize_mock", slot: 3, design: "goal-design-a" },
+				quote: "進めていい",
+			}),
+		).name,
+	).toBe("memory");
+	// The ids the host resolves are not arguments, and an operation belongs to no other kind.
+	expect(() =>
+		parseCall(
+			call({
+				goal: { action: "withdraw", slot: 3, goalId: "g" },
+				quote: "やめる",
+			}),
+		),
+	).toThrow();
+	expect(() =>
+		parseCall(call({ kind: "forget", goal: { action: "list" } })),
+	).toThrow();
+});

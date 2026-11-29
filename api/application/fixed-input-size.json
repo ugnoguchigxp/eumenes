@@ -31,8 +31,8 @@
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 2687,
-			"tokens": 2201
+			"chars": 2702,
+			"tokens": 2200
 		},
 		"tools.read": {
 			"chars": 1421,
@@ -98,25 +98,9 @@
 			"chars": 412,
 			"tokens": 178
 		},
-		"tools.goalReply": {
-			"chars": 1843,
-			"tokens": 732
-		},
-		"tool.list_goals": {
-			"chars": 146,
-			"tokens": 66
-		},
-		"tool.register_goal": {
-			"chars": 617,
-			"tokens": 255
-		},
-		"tool.update_goal": {
-			"chars": 1076,
-			"tokens": 410
-		},
 		"tool.memory": {
-			"chars": 1185,
-			"tokens": 456
+			"chars": 2387,
+			"tokens": 883
 		},
 		"agency.planSystem": {
 			"chars": 5736,

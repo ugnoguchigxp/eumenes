@@ -2,10 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { composeSystem, planSystem } from "eumenes-agency/agenda";
-import {
-	goalReplyInstructions,
-	goalReplyTools,
-} from "./agency/always-on-goal-reply";
+import { goalReplyInstructions } from "./agency/always-on-goal-reply";
 import type { ConversationAgentPort } from "../domains/dialogue";
 import { testConversationAgent } from "../domains/dialogue/test/conversation-agent.fixture";
 import {
@@ -256,11 +253,6 @@ async function measure() {
 			if (!tool) throw new Error(`tool_not_offered:${name}`);
 			return tool;
 		});
-	const goalTools = goalReplyTools(
-		{ tools: [], call: async () => ({ content: "" }) },
-		{} as never,
-		() => undefined,
-	).tools.map(definitionOf);
 	const groups: Record<string, ReturnType<typeof definitionOf>[]> = {
 		"tools.read": toolsNamed([
 			"read_memory",
@@ -271,7 +263,6 @@ async function measure() {
 		"tools.talkWork": toolsNamed(["find_toolchain", "delegate"]),
 		"tools.workControls": toolsNamed(["discard_for_pending_switch"]),
 		"tools.agenda": agency.agendaTools,
-		"tools.goalReply": goalTools,
 	};
 	for (const [group, tools] of Object.entries(groups)) {
 		elements[group] = jsonSize(tools);

@@ -128,7 +128,7 @@
 | [会話のキャッシュ・圧縮](conversation-cache-compaction-and-history-design-2026-11-22.md) | 一部実施。Phase 1〜3とCLI liveの記録あり。ただし追試9ターン中2件が失敗し、先行要約の採用と例外詳細は未確認。実機器も未受入。 |
 | [1回の入力を 2,000 token 以下にする最適化計画](conversation-input-size-budget-design-2026-11-28.md) | 計画。未実装。今は1呼出し平均 約 11,600。ツールを 17 本から 9 本へ（退避 6・削除 2、利用者の決定済み）、Codex 組込み・system・履歴・`## State`・背景呼び出しの上限と進める順。着手は利用者の指示待ち。 |
 | [記憶の更新と思考を1本のセッションに重ねる設計](background-session-design-2026-11-28.md) | 見送り（2026-11-28、利用者の判断）。背景の呼出し（steward の記憶の段、agency の思考）を1本の Codex スレッドに重ねる案。事実確認と評価まで。実装しない。 |
-| [目標の操作を memory に統合する設計](goal-memory-tool-integration-design-2026-11-29.md) | 未合意・未実装。登録目標の 3 本（`list_goals`・`register_goal`・`update_goal`）をなくし、`memory` の `kind: goal` と `read_memory` で操作・確認する案。 |
+| [目標の操作を memory に統合する設計](goal-memory-tool-integration-design-2026-11-29.md) | 実装済み・固定試験済み（2026-11-29）。登録目標の 3 本（`list_goals`・`register_goal`・`update_goal`）をなくし、`memory` の `kind: goal` で操作・確認する。実測は未実施。 |
 | [会話デバッグ診断](conversation-debug-diagnostics-implementation-plan-2026-11-15.md) | 未実施の計画。導入の実施記録を確認できず、既存診断と同一と判断できない。 |
 | [会話と調査メモのMarkdown文書化と障害引き継ぎ](conversation-markdown-and-error-handoff-design-2026-11-28.md) | 文書作成、共同編集への資料参照、失敗記録からClaude Code分析への引き継ぎ、音声切り替えが残る。[回答生成の時間切れの診断](../.archived/conversation-answer-timeout-diagnostic-2026-11-28.md)は完了。 |
 | [会話の読取りツール](conversation-read-tools-design-2026-10-31.md) | 一部実施。R1〜R3と履歴担当は固定検証済み。§7.1にR4のWorld読取り口、反映後の検索・live測定が未実施と明記。 |

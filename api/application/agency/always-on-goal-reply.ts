@@ -1,92 +1,12 @@
 import type { ReplyMessage } from "eumenes-agency";
 import { withGoalReplyTools } from "eumenes-agency/agenda/runtime";
+import { z } from "zod";
+import {
+	MEMORY_REQUEST_TOOL,
+	goalOperation,
+	type GoalOperation,
+} from "../../domains/dialogue";
 import { systemContext } from "../../infrastructure/system-context";
-
-type JsonObject = Record<string, unknown>;
-
-const GOAL_DESCRIPTIONS: Record<
-	string,
-	{ description: string; props?: Record<string, string> }
-> = {
-	list_goals: {
-		description: "目標10枠（空き枠含む）の状態・現行版・許可・設計書IDを読む。",
-	},
-	register_goal: {
-		description:
-			"明示依頼された目標を保存（優先度未指定は priority: null、status: registered で完了）。",
-		props: {
-			slot: "指定枠番号（未指定は null）",
-			desiredState: "達成目標と達成条件（対象・文言・制約を省かない）",
-			quote: "今回発話の明示依頼を原文引用",
-		},
-	},
-	update_goal: {
-		description:
-			"既存目標の現行版でモック許可/取消・改訂・取下げ・枠解放を行う。",
-		props: {
-			design:
-				"authorize_mock 対象の設計書（list_goals の designNoteId/designDigest。不要時は null）",
-			desiredState: "改訂後の目標と条件（不要時は null）",
-			quote: "今回発話の明示依頼・許可を原文引用",
-		},
-	},
-};
-
-function stripSchemaNoise(node: unknown): unknown {
-	if (Array.isArray(node)) return node.map(stripSchemaNoise);
-	if (!node || typeof node !== "object") return node;
-	const out: JsonObject = {};
-	for (const [key, value] of Object.entries(node as JsonObject)) {
-		if (key === "$schema") continue;
-		if (key === "maximum" && value === Number.MAX_SAFE_INTEGER) continue;
-		out[key] =
-			key === "anyOf" && Array.isArray(value)
-				? value.map((branch) => {
-						const cleaned = stripSchemaNoise(branch);
-						if (
-							cleaned &&
-							typeof cleaned === "object" &&
-							!Array.isArray(cleaned)
-						) {
-							const { description: _d, ...rest } = cleaned as JsonObject;
-							return rest;
-						}
-						return cleaned;
-					})
-				: stripSchemaNoise(value);
-	}
-	return out;
-}
-
-function compactParameters(
-	raw: Record<string, unknown>,
-	propDescriptions?: Record<string, string>,
-): Record<string, unknown> {
-	const cleaned = stripSchemaNoise(raw) as JsonObject;
-	if (
-		!propDescriptions ||
-		typeof cleaned.properties !== "object" ||
-		!cleaned.properties
-	)
-		return cleaned;
-	const properties: JsonObject = {};
-	for (const [key, value] of Object.entries(cleaned.properties as JsonObject)) {
-		if (
-			propDescriptions[key] &&
-			value &&
-			typeof value === "object" &&
-			!Array.isArray(value)
-		) {
-			properties[key] = {
-				...(value as JsonObject),
-				description: propDescriptions[key],
-			};
-		} else {
-			properties[key] = value;
-		}
-	}
-	return { ...cleaned, properties };
-}
 
 /**
  * Compact goal rules appended statically to the system prompt so the KV cache stays stable across goal registration.
@@ -105,45 +25,161 @@ export function goalReplyInstructions(
 	return [{ ...system, content: `${system.content}\n\n${rules}` }, ...rest];
 }
 
-/** All three goal tools kept statically in the KV cache with compact schemas (identical validation and runtime behavior). */
-export function goalReplyTools(
+/** The `memory` tool's name (the conversation's own tool: the goal operations come through it). */
+const MEMORY = MEMORY_REQUEST_TOOL.name;
+
+/** The `memory` request that carries a goal operation: the tool's own fields, and nothing it does not have. */
+const goalRequest = z.strictObject({
+	operation: z.literal("request"),
+	kind: z.literal("goal"),
+	what: z.string().optional(),
+	detail: z.string().optional(),
+	quote: z.string().trim().min(1).max(500).optional(),
+	goal: goalOperation,
+});
+
+type Listed = {
+	slots?: Array<{
+		slot: number;
+		goal: { goalId: string; revision: number } | null;
+		designNoteId?: string | null;
+		designDigest?: string | null;
+	}>;
+};
+
+const refused = (reason: string, more: Record<string, unknown> = {}) => ({
+	content: JSON.stringify({ status: "refused", reason, ...more }),
+});
+
+/**
+ * The registered goals are operated through the conversation's `memory` tool (`kind: goal` with a `goal` operation;
+ * spec/.todo/goal-memory-tool-integration-design-2026-11-29.md): no goal tool of its own is offered. The goal host's
+ * contract (the package's `withGoalReplyTools`: the quote stands in the user's words of this reply, the work
+ * permission, the goal's current revision) applies each operation as before; this names the goal's id, its revision
+ * and the design's digest from the slot, so the model copies none of them. A permission for a design that is no
+ * longer the current one is refused with the current note, as a digest that did not match was.
+ */
+export function goalMemoryTools(
 	...args: Parameters<typeof withGoalReplyTools>
 ): ReturnType<typeof withGoalReplyTools> {
+	const [base] = args;
 	const port = withGoalReplyTools(...args);
+	type Call = Parameters<typeof port.call>[0];
+	const ask = (
+		call: Call,
+		name: string,
+		input: Record<string, unknown>,
+		signal: AbortSignal,
+	) => port.call({ ...call, name, arguments: JSON.stringify(input) }, signal);
+	// A conversation that offers no `memory` (it has no steward) still has its goals: the tool is offered for them.
+	const offered = base.tools.some((tool) => tool.name === MEMORY);
 	return {
-		...port,
-		tools: port.tools.map((tool) => {
-			const spec = GOAL_DESCRIPTIONS[tool.name];
-			if (!spec) return tool;
-			const parameters = compactParameters(tool.parameters, spec.props);
-			return {
-				...tool,
-				description: args[4] ? tool.description : spec.description,
-				parameters:
-					tool.name === "update_goal" ? withoutAnswer(parameters) : parameters,
-			};
-		}),
+		tools: offered ? base.tools : [...base.tools, MEMORY_REQUEST_TOOL],
+		async call(call, signal) {
+			const asked = goalCall(call);
+			if (asked === null)
+				return call.name === MEMORY && !offered
+					? refused("memory_unavailable")
+					: base.call(call, signal);
+			if (!asked.success) return refused("invalid_goal_input");
+			const { goal, quote } = asked.data;
+			if (goal.action === "list") return ask(call, "list_goals", {}, signal);
+			if (!quote) return refused("user_request_not_found");
+			const work = goal.workPermission
+				? { workPermission: goal.workPermission }
+				: {};
+			if (goal.action === "register")
+				return ask(
+					call,
+					"register_goal",
+					{
+						slot: goal.slot ?? null,
+						desiredState: goal.desiredState,
+						priority: goal.priority ?? null,
+						quote,
+						...work,
+					},
+					signal,
+				);
+			let listed: Listed;
+			try {
+				listed = JSON.parse(
+					(await ask(call, "list_goals", {}, signal)).content,
+				) as Listed;
+			} catch {
+				return refused("goal_unavailable");
+			}
+			const row = listed.slots?.find((entry) => entry.slot === goal.slot);
+			if (!row?.goal) return refused("goal_slot_empty");
+			const design = designOf(goal, row);
+			if ("refused" in design) return design.refused;
+			return ask(
+				call,
+				"update_goal",
+				{
+					action: goal.action,
+					slot: row.slot,
+					goalId: row.goal.goalId,
+					revision: row.goal.revision,
+					design: design.design,
+					desiredState: goal.desiredState ?? null,
+					priority: goal.priority ?? null,
+					quote,
+					...work,
+					...(goal.permit ? { permit: goal.permit } : {}),
+				},
+				signal,
+			);
+		},
 	};
 }
 
+/** A `memory` call that operates the registered goals: one this host applies, not the conversation. */
+export const isGoalMemoryCall = (call: { name: string; arguments: string }) =>
+	goalCall(call) !== null;
+
+/** A `memory` call that operates the registered goals (parsed), or null for any other call. */
+function goalCall(call: { name: string; arguments: string }) {
+	if (call.name !== MEMORY) return null;
+	let raw: unknown;
+	try {
+		raw = JSON.parse(call.arguments);
+	} catch {
+		return null;
+	}
+	if (
+		!raw ||
+		typeof raw !== "object" ||
+		(raw as { kind?: unknown }).kind !== "goal" ||
+		(raw as { goal?: unknown }).goal === undefined
+	)
+		return null;
+	return goalRequest.safeParse(raw);
+}
+
 /**
- * A goal's question reaches the agent as its assignment's (`assignments`), and is answered with `assignment`:
- * `update_goal` does not offer answering it as well.
+ * The design a mock permission stands on: the slot's current design, when the note the agent names is that one. A
+ * goal without a design yet is permitted with none. A design the user was shown that the slot does not hold now
+ * (another one, or none while it is made again) is refused: a permission with no design would pass on to whichever
+ * design comes next.
  */
-function withoutAnswer(parameters: Record<string, unknown>) {
-	const properties = { ...(parameters.properties as JsonObject) };
-	const action = properties.action as JsonObject | undefined;
-	if (Array.isArray(action?.enum))
-		properties.action = {
-			...action,
-			enum: action.enum.filter((value) => value !== "answer_question"),
+function designOf(
+	goal: GoalOperation,
+	row: NonNullable<Listed["slots"]>[number],
+):
+	| { design: { id: string; digest: string } | null }
+	| { refused: ReturnType<typeof refused> } {
+	if (goal.action !== "authorize_mock") return { design: null };
+	const given = goal.design?.replace(/^note:/u, "");
+	const current =
+		row.designNoteId && row.designDigest
+			? { id: row.designNoteId, digest: row.designDigest }
+			: null;
+	if (given !== current?.id && (given || current))
+		return {
+			refused: refused("design_not_current", {
+				designNoteId: current?.id ?? null,
+			}),
 		};
-	delete properties.questionRef;
-	return {
-		...parameters,
-		properties,
-		...(Array.isArray(parameters.required) && {
-			required: parameters.required.filter((key) => key !== "questionRef"),
-		}),
-	};
+	return { design: current };
 }

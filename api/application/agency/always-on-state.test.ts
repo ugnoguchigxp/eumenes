@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { saveItem } from "../../domains/memory/test/memory.fixture";
 import { settle } from "../../infrastructure/wait-for";
+import { goalMemory } from "./goal-memory.fixture";
 import { READ_MEMORY_LIMIT } from "../../domains/dialogue";
 import { readMemoryRefs } from "./always-on-scope";
 import { agendaFixture, replyWith } from "./always-on.fixture";
@@ -180,22 +181,18 @@ test("with no goal registered the goal host is not opened until a reply runs, an
 		expect(existsSync(join(f.h.dir, "goal-mock"))).toBe(false);
 		await conversation.say(f, "こんにちは", []);
 		const first = offered.at(-1)!;
-		expect(first.tools).toEqual(
-			expect.arrayContaining(["register_goal", "list_goals", "update_goal"]),
-		);
-		expect(first.system).toContain("register_goal");
+		// The goals have no tool of their own: they are operated through `memory`, as the system's rule says.
+		expect(first.tools).toContain("memory");
+		for (const name of ["register_goal", "list_goals", "update_goal"])
+			expect(first.tools).not.toContain(name);
+		expect(first.system).toContain("goal.action: register");
 		expect(first.system).toContain("authorize_mock");
 		const quote = "目標を登録してください。README の実行例を直す。";
 		const [registered] = await conversation.say(f, quote, [
-			{
-				name: "register_goal",
-				args: {
-					slot: null,
-					desiredState: "README の実行例を直す。",
-					priority: null,
-					quote,
-				},
-			},
+			goalMemory(
+				{ action: "register", desiredState: "README の実行例を直す。" },
+				quote,
+			),
 		]);
 		expect(JSON.parse(registered!)).toMatchObject({ status: "registered" });
 		await conversation.say(f, "目標の状態を教えて", []);

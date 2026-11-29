@@ -16,8 +16,8 @@ import type { GenerateInput } from "../../service/context";
 import type { MemoryInputBudget } from "../../../memory";
 import { INPUT_HEADINGS } from "../../service/input-text";
 
-/** `## State` stays within this (section 7.1). */
-const STATE_TOKENS = 600;
+/** `## State` stays within this (section 7.1, and the ten goal slots at a hundred characters each). */
+const STATE_TOKENS = 1800;
 
 /** The text of one `## ` section of a message, without its heading; null when it has none. */
 function sectionOf(content: string, heading: string): string | null {

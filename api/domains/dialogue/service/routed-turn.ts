@@ -54,7 +54,11 @@ const memoryParameters = compactToolSchema(
 );
 /** The memory calls one reply may make: a request, and the repairs of a refused one. */
 const MEMORY_CALLS = 3;
-const MEMORY_REQUEST_TOOL: AgentToolDefinition = {
+/**
+ * The `memory` tool as every reply reads it. The agency's host offers it too when the conversation does not (no
+ * steward): the registered goals are operated through it.
+ */
+export const MEMORY_REQUEST_TOOL: AgentToolDefinition = {
 	name: TOOL_NAMES.memory,
 	description: systemContext("dialogue.contexts.local.memory-request", {}),
 	parameters: memoryParameters,
