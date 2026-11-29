@@ -71,8 +71,14 @@ const TURN_LABELS: Readonly<Record<string, string>> = {
 };
 
 type Found = {
+	/** The records, the ones to keep first. */
 	lines: string[];
 	more: number;
+	/**
+	 * The lines are a log, newest first: the result shows what it keeps in the order it was said, and says so (a
+	 * question about what came first or second is counted from the top).
+	 */
+	log?: true;
 	partial?: true;
 	partialMatch?: true;
 	sources?: ReadSources;
@@ -170,17 +176,24 @@ function resultText(tool: ReadTool, found: Found): string {
 		size += 1 + line.length;
 	}
 	const left = found.lines.length - kept.length + found.more;
+	const count = { count: String(left) };
 	return [
 		head,
 		...(found.partialMatch ? ["（一部語句一致）"] : []),
-		...kept,
-		...(left > 0
+		...(found.log
 			? [
-					systemContext("dialogue.contexts.local.read-more", {
-						count: String(left),
-					}),
+					systemContext("dialogue.contexts.local.read-log-order", {}),
+					...(left > 0
+						? [systemContext("dialogue.contexts.local.read-log-before", count)]
+						: []),
+					...kept.toReversed(),
 				]
-			: []),
+			: [
+					...kept,
+					...(left > 0
+						? [systemContext("dialogue.contexts.local.read-more", count)]
+						: []),
+				]),
 		...partial,
 	].join("\n");
 }
@@ -295,6 +308,7 @@ function historyFound(
 		const messageIds = shown.map((view) => view.messageId);
 		return {
 			lines,
+			log: true,
 			more: Math.max(0, kept.length - shown.length),
 			...(partialMatch && lines.length ? { partialMatch: true as const } : {}),
 			...(messageIds.length ? { sources: { messageIds } } : {}),

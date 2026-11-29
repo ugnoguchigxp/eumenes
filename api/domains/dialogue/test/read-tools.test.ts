@@ -300,6 +300,29 @@ test("a correction that names no short reference goes to the agency's target res
 	expect(h.memory!.list()).toEqual([]);
 });
 
+test("the conversation log reads in the order it was said, and says how many earlier words it leaves out", async () => {
+	h = await setup();
+	for (let i = 1; i <= 7; i++) {
+		h.state.steps.push(...reply(`返事${i}です。`));
+		await h.say(`発言${i}です`);
+	}
+	h.state.steps.push(
+		choice({ choice: "none" }),
+		{ calls: [{ name: "read_history", args: {} }] },
+		{ text: "発言1です、でした。" },
+	);
+	await h.say("最初に何を話しましたか");
+	const lines = toolResult(h.state.calls.at(-1)!)!.split("\n");
+	// Fourteen saved messages: the newest twelve are kept, and read from the oldest of them.
+	expect(lines.slice(1, 3)).toEqual([
+		"古い発言から順に並べています。",
+		"これより前に、ほかに2件あります（until を早めると読めます）。",
+	]);
+	expect(lines[3]).toMatch(/利用者: 発言2です$/);
+	expect(lines.at(-1)).toMatch(/Eumenes: 返事7です。$/);
+	expect(lines).toHaveLength(15);
+});
+
 test("the conversation log is read from before the current words, the recent runs with how each was handled", async () => {
 	h = await setup();
 	h.state.steps.push(...reply("京都、いいですね。"));

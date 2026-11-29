@@ -1,0 +1,2 @@
+# Source: api/domains/dialogue/service/executor-read.ts
+text = '''古い発言から順に並べています。'''

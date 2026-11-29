@@ -130,6 +130,21 @@ export function keepNewestCut(
 export const shortSummaryTime = (iso: string) =>
 	jstDisplay(Date.parse(iso)).slice(5, 16);
 
+/**
+ * The span a summary covers, as its first line shows it: from the first words ever compacted (the start the summary
+ * it replaces names) to the newest ones dropped now. A summary is cumulative, so its span starts where the
+ * conversation's compacted part does: a read of that span reaches the conversation's beginning.
+ */
+export function summaryRange(
+	existing: ConversationSummary | null,
+	dropped: readonly Utterance[],
+): string {
+	const start =
+		/^対象範囲: (\d{2}-\d{2} \d{2}:\d{2})〜/u.exec(existing?.text ?? "")?.[1] ??
+		shortSummaryTime(dropped[0]!.at);
+	return `対象範囲: ${start}〜${shortSummaryTime(dropped.at(-1)!.at)}`;
+}
+
 function summarizeToolCallLine(call: Utterance["toolCalls"][number]): string {
 	const args = lineText(call.arguments).slice(0, 100);
 	const res = lineText(call.result).slice(0, 120);
@@ -146,10 +161,8 @@ export function buildMechanicalSummary(
 	maxTokens = MECHANICAL_MAX_TOKENS,
 ): string {
 	if (!dropped.length) return existing?.text ?? "";
-	const first = dropped[0]!;
-	const last = dropped.at(-1)!;
 	const lines: string[] = [
-		`対象範囲: ${shortSummaryTime(first.at)}〜${shortSummaryTime(last.at)}（圧縮済み履歴の簡易記録。詳細は read_history で確認可）`,
+		`${summaryRange(existing, dropped)}（圧縮済み履歴の簡易記録。詳細は read_history で確認可）`,
 	];
 	if (existing?.text) {
 		const prevLines = existing.text
