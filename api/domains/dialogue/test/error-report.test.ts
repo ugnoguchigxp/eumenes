@@ -18,6 +18,69 @@ import {
 
 afterEach(cleanup);
 
+test("the failure reports its own boot and build across log rotations", async () => {
+	const earlier = "1".repeat(40);
+	const failedBuild = "2".repeat(40);
+	const later = "3".repeat(40);
+	const failureBoot = "failure-boot";
+	for (const validCommit of [true, false]) {
+		const s = await scenario({
+			error: "inference_failed",
+			rotated: ({ run }) => [
+				entry(
+					"info",
+					0,
+					"dialogue",
+					"dialogue.accepted",
+				)({
+					runId: run,
+					buildCommit: earlier,
+				}),
+			],
+			lines: ({ run }) => [
+				entry(
+					"error",
+					100,
+					"dialogue",
+					"dialogue.generation_failed",
+				)({
+					runId: run,
+					bootId: failureBoot,
+					buildCommit: validCommit ? failedBuild : "PRIVATE_INVALID_REVISION",
+					buildModified: true,
+					reason: "inference_failed",
+				}),
+				entry(
+					"info",
+					200,
+					"queue",
+					"queue.settled",
+				)({
+					runId: run,
+					bootId: "later-boot",
+					buildCommit: later,
+				}),
+			],
+		});
+		try {
+			const report = (await s.report()) as string;
+			expect(report).toContain(`boot: ${failureBoot}`);
+			expect(report).not.toContain(earlier.slice(0, 12));
+			expect(report).not.toContain(later.slice(0, 12));
+			if (validCommit)
+				expect(report).toContain(
+					`build: ${failedBuild.slice(0, 12)}（作業ツリーに差分あり）`,
+				);
+			else {
+				expect(report).not.toContain("build:");
+				expect(report).not.toContain("PRIVATE_INVALID_REVISION");
+			}
+		} finally {
+			await s.close();
+		}
+	}
+});
+
 test("token counting refusal includes the connection and upstream correlation without raw provider text", async () => {
 	const s = await scenario({
 		error: "chat_token_count_unavailable",
