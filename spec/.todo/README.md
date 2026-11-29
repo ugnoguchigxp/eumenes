@@ -100,6 +100,7 @@
 
 | 計画 | 残ること・制約 |
 | --- | --- |
+| [`dev:apply` で開発環境を反映](dev-apply-implementation-plan-2026-11-29.md) | 実装済み。固定コピーで application 103 件、Chromium での反映・二重実行・失敗後の再試行、CSP 試験が通過。 |
 | [クラウド画像入力](cloud-image-input-implementation-plan-2026-11-07.md) | 一部実施。§11では稼働Webからの画像送信・実モデル回答・再読込が成功。一方、能力を公開しない他の接続方式の有効化と全体gateはチェック未完了。 |
 | [CPU計算統合](compute-cpu-integration-design-2026-10-21.md) | 一部実施。実CPU計算と表示は確認、親会話の最終文が形式エラーで失敗し通し受入は未完。 |
 | [判断モデル比較](decision-model-benchmark-design.md) | 一部実施。初版CLI・集計はあるが、実時間保持・GPU/NPU・bootstrap等が未実装。 |
