@@ -712,6 +712,7 @@ export const domains = {
 		components: null,
 		integrationTests: [
 			"api/application/app.test.ts",
+			"api/application/dev.test.ts",
 			"api/application/error-status.test.ts",
 			"api/application/events.test.ts",
 			"api/application/events-client.test.ts",

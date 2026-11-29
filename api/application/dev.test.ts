@@ -1,11 +1,20 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
+import { devAddresses } from "../../scripts/dev";
+import { createWebApply } from "../../scripts/dev-web-apply";
 import { waitFor } from "../infrastructure/wait-for";
 
 const root = resolve(import.meta.dir, "../..");
+const devDirectory = () => realpathSync(mkdtempSync("/tmp/eumenes-dev-"));
 async function port() {
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
@@ -21,8 +30,8 @@ function launch(
 	webPort: number,
 	webHost = "127.0.0.1",
 	webArgs?: string[],
+	dir = devDirectory(),
 ) {
-	const dir = mkdtempSync(join(tmpdir(), "eumenes-dev-"));
 	const child = spawn(
 		process.execPath,
 		[
@@ -40,8 +49,11 @@ function launch(
 			stdio: ["ignore", "pipe", "pipe"],
 			env: {
 				PATH: process.env.PATH,
+				EUMENES_TEST_DEV_CONTROL_ROOT: dir,
+				EUMENES_VITE_CACHE_DIR: join(dir, "vite"),
 				EUMENES_API_TOKEN: "fixture-api-token-long-enough",
 				EUMENES_DB: join(dir, "db.sqlite3"),
+				EUMENES_KEY_DIR: join(dir, "keys"),
 				EUMENES_PORT: String(apiPort),
 				EUMENES_HOST: "127.0.0.1",
 				// Combined dev must use the API it launches, not a stale proxy target.
@@ -210,61 +222,166 @@ test("Vite port failure stops the API instead of silently moving Web to another 
 	}
 }, 15000);
 
-test("empty EUMENES_HOST, EUMENES_PORT and EUMENES_ORIGIN are treated as unset", async () => {
-	const owner = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch: () => new Response("existing Web"),
+test("empty EUMENES_HOST, EUMENES_PORT and EUMENES_ORIGIN are treated as unset", () => {
+	expect(
+		devAddresses(["--port", "55173"], {
+			EUMENES_HOST: "",
+			EUMENES_PORT: "  ",
+			EUMENES_ORIGIN: "",
+		}),
+	).toEqual({
+		host: "127.0.0.1",
+		port: 8787,
+		webUrl: "http://127.0.0.1:55173",
+		origin: "http://127.0.0.1:55173",
 	});
-	const dir = mkdtempSync(join(tmpdir(), "eumenes-dev-"));
-	const child = spawn(
-		process.execPath,
-		["scripts/dev.ts", "--port", String(owner.port)],
-		{
-			cwd: root,
-			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
-			env: {
-				PATH: process.env.PATH,
-				EUMENES_API_TOKEN: "fixture-api-token-long-enough",
-				EUMENES_DB: join(dir, "db.sqlite3"),
-				EUMENES_HOST: "",
-				EUMENES_PORT: "  ",
-				EUMENES_ORIGIN: "",
-				EUMENES_SECRET_KEY: "",
-				LARM_API_TOKEN: "",
-				LARM_CONTROL_TOKEN: "",
-			},
-		},
-	);
-	let output = "";
-	child.stdout.on("data", (bytes) => {
-		output += String(bytes);
-	});
-	child.stderr.on("data", (bytes) => {
-		output += String(bytes);
-	});
-	const exited = new Promise<void>((resolve) =>
-		child.once("close", () => resolve()),
-	);
-	try {
-		await Promise.race([exited, Bun.sleep(12000)]);
-		expect(output).not.toContain("loopback_host_required");
-		expect(output).not.toContain("must be between");
-	} finally {
-		try {
-			process.kill(-child.pid!, "SIGTERM");
-		} catch {
-			// Already stopped.
-		}
-		await Promise.race([exited, Bun.sleep(5000)]);
-		await owner.stop(true);
-		rmSync(dir, { recursive: true, force: true });
-	}
-}, 25000);
+});
 
 test("dev.ts gives the API a kill grace longer than its own shutdown deadline", async () => {
 	const source = await Bun.file(join(root, "scripts/dev.ts")).text();
 	expect(source).toContain("PROCESS_SHUTDOWN_DEADLINE_MS + 1_000");
 	expect(source).toContain("graceMs: API_KILL_GRACE_MS");
 });
+
+async function devApply(dir: string, args: string[] = []) {
+	const child = Bun.spawn([process.execPath, "run", "dev:apply", ...args], {
+		cwd: root,
+		env: { PATH: process.env.PATH, EUMENES_TEST_DEV_CONTROL_ROOT: dir },
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [code, stdout, stderr] = await Promise.all([
+		child.exited,
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+	]);
+	return { code, stdout, stderr };
+}
+
+test("dev:apply requires a managed launcher and accepts no arguments", async () => {
+	const dir = devDirectory();
+	try {
+		const absent = await devApply(dir);
+		expect(absent.code).toBe(1);
+		expect(absent.stderr).toContain("No managed development launcher");
+		const args = await devApply(dir, ["api"]);
+		expect(args.code).toBe(1);
+		expect(args.stderr).toContain("Usage: bun run dev:apply");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("Web apply waits for the matching reply and ignores a timed-out request's reply", async () => {
+	const web = createWebApply();
+	const first = new AbortController();
+	let staleId = "";
+	const timedOut = web.refresh(({ id }) => {
+		staleId = id;
+	}, first.signal);
+	first.abort();
+	await expect(timedOut).rejects.toThrow();
+	const second = new AbortController();
+	let nextId = "";
+	const failed = web.refresh(({ id }) => {
+		nextId = id;
+	}, second.signal);
+	web.receive({ id: staleId, ok: true });
+	web.receive({ id: nextId, ok: false });
+	await expect(failed).rejects.toThrow("Vite could not refresh");
+});
+
+function prepareApplyWeb(dir: string) {
+	const web = join(dir, "web");
+	mkdirSync(web);
+	symlinkSync(join(root, "node_modules"), join(web, "node_modules"));
+	writeFileSync(
+		join(web, "index.html"),
+		'<script type="module" src="/version.ts"></script>\n',
+	);
+	const module = join(web, "version.ts");
+	writeFileSync(module, 'export const version = "before-apply";\n');
+	const config = join(dir, "vite.config.mts");
+	writeFileSync(
+		config,
+		`
+import base from ${JSON.stringify(join(root, "vite.config.ts"))};
+export default (env) => {
+  const config = base(env);
+  return {
+    ...config,
+    root: ${JSON.stringify(web)},
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { ...config.server, fs: { ...config.server.fs, allow: [${JSON.stringify(web)}] } },
+    plugins: [
+      ...config.plugins.filter(plugin => plugin.name !== "eumenes-excalidraw-assets"),
+      { name: "fixture-web-pid", configureServer(server) {
+        server.middlewares.use((_request, response, next) => {
+          response.setHeader("x-fixture-web-pid", String(process.pid));
+          next();
+        });
+      } },
+    ],
+  };
+};
+`,
+	);
+	return { config, module };
+}
+
+function apiStartPids(output: string) {
+	return output
+		.split("\n")
+		.filter((line) => line.includes('"event":"server.starting"'))
+		.map((line) => (JSON.parse(line) as { pid: number }).pid);
+}
+
+test("dev:apply in another shell restarts only the owned API and refreshes cached Web source", async () => {
+	const apiPort = await port(),
+		webPort = await port();
+	const dir = devDirectory();
+	const { config, module } = prepareApplyWeb(dir);
+	const dev = launch(
+		apiPort,
+		webPort,
+		"127.0.0.1",
+		["--port", String(webPort), "--config", config],
+		dir,
+	);
+	try {
+		await waitFor(() => dev.output().includes("[dev] API and Web are ready."), {
+			timeout: 20000,
+			interval: 50,
+		}).catch(() => {});
+		expect(dev.output()).toContain("[dev] API and Web are ready.");
+		const base = `http://127.0.0.1:${webPort}`;
+		const before = await get(`${base}/version.ts`);
+		expect(before?.status, dev.output()).toBe(200);
+		const webPid = before?.headers.get("x-fixture-web-pid");
+		expect(webPid).toMatch(/^\d+$/);
+		expect(await before!.text()).toContain("before-apply");
+		const initialApi = apiStartPids(dev.output());
+		expect(initialApi).toHaveLength(1);
+
+		writeFileSync(module, 'export const version = "after-apply";\n');
+		expect(await (await get(`${base}/version.ts`))!.text()).toContain(
+			"before-apply",
+		);
+		expect(apiStartPids(dev.output())).toEqual(initialApi);
+		const applied = await devApply(dir);
+		expect(applied.code, `${applied.stderr}\n${dev.output()}`).toBe(0);
+		expect(applied.stdout).toContain("Both are ready.");
+
+		const after = await get(`${base}/version.ts`);
+		expect(after?.headers.get("x-fixture-web-pid")).toBe(webPid);
+		expect(await after!.text()).toContain("after-apply");
+		expect(await (await get(`${base}/api/status`))!.json()).toMatchObject({
+			phase: "ready",
+		});
+		const started = apiStartPids(dev.output());
+		expect(started).toHaveLength(2);
+		expect(started[1]).not.toBe(initialApi[0]);
+	} finally {
+		await dev.close();
+	}
+}, 60000);

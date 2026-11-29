@@ -9,6 +9,7 @@
 	"scripts": {
 		"start": "bun api/application/server.ts",
 		"dev": "bun scripts/dev.ts",
+		"dev:apply": "bun scripts/dev-apply.ts",
 		"dev:web": "vite --host 127.0.0.1 --strictPort",
 		"cli": "bun cli/index.ts",
 		"logs": "bun scripts/logs.ts",
