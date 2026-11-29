@@ -347,7 +347,7 @@ test("a goal-owned note uses one durable run and returns its result only to the 
 			attemptId: crypto.randomUUID(),
 			permitId: crypto.randomUUID(),
 			permitRevision: 1,
-			toolchainRevisionId: "toolchain:web.note@6",
+			toolchainRevisionId: "toolchain:web.note@7",
 			bindingRevisionId: "binding:web.note@3",
 			request: f.request,
 			expectedObservation,

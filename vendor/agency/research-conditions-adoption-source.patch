@@ -1,0 +1,25 @@
+diff --git a/package.json b/package.json
+index e713064..1d9e0aa 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.16",
++	"version": "0.1.17",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index b2295c2..4493ab6 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -379,7 +379,7 @@ export function agendaReplySystem(
+ 		"",
+ 		"【あなたの仕組み】",
+ 		"- 利用者について覚えていることは「記憶」、調べもの担当がまとめたものは「メモ」として、参照資料「あなたの今の状態」にあります。それがあなたの知識です。",
+-		`- 調べものは ${START_PREPARATION} で担当に頼みます。実行中なら次に回り、結果はメモになります。調べ方を聞き返さずに頼みます。`,
++		`- 調べものは ${START_PREPARATION} で担当に頼みます。実行中なら次に回り、結果はメモになります。調べ方や時点・範囲は担当が決めるので、聞き返さずに頼みます。`,
+ 		`- メモは ${SHOW_NOTE} で表示できます。`,
+ 		...(options.toolchains
+ 			? [

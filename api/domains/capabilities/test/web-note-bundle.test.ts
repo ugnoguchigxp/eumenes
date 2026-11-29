@@ -48,16 +48,20 @@ for (const upgrade of [false, true]) {
 			expect(repeated).toEqual({ issues: [], registered: [] });
 			const active = store.read((db) => caps.toolchainsInTransaction(db));
 			expect(active.map((d) => [d.revisionId, d.functionName])).toEqual([
-				["toolchain:web.note@6", "web_note"],
+				["toolchain:web.note@7", "web_note"],
 			]);
 			const set = store.read((db) =>
-				caps.toolchainSetInTransaction(db, "toolchain:web.note@6"),
+				caps.toolchainSetInTransaction(db, "toolchain:web.note@7"),
 			);
 			expect(set.skills).toHaveLength(1);
+			// When no point in time or scope is named, the researcher takes today's latest and never asks the user.
+			expect(JSON.stringify(set.skills)).toContain(
+				"今日時点で分かる最新の情報",
+			);
 			// The card the conversation agent finds says nothing of how deep a research goes.
 			const card = JSON.stringify(
 				bundle.definitions.find(
-					(d) => d.kind === "toolchain" && d.revision === 6,
+					(d) => d.kind === "toolchain" && d.revision === 7,
 				),
 			);
 			for (const word of ["詳し", "短め", "長め", "リサーチ", "深掘り"])
