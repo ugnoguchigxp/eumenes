@@ -113,6 +113,8 @@ export function createAudioPlayback(deps: {
 				/** Only assistant speech drives the avatar; notices and tones leave this off. */
 				assistantSpeech?: boolean;
 				waitForPrevious?: boolean;
+				/** A caller can await renewed permission after decoding and before starting the sound. */
+				beforePlayback?: () => Promise<void> | undefined;
 				shouldPlay?: () => boolean;
 				volume?: number;
 				onStarted?: () => void;
@@ -133,6 +135,8 @@ export function createAudioPlayback(deps: {
 				playOptions.timing,
 			);
 			if (playOptions.waitForPrevious && playback) await playbackDone;
+			const readiness = playOptions.beforePlayback?.();
+			if (readiness) await readiness;
 			if (
 				state.disposed ||
 				!state.context ||

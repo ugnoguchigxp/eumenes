@@ -209,9 +209,7 @@ export interface InferencePort {
 		  })
 		| null;
 	/** Direct in-memory lookup of an attempt's usage by attempt ID. */
-	attemptUsage?(
-		attemptId: string,
-	):
+	attemptUsage?(attemptId: string):
 		| (Omit<Usage, "model"> & {
 				model: string | null;
 				cacheReadTokens?: number | null;
@@ -408,6 +406,7 @@ export interface InferencePort {
 	validRequest?(id: string): boolean;
 	/** Whether this screen is the one that plays sound (spec tts-single-lane §4.2). */
 	isPlaybackScreen?(screenId: string): boolean;
+	onPlaybackScreenChanged?(listener: () => void): () => void;
 	validInTransaction?(db: Database, id: string): boolean;
 	skipInTransaction?(db: Database, subject: string, purpose: Purpose): void;
 }

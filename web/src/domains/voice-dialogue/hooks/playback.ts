@@ -1,5 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { Settings } from "../../../../../api/domains/settings/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import type { VoiceIssue } from "./index";
@@ -10,11 +18,138 @@ import { invalidateDialogueViews } from "../../dialogue";
 import { clearChunkQueue, queueChunks, type ChunkQueue } from "./chunk-player";
 import { createVoiceMachine, isCurrent } from "./machine";
 import { useVoiceTurn } from "./turn";
+import { useVoiceResponse, type AcceptedVoiceResponse } from "./response";
+import { createVoicePrefetch } from "./response-audio";
+import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type Ref<T> = MutableRefObject<T>;
 type Replacement = { id: string; previous: string | null } | null;
+
+type PlaybackInputs = Omit<
+	Parameters<typeof followVoicePlayback>[0],
+	"queue" | "cancelPlayback" | "setSubtitle" | "setAvatarCue" | "response"
+> & { screenId?: string };
+
+export function useVoicePlayback(input: PlaybackInputs) {
+	const {
+		client,
+		cache,
+		machine,
+		controller,
+		screenId,
+		setError,
+		replacement,
+	} = input;
+	const queue = useRef<ChunkQueue | null>(null);
+	const [avatarCue, setAvatarCue] = useState<AvatarCue | null>(null);
+	const [subtitle, setSubtitle] = useState<{
+		key: string;
+		text: string;
+	} | null>(null);
+	const [response, setResponse] = useState<AcceptedVoiceResponse | null>(null);
+	const current = useRef<AcceptedVoiceResponse | null>(null);
+	const cancelPlayback = useCallback(() => {
+		clearChunkQueue(queue);
+		machine.dispatch({ type: "playback_cancelled" });
+		setSubtitle(null);
+		setAvatarCue(null);
+	}, [machine]);
+	const releaseResponse = useCallback(() => {
+		current.current?.prefetch.retire();
+		current.current = null;
+		setResponse(null);
+	}, []);
+	const screen = useMemo(
+		() =>
+			screenId
+				? {
+						id: screenId,
+						committed(turn: VoiceTurn) {
+							const id = turn.utteranceId;
+							if (
+								machine.get().current !== id &&
+								replacement.current?.id !== id
+							)
+								return;
+							if (current.current?.id === id) return;
+							current.current?.prefetch.retire();
+							const owner = {
+								screenId,
+								sessionId: turn.sessionId,
+								generation: turn.generation,
+							};
+							const next = {
+								id,
+								owner,
+								prefetch: createVoicePrefetch(client, id, owner),
+							};
+							current.current = next;
+							setResponse(next);
+						},
+					}
+				: undefined,
+		[client, screenId, machine, replacement],
+	);
+	useVoiceResponse(
+		client,
+		cache,
+		response,
+		(id) => {
+			if (current.current?.id !== id) return;
+			releaseResponse();
+			if (machine.get().current !== id) return;
+			const session = machine.get().session;
+			const position = queue.current?.lastCompletedClause ?? null;
+			controller.current?.stopPlayback();
+			cancelPlayback();
+			machine.dispatch({ type: "turn_released" });
+			void client
+				.voiceTurn(id)
+				.then((turn) => {
+					if (
+						machine.get().session?.token === session?.token &&
+						!current.current &&
+						turn.status === "interrupted" &&
+						turn.error === "backend_restarted"
+					)
+						setError({ cause: turn.error, turn, playbackPosition: position });
+				})
+				.catch(() => {});
+		},
+		(id, generation, terminal) => {
+			if (queue.current?.id !== id) return;
+			if (terminal) {
+				controller.current?.stopPlayback();
+				return;
+			}
+			if (
+				generation === undefined ||
+				queue.current.audioGeneration === generation
+			)
+				return;
+			controller.current?.stopPlayback();
+			cancelPlayback();
+		},
+	);
+	const follow = useEffectEvent(() =>
+		followVoicePlayback({
+			...input,
+			queue,
+			cancelPlayback,
+			setSubtitle,
+			setAvatarCue,
+			response: screenId ? () => current.current : undefined,
+		}),
+	);
+	useEffect(
+		() => follow(),
+		[input.value, input.turnId, client, response, input.noticeQuiet],
+	);
+	return { avatarCue, subtitle, cancelPlayback, screen, releaseResponse };
+}
+
 /** Follows the same voice machine and refs as capture; it owns no second session state. */
-export function followVoicePlayback(deps: {
+function followVoicePlayback(deps: {
 	value: ReturnType<typeof useVoiceTurn>["data"];
 	client: VoiceDialogueClient;
 	cache: QueryClient;
@@ -31,6 +166,7 @@ export function followVoicePlayback(deps: {
 	setSubtitle: Setter<{ key: string; text: string } | null>;
 	setAvatarCue: Setter<AvatarCue | null>;
 	noticeQuiet?: () => Promise<void>;
+	response?: () => AcceptedVoiceResponse | null;
 }) {
 	const {
 		value,
@@ -49,6 +185,7 @@ export function followVoicePlayback(deps: {
 		setSubtitle,
 		setAvatarCue,
 		noticeQuiet,
+		response,
 	} = deps;
 
 	if (!value) return;
@@ -88,8 +225,12 @@ export function followVoicePlayback(deps: {
 	if (value.runId && value.text)
 		invalidateDialogueViews(cache, client.identity, "main");
 	const active = machine.get().session;
+	const accepted = response?.();
+	const ownsResponse = () => !response || response()?.id === value.utteranceId;
 	const valid = () =>
-		!!active && isCurrent(machine.get(), active.token, value.utteranceId);
+		!!active &&
+		ownsResponse() &&
+		isCurrent(machine.get(), active.token, value.utteranceId);
 	if (
 		value.audioChunks !== undefined &&
 		active &&
@@ -119,6 +260,9 @@ export function followVoicePlayback(deps: {
 		}
 		let playback = queue.current;
 		const audioGeneration = value.audioGeneration ?? 0;
+		const currentGeneration = () =>
+			accepted?.prefetch.permits(audioGeneration) ?? true;
+		if (!currentGeneration()) return;
 		if (
 			playback?.id === value.utteranceId &&
 			playback.audioGeneration !== audioGeneration
@@ -144,6 +288,12 @@ export function followVoicePlayback(deps: {
 		}
 		queueChunks(value, playback, {
 			client,
+			owner:
+				accepted && accepted.id === value.utteranceId
+					? { ...accepted.owner, audioGeneration }
+					: undefined,
+			prefetched: (index) => accepted?.prefetch.request(audioGeneration, index),
+			waitForPlayback: accepted?.prefetch.waitForPlayback,
 			cache,
 			controller: () => controller.current,
 			volume: () => options.current?.outputVolume,
@@ -151,7 +301,7 @@ export function followVoicePlayback(deps: {
 			markDelivered: (key) =>
 				machine.dispatch({ type: "delivered_marked", key }),
 			queued: () => machine.get().player?.epoch === playback.epoch,
-			valid,
+			valid: () => valid() && currentGeneration(),
 			setSubtitle,
 			setAvatarCue,
 			noticeQuiet,
@@ -173,6 +323,7 @@ export function followVoicePlayback(deps: {
 
 	if (
 		value.status === "ready" &&
+		ownsResponse() &&
 		active &&
 		value.sessionId === active.id &&
 		value.generation === active.generation &&

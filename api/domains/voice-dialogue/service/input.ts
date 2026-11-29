@@ -28,6 +28,8 @@ export function createInputCollector({
 	sessions,
 	controllers,
 	respond,
+	assertOwner,
+	confirmed,
 	observeSpeechFailure,
 	clock,
 }: {
@@ -36,6 +38,8 @@ export function createInputCollector({
 	sessions: Map<string, number>;
 	controllers: Map<string, AbortController>;
 	respond: ReturnType<typeof createVoiceResponder>;
+	assertOwner: (turn: VoiceTurn, screenId?: string) => void;
+	confirmed: (turn: VoiceTurn) => void;
 	observeSpeechFailure?: (
 		db: Database,
 		failure: {
@@ -195,13 +199,19 @@ export function createInputCollector({
 				if (tails.get(key) === tail) tails.delete(key);
 			});
 		},
-		async commit(id: string, revision: number, viewing?: RunViewing) {
+		async commit(
+			id: string,
+			revision: number,
+			viewing?: RunViewing,
+			screenId?: string,
+		) {
 			const controller = new AbortController();
 			const { turn, prepared } = await store.write((db) => {
 				const turn = get(db, id),
 					prepared = readInput(db, id);
 				if (!turn || !prepared) throw new Error("voice_input_not_ready");
 				valid(turn, controller.signal);
+				assertOwner(turn, screenId);
 				// An exact duplicate commit is harmless, even if answering is already underway.
 				if (turn.runId || turn.status === "responding")
 					return { turn, prepared: null };
@@ -220,6 +230,7 @@ export function createInputCollector({
 				return { turn: get(db, id)!, prepared };
 			});
 			if (prepared) {
+				confirmed(turn);
 				controllers.set(id, controller);
 				void withLogContext(
 					{

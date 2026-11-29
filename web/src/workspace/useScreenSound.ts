@@ -21,6 +21,7 @@ export function useScreenSound(
 	>,
 	output: ScreenOutput,
 	voice: Pick<ReturnType<typeof useVoiceDialogue>, "active" | "turn">,
+	screenId?: string,
 ) {
 	useEffect(() => () => output.release(), [output]);
 	const voiceSpeaking = !!voice.turn && SPEAKING.includes(voice.turn.status);
@@ -32,7 +33,11 @@ export function useScreenSound(
 		voiceSpeakingNow.current = voiceSpeaking;
 		output.changed();
 	}, [output, voiceSpeaking]);
-	const presence = useScreenPresence(client, voice.active);
+	const presence = useScreenPresence(
+		client,
+		voice.active || voiceSpeaking,
+		screenId,
+	);
 	const playbackNow = useRef(presence.playbackScreen);
 	useEffect(() => {
 		playbackNow.current = presence.playbackScreen;

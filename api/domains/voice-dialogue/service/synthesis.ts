@@ -34,6 +34,7 @@ export function createSpeechSynthesis({
 		sequence = { generation: 0, nextIndex: 0 },
 	): Speech {
 		makeRoomForSpeech();
+		const generation = sequence.generation;
 		const state = createSpeechQueue({
 			controller,
 			preparation,
@@ -91,10 +92,8 @@ export function createSpeechSynthesis({
 					});
 				log.debug("voice.chunk_ready", {
 					utteranceId: id,
-					runId,
-					inferenceId: chunk.requestId,
-					count: chunk.index,
-					bytes: chunk.wav.length,
+					generation,
+					chunkIndex: chunk.index,
 				});
 			},
 			skipped(n, error) {

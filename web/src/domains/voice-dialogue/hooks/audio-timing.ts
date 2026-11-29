@@ -1,5 +1,6 @@
 import { browserTiming, type TimingIdentity } from "../../../performance";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
+import type { VoiceAudioOwner } from "../../../../../api/domains/voice-dialogue/contracts";
 
 export const chunkTiming = (utteranceId: string, chunkIndex: number) => ({
 	utteranceId,
@@ -8,8 +9,13 @@ export const chunkTiming = (utteranceId: string, chunkIndex: number) => ({
 
 /** Browser-local operational timings; no text, audio or provider details. */
 export function speechTrace(
-	stage: "received" | "report_sent" | "report_completed" | "report_failed",
-	identity: TimingIdentity,
+	stage:
+		| "fetch_started"
+		| "received"
+		| "report_sent"
+		| "report_completed"
+		| "report_failed",
+	identity: TimingIdentity & { audioGeneration?: number },
 	durationMs?: number,
 ) {
 	try {
@@ -21,6 +27,7 @@ export function speechTrace(
 				runId: identity.runId,
 				utteranceId: identity.utteranceId,
 				chunkIndex: identity.chunkIndex,
+				audioGeneration: identity.audioGeneration,
 				durationMs,
 			}),
 		);
@@ -51,14 +58,20 @@ export async function timedVoiceAudio(
 	client: VoiceDialogueClient,
 	identity: ReturnType<typeof chunkTiming>,
 	signal: AbortSignal,
+	owner?: VoiceAudioOwner,
 ) {
 	const started = performance.now();
+	const trace = owner
+		? { ...identity, audioGeneration: owner.audioGeneration }
+		: identity;
+	if (owner) speechTrace("fetch_started", trace);
 	const bytes = await client.voiceAudio(
 		identity.utteranceId,
 		identity.chunkIndex,
 		signal,
+		...(owner ? ([owner] as const) : ([] as const)),
 	);
 	browserTiming("audio_fetch", identity, started);
-	speechTrace("received", identity);
+	speechTrace("received", trace);
 	return bytes;
 }

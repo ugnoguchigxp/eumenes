@@ -10,12 +10,10 @@ import {
 	type AudioStore,
 	type CreateAudio,
 } from "../../audio";
-import type { AvatarCue } from "../../avatar";
-import { clearChunkQueue, type ChunkQueue } from "./chunk-player";
 import { commitIdleInput } from "./input-commit";
 import { createInputLedger } from "./input-timing";
 import { createVoiceMachine, isCurrent } from "./machine";
-import { followVoicePlayback } from "./playback";
+import { useVoicePlayback } from "./playback";
 import {
 	AUTOMATIC_INPUT_MS,
 	createInputSession,
@@ -82,6 +80,7 @@ function useStableVoiceActions(deps: {
 	machine: ReturnType<typeof createVoiceMachine>;
 	controller: { current: AudioController | null };
 	cancelPlayback: () => void;
+	releaseResponse: () => void;
 	inputSession: ReturnType<typeof createInputSession>;
 	upload: { current: { token: number; tail: Promise<void> } | null };
 	setRecognitionId: (id: string | null) => void;
@@ -98,6 +97,7 @@ function useStableVoiceActions(deps: {
 		machine,
 		controller,
 		cancelPlayback,
+		releaseResponse,
 		inputSession,
 		upload,
 		setRecognitionId,
@@ -120,12 +120,13 @@ function useStableVoiceActions(deps: {
 	const audioStable = useCallback(() => controller.current, [controller]);
 	const interruptStable = useCallback(() => {
 		controller.current?.stopPlayback();
+		releaseResponse();
 		cancelPlayback();
 		const id = machine.get().current;
 		if (!id) return;
 		machine.dispatch({ type: "turn_released" });
 		void client.voiceCancel(id).catch(() => {});
-	}, [cancelPlayback, machine, client, controller]);
+	}, [cancelPlayback, releaseResponse, machine, client, controller]);
 	const takeInputOwnershipStable = useCallback(() => {
 		const { active: isActive, recognitionId: recId } = actionsRef.current;
 		if (!isActive && !recId) return;
@@ -181,6 +182,7 @@ export function useVoiceDialogue(
 	createAudio: CreateAudio = createAudioController,
 	settings?: Settings["voice"],
 	noticeQuiet?: () => Promise<void>,
+	screenId?: string,
 ) {
 	const cache = useQueryClient();
 	const options = useRef(settings);
@@ -197,7 +199,6 @@ export function useVoiceDialogue(
 	const [machine] = useState(createVoiceMachine);
 	const tokens = useRef(0);
 	const upload = useRef<{ token: number; tail: Promise<void> } | null>(null);
-	const queue = useRef<ChunkQueue | null>(null);
 	const candidate = useRef<RecognitionCandidate | null>(null);
 	const inputs = useRef(createInputLedger());
 	const [inputSession] = useState(createInputSession);
@@ -206,18 +207,7 @@ export function useVoiceDialogue(
 	);
 	const [inputVersion, setInputVersion] = useState(0);
 
-	const [avatarCue, setAvatarCue] = useState<AvatarCue | null>(null);
-	const [subtitle, setSubtitle] = useState<{
-		key: string;
-		text: string;
-	} | null>(null);
 	const [recognitionId, setRecognitionId] = useState<string | null>(null);
-	const cancelPlayback = useCallback(() => {
-		clearChunkQueue(queue);
-		machine.dispatch({ type: "playback_cancelled" });
-		setSubtitle(null);
-		setAvatarCue(null);
-	}, [machine]);
 	const [turnId, setTurnId] = useState<string | null>(null);
 	const [issue, setError] = useState<VoiceIssue | null>(null);
 	const [active, setActive] = useState(false);
@@ -227,17 +217,8 @@ export function useVoiceDialogue(
 		setInputVersion((v) => v + 1);
 	}, [inputSession]);
 	const turn = useVoiceTurn(client, turnId, onInputDisconnect);
-	function submitted(id: string) {
-		inputSession.end(id);
-		clearTimeout(inputDeadline.current);
-		inputDeadline.current = setTimeout(() => {
-			inputSession.expire();
-			setInputVersion((v) => v + 1);
-		}, AUTOMATIC_INPUT_MS);
-	}
-
-	useEffect(() => {
-		followVoicePlayback({
+	const { avatarCue, subtitle, cancelPlayback, screen, releaseResponse } =
+		useVoicePlayback({
 			value: turn.data,
 			client,
 			cache,
@@ -246,16 +227,20 @@ export function useVoiceDialogue(
 			controller,
 			options,
 			replacement,
-			queue,
-			cancelPlayback,
 			setError,
 			setTurnId,
 			setRecognitionId,
-			setSubtitle,
-			setAvatarCue,
 			noticeQuiet,
+			screenId,
 		});
-	}, [turn.data, client, cache, turnId, machine, cancelPlayback, noticeQuiet]);
+	function submitted(id: string) {
+		inputSession.end(id);
+		clearTimeout(inputDeadline.current);
+		inputDeadline.current = setTimeout(() => {
+			inputSession.expire();
+			setInputVersion((v) => v + 1);
+		}, AUTOMATIC_INPUT_MS);
+	}
 
 	useEffect(() => {
 		const value = turn.data;
@@ -278,6 +263,7 @@ export function useVoiceDialogue(
 			controller.current,
 			inputs.current,
 			setError,
+			screen,
 		);
 	}, [
 		turn.data,
@@ -288,6 +274,7 @@ export function useVoiceDialogue(
 		cache,
 		machine,
 		inputSession,
+		screen,
 	]);
 	async function start() {
 		const pendingCleanup = waitCleanup.current();
@@ -342,7 +329,11 @@ export function useVoiceDialogue(
 		const live = () => isCurrent(machine.get(), sessionToken);
 		const inputLive = () => live() && inputEnabled.current;
 		try {
-			await client.voiceStart(next.id, next.generation);
+			await client.voiceStart(
+				next.id,
+				next.generation,
+				...(screenId ? ([screenId] as const) : ([] as const)),
+			);
 			if (cancelled()) {
 				await client.voiceStop(next.id, next.generation);
 				return;
@@ -457,6 +448,7 @@ export function useVoiceDialogue(
 		const audio = controller.current;
 		controller.current = null;
 		setTurnId(null);
+		releaseResponse();
 		store.setState({ phase: "idle", inputPhase: "idle", level: 0 });
 		await audio?.stop();
 		if (active && notifyServer)
@@ -489,11 +481,12 @@ export function useVoiceDialogue(
 		controller.current?.stopPlayback();
 		// eslint-disable-next-line react/set-state-in-effect
 		cancelPlayback();
+		releaseResponse();
 		const id = machine.get().current;
 		if (!id) return;
 		machine.dispatch({ type: "turn_released" });
 		void client.voiceCancel(id).catch(() => {});
-	}, [settings?.autoSpeak, client, machine, cancelPlayback]);
+	}, [settings?.autoSpeak, client, machine, cancelPlayback, releaseResponse]);
 	useEffect(
 		() => () => {
 			clearTimeout(inputDeadline.current);
@@ -526,6 +519,7 @@ export function useVoiceDialogue(
 		machine,
 		controller,
 		cancelPlayback,
+		releaseResponse,
 		inputSession,
 		upload,
 		setRecognitionId,
