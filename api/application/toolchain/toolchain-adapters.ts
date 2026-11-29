@@ -279,6 +279,10 @@ export const hostAdapterDescriptions: Array<
 		describe: describeClaudeCodeTaskAdapter,
 	},
 	{
+		ref: "adapter:claude-code-image-task@1",
+		describe: () => describeClaudeCodeTaskAdapter("image"),
+	},
+	{
 		ref: "adapter:prototype-task@1",
 		describe: () => describeClaudeCodeTaskAdapter(true),
 	},

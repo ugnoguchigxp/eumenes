@@ -386,6 +386,7 @@ export async function createToolchain(
 		createTaskAdapter(() => taskRuntime),
 		...createWebNoteAdapters(() => webNoteRuntime),
 		createClaudeCodeTaskAdapter(() => claudeCode),
+		createClaudeCodeTaskAdapter(() => claudeCode, "image"),
 		...(options.worksEnabled
 			? [createClaudeCodeTaskAdapter(() => claudeCode, true)]
 			: []),

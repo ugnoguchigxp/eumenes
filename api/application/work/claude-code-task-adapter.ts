@@ -1,5 +1,6 @@
 import {
 	adapterRef,
+	imageAdapterRef,
 	worksAdapterRef,
 	type ClaudeCodeService,
 	type Host,
@@ -16,24 +17,29 @@ import type { DomainAdapter } from "../../domains/tool-runtime";
 
 export const ordinaryClaudeWorkspaceRef = "eumenes";
 
-export function describeClaudeCodeTaskAdapter(works = false) {
+export function describeClaudeCodeTaskAdapter(kind: boolean | "image" = false) {
 	return {
-		owner: works ? "prototype" : "claude-code",
+		owner: kind === true ? "prototype" : "claude-code",
 		operations: new Map(),
 		queries: new Set<string>(),
 		inputAdapters: new Map(),
 		projections: new Set<string>(),
-		availability: works
-			? "availability:prototype-task@1"
-			: "availability:claude-code-task@1",
+		availability:
+			kind === "image"
+				? "availability:claude-code-image-task@1"
+				: kind
+					? "availability:prototype-task@1"
+					: "availability:claude-code-task@1",
 		task: true,
 	};
 }
 
 export function createClaudeCodeTaskAdapter(
 	service: () => ClaudeCodeService | undefined,
-	works = false,
+	kind: boolean | "image" = false,
 ): DomainAdapter {
+	const works = kind === true;
+	const image = kind === "image";
 	const port = () => (works ? service()?.worksTask : service()?.task);
 	const required = () => {
 		const task = port();
@@ -41,15 +47,18 @@ export function createClaudeCodeTaskAdapter(
 		return task;
 	};
 	return {
-		ref: works ? worksAdapterRef : adapterRef,
-		describe: () => describeClaudeCodeTaskAdapter(works),
+		ref: image ? imageAdapterRef : works ? worksAdapterRef : adapterRef,
+		describe: () => describeClaudeCodeTaskAdapter(kind),
 		availableInTransaction: () =>
-			(works
-				? service()?.worksAvailableInTransaction()
-				: service()?.availableInTransaction()) ?? false,
+			(image
+				? service()?.imageAvailableInTransaction()
+				: works
+					? service()?.worksAvailableInTransaction()
+					: service()?.availableInTransaction()) ?? false,
 		artifactAvailableInTransaction: () => false,
 		task: {
 			get inputParameters() {
+				if (image) return { type: "object", additionalProperties: false };
 				return port()?.inputParameters;
 			},
 			startInTransaction: (db, input) =>

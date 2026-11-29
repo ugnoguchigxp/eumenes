@@ -30,6 +30,7 @@ export type ClaudeEngineInput = {
 	deadline: number;
 	maxTurns: number;
 	tools: string[];
+	image?: { file: string; digest: string; cleanup(): void };
 	sandbox?: Options["sandbox"];
 	authorize(
 		tool: string,
@@ -133,7 +134,7 @@ export async function runClaudeExecution(
 			abortController: controller,
 			strictMcpConfig: true,
 			settingSources: [],
-			persistSession: true,
+			persistSession: !input.image,
 			resume: input.sessionId,
 			model: input.model,
 			maxTurns: input.maxTurns,
@@ -143,7 +144,7 @@ export async function runClaudeExecution(
 				preset: "claude_code",
 				append: input.projectInstructions,
 			},
-			tools: [...input.tools, "AskUserQuestion"],
+			tools: input.image ? input.tools : [...input.tools, "AskUserQuestion"],
 			permissionMode: "default",
 			allowedTools: input.tools,
 			includePartialMessages: false,
@@ -283,7 +284,11 @@ function createEngineHooks(
 				hooks: [
 					async (hook) => {
 						if (hook.hook_event_name !== "PreToolUse") return {};
-						if (hook.tool_name === "AskUserQuestion" && !combined.aborted)
+						if (
+							hook.tool_name === "AskUserQuestion" &&
+							!input.image &&
+							!combined.aborted
+						)
 							return {};
 						const raw = hook.tool_input as Record<string, unknown>;
 						const scoped = input.supervisedTools?.toolRequest(
@@ -360,6 +365,27 @@ function createEngineHooks(
 				hooks: [
 					async (hook, id) => {
 						if (hook.hook_event_name !== "PostToolUse") return {};
+						if (input.image) {
+							if (
+								hook.tool_name === "Read" &&
+								(hook.tool_input as { file_path?: string } | undefined)
+									?.file_path === input.image.file
+							)
+								evidence(
+									JSON.stringify({
+										tool: "Read",
+										input: { file_path: "attachment" },
+										result: "selected image opened",
+									}),
+									{
+										kind: "read",
+										targetRevision: input.image.digest,
+										text: "selected image opened",
+										passed: true,
+									},
+								);
+							return {};
+						}
 						const scoped = requests.get(hook.tool_use_id);
 						requests.delete(hook.tool_use_id);
 						const fact =
@@ -388,6 +414,17 @@ function createEngineHooks(
 				hooks: [
 					async (hook) => {
 						if (hook.hook_event_name !== "PostToolUseFailure") return {};
+						if (input.image) {
+							if (hook.tool_name === "Read")
+								evidence(
+									JSON.stringify({
+										tool: "Read",
+										input: { file_path: "attachment" },
+										failed: true,
+									}),
+								);
+							return {};
+						}
 						const scoped = requests.get(hook.tool_use_id);
 						requests.delete(hook.tool_use_id);
 						if (scoped)
@@ -423,6 +460,11 @@ function createCanUseTool(
 				? input.deadline
 				: Math.min(input.deadline, Date.now() + 15 * 60_000);
 		if (tool === "AskUserQuestion") {
+			if (input.image)
+				return {
+					behavior: "deny",
+					message: "Report whether the selected image could be opened.",
+				};
 			const data = askUserQuestionInput.safeParse(raw);
 			if (
 				!data.success ||

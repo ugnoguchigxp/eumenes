@@ -17,13 +17,14 @@ import {
 	migrations,
 	type Runner,
 } from "../../domains/claude-code";
-import type { Observation } from "../../domains/claude-code/contracts";
+import type { Observation, Start } from "../../domains/claude-code/contracts";
+import type { ExecutionReference } from "../../domains/tool-runtime";
 
 import { bundleHostOf } from "../toolchain/toolchain-adapters";
 import { createAdapterRegistry } from "../../domains/tool-runtime";
 import { createClaudeCodeTaskAdapter } from "./claude-code-task-adapter";
 
-async function fixture() {
+async function fixture(imageProof?: boolean) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-claude-task-"));
 	const store = openStore(join(dir, "db"), [
 		...capabilityMigrations,
@@ -32,8 +33,10 @@ async function fixture() {
 	]);
 	let service: ReturnType<typeof createClaudeCode>;
 	const adapter = createClaudeCodeTaskAdapter(() => service);
+	const imageAdapter = createClaudeCodeTaskAdapter(() => service, "image");
 	const capabilities = createCapabilities(store, new Set(["claude-code"]), {
-		bundleHost: () => bundleHostOf(createAdapterRegistry([adapter])),
+		bundleHost: () =>
+			bundleHostOf(createAdapterRegistry([adapter, imageAdapter])),
 	});
 	await capabilities.seed();
 	const queue = createQueue(store, { pollMs: 5 });
@@ -43,11 +46,51 @@ async function fixture() {
 	let starts = 0;
 	let held = "";
 	const questionId = crypto.randomUUID();
+	const image = {
+		path: join(dir, "selected.png"),
+		format: "png" as const,
+		digest: "a".repeat(64),
+	};
+	const reference: ExecutionReference = {
+		ref: "eumenes://scratch/selected",
+		owner: "scratch",
+		id: "selected",
+		revision: "version",
+		digest: "reference",
+		label: "selected.png",
+		kind: "resource",
+		preview: "selected.png",
+	};
+	const started: Start[] = [];
 	const notices: string[] = [];
 	const runner: Runner = {
 		ready: () => true,
-		async start({ id, deadline }) {
+		async start(spec) {
+			const { id, deadline } = spec;
+			started.push(spec);
 			starts++;
+			if (imageProof !== undefined) {
+				observed = {
+					executionId: id,
+					seq: 1,
+					state: "finished",
+					managedExecutionStopped: true,
+					summary: "紫の三角形が見えました。",
+					structuredEvidence: imageProof
+						? [
+								{
+									ref: `${id}:1`,
+									kind: "read",
+									executionId: id,
+									targetRevision: image.digest,
+									text: "selected image opened",
+									passed: true,
+								},
+							]
+						: [],
+				};
+				return observed;
+			}
 			observed = {
 				executionId: id,
 				seq: 1,
@@ -118,6 +161,10 @@ async function fixture() {
 	} as unknown as InferencePort;
 	service = createClaudeCode({ store, queue, capabilities, inference, runner });
 	service.configure({
+		imageInTransaction: (_db, conversationId, ref) =>
+			conversationId === "conversation" && ref.id === reference.id
+				? image
+				: undefined,
 		validSourceInTransaction: () => true,
 		validReferenceInTransaction: () => true,
 		controlSourceInTransaction: (_db, _conversation, messageId) => ({
@@ -141,21 +188,38 @@ async function fixture() {
 		},
 	});
 	queue.start();
-	const work = await store.write((db) =>
-		adapter.task!.startInTransaction(db, {
-			source: {
-				runId: "run",
-				messageId: "message",
-				conversationId: "conversation",
+	const start = (references: ExecutionReference[]) =>
+		store.write((db) =>
+			(imageProof === undefined
+				? adapter
+				: imageAdapter
+			).task!.startInTransaction(db, {
+				source: {
+					runId: "run",
+					messageId: "message",
+					conversationId: "conversation",
+					request: "Work",
+					digest: "digest",
+				},
 				request: "Work",
-				digest: "digest",
-			},
-			request: "Work",
-			references: [],
-			toolchainRevisionId: "toolchain:claude-code.request@7",
-			bindingRevisionId: "binding:claude-code.managed@1",
-		}),
-	);
+				references,
+				toolchainRevisionId:
+					imageProof === undefined
+						? "toolchain:claude-code.request@7"
+						: "toolchain:claude-code.image-read@1",
+				bindingRevisionId:
+					imageProof === undefined
+						? "binding:claude-code.managed@1"
+						: "binding:claude-code.image-read@1",
+			}),
+		);
+	if (imageProof !== undefined) {
+		await expect(start([])).rejects.toThrow("claude_image_reference_invalid");
+		await expect(
+			start([reference, { ...reference, id: "other" }]),
+		).rejects.toThrow("claude_image_reference_invalid");
+	}
+	const work = await start(imageProof === undefined ? [] : [reference]);
 	const view = () =>
 		store.readSnapshot((db) => service.task.viewInTransaction(db, work.id)!);
 	const waitFor = async (matches: () => boolean) => {
@@ -172,6 +236,7 @@ async function fixture() {
 		view,
 		waitFor,
 		notices,
+		started,
 		stats: () => ({ starts, replies, held }),
 		confirmStop: () => {
 			stoppable = true;
@@ -230,3 +295,23 @@ test("a registered Claude task asks, resumes the same execution, and waits for c
 		await f.close();
 	}
 });
+
+test.each([true, false])(
+	"managed image read sends one read-only file and requires proof of opening it (%s)",
+	async (proof) => {
+		const f = await fixture(proof);
+		try {
+			await f.waitFor(() => f.notices.includes(proof ? "completed" : "failed"));
+			expect(f.started).toHaveLength(1);
+			expect(f.started[0]).toMatchObject({
+				readOnly: true,
+				image: { format: "png", digest: "a".repeat(64) },
+			});
+			expect(f.view().result?.summary).toContain(
+				proof ? "紫の三角形" : "読み取れません",
+			);
+		} finally {
+			await f.close();
+		}
+	},
+);

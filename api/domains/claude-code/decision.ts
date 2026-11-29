@@ -81,9 +81,12 @@ export async function decide(
 					"\nA Claude Code execution is active. Return wait with a brief, evidence-based progress summary."
 				: work.decisionMode === "question"
 					? questionRules
-					: work.works
-						? rules + "\n" + worksRules
-						: rules,
+					: work.image
+						? rules +
+							"\nThe host has verified the one selected image and will supply its read-only file to Claude Code on invoke. Invoke with the user's observation request. Use the actual Read result to report the answer; report failure if reading fails."
+						: work.works
+							? rules + "\n" + worksRules
+							: rules,
 		tools: work.decisionMode === "work" ? tools : [],
 		outputSchema: schema,
 	});

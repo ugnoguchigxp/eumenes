@@ -15,6 +15,7 @@ import type { Database } from "bun:sqlite";
 import type { GoalTaskView } from "./goal-task";
 
 export const adapterRef = "adapter:claude-code-task@1";
+export const imageAdapterRef = "adapter:claude-code-image-task@1";
 export const worksAdapterRef = "adapter:prototype-task@1";
 export type WorksTarget = {
 	id: string;
@@ -150,6 +151,7 @@ export interface Runner {
 		supervised?: Start["supervised"],
 	): Promise<Observation | null>;
 	supportsSupervised?(): boolean;
+	supportsImageRead?(): boolean;
 	present?(id: string, questionId: string, expiresAt: number): Promise<void>;
 	recover?(
 		id: string,
@@ -221,6 +223,7 @@ export type SupervisedView = {
 };
 
 export type Work = {
+	image?: NonNullable<Start["image"]>;
 	works?: WorksTarget;
 	worksChoice?: {
 		candidates: readonly WorksChoice[];
@@ -307,6 +310,11 @@ export type Host = Pick<
 	ToolchainExecutionPort,
 	"controlSourceInTransaction" | "validReferenceInTransaction"
 > & {
+	imageInTransaction?(
+		db: Database,
+		conversationId: string,
+		reference: Work["references"][number],
+	): Work["image"] | undefined;
 	validSourceInTransaction(db: Database, source: ExecutionSource): boolean;
 	deliverInTransaction(db: Database, view: ExecutionView, id: string): boolean;
 	revokeInTransaction(db: Database, eventId: string): void;

@@ -59,6 +59,13 @@ export const claudeStart = z.strictObject({
 	deadline: z.number().int().positive(),
 	maxTurns: z.number().int().min(1).max(30),
 	readOnly: z.boolean(),
+	image: z
+		.strictObject({
+			path,
+			digest: z.string().regex(/^[a-f0-9]{64}$/),
+			format: z.enum(["png", "jpg", "webp"]),
+		})
+		.optional(),
 	supervised: claudeDelegatedRun.optional(),
 });
 export const claudeQuestion = z.strictObject({

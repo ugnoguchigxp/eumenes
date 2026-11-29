@@ -21,6 +21,7 @@ import {
 	optionalJson,
 	privateDirectory,
 } from "./storage";
+import { observedEvidence, stopped } from "./claude-observation";
 import { idleRetirement } from "./claude-idle";
 import { hostBoot } from "./claude-host-boot";
 import { readNarration, recordNarration } from "./claude-narration";
@@ -59,31 +60,6 @@ type Engine = typeof runClaudeExecution;
 const readTools = new Set(["Read", "Glob", "Grep"]);
 const workTools = new Set([...readTools, "Write", "Edit", "Bash"]);
 const verifyTools = new Set([...readTools, "Bash"]);
-
-// Keep the latest edit and each approved check even when many reads follow.
-// The final observation is authoritative, including checks the backend missed between polls.
-function observedEvidence(previous: ClaudeEvidence[], next: ClaudeEvidence) {
-	const events = [...previous, next];
-	const latestChecks = new Map<string, ClaudeEvidence>();
-	let latestEdit: ClaudeEvidence | undefined;
-	for (const event of events) {
-		if (event.kind === "edit") latestEdit = event;
-		if (event.kind === "check" && event.check)
-			latestChecks.set(canonical(event.check), event);
-	}
-	const retained = new Set(latestChecks.values());
-	if (latestEdit) retained.add(latestEdit);
-	// The full event files remain available. Bound duplicate command arguments in the
-	// observation so the receipt, including its original authorization, can be reopened.
-	let recentBytes = 0;
-	for (const event of events.slice(-24).reverse()) {
-		if (retained.has(event)) continue;
-		recentBytes += Buffer.byteLength(JSON.stringify(event));
-		if (recentBytes > 256 * 1024) break;
-		retained.add(event);
-	}
-	return events.filter((event) => retained.has(event));
-}
 
 function effectiveInput(
 	input: ReturnType<Prepare>,
@@ -244,6 +220,7 @@ export class ClaudeService {
 						!this.retirement.closing() && !this.closing && !this.unknown.size,
 					workspace: this.workspace,
 					supervised: true,
+					imageRead: true,
 					instance: this.instance,
 					retiring: this.retirement.closing(),
 				};
@@ -364,6 +341,12 @@ export class ClaudeService {
 				prior?.inputDigest,
 			);
 		} catch (error) {
+			if (spec.image)
+				return {
+					...stopped(spec.id),
+					state: "failed",
+					summary: "指定画像を開く準備ができませんでした。",
+				};
 			if (
 				delegation &&
 				error instanceof Error &&
@@ -412,6 +395,7 @@ export class ClaudeService {
 		active.done = this.run(saved, input, active).finally(() => {
 			active.controller.abort();
 			this.active.delete(spec.id);
+			input.image?.cleanup();
 			const cleanup = input.supervisedTools?.cleanup;
 			if (cleanup) {
 				if (saved.observation.managedExecutionStopped) cleanup();
@@ -442,6 +426,7 @@ export class ClaudeService {
 						return allowed && (await this.requestToolApproval(active, tool));
 					},
 					onSession: (sessionId) => {
+						if (input.image) return;
 						saved.sessionId = sessionId;
 						this.update(saved, { canResume: true });
 					},
@@ -784,17 +769,4 @@ export class ClaudeService {
 		for (const task of active) task.controller.abort();
 		return this.closing;
 	}
-}
-
-function stopped(
-	id: string,
-	supervised?: ClaudeStart["supervised"],
-): ClaudeObservation {
-	return {
-		executionId: id,
-		seq: 0,
-		state: "stopped",
-		managedExecutionStopped: true,
-		...(supervised ? { supervised } : {}),
-	};
 }
