@@ -18,7 +18,9 @@ export function createVoiceIntake({
 	clock: () => string;
 	dispatch: (turn: VoiceTurn, wav: Uint8Array) => void;
 }) {
-	return async function accept(
+	const sessionActive = (id: string, generation: number) =>
+		sessions.get(id) === generation;
+	async function accept(
 		sessionId: string,
 		generation: number,
 		sequence: number,
@@ -26,7 +28,7 @@ export function createVoiceIntake({
 		wav: Uint8Array,
 	): Promise<VoiceTurn> {
 		touchSession(sessionId);
-		if (sessions.get(sessionId) !== generation)
+		if (!sessionActive(sessionId, generation))
 			throw new Error("voice_session_inactive");
 		if (!Number.isSafeInteger(sequence) || sequence <= 0)
 			throw new Error("voice_sequence_invalid");
@@ -38,7 +40,7 @@ export function createVoiceIntake({
 		)
 			throw new Error("invalid_wav");
 		const { turn, fresh } = await store.write((db) => {
-			if (sessions.get(sessionId) !== generation)
+			if (!sessionActive(sessionId, generation))
 				throw new Error("voice_session_inactive");
 			const existing = get(db, utteranceId);
 			if (existing) {
@@ -79,5 +81,6 @@ export function createVoiceIntake({
 		});
 		if (fresh) dispatch(turn, wav);
 		return turn;
-	};
+	}
+	return { accept, sessionActive };
 }

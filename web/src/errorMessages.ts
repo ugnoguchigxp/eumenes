@@ -92,7 +92,7 @@ const messages: Record<string, string> = {
 	session_ended: "制作は終了しています。",
 	session_expired: "制作の期限が切れたため、未保存の案は破棄されました。",
 	voice_session_inactive:
-		"音声セッションが終了しています。もう一度開始してください。",
+		"音声セッションが終了し、発話を送信できませんでした。「音声を開始」を押して、もう一度話してください。",
 	voice_sequence_out_of_order:
 		"音声の順序が合わなくなりました。もう一度話してください。",
 	voice_sequence_invalid:

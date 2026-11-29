@@ -1,6 +1,7 @@
 import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { ApiError } from "../../../../../client/transport";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import type { VoiceIssue } from "./index";
 import { queryRoots } from "../../../queryKeys";
@@ -25,6 +26,7 @@ export function createSegmentUploader(deps: {
 	submitted: (id: string) => void;
 	setTurnId: Setter<string | null>;
 	setError: Setter<VoiceIssue | null>;
+	closeInactiveSession: () => Promise<void>;
 	suspendInput: () => void;
 	cancelPlayback: () => void;
 	live: () => boolean;
@@ -44,6 +46,7 @@ export function createSegmentUploader(deps: {
 		submitted,
 		setTurnId,
 		setError,
+		closeInactiveSession,
 		suspendInput,
 		cancelPlayback,
 		live,
@@ -102,12 +105,16 @@ export function createSegmentUploader(deps: {
 				);
 				setTurnId(id);
 			})
-			.catch((e) => {
+			.catch(async (e) => {
 				if (!live()) return;
 				setError({
 					cause: e,
 					turn: { utteranceId: id, sessionId: active.id, runId: null },
 				});
+				if (e instanceof ApiError && e.message === "voice_session_inactive") {
+					await closeInactiveSession();
+					return;
+				}
 				// The failed upload also drops any unsent segments behind it.
 				candidate.current = null;
 				machine.dispatch({

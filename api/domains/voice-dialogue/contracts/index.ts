@@ -7,6 +7,7 @@ export const voiceStartSchema = z.object({
 	sessionId: z.uuid(),
 	generation: z.number().int().positive(),
 });
+export const voiceSessionStatusSchema = z.object({ active: z.boolean() });
 export const sampleInputSchema = z
 	.object({
 		voice: z.string().trim().max(200).optional(),

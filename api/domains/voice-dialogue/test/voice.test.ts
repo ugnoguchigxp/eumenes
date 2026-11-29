@@ -387,11 +387,21 @@ test("a fully played turn frees its slot without failing any turn", async () => 
 test("a session idle for over 30 minutes is dropped on the next session start", async () => {
 	const h = await evictionHarness();
 	try {
+		const app = new Hono();
+		registerVoiceDialogue(app, h.voice);
 		const s = crypto.randomUUID(),
 			t = crypto.randomUUID();
+		const status = (generation: string) =>
+			app.request(`/api/voice/sessions/${s}?generation=${generation}`);
 		h.voice.start(s, 1);
+		expect(await (await status("2")).json()).toEqual({ active: false });
+		expect((await status("0")).status).toBe(400);
 		h.advance(31 * 60_000);
+		const current = await status("1");
+		expect(current.headers.get("Cache-Control")).toBe("no-store");
+		expect(await current.json()).toEqual({ active: true });
 		h.voice.start(t, 1);
+		expect(await (await status("1")).json()).toEqual({ active: false });
 		await expect(
 			h.voice.accept(s, 1, 1, crypto.randomUUID(), wav),
 		).rejects.toThrow("voice_session_inactive");

@@ -1,6 +1,7 @@
 import { watchVoiceInput } from "./voice-input";
 import {
 	replaySentencesSchema,
+	voiceSessionStatusSchema,
 	voiceTurnSchema,
 	type InputTiming,
 	type ChunkGap,
@@ -62,6 +63,21 @@ export function voiceDialogueClient(transport: Transport) {
 				"/api/voice/sessions/stop",
 				json({ sessionId, generation }),
 			),
+		voiceSessionActive: async (
+			sessionId: string,
+			generation: number,
+			signal: AbortSignal,
+		) =>
+			(
+				await callJson(
+					transport,
+					voiceSessionStatusSchema,
+					withQuery(`/api/voice/sessions/${encodeURIComponent(sessionId)}`, {
+						generation,
+					}),
+					{ signal },
+				)
+			).active,
 		voiceSend: async (
 			sessionId: string,
 			generation: number,

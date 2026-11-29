@@ -22,6 +22,10 @@ import {
 	type RecognitionCandidate,
 } from "./input-session";
 import { createSegmentUploader } from "./segment-upload";
+import {
+	useVoiceSessionConnection,
+	type VoiceConnectionClient,
+} from "./session-connection";
 import { useTranscription } from "./transcription";
 import { useVoiceTurn } from "./turn";
 
@@ -56,6 +60,21 @@ function formatVoiceError(
 	return "summary" in failure && failure.summary
 		? failure.summary
 		: describeError(failure.cause);
+}
+
+function deriveVoiceFailure(
+	issue: VoiceIssue | null,
+	queryFailed: boolean,
+	error: unknown,
+	turn: VoiceTurn | undefined,
+) {
+	if (issue) return "cause" in issue ? issue : null;
+	if (!queryFailed) return null;
+	return {
+		cause: error,
+		turn,
+		summary: "音声処理の結果を取得できません。接続を再確認してください。",
+	};
 }
 
 function useStableVoiceActions(deps: {
@@ -157,7 +176,7 @@ function useStableVoiceActions(deps: {
 
 /** `noticeQuiet` holds a reply chunk while a notice sounds on the screen (spec tts-single-lane §4.4). */
 export function useVoiceDialogue(
-	client: VoiceDialogueClient,
+	client: VoiceConnectionClient,
 	store: AudioStore,
 	createAudio: CreateAudio = createAudioController,
 	settings?: Settings["voice"],
@@ -202,6 +221,7 @@ export function useVoiceDialogue(
 	const [turnId, setTurnId] = useState<string | null>(null);
 	const [issue, setError] = useState<VoiceIssue | null>(null);
 	const [active, setActive] = useState(false);
+	const connection = useVoiceSessionConnection(client, machine, suspendInput);
 	const onInputDisconnect = useCallback(() => {
 		inputSession.hold("disconnected");
 		setInputVersion((v) => v + 1);
@@ -276,10 +296,8 @@ export function useVoiceDialogue(
 			await pendingCleanup;
 			if (machine.get().session?.token !== token) return;
 		}
-		if (machine.get().phase === "active" && machine.get().session?.failed) {
-			await stop();
-			return start();
-		}
+		const ready = connection.prepareStart(stop);
+		if (ready !== true && !(await ready)) return;
 		if (machine.get().phase !== "idle") {
 			if ((machine.get().session?.pending ?? 0) >= 2) return;
 			if (
@@ -366,9 +384,10 @@ export function useVoiceDialogue(
 					submitted,
 					setTurnId,
 					setError,
+					closeInactiveSession: () => stop(false),
 					suspendInput,
 					cancelPlayback,
-					live,
+					live: () => live() && !machine.get().session?.inactive,
 					inputLive,
 					sessionToken,
 				}),
@@ -421,7 +440,8 @@ export function useVoiceDialogue(
 			}
 		}
 	}
-	async function stop() {
+	async function stop(notifyServer = true) {
+		connection.clear();
 		inputEnabled.current = false;
 		replacement.current = null;
 		setActive(false);
@@ -439,7 +459,7 @@ export function useVoiceDialogue(
 		setTurnId(null);
 		store.setState({ phase: "idle", inputPhase: "idle", level: 0 });
 		await audio?.stop();
-		if (active)
+		if (active && notifyServer)
 			await client.voiceStop(active.id, active.generation).catch((e) => {
 				if (machine.get().phase === "idle") setError({ cause: e });
 			});
@@ -453,13 +473,15 @@ export function useVoiceDialogue(
 		setActive(false);
 		candidate.current = null;
 	}
-	// Used only after a final segment or failure. Keep the accepted reply alive,
-	// including for injected controllers that do not expose a microphone pause.
+	// Pause capture while leaving the accepted reply and its playback state in place.
 	function suspendInput() {
+		if (!inputEnabled.current) return;
 		inputEnabled.current = false;
 		setActive(false);
 		controller.current?.pauseInput?.();
 		candidate.current = null;
+		if (inputSession.isCapturing())
+			setRecognitionId(inputSession.discardCapture());
 	}
 	useEffect(() => {
 		// Muting takes effect now: drop what is playing and release the turn.
@@ -493,20 +515,12 @@ export function useVoiceDialogue(
 		!!recognitionId &&
 		(!currentInput || currentInput.status === "recognizing");
 	const failure = useMemo(
-		() =>
-			issue && "cause" in issue
-				? issue
-				: !issue && turn.isError
-					? {
-							cause: turn.error,
-							turn: turn.data,
-							summary:
-								"音声処理の結果を取得できません。接続を再確認してください。",
-						}
-					: null,
+		() => deriveVoiceFailure(issue, turn.isError, turn.error, turn.data),
 		[issue, turn.isError, turn.error, turn.data],
 	);
-	const notice = issue && "notice" in issue ? issue.notice : null;
+	const notice =
+		connection.notice ?? (issue && "notice" in issue ? issue.notice : null);
+	const checkingSession = connection.status === "checking";
 	const actions = useStableVoiceActions({
 		client,
 		machine,
@@ -546,6 +560,7 @@ export function useVoiceDialogue(
 			transcription,
 			failure,
 			notice,
+			checkingSession,
 			error: formatVoiceError(notice, failure),
 			active,
 			avatarCue,
@@ -561,6 +576,7 @@ export function useVoiceDialogue(
 			transcription,
 			failure,
 			notice,
+			checkingSession,
 			active,
 			avatarCue,
 		],

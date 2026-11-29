@@ -39,7 +39,8 @@ export function commitIdleInput(
 			inputs.shown(value.utteranceId),
 		)
 		.then((accepted) => {
-			if (isCurrent(machine.get(), session.token))
+			const state = machine.get();
+			if (isCurrent(state, session.token) && !state.session?.inactive)
 				cache.setQueryData(
 					[queryRoots.voiceDialogue, client.identity, value.utteranceId],
 					accepted,
@@ -48,7 +49,8 @@ export function commitIdleInput(
 		.catch((e) => {
 			// A segment that arrived meanwhile continues this input; it is sent with that one.
 			if (e instanceof Error && e.message === "voice_input_stale") return;
-			if (isCurrent(machine.get(), session.token))
+			const state = machine.get();
+			if (isCurrent(state, session.token) && !state.session?.inactive)
 				setError({ cause: e, turn: value });
 		});
 }
