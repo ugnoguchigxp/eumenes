@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import pino, { type DestinationStream, type LevelWithSilent } from "pino";
+import type { BuildRevision } from "./build-revision";
 import { jstIso } from "./jst-time";
 
 // Only operational metadata crosses this boundary. Never pass request bodies,
@@ -436,11 +437,18 @@ export function rotatingLogFile(
 export function createLogWriter(
 	destination: DestinationStream,
 	level: LevelWithSilent = "info",
+	build?: BuildRevision,
 ) {
 	return pino(
 		{
 			level,
-			base: { service: "eumenes", pid: process.pid, bootId, schemaVersion: 1 },
+			base: {
+				service: "eumenes",
+				pid: process.pid,
+				bootId,
+				schemaVersion: 1,
+				...build,
+			},
 			// JST with offset: records written before this format are UTC (`Z`); readers compare by instant.
 			timestamp: () => `,"time":"${jstIso(Date.now())}"`,
 			formatters: { level: (label) => ({ level: label }) },
@@ -464,6 +472,7 @@ export function configureLogging(options: {
 	file?: string;
 	level?: string;
 	destination?: DestinationStream;
+	build?: BuildRevision;
 }) {
 	const levels = ["trace", "debug", "info", "warn", "error", "fatal", "silent"];
 	const level = levels.includes(options.level ?? "")
@@ -480,6 +489,7 @@ export function configureLogging(options: {
 			},
 		},
 		level,
+		options.build,
 	);
 }
 

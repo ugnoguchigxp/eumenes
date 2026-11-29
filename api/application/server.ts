@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { checkoutBuildRevision } from "../infrastructure/build-revision";
 import { configureLogging, getLogger } from "../infrastructure/logger";
 import { resolveApiToken } from "../infrastructure/auth-config";
 import { loadProcessConfig } from "../infrastructure/config";
@@ -25,7 +27,11 @@ const log = getLogger("server");
 // flock and the files.
 async function main() {
 	const config = loadProcessConfig();
-	configureLogging({ file: config.logFile, level: config.logLevel });
+	configureLogging({
+		file: config.logFile,
+		level: config.logLevel,
+		build: checkoutBuildRevision(resolve(import.meta.dir, "../..")),
+	});
 	// Resolved lazily: the guard is armed before the terminator exists.
 	let terminate: (cause: string) => void = () => process.exit(1);
 	const guard = createProcessGuard({

@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { isBuildCommit } from "../../../infrastructure/build-revision";
 import { jstDisplay } from "../../../infrastructure/jst-time";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
@@ -462,7 +463,28 @@ type ErrorReportInput = {
 	logMissing?: boolean;
 };
 
-/** The fixed-format diagnostic text of a failed run; see spec/.todo/run-error-report-design-2026-10-17.md. */
+function failureMetadata(input: ErrorReportInput, built: Built) {
+	let record = built.first;
+	if (input.kind === "observed_failure") {
+		const requestId = input.observed?.[0]?.requestId;
+		record = requestId
+			? input.entries.find(
+					(entry) =>
+						entry.httpRequestId === requestId || entry.requestId === requestId,
+				)
+			: undefined;
+	}
+	const boot = record ? field(record, "bootId") : built.bootId;
+	const commit = record?.buildCommit;
+	const modified =
+		record?.buildModified === true ? "（作業ツリーに差分あり）" : "";
+	const build = isBuildCommit(commit)
+		? `  build: ${commit.slice(0, 12)}${modified}`
+		: "";
+	return `${build}${boot ? `  boot: ${boot}` : ""}`;
+}
+
+/** The fixed-format diagnostic text of a failed run; see spec/.archived/run-error-report-design-2026-10-17.md. */
 function formatErrorReport(input: ErrorReportInput): string {
 	const { run, kind, tasks, entries, observed = [] } = input;
 	const root = rootOf(tasks);
@@ -512,7 +534,7 @@ function formatErrorReport(input: ErrorReportInput): string {
 		"原因の推定と、確認すべきコード・ログを示してください。",
 		"",
 		"## 概要",
-		`- 発生: ${jstDisplay(ended)} JST${built.bootId ? `  boot: ${built.bootId}` : ""}`,
+		`- 発生: ${jstDisplay(ended)} JST${failureMetadata(input, built)}`,
 		`- 結果: ${result}`,
 		`- 失敗した段階: ${stage}`,
 		...(taskLines.length ? [`- タスク: ${taskLines.join(" ; ")}`] : []),
@@ -658,6 +680,10 @@ export function createErrorReport(deps: {
 			deps.logFile(),
 			run,
 			tasks,
+			undefined,
+			kind === "observed_failure" && observed[0]?.requestId
+				? [observed[0].requestId]
+				: [],
 		);
 		return {
 			ok: true,
@@ -679,13 +705,14 @@ export async function readRunLogs(
 	run: Run,
 	tasks: readonly TaskDto[],
 	signal?: AbortSignal,
+	observedRequestIds: readonly string[] = [],
 ) {
 	let entries: LogEntry[] = [];
 	if (file) {
 		try {
 			// The IDs the run's own records name lead to the rest: its jobs, tasks, tool calls and Web runs.
 			const own = await readLogEntries(file, [run.id], signal);
-			const related = new Set<string>([run.id, run.requestId]);
+			const related = new Set([run.id, run.requestId, ...observedRequestIds]);
 			if (run.jobId) related.add(run.jobId);
 			for (const task of tasks) related.add(task.id);
 			for (const entry of own)
