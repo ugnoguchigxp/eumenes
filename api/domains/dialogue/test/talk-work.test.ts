@@ -6,6 +6,7 @@ import { byId } from "../repository";
 import { delegate as delegateTool } from "../service/executor-delegation";
 import type { ExecutorContext } from "../service/executor-context";
 import { testConversationAgent } from "./conversation-agent.fixture";
+import { fakeResources } from "./resource.fixture";
 import {
 	IMAGE,
 	INSTANT,
@@ -151,6 +152,58 @@ test("a change of what exists is no longer confirmed: the request is the agent's
 	expect(assigned.map((a) => a.request)).toEqual([
 		"壁紙を夕暮れの猫に差し替える",
 	]);
+});
+
+test("native delegation passes just the selected resource from a conversation with two attachments", async () => {
+	const { agency, assigned } = agencyOf();
+	const resources = fakeResources();
+	const reader = {
+		...IMAGE,
+		taskInputs: { type: "object", additionalProperties: false },
+	};
+	h = await setup({
+		conversationAgent: handing,
+		cards: [reader],
+		agency,
+		resources: resources.access,
+	});
+	const first = resources.make("scratch", "image-one", "first.png");
+	const second = resources.make("scratch", "image-two", "second.png");
+	await h.store.write((db) => {
+		for (const [uri, label] of [
+			[first, "first.png"],
+			[second, "second.png"],
+		] as const)
+			h!.dialogue.resourceLedger!.enterInTransaction(db, {
+				conversationId: "main",
+				uri,
+				kind: "scratch",
+				label,
+				source: "found",
+			});
+	});
+	h.state.steps.push(
+		find("画像を読む担当"),
+		{
+			calls: [
+				{
+					name: "delegate",
+					args: {
+						toolchain: reader.id,
+						request: "2枚目の内容を読み取る",
+						refs: ["a2"],
+					},
+				},
+			],
+		},
+		{ text: "読み取りを依頼しました。" },
+	);
+	await h.say("a2だけを担当に渡して読んでください");
+	expect(toolResults(h.state.calls.at(-1)!).at(-1)).toMatchObject({
+		delegated: true,
+	});
+	expect(assigned).toHaveLength(1);
+	expect(assigned[0]!.references.map(({ ref }) => ref)).toEqual([second]);
 });
 
 /**
