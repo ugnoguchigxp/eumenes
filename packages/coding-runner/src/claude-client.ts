@@ -18,6 +18,7 @@ export function claudeRunnerClient(
 ) {
 	let available = false;
 	let supervised = false;
+	let imageRead = false;
 	let matchedWorkspace: boolean | null = null;
 	function call(body: ClaudeRequest): Promise<unknown> {
 		if (body.operation !== "health" && matchedWorkspace === false)
@@ -69,6 +70,7 @@ export function claudeRunnerClient(
 				ready?: boolean;
 				workspace?: string;
 				supervised?: boolean;
+				imageRead?: boolean;
 				instance?: string;
 				retiring?: boolean;
 			} | null;
@@ -78,16 +80,19 @@ export function claudeRunnerClient(
 			matchedWorkspace = matches;
 			available = matches && health?.ready === true;
 			supervised = matches && health?.supervised === true;
+			imageRead = matches && health?.imageRead === true;
 			return matches ? health : null;
 		} catch {
 			available = false;
 			supervised = false;
+			imageRead = false;
 			return null;
 		}
 	}
 	return {
 		ready: () => available,
 		supportsSupervised: () => supervised,
+		supportsImageRead: () => imageRead,
 		health,
 		probe: async () => (await health())?.ready === true,
 		async retireIdle() {

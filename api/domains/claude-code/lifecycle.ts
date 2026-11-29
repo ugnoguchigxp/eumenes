@@ -403,6 +403,24 @@ export function acceptObservation(
 		if (observation?.canResume) work.previousId = work.executionId;
 		work.executionId = null;
 		work.stop = "confirmed";
+		if (work.image) {
+			const opened = observation.structuredEvidence?.find(
+				(evidence) =>
+					evidence.executionId === observation.executionId &&
+					evidence.kind === "read" &&
+					evidence.passed &&
+					evidence.targetRevision === work.image?.digest,
+			);
+			const summary = observation.summary?.trim();
+			if (observation.state === "finished" && opened && summary)
+				finish(db, host, work, "completed", summary.slice(0, 320), {
+					fulfilled: [],
+					missing: [],
+					refs: [opened.ref],
+				});
+			else finish(db, host, work, "failed", "指定画像を読み取れませんでした。");
+			return true;
+		}
 		work.status = "deciding";
 		work.summary =
 			observation.resultSubtype === "error_max_turns"
@@ -554,6 +572,7 @@ export function applyDecision(
 					deadline: work.deadline,
 					maxTurns,
 					readOnly: work.mode === "analysis",
+					...(work.image ? { image: work.image } : {}),
 					...(work.supervision?.lease
 						? {
 								readOnly: work.supervision.authorization.mode === "read",
@@ -640,6 +659,10 @@ export function applyDecision(
 			releaseGoalQuestionSlot(db, host, work);
 			return;
 		case "finish": {
+			if (work.image) {
+				finish(db, host, work, "failed", "指定画像を読み取れませんでした。");
+				return;
+			}
 			const known = new Set(
 				work.supervision
 					? (work.supervision.evidence ?? []).map(({ ref }) => ref)
@@ -759,6 +782,15 @@ export function authorityCurrent(
 			host.validSourceInTransaction(db, work.source);
 	return (
 		valid &&
+		(!work.image ||
+			(typeof work.source.conversationId === "string" &&
+				codingCanonicalJSON(
+					host.imageInTransaction?.(
+						db,
+						work.source.conversationId,
+						work.references[0]!,
+					) ?? null,
+				) === codingCanonicalJSON(work.image))) &&
 		work.references.every(
 			(reference) =>
 				typeof work.source.conversationId === "string" &&

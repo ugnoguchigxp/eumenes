@@ -9,6 +9,7 @@ import {
 } from "../tool-runtime";
 import {
 	adapterRef,
+	imageAdapterRef,
 	worksAdapterRef,
 	WorksSelectionRequired,
 	type WorksChoice,
@@ -37,6 +38,49 @@ const worksArguments = z.strictObject({
 		),
 });
 
+type StartInput = Omit<
+	Parameters<TaskLifecyclePort["startInTransaction"]>[1],
+	"source"
+> & { source: Work["source"] };
+
+function taskBinding(
+	capabilities: Capabilities,
+	db: Database,
+	input: StartInput,
+	works: boolean,
+) {
+	const revision = input.toolchainRevisionId;
+	const set = revision && capabilities.toolchainSetInTransaction(db, revision);
+	const binding = set && set.binding?.document;
+	const readsImage = binding && binding.adapterRef === imageAdapterRef;
+	if (
+		!set ||
+		!set.binding ||
+		!binding ||
+		binding.execution !== "task" ||
+		(works
+			? binding.adapterRef !== worksAdapterRef
+			: binding.adapterRef !== adapterRef && !readsImage) ||
+		set.binding?.revisionId !== input.bindingRevisionId
+	)
+		throw new Error("claude_binding_invalid");
+	return { set, binding, bindingRevision: set.binding.revisionId, readsImage };
+}
+
+function selectedImage(db: Database, input: StartInput, host: Host) {
+	const image =
+		input.references.length === 1 &&
+		typeof input.source.conversationId === "string"
+			? host.imageInTransaction?.(
+					db,
+					input.source.conversationId,
+					input.references[0]!,
+				)
+			: undefined;
+	if (!image) throw new Error("claude_image_reference_invalid");
+	return image;
+}
+
 export function createTaskPort({
 	capabilities,
 	getHost,
@@ -61,10 +105,7 @@ export function createTaskPort({
 }) {
 	function start(
 		db: Database,
-		input: Omit<
-			Parameters<TaskLifecyclePort["startInTransaction"]>[1],
-			"source"
-		> & { source: Work["source"] },
+		input: StartInput,
 		host: Host,
 		authorization?: NonNullable<Work["supervision"]>["authorization"],
 		goalMode?: Work["mode"],
@@ -72,19 +113,12 @@ export function createTaskPort({
 		choices?: readonly WorksChoice[],
 	) {
 		const revision = input.toolchainRevisionId;
-		const set =
-			revision && capabilities.toolchainSetInTransaction(db, revision);
-		const binding = set && set.binding?.document;
-		if (
-			!set ||
-			!set.binding ||
-			!binding ||
-			binding.execution !== "task" ||
-			binding.adapterRef !==
-				(works || choices ? worksAdapterRef : adapterRef) ||
-			set.binding?.revisionId !== input.bindingRevisionId
-		)
-			throw new Error("claude_binding_invalid");
+		const { set, binding, bindingRevision, readsImage } = taskBinding(
+			capabilities,
+			db,
+			input,
+			Boolean(works || choices),
+		);
 		const at = now();
 		const request = input.request.trim();
 		if (!request || request.length > 8_000)
@@ -97,6 +131,7 @@ export function createTaskPort({
 			)
 		)
 			throw new Error("claude_reference_invalid");
+		const image = readsImage ? selectedImage(db, input, host) : undefined;
 		const deadline = Math.min(
 			at + binding.timeLimits.runMs,
 			input.deadline ?? Infinity,
@@ -104,10 +139,11 @@ export function createTaskPort({
 		);
 		if (deadline <= at) throw new Error("claude_deadline_exceeded");
 		const work: Work = {
+			...(image ? { image } : {}),
 			...(works ? { works } : {}),
 			id: isGoalExecutionSource(input.source) ? input.source.runId : newId(),
 			source: input.source,
-			binding: set.binding.revisionId,
+			binding: bindingRevision,
 			request,
 			references: input.references,
 			profile: set.profile,
@@ -155,7 +191,9 @@ export function createTaskPort({
 			stop: undefined,
 			mode:
 				goalMode ??
-				(binding.id === "claude-code.repair-managed" ? "analysis" : "work"),
+				(image || binding.id === "claude-code.repair-managed"
+					? "analysis"
+					: "work"),
 			conversationSummary: binding.conversationSummary,
 			...(authorization && input.toolchainRevisionId
 				? {
@@ -275,6 +313,7 @@ export function createTaskPort({
 			work.request = "";
 			work.memo = "";
 			work.references = [];
+			delete work.image;
 			work.answers = [];
 			work.amendments = [];
 			work.result = null;

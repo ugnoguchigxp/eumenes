@@ -4,6 +4,27 @@
 	"pins": [],
 	"definitions": [
 		{
+			"kind": "toolchain",
+			"id": "claude-code.image-read",
+			"revision": 1,
+			"title": "Claude Codeで画像を読む",
+			"summary": "管理型Claude Codeが、会話に添付され利用者が指定した画像1枚を直接開き、読み取り結果を元の会話に返す。",
+			"aliases": ["Claude Codeの画像確認"],
+			"tags": [],
+			"useWhen": ["添付画像1枚をClaude Codeに開いて確認させたい"],
+			"avoidWhen": ["画像の生成、画像の編集、コードの変更を依頼された"],
+			"examples": [
+				"Claude Codeに添付の2枚目を開いて見えるものを教えてもらって",
+				"共有した画像a2だけをClaude Codeで読んで",
+				"指定した画像をClaude Codeに読み取り専用で確認させて"
+			],
+			"dependencies": ["package:claude-code.managed@1"],
+			"packageRevisionId": "package:claude-code.managed@1",
+			"functionName": "claude_code_read_image",
+			"redirects": [],
+			"bindingRevisionId": "binding:claude-code.image-read@1"
+		},
+		{
 			"aliases": [],
 			"tags": [],
 			"useWhen": [],
@@ -196,6 +217,29 @@
 		}
 	],
 	"bindings": [
+		{
+			"kind": "binding",
+			"id": "claude-code.image-read",
+			"revision": 1,
+			"execution": "task",
+			"adapterRef": "adapter:claude-code-image-task@1",
+			"availabilityRef": "availability:claude-code-image-task@1",
+			"tools": [],
+			"inputSchemaRef": "schema:claude-code.managed-request@1",
+			"outputSchemaRef": "schema:claude-code.managed-result@1",
+			"conversationSummary": "next_turn",
+			"timeLimits": {
+				"runMs": 1800000,
+				"turnMs": 120000,
+				"inferenceMs": 120000
+			},
+			"limits": {
+				"parentCalls": 8,
+				"childCalls": 1,
+				"searches": 1,
+				"modelCalls": 8
+			}
+		},
 		{
 			"kind": "binding",
 			"id": "claude-code.managed",

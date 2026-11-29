@@ -363,12 +363,7 @@ export async function buildServices(
 			execution: () => agencyExecution,
 		});
 	const dialogue = buildDialogueService(config, {
-		store,
-		settings,
-		changes,
-		conversation,
-		inference,
-		queue,
+		...core,
 		scheduler,
 		workflow,
 		liveBridge,
@@ -385,31 +380,18 @@ export async function buildServices(
 		knowledge,
 	});
 	workflow.attachDialogue(dialogue);
-	const composeHost =
-		core.scratch &&
-		markdownComposeHost({
-			store,
-			conversation,
-			dialogue,
-			memory,
-			inference,
-			notes: noteDocuments,
-			scratch: core.scratch,
-			onArchiveFailureInTransaction(db, source, archive) {
-				if (archive.code)
-					dialogue.recordRunFailureInTransaction(db, {
-						runId: source.runId,
-						operation: "markdown.archive",
-						code: archive.code,
-						status: archive.httpStatus,
-					});
-			},
-		});
+	const composeHost = markdownComposeHost({
+		...core,
+		dialogue,
+		memory,
+		notes: noteDocuments,
+	});
 	if (composeHost) toolchain.markdownCompose?.configure(composeHost);
 	links.attachDialogue(dialogue);
 	knowledge.attachDialogue(dialogue);
 	if (enabled && toolchains) {
 		agencyExecution = wireToolchainExecution({
+			scratch: core.scratch,
 			works: works?.execution,
 			goalWorkspaces,
 			...(registeredGoals.authority
