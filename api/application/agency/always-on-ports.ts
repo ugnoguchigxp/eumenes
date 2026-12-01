@@ -52,7 +52,11 @@ import type { AgencyHostDeps } from "./host-types";
 import { quietThought } from "./always-on-thoughts";
 import { recentScreens } from "./always-on-screens";
 import { heldMemoryRefs } from "./always-on-recall";
-import { assignmentCall, controlAssignment } from "./always-on-assignments";
+import {
+	assignmentCall,
+	controlAssignment,
+	respondWithAssignmentRetry,
+} from "./always-on-assignments";
 
 const log = getLogger("agency");
 /** The calls a reply keeps in its history: the agenda's own tools. */
@@ -482,7 +486,7 @@ async function executeAgendaReply(
 			},
 		};
 		const goalWork = goals ? deps.agendaGoals?.reply?.(c.id, goals) : undefined;
-		const reply = await runRespond({
+		const respondInput: Parameters<typeof runRespond>[0] = {
 			messages: goals
 				? goalReplyInstructions(messages, goalWork !== undefined)
 				: messages,
@@ -521,7 +525,12 @@ async function executeAgendaReply(
 			emotion: deps.settings.get().agency.emotion,
 			signal: args.signal,
 			onDelta: args.onDelta,
-		});
+		};
+		const reply = await respondWithAssignmentRetry(
+			respondInput,
+			c.agent,
+			asks ? run.runId : undefined,
+		);
 		// A reply that said something before a tool and again after says it once in the record.
 		const text = dropRepeatedSentences(reply.text);
 		if (readNotes.size && text.trim())

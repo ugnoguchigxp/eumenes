@@ -1,4 +1,4 @@
-import type { AudioOptions, AudioSession, LostReason } from "./audio-options";
+import type { AudioOptions, AudioSession } from "./audio-options";
 import { createOutputWatch } from "./output-watch";
 import { createAudioPlayback } from "./playback";
 import { traceAudioOutput } from "./playback-trace";
@@ -18,6 +18,7 @@ import {
 	DEFAULT_VOICE_SILENCE_TIMEOUT_MS,
 	SpeechDetector,
 } from "./speech-detector";
+import { voiceDetectorErrorCode } from "./voice-detector-error";
 export type AudioState = {
 	phase: "idle" | "listening" | "playing" | "error";
 	/** Capture readiness is independent of output playback. */
@@ -138,10 +139,10 @@ export function createAudioController(
 	let wasGated = false;
 	let releaseWatchers: () => void = () => {};
 	let lostReported = false;
-	const reportLost = (reason: LostReason) => {
+	const reportLost: NonNullable<AudioOptions["onLost"]> = (...loss) => {
 		if (state.disposed || lostReported) return;
 		lostReported = true;
-		options.onLost?.(reason);
+		options.onLost?.(...loss);
 	};
 	const outputWatch = createOutputWatch({
 		outputDevice: options.outputDevice,
@@ -325,9 +326,9 @@ export function createAudioController(
 					const observation = detector?.observe(frame, {
 						strict: mayHearOutput,
 					});
-					if (detector?.failed) {
+					if (detector?.failure) {
 						classifier = release(classifier);
-						reportLost("voice_detector_unavailable");
+						reportLost(voiceDetectorErrorCode, detector.failure);
 						return;
 					}
 					lastLevel = observation?.rms ?? 0;

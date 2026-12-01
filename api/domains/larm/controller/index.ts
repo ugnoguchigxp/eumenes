@@ -12,7 +12,7 @@ export function registerLarmStatus(
 		c.json({ service: "eumenes", phase: "ready", larm: service.status() }),
 	);
 	app.post("/api/larm/connect", async (c) => {
-		// The response reports the resulting status; the failure itself is only traced.
+		// Return the resulting status whether the check succeeds or fails.
 		await service
 			.connect()
 			.catch(ignoreError(log, "larm.connect_ignored", "connect_failed"));

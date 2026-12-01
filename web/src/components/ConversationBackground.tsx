@@ -1,16 +1,22 @@
 import { lazy, Suspense } from "react";
+import { preload } from "react-dom";
 import type { BackgroundKind } from "../../../api/domains/settings/contracts";
 import type { SpatialItem, SpatialOptions } from "../domains/background";
-import type { AvatarCue } from "../domains/avatar";
+import { cubismCoreUrl, type AvatarCue } from "../domains/avatar";
 import type { AvatarBackdrop } from "./domains/conversation/HiyoriAvatarBackground";
 import { LightAvatarBackground } from "./domains/conversation/LightAvatarBackground";
 import { ErrorBoundary } from "./ErrorBoundary";
 
-const HiyoriAvatarBackground = lazy(() =>
-	import("./domains/conversation/HiyoriAvatarBackground").then((module) => ({
-		default: module.HiyoriAvatarBackground,
-	})),
-);
+const HiyoriAvatarBackground = lazy(() => {
+	// Start the prerequisite alongside the avatar module. A dynamically inserted
+	// script on its own can be stuck behind requests from the rest of the workspace.
+	preload(cubismCoreUrl, { as: "script" });
+	return import("./domains/conversation/HiyoriAvatarBackground").then(
+		(module) => ({
+			default: module.HiyoriAvatarBackground,
+		}),
+	);
+});
 
 const SpatialBackground = lazy(() =>
 	import("../domains/background").then((module) => ({

@@ -1,6 +1,7 @@
 import { createResampler } from "./resample";
 import { SPEECH_WINDOW } from "./speech-model";
 import type { SpeechClassifier } from "./speech-classifier";
+import { VoiceDetectorError } from "./voice-detector-error";
 
 export const DEFAULT_VOICE_SILENCE_TIMEOUT_MS = 1_500;
 const DEFAULT_MINIMUM_RMS = 0.008;
@@ -42,7 +43,7 @@ export class SpeechDetector {
 	>();
 	/** Bumped by restart so late answers for the previous stream are dropped. */
 	private stream = 0;
-	private failure = false;
+	private classificationFailure: VoiceDetectorError | undefined;
 	private voiced = false;
 	private speechMs = 0;
 	private candidateSilenceMs = 0;
@@ -73,8 +74,8 @@ export class SpeechDetector {
 	}
 
 	/** The classifier failed; the detector cannot go on. */
-	get failed() {
-		return this.failure;
+	get failure() {
+		return this.classificationFailure;
 	}
 
 	/** The latest classified window is voice (false in a pause or the trailing silence). */
@@ -131,8 +132,12 @@ export class SpeechDetector {
 			(p) => {
 				if (stream === this.stream) this.results.set(id, { p, rms, strict });
 			},
-			() => {
-				if (stream === this.stream) this.failure = true;
+			(error: unknown) => {
+				if (stream === this.stream)
+					this.classificationFailure ??=
+						error instanceof VoiceDetectorError
+							? error
+							: new VoiceDetectorError({ reason: "inference_failed" });
 			},
 		);
 	}

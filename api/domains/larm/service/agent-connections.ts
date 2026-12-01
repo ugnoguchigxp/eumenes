@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { LarmCallOptions, LarmPort } from "../contracts";
+import { toErrorCode } from "../../../infrastructure/error-code";
+import type { LarmCallOptions, LarmPort, LarmStatus } from "../contracts";
 import { createLarm } from "./index";
 import { createConversationYield } from "./conversation-yield";
 import { untilAborted } from "./guards";
@@ -61,6 +62,8 @@ export function createAgentLarm(
 	let selected: LarmPort | undefined;
 	let retained = false;
 	let closed = false;
+	let catalogCheck: LarmStatus["catalogCheck"];
+	let checkingCatalog: Promise<void> | undefined;
 	const notify = () =>
 		listeners.forEach((listener) => {
 			try {
@@ -70,6 +73,30 @@ export function createAgentLarm(
 			}
 		});
 	root.onChange?.(notify);
+	function checkCatalog() {
+		if (checkingCatalog) return checkingCatalog;
+		catalogCheck = { state: "checking" };
+		checkingCatalog = root
+			.connect()
+			.then(
+				() => {
+					catalogCheck = { state: "reachable" };
+				},
+				(error) => {
+					catalogCheck = {
+						state: "failed",
+						error: toErrorCode(error, "larm_connection_failed"),
+					};
+					throw error;
+				},
+			)
+			.finally(() => {
+				checkingCatalog = undefined;
+				notify();
+			});
+		notify();
+		return checkingCatalog;
+	}
 	function retire(key: string, entry: Entry) {
 		if (!entry.retiring)
 			entry.retiring = (async () => {
@@ -170,18 +197,20 @@ export function createAgentLarm(
 					.map(([key, entry]) => retire(key, entry)),
 			);
 		},
-		connect: () => (selected ?? root).connect(),
+		connect: () => (selected ? selected.connect() : checkCatalog()),
 		probe: (signal) => (selected ?? root).probe!(signal),
 		llmContextWindow: () => selected?.llmContextWindow?.() ?? null,
-		status: () => ({
-			...(selected?.status() ?? root.status()),
-			capabilities: [
-				...new Set([
-					...(selected?.status().capabilities ?? []),
-					...root.status().capabilities,
-				]),
-			],
-		}),
+		status: () => {
+			const agent = selected?.status();
+			const shared = root.status();
+			return {
+				...(agent ?? shared),
+				...(!agent && catalogCheck ? { catalogCheck } : {}),
+				capabilities: [
+					...new Set([...(agent?.capabilities ?? []), ...shared.capabilities]),
+				],
+			};
+		},
 		inspect: () => {
 			const main = selected?.inspect?.(),
 				speech = root.inspect?.();

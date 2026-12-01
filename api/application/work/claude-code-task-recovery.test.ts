@@ -44,8 +44,10 @@ test("backend recovery retains an unknown holder across restart and only release
 	let service!: ReturnType<typeof createClaudeCode>;
 	let queue!: ReturnType<typeof createQueue>;
 	const adapter = createClaudeCodeTaskAdapter(() => service);
+	const imageAdapter = createClaudeCodeTaskAdapter(() => service, "image");
 	const capabilities = createCapabilities(store, new Set(["claude-code"]), {
-		bundleHost: () => bundleHostOf(createAdapterRegistry([adapter])),
+		bundleHost: () =>
+			bundleHostOf(createAdapterRegistry([adapter, imageAdapter])),
 	});
 	const inference = {
 		captureUserControlInTransaction: () => "request",

@@ -1,6 +1,10 @@
 import { browserTiming } from "../../../performance";
 import VadWorker from "../worklet/vad.worker.ts?worker";
 import type { VadRequest, VadResponse } from "../worklet/vad.worker";
+import {
+	VoiceDetectorError,
+	type VoiceDetectorFailure,
+} from "./voice-detector-error";
 
 /** Speech probability of 512-sample 16 kHz windows, classified in the order they are given. */
 export type SpeechClassifier = {
@@ -16,9 +20,25 @@ const ANSWER_LIMIT_MS = 3_000;
 /** Answers slower than this are recorded (User Timing) to find a too-slow device. */
 const SLOW_ANSWER_MS = 300;
 
+function timedFailure(failure: VoiceDetectorFailure, started?: number) {
+	return new VoiceDetectorError({
+		...failure,
+		elapsedMs:
+			started === undefined
+				? undefined
+				: Math.round(performance.now() - started),
+	});
+}
+
 /** Loads the model in a worker; rejects with `voice_detector_unavailable` when it cannot. */
 export function createSpeechClassifier(): Promise<SpeechClassifier> {
-	const worker = new VadWorker();
+	const started = performance.now();
+	let worker: Worker;
+	try {
+		worker = new VadWorker();
+	} catch {
+		throw timedFailure({ reason: "worker_start_failed" }, started);
+	}
 	const send = (request: VadRequest, transfer: Transferable[] = []) =>
 		worker.postMessage(request, transfer);
 	const pending = new Map<
@@ -30,21 +50,27 @@ export function createSpeechClassifier(): Promise<SpeechClassifier> {
 		}
 	>();
 	let nextId = 0;
-	let closed = false;
-	const unavailable = () => new Error("voice_detector_unavailable");
-	const close = () => {
-		closed = true;
+	let terminal: VoiceDetectorError | undefined;
+	const close = (
+		error = new VoiceDetectorError({ reason: "inference_failed" }),
+	) => {
+		if (terminal) return;
+		terminal = error;
 		worker.terminate();
-		for (const { reject } of pending.values()) reject(unavailable());
+		for (const { reject } of pending.values()) reject(error);
 		pending.clear();
 	};
 	const classifier: SpeechClassifier = {
 		classify(window) {
-			if (closed) return Promise.reject(unavailable());
+			if (terminal) return Promise.reject(terminal);
 			const oldest = pending.values().next().value;
 			if (oldest && performance.now() - oldest.sent > ANSWER_LIMIT_MS) {
-				close();
-				return Promise.reject(unavailable());
+				const error = timedFailure(
+					{ reason: "inference_timeout" },
+					oldest.sent,
+				);
+				close(error);
+				return Promise.reject(error);
 			}
 			const id = nextId++;
 			const copy = window.slice();
@@ -54,27 +80,37 @@ export function createSpeechClassifier(): Promise<SpeechClassifier> {
 			});
 		},
 		reset: () => {
-			if (!closed) send({ type: "reset" });
+			if (!terminal) send({ type: "reset" });
 		},
 		close,
 	};
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => {
-			close();
-			reject(unavailable());
-		}, LOAD_LIMIT_MS);
-		const fail = () => {
+		let ready = false;
+		const fail = (
+			failure: VoiceDetectorFailure = {
+				reason: ready ? "inference_failed" : "initialization_failed",
+			},
+		) => {
 			clearTimeout(timer);
-			close();
-			reject(unavailable());
+			const since = ready ? pending.values().next().value?.sent : started;
+			const error = timedFailure(failure, since);
+			close(error);
+			reject(error);
 		};
-		worker.onerror = fail;
+		const timer = setTimeout(
+			() => fail({ reason: "initialization_timeout" }),
+			LOAD_LIMIT_MS,
+		);
+		worker.onerror = () =>
+			fail({ reason: ready ? "inference_failed" : "worker_start_failed" });
 		worker.onmessage = (event: MessageEvent<VadResponse>) => {
+			if (terminal) return;
 			const message = event.data;
 			if (message.type === "ready") {
+				ready = true;
 				clearTimeout(timer);
 				resolve(classifier);
-			} else if (message.type === "failed") fail();
+			} else if (message.type === "failed") fail(message.failure);
 			else {
 				const request = pending.get(message.id);
 				pending.delete(message.id);

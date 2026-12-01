@@ -7,12 +7,16 @@ import {
 	createSpeechModel,
 	type SpeechModel,
 } from "../controller/speech-model";
+import {
+	VoiceDetectorError,
+	type VoiceDetectorFailure,
+} from "../controller/voice-detector-error";
 
 export type VadRequest =
 	{ type: "classify"; id: number; window: Float32Array } | { type: "reset" };
 export type VadResponse =
 	| { type: "ready" }
-	| { type: "failed"; reason: string }
+	| { type: "failed"; failure: VoiceDetectorFailure }
 	| { type: "probability"; id: number; probability: number };
 
 declare const self: {
@@ -22,16 +26,47 @@ declare const self: {
 
 // One thread: no SharedArrayBuffer (cross-origin isolation) is needed.
 ort.env.wasm.numThreads = 1;
-ort.env.wasm.wasmPaths = { wasm: wasmUrl };
+
+async function loadAsset(
+	url: string,
+	reason: "model_fetch_failed" | "wasm_fetch_failed",
+): Promise<ArrayBuffer> {
+	let httpStatus: number | undefined;
+	try {
+		const response = await fetch(url);
+		httpStatus = response.status || undefined;
+		if (response.ok) return await response.arrayBuffer();
+	} catch {
+		// Network and response-body errors may have no HTTP status.
+	}
+	throw new VoiceDetectorError({ reason, httpStatus });
+}
+
+async function loadModel(): Promise<SpeechModel> {
+	const [model, wasm] = await Promise.all([
+		loadAsset(modelUrl, "model_fetch_failed"),
+		loadAsset(wasmUrl, "wasm_fetch_failed"),
+	]);
+	// Supplying the bytes lets the worker identify a failed fetch and avoids a second download.
+	ort.env.wasm.wasmBinary = wasm;
+	try {
+		return await createSpeechModel(ort, new Uint8Array(model));
+	} finally {
+		delete ort.env.wasm.wasmBinary;
+	}
+}
 
 let queue = Promise.resolve();
-const model: Promise<SpeechModel> = createSpeechModel(ort, modelUrl);
+const model = loadModel();
 model.then(
 	() => self.postMessage({ type: "ready" }),
 	(error: unknown) =>
 		self.postMessage({
 			type: "failed",
-			reason: error instanceof Error ? error.message : "vad_model_failed",
+			failure:
+				error instanceof VoiceDetectorError
+					? error.failure
+					: { reason: "initialization_failed" },
 		}),
 );
 self.onmessage = (event) => {
@@ -45,10 +80,10 @@ self.onmessage = (event) => {
 			probability: await loaded.classify(request.window),
 		});
 	});
-	queue = queue.catch((error: unknown) =>
+	queue = queue.catch(() =>
 		self.postMessage({
 			type: "failed",
-			reason: error instanceof Error ? error.message : "vad_model_failed",
+			failure: { reason: "inference_failed" },
 		}),
 	);
 };

@@ -1,8 +1,13 @@
+import type {
+	voiceDetectorErrorCode,
+	VoiceDetectorError,
+} from "./voice-detector-error";
+
 export type LostReason =
 	| "mic_lost"
 	| "audio_context_lost"
 	| "audio_output_lost"
-	| "voice_detector_unavailable";
+	| typeof voiceDetectorErrorCode;
 export type AudioOptions = {
 	inputDevice?: string;
 	outputDevice?: string;
@@ -21,8 +26,8 @@ export type AudioOptions = {
 	halfDuplex?: () => boolean;
 	/** Keep the output device awake with an inaudible bed (default on). */
 	keepAlive?: boolean;
-	/** The microphone or audio output went away; the session cannot continue. */
-	onLost?: (reason: LostReason) => void;
+	/** Capture or output cannot continue, with details for a failed speech detector. */
+	onLost?: (reason: LostReason, error?: VoiceDetectorError) => void;
 	onNotice?: (reason: "saved_device_missing" | "recording_limit") => void;
 };
 

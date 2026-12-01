@@ -24,7 +24,10 @@ import { bundleHostOf } from "../toolchain/toolchain-adapters";
 import { createAdapterRegistry } from "../../domains/tool-runtime";
 import { createClaudeCodeTaskAdapter } from "./claude-code-task-adapter";
 
-async function fixture(imageProof?: boolean) {
+async function fixture(
+	imageProof?: boolean,
+	startup: Array<"timeout" | "wait"> = [],
+) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-claude-task-"));
 	const store = openStore(join(dir, "db"), [
 		...capabilityMigrations,
@@ -63,6 +66,7 @@ async function fixture(imageProof?: boolean) {
 	};
 	const started: Start[] = [];
 	const notices: string[] = [];
+	const attempts: number[] = [];
 	const runner: Runner = {
 		ready: () => true,
 		async start(spec) {
@@ -132,10 +136,10 @@ async function fixture(imageProof?: boolean) {
 	};
 	const inference = {
 		captureUserControlInTransaction: ((_, input) => {
-			expect(input.subject).toMatch(/^claude-code:[\da-f-]+-0-1$/);
+			expect(input.subject).toMatch(/^claude-code:[\da-f-]+-0-\d+$/);
 			expect(input.deadline).toBeGreaterThan(Date.now());
-			expect(input.deadline).toBeLessThanOrEqual(Date.now() + input.attemptMs!);
-			expect(input.attemptMs).toBeLessThanOrEqual(120_000);
+			expect(input.deadline).toBeLessThanOrEqual(Date.now() + 120_000);
+			attempts.push(input.attemptMs!);
 			return "request";
 		}) satisfies NonNullable<InferencePort["captureUserControlInTransaction"]>,
 		executeControl: (async (_, _messages, _signal, contract) => {
@@ -144,15 +148,19 @@ async function fixture(imageProof?: boolean) {
 				required: ["decision"],
 				additionalProperties: false,
 			});
+			const scripted = startup[attempts.length - 1];
+			if (scripted === "timeout") throw new Error("local_timeout");
 			return {
 				requestId: "request",
 				attemptId: "attempt",
 				value: JSON.stringify({
 					decision: {
-						action: "invoke",
-						summary: "作業を依頼しました",
+						action: scripted === "wait" ? "wait" : "invoke",
+						summary: "作業判断",
 						memo: "",
-						instruction: "Use the requested value.",
+						...(scripted === "wait"
+							? {}
+							: { instruction: "Use the requested value." }),
 					},
 				}),
 			};
@@ -237,6 +245,7 @@ async function fixture(imageProof?: boolean) {
 		waitFor,
 		notices,
 		started,
+		attempts,
 		stats: () => ({ starts, replies, held }),
 		confirmStop: () => {
 			stoppable = true;
@@ -291,6 +300,28 @@ test("a registered Claude task asks, resumes the same execution, and waits for c
 		await f.waitFor(() => f.notices.includes("cancelled"));
 		expect(f.view().stop).toBe("confirmed");
 		expect(f.stats()).toEqual({ starts: 1, replies: 1, held: "" });
+	} finally {
+		await f.close();
+	}
+});
+
+test("an ordinary Claude task retries a timed out startup judgment and starts one runner", async () => {
+	const f = await fixture(undefined, ["timeout"]);
+	try {
+		await f.waitFor(() => f.notices.includes("waiting_user"));
+		expect(f.attempts).toEqual([60_000, 60_000]);
+		expect(f.started).toHaveLength(1);
+	} finally {
+		await f.close();
+	}
+});
+
+test("a wait without a runner consumes the same startup retry budget as a timeout", async () => {
+	const f = await fixture(undefined, ["timeout", "wait", "wait"]);
+	try {
+		await f.waitFor(() => f.notices.includes("partial"));
+		expect(f.attempts).toEqual([60_000, 60_000, 60_000]);
+		expect(f.started).toHaveLength(0);
 	} finally {
 		await f.close();
 	}

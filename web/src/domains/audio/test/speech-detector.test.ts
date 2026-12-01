@@ -134,6 +134,9 @@ describe("speech detector", () => {
 		d.observe(loud());
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(d.failed).toBe(true);
+		expect(d.failure).toMatchObject({
+			message: "voice_detector_unavailable",
+			failure: { reason: "inference_failed" },
+		});
 	});
 });

@@ -57,6 +57,7 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 	});
 	const errors: string[] = [];
 	const requests: string[] = [];
+	const coreRequestPriorities: string[] = [];
 	page.on("pageerror", (error) => {
 		errors.push(error.message);
 		console.error(error.message);
@@ -65,6 +66,12 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 		requests.push(new URL(request.url()).pathname),
 	);
 	try {
+		const session = await page.context().newCDPSession(page);
+		await session.send("Network.enable");
+		session.on("Network.requestWillBeSent", ({ request }) => {
+			if (new URL(request.url).pathname === "/live2d/live2dcubismcore.min.js")
+				coreRequestPriorities.push(request.initialPriority);
+		});
 		await page.route("http://127.0.0.1/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
 			if (path.startsWith("/live2d/"))
@@ -87,6 +94,8 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 			"data-avatar-state",
 			"ready",
 		);
+		// Chromium must schedule the Core alongside the other startup requests.
+		expect(coreRequestPriorities).toEqual(["High"]);
 		await expect(page.getByText("モデルの表示調整")).toHaveCount(0);
 		await page.getByRole("button", { name: "チャットを隠す" }).click();
 		await expect(page.getByText("会話の履歴")).toBeHidden();

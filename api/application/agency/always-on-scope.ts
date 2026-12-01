@@ -390,7 +390,7 @@ export function createAgendaScope(input: {
 			const work = c.stepWork;
 			const evidence = [
 				diagnostic ? `Eumenes の内部記録（データ）\n${diagnostic.text}` : "",
-				work ? `担当の仕事の台帳（データ）\n${work.text}` : "",
+				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
 			].filter(Boolean);
 			const result = await completeBackgroundPlan(
 				inner,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationBackground } from "../../web/src/components/ConversationBackground";
-import { loadCubismCore } from "../../web/src/domains/avatar/live2d/load";
+import { cubismCoreUrl } from "../../web/src/domains/avatar";
 import "../../web/src/app.css";
 
 declare global {
@@ -71,7 +71,21 @@ function Shell() {
 }
 
 async function mount() {
-	await loadCubismCore();
+	// Observe the Core loaded by the background so the fixture keeps its real startup path.
+	const coreLoaded = new Promise<void>((resolve) => {
+		const onLoad = ({ target }: Event) => {
+			if (
+				!(target instanceof HTMLScriptElement) ||
+				target.getAttribute("src") !== cubismCoreUrl
+			)
+				return;
+			document.removeEventListener("load", onLoad, true);
+			resolve();
+		};
+		document.addEventListener("load", onLoad, true);
+	});
+	createRoot(document.getElementById("root")!).render(<Shell />);
+	await coreLoaded;
 	const sdk = await import("../../vendor/live2d/framework.js");
 	let matrix: number[] = [];
 	const set = sdk.CubismRenderer_WebGL.prototype.setMvpMatrix;
@@ -82,6 +96,5 @@ async function mount() {
 		return set.call(this, value);
 	};
 	window.avatarViewMatrix = () => matrix;
-	createRoot(document.getElementById("root")!).render(<Shell />);
 }
 void mount();

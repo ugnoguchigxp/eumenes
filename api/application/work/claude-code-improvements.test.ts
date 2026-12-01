@@ -38,8 +38,10 @@ async function harness(options: {
 	]);
 	let service!: ReturnType<typeof createClaudeCode>;
 	const adapter = createClaudeCodeTaskAdapter(() => service);
+	const imageAdapter = createClaudeCodeTaskAdapter(() => service, "image");
 	const capabilities = createCapabilities(store, new Set(["claude-code"]), {
-		bundleHost: () => bundleHostOf(createAdapterRegistry([adapter])),
+		bundleHost: () =>
+			bundleHostOf(createAdapterRegistry([adapter, imageAdapter])),
 	});
 	await capabilities.seed();
 	const queue = createQueue(store, { pollMs: 5 });
@@ -183,6 +185,7 @@ test("supervisor auto-replies to known-fact questions, escalates permissions dir
 						prompt: "Which port should be configured?",
 						expiresAt: deadline,
 						inputSchema: { type: "string" },
+						options: ["3000", "8080"],
 					},
 				};
 				return observed;
@@ -424,7 +427,12 @@ test("question expiration in ordinary mode does not kill the whole task and non-
 	}
 });
 
-test("supervisor escalates ambiguous runner question via ask_user while preserving questionId for runner reply", async () => {
+test.each(["ask_user", "reply"] as const)(
+	"supervisor escalates a runner question and sees the user's answer in its final decision (%s)",
+	verifyRunnerAnswer,
+);
+
+async function verifyRunnerAnswer(action: "ask_user" | "reply") {
 	const qId = crypto.randomUUID();
 	const receivedReplies: Array<{ questionId: string; answer: string }> = [];
 	let observed: Observation | null = null;
@@ -450,7 +458,8 @@ test("supervisor escalates ambiguous runner question via ask_user while preservi
 		async inspect() {
 			return observed;
 		},
-		async reply(_id, _op, questionId, answer) {
+		async reply(id, _op, questionId, answer) {
+			expect(id).toBe(observed?.executionId);
 			receivedReplies.push({ questionId, answer });
 			observed = {
 				...observed!,
@@ -472,6 +481,13 @@ test("supervisor escalates ambiguous runner question via ask_user while preservi
 		runner,
 		decide: (payload) => {
 			if (payload.pendingQuestion) {
+				if (action === "reply")
+					return {
+						action,
+						summary: "API 形式の選択を確認します。",
+						memo: "need api choice",
+						answer: "API 形式は REST と GraphQL のどちらにしますか？",
+					};
 				return {
 					action: "ask_user",
 					summary: "API 形式の選択を確認します。",
@@ -504,12 +520,21 @@ test("supervisor escalates ambiguous runner question via ask_user while preservi
 	});
 	try {
 		await h.waitFor(() => h.view().status === "waiting_user");
-		expect(h.view().question?.id).toBe(qId);
-		expect(h.view().question?.prompt).toContain("REST と GraphQL");
+		const question = h.view().question;
+		expect(question?.id).toBe(qId);
+		expect(question?.prompt).toBe(
+			action === "reply"
+				? "Should we use REST or GraphQL?"
+				: "API 形式は REST と GraphQL のどちらにしますか？",
+		);
+		expect(receivedReplies).toEqual([]);
 		await h.control("answer", { questionRef: qId, input: "REST" });
 		await h.waitFor(() => h.view().status === "completed");
 		expect(receivedReplies).toEqual([{ questionId: qId, answer: "REST" }]);
+		expect(h.decisionInputs.at(-1)?.answers).toEqual([
+			{ messageId: "user-msg", question: question?.prompt, answer: "REST" },
+		]);
 	} finally {
 		await h.close();
 	}
-});
+}

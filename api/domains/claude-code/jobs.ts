@@ -83,7 +83,8 @@ export function registerDecisionJobs(
 				outcome.type === "success" &&
 				inference.acceptInTransaction?.(db, outcome.result.receipt)
 			) {
-				work.decisionRetries = 0;
+				// Waiting without an execution spends a retry in applyDecision.
+				if (outcome.result.output.action !== "wait") work.decisionRetries = 0;
 				applyDecision(db, host, work, outcome.result.output, now());
 			} else if (outcome.type === "interrupted" && work.calls < work.maxCalls) {
 				// Re-scheduled on the next maintenance pass while budget remains.

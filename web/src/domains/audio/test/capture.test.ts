@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { createAudioController } from "..";
+import { createAudioController, VoiceDetectorError } from "..";
 import { createSpeechClassifier } from "../controller/speech-classifier";
 import { post, stubWorkletNode, workletModule } from "./worklet-fake";
 
@@ -466,8 +466,12 @@ test("a model that fails while listening is reported and loaded again on the nex
 	const created = vi.mocked(createSpeechClassifier);
 	created.mockClear();
 	const close = vi.fn();
+	const failure = new VoiceDetectorError({
+		reason: "inference_timeout",
+		elapsedMs: 3_001,
+	});
 	created.mockImplementationOnce(async () => ({
-		classify: () => Promise.reject(new Error("worker_gone")),
+		classify: () => Promise.reject(failure),
 		reset() {},
 		close,
 	}));
@@ -487,7 +491,10 @@ test("a model that fails while listening is reported and loaded again on the nex
 		mic.feed(true, 2);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		mic.feed(true, 1);
-		expect(lost).toHaveBeenCalledWith("voice_detector_unavailable");
+		expect(lost).toHaveBeenCalledExactlyOnceWith(
+			"voice_detector_unavailable",
+			failure,
+		);
 		audio.pauseInput();
 		await audio.start();
 		expect(created).toHaveBeenCalledTimes(2);

@@ -1,4 +1,4 @@
-import { loadCubismCore } from "./load";
+import { loadCubismSdk } from "./load";
 import type { AvatarMotion } from "../../../../../api/domains/delivery/contracts";
 import type { AvatarCue } from "../controller";
 import { createHiyoriMotions, type HiyoriMotionReferences } from "./motion";
@@ -15,16 +15,7 @@ async function bytes(path: string, signal: AbortSignal) {
 	return response.arrayBuffer();
 }
 
-/** One WebGL canvas, owned by its mounted background; audio is always owned elsewhere. */
-export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
-	await loadCubismCore();
-	signal.throwIfAborted();
-	const sdk = await import("../../../../../vendor/live2d/framework.js");
-	if (!sdk.CubismFramework.isInitialized()) {
-		if (!sdk.CubismFramework.startUp())
-			throw new Error("avatar_sdk_unavailable");
-		sdk.CubismFramework.initialize();
-	}
+async function loadModelFiles(signal: AbortSignal) {
 	const response = await fetch(home + "Hiyori.model3.json", { signal });
 	if (!response.ok) throw new Error("avatar_asset_unavailable");
 	const setting = (await response.json()) as {
@@ -36,13 +27,37 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 			Motions?: HiyoriMotionReferences;
 		};
 	};
-	const [mocBytes, physicsBytes, poseBytes] = await Promise.all([
-		bytes(setting.FileReferences.Moc, signal),
-		bytes(setting.FileReferences.Physics, signal),
-		bytes(setting.FileReferences.Pose, signal),
+	const files = setting.FileReferences;
+	const [mocBytes, physicsBytes, poseBytes, ...textureBytes] =
+		await Promise.all([
+			bytes(files.Moc, signal),
+			bytes(files.Physics, signal),
+			bytes(files.Pose, signal),
+			...files.Textures.map((path) => bytes(path, signal)),
+		]);
+	return {
+		mocBytes,
+		physicsBytes,
+		poseBytes,
+		textureBytes,
+		motions: files.Motions,
+	};
+}
+
+/** One WebGL canvas, owned by its mounted background; audio is always owned elsewhere. */
+export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
+	signal.throwIfAborted();
+	const [sdk, files] = await Promise.all([
+		loadCubismSdk(signal),
+		loadModelFiles(signal),
 	]);
 	signal.throwIfAborted();
-	const moc = sdk.CubismMoc.create(mocBytes, true);
+	if (!sdk.CubismFramework.isInitialized()) {
+		if (!sdk.CubismFramework.startUp())
+			throw new Error("avatar_sdk_unavailable");
+		sdk.CubismFramework.initialize();
+	}
+	const moc = sdk.CubismMoc.create(files.mocBytes, true);
 	if (!moc) throw new Error("avatar_model_invalid");
 	const model = moc.createModel();
 	if (!model) {
@@ -63,10 +78,13 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 	const renderer = new sdk.CubismRenderer_WebGL();
 	const textures: WebGLTexture[] = [];
 	const physics = sdk.CubismPhysics.create(
-		physicsBytes,
-		physicsBytes.byteLength,
+		files.physicsBytes,
+		files.physicsBytes.byteLength,
 	);
-	const pose = sdk.CubismPose.create(poseBytes, poseBytes.byteLength);
+	const pose = sdk.CubismPose.create(
+		files.poseBytes,
+		files.poseBytes.byteLength,
+	);
 	let disposed = false;
 	let motions: ReturnType<typeof createHiyoriMotions> | undefined;
 	const dispose = () => {
@@ -90,8 +108,7 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 		renderer.startUp(gl);
 		contexts.add(gl);
 		renderer.setIsPremultipliedAlpha(true);
-		for (const [index, path] of setting.FileReferences.Textures.entries()) {
-			const data = await bytes(path, signal);
+		for (const [index, data] of files.textureBytes.entries()) {
 			const bitmap = await createImageBitmap(new Blob([data]), {
 				premultiplyAlpha: "premultiply",
 			});
@@ -121,13 +138,7 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 		}
 		signal.throwIfAborted();
 		model.saveParameters();
-		motions = createHiyoriMotions(
-			sdk,
-			model,
-			home,
-			setting.FileReferences.Motions,
-			signal,
-		);
+		motions = createHiyoriMotions(sdk, model, home, files.motions, signal);
 		let face = createFace();
 		let blink = createBlink();
 		const transition = createPoseTransition(model);
@@ -142,7 +153,9 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 		};
 		const set = (key: string, value: number, weight?: number) =>
 			model.setParameterValueById(id(key), value, weight);
-		const poseDefinition = JSON.parse(new TextDecoder().decode(poseBytes)) as {
+		const poseDefinition = JSON.parse(
+			new TextDecoder().decode(files.poseBytes),
+		) as {
 			FadeInTime?: number;
 			Groups?: { Id: string }[][];
 		};

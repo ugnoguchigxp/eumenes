@@ -9,6 +9,7 @@ import {
 	type AudioController,
 	type AudioStore,
 	type CreateAudio,
+	voiceDetectorErrorCode,
 } from "../../audio";
 import { commitIdleInput } from "./input-commit";
 import { createInputLedger } from "./input-timing";
@@ -206,7 +207,6 @@ export function useVoiceDialogue(
 		undefined,
 	);
 	const [inputVersion, setInputVersion] = useState(0);
-
 	const [recognitionId, setRecognitionId] = useState<string | null>(null);
 	const [turnId, setTurnId] = useState<string | null>(null);
 	const [issue, setError] = useState<VoiceIssue | null>(null);
@@ -347,7 +347,8 @@ export function useVoiceDialogue(
 			upload.current = { token: sessionToken, tail: Promise.resolve() };
 			const audio = createAudio(
 				(state) => {
-					if (live()) store.setState(state);
+					if (live() && state.error !== voiceDetectorErrorCode)
+						store.setState(state);
 				},
 				() => {
 					if (!inputLive() || machine.get().session?.failed) return;
@@ -392,10 +393,10 @@ export function useVoiceDialogue(
 					},
 					// Without barge-in nothing may interrupt a reply, so it must not be heard either.
 					halfDuplex: () => options.current?.bargeIn === false,
-					onLost: (reason) => {
+					onLost: (reason, error) => {
 						if (reason === "audio_output_lost" ? !live() : !inputLive()) return;
 						void pause();
-						setError({ cause: reason });
+						setError({ cause: error ?? reason });
 					},
 					onNotice: (reason) => {
 						if (!live()) return;
