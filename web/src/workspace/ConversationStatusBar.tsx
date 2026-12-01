@@ -25,10 +25,8 @@ export function ConversationStatusBar({
 		voice,
 		phase,
 		activeRun,
-		connectionState,
 		actualModel,
 		status,
-		connectionError,
 		changesState,
 		reconnect,
 		conversation,
@@ -41,6 +39,20 @@ export function ConversationStatusBar({
 		addressee.kind === "normal" && addressee.suspended
 			? `（${addressee.suspended}は一時保留）`
 			: "";
+	const larm = status.data?.phase === "ready" ? status.data.larm : undefined;
+	const catalogCheck = larm?.catalogCheck;
+	const connectionError =
+		larm?.error ??
+		((larm?.state === "idle" || larm?.state === "unconfigured") &&
+		catalogCheck?.state === "failed"
+			? catalogCheck.error
+			: undefined);
+	const reportedState =
+		larm?.state === "idle" ? (catalogCheck?.state ?? "idle") : larm?.state;
+	const connectionState =
+		reportedState === "checking"
+			? "connecting"
+			: (reportedState ?? (status.isError ? "failed" : "connecting"));
 	const healthState = describeConnectionState(connectionState);
 	return (
 		<>
@@ -141,9 +153,7 @@ export function ConversationStatusBar({
 			)}
 			{(status.isError ||
 				changesState === "failed" ||
-				["failed", "unconfigured", "idle"].includes(
-					(status.data?.phase === "ready" && status.data.larm.state) || "",
-				)) && (
+				["failed", "unconfigured", "idle"].includes(larm?.state ?? "")) && (
 				<Button
 					variant="secondary"
 					onClick={() => reconnect.mutate()}

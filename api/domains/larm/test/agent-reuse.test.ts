@@ -1,6 +1,7 @@
 import { expect, jest, test } from "bun:test";
-import { createAgentLarm } from "..";
-import type { LarmCallOptions } from "../contracts";
+import { Hono } from "hono";
+import { createAgentLarm, registerLarmStatus } from "..";
+import { readyStatusSchema, type LarmCallOptions } from "../contracts";
 import { waitFor, settle } from "../../../infrastructure/wait-for";
 import { capacityFixture, messages, owner } from "./agent-capacity.fixture";
 
@@ -8,6 +9,63 @@ const signal = () => AbortSignal.timeout(5000);
 const flush = async () => {
 	for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
 };
+
+test("reconnect reports catalog failure and recovery without allocating a shared LLM", async () => {
+	const f = capacityFixture();
+	const refused = Promise.withResolvers<Response>();
+	let checks = 0;
+	const p = createAgentLarm({
+		...f.config,
+		fetch: async (input, init) => {
+			if (new URL(String(input)).pathname === "/v3/agent-profiles") {
+				checks++;
+				if (checks === 1) return refused.promise;
+			}
+			return f.config.fetch(input, init);
+		},
+	});
+	const app = new Hono();
+	registerLarmStatus(app, p);
+	const reconnect = () => app.request("/api/larm/connect", { method: "POST" });
+	const status = async (response: Response) =>
+		readyStatusSchema.parse(await response.json()).larm;
+	const observed: unknown[] = [];
+	p.onChange!(() => observed.push(p.status().catalogCheck));
+	try {
+		const first = reconnect();
+		const concurrent = reconnect();
+		await waitFor(() => checks > 0);
+		expect(await status(await app.request("/api/status"))).toEqual({
+			state: "idle",
+			capabilities: [],
+			catalogCheck: { state: "checking" },
+		});
+		refused.resolve(new Response(null, { status: 401 }));
+		for (const response of await Promise.all([first, concurrent]))
+			expect(await status(response)).toMatchObject({
+				catalogCheck: { state: "failed", error: "larm_control_401" },
+			});
+		expect(checks).toBe(1);
+		const reachable = await status(await reconnect());
+		expect(reachable).toEqual({
+			state: "idle",
+			capabilities: [],
+			catalogCheck: { state: "reachable" },
+		});
+		expect(await status(await app.request("/api/status"))).toEqual(reachable);
+		expect(observed).toEqual([
+			{ state: "checking" },
+			{ state: "failed", error: "larm_control_401" },
+			{ state: "checking" },
+			{ state: "reachable" },
+		]);
+		expect(checks).toBe(2);
+		expect(f.creates).toHaveLength(0);
+	} finally {
+		refused.resolve(new Response(null, { status: 401 }));
+		await p.close();
+	}
+});
 
 test("missing main/conversation owner is refused before a catalog or connection can allocate an anonymous main", async () => {
 	const f = capacityFixture(),

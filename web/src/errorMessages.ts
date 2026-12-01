@@ -160,6 +160,13 @@ const messages: Record<string, string> = {
 	gateway_timeout: "画像の応答が時間切れになりました。",
 	larm_unconfigured: "LARMが設定されていません。",
 	larm_base_url_unconfigured: "LARMの接続先URLが設定されていません。",
+	larm_profile_missing: "LARM の会話用プロファイルを選択してください。",
+	larm_control_401: "LARM が認証を受け付けませんでした。",
+	larm_control_403: "LARM の接続確認に必要な権限がありません。",
+	larm_catalog_invalid: "LARM のプロファイル情報を確認できませんでした。",
+	larm_catalog_provider_missing:
+		"選択した LARM プロファイルで会話用モデルを利用できません。",
+	larm_connection_failed: "LARM との通信に失敗しました。",
 	larm_provider_host_mismatch:
 		"LARMが示した接続先が許可されていないため中止しました。",
 	permission_revoked: "接続の権限が取り消されました。",
@@ -177,12 +184,13 @@ const messages: Record<string, string> = {
 	audio_output_lost: "音声出力の機器が見つかりません。音声を再開してください。",
 	audio_worklet_unavailable: "このブラウザでは録音を開始できません。",
 	voice_detector_unavailable:
-		"音声検出を準備できませんでした。ページを再読み込みしてから音声を再開してください。",
+		"音声検出に失敗しました。「音声を開始」を押して、もう一度お試しください。",
 };
 
 const connectionStates: Record<string, string> = {
 	connecting: "接続中",
 	ready: "接続済み",
+	reachable: "疎通確認済み",
 	failed: "接続失敗",
 	disconnected: "切断",
 	degraded: "一部制限",

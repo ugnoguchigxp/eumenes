@@ -8,11 +8,8 @@ const CONTEXT = 64;
  * One utterance stream through the model: windows must be classified in order, and `reset`
  * starts a new stream (the model is stateful).
  */
-export async function createSpeechModel(
-	ort: typeof Ort,
-	model: string | Uint8Array,
-) {
-	const session = await ort.InferenceSession.create(model as Uint8Array);
+export async function createSpeechModel(ort: typeof Ort, model: Uint8Array) {
+	const session = await ort.InferenceSession.create(model);
 	const rate = new ort.Tensor("int64", BigInt64Array.from([16000n]), []);
 	const initialState = (): Ort.Tensor =>
 		new ort.Tensor("float32", new Float32Array(2 * 128), [2, 1, 128]);

@@ -76,8 +76,10 @@ for (const needsEdit of [false, true]) {
 		const goals = createGoalStore(store, createGoalsService());
 		let claude: ReturnType<typeof createClaudeCode>;
 		const adapter = createClaudeCodeTaskAdapter(() => claude);
+		const imageAdapter = createClaudeCodeTaskAdapter(() => claude, "image");
 		const capabilities = createCapabilities(store, new Set(["claude-code"]), {
-			bundleHost: () => bundleHostOf(createAdapterRegistry([adapter])),
+			bundleHost: () =>
+				bundleHostOf(createAdapterRegistry([adapter, imageAdapter])),
 		});
 		const workspace = claudeWorkspace(ordinaryClaudeWorkspaceRef)!;
 		const permissionId = crypto.randomUUID();

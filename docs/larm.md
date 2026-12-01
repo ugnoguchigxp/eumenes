@@ -22,6 +22,8 @@ LARMが返す `observedAt` と `maxAgeMs`、rawな期限切れの判定は保持
 
 LLMのProfileは設定画面で保存した値（`larm.profile`）だけを使います。コード・既定値・手順にProfile名やモデル名を固定しません。未保存のときは `larm_profile_missing` で接続しません。初回の `LARM_PROFILE` 指定は、未保存の設定へ取り込みます。選択肢は、保存済みのLARM接続先に `GET /v3/agent-profiles` をProfile指定なしで送って得たcatalogから作り、`selectionPolicy` が `default` で `deprecated` でなく、`llm` Providerを持つProfileだけを挙げます（`explicit-only` の用途別Profileと `backchannel` だけのProfileは含めません）。catalogを読めないときは保存済みのProfileをモデルなしで1件返します。
 
+会話用の接続がまだ選ばれていない間は、起動時と「接続を再確認」で保存済みProfileのcatalogを読みます。会話画面には、成功時は「疎通確認済み」、失敗時はその理由を表示します。会話用の接続枠の取得とProviderのclaimは会話の実行時に行います。
+
 主会話と補助のcontrol要求は保存済みのProfileを使います。実会話のメインはエージェント管理情報から会話IDと論理エージェントIDを渡し、接続作成時に `contextTokens: 200000` を要求します。サブ・独立補助は容量を省略し、claimされた容量が131072であることを確認します。メインの200000もready応答とclaimの両方で照合し、不一致では生成しません。catalogの容量は提供上限、claimの容量は入力予算の正本です。モデル・接続先・Provider Bearerもclaimの値を使います。
 
 Connectionは会話・エージェント・履歴分岐ごとに対応付け、作成応答のIDとbootEpochを保持します。clientはインストールの安定識別子と論理的な所有者・役割から導き、main/subで共有しません。本文や接続IDの文字列から役割を推測しません。生成枠はbackend共通でメイン1件、サブ・独立補助2件とし、追加要求は取消可能な待機列へ入れます。接続数を物理slot数とは扱わず、別エージェントの有効接続を枠のために追い出しません。

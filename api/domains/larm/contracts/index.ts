@@ -122,11 +122,18 @@ export type LarmCallOptions = {
 	speed?: number;
 	pitchScale?: number;
 };
+const catalogCheckSchema = z.discriminatedUnion("state", [
+	z.object({ state: z.literal("checking") }),
+	z.object({ state: z.literal("reachable") }),
+	z.object({ state: z.literal("failed"), error: z.string() }),
+]);
 export type LarmStatus = {
 	chatInput?: ChatInput;
 	state: "unconfigured" | "idle" | "ready" | "connecting" | "failed";
 	capabilities: Capability[];
 	error?: string;
+	/** A read-only check of the saved profile before a conversation owns a lease. */
+	catalogCheck?: z.infer<typeof catalogCheckSchema>;
 };
 import type { TtsVoices } from "./voices";
 export { ttsVoicesSchema, type TtsVoices } from "./voices";
@@ -217,6 +224,7 @@ const larmStatusSchema: z.ZodType<LarmStatus> = z.object({
 	capabilities: z.array(z.enum(["llm", "asr", "tts"])),
 	chatInput: chatInputSchema.optional(),
 	error: z.string().optional(),
+	catalogCheck: catalogCheckSchema.optional(),
 });
 /** The status of a server whose services are up (spec server-listen-first-startup 2026-11-07 §5). */
 export const readyStatusSchema = z.object({

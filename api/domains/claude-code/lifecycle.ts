@@ -444,7 +444,13 @@ export function applyDecision(
 	work.memo = decision.memo;
 	if (work.decisionMode === "question" && work.pendingRunnerQuestion) {
 		const pending = work.pendingRunnerQuestion;
-		if (decision.action === "reply" && pending.kind !== "permission") {
+		if (
+			decision.action === "reply" &&
+			pending.kind !== "permission" &&
+			(!pending.options?.length ||
+				pending.multiSelect ||
+				pending.options.some((option) => option.trim() === decision.answer))
+		) {
 			work.pendingRunnerQuestion = null;
 			work.effect = {
 				kind: "reply",

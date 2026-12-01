@@ -103,9 +103,16 @@ test("a reply that agreed to make something finds the toolchain and hands it the
 				},
 			],
 			// How to ask one of them comes with the candidates, not in every reply's system.
-			rule: expect.stringContaining("作業・対象・条件・指定の担当をそろえます"),
+			rule: expect.stringContaining("この回の本文を書く前に delegate します"),
 		},
 	]);
+	const offeredRule = toolResults(afterFind!)[0]!.rule;
+	expect(offeredRule).toContain("候補にいなければ担当名で検索");
+	expect(offeredRule).toContain("既定の作業場所は、そのまま使えます");
+	expect(offeredRule).toContain("担当が着手後に聞くよう指定された事項");
+	expect(offeredRule).toContain(
+		"着手後の選択は担当から質問が届いてから尋ねます",
+	);
 	expect(toolResults(afterDelegate!).at(-1)).toMatchObject({
 		delegated: true,
 		assignment: "a1",

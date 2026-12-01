@@ -133,7 +133,8 @@ select:focus-visible {
 	border-radius: 50%;
 	background: var(--muted-foreground);
 }
-.connection-health[data-state="ready"] .health-dot {
+.connection-health[data-state="ready"] .health-dot,
+.connection-health[data-state="reachable"] .health-dot {
 	background: var(--success);
 }
 .connection-health[data-state="connecting"] .health-dot {

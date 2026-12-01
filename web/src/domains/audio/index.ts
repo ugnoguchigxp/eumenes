@@ -4,6 +4,10 @@ export type {
 	OutputController,
 } from "./controller";
 export { createAudioController } from "./controller";
+export {
+	VoiceDetectorError,
+	voiceDetectorErrorCode,
+} from "./controller/voice-detector-error";
 export { useTimerTone } from "./useTimerTone";
 export { createScreenOutput, type ScreenOutput } from "./screen-output";
 export type { AudioStore } from "./store";

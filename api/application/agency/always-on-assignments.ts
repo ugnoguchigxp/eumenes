@@ -1,3 +1,4 @@
+import { runRespond } from "eumenes-agency";
 import { z } from "zod";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
@@ -12,6 +13,35 @@ import type { AgencyHostDeps } from "./host-types";
 
 /** The conversation's `delegate`: an operation on work already handed over comes through it too. */
 const DELEGATE = "delegate";
+
+/** A pending question's user turn can be retried before it has produced words or used a tool. */
+export async function respondWithAssignmentRetry(
+	input: Parameters<typeof runRespond>[0],
+	agent: AgendaScope["agent"],
+	userRunId?: string,
+) {
+	const reply = await runRespond(input);
+	// A successful call can leave no words after the emotion marker is removed.
+	if (
+		!userRunId ||
+		reply.text ||
+		reply.calls.length ||
+		!agent
+			.view()
+			.items.some(
+				({ delegatedTo, question, status }) =>
+					delegatedTo && question && (status === "open" || status === "doing"),
+			)
+	)
+		return reply;
+	input.signal.throwIfAborted();
+	getLogger("agency").info("agency.reply_retried", {
+		runId: userRunId,
+		kind: "assignment",
+		reason: reply.emotion ? "emotion_only" : "no_output",
+	});
+	return runRespond(input);
+}
 
 const operation = z.object({
 	assignment: z.strictObject({

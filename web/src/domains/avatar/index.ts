@@ -9,6 +9,7 @@ export {
 	saveAvatarView,
 	type AvatarView,
 } from "./view";
+export { cubismCoreUrl } from "./live2d/load";
 /** The Live2D drawing area's `#rrggbb` colour (kept in the settings); null keeps the built-in gradient. */
 export type AvatarBackground = string | null;
 

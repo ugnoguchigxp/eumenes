@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { ApiError } from "../../../client";
+import { VoiceDetectorError } from "../domains/audio";
 import { describeError, diagnosticErrorCode } from "../errorMessages";
 import { FailureNotice } from "./ErrorReportDialog";
 import type { WorkspaceState } from "./useWorkspace";
@@ -102,12 +103,18 @@ function ChatFailure({
 	agentName?: string;
 }) {
 	const code = diagnosticErrorCode(cause);
+	const detector =
+		cause instanceof VoiceDetectorError ? cause.failure : undefined;
+	const httpStatus =
+		cause instanceof ApiError ? cause.status : detector?.httpStatus;
 	const text = [
 		"# Eumenes エラーレポート",
 		heading,
 		summary,
 		code && `エラーコード: ${code}`,
-		cause instanceof ApiError && `HTTP: ${cause.status}`,
+		detector && `音声検出の失敗理由: ${detector.reason}`,
+		detector?.elapsedMs !== undefined && `経過時間: ${detector.elapsedMs} ms`,
+		httpStatus !== undefined && `HTTP: ${httpStatus}`,
 		cause instanceof ApiError &&
 			cause.requestId &&
 			/^[\w-]{1,120}$/.test(cause.requestId) &&

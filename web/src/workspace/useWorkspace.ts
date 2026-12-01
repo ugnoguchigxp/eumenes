@@ -249,10 +249,6 @@ export function useWorkspace({
 			void invalidateAllButLive(cache);
 		},
 	});
-	const larm = status.data?.phase === "ready" ? status.data.larm : undefined;
-	const connectionError = larm?.error;
-	const connectionState =
-		larm?.state ?? (status.isError ? "failed" : "connecting");
 	const latestRun = runs.data?.at(-1);
 	const activeRun = runs.data
 		?.slice()
@@ -336,8 +332,6 @@ export function useWorkspace({
 		changesState,
 		status,
 		reconnect,
-		connectionError,
-		connectionState,
 		activeRun,
 		editInput,
 		send: edit.editing ? edit.send : send,

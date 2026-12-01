@@ -32,8 +32,12 @@ export function workVersionInTransaction(
 	);
 }
 
-/** What the agent's step is told of the assignments it holds (what each asked, its status, whether its report came). */
-export type WorkObservation = { text: string; digest: string };
+/** Active work for the agenda and the version used to guard a line it is writing. */
+export type WorkObservation = {
+	text: string;
+	digest: string;
+	reportPending: boolean;
+};
 
 export function workObservation(
 	deps: AgencyHostDeps,
@@ -51,6 +55,10 @@ export function workObservation(
 			reportReceived: view.result != null,
 		}));
 	if (!current.length) return null;
-	const text = JSON.stringify(current);
-	return { text, digest: sha256Hex(text) };
+	const active = current.filter(({ reportReceived }) => !reportReceived);
+	return {
+		text: active.length ? JSON.stringify(active) : "",
+		digest: sha256Hex(JSON.stringify(current)),
+		reportPending: active.length !== current.length,
+	};
 }

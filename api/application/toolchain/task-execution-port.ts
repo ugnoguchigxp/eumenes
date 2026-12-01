@@ -225,6 +225,7 @@ function configureClaudeCode(
 			host.dialogue.revokeExecutionNoticeInTransaction(db, eventId);
 		},
 		deliverInTransaction(db, view, eventId) {
+			if (agencyHoldsExecution(db, view.id)) return true;
 			return sendExecutionNotice(
 				{
 					dialogue: host.dialogue,

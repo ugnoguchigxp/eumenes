@@ -19,6 +19,7 @@ const work = {
 	calls: 2,
 	maxCalls: 24,
 	executions: 1,
+	executionId: null,
 	maxExecutions: 8,
 	decisionMode: "work",
 	mode: "read",
@@ -54,6 +55,8 @@ test("a long report of the last execution is shortened to its opening and end, n
 	expect(sent).toContain("…");
 	expect(sent).toContain("読み取った結果");
 	expect(sent).toContain("結論：既存の実装で条件を満たす。");
+	expect(sent).toContain('\\"executionActive\\":false');
+	expect(sent).not.toContain("claude_work");
 });
 
 test("strict decision output requires the nullable dependency and accepts older replies that omit it", () => {
