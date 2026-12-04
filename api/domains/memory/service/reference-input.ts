@@ -56,7 +56,8 @@ export function createReferenceInputs(deps: {
 	enabled(db: Database): boolean;
 	blocked(db: Database, id: string): boolean;
 	conversation: ConversationService;
-	items(db: Database): readonly MemoryItemDto[];
+	/** The items with these ids (inactive ones included); ids without an item are left out. */
+	items(db: Database, ids: ReadonlySet<string>): readonly MemoryItemDto[];
 	now(): number;
 	forgetSeq(db: Database): number;
 }) {
@@ -104,9 +105,10 @@ export function createReferenceInputs(deps: {
 				} else complete = false;
 			}
 		}
+		const itemIds = new Set(input.itemIds ?? []);
 		const items =
-			input.itemIds?.length && deps.enabled(db) ? deps.items(db) : [];
-		for (const id of new Set(input.itemIds ?? [])) {
+			itemIds.size && deps.enabled(db) ? deps.items(db, itemIds) : [];
+		for (const id of itemIds) {
 			const item = items.find((i) => i.id === id);
 			if (
 				!item ||

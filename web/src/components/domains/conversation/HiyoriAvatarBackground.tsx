@@ -36,12 +36,14 @@ export function HiyoriAvatarBackground({
 	phase = "neutral",
 	interactive = false,
 	backdrop,
+	createModel = createHiyori,
 }: {
 	active: boolean;
 	cue?: AvatarCue | null;
 	phase?: "neutral" | "listening" | "thinking";
 	interactive?: boolean;
 	backdrop?: AvatarBackdrop;
+	createModel?: typeof createHiyori;
 }) {
 	const host = useRef<HTMLDivElement>(null);
 	const [view, setView] = useState(readAvatarView);
@@ -156,7 +158,7 @@ export function HiyoriAvatarBackground({
 		};
 		redraw.current = sync;
 		element.dataset.avatarState = "loading";
-		void createHiyori(element, abort.signal)
+		void createModel(element, abort.signal)
 			.then((loaded) => {
 				if (abort.signal.aborted) {
 					loaded.dispose();
@@ -184,7 +186,7 @@ export function HiyoriAvatarBackground({
 			document.removeEventListener("visibilitychange", sync);
 			reduced.removeEventListener("change", sync);
 		};
-	}, [active]);
+	}, [active, createModel]);
 	return (
 		<div
 			className="hiyori-avatar-background"

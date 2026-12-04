@@ -47,10 +47,18 @@ export class CubismRenderer_WebGL {
 		framebuffer: WebGLFramebuffer | null,
 		viewport: number[],
 	): void;
+	loadShaders(shaderPath?: string): void;
 	drawModel(shaderPath?: string): void;
 	release(): void;
 }
-export const CubismShaderManager_WebGL: { deleteInstance(): void };
+export class CubismShaderManager_WebGL {
+	static getInstance(): CubismShaderManager_WebGL;
+	static deleteInstance(): void;
+	getShader(gl: WebGLRenderingContext): {
+		readonly _isShaderLoading: boolean;
+		readonly _isShaderLoaded: boolean;
+	};
+}
 export class CubismPhysics {
 	static create(bytes: ArrayBuffer, size: number): CubismPhysics;
 	static delete(physics: CubismPhysics): void;

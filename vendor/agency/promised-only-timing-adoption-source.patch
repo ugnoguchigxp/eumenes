@@ -1,0 +1,108 @@
+diff --git a/package.json b/package.json
+index da1cfbd..54e12f5 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.18",
++	"version": "0.1.19",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 24183c0..3e42315 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -121,8 +121,12 @@ export interface AgendaAgent {
+ 		host: () => StepHost,
+ 		signal: AbortSignal,
+ 	): Promise<StepOutcome>;
+-	/** When `step` has something to do next (null: only new information or the host can wake it). */
+-	nextAt(now: number): number | null;
++	/**
++	 * When `step` has something to do next (null: only new information or the host can wake it).
++	 * With the view the next step will get, only what that step may do counts: off screen
++	 * (`promisedOnly`) no plan, and only promised lines.
++	 */
++	nextAt(now: number, host?: StepHost): number | null;
+ 	/** The host's answer to a research ticket: accepted, or refused (busy researcher). */
+ 	researchStarted(ticketId: string, accepted: boolean, at: number): void;
+ 	/**
+@@ -683,8 +687,9 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			};
+ 		},
+ 
+-		nextAt(now) {
++		nextAt(now, host) {
+ 			if (st.stopped) return null;
++			const promisedOnly = host?.promisedOnly === true;
+ 			// An assignment waits for nothing but its retry time (not for a quiet, not for the researcher).
+ 			const assignedAt = st.items
+ 				.filter((i) => isAssignment(i) && i.status === "open")
+@@ -693,12 +698,16 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			const times: number[] = [...assignedAt];
+ 			if (st.quiet.speechUntil !== null && st.quiet.speechUntil > now)
+ 				times.push(st.quiet.speechUntil);
+-			if (st.planDue) times.push(Math.max(now, st.planRetryAt ?? now));
+-			// Nothing that may be said (topics from elsewhere wait while the talk goes on): dig now.
+-			if (canDig(st, now)) times.push(now);
+-			times.push(
+-				Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) + IDLE_PLAN_MS,
+-			);
++			// Off screen nothing is planned: a plan that is due waits for the screen.
++			if (!promisedOnly) {
++				if (st.planDue) times.push(Math.max(now, st.planRetryAt ?? now));
++				// Nothing that may be said (topics from elsewhere wait while the talk goes on): dig now.
++				if (canDig(st, now)) times.push(now);
++				times.push(
++					Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) +
++						IDLE_PLAN_MS,
++				);
++			}
+ 			if (st.researching === null) {
+ 				for (const i of st.items)
+ 					if (i.status === "open" && i.kind === "research" && !isAssignment(i))
+@@ -722,13 +731,15 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				: undefined;
+ 			const readyAt = readyItem ? speechOpenAt(st, now, readyItem) : null;
+ 			if (st.ready) {
+-				if (readyAt !== null) times.push(readyAt);
++				if (readyAt !== null && (!promisedOnly || promisedLine(readyItem!)))
++					times.push(readyAt);
+ 			} else
+ 				for (const i of st.items) {
+ 					const open = speechOpenAt(st, now, i);
+ 					if (
+ 						open !== null &&
+ 						i.status === "open" &&
++						(!promisedOnly || promisedLine(i)) &&
+ 						(i.kind === "talk" ||
+ 							(i.kind === "ask" && !askBlocked(st) && !topicGone(st, i, now)))
+ 					)
+diff --git a/test/agenda/assignments.test.ts b/test/agenda/assignments.test.ts
+index 2738cca..d546be6 100644
+--- a/test/agenda/assignments.test.ts
++++ b/test/agenda/assignments.test.ts
+@@ -619,6 +619,21 @@ test("in a conversation not on screen only a promised report is said, and nothin
+ 	expect(m.kinds).not.toContain("plan");
+ });
+ 
++test("off screen a due plan does not make a step due: the step would plan nothing", async () => {
++	const { agent } = setup();
++	assign(agent, "夕焼けの海の絵を描く");
++	const offScreen = () => ({ busy: false, promisedOnly: true });
++	// The assignment is handed over; what remains is the plan on the user's words.
++	research((await agent.step(0, offScreen, sig())).tickets);
++	agent.infoChanged(1_000);
++	expect(agent.nextAt(1_000)).toBe(1_000);
++	const next = agent.nextAt(1_000, offScreen());
++	expect(next === null || next > 1_000).toBe(true);
++	const out = await agent.step(1_000, offScreen, sig());
++	expect(out.plan).toBeNull();
++	expect(agent.nextAt(1_000, offScreen())).toBe(next);
++});
++
+ test("the planner sees the assignments still running, so it does not talk of them as done", async () => {
+ 	const prompts: string[] = [];
+ 	const llm: LlmPort = {

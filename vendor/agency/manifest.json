@@ -1,21 +1,21 @@
 {
 	"package": "eumenes-agency",
-	"version": "0.1.18",
-	"artifact": "eumenes-agency-0.1.18-e43d10b88f77-8b99503ccf6a.tgz",
-	"sha256": "8b99503ccf6af635e13d2cea17d5f2adf717f359fccca1c43cc96b71c263e149",
-	"size": 280215,
+	"version": "0.1.19",
+	"artifact": "eumenes-agency-0.1.19-52c27f4bfab9-570af56d3efc.tgz",
+	"sha256": "570af56d3efc3247325a7ac0a23a91ed2854ce302ad8d69b5860be7f72eb537a",
+	"size": 280354,
 	"INSTRUCTION_VERSION": "p0e-instructions-29",
 	"HOST_RULES_VERSION": "host-rules-26",
-	"gitSha": "e43d10b88f7703c7991ccba6ff52d69172cddbc0",
+	"gitSha": "52c27f4bfab9d42d5e3782d99e46d9c2230c6fd9",
 	"dirty": true,
-	"builtAt": "2026-11-29T04:24:39.084Z",
+	"builtAt": "2026-12-04T12:30:26.211Z",
 	"adoptionSource": {
-		"baseCommit": "e43d10b88f7703c7991ccba6ff52d69172cddbc0",
-		"patchFile": "research-overlap-adoption-source.patch",
-		"patchSha256": "3062fca7c389d5ab1145494dea259208a3fad8527b0c7bc2147099dfb23a806d",
+		"baseCommit": "52c27f4bfab9d42d5e3782d99e46d9c2230c6fd9",
+		"patchFile": "promised-only-timing-adoption-source.patch",
+		"patchSha256": "9f19b3735917206577fcb64adec3e83bcec962fc7cb500d53bad1e6ab9e983e7",
 		"sourceFiles": {
 			"LICENSE": "d0ab62e002125a8e6852aca037c33779e980ad9b0e0f517d99b13ea54e039a6b",
-			"package.json": "437a52efb0bc2b8f4b35a7dc2008758c54c75916122a97ad1ed1cd44d96116f1",
+			"package.json": "640f123aad3c90db637260d9b874e50eb4b3949456bec4ff5ba7ad3a22afa4ba",
 			"runtime/agenda/agenda-goals.ts": "05ea2b39f85d094c7231134a7eb1220e1966d8056c8c348fc6ac226ff79934c3",
 			"runtime/agenda/codex-goal-design.ts": "f75f4a044dc7e8341cdcb118dda6d984fcc0ca1d71cab9ea9079cbb20eb33112",
 			"runtime/agenda/docs.ts": "a255d832b4ed244b7811c059d9012d9fe0d52f2eee06a39f8157ec87a18eebe8",
@@ -32,7 +32,7 @@
 			"runtime/agenda/state-file.ts": "8b5b05b3b7ccce15169f516492a3625e3295870a6bdc37b307c97e12c5cd8879",
 			"runtime/agenda/web-research.ts": "166659e94facaa116bbd466f13883364f669651d42160a6522c7e497dce8daac",
 			"scripts/pack.ts": "124f8f2c36b5caa95165e4cbbf028ab0da148a8eaa67404ca0368d296ab576d2",
-			"src/agenda/agent.ts": "fa3fa635ed14bd1b3458d70fb2e10dfc9fef3840c12ccf06d9679310e2bbc6d7",
+			"src/agenda/agent.ts": "bfdc19716c6684da7eb0f0bf3a78b212c6faf018905d665b8edc0bb4fdc19718",
 			"src/agenda/ask-check.ts": "76ee5996ee9d9cfab3fdba6b9fc57d3cb9c909986b071c3b051f554c0ed5f760",
 			"src/agenda/asked.ts": "3c99df7b0dd7da74945dfdcff4628876bbc7698b633c3cd3e101d8b957a54024",
 			"src/agenda/check.ts": "027c95bc183478b1d2b090b9ad6246a928a971277d3a9d1493429edacdaf56f5",
@@ -111,9 +111,9 @@
 			"tsconfig.build.json": "fa22e196413c17c4a3d58d1064021f24f21c4264fbd42e2ec5c04b81aadd1bef",
 			"tsconfig.json": "1c81cf9c06ac5a8894a8d60e358e04cef018537b89d59809f037605016d73dfb"
 		},
-		"sourceHash": "d8a2f9735959fbc6840cef1d5bc68965b4ea1f771811761dab32d9d6a6d5ded3"
+		"sourceHash": "242c1633941ea9cb7c7b4fc5234119d8f22eadc4b56f1d2fedcd2f0c42d0b2a9"
 	},
-	"derivedFrom": "eumenes-agency-0.1.17-944f29ac970e-124ad4a7db0c.tgz",
+	"derivedFrom": "eumenes-agency-0.1.18-e43d10b88f77-8b99503ccf6a.tgz",
 	"normalizedWith": "normalize-pack.py",
 	"compiler": "typescript@5.9.3"
 }

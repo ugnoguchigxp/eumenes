@@ -71,6 +71,32 @@ test("normal inference and prewarm perform zero SQLite writes and update lastAcc
 	});
 });
 
+test("attempt eviction keeps successful receipts until adoption", async () => {
+	const { store, inference } = await setup({ local: async () => "ok" });
+	const deadline = Date.now() + 60_000;
+	const signal = new AbortController().signal;
+	const capture = (subject: string) =>
+		store.write((db) =>
+			inference.captureInTransaction(db, subject, "llm", deadline),
+		);
+	const execute = (id: string) =>
+		inference.executeRequest(id, messages, signal);
+
+	const receipt = await execute(await capture("awaiting-adoption"));
+	const other = await capture("other-request");
+	for (let count = 0; count < 1_024; count++) await execute(other);
+
+	// A new request triggers eviction while both older requests await adoption.
+	await capture("new-request");
+	expect(inference.inspectAttempts()).toHaveLength(1_025);
+	await inference.cancelSubject("other-request");
+	expect(inference.inspectAttempts(other)).toHaveLength(1_023);
+
+	expect(
+		await store.write((db) => inference.acceptInTransaction(db, receipt)),
+	).toBe(true);
+});
+
 test("failures and non-prewarm control rejections persist to inference_errors without snapshot; cancellations do not", async () => {
 	const h = await setup({
 		local: async () => {

@@ -1,4 +1,4 @@
-import { createHiyori } from "../../web/src/domains/avatar/live2d/model";
+import { createHiyori } from "../../web/src/domains/avatar";
 import { createAudioController } from "../../web/src/domains/audio/controller";
 import { createLivePcm, pcm16 } from "../../web/src/domains/audio/live-pcm";
 import { readAssistantMouth } from "../../web/src/domains/audio/assistant-speech";

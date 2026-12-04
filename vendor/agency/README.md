@@ -23,3 +23,5 @@ Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts
 0.1.17 は 0.1.16（`eumenes_agency` の `944f29a` にコミット済み）の上に、返事の規則（`agendaReplySystem`）の調べものの一文を「調べ方や時点・範囲は担当が決めるので、聞き返さずに頼みます。」にする変更を加えた。live 確認で、会話エージェントが基準日を聞き返して調べものを頼まなかったため（`spec/.todo/web-note-auto-depth-2026-11-28.md` §12）。`research-conditions-adoption-source.patch` は `baseCommit`（`944f29a`）からの差分。
 
 0.1.18 は 0.1.17（`eumenes_agency` の `e43d10b` にコミット済み）の上に、依頼の根拠の発言の範囲 `wordsSinceAsked`（`src/agenda/asked.ts`）と、頼まれた依頼が走っている自発の調べものと重なるとき（同じ本人の発言と、題材の重なり `RUNNING_THEME_OVERLAP` 0.3 以上）に新しく始めず走っている方を頼まれたものに上げる `requestResearch` の変更、そのときのツール結果 `running:` を加えた（`spec/.todo/requested-research-first-2026-11-29.md`）。`research-overlap-adoption-source.patch` は `baseCommit`（`e43d10b`）からの差分（新規の `asked.ts` を含む）。
+
+0.1.19 は 0.1.18（`eumenes_agency` の `52c27f4` にコミット済み）の上に、`nextAt` が次の段取りと同じホストの見え方（`StepHost`）を受け取る変更を加えた。`promisedOnly`（画面に出ていない会話、作業報告待ち）では段取りが計画も掘り下げもせず約束した発話だけを話すので、`nextAt` も計画・掘り下げ・約束していない発話の時刻を数えない。数えていたため、画面外で計画が待ちになった会話の段取りが 0ms 間隔で回り続け、backend の CPU を使い切っていた（2026-12-04）。`promised-only-timing-adoption-source.patch` は `baseCommit`（`52c27f4`）からの差分。直接の採用元は 0.1.18 の tgz。直接の採用元でなくなった 0.1.17 の SHA-256 ファイルは削除した。

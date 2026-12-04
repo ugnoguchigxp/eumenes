@@ -292,11 +292,8 @@ export function evictCommitted(
 	if (committed.attempts.size > MAX_ATTEMPTS) {
 		const evictableAttempts: AttemptRow[] = [];
 		for (const attempt of committed.attempts.values()) {
-			if (
-				attempt.status === "running" ||
-				attempt.accepted === 1 ||
-				activeIds.has(attempt.requestId)
-			)
+			// A finished attempt can still be needed by its request or a pending child.
+			if (attempt.accepted === 1 || protectedIds.has(attempt.requestId))
 				continue;
 			evictableAttempts.push(attempt);
 		}
