@@ -1,26 +1,15 @@
-import {
-	mkdir,
-	mkdtemp,
-	readdir,
-	realpath,
-	rm,
-	writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runCodexTurn } from "../../../packages/coding-runner/src/codex-turn";
-import {
-	codexRuntime,
-	createCodexHome,
-	disabledFeatures,
-} from "../../domains/inference";
+import { codexRuntime, disabledFeatures } from "../../domains/inference";
+import { codexTemporaries, isolateCodex } from "./codex-isolation";
 import type { InspectSource } from "../../domains/web-note";
 import { sourceReportSchema, sourceResult } from "./source-report";
 import { copySourceSnapshot, resolveSourceCommit } from "./source-snapshot";
 import { copySourceWorktree } from "./source-worktree";
 import { sourceExcerpt } from "./source-excerpt";
 
-const prefix = "eumenes-source-inspect-";
+const temporaries = codexTemporaries("eumenes-source-inspect-");
 const permission = "eumenes-source";
 
 function permissions(directory: string) {
@@ -75,24 +64,6 @@ async function verifyPermissions(
 	signal.throwIfAborted();
 }
 
-async function recoverDirectories(root: string) {
-	for (const entry of await readdir(root, { withFileTypes: true })) {
-		const match = /^eumenes-source-inspect-([1-9][0-9]*)-[A-Za-z0-9]+$/u.exec(
-			entry.name,
-		);
-		if (!entry.isDirectory() || !match) continue;
-		try {
-			process.kill(Number(match[1]), 0);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ESRCH")
-				await rm(join(root, entry.name), {
-					recursive: true,
-					force: true,
-				}).catch(() => {});
-		}
-	}
-}
-
 export async function createCodexSourceInspect(
 	environment: Readonly<Record<string, string | undefined>>,
 	executable: string,
@@ -101,16 +72,10 @@ export async function createCodexSourceInspect(
 ): Promise<InspectSource | undefined> {
 	const runtime = codexRuntime(environment, executable);
 	if (!runtime || process.platform !== "darwin") return;
-	const personalHome =
-		runtime.env.CODEX_HOME ??
-		(runtime.env.HOME ? join(runtime.env.HOME, ".codex") : null);
-	const root = await realpath(tmpdir()).catch(() => null);
-	if (!root) return;
-	await recoverDirectories(root).catch(() => {});
-	const prepare = () => mkdtemp(join(root, `${prefix}${process.pid}-`));
+	await temporaries.recover().catch(() => {});
 
 	// Probe the effective profile before making the capability selectable.
-	const probe = await prepare().catch(() => null);
+	const probe = await temporaries.prepare().catch(() => null);
 	if (!probe) return;
 	try {
 		const directory = join(probe, "source");
@@ -137,24 +102,12 @@ export async function createCodexSourceInspect(
 	return {
 		resolveCommit: (signal) => resolveSourceCommit(repository, signal),
 		async inspect({ commit, prompt, signal }) {
-			const temporary = await prepare();
+			const temporary = await temporaries.prepare();
 			try {
 				const directory = join(temporary, "workspace");
 				const sources = join(directory, "source");
 				const baseline = join(directory, "before");
-				const launcher = join(temporary, "codex");
-				const home = createCodexHome(
-					join(temporary, "codex-home"),
-					personalHome ? join(personalHome, "auth.json") : null,
-				);
-				await home.ready();
-				// The SDK's configuration API cannot pass these CLI flags. The launcher adds them
-				// before the SDK's options without evaluating any of the prompt or arguments.
-				await writeFile(
-					launcher,
-					'#!/bin/sh\n[ "$1" = "exec" ] || exit 64\nshift\nexec "$EUMENES_INSPECT_CODEX" exec --ephemeral --ignore-user-config --ignore-rules "$@"\n',
-					{ mode: 0o700, flag: "wx" },
-				);
+				const codex = await isolateCodex(temporary, runtime);
 				const previous = await copySourceSnapshot(
 					repository,
 					baseline,
@@ -170,12 +123,8 @@ export async function createCodexSourceInspect(
 				const lineCounts = new Map(current);
 				for (const path of removed) lineCounts.set(path, previous.get(path)!);
 				const turn = await run({
-					command: launcher,
-					env: {
-						...runtime.env,
-						CODEX_HOME: home.path,
-						EUMENES_INSPECT_CODEX: runtime.command,
-					},
+					command: codex.command,
+					env: codex.env,
 					reasoning: "low",
 					webSearch: "disabled",
 					inspection: { directory, outputSchema: sourceReportSchema },

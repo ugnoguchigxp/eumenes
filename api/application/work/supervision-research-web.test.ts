@@ -90,7 +90,12 @@ test("conversation and supervised research use the same Codex search turn with o
 		expect(calls).toHaveLength(2);
 		const [{ signal: _first, ...first }, { signal: _second, ...second }] =
 			calls as [CodexTurnInput, CodexTurnInput];
-		expect(first).toEqual(second);
+		// The same turn but for the fresh Codex home each turn starts from.
+		const fresh = ({ command: _command, env, ...rest }: typeof first) => ({
+			...rest,
+			env: { ...env, CODEX_HOME: "" },
+		});
+		expect(fresh(first)).toEqual(fresh(second));
 		expect(first.webSearch).toBe("live");
 		expect(first.prompt).toContain(h.request);
 		expect(first.prompt).not.toContain(privateRef);
