@@ -80,7 +80,7 @@ export function ArtifactRenderer({
 	return (
 		<ArtifactRuntimeContext.Provider value={runtime}>
 			<ArtifactBoundary resetKey={`${validated.lang}:${revisions}`}>
-				<div className="artifact-ui">
+				<div className="artifact-ui" data-view={validated.request.view}>
 					<Renderer
 						response={validated.lang}
 						library={artifactLibrary}

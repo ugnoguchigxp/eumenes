@@ -9,14 +9,8 @@ import {
 	type Ref,
 } from "react";
 import { Plate, PlateContent } from "platejs/react";
-import {
-	Download,
-	FileText,
-	FolderOpen,
-	PencilLine,
-	Upload,
-} from "lucide-react";
-import { ActionButton, CreateButton } from "../ActionButton";
+import { Download, Eye, FileText, FolderOpen, Upload } from "lucide-react";
+import { ActionButton, CreateButton, EditButton } from "../ActionButton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../Tabs";
 import { MarkdownFileBrowser } from "./file-browser";
 import { MarkdownHeaderDelete } from "./header-delete";
@@ -98,7 +92,17 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 	const downloadRef = useRef<(() => void) | null>(null);
 	const [editorEpoch, setEditorEpoch] = useState(0);
 	const { onLibrary } = props;
-	const [view, setView] = useState(props.current ? "editor" : "files");
+	const documentId = props.current?.id;
+	const [view, setView] = useState(documentId ? "editor" : "files");
+	const [editing, setEditing] = useState(false);
+	const [composing, setComposing] = useState(false);
+	const [previousId, setPreviousId] = useState(documentId);
+	if (documentId !== previousId) {
+		setPreviousId(documentId);
+		setEditing(false);
+		setComposing(false);
+		if (documentId) setView("editor");
+	}
 	const [reveal, setReveal] = useState<RevealRequest>();
 	const [localDraftId, setLocalDraftId] = useState(
 		props.recovery?.documentId ?? null,
@@ -129,18 +133,16 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 			})),
 	};
 	const libraryRequested = useRef(false);
-	const previousId = useRef(props.current?.id);
 	useEffect(() => {
 		if (view === "files" && !libraryRequested.current) {
 			libraryRequested.current = true;
 			onLibrary();
 		}
 	}, [view, onLibrary]);
-	useEffect(() => {
-		if (props.current?.id && props.current.id !== previousId.current)
-			setView("editor");
-		previousId.current = props.current?.id;
-	}, [props.current?.id]);
+	function showDocument(editing = false) {
+		setEditing(editing);
+		setView("editor");
+	}
 	function changeView(value: string) {
 		setView(value);
 		if (value === "files") {
@@ -157,10 +159,12 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 		if (ok) {
 			props.onDraft(null);
 			setLocalDraftId(null);
+			setComposing(false);
 			setEditorEpoch((n) => n + 1);
 		}
 		return !!ok;
 	}
+	const modeLabel = editing ? "閲覧に戻る" : "編集";
 	return (
 		<section className="ds-markdown-workspace" aria-label="Markdown文書">
 			<Tabs
@@ -177,29 +181,39 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 						<TabsTrigger value="files" icon={FolderOpen}>
 							ファイル一覧
 						</TabsTrigger>
-						<TabsTrigger
-							value="editor"
-							icon={PencilLine}
-							disabled={!props.current}
-						>
-							編集
+						<TabsTrigger value="editor" disabled={!props.current}>
+							本文
 						</TabsTrigger>
 					</TabsList>
 					<div className="ds-markdown-header-actions">
-						<CreateButton
-							iconOnly
-							variant="outline"
-							label="新規文書"
-							title="新規文書"
-							disabled={props.pending}
-							onClick={() =>
-								void props.onNew("無題", {
-									formatVersion: 1,
-									nodes: [{ type: "p", children: [{ text: "" }] }],
-									originalMarkdown: null,
-								})
-							}
-						/>
+						<div className="ds-markdown-document-actions">
+							{view === "editor" && props.current && (
+								<EditButton
+									type="button"
+									iconOnly
+									variant="outline"
+									icon={editing ? Eye : undefined}
+									label={modeLabel}
+									title={modeLabel}
+									disabled={composing}
+									onClick={() => setEditing((value) => !value)}
+								/>
+							)}
+							<CreateButton
+								iconOnly
+								variant="outline"
+								label="新規文書"
+								title="新規文書"
+								disabled={props.pending}
+								onClick={() =>
+									void props.onNew("無題", {
+										formatVersion: 1,
+										nodes: [{ type: "p", children: [{ text: "" }] }],
+										originalMarkdown: null,
+									})
+								}
+							/>
+						</div>
 						<ActionButton
 							iconOnly
 							variant="outline"
@@ -226,7 +240,7 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 								[]
 							}
 							localInput={localDraftId === props.current?.id}
-							onEditCurrent={() => setView("editor")}
+							onEditCurrent={() => showDocument(true)}
 							onDiscardCurrent={discardCurrent}
 						/>
 						{props.sessionState === "active" && (
@@ -281,11 +295,15 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 						reveal={view === "files" ? reveal : undefined}
 						localInput={localDraftId === props.current?.id}
 						onDiscardCurrent={discardCurrent}
+						onEditCurrent={async () => {
+							if (documentId && (await props.onSelect(documentId)) !== false)
+								showDocument(true);
+						}}
 						onEditLocal={async (id) => {
-							if ((await props.onSelect(id)) !== false) setView("editor");
+							if ((await props.onSelect(id)) !== false) showDocument();
 						}}
 						onEditRemote={async (id) => {
-							if ((await props.onOpen(id)) !== false) setView("editor");
+							if ((await props.onOpen(id)) !== false) showDocument();
 						}}
 					/>
 				</TabsContent>
@@ -301,6 +319,9 @@ function EditableWorkspace(props: MarkdownWorkspaceProps) {
 							{...props}
 							current={props.current}
 							downloadRef={downloadRef}
+							editing={editing}
+							composing={composing}
+							onComposingChange={setComposing}
 							onDraft={(draft) => {
 								setLocalDraftId(draft?.documentId ?? null);
 								props.onDraft(draft);
@@ -324,8 +345,12 @@ function DocumentEditor(
 	props: MarkdownWorkspaceProps & {
 		current: MarkdownCurrent;
 		downloadRef: Ref<() => void>;
+		editing: boolean;
+		composing: boolean;
+		onComposingChange(composing: boolean): void;
 	},
 ) {
+	const { editing, composing } = props;
 	const recovery =
 		props.recovery?.documentId === props.current.id ? props.recovery : null;
 	const initial = recovery?.document ?? props.current.document;
@@ -338,8 +363,7 @@ function DocumentEditor(
 	const [conflict, setConflict] = useState(
 		!!recovery && recovery.baseRevision !== props.current.revision,
 	);
-	const [composing, setComposing] = useState(false),
-		composingRef = useRef(false);
+	const composingRef = useRef(false);
 	const original = useRef(initial.originalMarkdown);
 	useImperativeHandle(
 		props.downloadRef,
@@ -523,30 +547,32 @@ function DocumentEditor(
 			{conflict && (
 				<div className="ds-markdown-notice" role="alert">
 					別の編集が先に反映されています。入力中の内容は保持しています。Markdownを書き出して残すか、変更を破棄して最新の文書を読み込んでください。
-					<button
-						onClick={() => {
-							if (
-								!window.confirm(
-									"入力中の変更を破棄して、最新の文書を読み込みますか？",
+					{editing && (
+						<button
+							onClick={() => {
+								if (
+									!window.confirm(
+										"入力中の変更を破棄して、最新の文書を読み込みますか？",
+									)
 								)
-							)
-								return;
-							const r = latest.current.current!;
-							base.current = r.revision;
-							original.current = r.document.originalMarkdown;
-							editor.tf.setValue(structuredClone(r.document.nodes));
-							shown.current = JSON.stringify(editor.children);
-							rendered.current = shown.current;
-							pristine.current = r.document;
-							setTitle(r.title);
-							dirtyRef.current = false;
-							setDirty(false);
-							setConflict(false);
-							props.onDraft(null);
-						}}
-					>
-						最新を読み込む
-					</button>
+									return;
+								const r = latest.current.current!;
+								base.current = r.revision;
+								original.current = r.document.originalMarkdown;
+								editor.tf.setValue(structuredClone(r.document.nodes));
+								shown.current = JSON.stringify(editor.children);
+								rendered.current = shown.current;
+								pristine.current = r.document;
+								setTitle(r.title);
+								dirtyRef.current = false;
+								setDirty(false);
+								setConflict(false);
+								props.onDraft(null);
+							}}
+						>
+							最新を読み込む
+						</button>
+					)}
 				</div>
 			)}
 			<MarkdownSaveNotice
@@ -579,6 +605,7 @@ function DocumentEditor(
 			/>
 			<Plate
 				editor={editor}
+				readOnly={!editing}
 				onValueChange={() => {
 					const json = JSON.stringify(editor.children);
 					if (shown.current === json) return;
@@ -586,18 +613,18 @@ function DocumentEditor(
 					changed();
 				}}
 			>
-				<MarkdownToolbar editor={editor} disabled={composing} />
+				{editing && <MarkdownToolbar editor={editor} disabled={composing} />}
 				<PlateContent
 					aria-label="文書本文"
 					className="ds-markdown-content"
 					spellCheck={false}
 					onCompositionStart={() => {
 						composingRef.current = true;
-						setComposing(true);
+						props.onComposingChange(true);
 					}}
 					onCompositionEnd={() => {
 						composingRef.current = false;
-						setComposing(false);
+						props.onComposingChange(false);
 						if (dirtyRef.current) persist();
 					}}
 				/>

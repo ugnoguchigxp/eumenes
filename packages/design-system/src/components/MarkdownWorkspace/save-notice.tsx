@@ -14,6 +14,7 @@ const errorMessage = (code: string) => {
 export function MarkdownSaveNotice(
 	props: MarkdownWorkspaceProps & {
 		current: MarkdownCurrent;
+		editing: boolean;
 		composing: boolean;
 		onKeep(): Promise<void>;
 		onLoad(): Promise<void>;
@@ -29,32 +30,36 @@ export function MarkdownSaveNotice(
 						<summary>Doclingの最新版: {current.conflict.entry.title}</summary>
 						<pre>{current.conflict.markdown}</pre>
 					</details>
-					<button
-						disabled={props.pending || props.composing || !props.onResolve}
-						onClick={() => {
-							if (
-								window.confirm(
-									"表示した最新版を保存の基準にします。手元の編集を残し、次の保存で反映しますか？",
-								)
-							)
-								void props.onKeep();
-						}}
-					>
-						手元の編集を使う
-					</button>
-					<button
-						disabled={props.pending || props.composing || !props.onReload}
-						onClick={() => {
-							if (
-								window.confirm(
-									"手元の変更を破棄して、Doclingの最新版を読み込みますか？",
-								)
-							)
-								void props.onLoad();
-						}}
-					>
-						Doclingの最新版を使う
-					</button>
+					{props.editing && (
+						<>
+							<button
+								disabled={props.pending || props.composing || !props.onResolve}
+								onClick={() => {
+									if (
+										window.confirm(
+											"表示した最新版を保存の基準にします。手元の編集を残し、次の保存で反映しますか？",
+										)
+									)
+										void props.onKeep();
+								}}
+							>
+								手元の編集を使う
+							</button>
+							<button
+								disabled={props.pending || props.composing || !props.onReload}
+								onClick={() => {
+									if (
+										window.confirm(
+											"手元の変更を破棄して、Doclingの最新版を読み込みますか？",
+										)
+									)
+										void props.onLoad();
+								}}
+							>
+								Doclingの最新版を使う
+							</button>
+						</>
+					)}
 				</div>
 			)}
 			{current.saveError && (

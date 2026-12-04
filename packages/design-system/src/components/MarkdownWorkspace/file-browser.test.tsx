@@ -146,6 +146,7 @@ test("folder rows, breadcrumb and file table replace the document selector and b
 test("switching to files and back retains unapplied typing and the icon save has an accessible label", async () => {
 	const p = props(current());
 	render(<MarkdownWorkspace {...p} />);
+	await userEvent.click(screen.getByRole("button", { name: "編集" }));
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "まだ反映していない題名" },
 	});
@@ -165,7 +166,7 @@ test("switching to files and back retains unapplied typing and the icon save has
 	expect(
 		screen.queryByRole("textbox", { name: "文書名" }),
 	).not.toBeInTheDocument();
-	await userEvent.click(screen.getByRole("tab", { name: "編集" }));
+	await userEvent.click(screen.getByRole("tab", { name: "本文" }));
 	expect(screen.getByRole("textbox", { name: "文書名" })).toHaveValue(
 		"まだ反映していない題名",
 	);
@@ -370,6 +371,7 @@ test("idle typing reaches the temporary cache without applying or saving to Docl
 		onCache: vi.fn(async () => true),
 	};
 	render(<MarkdownWorkspace {...p} />);
+	await userEvent.click(screen.getByRole("button", { name: "編集" }));
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "一時保存する題名" },
 	});

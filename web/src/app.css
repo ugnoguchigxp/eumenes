@@ -819,6 +819,24 @@ select:focus-visible {
 .artifact-panel-body:has(.aui-service-workspace) {
 	padding: 0;
 }
+.artifact-panel-body
+	> .toolchain-artifact:has(
+		> .artifact-ui[data-view="markdown-workspace"] .ds-markdown-views
+	),
+.artifact-panel-body
+	> .artifact-ui[data-view="markdown-workspace"]:has(.ds-markdown-views) {
+	height: 100%;
+}
+.artifact-panel-body
+	.artifact-ui[data-view="markdown-workspace"]:has(.ds-markdown-views),
+.artifact-panel-body
+	.artifact-ui[data-view="markdown-workspace"]
+	div:has(.ds-markdown-views) {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+}
 .artifact-panel-body:has(
 		:is(
 			.music-workspace,
