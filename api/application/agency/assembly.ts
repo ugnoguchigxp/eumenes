@@ -22,6 +22,7 @@ export function assembleAgency(
 		| "continuity"
 		| "steward"
 		| "routeSpeechInTransaction"
+		| "onVoiceInput"
 		| "state"
 		| "steering"
 		| "researchRevision"
@@ -58,13 +59,13 @@ export function assembleAgency(
 		},
 	dialogue: () => Pick<
 		DialogueService,
-		"conversationHasActiveRunInTransaction" | "recordSpontaneousInTransaction"
+		"conversationsWithActiveRunInTransaction" | "recordSpontaneousInTransaction"
 	> &
 		Partial<
 			Pick<
 				DialogueService,
 				| "backgroundDiagnosticInTransaction"
-				| "activeSpecialistAgentLabelInTransaction"
+				| "activeSpecialistAgentLabelsInTransaction"
 				| "repairDiagnosticReferenceInTransaction"
 			>
 		> &
@@ -97,13 +98,14 @@ export function assembleAgency(
 			targetsSettled: (conversationId) =>
 				dialogue().targetsSettled?.(conversationId),
 		},
-		conversationBusy: (db, conversationId) =>
-			dialogue().conversationHasActiveRunInTransaction(db, conversationId),
-		backgroundPaused: (db, conversationId) =>
-			dialogue().activeSpecialistAgentLabelInTransaction?.(
-				db,
-				conversationId,
-			) === "Collaboration",
+		busyConversations: (db) =>
+			dialogue().conversationsWithActiveRunInTransaction(db),
+		pausedConversations: (db) =>
+			new Set(
+				[
+					...(dialogue().activeSpecialistAgentLabelsInTransaction?.(db) ?? []),
+				].flatMap(([id, label]) => (label === "Collaboration" ? [id] : [])),
+			),
 		backgroundDiagnostic: (db, conversationId) =>
 			dialogue().backgroundDiagnosticInTransaction?.(db, conversationId) ??
 			null,

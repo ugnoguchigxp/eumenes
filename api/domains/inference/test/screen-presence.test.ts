@@ -157,3 +157,30 @@ test("one screen plays sound: the voice session first, then the latest touch, th
 		screen.close();
 	}
 });
+
+test("each newer press or keystroke a screen reports is told once, in this server's time", () => {
+	jest.useFakeTimers();
+	const screen = createScreenPresence(
+		() => ({ retain: () => {} }),
+		() => () => {},
+	);
+	const told: number[] = [];
+	const stop = screen.onGesture((at) => told.push(at));
+	try {
+		screen.update("one", 1, true, Date.now());
+		screen.update("one", 2, true, Date.now(), { gestureAgeMs: 5000 });
+		const first = Date.now() - 5000;
+		// The same press reported again, or an older one, is not a new sign.
+		screen.update("one", 3, true, Date.now(), { gestureAgeMs: 5000 });
+		screen.update("one", 4, true, Date.now(), { gestureAgeMs: 9000 });
+		jest.advanceTimersByTime(2000);
+		screen.update("one", 5, true, Date.now(), { gestureAgeMs: 0 });
+		expect(told).toEqual([first, Date.now()]);
+		stop();
+		jest.advanceTimersByTime(1000);
+		screen.update("one", 6, true, Date.now(), { gestureAgeMs: 0 });
+		expect(told).toHaveLength(2);
+	} finally {
+		screen.close();
+	}
+});

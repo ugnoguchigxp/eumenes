@@ -122,7 +122,8 @@ test("a checkpoint keeps the open promises and the quiet across a restart, and n
 		const saved = f.h.store.read((db) =>
 			db
 				.query(
-					"SELECT snapshot_json FROM dialogue_agency_state WHERE conversation_id='ao'",
+					`SELECT snapshot_json || coalesce((SELECT group_concat(body || coalesce(inputs_json,''),'') FROM dialogue_agency_notes WHERE conversation_id='ao'),'') AS snapshot_json
+					FROM dialogue_agency_state WHERE conversation_id='ao'`,
 				)
 				.get(),
 		) as { snapshot_json: string };

@@ -13,7 +13,7 @@ import type { ToolchainRoutingPort } from "../contracts/toolchains";
 import {
 	agencyWork,
 	agencyWorks,
-	agencyRecords,
+	agencyRecord,
 	insertAgencyWork,
 	authorizeAgencyAction,
 	autonomousActionSource,
@@ -203,10 +203,8 @@ export function createAgencyActions(deps: AgencyActionDeps) {
 				throw new Error("agency_approval_required");
 			const policy = limits(db);
 			const now = deps.now();
-			const record = agencyRecords(db).find(
-				(r) =>
-					r.conversationId === input.conversationId && r.epoch === input.epoch,
-			);
+			const held = agencyRecord(db, input.conversationId);
+			const record = held?.epoch === input.epoch ? held : null;
 			if (!record || input.deadline <= now)
 				throw new Error("agency_origin_stale");
 			const snapshot =

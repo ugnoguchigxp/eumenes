@@ -50,6 +50,7 @@ export {
 	type AgendaResearchRefusal,
 	type AgendaResearchTicket,
 	type AgendaAssignment,
+	type AgendaAwayMaterial,
 	type AssignmentSource,
 	type AssignmentDetails,
 } from "./contracts/agency-always-on";

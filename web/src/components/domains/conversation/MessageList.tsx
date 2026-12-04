@@ -50,6 +50,7 @@ const THOUGHT_MARK: Record<string, string> = {
 	profile: "🗓",
 	quiet: "🤫",
 	error: "⚠",
+	return: "👋",
 };
 const THOUGHT_PREFIX: Record<string, string> = {
 	plan: "+ ",

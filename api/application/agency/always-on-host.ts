@@ -3,14 +3,12 @@ import type {
 	AgencyActivity,
 	AgencyThought,
 } from "../../domains/dialogue/contracts/agency-status";
-import { toErrorCode } from "../../infrastructure/error-code";
-import { getLogger } from "../../infrastructure/logger";
-import { createAgencyActivity } from "./always-on-activity";
 import { createAgendaCheckpoints } from "./always-on-checkpoint";
 import { collectAgendaResults, runAgendaStep } from "./always-on-cycle";
 import { prepareNoteDisplay } from "./always-on-flow";
-import { createAgendaHearing } from "./always-on-heard";
 import { createAgendaPorts } from "./always-on-ports";
+import { createAgendaPresence } from "./always-on-presence";
+import { createAgendaAttention } from "./always-on-busy";
 import { createTargetQueue } from "./always-on-target";
 import {
 	type AgendaHostState,
@@ -33,8 +31,6 @@ import { type AgendaScope, agendaReady } from "./always-on-scope";
 import { agendaSettingsKey } from "./always-on-settings";
 import { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
-
-const log = getLogger("agency");
 
 /**
  * The always-on runtime: the agenda agent (eumenes-agency/agenda) of each conversation, and what Eumenes runs around
@@ -72,25 +68,12 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	};
 	const digest = () => agendaSettingsKey(deps.settings.get());
 	const hostDigest = digest();
-	const activity = createAgencyActivity({
+	const { activity, hearing, busy, paused } = createAgendaAttention({
+		deps,
 		now,
-		changed: () => syncBusy(),
-		setTimer,
-		clearTimer,
-	});
-	// When the agent's words count as said: at the end of their reading on a screen of the conversation.
-	const hearing = createAgendaHearing({
-		now,
-		attended: (id) => activity.attended(id),
-		playing: (id) => activity.playing(id),
 		setTimer,
 		clearTimer,
 		wake: () => syncBusy(),
-		failed: (c, error) =>
-			log.warn("agency.heard_failed", {
-				subjectId: c.id,
-				reason: toErrorCode(error, "heard_failed"),
-			}),
 	});
 	/** Steps that hold a line until the user is free again. */
 	const idleWaiters = new Set<() => void>();
@@ -101,10 +84,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		active: () =>
 			on() && state.activeId ? convs.get(state.activeId) : undefined,
 		scope: (id) => convs.get(id),
-		idle: (c) =>
-			!recovering.has(c.id) &&
-			!busy(c) &&
-			!deps.store.read((db) => deps.backgroundPaused?.(db, c.id)),
+		idle: (c) => !recovering.has(c.id) && !busy(c) && !paused(c),
 	});
 	const prepareDisplay = prepareNoteDisplay.bind(null, deps, {
 		now,
@@ -130,24 +110,17 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 			void kickScope(scope);
 		},
 	});
-	function busy(c: AgendaScope) {
-		return (
-			// Its last words are still being read aloud.
-			c.unheard.length > 0 ||
-			activity.busy(c.id) ||
-			deps.inference.foregroundBusy() ||
-			deps.store.read((db) => deps.conversationBusy(db, c.id))
-		);
-	}
 	const cycleHost = () => ({
 		deps,
 		convs,
 		on,
 		now,
 		busy,
+		paused,
 		digest,
 		save: () => save(),
 		active: () => state.activeId,
+		lastSign: () => presence.last(),
 		refresh: (c: AgendaScope) => refresh(c),
 		hearing,
 		idle,
@@ -218,6 +191,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		invalidateAgendaScope(state, idleWaiters, c);
 	const {
 		save,
+		nextValidityEnd,
 		saveInTransaction,
 		saveScopeInTransaction,
 		refresh,
@@ -237,6 +211,22 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 			state.savedCursor = value;
 		},
 	});
+	/** The user's signs: a return after a while brings the welcome back of the agent in charge. */
+	const presence = createAgendaPresence({
+		deps,
+		now,
+		active: () =>
+			on() && state.activeId ? convs.get(state.activeId) : undefined,
+		feed: () =>
+			state.savedCursor < 0
+				? null
+				: { cursor: state.savedCursor, activeId: state.activeId },
+		kick: (c) => {
+			schedule();
+			void kickScope(c);
+		},
+		track,
+	});
 	/** The outbox up to its head, into the agents. Synchronous: the cursor and the agents move together. */
 	const feedEvents = () =>
 		drainConversationOutbox({
@@ -253,6 +243,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 			setTimer,
 			clearTimer,
 			records,
+			signed: (at) => presence.sign(at, "words"),
 		});
 	const collect = () =>
 		collectAgendaResults({
@@ -266,7 +257,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 				state.savedCursor = state.cursor;
 			},
 		});
-	const { schedule, onCommit } = createAgendaPumpScheduler({
+	const { schedule, onCommit, stop } = createAgendaPumpScheduler({
 		deps,
 		state,
 		convs,
@@ -281,8 +272,10 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		syncBusy,
 		dispose,
 		save,
+		nextValidityEnd,
 		track,
 	});
+	stoppers.push(stop);
 	const { dialoguePort, conversationAgent, status } = createAgendaPorts({
 		deps,
 		convs,
@@ -312,6 +305,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 				onCommit,
 				syncBusy,
 				track,
+				presence,
 			}),
 		close: () =>
 			closeAgendaHost({

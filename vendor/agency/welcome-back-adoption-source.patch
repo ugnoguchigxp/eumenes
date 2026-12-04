@@ -1,0 +1,429 @@
+diff --git a/package.json b/package.json
+index 54e12f5..7340498 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.19",
++	"version": "0.1.20",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 3e42315..26461b8 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -12,6 +12,7 @@ import {
+ 	defaultSpeechIntervalSec,
+ 	IDLE_PLAN_MS,
+ 	RESEARCH_RETRY_MS,
++	RETURN_LINES,
+ 	RUNNING_THEME_OVERLAP,
+ 	researchTtlMs,
+ 	TOPIC_RECENT_MS,
+@@ -151,6 +152,20 @@ export interface AgendaAgent {
+ 	}): void;
+ 	/** The user called an assignment off: it is dropped, no failure is told. */
+ 	assignmentEnded(r: { itemId: string; at: number; status: "dropped" }): void;
++	/**
++	 * The host saw the user come back after a while (`awayMs`). `lines` are what the agent told
++	 * the conversation meanwhile and the user has not answered, newest first, each with what it
++	 * rests on: one promised line gathers the newest of them (forgetting any ref drops it). An
++	 * earlier welcome back not said yet gives way to this one. Null: nothing to gather.
++	 */
++	returned(r: {
++		at: number;
++		awayMs: number;
++		lines: readonly {
++			readonly text: string;
++			readonly refs: readonly string[];
++		}[];
++	}): AgendaItem | null;
+ 	/** The host delivered (or failed to deliver) a speak ticket. */
+ 	recordDelivery(r: {
+ 		ticketId: string;
+@@ -542,6 +557,12 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				st.epoch++;
+ 				// A line written ahead is stale now; its item may go to the reply instead.
+ 				dropReady();
++				// A welcome back not said yet is the reply's now: it tells what was done meanwhile.
++				for (const i of st.items)
++					if (i.away && i.status === "open") {
++						i.status = "dropped";
++						i.endedAt = s.at;
++					}
+ 			} else {
+ 				// The question offered to this reply is asked when the reply asks one.
+ 				const offered = st.offeredAsk;
+@@ -887,6 +908,33 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			st.lastInfoAt = Math.max(st.lastInfoAt, r.at);
+ 		},
+ 
++		returned(r) {
++			for (const i of st.items)
++				if (i.away && i.status === "open") {
++					i.status = "dropped";
++					i.endedAt = r.at;
++				}
++			const lines = r.lines
++				.filter((l) => !l.refs.some((x) => st.forgotten.has(x)))
++				.slice(0, RETURN_LINES);
++			if (!lines.length) return null;
++			const item = makeItem(st, {
++				kind: "talk",
++				text: `離れていた間に伝えたこと（${lines.length}件）をまとめて伝える`,
++				refs: [...new Set(lines.flatMap((l) => l.refs))],
++				value: 5,
++				reason: "戻ってきた相手に、離れていた間のことをまとめて伝える",
++				promised: true,
++				createdAt: r.at,
++				away: {
++					minutes: Math.round(r.awayMs / 60_000),
++					lines: lines.map((l) => l.text),
++				},
++			});
++			st.items.push(item);
++			return item;
++		},
++
+ 		assignmentEnded(r) {
+ 			const item = st.items.find((i) => i.id === r.itemId);
+ 			if (
+@@ -1132,6 +1180,9 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 						: {}),
+ 					...(i.question !== undefined ? { question: i.question } : {}),
+ 					...(i.progress !== undefined ? { progress: i.progress } : {}),
++					...(i.away !== undefined
++						? { away: { minutes: i.away.minutes, lines: [...i.away.lines] } }
++						: {}),
+ 				})),
+ 		}),
+ 	};
+@@ -1170,6 +1221,7 @@ function restore(st: AgendaState, given: AgendaSnapshot): void {
+ 			...(x.delegatedTo !== undefined ? { delegatedTo: x.delegatedTo } : {}),
+ 			...(x.question !== undefined ? { question: x.question } : {}),
+ 			...(x.progress !== undefined ? { progress: x.progress } : {}),
++			...(x.away !== undefined ? { away: x.away } : {}),
+ 		});
+ 	}
+ 	const highest = Math.max(
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 46252a9..3af9c8f 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -97,6 +97,8 @@ export const OPEN_LIMITS = { ask: 4, research: 6, talk: 4 } as const;
+ export const PLAN_ADD_LIMITS = { ask: 2, research: 3, talk: 2 } as const;
+ 
+ export const agendaKinds = ["ask", "research", "talk"] as const;
++/** What one welcome back gathers at most (the newest). */
++export const RETURN_LINES = 3;
+ export type AgendaKind = (typeof agendaKinds)[number];
+ 
+ /** One thing to do. `refs` say what it rests on; forgetting any of them drops it. */
+@@ -141,6 +143,15 @@ export interface AgendaItem {
+ 	lastDecline?: { readonly reason: string; readonly at: number } | null;
+ 	/** What it is about, as the plan names it: in a talk, said while the user is on that topic. */
+ 	readonly topic?: string;
++	/**
++	 * `talk` only: the user came back after a while, and these are what the agent told the
++	 * conversation meanwhile that the user has not answered (its promised reports, an assignee's
++	 * question). The line gathers them once; `minutes` is how long the user was away.
++	 */
++	readonly away?: {
++		readonly minutes: number;
++		readonly lines: readonly string[];
++	};
+ }
+ 
+ /**
+@@ -177,6 +188,12 @@ export const agendaSnapshotSchema = z.strictObject({
+ 				delegatedTo: z.string().optional(),
+ 				question: z.string().nullable().optional(),
+ 				progress: z.string().nullable().optional(),
++				away: z
++					.strictObject({
++						minutes: z.number().int().min(0),
++						lines: z.array(z.string()).max(RETURN_LINES),
++					})
++					.optional(),
+ 			}),
+ 		)
+ 		.max(200),
+diff --git a/src/agenda/prompt.ts b/src/agenda/prompt.ts
+index cc87e69..a188e3c 100644
+--- a/src/agenda/prompt.ts
++++ b/src/agenda/prompt.ts
+@@ -215,6 +215,7 @@ export function composeSystem(persona: string = defaultPersona): string {
+ 		"- ask: 相手が答えやすい、やわらかい一つの質問にし、「？」で終えます。聞くのは一つのことだけで、「〜と、〜も」のように二つ聞きません。直前の会話につながるなら、その流れのまま聞きます。",
+ 		"- talk: メモ（note）をもとに、雑談として話題を振ります。例:「ご存じでしたか？ XXのYYYが新しくなったそうです。詳細をメモにまとめてあるので、表示しましょうか？」。頼まれた調べもの（requested）や、自分が調べておくと言ったもの（promised）なら、できたことと要点を短く伝え、メモを表示できることを添えます。promised は相手に頼まれたものではないので、「お願いされた」「頼まれていた」とは言わず、「調べておくと言っていた」のように言います。メモにないことは足しません。調べた結果を伝えるときは、答えの中心（人の名前、数字、結論）を必ず入れます。talk は「表示しましょうか？」で締め、said にある質問をもう一度付け足しません。",
+ 		"- note が null の talk は、item.text（あなたの考えや知っていること）を、雑談として一、二文で話します。確かでないことは、そう添えます。メモの表示は申し出ません。",
++		"- item.away があれば、相手は away.minutes 分ぶりに戻ってきたところです。away.lines は、相手が離れている間にあなたがこの会話に書いたことで、相手はまだ答えていません。戻ってきたことに一言ふれ、lines をまとめて短く伝えます。lines にないことは足さず、lines の文をそのまま繰り返しません。",
+ 		"- quiet.endedSecAgo があれば、相手が頼んだ静かな時間は、その秒数前にもう終わっています。静かにしてと頼まれたことを理由に見送りません。",
+ 		"- said の at は、その発言の時刻です。経過した時間は、at と now（今の時刻）から読みます。",
+ 		"- item は hoursAgo 時間前に作ったものです。「明日」「今夜」などの言い方は、今の時刻（now）に合わせて直します。予定がもう済んだなど、今では意味のない内容なら見送ります。",
+@@ -495,6 +496,14 @@ export function composeData(input: ComposeInput): string {
+ 			...(input.item.promised && !input.item.requested
+ 				? { promised: true }
+ 				: {}),
++			...(input.item.away
++				? {
++						away: {
++							minutes: input.item.away.minutes,
++							lines: input.item.away.lines,
++						},
++					}
++				: {}),
+ 		},
+ 		note: input.note
+ 			? { title: input.note.title, summary: input.note.summary }
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index b3e22eb..7b95759 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -585,13 +585,30 @@ export function agendaReplyMessages(input: {
+ 	// neither says it is still working on it nor apologises for it.
+ 	const users = view.said.filter((s) => s.who === "user");
+ 	const before = users.at(-2);
++	// What a welcome back said since then was heard already: the reply does not tell it again.
++	const welcomed = new Set(
++		view.items
++			.filter(
++				(i) =>
++					i.away &&
++					i.status === "done" &&
++					before !== undefined &&
++					(i.endedAt ?? 0) > before.at,
++			)
++			.flatMap((i) => i.refs),
++	);
+ 	const away =
+ 		before && input.now - before.at >= WHILE_AWAY_MS
+ 			? {
+ 					hoursSinceYourLastWords:
+ 						Math.round((input.now - before.at) / 360_000) / 10,
+ 					finishedMeanwhile: input.notes
+-						.filter((n) => n.at > before.at && n.at <= input.now)
++						.filter(
++							(n) =>
++								n.at > before.at &&
++								n.at <= input.now &&
++								!welcomed.has(`note:${n.id}`),
++						)
+ 						.map((n) => ({ id: n.id, title: n.title, summary: n.summary })),
+ 					note: "finishedMeanwhile のメモは、相手がいない間に完成している（調べ中ではない）。今の日付は now のとおり。",
+ 				}
+diff --git a/src/agenda/state.ts b/src/agenda/state.ts
+index 7638b0f..036cc73 100644
+--- a/src/agenda/state.ts
++++ b/src/agenda/state.ts
+@@ -257,6 +257,7 @@ export const makeItem = (
+ 				| "progress"
+ 				| "checkedRequest"
+ 				| "topic"
++				| "away"
+ 			>
+ 		>,
+ ): AgendaItem => ({
+diff --git a/src/application/prompts.ts b/src/application/prompts.ts
+index 641bffb..cc14254 100644
+--- a/src/application/prompts.ts
++++ b/src/application/prompts.ts
+@@ -17,7 +17,7 @@ import type { StandingInterest } from "../contracts/runtime.ts";
+ import type { Due } from "../domains/agency/due.ts";
+ 
+ /** Bump when any instruction text below changes; recorded in run metadata. */
+-export const INSTRUCTION_VERSION = "p0e-instructions-29";
++export const INSTRUCTION_VERSION = "p0e-instructions-30";
+ /**
+  * Version of the lull-talk rules (socialTopics / hostTopics modes only). Shown at the head of
+  * those rules and part of the settings digest; the evaluated B1/B2 prompts do not contain it.
+diff --git a/test/agenda/returned.test.ts b/test/agenda/returned.test.ts
+new file mode 100644
+index 0000000..1df5859
+--- /dev/null
++++ b/test/agenda/returned.test.ts
+@@ -0,0 +1,183 @@
++/**
++ * Back after a while (spec Eumenes proactive-agent-attention-2026-12-04 §4): the host gives the
++ * agent what it told the conversation meanwhile, and one promised line gathers it, said by the
++ * usual rules; a reply after it does not tell the same notes again.
++ */
++import { expect, test } from "bun:test";
++import type { LlmPort, LlmRequest } from "../../src/index.ts";
++import {
++	agendaSnapshotSchema,
++	createAgendaAgent,
++	RETURN_LINES,
++	type AgendaTicket,
++	type NoteRef,
++} from "../../src/agenda/index.ts";
++import { agendaReplyMessages } from "../../src/agenda/reply.ts";
++
++const scripted = () => {
++	const prompts: string[] = [];
++	const llm: LlmPort = {
++		complete<T>(req: LlmRequest<T>) {
++			const plan = req.system.includes("この呼び出しは「計画」");
++			if (!plan) prompts.push(req.prompt);
++			const value = plan
++				? { add: [], drop: [], focus: "" }
++				: {
++						utterance: "おかえりなさい。調べものはできています。",
++						decline: null,
++						emotion: "🙂",
++						questions: 0,
++						choice: false,
++					};
++			return Promise.resolve({
++				value: req.schema.parse(value),
++				model: "scripted",
++				inputTokens: 1,
++				outputTokens: 1,
++				cacheReadTokens: 0,
++				latencyMs: 1,
++			});
++		},
++	};
++	return { llm, prompts };
++};
++const notes: NoteRef[] = [
++	{
++		id: "n1",
++		title: "起動スクリプト",
++		summary: "原因は環境変数",
++		at: 1_000,
++		refs: ["u1"],
++	},
++];
++const setup = () => {
++	const m = scripted();
++	const agent = createAgendaAgent({
++		llm: m.llm,
++		startedAt: 0,
++		notes: () => notes,
++	});
++	agent.observe({ id: "u1", who: "user", text: "起動を調べて", at: 0 });
++	return { agent, m };
++};
++const speaks = (tickets: readonly AgendaTicket[]) =>
++	tickets.filter((t) => t.kind === "speak");
++const HOUR = 3_600_000;
++
++test("nothing told meanwhile: no line", () => {
++	const { agent } = setup();
++	expect(agent.returned({ at: HOUR, awayMs: HOUR, lines: [] })).toBeNull();
++	expect(agent.view().items).toHaveLength(0);
++});
++
++test("one promised line gathers the newest lines, rests on all of them, and is said even off screen", async () => {
++	const { agent, m } = setup();
++	const lines = Array.from({ length: RETURN_LINES + 1 }, (_, i) => ({
++		text: `伝えたこと${i}`,
++		refs: [`m${i}`, ...(i === 0 ? ["note:n1"] : [])],
++	}));
++	const item = agent.returned({ at: HOUR, awayMs: 42 * 60_000, lines })!;
++	expect(item).toMatchObject({ kind: "talk", promised: true });
++	expect(item.away).toEqual({
++		minutes: 42,
++		lines: lines.slice(0, RETURN_LINES).map((l) => l.text),
++	});
++	expect(item.refs).toEqual(["m0", "note:n1", "m1", "m2"]);
++	const out = await agent.step(
++		HOUR,
++		() => ({ busy: false, promisedOnly: true }),
++		new AbortController().signal,
++	);
++	expect(speaks(out.tickets)).toHaveLength(1);
++	expect(m.prompts.at(-1)).toContain('"away":{"minutes":42');
++	// It outlives a restart.
++	const kept = agendaSnapshotSchema.parse(agent.snapshot(HOUR));
++	expect(kept.items.find((i) => i.away)?.away?.minutes).toBe(42);
++});
++
++test("a forgotten line is not gathered, and a later return takes the place of one not said yet", () => {
++	const { agent } = setup();
++	agent.forget(["m1"]);
++	const first = agent.returned({
++		at: HOUR,
++		awayMs: HOUR,
++		lines: [{ text: "消えた", refs: ["m1"] }],
++	});
++	expect(first).toBeNull();
++	const a = agent.returned({
++		at: HOUR,
++		awayMs: HOUR,
++		lines: [{ text: "一つ目", refs: ["m2"] }],
++	})!;
++	const b = agent.returned({
++		at: 2 * HOUR,
++		awayMs: HOUR,
++		lines: [{ text: "二つ目", refs: ["m3"] }],
++	})!;
++	const items = agent.view().items;
++	expect(items.find((i) => i.id === a.id)?.status).toBe("dropped");
++	expect(items.find((i) => i.id === b.id)?.status).toBe("open");
++	// Forgetting what it rests on drops it.
++	agent.forget(["m3"]);
++	expect(agent.view().items.find((i) => i.id === b.id)).toBeUndefined();
++});
++
++test("a reply after the welcome back does not tell its notes as finished meanwhile again", async () => {
++	const { agent } = setup();
++	agent.returned({
++		at: 2 * HOUR,
++		awayMs: 2 * HOUR,
++		lines: [{ text: "起動スクリプトの調査ができた", refs: ["m9", "note:n1"] }],
++	});
++	const out = await agent.step(
++		2 * HOUR,
++		() => ({ busy: false }),
++		new AbortController().signal,
++	);
++	const line = speaks(out.tickets)[0]!;
++	agent.recordDelivery({
++		ticketId: line.id,
++		at: 2 * HOUR,
++		status: "succeeded",
++	});
++	agent.observe({ id: "u2", who: "user", text: "ただいま", at: 2 * HOUR + 1 });
++	const state = (now: number) =>
++		agendaReplyMessages({
++			agent,
++			now,
++			clock: "2026-12-04T21:50:00+09:00",
++			notes,
++			known: [],
++		} as unknown as Parameters<typeof agendaReplyMessages>[0])
++			.map((x) => x.content)
++			.join("\n");
++	expect(state(2 * HOUR + 2)).not.toContain('"finishedMeanwhile":[{');
++});
++
++test("without a welcome back, a reply after a while tells the note finished meanwhile", () => {
++	const { agent } = setup();
++	agent.observe({ id: "u2", who: "user", text: "ただいま", at: 2 * HOUR + 1 });
++	const text = agendaReplyMessages({
++		agent,
++		now: 2 * HOUR + 2,
++		clock: "2026-12-04T21:50:00+09:00",
++		notes,
++		known: [],
++	} as unknown as Parameters<typeof agendaReplyMessages>[0])
++		.map((x) => x.content)
++		.join("\n");
++	expect(text).toContain('"finishedMeanwhile":[{');
++});
++
++test("the user's words before the welcome back is said leave it to the reply", () => {
++	const { agent } = setup();
++	const item = agent.returned({
++		at: HOUR,
++		awayMs: HOUR,
++		lines: [{ text: "伝えたこと", refs: ["m1"] }],
++	})!;
++	agent.observe({ id: "u2", who: "user", text: "ただいま", at: HOUR + 1 });
++	expect(agent.view().items.find((i) => i.id === item.id)?.status).toBe(
++		"dropped",
++	);
++});

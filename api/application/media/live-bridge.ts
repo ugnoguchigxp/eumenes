@@ -13,6 +13,8 @@ import type { AgencyLayerPort } from "../../domains/dialogue/contracts";
 /** Resolves the composition cycle without exposing Live's repository to dialogue or agency. */
 export function createLiveBridge() {
 	let liveVoice: ReturnType<typeof buildLiveVoice> | undefined;
+	/** The agency's ear for the user's voice reaching the server (the voice service is built after the agency). */
+	const voiceInput = new Set<() => void>();
 	const externalOutput: ExternalOutputPort = {
 		active: (tx, id) => liveVoice?.externalOutput.active(tx, id) ?? false,
 		reattach: (tx, id, conv, input) =>
@@ -32,6 +34,12 @@ export function createLiveBridge() {
 			routeSpeechInTransaction: ((tx, id, text, origin) =>
 				liveVoice?.live.proposeInTransaction(tx, id, text, origin) ??
 				false) satisfies SpeechRouter,
+			onVoiceInput(listener: () => void) {
+				voiceInput.add(listener);
+				return () => {
+					voiceInput.delete(listener);
+				};
+			},
 		},
 		attach({
 			store,
@@ -78,6 +86,9 @@ export function createLiveBridge() {
 				undefined,
 				() => liveVoice?.live.isActive("main") ?? false,
 			);
+			voice.onInput(() => {
+				for (const listener of voiceInput) listener();
+			});
 			liveVoice = buildLiveVoice({
 				store,
 				settings,

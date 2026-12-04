@@ -30,6 +30,8 @@ export const agencyThoughtKinds = [
 	"profile",
 	"quiet",
 	"error",
+	/** The user came back after a while (and what the welcome back gathers). */
+	"return",
 ] as const;
 export const agencyThoughtSchema = z.object({
 	id: z.string(),

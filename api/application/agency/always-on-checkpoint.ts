@@ -6,8 +6,8 @@ import {
 	type AgendaNote,
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
-import { staleInputSources, staleMemoryRefs } from "./input";
-import { currentRef, reviewRefs } from "./always-on-recall";
+import { currentRef } from "./always-on-recall";
+import { createSourceLooks, type LookPass } from "./always-on-looks";
 import {
 	agendaEnvelope,
 	agendaRecord,
@@ -35,6 +35,8 @@ export function createAgendaCheckpoints(input: {
 }) {
 	const { deps, convs, now, hostDigest, persisted, feed, saved, invalidate } =
 		input;
+
+	const looks = createSourceLooks(deps, now);
 
 	/** Drops what rests on `refs` from the running agent, the held tickets and the notes. */
 	function forgetRefs(c: AgendaScope, refs: Iterable<string>) {
@@ -96,6 +98,11 @@ export function createAgendaCheckpoints(input: {
 		}
 		for (const [key, refusal] of c.researchRefusals)
 			if (gone(refusal.sources)) c.researchRefusals.delete(key);
+		// A line told while the user was away goes with its message and with what it rested on.
+		c.awayMaterials = c.awayMaterials.filter(
+			(m) =>
+				!gone([m.messageId, ...m.refs]) && !m.refs.some((r) => lostRefs.has(r)),
+		);
 		for (const [item, done] of c.finished)
 			if (done.note && lost.some((n) => n.id === done.note!.id))
 				c.finished.delete(item);
@@ -141,7 +148,7 @@ export function createAgendaCheckpoints(input: {
 		);
 	}
 
-	async function refresh(c: AgendaScope) {
+	async function refresh(c: AgendaScope, pass: LookPass = {}) {
 		let renames = new Map<string, string>();
 		const stale = deps.store.read((db) => {
 			// What the agent cites of a version a consolidation replaced is the version that took its place.
@@ -162,12 +169,7 @@ export function createAgendaCheckpoints(input: {
 					...c.agent.view().items.flatMap((item) => item.refs),
 				]),
 			];
-			// What rests on a corrected record is held under review (marks), not forgotten with it.
-			const review = reviewRefs(deps, db);
-			return [
-				...staleInputSources(deps, db, sources),
-				...staleMemoryRefs(deps, db, sources).filter((ref) => !review.has(ref)),
-			];
+			return looks.stale(db, c, sources, pass);
 		});
 		// Saved with the new references: a restart brings the items back resting on the current version.
 		if (
@@ -196,9 +198,11 @@ export function createAgendaCheckpoints(input: {
 	 */
 	async function save(options: { refreshed?: boolean } = {}) {
 		if (!deps.state || !deps.memory.referenceInputs) return false;
-		if (!options.refreshed)
+		if (!options.refreshed) {
+			const pass: LookPass = {};
 			for (const c of convs.values())
-				if (convs.get(c.id) === c) await refresh(c);
+				if (convs.get(c.id) === c) await refresh(c, pass);
+		}
 		const captures = [...convs.values()].map((c) => ({
 			c,
 			revision: c.revision,
@@ -279,8 +283,12 @@ export function createAgendaCheckpoints(input: {
 		forgetRefs(c, set);
 	}
 
+	/** When the first validity end of what any scope cites comes (Infinity: none): a look is due then. */
+	const nextValidityEnd = () => looks.nextValidityEnd(convs.values());
+
 	return {
 		save,
+		nextValidityEnd,
 		saveInTransaction,
 		saveScopeInTransaction,
 		refresh,

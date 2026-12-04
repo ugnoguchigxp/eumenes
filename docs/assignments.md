@@ -208,6 +208,7 @@ refused: invalid_answer（回答の形: {"type":"object","properties":{…}}）
 | 通知 | TODO の通知 API（`/api/todo-notices*`）・TODO 画面・質問フォーム（`/api/toolchain-interactions*`）は廃止した。完了と質問の知らせは、エージェントの発言だけ |
 | 登録目標 | 自発行動中の登録目標も、担当「登録目標」の項目として `assignments` に出る（[設計](../spec/.archived/goal-results-as-assignments-2026-11-26.md)）。目標の質問は `question` に出て、答えは `assignment(answer)`、取下げは `cancel`、改訂は `amend`。達成したら作業報告メモになり、エージェントが自分から知らせる。ホストが会話に決まった文を書き足すことはない。思考と実行は目標の側（サブエージェント）で行う |
 | 自律行動 | agency が自分で始める作業の上限と承認はそのまま |
+| 戻ったときのまとめ | 本人が30分以上離れて戻ったら、離れていた間に担当している会話へ伝えた報告・担当の質問（新しい順に3件まで）を、エージェントが1回まとめて話す。本人の発言で戻ったときは返事が伝える（[agency.md](agency.md#本人が戻ったときのまとめ)） |
 
 ## 検証
 

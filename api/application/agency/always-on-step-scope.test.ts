@@ -22,7 +22,7 @@ function host(active: string, convs: AgendaScope[]) {
 		active: () => active,
 		convs: new Map(convs.map((c) => [c.id, c])),
 		busy: () => false,
-		deps: { store: { read: () => false } },
+		paused: () => false,
 	} as unknown as Parameters<typeof mayStep>[0];
 }
 

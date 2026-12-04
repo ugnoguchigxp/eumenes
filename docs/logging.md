@@ -231,6 +231,8 @@ LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `infer
 | `Rules` | その回にだけ載る規則の区画（`## Rules`） |
 | `Data.<キー>` | 背景呼び出し（`subjectId` が `background:` で始まる）で、最後のメッセージが JSON の object 1つのとき、その最上位のキーごと。利用者の発言が JSON でも、背景呼び出し以外では出さない |
 
+本人が30分以上空けて戻ったとき（[agency.md](agency.md#本人が戻ったときのまとめ)）は `agency.returned`（`info`、`subjectId`＝会話、`gapMs`＝前の気配からの間隔、`count`＝まとめた件数）を1行出します。本文は出しません。
+
 返事が使ったツールは、返事ごとに `agency.reply_tool_called`（`info`、`runId`、`kind`＝ツール名）で1行ずつ記録します。引数と結果は出しません。どのツールがどれだけ使われているかを数えるための記録です（[計画](../spec/.todo/conversation-input-size-budget-design-2026-11-28.md)）。
 
 ## LLM生成JSONの補正と拒否

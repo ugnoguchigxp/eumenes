@@ -30,6 +30,8 @@ export function createScreenPresence(
 	/** Told when a conversation screen comes to be shown after none was. */
 	const shown = new Set<() => void>();
 	const playbackListeners = new Set<() => void>();
+	/** Told the time (this server's clock) of the user's newest press or keystroke on a screen. */
+	const gestureListeners = new Set<(at: number) => void>();
 	function playbackScreen(): string | null {
 		let best: [string, Tab] | undefined;
 		const rank = (tab: Tab) =>
@@ -109,6 +111,8 @@ export function createScreenPresence(
 				leaving: !!details.leaving,
 			});
 			sync();
+			if (gestureAt > (previous?.gestureAt ?? 0))
+				for (const listener of gestureListeners) listener(gestureAt);
 			return playing === id;
 		},
 		/** Whether this screen is the one that plays sound now. */
@@ -126,6 +130,13 @@ export function createScreenPresence(
 			shown.add(listener);
 			return () => {
 				shown.delete(listener);
+			};
+		},
+		/** Told the time of each newer press or keystroke a screen reports. Returns the unsubscribe function. */
+		onGesture(listener: (at: number) => void) {
+			gestureListeners.add(listener);
+			return () => {
+				gestureListeners.delete(listener);
 			};
 		},
 		onPlaybackChanged(listener: () => void) {
@@ -150,4 +161,5 @@ export const screenOperations = (screen: ScreenPresence) => ({
 	screenPresent: screen.present,
 	onScreenShown: screen.onShown,
 	onPlaybackScreenChanged: screen.onPlaybackChanged,
+	onScreenGesture: screen.onGesture,
 });

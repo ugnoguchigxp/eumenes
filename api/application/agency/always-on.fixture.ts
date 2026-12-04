@@ -99,7 +99,7 @@ export async function agendaFixture(
 		>;
 		/** Drive assignments through dialogue's actual delegate operation. */
 		connectAssignments?: boolean;
-		backgroundPaused?: AgencyHostDeps["backgroundPaused"];
+		pausedConversations?: AgencyHostDeps["pausedConversations"];
 		goals?: Pick<
 			NonNullable<AgencyHostDeps["agendaGoals"]>,
 			"designer" | "analysisMs" | "trace"
@@ -166,6 +166,8 @@ export async function agendaFixture(
 	const kinds: CallKind[] = [];
 	const signals: AbortSignal[] = [];
 	const activities = new Set<() => void>();
+	const gestures = new Set<(at: number) => void>();
+	const voices = new Set<() => void>();
 	const steering = createSteeringInbox({ now: () => now });
 	const port = createAgencyStatePort({
 		agents: h.toolchain.agents,
@@ -272,6 +274,18 @@ export async function agendaFixture(
 					activities.delete(listener);
 				};
 			},
+			onScreenGesture(listener: (at: number) => void) {
+				gestures.add(listener);
+				return () => {
+					gestures.delete(listener);
+				};
+			},
+		},
+		onVoiceInput(listener: () => void) {
+			voices.add(listener);
+			return () => {
+				voices.delete(listener);
+			};
 		},
 		createLlm: (
 			next: Parameters<
@@ -312,8 +326,10 @@ export async function agendaFixture(
 				};
 			},
 		}),
-		conversationBusy: () => false,
-		backgroundPaused: options.backgroundPaused,
+		busyConversations: () => new Set<string>(),
+		...(options.pausedConversations
+			? { pausedConversations: options.pausedConversations }
+			: {}),
 		recordSpokeInTransaction: () => {},
 		publish: () => {
 			published++;
@@ -420,6 +436,16 @@ export async function agendaFixture(
 					timers.delete(id);
 					timer.fn();
 				}
+			await settle();
+		},
+		/** The user pressed or typed on a screen now (a sign they are there). */
+		async gesture() {
+			for (const listener of gestures) listener(now);
+			await settle();
+		},
+		/** A recording of the user's voice reached the server now. */
+		async voice() {
+			for (const listener of voices) listener();
 			await settle();
 		},
 		/** Whether the main conversation holds the model now (what `setBusy` set). */

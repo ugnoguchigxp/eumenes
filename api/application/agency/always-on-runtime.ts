@@ -24,6 +24,8 @@ import {
 } from "./always-on-scope";
 import type { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
+import type { createAgendaPresence } from "./always-on-presence";
+import type { LookPass } from "./always-on-looks";
 import { workObservation, workVersionInTransaction } from "./work-observation";
 
 const log = getLogger("agency");
@@ -178,6 +180,8 @@ export function drainConversationOutbox(ctx: {
 	setTimer(fn: () => void, ms: number): unknown;
 	clearTimer(id: unknown): void;
 	records(scope: AgendaScope): void;
+	/** The user's words are a sign they are there (at the time they were written). */
+	signed?(at: number): void;
 }) {
 	for (;;) {
 		const events = ctx.deps.store.read((db) =>
@@ -231,6 +235,7 @@ export function drainConversationOutbox(ctx: {
 						ctx.state.goalStep.controller.abort();
 					if (!ctx.state.display || ctx.state.display.until <= ctx.now())
 						ctx.state.activeId = c.id;
+					ctx.signed?.(Date.parse(event.occurredAt));
 				}
 			}
 			ctx.state.cursor = event.seq;
@@ -388,19 +393,21 @@ export function createAgendaPumpScheduler(ctx: {
 	recovering: Set<string>;
 	on(): boolean;
 	now(): number;
-	refresh(c: AgendaScope): Promise<void>;
+	refresh(c: AgendaScope, pass?: LookPass): Promise<void>;
 	invalidate(c: AgendaScope): void;
 	feedEvents(): void;
 	collect(): Promise<void>;
 	syncBusy(): void;
 	dispose(c: AgendaScope): void;
 	save(opts: { refreshed: boolean }): Promise<unknown>;
+	/** When the first validity end of what a scope cites comes (Infinity: none): a pump looks at its sources then. */
+	nextValidityEnd(): number;
 	track<T>(p: Promise<T>): Promise<T>;
 }) {
 	let pumping: Promise<void> | null = null;
 	let requested = false;
-	/** What the database held for each conversation when the last pump began (see `commitDue`). */
-	const observed = new Map<string, string>();
+	/** What the database held for the scopes when the last pump began (see `commitDue`); null: not known. */
+	let observed: string | null = null;
 	type GoalWorkView = ReturnType<
 		NonNullable<AgencyHostDeps["goalWork"]>["viewsInTransaction"]
 	>[number];
@@ -425,19 +432,32 @@ export function createAgendaPumpScheduler(ctx: {
 				view.report?.id ?? null,
 			]),
 		);
-	const dbSignature = (
-		db: Database,
-		c: AgendaScope,
-		goalViews: readonly GoalWorkView[],
-		work = workVersionInTransaction(ctx.deps, db, c),
-	) =>
-		[
-			ctx.deps.state!.epochInTransaction(db, c.id),
-			ctx.deps.conversationBusy(db, c.id),
-			!!ctx.deps.backgroundPaused?.(db, c.id),
-			work,
-			goalSignature(goalViews),
-		].join(":");
+	/**
+	 * What the database holds of every scope that a pump acts on, in one read whatever the number of scopes: its epoch,
+	 * whether it is busy or paused, its assignments' status (read only for a scope that holds one) and its goals.
+	 * `versions` receives each scope's assignments version.
+	 */
+	const dbSignature = (db: Database, versions?: Map<AgendaScope, string>) => {
+		if (!ctx.convs.size) return "";
+		const epochs = ctx.deps.state!.epochsInTransaction(db);
+		const running = ctx.deps.busyConversations(db);
+		const paused = ctx.deps.pausedConversations?.(db) ?? new Set<string>();
+		const goalViews = goalViewsByConversation(db);
+		return JSON.stringify(
+			[...ctx.convs.values()].map((c) => {
+				const work = workVersionInTransaction(ctx.deps, db, c);
+				versions?.set(c, work);
+				return [
+					c.id,
+					epochs.get(c.id) ?? 0,
+					running.has(c.id),
+					paused.has(c.id),
+					work,
+					goalSignature(goalViews.get(c.id) ?? []),
+				];
+			}),
+		);
+	};
 	/** A goal question the goals' own quiet holds back is taken up when that quiet ends, with no commit to wake it. */
 	let quietTimer: ReturnType<typeof setTimeout> | undefined;
 	const armGoalQuiet = () => {
@@ -461,12 +481,28 @@ export function createAgendaPumpScheduler(ctx: {
 		);
 		(quietTimer as { unref?: () => void }).unref?.();
 	};
+	/** A pump when the first validity end of what the scopes cite comes (no commit tells of time passing). */
+	let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+	const armExpiry = () => {
+		if (expiryTimer) clearTimeout(expiryTimer);
+		expiryTimer = undefined;
+		const at = ctx.nextValidityEnd();
+		if (!Number.isFinite(at)) return;
+		expiryTimer = setTimeout(
+			() => {
+				expiryTimer = undefined;
+				schedule();
+			},
+			Math.min(Math.max(1_000, at - ctx.now()), 2 ** 31 - 1),
+		);
+		(expiryTimer as { unref?: () => void }).unref?.();
+	};
 	/**
 	 * Whether a commit the host did not make itself may change what a pump does. A pump acts on: the outbox past the
 	 * cursor, the results of the work ledger, a conversation whose epoch moved (a forget or a revoke), a
 	 * conversation that is, or stopped being, busy or paused (the step waits for that), the scopes recovered after a
 	 * restart, and what it owes the checkpoint. Everything else (inference attempts, usage, queue polling) is no
-	 * reason to run the whole of it.
+	 * reason to run the whole of it. One read answers it, whatever the number of scopes.
 	 */
 	function commitDue() {
 		if (ctx.recovering.size) return true;
@@ -487,15 +523,7 @@ export function createAgendaPumpScheduler(ctx: {
 				)
 					return true;
 				if (!ctx.convs.size) return false;
-				const goalViews = goalViewsByConversation(db);
-				for (const c of ctx.convs.values()) {
-					if (
-						c.epoch !== ctx.deps.state!.epochInTransaction(db, c.id) ||
-						observed.get(c.id) !== dbSignature(db, c, goalViews.get(c.id) ?? [])
-					)
-						return true;
-				}
-				return false;
+				return observed !== dbSignature(db);
 			});
 		} catch {
 			// A read that fails says nothing: the pump itself reports what is wrong.
@@ -504,23 +532,15 @@ export function createAgendaPumpScheduler(ctx: {
 	}
 	const pump = () => {
 		try {
-			ctx.deps.store.read((db) => {
-				const goalViews = ctx.convs.size
-					? goalViewsByConversation(db)
-					: new Map<string, GoalWorkView[]>();
-				for (const c of ctx.convs.values()) {
-					const version = workVersionInTransaction(ctx.deps, db, c);
-					observed.set(
-						c.id,
-						dbSignature(db, c, goalViews.get(c.id) ?? [], version),
-					);
-					if (c.workVersion !== undefined && c.workVersion !== version)
-						c.agent.infoChanged(ctx.now());
-					c.workVersion = version;
-				}
-			});
+			const versions = new Map<AgendaScope, string>();
+			observed = ctx.deps.store.read((db) => dbSignature(db, versions));
+			for (const [c, version] of versions) {
+				if (c.workVersion !== undefined && c.workVersion !== version)
+					c.agent.infoChanged(ctx.now());
+				c.workVersion = version;
+			}
 		} catch {
-			observed.clear();
+			observed = null;
 		}
 		return pumpAgendaHost({
 			deps: ctx.deps,
@@ -564,7 +584,10 @@ export function createAgendaPumpScheduler(ctx: {
 				.finally(() => {
 					pumping = null;
 					if (requested && ctx.on()) schedule();
-					else if (ctx.on()) armGoalQuiet();
+					else if (ctx.on()) {
+						armGoalQuiet();
+						armExpiry();
+					}
 				}),
 		);
 	}
@@ -573,6 +596,12 @@ export function createAgendaPumpScheduler(ctx: {
 		/** The commit listener: a pump only when the commit may matter to it. */
 		onCommit() {
 			if (commitDue()) schedule();
+		},
+		/** The host closes: the timers that would wake a pump go. */
+		stop() {
+			clearTimeout(quietTimer);
+			clearTimeout(expiryTimer);
+			quietTimer = expiryTimer = undefined;
 		},
 	};
 }
@@ -591,10 +620,23 @@ export function startAgendaHost(ctx: {
 	onCommit(): void;
 	syncBusy(): void;
 	track<T>(p: Promise<T>): Promise<T>;
+	presence: ReturnType<typeof createAgendaPresence>;
 }) {
 	if (ctx.state.started || ctx.state.closed) return;
 	ctx.state.started = true;
 	if (!ctx.deps.state) return;
+	// A start goes on from the kept last sign: it is no return.
+	ctx.presence.load();
+	const presence = ctx.presence;
+	const now = ctx.deps.nowMs ?? Date.now;
+	if (ctx.deps.inference.onScreenGesture)
+		ctx.stoppers.push(
+			ctx.deps.inference.onScreenGesture((at) => presence.sign(at, "screen")),
+		);
+	if (ctx.deps.onVoiceInput)
+		ctx.stoppers.push(
+			ctx.deps.onVoiceInput(() => presence.sign(now(), "voice")),
+		);
 	const feed = ctx.deps.store.read((db) =>
 		ctx.deps.state!.feedInTransaction(db),
 	);

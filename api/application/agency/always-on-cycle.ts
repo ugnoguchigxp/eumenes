@@ -23,6 +23,7 @@ import {
 } from "./always-on-memory";
 import { holdNote, noteRef, type AgendaScope } from "./always-on-scope";
 import { researchThought, stepThoughts, think } from "./always-on-thoughts";
+import { holdAwayMaterial } from "./always-on-presence";
 import type { ScopePatch } from "./always-on-checkpoint";
 import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
@@ -45,9 +46,13 @@ type CycleHost = {
 	on(): boolean;
 	now(): number;
 	busy(c: AgendaScope): boolean;
+	/** Whether the conversation's background work waits now (a Collaboration session runs in it). */
+	paused(c: AgendaScope): boolean;
 	digest(): string;
 	save(): Promise<boolean>;
 	active(): string | null;
+	/** The user's newest sign (`always-on-presence.ts`); null: none yet. */
+	lastSign?(): number | null;
 	refresh(c: AgendaScope): Promise<void>;
 	hearing: AgendaHearing;
 	/** Resolves when the user of the scope is free again (true), or the scope or the host is gone (false). */
@@ -97,6 +102,13 @@ export function keepsPromise(c: AgendaScope) {
  * answered, or research that waits and was not tried yet while they are (one step for each set of waiting research:
  * what that step could not start waits for the pause).
  */
+/** Whether the conversation's background work waits now (a Collaboration session runs in it). */
+export const pausedIn = (
+	deps: Pick<AgencyHostDeps, "pausedConversations">,
+	db: Database,
+	conversationId: string,
+) => deps.pausedConversations?.(db).has(conversationId) ?? false;
+
 export function mayStep(host: CycleHost, c: AgendaScope) {
 	if (
 		!host.on() ||
@@ -104,8 +116,7 @@ export function mayStep(host: CycleHost, c: AgendaScope) {
 		(c.id !== host.active() && !keepsPromise(c))
 	)
 		return false;
-	if (host.deps.store.read((db) => host.deps.backgroundPaused?.(db, c.id)))
-		return false;
+	if (host.paused(c)) return false;
 	if (!host.busy(c)) return true;
 	const waiting = researchWaiting(c);
 	return waiting !== "" && waiting !== c.triedWhileBusy;
@@ -197,7 +208,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			// A line is for the conversation as the step saw it; a user who is busy only delays it.
 			const speech = (db: Database) =>
 				!current() ||
-				deps.backgroundPaused?.(db, c.id) ||
+				pausedIn(deps, db, c.id) ||
 				c.generation !== generation ||
 				controller.signal.aborted ||
 				digest() !== before ||
@@ -251,7 +262,7 @@ async function handleTicket(
 				deps,
 				c,
 				ticket,
-				current: (db) => current() && !deps.backgroundPaused?.(db, c.id),
+				current: (db) => current() && !pausedIn(deps, db, c.id),
 				save: host.save,
 				now,
 			});
@@ -298,8 +309,21 @@ async function handleTicket(
 		const at = now();
 		try {
 			// A Live handoff is a proposal the voice session takes; the agent counts it as said.
-			await deliverSpeak({ deps, c, ticket, at, current: speech });
+			const delivered = await deliverSpeak({
+				deps,
+				c,
+				ticket,
+				at,
+				current: speech,
+			});
 			deliveredAt = at;
+			// What it promised, written into the conversation in charge, waits for a welcome back (a Live line is heard
+			// by the user speaking with it).
+			if (delivered === "appended" && c.id === host.active())
+				holdAwayMaterial(c, ticket, speechId(c, ticket.id), {
+					at,
+					lastSign: host.lastSign?.() ?? null,
+				});
 			break;
 		} catch (error) {
 			const reason = toErrorCode(error, "agency_delivery_failed");

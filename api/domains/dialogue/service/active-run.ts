@@ -13,3 +13,16 @@ export function conversationHasActiveRun(
 			.get(conversationId) !== null
 	);
 }
+
+/** The conversations that have a queued or running run, in one read (the agency host checks all of them at once). */
+export function conversationsWithActiveRun(db: Database): Set<string> {
+	return new Set(
+		(
+			db
+				.query(
+					"SELECT DISTINCT conversation_id FROM dialogue_runs WHERE status IN ('queued','running')",
+				)
+				.all() as { conversation_id: string }[]
+		).map((row) => row.conversation_id),
+	);
+}
