@@ -231,7 +231,7 @@ test("a confidential value stays in memory: not on screen, not in storage, only 
 	fireEvent.change(screen.getByLabelText("名前"), {
 		target: { value: "公開名" },
 	});
-	await screen.findByText("更新・削除予定 1件");
+	await screen.findByText("更新予定 1件");
 	expect(document.body.textContent).not.toContain(SECRET);
 	expect(JSON.stringify({ ...sessionStorage })).not.toContain(SECRET);
 	expect(sessionStorage.length).toBe(0);
@@ -259,7 +259,7 @@ test("an apply with secrets sends them once, keeps nothing in the outbox and for
 		keys: [{ connectionId: "vault.key", value: SECRET }],
 	});
 	expect(sessionStorage.length).toBe(0);
-	expect(screen.queryByText(/更新・削除予定/)).toBeNull();
+	expect(screen.queryByText(/更新予定/)).toBeNull();
 });
 
 test("an unknown outcome asks for the credentials again, resends nothing and keeps no secret", async () => {
@@ -282,7 +282,7 @@ test("an unknown outcome asks for the credentials again, resends nothing and kee
 	expect(submit).toHaveBeenCalledOnce();
 	expect(client.toolchainAction).not.toHaveBeenCalled();
 	// The secret is gone from the draft; the plain edit is still there to apply again.
-	expect(screen.queryByText(/更新・削除予定/)).toBeNull();
+	expect(screen.queryByText(/更新予定/)).toBeNull();
 	await waitFor(() =>
 		expect(screen.getByLabelText("名前")).toHaveProperty("value", "公開名"),
 	);

@@ -41,12 +41,7 @@ export function useModelCatalog(
 	const changed =
 		!!connection &&
 		(JSON.stringify(current) !== JSON.stringify(connection) ||
-			view.secrets.some((s) => s.target === connection.id) ||
-			view.structural.some(
-				(s) =>
-					s.input.connectionId === connection.id &&
-					s.structure === "structure:settings.delete-connection@1",
-			));
+			view.secrets.some((s) => s.target === connection.id));
 	const query = useQuery({
 		queryKey: [
 			queryRoots.connectionModels,

@@ -68,6 +68,7 @@ export function createSettingsAdapterFixture() {
 				},
 				notifyChanged: settings.notifyChanged,
 				diagnostics: settings.diagnostics,
+				hasStoredKeyInTransaction: settings.hasStoredKeyInTransaction,
 			},
 			{ fields: (_tx, id) => registered.get(id) },
 		);
@@ -78,12 +79,16 @@ export function createSettingsAdapterFixture() {
 	function apply(
 		h: Harness,
 		input: unknown,
-		options: { requestId?: string; origin?: "ui" | "conversation" } = {},
+		options: {
+			requestId?: string;
+			origin?: "ui" | "conversation";
+			operation?: string;
+		} = {},
 	) {
 		const requestId = options.requestId ?? crypto.randomUUID();
 		return h.store.write((db) =>
 			h.adapter.invokeInTransaction(db, {
-				operationName: "settings.apply",
+				operationName: options.operation ?? "settings.apply",
 				input,
 				requestId,
 				issuedAt: new Date().toISOString(),

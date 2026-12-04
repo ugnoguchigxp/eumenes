@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createSettings, migration, epochsMigration, readStoredLarm } from "..";
+import { providerEnvKey } from "../service/env-ref";
 import type { Settings } from "../contracts";
 import { settingsSchema } from "../contracts";
 import {
@@ -630,4 +631,61 @@ test("agency rejects out-of-range values and unknown fields", async () => {
 	expect(withAgency({ interests: ["x".repeat(200)] })).toBe(true);
 	expect(withAgency({ interests: ["x".repeat(201)] })).toBe(false);
 	expect(withAgency({ extra: 1 })).toBe(false);
+});
+
+test("a key-based connection with no credential of its own uses its host's provider key from the environment", async () => {
+	const h = await setup({
+		OPENAI_API_KEY: "env-openai",
+		ANTHROPIC_API_KEY: "env-anthropic",
+	});
+	const s = h.settings.get();
+	const c = cloud(s);
+	s.connections.find((x) => x.id === c)!.baseUrl = "https://api.openai.com/v1";
+	const { connection: agent } = claude(s, "subscription", {
+		baseUrl: "https://api.anthropic.com",
+	});
+	let saved = await save(h, s);
+	const openai = () => saved.connections.find((x) => x.id === c)!;
+	expect(h.settings.credential(openai())).toBe("env-openai");
+	// A login-based agent connection is never moved onto an API key.
+	expect(
+		h.settings.credential(saved.connections.find((x) => x.id === agent)!),
+	).toBeNull();
+	expect(
+		h.settings.diagnostics().connections.find((x) => x.id === c),
+	).toMatchObject({ credentialAvailable: true, source: "environment" });
+	// An epoch change copies only a saved key: the environment's key is never written to SQLite.
+	openai().enabled = false;
+	saved = await save(h, saved);
+	openai().enabled = true;
+	saved = await save(h, saved);
+	expect(credentialRows(h)).toEqual([]);
+	expect(h.settings.credential(openai())).toBe("env-openai");
+	// A saved key takes precedence over the environment.
+	saved = await save(h, saved, [{ connectionId: c, value: "saved-key" }]);
+	expect(h.settings.credential(openai())).toBe("saved-key");
+	expect(
+		h.settings.diagnostics().connections.find((x) => x.id === c)?.source,
+	).toBe("encrypted");
+	// Clearing the saved key falls back to the environment again.
+	saved = await save(h, saved, [{ connectionId: c, value: null }]);
+	expect(h.settings.credential(openai())).toBe("env-openai");
+});
+
+test("the environment's provider key is only a fallback over https to its own host", () => {
+	const env = { OPENAI_API_KEY: "env-openai" };
+	expect(providerEnvKey("https://api.openai.com/v1", env)).toBe("env-openai");
+	expect(providerEnvKey("http://api.openai.com/v1", env)).toBeNull();
+	expect(providerEnvKey("https://example.test/v1", env)).toBeNull();
+	expect(providerEnvKey("not a url", env)).toBeNull();
+	// Either name of the OpenAI key; the standard one first.
+	expect(
+		providerEnvKey("https://api.openai.com/v1", { OPEN_AI_API_KEY: "other" }),
+	).toBe("other");
+	expect(
+		providerEnvKey("https://api.openai.com/v1", {
+			OPEN_AI_API_KEY: "other",
+			OPENAI_API_KEY: "standard",
+		}),
+	).toBe("standard");
 });

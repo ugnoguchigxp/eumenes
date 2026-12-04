@@ -159,6 +159,39 @@ export function createSettingsBackend(
 				records.recipes = [];
 				return settledView(event.eventId, { kind: "recipe-delete", id });
 			}
+			// Row deletions save at once against the saved document.
+			if (
+				event.actionId === "delete-key" ||
+				event.actionId === "delete-connection"
+			) {
+				const { connectionId } = event.input as { connectionId: string };
+				sent.push({ input: event.input as never, eventId: event.eventId });
+				const next = structuredClone(saved);
+				if (event.actionId === "delete-key")
+					storedKeys.push({ connectionId, delete: true });
+				else {
+					next.connections = next.connections.filter(
+						(c) => c.id !== connectionId,
+					);
+					const gone = new Set(
+						next.resources
+							.filter((r) => r.connectionId === connectionId)
+							.map((r) => r.id),
+					);
+					next.resources = next.resources.filter((r) => !gone.has(r.id));
+					// Routes that pointed at a removed model fall back to none.
+					for (const route of Object.values(next.routes))
+						if (route.fallbackId && gone.has(route.fallbackId))
+							route.fallbackId = null;
+				}
+				next.revision++;
+				saved = settingsSchema.parse(next);
+				return settledView(event.eventId, {
+					version: 1,
+					requestId: event.eventId,
+					revision: saved.revision,
+				});
+			}
 			const input = event.input as {
 				expectedRevision: number;
 				changes: Array<{
@@ -224,20 +257,6 @@ export function createSettingsBackend(
 						voice: i.voice ?? null,
 						...(i.language ? { language: i.language } : {}),
 					});
-				} else if (op.structure === "structure:settings.delete-connection@1") {
-					next.connections = next.connections.filter(
-						(c) => c.id !== i.connectionId,
-					);
-					const gone = new Set(
-						next.resources
-							.filter((r) => r.connectionId === i.connectionId)
-							.map((r) => r.id),
-					);
-					next.resources = next.resources.filter((r) => !gone.has(r.id));
-					// Routes that pointed at a removed model fall back to none.
-					for (const route of Object.values(next.routes))
-						if (route.fallbackId && gone.has(route.fallbackId))
-							route.fallbackId = null;
 				} else if (op.structure === "structure:settings.confirm-larm-origin@1")
 					confirmedOrigins.push(i.origin!);
 			}
@@ -322,6 +341,12 @@ export function createSettingsBackend(
 									id: c.id,
 									label: c.name,
 									baseUrl: c.baseUrl,
+									// The seeded connections have a saved key until it is deleted.
+									credential: (
+										storedKeys as Array<{ connectionId: string; delete?: true }>
+									).some((k) => k.connectionId === c.id && k.delete)
+										? "none"
+										: "registered",
 								})),
 								options: saved.connections.map((c) => ({
 									value: c.id,

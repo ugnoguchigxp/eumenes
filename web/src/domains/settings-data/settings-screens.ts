@@ -19,7 +19,6 @@ import {
 	type RegisteredField,
 } from "../toolchain-artifacts/documents";
 import {
-	DELETE_SUFFIX,
 	SECRET_MASK,
 	entryKey,
 	type DraftEntry,
@@ -213,23 +212,6 @@ export function buildInputs({
 					...(rule.disabled ? { disabled: true } : {}),
 					...(field.searchable ? { searchable: true } : {}),
 				});
-				// A secret that may be unset also gets a switch to delete the stored one.
-				if (field.confidential && field.unset)
-					inputs.push({
-						id: `${entryKey(field.fieldId, target.id)}${DELETE_SUFFIX}`,
-						label: "キーを削除",
-						help: "保存済みのキーを削除します。環境変数を使う場合などに使います。",
-						control: "toggle",
-						value: view.secrets.some(
-							(x) =>
-								x.fieldId === field.fieldId &&
-								x.target === target.id &&
-								x.delete,
-						)
-							? "true"
-							: "false",
-						...(group ? { group } : {}),
-					});
 			}
 		}
 		if (speechActive && voice.targets.length > 1) {
@@ -438,6 +420,7 @@ export function groupsFor(
 	voice: VoiceTools,
 	saved: Settings | undefined,
 	targetGroups: ReadonlyMap<string, string> = new Map(),
+	credentialOf: (connectionId: string) => string | undefined = () => undefined,
 ): SettingsFieldGroup[] {
 	if (!effective) return [];
 	const info = groupInfo(effective);
@@ -477,7 +460,90 @@ export function groupsFor(
 	const order: string[] = [];
 	for (const input of inputs)
 		if (input.group && !order.includes(input.group)) order.push(input.group);
-	return order.map(
+	const groups = order.map(
 		(id) => info[id] ?? { id, label: targetGroups.get(id) ?? id },
 	);
+	return listTargetGroups(groups, effective, credentialOf);
+}
+
+const kindLabels: Record<string, string> = {
+	"openai-compatible": "OpenAI互換API",
+	"cloudflare-workers-ai": "Cloudflare Workers AI",
+	"google-cloud-tts": "Google Cloud 読み上げ",
+	"codex-sdk": "Codex SDK",
+	"claude-agent-sdk": "Claude Agent SDK",
+};
+const credentialLabels: Record<string, string> = {
+	registered: "保存済みのキー",
+	environment: "環境変数",
+	login: "ログイン",
+	none: "キーなし",
+};
+const purposeLabels: Record<string, string> = {
+	llm: "会話",
+	asr: "聞き取り",
+	tts: "読み上げ",
+};
+
+/**
+ * With per-connection and per-model groups, the groups are listed under headings: the shared
+ * settings first, then each connection with its models indented below it, each with its state.
+ */
+function listTargetGroups(
+	groups: SettingsFieldGroup[],
+	effective: Settings,
+	credentialOf: (connectionId: string) => string | undefined,
+): SettingsFieldGroup[] {
+	const targetOf = (group: SettingsFieldGroup) => {
+		const at = group.id.indexOf("~");
+		return at < 0
+			? undefined
+			: { kind: group.id.slice(0, at), id: group.id.slice(at + 1) };
+	};
+	if (!groups.some((g) => targetOf(g))) return groups;
+	const byId = new Map(groups.map((g) => [g.id, g] as const));
+	const listed: SettingsFieldGroup[] = groups
+		.filter((g) => !targetOf(g))
+		.map((g) => ({ ...g, category: "LARMと利用先" }));
+	const used = new Set(listed.map((g) => g.id));
+	const category = "接続とモデル";
+	for (const connection of effective.connections) {
+		const group = byId.get(`connection~${connection.id}`);
+		if (group) {
+			const credential = credentialOf(connection.id);
+			listed.push({
+				...group,
+				label: connection.name,
+				category,
+				meta: [
+					kindLabels[connection.kind ?? "openai-compatible"],
+					credential ? credentialLabels[credential] : undefined,
+					connection.enabled ? undefined : "無効",
+				]
+					.filter(Boolean)
+					.join("・"),
+			});
+			used.add(group.id);
+		}
+		for (const resource of effective.resources) {
+			if (resource.connectionId !== connection.id) continue;
+			const model = byId.get(`model~${resource.id}`);
+			if (!model) continue;
+			listed.push({
+				...model,
+				label: resource.model,
+				category,
+				meta: `${purposeLabels[resource.purpose] ?? resource.purpose}・${
+					effective.routes[resource.purpose].fallbackId === resource.id
+						? "割当済み"
+						: "未割当"
+				}`,
+				...(group ? { depth: 1 as const } : {}),
+			});
+			used.add(model.id);
+		}
+	}
+	for (const group of groups)
+		if (!used.has(group.id)) listed.push({ ...group, category });
+	return listed;
 }

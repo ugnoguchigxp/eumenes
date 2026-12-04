@@ -226,7 +226,10 @@ export function useCollectionActions({
 				getLatest().state.refresh();
 				collections.reload();
 			}
-			return receiptOf(outcome, describe);
+			const receipt = receiptOf(outcome, describe);
+			return outcome.kind === "accepted" && rowAction?.done
+				? { ...receipt, message: rowAction.done }
+				: receipt;
 		},
 		[
 			client.identity,
