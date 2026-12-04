@@ -77,6 +77,7 @@ export function researchWaiting(c: AgendaScope) {
  * Whether the agent owes this conversation something it took on: an assignment or research waiting or running, or a
  * report not told yet. Such a conversation steps even when it is not the one on screen, so work asked there starts
  * and its result is told there (a conversation the agent only talks in steps while it is the active one).
+ * A drafted report still counts while it waits for its speech time.
  */
 export function keepsPromise(c: AgendaScope) {
 	return (
@@ -85,9 +86,8 @@ export function keepsPromise(c: AgendaScope) {
 			.view()
 			.items.some(
 				(i) =>
-					(i.kind === "research" &&
-						(i.status === "open" || i.status === "doing")) ||
-					(i.kind === "talk" && i.promised && i.status === "open"),
+					(i.status === "open" || i.status === "doing") &&
+					(i.kind === "research" || (i.kind === "talk" && i.promised)),
 			)
 	);
 }

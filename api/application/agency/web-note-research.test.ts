@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
+import { RESPONSE_WAIT_MS, START_PREPARATION } from "eumenes-agency/agenda";
 import { waitFor } from "../../infrastructure/wait-for";
 import type { WebNoteAttempt, WebNoteTurn } from "../../domains/web-note";
-import { agendaFixture, planNothing, type CallKind } from "./always-on.fixture";
+import {
+	agendaFixture,
+	composeSay,
+	planNothing,
+	replyWith,
+	type CallKind,
+} from "./always-on.fixture";
 
 const NOTE = [
 	"題: 七里ヶ浜の日の出",
@@ -94,6 +101,62 @@ test("the agenda's research ticket starts the web note task, and its note reache
 		expect(attempts).toHaveLength(1);
 		expect(attempts[0]).toMatchObject({ status: "succeeded" });
 	} finally {
+		await f.close();
+	}
+}, 30_000);
+
+test("a prepared research report reaches its off-screen conversation when the speech gap ends", async () => {
+	const result = Promise.withResolvers<void>();
+	const report = "七里ヶ浜の日の出は6時12分ごろです。";
+	const f = await agendaFixture({
+		script: (kind) => (kind === "compose" ? composeSay(report) : undefined),
+		webNote: {
+			turn: async () => {
+				await result.promise;
+				return { text: NOTE, searches: 1, usage: null };
+			},
+		},
+	});
+	const conversationId = "research-request";
+	const reports = () =>
+		f.h.conversation
+			.get(conversationId)
+			.messages.filter((m) => m.id.startsWith("agency:"));
+	try {
+		await f.start();
+		await f.host.attend("ao");
+		const request = "七里ヶ浜の日の出時刻を調べてください";
+		await f.user("request", conversationId, request);
+		await replyWith(
+			f,
+			[
+				{
+					name: START_PREPARATION,
+					arguments: { request, askedByUser: true },
+				},
+			],
+			{ conversationId, messageIds: ["request"] },
+		);
+		await f.assistant("receipt", "調べたら報告します。", conversationId);
+		expect(f.host.status(conversationId).displayedConversationId).toBe("ao");
+
+		await f.advance(RESPONSE_WAIT_MS - 1_000);
+		result.resolve();
+		await waitFor(() => f.calls("compose").length === 1);
+		await f.advance(0);
+		expect(f.host.inspect(conversationId)?.snapshot.notes).toHaveLength(1);
+		expect(reports()).toHaveLength(0);
+
+		await f.advance(1_000);
+		await waitFor(() => reports().length === 1);
+		expect(reports()[0]!.text).toBe(report);
+
+		await f.advance(10_000);
+		expect(reports()).toHaveLength(1);
+		expect(f.host.status(conversationId).displayedConversationId).toBe("ao");
+		expect(f.h.conversation.get("ao").messages).toHaveLength(0);
+	} finally {
+		result.resolve();
 		await f.close();
 	}
 }, 30_000);
