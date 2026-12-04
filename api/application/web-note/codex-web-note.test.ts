@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createCodexWebNote } from "./codex-web-note";
 
 const environment = {
@@ -15,30 +17,60 @@ const call = {
 	signal: new AbortController().signal,
 };
 
-test("the turn runs the codex executable with only the allowed environment, locked features and no MCP", async () => {
-	const seen: unknown[] = [];
+test("each turn runs codex from a new empty home with only the allowed environment, locked features and no MCP", async () => {
+	const seen: Record<string, any>[] = [];
+	const home: string[][] = [];
+	const launcher: string[] = [];
 	const note = createCodexWebNote(environment, "sh", {}, async (input) => {
 		seen.push(input);
+		home.push(readdirSync(input.env.CODEX_HOME!));
+		launcher.push(readFileSync(input.command, "utf8"));
 		return { text: "題: 題\n要約: 要\n---\n本文", searches: 1, usage: null };
 	});
 	const result = await note.turn!(call);
+	await note.turn!(call);
 	expect(result.text).toContain("本文");
-	const input = seen[0] as Record<string, any>;
-	expect(input.command).toEndWith("/sh");
-	expect(input.env).toEqual({ PATH: "/bin:/usr/bin", HOME: "/home/fixture" });
+	const input = seen[0]!;
+	expect(input.env.EUMENES_ISOLATED_CODEX).toEndWith("/sh");
+	expect(input.env).toEqual({
+		PATH: "/bin:/usr/bin",
+		HOME: "/home/fixture",
+		CODEX_HOME: input.env.CODEX_HOME,
+		EUMENES_ISOLATED_CODEX: input.env.EUMENES_ISOLATED_CODEX,
+	});
+	// Nothing of the person's Codex home: an empty workspace, and no login to link in the fixture.
+	expect(home[0]).toEqual(["workspace"]);
+	expect(launcher[0]).toContain(
+		'exec --ephemeral --ignore-user-config --ignore-rules "$@"',
+	);
+	// Every turn has its own home, removed when the turn ends.
+	expect(seen[1]!.env.CODEX_HOME).not.toBe(input.env.CODEX_HOME);
+	expect(existsSync(dirname(input.command))).toBe(false);
+	expect(existsSync(join(dirname(input.command), "codex-home"))).toBe(false);
 	expect(input).toMatchObject({
 		model: "research-model",
 		reasoning: "low",
 		webSearch: "live",
 		prompt: call.prompt,
 		signal: call.signal,
-		configOverrides: ["mcp_servers={}"],
+		configOverrides: [
+			"mcp_servers={}",
+			"skills.include_instructions=false",
+			"include_permissions_instructions=false",
+			"include_collaboration_mode_instructions=false",
+			"include_environment_context=false",
+			"features.shell_snapshot=false",
+		],
 	});
 	expect(input.config.features).toMatchObject({
 		shell_tool: false,
 		plugins: false,
 		js_repl: false,
 		skip_host_skill_discovery: true,
+		multi_agent_v2: {
+			root_agent_usage_hint_text: "",
+			multi_agent_mode_hint_text: "",
+		},
 	});
 	// The web search runs through the code mode host: turned off, the turn cannot search (live check 2026-11-11).
 	expect(input.config.features).not.toHaveProperty("code_mode_host");
