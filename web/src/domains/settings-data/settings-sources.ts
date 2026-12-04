@@ -73,6 +73,16 @@ export function useTargets(
 			).map(({ id, label }) => ({ id, label })),
 		/** The cloud speech models, with the chooser labels (`selectLabel`). */
 		targetData,
+		/** How a connection authenticates (`registered`, `environment`, `login`, `none`), from its target row. */
+		credentialOf: (connectionId: string) => {
+			for (const data of bySource.values())
+				for (const target of data.targets) {
+					const row = target as { id: string; credential?: unknown };
+					if (row.id === connectionId && typeof row.credential === "string")
+						return row.credential;
+				}
+			return undefined;
+		},
 	};
 }
 

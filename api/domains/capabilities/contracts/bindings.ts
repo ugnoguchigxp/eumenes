@@ -511,6 +511,8 @@ const collectionV1 = z.strictObject({
 				actionId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
 				/** Asked before the action is sent (e.g. deletes). */
 				confirm: z.string().max(200).optional(),
+				/** Shown once the action is saved (e.g. "接続を削除しました"). */
+				done: z.string().min(1).max(80).optional(),
 				/**
 				 * Disabled while the shared draft of this document has unapplied changes (e.g. a
 				 * connection probe that tests the saved settings, not the draft).
@@ -688,7 +690,7 @@ export const capabilityBundleV1 = z.strictObject({
 	pins: z.array(bundlePin).max(64).default([]),
 	definitions: z.array(z.record(z.string(), z.unknown())).max(64),
 	bindings: z.array(bindingV1).max(32).default([]),
-	artifacts: z.array(artifactDefinitionV1).max(16).default([]),
+	artifacts: z.array(artifactDefinitionV1).max(24).default([]),
 	schemas: z.array(bundleSchemaV1).max(32).default([]),
 });
 export type CapabilityBundleV1 = z.infer<typeof capabilityBundleV1>;

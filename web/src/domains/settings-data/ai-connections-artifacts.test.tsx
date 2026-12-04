@@ -81,7 +81,7 @@ test("an API key stays in memory: a count in the review, keys in the apply, noth
 	);
 	expect(screen.getByLabelText("APIキーの更新")).toHaveProperty("value", KEY);
 	await review();
-	await screen.findByText("更新・削除予定 1件");
+	await screen.findByText("更新予定 1件");
 	expect(document.body.textContent).not.toContain(KEY);
 	expect(JSON.stringify({ ...sessionStorage })).not.toContain(KEY);
 	applyAll();
@@ -91,7 +91,7 @@ test("an API key stays in memory: a count in the review, keys in the apply, noth
 	});
 	expect(sessionStorage.length).toBe(0);
 	// The key left the draft once it was sent.
-	expect(screen.queryByText(/更新・削除予定/)).toBeNull();
+	expect(screen.queryByText(/更新予定/)).toBeNull();
 });
 
 test("typing a key one character at a time builds the secret; deleting from the end shortens it", async () => {
@@ -107,7 +107,7 @@ test("typing a key one character at a time builds the secret; deleting from the 
 	expect(box().value).toBe("sk-ab");
 	fireEvent.change(box(), { target: { value: "sk-a" } });
 	await review();
-	await screen.findByText("更新・削除予定 1件");
+	await screen.findByText("更新予定 1件");
 	applyAll();
 	await screen.findAllByText("変更を適用しました");
 	expect(lastSent(backend)).toMatchObject({
@@ -188,7 +188,7 @@ test("registering a connection stages it with the key in memory; the apply carri
 	await waitFor(() => expect(saveButton()).toHaveProperty("disabled", false));
 	await review();
 	await screen.findByText("クラウドAPIを登録（追加する接続）");
-	await screen.findByText("更新・削除予定 1件");
+	await screen.findByText("更新予定 1件");
 	expect(document.body.textContent).not.toContain(KEY);
 	applyAll();
 	await screen.findAllByText("変更を適用しました");
@@ -210,33 +210,6 @@ test("registering a connection stages it with the key in memory; the apply carri
 	);
 });
 
-test("deleting a connection is staged after a confirmation and applied with the draft", async () => {
-	const backend = seeded();
-	const row = (
-		await screen.findAllByRole("button", { name: /^接続を削除/ })
-	)[0]!;
-	fireEvent.click(row);
-	fireEvent.click(await screen.findByRole("button", { name: "実行する" }));
-	// The dialog closes once the host has taken the action.
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	await review();
-	await screen.findByText(/接続を削除/);
-	expect(backend.sent).toHaveLength(0);
-	applyAll();
-	await screen.findAllByText("変更を適用しました");
-	expect(lastSent(backend)).toMatchObject({
-		structural: [
-			{
-				structure: "structure:settings.delete-connection@1",
-				input: { connectionId: backend.cloud.connectionId },
-			},
-		],
-	});
-	expect(backend.saved().connections).toHaveLength(0);
-	void waitFor;
-	void within;
-});
-
 test("discarding the draft takes staged operations and their keys back", async () => {
 	seeded();
 	const form = await screen.findByRole("form", { name: "クラウドAPIを登録" });
@@ -256,40 +229,59 @@ test("discarding the draft takes staged operations and their keys back", async (
 	await waitFor(() =>
 		expect(screen.queryByText(/クラウドAPIを登録（/)).toBeNull(),
 	);
-	expect(screen.queryByText(/更新・削除予定/)).toBeNull();
+	expect(screen.queryByText(/更新予定/)).toBeNull();
 });
 
-test("the stored key can be deleted with its own switch; the review counts it as a deletion", async () => {
+test("the stored key is deleted from its row at once, without the draft", async () => {
 	const backend = seeded();
 	fireEvent.click(await screen.findByRole("button", { name: "クラウド音声" }));
-	fireEvent.click(screen.getByLabelText("キーを削除"));
-	expect(screen.getByLabelText("キーを削除")).toHaveProperty("checked", true);
-	await review();
-	await screen.findByText("削除予定 1件");
-	expect(screen.queryByText(/更新・削除予定/)).toBeNull();
-	applyAll();
-	await screen.findAllByText("変更を適用しました");
-	expect(lastSent(backend)).toMatchObject({
-		keys: [{ connectionId: backend.cloud.connectionId, delete: true }],
+	// A pending edit of another field stays in the draft.
+	fireEvent.change(screen.getByLabelText("接続名"), {
+		target: { value: "名前を変えた接続" },
 	});
-});
-
-test("typing a new key replaces a pending deletion, and switching it off takes the deletion back", async () => {
-	const backend = seeded();
-	fireEvent.click(await screen.findByRole("button", { name: "クラウド音声" }));
-	fireEvent.click(screen.getByLabelText("キーを削除"));
-	fireEvent.change(screen.getByLabelText("APIキーの更新"), {
-		target: { value: KEY },
-	});
-	expect(screen.getByLabelText("キーを削除")).toHaveProperty("checked", false);
-	await review();
-	await screen.findByText("更新・削除予定 1件");
-	fireEvent.click(screen.getByText("開く:ai-connections"));
-	fireEvent.click(await screen.findByRole("button", { name: "クラウド音声" }));
-	fireEvent.click(screen.getByLabelText("キーを削除"));
-	fireEvent.click(screen.getByLabelText("キーを削除"));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "キーを削除: クラウド音声" }),
+	);
 	expect(backend.sent).toHaveLength(0);
-	expect(saveButton()).toHaveProperty("disabled", true);
+	fireEvent.click(await screen.findByRole("button", { name: "実行する" }));
+	await screen.findByText("保存済みのキーを削除しました");
+	expect(backend.sent).toHaveLength(1);
+	expect(lastSent(backend)).toEqual({
+		connectionId: backend.cloud.connectionId,
+	});
+	expect(backend.storedKeys.at(-1)).toEqual({
+		connectionId: backend.cloud.connectionId,
+		delete: true,
+	});
+	expect(saveButton()).toHaveProperty("disabled", false);
+	// Only a row with a saved key offers the deletion.
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("button", { name: "キーを削除: クラウド音声" }),
+		).toBeNull(),
+	);
+});
+
+test("deleting a connection saves at once and drops the draft's edits of it", async () => {
+	const backend = seeded();
+	fireEvent.click(await screen.findByRole("button", { name: "クラウド音声" }));
+	fireEvent.change(screen.getByLabelText("接続名"), {
+		target: { value: "名前を変えた接続" },
+	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "削除: クラウド音声" }),
+	);
+	fireEvent.click(await screen.findByRole("button", { name: "実行する" }));
+	await screen.findByText("接続を削除しました");
+	expect(backend.sent).toHaveLength(1);
+	expect(lastSent(backend)).toEqual({
+		connectionId: backend.cloud.connectionId,
+	});
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "クラウド音声" })).toBeNull(),
+	);
+	// Nothing named the deleted connection is left to apply.
+	await waitFor(() => expect(saveButton()).toHaveProperty("disabled", true));
 });
 
 test("refusals of a connection apply are explained in words", async () => {

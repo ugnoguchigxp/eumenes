@@ -174,7 +174,7 @@ test("the AI and external-work artifacts apply through the action ledger with st
 			eventCreatedAt: new Date(now).toISOString(),
 			eventExpiresAt: new Date(now + 60_000).toISOString(),
 			artifactId: "tab-ai",
-			artifactRevisionId: "artifact:settings.ai-connections@9",
+			artifactRevisionId: "artifact:settings.ai-connections@11",
 			source: "settings-ai",
 			sourceRevision: rev(h),
 			actionId: "apply",
@@ -212,10 +212,7 @@ test("a key alone is an apply, and a key inside a structure's input is refused",
 		h.settings.diagnostics().connections.find((c) => c.id === connectionId)
 			?.credentialAvailable,
 	).toBe(true);
-	await apply(h, {
-		expectedRevision: rev(h),
-		keys: [{ connectionId, delete: true }],
-	});
+	await apply(h, { connectionId }, { operation: "settings.delete-key" });
 	expect(
 		h.settings.diagnostics().connections.find((c) => c.id === connectionId)
 			?.credentialAvailable,

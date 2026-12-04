@@ -14,7 +14,7 @@ import {
 } from "./local-services";
 import { validSettings } from "./valid";
 import { createApplyInTransaction } from "./apply";
-import { isAllowedEnvRef } from "./env-ref";
+import { isAllowedEnvRef, providerEnvKey } from "./env-ref";
 export { isAllowedEnvRef };
 import {
 	createCipheriv,
@@ -31,6 +31,7 @@ import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
 	defaultSubtitles,
 	googleCloudTts,
+	isAgentConnection,
 	purposeSchema,
 	settingsSchema,
 	type ApplySettings,
@@ -190,7 +191,8 @@ export async function createSettings(
 		return Buffer.concat([c.update(bytes), c.final()]).toString("utf8");
 	}
 	const listeners = new Set<() => void>();
-	function credential(db: Database, c: Connection): string | null {
+	/** The connection's own credential: its env ref, or the key saved for its current epoch. */
+	function ownCredential(db: Database, c: Connection): string | null {
 		if (c.envRef) {
 			if (!isAllowedEnvRef(c.envRef, envRefAllowlist, c.baseUrl))
 				throw new Error("env_ref_not_allowed");
@@ -202,11 +204,23 @@ export async function createSettings(
 			.get(`${c.id}:${c.epoch}`) as { encrypted: string } | null;
 		return row ? decrypt(row.encrypted, `${c.id}:${c.epoch}`) : null;
 	}
+	/**
+	 * A key-based connection with no credential of its own uses its host's provider key from the environment. Agent
+	 * connections never do: a key there would move a login-based connection onto API billing.
+	 */
+	function defaultCredential(c: Connection): string | null {
+		if (c.envRef || isAgentConnection(c)) return null;
+		return providerEnvKey(c.baseUrl, env);
+	}
+	function credential(db: Database, c: Connection): string | null {
+		return ownCredential(db, c) ?? defaultCredential(c);
+	}
+	// Apply copies only a connection's own key across epochs, so the environment's key is never written to SQLite.
 	const applyInTransaction = createApplyInTransaction({
 		key: () => key,
 		envRefAllowlist,
 		encrypt,
-		credential,
+		credential: ownCredential,
 	});
 	await store.write((db) => {
 		if (!db.query("SELECT id FROM settings_document").get())
@@ -261,6 +275,17 @@ export async function createSettings(
 		get: () => store.read(read),
 		inTransaction: read,
 		credential: (c: Connection) => store.read((db) => credential(db, c)),
+		/** Whether the connection has a saved key row for its epoch, readable or not (an env ref is not one). */
+		hasStoredKeyInTransaction(db: Database, connectionId: string) {
+			const c = read(db).connections.find((x) => x.id === connectionId);
+			return (
+				!!c &&
+				!c.envRef &&
+				!!db
+					.query("SELECT 1 FROM settings_credentials WHERE id=?")
+					.get(`${c.id}:${c.epoch}`)
+			);
+		},
 		diagnostics: () =>
 			store.read((db) => ({
 				version: 1,
@@ -286,7 +311,17 @@ export async function createSettings(
 							return false;
 						}
 					})(),
-					source: c.envRef ? "environment" : "encrypted",
+					source:
+						c.envRef ||
+						(() => {
+							try {
+								return !ownCredential(db, c) && !!defaultCredential(c);
+							} catch {
+								return false;
+							}
+						})()
+							? "environment"
+							: "encrypted",
 				})),
 			})),
 		onChange(fn: () => void) {

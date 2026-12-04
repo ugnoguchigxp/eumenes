@@ -44,6 +44,12 @@ export type SettingsFieldGroup = {
 	id: string;
 	label: string;
 	description?: string;
+	/** The heading the group is listed under. Any group with one lists the groups vertically. */
+	category?: string;
+	/** A second line under the label (its kind or state). */
+	meta?: string;
+	/** Indented under the group before it (a model under its connection). */
+	depth?: 1;
 };
 export type SettingsPanelAction = {
 	id: string;
@@ -87,6 +93,83 @@ export type SettingsChangeRow = {
 	before: string;
 	after: string;
 };
+
+/**
+ * The groups listed vertically under their headings: full labels, a second line, models
+ * indented under their connection. A narrow container shows a select with the same headings.
+ */
+function SettingsGroupIndex({
+	groups,
+	active,
+	onSelect,
+}: {
+	groups: SettingsFieldGroup[];
+	active?: string;
+	onSelect: (id: string) => void;
+}) {
+	const categories: { name: string; groups: SettingsFieldGroup[] }[] = [];
+	for (const group of groups) {
+		const name = group.category ?? "";
+		const last = categories.at(-1);
+		if (last?.name === name) last.groups.push(group);
+		else categories.push({ name, groups: [group] });
+	}
+	return (
+		<>
+			<nav aria-label="設定の区分" className="ds-settings-index">
+				{categories.map((category, index) => (
+					<section key={`${index}:${category.name}`}>
+						{category.name && <h3>{category.name}</h3>}
+						<ul>
+							{category.groups.map((group) => (
+								<li key={group.id}>
+									<button
+										type="button"
+										aria-label={group.label}
+										aria-describedby={
+											group.meta
+												? `ds-settings-group-meta-${group.id}`
+												: undefined
+										}
+										aria-current={active === group.id ? "true" : undefined}
+										data-depth={group.depth}
+										onClick={() => onSelect(group.id)}
+									>
+										<span>{group.label}</span>
+										{group.meta && (
+											<small id={`ds-settings-group-meta-${group.id}`}>
+												{group.meta}
+											</small>
+										)}
+									</button>
+								</li>
+							))}
+						</ul>
+					</section>
+				))}
+			</nav>
+			<select
+				className="ds-settings-index-select"
+				aria-label="設定の区分を選ぶ"
+				value={active}
+				onChange={(e) => onSelect(e.target.value)}
+			>
+				{categories.map((category, index) => (
+					<optgroup
+						key={`${index}:${category.name}`}
+						label={category.name || "設定"}
+					>
+						{category.groups.map((group) => (
+							<option key={group.id} value={group.id}>
+								{`${group.depth ? "　" : ""}${group.label}${group.meta ? `（${group.meta}）` : ""}`}
+							</option>
+						))}
+					</optgroup>
+				))}
+			</select>
+		</>
+	);
+}
 
 /** Controlled inputs only; the host owns edits, validation and persistence. */
 export function SettingsSection({
@@ -133,6 +216,57 @@ export function SettingsSection({
 			.map((field) => (
 				<SettingsField key={field.id} field={field} onChange={onChange} />
 			));
+	const listed = groups.some((g) => g.category);
+	const main = (
+		<>
+			{active?.description && (
+				<p className="ds-settings-hint ds-settings-summary">
+					{active.description}
+				</p>
+			)}
+			<form
+				className="ds-settings-fields"
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (onApply) {
+						if (dirty && !busy && !blocked) onApply();
+					} else onReview();
+				}}
+			>
+				{presentation === "card" ? (
+					<div className="ds-settings-field-card">{renderFields(false)}</div>
+				) : (
+					renderFields(false)
+				)}
+				{visible.some((f) => f.detail) && (
+					<details className="ds-settings-details">
+						<summary>詳細設定</summary>
+						<div className="ds-settings-fields">{renderFields(true)}</div>
+					</details>
+				)}
+				{actions.some((a) => !active || a.group === active.id) && (
+					<div className="ds-settings-actions">
+						{actions
+							.filter((a) => !active || a.group === active.id)
+							.map((action) => (
+								<Button
+									key={action.id}
+									type="button"
+									variant="secondary"
+									disabled={action.disabled}
+									onClick={() => onAction?.(action.id)}
+								>
+									{action.label}
+								</Button>
+							))}
+					</div>
+				)}
+				{supplement && (
+					<div className="ds-settings-supplement">{supplement}</div>
+				)}
+			</form>
+		</>
+	);
 	return (
 		<Card className="ds-settings-panel">
 			<CardHeader className={hideFooter ? undefined : "ds-settings-heading"}>
@@ -149,66 +283,34 @@ export function SettingsSection({
 			</CardHeader>
 			<CardContent>
 				{description && <p className="ds-settings-hint">{description}</p>}
-				{groups.length > 0 && (
-					<nav aria-label="設定の区分" className="ds-settings-sections">
-						{groups.map((group) => (
-							<Button
-								key={group.id}
-								variant={active?.id === group.id ? "secondary" : "ghost"}
-								aria-pressed={active?.id === group.id}
-								onClick={() => setSelected(group.id)}
-							>
-								{group.label}
-							</Button>
-						))}
-					</nav>
-				)}
-				{active?.description && (
-					<p className="ds-settings-hint ds-settings-summary">
-						{active.description}
-					</p>
-				)}
-				<form
-					className="ds-settings-fields"
-					onSubmit={(e) => {
-						e.preventDefault();
-						if (onApply) {
-							if (dirty && !busy && !blocked) onApply();
-						} else onReview();
-					}}
-				>
-					{presentation === "card" ? (
-						<div className="ds-settings-field-card">{renderFields(false)}</div>
-					) : (
-						renderFields(false)
-					)}
-					{visible.some((f) => f.detail) && (
-						<details className="ds-settings-details">
-							<summary>詳細設定</summary>
-							<div className="ds-settings-fields">{renderFields(true)}</div>
-						</details>
-					)}
-					{actions.some((a) => !active || a.group === active.id) && (
-						<div className="ds-settings-actions">
-							{actions
-								.filter((a) => !active || a.group === active.id)
-								.map((action) => (
+				{listed ? (
+					<div className="ds-settings-split">
+						<SettingsGroupIndex
+							groups={groups}
+							active={active?.id}
+							onSelect={setSelected}
+						/>
+						<div className="ds-settings-split-main">{main}</div>
+					</div>
+				) : (
+					<>
+						{groups.length > 0 && (
+							<nav aria-label="設定の区分" className="ds-settings-sections">
+								{groups.map((group) => (
 									<Button
-										key={action.id}
-										type="button"
-										variant="secondary"
-										disabled={action.disabled}
-										onClick={() => onAction?.(action.id)}
+										key={group.id}
+										variant={active?.id === group.id ? "secondary" : "ghost"}
+										aria-pressed={active?.id === group.id}
+										onClick={() => setSelected(group.id)}
 									>
-										{action.label}
+										{group.label}
 									</Button>
 								))}
-						</div>
-					)}
-					{supplement && (
-						<div className="ds-settings-supplement">{supplement}</div>
-					)}
-				</form>
+							</nav>
+						)}
+						{main}
+					</>
+				)}
 				{message && <output aria-live="polite">{message}</output>}
 			</CardContent>
 		</Card>

@@ -337,12 +337,8 @@ test("keys go through to the settings domain and never into the result or an err
 		h.settings.diagnostics().connections.find((c) => c.id === connectionId)
 			?.credentialAvailable,
 	).toBe(true);
-	// A delete is an explicit null; a key for an unknown connection fails without echoing it.
-	await apply(h, {
-		expectedRevision: rev(h),
-		changes: [{ fieldId: "appearance.theme", value: "light" }],
-		keys: [{ connectionId, delete: true }],
-	});
+	// The row operation deletes the saved key as an explicit null; a key for an unknown connection fails without echoing it.
+	await apply(h, { connectionId }, { operation: "settings.delete-key" });
 	expect(h.applied.at(-1)!.keys).toEqual([{ connectionId, value: null }]);
 	expect(
 		h.settings.diagnostics().connections.find((c) => c.id === connectionId)
@@ -362,7 +358,7 @@ test("keys go through to the settings domain and never into the result or an err
 			apply(h, {
 				expectedRevision: rev(h),
 				changes: [{ fieldId: "appearance.theme", value: "dark" }],
-				keys: [{ connectionId, value: secret, delete: true }],
+				keys: [{ connectionId, delete: true }],
 			}),
 		),
 	).toBe("invalid_input");
@@ -575,3 +571,91 @@ test("a target must be one the field's query lists: another purpose's model is r
 });
 
 // ---- structures (P2) -------------------------------------------------------------------------
+
+test("row deletions save at once against the saved document, release the routes and refuse what is not there", async () => {
+	const h = await setup();
+	const { connectionId, resources } = await withModels(h);
+	const assigned = h.settings.get();
+	assigned.routes.tts.fallbackId = resources[0]!;
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: assigned.revision,
+		settings: assigned,
+		keys: [],
+	});
+	const before = rev(h);
+	// A model: removed, and the route it backed is released.
+	const removed = await apply(
+		h,
+		{ resourceId: resources[0] },
+		{ operation: "settings.delete-resource" },
+	);
+	expect(rev(h)).toBe(before + 1);
+	expect(h.settings.get().resources.map((r) => r.id)).toEqual([resources[1]!]);
+	expect(h.settings.get().routes.tts.fallbackId).toBeNull();
+	expect((removed.receipt as { structural: string[] }).structural).toEqual([
+		"structure:settings.delete-resource@1",
+	]);
+	// The saved key alone; a second delete has nothing to delete.
+	await apply(h, { connectionId }, { operation: "settings.delete-key" });
+	expect(
+		h.settings.diagnostics().connections.find((c) => c.id === connectionId)
+			?.credentialAvailable,
+	).toBe(false);
+	expect(h.settings.get().connections.map((c) => c.id)).toEqual([connectionId]);
+	expect(
+		await codeOf(
+			apply(h, { connectionId }, { operation: "settings.delete-key" }),
+		),
+	).toBe("no_stored_key");
+	// The connection with its remaining model.
+	await apply(h, { connectionId }, { operation: "settings.delete-connection" });
+	expect(h.settings.get().connections).toEqual([]);
+	expect(h.settings.get().resources).toEqual([]);
+	for (const [operation, input] of [
+		["settings.delete-connection", { connectionId }],
+		["settings.delete-resource", { resourceId: resources[1] }],
+		["settings.delete-key", { connectionId }],
+	] as const)
+		expect(await codeOf(apply(h, input, { operation }))).toBe(
+			"target_not_found",
+		);
+	expect(
+		await codeOf(
+			apply(h, { connectionId: "x" }, { operation: "settings.delete-key" }),
+		),
+	).toBe("invalid_input");
+	// Settings never change from a conversation.
+	expect(
+		await codeOf(
+			apply(
+				h,
+				{ connectionId },
+				{ operation: "settings.delete-connection", origin: "conversation" },
+			),
+		),
+	).toBe("capability_unavailable");
+});
+
+test("a saved key that no longer decrypts can still be deleted", async () => {
+	const h = await setup();
+	const { connectionId } = await withModels(h);
+	const epoch = h.settings
+		.get()
+		.connections.find((c) => c.id === connectionId)!.epoch;
+	await h.store.write((db) =>
+		db
+			.query("UPDATE settings_credentials SET encrypted=? WHERE id=?")
+			.run("v2.AAAA.AAAA.AAAA", `${connectionId}:${epoch}`),
+	);
+	expect(
+		h.settings.diagnostics().connections.find((c) => c.id === connectionId)
+			?.credentialAvailable,
+	).toBe(false);
+	await apply(h, { connectionId }, { operation: "settings.delete-key" });
+	expect(
+		await h.store.read((db) =>
+			db.query("SELECT count(*) AS n FROM settings_credentials").get(),
+		),
+	).toEqual({ n: 0 });
+});

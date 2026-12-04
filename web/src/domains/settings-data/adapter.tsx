@@ -1,11 +1,12 @@
 import type { ArtifactEvent, Receipt } from "@eumenes/artifact-ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import type { ActionBindingV1 } from "../../../../api/domains/capabilities/contracts";
 import { prepareConnectionRegistration } from "../../../../api/domains/settings/contracts";
 import { invalidateAllButLive, queryRoots } from "../../queryKeys";
 import { useSettings } from "../settings";
 import { dirtyEntries } from "../toolchain-artifacts/documents";
-import type { DraftView } from "../toolchain-artifacts/drafts";
+import { draftStoreFor, type DraftView } from "../toolchain-artifacts/drafts";
 import type {
 	AdapterHostContext,
 	AdapterState,
@@ -49,6 +50,18 @@ function useSettingsArtifact(context: AdapterHostContext): AdapterState {
 	const cache = useQueryClient();
 	const query = useSettings(client);
 	const saved = query.data;
+	// A deletion saved outside the draft (a row action, another tab): the draft lets go of what named a deleted element.
+	useEffect(() => {
+		if (!saved) return;
+		const ids = new Set([
+			...saved.connections.map((c) => c.id),
+			...saved.resources.map((r) => r.id),
+		]);
+		draftStoreFor(client.identity, SETTINGS_DOCUMENT).forgetMissing(
+			(id) => ids.has(id),
+			["connectionId", "resourceId"],
+		);
+	}, [saved, client.identity]);
 	const view = drafts[SETTINGS_DOCUMENT] ?? emptyView;
 	const all = documentFields[SETTINGS_DOCUMENT] ?? [];
 	// The fields this screen registered (with their owner's context), in registration order.
@@ -66,7 +79,11 @@ function useSettingsArtifact(context: AdapterHostContext): AdapterState {
 			(f) => f.fieldId === entry.fieldId && f.path.startsWith("$.larm."),
 		),
 	);
-	const { targetData, targetsOf } = useTargets(client, all, saved);
+	const { targetData, targetsOf, credentialOf } = useTargets(
+		client,
+		all,
+		saved,
+	);
 	const voice = useVoiceTools({
 		client,
 		saved,
@@ -132,7 +149,14 @@ function useSettingsArtifact(context: AdapterHostContext): AdapterState {
 		bindings: artifact.actionBindings,
 		voice,
 	});
-	const groups = groupsFor(inputs, effective, voice, saved, targetGroups);
+	const groups = groupsFor(
+		inputs,
+		effective,
+		voice,
+		saved,
+		targetGroups,
+		credentialOf,
+	);
 	const snapshot = buildSnapshot({
 		effective,
 		artifact,

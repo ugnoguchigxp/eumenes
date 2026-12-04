@@ -431,7 +431,7 @@ test("a structural create is staged in the draft with a host-made id, its secret
 		2,
 	);
 	expect(screen.getByRole("row", { name: /新しい項目.*未保存/ })).toBeTruthy();
-	expect(screen.getByText("更新・削除予定 1件")).toBeTruthy();
+	expect(screen.getByText("更新予定 1件")).toBeTruthy();
 	expect(document.body.textContent).not.toContain(SECRET);
 	expect(submit).not.toHaveBeenCalled();
 	await waitFor(() =>

@@ -125,7 +125,7 @@ test("the review compares saved and draft values and shows secrets only as a cou
 			id: "credentials",
 			label: "認証情報",
 			before: "現在の認証情報",
-			after: "更新・削除予定 1件",
+			after: "更新予定 1件",
 		},
 	]);
 	expect(JSON.stringify(store.getView())).not.toContain("sk-very-secret");

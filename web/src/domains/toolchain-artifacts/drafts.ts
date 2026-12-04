@@ -21,9 +21,6 @@ export type DraftEntry = {
 /** What a screen shows for each character of a secret it must not echo. */
 export const SECRET_MASK = "•";
 
-/** Appended to a secret field's key for its "delete the stored secret" switch. */
-export const DELETE_SUFFIX = "!delete";
-
 /** `fieldId` or `fieldId~target`: the id a screen shows and an edit event names. */
 export const entryKey = (fieldId: string, target?: string) =>
 	target ? `${fieldId}~${target}` : fieldId;
@@ -70,8 +67,6 @@ export type DraftView = {
 		fieldId: string;
 		target?: string;
 		length: number;
-		/** The stored secret is to be deleted (no new value). */
-		delete?: true;
 	}>;
 	/** An apply is in flight; edits made meanwhile are kept. */
 	busy: boolean;
@@ -107,7 +102,6 @@ export function createDraftStore() {
 					fieldId,
 					...(target ? { target } : {}),
 					length: "value" in change ? String(change.value).length : 0,
-					...("unset" in change ? { delete: true as const } : {}),
 				})),
 			busy,
 			message,
@@ -178,6 +172,34 @@ export function createDraftStore() {
 				for (const [key, entry] of entries)
 					if (entry.target === created) entries.delete(key);
 			publish();
+		},
+		/**
+		 * After a deletion saved outside the draft: drops the edits and staged operations that
+		 * name an element no longer there (`refKeys` are the input keys holding element ids).
+		 * Elements a staged operation creates still count as there.
+		 */
+		forgetMissing(exists: (id: string) => boolean, refKeys: readonly string[]) {
+			const known = (id: string) =>
+				exists(id) || structural.some((entry) => entry.created === id);
+			let changed = false;
+			// Dropping an operation drops what it creates, so repeat until nothing more goes.
+			for (;;) {
+				const kept = structural.filter((entry) =>
+					refKeys.every((key) => {
+						const id = entry.input[key];
+						return typeof id !== "string" || id === entry.created || known(id);
+					}),
+				);
+				if (kept.length === structural.length) break;
+				structural = kept;
+				changed = true;
+			}
+			for (const [key, entry] of entries)
+				if (entry.target && !known(entry.target)) {
+					entries.delete(key);
+					changed = true;
+				}
+			if (changed) publish();
 		},
 		discard() {
 			if (busy) return false;

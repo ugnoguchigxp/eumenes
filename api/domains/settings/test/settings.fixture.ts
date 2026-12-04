@@ -6,11 +6,11 @@ import { createSettings, epochsMigration, migration } from "..";
 import type { Settings } from "../contracts";
 
 export const cleanup: Array<() => Promise<void>> = [];
-export async function setup() {
+export async function setup(env: Record<string, string> = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-settings-"));
 	const dbPath = join(dir, "test.db");
 	const store = openStore(dbPath, [migration, epochsMigration]);
-	const settings = await createSettings(store, { dbPath, env: {} });
+	const settings = await createSettings(store, { dbPath, env });
 	cleanup.push(async () => {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });

@@ -2,12 +2,7 @@ import { useCallback } from "react";
 import type { Snapshot } from "@eumenes/artifact-ui";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import { withDraftRows } from "./collection-drafts";
-import {
-	DELETE_SUFFIX,
-	draftStoreFor,
-	splitEntryKey,
-	type DraftView,
-} from "./drafts";
+import { draftStoreFor, splitEntryKey, type DraftView } from "./drafts";
 
 /** Private editor state joins the existing document draft; snapshots contain no input values. */
 export function useInputBridge(
@@ -39,7 +34,6 @@ export function useInputBridge(
 	);
 	const readSecret = useCallback(
 		(source: string, key: string) => {
-			if (key.endsWith(DELETE_SUFFIX)) return undefined;
 			const document = documentOf(source);
 			const { fieldId, target } = splitEntryKey(key);
 			if (

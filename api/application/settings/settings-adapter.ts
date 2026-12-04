@@ -25,6 +25,11 @@ import {
 	routeSummaries,
 	structureSchemaRefs,
 } from "./settings-structures";
+import {
+	isRowDeleteOperation,
+	rowDeleteOperations,
+	rowDeletion,
+} from "./settings-row-deletes";
 
 export const SETTINGS_ADAPTER_REF = "adapter:settings@1";
 const SETTINGS_DOCUMENT = "document:settings@1";
@@ -260,15 +265,11 @@ const change = z
 	.refine((c) => (c.value === undefined) !== (c.unset === undefined), {
 		message: "value_or_unset",
 	});
-const key = z
-	.strictObject({
-		connectionId: z.uuid(),
-		value: z.string().min(1).max(4096).optional(),
-		delete: z.literal(true).optional(),
-	})
-	.refine((k) => (k.value === undefined) !== (k.delete === undefined), {
-		message: "value_or_delete",
-	});
+/** A new key for a connection; a saved key is deleted by the row operation `settings.delete-key`. */
+const key = z.strictObject({
+	connectionId: z.uuid(),
+	value: z.string().min(1).max(4096),
+});
 const structural = z.strictObject({
 	structure: z.string().max(80),
 	input: z.record(z.string(), z.unknown()),
@@ -421,7 +422,11 @@ function applyChanges(
 	return next;
 }
 
-type Credentials = ReadonlyArray<{ id: string; credentialAvailable: boolean }>;
+type Credentials = ReadonlyArray<{
+	id: string;
+	credentialAvailable: boolean;
+	source?: string;
+}>;
 /** The targets a registered query lists for the document, or null for other queries. */
 function targetsOf(
 	query: string,
@@ -461,6 +466,10 @@ export const describeSettingsAdapter = () => ({
 			"settings.apply",
 			{ inputSchemaRef: APPLY_SCHEMA_REF, effect: "write" as const },
 		],
+		...Object.entries(rowDeleteOperations).map(
+			([name, inputSchemaRef]) =>
+				[name, { inputSchemaRef, effect: "write" as const }] as const,
+		),
 	]),
 	queries: new Set([
 		DOCUMENT_QUERY,
@@ -496,7 +505,11 @@ export const describeSettingsAdapter = () => ({
 
 export type SettingsAdapterPorts = Pick<
 	SettingsService,
-	"inTransaction" | "applyInTransaction" | "notifyChanged" | "diagnostics"
+	| "inTransaction"
+	| "applyInTransaction"
+	| "notifyChanged"
+	| "diagnostics"
+	| "hasStoredKeyInTransaction"
 >;
 
 /**
@@ -511,14 +524,99 @@ export function createSettingsAdapter(
 ): DomainAdapter {
 	// `afterCommit` runs after every writer commit that flushes the adapters; only an applied document is a change.
 	let applyPending = false;
+	/** Saves a whole document through the domain and returns the receipt: ids and the revision, never values or secrets. */
+	function commit(
+		tx: Database,
+		requestId: string,
+		next: {
+			expectedRevision: number;
+			savedRevision?: number;
+			document: Settings;
+			keys: ApplyKey[];
+			confirmLarmOrigin?: string;
+			structural: string[];
+			changed: Array<{ fieldId: string; target?: string }>;
+		},
+	): AdapterResult {
+		const { expectedRevision, document, keys, confirmLarmOrigin } = next;
+		const savedRevision = next.savedRevision ?? expectedRevision;
+		// A replayed request carries the revision it was first sent against.
+		document.revision = expectedRevision;
+		const valid = settingsSchema.safeParse(document);
+		if (!valid.success) {
+			if (savedRevision !== expectedRevision)
+				throw new Error("revision_conflict");
+			throw new Error("invalid_settings");
+		}
+		let applied: ReturnType<SettingsAdapterPorts["applyInTransaction"]>;
+		try {
+			applied = settings.applyInTransaction(tx, {
+				requestId,
+				expectedRevision,
+				settings: valid.data,
+				keys: keys.map((k) => ({
+					connectionId: k.connectionId,
+					value: k.delete ? null : k.value!,
+				})),
+				...(confirmLarmOrigin !== undefined ? { confirmLarmOrigin } : {}),
+			});
+		} catch (error) {
+			if (error instanceof ZodError) throw new Error("invalid_settings");
+			throw error;
+		}
+		applyPending = true;
+		const receipt = {
+			version: 1,
+			requestId,
+			revision: applied.settings.revision,
+			structural: next.structural,
+			changed: next.changed,
+			keys: keys.length,
+		};
+		return {
+			receipt,
+			receiptRef: {
+				owner: "settings",
+				operationId: requestId,
+				digest: sha256(receipt),
+			},
+			resultRefs: [
+				{
+					owner: "settings",
+					kind: "settings",
+					id: "document",
+					schemaRef: "domain:settings.document@1",
+					revision: applied.settings.revision,
+				},
+			],
+			replay: applied.replay,
+		};
+	}
 	return {
 		ref: SETTINGS_ADAPTER_REF,
 		describe: describeSettingsAdapter,
 		availableInTransaction: () => true,
 		snapshotInTransaction: () => ({ items: [] }),
 		invokeInTransaction(tx, request): AdapterResult {
+			if (request.origin.kind !== "ui")
+				throw new Error("capability_unavailable");
+			if (isRowDeleteOperation(request.operationName)) {
+				const saved = settings.inTransaction(tx);
+				const deletion = rowDeletion(
+					request.operationName,
+					saved,
+					request.input,
+					(id) => settings.hasStoredKeyInTransaction(tx, id),
+				);
+				return commit(tx, request.requestId, {
+					expectedRevision: saved.revision,
+					document: deletion.document,
+					keys: deletion.keys,
+					structural: deletion.structure ? [deletion.structure] : [],
+					changed: [],
+				});
+			}
 			if (
-				request.origin.kind !== "ui" ||
 				!["settings.apply", "settings.apply-v4"].includes(request.operationName)
 			)
 				throw new Error("capability_unavailable");
@@ -555,61 +653,18 @@ export function createSettingsAdapter(
 					throw new Error("revision_conflict");
 				throw error;
 			}
-			// A replayed request carries the revision it was first sent against.
-			document.revision = input.expectedRevision;
-			const valid = settingsSchema.safeParse(document);
-			if (!valid.success) {
-				if (saved.revision !== input.expectedRevision)
-					throw new Error("revision_conflict");
-				throw new Error("invalid_settings");
-			}
-			let applied: ReturnType<SettingsAdapterPorts["applyInTransaction"]>;
-			try {
-				applied = settings.applyInTransaction(tx, {
-					requestId: request.requestId,
-					expectedRevision: input.expectedRevision,
-					settings: valid.data,
-					keys: keys.map((k) => ({
-						connectionId: k.connectionId,
-						value: k.delete ? null : k.value!,
-					})),
-					...(confirmLarmOrigin !== undefined ? { confirmLarmOrigin } : {}),
-				});
-			} catch (error) {
-				if (error instanceof ZodError) throw new Error("invalid_settings");
-				throw error;
-			}
-			applyPending = true;
-			// Field and structure ids and the revision only: no values or secrets in the receipt.
-			const receipt = {
-				version: 1,
-				requestId: request.requestId,
-				revision: applied.settings.revision,
+			return commit(tx, request.requestId, {
+				expectedRevision: input.expectedRevision,
+				savedRevision: saved.revision,
+				document,
+				keys,
+				confirmLarmOrigin,
 				structural: (input.structural ?? []).map((s) => s.structure),
 				changed: (input.changes ?? []).map((c) => ({
 					fieldId: c.fieldId,
 					...(c.target ? { target: c.target } : {}),
 				})),
-				keys: keys.length,
-			};
-			return {
-				receipt,
-				receiptRef: {
-					owner: "settings",
-					operationId: request.requestId,
-					digest: sha256(receipt),
-				},
-				resultRefs: [
-					{
-						owner: "settings",
-						kind: "settings",
-						id: "document",
-						schemaRef: "domain:settings.document@1",
-						revision: applied.settings.revision,
-					},
-				],
-				replay: applied.replay,
-			};
+			});
 		},
 		// The saved document is the receipt: the confirmed revision is in the result reference.
 		readInTransaction: () => null,

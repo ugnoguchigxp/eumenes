@@ -402,7 +402,6 @@ const aiFields: Field[] = [
 		control: "text",
 		group: "connection",
 		confidential: true,
-		unset: "null",
 	}),
 ];
 
@@ -626,12 +625,17 @@ export const settingsArtifacts: Record<string, ArtifactDefinitionV1> = {
 				"settings-connections",
 				{ connectionId: { generate: "uuid" } },
 			),
-			structure(
-				"delete-connection",
-				"structure:settings.delete-connection@1",
-				"接続を削除",
-				"settings-connections",
-				{ connectionId: "$row.id" },
+			...(["delete-key", "delete-connection"] as const).map(
+				(actionId): Binding => ({
+					actionId,
+					eventAction: `settings-${actionId}`,
+					source: "settings-connections",
+					inputSchemaRef: `schema:settings-${actionId}@1`,
+					effect: "write",
+					operationId: `settings.${actionId}`,
+					label: actionId === "delete-key" ? "キーを削除" : "削除",
+					rowInput: { connectionId: "$row.id" },
+				}),
 			),
 		],
 		collections: [
@@ -646,8 +650,16 @@ export const settingsArtifacts: Record<string, ArtifactDefinitionV1> = {
 				],
 				rowActions: [
 					{
+						actionId: "delete-key",
+						when: { key: "credential", in: ["registered"] },
+						confirm: "保存済みのAPIキーを削除します。すぐに保存されます。",
+						done: "保存済みのキーを削除しました",
+					},
+					{
 						actionId: "delete-connection",
-						confirm: "この接続を削除する変更を、変更一覧へ追加します。",
+						confirm:
+							"この接続と、登録済みのモデルを削除します。すぐに保存されます。",
+						done: "接続を削除しました",
 					},
 				],
 				create: {

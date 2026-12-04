@@ -240,7 +240,7 @@ export function followPurposeChange(
 
 // ---- target lists ---------------------------------------------------------------------------
 
-type Credential = { id: string; credentialAvailable: boolean };
+type Credential = { id: string; credentialAvailable: boolean; source?: string };
 const modelLabel = (doc: Settings, r: Settings["resources"][number]) =>
 	`${doc.connections.find((c) => c.id === r.connectionId)?.name ?? "登録モデル"} / ${r.model}`;
 
@@ -250,7 +250,7 @@ export function connectionTargets(
 	credentials: readonly Credential[],
 ) {
 	return doc.connections.map((c) => {
-		const registered = credentials.some(
+		const state = credentials.find(
 			(x) => x.id === c.id && x.credentialAvailable,
 		);
 		return {
@@ -259,13 +259,15 @@ export function connectionTargets(
 			kind: c.kind ?? "openai-compatible",
 			...(c.auth ? { auth: c.auth } : {}),
 			enabled: c.enabled,
-			credential: c.envRef
-				? "environment"
-				: registered
-					? "registered"
-					: c.kind === "codex-sdk"
-						? "login"
-						: "none",
+			// A key-based connection without a saved key may use its host's provider key from the environment.
+			credential:
+				c.envRef || state?.source === "environment"
+					? "environment"
+					: state
+						? "registered"
+						: c.kind === "codex-sdk"
+							? "login"
+							: "none",
 		};
 	});
 }
