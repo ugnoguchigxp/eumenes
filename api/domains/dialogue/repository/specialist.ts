@@ -219,6 +219,14 @@ export function liveSession(
 		.get(conversationId);
 	return row ? map(row as Record<string, unknown>) : null;
 }
+/** Every active session, one per conversation at most (the live index holds one active session a conversation). */
+export function activeSessions(db: Database): SessionRecord[] {
+	return (
+		db
+			.query("SELECT * FROM dialogue_specialist_sessions WHERE state='active'")
+			.all() as Record<string, unknown>[]
+	).map(map);
+}
 export function parkedSessions(
 	db: Database,
 	conversationId: string,

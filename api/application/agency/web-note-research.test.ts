@@ -166,7 +166,7 @@ test("the agenda cannot start a search while Collaboration has the conversation"
 	let searched = 0;
 	const plan = planOnce("明日の七里ヶ浜の日の出時刻");
 	const f = await agendaFixture({
-		backgroundPaused: () => paused,
+		pausedConversations: () => new Set(paused ? ["ao"] : []),
 		script(kind, request) {
 			const next = plan(kind, request);
 			// Collaboration takes the conversation while the background plan is in progress.

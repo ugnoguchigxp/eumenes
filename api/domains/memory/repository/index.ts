@@ -23,6 +23,7 @@ export * from "./tendency";
 export * from "./ledger";
 export * from "./retired-ledger";
 export * from "./turn-vector";
+export * from "./input-generation";
 export const migration = `
 CREATE TABLE memory_host_settings (id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL, revision INTEGER NOT NULL);
 INSERT INTO memory_host_settings (id, enabled, revision) VALUES (1, 1, 1);

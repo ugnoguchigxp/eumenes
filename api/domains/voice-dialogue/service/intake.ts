@@ -3,6 +3,9 @@ import type { InferencePort } from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { get, insert, lastSequence } from "../repository";
 import { canQueueInput } from "../repository/input";
+import { toErrorCode } from "../../../infrastructure/error-code";
+import { getLogger } from "../../../infrastructure/logger";
+const log = getLogger("voice-dialogue");
 export function createVoiceIntake({
 	store,
 	larm,
@@ -20,6 +23,18 @@ export function createVoiceIntake({
 }) {
 	const sessionActive = (id: string, generation: number) =>
 		sessions.get(id) === generation;
+	/** Told when a recording reaches the server for recognition: the user's voice is there. */
+	const inputListeners = new Set<() => void>();
+	const told = () => {
+		for (const listener of inputListeners)
+			try {
+				listener();
+			} catch (error) {
+				log.warn("voice.input_listener_failed", {
+					reason: toErrorCode(error, "input_listener_failed"),
+				});
+			}
+	};
 	async function accept(
 		sessionId: string,
 		generation: number,
@@ -79,8 +94,21 @@ export function createVoiceIntake({
 				);
 			return { turn, fresh: true };
 		});
-		if (fresh) dispatch(turn, wav);
+		if (fresh) {
+			dispatch(turn, wav);
+			told();
+		}
 		return turn;
 	}
-	return { accept, sessionActive };
+	return {
+		accept,
+		sessionActive,
+		/** Told when a recording reaches the server for recognition. Returns the unsubscribe function. */
+		onInput(listener: () => void) {
+			inputListeners.add(listener);
+			return () => {
+				inputListeners.delete(listener);
+			};
+		},
+	};
 }

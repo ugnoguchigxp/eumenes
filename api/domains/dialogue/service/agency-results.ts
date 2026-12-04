@@ -3,7 +3,7 @@ import type { AgencyActionDeps, createAgencyActions } from "./agency-actions";
 import {
 	agencyWorks,
 	agencyWork,
-	agencyRecords,
+	agencyRecord,
 	currentAgencyWork,
 	autonomousActionSource,
 	returnAgencyWork,
@@ -27,9 +27,8 @@ function workOrigin(
 	| { kind: "none" }
 	| { kind: "held"; source: AssignmentSource }
 	| { kind: "missing" } {
-	const record = agencyRecords(db).find(
-		(r) => r.conversationId === w.conversation_id && r.epoch === w.epoch,
-	);
+	const held = agencyRecord(db, w.conversation_id);
+	const record = held?.epoch === w.epoch ? held : null;
 	if (!record || !isAgendaSnapshot(record.snapshot)) return { kind: "none" };
 	const ticket = record.snapshot.tickets.find((t) => t.id === w.ticket_id);
 	if (!ticket?.assignment) return { kind: "none" };

@@ -60,6 +60,14 @@ export function createReferenceInputs(deps: {
 	items(db: Database, ids: ReadonlySet<string>): readonly MemoryItemDto[];
 	now(): number;
 	forgetSeq(db: Database): number;
+	/** The version of what memory's own tables say of a captured input (see `inputGeneration`). */
+	generation(db: Database): string;
+	/** The earliest validity end after `now` among these items (null: none). */
+	nextValidityEnd(
+		db: Database,
+		itemIds: readonly string[],
+		now: number,
+	): number | null;
 }) {
 	const header = (db: Database) => ({
 		contractVersion: 1 as const,
@@ -190,6 +198,36 @@ export function createReferenceInputs(deps: {
 					if (confirmed.status !== "recorded")
 						throw new Error("memory_forget_unconfirmed");
 				}
+			}
+		},
+		/**
+		 * A version of everything but time that the currency of a captured input rests on in memory: while it is
+		 * equal, an input found current stays current until a validity end (`nextValidityEndInTransaction`) or a
+		 * change of the message it names (the conversation's outbox).
+		 */
+		generationInTransaction(db: Database): string {
+			return [
+				deps.healthy() ? "healthy" : "unhealthy",
+				deps.healthy() ? deps.generation(db) : "",
+				deps.healthy() && deps.enabled(db) ? "on" : "off",
+				deps.healthy() ? deps.access(db, "host.reference").policyRevision : "",
+			].join("|");
+		},
+		/** When the first of these items stops being valid, after `now` (null: none of them does). */
+		nextValidityEndInTransaction(
+			db: Database,
+			itemIds: readonly string[],
+			now: number,
+		): number | null {
+			return deps.nextValidityEnd(db, itemIds, now);
+		},
+		/** What a captured source names (a message or an item), or null for any other reference. */
+		targetOf(ref: string): { kind: "message" | "state"; id: string } | null {
+			try {
+				const stamp = decode(ref);
+				return stamp ? { kind: stamp.kind, id: stamp.id } : null;
+			} catch {
+				return null;
 			}
 		},
 		/** Return the individual obsolete versions; unrelated inputs remain usable. */

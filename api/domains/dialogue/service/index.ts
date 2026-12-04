@@ -18,7 +18,7 @@ import {
 	specialistRunForSave,
 } from "./run-failures";
 import { createSpecialistOps } from "./specialist-commands";
-import { activeSpecialistAgentLabel } from "./specialist-intake";
+import { activeSpecialistAgentLabels } from "./specialist-intake";
 import { flushCancelled } from "./specialist-core";
 import { createSpecialistTurnHandler } from "./specialist-turn";
 import type { Database } from "bun:sqlite";
@@ -35,7 +35,10 @@ import type { InferencePort } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { MemoryService } from "../../memory";
 import type { ContinuityService } from "../../continuity";
-import { conversationHasActiveRun } from "./active-run";
+import {
+	conversationHasActiveRun,
+	conversationsWithActiveRun,
+} from "./active-run";
 import {
 	hideExcludedInTransaction,
 	retractForgottenInput,
@@ -270,6 +273,8 @@ export function createDialogueService({
 		executionCommands: executionCommands(deps),
 		/** True while the conversation has a queued or running run (the agency host waits for a quiet moment). */
 		conversationHasActiveRunInTransaction: conversationHasActiveRun,
+		/** The conversations with a queued or running run, all in one read (the agency host's commit check). */
+		conversationsWithActiveRunInTransaction: conversationsWithActiveRun,
 		backgroundDiagnosticInTransaction: (db: Database, conversationId: string) =>
 			backgroundDiagnostic(deps, db, conversationId),
 		executionSourceInTransaction: executionSourceInTransaction.bind(null, deps),
@@ -296,10 +301,9 @@ export function createDialogueService({
 		resourceLedger: deps.resourceLedger,
 		/** The conversation's live specialist session, or null (`GET /api/conversations/:id/specialist`). */
 		specialistSession: specialistOps.session,
-		activeSpecialistAgentLabelInTransaction: (
-			db: Database,
-			conversationId: string,
-		) => activeSpecialistAgentLabel(deps, db, conversationId),
+		/** The agent label of each conversation's active specialist session, every conversation in one read. */
+		activeSpecialistAgentLabelsInTransaction: (db: Database) =>
+			activeSpecialistAgentLabels(deps, db),
 		/** True only for an active or suspended session that has not expired (the guard of the work's screen operations). */
 		specialistSessionLiveInTransaction: specialistOps.liveInTransaction,
 		/** return / resume / discard / close from the screen: idempotent by requestId, guarded by the revision. */

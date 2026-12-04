@@ -58,7 +58,7 @@
 		"@playwright/test": "1.61.1",
 		"@tanstack/react-query": "5.101.0",
 		"bmp-ts": "1.0.9",
-		"eumenes-agency": "file:vendor/agency/eumenes-agency-0.1.19-52c27f4bfab9-570af56d3efc.tgz",
+		"eumenes-agency": "file:vendor/agency/eumenes-agency-0.1.20-0d5662113921-031df8e23b67.tgz",
 		"eumenes-canvas": "file:vendor/canvas/eumenes-canvas-0.1.2-92cb8c200232.tgz",
 		"eumenes-collaboration": "./vendor/collaboration/eumenes-collaboration-0.4.0-ce0d56eedc6a.tgz",
 		"eumenes-interact": "file:vendor/interact/eumenes-interact-0.1.3-eumenes.2-a88153a824ec.tgz",

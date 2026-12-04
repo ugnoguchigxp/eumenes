@@ -38,7 +38,9 @@ import type {
 } from "../contracts/recall";
 import {
 	getUsage,
+	inputGeneration,
 	insertUsage,
+	nextValidityEnd,
 	provenanceOf,
 	pruneUsage,
 	purgeSeedSources,
@@ -229,6 +231,9 @@ export function createMemoryService(
 		enabled: (db) => readSettings(db).enabled,
 		blocked: ledger.isSourceRevokedInTransaction,
 		forgetSeq: ledger.forgetSeqInTransaction,
+		// What the journal blocked while the database could not know it counts as well.
+		generation: (db) => `${inputGeneration(db)}:${journalBlocked.size}`,
+		nextValidityEnd,
 		conversation,
 		// Only the cited items are built: an item's evidence and provenance cost reads of their own.
 		items: (db, ids) =>

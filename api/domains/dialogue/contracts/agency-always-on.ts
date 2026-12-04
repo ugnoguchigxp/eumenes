@@ -39,6 +39,7 @@ const assignmentDetails = z.strictObject({
 });
 import {
 	agendaSnapshotSchema,
+	RETURN_LINES,
 	type AgendaSnapshot,
 } from "eumenes-agency/agenda";
 
@@ -136,6 +137,18 @@ export type AgendaHostSnapshot = {
 	researchRefusals?: AgendaResearchRefusal[];
 	/** Absent in a checkpoint written before assignments were held. */
 	assignments?: AgendaAssignment[];
+	/**
+	 * What the agent told the conversation since the user's last sign and the user has not answered (its promised
+	 * reports, an assignee's question), newest first: a welcome back gathers them. References only, never the words.
+	 */
+	awayMaterials?: AgendaAwayMaterial[];
+};
+
+/** One line the agent told the conversation while the user was away: its message and what it rested on. */
+export type AgendaAwayMaterial = {
+	messageId: string;
+	refs: string[];
+	kind: "report" | "question";
 };
 
 export type AgendaResearchRefusal = {
@@ -199,6 +212,16 @@ const snapshotSchema = z.strictObject({
 		.optional(),
 	// A checkpoint written before the plans-and-interests note was retired carries it: read and dropped.
 	profile: z.unknown().optional(),
+	awayMaterials: z
+		.array(
+			z.strictObject({
+				messageId: z.string().min(1),
+				refs: strings,
+				kind: z.enum(["report", "question"]),
+			}),
+		)
+		.max(RETURN_LINES)
+		.optional(),
 	notes: z.array(
 		z.strictObject({
 			id: z.string().min(1),
@@ -233,6 +256,10 @@ export function agendaSources(value: AgendaHostSnapshot): string[] {
 				...(n.inputs ?? []),
 			]),
 			...(value.assignments ?? []).map((a) => a.source.messageId),
+			...(value.awayMaterials ?? []).flatMap((m) => [
+				m.messageId,
+				...m.refs.map(baseRef),
+			]),
 		]),
 	];
 }
@@ -308,6 +335,16 @@ export function forgetAgenda(
 					),
 				}
 			: {}),
+		// A line told while the user was away goes with its message and with what it rested on.
+		...(value.awayMaterials
+			? {
+					awayMaterials: value.awayMaterials.filter(
+						(m) =>
+							!gone([m.messageId, ...m.refs]) &&
+							!m.refs.some((r) => lost.has(r)),
+					),
+				}
+			: {}),
 	};
 }
 
@@ -316,13 +353,20 @@ export function forgetAgenda(
  * (what starts them) and the tickets of the ones that run stay as they are; everything else the agency held (its own
  * research, what it meant to say, the notes it kept) goes, as a revoked checkpoint always lost it. A ticket whose
  * assignment is gone (it cannot be checked or continued) is dropped and its item stays, so the start that follows
- * ends it as failed and the agent tells the user. Null when no request of the user is held.
+ * ends it as failed and the agent tells the user. What was told while the user was away stays too (a welcome back
+ * gathers it). Null when neither is held.
  */
 export function carryAssignments(
 	value: AgendaHostSnapshot,
 ): AgendaHostSnapshot | null {
 	const items = value.agent.items.filter((i) => i.delegatedTo !== undefined);
-	if (!items.length) return null;
+	if (
+		!items.length &&
+		!value.awayMaterials?.some(
+			(m) => !m.refs.some((r) => r.startsWith("note:")),
+		)
+	)
+		return null;
 	const held = new Set(items.map((i) => i.id));
 	const assignments = (value.assignments ?? []).filter((a) =>
 		held.has(a.itemId),
@@ -338,5 +382,14 @@ export function carryAssignments(
 		tickets,
 		notes: [],
 		assignments,
+		// What was told while the user was away is not the agency's to lose with its settings; a line that rests on a
+		// note goes with the notes.
+		...(value.awayMaterials
+			? {
+					awayMaterials: value.awayMaterials.filter(
+						(m) => !m.refs.some((r) => r.startsWith("note:")),
+					),
+				}
+			: {}),
 	};
 }

@@ -1,4 +1,5 @@
 import { notesMentioned } from "eumenes-agency/agenda";
+import type { LookPass } from "./always-on-looks";
 import type { Database } from "bun:sqlite";
 import type { OutboxEvent } from "../../domains/conversation";
 import type { Message } from "../../domains/conversation/contracts";
@@ -143,7 +144,7 @@ type FeedHost = {
 	recovering: Set<string>;
 	on(): boolean;
 	now(): number;
-	refresh(c: AgendaScope): Promise<void>;
+	refresh(c: AgendaScope, pass?: LookPass): Promise<void>;
 	invalidate(c: AgendaScope): void;
 	/** Reads the outbox up to its head into the agents (synchronously). */
 	feedEvents(): void;
@@ -161,18 +162,18 @@ export async function pumpAgendaHost(input: FeedHost) {
 		if (c) recoverAgendaScope(deps, c, now());
 		recovering.delete(id);
 	}
-	for (const c of convs.values()) {
-		if (
-			deps.store.read((db) => deps.state!.epochInTransaction(db, c.id)) !==
-			c.epoch
-		) {
+	const epochs = deps.store.read((db) => deps.state!.epochsInTransaction(db));
+	const pass: LookPass = {};
+	// A copy: a scope of a new epoch leaves the map while the others are looked at.
+	for (const c of Array.from(convs.values())) {
+		if ((epochs.get(c.id) ?? 0) !== c.epoch) {
 			// A new epoch is a new record; where reading the conversation stopped is carried over.
 			keepPosition(deps, c.id, c.recordsSeq);
 			input.invalidate(c);
 			input.dispose(c);
 			convs.delete(c.id);
 			persisted.delete(c.id);
-		} else await input.refresh(c);
+		} else await input.refresh(c, pass);
 	}
 	input.feedEvents();
 	await input.collect();

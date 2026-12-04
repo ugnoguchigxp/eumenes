@@ -20,6 +20,7 @@ import {
 	type AgendaResearchRefusal,
 	type AgendaResearchTicket,
 	type AgendaAssignment,
+	type AgendaAwayMaterial,
 	agendaSources,
 	READ_MEMORY_LIMIT,
 } from "../../domains/dialogue";
@@ -77,6 +78,11 @@ export type AgendaScope = {
 	assignments: Map<string, AgendaAssignment>;
 	/** The last progress and question each running assignment told the agent (not saved: told again after a restart). */
 	observed: Map<string, string>;
+	/**
+	 * What the agent told this conversation since the user's last sign and the user has not answered (its promised
+	 * reports, an assignee's question), newest first: a welcome back gathers them (`always-on-presence.ts`).
+	 */
+	awayMaterials: AgendaAwayMaterial[];
 	/**
 	 * The notes the list let go (it keeps the newest), as their references only. A note that left the list is not a
 	 * forgotten one: what rests on it (a reply being written, a line, a research) is still whole while the words the
@@ -204,6 +210,9 @@ export function agendaEnvelope(c: AgendaScope, at: number): AgendaHostSnapshot {
 					),
 			),
 		),
+		...(c.awayMaterials.length
+			? { awayMaterials: structuredClone(c.awayMaterials) }
+			: {}),
 	};
 }
 
@@ -470,6 +479,7 @@ export function createAgendaScope(input: {
 			(restored?.assignments ?? []).map((a) => [a.itemId, structuredClone(a)]),
 		),
 		observed: new Map(),
+		awayMaterials: structuredClone(restored?.awayMaterials ?? []),
 		// The reading position is the conversation's, not the agency's memory: a revoked checkpoint leaves it behind.
 		recordsSeq: positionOf(input.previous) ?? takePosition(deps, id),
 		closed: new AbortController(),

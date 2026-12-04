@@ -19,9 +19,13 @@ import type { Database } from "bun:sqlite";
 import {
 	revokeAgencyWork,
 	agencyWorkActive,
+	agencyRecord,
 	agencyRecords,
 	claimAgencyDispatch,
 	agencyEpoch,
+	agencyEpochs,
+	agencyLastSign,
+	saveAgencyLastSign,
 	saveAgency,
 	agencyFeed,
 	saveAgencyFeed,
@@ -191,6 +195,11 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 		recordsInTransaction: (db: Database) => readAgencyRecords(db, deps.memory),
 		claimDispatchInTransaction: claimAgencyDispatch,
 		epochInTransaction: agencyEpoch,
+		/** The epoch of every conversation that has a record, in one read (the host's commit check). */
+		epochsInTransaction: agencyEpochs,
+		/** The user's last sign the host kept (null: none yet), and its keeping. */
+		lastSignInTransaction: agencyLastSign,
+		saveLastSignInTransaction: saveAgencyLastSign,
 		feedInTransaction: agencyFeed,
 		saveInTransaction: saveAgency,
 		saveFeedInTransaction: saveAgencyFeed,
@@ -324,9 +333,7 @@ function carryAgencyAssignments(
 	conversationId: string,
 	settingsDigest: string,
 ) {
-	const record = agencyRecords(db).find(
-		(r) => r.conversationId === conversationId,
-	);
+	const record = agencyRecord(db, conversationId);
 	if (!record || !isAgendaSnapshot(record.snapshot)) return false;
 	const carried = carryAssignments(record.snapshot);
 	if (!carried) return false;

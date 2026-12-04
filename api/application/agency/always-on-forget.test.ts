@@ -32,7 +32,9 @@ const saved = (f: Awaited<ReturnType<typeof agendaFixture>>) =>
 	f.h.store.read((db) =>
 		db
 			.query(
-				"SELECT snapshot_json,source_refs_json FROM dialogue_agency_state WHERE conversation_id='ao'",
+				// The notes' bodies and inputs are rows of their own: what is saved is the checkpoint and them.
+				`SELECT snapshot_json || coalesce((SELECT group_concat(body || coalesce(inputs_json,''),'') FROM dialogue_agency_notes WHERE conversation_id='ao'),'') AS snapshot_json,
+				source_refs_json FROM dialogue_agency_state WHERE conversation_id='ao'`,
 			)
 			.get(),
 	) as { snapshot_json: string; source_refs_json: string } | null;

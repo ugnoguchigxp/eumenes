@@ -1,18 +1,22 @@
 import type { Database } from "bun:sqlite";
 import type { Addressee } from "../contracts";
-import { liveSession, type SessionRecord } from "../repository";
+import { activeSessions, liveSession, type SessionRecord } from "../repository";
 import type { DialogueDeps } from "./context";
 import { endOrMarkClosing, sessionExpired } from "./specialist-core";
 
-export function activeSpecialistAgentLabel(
+/** The agent label of every conversation's active, unexpired session, in one read. */
+export function activeSpecialistAgentLabels(
 	deps: DialogueDeps,
 	db: Database,
-	conversationId: string,
-) {
-	const session = liveSession(db, conversationId);
-	return session?.state === "active" && !sessionExpired(session, deps.clock())
-		? (deps.specialist?.agentLabel?.(session.adapterRef) ?? null)
-		: null;
+): Map<string, string> {
+	const now = deps.clock();
+	const labels = new Map<string, string>();
+	for (const session of activeSessions(db)) {
+		if (sessionExpired(session, now)) continue;
+		const label = deps.specialist?.agentLabel?.(session.adapterRef) ?? null;
+		if (label !== null) labels.set(session.conversationId, label);
+	}
+	return labels;
 }
 
 /**

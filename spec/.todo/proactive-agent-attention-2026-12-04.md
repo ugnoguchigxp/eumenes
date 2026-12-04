@@ -1,7 +1,7 @@
 # 自分から動く会話エージェントに足すこと（戻りのまとめ・host の負荷）
 
 - 日付: 2026-12-04
-- 状態: 第3稿・利用者と合意（2026-12-04「ではすべてをcommit , pushしてから作業を開始してください」）。実装中
+- 状態: 第3稿・利用者と合意（2026-12-04「ではすべてをcommit , pushしてから作業を開始してください」）。段 1・段 2 を実装し、固定試験を通した（§17）。live と実機器は未確認
   - 第2稿で Fable 5.2 のレビューの指摘 18 件を反映した（§15）
   - 第3稿で利用者の決定（下記）に合わせ、挙動を絞る変更をすべて外した。行動の記録の表・期限の知らせ・画面外の思考もやめた（§16）
 - 利用者の方針・決定（2026-12-04）:
@@ -175,11 +175,11 @@
 
 | 今 | 変更後 |
 | --- | --- |
-| メモの本文を snapshot に入れている。`main` の行は 494 KB で、保存のたびに全体を書き直す | 新しい表 `dialogue_agency_notes`（`conversation_id`・`note_id`・`body`・`made_at`、主キーは前の 2 つ）に 1 メモ 1 行で置く。snapshot には題・要約・参照・`documentId` だけを残す |
+| メモの本文を snapshot に入れている。`main` の行は 494 KB で、保存のたびに全体を書き直す | 新しい表 `dialogue_agency_notes`（`conversation_id`・`note_id`・`body`・`inputs_json`・`made_at`、主キーは前の 2 つ）に 1 メモ 1 行で置く。snapshot には題・要約・参照・`documentId` だけを残す |
 
 - メモの数（新しい 30 件）と、返事・計画に渡す中身は変えません。
 - 忘却・設定変更での破棄は snapshot と同じ transaction で行います。
-- 旧形式の snapshot は、最初の保存のときに本文を新しい表へ移します。旧形式を読む関数は、移す処理のためだけに残し、次の版で消します。
+- 旧形式の snapshot は、マイグレーション（`dialogue/0051-agency-notes`）で本文を新しい表へ移します。旧形式を読む関数は残しません（§17）。
 
 ### 6.4 合格条件（固定試験）
 
@@ -212,7 +212,7 @@ live の確認（利用者の合図の後だけ）では、12/04 と同じ条件
 
 | イベント | 項目 | 出さないもの |
 | --- | --- | --- |
-| `agency.returned` | `gapMs`・`materials`（件数） | 本文 |
+| `agency.returned` | `gapMs`・`count`（まとめた件数） | 本文 |
 
 ## 9. 段取り
 
@@ -320,3 +320,60 @@ package（`eumenes_agency`）は、今の採用の手順（`vendor/agency/README
 | 行動の記録の表 | 自分からした行動・見送り・結果を `dialogue_agency_initiatives` に 90 日残す（計測用）。利用者の決定「cの思考の表示は保存しないし、学習もしないままでいいです」により外した |
 | 期限の知らせ | 予定の期限（前日 20:00・60 分前）で `remind` 項目を作り、知らせる。思考の表示 `⏰`。利用者の決定「期限の知らせは不要です。…会話エージェントのタスクじゃないです」により外した |
 | 画面外の思考 | `main` は画面に出ていなくても考え、掘り下げ、話す（`stepsPromisedOnly` の条件を変え、`PRINCIPAL_CONVERSATION_ID` を足す）。利用者の決定「画面外でも考えなくて良い。思考はすべてUIに出せ」により外した |
+
+## 17. 実装の記録（2026-12-04）
+
+### 17.1 構成
+
+| 段 | 置き場所 | 内容 |
+| --- | --- | --- |
+| 1 | `always-on-runtime.ts`（`dbSignature`・`commitDue`・`armExpiry`） | commit ごとに 1 回の読みで、全会話の epoch・返事の実行中の会話・Collaboration の待ち・目標・仕事の版を比べる。変わったときだけ pump する |
+| 1 | `always-on-looks.ts`・`memory/repository/input-generation.ts` | 参照の見直しは、記憶の世代・前回見た参照・outbox で変わった発言だけを読む。`capability:` と記録の印は毎回読む。項目の有効期限（`valid_until_ms`）の最初の時刻にタイマーを置く |
+| 1 | `dialogue_agency_notes`（`dialogue/0051-agency-notes`） | メモの本文と `inputs` を外した。保存は変わった行だけ書き、外れたメモの行を消す。忘却・revoke・設定変更で同じ transaction で消す |
+| 2 | package 0.1.20（`AgendaAgent.returned`・`AgendaItem.away`・`composeSystem` の 1 行・返事の `finishedMeanwhile`） | `INSTRUCTION_VERSION` は `p0e-instructions-30`。採用差分は `vendor/agency/welcome-back-adoption-source.patch` |
+| 2 | `always-on-presence.ts` | 気配（画面の操作・ASR の要求の到着・本人の発言）、30 分の間隔、材料、`👋` の思考、`agency.returned` |
+| 2 | `dialogue_agency_feed.last_sign_at`（`dialogue/0053-agency-last-sign`） | `dialogue/0052-agency-presence` で保存した時刻を引き継ぐ。以後は 1 分ごとと戻りのときに書く |
+| 1 | `dialogue/0054-active-runs-index` | 返事の実行中の会話の読み（commit ごと）のための部分索引 `dialogue_runs_active` |
+| 1 | `dialogue_agency_refusals`（`dialogue/0056-agency-refusals`） | 受付拒否した調べものの根拠（1 件に 100〜130 の参照）も snapshot から外した。保存・忘却・revoke はメモの行と同じ |
+| 2 | `dialogue/0055-drop-agency-presence` | 0053 で時刻を移した `dialogue_agency_presence` 表を消す。host の最初の保存より前の気配は、checkpoint の読み位置で feed の行を作って保存する |
+| 2 | `screen-presence.ts`（`onScreenGesture`）・voice-dialogue の intake（`onInput`）・`live-bridge.ts`（`agency.onVoiceInput`） | 気配を host へ渡す公開操作 |
+
+### 17.2 計画と違うところ
+
+| 計画 | 実装 | 理由 |
+| --- | --- | --- |
+| §6.3 の表は本文だけ | `inputs_json` も外した。受付拒否の根拠も別の表（`dialogue_agency_refusals`）に外した | `inputs` が重く、本文だけでは 50 KB に収まらない。開発 DB の `main` は、メモを外した後も受付拒否 8 件の根拠で 124 KB あった |
+| §6.2 記憶の変更フィードと参照の索引 | 記憶の世代（`memory_seq`・忘却の柵・発言の除外・項目の印・話題の抑制の集計と、journal の停止数・健全性・有効・方針の版）が変わったら全部を見直す | 記憶の変更フィードには訂正と統合しかなく、無効化・編集が流れない |
+| §6.1 run の cursor（`updated_at` の最大） | 返事の実行中の会話の集合を比べる | 実行中かどうかがそのまま発話の保留の条件だから |
+| §4.3 材料は本人が発言するか、まとめを話したら空にする | 本人の気配があれば空にする | 「前の気配から戻りまでの間に書いた」材料に合わせた。気配の後の材料は本人の前に出ている |
+| §4.3 戻りのまとめ | 本人の発言で戻ったときはまとめを作らず、返事が伝える（思考は `👋 戻り: N分ぶり（返事で伝える）`）。まだ話していないまとめは本人の発言で返事に譲る | 返事の `whileAway` が同じことを伝えるので、二重に話さない |
+| §8 `materials` | `count` | ログの項目は許可リストで、件数は既存の `count` |
+| §5.1 `input-budget.json` を測り直す | `fixed-input-size.json` を測り直した | 指示文の大きさの記録はこちら。`agency.composeSystem` が 2,325 → 2,495 文字（1,990 → 2,118 トークン、+128） |
+
+### 17.3 検証
+
+| 種類 | 結果 |
+| --- | --- |
+| package | `bun run verify`: 1,266 件通過（新しい `test/agenda/returned.test.ts` 6 件を含む） |
+| 固定試験（application） | `always-on*`・`goal-*`・`assignment-*`・`rebuilding-host`・`web-note-research`・`note-documents` の 45 ファイル 245 件通過。新しい `always-on-load.test.ts`（無関係な commit 100 回で host の読み取り 100 回、1 回あたり 4 文、参照の見直し 0 回、書込み 0 回）と `always-on-presence.test.ts`（30 分で 1 回だけ・再起動では起きない・材料がなければ話さない・本人の発言では返事が伝える・`👋` が出る） |
+| 固定試験（domain） | `bun run verify -- --domain dialogue --domain memory --domain inference --domain voice-dialogue`: 4 分割すべて 0 件失敗。ただし実行中に別の作業が inference のソースを変えたため、検証の記録は「invalidated」になった |
+| §6.4 の挙動の同一性 | 既存の agency の固定試験がすべて通ることで確かめた。計画・発話の回数と時刻を前後で比べる専用の試験は作っていない |
+| 開発環境への反映（2026-12-04 23:35） | マイグレーション 0051〜0056 を適用。`main` の snapshot は 12.8 KB（反映前 124 KB、計画時 494 KB）。メモ 98 行・受付拒否 12 行。起動後の警告に agency の新しい経路のものはない |
+| 固定試験（domain、修正後） | `bun run verify -- --domain dialogue --domain memory --domain inference --domain voice-dialogue`: pass |
+| live・実機器 | 未実施（利用者の合図の後） |
+
+### 17.4 レビュー（独立 1 回）と修正
+
+| 指摘 | 対応 |
+| --- | --- |
+| 採用した 0.1.20 の tgz に、本人の発言で未発話のまとめを返事に譲る処理が入っていなかった（tgz を作った後に参照元を変えた） | 作り直して採用し直した（`eumenes-agency-0.1.20-0d5662113921-031df8e23b67.tgz`、patch・manifest も更新） |
+| 設定変更で材料を引き継ぐと、捨てたメモを指す材料が残り、まとめが `agency_origin_stale` で話せない | `carryAssignments` で `note:` を参照する材料を落とす |
+| 返事の実行中の会話の読みが全表走査 | 部分索引を足した（0054） |
+| pump のたびに記憶の世代を会話の数だけ読む | 一巡で 1 回だけ読む（`LookPass`。先に読んだ世代は古い側にしかずれないので、見落としは起きない） |
+| 発話を書いている間に来た気配の後に材料が足される | 書いた時刻より後に気配があれば材料にしない |
+| 時刻が NaN だと気配の判定が壊れる | 有限でない時刻を捨てる |
+| 期限と目標の静けさのタイマーが close で残る | close で止める |
+| マイグレーション id の変更 | 別の作業が、開発 DB に適用済みの 0052 を残して 0053 を足していた。それに合わせた |
+| `keepsPromise` の条件が広がっている | 別の作業による変更（下書き済みの報告も約束として数える）。この計画の変更ではないので触れていない |
+| 本人が画面で見ていた報告も、気配がなければまとめ直される | §4 の定義どおり（気配は押す・打つ・声・発言だけ）。変えていない |
+

@@ -4,6 +4,9 @@ import {
 	agencyMigration,
 	agencyActionsMigration,
 	dispatchClockMigration,
+	agencyNotesMigration,
+	agencyRefusalsMigration,
+	agencyRecord,
 	claimAgencyDispatch,
 	saveAgency,
 	agencyRecords,
@@ -12,6 +15,13 @@ import {
 	insertAgencyWork,
 	autonomousResearchSource,
 	autonomousActionSource,
+	legacyAgencyPresenceMigration,
+	agencyPresenceMigration,
+	dropLegacyPresenceMigration,
+	agencyFeed,
+	agencyLastSign,
+	saveAgencyFeed,
+	saveAgencyLastSign,
 } from "../repository/agency";
 import { createAgencyStatePort } from "../service/agency-state";
 function fixture() {
@@ -19,6 +29,8 @@ function fixture() {
 	db.exec(agencyMigration);
 	db.exec(dispatchClockMigration);
 	db.exec(agencyActionsMigration);
+	db.exec(agencyNotesMigration.sql);
+	db.exec(agencyRefusalsMigration.sql);
 	const record = {
 		conversationId: "c",
 		epoch: 0,
@@ -187,6 +199,173 @@ test("actual dispatch time is atomic with the effect and survives subsequent che
 		expect(claimAgencyDispatch(db, "c", 0, 60011, 60000)).toBe(false);
 		expect(claimAgencyDispatch(db, "c", 1, 60012, 60000)).toBe(false);
 		expect(claimAgencyDispatch(db, "c", 0, 60012, 60000)).toBe(true);
+	} finally {
+		db.close();
+	}
+});
+
+/**
+ * An agenda checkpoint with `count` notes, each resting on the same long verified inputs (as a work's notes do), and
+ * the refused research of `main` on 2026-12-04 (8, each resting on 130 stamped sources).
+ */
+function agenda(count: number, epoch = 0) {
+	const inputs = Array.from(
+		{ length: 85 },
+		(_, i) =>
+			`memory-input:${JSON.stringify({ kind: "message", id: `m${i}`, revision: "1", digest: "d".repeat(64), principal: "p", scope: "s", policy: "1" })}`,
+	);
+	return {
+		conversationId: "main",
+		epoch,
+		scope: "agenda",
+		snapshot: {
+			kind: "agenda",
+			version: 1,
+			revision: 1,
+			agent: { version: 1, at: 0, n: 0, items: [], quiet: {} },
+			tickets: [],
+			notes: Array.from({ length: count }, (_, i) => ({
+				id: `n${i}`,
+				title: `題 ${i}`,
+				summary: `要約 ${i}`,
+				markdown: `# 題 ${i}\n\n${"本文".repeat(1_000)}`,
+				at: i,
+				refs: [`u${i}`],
+				ticketId: "t1",
+				inputs,
+			})),
+			researchRefusals: Array.from({ length: 8 }, (_, i) => ({
+				key: `k${i}`,
+				code: "agency_research_failed",
+				sources: [...inputs, ...inputs].slice(0, 130),
+			})),
+		},
+		idle: null,
+		settingsDigest: "settings",
+		sourceRefs: ["u1"],
+	};
+}
+const savedRow = (db: Database) =>
+	db
+		.query(
+			"SELECT length(snapshot_json) AS size, snapshot_json AS json FROM dialogue_agency_state WHERE conversation_id='main'",
+		)
+		.get() as { size: number; json: string };
+
+test("the notes' bodies and inputs are saved beside the checkpoint, which stays small, and come back whole", () => {
+	const db = new Database(":memory:");
+	db.exec(agencyMigration);
+	db.exec(dispatchClockMigration);
+	db.exec(agencyActionsMigration);
+	db.exec(agencyNotesMigration.sql);
+	db.exec(agencyRefusalsMigration.sql);
+	try {
+		const record = agenda(30);
+		expect(saveAgency(db, record, 1)).toBe(true);
+		expect(savedRow(db).size).toBeLessThanOrEqual(50_000);
+		expect(savedRow(db).json).not.toContain("本文");
+		expect(savedRow(db).json).not.toContain("memory-input:");
+		expect(agencyRecord(db, "main")?.snapshot).toEqual(record.snapshot);
+		expect(agencyRecords(db)[0]?.snapshot).toEqual(record.snapshot);
+		// A note the list let go goes with its row.
+		const fewer = agenda(29);
+		fewer.snapshot.notes = record.snapshot.notes.slice(1);
+		expect(saveAgency(db, fewer, 2)).toBe(true);
+		expect(
+			db.query("SELECT count(*) AS n FROM dialogue_agency_notes").get(),
+		).toEqual({ n: 29 });
+		// A save of another epoch touches neither the checkpoint nor the rows.
+		expect(saveAgency(db, agenda(1, 5), 3)).toBe(false);
+		expect(
+			db.query("SELECT count(*) AS n FROM dialogue_agency_notes").get(),
+		).toEqual({ n: 29 });
+		// A refusal no longer held goes with its row.
+		expect(
+			db.query("SELECT count(*) AS n FROM dialogue_agency_refusals").get(),
+		).toEqual({ n: 8 });
+		fewer.snapshot.researchRefusals = record.snapshot.researchRefusals.slice(2);
+		expect(saveAgency(db, fewer, 4)).toBe(true);
+		expect(
+			db.query("SELECT count(*) AS n FROM dialogue_agency_refusals").get(),
+		).toEqual({ n: 6 });
+		expect(agencyRecord(db, "main")?.snapshot).toEqual(fewer.snapshot);
+		// A revoke takes the rows with the checkpoint.
+		revokeAgency(db, "main");
+		expect(
+			db
+				.query(
+					"SELECT (SELECT count(*) FROM dialogue_agency_notes) + (SELECT count(*) FROM dialogue_agency_refusals) AS n",
+				)
+				.get(),
+		).toEqual({ n: 0 });
+		expect(agencyRecord(db, "main")).toBeNull();
+	} finally {
+		db.close();
+	}
+});
+
+test("the migrations move the notes and the refusals' sources of a checkpoint saved whole into their rows", () => {
+	const db = new Database(":memory:");
+	db.exec(agencyMigration);
+	db.exec(dispatchClockMigration);
+	db.exec(agencyActionsMigration);
+	try {
+		const record = agenda(3);
+		db.query(
+			"INSERT INTO dialogue_agency_state(conversation_id,epoch,scope,snapshot_json,idle_json,settings_digest,source_refs_json,updated_at) VALUES('main',0,'agenda',?,'null','settings','[]',1)",
+		).run(JSON.stringify(record.snapshot));
+		db.exec(agencyNotesMigration.sql);
+		db.exec(agencyRefusalsMigration.sql);
+		expect(savedRow(db).json).not.toContain("本文");
+		expect(savedRow(db).json).not.toContain("memory-input:");
+		expect(agencyRecord(db, "main")?.snapshot).toEqual(record.snapshot);
+	} finally {
+		db.close();
+	}
+});
+
+test("the presence upgrade carries the last sign without resetting the feed cursor or active conversation", () => {
+	const db = new Database(":memory:");
+	try {
+		db.exec(agencyMigration);
+		db.exec(legacyAgencyPresenceMigration.sql);
+		saveAgencyFeed(db, 7, "main");
+		db.query(
+			"INSERT INTO dialogue_agency_presence(id,last_sign_at) VALUES(1,?)",
+		).run(150);
+
+		db.exec(agencyPresenceMigration.sql);
+
+		expect(agencyLastSign(db)).toBe(150);
+		expect(agencyFeed(db)).toEqual({ cursor: 7, activeId: "main" });
+	} finally {
+		db.close();
+	}
+});
+
+test("the user's last sign is kept on the host's feed row, only ever later", () => {
+	const db = new Database(":memory:");
+	db.exec(agencyMigration);
+	db.exec(legacyAgencyPresenceMigration.sql);
+	db.exec(agencyPresenceMigration.sql);
+	db.exec(dropLegacyPresenceMigration.sql);
+	try {
+		// No feed row and no reading position yet: nothing is kept.
+		saveAgencyLastSign(db, 100, null);
+		expect(agencyLastSign(db)).toBeNull();
+		// Before the host's first save, the sign makes the row at the position its checkpoints stand at.
+		saveAgencyLastSign(db, 120, { cursor: 5, activeId: "main" });
+		expect(agencyLastSign(db)).toBe(120);
+		expect(agencyFeed(db)).toEqual({ cursor: 5, activeId: "main" });
+		saveAgencyFeed(db, 7, "main");
+		saveAgencyLastSign(db, 200, { cursor: 3, activeId: null });
+		saveAgencyLastSign(db, 150, null);
+		expect(agencyLastSign(db)).toBe(200);
+		// A sign leaves the reading position as it is.
+		expect(agencyFeed(db)).toEqual({ cursor: 7, activeId: "main" });
+		// The feed's own writes leave it.
+		saveAgencyFeed(db, 9, "other");
+		expect(agencyLastSign(db)).toBe(200);
 	} finally {
 		db.close();
 	}

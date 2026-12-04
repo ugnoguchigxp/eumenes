@@ -836,6 +836,12 @@ test("a note the full list lets go for a newer one is not a forgotten one: the r
 			db.query(
 				"UPDATE dialogue_agency_state SET snapshot_json=? WHERE conversation_id='ao'",
 			).run(JSON.stringify(snapshot));
+			// Each note's body and inputs are a row of their own beside the checkpoint.
+			for (const copy of snapshot.notes)
+				db.query(
+					`INSERT INTO dialogue_agency_notes(conversation_id,note_id,body,inputs_json,made_at)
+					SELECT conversation_id,?,body,inputs_json,? FROM dialogue_agency_notes WHERE conversation_id='ao' AND note_id=?`,
+				).run(copy.id, copy.at, note!.id);
 		});
 		await f.restart();
 		expect(notes()).toHaveLength(NOTES_KEPT);

@@ -9,6 +9,12 @@ import {
 	agencyMigration,
 	dispatchClockMigration,
 	agencyActionsMigration,
+	agencyNotesMigration,
+	legacyAgencyPresenceMigration,
+	agencyPresenceMigration,
+	activeRunsIndexMigration,
+	dropLegacyPresenceMigration,
+	agencyRefusalsMigration,
 } from "./agency";
 import { specialistObservationsMigration } from "./specialist-observations";
 import { collaborationStateMigration } from "./collaboration-state";
@@ -532,6 +538,12 @@ CREATE TABLE dialogue_search_offers (
 	memoryRefsMigration,
 	assignmentImagesMigration,
 	dropRetiredTodosMigration,
+	agencyNotesMigration,
+	legacyAgencyPresenceMigration,
+	agencyPresenceMigration,
+	activeRunsIndexMigration,
+	dropLegacyPresenceMigration,
+	agencyRefusalsMigration,
 ];
 
 /** A screen's form submit names its toolchain; only such a run writes the column. */

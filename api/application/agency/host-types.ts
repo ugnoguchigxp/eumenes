@@ -138,6 +138,8 @@ export type AgencyHostDeps = {
 		},
 	): void;
 	routeSpeechInTransaction?: SpeechRouter;
+	/** Told when the user's voice reaches the server for recognition (a sign the user is there). */
+	onVoiceInput?(listener: () => void): () => void;
 	store: Pick<SqliteStore, "read" | "write" | "onCommit">;
 	conversation: Pick<
 		ConversationService,
@@ -153,6 +155,8 @@ export type AgencyHostDeps = {
 	inference: {
 		foregroundBusy(): boolean;
 		onActivity?(listener: () => void): () => void;
+		/** Told the time of the user's newest press or keystroke on a screen (a sign the user is there). */
+		onScreenGesture?(listener: (at: number) => void): () => void;
 	};
 	settings: {
 		get(): { agency: AgencySettings; general: HostPersona };
@@ -245,9 +249,10 @@ export type AgencyHostDeps = {
 	createLlm(
 		next: (request: LlmRequest<unknown>) => AgencyCallIdentity,
 	): LlmPort;
-	/** True when the conversation has a queued or running run (inside a transaction, read-only). */
-	conversationBusy(db: Database, conversationId: string): boolean;
-	backgroundPaused?(db: Database, conversationId: string): boolean;
+	/** The conversations that have a queued or running run, all in one read (inside a transaction, read-only). */
+	busyConversations(db: Database): ReadonlySet<string>;
+	/** The conversations whose background work waits (a Collaboration session runs), all in one read. */
+	pausedConversations?(db: Database): ReadonlySet<string>;
 	/** Records the agency's utterance as an event of the conversation, in the transaction that stores it. */
 	recordSpokeInTransaction(
 		db: Database,
