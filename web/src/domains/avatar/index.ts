@@ -1,3 +1,9 @@
+import {
+	loadCubismSdk,
+	loadHiyoriFiles,
+	preloadCubismShaders,
+} from "./live2d/load";
+
 export {
 	createAvatarPlayback,
 	deliveryAvatarCue,
@@ -9,12 +15,26 @@ export {
 	saveAvatarView,
 	type AvatarView,
 } from "./view";
-export { cubismCoreUrl } from "./live2d/load";
+export { cubismCoreUrl, hiyoriModelUrl } from "./live2d/load";
 /** The Live2D drawing area's `#rrggbb` colour (kept in the settings); null keeps the built-in gradient. */
 export type AvatarBackground = string | null;
 
-/** Keep the optional model code out of the other backgrounds' initial bundle. */
+/** Start the selected avatar's downloads before its host element is available. */
+export async function prepareHiyori(signal: AbortSignal) {
+	// A discarded StrictMode mount must not consume the model's preloaded response.
+	await Promise.resolve();
+	signal.throwIfAborted();
+	void preloadCubismShaders(signal).catch(() => {});
+	const [{ createHiyoriModel }, sdk, files] = await Promise.all([
+		import("./live2d/model"),
+		loadCubismSdk(signal),
+		loadHiyoriFiles(signal),
+	]);
+	return (host: HTMLElement, signal: AbortSignal) =>
+		createHiyoriModel(host, signal, sdk, files);
+}
+
 export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
-	const model = await import("./live2d/model");
-	return model.createHiyori(host, signal);
+	const create = await prepareHiyori(signal);
+	return create(host, signal);
 }

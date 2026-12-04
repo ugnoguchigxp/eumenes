@@ -1,7 +1,6 @@
 import type { Id, Model } from "../../vendor/live2d/framework.js";
-import type { AvatarCue } from "../../web/src/domains/avatar";
+import { createHiyori, type AvatarCue } from "../../web/src/domains/avatar";
 import { loadCubismCore } from "../../web/src/domains/avatar/live2d/load";
-import { createHiyori } from "../../web/src/domains/avatar/live2d/model";
 
 const poseParameters = [
 	"ParamAngleX",

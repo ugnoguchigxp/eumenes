@@ -230,7 +230,11 @@ export function createMemoryService(
 		blocked: ledger.isSourceRevokedInTransaction,
 		forgetSeq: ledger.forgetSeqInTransaction,
 		conversation,
-		items: (db) => stateItems(db, true).map((item) => toDto(db, item)),
+		// Only the cited items are built: an item's evidence and provenance cost reads of their own.
+		items: (db, ids) =>
+			stateItems(db, true)
+				.filter((item) => ids.has(item.itemId))
+				.map((item) => toDto(db, item)),
 		now: atMs,
 	});
 	const backfill = createBackfill({

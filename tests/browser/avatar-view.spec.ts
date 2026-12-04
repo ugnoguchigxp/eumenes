@@ -6,7 +6,13 @@ import {
 	type Page,
 } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
@@ -21,7 +27,7 @@ test.beforeAll(() => {
 		[
 			"--eval",
 			`
- const result = await Bun.build({entrypoints:["tests/browser/avatar-view.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"esm",define:{"process.env.NODE_ENV":JSON.stringify("production")},plugins:[{name:"unused-audio-workers",setup(b){
+ const result = await Bun.build({entrypoints:["tests/browser/avatar-view.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"esm",define:{"process.env.NODE_ENV":JSON.stringify("development")},plugins:[{name:"unused-audio-workers",setup(b){
  b.onResolve({filter:/recorder.worklet.ts\\?worker&url$/},()=>({path:"recorder-url",namespace:"unused-worker"}));
  b.onResolve({filter:/vad.worker.ts\\?worker$/},()=>({path:"vad-worker",namespace:"unused-worker"}));
  b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
@@ -58,6 +64,16 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 	const errors: string[] = [];
 	const requests: string[] = [];
 	const coreRequestPriorities: string[] = [];
+	const shaderPaths = readdirSync("web/public/live2d/shaders")
+		.filter((name) => name.endsWith(".frag") || name.endsWith(".vert"))
+		.map((name) => `/live2d/shaders/${name}`)
+		.sort();
+	const shaderRequests = () =>
+		requests.filter((path) => path.startsWith("/live2d/shaders/")).sort();
+	const { promise: textureGate, resolve: releaseTexture } =
+		Promise.withResolvers<void>();
+	const { promise: shaderGate, resolve: releaseShader } =
+		Promise.withResolvers<void>();
 	page.on("pageerror", (error) => {
 		errors.push(error.message);
 		console.error(error.message);
@@ -72,10 +88,15 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 			if (new URL(request.url).pathname === "/live2d/live2dcubismcore.min.js")
 				coreRequestPriorities.push(request.initialPriority);
 		});
-		await page.route("http://127.0.0.1/**", (route) => {
+		await page.route("http://127.0.0.1/**", async (route) => {
 			const path = new URL(route.request().url()).pathname;
+			if (path.endsWith("/texture_01.png")) await textureGate;
+			if (path === shaderPaths[0]) await shaderGate;
 			if (path.startsWith("/live2d/"))
-				return route.fulfill({ path: resolve("web/public", "." + path) });
+				return route.fulfill({
+					path: resolve("web/public", "." + path),
+					headers: { "Cache-Control": "no-cache" },
+				});
 			if (path === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
@@ -86,16 +107,38 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 				body: '<body><div id="root"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
-		await page.goto("http://127.0.0.1/__avatar_view__");
+		await page.goto("http://127.0.0.1/__avatar_view__", {
+			waitUntil: "domcontentloaded",
+		});
 		await page.addStyleTag({
 			content: readFileSync(join(directory, "avatar-view.fixture.css"), "utf8"),
 		});
+		await expect.poll(shaderRequests).toEqual(shaderPaths);
+		await expect(page.locator(".hiyori-avatar-background canvas")).toHaveCount(
+			0,
+		);
+		releaseTexture();
+		await expect(page.locator(".hiyori-avatar-background canvas")).toHaveCount(
+			1,
+		);
+		await expect(page.locator(".hiyori-avatar-background")).toHaveAttribute(
+			"data-avatar-state",
+			"loading",
+		);
+		releaseShader();
 		await expect(page.locator(".hiyori-avatar-background")).toHaveAttribute(
 			"data-avatar-state",
 			"ready",
 		);
 		// Chromium must schedule the Core alongside the other startup requests.
 		expect(coreRequestPriorities).toEqual(["High"]);
+		const manifestInitiator = await page.evaluate(() =>
+			performance
+				.getEntriesByType("resource")
+				.filter((entry) => entry.name.endsWith("Hiyori.model3.json"))
+				.map((entry) => (entry as PerformanceResourceTiming).initiatorType),
+		);
+		expect(manifestInitiator).toEqual(["link"]);
 		await expect(page.getByText("モデルの表示調整")).toHaveCount(0);
 		await page.getByRole("button", { name: "チャットを隠す" }).click();
 		await expect(page.getByText("会話の履歴")).toBeHidden();
@@ -165,9 +208,12 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 		expect(
 			requests.filter((path) => path.endsWith("Hiyori.model3.json")),
 		).toHaveLength(1);
+		expect(shaderRequests()).toEqual(shaderPaths);
 		await expect(canvas).toHaveCount(1);
 		expect(errors).toEqual([]);
 	} finally {
+		releaseTexture();
+		releaseShader();
 		await browser.close();
 	}
 });

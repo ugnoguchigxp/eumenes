@@ -153,7 +153,7 @@ export function ConversationStatusBar({
 			)}
 			{(status.isError ||
 				changesState === "failed" ||
-				["failed", "unconfigured", "idle"].includes(larm?.state ?? "")) && (
+				["failed", "unconfigured", "idle"].includes(connectionState)) && (
 				<Button
 					variant="secondary"
 					onClick={() => reconnect.mutate()}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationBackground } from "../../web/src/components/ConversationBackground";
 import { cubismCoreUrl } from "../../web/src/domains/avatar";
@@ -84,7 +84,11 @@ async function mount() {
 		};
 		document.addEventListener("load", onLoad, true);
 	});
-	createRoot(document.getElementById("root")!).render(<Shell />);
+	createRoot(document.getElementById("root")!).render(
+		<StrictMode>
+			<Shell />
+		</StrictMode>,
+	);
 	await coreLoaded;
 	const sdk = await import("../../vendor/live2d/framework.js");
 	let matrix: number[] = [];

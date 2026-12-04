@@ -82,3 +82,51 @@ test("an assignment asked in a conversation not on screen starts there and its r
 		await f.close();
 	}
 }, 30_000);
+
+test("a conversation left with its work running does not step again and again while it waits", async () => {
+	const gate = Promise.withResolvers<void>();
+	const f = await agendaFixture({
+		media: imageFixture("success", gate.promise),
+	});
+	const revision = () =>
+		f.h.store.read(
+			(db) =>
+				(
+					db
+						.query(
+							"SELECT json_extract(snapshot_json, '$.revision') AS r FROM dialogue_agency_state WHERE conversation_id = 'bo'",
+						)
+						.get() as { r: number } | null
+				)?.r ?? 0,
+		);
+	try {
+		await f.start();
+		const source = await userWords(f, "bo", "夕焼けの海の絵を描いて");
+		const found = f.h.store
+			.read((db) => f.port.catalogInTransaction(db))
+			.find((c) => c.revisionId.startsWith("toolchain:image.create@"))!;
+		f.host.dialoguePort.assign!({
+			toolchainId: "image.create",
+			revisionId: found.revisionId,
+			title: found.title,
+			request: source.request,
+			references: [],
+			source,
+		});
+		await userWords(f, "ao", "ところで今日の予定は？");
+		await waitFor(async () => {
+			await f.advance(1000);
+			return f.host.status("bo").activeConversationId === "ao";
+		});
+		// New words in the conversation left: a plan is due there, and waits for the screen.
+		await userWords(f, "bo", "急がなくていいよ");
+		for (let i = 0; i < 5; i++) await f.advance(1000);
+		const settled = revision();
+		for (let i = 0; i < 10; i++) await f.advance(1000);
+		expect(f.host.status("bo").activeConversationId).toBe("ao");
+		expect(revision()).toBe(settled);
+	} finally {
+		gate.resolve();
+		await f.close();
+	}
+}, 30_000);

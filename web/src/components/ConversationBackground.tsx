@@ -1,16 +1,29 @@
-import { lazy, Suspense } from "react";
+import {
+	lazy,
+	Suspense,
+	useCallback,
+	useEffect,
+	useRef,
+	type ComponentProps,
+} from "react";
 import { preload } from "react-dom";
 import type { BackgroundKind } from "../../../api/domains/settings/contracts";
 import type { SpatialItem, SpatialOptions } from "../domains/background";
-import { cubismCoreUrl, type AvatarCue } from "../domains/avatar";
+import {
+	createHiyori,
+	cubismCoreUrl,
+	hiyoriModelUrl,
+	prepareHiyori,
+	type AvatarCue,
+} from "../domains/avatar";
 import type { AvatarBackdrop } from "./domains/conversation/HiyoriAvatarBackground";
 import { LightAvatarBackground } from "./domains/conversation/LightAvatarBackground";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const HiyoriAvatarBackground = lazy(() => {
-	// Start the prerequisite alongside the avatar module. A dynamically inserted
-	// script on its own can be stuck behind requests from the rest of the workspace.
+	// Start both prerequisites alongside the avatar module, while it is still loading.
 	preload(cubismCoreUrl, { as: "script" });
+	preload(hiyoriModelUrl, { as: "fetch", crossOrigin: "anonymous" });
 	return import("./domains/conversation/HiyoriAvatarBackground").then(
 		(module) => ({
 			default: module.HiyoriAvatarBackground,
@@ -23,6 +36,45 @@ const SpatialBackground = lazy(() =>
 		default: module.SpatialBackground,
 	})),
 );
+
+function SelectedHiyoriBackground(
+	props: Omit<ComponentProps<typeof HiyoriAvatarBackground>, "createModel">,
+) {
+	const preparing = useRef<ReturnType<typeof prepareHiyori> | undefined>(
+		undefined,
+	);
+	const { active } = props;
+	useEffect(() => {
+		if (!active) return;
+		const abort = new AbortController();
+		const request = prepareHiyori(abort.signal);
+		// The lazy view can mount after an asset request has already failed.
+		void request.catch(() => {});
+		preparing.current = request;
+		return () => {
+			abort.abort();
+			preparing.current = undefined;
+		};
+	}, [active]);
+	const createModel = useCallback<typeof createHiyori>(async (host, signal) => {
+		// A cached view can run its effect before the parent has started preparation.
+		await Promise.resolve();
+		signal.throwIfAborted();
+		const request = preparing.current;
+		if (!request) return createHiyori(host, signal);
+		try {
+			const create = await request;
+			return create(host, signal);
+		} finally {
+			if (preparing.current === request) preparing.current = undefined;
+		}
+	}, []);
+	return (
+		<Suspense fallback={null}>
+			<HiyoriAvatarBackground {...props} createModel={createModel} />
+		</Suspense>
+	);
+}
 
 /** Only the selected background is mounted; switching never owns conversation/audio. */
 export function ConversationBackground({
@@ -50,13 +102,11 @@ export function ConversationBackground({
 	if (kind === "live2d-hiyori")
 		return (
 			<ErrorBoundary label="avatar">
-				<Suspense fallback={null}>
-					<HiyoriAvatarBackground
-						{...avatar}
-						interactive={interactive}
-						backdrop={backdrop}
-					/>
-				</Suspense>
+				<SelectedHiyoriBackground
+					{...avatar}
+					interactive={interactive}
+					backdrop={backdrop}
+				/>
 			</ErrorBoundary>
 		);
 	return (

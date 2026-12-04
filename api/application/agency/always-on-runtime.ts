@@ -4,7 +4,7 @@ import type { AgencyActivity } from "../../domains/dialogue/contracts/agency-sta
 import { toErrorCode } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
 import type { createAgencyActivity } from "./always-on-activity";
-import { mayStep } from "./always-on-cycle";
+import { mayStep, stepsPromisedOnly } from "./always-on-cycle";
 import { feedAgenda, pumpAgendaHost } from "./always-on-feed";
 import {
 	logChipLinkFailure,
@@ -24,7 +24,7 @@ import {
 } from "./always-on-scope";
 import type { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
-import { workVersionInTransaction } from "./work-observation";
+import { workObservation, workVersionInTransaction } from "./work-observation";
 
 const log = getLogger("agency");
 
@@ -356,9 +356,19 @@ export function armAgendaScope(
 		!isBusy && !ctx.state.goalStep && ctx.state.activeId === c.id
 			? ctx.goalAgenda?.nextAt()
 			: null;
+	const { deps } = ctx.cycleHost;
+	// The agent's next time as the next step will see it: off screen a due plan is no reason to step.
 	const next = isBusy
 		? ctx.now()
-		: Math.min(c.agent.nextAt(ctx.now()) ?? Infinity, goalAt ?? Infinity);
+		: Math.min(
+				c.agent.nextAt(ctx.now(), {
+					busy: false,
+					promisedOnly: stepsPromisedOnly(c, ctx.state.activeId, () =>
+						deps.store.read((db) => workObservation(deps, db, c)),
+					),
+				}) ?? Infinity,
+				goalAt ?? Infinity,
+			);
 	if (!Number.isFinite(next)) return;
 	const at = Math.max(next, c.backoffUntil);
 	c.timer = ctx.setTimer(

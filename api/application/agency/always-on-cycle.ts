@@ -26,7 +26,11 @@ import { researchThought, stepThoughts, think } from "./always-on-thoughts";
 import type { ScopePatch } from "./always-on-checkpoint";
 import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
-import { assignmentViews, workObservation } from "./work-observation";
+import {
+	assignmentViews,
+	workObservation,
+	type WorkObservation,
+} from "./work-observation";
 import {
 	goalNote,
 	offerGoalItems,
@@ -107,6 +111,16 @@ export function mayStep(host: CycleHost, c: AgendaScope) {
 	return waiting !== "" && waiting !== c.triedWhileBusy;
 }
 
+/**
+ * A step says only what was promised (and plans nothing) off screen, or while a returned assignment waits for its
+ * work report. The timer for the next step reads the same view.
+ */
+export const stepsPromisedOnly = (
+	c: AgendaScope,
+	active: string | null,
+	work: () => WorkObservation | null,
+) => c.id !== active || work()?.reportPending === true;
+
 const logCalls = (c: AgendaScope, out: StepOutcome) => {
 	for (const call of [
 		out.plan?.call,
@@ -167,7 +181,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 					now(),
 					() => ({
 						busy: busy(c) || !on(),
-						promisedOnly: c.id !== active() || work?.reportPending === true,
+						promisedOnly: stepsPromisedOnly(c, active(), () => work),
 					}),
 					controller.signal,
 				);

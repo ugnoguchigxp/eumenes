@@ -1,56 +1,52 @@
-import { loadCubismSdk } from "./load";
+import type * as Cubism from "../../../../../vendor/live2d/framework.js";
 import type { AvatarMotion } from "../../../../../api/domains/delivery/contracts";
 import type { AvatarCue } from "../controller";
-import { createHiyoriMotions, type HiyoriMotionReferences } from "./motion";
+import {
+	cubismShaderHome,
+	hiyoriModelHome,
+	type loadHiyoriFiles,
+} from "./load";
+import { createHiyoriMotions } from "./motion";
 import { createBlink, createFace } from "./face";
 import { idleParameters } from "./idle";
 import { createPoseTransition } from "./pose-transition";
 import { defaultAvatarView, type AvatarView } from "../view";
 
 const contexts = new Set<WebGLRenderingContext>();
-const home = "/live2d/hiyori/";
-async function bytes(path: string, signal: AbortSignal) {
-	const response = await fetch(home + path, { signal });
-	if (!response.ok) throw new Error("avatar_asset_unavailable");
-	return response.arrayBuffer();
-}
 
-async function loadModelFiles(signal: AbortSignal) {
-	const response = await fetch(home + "Hiyori.model3.json", { signal });
-	if (!response.ok) throw new Error("avatar_asset_unavailable");
-	const setting = (await response.json()) as {
-		FileReferences: {
-			Moc: string;
-			Textures: string[];
-			Physics: string;
-			Pose: string;
-			Motions?: HiyoriMotionReferences;
-		};
+async function waitForShaders(
+	sdk: typeof Cubism,
+	gl: WebGLRenderingContext,
+	signal: AbortSignal,
+) {
+	const shaders = sdk.CubismShaderManager_WebGL.getInstance().getShader(gl);
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+	let frame = 0;
+	const check = () => {
+		if (shaders._isShaderLoading) frame = requestAnimationFrame(check);
+		else if (shaders._isShaderLoaded) resolve();
+		else reject(new Error("avatar_shaders_unavailable"));
 	};
-	const files = setting.FileReferences;
-	const [mocBytes, physicsBytes, poseBytes, ...textureBytes] =
-		await Promise.all([
-			bytes(files.Moc, signal),
-			bytes(files.Physics, signal),
-			bytes(files.Pose, signal),
-			...files.Textures.map((path) => bytes(path, signal)),
-		]);
-	return {
-		mocBytes,
-		physicsBytes,
-		poseBytes,
-		textureBytes,
-		motions: files.Motions,
-	};
+	const cancel = () => reject(signal.reason);
+	signal.addEventListener("abort", cancel, { once: true });
+	try {
+		signal.throwIfAborted();
+		check();
+		await promise;
+		signal.throwIfAborted();
+	} finally {
+		cancelAnimationFrame(frame);
+		signal.removeEventListener("abort", cancel);
+	}
 }
 
 /** One WebGL canvas, owned by its mounted background; audio is always owned elsewhere. */
-export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
-	signal.throwIfAborted();
-	const [sdk, files] = await Promise.all([
-		loadCubismSdk(signal),
-		loadModelFiles(signal),
-	]);
+export async function createHiyoriModel(
+	host: HTMLElement,
+	signal: AbortSignal,
+	sdk: typeof Cubism,
+	files: Awaited<ReturnType<typeof loadHiyoriFiles>>,
+) {
 	signal.throwIfAborted();
 	if (!sdk.CubismFramework.isInitialized()) {
 		if (!sdk.CubismFramework.startUp())
@@ -138,14 +134,17 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 		}
 		signal.throwIfAborted();
 		model.saveParameters();
-		motions = createHiyoriMotions(sdk, model, home, files.motions, signal);
+		motions = createHiyoriMotions(
+			sdk,
+			model,
+			hiyoriModelHome,
+			files.motions,
+			signal,
+		);
 		let face = createFace();
 		let blink = createBlink();
 		const transition = createPoseTransition(model);
-		const ids = new Map<
-			string,
-			import("../../../../../vendor/live2d/framework.js").Id
-		>();
+		const ids = new Map<string, Cubism.Id>();
 		const id = (key: string) => {
 			if (!ids.has(key))
 				ids.set(key, sdk.CubismFramework.getIdManager().getId(key));
@@ -178,6 +177,9 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 		};
 		host.append(canvas);
 		resize();
+		// The SDK normally starts compilation on the first draw. A still avatar may draw only once.
+		renderer.loadShaders(cubismShaderHome);
+		await waitForShaders(sdk, gl, signal);
 		return {
 			canvas,
 			resize,
@@ -250,7 +252,7 @@ export async function createHiyori(host: HTMLElement, signal: AbortSignal) {
 				projection.multiplyByMatrix(matrix);
 				renderer.setMvpMatrix(projection);
 				renderer.setRenderState(null, [0, 0, canvas.width, canvas.height]);
-				renderer.drawModel("/live2d/shaders/");
+				renderer.drawModel(cubismShaderHome);
 			},
 			stats: () => ({
 				mouthOpen: mouth,

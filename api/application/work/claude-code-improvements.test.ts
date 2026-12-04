@@ -459,7 +459,7 @@ async function verifyRunnerAnswer(action: "ask_user" | "reply") {
 			return observed;
 		},
 		async reply(id, _op, questionId, answer) {
-			expect(id).toBe(observed?.executionId);
+			expect(id).toBe(observed!.executionId);
 			receivedReplies.push({ questionId, answer });
 			observed = {
 				...observed!,
