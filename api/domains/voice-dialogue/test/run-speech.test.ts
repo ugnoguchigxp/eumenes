@@ -353,17 +353,39 @@ function deliveredFields(f: Awaited<ReturnType<typeof fixture>>) {
 test("adoption retry replaces the generation, discards unplayed old audio and rejects its late receipt", async () => {
 	const adoption = { complete: false };
 	const f = await fixture(undefined, false, adoption);
+	let stopQueuedWatch: (() => void) | undefined;
 	try {
 		f.push("古い一。古い二。");
 		await until(() => f.audio().length === 2);
 		const old = f.audio()[1]!;
 		await f.played(0);
+		let queuedReceipt: Promise<unknown> | undefined;
+		stopQueuedWatch = f.h.store.onCommit(() => {
+			if (f.h.dialogue.get(f.run.id)?.status !== "queued") return;
+			stopQueuedWatch?.();
+			queuedReceipt = f.h.voice
+				.runSpeechPlayed(f.run.id, old.sessionId, {
+					screenId: f.screenId,
+					generationId: old.generationId,
+					index: old.index,
+					audible: true,
+				})
+				.catch((error: unknown) => error);
+		});
 		f.finish();
+		await until(() => queuedReceipt !== undefined);
+		expect(await queuedReceipt).toMatchObject({
+			message: "speech_session_stale",
+		});
 		await until(() => f.generations() === 2);
 		adoption.complete = true;
 		f.push("新しい回答。");
 		await until(() => f.audio().length === 3);
 		const next = f.audio()[2]!;
+		const generations = f.frames.filter((frame) => frame.type === "generation");
+		expect(generations).toHaveLength(3);
+		expect(generations[1]!.generationId).not.toBe(old.generationId);
+		expect(generations[1]!.generationId).not.toBe(next.generationId);
 		expect(next.generationId).not.toBe(old.generationId);
 		expect(next.index).toBeGreaterThan(old.index);
 		await expect(f.played(old.index)).rejects.toThrow("speech_session_stale");
@@ -372,6 +394,7 @@ test("adoption retry replaces the generation, discards unplayed old audio and re
 		await f.watching;
 		expect(f.h.dialogue.answerText(f.run.id)).toBe("新しい回答。");
 	} finally {
+		stopQueuedWatch?.();
 		f.abort.abort();
 		f.finish();
 		await f.watching.catch(() => {});

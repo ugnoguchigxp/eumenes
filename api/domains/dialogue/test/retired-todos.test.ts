@@ -52,10 +52,10 @@ function resource(db: Database, ref: number, workId: string) {
 async function upgraded() {
 	dir = mkdtempSync(join(tmpdir(), "retired-todos-"));
 	const path = join(dir, "db.sqlite3");
-	const before = openStore(
-		path,
-		dialogueMigrationList().filter((m) => m.id !== DROP),
-	);
+	const migrations = dialogueMigrationList();
+	const drop = migrations.findIndex((migration) => migration.id === DROP);
+	expect(drop).toBeGreaterThan(0);
+	const before = openStore(path, migrations.slice(0, drop));
 	try {
 		await before.write((db) => {
 			db.run("INSERT INTO conversations(id, created_at) VALUES ('main', ?)", [
@@ -83,7 +83,7 @@ async function upgraded() {
 	} finally {
 		await before.close();
 	}
-	open = openStore(path, dialogueMigrationList());
+	open = openStore(path, migrations);
 	return open;
 }
 
@@ -103,6 +103,13 @@ test("the drop migration removes the TODO ledger's tables, hides what a TODO mad
 			"dialogue_generated_images",
 		])
 			expect(tables).not.toContain(gone);
+		expect(
+			db
+				.query(
+					"SELECT status, answer_adoption FROM dialogue_runs WHERE id='r1'",
+				)
+				.get(),
+		).toEqual({ status: "completed", answer_adoption: null });
 		expect(
 			db
 				.query(

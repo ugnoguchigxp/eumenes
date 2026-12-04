@@ -20,6 +20,7 @@ import {
 	type DialogueDeps,
 } from "./context";
 import { eventFields, SIDE_EFFECTS } from "./event-fields";
+import { bindTextAnswerAuthority } from "./answer-adoption";
 import { endRun } from "./run-end";
 const log = getLogger("dialogue");
 
@@ -151,8 +152,14 @@ export function createResubmit(deps: DialogueDeps) {
 			createdAt: now,
 			updatedAt: now,
 		};
-		larm.captureInTransaction?.(db, runId, "llm", deadlineAtMs);
+		const requestId = larm.captureInTransaction?.(
+			db,
+			runId,
+			"llm",
+			deadlineAtMs,
+		);
 		insert(db, next);
+		bindTextAnswerAuthority(deps, db, next, requestId);
 		// The input and its new answer are one exchange (memory pairs a run's messages).
 		conversation.moveToRunInTransaction(db, messageId, runId);
 		saveDeadlinePolicy(db, runId, false);

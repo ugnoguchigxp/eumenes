@@ -245,7 +245,11 @@ export function createGenerationSettlement(
 				if (input.final.kind === "utterances") handleSteered(deps, tx, run);
 				return "applied";
 			}
-			if (run.status !== "running" || run.revision !== input.revision)
+			if (
+				run.status !== "running" ||
+				run.revision !== input.revision ||
+				run.jobId !== claim.jobId
+			)
 				return "stale";
 			const stale = generationStale(deps, tx, input);
 			if (stale)
@@ -290,7 +294,20 @@ export function createGenerationSettlement(
 						: fail(deps, tx, run, adopted.reason, input);
 				}
 			}
-			if (result.receipt && !larm.acceptInTransaction?.(tx, result.receipt)) {
+			const adoption =
+				input.storedAnswer && input.requestId
+					? (larm.prepareAnswerAdoptionInTransaction?.(
+							tx,
+							input.requestId,
+							result.receipt,
+						) ?? null)
+					: null;
+			if (
+				result.receipt &&
+				!(input.storedAnswer
+					? adoption
+					: larm.acceptInTransaction?.(tx, result.receipt))
+			) {
 				rollbackAdopt();
 				memory?.discardUsageInTransaction(tx, run.id);
 				return retryNotAdopted(deps, tx, run, input, claim.payload)
@@ -301,7 +318,10 @@ export function createGenerationSettlement(
 			// A turn the host answered itself (its own words, or nothing) has no model answer to accept: its request is
 			// accepted as the host's answer, so what stands on it (the voice turn) goes on as for a model answer. One that
 			// can no longer be accepted only means nothing stands on it: the run still completes.
-			if (!result.receipt && !acceptRunAnswer(deps, tx, run))
+			if (
+				!result.receipt &&
+				!(input.storedAnswer ? adoption : acceptRunAnswer(deps, tx, run))
+			)
 				log.warn("dialogue.answer_request_not_accepted", {
 					runId: run.id,
 					reason: "permission_revoked",
@@ -377,7 +397,9 @@ export function createGenerationSettlement(
 				"completed",
 				result.replyError ?? null,
 				messageId,
+				adoption,
 			);
+			if (input.storedAnswer && !done) throw new Error("answer_adoption_stale");
 			if (done && result.selection)
 				deps.toolchains?.settleSelectionInTransaction(tx, run.id, {
 					outcome: "completed",

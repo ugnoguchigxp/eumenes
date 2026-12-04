@@ -368,6 +368,48 @@ test("Ruri dataset captures real-turn receipt adoption once; a technical collect
 	expect(sample.adopted?.tone).toBe("natural");
 	expect(sample.primary_label).toBeNull();
 });
+test("the dataset records the delivery from the exact answer attempt that was accepted", async () => {
+	const h = await setup({
+		dataset: true,
+		local: async () => "手順を説明します。",
+		judge: async () => judged,
+	});
+	const dataset = h.dataset!;
+	await dataset.setEnabled(true);
+	const request = await h.store.write((db) =>
+		h.inference.captureInTransaction(db, "run", "llm", Date.now() + 10000),
+	);
+	const collection = {
+		conversationId: "conversation",
+		turnId: "run",
+		granularity: "answer" as const,
+		chunkOrder: null,
+	};
+	const execute = () =>
+		h.inference.executeStream(
+			request,
+			[{ role: "user", content: "設定方法は？" }],
+			freshSignal(),
+			() => {},
+			{ collection },
+		);
+	const first = await execute();
+	const later = await execute();
+	expect(first.delivery?.id).toBeDefined();
+	expect(later.delivery?.id).toBeDefined();
+	expect(first.delivery!.id).not.toBe(later.delivery!.id);
+	const adopt = spyOn(dataset, "adopt");
+	try {
+		expect(
+			await h.store.write((db) => h.inference.acceptInTransaction(db, first)),
+		).toBe(true);
+		await dataset.drain();
+		expect(adopt).toHaveBeenCalledTimes(1);
+		expect(adopt).toHaveBeenCalledWith(collection, first.delivery, undefined);
+	} finally {
+		adopt.mockRestore();
+	}
+});
 test("a host delivery holds for a single clause without a judge call; a judged chunk still asks", async () => {
 	let calls = 0;
 	const h = await setup({

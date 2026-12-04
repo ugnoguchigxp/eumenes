@@ -1,6 +1,6 @@
 import type { LarmExchange } from "../../larm";
 import type { Purpose } from "../../settings/contracts";
-import type { Usage } from "../contracts";
+import type { AnswerAuthority, Usage } from "../contracts";
 import type { InferenceErrorRecord, RequestRow } from "../repository";
 
 export const PURPOSES: readonly Purpose[] = ["llm", "asr", "tts"];
@@ -16,6 +16,7 @@ export interface StoredRequest extends RequestRow {
 }
 
 export interface AttemptRow {
+	answerAuthority?: AnswerAuthority;
 	id: string;
 	requestId: string;
 	source: "larm" | "cloud";
@@ -216,7 +217,11 @@ function collectProtectedRequestIds(
 ): Set<string> {
 	const protectedIds = new Set<string>(activeIds);
 	for (const req of committed.requests.values()) {
-		if (req.status === "pending" && req.deadline + PENDING_GRACE_MS > now)
+		if (
+			req.status === "pending" &&
+			req.completedAt === null &&
+			req.deadline + PENDING_GRACE_MS > now
+		)
 			protectedIds.add(req.id);
 	}
 	for (const attempt of committed.attempts.values()) {

@@ -17,6 +17,7 @@ export function validateReceipt(
 		!row ||
 		!attempt ||
 		attempt.requestId !== receipt.requestId ||
+		attempt.answerAuthority !== row.answerAuthority ||
 		attempt.status !== "succeeded"
 	)
 		return false;

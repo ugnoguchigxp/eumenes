@@ -83,6 +83,7 @@ export function createRequestStatus(
 			const row = ledger.getRequest(db, requestId);
 			if (
 				!row ||
+				row.answerAuthority ||
 				row.purpose !== "llm" ||
 				row.mode !== "answer" ||
 				!allowed(db, row) ||

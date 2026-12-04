@@ -117,6 +117,7 @@ export interface GenerateInput {
 	revision: number;
 	conversationId: string;
 	requestId?: string;
+	storedAnswer?: true;
 	/** The harness this run is composed and called with, chosen when it was prepared and kept to its end. */
 	harness: ConversationHarness;
 	/**

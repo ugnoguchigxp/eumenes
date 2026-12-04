@@ -133,17 +133,22 @@ export function createInference(
 		onCommitted(revoked) {
 			commitGeneration++;
 			if (options.attitudeDataset) {
-				for (const [id, entry] of collectionAdoptions) {
-					const state = ledger.getRequestCommitted(id)?.status;
-					if (state === "accepted") {
-						collectionAdoptions.delete(id);
+				for (const [attemptId, entry] of collectionAdoptions) {
+					const request = ledger.getRequestCommitted(entry.requestId);
+					const attempt = ledger.getAttempt(null, attemptId);
+					if (attempt?.accepted === 1) {
+						collectionAdoptions.delete(attemptId);
 						options.attitudeDataset.adopt(
 							entry.identity,
 							entry.delivery,
 							entry.voice,
 						);
-					} else if (state && state !== "pending")
-						collectionAdoptions.delete(id);
+					} else if (
+						!request ||
+						request.completedAt !== null ||
+						attempt?.status !== "succeeded"
+					)
+						collectionAdoptions.delete(attemptId);
 				}
 			}
 			for (const requestId of revoked) {
@@ -218,9 +223,6 @@ export function createInference(
 				a.controller.abort();
 	});
 	const sweeper = createAgentSweeper(store);
-	const stopCommits = store.onCommit(() => {
-		commitGeneration++;
-	});
 	const env: Env = {
 		store,
 		ledger,
@@ -252,7 +254,12 @@ export function createInference(
 		acceptDirect,
 		standaloneReceipt,
 		operations,
+		flushAnswerEnds,
 	} = createRequestOperations(env, { valid, usable });
+	const stopCommits = store.onCommit(() => {
+		commitGeneration++;
+		flushAnswerEnds();
+	});
 	const probes = createProbes({
 		store,
 		settings,

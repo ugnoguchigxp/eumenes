@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { AnswerAdoption } from "../../inference";
 import type { Run } from "../contracts";
 import { endTransition } from "../repository";
 import type { DialogueDeps } from "./context";
@@ -41,13 +42,14 @@ export function runEndedInTransaction(
 export function endRun(
 	deps: Pick<
 		DialogueDeps,
-		"steward" | "specialist" | "clock" | "debugDiagnostics"
+		"steward" | "specialist" | "clock" | "debugDiagnostics" | "larm"
 	>,
 	tx: Database,
 	run: Run,
 	state: RunEndState,
 	error: string | null = null,
 	answerMessageId: string | null = null,
+	adoption: AnswerAdoption | null = null,
 ): boolean {
 	if (
 		!endTransition(
@@ -58,9 +60,11 @@ export function endRun(
 			deps.clock(),
 			error,
 			answerMessageId,
+			adoption,
 		)
 	)
 		return false;
+	deps.larm.noteAnswerEndInTransaction?.(tx, run.id);
 	runEndedInTransaction(deps, tx, run, state);
 	if (state === "failed" || state === "interrupted")
 		deps.debugDiagnostics?.enqueue(tx, run.conversationId, run.id);
