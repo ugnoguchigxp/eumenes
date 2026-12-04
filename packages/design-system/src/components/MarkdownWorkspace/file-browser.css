@@ -20,6 +20,10 @@
 .ds-markdown-workspace .ds-markdown-header-actions {
 	margin-inline-start: auto;
 }
+.ds-markdown-document-actions {
+	display: inline-flex;
+	gap: inherit;
+}
 .ds-markdown-header-actions button {
 	display: inline-flex;
 	align-items: center;
@@ -326,9 +330,6 @@
 	padding-top: 16px;
 	font-size: 12px;
 	color: var(--muted-foreground, #67788c);
-}
-.ds-markdown-file-footer small {
-	width: 100%;
 }
 .ds-markdown-workspace button:focus-visible {
 	outline: 2px solid var(--ring, #38b6a1);

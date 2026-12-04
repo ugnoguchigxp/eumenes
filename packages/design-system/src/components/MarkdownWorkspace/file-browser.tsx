@@ -35,6 +35,7 @@ type FileBrowserProps = MarkdownWorkspaceProps & {
 	headerDelete?: HeaderDeleteSelection;
 	localInput: boolean;
 	onDiscardCurrent?(): Promise<boolean>;
+	onEditCurrent(): void;
 	onEditLocal(id: string): void;
 	onEditRemote(id: string): void;
 };
@@ -319,23 +320,20 @@ function LegacyLibrary(
 						</p>
 					</div>
 				)}
-				<footer className="ds-markdown-file-footer">
-					{!work && props.libraryHasMore && (
-						<>
-							<span>読み込み済みの文書とフォルダを表示しています。</span>
-							<button
-								disabled={props.pending || loading}
-								onClick={() => {
-									if (reveal) navigate(selected);
-									props.onMore?.();
-								}}
-							>
-								続きを読み込む
-							</button>
-						</>
-					)}
-					<small>文書を開くと編集ビューに切り替わります。</small>
-				</footer>
+				{!work && props.libraryHasMore && (
+					<footer className="ds-markdown-file-footer">
+						<span>読み込み済みの文書とフォルダを表示しています。</span>
+						<button
+							disabled={props.pending || loading}
+							onClick={() => {
+								if (reveal) navigate(selected);
+								props.onMore?.();
+							}}
+						>
+							続きを読み込む
+						</button>
+					</footer>
+				)}
 			</section>
 		</div>
 	);

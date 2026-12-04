@@ -5,6 +5,7 @@ export function MarkdownDocumentBar(
 	props: MarkdownWorkspaceProps & {
 		current: MarkdownCurrent;
 		title: string;
+		editing: boolean;
 		composing: boolean;
 		conflict: boolean;
 		dirty: boolean;
@@ -30,12 +31,16 @@ export function MarkdownDocumentBar(
 						: "Doclingに保存済み";
 	return (
 		<div className="ds-markdown-documentbar">
-			<input
-				aria-label="文書名"
-				maxLength={4096}
-				value={props.title}
-				onChange={(e) => props.onTitle(e.target.value)}
-			/>
+			{props.editing ? (
+				<input
+					aria-label="文書名"
+					maxLength={4096}
+					value={props.title}
+					onChange={(e) => props.onTitle(e.target.value)}
+				/>
+			) : (
+				<h2 className="ds-markdown-document-title">{props.title || "無題"}</h2>
+			)}
 			<div className="ds-markdown-save-status">
 				<span aria-live="polite">
 					{props.composing ? "日本語入力中" : label}
@@ -59,7 +64,7 @@ export function MarkdownDocumentBar(
 					</small>
 				)}
 			</div>
-			{props.sessionState === "active" && (
+			{props.editing && props.sessionState === "active" && (
 				<button
 					disabled={disabled || !props.dirty}
 					onClick={() => void props.onCommit(false)}
@@ -67,17 +72,19 @@ export function MarkdownDocumentBar(
 					共同編集に反映
 				</button>
 			)}
-			<SaveIconButton
-				label="Doclingに保存"
-				title="Doclingに保存"
-				loading={state === "saving"}
-				disabled={
-					disabled ||
-					!props.archiveAvailable ||
-					["saving", "unknown", "conflict"].includes(state)
-				}
-				onClick={() => void props.onCommit(true)}
-			/>
+			{props.editing && (
+				<SaveIconButton
+					label="Doclingに保存"
+					title="Doclingに保存"
+					loading={state === "saving"}
+					disabled={
+						disabled ||
+						!props.archiveAvailable ||
+						["saving", "unknown", "conflict"].includes(state)
+					}
+					onClick={() => void props.onCommit(true)}
+				/>
+			)}
 		</div>
 	);
 }

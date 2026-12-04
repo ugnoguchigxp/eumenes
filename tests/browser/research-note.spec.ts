@@ -4,6 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+test.use({
+	viewport: { width: 420, height: 720 },
+	launchOptions: { args: ["--mute-audio"] },
+});
+
 let build: string;
 test.beforeAll(() => {
 	build = mkdtempSync(join(tmpdir(), "eumenes-research-note-ui-"));
@@ -24,7 +29,7 @@ test.beforeAll(() => {
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
 
-test("a long research note renders its tail and sources, and exports them after an edit", async ({
+test("a long research note opens read-only, supports editing, and exports the draft", async ({
 	page,
 	context,
 }) => {
@@ -47,16 +52,45 @@ test("a long research note renders its tail and sources, and exports them after 
 		type: "module",
 	});
 	const body = page.getByLabel("文書本文", { exact: true });
-	await expect(body).toContainText("末尾の留保: 地域ごとの条件は未確認。");
+	const toolbar = page.getByRole("toolbar", { name: "文書の書式" });
+	const edit = page.getByRole("button", { name: "編集", exact: true });
+	const create = page.getByRole("button", { name: "新規文書" });
+	const task = body.getByRole("checkbox", { name: "完了" });
+	await expect(body).toHaveAttribute("contenteditable", "false");
+	await expect(toolbar).toHaveCount(0);
+	await expect(task).toBeDisabled();
+	await expect(edit).toBeInViewport({ ratio: 1 });
+	await expect(create).toBeInViewport({ ratio: 1 });
+	const initialPosition = (await edit.boundingBox())!;
+	const createPosition = (await create.boundingBox())!;
+	expect(initialPosition.x + initialPosition.width).toBeLessThan(
+		createPosition.x,
+	);
+	expect(initialPosition.y).toBeCloseTo(createPosition.y, 0);
+	await body
+		.getByText("末尾の留保: 地域ごとの条件は未確認。")
+		.scrollIntoViewIfNeeded();
+	await expect(edit).toBeInViewport({ ratio: 1 });
+	expect(await edit.boundingBox()).toEqual(initialPosition);
 	await expect(page.getByRole("link", { name: "一次資料" })).toHaveAttribute(
 		"href",
 		"https://example.com/original",
 	);
+	await edit.press("Enter");
+	await expect(body).toHaveAttribute("contenteditable", "true");
+	await expect(toolbar).toBeVisible();
+	await expect(task).toBeEnabled();
 	await body.click();
 	await page.keyboard.press("ControlOrMeta+End");
 	await page.keyboard.press("ArrowRight");
 	await page.keyboard.press("Enter");
 	await page.keyboard.insertText("追記した条件。");
+	await expect(body).toContainText("追記した条件。");
+	const returnToView = page.getByRole("button", { name: "閲覧に戻る" });
+	expect(await returnToView.boundingBox()).toEqual(initialPosition);
+	await returnToView.click();
+	await expect(body).toHaveAttribute("contenteditable", "false");
+	await expect(toolbar).toHaveCount(0);
 	await expect(body).toContainText("追記した条件。");
 	const pending = page.waitForEvent("download");
 	await page.getByRole("button", { name: "Markdownをダウンロード" }).click();

@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import {
 	createPlateEditor,
 	PlateElement,
+	useReadOnly,
 	type PlateEditor,
 	type PlateElementProps,
 } from "platejs/react";
@@ -50,6 +51,7 @@ export const MarkdownResourceLinkContext = createContext<
 
 function Element(props: PlateElementProps) {
 	const openResource = useContext(MarkdownResourceLinkContext);
+	const readOnly = useReadOnly();
 	const { element, children, editor } = props;
 	const type = element.type;
 	const attributes = {
@@ -226,6 +228,7 @@ function Element(props: PlateElementProps) {
 					type="checkbox"
 					contentEditable={false}
 					aria-label="完了"
+					disabled={readOnly}
 					checked={element.checked === true}
 					onChange={() => {
 						const at = editor.api.findPath(element);

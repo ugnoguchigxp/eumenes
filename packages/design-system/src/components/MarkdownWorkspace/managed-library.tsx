@@ -30,6 +30,7 @@ export function ManagedLibrary(
 		reveal?: RevealedDocument;
 		onBrowse?(): void;
 		localInput: boolean;
+		onEditCurrent(): void;
 		onEditLocal(id: string): void;
 		onEditRemote(id: string): void;
 		onDiscardCurrent?(): Promise<boolean>;
@@ -310,7 +311,7 @@ export function ManagedLibrary(
 						onClose={() => setAction(null)}
 						onEditCurrent={() => {
 							setAction(null);
-							if (props.current) props.onEditLocal(props.current.id);
+							props.onEditCurrent();
 						}}
 						onDiscardCurrent={props.onDiscardCurrent}
 					/>

@@ -55,6 +55,8 @@ const props = (value = current()): MarkdownWorkspaceProps => ({
 	onReturn: vi.fn(),
 	onResume: vi.fn(),
 });
+const startEditing = () =>
+	fireEvent.click(screen.getByRole("button", { name: "編集" }));
 const conflict = () => {
 	const c = current();
 	c.saveState = "conflict";
@@ -91,7 +93,60 @@ test("a temporary document renders Markdown through Plate in read-only mode", ()
 	expect(
 		screen.getByLabelText("文書本文").getAttribute("contenteditable"),
 	).toBe("false");
+	expect(screen.queryByRole("button", { name: "編集" })).toBeNull();
 	expect(p.onDraft).not.toHaveBeenCalled();
+});
+test("a document opens in viewing mode and changing documents resets editing", async () => {
+	const p = props();
+	const view = render(<MarkdownWorkspace {...p} />);
+	const body = () => screen.getByLabelText("文書本文");
+	const toolbar = () => screen.queryByRole("toolbar", { name: "文書の書式" });
+	const title = () => screen.queryByRole("textbox", { name: "文書名" });
+
+	expect(screen.getByRole("heading", { name: "題名" })).toBeVisible();
+	expect(body()).toHaveAttribute("contenteditable", "false");
+	expect(toolbar()).toBeNull();
+	expect(title()).toBeNull();
+	expect(screen.queryByRole("button", { name: "Doclingに保存" })).toBeNull();
+
+	startEditing();
+	expect(body()).toHaveAttribute("contenteditable", "true");
+	expect(toolbar()).toBeVisible();
+	expect(title()).toHaveValue("題名");
+	const returnToView = screen.getByRole("button", { name: "閲覧に戻る" });
+	const editable = body();
+	// jsdom does not compute isContentEditable, which Slate uses for composition events.
+	Object.defineProperty(editable, "isContentEditable", {
+		get: () => editable.getAttribute("contenteditable") === "true",
+	});
+	fireEvent.compositionStart(editable);
+	expect(returnToView).toBeDisabled();
+	await act(async () => {
+		fireEvent.compositionEnd(editable);
+	});
+	expect(returnToView).toBeEnabled();
+	fireEvent.change(title()!, { target: { value: "入力中の題名" } });
+	fireEvent.click(returnToView);
+	expect(screen.getByRole("heading", { name: "入力中の題名" })).toBeVisible();
+	expect(body()).toHaveAttribute("contenteditable", "false");
+	expect(toolbar()).toBeNull();
+	expect(p.onDraft).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ title: "入力中の題名" }),
+	);
+	expect(p.onApply).not.toHaveBeenCalled();
+	expect(p.onSave).not.toHaveBeenCalled();
+
+	startEditing();
+	expect(title()).toHaveValue("入力中の題名");
+	view.rerender(
+		<MarkdownWorkspace
+			{...p}
+			current={{ ...current(), id: "another", title: "別の文書" }}
+		/>,
+	);
+	expect(screen.getByRole("heading", { name: "別の文書" })).toBeVisible();
+	expect(body()).toHaveAttribute("contenteditable", "false");
+	expect(toolbar()).toBeNull();
 });
 test("a link in the saved document editor opens by click and Enter", async () => {
 	const markdown = "## 出典\n\n- [参照資料](https://example.com/source)";
@@ -102,6 +157,7 @@ test("a link in the saved document editor opens by click and Enter", async () =>
 		document: importMarkdown(markdown),
 	});
 	render(<MarkdownWorkspace {...p} />);
+	startEditing();
 	const link = screen.getByRole("link", { name: "参照資料" });
 	// jsdom does not compute whether an element inherits contenteditable.
 	Object.defineProperty(link, "isContentEditable", { value: true });
@@ -143,6 +199,7 @@ test("header download exports the current unsaved title and body as Markdown wit
 			}}
 		/>,
 	);
+	startEditing();
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "変更後の題名" },
 	});
@@ -236,6 +293,7 @@ test.each(["preview", "editor"])(
 				onOpenResource={onOpenResource}
 			/>,
 		);
+		if (view === "editor") startEditing();
 		const resource = screen.getByRole("link", { name: "成果物" });
 		expect(resource).not.toHaveAttribute("href");
 		expect(resource).toHaveAttribute("tabindex", "0");
@@ -270,6 +328,7 @@ test("Markdown download is disabled without an open document and the footer is r
 test("untouched Markdown stays exact and title whitespace survives an apply-and-save", async () => {
 	const p = props(),
 		view = render(<MarkdownWorkspace {...p} />);
+	startEditing();
 	fireEvent.click(screen.getByRole("button", { name: "Doclingに保存" }));
 	expect(p.onSave).toHaveBeenCalledWith("local", 1, p.current!.markdown);
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
@@ -299,6 +358,7 @@ test("untouched Markdown stays exact and title whitespace survives an apply-and-
 test("a completed save does not mark later typing saved", () => {
 	const p = props({ ...current(), saveState: "saving" }),
 		view = render(<MarkdownWorkspace {...p} />);
+	startEditing();
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "保存中の追記" },
 	});
@@ -322,6 +382,7 @@ test("choosing the local conflict preserves unapplied typing and only adopts the
 			onResolve: vi.fn(async () => true),
 		},
 		view = render(<MarkdownWorkspace {...p} />);
+	startEditing();
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "手元の変更" },
 	});
@@ -367,6 +428,7 @@ test("typing after a remote reload starts survives its late response", async () 
 		},
 		p = { ...props(conflict()), onReload: vi.fn(() => gate.promise) },
 		view = render(<MarkdownWorkspace {...p} />);
+	startEditing();
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "破棄を選んだ時点" },
 	});
@@ -408,6 +470,7 @@ test("a Markdown-imported heading and bold paragraph keep their stored tree on a
 	const c = { ...current(), document: importMarkdown(raw), markdown: raw },
 		p = props(c);
 	render(<MarkdownWorkspace {...p} />);
+	startEditing();
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "題名だけを変更" },
 	});

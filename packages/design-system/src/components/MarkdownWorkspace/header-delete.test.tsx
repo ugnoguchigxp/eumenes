@@ -216,9 +216,11 @@ test("opening work documents clears the hidden canonical selection", () => {
 test("unapplied editor input requires the existing explicit save or discard flow", async () => {
 	const p = fixture();
 	render(<MarkdownWorkspace {...p} />);
+	fireEvent.click(screen.getByRole("button", { name: "編集" }));
 	fireEvent.change(screen.getByRole("textbox", { name: "文書名" }), {
 		target: { value: "未保存の題名" },
 	});
+	fireEvent.click(screen.getByRole("button", { name: "閲覧に戻る" }));
 	fireEvent.click(deleteButton());
 	expect(screen.getByRole("dialog")).toHaveTextContent(
 		"未保存の編集があります",
@@ -226,7 +228,7 @@ test("unapplied editor input requires the existing explicit save or discard flow
 	expect(
 		screen.queryByRole("button", { name: "削除する" }),
 	).not.toBeInTheDocument();
-	fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+	fireEvent.click(screen.getByRole("button", { name: "編集に戻って保存" }));
 	expect(screen.getByRole("textbox", { name: "文書名" })).toHaveValue(
 		"未保存の題名",
 	);

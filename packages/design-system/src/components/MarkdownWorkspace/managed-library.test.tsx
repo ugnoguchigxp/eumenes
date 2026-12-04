@@ -19,6 +19,7 @@ const doc = "wiki-" + "1".repeat(32),
 function fixture() {
 	const p: MarkdownWorkspaceProps & {
 		localInput: boolean;
+		onEditCurrent: () => void;
 		onEditLocal: (id: string) => void;
 		onEditRemote: (id: string) => void;
 	} = {
@@ -97,6 +98,7 @@ function fixture() {
 		onFiles: vi.fn(),
 		onManage: vi.fn(async () => ({ status: "accepted" as const, message: "" })),
 		onCheck: vi.fn(async () => ({ status: "accepted" as const, message: "" })),
+		onEditCurrent: vi.fn(),
 		onEditLocal: vi.fn(),
 		onEditRemote: vi.fn(),
 	};
@@ -484,7 +486,7 @@ test("dirty input requires save/discard/cancel and unknown operations disable mu
 	await userEvent.click(
 		screen.getByRole("button", { name: "編集に戻って保存" }),
 	);
-	expect(p.onEditLocal).toHaveBeenCalledWith("local");
+	expect(p.onEditCurrent).toHaveBeenCalledOnce();
 	expect(p.onManage).not.toHaveBeenCalled();
 	const table = within(screen.getByRole("table"));
 	fireEvent.drop(
