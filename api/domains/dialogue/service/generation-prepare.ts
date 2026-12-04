@@ -50,6 +50,7 @@ import { screenLinesInTransaction } from "./resource-context";
 import { preparedMemoryInTransaction } from "./memory-refs";
 import { recordPromptSources } from "./generation-prepare-sources";
 import { parkGenerationInTransaction } from "./targets-hold";
+import { bindTextAnswerAuthority } from "./answer-adoption";
 
 const log = getLogger("dialogue");
 
@@ -412,6 +413,13 @@ export function createPrepare(
 		}
 		captureLlmRoute(deps, tx, run.id, claim.deadlineAtMs);
 		const requestId = larm.requestFor?.(tx, run.id, "llm");
+		const storedAnswer = bindTextAnswerAuthority(
+			deps,
+			tx,
+			current,
+			requestId,
+			claim,
+		);
 		const harness = localHarness;
 		// This run's context is fixed by the host: the server must neither trim nor reorder it.
 		if (requestId)
@@ -553,6 +561,7 @@ export function createPrepare(
 				revision: current.revision,
 				conversationId,
 				...(requestId ? { requestId } : {}),
+				...(storedAnswer ? { storedAnswer: true as const } : {}),
 				harness,
 				limits,
 				messages,

@@ -71,6 +71,18 @@ export interface Receipt {
 	value: string | Uint8Array;
 	delivery?: SpeechDelivery;
 }
+
+/** The proof the caller commits with its own result. A host reply has no model attempt. */
+export type AnswerAdoption = {
+	requestId: string;
+	attemptId: string | null;
+	connectionId: string | null;
+};
+
+/** The caller's SQLite decision for this generation of an answer. */
+export type AnswerAuthority = (
+	db: Database,
+) => "queued" | "running" | "ended" | AnswerAdoption | null;
 /** Host-issued background authority; independent of a conversation request. */
 export interface BackgroundControl {
 	taskId: string;
@@ -394,6 +406,18 @@ export interface InferencePort {
 	): string;
 	liveRequest?(id: string): boolean;
 	acceptInTransaction?(db: Database, receipt: Receipt): boolean;
+	bindAnswerAuthorityInTransaction?(
+		db: Database,
+		requestId: string,
+		authority: AnswerAuthority | undefined,
+	): boolean;
+	prepareAnswerAdoptionInTransaction?(
+		db: Database,
+		requestId: string,
+		receipt?: Receipt,
+	): AnswerAdoption | null;
+	/** Reconciles the process's observations with the caller's terminal state on commit. */
+	noteAnswerEndInTransaction?(db: Database, subject: string): void;
 	/**
 	 * Accepts a pending answer request whose answer the host fixed itself, so no model answer was adopted: the
 	 * request is `accepted` with no accepted attempt (that absence is the record; earlier rounds of the run may

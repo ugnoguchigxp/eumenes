@@ -46,6 +46,7 @@ import {
 	retireContinuationsMigration,
 } from "./retired";
 import type { Run } from "../contracts";
+import type { AnswerAdoption } from "../../inference";
 import { specialistEventsMigration, specialistMigration } from "./specialist";
 import {
 	commandInteractionsMigration,
@@ -264,8 +265,12 @@ export function insert(db: Database, run: Run) {
 		run.updatedAt,
 	);
 }
-const UPDATE_RUN =
-	"UPDATE dialogue_runs SET status=?,revision=revision+1,updated_at=?,error=?,answer_message_id=COALESCE(?,answer_message_id) WHERE id=? AND revision=? AND status IN ('queued','running')";
+const RUN_UPDATE =
+	"UPDATE dialogue_runs SET status=?,revision=revision+1,updated_at=?,error=?,answer_message_id=COALESCE(?,answer_message_id)";
+const RUN_FENCE =
+	"WHERE id=? AND revision=? AND status IN ('queued','running')";
+const UPDATE_RUN = `${RUN_UPDATE} ${RUN_FENCE}`;
+const ADOPT_RUN = `${RUN_UPDATE},answer_adoption=? ${RUN_FENCE}`;
 /** A run that goes on (claimed, or queued again for another attempt). */
 export function transition(
 	db: Database,
@@ -289,7 +294,22 @@ export function endTransition(
 	now: string,
 	error: string | null,
 	answerMessageId: string | null,
+	adoption: AnswerAdoption | null = null,
 ): boolean {
+	if (adoption)
+		return (
+			db
+				.query(ADOPT_RUN)
+				.run(
+					status,
+					now,
+					error,
+					answerMessageId,
+					JSON.stringify(adoption),
+					id,
+					revision,
+				).changes === 1
+		);
 	return (
 		db.query(UPDATE_RUN).run(status, now, error, answerMessageId, id, revision)
 			.changes === 1
@@ -544,6 +564,11 @@ CREATE TABLE dialogue_search_offers (
 	activeRunsIndexMigration,
 	dropLegacyPresenceMigration,
 	agencyRefusalsMigration,
+	{
+		id: "dialogue/0050-text-answer-adoption",
+		after: ["dialogue/0001-init"],
+		sql: "ALTER TABLE dialogue_runs ADD COLUMN answer_adoption TEXT;",
+	},
 ];
 
 /** A screen's form submit names its toolchain; only such a run writes the column. */

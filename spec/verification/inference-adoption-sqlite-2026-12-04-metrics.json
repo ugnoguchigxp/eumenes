@@ -1,0 +1,1305 @@
+{
+  "date": "2026-12-04",
+  "baselineCommit": "a704de31daa60dfad536d3ca172dcc557a889de5",
+  "candidateRuntimeSourceDigest": {
+    "algorithm": "SHA-256 over sorted changed runtime paths, each UTF-8 path followed by NUL and the binary SHA-256 of its file",
+    "files": 27,
+    "sha256": "0aa78fd10058ae1b5211535cf264f57cfe8ba83faab9245ef6eb37dcdc118202"
+  },
+  "inputFiles": {
+    "scripts/inference-adoption-benchmark.ts": "ddb7250337f9c4acef07f2861697a358095bf0f794ef7cd173e9de3967ab2536",
+    "api/domains/dialogue/test/text-answer.fixture.ts": "a38516f6e92b37bcc7d3b3778f63f57f7ed7353e5127db6888dace810d026f6a"
+  },
+  "runs": [
+    {
+      "pair": 1,
+      "version": "before",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.007583000000067841,
+          "p95": 0.024415999999973792,
+          "max": 0.22333400000002257
+        },
+        "walBytes": 32037152,
+        "totalMs": 516.019792,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.3861249999999927,
+          "p95": 0.46891600000003564,
+          "max": 0.4755840000000262
+        },
+        "walBytes": 3411392,
+        "totalMs": 35.65808399999992,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.003582999999935055,
+          "p95": 0.1284170000001268,
+          "max": 0.19487499999991087
+        },
+        "walBytes": 1174232,
+        "totalMs": 28.941041999999925,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.00620800000001509,
+          "p95": 0.1310840000001008,
+          "max": 0.1310840000001008
+        },
+        "walBytes": 0,
+        "totalMs": 2.6024579999998423,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 1,
+      "version": "after",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.0037920000000895016,
+          "p95": 0.008666999999945801,
+          "max": 0.06879200000003038
+        },
+        "walBytes": 32065992,
+        "totalMs": 312.46187499999996,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.32129199999997127,
+          "p95": 0.40525000000002365,
+          "max": 1.9175000000000182
+        },
+        "walBytes": 3427872,
+        "totalMs": 34.59845799999994,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.003167000000075859,
+          "p95": 0.1275829999999587,
+          "max": 0.19087500000000546
+        },
+        "walBytes": 1174232,
+        "totalMs": 29.127459000000044,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.007708999999977095,
+          "p95": 0.12179200000014134,
+          "max": 0.12179200000014134
+        },
+        "walBytes": 0,
+        "totalMs": 2.5971250000000055,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "version": "after",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.003958000000011452,
+          "p95": 0.008750000000020464,
+          "max": 0.06324999999998226
+        },
+        "walBytes": 32065992,
+        "totalMs": 316.19991600000003,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.228458000000046,
+          "p95": 0.32216600000003837,
+          "max": 0.3280000000000882
+        },
+        "walBytes": 3427872,
+        "totalMs": 37.393417,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.0034580000001369626,
+          "p95": 0.12770899999986796,
+          "max": 0.18820899999991525
+        },
+        "walBytes": 1174232,
+        "totalMs": 31.393374999999878,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.006542000000081316,
+          "p95": 0.10799999999994725,
+          "max": 0.10799999999994725
+        },
+        "walBytes": 0,
+        "totalMs": 2.5702499999999873,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "version": "before",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.004083000000036918,
+          "p95": 0.011375000000043656,
+          "max": 0.06845900000007532
+        },
+        "walBytes": 32037152,
+        "totalMs": 325.865084,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.2804169999999431,
+          "p95": 0.36645900000007714,
+          "max": 0.37237499999991996
+        },
+        "walBytes": 3411392,
+        "totalMs": 34.46920799999998,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.0038750000001073204,
+          "p95": 0.12691700000004857,
+          "max": 0.17533400000002075
+        },
+        "walBytes": 1174232,
+        "totalMs": 28.75016699999992,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.008166000000073836,
+          "p95": 0.10879099999988284,
+          "max": 0.10879099999988284
+        },
+        "walBytes": 0,
+        "totalMs": 2.5618329999999787,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "version": "before",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.003959000000008928,
+          "p95": 0.009000000000014552,
+          "max": 0.06595900000002075
+        },
+        "walBytes": 32037152,
+        "totalMs": 321.40929200000005,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.321042000000034,
+          "p95": 1.8974170000000186,
+          "max": 1.908584000000019
+        },
+        "walBytes": 3411392,
+        "totalMs": 34.826374999999985,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.0034580000001369626,
+          "p95": 0.13408300000014606,
+          "max": 0.21045900000012807
+        },
+        "walBytes": 1174232,
+        "totalMs": 30.40391599999998,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.006957999999940512,
+          "p95": 0.12237499999991996,
+          "max": 0.12237499999991996
+        },
+        "walBytes": 0,
+        "totalMs": 2.552167000000054,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "version": "after",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.0039999999999054126,
+          "p95": 0.009084000000029846,
+          "max": 0.06316599999996697
+        },
+        "walBytes": 32065992,
+        "totalMs": 315.39325,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.3336659999999938,
+          "p95": 2.012499999999932,
+          "max": 2.0219580000000406
+        },
+        "walBytes": 3427872,
+        "totalMs": 33.38525000000004,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.003666999999950349,
+          "p95": 0.1344169999999849,
+          "max": 0.19916699999998855
+        },
+        "walBytes": 1174232,
+        "totalMs": 29.908083000000033,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.00483299999996234,
+          "p95": 0.12125000000014552,
+          "max": 0.12125000000014552
+        },
+        "walBytes": 0,
+        "totalMs": 2.551915999999892,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "version": "after",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.0036670000000640357,
+          "p95": 0.007749999999987267,
+          "max": 0.0634160000000179
+        },
+        "walBytes": 32065992,
+        "totalMs": 305.14745800000003,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.3857499999999163,
+          "p95": 0.4694170000000213,
+          "max": 0.47641600000008566
+        },
+        "walBytes": 3427872,
+        "totalMs": 34.961374999999975,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.0036250000000563887,
+          "p95": 0.12554099999988466,
+          "max": 0.2060839999999189
+        },
+        "walBytes": 1174232,
+        "totalMs": 30.052208999999948,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.006709000000000742,
+          "p95": 0.10816699999986668,
+          "max": 0.10816699999986668
+        },
+        "walBytes": 0,
+        "totalMs": 2.5679580000000897,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "version": "before",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.0038329999999859865,
+          "p95": 0.009290999999961969,
+          "max": 0.06337500000000773
+        },
+        "walBytes": 32037152,
+        "totalMs": 313.64133300000003,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.22754200000008495,
+          "p95": 0.3182920000000422,
+          "max": 0.3259580000000142
+        },
+        "walBytes": 3411392,
+        "totalMs": 37.827125000000024,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.003499999999803549,
+          "p95": 0.2157079999999496,
+          "max": 0.27512499999988904
+        },
+        "walBytes": 1174232,
+        "totalMs": 32.52399999999989,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.0069580000001678854,
+          "p95": 0.12904200000002675,
+          "max": 0.12904200000002675
+        },
+        "walBytes": 0,
+        "totalMs": 2.7440419999998085,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 5,
+      "version": "before",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.0038329999999859865,
+          "p95": 0.00829199999998309,
+          "max": 0.05883299999999281
+        },
+        "walBytes": 32037152,
+        "totalMs": 306.07966700000003,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.36874999999997726,
+          "p95": 1.9130420000000186,
+          "max": 1.9267089999999598
+        },
+        "walBytes": 3411392,
+        "totalMs": 35.25487499999997,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.003666999999950349,
+          "p95": 0.13087500000006003,
+          "max": 0.19829200000003766
+        },
+        "walBytes": 1174232,
+        "totalMs": 29.686374999999998,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.005750000000034561,
+          "p95": 0.12733299999990777,
+          "max": 0.12733299999990777
+        },
+        "walBytes": 0,
+        "totalMs": 2.5487499999999272,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    },
+    {
+      "pair": 5,
+      "version": "after",
+      "bun": "1.4.4",
+      "text": {
+        "turns": 100,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 320,
+        "changedCommits": 320,
+        "noChangeCommits": 0,
+        "rejected": 0,
+        "maxPending": 2,
+        "waitMs": {
+          "p50": 0.003917000000001281,
+          "p95": 0.008541000000036547,
+          "max": 0.06483399999996209
+        },
+        "walBytes": 32065992,
+        "totalMs": 314.10299999999995,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "pressure": {
+        "turns": 10,
+        "audioChunks": 0,
+        "cancelled": 1,
+        "submitted": 99,
+        "changedCommits": 39,
+        "noChangeCommits": 60,
+        "rejected": 0,
+        "maxPending": 61,
+        "waitMs": {
+          "p50": 0.31658299999992323,
+          "p95": 1.7556670000000167,
+          "max": 1.774000000000001
+        },
+        "walBytes": 3427872,
+        "totalMs": 37.69800000000009,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "voice": {
+        "turns": 3,
+        "audioChunks": 9,
+        "cancelled": 0,
+        "submitted": 54,
+        "changedCommits": 42,
+        "noChangeCommits": 12,
+        "rejected": 0,
+        "maxPending": 3,
+        "waitMs": {
+          "p50": 0.004292000000077678,
+          "p95": 0.13066700000013043,
+          "max": 0.21804099999985738
+        },
+        "walBytes": 1174232,
+        "totalMs": 30.434582999999975,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      },
+      "prewarm": {
+        "turns": 0,
+        "audioChunks": 0,
+        "cancelled": 0,
+        "submitted": 2,
+        "changedCommits": 0,
+        "noChangeCommits": 2,
+        "rejected": 0,
+        "maxPending": 1,
+        "waitMs": {
+          "p50": 0.005333000000064203,
+          "p95": 0.10733300000015333,
+          "max": 0.10733300000015333
+        },
+        "walBytes": 0,
+        "totalMs": 2.5871250000000146,
+        "sqlite": {
+          "version": {
+            "version": "3.54.0"
+          },
+          "pageSize": {
+            "page_size": 4096
+          },
+          "synchronous": {
+            "synchronous": 1
+          },
+          "autocheckpoint": {
+            "wal_autocheckpoint": 1000
+          }
+        }
+      }
+    }
+  ]
+}

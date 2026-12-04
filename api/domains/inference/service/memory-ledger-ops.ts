@@ -129,6 +129,23 @@ export function createDirectExecutionOps(deps: DirectOpsDeps) {
 			}
 			return true;
 		},
+		finishOwnedAnswer(requestId: string, attemptId: string | null) {
+			const request = committed.requests.get(requestId);
+			if (!request || request.completedAt !== null) return;
+			const attempt = attemptId ? committed.attempts.get(attemptId) : null;
+			committed.requests.set(requestId, {
+				...request,
+				completedAt: Date.now(),
+			});
+			if (attempt?.requestId === requestId && attempt.status === "succeeded")
+				applyAttemptToCommitted(committed, { ...attempt, accepted: 1 });
+			evictCommitted(committed, activeIds(), Date.now());
+			try {
+				onCommitted(new Set());
+			} catch {
+				// Post-commit observers never fail a mutation.
+			}
+		},
 		finishAttemptFailed(
 			attemptId: string,
 			reason: string,

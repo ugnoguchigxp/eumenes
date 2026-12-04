@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Connection, SettingsService } from "../../settings";
+import type { AnswerAuthority } from "../contracts";
 import type { RequestRow } from "../repository";
 import type { Running } from "./execute-types";
 import type { InferenceMemoryLedger } from "./memory-ledger";
@@ -26,6 +27,7 @@ export function createRequestValidity({
 	function allowed(db: Database, row: RequestRow, connection?: Connection) {
 		return (
 			ledger.getRequest(db, row.id)?.status === "pending" &&
+			(!row.answerAuthority || row.answerAuthority(db) === "running") &&
 			(!row.subject.startsWith("background:") ||
 				settings.inTransaction(db).revision === row.snapshot.revision) &&
 			row.deadline > Date.now() &&
@@ -38,9 +40,19 @@ export function createRequestValidity({
 
 	function valid(db: Database, id: string) {
 		const row = ledger.getRequest(db, id);
+		return !!row && validAdopted(db, row, row.answerAuthority?.(db));
+	}
+
+	function validAdopted(
+		db: Database,
+		row: RequestRow,
+		state: ReturnType<AnswerAuthority> | undefined,
+	) {
+		const adoption = typeof state === "object" ? state : null;
 		if (
-			!row ||
-			row.status !== "accepted" ||
+			(row.answerAuthority
+				? adoption?.requestId !== row.id
+				: row.status !== "accepted") ||
 			(row.subject.startsWith("background:") &&
 				settings.inTransaction(db).revision !== row.snapshot.revision) ||
 			!row.parents.every((parent) =>
@@ -48,14 +60,13 @@ export function createRequestValidity({
 			)
 		)
 			return false;
-		const selected = resolve(row);
-		const cloud = ledger.hasAcceptedCloudAttempt(db, id);
-		return settings.valid(
-			db,
-			row.snapshot,
-			row.purpose,
-			cloud ? selected?.connection : undefined,
-		);
+		const connection = adoption
+			? row.snapshot.connections.find((c) => c.id === adoption.connectionId)
+			: ledger.hasAcceptedCloudAttempt(db, row.id)
+				? resolve(row)?.connection
+				: undefined;
+		if (adoption?.connectionId && !connection) return false;
+		return settings.valid(db, row.snapshot, row.purpose, connection);
 	}
 
 	// TTS is provisional while its parent answer is still arriving. It cannot
@@ -63,7 +74,10 @@ export function createRequestValidity({
 	function usable(db: Database, id: string): boolean {
 		const row = ledger.getRequest(db, id);
 		if (!row) return false;
-		if (row.status === "accepted") return valid(db, id);
+		const state = row.answerAuthority?.(db);
+		if (state === null || state === "ended") return false;
+		if (typeof state === "object" || row.status === "accepted")
+			return validAdopted(db, row, state);
 		if (
 			row.status !== "pending" ||
 			row.purpose !== "llm" ||

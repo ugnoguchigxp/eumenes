@@ -121,6 +121,35 @@ test("a hand-over to a session toolchain ends the conversation after search, sel
 	expect(h.state.calls[2]!.session?.outputSchema).toBeDefined();
 });
 
+test("the specialist owns the answer from the handover commit", async () => {
+	const h = await harness();
+	const bound = new Set<string>();
+	h.larm.captureInTransaction = (_db, runId) => `req:${runId}`;
+	h.larm.bindAnswerAuthorityInTransaction = (_db, id, authority) => {
+		if (authority) bound.add(id);
+		else bound.delete(id);
+		return true;
+	};
+	h.larm.prepareAnswerAdoptionInTransaction = () => null;
+	h.larm.acceptHostAnswerInTransaction = (_db, id) => !bound.has(id);
+	let boundAtHandover: boolean | undefined;
+	const stop = h.store.onCommit(() => {
+		const handed = h.dialogue
+			.list("main")
+			.find((run) => run.status === "queued" && run.specialistSessionId);
+		if (handed && boundAtHandover === undefined)
+			boundAtHandover = bound.has(`req:${handed.id}`);
+	});
+	try {
+		const run = await startDirty(h);
+		expect(boundAtHandover).toBe(false);
+		expect(run.status).toBe("completed");
+		expect(h.answerText(run.id)).toBe("作りました");
+	} finally {
+		stop();
+	}
+});
+
 test("an utterance handed to the specialist is logged as said by the user, to the specialist, and is not pending for the conversation agent", async () => {
 	const h = await harness();
 	await startDirty(h);

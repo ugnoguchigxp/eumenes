@@ -215,6 +215,9 @@ export function recordAttemptStart(
 	const cloud = a.source === "cloud" ? a.selected : null;
 	const attemptId = crypto.randomUUID();
 	ledger.startAttempt({
+		...(a.row.answerAuthority
+			? { answerAuthority: a.row.answerAuthority }
+			: {}),
 		id: attemptId,
 		requestId: a.row.id,
 		source: a.source,

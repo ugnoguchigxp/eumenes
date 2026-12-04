@@ -207,7 +207,10 @@ export function createGenerationHandler(
 		afterCommit: () => flushDeferred(deps),
 		cancelInTransaction(tx, job) {
 			const run = byId(tx, job.payload.runId);
-			if (run && (run.status === "queued" || run.status === "running")) {
+			if (
+				run?.jobId === job.jobId &&
+				(run.status === "queued" || run.status === "running")
+			) {
 				endRun(deps, tx, run, "cancelled", "cancel_requested");
 				deps.toolchains?.settleSelectionInTransaction(tx, run.id, {
 					outcome: "cancelled",

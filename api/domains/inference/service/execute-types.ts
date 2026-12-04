@@ -54,6 +54,7 @@ export type Running = {
 	finish: () => void;
 };
 export type CollectionAdoption = {
+	requestId: string;
 	identity: NonNullable<SpeechPreparation["collection"]>;
 	delivery: SpeechDelivery;
 	voice?: VoiceAdoption;

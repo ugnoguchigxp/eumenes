@@ -43,6 +43,7 @@ import {
 	sessionRunMs,
 } from "./specialist-intake";
 import { enterSharedInTransaction, sharedInputUris } from "./shared-files";
+import { bindTextAnswerAuthority } from "./answer-adoption";
 type ExistingInput = {
 	requestId: string;
 	conversationId: string;
@@ -256,6 +257,7 @@ export function createIntake(deps: DialogueDeps) {
 			createdAt: now,
 			updatedAt: now,
 		};
+		let textRequest: string | undefined;
 		if (input.voiceSubject && larm.bindInTransaction)
 			larm.bindInTransaction(
 				db,
@@ -264,10 +266,12 @@ export function createIntake(deps: DialogueDeps) {
 				deadlineAtMs,
 				input.transcriptionRequestIds,
 			);
-		else larm.captureInTransaction?.(db, runId, "llm", deadlineAtMs);
+		else
+			textRequest = larm.captureInTransaction?.(db, runId, "llm", deadlineAtMs);
 		// A voice turn's requests were captured with the voice deadline: the toolchain's run time reaches them too.
 		if (runMs) larm.extendDeadlineInTransaction?.(db, runId, deadlineAtMs);
 		insert(db, run);
+		bindTextAnswerAuthority(deps, db, run, textRequest);
 		deps.externalOutput?.reattach(db, runId, input.conversationId, {
 			text: input.text,
 			existing: !!input.existingMessageId,

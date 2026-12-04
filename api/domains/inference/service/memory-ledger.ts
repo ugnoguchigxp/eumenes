@@ -138,9 +138,13 @@ function createStageReads(core: LedgerCore) {
 			if (!attempt || !attempt.refs || attempt.accepted !== 0) continue;
 			const request = getRequest(db, attempt.requestId);
 			if (!request || except.has(request.subject)) continue;
+			const authority = db && request.answerAuthority?.(db);
+			if (authority && typeof authority === "object") continue;
 			if (
 				attempt.status === "running" ||
-				(attempt.status === "succeeded" && request.status === "pending")
+				(attempt.status === "succeeded" &&
+					request.status === "pending" &&
+					authority !== "ended")
 			)
 				matches.push({ request, attempt });
 		}
@@ -158,18 +162,24 @@ function createStageReads(core: LedgerCore) {
 			attemptsForRequest(db, requestId).some(
 				(a) => a.source === "cloud" && a.accepted === 1,
 			),
-		hasAcceptedAttempt: (db: Database, requestId: string) =>
+		hasAcceptedAttempt: (db: Database | null, requestId: string) =>
 			attemptsForRequest(db, requestId).some((a) => a.accepted === 1),
 		latestSucceededAttempt(db: Database, requestId: string) {
+			const authority = getRequest(db, requestId)?.answerAuthority;
 			let best: AttemptRow | null = null;
 			for (const a of attemptsForRequest(db, requestId)) {
-				if (a.status !== "succeeded") continue;
+				if (a.status !== "succeeded" || a.answerAuthority !== authority)
+					continue;
 				if (!best || a.started >= best.started) best = a;
 			}
 			return best;
 		},
-		hasAnyAttempt: (db: Database, requestId: string) =>
-			attemptsForRequest(db, requestId).length > 0,
+		hasAnyAttempt(db: Database, requestId: string) {
+			const authority = getRequest(db, requestId)?.answerAuthority;
+			return attemptsForRequest(db, requestId).some(
+				(a) => a.answerAuthority === authority,
+			);
+		},
 		hasRevokedAttempt(requestId: string) {
 			const ids = committed.attemptsByRequest.get(requestId);
 			if (!ids) return false;
@@ -291,6 +301,7 @@ function createStageWrites(
 			const row = reads.getRequest(db, id);
 			if (
 				row &&
+				!row.answerAuthority &&
 				row.status === "pending" &&
 				(row.subject === subject || row.subject.startsWith(speechPrefix))
 			) {

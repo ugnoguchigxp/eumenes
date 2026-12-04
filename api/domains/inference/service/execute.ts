@@ -275,7 +275,8 @@ async function attempt(
 			durationMs: Math.round(performance.now() - started),
 		});
 		if (env.options.attitudeDataset && r.preparation?.collection && delivery)
-			env.collectionAdoptions.set(row.id, {
+			env.collectionAdoptions.set(attemptId, {
+				requestId: row.id,
 				identity: r.preparation.collection,
 				voice: voiceAdoption(r, source, delivery, language),
 				delivery,

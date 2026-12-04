@@ -1,6 +1,6 @@
 import type { RunSpeechDeps } from "./run-speech";
 import type { RunSpeechEvent, RunSpeechPlayed } from "../contracts";
-import type { Speech } from "./speech-state";
+import type { Speech, SpeechChunk } from "./speech-state";
 import { createSpeechQueue } from "./speech-queue";
 import { recordRunSpeech } from "./run-speech-record";
 import { reconcileSpeechBody, spokenPrefix } from "./spoken-text";
@@ -8,6 +8,19 @@ import { spokenBySpeaker } from "./speech-claims";
 import { toErrorCode } from "../../../infrastructure/error-code";
 import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
+
+function acknowledgeChunk(
+	speech: Speech,
+	chunk: SpeechChunk,
+	audible: boolean,
+) {
+	if (audible) speech.played.push({ index: chunk.index, text: chunk.text });
+	else speech.skipped++;
+	speech.played.sort((a, b) => a.index - b.index);
+	speech.chunks.delete(chunk.index);
+	speech.markPlayed(chunk.index);
+	speech.wake();
+}
 
 export function createRunSpeechSession(
 	deps: RunSpeechDeps,
@@ -29,6 +42,7 @@ export function createRunSpeechSession(
 		recording = false;
 	let generationId = "",
 		prefix = "";
+	let queued = false;
 	let speech: Speech | undefined;
 	let generation = new AbortController();
 	const sequence = { generation: 0, nextIndex: 0 };
@@ -41,7 +55,7 @@ export function createRunSpeechSession(
 	const acknowledged = new Set<number>();
 	const currentRequest = (ref?: string | null) =>
 		!ref || !!(larm.liveRequest?.(ref) ?? larm.validRequest?.(ref));
-	const valid = () => {
+	const valid = (forPlayback = false) => {
 		const run = dialogue.get(runId);
 		if (
 			closed ||
@@ -52,6 +66,7 @@ export function createRunSpeechSession(
 			!spokenBySpeaker(run, dialogue)
 		)
 			return false;
+		if (run.status === "queued") return !forPlayback;
 		const ref = store.read((db) => larm.requestFor?.(db, runId, "llm"));
 		return (
 			currentRequest(ref) &&
@@ -98,16 +113,20 @@ export function createRunSpeechSession(
 		prefix = reconcileSpeechBody(body, prefix, final);
 		speech!.append(spokenPrefix(prefix, final), final);
 	}
-	function start(next: string, signal?: AbortSignal) {
+	function replaceGeneration(next: string) {
 		generation.abort(new Error("generation_replaced"));
 		if (speech) {
 			speech.chunks.clear();
 			past.push(speech);
+			speech = undefined;
 		}
 		generation = new AbortController();
-		const local = generation;
 		generationId = next;
 		prefix = "";
+	}
+	function start(next: string, signal?: AbortSignal) {
+		replaceGeneration(next);
+		const local = generation;
 		sequence.generation++;
 		if (signal) {
 			const abort = () => {
@@ -121,8 +140,10 @@ export function createRunSpeechSession(
 					speech?.chunks.clear();
 				} else close(toErrorCode(signal.reason, "generation_cancelled"));
 			};
-			signal.addEventListener("abort", abort, { once: true });
-			cleanups.push(() => signal.removeEventListener("abort", abort));
+			signal.addEventListener("abort", abort, {
+				once: true,
+				signal: local.signal,
+			});
 			if (signal.aborted) {
 				abort();
 				return;
@@ -144,7 +165,8 @@ export function createRunSpeechSession(
 					chunkOrder: null,
 				},
 			},
-			canSpeak: () => !local.signal.aborted && local === generation && valid(),
+			canSpeak: () =>
+				!local.signal.aborted && local === generation && valid(true),
 			async synthesize(text, index, preparation) {
 				log.debug("voice.chunk_synthesis_started", { runId, count: index });
 				const result = larm.speakWithDelivery
@@ -157,7 +179,7 @@ export function createRunSpeechSession(
 				if (
 					local.signal.aborted ||
 					local !== generation ||
-					!valid() ||
+					!valid(true) ||
 					!currentRequest(chunk.requestId)
 				)
 					throw new Error("permission_revoked");
@@ -216,9 +238,10 @@ export function createRunSpeechSession(
 				close("permission_revoked");
 				return () => {};
 			}
+			queued = dialogue.get(runId)?.status === "queued";
 			register(
 				dialogue.subscribeAnswerStream(runId, (body) => {
-					if (closed) return;
+					if (closed || queued) return;
 					try {
 						if (generationId !== body.generationId)
 							start(body.generationId, body.signal);
@@ -232,6 +255,12 @@ export function createRunSpeechSession(
 				dialogue.subscribeProgress(runId, (value) => {
 					if (closed) return;
 					try {
+						queued = value.status === "queued";
+						if (queued && speech) {
+							// Invalidate buffered audio while the next answer still waits for the queue.
+							replaceGeneration(crypto.randomUUID());
+							emit({ ...identity, type: "generation", generationId });
+						}
 						if (["failed", "cancelled", "interrupted"].includes(value.status)) {
 							close(value.error ?? "generation_cancelled");
 							return;
@@ -261,12 +290,9 @@ export function createRunSpeechSession(
 			return () => close("disconnected");
 		},
 		async played(value: RunSpeechPlayed) {
-			log.info("voice.playback_report_received", {
-				runId,
-				sessionId,
-				chunkIndex: value.index,
-			});
-			if (!valid() || value.generationId !== generationId || !speech)
+			const report = { ...identity, chunkIndex: value.index };
+			log.info("voice.playback_report_received", report);
+			if (!valid(true) || value.generationId !== generationId || !speech)
 				throw new Error("speech_session_stale");
 			if (acknowledged.has(value.index)) return;
 			const current = speech,
@@ -274,28 +300,15 @@ export function createRunSpeechSession(
 			if (!chunk) throw new Error("speech_session_stale");
 			// Serialize receipt handling with source invalidation and other playback acknowledgements.
 			const accepted = await store.write(
-				() => valid() && current === speech && current.chunks.has(value.index),
+				() =>
+					valid(true) && current === speech && current.chunks.has(value.index),
 			);
-			if (
-				accepted &&
-				!closed &&
-				current === speech &&
-				!acknowledged.has(value.index)
-			) {
-				if (value.audible)
-					current.played.push({ index: chunk.index, text: chunk.text });
-				else current.skipped++;
-				current.played.sort((a, b) => a.index - b.index);
-				acknowledged.add(value.index);
-				current.chunks.delete(value.index);
-				current.markPlayed(value.index);
-				current.wake();
-				log.info("voice.playback_report_accepted", {
-					runId,
-					sessionId,
-					chunkIndex: value.index,
-				});
-			}
+			if (current !== speech) throw new Error("speech_session_stale");
+			if (acknowledged.has(value.index)) return;
+			if (!accepted || closed) throw new Error("speech_session_stale");
+			acknowledged.add(value.index);
+			acknowledgeChunk(current, chunk, value.audible);
+			log.info("voice.playback_report_accepted", report);
 			finishIfPlayed();
 		},
 	};

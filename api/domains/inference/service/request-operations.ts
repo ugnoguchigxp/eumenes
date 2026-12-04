@@ -19,6 +19,7 @@ import { captureBackgroundControl } from "./background-control";
 import { executeRequest as runRequest } from "./execute";
 import { validateReceipt as checkReceipt } from "./receipt-authority";
 import { createIndependentControls } from "./independent-control";
+import { createAnswerAdoptionOperations } from "./answer-adoption";
 
 /** Each clause gets its own short deadline; the turn's authority is still enforced through `parents`. */
 const SPEECH_CHUNK_DEADLINE_MS = 60_000;
@@ -89,7 +90,11 @@ export function createRequestOperations(
 		return checkReceipt(db, ledger, receipt, allowed);
 	}
 	function accept(db: Database, receipt: Receipt) {
-		if (!validateReceipt(db, receipt)) return false;
+		if (
+			ledger.getRequest(db, receipt.requestId)?.answerAuthority ||
+			!validateReceipt(db, receipt)
+		)
+			return false;
 		ledger.acceptAttempt(db, receipt.requestId, receipt.attemptId);
 		return true;
 	}
@@ -98,6 +103,7 @@ export function createRequestOperations(
 		ledger.acceptAttempt(null, receipt.requestId, receipt.attemptId);
 		return true;
 	}
+	const answerAdoption = createAnswerAdoptionOperations(env, validateReceipt);
 	async function standaloneReceipt(
 		purpose: Purpose,
 		input: Messages | string | Uint8Array,
@@ -303,6 +309,7 @@ export function createRequestOperations(
 			return id;
 		},
 		acceptInTransaction: accept,
+		...answerAdoption.operations,
 		...createRequestStatus(ledger, allowed),
 		validateReceiptInTransaction: validateReceipt,
 		requestFor(db: Database, subject: string, purpose: Purpose) {
@@ -323,6 +330,7 @@ export function createRequestOperations(
 			standalone("asr", wav, signal) as Promise<string>,
 	};
 	return {
+		flushAnswerEnds: answerAdoption.flushAnswerEnds,
 		capture,
 		captureDirect,
 		executeRequest,

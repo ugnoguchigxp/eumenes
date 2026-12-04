@@ -185,6 +185,12 @@ async function handOver(
 			// A refused start rolls everything of this step back; the model is told why.
 			if (!started.ok) throw new HandoverRefused(started.code);
 			transition(tx, run.id, run.revision, "queued", deps.clock());
+			if (x.input.storedAnswer && x.input.requestId)
+				deps.larm.bindAnswerAuthorityInTransaction?.(
+					tx,
+					x.input.requestId,
+					undefined,
+				);
 			// The resources handed over were used now: they move to the top of the state's list.
 			touchRefs(x, tx, run, chosen);
 			acted(tx, target, {

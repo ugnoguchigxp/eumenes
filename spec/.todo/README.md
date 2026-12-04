@@ -103,7 +103,7 @@
 
 | 計画 | 残ること・制約 |
 | --- | --- |
-| [推論結果の採用と取消を SQLite で確定する設計](inference-adoption-sqlite-design-2026-12-04.md) | 2026-12-04・設計案。会話の採用・取消の確定、既存トランザクションへの組み込み、書き込み負荷の比較と受入条件を記載。 |
+| [推論結果の採用と取消を SQLite で確定する設計](inference-adoption-sqlite-design-2026-12-04.md) | 2026-12-04・通常のテキスト会話は実装済み・固定試験済み・開発環境で反映確認済み。利用者は前後5組で計測した WAL の増加を許容。後続経路の移行は今後の対象。 [実測結果と反映確認](../verification/inference-adoption-sqlite-2026-12-04.md) |
 | [SQLiteの書き込み削減と終了時の保存](sqlite-write-reduction-and-shutdown-plan-2026-11-29.md) | 2026-11-29・P1を検証済み固定コピーから開発環境へ反映。標準検証と内蔵SSDでの模擬ランナー計測を完了。 |
 | [クラウド画像入力](cloud-image-input-implementation-plan-2026-11-07.md) | 一部実施。§11では稼働Webからの画像送信・実モデル回答・再読込が成功。一方、能力を公開しない他の接続方式の有効化と全体gateはチェック未完了。 |
 | [CPU計算統合](compute-cpu-integration-design-2026-10-21.md) | 一部実施。実CPU計算と表示は確認、親会話の最終文が形式エラーで失敗し通し受入は未完。 |

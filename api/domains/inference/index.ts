@@ -22,6 +22,8 @@ export {
 	type ControlContract,
 } from "./contracts";
 export type {
+	AnswerAdoption,
+	AnswerAuthority,
 	CallSession,
 	ChatImage,
 	InferencePort,
