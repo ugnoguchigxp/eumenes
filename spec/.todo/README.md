@@ -18,6 +18,7 @@
 
 | 計画 | 残ること・制約 |
 | --- | --- |
+| [自分から動く会話エージェントに足すこと](proactive-agent-attention-2026-12-04.md) | 第3稿・合意済み・実装中。挙動は変えず、戻りのまとめと host の負荷の作り替えだけを足す。 |
 | [always-on統合](agency-always-on-integration-plan-2026-11-08.md) | 未完。§10のP5実配送、P6全体検証、P7実モデル受入が残る。 |
 | [自律性改善](agency-autonomy-improvement-design-2026-11-05.md) | 一部実施。P0だけ受入済み、P1以降未着手。 |
 | [P0・P1実装依頼](agency-shadow-p0-p1-implementation-request-2026-11-05.md) | 一部実施。P1と実モデル計測が未実施。 |
