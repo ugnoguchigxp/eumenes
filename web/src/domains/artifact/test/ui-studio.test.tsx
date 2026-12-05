@@ -5,7 +5,6 @@ import {
 	type UiStudioResource,
 } from "@eumenes/artifact-ui";
 import {
-	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -77,7 +76,7 @@ function studio(over: Partial<UiStudioResource> = {}): Snapshot {
 		},
 	};
 }
-function mount(snapshot: Snapshot) {
+async function mount(snapshot: Snapshot) {
 	const dispatch = vi.fn(async (_event: ArtifactEvent) => ({
 		status: "accepted" as const,
 		message: "",
@@ -89,6 +88,7 @@ function mount(snapshot: Snapshot) {
 		/>
 	);
 	const result = render(view(snapshot));
+	await screen.findByRole("button", { name: "ソース" });
 	return {
 		dispatch,
 		...result,
@@ -110,7 +110,7 @@ async function click(
 }
 
 test("the draft is the main content, rendered as a composition with a trial form", async () => {
-	const { dispatch } = mount(studio());
+	const { dispatch } = await mount(studio());
 	expect(
 		screen.getByRole("heading", { name: "来場者向けの案", level: 2 }),
 	).toBeTruthy();
@@ -131,7 +131,7 @@ test("the draft is the main content, rendered as a composition with a trial form
 });
 
 test("undo, redo, save send the work reference and revisions as strings", async () => {
-	const { dispatch, update } = mount(
+	const { dispatch, update } = await mount(
 		studio({ work: work({ canRedo: true, savedRef: "c9", savedRevision: 2 }) }),
 	);
 	await click("元に戻す", dispatch, 1);
@@ -151,7 +151,7 @@ test("undo, redo, save send the work reference and revisions as strings", async 
 });
 
 test("while a turn runs, save, undo and redo are disabled; stop, discard and return stay available", async () => {
-	const { dispatch } = mount(
+	const { dispatch } = await mount(
 		studio({ work: work({ busy: true, canRedo: true }) }),
 	);
 	for (const name of ["元に戻す", "やり直す", "保存"])
@@ -169,7 +169,7 @@ test("while a turn runs, save, undo and redo are disabled; stop, discard and ret
 });
 
 test("a suspended work shows its notice and expiry and can be resumed", async () => {
-	const { dispatch } = mount(
+	const { dispatch } = await mount(
 		studio({
 			session: { state: "suspended", expiresAt: "2026-10-18T09:00:00.000Z" },
 		}),
@@ -185,8 +185,8 @@ test("a suspended work shows its notice and expiry and can be resumed", async ()
 	);
 });
 
-test("the device switch is display state: the input and the draft survive it and an update", () => {
-	const { dispatch, update, container } = mount(studio());
+test("the device switch is display state: the input and the draft survive it and an update", async () => {
+	const { dispatch, update, container } = await mount(studio());
 	const comment = screen.getByRole("textbox", {
 		name: "感想",
 	}) as HTMLInputElement;
@@ -206,238 +206,10 @@ test("the device switch is display state: the input and the draft survive it and
 	expect(dispatch).not.toHaveBeenCalled();
 });
 
-test("a workflow shows each movie as a heading with its own screenings", () => {
-	mount(
-		studio({
-			appDevelopment: true,
-			work: null,
-			viewing: {
-				id: "movies",
-				title: "上映一覧",
-				savedRevision: 2,
-				definition: { view: "grouped-list", groups: [] },
-				bindings: {
-					inputs: {},
-					sections: {
-						path: [],
-						rowsKey: "rows",
-						groupBy: "title",
-						itemKeys: ["startTime", "format"],
-						labels: { format: { "2D": "通常" } },
-					},
-				},
-				data: {
-					rows: [
-						{
-							title: "第一の映画",
-							startTime: "09:00",
-							format: "2D",
-						},
-						{
-							title: "第一の映画",
-							startTime: "11:00",
-						},
-						{
-							title: "第一の映画[IMAX]",
-							startTime: "14:30",
-							format: "IMAX",
-						},
-					],
-				},
-			},
-		}),
-	);
-	const first = screen
-		.getByRole("heading", { name: "第一の映画" })
-		.closest("section")!;
-	const second = screen
-		.getByRole("heading", { name: "第一の映画[IMAX]" })
-		.closest("section")!;
-	const screenings = (section: HTMLElement) =>
-		within(section)
-			.getAllByRole("listitem")
-			.map((item) => item.textContent);
-	expect(screenings(first)).toEqual(["09:00通常", "11:00"]);
-	expect(screenings(second)).toEqual(["14:30IMAX"]);
-	expect(screen.queryByRole("table")).toBeNull();
-});
-
-test("a screening list shows shared formats once and moves the next screening at its start time", () => {
-	vi.useFakeTimers();
-	try {
-		vi.setSystemTime(new Date("2026-11-09T14:57:00+09:00"));
-		const title = "ゴジラ [IMAXレーザー]";
-		const viewing = {
-			id: "screenings",
-			title: "上映一覧",
-			savedRevision: 2,
-			definition: { view: "grouped-list", groups: [] },
-			bindings: {
-				inputs: {},
-				sections: {
-					path: [],
-					rowsKey: "rows",
-					groupBy: "title",
-					itemKeys: ["startTime", "format"],
-					labels: { format: { "2D": "通常" } },
-				},
-			},
-			workflow: { publish: { schemaRef: "schema:showtimes.rows@1" } },
-			data: {
-				date: "2026-11-09",
-				rows: [
-					...["14:45", "17:40", "20:35"].map((startTime) => ({
-						title,
-						startTime,
-						format: "IMAXレーザー",
-					})),
-					...["09:00", "15:30"].map((startTime) => ({
-						title: "別の作品",
-						startTime,
-						format: "2D",
-					})),
-				],
-			},
-		};
-		const snapshot = (date: string) =>
-			studio({
-				appDevelopment: true,
-				work: null,
-				viewing: { ...viewing, data: { ...viewing.data, date } },
-			});
-		const { update } = mount(snapshot("2026-11-09"));
-		const section = (title: string) =>
-			screen.getByRole("heading", { name: title }).closest("section")!;
-		const imax = section(title);
-		const normal = section("別の作品");
-		expect(
-			within(imax).queryByText("IMAXレーザー", { exact: true }),
-		).toBeNull();
-		expect(within(normal).getAllByText("通常", { exact: true })).toHaveLength(
-			1,
-		);
-		expect(imax.querySelector("[data-next] strong")?.textContent).toBe("17:40");
-		expect(normal.querySelector("[data-next] strong")?.textContent).toBe(
-			"15:30",
-		);
-		act(() => vi.advanceTimersByTime(163 * 60_000));
-		expect(imax.querySelector("[data-next] strong")?.textContent).toBe("20:35");
-		expect(normal.querySelector("[data-next]")).toBeNull();
-		update(snapshot("2026-11-10"));
-		expect(screen.queryByText("次回")).toBeNull();
-	} finally {
-		cleanup();
-		vi.useRealTimers();
-	}
-});
-
-test("the movie list refresh submits the date from outside the date form", async () => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	try {
-		vi.setSystemTime(new Date(2026, 10, 9, 0, 5));
-		let output: unknown = { view: "grouped-list", groups: [] };
-		for (let depth = 0; depth < 4; depth++)
-			output = { view: "layout", children: [output] };
-		const viewing = {
-			id: "screenings",
-			title: "上映一覧",
-			savedRevision: 2,
-			definition: {
-				view: "layout",
-				children: [
-					{
-						view: "form",
-						fields: [
-							{
-								id: "date",
-								label: "上映日",
-								type: "date",
-								required: true,
-								defaultDate: "today",
-							},
-						],
-					},
-					output,
-				],
-			},
-			bindings: {
-				inputs: { date: "date" },
-				sections: {
-					path: [1, 0, 0, 0, 0],
-					rowsKey: "rows",
-					groupBy: "title",
-					itemKeys: ["startTime"],
-				},
-			},
-			workflow: {
-				trigger: "manual",
-				publish: { schemaRef: "schema:showtimes.rows@1" },
-			},
-		};
-		const snapshot = (
-			data?: unknown,
-			status?: NonNullable<UiStudioResource["viewing"]>["status"],
-		) =>
-			studio({
-				appDevelopment: true,
-				work: null,
-				viewing: { ...viewing, data, status },
-			});
-		const { dispatch, update } = mount(snapshot());
-		const date = () => screen.getByLabelText(/上映日/) as HTMLInputElement;
-		const list = () => screen.getByRole("region", { name: "上映作品" });
-		const refreshLabel = "作品リストを更新";
-		const refresh = () =>
-			within(list()).getByRole("button", {
-				name: refreshLabel,
-			}) as HTMLButtonElement;
-		expect(date().type).toBe("date");
-		expect(date().value).toBe("2026-11-09");
-		expect(list().contains(date())).toBe(false);
-		expect(refresh().closest("form")).toBeNull();
-		expect(refresh().form).toBe(date().form);
-		expect(
-			within(date().form!).queryByRole("button", { name: "更新" }),
-		).toBeNull();
-		fireEvent.change(date(), { target: { value: "2026-11-10" } });
-		expect(dispatch).not.toHaveBeenCalled();
-		await click(refreshLabel, dispatch, 1);
-		expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
-			action: "ui-workflow-run",
-			values: { values: '{"date":"2026-11-10"}' },
-		});
-		const data = { rows: [{ title: "作品", startTime: "12:00" }] };
-		update(snapshot(data, { state: "completed" }));
-		expect(
-			screen.queryByRole("region", { name: "アプリの実行状況" }),
-		).toBeNull();
-		expect(date().value).toBe("2026-11-10");
-		expect(within(list()).getByRole("heading", { name: "作品" })).toBeTruthy();
-		await click(refreshLabel, dispatch, 2);
-		expect(dispatch.mock.calls[1]?.[0]).toMatchObject({
-			action: "ui-workflow-run",
-			values: { values: '{"date":"2026-11-10"}' },
-		});
-		update(snapshot(data, { state: "running", runId: "running-1" }));
-		expect(screen.getByText("実行中")).toBeTruthy();
-		expect(button("実行を取り消す")).toBeTruthy();
-		update(snapshot(data, { state: "failed" }));
-		expect(screen.getByText("失敗")).toBeTruthy();
-		update(snapshot({ ...data, coverage: "partial" }, { state: "completed" }));
-		expect(screen.getByText("確認できた範囲のみ表示しています。")).toBeTruthy();
-		expect(screen.queryByText("完了", { exact: true })).toBeNull();
-		vi.setSystemTime(new Date(2026, 10, 10, 0, 5));
-		fireEvent.change(date(), { target: { value: "2026-11-11" } });
-		fireEvent.click(button("入力をリセット"));
-		expect(date().value).toBe("2026-11-10");
-	} finally {
-		cleanup();
-		vi.useRealTimers();
-	}
-});
-
 test("history selects a saved work; a viewed saved work uses the answer form and disables edit controls", async () => {
-	const { dispatch, update } = mount(studio({ work: work({ dirty: false }) }));
+	const { dispatch, update } = await mount(
+		studio({ work: work({ dirty: false }) }),
+	);
 	fireEvent.click(button("作品履歴"));
 	const list = screen.getByRole("group", { name: "保存した作品" });
 	fireEvent.click(within(list).getByRole("button", { name: "保存済みの案内" }));
@@ -484,7 +256,7 @@ test("history selects a saved work; a viewed saved work uses the answer form and
 });
 
 test("choosing another saved work over unsaved work asks first: discard and switch, or keep editing", async () => {
-	const { dispatch } = mount(studio());
+	const { dispatch } = await mount(studio());
 	const pick = () => {
 		fireEvent.click(button("作品履歴"));
 		fireEvent.click(
@@ -515,7 +287,7 @@ test("choosing another saved work over unsaved work asks first: discard and swit
 });
 
 test("deleting a viewed saved work asks first and sends its id and saved revision", async () => {
-	const { dispatch } = mount(
+	const { dispatch } = await mount(
 		studio({
 			work: null,
 			session: null,
@@ -546,7 +318,7 @@ test("deleting a viewed saved work asks first and sends its id and saved revisio
 });
 
 test("refresh is directly available; closing is the tab's job", async () => {
-	const { dispatch } = mount(studio());
+	const { dispatch } = await mount(studio());
 	expect(screen.queryByRole("button", { name: "その他" })).toBeNull();
 	expect(
 		screen.queryByRole("button", { name: "OpenUI設定JSONを確認" }),
@@ -558,14 +330,14 @@ test("refresh is directly available; closing is the tab's job", async () => {
 	);
 });
 
-test("with nothing to show the studio explains how to start", () => {
-	mount(studio({ work: null, session: null }));
+test("with nothing to show the studio explains how to start", async () => {
+	await mount(studio({ work: null, session: null }));
 	expect(screen.getByText("ここに作品を表示します")).toBeTruthy();
 	expect((button("破棄") as HTMLButtonElement).disabled).toBe(true);
 });
 
-test("without a definition the source view says so, and a running first turn says it is coming", () => {
-	const { update } = mount(studio({ work: null, session: null }));
+test("without a definition the source view says so, and a running first turn says it is coming", async () => {
+	const { update } = await mount(studio({ work: null, session: null }));
 	fireEvent.click(button("ソース"));
 	expect(screen.getByText("まだ定義がありません")).toBeTruthy();
 	update(
@@ -579,7 +351,7 @@ test("without a definition the source view says so, and a running first turn say
 });
 
 test("the source view shows exactly the shown definition, read-only, and survives updates", async () => {
-	const { dispatch, update, container } = mount(studio());
+	const { dispatch, update, container } = await mount(studio());
 	fireEvent.change(screen.getByRole("textbox", { name: "感想" }), {
 		target: { value: "試し入力" },
 	});
@@ -618,8 +390,8 @@ test("the source view shows exactly the shown definition, read-only, and survive
 	expect(dispatch).not.toHaveBeenCalled();
 });
 
-test("the source of a viewed saved work is the saved definition", () => {
-	const { container } = mount({
+test("the source of a viewed saved work is the saved definition", async () => {
+	const { container } = await mount({
 		...studio({
 			viewing: {
 				id: "c1",
@@ -638,8 +410,8 @@ test("the source of a viewed saved work is the saved definition", () => {
 	).toContain("保存版");
 });
 
-test("the source of a saved work is the stored definition with inline fields when the host gives it", () => {
-	const { container } = mount({
+test("the source of a saved work is the stored definition with inline fields when the host gives it", async () => {
+	const { container } = await mount({
 		...studio({
 			viewing: {
 				id: "c1",
@@ -655,66 +427,4 @@ test("the source of a saved work is the stored definition with inline fields whe
 	expect(
 		(container.querySelector(".aui-ui-source-code") as HTMLElement).textContent,
 	).toBe(JSON.stringify(survey, null, 2));
-});
-
-test("the saved app toolbar returns to editing and its history lists only saved works", async () => {
-	const saved = {
-		id: "c1",
-		title: "保存済みの案内",
-		definition: { view: "text-block", title: "保存版" },
-		savedRevision: 8,
-	};
-	const { dispatch, update } = mount(
-		studio({ appDevelopment: true, work: null, session: null, viewing: saved }),
-	);
-	const toolbar = within(screen.getByRole("toolbar", { name: "UI制作の操作" }));
-	fireEvent.click(toolbar.getByRole("button", { name: "新規作成" }));
-	await vi.waitFor(() =>
-		expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
-			action: "ui-select",
-			values: { id: "" },
-		}),
-	);
-	update(
-		studio({
-			appDevelopment: true,
-			viewing: saved,
-			work: work({ dirty: false }),
-		}),
-	);
-	expect(toolbar.getByRole("button", { name: "編集に戻る" })).toBeTruthy();
-	update(studio({ appDevelopment: true, viewing: saved }));
-	expect(screen.queryByRole("button", { name: "新規作成" })).toBeNull();
-	expect(screen.queryByText(/編集中の案は残っています/)).toBeNull();
-	expect(
-		screen.queryByText(/保存ボタンを押すまで作品には保存されません/),
-	).toBeNull();
-	fireEvent.click(toolbar.getByRole("button", { name: "作品履歴" }));
-	const history = screen.getByRole("dialog", { name: "作品履歴" });
-	expect(
-		within(history)
-			.getAllByRole("button")
-			.map((item) => item.textContent),
-	).toEqual(["保存済みの案内"]);
-	fireEvent.keyDown(history, { key: "Escape" });
-	await vi.waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: "作品履歴" })).toBeNull(),
-	);
-	fireEvent.click(toolbar.getByRole("button", { name: "編集中の案に戻る" }));
-	await vi.waitFor(() =>
-		expect(dispatch.mock.calls[1]?.[0]).toMatchObject({
-			action: "ui-select",
-			values: { id: "" },
-		}),
-	);
-	update(studio({ appDevelopment: true }));
-	expect(
-		screen.getByText(/保存ボタンを押すまで作品には保存されません/),
-	).toBeTruthy();
-	update(studio({ work: null, session: null }));
-	expect(
-		screen.getByText(
-			"会話で作りたいUIを伝えてください。保存した作品は作品履歴から選べます。",
-		),
-	).toBeTruthy();
 });

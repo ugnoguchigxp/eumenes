@@ -36,7 +36,6 @@ const backends = new Set([
 	"image",
 	"video",
 	"ui-compositions",
-	"app-development",
 	"canvas",
 	"markdown",
 	"excalidraw",
@@ -261,6 +260,7 @@ test("reopening and seeding preserves disabled toolchains and explicitly publish
 
 test("upgrading retires the generic Collaboration entry and preserves its saved work", async () => {
 	const retirement = new Set([
+		"app-development/0006-retire",
 		"capabilities/0013-retire-collaboration-task",
 		"capabilities/0014-retire-agency-todos",
 		"dialogue/0043-retire-collaboration-task",

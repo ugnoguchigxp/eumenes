@@ -34,12 +34,6 @@ export type HarnessOptions = {
 	/** Task pipelines run on the parent execution, without the suspended task bundle. */
 	pipelines?: boolean;
 	schedules?: boolean;
-	workflowRuntime?: (
-		agents: import("../../domains/agent-runtime").AgentRuntime,
-	) => Pick<
-		import("./task-execution-port").TaskExecutionHost,
-		"workflowAuthority" | "workflowSteps"
-	>;
 	/** A pipeline composer response, scripted independently from the child operations. */
 	compose?: (
 		messages: import("../../domains/inference/contracts").Messages,
@@ -98,17 +92,6 @@ export type HarnessOptions = {
 	musicGateway?: () => LarmPlayground;
 	imageGateway?: () => LarmPlayground;
 	observeGeneratedImages?: boolean;
-	appDevelopment?: {
-		git: ReturnType<
-			typeof import("../../domains/git-observation").createGitObservation
-		>;
-		destination?: () => { namespace: string; path: string } | null;
-		control?: (
-			messages: import("../../domains/inference/contracts").Messages,
-			signal: AbortSignal,
-			options: Parameters<LarmPort["answer"]>[2],
-		) => string | Promise<string>;
-	};
 	uiCompositions?: boolean;
 	scratch?: import("../../domains/scratch").ScratchStore;
 	markdown?: import("../../domains/markdown").ArchivePort;

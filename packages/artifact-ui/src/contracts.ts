@@ -301,8 +301,6 @@ export type FormResource = {
 	disabled?: boolean;
 	submitLabel?: string;
 	/** Host-owned DOM association for submitting from outside the form. */
-	externalSubmitId?: string;
-	submitForm?: string;
 	fields: Field[];
 	defaults: Record<string, string | boolean>;
 	submitted?: Record<string, string | boolean>;

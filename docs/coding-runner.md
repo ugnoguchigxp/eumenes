@@ -17,6 +17,19 @@ protocolは `eumenes-codex-sdk/1`。操作は `list` `start` `inspect` `events` 
 
 状態は `accepted` `starting` `running` `settling` `stopping` の後に `succeeded` `blocked` `failed` `cancelled` `unknown` のいずれかで終わる。`sdkTerminal` が終端を判定する。receiptの `managedExecutionStopped` は所有するSDK transportの停止の証拠で、任意の子孫processの停止の証拠ではない。`workspaceReleaseConfirmed` はworkspaceを引き渡せる別の証拠で、CLIの終了やpsの観測だけでは立たない。process treeの観測は封じ込めの証明にしない（receiptの `containment` は `unproven`）。
 
+## Claude Code runner の寿命と復旧
+
+Claude Code の常駐プロセス（`src/claude-cli.ts serve`、データは `data/claude-code-runner/`）も backend から切り離して起動し、backend の停止では止めません。
+
+| 状況 | 動作 |
+| --- | --- |
+| backend が接続を確かめる（5秒ごと・依頼時） | health の `code`（起動時のこの package の `src/*.ts` の digest）を、いまのファイルの digest と比べる。違えば `retire_stale` で退役させ、プロセスの終了を待って新しいコードで起動し直す。実行中の作業があれば退役させず、そのまま使う |
+| Claude CLI の実行ファイル | 実行ごとに `claude` の実体を解決し直す（CLI の自動更新で古い版は消えるため）。見つからなければ `claude_cli_missing` |
+| CLI を一度も起動できずに終わった実行 | 停止確認済みの失敗（`failed`・`managedExecutionStopped: true`）。runner を隔離しない |
+| 停止を確認できない実行（`unknown`） | runner は新しい依頼を受けない（`ready: false`）。起動時に、ホストの再起動・記録した CLI の pid とプロセスグループの消滅・旧形式で結果があり出来事が0件（CLI が起動しなかった）のいずれかを確かめた receipt は解決し（`recovery`）、隔離しない |
+
+11/25 の runner は `retire_stale` を知らないため、自動では入れ替わりません。手で止める必要があります（2026-12-05）。
+
 ## 使う側
 
 `api/domains/coding/index.ts` はこのpackageの公開口（`contracts`・`client`）の再exportだけを持つ。`api/application/work/kanban-sdk-host.ts` と `codex-task-runner.ts` がここから常駐プロセスへ接続する。タスクやボードの方針は `codex-tasks` domain とapplicationが持ち、このpackageは実行の仕組みだけを持つ。

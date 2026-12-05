@@ -58,13 +58,23 @@ streamでは、function名や制御区切りになり得る末尾だけを保留
 | `ocr` | `ocr.manage` | `package:ocr.manage@1` | 操作担当→OCR | — | — | — | — | 操作結果 |
 | `kanban` / `codex_tasks` | `kanban.manage` / `codex-tasks.manage` | `package:kanban.manage@2` / `package:codex-tasks.manage@1` | 操作担当→タスクボード | — | — | — | — | 操作結果 |
 | `claude_code` | `claude-code.request` | `package:claude-code.request@2` | 操作担当→作業依頼表 | — | — | — | — | 受付 |
-| `develop_app` | `app.develop` | `package:app-development.studio@10` | 専門担当へ切替（session）。会話の条件と本人の参照を引き継ぎ、Webアプリの画面・保存・実行手順を作成・修正する | — | — | — | 1ターン最大4 | 下書き・プレビュー・確認保存・保存再試行 |
+| `works_edit` | `prototype.edit` | `package:prototype.edit@1` | Works に登録済みの作品を名前または表示中参照で編集する | — | — | — | 受付・検査 | 作品プレビューへのリンク |
 | `weather_forecast` | `weather.forecast` | `package:weather.forecast@1` | 即時回答型（instant）。依頼ツールの`inputs`（区域・日）から天気予報を取得し、決まった形の文をツールの結果で返す。予告・依頼項目なし | — | — | — | 会話の生成の中の1回 | ツールの結果（ホストが作成した文） |
 | `stock_quote` | `stock.quote` | `package:stock.quote@1` | 即時回答型（instant）。依頼ツールの`inputs`（`query`＝言われた会社名・ティッカー）から、EDINETの上場会社一覧（日次更新・失敗中は前の一覧）とYahoo検索で一社を特定し（日本株優先、同名は完全一致→前方一致→部分一致）、Yahooのチャートで取得した現在値・前日比・JST時刻を決まった形の文にしてツールの結果で返す。履歴・指標・財務・ニュース・複数銘柄比較は対象外 | — | — | — | 会話の生成の中の1回 | ツールの結果（ホストが作成した文） |
 
 候補の提示: 依頼かどうかの判断と担当の選択は会話エージェントが行い、新しい依頼の担当は `find_toolchain` で探します（次の段落）。仕事の実行（委任された仕事が担当を探す `find`）と `find_toolchain` の検索は、ツールチェーンの`title: summary`・`useWhen`の各行・`examples`の各文をLARMのembedding（担当の文はpassage、依頼はquery）で埋め込み、担当ごとに一番近い1文の内積で並べ、種類ごとの枠（専用の担当の上位3件と、1位との差が0.05以内のパイプライン・汎用の担当を各2件まで。[担当の検索と選び方の設計](../spec/.todo/toolchain-search-choice-design-2026-10-30.md) §3）で候補にします。
 
-会話主導の担当選択（2026-11-21の合意、[設計](../spec/.archived/conversation-first-toolchain-2026-11-21.md)）: 通常の会話から独立した自動の Router（会話前の判定）は動かしません。会話エージェントが最近の会話と `State` から、雑談か実行依頼かを判断します。依頼なら、作業・対象・範囲・指定担当を読み取り、単独で通じる依頼文を `find_toolchain` に渡します。検索は上の埋め込み検索（未一致時は FTS5 の trigram 検索）で、返った候補だけから `delegate` で選びます。担当の質問への回答・既存の仕事への参照は、`assignments` に出た担当から会話モデルが選びます。利用者の発言は4,000文字まで受け付けます。独立パッケージ `eumenes_router` は退役済みです。
+会話主導の担当選択（2026-11-21の合意、[設計](../spec/.archived/conversation-first-toolchain-2026-11-21.md)）: 通常の会話から独立した自動の Router（会話前の判定）は動かしません。会話エージェントが最近の会話と `State` から、雑談か実行依頼かを判断します。依頼なら、作業・対象・範囲・指定担当を読み取り、単独で通じる依頼文を `find_toolchain` に渡します。検索は上の埋め込み検索（未一致時は FTS5 の trigram 検索）で、返った候補だけから `delegate` で選びます。加えて、今回を含む直近6件の利用者の発言に担当の別名（`aliases`。全角・半角、大文字・小文字、空白を区別しない）がそのまま含まれていれば、その担当を候補の先頭に加えます（最大2件、新しい発言での名指しが先）。検索文から名前が落ちても、名指しされた担当が候補から漏れないためです（2026-12-05、Claude Codeへの依頼がWebアプリ開発へ渡った件）。類似度の順位や検索文は変えません。
+
+既定の開発担当（2026-12-05の利用者の決定）: 設定 `development.defaultAgent`（既定は `claude-code.request`＝Claude Code。設定アーティファクト「会話」の「開発の既定の担当」で Claude Code・Codex・開発監督・指定しないから選ぶ）の担当を、すべての `find_toolchain` の候補の末尾に、類似度に関係なく加えます（`role: "既定の開発担当"` の印付き）。会話エージェントは、担当の名指しがないコードの実装・修正をこの候補へ頼みます。
+
+| 状況 | 検索結果 | 会話エージェント |
+| --- | --- | --- |
+| 既定の開発担当が利用可能 | 候補に `role: "既定の開発担当"` で入る | 名指しがなければこれに `delegate` |
+| 既定の開発担当が利用不可 | 候補に入らず、`unavailable: [{"id":"claude-code.request","title":"Claude Code","role":"既定の開発担当"}]` | 使えないと伝え、別の担当へは利用者が選ぶまで頼まない |
+| 名指しの担当が利用不可 | `unavailable` に入る（ログ `dialogue.candidates_selected` の `unavailable`） | 同上 |
+
+担当の質問への回答・既存の仕事への参照は、`assignments` に出た担当から会話モデルが選びます。利用者の発言は4,000文字まで受け付けます。独立パッケージ `eumenes_router` は退役済みです。
 
 ホストが提示する実在の担当（`assignments`）・質問・切替待ちだけを、会話エージェントは参照できます。選択した担当は `find_toolchain` の候補提示と既存の権限・Queueを通して、利用者の依頼として確認なしで実行します。複数作業の決定は登録済みPipelineへ元依頼全体を渡し、利用できない場合に先頭の仕事だけを代わりに実行しません。
 

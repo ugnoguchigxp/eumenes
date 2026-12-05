@@ -160,6 +160,25 @@ export function conversationOffers(
 	});
 }
 
+/**
+ * The development assignee the settings name, with whether it can take work now: read each turn, so an earlier search
+ * that found it unavailable is not taken as its state (2026-12-05: after the runner came back the agent kept saying
+ * Claude Code could not be found, from a search made before).
+ */
+function developmentLine(deps: DialogueDeps, tx: Database) {
+	const id = deps.larm.snapshotInTransaction?.(tx).development?.defaultAgent;
+	if (!id || !deps.toolchains) return null;
+	const entry = deps.toolchains
+		.catalogInTransaction(tx)
+		.find((item) => item.id === id);
+	if (!entry) return null;
+	const available = readyCatalog(deps, tx).some((item) => item.id === id);
+	const title = available
+		? deps.toolchains.cardInTransaction(tx, entry.revisionId)?.title
+		: undefined;
+	return `既定の開発担当（いまの状態）: ${JSON.stringify({ id, ...(title ? { title } : {}), available })}`;
+}
+
 /** The callable list as `## State` shows it, and the messages it stands on; prepared from the same snapshot. */
 export function offerContext(
 	deps: DialogueDeps,
@@ -168,6 +187,8 @@ export function offerContext(
 	stateLines: string[],
 ) {
 	const offers = conversationOffers(deps, tx, conversationId);
+	const development = developmentLine(deps, tx);
+	if (development) stateLines.push(development);
 	if (offers.length) {
 		stateLines.push("検索済みの担当候補:");
 		const seen = new Set<string>();

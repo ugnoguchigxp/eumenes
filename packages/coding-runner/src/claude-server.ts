@@ -8,7 +8,7 @@ export async function serveClaudeRunner(
 	root: string,
 	workspace: string,
 	prepare: ConstructorParameters<typeof ClaudeService>[2],
-	idle?: { ms: number; exit(): void },
+	idle?: { ms?: number; exit(): void },
 ) {
 	const service = new ClaudeService(
 		root,

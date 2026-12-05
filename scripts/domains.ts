@@ -195,29 +195,6 @@ export const domains = {
 			test: [],
 		},
 	},
-	"app-development": {
-		tier: 3,
-		backend: "api/domains/app-development",
-		integrationTests: [
-			"api/application/app-development/app-development.test.ts",
-			"api/application/app-development/app-review.test.ts",
-			"api/application/app-development/storage-recovery.test.ts",
-			"api/application/app-development/app-storage.test.ts",
-			"api/application/app-development/app-lifecycle.test.ts",
-			"api/application/app-development/app-save-recovery.test.ts",
-			"api/application/app-development/app-generation-contract.test.ts",
-		],
-		web: null,
-		components: null,
-		depends: { api: [], web: [], test: [] },
-	},
-	"git-observation": {
-		tier: 0,
-		backend: "api/domains/git-observation",
-		web: null,
-		components: null,
-		depends: { api: [], web: [], test: [] },
-	},
 	"ui-compositions": {
 		tier: 3,
 		backend: "api/domains/ui-compositions",
@@ -314,13 +291,8 @@ export const domains = {
 		integrationTests: [
 			"api/application/pipelines/pipeline-execution.test.ts",
 			"api/application/pipelines/vendor.test.ts",
-			"api/application/pipelines/workflow-authoring.test.ts",
 		],
-		depends: {
-			api: [],
-			web: [],
-			test: ["queue"],
-		},
+		depends: { api: [], web: [], test: [] },
 	},
 	"tool-runtime": {
 		tier: 1,
@@ -711,6 +683,7 @@ export const domains = {
 		web: null,
 		components: null,
 		integrationTests: [
+			"api/application/app-development-retirement.test.ts",
 			"api/application/app.test.ts",
 			"api/application/dev.test.ts",
 			"api/application/error-status.test.ts",
@@ -786,7 +759,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/agent-attempt-purge.test.ts",
 		"api/application/task-purge.test.ts",
 	],
-	"app-development": ["api/application/app-development"],
 	artifact: ["api/application/canvas"],
 	browser: ["api/application/browser"],
 	capabilities: ["api/application/toolchain"],
@@ -865,6 +837,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	world: ["api/application/world"],
 	application: [
 		"api/application/media",
+		"api/application/app-development-retirement.test.ts",
 		"api/application/app.ts",
 		"api/application/app.test.ts",
 		"api/application/app-modules.ts",
@@ -891,6 +864,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/migrations.ts",
 		"api/application/migrations.test.ts",
 		"api/application/monitoring.test.ts",
+		"api/application/retired-app-development-migrations.ts",
 		"api/application/retired-migrations.ts",
 		"api/application/screen-presence.test.ts",
 		"api/application/server.ts",

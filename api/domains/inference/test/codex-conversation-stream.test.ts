@@ -211,3 +211,57 @@ test("a Codex call whose arguments are not a JSON object reaches the host's tool
 		await codex.cleanup();
 	}
 });
+
+test("a Codex tool call being written reports progress, and one cut off is logged by kind and length, never its text", async () => {
+	const lines: string[] = [];
+	configureLogging({
+		level: "info",
+		destination: { write: (line) => void lines.push(line) },
+	});
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		const partial =
+			'{"reply":null,"tool":{"name":"delegate","arguments":"{\\"task\\":\\"秘密の依頼';
+		await codex.behave({ hang: true, partial });
+		const abort = new AbortController();
+		let progress = 0;
+		const deltas: string[] = [];
+		const run = agents.run(
+			codexCall([user("進めてください")], {
+				attemptId: "attempt-cut",
+				signal: abort.signal,
+				tools: [
+					{
+						type: "function",
+						function: {
+							name: "delegate",
+							description: "Delegate",
+							parameters: { type: "object", properties: {} },
+						},
+					},
+				],
+				onDelta: (text) => void deltas.push(text),
+				onProgress: () => {
+					progress++;
+					abort.abort(new Error("cancelled"));
+				},
+			}),
+		);
+		await expect(run).rejects.toThrow();
+		expect(progress).toBe(1);
+		expect(deltas).toEqual([]);
+		const cut = lines
+			.map((line) => JSON.parse(line))
+			.filter((entry) => entry.event === "inference.codex_output_unfinished");
+		expect(cut).toHaveLength(1);
+		expect(cut[0]).toMatchObject({
+			attemptId: "attempt-cut",
+			kind: "tool:delegate",
+			count: partial.length,
+		});
+		expect(lines.join("\n")).not.toContain("秘密の依頼");
+	} finally {
+		await codex.cleanup();
+	}
+});

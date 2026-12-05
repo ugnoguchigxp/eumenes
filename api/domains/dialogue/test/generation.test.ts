@@ -67,6 +67,66 @@ test("a model call that fails fails the run; its utterance joins the log unanswe
 	expect(h.state.searchSlots).toHaveLength(0);
 });
 
+test("a search is given the user's latest words, newest first, so an assignee named turns before is found", async () => {
+	h = await setup();
+	h.state.steps.push({ text: "どう進めますか。" });
+	await h.say("クロードコードに頼んで");
+	h.state.steps.push({ text: "わかりました。" });
+	await h.say("任せます");
+	h.state.steps.push(
+		{ calls: [{ name: "find_toolchain", args: { query: "オセロ実装" } }] },
+		{ text: "探しました。" },
+	);
+	await h.say("進めてください");
+	expect(h.state.mentions.at(-1)).toEqual([
+		"進めてください",
+		"任せます",
+		"クロードコードに頼んで",
+	]);
+});
+
+test("every search carries the saved development assignee, marked as such, and says when a named one is unavailable", async () => {
+	h = await setup({
+		developmentAgent: "fake.image",
+		unavailable: [{ id: "claude-code.request", title: "Claude Code" }],
+	});
+	h.state.steps.push(
+		{ calls: [{ name: "find_toolchain", args: { query: "オセロ実装" } }] },
+		{ text: "探しました。" },
+	);
+	await h.say("オセロを実装して");
+	expect(h.state.standing.at(-1)).toEqual(["fake.image"]);
+	const result = JSON.parse(
+		String(
+			[...h.state.calls.at(-1)!.messages]
+				.reverse()
+				.find((m) => (m.role as string) === "tool")?.content,
+		),
+	) as {
+		candidates: Array<{ id: string; role?: string }>;
+		unavailable?: unknown;
+	};
+	expect(result.candidates.map((c) => [c.id, c.role])).toEqual([
+		["fake.image", "既定の開発担当"],
+		["fake.clock", undefined],
+	]);
+	expect(result.unavailable).toEqual([
+		{ id: "claude-code.request", title: "Claude Code" },
+	]);
+});
+
+test("each user turn's State says whether the saved development assignee can take work now", async () => {
+	h = await setup({ developmentAgent: "fake.clock" });
+	h.state.steps.push({ text: "はい。" });
+	await h.say("オセロを作って");
+	const input = JSON.stringify(h.state.calls.at(-1)!.messages);
+	expect(input).toContain(
+		JSON.stringify(
+			`既定の開発担当（いまの状態）: ${JSON.stringify({ id: "fake.clock", title: "時計", available: true })}`,
+		).slice(1, -1),
+	);
+});
+
 test("invalid instant arguments leave a rejected selection without handing work over", async () => {
 	h = await setup();
 	h.state.steps.push(

@@ -20,7 +20,6 @@ const backends = new Set([
 	"music",
 	"dots",
 	"image",
-	"app-development",
 	"markdown",
 	"excalidraw",
 	"object-recognition",

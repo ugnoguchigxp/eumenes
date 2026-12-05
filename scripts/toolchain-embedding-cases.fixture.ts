@@ -169,18 +169,6 @@ export const diverseCases = [
 		"前に保存した作業フローの図を作図画面で開いて、矢印をつなぎ直したい",
 	],
 	[
-		"ui-explicit",
-		"機能名・用語",
-		"app.develop",
-		"UI制作で、見学会の申込フォームを作って",
-	],
-	[
-		"ui-request",
-		"日常の依頼",
-		"app.develop",
-		"保存したアンケート画面のボタンと入力欄を直して",
-	],
-	[
 		"document-explicit",
 		"機能名・用語",
 		"markdown.collaborate",

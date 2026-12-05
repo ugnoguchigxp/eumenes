@@ -235,6 +235,8 @@ const asrLanguageCodes = asrLanguages.map(([code]) => code) as [
 	...AsrLanguage[],
 ];
 const personas = ["butler", "maid", "strategist", "sage"] as const;
+/** The development assignee of an installation that has not chosen one (the user's decision, 2026-12-05). */
+export const defaultDevelopmentAgent = "claude-code.request";
 const backgroundSchema = z.enum(["light-fairy", "spatial", "live2d-hiyori"]);
 export type BackgroundKind = z.infer<typeof backgroundSchema>;
 export const backgroundKinds = backgroundSchema.options;
@@ -360,6 +362,19 @@ export const settingsSchema = z
 			})
 			.strict()
 			.default({ enabled: false, curationResourceId: null }),
+		development: z
+			.object({
+				/**
+				 * The toolchain every search offers for development work the user names no assignee for (its id);
+				 * null: none. A toolchain that is not active or not available now is reported, not replaced.
+				 */
+				defaultAgent: z
+					.string()
+					.regex(/^[a-z0-9][a-z0-9._-]{0,119}$/)
+					.nullable(),
+			})
+			.strict()
+			.default({ defaultAgent: defaultDevelopmentAgent }),
 		agency: z
 			.object({
 				debugMode: z.boolean().optional(),

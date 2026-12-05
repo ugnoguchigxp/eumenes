@@ -8,17 +8,6 @@ import { z } from "zod";
 import { picsumThemeNames } from "./picsum-themes";
 
 const noSource = z.never().optional();
-/** Studio-only source bound by the host to a saved workflow's output view. */
-export const listRefreshSource = "workflow-list-refresh";
-export const listRefresh = z.literal(listRefreshSource).optional();
-export function hasListRefresh(request: { view: string; source?: string }) {
-	return (
-		request.source === listRefreshSource &&
-		(request.view === "grouped-list" ||
-			request.view === "data-table" ||
-			request.view === "info-card")
-	);
-}
 /** Views without a heading still name `title` (absent), as every registered view does. */
 const noTitle = z.never().optional();
 const text = (max: number) => z.string().min(1).max(max);
@@ -574,7 +563,7 @@ export const compositionViewRegistry = {
 		label: "見出し付き一覧",
 		schema: z.strictObject({
 			view: z.literal("grouped-list"),
-			source: listRefresh,
+			source: noSource,
 			title: text(480).optional(),
 			scheduleDate: z.iso.date().optional(),
 			groups: z
@@ -596,7 +585,7 @@ export const compositionViewRegistry = {
 		schema: z
 			.strictObject({
 				view: z.literal("data-table"),
-				source: listRefresh,
+				source: noSource,
 				title: text(480).optional(),
 				/** With `series`, each column's `expr` is evaluated per point with `x` and `y`. */
 				columns: z

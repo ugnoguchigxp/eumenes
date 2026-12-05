@@ -4,7 +4,6 @@ import { JSDOM } from "jsdom";
 import { Fragment, type ReactNode } from "react";
 import type { CompositionModelDefinition } from "./composition-contracts";
 import { parseRequest, type ArtifactRequest } from "./contracts";
-import { displayWorkflowOutput } from "./ui-studio-workflow-output";
 
 // The views need a DOM; bun test has none, so install jsdom's before React DOM loads.
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
@@ -199,27 +198,15 @@ test("a data-table shows static rows, formatted by column", async () => {
 	await view.unmount();
 });
 
-test("a workflow table shows a registered SVG beside the original text", async () => {
-	const definition = displayWorkflowOutput({
-		id: "forecast",
-		title: "予報比較",
-		savedRevision: 1,
-		definition: {
-			view: "data-table",
-			columns: [{ header: "日付" }, { header: "予報" }],
-			rows: [["", ""]],
-		},
-		bindings: {
-			inputs: {},
-			table: { path: [], rowsKey: "rows", columns: ["date", "forecast"] },
-		},
-		data: {
-			rows: [
-				{ date: "11/15", forecast: { icon: "cloud-rain", text: "晴れ一時雨" } },
-				{ date: "11/16", forecast: "くもり" },
-			],
-		},
-	});
+test("a data table shows a registered SVG beside the original text", async () => {
+	const definition = {
+		view: "data-table",
+		columns: [{ header: "日付" }, { header: "予報" }],
+		rows: [
+			["11/15", { icon: "cloud-rain", text: "晴れ一時雨" }],
+			["11/16", "くもり"],
+		],
+	};
 	const view = await mount(
 		undefined,
 		<DataTableView request={parseRequest(definition)} />,

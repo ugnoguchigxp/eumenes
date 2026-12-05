@@ -180,6 +180,7 @@ export const claudeObservation = z.strictObject({
 export const claudeRequest = z.discriminatedUnion("operation", [
 	z.strictObject({ operation: z.literal("health") }),
 	z.strictObject({ operation: z.literal("retire_idle"), instance: z.uuid() }),
+	z.strictObject({ operation: z.literal("retire_stale"), instance: z.uuid() }),
 	z.strictObject({ operation: z.literal("start"), spec: claudeStart }),
 	z.strictObject({ operation: z.literal("inspect"), id: z.uuid() }),
 	z.strictObject({

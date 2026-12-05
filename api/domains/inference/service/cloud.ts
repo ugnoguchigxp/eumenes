@@ -299,6 +299,7 @@ async function agentRequest(
 			: {}),
 		signal,
 		onDelta,
+		...(options?.onProgress ? { onProgress: options.onProgress } : {}),
 		onUsage: (usage) => {
 			const snapshot: AttemptUsage = {
 				input: usage.inputTokens,

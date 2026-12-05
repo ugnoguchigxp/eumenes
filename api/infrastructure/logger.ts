@@ -99,6 +99,8 @@ export interface LogFields {
 	outcome?: string;
 	retrieval?: string;
 	candidateCount?: number;
+	/** Toolchain ids a search could not offer though named or standing, comma-separated. */
+	unavailable?: string;
 	profile?: string;
 	sessionRole?: string;
 	finishReason?: string;
@@ -226,6 +228,7 @@ const keys = new Set<keyof LogFields>([
 	"outcome",
 	"retrieval",
 	"candidateCount",
+	"unavailable",
 	"httpRequestId",
 	"requestId",
 	"runId",

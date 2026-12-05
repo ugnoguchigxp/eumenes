@@ -180,14 +180,6 @@ export function SmallForm({ request }: { request: ArtifactRequest }) {
 		}
 	}, [data, dirty]);
 	const prefix = useId();
-	if (data.submitForm)
-		return (
-			<div className="aui-row">
-				<Button type="submit" form={data.submitForm} disabled={disabled}>
-					{data.submitLabel ?? "フォームを送信"}
-				</Button>
-			</div>
-		);
 	return (
 		<Card>
 			{request.title !== "" && (
@@ -197,7 +189,6 @@ export function SmallForm({ request }: { request: ArtifactRequest }) {
 			)}
 			<CardContent>
 				<form
-					id={data.externalSubmitId}
 					className="aui-stack"
 					onSubmit={(e) => {
 						e.preventDefault();
@@ -243,13 +234,11 @@ export function SmallForm({ request }: { request: ArtifactRequest }) {
 						/>
 					))}
 					<div className="aui-row">
-						{!data.externalSubmitId && (
-							<Button type="submit" disabled={disabled}>
-								{action.pending
-									? "送信中"
-									: (data.submitLabel ?? "フォームを送信")}
-							</Button>
-						)}
+						<Button type="submit" disabled={disabled}>
+							{action.pending
+								? "送信中"
+								: (data.submitLabel ?? "フォームを送信")}
+						</Button>
 						{request.title !== "" && (
 							<Button
 								type="button"

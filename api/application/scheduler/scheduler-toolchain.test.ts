@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { createLiveLarm } from "../../../scripts/live-larm";
-import { z } from "zod";
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
 import { jstDay } from "../../infrastructure/jst-time";
 import {
@@ -350,29 +349,21 @@ test.each([[undefined], [86_400_000]])(
 	15_000,
 );
 
-test("the reservation list includes paused workflows and excludes internal timer schedules", async () => {
+test("the reservation list includes paused conversation schedules and excludes internal timer schedules", async () => {
 	const h = await harness({ schedules: true, timers: true });
 	try {
 		const at = new Date(Date.now() + 86_400_000).toISOString();
-		h.scheduler.registerTarget({
-			kind: "workflow.run",
-			version: 1,
-			publicCreate: false,
-			schema: z.strictObject({ definitionId: z.string() }),
-			materializeInTransaction: () => {
-				throw new Error("test_schedule_fired_early");
+		const conversation = await h.scheduler.create({
+			requestId: crypto.randomUUID(),
+			target: {
+				kind: "dialogue.prompt",
+				payload: { conversationId: "main", text: "検証用の予約" },
 			},
+			schedule: { type: "interval", anchor: at, intervalMs: 86_400_000 },
+			misfirePolicy: "coalesce",
+			graceMs: 0,
 		});
-		const workflow = await h.store.write((db) =>
-			h.scheduler.createInTransaction(db, {
-				requestId: crypto.randomUUID(),
-				target: { kind: "workflow.run", payload: { definitionId: "journal" } },
-				schedule: { type: "interval", anchor: at, intervalMs: 86_400_000 },
-				misfirePolicy: "coalesce",
-				graceMs: 0,
-			}),
-		);
-		await h.scheduler.pause(workflow.id, workflow.revision);
+		await h.scheduler.pause(conversation.id, conversation.revision);
 		expect(
 			(
 				await h.request("/api/timers", {
@@ -391,8 +382,8 @@ test("the reservation list includes paused workflows and excludes internal timer
 		expect(response.status).toBe(200);
 		expect((await response.json()).data.items).toEqual([
 			expect.objectContaining({
-				id: workflow.id,
-				kind: "ワークフロー",
+				id: conversation.id,
+				kind: "会話",
 				state: "paused",
 				nextDueAt: null,
 				intervalMs: 86_400_000,

@@ -73,6 +73,8 @@ export function claudeRunnerClient(
 				imageRead?: boolean;
 				instance?: string;
 				retiring?: boolean;
+				code?: string;
+				pid?: number;
 			} | null;
 			const matches =
 				health?.workspace ===
@@ -103,6 +105,18 @@ export function claudeRunnerClient(
 				instance: state.instance,
 			})) as { accepted?: boolean };
 			return result.accepted === true;
+		},
+		/** Ask a runner on older code to leave now; refused while something runs in it, or by a runner too old to know. */
+		async retireStale(instance: string) {
+			try {
+				const result = (await call({
+					operation: "retire_stale",
+					instance,
+				})) as { accepted?: boolean };
+				return result.accepted === true;
+			} catch {
+				return false;
+			}
 		},
 		async start(spec: ClaudeStart) {
 			return claudeObservation.parse(await call({ operation: "start", spec }));

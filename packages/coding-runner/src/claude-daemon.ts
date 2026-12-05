@@ -10,7 +10,17 @@ import {
 import { claudeRunnerClient } from "./claude-client";
 import { ClaudeService } from "./claude-service";
 import { defaultClaudeEnv, resolveClaudeExecutable } from "./claude-policy";
+import { currentRunnerCode } from "./runner-code";
 import { atomicWrite, privateDirectory } from "./storage";
+
+function gone(pid: number) {
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ESRCH";
+	}
+}
 
 /** Detached owner. Only an explicit start launches a Works daemon. */
 export function claudeDaemonClient(
@@ -30,13 +40,32 @@ export function claudeDaemonClient(
 		options ? { pinnedWorkspace: true } : undefined,
 	);
 	let launching: Promise<boolean> | undefined;
+	/** Waits up to 10 s for a retiring runner's process to end, so the next one can take its lock. */
+	async function exited(pid: number | undefined) {
+		for (let i = 0; i < 200; i++) {
+			if (pid === undefined ? !(await client.health()) : gone(pid)) return true;
+			await Bun.sleep(50);
+		}
+		return false;
+	}
 	let unavailableUntil = 0;
 
 	async function ensure(): Promise<boolean> {
 		for (let i = 0; i < 20; i++) {
 			const connected = await client.health();
 			if (!connected) break;
-			if (!connected.retiring) return options ? true : connected.ready === true;
+			if (!connected.retiring) {
+				const usable = options ? true : connected.ready === true;
+				if (connected.code === currentRunnerCode()) return usable;
+				// Older code: replaced when nothing runs in it, else kept until then.
+				if (
+					!connected.instance ||
+					!(await client.retireStale(connected.instance))
+				)
+					return usable;
+				if (!(await exited(connected.pid))) return false;
+				break;
+			}
 			await Bun.sleep(50);
 		}
 		if (Date.now() < unavailableUntil) return false;

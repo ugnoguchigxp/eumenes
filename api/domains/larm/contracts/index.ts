@@ -53,6 +53,8 @@ export type LarmCallOptions = {
 	promptCacheKey?: string;
 	/** The attempt's own time limit when longer than usual: the stuck-stream guard is never shorter. */
 	attemptMs?: number;
+	/** Cloud agents call it on every piece of output, shown or not (a tool call being written): the attempt is alive. */
+	onProgress?: () => void;
 	/** One-off synthesis values; reuse the claimed connection. Undefined style explicitly resets it. */
 	speechOverride?: {
 		voice?: string;

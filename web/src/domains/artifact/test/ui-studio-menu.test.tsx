@@ -43,7 +43,7 @@ test.each(["作品履歴"])(
 	"%s escapes the clipping parent and Escape restores trigger focus",
 	async (label) => {
 		const { container } = mount();
-		const trigger = screen.getByRole("button", { name: label });
+		const trigger = await screen.findByRole("button", { name: label });
 		fireEvent.click(trigger);
 		const panel = screen.getByRole("dialog", { name: label });
 		expect(container.contains(panel)).toBe(false);
@@ -59,7 +59,7 @@ test.each(["作品履歴"])(
 
 test("a portaled history item remains clickable and closes after selection", async () => {
 	const { dispatch } = mount();
-	fireEvent.click(screen.getByRole("button", { name: "作品履歴" }));
+	fireEvent.click(await screen.findByRole("button", { name: "作品履歴" }));
 	const panel = screen.getByRole("dialog", { name: "作品履歴" });
 	fireEvent.click(within(panel).getByRole("button", { name: "保存した作品" }));
 	await vi.waitFor(() => {
@@ -72,7 +72,7 @@ test("a portaled history item remains clickable and closes after selection", asy
 
 test("an outside click closes the history panel", async () => {
 	mount();
-	fireEvent.click(screen.getByRole("button", { name: "作品履歴" }));
+	fireEvent.click(await screen.findByRole("button", { name: "作品履歴" }));
 	expect(screen.getByRole("dialog", { name: "作品履歴" })).toBeTruthy();
 	// DismissableLayer installs its document listener after the opening event.
 	await new Promise((resolve) => setTimeout(resolve, 0));

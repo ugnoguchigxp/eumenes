@@ -1,21 +1,10 @@
 import type { Database } from "bun:sqlite";
-import type { AppDevelopment } from "../../domains/app-development";
 import type { DiagnosticsPort, DiagnosticScope } from "../../domains/dialogue";
-import {
-	workflowRunInTransaction,
-	workflowScheduleInTransaction,
-} from "../../domains/pipelines";
 import type { QueueService } from "../../domains/queue";
 import type { SchedulerService } from "../../domains/scheduler";
 import type { ScheduleDto } from "../../domains/scheduler/contracts";
 
 const PROMPT = "dialogue.prompt";
-const WORKFLOW = "workflow.run";
-const APP_ARTIFACTS = new Set([
-	"artifact:app-development.studio@2",
-	"artifact:app-development.studio@3",
-	"artifact:app-development.studio@4",
-]);
 const SCHEDULES = 5;
 const OCCURRENCES = 3;
 
@@ -29,9 +18,8 @@ const reason = (value: string | null | undefined) =>
 export function createSchedulerDiagnostics(deps: {
 	scheduler: SchedulerService;
 	queue: QueueService;
-	apps?: Pick<AppDevelopment, "scope" | "app">;
 }): DiagnosticsPort {
-	const { scheduler, queue, apps } = deps;
+	const { scheduler, queue } = deps;
 	function job(db: Database, id: string | null) {
 		if (!id) return null;
 		const saved = queue.getInTransaction(db, id);
@@ -64,14 +52,6 @@ export function createSchedulerDiagnostics(deps: {
 	}
 	return {
 		readInTransaction(db, scope, target) {
-			const { viewing } = scope;
-			const app =
-				apps &&
-				viewing &&
-				"artifactRevisionId" in viewing &&
-				APP_ARTIFACTS.has(viewing.artifactRevisionId)
-					? apps.app(db, viewing.targetRef)
-					: null;
 			const promptTarget = {
 				kind: PROMPT,
 				key: "conversationId",
@@ -84,44 +64,13 @@ export function createSchedulerDiagnostics(deps: {
 				? requested
 					? [requested]
 					: []
-				: [
-						...(app
-							? scheduler.schedulesForTargetInTransaction(
-									db,
-									{ kind: WORKFLOW, key: "definitionId", value: app.appId },
-									SCHEDULES + 1,
-								)
-							: []),
-						...scheduler.schedulesForTargetInTransaction(
-							db,
-							promptTarget,
-							SCHEDULES + 1,
-						),
-					].filter((row): row is ScheduleDto => !!row);
-			function readable(row: ScheduleDto) {
-				const payload = row.targetPayload as {
-					conversationId?: string;
-					definitionId?: string;
-					revision?: number;
-				} | null;
-				if (row.targetKind === WORKFLOW) {
-					const binding =
-						app &&
-						apps &&
-						workflowScheduleInTransaction(
-							db,
-							apps.scope,
-							app.appId,
-							row.id,
-							true,
-						);
-					return (
-						!!app &&
-						!!binding &&
-						payload?.definitionId === app.appId &&
-						payload.revision === binding.definition_revision
+				: scheduler.schedulesForTargetInTransaction(
+						db,
+						promptTarget,
+						SCHEDULES + 1,
 					);
-				}
+			function readable(row: ScheduleDto) {
+				const payload = row.targetPayload as { conversationId?: string } | null;
 				if (
 					row.targetKind !== PROMPT ||
 					payload?.conversationId !== scope.conversationId
@@ -143,7 +92,7 @@ export function createSchedulerDiagnostics(deps: {
 				);
 				return {
 					id: row.id,
-					kind: row.targetKind === PROMPT ? "conversation_reply" : "workflow",
+					kind: "conversation_reply",
 					state: row.state,
 					anchorAt: row.anchorAt,
 					intervalMs: row.intervalMs,
@@ -151,32 +100,9 @@ export function createSchedulerDiagnostics(deps: {
 					deferReason: reason(row.deferReason),
 					historyLimited: history.length > OCCURRENCES,
 					occurrences: history.slice(0, OCCURRENCES).map((o) => {
-						const workflow =
-							o.subjectRef && row.targetKind === WORKFLOW && apps
-								? workflowRunInTransaction(db, apps.scope, o.subjectRef)
-								: null;
-						const workflowCode = (workflow?.result as { code?: unknown } | null)
-							?.code;
-						const result =
-							o.subjectRef && row.targetKind === PROMPT
-								? conversationResult(scope, row.id, o.id, o.subjectRef)
-								: workflow &&
-									  workflow.workflowId === app?.appId &&
-									  workflow.revision ===
-											(row.targetPayload as { revision?: number }).revision
-									? {
-											id: workflow.runId,
-											state: workflow.state,
-											reason: reason(
-												typeof workflowCode === "string" ? workflowCode : null,
-											),
-											resultSaved:
-												workflow.state === "completed" &&
-												workflow.result !== null,
-											publicationRecorded: workflow.publication !== null,
-											jobId: workflow.jobId,
-										}
-									: null;
+						const result = o.subjectRef
+							? conversationResult(scope, row.id, o.id, o.subjectRef)
+							: null;
 						return {
 							id: o.id,
 							scheduledAt: o.scheduledAt,
@@ -193,12 +119,11 @@ export function createSchedulerDiagnostics(deps: {
 			});
 			return {
 				coverage:
-					!app || limited || items.some((item) => item.historyLimited)
+					limited || items.some((item) => item.historyLimited)
 						? "partial"
 						: "complete",
 				scope: {
 					conversation: "current_conversation",
-					workflow: app ? "current_app_only" : "unverified",
 					conversationSchedules: limited ? "limited" : "retained_records_only",
 					...(target.at ? { scheduledAt: target.at } : {}),
 					...(limited ? { scheduleLimit: String(SCHEDULES) } : {}),

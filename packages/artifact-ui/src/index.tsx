@@ -12,10 +12,7 @@ export type { ArtifactRuntime } from "./runtime";
 
 function snapshotShapeKey(snapshot: Snapshot): string {
 	return Object.entries(snapshot)
-		.map(
-			([key, value]) =>
-				`${key}:${value?.kind ?? ""}:${value?.kind === "form" && value.submitForm ? 1 : 0}`,
-		)
+		.map(([key, value]) => `${key}:${value?.kind ?? ""}`)
 		.sort()
 		.join("|");
 }
@@ -68,7 +65,7 @@ export function ArtifactRenderer({
 		} catch {
 			return null;
 		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- checkSource depends only on source kinds/submitForm encoded in shapeKey
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- checkSource depends only on source kinds encoded in shapeKey
 	}, [lang, definition, shapeKey]);
 	if (!validated)
 		return (

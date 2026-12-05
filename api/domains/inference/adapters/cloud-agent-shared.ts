@@ -55,6 +55,8 @@ export type CloudAgentCall = {
 	nativeWebSearch?: true;
 	signal: AbortSignal;
 	onDelta?: (text: string) => void;
+	/** Every piece of output, shown or not: the call is still writing. */
+	onProgress?: () => void;
 };
 export type CloudAgentResult = {
 	reasoningTokens?: number | null;

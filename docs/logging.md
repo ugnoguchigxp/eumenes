@@ -115,7 +115,7 @@ APIが停止している状態で `bun run db:backup` を実行すると、通�
 
 ## ツールチェーンの選択と手順キャッシュのログ
 
-会話の依頼分類は会話エージェントの`respond`の分析で、選定記録(`analysis_json`)に `kind`・`freshness`・`impact`・`approved` と `next`(answer/report_unavailable)が残ります(依頼の内容は出ません)。担当へ渡した依頼は `dialogue.generation_handed_over`、ツールの構造違反は `dialogue.operation_rejected`(`reason`)です。会話の判断は `dialogue.candidates_selected`(`candidateCount`・`retrieval`=fts/embedding/hybrid/none・`durationMs`)と `toolchain.selection_recorded`(`selectionId`・`runId`・`decision`・`toolchainId`)、終了は `toolchain.selection_settled`(`runId`・`outcome`・`reason`)に出ます。`web_search` の手順キャッシュは `recipe.saved`・`recipe.suspended`(`recipeId`・`toolchainId`)です。embeddingの失敗は `toolchain.query_embedding_failed`・`toolchain.vectors_refresh_failed`(1分に1回まで)で、その間は全ツールチェーンを提示して会話を続けます。登録できなかったツールチェーンは `toolchain.registration_failed`(`subjectId`・`reason`)です。
+会話の依頼分類は会話エージェントの`respond`の分析で、選定記録(`analysis_json`)に `kind`・`freshness`・`impact`・`approved` と `next`(answer/report_unavailable)が残ります(依頼の内容は出ません)。担当へ渡した依頼は `dialogue.generation_handed_over`、ツールの構造違反は `dialogue.operation_rejected`(`reason`)です。会話の判断は `dialogue.candidates_selected`(`candidateCount`・`retrieval`=fts/embedding/hybrid/none・`durationMs`、名指しや既定の開発担当が利用できないときは `unavailable`=担当idのカンマ区切り)と `toolchain.selection_recorded`(`selectionId`・`runId`・`decision`・`toolchainId`)、終了は `toolchain.selection_settled`(`runId`・`outcome`・`reason`)に出ます。`web_search` の手順キャッシュは `recipe.saved`・`recipe.suspended`(`recipeId`・`toolchainId`)です。embeddingの失敗は `toolchain.query_embedding_failed`・`toolchain.vectors_refresh_failed`(1分に1回まで)で、その間は全ツールチェーンを提示して会話を続けます。登録できなかったツールチェーンは `toolchain.registration_failed`(`subjectId`・`reason`)です。
 
 専門担当のツールチェーンが時間の設定（bindingの `timeLimits`）を持つと、runを渡した時点で `dialogue.deadline_extended`（`runId`・`toolchainId`・`limitMs`=runの持ち時間）をinfoで残します。専門担当の1ターンが時間切れになると `dialogue.specialist_turn_timeout`（`runId`・`toolchainId`・`limitMs`=効いていた1ターンの上限）をwarnで残します。
 
@@ -183,6 +183,8 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 | `inference.codex_usage_updated` | `promptTokens`・`cachedTokens`・`completionTokens` | そのSDKターンの累計。報告された入力または出力の累計が増えたときだけ記録 |
 | | `providerPromptTokens`・`providerCachedTokens`・`providerOutputTokens` | Codexが直近のモデル応答について報告した計数 |
 | | `modelContextWindow` | Codexが報告した実効コンテキスト長 |
+| `inference.codex_output_unfinished`（warn） | `kind` | 書きかけで打ち切られた（時間切れ・取消）出力の種類。`tool:<関数名>`（ツール呼出しの名前まで書いた）・`reply`（返答文を書いていた）・`tool`（どちらとも決まる前の JSON）・`text`（JSON でない） |
+| | `count` | 打ち切りまでに書いた文字数。本文は出さない |
 
 会話本文・指示文・出力 schema・認証情報・Codex の生応答は出しません。このイベント群（`inference.codex_thread` など、この節の行）は、見分けに使うハッシュも出しません。入力の区画ごとの短いハッシュを出すのは、次の節の `inference.input_sections` だけです。
 

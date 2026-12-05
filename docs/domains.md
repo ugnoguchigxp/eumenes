@@ -27,8 +27,6 @@
 | `terminals` | 0 | `api/domains/terminals/index.ts` | `web/src/domains/terminals/` | なし | なし | なし | なし |
 | `background` | 0 | なし | `web/src/domains/background/index.ts` | なし | なし | なし | なし |
 | `image` | 3 | `api/domains/image/index.ts` | `web/src/domains/image/index.ts` | なし | `capabilities`、`inference`、`larm`、`queue`、`resources`、`tool-runtime` | `resources` | なし |
-| `app-development` | 3 | `api/domains/app-development/index.ts` | なし | なし | なし | なし | なし |
-| `git-observation` | 0 | `api/domains/git-observation/index.ts` | なし | なし | なし | なし | なし |
 | `ui-compositions` | 3 | `api/domains/ui-compositions/index.ts` | `web/src/domains/ui-compositions/` | なし | `resources` | `resources` | なし |
 | `music` | 3 | `api/domains/music/index.ts` | `web/src/domains/music/index.ts` | `web/src/components/domains/music/` | `capabilities`、`inference`、`larm`、`queue`、`resources`、`tool-runtime` | `resources` | なし |
 | `dots` | 1 | `api/domains/dots/index.ts` | `web/src/domains/dots/` | なし | `queue` | なし | なし |
@@ -38,7 +36,7 @@
 | `canvas` | 0 | なし | `web/src/domains/canvas/` | なし | なし | なし | なし |
 | `tasks` | 0 | `api/domains/tasks/index.ts` | なし | なし | なし | なし | なし |
 | `capabilities` | 0 | `api/domains/capabilities/index.ts` | なし | なし | なし | なし | なし |
-| `pipelines` | 1 | `api/domains/pipelines/index.ts` | なし | なし | なし | なし | `queue` |
+| `pipelines` | 1 | `api/domains/pipelines/index.ts` | なし | なし | なし | なし | なし |
 | `tool-runtime` | 1 | `api/domains/tool-runtime/index.ts` | なし | なし | `capabilities`、`queue` | なし | なし |
 | `agent-runtime` | 3 | `api/domains/agent-runtime/index.ts` | `web/src/domains/agent-runtime/index.ts` | なし | `capabilities`、`inference`、`pipelines`、`queue`、`resources`、`tool-runtime` | なし | なし |
 | `toolchain-history` | 1 | `api/domains/toolchain-history/index.ts` | なし | なし | `capabilities` | なし | なし |

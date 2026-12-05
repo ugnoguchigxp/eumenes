@@ -395,6 +395,7 @@ export async function runClaudeAgent(
 			gated.release();
 			try {
 				for await (const message of gated.q) {
+					call.onProgress?.();
 					if (
 						stream &&
 						message.type === "stream_event" &&

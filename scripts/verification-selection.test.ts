@@ -19,12 +19,7 @@ afterEach(() => {
 });
 
 test("pipeline verification includes its fixture-composed execution and adopted package", () => {
-	expect(integrationTestFiles(root, ["pipelines"])).toEqual([
-		"api/application/app-development/app-development.test.ts",
-		"api/application/app-development/app-storage.test.ts",
-		...pipelineTests,
-		"api/application/pipelines/workflow-authoring.test.ts",
-	]);
+	expect(integrationTestFiles(root, ["pipelines"])).toEqual(pipelineTests);
 });
 
 test("explicit integration ownership joins direct imports once and stays scoped", () => {

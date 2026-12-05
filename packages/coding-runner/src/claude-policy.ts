@@ -190,6 +190,11 @@ export function createDefaultClaudePrepare(config: ClaudeDaemonConfig): {
 	].join("\n");
 
 	const prepare: Prepare = (spec, sessionId) => {
+		// Resolved for each execution: the CLI updates itself and deletes old versions, so the file found when this
+		// daemon started can be gone (2026-12-05: every execution failed with the SDK's ReferenceError for a missing
+		// executable after the version resolved on 11-25 was removed).
+		const current = resolveClaudeExecutable(config.executable);
+		if (!current) throw new Error("claude_cli_missing");
 		const image = spec.image && stageClaudeImage(config.root, spec);
 		const tools = image
 			? ["Read"]
@@ -198,7 +203,7 @@ export function createDefaultClaudePrepare(config: ClaudeDaemonConfig): {
 				: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 		return {
 			cwd: workspace,
-			executable,
+			executable: current,
 			env,
 			instruction: spec.instruction,
 			projectInstructions: image

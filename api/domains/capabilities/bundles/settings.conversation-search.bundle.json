@@ -8,7 +8,7 @@
 		{
 			"kind": "artifact",
 			"id": "settings.conversation",
-			"revision": 14,
+			"revision": 15,
 			"title": "会話の設定",
 			"variants": [
 				{
@@ -139,6 +139,33 @@
 					"unset": "null",
 					"optionsSource": "query:settings.llm-resources@1",
 					"help": "未設定なら会話と同じAIで記録します。クラウドのAIを選ぶと、記録のたびに会話の内容をそのAIへ送ります。次の記録から反映されます。"
+				},
+				{
+					"fieldId": "development.default-agent",
+					"document": "document:settings@1",
+					"path": "$.development.defaultAgent",
+					"label": "開発の既定の担当",
+					"control": "select",
+					"unset": "null",
+					"options": [
+						{
+							"value": "claude-code.request",
+							"label": "Claude Code"
+						},
+						{
+							"value": "codex-tasks.manage",
+							"label": "Codex"
+						},
+						{
+							"value": "development-supervision.request",
+							"label": "開発監督"
+						},
+						{
+							"value": "",
+							"label": "指定しない"
+						}
+					],
+					"help": "担当を名指ししない開発の依頼（コードの実装・修正）を任せる先です。会話の担当探しの候補に必ず入ります。次の返答から反映されます。"
 				},
 				{
 					"fieldId": "agency.think-resource",

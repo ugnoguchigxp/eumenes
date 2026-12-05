@@ -125,13 +125,6 @@ const loaders: readonly AdapterLoader[] = [
 		],
 	},
 	{
-		match: (ref) => ref === "adapter:app-development@1",
-		load: async () => [
-			(await import("../domains/ui-compositions/toolchain-adapter"))
-				.appDevelopmentWebAdapter,
-		],
-	},
-	{
 		match: (ref) => ref === "adapter:object-recognition-screen@1",
 		load: async () => [
 			(await import("../domains/object-recognition/toolchain-adapter"))

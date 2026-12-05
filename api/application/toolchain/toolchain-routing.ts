@@ -261,15 +261,23 @@ export function createToolchainRouting(
 				fromHistory,
 				strict: input.strict,
 				lexicalFallback: input.lexicalFallback,
+				...(input.mentions?.length ? { mentions: input.mentions } : {}),
+				...(input.standing?.length ? { standing: input.standing } : {}),
 				// A task's search fills each kind's slots.
 				...(input.strict ? { slots: true as const } : {}),
 			});
 			const offered = cards.flatMap((card) => enrich(db, card));
+			const unavailable = capabilities.unavailableNamedInTransaction(db, {
+				available: (id) => input.available.has(id),
+				...(input.mentions ? { mentions: input.mentions } : {}),
+				...(input.standing ? { standing: input.standing } : {}),
+			});
 			const fts = cards.some((c) => c.score.ftsRank !== null);
 			const vector = cards.some((c) => c.score.similarity !== null);
 			return {
 				cards: offered,
 				past,
+				...(unavailable.length ? { unavailable } : {}),
 				retrieval:
 					fts && vector
 						? "hybrid"

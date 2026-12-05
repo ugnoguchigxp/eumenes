@@ -1,6 +1,5 @@
 import { generatedImageInput } from "../media/generated-image-input";
 import { createVideo } from "../../domains/video";
-import { createAppDevelopmentRuntime } from "../app-development/runtime";
 import { collaborationScript } from "./collaboration-script.fixture";
 import { offeredKinds } from "./toolchain-command.fixture";
 import { fixtureResources } from "./toolchain-resources.fixture";
@@ -94,7 +93,6 @@ const CONVERSATION_TOOLS = ["memory", "find_toolchain", "delegate"].map(
 import { fixtureParentReply, workerPacket } from "./toolchain-reply.fixture";
 export { workerPacket };
 export async function harness(options: HarnessOptions = {}) {
-	const fixtureActionKey = crypto.getRandomValues(new Uint8Array(32));
 	const dir =
 		options.directory ?? mkdtempSync(join(tmpdir(), "eumenes-toolchain-"));
 	// The terminals request table is registered by the host; added here until it is.
@@ -254,14 +252,6 @@ export async function harness(options: HarnessOptions = {}) {
 				return JSON.stringify({
 					result: await options.knowledgeBuild(messages, callOptions),
 				});
-			if (
-				options.appDevelopment?.control &&
-				/OUTPUT_SCHEMA=.*"(?:follow|markdown|query|hitNumbers|dateLinkNumber)"/s.test(
-					system,
-				) &&
-				!system.includes(collaborationInstructions.rules)
-			)
-				return options.appDevelopment.control(messages, _signal, callOptions);
 			if (
 				options.specialist &&
 				system.includes(collaborationInstructions.rules)
@@ -539,25 +529,9 @@ export async function harness(options: HarnessOptions = {}) {
 	const markdown = options.markdown
 		? createMarkdown({ store, queue, archive: options.markdown })
 		: undefined;
-	const appRuntime =
-		options.appDevelopment && markdown
-			? createAppDevelopmentRuntime({
-					store,
-					queue,
-					scheduler,
-					markdown,
-					web,
-					inference,
-					scratch: options.scratch,
-					git: options.appDevelopment.git,
-					storageRoot: join(dir, "app-storage"),
-					destination:
-						options.appDevelopment.destination ??
-						(() => ({ namespace: "eumenes", path: "journal" })),
-				})
-			: undefined;
-	const uiCompositions =
-		options.uiCompositions && !appRuntime ? createUiCompositions() : undefined;
+	const uiCompositions = options.uiCompositions
+		? createUiCompositions()
+		: undefined;
 	const ocr = options.ocrFetcher
 		? createOcr({
 				store,
@@ -619,8 +593,6 @@ export async function harness(options: HarnessOptions = {}) {
 		music: !!options.musicGateway,
 		image: !!options.imageGateway,
 		uiCompositions,
-		appDevelopmentAdapter: appRuntime?.adapter,
-		...(appRuntime ? { secretKey: () => fixtureActionKey } : {}),
 		markdown,
 		scratch: options.scratch,
 		excalidraw: !!options.drawingConnection,
@@ -723,7 +695,7 @@ export async function harness(options: HarnessOptions = {}) {
 			: undefined;
 	const dialogue = createDialogueService({
 		diagnostics: options.schedules
-			? createSchedulerDiagnostics({ scheduler, queue, apps: appRuntime?.apps })
+			? createSchedulerDiagnostics({ scheduler, queue })
 			: undefined,
 		conversationAgent: options.conversationAgent ?? testConversationAgent,
 		agency: options.agency,
@@ -764,11 +736,6 @@ export async function harness(options: HarnessOptions = {}) {
 	});
 	knowledge?.attachDialogue(dialogue);
 	toolchainLinks.attachDialogue(dialogue);
-	appRuntime?.attachDialogue(dialogue);
-	const appWorkflowPorts = appRuntime?.attach({
-		capabilities: toolchain.capabilities,
-		agents: toolchain.agents.executions,
-	});
 	let executionPort: ReturnType<typeof configureTaskExecution> | undefined;
 	if (
 		options.everyday ||
@@ -776,7 +743,6 @@ export async function harness(options: HarnessOptions = {}) {
 		options.claudeRunner ||
 		options.pipelines ||
 		options.webNote ||
-		appRuntime ||
 		options.schedules
 	) {
 		// The everyday task agent is suspended: its bundle is never seeded, so the fixtures of that
@@ -793,8 +759,6 @@ export async function harness(options: HarnessOptions = {}) {
 		if (registered.issues.length) throw new Error("dormant_bundle_rejected");
 		executionPort = configureTaskExecution({
 			works: options.works?.execution,
-			...options.workflowRuntime?.(toolchain.agents),
-			...appWorkflowPorts,
 			settings,
 			webNote: toolchain.webNote,
 			claudeCode: toolchain.claudeCode,
@@ -872,7 +836,6 @@ export async function harness(options: HarnessOptions = {}) {
 		});
 	return {
 		executionPort,
-		appRuntime,
 		resources: resources?.registry,
 		dir,
 		memory,
