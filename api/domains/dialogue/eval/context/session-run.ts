@@ -27,7 +27,7 @@ export async function generateIn(
 	const n = ctx.nextRun();
 	const runId = `run-${n}`;
 	const jobId = `job-${n}`;
-	return store.write((db) => {
+	const generated = await store.write((db) => {
 		let inputMessageId: string;
 		if (input.utterance === null) {
 			inputMessageId = ctx.nextMessage();
@@ -108,6 +108,7 @@ export async function generateIn(
 		return {
 			runId,
 			input: prepared.input,
+			preparedSeq: cut?.seq ?? 0,
 			// The first input places the cut at the start: only a later one moves it.
 			cut:
 				prepared.input.cut && prepared.input.cut !== "started" && cut
@@ -115,6 +116,27 @@ export async function generateIn(
 					: null,
 		};
 	});
+	const { fitHistory, ...prepared } = generated.input;
+	if (fitHistory) {
+		const fitted = await fitHistory(
+			prepared.messages,
+			undefined,
+			new AbortController().signal,
+			prepared.inputRevision,
+		);
+		prepared.messages = fitted.messages as typeof prepared.messages;
+		prepared.sessionContext = fitted.context;
+		const cut = store.read((db) =>
+			conversation.input.cutInTransaction(db, CONVERSATION_ID),
+		);
+		if (cut && cut.seq > generated.preparedSeq)
+			return {
+				runId,
+				input: prepared,
+				cut: { seq: cut.seq, reason: "over_limit" },
+			};
+	}
+	return { runId, input: prepared, cut: generated.cut };
 }
 
 /**

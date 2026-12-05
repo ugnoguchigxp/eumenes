@@ -1,6 +1,6 @@
 import { offerContext } from "./conversation-offers";
 import type { InputOrigin } from "../../../infrastructure/model-input";
-import { answerMessages } from "./answer-input";
+import { answerMessages, answerSessionContext } from "./answer-input";
 import { generatedImageLines } from "./generated-image-text";
 import { reservePendingImageObservations } from "./generated-images";
 import type { Database } from "bun:sqlite";
@@ -13,7 +13,7 @@ import {
 	estimateTextTokens,
 	planWindow,
 } from "../../inference";
-import { exchangeEnd } from "../../../infrastructure/context-budget";
+import { createAnswerBudget } from "./answer-budget";
 import type { HandlerDefinition } from "../../queue";
 import { isSystemPrompt, type Run } from "../contracts";
 import { byId, transition } from "../repository";
@@ -37,7 +37,7 @@ import {
 	type ConversationPrefix,
 } from "./conversation-input";
 import { localHarness, routeConversation } from "./harness";
-import { INPUT_HEADINGS, dataText, lineText } from "./input-text";
+import { dataText, lineText } from "./input-text";
 import { answerTicketInTransaction } from "./result-intake";
 import { endRun } from "./run-end";
 import {
@@ -53,47 +53,6 @@ import { parkGenerationInTransaction } from "./targets-hold";
 import { bindTextAnswerAuthority } from "./answer-adoption";
 
 const log = getLogger("dialogue");
-
-/**
- * Where the answer's messages split for a provider that keeps a history (the call's `context`): the one system
- * message, then the adopted conversation, then this turn's input. The turn joins the prefix's last message when that
- * one is the user's (`withLastMessage`), so that message is the turn's, not history. The first history message holds
- * `## Memory` (alone, or in front of the opening utterance): it is protected, with the answer to the opening
- * utterance when they are one message, so a list over the window loses the oldest exchanges and never the memory.
- */
-export function answerSessionContext(
-	prefix: Pick<ConversationPrefix, "messages">,
-) {
-	const { messages } = prefix;
-	const joinsLast = messages.length > 1 && messages.at(-1)!.role === "user";
-	const historyCount = messages.length - 1 - (joinsLast ? 1 : 0);
-	const holdsMemory =
-		historyCount > 0 &&
-		messages[1]!.role === "user" &&
-		messages[1]!.content.startsWith(INPUT_HEADINGS.memory);
-	// The memory/summary message stays with the entire opening exchange after it (including any tool_calls + tool
-	// results), so trimming never orphans a tool message or leaves two user messages in a row.
-	const historyRoles = messages
-		.slice(1, 1 + historyCount)
-		.map((message) => message.role);
-	const protectedCount = holdsMemory
-		? exchangeEnd(historyRoles, 0, historyCount)
-		: 0;
-	return {
-		instructionCount: 1,
-		historyCount,
-		...(protectedCount ? { protectedCount } : {}),
-	};
-}
-
-/** The model window of this run: the claimed LARM lease's, the saved cloud resource's, else the reference. */
-function windowOf(deps: DialogueDeps, tx: Database, runId: string): number {
-	const requestId = deps.larm.requestFor?.(tx, runId, "llm");
-	return (
-		(requestId && deps.larm.llmContextWindowInTransaction?.(tx, requestId)) ||
-		REFERENCE_WINDOW_TOKENS
-	);
-}
 
 /** The pending utterances: their texts (with the notes of their attachments) and the newest one's images. */
 function pendingInput(
@@ -432,29 +391,43 @@ export function createPrepare(
 			}
 		const system = conversationSystem(deps, tx, conversationId);
 		const fixed = estimateTextTokens(system);
-		const plan = planWindow({ window: windowOf(deps, tx, run.id), fixed });
+		const capacity = requestId
+			? (larm.llmContextWindowInTransaction?.(tx, requestId) ?? null)
+			: null;
+		const plan = planWindow({
+			window: capacity ?? REFERENCE_WINDOW_TOKENS,
+			fixed,
+		});
 		if (!plan.usable) return failPrepare("window_too_small");
 		const pendingIds = new Set(pending.flatMap((event) => event.messageIds));
 		// The recent conversation is cut by the host's fixed rules before it is drawn (section 6.1.1).
-		const limits = workingLimits(plan);
+		const limits = workingLimits(plan, capacity !== null);
 		const placed = placeCutInTransaction(deps, tx, conversationId, {
 			system,
 			window,
 			nowMs,
 			pending: pendingIds,
 			limits,
+			deferBudget: limits.window !== undefined,
 		});
 		window = placed.window;
 		if (placed.reason)
 			log.info("dialogue.input_cut", { reason: placed.reason, runId: run.id });
-		const prefix = conversationPrefixFrom(deps, tx, conversationId, {
+		const prefixInput = {
 			harness,
 			system,
 			window,
 			pending: pendingIds,
 			traceInput: deps.contextInputs?.enabled(),
 			assignRefs: true,
-		});
+			separateMemory: limits.window !== undefined,
+		};
+		const prefix = conversationPrefixFrom(
+			deps,
+			tx,
+			conversationId,
+			prefixInput,
+		);
 		const { texts, final, attachments, origins } = pendingInput(
 			deps,
 			tx,
@@ -466,7 +439,12 @@ export function createPrepare(
 		const media = notice
 			? []
 			: generatedImageLines(deps, tx, conversationId, prefix.since);
-		const observeInput = deps.contextInputs?.begin(tx, current, placed.reason);
+		let cutAtSend = placed.reason;
+		const observeInput = deps.contextInputs?.begin(
+			tx,
+			current,
+			() => cutAtSend,
+		);
 		const noticeText = notice
 			? (conversation.messageInTransaction(tx, run.inputMessageId)?.message
 					.text ?? null)
@@ -551,6 +529,20 @@ export function createPrepare(
 				...(prefix.summarySourceRefs ?? []).filter((ref) => !ref.includes(":")),
 			]),
 		];
+		const budget = createAnswerBudget(
+			deps,
+			current,
+			prefixInput,
+			prefix,
+			limits,
+			plan,
+			{
+				requestId: requestId ?? undefined,
+				onCut: () => {
+					cutAtSend = "over_limit";
+				},
+			},
+		);
 		return {
 			status: "ready",
 			input: {
@@ -563,7 +555,8 @@ export function createPrepare(
 				...(requestId ? { requestId } : {}),
 				...(storedAnswer ? { storedAnswer: true as const } : {}),
 				harness,
-				limits,
+				limits: budget.history,
+				fitHistory: budget.fit,
 				messages,
 				...(observeInput ? { observeInput } : {}),
 				utterances: texts,

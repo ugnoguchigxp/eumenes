@@ -8,7 +8,11 @@ import {
 } from "../../../infrastructure/context-budget";
 import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
-import type { ConversationSummary, Utterance } from "../../conversation";
+import type {
+	ConversationCut,
+	ConversationSummary,
+	Utterance,
+} from "../../conversation";
 import type { Receipt } from "../../inference";
 import type { HandlerDefinition } from "../../queue";
 import type { DialogueDeps } from "./context";
@@ -27,8 +31,10 @@ import {
 	summaryRefsValid,
 	shortSummaryTime,
 	summaryRange,
+	userCountOf,
+	utteranceTokens,
 } from "./summary-format";
-import { replayableCalls } from "./tool-exchange";
+import { toolHistory } from "./tool-exchange";
 
 const log = getLogger("dialogue");
 
@@ -36,18 +42,21 @@ const log = getLogger("dialogue");
 export const COMPACT_SUMMARY_KIND = "dialogue.compact_summary";
 
 const COMPACT_TIMEOUT_MS = 45_000;
+const MAX_BATCH_TOKENS = 16_384;
 
 const compactPayloadSchema = z.object({
 	conversationId: z.string(),
 	baseCutRevision: z.number().int(),
 	// Optional for jobs queued before cut-seq scoping; required on new jobs so repeated compactions never collide.
 	baseCutSeq: z.number().int().nonnegative().optional(),
+	throughSeq: z.number().int().positive().optional(),
 	// Jobs queued before the foreground budget was captured have no budget.
 	budget: z
 		.object({
-			lowTokens: z.number().int().positive(),
-			lowUtterances: z.number().int().positive(),
+			lowTokens: z.number().int().nonnegative(),
+			lowUtterances: z.number().int().positive().optional(),
 			summaryMaxTokens: z.number().int().positive(),
+			window: z.number().int().positive().optional(),
 		})
 		.optional(),
 });
@@ -61,6 +70,8 @@ type CompactPrepared = {
 	coveredThroughSeq: number;
 	sourceRefs: string[];
 	coveredSeqs: number[];
+	throughSeq: number;
+	previousStagedId: string | null;
 	requestId: string;
 	maxTokens: number;
 	prompt: string;
@@ -70,6 +81,7 @@ function formatCompactionPrompt(
 	existing: ConversationSummary | null,
 	dropped: readonly Utterance[],
 	maxTokens: number,
+	batchLimit: number,
 ): string {
 	const parts: string[] = [
 		`上限: 約${maxTokens}トークン以内。先頭行に「${summaryRange(existing, dropped)}（圧縮済み履歴の要約。詳細は read_history で確認可）」を置く。`,
@@ -80,15 +92,54 @@ function formatCompactionPrompt(
 	const transcript: string[] = [];
 	for (const u of dropped) {
 		const who = u.speaker === "user" ? "利用者" : "Eumenes";
-		transcript.push(`[${shortSummaryTime(u.at)}] ${who}: ${dataText(u.text)}`);
-		for (const call of replayableCalls(u)) {
-			transcript.push(
-				`  [tool:${call.name}] args=${dataText(call.arguments)} result=${dataText(call.result)}`,
-			);
-		}
+		const record = toolHistory(u);
+		transcript.push(
+			[
+				`[${shortSummaryTime(u.at)} id=${u.messageId}] ${who}: ${dataText(u.text)}`,
+				record ? dataText(record) : "",
+			]
+				.filter(Boolean)
+				.join("\n"),
+		);
 	}
-	parts.push(`### 今回圧縮する会話・ツール記録\n${transcript.join("\n")}`);
+	parts.push(
+		`### 今回圧縮する会話・ツール記録\n${headWithin(transcript.join("\n"), batchLimit).text}`,
+	);
 	return parts.join("\n\n");
+}
+
+function nextMaterial(
+	deps: DialogueDeps,
+	tx: Database,
+	conversationId: string,
+	current: ConversationSummary | null,
+	candidates: readonly Utterance[],
+	throughSeq: number,
+	batchLimit: number,
+) {
+	let from = 0;
+	while (from < candidates.length) {
+		let used = 0;
+		let end = from;
+		for (; end < candidates.length; end++) {
+			used += utteranceTokens(candidates[end]!) + 40;
+			if (end > from && used > batchLimit) break;
+		}
+		const material = summaryMaterial(
+			deps,
+			tx,
+			conversationId,
+			current,
+			candidates.slice(from, end),
+		);
+		if (material.dropped.length)
+			return {
+				...material,
+				end: end === candidates.length ? throughSeq : candidates[end]!.seq - 1,
+			};
+		from = end;
+	}
+	return null;
 }
 
 function limitsForConversation(
@@ -97,17 +148,82 @@ function limitsForConversation(
 	conversationId: string,
 ): WorkingLimits {
 	const system = conversationSystem(deps, tx, conversationId);
+	const capacity = deps.larm.savedLlmContextWindow?.() ?? null;
 	const plan = planWindow({
-		window: deps.larm.savedLlmContextWindow?.() ?? REFERENCE_WINDOW_TOKENS,
+		window: capacity ?? REFERENCE_WINDOW_TOKENS,
 		fixed: estimateTextTokens(system),
 	});
-	return workingLimits(plan);
+	return workingLimits(plan, capacity !== null);
 }
 
-/**
- * Enqueues a single background pre-compaction summary job when the working epoch crosses the Soft threshold.
- * Runs inside the settlement transaction; zero impact on foreground reply latency.
- */
+function enqueueBatch(
+	deps: DialogueDeps,
+	tx: Database,
+	conversationId: string,
+	cut: ConversationCut,
+	throughSeq: number,
+	afterSeq: number,
+	budget: CompactPayload["budget"],
+): boolean {
+	if (throughSeq <= afterSeq) return false;
+	try {
+		const { fresh } = deps.queue.enqueueInTransaction(tx, {
+			scope: "dialogue",
+			kind: COMPACT_SUMMARY_KIND,
+			dedupeKey: `compact:${conversationId}:${cut.revision}:${cut.seq}:${afterSeq}`,
+			payload: {
+				conversationId,
+				baseCutRevision: cut.revision,
+				baseCutSeq: cut.seq,
+				throughSeq,
+				budget,
+			},
+			subjectRef: `background:compact:${conversationId}:${cut.revision}:${cut.seq}`,
+			lane: "background",
+			resourceKey: "inference.llm",
+			maxAttempts: 1,
+			concurrencyKey: `compact:${conversationId}`,
+		});
+		return fresh;
+	} catch (error) {
+		// A prior turn already queued this boundary, or foreground work needs the queue capacity.
+		if (
+			error instanceof Error &&
+			["request_conflict", "queue_full"].includes(error.message)
+		)
+			return false;
+		throw error;
+	}
+}
+
+function completedUtterances(
+	deps: DialogueDeps,
+	tx: Database,
+	conversationId: string,
+	seq: number,
+) {
+	const pending = pendingMessageIdsInTransaction(deps, tx, conversationId);
+	const raw = deps.conversation.input.utterancesAfterInTransaction(
+		tx,
+		conversationId,
+		seq,
+	);
+	const withheld = excludedOnlyIn(
+		deps,
+		tx,
+		raw.flatMap((u) => (u.messageId ? [u.messageId] : [])),
+	);
+	return raw.filter(
+		(u) =>
+			!(
+				u.messageId &&
+				(withheld.has(u.messageId) ||
+					(u.speaker === "user" && pending.has(u.messageId)))
+			),
+	);
+}
+
+/** Start or extend one background summary for the prefix targeted by the low-water mark. */
 export function maybeEnqueueCompactionInTransaction(
 	deps: DialogueDeps,
 	tx: Database,
@@ -119,63 +235,34 @@ export function maybeEnqueueCompactionInTransaction(
 	const store = deps.conversation.input;
 	const cut = store.cutInTransaction(tx, conversationId);
 	if (!cut || cut.due) return false;
-	const staged = store.stagedSummaryInTransaction?.(
+	const staged = store.stagedSummaryInTransaction(
 		tx,
 		conversationId,
 		cut.revision,
 	);
-	if (staged && staged.coveredThroughSeq > cut.seq) return false;
-	const pending = pendingMessageIdsInTransaction(deps, tx, conversationId);
-	const rawShown = store.utterancesAfterInTransaction(
-		tx,
-		conversationId,
-		cut.seq,
-	);
-	const withheld = excludedOnlyIn(
+	if (!limits.window && staged && staged.coveredThroughSeq > cut.seq)
+		return false;
+	const shown = completedUtterances(deps, tx, conversationId, cut.seq);
+	if (
+		(limits.softUsers === undefined ||
+			userCountOf(shown) <= limits.softUsers) &&
+		tokensOf(shown) <= limits.softTokens
+	)
+		return false;
+	return enqueueBatch(
 		deps,
 		tx,
-		rawShown.flatMap((u) => (u.messageId ? [u.messageId] : [])),
+		conversationId,
+		cut,
+		keepNewestCut(shown, cut.seq, limits),
+		Math.max(cut.seq, staged?.coveredThroughSeq ?? 0),
+		{
+			lowTokens: limits.lowTokens,
+			lowUtterances: limits.lowUtterances,
+			summaryMaxTokens: limits.summaryMaxTokens,
+			window: limits.window,
+		},
 	);
-	const shown = rawShown.filter(
-		(u) =>
-			!(u.messageId && withheld.has(u.messageId)) &&
-			!(u.speaker === "user" && u.messageId && pending.has(u.messageId)),
-	);
-	const users = shown.reduce(
-		(sum, u) => sum + (u.speaker === "user" ? 1 : 0),
-		0,
-	);
-	if (users <= limits.softUsers && tokensOf(shown) <= limits.softTokens)
-		return false;
-	const targetCutSeq = keepNewestCut(shown, cut.seq, limits);
-	if (targetCutSeq <= cut.seq) return false;
-	try {
-		deps.queue.enqueueInTransaction(tx, {
-			scope: "dialogue",
-			kind: COMPACT_SUMMARY_KIND,
-			dedupeKey: `compact:${conversationId}:${cut.revision}:${cut.seq}`,
-			payload: {
-				conversationId,
-				baseCutRevision: cut.revision,
-				baseCutSeq: cut.seq,
-				budget: {
-					lowTokens: limits.lowTokens,
-					lowUtterances: limits.lowUtterances,
-					summaryMaxTokens: limits.summaryMaxTokens,
-				},
-			},
-			subjectRef: `background:compact:${conversationId}:${cut.revision}:${cut.seq}`,
-			lane: "background",
-			resourceKey: "inference.llm",
-			maxAttempts: 1,
-			concurrencyKey: `compact:${conversationId}`,
-		});
-		return true;
-	} catch (error) {
-		if (error instanceof Error && error.message === "queue_dedupe_conflict")
-			return false;
-		throw error;
-	}
 }
 
 /** Background queue handler that generates and stages compacted `## Summary` rows with strict TOCTOU checks. */
@@ -213,43 +300,40 @@ export function createCompactionSummaryHandler(
 				conversationId,
 				cut.revision,
 			);
-			if (staged && staged.coveredThroughSeq > cut.seq)
-				return { status: "stale", reason: "already_staged" };
-			const pending = pendingMessageIdsInTransaction(deps, tx, conversationId);
-			const rawShown = store.utterancesAfterInTransaction(
-				tx,
-				conversationId,
-				cut.seq,
-			);
-			const withheld = excludedOnlyIn(
-				deps,
-				tx,
-				rawShown.flatMap((u) => (u.messageId ? [u.messageId] : [])),
-			);
-			const shown = rawShown.filter(
-				(u) =>
-					!(u.messageId && withheld.has(u.messageId)) &&
-					!(u.speaker === "user" && u.messageId && pending.has(u.messageId)),
-			);
+			const shown = completedUtterances(deps, tx, conversationId, cut.seq);
 			const limits =
 				claim.payload.budget ?? limitsForConversation(deps, tx, conversationId);
-			const targetCutSeq = keepNewestCut(shown, cut.seq, limits);
-			const existing = store.activeSummaryInTransaction(tx, conversationId);
+			const throughSeq =
+				claim.payload.throughSeq ?? keepNewestCut(shown, cut.seq, limits);
+			const validStaged =
+				staged &&
+				staged.coveredThroughSeq > cut.seq &&
+				summaryRefsValid(deps, tx, conversationId, staged.sourceRefs)
+					? staged
+					: null;
+			const existing =
+				validStaged ?? store.activeSummaryInTransaction(tx, conversationId);
 			const current =
 				existing &&
 				summaryRefsValid(deps, tx, conversationId, existing.sourceRefs)
 					? existing
 					: null;
-			const { dropped, sourceRefs } = summaryMaterial(
+			const afterSeq = validStaged?.coveredThroughSeq ?? cut.seq;
+			const batchLimit = Math.min(
+				MAX_BATCH_TOKENS,
+				Math.floor((limits.window ?? 32_768) / 3),
+			);
+			const batch = nextMaterial(
 				deps,
 				tx,
 				conversationId,
 				current,
-				shown.filter((u) => u.seq <= targetCutSeq),
+				shown.filter((u) => u.seq > afterSeq && u.seq <= throughSeq),
+				throughSeq,
+				batchLimit,
 			);
-			if (!dropped.length)
-				return { status: "stale", reason: "nothing_to_compact" };
-			if (!summaryRefsValid(deps, tx, conversationId, sourceRefs))
+			if (!batch) return { status: "stale", reason: "nothing_to_compact" };
+			if (!summaryRefsValid(deps, tx, conversationId, batch.sourceRefs))
 				return { status: "stale", reason: "sources_forgotten" };
 			const requestId = deps.larm.captureInTransaction(
 				tx,
@@ -263,16 +347,19 @@ export function createCompactionSummaryHandler(
 					conversationId,
 					baseCutRevision,
 					baseCutSeq: cut.seq,
-					coveredFromSeq: current?.coveredFromSeq ?? dropped[0]!.seq,
-					coveredThroughSeq: targetCutSeq,
-					coveredSeqs: dropped.map((u) => u.seq),
-					sourceRefs,
+					coveredFromSeq: current?.coveredFromSeq ?? batch.dropped[0]!.seq,
+					coveredThroughSeq: batch.end,
+					coveredSeqs: batch.dropped.map((u) => u.seq),
+					throughSeq,
+					previousStagedId: staged?.id ?? null,
+					sourceRefs: batch.sourceRefs,
 					requestId,
 					maxTokens: limits.summaryMaxTokens,
 					prompt: formatCompactionPrompt(
 						current,
-						dropped,
+						batch.dropped,
 						limits.summaryMaxTokens,
+						batchLimit,
 					),
 				},
 			};
@@ -297,7 +384,7 @@ export function createCompactionSummaryHandler(
 				{
 					sessionRole: "auxiliary",
 					yields: true,
-					outputLimit: Math.min(1500, input.maxTokens + 300),
+					outputLimit: input.maxTokens + 300,
 					...(messageIds.length || itemIds.length
 						? { refs: { messageIds, itemIds } }
 						: {}),
@@ -327,6 +414,11 @@ export function createCompactionSummaryHandler(
 				cut.revision !== input.baseCutRevision ||
 				cut.seq !== input.baseCutSeq ||
 				cut.due ||
+				(store.stagedSummaryInTransaction(
+					tx,
+					input.conversationId,
+					cut.revision,
+				)?.id ?? null) !== input.previousStagedId ||
 				!summaryRefsValid(deps, tx, input.conversationId, input.sourceRefs)
 			)
 				return reject();
@@ -368,6 +460,15 @@ export function createCompactionSummaryHandler(
 				count: input.sourceRefs.length,
 				promptTokens: estimateTextTokens(text),
 			});
+			enqueueBatch(
+				deps,
+				tx,
+				input.conversationId,
+				cut,
+				input.throughSeq,
+				input.coveredThroughSeq,
+				claim.payload.budget,
+			);
 			return "applied";
 		},
 		cancelInTransaction(tx, job) {

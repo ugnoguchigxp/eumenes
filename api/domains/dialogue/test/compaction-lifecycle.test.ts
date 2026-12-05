@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { waitFor } from "../../../infrastructure/wait-for";
+import {
+	estimateJsonTokens,
+	estimateMessageTokens,
+	planWindow,
+} from "../../../infrastructure/context-budget";
 import { COMPACT_SUMMARY_KIND } from "../service/compaction-summary";
+import { workingLimits } from "../service/summary-format";
 import { choice, reply, setup, type Harness } from "./generation.fixture";
 import { saveItem } from "./memory-seed";
 
@@ -30,43 +36,136 @@ function staged(h: Harness) {
 	});
 }
 
-for (const window of [32_768, 262_144]) {
-	test(`the foreground and background share the ${window}-token window budget`, async () => {
-		const requests: number[] = [];
-		// The size-first bounds are the same for every window: a summary is prepared past three exchanges, a cut comes past five.
-		const soft = 3;
-		const hard = 5;
+for (const window of [32_768, 258_400]) {
+	test(`the foreground and background use the ${window}-token window and keep the latest input after compaction`, async () => {
+		const requested: { output: number; input: number }[] = [];
 		const h = (harness = await setup({
 			window,
+			memory: window === 32_768,
 			debugInference: {
 				captureInTransaction: (_, subject) => `req:${subject}`,
 				executeRequest: async (
 					requestId,
-					_messages,
+					messages,
 					_signal,
 					_preparation,
 					session,
 				) => {
-					requests.push(session!.outputLimit!);
+					if (!Array.isArray(messages))
+						throw new Error("expected chat messages");
+					requested.push({
+						output: session!.outputLimit!,
+						input: estimateMessageTokens(messages),
+					});
 					return { requestId, attemptId: "summary", value: "話題のまとめ" };
 				},
 			},
 		}));
-		for (let n = 1; n <= soft; n++) await say(h, `予定${n}`);
+		for (let n = 1; n <= 7; n++) await say(h, `短い予定${n}`);
 		expect(h.queue.list({ kind: COMPACT_SUMMARY_KIND }).items).toHaveLength(0);
-		await say(h, "次の予定");
-		await waitFor(() => !!staged(h));
-		expect(requests).toEqual([450]);
-		for (let n = soft + 2; n <= hard + 2; n++) await say(h, `予定${n}`);
+		expect(h.state.calls.at(-1)!.messages[2]!.content).toBe("短い予定1");
+		const hard = Math.floor(window * 0.8) - 8192;
+		const stepSize = window === 32_768 ? 1_400 : 3_000;
+		const firstLong = "初期の条件です。";
+		let latest = firstLong;
+		let maxRaw = 0;
+		for (let n = 0; n <= Math.ceil(hard / stepSize) + 2 && !active(h); n++) {
+			latest = `${n === 0 ? firstLong : `続きの条件${n}`} ${"あ".repeat(stepSize)}`;
+			await say(h, latest);
+			if (!active(h)) {
+				const call = h.state.calls.at(-1)!;
+				const tokens =
+					estimateMessageTokens(call.messages) +
+					estimateJsonTokens(call.toolDefinitions ?? []);
+				maxRaw = Math.max(maxRaw, tokens);
+			}
+			await waitFor(() =>
+				h.queue
+					.list({ kind: COMPACT_SUMMARY_KIND })
+					.items.every((job) => job.finishedAt !== null),
+			);
+		}
 		expect(active(h)).toMatchObject({ kind: "llm", text: "話題のまとめ" });
+		expect(maxRaw).toBeGreaterThan(hard * 0.8);
+		expect(requested[0]?.output).toBeGreaterThan(450);
+		expect(requested.every((call) => call.input < window - call.output)).toBe(
+			true,
+		);
+		if (window === 258_400) expect(requested.length).toBeGreaterThan(1);
+		const next = h.state.calls.at(-1)!.messages;
+		expect(next[1]!.content).toContain("## Summary");
+		expect(next.at(-1)!.content).toContain(latest);
+		expect(next.some((m) => m.content.includes(firstLong))).toBe(false);
+		expect(estimateMessageTokens(next)).toBeLessThan(hard);
+		if (window === 32_768) {
+			const beforeGap = active(h)!;
+			h.state.offsetMs += 31 * 60_000;
+			h.state.steps.push(
+				choice({ choice: "none" }),
+				{
+					calls: [{ name: "read_history", args: { query: "初期の条件です" } }],
+				},
+				{ text: "最初の話を踏まえて続けます。" },
+			);
+			await h.say("最初の条件を使って、その続きで。");
+			const resumed = h.state.calls.at(-1)!.messages;
+			expect(resumed[1]!.content).toContain(beforeGap.text);
+			expect(resumed.some((message) => message.content === latest)).toBe(true);
+			expect(
+				resumed.find((message) => (message.role as string) === "tool")?.content,
+			).toContain(firstLong);
+			expect(active(h)?.id).toBe(beforeGap.id);
+		}
 	});
 }
+
+test("a smaller replacement capacity compacts the history and keeps the new request intact", async () => {
+	let window = 258_400;
+	const h = (harness = await setup({ window }));
+	h.larm.llmContextWindowInTransaction = () => window;
+	for (let n = 1; n <= 8; n++)
+		await say(h, `合意条件${n} ${"あ".repeat(3_000)}`);
+	expect(active(h)).toBeNull();
+	expect(
+		h.state.calls
+			.at(-1)!
+			.messages.some((m) => m.content.startsWith("合意条件1 ")),
+	).toBe(true);
+	window = 32_768;
+	const request = `その条件で進める。 ${"書".repeat(3_500)} 最後の一文。`;
+	await say(h, request);
+	expect(active(h)).toMatchObject({ kind: "mechanical" });
+	const sent = h.state.calls.at(-1)!;
+	expect(sent.messages[1]!.content).toContain("## Summary");
+	expect(sent.messages.some((m) => m.content.startsWith("合意条件8 "))).toBe(
+		true,
+	);
+	expect(sent.messages.some((m) => m.content.startsWith("合意条件1 "))).toBe(
+		false,
+	);
+	expect(sent.messages.at(-1)!.content).toContain(request);
+	expect(sent.session?.context?.preserveHistory).toBe(true);
+});
+
+test("a known 258,400-token window fits the agreed thresholds and an unknown window uses the small fallback", () => {
+	const plan = planWindow({ window: 258_400, fixed: 3000 });
+	expect(workingLimits(plan)).toEqual({
+		window: 258_400,
+		hardTokens: 198_528,
+		softTokens: 158_822,
+		lowTokens: 99_264,
+		summaryMaxTokens: 4096,
+	});
+	expect(workingLimits(plan, false)).toMatchObject({
+		hardTokens: 900,
+		hardUsers: 5,
+	});
+});
 
 for (const background of [false, true]) {
 	test(`forgetting a read removes it from ${background ? "background" : "mechanical"} compaction and later model input`, async () => {
 		const prompts: string[] = [];
 		const h = (harness = await setup({
-			window: 32_768,
 			memory: true,
 			...(background
 				? {
@@ -83,6 +182,7 @@ for (const background of [false, true]) {
 				: {}),
 		}));
 		const original = await say(h, "受け取り番号は緑七号です。");
+		await h.dialogue.clearRecent("main");
 		const item = await saveItem(h.store, h.memory!, {
 			kind: "personal_fact",
 			semanticKey: "pickup.code",
@@ -90,7 +190,6 @@ for (const background of [false, true]) {
 			conversationId: "main",
 			messageId: original.inputMessageId,
 		});
-		h.state.offsetMs += 31 * 60_000;
 		h.state.steps.push(
 			choice({ choice: "none" }),
 			{ calls: [{ name: "read_memory", args: { query: "受け取り" } }] },
@@ -130,7 +229,7 @@ for (const background of [false, true]) {
 }
 
 test("a correction of a compacted utterance removes the old summary from the next input without Memory", async () => {
-	const h = (harness = await setup({ window: 32_768 }));
+	const h = (harness = await setup());
 	const runs = [];
 	for (let n = 0; n < 12; n++) runs.push(await say(h, `受け取り予定${n}号`));
 	const summary = active(h)!;
@@ -156,7 +255,6 @@ test("a correction of a compacted utterance removes the old summary from the nex
 
 test("a background result refused at adoption cannot become a staged or active summary", async () => {
 	const h = (harness = await setup({
-		window: 32_768,
 		debugInference: {
 			captureInTransaction: (_, subject) => `req:${subject}`,
 			executeRequest: async (requestId) => ({
@@ -171,10 +269,10 @@ test("a background result refused at adoption cannot become a staged or active s
 		cancelled.push(...ids);
 	};
 	h.larm.acceptInTransaction = (_, receipt) => receipt.attemptId !== "denied";
-	for (let n = 0; n < 9; n++) await say(h, `予定${n}`);
+	for (let n = 0; n < 4; n++) await say(h, `予定${n}`);
 	await waitFor(() => cancelled.length > 0);
 	expect(staged(h)).toBeNull();
-	for (let n = 9; n < 12; n++) await say(h, `予定${n}`);
+	for (let n = 4; n < 12; n++) await say(h, `予定${n}`);
 	expect(active(h)?.kind).toBe("mechanical");
 	expect(
 		h.state.calls
@@ -190,7 +288,6 @@ test("correcting a source during inference discards the pending summary before a
 	const finish = Promise.withResolvers<void>();
 	const cancelled: string[] = [];
 	const h = (harness = await setup({
-		window: 32_768,
 		debugInference: {
 			captureInTransaction: (_, subject) => `req:${subject}`,
 			executeRequest: async (requestId) => {
@@ -230,7 +327,6 @@ test("a delayed background claim still gets its full inference deadline", async 
 	let elapsed = 0;
 	let deadline = 0;
 	const h = (harness = await setup({
-		window: 32_768,
 		queue: { now: () => Date.now() + elapsed },
 		debugInference: {
 			captureInTransaction: (_, subject, _purpose, expires) => {
@@ -270,7 +366,6 @@ test("a delayed background claim still gets its full inference deadline", async 
 test("a second compaction round runs background LLM pre-compaction even though cut.revision stays unchanged", async () => {
 	let round = 0;
 	const h = (harness = await setup({
-		window: 32_768,
 		debugInference: {
 			captureInTransaction: (_, subject) => `req:${subject}`,
 			executeRequest: async (requestId) => ({
@@ -298,7 +393,6 @@ test("a second compaction round runs background LLM pre-compaction even though c
 
 test("an immediately excluded memory record hides its compacted summary before closure delete runs", async () => {
 	const h = (harness = await setup({
-		window: 32_768,
 		memory: true,
 	}));
 	await say(h, "通常話題1");

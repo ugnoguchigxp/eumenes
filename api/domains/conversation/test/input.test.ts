@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { createConversationService, migrations } from "..";
+import { estimateTextTokens } from "../../../infrastructure/context-budget";
 
 /**
  * What the conversation's input is built from (the conversation input specification, sections 6.3, 6.1.1, 7.4 and
@@ -160,6 +161,9 @@ test("a correction rewrites the user's utterance in place, never the announcemen
 		expect(
 			input.utterancesAfterInTransaction(db, "c1", 0).map((u) => u.text),
 		).toEqual(["七里ヶ浜", "調べますね。"]);
+		expect(
+			input.utterancesAfterInTransaction(db, "c1", 0)[0]!.estimatedTokens,
+		).toEqual({ text: estimateTextTokens("七里ヶ浜"), tools: 0 });
 		expect(input.cutInTransaction(db, "c1")!.revision).toBe(2);
 	});
 });
@@ -199,6 +203,15 @@ test("an agent's utterance keeps its turn's tool calls, written once, and a forg
 		expect(
 			input.utterancesAfterInTransaction(db, "c1", 0).map((u) => u.toolCalls),
 		).toEqual([[], [find, handed], [find]]);
+		expect(
+			input
+				.utterancesAfterInTransaction(db, "c1", 0)
+				.map((u) => u.estimatedTokens?.tools),
+		).toEqual([
+			0,
+			estimateTextTokens(JSON.stringify([find, handed])),
+			estimateTextTokens(JSON.stringify([find])),
+		]);
 		expect(
 			input.utterancesAfterInTransaction(db, "c1", 0).map((u) => u.notice),
 		).toEqual([
@@ -300,8 +313,11 @@ test("upgrading legacy summaries retires unverifiable text once and keeps the co
 	const file = join(dir, "db.sqlite3");
 	const legacy = openStore(
 		file,
-		migrations.filter(
-			(m) => m.id !== "conversation/0021-reset-unverified-summaries",
+		migrations.slice(
+			0,
+			migrations.findIndex(
+				(m) => m.id === "conversation/0021-reset-unverified-summaries",
+			),
 		),
 	);
 	const summary = {
@@ -318,7 +334,10 @@ test("upgrading legacy summaries retires unverifiable text once and keeps the co
 	};
 	const before = await legacy.write((db) => {
 		const input = createConversationService(legacy).input;
-		input.appendUtteranceInTransaction(db, say("user", "元の発言", "m1"));
+		db.query(
+			`INSERT INTO conversation_utterances
+			(conversation_id, seq, speaker, text, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		).run("c1", 1, "user", "元の発言", "m1", summary.at);
 		input.replaceActiveSummaryInTransaction(db, summary);
 		return input.writeCutInTransaction(db, "c1", {
 			seq: 1,

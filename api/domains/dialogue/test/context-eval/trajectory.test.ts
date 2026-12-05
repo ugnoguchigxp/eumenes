@@ -58,17 +58,20 @@ test("the system part stays the same and the recent conversation stays within th
 	}
 });
 
-test("the recent conversation is cut where the host's rules say: past five exchanges, and a long silence resumes the conversation", async () => {
+test("the fallback budget cuts after five exchanges and a long silence keeps the same summary", async () => {
 	const calls = await play(DEFAULT_TRAJECTORY);
 	expect(calls.map((c, i) => [`g${i + 1}`, c.cut?.reason ?? null])).toEqual(
-		calls.map((_, i) => [
-			`g${i + 1}`,
-			i === 7 ? "over_limit" : i === 8 ? "resumed" : null,
-		]),
+		calls.map((_, i) => [`g${i + 1}`, i === 7 ? "over_limit" : null]),
 	);
 	// The gap is said in the state, once.
 	expect(sectionOf(calls[8]!, "State")[0]).toMatch(/（前の発言から37分）$/);
 	expect(sectionOf(calls[9]!, "State")[0]).not.toContain("前の発言から");
+	const summary = (call: TrajectoryCall) =>
+		call.input.messages.flatMap((message) =>
+			sectionLines(message.content, "Summary"),
+		);
+	expect(summary(calls[7]!)).not.toHaveLength(0);
+	expect(summary(calls[8]!)).toEqual(summary(calls[7]!));
 });
 
 test("a memory saved after the profile was drawn waits until a cut draws `## Memory` again", async () => {

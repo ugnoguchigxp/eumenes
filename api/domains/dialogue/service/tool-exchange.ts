@@ -37,7 +37,7 @@ const CARRIED = new Set<string>([
 	ASK_STEP,
 ]);
 
-/** Carried tools that exist as real native tools and can be replayed in `assistant.tool_calls` + `tool` history. */
+/** Carried tools whose completed exchanges are shown in the conversation history. */
 const REPLAYABLE = new Set<string>(
 	[...CARRIED].filter((name) => name !== ASK_STEP),
 );
@@ -54,6 +54,31 @@ const RESULT_CHARS = {
 
 /** One call of a turn as it ran: the model's call and the host's result (`{ refused: true }` for a refused call). */
 export type ExchangeStep = { name: string; arguments: string; result: unknown };
+
+/** The reply lists every tool call, including hosted calls whose structured result was already recorded. */
+export function mergeReplyExchange(
+	hosted: readonly ExchangeStep[],
+	calls: readonly { name: string; arguments: string; content: string }[],
+): ExchangeStep[] {
+	const remaining = [...hosted];
+	const key = (args: string) =>
+		JSON.stringify(tryParseJson(args || "{}") ?? args);
+	const steps: ExchangeStep[] = [];
+	for (const call of calls) {
+		const args = key(call.arguments);
+		const at = remaining.findIndex(
+			(step) => step.name === call.name && key(step.arguments) === args,
+		);
+		if (at >= 0) steps.push(...remaining.splice(0, at + 1));
+		else
+			steps.push({
+				name: call.name,
+				arguments: call.arguments,
+				result: call.content,
+			});
+	}
+	return [...steps, ...remaining];
+}
 
 export const carriesExchange = (name: string) => CARRIED.has(name);
 
@@ -192,7 +217,8 @@ function carriedSearchOrDelegate(
 	name: string,
 	result: unknown,
 ): Record<string, unknown> {
-	const record = recordOf(result);
+	const value = typeof result === "string" ? tryParseJson(result) : result;
+	const record = recordOf(value);
 	if (record.refused === true) return { refused: true };
 	if (name === ASK_STEP) return {};
 	if (name === TOOL_NAMES.search)
@@ -222,6 +248,8 @@ function carriedSearchOrDelegate(
 	if (record.delegated === true) return { delegated: true };
 	if (typeof record.answered === "boolean")
 		return { answered: record.answered };
+	if (typeof result === "string" && value === undefined)
+		return { text: result };
 	return { delegated: false };
 }
 
@@ -320,9 +348,7 @@ export function carriedToolCalls(
 const MARKED_CALLS = 3;
 
 /**
- * One line naming the calls a reply made: all that later turns see of them (spec conversation-input-size-budget-
- * design-2026-11-28, section 7). A search keeps the ids it found, since the next turn may hand work to one of them;
- * a hand-over keeps where the work went. A result is read again with the read tools when it is needed.
+ * A short label for a history search result. A search names its candidates and a hand-over names its destination.
  */
 export function callsMark(calls: readonly UtteranceToolCall[]): string {
 	if (!calls.length) return "";
@@ -375,4 +401,15 @@ export function replayableCalls(
 			REPLAYABLE.has(call.name) &&
 			(includeAgency || !AGENDA_TOOLS.has(call.name)),
 	);
+}
+
+/** Stable, bounded records of completed calls, rendered as conversation data. */
+export function toolHistory(
+	utterance: Pick<import("../../conversation").Utterance, "toolCalls">,
+	includeAgency = true,
+): string {
+	const calls = replayableCalls(utterance, includeAgency);
+	return calls.length
+		? `[道具の記録]\n${calls.map((call) => JSON.stringify(call)).join("\n")}`
+		: "";
 }

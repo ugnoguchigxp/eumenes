@@ -472,7 +472,7 @@ export interface ConversationAgentPort {
 		ended: boolean;
 		/** Prepares user-visible output for a reply with no words. The write returns true when the output is published. */
 		prepareSilentOutput?(): Promise<((db: Database) => boolean) | undefined>;
-		/** The agency's own tool calls of the reply and what they answered: kept in the history of its replies. */
+		/** Tool calls made in the reply and their results, including calls handled by the host. */
 		calls?: ReadonlyArray<{ name: string; arguments: string; content: string }>;
 	}>;
 }

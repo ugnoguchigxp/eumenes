@@ -39,6 +39,7 @@ import {
 } from "./agent-session";
 import type { CallSessionRole } from "./attempt-record";
 import type { InferenceMemoryLedger } from "./memory-ledger";
+import type { ContextWindows } from "./snapshot-port";
 
 const log = getLogger("inference");
 /** Tokens kept free below the window for the estimate's error. */
@@ -51,6 +52,7 @@ export type CloudEnv = {
 	fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 	agents?: CloudAgents;
 	models?: ConnectionModelsService;
+	contextWindows?: ContextWindows;
 };
 
 function bounded(response: Response, limit: number) {
@@ -100,6 +102,7 @@ function fitMessages(
 		}
 		if (tokens > budget) throw new Error("context_window_exceeded");
 	} else if (tokens > budget) {
+		if (split?.preserveHistory) throw new Error("context_window_exceeded");
 		// The adopted history: the first `historyCount` non-system messages after the instructions. The first
 		// `protectedCount` of them hold `## Memory`: they stay, and the oldest exchanges go from after them.
 		const at: number[] = [];
@@ -251,8 +254,10 @@ async function agentRequest(
 	if (row.purpose !== "llm") throw new Error("cloud_agent_purpose_unsupported");
 	if (!env.agents) throw new Error("cloud_agent_unavailable");
 	// Fit first: dropping history turns changes the split the session resumes from.
+	const contextWindow =
+		env.contextWindows?.window(connection, resource) ?? resource.contextWindow;
 	const fitted = measureSyncStage("inference", "context_fit", () =>
-		fitMessages(row, resource, input, role?.context),
+		fitMessages(row, { ...resource, contextWindow }, input, role?.context),
 	);
 	const session = await agentSession(
 		env,
@@ -315,6 +320,12 @@ async function agentRequest(
 	}
 	if (session && result.contextWindow)
 		await learnContextWindow(env.store, session.id, result.contextWindow);
+	if (
+		connection.kind === "codex-sdk" &&
+		result.contextWindow &&
+		result.usageModel === resource.model
+	)
+		env.contextWindows?.record(connection, resource, result.contextWindow);
 	const finalUsage: AttemptUsage = {
 		input: result.inputTokens,
 		output: result.outputTokens,

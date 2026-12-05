@@ -29,6 +29,7 @@ test("the harness: append-only history with carried tool calls for conversation,
 		copyFilter: true,
 		users: 4,
 		withCalls: false,
+		utteranceLimit: 120,
 	});
 });
 

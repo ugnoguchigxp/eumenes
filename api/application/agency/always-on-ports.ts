@@ -3,11 +3,7 @@ import { markInput, prependInput } from "../../infrastructure/model-input";
 import { runRespond, emotionName } from "eumenes-agency";
 import { readToolInputs } from "../../domains/capabilities";
 import { replaceResourceUris } from "../../domains/dialogue";
-import {
-	goalMemoryTools,
-	goalReplyInstructions,
-	isGoalMemoryCall,
-} from "./always-on-goal-reply";
+import { goalMemoryTools, goalReplyInstructions } from "./always-on-goal-reply";
 import { goalScope, goalSlots, type createGoalAgenda } from "./goal-agenda";
 import { z } from "zod";
 import {
@@ -59,13 +55,6 @@ import {
 } from "./always-on-assignments";
 
 const log = getLogger("agency");
-/** The calls a reply keeps in its history: the agenda's own tools. */
-const AGENDA_TOOL_NAMES: ReadonlySet<string> = new Set([
-	START_PREPARATION,
-	READ_NOTE,
-	SHOW_NOTE,
-	SET_QUIET,
-]);
 /** Tool calls a reply may add for the agenda's own tools (the host's read tools keep theirs). */
 const AGENDA_TOOL_CALLS = 3;
 /** Compact descriptions for the agenda's static KV-cached tools (parameter schemas and validation stay identical). */
@@ -754,18 +743,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 			return {
 				text: reply.text,
 				ended: reply.ended,
-				...(c && run
-					? {
-							// A goal operation (through `memory`) and an operation on handed-over work (through
-							// `delegate`) were applied here: the conversation did not record those calls itself.
-							calls: reply.calls.filter(
-								(call) =>
-									AGENDA_TOOL_NAMES.has(call.name) ||
-									isGoalMemoryCall(call) ||
-									assignmentCall(call) !== null,
-							),
-						}
-					: {}),
+				calls: reply.calls,
 				...(prepareSilentOutput ? { prepareSilentOutput } : {}),
 				...(reply.emotion
 					? { emotion: deliveryEmotionOf(emotionName(reply.emotion)) }

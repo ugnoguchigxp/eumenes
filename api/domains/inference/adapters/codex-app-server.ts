@@ -54,6 +54,7 @@ export type CodexTurnResult = CodexUsage & {
 	text: string;
 	inputTokens: number | null;
 	outputTokens: number | null;
+	contextWindow?: number;
 };
 
 /** What makes two calls share a thread head: the model, the host's text, the output schema and the thinking level. */
@@ -130,6 +131,7 @@ export async function runCodexTurn(
 	let usage: CodexUsage | null = null;
 	let totals: CodexTotals | null = null;
 	let usageModel: string | null = turn.model;
+	let contextWindow: number | undefined;
 	lease.listen({
 		fail: (error) => finish(error),
 		notify(method, params) {
@@ -157,6 +159,8 @@ export async function runCodexTurn(
 					searched = true;
 			} else if (method === "thread/tokenUsage/updated") {
 				if (!turnId || params.turnId !== turnId) return;
+				const size = codexUsageLogFields(params.tokenUsage);
+				contextWindow = size.modelContextWindow ?? contextWindow;
 				const next = codexUsage(params.tokenUsage, usageModel, lease.baseline);
 				if (
 					next &&
@@ -175,7 +179,7 @@ export async function runCodexTurn(
 							promptTokens: next.inputTokens ?? undefined,
 							cachedTokens: next.cacheReadTokens ?? undefined,
 							completionTokens: next.outputTokens ?? undefined,
-							...codexUsageLogFields(params.tokenUsage),
+							...size,
 						});
 					usage = next;
 					totals = codexTotals(params.tokenUsage);
@@ -208,6 +212,7 @@ export async function runCodexTurn(
 						cacheCreationTokens: usage?.cacheCreationTokens ?? null,
 						reasoningTokens: usage?.reasoningTokens ?? null,
 						usageModel,
+						...(usageModel && contextWindow ? { contextWindow } : {}),
 					});
 				else finish(fail("codex_turn_failed"));
 			}

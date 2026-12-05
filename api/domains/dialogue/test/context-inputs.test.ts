@@ -198,7 +198,7 @@ test("a large input leaves the send metadata and callbacks from a previous mode 
 		h.state.steps.push(...reply("確認しました。"));
 		const run = await h.say("記録の容量を確認");
 		const inputs = h.dialogue.contextInputs!;
-		const capture = h.store.read((db) => inputs.begin(db, run, null))!;
+		const capture = h.store.read((db) => inputs.begin(db, run, () => null))!;
 		const oversized: ModelInput = {
 			boundary: "larm",
 			messages: [

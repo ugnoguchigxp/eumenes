@@ -85,7 +85,7 @@ export function createReferenceInputs(deps: {
 	): ReferenceInput {
 		if (!deps.healthy()) throw new Error("memory_unavailable");
 		const access = deps.access(db, "host.reference");
-		const sources: string[] = [];
+		const sources = new Set<string>();
 		let complete = true;
 		for (const id of new Set(input.messageIds ?? [])) {
 			const source = deps.conversation.sourceInTransaction(db, id);
@@ -93,8 +93,8 @@ export function createReferenceInputs(deps: {
 				complete = false;
 				continue;
 			}
-			sources.push(
-				id,
+			sources.add(id);
+			sources.add(
 				encode({
 					kind: "message",
 					id,
@@ -108,7 +108,7 @@ export function createReferenceInputs(deps: {
 			if (includeRun && source.message.role === "assistant") {
 				const run = readHostInput(db, source.message.runId ?? `message:${id}`);
 				if (run) {
-					sources.push(...run.sources);
+					for (const ref of run.sources) sources.add(ref);
 					complete &&= run.complete;
 				} else complete = false;
 			}
@@ -129,9 +129,9 @@ export function createReferenceInputs(deps: {
 				complete = false;
 				continue;
 			}
-			sources.push(
-				`memory:${id}`,
-				...item.sourceMessageIds,
+			sources.add(`memory:${id}`);
+			for (const messageId of item.sourceMessageIds) sources.add(messageId);
+			sources.add(
 				encode({
 					kind: "state",
 					id,
@@ -143,7 +143,7 @@ export function createReferenceInputs(deps: {
 				}),
 			);
 		}
-		return { sources: [...new Set(sources)], complete };
+		return { sources: [...sources], complete };
 	}
 	const api = {
 		readRunInTransaction: readHostInput,

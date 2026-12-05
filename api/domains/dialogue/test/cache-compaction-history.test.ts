@@ -22,8 +22,8 @@ afterEach(async () => {
 	h = undefined;
 });
 
-test("the working epoch keeps prior turns byte-identical across 6 turns, with a read marked and its result left out", async () => {
-	h = await setup({ memory: true });
+test("the working epoch keeps prior turns and their completed tool exchange byte-identical", async () => {
+	h = await setup({ memory: true, window: REFERENCE_WINDOW_TOKENS });
 	h.state.steps.push(
 		...reply("こんにちは。"),
 		choice({ choice: "none" }),
@@ -48,7 +48,7 @@ test("the working epoch keeps prior turns byte-identical across 6 turns, with a 
 	await h.say("ターン5です");
 	await h.say("ターン6です");
 
-	// Turn 3 through Turn 6 must share the exact same prefix (system + memory + turns 1..2 with the read's mark).
+	// Turn 3 through Turn 6 share the exact prefix, including the completed read.
 	const talkCalls = h.state.calls.filter((c) =>
 		c.messages.at(-1)?.content.includes("## User\nターン"),
 	);
@@ -59,13 +59,19 @@ test("the working epoch keeps prior turns byte-identical across 6 turns, with a 
 	const stableLen = t3.length - 1;
 	expect(stableLen).toBeGreaterThanOrEqual(5);
 	expect(t6.slice(0, stableLen)).toEqual(t3.slice(0, stableLen));
-	// Turn 6 names the Turn 2 `read_memory` call under the reply that made it; the result is not carried.
+	// The saved record is historical text, alongside the reply that used it.
 	expect(t6.some((m) => (m.role as string) === "tool")).toBe(false);
-	expect(
-		t6.some((m) =>
-			m.content.includes("鎌倉のカフェがお好きですね。\n[道具: read_memory]"),
-		),
-	).toBe(true);
+	const historical = t6.find((m) =>
+		m.content.startsWith("鎌倉のカフェがお好きですね。"),
+	)!;
+	const [, marker, record, ...rest] = historical.content.split("\n");
+	expect(marker).toBe("[道具の記録]");
+	expect(rest).toEqual([]);
+	expect(JSON.parse(record!)).toMatchObject({
+		name: "read_memory",
+		arguments: JSON.stringify({ query: "鎌倉" }),
+		result: expect.stringContaining("鎌倉のカフェが好き"),
+	});
 });
 
 test("hard limit cut promotes a valid staged summary in 0ms and renders `## Summary` below `## Memory`", async () => {
@@ -175,7 +181,7 @@ test("hard limit cut promotes a valid staged summary in 0ms and renders `## Summ
 	expect(afterForget).toBeNull();
 });
 
-test("hard limit without staged summary installs mechanical fallback and 30-minute gap clears it", async () => {
+test("the mechanical summary and recent words survive a 30-minute gap in the actual next reply", async () => {
 	let nowMs = Date.now();
 	h = await setup({ agency: agencyOf().agency });
 	h.state.steps.push(
@@ -224,33 +230,21 @@ test("hard limit without staged summary installs mechanical fallback and 30-minu
 	expect(active?.kind).toBe("mechanical");
 	expect(active?.text).toContain("delegate");
 
-	// After a 30-minute silence (`resumed`), both working area and active summary are cleared.
-	nowMs += 31 * 60_000;
-	const resumed = await h.store.write((db) =>
-		placeCutInTransaction(
-			{
-				store: h!.store,
-				conversation: h!.conversation,
-				clock: () => new Date(nowMs).toISOString(),
-				id: () => crypto.randomUUID(),
-			} as never,
-			db,
-			"main",
-			{
-				system: actualSystem,
-				window: null,
-				nowMs,
-				pending: new Set(),
-				limits,
-			},
-		),
+	h.state.offsetMs += 31 * 60_000;
+	h.state.steps.push(...reply("その続きを進めます。"));
+	await h.say("さっきの続きでお願いします");
+	const resumed = h.state.calls.at(-1)!.messages;
+	expect(resumed[1]!.content).toContain("## Summary");
+	expect(resumed[1]!.content).toContain(active!.text);
+	expect(resumed.some((m) => m.content.includes("もう一枚考えたい"))).toBe(
+		true,
 	);
-	expect(resumed.reason).toBe("resumed");
+	expect(resumed.at(-1)!.content).toContain("前の発言から31分");
 	expect(
 		h.store.read((db) =>
 			h!.conversation.input.activeSummaryInTransaction!(db, "main"),
 		),
-	).toBeNull();
+	).toMatchObject({ id: active!.id, coveredThroughSeq: placed.cut.seq });
 });
 
 test("read_history supports NFKC normalization, multi-token AND, partial fallback, and tool call tags", async () => {

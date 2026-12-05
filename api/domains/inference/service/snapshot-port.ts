@@ -1,9 +1,29 @@
 import type { Database } from "bun:sqlite";
-import type { Settings } from "../../settings/contracts";
+import type { Connection, Resource, Settings } from "../../settings/contracts";
 import type { SettingsService } from "../../settings";
 import type { LarmPort } from "../../larm";
 import type { InferencePort } from "../contracts";
 import type { InferenceMemoryLedger } from "./memory-ledger";
+
+/** A provider observation applies to this saved connection revision and model. */
+export function createContextWindows() {
+	const observed = new Map<string, number>();
+	const key = (connection: Connection, resource: Resource) =>
+		JSON.stringify([connection.id, connection.epoch, resource.model]);
+	return {
+		record(connection: Connection, resource: Resource, value: number) {
+			if (Number.isSafeInteger(value) && value > 0)
+				observed.set(key(connection, resource), value);
+		},
+		window(connection: Connection, resource: Resource) {
+			const actual = observed.get(key(connection, resource));
+			return actual && resource.contextWindow
+				? Math.min(actual, resource.contextWindow)
+				: (actual ?? resource.contextWindow);
+		},
+	};
+}
+export type ContextWindows = ReturnType<typeof createContextWindows>;
 
 /**
  * The model window (tokens) the LLM route of these settings gives: the saved resource's `contextWindow` on a
@@ -13,16 +33,21 @@ import type { InferenceMemoryLedger } from "./memory-ledger";
 function routeWindow(
 	snapshot: Settings,
 	port: (settings: Settings) => LarmPort,
+	windows: ContextWindows,
 ): number | null {
 	const route = snapshot.routes.llm;
 	if (route.mode !== "cloud-only")
 		return port(snapshot).llmContextWindow?.() ?? null;
-	return (
-		snapshot.resources.find(
-			(resource) =>
-				resource.id === route.fallbackId && resource.purpose === "llm",
-		)?.contextWindow ?? null
+	const resource = snapshot.resources.find(
+		(item) => item.id === route.fallbackId && item.purpose === "llm",
 	);
+	if (!resource) return null;
+	const connection = snapshot.connections.find(
+		(item) => item.id === resource.connectionId,
+	);
+	return connection
+		? windows.window(connection, resource)
+		: resource.contextWindow;
 }
 
 /** The settings a captured request stands on, and the model window those settings (or the saved ones) give. */
@@ -30,6 +55,7 @@ export function snapshotPort(
 	ledger: InferenceMemoryLedger,
 	settings: Pick<SettingsService, "get" | "inTransaction">,
 	port: (settings: Settings) => LarmPort,
+	windows = createContextWindows(),
 ): Required<
 	Pick<
 		InferencePort,
@@ -42,8 +68,8 @@ export function snapshotPort(
 		snapshotInTransaction: settings.inTransaction,
 		llmContextWindowInTransaction(db: Database, requestId: string) {
 			const snapshot = ledger.getRequest(db, requestId)?.snapshot;
-			return snapshot ? routeWindow(snapshot, port) : null;
+			return snapshot ? routeWindow(snapshot, port, windows) : null;
 		},
-		savedLlmContextWindow: () => routeWindow(settings.get(), port),
+		savedLlmContextWindow: () => routeWindow(settings.get(), port, windows),
 	};
 }

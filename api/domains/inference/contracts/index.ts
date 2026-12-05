@@ -177,14 +177,15 @@ export type CallSession = {
 	 * `main` only. Where the call's messages split, by position: the first `instructionCount` messages are the
 	 * instructions; the first `historyCount` user/assistant messages after them are the adopted exchanges stored in
 	 * the conversation ledger (the history a session resumes from); every other message is this turn's input.
-	 * Providers that cannot resume a session (LARM, Codex, OpenAI-compatible) ignore it and send `messages` whole.
 	 * `protectedCount`: the first messages of that history that carry the `## Memory` section; a list over the
 	 * window drops the history from after them, oldest first, so the memory is never dropped with it.
+	 * `preserveHistory`: the caller owns compaction. Fitting can reject an overfull input without dropping its history.
 	 */
 	context?: {
 		instructionCount: number;
 		historyCount: number;
 		protectedCount?: number;
+		preserveHistory?: true;
 	};
 	/**
 	 * `main` only. The marks a reply's feeling is read from when it starts with one of them (its leading emoji). A

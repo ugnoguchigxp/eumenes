@@ -265,7 +265,7 @@ test("the generation time is just after the newest thing the seed records", () =
 	).toBe(new Date(Date.parse(T(45)) + 1000).toISOString());
 });
 
-test("a generation after a long silence keeps nothing said before it, and says why and how long", async () => {
+test("a generation after a long silence retains the exchange and reports the time gap", async () => {
 	const wiring = await openSeedWiring();
 	try {
 		const session = createSession(wiring);
@@ -282,9 +282,14 @@ test("a generation after a long silence keeps nothing said before it, and says w
 			at: new Date(Date.parse(T(3)) + 3 * 3_600_000).toISOString(),
 			utterance: "三時間後",
 		});
-		expect(later.cut).toMatchObject({ reason: "resumed" });
-		// Nothing said before the silence stays: the work and the memory carry on.
-		expect(later.input.messages.map((m) => m.role)).toEqual(["system", "user"]);
+		expect(later.cut).toBeNull();
+		const past = later.input.messages
+			.slice(1, -1)
+			.map((m) => m.content)
+			.join("\n");
+		expect(past).toContain("こんにちは");
+		expect(past).toContain("一つ目");
+		expect(past).toContain("どうぞ");
 		expect(
 			sectionLines(later.input.messages.at(-1)!.content, "State")[0],
 		).toMatch(/（前の発言から3時間）$/);

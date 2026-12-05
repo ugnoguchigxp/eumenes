@@ -28,7 +28,11 @@ import { memoryArgs, parseCall, TOOL_NAMES } from "./generation-tools";
 import { refusalText, toolResultText } from "./result-text";
 import { parseChoice, strictChoiceSchema } from "./routed-choice";
 import { createTalkWork } from "./routed-talk-work";
-import { carriesExchange, type ExchangeStep } from "./tool-exchange";
+import {
+	carriesExchange,
+	mergeReplyExchange,
+	type ExchangeStep,
+} from "./tool-exchange";
 
 const log = getLogger("dialogue");
 /** The host's words for a turn whose call failed before anything was said. */
@@ -237,7 +241,7 @@ function turnModelCall(
 	});
 
 	/** One model call on the run's request: a streamed reply (`onDelta`) or a silent choice (`outputSchema`). */
-	return (
+	return async (
 		messages: ChatMessage[] | AgentMessage[],
 		onDelta: ((text: string) => void) | undefined,
 		extra: Pick<CallSession, "outputSchema" | "cloudOutputSchema">,
@@ -246,12 +250,18 @@ function turnModelCall(
 		signal.throwIfAborted();
 		const stream = deps.larm.executeStream;
 		if (!input.requestId || !stream) throw new Error("routed_turn_unavailable");
+		const fitted =
+			onDelta && input.fitHistory
+				? await input.fitHistory(messages, tools, signal, input.inputRevision)
+				: null;
+		signal.throwIfAborted();
 		onCall();
-		return withLogContext({ phase: "generation" }, () =>
+		const outgoing = (fitted?.messages ?? messages) as ChatMessage[];
+		const receipt = await withLogContext({ phase: "generation" }, () =>
 			stream.call(
 				deps.larm,
 				input.requestId!,
-				messages as ChatMessage[],
+				outgoing,
 				signal,
 				onDelta,
 				onDelta ? options.preparation : undefined,
@@ -259,6 +269,7 @@ function turnModelCall(
 				{
 					...session,
 					...(onDelta ? replySession() : {}),
+					...(fitted ? { context: fitted.context } : {}),
 					...extra,
 					...(onDelta && input.observeInput
 						? { observeInput: input.observeInput }
@@ -266,6 +277,7 @@ function turnModelCall(
 				},
 			),
 		);
+		return { receipt, messages: outgoing };
 	};
 }
 
@@ -390,10 +402,10 @@ function createTurn(
 		): Promise<ReturnType<typeof parseChoice> | "cut"> {
 			let answered: Receipt;
 			try {
-				answered = await call(messages, undefined, {
+				({ receipt: answered } = await call(messages, undefined, {
 					outputSchema: schema,
 					cloudOutputSchema: strictChoiceSchema(schema),
-				});
+				}));
 			} catch (error) {
 				if (signal.aborted || !(error instanceof Error)) throw error;
 				if (error.message === "chat_stream_incomplete") return "cut";
@@ -438,6 +450,7 @@ function createTurn(
 			let spoken = "";
 			let toolMade = false;
 			const saidBefore = said;
+			const exchangeBefore = exchange.length;
 			const toolPort = conversationToolPort(
 				this,
 				acts,
@@ -474,7 +487,7 @@ function createTurn(
 								return { text: output.finish(text), toolCalls: [] };
 							}
 							try {
-								const answered = await call(
+								const { receipt: answered, messages: sent } = await call(
 									request.messages as AgentMessage[],
 									output.delta,
 									{},
@@ -487,7 +500,7 @@ function createTurn(
 								receipt = answered;
 								const { imageAnswer: trace, ...reply } = completedTalk(
 									answered,
-									request.messages as ChatMessage[],
+									sent,
 									output,
 								);
 								talkImageAnswer = trace;
@@ -536,13 +549,8 @@ function createTurn(
 			}
 			if (debug.debugTarget) return;
 			emotion = reply.emotion;
-			// The agency's own tools: the exchange keeps them with the reply (later replies see what it did).
-			for (const call of reply.calls ?? [])
-				exchange.push({
-					name: call.name,
-					arguments: call.arguments,
-					result: call.content,
-				});
+			const hostSteps = exchange.splice(exchangeBefore);
+			exchange.push(...mergeReplyExchange(hostSteps, reply.calls ?? []));
 			imageAnswer = talkImageAnswer;
 			// The host's words said inside a tool (a question back) came after what the reply had said.
 			const hosted = said.slice(saidBefore.length).trim();

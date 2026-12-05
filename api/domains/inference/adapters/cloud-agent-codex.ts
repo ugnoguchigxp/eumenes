@@ -337,5 +337,6 @@ export async function runCodex(
 		cacheCreationTokens: result.cacheCreationTokens,
 		reasoningTokens: result.reasoningTokens,
 		usageModel: result.usageModel,
+		...(result.contextWindow ? { contextWindow: result.contextWindow } : {}),
 	};
 }

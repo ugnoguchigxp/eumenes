@@ -1,6 +1,6 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { ConversationService } from "../../conversation";
-import type { InferencePort } from "../../inference";
+import type { CallSession, InferencePort } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { MemoryService } from "../../memory";
 import type { PreparedMemory } from "./memory-window";
@@ -103,6 +103,8 @@ export type RoutedInput = {
 
 export interface GenerateInput {
 	limits: import("./summary-format").WorkingLimits;
+	/** Fits this turn's final messages, including the agency's state and any tool exchanges added meanwhile. */
+	fitHistory?: import("./answer-budget").FitHistory;
 	/** Previously presented candidates still callable for this conversation. */
 	offers?: import("./conversation-offers").ConversationOffer[];
 	/** Passed only to the model calls that produce this reply. */
@@ -146,11 +148,7 @@ export interface GenerateInput {
 	/** The toolchain a hand-over waits for the user's word on (a suspended work is unsaved): offered without a search. */
 	switching: ToolchainCard | null;
 	/** Where the adopted history sits; the first `protectedCount` history messages (`## Memory`) are never dropped. */
-	sessionContext: {
-		instructionCount: number;
-		historyCount: number;
-		protectedCount?: number;
-	};
+	sessionContext: NonNullable<CallSession["context"]>;
 	/** The memory window fixed at prepare time; re-checked in the adoption transaction. */
 	memory?: PreparedMemory;
 }

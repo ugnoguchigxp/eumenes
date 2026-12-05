@@ -5,8 +5,7 @@
  * Fully deterministic: the same code gives the same messages, so a difference between two runs is the code's.
  *
  * Offline evaluation only. Each generation is adopted the way the product's settle leaves the log, so the next one
- * sees the log grow at its end, and the re-constructions the window plan calls for (a resumed conversation, a cache
- * taken as lost, a section over its limit) happen where the product would make them.
+ * sees the log grow at its end. The production fitting step applies the same input limits on each generation.
  */
 import { estimateMessageTokens } from "../../../inference";
 import type { GenerateInput } from "../../service/context";
@@ -57,8 +56,8 @@ const SEARCH_ACTION = (query: string, id: string, title: string) => ({
 
 /**
  * Twelve generations. Generation 4 follows a memory step (a new State item); 5 hands work over and 6 is the fixed-text
- * generation a notice of the finished work starts; 8 is started by a notice and stays silent; 9 follows a silence over the resume
- * gap (a re-construction, where the profile takes in the waiting item); 11 follows an idle over the cache lifetime.
+ * generation a notice of the finished work starts; 8 is started by a notice and stays silent; 9 follows a long
+ * silence and still reads the existing history; 11 follows an idle over the cache lifetime.
  */
 export const DEFAULT_TRAJECTORY: Trajectory = {
 	seed: {
@@ -166,7 +165,7 @@ export const SMALL_WINDOW_TRAJECTORY: Trajectory = {
 	seed: { modelWindow: 48_000 },
 	turns: Array.from({ length: 20 }, (_, index) => ({
 		minute: index * 2,
-		utterance: `${index + 1}件目の相談です。${FILLER.repeat(8)}`,
+		utterance: `${index + 1}件目の相談です。${FILLER.repeat(64)}`,
 		reply: { text: `${index + 1}件目を承知しました。` },
 	})),
 };

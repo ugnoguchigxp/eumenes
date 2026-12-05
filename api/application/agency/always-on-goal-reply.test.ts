@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
 import { MEMORY_REQUEST_TOOL } from "../../domains/dialogue";
-import { goalMemoryTools, isGoalMemoryCall } from "./always-on-goal-reply";
+import { goalMemoryTools } from "./always-on-goal-reply";
 import { goalMemory } from "./goal-memory.fixture";
 
 const design = { id: "goal-design-current", digest: "a".repeat(64) };
@@ -213,13 +213,6 @@ test("any other call is the conversation's, and `memory` is offered for the goal
 	const g = goals();
 	const remember = { operation: "request", kind: "remember", what: "好み" };
 	const said = { operation: "request", kind: "goal", what: "毎朝走りたい" };
-	expect(isGoalMemoryCall({ name: "memory", arguments: "{}" })).toBe(false);
-	expect(
-		isGoalMemoryCall({
-			name: "memory",
-			arguments: JSON.stringify(goalMemory({ action: "list" }).args),
-		}),
-	).toBe(true);
 	// A goal the user spoke of, with no operation, is the steward's as before.
 	for (const args of [remember, said]) {
 		const result = await g.port.call(

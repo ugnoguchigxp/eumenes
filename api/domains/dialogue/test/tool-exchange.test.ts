@@ -12,9 +12,7 @@ import {
 
 /**
  * What a turn keeps of its searches and hand-overs (the tool-call reliability design, P1): the calls and the host's
- * short results, kept with the agent's words for a harness that draws them as native tool messages (the cloud
- * harness). The local harness draws the words alone (the local context budget design, section 4.3); its turns are
- * routed by the host, which searches with the user's words (the local harness rebuild plan).
+ * short results, kept with the agent's words as data for the main reply. Background calls read the words alone.
  */
 let h: Harness | undefined;
 afterEach(async () => {
@@ -59,13 +57,14 @@ test("a hand-over's search and delegation are kept with the reply and marked und
 	});
 	await h.say("ありがとう");
 	const said = "頼みました。";
-	// The main conversation shows the reply and one line naming what the search found and where the work went.
-	expect(recent()).toEqual([
-		{
-			role: "assistant",
-			content: `${said}\n[道具: find_toolchain→${IMAGE.id}「${IMAGE.title}」、${INSTANT.id}「${INSTANT.title}」、delegate(${IMAGE.id})→a1]`,
-		},
-	]);
+	// Each model-requested call appears once with its saved arguments and result.
+	const history = recent();
+	expect(history.map((m) => m.role)).toEqual(["assistant"]);
+	const [words, marker, ...records] = history[0]!.content.split("\n");
+	expect([words, marker]).toEqual([said, "[道具の記録]"]);
+	expect(records.map((record) => JSON.parse(record))).toEqual(
+		kept(said).toolCalls,
+	);
 	expect(
 		kept(said).toolCalls.map(({ name, arguments: args, result }) => ({
 			name,
@@ -93,6 +92,9 @@ test("a hand-over's search and delegation are kept with the reply and marked und
 		false,
 	);
 	expect(background.messages.some((m) => m.content.includes(said))).toBe(true);
+	expect(
+		background.messages.some((m) => m.content.includes("[道具の記録]")),
+	).toBe(false);
 });
 
 test("an assignment's id and a read tool's result are kept as normalized snapshots", async () => {

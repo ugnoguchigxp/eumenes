@@ -105,9 +105,8 @@ export function memoryLines(
 }
 
 /**
- * The items of the window whose sources the agency still holds current. The sources of all of them are captured once
- * (the memory builds its records for each capture): when that whole is current so is each item, and only a window
- * with something stale in it is judged item by item.
+ * A published item may be withdrawn while a reply is using its window. Validate the whole profile together,
+ * and check each item only when a source or a revision has changed.
  */
 export function currentProfileItems(
 	deps: DialogueDeps,
@@ -115,21 +114,19 @@ export function currentProfileItems(
 	conversationId: string,
 	items: readonly ProfileItem[],
 ): readonly ProfileItem[] {
-	const agency = deps.agency;
-	if (!agency?.isCurrentInputInTransaction || !items.length) return items;
-	const current = (list: readonly ProfileItem[]) =>
-		agency.isCurrentInputInTransaction!(
-			tx,
-			deps.memory?.referenceInputs.captureInTransaction(tx, {
-				itemIds: list.map((item) => item.id),
-				itemRevisions: Object.fromEntries(
-					list.map((item) => [item.id, item.revision]),
-				),
-			}) ?? {
-				sources: list.map((item) => `memory:${item.id}`),
-				complete: false,
-			},
-			conversationId,
+	if (!items.length || !deps.memory) return items;
+	const current = (list: readonly ProfileItem[]) => {
+		const refs = deps.memory!.referenceInputs.captureInTransaction(tx, {
+			itemIds: list.map((item) => item.id),
+			itemRevisions: Object.fromEntries(
+				list.map((item) => [item.id, item.revision]),
+			),
+		});
+		return (
+			refs.complete &&
+			deps.agency?.isCurrentInputInTransaction?.(tx, refs, conversationId) !==
+				false
 		);
+	};
 	return current(items) ? items : items.filter((item) => current([item]));
 }

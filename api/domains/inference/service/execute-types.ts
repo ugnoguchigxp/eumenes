@@ -70,6 +70,7 @@ export type Env = {
 	/** Speech synthesis takes turns here: one TTS request runs at a time. */
 	speechLane: SpeechLane;
 	collectionAdoptions: Map<string, CollectionAdoption>;
+	contextWindows?: import("./snapshot-port").ContextWindows;
 	port(s: Settings): LarmPort;
 	resolve(
 		row: RequestRow,

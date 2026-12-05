@@ -318,6 +318,7 @@ export async function startWork(
 				fetch: env.options.fetch,
 				agents: env.options.cloudAgents,
 				models: env.options.connectionModels,
+				contextWindows: env.contextWindows,
 			},
 			row,
 			args.sent,

@@ -17,6 +17,7 @@ type HistoryRange = {
 	instructionCount: number;
 	historyCount: number;
 	protectedCount?: number;
+	preserveHistory?: true;
 };
 
 /**
@@ -57,6 +58,7 @@ export function fitContext(
 		}
 		if (tokens > budget) throw new Error("context_window_exceeded");
 	} else if (tokens > budget) {
+		if (range?.preserveHistory) throw new Error("context_window_exceeded");
 		// The adopted history is the first `historyCount` user/assistant messages after the instructions (system
 		// messages between them, such as the working memory, are not history). The first `protectedCount` of them stay.
 		const at: number[] = [];

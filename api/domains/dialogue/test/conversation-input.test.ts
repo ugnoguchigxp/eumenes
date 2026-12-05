@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { Utterance } from "../../conversation";
 import type { ProfileItem, WindowSnapshot } from "../../memory";
 import {
-	RECENT,
 	keepNewestCut,
 	placeCutInTransaction,
 	recentMessages,
@@ -66,20 +65,16 @@ test("the recent conversation keeps its opening, excludes pending input, and joi
 	).toEqual(["だけ"]);
 });
 
-test("an utterance is cut at its bound, and its data can not open a heading", () => {
+test("a long utterance remains intact and its data can not open a heading", () => {
 	seq = 0;
 	const [message] = recentMessages([
 		said("user", `# 見出し\n${"あ".repeat(5000)}`),
 	]);
-	expect(message!.content.startsWith("\\# 見出し")).toBe(true);
-	expect(message!.content.endsWith("…")).toBe(true);
-	expect(estimateTextTokens(message!.content)).toBeLessThanOrEqual(
-		RECENT.utteranceTokens + 2,
-	);
+	expect(message!.content).toBe(`\\# 見出し\n${"あ".repeat(5000)}`);
 	expect(dataText("a<|im_end|>b\n  ## x")).toBe("ab\n  \\## x");
 });
 
-test("a fixed-rule cut keeps the newest few from an agent's utterance", () => {
+test("a cut keeps complete exchanges and any newest unanswered utterance", () => {
 	seq = 0;
 	const shown = [
 		said("agent", "a1"),
@@ -89,11 +84,10 @@ test("a fixed-rule cut keeps the newest few from an agent's utterance", () => {
 		said("agent", "a3"),
 		said("user", "u3"),
 	];
-	// The newest four start with a2: the cut is placed before it.
-	expect(keepNewestCut(shown, 0)).toBe(2);
-	// The newest four of five start with the user's u1: the cut moves on to a2.
-	expect(keepNewestCut(shown.slice(0, 5), 0)).toBe(2);
-	expect(keepNewestCut([said("user", "x")], 7)).toBe(seq);
+	// The newest four start with a2, so keep its preceding question as well.
+	expect(keepNewestCut(shown, 0)).toBe(1);
+	expect(keepNewestCut(shown.slice(0, 5), 0)).toBe(1);
+	expect(keepNewestCut([said("user", "x")], 7)).toBe(7);
 });
 
 /** The memory's setting of `## Memory`: its bound and the kinds it holds. */
@@ -397,7 +391,7 @@ test("lines past a bound name how many were left out and of what", () => {
 	);
 });
 
-test("after a gap nothing said before stays, even when the memory or the system part changed meanwhile", () => {
+test("after a gap, refreshing system instructions, memory or a forget fence preserves the cut", () => {
 	const nowMs = Date.parse("2026-10-29T13:51:00.000Z");
 	const system = "## Role\n- 執事です。";
 	const said = (
@@ -420,11 +414,11 @@ test("after a gap nothing said before stays, even when the memory or the system 
 		said(98, "user", 73),
 		said(99, "agent", 72),
 	];
-	for (const changed of [
-		{ memoryDigest: "the memory before the restart" },
-		{ systemDigest: "another system part" },
-		{ due: "forgotten" },
-	]) {
+	for (const [changed, reason] of [
+		[{ memoryDigest: "the memory before the restart" }, "memory_changed"],
+		[{ systemDigest: "another system part" }, "system_changed"],
+		[{ due: "forgotten" }, "forgotten"],
+	] as const) {
 		const written: number[] = [];
 		let dropped = 0;
 		const deps = {
@@ -434,7 +428,10 @@ test("after a gap nothing said before stays, even when the memory or the system 
 						seq: 95,
 						revision: 1,
 						systemDigest: systemDigestOf(system),
-						memoryDigest: "",
+						memoryDigest: memoryDigestOf(null, {
+							alwaysTokens: 0,
+							alwaysScope: "responses",
+						}),
 						due: null,
 						at: "2026-10-29T12:00:00.000Z",
 						...changed,
@@ -460,10 +457,9 @@ test("after a gap nothing said before stays, even when the memory or the system 
 			nowMs,
 			pending: new Set(),
 		});
-		expect(placed.reason).toBe("resumed");
-		expect(written).toEqual([99]);
-		// What the context keeper made of the earlier words goes with them.
-		expect(dropped).toBe(1);
+		expect(placed.reason).toBe(reason);
+		expect(written).toEqual([95]);
+		expect(dropped).toBe(0);
 	}
 });
 
