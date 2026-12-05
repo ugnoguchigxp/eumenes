@@ -77,6 +77,7 @@ out({method:"turn/completed",params:{threadId:"t",turn:{id:turnId,status:"comple
 			usageModel: null,
 		});
 		expect(first.observations).not.toHaveLength(0);
+		expect(first.result.contextWindow).toBeUndefined();
 		const updates = () =>
 			lines
 				.map((line) => JSON.parse(line))
@@ -102,6 +103,7 @@ out({method:"turn/completed",params:{threadId:"t",turn:{id:turnId,status:"comple
 			cacheReadTokens: 625 - 125,
 			reasoningTokens: 50 - 10,
 			usageModel: "fixture-a",
+			contextWindow: 4096,
 		});
 		expect(updates().slice(2)).toMatchObject([
 			{ attemptId: "attempt-3", mode: "append", promptTokens: 850 },

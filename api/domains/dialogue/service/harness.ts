@@ -14,8 +14,10 @@ export type ConversationHarness = {
 		copyFilter: boolean;
 		/** The user's utterances the recent conversation keeps, with the agent's words after the oldest; absent: all after the cut. */
 		users?: number;
-		/** Replay carried tool calls and results from the recent conversation (`false` keeps words only). */
+		/** Draw the saved tool arguments and results as data (`false` keeps words only). */
 		withCalls?: boolean;
+		/** Optional cap on each utterance in a background prompt. */
+		utteranceLimit?: number;
 	};
 	call: {
 		/** Tokens of one model call, the reasoning included. */
@@ -45,7 +47,12 @@ export const localHarness: ConversationHarness = conversationHarness;
  * `backgroundMessage` carries `{ role, content }` only) and bounded user turns.
  */
 export const backgroundHarness: ConversationHarness = {
-	history: { copyFilter: true, users: 4, withCalls: false },
+	history: {
+		copyFilter: true,
+		users: 4,
+		withCalls: false,
+		utteranceLimit: 120,
+	},
 	call: { outputLimit: 4096 },
 	gates: { systemCopy: true },
 };

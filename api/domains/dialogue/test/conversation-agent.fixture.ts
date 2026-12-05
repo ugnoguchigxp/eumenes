@@ -9,7 +9,10 @@ export const testConversationAgent: ConversationAgentPort = {
 	system: () => ({ base: "" }),
 	handsWork: () => true,
 	async respond(input) {
-		const reply = await runRespond({ ...input, emotion: false });
-		return { text: reply.text, ended: reply.ended };
+		const { text, ended, calls } = await runRespond({
+			...input,
+			emotion: false,
+		});
+		return { text, ended, calls };
 	},
 };

@@ -205,10 +205,6 @@ function briefSlot(row: Json) {
 	};
 }
 
-/** A `memory` call that operates the registered goals: one this host applies, not the conversation. */
-export const isGoalMemoryCall = (call: { name: string; arguments: string }) =>
-	goalCall(call) !== null;
-
 /** A `memory` call that operates the registered goals (parsed), or null for any other call. */
 function goalCall(call: { name: string; arguments: string }) {
 	if (call.name !== MEMORY) return null;

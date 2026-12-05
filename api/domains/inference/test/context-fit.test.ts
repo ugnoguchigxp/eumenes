@@ -15,7 +15,7 @@ const turn = (i: number) => ({
 async function send(
 	h: Awaited<ReturnType<typeof setup>>,
 	list: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-	options: { exact: boolean; historyCount?: number },
+	options: { exact: boolean; historyCount?: number; preserveHistory?: true },
 ) {
 	const id = await h.store.write((db) => {
 		const requestId = h.inference.captureInTransaction!(
@@ -39,7 +39,11 @@ async function send(
 			? undefined
 			: {
 					sessionRole: "main",
-					context: { instructionCount: 1, historyCount: options.historyCount },
+					context: {
+						instructionCount: 1,
+						historyCount: options.historyCount,
+						preserveHistory: options.preserveHistory,
+					},
 				},
 	);
 	return (
@@ -68,6 +72,23 @@ test("an exact request over the window drops the oldest history turns instead of
 	expect(contents.slice(1, -1)).toEqual(
 		list.slice(list.length - 1 - (sent.length - 2), -1).map((m) => m.content),
 	);
+});
+
+test("an overfull request whose caller owns compaction is rejected before sending", async () => {
+	const h = await setup();
+	const list = [
+		{ role: "system" as const, content: "system" },
+		...Array.from({ length: 10 }, (_, i) => turn(i)),
+		{ role: "user" as const, content: "request" },
+	];
+	await expect(
+		send(h, list, {
+			exact: true,
+			historyCount: 10,
+			preserveHistory: true,
+		}),
+	).rejects.toThrow("context_window_exceeded");
+	expect(h.payloads).toEqual([]);
 });
 
 test("an exact request without the position of its history, or that history cannot fix, is sent as it is", async () => {

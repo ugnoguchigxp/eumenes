@@ -4,12 +4,38 @@ import {
 	type InputOrigin,
 } from "../../../infrastructure/model-input";
 import { estimateMessageTokens } from "../../inference";
+import { exchangeEnd } from "../../../infrastructure/context-budget";
 import type { ChatMessage } from "./context";
 import { withLastMessage, type ConversationPrefix } from "./conversation-input";
 import { INPUT_HEADINGS, dataText, joinSections, section } from "./input-text";
 import { stateText } from "./state-text";
 
 const log = getLogger("dialogue");
+
+/** Splits the stable history from the current turn while keeping the opening memory and summary together. */
+export function answerSessionContext({
+	messages,
+	separateMemory,
+}: Pick<ConversationPrefix, "messages" | "separateMemory">) {
+	const joinsLast =
+		!separateMemory && messages.length > 1 && messages.at(-1)!.role === "user";
+	const historyCount = messages.length - 1 - (joinsLast ? 1 : 0);
+	const historyRoles = messages
+		.slice(1, 1 + historyCount)
+		.map((message) => message.role);
+	const protectedCount =
+		historyCount > 0 && messages[1]!.content.startsWith(INPUT_HEADINGS.memory)
+			? separateMemory
+				? 1
+				: exchangeEnd(historyRoles, 0, historyCount)
+			: 0;
+	return {
+		instructionCount: 1,
+		historyCount,
+		...(protectedCount ? { protectedCount } : {}),
+		...(separateMemory ? { preserveHistory: true as const } : {}),
+	};
+}
 
 /** Draw the answering call's State, notice and latest words, with attribution at the renderer's offsets. */
 export function answerMessages(

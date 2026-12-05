@@ -39,9 +39,10 @@ const remember = (text: string, key: string, quote = text) =>
 		memory: { kind: "preference", semanticKey: key, text },
 	});
 
-async function open() {
+async function open(window?: number) {
 	h = await setup({
 		memory: true,
+		window,
 		conversationAgent: { ...testConversationAgent, handsWork: () => false },
 	});
 	return h;
@@ -289,6 +290,26 @@ test("the steward's closure delete, started at once by the run's own forget, doe
 			h!.memory!.blockedMessageIdsInTransaction(db, [first.inputMessageId]),
 		),
 	).toEqual(new Set([first.inputMessageId]));
+});
+
+test("a wide reply uses the history after its own forget without resending the forgotten text", async () => {
+	await open(32_768);
+	await shownFact();
+	h!.state.steps.push(
+		choice({ choice: "none" }),
+		memoryCall({ kind: "forget", what: "辛いものの好み", ref: "m1" }),
+		{ text: "忘れました。" },
+	);
+	const run = await h!.say("前に話した好みは忘れて");
+	const [first, after] = h!.state.calls.slice(-2);
+	expect(
+		first!.messages.some((message) => message.content.includes(SPICY)),
+	).toBe(true);
+	expect(
+		after!.messages.some((message) => message.content.includes(SPICY)),
+	).toBe(false);
+	expect(toolResult(after!)).toContain('"status":"applied"');
+	expect(h!.dialogue.answerText(run.id)).toBe("忘れました。");
 });
 
 test("a reply made again after the run's own forget still shows the user's request", async () => {

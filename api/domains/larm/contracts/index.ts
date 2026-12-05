@@ -109,12 +109,13 @@ export type LarmCallOptions = {
 	 * `exact` only: where the adopted history sits in the host-fixed list (the first `instructionCount` messages are
 	 * instructions, then `historyCount` user/assistant messages). If the list is over the window, the oldest of
 	 * these are dropped first; without it nothing is dropped. The first `protectedCount` of them hold `## Memory` and
-	 * are never dropped: the oldest exchanges go from after them.
+	 * are never dropped: the oldest exchanges go from after them. With `preserveHistory`, the caller owns compaction.
 	 */
 	history?: {
 		instructionCount: number;
 		historyCount: number;
 		protectedCount?: number;
+		preserveHistory?: true;
 	};
 	onExchange?: (exchange: LarmExchange) => Promise<void>;
 	speechVoice?: string;

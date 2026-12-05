@@ -2,6 +2,7 @@ import { inheritedHistorySources } from "./history-sources";
 import { backgroundInput } from "./background-input";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../../infrastructure/system-context";
+import { headWithin } from "../../../infrastructure/context-budget";
 import {
 	copyInputOrigins,
 	markInput,
@@ -9,7 +10,6 @@ import {
 	type InputOrigin,
 } from "../../../infrastructure/model-input";
 import { systemCopyCheck } from "./conversation-output";
-import { headWithin } from "../../../infrastructure/context-budget";
 import { sha256Hex } from "../../../infrastructure/digest";
 import type { ConversationCut, Utterance } from "../../conversation";
 import { imageReferenceText } from "../../conversation";
@@ -28,17 +28,12 @@ import {
 	memoryLines,
 } from "./memory-lines";
 import {
-	RECENT,
 	compactOnOverLimitInTransaction,
-	keepNewestCut,
 	overHardLimit,
 	summaryRefsValid,
-	tokensOf,
-	utteranceTokens,
-	workingLimits,
 	type WorkingLimits,
 } from "./summary-format";
-import { callsMark, replayableCalls } from "./tool-exchange";
+import { toolHistory } from "./tool-exchange";
 import { stateLinesInTransaction, stateText } from "./state-text";
 import { documentReferencesInText } from "./resource-context";
 
@@ -49,7 +44,7 @@ export {
 	utteranceTokens,
 	workingLimits,
 	type WorkingLimits,
-};
+} from "./summary-format";
 
 /** The system part of every call on the conversation's prompt (section 4). */
 export function conversationSystem(
@@ -93,36 +88,37 @@ export function recentUtterances(
 	return shown.slice(from);
 }
 
-/**
- * The recent conversation as native messages: one per side's run of utterances, each utterance within its bound. The
- * calls a reply made are drawn as one line under its words (`callsMark`), never as the calls and results themselves:
- * a result is read again when a later turn needs it.
- */
+/** The recent conversation with its completed calls attached as historical data. */
 export function recentMessages(
 	utterances: readonly Utterance[],
 	imageNotes: ReadonlyMap<string, string> = new Map(),
-	/** Mark the calls each reply made. */
+	/** Draw the saved calls and results. */
 	withCalls = false,
 	originOf?: (utterance: Utterance) => InputOrigin,
 	/** Include agency-owned tools (`start_preparation`, `read_note`, goal tools) when the agency serves replies. */
 	includeAgency = withCalls,
+	layout?: { separate?: boolean; utteranceLimit?: number },
 ): ChatMessage[] {
 	const messages: ChatMessage[] = [];
 	for (const u of utterances) {
 		const role = u.speaker === "user" ? "user" : "assistant";
 		const note = u.messageId ? imageNotes.get(u.messageId) : null;
-		const mark =
-			withCalls && role === "assistant"
-				? callsMark(replayableCalls(u, includeAgency))
-				: "";
+		const calls =
+			withCalls && role === "assistant" ? toolHistory(u, includeAgency) : "";
 		const text = dataText(
-			[headWithin(u.text, RECENT.utteranceTokens).text, note, mark]
+			[
+				layout?.utteranceLimit === undefined
+					? u.text
+					: headWithin(u.text, layout.utteranceLimit).text,
+				note,
+				calls,
+			]
 				.filter(Boolean)
 				.join("\n"),
 		);
 		const origin = originOf?.(u);
 		const last = messages.at(-1);
-		if (last && last.role === role) {
+		if (!layout?.separate && last && last.role === role) {
 			const from = last.content.length + 1;
 			last.content += `\n${text}`;
 			if (origin) markInput(last, origin, from);
@@ -134,36 +130,7 @@ export function recentMessages(
 	return messages;
 }
 
-/** Why the host cuts by its fixed rule now (section 6.1.1 ② to ⑤), or null. */
-function fixedCutReason(
-	cut: ConversationCut,
-	shown: readonly Utterance[],
-	input: {
-		systemDigest: string;
-		memoryDigest: string;
-		nowMs: number;
-		limits?: WorkingLimits;
-	},
-): string | null {
-	// A gap comes first: it keeps nothing of what was said before, which serves every other reason too (a memory or
-	// system part changed while away must not leave the old words standing).
-	const last = shown.at(-1);
-	if (last && input.nowMs - Date.parse(last.at) >= RECENT.gapMs)
-		return "resumed";
-	if (cut.due) return cut.due;
-	if (cut.systemDigest !== input.systemDigest) return "system_changed";
-	if (cut.memoryDigest !== input.memoryDigest) return "memory_changed";
-	if (overHardLimit(shown, input.limits)) return "over_limit";
-	return null;
-}
-
-/**
- * Places the recent conversation's cut by the host's fixed rules (section 6.1.1 ② to ⑤), inside the caller's write
- * transaction: a first input starts at the beginning; a forget inside it, another system part or memory version or
- * the hard limit keep the newest few; a conversation resumed after a gap keeps none of what was said before it (the
- * work and the memory carry on). A cut that changes the memory republishes it first (the waiting additions join
- * `## Memory` only here). Returns the cut and why it moved (null when it stayed).
- */
+/** Refresh the stable prefix when its sources change. Input pressure moves the history boundary. */
 export function placeCutInTransaction(
 	deps: DialogueDeps,
 	tx: Database,
@@ -174,6 +141,12 @@ export function placeCutInTransaction(
 		nowMs: number;
 		pending: ReadonlySet<string>;
 		limits?: WorkingLimits;
+		/** A known model is fitted once its complete request is available. */
+		deferBudget?: boolean;
+		/** A second composition of a running turn keeps the memory published for that turn. */
+		freezeMemory?: boolean;
+		/** Use this turn's validated history when the exact outgoing request is being sized. */
+		shown?: readonly Utterance[];
 	},
 ): {
 	cut: ConversationCut;
@@ -188,65 +161,92 @@ export function placeCutInTransaction(
 		window,
 		alwaysBudgetInTransaction(deps, tx),
 	);
-	const existing = store.cutInTransaction(tx, conversationId);
-	if (!existing)
-		return {
-			cut: store.writeCutInTransaction(tx, conversationId, {
-				seq: 0,
-				systemDigest,
-				memoryDigest,
-				at,
-			}),
-			reason: "started",
-			window,
-		};
-	const rawShown = store.utterancesAfterInTransaction(
-		tx,
-		conversationId,
-		existing.seq,
-	);
-	const withheld = excludedOnlyIn(
-		deps,
-		tx,
-		rawShown.flatMap((u) => (u.messageId ? [u.messageId] : [])),
-	);
-	const shown = rawShown.filter(
-		(u) =>
-			!(u.messageId && withheld.has(u.messageId)) &&
-			!(u.speaker === "user" && u.messageId && input.pending.has(u.messageId)),
-	);
-	const reason = fixedCutReason(existing, shown, {
-		systemDigest,
-		memoryDigest,
-		nowMs: input.nowMs,
-		limits: input.limits,
-	});
-	if (!reason) return { cut: existing, reason: null, window };
-	// Nothing said before a gap stays, nor the input states or compacted summaries saved for it.
-	if (reason === "resumed") {
-		store.dropStatesInTransaction(tx, conversationId);
-		store.clearSummariesInTransaction?.(tx, conversationId);
-	} else if (reason !== "over_limit")
-		store.clearStagedSummariesInTransaction?.(tx, conversationId);
-	const targetSeq =
-		reason === "resumed"
-			? (shown.at(-1)?.seq ?? existing.seq)
-			: reason === "over_limit"
-				? compactOnOverLimitInTransaction(
-						deps,
+	const prior = store.cutInTransaction(tx, conversationId);
+	const existing =
+		prior ??
+		store.writeCutInTransaction(tx, conversationId, {
+			seq: 0,
+			systemDigest,
+			memoryDigest,
+			at,
+		});
+	let shown = input.shown;
+	if (!shown && !input.deferBudget) {
+		const raw = store.utterancesAfterInTransaction(
+			tx,
+			conversationId,
+			existing.seq,
+		);
+		const withheld = excludedOnlyIn(
+			deps,
+			tx,
+			raw.flatMap((u) => (u.messageId ? [u.messageId] : [])),
+		);
+		shown = raw
+			.filter((u) => !(u.messageId && withheld.has(u.messageId)))
+			.filter(
+				(u) =>
+					!(
+						u.speaker === "user" &&
+						u.messageId &&
+						input.pending.has(u.messageId)
+					),
+			);
+	}
+	const overLimit = shown !== undefined && overHardLimit(shown, input.limits);
+	const hasPendingProfile =
+		window && (window.republishRequested || window.newMemories.length > 0);
+	const last =
+		!input.freezeMemory && hasPendingProfile
+			? store
+					.latestUtterancesInTransaction(
 						tx,
 						conversationId,
-						existing,
-						shown,
-						at,
-						input.limits,
+						input.pending.size + 1,
 					)
-				: keepNewestCut(shown, existing.seq, input.limits);
+					.find(
+						(u) =>
+							!(
+								u.speaker === "user" &&
+								u.messageId &&
+								input.pending.has(u.messageId)
+							),
+					)
+			: undefined;
+	const refreshProfile =
+		last && input.nowMs - Date.parse(last.at) >= 30 * 60_000;
+	const reason = overLimit
+		? "over_limit"
+		: (existing.due ??
+			(existing.systemDigest !== systemDigest
+				? "system_changed"
+				: existing.memoryDigest !== memoryDigest || refreshProfile
+					? "memory_changed"
+					: null));
+	if (!reason)
+		return { cut: existing, reason: prior ? null : "started", window };
+	const targetSeq =
+		overLimit && shown
+			? compactOnOverLimitInTransaction(
+					deps,
+					tx,
+					conversationId,
+					existing,
+					shown,
+					at,
+					input.limits,
+				)
+			: existing.seq;
+	if (targetSeq === existing.seq && reason === "over_limit" && !existing.due)
+		return { cut: existing, reason: prior ? null : "started", window };
+	if (targetSeq > existing.seq && input.freezeMemory && hasPendingProfile)
+		deps.memory?.republishWindowInTransaction(tx, conversationId);
 	const moved = moveCutInTransaction(deps, tx, conversationId, {
 		seq: targetSeq,
 		window,
 		nowMs: input.nowMs,
 		system: input.system,
+		freezeMemory: input.freezeMemory,
 	});
 	return { ...moved, reason };
 }
@@ -264,10 +264,15 @@ export function moveCutInTransaction(
 		window: WindowSnapshot | null;
 		nowMs: number;
 		system?: string;
+		freezeMemory?: boolean;
 	},
 ): { cut: ConversationCut; window: WindowSnapshot | null } {
 	let window = input.window;
-	if (window && (window.republishRequested || window.newMemories.length))
+	if (
+		!input.freezeMemory &&
+		window &&
+		(window.republishRequested || window.newMemories.length)
+	)
 		window =
 			deps.memory?.republishWindowInTransaction(tx, conversationId) ?? window;
 	const cut = deps.conversation.input.writeCutInTransaction(
@@ -321,6 +326,8 @@ export function clearRecentInTransaction(
 
 /** The prefix every call on the conversation's prompt shares, and what it was drawn from. */
 export type ConversationPrefix = {
+	/** Stable memory and each historical entry have their own messages. */
+	separateMemory?: boolean;
 	/** System, `## Memory` (when there is a recent conversation to put it before) and the recent conversation. */
 	messages: ChatMessage[];
 	/** `## Memory` when no recent conversation follows it: the last message starts with it instead. */
@@ -365,6 +372,10 @@ export function conversationPrefixFrom(
 		traceInput?: boolean;
 		/** The caller is a generation's prepare (a writer): the short references of `## Memory` are handed out now. */
 		assignRefs?: boolean;
+		/** Keep the stable memory and summary together ahead of the append-only history. */
+		separateMemory?: boolean;
+		/** Reframe only the history this turn had already admitted. */
+		utterances?: readonly Utterance[];
 	},
 ): ConversationPrefix {
 	const store = deps.conversation.input;
@@ -378,29 +389,37 @@ export function conversationPrefixFrom(
 		input.requireProvenance ??
 		deps.memory?.referenceInputs.afterForgettingInTransaction(tx) ??
 		false;
-	const utterances = store.utterancesAfterInTransaction(
-		tx,
-		conversationId,
-		cut?.seq ?? 0,
-	);
+	const utterances =
+		input.utterances?.filter((u) => u.seq > (cut?.seq ?? 0)) ??
+		store.utterancesAfterInTransaction(tx, conversationId, cut?.seq ?? 0);
 	// What an immediate forget holds back from the memory leaves the recent conversation before its closure delete.
 	const withheld = excludedOnlyIn(
 		deps,
 		tx,
 		utterances.flatMap((u) => (u.messageId ? [u.messageId] : [])),
 	);
-	const after = utterances.filter(
-		(u) =>
-			!(u.messageId && withheld.has(u.messageId)) &&
-			!(copies && u.speaker === "agent" && copies(u.text)) &&
-			inheritedHistorySources(
-				deps,
-				tx,
-				conversationId,
-				u,
-				requireProvenance,
-			) !== null,
-	);
+	const after = utterances.flatMap((u) => {
+		if (
+			(u.messageId && withheld.has(u.messageId)) ||
+			(copies && u.speaker === "agent" && copies(u.text))
+		)
+			return [];
+		const hasToolData =
+			!!history.withCalls && u.toolCalls.length > 0 && !!deps.memory;
+		const sources = inheritedHistorySources(
+			deps,
+			tx,
+			conversationId,
+			u,
+			requireProvenance || hasToolData,
+		);
+		if (sources !== null) return [u];
+		return hasToolData &&
+			!requireProvenance &&
+			inheritedHistorySources(deps, tx, conversationId, u, false) !== null
+			? [{ ...u, toolCalls: [] }]
+			: [];
+	});
 	const serves =
 		deps.agency?.servesRepliesInTransaction?.(tx, conversationId) ?? false;
 	const recent = recentUtterances(after, input.pending, history.users);
@@ -464,6 +483,7 @@ export function conversationPrefixFrom(
 				})
 			: undefined,
 		serves,
+		{ separate: input.separateMemory, utteranceLimit: history.utteranceLimit },
 	);
 	const rawSummary =
 		store.activeSummaryInTransaction?.(tx, conversationId) ?? null;
@@ -513,9 +533,9 @@ export function conversationPrefixFrom(
 				);
 		}
 	}
-	if (semiStatic && conversation.length) {
+	if (semiStatic && (input.separateMemory || conversation.length)) {
 		// Keep Memory (+ Summary) separate from the opening history inside the same user message.
-		if (conversation[0]!.role === "user") {
+		if (!input.separateMemory && conversation[0]!.role === "user") {
 			const earlier = prependInput(conversation[0]!, {
 				content: INPUT_HEADINGS.earlier,
 			});
@@ -523,7 +543,7 @@ export function conversationPrefixFrom(
 		} else messages.push(memoryFrame);
 	}
 	messages.push(...conversation);
-	// A conversation resumed after a gap keeps nothing before it, but the gap is still the time since the last words.
+	// The gap reflects the last words even when they are behind the boundary.
 	const last = store
 		.latestUtterancesInTransaction(tx, conversationId, input.pending.size + 1)
 		.reverse()
@@ -536,8 +556,11 @@ export function conversationPrefixFrom(
 				),
 		);
 	const hasCarry =
-		!conversation.length && (lines.length > 0 || !!summarySection);
+		!input.separateMemory &&
+		!conversation.length &&
+		(lines.length > 0 || !!summarySection);
 	return {
+		separateMemory: input.separateMemory,
 		messages,
 		carry: hasCarry ? semiStatic : null,
 		...(input.traceInput && hasCarry ? { carryInput: memoryFrame } : {}),
@@ -570,13 +593,17 @@ export function withLastMessage(
 	extra: Omit<ChatMessage, "role" | "content"> = {},
 ): ChatMessage[] {
 	const content = joinSections([prefix.carry, ...sections]);
-	const messages = prefix.messages.map((message) => ({ ...message }));
+	const messages = [...prefix.messages];
 	const last = messages.at(-1);
-	if (last && last.role === "user" && messages.length > 1) {
+	if (!prefix.separateMemory && last?.role === "user" && messages.length > 1) {
 		const from = last.content.length + 2;
-		last.content = `${last.content}\n\n${content}`;
-		Object.assign(last, extra);
-		if (prefix.carryInput) copyInputOrigins(last, prefix.carryInput, from);
+		const joined = {
+			...last,
+			...extra,
+			content: `${last.content}\n\n${content}`,
+		};
+		if (prefix.carryInput) copyInputOrigins(joined, prefix.carryInput, from);
+		messages[messages.length - 1] = joined;
 		return messages;
 	}
 	const added: ChatMessage = { role: "user", content, ...extra };

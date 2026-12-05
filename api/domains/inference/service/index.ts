@@ -22,7 +22,7 @@ import {
 	type InferencePort,
 } from "../contracts";
 import { insertInferenceError } from "../repository";
-import { snapshotPort } from "./snapshot-port";
+import { createContextWindows, snapshotPort } from "./snapshot-port";
 import type {
 	CollectionAdoption,
 	Env,
@@ -223,6 +223,7 @@ export function createInference(
 				a.controller.abort();
 	});
 	const sweeper = createAgentSweeper(store);
+	const contextWindows = createContextWindows();
 	const env: Env = {
 		store,
 		ledger,
@@ -232,6 +233,7 @@ export function createInference(
 		cooldown,
 		speechLane: createSpeechLane(),
 		collectionAdoptions,
+		contextWindows,
 		port,
 		resolve,
 		allowed,
@@ -270,7 +272,7 @@ export function createInference(
 	});
 	const service = {
 		...operations,
-		...snapshotPort(ledger, settings, port),
+		...snapshotPort(ledger, settings, port, contextWindows),
 		revokeAgentAttemptsInTransaction(
 			db: Database,
 			input: AgentAttemptRevocation,

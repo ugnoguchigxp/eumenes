@@ -4,7 +4,7 @@
  * would measure a prompt the product must never send.
  *
  *  1. The messages are `[system, (user ## Memory), ...recent conversation, user(last)]`, with no two messages of one
- *     role in a row.
+ *     role in a row except in the append-only layout. In that layout the memory has its own leading user message.
  *  2. The last message holds `## State`, then `## Host notice`
  *     and/or `## User` (the pending utterances, or a host notice when none waits); each input heading once, and only
  *     in its own place.
@@ -38,13 +38,23 @@ export function messageIssues(
 	const { messages, final } = input;
 	const [system, ...rest] = messages;
 	const last = messages.at(-1);
+	const appendOnly = input.sessionContext?.preserveHistory === true;
 	if (system?.role !== "system") issues.push("first_message_not_system");
 	if (last?.role !== "user" || messages.length < 2)
 		issues.push("last_message_not_user");
+	if (
+		appendOnly &&
+		(rest[0]?.role !== "user" || !rest[0].content.startsWith("## Memory\n"))
+	)
+		issues.push("memory_frame_missing");
 	for (let i = 1; i < messages.length; i++) {
 		const message = messages[i]!;
 		const before = messages[i - 1]!;
-		if (message.role === before.role) issues.push(`same_role_in_a_row:${i}`);
+		if (message.role === "system") issues.push(`system_after_start:${i}`);
+		if (!appendOnly && message.role === before.role)
+			issues.push(`same_role_in_a_row:${i}`);
+		if (appendOnly && i > 1 && /^## (Memory|Summary)$/m.test(message.content))
+			issues.push(`stable_heading_after_history:${i}`);
 	}
 	const body = last?.content ?? "";
 	const state = sectionOf(body, INPUT_HEADINGS.state);
@@ -61,6 +71,7 @@ export function messageIssues(
 	const headings = [...body.matchAll(/^## (.+)$/gm)].map((m) => `## ${m[1]}`);
 	const own = new Set<string>([
 		INPUT_HEADINGS.memory,
+		INPUT_HEADINGS.summary,
 		INPUT_HEADINGS.earlier,
 		INPUT_HEADINGS.state,
 		INPUT_HEADINGS.notice,

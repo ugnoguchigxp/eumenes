@@ -144,6 +144,8 @@ const messages: Record<string, string> = {
 		"本文・履歴・画像の合計が大きすぎます。画像を減らすか縮小してください。",
 	context_budget_exceeded:
 		"入力がモデルの上限を超えました。本文や画像を減らしてください。",
+	context_window_exceeded:
+		"入力がモデルの上限を超えました。本文や画像を減らしてください。",
 	chat_token_count_unavailable:
 		"入力の容量を確認できなかったため送信を止めました。接続状態を確認してください。",
 	chat_input_contract_unavailable:

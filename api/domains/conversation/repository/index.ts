@@ -5,6 +5,7 @@ import {
 	inputToolExchangeMigration,
 	restoreToolExchangeMigration,
 	utteranceNoticeMigration,
+	utteranceTokensMigration,
 } from "./input";
 import {
 	conversationSummaryMigration,
@@ -55,9 +56,8 @@ CREATE TABLE answer_deliveries (run_id TEXT PRIMARY KEY, conversation_id TEXT NO
 CREATE INDEX answer_deliveries_conversation ON answer_deliveries(conversation_id);
 `;
 /**
- * Ordinary-change outbox (append-only migration). Owned by conversation: the
- * source change and its event are written by the same statements, in the
- * caller's transaction. AUTOINCREMENT seq may have gaps. No message text here.
+ * The caller's transaction writes source changes and their outbox events together.
+ * AUTOINCREMENT seq can have gaps. Events carry no message text.
  */
 export const outboxMigration = `
 CREATE TABLE conversation_outbox (
@@ -796,4 +796,5 @@ export const migrations: readonly Migration[] = [
 	},
 	conversationSummaryMigration,
 	resetUnverifiedSummariesMigration,
+	utteranceTokensMigration,
 ];

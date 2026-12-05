@@ -199,11 +199,15 @@ test("when the agency serves the replies, a reply's calls are marked under its w
 	expect(messages[1]!.role).toBe("user");
 	expect(messages[1]!.content).toContain("鎌倉の天気を調べて");
 	expect(messages[1]!.content).toContain("## Memory");
-	// The reply's words with one line naming its call: neither the call nor its result is replayed.
+	// The saved arguments and result are attached as historical data.
 	expect(messages.some((m) => m.role === "tool")).toBe(false);
-	expect(messages[2]).toEqual({
-		role: "assistant",
-		content: "調べますね。\n[道具: start_preparation]",
+	expect(messages[2]!.role).toBe("assistant");
+	const [words, marker, record] = messages[2]!.content.split("\n");
+	expect([words, marker]).toEqual(["調べますね。", "[道具の記録]"]);
+	expect(JSON.parse(record!)).toEqual({
+		name: "start_preparation",
+		arguments: '{"request":"鎌倉の天気","askedByUser":true}',
+		result: "accepted: 頼んだ",
 	});
 });
 

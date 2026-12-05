@@ -150,6 +150,8 @@ export function resolveSession(
 		(sessionRole !== "main" ||
 			!count(context.instructionCount) ||
 			!count(context.historyCount) ||
+			(context.preserveHistory !== undefined &&
+				context.preserveHistory !== true) ||
 			(context.protectedCount !== undefined &&
 				(!count(context.protectedCount) ||
 					context.protectedCount > context.historyCount)))
@@ -175,6 +177,9 @@ export function resolveSession(
 						historyCount: context.historyCount,
 						...(context.protectedCount
 							? { protectedCount: context.protectedCount }
+							: {}),
+						...(context.preserveHistory
+							? { preserveHistory: true as const }
 							: {}),
 					},
 				}

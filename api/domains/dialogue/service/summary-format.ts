@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import {
 	estimateTextTokens,
 	headWithin,
+	TOKEN_ESTIMATE,
 	type WindowPlan,
 } from "../../../infrastructure/context-budget";
 import { jstDisplay } from "../../../infrastructure/jst-time";
@@ -14,76 +15,79 @@ import type { DialogueDeps } from "./context";
 import { lineText } from "./input-text";
 import { inheritedHistorySources } from "./history-sources";
 import { excludedOnlyIn } from "./memory-refs";
-import { callsMark, replayableCalls } from "./tool-exchange";
+import { replayableCalls, toolHistory } from "./tool-exchange";
 
 const MECHANICAL_MAX_TOKENS = 400;
+const TOOL_RECORD_FRAMING = estimateTextTokens("[道具の記録]\n");
 
 /** Default legacy cut bounds when no window-derived `WorkingLimits` are passed. */
 export const RECENT = {
-	/** One utterance shows at most this much; the rest is cut with `…`. */
-	utteranceTokens: 120,
 	hardCount: 20,
 	hardTokens: 4000,
-	/** A fixed-rule cut keeps this many newest utterances (starting with the agent's). */
 	keep: 4,
-	/** A silence this long before an input starts the recent conversation again. */
-	gapMs: 30 * 60 * 1000,
 } as const;
 
 /** The bounds of the working conversation between two cuts (`workingLimits`). */
 export type WorkingLimits = {
 	hardTokens: number;
-	hardUsers: number;
+	hardUsers?: number;
 	softTokens: number;
-	softUsers: number;
+	softUsers?: number;
 	lowTokens: number;
-	lowUtterances: number;
+	lowUtterances?: number;
 	summaryMaxTokens: number;
+	/** Known effective model capacity. Its thresholds start out as whole-input budgets. */
+	window?: number;
 };
 
-/**
- * Size-first bounds (spec conversation-input-size-budget-design-2026-11-28, section 7): the conversation keeps a few
- * exchanges and a short summary, and what is older is read again with the read tools. The summary is prepared once
- * more than three exchanges are held and a cut comes once more than five are. A prepared summary covers what was
- * held when it was prepared less the newest two exchanges, so a cut that adopts it leaves those and what came
- * since: the conversation holds three to six exchanges.
- */
-const HISTORY = {
-	hardUsers: 5,
-	softUsers: 3,
-	lowUtterances: 4,
-	hardTokens: 900,
-	softTokens: 600,
-	lowTokens: 400,
-	summaryTokens: 150,
-	/** A small window keeps at least this much before a cut. */
-	floorTokens: 300,
-} as const;
-
-/** The bounds for a model window: the size-first bounds, lowered where the window's own plan leaves less. */
-export function workingLimits(plan: WindowPlan): WorkingLimits {
-	const hardTokens = Math.max(
-		HISTORY.floorTokens,
-		Math.min(HISTORY.hardTokens, plan.log.high, Math.floor(plan.room * 0.45)),
-	);
+/** An unknown connection uses the small history budget until its capacity is available. */
+export function workingLimits(plan: WindowPlan, known = true): WorkingLimits {
+	if (!known)
+		return {
+			hardTokens: 900,
+			hardUsers: 5,
+			softTokens: 600,
+			softUsers: 3,
+			lowTokens: 400,
+			lowUtterances: 4,
+			summaryMaxTokens: 150,
+		};
+	const hardTokens = Math.max(0, plan.planned - plan.output);
 	return {
+		window: plan.window,
 		hardTokens,
-		hardUsers: HISTORY.hardUsers,
-		softTokens: Math.min(HISTORY.softTokens, Math.floor(hardTokens * 0.67)),
-		softUsers: HISTORY.softUsers,
-		lowTokens: Math.min(HISTORY.lowTokens, Math.floor(hardTokens * 0.45)),
-		lowUtterances: HISTORY.lowUtterances,
-		summaryMaxTokens: Math.min(HISTORY.summaryTokens, plan.sections.episode),
+		softTokens: Math.floor(hardTokens * 0.8),
+		lowTokens: Math.floor(hardTokens * 0.5),
+		summaryMaxTokens: Math.min(
+			4096,
+			Math.max(150, Math.floor(plan.room * 0.08)),
+		),
 	};
 }
 
-/** Estimated tokens of one utterance as the recent conversation draws it: its bounded words and the mark of its calls. */
+/** The part of each input threshold available for the history after the rest of the request is counted. */
+export function historyLimits(
+	limits: WorkingLimits,
+	otherTokens: number,
+): WorkingLimits {
+	if (!limits.window) return limits;
+	return {
+		...limits,
+		hardTokens: Math.max(0, limits.hardTokens - otherTokens),
+		softTokens: Math.max(0, limits.softTokens - otherTokens),
+		lowTokens: Math.max(0, limits.lowTokens - otherTokens),
+	};
+}
+
+/** Per-utterance sizing includes the exact normalized tool record and the estimated message framing. */
 export function utteranceTokens(u: Utterance): number {
-	const mark = callsMark(replayableCalls(u));
-	return (
-		estimateTextTokens(headWithin(u.text, RECENT.utteranceTokens).text) +
-		(mark ? estimateTextTokens(mark) : 0)
-	);
+	const words = u.estimatedTokens?.text ?? estimateTextTokens(u.text);
+	const tools = !u.toolCalls.length
+		? 0
+		: u.estimatedTokens
+			? u.estimatedTokens.tools + TOOL_RECORD_FRAMING
+			: estimateTextTokens(toolHistory(u));
+	return words + tools + TOKEN_ESTIMATE.messageOverheadTokens + 2;
 }
 
 export const tokensOf = (utterances: readonly Utterance[]) =>
@@ -97,18 +101,41 @@ export function overHardLimit(
 	limits?: WorkingLimits,
 ): boolean {
 	return limits
-		? userCountOf(utterances) > limits.hardUsers ||
+		? (limits.hardUsers !== undefined &&
+				userCountOf(utterances) > limits.hardUsers) ||
 				tokensOf(utterances) > limits.hardTokens
 		: utterances.length > RECENT.hardCount ||
 				tokensOf(utterances) > RECENT.hardTokens;
 }
 
-/** The seq a fixed-rule cut is placed after: keeps up to `lowUtterances` within `lowTokens`, starting with an agent's. */
+export function exchangeStarts(shown: readonly Utterance[]): number[] {
+	let sawUser = false;
+	return shown.flatMap((u, i) => {
+		if (u.speaker !== "user") return sawUser ? [] : [i];
+		sawUser = true;
+		return shown[i - 1]?.speaker === "user" ? [] : [i];
+	});
+}
+
+/** The retained suffix begins at an exchange boundary and keeps the newest exchange, including an unanswered input. */
 export function keepNewestCut(
 	shown: readonly Utterance[],
 	fallback: number,
 	limits?: Pick<WorkingLimits, "lowUtterances" | "lowTokens">,
 ): number {
+	if (limits && limits.lowUtterances === undefined) {
+		const starts = exchangeStarts(shown);
+		let used = 0;
+		let from = starts.pop() ?? 0;
+		used += tokensOf(shown.slice(from));
+		for (let i = starts.length - 1; i >= 0; i--) {
+			const start = starts[i]!;
+			used += tokensOf(shown.slice(start, from));
+			if (used > limits.lowTokens) break;
+			from = start;
+		}
+		return from > 0 ? shown[from]!.seq - 1 : fallback;
+	}
 	const maxCount = limits?.lowUtterances ?? RECENT.keep;
 	let at = Math.max(0, shown.length - maxCount);
 	if (limits) {
@@ -122,9 +149,8 @@ export function keepNewestCut(
 		}
 		at = chosen;
 	}
-	while (at < shown.length && shown[at]!.speaker === "user") at++;
-	if (at >= shown.length) return shown.at(-1)?.seq ?? fallback;
-	return shown[at]!.seq - 1;
+	while (at > 0 && shown[at]!.speaker !== "user") at--;
+	return at > 0 ? shown[at]!.seq - 1 : fallback;
 }
 
 export const shortSummaryTime = (iso: string) =>
@@ -158,25 +184,21 @@ function summarizeToolCallLine(call: Utterance["toolCalls"][number]): string {
 export function buildMechanicalSummary(
 	existing: ConversationSummary | null,
 	dropped: readonly Utterance[],
-	maxTokens = MECHANICAL_MAX_TOKENS,
+	summaryLimit = MECHANICAL_MAX_TOKENS,
 ): string {
 	if (!dropped.length) return existing?.text ?? "";
-	const lines: string[] = [
-		`${summaryRange(existing, dropped)}（圧縮済み履歴の簡易記録。詳細は read_history で確認可）`,
-	];
-	if (existing?.text) {
-		const prevLines = existing.text
-			.split("\n")
-			.filter((l) => l.trim() && !l.startsWith("対象範囲:"));
-		for (const line of prevLines.slice(0, 4))
-			lines.push(headWithin(line, 80).text);
-	}
+	const heading = `${summaryRange(existing, dropped)}（圧縮済み履歴の簡易記録。詳細は read_history で確認可）`;
 	const toolLines: string[] = [];
-	const topicLines: string[] = [];
+	const userLines: string[] = [];
+	const replyLines: string[] = [];
 	for (const u of dropped) {
-		if (u.speaker === "user" && u.text.trim()) {
-			topicLines.push(
-				`- 利用者(${shortSummaryTime(u.at)}): ${headWithin(lineText(u.text), 60).text}`,
+		if (u.text.trim()) {
+			const [who, lines] =
+				u.speaker === "user"
+					? (["利用者", userLines] as const)
+					: (["Eumenes", replyLines] as const);
+			lines.push(
+				`- ${who}(${shortSummaryTime(u.at)}): ${headWithin(lineText(u.text), 60).text}`,
 			);
 		}
 		for (const call of replayableCalls(u)) {
@@ -185,9 +207,23 @@ export function buildMechanicalSummary(
 			);
 		}
 	}
-	for (const line of toolLines.slice(-6)) lines.push(line);
-	for (const line of topicLines.slice(-4)) lines.push(line);
-	return headWithin(lines.join("\n"), maxTokens).text;
+	const previous = existing?.text.replace(/^対象範囲:.*\n?/u, "").trim() ?? "";
+	const maxTokens = Math.max(MECHANICAL_MAX_TOKENS, summaryLimit);
+	const available = maxTokens - estimateTextTokens(heading) - 8;
+	const newNotes = [
+		headWithin(userLines.slice(-4).join("\n"), 160).text,
+		headWithin(replyLines.slice(-3).join("\n"), 65).text,
+		headWithin(toolLines.slice(-4).join("\n"), 125).text,
+	]
+		.filter(Boolean)
+		.join("\n");
+	const previousLimit = Math.max(0, available - estimateTextTokens(newNotes));
+	return headWithin(
+		[heading, headWithin(previous, previousLimit).text, newNotes]
+			.filter(Boolean)
+			.join("\n"),
+		maxTokens,
+	).text;
 }
 
 /** Collect text and provenance together. A reply whose manifest was purged or excluded cannot be summarized. */
@@ -269,31 +305,44 @@ export function compactOnOverLimitInTransaction(
 		conversationId,
 		existing.revision,
 	);
-	if (
+	const targetSeq = keepNewestCut(shown, existing.seq, limits);
+	const validStaged =
 		staged &&
 		staged.coveredThroughSeq > existing.seq &&
+		staged.coveredThroughSeq <= targetSeq &&
 		summaryRefsValid(deps, tx, conversationId, staged.sourceRefs)
-	) {
-		const remaining = shown.filter((u) => u.seq > staged.coveredThroughSeq);
-		if (!overHardLimit(remaining, limits)) {
+			? staged
+			: null;
+	if (validStaged) {
+		const boundary = shown.findIndex(
+			(u) => u.seq > validStaged.coveredThroughSeq,
+		);
+		if (
+			exchangeStarts(shown).includes(boundary) &&
+			!overHardLimit(shown.slice(boundary), limits)
+		) {
 			store.activateStagedSummaryInTransaction?.(
 				tx,
 				conversationId,
-				staged.id,
+				validStaged.id,
 				at,
 			);
-			return staged.coveredThroughSeq;
+			return validStaged.coveredThroughSeq;
 		}
 	}
-	const targetSeq = keepNewestCut(shown, existing.seq, limits);
-	const candidates = shown.filter((u) => u.seq <= targetSeq);
+	const candidates = shown.filter(
+		(u) =>
+			u.seq <= targetSeq &&
+			u.seq > (validStaged?.coveredThroughSeq ?? existing.seq),
+	);
 	if (candidates.length && store.replaceActiveSummaryInTransaction) {
 		const current =
 			store.activeSummaryInTransaction?.(tx, conversationId) ?? null;
 		const validCurrent =
-			current && summaryRefsValid(deps, tx, conversationId, current.sourceRefs)
+			validStaged ??
+			(current && summaryRefsValid(deps, tx, conversationId, current.sourceRefs)
 				? current
-				: null;
+				: null);
 		const { dropped, sourceRefs } = summaryMaterial(
 			deps,
 			tx,
@@ -302,12 +351,25 @@ export function compactOnOverLimitInTransaction(
 			candidates,
 		);
 		if (!dropped.length) {
-			if (!validCurrent)
+			if (validStaged)
+				store.activateStagedSummaryInTransaction?.(
+					tx,
+					conversationId,
+					validStaged.id,
+					at,
+				);
+			else if (!validCurrent)
 				store.clearSummariesInTransaction?.(tx, conversationId);
 			else store.clearStagedSummariesInTransaction?.(tx, conversationId);
 			return targetSeq;
 		}
-		const text = buildMechanicalSummary(validCurrent, dropped);
+		const text = buildMechanicalSummary(
+			validCurrent,
+			dropped,
+			validCurrent && limits?.window
+				? limits.summaryMaxTokens
+				: MECHANICAL_MAX_TOKENS,
+		);
 		if (text && summaryRefsValid(deps, tx, conversationId, sourceRefs)) {
 			store.replaceActiveSummaryInTransaction(tx, {
 				id: deps.id(),

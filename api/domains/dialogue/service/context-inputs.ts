@@ -157,7 +157,7 @@ export function createContextInputs(
 		begin(
 			db: Database,
 			run: Run,
-			cut: string | null,
+			cutAtSend: () => string | null,
 		): CallSession["observeInput"] {
 			if (!enabled || !options.enabled(db)) return undefined;
 			const now = Date.now();
@@ -187,6 +187,7 @@ export function createContextInputs(
 			return ({ inferenceId, attemptId, input }) => {
 				const recorded = runs.get(run.id);
 				if (!enabled || recorded?.token !== token) return;
+				const cut = cutAtSend();
 				const replySources = deps.agency?.replyInputInTransaction;
 				const extra = replySources
 					? store.read((db) => replySources(db, run.id)?.sources ?? [])
