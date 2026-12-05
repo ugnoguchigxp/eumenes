@@ -107,7 +107,7 @@ host は本人の気配（画面を押す・打つ、音声認識の要求の到
 | 忘却 | 材料の発言 ID・`refs` が忘却されると、その材料とまとめの発話が落ちる。エージェントの設定を変えても材料は引き継ぐ |
 | ログ | `agency.returned`（`gapMs`・`count`＝まとめた件数）。本文は出さない |
 
-設計は[自分から動く会話エージェントに足すこと](../spec/.todo/proactive-agent-attention-2026-12-04.md)。同じ計画で、host の負荷を変化の量に比例させた: commit ごとの判定は1回の読み取りで全会話の epoch・返事の実行・Collaboration の待ち・目標・仕事の版を比べ、参照の見直しは記憶の世代・前回見た参照・outbox で変わった発言だけを読み直し（`always-on-looks.ts`）、項目の有効期限が来たら見直しのタイマーが起きる。メモの本文と `inputs` は `dialogue_agency_notes` に、受付拒否した調べものの根拠は `dialogue_agency_refusals` に、snapshot から外して会話ごとに持つ（保存・忘却・revoke は snapshot と同じ transaction）。
+host の負荷は変化の量に比例する: commit ごとの判定は1回の読み取りで全会話の epoch・返事の実行・Collaboration の待ち・目標・仕事の版を比べ、参照の見直しは記憶の世代・前回見た参照・outbox で変わった発言だけを読み直し（`always-on-looks.ts`）、項目の有効期限が来たら見直しのタイマーが起きる。メモの本文と `inputs` は `dialogue_agency_notes` に、受付拒否した調べものの根拠は `dialogue_agency_refusals` に、snapshot から外して会話ごとに持つ（保存・忘却・revoke は snapshot と同じ transaction）。
 
 ## 調べものの深さ
 
