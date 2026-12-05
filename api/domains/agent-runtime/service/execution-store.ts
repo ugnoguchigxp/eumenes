@@ -355,14 +355,12 @@ function childLauncher(
 		state: ParentState,
 		input: Pick<
 			import("../../tool-runtime").ChildExecution,
-			"chainRevisionId" | "request" | "arguments" | "refs" | "pipelineStepId"
+			"chainRevisionId" | "request" | "arguments" | "refs"
 		>,
 		id: string,
 		started?: () => void,
 	) {
-		const childDeadline = input.pipelineStepId
-			? row.deadline
-			: row.deadline - 45_000;
+		const childDeadline = row.deadline - 45_000;
 		if (state.children >= state.limits.childCalls || now() >= childDeadline)
 			return fail(db, row, state, "execution_budget_exceeded");
 		const allocation = Math.min(

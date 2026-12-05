@@ -10,10 +10,4 @@ export {
 	limits as uiCompositionLimits,
 } from "./contracts";
 export { migrations } from "./repository";
-export {
-	prepareWorkflowScreen,
-	saveWorkflowScreenInTransaction,
-	workflowScreenInTransaction,
-} from "./service/workflow-screen";
 export { createUiCompositionResourceAdapter } from "./service/resource-adapter";
-export { workflowScreenInputIssues } from "./service/workflow-inputs";

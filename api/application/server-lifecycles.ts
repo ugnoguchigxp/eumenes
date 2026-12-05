@@ -220,7 +220,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		},
 		{ name: "web_research_recovery", recover: () => s.webResearch.recover() },
 		{ name: "queue_recovery", recover: () => s.queue.recover() },
-		{ name: "workflow_recovery", recover: () => s.workflow.recover() },
 		{
 			name: "development_supervision_recovery",
 			recover: () => s.toolchain.developmentSupervision?.recover(),

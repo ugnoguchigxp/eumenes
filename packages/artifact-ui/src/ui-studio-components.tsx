@@ -20,17 +20,12 @@ import {
 import { hasForm } from "./ui-studio-preview";
 import { StudioPreview } from "./ui-studio-render-preview";
 import { StudioSource, type StudioWork } from "./ui-studio-source";
-import {
-	HistoryMenu,
-	StudioNotices,
-	StorageProgress,
-	workflowFailureText,
-} from "./ui-studio-status";
+import { HistoryMenu, StudioNotices } from "./ui-studio-status";
 import "./ui-studio.css";
 
 type Device = "desktop" | "mobile";
 type StudioMode = "preview" | "source";
-type AppViewing = NonNullable<UiStudioResource["viewing"]>;
+type SavedWork = NonNullable<UiStudioResource["viewing"]>;
 
 export function UiStudioView({ request }: { request: ArtifactRequest }) {
 	const action = useAction(request);
@@ -63,7 +58,6 @@ function StudioMain({
 	shown,
 	work,
 	viewing,
-	app,
 	editing,
 	device,
 	onDevice,
@@ -86,7 +80,6 @@ function StudioMain({
 	/** The draft the source can be edited into; null while a saved work is viewed. */
 	work: StudioWork | null;
 	viewing: boolean;
-	app?: AppViewing;
 	editing: boolean;
 	device: Device;
 	onDevice: (device: Device) => void;
@@ -159,11 +152,9 @@ function StudioMain({
 					{!empty && (
 						<div className="aui-ui-preview-stage" hidden={mode !== "preview"}>
 							<StudioPreview
-								key={app?.id}
 								definition={shown.definition}
-								saved={viewing && !app}
+								saved={viewing}
 								device={device}
-								app={app}
 							/>
 						</div>
 					)}
@@ -227,7 +218,7 @@ function Studio({
 	mode: StudioMode;
 	onMode: (mode: StudioMode) => void;
 }) {
-	const { work, viewing, history, session, appDevelopment } = data;
+	const { work, viewing, history, session } = data;
 	const heading = useId();
 	const [deleting, setDeleting] = useState(false);
 	const [switching, setSwitching] = useState<{
@@ -236,9 +227,6 @@ function Studio({
 	} | null>(null);
 	const suspended = session?.state === "suspended";
 	const busy = !!work?.busy;
-	const storagePending =
-		work?.storageState === "initializing" || work?.storageState === "deleting";
-	const deletingApp = viewing?.storageState === "deleting";
 	// The draft is what the controls act on; a viewed saved work hides it from the preview.
 	const editing = !!work && !viewing;
 	const shown = viewing
@@ -337,26 +325,16 @@ function Studio({
 							>
 								{draftAction}
 							</Button>
-							{(!appDevelopment || viewing.deleteDigest) && (
-								<Button
-									type="button"
-									variant="outline-destructive"
-									size="sm"
-									disabled={
-										action.pending ||
-										(deletingApp && !viewing.storageError) ||
-										viewing.storageState === "initializing"
-									}
-									onClick={() => setDeleting(true)}
-								>
-									<Trash2 size={14} aria-hidden="true" />
-									{appDevelopment
-										? deletingApp
-											? "削除を再試行"
-											: "アプリを削除"
-										: "削除"}
-								</Button>
-							)}
+							<Button
+								type="button"
+								variant="outline-destructive"
+								size="sm"
+								disabled={action.pending}
+								onClick={() => setDeleting(true)}
+							>
+								<Trash2 size={14} aria-hidden="true" />
+								削除
+							</Button>
 						</>
 					) : (
 						<>
@@ -383,28 +361,18 @@ function Studio({
 							<Button
 								type="button"
 								size="sm"
-								disabled={
-									!editing ||
-									busy ||
-									!work?.dirty ||
-									storagePending ||
-									action.pending ||
-									(appDevelopment && !work.confirmation)
-								}
+								disabled={!editing || busy || !work?.dirty || action.pending}
 								onClick={() =>
 									work &&
 									send("ui-save", {
 										workRef: work.workRef,
 										expectedRevision: String(work.revision),
 										expectedSavedRevision: String(work.savedRevision ?? 0),
-										...(work.confirmation
-											? { digest: work.confirmation.digest }
-											: {}),
 									})
 								}
 							>
 								<Save size={14} aria-hidden="true" />
-								{appDevelopment ? "確認して保存" : "保存"}
+								保存
 							</Button>
 							<Button
 								type="button"
@@ -435,44 +403,22 @@ function Studio({
 			{editing && (
 				<StudioNotices data={data} pending={action.pending} send={send} />
 			)}
-			{appDevelopment && (
-				<StorageProgress
-					viewing={viewing}
-					work={work}
-					pending={storagePending}
-					actionPending={action.pending}
-					send={send}
-				/>
-			)}
-
-			{appDevelopment && editing && <AppDraftConfirmation work={work} />}
-			{appDevelopment && viewing?.workflow && (
-				<AppWorkflowPanel
-					key={viewing.id}
-					viewing={viewing}
-					pending={action.pending}
-					send={send}
-				/>
-			)}
-			{!deletingApp && viewing?.storageState !== "initializing" && (
-				<StudioMain
-					heading={heading}
-					shown={shown}
-					work={viewing ? null : work}
-					viewing={!!viewing}
-					app={appDevelopment ? (viewing ?? undefined) : undefined}
-					editing={editing}
-					device={device}
-					onDevice={onDevice}
-					mode={mode}
-					onMode={onMode}
-					onRefresh={() => send("ui-refresh")}
-					pending={action.pending}
-					busy={editing && busy}
-					result={{ status: action.status, message: action.message }}
-					onApply={applySource}
-				/>
-			)}
+			<StudioMain
+				heading={heading}
+				shown={shown}
+				work={viewing ? null : work}
+				viewing={!!viewing}
+				editing={editing}
+				device={device}
+				onDevice={onDevice}
+				mode={mode}
+				onMode={onMode}
+				onRefresh={() => send("ui-refresh")}
+				pending={action.pending}
+				busy={editing && busy}
+				result={{ status: action.status, message: action.message }}
+				onApply={applySource}
+			/>
 			<Feedback message={action.message} />
 			<ConfirmModal
 				open={!!switching}
@@ -490,10 +436,9 @@ function Studio({
 				}}
 				onCancel={() => setSwitching(null)}
 			/>
-			{viewing && (!appDevelopment || viewing.deleteDigest) && (
-				<AppDeletion
+			{viewing && (
+				<WorkDeletion
 					viewing={viewing}
-					appDevelopment={appDevelopment}
 					deleting={deleting}
 					onOpenChange={setDeleting}
 					send={send}
@@ -503,34 +448,13 @@ function Studio({
 	);
 }
 
-function AppDraftConfirmation({ work }: { work: StudioWork | null }) {
-	if (!work) return null;
-	return (
-		<>
-			{work.issue && (
-				<Feedback message="この案はまだ確認保存できません。制作担当で設定を修正できます。" />
-			)}
-			{work.confirmation?.summary != null && (
-				<AppConfirmation summary={work.confirmation.summary} />
-			)}
-			{work.confirmation && work.savedRef && (
-				<p className="aui-ui-notice">
-					この版を保存すると、以前の予約と実行を停止します。必要な予約は保存後に設定し直してください。
-				</p>
-			)}
-		</>
-	);
-}
-
-function AppDeletion({
+function WorkDeletion({
 	viewing,
-	appDevelopment,
 	deleting,
 	onOpenChange,
 	send,
 }: {
-	viewing: AppViewing;
-	appDevelopment?: boolean;
+	viewing: SavedWork;
 	deleting: boolean;
 	onOpenChange(open: boolean): void;
 	send: Send;
@@ -539,206 +463,19 @@ function AppDeletion({
 		<ConfirmModal
 			open={deleting}
 			onOpenChange={onOpenChange}
-			title={appDevelopment ? "アプリを削除しますか" : "作品を削除しますか"}
-			description={`「${viewing.title || "名称未設定"}」を作品履歴から削除します。${viewing.hasStorage ? "このアプリに保存した記録も削除されます。" : ""}元に戻せません。`}
+			title="作品を削除しますか"
+			description={`「${viewing.title || "名称未設定"}」を作品履歴から削除します。元に戻せません。`}
 			confirmText="削除する"
 			cancelText="やめる"
 			variant="destructive"
 			onConfirm={() => {
 				onOpenChange(false);
-				if (appDevelopment && viewing.deleteDigest) {
-					send("ui-app-delete", {
-						appId: viewing.id,
-						revision: String(viewing.savedRevision),
-						digest: viewing.deleteDigest,
-					});
-				} else {
-					send("ui-delete", {
-						projectId: viewing.id,
-						expectedSavedRevision: String(viewing.savedRevision),
-					});
-				}
+				send("ui-delete", {
+					projectId: viewing.id,
+					expectedSavedRevision: String(viewing.savedRevision),
+				});
 			}}
 			onCancel={() => onOpenChange(false)}
 		/>
-	);
-}
-
-function AppConfirmation({ summary }: { summary: unknown }) {
-	const data = summary as {
-		trigger?: string;
-		storage?: Array<{
-			id: string;
-			operations: string[];
-			columns: Array<{ name: string; type: string }>;
-		}>;
-		input?: { fixed?: Record<string, unknown> };
-		publish?: { destinationRef?: string };
-		pipeline?: { steps?: Array<{ bundle: string; task: string }> };
-	};
-	return (
-		<details open className="aui-ui-notice">
-			<summary>実行内容を確認</summary>
-			{data.trigger && (
-				<p>起動 {data.trigger === "schedule" ? "予約" : "手動"}</p>
-			)}
-			{data.storage && (
-				<div>
-					<p>
-						このアプリに記録を保存します。アプリを削除すると記録も削除されます。
-					</p>
-					<ul>
-						{data.storage.map(({ id, operations, columns }) => (
-							<li key={id}>
-								{id}　
-								{columns
-									.map(({ name, type }) => `${name}（${type}）`)
-									.join("、")}
-								　{operations.join("、")}
-							</li>
-						))}
-					</ul>
-				</div>
-			)}
-			{data.input?.fixed && Object.keys(data.input.fixed).length > 0 && (
-				<p>
-					固定入力{" "}
-					{Object.entries(data.input.fixed)
-						.map(([key, value]) => `${key}＝${String(value)}`)
-						.join("、")}
-				</p>
-			)}
-			{data.publish?.destinationRef && (
-				<p>保存先 {data.publish.destinationRef}</p>
-			)}
-			{data.pipeline?.steps && (
-				<ol>
-					{data.pipeline.steps.map((step, index) => (
-						<li key={index}>{step.task}</li>
-					))}
-				</ol>
-			)}
-		</details>
-	);
-}
-
-function AppWorkflowPanel({
-	viewing,
-	pending,
-	send,
-}: {
-	viewing: AppViewing;
-	pending: boolean;
-	send: Send;
-}) {
-	const [anchor, setAnchor] = useState("");
-	const status = viewing.status;
-	const state = status?.state === "completed" ? undefined : status?.state;
-	const busy = ["accepted", "running", "publishing"].includes(state ?? "");
-	const canRunDirectly = !Object.keys(viewing.bindings?.inputs ?? {}).length;
-	const scheduled = viewing.workflow?.trigger === "schedule";
-	const partial =
-		(viewing.data as { coverage?: string } | null)?.coverage === "partial";
-	if (
-		!state &&
-		!status?.result?.code &&
-		!status?.result?.path &&
-		!partial &&
-		!canRunDirectly &&
-		!scheduled
-	)
-		return null;
-	const base = { appId: viewing.id, revision: String(viewing.savedRevision) };
-	const states: Record<string, string> = {
-		accepted: "受付済み",
-		running: "実行中",
-		publishing: "保存を確認中",
-		failed: "失敗",
-		cancelled: "取消済み",
-		expired: "期限切れ",
-	};
-	return (
-		<section className="aui-ui-notice" aria-label="アプリの実行状況">
-			{state && <output aria-live="polite">{states[state] ?? state}</output>}
-			{status?.result?.code && <p>{workflowFailureText(status.result.code)}</p>}
-			{status?.result?.code === "workflow_markdown_needs_confirmation" &&
-				status.runId && (
-					<Button
-						size="sm"
-						variant="outline"
-						disabled={pending}
-						onClick={() =>
-							send("ui-workflow-reconcile", { ...base, runId: status.runId! })
-						}
-					>
-						保存を再確認する
-					</Button>
-				)}
-			{status?.result?.path && <p>保存先 {status.result.path}</p>}
-			{partial && <p>確認できた範囲のみ表示しています。</p>}
-			{canRunDirectly && (
-				<Button
-					size="sm"
-					disabled={pending || busy}
-					onClick={() => send("ui-workflow-run", { ...base, values: "{}" })}
-				>
-					今すぐ実行
-				</Button>
-			)}
-			{busy && status?.runId && (
-				<Button
-					size="sm"
-					variant="outline"
-					disabled={pending}
-					onClick={() =>
-						send("ui-workflow-cancel", { ...base, runId: status.runId! })
-					}
-				>
-					実行を取り消す
-				</Button>
-			)}
-			{scheduled && (
-				<div>
-					<label>
-						初回の日時（日本時間）{" "}
-						<input
-							type="datetime-local"
-							value={anchor}
-							onChange={(event) => setAnchor(event.currentTarget.value)}
-						/>
-					</label>
-					<Button
-						size="sm"
-						disabled={pending || !anchor}
-						onClick={() =>
-							send("ui-workflow-schedule", {
-								...base,
-								anchor: `${anchor}:00+09:00`,
-							})
-						}
-					>
-						毎日の予約を有効にする
-					</Button>
-					{status?.schedule?.state === "active" && (
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={pending}
-							onClick={() => send("ui-workflow-stop", base)}
-						>
-							予約を停止する
-						</Button>
-					)}
-					{status?.schedule?.nextDueAt && (
-						<p>
-							次回{" "}
-							{new Date(status.schedule.nextDueAt).toLocaleString("ja-JP", {
-								timeZone: "Asia/Tokyo",
-							})}
-						</p>
-					)}
-				</div>
-			)}
-		</section>
 	);
 }

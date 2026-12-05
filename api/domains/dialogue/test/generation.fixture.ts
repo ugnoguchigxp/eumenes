@@ -147,6 +147,10 @@ export const INSTANT: ToolchainCard = {
 const DEFAULT_CARDS = [IMAGE, INSTANT];
 
 export type SetupOptions = {
+	/** The saved `development.defaultAgent` (without full settings); absent: none. */
+	developmentAgent?: string;
+	/** What the search reports as named or standing but unavailable. */
+	unavailable?: Array<{ id: string; title: string }>;
 	debugDiagnostics?: Parameters<
 		typeof createDialogueService
 	>[0]["debugDiagnostics"];
@@ -249,6 +253,10 @@ export async function setup(options: SetupOptions = {}) {
 		vector: undefined as QueryVector | undefined,
 		/** The ids each offer of the catalog was asked for (absent: the choice call's own search). */
 		searchSlots: [] as Array<readonly string[] | undefined>,
+		/** The user's words each search was given to find a named assignee in. */
+		mentions: [] as Array<readonly string[] | undefined>,
+		/** The standing toolchains each search was given (the saved development assignee). */
+		standing: [] as Array<readonly string[] | undefined>,
 		/** The settings each run captured, by purpose, as the run took them. */
 		captures: [] as Array<{
 			subject: string;
@@ -306,6 +314,7 @@ export async function setup(options: SetupOptions = {}) {
 					// Without saved settings use the persona defaults.
 					snapshotInTransaction: () => ({
 						general: { agentName: "", userName: "", persona: "butler" },
+						development: { defaultAgent: options.developmentAgent ?? null },
 					}),
 				}),
 		llmContextWindowInTransaction: () => options.window,
@@ -376,11 +385,21 @@ export async function setup(options: SetupOptions = {}) {
 	const toolchains = {
 		screenInTransaction: options.screenInTransaction,
 		embedQuery: async () => state.vector,
-		routeInTransaction: (_db: unknown, input: { ids?: readonly string[] }) => {
+		routeInTransaction: (
+			_db: unknown,
+			input: {
+				ids?: readonly string[];
+				mentions?: readonly string[];
+				standing?: readonly string[];
+			},
+		) => {
 			const ids = input.ids ?? options.searches?.[state.searchSlots.length];
 			state.searchSlots.push(input.ids);
+			state.mentions.push(input.mentions);
+			state.standing.push(input.standing);
 			return {
 				cards: ids ? cards.filter((c) => ids.includes(c.id)) : cards,
+				...(options.unavailable ? { unavailable: options.unavailable } : {}),
 				past: [],
 				retrieval: "fts",
 			};

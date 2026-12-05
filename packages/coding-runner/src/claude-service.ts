@@ -24,6 +24,7 @@ import {
 import { observedEvidence, stopped } from "./claude-observation";
 import { idleRetirement } from "./claude-idle";
 import { hostBoot } from "./claude-host-boot";
+import { RUNNER_CODE } from "./runner-code";
 import { readNarration, recordNarration } from "./claude-narration";
 
 type Receipt = {
@@ -39,7 +40,22 @@ type Receipt = {
 	boot?: ReturnType<typeof hostBoot>;
 	recovery?: "process_exit" | "host_reboot";
 	inputDigest?: string;
+	/** The Claude CLI process of the execution, once spawned. */
+	processId?: number;
 };
+
+/** Whether no process, and no process group, has this id any more (EPERM: one exists). */
+function processGone(pid: number) {
+	for (const target of [pid, -pid]) {
+		try {
+			process.kill(target, 0);
+			return false;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ESRCH") return false;
+		}
+	}
+	return true;
+}
 type StopTombstone = { stopped: true; supervised?: ClaudeStart["supervised"] };
 type Active = {
 	receipt: Receipt;
@@ -155,7 +171,7 @@ export class ClaudeService {
 		workspace: string,
 		private readonly prepare: Prepare,
 		private readonly engine: Engine,
-		idle?: { ms: number; exit(): void },
+		idle?: { ms?: number; exit(): void },
 	) {
 		this.retirement = idleRetirement(
 			idle,
@@ -181,12 +197,44 @@ export class ClaudeService {
 						managedExecutionStopped: false,
 					});
 				}
-				if (saved.observation.state === "unknown") this.unknown.add(key);
+				if (saved.observation.state === "unknown" && !this.settled(saved))
+					this.unknown.add(key);
 			}
 		} catch (error) {
 			this.unlock();
 			throw error;
 		}
+	}
+
+	/**
+	 * An execution a previous runner left unconfirmed, settled when its stop is proven now: the host rebooted since, its
+	 * Claude CLI process and group are gone, or it never had one (a receipt from before the pid was kept that ended
+	 * with a result and no event: the CLI could not start). The runner is then not quarantined by it.
+	 */
+	private settled(saved: Receipt) {
+		const boot = this.boot;
+		const proof =
+			boot &&
+			saved.boot &&
+			boot.host === saved.boot.host &&
+			boot.boot !== saved.boot.boot
+				? ("host_reboot" as const)
+				: saved.processId !== undefined
+					? processGone(saved.processId)
+						? ("process_exit" as const)
+						: null
+					: saved.observation.resultSubtype !== undefined &&
+						  !saved.observation.eventCount
+						? ("process_exit" as const)
+						: null;
+		if (!proof) return false;
+		saved.recovery = proof;
+		this.update(saved, {
+			state: saved.observation.resultSubtype ? "failed" : "stopped",
+			managedExecutionStopped: true,
+			canResume: false,
+		});
+		return true;
 	}
 
 	private read(id: string) {
@@ -223,9 +271,18 @@ export class ClaudeService {
 					imageRead: true,
 					instance: this.instance,
 					retiring: this.retirement.closing(),
+					code: RUNNER_CODE,
+					pid: process.pid,
 				};
 			case "retire_idle":
 				return this.retirement.request(input.instance);
+			case "retire_stale":
+				// Code that changed since this runner started: it leaves once nothing runs in it. Unconfirmed executions
+				// stay in their receipts for the next runner to settle.
+				return this.retirement.retireNow(
+					input.instance,
+					() => !!(this.active.size || this.closing),
+				);
 			case "inspect":
 				return this.read(input.id)?.observation ?? null;
 			case "start":
@@ -424,6 +481,10 @@ export class ClaudeService {
 							tool === "AskUserQuestion" ||
 							(await input.authorize(tool, raw)) === true;
 						return allowed && (await this.requestToolApproval(active, tool));
+					},
+					onProcess: (pid) => {
+						saved.processId = pid;
+						this.save(saved);
 					},
 					onSession: (sessionId) => {
 						if (input.image) return;

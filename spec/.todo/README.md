@@ -83,9 +83,7 @@
 | [物体認識の対象・引継ぎ](object-recognition-targets-and-llm-handoff-design-2026-10-18.md) | 一部実施。対象指定は上流対応待ち、§5.3はfixture済み。 |
 | [OCR補正・範囲・QR](ocr-correction-region-qr-design-2026-10-25.md) | 一部実施。固定・ブラウザー検証あり、実LLMの補正品質受入は未達。 |
 | [リソースURI](resource-uri-implementation-plan-2026-10-25.md) | ArtifactのMarkdown内リンクを既存の起動処理に接続。一部削除・固定タブ登録とP7が残る。 |
-| [再利用可能な制作](reusable-content-workflows-design-2026-11-09.md) | 一部実施。Web本文等の固定試験済み、実モデルの生成時間と結果確認が残る。 |
-| [Webアプリ見本](web-app-samples-design-2026-11-10.md) | 計画・着手時検証失敗。週間予報の実モデル試行は応答形式・時間切れ・担当利用不可で下書きの仕様検査に到達せず、4見本の完了は確認できない。 |
-| [Webアプリ担当の改善](web-app-toolchain-improvement-plan-2026-11-23.md) | 未完。W11安定化と必須9件の自然文受入は未完了。 |
+| [旧アプリの制作設計](reusable-content-workflows-design-2026-11-09.md) · [見本](web-app-samples-design-2026-11-10.md) · [担当の改善記録](web-app-toolchain-improvement-plan-2026-11-23.md) | [Webアプリ開発の一括廃止](../.archived/app-development-retirement-2026-12-05.md) を反映済み。過去の設計と受入結果を参照できる。 |
 
 ## 担当・作業の実行
 

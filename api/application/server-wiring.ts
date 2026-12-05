@@ -7,7 +7,6 @@ import {
 	createDialogueService,
 	commandInputMessageIdsInTransaction,
 } from "../domains/dialogue";
-import { createGitObservation } from "../domains/git-observation";
 import type { createMemoryService } from "../domains/memory";
 import { forgetPursuitReports } from "../domains/pursuit";
 import {
@@ -27,7 +26,6 @@ import {
 	forgetGoalDocuments,
 } from "./agency/goal-agenda";
 import type { createNoteDocuments } from "./agency/note-documents";
-import { createAppDevelopmentRuntime } from "./app-development/runtime";
 import { buildBrowser } from "./browser/browser-composition";
 import { createCanvasAdapter } from "./canvas/adapter";
 import { createCanvasJobs } from "./canvas/jobs";
@@ -86,40 +84,17 @@ export function buildWorkspaceServices(
 	config: Config,
 	deps: {
 		core: CoreServices;
-		scheduler: ReturnType<typeof createScheduler>;
-		webResearch: ReturnType<typeof buildWebResearch>;
 		getCapabilities: () => Capabilities | null;
 		getToolchain: () => HostToolchain;
 	},
 ) {
 	const { store, changes, conversation, settings, inference, queue } =
 		deps.core;
-	const { dbPath } = config;
 	const docling = buildDocling(settings, config.larmToken);
 	const markdown = buildMarkdown(store, queue, docling, () =>
 		changes.publish(),
 	);
 	const uiCompositions = createUiCompositions();
-	const workflow = createAppDevelopmentRuntime({
-		store,
-		queue,
-		scheduler: deps.scheduler,
-		markdown,
-		scratch: deps.core.scratch,
-		web: deps.webResearch,
-		inference,
-		git: createGitObservation(resolve(dirname(dbPath), "workflow-git")),
-		storageRoot: resolve(dirname(dbPath), "app-storage"),
-		storageChanged: () => changes.publish(),
-		destination: () =>
-			docling.documents.available()
-				? {
-						namespace: "eumenes",
-						path: "開発日誌",
-						binding: docling.documents.binding(),
-					}
-				: null,
-	});
 	const ocr = createOcr({
 		analyses: buildAnalysisFactory(config, settings, store, queue),
 		store,
@@ -155,7 +130,6 @@ export function buildWorkspaceServices(
 		docling,
 		markdown,
 		uiCompositions,
-		workflow,
 		ocr,
 		model3d,
 		video,
@@ -289,7 +263,6 @@ export function buildDialogueService(
 		inference: CoreServices["inference"];
 		queue: CoreServices["queue"];
 		scheduler: ReturnType<typeof createScheduler>;
-		workflow: ReturnType<typeof createAppDevelopmentRuntime>;
 		liveBridge: ReturnType<typeof createLiveBridge>;
 		resources: ReturnType<typeof buildResources>;
 		agency: ReturnType<typeof assembleAgency>;
@@ -315,7 +288,6 @@ export function buildDialogueService(
 		diagnostics: createSchedulerDiagnostics({
 			scheduler: deps.scheduler,
 			queue: deps.queue,
-			apps: deps.workflow.apps,
 		}),
 		externalOutput: deps.liveBridge.externalOutput,
 		resources: deps.resources.dialogue,
@@ -365,9 +337,6 @@ export function wireToolchainExecution(deps: {
 	>;
 	toolchain: Awaited<ReturnType<typeof createHostToolchain>>["toolchain"];
 	toolchains: ReturnType<typeof createToolchainRouting>;
-	workflowPorts: ReturnType<
-		ReturnType<typeof createAppDevelopmentRuntime>["attach"]
-	>;
 	settings: CoreServices["settings"];
 	browser: ReturnType<typeof buildBrowser>;
 	queue: CoreServices["queue"];
@@ -388,7 +357,6 @@ export function wireToolchainExecution(deps: {
 			deps.scratch && claudeImageMaterial(deps.scratch, deps.dialogue),
 		works: deps.works,
 		settings: deps.settings,
-		...deps.workflowPorts,
 		webNote: deps.toolchain.webNote,
 		claudeCode: deps.toolchain.claudeCode,
 		claudeWorkspaceRefs: deps.goalWorkspaces
@@ -480,17 +448,8 @@ export async function buildHostToolchainService(
 		serviceTests,
 		queue,
 	} = deps.core;
-	const {
-		docling,
-		markdown,
-		workflow,
-		ocr,
-		model3d,
-		video,
-		compute,
-		browser,
-		canvas,
-	} = deps.workspace;
+	const { docling, markdown, ocr, model3d, video, compute, browser, canvas } =
+		deps.workspace;
 	const webNote = await createCodexInspection(
 		config.env,
 		config.researchCodexExecutable,
@@ -524,7 +483,6 @@ export async function buildHostToolchainService(
 		dbPath: config.dbPath,
 		store,
 		queue,
-		appDevelopmentAdapter: workflow.adapter,
 		markdown,
 		ocr,
 		model3d,
@@ -543,10 +501,7 @@ export async function buildHostToolchainService(
 		goals: deps.goals.goals,
 		serviceTests,
 		timers: deps.timers,
-		schedules: {
-			scheduler: deps.scheduler,
-			workflowTitle: (db, id) => workflow.apps.app(db, id)?.title,
-		},
+		schedules: { scheduler: deps.scheduler },
 		log: deps.log,
 		history: config.historyToolsEnabled,
 		webResearchEnabled: config.webResearchToolsEnabled,

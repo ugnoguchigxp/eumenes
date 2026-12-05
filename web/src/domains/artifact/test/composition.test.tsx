@@ -58,10 +58,13 @@ test("JSON composes registered views through OpenUI, preserves media during othe
 			runtime={{ snapshot, dispatch }}
 		/>,
 	);
-	const audio = result.container.querySelector("audio");
-	expect(audio?.src).toBe("blob:audio");
+	const audio = await waitFor(() => {
+		const player = result.container.querySelector("audio");
+		expect(player?.src).toBe("blob:audio");
+		return player;
+	});
 	await screen.findByText("画像を生成しています");
-	fireEvent.click(screen.getByRole("button", { name: "曲B" }));
+	fireEvent.click(await screen.findByRole("button", { name: "曲B" }));
 	await waitFor(() =>
 		expect(dispatch).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -111,7 +114,8 @@ for (const children of [
 			compileArtifact(JSON.stringify({ view: "layout", children }), snapshot),
 		).toThrow();
 	});
-test("unsafe host media URL is never rendered as audio or download", () => {
+test("unsafe host media URL is never rendered as audio or download", async () => {
+	vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 	const bad: Snapshot = {
 		m: {
 			kind: "music",
@@ -120,12 +124,16 @@ test("unsafe host media URL is never rendered as audio or download", () => {
 			tracks: [{ id: "a", title: "bad", url: "javascript:alert(1)" }],
 		},
 	};
-	const result = render(
+	const dispatch = vi.fn();
+	const view = (source: Snapshot) => (
 		<ArtifactRenderer
 			definition='{"view":"music-player","source":"m"}'
-			runtime={{ snapshot: bad, dispatch: vi.fn() }}
-		/>,
+			runtime={{ snapshot: source, dispatch }}
+		/>
 	);
+	const result = render(view(snapshot));
+	await screen.findByRole("link", { name: "楽曲を保存" });
+	result.rerender(view(bad));
 	expect(result.container.querySelector("audio,a")).toBeNull();
 });
 
@@ -251,7 +259,7 @@ test("registered library controls share the music source and reject a wrong reso
 	expect(compileArtifact(json, snapshot).lang).toContain("music-library");
 	expect(() => compileArtifact(json, { m: snapshot.g! })).toThrow("source");
 });
-test("workspace is registered, composes with other views, and rejects unsafe host artwork", () => {
+test("workspace is registered, composes with other views, and rejects unsafe host artwork", async () => {
 	vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 	const json = JSON.stringify({
 		view: "layout",
@@ -288,7 +296,7 @@ test("workspace is registered, composes with other views, and rejects unsafe hos
 			}}
 		/>,
 	);
-	fireEvent.click(screen.getByRole("button", { name: "楽曲イメージ" }));
+	fireEvent.click(await screen.findByRole("button", { name: "楽曲イメージ" }));
 	expect(result.container.querySelector("audio,img")).toBeNull();
 });
 
@@ -336,7 +344,7 @@ test("a tab may show its subtitle preview inside its settings section, and only 
 	).toThrow();
 });
 
-test("the avatar lab is drawn by the host, and says so when the host has none", () => {
+test("the avatar lab is drawn by the host, and says so when the host has none", async () => {
 	const definition = JSON.stringify({
 		view: "layout",
 		direction: "tabs",
@@ -359,7 +367,7 @@ test("the avatar lab is drawn by the host, and says so when the host has none", 
 			}}
 		/>,
 	);
-	expect(screen.getByText("試写面")).toBeTruthy();
+	expect(await screen.findByText("試写面")).toBeTruthy();
 	view.unmount();
 	render(
 		<ArtifactRenderer
@@ -368,6 +376,6 @@ test("the avatar lab is drawn by the host, and says so when the host has none", 
 		/>,
 	);
 	expect(
-		screen.getByText("この画面では光の精霊の試写を利用できません。"),
+		await screen.findByText("この画面では光の精霊の試写を利用できません。"),
 	).toBeTruthy();
 });

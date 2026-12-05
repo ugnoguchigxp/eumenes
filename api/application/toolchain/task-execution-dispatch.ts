@@ -75,8 +75,6 @@ export function taskExecutionDispatch(
 			if (!isStandardExecutionSource(child.source))
 				throw new Error("execution_source_invalid");
 			live(db, child);
-			if (child.source.origin === "workflow")
-				return host.workflowSteps!.prepare(db, child);
 			child = withReferenceData(db, child);
 			const resolved = resolve(db, child);
 			const { execution: kind, binding } = resolved.runtime;
@@ -155,11 +153,6 @@ export function taskExecutionDispatch(
 		async execute(raw, child, signal) {
 			if (!isStandardExecutionSource(child.source))
 				throw new Error("execution_source_invalid");
-			if (child.source.origin === "workflow") {
-				store.read((db) => live(db, child));
-				signal.throwIfAborted();
-				return host.workflowSteps!.execute(raw, signal);
-			}
 			const prepared = raw as
 				| { kind: "command"; input: CommandInput }
 				| DeferredCommand

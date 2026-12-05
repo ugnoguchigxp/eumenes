@@ -274,8 +274,6 @@ export async function buildServices(
 	let toolchainCapabilities: Capabilities | null = null;
 	const workspace = buildWorkspaceServices(config, {
 		core,
-		scheduler,
-		webResearch,
 		getCapabilities: () => toolchainCapabilities,
 		getToolchain: () => toolchain,
 	});
@@ -283,7 +281,6 @@ export async function buildServices(
 		docling,
 		markdown,
 		uiCompositions,
-		workflow,
 		ocr,
 		model3d,
 		video,
@@ -315,10 +312,6 @@ export async function buildServices(
 			log,
 		},
 	);
-	const workflowPorts = workflow.attach({
-		capabilities: toolchain.capabilities,
-		agents: toolchain.agents.executions,
-	});
 	toolchainCapabilities = toolchain.capabilities;
 	const enabled = config.toolchainEnabled;
 	const media = buildMedia(config, {
@@ -379,7 +372,6 @@ export async function buildServices(
 	const dialogue = buildDialogueService(config, {
 		...core,
 		scheduler,
-		workflow,
 		liveBridge,
 		resources,
 		agency,
@@ -393,7 +385,6 @@ export async function buildServices(
 		toolchains,
 		knowledge,
 	});
-	workflow.attachDialogue(dialogue);
 	const composeHost = markdownComposeHost({
 		...core,
 		dialogue,
@@ -413,7 +404,6 @@ export async function buildServices(
 				: {}),
 			toolchain,
 			toolchains,
-			workflowPorts,
 			settings,
 			browser,
 			queue,
@@ -488,7 +478,6 @@ export async function buildServices(
 		drawingOperations: media.drawingOperations,
 		image: media.image,
 		uiCompositions,
-		workflow,
 		markdown,
 		scratch: core.scratch,
 		objectRecognition: media.objectRecognition,

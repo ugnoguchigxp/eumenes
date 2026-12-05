@@ -8,43 +8,7 @@ type UiStudioRejected = {
 	createdAt: string;
 };
 
-export type AppWorkflowStatus = {
-	runId?: string;
-	state?: string;
-	result?: { code?: string; path?: string; kind?: string } | null;
-	schedule?: { id: string; state: string; nextDueAt: string | null } | null;
-};
-export type AppStorageRecord = {
-	id: string;
-	revision: number;
-	createdAt: number;
-	updatedAt: number;
-	values: Record<string, unknown>;
-};
-export type AppStorageView = {
-	collection: string;
-	inputs: Record<string, string>;
-	operations: string[];
-	columns: Array<{ name: string; type: string; label: string }>;
-	rows: AppStorageRecord[];
-	page: number;
-	hasMore: boolean;
-	error?: string;
-};
-type SaveTicket = {
-	appId: string;
-	operationId: string;
-	stateRevision: number;
-	digest: string;
-};
-type StorageLifecycle = {
-	storageState?: string | null;
-	storageError?: string | null;
-	retrySave?: SaveTicket;
-	reopenSave?: SaveTicket;
-	storageReopening?: boolean;
-};
-type UiStudioWork = StorageLifecycle & {
+type UiStudioWork = {
 	workRef: string;
 	sessionId: string;
 	title: string;
@@ -66,11 +30,9 @@ type UiStudioWork = StorageLifecycle & {
 	busy: boolean;
 	canUndo: boolean;
 	canRedo: boolean;
-	confirmation?: { digest: string; summary: unknown } | null;
-	issue?: string | null;
 };
 
-type UiStudioViewing = StorageLifecycle & {
+type UiStudioViewing = {
 	id: string;
 	title: string;
 	/** What the preview renders (the answer form is bound to the host's form source). */
@@ -78,46 +40,15 @@ type UiStudioViewing = StorageLifecycle & {
 	/** The definition as stored, with its form fields inline; shown as the source. */
 	storedDefinition?: unknown;
 	savedRevision: number;
-	bindings?: {
-		inputs: Record<string, string>;
-		table?: { path: number[]; rowsKey: string; columns: string[] };
-		sections?: {
-			path: number[];
-			rowsKey: string;
-			groupBy: string;
-			itemKeys: string[];
-			labels?: Record<string, Record<string, string>>;
-		};
-	} | null;
-	workflow?: { trigger?: string; publish?: { schemaRef?: string } } | null;
-	status?: AppWorkflowStatus;
-	data?: unknown;
-	dataContext?: {
-		inputs: Record<string, unknown>;
-		observedAt?: string;
-		provenance?: {
-			coverage: string;
-			evidence: Array<{
-				pointer: string;
-				sources: Array<{ url: string; fetchedAt: string }>;
-			}>;
-		};
-	} | null;
-	hasStorage?: boolean;
-	storage?: AppStorageView | null;
-	deleteDigest?: string;
 };
 
 export type UiStudioResource = {
 	kind: "ui-studio";
-	appDevelopment?: boolean;
 	revision: number;
 	work: UiStudioWork | null;
 	/** A saved work the user looks at; shown instead of the draft while set. */
 	viewing: UiStudioViewing | null;
-	history: Array<
-		StorageLifecycle & { id: string; title: string; updatedAt: string | number }
-	>;
+	history: Array<{ id: string; title: string; updatedAt: string | number }>;
 	/** The dialogue session of this work, when the host knows one. */
 	session: { state: "active" | "suspended"; expiresAt: string } | null;
 	/** True when a turn of the session can be cancelled (stop). */

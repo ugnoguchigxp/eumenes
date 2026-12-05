@@ -24,7 +24,6 @@ import {
 	schemaShape,
 } from "./bundle-fields";
 import { createBundleSeeder, parseBundle } from "./bundle-seed";
-import { isWorkflowSchema } from "./workflow-schemas";
 import {
 	compileJsonSchemaSubset,
 	UnsupportedSchema,
@@ -177,7 +176,7 @@ function createCheck(
 		const local = bundleDocs.get(id);
 		if (local) return local.kind === kind;
 		const stored = getDocument(db, id);
-		return stored?.kind === kind && !isWorkflowSchema(stored);
+		return stored?.kind === kind;
 	};
 	const schemaResolves = (ref: string) => {
 		if (ref.startsWith("builtin:"))

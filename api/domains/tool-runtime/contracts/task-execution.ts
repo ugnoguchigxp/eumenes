@@ -167,10 +167,8 @@ type StandardExecutionSource = {
 	conversationId: string;
 	messageId: string | null;
 	/** A persisted Agency work owns autonomous execution; never a user-message identity. */
-	origin?: "autonomous" | "workflow";
+	origin?: "autonomous";
 	delegation?: never;
-	/** Host-issued reference to an accepted, scoped workflow run. */
-	workflow?: { scope: string; definitionId: string; revision: number };
 	agency?: {
 		epoch: number;
 		ticketId: string;
@@ -200,7 +198,6 @@ type SupervisedExecutionBase = {
 		parentGeneration: number;
 		taskGeneration: number;
 	};
-	workflow?: never;
 	agency?: never;
 	specialistSessionId?: never;
 	specialistEpoch?: never;
@@ -306,9 +303,7 @@ export function isStandardExecutionSource(
 		!!source &&
 		typeof source === "object" &&
 		source.delegation === undefined &&
-		(source.origin === undefined ||
-			source.origin === "autonomous" ||
-			source.origin === "workflow")
+		(source.origin === undefined || source.origin === "autonomous")
 	);
 }
 /** A registered task owner. Dialogue owns the TODO; this port owns the actual work. */
@@ -347,7 +342,6 @@ export type ChildExecution = {
 	executionId: string;
 	revision: number;
 	step: number;
-	pipelineStepId?: string;
 	chainRevisionId: string;
 	request: string;
 	arguments?: Record<string, unknown>;
@@ -486,13 +480,6 @@ export interface ToolchainExecutionPort {
 		db: Database,
 		source: ExecutionSource,
 	): import("eumenes-pipeline").ComponentRecord[];
-	workflowPlanInTransaction?(
-		db: Database,
-		source: ExecutionSource,
-	): {
-		definition: unknown;
-		steps: readonly { stepId: string; toolchainRevisionId: string }[];
-	} | null;
 	/** The revision of the toolchain a pipeline step names that a child may run now; null when none may. */
 	stepToolchainInTransaction?(
 		db: Database,

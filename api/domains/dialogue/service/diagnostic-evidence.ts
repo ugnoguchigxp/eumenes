@@ -7,8 +7,7 @@ import {
 import type { ConversationEvent } from "../../continuity";
 import { z } from "zod";
 import { diagnosticRef } from "../contracts/diagnostics";
-import { runViewingSchema } from "../contracts/specialist";
-import { byId, runViewing } from "../repository";
+import { byId } from "../repository";
 import type { DialogueDeps } from "./context";
 import type { ExecutionReference } from "../../tool-runtime";
 import {
@@ -61,7 +60,6 @@ export function readDiagnostic(
 	deps: DialogueDeps,
 	db: Database,
 	conversationId: string,
-	runId: string,
 	target: ScheduleReadTarget,
 ) {
 	if (!deps.diagnostics) return null;
@@ -70,7 +68,6 @@ export function readDiagnostic(
 		db,
 		{
 			conversationId,
-			viewing: runViewingSchema.safeParse(runViewing(db, runId)).data ?? null,
 			registrationVisible(requestId) {
 				const origin = byId(db, requestId);
 				return (
@@ -150,13 +147,7 @@ export function verifiedDiagnostic(
 		const digests = messageDigests(deps, db, conversationId, event.messageIds);
 		if (!digests || hash(digests) !== hash(evidence.messageDigests))
 			return null;
-		const result = readDiagnostic(
-			deps,
-			db,
-			conversationId,
-			run.id,
-			evidence.target,
-		);
+		const result = readDiagnostic(deps, db, conversationId, evidence.target);
 		return result && (refresh || hash(result) === evidence.digest)
 			? {
 					ref,

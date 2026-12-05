@@ -45,10 +45,8 @@ function registered(schedule: ScheduleDto, replay: boolean): AdapterResult {
 	};
 }
 
-type WorkflowTitle = (db: Database, id: string) => string | undefined;
 export type SchedulerAdapterPorts = {
 	scheduler: SchedulerService;
-	workflowTitle?: WorkflowTitle;
 };
 
 function intervalLabel(ms: number | null) {
@@ -69,7 +67,6 @@ function intervalLabel(ms: number | null) {
 function pendingRows(
 	db: Database,
 	scheduler: SchedulerService,
-	workflowTitle: WorkflowTitle | undefined,
 	withInterval: boolean,
 ) {
 	return scheduler
@@ -80,22 +77,14 @@ function pendingRows(
 				a.nextDueAt.localeCompare(b.nextDueAt),
 		)
 		.flatMap((schedule) => {
-			const payload = schedule.targetPayload as {
-				text?: string;
-				definitionId?: string;
-			};
-			const isPrompt = schedule.targetKind === PROMPT;
-			if (!isPrompt && schedule.targetKind !== "workflow.run") return [];
-			const title = isPrompt
-				? (payload.text?.replace(/\s+/g, " ") ?? "会話の予約")
-				: ((payload.definitionId &&
-						workflowTitle?.(db, payload.definitionId)) ??
-					"ワークフロー");
+			if (schedule.targetKind !== PROMPT) return [];
+			const payload = schedule.targetPayload as { text?: string };
+			const title = payload.text?.replace(/\s+/g, " ") ?? "会話の予約";
 			return [
 				{
 					id: schedule.id,
 					title: title.length > 180 ? `${title.slice(0, 179)}…` : title,
-					kind: isPrompt ? "会話" : "ワークフロー",
+					kind: "会話",
 					state: schedule.state,
 					status: schedule.state === "paused" ? "一時停止" : "予約済み",
 					nextDueAt: schedule.state === "active" ? schedule.nextDueAt : null,
@@ -107,7 +96,7 @@ function pendingRows(
 }
 
 export function createSchedulerAdapter(
-	{ scheduler, workflowTitle }: SchedulerAdapterPorts,
+	{ scheduler }: SchedulerAdapterPorts,
 	works: CollaborationWorks,
 ): DomainAdapter {
 	return {
@@ -161,12 +150,7 @@ export function createSchedulerAdapter(
 				? {
 						revision: 0,
 						data: {
-							items: pendingRows(
-								db,
-								scheduler,
-								workflowTitle,
-								query === AGENDA,
-							),
+							items: pendingRows(db, scheduler, query === AGENDA),
 						},
 					}
 				: null;

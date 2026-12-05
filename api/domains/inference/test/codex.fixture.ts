@@ -13,6 +13,8 @@ export type FakeBehavior = {
 	ignoreStart?: boolean;
 	/** The turn never ends by itself; `turn/interrupt` ends it. */
 	hang?: boolean;
+	/** With `hang`: the agent message streamed so far, as one piece. */
+	partial?: string;
 	/** `turn/interrupt` is answered but the turn does not end. */
 	stuck?: boolean;
 	/** The turn ends with this status instead of `completed`. */
@@ -117,7 +119,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		t.turns.push(turnId);
 		out({ id: m.id, result: { turn: { id: turnId } } });
 		if (b.exit) process.exit(3);
-		if (b.hang) { running.set(m.params.threadId, turnId); return; }
+		if (b.hang) {
+			if (b.partial) out({ method: "item/agentMessage/delta", params: { threadId: m.params.threadId, turnId, itemId: "m", delta: b.partial } });
+			running.set(m.params.threadId, turnId);
+			return;
+		}
 		t.total.input += b.input ?? 100;
 		t.total.output += b.output ?? 10;
 		t.total.cached += b.cached ?? 0;

@@ -318,6 +318,7 @@ type Candidate = {
 	inputs?: unknown;
 	steps?: unknown;
 	targets?: unknown;
+	role?: unknown;
 };
 
 /** The first line of a search result that found no candidate. */
@@ -328,6 +329,7 @@ function candidateLine(candidate: Candidate): string {
 		typeof value === "string" ? lineText(value) : null;
 	const parts = [
 		text(candidate.title),
+		text(candidate.role),
 		candidate.general === true ? "汎用の担当" : null,
 		text(candidate.summary),
 		text(candidate.useWhen) ? `使うとき: ${text(candidate.useWhen)}` : null,
@@ -372,7 +374,20 @@ export function toolResultText(name: string, result: unknown): string {
 			: null;
 	if (name === "find_toolchain" && record && Array.isArray(record.candidates)) {
 		const lines = (record.candidates as Candidate[]).map(candidateLine);
-		const rest = fieldLines({ ...record, candidates: undefined });
+		const unavailable = Array.isArray(record.unavailable)
+			? (record.unavailable as Candidate[]).map(
+					(u) =>
+						`- 利用できない: ${String(u.id)}: ${lineText(String(u.title ?? ""))}${typeof u.role === "string" ? `（${lineText(u.role)}）` : ""}`,
+				)
+			: [];
+		const rest = [
+			...unavailable,
+			...fieldLines({
+				...record,
+				candidates: undefined,
+				unavailable: undefined,
+			}),
+		];
 		return fitLines(
 			lines.length ? [...lines, ...rest] : [NO_CANDIDATES, ...rest],
 			RESULT_MAX_TOKENS,

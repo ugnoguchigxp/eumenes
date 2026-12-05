@@ -61,14 +61,6 @@ export type TaskExecutionHost = {
 	agents: AgentRuntime;
 	routing: ToolchainRoutingPort;
 	registry: AdapterRegistry;
-	workflowCatalog?: Pick<
-		ReturnType<
-			typeof import("../app-development/workflow-operations").createWorkflowOperations
-		>,
-		"catalog" | "revisionOf"
-	>;
-	workflowAuthority?: import("../pipelines/workflow-execution-source").WorkflowExecutionAuthority;
-	workflowSteps?: import("../pipelines/workflow-step-execution").WorkflowStepExecution;
 	dialogue: DialogueService;
 	conversation: ConversationService;
 	memory?: MemoryService;
@@ -349,8 +341,6 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 		currentInTransaction(db, child, raw) {
 			if (!isStandardExecutionSource(child.source))
 				throw new Error("execution_source_invalid");
-			if (child.source.origin === "workflow")
-				return host.workflowSteps!.current(db, child, raw);
 			if (raw === null)
 				return result(
 					"cancelled",
@@ -374,8 +364,6 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 		},
 		adoptInTransaction(db, child, outcome) {
 			if (!isStandardExecutionSource(child.source)) return false;
-			if (child.source.origin === "workflow")
-				return host.workflowSteps!.adopt(db, child, outcome);
 			resolve(db, child);
 			adoptTaskResources(host, db, child, outcome);
 			const ref = reference.parse(outcome.ref);
@@ -388,8 +376,6 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 		},
 		cancelInTransaction(db, child, raw) {
 			if (!isStandardExecutionSource(child.source)) return;
-			if (child.source.origin === "workflow")
-				return host.workflowSteps?.cancel(db, child, raw);
 			const dispatched = agents.executionChildReceiptInTransaction(
 				db,
 				child.dispatchId ?? child.id,
@@ -434,7 +420,6 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 		},
 		validateAnswerInTransaction(db, child, outcome, input) {
 			if (!isStandardExecutionSource(child.source)) return false;
-			if (child.source.origin === "workflow") return false;
 			const ref = reference.parse(outcome.ref);
 			if (ref.kind === "bound" && ref.operationId && ref.adapterRef)
 				return (
@@ -510,17 +495,12 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 		pipelineInTransaction: (db, revisionId) =>
 			pipelineContract(host, db, revisionId),
 		pipelineCatalogInTransaction: (db, source) =>
-			source.origin === "workflow" && host.workflowCatalog
-				? host.workflowCatalog.catalog()
-				: pipelineComponents(host, context, db, source),
-		workflowPlanInTransaction: host.workflowAuthority?.planInTransaction,
+			pipelineComponents(host, context, db, source),
 		stepToolchainInTransaction: (db, toolchainId, source) =>
-			!isStandardExecutionSource(source)
-				? null
-				: source.origin === "workflow" && host.workflowCatalog
-					? host.workflowCatalog.revisionOf(toolchainId)
-					: (available(db, source.runId).find((e) => e.id === toolchainId)
-							?.revisionId ?? null),
+			isStandardExecutionSource(source)
+				? (available(db, source.runId).find((entry) => entry.id === toolchainId)
+						?.revisionId ?? null)
+				: null,
 		controlInTransaction(db) {
 			const sets = capabilities.toolchainsInTransaction(db).flatMap((d) => {
 				const bound = capabilities.toolchainBindingInTransaction(

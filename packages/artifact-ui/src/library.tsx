@@ -6,7 +6,6 @@ import {
 	SettingsDraftBarView,
 } from "./settings-components";
 import { z } from "zod";
-import { hasListRefresh, listRefreshSource } from "./composition-contracts";
 import { type ComponentType, lazy, Suspense, useState } from "react";
 import {
 	Slides,
@@ -265,20 +264,6 @@ function RegisteredView({ request }: { request: Node }) {
 	if (request.view === "layout")
 		return <CompositionView request={request} nested />;
 	const Component = renderers[request.view];
-	if (hasListRefresh(request))
-		return (
-			<section
-				className="aui-composition"
-				data-gap="compact"
-				aria-label="上映作品"
-			>
-				<h3 className="aui-composition-section-title">上映作品</h3>
-				<SmallForm
-					request={{ view: "form", source: listRefreshSource, title: "" }}
-				/>
-				<Component request={request} />
-			</section>
-		);
 	return <Component request={request} />;
 }
 /** The settings form-preview arrangements are validated to hold plain views. */

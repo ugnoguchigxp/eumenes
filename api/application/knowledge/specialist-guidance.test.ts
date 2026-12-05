@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { createContextStillSource } from "eumenes-skill-smith";
-import { createGitObservation } from "../../domains/git-observation";
 import type { ArchivePort } from "../../domains/markdown";
 import { waitFor } from "../../infrastructure/wait-for";
 import { searchThenDelegate } from "../toolchain/conversation-script.fixture";
@@ -160,8 +159,8 @@ function buildReply(strategy: "reuse" | "adapt" | "provisional") {
 
 for (const scenario of [
 	{
-		role: "app.develop",
-		tool: "develop_app",
+		role: "markdown.collaborate",
+		tool: "markdown_edit",
 		strategy: "adapt",
 		changed: false,
 		busy: true,
@@ -179,14 +178,14 @@ for (const scenario of [
 		changed: false,
 	},
 	{
-		role: "app.develop",
-		tool: "develop_app",
+		role: "markdown.collaborate",
+		tool: "markdown_edit",
 		strategy: "reuse",
 		changed: true,
 	},
 	{
-		role: "app.develop",
-		tool: "develop_app",
+		role: "markdown.collaborate",
+		tool: "markdown_edit",
 		strategy: "reuse",
 		changed: false,
 		handback: true,
@@ -212,9 +211,6 @@ for (const scenario of [
 		const handback = "handback" in scenario;
 		const host = await harness({
 			markdown: archive,
-			...(scenario.role === "app.develop"
-				? { appDevelopment: { git: createGitObservation("/unused") } }
-				: {}),
 			routeTool: scenario.tool,
 			firstRound: (_tools, _question, messages) =>
 				searchThenDelegate(

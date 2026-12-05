@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { browserViews } from "./browser-contracts";
-import { compositionViewRegistry, listRefresh } from "./composition-contracts";
+import { compositionViewRegistry } from "./composition-contracts";
 import { computeViewRegistry } from "./compute-contracts";
 
 export const title = z.string().max(480).optional();
@@ -153,7 +153,7 @@ export const viewRegistry = {
 		label: "情報カード",
 		schema: z.strictObject({
 			view: z.literal("info-card"),
-			source: listRefresh,
+			source: z.never().optional(),
 			title: z.string().min(1).max(120),
 			body: z.string().max(1000),
 		}),

@@ -275,3 +275,76 @@ test("the catalog is computed once per pass, and a write on the connection is se
 	});
 	expect((await before).some((e) => e.id === "timers.manage")).toBe(false);
 });
+
+test("a toolchain the user named by an alias is offered first, even where the search finds nothing", async () => {
+	const h = await setup(true);
+	try {
+		await h.publish(SESSION_REVISION);
+		h.store.read((db) => {
+			const available = new Set(
+				h.routing.catalogInTransaction(db).map((item) => item.id),
+			);
+			const search = (mentions?: readonly string[]) =>
+				h.routing
+					.routeInTransaction(db, {
+						runId: "named",
+						text: "",
+						available,
+						strict: true,
+						...(mentions ? { mentions } : {}),
+					})
+					.cards.map((card) => card.id);
+			expect(search()).toEqual([]);
+			// Named two utterances before, in full-width letters and with a space.
+			expect(
+				search(["はい、お願い。", "それでいい。", "ﾀｲﾏｰ で 5分 測って"]),
+			).toEqual(["timers.manage"]);
+			expect(search(["お願い。"])).toEqual([]);
+			// Named but unavailable: not offered, and reported as such.
+			const unavailable = h.routing.routeInTransaction(db, {
+				runId: "named",
+				text: "",
+				available: new Set(),
+				strict: true,
+				mentions: ["タイマーで測って"],
+			});
+			expect(unavailable.cards).toEqual([]);
+			expect(unavailable.unavailable?.map((u) => u.id)).toEqual([
+				"timers.manage",
+			]);
+		});
+	} finally {
+		await h.store.close();
+	}
+});
+
+test("the standing development assignee is offered by every search, or reported when unavailable", async () => {
+	const h = await setup(true);
+	try {
+		await h.publish(SESSION_REVISION);
+		h.store.read((db) => {
+			const available = new Set(
+				h.routing.catalogInTransaction(db).map((item) => item.id),
+			);
+			const route = (ids: ReadonlySet<string>) =>
+				h.routing.routeInTransaction(db, {
+					runId: "standing",
+					text: "",
+					available: ids,
+					strict: true,
+					standing: ["timers.manage"],
+				});
+			expect(route(available).cards.map((card) => card.id)).toEqual([
+				"timers.manage",
+			]);
+			expect(route(available).unavailable).toBeUndefined();
+			const gone = route(new Set());
+			expect(gone.cards).toEqual([]);
+			expect(gone.unavailable).toEqual([
+				{ id: "timers.manage", title: expect.any(String) },
+			]);
+		});
+	} finally {
+		await h.store.close();
+	}
+});

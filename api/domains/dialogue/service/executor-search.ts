@@ -16,6 +16,40 @@ import {
 } from "./executor-context";
 
 const log = getLogger("dialogue");
+/** How a search marks the development assignee the settings name. */
+export const DEVELOPMENT_ROLE = "既定の開発担当";
+/** How many of the user's latest utterances, this one included, may name the assignee of a search. */
+const NAMING_UTTERANCES = 6;
+
+/**
+ * The user's own latest words, newest first: the utterance of this run and those before it. A name given a few turns
+ * earlier still says whom the work is for.
+ */
+function userMentions(
+	deps: ExecutorContext["deps"],
+	db: Database,
+	run: { conversationId: string; inputMessageId: string },
+) {
+	const own = deps.conversation.messageInTransaction(db, run.inputMessageId);
+	const before = deps.conversation
+		.turnsBeforeInTransaction(
+			db,
+			run.conversationId,
+			run.inputMessageId,
+			NAMING_UTTERANCES * 3,
+		)
+		.filter(
+			(message) =>
+				message.role === "user" &&
+				!deps.memory?.isSourceRevokedInTransaction(db, message.id),
+		);
+	return [
+		...(own?.message.role === "user" ? [own.message] : []),
+		...before.reverse(),
+	]
+		.slice(0, NAMING_UTTERANCES)
+		.map((message) => message.text);
+}
 /** What an instant toolchain's adapter may hand back as the answer. */
 // An answer, or a read resource (at most 600 estimated tokens) with its JSON frame.
 const INSTANT_MAX_CHARS = 2000;
@@ -45,6 +79,9 @@ export async function find(
 		// A host-written prompt (a schedule, a notice) acts for no one present: it starts no work.
 		if (isSystemPrompt(run.sourceKind))
 			return { result: { candidates: [], code: "not_from_user" } };
+		// The development assignee the settings name stands in every search (the user's decision, 2026-12-05).
+		const development =
+			deps.larm.snapshotInTransaction?.(tx).development?.defaultAgent ?? null;
 		const route = toolchains.routeInTransaction(tx, {
 			runId: run.id,
 			text: query,
@@ -56,6 +93,8 @@ export async function find(
 			]),
 			strict: true,
 			lexicalFallback: true,
+			mentions: userMentions(deps, tx, run),
+			...(development ? { standing: [development] } : {}),
 		});
 		x.state.search = {
 			route,
@@ -78,21 +117,35 @@ export async function find(
 		log.info("dialogue.candidates_selected", {
 			candidateCount: route.cards.length,
 			retrieval: route.retrieval,
+			...(route.unavailable?.length
+				? { unavailable: route.unavailable.map((u) => u.id).join(",") }
+				: {}),
 		});
 		return {
 			result: {
 				...(embeddingFailed
 					? { code: "embedding_unavailable", retrieval: route.retrieval }
 					: {}),
-				candidates: route.cards.map((card) =>
-					candidateOf(
+				candidates: route.cards.map((card) => ({
+					...candidateOf(
 						card,
 						sessionTargetsInTransaction(deps, tx, card, run.id),
 						(card.produces ?? []).flatMap(
 							(kind) => deps.resources?.registry.kind(kind)?.label ?? [],
 						),
 					),
-				),
+					...(card.id === development ? { role: DEVELOPMENT_ROLE } : {}),
+				})),
+				// Named or standing but not available now: the reply says so and offers no other assignee for it.
+				...(route.unavailable?.length
+					? {
+							unavailable: route.unavailable.map(({ id, title }) => ({
+								id,
+								title,
+								...(id === development ? { role: DEVELOPMENT_ROLE } : {}),
+							})),
+						}
+					: {}),
 			},
 			search: { cards: route.cards, ...(vector ? { query: vector } : {}) },
 		};

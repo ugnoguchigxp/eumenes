@@ -21,7 +21,8 @@ const host = await serveClaudeRunner(
 	config.root,
 	workspace,
 	prepare,
-	config.idleMs ? { ms: config.idleMs, exit: () => void stop() } : undefined,
+	// Every runner can be told to leave (stale code); only one with idleMs leaves when idle.
+	{ ...(config.idleMs ? { ms: config.idleMs } : {}), exit: () => void stop() },
 );
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {

@@ -61,8 +61,7 @@ export function taskChildContext(host: TaskExecutionHost) {
 	function live(db: Database, child: ChildExecution) {
 		if (!agents.executions.authorizeChildInTransaction(db, child))
 			throw new Error("execution_changed");
-		if (child.source.origin !== "workflow" || !host.workflowCatalog)
-			resolve(db, child);
+		resolve(db, child);
 	}
 	function research(
 		db: Database,

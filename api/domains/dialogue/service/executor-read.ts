@@ -506,13 +506,7 @@ export async function read(
 			let result: ReturnType<typeof readDiagnostic> = null;
 			let digests: string[] | null = null;
 			try {
-				result = readDiagnostic(
-					deps,
-					tx,
-					input.conversationId,
-					input.runId,
-					target,
-				);
+				result = readDiagnostic(deps, tx, input.conversationId, target);
 				digests =
 					result && messageDigests(deps, tx, input.conversationId, x.origin);
 			} catch {

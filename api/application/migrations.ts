@@ -1,5 +1,4 @@
 import { migrations as knowledgeMigrations } from "eumenes-skill-smith/sqlite";
-import { migrations as appDevelopmentMigrations } from "../domains/app-development";
 import { migrations as googleAccountsMigrations } from "../domains/google-accounts";
 import { migrations as pursuitMigrations } from "../domains/pursuit";
 import { migrations as developmentSupervisionMigrations } from "../domains/development-supervision";
@@ -40,6 +39,7 @@ import { migrations as shellMigrations } from "../domains/shell";
 import { migrations as terminalsMigrations } from "../domains/terminals";
 import { migrations as kanbanMigrations } from "../domains/kanban";
 import { migrations as queueMigrations } from "../domains/queue";
+import { retiredAppDevelopmentMigrations } from "./retired-app-development-migrations";
 import {
 	retiredCodingMigrations,
 	retiredCodingSupervisionMigrations,
@@ -200,7 +200,7 @@ const catalog: readonly Migration[] = [
 	...uiCompositionsMigrations,
 	...markdownMigrations,
 	...pipelinesMigrations,
-	...appDevelopmentMigrations,
+	...retiredAppDevelopmentMigrations,
 	...collaborationMigrations,
 	...excalidrawMigrations,
 	...objectRecognitionMigrations,

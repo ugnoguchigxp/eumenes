@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
 	query,
 	type Options,
@@ -42,6 +43,8 @@ export type ClaudeEngineInput = {
 		account: Awaited<ReturnType<ReturnType<typeof query>["accountInfo"]>>,
 	): boolean;
 	onSession(id: string): void;
+	/** The Claude CLI process once spawned: a restarted runner proves its exit by this pid. */
+	onProcess?(pid: number): void;
 	onToolActivity?(tool: string): void;
 	/** Claude's own words between tool calls (the main thread only), for the person watching the run. */
 	onNarration?(text: string): void;
@@ -104,8 +107,10 @@ export async function runClaudeExecution(
 			return (error as NodeJS.ErrnoException).code === "ESRCH";
 		}
 	};
+	// No process ever ran when none was spawned or the spawn got no pid (a missing executable): nothing to stop.
 	const confirmStopped = () =>
-		processExited && groupStopped() && tree?.confirmed() === true;
+		!child?.pid ||
+		(processExited && groupStopped() && tree?.confirmed() === true);
 	let observed = 0;
 	let evidenceBytes = 0;
 	let stderrTail = "";
@@ -163,7 +168,10 @@ export async function runClaudeExecution(
 					processExited = true;
 				});
 				child.once("error", () => {});
-				if (child.pid) tree = processTree(child.pid, process.pid);
+				if (child.pid) {
+					tree = processTree(child.pid, process.pid);
+					input.onProcess?.(child.pid);
+				}
 				return child;
 			},
 			hooks: createEngineHooks(input, combined, requests, evidence),
@@ -214,8 +222,10 @@ export async function runClaudeExecution(
 	} catch (error) {
 		// Record only safe short error codes; raw exception details may contain tool inputs.
 		if (!result) {
-			const code =
-				error instanceof Error && /^[a-z0-9_:-]{1,80}$/i.test(error.message)
+			// The SDK reports an executable it cannot start as a bare ReferenceError: name the cause.
+			const code = !existsSync(input.executable)
+				? "claude_cli_missing"
+				: error instanceof Error && /^[a-z0-9_:-]{1,80}$/i.test(error.message)
 					? error.message
 					: error instanceof Error
 						? error.name.slice(0, 80)

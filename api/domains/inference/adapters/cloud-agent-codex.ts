@@ -203,6 +203,19 @@ export function codexReplyPrefix(partial: string): string {
 	return out;
 }
 
+/**
+ * What a cut-off output was writing, by its JSON choice: `tool:<name>` once a call's name is written, `reply` while
+ * its text streams, `tool` before either, `text` when not JSON. Never the text.
+ */
+function unfinishedKind(partial: string): string {
+	const name = /"tool"\s*:\s*\{\s*"name"\s*:\s*"([A-Za-z0-9_.-]{1,64})"/.exec(
+		partial,
+	);
+	if (name) return `tool:${name[1]}`;
+	if (/^\s*\{\s*"reply"\s*:\s*"/.test(partial)) return "reply";
+	return /^\s*\{/.test(partial) ? "tool" : "text";
+}
+
 /** A message as the thread sees it: the same content hashes to the same value; image bytes are part of it. */
 function messageDigest(message: Messages[number]) {
 	return createHash("sha256")
@@ -238,6 +251,7 @@ export async function runCodex(
 				: "");
 	const outputSchema = tools ? codexChoiceSchema(tools) : call.outputSchema;
 	let streamed = "";
+	let written = "";
 	let completed: CloudAgentResult | undefined;
 	const replyFor = (text: string) => {
 		if (completed) return completed;
@@ -245,7 +259,7 @@ export async function runCodex(
 		completed = tools ? codexChoice(final, tools) : { text: final };
 		return completed;
 	};
-	const result = await host.run(
+	const running = host.run(
 		// Without a key the CLI keeps its own login; a key binds the saved API host.
 		{ credential: call.credential, baseUrl: call.baseUrl },
 		{
@@ -297,7 +311,10 @@ export async function runCodex(
 										tool_calls: reply.toolCalls?.map((tool) => ({
 											id: tool.id,
 											type: "function" as const,
-											function: { name: tool.name, arguments: tool.arguments },
+											function: {
+												name: tool.name,
+												arguments: tool.arguments,
+											},
 										})),
 									}),
 									awaitsMore: !!reply.toolCalls,
@@ -310,6 +327,8 @@ export async function runCodex(
 					}
 				: {}),
 			onMessage: (text) => {
+				written = text;
+				call.onProgress?.();
 				// With tools the turn is a JSON choice: only its reply text streams.
 				const visible = tools ? codexReplyPrefix(checkedText(text)) : text;
 				if (!call.onDelta || !visible.startsWith(streamed)) return;
@@ -319,6 +338,15 @@ export async function runCodex(
 			},
 		},
 	);
+	const result = await running.catch((error: unknown) => {
+		if (call.signal.aborted && written)
+			log.warn("inference.codex_output_unfinished", {
+				...(call.attemptId ? { attemptId: call.attemptId } : {}),
+				kind: unfinishedKind(written),
+				count: written.length,
+			});
+		throw error;
+	});
 	call.signal.throwIfAborted();
 	const choice = replyFor(result.text);
 	if (!choice.toolCalls && !choice.text.trim()) throw fail("empty_output");

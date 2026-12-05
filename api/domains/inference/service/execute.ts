@@ -40,6 +40,35 @@ import {
 
 const log = getLogger("inference");
 
+/**
+ * Aborts the attempt at its time limit. A cloud call without a limit of its own ends once its provider has been silent
+ * that long, not that long after it began: a reply writing a long tool call was cut at 60 s while still writing
+ * (2026-12-05). The request's deadline still ends it.
+ */
+function attemptLimit(r: Request, source: Source, abort: AbortController) {
+	const limitMs = attemptDuration(r, source);
+	const idle = source === "cloud" && r.row.attemptMs === null;
+	let lastOutput = Date.now();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const arm = (ms: number) => {
+		timer = setTimeout(() => {
+			const left = idle
+				? Math.min(lastOutput + limitMs, r.deadline) - Date.now()
+				: 0;
+			if (left > 0) arm(left);
+			else abort.abort(new DOMException("deadline", "TimeoutError"));
+		}, ms);
+	};
+	arm(Math.min(limitMs, Math.max(1, r.deadline - Date.now())));
+	return {
+		idle,
+		progressed: () => {
+			lastOutput = Date.now();
+		},
+		clear: () => clearTimeout(timer),
+	};
+}
+
 async function attempt(
 	r: Request,
 	source: Source,
@@ -108,10 +137,9 @@ async function attempt(
 	}
 	const callOptions = callOptionsFor(r, attemptId, source);
 	const abort = new AbortController();
-	const timer = setTimeout(
-		() => abort.abort(new DOMException("deadline", "TimeoutError")),
-		Math.min(attemptDuration(r, source), Math.max(1, r.deadline - Date.now())),
-	);
+	const limit = attemptLimit(r, source, abort);
+	const progressed = limit.progressed;
+	if (limit.idle) callOptions.onProgress = progressed;
 	const attemptSignal = AbortSignal.any([r.signal, abort.signal]);
 	const decide = decider(r, attemptSignal);
 	let checkedAt = -1;
@@ -127,6 +155,7 @@ async function attempt(
 					checkedAt = generation;
 				}
 				if (text) {
+					progressed();
 					if (providerStarted !== undefined && text.trim()) {
 						recordStage(
 							"inference",
@@ -321,7 +350,7 @@ async function attempt(
 		);
 		throw new Error(code);
 	} finally {
-		clearTimeout(timer);
+		limit.clear();
 		abort.abort();
 	}
 }

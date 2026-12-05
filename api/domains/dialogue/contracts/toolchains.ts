@@ -21,6 +21,8 @@ export type ToolchainRoute = {
 	cards: ToolchainCard[];
 	past: PastSelection[];
 	retrieval: Selection["retrieval"];
+	/** Named by the user or standing in the settings, but not available now: told, never replaced silently. */
+	unavailable?: Array<{ id: string; title: string }>;
 };
 
 /**
@@ -59,6 +61,10 @@ export interface ToolchainRoutingPort {
 			strict?: boolean;
 			/** Allow matching registered toolchains by text when embedding retrieval yields no candidates. */
 			lexicalFallback?: boolean;
+			/** The user's recent words, newest first: a toolchain they name by an alias is offered first. */
+			mentions?: readonly string[];
+			/** Offered by every search after the found ones: the settings' development assignee. */
+			standing?: readonly string[];
 		},
 	): ToolchainRoute;
 	/** Rebuild a callable card from its exact active revision without retrieval. */

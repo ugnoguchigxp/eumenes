@@ -29,6 +29,7 @@ const settings: Settings = {
 		instructions: "",
 	},
 	world: { enabled: false, curationResourceId: null },
+	development: { defaultAgent: null },
 	larm: {
 		baseUrl: "http://127.0.0.1:9000",
 		profile: "default",

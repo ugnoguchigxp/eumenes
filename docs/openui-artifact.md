@@ -147,6 +147,8 @@ DesignSystemに`Subtitle`と`SubtitlePreview`を追加し、既存の字幕描�
 
 `drawing-workspace`はDesignSystemのDrawingWorkspaceを使う。snapshotの保存済み図の参照、起動状態、実行時URLと`drawing-new`/`drawing-open`/`drawing-refresh`を接続し、他の登録済みviewとlayoutで並べられる。表示JSONにはscene・credential・実行時URLを埋め込まない。URLからの編集画面もEumenesの認証済みAPIを使い、保存未確定の下書きを保護する。手順は[Excalidraw連携](excalidraw.md)を参照する。
 
-## UI自由制作
+## 旧UI自由制作の設計記録
+
+2026-12-05の切替で、単発アプリの制作入口を Works に統一した。アーティファクトは既存の用途別画面と、登録済み OpenUI 部品による表示に使う。 [Worksの使い方](prototype.md) · [切替設計](../spec/.archived/app-development-retirement-2026-12-05.md)
 
 UI自由制作は専門担当との対話で作る（[計画](../spec/.archived/toolchain-specialist-dialogue-implementation-plan-2026-10-17.md)）。制作画面は `{"view":"ui-studio","source":"ui-studio","title":"UI自由制作"}` で、プレビューを主にし、元に戻す・やり直す・保存・破棄・会話に戻る・作品履歴・デスクトップ／モバイル切替を持つ。生成できる定義は layout（入れ子可。direction は stack・grid・tabs・slides）と、[`compositionViews`](../packages/artifact-ui/src/composition-contracts.ts) に挙げた部品に限る。text-block、info-card、inline `fields` の form（1定義に1つ）に加え、[表現力拡張の計画](../spec/.archived/ui-studio-expressive-parts-implementation-plan-2026-10-17.md)の部品を使える。見せる部品（hero・商品カード・料金表など）、テーマ別のpicsum画像、一番外側の layout の `model`（状態と式）、入力と出力、数式・電卓、図解とステップである。式は自前の式言語で評価し、コードとしては実行しない。backend は保存と下書き反映のときに `validateComposition` で配置・参照・型を検証する。保存は保存ボタンだけで行い、編集中のフォームは試用として回答を記録しない。主表示は「プレビュー／ソース」で切り替えられ、ソースは表示中の採用済み定義JSONを読取専用で示す。履歴から保存作品を開いている間は「新規作成」で編集中の案または空の状態へ戻れる。

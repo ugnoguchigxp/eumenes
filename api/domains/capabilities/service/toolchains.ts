@@ -119,6 +119,38 @@ const readToolSchemas = new Map(
 	]),
 );
 
+/** The most toolchains a naming adds to a search's candidates. */
+export const NAMED_MAX = 2;
+/** Width-folded, lower-cased, without spaces: full-width letters and spaces fold into the plain ones. */
+const nameKey = (text: string) =>
+	text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+
+/**
+ * The toolchains the user named by one of their aliases, newest naming first. A search query is the model's words;
+ * the user may have named the assignee a few turns before it (2026-12-05: a request for Claude Code went to the Web
+ * app studio, the query having left the name out).
+ */
+function namedIn(
+	mentions: readonly string[],
+	active: readonly FixedDefinition[],
+): FixedDefinition[] {
+	const named: FixedDefinition[] = [];
+	for (const text of mentions.map(nameKey)) {
+		for (const d of active) {
+			if (named.includes(d) || readToolSchemas.has(d.revisionId)) continue;
+			if (
+				d.aliases.some(
+					(alias) =>
+						nameKey(alias).length >= 2 && text.includes(nameKey(alias)),
+				)
+			)
+				named.push(d);
+		}
+		if (named.length >= NAMED_MAX) break;
+	}
+	return named.slice(0, NAMED_MAX);
+}
+
 /** The candidates as cards, in their order: their rank, similarity and whether a past choice suggested them. */
 function cardsOf(
 	db: Database,
@@ -298,6 +330,16 @@ type ToolchainSearch = {
 	ids?: readonly string[];
 	/** Every active toolchain, withdrawn ones too: the exact revision of a work asks for its own card. */
 	unselectable?: true;
+	/**
+	 * The user's recent words, newest first: a toolchain named there by one of its aliases is offered even when the
+	 * similarity does not rank it (`NAMED_MAX` at most, first, newest naming first).
+	 */
+	mentions?: readonly string[];
+	/**
+	 * Toolchains every search offers, after the found ones, whatever the similarity: the development assignee the
+	 * settings name (`development.defaultAgent`). An unavailable one is left out (see `unavailableNamedInTransaction`).
+	 */
+	standing?: readonly string[];
 };
 
 /**
@@ -337,9 +379,18 @@ function candidatesOf(
 	}
 	const ranked = rankBy(active, similarity);
 	const limit = Math.min(8, Math.max(1, input.limit ?? 4));
+	const named = namedIn(input.mentions ?? [], active);
+	const standing = (input.standing ?? []).flatMap(
+		(id) => active.find((d) => d.id === id) ?? [],
+	);
+	const withNamed = (found: readonly FixedDefinition[]) => {
+		const head = [...named, ...found.filter((d) => !named.includes(d))];
+		return [...head, ...standing.filter((d) => !head.includes(d))];
+	};
 	if (!ranked.length && input.lexicalFallback) {
 		const query = trigramQuery(input.text);
-		if (!query) return [];
+		if (!query)
+			return cardsOf(db, withNamed([]), active, similarity, historical);
 		const activeById = new Map(active.map((d) => [d.id, d]));
 		const hits = db
 			.query<{ id: string }, [string]>(
@@ -360,7 +411,7 @@ function candidatesOf(
 			: hits.slice(0, limit);
 		return cardsOf(
 			db,
-			ids.map((id) => activeById.get(id)!),
+			withNamed(ids.map((id) => activeById.get(id)!)),
 			active,
 			similarity,
 			historical,
@@ -381,7 +432,7 @@ function candidatesOf(
 			? []
 			: // Every available toolchain; the read tools are found by similarity only.
 				active.filter((d) => !readToolSchemas.has(d.revisionId));
-	return cardsOf(db, candidates, active, similarity, historical);
+	return cardsOf(db, withNamed(candidates), active, similarity, historical);
 }
 
 export function createToolchains(
@@ -568,6 +619,23 @@ export function createToolchains(
 				? activeInTransaction(db)
 				: selectableInTransaction(db);
 			return candidatesOf(db, input, toolchains);
+		},
+		/**
+		 * The toolchains a search could not offer although the user named them (by an alias) or the settings name them
+		 * as standing: active but not available now. The conversation says so instead of offering another assignee.
+		 */
+		unavailableNamedInTransaction(
+			db: Database,
+			input: Pick<ToolchainSearch, "available" | "mentions" | "standing">,
+		): Array<{ id: string; title: string }> {
+			const selectable = selectableInTransaction(db);
+			const wanted = [
+				...namedIn(input.mentions ?? [], selectable),
+				...selectable.filter((d) => input.standing?.includes(d.id)),
+			];
+			return [...new Set(wanted)]
+				.filter((d) => !input.available(d.id))
+				.map((d) => ({ id: d.id, title: d.title }));
 		},
 		rankPastRequestsInTransaction: (
 			db: Database,

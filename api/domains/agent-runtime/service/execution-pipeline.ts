@@ -154,13 +154,7 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 				return stop(db, row, state, "pipeline_reference_missing");
 			const note = state.notes.find((n) => n.id === child);
 			if (!note) return stop(db, row, state, "pipeline_reference_missing");
-			refs.push(
-				...state.refs.filter((r) =>
-					source.origin === "workflow"
-						? r.ref === `result:${child}`
-						: note.refs.includes(r.ref),
-				),
-			);
+			refs.push(...state.refs.filter((ref) => note.refs.includes(ref.ref)));
 		}
 		const id = crypto.randomUUID();
 		p.children[step.stepId] = id;
@@ -171,9 +165,6 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 				state,
 				{
 					chainRevisionId: step.revisionId,
-					...(source.origin === "workflow"
-						? { pipelineStepId: step.stepId }
-						: {}),
 					request: `${step.task}\n期待する結果: ${step.expectedResult}`,
 					...(step.arguments !== undefined
 						? { arguments: step.arguments }
@@ -274,30 +265,18 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 			)
 		)
 			throw new Error("execution_reference_invalid");
-		const workflow =
-			input.source.origin === "workflow"
-				? ctx.port().workflowPlanInTransaction?.(db, input.source)
-				: null;
-		if (
-			input.source.origin === "workflow" &&
-			(!workflow ||
-				input.definition !== undefined ||
-				input.requestId !== input.source.runId)
-		)
-			throw new Error("pipeline_workflow_source_required");
 		if (
 			input.definition !== undefined &&
 			(!input.requestId || !input.source.specialistSessionId)
 		)
 			throw new Error("pipeline_authored_source_required");
-		const key = workflow
-				? `pipeline-workflow:${input.source.runId}`
-				: input.definition !== undefined
-					? `pipeline-authored:${input.source.specialistSessionId}:${input.requestId}`
-					: input.startKey
-						? `pipeline:key:${input.startKey}`
-						: `pipeline:${input.source.messageId}:${input.source.digest}`,
-			digest = hash(input);
+		const key =
+			input.definition !== undefined
+				? `pipeline-authored:${input.source.specialistSessionId}:${input.requestId}`
+				: input.startKey
+					? `pipeline:key:${input.startKey}`
+					: `pipeline:${input.source.messageId}:${input.source.digest}`;
+		const digest = hash(input);
 		const prior = db
 			.query("SELECT * FROM agent_executions WHERE start_key=?")
 			.get(key) as ExecutionRow | null;
@@ -332,7 +311,7 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 			catalog,
 			steps,
 		);
-		const definition = workflow ? workflow.definition : input.definition;
+		const definition = input.definition;
 		if (definition !== undefined) {
 			const checked = checkPipelineDefinition(
 				definition,
@@ -340,18 +319,6 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 				input.source.request,
 			);
 			if (!checked.ok) throw new Error("pipeline_definition_invalid");
-			if (
-				workflow &&
-				(workflow.steps.length !== checked.plan.steps.length ||
-					workflow.steps.some((pin, index) => {
-						const step = checked.plan.steps[index];
-						return (
-							pin.stepId !== step?.stepId ||
-							pin.toolchainRevisionId !== step.revisionId
-						);
-					}))
-			)
-				throw new Error("pipeline_component_changed");
 			state.pipeline!.definition = checked.definition;
 			state.pipeline!.executionPlan = checked.plan;
 		}

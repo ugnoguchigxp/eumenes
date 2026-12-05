@@ -1,6 +1,6 @@
 # ContextStillと探索SKILL
 
-Eumenesの認証済みAPIからContextStillの公開資料を検索し、資料の版と省略有無を確認できます。直接APIは探索可能な依頼に日本語または英語の既製SKILLを返します。Webアプリ開発とMarkdown共同編集の担当は、状況に応じてContextStillの手順を探し、個別の候補も受け取れます。
+Eumenesの認証済みAPIからContextStillの公開資料を検索し、資料の版と省略有無を確認できます。直接APIは探索可能な依頼に日本語または英語の既製SKILLを返します。Markdown共同編集の担当は、状況に応じてContextStillの手順を探し、個別の候補も受け取れます。
 
 ## 接続設定
 

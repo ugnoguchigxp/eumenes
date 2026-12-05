@@ -10,7 +10,6 @@ import { stockFetch } from "../api/application/stock/stock.fixture";
 import { weatherFetch } from "../api/application/weather/weather.fixture";
 import { environment } from "../api/domains/compute/test/compute.fixture";
 import { drawingFixture } from "../api/domains/excalidraw/test/connection.fixture";
-import { createGitObservation } from "../api/domains/git-observation";
 import { waitFor } from "../api/infrastructure/wait-for";
 import { configureLogging } from "../api/infrastructure/logger";
 import { vectorSpaceKey } from "../api/infrastructure/vector";
@@ -50,12 +49,6 @@ function diverseFixtures(): HarnessOptions {
 			cancel: unexpectedOperation,
 			delete: unexpectedOperation,
 			artifact: unexpectedOperation,
-		},
-		appDevelopment: {
-			git: createGitObservation("/unused", {
-				list: unexpectedOperation,
-				remote: unexpectedOperation,
-			}),
 		},
 		markdown: {
 			available: () => true,
@@ -229,9 +222,9 @@ try {
 	);
 	if (
 		diverse &&
-		(!availableTools.has("app.develop") || availableTools.has("ui.compose"))
+		(availableTools.has("app.develop") || availableTools.has("ui.compose"))
 	)
-		throw new Error("live_search_app_development_catalog_mismatch");
+		throw new Error("live_search_retired_toolchain_present");
 	if (passed !== cases.length) process.exitCode = 1;
 } finally {
 	await host?.close();

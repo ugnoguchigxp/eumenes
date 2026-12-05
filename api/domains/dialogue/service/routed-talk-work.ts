@@ -108,8 +108,11 @@ export function createTalkWork(turn: Turn) {
 		if ("refused" in searched)
 			return answer({ candidates: [], code: searched.refused.message });
 		const result = searched.outcome.result as {
-			candidates?: Array<ChoiceCandidate & { produces?: readonly string[] }>;
+			candidates?: Array<
+				ChoiceCandidate & { produces?: readonly string[]; role?: string }
+			>;
 			code?: unknown;
+			unavailable?: Array<{ id: string; title: string; role?: string }>;
 		};
 		found.clear();
 		const shown: Record<string, unknown>[] = [];
@@ -128,8 +131,13 @@ export function createTalkWork(turn: Turn) {
 					? { inputs: choice.inputs }
 					: {}),
 				...(choice.produces?.length ? { produces: choice.produces } : {}),
+				...(choice.role ? { role: choice.role } : {}),
 			});
 		}
+		// Named or standing assignees that are not available now: said, so no other one is offered in their place.
+		const unavailable = result.unavailable?.length
+			? { unavailable: result.unavailable }
+			: {};
 		// Later turns see of this search what the reply saw.
 		const kept = turn.exchange.at(-1);
 		if (kept?.name === TOOL_NAMES.search)
@@ -153,6 +161,7 @@ export function createTalkWork(turn: Turn) {
 			};
 		return answer({
 			candidates: shown,
+			...unavailable,
 			...(shown.length
 				? {
 						// How to ask one of them: said with the candidates, not in every reply's system.
