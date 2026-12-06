@@ -92,6 +92,7 @@
 | [Codex SDK仕事・画面](codex-sdk-task-artifact-plan-2026-10-14.md) | 未完。P5と実API復元・通し等の記録が残る。 |
 | [Codex再起動後の再開](codex-thread-resume-after-restart-2026-11-17.md) | 未実施の提案。停止中に記録を保持する方針が未決。 |
 | [開発監督](development-supervisor-design-2026-11-22.md) | 一部実施。初版の実編集と隔離検証を§7に記録。後続の登録目標・Claude実行設計にも変更があり、最新版の実目標受入は未完了。 |
+| [自己改善の反映と再起動後の引き継ぎ](development-apply-recovery-design-2026-12-06.md) | 2026-12-06・設計案。`dev:apply` 後に Claude Code・Codex の同じ実行を照会し、反映後の検証と元の会話への報告一件までを受け入れる。 |
 | [KanbanとClaude Code](kanban-claude-code-plan-2026-10-14.md) | 一部実施。P1〜P3は固定検証済み、P4の実LARM自然言語等の受入は未実施。 |
 | [依頼を調べものと同じ流れに](toolchain-assignment-as-research-2026-11-25.md) | 一部実施。第1・2段と修復の固定試験済み。全体スイート・独立レビュー、実モデル・実Claude Code・実LARM・画面・実機器の確認は未実施。 |
 | [依頼経路の第2段](toolchain-assignment-stage2-implementation-2026-11-25.md) | 一部実施。親設計に第2段の実装・domain別fixtureを記録。全体スイート・独立レビューとlive・実画面・実機器受入は未実施。 |
