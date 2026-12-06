@@ -42,6 +42,7 @@ import { createTimerAnnouncements } from "./timers/timer-announcements";
 import { createToolchainRouting } from "./toolchain/toolchain-routing";
 import { createSearchCheck } from "./toolchain/toolchain-search-check";
 import { createDotsMessages } from "./work/dots-messages";
+import { appObservedSources } from "../../apps/server";
 
 const log = getLogger("server");
 
@@ -195,6 +196,8 @@ function buildMemoryAndCuration(
 	const memory = createMemoryService(store, conversation, continuity, {
 		journalPath: memoryJournalPath,
 		embed: () => embedder,
+		// The apps' screens whose results memory keeps (the games' ends).
+		observedSources: appObservedSources,
 		// The saved model's window plan (the reference window while it is not known): background work sizes from it.
 		windowPlan: () =>
 			planWindow({

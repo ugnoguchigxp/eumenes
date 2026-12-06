@@ -86,7 +86,14 @@ function checkRunnerPatterns(root: string) {
 		[
 			"vitest.config.ts",
 			"include",
-			[["web/src/**/*.test.{ts,tsx}", "client/**/*.test.ts"]],
+			[
+				[
+					"web/src/**/*.test.{ts,tsx}",
+					"client/**/*.test.ts",
+					"apps/*/web/**/*.test.{ts,tsx}",
+					"apps/*/components/**/*.test.{ts,tsx}",
+				],
+			],
 		],
 		[
 			"packages/design-system/vite.config.ts",

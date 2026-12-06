@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test";
-import {
-	existsSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	bundleFiles,
 	capabilityBundleV1,
 	createCapabilities,
 	dormantBundleFile,
@@ -27,6 +22,8 @@ const backends = new Set([
 	"development-supervision",
 	"docling",
 	"othello",
+	"chess",
+	"drop-duel",
 	"web",
 	"web-note",
 	"inspect-source",
@@ -54,18 +51,8 @@ const backends = new Set([
 	"stock",
 	"world-query",
 ]);
-const directory = new URL(
-	"../../domains/capabilities/bundles/",
-	import.meta.url,
-);
-const bundles = readdirSync(directory)
-	.filter((name) => name.endsWith(".bundle.json"))
-	.sort()
-	.map((name) =>
-		capabilityBundleV1.parse(
-			JSON.parse(readFileSync(new URL(name, directory), "utf8")),
-		),
-	);
+// Every shipped bundle: the host's and the apps' (`apps/<app>/<app>.bundle.json`).
+const bundles = bundleFiles().map(({ raw }) => capabilityBundleV1.parse(raw));
 const create = (store: ReturnType<typeof openStore>) =>
 	createCapabilities(store, backends, { bundleHost: offlineBundleHost });
 

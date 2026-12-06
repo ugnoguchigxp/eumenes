@@ -62,7 +62,6 @@ import { createCuration } from "./curation";
 import { isHistoryOnlySource } from "./curation-shared";
 import {
 	createObservedResultMemory,
-	isObservedSource,
 	type ObservedSources,
 } from "./observed-result";
 import { executionReferences } from "./execution-references";
@@ -182,25 +181,26 @@ function preparedWindowOf(
 	};
 }
 
+type MemoryServiceOptions = {
+	/** The forget journal (memory's intent rides in each entry's `hostIntent`). The block journal of earlier versions next to it (`blockJournalPathOf`) is imported once and set aside. */
+	journalPath: string;
+	clock?: () => string;
+	id?: () => string;
+	/** Embedding for the turn vectors; looked up at each use, so the application may create it after memory. */
+	embed?: () => MemoryEmbed | undefined;
+	/** The saved model's window plan, looked up at each use: background work sizes its inputs from it. */
+	windowPlan?: () => WindowPlan;
+	/** Sources whose observed results memory keeps (namespace → evidence label), from the apps on Eumenes. */
+	observedSources?: ObservedSources;
+};
+
 export function createMemoryService(
 	store: SqliteStore,
 	conversation: ConversationService,
 	continuity: ContinuityService,
-	options: {
-		/** The forget journal (memory's intent rides in each entry's `hostIntent`). The block journal of earlier versions next to it (`blockJournalPathOf`) is imported once and set aside. */
-		journalPath: string;
-		clock?: () => string;
-		id?: () => string;
-		/** Embedding for the turn vectors; looked up at each use, so the application may create it after memory. */
-		embed?: () => MemoryEmbed | undefined;
-		/** The saved model's window plan, looked up at each use: background work sizes its inputs from it. */
-		windowPlan?: () => WindowPlan;
-		/** Sources whose observed results memory keeps (namespace → evidence label), from the apps on Eumenes. */
-		observedSources?: ObservedSources;
-	},
+	options: MemoryServiceOptions,
 ) {
-	const observedSources: ObservedSources =
-		options.observedSources ?? new Map();
+	const observedSources = options.observedSources ?? new Map<string, string>();
 	const windowPlan = options.windowPlan ?? referencePlan;
 	const clock = options.clock ?? (() => new Date().toISOString());
 	const newId = options.id ?? (() => crypto.randomUUID());
@@ -227,7 +227,7 @@ export function createMemoryService(
 	const windows = createContextWindowStore({
 		clock,
 		id: newId,
-		observed: (namespace) => isObservedSource(observedSources, namespace),
+		observed: (namespace) => observedSources.has(namespace),
 	});
 	const recall = createRecall({ windows });
 
@@ -441,10 +441,10 @@ export function createMemoryService(
 		 */
 		applyCurationInTransaction: curation.applyCurationInTransaction,
 		/** A result a screen observed (a game's end), kept as a fact standing on the result. */
-		recordObservedResultInTransaction: createObservedResultMemory(
-			curationDeps,
+		recordObservedResultInTransaction: createObservedResultMemory({
+			...curationDeps,
 			observedSources,
-		),
+		}),
 		/**
 		 * Section 6: block journal -> forget_seq -> State forget -> derived data, in the writer transaction. Works even
 		 * when memory is off. When the transaction fails after the journal was written, memory closes, reconciles

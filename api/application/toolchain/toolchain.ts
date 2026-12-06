@@ -62,7 +62,7 @@ import { DEFAULT_TIMER_SCOPE } from "../../domains/timers";
 import { createAgentRuntime } from "../../domains/agent-runtime";
 import { createTimerAdapter } from "../timers/timer-adapter";
 import { createUsageAdapter } from "../usage/usage-adapter";
-import { createOthelloAdapter } from "../othello/othello-adapter";
+import { appBackends, createAppAdapters } from "../../../apps/server";
 import type { SchedulerAdapterPorts } from "../scheduler/scheduler-adapter";
 import {
 	createSettingsAdapter,
@@ -114,6 +114,8 @@ import { createToolchainHistory } from "../../domains/toolchain-history";
 import { createVectorRefresh, type Embed } from "./toolchain-vectors";
 type ToolchainOptions = {
 	canvasAdapter?: import("../../domains/tool-runtime").DomainAdapter;
+	/** The apps on Eumenes: the conversation's notice input and memory's record of their results. */
+	apps?: import("../../../apps/server").AppHostPorts;
 	docling?: import("../../domains/docling").DoclingService;
 	dotsWork?: import("../work/dots-work").DotsWork;
 	dotsConfiguration?: import("../work/dots-tasks").DotsTasks["config"];
@@ -257,7 +259,7 @@ const createResearchRuntime = (
 /** Backends enabled by the host's available service ports. */
 function enabledBackends(options: ToolchainOptions) {
 	return new Set([
-		"othello",
+		...appBackends,
 		...(options.docling ? ["docling"] : []),
 		...(options.canvasAdapter ? ["canvas"] : []),
 		...(options.markdown ? ["markdown", "development-supervision"] : []),
@@ -392,7 +394,7 @@ export async function createToolchain(
 			: []),
 		createSupervisionAdapter(() => supervision),
 		createPipelinesAdapter(() => taskRuntime),
-		createOthelloAdapter(),
+		...createAppAdapters({ store, queue, inference, ...options.apps }),
 		...(shared && options.kanbanSdk
 			? [
 					shared,

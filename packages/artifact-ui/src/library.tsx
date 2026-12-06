@@ -1,4 +1,5 @@
 import { createLibrary, defineComponent } from "./sdk";
+import { type AppView, appViewLoaders } from "../../../apps/views";
 import {
 	SettingsSectionView,
 	SettingsNavigationView,
@@ -160,9 +161,13 @@ const GenerationView = lazyView(() =>
 const UsageDashboardView = lazyView(() =>
 	import("./usage-components").then((m) => m.UsageDashboardView),
 );
-const OthelloBoardView = lazyView(() =>
-	import("./othello-components").then((m) => m.OthelloBoardView),
-);
+/** The apps' views, each loaded on first use. */
+const appRenderers = Object.fromEntries(
+	(Object.keys(appViewLoaders) as AppView[]).map((view) => [
+		view,
+		lazyView(appViewLoaders[view]),
+	]),
+) as Record<AppView, ComponentType<ViewProps>>;
 const AvatarMotionLabView = lazyView(() =>
 	import("./avatar-components").then((m) => m.AvatarMotionLabView),
 );
@@ -239,7 +244,7 @@ const renderers = {
 	"collection-workspace": CollectionWorkspaceView,
 	"service-test-workspace": ServiceTestWorkspaceView,
 	"usage-dashboard": UsageDashboardView,
-	"othello-board": OthelloBoardView,
+	...appRenderers,
 	"avatar-motion-lab": AvatarMotionLabView,
 	"model3d-workspace": Model3dWorkspaceView,
 	"video-workspace": VideoWorkspaceView,

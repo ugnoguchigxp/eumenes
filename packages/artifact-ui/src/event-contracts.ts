@@ -1,3 +1,4 @@
+import type { AppAction } from "../../../apps/views";
 import type { KanbanEventAction } from "./kanban-contracts";
 import type { WorkspaceAction } from "./workspace-actions";
 import type { OcrAction } from "./ocr-actions";
@@ -26,8 +27,7 @@ export type ArtifactEvent = {
 		| "usage-query"
 		| "usage-refresh"
 		| "usage-rate-save"
-		| "othello-move"
-		| "othello-start"
+		| AppAction
 		| "external-app-open"
 		| "dots-project-role"
 		| "work-select"

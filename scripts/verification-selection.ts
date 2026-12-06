@@ -82,15 +82,22 @@ export function integrationTestFiles(root: string, selected: Domain[]) {
 			return "integrationTests" in info ? [...info.integrationTests] : [];
 		}),
 	);
-	const files = sourceFiles(root, "api/application").filter((path) =>
-		testPattern.test(path),
-	);
+	// The host's application and the apps' applications (`apps/<app>/application`).
+	const files = [
+		...sourceFiles(root, "api/application"),
+		...sourceFiles(root, "apps").filter((path) =>
+			/^apps\/[a-z0-9-]+\/application\//.test(path),
+		),
+	].filter((path) => testPattern.test(path));
 	const available = new Set(files);
 	for (const path of declared)
 		if (!available.has(path))
 			throw new Error(`integration_test_missing:${path}`);
 	return files.filter((path) => {
 		if (declared.has(path)) return true;
+		// An app's own application tests belong to its domain (they reach it as `../domain`).
+		const app = /^apps\/([a-z0-9-]+)\/application\//.exec(path)?.[1];
+		if (app && wanted.has(app as Domain)) return true;
 		return applicationDomainEntries(
 			path,
 			readFileSync(join(root, path), "utf8"),
@@ -125,6 +132,8 @@ export type TestRunner = "bun" | "web" | "client" | "design-system";
 export function runnerFor(path: string): TestRunner | undefined {
 	if (
 		/^(api\/|packages\/(coding-runner|dots-mcp)\/test\/)/.test(path) ||
+		// An app's domain and application run on Bun like the host's.
+		/^apps\/[a-z0-9-]+\/(domain|application)\//.test(path) ||
 		// artifact-ui's own module tests (pure logic; the views install jsdom themselves).
 		/^packages\/artifact-ui\/src\/.*\.test\.tsx?$/.test(path) ||
 		(path.startsWith("scripts/") &&
@@ -133,6 +142,9 @@ export function runnerFor(path: string): TestRunner | undefined {
 	)
 		return "bun";
 	if (/^web\/src\/.*\.test\.tsx?$/.test(path)) return "web";
+	// An app's screen code runs in the workspace's vitest (jsdom) like the Web's.
+	if (/^apps\/[a-z0-9-]+\/(web|components)\/.*\.test\.tsx?$/.test(path))
+		return "web";
 	if (/^client\/.*\.test\.ts$/.test(path)) return "client";
 	if (/^packages\/design-system\/src\/.*\.test\.tsx?$/.test(path))
 		return "design-system";

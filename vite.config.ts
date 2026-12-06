@@ -135,6 +135,8 @@ export default defineConfig(({ command, mode }) => {
 					resolve("client"),
 					resolve("packages"),
 					resolve("api"),
+					// The apps on Eumenes (their registries and screens).
+					resolve("apps"),
 					resolve("node_modules"),
 				],
 				deny: [

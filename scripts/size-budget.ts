@@ -44,9 +44,9 @@ function walk(path: string): string[] {
 		return [];
 	}
 }
-/** Non-test .ts/.tsx under api, web/src, client, cli and packages/*\/src. */
+/** Non-test .ts/.tsx under api, apps, web/src, client, cli and packages/*\/src. */
 export function sourceFiles(): string[] {
-	const dirs = ["api", "web/src", "client", "cli"];
+	const dirs = ["api", "apps", "web/src", "client", "cli"];
 	for (const name of readdirSync(join(root, "packages")))
 		dirs.push(`packages/${name}/src`);
 	return dirs
@@ -58,7 +58,16 @@ export function sourceFiles(): string[] {
 
 /** Test, spec and fixture .ts/.tsx under every tracked source root. */
 export function testSourceFiles(): string[] {
-	const dirs = ["api", "web", "client", "cli", "scripts", "tests", "packages"];
+	const dirs = [
+		"api",
+		"apps",
+		"web",
+		"client",
+		"cli",
+		"scripts",
+		"tests",
+		"packages",
+	];
 	return dirs
 		.flatMap((dir) => walk(join(root, dir)))
 		.map((file) => relative(root, file).split(sep).join("/"))

@@ -56,9 +56,26 @@ export const domains = {
 	},
 	othello: {
 		tier: 0,
-		backend: "api/domains/othello",
-		web: "web/src/domains/othello",
-		components: "packages/design-system/src/components/OthelloBoard",
+		backend: "apps/othello/domain",
+		web: "apps/othello/web",
+		components: "apps/othello/components",
+		depends: { api: [], web: [], test: [] },
+		integrationTests: [
+			"apps/othello/application/othello-conversation-scope.test.ts",
+		],
+	},
+	chess: {
+		tier: 0,
+		backend: "apps/chess/domain",
+		web: "apps/chess/web",
+		components: "apps/chess/components",
+		depends: { api: [], web: [], test: [] },
+	},
+	"drop-duel": {
+		tier: 0,
+		backend: "apps/drop-duel/domain",
+		web: "apps/drop-duel/web",
+		components: "apps/drop-duel/components",
 		depends: { api: [], web: [], test: [] },
 	},
 	docling: {
@@ -843,7 +860,20 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	tasks: ["api/application/work"],
 	timers: ["api/application/timers"],
 	usage: ["api/application/usage"],
-	othello: ["api/application/othello"],
+	othello: [
+		"apps/othello/application",
+		"apps/othello/contexts",
+		"apps/othello/othello.bundle.json",
+	],
+	chess: [
+		"apps/chess/application",
+		"apps/chess/contexts",
+		"apps/chess/chess.bundle.json",
+	],
+	"drop-duel": [
+		"apps/drop-duel/application",
+		"apps/drop-duel/drop-duel.bundle.json",
+	],
 	"web-note": ["api/application/web-note"],
 	world: ["api/application/world"],
 	application: [

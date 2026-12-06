@@ -1,0 +1,698 @@
+{
+	"formatVersion": 1,
+	"bundleId": "othello",
+	"pins": [],
+	"definitions": [
+		{
+			"kind": "profile",
+			"id": "othello.open",
+			"revision": 1,
+			"title": "オセロの盤面を開く担当",
+			"summary": "保存済みの対局を含むオセロの盤面を表示する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "利用者がオセロで遊ぶための盤面を表示する担当。着手と新しい対局の開始は利用者が画面で操作する。"
+		},
+		{
+			"kind": "skill",
+			"id": "othello.open",
+			"revision": 1,
+			"title": "オセロの盤面を表示する手順",
+			"summary": "オセロを開く操作を空の引数で一度呼ぶ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "オセロで遊ぶ画面を求められたら othello.open を空の引数で一度呼ぶ。成功したら、盤面で遊べることを案内する。新しい対局を開始した、石を置いたとは報告しない。"
+		},
+		{
+			"kind": "tool",
+			"id": "othello.open",
+			"revision": 1,
+			"title": "オセロの盤面を開く",
+			"summary": "現在のオセロの盤面を表示する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "othello",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"kind": "package",
+			"id": "othello.open",
+			"revision": 1,
+			"title": "オセロの盤面表示",
+			"summary": "対局に使うオセロの盤面を開く",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:othello.open@1",
+				"skill:othello.open@1",
+				"tool:othello.open@1"
+			],
+			"backend": "othello",
+			"schemaKey": "toolchainRequest",
+			"profileRevisionId": "profile:othello.open@1",
+			"requiredSkillRevisionIds": ["skill:othello.open@1"],
+			"toolRevisionIds": ["tool:othello.open@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.open",
+			"revision": 1,
+			"title": "オセロ",
+			"summary": "オセロ（リバーシ）で遊ぶため、AIと対局する盤面を開く",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"オセロの画面を開いて遊びたい",
+				"リバーシの盤面を表示して保存済みの対局を見たい"
+			],
+			"avoidWhen": [
+				"オセロのルールや着手の解説を求めている",
+				"ゲームを実装・修正してほしい、または会話から石を置いてほしい"
+			],
+			"dependencies": ["package:othello.open@1"],
+			"functionName": "othello_open",
+			"examples": [
+				"オセロを開いて",
+				"リバーシの盤面を表示して",
+				"オセロでAIと対戦したい"
+			],
+			"redirects": [],
+			"packageRevisionId": "package:othello.open@1",
+			"bindingRevisionId": "binding:othello.open@1",
+			"artifactRevisionId": "artifact:othello.board@1"
+		},
+		{
+			"kind": "profile",
+			"id": "othello.play",
+			"revision": 1,
+			"title": "オセロで利用者の石を置く担当",
+			"summary": "会話で頼まれたマスに利用者の石を置き、探索AIの応答まで進めた盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "利用者に頼まれたときだけ、保存済みのオセロの対局で利用者の石を置く担当。会話のあなたは利用者の側に立ち、対戦相手はオセロ画面の探索AI。版・手番・置けるかはホストが確かめ、置けたときは探索AIの応答とパスまで進めた盤面が、置けなかったときは理由と今の盤面が返る。新しい対局は画面で始める。"
+		},
+		{
+			"kind": "skill",
+			"id": "othello.play",
+			"revision": 1,
+			"title": "オセロで石を置く手順",
+			"summary": "マスと版の書き方、置けなかったときの扱い、返事の形",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "マス（cell）: 利用者が言ったマス（例: d3）を書く。「いい手を選んで」「おまかせで打って」と選ぶのを任されたら、盤面の「置ける場所」から一つ選び、選んだ理由（角が取れる、相手の置ける場所が減るなど）を返事で一言添える。置ける場所にないマスは選ばない。\n版（revision）: 見ている盤面の「版N」を書く。盤面を受け取っていなければ0を書く。\n置けなかったとき: 結果に理由と今の盤面が返る。版が違う・置けない・終局のどれでも、同じ依頼の中で自分から置き直さない。理由と今の盤面を短く伝え、どこに置くかを利用者に確かめる。\n返事: 置いたマスと、探索AIの応答（どこに置いたか、パスしたか）、石の数を一、二文で伝える。結果に無い手を言わない。"
+		},
+		{
+			"kind": "tool",
+			"id": "othello.play",
+			"revision": 1,
+			"title": "オセロで利用者の石を置く",
+			"summary": "指定のマスに利用者の石を置き、探索AIの応答まで進めた盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "othello",
+			"schemaKey": "othelloPlay"
+		},
+		{
+			"kind": "package",
+			"id": "othello.play",
+			"revision": 1,
+			"title": "オセロの着手",
+			"summary": "会話から利用者の石を置き、結果の盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:othello.play@1",
+				"skill:othello.play@1",
+				"tool:othello.play@1"
+			],
+			"backend": "othello",
+			"schemaKey": "othelloPlay",
+			"profileRevisionId": "profile:othello.play@1",
+			"requiredSkillRevisionIds": ["skill:othello.play@1"],
+			"toolRevisionIds": ["tool:othello.play@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.play",
+			"revision": 1,
+			"title": "オセロの着手",
+			"summary": "オセロの対局で、利用者に頼まれたマスに利用者の石を置く。版・手番・置けるかをホストが確かめ、探索AIの応答まで進めた盤面をその場で返す。この関数の呼び出しがそのまま結果になる。新しい対局の開始と盤面の表示はしない",
+			"aliases": ["オセロ", "リバーシ"],
+			"tags": [],
+			"useWhen": [
+				"オセロで「d3に置いて」と、利用者の石を置くマスを言っている",
+				"オセロの次の手を「選んで打って」「おまかせで置いて」と任されている"
+			],
+			"avoidWhen": [
+				"オセロの盤面を開きたいだけ",
+				"新しい対局を始めたい",
+				"打たずに次の手の相談や感想だけを求めている"
+			],
+			"dependencies": ["package:othello.play@1"],
+			"examples": [
+				"d3に置いて",
+				"オセロで角のa1に打って",
+				"次の手、いいところを選んで打って",
+				"おまかせで一手置いて"
+			],
+			"packageRevisionId": "package:othello.play@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:othello.play@1",
+			"functionName": "othello_play"
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.open",
+			"revision": 2,
+			"title": "オセロ",
+			"summary": "オセロ（リバーシ）で遊ぶため、AIと対局する盤面を開く",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"オセロの画面を開いて遊びたい",
+				"リバーシの盤面を表示して保存済みの対局を見たい"
+			],
+			"avoidWhen": [
+				"オセロのルールや着手の解説を求めている",
+				"ゲームを実装・修正してほしい",
+				"盤面に石を置いてほしい（オセロの着手を使う）"
+			],
+			"dependencies": ["package:othello.open@1"],
+			"functionName": "othello_open",
+			"examples": [
+				"オセロを開いて",
+				"リバーシの盤面を表示して",
+				"オセロでAIと対戦したい"
+			],
+			"redirects": [],
+			"packageRevisionId": "package:othello.open@1",
+			"bindingRevisionId": "binding:othello.open@1",
+			"artifactRevisionId": "artifact:othello.board@1"
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.open",
+			"revision": 3,
+			"title": "オセロ",
+			"summary": "オセロ（リバーシ）で遊ぶため、探索AIか会話（あなた）と対局する盤面を開く。相手は画面で新しい対局を始めるときに選ぶ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"オセロの画面を開いて遊びたい",
+				"リバーシの盤面を表示して保存済みの対局を見たい"
+			],
+			"avoidWhen": [
+				"オセロのルールや着手の解説を求めている",
+				"ゲームを実装・修正してほしい",
+				"盤面に石を置いてほしい（オセロの着手を使う）",
+				"今の盤面や石の数を知りたいだけ（オセロの盤面を読むを使う）"
+			],
+			"dependencies": ["package:othello.open@1"],
+			"functionName": "othello_open",
+			"examples": [
+				"オセロを開いて",
+				"リバーシの盤面を表示して",
+				"オセロでAIと対戦したい",
+				"オセロで勝負しよう"
+			],
+			"redirects": [],
+			"packageRevisionId": "package:othello.open@1",
+			"bindingRevisionId": "binding:othello.open@2",
+			"artifactRevisionId": "artifact:othello.board@2"
+		},
+		{
+			"kind": "profile",
+			"id": "othello.board",
+			"revision": 1,
+			"title": "オセロの盤面を読む担当",
+			"summary": "保存済みのオセロの対局の盤面を読み、そのまま返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "保存済みのオセロの対局を読む担当。石の配置、手番、置ける場所、石の数、直前の流れ、角を返す。盤面は変えない。画面に表示中の盤面とは限らない。"
+		},
+		{
+			"kind": "skill",
+			"id": "othello.board",
+			"revision": 1,
+			"title": "オセロの盤面を読む手順",
+			"summary": "空の引数で一度呼び、結果の盤面だけを根拠に答える",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "オセロの今の状況を聞かれたら othello.board を空の引数で一度呼ぶ。結果の盤面だけを根拠に、聞かれたこと（石の数、手番、置ける場所、直前の手など）を一、二文で答える。結果に無いことを言わない。石を置いたとは言わない。"
+		},
+		{
+			"kind": "tool",
+			"id": "othello.board",
+			"revision": 1,
+			"title": "オセロの盤面を読む",
+			"summary": "保存済みの対局の盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "othello",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"kind": "package",
+			"id": "othello.board",
+			"revision": 1,
+			"title": "オセロの盤面の読み取り",
+			"summary": "保存済みの対局の盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:othello.board@1",
+				"skill:othello.board@1",
+				"tool:othello.board@1"
+			],
+			"backend": "othello",
+			"schemaKey": "emptyInput",
+			"profileRevisionId": "profile:othello.board@1",
+			"requiredSkillRevisionIds": ["skill:othello.board@1"],
+			"toolRevisionIds": ["tool:othello.board@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.board",
+			"revision": 1,
+			"title": "オセロの盤面を読む",
+			"summary": "保存済みのオセロの対局の盤面（石の配置・手番・置ける場所・石の数・直前の流れ・角）をその場で返す。画面を閉じていても使える。盤面は変えない。この関数の呼び出しがそのまま結果になる",
+			"aliases": ["オセロ", "リバーシ"],
+			"tags": [],
+			"useWhen": [
+				"オセロの今の石の数・手番・置ける場所・直前の手を知りたい",
+				"オセロの画面を閉じている、または見えていないときに対局の状況を確かめたい"
+			],
+			"avoidWhen": [
+				"オセロの盤面を開きたい",
+				"石を置いてほしい（オセロの着手を使う）",
+				"新しい対局を始めたい"
+			],
+			"dependencies": ["package:othello.board@1"],
+			"examples": [
+				"オセロ、今何対何？",
+				"オセロで次どこに置ける？",
+				"今のオセロの盤面を教えて"
+			],
+			"packageRevisionId": "package:othello.board@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:othello.board@1",
+			"functionName": "othello_board"
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.play",
+			"revision": 2,
+			"title": "オセロの着手",
+			"summary": "表示中の探索AIとのオセロ対局で、利用者が着手を頼んだときに利用者の石を置く。画面の盤面の版と置くマスを使う。ホストが版・手番・合法手を確認し、探索AIの応答まで進めた盤面を返す",
+			"aliases": ["オセロ", "リバーシ"],
+			"tags": [],
+			"useWhen": [
+				"表示中のオセロで利用者が着手するマスを指定した",
+				"表示中のオセロで、利用者から手を選んで打つよう頼まれた"
+			],
+			"avoidWhen": [
+				"利用者の対戦相手が会話エージェント",
+				"次の手の相談や感想だけを求めている"
+			],
+			"dependencies": ["package:othello.play@1"],
+			"examples": [
+				"d3に置いて",
+				"オセロで角のa1に打って",
+				"次の手、いいところを選んで打って",
+				"おまかせで一手置いて"
+			],
+			"packageRevisionId": "package:othello.play@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:othello.play@1",
+			"functionName": "othello_play"
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.board",
+			"revision": 2,
+			"title": "オセロの盤面を読む",
+			"summary": "オセロの画面を表示中に保存済みの盤面を読む。石の数、手番、置ける場所、直前の手を利用者が尋ねたときに使う",
+			"aliases": ["オセロ", "リバーシ"],
+			"tags": [],
+			"useWhen": [
+				"表示中のオセロで、石の数・手番・置ける場所・直前の手を知りたい"
+			],
+			"avoidWhen": [
+				"オセロの盤面を開きたい",
+				"石を置いてほしい",
+				"新しい対局を始めたい"
+			],
+			"dependencies": ["package:othello.board@1"],
+			"examples": [
+				"オセロ、今何対何？",
+				"オセロで次どこに置ける？",
+				"今のオセロの盤面を教えて"
+			],
+			"packageRevisionId": "package:othello.board@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:othello.board@1",
+			"functionName": "othello_board"
+		},
+		{
+			"kind": "toolchain",
+			"id": "othello.open",
+			"revision": 4,
+			"title": "オセロ",
+			"summary": "オセロ（リバーシ）の盤面を開く。新しい対局の相手は画面上で選ぶ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"オセロの画面を開いて遊びたい",
+				"保存済みの対局の盤面を表示したい"
+			],
+			"avoidWhen": [
+				"オセロのルールや着手の解説を求めている",
+				"ゲームを実装・修正してほしい"
+			],
+			"dependencies": ["package:othello.open@1"],
+			"functionName": "othello_open",
+			"examples": [
+				"オセロを開いて",
+				"リバーシの盤面を表示して",
+				"オセロでAIと対戦したい",
+				"オセロで勝負しよう"
+			],
+			"redirects": [],
+			"packageRevisionId": "package:othello.open@1",
+			"bindingRevisionId": "binding:othello.open@2",
+			"artifactRevisionId": "artifact:othello.board@2"
+		}
+	],
+	"bindings": [
+		{
+			"kind": "binding",
+			"id": "othello.open",
+			"revision": 1,
+			"execution": "command",
+			"adapterRef": "adapter:othello@1",
+			"availabilityRef": "availability:othello@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:othello.open@1",
+					"operationId": "othello.open",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			],
+			"outputSchemaRef": "schema:othello-open-result@1",
+			"resultProjectionRef": "projection:othello.open@1",
+			"artifactRevisionId": "artifact:othello.board@1"
+		},
+		{
+			"kind": "binding",
+			"id": "othello.play",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:othello@1",
+			"availabilityRef": "availability:othello@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:othello.play@1",
+					"operationId": "othello.play",
+					"inputSchemaRef": "builtin:othelloPlay"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "othello.open",
+			"revision": 2,
+			"execution": "command",
+			"adapterRef": "adapter:othello@1",
+			"availabilityRef": "availability:othello@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:othello.open@1",
+					"operationId": "othello.open",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			],
+			"outputSchemaRef": "schema:othello-open-result@1",
+			"resultProjectionRef": "projection:othello.open@1",
+			"artifactRevisionId": "artifact:othello.board@2"
+		},
+		{
+			"kind": "binding",
+			"id": "othello.board",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:othello@1",
+			"availabilityRef": "availability:othello@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:othello.board@1",
+					"operationId": "othello.board",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			]
+		}
+	],
+	"artifacts": [
+		{
+			"kind": "artifact",
+			"id": "othello.board",
+			"revision": 1,
+			"title": "オセロ",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "othello-board",
+						"source": "othello",
+						"title": "オセロ"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "othello",
+					"adapterRef": "adapter:othello@1",
+					"query": "query:othello.game@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "move",
+					"eventAction": "othello-move",
+					"source": "othello",
+					"inputSchemaRef": "schema:othello-move@1",
+					"effect": "write",
+					"operationId": "othello.move"
+				},
+				{
+					"actionId": "start",
+					"eventAction": "othello-start",
+					"source": "othello",
+					"inputSchemaRef": "schema:othello-start@1",
+					"effect": "write",
+					"operationId": "othello.start"
+				}
+			],
+			"launcher": {
+				"label": "オセロ",
+				"description": "AIと交互に打つオセロ",
+				"order": 95
+			}
+		},
+		{
+			"kind": "artifact",
+			"id": "othello.board",
+			"revision": 2,
+			"title": "オセロ",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "othello-board",
+						"source": "othello",
+						"title": "オセロ"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "othello",
+					"adapterRef": "adapter:othello@1",
+					"query": "query:othello.game@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "move",
+					"eventAction": "othello-move",
+					"source": "othello",
+					"inputSchemaRef": "schema:othello-move@1",
+					"effect": "write",
+					"operationId": "othello.move"
+				},
+				{
+					"actionId": "start",
+					"eventAction": "othello-start",
+					"source": "othello",
+					"inputSchemaRef": "schema:othello-start@2",
+					"effect": "write",
+					"operationId": "othello.start"
+				},
+				{
+					"actionId": "retry-opponent",
+					"eventAction": "othello-retry-opponent",
+					"source": "othello",
+					"inputSchemaRef": "schema:othello-retry@1",
+					"effect": "write",
+					"operationId": "othello.retry-opponent"
+				}
+			],
+			"launcher": {
+				"label": "オセロ",
+				"description": "探索AIか会話と交互に打つオセロ",
+				"order": 95
+			}
+		}
+	],
+	"schemas": [
+		{
+			"kind": "schema",
+			"id": "othello-open-result",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["ready_for_play"]
+					}
+				},
+				"required": ["status"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "othello-move",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"cell": {
+						"type": "string",
+						"minLength": 2,
+						"maxLength": 2
+					}
+				},
+				"required": ["expectedRevision", "cell"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "othello-start",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"userColor": {
+						"type": "string",
+						"enum": ["black", "white"]
+					}
+				},
+				"required": ["expectedRevision", "userColor"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "othello-start",
+			"revision": 2,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"userColor": {
+						"type": "string",
+						"enum": ["black", "white"]
+					},
+					"opponent": {
+						"type": "string",
+						"enum": ["search", "conversation"]
+					}
+				},
+				"required": ["expectedRevision", "userColor"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "othello-retry",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					}
+				},
+				"required": ["expectedRevision"]
+			}
+		}
+	]
+}

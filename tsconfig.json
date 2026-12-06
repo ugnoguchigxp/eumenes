@@ -25,6 +25,7 @@
 	"exclude": ["**/node_modules/**", "**/verification-reports/**"],
 	"include": [
 		"api",
+		"apps",
 		"client",
 		"cli",
 		"web",

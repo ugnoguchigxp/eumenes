@@ -123,3 +123,79 @@ test("declared dependencies point to a strictly lower tier", () => {
 		}),
 	).toHaveLength(1);
 });
+
+test("the host reaches the apps only through their registries, and an app reaches no other app", () => {
+	expect(check("api/application/a.ts", "../../apps/server")).toEqual([]);
+	expect(check("packages/artifact-ui/src/a.ts", "../../../apps/views")).toEqual(
+		[],
+	);
+	expect(
+		check(
+			"api/application/a.ts",
+			"../../apps/othello/application/othello-adapter",
+		),
+	).toEqual([
+		"api/application/a.ts: the host may import apps only through apps/server, apps/schemas, apps/views, apps/web (../../apps/othello/application/othello-adapter)",
+	]);
+	// Each registry serves one host layer: the server's never reaches the Web or a domain.
+	expect(check("web/src/a.ts", "../../apps/server")).toEqual([
+		"web/src/a.ts: apps/server is for api/application, scripts only (../../apps/server)",
+	]);
+	expect(check("api/domains/memory/a.ts", "../../../apps/server")).toEqual([
+		"api/domains/memory/a.ts: apps/server is for api/application, scripts only (../../../apps/server)",
+	]);
+	expect(
+		check("packages/design-system/src/a.ts", "../../../apps/views"),
+	).toEqual([
+		"packages/design-system/src/a.ts: apps/views is for packages/artifact-ui/src only (../../../apps/views)",
+	]);
+	// Inside an app the server parts and the screen parts stay apart.
+	expect(
+		check("apps/othello/domain/a.ts", "../components/OthelloBoard"),
+	).toEqual([
+		"apps/othello/domain/a.ts: app domain must not import its components (../components/OthelloBoard)",
+	]);
+	expect(
+		check("apps/othello/web/a.ts", "../application/othello-adapter"),
+	).toEqual([
+		"apps/othello/web/a.ts: app web must not import its application (../application/othello-adapter)",
+	]);
+	expect(check("apps/othello/web/a.ts", "../components/OthelloBoard")).toEqual(
+		[],
+	);
+	expect(check("apps/othello/application/a.ts", "../domain")).toEqual([]);
+	// Components use the host only through package entries.
+	expect(
+		check("apps/othello/components/X/a.tsx", "../../../../web/src/queryKeys"),
+	).toEqual([
+		"apps/othello/components/X/a.tsx: app components must use the host through package entries (../../../../web/src/queryKeys)",
+	]);
+	expect(check("apps/othello/components/X/a.tsx", "../../web/view")).toEqual([
+		"apps/othello/components/X/a.tsx: app components must not import its web (../../web/view)",
+	]);
+	expect(check("apps/othello/application/a.ts", "../../contracts")).toEqual([]);
+	expect(check("apps/othello/application/a.ts", "../domain")).toEqual([]);
+	expect(
+		check(
+			"apps/drop-duel/application/a.ts",
+			"../../othello/application/othello-adapter",
+		),
+	).toEqual([
+		"apps/drop-duel/application/a.ts: app drop-duel must not import app othello (../../othello/application/othello-adapter)",
+	]);
+	// An app's application uses the host's domains like the host's application does.
+	expect(
+		check(
+			"apps/othello/application/a.ts",
+			"../../../api/domains/coding/service",
+		),
+	).toEqual([
+		"apps/othello/application/a.ts: application must use coding public entry (../../../api/domains/coding/service)",
+	]);
+	// An app's screen code is Web code: the API only through contracts.
+	expect(
+		check("apps/othello/web/a.ts", "../../../api/domains/coding/service"),
+	).toContain(
+		"apps/othello/web/a.ts: web import ../../../api/domains/coding/service must use api/domains/<domain>/contracts",
+	);
+});

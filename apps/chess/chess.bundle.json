@@ -1,0 +1,470 @@
+{
+	"formatVersion": 1,
+	"bundleId": "chess",
+	"pins": [],
+	"definitions": [
+		{
+			"kind": "profile",
+			"id": "chess.open",
+			"revision": 1,
+			"title": "チェスの盤面を開く担当",
+			"summary": "保存済みの対局を含むチェスの盤面を表示する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "利用者がチェスで遊ぶための盤面を表示する担当。駒を動かすことと新しい対局の開始は利用者が画面で操作する。"
+		},
+		{
+			"kind": "skill",
+			"id": "chess.open",
+			"revision": 1,
+			"title": "チェスの盤面を表示する手順",
+			"summary": "チェスを開く操作を空の引数で一度呼ぶ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "チェスで遊ぶ画面を求められたら chess.open を空の引数で一度呼ぶ。成功したら、盤面で遊べることと、新しい対局の相手を探索AIか会話（あなた）から選べることを案内する。新しい対局を開始した、駒を動かしたとは報告しない。"
+		},
+		{
+			"kind": "tool",
+			"id": "chess.open",
+			"revision": 1,
+			"title": "チェスの盤面を開く",
+			"summary": "現在のチェスの盤面を表示する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "chess",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"kind": "package",
+			"id": "chess.open",
+			"revision": 1,
+			"title": "チェスの盤面表示",
+			"summary": "対局に使うチェスの盤面を開く",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:chess.open@1",
+				"skill:chess.open@1",
+				"tool:chess.open@1"
+			],
+			"backend": "chess",
+			"schemaKey": "toolchainRequest",
+			"profileRevisionId": "profile:chess.open@1",
+			"requiredSkillRevisionIds": ["skill:chess.open@1"],
+			"toolRevisionIds": ["tool:chess.open@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "chess.open",
+			"revision": 1,
+			"title": "チェス",
+			"summary": "チェスで遊ぶため、探索AIか会話（あなた）と対局する盤面を開く。相手は画面で新しい対局を始めるときに選ぶ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"チェスの画面を開いて遊びたい",
+				"チェスの盤面を表示して保存済みの対局を見たい",
+				"チェスで一緒に遊びたい、対戦したい"
+			],
+			"avoidWhen": [
+				"チェスのルールや定跡の解説を求めている",
+				"ゲームを実装・修正してほしい",
+				"駒を動かしてほしい（チェスの着手を使う）",
+				"今の盤面や手番を知りたいだけ（チェスの盤面を読むを使う）"
+			],
+			"dependencies": ["package:chess.open@1"],
+			"functionName": "chess_open",
+			"examples": [
+				"チェスを開いて",
+				"チェスで勝負しよう",
+				"チェスの盤面を表示して",
+				"一緒にチェスをしよう"
+			],
+			"redirects": [],
+			"packageRevisionId": "package:chess.open@1",
+			"bindingRevisionId": "binding:chess.open@1",
+			"artifactRevisionId": "artifact:chess.board@1"
+		},
+		{
+			"kind": "profile",
+			"id": "chess.play",
+			"revision": 1,
+			"title": "チェスで利用者の手を指す担当",
+			"summary": "会話で頼まれた手を利用者の側で指し、探索AIの応答まで進めた盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "利用者に頼まれたときだけ、保存済みのチェスの対局で利用者の駒を動かす担当。会話のあなたは利用者の側に立ち、対戦相手はチェス画面の探索AI。版・手番・指せるかはホストが確かめ、指せたときは探索AIの応答まで進めた盤面が、指せなかったときは理由と今の盤面が返る。新しい対局は画面で始める。"
+		},
+		{
+			"kind": "skill",
+			"id": "chess.play",
+			"revision": 1,
+			"title": "チェスで手を指す手順",
+			"summary": "手と版の書き方、指せなかったときの扱い、返事の形",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "手（move）: 利用者が言った手を、盤面の「指せる手」にある標準記法（例: e4、Nf3、O-O）か uci（例: e2e4）で書く。「いい手を選んで」「おまかせで指して」と選ぶのを任されたら、指せる手から一つ選び、選んだ理由（駒を取れる、中央を押さえる、キングを守るなど）を返事で一言添える。指せる手にない手は選ばない。\n版（revision）: 見ている盤面の「版N」を書く。盤面を受け取っていなければ0を書く。\n指せなかったとき: 結果に理由と今の盤面が返る。版が違う・指せない・終局のどれでも、同じ依頼の中で自分から指し直さない。理由と今の盤面を短く伝え、どう指すかを利用者に確かめる。\n返事: 指した手と、探索AIの応答、チェックや駒取りがあればそれを一、二文で伝える。結果に無い手を言わない。"
+		},
+		{
+			"kind": "tool",
+			"id": "chess.play",
+			"revision": 1,
+			"title": "チェスで利用者の手を指す",
+			"summary": "指定の手を利用者の側で指し、探索AIの応答まで進めた盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "chess",
+			"schemaKey": "chessPlay"
+		},
+		{
+			"kind": "package",
+			"id": "chess.play",
+			"revision": 1,
+			"title": "チェスの着手",
+			"summary": "会話から利用者の手を指し、結果の盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:chess.play@1",
+				"skill:chess.play@1",
+				"tool:chess.play@1"
+			],
+			"backend": "chess",
+			"schemaKey": "chessPlay",
+			"profileRevisionId": "profile:chess.play@1",
+			"requiredSkillRevisionIds": ["skill:chess.play@1"],
+			"toolRevisionIds": ["tool:chess.play@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "chess.play",
+			"revision": 1,
+			"title": "チェスの着手",
+			"summary": "チェスの対局で、利用者に頼まれた手を利用者の側で指す。版・手番・指せるかをホストが確かめ、探索AIの応答まで進めた盤面をその場で返す。この関数の呼び出しがそのまま結果になる。新しい対局の開始と盤面の表示はしない",
+			"aliases": ["チェス"],
+			"tags": [],
+			"useWhen": [
+				"チェスで「e4と指して」「ナイトをf3へ」と、利用者の手を言っている",
+				"チェスの次の手を「選んで指して」「おまかせで動かして」と任されている"
+			],
+			"avoidWhen": [
+				"チェスの盤面を開きたいだけ",
+				"新しい対局を始めたい",
+				"指さずに次の手の相談や感想だけを求めている"
+			],
+			"dependencies": ["package:chess.play@1"],
+			"examples": [
+				"e4と指して",
+				"チェスでナイトをf3に動かして",
+				"次の手、いいのを選んで指して",
+				"キャスリングして"
+			],
+			"packageRevisionId": "package:chess.play@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:chess.play@1",
+			"functionName": "chess_play"
+		},
+		{
+			"kind": "profile",
+			"id": "chess.board",
+			"revision": 1,
+			"title": "チェスの盤面を読む担当",
+			"summary": "保存済みのチェスの対局の盤面を読み、そのまま返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "保存済みのチェスの対局を読む担当。駒の配置、手番、チェック、指せる手、取った駒、棋譜、直前の流れを返す。盤面は変えない。画面に表示中の盤面とは限らない。"
+		},
+		{
+			"kind": "skill",
+			"id": "chess.board",
+			"revision": 1,
+			"title": "チェスの盤面を読む手順",
+			"summary": "空の引数で一度呼び、結果の盤面だけを根拠に答える",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "チェスの今の状況を聞かれたら chess.board を空の引数で一度呼ぶ。結果の盤面だけを根拠に、聞かれたこと（手番、チェック、取った駒、指せる手、直前の手など）を一、二文で答える。結果に無いことを言わない。駒を動かしたとは言わない。"
+		},
+		{
+			"kind": "tool",
+			"id": "chess.board",
+			"revision": 1,
+			"title": "チェスの盤面を読む",
+			"summary": "保存済みの対局の盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "chess",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"kind": "package",
+			"id": "chess.board",
+			"revision": 1,
+			"title": "チェスの盤面の読み取り",
+			"summary": "保存済みの対局の盤面を返す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:chess.board@1",
+				"skill:chess.board@1",
+				"tool:chess.board@1"
+			],
+			"backend": "chess",
+			"schemaKey": "emptyInput",
+			"profileRevisionId": "profile:chess.board@1",
+			"requiredSkillRevisionIds": ["skill:chess.board@1"],
+			"toolRevisionIds": ["tool:chess.board@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "chess.board",
+			"revision": 1,
+			"title": "チェスの盤面を読む",
+			"summary": "保存済みのチェスの対局の盤面（駒の配置・手番・チェック・指せる手・取った駒・棋譜・直前の流れ）をその場で返す。画面を閉じていても使える。盤面は変えない。この関数の呼び出しがそのまま結果になる",
+			"aliases": ["チェス"],
+			"tags": [],
+			"useWhen": [
+				"チェスの今の手番・チェック・取った駒・指せる手・直前の手を知りたい",
+				"チェスの画面を閉じている、または見えていないときに対局の状況を確かめたい"
+			],
+			"avoidWhen": [
+				"チェスの盤面を開きたい",
+				"駒を動かしてほしい（チェスの着手を使う）",
+				"新しい対局を始めたい"
+			],
+			"dependencies": ["package:chess.board@1"],
+			"examples": [
+				"チェス、今どっちが優勢？",
+				"チェスで次に指せる手は？",
+				"今のチェスの盤面を教えて"
+			],
+			"packageRevisionId": "package:chess.board@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:chess.board@1",
+			"functionName": "chess_board"
+		}
+	],
+	"bindings": [
+		{
+			"kind": "binding",
+			"id": "chess.open",
+			"revision": 1,
+			"execution": "command",
+			"adapterRef": "adapter:chess@1",
+			"availabilityRef": "availability:chess@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:chess.open@1",
+					"operationId": "chess.open",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			],
+			"outputSchemaRef": "schema:chess-open-result@1",
+			"resultProjectionRef": "projection:chess.open@1",
+			"artifactRevisionId": "artifact:chess.board@1"
+		},
+		{
+			"kind": "binding",
+			"id": "chess.play",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:chess@1",
+			"availabilityRef": "availability:chess@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:chess.play@1",
+					"operationId": "chess.play",
+					"inputSchemaRef": "builtin:chessPlay"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "chess.board",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:chess@1",
+			"availabilityRef": "availability:chess@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:chess.board@1",
+					"operationId": "chess.board",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			]
+		}
+	],
+	"artifacts": [
+		{
+			"kind": "artifact",
+			"id": "chess.board",
+			"revision": 1,
+			"title": "チェス",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "chess-board",
+						"source": "chess",
+						"title": "チェス"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "chess",
+					"adapterRef": "adapter:chess@1",
+					"query": "query:chess.game@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "move",
+					"eventAction": "chess-move",
+					"source": "chess",
+					"inputSchemaRef": "schema:chess-move@1",
+					"effect": "write",
+					"operationId": "chess.move"
+				},
+				{
+					"actionId": "start",
+					"eventAction": "chess-start",
+					"source": "chess",
+					"inputSchemaRef": "schema:chess-start@1",
+					"effect": "write",
+					"operationId": "chess.start"
+				},
+				{
+					"actionId": "retry-opponent",
+					"eventAction": "chess-retry-opponent",
+					"source": "chess",
+					"inputSchemaRef": "schema:chess-retry@1",
+					"effect": "write",
+					"operationId": "chess.retry-opponent"
+				}
+			],
+			"launcher": {
+				"label": "チェス",
+				"description": "探索AIか会話と対局するチェス",
+				"order": 96
+			}
+		}
+	],
+	"schemas": [
+		{
+			"kind": "schema",
+			"id": "chess-open-result",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["ready_for_play"]
+					}
+				},
+				"required": ["status"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "chess-move",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"move": {
+						"type": "string",
+						"minLength": 4,
+						"maxLength": 5
+					}
+				},
+				"required": ["expectedRevision", "move"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "chess-start",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"userColor": {
+						"type": "string",
+						"enum": ["white", "black"]
+					},
+					"opponent": {
+						"type": "string",
+						"enum": ["search", "conversation"]
+					}
+				},
+				"required": ["expectedRevision", "userColor"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "chess-retry",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					}
+				},
+				"required": ["expectedRevision"]
+			}
+		}
+	]
+}

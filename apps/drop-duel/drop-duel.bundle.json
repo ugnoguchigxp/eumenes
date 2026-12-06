@@ -1,0 +1,274 @@
+{
+	"formatVersion": 1,
+	"bundleId": "drop-duel",
+	"pins": [],
+	"definitions": [
+		{
+			"kind": "profile",
+			"id": "drop-duel.open",
+			"revision": 1,
+			"title": "連鎖ドロップ対戦の画面を開く担当",
+			"summary": "エージェントの側を決定モデルが操作するリアルタイム対戦の画面を表示する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "利用者がエージェントとリアルタイムの連鎖ドロップ対戦で遊ぶための画面を表示する担当。エージェントの側は画面の決定モデルが操作し、会話のあなたは操作しない。対戦の開始と操作は利用者が画面で行う。"
+		},
+		{
+			"kind": "skill",
+			"id": "drop-duel.open",
+			"revision": 1,
+			"title": "連鎖ドロップ対戦の画面を表示する手順",
+			"summary": "対戦画面を開く操作を空の引数で一度呼ぶ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "連鎖ドロップ対戦（落ちものパズルのリアルタイム対戦）の画面を求められたら drop-duel.open を空の引数で一度呼ぶ。成功したら、画面で強さを選んで対戦を始められること、あなたの側は決定モデルが操作し、あなたは局面ごとに話すことを一、二文で案内する。対戦を始めた・操作したとは報告しない。"
+		},
+		{
+			"kind": "tool",
+			"id": "drop-duel.open",
+			"revision": 1,
+			"title": "連鎖ドロップ対戦の画面を開く",
+			"summary": "連鎖ドロップ対戦の画面を表示する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "drop-duel",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"kind": "package",
+			"id": "drop-duel.open",
+			"revision": 1,
+			"title": "連鎖ドロップ対戦の画面表示",
+			"summary": "リアルタイム対戦の画面を開く",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:drop-duel.open@1",
+				"skill:drop-duel.open@1",
+				"tool:drop-duel.open@1"
+			],
+			"backend": "drop-duel",
+			"schemaKey": "toolchainRequest",
+			"profileRevisionId": "profile:drop-duel.open@1",
+			"requiredSkillRevisionIds": ["skill:drop-duel.open@1"],
+			"toolRevisionIds": ["tool:drop-duel.open@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "drop-duel.open",
+			"revision": 1,
+			"title": "連鎖ドロップ対戦",
+			"summary": "同じ色のドロップをつなげて消し、連鎖で石を送り合うリアルタイム対戦の画面を開く。相手側は決定モデルが操作する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"落ちものパズルでエージェントとリアルタイムに対戦したい",
+				"連鎖で相手に石（お邪魔）を送り合う対戦ゲームで遊びたい"
+			],
+			"avoidWhen": [
+				"パズルゲームのルールや攻略の解説を求めている",
+				"ゲームを実装・修正してほしい"
+			],
+			"dependencies": ["package:drop-duel.open@1"],
+			"functionName": "drop_duel_open",
+			"examples": [
+				"連鎖ドロップ対戦を開いて",
+				"落ちものパズルで対戦しよう",
+				"ぷよぷよみたいなゲームで勝負したい",
+				"連鎖ゲームで遊びたい"
+			],
+			"redirects": [],
+			"packageRevisionId": "package:drop-duel.open@1",
+			"bindingRevisionId": "binding:drop-duel.open@1",
+			"artifactRevisionId": "artifact:drop-duel.screen@1"
+		}
+	],
+	"bindings": [
+		{
+			"kind": "binding",
+			"id": "drop-duel.open",
+			"revision": 1,
+			"execution": "command",
+			"adapterRef": "adapter:drop-duel@1",
+			"availabilityRef": "availability:drop-duel@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:drop-duel.open@1",
+					"operationId": "drop-duel.open",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			],
+			"outputSchemaRef": "schema:drop-duel-open-result@1",
+			"resultProjectionRef": "projection:drop-duel.open@1",
+			"artifactRevisionId": "artifact:drop-duel.screen@1"
+		}
+	],
+	"artifacts": [
+		{
+			"kind": "artifact",
+			"id": "drop-duel.screen",
+			"revision": 1,
+			"title": "連鎖ドロップ対戦",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "drop-duel",
+						"source": "drop-duel",
+						"title": "連鎖ドロップ対戦"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "drop-duel",
+					"adapterRef": "adapter:drop-duel@1",
+					"query": "query:drop-duel.screen@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "phase",
+					"eventAction": "drop-duel-phase",
+					"source": "drop-duel",
+					"inputSchemaRef": "schema:drop-duel-phase@1",
+					"effect": "write",
+					"operationId": "drop-duel.phase"
+				}
+			],
+			"launcher": {
+				"label": "連鎖ドロップ対戦",
+				"description": "決定モデルが操作するエージェントとリアルタイムに連鎖を撃ち合う",
+				"order": 97
+			}
+		}
+	],
+	"schemas": [
+		{
+			"kind": "schema",
+			"id": "drop-duel-open-result",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["ready_for_play"]
+					}
+				},
+				"required": ["status"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "drop-duel-phase",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"kind": {
+						"type": "string",
+						"enum": ["start", "chain", "pinch", "end"]
+					},
+					"game": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 3
+					},
+					"level": {
+						"type": "string",
+						"enum": ["easy", "normal", "hard"]
+					},
+					"side": {
+						"type": "string",
+						"enum": ["user", "agent"]
+					},
+					"winner": {
+						"type": "string",
+						"enum": ["user", "agent", "draw"]
+					},
+					"chain": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2
+					},
+					"sent": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 3
+					},
+					"cancelled": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 3
+					},
+					"height": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2
+					},
+					"incoming": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 3
+					},
+					"winsUser": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 1
+					},
+					"winsAgent": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 1
+					},
+					"matchOver": {
+						"type": "boolean"
+					},
+					"scoreUser": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"scoreAgent": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 9
+					},
+					"maxChainUser": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2
+					},
+					"maxChainAgent": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2
+					},
+					"seconds": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 5
+					}
+				},
+				"required": ["kind", "game"]
+			}
+		}
+	]
+}

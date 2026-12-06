@@ -38,4 +38,5 @@ ignorePatterns = [
 	".serena/**",
 	".claude/**",
 	".s11tnext/**",
+	"apps/.s11tnext/**",
 ]

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { browserViews } from "./browser-contracts";
 import { compositionViewRegistry } from "./composition-contracts";
 import { computeViewRegistry } from "./compute-contracts";
+import { type AppView, appViews } from "../../../apps/views";
 
 export const title = z.string().max(480).optional();
 const emphases = ["normal", "strong", "muted"] as const;
@@ -116,6 +117,18 @@ const musicCreationOptions = z
 				ctx.addIssue({ code: "custom", message: "unknown music default" });
 	});
 
+/** An app's view reads one host source and has an optional title. */
+const appViewEntry = <K extends AppView>(view: K) => ({
+	...appViews[view],
+	schema: z.strictObject({ view: z.literal(view), source, title }),
+});
+const appViewRegistry = Object.fromEntries(
+	(Object.keys(appViews) as AppView[]).map((view) => [
+		view,
+		appViewEntry(view),
+	]),
+) as { [K in AppView]: ReturnType<typeof appViewEntry<K>> };
+
 export const viewRegistry = {
 	"usage-dashboard": {
 		name: "UsageDashboard",
@@ -126,15 +139,7 @@ export const viewRegistry = {
 			title,
 		}),
 	},
-	"othello-board": {
-		name: "OthelloBoard",
-		label: "オセロの盤面",
-		schema: z.strictObject({
-			view: z.literal("othello-board"),
-			source,
-			title,
-		}),
-	},
+	...appViewRegistry,
 	"external-app-launcher": {
 		name: "ExternalAppLauncher",
 		label: "外部アプリを開く",

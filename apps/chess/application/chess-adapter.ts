@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import type { Notice } from "../../../api/domains/dialogue/contracts";
 import type { AppDialogue, RecordObservedResult } from "../../contracts";
 import type { InferencePort } from "../../../api/domains/inference";
-import type { AdapterResult, DomainAdapter } from "../../../api/domains/tool-runtime";
+import type {
+	AdapterResult,
+	DomainAdapter,
+} from "../../../api/domains/tool-runtime";
 import { createChess, chessPlay, type ChessFinishedGame } from "../domain";
 import type { QueueService } from "../../../api/domains/queue";
 import type { SqliteStore } from "../../../api/infrastructure/sqlite";
@@ -27,7 +30,7 @@ export const describeChessAdapter = () => ({
 			"chess.retry-opponent",
 			{ inputSchemaRef: "schema:chess-retry@1", effect: "write" },
 		],
-		["chess.play", { inputSchemaRef: "domain:chess.play@1", effect: "write" }],
+		["chess.play", { inputSchemaRef: "builtin:chessPlay", effect: "write" }],
 		["chess.board", { inputSchemaRef: "builtin:emptyInput", effect: "read" }],
 	] as const),
 	queries: new Set(["query:chess.game@1"]),
