@@ -96,6 +96,7 @@ archive には、担当した実装と個別検証を確認した文書に加え
 
 | 文書 | 備考 |
 | --- | --- |
+| [用途別サブエージェントと任意のEvaluator](.archived/specialist-evaluator-design-2026-11-13.md) | 2026-12-06。Evaluator は開発停止中。Eumenes 本体への統合案を取り下げた。 |
 | [agency-integration-2026-11-07.md](.archived/agency-integration-2026-11-07.md) | Agency 0.1.5の本流統合。Memory 0.0.4・既存バンドル/サブエージェント・自動発話を出典契約で接続。固定検証と稼働反映・live受入を区別 |
 | [collaboration-state-integration-2026-11-07.md](.archived/collaboration-state-integration-2026-11-07.md) | 出所付き条件状態の実装・固定検証・実モデルと実Webを記録。副シナリオは完全消去成功ではない。 |
 | [spatial-monitoring-eumenes-design-2026-10-18.md](.archived/spatial-monitoring-eumenes-design-2026-10-18.md) | 合意済み・実装・fixture済み（§10）。ブラウザE2E・liveは未実施。設定画面の背景説明文（bundle）は未更新。Spatial背景の12対象へEumenes側の実測（推論記録・画像/楽曲ジョブ・LARM状態・ホスト計測）を接続する。LARM側APIは後続。§12（2026-10-24合意）で接続断をfaultと同じ赤・減光なしにし、LAN外でのLARM不達はunknownにする |

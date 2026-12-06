@@ -241,7 +241,7 @@
 | [spatial-readiness-and-status-colors-2026-10-31.md](../spec/.archived/spatial-readiness-and-status-colors-2026-10-31.md) | 一覧に直接の状態記載なし |
 | [spatial-status-display-fix-2026-10-31.md](../spec/.archived/spatial-status-display-fix-2026-10-31.md) | 一覧に直接の状態記載なし |
 | [specialist-close-retry-design-2026-11-16.md](../spec/.archived/specialist-close-retry-design-2026-11-16.md) | 一覧に直接の状態記載なし |
-| [specialist-evaluator-design-2026-11-13.md](../spec/.todo/specialist-evaluator-design-2026-11-13.md) | 一覧に直接の状態記載なし |
+| [specialist-evaluator-design-2026-11-13.md](../spec/.archived/specialist-evaluator-design-2026-11-13.md) | 一覧に直接の状態記載なし |
 | [steward-input-dedup-2026-11-08.md](../spec/.archived/steward-input-dedup-2026-11-08.md) | 一覧に直接の状態記載なし |
 | [steward-input-repeat-2026-11-08.md](../spec/.archived/steward-input-repeat-2026-11-08.md) | 一覧に直接の状態記載なし |
 | [stock-instant-toolchain-design-2026-10-18.md](../spec/.archived/stock-instant-toolchain-design-2026-10-18.md) | 一覧に直接の状態記載なし **索引のarchive欄にも記載あり（実体は直下）。** |

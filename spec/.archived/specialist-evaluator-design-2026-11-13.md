@@ -1,12 +1,14 @@
 # 用途別サブエージェントと任意のEvaluator
 
-> **整理判断（2026-11-28）: 今後取り組む。** 提案・一部方針のみ合意。PursuitとCollaborationの廃案およびEvaluator任意利用は利用者方針だが、後継構成・移行順・評価範囲は合意前。 実装済みの部分をやり直す指示ではない。未合意の設計は、着手時に現行方式と照合し必要な合意を得る。
+> **2026-12-06、開発停止中。** `eumenes_evaluator` を Eumenes 本体の統合対象と今後の作業から除外した。現在の評価経路は [SKILLを使う評価サブエージェント](../.todo/skill-based-review-design-2026-11-14.md) を参照。
+>
+> 本文は提案当時の記録。Pursuit と Collaboration に関する継続事項は [現行方式で引き継ぐ目的](../.todo/current-continuity-and-safety.md) を参照。
 
 2026-11-13 設計案。PursuitとCollaborationの廃案、およびEvaluatorの任意利用は利用者の方針。以下の後継担当の構成、移行順、初回の評価範囲は合意前の提案。
 
 ## 後継担当
 
-通常の会話担当が依頼の目的を捉え、既存の能力検索と委譲を使って担当を選ぶ。一件の仕事を受けて結果を返す単発型と、利用者と同じ下書きを編集するセッション型を使い分ける。各担当の目的、手順、許可する操作を版付きのprofile・Skill・bindingとして登録し、既存の実行機構と所有領域に接続する。依頼の意味と次の作業はモデルが判断し、ホストが引数・権限・期限・結果の有効性を検査する。 [既存の担当と実行方式](subagent-task-and-session-agents-design-2026-10-18.md#5-二つの型) · [登録手順](../../docs/toolchain-extension.md)
+通常の会話担当が依頼の目的を捉え、既存の能力検索と委譲を使って担当を選ぶ。一件の仕事を受けて結果を返す単発型と、利用者と同じ下書きを編集するセッション型を使い分ける。各担当の目的、手順、許可する操作を版付きのprofile・Skill・bindingとして登録し、既存の実行機構と所有領域に接続する。依頼の意味と次の作業はモデルが判断し、ホストが引数・権限・期限・結果の有効性を検査する。 [既存の担当と実行方式](../.todo/subagent-task-and-session-agents-design-2026-10-18.md#5-二つの型) · [登録手順](../../docs/toolchain-extension.md)
 
 | 仕事 | 後継の案 |
 | --- | --- |
@@ -14,7 +16,7 @@
 | 詳しいWeb調査 | Pursuitに依存する `web.research` を、出典付きの調査結果や依頼されたMarkdown文書を返す単発型の専門担当に移す案。通常の調べものには既存の `web.note` がある。詳しい調査の受入には根拠、未調査範囲、文書へのリンク、取消後の結果不採用を含める。 |
 | ブラウザ操作、Markdown、Pipeline | 旧Collaborationの各入口を棚卸しし、所有領域の既存操作で継承できる範囲を確認する。ブラウザは既存の `browser.operate` と撮影機能、アプリ内のワークフロー制作は `app.develop` を候補とする。単独のPipeline共同編集、Markdown共同編集、進行中の仕事の引継ぎは、公開入口と既存データの扱いを確定してから切り替える。 |
 
-廃案に伴うコード撤去の前に、公開ルート、保存済みのアプリ・文書・履歴、進行中の仕事の所有元を確認する。後継経路で同等の操作と結果返却を検証し、旧入口を閉じる順を決める。 [Web調査の現行経路](../../docs/web-research.md#詳しい調査のmarkdown文書) · [Webアプリ開発の登録](../../api/domains/capabilities/bundles/app-development.bundle.json) · [既存のブラウザ操作](../../api/domains/capabilities/bundles/browser.routing.bundle.json)
+廃案に伴うコード撤去の前に、公開ルート、保存済みのアプリ・文書・履歴、進行中の仕事の所有元を確認する。後継経路で同等の操作と結果返却を検証し、旧入口を閉じる順を決める。 [Web調査の現行経路](../../docs/web-research.md#詳しい調査のmarkdown文書) · [既存のブラウザ操作](../../api/domains/capabilities/bundles/browser.routing.bundle.json)
 
 ## 評価と制作の責務
 
@@ -36,10 +38,10 @@
 
 ## 接続で追加が必要な契約
 
-現行の固定配布版は、対象がコード差分またはワークフロー、根拠が行範囲またはJSON、評価基準が列挙済みの三種。モデルへの入力もテキストで、画面画像や登録した人間工学の基準を渡す契約がない。Eumenes側の既存接続はCollaboration専用のワークフローQuick評価。 [固定版の出所](../../vendor/evaluator/manifest.json) · [現行の接続](../../api/application/evaluator/workflow-review.ts)
+提案当時の固定配布版は、対象がコード差分またはワークフロー、根拠が行範囲またはJSON、評価基準が列挙済みの三種。モデルへの入力もテキストで、画面画像や登録した人間工学の基準を渡す契約がなかった。当時の接続はCollaboration専用のワークフローQuick評価。 [固定版と接続の記録](collaboration-evaluator-design-2026-11-12.md)
 
 - **Evaluator** では、登録済み評価基準を版で指定できる入口、画面定義と画面画像を根拠にする入力・引用位置、人間工学レビューに必要な構造化結果を設計する。既存の版・根拠の照合、制限、出力検査を再利用する。画像は画像対応の推論に渡し、利用できない場合は画面の観測を未確認にする。公開済みのコード・ワークフロー評価の入力と結果は互換性を保つ。
-- **Eumenes** では、Collaborationから独立したEvaluator接続を用意し、Webアプリ開発の版付きbundleに評価の読み取り操作を追加する。初回は既存の専門担当の読み取り準備、取消シグナル、結果採用時の再照合を利用する。推論中は保存処理を占有せず、利用者に編集・保存を促す判断は制作担当に残す。 [専門担当の読み取り操作](../../api/domains/dialogue/service/specialist-invoke.ts#L179) · [下書きの版と画面定義](../../api/application/app-development/app-development-source.ts#L94) · [画像の推論入力](../../api/application/browser/browser-task-image.ts#L38)
+- **Eumenes** では、Collaborationから独立したEvaluator接続を用意し、Webアプリ開発の版付きbundleに評価の読み取り操作を追加する。初回は既存の専門担当の読み取り準備、取消シグナル、結果採用時の再照合を利用する。推論中は保存処理を占有せず、利用者に編集・保存を促す判断は制作担当に残す。 [専門担当の読み取り操作](../../api/domains/dialogue/service/specialist-invoke.ts#L179) · [画像の推論入力](../../api/application/browser/browser-task-image.ts#L38)
 
 制作担当が操作に渡すのは、期待する下書きの版、評価基準の識別子、対象タスク、利用可能な根拠への参照。Eumenesはセッションの作業から下書きと登録済み基準の正本を解決し、Evaluatorへ版と内容を渡す。結果には対象版、基準の版、根拠の参照と所見を含める。
 

@@ -769,6 +769,38 @@
 			"bindingRevisionId": "binding:collaboration.pipeline@4",
 			"artifactRevisionId": "artifact:collaboration.pipeline@1",
 			"minImpact": "create"
+		},
+		{
+			"kind": "toolchain",
+			"id": "collaboration.pipeline",
+			"revision": 5,
+			"title": "手順の共同編集",
+			"summary": "今回の手順を共同編集し、下書きを根拠付きで評価し、確認後に実行へ渡す",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"今回の手順を利用者と相談して作成し、内容を見てから実行へ進めたい",
+				"手順の下書きを見ながら部分的に直して具体化したい",
+				"作業手順の下書きを評価し、要件を満たすか根拠付きで確認したい"
+			],
+			"avoidWhen": [
+				"相談や下書きが不要で、今その依頼を実行してほしい",
+				"再利用ひな形を公開する依頼"
+			],
+			"dependencies": ["package:collaboration.pipeline@3"],
+			"packageRevisionId": "package:collaboration.pipeline@3",
+			"functionName": "collaborate_pipeline",
+			"examples": [
+				"複数の担当を使う今回の手順を、一緒に作ってから実行したい",
+				"手順の二つ目だけ変えて、確認してから実行したい",
+				"この依頼の進め方を下書きにして相談しながら直そう",
+				"一緒に作った手順を根拠付きでレビューして"
+			],
+			"redirects": [],
+			"bindingRevisionId": "binding:collaboration.pipeline@4",
+			"artifactRevisionId": "artifact:collaboration.pipeline@1",
+			"minImpact": "create",
+			"publishFromRevision": [3, 4]
 		}
 	],
 	"bindings": [
