@@ -5,7 +5,7 @@ import type { TimersService } from "../../domains/timers";
 import type { WebResearchService } from "../../domains/web-research";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../infrastructure/sqlite";
-import type { Notice } from "../../domains/dialogue/contracts";
+import type { AppDialogue } from "../../../apps/server";
 import { createKanbanSdkHost } from "../work/kanban-sdk-host";
 import { dirname, join, resolve } from "node:path";
 
@@ -58,6 +58,12 @@ export function createToolchainHostLinks(services: {
 		Pick<
 			import("../../domains/memory").MemoryService,
 			"readyInTransaction" | "blockedMessageIdsInTransaction"
+		> &
+		Partial<
+			Pick<
+				import("../../domains/memory").MemoryService,
+				"recordObservedResultInTransaction"
+			>
 		>;
 	/** The steward the 記憶 screen reads (needs `memory`). */
 	steward?: import("../../domains/steward").StewardService;
@@ -187,12 +193,18 @@ export async function createHostToolchain(
 		onChange: s.terminalHooks?.publish,
 	});
 	const kanbanRuns = sdkHost.runs;
+	// The apps' screens (the games' moves and phases) are told to the conversation once the dialogue is attached.
+	let appDialogue: AppDialogue | undefined;
 	const toolchain = await createToolchain(
 		s.store,
 		s.queue,
 		s.inference,
 		s.webResearch,
 		{
+			apps: {
+				dialogue: () => appDialogue,
+				recordObservedResult: s.memory?.recordObservedResultInTransaction,
+			},
 			timers: s.timers,
 			schedules: s.schedules,
 			canvasAdapter: s.canvasAdapter,
@@ -240,11 +252,10 @@ export async function createHostToolchain(
 		links: {
 			...links,
 			attachDialogue(
-				dialogue: Parameters<typeof links.attachDialogue>[0] & {
-					notify(notice: Notice): Promise<unknown>;
-				},
+				dialogue: Parameters<typeof links.attachDialogue>[0] & AppDialogue,
 			) {
 				links.attachDialogue(dialogue);
+				appDialogue = dialogue;
 				// A finished conversation task is reported in that conversation.
 				if (terminals.hosted)
 					saveHostedTerminalReports(terminals, s.conversation);

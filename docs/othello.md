@@ -24,8 +24,10 @@
 | 会話で「d3に置いて」「いい手を選んで打って」 | 会話が `othello_play`（即時回答型）で利用者の石を置く。backend が版・手番・置けるかを確かめ、探索AIの応答まで進めた盤面（利用者の置ける場所は含めない）をその場で返す。開いている盤面は変更通知で読み直す |
 | 置けない・版が古い・終局 | 石を置かず、理由と今の盤面を返す。会話は自分から置き直さず、利用者に確かめる |
 | 話しかける | 送信時の画面の版と保存版が一致すれば、盤面を会話の入力に入れる（従来どおり） |
-| 「今何対何？」「どこに置ける？」 | 会話が `othello_board`（即時回答型）で保存済みの盤面を読んで答える。画面を閉じていても使える |
+| 「今何対何？」「どこに置ける？」 | オセロの画面を表示中に、会話が `othello_board`（即時回答型）で保存済みの盤面を読んで答える |
 | 画面の状態 | Web は表示中の画面の状態（段階・表示中の版）を変化のたびに backend へ送る。通知や会話の自発の発話でも、会話の状態に「今の画面「オセロ」（…内容版 N）」が入る。[画面の状態の随時共有](../spec/othello-sharing-and-opponent-2026-12-06.md) |
+
+盤面読み取りと着手の説明は、その会話でオセロの画面を表示できている間に提示する。画面を閉じたら対局用の推論と通知を止め、直近履歴と要約には「対局したことと（終局していれば）試合の結果」の1行だけを残す。相手の手が未確定なら、画面を開き直して「もう一度考えてもらう」で再試行できる。[開閉と記憶の設計](../spec/othello-conversation-scope-and-memory-2026-12-06.md)・[閉鎖後の履歴整理](../spec/board-game-post-close-context-2026-12-06.md)
 
 ## 会話（エージェント）と対局する
 
@@ -68,13 +70,14 @@
 | --- | --- |
 | domain | `api/domains/othello`（tier 0、依存なし）。ルール・AI・進行・保存を持つ |
 | 保存 | `othello_games`（進行中の1局、`id='current'`、盤面・手番・全手順・会話が相手のときはその会話と止まった理由を JSON で保存）と `othello_operations`（操作の受付記録）。migration `othello/0001-games` |
+| 長期メモリー | 記憶が有効なら、終局の書き込みで勝敗と双方の最終石数を1件保存する。次の対局を始めても結果は `read_memory` で確認できる。盤面・着手途中の発言・ツールの記録は会話履歴から参照する |
 | 書き込み | `othello.move`（`{expectedRevision, cell}`）、`othello.start`（`{expectedRevision, userColor, opponent?}`）、`othello.retry-opponent`（`{expectedRevision}`）。画面からだけ受け付け、表示中の版と違えば `revision_conflict` で拒否して画面が読み直す。同じ操作IDの再送は最初の結果を返す。会話からは `othello.play`（`{cell, revision}`、即時回答型）で利用者の石だけを置く |
 | 着手の通知 | 画面の操作に付いた会話ID（`ToolchainActionEventV1.conversationId`）へ、commit 後に `dialogue.notify`（requestId `othello-screen:<操作ID>`）。再送と会話IDの無い操作は通知しない。会話が相手の対局では、利用者の手は会話の手の通知（`othello-opponent:<版>`）にまとめる。まだ答え始めていない前の通知は、新しい通知が取り下げる。失敗は `othello.notice_failed` の警告だけで、着手は残る |
 | 会話の手 | queue の仕事 `othello.opponent-move`（`api/application/othello/othello-opponent.ts`）。指示は `api/domains/othello/contexts/opponent.context.toml`。失敗は `othello.opponent_failed` の警告（コードだけ） |
 | 拒否コード | `othello_illegal_move`、`othello_not_user_turn`、`othello_not_opponent_turn`、`othello_opponent_unavailable`、`othello_game_over`、`invalid_othello_input` |
-| 登録 | `othello.bundle.json`、`artifact:othello.board@2`（上部メニューの入口。相手の選択と再試行）、`adapter:othello@1`、`query:othello.game@1`、`toolchain:othello.play@1`（`binding:othello.play@1`、instant、入力 `builtin:othelloPlay`）、`toolchain:othello.board@1`（`binding:othello.board@1`、instant、読み取り）。OpenUI の `othello-board` view が DesignSystem の `OthelloBoard` を呼ぶ。Web adapter は `web/src/domains/othello/toolchain-adapter.ts` |
+| 登録 | `othello.bundle.json`、`artifact:othello.board@2`（上部メニューの入口。相手の選択と再試行）、`adapter:othello@1`、`query:othello.game@1`、`toolchain:othello.play@2`（`binding:othello.play@1`、instant、入力 `builtin:othelloPlay`）、`toolchain:othello.board@2`（`binding:othello.board@1`、instant、読み取り）。OpenUI の `othello-board` view が DesignSystem の `OthelloBoard` を呼ぶ。Web adapter は `web/src/domains/othello/toolchain-adapter.ts` |
 | 会話から表示 | 会話が画面を開く意図を `open_artifact` と判定し、公開中の `artifact:othello.board@2` を Web に渡す。[会話から登録済みの画面を開く](../spec/conversation-artifact-open-2026-12-06.md) |
-| ツールチェーンからの実行 | `toolchain:othello.open@3` と `binding:othello.open@2` が `tool:othello.open@1` を既存 adapter の読み取り操作へ接続する。[担当の画面を開く共通経路](assignments.md#担当の画面を開く) |
+| ツールチェーンからの実行 | `toolchain:othello.open@4` と `binding:othello.open@2` が `tool:othello.open@1` を既存 adapter の読み取り操作へ接続する。[担当の画面を開く共通経路](assignments.md#担当の画面を開く) |
 
 ## 検証
 
@@ -84,7 +87,7 @@
 | HTTP 結合 | `api/application/othello/othello.test.ts`（入口・source・着手・再送・版の競合・不正手・白で開始） | 固定試験済み |
 | 会話から開く | `api/application/othello/othello.test.ts`（普段の会話の表示要求、登録機能として依頼した場合の実行、保存済み盤面との照合） | 固定試験済み |
 | 会話と一緒に遊ぶ | `api/domains/othello/test/othello.test.ts`（結果文・拒否文・拒否で保存が変わらない・通知文の置ける場所非表示と読み上げ禁止・相手/場面別の指示出し分け）、`api/application/othello/othello.test.ts`（画面の着手の通知が一度だけ届く・会話IDの無い操作は通知しない・`othello_play` で置く・古い版は置かない）、`web/src/domains/toolchain-artifacts/dispatcher.test.ts`（操作に会話ID） | 固定試験済み。実モデルでの通し確認は未実施 |
-| 会話（エージェント）と対局する・画面の状態の共有 | `api/domains/othello/test/othello.test.ts`（空きの角の隣・次手角奪取の事実、終局通知）、`api/application/othello/othello.test.ts`（利用者パス連続手番での途中通知抑止とまとめ通知）、`api/domains/dialogue/test/screen-presence.test.ts`、`web/src/workspace/useScreenReporter.test.tsx`、`web/src/domains/othello/toolchain-adapter.test.tsx`（エージェント名の反映と既定値 `Eumenes`）（内訳は[設計](../spec/othello-sharing-and-opponent-2026-12-06.md#検証)） | 固定試験済み。実モデルでの3往復は未実施 |
+| 会話（エージェント）と対局する・画面の状態の共有 | `api/domains/othello/test/othello.test.ts`（空きの角の隣・次手角奪取の事実、終局通知）、`api/application/othello/othello.test.ts`（利用者パス連続手番での途中通知抑止とまとめ通知）、`api/domains/dialogue/test/screen-presence.test.ts`、`web/src/workspace/useScreenReporter.test.tsx`、`web/src/domains/othello/toolchain-adapter.test.tsx`（エージェント名の反映と既定値 `Eumenes`）（内訳は[設計](../spec/othello-sharing-and-opponent-2026-12-06.md#検証)） | 固定試験済み。開発環境で実モデルとの終局、結果の保存、閉じた後のモデル入力を確認済み。[通し確認](../spec/othello-conversation-scope-and-memory-2026-12-06.md#開発環境での通し確認) |
 | 部品 | `packages/design-system/src/components/OthelloBoard/OthelloBoard.test.tsx`（相手の選択・エージェント名表示・考え中・再試行を含む） | 固定試験済み |
 | ブラウザ | `tests/browser/othello.spec.ts`（実際のルールとAIで最後まで対局、AIのパス、利用者のパスと終局、390px・1440px の明暗）。画像は `spec/verification/othello-2026-12-06/` | 固定試験済み |
 

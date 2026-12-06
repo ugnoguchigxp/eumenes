@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { ScreenObservation } from "../contracts";
 import { byRequest } from "../repository";
 import type { DialogueDeps } from "./context";
 import {
@@ -41,6 +42,25 @@ export function createOperationPorts(deps: DialogueDeps) {
 			runId: string,
 			heardText: string,
 		) => recordUnadoptedSpeechInTransaction(deps, db, runId, heardText),
+		/** Records a finalized outcome for a history-only screen session so its collapsed history line retains it. */
+		recordScreenOutcomeInTransaction(
+			db: Database,
+			conversationId: string,
+			screen: Pick<ScreenObservation, "artifactRevisionId" | "sessionId">,
+			title: string,
+			outcome: string,
+		) {
+			deps.conversation.input.recordScreenOutcomeInTransaction?.(db, {
+				conversationId,
+				screenScope: {
+					artifactRevisionId: screen.artifactRevisionId,
+					sessionId: screen.sessionId,
+					title,
+				},
+				outcome,
+				at: deps.clock(),
+			});
+		},
 		/** One delivery owner; its disposer cannot remove a newer owner's registration. */
 		setAnnouncementDelivery(
 			deliver: NonNullable<DialogueDeps["deliverAnnouncement"]>,

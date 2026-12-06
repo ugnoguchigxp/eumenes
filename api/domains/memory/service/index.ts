@@ -59,6 +59,12 @@ import {
 import { createRecall } from "./recall";
 import { createMemorySettings } from "./settings";
 import { createCuration } from "./curation";
+import { isHistoryOnlySource } from "./curation-shared";
+import {
+	createObservedResultMemory,
+	isObservedSource,
+	type ObservedSources,
+} from "./observed-result";
 import { executionReferences } from "./execution-references";
 import { createForget } from "./forget";
 import { createLedger } from "./ledger";
@@ -76,10 +82,25 @@ const PACKAGE_VERSION = pkg.version;
 /** The words an item stands on, cut out of the messages by their recorded byte ranges. */
 function evidenceOf(
 	conversation: ConversationService,
+	observed: ObservedSources,
 	db: Database,
 	item: StateItem,
 ): MemoryItemDto["evidence"] {
 	return item.evidence.flatMap<MemoryItemDto["evidence"][number]>((ref) => {
+		const observedLabel = observed.get(ref.namespace);
+		if (observedLabel !== undefined)
+			return [
+				{
+					messageId: null,
+					quote: null,
+					source: {
+						namespace: ref.namespace,
+						kind: ref.kind,
+						id: ref.id,
+						label: observedLabel,
+					},
+				},
+			];
 		if (ref.namespace === SEED_NAMESPACE) {
 			const found = seedEvidence(db, ref);
 			return [
@@ -112,6 +133,7 @@ function evidenceOf(
 
 function itemDto(
 	conversation: ConversationService,
+	observed: ObservedSources,
 	db: Database,
 	item: StateItem,
 ): MemoryItemDto {
@@ -129,7 +151,7 @@ function itemDto(
 			.map((ref) => ref.id),
 		validFromMs: item.validFromMs,
 		validUntilMs: item.validUntilMs,
-		evidence: evidenceOf(conversation, db, item),
+		evidence: evidenceOf(conversation, observed, db, item),
 		validity: validityOf(item),
 		capturedBy: provenanceOf(db, item.itemId),
 	};
@@ -173,8 +195,12 @@ export function createMemoryService(
 		embed?: () => MemoryEmbed | undefined;
 		/** The saved model's window plan, looked up at each use: background work sizes its inputs from it. */
 		windowPlan?: () => WindowPlan;
+		/** Sources whose observed results memory keeps (namespace → evidence label), from the apps on Eumenes. */
+		observedSources?: ObservedSources;
 	},
 ) {
+	const observedSources: ObservedSources =
+		options.observedSources ?? new Map();
 	const windowPlan = options.windowPlan ?? referencePlan;
 	const clock = options.clock ?? (() => new Date().toISOString());
 	const newId = options.id ?? (() => crypto.randomUUID());
@@ -198,11 +224,15 @@ export function createMemoryService(
 		scopeKey: PROFILE_SCOPE,
 	});
 	const atMs = () => Date.parse(clock());
-	const windows = createContextWindowStore({ clock, id: newId });
+	const windows = createContextWindowStore({
+		clock,
+		id: newId,
+		observed: (namespace) => isObservedSource(observedSources, namespace),
+	});
 	const recall = createRecall({ windows });
 
 	const toDto = (db: Database, item: StateItem) =>
-		itemDto(conversation, db, item);
+		itemDto(conversation, observedSources, db, item);
 
 	/** The profile's State as the library lists it; a refusal is an error, never an empty profile. */
 	function stateItems(
@@ -397,7 +427,9 @@ export function createMemoryService(
 			forgetter,
 			windows,
 			health,
-			blocked: ledger.isBlockedInTransaction,
+			blocked: (db, messageId) =>
+				ledger.isBlockedInTransaction(db, messageId) ||
+				isHistoryOnlySource(continuity, db, messageId),
 			isReady: () =>
 				health.healthy && store.read((db) => readSettings(db).enabled),
 		}),
@@ -408,6 +440,11 @@ export function createMemoryService(
 		 * origin. Each result says applied or rejected with a reason. Throws `memory_unavailable` while memory is not usable.
 		 */
 		applyCurationInTransaction: curation.applyCurationInTransaction,
+		/** A result a screen observed (a game's end), kept as a fact standing on the result. */
+		recordObservedResultInTransaction: createObservedResultMemory(
+			curationDeps,
+			observedSources,
+		),
 		/**
 		 * Section 6: block journal -> forget_seq -> State forget -> derived data, in the writer transaction. Works even
 		 * when memory is off. When the transaction fails after the journal was written, memory closes, reconciles

@@ -35,6 +35,7 @@ import {
 	utteranceTokens,
 } from "./summary-format";
 import { toolHistory } from "./tool-exchange";
+import { collapseClosedScreenUtterances } from "./run-screen";
 
 const log = getLogger("dialogue");
 
@@ -95,7 +96,7 @@ function formatCompactionPrompt(
 		const record = toolHistory(u);
 		transcript.push(
 			[
-				`[${shortSummaryTime(u.at)} id=${u.messageId}] ${who}: ${dataText(u.text)}`,
+				`[${shortSummaryTime(u.at)}${u.messageId ? ` id=${u.messageId}` : ""}] ${who}: ${dataText(u.text)}`,
 				record ? dataText(record) : "",
 			]
 				.filter(Boolean)
@@ -213,13 +214,16 @@ function completedUtterances(
 		tx,
 		raw.flatMap((u) => (u.messageId ? [u.messageId] : [])),
 	);
-	return raw.filter(
-		(u) =>
-			!(
-				u.messageId &&
-				(withheld.has(u.messageId) ||
-					(u.speaker === "user" && pending.has(u.messageId)))
-			),
+	return collapseClosedScreenUtterances(
+		raw.filter(
+			(u) =>
+				!(
+					u.messageId &&
+					(withheld.has(u.messageId) ||
+						(u.speaker === "user" && pending.has(u.messageId)))
+				),
+		),
+		deps.screens?.current(conversationId),
 	);
 }
 
@@ -422,10 +426,9 @@ export function createCompactionSummaryHandler(
 				!summaryRefsValid(deps, tx, input.conversationId, input.sourceRefs)
 			)
 				return reject();
-			const standing = store.utterancesAfterInTransaction(
-				tx,
-				input.conversationId,
-				cut.seq,
+			const standing = collapseClosedScreenUtterances(
+				store.utterancesAfterInTransaction(tx, input.conversationId, cut.seq),
+				deps.screens?.current(input.conversationId),
 			);
 			const expected = new Set(input.coveredSeqs);
 			const { dropped } = summaryMaterial(

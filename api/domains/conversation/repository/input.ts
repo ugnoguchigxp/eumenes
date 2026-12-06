@@ -6,6 +6,7 @@ import type {
 	ConversationState,
 	ConversationStateBody,
 	Utterance,
+	UtteranceScreenScope,
 	UtteranceSpeaker,
 	UtteranceToolCall,
 } from "../contracts/input";
@@ -88,7 +89,28 @@ ALTER TABLE conversation_utterances ADD COLUMN tool_tokens INTEGER;`,
 		after: ["conversation/0022-utterance-token-estimates"],
 		sql: `ALTER TABLE conversation_cuts ADD COLUMN codex_thread_id TEXT;`,
 	},
+	{
+		id: "conversation/0024-utterance-screen-scope",
+		after: ["conversation/0023-codex-thread-cut"],
+		sql: `ALTER TABLE conversation_utterances ADD COLUMN screen_scope_json TEXT;`,
+	},
 ];
+
+const screenScopeColumn = new WeakMap<Database, boolean>();
+function screenScopeReady(db: Database): boolean {
+	let value = screenScopeColumn.get(db);
+	if (value === undefined) {
+		value =
+			inputReady(db) &&
+			(
+				db.query("PRAGMA table_info(conversation_utterances)").all() as Array<{
+					name: string;
+				}>
+			).some((column) => column.name === "screen_scope_json");
+		screenScopeColumn.set(db, value);
+	}
+	return value;
+}
 
 const ready = new WeakMap<Database, boolean>();
 /** The input's tables exist on this connection (a store opened with an older migration set has none). */
@@ -116,6 +138,7 @@ type UtteranceRow = {
 	notice_text: string | null;
 	text_tokens: number | null;
 	tool_tokens: number | null;
+	screen_scope_json?: string | null;
 };
 const isToolCall = (value: unknown): value is UtteranceToolCall =>
 	!!value &&
@@ -132,21 +155,62 @@ function toolCallsOf(json: string | null): UtteranceToolCall[] {
 		return [];
 	}
 }
-const utteranceOf = (row: UtteranceRow): Utterance => ({
-	conversationId: row.conversation_id,
-	seq: row.seq,
-	speaker: row.speaker,
-	text: row.text,
-	messageId: row.message_id,
-	at: row.created_at,
-	toolCalls: toolCallsOf(row.tool_exchange_json),
-	notice: row.notice_text,
-	...(row.text_tokens !== null && row.tool_tokens !== null
-		? { estimatedTokens: { text: row.text_tokens, tools: row.tool_tokens } }
-		: {}),
-});
+function parseScreenScope(
+	json: string | null | undefined,
+): UtteranceScreenScope | undefined {
+	if (!json) return undefined;
+	try {
+		const value: unknown = JSON.parse(json);
+		if (!value || typeof value !== "object" || Array.isArray(value))
+			return undefined;
+		const record = value as Record<string, unknown>;
+		if (
+			typeof record.artifactRevisionId !== "string" ||
+			!record.artifactRevisionId ||
+			typeof record.sessionId !== "string" ||
+			!record.sessionId ||
+			typeof record.title !== "string" ||
+			!record.title
+		)
+			return undefined;
+		const outcomes = Array.isArray(record.outcomes)
+			? record.outcomes.filter(
+					(item): item is string => typeof item === "string" && item.length > 0,
+				)
+			: undefined;
+		return {
+			artifactRevisionId: record.artifactRevisionId,
+			sessionId: record.sessionId,
+			title: record.title,
+			...(outcomes?.length ? { outcomes } : {}),
+		};
+	} catch {
+		return undefined;
+	}
+}
+const utteranceOf = (row: UtteranceRow): Utterance => {
+	const screenScope = parseScreenScope(row.screen_scope_json);
+	return {
+		conversationId: row.conversation_id,
+		seq: row.seq,
+		speaker: row.speaker,
+		text: row.text,
+		messageId: row.message_id,
+		at: row.created_at,
+		toolCalls: toolCallsOf(row.tool_exchange_json),
+		notice: row.notice_text,
+		...(row.text_tokens !== null && row.tool_tokens !== null
+			? { estimatedTokens: { text: row.text_tokens, tools: row.tool_tokens } }
+			: {}),
+		...(screenScope ? { screenScope } : {}),
+	};
+};
 const UTTERANCE_COLUMNS =
 	"conversation_id, seq, speaker, text, message_id, created_at, tool_exchange_json, notice_text, text_tokens, tool_tokens";
+const utteranceColumns = (db: Database) =>
+	screenScopeReady(db)
+		? `${UTTERANCE_COLUMNS}, screen_scope_json`
+		: UTTERANCE_COLUMNS;
 const exchangeJson = (toolCalls: readonly UtteranceToolCall[] | undefined) =>
 	toolCalls?.length ? JSON.stringify(toolCalls) : null;
 
@@ -163,6 +227,8 @@ export function appendUtterance(
 		toolCalls?: readonly UtteranceToolCall[];
 		/** The host notice an agent utterance reports. */
 		notice?: string;
+		/** Screen session scope for history-only artifacts. */
+		screenScope?: UtteranceScreenScope;
 	},
 ): Utterance | null {
 	if (input.messageId) {
@@ -184,8 +250,15 @@ export function appendUtterance(
 		text: estimateTextTokens(input.text),
 		tools: tools ? estimateTextTokens(tools) : 0,
 	};
+	const hasScreenScope = screenScopeReady(db);
+	const scopeJson =
+		hasScreenScope && input.screenScope
+			? JSON.stringify(input.screenScope)
+			: null;
 	db.query(
-		`INSERT INTO conversation_utterances (${UTTERANCE_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		hasScreenScope
+			? `INSERT INTO conversation_utterances (${UTTERANCE_COLUMNS}, screen_scope_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+			: `INSERT INTO conversation_utterances (${UTTERANCE_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 	).run(
 		input.conversationId,
 		next,
@@ -197,6 +270,7 @@ export function appendUtterance(
 		input.speaker === "agent" ? (input.notice ?? null) : null,
 		estimatedTokens.text,
 		estimatedTokens.tools,
+		...(hasScreenScope ? [scopeJson] : []),
 	);
 	return {
 		conversationId: input.conversationId,
@@ -208,7 +282,55 @@ export function appendUtterance(
 		toolCalls: input.speaker === "agent" ? [...(input.toolCalls ?? [])] : [],
 		estimatedTokens,
 		notice: input.speaker === "agent" ? (input.notice ?? null) : null,
+		...(input.screenScope ? { screenScope: input.screenScope } : {}),
 	};
+}
+
+/**
+ * Records a completed game outcome on the matching screen session's latest utterance (or appends a single summary
+ * utterance when the game finished purely via screen actions with no prior chat utterances in that session).
+ */
+export function recordScreenOutcome(
+	db: Database,
+	input: {
+		conversationId: string;
+		screenScope: Omit<UtteranceScreenScope, "outcomes">;
+		outcome: string;
+		at: string;
+	},
+): void {
+	if (!inputReady(db) || !screenScopeReady(db) || !input.outcome.trim()) return;
+	const row = db
+		.query(
+			"SELECT seq, screen_scope_json FROM conversation_utterances WHERE conversation_id = ? AND retracted_at IS NULL AND screen_scope_json IS NOT NULL AND json_extract(screen_scope_json, '$.artifactRevisionId') = ? AND json_extract(screen_scope_json, '$.sessionId') = ? ORDER BY seq DESC LIMIT 1",
+		)
+		.get(
+			input.conversationId,
+			input.screenScope.artifactRevisionId,
+			input.screenScope.sessionId,
+		) as { seq: number; screen_scope_json: string } | null;
+	if (row) {
+		const parsed = parseScreenScope(row.screen_scope_json);
+		if (!parsed) return;
+		const outcomes = parsed.outcomes ?? [];
+		if (outcomes.includes(input.outcome)) return;
+		db.query(
+			"UPDATE conversation_utterances SET screen_scope_json = ? WHERE conversation_id = ? AND seq = ?",
+		).run(
+			JSON.stringify({ ...parsed, outcomes: [...outcomes, input.outcome] }),
+			input.conversationId,
+			row.seq,
+		);
+		return;
+	}
+	appendUtterance(db, {
+		conversationId: input.conversationId,
+		speaker: "agent",
+		text: `（画面「${input.screenScope.title}」で対局した。${input.outcome}）`,
+		messageId: null,
+		at: input.at,
+		screenScope: { ...input.screenScope, outcomes: [input.outcome] },
+	});
 }
 
 /**
@@ -256,7 +378,7 @@ export function reviseUtterance(
 ): void {
 	if (input.text === null)
 		db.query(
-			"UPDATE conversation_utterances SET text = '', tool_exchange_json = NULL, notice_text = NULL, text_tokens = NULL, tool_tokens = NULL, retracted_at = ? WHERE conversation_id = ? AND speaker = ? AND message_id = ? AND retracted_at IS NULL",
+			`UPDATE conversation_utterances SET text = '', tool_exchange_json = NULL, notice_text = NULL, text_tokens = NULL, tool_tokens = NULL${screenScopeReady(db) ? ", screen_scope_json = NULL" : ""}, retracted_at = ? WHERE conversation_id = ? AND speaker = ? AND message_id = ? AND retracted_at IS NULL`,
 		).run(input.at, input.conversationId, input.speaker, input.messageId);
 	else
 		db.query(
@@ -279,7 +401,7 @@ export function utterancesAfter(
 	return (
 		db
 			.query(
-				`SELECT ${UTTERANCE_COLUMNS} FROM conversation_utterances WHERE conversation_id = ? AND seq > ? AND retracted_at IS NULL ORDER BY seq`,
+				`SELECT ${utteranceColumns(db)} FROM conversation_utterances WHERE conversation_id = ? AND seq > ? AND retracted_at IS NULL ORDER BY seq`,
 			)
 			.all(conversationId, afterSeq) as UtteranceRow[]
 	).map(utteranceOf);
@@ -293,7 +415,7 @@ export function latestReplyWithTool(
 ): Utterance | null {
 	const row = db
 		.query<UtteranceRow, [string, string]>(
-			`SELECT ${UTTERANCE_COLUMNS} FROM conversation_utterances WHERE conversation_id=? AND speaker='agent'
+			`SELECT ${utteranceColumns(db)} FROM conversation_utterances WHERE conversation_id=? AND speaker='agent'
 		AND retracted_at IS NULL AND tool_exchange_json IS NOT NULL AND EXISTS
 		(SELECT 1 FROM json_each(tool_exchange_json) WHERE json_extract(value,'$.name')=? AND CASE WHEN json_valid(json_extract(value,'$.result')) THEN json_type(json_extract(value,'$.result'),'$.candidates')='array' END)
 		ORDER BY seq DESC LIMIT 1`,
@@ -312,7 +434,7 @@ export function utterancesByMessageIds(
 	return (
 		db
 			.query(
-				`SELECT ${UTTERANCE_COLUMNS} FROM conversation_utterances WHERE conversation_id = ? AND retracted_at IS NULL AND message_id IN (SELECT value FROM json_each(?)) ORDER BY seq`,
+				`SELECT ${utteranceColumns(db)} FROM conversation_utterances WHERE conversation_id = ? AND retracted_at IS NULL AND message_id IN (SELECT value FROM json_each(?)) ORDER BY seq`,
 			)
 			.all(
 				conversationId,
@@ -330,7 +452,7 @@ export function latestUtterances(
 	return (
 		db
 			.query(
-				`SELECT ${UTTERANCE_COLUMNS} FROM conversation_utterances WHERE conversation_id = ? AND retracted_at IS NULL ORDER BY seq DESC LIMIT ?`,
+				`SELECT ${utteranceColumns(db)} FROM conversation_utterances WHERE conversation_id = ? AND retracted_at IS NULL ORDER BY seq DESC LIMIT ?`,
 			)
 			.all(conversationId, limit) as UtteranceRow[]
 	)
@@ -371,7 +493,7 @@ export function retractUtterances(
 	const changed = new Set<string>();
 	for (const row of utterancesOfMessages(db, messageIds)) {
 		db.query(
-			"UPDATE conversation_utterances SET text = '', tool_exchange_json = NULL, notice_text = NULL, text_tokens = NULL, tool_tokens = NULL, retracted_at = ? WHERE conversation_id = ? AND seq = ?",
+			`UPDATE conversation_utterances SET text = '', tool_exchange_json = NULL, notice_text = NULL, text_tokens = NULL, tool_tokens = NULL${screenScopeReady(db) ? ", screen_scope_json = NULL" : ""}, retracted_at = ? WHERE conversation_id = ? AND seq = ?`,
 		).run(at, row.conversation_id, row.seq);
 		const cut = readCut(db, row.conversation_id);
 		if (cut && row.seq > cut.seq)

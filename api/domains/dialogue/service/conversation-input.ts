@@ -9,6 +9,7 @@ import {
 	prependInput,
 	type InputOrigin,
 } from "../../../infrastructure/model-input";
+import type { ScreenObservation } from "../contracts";
 import { systemCopyCheck } from "./conversation-output";
 import { sha256Hex } from "../../../infrastructure/digest";
 import type { ConversationCut, Utterance } from "../../conversation";
@@ -36,6 +37,7 @@ import {
 import { toolHistory } from "./tool-exchange";
 import { stateLinesInTransaction, stateText } from "./state-text";
 import { documentReferencesInText } from "./resource-context";
+import { collapseClosedScreenUtterances } from "./run-screen";
 
 export {
 	RECENT,
@@ -147,6 +149,11 @@ export function placeCutInTransaction(
 		freezeMemory?: boolean;
 		/** Use this turn's validated history when the exact outgoing request is being sized. */
 		shown?: readonly Utterance[];
+		/** Screen visibility resolved for this run (undefined falls back to deps.screens.current). */
+		activeScreen?: Pick<
+			ScreenObservation,
+			"artifactRevisionId" | "sessionId"
+		> | null;
 	},
 ): {
 	cut: ConversationCut;
@@ -182,16 +189,21 @@ export function placeCutInTransaction(
 			tx,
 			raw.flatMap((u) => (u.messageId ? [u.messageId] : [])),
 		);
-		shown = raw
-			.filter((u) => !(u.messageId && withheld.has(u.messageId)))
-			.filter(
-				(u) =>
-					!(
-						u.speaker === "user" &&
-						u.messageId &&
-						input.pending.has(u.messageId)
-					),
-			);
+		shown = collapseClosedScreenUtterances(
+			raw
+				.filter((u) => !(u.messageId && withheld.has(u.messageId)))
+				.filter(
+					(u) =>
+						!(
+							u.speaker === "user" &&
+							u.messageId &&
+							input.pending.has(u.messageId)
+						),
+				),
+			input.activeScreen === undefined
+				? deps.screens?.current(conversationId)
+				: (input.activeScreen ?? undefined),
+		);
 	}
 	const overLimit = shown !== undefined && overHardLimit(shown, input.limits);
 	const hasPendingProfile =
@@ -376,6 +388,11 @@ export function conversationPrefixFrom(
 		separateMemory?: boolean;
 		/** Reframe only the history this turn had already admitted. */
 		utterances?: readonly Utterance[];
+		/** Screen visibility resolved for this run (undefined falls back to deps.screens.current). */
+		activeScreen?: Pick<
+			ScreenObservation,
+			"artifactRevisionId" | "sessionId"
+		> | null;
 	},
 ): ConversationPrefix {
 	const store = deps.conversation.input;
@@ -404,6 +421,7 @@ export function conversationPrefixFrom(
 			(copies && u.speaker === "agent" && copies(u.text))
 		)
 			return [];
+		if (!u.messageId && u.screenScope?.outcomes?.length) return [u];
 		const hasToolData =
 			!!history.withCalls && u.toolCalls.length > 0 && !!deps.memory;
 		const sources = inheritedHistorySources(
@@ -420,9 +438,15 @@ export function conversationPrefixFrom(
 			? [{ ...u, toolCalls: [] }]
 			: [];
 	});
+	const collapsed = collapseClosedScreenUtterances(
+		after,
+		input.activeScreen === undefined
+			? deps.screens?.current(conversationId)
+			: (input.activeScreen ?? undefined),
+	);
 	const serves =
 		deps.agency?.servesRepliesInTransaction?.(tx, conversationId) ?? false;
-	const recent = recentUtterances(after, input.pending, history.users);
+	const recent = recentUtterances(collapsed, input.pending, history.users);
 	const profile = currentProfileItems(
 		deps,
 		tx,
