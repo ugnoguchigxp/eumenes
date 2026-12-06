@@ -55,6 +55,8 @@ export type ActionDispatcherOptions = {
 	artifactRevisionId: string;
 	/** The scope the artifact was issued under; entries of another scope are never resent. */
 	scopeRef: string;
+	/** The conversation the screen is open in; the backend addresses the screen's notices to it. */
+	conversationId?: string;
 	/** An unsettled operation ended without the user waiting for it. */
 	onSettled(event: ToolchainActionEventV1, outcome: ActionOutcome): void;
 	/** Entries that can no longer be reconciled and were dropped. */
@@ -256,6 +258,9 @@ export function createActionDispatcher(options: ActionDispatcherOptions) {
 			sourceRevision: draft.sourceRevision,
 			...(draft.targetRef ? { targetRef: draft.targetRef } : {}),
 			actionId: draft.actionId,
+			...(options.conversationId
+				? { conversationId: options.conversationId }
+				: {}),
 			scopeRef: options.scopeRef,
 			input: draft.input,
 		};

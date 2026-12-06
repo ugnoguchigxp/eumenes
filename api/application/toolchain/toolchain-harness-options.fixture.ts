@@ -39,12 +39,10 @@ export type HarnessOptions = {
 		messages: import("../../domains/inference/contracts").Messages,
 	) => unknown;
 	computePort?: ComputePort;
-	canvas?: (
-		config: import("../canvas/runtime").CanvasRuntimeOptions,
-	) => import("../canvas/runtime").CanvasRuntime;
 	videoPort?: VideoClient;
 	dots?: boolean;
-	discoveryTarget?: (query: string) => string;
+	/** The function name a search query finds; undefined leaves the query to the harness's default choice. */
+	discoveryTarget?: (query: string) => string | undefined;
 	acquisition?: AcquisitionPort;
 	taskStep?: (
 		tools: import("../../infrastructure/chat-stream").NativeTool[],

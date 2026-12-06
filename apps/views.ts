@@ -11,7 +11,7 @@ import type { OthelloBoardResource } from "./othello/web/view";
 export const appViews = {
 	"othello-board": { name: "OthelloBoard", label: "オセロの盤面" },
 	"chess-board": { name: "ChessBoard", label: "チェスの盤面" },
-	"drop-duel": { name: "DropDuel", label: "連鎖ドロップ対戦" },
+	"drop-duel": { name: "DropDuel", label: "ぷにぷにドロップ" },
 } as const;
 export type AppView = keyof typeof appViews;
 

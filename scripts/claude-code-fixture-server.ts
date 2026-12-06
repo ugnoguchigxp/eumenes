@@ -37,6 +37,26 @@ const h = await harness({
 			? "README の手順修正が終わりました。変更をコミットしますか？"
 			: "承知しました。終わったらお知らせします。",
 });
+
+h.app.post("/api/fixture/claude-steer-requests", async (c) => {
+	const prompts = ["作業 A [steer]", "通常の依頼 B", "追加する依頼 C"];
+	await h.store.write((tx) => {
+		for (const prompt of prompts)
+			h.terminals!.enqueueInTransaction(tx, {
+				attemptId: crypto.randomUUID(),
+				owner: "direct",
+				origin: "conversation",
+				conversationId: "main",
+				mode: "work",
+				target: "current",
+				projectId: "eumenes",
+				prompt,
+				task: prompt,
+			});
+	});
+	return c.body(null, 204);
+});
+
 const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.EUMENES_PORT),

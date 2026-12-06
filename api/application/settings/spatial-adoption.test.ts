@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { workersSettingsFixture } from "./workers-ai-settings.fixture";
 
-test("Display v12 upgrades v9 immutably and reimports idempotently", async () => {
+test("Display v13 upgrades published versions immutably and reimports idempotently", async () => {
 	const h = await workersSettingsFixture();
 	try {
 		const bundle = JSON.parse(
@@ -14,39 +14,47 @@ test("Display v12 upgrades v9 immutably and reimports idempotently", async () =>
 				"utf8",
 			),
 		);
-		const legacy = {
-			...bundle,
-			artifacts: bundle.artifacts.filter(
-				(a: { revision: number }) => a.revision <= 9,
-			),
-		};
-		await h.store.write((db) =>
+		const legacy = { ...bundle, artifacts: bundle.artifacts.slice(0, -1) };
+		const imported = await h.store.write((db) =>
 			h.caps.importBundleInTransaction(db, legacy, h.host()),
 		);
-		const before = h.store.read((db) =>
-			h.caps.documentInTransaction(db, "artifact:settings.display@9"),
+		expect(imported.issues).toEqual([]);
+		const previousIds = [6, 7, 8, 9, 10, 11, 12].map(
+			(revision) => `artifact:settings.display@${revision}`,
 		);
+		const previous = () =>
+			h.store.read((db) =>
+				previousIds.map((id) => h.caps.documentInTransaction(db, id)),
+			);
+		const before = previous();
+		expect(before.every(Boolean)).toBe(true);
 		for (let i = 0; i < 2; i++) {
 			const result = await h.store.write((db) =>
 				h.caps.importBundleInTransaction(db, bundle, h.host()),
 			);
 			expect(result.issues).toEqual([]);
 		}
-		expect(
-			h.store.read((db) =>
-				h.caps.documentInTransaction(db, "artifact:settings.display@9"),
-			),
-		).toEqual(before);
+		expect(previous()).toEqual(before);
 		const active = h.store
 			.read((db) => h.caps.artifactsInTransaction(db))
-			.find((a) => a.artifactId === "settings.display");
-		expect(active?.artifactRevisionId).toBe("artifact:settings.display@12");
+			.filter((a) => a.artifactId === "settings.display");
+		expect(active.map((a) => a.artifactRevisionId)).toEqual([
+			"artifact:settings.display@13",
+		]);
 		const latest = bundle.artifacts.at(-1);
+		const background = latest.fields.find(
+			(f: { fieldId: string }) => f.fieldId === "appearance.background",
+		);
+		expect(background.defaultValue).toBe("live2d-hiyori");
+		expect(background.options.map((o: { value: string }) => o.value)).toEqual([
+			"live2d-hiyori",
+			"spatial",
+		]);
+		const layout = latest.variants[0].definition;
+		expect(layout.direction).toBe("form-preview");
 		expect(
-			latest.fields
-				.find((f: { fieldId: string }) => f.fieldId === "appearance.background")
-				.options.map((o: { value: string }) => o.value),
-		).toEqual(["light-fairy", "spatial", "live2d-hiyori"]);
+			layout.children.map((child: { view: string }) => child.view),
+		).toEqual(["settings-section", "subtitle-preview"]);
 		expect(
 			latest.fields.find(
 				(f: { fieldId: string }) =>
@@ -138,12 +146,16 @@ test("Display saves different Live2D colours through the published settings acti
 			return (await get()).general;
 		}
 		const fieldId = "appearance.avatar-background-color";
+		const backgroundFieldId = "appearance.background";
+		expect((await get()).general.background).toBe("live2d-hiyori");
 		expect(
-			await save([
-				{ fieldId: "appearance.background", value: "live2d-hiyori" },
-				{ fieldId, value: "#e46a90" },
-			]),
-		).toMatchObject({
+			(await save([{ fieldId: backgroundFieldId, value: "spatial" }]))
+				.background,
+		).toBe("spatial");
+		expect(
+			(await save([{ fieldId: backgroundFieldId, unset: true }])).background,
+		).toBe("live2d-hiyori");
+		expect(await save([{ fieldId, value: "#e46a90" }])).toMatchObject({
 			background: "live2d-hiyori",
 			avatarBackgroundColor: "#e46a90",
 		});

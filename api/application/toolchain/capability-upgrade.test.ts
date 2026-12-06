@@ -221,7 +221,7 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 			}));
 		expect(published()).toEqual({
 			toolchains: [
-				"toolchain:claude-code.request@9",
+				"toolchain:claude-code.request@10",
 				"toolchain:kanban.manage@6",
 			],
 			board: ["artifact:kanban.board@5"],
@@ -298,8 +298,8 @@ test.each(["original", "revised"] as const)(
 			]);
 			await caps.seed();
 			expect(active()).toEqual([
-				["toolchain:claude-code.repair@6", "binding:claude-code.repair@3"],
-				["toolchain:claude-code.request@9", "binding:claude-code.request@4"],
+				["toolchain:claude-code.repair@7", "binding:claude-code.repair@4"],
+				["toolchain:claude-code.request@10", "binding:claude-code.request@5"],
 			]);
 			expect(oldSkill()).toEqual(before);
 			const after = active();
@@ -313,7 +313,7 @@ test.each(["original", "revised"] as const)(
 	},
 );
 
-test.each([6, 7, 8, 4])(
+test.each([6, 7, 8, 9, 4])(
 	"the direct terminal handoff upgrades the intended published revision from @%i",
 	async (revision) => {
 		const dir = mkdtempSync(join(tmpdir(), "eumenes-direct-terminal-upgrade-"));
@@ -326,12 +326,20 @@ test.each([6, 7, 8, 4])(
 			const previous = bundle("terminals-screen");
 			previous.definitions = previous.definitions.filter(
 				(d) =>
+					d.artifactRevisionId !== "artifact:terminals.workspace@3" &&
 					!(
 						d.kind === "toolchain" &&
 						d.id === "claude-code.request" &&
-						d.revision === 9
+						d.revision === 9 &&
+						revision !== 9
 					),
 			);
+			previous.bindings = previous.bindings.filter(
+				(b) =>
+					!("artifactRevisionId" in b) ||
+					b.artifactRevisionId !== "artifact:terminals.workspace@3",
+			);
+			previous.artifacts = previous.artifacts.filter((a) => a.revision < 3);
 			await store.write((db) => {
 				for (const definition of [bundle("claude-code-task"), previous])
 					expect(
@@ -354,8 +362,12 @@ test.each([6, 7, 8, 4])(
 					.toolchainsInTransaction(db)
 					.find((chain) => chain.id === "claude-code.request");
 				expect(active?.revisionId).toBe(
-					`toolchain:claude-code.request@${revision === 4 ? 4 : 9}`,
+					`toolchain:claude-code.request@${revision === 4 ? 4 : 10}`,
 				);
+				if (revision !== 4)
+					expect(active?.artifactRevisionId).toBe(
+						"artifact:terminals.workspace@3",
+					);
 				expect(caps.getDefinitionInTransaction(db, old!.revisionId)?.hash).toBe(
 					old!.hash,
 				);

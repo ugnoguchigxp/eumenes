@@ -3,6 +3,7 @@ import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { byId } from "../repository";
 import {
+	cancelWorkIntake,
 	finishWorkIntake,
 	workIntake,
 	type AssignmentPlan,
@@ -82,7 +83,7 @@ async function finish(
 const titles = (candidate: ChoiceCandidate) =>
 	lineText(candidate.title).slice(0, 80);
 
-type FeatureCandidate = ChoiceCandidate & { useWhen?: string[]; role?: string };
+type FeatureCandidate = ChoiceCandidate & { role?: string };
 type AssignedIntake = WorkIntake<AssignmentPlan> & { plan: AssignmentPlan };
 
 function exactFeature(query: string, candidates: readonly FeatureCandidate[]) {
@@ -134,12 +135,13 @@ async function selectFeature(
 					lookupOnly: !!plan.lookupOnly,
 					evidence,
 					candidates: available.map(
-						({ id, title, summary, execution, useWhen }) => ({
+						({ id, title, summary, execution, useWhen, avoidWhen }) => ({
 							id,
 							title,
 							summary,
 							execution,
 							useWhen,
+							...(avoidWhen?.length ? { avoidWhen } : {}),
 						}),
 					),
 				}),
@@ -162,9 +164,162 @@ async function selectFeature(
 		: undefined;
 }
 
-/** Deliver the saved decision. Neither selection nor delivery depends on the prose reply. */
-async function deliver(turn: Turn, intake: AssignedIntake) {
+async function releaseToTalk(turn: Turn): Promise<"talk"> {
+	const { deps, input, signal } = turn;
+	await deps.store.write((db) => {
+		signal.throwIfAborted();
+		if (
+			byId(db, input.runId)?.status !== "running" ||
+			generationStale(deps, db, input)
+		)
+			throw new Error("run_changed");
+		cancelWorkIntake(db, input.runId);
+	});
+	return "talk";
+}
+
+type CandidateDelivery =
+	| { status: "done" }
+	| { status: "retry" }
+	| { status: "unfilled"; candidate: FeatureCandidate };
+
+async function deliverCandidate(
+	turn: Turn,
+	intake: AssignedIntake,
+	candidate: FeatureCandidate,
+	feature: boolean,
+): Promise<CandidateDelivery> {
 	const { deps, input } = turn;
+	const { plan } = intake;
+	const argumentCard = candidate.commandInputs
+		? { ...candidate, inputs: candidate.commandInputs }
+		: candidate;
+	const referencedHistory = feature
+		? deps.store.read((db) =>
+				featureEvidenceInTransaction(
+					deps,
+					db,
+					input.conversationId,
+					intake.sources.filter(({ id }) => id !== input.inputMessageId),
+				),
+			)
+		: undefined;
+	const filled = await fieldsOf(
+		turn,
+		plan.request,
+		argumentCard,
+		plan.request,
+		!!plan.diagnosticRef,
+		{
+			originalRequest: turn.utterance,
+			referencedHistory,
+		},
+	);
+	if ("step" in filled) {
+		if (!filled.question) return { status: "unfilled", candidate };
+		await finish(turn, { state: "waiting", say: filled.question });
+		return { status: "done" };
+	}
+	if (candidate.execution === "instant") {
+		const result = await turn.act(TOOL_NAMES.delegate, {
+			toolchain: candidate.id,
+			inputs: filled.fields.inputs ?? {},
+		});
+		const answer =
+			"outcome" in result
+				? (result.outcome.result as { answered?: boolean; answer?: string })
+				: undefined;
+		await finish(
+			turn,
+			answer?.answered && answer.answer
+				? { state: "accepted", say: answer.answer }
+				: {
+						state: "failed",
+						say: `「${titles(candidate)}」の実行結果を取得できませんでした。`,
+					},
+		);
+		return { status: "done" };
+	}
+	const result = await handWith(
+		turn,
+		candidate,
+		{
+			...filled.fields,
+			...(plan.refs ? { refs: plan.refs } : {}),
+			...(plan.diagnosticRef ? { diagnosticRef: plan.diagnosticRef } : {}),
+		},
+		plan.request,
+	);
+	if (typeof result === "object" && "assigned" in result) {
+		const receipt = deps.store.read((db) => workIntake(db, input.runId));
+		if (receipt?.state !== "accepted" || !receipt.say)
+			throw new Error("work_intake_receipt_missing");
+		turn.answer(receipt.say);
+		return { status: "done" };
+	}
+	const code = typeof result === "object" ? result.code : undefined;
+	if (code === "toolchain_revision_changed" || code === "toolchain_unavailable")
+		return { status: "retry" };
+	log.warn("dialogue.work_intake_refused", {
+		reason: code ?? "not_delegated",
+	});
+	await finish(turn, {
+		state: "failed",
+		say:
+			code === "work_intake_source_changed"
+				? "元の依頼か条件が更新されたため、着手していません。"
+				: `${titles(candidate)}がこの依頼を受け付けられませんでした。`,
+	});
+	return { status: "done" };
+}
+
+/** Re-evaluate an unassigned development request as a general feature before failing back to talk. */
+async function fallbackToFeature(
+	turn: Turn,
+	intake: AssignedIntake,
+): Promise<"done" | "talk"> {
+	const { plan } = intake;
+	const fallbackIntake: AssignedIntake = {
+		...intake,
+		plan: { ...plan, kind: "feature", query: plan.request },
+	};
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const searched = await turn.act(
+			TOOL_NAMES.search,
+			{ query: plan.request.slice(0, 2000) },
+			undefined,
+			null,
+		);
+		const candidates =
+			"outcome" in searched
+				? (searched.outcome.result as { candidates?: FeatureCandidate[] })
+						.candidates
+				: null;
+		const matched = await selectFeature(
+			turn,
+			fallbackIntake,
+			candidates ?? [],
+			undefined,
+		);
+		if (!matched) return releaseToTalk(turn);
+		const delivered = await deliverCandidate(
+			turn,
+			fallbackIntake,
+			matched,
+			true,
+		);
+		if (delivered.status === "done") return "done";
+		if (delivered.status === "unfilled") return releaseToTalk(turn);
+	}
+	return releaseToTalk(turn);
+}
+
+/** Deliver the saved decision. Neither selection nor delivery depends on the prose reply. */
+async function deliver(
+	turn: Turn,
+	intake: AssignedIntake,
+): Promise<"done" | "talk"> {
+	const { deps } = turn;
 	const { plan } = intake;
 	const feature = plan.kind === "feature";
 	const named = namedToolchain(turn, feature ? plan.query : plan.assignee);
@@ -177,20 +332,22 @@ async function deliver(turn: Turn, intake: AssignedIntake) {
 						(db) =>
 							deps.larm.snapshotInTransaction?.(db).development?.defaultAgent,
 					);
-	if (!feature && !assignee)
-		return finish(turn, {
+	if (!feature && !assignee) {
+		await finish(turn, {
 			state: "failed",
 			say: plan.assignee
 				? `指定の担当「${lineText(plan.assignee).slice(0, 80)}」を登録済みの担当から特定できませんでした。`
 				: "既定の開発担当を特定できませんでした。",
 		});
+		return "done";
+	}
 
 	for (let attempt = 0; attempt < 2; attempt++) {
 		const searched = await turn.act(
 			TOOL_NAMES.search,
 			{ query: (plan.query ?? plan.assignee ?? plan.request).slice(0, 2000) },
 			undefined,
-			assignee ?? undefined,
+			feature ? (assignee ?? null) : assignee,
 		);
 		const candidates =
 			"outcome" in searched
@@ -200,12 +357,17 @@ async function deliver(turn: Turn, intake: AssignedIntake) {
 		if (feature && plan.lookupOnly && candidates?.length) {
 			const exact = exactFeature(named ?? plan.query ?? "", candidates);
 			if (named && !exact) break;
-			return finish(turn, {
+			const listed = exact
+				? [exact]
+				: candidates.filter(({ role }) => role !== DEVELOPMENT_ROLE);
+			if (!listed.length) break;
+			await finish(turn, {
 				state: "accepted",
 				say: exact
 					? `「${titles(exact)}」が登録されています。`
-					: `登録済みの検索候補は${candidates.map((item) => `「${titles(item)}」`).join("、")}です。`,
+					: `登録済みの検索候補は${listed.map((item) => `「${titles(item)}」`).join("、")}です。`,
 			});
+			return "done";
 		}
 		const candidate = feature
 			? await selectFeature(turn, intake, candidates ?? [], named)
@@ -216,94 +378,22 @@ async function deliver(turn: Turn, intake: AssignedIntake) {
 				["instant", "read", "session"].includes(candidate.execution ?? ""))
 		)
 			break;
-		const argumentCard = candidate.commandInputs
-			? { ...candidate, inputs: candidate.commandInputs }
-			: candidate;
-		const referencedHistory = feature
-			? deps.store.read((db) =>
-					featureEvidenceInTransaction(
-						deps,
-						db,
-						input.conversationId,
-						intake.sources.filter(({ id }) => id !== input.inputMessageId),
-					),
-				)
-			: undefined;
-		const filled = await fieldsOf(
-			turn,
-			plan.request,
-			argumentCard,
-			plan.request,
-			!!plan.diagnosticRef,
-			{
-				originalRequest: turn.utterance,
-				referencedHistory,
-			},
-		);
-		if ("step" in filled)
-			return finish(
-				turn,
-				filled.question
-					? { state: "waiting", say: filled.question }
-					: {
-							state: "failed",
-							say: `${titles(candidate)}に渡すための情報を読み取れませんでした。`,
-						},
-			);
-		if (candidate.execution === "instant") {
-			const result = await turn.act(TOOL_NAMES.delegate, {
-				toolchain: candidate.id,
-				inputs: filled.fields.inputs ?? {},
-			});
-			const answer =
-				"outcome" in result
-					? (result.outcome.result as { answered?: boolean; answer?: string })
-					: undefined;
-			return answer?.answered && answer.answer
-				? finish(turn, { state: "accepted", say: answer.answer })
-				: finish(turn, {
-						state: "failed",
-						say: `「${titles(candidate)}」の実行結果を取得できませんでした。`,
-					});
-		}
-		const result = await handWith(
-			turn,
-			candidate,
-			{
-				...filled.fields,
-				...(plan.refs ? { refs: plan.refs } : {}),
-				...(plan.diagnosticRef ? { diagnosticRef: plan.diagnosticRef } : {}),
-			},
-			plan.request,
-		);
-		if (typeof result === "object" && "assigned" in result) {
-			const receipt = deps.store.read((db) => workIntake(db, input.runId));
-			if (receipt?.state !== "accepted" || !receipt.say)
-				throw new Error("work_intake_receipt_missing");
-			turn.answer(receipt.say);
-			return;
-		}
-		const code = typeof result === "object" ? result.code : undefined;
-		if (
-			code === "toolchain_revision_changed" ||
-			code === "toolchain_unavailable"
-		)
-			continue;
-		log.warn("dialogue.work_intake_refused", {
-			reason: code ?? "not_delegated",
-		});
-		return finish(turn, {
+		const delivered = await deliverCandidate(turn, intake, candidate, feature);
+		if (delivered.status === "done") return "done";
+		if (delivered.status === "retry") continue;
+		if (!feature && plan.kind === "development" && !plan.assignee)
+			return fallbackToFeature(turn, intake);
+		await finish(turn, {
 			state: "failed",
-			say:
-				code === "work_intake_source_changed"
-					? "元の依頼か条件が更新されたため、着手していません。"
-					: `${titles(candidate)}がこの依頼を受け付けられませんでした。`,
+			say: `${titles(delivered.candidate)}に渡すための情報を読み取れませんでした。`,
 		});
+		return "done";
 	}
-	return finish(turn, {
+	await finish(turn, {
 		state: "failed",
 		say: feature ? NO_FEATURE : UNAVAILABLE,
 	});
+	return "done";
 }
 
 /** Returns null for a normal reply, or the presentation of the work-intake result. */
@@ -320,9 +410,9 @@ export async function routeWorkIntake(turn: Turn): Promise<{
 		!turn.canChoose
 	)
 		return null;
-	const intake =
-		deps.store.read((db) => workIntake(db, input.runId)) ??
-		(await prepareWorkIntake(turn));
+	const existing = deps.store.read((db) => workIntake(db, input.runId));
+	if (existing?.state === "cancelled") return null;
+	const intake = existing ?? (await prepareWorkIntake(turn));
 	if (intake === "reply") return null;
 	if (intake === "invalid") {
 		log.warn("dialogue.work_intake_unclear");
@@ -346,6 +436,7 @@ export async function routeWorkIntake(turn: Turn): Promise<{
 			},
 		};
 	}
+	const exchangeBefore = turn.exchange.length;
 	if (intake.state === "ready" && intake.plan) {
 		const { plan, screenOnly } = intake;
 		const current = (db: Database) =>
@@ -371,7 +462,11 @@ export async function routeWorkIntake(turn: Turn): Promise<{
 					(await turn.talk(plan.operation, screenOnly)) === true,
 			};
 		}
-		await deliver(turn, { ...intake, plan });
+		if ((await deliver(turn, { ...intake, plan })) === "talk") {
+			turn.exchange.length = exchangeBefore;
+			turn.resetOffers();
+			return null;
+		}
 	} else turn.answer(intake.say ?? "");
 	// When a prerequisite is missing, the user needs the actual question to continue.
 	const held = deps.store.read((db) => workIntake(db, input.runId));

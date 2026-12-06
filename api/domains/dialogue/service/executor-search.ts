@@ -4,9 +4,13 @@ import { measureStage } from "../../../infrastructure/performance";
 import type { ToolchainCard } from "../../capabilities";
 import { isSystemPrompt } from "../contracts";
 import type { ToolchainRoutingPort } from "../contracts/toolchains";
-import { availableToolchainsInTransaction } from "./delegate-conversation";
+import {
+	availableToolchainsInTransaction,
+	screenAllowsToolchain,
+} from "./delegate-conversation";
 import { availableReadTools } from "./executor-read";
 import { TOOL_NAMES, toolRejection, type ParsedCall } from "./generation-tools";
+import { preparedScreenIsCurrent } from "./run-screen";
 import { sessionTargetsInTransaction } from "./specialist-context";
 
 import {
@@ -60,7 +64,7 @@ export async function find(
 	call: ParsedCall,
 	query: string,
 	signal: AbortSignal,
-	standingAssignee?: string,
+	standingAssignee?: string | null,
 ): Promise<ToolOutcome> {
 	const { deps, offered, current, acted } = x;
 	const { store, toolchains } = deps;
@@ -83,14 +87,19 @@ export async function find(
 		// The development assignee the settings name stands in every search (the user's decision, 2026-12-05).
 		const development =
 			deps.larm.snapshotInTransaction?.(tx).development?.defaultAgent ?? null;
-		const standing = standingAssignee ?? development;
+		const standing =
+			standingAssignee === undefined ? development : standingAssignee;
 		const route = toolchains.routeInTransaction(tx, {
 			runId: run.id,
 			text: query,
 			...(vector ? { query: vector } : {}),
 			// The read tools are found by the same search (spec conversation-read-tools-design 2026-10-31 §2.6).
 			available: new Set([
-				...availableToolchainsInTransaction(deps, tx, run),
+				...availableToolchainsInTransaction(
+					deps,
+					tx,
+					preparedScreenIsCurrent(deps, x.input) ? run : undefined,
+				),
 				...availableReadTools(deps, tx),
 			]),
 			strict: true,
@@ -177,21 +186,36 @@ export async function instant(
 	const authorize = (db: Database) => {
 		signal.throwIfAborted();
 		const run = current(db);
-		toolchains!.resolveInTransaction(db, card.revisionId);
-		return run;
+		const { runtime } = toolchains!.resolveInTransaction(db, card.revisionId);
+		const screenRun = preparedScreenIsCurrent(deps, x.input) ? run : undefined;
+		return {
+			run,
+			allowed: screenAllowsToolchain(deps, db, screenRun, runtime),
+		};
 	};
-	let conversationId = "";
 	const prepared = store.read((db) => {
-		conversationId = authorize(db).conversationId;
-		return toolchains!.instantInTransaction?.(db, card.revisionId);
+		const { run, allowed } = authorize(db);
+		return {
+			conversationId: run.conversationId,
+			allowed,
+			instant: allowed
+				? toolchains!.instantInTransaction?.(db, card.revisionId)
+				: undefined,
+		};
 	});
-	if (!prepared)
-		return { result: { answered: false, code: "toolchain_unavailable" } };
+	if (!prepared.instant)
+		return {
+			result: {
+				answered: false,
+				code: prepared.allowed ? "toolchain_unavailable" : "screen_closed",
+			},
+		};
 	const started = Date.now();
-	const answered = await prepared.run(parsed.value, signal, {
-		conversationId,
-		assertCurrent: () => {
-			store.read(authorize);
+	const answered = await prepared.instant.run(parsed.value, signal, {
+		conversationId: prepared.conversationId,
+		assertCurrent: (db) => {
+			const { allowed } = db ? authorize(db) : store.read(authorize);
+			if (!allowed) throw new Error("screen_closed");
 		},
 	});
 	signal.throwIfAborted();
@@ -225,8 +249,8 @@ export async function instant(
 					answered: false,
 					// Why it has no answer, for the reply that takes the request over.
 					...(answered.ok ? {} : { code: answered.code }),
-					...(prepared.fallback
-						? { fallback: prepared.fallback.toolchainId }
+					...(prepared.instant.fallback
+						? { fallback: prepared.instant.fallback.toolchainId }
 						: {}),
 				},
 			};

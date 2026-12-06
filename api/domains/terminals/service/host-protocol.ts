@@ -1,5 +1,6 @@
 import type { TerminalSize } from "../../../infrastructure/pty";
 import type { HookPayload } from "./hooks";
+import type { SteerHookMessage, SteerHookReply } from "./steer-hook";
 import type { Inflight, Session } from "./types";
 
 export const TERMINAL_HOST_SOCKET = "EUMENES_DEV_TERMINALS_SOCKET";
@@ -25,6 +26,7 @@ export type SessionSnapshot = Pick<
 	| "hookSessionId"
 	| "resumed"
 	| "sessionStarted"
+	| "steerSupported"
 	| "promptChecked"
 	| "lastHookAtMs"
 	| "lastInputAtMs"
@@ -36,7 +38,9 @@ export type SessionSnapshot = Pick<
 >;
 
 export type TerminalHostEvent = { seq: number; id: string; run: number } & (
-	{ kind: "hook"; payload: HookPayload } | { kind: "exit"; code: number | null }
+	| { kind: "hook"; payload: HookPayload }
+	| { kind: "steer"; message: SteerHookMessage }
+	| { kind: "exit"; code: number | null }
 );
 
 export type TerminalHostInput =
@@ -82,7 +86,10 @@ export function terminalHostClient(socket: string) {
 			}>("/state"),
 		preserving: () => request<boolean>("/preserving"),
 		start: (session: SessionSnapshot, prompt?: string) =>
-			request<void>("/start", { session, prompt }),
+			request<{ steerSupported: boolean } | undefined>("/start", {
+				session,
+				prompt,
+			}),
 		input: (id: string, run: number, input: TerminalHostInput) =>
 			request<void>("/input", { id, run, input }),
 		events: (wait?: AbortSignal) =>
@@ -91,8 +98,8 @@ export function terminalHostClient(socket: string) {
 				undefined,
 				wait && AbortSignal.any([wait, AbortSignal.timeout(3000)]),
 			),
-		ack: (seq: number, session?: SessionSnapshot) =>
-			request<void>("/ack", { seq, session }),
+		ack: (seq: number, session?: SessionSnapshot, steer?: SteerHookReply) =>
+			request<void>("/ack", { seq, session, steer }),
 		checkpoint: (sessions: SessionSnapshot[], sent: number) =>
 			request<void>("/checkpoint", { sessions, sent }),
 		async output(id: string, run: number, signal: AbortSignal) {

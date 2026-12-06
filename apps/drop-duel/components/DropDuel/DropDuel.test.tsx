@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { choosePlacement, LEVELS, readyChain } from "./decision";
 import { DropDuel } from "./DropDuel";
+import { TitleAnimation } from "./TitleAnimation";
+import { SETTLED_TITLE_TIME } from "./titleTimeline";
 import {
 	clearScore,
 	cloneGrid,
@@ -76,10 +78,14 @@ it("the decision model takes a placement that fires a chain long enough for its 
 
 it("a match runs both sides on one clock and reports long chains", () => {
 	const moments: DuelMoment[] = [];
+	const clears: number[] = [];
 	const match = createMatch({
 		seed: 3,
 		level: LEVELS.hard,
 		onMoment: (m) => moments.push(m),
+		onClear: (side, chain) => {
+			if (side === "agent") clears.push(chain);
+		},
 		random: fixed,
 	});
 	// The user does nothing; the decision model keeps playing until the user's side tops out.
@@ -91,23 +97,38 @@ it("a match runs both sides on one clock and reports long chains", () => {
 	expect(moments).toContainEqual(
 		expect.objectContaining({ kind: "chain", by: "agent", chain: 5 }),
 	);
+	// Each clear is reported with its step, so the 5-chain sounded steps 1 to 5 in order.
+	expect(clears.join()).toContain("1,2,3,4,5");
 });
 
-it("the user's presses move the falling pair", () => {
-	const match = createMatch({ seed: 1, level: LEVELS.easy, random: fixed });
+it("the user's presses move the falling pair, and its landing is reported once", () => {
+	const landed: string[] = [];
+	const match = createMatch({
+		seed: 1,
+		level: LEVELS.easy,
+		random: fixed,
+		onLand: (side) => landed.push(side),
+	});
 	match.press("left");
 	match.release("left");
 	match.step(16);
 	expect(match.players[0].piece?.x).toBe(1);
+	expect(landed).toEqual([]);
 	match.press("drop");
 	match.step(16);
 	expect(match.players[0].piece).toBeNull();
+	expect(landed).toEqual(["user"]);
+	// Settling and the next pair's fall report nothing more until it locks.
+	for (let i = 0; i < 10; i++) match.step(16);
+	expect(landed).toEqual(["user"]);
 });
 
-it("starts from the menu, reports the start, and pauses when focus leaves", () => {
+it("opens on the title screen, moves to the menu, starts, and pauses when focus leaves", () => {
 	const onPhase = vi.fn();
 	render(<DropDuel agentName="ルリ" onPhase={onPhase} />);
-	expect(screen.getByText("ルリと連鎖ドロップで対戦")).toBeTruthy();
+	expect(screen.getByText("ぷにぷにドロップ")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "はじめる" }));
+	expect(screen.getByText("ルリとぷにぷにドロップで対戦")).toBeTruthy();
 	expect(screen.getByText("決定モデルが操作")).toBeTruthy();
 	fireEvent.click(screen.getByLabelText("つよい"));
 	fireEvent.click(screen.getByRole("button", { name: "対戦を始める" }));
@@ -119,4 +140,27 @@ it("starts from the menu, reports the start, and pauses when focus leaves", () =
 	});
 	fireEvent.blur(screen.getByRole("application"));
 	expect(screen.getByText("一時停止中")).toBeTruthy();
+});
+
+it("navigates between the title screen and menu via Enter and button", () => {
+	render(<DropDuel agentName="ルリ" />);
+	fireEvent.keyDown(screen.getByRole("application"), { code: "Enter" });
+	expect(screen.getByText("ルリとぷにぷにドロップで対戦")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "タイトルを見る" }));
+	expect(screen.getByRole("button", { name: "はじめる" })).toBeTruthy();
+});
+
+it("renders the title animation deterministically at the chain and title scenes", () => {
+	const chain = render(<TitleAnimation time={6.9} />);
+	expect(screen.getByText("1れんさ!")).toBeTruthy();
+	chain.unmount();
+
+	render(<TitleAnimation time={SETTLED_TITLE_TIME} />);
+	expect(screen.getByText("PUNI PUNI DROP")).toBeTruthy();
+	expect(screen.getByText("PRESS START")).toBeTruthy();
+	expect(screen.getAllByText("ぷ")).toHaveLength(2);
+	expect(screen.getAllByText("に")).toHaveLength(2);
+	for (const ch of ["ド", "ロ", "ッ", "プ"]) {
+		expect(screen.getByText(ch)).toBeTruthy();
+	}
 });

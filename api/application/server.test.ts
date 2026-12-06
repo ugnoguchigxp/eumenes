@@ -44,7 +44,7 @@ test("a separate process that imports server.ts neither starts nor touches the d
 					setup(build) {
 						build.onLoad(
 							{
-								filter: /(?:eumenes-canvas\\/src\\/|canvas\\/runtime-server\\.ts$|larm\\/service\\/compute-transport\\.ts$|weather\\/weather-(?:areas|forecast)\\.ts$|stock\\/stock-(?:edinet|quote)\\.ts$)/,
+								filter: /(?:larm\\/service\\/compute-transport\\.ts$|weather\\/weather-(?:areas|forecast)\\.ts$|stock\\/stock-(?:edinet|quote)\\.ts$)/,
 							},
 							() => { throw new Error("eager_toolchain_import"); },
 						);
@@ -165,7 +165,6 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		"capabilities",
 		"browser",
 		"browser_sweep",
-		"canvas",
 		"queue",
 		"compute",
 		"web_research",

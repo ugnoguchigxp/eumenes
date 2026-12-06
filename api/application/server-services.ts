@@ -289,7 +289,6 @@ export async function buildServices(
 		video,
 		compute,
 		browser,
-		canvas,
 	} = workspace;
 	// The toolchain's `resources` tool and `resource.read` reach the registry and ledger once they exist.
 	const lateResources = createLateResources(store);
@@ -476,7 +475,6 @@ export async function buildServices(
 		connectionModels: core.connectionModels,
 		serviceTests,
 		docling,
-		canvas,
 		excalidraw: media.excalidraw,
 		drawingOperations: media.drawingOperations,
 		image: media.image,

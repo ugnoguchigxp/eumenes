@@ -21,6 +21,10 @@ const MESSAGES: Record<string, string> = {
 	terminal_workspace_releasing:
 		"このセッションは終了処理中です。完了してからやり直してください。",
 	terminal_workspace_unregistered: "作業フォルダーの設定が見つかりません。",
+	terminal_steer_target_changed:
+		"進行中の作業が変わりました。現在の作業を確認してください。",
+	terminal_request_conflict:
+		"この依頼の状態が変わりました。依頼一覧を確認してください。",
 };
 const rejected = (error: unknown): Receipt => ({
 	status: "rejected",
@@ -36,8 +40,17 @@ const accepted: Receipt = { status: "accepted", message: "" };
  */
 export const terminalsWebAdapter: WebArtifactAdapter = {
 	adapterRef: TERMINALS_ADAPTER_REF,
-	useArtifact({ client, artifact, artifactRevisionId, notify }) {
+	useArtifact({
+		client,
+		artifact,
+		artifactRevisionId,
+		conversationId = "main",
+		notify,
+	}) {
 		const source = artifact.sourceBindings[0]?.source ?? "terminals";
+		const hasQueue = artifact.actionBindings.some(
+			(binding) => binding.eventAction === "terminal-steer",
+		);
 		const sizes = useRef(new Map<string, { cols: number; rows: number }>());
 		const lastSize = useRef<{ cols: number; rows: number } | null>(null);
 		const list = useQuery({
@@ -52,6 +65,19 @@ export const terminalsWebAdapter: WebArtifactAdapter = {
 				);
 				return terminalSessionsViewSchema.parse(read.data);
 			},
+			retry: false,
+		});
+		const queue = useQuery({
+			queryKey: [
+				queryRoots.terminals,
+				client.identity,
+				artifactRevisionId,
+				"queue",
+				conversationId,
+			],
+			queryFn: ({ signal }) =>
+				client.terminalRequestQueue(conversationId, signal),
+			enabled: hasQueue,
 			retry: false,
 		});
 		const { refetch } = list;
@@ -76,6 +102,10 @@ export const terminalsWebAdapter: WebArtifactAdapter = {
 			kind: "terminal-workspace",
 			revision: data.revision,
 			available: data.available,
+			...(queue.data ? { requestQueue: queue.data } : {}),
+			...(hasQueue && queue.isError && !queue.data
+				? { requestQueueUnavailable: true }
+				: {}),
 			sessions: data.sessions.map((s) => ({
 				id: s.id,
 				title: s.title,
@@ -116,12 +146,22 @@ export const terminalsWebAdapter: WebArtifactAdapter = {
 							id,
 							sizes.current.get(id) ?? INITIAL_SIZE,
 						);
-					else return { status: "rejected", message: "この操作はできません。" };
+					else if (event.action === "terminal-steer") {
+						const targetId = event.values.targetId;
+						if (typeof targetId !== "string")
+							return {
+								status: "rejected",
+								message: "追加先の作業を確認してください。",
+							};
+						await client.reserveTerminalSteer(conversationId, id, targetId);
+					} else
+						return { status: "rejected", message: "この操作はできません。" };
 					return accepted;
 				} catch (error) {
 					return rejected(error);
 				} finally {
-					await refetch();
+					if (event.action === "terminal-steer") await queue.refetch();
+					else await refetch();
 				}
 			},
 			settled: () => {},

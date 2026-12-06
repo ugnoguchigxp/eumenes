@@ -16,7 +16,7 @@ import type {
 	BoundCommandPort,
 	BoundCommandSet,
 } from "../../domains/dialogue/contracts/toolchains";
-import type { AdapterRegistry } from "../../domains/tool-runtime";
+import type { AdapterRegistry, ScreenReport } from "../../domains/tool-runtime";
 import type { SchemaProvider } from "./toolchain-adapters";
 import { createInstantRouting } from "./toolchain-instant";
 
@@ -186,6 +186,12 @@ export function createToolchainRouting(
 				...(bound.artifact
 					? { artifactRevisionId: bound.artifact.revisionId }
 					: {}),
+				...(binding.execution === "instant" &&
+				adapter?.conversationScreen?.instantOperations.has(
+					binding.tools[0]!.operationId,
+				)
+					? { requiresScreen: true as const }
+					: {}),
 				available,
 			},
 		};
@@ -300,11 +306,19 @@ export function createToolchainRouting(
 				...(input.strict ? { slots: true as const } : {}),
 			});
 			const offered = cards.flatMap((card) => enrich(db, card));
-			const unavailable = capabilities.unavailableNamedInTransaction(db, {
-				available: (id) => input.available.has(id),
-				...(input.mentions ? { mentions: input.mentions } : {}),
-				...(input.standing ? { standing: input.standing } : {}),
-			});
+			const unavailable = capabilities
+				.unavailableNamedInTransaction(db, {
+					available: (id) => input.available.has(id),
+					...(input.mentions ? { mentions: input.mentions } : {}),
+					...(input.standing ? { standing: input.standing } : {}),
+				})
+				.filter(
+					({ id }) =>
+						!catalog(db).some(
+							(entry) =>
+								entry.id === id && entry.runtime.binding?.requiresScreen,
+						),
+				);
 			const fts = cards.some((c) => c.score.ftsRank !== null);
 			const vector = cards.some((c) => c.score.similarity !== null);
 			return {
@@ -322,36 +336,8 @@ export function createToolchainRouting(
 			};
 		},
 		catalogInTransaction: (db) => [...catalog(db)],
-		screenInTransaction(db, revisionId, screen) {
-			const entry = capabilities
-				.artifactsInTransaction(db)
-				.find((item) => item.artifactRevisionId === revisionId);
-			if (!entry) return null;
-			const stored = capabilities.documentInTransaction(
-				db,
-				revisionId,
-			)?.document;
-			const parsed = artifactDefinitionV1.safeParse(stored);
-			if (!parsed.success) return null;
-			return {
-				title: entry.title,
-				variants: parsed.data.variants.map((variant) => variant.id),
-				defaultVariant: parsed.data.defaultVariant,
-				adapterRefs: entry.adapterRefs,
-				facts: screen
-					? entry.adapterRefs.flatMap((ref) => {
-							const adapter = registry.get(ref);
-							const usable =
-								adapter?.artifactAvailableInTransaction?.(db) ??
-								adapter?.availableInTransaction(db);
-							const lines = usable
-								? adapter?.screenFactsInTransaction?.(db, screen)
-								: undefined;
-							return lines?.length ? [lines] : [];
-						})
-					: [],
-			};
-		},
+		screenInTransaction: (db, revisionId, screen) =>
+			registeredScreen(capabilities, registry, db, revisionId, screen),
 		resolveInTransaction(db, revisionId) {
 			const resolved = capabilities.resolveToolchainInTransaction(
 				db,
@@ -422,6 +408,51 @@ export function createToolchainRouting(
 		settleSelectionInTransaction: history.settleSelectionInTransaction,
 		offeredInRunInTransaction: history.offeredInRunInTransaction,
 		usageOfRunInTransaction: history.usageOfRunInTransaction,
+	};
+}
+
+/** Resolves the active artifact's screen metadata and the facts its adapters can supply. */
+function registeredScreen(
+	capabilities: Capabilities,
+	registry: AdapterRegistry,
+	db: Database,
+	revisionId: string,
+	screen?: ScreenReport,
+): ReturnType<NonNullable<ToolchainRoutingPort["screenInTransaction"]>> {
+	const entry = capabilities
+		.artifactsInTransaction(db)
+		.find((item) => item.artifactRevisionId === revisionId);
+	if (!entry) return null;
+	const stored = capabilities.documentInTransaction(db, revisionId)?.document;
+	const parsed = artifactDefinitionV1.safeParse(stored);
+	if (!parsed.success) return null;
+	const conversationScreens = entry.adapterRefs.flatMap((ref) => {
+		const access = registry.get(ref)?.conversationScreen;
+		return access ? [access] : [];
+	});
+	return {
+		title: entry.title,
+		variants: parsed.data.variants.map((variant) => variant.id),
+		defaultVariant: parsed.data.defaultVariant,
+		adapterRefs: entry.adapterRefs,
+		...(conversationScreens.length
+			? { conversationScreen: true as const }
+			: {}),
+		...(conversationScreens.some(({ memory }) => memory === "history_only")
+			? { memory: "history_only" as const }
+			: {}),
+		facts: screen
+			? entry.adapterRefs.flatMap((ref) => {
+					const adapter = registry.get(ref);
+					const usable =
+						adapter?.artifactAvailableInTransaction?.(db) ??
+						adapter?.availableInTransaction(db);
+					const lines = usable
+						? adapter?.screenFactsInTransaction?.(db, screen)
+						: undefined;
+					return lines?.length ? [lines] : [];
+				})
+			: [],
 	};
 }
 

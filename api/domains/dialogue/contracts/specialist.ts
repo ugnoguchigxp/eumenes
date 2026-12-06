@@ -133,13 +133,27 @@ export const screenObservationSchema = z.strictObject({
 	dirty: z.boolean().optional(),
 });
 export type ScreenObservation = z.infer<typeof screenObservationSchema>;
+/**
+ * What the Web reports of the conversation's screen whenever it changes (and again every 30 seconds while shown):
+ * the screen it shows now, or that it closed the screen session's last one.
+ */
+export const screenReportSchema = z.union([
+	z.strictObject({ screen: screenObservationSchema }),
+	z.strictObject({
+		closed: z.strictObject({
+			sessionId: z.uuid(),
+			sequence: z.number().int().positive(),
+		}),
+	}),
+]);
+export type ScreenReport = z.infer<typeof screenReportSchema>;
 
-const screenField = { screen: screenObservationSchema.optional() };
-/** Legacy callers can still send a target or resource on its own. */
+const screenField = { screen: screenObservationSchema.nullable().optional() };
+/** Null is the Web's explicit observation of no screen. Omitted preserves legacy callers. */
 export const runViewingSchema = z.union([
 	viewingSchema.extend(screenField),
 	resourceViewingSchema.extend(screenField),
-	z.strictObject({ screen: screenObservationSchema }),
+	z.strictObject({ screen: screenObservationSchema.nullable() }),
 ]);
 export type RunViewing = z.infer<typeof runViewingSchema>;
 

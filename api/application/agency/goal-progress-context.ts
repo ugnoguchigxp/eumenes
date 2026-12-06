@@ -4,7 +4,7 @@ import type { GoalStepContext } from "eumenes-agency/agenda";
 import {
 	GOAL_ANALYSIS_MS,
 	canResolveGoalQuestion,
-	goalOwnerQuestionCriteria,
+	goalBlockedQuestionCriteria,
 	type GoalAttempt,
 	type GoalPermit,
 	type GoalProgress,
@@ -252,8 +252,10 @@ export function prepareGoalSnapshot(
 			sources: [originRef],
 		});
 	const evidenceIds = new Set(evidence.map(({ ref }) => ref));
-	const blocked = goalOwnerQuestionCriteria(
-		progress.state.questions,
+	const blocked = goalBlockedQuestionCriteria(
+		progress.state.questions.filter(
+			(question) => !canResolveGoalQuestion(progress.state, question),
+		),
 		progress.state.criteria,
 	);
 	const criteria = progress.state.criteria
@@ -358,6 +360,35 @@ export function prepareGoalSnapshot(
 					configuration && { configurationRef: configuration.ref }),
 			};
 		});
+	const previousQuestions = progress.state.questions.flatMap((question) => {
+		if (
+			question.owner ||
+			"workConfirmation" in question ||
+			(question.inputSources &&
+				!deps.sourcesCurrent(db, progress, question.inputSources))
+		)
+			return [];
+		const answer =
+			question.answeredBy &&
+			deps.sourcesCurrent(db, progress, [question.answeredBy])
+				? deps.sourceText?.(db, question.answeredBy)?.trim()
+				: undefined;
+		return [
+			{
+				ref: question.ref,
+				criterionIds: [...question.criterionIds],
+				missing: question.missing,
+				question: question.question,
+				status: question.answeredBy
+					? ("answered" as const)
+					: question.resolution
+						? ("resolved" as const)
+						: ("pending" as const),
+				...(question.blocker && { blocker: question.blocker }),
+				...(answer && { answer }),
+			},
+		];
+	});
 	const sources = [
 		...new Set([
 			...(progress.state.sourceRef ? [progress.state.sourceRef] : []),
@@ -410,6 +441,7 @@ export function prepareGoalSnapshot(
 			configuration: { ref: configuration.ref, summary: configuration.summary },
 		}),
 		openQuestions,
+		...(previousQuestions.length && { previousQuestions }),
 		reviewRequired: needsReview(progress, allAttempts),
 	};
 	const control = deps.goals.goalScopeControlInTransaction(

@@ -46,7 +46,7 @@ test("Claude Code screen is registered as a launcher and shows one direct termin
 			.filter((entry) => entry.artifactId === "terminals.workspace");
 		expect(entries).toEqual([
 			expect.objectContaining({
-				artifactRevisionId: "artifact:terminals.workspace@2",
+				artifactRevisionId: "artifact:terminals.workspace@3",
 				adapterRefs: [TERMINALS_ADAPTER_REF],
 				title: "Claude Code",
 			}),

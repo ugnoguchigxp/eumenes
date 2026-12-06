@@ -1,4 +1,7 @@
-import type { Settings } from "../../../../api/domains/settings/contracts";
+import {
+	effectiveBackground,
+	type Settings,
+} from "../../../../api/domains/settings/contracts";
 import type { VoiceTools } from "./useVoiceTools";
 
 /**
@@ -58,5 +61,5 @@ export const settingsConditions: Readonly<
 		c.effective.resources.find((x) => x.id === c.target)?.purpose === "llm",
 	/** The conversation background (draft included) is the Live2D model. */
 	"condition:settings.background-live2d@1": (c) =>
-		c.effective.general.background === "live2d-hiyori",
+		effectiveBackground(c.effective.general.background) === "live2d-hiyori",
 };

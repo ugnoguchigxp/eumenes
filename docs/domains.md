@@ -36,7 +36,6 @@
 | `task-reports` | 1 | `api/domains/task-reports/index.ts` | なし | なし | `tasks` | なし | なし |
 | `coding` | 0 | `api/domains/coding/index.ts` | なし | なし | なし | なし | なし |
 | `artifact` | 3 | なし | `web/src/domains/artifact/index.ts` | `web/src/components/domains/artifact/` | なし | `conversation` | なし |
-| `canvas` | 0 | なし | `web/src/domains/canvas/` | なし | なし | なし | なし |
 | `tasks` | 0 | `api/domains/tasks/index.ts` | なし | なし | なし | なし | なし |
 | `capabilities` | 0 | `api/domains/capabilities/index.ts` | なし | なし | なし | なし | なし |
 | `pipelines` | 1 | `api/domains/pipelines/index.ts` | なし | なし | なし | なし | なし |

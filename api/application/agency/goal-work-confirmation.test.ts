@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { goalStepSchema } from "eumenes-agency/agenda";
@@ -39,9 +39,78 @@ import { createGoalWorkspaceRegistry } from "./goal-workspaces";
 const access = { principal: "owner", scopeKeys: ["work"] };
 const signal = () => new AbortController().signal;
 const order = ["edit", "research"];
+const pipelineRequest =
+	"資料を調べ、値を実装し、既存テストで確認する目標を登録してください。";
+const check = {
+	ref: "fixture-check",
+	description: "既存テストで仕様を確認",
+	criterionIds: ["root"],
+};
 
-function fixture(initialMode: "automatic" | "confirm") {
+function checkoutPipeline(dir: string) {
+	const source = join(dir, "value.ts");
+	const spec = join(dir, "requirement.txt");
+	const tests = join(dir, "value.test.ts");
+	const originalTests = [
+		'import { expect, test } from "bun:test";',
+		'import { value } from "./value";',
+		'test("matches the recorded requirement", () => expect(value).toBe(42));',
+	].join("\n");
+	writeFileSync(spec, "42");
+	writeFileSync(source, "export const value = 0;\n");
+	writeFileSync(tests, originalTests);
+	let observed: string | null = null;
+	const runs: number[] = [];
+	const runTests = (signal?: AbortSignal) =>
+		Bun.spawnSync(
+			[process.execPath, "--no-env-file", "test", "./value.test.ts"],
+			{
+				cwd: dir,
+				signal,
+				stderr: "pipe",
+				stdout: "pipe",
+			},
+		).exitCode;
+	return {
+		runs,
+		runTests,
+		read: () => readFileSync(source, "utf8"),
+		checkedTestFile: () => readFileSync(tests, "utf8") === originalTests,
+		execute(attempt: GoalAttempt) {
+			if (attempt.operationRef === "research") {
+				observed = readFileSync(spec, "utf8").trim();
+				return `要件ファイルを読み取り、期待値は ${observed}。`;
+			}
+			if (observed === null) throw new Error("fixture_spec_not_read");
+			writeFileSync(source, `export const value = ${Number(observed)};\n`);
+			return "value.ts を変更した。";
+		},
+		async verify(signal: AbortSignal) {
+			const version = this.read();
+			const exitCode = runTests(signal);
+			runs.push(exitCode);
+			return [
+				{
+					checkRef: check.ref,
+					criterionId: "root",
+					passed:
+						exitCode === 0 && version === this.read() && this.checkedTestFile(),
+					evidence: {
+						ref: "fixture-proof",
+						version,
+						digest: Bun.hash(version).toString(),
+						summary: "既存テストの終了コード " + exitCode,
+					},
+				},
+			];
+		},
+	};
+}
+
+function fixture(initialMode: "automatic" | "confirm", through = false) {
 	const dir = mkdtempSync(join(tmpdir(), "goal-work-confirmation-"));
+	const pipeline = through ? checkoutPipeline(dir) : null;
+	const workOrder = pipeline ? ["research", "edit"] : order;
 	const workspaces = createGoalWorkspaceRegistry(undefined);
 	const starts: GoalAttempt[] = [];
 	// The runner is independent of the scheduler and keeps its acceptance receipts across a restart.
@@ -55,6 +124,7 @@ function fixture(initialMode: "automatic" | "confirm") {
 	const observation = (
 		attempt: GoalAttempt,
 		outcome: "running" | "succeeded",
+		result?: string,
 	): GoalObservation => ({
 		producer: attempt.owner,
 		ref: attempt.dispatchId,
@@ -66,8 +136,8 @@ function fixture(initialMode: "automatic" | "confirm") {
 			ownerWorkId: attempt.dispatchId,
 			ownerRevision: outcome === "running" ? 1 : 2,
 			outcome,
-			observed: outcome,
-			resultRef: null,
+			observed: result ?? outcome,
+			resultRef: result ? attempt.dispatchId + ":result" : null,
 		},
 	});
 	const worker: GoalOwnerPort = {
@@ -168,9 +238,15 @@ function fixture(initialMode: "automatic" | "confirm") {
 				},
 			}),
 			owners: { edit: worker, research: worker },
+			...(pipeline && {
+				verify: () => (signal) => pipeline.verify(signal),
+				verificationCurrent: (_db, _row, results) =>
+					results.every(({ evidence }) => evidence.version === pipeline.read()),
+			}),
 			surface: (_db, _row, permit) => ({
 				watches: [],
-				checks: [],
+				checks: pipeline && permit?.workspace === "checkout" ? [check] : [],
+				...(pipeline && { verifyAfter: ["edit"] }),
 				capabilities: bindings
 					.filter(
 						({ ref, workspace }) =>
@@ -187,7 +263,24 @@ function fixture(initialMode: "automatic" | "confirm") {
 			}),
 			async deliberate({ snapshot, cycle }) {
 				const { context, capabilities } = snapshot;
-				const chosen = order
+				if (context.verificationRequired) {
+					return {
+						kind: "step",
+						planned: null,
+						step: {
+							kind: "verify",
+							contextId: context.contextId,
+							progressVersion: context.progressVersion,
+							criterionIds: ["root"],
+							reason: "変更後の独立検査",
+							review: null,
+							checks: [
+								{ criterionId: "root", checkRef: check.ref, evidenceRefs: [] },
+							],
+						},
+					};
+				}
+				const chosen = workOrder
 					.flatMap((operation) =>
 						capabilities.filter(({ owner }) => owner === operation),
 					)
@@ -274,18 +367,23 @@ function fixture(initialMode: "automatic" | "confirm") {
 			return runtime;
 		},
 		starts,
+		pipeline,
 		plans: () => plans,
 		state,
 		view,
 		say,
 		async register() {
 			const user = await say(
-				"設定を更新し、公開資料も調べる目標を登録してください。",
+				pipeline
+					? pipelineRequest
+					: "設定を更新し、公開資料も調べる目標を登録してください。",
 			);
 			await runtime.reply("chat").register(
 				{
 					slot: 1,
-					desiredState: "設定の更新と公開情報の調査",
+					desiredState: pipeline
+						? "資料を調べ、値を実装し、既存テストで確認する"
+						: "設定の更新と公開情報の調査",
 					priority: null,
 					quote: user.text,
 				},
@@ -314,7 +412,11 @@ function fixture(initialMode: "automatic" | "confirm") {
 			});
 		},
 		async finish(attempt: GoalAttempt) {
-			const result = observation(attempt, "succeeded");
+			const result = observation(
+				attempt,
+				"succeeded",
+				pipeline?.execute(attempt),
+			);
 			receipts.set(attempt.dispatchId, result);
 			await runtime.store.write((db) =>
 				runtime.progress.notifyWorkInTransaction(db, state(), result),
@@ -550,3 +652,62 @@ test("recovery keeps the approved step while its runner is unavailable, even whe
 		await f.close();
 	}
 });
+
+for (const mode of ["automatic", "confirm"] as const) {
+	test(`${mode} takes one goal through research, implementation and a real test across restarts`, async () => {
+		const f = fixture(mode, true);
+		try {
+			const pipeline = f.pipeline!;
+			expect(pipeline.runTests()).toBe(1);
+			await f.register();
+			if (mode === "confirm") {
+				await f.until(() => f.state().phase === "needs_user");
+				expect(f.view().question).toMatchObject({ confirmation: true });
+				expect(f.starts).toHaveLength(0);
+				await f.decide("approve");
+			}
+			await f.reopen();
+			for (const [index, operation] of ["research", "edit"].entries()) {
+				await f.until(
+					() =>
+						f.starts.length === index + 1 && f.state().phase === "observing",
+				);
+				expect(f.view().question).toBeNull();
+				const attempt = f.starts[index]!;
+				expect(attempt.operationRef).toBe(operation);
+				await f.reopen();
+				f.advanceTime();
+				await f.until(
+					() =>
+						f.state().dueAtMs !== null &&
+						f.state().dueAtMs! > 900_000 * (index + 1),
+				);
+				expect(f.starts).toHaveLength(index + 1);
+				await f.finish(attempt);
+			}
+			await f.until(() => f.state().phase === "completed");
+			await f.reopen();
+			await f.runtime.queue.tick();
+			expect(f.starts.map(({ operationRef }) => operationRef)).toEqual([
+				"research",
+				"edit",
+			]);
+			expect(new Set(f.starts.map(({ dispatchId }) => dispatchId)).size).toBe(
+				2,
+			);
+			expect(f.state().state.questions).toHaveLength(
+				mode === "confirm" ? 1 : 0,
+			);
+			expect(f.view().question).toBeNull();
+			expect(pipeline.read()).toBe("export const value = 42;\n");
+			expect(pipeline.runs).toEqual([0]);
+			expect(pipeline.checkedTestFile()).toBe(true);
+			expect(f.state().state.criteria[0]).toMatchObject({
+				status: "passed",
+				evidenceRefs: ["fixture-proof"],
+			});
+		} finally {
+			await f.close();
+		}
+	});
+}

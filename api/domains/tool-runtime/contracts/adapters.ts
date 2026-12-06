@@ -26,7 +26,14 @@ export type AdapterOrigin =
 			conversationId: string;
 			messageId: string;
 	  }
-	| { kind: "ui"; scope: string; actionRequestId: string; targetRef?: string }
+	| {
+			kind: "ui";
+			scope: string;
+			actionRequestId: string;
+			targetRef?: string;
+			/** The conversation the screen was open in, as the Web reported it (a hint to address notices, no authority). */
+			conversationId?: string;
+	  }
 	/**
 	 * A specialist-session turn (spec toolchain-specialist-dialogue 2026-10-17 §4). The host fixes
 	 * the work; the adapter accepts the operation only while `runId` holds that work's turn.
@@ -211,7 +218,7 @@ export type InstantResult =
 export type InstantContext = {
 	conversationId: string;
 	/** Recheck the caller's authority after async setup, before reading or updating its catalog. */
-	assertCurrent?(): void;
+	assertCurrent?(tx?: Database): void;
 };
 
 /**
@@ -357,6 +364,11 @@ export interface DomainAdapter {
 	 * Absent: the screen adds nothing beyond its registered title and phase.
 	 */
 	screenFactsInTransaction?(tx: Database, screen: ScreenReport): string[];
+	/** Conversation controls of a live artifact; the matching instant operations require its current screen. */
+	conversationScreen?: {
+		instantOperations: ReadonlySet<string>;
+		memory?: "history_only";
+	};
 	/** Convert a source and its current revision to the operation input fields it implies. */
 	targetInput(
 		query: string,
@@ -371,8 +383,8 @@ export interface DomainAdapter {
 		tx: Database,
 		inputSchemaRef: string,
 	): Array<{ ref: string; label: string }>;
-	/** Called after the writer transaction commits (wake schedulers, publish changes). */
-	afterCommit?(): void;
+	/** Called after the writer transaction commits (wake schedulers, publish changes), with the committed request's id. */
+	afterCommit?(requestId?: string): void;
 	/** Present when a session binding may use this adapter (spec §4.1). */
 	session?: SessionWorkAdapter;
 	/** Present when an instant binding may use this adapter. */
@@ -451,6 +463,8 @@ export const toolchainActionEventV1 = z
 			.regex(/^[A-Za-z0-9-]{1,64}$/)
 			.optional(),
 		actionId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+		/** The conversation the screen is open in (absent: none, e.g. a CLI client). */
+		conversationId: z.string().min(1).max(120).optional(),
 		/** The host scope reference the artifact was issued under (from GET artifact). */
 		scopeRef: z.string().regex(/^[A-Za-z0-9:_-]{1,80}$/),
 		input: z.unknown(),

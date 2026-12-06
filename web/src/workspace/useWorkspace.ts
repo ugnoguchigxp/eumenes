@@ -12,6 +12,7 @@ import { useRecognitionArtifacts } from "../domains/object-recognition";
 import { useRecognitionChatInbox } from "../domains/object-recognition/chat-inbox";
 import type { RunViewing } from "../../../api/domains/dialogue/contracts";
 import { useCurrentViewing } from "./useCurrentViewing";
+import { useScreenReporter } from "./useScreenReporter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -276,6 +277,7 @@ export function useWorkspace({
 		specialist.viewing,
 		artifacts.active,
 	);
+	useScreenReporter(client, "main", artifacts.active);
 	useEffect(() => {
 		viewingNow.current = currentViewing;
 	}, [currentViewing]);

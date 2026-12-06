@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite";
 import {
 	applySchema,
 	billingPath,
+	effectiveBackground,
 	isAgentConnection,
 	purposeSchema,
 	type ApplySettings,
@@ -42,16 +43,18 @@ export function createApplyInTransaction(deps: {
 			.get(input.requestId) as { digest: string; result: string } | null;
 		if (previous) {
 			if (previous.digest !== digest) throw new Error("request_conflict");
-			return {
-				settings: JSON.parse(previous.result) as Settings,
-				replay: true,
-			};
+			const settings = JSON.parse(previous.result) as Settings;
+			settings.general.background = effectiveBackground(
+				settings.general.background,
+			);
+			return { settings, replay: true };
 		}
 		const old = read(db);
 		if (old.revision !== input.expectedRevision)
 			throw new Error("revision_conflict");
 		const next = structuredClone(input.settings);
 		next.revision = old.revision + 1;
+		next.general.background = effectiveBackground(next.general.background);
 		// A changed LARM origin receives the LARM token, so it needs explicit confirmation.
 		const originOf = (value: string | null | undefined) =>
 			value && URL.canParse(value) ? new URL(value).origin : null;

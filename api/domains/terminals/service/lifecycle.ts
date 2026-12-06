@@ -5,6 +5,7 @@ import type { Ledger } from "./ledger";
 import { workspaceIdentity } from "./session-launch";
 import type { Sessions } from "./sessions";
 import type { Runtime } from "./types";
+import type { createTerminalSteering } from "./steering";
 import { releaseDirectWorkspace } from "./workspace";
 
 export function createTerminalLifecycle(
@@ -13,6 +14,7 @@ export function createTerminalLifecycle(
 	sessions: Sessions,
 	dispatcher: ReturnType<typeof createDispatcher>,
 	applyHook: ReturnType<typeof createHookEvents>,
+	steering: ReturnType<typeof createTerminalSteering>,
 ) {
 	const { options } = rt;
 	let shutdown: Promise<void> | undefined;
@@ -22,10 +24,12 @@ export function createTerminalLifecycle(
 			await sessions.launching(event.id);
 			const session = rt.sessions.get(event.id);
 			if (session?.run !== event.run) return;
+			if (event.kind === "steer")
+				return { steer: await steering.hook(session, event.message) };
 			if (event.kind === "exit") await sessions.hostExit(session, event.code);
 			else if (sessions.isLive(session))
 				await applyHook(session, event.payload);
-			return sessions.snapshot(session);
+			return { snapshot: sessions.snapshot(session) };
 		});
 
 	const unsubscribe = options.store?.onCommit(() => {

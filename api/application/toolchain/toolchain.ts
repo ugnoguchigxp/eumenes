@@ -113,7 +113,6 @@ import { createReadPorts } from "./research-history-ports";
 import { createToolchainHistory } from "../../domains/toolchain-history";
 import { createVectorRefresh, type Embed } from "./toolchain-vectors";
 type ToolchainOptions = {
-	canvasAdapter?: import("../../domains/tool-runtime").DomainAdapter;
 	/** The apps on Eumenes: the conversation's notice input and memory's record of their results. */
 	apps?: import("../../../apps/server").AppHostPorts;
 	docling?: import("../../domains/docling").DoclingService;
@@ -261,7 +260,6 @@ function enabledBackends(options: ToolchainOptions) {
 	return new Set([
 		...appBackends,
 		...(options.docling ? ["docling"] : []),
-		...(options.canvasAdapter ? ["canvas"] : []),
 		...(options.markdown ? ["markdown", "development-supervision"] : []),
 		"task-execution",
 		...(options.webNote?.turn ? ["web-note"] : []),
@@ -384,7 +382,6 @@ export async function createToolchain(
 			? [createArchiveResearchAdapter(options.markdown, () => taskRuntime)]
 			: []),
 		...(options.docling ? [createDoclingAdapter(options.docling)] : []),
-		...(options.canvasAdapter ? [options.canvasAdapter] : []),
 		createTaskAdapter(() => taskRuntime),
 		...createWebNoteAdapters(() => webNoteRuntime),
 		createClaudeCodeTaskAdapter(() => claudeCode),

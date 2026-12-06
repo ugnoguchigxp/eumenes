@@ -58,3 +58,16 @@ export type ConversationEvent = {
 	curated: boolean;
 	forgotten: boolean;
 };
+
+/** A retained utterance whose content is ineligible as long-term-memory evidence. */
+export function historyOnlyEvent(event: ConversationEvent) {
+	if (!event.text || event.type !== "said") return false;
+	try {
+		return (
+			(JSON.parse(event.text) as { memory?: unknown } | null)?.memory ===
+			"history_only"
+		);
+	} catch {
+		return false;
+	}
+}

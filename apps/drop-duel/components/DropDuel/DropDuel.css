@@ -29,23 +29,74 @@
 }
 .drop-duel-meta,
 .drop-duel-keys,
-.drop-duel-driver {
+.drop-duel-driver,
+.drop-duel-title-hint {
 	margin: 0;
 	color: var(--muted-foreground);
 	font-size: 13px;
 }
+.drop-duel-title-screen {
+	display: grid;
+	gap: 10px;
+}
+.drop-duel-title-stage {
+	display: block;
+	width: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: 14px;
+	overflow: hidden;
+	background: #120c38;
+	cursor: pointer;
+	text-align: left;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.drop-duel-title-stage:focus-visible {
+	outline: 2px solid var(--ring, var(--primary));
+	outline-offset: 2px;
+}
+.drop-duel-stage-frame {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	overflow: hidden;
+	background: #120c38;
+}
+.drop-duel-title-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+/* Both sides share the arena's rows (subgrid), so the tanks line up even though
+   only the agent's side has the driver line. */
 .drop-duel-arena {
 	position: relative;
 	display: grid;
 	grid-template-columns: repeat(2, max-content);
+	grid-template-rows: repeat(4, auto);
 	justify-content: center;
-	gap: 16px;
+	column-gap: var(--drop-duel-gap, 48px);
+	row-gap: 4px;
 }
 .drop-duel-side {
 	display: grid;
-	gap: 4px;
-	align-content: start;
+	grid-row: 1 / span 4;
+	grid-template-rows: subgrid;
 	min-width: 0;
+}
+.drop-duel-who {
+	grid-row: 1;
+}
+.drop-duel-driver {
+	grid-row: 2;
+}
+.drop-duel-row {
+	grid-row: 3;
+}
+.drop-duel-tank {
+	grid-row: 4;
 }
 .drop-duel-who {
 	display: flex;

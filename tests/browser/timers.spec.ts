@@ -5,6 +5,8 @@ import { openFromLauncher } from "./artifact-launcher";
 import { evidencePath } from "./evidence";
 import { createFixture } from "./fixture";
 
+test.use({ launchOptions: { args: ["--mute-audio"] } });
+
 const TOKEN = "fixture-token-for-toolchain-browser";
 /** The single launcher entry and tab title of the registered (data-driven) timer screen. */
 const TITLE = "タイマー";
@@ -477,9 +479,9 @@ test("a 90-second request opens the saved timer", async ({ page, request }) => {
 	await expect(page.getByText(/接続済み/)).toBeVisible({ timeout: 20000 });
 	// Measure clock accuracy after first-load shader work has settled, so its
 	// main-thread pause does not become part of the HTTP clock sample.
-	await expect(page.locator(".light-avatar-background")).toHaveAttribute(
+	await expect(page.locator(".hiyori-avatar-background")).toHaveAttribute(
 		"data-avatar-state",
-		/^(ready|unsupported|load-failed|render-failed|resize-failed|context-lost)$/,
+		/^(ready|load-failed|render-failed|context-lost)$/,
 		{ timeout: 20000 },
 	);
 	await page.getByRole("textbox").fill("90秒タイマー測って");

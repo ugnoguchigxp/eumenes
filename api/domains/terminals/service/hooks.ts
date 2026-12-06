@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { steerHookArguments } from "./steer-hook";
 
 /**
  * Claude Code reports its own progress through hooks given at launch (`--settings`), so the host
@@ -99,6 +100,7 @@ export function writeHookSettings(
 	token: string,
 	denyGitWrites = false,
 	socket?: string,
+	steer = false,
 ): string {
 	const path = join(
 		tmpdir(),
@@ -113,10 +115,24 @@ export function writeHookSettings(
 		const unix = socket ? ` --unix-socket ${shellWord(socket)}` : "";
 		const command = `curl -q -s -m 5 --noproxy '*'${unix} -X POST -H 'Content-Type: application/json' -H @${shellWord(header)} --data-binary @- '${baseUrl}${HOOK_PATH}/${sessionId}' >/dev/null 2>&1 || true`;
 		const entry = [{ hooks: [{ type: "command", command }] }];
+		const hooks = Object.fromEntries(
+			HOOK_EVENTS.map((event) => [event, entry]),
+		);
+		if (steer) {
+			const command = steerHookArguments({
+				url: `${baseUrl}${HOOK_PATH}/${sessionId}/steer`,
+				socket,
+				headerPath: header,
+				headerName: HOOK_TOKEN_HEADER,
+			})
+				.map(shellWord)
+				.join(" ");
+			hooks.PostToolBatch = [{ hooks: [{ type: "command", command }] }];
+		}
 		writeFileSync(
 			path,
 			JSON.stringify({
-				hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, entry])),
+				hooks,
 				...(denyGitWrites ? { permissions: { deny: GIT_WRITE_DENY } } : {}),
 			}),
 			{ mode: 0o600, flag: "wx" },

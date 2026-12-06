@@ -352,6 +352,9 @@ function execute(
 				...(event.targetRef !== undefined
 					? { targetRef: event.targetRef }
 					: {}),
+				...(event.conversationId !== undefined
+					? { conversationId: event.conversationId }
+					: {}),
 			},
 		});
 		if (
@@ -387,7 +390,7 @@ function execute(
 			kind: "ok",
 			request: viewOf(ctx, db, rowOf(db, event.eventId)!),
 			replay: result.replay,
-			commit: () => adapter.afterCommit?.(),
+			commit: () => adapter.afterCommit?.(event.eventId),
 			logged: () =>
 				log.info("action_request.accepted", {
 					requestId: event.eventId,
@@ -535,6 +538,10 @@ export function createActionRequests(deps: {
 				actionId: event.actionId,
 				scopeRef: event.scopeRef,
 				input: event.input ?? null,
+				// Only when present: the requests stored before the field keep their digests.
+				...(event.conversationId !== undefined
+					? { conversationId: event.conversationId }
+					: {}),
 			});
 			const outcome = await store.write((db) =>
 				accept(ctx, db, event, identity),

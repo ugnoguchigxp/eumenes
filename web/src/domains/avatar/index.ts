@@ -4,11 +4,7 @@ import {
 	preloadCubismShaders,
 } from "./live2d/load";
 
-export {
-	createAvatarPlayback,
-	deliveryAvatarCue,
-	type AvatarCue,
-} from "./controller";
+export { deliveryAvatarCue, type AvatarCue } from "./controller";
 export {
 	defaultAvatarView,
 	readAvatarView,

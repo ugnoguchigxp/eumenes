@@ -139,6 +139,8 @@ const judge = (decision: string, extra: Record<string, unknown> = {}) => ({
 	waitRef: null,
 	question: null,
 	missing: null,
+	questionNeed: null,
+	resolvedQuestionRefs: [],
 	...extra,
 });
 const reflect = (decision: string, extra: Record<string, unknown> = {}) => ({
@@ -149,6 +151,8 @@ const reflect = (decision: string, extra: Record<string, unknown> = {}) => ({
 	waitRef: null,
 	question: null,
 	missing: null,
+	questionNeed: null,
+	resolvedQuestionRefs: [],
 	...extra,
 });
 const read = {
@@ -447,6 +451,12 @@ test("waiting on nothing in particular stops the goal for a while; asking ends t
 		judge: judge("ask", {
 			question: "背景色を確かめる方法を指定できますか？",
 			missing: "確かめ方",
+			questionNeed: {
+				kind: "requirement",
+				targetRef: "root",
+				criterionIds: ["root"],
+				questionRef: null,
+			},
 		}),
 	});
 	expect(await turn(asks.llm, ctx, cycle())).toMatchObject({
@@ -705,6 +715,12 @@ test("a next step no longer offered, or a step that never ran, goes back to the 
 		reflect: reflect("ask", {
 			question: "検査を用意できますか？",
 			missing: "検査",
+			questionNeed: {
+				kind: "requirement",
+				targetRef: "root",
+				criterionIds: ["root"],
+				questionRef: null,
+			},
 		}),
 	});
 	const asking = await turn(
@@ -724,4 +740,67 @@ test("a next step no longer offered, or a step that never ran, goes back to the 
 	});
 	expect(asking).toMatchObject({ step: { kind: "ask" } });
 	store.close();
+});
+
+test("a question names only its blocked criterion and can reuse the question shown in the snapshot", async () => {
+	const previous = {
+		ref: "saved-workspace-question",
+		criterionIds: ["implementation"],
+		missing: "作業先のリポジトリ",
+		question: "どのリポジトリで作業しますか？",
+		status: "pending" as const,
+	};
+	const ctx = context({
+		criteria: [
+			{
+				id: "implementation",
+				text: "指定の作業先で変更する",
+				status: "open",
+				evidenceRefs: [],
+			},
+			{
+				id: "research",
+				text: "公開資料を確認する",
+				status: "open",
+				evidenceRefs: [],
+			},
+		],
+		previousQuestions: [previous],
+	});
+	const ask = (questionRef: string) =>
+		model({
+			recall,
+			judge: judge("ask", {
+				criteria: [
+					{ id: "implementation", state: "unknown", basis: "作業先が不明" },
+				],
+				question: "変更対象のチェックアウトを教えてください。",
+				missing: "対象のチェックアウト",
+				questionNeed: {
+					kind: "workspace",
+					targetRef: "implementation",
+					criterionIds: ["implementation"],
+					questionRef,
+				},
+			}),
+		});
+	const matched = ask(previous.ref);
+	expect(await turn(matched.llm, ctx, cycle())).toMatchObject({
+		kind: "step",
+		step: {
+			kind: "ask",
+			criterionIds: ["implementation"],
+			blocker: { kind: "workspace", targetRef: "implementation" },
+			questionRef: previous.ref,
+		},
+	});
+	expect(
+		JSON.parse(matched.requests[1]!.prompt).previousQuestions,
+	).toMatchObject([previous]);
+	expect(
+		await turn(ask("some-other-goal-question").llm, ctx, cycle()),
+	).toMatchObject({
+		kind: "pause",
+		reason: "goal_step_not_offered",
+	});
 });

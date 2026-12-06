@@ -1,4 +1,4 @@
-import type { ConversationEvent } from "../../../continuity";
+import { historyOnlyEvent, type ConversationEvent } from "../../../continuity";
 import type { LoadedEvent } from "../context";
 import type { StepEnv } from "../types";
 
@@ -57,6 +57,7 @@ export function pendingEvents(env: StepEnv): ConversationEvent[] {
 			event.by === "host" ||
 			event.by === "specialist" ||
 			event.forgotten ||
+			historyOnlyEvent(event) ||
 			event.messageIds.some((id) => blocked.has(id)) ||
 			isRequestEvent(env, event)
 		)

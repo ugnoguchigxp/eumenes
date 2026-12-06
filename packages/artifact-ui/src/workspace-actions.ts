@@ -13,5 +13,6 @@ export type WorkspaceAction =
 	| "recognition-handoff-cancel"
 	| "terminal-start"
 	| "terminal-restart"
+	| "terminal-steer"
 	| "shell-approve"
 	| "shell-cancel";

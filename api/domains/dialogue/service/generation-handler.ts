@@ -130,6 +130,7 @@ export function createGenerationHandler(
 							preparation: answerCollection(run, speaksChunks(deps, run)),
 							session: answerSession(input),
 							execute: executor.execute,
+							resetOffers: executor.resetOffers,
 						};
 						const generated = await measureStage(
 							"dialogue",

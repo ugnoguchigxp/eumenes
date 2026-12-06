@@ -16,6 +16,7 @@ export function useActionWiring({
 	artifactId,
 	artifactRevisionId,
 	scopeRef,
+	conversationId,
 	getLatest,
 }: {
 	client: EumenesClient;
@@ -23,6 +24,8 @@ export function useActionWiring({
 	artifactId: string;
 	artifactRevisionId: string;
 	scopeRef: string;
+	/** The conversation the screen is open in. */
+	conversationId?: string;
 	getLatest: GetLatest;
 }) {
 	const [notice, setNotice] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function useActionWiring({
 			artifactId,
 			artifactRevisionId,
 			scopeRef,
+			...(conversationId ? { conversationId } : {}),
 			onSettled(event, outcome) {
 				setSettledEpoch((n) => n + 1);
 				const binding = artifact.actionBindings.find(
@@ -97,6 +101,7 @@ export function useActionWiring({
 		artifactId,
 		artifactRevisionId,
 		scopeRef,
+		conversationId,
 		artifact,
 		describe,
 		getLatest,

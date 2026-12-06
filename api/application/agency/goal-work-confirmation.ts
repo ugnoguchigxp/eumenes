@@ -11,6 +11,7 @@ type ProposedWork = {
 	readonly binding: string;
 	readonly permitScope: string;
 	readonly evidence: string;
+	readonly configurationRef?: string;
 	readonly step: WorkStep;
 };
 type WorkQuestion = GoalQuestion & {
@@ -85,6 +86,10 @@ export function askForGoalWork(
 				binding: bindingOf(capability),
 				permitScope: capability.permitScopeDigest,
 				evidence: evidenceOf(snapshot, step),
+				...(step.resolvedQuestionRefs?.length &&
+					context.configuration && {
+						configurationRef: context.configuration.ref,
+					}),
 				step,
 			},
 		},
@@ -115,7 +120,14 @@ export function rebindProposedWork(question: WorkQuestion, snapshot: Snapshot) {
 		contextId: context.contextId,
 		progressVersion: context.progressVersion,
 		capabilityRef: capability.ref,
-		resolvedQuestionRefs: [],
+		resolvedQuestionRefs:
+			proposed.configurationRef === context.configuration?.ref
+				? (proposed.step.resolvedQuestionRefs ?? []).filter((ref) =>
+						context.openQuestions.some(
+							(question) => question.ref === ref && question.canResolve,
+						),
+					)
+				: [],
 	};
 	return context.criteria.some(
 		({ id, status }) => status === "open" && step.criterionIds.includes(id),

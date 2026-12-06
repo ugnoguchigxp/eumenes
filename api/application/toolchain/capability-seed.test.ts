@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,7 +11,9 @@ import {
 } from "../../domains/capabilities";
 import { loadConfig } from "../../infrastructure/config";
 import { createSettings } from "../../domains/settings";
+import { registerToolchainActions } from "../../domains/tool-runtime";
 import { openStore } from "../../infrastructure/sqlite";
+import { createApp } from "../app";
 import { createLifecycleRunner } from "../lifecycle";
 import { migrations } from "../migrations";
 import { createLifecycles } from "../server-lifecycles";
@@ -34,7 +36,6 @@ const backends = new Set([
 	"image",
 	"video",
 	"ui-compositions",
-	"canvas",
 	"markdown",
 	"excalidraw",
 	"object-recognition",
@@ -145,7 +146,8 @@ test("fresh initialization installs every repository seed and bundle without run
 		);
 		expect(repair).toMatchObject({
 			functionName: "repair_error",
-			revisionId: "toolchain:claude-code.repair@5",
+			revisionId: "toolchain:claude-code.repair@7",
+			artifactRevisionId: "artifact:terminals.workspace@3",
 			minImpact: "modify_existing",
 		});
 		const request = store.read((db) =>
@@ -155,7 +157,8 @@ test("fresh initialization installs every repository seed and bundle without run
 		);
 		expect(request).toMatchObject({
 			functionName: "claude_code",
-			revisionId: "toolchain:claude-code.request@6",
+			revisionId: "toolchain:claude-code.request@10",
+			artifactRevisionId: "artifact:terminals.workspace@3",
 			summary: expect.stringContaining("登録済みの作業場所"),
 			minImpact: "modify_existing",
 		});
@@ -390,7 +393,6 @@ test("normal server assembly seeds toolchains and launchers without a separate i
 			loadConfig({
 				EUMENES_DB: join(dir, "db"),
 				EUMENES_ATTITUDE_DATASET: join(dir, "dataset"),
-				EUMENES_CANVAS_PREVIEW_PORT: "8790",
 			}),
 		);
 		const lifecycles = createLifecycles(services, { name: "http", close() {} });
@@ -400,8 +402,8 @@ test("normal server assembly seeds toolchains and launchers without a separate i
 				caps.toolchainsInTransaction(db).map((d) => d.id),
 			);
 			expect(ids).toContain("timers.manage");
-			expect(ids).toContain("canvas.app");
-			expect(ids).toContain("canvas.find");
+			expect(ids).not.toContain("canvas.app");
+			expect(ids).not.toContain("canvas.find");
 			expect(ids).not.toContain("web.search");
 			expect(ids).not.toContain("collaboration.task");
 			const artifacts = services.store.read((db) =>
@@ -431,17 +433,31 @@ test("normal server assembly seeds toolchains and launchers without a separate i
 					services.toolchain.actionRequests!.artifact(entry.artifactRevisionId)
 						.artifactRevisionId,
 				).toBe(entry.artifactRevisionId);
+			const token = "fixture-token-for-retired-artifact";
+			const app = createApp({
+				token,
+				origin: "http://127.0.0.1",
+				modules: [
+					{
+						mount: (router) =>
+							registerToolchainActions(
+								router,
+								services.toolchain.actionRequests!,
+							),
+					},
+				],
+			});
+			const headers = { Authorization: "Bearer " + token };
+			const staleTab = await app.request(
+				"/api/toolchain-artifacts/artifact%3Acanvas.workspace%401",
+				{ headers },
+			);
+			expect(staleTab.status).toBe(404);
+			expect(await staleTab.json()).toEqual({ error: "artifact_not_found" });
 			expect(
-				entries.some(
-					(entry) => entry.artifactRevisionId === "artifact:canvas.workspace@1",
-				),
-			).toBe(true);
-			expect(services.canvas?.runtime.ready()).toBe(false);
-			expect(existsSync(join(dir, "canvas"))).toBe(false);
-			const canvas = lifecycles.find((item) => item.name === "canvas");
-			expect(canvas?.recover).toBeUndefined();
-			expect(canvas?.start).toBeUndefined();
-			expect(typeof canvas?.close).toBe("function");
+				(await app.request("/api/canvas/workbench/index.html", { headers }))
+					.status,
+			).toBe(404);
 		} finally {
 			expect(await createLifecycleRunner(lifecycles).closeAll(15_000)).toBe(
 				true,

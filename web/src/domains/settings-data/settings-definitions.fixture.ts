@@ -50,12 +50,11 @@ const displayFields: Field[] = [
 		path: "$.general.background",
 		label: "会話の背景",
 		control: "select",
-		defaultValue: "light-fairy",
+		defaultValue: "live2d-hiyori",
 		unset: "delete-key",
 		options: [
-			{ value: "light-fairy", label: "光の妖精" },
-			{ value: "spatial", label: "Spatial" },
 			{ value: "live2d-hiyori", label: "桃瀬ひより（Live2D）" },
+			{ value: "spatial", label: "Spatial" },
 		],
 	}),
 	field({
@@ -477,17 +476,11 @@ export const settingsArtifacts: Record<string, ArtifactDefinitionV1> = {
 		...base("display", "表示", "使い方を変える", "背景 テーマ 字幕"),
 		variants: variant({
 			view: "layout",
-			direction: "tabs",
-			draftSource: "settings-display",
+			direction: "form-preview",
 			title: "表示の設定",
-			tabs: [
-				{ label: "表示", children: [0, 1], arrangement: "form-preview" },
-				{ label: "アニメーション", children: [2] },
-			],
 			children: [
 				{ view: "settings-section", source: "settings-display", title: "表示" },
 				{ view: "subtitle-preview", source: "settings-display-preview" },
-				{ view: "avatar-motion-lab", title: "光の精霊の動作" },
 			],
 		}),
 		sourceBindings: [

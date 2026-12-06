@@ -127,7 +127,7 @@ test("the notice says who plays the agent's side and asks for one remark on this
 	);
 	const lines = text.split("\n");
 	expect(lines[0]).toBe(
-		"【通知】連鎖ドロップ対戦の画面で局面が動いた。第1試合: あなたの側がピンチ（×の列の高さ 10/12、届く石 0個）。",
+		"【通知】ぷにぷにドロップの画面で局面が動いた。第1試合: あなたの側がピンチ（×の列の高さ 10/12、届く石 0個）。",
 	);
 	expect(lines[1]).toContain(
 		"あなたの側の盤は決定モデル（探索AI）がリアルタイムに操作していて、あなたは操作していない",
@@ -171,7 +171,7 @@ test("a phase is recorded once per request id and the newest ones are the screen
 		"- 第1試合: 利用者が3連鎖、石を9個送った。",
 	]);
 	expect(store.read((db) => duel.screenFactsInTransaction(db, false))).toEqual([
-		"連鎖ドロップ対戦の画面はまだ表示を終えていない。",
+		"ぷにぷにドロップの画面はまだ表示を終えていない。",
 	]);
 	expect(store.read((db) => duel.readInTransaction(db, "r2"))).toBeNull();
 });

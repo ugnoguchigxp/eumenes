@@ -66,7 +66,7 @@ function remarkFor(phase: DuelPhase): string {
 /** The notice for one reported phase. */
 export function phaseNotice(phase: DuelPhase): string {
 	return [
-		`【通知】連鎖ドロップ対戦の画面で局面が動いた。${phaseFacts(phase)}`,
+		`【通知】ぷにぷにドロップの画面で局面が動いた。${phaseFacts(phase)}`,
 		ROLE,
 		`${remarkFor(phase)}${RULES}`,
 	].join("\n");
@@ -77,8 +77,8 @@ export function screenFacts(
 	recent: readonly DropDuelReceipt[],
 	ready: boolean,
 ): string[] {
-	if (!ready) return ["連鎖ドロップ対戦の画面はまだ表示を終えていない。"];
-	const lines = [`連鎖ドロップ対戦の画面を開いている。${ROLE}`];
+	if (!ready) return ["ぷにぷにドロップの画面はまだ表示を終えていない。"];
+	const lines = [`ぷにぷにドロップの画面を開いている。${ROLE}`];
 	if (!recent.length)
 		return [
 			...lines,

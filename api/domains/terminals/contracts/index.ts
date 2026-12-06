@@ -80,6 +80,33 @@ export const terminalSessionsViewSchema = z.strictObject({
 	sessions: z.array(terminalSessionViewSchema),
 });
 
+export const terminalQueueConversationSchema = z.string().min(1).max(200);
+export const terminalSteerInputSchema = z.strictObject({
+	conversationId: terminalQueueConversationSchema,
+	targetId: terminalIdSchema,
+});
+export const terminalQueueRequestSchema = z.strictObject({
+	id: terminalIdSchema,
+	task: z.string(),
+	text: z.string(),
+	createdAt: z.string(),
+	selectable: z.boolean(),
+	status: z.enum([
+		"queued",
+		"steer_waiting",
+		"steer_sending",
+		"steer_handed_over",
+		"steer_missed",
+		"steer_unknown",
+	]),
+});
+export const terminalQueueViewSchema = z.strictObject({
+	target: z.strictObject({ id: terminalIdSchema, task: z.string() }).optional(),
+	requests: z.array(terminalQueueRequestSchema),
+});
+export type TerminalQueueRequest = z.infer<typeof terminalQueueRequestSchema>;
+export type TerminalQueueView = z.infer<typeof terminalQueueViewSchema>;
+
 export const errorStatus = {
 	terminal_unavailable: 503,
 	terminal_limit_reached: 409,
@@ -90,6 +117,7 @@ export const errorStatus = {
 	terminal_hook_forbidden: 403,
 	terminal_tracking_unavailable: 503,
 	terminal_request_conflict: 409,
+	terminal_steer_target_changed: 409,
 	terminal_project_unknown: 400,
 	terminal_prompt_invalid: 400,
 	terminal_conversation_busy: 409,
@@ -139,7 +167,8 @@ export type RequestReason =
 	| "stop_unconfirmed"
 	| "session_ended"
 	| "resume_failed"
-	| "cancelled_by_person";
+	| "cancelled_by_person"
+	| "steer_unconfirmed";
 
 /** One request to enqueue, inside the caller's writer transaction. Nothing is sent until commit. */
 export type EnqueueRequest = {

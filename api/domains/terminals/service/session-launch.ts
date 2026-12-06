@@ -52,6 +52,7 @@ export function snapshot(s: Session): SessionSnapshot {
 		hookSessionId: s.hookSessionId,
 		resumed: s.resumed,
 		sessionStarted: s.sessionStarted,
+		steerSupported: s.steerSupported,
 		promptChecked: s.promptChecked,
 		lastHookAtMs: s.lastHookAtMs,
 		lastInputAtMs: s.lastInputAtMs,
@@ -100,6 +101,7 @@ export function createSessionLaunches(
 			hookSessionId: spec.claude.id,
 			resumed: spec.claude.resume,
 			sessionStarted: false,
+			steerSupported: false,
 			promptChecked: false,
 			closing: false,
 			stopping: false,
@@ -151,10 +153,19 @@ export function createSessionLaunches(
 		const command = rt.resolveCommand();
 		if (!command) throw new Error("terminal_unavailable");
 		const token = rt.baseUrl ? newHookToken() : undefined;
+		state.steerSupported =
+			!!token && state.owner === "direct" && state.mode === "work";
 		const denyGitWrites =
 			session.owner.startsWith("kanban:") && session.mode === "work";
 		const settingsPath = token
-			? writeHookSettings(rt.baseUrl!, session.id, token, denyGitWrites)
+			? writeHookSettings(
+					rt.baseUrl!,
+					session.id,
+					token,
+					denyGitWrites,
+					undefined,
+					state.steerSupported,
+				)
 			: undefined;
 		let pty: Pty;
 		try {
@@ -208,7 +219,8 @@ export function createSessionLaunches(
 		if (!host) return launch(session, spec);
 		const state = nextRun(session, spec);
 		const pending = (async () => {
-			await host.start(state, spec.prompt);
+			const started = await host.start(state, spec.prompt);
+			state.steerSupported = started?.steerSupported ?? false;
 			attachHosted(session, state);
 			track(session);
 			rt.changed();

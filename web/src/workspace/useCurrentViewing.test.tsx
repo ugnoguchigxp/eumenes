@@ -94,7 +94,7 @@ test("the specialist's saved work still wins the message's viewing, then the rec
 		() => useCurrentViewing(specialist, toolchainTab("artifact:other@1")),
 		{ wrapper },
 	);
-	expect(view.result.current()).toEqual(saved);
+	expect(view.result.current()).toEqual({ ...saved, screen: null });
 	const none = renderHook(
 		() =>
 			useCurrentViewing(() => undefined, {
@@ -106,6 +106,7 @@ test("the specialist's saved work still wins the message's viewing, then the rec
 	expect(none.result.current()).toEqual({
 		artifactRevisionId: "artifact:object-recognition.workspace@1",
 		targetRef: "still-1",
+		screen: null,
 	});
 });
 
@@ -138,11 +139,12 @@ test("a document adapter exposes its current target to collaborator handover, wh
 			),
 		},
 	);
-	expect(view.result.current()).toEqual(target);
+	expect(view.result.current()).toEqual({ ...target, screen: null });
 	delete adapter.viewingTarget;
 	shown.mockReturnValue("eumenes://image/image-1");
 	expect(view.result.current()).toEqual({
 		resource: "eumenes://image/image-1",
+		screen: null,
 	});
 	cache.clear();
 });
@@ -175,5 +177,5 @@ test("sending reads the visible render once and disabling the screen removes its
 	});
 	expect(sent?.screen?.phase).toBe("loading");
 	view.rerender({ visible: false, phase: "ready" });
-	expect(view.result.current()).toBeUndefined();
+	expect(view.result.current()).toEqual({ screen: null });
 });

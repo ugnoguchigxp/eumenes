@@ -30,6 +30,8 @@ export type TerminalsResource = {
 	startingLabel?: string;
 	startNeeded?: boolean;
 	sessions: TerminalSessionResource[];
+	requestQueue?: TerminalRequestQueue;
+	requestQueueUnavailable?: boolean;
 	/** Commands waiting for the person to execute or cancel them. */
 	approvals?: Array<{
 		id: string;
@@ -38,12 +40,97 @@ export type TerminalsResource = {
 		digest: string;
 	}>;
 };
+
+type TerminalRequestQueue = {
+	target?: { id: string; task: string };
+	requests: Array<{
+		id: string;
+		task: string;
+		text: string;
+		createdAt: string;
+		selectable: boolean;
+		status: keyof typeof queueStatusLabels;
+	}>;
+};
+
+const queueStatusLabels = {
+	queued: "送信待ち",
+	steer_waiting: "追加待ち",
+	steer_sending: "引き渡し確認中",
+	steer_handed_over: "進行中の作業へ引き渡し済み",
+	steer_missed: "追加先の作業が終了したため通常の依頼へ戻しました",
+	steer_unknown: "引き渡しを確認できませんでした",
+};
+const queueClock = new Intl.DateTimeFormat("ja-JP", {
+	hour: "2-digit",
+	minute: "2-digit",
+	second: "2-digit",
+});
 /** One live PTY session as the host connects it; credentials stay with the host. */
 export type TerminalConnection = {
 	output: TerminalOutput;
 	input(data: string): void;
 	resize(size: TerminalSize): void;
 };
+
+function TerminalRequestList({
+	queue,
+	unavailable,
+	pending,
+	onSteer,
+}: {
+	queue?: TerminalRequestQueue;
+	unavailable?: boolean;
+	pending: boolean;
+	onSteer: (id: string, targetId: string) => Promise<string | null>;
+}) {
+	const [error, setError] = useState<string | null>(null);
+	if (!queue?.requests.length && !unavailable) return null;
+	const target = queue?.target;
+	return (
+		<section
+			className="aui-terminal-request-queue"
+			aria-label="Claude Code の依頼一覧"
+		>
+			<h3>依頼一覧</h3>
+			{unavailable && <output>依頼一覧を取得できませんでした。</output>}
+			{target && queue?.requests.some((row) => row.selectable) && (
+				<p>追加先　{target.task}</p>
+			)}
+			{error && <p role="alert">{error}</p>}
+			<ul>
+				{queue?.requests.map((row) => (
+					<li key={row.id}>
+						<details>
+							<summary>
+								{row.task}{" "}
+								<time dateTime={row.createdAt}>
+									{queueClock.format(new Date(row.createdAt))}
+								</time>
+							</summary>
+							<p className="aui-terminal-request-text">{row.text}</p>
+						</details>
+						<span>{queueStatusLabels[row.status]}</span>
+						{target && row.selectable && (
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={pending}
+								onClick={() => {
+									setError(null);
+									void onSteer(row.id, target.id).then(setError);
+								}}
+							>
+								進行中の作業に追加
+							</Button>
+						)}
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
 
 type FailedAction =
 	| { kind: "start"; message: string }
@@ -158,6 +245,18 @@ export function TerminalWorkspaceView({
 		!action.pending;
 	return (
 		<>
+			<TerminalRequestList
+				queue={resource.requestQueue}
+				unavailable={resource.requestQueueUnavailable}
+				pending={action.pending}
+				onSteer={async (id, targetId) => {
+					const result = await sendRef.current("terminal-steer", {
+						id,
+						targetId,
+					});
+					return result.status === "accepted" ? null : result.message;
+				}}
+			/>
 			{(resource.approvals ?? []).map((approval) => (
 				<div key={approval.id}>
 					<p>{approval.task}</p>

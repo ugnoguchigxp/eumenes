@@ -214,6 +214,7 @@ export function loadEvent(env: StepEnv, event: ConversationEvent): LoadResult {
 		return { status: "gone" };
 	const by: EventBy = event.by;
 	const fields = fieldsOf(event);
+	if (fields?.memory === "history_only") return { status: "gone" };
 	const origin = typeof fields?.origin === "string" ? fields.origin : null;
 	if (event.messageIds.length === 0) {
 		const body = typeof fields?.text === "string" ? fields.text : null;

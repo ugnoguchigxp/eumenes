@@ -169,6 +169,7 @@ function cardsOf(
 		title: d.title,
 		summary: d.summary,
 		useWhen: d.useWhen,
+		...(d.avoidWhen.length ? { avoidWhen: d.avoidWhen } : {}),
 		...(d.minImpact ? { minImpact: d.minImpact } : {}),
 		...(d.general ? { general: true as const } : {}),
 		...(producers.has(d.id) ? { produces: producers.get(d.id)! } : {}),

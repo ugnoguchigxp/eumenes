@@ -604,3 +604,162 @@ test("a decision with no current user evidence does not acquire a work receipt",
 		await h.close();
 	}
 });
+
+test("an unnamed feature search suppresses default development standing and passes avoidWhen", async () => {
+	const { agency, assigned } = recorder();
+	const CALENDAR_WITH_AVOID: ToolchainCard = {
+		...CALENDAR,
+		avoidWhen: ["コードの実装や修正を頼まれた"],
+	};
+	const h = await setup({
+		agency,
+		cards: [CLAUDE, CALENDAR_WITH_AVOID],
+		developmentAgent: CLAUDE.id,
+	});
+	try {
+		const text = "登録済みの予定を確認できる機能を使ってください。";
+		h.state.steps.push(
+			work({
+				kind: "feature",
+				query: "予定確認",
+				authority: text,
+				request: text,
+			}),
+			choice({ choice: CALENDAR_WITH_AVOID.id }),
+		);
+		const run = await h.say(text);
+		expect(h.state.standing).toEqual([undefined]);
+		const selectionCall = h.state.calls.at(-1)!;
+		const payload = JSON.parse(selectionCall.messages.at(-1)!.content) as {
+			candidates: Array<{ id: string; avoidWhen?: string[] }>;
+		};
+		expect(payload.candidates).toEqual([
+			expect.objectContaining({
+				id: CALENDAR_WITH_AVOID.id,
+				avoidWhen: ["コードの実装や修正を頼まれた"],
+			}),
+		]);
+		expect(h.dialogue.answerText(run.id)).toBe(
+			"カレンダーへの依頼を受け付けました。",
+		);
+		expect(assigned).toMatchObject([{ toolchainId: CALENDAR_WITH_AVOID.id }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("an unnamed feature lookup does not report the default development agent when only it is returned", async () => {
+	const { agency, assigned } = recorder();
+	const h = await setup({
+		agency,
+		cards: [CLAUDE],
+		developmentAgent: CLAUDE.id,
+	});
+	try {
+		const text = "登録済みの翻訳機能はありますか？";
+		h.state.steps.push(
+			work({
+				kind: "feature",
+				query: "翻訳",
+				authority: text,
+				request: text,
+				lookupOnly: true,
+			}),
+		);
+		const run = await h.say(text);
+		expect(h.state.standing).toEqual([undefined]);
+		expect(h.dialogue.answerText(run.id)).toContain(
+			"依頼に合う機能を特定できませんでした",
+		);
+		expect(assigned).toEqual([]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("an unassigned development misclassification that fails argument fill evaluates features without Claude standing", async () => {
+	const { agency, assigned } = recorder();
+	const CLAUDE_DIRECT: ToolchainCard = {
+		...CLAUDE,
+		commandInputs: {
+			type: "object",
+			properties: { session: { type: "string", enum: ["current", "new"] } },
+			additionalProperties: false,
+		},
+	};
+	const h = await setup({
+		agency,
+		cards: [CLAUDE_DIRECT, CALENDAR],
+		developmentAgent: CLAUDE_DIRECT.id,
+	});
+	try {
+		const text = "予定表を開いてください。";
+		h.state.steps.push(
+			work({
+				kind: "development",
+				authority: text,
+				request: text,
+			}),
+			choice({ choice: "none" }),
+			choice({ choice: CALENDAR.id }),
+		);
+		const run = await h.say(text);
+		expect(h.state.standing).toEqual([[CLAUDE_DIRECT.id], undefined]);
+		expect(h.dialogue.answerText(run.id)).toBe(
+			"カレンダーへの依頼を受け付けました。",
+		);
+		expect(assigned).toMatchObject([{ toolchainId: CALENDAR.id }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("an unassigned development misclassification with no matching feature cancels work intake and falls back to talk", async () => {
+	const { agency, assigned } = recorder();
+	const CLAUDE_DIRECT: ToolchainCard = {
+		...CLAUDE,
+		commandInputs: {
+			type: "object",
+			properties: { session: { type: "string", enum: ["current", "new"] } },
+			additionalProperties: false,
+		},
+	};
+	const h = await setup({
+		agency,
+		cards: [CLAUDE_DIRECT, WEB],
+		developmentAgent: CLAUDE_DIRECT.id,
+	});
+	try {
+		const text = "ちょっと気分転換に雑談しよう。";
+		h.state.steps.push(
+			work({
+				kind: "development",
+				authority: text,
+				request: text,
+			}),
+			choice({ choice: "none" }),
+			{ text: "もちろんです、何かお話ししましょうか。" },
+		);
+		const run = await h.say(text);
+		expect(h.state.standing).toEqual([[CLAUDE_DIRECT.id], undefined]);
+		expect(h.store.read((db: Database) => workIntake(db, run.id)?.state)).toBe(
+			"cancelled",
+		);
+		expect(h.dialogue.answerText(run.id)).toBe(
+			"もちろんです、何かお話ししましょうか。",
+		);
+		const savedReply = h.store
+			.read((db: Database) =>
+				h.conversation.input.utterancesAfterInTransaction(
+					db,
+					run.conversationId,
+					0,
+				),
+			)
+			.find((u) => u.text === "もちろんです、何かお話ししましょうか。");
+		expect(savedReply?.toolCalls ?? []).toEqual([]);
+		expect(assigned).toEqual([]);
+	} finally {
+		await h.close();
+	}
+});

@@ -1,11 +1,12 @@
 {
 	"package": "eumenes-thought-plan",
-	"version": "0.3.0",
-	"artifact": "eumenes-thought-plan-0.3.0-996cb530c03e.tgz",
-	"sha256": "0d57a68d4a0e29e933577d3ea91829917a966b6536b6011de79d5ba1d8ad55f0",
+	"version": "0.3.1",
+	"artifact": "eumenes-thought-plan-0.3.1-996cb530c03e-42322e0fec99.tgz",
+	"sha256": "42322e0fec99234f4f7a7dea27f95fe5c9609db848a5b05b1e135accb65ae73c",
 	"gitSha": "996cb530c03edb4e36fbe20bf1c8121695b421bc",
-	"dirty": false,
+	"dirty": true,
 	"files": 22,
-	"builtAt": "2026-11-26T12:56:54.660Z",
-	"source": "https://github.com/ugnoguchigxp/eumenes_thought_plan"
+	"builtAt": "2026-12-06T11:09:34.930783+00:00",
+	"source": "https://github.com/ugnoguchigxp/eumenes_thought_plan",
+	"derivedFrom": "eumenes-thought-plan-0.3.0-996cb530c03e.tgz"
 }

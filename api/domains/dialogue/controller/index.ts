@@ -3,6 +3,7 @@ import type { DialogueService } from "..";
 import {
 	publicSubmitSchema,
 	resubmitSchema,
+	screenReportSchema,
 	specialistCommandKinds,
 	specialistCommandSchema,
 	specialistRetargetSchema,
@@ -44,6 +45,14 @@ export function registerDialogue(app: Hono, service: DialogueService) {
 	app.get("/api/conversations/:id/resources", (c) =>
 		c.json(service.conversationResources(c.req.param("id"))),
 	);
+	// The screen the Web shows now: sent when it changes and every 30 seconds while shown (memory only).
+	app.put("/api/conversations/:id/screen", async (c) => {
+		const id = c.req.param("id");
+		if (id.length > 120) return c.json({ error: "invalid_conversation" }, 400);
+		const parsed = await parseJsonBody(c, screenReportSchema);
+		if (!parsed.ok) return parsed.response;
+		return c.json({ accepted: service.reportScreen(id, parsed.data) });
+	});
 	app.post("/api/conversations/:id/recent/clear", async (c) => {
 		if (!(await service.clearRecent(c.req.param("id"))))
 			return c.json({ error: "conversation_busy" }, 409);

@@ -264,3 +264,28 @@ test("explicit ids offer exact available toolchains in order and lexical trigram
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("toolchain candidates propagate non-empty avoidWhen and omit empty avoidWhen", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-candidates-avoid-when-"));
+	const store = openStore(join(dir, "db"), migrations);
+	const caps = createCapabilities(store, new Set(["othello"]), {
+		bundleHost: offlineBundleHost,
+	});
+	try {
+		await caps.seed();
+		const offered = store.read((db) =>
+			caps.toolchainCandidatesInTransaction(db, {
+				text: "",
+				available: () => true,
+				ids: ["othello.open", "read_memory"],
+			}),
+		);
+		const othello = offered.find((c) => c.id === "othello.open");
+		const readMemory = offered.find((c) => c.id === "read_memory");
+		expect(othello?.avoidWhen?.length).toBeGreaterThan(0);
+		expect(readMemory?.avoidWhen).toBeUndefined();
+	} finally {
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

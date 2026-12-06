@@ -17,7 +17,6 @@ import { openStore } from "../api/infrastructure/sqlite";
 import { appBackends } from "../apps/server";
 
 const BACKENDS = [
-	"canvas",
 	"docling",
 	...appBackends,
 	"markdown",

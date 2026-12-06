@@ -1,6 +1,6 @@
 # Canvasアプリ改善の実装・検証記録
 
-2026-11-23。[改善計画](../../.todo/canvas-app-improvement-plan-2026-11-23.md)の実装開始依頼を受け、C01〜C05とC07の実装・回帰試験、C06の容量測定を実施した。保持期間・自動削除・DB移行は未決定である。
+2026-11-23。[改善計画](../../.archived/canvas-app-improvement-plan-2026-11-23.md)の実装開始依頼を受け、C01〜C05とC07の実装・回帰試験、C06の容量測定を実施した。保持期間・自動削除・DB移行は未決定である。
 
 以下は初回実装時の記録である。再レビューで見つかった4件の改修結果は、末尾の「再レビュー後の追加4件の改修」を参照する。
 
@@ -25,7 +25,7 @@
 - 公開済みのCanvas v1定義7件、binding、artifactと旧schemaを維持し、`canvas.app@2`、`canvasProduceV2`、`canvas.find@1`、payload version 2を追加した。新規DB・旧版登録済みDBで更新と再登録の冪等性を確認した。
 - 実行前の旧payload v1は、欠けた原文・版を推測せず`canvas_request_version_expired`で終了する。旧版の新規制作は受付可能、版参照を持たない旧版の編集は依頼の送り直しを求める。保存済み作品・版・候補・受領記録の形式は維持する。
 - 配布元`eumenes_canvas`の基準commitは`09e3814650ac11cebdfb909ce054fbc6f12f0150`。未コミットの変更を完全なsource patchとして同梱した。基準commitへの適用と変更13ファイルの一致を確認した。
-- 配布物は`eumenes-canvas-0.1.1-0b2fbc83f612.tgz`。SHA-256は`0b2fbc83f612c6805a80d94f7e3c66739c24974c382e37947b36ecebc0697282`。型宣言・exportを生成し、EumenesのPlaywrightを再利用する。[来歴](../../../vendor/canvas/provenance.json)に各hashを記録した。
+- 配布物は`eumenes-canvas-0.1.1-0b2fbc83f612.tgz`。SHA-256は`0b2fbc83f612c6805a80d94f7e3c66739c24974c382e37947b36ecebc0697282`。型宣言・exportを生成し、EumenesのPlaywrightを再利用する。当時の Git 履歴にある `vendor/canvas/provenance.json`に各hashを記録した。
 - 同じソースからの再生成で同じ配布物hashを確認。インストール済み版・lockfile・配布物と、不要tarballが残っていないことを検査した。旧tarballは依存更新後に除去した。
 
 ## 固定応答・ブラウザー検証

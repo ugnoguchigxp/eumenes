@@ -136,9 +136,48 @@ test("a task that finishes while its API is away reports to its original convers
 			timeout: 5000,
 			interval: 10,
 		});
+		const steerId = crypto.randomUUID();
+		const steerText = "Include the selected follow-up in the report";
+		await active.store.write((tx) =>
+			active.terminals.enqueueInTransaction(tx, {
+				attemptId: steerId,
+				owner: "direct",
+				target: "current",
+				mode: "work",
+				projectId: "eumenes",
+				origin: "conversation",
+				conversationId,
+				task: steerText.slice(0, 40),
+				prompt: steerText,
+			}),
+		);
+		await active.terminals.reserveSteer(steerId, attemptId, conversationId);
+		const request = {
+			sessionId: claudeId,
+			promptId: "turn",
+			batchId: "a".repeat(64),
+		};
+		const steerHook = (kind: "claim" | "received") =>
+			fetch(`http://localhost/hooks/terminals/${originalTerminal.id}/steer`, {
+				unix: socket,
+				method: "POST",
+				headers: { "x-eumenes-hook-token": token },
+				body: JSON.stringify({
+					...request,
+					kind,
+					...(kind === "received" ? { requestId: steerId } : {}),
+					expiresAt: Date.now() + 1500,
+				}),
+			});
+		expect(await (await steerHook("claim")).json()).toEqual({
+			requestId: steerId,
+			text: steerText,
+		});
+		expect((await steerHook("claim")).status).toBe(204);
 		host.preserve(true);
 		await closeApi();
 		expect(stopped).toBe(0);
+		expect((await steerHook("received")).status).toBe(204);
 		const stop = {
 			hook_event_name: "Stop",
 			prompt_id: "turn",
@@ -153,6 +192,9 @@ test("a task that finishes while its API is away reports to its original convers
 			state: "completed",
 			lastReport: report,
 		});
+		expect(
+			active.terminals.requestQueue(conversationId).requests,
+		).toMatchObject([{ id: steerId, status: "steer_handed_over" }]);
 		expect(active.terminals.list().sessions).toMatchObject([
 			{ id: originalTerminal.id, run: originalTerminal.run, status: "running" },
 		]);

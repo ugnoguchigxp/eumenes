@@ -9,7 +9,7 @@ import { getLogger } from "../../../api/infrastructure/logger";
 import type { AppDialogue } from "../../contracts";
 
 export const DROP_DUEL_ADAPTER_REF = "adapter:drop-duel@1";
-const artifactRevisionId = "artifact:drop-duel.screen@1";
+const artifactRevisionId = "artifact:drop-duel.screen@2";
 const launcherReceiptId = "launcher";
 
 export const describeDropDuelAdapter = () => ({

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createFixture } from "./fixture";
 
 const TOKEN = "fixture-api-token-0123456789abcdef";
@@ -23,17 +23,7 @@ const apiFetch = (input: string, init: RequestInit = {}) =>
 		...init,
 		headers: { Authorization: `Bearer ${TOKEN}`, ...init.headers },
 	});
-/** Waits for the page to present `count` animation frames, not for wall-clock time. */
-const animationFrames = (page: Page, count: number) =>
-	page.evaluate(
-		(frames) =>
-			new Promise<void>((resolve) => {
-				const step = (left: number) =>
-					left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1));
-				step(frames);
-			}),
-		count,
-	);
+test.use({ launchOptions: { args: ["--mute-audio"] } });
 test.beforeAll(async () => {
 	dir = mkdtempSync(join(tmpdir(), "eumenes-browser-"));
 	({ apiPort, webPort, larmPort } = await fixture.startVoiceStack({
@@ -69,123 +59,39 @@ test.beforeEach(async ({ page }) => {
 		});
 	});
 });
-test.describe("light avatar rendering", () => {
-	test("light avatar stays behind usable chat", async ({ playwright }) => {
-		test.setTimeout(60000);
-		const browser = await playwright.chromium.launch({
-			args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-		});
-		try {
-			const context = await browser.newContext();
-			const page = await context.newPage();
-			const url = `http://127.0.0.1:${webPort}`;
-			await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-			await page.setViewportSize({ width: 390, height: 844 });
-			await page.goto(url);
-			const canvas = page.locator(".light-avatar-background canvas");
-			const avatar = page.locator(".light-avatar-background");
-			// The three.js chunk is imported when the main thread is idle (up to ~1.5s), then
-			// software GL builds the model: allow for both before the first canvas.
-			await expect(avatar).toHaveAttribute("data-avatar-state", "ready", {
-				timeout: 30000,
-			});
-			await expect(avatar).toHaveAttribute("data-avatar-motion", "static");
-			await expect(canvas).toHaveCount(1, { timeout: 30000 });
-			await expect(canvas).toBeVisible();
-			expect(
-				await canvas.evaluate((element) => {
-					const canvas = element as HTMLCanvasElement;
-					return canvas.getContext("webgl2")?.getContextAttributes()?.alpha;
-				}),
-			).toBe(true);
-			await expect(page.locator(".chat-panel")).toHaveCSS(
-				"background-color",
-				"rgba(0, 0, 0, 0)",
-			);
-			const still = await canvas.screenshot();
-			// Let the page present a run of animation frames: with reduced motion none may differ.
-			await animationFrames(page, 15);
-			expect((await canvas.screenshot()).equals(still)).toBe(true);
-			const stillCanvas = await canvas.elementHandle();
-			await page.emulateMedia({ reducedMotion: "no-preference" });
-			// A motion preference change keeps the canvas: only the playback is switched.
-			await expect(avatar).toHaveAttribute("data-avatar-motion", "animated");
-			await expect(avatar).toHaveAttribute("data-avatar-state", "ready");
-			expect(await stillCanvas!.evaluate((node) => node.isConnected)).toBe(
-				true,
-			);
-			await expect(canvas).toHaveCount(1);
-			const breathing = await canvas.screenshot();
-			await expect
-				.poll(async () => (await canvas.screenshot()).equals(breathing))
-				.toBe(false);
-			const movingCanvas = await canvas.elementHandle();
-			await page.emulateMedia({ reducedMotion: "reduce" });
-			await expect(avatar).toHaveAttribute("data-avatar-motion", "static");
-			expect(await movingCanvas!.evaluate((node) => node.isConnected)).toBe(
-				true,
-			);
-			await expect(canvas).toHaveCount(1);
-			await animationFrames(page, 15);
-			const paused = await canvas.screenshot();
-			await animationFrames(page, 15);
-			expect((await canvas.screenshot()).equals(paused)).toBe(true);
-			// Hiding the tab pauses the playback without rebuilding the canvas.
-			const setVisibility = (state: "hidden" | "visible") =>
-				page.evaluate((next) => {
-					Object.defineProperty(document, "visibilityState", {
-						configurable: true,
-						get: () => next,
-					});
-					document.dispatchEvent(new Event("visibilitychange"));
-				}, state);
-			await setVisibility("hidden");
-			await expect(avatar).toHaveAttribute("data-avatar-state", "paused");
-			expect(await movingCanvas!.evaluate((node) => node.isConnected)).toBe(
-				true,
-			);
-			await expect(canvas).toHaveCount(1);
-			await setVisibility("visible");
-			await expect(avatar).toHaveAttribute("data-avatar-state", "ready");
-			expect(await movingCanvas!.evaluate((node) => node.isConnected)).toBe(
-				true,
-			);
-			await page
-				.getByRole("textbox", { name: "メッセージ" })
-				.fill("配置の確認");
-			await expect(
-				page.getByRole("button", { name: "送信", exact: true }),
-			).toBeEnabled();
-			const composer = await page.locator(".chat-composer").boundingBox();
-			expect(composer).not.toBeNull();
-			expect(composer!.y + composer!.height).toBeLessThanOrEqual(844);
-			await expect(
-				page.getByRole("textbox", { name: "メッセージ" }),
-			).toHaveValue("配置の確認");
-			const fallback = await context.newPage();
-			try {
-				await fallback.addInitScript(() => {
-					Object.defineProperty(window, "WebGL2RenderingContext", {
-						value: undefined,
-					});
-				});
-				await fallback.goto(url);
-				await fallback
-					.getByRole("textbox", { name: "メッセージ" })
-					.fill("描画なしでも入力");
-				await expect(
-					fallback.locator(".light-avatar-background canvas"),
-				).toHaveCount(0);
-				await expect(
-					fallback.getByRole("button", { name: "送信", exact: true }),
-				).toBeEnabled();
-			} finally {
-				await fallback.close();
-			}
-		} finally {
-			await browser.close();
-		}
-	});
+test("the mobile composer stays usable and backgrounds can switch when Live2D cannot load", async ({
+	page,
+}) => {
+	await page.route("**/live2d/hiyori/**", (route) =>
+		route.fulfill({ status: 404 }),
+	);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`http://127.0.0.1:${webPort}`);
+	const avatar = page.locator(".hiyori-avatar-background");
+	await expect(avatar).toHaveAttribute("data-avatar-state", "load-failed");
+	await expect(avatar.locator(".hiyori-avatar-unavailable")).toBeVisible();
+	await expect(avatar.locator("canvas")).toHaveCount(0);
+	const message = page.getByRole("textbox", { name: "メッセージ" });
+	await message.fill("描画なしでも入力");
+	await expect(
+		page.getByRole("button", { name: "送信", exact: true }),
+	).toBeEnabled();
+	await expect(message).toHaveValue("描画なしでも入力");
+	const composer = await page.locator(".chat-composer").boundingBox();
+	expect(composer).not.toBeNull();
+	expect(composer!.y + composer!.height).toBeLessThanOrEqual(844);
+
+	const background = page.getByRole("combobox", { name: "会話の背景" });
+	await background.click();
+	await page.getByRole("option", { name: "Spatial" }).click();
+	await expect(background).toContainText("Spatial");
+	await expect(page.locator(".spatial-container")).toBeAttached();
+	await expect(avatar).toHaveCount(0);
+	await expect(message).toHaveValue("描画なしでも入力");
+
+	await background.click();
+	await page.getByRole("option", { name: "桃瀬ひより（Live2D）" }).click();
+	await expect(avatar).toHaveAttribute("data-avatar-state", "load-failed");
 });
 test("exported LARM token connects the UI and CLI without browser credentials", async ({
 	page,

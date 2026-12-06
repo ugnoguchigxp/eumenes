@@ -6,6 +6,7 @@ const TOKEN = "fixture-token-for-toolchain-browser";
 const TITLE = "設定";
 
 test.setTimeout(60000);
+test.use({ launchOptions: { args: ["--mute-audio"] } });
 let apiPort: number, webPort: number;
 const fixture = createFixture();
 const auth = { authorization: `Bearer ${TOKEN}` };
@@ -62,7 +63,9 @@ async function openHub(page: Page) {
 	await page.goto(`http://127.0.0.1:${webPort}`);
 	await page.getByRole("button", { name: "アーティファクトを開く" }).click();
 	await page.getByRole("menuitem", { name: TITLE, exact: true }).click();
-	await expect(page.getByRole("button", { name: "会話" })).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "会話", exact: true }),
+	).toBeVisible();
 }
 
 /** From the hub, opens one registered screen in its own tab. */
@@ -91,7 +94,7 @@ test("the launcher exposes one settings artifact", async ({ page }) => {
 		).toHaveCount(0);
 	await page.getByRole("menuitem", { name: TITLE, exact: true }).click();
 	for (const name of ["会話", "音声と入力", "表示", "記録"])
-		await expect(page.getByRole("button", { name })).toBeVisible();
+		await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
 	// Nothing opens by itself.
 	await expect(
 		page
@@ -216,46 +219,26 @@ test("display previews the subtitle before saving", async ({
 	expect(await savedSettings(request)).toEqual(before);
 });
 
-test("display has an animation tab that plays every motion on the background spirit", async ({
+test("Display has Live2D by default and keeps the subtitle preview alongside its settings", async ({
 	page,
 	request,
 }) => {
 	const before = await savedSettings(request);
 	await openHub(page);
 	await openFromHub(page, "表示");
-	const background = page.locator(".light-avatar-background");
-	await expect(background).toHaveAttribute("data-avatar-state", "ready", {
-		timeout: 30000,
-	});
-	const tabs = page.getByLabel("表示の設定の区分");
-	await expect(tabs.getByRole("tab", { name: "表示" })).toBeVisible();
-	await tabs.getByRole("tab", { name: "アニメーション" }).click();
-	const lab = page.locator(".light-spirit-lab");
-	await expect(lab).toHaveAttribute("data-lab-state", "ready", {
-		timeout: 30000,
-	});
-	// One spirit: the lab drives the conversation background and draws no canvas of its own.
-	await expect(lab.locator("canvas")).toHaveCount(0);
-	await expect(background).toHaveAttribute("data-avatar-state", "motion-lab");
-	await expect(background.locator("canvas")).toHaveCount(1);
-	for (const group of ["状態", "発話", "感情と仕草", "待機中の仕草"])
-		await expect(page.getByRole("group", { name: group })).toBeVisible();
-	await page.getByRole("button", { name: "うれしい" }).click();
-	await expect(lab.locator(".light-spirit-lab-status")).toContainText(
-		"うれしい",
+	const background = page.getByRole("group", { name: "会話の背景" });
+	await expect(background.getByRole("button")).toHaveText([
+		"桃瀬ひより（Live2D）",
+		"Spatial",
+	]);
+	await expect(
+		background.getByRole("button", { name: "桃瀬ひより（Live2D）" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByLabel("Live2Dの背景色")).toBeVisible();
+	await expect(page.getByTestId("subtitle")).toBeVisible();
+	await expect(page.getByRole("tab", { name: "アニメーション" })).toHaveCount(
+		0,
 	);
-	await page.getByLabel("変化版").selectOption({ label: "跳ねて1回転" });
-	await expect(lab.locator(".light-spirit-lab-status")).toContainText(
-		"跳ねて1回転",
-	);
-	await page.getByRole("switch", { name: "発話を重ねる" }).click();
-	await page.getByRole("switch", { name: "ボーンを表示する" }).click();
-	await page.getByRole("button", { name: "停止" }).click();
-	await expect(page.getByRole("button", { name: "再生" })).toBeVisible();
-	await tabs.getByRole("tab", { name: "表示" }).click();
-	// Leaving the tab hands the spirit back to the conversation.
-	await expect(background).toHaveAttribute("data-avatar-state", "ready");
-	// Trying motions never writes settings.
 	expect(await savedSettings(request)).toEqual(before);
 });
 

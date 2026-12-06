@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { waitFor } from "../../../api/infrastructure/wait-for";
 import { harness } from "../../../api/application/toolchain/toolchain.fixture";
 
-const revisionId = "artifact:drop-duel.screen@1";
+const revisionId = "artifact:drop-duel.screen@2";
 const base = "/api/toolchain-artifacts/" + encodeURIComponent(revisionId);
 type Harness = Awaited<ReturnType<typeof harness>>;
 
@@ -61,7 +61,7 @@ test("the duel screen is on the launcher and reads its source", async () => {
 			expect.objectContaining({
 				artifactRevisionId: revisionId,
 				toolchainId: "drop-duel.open",
-				launcher: expect.objectContaining({ label: "連鎖ドロップ対戦" }),
+				launcher: expect.objectContaining({ label: "ぷにぷにドロップ" }),
 			}),
 		]);
 		const source = await (await h.request(base + "/sources/drop-duel")).json();
@@ -95,7 +95,7 @@ test("a phase of the duel is told to the conversation the screen is open in, onc
 		}>;
 		const text = told.at(-1)!.content;
 		expect(text).toContain(
-			"【通知】連鎖ドロップ対戦の画面で局面が動いた。第1試合: 利用者が4連鎖、石を18個送った。",
+			"【通知】ぷにぷにドロップの画面で局面が動いた。第1試合: 利用者が4連鎖、石を18個送った。",
 		);
 		expect(text).toContain("決定モデル（探索AI）がリアルタイムに操作していて");
 		expect(text).toContain(

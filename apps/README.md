@@ -6,7 +6,7 @@ Eumenes 本体の上で動くアプリ（toolchain＋画面）を、本体とは
 | --- | --- | --- |
 | `othello` | オセロ | [docs/othello.md](../docs/othello.md) |
 | `chess` | チェス | [docs/chess.md](../docs/chess.md) |
-| `drop-duel` | 連鎖ドロップ対戦 | [docs/drop-duel.md](../docs/drop-duel.md) |
+| `drop-duel` | ぷにぷにドロップ | [docs/drop-duel.md](../docs/drop-duel.md) |
 
 ## 1アプリの中身
 

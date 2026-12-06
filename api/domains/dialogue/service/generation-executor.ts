@@ -44,5 +44,6 @@ export function createGenerationExecutor(
 		execute,
 		handover: () => x.state.handover,
 		answered: (refused?: boolean) => answered(x, refused),
+		resetOffers: x.resetOffers,
 	};
 }

@@ -10,9 +10,11 @@
 
 起動するプログラムは `claude` に固定し、作業ディレクトリは backend の作業ディレクトリ（通常はリポジトリのルート）。`claude` が backend の PATH に無いと、画面は理由を表示し、入口は会話にもランチャーにも出ない（adapter の可用性が false）。
 
-公開版は `artifact:terminals.workspace@2`。名称「ターミナル」で見出し・追加・閉じるを持っていた `@1` は bundle から外し、登録済み DB には旧 revision のデータとして残る（`@2` が公開される）。
+公開版は `artifact:terminals.workspace@3`。Claude Code の画面の「依頼一覧」に、同じ会話から受け付けた依頼と送信状況が表示される。
 
-会話から Claude Code に頼むと（`toolchain:claude-code.request@9`）、依頼は対話用端末の `claude` に渡り、この画面が自動で開く。画面の Claude Code がそのまま作業し、終わると発言元の会話に報告する。開いたままの画面で端末が消えた（backend の再起動など）ときは、もう一度だけ起動する。開発監督と登録目標は画面を持たない `claude-code.supervised` を使う。 [決定の記録](../spec/claude-code-terminal-supervision-2026-12-05.md)
+送信待ちの依頼の「進行中の作業に追加」を押すと、選んだ依頼が現在の作業の次のツール実行の区切りで Claude Code に渡る。追加前に作業が終了したときは元の順番で通常送信に戻る。引き渡しを確認できなかった依頼には、その状態を表示する。開発環境で端末ホストを更新した後に起動した Claude Code 端末がこの操作に対応する。 [設計と受入条件](../spec/claude-code-queued-request-steer-2026-12-06.md)
+
+会話から Claude Code に頼むと（`toolchain:claude-code.request@10`）、依頼は対話用端末の `claude` に渡り、この画面が自動で開く。画面の Claude Code がそのまま作業し、終わると発言元の会話に報告する。開いたままの画面で端末が消えた（backend の再起動など）ときは、もう一度だけ起動する。開発監督と登録目標は画面を持たない `claude-code.supervised` を使う。 [決定の記録](../spec/claude-code-terminal-supervision-2026-12-05.md)
 
 専任担当に任せた作業の質問と報告は依頼元の会話に届く。 [2026年11月29日の表示方針](../spec/.archived/claude-code-task-terminal-view-2026-11-25.md)
 
@@ -35,15 +37,15 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 - 本文は引数として渡し、shell を通さない。`-` で始まる本文はオプションと解釈されないよう先頭に空白を足す。貼り付けは bracketed paste。
 - 起動時に指定する作業ディレクトリは、依頼の `projectId`（登録済みのプロジェクトだけ）から host が決める。入力からパスを受け取らない。当面の登録は `eumenes`（backend の作業ディレクトリ）だけ。
 - 受け付けない場合: フックの宛先が無効・`curl` が無い・保存先（store）が無い → `terminal_tracking_unavailable`、未登録のプロジェクト → `terminal_project_unknown`、同じ id で中身が違う → `terminal_request_conflict`、制御文字を含む本文 → `terminal_prompt_invalid`（同じなら保存済みを返す replay）。
-- 受付時の回答には `{delivered:"queued", task, completed:false, reportedWhenDone:true}` を渡す。受付後の状態確認や報告には、依頼表の現在の `{state, task}` を使う。受領票（`domain:claude-code.receipt@1`）は保存時に固定される `{attemptId, task, target}`。同じ operation の requestId は同じ依頼を指す。作業中の PTY は、作業が終わってから次の依頼を受け取る。
+- 受付時の回答には `{delivered:"queued", task, completed:false, reportedWhenDone:true}` を渡す。受付後の状態確認や報告には、依頼表の現在の `{state, task}` を使う。受領票（`domain:claude-code.receipt@1`）は保存時に固定される `{attemptId, task, target}`。同じ operation の requestId は同じ依頼を指す。通常送信では作業が終わってから次の依頼を受け取る。画面から途中の追加を指定した依頼は、同じ作業の `PostToolBatch` フックに返す。
 
 会話エージェントが `delegate` で確定した依頼文を、追加の推論を挟まずに端末へ渡す。作業の表示名は依頼文の先頭から作る。セッションの既定値は `current` で、会話が別セッションを指定するときは同じ呼び出しで `inputs.session` に `new` を渡す。
 
 | 単位 | revision |
 | --- | --- |
 | tool / package | `tool:claude-code.request@3`・`package:claude-code.request@3`（入力 `builtin:claudeCodeHandoff`） |
-| toolchain | `toolchain:claude-code.request@9` → `binding:claude-code.request@4`・`artifact:terminals.workspace@2` |
-| binding | `binding:claude-code.request@4` → `adapter:terminals@1` の `claude-code.handoff`（結果 `domain:claude-code.receipt@1`） |
+| toolchain | `toolchain:claude-code.request@10` → `binding:claude-code.request@5`・`artifact:terminals.workspace@3` |
+| binding | `binding:claude-code.request@5` → `adapter:terminals@1` の `claude-code.handoff`（結果 `domain:claude-code.receipt@1`） |
 | エラー修正 | `profile:claude-code.repair@2`・`skill:claude-code.repair@2`・`package:claude-code.repair@2`・`toolchain:claude-code.repair@2`（会話関数 `repair_error`、`binding:claude-code.repair@2` → 同じ操作）。発生したエラーを利用者が「調べて修正して」と頼んだときだけ使う。`minImpact: modify_existing` で実行前の確認が必須。作業は2回に分ける。1回目は分析だけ（対象 run の error-report を `bun run cli -- run <runId> --error-report` で読み、再現し、原因を評価して改善案を報告する。実装しない）。利用者が改善案を承認して改めて依頼したときだけ、2回目で承認された範囲を実装し、対象 domain の試験と差分を報告する。対象の run は会話で示された失敗から特定し、候補の一覧から選ぶ仕組みは持たない（特定できなければ確認質問で止まる）。自動では始まらない |
 
 ## フックと追跡
@@ -86,7 +88,7 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 | --- | --- | --- |
 | domain | `api/domains/terminals/` | `Bun.spawn` の `terminal`（PTY、POSIXのみ）でセッションを保持（生きているプロセスの上限4）。出力の直近 512 KiB を保持し、開き直した画面へ先に流す。開発ランチャーの端末ホストは PTY・出力・未処理のフックを API の外に保持する。作業依頼は SQLite に保存する（`service/ledger.ts`＝状態遷移と購読者、`service/dispatcher.ts`＝送信器、`service/host.ts`＝開発時の端末ホスト、`service/hook-events.ts`＝フックの適用） |
 | HTTP | `GET/POST /api/terminals`、`POST …/:id/input`・`/resize`・`/restart`、`GET …/:id/output`（SSE） | 一覧は PTY セッションを返す。出力の `output` は base64、`exit` は実行終了。出力 API は専任担当の作業IDでも記録を取得できる。Bearer token・同一 origin・loopback を通る |
-| bundle | `api/domains/capabilities/bundles/terminals-screen.bundle.json` | 単独公開 artifact `artifact:terminals.workspace@2`（launcher「Claude Code」）。source `terminals` → `adapter:terminals@1` の `query:terminals.sessions@1`。起動・再起動は `local` action |
+| bundle | `api/domains/capabilities/bundles/terminals-screen.bundle.json` | 公開 artifact `artifact:terminals.workspace@3`（launcher「Claude Code」）。source `terminals` → `adapter:terminals@1` の `query:terminals.sessions@1`。画面操作は認証済みの端末 API を呼ぶ `local` action |
 | backend adapter | `api/application/work/terminals-adapter.ts` | 表示する対話用端末1件の source と可用性、会話からの `claude-code.handoff`（write、`enqueueInTransaction`、requestId で replay） |
 | OpenUI | `packages/artifact-ui/src/terminal-components.tsx`（view `terminal-workspace`） | source の端末を DesignSystem の `TerminalWorkspace` へ渡す。対話用端末が無ければ開いた時に一つ起動する。出力・入力は `ArtifactRuntime.openTerminal` 経由。領域いっぱいの高さは `web/src/app.css` の `.artifact-panel-body:has(.terminal-workspace)` が渡す |
 | Web adapter | `web/src/domains/terminals/` | 一覧の取得、local action の API 呼出し、出力の購読（`exit` 無しで切れたら端末を初期化して再接続）、入力の順序保証（一度に一件、待つ間の入力をまとめる）、resize の間引き |

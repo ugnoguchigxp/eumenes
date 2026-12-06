@@ -64,7 +64,6 @@ export * from "./components/BrowserWorkspace";
 export * from "./components/MusicWorkspace";
 export * from "./components/Playlist";
 export * from "./components/GenerationStatus";
-export * from "./components/LightSpiritLab";
 export * from "./components/MusicLibraryControls";
 export * from "./components/SettingsPanels";
 export * from "./components/Subtitle";
@@ -139,7 +138,5 @@ export type {
 	MarkdownDraft,
 	MarkdownWorkspaceProps,
 } from "./components/MarkdownWorkspace/types";
-
-export { CanvasWorkbench } from "./components/CanvasWorkbench";
 
 export * from "./components/VideoWorkspace";

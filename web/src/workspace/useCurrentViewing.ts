@@ -131,10 +131,10 @@ export function useCurrentViewing(
 				return uri ? { resource: uri, screen } : { screen };
 			}
 		}
-		if (viewing) return viewing;
+		if (viewing) return { ...viewing, screen: null };
 		const uri =
 			viewingUriOf(current, entries, adapters) ??
 			(!current ? worksScreen.viewing() : null);
-		return uri ? { resource: uri } : undefined;
+		return uri ? { resource: uri, screen: null } : { screen: null };
 	}, [specialistViewing, cache, adapters]);
 }

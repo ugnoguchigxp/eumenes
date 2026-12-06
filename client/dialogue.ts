@@ -9,6 +9,7 @@ import {
 	specialistSessionResponseSchema,
 	type PublicSubmit,
 	type Resubmit,
+	type ScreenReport,
 	type SpecialistCommand,
 	type SpecialistCommandKind,
 	type SpecialistRetarget,
@@ -132,6 +133,18 @@ export function dialogueClient(transport: Transport) {
 				z.object({ ok: z.literal(true) }),
 				`/api/conversations/${encodeURIComponent(conversationId)}/recent/clear`,
 				json({}),
+			),
+		/** Tells the backend the screen the Web shows now (or that it closed it); kept in memory only. */
+		reportScreen: async (
+			conversationId: string,
+			report: ScreenReport,
+			signal?: AbortSignal,
+		) =>
+			callJson(
+				transport,
+				z.object({ accepted: z.boolean() }),
+				`/api/conversations/${encodeURIComponent(conversationId)}/screen`,
+				{ ...json(report, "PUT"), ...(signal ? { signal } : {}) },
 			),
 	};
 }

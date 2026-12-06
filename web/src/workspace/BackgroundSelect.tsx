@@ -13,9 +13,8 @@ import type { useBackground } from "../domains/settings";
 
 // Same labels as the settings page's 会話の背景 options.
 const labels: Record<BackgroundKind, string> = {
-	"light-fairy": "光の妖精",
-	spatial: "Spatial",
 	"live2d-hiyori": "桃瀬ひより（Live2D）",
+	spatial: "Spatial",
 };
 
 export function BackgroundSelect({

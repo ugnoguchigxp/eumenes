@@ -40,6 +40,7 @@ import { migrations as terminalsMigrations } from "../domains/terminals";
 import { migrations as kanbanMigrations } from "../domains/kanban";
 import { migrations as queueMigrations } from "../domains/queue";
 import { retiredAppDevelopmentMigrations } from "./retired-app-development-migrations";
+import { retireCanvasMigration } from "./toolchain/retire-canvas-migration";
 import {
 	retiredCodingMigrations,
 	retiredCodingSupervisionMigrations,
@@ -202,6 +203,7 @@ const catalog: readonly Migration[] = [
 	...markdownMigrations,
 	...pipelinesMigrations,
 	...retiredAppDevelopmentMigrations,
+	retireCanvasMigration,
 	...collaborationMigrations,
 	...excalidrawMigrations,
 	...objectRecognitionMigrations,

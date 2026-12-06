@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { artifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import { createClient } from "../../../../client";
+import { ApiConnectionError, ApiError } from "../../../../client/transport";
 import { readScreenState } from "./screen-observation";
 import {
 	ToolchainArtifactHost,
@@ -15,7 +16,10 @@ const revision = "artifact:sample.screen@1";
 const adapterRef = "adapter:sample@1";
 const observation = () => readScreenState("tab", revision);
 
-function setup(prepareAdapter?: ToolchainArtifactHostProps["prepareAdapter"]) {
+function setup(
+	prepareAdapter?: ToolchainArtifactHostProps["prepareAdapter"],
+	error?: Error,
+) {
 	const artifact = artifactDefinitionV1.parse({
 		kind: "artifact",
 		id: "sample.screen",
@@ -35,12 +39,15 @@ function setup(prepareAdapter?: ToolchainArtifactHostProps["prepareAdapter"]) {
 	});
 	const client = {
 		...createClient("http://127.0.0.1"),
-		toolchainArtifact: async () => ({
-			artifact,
-			artifactRevisionId: revision,
-			digest: "test",
-			scopeRef: "scope:main",
-		}),
+		toolchainArtifact: async () => {
+			if (error) throw error;
+			return {
+				artifact,
+				artifactRevisionId: revision,
+				digest: "test",
+				scopeRef: "scope:main",
+			};
+		},
 	};
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -61,6 +68,25 @@ function setup(prepareAdapter?: ToolchainArtifactHostProps["prepareAdapter"]) {
 }
 
 const emptyRegistry = { get: () => undefined };
+
+test.each([
+	{
+		error: new ApiError(404, "artifact_not_found"),
+		message: "この画面は現在利用できません。",
+	},
+	{
+		error: new ApiConnectionError(),
+		message: "画面の定義を取得できません。接続を確認してください。",
+	},
+])(
+	"explains why the saved screen cannot open ($error.message)",
+	async ({ error, message }) => {
+		const { view } = setup(undefined, error);
+		render(view(true));
+		expect((await screen.findByRole("alert")).textContent).toBe(message);
+		expect(observation()).toMatchObject({ phase: "error" });
+	},
+);
 
 test("a definition without an installed adapter reports an unavailable screen", async () => {
 	const { view } = setup();

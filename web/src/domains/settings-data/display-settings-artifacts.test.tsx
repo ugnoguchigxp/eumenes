@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 
 beforeEach(() => {
-	// jsdom does not implement the browser preference API used by the motion tab.
+	// jsdom does not implement the browser preference API used by the settings UI.
 	vi.stubGlobal("matchMedia", () => ({ matches: false }));
 });
 afterEach(() => {
@@ -68,10 +68,7 @@ test("display edits preview before saving, review all five fields, keep a confli
 	fireEvent.click(
 		await screen.findByRole("button", { name: "設定の変更をすべて保存" }),
 	);
-	// The section and shared draft bar both report the current result.
-	expect(
-		await screen.findAllByText(/別の画面で設定が変更されました/),
-	).toHaveLength(2);
+	await screen.findByText(/別の画面で設定が変更されました/);
 	expect(screen.getByLabelText("字幕のデザイン")).toHaveProperty(
 		"value",
 		"classic",
@@ -83,7 +80,7 @@ test("display edits preview before saving, review all five fields, keep a confli
 	fireEvent.click(
 		screen.getByRole("button", { name: "設定の変更をすべて保存" }),
 	);
-	expect(await screen.findAllByText("変更を適用しました")).toHaveLength(2);
+	await screen.findByText("変更を適用しました");
 	expect(backend.saved().general).toMatchObject({
 		background: "spatial",
 		theme: "dark",
@@ -120,10 +117,11 @@ test("an optional key is unset by sending an unset change, and the default stays
 	fireEvent.change(screen.getByLabelText("会話の背景"), {
 		target: { value: "" },
 	});
+	expect(await screen.findByLabelText("Live2Dの背景色")).toBeTruthy();
 	fireEvent.click(
 		screen.getByRole("button", { name: "設定の変更をすべて保存" }),
 	);
-	expect(await screen.findAllByText("変更を適用しました")).toHaveLength(2);
+	await screen.findByText("変更を適用しました");
 	expect(backend.sent[0]!.input).toMatchObject({
 		changes: [{ fieldId: "display.background", unset: true }],
 	});
@@ -152,6 +150,8 @@ test("choices outside the registration, a foreign value type and a stale event a
 
 test("the Live2D colour shows only for the Live2D background, saves a colour and returns to the gradient by deleting its key", async () => {
 	const backend = createSettingsBackend();
+	const initial = backend.saved();
+	initial.general.background = "spatial";
 	render(
 		<Screens backend={backend} start="display" cache={newCache(backend)} />,
 	);
@@ -171,7 +171,7 @@ test("the Live2D colour shows only for the Live2D background, saves a colour and
 	fireEvent.click(
 		screen.getByRole("button", { name: "設定の変更をすべて保存" }),
 	);
-	expect(await screen.findAllByText("変更を適用しました")).toHaveLength(2);
+	await screen.findByText("変更を適用しました");
 	expect(backend.saved().general).toMatchObject({
 		background: "live2d-hiyori",
 		avatarBackgroundColor: "#f0e6d2",

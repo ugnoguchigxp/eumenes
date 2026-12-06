@@ -1,4 +1,9 @@
-import type { GoalStep, GoalStepContext } from "eumenes-agency/agenda";
+import {
+	questionOffered,
+	type GoalQuestionBlocker,
+	type GoalStep,
+	type GoalStepContext,
+} from "eumenes-agency/agenda";
 import type { GoalProgress } from "eumenes-agency/agenda/runtime";
 import {
 	continuePlan,
@@ -216,6 +221,22 @@ const HISTORY_CHARACTERS = 400;
 const cut = (text: string | null) =>
 	text === null ? null : text.slice(0, HISTORY_CHARACTERS);
 
+function previousQuestions(context: GoalStepContext) {
+	const resolvable = new Set(
+		context.openQuestions
+			.filter(({ canResolve }) => canResolve)
+			.map(({ ref }) => ref),
+	);
+	return (context.previousQuestions ?? []).map((question) => ({
+		...question,
+		missing: cut(question.missing)!,
+		question: cut(question.question)!,
+		blocker: question.blocker ?? null,
+		answer: cut(question.answer ?? null),
+		canResolve: resolvable.has(question.ref),
+	}));
+}
+
 /** The first round's inputs: the goal, what was done so far, the material, and the means it may use. */
 export function planInputs(snapshot: Snapshot) {
 	const { context } = snapshot;
@@ -266,6 +287,7 @@ export function planInputs(snapshot: Snapshot) {
 			ref,
 			question,
 		})),
+		previousQuestions: previousQuestions(context),
 	};
 	inputs.evidence = fitEvidence(context, JSON.stringify(inputs).length);
 	return inputs;
@@ -327,14 +349,24 @@ function lastResult(
 	};
 }
 
-type Judgment = {
+type QuestionDecision = {
+	questionNeed:
+		| (GoalQuestionBlocker & {
+				criterionIds: string[];
+				questionRef: string | null;
+		  })
+		| null;
+	resolvedQuestionRefs: string[];
+};
+
+type Judgment = QuestionDecision & {
 	decision: "continue" | "wait" | "ask";
 	reason: string;
 	waitRef: string | null;
 	question: string | null;
 	missing: string | null;
 };
-type Reflection = {
+type Reflection = QuestionDecision & {
 	decision: "replan" | "wait" | "ask";
 	change: string;
 	waitRef: string | null;
@@ -352,6 +384,7 @@ function toGoalStep(
 	context: GoalStepContext,
 	planned: PlannedStep,
 	reason: string,
+	resolvedQuestionRefs?: string[],
 ): GoalStep {
 	const open = context.criteria
 		.filter(({ status }) => status === "open")
@@ -361,6 +394,7 @@ function toGoalStep(
 		progressVersion: context.progressVersion,
 		reason,
 		review: null,
+		...(resolvedQuestionRefs?.length && { resolvedQuestionRefs }),
 	};
 	return planned.kind === "act"
 		? {
@@ -554,6 +588,11 @@ export async function deliberateGoal(input: {
 					state,
 					{
 						since: cycle.since,
+						questionContext: {
+							criterionIds: open,
+							evidenceRefs: context.evidence.map(({ ref }) => ref),
+							previousQuestions: previousQuestions(context),
+						},
 						result: {
 							step: cycle.current?.step ?? "",
 							...result,
@@ -601,6 +640,9 @@ export async function deliberateGoal(input: {
 		criterionIds: open,
 		reason: reason ?? "",
 		review: null,
+		...(said?.resolvedQuestionRefs.length && {
+			resolvedQuestionRefs: said.resolvedQuestionRefs,
+		}),
 	};
 	if (said?.decision === "wait") {
 		const current: Current = { step: `wait ${said.waitRef}`, kind: "wait" };
@@ -620,12 +662,16 @@ export async function deliberateGoal(input: {
 			thought,
 		});
 	}
-	if (said?.decision === "ask")
+	if (said?.decision === "ask" && said.questionNeed) {
+		const { criterionIds, kind, targetRef, questionRef } = said.questionNeed;
 		return offeredOrPause(context, {
 			kind: "step",
 			step: {
 				...base,
 				kind: "ask",
+				criterionIds,
+				blocker: { kind, targetRef },
+				...(questionRef && { questionRef }),
 				missing: said.missing!,
 				question: said.question!,
 			},
@@ -633,6 +679,7 @@ export async function deliberateGoal(input: {
 			cycle: { ...cycle, ...spent, current: null },
 			thought,
 		});
+	}
 	const procedure = outputs.procedure;
 	const [next, ...rest] = procedure?.candidates[procedure.chosen]?.steps ?? [];
 	if (!next)
@@ -643,7 +690,7 @@ export async function deliberateGoal(input: {
 		};
 	return offeredOrPause(context, {
 		kind: "step",
-		step: toGoalStep(context, next, reason ?? ""),
+		step: toGoalStep(context, next, reason ?? "", said?.resolvedQuestionRefs),
 		planned: next,
 		cycle: { ...cycle, ...spent, remaining: rest, current: currentOf(next) },
 		thought,
@@ -714,7 +761,7 @@ export function stepOffered(context: GoalStepContext, step: GoalStep): boolean {
 		case "wait":
 			return context.watches.some(({ ref }) => ref === step.watchRef);
 		case "ask":
-			return true;
+			return questionOffered(step, context);
 		case "verify":
 			return (
 				step.checks.every(

@@ -62,8 +62,6 @@ import { taskLegacyPorts } from "./task-legacy-execution";
 import { createTimerAnnouncements } from "../timers/timer-announcements";
 import { createApp } from "../app";
 import { appModules } from "../app-modules";
-import { createCanvasAdapter } from "../canvas/adapter";
-import { createCanvasJobs } from "../canvas/jobs";
 import type { LarmPort } from "../../domains/larm";
 import { fixtureRouting } from "./toolchain-search.fixture";
 import { researchAcquisition } from "./research-acquisition.fixture";
@@ -560,17 +558,6 @@ export async function harness(options: HarnessOptions = {}) {
 		};
 	const origin =
 		options.origin ?? process.env.EUMENES_ORIGIN ?? "http://localhost";
-	const canvasRuntime = options.canvas?.({
-		hostOrigin: origin,
-		previewOrigin: "http://127.0.0.1:8790",
-		dataDir: join(dir, "canvas"),
-		store,
-		inference,
-	});
-	const canvas = canvasRuntime && {
-		runtime: canvasRuntime,
-		jobs: createCanvasJobs(queue, canvasRuntime, store, conversation),
-	};
 	// As in the server: the apps' screens reach the conversation once the dialogue exists.
 	let appDialogue: import("../../../apps/server").AppDialogue | undefined;
 	const continuity = createContinuityService();
@@ -598,8 +585,6 @@ export async function harness(options: HarnessOptions = {}) {
 		dots: !!dotsWork,
 		dotsWork: dotsWork?.work,
 		dotsConfiguration: dotsWork?.dots.config,
-		canvasAdapter:
-			canvas && createCanvasAdapter(canvas.runtime, canvas.jobs, conversation),
 		embed: options.embed,
 		timers,
 		schedules: options.schedules ? { scheduler } : undefined,
@@ -800,7 +785,6 @@ export async function harness(options: HarnessOptions = {}) {
 		token: "fixture-token-for-toolchain-browser",
 		origin,
 		modules: appModules({
-			canvas,
 			video,
 			scratch: options.scratch,
 			markdown,
@@ -872,7 +856,6 @@ export async function harness(options: HarnessOptions = {}) {
 		timers,
 		scheduler,
 		queue,
-		canvas,
 		request,
 		parentContexts,
 		/**
@@ -925,7 +908,6 @@ export async function harness(options: HarnessOptions = {}) {
 			await scheduler.close();
 			await queue.close(100);
 			await compute?.close();
-			await canvas?.runtime.close();
 			await web.close();
 			await dialogue.close();
 			await voice.close();
