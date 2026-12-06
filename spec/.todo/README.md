@@ -66,7 +66,6 @@
 | [調査失敗と先読み](research-failure-reply-and-readahead-2026-10-17.md) | 一部実施。fixture済みだが古い登録文面の相違と、調査失敗時の音声読み上げの実機確認が残る。 |
 | [調査経路の性能](research-routing-performance-2026-11-08.md) | 一部実施。調査報告の品質と性能改善の確認が残る。[会話からの調査の中止](../.archived/conversation-research-cancellation-2026-11-29.md)は完了。 |
 | [Skillによるレビュー](skill-based-review-design-2026-11-14.md) | 一部実施。実モデルの評価は2回とも期限内に完了せず、稼働画面の受入も未確認。 |
-| [専門担当の評価](specialist-evaluator-design-2026-11-13.md) | 提案・一部方針のみ合意。PursuitとCollaborationの廃案およびEvaluator任意利用は利用者方針だが、後継構成・移行順・評価範囲は合意前。 |
 | [担当検索と選択](toolchain-search-choice-design-2026-10-30.md) | 一部実施。段階1・2は実装、予約とブラウザー汎用担当・パイプラインの段階3・4は本文で未実装。後続の各機能と元の全条件が同一かは未確定。 |
 | [Web取得・キャッシュ](web-research-cache-implementation-plan-2026-10-09.md) | 一部実施。後続の調査経路はあるが、M1/M2等は当時未実装。 |
 

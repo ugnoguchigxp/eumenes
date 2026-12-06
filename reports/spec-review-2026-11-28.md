@@ -265,7 +265,7 @@
 | [評価点改善計画](../spec/.todo/score-improvement-plan-2026-10-31.md) | 一部実施。音声実機受入・性能live測定等は未実施、再起動継続案は実施しないと決定。 |
 | [Skillによるレビュー](../spec/.todo/skill-based-review-design-2026-11-14.md) | 一部実施。実モデルの評価は2回とも期限内に完了せず、稼働画面の受入も未確認。 |
 | [Spatialモデル目録](../spec/spatial-model-catalog-2026-10-18.md) | 一部合意。アニメーションの周期・位相は未制作・未実装。 |
-| [専門担当の評価](../spec/.todo/specialist-evaluator-design-2026-11-13.md) | 提案・一部方針のみ合意。PursuitとCollaborationの廃案およびEvaluator任意利用は利用者方針だが、後継構成・移行順・評価範囲は合意前。 |
+| [専門担当の評価](../spec/.archived/specialist-evaluator-design-2026-11-13.md) | 提案・一部方針のみ合意。PursuitとCollaborationの廃案およびEvaluator任意利用は利用者方針だが、後継構成・移行順・評価範囲は合意前。 |
 | [サブエージェントの接続選択](../spec/.todo/subagent-selected-llm-fix-2026-10-31.md) | 一部実施。推論経路は実接続で成功したがLive音声出力はなく、追加のブラウザー確認も接続失敗と未確認内容の補完があり成功とは扱えない。 |
 | [担当の二つの型](../spec/.todo/subagent-task-and-session-agents-design-2026-10-18.md) | 一部実施。P0〜P2の固定試験済み、P3とP4は未実装と記載。 |
 | [テスト品質の候補](../spec/.todo/test-quality-improvement-options-2026-10-15.md) | 未導入の将来候補。Replay・property試験・JiTTestなど。 |
