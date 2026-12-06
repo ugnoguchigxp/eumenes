@@ -38,7 +38,9 @@ it("individual OpenUI gallery dispatches confirmed deletion through its authoriz
 			runtime={{ snapshot: { images: image }, dispatch }}
 		/>,
 	);
-	fireEvent.click(screen.getByRole("button", { name: "保存画像を削除" }));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "保存画像を削除" }),
+	);
 	expect(dispatch).not.toHaveBeenCalled();
 	fireEvent.click(screen.getByRole("button", { name: "削除する" }));
 	await waitFor(() =>
@@ -55,7 +57,7 @@ it("individual OpenUI gallery dispatches confirmed deletion through its authoriz
 		expect(screen.getByText("画像を削除しました。")).toBeTruthy(),
 	);
 });
-it("image workspace composes with explanation UI, uses authorized sources and dispatches values", () => {
+it("image workspace composes with explanation UI, uses authorized sources and dispatches values", async () => {
 	const definition = JSON.stringify({
 		view: "layout",
 		children: [
@@ -78,7 +80,7 @@ it("image workspace composes with explanation UI, uses authorized sources and di
 			runtime={{ snapshot, dispatch }}
 		/>,
 	);
-	fireEvent.click(screen.getByRole("button", { name: "画像を生成" }));
+	fireEvent.click(await screen.findByRole("button", { name: "画像を生成" }));
 	expect(
 		screen
 			.getByRole("img", { name: "保存画像", hidden: true })
@@ -106,7 +108,7 @@ function explain() {
 	return { kind: "components" as const, revision: 1 };
 }
 
-it("individual image views compile with one authorized source and compose through OpenUI", () => {
+it("individual image views compile with one authorized source and compose through OpenUI", async () => {
 	const definition = JSON.stringify({
 		view: "layout",
 		direction: "grid",
@@ -131,8 +133,10 @@ it("individual image views compile with one authorized source and compose throug
 			}}
 		/>,
 	);
-	expect(screen.getByLabelText("画像作成プロンプト")).toBeTruthy();
-	expect(screen.getByRole("button", { name: "保存画像を表示" })).toBeTruthy();
+	expect(await screen.findByLabelText("画像作成プロンプト")).toBeTruthy();
+	expect(
+		await screen.findByRole("button", { name: "保存画像を表示" }),
+	).toBeTruthy();
 	for (const view of ["image-preview", "image-creation-form", "image-gallery"])
 		expect(() =>
 			compileArtifact(JSON.stringify({ view, source: "wrong" }), {
@@ -188,7 +192,7 @@ it("OpenUI image artifact defaults to Qwen and sends the explicitly selected pre
 			runtime={{ snapshot: { "image-studio": image }, dispatch }}
 		/>,
 	);
-	expect(screen.getByLabelText("推論モデル")).toHaveProperty(
+	expect(await screen.findByLabelText("推論モデル")).toHaveProperty(
 		"value",
 		"qwen-image-2.1-turbo",
 	);
@@ -238,10 +242,9 @@ it("fills the open artifact's prompt after the generated record arrives and enab
 			}}
 		/>,
 	);
-	expect(screen.getByRole("button", { name: "画像を生成" })).toHaveProperty(
-		"disabled",
-		true,
-	);
+	expect(
+		await screen.findByRole("button", { name: "画像を生成" }),
+	).toHaveProperty("disabled", true);
 	view.rerender(
 		<ArtifactRenderer
 			definition={definition}

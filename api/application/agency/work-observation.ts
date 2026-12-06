@@ -24,12 +24,20 @@ export function workVersionInTransaction(
 	db: Database,
 	c: AgendaScope,
 ) {
-	return JSON.stringify(
-		assignmentViews(deps, db, c).map(({ ticket, view }) => [
-			ticket.id,
-			view.status,
-		]),
-	);
+	const items = assignmentViews(deps, db, c).map(({ ticket, view }) => [
+		ticket.id,
+		view.status,
+	]);
+	const terminal = deps.terminalObservationInTransaction?.(db, c.id) ?? null;
+	if (!terminal) return JSON.stringify(items);
+	return JSON.stringify({
+		items,
+		terminal: [
+			terminal.alive,
+			terminal.activity,
+			terminal.recentEvents.at(-1)?.seq ?? 0,
+		],
+	});
 }
 
 /** Active work for the agenda and the version used to guard a line it is writing. */
@@ -38,6 +46,28 @@ export type WorkObservation = {
 	digest: string;
 	reportPending: boolean;
 };
+
+function compactTerminalObservation(
+	terminal: NonNullable<
+		ReturnType<NonNullable<AgencyHostDeps["terminalObservationInTransaction"]>>
+	>,
+) {
+	return {
+		alive: terminal.alive,
+		activity: terminal.activity,
+		recentEvents: terminal.recentEvents.slice(-5).map((e) => ({
+			seq: e.seq,
+			kind: e.kind,
+			source: e.source,
+			...(e.reason ? { reason: e.reason } : {}),
+			...(e.attemptId ? { attemptId: e.attemptId } : {}),
+			...(e.summary ? { summary: e.summary.slice(0, 200) } : {}),
+			...(e.files.length
+				? { files: e.files.slice(0, 5), fileCount: e.files.length }
+				: {}),
+		})),
+	};
+}
 
 export function workObservation(
 	deps: AgencyHostDeps,
@@ -54,11 +84,23 @@ export function workObservation(
 			status: view.status,
 			reportReceived: view.result != null,
 		}));
-	if (!current.length) return null;
+	const terminal = deps.terminalObservationInTransaction?.(db, c.id) ?? null;
+	if (!current.length && !terminal) return null;
 	const active = current.filter(({ reportReceived }) => !reportReceived);
+	const terminalData = terminal ? compactTerminalObservation(terminal) : null;
+	if (!terminalData) {
+		return {
+			text: active.length ? JSON.stringify(active) : "",
+			digest: sha256Hex(JSON.stringify(current)),
+			reportPending: active.length !== current.length,
+		};
+	}
 	return {
-		text: active.length ? JSON.stringify(active) : "",
-		digest: sha256Hex(JSON.stringify(current)),
+		text: JSON.stringify({
+			...(active.length ? { active } : {}),
+			terminal: terminalData,
+		}),
+		digest: sha256Hex(JSON.stringify({ current, terminal: terminalData })),
 		reportPending: active.length !== current.length,
 	};
 }

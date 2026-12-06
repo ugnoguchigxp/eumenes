@@ -60,7 +60,6 @@ test("every builtin and bundled toolchain registers as a complete set with flat 
 		"codex-tasks",
 		"model3d",
 		"browser",
-		"compute",
 		"shell",
 		"resources",
 		"docling",

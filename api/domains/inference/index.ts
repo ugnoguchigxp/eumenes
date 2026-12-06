@@ -33,6 +33,7 @@ export type {
 	Usage,
 } from "./contracts";
 export {
+	actionFieldViolation,
 	agentControl,
 	agentSystemMessage,
 	rejectedOutputMessage,

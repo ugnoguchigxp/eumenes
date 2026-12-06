@@ -263,20 +263,30 @@ export function createTaskExecutions(deps: Omit<ExecutionContext, "port">) {
 		reconcile,
 		async recover() {
 			if (!port || !store.read(table)) return;
+			let preserved = false;
 			await store.write((db) => {
 				for (const r of db
 					.query(
 						"SELECT * FROM agent_executions WHERE state IN ('queued','deciding','waiting_child','waiting_user')",
 					)
-					.all() as ExecutionRow[])
-					ops.fail(
-						db,
-						r,
-						executionState(r),
-						"backend_restarted",
-						"interrupted",
-					);
+					.all() as ExecutionRow[]) {
+					const state = executionState(r);
+					if (
+						r.state === "waiting_child" &&
+						state.pending?.child &&
+						port!.continuesAfterRestartInTransaction?.(
+							db,
+							state.pending.child,
+							state.pending.result?.ref ?? null,
+						)
+					) {
+						preserved = true;
+						continue;
+					}
+					ops.fail(db, r, state, "backend_restarted", "interrupted");
+				}
 			});
+			if (preserved) schedule();
 		},
 		async close() {
 			stopped = true;
@@ -289,14 +299,20 @@ export function createTaskExecutions(deps: Omit<ExecutionContext, "port">) {
 						.query(
 							"SELECT * FROM agent_executions WHERE state IN ('queued','deciding','waiting_child','waiting_user')",
 						)
-						.all() as ExecutionRow[])
-						ops.fail(
-							db,
-							row,
-							executionState(row),
-							"backend_stopped",
-							"interrupted",
-						);
+						.all() as ExecutionRow[]) {
+						const state = executionState(row);
+						if (
+							row.state === "waiting_child" &&
+							state.pending?.child &&
+							port!.preservesOnCloseInTransaction?.(
+								db,
+								state.pending.child,
+								state.pending.result?.ref ?? null,
+							)
+						)
+							continue;
+						ops.fail(db, row, state, "backend_stopped", "interrupted");
+					}
 				});
 		},
 	};

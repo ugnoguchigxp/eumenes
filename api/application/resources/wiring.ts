@@ -25,6 +25,7 @@ import type { EventStore } from "../../domains/continuity";
 import { CONVERSATION_DEFAULT_PRINCIPAL } from "../../domains/conversation/contracts";
 import { createDrawingResourceAdapter } from "../../domains/excalidraw";
 import { createImageResourceAdapter } from "../../domains/image";
+import { createImageVectorizationResourceAdapter } from "../../domains/image-vectorization";
 import {
 	CODE_TASK_RESOURCE_KIND,
 	createKanbanResourceAdapter,
@@ -124,6 +125,7 @@ export function buildResources(deps: {
 		adapters: [
 			...(deps.works ? [prototypeResource(deps.works)] : []),
 			createImageResourceAdapter({ store }),
+			createImageVectorizationResourceAdapter(store),
 			track,
 			playlist,
 			createModel3dResourceAdapter({ store, owner }),

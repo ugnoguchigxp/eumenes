@@ -44,7 +44,7 @@ test("a separate process that imports server.ts neither starts nor touches the d
 					setup(build) {
 						build.onLoad(
 							{
-								filter: /(?:larm\\/service\\/compute-transport\\.ts$|weather\\/weather-(?:areas|forecast)\\.ts$|stock\\/stock-(?:edinet|quote)\\.ts$)/,
+								filter: /(?:weather\\/weather-(?:areas|forecast)\\.ts$|stock\\/stock-(?:edinet|quote)\\.ts$)/,
 							},
 							() => { throw new Error("eager_toolchain_import"); },
 						);
@@ -100,7 +100,6 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		recoveries.indexOf("agency_recovery"),
 	);
 	expect(recoveries.at(-1)).toBe("memory_host_listener");
-	expect(recoveries).not.toContain("compute_discovery");
 	const starts = items.filter((item) => item.start).map((item) => item.name);
 	expect(starts).not.toContain("weather_areas_start");
 	expect(starts).not.toContain("stock_codelist_start");
@@ -166,7 +165,6 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		"browser",
 		"browser_sweep",
 		"queue",
-		"compute",
 		"web_research",
 		"specialist_sessions",
 		"monitoring",

@@ -62,6 +62,11 @@ import {
 	VIDEO_ADAPTER_REF,
 } from "../media/video-adapter";
 import { videoCommandReceipt } from "../../domains/video/contracts";
+import { vectorizationAdapterRef } from "../../domains/image-vectorization/contracts";
+import {
+	describeImageVectorizationAdapter,
+	imageVectorizationDomainSchemas,
+} from "../media/image-vectorization-adapter";
 import {
 	TASK_ADAPTER_REF,
 	describeTaskAdapter,
@@ -173,9 +178,10 @@ import {
 
 import {
 	COMPUTE_ADAPTER_REF,
+	createComputeAdapter,
 	describeComputeAdapter,
-	computeDomainSchemas,
 } from "../compute/compute-adapter";
+import { createAdapterRegistry } from "../../domains/tool-runtime";
 
 /** `domain:` result schemas registered by the host's adapters. */
 const domainSchemas: Readonly<Record<string, ZodType>> = {
@@ -194,7 +200,7 @@ const domainSchemas: Readonly<Record<string, ZodType>> = {
 	...uiCompositionsDomainSchemas,
 	...model3dDomainSchemas,
 	"domain:video.receipt@1": videoCommandReceipt,
-	...computeDomainSchemas,
+	...imageVectorizationDomainSchemas,
 	...browserDomainSchemas,
 	...interactDomainSchemas,
 	...terminalsDomainSchemas,
@@ -282,6 +288,7 @@ export const hostAdapterDescriptions: Array<
 	{ ref: VIDEO_ADAPTER_REF, describe: describeVideoAdapter },
 	{ ref: MODEL3D_ADAPTER_REF, describe: describeModel3dAdapter },
 	{ ref: COMPUTE_ADAPTER_REF, describe: describeComputeAdapter },
+	{ ref: vectorizationAdapterRef, describe: describeImageVectorizationAdapter },
 	{ ref: BROWSER_ADAPTER_REF, describe: describeBrowserAdapter },
 	{ ref: INTERACT_ADAPTER_REF, describe: describeInteractAdapter },
 	{ ref: SETTINGS_ADAPTER_REF, describe: describeSettingsAdapter },
@@ -314,6 +321,11 @@ export const hostAdapterDescriptions: Array<
 
 /** The bundle host as if every adapter were registered (see `hostAdapterDescriptions`). */
 export const offlineBundleHost = () => bundleHostOf(hostAdapterDescriptions);
+
+/** Saved calculations are readable on every host, independently of its execution ports. */
+export function createHostAdapterRegistry(adapters: DomainAdapter[]) {
+	return createAdapterRegistry([...adapters, createComputeAdapter()]);
+}
 
 /**
  * Registered schemas by reference: repository validators (`builtin:`), host domain schemas

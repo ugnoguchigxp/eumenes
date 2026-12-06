@@ -147,6 +147,27 @@ export function createDispatcher(
 		if (chosen.kind === "paste") {
 			session = chosen.session;
 			session.inflight = flight;
+			if (row.owner === "direct" && row.conversationId)
+				session.conversationId = row.conversationId;
+			session.lastInterruptedAttemptId = undefined;
+			if (session.manualFlight) {
+				const manual = session.manualFlight;
+				session.manualFlight = undefined;
+				void ledger
+					.recordEvent({
+						id: `superseded-manual:${session.id}:${session.run}:${manual.promptId}`,
+						conversationId: session.conversationId ?? null,
+						terminalSessionId: session.id,
+						terminalRun: session.run,
+						kind: "stopped",
+						source: "manual",
+						attemptId: manual.supersededAttemptId ?? null,
+						promptId: manual.promptId,
+						reason: "superseded_by_manual",
+						files: manual.files,
+					})
+					.catch(() => {});
+			}
 			let moved = false;
 			try {
 				moved = await ledger.markSending(row.id, session.id, session.run);
@@ -171,6 +192,8 @@ export function createDispatcher(
 					owner: row.owner,
 					mode: row.mode,
 					cwd: project?.cwd,
+					conversationId:
+						row.owner === "direct" ? row.conversationId : undefined,
 				});
 			const moved = await ledger.markSending(row.id, entry.id, entry.run + 1);
 			if (!moved) return;
@@ -178,6 +201,10 @@ export function createDispatcher(
 			entry.owner = row.owner;
 			entry.mode = row.mode;
 			entry.cwd = project.cwd;
+			if (row.owner === "direct" && row.conversationId)
+				entry.conversationId = row.conversationId;
+			entry.lastInterruptedAttemptId = undefined;
+			entry.manualFlight = undefined;
 			try {
 				await sessions.launch(entry, {
 					size: reuse?.size ?? DEFAULT_TERMINAL_SIZE,

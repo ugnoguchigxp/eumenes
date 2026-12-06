@@ -15,7 +15,7 @@ test("registered computation view composes with text and rejects a wrong resourc
 	};
 	expect(
 		compileArtifact(JSON.stringify(definition), {
-			compute: { kind: "compute", revision: 1, jobs: [], available: true },
+			compute: { kind: "compute", revision: 1, jobs: [] },
 		}).lang,
 	).toContain("compute-workspace");
 	expect(() => compileArtifact(JSON.stringify(definition), {})).toThrow(

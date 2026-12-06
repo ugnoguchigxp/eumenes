@@ -25,7 +25,6 @@ const backends = new Set([
 	"object-recognition",
 	"ocr",
 	"model3d",
-	"compute",
 	"browser",
 	"shell",
 	"claude-code",

@@ -5,6 +5,9 @@ import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { Capabilities } from "../../domains/capabilities";
 import { createResourceAccess } from "../resources/access";
 import { createImageResourceAdapter } from "../../domains/image";
+import { createComputeResourceAdapter } from "../../domains/compute";
+import { CONVERSATION_DEFAULT_PRINCIPAL } from "../../domains/conversation/contracts";
+import { createImageVectorizationResourceAdapter } from "../../domains/image-vectorization";
 import { createMusicResourceAdapters } from "../../domains/music";
 import { createPursuitReportResourceAdapter } from "../../domains/pursuit";
 import type { ResourceKind } from "../../domains/resources";
@@ -26,6 +29,10 @@ export function fixtureResources(
 				adapters: [
 					...(options.works ? [options.works.resource] : []),
 					createPursuitReportResourceAdapter(store),
+					createComputeResourceAdapter({
+						store,
+						owner: CONVERSATION_DEFAULT_PRINCIPAL,
+					}),
 					...(options.markdown
 						? [
 								createMarkdownResourceAdapter(
@@ -39,6 +46,9 @@ export function fixtureResources(
 						? [createScratchResourceAdapter(options.scratch)]
 						: []),
 					...(image ? [createImageResourceAdapter({ store })] : []),
+					...(options.imageVectorization
+						? [createImageVectorizationResourceAdapter(store)]
+						: []),
 					...(music
 						? createMusicResourceAdapters({
 								store,

@@ -12,7 +12,6 @@ export function registerVideoAdmission(app: Hono, video: VideoService) {
 		"/api/live/sessions",
 		"/api/music/:id/artwork",
 		"/api/model3d/generations",
-		"/api/compute/jobs",
 	];
 	app.on("POST", routes, async (c, next) => {
 		const { state } = video.admission();

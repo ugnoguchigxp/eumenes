@@ -229,7 +229,22 @@ export function openStore(
 		for (const { id, sql } of ordered) {
 			if (applied.has(id)) continue;
 			migrationWriter.transaction(() => {
-				migrationWriter.exec(sql);
+				try {
+					migrationWriter.exec(sql);
+				} catch (error) {
+					const check =
+						error instanceof Error &&
+						/^CHECK constraint failed: ([a-z0-9_]{1,100})$/.exec(error.message);
+					log.error(
+						"sqlite.migration_failed",
+						{
+							subjectId: id,
+							reason: check ? check[1] : "migration_sql_failed",
+						},
+						error,
+					);
+					throw error;
+				}
 				migrationWriter
 					.query(
 						"INSERT INTO schema_migrations_v2 (id, checksum, applied_at) VALUES (?, ?, ?)",

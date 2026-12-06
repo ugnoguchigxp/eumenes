@@ -133,7 +133,19 @@ export const domains = {
 		backend: "api/domains/compute",
 		web: "web/src/domains/compute",
 		components: "packages/design-system/src/components/ComputeWorkspace",
-		depends: { api: ["queue", "resources"], web: ["resources"], test: [] },
+		depends: { api: ["resources"], web: ["resources"], test: ["queue"] },
+	},
+	"image-vectorization": {
+		tier: 1,
+		backend: "api/domains/image-vectorization",
+		web: "web/src/domains/image-vectorization",
+		components: "packages/design-system/src/components/VectorizationWorkspace",
+		integrationTests: ["api/application/media/image-vectorization.test.ts"],
+		depends: {
+			api: ["larm", "queue", "resources"],
+			web: ["resources"],
+			test: [],
+		},
 	},
 	video: {
 		tier: 1,
@@ -773,6 +785,10 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	"claude-code": ["api/application/work/claude-runners.ts"],
 	collaboration: ["api/application/collaboration"],
 	compute: ["api/application/compute"],
+	"image-vectorization": [
+		"api/application/media/image-vectorization-adapter.ts",
+		"api/application/media/image-vectorization-composition.ts",
+	],
 	dialogue: [
 		"api/application/agency",
 		"api/application/knowledge",

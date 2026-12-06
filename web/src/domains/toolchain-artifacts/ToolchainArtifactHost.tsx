@@ -365,6 +365,7 @@ function AdapterScreen({
 		[variant],
 	);
 	const hostViews = useMemo(() => hostViewsFor(client), [client]);
+	const fetchMedia = client.toolchainMedia;
 	const runtime = useMemo<ArtifactRuntime>(
 		() => ({
 			snapshot,
@@ -373,7 +374,7 @@ function AdapterScreen({
 			dispatch,
 			refresh: state.refresh,
 			settledEpoch,
-			fetchMedia: (path: string) => client.toolchainMedia(path),
+			fetchMedia,
 			deleteLibraryImage: deleteImage,
 			hostViews,
 			openResource: onOpenResource,
@@ -386,7 +387,7 @@ function AdapterScreen({
 			readSecret,
 			dispatch,
 			settledEpoch,
-			client,
+			fetchMedia,
 			deleteImage,
 			hostViews,
 			onOpenResource,

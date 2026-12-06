@@ -6,6 +6,7 @@ import { migrations as claudeCodeMigrations } from "../domains/claude-code";
 import { migrations as webNoteMigrations } from "../domains/web-note";
 import { migrations as ocrMigrations } from "../domains/ocr";
 import { migrations as computeMigrations } from "../domains/compute";
+import { migrations as imageVectorizationMigrations } from "../domains/image-vectorization";
 import { migrations as videoMigrations } from "../domains/video";
 import { migrations as model3dMigrations } from "../domains/model3d";
 import { migrations as browserMigrations } from "../domains/browser";
@@ -41,6 +42,7 @@ import { migrations as kanbanMigrations } from "../domains/kanban";
 import { migrations as queueMigrations } from "../domains/queue";
 import { retiredAppDevelopmentMigrations } from "./retired-app-development-migrations";
 import { retireCanvasMigration } from "./toolchain/retire-canvas-migration";
+import { retireComputeMigration } from "./compute/retire-compute-migration";
 import {
 	retiredCodingMigrations,
 	retiredCodingSupervisionMigrations,
@@ -211,6 +213,8 @@ const catalog: readonly Migration[] = [
 	...model3dMigrations,
 	...videoMigrations,
 	...computeMigrations,
+	retireComputeMigration,
+	...imageVectorizationMigrations,
 	...browserMigrations,
 	...packageMigrations("interact-package", interactPackageSql, [
 		browserMigrations.at(-1)!.id,

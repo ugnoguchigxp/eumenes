@@ -26,9 +26,6 @@ test("auth, Range, metadata, distinct deletion and interactive admission use the
 						registerVideoAdmission(app, h.service);
 						registerVideo(app, h.service);
 						app.post("/api/runs", (c) => c.json({ accepted: true }, 202));
-						app.post("/api/compute/jobs", (c) =>
-							c.json({ accepted: true }, 202),
-						);
 					},
 				},
 			],
@@ -81,7 +78,6 @@ test("auth, Range, metadata, distinct deletion and interactive admission use the
 		const blocked = await request("/api/runs", "POST");
 		expect(blocked.status).toBe(409);
 		expect(await blocked.json()).toEqual({ error: "on_demand_busy" });
-		expect((await request("/api/compute/jobs", "POST")).status).toBe(409);
 		expect((await request("/api/videos")).status).toBe(200);
 		f.state.job = job("completed", "completed", { result: artifact });
 		await waitFor(() => h.service.admission().state === "idle", {

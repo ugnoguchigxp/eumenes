@@ -216,12 +216,6 @@ test("the installed memory host matches its vendored artifact and the adopted co
 
 const additionalTarballVendors = [
 	{
-		dir: "collaboration",
-		metaFile: "provenance.json",
-		artifactKey: "archive",
-		shaKey: "archiveSha256",
-	},
-	{
 		dir: "interact",
 		metaFile: "provenance.json",
 		artifactKey: "archive",

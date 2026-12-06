@@ -111,6 +111,13 @@ const loaders: readonly AdapterLoader[] = [
 		],
 	},
 	{
+		match: (ref) => ref === "adapter:image-vectorization@1",
+		load: async () => [
+			(await import("../domains/image-vectorization/toolchain-adapter"))
+				.imageVectorizationWebAdapter,
+		],
+	},
+	{
 		match: (ref) => ref === "adapter:browser@1",
 		load: async () => [
 			(await import("../domains/browser/toolchain-adapter")).browserWebAdapter,

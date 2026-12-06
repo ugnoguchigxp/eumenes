@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { collaborationInstructions } from "eumenes-collaboration";
+import { systemContext } from "../../../infrastructure/system-context";
 import type { SpecialistSet } from "../contracts";
 import {
 	specialistControl,
@@ -46,12 +46,14 @@ test("the same collaboration control takes a binding's tools without inventing e
 		expect(tools).toEqual([
 			{ id: tool, description: "対象を扱う", inputSchema: schema },
 		]);
-		expect(control.instructions).toContain(collaborationInstructions.rules);
+		expect(control.instructions).toContain(
+			systemContext("dialogue.contexts.specialist-turn.common-rules", {}),
+		);
 		expect(control.instructions).toContain("音声で聞かれるため");
 	}
 });
 
-test("the host passes the current request separately and the package encloses the current document", () => {
+test("the specialist receives the current request separately from the enclosed document", () => {
 	const system = { role: "system" as const, content: "固定の指示" };
 	const messages = specialistTurnMessages({
 		system,
@@ -109,7 +111,9 @@ test("a three-sentence operation reply is rejected and its repair repeats the ho
 		expect.objectContaining({ path: "text", sentences: 3, maxSentences: 2 }),
 	);
 	const correction = correctionMessage(JSON.stringify(value), issues, 3);
-	expect(correction.content).toContain(collaborationInstructions.correction);
+	expect(correction.content).toContain(
+		systemContext("dialogue.contexts.specialist-turn.correction", {}),
+	);
 	expect(correction.content).toContain("二文・300字以内");
 	expect(correction.content).toContain('"maxSentences":2');
 });

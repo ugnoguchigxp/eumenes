@@ -200,15 +200,15 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "live_voice_recovery", recover: () => s.liveVoice.live.recover() },
 		{ name: "inference_recovery", recover: () => s.inference.recover() },
 		{ name: "service_tests_recovery", recover: () => s.serviceTests.recover() },
+		{
+			name: "terminals_recovery",
+			recover: () => s.toolchain.terminals.recover(),
+		},
 		{ name: "agents_recovery", recover: () => s.toolchain.agents.recover() },
 		{ name: "dialogue_recovery", recover: () => s.dialogue.recover() },
 		{
 			name: "shell_recovery",
 			recover: () => s.toolchain.shell.recover(),
-		},
-		{
-			name: "terminals_recovery",
-			recover: () => s.toolchain.terminals.recover(),
 		},
 		{
 			name: "kanban_recovery",
@@ -329,7 +329,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "monitoring", close: () => s.monitoring.close() },
 		createSpecialistSessionsLifecycle(s.dialogue),
 		{ name: "web_research", close: () => s.webResearch.close() },
-		{ name: "compute", close: () => s.compute.close() },
 		{ name: "queue", close: () => s.queue.close(10_000) },
 		// The MCP child stops before the queue that drives it (reverse order: closed first).
 		{ name: "browser_sweep", close: () => browserSweep.idle() },

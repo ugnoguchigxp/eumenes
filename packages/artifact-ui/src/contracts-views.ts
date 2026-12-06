@@ -384,6 +384,15 @@ export const viewRegistry = {
 			title,
 		}),
 	},
+	"vectorization-workspace": {
+		name: "VectorizationWorkspace",
+		label: "画像のSVG変換",
+		schema: z.strictObject({
+			view: z.literal("vectorization-workspace"),
+			source,
+			title,
+		}),
+	},
 	...browserViews(source, title),
 	"subtitle-preview": {
 		name: "SubtitlePreview",

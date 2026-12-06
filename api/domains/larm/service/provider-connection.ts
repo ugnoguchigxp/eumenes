@@ -1,7 +1,20 @@
 import type { LarmTestTarget } from "../contracts/playground";
 import { json, list, str, post, pause } from "./playground-http";
 import { capacityRefusal, sendAgainIfLost } from "./resend";
-export async function withAgentConnection<T>(
+
+type ConnectionTarget = Pick<
+	LarmTestTarget,
+	| "selector"
+	| "profile"
+	| "revision"
+	| "mode"
+	| "name"
+	| "model"
+	| "protocol"
+	| "capability"
+>;
+
+export async function withAgentConnection<T, Target extends ConnectionTarget>(
 	deps: {
 		control: (
 			path: string,
@@ -22,13 +35,9 @@ export async function withAgentConnection<T>(
 		onRelease?: (confirmed: boolean) => Promise<void>;
 		claimOnReady?: boolean;
 	},
-	target: LarmTestTarget,
+	target: Target,
 	signal: AbortSignal,
-	action: (
-		id: string,
-		binding: LarmTestTarget,
-		readySignal: AbortSignal,
-	) => Promise<T>,
+	action: (id: string, binding: Target, readySignal: AbortSignal) => Promise<T>,
 ): Promise<T> {
 	const { control, publicUrl } = deps;
 	if (!target.selector) throw new Error("invalid_profile_selector");
@@ -90,9 +99,10 @@ export async function withAgentConnection<T>(
 		};
 		let state = await sendAgainIfLost(create);
 
-		id = str(state.id);
-		if (!/^[A-Za-z0-9_-]{1,160}$/.test(id))
+		const createdId = str(state.id);
+		if (!/^[A-Za-z0-9_-]{1,160}$/.test(createdId))
 			throw new Error("invalid_connection_id");
+		id = createdId;
 		await deps.onConnection?.(id, state);
 		signal.throwIfAborted();
 		for (let i = 0; ; i++) {

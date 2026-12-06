@@ -20,7 +20,8 @@
 | `excalidraw` | 3 | `api/domains/excalidraw/index.ts` | `web/src/domains/excalidraw/` | なし | `capabilities`、`inference`、`larm`、`queue`、`resources`、`tool-runtime` | `resources` | なし |
 | `ocr` | 3 | `api/domains/ocr/index.ts` | `web/src/domains/ocr/` | `packages/design-system/src/components/OcrWorkspace/index.ts` | `capabilities`、`inference`、`queue`、`resources`、`larm` | `resources` | なし |
 | `object-recognition` | 1 | `api/domains/object-recognition/index.ts` | `web/src/domains/object-recognition/index.ts` | なし | `capabilities`、`queue`、`larm` | なし | なし |
-| `compute` | 1 | `api/domains/compute/index.ts` | `web/src/domains/compute/` | `packages/design-system/src/components/ComputeWorkspace/index.tsx` | `queue`、`resources` | `resources` | なし |
+| `compute` | 1 | `api/domains/compute/index.ts` | `web/src/domains/compute/` | `packages/design-system/src/components/ComputeWorkspace/index.tsx` | `resources` | `resources` | `queue` |
+| `image-vectorization` | 1 | `api/domains/image-vectorization/index.ts` | `web/src/domains/image-vectorization/` | `packages/design-system/src/components/VectorizationWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
 | `video` | 1 | `api/domains/video/index.ts` | `web/src/domains/video/` | `packages/design-system/src/components/VideoWorkspace/index.ts` | `larm`、`queue` | なし | なし |
 | `model3d` | 1 | `api/domains/model3d/index.ts` | `web/src/domains/model3d/` | `packages/design-system/src/components/Model3dWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
 | `browser` | 1 | `api/domains/browser/index.ts` | `web/src/domains/browser/` | `packages/design-system/src/components/BrowserWorkspace/index.ts` | `queue`、`resources` | `resources` | なし |

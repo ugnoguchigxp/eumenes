@@ -6,6 +6,7 @@ export { recognitionCommand };
 import { drawingRequest, drawingPlan } from "./excalidraw";
 export { drawingRequest, drawingPlan };
 import { z } from "zod";
+import { vectorizeImage } from "./image";
 import { collaborationInputs } from "./collaboration";
 import { appReviewInput } from "./review";
 export { collaborationInputs } from "./collaboration";
@@ -193,12 +194,6 @@ const historyRead = z
 	.strict()
 	.refine((v) => v.before + v.after < 10);
 import {
-	computePythonSubmit,
-	computeJobTarget,
-	computeArtifactTarget,
-} from "./compute";
-
-import {
 	dotsWorkStartV1,
 	dotsWorkListV1,
 	dotsWorkInspectV1,
@@ -224,6 +219,7 @@ const imageRegion = z
 	.refine((r) => r.left < r.right && r.top < r.bottom, "image_region_empty");
 
 export const validators = {
+	vectorizeImage,
 	...collaborationInputs,
 	appReview: appReviewInput,
 	browserInteractStart,
@@ -234,9 +230,6 @@ export const validators = {
 	dotsWorkInspectV1,
 	dotsWorkAnswerV1,
 	dotsWorkStopV1,
-	computePythonSubmit,
-	computeJobTarget,
-	computeArtifactTarget,
 	browserPageImageRegions: z.strictObject({
 		regions: z
 			.array(imageRegion)

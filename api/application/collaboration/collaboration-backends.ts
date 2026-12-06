@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { withinJsonLimits } from "eumenes-collaboration";
+import { withinJsonLimits } from "../../infrastructure/json-limits";
 import type { AgentRuntime } from "../../domains/agent-runtime";
 import type { Capabilities } from "../../domains/capabilities";
 import type { BrowserInteractService } from "../../domains/browser";

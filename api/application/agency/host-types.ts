@@ -83,6 +83,22 @@ export type NoteDocumentPort = {
 };
 
 export type AgencyHostDeps = {
+	terminalObservationInTransaction?: (
+		db: import("bun:sqlite").Database,
+		conversationId: string,
+	) => {
+		alive: boolean;
+		activity: string | null;
+		recentEvents: Array<{
+			seq: number;
+			kind: string;
+			source: string;
+			reason: string | null;
+			summary: string | null;
+			files: string[];
+			attemptId: string | null;
+		}>;
+	} | null;
 	state?: AgencyStatePort;
 	agendaGoals?: {
 		store: GoalStore;

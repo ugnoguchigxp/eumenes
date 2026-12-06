@@ -184,6 +184,23 @@ export interface Accept {
 	/** The input's shared files (`ResourceAccess.sharedFiles`), entered as `attached` and linked to its message. */
 	sharedUris?: string[];
 }
+export type TerminalStatePortEvent = {
+	seq: number;
+	kind: "started" | "steered" | "stopped" | "completed" | "waiting";
+	source: "request" | "queued_steer" | "manual";
+	attemptId: string | null;
+	reason: string | null;
+	summary: string | null;
+	files: string[];
+};
+
+export type TerminalStatePortSnapshot = {
+	alive: boolean;
+	activity: "working" | "idle" | "waiting" | null;
+	activePrompt: string | null;
+	recentEvents: TerminalStatePortEvent[];
+};
+
 /** Everything the dialogue service parts share: the injected ports. */
 export type DialogueDeps = {
 	/** The screen each conversation's Web shows now (set by `createDialogueService`). */
@@ -233,6 +250,12 @@ export type DialogueDeps = {
 	conversationAgent: ConversationAgentPort;
 	/** Session toolchains and their domain work; without it no specialist session exists. */
 	specialist?: SpecialistPort;
+	/** Direct Claude Code terminal snapshot and recent events for `## State`. */
+	terminalState?: (
+		tx: import("bun:sqlite").Database,
+		conversationId: string,
+		limit: number,
+	) => TerminalStatePortSnapshot | null;
 	/** Installed by the voice delivery owner; awaited after publishing, before any operation starts. */
 	/** Plays the announcement; resolves with how much was heard (cut short by the user: partial), rejects when nothing was. */
 	deliverAnnouncement?: (

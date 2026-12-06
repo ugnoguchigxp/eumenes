@@ -9,6 +9,7 @@ import { ocrClient } from "./ocr";
 import { objectRecognitionClient } from "./object-recognition";
 import { excalidrawClient } from "./excalidraw";
 import { imageClient } from "./image";
+import { imageVectorizationClient } from "./image-vectorization";
 import { videoClient } from "./video";
 import { musicClient } from "./music";
 import { dotsClient } from "./dots";
@@ -52,6 +53,7 @@ export function createClient(
 		...musicClient(transport),
 		...videoClient(transport),
 		...imageClient(transport),
+		...imageVectorizationClient(transport),
 		...objectRecognitionClient(transport),
 		...ocrClient(transport),
 		...visualAnalysisClient(transport),

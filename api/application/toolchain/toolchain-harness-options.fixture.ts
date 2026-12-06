@@ -1,4 +1,3 @@
-import type { ComputePort } from "../../domains/compute";
 import type { DrawingConnection } from "../../domains/excalidraw";
 import type { LarmPlayground, LarmPort, VideoClient } from "../../domains/larm";
 import type { createSettings } from "../../domains/settings";
@@ -38,8 +37,17 @@ export type HarnessOptions = {
 	compose?: (
 		messages: import("../../domains/inference/contracts").Messages,
 	) => unknown;
-	computePort?: ComputePort;
 	videoPort?: VideoClient;
+	imageVectorization?: (
+		store: import("../../infrastructure/sqlite").SqliteStore,
+		queue: import("../../domains/queue").QueueService,
+		authorize: (
+			db: import("bun:sqlite").Database,
+			child: import("../../domains/tool-runtime").ChildExecution,
+		) => boolean,
+	) => import("../../domains/image-vectorization").ImageVectorizationService<
+		import("../../domains/tool-runtime").ChildExecution
+	>;
 	dots?: boolean;
 	/** The function name a search query finds; undefined leaves the query to the harness's default choice. */
 	discoveryTarget?: (query: string) => string | undefined;

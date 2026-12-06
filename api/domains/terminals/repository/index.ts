@@ -6,6 +6,9 @@ import type {
 	RequestTarget,
 	SessionMode,
 	SessionOwner,
+	TerminalEvent,
+	TerminalEventKind,
+	TerminalEventSource,
 } from "../contracts";
 
 /**
@@ -89,6 +92,27 @@ const steerMissedMigration = `
 ALTER TABLE terminal_requests ADD COLUMN steer_missed INTEGER NOT NULL DEFAULT 0 CHECK (steer_missed IN (0, 1));
 `;
 
+const terminalEventsMigration = `
+CREATE TABLE terminal_events (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	id TEXT NOT NULL UNIQUE,
+	conversation_id TEXT,
+	terminal_session_id TEXT NOT NULL,
+	terminal_run INTEGER NOT NULL,
+	kind TEXT NOT NULL CHECK(kind IN ('started','steered','stopped','completed','waiting')),
+	source TEXT NOT NULL CHECK(source IN ('request','queued_steer','manual')),
+	attempt_id TEXT,
+	steer_request_id TEXT,
+	prompt_id TEXT,
+	reason TEXT,
+	summary TEXT,
+	files_json TEXT NOT NULL DEFAULT '[]',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX terminal_events_conversation ON terminal_events(conversation_id, seq);
+CREATE INDEX terminal_events_session ON terminal_events(terminal_session_id, terminal_run, seq);
+`;
+
 /** Named migrations of this domain; the SQL above is frozen once deployed. */
 export const migrations: readonly Migration[] = [
 	{
@@ -110,6 +134,11 @@ export const migrations: readonly Migration[] = [
 		id: "terminals/0004-request-steer-missed",
 		sql: steerMissedMigration,
 		after: ["terminals/0003-request-steer"],
+	},
+	{
+		id: "terminals/0005-terminal-events",
+		sql: terminalEventsMigration,
+		after: ["terminals/0004-request-steer-missed"],
 	},
 ];
 
@@ -262,7 +291,7 @@ export function conversationQueue(
 		db
 			.query(
 				`SELECT * FROM terminal_requests
-		 WHERE conversation_id = ? AND owner = 'direct' AND origin = 'conversation'
+		 WHERE conversation_id = ? AND owner = 'direct' AND origin IN ('conversation', 'execution')
 		   AND mode = 'work' AND target = 'current' AND (
 		     state = 'queued' OR (steer_target_id IS NOT NULL AND state IN ('sending','delivered'))
 		     OR rowid IN (
@@ -352,16 +381,20 @@ export function settleSteers(
 	targetId: string,
 	outcome: Change,
 	at: string,
-) {
-	db.query(
-		`UPDATE terminal_requests SET
+): RequestRow[] {
+	const rows = db
+		.query(
+			`UPDATE terminal_requests SET
 		state = CASE state WHEN 'queued' THEN 'queued' WHEN 'sending' THEN 'unknown' ELSE ? END,
 		reason = CASE state WHEN 'queued' THEN NULL WHEN 'sending' THEN 'steer_unconfirmed' ELSE ? END,
 		steer_missed = CASE state WHEN 'queued' THEN 1 ELSE steer_missed END,
 		steer_target_id = CASE state WHEN 'queued' THEN NULL ELSE steer_target_id END,
 		updated_at = ?
-		WHERE steer_target_id = ? AND state IN ('queued','sending','delivered')`,
-	).run(outcome.state, outcome.reason ?? null, at, targetId);
+		WHERE steer_target_id = ? AND state IN ('queued','sending','delivered')
+		RETURNING *`,
+		)
+		.all(outcome.state, outcome.reason ?? null, at, targetId) as RequestRow[];
+	return rows.filter((r) => r.state !== "queued");
 }
 
 /** Requests that are not final, oldest first (startup recovery). */
@@ -443,4 +476,155 @@ export function pruneFinal(db: Database, cutoff: string, keep: number): number {
 		)
 		.run(keep).changes;
 	return aged + surplus;
+}
+
+type EventRow = {
+	seq: number;
+	id: string;
+	conversation_id: string | null;
+	terminal_session_id: string;
+	terminal_run: number;
+	kind: TerminalEventKind;
+	source: TerminalEventSource;
+	attempt_id: string | null;
+	steer_request_id: string | null;
+	prompt_id: string | null;
+	reason: string | null;
+	summary: string | null;
+	files_json: string;
+	created_at: string;
+};
+
+export type NewTerminalEvent = {
+	id: string;
+	conversationId?: string | null;
+	terminalSessionId: string;
+	terminalRun: number;
+	kind: TerminalEventKind;
+	source: TerminalEventSource;
+	attemptId?: string | null;
+	steerRequestId?: string | null;
+	promptId?: string | null;
+	reason?: string | null;
+	summary?: string | null;
+	files?: readonly string[];
+	createdAt: string;
+};
+
+function toEvent(row: EventRow): TerminalEvent {
+	let files: string[] = [];
+	try {
+		const parsed = JSON.parse(row.files_json);
+		if (Array.isArray(parsed)) {
+			files = parsed.filter((v): v is string => typeof v === "string");
+		}
+	} catch {
+		files = [];
+	}
+	return {
+		seq: row.seq,
+		id: row.id,
+		conversationId: row.conversation_id,
+		terminalSessionId: row.terminal_session_id,
+		terminalRun: row.terminal_run,
+		kind: row.kind,
+		source: row.source,
+		attemptId: row.attempt_id,
+		steerRequestId: row.steer_request_id,
+		promptId: row.prompt_id,
+		reason: row.reason,
+		summary: row.summary,
+		files,
+		createdAt: row.created_at,
+	};
+}
+
+export function insertEvent(
+	db: Database,
+	input: NewTerminalEvent,
+): TerminalEvent | null {
+	const filesJson = JSON.stringify(input.files ? [...input.files] : []);
+	const row = db
+		.query(
+			`INSERT OR IGNORE INTO terminal_events (
+				id, conversation_id, terminal_session_id, terminal_run,
+				kind, source, attempt_id, steer_request_id, prompt_id,
+				reason, summary, files_json, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			RETURNING *`,
+		)
+		.get(
+			input.id,
+			input.conversationId ?? null,
+			input.terminalSessionId,
+			input.terminalRun,
+			input.kind,
+			input.source,
+			input.attemptId ?? null,
+			input.steerRequestId ?? null,
+			input.promptId ?? null,
+			input.reason ?? null,
+			input.summary ?? null,
+			filesJson,
+			input.createdAt,
+		) as EventRow | null;
+	return row ? toEvent(row) : null;
+}
+
+export function recentEvents(
+	db: Database,
+	conversationId: string,
+	limit: number,
+): TerminalEvent[] {
+	const rows = db
+		.query(
+			`SELECT * FROM (
+				SELECT * FROM terminal_events
+				WHERE conversation_id = ?
+				ORDER BY seq DESC
+				LIMIT ?
+			) ORDER BY seq ASC`,
+		)
+		.all(conversationId, limit) as EventRow[];
+	return rows.map(toEvent);
+}
+
+export function eventsAfter(
+	db: Database,
+	conversationId: string,
+	afterSeq: number,
+	limit: number,
+): TerminalEvent[] {
+	const rows = db
+		.query(
+			`SELECT * FROM terminal_events
+			WHERE conversation_id = ? AND seq > ?
+			ORDER BY seq ASC
+			LIMIT ?`,
+		)
+		.all(conversationId, afterSeq, limit) as EventRow[];
+	return rows.map(toEvent);
+}
+
+export function purgeConversationEvents(
+	db: Database,
+	conversationId: string,
+): number {
+	return db
+		.query("DELETE FROM terminal_events WHERE conversation_id = ?")
+		.run(conversationId).changes;
+}
+
+export function pruneEvents(
+	db: Database,
+	cutoff: string,
+	retainCount: number,
+): number {
+	return db
+		.query(
+			`DELETE FROM terminal_events
+			WHERE created_at < ?
+			   OR seq NOT IN (SELECT seq FROM terminal_events ORDER BY seq DESC LIMIT ?)`,
+		)
+		.run(cutoff, retainCount).changes;
 }

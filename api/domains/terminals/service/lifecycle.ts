@@ -4,7 +4,7 @@ import { connectTerminalHostEvents } from "./host-events";
 import type { Ledger } from "./ledger";
 import { workspaceIdentity } from "./session-launch";
 import type { Sessions } from "./sessions";
-import type { Runtime } from "./types";
+import type { Runtime, Session } from "./types";
 import type { createTerminalSteering } from "./steering";
 import { releaseDirectWorkspace } from "./workspace";
 
@@ -15,6 +15,7 @@ export function createTerminalLifecycle(
 	dispatcher: ReturnType<typeof createDispatcher>,
 	applyHook: ReturnType<typeof createHookEvents>,
 	steering: ReturnType<typeof createTerminalSteering>,
+	pollTranscriptInterrupt?: (session: Session) => Promise<boolean>,
 ) {
 	const { options } = rt;
 	let shutdown: Promise<void> | undefined;
@@ -39,6 +40,12 @@ export function createTerminalLifecycle(
 	const sweep = options.store
 		? setInterval(() => {
 				void ledger.retryUnsaved();
+				if (pollTranscriptInterrupt) {
+					for (const session of sessions.all()) {
+						if (session.owner === "direct" && session.transcriptPath)
+							void pollTranscriptInterrupt(session);
+					}
+				}
 				rt.kick();
 			}, options.sweepMs ?? 5000)
 		: undefined;
@@ -53,6 +60,7 @@ export function createTerminalLifecycle(
 			if (hosted) {
 				sessions.restore(hosted.sessions);
 				rt.sent = hosted.sent;
+				if (hosted.checkpointed) rt.reconnectedHost = true;
 			}
 			await ledger.recover(
 				hosted &&
@@ -83,6 +91,7 @@ export function createTerminalLifecycle(
 			shutdown = (async () => {
 				await dispatcher.settled();
 				if (options.host && (await options.host.preserving())) {
+					rt.preservedOnClose = true;
 					await hostEvents?.close();
 					await options.host.checkpoint(
 						sessions.all().map(sessions.snapshot),

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import { withinJsonLimits } from "eumenes-collaboration";
+import { withinJsonLimits } from "../../../infrastructure/json-limits";
 import type { Authority, ChildView, Ports, Source } from "../contracts";
 import { sourceRef, sources, work, type WorkRow } from "../repository";
 

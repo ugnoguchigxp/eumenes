@@ -155,6 +155,12 @@ function buildServerAgency(
 			continuity,
 			steward,
 			noteDocuments,
+			terminalObservationInTransaction: (db, conversationId) =>
+				toolchain.terminals.conversationStateInTransaction(
+					db,
+					conversationId,
+					5,
+				),
 			goalResearchNoteInTransaction: registeredGoals.adoptNote,
 			goalWork: registeredGoals.work,
 			agendaGoals: agendaGoalDeps({
@@ -277,6 +283,7 @@ export async function buildServices(
 	let toolchainCapabilities: Capabilities | null = null;
 	const workspace = buildWorkspaceServices(config, {
 		core,
+		image: () => media.image,
 		getCapabilities: () => toolchainCapabilities,
 		getToolchain: () => toolchain,
 	});
@@ -286,8 +293,8 @@ export async function buildServices(
 		uiCompositions,
 		ocr,
 		model3d,
+		imageVectorization,
 		video,
-		compute,
 		browser,
 	} = workspace;
 	// The toolchain's `resources` tool and `resource.read` reach the registry and ledger once they exist.
@@ -484,8 +491,8 @@ export async function buildServices(
 		objectRecognition: media.objectRecognition,
 		ocr,
 		model3d,
+		imageVectorization,
 		video,
-		compute,
 		browser,
 		music: media.music,
 		queue,

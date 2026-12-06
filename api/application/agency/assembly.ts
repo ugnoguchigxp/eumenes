@@ -31,6 +31,7 @@ export function assembleAgency(
 		| "goalWork"
 		| "agendaGoals"
 		| "publish"
+		| "terminalObservationInTransaction"
 	> & {
 			inference: AgencyHostDeps["inference"] &
 				Parameters<typeof createAgencyLlmPort>[0]["inference"] & {

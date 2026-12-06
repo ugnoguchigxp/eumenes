@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { withinJsonLimits } from "eumenes-collaboration";
+import { withinJsonLimits } from "../../../infrastructure/json-limits";
 import { z } from "zod";
 import type { QueueService } from "../../queue";
 import type { ReviewInput, ReviewOutcome } from "../contracts";

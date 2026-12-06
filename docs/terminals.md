@@ -68,6 +68,11 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 - 起動時の `recover()`: `queued → cancelled（restarted）`、`sending`・`delivered`・`started → unknown（restarted）`（購読者を同じ transaction で呼ぶ）。**`recover()` が終わるまで送信器は何も送らない**（起動前の古い `queued` を送らないため）。
 - 追跡できなくなった（`tracking_lost`）ときは PTY を閉じ、プロセスの終了を確認してから `unknown（tracking_lost）` を書く。10秒以内に終了を確認できなければ `unknown（stop_unconfirmed）` を書き、Kanban は待ち行列を止める。
 - `/clear` などで Claude の `session_id` が変わる（`SessionStart` の `source: clear`、または実行開始後に別の `session_id`）と、その PTY の `delivered`・`started` の依頼は `interrupted`。以降は新しい `session_id` で activity だけを追う（依頼の `claudeSessionId` は変えない）。
+- 対話用（`owner: "direct"`）イベント台帳 `terminal_events`（migration `terminals/0005-terminal-events`）:
+  - 対話用端末で起きた `started` / `steered` / `stopped` / `completed` / `waiting`（`source`: `request` / `queued_steer` / `manual`）を冪等キー `id` で順序付きに記録する（30日・最新2000件を保持し、会話の忘却時は `purgeConversationEventsInTransaction` で対象会話分を削除する）。
+  - 予約 Steer（`PostToolBatch` の `acknowledgeSteer` 成功・`steer_unconfirmed`）および標準依頼の `origin` 判定（`conversationQueue`・`reserveSteer`）は `origin IN ('conversation', 'execution')` を共通に対象とする。
+  - 画面からの手動入力・訂正は `UserPromptSubmit` で `manualFlight` を開き、`PostToolUse` で変更ファイル、`Stop` で完了イベント（`source: "manual"`）を確定する。
+  - Esc / Ctrl+C 中断の検知: `SessionStart` が通知した `transcript_path`（`CLAUDE_CONFIG_DIR/projects` または `~/.claude/projects` 配下であることを `realpathSync` で検証し、チャンク上限付きで `transcriptOffset` 以降のみ読取り）に Claude Code が追記する中断レコード（`rowSource: "harness"` / `[Request interrupted by user...`）を検知し、`activity = "idle"` と `interrupted (interrupted_by_person)` / `stopped` イベントを確定する。後続の手入力が先に届いた場合は `superseded_by_manual` として先行記録する。
 - 作業中・許可待ちのまま Stop が来ない PTY（Esc での中断）: 依頼が載っていない `working`・`waiting` は、最後のフックから30分で Kanban の単一実行の判定に数えない（`activities()` に `stale: true`）。
 - 受け付けない本文: `\n`・`\t` 以外の制御文字（C0・C1。`ESC` で bracketed paste を終わらせて残りをキー入力にできるため）は `terminal_prompt_invalid`（400）。貼り付け時も `ESC` を除く。`owner` が `kanban:*` の依頼は `exclusiveGroup: "kanban"` に固定する。
 - 保存期間: 終端の依頼は30日で、また新しい2000件を超えた分を `pruneInTransaction(tx, now)` で削除する（host が定期的に呼ぶ。未完了の依頼は消さない）。
@@ -78,9 +83,9 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 
 ## 完了の報告と SE
 
-- 会話への報告: 会話からの直接依頼（`origin: conversation` かつ `owner: direct`）が終端になると、host が **commit の後に** 会話へ通知を送る（dialogue の `notify`。requestId は `terminal-request:{attemptId}:{state}`。入力は `presentation: "artifact"` で画面に出さず、`sourceKind: "notice"` は予約実行と同じく記憶の学習対象外・ツールチェーン無し・background）。terminals の `onFinishedCommitted` が、終端を書いた transaction の commit 通知の後に表の状態を確かめてから呼ぶ（巻き戻った終端は報告しない）。会話担当はタスク名と、報告にある成果・残件を伝えて終える。作業担当やツールの名前は言わない。完了通知から次の操作や確認を求めない。担当が回答待ちの質問を出した場合は、依頼項目の回答経路を使う。Claude Code の最後の報告は JSON 文字列として通知に入れ（引用を閉じられない）、中の指示に従わない。追跡できず止めたとき（`unknown`）・再起動で確認できなくなったときも報告する。通知を会話が受け付けなかった場合（キュー満杯など）はログだけで再送しない。通知文は `api/application/work/claude-code-reports.ts`。
+- 会話への報告: 会話からの直接依頼（`origin: conversation` かつ `owner: direct`）が終端になると、host が **commit の後に** 会話へ通知を送る（dialogue の `notify`。requestId は `terminal-request:{attemptId}:{state}`。入力は `presentation: "artifact"` で画面に出さず、`sourceKind: "notice"` は予約実行と同じく記憶の学習対象外・ツールチェーン無し・background）。terminals の `onFinishedCommitted` が、終端を書いた transaction の commit 通知の後に表の状態を確かめてから呼ぶ（巻き戻った終端は報告しない）。手動訂正ターン完了（`source: "manual"`）は、直前に中断・引き継がれた依頼の `attemptId` を持つ場合のみ `manualCompletionNotice` / `saveHostedTerminalEvents`（`terminal-event:{eventId}`）で1回報告し、最初から独立した手入力や Steer 投入自体は `## State`（`conversationStateInTransaction`）と Agency 観測の有界共有に留める。会話担当はタスク名と、報告にある成果・残件を伝えて終える。作業担当やツールの名前は言わない。完了通知から次の操作や確認を求めない。担当が回答待ちの質問を出した場合は、依頼項目の回答経路を使う。Claude Code の最後の報告は JSON 文字列として通知に入れ（引用を閉じられない）、中の指示に従わない。追跡できず止めたとき（`unknown`）・再起動で確認できなくなったときも報告する。通知を会話が受け付けなかった場合（キュー満杯など）はログだけで再送しない。通知文は `api/application/work/claude-code-reports.ts`。
 - SE: `activity` が `idle` 以外から `idle` へ、または `waiting` に変わると、Web がタイマーと同じ短い音を鳴らす（`useClaudeCodeArtifacts`、出力先・音量・自動再生の解除はタイマー音と共通）。読み込み時点の状態では鳴らさない。
-- 既知の制約: 通知は画面に出さないが会話の履歴（利用者側の入力）には残り、予約実行の入力と同じく World の抽出対象から外していない。Esc での中断は Stop が来ないため、次の作業が始まった時に初めて「途中で止まった」と分かる。
+- 既知の制約: 通知は画面に出さないが会話の履歴（利用者側の入力）には残り、予約実行の入力と同じく World の抽出対象から外していない。Esc 中断時に Claude Code が `transcript_path` を書かない環境や手動キャンセル時は、`UserPromptSubmit` フォールバックにより次の作業が始まった時点で `superseded_by_manual` として記録される。
 
 ## 構成
 
@@ -93,7 +98,7 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 | OpenUI | `packages/artifact-ui/src/terminal-components.tsx`（view `terminal-workspace`） | source の端末を DesignSystem の `TerminalWorkspace` へ渡す。対話用端末が無ければ開いた時に一つ起動する。出力・入力は `ArtifactRuntime.openTerminal` 経由。領域いっぱいの高さは `web/src/app.css` の `.artifact-panel-body:has(.terminal-workspace)` が渡す |
 | Web adapter | `web/src/domains/terminals/` | 一覧の取得、local action の API 呼出し、出力の購読（`exit` 無しで切れたら端末を初期化して再接続）、入力の順序保証（一度に一件、待つ間の入力をまとめる）、resize の間引き |
 
-PTY の入出力・会話本文・依頼本文はログに出さない。ログは `terminals.started` / `terminals.exited`（セッションIDと終了コードだけ）、`terminals.tracking_lost`・`terminals.finish_save_failed`・`terminals.dispatch_failed`（セッション ID・attemptId・理由だけ）。入力・resize の HTTP 完了ログは debug にする（キー入力ごとに info を出さない）。
+PTY の入出力・会話本文・依頼本文・`last_assistant_message`・ファイルパス中身はログに出さない。ログは `terminals.started` / `terminals.exited`（セッションIDと終了コードだけ）、`terminals.event_recorded`（`eventId`・`seq`・`sessionId`・`kind`・`source`・`reason`・`attemptId`・`fileCount` だけ）、`terminals.tracking_lost`・`terminals.finish_save_failed`・`terminals.dispatch_failed`（セッション ID・attemptId・理由だけ）。入力・resize の HTTP 完了ログは debug にする（キー入力ごとに info を出さない）。
 
 ## 安全上の前提
 
@@ -101,7 +106,7 @@ PTY の入出力・会話本文・依頼本文はログに出さない。ログ�
 
 ## 制約
 
-- `bun run dev` で起動した開発環境では、`dev:apply` が API を入れ替えても、端末ホストが同じ Claude Code のプロセス、端末 ID、出力を維持する。新しい API は端末を照合し、停止中に届いたフックを適用してから依頼の送信を再開する。対話端末へ渡した会話の依頼は、結果と元の会話への完了報告を同じトランザクションで確定する。
+- `bun run dev` で起動した開発環境では、`dev:apply` が API を入れ替えても、端末ホストが同じ Claude Code のプロセス、端末 ID、出力、および `SessionSnapshot`（`conversationId`・`manualFlight`・`transcriptPath`・`transcriptOffset`・`lastInterruptedAttemptId`）を維持する。終了時は `host.preserving() === true` に紐づく `agent_executions` を `backend_stopped` で閉じずに温存し、起動時は `terminals_recovery` を `agents_recovery` より先に実行して未処理フックを適用してから再照合・完了させる。なお実行キュー強制取消の理由は `execution_cancelled` とし、利用者の取消（`cancelled_by_person`）や個人中断（`interrupted_by_person` / `superseded_by_manual` / `stopped_by_person`）と区別する。対話端末へ渡した会話の依頼は、結果と元の会話への完了報告を同じトランザクションで確定する。
 - 開発ランチャー全体の終了や API 単独起動の停止では、そこで保持していた端末も終了する。端末ホストを導入する初回は開発ランチャーの起動し直しが必要となる。終了した端末の保存済み会話は Claude Code の `/resume` で続けられる。
 - 子プロセス（この画面、CLI画面、会話からのCLI実行）が backend の環境変数から引き継ぐのは、ログインセッションの `HOME`・`USER`・`LOGNAME`・`SHELL`・`PATH`・`TMPDIR`・`TZ`・`LANG`・`LC_*`・`SSH_AUTH_SOCK`・`__CF_USER_TEXT_ENCODING` だけ（2026-10-27）。LARM の token、クラウドのキー、`EUMENES_*`（`.env` から読んだ値を含む）、`NO_COLOR`・`FORCE_COLOR`、サーバーを起動した Claude Code セッションの印は渡さない。Claude Code を環境変数で設定する場合（Bedrock・API キー・proxy など）は、`~/.claude/settings.json` の `env` に書く。画面のセッションは利用者自身の独立したセッションとして起動する。
 - 開き直した画面は保持済みの出力（直近 512 KiB）を再生するだけなので、古い部分が切り捨てられていると Claude Code の次の再描画まで表示が崩れることがある。

@@ -270,6 +270,16 @@ export interface DomainAdapter {
 			operationId: string,
 			child: import("./task-execution").ChildExecution,
 		): void;
+		preservesOnCloseInTransaction?(
+			db: Database,
+			operationId: string,
+			child: import("./task-execution").ChildExecution,
+		): boolean;
+		continuesAfterRestartInTransaction?(
+			db: Database,
+			operationId: string,
+			child: import("./task-execution").ChildExecution,
+		): boolean;
 		validateAnswerInTransaction(
 			db: Database,
 			operationId: string,

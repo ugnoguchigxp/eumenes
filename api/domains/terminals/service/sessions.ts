@@ -9,7 +9,14 @@ import { removeHookSettings } from "./hooks";
 import type { SessionSnapshot } from "./host-protocol";
 import type { Ledger } from "./ledger";
 import { createSessionLaunches, type Launch, snapshot } from "./session-launch";
-import type { Inflight, Pty, Runtime, Session, TerminalSize } from "./types";
+import type {
+	Inflight,
+	ManualInflight,
+	Pty,
+	Runtime,
+	Session,
+	TerminalSize,
+} from "./types";
 
 export { workspaceIdentity } from "./session-launch";
 
@@ -70,6 +77,11 @@ export function createEntry(init: {
 	owner: SessionOwner;
 	mode: SessionMode;
 	cwd: string | undefined;
+	conversationId?: string;
+	manualFlight?: ManualInflight;
+	transcriptPath?: string;
+	transcriptOffset?: number;
+	lastInterruptedAttemptId?: string;
 }): Session {
 	return {
 		id: init.id ?? crypto.randomUUID(),
@@ -94,6 +106,13 @@ export function createEntry(init: {
 		lastUsedAtMs: 0,
 		pendingManualInputs: 0,
 		manualInputSeen: false,
+		conversationId: init.conversationId,
+		manualFlight: init.manualFlight
+			? { ...init.manualFlight, files: [...init.manualFlight.files] }
+			: undefined,
+		transcriptPath: init.transcriptPath,
+		transcriptOffset: init.transcriptOffset,
+		lastInterruptedAttemptId: init.lastInterruptedAttemptId,
 		closing: false,
 		stopping: false,
 		exit: Promise.resolve(),
@@ -106,7 +125,7 @@ export function createEntry(init: {
 
 function directEntry(
 	rt: Runtime,
-	request: { title?: string } & TerminalSize,
+	request: { title?: string; conversationId?: string } & TerminalSize,
 	id: string | undefined,
 	ops: {
 		liveCount: () => number;
@@ -121,6 +140,7 @@ function directEntry(
 		owner: "direct",
 		mode: "work",
 		cwd: rt.options.cwd,
+		conversationId: request.conversationId,
 	});
 }
 
@@ -163,6 +183,48 @@ async function terminate(
  * The PTY side: sessions, their processes and screens. Which request goes where is the
  * sender's decision (`dispatcher.ts`); what a hook means is `hook-events.ts`.
  */
+async function finalizeExitFlights(ledger: Ledger, session: Session) {
+	const flight = session.inflight;
+	const manualFlight = session.manualFlight;
+	session.manualFlight = undefined;
+	session.lastInterruptedAttemptId = undefined;
+	// While `sending` the sender owns the request; `stop` owns it while it waits for this exit.
+	if (flight && flight.phase !== "sending" && !session.stopping) {
+		const resumeFailed = session.resumed && !session.sessionStarted;
+		try {
+			await ledger.finalize(
+				flight.id,
+				{
+					state: "ended",
+					reason: resumeFailed ? "resume_failed" : "session_ended",
+				},
+				session,
+			);
+		} catch {
+			log.warn("terminals.finish_save_failed", { attemptId: flight.id });
+		}
+	} else if (manualFlight && session.owner === "direct" && !session.stopping) {
+		try {
+			await ledger.recordEvent({
+				id: `exit-manual:${session.id}:${session.run}:${manualFlight.promptId}`,
+				conversationId: session.conversationId ?? null,
+				terminalSessionId: session.id,
+				terminalRun: session.run,
+				kind: "stopped",
+				source: "manual",
+				attemptId: manualFlight.supersededAttemptId ?? null,
+				promptId: manualFlight.promptId,
+				reason: "session_ended",
+				files: manualFlight.files,
+			});
+		} catch {
+			log.warn("terminals.finish_save_failed", {
+				attemptId: manualFlight.promptId,
+			});
+		}
+	}
+}
+
 export function createSessions(
 	rt: Runtime,
 	ledger: Ledger,
@@ -233,23 +295,7 @@ export function createSessions(
 			sessionId: session.id,
 			exitCode: code ?? -1,
 		});
-		const flight = session.inflight;
-		// While `sending` the sender owns the request; `stop` owns it while it waits for this exit.
-		if (flight && flight.phase !== "sending" && !session.stopping) {
-			const resumeFailed = session.resumed && !session.sessionStarted;
-			try {
-				await ledger.finalize(
-					flight.id,
-					{
-						state: "ended",
-						reason: resumeFailed ? "resume_failed" : "session_ended",
-					},
-					session,
-				);
-			} catch {
-				log.warn("terminals.finish_save_failed", { attemptId: flight.id });
-			}
-		}
+		await finalizeExitFlights(ledger, session);
 		await released;
 		prune();
 		rt.changed();
@@ -297,12 +343,18 @@ export function createSessions(
 		trackingMs,
 
 		/** Opens a session for the screen (no request): a fresh conversation, nothing sent. */
-		open(request: { title?: string } & TerminalSize, id?: string) {
+		open(
+			request: { title?: string; conversationId?: string } & TerminalSize,
+			id?: string,
+		) {
 			const entry = directEntry(rt, request, id, { liveCount, nextTitle });
 			launch(entry, directLaunch(request));
 			return openedDirect(entry);
 		},
-		async openManaged(request: { title?: string } & TerminalSize, id: string) {
+		async openManaged(
+			request: { title?: string; conversationId?: string } & TerminalSize,
+			id: string,
+		) {
 			const entry = directEntry(rt, request, id, { liveCount, nextTitle });
 			await launchManaged(entry, directLaunch(request));
 			return openedDirect(entry);
@@ -347,6 +399,8 @@ export function createSessions(
 			session.lastInputAtMs = rt.now();
 			session.lastUsedAtMs = session.lastInputAtMs;
 			const written = session.pty.write(data);
+			if (data.includes("\x1b") || data.includes("\x03"))
+				rt.onInterruptInput?.(session);
 			// A request waiting for the quiet time after typing is looked at again then.
 			// One pending wake-up per PTY, however many keystrokes arrive.
 			clearTimeout(session.wakeTimer);

@@ -278,6 +278,38 @@ function configureBrowserSource(
 	});
 }
 
+function checkBoundExecutionFlag(
+	host: TaskExecutionHost,
+	db: Database,
+	child: ChildExecution,
+	raw: unknown,
+	flag: "preservesOnCloseInTransaction" | "continuesAfterRestartInTransaction",
+): boolean {
+	if (!isStandardExecutionSource(child.source)) return false;
+	let adapterRef: string | undefined;
+	let operationId: string | undefined;
+	if (raw) {
+		const ref = reference.parse(raw);
+		if (ref.kind !== "bound") return false;
+		adapterRef = ref.adapterRef;
+		operationId = ref.operationId;
+	} else {
+		const dispatched = host.agents.executionChildReceiptInTransaction(
+			db,
+			child.dispatchId ?? child.id,
+		);
+		if (dispatched?.action) {
+			const command = JSON.parse(dispatched.root.input_json ?? "{}").command as
+				{ adapterRef?: string } | undefined;
+			adapterRef = command?.adapterRef;
+			operationId = dispatched.action.operation_id;
+		}
+	}
+	if (!adapterRef || !operationId) return false;
+	const fn = host.registry.get(adapterRef)?.execution?.[flag];
+	return Boolean(fn?.(db, operationId, child));
+}
+
 /** Composition of public operations. Only execution types dispatch here; the model chooses the purpose. */
 export function configureTaskExecution(host: TaskExecutionHost) {
 	const {
@@ -418,6 +450,22 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 			if (ref.kind === "legacy")
 				host.legacy?.cancelInTransaction(db, child, raw);
 		},
+		preservesOnCloseInTransaction: (db, child, raw) =>
+			checkBoundExecutionFlag(
+				host,
+				db,
+				child,
+				raw,
+				"preservesOnCloseInTransaction",
+			),
+		continuesAfterRestartInTransaction: (db, child, raw) =>
+			checkBoundExecutionFlag(
+				host,
+				db,
+				child,
+				raw,
+				"continuesAfterRestartInTransaction",
+			),
 		validateAnswerInTransaction(db, child, outcome, input) {
 			if (!isStandardExecutionSource(child.source)) return false;
 			const ref = reference.parse(outcome.ref);
