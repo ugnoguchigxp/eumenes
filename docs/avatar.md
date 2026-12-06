@@ -14,7 +14,7 @@
 
 ## 桃瀬ひよりのモデルの置き場所
 
-`web/public/live2d/hiyori/` に配置します。このディレクトリのモデル・画像はGitから除外し、`.gitkeep`だけを管理します。現在の作業環境には公式のサンプルを配置済みです。別のcheckoutや配布先には自動で入りません。
+`web/public/live2d/hiyori/` に配置します。このディレクトリのモデル・画像はGitから除外し、`.gitkeep`だけを管理します。Gitから別の開発用チェックアウトやスナップショットを作るときは、Webを起動する前に、利用できる公式素材一式をそのコピーの同じ場所に配置します。開発サーバーは起動時に公開ファイルの一覧を作るため、起動後に追加したファイルは `dev:apply` では一覧に反映されません。
 
 [公式サンプル](https://www.live2d.com/learn/sample/)のSDK対応の桃瀬ひよりを取得するか、[公式SDKサンプルのHiyori](https://github.com/Live2D/CubismWebSamples/tree/5-r.5/Samples/Resources/Hiyori)を、ファイル名と相対ディレクトリを保って配置してください。動画向け素材・編集用cmo3だけでは動きません。必要なファイルは次のとおりです。
 
@@ -29,6 +29,13 @@ web/public/live2d/hiyori/
     texture_01.png
   motions/
     Hiyori_m01.motion3.json ～ Hiyori_m10.motion3.json
+```
+
+開発用コピーの切り替え後は、Webがモデル定義を返すことを確認します。モデルが欠落した場合もトップページのHTMLがHTTP 200で返ることがあるため、JSONの内容まで確認します。続けて会話画面で「桃瀬ひより（Live2D）」の描画を確認します。
+
+```sh
+curl -fsS http://127.0.0.1:5173/live2d/hiyori/Hiyori.model3.json \
+  | jq -e '.FileReferences.Moc == "Hiyori.moc3"'
 ```
 
 moc3・テクスチャ・物理設定・ポーズは公式データを改変しません。モデルの[個別利用条件](https://www.live2d.com/learn/sample/model-terms/)と[無償提供マテリアル契約](https://www.live2d.com/eula/live2d-free-material-license-agreement_jp.html)が適用され、桃瀬ひよりはデザインの改変が禁止されています。画面に著作権表示を付けています。モデルの同梱・再配布は今回行いません。
