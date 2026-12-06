@@ -48,8 +48,8 @@ const fakeExecutor: FormaExecutor = {
 					},
 				}
 			: { ok: false, error: "line 1: unknown shape" },
-	export: () => new Uint8Array([1, 2, 3]),
-	preview: () => new Uint8Array([137, 80, 78, 71]),
+	export: async () => new Uint8Array([1, 2, 3]),
+	preview: async () => new Uint8Array([137, 80, 78, 71]),
 };
 
 function setup(executor: FormaExecutor = fakeExecutor) {
@@ -283,9 +283,13 @@ test("the real Forma CLI measures a cylinder stand and exports GLB bytes", async
 		expect(part?.size).toEqual([80, 80, 5]);
 		expect(part?.watertight).toBe(true);
 	}
-	const glb = executor.export(SCRIPT, "glb");
+	const glb = await executor.export(SCRIPT, "glb");
 	expect(glb.length).toBeGreaterThan(100);
 	expect(new TextDecoder().decode(glb.slice(0, 4))).toBe("glTF");
-	const png = executor.preview(SCRIPT);
+	const png = await executor.preview(SCRIPT);
 	expect(Array.from(png.slice(0, 4))).toEqual([137, 80, 78, 71]);
+	// The library thumbnail is a single isometric view, a different render from the sheet.
+	const iso = await executor.preview(SCRIPT, "iso");
+	expect(Array.from(iso.slice(0, 4))).toEqual([137, 80, 78, 71]);
+	expect(Buffer.from(iso).equals(Buffer.from(png))).toBe(false);
 });

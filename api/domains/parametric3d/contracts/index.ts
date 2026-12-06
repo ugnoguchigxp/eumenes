@@ -52,6 +52,9 @@ export const exportMime: Record<FormaExportFormat | "png", string> = {
 export type FormaEvalOutcome =
 	{ ok: true; inspect: FormaInspect } | { ok: false; error: string };
 
+export const formaPreviewViews = ["quad", "iso"] as const;
+export type FormaPreviewView = (typeof formaPreviewViews)[number];
+
 /**
  * The Forma engine port. The domain never imports Forma (GPL-3.0); the default
  * implementation runs the Forma CLI as a separate program and only exchanges a
@@ -60,8 +63,10 @@ export type FormaEvalOutcome =
 export interface FormaExecutor {
 	available(): boolean;
 	eval(script: string): FormaEvalOutcome;
-	export(script: string, format: FormaExportFormat): Uint8Array;
-	preview(script: string): Uint8Array;
+	/** Exports run outside the event loop and are queued (the screen reads many at once). */
+	export(script: string, format: FormaExportFormat): Promise<Uint8Array>;
+	/** A PNG render: the four-view sheet, or one isometric view for thumbnails. */
+	preview(script: string, view?: FormaPreviewView): Promise<Uint8Array>;
 }
 
 export class Parametric3dError extends Error {

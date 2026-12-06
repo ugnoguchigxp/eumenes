@@ -19,11 +19,16 @@ export const PARAMETRIC3D_ADAPTER_REF = "adapter:parametric3d@1";
 const SOURCE = "parametric3d-studio";
 const FORMATS = ["glb", "stl", "3mf", "obj", "step", "png"] as const;
 
+const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const partSchema = z.object({
 	name: z.string(),
-	size: z.tuple([z.number(), z.number(), z.number()]),
+	size: vec3,
+	bboxMin: vec3.optional(),
+	bboxMax: vec3.optional(),
 	volume: z.number(),
+	surfaceArea: z.number().optional(),
 	watertight: z.boolean(),
+	components: z.number().optional(),
 	tris: z.number(),
 });
 const inspectSchema = z
@@ -70,11 +75,17 @@ const downloads = (kind: "works" | "projects", id: string) =>
 	);
 const model = (
 	title: string,
-	inspect: Studio["work"] extends null ? never : z.infer<typeof inspectSchema>,
+	script: string,
+	inspect: z.infer<typeof inspectSchema>,
 ) => ({
 	title,
+	script,
 	parts: inspect?.parts ?? [],
+	warnings: inspect?.warnings ?? [],
 });
+/** One isometric render per saved project, made by Forma on request. */
+const thumbnail = (id: string) =>
+	`/api/parametric3d/projects/${id}/content?format=png&view=iso`;
 
 type Screen = {
 	viewingId: string | undefined;
@@ -135,7 +146,7 @@ export const parametric3dWebAdapter: WebArtifactAdapter = {
 						}),
 				work: data.work
 					? {
-							...model(data.work.title, data.work.inspect),
+							...model(data.work.title, data.work.script, data.work.inspect),
 							workRef: data.work.workRef,
 							revision: data.work.revision,
 							dirty: data.work.dirty,
@@ -148,13 +159,20 @@ export const parametric3dWebAdapter: WebArtifactAdapter = {
 					: null,
 				viewing: data.viewing
 					? {
-							...model(data.viewing.title, data.viewing.inspect),
+							...model(
+								data.viewing.title,
+								data.viewing.script,
+								data.viewing.inspect,
+							),
 							id: data.viewing.id,
 							savedRevision: data.viewing.savedRevision,
 							downloads: downloads("projects", data.viewing.id),
 						}
 					: null,
-				history: data.history,
+				history: data.history.map((item) => ({
+					...item,
+					thumbnailUrl: thumbnail(item.id),
+				})),
 			} satisfies Parametric3dWorkspaceResource;
 		}
 		const refresh = () => {

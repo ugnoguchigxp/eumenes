@@ -1,6 +1,7 @@
 import {
 	Parametric3dWorkspace,
 	type Parametric3dDownloads,
+	type Parametric3dHistoryItem,
 	type Parametric3dWorkspaceProps,
 } from "@eumenes/design-system";
 import { useAction } from "./action";
@@ -10,7 +11,7 @@ import { useArtifactRuntime } from "./runtime";
 /** What the host supplies for the parametric 3D screen; operations come from dispatch. */
 export type Parametric3dWorkspaceResource = Omit<
 	Parametric3dWorkspaceProps,
-	"preview" | "onSelect" | "onSave" | "onDelete" | "onRename" | "onReturn"
+	"renderPreview" | "onSelect" | "onSave" | "onDelete" | "onRename" | "onReturn"
 > & {
 	kind: "parametric3d";
 	revision: number;
@@ -20,6 +21,8 @@ export type Parametric3dWorkspaceResource = Omit<
 
 const contentPath =
 	/^\/api\/parametric3d\/(?:projects|works)\/[A-Za-z0-9-]{1,64}\/content\?format=(?:glb|stl|3mf|obj|step|png)$/;
+const thumbnailPath =
+	/^\/api\/parametric3d\/projects\/[A-Za-z0-9-]{1,64}\/content\?format=png&view=iso$/;
 /** Download URLs are supplied by the authorized host, never by the UI JSON. */
 const safeDownloads = (
 	downloads: Parametric3dDownloads | undefined,
@@ -30,6 +33,12 @@ const safeDownloads = (
 			safe[format as keyof Parametric3dDownloads] = url;
 	return safe;
 };
+const safeHistory = (history: Parametric3dHistoryItem[]) =>
+	history.map(({ thumbnailUrl, ...item }) =>
+		thumbnailUrl && thumbnailPath.test(thumbnailUrl)
+			? { ...item, thumbnailUrl }
+			: item,
+	);
 
 export function Parametric3dWorkspaceView({
 	request,
@@ -41,8 +50,6 @@ export function Parametric3dWorkspaceView({
 	const resource = action.resource;
 	if (resource?.kind !== "parametric3d") return null;
 	const viewer = runtime.hostViews?.["parametric3d-viewer"];
-	const shownId = resource.work?.workRef ?? resource.viewing?.id;
-	const shownKind = resource.work ? "works" : "projects";
 	return (
 		<Parametric3dWorkspace
 			available={resource.available}
@@ -63,13 +70,9 @@ export function Parametric3dWorkspaceView({
 						}
 					: null
 			}
-			history={resource.history}
-			preview={
-				shownId && viewer ? (
-					viewer({ targetKind: shownKind, targetId: shownId })
-				) : (
-					<p>表示できるモデルがありません。</p>
-				)
+			history={safeHistory(resource.history)}
+			renderPreview={(state) =>
+				viewer ? viewer(state) : <p>この画面では3D表示を利用できません。</p>
 			}
 			pending={action.pending}
 			message={action.message}

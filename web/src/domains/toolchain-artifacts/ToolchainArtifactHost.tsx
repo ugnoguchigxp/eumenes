@@ -82,12 +82,8 @@ function hostViewsFor(client: EumenesClient): ArtifactRuntime["hostViews"] {
 		"model3d-viewer": ({ assetId }) => (
 			<Model3dViewer assetId={assetId} api={model3dApiFor(client)} />
 		),
-		"parametric3d-viewer": ({ targetKind, targetId }) => (
-			<Parametric3dViewer
-				targetKind={targetKind}
-				targetId={targetId}
-				api={parametric3dApiFor(client)}
-			/>
+		"parametric3d-viewer": (props) => (
+			<Parametric3dViewer {...props} api={parametric3dApiFor(client)} />
 		),
 		"model3d-thumbnail": ({ assetId }) => (
 			<Model3dThumbnail assetId={assetId} api={model3dApiFor(client)} />
