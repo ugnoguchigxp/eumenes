@@ -91,6 +91,7 @@ const CONVERSATION_TOOLS = ["memory", "find_toolchain", "delegate"].map(
 	}),
 );
 import { fixtureParentReply, workerPacket } from "./toolchain-reply.fixture";
+import { appObservedSources } from "../../../apps/server";
 export { workerPacket };
 export async function harness(options: HarnessOptions = {}) {
 	const dir =
@@ -570,7 +571,21 @@ export async function harness(options: HarnessOptions = {}) {
 		runtime: canvasRuntime,
 		jobs: createCanvasJobs(queue, canvasRuntime, store, conversation),
 	};
+	// As in the server: the apps' screens reach the conversation once the dialogue exists.
+	let appDialogue: import("../../../apps/server").AppDialogue | undefined;
+	const continuity = createContinuityService();
+	const memory = options.memory
+		? createMemoryService(store, conversation, continuity, {
+				journalPath: join(dir, "journal.jsonl"),
+				observedSources: appObservedSources,
+			})
+		: undefined;
+	await memory?.recover();
 	const toolchain = await createToolchain(store, queue, inference, web, {
+		apps: {
+			dialogue: () => appDialogue,
+			recordObservedResult: memory?.recordObservedResultInTransaction,
+		},
 		webResearch: options.webResearch,
 		...(options.webNote ? { webNote: options.webNote } : {}),
 		claudeRunner: options.claudeRunner,
@@ -667,13 +682,6 @@ export async function harness(options: HarnessOptions = {}) {
 		toolchain,
 		store,
 	});
-	const continuity = createContinuityService();
-	const memory = options.memory
-		? createMemoryService(store, conversation, continuity, {
-				journalPath: join(dir, "journal.jsonl"),
-			})
-		: undefined;
-	await memory?.recover();
 	const resources = fixtureResources(
 		store,
 		toolchain.capabilities,
@@ -737,6 +745,7 @@ export async function harness(options: HarnessOptions = {}) {
 	});
 	knowledge?.attachDialogue(dialogue);
 	toolchainLinks.attachDialogue(dialogue);
+	appDialogue = dialogue;
 	let executionPort: ReturnType<typeof configureTaskExecution> | undefined;
 	if (
 		options.everyday ||

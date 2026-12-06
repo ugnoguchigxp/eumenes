@@ -1,5 +1,8 @@
 import type { Database } from "bun:sqlite";
-import type { UtteranceToolCall } from "../../conversation";
+import type {
+	UtteranceScreenScope,
+	UtteranceToolCall,
+} from "../../conversation";
 import type { DialogueDeps } from "./context";
 
 /**
@@ -18,6 +21,8 @@ export function recordUtteranceInTransaction(
 		at: string;
 		/** The tool calls of the turn an agent utterance ends. */
 		toolCalls?: readonly UtteranceToolCall[];
+		/** Screen session scope for history-only artifacts. */
+		screenScope?: UtteranceScreenScope;
 	},
 ): void {
 	if (!input.text.trim()) return;

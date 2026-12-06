@@ -18,6 +18,7 @@ export type {
 	ConversationSummaryState,
 	OutboxEvent,
 	Utterance,
+	UtteranceScreenScope,
 	UtteranceToolCall,
 } from "./contracts";
 export {

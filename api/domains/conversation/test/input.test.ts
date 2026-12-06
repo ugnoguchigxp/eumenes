@@ -411,3 +411,81 @@ test("clearing staged summaries supersedes pending rows without touching the act
 		expect(input.activeSummaryInTransaction(db, "c1")?.id).toBe("active-1");
 	});
 });
+
+test("utterances persist screenScope and recordScreenOutcome updates the matching session or creates one line", async () => {
+	const { store, input } = setup();
+	const scope = {
+		artifactRevisionId: "artifact:othello.board@2",
+		sessionId: "sess-1",
+		title: "オセロ",
+	};
+	await store.write((db) => {
+		input.appendUtteranceInTransaction(db, {
+			conversationId: "c1",
+			speaker: "user",
+			text: "d3に置いて",
+			messageId: "m1",
+			at: "2026-12-06T00:00:00Z",
+			screenScope: scope,
+		});
+		input.appendUtteranceInTransaction(db, {
+			conversationId: "c1",
+			speaker: "agent",
+			text: "置きました",
+			messageId: "m2",
+			at: "2026-12-06T00:00:01Z",
+			screenScope: scope,
+		});
+		input.recordScreenOutcomeInTransaction(db, {
+			conversationId: "c1",
+			screenScope: scope,
+			outcome: "オセロの対局結果 利用者の勝ち（利用者 40石、相手 24石）",
+			at: "2026-12-06T00:00:02Z",
+		});
+		// Duplicate outcome for the same session is ignored.
+		input.recordScreenOutcomeInTransaction(db, {
+			conversationId: "c1",
+			screenScope: scope,
+			outcome: "オセロの対局結果 利用者の勝ち（利用者 40石、相手 24石）",
+			at: "2026-12-06T00:00:03Z",
+		});
+		// A session with no chat utterances gets one synthetic summary line, also idempotently.
+		const silentScope = {
+			artifactRevisionId: "artifact:chess.board@1",
+			sessionId: "sess-2",
+			title: "チェス",
+		};
+		input.recordScreenOutcomeInTransaction(db, {
+			conversationId: "c1",
+			screenScope: silentScope,
+			outcome: "チェスの対局結果 利用者の勝ち（チェックメイト）",
+			at: "2026-12-06T00:01:00Z",
+		});
+		input.recordScreenOutcomeInTransaction(db, {
+			conversationId: "c1",
+			screenScope: silentScope,
+			outcome: "チェスの対局結果 利用者の勝ち（チェックメイト）",
+			at: "2026-12-06T00:01:01Z",
+		});
+	});
+	const all = store.read((db) =>
+		input.utterancesAfterInTransaction(db, "c1", 0),
+	);
+	expect(all).toHaveLength(3);
+	expect(all[0]!.screenScope).toEqual(scope);
+	expect(all[1]!.screenScope).toEqual({
+		...scope,
+		outcomes: ["オセロの対局結果 利用者の勝ち（利用者 40石、相手 24石）"],
+	});
+	expect(all[2]).toMatchObject({
+		speaker: "agent",
+		messageId: null,
+		text: "（画面「チェス」で対局した。チェスの対局結果 利用者の勝ち（チェックメイト））",
+		screenScope: {
+			artifactRevisionId: "artifact:chess.board@1",
+			sessionId: "sess-2",
+			title: "チェス",
+			outcomes: ["チェスの対局結果 利用者の勝ち（チェックメイト）"],
+		},
+	});
+});

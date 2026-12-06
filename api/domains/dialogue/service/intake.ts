@@ -1,8 +1,10 @@
+import { withdrawQueuedNotice } from "./execution-notices";
 import { saveDeadlinePolicy, savePinnedToolchain } from "../repository";
 import { setRunViewingResource } from "../repository/resources";
 import { jstSeconds } from "../../../infrastructure/jst-time";
 import { getLogger } from "../../../infrastructure/logger";
 import { recordUtteranceInTransaction } from "./utterances";
+import { historyOnlyScreen, historyOnlyScreenScope } from "./run-screen";
 import { withAttachmentNotes } from "./attachment-context";
 import { eventText } from "./event-text";
 import type { TargetDefinition } from "../../scheduler";
@@ -104,6 +106,11 @@ function recordInputInTransaction(
 				input.attachmentIds,
 			)
 		: undefined;
+	const screen =
+		input.viewing?.screen === undefined
+			? deps.screens?.current(input.conversationId)
+			: input.viewing.screen;
+	const screenScope = historyOnlyScreenScope(deps, db, screen);
 	// The input's copy of the user's words: what the main agent is told, never the words said to a specialist.
 	if (!toSpecialist)
 		recordUtteranceInTransaction(deps, db, {
@@ -112,6 +119,7 @@ function recordInputInTransaction(
 			text: withAttachmentNotes(input.text, attachments),
 			messageId,
 			at: now,
+			...(screenScope ? { screenScope } : {}),
 		});
 	continuity.events.appendInTransaction(db, {
 		conversationId: input.conversationId,
@@ -120,6 +128,9 @@ function recordInputInTransaction(
 		by: "user",
 		fields: {
 			text: eventText(deps, withAttachmentNotes(input.text, attachments)),
+			...(historyOnlyScreen(deps, db, screen)
+				? { memory: "history_only" }
+				: {}),
 			...(input.sourceKind === "schedule" ? { origin: "schedule" } : {}),
 			...(toSpecialist ? { to: "specialist" } : {}),
 		},
@@ -299,7 +310,8 @@ export function createIntake(deps: DialogueDeps) {
 		const viewing = input.viewing;
 		if (viewing && "resource" in viewing) {
 			setRunViewingResource(db, runId, viewing.resource);
-			if (viewing.screen) setRunViewing(db, runId, { screen: viewing.screen });
+			if (viewing.screen !== undefined)
+				setRunViewing(db, runId, { screen: viewing.screen });
 		} else if (viewing) setRunViewing(db, runId, viewing);
 		recordInputInTransaction(deps, db, input, messageId, now, !!addressee);
 		if (input.sharedUris?.length)
@@ -379,21 +391,27 @@ export function createIntake(deps: DialogueDeps) {
 		},
 		/** The system's notice: a hidden input the conversation answers (e.g. a task finished). */
 		notifyInTransaction(db: Tx, input: Notice) {
+			const { supersedes, screen, ...notice } = noticeSchema.parse(input);
+			if (supersedes) withdrawQueuedNotice(deps, db, { ...notice, supersedes });
 			return acceptInTransaction(db, {
-				...noticeSchema.parse(input),
+				...notice,
+				...(screen ? { viewing: { screen } } : {}),
 				presentation: "artifact",
 				sourceKind: "notice",
 			}).run;
 		},
 		async notify(input: Notice): Promise<Run> {
-			const notice = noticeSchema.parse(input);
-			const accepted = await store.write((db) =>
-				acceptInTransaction(db, {
+			const { supersedes, screen, ...notice } = noticeSchema.parse(input);
+			const accepted = await store.write((db) => {
+				if (supersedes)
+					withdrawQueuedNotice(deps, db, { ...notice, supersedes });
+				return acceptInTransaction(db, {
 					...notice,
+					...(screen ? { viewing: { screen } } : {}),
 					presentation: "artifact",
 					sourceKind: "notice",
-				}),
-			);
+				});
+			});
 			log.info(accepted.fresh ? "dialogue.accepted" : "dialogue.reused", {
 				requestId: accepted.run.requestId,
 				runId: accepted.run.id,

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { recordUtteranceInTransaction } from "./utterances";
+import { historyOnlyScreenScope, sentScreen } from "./run-screen";
 import { jstSeconds } from "../../../infrastructure/jst-time";
 import { byId } from "../repository";
 import type { DialogueDeps } from "./context";
@@ -124,12 +125,18 @@ export function recordUnadoptedSpeechInTransaction(
 		messageIds: [messageId],
 		dedupeKey: `delivered:${event.id}`,
 	});
+	const screenScope = historyOnlyScreenScope(
+		deps,
+		db,
+		sentScreen(db, runId) ?? deps.screens?.current(run.conversationId),
+	);
 	recordUtteranceInTransaction(deps, db, {
 		conversationId: run.conversationId,
 		speaker: "agent",
 		text,
 		messageId,
 		at: createdAt,
+		...(screenScope ? { screenScope } : {}),
 	});
 }
 

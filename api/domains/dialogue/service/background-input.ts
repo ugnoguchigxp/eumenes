@@ -3,6 +3,7 @@ import type { DialogueDeps } from "./context";
 import type { ConversationPrefix } from "./conversation-input";
 import type { ReferenceInput } from "../../memory";
 import { liveSession } from "../repository";
+import type { CollapsedUtterance } from "./run-screen";
 
 /** Same records as the background State renderer. No interpretation of formatted text. */
 export function backgroundInput(
@@ -13,10 +14,15 @@ export function backgroundInput(
 ): ReferenceInput {
 	const sources = new Set<string>();
 	let complete = true;
-	const messages = prefix.recent.flatMap((u) =>
-		u.messageId ? [u.messageId] : [],
+	const messages = prefix.recent.flatMap(
+		(u) =>
+			(u as CollapsedUtterance).collapsedMessageIds ??
+			(u.messageId ? [u.messageId] : []),
 	);
-	if (prefix.recent.some((u) => !u.messageId)) complete = false;
+	if (
+		prefix.recent.some((u) => !u.messageId && !u.screenScope?.outcomes?.length)
+	)
+		complete = false;
 	const include = (input: ReferenceInput | null | undefined) => {
 		if (!input) {
 			complete = false;

@@ -1,4 +1,9 @@
 import { saveLatestSearch } from "../repository/search-offers";
+import {
+	historyOnlyScreen,
+	historyOnlyScreenScope,
+	sentScreen,
+} from "./run-screen";
 import { lastShownSearch } from "./tool-exchange";
 import type { Database } from "bun:sqlite";
 import { recordUtteranceInTransaction } from "./utterances";
@@ -582,12 +587,17 @@ function said(
 ) {
 	const events = deps.continuity.events;
 	const at = jstSeconds(Date.parse(deps.clock()));
+	const screen = sentScreen(tx, run.id);
+	const effectiveScreen =
+		screen === undefined ? deps.screens?.current(run.conversationId) : screen;
+	const historyOnly = historyOnlyScreen(deps, tx, effectiveScreen);
+	const screenScope = historyOnlyScreenScope(deps, tx, effectiveScreen);
 	const { event } = events.appendInTransaction(tx, {
 		conversationId: run.conversationId,
 		at,
 		type: "said",
 		by: "agent",
-		fields: { text },
+		fields: { text, ...(historyOnly ? { memory: "history_only" } : {}) },
 		messageIds: [messageId],
 		deliveryKey: `run:${run.id}`,
 	});
@@ -604,6 +614,7 @@ function said(
 		messageId,
 		at: deps.clock(),
 		toolCalls: toolCallsOf(deps, result),
+		...(screenScope ? { screenScope } : {}),
 	});
 	if (spoken) return;
 	events.appendInTransaction(tx, {

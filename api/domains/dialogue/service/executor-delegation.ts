@@ -26,6 +26,7 @@ import { lineText } from "./input-text";
 import { startSpecialistSession } from "./specialist-start";
 import { carriedToolCalls, lastShownSearch } from "./tool-exchange";
 import { recordUtteranceInTransaction } from "./utterances";
+import { historyOnlyScreenScope, sentScreen } from "./run-screen";
 
 import {
 	HandoverRefused,
@@ -43,12 +44,13 @@ function offerEvidence(
 	db: Database,
 	card: Request["card"],
 ) {
-	const offer =
-		!x.state.newlyOffered.has(card.id) &&
-		x.input.offers?.find((o) => o.card.revisionId === card.revisionId);
-	if (!offer) return [];
+	if (x.state.newlyOffered.has(card.id)) return [];
+	const offer = x.input.offers?.find(
+		(o) => o.card.revisionId === card.revisionId,
+	);
+	if (!offer?.replyId) return [];
 	if (
-		!conversationOffers(x.deps, db, x.input.conversationId).some(
+		!conversationOffers(x.deps, db, x.current(db)).some(
 			(current) =>
 				current.replyId === offer.replyId &&
 				current.card.revisionId === card.revisionId,
@@ -129,7 +131,16 @@ async function handOver(
 				dedupeKey: `delivered:${said.id}`,
 			});
 			// The announcement reached the user: it is the agent's utterance of the conversation's input.
-			if (created && heard !== "none" && !deps.externalOutput?.owns(tx, run.id))
+			if (
+				created &&
+				heard !== "none" &&
+				!deps.externalOutput?.owns(tx, run.id)
+			) {
+				const screenScope = historyOnlyScreenScope(
+					deps,
+					tx,
+					sentScreen(tx, run.id) ?? deps.screens?.current(run.conversationId),
+				);
 				recordUtteranceInTransaction(deps, tx, {
 					conversationId: run.conversationId,
 					speaker: "agent",
@@ -137,7 +148,9 @@ async function handOver(
 					// The words it was asked by: forgetting them takes the announcement out too.
 					messageId: run.inputMessageId,
 					at: deps.clock(),
+					...(screenScope ? { screenScope } : {}),
 				});
+			}
 		});
 	// A spoken announcement is delivered before the session takes over; one that failed hands nothing over.
 	let heard: "full" | "partial" = "full";
@@ -289,9 +302,10 @@ async function assignTo(
 	try {
 		assigned = await store.write((tx) => {
 			const run = current(tx);
-			const intake = deps.agency!.assignWorkInTransaction
+			const rawIntake = deps.agency!.assignWorkInTransaction
 				? workIntake(tx, run.id)
 				: null;
+			const intake = rawIntake?.state === "cancelled" ? null : rawIntake;
 			if (intake?.state === "accepted" && intake.assignment)
 				return intake.assignment;
 			const entry = deps

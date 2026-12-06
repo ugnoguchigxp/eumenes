@@ -11,6 +11,14 @@ export type UtteranceToolCall = {
 	result: string;
 };
 
+/** Screen session metadata attached to utterances produced while viewing an isolated screen. */
+export type UtteranceScreenScope = {
+	artifactRevisionId: string;
+	sessionId: string;
+	title: string;
+	outcomes?: string[];
+};
+
 /** One utterance as the input shows it: what was recognised or typed, or what reached the user. */
 export type Utterance = {
 	conversationId: string;
@@ -27,6 +35,8 @@ export type Utterance = {
 	estimatedTokens?: { text: number; tools: number };
 	/** The host notice this agent utterance reported (a work's end, in one line); null for none. */
 	notice: string | null;
+	/** Screen session scope for history-only artifacts so closed sessions collapse cleanly. */
+	screenScope?: UtteranceScreenScope;
 };
 
 /** Where the recent conversation starts, and what it was cut on. */

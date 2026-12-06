@@ -48,6 +48,7 @@ import {
 } from "./state-text";
 import { ASK_STEP } from "./tool-exchange";
 import { screenLinesInTransaction } from "./resource-context";
+import { currentRunScreen, noticeScreenClosed } from "./run-screen";
 import { preparedMemoryInTransaction } from "./memory-refs";
 import { recordPromptSources } from "./generation-prepare-sources";
 import { parkGenerationInTransaction } from "./targets-hold";
@@ -352,6 +353,10 @@ export function createPrepare(
 		if (!transition(tx, run.id, run.revision, "running", clock()))
 			return { status: "stale", reason: "run_changed" };
 		const current = byId(tx, run.id) as Run;
+		if (noticeScreenClosed(deps, tx, current)) {
+			endRun(deps, tx, current, "cancelled", "screen_closed");
+			return { status: "stale", reason: "screen_closed" };
+		}
 		const conversationId = run.conversationId;
 		const nowMs = Date.parse(clock());
 		const agent = answerTicketInTransaction(deps, tx, current);
@@ -366,7 +371,9 @@ export function createPrepare(
 		// The earlier generation handled the run's utterance with its first action (a request to the memory) and was not
 		// delivered: the reply is still the answer to that request, so it stays the input, not a line of the history.
 		const notAdopted = claim.payload.notAdopted === true;
-		const workReplay = notAdopted && !!workIntake(tx, run.id);
+		const priorIntake = workIntake(tx, run.id);
+		const workReplay =
+			notAdopted && !!priorIntake && priorIntake.state !== "cancelled";
 		const pending =
 			!notice && (workReplay || (notAdopted && waiting.length === 0))
 				? ownUtterances(events, tx, current)
@@ -423,6 +430,7 @@ export function createPrepare(
 		const codex = !!(
 			requestId && larm.llmUsesCodexInTransaction?.(tx, requestId)
 		);
+		const liveScreen = currentRunScreen(deps, tx, current);
 		const placed = placeCutInTransaction(deps, tx, conversationId, {
 			system,
 			window,
@@ -430,6 +438,7 @@ export function createPrepare(
 			pending: pendingIds,
 			limits,
 			deferBudget: limits.window !== undefined,
+			activeScreen: liveScreen ?? null,
 		});
 		window = placed.window;
 		if (placed.reason)
@@ -442,6 +451,7 @@ export function createPrepare(
 			traceInput: deps.contextInputs?.enabled(),
 			assignRefs: true,
 			separateMemory: limits.window !== undefined || codex,
+			activeScreen: liveScreen ?? null,
 		};
 		const prefix = conversationPrefixFrom(
 			deps,
@@ -483,6 +493,15 @@ export function createPrepare(
 		const lastAgent =
 			[...prefix.recent].reverse().find((u) => u.speaker === "agent") ?? null;
 		const screenLines = screenLinesInTransaction(deps, tx, current);
+		const screenScope =
+			liveScreen &&
+			deps.toolchains?.screenInTransaction?.(tx, liveScreen.artifactRevisionId)
+				?.conversationScreen
+				? {
+						artifactRevisionId: liveScreen.artifactRevisionId,
+						sessionId: liveScreen.sessionId,
+					}
+				: undefined;
 		const state = stateProjectionInTransaction(deps, tx, {
 			conversationId,
 			run: current,
@@ -505,7 +524,7 @@ export function createPrepare(
 		const userTurn =
 			final.kind === "utterances" && !isSystemPrompt(current.sourceKind);
 		const { offers, sources } = userTurn
-			? offerContext(deps, tx, conversationId, state.lines)
+			? offerContext(deps, tx, current, state.lines)
 			: { offers: [], sources: [] };
 		recordPromptSources(deps, tx, {
 			runId: run.id,
@@ -590,6 +609,7 @@ export function createPrepare(
 				cut: placed.reason,
 				inputRevision: prefix.cut?.revision ?? 0,
 				offers,
+				...(screenScope ? { screenScope } : {}),
 				switching: switchingCardInTransaction(deps, tx, conversationId),
 				sessionContext: answerSessionContext(
 					prefix,

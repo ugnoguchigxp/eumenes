@@ -15,6 +15,10 @@ import type { DialogueDeps } from "./context";
 import { lineText } from "./input-text";
 import { inheritedHistorySources } from "./history-sources";
 import { excludedOnlyIn } from "./memory-refs";
+import {
+	collapseClosedScreenUtterances,
+	type CollapsedUtterance,
+} from "./run-screen";
 import { replayableCalls, toolHistory } from "./tool-exchange";
 
 const MECHANICAL_MAX_TOKENS = 400;
@@ -232,16 +236,42 @@ export function summaryMaterial(
 	tx: Database,
 	conversationId: string,
 	existing: ConversationSummary | null,
-	candidates: readonly Utterance[],
+	candidates: readonly CollapsedUtterance[],
 ) {
 	const refs = new Set(existing?.sourceRefs);
 	const withheld = excludedOnlyIn(
 		deps,
 		tx,
-		candidates.flatMap((u) => (u.messageId ? [u.messageId] : [])),
+		candidates.flatMap((u) =>
+			u.collapsedMessageIds
+				? [...u.collapsedMessageIds]
+				: u.messageId
+					? [u.messageId]
+					: [],
+		),
 	);
-	const dropped: Utterance[] = [];
+	const dropped: CollapsedUtterance[] = [];
 	for (const u of candidates) {
+		if (u.collapsedMessageIds) {
+			const validIds = u.collapsedMessageIds.filter(
+				(id) =>
+					!withheld.has(id) &&
+					!deps.memory?.isSourceRevokedInTransaction(tx, id) &&
+					deps.agency?.isCurrentInputInTransaction?.(
+						tx,
+						{ sources: [id], complete: true },
+						conversationId,
+					) !== false,
+			);
+			if (!validIds.length && !u.screenScope?.outcomes?.length) continue;
+			dropped.push(u);
+			for (const id of validIds) refs.add(id);
+			continue;
+		}
+		if (!u.messageId && u.screenScope?.outcomes?.length) {
+			dropped.push(u);
+			continue;
+		}
 		if (!u.messageId || withheld.has(u.messageId)) continue;
 		const sources = inheritedHistorySources(
 			deps,
@@ -255,7 +285,13 @@ export function summaryMaterial(
 		refs.add(u.messageId);
 		for (const ref of sources) refs.add(ref);
 	}
-	return { dropped, sourceRefs: [...refs] };
+	return {
+		dropped: collapseClosedScreenUtterances(
+			dropped,
+			deps.screens?.current(conversationId),
+		),
+		sourceRefs: [...refs],
+	};
 }
 
 export function summaryRefsValid(

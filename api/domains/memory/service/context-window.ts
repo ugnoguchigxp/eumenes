@@ -128,6 +128,7 @@ function currentItems(
 	db: Database,
 	policyRevision: string,
 	nowMs: number,
+	observed: (namespace: string) => boolean,
 	suppressed: "mark" | "omit" = "mark",
 ) {
 	const listed = listAllState(db, {
@@ -182,8 +183,9 @@ function currentItems(
 				text: item.value.text.replace(/\s+/g, " ").trim(),
 				negated: item.value.polarity === "negated",
 				// What the user confirmed or edited is theirs; what the agent inferred is shown as an inference.
-				source:
-					item.origin === "user_confirmed" || item.origin === "user_edited"
+				source: item.evidence.some((ref) => observed(ref.namespace))
+					? "observed"
+					: item.origin === "user_confirmed" || item.origin === "user_edited"
 						? "user_said"
 						: "inferred",
 				...(since ? { since } : {}),
@@ -217,8 +219,11 @@ export function profileTokens(items: readonly ProfileItem[]): number {
 export function createContextWindowStore(deps: {
 	clock: () => string;
 	id: () => string;
+	/** Whether a namespace is a registered source of observed results (shown as observed, not inferred). */
+	observed?: (namespace: string) => boolean;
 }) {
 	const { clock, id } = deps;
+	const observed = deps.observed ?? (() => false);
 	/** The tendencies a forget in flight holds back (set by the service once the sources are known). */
 	let withheldTendencies: ((db: Database) => ReadonlySet<string>) | undefined;
 	/** The current profile items; a tendency standing on an excluded item, candidate or message is left out. */
@@ -228,7 +233,7 @@ export function createContextWindowStore(deps: {
 		nowMs: number,
 		suppressed: "mark" | "omit" = "mark",
 	) => {
-		const found = currentItems(db, policyRevision, nowMs, suppressed);
+		const found = currentItems(db, policyRevision, nowMs, observed, suppressed);
 		const hidden = withheldTendencies?.(db);
 		return !hidden || hidden.size === 0
 			? found
