@@ -2,18 +2,18 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ToolchainArtifactHost } from "../../../web/src/domains/toolchain-artifacts/ToolchainArtifactHost";
 import { createWebAdapterRegistry } from "../../../web/src/domains/toolchain-artifacts/registry";
-import { othelloWebAdapter } from "../../../web/src/domains/othello/toolchain-adapter";
+import { othelloWebAdapter } from "../../../apps/othello/web/toolchain-adapter";
 import { menuEntries } from "../../../web/src/domains/toolchain-artifacts/launcher";
 import type { EumenesClient } from "../../../client";
 import type { ArtifactDefinitionV1 } from "../../../api/domains/capabilities/contracts";
-import type { Cell, GameState } from "../../../api/domains/othello/contracts";
-import { chooseMove } from "../../../api/domains/othello/service/ai";
+import type { Cell, GameState } from "../../../apps/othello/domain/contracts";
+import { chooseMove } from "../../../apps/othello/domain/service/ai";
 import {
 	boardData,
 	newGame,
 	userMove,
-} from "../../../api/domains/othello/service/game";
-import bundle from "../../../api/domains/capabilities/bundles/othello.bundle.json";
+} from "../../../apps/othello/domain/service/game";
+import bundle from "../../../apps/othello/othello.bundle.json";
 import "@eumenes/design-system/styles";
 import "@eumenes/artifact-ui/styles";
 
@@ -22,7 +22,7 @@ import "@eumenes/artifact-ui/styles";
  * plays it with the domain's own rules and AI, so the browser drives the real game logic.
  */
 const artifact = bundle.artifacts[0] as ArtifactDefinitionV1;
-const revisionId = "artifact:othello.board@1";
+const revisionId = "artifact:othello.board@2";
 const entries = [
 	{
 		artifactRevisionId: revisionId,

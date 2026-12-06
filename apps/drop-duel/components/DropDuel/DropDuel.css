@@ -1,0 +1,198 @@
+.drop-duel {
+	--drop-duel-frame: #f25c54;
+	--drop-duel-frame-shade: #c8433d;
+	--drop-duel-tank: #0b141c;
+	container-type: inline-size;
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+	padding: 12px 16px 16px;
+	color: var(--foreground);
+	outline: none;
+}
+.drop-duel:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--ring, var(--primary));
+	border-radius: 12px;
+}
+.drop-duel-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 16px;
+}
+.drop-duel-header h2 {
+	margin: 0;
+	font-size: 18px;
+	font-weight: 500;
+	line-height: 1.4;
+}
+.drop-duel-meta,
+.drop-duel-keys,
+.drop-duel-driver {
+	margin: 0;
+	color: var(--muted-foreground);
+	font-size: 13px;
+}
+.drop-duel-arena {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(2, max-content);
+	justify-content: center;
+	gap: 16px;
+}
+.drop-duel-side {
+	display: grid;
+	gap: 4px;
+	align-content: start;
+	min-width: 0;
+}
+.drop-duel-who {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.drop-duel-name {
+	font-size: 16px;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.drop-duel-wins {
+	display: flex;
+	gap: 4px;
+}
+.drop-duel-wins i {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	border: 2px solid var(--drop-duel-frame);
+}
+.drop-duel-wins i[data-on] {
+	background: var(--drop-duel-frame);
+}
+.drop-duel-row {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 8px;
+}
+.drop-duel-tray {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	color: var(--drop-duel-frame);
+	font-size: 14px;
+	font-weight: 700;
+}
+.drop-duel-tray i {
+	display: block;
+	border-radius: 50%;
+	background: #8796a5;
+}
+.drop-duel-tray i[data-kind="one"] {
+	width: 11px;
+	height: 11px;
+}
+.drop-duel-tray i[data-kind="row"] {
+	width: 18px;
+	height: 18px;
+	box-shadow: inset -3px -3px 0 #5d6b78;
+}
+.drop-duel-tray i[data-kind="rock"] {
+	width: 18px;
+	height: 18px;
+	border-radius: 4px;
+	transform: rotate(45deg);
+	background: var(--drop-duel-frame);
+	box-shadow: inset -3px -3px 0 var(--drop-duel-frame-shade);
+}
+.drop-duel-score {
+	margin: 0;
+	color: var(--muted-foreground);
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+.drop-duel-score b {
+	color: var(--foreground);
+	font-size: 16px;
+}
+.drop-duel-tank {
+	border: 4px solid var(--drop-duel-frame);
+	border-radius: 12px;
+	background: var(--drop-duel-tank);
+	overflow: hidden;
+	box-shadow: 0 5px 0 var(--drop-duel-frame-shade);
+}
+.drop-duel canvas {
+	display: block;
+}
+.drop-duel-overlay {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 12px;
+	background: color-mix(in srgb, var(--background) 55%, transparent);
+}
+.drop-duel-card {
+	display: grid;
+	gap: 10px;
+	max-width: 400px;
+	padding: 18px 20px;
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	background: var(--card, var(--background));
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.drop-duel-card h3 {
+	margin: 0;
+	font-size: 18px;
+	line-height: 1.3;
+}
+.drop-duel-card p,
+.drop-duel-card ul {
+	margin: 0;
+	font-size: 14px;
+}
+.drop-duel-card ul {
+	padding-left: 1.2em;
+}
+.drop-duel-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.drop-duel-message {
+	margin: 0;
+	color: var(--destructive);
+	font-size: 14px;
+}
+.drop-duel-pad {
+	display: none;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 8px;
+}
+.drop-duel-pad button {
+	min-height: 52px;
+	border: 0;
+	border-radius: 10px;
+	background: var(--muted);
+	color: var(--foreground);
+	font-size: 22px;
+	touch-action: none;
+}
+.drop-duel-pad button:active {
+	background: var(--drop-duel-frame);
+}
+@media (pointer: coarse) {
+	.drop-duel-pad {
+		display: grid;
+	}
+	.drop-duel-keys {
+		display: none;
+	}
+}

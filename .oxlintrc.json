@@ -27,7 +27,7 @@
 			// The design system builds ARIA widgets (listbox, combobox, group, status)
 			// on layout elements whose CSS depends on the tag; native elements would
 			// change their rendering.
-			"files": ["packages/design-system/**"],
+			"files": ["packages/design-system/**", "apps/*/components/**"],
 			"rules": { "jsx-a11y/prefer-tag-over-role": "off" }
 		}
 	]

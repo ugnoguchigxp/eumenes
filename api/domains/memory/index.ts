@@ -11,6 +11,10 @@ export {
 	/** @public */ inputBudgetMigration,
 } from "./repository";
 export type { MemoryService } from "./service";
+export type {
+	ObservedResult,
+	ObservedSources,
+} from "./service/observed-result";
 export type { ReferenceInput } from "./service/reference-input";
 export { NOMINAL_FIXED_TOKENS, createMemoryService } from "./service";
 export type {

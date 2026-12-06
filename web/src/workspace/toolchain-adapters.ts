@@ -1,4 +1,5 @@
 import type { WebArtifactAdapter } from "../domains/toolchain-artifacts/registry";
+import { appWebAdapterLoaders } from "../../../apps/web";
 
 /**
  * Domain screens load when the user opens that screen. The first page keeps the registry,
@@ -27,12 +28,10 @@ const loaders: readonly AdapterLoader[] = [
 			(await import("../domains/usage/toolchain-adapter")).usageWebAdapter,
 		],
 	},
-	{
-		match: (ref) => ref === "adapter:othello@1",
-		load: async () => [
-			(await import("../domains/othello/toolchain-adapter")).othelloWebAdapter,
-		],
-	},
+	...appWebAdapterLoaders.map(({ adapterRef, load }) => ({
+		match: (ref: string) => ref === adapterRef,
+		load: async () => [await load()],
+	})),
 	{
 		match: (ref) => ref === "adapter:docling@1",
 		load: async () => [

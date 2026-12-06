@@ -17,6 +17,7 @@
 			],
 			"project": [
 				"api/**",
+				"apps/**",
 				"web/src/**",
 				"client/**",
 				"cli/**",
@@ -27,6 +28,8 @@
 				"!**/fixture.ts",
 				"!**/fixtures.ts",
 				"!**/test-support.tsx",
+				"!apps/component-test-env.ts",
+				"!apps/.s11tnext/**",
 				"!**/eval/**"
 			],
 			"ignore": [

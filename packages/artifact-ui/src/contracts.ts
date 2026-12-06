@@ -326,7 +326,7 @@ export type Resource =
 	  }
 	| MarkdownResource
 	| UsageDashboardResource
-	| OthelloBoardResource
+	| AppResource
 	| {
 			kind: "external-app-launcher";
 			revision: number;
@@ -388,5 +388,4 @@ export type { Receipt } from "./receipt-contracts";
 export type { ActivityResource } from "./activity-components";
 import type { UsageDashboardResource } from "./usage-components";
 export type { UsageDashboardResource } from "./usage-components";
-import type { OthelloBoardResource } from "./othello-components";
-export type { OthelloBoardResource } from "./othello-components";
+import type { AppResource } from "../../../apps/views";

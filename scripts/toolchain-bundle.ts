@@ -14,11 +14,12 @@ import { migrations } from "../api/application/migrations";
 import { offlineBundleHost } from "../api/application/toolchain/toolchain-adapters";
 import { createCapabilities } from "../api/domains/capabilities";
 import { openStore } from "../api/infrastructure/sqlite";
+import { appBackends } from "../apps/server";
 
 const BACKENDS = [
 	"canvas",
 	"docling",
-	"othello",
+	...appBackends,
 	"markdown",
 	"task-execution",
 	"pursuit",

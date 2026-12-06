@@ -12,7 +12,9 @@
 | `markdown` | 1 | `api/domains/markdown/index.ts` | `web/src/domains/markdown/` | `packages/design-system/src/components/MarkdownWorkspace/` | `queue`、`resources` | `resources` | なし |
 | `collaboration` | 3 | `api/domains/collaboration/index.ts` | `web/src/domains/collaboration/` | なし | `queue` | なし | なし |
 | `usage` | 4 | `api/domains/usage/index.ts` | `web/src/domains/usage/` | `packages/design-system/src/components/UsageDashboard/index.tsx` | なし | なし | なし |
-| `othello` | 0 | `api/domains/othello/index.ts` | `web/src/domains/othello/` | `packages/design-system/src/components/OthelloBoard/index.ts` | なし | なし | なし |
+| `othello` | 0 | `apps/othello/domain/index.ts` | `apps/othello/web/` | `apps/othello/components/` | なし | なし | なし |
+| `chess` | 0 | `apps/chess/domain/index.ts` | `apps/chess/web/` | `apps/chess/components/` | なし | なし | なし |
+| `drop-duel` | 0 | `apps/drop-duel/domain/index.ts` | `apps/drop-duel/web/` | `apps/drop-duel/components/` | なし | なし | なし |
 | `docling` | 1 | `api/domains/docling/index.ts` | `web/src/domains/docling/` | `packages/design-system/src/components/ExternalAppLauncher/index.ts` | `larm` | なし | なし |
 | `google-accounts` | 0 | `api/domains/google-accounts/index.ts` | `web/src/domains/google-accounts/` | `packages/design-system/src/components/GoogleAccounts/index.tsx` | なし | なし | なし |
 | `excalidraw` | 3 | `api/domains/excalidraw/index.ts` | `web/src/domains/excalidraw/` | なし | `capabilities`、`inference`、`larm`、`queue`、`resources`、`tool-runtime` | `resources` | なし |

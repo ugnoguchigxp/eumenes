@@ -59,7 +59,7 @@ import { migrations as timersMigrations } from "../domains/timers";
 import { migrations as toolRuntimeMigrations } from "../domains/tool-runtime";
 import { migrations as ttsDictionaryMigrations } from "../domains/tts-dictionary";
 import { migrations as usageMigrations } from "../domains/usage";
-import { migrations as othelloMigrations } from "../domains/othello";
+import { appMigrations } from "../../apps/server";
 import { migrations as voiceMigrations } from "../domains/voice-dialogue";
 import { migrations as webResearchMigrations } from "../domains/web-research";
 import { migrations as worldMigrations } from "../domains/world";
@@ -241,7 +241,7 @@ const catalog: readonly Migration[] = [
 	...retiredCodingSupervisionMigrations,
 	...googleAccountsMigrations,
 	...usageMigrations,
-	...othelloMigrations,
+	...appMigrations,
 ];
 
 /**

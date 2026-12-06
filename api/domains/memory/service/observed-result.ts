@@ -18,16 +18,14 @@ export type ObservedResult = {
 /** The sources whose results memory keeps, with the label their evidence is shown under. */
 export type ObservedSources = ReadonlyMap<string, string>;
 
-export const isObservedSource = (sources: ObservedSources, namespace: string) =>
-	sources.has(namespace);
-
 /** Keeps an observed result as a personal fact standing on the result itself; only a registered source is taken. */
 export function createObservedResultMemory(
-	deps: Pick<CurationDeps, "atMs" | "ready" | "scoped">,
-	sources: ObservedSources,
+	deps: Pick<CurationDeps, "atMs" | "ready" | "scoped"> & {
+		observedSources: ObservedSources;
+	},
 ) {
 	return (db: Database, input: ObservedResult) => {
-		if (!sources.has(input.source))
+		if (!deps.observedSources.has(input.source))
 			throw new Error("observed_source_unknown");
 		if (!deps.ready() || !readSettings(db).enabled) return;
 		const { text } = input;

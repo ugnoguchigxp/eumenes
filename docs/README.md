@@ -73,3 +73,4 @@
 | [ocr.md](ocr.md) | 画像・短い動画のOCRと補正案。実gateway・実カメラは未受入 |
 | [backgrounds.md](backgrounds.md) | 背景の切替、Three.js描画基盤、Dotsのモデルを組み込む方法 |
 | [othello.md](othello.md) | オセロ（利用者とAIの対局。合法手・反転・パス・終局と勝敗、深さ4の探索AI、保存と登録、検証） |
+| [drop-duel.md](drop-duel.md) | 連鎖ドロップ対戦（利用者とエージェントのリアルタイム対戦。ルール・お邪魔の相殺、エージェントの側を操作する決定モデル、局面ごとに会話が話す通知、保存と登録、検証） |

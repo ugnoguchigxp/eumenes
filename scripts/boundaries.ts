@@ -64,11 +64,16 @@ const isTestFile = (path: string) =>
 const isFixtureFile = (path: string) => /\.fixture\.[tj]sx?$/.test(path);
 const inside = (path: string, dir: string) =>
 	path === resolve(root, dir) || path.startsWith(`${resolve(root, dir)}${sep}`);
+/** An app's screen code (`apps/<app>/web`, `apps/<app>/components`) is Web code. */
+const appScreenCode = (path: string) =>
+	/^apps\/[a-z0-9-]+\/(web|components)\//.test(posix(relative(root, path)));
 /** Which dependency list governs this file: tests see everything, web code only `web`. */
 const fileLayer = (path: string): Layer =>
 	isTestFile(path)
 		? "test"
-		: inside(path, "web/src") || inside(path, "packages/artifact-ui")
+		: inside(path, "web/src") ||
+			  inside(path, "packages/artifact-ui") ||
+			  appScreenCode(path)
 			? "web"
 			: "api";
 const apiContracts = /^api\/domains\/[a-z0-9-]+\/contracts$/;
@@ -76,7 +81,7 @@ const apiContracts = /^api\/domains\/[a-z0-9-]+\/contracts$/;
 const worldViewContract = "api/domains/world/contracts/view";
 const worldContracts = "api/domains/world/contracts";
 const layerOf = (path: string) =>
-	inside(path, "web/src")
+	inside(path, "web/src") || appScreenCode(path)
 		? "web"
 		: inside(path, "client")
 			? "client"
@@ -121,14 +126,18 @@ function checkLayer(
 
 const posix = (path: string) => path.split(sep).join("/");
 const aliasPrefixes = ["@/", "~/", "api/", "web/"];
-/** `api/application/**` may reach a domain only through its public entry or contracts. */
+/** `api/application/**` and an app's application may reach a domain only through its public entry or contracts. */
 function checkApplication(
 	name: string,
 	path: string,
 	spec: string,
 	target: string,
 ): string[] {
-	if (!inside(path, "api/application")) return [];
+	if (
+		!inside(path, "api/application") &&
+		!/^apps\/[a-z0-9-]+\/application\//.test(posix(relative(root, path)))
+	)
+		return [];
 	const match = /^api\/domains\/([a-z0-9-]+)(?:\/(.*))?$/.exec(
 		posix(relative(root, target)),
 	);
@@ -145,6 +154,103 @@ function checkApplication(
 		? []
 		: [`${name}: application must use ${domain} public entry (${spec})`];
 }
+/**
+ * The host's entries into the apps, each for one host layer only: the host names no app and imports only these.
+ * The server registry (adapters, SQLite) stays out of the Web and the domains; the screen registries out of the server.
+ */
+const appRegistries: Record<string, string[]> = {
+	"apps/server": ["api/application", "scripts"],
+	"apps/schemas": ["api/domains/capabilities/contracts"],
+	"apps/views": ["packages/artifact-ui/src"],
+	"apps/web": ["web/src"],
+};
+/** The parts of an app, and the parts (of the same app) each may import. */
+const appParts: Record<string, string[]> = {
+	domain: ["domain"],
+	application: ["application", "domain"],
+	web: ["web", "components"],
+	components: ["components"],
+};
+/** What the apps' own top-level modules may reach: registries the parts they expose, shared modules nothing of an app. */
+const appTopLevel: Record<string, { parts: string[]; shared: string[] }> = {
+	"apps/server": {
+		parts: ["application", "domain"],
+		shared: ["apps/contracts"],
+	},
+	"apps/schemas": { parts: ["domain"], shared: [] },
+	"apps/views": { parts: ["web"], shared: [] },
+	"apps/web": { parts: ["web"], shared: [] },
+	"apps/contracts": { parts: [], shared: [] },
+	"apps/system-context": { parts: [], shared: [] },
+	"apps/component-test-env": { parts: [], shared: [] },
+};
+/** The shared modules each part of an app may use (the host's ports, the SystemContext, the component-test environment). */
+const appShared: Record<string, string[]> = {
+	domain: [],
+	application: ["apps/contracts", "apps/system-context"],
+	web: ["apps/component-test-env"],
+	components: ["apps/component-test-env"],
+};
+const appRel = (path: string) =>
+	posix(relative(root, path)).replace(/\.(tsx?|json)$/, "");
+/** The app (`apps/<app>`) and its part a path is inside, or null for the host and the apps' top-level modules. */
+function appOf(path: string): { app: string; part: string } | null {
+	const match = /^apps\/([a-z0-9-]+)\/([^/]+)(\/|$)/.exec(appRel(path));
+	return match ? { app: match[1]!, part: match[2]! } : null;
+}
+/**
+ * The line between the host and the apps on it: the host reaches the apps only through their registries (each for
+ * its own layer), an app reaches no other app, and inside an app the server parts and the screen parts stay apart.
+ * An app's components use the host only through package entries (`@eumenes/design-system`), never a relative path.
+ */
+function checkApps(
+	name: string,
+	path: string,
+	spec: string,
+	target: string,
+): string[] {
+	const from = appOf(path);
+	if (from?.part === "components" && !inside(target, "apps"))
+		return [
+			`${name}: app components must use the host through package entries (${spec})`,
+		];
+	if (!inside(target, "apps")) return [];
+	const rel = appRel(target);
+	const to = appOf(target);
+	if (!inside(path, "apps")) {
+		if (inside(path, "tests")) return [];
+		const layers = appRegistries[rel];
+		if (!layers)
+			return [
+				`${name}: the host may import apps only through ${Object.keys(appRegistries).join(", ")} (${spec})`,
+			];
+		return layers.some((layer) => inside(path, layer))
+			? []
+			: [`${name}: ${rel} is for ${layers.join(", ")} only (${spec})`];
+	}
+	if (!from) {
+		const own = appTopLevel[appRel(path)];
+		if (
+			inside(target, "apps/.s11tnext") &&
+			appRel(path) === "apps/system-context"
+		)
+			return [];
+		if (own && (to ? own.parts.includes(to.part) : own.shared.includes(rel)))
+			return [];
+		return [`${name}: ${appRel(path)} must not import ${rel} (${spec})`];
+	}
+	if (!to) {
+		return (appShared[from.part] ?? []).includes(rel)
+			? []
+			: [`${name}: app ${from.part} must not import ${rel} (${spec})`];
+	}
+	if (to.app !== from.app)
+		return [`${name}: app ${from.app} must not import app ${to.app} (${spec})`];
+	return (appParts[from.part] ?? []).includes(to.part)
+		? []
+		: [`${name}: app ${from.part} must not import its ${to.part} (${spec})`];
+}
+
 /** `api/infrastructure/**` is the lowest layer: no domains, no application. */
 function checkInfrastructure(
 	name: string,
@@ -164,7 +270,11 @@ function checkInfrastructure(
  */
 export function applicationDomainEntries(name: string, text: string): Domain[] {
 	const path = resolve(root, name);
-	if (!inside(path, "api/application")) return [];
+	if (
+		!inside(path, "api/application") &&
+		!/^apps\/[a-z0-9-]+\/application\//.test(posix(relative(root, path)))
+	)
+		return [];
 	const found = new Set<Domain>();
 	const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
 	for (const { spec } of references(tree)) {
@@ -216,6 +326,7 @@ export function checkSource(
 		)
 			errors.push(`${name}: coding must use runner contracts/client entry`);
 		errors.push(...checkLayer(name, path, spec, targetPath));
+		errors.push(...checkApps(name, path, spec, targetPath));
 		errors.push(...checkApplication(name, path, spec, targetPath));
 		errors.push(...checkInfrastructure(name, path, spec, targetPath));
 		if (!source) continue;
@@ -245,7 +356,8 @@ const checked = (path: string) =>
 	owner(path) ||
 	layerOf(path) ||
 	inside(path, "api/application") ||
-	inside(path, "api/infrastructure");
+	inside(path, "api/infrastructure") ||
+	inside(path, "apps");
 
 /** Actual domain -> domain edges (`a -> b`) per file layer. */
 export function actualEdges(files: string[]): Record<Layer, Set<string>> {
@@ -364,6 +476,7 @@ function walk(path: string): string[] {
 export function allSourceFiles(): string[] {
 	return [
 		"api",
+		"apps",
 		"web/src",
 		"client",
 		"cli",

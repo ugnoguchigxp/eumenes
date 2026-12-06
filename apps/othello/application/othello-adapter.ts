@@ -3,8 +3,15 @@ import { createHash } from "node:crypto";
 import type { Notice } from "../../../api/domains/dialogue/contracts";
 import type { AppDialogue, RecordObservedResult } from "../../contracts";
 import type { InferencePort } from "../../../api/domains/inference";
-import type { AdapterResult, DomainAdapter } from "../../../api/domains/tool-runtime";
-import { createOthello, othelloPlay, type OthelloFinishedGame } from "../domain";
+import type {
+	AdapterResult,
+	DomainAdapter,
+} from "../../../api/domains/tool-runtime";
+import {
+	createOthello,
+	othelloPlay,
+	type OthelloFinishedGame,
+} from "../domain";
 import type { QueueService } from "../../../api/domains/queue";
 import type { SqliteStore } from "../../../api/infrastructure/sqlite";
 import { getLogger } from "../../../api/infrastructure/logger";
@@ -32,7 +39,7 @@ export const describeOthelloAdapter = () => ({
 		],
 		[
 			"othello.play",
-			{ inputSchemaRef: "domain:othello.play@1", effect: "write" },
+			{ inputSchemaRef: "builtin:othelloPlay", effect: "write" },
 		],
 		["othello.board", { inputSchemaRef: "builtin:emptyInput", effect: "read" }],
 	] as const),

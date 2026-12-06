@@ -41,7 +41,7 @@ test("collaboration verification reaches application cases composed through the 
 	);
 });
 
-test("a parked checkout is left out and a new product test is kept", () => {
+test("a parked checkout and the work evidence are left out and a new product test is kept", () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-inventory-"));
 	temporary.push(dir);
 	const write = (path: string, content = "export {}\n") => {
@@ -55,24 +55,23 @@ test("a parked checkout is left out and a new product test is kept", () => {
 	write("packages/design-system/api/ignored.ts");
 	write("packages/design-system/web/ignored.ts");
 	write("packages/design-system/src/brand-new.test.tsx");
+	// `artifacts/` keeps work evidence (copies, logs), never product tests.
 	write("artifacts/brand-new.test.ts");
-	write("artifacts/old-copy/package.json", '{"name":"eumenes"}');
-	write("artifacts/old-copy/api/old.test.ts");
-	write("artifacts/old-copy/web/src/old.test.tsx");
-	write("artifacts/product/package.json", '{"name":"product-fixtures"}');
-	write("artifacts/product/api/contract.test.ts");
-	write("artifacts/product/web/src/contract.test.tsx");
+	write("tools/old-copy/package.json", '{"name":"eumenes"}');
+	write("tools/old-copy/api/old.test.ts");
+	write("tools/old-copy/web/src/old.test.tsx");
+	write("tools/product/package.json", '{"name":"product-fixtures"}');
+	write("tools/product/api/contract.test.ts");
+	write("tools/product/web/src/contract.test.tsx");
 	const files = sourceFiles(dir, "");
 	expect(files).toContain("api/brand-new.test.ts");
 	expect(files).toContain("web/src/brand-new.test.tsx");
 	expect(files).toContain("client/brand-new.test.ts");
 	expect(files).toContain("packages/design-system/src/brand-new.test.tsx");
-	expect(files).toContain("artifacts/brand-new.test.ts");
-	expect(files).toContain("artifacts/product/api/contract.test.ts");
-	expect(files).toContain("artifacts/product/web/src/contract.test.tsx");
-	expect(files.some((path) => path.startsWith("artifacts/old-copy/"))).toBe(
-		false,
-	);
+	expect(files.some((path) => path.startsWith("artifacts/"))).toBe(false);
+	expect(files).toContain("tools/product/api/contract.test.ts");
+	expect(files).toContain("tools/product/web/src/contract.test.tsx");
+	expect(files.some((path) => path.startsWith("tools/old-copy/"))).toBe(false);
 	const product = sourceFiles(root, "");
 	expect(
 		product.some(

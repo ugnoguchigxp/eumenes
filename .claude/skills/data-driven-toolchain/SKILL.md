@@ -5,7 +5,7 @@ description: Add, revise, or migrate an Eumenes toolchain in the data-driven for
 
 # データドリブン形式のツールチェーン追加・移行
 
-正本は `docs/toolchain-extension.md`（手順）と `docs/toolchain-extension-verification.md`（検証）。この skill は作業順と判断の要点だけを持つ。細部は必ず正本を読む。実在の完成例は `api/domains/capabilities/bundles/timers.bundle.json`、`api/application/timers/timer-adapter.ts`、`web/src/domains/timers/toolchain-adapter.tsx`。
+正本は `docs/toolchain-extension.md`（手順）と `docs/toolchain-extension-verification.md`（検証）。本体の機能でなく Eumenes 上で動くアプリ（ゲームなど）は `apps/<app>/` に1ディレクトリで置き、bundle・adapter・画面・Web adapter もその中に置いて、本体へは `apps/server.ts`・`schemas.ts`・`views.ts`・`web.ts` から足す（`apps/README.md`）。この skill は作業順と判断の要点だけを持つ。細部は必ず正本を読む。実在の完成例は `api/domains/capabilities/bundles/timers.bundle.json`、`api/application/timers/timer-adapter.ts`、`web/src/domains/timers/toolchain-adapter.tsx`。
 
 ## 0. 着手前に決める
 

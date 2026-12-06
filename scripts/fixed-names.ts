@@ -25,9 +25,14 @@ export const FIXED_NAME_PATTERNS: readonly RegExp[] = [
 ];
 
 // `.env.example` is excluded on purpose: the file is being considered for removal.
-export const CODE_GLOBS = ["api", "web/src", "client", "cli", "scripts"].map(
-	(dir) => `${dir}/**/*.{ts,tsx,js,json,css}`,
-);
+export const CODE_GLOBS = [
+	"api",
+	"apps",
+	"web/src",
+	"client",
+	"cli",
+	"scripts",
+].map((dir) => `${dir}/**/*.{ts,tsx,js,json,css}`);
 export const DOC_GLOBS = ["AGENTS.md", "README.md", "docs/**/*.md"];
 
 export const isTestData = (path: string) =>

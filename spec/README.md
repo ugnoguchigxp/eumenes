@@ -10,6 +10,7 @@ archive には、担当した実装と個別検証を確認した文書に加え
 
 | 文書 | 状態 |
 | --- | --- |
+| [Eumenes 上で動くアプリを本体から分ける（オセロ・チェス・連鎖ドロップ対戦）](apps-separation-2026-12-06.md) | 2026-12-06・利用者の依頼（「eumenes本体とは一線を引きたい」「chess, オセロも合わせて」）・実装済み・固定試験済み。3アプリを `apps/<app>/`（domain・application・contexts・bundle・components・web）へ移し、本体は `apps/server.ts`・`schemas.ts`・`views.ts`・`web.ts` の登録口だけを参照する。記憶の対局結果は汎用の `recordObservedResultInTransaction` に一般化（namespace・semanticKey は不変）。保存済みの能力の版は変えない。境界検査で本体→アプリ直接参照とアプリ同士の参照を拒む |
 | [会話から登録済みの画面を開く](conversation-artifact-open-2026-12-06.md) | 2026-12-06・実装済み。固定試験と、普段の会話で「オセロを開いて」と送って保存済み盤面を表示する通し確認に合格 |
 | [会話からの Claude Code の依頼を、画面の端末の Claude Code が引き受ける](claude-code-terminal-supervision-2026-12-05.md) | 2026-12-05・利用者の決定・実装済み・固定試験済み（実画面は未確認）。`claude-code.request@8` で会話からの依頼を「Claude Code」画面の対話用端末へ渡す。登録目標は開発監督と同じく `claude-code.supervised` を使う |
 | [「AIと接続」の削除を即時保存にし、区分の並びを縦の一覧にする](.todo/ai-connections-delete-and-navigation-2026-12-04.md) | 2026-12-04・第1稿・実装済み・固定試験済み。接続・モデル・保存済みキーの削除を確認後すぐ保存する（下書きを経由しない）。キー削除のスイッチを行の操作に置き換える。区分の多い設定画面は縦一覧（見出し・2行目・字下げ）にする。認証の表示に環境変数の既定を反映する |

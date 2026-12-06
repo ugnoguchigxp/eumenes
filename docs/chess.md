@@ -28,7 +28,7 @@
 
 ## AI
 
-固定の深さ3の alpha-beta 探索と、駒を取る手だけを最大4手先まで読む静止探索（`api/domains/chess/service/ai.ts`）。局面の評価は駒の価値（ポーン100・ナイト320・ビショップ330・ルーク500・クイーン900）とマスごとの位置の重みの合計。チェックメイトは駒の価値より優先し、早い詰みほど高く数える。過去に2回現れた局面へ進む手は引き分け（0点）として数える。同じ評価の手は、成りと駒取り（価値の高い駒を価値の低い駒で取る順）を先に、残りは盤の順で最初のものを選ぶ。乱数は使わず、同じ局面では同じ手を返す。1手の探索は通常0.2秒以下で、保存の transaction の中で行う。
+固定の深さ3の alpha-beta 探索と、駒を取る手だけを最大4手先まで読む静止探索（`apps/chess/domain/service/ai.ts`）。局面の評価は駒の価値（ポーン100・ナイト320・ビショップ330・ルーク500・クイーン900）とマスごとの位置の重みの合計。チェックメイトは駒の価値より優先し、早い詰みほど高く数える。過去に2回現れた局面へ進む手は引き分け（0点）として数える。同じ評価の手は、成りと駒取り（価値の高い駒を価値の低い駒で取る順）を先に、残りは盤の順で最初のものを選ぶ。乱数は使わず、同じ局面では同じ手を返す。1手の探索は通常0.2秒以下で、保存の transaction の中で行う。
 
 ## 会話と一緒に遊ぶ
 
@@ -63,26 +63,26 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 保存と登録 | `chess_games`・`chess_operations`（`chess/0001-games`）。終局時に `memory.recordChessResultInTransaction` へ結果を保存する |
-| domain | `api/domains/chess`（tier 0、依存なし）。ルール・AI・進行・会話向けの文面・保存を持つ |
+| 保存と登録 | `chess_games`・`chess_operations`（`chess/0001-games`）。終局時に記憶の汎用口 `memory.recordObservedResultInTransaction`（出所 `chess`）へ結果を保存する |
+| domain | `apps/chess/domain`（tier 0、依存なし）。ルール・AI・進行・会話向けの文面・保存を持つ |
 | 保存 | `chess_games`（進行中の1局、`id='current'`。盤面・手番・キャスリング権・アンパッサンのマス・50手の数・全手順・到達局面・終局・会話が相手のときはその会話と止まった理由を JSON で保存）と `chess_operations`（操作の受付記録）。migration `chess/0001-games` |
 | 書き込み | `chess.move`（`{expectedRevision, move}`、move は uci）、`chess.start`（`{expectedRevision, userColor, opponent?}`）、`chess.retry-opponent`（`{expectedRevision}`）。画面からだけ受け付け、表示中の版と違えば `revision_conflict` で拒否して画面が読み直す。同じ操作IDの再送は最初の結果を返す。会話からは `chess.play`（`{move, revision}`、即時回答型）で利用者の手だけを指す |
 | 着手の通知 | 画面の操作に付いた会話IDへ、commit 後に `dialogue.notify`（requestId `chess-screen:<操作ID>`）。再送と会話IDの無い操作は通知しない。会話が相手の対局では、利用者の手は会話の手の通知（`chess-opponent:<版>`）にまとめる。まだ答え始めていない前の通知は、新しい通知が取り下げる。失敗は `chess.notice_failed` の警告だけで、着手は残る |
-| 会話の手 | queue の仕事 `chess.opponent-move`（`api/application/chess/chess-opponent.ts`）。指示は `api/domains/chess/contexts/opponent.context.toml`。失敗は `chess.opponent_failed` の警告（コードだけ） |
+| 会話の手 | queue の仕事 `chess.opponent-move`（`apps/chess/application/chess-opponent.ts`）。指示は `apps/chess/contexts/opponent.context.toml`。失敗は `chess.opponent_failed` の警告（コードだけ） |
 | 拒否コード | `chess_illegal_move`、`chess_not_user_turn`、`chess_not_opponent_turn`、`chess_opponent_unavailable`、`chess_game_over`、`invalid_chess_input` |
-| 登録 | `chess.bundle.json`、`artifact:chess.board@1`（上部メニューの入口）、`adapter:chess@1`、`query:chess.game@1`、`toolchain:chess.open@1`（`binding:chess.open@1`）、`toolchain:chess.play@1`（`binding:chess.play@1`、instant、入力 `builtin:chessPlay`）、`toolchain:chess.board@1`（`binding:chess.board@1`、instant、読み取り）。OpenUI の `chess-board` view が DesignSystem の `ChessBoard` を呼ぶ。Web adapter は `web/src/domains/chess/toolchain-adapter.ts`。オセロと同じ会話の通知口を `api/application/toolchain/game-adapters.ts` で渡す |
+| 登録 | `apps/chess/chess.bundle.json`、`artifact:chess.board@1`（上部メニューの入口）、`adapter:chess@1`、`query:chess.game@1`、`toolchain:chess.open@1`（`binding:chess.open@1`）、`toolchain:chess.play@1`（`binding:chess.play@1`、instant、入力 `builtin:chessPlay`）、`toolchain:chess.board@1`（`binding:chess.board@1`、instant、読み取り）。OpenUI の `chess-board` view（`apps/chess/web/view.tsx`）がアプリの部品 `ChessBoard` を呼ぶ。Web adapter は `apps/chess/web/toolchain-adapter.ts`。本体との継ぎ目は `apps/server.ts`・`apps/schemas.ts`・`apps/views.ts`・`apps/web.ts`（[アプリの分離](../spec/apps-separation-2026-12-06.md)） |
 
 ## 検証
 
 | 種類 | 試験 | 状況 |
 | --- | --- | --- |
-| domain | `api/domains/chess/test/chess.test.ts`（perft の既知の数（初期局面・Kiwipete・成り）、キャスリング・アンパッサン・成り、標準記法と緩い書き方（小文字・`x`・駒名付き uci）、各終局、AIの駒取りと1手詰め、版と再送、手順から数える取った駒、会話の盤面・着手・相手の手・停止と再試行、`recordResultInTransaction` 1回発火、開始・終局時の指示文と指せる手非読み上げ文面） | 固定試験済み |
-| HTTP 結合 | `api/application/chess/chess.test.ts`（入口・source・着手・再送・版の競合・不正手・黒で開始、開いている画面からの着手通知、`chess_play` と古い版、会話が相手の手・停止・再試行、`chess_board`、画面を閉じた会話に盤面の道具が出ないこと、指せる手の非読み上げ指示） | 固定試験済み |
-| 画面スコープ・閉じた後の縮約 | `api/application/chess/chess-conversation-scope.test.ts`（閉じた画面での思考待機・破棄、開閉追従、閉じた後の通知取消 `screen_closed`、終局記憶1件保存、閉じた後の直近履歴1行縮約と詳細遮断） | 固定試験済み |
-| 部品 | `packages/design-system/src/components/ChessBoard/ChessBoard.test.tsx`（選択と行き先、成りの選択、黒の向き・チェック・直前の手・棋譜、終局・取った駒・相手の選択・再試行）、`web/src/domains/chess/toolchain-adapter.test.tsx` | 固定試験済み |
+| domain | `apps/chess/domain/test/chess.test.ts`（perft の既知の数（初期局面・Kiwipete・成り）、キャスリング・アンパッサン・成り、標準記法と緩い書き方（小文字・`x`・駒名付き uci）、各終局、AIの駒取りと1手詰め、版と再送、手順から数える取った駒、会話の盤面・着手・相手の手・停止と再試行、`recordResultInTransaction` 1回発火、開始・終局時の指示文と指せる手非読み上げ文面） | 固定試験済み |
+| HTTP 結合 | `apps/chess/application/chess.test.ts`（入口・source・着手・再送・版の競合・不正手・黒で開始、開いている画面からの着手通知、`chess_play` と古い版、会話が相手の手・停止・再試行、`chess_board`、画面を閉じた会話に盤面の道具が出ないこと、指せる手の非読み上げ指示） | 固定試験済み |
+| 画面スコープ・閉じた後の縮約 | `apps/chess/application/chess-conversation-scope.test.ts`（閉じた画面での思考待機・破棄、開閉追従、閉じた後の通知取消 `screen_closed`、終局記憶1件保存、閉じた後の直近履歴1行縮約と詳細遮断） | 固定試験済み |
+| 部品 | `apps/chess/components/ChessBoard/ChessBoard.test.tsx`（選択と行き先、成りの選択、黒の向き・チェック・直前の手・棋譜、終局・取った駒・相手の選択・再試行）、`apps/chess/web/toolchain-adapter.test.tsx` | 固定試験済み |
 | ブラウザ・実モデル・実機器 | 画面・音声出力・実モデル応答・閉じた後の3往復受入 | 未実施 |
 
 ```sh
 bun run verify -- --domain conversation --domain dialogue --domain memory --domain othello --domain chess
-bun test api/application/chess/chess.test.ts api/application/chess/chess-conversation-scope.test.ts
+bun test apps/chess/application/chess.test.ts apps/chess/application/chess-conversation-scope.test.ts
 ```
