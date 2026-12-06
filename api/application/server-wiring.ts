@@ -460,6 +460,7 @@ export async function buildHostToolchainService(
 		store,
 		queue,
 		markdown,
+		parametric3d,
 		ocr,
 		model3d,
 		imageVectorization,
