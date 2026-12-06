@@ -61,7 +61,11 @@ export function initialTranscriptOffset(
 	}
 }
 
-function isMatchingInterruptLine(line: string, hookSessionId: string): boolean {
+function isMatchingInterruptLine(
+	line: string,
+	hookSessionId: string,
+	expectedPromptId?: string,
+): boolean {
 	if (line.length === 0 || line.length > MAX_LINE_BYTES) return false;
 	if (!line.includes(INTERRUPT_PREFIX)) return false;
 	let parsed: unknown;
@@ -80,6 +84,12 @@ function isMatchingInterruptLine(line: string, hookSessionId: string): boolean {
 				? obj.session_id
 				: undefined;
 	if (sid !== hookSessionId) return false;
+	if (
+		expectedPromptId &&
+		typeof obj.promptId === "string" &&
+		obj.promptId !== expectedPromptId
+	)
+		return false;
 	if (
 		obj.rowSource !== "harness" &&
 		typeof obj.interruptedMessageId !== "string"
@@ -107,6 +117,7 @@ export function checkTranscriptInterrupt(
 		"transcriptPath" | "transcriptOffset" | "hookSessionId"
 	>,
 	allowedRoot: string,
+	expectedPromptId?: string,
 ): { interrupted: boolean; nextOffset: number } {
 	let offset = session.transcriptOffset ?? 0;
 	if (!session.transcriptPath || !session.hookSessionId)
@@ -150,7 +161,9 @@ export function checkTranscriptInterrupt(
 			const completeSlice = buf.subarray(0, lastNewline + 1).toString("utf8");
 			cursor += lastNewline + 1;
 			for (const line of completeSlice.split("\n")) {
-				if (isMatchingInterruptLine(line, session.hookSessionId)) {
+				if (
+					isMatchingInterruptLine(line, session.hookSessionId, expectedPromptId)
+				) {
 					return { interrupted: true, nextOffset: cursor };
 				}
 			}

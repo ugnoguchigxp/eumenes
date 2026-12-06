@@ -76,6 +76,17 @@ export function createTerminalLifecycle(
 					}),
 			);
 			if (hostEvents) await hostEvents.recover();
+			if (pollTranscriptInterrupt) {
+				for (const session of sessions.all()) {
+					if (
+						session.owner === "direct" &&
+						sessions.isLive(session) &&
+						session.transcriptPath
+					) {
+						await pollTranscriptInterrupt(session);
+					}
+				}
+			}
 			if (hosted) sessions.trackRestored();
 			rt.recovered = true;
 			hostEvents?.start();

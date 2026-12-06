@@ -263,6 +263,34 @@ test("execution adapter maps person interrupts to cancelled with reason and sets
 			store.read((db) => terminals.requestInTransaction(db, attemptId)),
 		).toMatchObject({ state: "cancelled", reason: "execution_cancelled" });
 
+		// Explicit user cancel before restart continuesAfterRestartInTransaction -> true
+		const userCancelOp = crypto.randomUUID();
+		let userCancelAttempt = "";
+		await store.write((tx) => {
+			const invoked = adapter.invokeInTransaction(tx, {
+				requestId: userCancelOp,
+				issuedAt: new Date().toISOString(),
+				operationName: "claude-code.handoff",
+				input: { prompt: "user cancel" },
+				origin: {
+					kind: "task",
+					conversationId: "conv-1",
+					messageId: "m-uc",
+				} as Parameters<typeof adapter.invokeInTransaction>[1]["origin"],
+			});
+			userCancelAttempt = (invoked.receipt as { attemptId: string }).attemptId;
+			terminals.cancelQueuedInTransaction(tx, userCancelAttempt);
+		});
+		expect(
+			store.read((db) =>
+				adapter.execution!.continuesAfterRestartInTransaction?.(
+					db,
+					userCancelOp,
+					dummyChild,
+				),
+			),
+		).toBe(true);
+
 		// interrupted_by_person, superseded_by_manual, stopped_by_person -> cancelled with code.
 		for (const [state, reason] of [
 			["interrupted", "interrupted_by_person"],

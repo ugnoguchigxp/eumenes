@@ -164,6 +164,8 @@ export function createTerminalsAdapter(
 					["queued", "sending", "delivered", "started", "completed"].includes(
 						request.state,
 					) ||
+					(request.state === "cancelled" &&
+						request.reason === "cancelled_by_person") ||
 					(request.state === "interrupted" &&
 						(request.reason === "interrupted_by_person" ||
 							request.reason === "superseded_by_manual")) ||

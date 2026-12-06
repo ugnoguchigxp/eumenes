@@ -113,6 +113,10 @@ export function createSessionLaunches(
 			closing: false,
 			stopping: false,
 			inflight: spec.inflight,
+			manualFlight: undefined,
+			transcriptPath: undefined,
+			transcriptOffset: undefined,
+			lastInterruptedAttemptId: undefined,
 			exitCode: undefined,
 			endedAt: undefined,
 		};

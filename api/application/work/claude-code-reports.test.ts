@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type {
 	TerminalEvent,
@@ -6,6 +7,7 @@ import type {
 import {
 	manualCompletionNotice,
 	requestFinishedNotice,
+	saveHostedTerminalEvents,
 } from "./claude-code-reports";
 
 const event: TerminalRequestFinished = {
@@ -116,4 +118,51 @@ test("manualCompletionNotice reports only manual corrections tied to an interrup
 	// Request completion goes through requestFinishedNotice, never duplicated -> null.
 	expect(manualCompletionNotice({ ...base, source: "request" })).toBeNull();
 	expect(manualCompletionNotice({ ...base, conversationId: null })).toBeNull();
+});
+
+test("saveHostedTerminalEvents persists manual correction completion with changed files and ignores standalone turns", () => {
+	const appended: Array<{ id: string; text: string }> = [];
+	let handler: ((tx: Database, ev: TerminalEvent) => void) | undefined;
+	saveHostedTerminalEvents(
+		{
+			onEventInTransaction(cb) {
+				handler = cb;
+				return () => {};
+			},
+		},
+		{
+			latestOrdinalInTransaction: () => 2,
+			appendInTransaction: (_tx, input) => {
+				appended.push({ id: input.id, text: input.text });
+				return {} as never;
+			},
+		},
+	);
+
+	const dummyTx = {} as Database;
+	const base: TerminalEvent = {
+		seq: 1,
+		id: "ev-hosted-1",
+		conversationId: "conv-1",
+		terminalSessionId: "sess-1",
+		terminalRun: 1,
+		kind: "completed",
+		source: "manual",
+		attemptId: "req-1",
+		steerRequestId: null,
+		promptId: "pm",
+		reason: null,
+		summary: "修正を反映しました。",
+		files: ["a.ts", "b.ts"],
+		createdAt: "2026-12-06T12:00:00.000Z",
+	};
+
+	handler!(dummyTx, { ...base, attemptId: null });
+	expect(appended).toEqual([]);
+
+	handler!(dummyTx, base);
+	expect(appended.length).toBe(1);
+	expect(appended[0]!.id).toBe("terminal-event:ev-hosted-1");
+	expect(appended[0]!.text).toContain("変更ファイル（2件）: a.ts, b.ts");
+	expect(appended[0]!.text).toContain("修正を反映しました。");
 });

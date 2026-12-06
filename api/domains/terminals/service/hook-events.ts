@@ -43,15 +43,25 @@ async function handleManualPrompt(
 	session: Session,
 	payload: HookPayload,
 	promptId: string,
+	allowedRoot: string,
 	supersededAttemptId?: string,
 ) {
 	if (session.owner !== "direct") return;
 	let nextSuperseded = supersededAttemptId ?? session.lastInterruptedAttemptId;
-	session.lastInterruptedAttemptId = undefined;
 
 	const prevManual = session.manualFlight;
 	if (prevManual?.promptId === promptId) return;
 	if (prevManual) {
+		let interrupted = false;
+		if (session.transcriptPath && session.hookSessionId) {
+			const res = checkTranscriptInterrupt(
+				session,
+				allowedRoot,
+				prevManual.promptId,
+			);
+			session.transcriptOffset = res.nextOffset;
+			interrupted = res.interrupted;
+		}
 		nextSuperseded ??= prevManual.supersededAttemptId;
 		await ledger.recordEvent({
 			id: `superseded:${session.id}:${session.run}:${prevManual.promptId}`,
@@ -62,7 +72,7 @@ async function handleManualPrompt(
 			source: "manual",
 			attemptId: prevManual.supersededAttemptId ?? null,
 			promptId: prevManual.promptId,
-			reason: "superseded_by_manual",
+			reason: interrupted ? "interrupted_by_person" : "superseded_by_manual",
 			files: prevManual.files,
 		});
 	}
@@ -70,7 +80,7 @@ async function handleManualPrompt(
 	const hadPriorActivity =
 		nextSuperseded !== undefined || prevManual !== undefined;
 	const summary = (payload.prompt ?? "").slice(0, LAST_MESSAGE_CHARS);
-	session.manualFlight = {
+	const nextManual = {
 		id: crypto.randomUUID(),
 		promptId,
 		prompt: summary,
@@ -91,6 +101,8 @@ async function handleManualPrompt(
 		...(hadPriorActivity ? { reason: "manual_correction" } : {}),
 		summary,
 	});
+	session.manualFlight = nextManual;
+	session.lastInterruptedAttemptId = undefined;
 }
 
 async function handleStopHook(
@@ -127,7 +139,6 @@ async function handleStopHook(
 			payload.prompt_id !== undefined &&
 			payload.prompt_id === manual.promptId
 		) {
-			session.manualFlight = undefined;
 			await ledger.recordEvent({
 				id: `hook:${session.id}:${session.run}:${manual.promptId}:completed`,
 				conversationId: session.conversationId ?? null,
@@ -143,6 +154,9 @@ async function handleStopHook(
 					LAST_MESSAGE_CHARS,
 				),
 			});
+			if (session.manualFlight === manual) {
+				session.manualFlight = undefined;
+			}
 		}
 	} finally {
 		rt.kick();
@@ -210,7 +224,11 @@ export function createHookEvents(
 				session.transcriptPath &&
 				session.hookSessionId
 			) {
-				const res = checkTranscriptInterrupt(session, allowedRoot);
+				const res = checkTranscriptInterrupt(
+					session,
+					allowedRoot,
+					flight.promptId,
+				);
 				session.transcriptOffset = res.nextOffset;
 				interrupted = res.interrupted;
 			}
@@ -233,6 +251,7 @@ export function createHookEvents(
 			session,
 			payload,
 			promptId,
+			allowedRoot,
 			supersededAttemptId,
 		);
 	}
@@ -390,7 +409,15 @@ export function createTranscriptInterruptPoller(rt: Runtime, ledger: Ledger) {
 		if (inProgress.has(session)) return false;
 		inProgress.add(session);
 		try {
-			const res = checkTranscriptInterrupt(session, allowedRoot);
+			const expectedPromptId =
+				session.inflight?.phase === "started"
+					? session.inflight.promptId
+					: session.manualFlight?.promptId;
+			const res = checkTranscriptInterrupt(
+				session,
+				allowedRoot,
+				expectedPromptId,
+			);
 			session.transcriptOffset = res.nextOffset;
 			if (!res.interrupted) return false;
 			session.activity = "idle";
@@ -405,10 +432,6 @@ export function createTranscriptInterruptPoller(rt: Runtime, ledger: Ledger) {
 				);
 			} else if (session.manualFlight) {
 				const mf = session.manualFlight;
-				session.manualFlight = undefined;
-				if (mf.supersededAttemptId) {
-					session.lastInterruptedAttemptId = mf.supersededAttemptId;
-				}
 				await ledger.recordEvent({
 					id: `interrupt:${session.id}:${session.run}:${mf.promptId}`,
 					conversationId: session.conversationId ?? null,
@@ -421,6 +444,12 @@ export function createTranscriptInterruptPoller(rt: Runtime, ledger: Ledger) {
 					reason: "interrupted_by_person",
 					files: mf.files,
 				});
+				if (session.manualFlight === mf) {
+					session.manualFlight = undefined;
+				}
+				if (mf.supersededAttemptId) {
+					session.lastInterruptedAttemptId = mf.supersededAttemptId;
+				}
 			} else if (rt.options.store) {
 				await ledger.recordEvent({
 					id: `interrupt:${session.id}:${session.run}:${res.nextOffset}`,
