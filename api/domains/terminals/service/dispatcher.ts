@@ -147,6 +147,13 @@ export function createDispatcher(
 		if (chosen.kind === "paste") {
 			session = chosen.session;
 			session.inflight = flight;
+			let moved = false;
+			try {
+				moved = await ledger.markSending(row.id, session.id, session.run);
+			} finally {
+				if (!moved && session.inflight === flight) delete session.inflight;
+			}
+			if (!moved) return;
 			if (row.owner === "direct" && row.conversationId)
 				session.conversationId = row.conversationId;
 			session.lastInterruptedAttemptId = undefined;
@@ -168,13 +175,6 @@ export function createDispatcher(
 					})
 					.catch(() => {});
 			}
-			let moved = false;
-			try {
-				moved = await ledger.markSending(row.id, session.id, session.run);
-			} finally {
-				if (!moved && session.inflight === flight) delete session.inflight;
-			}
-			if (!moved) return;
 			try {
 				if (!sessions.isLive(session)) throw new Error("terminal_not_running");
 				await sessions.paste(session, flight);

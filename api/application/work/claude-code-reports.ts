@@ -63,6 +63,12 @@ export function requestFinishedNotice(
 	};
 }
 
+function formatFilesSummary(files: readonly string[]): string {
+	return files.length
+		? `変更ファイル（${files.length}件）: ${files.slice(0, 5).join(", ")}${files.length > 5 ? " など" : ""}`
+		: "";
+}
+
 /**
  * Notifies only when a manual correction in the terminal completed work that took over an
  * interrupted Eumenes request (D1). Standalone manual sessions remain state/observation only.
@@ -76,9 +82,7 @@ export function manualCompletionNotice(event: TerminalEvent): Notice | null {
 	)
 		return null;
 	const report = (event.summary ?? "").trim();
-	const filesPart = event.files.length
-		? `変更ファイル（${event.files.length}件）: ${event.files.slice(0, 5).join(", ")}${event.files.length > 5 ? " など" : ""}`
-		: "";
+	const filesPart = formatFilesSummary(event.files);
 	return {
 		requestId: `terminal-event:${event.id}`,
 		conversationId: event.conversationId,
@@ -135,12 +139,13 @@ export function saveHostedTerminalEvents(
 			return;
 		if (conversation.latestOrdinalInTransaction(tx, conversationId) === 0)
 			return;
-		const summary = (event.summary ?? "").trim();
+		const summary = (event.summary ?? "").trim().slice(0, 2000);
+		const filesPart = formatFilesSummary(event.files);
 		conversation.appendInTransaction(tx, {
 			id: `terminal-event:${event.id}`,
 			conversationId,
 			role: "assistant",
-			text: ["手動訂正の作業が完了しました。", summary]
+			text: ["手動訂正の作業が完了しました。", filesPart, summary]
 				.filter(Boolean)
 				.join("\n\n"),
 			createdAt: event.createdAt,

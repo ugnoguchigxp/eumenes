@@ -402,3 +402,87 @@ describe("terminals event ledger & detection", () => {
 		).toEqual([]);
 	});
 });
+
+test("stale transcript interrupt for p1 does not interrupt p2, and restart clears stale session turn state", async () => {
+	const root = mkdtempSync(join(tmpdir(), "eumenes-stale-esc-"));
+	cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+	const h = hooked({ transcriptRoot: root, sweepMs: 3_600_000 });
+	cleanups.push(() => h.close());
+	await h.ready;
+
+	const projectDir = join(root, "proj");
+	mkdirSync(projectDir, { recursive: true });
+	const transcriptPath = join(projectDir, "claude.jsonl");
+	writeFileSync(transcriptPath, `${JSON.stringify({ type: "init" })}\n`);
+
+	const started = h.terminals.start({
+		cols: 80,
+		rows: 24,
+		conversationId: "conv-stale",
+	});
+	await h.hook(0, {
+		hook_event_name: "SessionStart",
+		source: "startup",
+		transcript_path: transcriptPath,
+	});
+	await h.hook(0, {
+		hook_event_name: "UserPromptSubmit",
+		prompt_id: "p-old",
+		prompt: "最初の指示",
+	});
+	// Write Esc record specifically tagged with promptId "p-old" after starting "p-new".
+	await h.hook(0, {
+		hook_event_name: "UserPromptSubmit",
+		prompt_id: "p-new",
+		prompt: "次の訂正指示",
+	});
+	appendFileSync(
+		transcriptPath,
+		`${JSON.stringify({
+			type: "user",
+			rowSource: "harness",
+			interruptedMessageId: "msg_old",
+			sessionId: h.spawned[0]!.claudeId,
+			promptId: "p-old",
+			message: {
+				role: "user",
+				content: [
+					{ type: "text", text: "[Request interrupted by user for tool use]" },
+				],
+			},
+		})}\n`,
+	);
+	// Send Esc keystroke: pollTranscriptInterrupt checks expectedPromptId="p-new", so it must ignore p-old's record.
+	h.terminals.input(started.id, "\x1b");
+	await Bun.sleep(250);
+	expect(h.terminals.list().sessions[0]!.activity).toBe("working");
+
+	await h.hook(0, {
+		hook_event_name: "Stop",
+		prompt_id: "p-new",
+		last_assistant_message: "p-new 完了。",
+	});
+	expect(h.terminals.list().sessions[0]!.activity).toBe("idle");
+
+	// Now exit and restart the session: old transcriptPath/manualFlight must not bleed into run 2.
+	h.spawned[0]!.exit(0);
+	await waitFor(() => h.terminals.list().sessions[0]!.status === "exited", {
+		timeout: 2000,
+	});
+	h.terminals.restart(started.id, { cols: 80, rows: 24 });
+	await h.hook(1, {
+		hook_event_name: "SessionStart",
+		source: "startup",
+		transcript_path: transcriptPath,
+	});
+	await h.hook(1, {
+		hook_event_name: "UserPromptSubmit",
+		prompt_id: "p-run2",
+		prompt: "2回目起動の独立指示",
+	});
+	const evs = h.store.read((db) =>
+		h.terminals.recentEventsInTransaction(db, "conv-stale", 20),
+	);
+	const run2Start = evs.find((e) => e.promptId === "p-run2");
+	expect(run2Start).toMatchObject({ kind: "started", source: "manual" });
+});

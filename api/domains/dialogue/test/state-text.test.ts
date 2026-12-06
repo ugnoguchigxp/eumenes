@@ -274,3 +274,36 @@ test("terminalState renders live activity and bounded recent events under 仕事
 	expect(completedLine).toContain("[変更4件: a.ts, b.ts, c.ts など]");
 	expect(completedLine).not.toContain("x".repeat(205));
 });
+
+test("terminalState keeps newest events and never evicts handoff when exceeding STATE_LIMITS.work", () => {
+	const deps = {
+		...depsOf(),
+		terminalState: () => ({
+			alive: true,
+			activity: "idle",
+			activePrompt: null,
+			recentEvents: Array.from({ length: 8 }, (_, idx) => ({
+				seq: idx + 1,
+				kind: "completed" as const,
+				source: "manual" as const,
+				attemptId: null,
+				reason: null,
+				summary: `ev-${idx + 1}`,
+				files: [],
+			})),
+		}),
+	} as unknown as DialogueDeps;
+	const lines = stateLinesInTransaction(deps, {} as Database, {
+		conversationId: "c-budget",
+		nowMs: Date.UTC(2026, 11, 6, 12, 0),
+		lastAt: null,
+		lastAgent: null,
+		state: null,
+		agencyLines: [],
+		handoff: "引き継ぎ中の作業",
+	});
+	expect(lines).toContain("- 引き継ぎ中の作業");
+	// 8 work lines max: 1 handoff + 1 status + 5 events (newest: ev-4..ev-8, max 5 events)
+	expect(lines.some((l) => l.includes("ev-8"))).toBe(true);
+	expect(lines.some((l) => l.includes("ev-1"))).toBe(false);
+});

@@ -43,7 +43,9 @@ function terminalStateLines(
 	deps: DialogueDeps,
 	tx: Database,
 	conversationId: string,
+	maxLines: number,
 ): string[] {
+	if (maxLines <= 0) return [];
 	const snap = deps.terminalState?.(tx, conversationId, 5);
 	if (!snap) return [];
 	const lines: string[] = [];
@@ -59,19 +61,22 @@ function terminalStateLines(
 			: "";
 		lines.push(`- 対話端末: ${activityLabel}${promptPart}`);
 	}
-	for (const ev of snap.recentEvents.slice(-5)) {
-		const kindLabel = TERMINAL_KIND_LABEL[ev.kind];
-		const sourceLabel = TERMINAL_SOURCE_LABEL[ev.source];
-		const reasonPart = ev.reason ? `/${ev.reason}` : "";
-		const summaryPart = ev.summary
-			? `: ${lineText(ev.summary).slice(0, 200)}`
-			: "";
-		const filesPart = ev.files.length
-			? ` [変更${ev.files.length}件: ${ev.files.slice(0, 3).join(", ")}${ev.files.length > 3 ? " など" : ""}]`
-			: "";
-		lines.push(
-			`- 対話端末(${kindLabel}/${sourceLabel}${reasonPart})${summaryPart}${filesPart}`,
-		);
+	const eventBudget = Math.min(5, Math.max(0, maxLines - lines.length));
+	if (eventBudget > 0) {
+		for (const ev of snap.recentEvents.slice(-eventBudget)) {
+			const kindLabel = TERMINAL_KIND_LABEL[ev.kind];
+			const sourceLabel = TERMINAL_SOURCE_LABEL[ev.source];
+			const reasonPart = ev.reason ? `/${ev.reason}` : "";
+			const summaryPart = ev.summary
+				? `: ${lineText(ev.summary).slice(0, 200)}`
+				: "";
+			const filesPart = ev.files.length
+				? ` [変更${ev.files.length}件: ${ev.files.slice(0, 3).join(", ")}${ev.files.length > 3 ? " など" : ""}]`
+				: "";
+			lines.push(
+				`- 対話端末(${kindLabel}/${sourceLabel}${reasonPart})${summaryPart}${filesPart}`,
+			);
+		}
 	}
 	return lines;
 }
@@ -154,11 +159,20 @@ export function stateProjectionInTransaction(
 	lines.push(
 		...(input.agencyLines ?? agencyStateLines(deps, tx, input.conversationId)),
 	);
-	const work = [
-		...specialistLines(deps, tx, input.conversationId, !!input.run),
-		...terminalStateLines(deps, tx, input.conversationId),
-		...(input.handoff ? [`- ${lineText(input.handoff)}`] : []),
-	];
+	const specialist = specialistLines(
+		deps,
+		tx,
+		input.conversationId,
+		!!input.run,
+	);
+	const handoff = input.handoff ? [`- ${lineText(input.handoff)}`] : [];
+	const terminal = terminalStateLines(
+		deps,
+		tx,
+		input.conversationId,
+		STATE_LIMITS.work - specialist.length - handoff.length,
+	);
+	const work = [...specialist, ...terminal, ...handoff];
 	if (work.length) lines.push("仕事:", ...work.slice(0, STATE_LIMITS.work));
 
 	const appendResources = (heading: string, rows: ResourceContextLine[]) => {

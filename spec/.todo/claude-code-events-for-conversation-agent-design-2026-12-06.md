@@ -211,3 +211,25 @@ fixture（固定試験）・実機（隔離環境の生 `claude`）・稼働環�
 5. **Stage 4: 隔離環境での実 Claude Code 通し受入**
    - シナリオ A: 会話から標準経路で依頼 → 実行中に `Esc` 停止 → 端末で手動訂正 → 編集途中で `dev:apply` 相当の API 入替え → Claude Code 完了 → 会話エージェントが停止・訂正・完了・変更ファイルを正確に答えられる（かつ合意に従い報告する）。
    - シナリオ B: 依頼 A 実行中に後続依頼 B を画面から「進行中の作業に追加（Steer）」 → 完了後に A・B とも完了し、二重報告が起きない。
+
+---
+
+## 10. 実装・検証記録（2026-12-06）
+
+決定事項 **D1–D3** の推奨案に基づき、Stage 0〜3 のコード改修および関連ドキュメント更新（[docs/terminals.md](../../docs/terminals.md)・[docs/logging.md](../../docs/logging.md)）を完了した。**D4**（`work-intent` 誤認対策）は設計どおり対象外のままとしている。
+
+### 検証区分別の実施結果
+
+- **実機先行確認（Stage 0 / 隔離環境・実 `claude` CLI 2.1.337）**
+  - `PreToolUse` 到達後の Esc（`\x1b`）中断でフックは 0 件だったが、`transcript_path` に `type: "user"`, `rowSource: "harness"`, `interruptedMessageId`, `[Request interrupted by user for tool use]` が追記されることを確認済み。
+- **fixture 検証・ドメイン検証（最終コード編集後に実施）**
+  - `bun run verify -- --domain terminals`（Unix ソケット試験のため `BypassSandbox: true`）: **pass**（型検査・`size-budget`・`boundaries`・`format`・`lint`・119件 Bun テスト・12件 Web Vitest テストすべて通過）。
+  - `bun run verify -- --domain agent-runtime`（`BypassSandbox: true`）: **pass**（型検査・`size-budget`・43 + 46 + 62件 Bun テスト・12件 Web Vitest テストすべて通過）。
+  - `bun run verify -- --domain dialogue`（サンドボックス内）: `214 + 184` 件を含む大半の対話・Agency テストが通過（型検査・`size-budget`・`format`・`lint` 通過）。うち 2 件の既存対象外テストが失敗した（`api/application/work/tasks-http.test.ts` のサンドボックス内 `api_connection_failed`、および別進行中作業由来で本件で変更していない `system.alwaysOn.Role` / `tool.set_quiet` を測る `api/application/fixed-input-size.test.ts`）。
+  - 対象個別テスト一括実行:
+    - `bun test ./api/application/work/terminals-adapter.test.ts ./api/application/work/claude-code-reports.test.ts ./api/application/work/claude-code-toolchain.test.ts ./api/application/agency/terminal-events.test.ts ./api/domains/dialogue/test/state-text.test.ts ./api/domains/agent-runtime/test/preserved-child.test.ts ./api/domains/terminals/test/events.test.ts`: **25 pass / 0 fail**（200 expects）。
+    - `bun test ./api/application/work/terminal-host-recovery.test.ts ./api/application/work/dev-apply-recovery.test.ts`（`BypassSandbox: true`）: **2 pass / 0 fail**（26 expects）。
+- **開発環境反映（`bun run dev:apply`）**
+  - `bun run dev:apply` は `[dev:apply] No managed development launcher is running for this checkout.`（exit 1）により未反映（ランチャー未稼働のため、`AGENTS.md` に従い手動起動は行わず理由のみ報告）。
+- **未検証（実機器・実 Claude Code 通し受入）**
+  - Stage 4 の実ブラウザ・実 Claude Code 端末を用いたシナリオ A（依頼 → Esc 中断 → 手動訂正 → `dev:apply` → 完了報告）およびシナリオ B（予約 Steer 完了）のライブ通し受入は、ランチャー起動後に別途実施が必要。
