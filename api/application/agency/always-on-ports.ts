@@ -80,7 +80,7 @@ const AGENDA_TOOL_SPECS: Record<
 	},
 	[SET_QUIET]: {
 		description:
-			"自発の話しかけ・探索を休む。scope: speech=話しかけだけ / all=探索も。kind: soft=控えめな要望 / asked=はっきり頼まれた（どちらも minutes 不要）/ said=長さ・時刻の指定（minutes、0 で解除）/ leaving=離席・就寝（minutes に戻りの目安）。「その話は調べなくていい」は話題をやめるだけで、これは呼ばない。",
+			"自発の話しかけ・探索を休む。scope: speech=話しかけだけ / all=探索も。kind: asked=時間指定のない明示的な停止依頼 / soft=やわらかく間を求める意向（asked と soft は minutes 不要）/ said=長さ・時刻の指定（minutes、0 で解除）/ leaving=離席・就寝（minutes に戻りの目安）。「その話は調べなくていい」は話題をやめるだけで、これは呼ばない。",
 	},
 };
 
@@ -690,6 +690,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 			if (!c) return;
 			input.catchUp();
 			return {
+				quietSpeech: true,
 				goalRegistration: !!input.goalAgenda,
 				notes: replyNoteReferences(deps, c).notes.map(
 					({ id, title, summary, at }) => ({

@@ -1,11 +1,130 @@
 import { expect, test } from "bun:test";
+import { DEFAULT_QUIET_MIN } from "eumenes-agency/agenda";
 import type { ConversationAgentPort } from "../../domains/dialogue";
+import { runSchema } from "../../domains/dialogue/contracts";
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
 import { choice, setup } from "../../domains/dialogue/test/generation.fixture";
 import { PRINCIPAL, PROFILE_SCOPE } from "../../domains/memory/contracts";
+import { wav } from "../../domains/voice-dialogue/test/settings-voice.fixture";
 import { waitFor } from "../../infrastructure/wait-for";
-import { agendaFixture, replyWith } from "./always-on.fixture";
+import { agendaFixture, composeSay, replyWith } from "./always-on.fixture";
 import { respondToOperation } from "./conversation-operation-reply";
+
+test.each(["text", "voice"] as const)(
+	"an explicit request for quiet stops proactive speech without a second model call (%s)",
+	async (source) => {
+		const text = "しばらくだまってて";
+		const line = "話しかけを再開しました。";
+		const conversationId = "main";
+		let sourceId = "";
+		let planned = false;
+		let replies = 0;
+		const f = await agendaFixture({
+			connectAssignments: true,
+			routeWork: true,
+			dialogue: { voiceText: text },
+			script(kind, request) {
+				if (kind === "compose") return composeSay(line);
+				if (
+					kind !== "plan" ||
+					planned ||
+					!sourceId ||
+					!request.prompt.includes(sourceId)
+				)
+					return;
+				planned = true;
+				return {
+					add: [
+						{
+							kind: "talk",
+							text: line,
+							refs: [sourceId],
+							value: 5,
+							reason: "fixture",
+							topic: "fixture",
+						},
+					],
+					drop: [],
+					focus: "",
+				};
+			},
+			harness: {
+				structuredResponse(messages) {
+					const input = JSON.parse(messages.at(-1)!.content);
+					if (input.user !== text) return;
+					return input.conversationOperations?.quietSpeech
+						? { choice: "quiet_speech", authority: text }
+						: { choice: "reply" };
+				},
+				parent() {
+					replies++;
+					return "承知しました。";
+				},
+			},
+		});
+		try {
+			await f.start();
+			await f.host.attend(conversationId);
+			const startedAt = f.now;
+			const { dialogue, voice } = f.h;
+			let runId: string;
+			if (source === "voice") {
+				const sessionId = crypto.randomUUID();
+				const utteranceId = crypto.randomUUID();
+				voice.start(sessionId, 1);
+				await voice.accept(sessionId, 1, 1, utteranceId, wav());
+				await waitFor(() => voice.get(utteranceId)?.status === "input_ready");
+				await voice.commit(utteranceId, voice.get(utteranceId)!.revision);
+				await waitFor(() => voice.get(utteranceId)?.status === "ready");
+				const turn = voice.get(utteranceId)!;
+				runId = turn.runId!;
+				for (const chunk of turn.audioChunks) {
+					voice.takeAudio(utteranceId, chunk.index);
+					await voice.played(utteranceId, chunk.index);
+				}
+			} else {
+				const response = await f.h.request("/api/runs", {
+					conversationId,
+					requestId: crypto.randomUUID(),
+					text,
+				});
+				expect(response.status).toBe(202);
+				runId = runSchema.parse(await response.json()).id;
+			}
+			const run = await dialogue.waitForTerminal(runId);
+			expect(run?.status).toBe("completed");
+			sourceId = run!.inputMessageId;
+			const quiet = () => f.host.inspect(conversationId)!.snapshot.agent.quiet;
+			expect(quiet()).toEqual({
+				speechUntil: startedAt + DEFAULT_QUIET_MIN * 60_000,
+				allUntil: null,
+			});
+			expect(replies).toBe(0);
+			expect(dialogue.answerText(runId)).toContain("話しかけを控えます");
+
+			await f.advance(11 * 60_000);
+			await waitFor(
+				() => f.host.status(conversationId).counts.openIntents === 1,
+			);
+			const speech = () =>
+				f.h.conversation
+					.get(conversationId)
+					.messages.filter((m) => m.id.startsWith("agency:"));
+			expect(f.calls("compose")).toHaveLength(0);
+			expect(speech()).toHaveLength(0);
+
+			await f.user("quiet-ended", conversationId, "戻りました。");
+			expect(quiet().speechUntil).toBeNull();
+			await waitFor(async () => {
+				await f.advance(1000);
+				return speech().some((m) => m.text === line);
+			});
+		} finally {
+			await f.close();
+		}
+	},
+	30_000,
+);
 
 test("the structured decision records a goal through memory once and checks its quote and fields", async () => {
 	let attempts = 0;

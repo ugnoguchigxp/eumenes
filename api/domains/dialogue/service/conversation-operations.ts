@@ -26,6 +26,10 @@ const note = z.strictObject({
 	...evidence,
 	noteId: noteInput.shape.id,
 });
+const quietSpeech = z.strictObject({
+	choice: z.enum(["quiet_speech"]),
+	...evidence,
+});
 const question = z.strictObject({
 	choice: z.enum(["clarify_operation"]),
 	...evidence,
@@ -35,6 +39,7 @@ const decision = z.discriminatedUnion("choice", [
 	recordGoal,
 	registerGoal,
 	note,
+	quietSpeech,
 	question,
 ]);
 
@@ -57,6 +62,7 @@ export function operationChoices(
 		);
 	}
 	if (choices.length) choices.push(question);
+	if (available?.quietSpeech) choices.push(quietSpeech);
 	return choices.map((choice) =>
 		contextRefs.length
 			? choice.extend({
@@ -95,6 +101,8 @@ function selectedOperation(
 			return available.notes.some(({ id }) => id === decided.noteId)
 				? { action: decided.choice, id: decided.noteId }
 				: undefined;
+		case "quiet_speech":
+			return available.quietSpeech ? { action: decided.choice } : undefined;
 		case "clarify_operation":
 			return { question: decided.say };
 	}
