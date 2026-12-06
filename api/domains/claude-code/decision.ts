@@ -4,7 +4,10 @@ import {
 	agentSystemMessage,
 	type InferencePort,
 } from "../inference";
-import { isStandardExecutionSource } from "../tool-runtime";
+import {
+	isGoalExecutionSource,
+	isStandardExecutionSource,
+} from "../tool-runtime";
 import { decisionSchema, type Decision, type Work } from "./contracts";
 import type { Database } from "bun:sqlite";
 
@@ -42,6 +45,10 @@ const worksRules = [
 	"Include its exact registry version, package-relative browser JavaScript entry and TypeScript declaration, intended usage, and evidenceRef.",
 	"Ask Claude Code to report candidates without installing them.",
 ].join("\n");
+const goalWorkRules = [
+	"workAuthorization is the host's approval to start or resume this registered goal's current task within the stated scope and existing workspace rules.",
+	"Proceed within that scope. If pendingQuestion asks only whether to start or resume the approved work, use reply. Use ask_user for an unresolved choice or an additional permission that requires the user.",
+].join("\n");
 
 export function capture(
 	db: Database,
@@ -73,21 +80,31 @@ export async function decide(
 	signal: AbortSignal,
 ) {
 	if (!inference.executeControl) throw new Error("claude_decision_unavailable");
+	// The decision job validates the saved goal attempt and its current permit before passing us the work.
+	const workAuthorization = isGoalExecutionSource(work.source)
+		? {
+				status: "approved",
+				scope: work.mode === "analysis" ? "read-only" : "requested-work",
+			}
+		: undefined;
+	const decisionRules =
+		work.decisionMode === "progress"
+			? rules +
+				"\nA Claude Code execution is active. Return wait with a brief, evidence-based progress summary."
+			: work.decisionMode === "question"
+				? questionRules
+				: work.image
+					? rules +
+						"\nThe host has verified the one selected image and will supply its read-only file to Claude Code on invoke. Invoke with the user's observation request. Use the actual Read result to report the answer; report failure if reading fails."
+					: work.works
+						? rules + "\n" + worksRules
+						: rules;
 	const control = agentControl({
 		profile: work.profile,
 		skills: work.skills,
-		rules:
-			work.decisionMode === "progress"
-				? rules +
-					"\nA Claude Code execution is active. Return wait with a brief, evidence-based progress summary."
-				: work.decisionMode === "question"
-					? questionRules
-					: work.image
-						? rules +
-							"\nThe host has verified the one selected image and will supply its read-only file to Claude Code on invoke. Invoke with the user's observation request. Use the actual Read result to report the answer; report failure if reading fails."
-						: work.works
-							? rules + "\n" + worksRules
-							: rules,
+		rules: workAuthorization
+			? decisionRules + "\n" + goalWorkRules
+			: decisionRules,
 		tools: [],
 		outputSchema: schema,
 	});
@@ -112,6 +129,7 @@ export async function decide(
 		}));
 	const data = {
 		request: work.request,
+		...(workAuthorization && { workAuthorization }),
 		amendments: work.amendments,
 		answers: work.answers,
 		memo: work.memo,

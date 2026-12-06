@@ -31,3 +31,9 @@ export const claudeCodeRequest = z.strictObject({
 			"current（既定）は実行中のセッションへ続けて依頼する。new は利用者が別のセッションを明示した場合だけ。",
 		),
 });
+
+/** The current handoff takes its task label from the prompt at the terminal adapter. */
+export const claudeCodeHandoff = claudeCodeRequest.pick({
+	prompt: true,
+	session: true,
+});

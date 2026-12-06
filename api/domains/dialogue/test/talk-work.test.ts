@@ -523,6 +523,7 @@ test("a previously shown list is usable without prior dispatch, but its correcte
 	expect(toolResults(h.state.calls.at(-1)!)).toContainEqual({
 		delegated: false,
 		code: "unknown_toolchain",
+		next: "find_toolchain",
 	});
 	expect(h.state.calls.at(-2)!.messages.at(-1)!.content).toContain(INSTANT.id);
 	unavailable.length = 0;
@@ -566,6 +567,7 @@ test("one persistent search per conversation: a new list replaces all old candid
 	expect(toolResults(h.state.calls.at(-1)!)).toContainEqual({
 		delegated: false,
 		code: "unknown_toolchain",
+		next: "find_toolchain",
 	});
 	await h.dialogue.clearRecent("main");
 	h.state.steps.push(find("ほかの担当を探す"), {

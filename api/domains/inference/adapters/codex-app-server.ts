@@ -19,14 +19,7 @@ import { imageDataUrl } from "../../../infrastructure/chat-image-parts";
 const INTERRUPT_MS = 2000;
 const log = getLogger("inference");
 
-/** One conversation turn over `codex app-server` (stdio JSON-RPC), which streams
- * agent message deltas that `codex exec --json` only reports when complete. */
-export type CodexTurn = {
-	attemptId?: string;
-	connectionId?: string;
-	requestId?: string;
-	model: string;
-	instructions: string;
+type CodexInput = {
 	/** Hashes of the messages past the instructions, in order. */
 	messages: readonly string[];
 	/** The text and images that send the messages from `from` on (0: all of them, in the full format). */
@@ -37,8 +30,20 @@ export type CodexTurn = {
 	onSend?: (
 		mode: "new" | "append" | "reset",
 		from: number,
-		input: ReturnType<CodexTurn["input"]>,
+		input: ReturnType<CodexInput["input"]>,
 	) => void;
+};
+
+/** One conversation turn over `codex app-server` (stdio JSON-RPC), which streams
+ * agent message deltas that `codex exec --json` only reports when complete. */
+export type CodexTurn = CodexInput & {
+	attemptId?: string;
+	connectionId?: string;
+	requestId?: string;
+	model: string;
+	instructions: string;
+	/** On a full send, the host may rebuild the input for the selected thread. */
+	prepareInput?: (threadId: string) => Promise<CodexInput | undefined>;
 	outputSchema?: unknown;
 	nativeWebSearch?: true;
 	/** Absent: the model's own default. */
@@ -110,10 +115,14 @@ export async function runCodexTurn(
 		...(turn.connectionId ? { connectionId: turn.connectionId } : {}),
 	};
 	let input: ReturnType<CodexTurn["input"]>;
+	let outgoing: CodexInput = turn;
 	try {
 		// A call cancelled while its thread was being prepared starts no turn.
 		turn.signal.throwIfAborted();
-		input = turn.input(lease.sendFrom);
+		if (lease.sendFrom === 0 && turn.prepareInput)
+			outgoing = (await turn.prepareInput(threadId)) ?? turn;
+		turn.signal.throwIfAborted();
+		input = outgoing.input(lease.sendFrom);
 	} catch (error) {
 		lease.untouched();
 		throw error;
@@ -243,7 +252,8 @@ export async function runCodexTurn(
 				...params,
 			});
 		lease.channel.beginTurn(Buffer.byteLength(JSON.stringify(params)));
-		if (!turn.signal.aborted) turn.onSend?.(lease.mode, lease.sendFrom, input);
+		if (!turn.signal.aborted)
+			outgoing.onSend?.(lease.mode, lease.sendFrom, input);
 		const startResponse = rpc.request("turn/start", params, (result) => {
 			turnId = (result as { turn?: { id?: string } })?.turn?.id;
 			if (turnId) lease.turnStarted(turnId);
@@ -263,7 +273,7 @@ export async function runCodexTurn(
 			() => Promise.race([done.promise, aborted.promise]),
 			fields,
 		);
-		lease.done(totals, turn.completedReply?.(result.text));
+		lease.done(totals, turn.completedReply?.(result.text), outgoing.messages);
 		return result;
 	} catch (error) {
 		if (turn.signal.aborted && (await interrupt())) lease.interrupted();

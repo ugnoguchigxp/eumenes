@@ -338,6 +338,14 @@ function checkBindingBase(c: Check, b: BindingV1, path: string) {
 
 function checkCommandBinding(c: Check, b: CommandBinding, path: string) {
 	const { host, issue } = c;
+	if (
+		b.directRequest &&
+		(b.tools.length !== 1 ||
+			!b.tools[0]?.conversationRequestField ||
+			b.questions?.length ||
+			b.agent)
+	)
+		issue("invalid_format", `${path}/directRequest`);
 	if (!host.projections.has(b.resultProjectionRef))
 		issue(
 			"unregistered_projection",

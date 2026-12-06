@@ -66,6 +66,10 @@ const voices = {
 	model: "tts-1",
 	voices: [{ id: "v1", display_name: "V1", styles: [], capabilities: {} }],
 };
+const confirmSettings: Settings = {
+	...settings,
+	agency: { ...settings.agency, goalWorkMode: "confirm" },
+};
 contracts("settings client", [
 	{
 		name: "larmVoices",
@@ -80,6 +84,10 @@ contracts("settings client", [
 		method: "GET",
 		path: "/api/settings",
 		response: settings,
+		result: {
+			...settings,
+			agency: { ...settings.agency, goalWorkMode: "automatic" },
+		},
 	},
 	{
 		name: "applySettings",
@@ -87,13 +95,18 @@ contracts("settings client", [
 			c.applySettings({
 				requestId: uuid,
 				expectedRevision: 1,
-				settings,
+				settings: confirmSettings,
 				keys: [],
 			}),
 		method: "POST",
 		path: "/api/settings/apply",
-		body: { requestId: uuid, expectedRevision: 1, settings, keys: [] },
-		response: { ...settings, revision: 2 },
+		body: {
+			requestId: uuid,
+			expectedRevision: 1,
+			settings: confirmSettings,
+			keys: [],
+		},
+		response: { ...confirmSettings, revision: 2 },
 	},
 	{
 		name: "settingsDiagnostics",

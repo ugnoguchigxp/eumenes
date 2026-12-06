@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { SHOW_NOTE } from "eumenes-agency/agenda";
 import { systemContext } from "../../infrastructure/system-context";
 import { waitFor } from "../../infrastructure/wait-for";
 import { agendaFixture } from "./always-on.fixture";
@@ -11,7 +10,7 @@ test.each([
 	"link failed",
 	"cancelled",
 ] as const)(
-	"an empty voice reply after show_note follows the document's result (%s)",
+	"an empty voice reply after note(show) follows the document's result (%s)",
 	async (documentState) => {
 		let planned = false;
 		let noteId: string;
@@ -47,11 +46,12 @@ test.each([
 			dialogue: {
 				voiceText: "うん、表示して。",
 				firstRound(tools, _question, messages) {
-					if (!tools.some(({ function: tool }) => tool.name === SHOW_NOTE))
-						return;
+					if (!tools.some(({ function: tool }) => tool.name === "note")) return;
 					if (messages.at(-1)?.role === "tool")
 						throw new Error("cloud_agent_empty_output");
-					return { calls: [{ name: SHOW_NOTE, args: { id: noteId } }] };
+					return {
+						calls: [{ name: "note", args: { id: noteId, action: "show" } }],
+					};
 				},
 			},
 		});

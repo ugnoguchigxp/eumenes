@@ -10,7 +10,9 @@ import type { ConversationService } from "../../domains/conversation";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { cycleOf } from "./goal-deliberation";
 import type { GoalWorkPort, GoalWorkView } from "./goal-assignments";
+import type { ConfirmGoalWork } from "./goal-permission";
 import { goalAccess } from "./goal-progress-context";
+import { isWorkQuestion, workDeclined } from "./goal-work-confirmation";
 
 const PROGRESS_CHARACTERS = 120;
 
@@ -27,6 +29,7 @@ export function createGoalWork(ports: {
 	enabled?(db: Database): boolean;
 	/** The goal operations of a conversation (`update_goal`'s). */
 	reply(conversationId: string): GoalReplyWorkPort;
+	confirm?: ConfirmGoalWork;
 	now?: () => number;
 }): GoalWorkPort & { recover(): Promise<void> } {
 	const now = ports.now ?? Date.now;
@@ -56,7 +59,7 @@ export function createGoalWork(ports: {
 				: row.phase === "verifying"
 					? "検査で確かめている"
 					: row.phase === "waiting"
-						? `待っている（${row.state.watch?.condition ?? row.state.problem ?? "見直しの時刻"}）`
+						? `待っている（${row.state.problem === workDeclined ? "着手を見送った" : (row.state.watch?.condition ?? row.state.problem ?? "見直しの時刻")}）`
 						: row.phase === "needs_user"
 							? "回答を待っている"
 							: "次の手を考えている";
@@ -115,7 +118,13 @@ export function createGoalWork(ports: {
 	function questionOf(db: Database, row: GoalProgress) {
 		if (quietUntil(db, row) > now()) return null;
 		const question = row.state.questions.find((item) => askable(db, row, item));
-		return question ? { ref: question.ref, prompt: question.question } : null;
+		return question
+			? {
+					ref: question.ref,
+					prompt: question.question,
+					...(isWorkQuestion(question) && { confirmation: true as const }),
+				}
+			: null;
 	}
 
 	function viewsInTransaction(db: Database): GoalWorkView[] {
@@ -213,6 +222,25 @@ export function createGoalWork(ports: {
 				priority: null,
 				quote: user.text.trim().slice(0, 500) || "（回答）",
 			};
+			if (action === "approve" || action === "decline") {
+				if (!view.question?.confirmation || !ports.confirm)
+					throw new Error("goal_question_not_current");
+				if (!text?.trim() || !user.text.includes(text.trim()))
+					throw new Error("user_request_not_found");
+				await ports.confirm(
+					conversationId,
+					{
+						...target,
+						questionRef: view.question.ref,
+						decision: action,
+					},
+					user,
+					signal,
+				);
+				return action === "approve"
+					? "approved: 登録目標の着手を承認した"
+					: "declined: 登録目標の着手を見送った";
+			}
 			const goal = ports.reply(conversationId);
 			if (action === "answer") {
 				if (!view.question) throw new Error("goal_question_not_current");

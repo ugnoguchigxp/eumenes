@@ -12,6 +12,7 @@
 | `markdown` | 1 | `api/domains/markdown/index.ts` | `web/src/domains/markdown/` | `packages/design-system/src/components/MarkdownWorkspace/` | `queue`、`resources` | `resources` | なし |
 | `collaboration` | 3 | `api/domains/collaboration/index.ts` | `web/src/domains/collaboration/` | なし | `queue` | なし | なし |
 | `usage` | 4 | `api/domains/usage/index.ts` | `web/src/domains/usage/` | `packages/design-system/src/components/UsageDashboard/index.tsx` | なし | なし | なし |
+| `othello` | 0 | `api/domains/othello/index.ts` | `web/src/domains/othello/` | `packages/design-system/src/components/OthelloBoard/index.ts` | なし | なし | なし |
 | `docling` | 1 | `api/domains/docling/index.ts` | `web/src/domains/docling/` | `packages/design-system/src/components/ExternalAppLauncher/index.ts` | `larm` | なし | なし |
 | `google-accounts` | 0 | `api/domains/google-accounts/index.ts` | `web/src/domains/google-accounts/` | `packages/design-system/src/components/GoogleAccounts/index.tsx` | なし | なし | なし |
 | `excalidraw` | 3 | `api/domains/excalidraw/index.ts` | `web/src/domains/excalidraw/` | なし | `capabilities`、`inference`、`larm`、`queue`、`resources`、`tool-runtime` | `resources` | なし |

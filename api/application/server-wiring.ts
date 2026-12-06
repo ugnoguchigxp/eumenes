@@ -8,6 +8,7 @@ import {
 	commandInputMessageIdsInTransaction,
 } from "../domains/dialogue";
 import type { createMemoryService } from "../domains/memory";
+import { TERMINAL_HOST_SOCKET } from "../domains/terminals";
 import { forgetPursuitReports } from "../domains/pursuit";
 import {
 	createLarmCollector,
@@ -316,6 +317,7 @@ export function buildDialogueService(
 		...(deps.toolchains
 			? {
 					toolchains: deps.toolchains,
+					artifactCatalog: deps.toolchain.actionRequests,
 					specialist: createSpecialistPort({
 						routing: deps.toolchains,
 						registry: deps.toolchain.registry,
@@ -513,6 +515,7 @@ export async function buildHostToolchainService(
 		terminalHooks: {
 			baseUrl: `http://${config.host}:${config.port}`,
 			publish: () => changes.publish(),
+			socket: config.env[TERMINAL_HOST_SOCKET],
 		},
 	});
 	return { toolchain, links, webNote };

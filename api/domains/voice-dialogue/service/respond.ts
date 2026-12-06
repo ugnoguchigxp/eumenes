@@ -373,12 +373,13 @@ export function createVoiceResponder({
 			if (final?.status !== "completed")
 				throw new Error(final?.error ?? "dialogue_incomplete");
 			// The generation chose not to speak (ContextWindow section 2): the turn ends quietly, not as a failure.
-			if (!final.answerMessageId) {
+			const screenOnly = dialogue.answerScreenOnly?.(run.id) ?? false;
+			if (screenOnly || !final.answerMessageId) {
 				live.speechController.abort();
 				audio.delete(turn.utteranceId);
 				log.info("voice.synthesis_skipped", {
 					runId: run.id,
-					reason: "no_answer",
+					reason: screenOnly ? "screen_only" : "no_answer",
 				});
 				if (!live.speech)
 					await store.write((db) =>

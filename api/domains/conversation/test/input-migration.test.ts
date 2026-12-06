@@ -202,6 +202,7 @@ test("a fresh database stores and reads the cut's memory digest", async () => {
 			systemDigest: "system",
 			memoryDigest: "digest",
 			due: null,
+			codexThreadId: null,
 			at: "now",
 		});
 	} finally {

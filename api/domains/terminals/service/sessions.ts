@@ -1,22 +1,17 @@
-import { appendBacklog } from "../../../infrastructure/pty";
 import { getLogger } from "../../../infrastructure/logger";
-import type {
-	TerminalSessionView,
-	SessionMode,
-	SessionOwner,
-} from "../contracts";
-import { newHookToken, removeHookSettings, writeHookSettings } from "./hooks";
-import type { Ledger } from "./ledger";
-import { bunSpawnPty } from "../../../infrastructure/pty";
 import { type Listener, outputStream } from "../../../infrastructure/pty";
 import type {
-	Inflight,
-	Pty,
-	Runtime,
-	Session,
-	TerminalSize,
-	TerminalWorkspaceIdentity,
-} from "./types";
+	SessionMode,
+	SessionOwner,
+	TerminalSessionView,
+} from "../contracts";
+import { removeHookSettings } from "./hooks";
+import type { SessionSnapshot } from "./host-protocol";
+import type { Ledger } from "./ledger";
+import { createSessionLaunches, type Launch, snapshot } from "./session-launch";
+import type { Inflight, Pty, Runtime, Session, TerminalSize } from "./types";
+
+export { workspaceIdentity } from "./session-launch";
 
 const log = getLogger("terminals");
 
@@ -27,14 +22,6 @@ const KEPT_EXITED = 8;
 /** Bracketed paste keeps a multi-line request one input instead of a line per Enter. */
 const PASTE_START = "\x1b[200~";
 const PASTE_END = "\x1b[201~";
-
-/** How a run is started: a new conversation or a resumed one, with an optional first request. */
-type Launch = {
-	size: TerminalSize;
-	claude: { resume: boolean; id: string };
-	prompt?: string;
-	inflight?: Inflight;
-};
 
 export function sessionView(s: Session): TerminalSessionView {
 	const live = s.status === "running";
@@ -51,13 +38,6 @@ export function sessionView(s: Session): TerminalSessionView {
 		startedAt: s.startedAt,
 		...(s.endedAt ? { endedAt: s.endedAt } : {}),
 	};
-}
-
-export function workspaceIdentity(
-	session: Session,
-	run = session.run,
-): TerminalWorkspaceIdentity {
-	return { sessionId: session.id, owner: session.owner, cwd: session.cwd, run };
 }
 
 /** A turn the person started (no request of ours) counts as running for this long after its last hook. */
@@ -93,50 +73,57 @@ export function createEntry(init: {
 }): Session {
 	return {
 		id: init.id ?? crypto.randomUUID(),
-		pendingManualInputs: 0,
-		manualInputSeen: false,
 		title: init.title,
+		status: "exited",
+		run: 0,
+		pty: undefined as unknown as Pty,
+		size: { ...DEFAULT_TERMINAL_SIZE },
+		activity: "idle",
 		owner: init.owner,
 		mode: init.mode,
-		cwd: init.cwd,
-		run: 0,
-		lastInputAtMs: 0,
+		claudeSessionId: "",
+		hookSessionId: "",
 		lastHookAtMs: 0,
+		cwd: init.cwd,
+		resumed: false,
+		sessionStarted: false,
+		promptChecked: false,
+		startedAt: "",
+		startedAtMs: 0,
+		lastInputAtMs: 0,
+		lastUsedAtMs: 0,
+		pendingManualInputs: 0,
+		manualInputSeen: false,
+		closing: false,
+		stopping: false,
+		exit: Promise.resolve(),
+		exitDone: () => {},
+		backlog: [],
+		backlogSize: 0,
 		listeners: new Set<Listener>(),
-	} as unknown as Session;
+	};
 }
 
-function openDirect(
+function directEntry(
 	rt: Runtime,
 	request: { title?: string } & TerminalSize,
 	id: string | undefined,
 	ops: {
 		liveCount: () => number;
 		nextTitle: () => string;
-		launch: (session: Session, spec: Launch) => void;
-		prune: () => void;
 	},
 ): Session {
-	if (!rt.command) throw new Error("terminal_unavailable");
+	if (!rt.resolveCommand()) throw new Error("terminal_unavailable");
 	if (ops.liveCount() >= rt.limit) throw new Error("terminal_limit_reached");
-	const session = createEntry({
+	return createEntry({
 		id,
 		title: request.title ?? ops.nextTitle(),
 		owner: "direct",
 		mode: "work",
 		cwd: rt.options.cwd,
 	});
-	ops.launch(session, {
-		size: request,
-		claude: { resume: false, id: crypto.randomUUID() },
-	});
-	ops.prune();
-	log.info("terminals.started", {
-		sessionId: session.id,
-		count: ops.liveCount(),
-	});
-	return session;
 }
+
 /** Terminates a run: SIGTERM, SIGKILL after a while; true when the exit was seen in time. */
 async function terminate(
 	session: Session,
@@ -145,10 +132,17 @@ async function terminate(
 ): Promise<boolean> {
 	session.stopping = true;
 	const pty = session.pty;
-	pty.kill("SIGTERM");
+	async function signal(value: "SIGTERM" | "SIGKILL") {
+		try {
+			await pty.kill(value);
+		} catch {
+			// The host's exit event, including a concurrent exit, is the confirmation.
+		}
+	}
+	void signal("SIGTERM");
 	const kill = setTimeout(() => {
 		if (session.pty === pty && session.status === "running")
-			pty.kill("SIGKILL");
+			void signal("SIGKILL");
 	}, killAfterMs);
 	let give!: ReturnType<typeof setTimeout>;
 	const timeout = new Promise<boolean>((resolve) => {
@@ -176,12 +170,11 @@ export function createSessions(
 	releaseWorkspace: (session: Session) => Promise<void>,
 ) {
 	const { options } = rt;
-	const spawn = options.spawn ?? bunSpawnPty(options.cwd);
-	const backlogBytes = options.backlogBytes ?? 512 * 1024;
 	const submitDelayMs = options.submitDelayMs ?? 150;
-	const trackingMs = options.trackingMs ?? 10_000;
 	const killAfterMs = options.killAfterMs ?? 5_000;
 	const stopConfirmMs = options.stopConfirmMs ?? 10_000;
+	const { launch, launchManaged, attachHosted, track, launching, trackingMs } =
+		createSessionLaunches(rt, trackingLost, onExit);
 	let opened = 0;
 
 	const nextTitle = () => `Claude Code ${++opened}`;
@@ -215,7 +208,7 @@ export function createSessions(
 
 	async function onExit(
 		session: Session,
-		pty: Pty,
+		pty: Session["pty"],
 		settingsPath: string | undefined,
 		code: number | null,
 	) {
@@ -263,131 +256,83 @@ export function createSessions(
 		rt.kick();
 	}
 
-	/** Starts a run in `session` (a new entry or an exited one); throws when it cannot start. */
-	function launch(session: Session, spec: Launch) {
-		if (rt.closing) throw new Error("terminal_unavailable");
-		options.workspace?.assertLaunch(
-			workspaceIdentity(session, session.run + 1),
-		);
-		if (!rt.command) throw new Error("terminal_unavailable");
-		const startedAt = rt.nowIso();
-		const startedAtMs = rt.now();
-		const token = rt.baseUrl ? newHookToken() : undefined;
-		const denyGitWrites =
-			session.owner.startsWith("kanban:") && session.mode === "work";
-		const settingsPath = token
-			? writeHookSettings(rt.baseUrl!, session.id, token, denyGitWrites)
-			: undefined;
-		let pty: Pty;
-		try {
-			removeHookSettings(session.settingsPath);
-			pty = spawn({
-				command: [
-					...rt.command,
-					spec.claude.resume ? "--resume" : "--session-id",
-					spec.claude.id,
-					...(settingsPath ? ["--settings", settingsPath] : []),
-					// A leading space keeps a request that starts with "-" from being read as an option.
-					...(spec.prompt
-						? [spec.prompt.startsWith("-") ? ` ${spec.prompt}` : spec.prompt]
-						: []),
-				],
-				size: { cols: spec.size.cols, rows: spec.size.rows },
-				cwd: session.cwd,
-				onData(bytes) {
-					if (session.pty !== pty) return;
-					const copy = appendBacklog(session, bytes, backlogBytes);
-					for (const listener of session.listeners) listener.data(copy);
-				},
-			});
-		} catch (error) {
-			removeHookSettings(settingsPath);
-			throw error;
-		}
-		// Cleared only once the new run exists, so a failed restart keeps the last output.
-		session.backlog = [];
-		session.backlogSize = 0;
-		session.settingsPath = settingsPath;
-		session.pty = pty;
-		session.hookToken = token;
-		session.size = { cols: spec.size.cols, rows: spec.size.rows };
-		session.status = "running";
-		session.activity = spec.prompt ? "working" : "idle";
-		session.claudeSessionId = spec.claude.id;
-		session.hookSessionId = spec.claude.id;
-		session.resumed = spec.claude.resume;
-		session.sessionStarted = false;
-		session.promptChecked = false;
-		session.closing = false;
-		session.stopping = false;
-		session.inflight = spec.inflight;
-		session.run += 1;
-		session.startedAt = startedAt;
-		session.startedAtMs = startedAtMs;
-		session.lastUsedAtMs = session.startedAtMs;
-		session.lastHookAtMs = session.startedAtMs;
-		delete session.exitCode;
-		delete session.endedAt;
-		session.exit = new Promise<void>((resolve) => {
-			session.exitDone = resolve;
+	function openedDirect(session: Session) {
+		prune();
+		log.info("terminals.started", {
+			sessionId: session.id,
+			count: liveCount(),
 		});
-		clearTimeout(session.trackingTimer);
-		// A run that carries a request must show within a moment that its hooks arrive.
-		if (token && spec.inflight) {
-			const run = session.run;
-			session.trackingTimer = setTimeout(() => {
-				if (session.run === run && isLive(session) && !session.sessionStarted)
-					trackingLost(session);
-			}, trackingMs);
-			session.trackingTimer.unref?.();
-		}
-		rt.sessions.set(session.id, session);
-		void pty.exited
-			.then((code) => onExit(session, pty, settingsPath, code))
-			.catch(() => {
-				// No unhandled rejection; waiting stops (`stop`) must not hang on a failed handler.
-				log.warn("terminals.exit_handler_failed", { sessionId: session.id });
-				session.exitDone();
-			});
-		rt.changed();
+		return session;
 	}
+
+	const directLaunch = (size: TerminalSize): Launch => ({
+		size,
+		claude: { resume: false, id: crypto.randomUUID() },
+	});
+
+	function restartTarget(id: string) {
+		const session = find(id);
+		if (isLive(session)) throw new Error("terminal_running");
+		if (liveCount() >= rt.limit) throw new Error("terminal_limit_reached");
+		if (conversationBusy(all(), session))
+			throw new Error("terminal_conversation_busy");
+		return session;
+	}
+
+	const restartLaunch = (session: Session, size: TerminalSize): Launch =>
+		session.owner.startsWith("kanban:")
+			? { size, claude: { resume: true, id: session.claudeSessionId } }
+			: directLaunch(size);
 
 	return {
 		find,
 		all,
 		isLive,
 		liveCount,
-		launch,
+		launch: launchManaged,
+		launching,
 		nextTitle,
 		terminate: (session: Session) =>
 			terminate(session, killAfterMs, stopConfirmMs),
 		trackingMs,
 
 		/** Opens a session for the screen (no request): a fresh conversation, nothing sent. */
-		open: (request: { title?: string } & TerminalSize, id?: string) =>
-			openDirect(rt, request, id, { liveCount, nextTitle, launch, prune }),
+		open(request: { title?: string } & TerminalSize, id?: string) {
+			const entry = directEntry(rt, request, id, { liveCount, nextTitle });
+			launch(entry, directLaunch(request));
+			return openedDirect(entry);
+		},
+		async openManaged(request: { title?: string } & TerminalSize, id: string) {
+			const entry = directEntry(rt, request, id, { liveCount, nextTitle });
+			await launchManaged(entry, directLaunch(request));
+			return openedDirect(entry);
+		},
 
 		/** Restarts an exited session; a Kanban card's conversation is resumed, not replaced. */
 		restart(id: string, size: TerminalSize): Session {
-			const session = find(id);
-			if (isLive(session)) throw new Error("terminal_running");
-			if (liveCount() >= rt.limit) throw new Error("terminal_limit_reached");
-			if (conversationBusy(all(), session))
-				throw new Error("terminal_conversation_busy");
-			launch(session, {
-				size,
-				claude: session.owner.startsWith("kanban:")
-					? { resume: true, id: session.claudeSessionId }
-					: { resume: false, id: crypto.randomUUID() },
-			});
+			const session = restartTarget(id);
+			launch(session, restartLaunch(session, size));
+			return session;
+		},
+		async restartManaged(id: string, size: TerminalSize) {
+			const session = restartTarget(id);
+			await launchManaged(session, restartLaunch(session, size));
 			return session;
 		},
 
 		/** Types a request into a running session and presses Enter once the paste landed. */
-		paste(session: Session, prompt: string) {
+		async paste(session: Session, attempt: Inflight) {
 			const pty = session.pty;
 			// A raw ESC could end the bracketed paste early; requests are refused at enqueue, this is the last guard.
-			pty.write(`${PASTE_START}${prompt.replaceAll("\x1b", "")}${PASTE_END}`);
+			const data = `${PASTE_START}${attempt.prompt.replaceAll("\x1b", "")}${PASTE_END}`;
+			if (options.host)
+				return options.host.input(session.id, session.run, {
+					kind: "paste",
+					data,
+					attempt,
+					delayMs: submitDelayMs,
+				});
+			await pty.write(data);
 			const enter = setTimeout(() => {
 				if (session.pty === pty && isLive(session)) pty.write("\r");
 			}, submitDelayMs);
@@ -401,7 +346,7 @@ export function createSessions(
 			session.manualInputSeen = true;
 			session.lastInputAtMs = rt.now();
 			session.lastUsedAtMs = session.lastInputAtMs;
-			session.pty.write(data);
+			const written = session.pty.write(data);
 			// A request waiting for the quiet time after typing is looked at again then.
 			// One pending wake-up per PTY, however many keystrokes arrive.
 			clearTimeout(session.wakeTimer);
@@ -410,13 +355,18 @@ export function createSessions(
 				(options.manualInputWaitMs ?? 3000) + 20,
 			);
 			session.wakeTimer.unref?.();
+			return written;
 		},
 
 		resize(id: string, size: TerminalSize) {
 			const session = find(id);
 			if (!isLive(session)) return;
 			session.size = { cols: size.cols, rows: size.rows };
-			session.pty.resize(size);
+			try {
+				void Promise.resolve(session.pty.resize(size)).catch(() => {});
+			} catch {
+				// PTY may have closed between status check and resize.
+			}
 		},
 
 		stream(id: string, signal: AbortSignal): Response {
@@ -425,11 +375,35 @@ export function createSessions(
 				throw new Error("terminal_stream_capacity");
 			return outputStream(session, signal, options.heartbeatMs ?? 15_000);
 		},
+		output(id: string, signal: AbortSignal) {
+			return options.host?.output(id, find(id).run, signal);
+		},
+		restore(states: SessionSnapshot[]) {
+			for (const state of states) {
+				attachHosted(createEntry(state), state);
+				const numbered = /^Claude Code (\d+)$/.exec(state.title)?.[1];
+				if (numbered) opened = Math.max(opened, Number(numbered));
+			}
+		},
+		trackRestored() {
+			for (const session of all()) track(session);
+		},
+		hostExit(session: Session, code: number | null) {
+			if (isLive(session)) return onExit(session, session.pty, undefined, code);
+		},
+		snapshot,
+		disconnect() {
+			for (const session of all()) {
+				clearTimeout(session.trackingTimer);
+				clearTimeout(session.wakeTimer);
+				endListeners(session);
+			}
+		},
 
 		/** Ends a run on the host's own initiative (evicted, replaced by another mode). */
 		close(session: Session) {
 			session.closing = true;
-			session.pty.kill();
+			void Promise.resolve(session.pty.kill()).catch(() => {});
 		},
 
 		/**
@@ -455,7 +429,8 @@ export function createSessions(
 			for (const session of rt.sessions.values()) {
 				clearTimeout(session.trackingTimer);
 				clearTimeout(session.wakeTimer);
-				if (isLive(session)) session.pty.kill();
+				if (isLive(session))
+					void Promise.resolve(session.pty.kill()).catch(() => {});
 				else session.pty.close();
 				removeHookSettings(session.settingsPath);
 				endListeners(session);

@@ -20,7 +20,7 @@ import {
 	uiWorkSave,
 	uiWorkStep,
 } from "./ui-compositions";
-import { claudeCodeRequest } from "./claude-code";
+import { claudeCodeHandoff, claudeCodeRequest } from "./claude-code";
 import {
 	kanbanSharedAdd,
 	kanbanExecutorRef,
@@ -43,7 +43,7 @@ export {
 	codexTaskFollowup,
 };
 import { worldDocuments, worldFind, worldQuery } from "./world-query";
-export { claudeCodeRequest };
+export { claudeCodeHandoff, claudeCodeRequest };
 import {
 	KANBAN_PROMPT_MAX,
 	kanbanAdd,
@@ -296,6 +296,7 @@ export const validators = {
 	codexTaskFollowup,
 	codexTaskConfigure,
 	cliRun,
+	claudeCodeHandoff,
 	claudeCodeRequest,
 	kanbanAdd,
 	kanbanEdit,
@@ -434,8 +435,8 @@ export type Definition = {
 	resourceKindData?: ResourceDefinitionData;
 	id: string;
 	revision: number;
-	/** Register this revision while advancing only the specified published predecessor. */
-	publishFromRevision?: number;
+	/** Register this revision while advancing only the specified published predecessors. */
+	publishFromRevision?: number | number[];
 	title: string;
 	summary: string;
 	aliases: string[];

@@ -41,6 +41,8 @@ export type ConversationCut = {
 	memoryDigest: string;
 	/** Why the next input must cut (a forget inside the recent conversation); null when none. */
 	due: string | null;
+	/** The Codex thread whose reply input established the current session boundary. */
+	codexThreadId: string | null;
 	at: string;
 };
 

@@ -100,6 +100,8 @@ export const commandBindingV1 = z.strictObject({
 	outputSchemaRef: schemaRef,
 	resultProjectionRef: hostRef("projection"),
 	artifactRevisionId: z.string().regex(artifactRevisionIdPattern),
+	/** Invoke the single tool with the conversation's request and arguments, without command inference. */
+	directRequest: z.literal(true).optional(),
 	/**
 	 * The question schemas the command sub-agent may ask with, besides the generic free-text
 	 * `builtin:answerText`. `choiceField` names the schema field the host fills from its own

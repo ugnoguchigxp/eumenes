@@ -1,12 +1,12 @@
 import type { ReplyMessage } from "eumenes-agency";
 import { withGoalReplyTools } from "eumenes-agency/agenda/runtime";
-import { z } from "zod";
 import {
 	MEMORY_REQUEST_TOOL,
-	goalOperation,
+	parseRegisteredMemoryInput,
 	type GoalOperation,
 } from "../../domains/dialogue";
 import { systemContext } from "../../infrastructure/system-context";
+import { repairIssues } from "../../infrastructure/validation-log";
 
 /**
  * Compact goal rules appended statically to the system prompt so the KV cache stays stable across goal registration.
@@ -28,16 +28,6 @@ export function goalReplyInstructions(
 /** The `memory` tool's name (the conversation's own tool: the goal operations come through it). */
 const MEMORY = MEMORY_REQUEST_TOOL.name;
 
-/** The `memory` request that carries a goal operation: the tool's own fields, and nothing it does not have. */
-const goalRequest = z.strictObject({
-	operation: z.literal("request"),
-	kind: z.literal("goal"),
-	what: z.string().optional(),
-	detail: z.string().optional(),
-	quote: z.string().trim().min(1).max(500).optional(),
-	goal: goalOperation,
-});
-
 type Listed = {
 	slots?: Array<{
 		slot: number;
@@ -52,8 +42,7 @@ const refused = (reason: string, more: Record<string, unknown> = {}) => ({
 });
 
 /**
- * The registered goals are operated through the conversation's `memory` tool (`kind: goal` with a `goal` operation;
- * spec/.archived/goal-memory-tool-integration-design-2026-11-29.md): no goal tool of its own is offered. The goal host's
+ * The conversation's `memory` tool carries registered goal operations. The goal host's
  * contract (the package's `withGoalReplyTools`: the quote stands in the user's words of this reply, the work
  * permission, the goal's current revision) applies each operation as before; this names the goal's id, its revision
  * and the design's digest from the slot, so the model copies none of them. A permission for a design that is no
@@ -81,8 +70,14 @@ export function goalMemoryTools(
 				return call.name === MEMORY && !offered
 					? refused("memory_unavailable")
 					: base.call(call, signal);
-			if (!asked.success) return refused("invalid_goal_input");
-			const { goal, quote } = asked.data;
+			if (!asked.parsed.success)
+				return refused(
+					"invalid_goal_input",
+					asked.flat
+						? { fields: repairIssues(asked.parsed.error, asked.input) }
+						: {},
+				);
+			const { goal, quote } = asked.parsed.data;
 			if (goal.action === "list")
 				return briefList(await ask(call, "list_goals", {}, signal));
 			if (!quote) return refused("user_request_not_found");
@@ -208,20 +203,14 @@ function briefSlot(row: Json) {
 /** A `memory` call that operates the registered goals (parsed), or null for any other call. */
 function goalCall(call: { name: string; arguments: string }) {
 	if (call.name !== MEMORY) return null;
-	let raw: unknown;
+	let input: unknown;
 	try {
-		raw = JSON.parse(call.arguments);
+		input = JSON.parse(call.arguments);
 	} catch {
 		return null;
 	}
-	if (
-		!raw ||
-		typeof raw !== "object" ||
-		(raw as { kind?: unknown }).kind !== "goal" ||
-		(raw as { goal?: unknown }).goal === undefined
-	)
-		return null;
-	return goalRequest.safeParse(raw);
+	const goal = parseRegisteredMemoryInput(input);
+	return goal && { ...goal, input };
 }
 
 /**

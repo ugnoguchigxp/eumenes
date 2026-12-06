@@ -15,7 +15,7 @@ export const weatherPlace = z
 			.min(1)
 			.max(30)
 			.describe(
-				"天気を知りたい場所。依頼の地名をそのまま書く（例: 鎌倉、横浜、湘南、北海道）。市区町村・地域・都道府県のどれでもよい。",
+				"天気を知りたい市区町村・地域・都道府県の名前を一つ書く。「神奈川県の鎌倉市」ならplaceは鎌倉市、prefectureは神奈川県。都道府県全体の予報ならplaceにその名前を書く。",
 			),
 		prefecture: z
 			.string()

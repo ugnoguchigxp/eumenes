@@ -5,6 +5,10 @@ import { PROCESS_SHUTDOWN_DEADLINE_MS } from "../api/infrastructure/shutdown";
 import { waitForShared } from "../api/infrastructure/wait-for-shared";
 import { openDevControl } from "./dev-control";
 import { createWebApply } from "./dev-web-apply";
+import {
+	createTerminalHost,
+	TERMINAL_HOST_SOCKET,
+} from "../api/domains/terminals";
 
 const root = resolve(import.meta.dir, "..");
 // Vite needs no provider credentials (LARM token etc.); pass only this allowlist.
@@ -178,6 +182,7 @@ async function main() {
 	const lifetime = new AbortController();
 	const { signal } = lifetime;
 	const webApply = createWebApply();
+	const terminalHost = createTerminalHost({ cwd: root });
 	const unexpectedExit = Promise.withResolvers<{
 		name: string;
 		code: number;
@@ -197,7 +202,7 @@ async function main() {
 		const webArgs = process.argv.slice(2).filter((arg) => arg !== "--");
 		const { host, port, webUrl, origin } = devAddresses(webArgs, process.env);
 		const token = resolveApiToken(process.env);
-		const env = {
+		const env: Record<string, string | undefined> = {
 			...process.env,
 			EUMENES_API_TOKEN: token,
 			EUMENES_ORIGIN: origin,
@@ -207,6 +212,7 @@ async function main() {
 		async function apply(web: Managed) {
 			console.log("[dev] Applying API and Web changes.");
 			let stage = "stopping API";
+			terminalHost.preserve(true);
 			try {
 				await stop(api);
 				signal.throwIfAborted();
@@ -245,25 +251,35 @@ async function main() {
 				const failure = `Apply failed while ${stage}. ${reason}`;
 				console.error(`[dev] ${failure}`);
 				return new Response(`${failure}\n`, { status: 500 });
+			} finally {
+				terminalHost.preserve(false);
 			}
 		}
 
-		closeControl = await openDevControl(root, () => {
-			if (signal.aborted)
-				return new Response("The development launcher is stopping.\n", {
-					status: 503,
+		const control = await openDevControl(
+			root,
+			() => {
+				if (signal.aborted)
+					return new Response("The development launcher is stopping.\n", {
+						status: 503,
+					});
+				if (!started || !web || !running(web.child))
+					return new Response("The development environment is starting.\n", {
+						status: 503,
+					});
+				if (applying)
+					return new Response("Another apply is in progress.\n", {
+						status: 409,
+					});
+				applying = apply(web).finally(() => {
+					applying = undefined;
 				});
-			if (!started || !web || !running(web.child))
-				return new Response("The development environment is starting.\n", {
-					status: 503,
-				});
-			if (applying)
-				return new Response("Another apply is in progress.\n", { status: 409 });
-			applying = apply(web).finally(() => {
-				applying = undefined;
-			});
-			return applying;
-		});
+				return applying;
+			},
+			terminalHost.fetch,
+		);
+		closeControl = control.close;
+		env[TERMINAL_HOST_SOCKET] = control.socket;
 		signal.throwIfAborted();
 		try {
 			await available(host, port);
@@ -329,7 +345,11 @@ async function main() {
 					"[dev] Could not confirm that all development children stopped.",
 				);
 		} finally {
-			await closeControl?.();
+			try {
+				await terminalHost.close();
+			} finally {
+				await closeControl?.();
+			}
 			process.off("SIGINT", cancel);
 			process.off("SIGTERM", cancel);
 		}

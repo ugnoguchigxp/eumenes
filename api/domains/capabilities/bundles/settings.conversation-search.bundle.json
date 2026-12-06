@@ -8,7 +8,7 @@
 		{
 			"kind": "artifact",
 			"id": "settings.conversation",
-			"revision": 15,
+			"revision": 16,
 			"title": "会話の設定",
 			"variants": [
 				{
@@ -166,6 +166,18 @@
 						}
 					],
 					"help": "担当を名指ししない開発の依頼（コードの実装・修正）を任せる先です。会話の担当探しの候補に必ず入ります。次の返答から反映されます。"
+				},
+				{
+					"fieldId": "agency.goal-work-mode",
+					"document": "document:settings@1",
+					"path": "$.agency.goalWorkMode",
+					"label": "登録目標の着手",
+					"control": "select",
+					"options": [
+						{ "value": "automatic", "label": "許可の範囲で自動着手" },
+						{ "value": "confirm", "label": "着手前に一度確認" }
+					],
+					"help": "確認モードでも、承認済みの作業範囲ではそのまま続けます。"
 				},
 				{
 					"fieldId": "agency.think-resource",

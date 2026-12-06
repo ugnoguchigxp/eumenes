@@ -15,7 +15,7 @@
 
 - steward は memory、continuity、conversation を使う。dialogue は memory だけを見る。複数 domain への保存は、step の settle が1つの transaction の中で各 domain の公開操作を呼んで行う。
 - 通常の記憶の変更は会話で伝える（依頼キュー）。設定画面は閲覧と「メモリーの接続」の入り切りに限る。導入時の例外として、本人の許可を得た未確認Seed候補を追加する管理API・CLIがある（下記）。
-- 会話にも既存の `memory(operation=request)` を渡し、保存・訂正・忘却・目標の依頼を受け付ける。Memoryが有効で整合しstewardがある場合だけ公開し、読む道具と同じ会話loopから共通executor・依頼キューへ渡す。受付と反映完了を区別し、完了はstewardの結果とStateで確認する。
+- 会話の `memory` は `action` と必要な引数を同じ階層で受け取る。保存は `remember`、訂正は `correct`、忘却は `forget`。本人が語った目標の記録は `record_goal`、明示的な登録は `goal_register` を使う。ホストは引数を既存の実行形式に変換し、発言の引用や参照の有効性を検証する。受付と反映完了を区別し、完了は記憶担当の結果と State で確認する。
 - profile 名・モデル名はコードに固定しない。steward の推論は会話と同じ route、同じ接続先で行われる。例外は World の記録（curate-world）で、設定 `world.curationResourceId` に登録済みのクラウドの会話モデルを選ぶと、その resource だけで推論する（未設定・resource がない・接続が無効・会話の route がクラウドを許可しないときは会話と同じ route）。
 
 ## パッケージの利用とSeedの導入

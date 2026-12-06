@@ -15,6 +15,7 @@ import { createDispatcher } from "./dispatcher";
 import { createHookEvents } from "./hook-events";
 import { type HookPayload, hookBaseUrl, sameToken } from "./hooks";
 import { createLedger } from "./ledger";
+import { createTerminalLifecycle } from "./lifecycle";
 import * as repository from "../repository";
 import { toView } from "./requests";
 import {
@@ -37,27 +38,29 @@ function defaultCommand(): readonly string[] | null {
 }
 
 /**
- * Claude Code sessions (PTYs) of this process and the queue of requests for them. Sessions end
- * with the server; requests are saved in SQLite and sent by the dispatcher only after they
- * committed. Terminal input and output never reach the log.
+ * Claude Code sessions (PTYs) and the queue of requests for them. Requests are saved in
+ * SQLite and sent by the dispatcher after commit. Terminal input and output stay out of the log.
  */
 export function createTerminals(options: TerminalsOptions = {}) {
-	const command =
+	let detectedCommand: readonly string[] | null =
 		options.command === undefined ? defaultCommand() : options.command;
+	const resolveCommand = (): readonly string[] | null => {
+		if (options.command !== undefined) return options.command;
+		if (detectedCommand === null) detectedCommand = defaultCommand();
+		return detectedCommand;
+	};
 	const clock = options.now ?? (() => new Date());
 	const baseUrl = hookBaseUrl(options.hookBaseUrl);
 	if (options.hookBaseUrl && !baseUrl)
 		log.warn("terminals.hooks_disabled", { reason: "hook_url_invalid" });
 	const curl = options.curl === undefined ? Bun.which("curl") : options.curl;
 	let revision = 0;
-	let shutdown: Promise<void> | undefined;
-	/** Set once startup recovery completed: nothing is sent before (a leftover request is stale). */
-	let recovered = false;
 	const rt: Runtime = {
 		options,
 		sessions: new Map<string, Session>(),
 		closing: false,
-		command,
+		recovered: false,
+		resolveCommand,
 		baseUrl,
 		projects:
 			options.projects ??
@@ -72,12 +75,12 @@ export function createTerminals(options: TerminalsOptions = {}) {
 			options.onChange?.();
 		},
 		kick: () => {
-			if (recovered && !rt.closing) dispatcher.kick();
+			if (rt.recovered && !rt.closing) dispatcher.kick();
 		},
 		/** Requests can be tracked: hooks reach this server, `curl` exists, and they are saved. */
 		trackable: () =>
-			command !== null &&
-			baseUrl !== undefined &&
+			resolveCommand() !== null &&
+			(baseUrl !== undefined || options.host !== undefined) &&
 			curl !== null &&
 			options.store !== undefined,
 	};
@@ -114,18 +117,13 @@ export function createTerminals(options: TerminalsOptions = {}) {
 	);
 	const dispatcher = createDispatcher(rt, ledger, sessions);
 	const applyHook = createHookEvents(rt, ledger, trackingLost);
-
-	const unsubscribe = options.store?.onCommit(() => {
-		ledger.flushCommitted();
-		rt.kick();
-	});
-	const sweep = options.store
-		? setInterval(() => {
-				void ledger.retryUnsaved();
-				rt.kick();
-			}, options.sweepMs ?? 5000)
-		: undefined;
-	sweep?.unref?.();
+	const lifecycle = createTerminalLifecycle(
+		rt,
+		ledger,
+		sessions,
+		dispatcher,
+		applyHook,
+	);
 
 	function verifyHook(id: string, token: string) {
 		const session = sessions.find(id);
@@ -146,7 +144,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
 
 	function list(): TerminalSessionsView {
 		return {
-			available: command !== null,
+			available: resolveCommand() !== null,
 			revision,
 			limit: rt.limit,
 			requests: rt.sent,
@@ -160,7 +158,9 @@ export function createTerminals(options: TerminalsOptions = {}) {
 
 	return {
 		...createWorkspaceSessions(rt, sessions),
-		available: () => command !== null,
+		...lifecycle,
+		hosted: !!options.host,
+		available: () => resolveCommand() !== null,
 		/** Requests can be tracked and saved on this host. */
 		trackable: rt.trackable,
 		list,
@@ -176,6 +176,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		 * `streamsPerSession` watchers at once.
 		 */
 		stream: sessions.stream,
+		output: sessions.output,
 		watchStream: panes.watchStream,
 		/** Checks a hook's token for the session's current run before its body is read. */
 		verifyHook: (id: string, token: string) => void verifyHook(id, token),
@@ -273,17 +274,6 @@ export function createTerminals(options: TerminalsOptions = {}) {
 					: {}),
 			}));
 		},
-		/**
-		 * Startup: unsent requests are cancelled and sent ones become unknown (never resent).
-		 * Nothing is dispatched before this has completed.
-		 */
-		async recover() {
-			// Consult the saved PTY observation before ledger recovery updates its timestamp.
-			if (options.workspace) await options.workspace.recoverDirect(options.cwd);
-			await ledger.recover();
-			recovered = true;
-			rt.kick();
-		},
 		/** Retention (call from a maintenance interval inside a writer transaction); returns rows deleted. */
 		pruneInTransaction: (tx: Database, now: Date = new Date(rt.now())) =>
 			ledger.prune(tx, now),
@@ -296,37 +286,6 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		},
 		/** Resolves once the sender has nothing more to do right now. */
 		settled: () => dispatcher.settled(),
-		/** When guarded, wait for direct PTY exits before clearing the in-memory sessions. */
-		closeAll() {
-			if (rt.closing) return shutdown;
-			rt.closing = true;
-			clearInterval(sweep);
-			unsubscribe?.();
-			if (!options.workspace) return sessions.closeAll();
-			shutdown = (async () => {
-				try {
-					await dispatcher.settled();
-					const direct = sessions.all().filter((s) => s.owner === "direct");
-					await Promise.all(
-						direct.map(async (session) => {
-							if (
-								sessions.isLive(session) &&
-								!(await sessions.terminate(session))
-							)
-								return;
-							await releaseDirectWorkspace(
-								rt,
-								workspaceIdentity(session),
-								session,
-							);
-						}),
-					);
-				} finally {
-					sessions.closeAll();
-				}
-			})();
-			return shutdown;
-		},
 	};
 }
 export type TerminalsService = ReturnType<typeof createTerminals>;

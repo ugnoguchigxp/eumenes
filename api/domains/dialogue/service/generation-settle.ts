@@ -10,8 +10,16 @@ import { jstSeconds } from "../../../infrastructure/jst-time";
 import { getLogger } from "../../../infrastructure/logger";
 import type { Run } from "../contracts";
 import type { ToolchainRoutingPort } from "../contracts/toolchains";
-import { byId, linkAnswer, transition } from "../repository";
 import {
+	byId,
+	linkAnswer,
+	saveRunArtifactOpen,
+	transition,
+} from "../repository";
+import { cancelWorkIntake, workIntake } from "../repository/work-intake";
+import { artifactLaunchers, type ArtifactOpenRequest } from "./artifact-open";
+import {
+	DEFAULT_DEADLINE_MS,
 	GENERATE_KIND,
 	type DialogueDeps,
 	type GenerateInput,
@@ -29,10 +37,13 @@ import { consumeAnswer } from "./result-intake";
 import { acceptRunAnswer, endRun, type RunEndState } from "./run-end";
 import { maybeEnqueueCompactionInTransaction } from "./compaction-summary";
 import { carriedToolCalls, type ExchangeStep } from "./tool-exchange";
+import { currentWorkSources } from "./work-intent";
 
 const log = getLogger("dialogue");
 
 export type GenerationResult = {
+	screenOnly?: boolean;
+	artifactOpen?: GenerationOutcome["artifactOpen"];
 	finishSilentReplyInTransaction?: GenerationOutcome["finishSilentReplyInTransaction"];
 	debugTarget?: string;
 	imageAnswer?: ImageAnswerTrace;
@@ -101,6 +112,37 @@ function retryNotAdopted(
 	});
 	linkAnswer(tx, run.id, job.id);
 	return transition(tx, run.id, run.revision, "queued", deps.clock());
+}
+
+/** Only a turn with a saved decision is safe to replay after the queue loses its worker. */
+function recoverWorkIntake(deps: DialogueDeps, tx: Database, run: Run) {
+	const intake = workIntake(tx, run.id);
+	if (!intake || intake.state === "cancelled") return false;
+	const now = deps.clock();
+	const original = run.deadlineAt ? Date.parse(run.deadlineAt) : Infinity;
+	if (run.deadlineFixed && original <= Date.parse(now)) return false;
+	const deadlineAtMs = run.deadlineFixed
+		? original
+		: Date.parse(now) + DEFAULT_DEADLINE_MS;
+	const { job } = deps.queue.enqueueInTransaction(tx, {
+		kind: GENERATE_KIND,
+		scope: "dialogue",
+		dedupeKey: `recover-work:${run.id}:${run.revision}`,
+		payload: { runId: run.id, notAdopted: true },
+		subjectRef: run.id,
+		lane: "interactive",
+		concurrencyKey: `conversation:${run.conversationId}`,
+		deadlineAtMs: Number.isFinite(deadlineAtMs) ? deadlineAtMs : null,
+	});
+	linkAnswer(
+		tx,
+		run.id,
+		job.id,
+		job.deadlineAtMs === null
+			? undefined
+			: new Date(job.deadlineAtMs).toISOString(),
+	);
+	return transition(tx, run.id, run.revision, "queued", now);
 }
 
 /** A failed adoption ends the run and the decision it carried. */
@@ -223,6 +265,25 @@ function fail(
 	return { status: "failed" as const, errorCode: code };
 }
 
+function adoptArtifactOpen(
+	deps: DialogueDeps,
+	tx: Database,
+	conversationId: string,
+	request: ArtifactOpenRequest,
+) {
+	if (!currentWorkSources(deps, tx, conversationId, request.sources))
+		return { text: "元の依頼が更新されたため、画面を開けませんでした。" };
+	const launcher = artifactLaunchers(deps, tx).find(
+		({ id }) => id === request.artifactRevisionId,
+	);
+	return launcher
+		? {
+				text: `「${launcher.label}」の画面を表示します。`,
+				revisionId: launcher.id,
+			}
+		: { text: "指定された画面の公開状態が変わったため、開けませんでした。" };
+}
+
 /**
  * The adoption of a generation in the queue writer transaction (the ContextWindow specification, sections 8 and
  * 11.3): the speech becomes the assistant message and the agent's `said` event, the handled utterances join the
@@ -330,9 +391,17 @@ export function createGenerationSettlement(
 				events.handleInTransaction(tx, run.conversationId, input.final.seqs);
 				handleSteered(deps, tx, run);
 			}
-			const text = result.finishSilentReplyInTransaction?.(tx) ?? result.text;
+			const artifactOpen =
+				result.artifactOpen &&
+				adoptArtifactOpen(deps, tx, run.conversationId, result.artifactOpen);
+			const text =
+				artifactOpen?.text ??
+				result.finishSilentReplyInTransaction?.(tx) ??
+				result.text;
 			let messageId: string | null = null;
-			const external = deps.externalOutput?.offer(tx, run, text) ?? false;
+			const external =
+				!result.screenOnly &&
+				(deps.externalOutput?.offer(tx, run, text) ?? false);
 			if (text.trim() && !external) {
 				messageId = id();
 				conversation.appendInTransaction(tx, {
@@ -400,7 +469,12 @@ export function createGenerationSettlement(
 				adoption,
 			);
 			if (input.storedAnswer && !done) throw new Error("answer_adoption_stale");
-			if (done && result.selection)
+			if (done && artifactOpen?.revisionId)
+				saveRunArtifactOpen(tx, run.id, artifactOpen.revisionId);
+			if (
+				done &&
+				(result.selection || workIntake(tx, run.id)?.state === "accepted")
+			)
 				deps.toolchains?.settleSelectionInTransaction(tx, run.id, {
 					outcome: "completed",
 				});
@@ -424,6 +498,8 @@ export function createGenerationSettlement(
 		// A run that is already terminal (e.g. cancelled), or handed over to another job, keeps its state.
 		if (run.status !== "queued" && run.status !== "running") return "applied";
 		if (run.jobId !== claim.jobId) return "applied";
+		if (outcome.type === "interrupted" && recoverWorkIntake(deps, tx, run))
+			return "applied";
 		// A failure after an action committed starts the "not adopted" generation instead of ending the run. So does
 		// a generation aborted while streaming because the memory it stood on changed (generationStale): its partial
 		// body was dropped with the abort, and it is written again like one found stale at adoption.
@@ -458,6 +534,7 @@ export function createGenerationSettlement(
 				outcome: outcome.type === "expired" ? "expired" : "failed",
 				code: next[1],
 			});
+		if (next[0] !== "queued") cancelWorkIntake(tx, run.id);
 		const moved =
 			next[0] === "queued"
 				? transition(tx, run.id, run.revision, "queued", clock(), next[1])
@@ -495,6 +572,7 @@ function said(
 		deliveryKey: `run:${run.id}`,
 	});
 	const spoken =
+		!result.screenOnly &&
 		!!run.utteranceId &&
 		(deps.larm.snapshotFor?.(tx, run.id)?.voice.autoSpeak ?? true);
 	// The reply takes its place in the input's order now (a user who cuts in speaks after it); a spoken one is

@@ -112,6 +112,14 @@ export type CallSession = {
 		attemptId: string;
 		input: import("../../../infrastructure/model-input").ModelInput;
 	}) => void;
+	/** A main reply may rebuild its input after Codex selects the thread that will receive it. */
+	prepareCodexInput?: (
+		threadId: string,
+		signal: AbortSignal,
+	) => Promise<
+		| { messages: Messages; context: NonNullable<CallSession["context"]> }
+		| undefined
+	>;
 	/** Host control on its own connection and admission lane; neither yields nor preempts other agents. */
 	independent?: true;
 	/** Logical owner of the LARM session. A new history branch has a different branchId. */
@@ -375,6 +383,7 @@ export interface InferencePort {
 		db: Database,
 		requestId: string,
 	): number | null;
+	llmUsesCodexInTransaction?(db: Database, requestId: string): boolean;
 	/** The same window from the saved settings now, tied to no request: for a budget that is not a run's. */
 	savedLlmContextWindow?(): number | null;
 	requestFor?(db: Database, subject: string, purpose: Purpose): string | null;

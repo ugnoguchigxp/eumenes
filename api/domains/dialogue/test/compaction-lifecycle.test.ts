@@ -36,6 +36,107 @@ function staged(h: Harness) {
 	});
 }
 
+for (const window of [undefined, 258_400]) {
+	test(`Codex thread changes retain a summary and never replay the preceding session (${window ?? "unknown"} window)`, async () => {
+		let threadId = "thread-a";
+		let switchDuringReply = false;
+		const h = (harness = await setup({
+			window,
+			memory: true,
+			codexThread: () => {
+				const current = threadId;
+				if (switchDuringReply) threadId = "thread-c";
+				return current;
+			},
+		}));
+		const old = "架空の受付番号はヒスイ438です";
+		const first = await say(h, old);
+		await say(h, "受け取りは土曜日です");
+		expect(h.state.calls.at(-1)!.messages.some((m) => m.content === old)).toBe(
+			true,
+		);
+
+		if (window) {
+			await h.store.write((tx) => {
+				const ledger = h.conversation.input;
+				const cut = ledger.cutInTransaction(tx, "main")!;
+				const covered = ledger.utterancesAfterInTransaction(
+					tx,
+					"main",
+					cut.seq,
+				);
+				ledger.saveStagedSummaryInTransaction(tx, {
+					id: "prepared-before-rotation",
+					conversationId: "main",
+					baseCutRevision: cut.revision,
+					coveredFromSeq: covered[0]!.seq,
+					coveredThroughSeq: covered.at(-1)!.seq,
+					text: "受付番号はヒスイ438。土曜日に受け取る。",
+					sourceRefs: covered.flatMap((message) =>
+						message.messageId ? [message.messageId] : [],
+					),
+					tokenEstimate: 25,
+					kind: "llm",
+					at: new Date().toISOString(),
+				});
+			});
+		}
+		threadId = "thread-b";
+		switchDuringReply = true;
+		const previous = h.state.calls.length;
+		h.state.steps.push(
+			choice({ choice: "none" }),
+			{ calls: [{ name: "read_history", args: { query: "ヒスイ438" } }] },
+			{ text: "記録を確認しました。" },
+		);
+		await h.say("前に話した受付番号を履歴で確認して。");
+		const [firstSend, afterTool] = h.state.calls
+			.slice(previous)
+			.filter((c) => c.session?.prepareCodexInput);
+		expect(firstSend!.messages[1]!.content).toContain("## Summary");
+		expect(firstSend!.messages.slice(2)).toHaveLength(1);
+		expect(firstSend!.messages.at(-1)!.content).toContain(
+			"前に話した受付番号を履歴で確認して。",
+		);
+		expect(
+			afterTool!.messages.find((m) => (m.role as string) === "tool")?.content,
+		).toContain(old);
+		expect(active(h)?.sourceRefs).toContain(first.inputMessageId);
+		expect(active(h)?.kind).toBe(window ? "llm" : "mechanical");
+		expect(
+			h.store.read(
+				(db) =>
+					h.conversation.input.cutInTransaction(db, "main")?.codexThreadId,
+			),
+		).toBe("thread-c");
+
+		switchDuringReply = false;
+		await say(h, "次の話です");
+		const followUp = h.state.calls.at(-1)!.messages;
+		expect(followUp[1]!.content).toContain("## Summary");
+		expect(followUp.slice(2).some((m) => m.content === old)).toBe(false);
+		expect(
+			followUp.some((m) =>
+				m.content.startsWith("前に話した受付番号を履歴で確認して。"),
+			),
+		).toBe(true);
+
+		await h.memory!.forget({
+			conversationId: "main",
+			messageIds: [first.inputMessageId],
+			itemIds: [],
+		});
+		expect(active(h)).toBeNull();
+		await say(h, "受付番号は使わず続けてください");
+		expect(
+			h.state.calls
+				.at(-1)!
+				.messages.map((m) => m.content)
+				.join("\n"),
+		).not.toContain("ヒスイ438");
+	});
+}
+
 for (const window of [32_768, 258_400]) {
 	test(`the foreground and background use the ${window}-token window and keep the latest input after compaction`, async () => {
 		const requested: { output: number; input: number }[] = [];

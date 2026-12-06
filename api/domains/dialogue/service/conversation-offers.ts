@@ -205,8 +205,8 @@ export function offerContext(
 				});
 			if (userSources.length)
 				stateLines.push(`検索時の利用者の発言 ${JSON.stringify(userSources)}`);
-			const { id, title, summary } = offer.card;
-			stateLines.push(JSON.stringify({ id, title, summary }));
+			const { id, title, summary, commandInputs } = offer.card;
+			stateLines.push(JSON.stringify({ id, title, summary, commandInputs }));
 		}
 	}
 	return {

@@ -35,6 +35,14 @@ import {
 	type GoalCycle,
 } from "./goal-deliberation";
 import { thoughtCounted } from "./goal-thought-budget";
+import {
+	askForGoalWork,
+	clearProposedWork,
+	pendingWorkQuestion,
+	rebindProposedWork,
+	workDecision,
+	workDeclined,
+} from "./goal-work-confirmation";
 import type { GoalProgressPorts } from "./goal-progress";
 
 const log = getLogger("agency");
@@ -50,6 +58,15 @@ export type Payload = z.infer<typeof payloadSchema>;
 type Snapshot = ReturnType<typeof prepareGoalSnapshot>;
 type VerifyInput = Parameters<GoalStore["recordGoalChecksInTransaction"]>[3];
 export type CheckOutcome = VerifyInput["checks"];
+type ReboundWork = Extract<
+	ReturnType<typeof rebindProposedWork>,
+	{ kind: "bound" }
+>;
+type WorkConfirmation = {
+	kind: "work_confirmation";
+	ref: string;
+	disposition: "discard" | "needs_user" | "unavailable";
+};
 type Prepared =
 	| {
 			kind: "decide";
@@ -57,13 +74,16 @@ type Prepared =
 			cycle: GoalCycle;
 			verificationFailed: boolean;
 			answered: readonly string[];
+			resume?: { ref: string; step: ReboundWork["step"] };
 	  }
+	| WorkConfirmation
 	| { kind: "deferred"; untilMs: number }
 	| { kind: "design"; preparation: GoalDesignPreparation }
 	| { kind: "verify"; verify: (signal: AbortSignal) => Promise<CheckOutcome> }
 	| { kind: "receipt" | "wake" | "unavailable" | "suspended" | "recheck" };
 type Result =
 	| { kind: "decide"; deliberation: Deliberation }
+	| WorkConfirmation
 	| { kind: "deferred"; untilMs: number }
 	| { kind: "design"; designed: Designed }
 	| { kind: "verify"; checks: CheckOutcome }
@@ -90,6 +110,46 @@ type GoalAdvanceOps = {
 	submit: (db: Database, row: GoalProgress, jobId?: string) => void;
 	wake: () => void;
 };
+
+function prepareConfirmedWork(
+	ports: GoalProgressPorts,
+	snapshot: GoalAdvanceOps["snapshot"],
+	db: Database,
+	row: GoalProgress,
+): Prepared | null {
+	const question = pendingWorkQuestion(row);
+	if (!question) return null;
+	const confirmation = (
+		disposition: WorkConfirmation["disposition"],
+	): WorkConfirmation => ({
+		kind: "work_confirmation",
+		ref: question.ref,
+		disposition,
+	});
+	const current = snapshot(db, row);
+	const bound = current && rebindProposedWork(question, current);
+	if (
+		!current ||
+		!bound ||
+		bound.kind === "stale" ||
+		!ports.sourcesCurrent(db, row, question.inputSources ?? []) ||
+		(question.answeredBy !== undefined &&
+			!ports.sourcesCurrent(db, row, [question.answeredBy]))
+	)
+		return confirmation("discard");
+	if (!question.answeredBy && ports.workMode?.(db) === "confirm")
+		return confirmation("needs_user");
+	if (bound.kind === "unavailable") return confirmation("unavailable");
+	if (!stepOffered(current.context, bound.step)) return confirmation("discard");
+	return {
+		kind: "decide",
+		snapshot: current,
+		cycle: cycleOf(row),
+		verificationFailed: false,
+		answered: answeredRefs(row),
+		resume: { ref: question.ref, step: bound.step },
+	};
+}
 
 function prepareGoalAdvance(
 	ports: GoalProgressPorts,
@@ -138,6 +198,8 @@ function prepareGoalAdvance(
 	}
 	if (row.phase !== "ready")
 		return { status: "stale", reason: "goal_not_ready" };
+	const confirmed = prepareConfirmedWork(ports, snapshot, db, row);
+	if (confirmed) return { status: "ready", input: confirmed };
 	// Thinking (a design or a turn) waits for the host to be idle; what was already decided is not thinking.
 	const idleAt = ports.idleUntil?.() ?? null;
 	if (idleAt !== null && !cycleOf(row).pending)
@@ -296,6 +358,38 @@ export function createGoalAdvanceHandler(
 					}),
 					claim.jobId,
 				);
+			} else if (result.kind === "work_confirmation") {
+				const { disposition, ref } = result;
+				const unavailable = disposition === "unavailable";
+				advance(
+					db,
+					row,
+					(current) => ({
+						phase:
+							disposition === "discard"
+								? "ready"
+								: unavailable
+									? "waiting"
+									: "needs_user",
+						dueAtMs: unavailable ? ops.now() + goalPollMs : null,
+						state: {
+							...current.state,
+							next: null,
+							watch: null,
+							problem: unavailable
+								? "承認済みの作業先が利用可能になるまで待機"
+								: null,
+							...(disposition === "discard" && {
+								questions: clearProposedWork(
+									current,
+									ref,
+									"着手予定の作業範囲または根拠が変わった。",
+								),
+							}),
+						},
+					}),
+					claim.jobId,
+				);
 			} else if (result.kind === "design") {
 				const designed = result.designed;
 				if ("blocked" in designed) {
@@ -342,7 +436,7 @@ export function createGoalAdvanceHandler(
 				} else submit(db, finished, claim.jobId);
 			} else if (result.kind === "decide" && input?.kind === "decide") {
 				return settleGoalDecision(
-					goals,
+					ports,
 					ops,
 					db,
 					row,
@@ -361,7 +455,7 @@ export function createGoalAdvanceHandler(
 }
 
 function settleGoalDecision(
-	goals: GoalStore,
+	ports: GoalProgressPorts,
 	ops: Pick<
 		GoalAdvanceOps,
 		"snapshot" | "advance" | "problem" | "now" | "slotTurn" | "submit"
@@ -372,6 +466,7 @@ function settleGoalDecision(
 	input: Extract<Prepared, { kind: "decide" }>,
 	result: Extract<Result, { kind: "decide" }>,
 ) {
+	const { goals } = ports;
 	const { snapshot, advance, problem, now, slotTurn, submit } = ops;
 	const access = goalAccess(row);
 	const current = snapshot(db, row);
@@ -412,6 +507,55 @@ function settleGoalDecision(
 	const capability =
 		step.kind === "act" &&
 		current.capabilities.find(({ ref }) => ref === step.capabilityRef);
+	if (step.kind === "act" && capability) {
+		const decisionFor = (item: typeof capability) =>
+			workDecision(row, item, (ref) => ports.sourcesCurrent(db, row, [ref]));
+		const decision = decisionFor(capability);
+		if (decision === "decline") {
+			problem(db, row, workDeclined, jobId, deliberation.cycle);
+			return "applied";
+		}
+		if (ports.workMode?.(db) === "confirm") {
+			const needsConfirmation = (item: typeof capability) =>
+				goals.goalPermitInTransaction(db, access, row, item.permitId)?.scope
+					.basis.kind === "policy" && !decisionFor(item);
+			if (needsConfirmation(capability)) {
+				const question = input.resume
+					? null
+					: askForGoalWork(
+							current,
+							step,
+							capability,
+							current.capabilities.filter(needsConfirmation),
+						);
+				advance(
+					db,
+					row,
+					(latest) => ({
+						phase: "needs_user",
+						dueAtMs: null,
+						state: {
+							...withCycle(latest.state, {
+								...cycleOf(latest),
+								...deliberation.cycle,
+								...(adoptedThought && { adoptedThought }),
+								pending: null,
+								pendingThought: null,
+							}),
+							next: null,
+							problem: null,
+							watch: null,
+							questions: question
+								? [...latest.state.questions, question]
+								: latest.state.questions,
+						},
+					}),
+					jobId,
+				);
+				return "applied";
+			}
+		}
+	}
 	const watch =
 		step.kind === "wait" &&
 		current.watches.find(({ ref }) => ref === step.watchRef);
@@ -470,7 +614,19 @@ function settleGoalDecision(
 			(latest) => ({
 				phase: latest.phase,
 				dueAtMs: latest.dueAtMs,
-				state: withCycle(latest.state, cycle),
+				state: withCycle(
+					{
+						...latest.state,
+						...(input.resume && {
+							questions: clearProposedWork(
+								latest,
+								input.resume.ref,
+								"保存済みの作業を受け付けた。",
+							),
+						}),
+					},
+					cycle,
+				),
 			}),
 		);
 		submit(db, kept ?? accepted.progress, jobId);
@@ -511,18 +667,25 @@ async function executeGoalAdvance(
 	signal: AbortSignal,
 ): Promise<Result> {
 	if (input.kind === "decide") {
-		const deliberation = await (ports.deliberate ?? deliberateGoal)({
-			// The same call shape; the two packages only carry their own zod type definitions.
-			llm: ports.llm(
-				input.snapshot.context.progressVersion,
-			) as unknown as ThoughtPlanLlm,
-			ledger: ports.thoughtLedger ?? createLedger(null, "off"),
-			snapshot: input.snapshot,
-			cycle: input.cycle,
-			signal,
-			verificationFailed: input.verificationFailed,
-			answered: input.answered,
-		});
+		const deliberation: Deliberation = input.resume
+			? {
+					kind: "step",
+					step: input.resume.step,
+					planned: null,
+					cycle: input.cycle,
+				}
+			: await (ports.deliberate ?? deliberateGoal)({
+					// The same call shape; the two packages only carry their own zod type definitions.
+					llm: ports.llm(
+						input.snapshot.context.progressVersion,
+					) as unknown as ThoughtPlanLlm,
+					ledger: ports.thoughtLedger ?? createLedger(null, "off"),
+					snapshot: input.snapshot,
+					cycle: input.cycle,
+					signal,
+					verificationFailed: input.verificationFailed,
+					answered: input.answered,
+				});
 		// One line per turn: which goal, what it concluded, nothing of the goal's text.
 		log.info("agency.goal_cycle", {
 			subjectId: input.snapshot.context.goal.id,

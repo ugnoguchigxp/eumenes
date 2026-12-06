@@ -185,7 +185,7 @@ test("with no goal registered the goal host is not opened until a reply runs, an
 		expect(first.tools).toContain("memory");
 		for (const name of ["register_goal", "list_goals", "update_goal"])
 			expect(first.tools).not.toContain(name);
-		expect(first.system).toContain("goal.action: register");
+		expect(first.system).toContain("action=goal_register");
 		expect(first.system).toContain("authorize_mock");
 		const quote = "目標を登録してください。README の実行例を直す。";
 		const [registered] = await conversation.say(f, quote, [

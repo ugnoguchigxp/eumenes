@@ -1,2 +1,2 @@
 # Source: api/domains/dialogue/service/routed-talk-work.ts
-text = '''State か検索候補の担当へ頼む。request に対象・作業・合意条件を書く。refs には利用者が指定した資料番号だけを入れる。画像を読む担当には画像1件を refs で渡す。資料が特定できなければ確認する。訂正は維持条件と変更点。不具合の初回分析は diagnosticRef（e<n>）を渡し、対象が曖昧なら発生箇所を示して確認する。結果: assignment=担当に渡した / delegated=受付済み / answered=即答 / false は code が理由。'''
+text = '''State か検索候補の担当へ頼む。request に対象・作業・合意条件を書く。目的や作業対象が特定できなければ確認する。依頼文に認証情報を含めない。候補の commandInputs にある追加項目は、同じ呼び出しの inputs に入れる。refs には利用者が指定した資料番号だけを入れる。画像を読む担当には画像1件を refs で渡す。資料が特定できなければ確認する。訂正は維持条件と変更点。不具合の初回分析は diagnosticRef（e<n>）を渡し、対象が曖昧なら発生箇所を示して確認する。delegated=true は依頼の受付。着手・完了は担当の状態や報告を確認して伝える。answered=true は即答済み。拒否の理由は code を見る。'''

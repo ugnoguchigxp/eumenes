@@ -3,7 +3,8 @@ import type { ImmediateRejection } from "../../memory";
 import { isSystemPrompt } from "../contracts";
 import type { MemoryTargetRequest } from "../contracts";
 import type { ExecutorContext, ToolOutcome } from "./executor-context";
-import type { MemoryArgs, ParsedCall } from "./generation-tools";
+import type { ParsedCall } from "./generation-tools";
+import type { MemoryArgs, MemoryRequestArgs } from "./memory-tool";
 import { hideExcludedInTransaction } from "./forget-hide";
 import { holdForTargetsInTransaction } from "./targets-hold";
 
@@ -27,8 +28,8 @@ function requestKey(args: MemoryArgs): string {
 		return `remember:${args.memory.kind}:${normalized(args.memory.semanticKey ?? "")}`;
 	if (args.kind === "goal")
 		return args.goal
-			? `goal:${args.goal.action}:${args.goal.slot ?? ""}:${normalized(args.what)}`
-			: `goal:${normalized(args.what)}`;
+			? `goal:${args.goal.action}:${args.goal.slot ?? ""}:${normalized(args.what ?? "")}`
+			: `goal:${normalized(args.what ?? "")}`;
 	return args.ref
 		? `${args.kind}:${args.ref}`
 		: `${args.kind}:${normalized(args.what)}`;
@@ -114,6 +115,7 @@ function goal(
 	// An operation on the registered goals is the agency host's (it takes the call before it comes here): a
 	// conversation that has no such host has no slots to change.
 	if (args.goal) return rejected("goal_unavailable");
+	if (args.what === undefined) return rejected("invalid_input");
 	if (!deps.steward) return rejected("steward_unavailable");
 	const accepted = deps.steward.requestInTransaction(tx, {
 		conversationId: input.conversationId,
@@ -151,7 +153,7 @@ const refused = (outcome: {
 function apply(
 	x: ExecutorContext,
 	tx: Database,
-	args: MemoryArgs,
+	args: MemoryRequestArgs,
 	messageIds: readonly string[],
 	requestId: string,
 ): ToolOutcome {
@@ -297,7 +299,7 @@ function apply(
 function pending(
 	x: ExecutorContext,
 	tx: Database,
-	args: MemoryArgs,
+	args: MemoryRequestArgs,
 	messageIds: readonly string[],
 	requestId: string,
 ): ToolOutcome {

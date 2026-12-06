@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ChatMessage } from "../service/context";
-import { carriedToolCalls } from "../service/tool-exchange";
+import { carriedToolCalls, replayableCalls } from "../service/tool-exchange";
 import {
 	IMAGE,
 	INSTANT,
@@ -195,4 +195,49 @@ test("a replayed call's arguments are always a JSON object, each text within its
 	expect(long.toolchain).toBe("fake.image");
 	expect(long.request).toBe(`${"あ".repeat(300)}…`);
 	expect(long.inputs.prompt).toBe(`${"い".repeat(300)}…`);
+});
+
+test("history presents saved note and memory calls in the current form without changing their results", () => {
+	const markdown = "本文".repeat(600);
+	const toolCalls = carriedToolCalls([
+		{ name: "read_note", arguments: '{"id":"n1"}', result: markdown },
+		{ name: "show_note", arguments: '{"id":"n1"}', result: "shown: n1" },
+		{
+			name: "note",
+			arguments: '{"id":"n2","action":"read"}',
+			result: markdown,
+		},
+		{
+			name: "memory",
+			arguments:
+				'{"operation":"request","kind":"goal","goal":{"action":"list"}}',
+			result: { slots: [] },
+		},
+	]);
+	expect(toolCalls[0]!.name).toBe("read_note");
+	expect(replayableCalls({ toolCalls })).toEqual([
+		{
+			name: "note",
+			arguments: '{"id":"n1","action":"read"}',
+			result: markdown,
+		},
+		{
+			name: "note",
+			arguments: '{"id":"n1","action":"show"}',
+			result: "shown: n1",
+		},
+		{
+			name: "note",
+			arguments: '{"id":"n2","action":"read"}',
+			result: markdown,
+		},
+		{
+			name: "memory",
+			arguments: '{"action":"goal_list"}',
+			result: '{"slots":[]}',
+		},
+	]);
+	expect(replayableCalls({ toolCalls }, false).map(({ name }) => name)).toEqual(
+		["memory"],
+	);
 });

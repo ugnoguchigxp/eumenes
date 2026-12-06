@@ -30,15 +30,21 @@ export type ToolchainRoute = {
  * narrows the offer; the conversation model chooses, and the toolchain's sub-agent executes.
  */
 export interface ToolchainRoutingPort {
-	/** The published definition of the screen, independent of any browser-provided title. */
+	/**
+	 * The published definition of the screen, independent of any browser-provided title. Given the observation
+	 * the Web sent, `facts` holds what each of the screen's adapters tells of it from its own saved state (one block
+	 * of lines per adapter that answers).
+	 */
 	screenInTransaction?(
 		db: Database,
 		revisionId: string,
+		screen?: import("../../tool-runtime").ScreenReport,
 	): {
 		title: string;
 		variants: readonly string[];
 		defaultVariant: string;
 		adapterRefs: readonly string[];
+		facts?: readonly (readonly string[])[];
 	} | null;
 	/** A bound task uses its registered owner, rather than a second generic planner. */
 	taskInTransaction?(
@@ -187,7 +193,17 @@ export type InstantRun = {
 	} | null;
 };
 
-/** A bound command toolchain's tools as the command sub-agent is offered them. */
+/** The checked operation a command binding hands to the agent runtime. */
+export type BoundInvocation = {
+	bindingRevisionId: string;
+	adapterRef: string;
+	packageRevisionId: string;
+	toolRevisionId: string;
+	operationName: string;
+	input: Record<string, unknown>;
+};
+
+/** The tools and runtime policy of a bound command toolchain. */
 export type BoundCommandSet = {
 	bindingRevisionId: string;
 	adapterRef: string;

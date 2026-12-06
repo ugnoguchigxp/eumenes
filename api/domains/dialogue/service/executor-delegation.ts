@@ -3,9 +3,11 @@ import { conversationOffers } from "./conversation-offers";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../../infrastructure/system-context";
 import type { RoutedPipelineStep } from "../../tool-runtime";
-import { isSystemPrompt } from "../contracts";
+import { isSystemPrompt, type AgencyLayerPort } from "../contracts";
 import type { AssignmentDetails } from "../contracts/agency-always-on";
 import { saveAnnouncement, transition } from "../repository";
+import { finishWorkIntake, workIntake } from "../repository/work-intake";
+import { availableToolchainsInTransaction } from "./delegate-conversation";
 import { resolveDelegateRefs } from "./delegate-refs";
 import {
 	REPAIR_TOOLCHAIN,
@@ -33,6 +35,7 @@ import {
 	type ToolOutcome,
 } from "./executor-context";
 import { instant } from "./executor-search";
+import { currentWorkSources } from "./work-intent";
 
 /** A previous offer can be revoked between the model reading State and a tool committing. */
 function offerEvidence(
@@ -280,23 +283,45 @@ async function assignTo(
 	const { conversationId, messageId, runId, request, digest } = prepared.source;
 	const details = detailsOf(chosen);
 	let assigned: string;
+	let checkpoint:
+		| ReturnType<NonNullable<AgencyLayerPort["assignWorkInTransaction"]>>
+		| undefined;
 	try {
 		assigned = await store.write((tx) => {
 			const run = current(tx);
+			const intake = deps.agency!.assignWorkInTransaction
+				? workIntake(tx, run.id)
+				: null;
+			if (intake?.state === "accepted" && intake.assignment)
+				return intake.assignment;
+			const entry = deps
+				.toolchains!.catalogInTransaction(tx)
+				.find((candidate) => candidate.id === chosen.card.id);
+			if (intake) {
+				if (
+					intake.state !== "ready" ||
+					!currentWorkSources(deps, tx, conversationId, intake.sources)
+				)
+					throw new AssignmentRefused("work_intake_source_changed");
+				if (
+					entry?.revisionId !== chosen.card.revisionId ||
+					entry.selectable === false ||
+					!availableToolchainsInTransaction(deps, tx, run).has(chosen.card.id)
+				)
+					throw new AssignmentRefused("toolchain_revision_changed");
+			}
 			touchRefs(x, tx, run, chosen);
 			recordChoice(x, tx, run, chosen);
-			const adapterRef = deps
-				.toolchains!.catalogInTransaction(tx)
-				.find((e) => e.revisionId === chosen.card.revisionId)?.runtime
-				.binding?.adapterRef;
-			// Everything that can throw comes first: `assign` changes the agent's memory outside this transaction, so it
-			// is the last statement and nothing after it may fail (a refusal throws and rolls the rest back).
+			const adapterRef =
+				entry?.revisionId === chosen.card.revisionId
+					? entry.runtime.binding?.adapterRef
+					: undefined;
 			acted(tx, actionKey(`delegate:${chosen.card.id}`), {
 				action: "delegate",
 				toolchain: chosen.card.id,
 				request: eventText(deps, chosen.request),
 			});
-			const outcome = deps.agency!.assign!({
+			const assignment = {
 				toolchainId: chosen.card.id,
 				revisionId: chosen.card.revisionId,
 				title,
@@ -305,12 +330,30 @@ async function assignTo(
 				source: { conversationId, messageId, runId, request, digest },
 				...(details ? { details } : {}),
 				...(adapterRef ? { adapterRef } : {}),
-			});
+				...(intake ? { basisRefs: intake.sources.map(({ id }) => id) } : {}),
+			};
+			// Legacy assignments still mutate the agenda last. For a saved intake, the checkpoint, receipt and
+			// selection commit together before the assignee may start.
+			checkpoint = intake
+				? deps.agency!.assignWorkInTransaction!(tx, assignment)
+				: undefined;
+			const outcome = checkpoint ?? deps.agency!.assign!(assignment);
 			if (outcome.status === "refused")
 				throw new AssignmentRefused(outcome.code, outcome.id);
+			if (intake) {
+				if (
+					!finishWorkIntake(tx, run.id, {
+						state: "accepted",
+						assignment: outcome.id,
+						say: `${lineText(title).slice(0, 80)}への依頼を受け付けました。`,
+					})
+				)
+					throw new Error("work_intake_changed");
+			}
 			return outcome.id;
 		});
 	} catch (error) {
+		checkpoint?.rollback?.();
 		// A duplicate names the assignment that does it already: the reply says so instead of asking again.
 		if (error instanceof AssignmentRefused)
 			return {
@@ -322,6 +365,7 @@ async function assignTo(
 			};
 		throw error;
 	}
+	checkpoint?.committed?.();
 	// The run's trace keeps this choice when the generation ends (it is not an answer without a hand-over).
 	x.state.assigned = { card: chosen.card, request: chosen.request };
 	return {

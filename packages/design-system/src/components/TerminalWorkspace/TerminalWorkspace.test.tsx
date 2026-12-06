@@ -181,9 +181,21 @@ it("shows the host's message or the empty label without panes", () => {
 	expect(screen.getByRole("alert")).toHaveTextContent(
 		"Claude Code が見つかりません。",
 	);
+	expect(screen.queryByRole("button")).not.toBeInTheDocument();
 	expect(
 		screen.queryByText("Claude Code を起動しています…"),
 	).not.toBeInTheDocument();
+
+	const retry = vi.fn();
+	rerender(
+		<TerminalWorkspace
+			panes={[]}
+			message="作業フォルダーが使用中です。"
+			onRetry={retry}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "再試行" }));
+	expect(retry).toHaveBeenCalledOnce();
 });
 
 it("shows a small heading only for a pane that has an owner", () => {

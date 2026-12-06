@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createTerminals, type SpawnPty } from "../../domains/terminals";
+import {
+	afterUtterance,
+	findToolchain,
+	toolResults,
+} from "../toolchain/conversation-script.fixture";
 import { harness } from "../toolchain/toolchain.fixture";
 import {
-	ask,
 	assignmentAgenda,
 	executions,
 	items,
 	notes,
 	reportLine,
 	until as agentUntil,
+	userWords,
+	works,
 } from "../media/assignment.fixture";
 
 type Store = Parameters<
@@ -63,39 +69,132 @@ function fakeClaude() {
 	};
 }
 
+test("voice work intake saves one Claude Code delivery with a screen-only receipt", async () => {
+	const claude = fakeClaude();
+	const words =
+		"読み上げずに、Claude Code の新しいセッションで README の手順を修正してください。";
+	const task = "README の手順を修正してください。";
+	const a = await assignmentAgenda({
+		connectAssignments: true,
+		routeWork: true,
+		harness: {
+			terminals: claude.terminals,
+			voiceText: words,
+			structuredResponse(messages) {
+				if (messages[0]?.content.includes("調査・開発を着手する意思"))
+					return {
+						choice: "execute",
+						kind: "development",
+						authority: words,
+						basis: "user",
+						assignee: "Claude Code",
+						request: task,
+						screenOnly: true,
+					};
+				if (messages[0]?.content.includes("「## Candidates」の1件")) {
+					expect(messages.at(-1)?.content).toContain(words);
+					return { choice: "claude-code.request", inputs: { session: "new" } };
+				}
+				return undefined;
+			},
+			firstRound() {
+				throw new Error("work_intake_must_not_generate_a_reply");
+			},
+		},
+	});
+	const { h } = a;
+	try {
+		await a.start();
+		const sessionId = crypto.randomUUID();
+		const utteranceId = crypto.randomUUID();
+		const audio = new Uint8Array(44);
+		audio.set(new TextEncoder().encode("RIFF"));
+		audio.set(new TextEncoder().encode("WAVE"), 8);
+		h.voice.start(sessionId, 1);
+		await h.voice.accept(sessionId, 1, 1, utteranceId, audio);
+		await agentUntil(
+			a,
+			() => h.voice.get(utteranceId)?.status === "input_ready",
+		);
+		await h.voice.commit(utteranceId, h.voice.get(utteranceId)!.revision);
+		await agentUntil(a, () => claude.spawned.length === 1);
+		await agentUntil(a, () => h.voice.get(utteranceId)?.status === "played");
+		const runId = h.voice.get(utteranceId)!.runId!;
+		expect(h.dialogue.answerText(runId)).toBe(
+			"Claude Codeへの依頼を受け付けました。",
+		);
+		expect(h.dialogue.answerScreenOnly(runId)).toBe(true);
+		expect(h.spoken).toEqual([]);
+		expect(claude.spawned[0]!.command.at(-1)).toBe(task);
+		const conversationId = h.dialogue.get(runId)!.conversationId;
+		expect(h.toolchain.agents.executions.list(conversationId)).toMatchObject([
+			{ status: "waiting_child" },
+		]);
+		expect(a.host.inspect(conversationId)?.snapshot.assignments).toHaveLength(
+			1,
+		);
+	} finally {
+		await a.close();
+	}
+});
+
 test("a request to Claude Code is the agent's assignment: it reaches Claude Code once saved, and the finished task is reported by the agent", async () => {
 	const claude = fakeClaude();
+	const initial = "Claude Code の新しいセッションで README の手順を直して";
+	const prompt = "README の手順を直して\n既存のコマンド例は残してください。";
+	const followup = "続けてテストも直して";
 	const a = await assignmentAgenda({
+		connectAssignments: true,
 		harness: {
 			terminals: claude.terminals,
 			routeTool: "claude_code",
-			command: (messages) => {
-				const data = JSON.parse(messages.at(-1)!.content) as {
-					request: string;
+			command: () => {
+				throw new Error("unexpected_command_inference");
+			},
+			firstRound(_tools, question, messages) {
+				const exchange = afterUtterance(messages);
+				const [accepted] = toolResults(exchange, "delegate");
+				if (accepted) {
+					expect(JSON.parse(accepted)).toMatchObject({ delegated: true });
+					return { text: "依頼を受け付けました。" };
+				}
+				const [search] = toolResults(exchange, "find_toolchain");
+				if (!search) return { calls: [findToolchain("Claude Code")] };
+				expect(JSON.parse(search).candidates).toContainEqual(
+					expect.objectContaining({
+						id: "claude-code.request",
+						commandInputs: expect.objectContaining({
+							properties: {
+								session: expect.objectContaining({ enum: ["current", "new"] }),
+							},
+						}),
+					}),
+				);
+				return {
+					calls: [
+						{
+							name: "delegate",
+							args: {
+								toolchain: "claude-code.request",
+								request: question === initial ? prompt : followup,
+								...(question === initial ? { inputs: { session: "new" } } : {}),
+							},
+						},
+					],
 				};
-				return JSON.stringify({
-					action: "invoke",
-					tool: "claude-code.request",
-					arguments: {
-						prompt: data.request,
-						task: data.request.includes("README")
-							? "README の手順修正"
-							: "テスト修正",
-					},
-				});
 			},
 		},
 	});
 	const h = a.h;
 	try {
 		await a.start();
-		await ask(a, "claude-code.request", "README の手順を直して");
+		await userWords(a, initial);
 		// There is no confirmation: the user's words start the work.
 		await agentUntil(a, () => claude.spawned.length > 0);
 		const run = claude.spawned[0]!;
 		const command = run.command;
 		expect(command.slice(1, 2)).toEqual(["--session-id"]);
-		expect(command.at(-1)).toBe("README の手順を直して");
+		expect(command.at(-1)).toBe(prompt);
 		// The assignment's request is a direct one: it carries no git restriction.
 		expect(
 			readFileSync(command[command.indexOf("--settings") + 1]!, "utf8"),
@@ -107,13 +206,15 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 			(db) =>
 				db
 					.query(
-						"SELECT state, owner, origin, conversation_id FROM terminal_requests",
+						"SELECT state, owner, origin, conversation_id, target, task FROM terminal_requests",
 					)
 					.get() as {
 					state: string;
 					owner: string;
 					origin: string;
 					conversation_id: string;
+					target: string;
+					task: string;
 				},
 		);
 		expect(row).toMatchObject({
@@ -121,15 +222,13 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 			owner: "direct",
 			origin: "execution",
 			conversation_id: "ao",
+			target: "new",
+			task: "README の手順を直して 既存のコマンド例は残してください。",
 		});
-
-		// The command sub-agent saw the registered SKILL, the tool schema and the sessions.
-		const context = h.commandContexts.at(-1)!;
-		expect(context).toContain("claude-code.request");
-		expect(context).toContain(
-			"利用者が求めた作業・対象・条件・制約を省かずに書く",
-		);
-		expect(context).toContain('\\"sessions\\":[]');
+		expect(works(a)).toMatchObject([
+			{ toolchain_revision_id: "toolchain:claude-code.request@9" },
+		]);
+		expect(h.commandContexts).toHaveLength(0);
 
 		// Claude Code's hooks finish the task; the agent reports it.
 		const lastAnswer =
@@ -152,27 +251,32 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 				await hook({
 					hook_event_name: "UserPromptSubmit",
 					prompt_id: "turn-1",
-					prompt: "README の手順を直して",
+					prompt,
 				})
 			).status,
 		).toBe(204);
-		expect(
-			(
-				await hook({
-					hook_event_name: "Stop",
-					prompt_id: "turn-1",
-					last_assistant_message: lastAnswer,
-				})
-			).status,
-		).toBe(204);
+		const stop = {
+			hook_event_name: "Stop",
+			prompt_id: "turn-1",
+			last_assistant_message: lastAnswer,
+		};
+		expect((await hook(stop)).status).toBe(204);
+		expect((await hook(stop)).status).toBe(204);
 		await agentUntil(a, () => notes(a).length === 1);
 		expect(executions(a)).toMatchObject([{ status: "completed" }]);
 		expect(items(a)).toHaveLength(0);
 		const [note] = notes(a);
-		expect(note!.title).toBe("作業報告: README の手順を直して");
+		expect(note!.title).toBe(`作業報告: ${prompt.replace("\n", " ")}`);
+		expect(note!.summary).toContain('"state":"completed"');
+		expect(note!.markdown).not.toContain('"completed":false');
 		expect(note!.markdown).toContain("README のセットアップ手順を更新しました");
 		expect(note!.markdown).toContain("テストは未実行です");
 		await agentUntil(a, () => !!reportLine(a));
+		expect(
+			h.conversation
+				.get("ao")
+				.messages.filter((m) => m.id.startsWith("agency:")),
+		).toHaveLength(1);
 		// The agent's report is the only one: the task's owner sent no notice run to the conversation.
 		expect(
 			h.store.read(
@@ -201,10 +305,10 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 		).toBe(1);
 
 		// A follow-up while the session is idle is pasted into it, not a second process.
-		await ask(a, "claude-code.request", "続けてテストも直して");
+		await userWords(a, followup);
 		await agentUntil(a, () => claude.writes.length >= 2);
 		expect(claude.spawned).toHaveLength(1);
-		expect(h.commandContexts.at(-1)).toContain('\\"status\\":\\"running\\"');
+		expect(h.commandContexts).toHaveLength(0);
 		expect(claude.writes).toEqual([
 			"\x1b[200~続けてテストも直して\x1b[201~",
 			"\r",
@@ -217,6 +321,7 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 test("an assignment to Claude Code whose run cannot be tracked is stopped and reported as failed", async () => {
 	const claude = fakeClaude();
 	const a = await assignmentAgenda({
+		connectAssignments: true,
 		harness: {
 			terminals: (store) => {
 				const terminals = createTerminals({
@@ -251,13 +356,9 @@ test("an assignment to Claude Code whose run cannot be tracked is stopped and re
 				void terminals.recover();
 				return terminals;
 			},
-			routeTool: "claude_code",
-			command: () =>
-				JSON.stringify({
-					action: "invoke",
-					tool: "claude-code.request",
-					arguments: { prompt: "Claude Code で何かして", task: "追えない作業" },
-				}),
+			command: () => {
+				throw new Error("unexpected_command_inference");
+			},
 		},
 	});
 	const h = a.h;
@@ -271,7 +372,12 @@ test("an assignment to Claude Code whose run cannot be tracked is stopped and re
 		);
 	try {
 		await a.start();
-		await ask(a, "claude-code.request", "Claude Code で何かして");
+		await h.dialogue.submit({
+			requestId: crypto.randomUUID(),
+			conversationId: "ao",
+			toolchainId: "claude-code.request",
+			text: "README の起動手順を確認してください。",
+		});
 		// SessionStart never arrives: the request is unknown (tracking_lost) and the assignment ends without a result.
 		await agentUntil(a, () => requestRow()?.state === "unknown");
 		expect(requestRow()).toEqual({ state: "unknown", reason: "tracking_lost" });
@@ -279,6 +385,7 @@ test("an assignment to Claude Code whose run cannot be tracked is stopped and re
 			items(a).every((item) => item.kind !== "research"),
 		);
 		expect(claude.spawned).toHaveLength(1);
+		expect(h.commandContexts).toHaveLength(0);
 		// Nothing was done, so there is no work report note; the agent tells it failed.
 		expect(notes(a)).toEqual([]);
 		expect(items(a)).toEqual([]);

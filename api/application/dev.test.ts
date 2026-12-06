@@ -9,6 +9,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { createClient } from "../../client";
+import { readSse } from "../../client/sse";
 import { devAddresses } from "../../scripts/dev";
 import { createWebApply } from "../../scripts/dev-web-apply";
 import { waitFor } from "../infrastructure/wait-for";
@@ -48,7 +50,7 @@ function launch(
 			detached: true,
 			stdio: ["ignore", "pipe", "pipe"],
 			env: {
-				PATH: process.env.PATH,
+				PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
 				EUMENES_TEST_DEV_CONTROL_ROOT: dir,
 				EUMENES_VITE_CACHE_DIR: join(dir, "vite"),
 				EUMENES_API_TOKEN: "fixture-api-token-long-enough",
@@ -336,10 +338,23 @@ function apiStartPids(output: string) {
 		.map((line) => (JSON.parse(line) as { pid: number }).pid);
 }
 
-test("dev:apply in another shell restarts only the owned API and refreshes cached Web source", async () => {
+test("dev:apply replaces the API and keeps the same Claude Code terminal and Web server", async () => {
 	const apiPort = await port(),
 		webPort = await port();
 	const dir = devDirectory();
+	const live = process.env.EUMENES_LIVE_TERMINAL_APPLY === "1";
+	const claude = live ? Bun.which("claude") : undefined;
+	if (live && !claude)
+		throw new Error("Claude Code is required for the live terminal check");
+	mkdirSync(join(dir, "bin"));
+	const program = claude
+		? `exec '${claude.replaceAll("'", "'\\''")}' "$@"\n`
+		: 'while IFS= read -r line; do\n  printf "received-by=%s:%s\\n" "$$" "$line"\ndone\n';
+	writeFileSync(
+		join(dir, "bin", "claude"),
+		`#!/bin/sh\nprintf "terminal-pid=%s\\n" "$$"\n${program}`,
+		{ mode: 0o700 },
+	);
 	const { config, module } = prepareApplyWeb(dir);
 	const dev = launch(
 		apiPort,
@@ -362,6 +377,33 @@ test("dev:apply in another shell restarts only the owned API and refreshes cache
 		expect(await before!.text()).toContain("before-apply");
 		const initialApi = apiStartPids(dev.output());
 		expect(initialApi).toHaveLength(1);
+		const client = createClient(
+			`http://127.0.0.1:${apiPort}`,
+			"fixture-api-token-long-enough",
+		);
+		const terminal = await client.startTerminal({ cols: 90, rows: 30 });
+		async function readTerminal(until: RegExp) {
+			let text = "";
+			const result = await readSse(
+				(signal) => client.terminalOutput(terminal.id, signal),
+				{
+					signal: AbortSignal.timeout(5000),
+					idleMs: 4000,
+					onEvent(frame) {
+						if (frame.event === "output" && frame.data)
+							text += Buffer.from(frame.data, "base64").toString();
+						return until.test(text);
+					},
+				},
+			);
+			expect(result, text).toBe("stopped");
+			return text;
+		}
+		const oldTerminal = await readTerminal(
+			live ? /Claude Code[^\r\n]*v\d/ : /terminal-pid=\d+/,
+		);
+		const pid = /terminal-pid=(\d+)/.exec(oldTerminal)?.[1];
+		expect(pid).toMatch(/^\d+$/);
 
 		writeFileSync(module, 'export const version = "after-apply";\n');
 		expect(await (await get(`${base}/version.ts`))!.text()).toContain(
@@ -381,6 +423,16 @@ test("dev:apply in another shell restarts only the owned API and refreshes cache
 		const started = apiStartPids(dev.output());
 		expect(started).toHaveLength(2);
 		expect(started[1]).not.toBe(initialApi[0]);
+		expect((await client.terminals()).sessions).toEqual([terminal]);
+		await client.terminalInput(
+			terminal.id,
+			live ? "terminal-continuity-check" : "same-terminal\r",
+		);
+		const resumed = await readTerminal(
+			live ? /terminal-continuity-check/ : /received-by=\d+:same-terminal/,
+		);
+		expect(resumed).toContain(`terminal-pid=${pid}`);
+		if (!live) expect(resumed).toContain(`received-by=${pid}:same-terminal`);
 	} finally {
 		await dev.close();
 	}

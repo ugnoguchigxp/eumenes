@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-	ADDED_WORDS_MARK,
-	READ_NOTE,
-	SHOW_NOTE,
-	START_PREPARATION,
-} from "eumenes-agency/agenda";
+import { ADDED_WORDS_MARK, START_PREPARATION } from "eumenes-agency/agenda";
 import {
 	agendaFixture,
 	composeSay,
@@ -393,28 +388,24 @@ test("the reply's system holds the package's rules for the agenda, with the tool
 		await f.start();
 		await f.user("user-a");
 		const { toolDefinitions } = await replyWith(f, []);
-		const noteParameters = expect.objectContaining({
+		const notes = toolDefinitions[0]!.filter(({ name }) =>
+			/^(?:note|read_note|show_note)$/u.test(name),
+		);
+		expect(notes).toHaveLength(1);
+		expect(notes[0]!.name).toBe("note");
+		expect(notes[0]!.description).toContain("read で本文を読む");
+		expect(notes[0]!.description).toContain(
+			"show は表示を頼まれたか了承されたメモを画面に開く",
+		);
+		expect(notes[0]!.parameters).toMatchObject({
 			type: "object",
 			additionalProperties: false,
-			required: ["id"],
-			properties: { id: expect.objectContaining({ type: "string" }) },
+			required: ["id", "action"],
+			properties: {
+				id: { type: "string" },
+				action: { enum: ["read", "show"] },
+			},
 		});
-		expect(toolDefinitions[0]).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					name: READ_NOTE,
-					description: expect.stringContaining("メモの本文を読む"),
-					parameters: noteParameters,
-				}),
-				expect.objectContaining({
-					name: SHOW_NOTE,
-					description: expect.stringMatching(
-						/画面に開く.*表示を頼まれた.*了承された/u,
-					),
-					parameters: noteParameters,
-				}),
-			]),
-		);
 		const preparation = toolDefinitions[0]!.filter(
 			(tool) => tool.name === START_PREPARATION,
 		);
@@ -460,12 +451,12 @@ test("a reply sees the agent's state, reads a note, asks for research and shows 
 		const { seen } = await replyWith(
 			f,
 			[
-				{ name: "read_note", arguments: { id: note.id } },
+				{ name: "note", arguments: { id: note.id, action: "read" } },
 				{
 					name: "start_preparation",
 					arguments: { request: "fixture follow-up", askedByUser: true },
 				},
-				{ name: "show_note", arguments: { id: note.id } },
+				{ name: "note", arguments: { id: note.id, action: "show" } },
 			],
 			{ runId: "run-2", messageIds: ["user-b"] },
 		);
@@ -483,6 +474,27 @@ test("a reply sees the agent's state, reads a note, asks for research and shows 
 		expect(tools[0]!.content).toContain(note.title);
 		expect(tools[1]!.content).toMatch(/^(accepted|queued)/u);
 		expect(tools[2]!.content).toStartWith("shown");
+		const readOnly = await replyWith(
+			f,
+			[
+				{ name: "note", arguments: { id: note.id, action: "show" } },
+				{ name: "show_note", arguments: { id: note.id } },
+				{ name: "note", arguments: { id: note.id, action: "read" } },
+			],
+			{ readOnly: true, runId: "read-only-note" },
+		);
+		expect(readOnly.offered[0]).toEqual(["note"]);
+		expect(readOnly.toolDefinitions[0]![0]!.parameters).toMatchObject({
+			properties: { action: { const: "read" } },
+		});
+		const readOnlyResults = readOnly.seen[1]!.filter(
+			(m) => m.role === "tool",
+		).map((m) => m.content);
+		expect(readOnlyResults).toEqual([
+			"refused: read_only",
+			"refused: read_only",
+			expect.stringContaining(note.title),
+		]);
 		expect(
 			f.host
 				.inspect("ao")!
@@ -749,7 +761,7 @@ test("a reply is given the agent's state and tools whatever turn it answers, and
 		});
 		expect(seen[0]![1]!.content).toContain("## Agency\n<あなたの今の状態");
 		expect(offered[0]).toEqual(
-			expect.arrayContaining(["start_preparation", "read_note", "set_quiet"]),
+			expect.arrayContaining(["start_preparation", "note", "set_quiet"]),
 		);
 		// What it was given rests in its input, complete while the note's sources stand.
 		const given = () =>

@@ -14,7 +14,9 @@ Docling Deskの入口は`docling-desk.bundle.json`と`adapter:docling@1`で追�
 
 ## 1. 全体像
 
-同じ担当IDに複数の実行方式がある場合、改訂版の toolchain 定義には `publishFromRevision` で更新元の版番号を指定できる。登録時にその版が選択中なら新しい版を公開する。別の版が選択中なら新しい定義だけを保存する。
+同じ担当IDに複数の実行方式がある場合、改訂版の toolchain 定義には `publishFromRevision` で更新元の版番号を一つ、または配列で指定できる。登録時に指定した版が選択中なら新しい版を公開する。別の版が選択中なら新しい定義だけを保存する。
+
+会話で依頼文と引数が確定する `command` binding は `directRequest: true` を指定できる。`conversationRequestField` を持つ単一の tool を登録する。実行時は `delegate.request` をその欄に入れ、候補が示した残りの欄を同じ呼び出しの `inputs` から受け取る。共通の権限確認、スキーマ検証、実行記録を経て操作を実行する。
 
 会話で合意した依頼本文をそのまま渡す command は、binding の tool に `conversationRequestField` で文字列引数を指定する。ホストがその引数に引き渡し時の本文を入れ、追加の確認があった場合だけ質問と回答を添える。残りの引数は通常どおりコマンド担当が設定する。
 

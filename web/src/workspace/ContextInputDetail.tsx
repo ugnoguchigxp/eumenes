@@ -71,6 +71,18 @@ export function ContextInputDetail({ capture }: { capture: ContextCapture }) {
 					))}
 				</details>
 			)}
+			{input.tools !== undefined && (
+				<details>
+					<summary>ツール定義</summary>
+					<pre>{JSON.stringify(input.tools, null, 2)}</pre>
+				</details>
+			)}
+			{input.format !== undefined && (
+				<details>
+					<summary>出力形式</summary>
+					<pre>{JSON.stringify(input.format, null, 2)}</pre>
+				</details>
+			)}
 			<ol
 				className="context-input-messages"
 				aria-label={input.sdk ? "SDK 変換前のメッセージ" : "送信順のメッセージ"}
@@ -140,18 +152,6 @@ export function ContextInputDetail({ capture }: { capture: ContextCapture }) {
 					</li>
 				))}
 			</ol>
-			{input.tools !== undefined && (
-				<details>
-					<summary>ツール定義</summary>
-					<pre>{JSON.stringify(input.tools, null, 2)}</pre>
-				</details>
-			)}
-			{input.format !== undefined && (
-				<details>
-					<summary>出力形式</summary>
-					<pre>{JSON.stringify(input.format, null, 2)}</pre>
-				</details>
-			)}
 		</section>
 	);
 }

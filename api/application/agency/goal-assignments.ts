@@ -20,7 +20,11 @@ export type GoalWorkView = {
 	/** The user's words the goal rests on: the item rests on them, and goes when they are forgotten. */
 	readonly sourceMessageId: string;
 	readonly progress: string | null;
-	readonly question: { readonly ref: string; readonly prompt: string } | null;
+	readonly question: {
+		readonly ref: string;
+		readonly prompt: string;
+		readonly confirmation?: true;
+	} | null;
 	/** The goal was met and its report is not told yet. */
 	readonly report: {
 		readonly id: string;
@@ -42,7 +46,7 @@ export type GoalWorkPort = {
 	control(input: {
 		conversationId: string;
 		view: GoalWorkView;
-		action: "answer" | "amend" | "cancel";
+		action: "answer" | "amend" | "cancel" | "approve" | "decline";
 		text: string | null;
 		messageId: string;
 		signal: AbortSignal;

@@ -98,6 +98,7 @@ export function writeHookSettings(
 	sessionId: string,
 	token: string,
 	denyGitWrites = false,
+	socket?: string,
 ): string {
 	const path = join(
 		tmpdir(),
@@ -109,7 +110,8 @@ export function writeHookSettings(
 		flag: "wx",
 	});
 	try {
-		const command = `curl -q -s -m 5 --noproxy '*' -X POST -H 'Content-Type: application/json' -H @${shellWord(header)} --data-binary @- '${baseUrl}${HOOK_PATH}/${sessionId}' >/dev/null 2>&1 || true`;
+		const unix = socket ? ` --unix-socket ${shellWord(socket)}` : "";
+		const command = `curl -q -s -m 5 --noproxy '*'${unix} -X POST -H 'Content-Type: application/json' -H @${shellWord(header)} --data-binary @- '${baseUrl}${HOOK_PATH}/${sessionId}' >/dev/null 2>&1 || true`;
 		const entry = [{ hooks: [{ type: "command", command }] }];
 		writeFileSync(
 			path,
@@ -131,3 +133,18 @@ export const removeHookSettings = (path: string | undefined) => {
 	rmSync(path, { force: true });
 	rmSync(headerFileOf(path), { force: true });
 };
+
+export function claudeArguments(
+	command: readonly string[],
+	claude: { resume: boolean; id: string },
+	settingsPath: string | undefined,
+	prompt?: string,
+) {
+	return [
+		...command,
+		claude.resume ? "--resume" : "--session-id",
+		claude.id,
+		...(settingsPath ? ["--settings", settingsPath] : []),
+		...(prompt ? [prompt.startsWith("-") ? ` ${prompt}` : prompt] : []),
+	];
+}

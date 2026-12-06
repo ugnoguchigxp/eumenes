@@ -1,4 +1,5 @@
 import { cn } from "../../utils/cn";
+import { Button } from "../Button";
 import { TerminalPane, type TerminalPaneProps } from "./TerminalPane";
 import "./TerminalWorkspace.css";
 
@@ -11,6 +12,9 @@ export type TerminalWorkspaceProps = {
 	panes: TerminalWorkspacePane[];
 	/** Host wording for an unavailable command or a rejected action. */
 	message?: string;
+	/** Shown when a recoverable failure occurred; renders a retry button next to `message`. */
+	onRetry?: () => void;
+	retryLabel?: string;
 	/** Shown while there is no pane. */
 	emptyLabel?: string;
 	className?: string;
@@ -20,6 +24,8 @@ export function TerminalWorkspace({
 	title,
 	panes,
 	message,
+	onRetry,
+	retryLabel,
 	emptyLabel = "開いているターミナルはありません。",
 	className,
 }: TerminalWorkspaceProps) {
@@ -29,9 +35,14 @@ export function TerminalWorkspace({
 			aria-label={title ?? "ターミナル"}
 		>
 			{message && (
-				<p role="alert" className="terminal-workspace-message">
-					{message}
-				</p>
+				<div role="alert" className="terminal-workspace-message">
+					<p>{message}</p>
+					{onRetry && (
+						<Button type="button" variant="outline" size="sm" onClick={onRetry}>
+							{retryLabel ?? "再試行"}
+						</Button>
+					)}
+				</div>
 			)}
 			{panes.length > 0 ? (
 				<div className="terminal-workspace-grid" data-count={panes.length}>

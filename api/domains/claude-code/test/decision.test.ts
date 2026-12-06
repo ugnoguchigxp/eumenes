@@ -57,6 +57,7 @@ test("a long report of the last execution is shortened to its opening and end, n
 	expect(sent).toContain("結論：既存の実装で条件を満たす。");
 	expect(sent).toContain('\\"executionActive\\":false');
 	expect(sent).not.toContain("claude_work");
+	expect(sent).not.toContain("workAuthorization");
 });
 
 test("strict decision output requires the nullable dependency and accepts older replies that omit it", () => {

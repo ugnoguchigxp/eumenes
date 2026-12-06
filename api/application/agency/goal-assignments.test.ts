@@ -378,3 +378,52 @@ test("an answer to a question the goal no longer asks is refused; an item not is
 	expect(out.content).toBe("cancel: ok");
 	expect(controls).toEqual(["cancel"]);
 });
+
+test("a goal start approval reaches the confirmation that was shown", async () => {
+	const { c } = scope();
+	const first = view({
+		question: {
+			ref: "q1",
+			prompt: "着手を承認しますか？（着手確認 1）",
+			confirmation: true,
+		},
+	});
+	const { item } = await held(c, first);
+	let shown = first;
+	const decisions: string[] = [];
+	const { host: h, deps } = host(c, {
+		viewsInTransaction: () => [shown],
+		heldUntilInTransaction: () => null,
+		reportedInTransaction: () => {},
+		control: async ({ action, view }) => {
+			decisions.push(`${action}:${view.question?.ref}`);
+			return "approved";
+		},
+	});
+	const answer = () =>
+		controlAssignment({
+			deps,
+			c,
+			arguments: JSON.stringify({
+				id: item.id,
+				action: "approve",
+				text: "承認します",
+			}),
+			messageId: "m2",
+			at: 6,
+			save: async () => true,
+		});
+	await collectAgendaResults(h);
+	shown = view({
+		question: {
+			ref: "q2",
+			prompt: "着手を承認しますか？（着手確認 2）",
+			confirmation: true,
+		},
+	});
+	expect((await answer()).content).toBe("refused: goal_question_not_current");
+	expect(decisions).toEqual([]);
+	await collectAgendaResults(h);
+	expect((await answer()).content).toBe("approved");
+	expect(decisions).toEqual(["approve:q2"]);
+});

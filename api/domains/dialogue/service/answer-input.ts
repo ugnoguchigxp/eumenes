@@ -13,10 +13,13 @@ import { stateText } from "./state-text";
 const log = getLogger("dialogue");
 
 /** Splits the stable history from the current turn while keeping the opening memory and summary together. */
-export function answerSessionContext({
-	messages,
-	separateMemory,
-}: Pick<ConversationPrefix, "messages" | "separateMemory">) {
+export function answerSessionContext(
+	{
+		messages,
+		separateMemory,
+	}: Pick<ConversationPrefix, "messages" | "separateMemory">,
+	preserveHistory = separateMemory,
+) {
 	const joinsLast =
 		!separateMemory && messages.length > 1 && messages.at(-1)!.role === "user";
 	const historyCount = messages.length - 1 - (joinsLast ? 1 : 0);
@@ -33,7 +36,7 @@ export function answerSessionContext({
 		instructionCount: 1,
 		historyCount,
 		...(protectedCount ? { protectedCount } : {}),
-		...(separateMemory ? { preserveHistory: true as const } : {}),
+		...(preserveHistory ? { preserveHistory: true as const } : {}),
 	};
 }
 

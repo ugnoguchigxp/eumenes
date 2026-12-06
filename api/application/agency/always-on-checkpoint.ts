@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { AgencyHostDeps } from "./host-types";
 import {
 	agendaSources,
+	assignmentSources,
 	baseRef,
 	type AgendaNote,
 	type AgendaResearchTicket,
@@ -57,7 +58,7 @@ export function createAgendaCheckpoints(input: {
 		// An assignment rests on the user's words it was asked in: with them it goes, with its item and its ticket.
 		const lostAssignments = new Set(
 			[...c.assignments.values()]
-				.filter((a) => gone([a.source.messageId]))
+				.filter((a) => gone(assignmentSources(a)))
 				.map((a) => a.itemId),
 		);
 		const lostTickets = new Set(

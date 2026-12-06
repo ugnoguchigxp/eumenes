@@ -726,6 +726,7 @@ export async function harness(options: HarnessOptions = {}) {
 		queue,
 		agents: toolchain.agents,
 		toolchains: routing,
+		artifactCatalog: toolchain.actionRequests,
 		specialist: createSpecialistPort({
 			routing,
 			registry: toolchain.registry,

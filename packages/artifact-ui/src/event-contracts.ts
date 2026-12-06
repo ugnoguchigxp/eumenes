@@ -26,6 +26,8 @@ export type ArtifactEvent = {
 		| "usage-query"
 		| "usage-refresh"
 		| "usage-rate-save"
+		| "othello-move"
+		| "othello-start"
 		| "external-app-open"
 		| "dots-project-role"
 		| "work-select"

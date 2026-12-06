@@ -218,8 +218,7 @@ export function isUtteranceRound(
 	return (
 		options?.toolChoice !== "none" &&
 		!!options?.tools?.some(
-			({ function: { name } }) =>
-				name === "find_toolchain" || name === "read_note",
+			({ function: { name } }) => name === "find_toolchain" || name === "note",
 		)
 	);
 }

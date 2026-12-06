@@ -292,6 +292,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		changed: schedule,
 		exclude: excludeRefs,
 		save: () => save(),
+		saveAssignment: saveScopeInTransaction,
 	});
 	return {
 		recover: () => recoverAgendaRecords(deps, goalAgenda, hostDigest),

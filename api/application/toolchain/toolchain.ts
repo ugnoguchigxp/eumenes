@@ -62,6 +62,7 @@ import { DEFAULT_TIMER_SCOPE } from "../../domains/timers";
 import { createAgentRuntime } from "../../domains/agent-runtime";
 import { createTimerAdapter } from "../timers/timer-adapter";
 import { createUsageAdapter } from "../usage/usage-adapter";
+import { createOthelloAdapter } from "../othello/othello-adapter";
 import type { SchedulerAdapterPorts } from "../scheduler/scheduler-adapter";
 import {
 	createSettingsAdapter,
@@ -256,6 +257,7 @@ const createResearchRuntime = (
 /** Backends enabled by the host's available service ports. */
 function enabledBackends(options: ToolchainOptions) {
 	return new Set([
+		"othello",
 		...(options.docling ? ["docling"] : []),
 		...(options.canvasAdapter ? ["canvas"] : []),
 		...(options.markdown ? ["markdown", "development-supervision"] : []),
@@ -390,6 +392,7 @@ export async function createToolchain(
 			: []),
 		createSupervisionAdapter(() => supervision),
 		createPipelinesAdapter(() => taskRuntime),
+		createOthelloAdapter(),
 		...(shared && options.kanbanSdk
 			? [
 					shared,

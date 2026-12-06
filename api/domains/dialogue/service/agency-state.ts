@@ -16,6 +16,7 @@ import { agencyForgetting } from "./agency-forgetting";
 import { refreshAgencyDependencies } from "./agency-memory";
 import { staleAgencySources } from "./agency-sources";
 import type { Database } from "bun:sqlite";
+import { pendingWorkSources } from "../repository/work-intake";
 import {
 	revokeAgencyWork,
 	agencyWorkActive,
@@ -99,6 +100,7 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 						: [];
 				});
 	return {
+		pendingWorkSourcesInTransaction: pendingWorkSources,
 		recoverForgottenInTransaction(db: Database) {
 			if (!deps.memory) return;
 			// Remove tombstoned Record references before re-registering any retained dependencies.

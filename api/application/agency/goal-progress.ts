@@ -11,10 +11,12 @@ import type {
 } from "eumenes-agency/agenda/runtime";
 import { type Ledger } from "eumenes-thought-plan";
 import type { QueueService } from "../../domains/queue";
+import type { Settings } from "../../domains/settings/contracts";
 import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import {
 	resumeLegacyDesignFailure,
+	type AdvanceGoalProgress,
 	type Designed,
 	type GoalDesignPreparation,
 } from "./goal-design-documents";
@@ -36,12 +38,14 @@ import {
 	cycleOf,
 	deliberateGoal,
 	answeredRefs,
+	freshGoalCycle,
 	ownRun,
 	parkDelayMs,
 	withCycle,
 	type GoalCycle,
 } from "./goal-deliberation";
-import { thoughtCounted } from "./goal-thought-budget";
+import { thoughtCounted, thoughtLimitReached } from "./goal-thought-budget";
+import { workDeclined } from "./goal-work-confirmation";
 
 import {
 	createGoalAdvanceHandler,
@@ -107,6 +111,9 @@ export interface GoalProgressPorts {
 	) => boolean;
 	readonly sourceText?: (db: Database, ref: string) => string | null;
 	readonly enabled: (db: Database) => boolean;
+	readonly workMode?: (
+		db: Database,
+	) => NonNullable<Settings["agency"]["goalWorkMode"]>;
 	readonly owners: Readonly<Record<string, GoalOwnerPort>>;
 	readonly prepareDesign?: (
 		db: Database,
@@ -270,6 +277,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 		claimId: string,
 		cycle?: Partial<GoalCycle>,
 	) {
+		const hold = note === thoughtLimitReached || note === workDeclined;
 		// The step is cleared below; this line keeps which step could not go on, for the goal's later reading.
 		log.warn("agency.goal_parked", {
 			reason: note,
@@ -284,7 +292,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 			(current) => ({
 				phase: "waiting",
 				// Looked at again later even if nothing changes: 1 hour, then twice as long each time, up to 24 hours.
-				dueAtMs: now() + parkDelayMs(cycleOf(current).parks),
+				dueAtMs: hold ? null : now() + parkDelayMs(cycleOf(current).parks),
 				state: {
 					...withCycle(current.state, {
 						...parkedCycle(current, note, cycle),
@@ -294,12 +302,23 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 					}),
 					problem: note,
 					next: null,
-					watch: {
-						ref: "configuration-or-input",
-						producer: "goal-configuration",
-						condition: "推論経路、利用可能な能力、または資料が更新される",
-						dueAtMs: null,
-					},
+					watch:
+						note === workDeclined
+							? null
+							: {
+									ref: "configuration-or-input",
+									producer: "goal-configuration",
+									condition:
+										note === thoughtLimitReached
+											? [
+													"思考回数の上限に達した",
+													cycle?.reason ?? cycleOf(current).reason,
+												]
+													.filter(Boolean)
+													.join("。")
+											: "推論経路、利用可能な能力、または資料が更新される",
+									dueAtMs: null,
+								},
 				},
 			}),
 			claimId,
@@ -399,53 +418,85 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 			}
 		},
 
-		notifyDocumentInTransaction(
-			db: Database,
-			key: GoalProgressKey,
-			access: GoalAccess,
-			evidence: GoalObservation,
-			current: (db: Database, progress: GoalProgress) => boolean,
-			retainWhileWaiting = false,
-		) {
-			const result = goals.observeInTransaction(db, access, key, evidence, {
-				current,
-			});
-			if (result.status === "applied") submit(db, result.progress);
-			if (result.status !== "stale" || !retainWhileWaiting || evidence.attempt)
-				return result.status;
-			const live = goals.activeProgressInTransaction(db, access, key);
-			if (!live || live.phase !== "waiting") return "stale";
-			if (!current(db, live)) return "forbidden";
-			const entries = new Map(
-				live.state.evidence.map((item) => [item.ref, item]),
-			);
-			const changed = new Set<string>();
-			for (const item of evidence.evidence ?? []) {
-				const previous = entries.get(item.ref);
-				if (previous?.version === item.version) {
-					if (previous.digest !== item.digest) return "conflict";
-				} else {
-					entries.set(item.ref, item);
-					changed.add(item.ref);
-				}
-			}
-			if (!changed.size) return "replayed";
-			return advance(db, live, (row) => ({
-				phase: row.phase,
-				dueAtMs: row.dueAtMs,
-				state: {
-					...row.state,
-					evidence: [...entries.values()],
-					criteria: row.state.criteria.map((criterion) =>
-						criterion.evidenceRefs.some((ref) => changed.has(ref))
-							? { ...criterion, status: "open", evidenceRefs: [] }
-							: criterion,
+		notifyDocumentInTransaction: createGoalDocumentObserver(
+			goals,
+			advance,
+			submit,
+		),
+	};
+}
+
+function createGoalDocumentObserver(
+	goals: GoalStore,
+	advance: AdvanceGoalProgress,
+	submit: (db: Database, row: GoalProgress) => void,
+) {
+	return function observeDocument(
+		db: Database,
+		key: GoalProgressKey,
+		access: GoalAccess,
+		evidence: GoalObservation,
+		current: (db: Database, progress: GoalProgress) => boolean,
+		retainWhileWaiting = false,
+	) {
+		const result = goals.observeInTransaction(db, access, key, evidence, {
+			current,
+		});
+		if (result.status === "applied") {
+			if (
+				result.progress.state.problem === thoughtLimitReached &&
+				result.progress.phase === "ready" &&
+				evidence.evidence?.length
+			)
+				advance(db, result.progress, (row) => ({
+					phase: "ready",
+					state: withCycle(
+						{ ...row.state, problem: null },
+						freshGoalCycle(row),
 					),
-				},
-			}))
-				? "applied"
-				: "stale";
-		},
+				}));
+			else submit(db, result.progress);
+		}
+		if (result.status !== "stale" || !retainWhileWaiting || evidence.attempt)
+			return result.status;
+		const live = goals.activeProgressInTransaction(db, access, key);
+		if (!live || live.phase !== "waiting") return "stale";
+		if (!current(db, live)) return "forbidden";
+		const entries = new Map(
+			live.state.evidence.map((item) => [item.ref, item]),
+		);
+		const changed = new Set<string>();
+		for (const item of evidence.evidence ?? []) {
+			const previous = entries.get(item.ref);
+			if (previous?.version === item.version) {
+				if (previous.digest !== item.digest) return "conflict";
+			} else {
+				entries.set(item.ref, item);
+				changed.add(item.ref);
+			}
+		}
+		if (!changed.size) return "replayed";
+		const resume = live.state.problem === thoughtLimitReached;
+		return advance(db, live, (row) => ({
+			phase: resume ? "ready" : row.phase,
+			dueAtMs: resume ? null : row.dueAtMs,
+			state: {
+				...(resume
+					? withCycle(
+							{ ...row.state, problem: null, watch: null },
+							freshGoalCycle(row),
+						)
+					: row.state),
+				evidence: [...entries.values()],
+				criteria: row.state.criteria.map((criterion) =>
+					criterion.evidenceRefs.some((ref) => changed.has(ref))
+						? { ...criterion, status: "open", evidenceRefs: [] }
+						: criterion,
+				),
+			},
+		}))
+			? "applied"
+			: "stale";
 	};
 }
 

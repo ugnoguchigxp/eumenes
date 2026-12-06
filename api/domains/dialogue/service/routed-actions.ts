@@ -4,7 +4,7 @@ import type { Turn } from "./routed-turn";
 import { ARGUMENT_CHARS, ASK_STEP } from "./tool-exchange";
 
 /** A work tool either finishes the reply, returns control to the conversation, or explains a refusal. */
-export type Step = "done" | "talk" | { retry: string };
+export type Step = "done" | "talk" | { retry: string; code?: string };
 
 /** A hand-over's end: the reply is finished, the work is the agent's assignment (the reply goes on), or it is refused. */
 export type Handed = Step | { assigned: Record<string, unknown> };
@@ -63,8 +63,8 @@ export async function handWith(
 		toolchain: candidate.id,
 		// Keep the complete words for request-based delegation.
 		request: typeof fields.request === "string" ? fields.request : words,
-		...(candidate.execution === "task" &&
-		candidate.inputs &&
+		...((candidate.commandInputs ||
+			(candidate.execution === "task" && candidate.inputs)) &&
 		fields.inputs !== undefined
 			? { inputs: fields.inputs }
 			: {}),
@@ -85,7 +85,11 @@ export async function handWith(
 			? { resolveUnsaved: "discard" as const }
 			: {}),
 	});
-	if ("refused" in handed) return { retry: turn.reasonOf(handed.refused) };
+	if ("refused" in handed)
+		return {
+			retry: turn.reasonOf(handed.refused),
+			code: handed.refused.message,
+		};
 	if (handed.outcome.end) return "done";
 	const result = handed.outcome.result as {
 		delegated?: unknown;
@@ -93,7 +97,6 @@ export async function handWith(
 	};
 	if (result.delegated === true)
 		return { assigned: result as Record<string, unknown> };
-	return {
-		retry: `${candidate.title}: ${String(result.code ?? "not_delegated")}`,
-	};
+	const code = String(result.code ?? "not_delegated");
+	return { retry: `${candidate.title}: ${code}`, code };
 }

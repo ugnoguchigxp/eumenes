@@ -25,7 +25,11 @@ import { holdNote, noteRef, type AgendaScope } from "./always-on-scope";
 import { researchThought, stepThoughts, think } from "./always-on-thoughts";
 import { holdAwayMaterial } from "./always-on-presence";
 import type { ScopePatch } from "./always-on-checkpoint";
-import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
+import {
+	baseRef,
+	type AgendaNote,
+	type AgendaResearchTicket,
+} from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
 import {
 	assignmentViews,
@@ -304,6 +308,28 @@ async function handleTicket(
 		c.revision++;
 		return;
 	}
+	const promised = c.agent
+		.view()
+		.items.some(
+			(item) =>
+				item.id === ticket.itemId && item.kind === "talk" && item.promised,
+		);
+	const activeWorkRefs = new Set(
+		[...c.assignments.values()].flatMap(
+			(assignment) => assignment.basisRefs ?? [],
+		),
+	);
+	const speechAllowed = (db: Database) => {
+		const state = speech(db);
+		if (state !== "ok" || promised) return state;
+		const sources =
+			deps.state?.pendingWorkSourcesInTransaction?.(db, c.id) ?? [];
+		return ticket.refs.some(
+			(id) => activeWorkRefs.has(baseRef(id)) || sources.includes(baseRef(id)),
+		)
+			? "stale"
+			: "ok";
+	};
 	let deliveredAt: number | null = null;
 	for (;;) {
 		const at = now();
@@ -314,7 +340,7 @@ async function handleTicket(
 				c,
 				ticket,
 				at,
-				current: speech,
+				current: speechAllowed,
 			});
 			deliveredAt = at;
 			// What it promised, written into the conversation in charge, waits for a welcome back (a Live line is heard

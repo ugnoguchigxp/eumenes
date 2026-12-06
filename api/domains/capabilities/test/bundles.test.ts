@@ -413,6 +413,11 @@ test("each kind of reference problem is refused", async () => {
 				"schema_mismatch",
 			],
 			[
+				"a direct command without a conversation request field",
+				(b) => (b.bindings[0].directRequest = true),
+				"invalid_format",
+			],
+			[
 				"numeric field used for the conversation request",
 				(b) =>
 					(b.bindings[0].tools[0].conversationRequestField = "durationSeconds"),

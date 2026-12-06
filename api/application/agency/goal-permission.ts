@@ -15,6 +15,12 @@ import { goalDigest } from "./goal-progress-context";
 import type { createGoalProgress } from "./goal-progress";
 import type { GoalWorkspaceRegistry } from "./goal-workspaces";
 import { goalDecisionSummary } from "./goal-decision-summary";
+import {
+	isWorkQuestion,
+	recordWorkDecision,
+	type WorkDecision,
+} from "./goal-work-confirmation";
+import { thoughtLimitReached } from "./goal-thought-budget";
 
 type WorkPorts = {
 	readonly store: Pick<SqliteStore, "read" | "write">;
@@ -42,6 +48,16 @@ type WorkPorts = {
 	readonly nowMs?: () => number;
 };
 type UserWords = Parameters<GoalReplyWorkPort["register"]>[1];
+type WorkConfirmationTarget = GoalTarget & {
+	questionRef: string;
+	decision: WorkDecision;
+};
+export type ConfirmGoalWork = (
+	conversationId: string,
+	target: WorkConfirmationTarget,
+	user: UserWords,
+	signal: AbortSignal,
+) => Promise<void>;
 
 function slotProgress(
 	goals: GoalStore,
@@ -116,12 +132,13 @@ function createGoalList(ports: WorkPorts) {
 							.filter(
 								({ answeredBy, resolution }) => !answeredBy && !resolution,
 							)
-							.map(({ ref, criterionIds, missing, question, owner }) => ({
-								ref,
-								criterionIds,
-								missing,
-								question,
-								...(owner && { owner }),
+							.map((item) => ({
+								ref: item.ref,
+								criterionIds: item.criterionIds,
+								missing: item.missing,
+								question: item.question,
+								...(item.owner && { owner: item.owner }),
+								...(isWorkQuestion(item) && { confirmation: true }),
 							})),
 						evidence: row.state.evidence.map(({ ref, version }) => ({
 							ref,
@@ -147,6 +164,114 @@ function createGoalList(ports: WorkPorts) {
 			return { slots, workspaces: ports.workspaces.list() };
 		});
 }
+function requireCurrentUser(
+	ports: WorkPorts,
+	db: Database,
+	user: UserWords,
+	conversationId: string,
+) {
+	const found = ports.conversation.sourceInTransaction(db, user.id);
+	if (
+		found.state !== "available" ||
+		found.message.role !== "user" ||
+		found.message.conversationId !== conversationId ||
+		found.message.text !== user.text ||
+		ports.blocked(db, user.id)
+	)
+		throw new Error("goal_source_not_current");
+}
+
+async function confirmGoalWork(
+	ports: WorkPorts,
+	conversationId: string,
+	target: WorkConfirmationTarget,
+	user: UserWords,
+	signal: AbortSignal,
+) {
+	const { store, goals, access } = ports;
+	await store.write((db) => {
+		signal.throwIfAborted();
+		requireCurrentUser(ports, db, user, conversationId);
+		goals.goalAtSlotInTransaction(db, access, target);
+		const row = goals.activeProgressInTransaction(db, access, {
+			principal: access.principal,
+			goalId: target.goalId,
+			goalRevision: target.revision,
+		});
+		const question = row?.state.questions.find(
+			({ ref }) => ref === target.questionRef,
+		);
+		if (
+			!row ||
+			row.deliveryConversationId !== conversationId ||
+			!question ||
+			!isWorkQuestion(question) ||
+			question.resolution
+		)
+			throw new Error("goal_question_not_current");
+		if (
+			question.answeredBy === user.id &&
+			question.workConfirmation.decision === target.decision
+		)
+			return;
+		if (
+			row.currentWorkId !== null ||
+			row.phase === "verifying" ||
+			question.answeredBy ||
+			!question.workConfirmation.proposed
+		)
+			throw new Error("goal_question_not_current");
+		const next = goals.transitionProgressInTransaction(
+			db,
+			access,
+			row,
+			row.progressVersion,
+			(current) =>
+				recordWorkDecision(current, question, target.decision, user.id),
+		);
+		if (!next) throw new Error("goal_question_not_current");
+		ports.progress.submitInTransaction(db, next);
+	});
+	ports.progress.wake();
+}
+
+function answerGoalQuestion(
+	{ goals, access }: WorkPorts,
+	db: Database,
+	row: GoalProgress,
+	questionRef: string | null | undefined,
+	userId: string,
+	now: number,
+) {
+	if (!questionRef) throw new Error("goal_question_required");
+	const question = row.state.questions.find(({ ref }) => ref === questionRef);
+	if (question && isWorkQuestion(question))
+		throw new Error("goal_work_decision_required");
+	const answer = goals.answerGoalQuestionInTransaction(
+		db,
+		access,
+		row,
+		questionRef,
+		userId,
+		now,
+	);
+	if (answer.status === "stale" || answer.status === "conflict")
+		throw new Error("goal_question_not_current");
+	const next = answer.status === "applied" ? (answer.progress ?? null) : null;
+	if (next?.phase !== "waiting" || next.state.problem !== thoughtLimitReached)
+		return next;
+	return goals.transitionProgressInTransaction(
+		db,
+		access,
+		next,
+		next.progressVersion,
+		(current) => ({
+			phase: "ready",
+			state: { ...current.state, problem: null, watch: null },
+		}),
+	);
+}
+
 export function createGoalReplyWork(ports: WorkPorts) {
 	const { store, goals, access } = ports;
 	const clock = ports.nowMs ?? Date.now;
@@ -155,21 +280,6 @@ export function createGoalReplyWork(ports: WorkPorts) {
 		kind: "message",
 		id,
 	});
-	const sourceUnchanged = (
-		db: Database,
-		user: UserWords,
-		conversationId: string,
-	) => {
-		const found = ports.conversation.sourceInTransaction(db, user.id);
-		if (
-			found.state !== "available" ||
-			found.message.role !== "user" ||
-			found.message.conversationId !== conversationId ||
-			found.message.text !== user.text ||
-			ports.blocked(db, user.id)
-		)
-			throw new Error("goal_source_not_current");
-	};
 	const list = createGoalList(ports);
 
 	function authorize(
@@ -223,7 +333,7 @@ export function createGoalReplyWork(ports: WorkPorts) {
 			async register(input, user, signal) {
 				const saved = await store.write((db) => {
 					signal.throwIfAborted();
-					sourceUnchanged(db, user, conversationId);
+					requireCurrentUser(ports, db, user, conversationId);
 					const goal = goals.registerInTransaction(
 						db,
 						access,
@@ -287,7 +397,7 @@ export function createGoalReplyWork(ports: WorkPorts) {
 				let wakeLegacy = false;
 				const saved = await store.write((db) => {
 					signal.throwIfAborted();
-					sourceUnchanged(db, user, conversationId);
+					requireCurrentUser(ports, db, user, conversationId);
 					const { slot, goalId, revision } = input;
 					const target: GoalTarget = { slot, goalId, revision };
 					const goal = goals.goalAtSlotInTransaction(db, access, target);
@@ -359,6 +469,7 @@ export function createGoalReplyWork(ports: WorkPorts) {
 							if (
 								input.questionRef &&
 								(!question ||
+									isWorkQuestion(question) ||
 									question.resolution ||
 									(question.answeredBy && question.answeredBy !== user.id))
 							)
@@ -413,21 +524,16 @@ export function createGoalReplyWork(ports: WorkPorts) {
 							if (revoked.status === "applied") next = revoked.progress;
 							break;
 						}
-						case "answer_question": {
-							if (!input.questionRef) throw new Error("goal_question_required");
-							const answer = goals.answerGoalQuestionInTransaction(
+						case "answer_question":
+							next = answerGoalQuestion(
+								ports,
 								db,
-								access,
 								prior,
 								input.questionRef,
 								user.id,
 								clock(),
 							);
-							if (answer.status === "stale" || answer.status === "conflict")
-								throw new Error("goal_question_not_current");
-							if (answer.status === "applied") next = answer.progress ?? null;
 							break;
-						}
 						default:
 							throw new Error("goal_operation_forbidden");
 					}
@@ -440,5 +546,7 @@ export function createGoalReplyWork(ports: WorkPorts) {
 			},
 		};
 	}
-	return Object.assign(workReply, { list: () => list() });
+	const confirm: ConfirmGoalWork = (...input) =>
+		confirmGoalWork(ports, ...input);
+	return Object.assign(workReply, { list: () => list(), confirm });
 }

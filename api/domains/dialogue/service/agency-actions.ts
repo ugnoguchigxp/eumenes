@@ -138,7 +138,9 @@ function launch(
 					source,
 					chainRevisionId: input.revisionId,
 					request: input.question,
-					arguments: input.arguments,
+					arguments: entry.runtime.binding?.directRequest
+						? (input.details?.inputs ?? input.arguments)
+						: input.arguments,
 					references,
 					deadline: input.deadline,
 					startKey: input.rootId,

@@ -117,6 +117,16 @@ export function claudeWorkspace(
 				workspaceRef,
 				lease ?? { ownerRef: owner(workId), executorId, epoch: workId },
 			);
+			// A stop confirmed later (recovery) frees the hold its unconfirmed stop left behind.
+			if (
+				confirmed &&
+				guard?.state === "unknown" &&
+				guard.ownerRef === owner(workId) &&
+				guard.executorId === executorId
+			) {
+				recoverWorkspaceReleaseInTransaction(db, guard);
+				return;
+			}
 			if (
 				guard?.ownerRef === owner(workId) &&
 				guard.executorId === executorId &&

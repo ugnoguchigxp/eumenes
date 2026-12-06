@@ -20,7 +20,7 @@ import {
 import { insertInferenceError, type RequestRow } from "../repository";
 import { recordAttemptStart, resolveSession } from "./attempt-record";
 import { toInferenceError } from "./memory-ledger";
-import { encodeSections, inputSections, tailSections } from "./input-sections";
+import { recordInputSections } from "./input-sections";
 import { fallbackErrors, safeError } from "./errors";
 import { operationOutputMessages } from "../contracts/operation-output";
 
@@ -104,37 +104,25 @@ async function attempt(
 		...logFields,
 		reason: r.reason ?? undefined,
 	});
-	if (row.purpose === "llm" && Array.isArray(r.input)) {
-		// Where the cached prefix of two calls breaks is read from these: labels, tokens and hashes, never text.
-		// A measurement never changes the call: whatever it throws on, nothing is logged and the call goes on.
-		try {
-			const sections = inputSections({
+	const measuresOnSend =
+		source === "cloud" &&
+		r.selected?.connection.kind === "codex-sdk" &&
+		r.session?.prepareCodexInput;
+	if (row.purpose === "llm" && Array.isArray(r.input) && !measuresOnSend)
+		recordInputSections(
+			{
+				...logFields,
+				conversationId: r.session?.agentSession?.conversationId ?? undefined,
+			},
+			{
 				messages: r.input,
 				tools: r.tools,
 				outputSchema:
 					r.outputContract?.outputSchema ??
 					r.session?.outputSchema ??
 					r.control?.outputSchema,
-			});
-			log.info("inference.input_sections", {
-				...logFields,
-				conversationId: r.session?.agentSession?.conversationId ?? undefined,
-				count: sections.length,
-				sections: encodeSections(sections),
-			});
-			// What the last message is made of (the part that changes with every call), by fixed labels and sizes.
-			const tail = tailSections(r.input, row.subject.startsWith("background:"));
-			if (tail.length)
-				log.info("inference.input_tail", {
-					...logFields,
-					conversationId: r.session?.agentSession?.conversationId ?? undefined,
-					count: tail.length,
-					sections: encodeSections(tail),
-				});
-		} catch {
-			// Nothing is logged for an input that could not be measured.
-		}
-	}
+			},
+		);
 	const callOptions = callOptionsFor(r, attemptId, source);
 	const abort = new AbortController();
 	const limit = attemptLimit(r, source, abort);

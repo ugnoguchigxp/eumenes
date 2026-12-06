@@ -165,7 +165,8 @@ export function createToolchainRouting(
 				? undefined
 				: runtime;
 		}
-		const adapterRef = bound.binding.document.adapterRef;
+		const binding = bound.binding.document;
+		const adapterRef = binding.adapterRef;
 		const adapter = registry.get(adapterRef);
 		let available = false;
 		if (adapter) {
@@ -175,10 +176,13 @@ export function createToolchainRouting(
 			if (cached === undefined) known.set(adapterRef, available);
 		}
 		return {
-			execution: bound.binding.document.execution,
+			execution: binding.execution,
 			binding: {
 				bindingRevisionId: bound.binding.revisionId,
 				adapterRef,
+				...(binding.execution === "command" && binding.directRequest
+					? { directRequest: true as const }
+					: {}),
 				...(bound.artifact
 					? { artifactRevisionId: bound.artifact.revisionId }
 					: {}),
@@ -210,9 +214,38 @@ export function createToolchainRouting(
 			return !!runtime && (!runtime.binding || runtime.binding.available);
 		},
 	});
-	/** The card with the instant execution's typed arguments. */
+	/** The card with the arguments its execution takes from the conversation. */
 	const enrich = (db: Database, card: Parameters<typeof instant.card>[1]) =>
 		instant.card(db, card).map((candidate) => {
+			if (candidate.execution === "command") {
+				const binding = capabilities.toolchainBindingInTransaction(
+					db,
+					candidate.revisionId,
+				)?.binding.document;
+				if (binding?.execution === "command" && binding.directRequest) {
+					const tool = binding.tools[0]!;
+					const schema = schemas.resolveInTransaction(db, tool.inputSchemaRef);
+					if (schema) {
+						const { properties, required } = z.toJSONSchema(schema);
+						const requestField = tool.conversationRequestField!;
+						return {
+							...candidate,
+							commandInputs: {
+								type: "object",
+								properties: Object.fromEntries(
+									Object.entries(properties ?? {}).filter(
+										([name]) => name !== requestField,
+									),
+								),
+								required: (required ?? []).filter(
+									(name) => name !== requestField,
+								),
+								additionalProperties: false,
+							},
+						};
+					}
+				}
+			}
 			if (candidate.execution !== "task") return candidate;
 			const declared = registeredTask(
 				capabilities,
@@ -289,7 +322,7 @@ export function createToolchainRouting(
 			};
 		},
 		catalogInTransaction: (db) => [...catalog(db)],
-		screenInTransaction(db, revisionId) {
+		screenInTransaction(db, revisionId, screen) {
 			const entry = capabilities
 				.artifactsInTransaction(db)
 				.find((item) => item.artifactRevisionId === revisionId);
@@ -305,6 +338,18 @@ export function createToolchainRouting(
 				variants: parsed.data.variants.map((variant) => variant.id),
 				defaultVariant: parsed.data.defaultVariant,
 				adapterRefs: entry.adapterRefs,
+				facts: screen
+					? entry.adapterRefs.flatMap((ref) => {
+							const adapter = registry.get(ref);
+							const usable =
+								adapter?.artifactAvailableInTransaction?.(db) ??
+								adapter?.availableInTransaction(db);
+							const lines = usable
+								? adapter?.screenFactsInTransaction?.(db, screen)
+								: undefined;
+							return lines?.length ? [lines] : [];
+						})
+					: [],
 			};
 		},
 		resolveInTransaction(db, revisionId) {

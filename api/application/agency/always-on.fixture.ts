@@ -99,6 +99,8 @@ export async function agendaFixture(
 		>;
 		/** Drive assignments through dialogue's actual delegate operation. */
 		connectAssignments?: boolean;
+		/** Run the structured work decision before generating the conversation reply. */
+		routeWork?: boolean;
 		pausedConversations?: AgencyHostDeps["pausedConversations"];
 		goals?: Pick<
 			NonNullable<AgencyHostDeps["agendaGoals"]>,
@@ -117,6 +119,19 @@ export async function agendaFixture(
 			? {
 					agency: {
 						assign: (input) => host.dialoguePort.assign!(input),
+						...(options.routeWork
+							? {
+									assignWorkInTransaction: (
+										...args: Parameters<
+											NonNullable<
+												ReturnType<
+													typeof createAlwaysOnHost
+												>["dialoguePort"]["assignWorkInTransaction"]
+											>
+										>
+									) => host.dialoguePort.assignWorkInTransaction!(...args),
+								}
+							: {}),
 						servesRepliesInTransaction: (db, id) =>
 							host.dialoguePort.servesRepliesInTransaction!(db, id),
 						linkReplyResourcesInTransaction: (...args) =>
@@ -477,6 +492,7 @@ export async function replyWith(
 		conversationId?: string;
 		runId?: string;
 		messageIds?: string[];
+		readOnly?: boolean;
 		host?: Pick<typeof f.host, "conversationAgent">;
 		/** The host's own read tools: the names it offers (each answers `host tool`). */
 		hostTools?: readonly string[];
@@ -495,6 +511,7 @@ export async function replyWith(
 			{ role: "system", content: "fixture system" },
 			{ role: "user", content: "## User\nfixture user" },
 		],
+		...(options.readOnly ? { readOnly: true } : {}),
 		chat: {
 			async complete(request) {
 				seen.push(request.messages.map((m) => ({ ...m })));

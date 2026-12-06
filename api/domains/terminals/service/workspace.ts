@@ -1,4 +1,5 @@
 import { getLogger } from "../../../infrastructure/logger";
+import type { TerminalSessionView } from "../contracts";
 import type {
 	Runtime,
 	Session,
@@ -30,14 +31,17 @@ export async function releaseDirectWorkspace(
 
 /** Authorization is awaited before PTY IO; pending input also prevents an idle handoff. */
 export function createWorkspaceSessions(rt: Runtime, sessions: Sessions) {
+	let startingDirect: Promise<TerminalSessionView> | null = null;
+	const restarting = new Map<string, Promise<TerminalSessionView>>();
+
 	async function launch(
 		identity: TerminalWorkspaceIdentity,
-		start: () => Session,
+		start: () => Promise<Session>,
 		existing?: Session,
 	) {
 		await rt.options.workspace?.reserveDirect(identity);
 		try {
-			return sessionView(start());
+			return sessionView(await start());
 		} catch (error) {
 			await releaseDirectWorkspace(rt, identity, existing);
 			throw error;
@@ -46,20 +50,39 @@ export function createWorkspaceSessions(rt: Runtime, sessions: Sessions) {
 
 	return {
 		async startGuarded(request: { title?: string } & TerminalSize) {
-			if (!rt.command) throw new Error("terminal_unavailable");
+			if (!rt.resolveCommand()) throw new Error("terminal_unavailable");
+			const live = sessions
+				.all()
+				.findLast(
+					(s) => s.owner === "direct" && sessions.isLive(s) && !s.closing,
+				);
+			if (live) return sessionView(live);
+			if (startingDirect) return startingDirect;
 			const id = crypto.randomUUID();
-			return launch(
+			const promise = launch(
 				{ sessionId: id, owner: "direct", cwd: rt.options.cwd, run: 1 },
-				() => sessions.open(request, id),
-			);
+				() => sessions.openManaged(request, id),
+			).finally(() => {
+				if (startingDirect === promise) startingDirect = null;
+			});
+			startingDirect = promise;
+			return promise;
 		},
 		async restartGuarded(id: string, size: TerminalSize) {
+			if (!rt.resolveCommand()) throw new Error("terminal_unavailable");
 			const session = sessions.find(id);
-			return launch(
+			const active = restarting.get(id);
+			if (active) return active;
+			if (sessions.isLive(session)) throw new Error("terminal_running");
+			const promise = launch(
 				workspaceIdentity(session, session.run + 1),
-				() => sessions.restart(id, size),
+				() => sessions.restartManaged(id, size),
 				session,
-			);
+			).finally(() => {
+				restarting.delete(id);
+			});
+			restarting.set(id, promise);
+			return promise;
 		},
 		async inputGuarded(id: string, data: string) {
 			const session = sessions.find(id);
@@ -72,7 +95,7 @@ export function createWorkspaceSessions(rt: Runtime, sessions: Sessions) {
 				await rt.options.workspace?.assertInput(workspaceIdentity(session));
 				if (session.pty !== pty || session.run !== run || session.closing)
 					throw new Error("terminal_workspace_releasing");
-				sessions.input(id, data);
+				await sessions.input(id, data);
 			} finally {
 				session.pendingManualInputs--;
 			}

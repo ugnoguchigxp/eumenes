@@ -5,7 +5,7 @@ const TO = "【気持ちの絵文字】";
 
 /**
  * The package's lines that Eumenes does not repeat, each the whole line. A rule stands in one place: these are in a
- * tool's own description (`start_preparation`, `show_note`, `read_note`, `set_quiet`), in the speaking rule
+ * tool's own description (`start_preparation`, `note`, `set_quiet`), in the speaking rule
  * (`dialogue.contexts.agency.spoken`), in the facts rule (`dialogue.contexts.agency.talk-facts`) or are merged into
  * `dialogue.contexts.agency.always-on-reply`. A line the package changes is no longer this one, so it is used as the
  * package writes it; `missingLeftOut` (checked by the test) says which of these the package no longer has.

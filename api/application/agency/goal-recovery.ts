@@ -5,8 +5,13 @@ import type {
 	GoalStore,
 } from "eumenes-agency/agenda/runtime";
 import { goalAccess } from "./goal-progress-context";
+import { cycleOf, freshGoalCycle, withCycle } from "./goal-deliberation";
 import type { GoalProgressPorts } from "./goal-progress";
 import { goalHasParkedWork, goalTerminal, goalSlotBusy } from "./goal-receipts";
+import {
+	isLegacyThoughtQuestion,
+	thoughtLimitReached,
+} from "./goal-thought-budget";
 
 export const openJob = (state: string | undefined) =>
 	state === "queued" || state === "running" || state === "retry_wait";
@@ -183,19 +188,20 @@ export function createGoalRecovery(
 				goals.activeProgressInTransaction(db, goalAccess(row), row)
 			) {
 				recoverDelivery(db, row);
-				if (ports.reconcileConfiguration) {
-					if (ports.enabled(db)) {
-						const configured = ports.reconcileConfiguration(db, row);
-						if (resumeDesignFailure(db, configured)) continue;
-						if (configured.progressVersion !== row.progressVersion)
-							submit(db, configured);
-					}
+				if (!ports.enabled(db)) continue;
+				const configured = ports.reconcileConfiguration?.(db, row) ?? row;
+				const changed = configured.progressVersion !== row.progressVersion;
+				if (
+					resumeAfterThoughtStop(db, row, configured, changed) ||
+					resumeDesignFailure(db, configured)
+				)
 					continue;
-				}
-				if (ports.enabled(db) && resumeDesignFailure(db, row)) continue;
+				if (changed) submit(db, configured);
+				if (ports.reconcileConfiguration) continue;
 			}
 			if (
 				row.phase !== "waiting" ||
+				row.state.problem === thoughtLimitReached ||
 				row.state.watch?.producer !== "goal-configuration" ||
 				!goals.activeProgressInTransaction(db, goalAccess(row), row) ||
 				!scopeAllowed(db, row)
@@ -206,6 +212,58 @@ export function createGoalRecovery(
 				state: { ...current.state, watch: null, problem: null },
 			}));
 		}
+	}
+	function resumeAfterThoughtStop(
+		db: Database,
+		before: GoalProgress,
+		row: GoalProgress,
+		changed: boolean,
+	) {
+		const open = row.state.questions.filter(
+			(question) => !question.answeredBy && !question.resolution,
+		);
+		const legacy = new Set(
+			open.filter(isLegacyThoughtQuestion).map(({ ref }) => ref),
+		);
+		if (
+			!legacy.size &&
+			!(changed && before.state.problem === thoughtLimitReached)
+		)
+			return false;
+		return (
+			advance(db, row, (current) => {
+				const preserve =
+					current.currentWorkId !== null || current.phase === "verifying";
+				return {
+					phase: preserve
+						? current.phase
+						: legacy.size && open.some(({ ref }) => !legacy.has(ref))
+							? "needs_user"
+							: "ready",
+					dueAtMs: preserve ? current.dueAtMs : null,
+					state: withCycle(
+						{
+							...current.state,
+							...(!preserve && { problem: null, next: null, watch: null }),
+							questions: current.state.questions.map((question) =>
+								legacy.has(question.ref)
+									? {
+											...question,
+											resolution: {
+												observationRef: question.ref,
+												contextId: question.ref,
+												progressVersion: current.progressVersion,
+												reason: "思考回数の上限を進捗として扱う。",
+											},
+										}
+									: question,
+							),
+						},
+						preserve ? cycleOf(current) : freshGoalCycle(current),
+					),
+				};
+			}) !== null
+		);
 	}
 	const listen = () => {
 		if (unsubscribe) return;

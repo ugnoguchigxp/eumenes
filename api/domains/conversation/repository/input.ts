@@ -76,12 +76,19 @@ export const utteranceNoticeMigration = {
 	sql: `ALTER TABLE conversation_utterances ADD COLUMN notice_text TEXT;`,
 };
 
-export const utteranceTokensMigration = {
-	id: "conversation/0022-utterance-token-estimates",
-	after: ["conversation/0021-reset-unverified-summaries"],
-	sql: `ALTER TABLE conversation_utterances ADD COLUMN text_tokens INTEGER;
+export const inputWindowMigrations = [
+	{
+		id: "conversation/0022-utterance-token-estimates",
+		after: ["conversation/0021-reset-unverified-summaries"],
+		sql: `ALTER TABLE conversation_utterances ADD COLUMN text_tokens INTEGER;
 ALTER TABLE conversation_utterances ADD COLUMN tool_tokens INTEGER;`,
-};
+	},
+	{
+		id: "conversation/0023-codex-thread-cut",
+		after: ["conversation/0022-utterance-token-estimates"],
+		sql: `ALTER TABLE conversation_cuts ADD COLUMN codex_thread_id TEXT;`,
+	},
+];
 
 const ready = new WeakMap<Database, boolean>();
 /** The input's tables exist on this connection (a store opened with an older migration set has none). */
@@ -425,6 +432,7 @@ type CutRow = {
 	system_digest: string;
 	memory_digest: string;
 	due: string | null;
+	codex_thread_id?: string | null;
 	cut_at: string;
 };
 
@@ -433,9 +441,7 @@ export function readCut(
 	conversationId: string,
 ): ConversationCut | null {
 	const row = db
-		.query(
-			"SELECT cut_seq, revision, system_digest, memory_digest, due, cut_at FROM conversation_cuts WHERE conversation_id = ?",
-		)
+		.query("SELECT * FROM conversation_cuts WHERE conversation_id = ?")
 		.get(conversationId) as CutRow | null;
 	return row
 		? {
@@ -444,6 +450,7 @@ export function readCut(
 				systemDigest: row.system_digest,
 				memoryDigest: row.memory_digest,
 				due: row.due,
+				codexThreadId: row.codex_thread_id ?? null,
 				at: row.cut_at,
 			}
 		: null;
@@ -470,6 +477,16 @@ export function writeCut(
 		 system_digest = excluded.system_digest, memory_digest = excluded.memory_digest, due = NULL, cut_at = excluded.cut_at`,
 	).run(conversationId, cut.seq, cut.systemDigest, cut.memoryDigest, cut.at);
 	return readCut(db, conversationId)!;
+}
+
+export function bindCodexThread(
+	db: Database,
+	conversationId: string,
+	threadId: string,
+): void {
+	db.query(
+		"UPDATE conversation_cuts SET codex_thread_id = ? WHERE conversation_id = ?",
+	).run(threadId, conversationId);
 }
 
 /** Asks for a cut at the conversation's next input (`reason` is kept until the cut is placed). */

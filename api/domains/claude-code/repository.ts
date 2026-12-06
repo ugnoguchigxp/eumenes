@@ -25,6 +25,12 @@ CREATE INDEX claude_code_work_pending ON claude_code_work(pending, updated_at);
  digest TEXT NOT NULL
 );`,
 	},
+	{
+		// Every work whose stop is unconfirmed stays pending until recovery confirms it (ordinary works were dropped).
+		id: "claude-code/0003-unconfirmed-pending",
+		after: ["claude-code/0002-supervised-operations"],
+		sql: `UPDATE claude_code_work SET pending=1 WHERE pending=0 AND json_extract(data,'$.stop')='unconfirmed';`,
+	},
 ];
 
 export function operation(db: Database, id: string) {
@@ -79,7 +85,7 @@ export function save(db: Database, work: Work, now: number) {
 				!!work.notice ||
 				!!work.effect ||
 				!!work.idlePending ||
-				(!!work.supervision && work.stop === "unconfirmed"),
+				work.stop === "unconfirmed",
 		),
 		now,
 		JSON.stringify(work),

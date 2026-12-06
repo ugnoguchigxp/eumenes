@@ -39,7 +39,7 @@ export type ToolchainRuntimeMeta = {
 	autonomy?: "read" | "create";
 	/**
 	 * research: an agent-runtime worker with the package's profile, SKILL and tools.
-	 * command: a command sub-agent turns the request into one typed operation of the package.
+	 * command: execute a typed operation of the package, with or without a command sub-agent.
 	 * music-create / music-playback: the music domain's own planner runs the package.
 	 * session: the conversation hands over to the package's specialist for several direct turns.
 	 * instant: the first round's function call carries the arguments and the adapter's sentence is the answer.
@@ -70,6 +70,7 @@ export type ToolchainRuntimeMeta = {
 	binding?: {
 		bindingRevisionId: string;
 		adapterRef: string;
+		directRequest?: true;
 		/** Absent for an instant binding, which has no screen. */
 		artifactRevisionId?: string;
 		available: boolean;
@@ -97,6 +98,8 @@ export type ToolchainCard = {
 	/** A read tool only (execution "read"): the JSON Schema (flat object) of its arguments. */
 	read?: { parameters: Record<string, unknown> };
 	taskInputs?: Record<string, unknown>;
+	/** Arguments the conversation can supply in the same delegate call as a direct command's request. */
+	commandInputs?: Record<string, unknown>;
 	/**
 	 * An instant-answer toolchain only (binding execution "instant"), filled by the host while it
 	 * finds the candidates: the arguments its first-round function takes besides the analysis.

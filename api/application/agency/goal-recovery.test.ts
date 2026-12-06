@@ -1,5 +1,56 @@
 import { expect, test } from "bun:test";
+import { cycleOf, withCycle } from "./goal-deliberation";
 import { access, fixture, source } from "./goal-progress.fixture";
+
+test("startup closes a legacy continue question once and schedules the goal without an answer", async () => {
+	const f = fixture(() => ({ kind: "wait", watchRef: "document" }));
+	try {
+		const key = await f.register(1, 50, source.id);
+		const old = await f.store.write((db) => {
+			const row = f.goals.progressInTransaction(db, access, key)!;
+			return f.goals.transitionProgressInTransaction(
+				db,
+				access,
+				row,
+				row.progressVersion,
+				(current) => ({
+					phase: "needs_user",
+					state: withCycle(
+						{
+							...current.state,
+							questions: [
+								{
+									ref: "old-continue",
+									criterionIds: ["root"],
+									missing: "続けてよいかと、やり方の指定",
+									question:
+										"達成を確かめられていません。\n続けてよいか、やり方の指定があれば教えてください。",
+								},
+							],
+						},
+						{ ...cycleOf(current), thoughts: 4 },
+					),
+				}),
+			);
+		});
+		expect(old?.phase).toBe("needs_user");
+		await f.progress.recover();
+		const recovered = f.state(key);
+		expect(recovered.phase).toBe("ready");
+		expect(cycleOf(recovered).thoughts).toBe(0);
+		expect(recovered.state.questions[0]).toMatchObject({
+			ref: "old-continue",
+			resolution: expect.any(Object),
+		});
+		expect(recovered.state.questions[0]?.answeredBy).toBeUndefined();
+		await f.progress.recover();
+		expect(f.state(key).jobId).toBe(recovered.jobId);
+		await f.until(() => f.state(key).phase === "waiting");
+		expect(f.decisions()).toBe(1);
+	} finally {
+		await f.close();
+	}
+});
 
 test("startup resumes legacy design failures once with the same configuration and current read permission", async () => {
 	let stale = false;

@@ -160,6 +160,9 @@ const GenerationView = lazyView(() =>
 const UsageDashboardView = lazyView(() =>
 	import("./usage-components").then((m) => m.UsageDashboardView),
 );
+const OthelloBoardView = lazyView(() =>
+	import("./othello-components").then((m) => m.OthelloBoardView),
+);
 const AvatarMotionLabView = lazyView(() =>
 	import("./avatar-components").then((m) => m.AvatarMotionLabView),
 );
@@ -236,6 +239,7 @@ const renderers = {
 	"collection-workspace": CollectionWorkspaceView,
 	"service-test-workspace": ServiceTestWorkspaceView,
 	"usage-dashboard": UsageDashboardView,
+	"othello-board": OthelloBoardView,
 	"avatar-motion-lab": AvatarMotionLabView,
 	"model3d-workspace": Model3dWorkspaceView,
 	"video-workspace": VideoWorkspaceView,

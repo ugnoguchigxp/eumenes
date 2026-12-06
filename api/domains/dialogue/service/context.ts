@@ -86,6 +86,8 @@ export type RoutedInput = {
 	state: string;
 	/** The agent's last words, for 「それ」「さっきの」 (cut to their head). */
 	previousReply: string | null;
+	/** Recent delivered lines from this conversation that can supply the scope of the work. */
+	workHistory?: { id: string; speaker: "user" | "agent"; text: string }[];
 	/** The request the agent asked about when that question was the last thing said, shortly before. */
 	asked: { request: string } | null;
 	/** The resources `## State` names (`a<n>`): the only ones a choice may hand over with its request. */
@@ -204,6 +206,10 @@ export type DialogueDeps = {
 	generatedImages?: import("./generated-images").GeneratedImagePort;
 	objectRecognition?: ObjectRecognitionPort;
 	toolchains?: import("../contracts/toolchains").ToolchainRoutingPort;
+	artifactCatalog?: Pick<
+		import("../../tool-runtime").ActionRequests,
+		"artifactsInTransaction"
+	>;
 	worldContext?: WorldContextPort;
 	debugDiagnostics?: ReturnType<
 		typeof import("./debug-diagnostics").createDebugDiagnostics

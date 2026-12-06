@@ -26,6 +26,7 @@ for (let n = 0; n < args.length; n++) {
 			"--event",
 			"--id",
 			"--since",
+			"--until",
 			"--limit",
 		].includes(arg) &&
 		args[n + 1] &&
@@ -39,24 +40,35 @@ for (let n = 0; n < args.length; n++) {
 }
 if (flags.has("--help")) {
 	console.log(
-		"bun run logs [--level warn] [--id ID] [--component inference] [--event EVENT] [--since TIME] [--limit 100] [--json] [--follow] [--file PATH]\nReads api.jsonl and its four rotated backups, oldest first. --level includes higher severities. --id matches any correlation ID exactly. --since takes an ISO 8601 time; without a zone it is JST. Times are shown in JST (+09:00); --json prints the stored record. Default: last 100 matching records. --follow prints new records as well.",
+		"bun run logs [--level warn] [--id ID] [--component inference] [--event EVENT] [--since TIME] [--until TIME] [--limit 100] [--json] [--follow] [--file PATH]\nReads api.jsonl and its four rotated backups, oldest first. --level includes higher severities. --id matches any correlation ID exactly. --since and --until take an ISO 8601 time (without a zone it is JST) and both ends are inclusive. Times are shown in JST (+09:00); --json prints the stored record. Default: last 100 matching records. --follow prints new records as well.",
 	);
 	process.exit(0);
 }
 const file = values.get("--file") ?? defaultLogFile() ?? "-";
 const limit = Number(values.get("--limit") ?? 100);
 const minimum = values.get("--level") ?? "trace";
-const since = values.has("--since") ? parseTimeJst(values.get("--since")!) : 0;
+// Absent ends stay undefined: epoch 0 and earlier are real bounds, not "no bound".
+const since = values.has("--since")
+	? parseTimeJst(values.get("--since")!)
+	: undefined;
+const until = values.has("--until")
+	? parseTimeJst(values.get("--until")!)
+	: undefined;
 if (
 	!Number.isInteger(limit) ||
 	limit < 1 ||
 	limit > 10000 ||
 	!Object.hasOwn(severity, minimum) ||
-	!Number.isFinite(since)
+	Number.isNaN(since) ||
+	Number.isNaN(until)
 ) {
 	console.error(
-		"Use --limit 1..10000, --level trace|debug|info|warn|error|fatal, and an ISO time (JST unless it has a zone) for --since.",
+		"Use --limit 1..10000, --level trace|debug|info|warn|error|fatal, and an ISO time (JST unless it has a zone) for --since and --until.",
 	);
+	process.exit(2);
+}
+if (since !== undefined && until !== undefined && since > until) {
+	console.error("--since must not be later than --until.");
 	process.exit(2);
 }
 if (file === "-") {
@@ -75,7 +87,8 @@ const reader = createLogReader(file);
 function matches(entry: Entry) {
 	return (
 		(severity[String(entry.level)] ?? 0) >= severity[minimum]! &&
-		(!since || logTimeMs(entry) >= since) &&
+		(since === undefined || logTimeMs(entry) >= since) &&
+		(until === undefined || logTimeMs(entry) <= until) &&
 		(!values.has("--component") ||
 			entry.component === values.get("--component")) &&
 		(!values.has("--event") || entry.event === values.get("--event")) &&

@@ -98,6 +98,7 @@ export function registerTerminals(app: Hono, service: TerminalsService) {
 		if (!id) return invalid(c);
 		return (
 			service.watchStream(id, c.req.raw.signal) ??
+			service.output(id, c.req.raw.signal) ??
 			service.stream(id, c.req.raw.signal)
 		);
 	});

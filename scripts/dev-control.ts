@@ -12,6 +12,17 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { flock, LOCK_EX_NB } from "../api/infrastructure/flock";
 
+// Bun applies idleTimeout to Unix sockets, but bun-types omits it (oven-sh/bun#43816).
+declare module "bun" {
+	namespace Serve {
+		interface UnixServeOptions<
+			WebSocketData,
+		> extends BaseServeOptions<WebSocketData> {
+			idleTimeout?: number;
+		}
+	}
+}
+
 const applyUrl = "http://localhost/apply";
 const unavailable =
 	"No managed development launcher is running for this checkout.";
@@ -52,6 +63,7 @@ function ownerSocket(path: string) {
 export async function openDevControl(
 	root: string,
 	apply: () => Response | Promise<Response>,
+	terminals: (request: Request, socket: string) => Promise<Response | null>,
 ) {
 	const directory = controlDirectory(root);
 	mkdirSync(directory, { mode: 0o700, recursive: true });
@@ -69,16 +81,20 @@ export async function openDevControl(
 		if (ownerSocket(socket)) unlinkSync(socket);
 		server = Bun.serve({
 			unix: socket,
-			fetch(request, listener) {
+			idleTimeout: 60,
+			async fetch(request, listener) {
 				const url = new URL(request.url);
 				if (
 					request.method !== "POST" ||
 					url.pathname !== "/apply" ||
 					url.search
 				)
-					return new Response("Unknown development control operation.\n", {
-						status: 404,
-					});
+					return (
+						(await terminals(request, socket)) ??
+						new Response("Unknown development control operation.\n", {
+							status: 404,
+						})
+					);
 				const length = request.headers.get("content-length") ?? "0";
 				if (length !== "0" || request.headers.has("transfer-encoding"))
 					return new Response("Development apply takes no input.\n", {
@@ -98,13 +114,16 @@ export async function openDevControl(
 		throw error;
 	}
 	const listening = server;
-	return async () => {
-		try {
-			await listening.stop(true);
-			if (ownerSocket(socket)) unlinkSync(socket);
-		} finally {
-			closeSync(lock);
-		}
+	return {
+		socket,
+		async close() {
+			try {
+				await listening.stop(true);
+				if (ownerSocket(socket)) unlinkSync(socket);
+			} finally {
+				closeSync(lock);
+			}
+		},
 	};
 }
 

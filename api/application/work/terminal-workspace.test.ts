@@ -56,6 +56,7 @@ function fixture(spawn: SpawnPty, stopConfirmMs = 100) {
 		modules: [{ mount: (app) => registerTerminals(app, terminals) }],
 	});
 	return {
+		app,
 		terminals,
 		store,
 		guard: () =>
@@ -68,6 +69,15 @@ function fixture(spawn: SpawnPty, stopConfirmMs = 100) {
 					"content-type": "application/json",
 				},
 				body: JSON.stringify(size),
+			}),
+		input: (id: string, data: string) =>
+			app.request(`/api/terminals/${id}/input`, {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${token}`,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ data }),
 			}),
 		async close() {
 			await terminals.closeAll();
@@ -327,6 +337,47 @@ test("closing the terminal service retains a direct reservation when exit is unc
 		expect(guard?.state).toBe("held");
 		await h.terminals.closeAll();
 		expect(h.guard()).toEqual(guard);
+	} finally {
+		await h.close();
+	}
+});
+
+test("starting while a direct terminal is running or starting reuses that launch instead of self-conflicting", async () => {
+	let launches = 0;
+	const h = fixture(() => {
+		launches += 1;
+		return fakeSpawn();
+	});
+	try {
+		const [first, second] = await Promise.all([h.start(), h.start()]);
+		expect(first.status).toBe(201);
+		expect(second.status).toBe(201);
+		const firstBody = (await first.json()) as { id: string };
+		const secondBody = (await second.json()) as { id: string };
+		expect(secondBody.id).toBe(firstBody.id);
+		expect(launches).toBe(1);
+
+		const third = await h.start();
+		expect(third.status).toBe(201);
+		expect(((await third.json()) as { id: string }).id).toBe(firstBody.id);
+		expect(launches).toBe(1);
+	} finally {
+		await h.close();
+	}
+});
+
+test("typing into a terminal whose workspace reservation is gone returns 409 releasing", async () => {
+	const h = fixture(() => fakeSpawn());
+	try {
+		const started = await h.start();
+		expect(started.status).toBe(201);
+		const { id } = (await started.json()) as { id: string };
+		await h.store.write((tx) => {
+			tx.query("DELETE FROM kanban_workspace_guards").run();
+		});
+		const res = await h.input(id, "x");
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "terminal_workspace_releasing" });
 	} finally {
 		await h.close();
 	}

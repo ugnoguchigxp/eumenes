@@ -5,9 +5,103 @@ import {
 	getLogger,
 	withLogContext,
 } from "../../../infrastructure/logger";
-import { codexCall, fakeCodex, user } from "./codex.fixture";
+import type { ModelInput } from "../../../infrastructure/model-input";
+import { waitFor } from "../../../infrastructure/wait-for";
+import { assistant, codexCall, fakeCodex, user } from "./codex.fixture";
 
 afterEach(() => configureLogging({ level: "silent" }));
+
+test("a reset on a different Codex thread sends and records the prepared input and appends to that prefix", async () => {
+	const codex = await fakeCodex();
+	const busy = new AbortController();
+	try {
+		const agents = codex.agents(codex.host());
+		await agents.run(codexCall([user("prior session verbatim")]));
+		await codex.behave({ hang: true });
+		const running = agents.run(
+			codexCall([user("occupy thread A")], { signal: busy.signal }),
+		);
+		void running.catch(() => {});
+		await waitFor(async () => (await codex.of("turn/start")).length === 2);
+		await codex.behave({ text: "reply" });
+		await agents.run(codexCall([user("seed thread B")]));
+		const [first, , second] = await codex.of("turn/start");
+		const threadB = second!.params.threadId;
+		expect(threadB).not.toBe(first!.params.threadId);
+
+		const current = user("new session question");
+		const summary = user("## Summary\nEarlier pickup conditions");
+		const captures: ModelInput[] = [];
+		await agents.run(
+			codexCall([user("prior session verbatim"), current], {
+				requestId: "request-new-session",
+				prepareInput: async (threadId) => {
+					expect(threadId).toBe(threadB);
+					return {
+						messages: codexCall([summary, current]).messages,
+						omittedMessages: 0,
+					};
+				},
+				observeInput: (capture) => captures.push(capture),
+			}),
+		);
+		await agents.run(
+			codexCall([summary, current, assistant("reply"), user("next piece")], {
+				requestId: "request-new-session",
+				prepareInput: async () => {
+					throw new Error("appended input must already match the thread");
+				},
+				observeInput: (capture) => captures.push(capture),
+			}),
+		);
+		const [, , , reset, append] = await codex.of("turn/start");
+		expect(reset!.params.threadId).toBe(threadB);
+		expect(reset!.params.input[0].text).toContain("Earlier pickup conditions");
+		expect(reset!.params.input[0].text).not.toContain("prior session verbatim");
+		expect(append!.params.threadId).toBe(threadB);
+		expect(append!.params.input[0].text).toContain("next piece");
+		expect(append!.params.input[0].text).not.toContain(
+			"Earlier pickup conditions",
+		);
+		expect(captures.map((capture) => capture.sdk?.mode)).toEqual([
+			"reset",
+			"append",
+		]);
+		expect(captures[0]!.messages.map((message) => message.content)).toEqual([
+			"SYSTEM",
+			summary.content,
+			current.content,
+		]);
+		busy.abort(new Error("finished fixture"));
+		await expect(running).rejects.toThrow("finished fixture");
+	} finally {
+		busy.abort();
+		await codex.cleanup();
+	}
+});
+
+test("cancelling a Codex input preparation starts no turn", async () => {
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		const controller = new AbortController();
+		await expect(
+			agents.run(
+				codexCall([user("question")], {
+					signal: controller.signal,
+					prepareInput: async () => {
+						controller.abort(new Error("cancelled in preparation"));
+						return undefined;
+					},
+				}),
+			),
+		).rejects.toThrow("cancelled in preparation");
+		expect(await codex.of("thread/start")).toHaveLength(1);
+		expect(await codex.of("turn/start")).toHaveLength(0);
+	} finally {
+		await codex.cleanup();
+	}
+});
 
 test("reused Codex notifications retain the current caller's correlation, including usage and streamed text", async () => {
 	const lines: string[] = [];

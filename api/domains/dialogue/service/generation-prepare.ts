@@ -17,6 +17,7 @@ import { createAnswerBudget } from "./answer-budget";
 import type { HandlerDefinition } from "../../queue";
 import { isSystemPrompt, type Run } from "../contracts";
 import { byId, transition } from "../repository";
+import { otherWorkInputMessages, workIntake } from "../repository/work-intake";
 import { liveSession } from "../repository/specialist";
 import { withAttachmentNotes } from "./attachment-context";
 import {
@@ -246,7 +247,7 @@ function routedInputInTransaction(
 			at: string;
 			toolCalls?: ReadonlyArray<{ name: string; arguments: string }>;
 		} | null;
-		prefix: Pick<ConversationPrefix, "memory" | "earlier">;
+		prefix: Pick<ConversationPrefix, "memory" | "earlier" | "recent">;
 	},
 ): RoutedInput {
 	const { lastAgent } = input;
@@ -276,6 +277,21 @@ function routedInputInTransaction(
 		previousReply: lastAgent
 			? lineText(lastAgent.text).slice(0, PREVIOUS_REPLY_CHARS)
 			: null,
+		...(deps.agency?.assignWorkInTransaction
+			? {
+					workHistory: input.prefix.recent.slice(-8).flatMap((entry) =>
+						entry.messageId && entry.text.trim()
+							? [
+									{
+										id: entry.messageId,
+										speaker: entry.speaker,
+										text: entry.text.slice(0, 1600),
+									},
+								]
+							: [],
+					),
+				}
+			: {}),
 		asked,
 		resources: input.state.resources,
 		switching:
@@ -344,13 +360,19 @@ export function createPrepare(
 		const waiting = notice
 			? []
 			: events.pendingInTransaction(tx, conversationId);
+		const heldByOtherRuns = deps.agency?.assignWorkInTransaction
+			? otherWorkInputMessages(tx, conversationId, run.id)
+			: null;
 		// The earlier generation handled the run's utterance with its first action (a request to the memory) and was not
 		// delivered: the reply is still the answer to that request, so it stays the input, not a line of the history.
 		const notAdopted = claim.payload.notAdopted === true;
+		const workReplay = notAdopted && !!workIntake(tx, run.id);
 		const pending =
-			notAdopted && !notice && waiting.length === 0
+			!notice && (workReplay || (notAdopted && waiting.length === 0))
 				? ownUtterances(events, tx, current)
-				: waiting;
+				: waiting.filter(
+						(event) => !event.messageIds.some((id) => heldByOtherRuns?.has(id)),
+					);
 		// A host note (a specialist switch to confirm) is this run's trigger.
 		const hostNote = claim.payload.commandNote ?? null;
 		if (!notice && !hostNote && !notAdopted && pending.length === 0) {
@@ -372,13 +394,9 @@ export function createPrepare(
 		}
 		captureLlmRoute(deps, tx, run.id, claim.deadlineAtMs);
 		const requestId = larm.requestFor?.(tx, run.id, "llm");
-		const storedAnswer = bindTextAnswerAuthority(
-			deps,
-			tx,
-			current,
-			requestId,
-			claim,
-		);
+		const storedAnswer =
+			!workReplay &&
+			bindTextAnswerAuthority(deps, tx, current, requestId, claim);
 		const harness = localHarness;
 		// This run's context is fixed by the host: the server must neither trim nor reorder it.
 		if (requestId)
@@ -402,6 +420,9 @@ export function createPrepare(
 		const pendingIds = new Set(pending.flatMap((event) => event.messageIds));
 		// The recent conversation is cut by the host's fixed rules before it is drawn (section 6.1.1).
 		const limits = workingLimits(plan, capacity !== null);
+		const codex = !!(
+			requestId && larm.llmUsesCodexInTransaction?.(tx, requestId)
+		);
 		const placed = placeCutInTransaction(deps, tx, conversationId, {
 			system,
 			window,
@@ -420,7 +441,7 @@ export function createPrepare(
 			pending: pendingIds,
 			traceInput: deps.contextInputs?.enabled(),
 			assignRefs: true,
-			separateMemory: limits.window !== undefined,
+			separateMemory: limits.window !== undefined || codex,
 		};
 		const prefix = conversationPrefixFrom(
 			deps,
@@ -538,8 +559,9 @@ export function createPrepare(
 			plan,
 			{
 				requestId: requestId ?? undefined,
-				onCut: () => {
-					cutAtSend = "over_limit";
+				codex,
+				onCut: (reason) => {
+					cutAtSend = reason;
 				},
 			},
 		);
@@ -569,7 +591,10 @@ export function createPrepare(
 				inputRevision: prefix.cut?.revision ?? 0,
 				offers,
 				switching: switchingCardInTransaction(deps, tx, conversationId),
-				sessionContext: answerSessionContext(prefix),
+				sessionContext: answerSessionContext(
+					prefix,
+					limits.window !== undefined,
+				),
 				...(window && memory && prefix.refsKey
 					? {
 							memory: preparedMemoryInTransaction(memory, tx, {

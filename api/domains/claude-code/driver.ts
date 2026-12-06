@@ -297,6 +297,57 @@ export async function recover(
 	});
 }
 
+/**
+ * An ordinary work (no supervision lease, no Works target) whose stop was not confirmed. The runner settles such an
+ * execution itself (its process exited, or the host rebooted); once its record says the execution is stopped, the
+ * folder the work held is freed. Before 2026-12-05 nothing looked at these works again, so one unconfirmed stop kept
+ * the folder held for good and refused the Claude Code screen ("作業フォルダーが使用中").
+ */
+export async function recoverStopped(
+	store: SqliteStore,
+	currentHost: Host,
+	runner: Runner,
+	id: string,
+	now: () => number,
+) {
+	const snapshot = store.readSnapshot((db) => read(db, id));
+	const executionId = snapshot?.executionId;
+	if (
+		!snapshot ||
+		!executionId ||
+		snapshot.stop !== "unconfirmed" ||
+		snapshot.works ||
+		snapshot.supervision
+	)
+		return false;
+	const observation = await runner.inspect(executionId);
+	if (
+		observation?.executionId !== executionId ||
+		!observation.managedExecutionStopped ||
+		(observation.state !== "stopped" &&
+			observation.state !== "failed" &&
+			observation.state !== "finished")
+	)
+		return false;
+	return store.write((db) => {
+		const work = read(db, id);
+		if (
+			!work ||
+			work.executionId !== executionId ||
+			work.stop !== "unconfirmed"
+		)
+			return false;
+		workWorkspace(currentHost, work).release(db, work.id, true);
+		work.stop = "confirmed";
+		work.holdsWorkspace = false;
+		work.summary = "実行の停止を確認しました。結果は中断です。";
+		work.observation = observation;
+		work.observedAt = now();
+		save(db, work, now());
+		return true;
+	});
+}
+
 export async function tryRecovery(
 	recover: (proof: "process_exit" | "host_reboot") => Promise<boolean>,
 ) {

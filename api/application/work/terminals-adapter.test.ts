@@ -89,112 +89,126 @@ test("Claude Code screen is registered as a launcher and shows one direct termin
 	}
 });
 
-test("a Claude Code request is saved once per request id and read back from the table", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "eumenes-terminals-adapter-"));
-	const store = openStore(join(dir, "db"), withTerminals(migrations));
-	const commands: Array<readonly string[]> = [];
-	const terminals = createTerminals({
-		command: ["claude"],
-		spawn: (request) => {
-			commands.push(request.command);
-			return spawn(request);
-		},
-		store,
-		hookBaseUrl: "http://127.0.0.1:8787",
-		curl: "curl",
-	});
-	// The host recovers at startup, before anything is sent.
-	await terminals.recover();
-	try {
-		const adapter = createTerminalsAdapter(terminals);
-		type Invocation = Parameters<typeof adapter.invokeInTransaction>[1];
-		const request: Invocation = {
-			operationName: "claude-code.request",
-			input: { prompt: "README を直して", task: "README 修正" },
-			requestId: crypto.randomUUID(),
-			issuedAt: new Date().toISOString(),
-			// Only the conversation id is read from the origin.
-			origin: {
-				kind: "conversation",
-				conversationId: "main",
-			} as Invocation["origin"],
-		};
-		const invoke = (input: Invocation) =>
-			store.write((tx) => adapter.invokeInTransaction(tx, input));
-		const first = await invoke(request);
-		expect(first).toMatchObject({
-			replay: false,
-			receipt: { task: "README 修正", target: "current" },
-			answerContext: {
-				delivered: "queued",
-				task: "README 修正",
-				completed: false,
-				reportedWhenDone: true,
+test.each(["claude-code.request", "claude-code.handoff"])(
+	"%s is saved once per request id and read back from the table",
+	async (operationName) => {
+		const dir = mkdtempSync(join(tmpdir(), "eumenes-terminals-adapter-"));
+		const store = openStore(join(dir, "db"), withTerminals(migrations));
+		const commands: Array<readonly string[]> = [];
+		const terminals = createTerminals({
+			command: ["claude"],
+			spawn: (request) => {
+				commands.push(request.command);
+				return spawn(request);
 			},
+			store,
+			hookBaseUrl: "http://127.0.0.1:8787",
+			curl: "curl",
 		});
-		await terminals.settled();
-		expect(commands).toHaveLength(1);
-		expect(commands[0]!.at(-1)).toBe("README を直して");
-		// The same operation request id is a replay: the saved request, nothing sent again.
-		expect(await invoke(request)).toMatchObject({
-			replay: true,
-			receipt: first.receipt,
-		});
-		await terminals.settled();
-		expect(commands).toHaveLength(1);
-		const read = store.read((db) =>
-			adapter.readInTransaction(db, request.requestId),
-		);
-		expect(read?.receipt).toEqual(first.receipt);
-		expect(read?.receiptRef.digest).toBe(first.receiptRef.digest);
-		expect(
-			store.read((db) => adapter.readInTransaction(db, "unknown")),
-		).toBeNull();
-		// The request is a direct one of the conversation, with no git restriction of its own.
-		const attemptId = (first.receipt as { attemptId: string }).attemptId;
-		expect(
-			store.read((db) => terminals.requestInTransaction(db, attemptId)),
-		).toMatchObject({
-			owner: "direct",
-			mode: "work",
-			origin: "conversation",
-			conversationId: "main",
-			state: "delivered",
-		});
-		await expect(
-			invoke({
+		// The host recovers at startup, before anything is sent.
+		await terminals.recover();
+		try {
+			const adapter = createTerminalsAdapter(terminals);
+			type Invocation = Parameters<typeof adapter.invokeInTransaction>[1];
+			const legacy = operationName === "claude-code.request";
+			const task = legacy ? "README 修正" : "README を直して";
+			const request: Invocation = {
+				operationName,
+				input: { prompt: "README を直して", ...(legacy ? { task } : {}) },
+				requestId: crypto.randomUUID(),
+				issuedAt: new Date().toISOString(),
+				// Only the conversation id is read from the origin.
+				origin: {
+					kind: "conversation",
+					conversationId: "main",
+				} as Invocation["origin"],
+			};
+			const invoke = (input: Invocation) =>
+				store.write((tx) => adapter.invokeInTransaction(tx, input));
+			const first = await invoke(request);
+			expect(first).toMatchObject({
+				replay: false,
+				receipt: { task, target: "current" },
+				answerContext: {
+					delivered: "queued",
+					task,
+					completed: false,
+					reportedWhenDone: true,
+				},
+			});
+			await terminals.settled();
+			expect(commands).toHaveLength(1);
+			expect(commands[0]!.at(-1)).toBe("README を直して");
+			// The same operation request id is a replay: the saved request, nothing sent again.
+			expect(await invoke(request)).toMatchObject({
+				replay: true,
+				receipt: first.receipt,
+			});
+			await terminals.settled();
+			expect(commands).toHaveLength(1);
+			const read = store.read((db) =>
+				adapter.readInTransaction(db, request.requestId),
+			);
+			expect(read?.receipt).toEqual(first.receipt);
+			expect(read?.receiptRef.digest).toBe(first.receiptRef.digest);
+			expect(read?.answerContext).toEqual({ state: "delivered", task });
+			expect(
+				store.read((db) => adapter.readInTransaction(db, "unknown")),
+			).toBeNull();
+			// The request is a direct one of the conversation, with no git restriction of its own.
+			const attemptId = (first.receipt as { attemptId: string }).attemptId;
+			expect(
+				store.read((db) => terminals.requestInTransaction(db, attemptId)),
+			).toMatchObject({
+				owner: "direct",
+				mode: "work",
+				origin: "conversation",
+				conversationId: "main",
+				state: "delivered",
+			});
+			await expect(
+				invoke({
+					...request,
+					requestId: crypto.randomUUID(),
+					input: {
+						prompt: "\u001b[200~",
+						...(legacy ? { task } : {}),
+						session: "new",
+					},
+				}),
+			).rejects.toThrow();
+			const named = await invoke({
 				...request,
 				requestId: crypto.randomUUID(),
-				input: { prompt: "", task: "x" },
-			}),
-		).rejects.toThrow();
-		const named = await invoke({
-			...request,
-			requestId: crypto.randomUUID(),
-			input: { prompt: "別のセッションで", task: "別件", session: "new" },
-		});
-		expect(named.receipt).toMatchObject({ target: "new" });
-		await terminals.settled();
-		expect(store.read((db) => adapter.snapshotInTransaction(db))).toEqual({
-			limit: 4,
-			sessions: [
-				{
-					title: "Claude Code 1",
-					status: "running",
-					activity: "working",
-					task: "README 修正",
+				input: {
+					prompt: "別のセッションで",
+					...(legacy ? { task: "別件" } : {}),
+					session: "new",
 				},
-				{
-					title: "Claude Code 2",
-					status: "running",
-					activity: "working",
-					task: "別件",
-				},
-			],
-		});
-	} finally {
-		terminals.closeAll();
-		await store.close();
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
+			});
+			expect(named.receipt).toMatchObject({ target: "new" });
+			await terminals.settled();
+			expect(store.read((db) => adapter.snapshotInTransaction(db))).toEqual({
+				limit: 4,
+				sessions: [
+					{
+						title: "Claude Code 1",
+						status: "running",
+						activity: "working",
+						task,
+					},
+					{
+						title: "Claude Code 2",
+						status: "running",
+						activity: "working",
+						task: legacy ? "別件" : "別のセッションで",
+					},
+				],
+			});
+		} finally {
+			terminals.closeAll();
+			await store.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+);

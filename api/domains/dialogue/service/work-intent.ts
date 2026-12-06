@@ -1,0 +1,420 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { getLogger } from "../../../infrastructure/logger";
+import { systemContext } from "../../../infrastructure/system-context";
+import { readToolInputs } from "../../capabilities";
+import { byId } from "../repository";
+import {
+	saveWorkIntake,
+	workIntake,
+	type WorkIntake,
+	type WorkSource,
+} from "../repository/work-intake";
+import { artifactLaunchers } from "./artifact-open";
+import type { DialogueDeps } from "./context";
+import { generationStale } from "./generation-stream";
+import { operationRejection } from "./operation-authority";
+import type { Turn } from "./routed-turn";
+
+const sourceSchema = z.string().min(1).max(160);
+const querySchema = z.string().trim().min(1).max(200);
+const log = getLogger("dialogue");
+const evidenceFields = {
+	authority: z.string().trim().min(1).max(1000),
+	contextRefs: z.array(sourceSchema).max(6).optional(),
+	screenOnly: z.boolean().optional(),
+};
+const openArtifact = z.strictObject({
+	choice: z.enum(["open_artifact"]),
+	query: querySchema,
+	...evidenceFields,
+});
+const intent = z.strictObject({
+	choice: z.enum(["execute", "ask"]),
+	kind: z.enum(["development", "research", "feature"]),
+	...evidenceFields,
+	basis: z.enum(["user", "proposal", "answer"]),
+	basisRef: sourceSchema.optional(),
+	request: z.string().trim().min(1).max(8000),
+	assignee: z.string().trim().min(1).max(160).optional(),
+	query: querySchema.optional(),
+	lookupOnly: z.boolean().optional(),
+	resources: z
+		.array(z.string().regex(/^a[0-9]+$/))
+		.max(8)
+		.optional(),
+	diagnosticRef: z
+		.string()
+		.regex(/^e[0-9]+$/)
+		.optional(),
+	say: z.string().trim().min(1).max(160).optional(),
+});
+const reply = z.strictObject({ choice: z.enum(["reply"]) });
+const historyLookup = z.strictObject({
+	choice: z.enum(["lookup_history"]),
+	query: readToolInputs.read_history.shape.query,
+});
+const action = z.union([openArtifact, intent]);
+
+function decisionSchema(refs: string[], historyRead: boolean) {
+	const refsField = refs.length
+		? { contextRefs: z.array(z.enum(refs)).max(6).optional() }
+		: {};
+	const artifactDecision = openArtifact
+		.omit({ contextRefs: true })
+		.extend(refsField);
+	const workDecision = intent.omit({ contextRefs: true }).extend(refsField);
+	return z.toJSONSchema(
+		historyRead
+			? z.union([reply, artifactDecision, workDecision])
+			: z.union([reply, historyLookup, artifactDecision, workDecision]),
+	);
+}
+
+type ArtifactIntent = {
+	kind: "open_artifact";
+	query: string;
+	sources: WorkSource[];
+	screenOnly: boolean;
+};
+
+function source(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	id: string,
+) {
+	const found = deps.conversation.sourceInTransaction(db, id);
+	if (
+		found.state !== "available" ||
+		found.message.conversationId !== conversationId ||
+		deps.memory?.isSourceRevokedInTransaction(db, id)
+	)
+		return null;
+	return found;
+}
+
+export function currentWorkSources(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	sources: readonly WorkSource[],
+) {
+	return sources.every(
+		(ref) =>
+			source(deps, db, conversationId, ref.id)?.revision === ref.revision,
+	);
+}
+
+export function featureEvidenceInTransaction(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	sources: readonly WorkSource[],
+) {
+	return sources.flatMap((ref) => {
+		const found = source(deps, db, conversationId, ref.id);
+		return found?.revision === ref.revision
+			? [
+					{
+						speaker: found.message.role,
+						text: found.message.text.slice(0, 1600),
+					},
+				]
+			: [];
+	});
+}
+
+function inputOf(turn: Turn, recalledIds: readonly string[] = []) {
+	const { deps, input } = turn;
+	return deps.store.read((db) => {
+		const own = source(deps, db, input.conversationId, input.inputMessageId);
+		if (
+			own?.message.role !== "user" ||
+			input.final.kind !== "utterances" ||
+			!input.final.messageIds.includes(own.message.id)
+		)
+			return null;
+		const recalled = new Set(recalledIds);
+		const ids = new Set([
+			...(input.routed?.workHistory ?? []).map(({ id }) => id),
+			...input.final.messageIds,
+			...recalled,
+		]);
+		const history = [...ids]
+			.flatMap((id) => {
+				const found = source(deps, db, input.conversationId, id);
+				if (!found || found.ordinal >= own.ordinal) return [];
+				return [
+					{
+						id,
+						speaker: found.message.role === "user" ? "user" : "agent",
+						text: found.message.text.slice(0, 1600),
+						revision: found.revision,
+						runId: found.message.runId,
+						ordinal: found.ordinal,
+						recalled: recalled.has(id),
+					},
+				];
+			})
+			.sort((a, b) => a.ordinal - b.ordinal);
+		const following = input.final.messageIds.flatMap((id) => {
+			const found = source(deps, db, input.conversationId, id);
+			return found?.message.role === "user" && found.ordinal > own.ordinal
+				? [
+						{
+							id,
+							speaker: "user" as const,
+							text: found.message.text,
+							revision: found.revision,
+						},
+					]
+				: [];
+		});
+		// A background utterance cannot replace a proposal or a question the user was answering.
+		const previous = history.findLast((h) => h.speaker === "agent" && h.runId);
+		const prior = previous?.runId ? workIntake(db, previous.runId) : null;
+		const proposal =
+			previous &&
+			!prior &&
+			deps.conversation.originalMessageInTransaction(db, previous.id)
+				? previous
+				: null;
+		const awaiting =
+			prior?.state === "waiting" &&
+			currentWorkSources(deps, db, input.conversationId, prior.sources)
+				? prior
+				: null;
+		return { own, history, following, previous, proposal, awaiting };
+	});
+}
+
+function chooseIntent(
+	turn: Turn,
+	{
+		own,
+		history,
+		following,
+		proposal,
+		awaiting,
+	}: NonNullable<ReturnType<typeof inputOf>>,
+	historyRead: boolean,
+	repair?: string,
+) {
+	const { deps } = turn;
+	const launchers = deps.store.readSnapshot((db) =>
+		artifactLaunchers(deps, db),
+	);
+	return turn.choose(
+		[
+			{
+				role: "system",
+				content: systemContext("dialogue.contexts.local.work-intent", {}),
+			},
+			{
+				role: "user",
+				content: JSON.stringify({
+					history: history.map(({ id, speaker, text }) => ({
+						id,
+						speaker,
+						text,
+					})),
+					proposalRef: proposal?.id,
+					waiting: awaiting?.plan
+						? { request: awaiting.plan.request, question: awaiting.say }
+						: undefined,
+					resources: turn.routed?.resources ?? [],
+					diagnostics: turn.routed?.diagnosticRefs,
+					launchers,
+					historyRead,
+					repair,
+					user: own.message.text,
+					following: following.map(({ id, text }) => ({ id, text })),
+				}),
+			},
+		],
+		decisionSchema(
+			[...history, ...following].map(({ id }) => id),
+			historyRead,
+		),
+	);
+}
+
+function validateIntent(
+	turn: Turn,
+	evidence: NonNullable<ReturnType<typeof inputOf>>,
+	chosen: Awaited<ReturnType<typeof chooseIntent>>,
+) {
+	const parsed = action.safeParse(chosen);
+	if (!parsed.success) return { rejected: "invalid_fields" } as const;
+	const { own, history, following, previous, proposal, awaiting } = evidence;
+	const decided = parsed.data;
+	if (!own.message.text.includes(decided.authority))
+		return { rejected: "authority_quote_mismatch" } as const;
+	const contextRefs = new Set(decided.contextRefs);
+	const basis = [...history, ...following].filter(({ id }) =>
+		contextRefs.has(id),
+	);
+	if (basis.length !== contextRefs.size)
+		return { rejected: "unknown_history_reference" } as const;
+	const sources = [
+		{ id: own.message.id, revision: own.revision },
+		...basis.map(({ id, revision }) => ({ id, revision })),
+	];
+	if (decided.choice === "open_artifact") {
+		const artifactIntent: ArtifactIntent = {
+			kind: "open_artifact",
+			query: decided.query,
+			sources,
+			screenOnly: !!decided.screenOnly,
+		};
+		return { artifactIntent } as const;
+	}
+	const usesAnswer = decided.basis === "answer";
+	const usesProposal = decided.basis === "proposal";
+	const priorPlan = usesAnswer ? awaiting?.plan : null;
+	const kind = priorPlan?.kind ?? decided.kind;
+	const query = decided.query ?? priorPlan?.query;
+	if (
+		(usesAnswer && !awaiting) ||
+		(usesProposal && (!proposal || decided.basisRef !== proposal.id))
+	)
+		return { rejected: "basis_unavailable" } as const;
+	if (
+		(decided.choice === "ask" && !decided.say) ||
+		(kind === "feature" && decided.choice === "execute" && !query)
+	)
+		return { rejected: "missing_fields" } as const;
+	if (
+		decided.resources?.some((ref) => !turn.routed?.resources.includes(ref)) ||
+		(decided.diagnosticRef &&
+			!turn.routed?.diagnosticRefs?.includes(decided.diagnosticRef))
+	)
+		return { rejected: "unknown_reference" } as const;
+	const workSources = new Map(
+		[
+			...sources,
+			...(kind === "feature" ? history.filter(({ recalled }) => recalled) : []),
+			...(usesProposal && proposal ? [proposal] : []),
+			...(usesAnswer && previous ? [previous] : []),
+			...(usesAnswer ? awaiting!.sources : []),
+		].map(({ id, revision }) => [id, { id, revision }]),
+	);
+	const continued = usesAnswer ? awaiting! : undefined;
+	return {
+		decided,
+		kind,
+		query,
+		priorPlan,
+		sources: [...workSources.values()],
+		continued,
+	};
+}
+
+async function saveDecision(
+	turn: Turn,
+	{
+		decided,
+		kind,
+		query,
+		priorPlan,
+		sources,
+		continued,
+	}: Extract<ReturnType<typeof validateIntent>, { decided: unknown }>,
+) {
+	const { deps, input, signal } = turn;
+	return deps.store.write((db) => {
+		signal.throwIfAborted();
+		if (
+			generationStale(deps, db, input) ||
+			operationRejection(db, {
+				inference: deps.larm,
+				receipt: turn.result().receipt,
+				settle: { runId: input.runId },
+			}) ||
+			!currentWorkSources(deps, db, input.conversationId, sources)
+		)
+			throw new Error("work_intake_source_changed");
+		if (byId(db, input.runId)?.status !== "running")
+			throw new Error("run_changed");
+		if (
+			!saveWorkIntake(db, {
+				runId: input.runId,
+				previous: continued,
+				plan: {
+					request: decided.request,
+					kind,
+					assignee: priorPlan?.assignee ?? decided.assignee,
+					...(kind === "feature"
+						? { query, lookupOnly: priorPlan?.lookupOnly ?? decided.lookupOnly }
+						: {}),
+					refs: decided.resources ?? priorPlan?.refs,
+					diagnosticRef: decided.diagnosticRef ?? priorPlan?.diagnosticRef,
+				},
+				sources,
+				screenOnly: !!(decided.screenOnly || continued?.screenOnly),
+				question: decided.choice === "ask" ? decided.say : undefined,
+			})
+		)
+			throw new Error("work_intake_changed");
+		return workIntake(db, input.runId)!;
+	});
+}
+
+async function recallWorkSources(turn: Turn, query?: string) {
+	async function read(query?: string) {
+		const result = await turn.act("read_history", { query });
+		return "outcome" in result
+			? (result.outcome.readSources?.messageIds ?? [])
+			: [];
+	}
+	const matched = await read(query);
+	// A referent can be described in different words. An empty search still permits reading the latest saved turns.
+	const recent = query && !matched.length;
+	const sources = recent ? await read() : matched;
+	log.info("dialogue.work_history_read", {
+		count: sources.length,
+		kind: recent ? "recent_after_no_match" : "requested",
+	});
+	return sources;
+}
+
+/** Save executable work before tool selection. Display is adopted with the reply. */
+export async function prepareWorkIntake(
+	turn: Turn,
+): Promise<"reply" | "invalid" | WorkIntake | ArtifactIntent> {
+	let evidence = inputOf(turn);
+	if (!evidence) return "reply";
+	let historyRead = false;
+	let repair: string | undefined;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		const chosen = await chooseIntent(turn, evidence, historyRead, repair);
+		if (typeof chosen === "object" && chosen?.choice === "reply")
+			return "reply";
+		if (
+			!historyRead &&
+			typeof chosen === "object" &&
+			chosen?.choice === "lookup_history"
+		) {
+			// A read uses only the query. Other fields of the flat provider schema cannot authorize an action.
+			const query = readToolInputs.read_history.shape.query.safeParse(
+				chosen.query,
+			);
+			const recalled = await recallWorkSources(
+				turn,
+				query.success ? query.data : undefined,
+			);
+			evidence = inputOf(turn, recalled);
+			if (!evidence) return "invalid";
+			historyRead = true;
+			continue;
+		}
+		const decision = validateIntent(turn, evidence, chosen);
+		if (decision.artifactIntent) return decision.artifactIntent;
+		if (!("rejected" in decision)) return saveDecision(turn, decision);
+		log.warn("dialogue.work_intent_rejected", { reason: decision.rejected });
+		if (repair) break;
+		repair = decision.rejected;
+	}
+	return "invalid";
+}

@@ -1,0 +1,2 @@
+# Source: api/domains/dialogue/service/note-tool.ts
+text = '''show は表示を頼まれたか了承されたメモを画面に開く。'''

@@ -1,4 +1,5 @@
 import type { Notice } from "../../domains/dialogue/contracts";
+import type { ConversationService } from "../../domains/conversation";
 import type {
 	TerminalRequestFinished,
 	TerminalsService,
@@ -86,5 +87,36 @@ export function reportFinishedTasks(
 					error,
 				),
 			);
+	});
+}
+
+/** A surviving terminal's result and its conversation message commit together. */
+export function saveHostedTerminalReports(
+	terminals: Pick<TerminalsService, "onFinishedInTransaction">,
+	conversation: Pick<
+		ConversationService,
+		"appendInTransaction" | "latestOrdinalInTransaction"
+	>,
+) {
+	return terminals.onFinishedInTransaction((tx, event) => {
+		const { conversationId } = event;
+		if (
+			event.origin !== "conversation" ||
+			event.owner !== "direct" ||
+			!conversationId
+		)
+			return;
+		if (conversation.latestOrdinalInTransaction(tx, conversationId) === 0)
+			return;
+		conversation.appendInTransaction(tx, {
+			id: `terminal-request:${event.attemptId}`,
+			conversationId,
+			role: "assistant",
+			text: [outcome(event), event.lastReport.trim()]
+				.filter(Boolean)
+				.join("\n\n"),
+			createdAt: new Date().toISOString(),
+			runId: null,
+		});
 	});
 }

@@ -31,15 +31,24 @@ export function registerRevision(
 			throw new Error("invalid_capability_schema");
 		d = { ...d, schemaHash: actual };
 	}
+	const predecessors = Array.isArray(d.publishFromRevision)
+		? d.publishFromRevision
+		: d.publishFromRevision === undefined
+			? null
+			: [d.publishFromRevision];
 	if (
 		!/^[a-z][a-z0-9._-]{0,100}$/.test(d.id) ||
 		!Number.isInteger(d.revision) ||
 		d.revision < 1 ||
-		(d.publishFromRevision !== undefined &&
+		(predecessors &&
 			(d.kind !== "toolchain" ||
-				!Number.isSafeInteger(d.publishFromRevision) ||
-				d.publishFromRevision < 1 ||
-				d.publishFromRevision >= d.revision)) ||
+				!predecessors.length ||
+				predecessors.some(
+					(revision) =>
+						!Number.isSafeInteger(revision) ||
+						revision < 1 ||
+						revision >= d.revision,
+				))) ||
 		bytes(d) > 32768
 	)
 		throw new Error("invalid_capability");
@@ -109,14 +118,14 @@ export function registerRevision(
 		digest,
 		now(),
 	);
-	const predecessor = d.publishFromRevision
-		? `${key}@${d.publishFromRevision}`
+	const previousIds = predecessors
+		? JSON.stringify(predecessors.map((revision) => `${key}@${revision}`))
 		: null;
 	const published = db
 		.query(
-			"INSERT INTO capability_items(key,id,kind,active_revision_id,origin) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET active_revision_id=excluded.active_revision_id,generation=generation+1 WHERE ? IS NULL OR capability_items.active_revision_id=?",
+			"INSERT INTO capability_items(key,id,kind,active_revision_id,origin) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET active_revision_id=excluded.active_revision_id,generation=generation+1 WHERE ? IS NULL OR capability_items.active_revision_id IN (SELECT value FROM json_each(?))",
 		)
-		.run(key, d.id, d.kind, rev, origin, predecessor, predecessor).changes;
+		.run(key, d.id, d.kind, rev, origin, previousIds, previousIds).changes;
 	for (const dependency of d.dependencies)
 		db.query("INSERT INTO capability_dependencies VALUES(?,?)").run(
 			rev,

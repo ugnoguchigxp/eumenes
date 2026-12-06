@@ -31,7 +31,11 @@ export type AgentSessionCall = {
 };
 export type CloudAgentCall = {
 	observeInput?: import("../../../infrastructure/model-input").ObserveModelInput;
+	onInput?: (messages: Messages) => void;
 	omittedMessages?: number;
+	prepareInput?: (
+		threadId: string,
+	) => Promise<{ messages: Messages; omittedMessages: number } | undefined>;
 	onUsage?: (usage: import("./codex-usage").CodexUsage) => void;
 	kind: CloudAgentKind;
 	/** The saved connection and the attempt this call belongs to (log correlation only). */
