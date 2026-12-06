@@ -105,6 +105,13 @@ const loaders: readonly AdapterLoader[] = [
 		],
 	},
 	{
+		match: (ref) => ref === "adapter:parametric3d@1",
+		load: async () => [
+			(await import("../domains/parametric3d/toolchain-adapter"))
+				.parametric3dWebAdapter,
+		],
+	},
+	{
 		match: (ref) => ref === "adapter:compute@1",
 		load: async () => [
 			(await import("../domains/compute/toolchain-adapter")).computeWebAdapter,

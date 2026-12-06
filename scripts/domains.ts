@@ -166,6 +166,17 @@ export const domains = {
 			test: [],
 		},
 	},
+	parametric3d: {
+		tier: 1,
+		backend: "api/domains/parametric3d",
+		web: "web/src/domains/parametric3d",
+		components: "packages/design-system/src/components/Parametric3dWorkspace",
+		depends: {
+			api: ["resources"],
+			web: ["resources"],
+			test: [],
+		},
+	},
 	browser: {
 		tier: 1,
 		backend: "api/domains/browser",

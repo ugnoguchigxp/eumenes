@@ -62,6 +62,15 @@ const rows: Row[] = [
 		summary: "生成した3Dモデル",
 	},
 	{
+		kind: "parametric3d.model",
+		label: "パラメトリック3Dモデル",
+		owner: "parametric3d",
+		actions: ["open", "read"],
+		defaultAction: "open",
+		producedBy: ["parametric3d.studio"],
+		summary: "寸法を指定して作った3Dモデル",
+	},
+	{
 		kind: "drawing",
 		label: "図",
 		owner: "excalidraw",

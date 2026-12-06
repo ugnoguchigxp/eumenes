@@ -112,6 +112,9 @@ const VideoWorkspaceView = lazyView(() =>
 const Model3dWorkspaceView = lazyView(() =>
 	import("./model3d-components").then((m) => m.Model3dWorkspaceView),
 );
+const Parametric3dWorkspaceView = lazyView(() =>
+	import("./parametric3d-components").then((m) => m.Parametric3dWorkspaceView),
+);
 const ComputeWorkspaceView = lazyView(() =>
 	import("./compute-components").then((m) => m.ComputeWorkspaceView),
 );
@@ -248,6 +251,7 @@ const renderers = {
 	...appRenderers,
 	"avatar-motion-lab": AvatarMotionLabView,
 	"model3d-workspace": Model3dWorkspaceView,
+	"parametric3d-workspace": Parametric3dWorkspaceView,
 	"video-workspace": VideoWorkspaceView,
 	"compute-workspace": ComputeWorkspaceView,
 	"vectorization-workspace": VectorizationWorkspaceView,

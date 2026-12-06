@@ -18,6 +18,7 @@ import { migrations as imageMigrations } from "../domains/image";
 import { imageGrantMigrations } from "../domains/prototype";
 import { migrations as markdownMigrations } from "../domains/markdown";
 import { migrations as uiCompositionsMigrations } from "../domains/ui-compositions";
+import { migrations as parametric3dMigrations } from "../domains/parametric3d";
 import { migrations as pipelinesMigrations } from "../domains/pipelines";
 import { migrations as collaborationMigrations } from "../domains/collaboration";
 import { migrations as musicMigrations } from "../domains/music";
@@ -202,6 +203,7 @@ const catalog: readonly Migration[] = [
 	...imageMigrations,
 	...imageGrantMigrations,
 	...uiCompositionsMigrations,
+	...parametric3dMigrations,
 	...markdownMigrations,
 	...pipelinesMigrations,
 	...retiredAppDevelopmentMigrations,

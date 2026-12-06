@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Model3dApi } from "./api";
-import type { GlbScene } from "./glb-scene";
+import type { GlbScene } from "../../components/domains/glb-scene";
 import { createThumbnailQueue, type ThumbnailState } from "./thumbnail-queue";
 import "./Model3dThumbnail.css";
 
@@ -16,7 +16,8 @@ function queueFor(api: Model3dApi) {
 		load: (id, signal) => api.assetContent(id, signal),
 		async render(bytes) {
 			if (!renderer) {
-				const { createGlbScene } = await import("./glb-scene");
+				const { createGlbScene } =
+					await import("../../components/domains/glb-scene");
 				// 256px square is enough for the grid; only one GLB is retained during capture.
 				renderer = createGlbScene(document.createElement("div"), "dark", 256);
 			}

@@ -99,6 +99,7 @@ import { createVideoAdapter } from "../media/video-adapter";
 import { createMusicScreenAdapter } from "../media/music-screen-adapter";
 import { createImageScreenAdapter } from "../media/image-screen-adapter";
 import { createUiCompositionsAdapter } from "../media/ui-compositions-adapter";
+import { createParametric3dAdapter } from "../media/parametric3d-adapter";
 import { createObjectRecognitionScreenAdapter } from "../media/object-recognition-screen-adapter";
 import { createShellAdapter } from "../shell/shell-adapter";
 import { createTerminalsAdapter } from "../work/terminals-adapter";
@@ -125,6 +126,7 @@ type ToolchainOptions = {
 	image?: boolean;
 	markdown?: import("../../domains/markdown").MarkdownService;
 	uiCompositions?: import("../../domains/ui-compositions").UiCompositionsService;
+	parametric3d?: import("../../domains/parametric3d").Parametric3dService;
 	/** Whether a specialist session still owns its work (UI undo/redo/save guard). */
 	specialistSessionLive?: (
 		tx: import("bun:sqlite").Database,
@@ -270,6 +272,7 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.music ? ["music"] : []),
 		...(options.image ? ["image"] : []),
 		...(options.uiCompositions ? ["ui-compositions"] : []),
+		...(options.parametric3d ? ["parametric3d"] : []),
 		...(options.objectRecognition ? ["object-recognition"] : []),
 		...(options.shell ? ["shell"] : []),
 		...(options.claudeRunner || options.terminals || options.worksEnabled
@@ -428,6 +431,13 @@ export async function createToolchain(
 		...(options.uiCompositions
 			? [
 					createUiCompositionsAdapter(options.uiCompositions, {
+						sessionLive: options.specialistSessionLive,
+					}),
+				]
+			: []),
+		...(options.parametric3d
+			? [
+					createParametric3dAdapter(options.parametric3d, {
 						sessionLive: options.specialistSessionLive,
 					}),
 				]

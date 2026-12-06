@@ -2,7 +2,7 @@
 peer = false
 minimumReleaseAge = 604800
 # The user explicitly selected these newly published, pinned releases.
-minimumReleaseAgeExcludes = ["llm-fetch", "vite"]
+minimumReleaseAgeExcludes = ["llm-fetch", "vite", "forma-3d"]
 
 # `bun fmt` (scripts `format` / `format:check`). Linting uses `oxlint` (until `bun lint` stabilizes); `bun check` type-checks.
 [fmt]

@@ -139,6 +139,7 @@ export async function createHostToolchain(
 		dbPath?: string;
 		queue: QueueService;
 		uiCompositions?: UiCompositionsService;
+		parametric3d?: import("../../domains/parametric3d").Parametric3dService;
 		markdown?: import("../../domains/markdown").MarkdownService;
 		ocr?: import("../../domains/ocr").OcrService;
 		docling?: import("../../domains/docling").DoclingService;
@@ -211,6 +212,7 @@ export async function createHostToolchain(
 			timers: s.timers,
 			schedules: s.schedules,
 			uiCompositions: s.uiCompositions,
+			parametric3d: s.parametric3d,
 			markdown: s.markdown,
 			ocr: s.ocr,
 			docling: s.docling,
