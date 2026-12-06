@@ -14,6 +14,9 @@ export type OthelloBoardResource = Pick<
 	| "counts"
 	| "recent"
 	| "result"
+	| "opponent"
+	| "agentName"
+	| "opponentState"
 > & {
 	kind: "othello-board";
 	revision: number;
@@ -38,8 +41,15 @@ export function OthelloBoardView({ request }: { request: ArtifactRequest }) {
 			onMove={(cell) =>
 				void action.send("othello-move", { cell, expectedRevision })
 			}
-			onStart={(userColor) =>
-				void action.send("othello-start", { userColor, expectedRevision })
+			onStart={(userColor, opponent) =>
+				void action.send("othello-start", {
+					userColor,
+					opponent,
+					expectedRevision,
+				})
+			}
+			onRetryOpponent={() =>
+				void action.send("othello-retry-opponent", { expectedRevision })
 			}
 		/>
 	);
