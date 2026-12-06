@@ -21,7 +21,6 @@ sortPackageJson = false
 ignorePatterns = [
 	"**/*.md",
 	"vendor/live2d/framework.js",
-	"vendor/canvas/workbench/**",
 	"web/public/live2d/**",
 	"node_modules/**",
 	"dist/**",
