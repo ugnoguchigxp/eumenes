@@ -4,42 +4,32 @@ import userEvent from "@testing-library/user-event";
 import { ComputeWorkspace, type ComputeJob } from ".";
 const job: ComputeJob = {
 	id: "job-a",
-	state: "running",
-	stage: "running",
+	state: "completed",
 	code: "result = 2",
-	cancelRequested: true,
-	progress: { message: "half", ratio: 0.5 },
 	result: null,
 	error: null,
 	artifactError: null,
 	artifacts: [],
 };
-test("pending cancellation is never shown as cancelled", () => {
+test("empty history offers only reading and refreshing", () => {
+	const refresh = vi.fn();
 	render(
-		<ComputeWorkspace
-			jobs={[job]}
-			available
-			onCancel={vi.fn()}
-			onReconcile={vi.fn()}
-			onRefresh={vi.fn()}
-			onDownload={vi.fn()}
-		/>,
+		<ComputeWorkspace jobs={[]} onRefresh={refresh} onDownload={vi.fn()} />,
 	);
-	expect(screen.getByText("実行中")).toBeInTheDocument();
-	expect(
-		screen.getByText("取消を要求しました。停止を確認しています。"),
-	).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "計算を取り消す" })).toBeDisabled();
+	expect(screen.getByRole("heading", { name: "計算履歴" })).toBeInTheDocument();
+	expect(screen.getByText("計算の履歴はありません。")).toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: "更新" }));
+	expect(refresh).toHaveBeenCalledOnce();
 });
 test("SVG remains a download and external strings render as text", () => {
 	const download = vi.fn();
+	const renderPreview = vi.fn();
 	render(
 		<ComputeWorkspace
 			jobs={[
 				{
 					...job,
 					state: "completed",
-					cancelRequested: false,
 					error: { code: "runtime_error", message: "<script>bad</script>" },
 					artifacts: [
 						{
@@ -48,19 +38,17 @@ test("SVG remains a download and external strings render as text", () => {
 							mime: "image/svg+xml",
 							bytes: 6,
 							ready: true,
-							url: "blob:svg",
 						},
 					],
 				},
 			]}
-			available
-			onCancel={vi.fn()}
-			onReconcile={vi.fn()}
 			onRefresh={vi.fn()}
 			onDownload={download}
+			renderPreview={renderPreview}
 		/>,
 	);
 	expect(screen.queryByRole("img")).toBeNull();
+	expect(renderPreview).not.toHaveBeenCalled();
 	expect(screen.getByText("<script>bad</script>")).toBeInTheDocument();
 	fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
 	expect(download).toHaveBeenCalledWith("job-a", "artifact", "figure.svg");
@@ -68,18 +56,13 @@ test("SVG remains a download and external strings render as text", () => {
 
 test("library table keeps the selected past calculation through updates and targets its actions", async () => {
 	const user = userEvent.setup();
-	const cancel = vi.fn();
 	const props = {
-		available: true,
-		onCancel: cancel,
-		onReconcile: vi.fn(),
 		onRefresh: vi.fn(),
 		onDownload: vi.fn(),
 	};
 	const past = {
 		...job,
 		id: "job-past",
-		cancelRequested: false,
 		code: "past calculation",
 		artifacts: [
 			{
@@ -109,12 +92,10 @@ test("library table keeps the selected past calculation through updates and targ
 	rerender(
 		<ComputeWorkspace
 			{...props}
-			jobs={[{ ...job, stage: "collecting" }, past]}
+			jobs={[{ ...job, code: "updated list" }, past]}
 		/>,
 	);
 	expect(screen.getByLabelText("計算ID job-past")).toBeInTheDocument();
-	await user.click(screen.getByRole("button", { name: "計算を取り消す" }));
-	expect(cancel).toHaveBeenCalledWith("job-past");
 	await user.click(screen.getByRole("button", { name: "ダウンロード" }));
 	expect(props.onDownload).toHaveBeenCalledWith(
 		"job-past",
@@ -128,7 +109,6 @@ test("code precedes the open result accordion, whose graph and downloads collaps
 	const completed: ComputeJob = {
 		...job,
 		state: "completed",
-		cancelRequested: false,
 		result: {
 			value: 5050,
 			stdout: "sum complete",
@@ -143,16 +123,16 @@ test("code precedes the open result accordion, whose graph and downloads collaps
 				mime: "image/png",
 				bytes: 20,
 				ready: true,
-				url: "blob:png",
 			},
 		],
 	};
 	const props = {
-		available: true,
-		onCancel: vi.fn(),
-		onReconcile: vi.fn(),
 		onRefresh: vi.fn(),
 		onDownload: vi.fn(),
+		renderPreview: (
+			_jobId: string,
+			artifact: ComputeJob["artifacts"][number],
+		) => <img alt={artifact.name} src="blob:png" />,
 	};
 	const { rerender } = render(
 		<ComputeWorkspace {...props} jobs={[completed]} />,
@@ -178,7 +158,10 @@ test("code precedes the open result accordion, whose graph and downloads collaps
 	await user.click(code);
 	await user.click(result);
 	rerender(
-		<ComputeWorkspace {...props} jobs={[{ ...completed, stage: "updated" }]} />,
+		<ComputeWorkspace
+			{...props}
+			jobs={[{ ...completed, code: "result = 2" }]}
+		/>,
 	);
 	expect(code).toHaveAttribute("aria-expanded", "true");
 	expect(screen.getByText("result = 2")).toBeVisible();

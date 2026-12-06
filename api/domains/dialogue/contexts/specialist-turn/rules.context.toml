@@ -1,4 +1,4 @@
-# Host delivery and save policy. Shared collaboration instructions come from the package.
+# Delivery and save policy for the specialist turn.
 text = '''
 - 音声で聞かれるため、textは二文・300字以内にします。操作結果と次に必要な確認を短く伝え、成果物の内容を読み上げません。
 - 担当の手順で作業の完了時に通常会話へ戻る場合も、returnを使えます。forwardをfalseにし、textに確認できた結果を書きます。

@@ -29,7 +29,7 @@ export type ArtifactRuntime = {
 	 * Reads a media file the host allows (a same-origin `/api/` path, with the session's
 	 * credentials) for a preview. The host refuses any other path.
 	 */
-	fetchMedia?: (path: string) => Promise<Blob>;
+	fetchMedia?: (path: string, signal?: AbortSignal) => Promise<Blob>;
 	/** Deletes only an image currently present in the host's authenticated library. */
 	deleteLibraryImage?: (id: string) => Promise<boolean>;
 	/**

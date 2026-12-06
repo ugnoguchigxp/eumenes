@@ -1,8 +1,7 @@
 import type { Database } from "bun:sqlite";
-import {
-	buildCollaborationMessages,
-	type CourseEntry,
-} from "eumenes-collaboration";
+import { z } from "zod";
+import { JSON_LIMITS } from "../../../infrastructure/json-limits";
+import { systemContext } from "../../../infrastructure/system-context";
 import { promptTime } from "../../inference";
 import type { RejectedDraft, Run } from "../contracts";
 import {
@@ -13,6 +12,12 @@ import {
 } from "../repository";
 import type { ChatMessage, DialogueDeps } from "./context";
 import type { AgentPolicy } from "./specialist-agent";
+import { CollaborationError, issuesOf } from "./collaboration-error";
+
+const REFERENCE = systemContext(
+	"dialogue.contexts.specialist-turn.reference",
+	{},
+);
 
 /** Earlier turns read for the session's course; older ones are not listed. */
 const COURSE_TURNS = 200;
@@ -21,7 +26,70 @@ const SUPERSEDED_MS = 5000;
 /** An older turn keeps this much of its utterance in the course. */
 const COURSE_CHARS = 80;
 
-type Outcome = "completed" | "failed" | "cancelled" | "interrupted";
+const count = z.custom<number>((value) => typeof value === "number");
+const courseEntry = z.object({
+	utterance: z.string(),
+	handedOver: z.string().optional(),
+	steps: z
+		.array(
+			z.object({
+				tool: z.string(),
+				ok: z.boolean(),
+				error: z.string().optional(),
+				revision: count.optional(),
+				size: z.record(z.string(), count).optional(),
+			}),
+		)
+		.optional(),
+	outcome: z.enum(["completed", "failed", "cancelled", "interrupted"]),
+	error: z.string().optional(),
+	reply: z.string().optional(),
+});
+type CourseEntry = z.infer<typeof courseEntry>;
+
+const turnContextSchema = z.object({
+	system: z.object({
+		role: z.enum(["system", "user", "assistant"]),
+		content: z.string(),
+	}),
+	utterance: z.string(),
+	course: z.object({
+		course: z.array(courseEntry),
+		interrupted: z.string().nullish(),
+		handedOver: z.string().nullish(),
+	}),
+	work: z.object({
+		label: z.string(),
+		dirty: z.boolean(),
+		current: z.unknown().optional(),
+		context: z.unknown().optional(),
+		savedRef: z.string().nullish(),
+	}),
+	viewing: z
+		.object({ toolchainId: z.string(), ref: z.string(), label: z.string() })
+		.nullish(),
+	time: z.object({ now: z.string(), timeZone: z.string() }),
+	callsLeft: count,
+	document: z
+		.object({
+			path: z.string(),
+			revision: count,
+			title: z.string(),
+			outlined: z.boolean(),
+			body: z.string(),
+			rejected: z
+				.object({
+					title: z.string(),
+					text: z.string(),
+					issues: z.array(z.object({ path: z.string(), rule: z.string() })),
+					fixes: z.array(z.string()),
+					createdAt: z.string(),
+				})
+				.nullish(),
+			inlineBytes: count,
+		})
+		.optional(),
+});
 
 const clip = (text: string, chars: number) =>
 	text.length > chars ? `${text.slice(0, chars)}…` : text;
@@ -107,7 +175,7 @@ export function sessionCourse(
 					}
 				: {}),
 			...(steps.length ? { steps } : {}),
-			outcome: entry.status as Outcome,
+			outcome: entry.status as CourseEntry["outcome"],
 			...(entry.status !== "completed" && entry.error
 				? { error: entry.error }
 				: {}),
@@ -156,8 +224,92 @@ export function specialistTurnMessages(input: {
 		inlineBytes: number;
 	};
 }): ChatMessage[] {
-	return buildCollaborationMessages({
-		...input,
-		time: promptTime(input.nowMs),
-	});
+	const time = promptTime(input.nowMs);
+	const checked = turnContextSchema.safeParse({ ...input, time });
+	if (!checked.success)
+		throw new CollaborationError(
+			"turn_context_invalid",
+			issuesOf(checked.error),
+		);
+	const { course, interrupted, handedOver } = input.course;
+	const document = input.document;
+	const rejected = document?.rejected;
+	const reference = {
+		...(handedOver && handedOver !== input.utterance
+			? { handedOverRequest: handedOver }
+			: {}),
+		...(interrupted ? { joinsInterrupted: true } : {}),
+		course,
+		...(document
+			? {
+					document: {
+						path: document.path,
+						revision: document.revision,
+						title: document.title,
+						...(document.outlined ? { outlined: true } : {}),
+						// The screen moved it since the last operation here (undo, redo, the user's own edit).
+						...(document.revision !== lastRevision(course)
+							? { changedOnScreen: true }
+							: {}),
+					},
+				}
+			: { currentWork: input.work.current }),
+		// Beside the document: what the work's domain hands the specialist (the choices its document may name).
+		...(document && input.work.context !== undefined
+			? { workContext: input.work.context }
+			: {}),
+		// A whole draft that failed its check: what was wrong, and the draft itself when it is small.
+		...(rejected
+			? {
+					rejectedDraft: {
+						title: rejected.title,
+						issues: rejected.issues,
+						...(rejected.fixes.length ? { fixes: rejected.fixes } : {}),
+						...(Buffer.byteLength(rejected.text) <= document.inlineBytes
+							? { text: rejected.text }
+							: {}),
+						createdAt: rejected.createdAt,
+					},
+				}
+			: {}),
+		savedRef: input.work.savedRef,
+		viewing: input.viewing,
+		label: input.work.label,
+		dirty: input.work.dirty,
+		callsLeft: input.callsLeft,
+		...time,
+	};
+	// Measured as sent: the host's values may hold `undefined`, which JSON drops, so the encoded text is the bound.
+	const referenceJson = JSON.stringify(reference);
+	if (Buffer.byteLength(referenceJson) > JSON_LIMITS.bytes)
+		throw new CollaborationError("json_resource_limit");
+	const block = document
+		? `\nCURRENT_DOCUMENT path=${document.path} revision=${document.revision}${document.outlined ? " outline" : ""}\n<<<\n${fenced(document.body)}\n>>>`
+		: "";
+	return [
+		input.system,
+		{
+			role: "user",
+			content: `${REFERENCE}\nREFERENCE=${referenceJson}${block}`,
+		},
+		{
+			role: "user",
+			content: interrupted
+				? `${interrupted}\n${input.utterance}`
+				: input.utterance,
+		},
+	];
+}
+
+/** The work's revision after the last operation of the course that reported one (0 before any). */
+function lastRevision(course: CourseEntry[]): number {
+	for (const entry of [...course].reverse())
+		for (const step of [...(entry.steps ?? [])].reverse())
+			if (step.revision !== undefined) return step.revision;
+	return 0;
+}
+
+/** A body line that is exactly the closing fence would end the block early: it gets a leading backslash. */
+function fenced(body: string): string {
+	return body.replace(/^(\\*)>>>$/gmu, "\\$1>>>");
 }

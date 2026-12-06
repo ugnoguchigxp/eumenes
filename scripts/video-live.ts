@@ -50,7 +50,7 @@ const app = createApp({
 				registerVideoAdmission(app, video);
 				registerVideo(app, video);
 				// Checks the mounted admission gate without starting an unrelated workload.
-				app.post("/api/compute/jobs", (c) => c.body(null, 204));
+				app.post("/api/runs", (c) => c.body(null, 204));
 			},
 		},
 	],
@@ -110,10 +110,7 @@ try {
 		if (r.state === "unconfirmed" || r.state === "rejected")
 			throw new Error(r.errorCode ?? "video_acceptance_unconfirmed");
 		if (r.state === "tracking") {
-			requireStatus(
-				await request("/api/compute/jobs", { method: "POST" }),
-				409,
-			);
+			requireStatus(await request("/api/runs", { method: "POST" }), 409);
 		}
 		if (r.state !== "finished") {
 			await sleep(3000);
@@ -122,7 +119,7 @@ try {
 		if (r.job?.status !== "completed" || !r.job.result)
 			throw new Error(r.errorCode ?? "video_generation_failed");
 		const item = r.job.result;
-		requireStatus(await request("/api/compute/jobs", { method: "POST" }), 204);
+		requireStatus(await request("/api/runs", { method: "POST" }), 204);
 		const path = `/api/videos/${item.id}`;
 		const range = requireStatus(
 			await request(path + "/content", { headers: { Range: "bytes=0-31" } }),

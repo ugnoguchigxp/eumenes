@@ -262,3 +262,8 @@ export { musicProviders, musicGenerationInput } from "./music-generation";
 export * from "./capacity";
 
 export * from "./video";
+export {
+	vectorizationLimits,
+	vectorizationOptions,
+	vectorizationResponse,
+} from "./image-vectorization";

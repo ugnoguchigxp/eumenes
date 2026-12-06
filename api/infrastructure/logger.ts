@@ -165,8 +165,15 @@ export interface LogFields {
 	 * short hashes, never text. Longer than the limit, whole sections from the front and then `|…+N`.
 	 */
 	sections?: string;
+	/** Opaque terminal event identity and file count (never text or file paths). */
+	eventId?: string;
+	seq?: number;
+	fileCount?: number;
 }
 const keys = new Set<keyof LogFields>([
+	"eventId",
+	"seq",
+	"fileCount",
 	"conversationId",
 	"sections",
 	"connectionId",

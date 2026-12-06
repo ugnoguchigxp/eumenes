@@ -325,3 +325,7 @@ LARMが`timings`を返す場合、`larm.llm_timing`に`providerPromptMs`（入�
 検証runnerは`flushLogging()`で既に発行された記録を排出してからファイルを集計します。この操作は生成・接続の完了を待つものではなく、呼出しと接続終了の待機を済ませてから使用します。
 
 usageが複数のフレームに分かれて届く場合も、診断ではそれまでに届いた有効な各計数を保持します。空のusageや不正値で既知の計数を消しません。上限到達・content filterを観測した理由も保持し、後続の終了フレームで別の拒否理由へ取り違えません。
+
+### 対話用 Claude Code 端末イベント
+
+対話用端末のイベント台帳 `terminal_events` へ新しい事実を記録したとき、`terminals.event_recorded`（`info`）を記録します。出力するのは `eventId`・`seq`・`sessionId`・`kind`（`started` / `steered` / `stopped` / `completed` / `waiting`）・`source`（`request` / `queued_steer` / `manual`）・`reason`・`attemptId`・`fileCount` だけです。手動プロンプト本文・`last_assistant_message`・変更ファイルパス中身・トークンは含めません。

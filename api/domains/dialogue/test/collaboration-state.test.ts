@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type {
 	CollaborationState,
 	CollaborationFact,
-} from "eumenes-collaboration";
+} from "../contracts/collaboration-state";
 import { setup, NO_AGENT, type Harness } from "./specialist.fixture";
 
 const open: Harness[] = [];

@@ -63,7 +63,15 @@ export function createTerminalsAdapter(
 		TerminalsService,
 		"available" | "list" | "enqueueInTransaction" | "requestInTransaction"
 	> &
-		Partial<Pick<TerminalsService, "cancelQueuedInTransaction" | "stop">>,
+		Partial<
+			Pick<
+				TerminalsService,
+				| "cancelQueuedInTransaction"
+				| "stop"
+				| "preservedOnClose"
+				| "reconnectedHost"
+			>
+		>,
 ): DomainAdapter {
 	function result(
 		receipt: ClaudeCodeReceipt,
@@ -108,11 +116,18 @@ export function createTerminalsAdapter(
 					db,
 					attemptIdOf(operationId),
 				);
+				const personCancelled =
+					!!request &&
+					(request.state === "cancelled" ||
+						((request.state === "interrupted" || request.state === "unknown") &&
+							(request.reason === "interrupted_by_person" ||
+								request.reason === "superseded_by_manual" ||
+								request.reason === "stopped_by_person")));
 				const state = !request
 					? "failed"
 					: request.state === "completed"
 						? "completed"
-						: request.state === "cancelled"
+						: personCancelled
 							? "cancelled"
 							: ["unknown", "ended", "interrupted"].includes(request.state)
 								? "indeterminate"
@@ -128,7 +143,33 @@ export function createTerminalsAdapter(
 				};
 			},
 			cancelInTransaction: (db, operationId) => {
-				terminals.cancelQueuedInTransaction?.(db, attemptIdOf(operationId));
+				terminals.cancelQueuedInTransaction?.(
+					db,
+					attemptIdOf(operationId),
+					"execution_cancelled",
+				);
+			},
+			preservesOnCloseInTransaction: (db, operationId) =>
+				Boolean(
+					terminals.preservedOnClose?.() &&
+					terminals.requestInTransaction(db, attemptIdOf(operationId)),
+				),
+			continuesAfterRestartInTransaction: (db, operationId) => {
+				const request = terminals.requestInTransaction(
+					db,
+					attemptIdOf(operationId),
+				);
+				if (!request) return false;
+				return (
+					["queued", "sending", "delivered", "started", "completed"].includes(
+						request.state,
+					) ||
+					(request.state === "interrupted" &&
+						(request.reason === "interrupted_by_person" ||
+							request.reason === "superseded_by_manual")) ||
+					(request.state === "unknown" &&
+						request.reason === "stopped_by_person")
+				);
 			},
 			stop: async (operationId) =>
 				!!terminals.stop &&

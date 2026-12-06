@@ -181,18 +181,6 @@ export const diverseCases = [
 		"保存してあるMarkdownの手順書を開いて、第3節の説明を書き直したい",
 	],
 	[
-		"compute-explicit",
-		"機能名・用語",
-		"compute.python",
-		"Pythonで18、23、35、50の平均と標準偏差を計算して",
-	],
-	[
-		"compute-request",
-		"日常の依頼",
-		"compute.python",
-		"このデータを集計して、Pythonで棒グラフにして",
-	],
-	[
 		"history-research-explicit",
 		"機能名・用語",
 		"history.research",

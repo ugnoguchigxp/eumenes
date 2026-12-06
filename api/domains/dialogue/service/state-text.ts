@@ -25,6 +25,57 @@ const STATE_LIMITS = {
 	gapMs: 30 * 60 * 1000,
 } as const;
 
+const TERMINAL_KIND_LABEL = {
+	started: "開始",
+	steered: "Steer",
+	stopped: "停止",
+	completed: "完了",
+	waiting: "待機",
+} as const;
+
+const TERMINAL_SOURCE_LABEL = {
+	request: "依頼",
+	queued_steer: "予約Steer",
+	manual: "手動",
+} as const;
+
+function terminalStateLines(
+	deps: DialogueDeps,
+	tx: Database,
+	conversationId: string,
+): string[] {
+	const snap = deps.terminalState?.(tx, conversationId, 5);
+	if (!snap) return [];
+	const lines: string[] = [];
+	if (snap.alive) {
+		const activityLabel =
+			snap.activity === "working"
+				? "作業中"
+				: snap.activity === "waiting"
+					? "許可待ち"
+					: "待機中";
+		const promptPart = snap.activePrompt
+			? `（${lineText(snap.activePrompt).slice(0, 120)}）`
+			: "";
+		lines.push(`- 対話端末: ${activityLabel}${promptPart}`);
+	}
+	for (const ev of snap.recentEvents.slice(-5)) {
+		const kindLabel = TERMINAL_KIND_LABEL[ev.kind];
+		const sourceLabel = TERMINAL_SOURCE_LABEL[ev.source];
+		const reasonPart = ev.reason ? `/${ev.reason}` : "";
+		const summaryPart = ev.summary
+			? `: ${lineText(ev.summary).slice(0, 200)}`
+			: "";
+		const filesPart = ev.files.length
+			? ` [変更${ev.files.length}件: ${ev.files.slice(0, 3).join(", ")}${ev.files.length > 3 ? " など" : ""}]`
+			: "";
+		lines.push(
+			`- 対話端末(${kindLabel}/${sourceLabel}${reasonPart})${summaryPart}${filesPart}`,
+		);
+	}
+	return lines;
+}
+
 /** What the host knows of a specialist's work: a suspended one, a switch waiting for the user, one that ended. */
 function specialistLines(
 	deps: DialogueDeps,
@@ -105,6 +156,7 @@ export function stateProjectionInTransaction(
 	);
 	const work = [
 		...specialistLines(deps, tx, input.conversationId, !!input.run),
+		...terminalStateLines(deps, tx, input.conversationId),
 		...(input.handoff ? [`- ${lineText(input.handoff)}`] : []),
 	];
 	if (work.length) lines.push("仕事:", ...work.slice(0, STATE_LIMITS.work));

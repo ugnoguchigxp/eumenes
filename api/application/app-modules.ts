@@ -10,7 +10,8 @@ import {
 	type GoogleAccounts,
 } from "../domains/google-accounts";
 import { registerOcr, type OcrService } from "../domains/ocr";
-import { registerCompute, type ComputeService } from "../domains/compute";
+import { registerCompute, type ComputeHistory } from "../domains/compute";
+import { registerImageVectorization } from "../domains/image-vectorization";
 import { registerModel3d, type Model3dService } from "../domains/model3d";
 import { registerBrowser, type BrowserService } from "../domains/browser";
 import {
@@ -149,7 +150,8 @@ export type AppServices = {
 	objectRecognition?: ObjectRecognitionService;
 	ocr?: OcrService;
 	model3d?: Model3dService;
-	compute?: ComputeService;
+	compute?: ComputeHistory;
+	imageVectorization?: Parameters<typeof registerImageVectorization>[1];
 	browser?: BrowserService;
 	tasks?: TasksService;
 	toolchainHistory?: ToolchainHistory;
@@ -262,6 +264,9 @@ export function appModules(services: AppServices): AppModule[] {
 		s.compute && {
 			mount: (app) =>
 				registerCompute(app, s.compute!, CONVERSATION_DEFAULT_PRINCIPAL),
+		},
+		s.imageVectorization && {
+			mount: (app) => registerImageVectorization(app, s.imageVectorization!),
 		},
 		s.model3d && {
 			mount: (app) =>

@@ -36,7 +36,7 @@ import { createCodexTasksAdapter } from "../work/codex-tasks-adapter";
 import type { createKanbanSdkHost } from "../work/kanban-sdk-host";
 import { createGoogleAccountsAdapter } from "../settings/google-accounts-adapter";
 import { createOcrAdapter } from "../media/ocr-adapter";
-import { createComputeAdapter } from "../compute/compute-adapter";
+import { createImageVectorizationAdapter } from "../media/image-vectorization-adapter";
 import { createModel3dAdapter } from "../media/model3d-adapter";
 import { createBrowserAdapter } from "../browser/browser-adapter";
 import { createInteractAdapter } from "../browser/interact-adapter";
@@ -54,7 +54,6 @@ import {
 import { createCapabilities, hash } from "../../domains/capabilities";
 import {
 	createActionRequests,
-	createAdapterRegistry,
 	createToolRuntime,
 	type ToolAdapter,
 } from "../../domains/tool-runtime";
@@ -106,6 +105,7 @@ import { createTerminalsAdapter } from "../work/terminals-adapter";
 import { createKanbanAdapter } from "../work/kanban-adapter";
 import {
 	bundleHostOf,
+	createHostAdapterRegistry,
 	createRegistryActions,
 	createSchemaProvider,
 } from "./toolchain-adapters";
@@ -132,7 +132,7 @@ type ToolchainOptions = {
 	) => boolean;
 	objectRecognition?: boolean;
 	ocr?: import("../../domains/ocr").OcrService;
-	compute?: import("../../domains/compute").ComputeService;
+	imageVectorization?: Parameters<typeof createImageVectorizationAdapter>[0];
 	model3d?: import("../../domains/model3d").Model3dService;
 	video?: import("../../domains/video").VideoService;
 	/** Brave tabs and local captures (absent: not offered). */
@@ -283,7 +283,7 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.ocr ? ["ocr"] : []),
 		...(options.model3d ? ["model3d"] : []),
 		...(options.video ? ["video"] : []),
-		...(options.compute ? ["compute"] : []),
+		...(options.imageVectorization ? ["image-vectorization"] : []),
 		...(options.browser ? ["browser"] : []),
 		...(options.excalidraw ? ["excalidraw"] : []),
 		...(options.conversation && options.history !== false ? ["history"] : []),
@@ -292,7 +292,7 @@ function enabledBackends(options: ToolchainOptions) {
 
 async function seedToolchainCapabilities(
 	store: SqliteStore,
-	registry: ReturnType<typeof createAdapterRegistry>,
+	registry: ReturnType<typeof createHostAdapterRegistry>,
 	options: ToolchainOptions,
 ) {
 	const capabilities = createCapabilities(store, enabledBackends(options), {
@@ -366,7 +366,6 @@ export async function createToolchain(
 		);
 	const weather = options.weather && createWeatherAdapter(options.weather);
 	const stock = options.stock && createStockAdapter(options.stock);
-	// Typed domain adapters this host offers; bundles naming any other adapter are not registered.
 	const collaboration = createCollaborationHost(queue, options.schedules);
 	const markdownCompose = registeredCompose(
 		store,
@@ -374,7 +373,7 @@ export async function createToolchain(
 		options.markdown,
 		() => capabilities,
 	);
-	const registry = createAdapterRegistry([
+	const registry = createHostAdapterRegistry([
 		...collaboration.adapters,
 		...(options.markdown ? [createMarkdownAdapter(options.markdown)] : []),
 		...(markdownCompose ? [markdownCompose.adapter] : []),
@@ -437,7 +436,9 @@ export async function createToolchain(
 		...(options.model3d
 			? [createModel3dAdapter(options.model3d, options.scratch)]
 			: []),
-		...(options.compute ? [createComputeAdapter(options.compute)] : []),
+		...(options.imageVectorization
+			? [createImageVectorizationAdapter(options.imageVectorization)]
+			: []),
 		...(options.browser
 			? [
 					createBrowserAdapter(

@@ -25,7 +25,6 @@ import {
 } from "./agency/goal-agenda";
 import type { createNoteDocuments } from "./agency/note-documents";
 import { buildBrowser } from "./browser/browser-composition";
-import { buildCompute } from "./compute/compute-composition";
 import { buildDocling } from "./docling/docling-composition";
 import {
 	configuredContextStill,
@@ -34,6 +33,8 @@ import {
 } from "./knowledge/service";
 import { buildMarkdown } from "./markdown/markdown-composition";
 import { generatedImageInput } from "./media/generated-image-input";
+import { buildImageVectorization } from "./media/image-vectorization-composition";
+import type { ImageService } from "../domains/image";
 import type { createLiveBridge } from "./media/live-bridge";
 import { buildAnalysisFactory } from "./media/visual-perception";
 import type { createLateResources } from "./resources/late";
@@ -81,6 +82,7 @@ export function buildWorkspaceServices(
 		core: CoreServices;
 		getCapabilities: () => Capabilities | null;
 		getToolchain: () => HostToolchain;
+		image: () => ImageService;
 	},
 ) {
 	const { store, changes, conversation, settings, inference, queue } =
@@ -99,15 +101,16 @@ export function buildWorkspaceServices(
 		capabilities: deps.getCapabilities,
 	});
 	const model3d = buildModel3d(config, { core: deps.core, conversation });
-	const video = buildVideo(config, deps.core);
-	const compute = buildCompute(config, {
-		core: deps.core,
-		conversation,
-		validChild: (db, child) =>
+	const imageVectorization = buildImageVectorization(
+		config,
+		deps.core,
+		deps.image,
+		(db, child) =>
 			deps
 				.getToolchain()
 				.agents.executions.authorizeChildInTransaction(db, child),
-	});
+	);
+	const video = buildVideo(config, deps.core);
 	const browser = buildBrowser(config, {
 		core: deps.core,
 		settings,
@@ -121,8 +124,8 @@ export function buildWorkspaceServices(
 		uiCompositions,
 		ocr,
 		model3d,
+		imageVectorization,
 		video,
-		compute,
 		browser,
 	};
 }
@@ -160,9 +163,13 @@ export function registerForgetPurges(deps: {
 		deps.agency.planForgetInTransaction,
 	);
 	memory.registerForgetPurge(toolchainForgetPurge(deps.toolchain));
-	memory.registerForgetPurge((db, purge) =>
-		deps.knowledge.forgetSupervisionSourcesInTransaction(db, purge.messageIds),
-	);
+	memory.registerForgetPurge((db, purge) => {
+		deps.knowledge.forgetSupervisionSourcesInTransaction(db, purge.messageIds);
+		deps.toolchain.terminals.purgeConversationEventsInTransaction(
+			db,
+			purge.conversationId,
+		);
+	});
 	// The research runs a dropped TODO named are forgotten once at startup, with the Web research they read.
 	deps.dialogue.registerRetiredResearchErase((db, runIds) =>
 		forgetPursuitReports(
@@ -266,6 +273,12 @@ export function buildDialogueService(
 		memory: deps.memory,
 		steward: deps.steward,
 		agents: enabled ? deps.toolchain.agents : undefined,
+		terminalState: (tx, conversationId, limit) =>
+			deps.toolchain.terminals.conversationStateInTransaction(
+				tx,
+				conversationId,
+				limit,
+			),
 		...(deps.world ? { worldContext: deps.world.context } : {}),
 		...(deps.toolchains
 			? {
@@ -403,8 +416,15 @@ export async function buildHostToolchainService(
 		serviceTests,
 		queue,
 	} = deps.core;
-	const { docling, markdown, ocr, model3d, video, compute, browser } =
-		deps.workspace;
+	const {
+		docling,
+		markdown,
+		ocr,
+		model3d,
+		imageVectorization,
+		video,
+		browser,
+	} = deps.workspace;
 	const webNote = await createCodexInspection(
 		config.env,
 		config.researchCodexExecutable,
@@ -433,8 +453,8 @@ export async function buildHostToolchainService(
 		markdown,
 		ocr,
 		model3d,
+		imageVectorization,
 		video,
-		compute,
 		browser,
 		inference,
 		webResearch: deps.webResearch,

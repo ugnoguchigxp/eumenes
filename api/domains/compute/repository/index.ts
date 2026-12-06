@@ -1,12 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
-import type {
-	Environment,
-	JobState,
-	JobView,
-	Result,
-	SubmitInput,
-} from "../contracts";
+import type { JobView, Result } from "../contracts";
 
 export const migrations: readonly Migration[] = [
 	{
@@ -37,17 +31,8 @@ CREATE TABLE compute_environment (id INTEGER PRIMARY KEY CHECK(id=1), binding TE
 export type JobRow = {
 	id: string;
 	owner: string;
-	conversation_id: string;
-	origin: "conversation" | "task" | "screen";
-	request_id: string;
-	idempotency_key: string;
 	body_json: string;
-	binding: string;
-	service_url: string;
-	job_id: string | null;
-	authorization_json: string | null;
-	sent: number;
-	state: JobState;
+	state: JobView["state"];
 	stage: string | null;
 	progress_json: string | null;
 	result_json: string | null;
@@ -56,46 +41,19 @@ export type JobRow = {
 	artifact_error: string | null;
 	expires_at: string | null;
 	cancel_requested: number;
-	invalidated: number;
-	delete_requested: number;
-	announced: number;
-	deadline: number;
-	cancel_until: number | null;
-	step: number;
 	revision: number;
 	created_at: number;
 	updated_at: number;
 };
 export const row = (db: Database, id: string) =>
 	db.query("SELECT * FROM compute_jobs WHERE id=?").get(id) as JobRow | null;
-export function owned(
-	db: Database,
-	owner: string,
-	id: string,
-	conversationId?: string,
-) {
+export function owned(db: Database, owner: string, id: string) {
 	const r = row(db, id);
-	if (
-		!r ||
-		r.owner !== owner ||
-		(conversationId !== undefined && r.conversation_id !== conversationId)
-	)
-		throw new Error("compute_not_found");
+	if (!r || r.owner !== owner) throw new Error("compute_not_found");
 	return r;
 }
-export function patch(
-	db: Database,
-	id: string,
-	value: Partial<Omit<JobRow, "id">>,
-) {
-	const entries = Object.entries({ ...value, updated_at: Date.now() });
-	db.query(
-		`UPDATE compute_jobs SET ${entries.map(([k]) => `${k}=?`).join(",")},revision=revision+1 WHERE id=?`,
-	).run(...entries.map(([, v]) => v ?? null), id);
-	return row(db, id)!;
-}
 export function view(db: Database, r: JobRow): JobView {
-	const body = JSON.parse(r.body_json) as SubmitInput;
+	const body = JSON.parse(r.body_json) as { code: string };
 	const result = r.result_json ? (JSON.parse(r.result_json) as Result) : null;
 	const ready = new Set(
 		(
@@ -129,89 +87,32 @@ export function view(db: Database, r: JobRow): JobView {
 		revision: r.revision,
 	};
 }
-export function list(db: Database, owner: string, conversationId?: string) {
-	const rows =
-		conversationId === undefined
-			? db
-					.query(
-						"SELECT * FROM compute_jobs WHERE owner=? ORDER BY created_at DESC,id LIMIT 50",
-					)
-					.all(owner)
-			: db
-					.query(
-						"SELECT * FROM compute_jobs WHERE owner=? AND conversation_id=? ORDER BY created_at DESC,id LIMIT 50",
-					)
-					.all(owner, conversationId);
-	return (rows as JobRow[]).map((r) => view(db, r));
-}
-export type EnvironmentRow = {
-	binding: string;
-	service_url: string | null;
-	description: string | null;
-	environment_json: string | null;
-	checked_at: number;
-	error_code: string | null;
-};
-export const environmentRow = (db: Database) =>
-	db
-		.query("SELECT * FROM compute_environment WHERE id=1")
-		.get() as EnvironmentRow | null;
-export function commandRow(db: Database, requestId: string) {
-	return db
-		.query(
-			"SELECT owner, conversation_id, operation, input_json, result_json FROM compute_commands WHERE request_id=?",
+export function list(db: Database, owner: string) {
+	const rows = db
+		.query<JobRow, [string]>(
+			"SELECT * FROM compute_jobs WHERE owner=? ORDER BY created_at DESC,id LIMIT 50",
 		)
-		.get(requestId) as {
-		owner: string;
-		conversation_id: string;
-		operation: string;
-		input_json: string;
-		result_json: string;
-	} | null;
+		.all(owner);
+	return rows.map((r) => view(db, r));
 }
 
-export function freshEnvironmentRow(
+export function artifact(
 	db: Database,
-	binding: string | undefined,
-	validForMs = 120_000,
+	owner: string,
+	id: string,
+	artifactId: string,
 ) {
-	const r = environmentRow(db);
-	return r &&
-		r.binding === binding &&
-		Date.now() - r.checked_at < (r.error_code ? 60_000 : validForMs)
-		? r
-		: null;
-}
-
-export function savedEnvironment(db: Database, binding: string | undefined) {
-	const r = freshEnvironmentRow(db, binding);
-	return r && !r.error_code && r.environment_json && r.service_url
-		? {
-				url: r.service_url,
-				description: r.description ?? "",
-				environment: JSON.parse(r.environment_json) as Environment,
-			}
-		: null;
-}
-
-export function saveEnvironment(
-	db: Database,
-	binding: string,
-	found: {
-		url: string;
-		description: string;
-		environment: Environment;
-	} | null,
-	error: string | null,
-) {
-	db.query(
-		"INSERT INTO compute_environment VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET binding=excluded.binding,service_url=excluded.service_url,description=excluded.description,environment_json=excluded.environment_json,checked_at=excluded.checked_at,error_code=excluded.error_code",
-	).run(
-		binding,
-		found?.url ?? null,
-		found?.description ?? null,
-		found ? JSON.stringify(found.environment) : null,
-		Date.now(),
-		error,
-	);
+	owned(db, owner, id);
+	const saved = db
+		.query<
+			{
+				name: string;
+				mime: string;
+				content: Uint8Array;
+			},
+			[string, string]
+		>("SELECT name,mime,content FROM compute_artifacts WHERE job_id=? AND id=?")
+		.get(id, artifactId);
+	if (!saved) throw new Error("compute_artifact_not_found");
+	return saved;
 }

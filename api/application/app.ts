@@ -97,7 +97,8 @@ export function createApp(options: AppOptions) {
 	app.use("*", async (c, next) => {
 		await next();
 		for (const [name, value] of Object.entries(securityHeaders)) {
-			c.header(name, value);
+			// A route may supply an additional restriction, such as sandbox for downloadable documents.
+			c.header(name, value, { append: name === "Content-Security-Policy" });
 		}
 	});
 	app.use("/api/*", async (c, next) => {

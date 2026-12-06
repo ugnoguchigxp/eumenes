@@ -8,7 +8,6 @@ import { harness } from "../api/application/toolchain/toolchain.fixture";
 import type { HarnessOptions } from "../api/application/toolchain/toolchain-harness-options.fixture";
 import { stockFetch } from "../api/application/stock/stock.fixture";
 import { weatherFetch } from "../api/application/weather/weather.fixture";
-import { environment } from "../api/domains/compute/test/compute.fixture";
 import { drawingFixture } from "../api/domains/excalidraw/test/connection.fixture";
 import { waitFor } from "../api/infrastructure/wait-for";
 import { configureLogging } from "../api/infrastructure/logger";
@@ -37,19 +36,6 @@ function diverseFixtures(): HarnessOptions {
 		recognitionFetcher: unexpectedFetch,
 		drawingConnection: drawingFixture().connection,
 		drawingFetch: unexpectedFetch,
-		computePort: {
-			binding: "fixture",
-			discover: async () => ({
-				url: "http://compute.test/v1/compute",
-				description: "CPU",
-				environment,
-			}),
-			submit: unexpectedOperation,
-			get: unexpectedOperation,
-			cancel: unexpectedOperation,
-			delete: unexpectedOperation,
-			artifact: unexpectedOperation,
-		},
 		markdown: {
 			available: () => true,
 			binding: () => "fixture",

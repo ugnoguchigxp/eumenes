@@ -1,4 +1,14 @@
 import { z } from "zod";
+
+export const vectorizeImage = z.strictObject({
+	imageRef: z
+		.string()
+		.min(1)
+		.max(256)
+		.describe("会話のrefsまたはsnapshot.imagesにある画像のeumenes://参照"),
+	maxNewTokens: z.number().int().min(16).max(30_000).optional(),
+	temperature: z.number().min(0).max(1).optional(),
+});
 export const imageRequest = z.strictObject({
 	question: z.string().trim().min(1).max(8000),
 });

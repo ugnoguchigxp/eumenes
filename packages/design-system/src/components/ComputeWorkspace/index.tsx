@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import {
 	Collapsible,
@@ -13,10 +13,7 @@ import "./ComputeWorkspace.css";
 export type ComputeJob = {
 	id: string;
 	state: string;
-	stage: string | null;
 	code: string;
-	cancelRequested: boolean;
-	progress: { message: string; ratio?: number } | null;
 	result: {
 		value: unknown;
 		stdout: string;
@@ -32,18 +29,19 @@ export type ComputeJob = {
 		mime: string;
 		bytes: number;
 		ready: boolean;
-		url?: string;
 	}>;
 };
 export type ComputeWorkspaceProps = {
-	jobs: ComputeJob[];
-	available: boolean;
+	jobs?: ComputeJob[];
 	selectedJobId?: string;
 	initialTab?: "result" | "history";
+	loadError?: string;
 	pending?: boolean;
 	message?: string;
-	onCancel: (id: string) => void;
-	onReconcile: (id: string) => void;
+	renderPreview?: (
+		jobId: string,
+		artifact: ComputeJob["artifacts"][number],
+	) => ReactNode;
 	onRefresh: () => void;
 	onDownload: (jobId: string, artifactId: string, name: string) => void;
 };
@@ -60,44 +58,37 @@ const labels: Record<string, string> = {
 };
 export function ComputeWorkspace({
 	jobs,
-	available,
 	selectedJobId,
 	initialTab = "result",
+	loadError,
 	pending,
 	message,
-	onCancel,
-	onReconcile,
+	renderPreview,
 	onRefresh,
 	onDownload,
 }: ComputeWorkspaceProps) {
 	const [tab, setTab] = useState<string>(initialTab);
 	const [selected, setSelected] = useState<string | undefined>(selectedJobId);
-	const job = jobs.find((j) => j.id === selected) ?? jobs[0];
+	const job = jobs?.find((j) => j.id === selected) ?? jobs?.[0];
 	return (
-		<section className="compute-workspace" aria-label="計算">
+		<section className="compute-workspace" aria-label="計算履歴">
 			<header>
-				<h2>計算</h2>
+				<h2>計算履歴</h2>
 				<Button variant="outline" onClick={onRefresh} disabled={pending}>
 					更新
 				</Button>
 			</header>
-			{!available && (
-				<p role="status">
-					計算サービスを利用できません。保存済みの結果を表示しています。
-				</p>
-			)}
+			{loadError && <p role="alert">{loadError}</p>}
 			{message && <p role="status">{message}</p>}
-			<Tabs value={tab} onValueChange={setTab}>
+			<Tabs value={tab} onValueChange={setTab} hidden={jobs === undefined}>
 				<TabsList aria-label="計算の表示">
 					<TabsTrigger value="result">計算結果</TabsTrigger>
 					<TabsTrigger value="history">ライブラリ</TabsTrigger>
 				</TabsList>
 				<TabsContent value="result">
-					{!job && (
-						<p>計算の履歴はありません。チャットから計算を依頼してください。</p>
-					)}
+					{jobs && !job && <p>計算の履歴はありません。</p>}
 					{job && (
-						<article key={job.id}>
+						<article key={job.id} data-job-id={job.id}>
 							<div className="compute-workspace-status" aria-label="計算の状態">
 								<Badge
 									variant={
@@ -114,39 +105,6 @@ export function ComputeWorkspace({
 									{job.id.slice(0, 8)}
 								</span>
 							</div>
-							{job.cancelRequested &&
-								["submitting", "queued", "running", "indeterminate"].includes(
-									job.state,
-								) && (
-									<p role="status">
-										取消を要求しました。停止を確認しています。
-									</p>
-								)}
-							{job.progress && (
-								<div role="status">
-									<p>{job.progress.message}</p>
-									{job.progress.ratio !== undefined && (
-										<progress
-											max={1}
-											value={job.progress.ratio}
-											aria-label="計算の進捗"
-										/>
-									)}
-								</div>
-							)}
-							{["submitting", "queued", "running"].includes(job.state) && (
-								<Button
-									onClick={() => onCancel(job.id)}
-									disabled={pending || job.cancelRequested}
-								>
-									計算を取り消す
-								</Button>
-							)}
-							{job.state === "indeterminate" && (
-								<Button onClick={() => onReconcile(job.id)} disabled={pending}>
-									同じ計算の状態を再確認
-								</Button>
-							)}
 							<Collapsible className="compute-workspace-accordion">
 								<h3>
 									<CollapsibleTrigger className="compute-workspace-trigger">
@@ -200,9 +158,9 @@ export function ComputeWorkspace({
 									)}
 									{job.artifacts.map((a) => (
 										<figure key={a.id}>
-											{a.mime === "image/png" && a.url && (
-												<img src={a.url} alt={a.name} />
-											)}
+											{a.ready &&
+												a.mime === "image/png" &&
+												renderPreview?.(job.id, a)}
 											<figcaption>
 												{a.name} ({a.bytes.toLocaleString()} bytes)
 											</figcaption>
@@ -223,7 +181,7 @@ export function ComputeWorkspace({
 				<TabsContent value="history">
 					<div className="compute-workspace-library">
 						<table>
-							<caption>計算履歴 {jobs.length}件</caption>
+							<caption>計算履歴 {jobs?.length ?? 0}件</caption>
 							<thead>
 								<tr>
 									<th scope="col">計算</th>
@@ -233,7 +191,7 @@ export function ComputeWorkspace({
 								</tr>
 							</thead>
 							<tbody>
-								{jobs.map((j) => (
+								{jobs?.map((j) => (
 									<tr key={j.id} data-selected={j.id === job?.id || undefined}>
 										<th scope="row">計算 {j.id.slice(0, 8)}</th>
 										<td>{labels[j.state] ?? j.state}</td>
@@ -253,7 +211,7 @@ export function ComputeWorkspace({
 										</td>
 									</tr>
 								))}
-								{!jobs.length && (
+								{jobs?.length === 0 && (
 									<tr>
 										<td colSpan={4}>計算の履歴はありません。</td>
 									</tr>

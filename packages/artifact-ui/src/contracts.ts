@@ -56,6 +56,8 @@ import {
 export { viewRegistry };
 import type { ComputeWorkspaceResource } from "./compute-components";
 export type { ComputeWorkspaceResource } from "./compute-components";
+import type { VectorizationResource } from "./vectorization-components";
+export type { VectorizationResource } from "./vectorization-components";
 
 const layoutGaps = ["compact", "normal", "relaxed"] as const;
 const layoutWidths = ["narrow", "normal", "wide"] as const;
@@ -342,6 +344,7 @@ export type Resource =
 	| VideoWorkspaceResource
 	| Model3dWorkspaceResource
 	| ComputeWorkspaceResource
+	| VectorizationResource
 	| BrowserWorkspaceResource
 	| RecordsResource
 	| SubtitlePreviewResource

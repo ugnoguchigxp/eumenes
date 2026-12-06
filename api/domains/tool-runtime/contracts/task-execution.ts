@@ -448,6 +448,16 @@ export interface ToolchainExecutionPort {
 		result: ChildResult,
 	): boolean;
 	cancelInTransaction(db: Database, child: ChildExecution, ref: unknown): void;
+	preservesOnCloseInTransaction?(
+		db: Database,
+		child: ChildExecution,
+		ref: unknown,
+	): boolean;
+	continuesAfterRestartInTransaction?(
+		db: Database,
+		child: ChildExecution,
+		ref: unknown,
+	): boolean;
 	validateAnswerInTransaction(
 		db: Database,
 		child: ChildExecution,

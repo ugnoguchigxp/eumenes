@@ -13,6 +13,8 @@ import { createShell } from "../../domains/shell";
 import { reportShellRuns } from "../shell/shell-reports";
 import {
 	reportFinishedTasks,
+	reportTerminalEvents,
+	saveHostedTerminalEvents,
 	saveHostedTerminalReports,
 } from "../work/claude-code-reports";
 
@@ -140,7 +142,9 @@ export async function createHostToolchain(
 		markdown?: import("../../domains/markdown").MarkdownService;
 		ocr?: import("../../domains/ocr").OcrService;
 		docling?: import("../../domains/docling").DoclingService;
-		compute?: import("../../domains/compute").ComputeService;
+		imageVectorization?: Parameters<
+			typeof import("../media/image-vectorization-adapter").createImageVectorizationAdapter
+		>[0];
 		model3d?: import("../../domains/model3d").Model3dService;
 		video?: import("../../domains/video").VideoService;
 		browser?: import("../browser/browser-composition").BrowserAssembly;
@@ -212,7 +216,7 @@ export async function createHostToolchain(
 			docling: s.docling,
 			model3d: s.model3d,
 			video: s.video,
-			compute: s.compute,
+			imageVectorization: s.imageVectorization,
 			browser: s.browser,
 			...links.options,
 			history: s.history,
@@ -255,9 +259,13 @@ export async function createHostToolchain(
 				links.attachDialogue(dialogue);
 				appDialogue = dialogue;
 				// A finished conversation task is reported in that conversation.
-				if (terminals.hosted)
+				if (terminals.hosted) {
 					saveHostedTerminalReports(terminals, s.conversation);
-				else reportFinishedTasks(terminals, dialogue, s.log);
+					saveHostedTerminalEvents(terminals, s.conversation);
+				} else {
+					reportFinishedTasks(terminals, dialogue, s.log);
+					reportTerminalEvents(terminals, dialogue, s.log);
+				}
 				reportShellRuns(shell, dialogue);
 			},
 		},

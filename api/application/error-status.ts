@@ -9,6 +9,7 @@ import { errorStatus as capabilities } from "../domains/capabilities/contracts";
 import { errorStatus as agentRuntime } from "../domains/agent-runtime/contracts";
 import { errorStatus as browser } from "../domains/browser/contracts";
 import { errorStatus as compute } from "../domains/compute/contracts";
+import { errorStatus as imageVectorization } from "../domains/image-vectorization/contracts";
 import { errorStatus as dialogue } from "../domains/dialogue/contracts";
 import { errorStatus as inference } from "../domains/inference/contracts";
 import { errorStatus as memory } from "../domains/memory/contracts";
@@ -85,6 +86,7 @@ const statusByCode = mergeErrorStatus(
 	agentRuntime,
 	browser,
 	compute,
+	imageVectorization,
 	dialogue,
 	inference,
 	memory,

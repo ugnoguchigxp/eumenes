@@ -412,10 +412,15 @@ export async function collectAgendaResults(host: ResultHost) {
 	};
 	const adopted: Adopted[] = [];
 	const discarded: { c: AgendaScope; ticket: AgendaResearchTicket }[] = [];
+	const handoverDropped: Array<{
+		c: AgendaScope;
+		ticket: (typeof discarded)[number]["ticket"];
+	}> = [];
 	const patch = new Map<string, ScopePatch>();
 	await deps.store.write((db) => {
 		adopted.length = 0;
 		discarded.length = 0;
+		handoverDropped.length = 0;
 		patch.clear();
 		for (const r of deps.state!.resultsInTransaction(db)) {
 			const c = conv(r.conversationId);
@@ -447,6 +452,17 @@ export async function collectAgendaResults(host: ResultHost) {
 			const taken = deps.state!.returnedInTransaction(db, r.rootId);
 			const done =
 				taken && (r.workStatus === "succeeded" || r.workStatus === "partial");
+			if (
+				!done &&
+				r.workStatus === "interrupted" &&
+				isPersonTerminalInterrupt(r.summary)
+			) {
+				const p = patchOf();
+				p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
+				(p.droppedItems ??= new Set()).add(ticket.itemId);
+				handoverDropped.push({ c, ticket });
+				continue;
+			}
 			// A result with nothing usable in it is a failure, not "done".
 			let note = done
 				? noteFromResult({
@@ -527,7 +543,48 @@ export async function collectAgendaResults(host: ResultHost) {
 		a.c.revision++;
 		a.c.kick();
 	}
+	for (const { c, ticket } of handoverDropped) {
+		c.tickets = c.tickets.filter((t) => t.id !== ticket.id);
+		c.assignments.delete(ticket.itemId);
+		c.observed.delete(ticket.id);
+		c.agent.assignmentEnded({
+			itemId: ticket.itemId,
+			at: now(),
+			status: "dropped",
+		});
+		c.agent.infoChanged(now());
+		c.revision++;
+		c.kick();
+	}
 	collected();
+}
+
+const PERSON_TERMINAL_INTERRUPT_CODES = new Set([
+	"interrupted_by_person",
+	"superseded_by_manual",
+	"stopped_by_person",
+]);
+
+export function isPersonTerminalInterrupt(summary: string): boolean {
+	try {
+		const parsed = JSON.parse(summary) as Record<string, unknown> | null;
+		if (!parsed || typeof parsed !== "object") return false;
+		const nested = parsed.output as Record<string, unknown> | undefined;
+		const code =
+			(typeof parsed.code === "string" ? parsed.code : undefined) ??
+			(typeof parsed.reason === "string" ? parsed.reason : undefined) ??
+			(nested && typeof nested.reason === "string" ? nested.reason : undefined);
+		if (code && PERSON_TERMINAL_INTERRUPT_CODES.has(code)) return true;
+		return (
+			Array.isArray(parsed.missing) &&
+			parsed.missing.some(
+				(item) =>
+					typeof item === "string" && PERSON_TERMINAL_INTERRUPT_CODES.has(item),
+			)
+		);
+	} catch {
+		return false;
+	}
 }
 
 /** A changed progress or question of an assignment is told to the agent; a question that came or went wakes it. */

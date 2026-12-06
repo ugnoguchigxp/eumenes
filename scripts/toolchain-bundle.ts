@@ -35,6 +35,7 @@ const BACKENDS = [
 	"object-recognition",
 	"ocr",
 	"model3d",
+	"image-vectorization",
 	"video",
 	"compute",
 	"browser",

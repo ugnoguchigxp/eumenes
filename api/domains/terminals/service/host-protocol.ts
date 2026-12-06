@@ -33,6 +33,11 @@ export type SessionSnapshot = Pick<
 	| "lastUsedAtMs"
 	| "manualInputSeen"
 	| "inflight"
+	| "manualFlight"
+	| "conversationId"
+	| "transcriptPath"
+	| "transcriptOffset"
+	| "lastInterruptedAttemptId"
 	| "closing"
 	| "stopping"
 >;

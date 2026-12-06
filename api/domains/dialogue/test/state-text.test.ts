@@ -190,3 +190,87 @@ test("the plans `## State` shows are named, and `planIds` names them", () => {
 		planIds: [],
 	});
 });
+
+test("terminalState returning null adds zero lines under 仕事", () => {
+	const minimalDeps = depsOf();
+	const baseInput = {
+		conversationId: "c1",
+		nowMs: Date.UTC(2026, 11, 6, 12, 0),
+		lastAt: null,
+		lastAgent: null,
+		state: null,
+		agencyLines: [],
+	};
+	const baseline = stateLinesInTransaction(
+		minimalDeps,
+		{} as Database,
+		baseInput,
+	);
+	const withNull = stateLinesInTransaction(
+		{ ...minimalDeps, terminalState: () => null },
+		{} as Database,
+		baseInput,
+	);
+	expect(withNull).toEqual(baseline);
+});
+
+test("terminalState renders live activity and bounded recent events under 仕事", () => {
+	const deps = {
+		...depsOf(),
+		terminalState: () => ({
+			alive: true,
+			activity: "working",
+			activePrompt: "一行目\n二行目",
+			recentEvents: [
+				{
+					seq: 1,
+					kind: "stopped",
+					source: "request",
+					attemptId: "req-1",
+					reason: "interrupted_by_person",
+					summary: null,
+					files: [],
+				},
+				{
+					seq: 2,
+					kind: "steered",
+					source: "manual",
+					attemptId: "req-1",
+					reason: "manual_correction",
+					summary: "ぷにぷにドロップのルールで直して",
+					files: [],
+				},
+				{
+					seq: 3,
+					kind: "completed",
+					source: "manual",
+					attemptId: "req-1",
+					reason: null,
+					summary: "x".repeat(250),
+					files: ["a.ts", "b.ts", "c.ts", "d.ts"],
+				},
+			],
+		}),
+	} as unknown as DialogueDeps;
+	const lines = stateLinesInTransaction(deps, {} as Database, {
+		conversationId: "c1",
+		nowMs: Date.UTC(2026, 11, 6, 12, 0),
+		lastAt: null,
+		lastAgent: null,
+		state: null,
+		agencyLines: [],
+	});
+	expect(lines).toContain("仕事:");
+	expect(
+		lines.some((l) => l.includes("対話端末: 作業中（一行目 二行目）")),
+	).toBe(true);
+	expect(lines.some((l) => l.includes("停止/依頼/interrupted_by_person"))).toBe(
+		true,
+	);
+	expect(lines.some((l) => l.includes("Steer/手動/manual_correction"))).toBe(
+		true,
+	);
+	const completedLine = lines.find((l) => l.includes("完了/手動"))!;
+	expect(completedLine).toContain("[変更4件: a.ts, b.ts, c.ts など]");
+	expect(completedLine).not.toContain("x".repeat(205));
+});

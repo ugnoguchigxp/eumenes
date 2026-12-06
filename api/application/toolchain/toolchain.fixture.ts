@@ -3,7 +3,7 @@ import { createVideo } from "../../domains/video";
 import { collaborationScript } from "./collaboration-script.fixture";
 import { offeredKinds } from "./toolchain-command.fixture";
 import { fixtureResources } from "./toolchain-resources.fixture";
-import { collaborationInstructions } from "eumenes-collaboration";
+import { systemContext } from "../../infrastructure/system-context";
 import { createContinuityService } from "../../domains/continuity";
 import { createAnalysisFactory } from "../media/analysis";
 import { reportShellRuns } from "../shell/shell-reports";
@@ -12,8 +12,7 @@ import { createDotsHarness } from "../work/dots-harness.fixture";
 import { createMemoryService } from "../../domains/memory";
 import { dormantBundleFile } from "../../domains/capabilities";
 import { bundleHostOf } from "./toolchain-adapters";
-import { computeAnnouncements } from "../compute/compute-composition";
-import { createCompute } from "../../domains/compute";
+import { createComputeHistory } from "../../domains/compute";
 import { createOcr } from "../../domains/ocr";
 import {
 	createExcalidraw,
@@ -253,7 +252,9 @@ export async function harness(options: HarnessOptions = {}) {
 				});
 			if (
 				options.specialist &&
-				system.includes(collaborationInstructions.rules)
+				system.includes(
+					systemContext("dialogue.contexts.specialist-turn.common-rules", {}),
+				)
 			) {
 				return collaborationScript(
 					await options.specialist(messages, _signal, callOptions),
@@ -500,24 +501,15 @@ export async function harness(options: HarnessOptions = {}) {
 				},
 			)
 		: undefined;
-	const compute = options.computePort
-		? createCompute({
-				store,
-				queue,
-				port: () => options.computePort!,
-				pollMs: 5,
-				onFinished: computeAnnouncements(conversation),
-				validInTransaction: (db, r) =>
-					!r.authorization_json ||
-					toolchain.agents.executions.authorizeChildInTransaction(
-						db,
-						JSON.parse(r.authorization_json),
-					),
-			})
-		: undefined;
 	const video = options.videoPort
 		? createVideo({ store, queue, port: () => options.videoPort! })
 		: undefined;
+	const imageVectorization = options.imageVectorization?.(
+		store,
+		queue,
+		(db, child) =>
+			toolchain.agents.executions.authorizeChildInTransaction(db, child),
+	);
 	// The data-driven settings and records screens, as the server composes them.
 	const toolchainLinks = createToolchainHostLinks({
 		settings,
@@ -578,8 +570,8 @@ export async function harness(options: HarnessOptions = {}) {
 		claudeRunner: options.claudeRunner,
 		worksEnabled: !!options.works,
 		docling: options.docling,
-		compute,
 		video,
+		imageVectorization,
 		browser,
 		...toolchainLinks.options,
 		dots: !!dotsWork,
@@ -737,6 +729,7 @@ export async function harness(options: HarnessOptions = {}) {
 		options.works ||
 		options.claudeRunner ||
 		options.pipelines ||
+		options.imageVectorization ||
 		options.webNote ||
 		options.schedules
 	) {
@@ -786,6 +779,7 @@ export async function harness(options: HarnessOptions = {}) {
 		origin,
 		modules: appModules({
 			video,
+			imageVectorization,
 			scratch: options.scratch,
 			markdown,
 			markdownObservations: store,
@@ -796,7 +790,7 @@ export async function harness(options: HarnessOptions = {}) {
 			image,
 			objectRecognition,
 			ocr,
-			compute,
+			compute: createComputeHistory(store),
 			music,
 			settings,
 			conversation,
@@ -845,7 +839,6 @@ export async function harness(options: HarnessOptions = {}) {
 		markdown,
 		objectRecognition,
 		ocr,
-		compute,
 		music,
 		app,
 		store,
@@ -907,7 +900,6 @@ export async function harness(options: HarnessOptions = {}) {
 			await toolchain.agents.close();
 			await scheduler.close();
 			await queue.close(100);
-			await compute?.close();
 			await web.close();
 			await dialogue.close();
 			await voice.close();

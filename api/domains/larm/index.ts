@@ -61,7 +61,10 @@ export type {
 	LocalServicesPort,
 } from "./contracts/local-services";
 
-export { createComputeClient } from "./service/compute-client";
+export {
+	createImageVectorizationClient,
+	type ImageVectorizationClient,
+} from "./service/image-vectorization";
 
 export { createVisualPerception } from "./service/visual-perception";
 export type {

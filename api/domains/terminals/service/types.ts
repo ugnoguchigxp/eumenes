@@ -41,6 +41,7 @@ export type TerminalWorkspacePort = {
 };
 
 export type TerminalsOptions = {
+	transcriptRoot?: string;
 	workspace?: TerminalWorkspacePort;
 	host?: TerminalHostClient;
 	/** The fixed program; null when it is not installed. Defaults to `claude` on PATH. */
@@ -84,6 +85,15 @@ export type TerminalsOptions = {
 };
 
 /** The request a session is carrying: sent (or being sent) and not yet final. */
+export type ManualInflight = {
+	id: string;
+	promptId: string;
+	prompt: string;
+	files: string[];
+	startedAt: string;
+	supersededAttemptId?: string;
+};
+
 export type Inflight = {
 	id: string;
 	phase: "sending" | "delivered" | "started";
@@ -140,6 +150,11 @@ export type Session = {
 	pendingManualInputs: number;
 	manualInputSeen: boolean;
 	inflight?: Inflight;
+	manualFlight?: ManualInflight;
+	conversationId?: string;
+	transcriptPath?: string;
+	transcriptOffset?: number;
+	lastInterruptedAttemptId?: string;
 	/** Being ended by the host (evicted, replaced by another mode, stopped); still counts as live. */
 	closing: boolean;
 	/** `stop` is waiting for the exit and owns the final state of the request. */
@@ -164,6 +179,9 @@ export type Outcome = {
 
 /** Shared state and operations the parts of the service reach each other through. */
 export type Runtime = {
+	preservedOnClose?: boolean;
+	reconnectedHost?: boolean;
+	onInterruptInput?: (session: Session) => void;
 	options: TerminalsOptions;
 	sessions: Map<string, Session>;
 	closing: boolean;

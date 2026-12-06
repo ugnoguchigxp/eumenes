@@ -87,6 +87,7 @@
 | 計画 | 残ること・制約 |
 | --- | --- |
 | [Claude Code専任担当](claude-code-managed-task-design-2026-11-15.md) | 一部実施。主要経路の固定試験済み。複数選択、個別承認、独立package、イベント期限削除、停止未確認後の引継ぎは今後の実装対象で、認証済み隔離環境の受入も未確認。 |
+| [対話用 Claude Code 端末の停止・Steer・完了イベントを会話エージェントへ届ける設計](claude-code-events-for-conversation-agent-design-2026-12-06.md) | 2026-12-06・第1稿（合意待ち・未実装）。対話用端末の停止・予約/手動 Steer・完了と `dev:apply` 温存時の回復を `terminal_events` 台帳に記録し、会話の `## State` と Agency 観測へ供給する。 |
 | [Codex SDK仕事・画面](codex-sdk-task-artifact-plan-2026-10-14.md) | 未完。P5と実API復元・通し等の記録が残る。 |
 | [Codex再起動後の再開](codex-thread-resume-after-restart-2026-11-17.md) | 未実施の提案。停止中に記録を保持する方針が未決。 |
 | [開発監督](development-supervisor-design-2026-11-22.md) | 一部実施。初版の実編集と隔離検証を§7に記録。後続の登録目標・Claude実行設計にも変更があり、最新版の実目標受入は未完了。 |
@@ -102,7 +103,7 @@
 | [推論結果の採用と取消を SQLite で確定する設計](inference-adoption-sqlite-design-2026-12-04.md) | 2026-12-04・通常のテキスト会話は実装済み・固定試験済み・開発環境で反映確認済み。利用者は前後5組で計測した WAL の増加を許容。後続経路の移行は今後の対象。 [実測結果と反映確認](../verification/inference-adoption-sqlite-2026-12-04.md) |
 | [SQLiteの書き込み削減と終了時の保存](sqlite-write-reduction-and-shutdown-plan-2026-11-29.md) | 2026-11-29・P1を検証済み固定コピーから開発環境へ反映。標準検証と内蔵SSDでの模擬ランナー計測を完了。 |
 | [クラウド画像入力](cloud-image-input-implementation-plan-2026-11-07.md) | 一部実施。§11では稼働Webからの画像送信・実モデル回答・再読込が成功。一方、能力を公開しない他の接続方式の有効化と全体gateはチェック未完了。 |
-| [CPU計算統合](compute-cpu-integration-design-2026-10-21.md) | 一部実施。実CPU計算と表示は確認、親会話の最終文が形式エラーで失敗し通し受入は未完。 |
+| [Python計算ツールチェーンの廃止と履歴の保全](compute-toolchain-retirement-2026-12-06.md) | 2026-12-06・実装と開発反映済み。計算履歴13件とファイル2件の保全、旧書き込み API の廃止を確認。広域回帰の状況は実施記録に掲載。 [旧統合設計](compute-cpu-integration-design-2026-10-21.md) |
 | [判断モデル比較](decision-model-benchmark-design.md) | 一部実施。初版CLI・集計はあるが、実時間保持・GPU/NPU・bootstrap等が未実装。 |
 | [Eumenes Toolchain MCP](eumenes-toolchain-mcp-plan-2026-11-26.md) | 未実施の計画案。製品実装・固定試験・liveは未実施と明記。 |
 | [生成画像・音楽の会話への配達](generated-media-delivery-design-2026-11-15.md) | 一部実施。段階1・2は記録済み、音声ファイルの受口と音の分析（段階3・4）は計画。 |

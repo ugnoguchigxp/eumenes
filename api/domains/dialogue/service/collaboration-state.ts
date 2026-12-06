@@ -1,14 +1,16 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
+import { withinJsonLimits } from "../../../infrastructure/json-limits";
 import { hash as sourceDigest } from "../../capabilities";
 import {
 	collaborationStateSchema,
-	forgetStateSources,
-	proposeStateUpdate,
-	withinJsonLimits,
 	type CollaborationState,
 	type StateHostContext,
-} from "eumenes-collaboration";
+} from "../contracts/collaboration-state";
+import {
+	forgetStateSources,
+	proposeStateUpdate,
+} from "./collaboration-state-update";
 import {
 	byId,
 	sessionById,

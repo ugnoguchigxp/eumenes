@@ -6,7 +6,7 @@
 
 [作業規則](../AGENTS.md)を守る。依頼の解釈・担当選択・不足情報の判断はLLMに任せ、発話の語句・企業名・地域による振り分けを追加しない。コードで書くのは、登録済みの操作をdomainへ接続する型付きadapterだけにする。
 
-CPU計算は `compute.bundle.json` と `adapter:compute@1` で追加する。4操作、永続ジョブ、取消、成果物表示の契約は [Python計算](compute.md) と [CPU統合設計](../spec/.todo/compute-cpu-integration-design-2026-10-21.md)。外部サービスは保存済みControlと同一originの広告から発見し、環境取得に成功したときに新規実行を公開する。
+「計算履歴」は `compute.bundle.json` の `artifact:compute.workspace@2` と `adapter:compute@1` で単独公開する。保存済みの結果・ファイルを既存の認証付き API で読む。[計算履歴](compute.md)
 
 CLI（`cli.run@1`、画面 `cli.workspace@1`）も登録adapterとbundleで追加した。PTYと端末接続はClaude Code画面と共通。[CLI](shell.md)を参照。
 

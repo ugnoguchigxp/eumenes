@@ -115,6 +115,11 @@ const Model3dWorkspaceView = lazyView(() =>
 const ComputeWorkspaceView = lazyView(() =>
 	import("./compute-components").then((m) => m.ComputeWorkspaceView),
 );
+const VectorizationWorkspaceView = lazyView(() =>
+	import("./vectorization-components").then(
+		(m) => m.VectorizationWorkspaceView,
+	),
+);
 const ObjectRecognitionWorkspaceView = lazyView(() =>
 	import("./object-recognition-components").then(
 		(m) => m.ObjectRecognitionWorkspaceView,
@@ -245,6 +250,7 @@ const renderers = {
 	"model3d-workspace": Model3dWorkspaceView,
 	"video-workspace": VideoWorkspaceView,
 	"compute-workspace": ComputeWorkspaceView,
+	"vectorization-workspace": VectorizationWorkspaceView,
 	"browser-workspace": BrowserWorkspaceView,
 	"browser-settings": BrowserSettingsView,
 	"subtitle-preview": SubtitlePreviewView,

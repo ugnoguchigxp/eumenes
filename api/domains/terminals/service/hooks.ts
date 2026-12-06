@@ -37,6 +37,8 @@ export const hookPayloadSchema = z.object({
 	notification_type: z.string().optional(),
 	/** SessionStart: `startup`, `resume`, `clear` or `compact`. */
 	source: z.string().optional(),
+	/** SessionStart: path to Claude Code's session transcript JSONL. */
+	transcript_path: z.string().optional(),
 	/** PostToolUse: the tool and its input (only file paths are read from it). */
 	tool_name: z.string().optional(),
 	tool_input: z.unknown().optional(),

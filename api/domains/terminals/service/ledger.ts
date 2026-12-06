@@ -4,8 +4,11 @@ import type {
 	EnqueueRequest,
 	RequestState,
 	SessionOwner,
+	TerminalEvent,
+	TerminalEventKind,
 	TerminalRequestFinished,
 	TerminalRequestView,
+	RequestReason,
 } from "../contracts";
 import { LAST_MESSAGE_CHARS } from "./hooks";
 import * as repository from "../repository";
@@ -41,12 +44,278 @@ type WaitingListener = (
  * Every change of a saved request. Final states are written in one writer transaction together
  * with the in-transaction listeners, so a listener's own writes commit or roll back with them.
  */
+function recordRequestOutcomeEvents(
+	recordEventIn: (
+		tx: Database,
+		input: Omit<repository.NewTerminalEvent, "createdAt"> & {
+			createdAt?: string;
+		},
+	) => TerminalEvent | null,
+	tx: Database,
+	id: string,
+	row: NonNullable<ReturnType<typeof repository.get>>,
+	event: TerminalRequestFinished,
+	outcome: Outcome,
+	settledSteers: repository.RequestRow[],
+	at: string,
+) {
+	if (
+		row.owner !== "direct" ||
+		!row.terminalSessionId ||
+		row.terminalRun === null ||
+		row.terminalRun === undefined
+	)
+		return;
+	const kind: TerminalEventKind | null =
+		outcome.state === "completed"
+			? "completed"
+			: outcome.state === "interrupted" ||
+				  outcome.state === "unknown" ||
+				  outcome.state === "ended"
+				? "stopped"
+				: null;
+	if (kind) {
+		recordEventIn(tx, {
+			id: `req:${id}:${kind}`,
+			conversationId: row.conversationId ?? null,
+			terminalSessionId: row.terminalSessionId,
+			terminalRun: row.terminalRun,
+			kind,
+			source: "request",
+			attemptId: id,
+			promptId: row.promptId ?? null,
+			reason: outcome.reason ?? null,
+			summary: outcome.report ?? null,
+			files: event.files,
+			createdAt: at,
+		});
+	}
+	for (const child of settledSteers) {
+		if (child.state === "unknown" && child.reason === "steer_unconfirmed") {
+			recordEventIn(tx, {
+				id: `steer:${child.id}:unconfirmed`,
+				conversationId: child.conversationId ?? row.conversationId ?? null,
+				terminalSessionId: row.terminalSessionId,
+				terminalRun: row.terminalRun,
+				kind: "stopped",
+				source: "queued_steer",
+				attemptId: id,
+				steerRequestId: child.id,
+				reason: "steer_unconfirmed",
+				summary: child.prompt,
+				createdAt: at,
+			});
+		}
+	}
+}
+
+function recordDirectStartEvent(
+	recordEventIn: (
+		tx: Database,
+		input: Omit<repository.NewTerminalEvent, "createdAt"> & {
+			createdAt?: string;
+		},
+	) => TerminalEvent | null,
+	tx: Database,
+	id: string,
+	promptId: string,
+	at: string,
+) {
+	const row = repository.get(tx, id);
+	if (
+		row?.owner !== "direct" ||
+		!row.terminalSessionId ||
+		row.terminalRun === null ||
+		row.terminalRun === undefined
+	)
+		return;
+	recordEventIn(tx, {
+		id: `req:${id}:started`,
+		conversationId: row.conversationId ?? null,
+		terminalSessionId: row.terminalSessionId,
+		terminalRun: row.terminalRun,
+		kind: "started",
+		source: "request",
+		attemptId: id,
+		promptId,
+		summary: row.prompt,
+		createdAt: at,
+	});
+}
+
+function recordDirectWaitingEvent(
+	recordEventIn: (
+		tx: Database,
+		input: Omit<repository.NewTerminalEvent, "createdAt"> & {
+			createdAt?: string;
+		},
+	) => TerminalEvent | null,
+	tx: Database,
+	flight: Inflight,
+) {
+	if (flight.owner !== "direct") return;
+	const row = repository.get(tx, flight.id);
+	if (
+		!row?.terminalSessionId ||
+		row.terminalRun === null ||
+		row.terminalRun === undefined
+	)
+		return;
+	recordEventIn(tx, {
+		id: `req:${flight.id}:waiting:${flight.promptId ?? "none"}`,
+		conversationId: row.conversationId ?? null,
+		terminalSessionId: row.terminalSessionId,
+		terminalRun: row.terminalRun,
+		kind: "waiting",
+		source: "request",
+		attemptId: flight.id,
+		promptId: flight.promptId ?? null,
+	});
+}
+
+function insertTerminalEvent(
+	rt: Runtime,
+	tx: Database,
+	input: Omit<repository.NewTerminalEvent, "createdAt"> & {
+		createdAt?: string;
+	},
+	eventListeners: Set<(tx: Database, event: TerminalEvent) => void>,
+	eventCommittedListeners: Set<(event: TerminalEvent) => void>,
+	uncommittedEvents: TerminalEvent[],
+): TerminalEvent | null {
+	const summary =
+		input.summary !== undefined && input.summary !== null
+			? input.summary.slice(0, LAST_MESSAGE_CHARS)
+			: null;
+	const event = repository.insertEvent(tx, {
+		...input,
+		summary,
+		createdAt: input.createdAt ?? rt.nowIso(),
+	});
+	if (!event) return null;
+	log.info("terminals.event_recorded", {
+		eventId: event.id,
+		seq: event.seq,
+		sessionId: event.terminalSessionId,
+		kind: event.kind,
+		source: event.source,
+		...(event.reason ? { reason: event.reason } : {}),
+		...(event.attemptId ? { attemptId: event.attemptId } : {}),
+		fileCount: event.files.length,
+	});
+	for (const listener of eventListeners) listener(tx, event);
+	if (eventCommittedListeners.size > 0) uncommittedEvents.push(event);
+	return event;
+}
+
+function enqueueRequestInTransaction(
+	rt: Runtime,
+	tx: Database,
+	input: EnqueueRequest,
+	uncommittedQueueChanges: Set<string>,
+): TerminalRequestView {
+	const parsed = enqueueRequestSchema.safeParse(input);
+	if (!parsed.success) {
+		if (
+			parsed.error.issues.some((i) => i.message === "terminal_prompt_invalid")
+		)
+			throw new Error("terminal_prompt_invalid");
+		throw parsed.error;
+	}
+	// Kanban's single-run rule applies to every request of a card, whatever the caller sent.
+	const request = {
+		...parsed.data,
+		...(parsed.data.owner.startsWith("kanban:")
+			? { exclusiveGroup: "kanban" as const }
+			: {}),
+	} as EnqueueRequest;
+	const digest = requestDigest(request);
+	const saved = repository.get(tx, request.attemptId);
+	if (saved) {
+		if (saved.digest !== digest) throw new Error("terminal_request_conflict");
+		return toView(saved);
+	}
+	if (!rt.trackable()) throw new Error("terminal_tracking_unavailable");
+	if (!rt.projects(request.projectId))
+		throw new Error("terminal_project_unknown");
+	const at = rt.nowIso();
+	repository.insert(tx, {
+		id: request.attemptId,
+		digest,
+		owner: request.owner,
+		target: request.target,
+		mode: request.mode,
+		projectId: request.projectId,
+		task: request.task,
+		prompt: request.prompt,
+		origin: request.origin,
+		conversationId: request.conversationId,
+		claudeSessionId:
+			request.claudeSessionId ??
+			(request.target === "new" ? crypto.randomUUID() : undefined),
+		exclusiveGroup: request.exclusiveGroup,
+		createdAt: at,
+	});
+	if (
+		(request.origin === "conversation" || request.origin === "execution") &&
+		request.target === "current"
+	)
+		uncommittedQueueChanges.add(request.attemptId);
+	return toView(repository.get(tx, request.attemptId)!);
+}
+
+function flushCommittedEntries(
+	rt: Runtime,
+	uncommittedQueueChanges: Set<string>,
+	uncommitted: TerminalRequestFinished[],
+	committed: Set<(event: TerminalRequestFinished) => void>,
+	uncommittedEvents: TerminalEvent[],
+	eventCommittedListeners: Set<(event: TerminalEvent) => void>,
+) {
+	const store = rt.options.store;
+	if (!store) return;
+	if (uncommittedQueueChanges.size > 0) {
+		const ids = [...uncommittedQueueChanges];
+		uncommittedQueueChanges.clear();
+		const changed = store.read((tx) =>
+			ids.some((id) => repository.get(tx, id)?.owner === "direct"),
+		);
+		if (changed) rt.changed();
+	}
+	if (uncommitted.length > 0) {
+		const events = uncommitted.splice(0, uncommitted.length);
+		for (const event of events) {
+			const row = store.read((db) => repository.get(db, event.attemptId));
+			if (row?.state !== event.state) continue;
+			for (const listener of committed) listener(event);
+		}
+	}
+	if (uncommittedEvents.length > 0) {
+		const termEvents = uncommittedEvents.splice(0, uncommittedEvents.length);
+		for (const event of termEvents) {
+			const exists = store.read(
+				(db) =>
+					db
+						.query("SELECT 1 FROM terminal_events WHERE seq = ?")
+						.get(event.seq) !== null,
+			);
+			if (!exists) continue;
+			for (const listener of eventCommittedListeners) listener(event);
+		}
+	}
+}
+
 export function createLedger(rt: Runtime) {
 	const finished = new Set<FinishedListener>();
 	const waiting = new Set<WaitingListener>();
 	const committed = new Set<(event: TerminalRequestFinished) => void>();
+	const eventListeners = new Set<
+		(tx: Database, event: TerminalEvent) => void
+	>();
+	const eventCommittedListeners = new Set<(event: TerminalEvent) => void>();
 	/** Final states written in a transaction that has not been seen to commit yet. */
 	let uncommitted: TerminalRequestFinished[] = [];
+	let uncommittedEvents: TerminalEvent[] = [];
 	const uncommittedQueueChanges = new Set<string>();
 	/** Final states whose save failed: tried once more by the next hook or sweep. */
 	const unsaved = new Map<string, { outcome: Outcome; session?: Session }>();
@@ -56,12 +325,28 @@ export function createLedger(rt: Runtime) {
 		return value;
 	};
 
+	const recordEventIn = (
+		tx: Database,
+		input: Omit<repository.NewTerminalEvent, "createdAt"> & {
+			createdAt?: string;
+		},
+	): TerminalEvent | null =>
+		insertTerminalEvent(
+			rt,
+			tx,
+			input,
+			eventListeners,
+			eventCommittedListeners,
+			uncommittedEvents,
+		);
+
 	function finalizeIn(
 		tx: Database,
 		id: string,
 		outcome: Outcome,
 		files?: readonly string[],
 	): TerminalRequestFinished | null {
+		const at = rt.nowIso();
 		const moved = repository.transition(
 			tx,
 			id,
@@ -72,13 +357,24 @@ export function createLedger(rt: Runtime) {
 				lastReport: outcome.report?.slice(0, LAST_MESSAGE_CHARS) || undefined,
 				files,
 			},
-			rt.nowIso(),
+			at,
 		);
 		if (!moved) return null;
-		repository.settleSteers(tx, id, outcome, rt.nowIso());
-		const event = toFinished(repository.get(tx, id)!);
+		const settledSteers = repository.settleSteers(tx, id, outcome, at);
+		const row = repository.get(tx, id)!;
+		const event = toFinished(row);
 		for (const listener of finished) listener(tx, event);
 		if (committed.size > 0) uncommitted.push(event);
+		recordRequestOutcomeEvents(
+			recordEventIn,
+			tx,
+			id,
+			row,
+			event,
+			outcome,
+			settledSteers,
+			at,
+		);
 		return event;
 	}
 
@@ -97,56 +393,8 @@ export function createLedger(rt: Runtime) {
 	}
 
 	return {
-		enqueue(tx: Database, input: EnqueueRequest): TerminalRequestView {
-			const parsed = enqueueRequestSchema.safeParse(input);
-			if (!parsed.success) {
-				if (
-					parsed.error.issues.some(
-						(i) => i.message === "terminal_prompt_invalid",
-					)
-				)
-					throw new Error("terminal_prompt_invalid");
-				throw parsed.error;
-			}
-			// Kanban's single-run rule applies to every request of a card, whatever the caller sent.
-			const request = {
-				...parsed.data,
-				...(parsed.data.owner.startsWith("kanban:")
-					? { exclusiveGroup: "kanban" as const }
-					: {}),
-			} as EnqueueRequest;
-			const digest = requestDigest(request);
-			const saved = repository.get(tx, request.attemptId);
-			if (saved) {
-				if (saved.digest !== digest)
-					throw new Error("terminal_request_conflict");
-				return toView(saved);
-			}
-			if (!rt.trackable()) throw new Error("terminal_tracking_unavailable");
-			if (!rt.projects(request.projectId))
-				throw new Error("terminal_project_unknown");
-			const at = rt.nowIso();
-			repository.insert(tx, {
-				id: request.attemptId,
-				digest,
-				owner: request.owner,
-				target: request.target,
-				mode: request.mode,
-				projectId: request.projectId,
-				task: request.task,
-				prompt: request.prompt,
-				origin: request.origin,
-				conversationId: request.conversationId,
-				claudeSessionId:
-					request.claudeSessionId ??
-					(request.target === "new" ? crypto.randomUUID() : undefined),
-				exclusiveGroup: request.exclusiveGroup,
-				createdAt: at,
-			});
-			if (request.origin === "conversation" && request.target === "current")
-				uncommittedQueueChanges.add(request.attemptId);
-			return toView(repository.get(tx, request.attemptId)!);
-		},
+		enqueue: (tx: Database, input: EnqueueRequest): TerminalRequestView =>
+			enqueueRequestInTransaction(rt, tx, input, uncommittedQueueChanges),
 
 		/** queued -> sending, only while still queued; false when it was cancelled first. */
 		markSending: (id: string, sessionId: string, run: number) =>
@@ -185,15 +433,18 @@ export function createLedger(rt: Runtime) {
 			),
 
 		markStarted: (id: string, promptId: string) =>
-			store().write((tx) =>
-				repository.transition(
+			store().write((tx) => {
+				const at = rt.nowIso();
+				const moved = repository.transition(
 					tx,
 					id,
 					["sending", "delivered"],
 					{ state: "started", promptId },
-					rt.nowIso(),
-				),
-			),
+					at,
+				);
+				if (moved) recordDirectStartEvent(recordEventIn, tx, id, promptId, at);
+				return moved;
+			}),
 
 		/**
 		 * Writes the final state and calls the finished listeners in one transaction. Returns
@@ -225,10 +476,12 @@ export function createLedger(rt: Runtime) {
 
 		/** A request waits for the person's permission: the listeners hear it once. */
 		async notifyWaiting(flight: Inflight) {
-			if (waiting.size === 0) return;
+			if (waiting.size === 0 && flight.owner !== "direct") return;
+			if (!rt.options.store) return;
 			await store().write((tx) => {
 				for (const listener of waiting)
 					listener(tx, { attemptId: flight.id, owner: flight.owner });
+				recordDirectWaitingEvent(recordEventIn, tx, flight);
 			});
 		},
 
@@ -254,12 +507,16 @@ export function createLedger(rt: Runtime) {
 			rt.changed();
 		},
 
-		cancelQueued(tx: Database, id: string): boolean {
+		cancelQueued(
+			tx: Database,
+			id: string,
+			reason: RequestReason = "cancelled_by_person",
+		): boolean {
 			const cancelled = repository.transition(
 				tx,
 				id,
 				["queued"],
-				{ state: "cancelled", reason: "cancelled_by_person" },
+				{ state: "cancelled", reason },
 				rt.nowIso(),
 			);
 			if (cancelled) uncommittedQueueChanges.add(id);
@@ -268,13 +525,40 @@ export function createLedger(rt: Runtime) {
 
 		request: (tx: Database, id: string) => repository.get(tx, id),
 
+		recordEventIn,
+
+		async recordEvent(
+			input: Omit<repository.NewTerminalEvent, "createdAt"> & {
+				createdAt?: string;
+			},
+		): Promise<TerminalEvent | null> {
+			if (!rt.options.store) return null;
+			return store().write((tx) => recordEventIn(tx, input));
+		},
+
+		recentEvents: (tx: Database, conversationId: string, limit: number) =>
+			repository.recentEvents(tx, conversationId, limit),
+
+		eventsAfter: (
+			tx: Database,
+			conversationId: string,
+			afterSeq: number,
+			limit: number,
+		) => repository.eventsAfter(tx, conversationId, afterSeq, limit),
+
+		purgeConversationEvents: (tx: Database, conversationId: string) =>
+			repository.purgeConversationEvents(tx, conversationId),
+
 		/**
 		 * Retention: final requests older than 30 days are deleted, and at most the newest 2000
 		 * final ones are kept. Open requests stay. Returns the number of deleted rows.
 		 */
 		prune(tx: Database, now: Date): number {
 			const cutoff = new Date(now.getTime() - RETAIN_MS).toISOString();
-			return repository.pruneFinal(tx, cutoff, RETAIN_FINAL_ROWS);
+			return (
+				repository.pruneFinal(tx, cutoff, RETAIN_FINAL_ROWS) +
+				repository.pruneEvents(tx, cutoff, RETAIN_FINAL_ROWS)
+			);
 		},
 
 		/**
@@ -282,45 +566,35 @@ export function createLedger(rt: Runtime) {
 		 * committed (call from the store's commit notification). A state that was rolled back
 		 * is not reported: the request is read again and must still be in that state.
 		 */
-		flushCommitted() {
-			const store = rt.options.store;
-			if (!store) return;
-			if (uncommittedQueueChanges.size > 0) {
-				const ids = [...uncommittedQueueChanges];
-				uncommittedQueueChanges.clear();
-				const changed = store.read((tx) =>
-					ids.some((id) => repository.get(tx, id)?.owner === "direct"),
-				);
-				if (changed) rt.changed();
-			}
-			if (uncommitted.length === 0) return;
-			const events = uncommitted;
-			uncommitted = [];
-			for (const event of events) {
-				const row = store.read((db) => repository.get(db, event.attemptId));
-				if (row?.state !== event.state) continue;
-				for (const listener of committed) listener(event);
-			}
-		},
+		flushCommitted: () =>
+			flushCommittedEntries(
+				rt,
+				uncommittedQueueChanges,
+				uncommitted,
+				committed,
+				uncommittedEvents,
+				eventCommittedListeners,
+			),
 
-		onFinished(listener: FinishedListener) {
-			finished.add(listener);
-			return () => {
-				finished.delete(listener);
-			};
-		},
-		onFinishedCommitted(listener: (event: TerminalRequestFinished) => void) {
-			committed.add(listener);
-			return () => {
-				committed.delete(listener);
-			};
-		},
-		onWaiting(listener: WaitingListener) {
-			waiting.add(listener);
-			return () => {
-				waiting.delete(listener);
-			};
-		},
+		onFinished: (listener: FinishedListener) => (
+			finished.add(listener),
+			() => void finished.delete(listener)
+		),
+		onFinishedCommitted: (
+			listener: (event: TerminalRequestFinished) => void,
+		) => (committed.add(listener), () => void committed.delete(listener)),
+		onEvent: (listener: (tx: Database, event: TerminalEvent) => void) => (
+			eventListeners.add(listener),
+			() => void eventListeners.delete(listener)
+		),
+		onEventCommitted: (listener: (event: TerminalEvent) => void) => (
+			eventCommittedListeners.add(listener),
+			() => void eventCommittedListeners.delete(listener)
+		),
+		onWaiting: (listener: WaitingListener) => (
+			waiting.add(listener),
+			() => void waiting.delete(listener)
+		),
 	};
 }
 export type Ledger = ReturnType<typeof createLedger>;

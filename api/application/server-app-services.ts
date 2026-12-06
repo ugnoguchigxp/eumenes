@@ -1,3 +1,4 @@
+import { createComputeHistory } from "../domains/compute";
 import type { Services } from "./server-services";
 import { registerDots } from "./work/dots-http";
 
@@ -36,9 +37,10 @@ export function appServices(s: Services) {
 		objectRecognition: s.objectRecognition,
 		ocr: s.ocr,
 		model3d: s.model3d,
+		imageVectorization: s.imageVectorization,
 		video: s.video,
 		scratch: s.scratch,
-		compute: s.compute,
+		compute: createComputeHistory(s.store),
 		browser: s.browser.service,
 		tasks: s.delegated.tasks,
 		dotsModule: {

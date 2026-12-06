@@ -7,6 +7,12 @@ import {
 } from "./hooks";
 import type { Ledger } from "./ledger";
 import { addFile, projectRelative, sameTurn } from "./requests";
+import {
+	checkTranscriptInterrupt,
+	initialTranscriptOffset,
+	resolveAllowedTranscriptRoot,
+	validateTranscriptPath,
+} from "./transcript-interrupt";
 import type { Inflight, Runtime, Session } from "./types";
 
 const log = getLogger("terminals");
@@ -17,11 +23,139 @@ const log = getLogger("terminals");
  * "whatever is current", so a late or repeated hook of an earlier turn changes nothing.
  * Throws when a final state could not be saved; the hook is then answered with 503.
  */
+function captureSessionTranscriptPath(
+	session: Session,
+	payload: HookPayload,
+	allowedRoot: string,
+) {
+	if (!payload.transcript_path) return;
+	const valid = validateTranscriptPath(payload.transcript_path, allowedRoot);
+	if (!valid) return;
+	if (session.transcriptPath !== valid) {
+		session.transcriptPath = valid;
+		session.transcriptOffset = initialTranscriptOffset(valid, allowedRoot);
+	}
+}
+
+async function handleManualPrompt(
+	rt: Runtime,
+	ledger: Ledger,
+	session: Session,
+	payload: HookPayload,
+	promptId: string,
+	supersededAttemptId?: string,
+) {
+	if (session.owner !== "direct") return;
+	let nextSuperseded = supersededAttemptId ?? session.lastInterruptedAttemptId;
+	session.lastInterruptedAttemptId = undefined;
+
+	const prevManual = session.manualFlight;
+	if (prevManual?.promptId === promptId) return;
+	if (prevManual) {
+		nextSuperseded ??= prevManual.supersededAttemptId;
+		await ledger.recordEvent({
+			id: `superseded:${session.id}:${session.run}:${prevManual.promptId}`,
+			conversationId: session.conversationId ?? null,
+			terminalSessionId: session.id,
+			terminalRun: session.run,
+			kind: "stopped",
+			source: "manual",
+			attemptId: prevManual.supersededAttemptId ?? null,
+			promptId: prevManual.promptId,
+			reason: "superseded_by_manual",
+			files: prevManual.files,
+		});
+	}
+
+	const hadPriorActivity =
+		nextSuperseded !== undefined || prevManual !== undefined;
+	const summary = (payload.prompt ?? "").slice(0, LAST_MESSAGE_CHARS);
+	session.manualFlight = {
+		id: crypto.randomUUID(),
+		promptId,
+		prompt: summary,
+		files: [],
+		startedAt: rt.nowIso(),
+		...(nextSuperseded ? { supersededAttemptId: nextSuperseded } : {}),
+	};
+	const kind = hadPriorActivity ? "steered" : "started";
+	await ledger.recordEvent({
+		id: `hook:${session.id}:${session.run}:${promptId}:${kind}`,
+		conversationId: session.conversationId ?? null,
+		terminalSessionId: session.id,
+		terminalRun: session.run,
+		kind,
+		source: "manual",
+		attemptId: nextSuperseded ?? null,
+		promptId,
+		...(hadPriorActivity ? { reason: "manual_correction" } : {}),
+		summary,
+	});
+}
+
+async function handleStopHook(
+	rt: Runtime,
+	ledger: Ledger,
+	session: Session,
+	payload: HookPayload,
+) {
+	session.activity = "idle";
+	session.lastUsedAtMs = rt.now();
+	rt.changed();
+	const flight = session.inflight;
+	const manual = session.manualFlight;
+	try {
+		if (
+			flight?.phase === "started" &&
+			payload.prompt_id !== undefined &&
+			payload.prompt_id === flight.promptId
+		) {
+			await ledger.finalize(
+				flight.id,
+				{
+					state: "completed",
+					report: (payload.last_assistant_message ?? "").slice(
+						0,
+						LAST_MESSAGE_CHARS,
+					),
+				},
+				session,
+			);
+		} else if (
+			session.owner === "direct" &&
+			manual &&
+			payload.prompt_id !== undefined &&
+			payload.prompt_id === manual.promptId
+		) {
+			session.manualFlight = undefined;
+			await ledger.recordEvent({
+				id: `hook:${session.id}:${session.run}:${manual.promptId}:completed`,
+				conversationId: session.conversationId ?? null,
+				terminalSessionId: session.id,
+				terminalRun: session.run,
+				kind: "completed",
+				source: "manual",
+				attemptId: manual.supersededAttemptId ?? null,
+				promptId: manual.promptId,
+				files: manual.files,
+				summary: (payload.last_assistant_message ?? "").slice(
+					0,
+					LAST_MESSAGE_CHARS,
+				),
+			});
+		}
+	} finally {
+		rt.kick();
+	}
+}
+
 export function createHookEvents(
 	rt: Runtime,
 	ledger: Ledger,
 	trackingLost: (session: Session) => void,
 ) {
+	const allowedRoot = resolveAllowedTranscriptRoot(rt.options);
+
 	/** The request this hook belongs to: by prompt_id, or the started one when the hook has none. */
 	function boundTo(
 		session: Session,
@@ -38,6 +172,7 @@ export function createHookEvents(
 	async function onPrompt(session: Session, payload: HookPayload) {
 		session.activity = "working";
 		rt.changed();
+		captureSessionTranscriptPath(session, payload, allowedRoot);
 		const flight = session.inflight;
 		if (!session.promptChecked) {
 			session.promptChecked = true;
@@ -45,27 +180,61 @@ export function createHookEvents(
 			if (!payload.prompt_id && flight) return trackingLost(session);
 		}
 		const promptId = payload.prompt_id;
-		if (!promptId || !flight) return;
-		if (flight.phase === "started") {
-			// Another turn began without a Stop of this one (interrupted with Esc).
-			if (flight.promptId !== promptId)
-				await ledger.finalize(flight.id, { state: "interrupted" }, session);
-			return;
-		}
-		// The turn of the request that was sent; anything else is the person's own turn.
+		if (!promptId) return;
+
 		if (
+			flight &&
+			flight.phase !== "started" &&
 			payload.prompt !== undefined &&
 			sameTurn(payload.prompt, flight.prompt)
 		) {
 			flight.phase = "started";
 			flight.promptId = promptId;
+			session.manualFlight = undefined;
+			session.lastInterruptedAttemptId = undefined;
 			try {
 				await ledger.markStarted(flight.id, promptId);
 			} catch {
 				// The final state is written from any open state, so this one is not needed.
 				log.warn("terminals.start_save_failed", { attemptId: flight.id });
 			}
+			return;
 		}
+
+		let supersededAttemptId: string | undefined;
+		if (flight?.phase === "started") {
+			if (flight.promptId === promptId) return;
+			let interrupted = false;
+			if (
+				session.owner === "direct" &&
+				session.transcriptPath &&
+				session.hookSessionId
+			) {
+				const res = checkTranscriptInterrupt(session, allowedRoot);
+				session.transcriptOffset = res.nextOffset;
+				interrupted = res.interrupted;
+			}
+			supersededAttemptId = flight.id;
+			await ledger.finalize(
+				flight.id,
+				{
+					state: "interrupted",
+					reason: interrupted
+						? "interrupted_by_person"
+						: "superseded_by_manual",
+				},
+				session,
+			);
+		}
+
+		await handleManualPrompt(
+			rt,
+			ledger,
+			session,
+			payload,
+			promptId,
+			supersededAttemptId,
+		);
 	}
 
 	/**
@@ -75,11 +244,15 @@ export function createHookEvents(
 	 */
 	async function onNewConversation(session: Session, payload: HookPayload) {
 		const flight = session.inflight;
+		const prevManual = session.manualFlight;
+		session.manualFlight = undefined;
+		session.lastInterruptedAttemptId = undefined;
 		log.info("terminals.conversation_changed", {
 			sessionId: session.id,
 			source: payload.source ?? "unknown",
 		});
 		if (payload.session_id) session.hookSessionId = payload.session_id;
+		captureSessionTranscriptPath(session, payload, allowedRoot);
 		session.sessionStarted = true;
 		session.activity = "idle";
 		clearTimeout(session.trackingTimer);
@@ -87,6 +260,20 @@ export function createHookEvents(
 		try {
 			if (flight && flight.phase !== "sending")
 				await ledger.finalize(flight.id, { state: "interrupted" }, session);
+			else if (prevManual && session.owner === "direct") {
+				await ledger.recordEvent({
+					id: `clear-manual:${session.id}:${session.run}:${prevManual.promptId}`,
+					conversationId: session.conversationId ?? null,
+					terminalSessionId: session.id,
+					terminalRun: session.run,
+					kind: "stopped",
+					source: "manual",
+					attemptId: prevManual.supersededAttemptId ?? null,
+					promptId: prevManual.promptId,
+					reason: "session_ended",
+					files: prevManual.files,
+				});
+			}
 		} finally {
 			rt.kick();
 		}
@@ -110,6 +297,7 @@ export function createHookEvents(
 		session.lastHookAtMs = rt.now();
 		switch (payload.hook_event_name) {
 			case "SessionStart":
+				captureSessionTranscriptPath(session, payload, allowedRoot);
 				session.sessionStarted = true;
 				clearTimeout(session.trackingTimer);
 				rt.changed();
@@ -126,10 +314,18 @@ export function createHookEvents(
 				const flight = boundTo(session, payload);
 				const path = editedPath(payload);
 				const relative =
-					flight && path && session.cwd
-						? projectRelative(session.cwd, path)
-						: undefined;
-				if (flight && relative) addFile(flight.files, relative);
+					path && session.cwd ? projectRelative(session.cwd, path) : undefined;
+				if (flight && relative) {
+					addFile(flight.files, relative);
+				} else if (
+					!flight &&
+					session.manualFlight &&
+					relative &&
+					(payload.prompt_id === undefined ||
+						payload.prompt_id === session.manualFlight.promptId)
+				) {
+					addFile(session.manualFlight.files, relative);
+				}
 				return;
 			}
 			case "Notification": {
@@ -145,36 +341,109 @@ export function createHookEvents(
 						flight.waitNotified = false;
 						log.warn("terminals.waiting_save_failed", { attemptId: flight.id });
 					}
+				} else if (
+					!flight &&
+					session.owner === "direct" &&
+					session.manualFlight &&
+					(payload.prompt_id === undefined ||
+						payload.prompt_id === session.manualFlight.promptId)
+				) {
+					await ledger.recordEvent({
+						id: `hook:${session.id}:${session.run}:${session.manualFlight.promptId}:waiting`,
+						conversationId: session.conversationId ?? null,
+						terminalSessionId: session.id,
+						terminalRun: session.run,
+						kind: "waiting",
+						source: "manual",
+						attemptId: session.manualFlight.supersededAttemptId ?? null,
+						promptId: session.manualFlight.promptId,
+					});
 				}
 				return;
 			}
-			case "Stop": {
-				session.activity = "idle";
-				session.lastUsedAtMs = rt.now();
-				rt.changed();
-				const flight = session.inflight;
-				try {
-					if (
-						flight?.phase === "started" &&
-						payload.prompt_id !== undefined &&
-						payload.prompt_id === flight.promptId
-					)
-						await ledger.finalize(
-							flight.id,
-							{
-								state: "completed",
-								report: (payload.last_assistant_message ?? "").slice(
-									0,
-									LAST_MESSAGE_CHARS,
-								),
-							},
-							session,
-						);
-				} finally {
-					rt.kick();
+			case "Stop":
+				return handleStopHook(rt, ledger, session, payload);
+		}
+	};
+}
+
+/** Polls newly appended JSONL transcript chunks of live direct sessions for Esc interrupts. */
+export function createTranscriptInterruptPoller(rt: Runtime, ledger: Ledger) {
+	const allowedRoot = resolveAllowedTranscriptRoot(rt.options);
+	const inProgress = new WeakSet<Session>();
+
+	return async function pollTranscriptInterrupt(
+		session: Session,
+	): Promise<boolean> {
+		if (
+			session.owner !== "direct" ||
+			session.status !== "running" ||
+			!session.transcriptPath ||
+			!session.hookSessionId
+		)
+			return false;
+		const hasActiveTurn =
+			session.activity === "working" ||
+			session.inflight?.phase === "started" ||
+			session.manualFlight !== undefined;
+		if (!hasActiveTurn) return false;
+		if (inProgress.has(session)) return false;
+		inProgress.add(session);
+		try {
+			const res = checkTranscriptInterrupt(session, allowedRoot);
+			session.transcriptOffset = res.nextOffset;
+			if (!res.interrupted) return false;
+			session.activity = "idle";
+			session.lastUsedAtMs = rt.now();
+			const flight = session.inflight;
+			if (flight && flight.phase === "started") {
+				session.lastInterruptedAttemptId = flight.id;
+				await ledger.finalize(
+					flight.id,
+					{ state: "interrupted", reason: "interrupted_by_person" },
+					session,
+				);
+			} else if (session.manualFlight) {
+				const mf = session.manualFlight;
+				session.manualFlight = undefined;
+				if (mf.supersededAttemptId) {
+					session.lastInterruptedAttemptId = mf.supersededAttemptId;
 				}
-				return;
+				await ledger.recordEvent({
+					id: `interrupt:${session.id}:${session.run}:${mf.promptId}`,
+					conversationId: session.conversationId ?? null,
+					terminalSessionId: session.id,
+					terminalRun: session.run,
+					kind: "stopped",
+					source: "manual",
+					attemptId: mf.supersededAttemptId ?? null,
+					promptId: mf.promptId,
+					reason: "interrupted_by_person",
+					files: mf.files,
+				});
+			} else if (rt.options.store) {
+				await ledger.recordEvent({
+					id: `interrupt:${session.id}:${session.run}:${res.nextOffset}`,
+					conversationId: session.conversationId ?? null,
+					terminalSessionId: session.id,
+					terminalRun: session.run,
+					kind: "stopped",
+					source: "manual",
+					attemptId: session.lastInterruptedAttemptId ?? null,
+					reason: "interrupted_by_person",
+				});
 			}
+			rt.changed();
+			rt.kick();
+			return true;
+		} catch (error) {
+			log.warn("terminals.transcript_poll_failed", {
+				sessionId: session.id,
+				reason: error instanceof Error ? error.message : "error",
+			});
+			return false;
+		} finally {
+			inProgress.delete(session);
 		}
 	};
 }

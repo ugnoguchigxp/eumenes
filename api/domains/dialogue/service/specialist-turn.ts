@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Database } from "bun:sqlite";
-import { stateProposalSchema } from "eumenes-collaboration";
+import { stateProposalSchema } from "../contracts/collaboration-state";
 import { LlmJsonError, parseLlmJson } from "../../../infrastructure/llm-json";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import {

@@ -8,13 +8,18 @@ import {
 	type TerminalActivity,
 	type TerminalRequestView,
 	type TerminalSessionsView,
+	type RequestReason,
 	type TerminalSessionView,
+	type TerminalStateSnapshot,
 	type TerminalStatus,
 } from "../contracts";
 import { createDispatcher } from "./dispatcher";
-import { createHookEvents } from "./hook-events";
+import {
+	createHookEvents,
+	createTranscriptInterruptPoller,
+} from "./hook-events";
 import { type HookPayload, hookBaseUrl, sameToken } from "./hooks";
-import { createLedger } from "./ledger";
+import { createLedger, type Ledger } from "./ledger";
 import { createTerminalLifecycle } from "./lifecycle";
 import * as repository from "../repository";
 import { toView } from "./requests";
@@ -43,6 +48,54 @@ function defaultCommand(): readonly string[] | null {
  * Claude Code sessions (PTYs) and the queue of requests for them. Requests are saved in
  * SQLite and sent by the dispatcher after commit. Terminal input and output stay out of the log.
  */
+function buildConversationState(
+	sessions: ReturnType<typeof createSessions>,
+	ledger: Ledger,
+	tx: Database,
+	conversationId: string,
+	limit: number,
+): TerminalStateSnapshot | null {
+	const direct = sessions
+		.all()
+		.filter((s) => s.owner === "direct" && s.conversationId === conversationId);
+	const session = direct.findLast((s) => sessions.isLive(s)) ?? direct.at(-1);
+	const alive = Boolean(session && sessions.isLive(session));
+	const recentEvents = ledger.recentEvents(tx, conversationId, limit);
+	if (!alive && recentEvents.length === 0) return null;
+	return {
+		sessionId: session?.id ?? null,
+		run: session?.run ?? null,
+		alive,
+		activity: alive && session ? session.activity : null,
+		pendingPermission:
+			alive && session?.activity === "waiting" ? "waiting" : null,
+		activePrompt: alive
+			? (session?.inflight?.prompt.slice(0, 200) ??
+				session?.manualFlight?.prompt.slice(0, 200) ??
+				null)
+			: null,
+		recentEvents,
+	};
+}
+
+function scheduleInterruptPolls(
+	rt: Runtime,
+	sessions: ReturnType<typeof createSessions>,
+	pollTranscriptInterrupt: (session: Session) => Promise<boolean>,
+	session: Session,
+) {
+	if (!session.transcriptPath || session.owner !== "direct") return;
+	const runAtInput = session.run;
+	for (const delayMs of [150, 500, 1200]) {
+		const timer = setTimeout(() => {
+			if (rt.closing || session.run !== runAtInput || !sessions.isLive(session))
+				return;
+			void pollTranscriptInterrupt(session);
+		}, delayMs);
+		timer.unref?.();
+	}
+}
+
 export function createTerminals(options: TerminalsOptions = {}) {
 	let detectedCommand: readonly string[] | null =
 		options.command === undefined ? defaultCommand() : options.command;
@@ -119,7 +172,10 @@ export function createTerminals(options: TerminalsOptions = {}) {
 	);
 	const dispatcher = createDispatcher(rt, ledger, sessions);
 	const applyHook = createHookEvents(rt, ledger, trackingLost);
-	const steering = createTerminalSteering(rt);
+	const pollTranscriptInterrupt = createTranscriptInterruptPoller(rt, ledger);
+	const steering = createTerminalSteering(rt, ledger);
+	rt.onInterruptInput = (session) =>
+		scheduleInterruptPolls(rt, sessions, pollTranscriptInterrupt, session);
 	const lifecycle = createTerminalLifecycle(
 		rt,
 		ledger,
@@ -127,6 +183,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		dispatcher,
 		applyHook,
 		steering,
+		pollTranscriptInterrupt,
 	);
 
 	function verifyHook(id: string, token: string) {
@@ -173,8 +230,9 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		steerHook: (id: string, token: string, message: SteerHookMessage) =>
 			steering.hook(verifyHook(id, token), message),
 		configureWatch: panes.configureWatch,
-		start: (request: { title?: string } & TerminalSize): TerminalSessionView =>
-			sessionView(sessions.open(request)),
+		start: (
+			request: { title?: string; conversationId?: string } & TerminalSize,
+		): TerminalSessionView => sessionView(sessions.open(request)),
 		restart: (id: string, size: TerminalSize): TerminalSessionView =>
 			sessionView(sessions.restart(id, size)),
 		input: sessions.input,
@@ -200,8 +258,11 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		enqueueInTransaction: (tx: Database, request: EnqueueRequest) =>
 			ledger.enqueue(tx, request),
 		/** Cancels a request that was not sent yet; false when it already was (or is unknown). */
-		cancelQueuedInTransaction: (tx: Database, attemptId: string) =>
-			ledger.cancelQueued(tx, attemptId),
+		cancelQueuedInTransaction: (
+			tx: Database,
+			attemptId: string,
+			reason?: RequestReason,
+		) => ledger.cancelQueued(tx, attemptId, reason),
 		requestInTransaction: (
 			tx: Database,
 			attemptId: string,
@@ -257,6 +318,31 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		 */
 		onFinishedCommitted: ledger.onFinishedCommitted,
 		onWaitingInTransaction: ledger.onWaiting,
+		onEventInTransaction: ledger.onEvent,
+		onEventCommitted: ledger.onEventCommitted,
+		preservedOnClose: () => Boolean(rt.preservedOnClose),
+		reconnectedHost: () => Boolean(rt.reconnectedHost),
+		recentEventsInTransaction: (
+			tx: Database,
+			conversationId: string,
+			limit = 5,
+		) => ledger.recentEvents(tx, conversationId, limit),
+		eventsAfterInTransaction: (
+			tx: Database,
+			conversationId: string,
+			afterSeq: number,
+			limit = 50,
+		) => ledger.eventsAfter(tx, conversationId, afterSeq, limit),
+		purgeConversationEventsInTransaction: (
+			tx: Database,
+			conversationId: string,
+		) => ledger.purgeConversationEvents(tx, conversationId),
+		conversationStateInTransaction: (
+			tx: Database,
+			conversationId: string,
+			limit = 5,
+		): TerminalStateSnapshot | null =>
+			buildConversationState(sessions, ledger, tx, conversationId, limit),
 		/** Sessions as the board shows them. */
 		activities(): Array<{
 			terminalSessionId: string;

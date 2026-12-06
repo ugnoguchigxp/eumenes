@@ -46,6 +46,7 @@ const rows = z.number().int().min(2).max(200);
 export const terminalSizeSchema = z.strictObject({ cols, rows });
 export const terminalStartSchema = z.strictObject({
 	title: z.string().trim().min(1).max(80).optional(),
+	conversationId: z.string().trim().min(1).optional(),
 	cols,
 	rows,
 });
@@ -168,7 +169,10 @@ export type RequestReason =
 	| "session_ended"
 	| "resume_failed"
 	| "cancelled_by_person"
-	| "steer_unconfirmed";
+	| "steer_unconfirmed"
+	| "interrupted_by_person"
+	| "superseded_by_manual"
+	| "execution_cancelled";
 
 /** One request to enqueue, inside the caller's writer transaction. Nothing is sent until commit. */
 export type EnqueueRequest = {
@@ -233,3 +237,35 @@ export type TerminalRequestFinished = {
 
 /** Resolves a registered project to its working directory (host-owned registry). */
 export type ProjectResolver = (projectId: string) => { cwd: string } | null;
+
+export type TerminalEventKind =
+	"started" | "steered" | "stopped" | "completed" | "waiting";
+
+export type TerminalEventSource = "request" | "queued_steer" | "manual";
+
+export type TerminalEvent = {
+	seq: number;
+	id: string;
+	conversationId: string | null;
+	terminalSessionId: string;
+	terminalRun: number;
+	kind: TerminalEventKind;
+	source: TerminalEventSource;
+	attemptId: string | null;
+	steerRequestId: string | null;
+	promptId: string | null;
+	reason: string | null;
+	summary: string | null;
+	files: string[];
+	createdAt: string;
+};
+
+export type TerminalStateSnapshot = {
+	sessionId: string | null;
+	run: number | null;
+	alive: boolean;
+	activity: TerminalActivity | null;
+	pendingPermission: string | null;
+	activePrompt: string | null;
+	recentEvents: TerminalEvent[];
+};

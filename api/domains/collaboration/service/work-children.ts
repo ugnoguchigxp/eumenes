@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { withinJsonLimits } from "eumenes-collaboration";
+import { withinJsonLimits } from "../../../infrastructure/json-limits";
 import type { Source } from "../contracts";
 import { pending, sources } from "../repository";
 import { fail, hash, json, terminal, type WorkContext } from "./work-context";

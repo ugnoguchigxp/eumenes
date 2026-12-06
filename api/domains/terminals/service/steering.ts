@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { TerminalQueueRequest, TerminalQueueView } from "../contracts";
+import type { Ledger } from "./ledger";
 import * as repository from "../repository";
 import type { RequestRow } from "../repository";
 import type { SteerHookMessage, SteerHookReply } from "./steer-hook";
@@ -31,7 +32,7 @@ function queueRequest(row: RequestRow): TerminalQueueRequest {
 }
 
 /** Steer is bound to a tracked request in the top-level turn of one direct PTY. */
-export function createTerminalSteering(rt: Runtime) {
+export function createTerminalSteering(rt: Runtime, ledger?: Ledger) {
 	const store = rt.options.store;
 
 	function boundTarget(db: Database, session: Session | undefined) {
@@ -48,7 +49,7 @@ export function createTerminalSteering(rt: Runtime) {
 			return undefined;
 		const row = repository.get(db, flight.id);
 		return row?.state === "started" &&
-			row.origin === "conversation" &&
+			(row.origin === "conversation" || row.origin === "execution") &&
 			row.conversationId &&
 			row.mode === "work" &&
 			row.terminalSessionId === session.id &&
@@ -88,7 +89,8 @@ export function createTerminalSteering(rt: Runtime) {
 				if (
 					request?.conversationId !== conversationId ||
 					request.owner !== "direct" ||
-					request.origin !== "conversation" ||
+					(request.origin !== "conversation" &&
+						request.origin !== "execution") ||
 					request.target !== "current" ||
 					request.mode !== "work"
 				)
@@ -127,16 +129,33 @@ export function createTerminalSteering(rt: Runtime) {
 				const target = matches() && boundTarget(db, session);
 				if (!target || target.id !== targetId) return undefined;
 				const at = rt.nowIso();
-				if (message.kind === "received")
-					return repository.acknowledgeSteer(
+				if (message.kind === "received") {
+					const ok = repository.acknowledgeSteer(
 						db,
 						message.requestId,
 						target.id,
 						message.batchId,
 						at,
-					)
-						? true
-						: undefined;
+					);
+					if (ok && ledger) {
+						const steerRow = repository.get(db, message.requestId);
+						ledger.recordEventIn(db, {
+							id: `steer:${message.requestId}:acknowledged`,
+							conversationId:
+								steerRow?.conversationId ?? session.conversationId ?? null,
+							terminalSessionId: session.id,
+							terminalRun: session.run,
+							kind: "steered",
+							source: "queued_steer",
+							attemptId: target.id,
+							steerRequestId: message.requestId,
+							promptId: message.promptId ?? null,
+							summary: steerRow?.prompt ?? null,
+							createdAt: at,
+						});
+					}
+					return ok ? true : undefined;
+				}
 				const row = repository.claimSteer(db, target.id, message.batchId, at);
 				return row ? { requestId: row.id, text: row.prompt } : undefined;
 			});

@@ -49,7 +49,9 @@ export function createWorkspaceSessions(rt: Runtime, sessions: Sessions) {
 	}
 
 	return {
-		async startGuarded(request: { title?: string } & TerminalSize) {
+		async startGuarded(
+			request: { title?: string; conversationId?: string } & TerminalSize,
+		) {
 			if (!rt.resolveCommand()) throw new Error("terminal_unavailable");
 			const live = sessions
 				.all()

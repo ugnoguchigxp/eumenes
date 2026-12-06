@@ -35,7 +35,12 @@ const spawn: SpawnPty = () => ({
 test("Claude Code screen is registered as a launcher and shows one direct terminal", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-terminals-screen-"));
 	const store = openStore(join(dir, "db"), withTerminals(migrations));
-	const terminals = createTerminals({ command: ["claude"], spawn, store });
+	const terminals = createTerminals({
+		command: ["claude"],
+		spawn,
+		store,
+		hookBaseUrl: "http://127.0.0.1:8787",
+	});
 	try {
 		const caps = createCapabilities(store, new Set(["claude-code"]), {
 			bundleHost: offlineBundleHost,
@@ -212,3 +217,93 @@ test.each(["claude-code.request", "claude-code.handoff"])(
 		}
 	},
 );
+
+test("execution adapter maps person interrupts to cancelled with reason and sets execution_cancelled on cancel", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-ta-reason-"));
+	const store = openStore(join(dir, "db"), migrations);
+	const spawn: SpawnPty = () => ({
+		write() {},
+		resize() {},
+		kill() {},
+		close() {},
+		exited: new Promise(() => {}),
+	});
+	const terminals = createTerminals({
+		command: ["claude"],
+		spawn,
+		store,
+		hookBaseUrl: "http://127.0.0.1:8787",
+	});
+	await terminals.recover();
+	try {
+		const adapter = createTerminalsAdapter(terminals);
+		const dummyChild = {} as Parameters<
+			NonNullable<typeof adapter.execution>["currentInTransaction"]
+		>[2];
+
+		// Queued request cancelled via adapter gets reason: execution_cancelled.
+		const opId = crypto.randomUUID();
+		let attemptId = "";
+		await store.write((tx) => {
+			const invoked = adapter.invokeInTransaction(tx, {
+				requestId: opId,
+				operationName: "claude-code.handoff",
+				input: { prompt: "queued work" },
+				origin: {
+					kind: "task",
+					conversationId: "conv-1",
+					messageId: "m1",
+				} as Parameters<typeof adapter.invokeInTransaction>[1]["origin"],
+			});
+			attemptId = (invoked.receipt as { attemptId: string }).attemptId;
+			adapter.execution!.cancelInTransaction(tx, opId, dummyChild);
+		});
+		expect(
+			store.read((db) => terminals.requestInTransaction(db, attemptId)),
+		).toMatchObject({ state: "cancelled", reason: "execution_cancelled" });
+
+		// interrupted_by_person, superseded_by_manual, stopped_by_person -> cancelled with code.
+		for (const [state, reason] of [
+			["interrupted", "interrupted_by_person"],
+			["interrupted", "superseded_by_manual"],
+			["unknown", "stopped_by_person"],
+		] as const) {
+			const id = crypto.randomUUID();
+			let att = "";
+			await store.write((tx) => {
+				const invoked = adapter.invokeInTransaction(tx, {
+					requestId: id,
+					operationName: "claude-code.handoff",
+					input: { prompt: "work" },
+					origin: {
+						kind: "task",
+						conversationId: "conv-1",
+						messageId: "m2",
+					} as Parameters<typeof adapter.invokeInTransaction>[1]["origin"],
+				});
+				att = (invoked.receipt as { attemptId: string }).attemptId;
+				tx.query(
+					"UPDATE terminal_requests SET state = ?, reason = ? WHERE id = ?",
+				).run(state, reason, att);
+			});
+			const current = store.read((db) =>
+				adapter.execution!.currentInTransaction(db, id, dummyChild),
+			);
+			expect(current.state).toBe("cancelled");
+			expect(current.code).toBe(reason);
+			expect(
+				store.read((db) =>
+					adapter.execution!.continuesAfterRestartInTransaction?.(
+						db,
+						id,
+						dummyChild,
+					),
+				),
+			).toBe(true);
+		}
+	} finally {
+		terminals.closeAll();
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

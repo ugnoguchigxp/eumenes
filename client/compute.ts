@@ -79,12 +79,8 @@ export function computeClient(t: Transport) {
 						{ signal },
 					)
 				).jobs,
-			cancel: (id: string) =>
-				callJson(t, computeJobView, `${path(id)}/cancel`, { method: "POST" }),
-			reconcile: (id: string) =>
-				callJson(t, computeJobView, `${path(id)}/reconcile`, {
-					method: "POST",
-				}),
+			job: (id: string, signal?: AbortSignal) =>
+				callJson(t, computeJobView, path(id), { signal }),
 			artifact: async (
 				id: string,
 				artifactId: string,

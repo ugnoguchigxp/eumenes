@@ -59,6 +59,13 @@ export function snapshot(s: Session): SessionSnapshot {
 		lastUsedAtMs: s.lastUsedAtMs,
 		manualInputSeen: s.manualInputSeen,
 		inflight: s.inflight,
+		manualFlight: s.manualFlight
+			? { ...s.manualFlight, files: [...s.manualFlight.files] }
+			: undefined,
+		conversationId: s.conversationId,
+		transcriptPath: s.transcriptPath,
+		transcriptOffset: s.transcriptOffset,
+		lastInterruptedAttemptId: s.lastInterruptedAttemptId,
 		closing: s.closing,
 		stopping: s.stopping,
 	};
