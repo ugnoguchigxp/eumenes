@@ -3,7 +3,6 @@ import "@eumenes/artifact-ui/styles";
 import type { Snapshot } from "@eumenes/artifact-ui/contracts";
 import { Button } from "@eumenes/design-system";
 import { GooglePhotoPicker } from "../../media/GooglePhotoPicker";
-import { LightAvatarMotionLab } from "../../components/domains/conversation/LightAvatarMotionLab";
 import { model3dApiFor } from "../model3d/api";
 import { Model3dViewer } from "../model3d/Model3dViewer";
 import { Model3dThumbnail } from "../model3d/Model3dThumbnail";
@@ -19,6 +18,7 @@ import {
 } from "react";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import type { EumenesClient } from "../../../../client";
+import { ApiError } from "../../../../client/transport";
 import { queryRoots } from "../../queryKeys";
 import { useActionWiring } from "./action-wiring";
 import { useCollectionActions } from "./collection-actions";
@@ -71,13 +71,12 @@ export type ToolchainArtifactHostProps = {
 
 const noop = () => {};
 
-/** Views drawn by this host; the 3D lab and the model viewer load their renderers when shown. */
+/** Views drawn by this host; the model viewer loads its renderer when shown. */
 function hostViewsFor(client: EumenesClient): ArtifactRuntime["hostViews"] {
 	return {
 		"image-picker-photos": ({ onSelect }) => (
 			<GooglePhotoPicker client={client} onSelect={onSelect} />
 		),
-		"avatar-motion-lab": () => <LightAvatarMotionLab />,
 		"model3d-viewer": ({ assetId }) => (
 			<Model3dViewer assetId={assetId} api={model3dApiFor(client)} />
 		),
@@ -159,7 +158,10 @@ export function ToolchainArtifactHost(props: ToolchainArtifactHostProps) {
 	if (detail.isError)
 		return (
 			<Message alert>
-				画面の定義を取得できません。接続を確認してください。
+				{detail.error instanceof ApiError &&
+				detail.error.message === "artifact_not_found"
+					? "この画面は現在利用できません。"
+					: "画面の定義を取得できません。接続を確認してください。"}
 			</Message>
 		);
 	if (!adapter || !detail.isSuccess)
@@ -310,6 +312,7 @@ function AdapterScreen({
 			artifactId,
 			artifactRevisionId,
 			scopeRef,
+			conversationId,
 			getLatest,
 		});
 	useEffect(() => {

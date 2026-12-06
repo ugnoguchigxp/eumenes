@@ -61,6 +61,13 @@ test("a conversation switches in place, then Collaboration searches a published 
 	const h = await harness({
 		pipelines: true,
 		timers: true,
+		// Each search finds the toolchain it names, whatever else the catalog holds.
+		discoveryTarget: (query) =>
+			query === title
+				? "fixture_focus_timer"
+				: query.includes("Collaboration")
+					? "collaborate_task"
+					: undefined,
 		firstRound: (_tools, question, messages) =>
 			question.includes(switching)
 				? delegate(task, switching, messages)
@@ -294,6 +301,11 @@ test("switching from a specialist parks its unsaved draft and keeps its confirme
 	const h = await harness({
 		pipelines: true,
 		timers: true,
+		// Each search finds the toolchain it names, whatever else the catalog holds.
+		discoveryTarget: (query) =>
+			query.includes("Collaboration")
+				? "collaborate_task"
+				: "collaborate_pipeline",
 		firstRound: (_tools, question, messages) =>
 			question.includes(switching)
 				? delegate(task, switching, messages)

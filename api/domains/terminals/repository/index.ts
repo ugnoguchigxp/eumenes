@@ -78,6 +78,17 @@ CREATE INDEX terminal_requests_state ON terminal_requests(state);
 CREATE INDEX terminal_requests_session ON terminal_requests(terminal_session_id, state);
 `;
 
+const steerMigration = `
+ALTER TABLE terminal_requests ADD COLUMN steer_target_id TEXT;
+ALTER TABLE terminal_requests ADD COLUMN steer_batch_id TEXT;
+CREATE INDEX terminal_requests_steer ON terminal_requests(steer_target_id, steer_batch_id)
+ WHERE steer_target_id IS NOT NULL;
+`;
+
+const steerMissedMigration = `
+ALTER TABLE terminal_requests ADD COLUMN steer_missed INTEGER NOT NULL DEFAULT 0 CHECK (steer_missed IN (0, 1));
+`;
+
 /** Named migrations of this domain; the SQL above is frozen once deployed. */
 export const migrations: readonly Migration[] = [
 	{
@@ -89,6 +100,16 @@ export const migrations: readonly Migration[] = [
 		id: "terminals/0002-request-origin-execution",
 		sql: originExecutionMigration,
 		after: ["terminals/0001-requests"],
+	},
+	{
+		id: "terminals/0003-request-steer",
+		sql: steerMigration,
+		after: ["terminals/0002-request-origin-execution"],
+	},
+	{
+		id: "terminals/0004-request-steer-missed",
+		sql: steerMissedMigration,
+		after: ["terminals/0003-request-steer"],
 	},
 ];
 
@@ -111,6 +132,8 @@ export type RequestRow = {
 	terminalSessionId?: string;
 	terminalRun?: number;
 	promptId?: string;
+	steerTargetId?: string;
+	steerMissed?: true;
 	lastReport?: string;
 	files: string[];
 	createdAt: string;
@@ -146,6 +169,8 @@ function map(r: Row): RequestRow {
 			? { terminalRun: r.terminal_run }
 			: {}),
 		...(r.prompt_id ? { promptId: text(r.prompt_id)! } : {}),
+		...(r.steer_target_id ? { steerTargetId: text(r.steer_target_id)! } : {}),
+		...(r.steer_missed === 1 ? { steerMissed: true } : {}),
 		...(r.last_report ? { lastReport: text(r.last_report)! } : {}),
 		files: JSON.parse(r.files_json as string) as string[],
 		createdAt: r.created_at as string,
@@ -160,6 +185,8 @@ export type NewRequest = Omit<
 	| "terminalSessionId"
 	| "terminalRun"
 	| "promptId"
+	| "steerTargetId"
+	| "steerMissed"
 	| "lastReport"
 	| "files"
 	| "updatedAt"
@@ -214,7 +241,7 @@ export function queued(db: Database): RequestRow[] {
 	return (
 		db
 			.query(
-				"SELECT * FROM terminal_requests WHERE state = 'queued' ORDER BY rowid",
+				"SELECT * FROM terminal_requests WHERE state = 'queued' AND steer_target_id IS NULL ORDER BY rowid",
 			)
 			.all() as Row[]
 	).map(map);
@@ -223,9 +250,119 @@ export function queued(db: Database): RequestRow[] {
 export const hasQueued = (db: Database) =>
 	db
 		.query(
-			"SELECT 1 AS one FROM terminal_requests WHERE state = 'queued' LIMIT 1",
+			"SELECT 1 AS one FROM terminal_requests WHERE state = 'queued' AND steer_target_id IS NULL LIMIT 1",
 		)
 		.get() !== null;
+
+export function conversationQueue(
+	db: Database,
+	conversationId: string,
+): RequestRow[] {
+	return (
+		db
+			.query(
+				`SELECT * FROM terminal_requests
+		 WHERE conversation_id = ? AND owner = 'direct' AND origin = 'conversation'
+		   AND mode = 'work' AND target = 'current' AND (
+		     state = 'queued' OR (steer_target_id IS NOT NULL AND state IN ('sending','delivered'))
+		     OR rowid IN (
+		         SELECT rowid FROM terminal_requests WHERE conversation_id = ?
+		           AND (steer_missed = 1 OR steer_target_id IS NOT NULL)
+		           AND state NOT IN ('queued','cancelled')
+		         ORDER BY updated_at DESC, rowid DESC LIMIT 10
+		     )
+		   )
+		 ORDER BY rowid`,
+			)
+			.all(conversationId, conversationId) as Row[]
+	).map(map);
+}
+
+export function reserveSteer(
+	db: Database,
+	id: string,
+	targetId: string,
+	at: string,
+): boolean {
+	return (
+		db
+			.query(
+				`UPDATE terminal_requests SET steer_target_id = ?, steer_missed = 0, updated_at = ?
+	 WHERE id = ? AND state = 'queued' AND steer_target_id IS NULL`,
+			)
+			.run(targetId, at, id).changes > 0
+	);
+}
+
+export function hasSteerWork(
+	db: Database,
+	targetId: string,
+	kind: "claim" | "received",
+): boolean {
+	return (
+		db
+			.query(
+				"SELECT 1 FROM terminal_requests WHERE steer_target_id = ? AND state = ? LIMIT 1",
+			)
+			.get(targetId, kind === "claim" ? "queued" : "sending") !== null
+	);
+}
+
+/** At most one queued request can be handed out on a particular tool batch. */
+export function claimSteer(
+	db: Database,
+	targetId: string,
+	batchId: string,
+	at: string,
+): RequestRow | null {
+	const row = db
+		.query(
+			`UPDATE terminal_requests
+	 SET state = 'sending', steer_batch_id = ?, updated_at = ?
+	 WHERE rowid = (
+	   SELECT rowid FROM terminal_requests WHERE steer_target_id = ? AND state = 'queued'
+	   ORDER BY rowid LIMIT 1
+	 ) AND NOT EXISTS (
+	   SELECT 1 FROM terminal_requests WHERE steer_target_id = ? AND steer_batch_id = ?
+	 ) RETURNING *`,
+		)
+		.get(batchId, at, targetId, targetId, batchId) as Row | null;
+	return row ? map(row) : null;
+}
+
+export function acknowledgeSteer(
+	db: Database,
+	id: string,
+	targetId: string,
+	batchId: string,
+	at: string,
+): boolean {
+	return (
+		db
+			.query(
+				`UPDATE terminal_requests SET state = 'delivered', updated_at = ?
+	 WHERE id = ? AND steer_target_id = ? AND steer_batch_id = ? AND state = 'sending'`,
+			)
+			.run(at, id, targetId, batchId).changes > 0
+	);
+}
+
+export function settleSteers(
+	db: Database,
+	targetId: string,
+	outcome: Change,
+	at: string,
+) {
+	db.query(
+		`UPDATE terminal_requests SET
+		state = CASE state WHEN 'queued' THEN 'queued' WHEN 'sending' THEN 'unknown' ELSE ? END,
+		reason = CASE state WHEN 'queued' THEN NULL WHEN 'sending' THEN 'steer_unconfirmed' ELSE ? END,
+		steer_missed = CASE state WHEN 'queued' THEN 1 ELSE steer_missed END,
+		steer_target_id = CASE state WHEN 'queued' THEN NULL ELSE steer_target_id END,
+		updated_at = ?
+		WHERE steer_target_id = ? AND state IN ('queued','sending','delivered')`,
+	).run(outcome.state, outcome.reason ?? null, at, targetId);
+}
 
 /** Requests that are not final, oldest first (startup recovery). */
 export function open(db: Database): RequestRow[] {

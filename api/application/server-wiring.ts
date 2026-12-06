@@ -1,12 +1,9 @@
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { claudeImageMaterial } from "./work/claude-image-material";
 import type { Capabilities } from "../domains/capabilities";
 import { CONVERSATION_DEFAULT_PRINCIPAL } from "../domains/conversation/contracts";
 import type { createContinuityService } from "../domains/continuity";
-import {
-	createDialogueService,
-	commandInputMessageIdsInTransaction,
-} from "../domains/dialogue";
+import { createDialogueService } from "../domains/dialogue";
 import type { createMemoryService } from "../domains/memory";
 import { TERMINAL_HOST_SOCKET } from "../domains/terminals";
 import { forgetPursuitReports } from "../domains/pursuit";
@@ -28,9 +25,6 @@ import {
 } from "./agency/goal-agenda";
 import type { createNoteDocuments } from "./agency/note-documents";
 import { buildBrowser } from "./browser/browser-composition";
-import { createCanvasAdapter } from "./canvas/adapter";
-import { createCanvasJobs } from "./canvas/jobs";
-import { canvasPreviewOrigin, createCanvasRuntime } from "./canvas/runtime";
 import { buildCompute } from "./compute/compute-composition";
 import { buildDocling } from "./docling/docling-composition";
 import {
@@ -121,12 +115,6 @@ export function buildWorkspaceServices(
 		inference,
 		capabilities: deps.getCapabilities,
 	});
-	const canvas = buildCanvasServices(config, {
-		store,
-		queue,
-		inference,
-		conversation,
-	});
 	return {
 		docling,
 		markdown,
@@ -136,7 +124,6 @@ export function buildWorkspaceServices(
 		video,
 		compute,
 		browser,
-		canvas,
 	};
 }
 
@@ -218,40 +205,6 @@ export function buildMonitoringService(
 		queue: deps.queue,
 		dataDir: dirname(resolve(config.dbPath)),
 	});
-}
-
-export function buildCanvasServices(
-	config: Config,
-	deps: {
-		store: CoreServices["store"];
-		queue: CoreServices["queue"];
-		inference: CoreServices["inference"];
-		conversation: CoreServices["conversation"];
-	},
-) {
-	const previewOrigin = config.toolchainEnabled
-		? canvasPreviewOrigin(config.origin, config.env.EUMENES_CANVAS_PREVIEW_PORT)
-		: null;
-	const runtime = previewOrigin
-		? createCanvasRuntime({
-				hostOrigin: config.origin,
-				previewOrigin,
-				dataDir: join(dirname(config.dbPath), "canvas"),
-				store: deps.store,
-				inference: deps.inference,
-			})
-		: null;
-	return runtime
-		? {
-				runtime,
-				jobs: createCanvasJobs(
-					deps.queue,
-					runtime,
-					deps.store,
-					deps.conversation,
-				),
-			}
-		: undefined;
 }
 
 export function buildDialogueService(
@@ -450,7 +403,7 @@ export async function buildHostToolchainService(
 		serviceTests,
 		queue,
 	} = deps.core;
-	const { docling, markdown, ocr, model3d, video, compute, browser, canvas } =
+	const { docling, markdown, ocr, model3d, video, compute, browser } =
 		deps.workspace;
 	const webNote = await createCodexInspection(
 		config.env,
@@ -464,14 +417,6 @@ export async function buildHostToolchainService(
 	);
 	const { toolchain, links } = await createHostToolchain({
 		resources: deps.lateResources,
-		canvasAdapter:
-			canvas &&
-			createCanvasAdapter(
-				canvas.runtime,
-				canvas.jobs,
-				conversation,
-				commandInputMessageIdsInTransaction,
-			),
 		scratch: deps.core.scratch,
 		docling,
 		dotsWork: createDotsWork({

@@ -1,6 +1,6 @@
 /* eslint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions --
    The game area takes focus and its keys only while focused, so typing elsewhere never moves a drop. */
-import { cn } from "@eumenes/design-system";
+import { Button, cn } from "@eumenes/design-system";
 import {
 	useCallback,
 	useEffect,
@@ -8,9 +8,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { type DecisionLevel, LEVELS } from "./decision";
 import { boardSize, drawBoard, drawNext } from "./draw";
+import { W } from "./engine";
+import { useDuelSound } from "./duelSound";
 import {
 	createMatch,
 	type DuelAction,
@@ -19,6 +21,7 @@ import {
 	type Match,
 } from "./match";
 import { DuelCard, DuelPanel, MATCH_WINS } from "./panels";
+import { TitleAnimation } from "./TitleAnimation";
 
 import "./DropDuel.css";
 
@@ -51,7 +54,7 @@ export type DropDuelProps = {
 };
 
 const DEFAULT_AGENT_NAME = "Eumenes";
-type View = "menu" | "play" | "pause" | "result";
+type View = "title" | "menu" | "play" | "pause" | "result";
 
 const KEYS: Record<string, DuelAction> = {
 	ArrowLeft: "left",
@@ -84,14 +87,21 @@ const PAD: { action: DuelAction; label: string; text: string }[] = [
 type Hud = { score: [number, number]; incoming: [number, number] };
 const hudKey = (h: Hud) => `${h.score.join()}|${h.incoming.join()}`;
 
+/** Space between the two tanks, in cells. */
+const GAP_CELLS = 2;
+
 function useCellSize(ref: React.RefObject<HTMLDivElement | null>) {
 	const [cs, setCs] = useState(24);
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
+		// The arena is two tanks of W cells, their borders (16px) and a gap of
+		// GAP_CELLS cells; the root's side padding (32px) is inside clientWidth.
 		const measure = () => {
-			const width = el.clientWidth;
-			setCs(Math.max(14, Math.min(32, Math.floor((width - 40) / 12))));
+			const width = el.clientWidth - 32 - 16;
+			setCs(
+				Math.max(14, Math.min(32, Math.floor(width / (W * 2 + GAP_CELLS)))),
+			);
 		};
 		measure();
 		const observer = new ResizeObserver(measure);
@@ -127,8 +137,9 @@ export function DropDuel({
 	});
 	const cs = useCellSize(rootRef);
 	const matchRef = useRef<Match | null>(null);
-	const [view, setView] = useState<View>("menu");
-	const viewRef = useRef<View>("menu");
+	const duelSound = useDuelSound();
+	const [view, setView] = useState<View>("title");
+	const viewRef = useRef<View>("title");
 	const [level, setLevel] = useState<DropDuelLevel>("normal");
 	const [wins, setWins] = useState<DropDuelWins>({ user: 0, agent: 0 });
 	const [game, setGame] = useState(0);
@@ -154,10 +165,14 @@ export function DropDuel({
 			setWins(nextWins);
 			setGame(nextGame);
 			setWinner(null);
+			const sound = duelSound();
+			sound.unlock();
 			matchRef.current = createMatch({
 				seed: Date.now() & 0x7fffffff,
 				level: LEVELS[s.level],
 				onMoment: (m) => phaseRef.current?.({ ...m, game: nextGame }),
+				onLand: (side) => sound.land(side),
+				onClear: (side, chain) => sound.chain(side, chain),
 			});
 			show("play");
 			rootRef.current?.focus();
@@ -168,7 +183,7 @@ export function DropDuel({
 				wins: nextWins,
 			});
 		},
-		[show],
+		[show, duelSound],
 	);
 
 	const finish = useCallback(
@@ -201,7 +216,10 @@ export function DropDuel({
 		if (viewRef.current === "play") show("pause");
 	}, [show]);
 
-	useEffect(() => {
+	const showArena = view !== "title";
+
+	useLayoutEffect(() => {
+		if (!showArena) return;
 		const { width, height } = boardSize(cs);
 		const m = Math.round(cs * 0.55);
 		const { boards, nexts } = canvases.current;
@@ -209,7 +227,7 @@ export function DropDuel({
 			sizeCanvas(boards[i] ?? null, width, height);
 			sizeCanvas(nexts[i] ?? null, m * 2 + Math.round(m * 0.7), m * 2);
 		}
-	}, [cs]);
+	}, [cs, showArena]);
 
 	useEffect(() => {
 		let frame = 0;
@@ -259,6 +277,13 @@ export function DropDuel({
 		// Browser and system shortcuts (Cmd+L, Ctrl+S…) stay theirs.
 		if (e.target !== rootRef.current || e.ctrlKey || e.metaKey || e.altKey)
 			return;
+		if (viewRef.current === "title") {
+			if (e.code === "Enter" || e.code === "Space") {
+				e.preventDefault();
+				show("menu");
+			}
+			return;
+		}
 		if (e.code === "Escape" || e.code === "KeyP") {
 			if (viewRef.current === "play") pause();
 			else if (viewRef.current === "pause") show("play");
@@ -284,7 +309,7 @@ export function DropDuel({
 			className={cn("drop-duel", className)}
 			tabIndex={0}
 			role="application"
-			aria-label={`${title ?? "連鎖ドロップ対戦"}。矢印キーで移動、Z と X で回転、上で一気に落とす、Esc で一時停止`}
+			aria-label={`${title ?? "ぷにぷにドロップ"}。矢印キーで移動、Z と X で回転、上で一気に落とす、Esc で一時停止`}
 			onKeyDown={onKeyDown}
 			onKeyUp={onKeyUp}
 			onBlur={(e) => {
@@ -292,69 +317,100 @@ export function DropDuel({
 			}}
 		>
 			<div className="drop-duel-header">
-				<h2>{title ?? "連鎖ドロップ対戦"}</h2>
+				<h2>{title ?? "ぷにぷにドロップ"}</h2>
 				<p className="drop-duel-meta">
 					{game > 0 ? `第${game}試合　` : ""}
 					{MATCH_WINS}本先取・{LEVELS[level].label}
 				</p>
 			</div>
-			<div className="drop-duel-arena">
-				{([0, 1] as const).map((i) => (
-					<DuelPanel
-						key={sides[i]}
-						side={sides[i]}
-						name={names[i]}
-						wins={wins[sides[i]]}
-						incoming={hud.incoming[i]}
-						score={hud.score[i]}
-						nextRef={(el) => {
-							canvases.current.nexts[i] = el;
-						}}
-						boardRef={(el) => {
-							canvases.current.boards[i] = el;
-						}}
-					/>
-				))}
-				{view !== "play" && (
-					<DuelCard
-						view={view}
-						agent={agent}
-						level={level}
-						onLevel={setLevel}
-						wins={wins}
-						winner={winner}
-						onStart={start}
-						onResume={() => {
-							show("play");
-							rootRef.current?.focus();
-						}}
-						onMenu={() => show("menu")}
-					/>
-				)}
-			</div>
-			<p className="drop-duel-keys">
-				移動 ← →（A D）・回転 Z X（Q E）・速く落とす ↓・一気に落とす ↑ か
-				Space・一時停止 Esc
-			</p>
-			{message ? <p className="drop-duel-message">{message}</p> : null}
-			<div className="drop-duel-pad">
-				{PAD.map(({ action, label, text }) => (
+			{view === "title" ? (
+				<div className="drop-duel-title-screen">
 					<button
-						key={action}
 						type="button"
-						aria-label={label}
-						onPointerDown={(e) => {
-							e.preventDefault();
-							e.currentTarget.setPointerCapture?.(e.pointerId);
-							if (viewRef.current === "play") matchRef.current?.press(action);
-						}}
-						onPointerUp={() => matchRef.current?.release(action)}
-						onPointerCancel={() => matchRef.current?.release(action)}
+						className="drop-duel-title-stage"
+						onClick={() => show("menu")}
+						aria-label="ぷにぷにドロップ タイトル画面。クリックまたは Enter で対戦の準備へ進む"
 					>
-						{text}
+						<TitleAnimation />
 					</button>
-				))}
-			</div>
+					<div className="drop-duel-title-bar">
+						<p className="drop-duel-title-hint">
+							クリック・Enter・Space で進む
+						</p>
+						<Button type="button" onClick={() => show("menu")}>
+							はじめる
+						</Button>
+					</div>
+				</div>
+			) : (
+				<>
+					<div
+						className="drop-duel-arena"
+						style={
+							{ "--drop-duel-gap": `${cs * GAP_CELLS}px` } as CSSProperties
+						}
+					>
+						{([0, 1] as const).map((i) => (
+							<DuelPanel
+								key={sides[i]}
+								side={sides[i]}
+								name={names[i]}
+								wins={wins[sides[i]]}
+								incoming={hud.incoming[i]}
+								score={hud.score[i]}
+								nextRef={(el) => {
+									canvases.current.nexts[i] = el;
+								}}
+								boardRef={(el) => {
+									canvases.current.boards[i] = el;
+								}}
+							/>
+						))}
+						{view !== "play" && (
+							<DuelCard
+								view={view}
+								agent={agent}
+								level={level}
+								onLevel={setLevel}
+								wins={wins}
+								winner={winner}
+								onStart={start}
+								onResume={() => {
+									show("play");
+									rootRef.current?.focus();
+								}}
+								onMenu={() => show("menu")}
+								onTitle={() => show("title")}
+							/>
+						)}
+					</div>
+					<p className="drop-duel-keys">
+						移動 ← →（A D）・回転 Z X（Q E）・速く落とす ↓・一気に落とす ↑ か
+						Space・一時停止 Esc
+					</p>
+				</>
+			)}
+			{message ? <p className="drop-duel-message">{message}</p> : null}
+			{showArena && (
+				<div className="drop-duel-pad">
+					{PAD.map(({ action, label, text }) => (
+						<button
+							key={action}
+							type="button"
+							aria-label={label}
+							onPointerDown={(e) => {
+								e.preventDefault();
+								e.currentTarget.setPointerCapture?.(e.pointerId);
+								if (viewRef.current === "play") matchRef.current?.press(action);
+							}}
+							onPointerUp={() => matchRef.current?.release(action)}
+							onPointerCancel={() => matchRef.current?.release(action)}
+						>
+							{text}
+						</button>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }

@@ -4,25 +4,34 @@ import type {
 	TerminalHostEvent,
 	SessionSnapshot,
 } from "./host-protocol";
+import type { SteerHookReply } from "./steer-hook";
 
 const log = getLogger("terminals");
 
 /** Each event remains at the launcher until the API has applied it and saved its session. */
 export function connectTerminalHostEvents(
 	host: TerminalHostClient,
-	apply: (event: TerminalHostEvent) => Promise<SessionSnapshot | undefined>,
+	apply: (event: TerminalHostEvent) => Promise<
+		| {
+				snapshot?: SessionSnapshot;
+				steer?: SteerHookReply;
+		  }
+		| undefined
+	>,
 ) {
 	const controller = new AbortController();
 	let processing: Promise<void> | undefined;
-	let pendingAck: { seq: number; snapshot?: SessionSnapshot } | undefined;
+	let pendingAck:
+		| { seq: number; snapshot?: SessionSnapshot; steer?: SteerHookReply }
+		| undefined;
 
 	async function receive(signal?: AbortSignal) {
 		const batch = await host.events(signal);
 		for (const event of batch) {
 			if (signal?.aborted) break;
 			if (pendingAck?.seq !== event.seq)
-				pendingAck = { seq: event.seq, snapshot: await apply(event) };
-			await host.ack(event.seq, pendingAck.snapshot);
+				pendingAck = { seq: event.seq, ...(await apply(event)) };
+			await host.ack(event.seq, pendingAck.snapshot, pendingAck.steer);
 			pendingAck = undefined;
 		}
 		return batch.length;

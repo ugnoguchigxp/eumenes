@@ -11,8 +11,14 @@ import {
 	terminalInputSchema,
 	terminalSizeSchema,
 	terminalStartSchema,
+	terminalQueueConversationSchema,
+	terminalSteerInputSchema,
 } from "../contracts";
 import type { TerminalsService } from "../service";
+import {
+	STEER_HOOK_BODY_LIMIT,
+	steerHookMessageSchema,
+} from "../service/steer-hook";
 
 /** Bytes of one hook body read at most. */
 const HOOK_BODY_LIMIT = 4 * 1024 * 1024;
@@ -27,6 +33,27 @@ const options = { code: "invalid_terminal_input" };
 
 export function registerTerminals(app: Hono, service: TerminalsService) {
 	app.get("/api/terminals", (c) => c.json(service.list()));
+	app.get("/api/terminals/requests", (c) => {
+		const conversation = terminalQueueConversationSchema.safeParse(
+			c.req.query("conversationId"),
+		);
+		return conversation.success
+			? c.json(service.requestQueue(conversation.data))
+			: invalid(c);
+	});
+	app.post("/api/terminals/requests/:id/steer", async (c) => {
+		const id = idOf(c);
+		if (!id) return invalid(c);
+		const parsed = await parseJsonBody(c, terminalSteerInputSchema, options);
+		if (!parsed.ok) return parsed.response;
+		return c.json(
+			await service.reserveSteer(
+				id,
+				parsed.data.targetId,
+				parsed.data.conversationId,
+			),
+		);
+	});
 	app.post("/api/terminals", async (c) => {
 		const parsed = await parseJsonBody(c, terminalStartSchema, options);
 		if (!parsed.ok) return parsed.response;
@@ -92,6 +119,24 @@ export function registerTerminals(app: Hono, service: TerminalsService) {
 			return c.json({ error: "terminal_hook_save_failed" }, 503);
 		}
 		return c.body(null, 204);
+	});
+	app.post(`${HOOK_PATH}/:id/steer`, async (c) => {
+		const id = idOf(c);
+		const token = c.req.header(HOOK_TOKEN_HEADER);
+		if (!id || !token) return c.json({ error: "terminal_hook_forbidden" }, 403);
+		service.verifyHook(id, token);
+		const raw = await readBounded(c.req.raw.body, {
+			limit: STEER_HOOK_BODY_LIMIT,
+			signal: c.req.raw.signal,
+			missing: "terminal_invalid_input",
+			tooLarge: "terminal_hook_too_large",
+		})
+			.then((bytes) => JSON.parse(new TextDecoder().decode(bytes)) as unknown)
+			.catch(() => undefined);
+		const parsed = steerHookMessageSchema.safeParse(raw);
+		if (!parsed.success) return invalid(c);
+		const reply = await service.steerHook(id, token, parsed.data);
+		return reply ? c.json(reply) : c.body(null, 204);
 	});
 	app.get("/api/terminals/:id/output", (c) => {
 		const id = idOf(c);

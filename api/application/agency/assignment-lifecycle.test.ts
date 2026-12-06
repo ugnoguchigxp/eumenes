@@ -219,7 +219,17 @@ test("a result whose assignment is no longer saved is discarded, never adopted u
 		await f.start();
 		const source = await userWords(f, "夕焼けの海の絵を描いて");
 		expect(assign(f, source)).toMatchObject({ status: "accepted" });
-		await until(f, () => works(f).some((w) => w.execution_id));
+		// The run of the user's words has ended and the agenda has taken its answer in (one more turn), so nothing
+		// saves the agenda over the change below.
+		await until(
+			f,
+			() =>
+				works(f).some((w) => w.execution_id) &&
+				["completed", "failed", "cancelled"].includes(
+					f.h.dialogue.get(source.runId)?.status ?? "",
+				),
+		);
+		await f.advance();
 		// The saved request is gone (the ticket stays): nothing vouches for the result.
 		await f.h.store.write((db) =>
 			db

@@ -73,6 +73,8 @@ export type ToolchainRuntimeMeta = {
 		directRequest?: true;
 		/** Absent for an instant binding, which has no screen. */
 		artifactRevisionId?: string;
+		/** Requires the conversation to be showing a registered screen of this adapter. */
+		requiresScreen?: true;
 		available: boolean;
 	};
 };
@@ -87,6 +89,7 @@ export type ToolchainCard = {
 	title: string;
 	summary: string;
 	useWhen: string[];
+	avoidWhen?: string[];
 	/** The least impact the toolchain's work has (section 6.7); absent when its definition declares none. */
 	minImpact?: import("./index").ToolchainImpact;
 	/** A general toolchain (its definition's `general`): offered in its own slot, after a dedicated one that fits. */

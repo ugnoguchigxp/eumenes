@@ -130,6 +130,8 @@ export type Session = {
 	resumed: boolean;
 	/** SessionStart seen: Claude Code reports through the hooks. */
 	sessionStarted: boolean;
+	/** The running Claude process was launched with Eumenes' steer callback. */
+	steerSupported?: boolean;
 	/** The first prompt of the run was checked for a prompt_id. */
 	promptChecked: boolean;
 	startedAtMs: number;

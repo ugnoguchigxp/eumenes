@@ -9,6 +9,8 @@ export type ChoiceCandidate = {
 	id: string;
 	title: string;
 	summary?: string;
+	useWhen?: readonly string[];
+	avoidWhen?: readonly string[];
 	execution?: string;
 	general?: true;
 	inputs?: Record<string, unknown>;

@@ -29,6 +29,7 @@ import type { Database } from "bun:sqlite";
 import { createFileExclusive } from "../../../infrastructure/atomic-file";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
+	defaultBackground,
 	defaultSubtitles,
 	googleCloudTts,
 	isAgentConnection,
@@ -80,7 +81,7 @@ export function defaults(env: Record<string, string | undefined>): Settings {
 			persona: "butler",
 			asrLanguages: ["ja", "en"],
 			theme: "system",
-			background: "light-fairy",
+			background: defaultBackground,
 			subtitles: defaultSubtitles,
 		},
 		world: { enabled: false },

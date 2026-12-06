@@ -387,6 +387,37 @@
 			"minImpact": "modify_existing"
 		},
 		{
+			"kind": "toolchain",
+			"id": "claude-code.request",
+			"revision": 10,
+			"publishFromRevision": 9,
+			"title": "Claude Code",
+			"summary": "Claude Code が開発作業を引き受ける。実行中の端末を使い、なければホストが登録済みの作業場所で起動して依頼文を渡す。",
+			"aliases": ["Claude Code", "クロードコード"],
+			"tags": [],
+			"useWhen": [
+				"コードの実装・修正・調査・テストを Claude Code に頼みたい",
+				"登録済みの作業場所で Claude Code に開発作業を任せ、端末で進捗を見たい"
+			],
+			"avoidWhen": [
+				"プログラミングの一般的な質問に答えるだけ",
+				"Claude Code の使い方や料金を聞いているだけ"
+			],
+			"dependencies": ["package:claude-code.request@3"],
+			"examples": [
+				"Claude Code でログイン画面のバグを直して",
+				"README のセットアップ手順を最新にするよう Claude Code に頼んで",
+				"Claude Code で設定画面に項目を足して",
+				"別のセッションの Claude Code で依存パッケージを更新して"
+			],
+			"packageRevisionId": "package:claude-code.request@3",
+			"functionName": "claude_code",
+			"redirects": [],
+			"bindingRevisionId": "binding:claude-code.request@5",
+			"artifactRevisionId": "artifact:terminals.workspace@3",
+			"minImpact": "modify_existing"
+		},
+		{
 			"kind": "skill",
 			"id": "claude-code.repair",
 			"revision": 4,
@@ -486,6 +517,38 @@
 			"bindingRevisionId": "binding:claude-code.repair@3",
 			"artifactRevisionId": "artifact:terminals.workspace@2",
 			"minImpact": "modify_existing"
+		},
+		{
+			"kind": "toolchain",
+			"id": "claude-code.repair",
+			"revision": 7,
+			"publishFromRevision": [5, 6],
+			"title": "エラー修正",
+			"summary": "発生したエラーを Claude Code に調べさせ、承認された範囲で修正させる",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"発生したエラーの原因調査と修正を頼みたい",
+				"失敗した実行を調べて直してほしい",
+				"Eumenes の機能を確認した結果を根拠に、Claude Code に原因を調べさせたい"
+			],
+			"avoidWhen": [
+				"エラーが起きていない作業を頼みたい",
+				"エラーの意味や一般的な説明を聞いているだけ",
+				"Claude Code の使い方を聞いているだけ"
+			],
+			"dependencies": ["package:claude-code.repair@4"],
+			"examples": [
+				"このエラーを調べて修正して",
+				"さっき失敗した実行の原因を調べて直して",
+				"エラーが出たので、調べて修正を頼みたい"
+			],
+			"packageRevisionId": "package:claude-code.repair@4",
+			"functionName": "repair_error",
+			"redirects": [],
+			"bindingRevisionId": "binding:claude-code.repair@4",
+			"artifactRevisionId": "artifact:terminals.workspace@3",
+			"minImpact": "modify_existing"
 		}
 	],
 	"bindings": [
@@ -548,6 +611,26 @@
 		},
 		{
 			"kind": "binding",
+			"id": "claude-code.request",
+			"revision": 5,
+			"execution": "command",
+			"adapterRef": "adapter:terminals@1",
+			"availabilityRef": "availability:terminals@1",
+			"directRequest": true,
+			"tools": [
+				{
+					"toolRevisionId": "tool:claude-code.request@3",
+					"operationId": "claude-code.handoff",
+					"inputSchemaRef": "builtin:claudeCodeHandoff",
+					"conversationRequestField": "prompt"
+				}
+			],
+			"outputSchemaRef": "domain:claude-code.receipt@1",
+			"resultProjectionRef": "projection:claude-code.result@1",
+			"artifactRevisionId": "artifact:terminals.workspace@3"
+		},
+		{
+			"kind": "binding",
 			"id": "claude-code.repair",
 			"revision": 2,
 			"execution": "command",
@@ -581,6 +664,24 @@
 			"outputSchemaRef": "domain:claude-code.receipt@1",
 			"resultProjectionRef": "projection:claude-code.result@1",
 			"artifactRevisionId": "artifact:terminals.workspace@2"
+		},
+		{
+			"kind": "binding",
+			"id": "claude-code.repair",
+			"revision": 4,
+			"execution": "command",
+			"adapterRef": "adapter:terminals@1",
+			"availabilityRef": "availability:terminals@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:claude-code.request@2",
+					"operationId": "claude-code.request",
+					"inputSchemaRef": "builtin:claudeCodeRequest"
+				}
+			],
+			"outputSchemaRef": "domain:claude-code.receipt@1",
+			"resultProjectionRef": "projection:claude-code.result@1",
+			"artifactRevisionId": "artifact:terminals.workspace@3"
 		}
 	],
 	"artifacts": [
@@ -629,6 +730,59 @@
 				"label": "Claude Code",
 				"order": 50
 			}
+		},
+		{
+			"kind": "artifact",
+			"id": "terminals.workspace",
+			"revision": 3,
+			"title": "Claude Code",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "terminal-workspace",
+						"source": "terminals",
+						"title": "Claude Code"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "terminals",
+					"adapterRef": "adapter:terminals@1",
+					"query": "query:terminals.sessions@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "start",
+					"eventAction": "terminal-start",
+					"source": "terminals",
+					"inputSchemaRef": "builtin:emptyInput",
+					"effect": "local"
+				},
+				{
+					"actionId": "restart",
+					"eventAction": "terminal-restart",
+					"source": "terminals",
+					"inputSchemaRef": "schema:terminals-screen-id@1",
+					"effect": "local"
+				},
+				{
+					"actionId": "steer",
+					"eventAction": "terminal-steer",
+					"source": "terminals",
+					"inputSchemaRef": "schema:terminals-screen-steer@1",
+					"effect": "local"
+				}
+			],
+			"launcher": {
+				"label": "Claude Code",
+				"order": 50
+			}
 		}
 	],
 	"schemas": [
@@ -646,6 +800,26 @@
 					}
 				},
 				"required": ["id"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "terminals-screen-steer",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"targetId": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"required": ["id", "targetId"]
 			}
 		}
 	]

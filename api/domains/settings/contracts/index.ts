@@ -237,9 +237,18 @@ const asrLanguageCodes = asrLanguages.map(([code]) => code) as [
 const personas = ["butler", "maid", "strategist", "sage"] as const;
 /** The development assignee of an installation that has not chosen one (the user's decision, 2026-12-05). */
 export const defaultDevelopmentAgent = "claude-code.request";
+// Published settings definitions and older clients still use the original document format.
 const backgroundSchema = z.enum(["light-fairy", "spatial", "live2d-hiyori"]);
-export type BackgroundKind = z.infer<typeof backgroundSchema>;
-export const backgroundKinds = backgroundSchema.options;
+export const backgroundKinds = ["live2d-hiyori", "spatial"] as const;
+export type BackgroundKind = (typeof backgroundKinds)[number];
+export const defaultBackground = backgroundKinds[0];
+export function effectiveBackground(
+	kind: z.infer<typeof backgroundSchema> | undefined,
+): BackgroundKind {
+	return kind === "light-fairy"
+		? defaultBackground
+		: (kind ?? defaultBackground);
+}
 export const settingsSchema = z
 	.object({
 		revision: z.number().int().nonnegative(),

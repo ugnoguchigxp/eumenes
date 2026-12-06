@@ -5,6 +5,7 @@
 # Markers in a request change the turn (Kanban tests): [slow] works for 8 s and [long] for 30 s
 # instead of 1 s,
 # [perm] asks for a permission first (Notification, 6 s), [edit:path] reports a Write of that file.
+# [steer] runs tool batches until the registered hook returns one selected request.
 sid=""
 source="startup"
 settings=""
@@ -44,6 +45,20 @@ work() {
 		hook "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"$sid\",\"prompt_id\":\"$pid\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$file\"}}"
 	done
 	case "$1" in
+	*'[steer]'*)
+		steer_command=$(bun -e 'console.log((await Bun.file(process.argv.at(-1)).json()).hooks.PostToolBatch[0].hooks[0].command)' -- "$settings")
+		batch=0
+		while [ "$batch" -lt 60 ]; do
+			batch=$((batch + 1))
+			context=$(printf '%s' "{\"hook_event_name\":\"PostToolBatch\",\"session_id\":\"$sid\",\"prompt_id\":\"$pid\",\"tool_calls\":[{\"tool_use_id\":\"batch-$batch\"}]}" | /bin/sh -c "$steer_command")
+			if [ -n "$context" ]; then
+				printf 'FAKE CLAUDE steered: %s\r\n' "$context"
+				sleep 2
+				break
+			fi
+			sleep 0.25
+		done
+		;;
 	*'[long]'*) sleep 30 ;;
 	*'[slow]'*) sleep 8 ;;
 	*) sleep 1 ;;

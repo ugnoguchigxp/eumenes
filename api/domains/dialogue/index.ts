@@ -16,10 +16,7 @@ export {
 } from "./service/note-tool";
 export { ASSIGNMENT_ACTIONS } from "./service/routed-talk-work";
 export { createDialogueService } from "./service";
-export {
-	readActionOriginInTransaction,
-	commandInputMessageIdsInTransaction,
-} from "./service/action-origin";
+export { readActionOriginInTransaction } from "./service/action-origin";
 export { isAdoptedAnswerInTransaction } from "./service/adopted-answer";
 export type {
 	/** @public */ ConversationAgentPort,

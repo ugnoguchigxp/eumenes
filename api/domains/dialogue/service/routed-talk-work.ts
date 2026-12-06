@@ -137,6 +137,7 @@ export function createTalkWork(turn: Turn) {
 				title: card.title,
 				summary: card.summary,
 				useWhen: card.useWhen,
+				...(card.avoidWhen?.length ? { avoidWhen: card.avoidWhen } : {}),
 				execution: choice.execution,
 				...(choice.execution === "task" && choice.inputs
 					? { inputs: choice.inputs }

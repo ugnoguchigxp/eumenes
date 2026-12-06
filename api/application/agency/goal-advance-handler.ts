@@ -563,6 +563,13 @@ function settleGoalDecision(
 		step.kind === "ask"
 			? current.watches.find(({ ref }) => ref === goalEditAvailabilityWatch)
 			: undefined;
+	const independent =
+		step.kind === "ask"
+			? current.context.criteria.filter(
+					({ id, status }) =>
+						status === "open" && !step.criterionIds.includes(id),
+				)
+			: [];
 	const accepted =
 		step.kind === "act" && !slotTurn(db, row)
 			? ({ status: "busy" } as const)
@@ -589,12 +596,13 @@ function settleGoalDecision(
 					...(current.context.configuration && {
 						configurationRef: current.context.configuration.ref,
 					}),
-					canProceedWhileAsking:
-						current.capabilities.length > 0 &&
-						current.context.criteria.some(
-							({ id, status }) =>
-								status === "open" && !step.criterionIds.includes(id),
-						),
+					canProceedWhileAsking: independent.some(
+						({ id }) =>
+							current.capabilities.length > 0 ||
+							current.context.checks.some(({ criterionIds }) =>
+								criterionIds.includes(id),
+							),
+					),
 				});
 	if (accepted.status === "applied") {
 		// The rest of the chosen method waits for this step's result; a stop count starts again.

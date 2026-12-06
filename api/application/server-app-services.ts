@@ -29,7 +29,6 @@ export function appServices(s: Services) {
 		music: s.music,
 		image: s.image,
 		docling: s.docling,
-		canvas: s.canvas,
 		markdown: s.markdown,
 		markdownObservations: s.store,
 		excalidraw: s.excalidraw,

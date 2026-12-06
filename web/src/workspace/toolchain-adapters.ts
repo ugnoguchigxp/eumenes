@@ -39,12 +39,6 @@ const loaders: readonly AdapterLoader[] = [
 		],
 	},
 	{
-		match: (ref) => ref === "adapter:canvas@1",
-		load: async () => [
-			(await import("../domains/canvas/toolchain-adapter")).canvasWebAdapter,
-		],
-	},
-	{
 		match: (ref) => ref === "adapter:markdown@1",
 		load: async () => [
 			(await import("../domains/markdown/toolchain-adapter"))

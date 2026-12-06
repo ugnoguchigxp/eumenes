@@ -370,6 +370,27 @@ test("tool results are text: the search lists its candidates with how to call th
 	expect(text).toBe(
 		"- fake.clock: 時計。今の時刻を答える。execution: instant。inputs: city（string、必須）都市",
 	);
+	const withGuidance = toolResultText("find_toolchain", {
+		candidates: [
+			{
+				id: "fake.claude",
+				title: "Claude Code",
+				summary: "コード作業を頼む",
+				useWhen: ["実装したい", "バグを直したい"],
+				avoidWhen: ["一般的な質問", "雑談"],
+			},
+			{
+				id: "fake.legacy",
+				title: "Legacy",
+				summary: "単一文字列と空配列",
+				useWhen: "古い形式の条件",
+				avoidWhen: [],
+			},
+		],
+	});
+	expect(withGuidance).toBe(
+		"- fake.claude: Claude Code。コード作業を頼む。使うとき: 実装したい・バグを直したい。使わないとき: 一般的な質問・雑談\n- fake.legacy: Legacy。単一文字列と空配列。使うとき: 古い形式の条件",
+	);
 	expect(toolResultText("find_toolchain", { candidates: [] })).toBe(
 		"- 候補なし",
 	);

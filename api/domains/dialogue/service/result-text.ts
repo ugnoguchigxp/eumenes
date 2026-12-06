@@ -311,6 +311,7 @@ type Candidate = {
 	title?: unknown;
 	summary?: unknown;
 	useWhen?: unknown;
+	avoidWhen?: unknown;
 	execution?: unknown;
 	minImpact?: unknown;
 	general?: unknown;
@@ -327,12 +328,23 @@ export const NO_CANDIDATES = "- 候補なし";
 function candidateLine(candidate: Candidate): string {
 	const text = (value: unknown) =>
 		typeof value === "string" ? lineText(value) : null;
+	const phrases = (value: unknown) => {
+		if (typeof value === "string") return lineText(value) || null;
+		if (!Array.isArray(value)) return null;
+		const items = value
+			.map((item) => (typeof item === "string" ? lineText(item) : ""))
+			.filter(Boolean);
+		return items.length ? items.join("・") : null;
+	};
+	const useWhen = phrases(candidate.useWhen);
+	const avoidWhen = phrases(candidate.avoidWhen);
 	const parts = [
 		text(candidate.title),
 		text(candidate.role),
 		candidate.general === true ? "汎用の担当" : null,
 		text(candidate.summary),
-		text(candidate.useWhen) ? `使うとき: ${text(candidate.useWhen)}` : null,
+		useWhen ? `使うとき: ${useWhen}` : null,
+		avoidWhen ? `使わないとき: ${avoidWhen}` : null,
 		text(candidate.execution)
 			? `execution: ${text(candidate.execution)}`
 			: null,

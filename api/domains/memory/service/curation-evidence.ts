@@ -8,6 +8,7 @@ import {
 	SOURCE_REPRESENTATION,
 	byteLength,
 	hostMessageSource,
+	isHistoryOnlySource,
 	refOf,
 	type CurationDeps,
 	type Evidence,
@@ -43,7 +44,9 @@ export function validityBounds(item: {
 }
 
 export function createEvidence(deps: CurationDeps) {
-	const { conversation } = deps;
+	const { conversation, continuity } = deps;
+	const excluded = (db: Database, id: string) =>
+		isBlocked(db, id) || isHistoryOnlySource(continuity, db, id);
 	/** Whether the library holds a tombstone for the message as a source. */
 	function sourceTombstoned(db: Database, messageId: string): boolean {
 		const key = JSON.stringify([
@@ -88,8 +91,7 @@ export function createEvidence(deps: CurationDeps) {
 			found.message.role !== "user"
 		)
 			return { ok: false, reason: "invalid_source" };
-		if (isBlocked(db, messageId))
-			return { ok: false, reason: "blocked_source" };
+		if (excluded(db, messageId)) return { ok: false, reason: "blocked_source" };
 		const text = found.message.text;
 		let span = quote ? locateQuoteSpan(text, quote) : null;
 		// Too short to evidence anything.
@@ -137,7 +139,7 @@ export function createEvidence(deps: CurationDeps) {
 				continue;
 			}
 			if (ref.namespace !== "conversation" || !ref.range) continue;
-			if (isBlocked(db, ref.id) || sourceTombstoned(db, ref.id)) continue;
+			if (excluded(db, ref.id) || sourceTombstoned(db, ref.id)) continue;
 			const found = conversation.messageInTransaction(db, ref.id);
 			if (!found) continue;
 			const host = hostMessageSource(found);

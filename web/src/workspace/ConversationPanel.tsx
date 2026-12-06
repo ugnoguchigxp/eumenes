@@ -4,6 +4,7 @@ import {
 	videoAdmissionMessage,
 } from "../domains/video/admission";
 import { useMemo, useState } from "react";
+import { effectiveBackground } from "../../../api/domains/settings/contracts";
 import type { EumenesClient } from "../../../client";
 import type { AudioStore } from "../domains/audio";
 import { ConversationBackground } from "../components/ConversationBackground";
@@ -51,15 +52,12 @@ export function ConversationPanel({
 	const subtitleText =
 		replay.subtitle ?? (phase === "playing" ? voice.subtitle : null);
 	const subtitles = settings.data?.general.subtitles;
-	const backgroundKind = settings.data?.general.background ?? "light-fairy";
+	const backgroundKind = effectiveBackground(settings.data?.general.background);
 	const hiyori = backgroundKind === "live2d-hiyori";
 	const answerCue = useAnswerAvatarCue(
 		state.conversation.data?.messages,
 		!hiyori || !!replay.avatarCue || !!voice.avatarCue || state.live.playing,
 	);
-	const replayCue =
-		hiyori || replay.avatarCue?.speaking ? replay.avatarCue : null;
-	const voiceCue = hiyori || voice.avatarCue?.speaking ? voice.avatarCue : null;
 	const monitored = useMonitoringItems(
 		client,
 		backgroundKind === "spatial" && !settings.isPending,
@@ -99,8 +97,8 @@ export function ConversationPanel({
 				items={monitored}
 				interactive={chatHidden}
 				backdrop={backdrop}
-				active={!settings.isPending}
-				cue={replayCue ?? voiceCue ?? answerCue}
+				active={!!settings.data}
+				cue={replay.avatarCue ?? voice.avatarCue ?? answerCue}
 				phase={
 					phase === "playing"
 						? "neutral"

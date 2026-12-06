@@ -44,6 +44,8 @@ export interface ToolchainRoutingPort {
 		variants: readonly string[];
 		defaultVariant: string;
 		adapterRefs: readonly string[];
+		conversationScreen?: true;
+		memory?: "history_only";
 		facts?: readonly (readonly string[])[];
 	} | null;
 	/** A bound task uses its registered owner, rather than a second generic planner. */

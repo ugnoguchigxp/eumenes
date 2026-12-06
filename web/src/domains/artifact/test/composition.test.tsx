@@ -344,7 +344,7 @@ test("a tab may show its subtitle preview inside its settings section, and only 
 	).toThrow();
 });
 
-test("the avatar lab is drawn by the host, and says so when the host has none", async () => {
+test("a saved display definition can still show the retired avatar lab notice", async () => {
 	const definition = JSON.stringify({
 		view: "layout",
 		direction: "tabs",
@@ -357,18 +357,6 @@ test("the avatar lab is drawn by the host, and says so when the host has none", 
 			{ view: "avatar-motion-lab", title: "光の精霊の動作" },
 		],
 	});
-	const view = render(
-		<ArtifactRenderer
-			definition={definition}
-			runtime={{
-				snapshot,
-				dispatch: vi.fn(),
-				hostViews: { "avatar-motion-lab": () => <p>試写面</p> },
-			}}
-		/>,
-	);
-	expect(await screen.findByText("試写面")).toBeTruthy();
-	view.unmount();
 	render(
 		<ArtifactRenderer
 			definition={definition}

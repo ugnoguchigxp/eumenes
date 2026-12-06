@@ -2,6 +2,7 @@ import { latestSearch } from "../repository/search-offers";
 import type { Database } from "bun:sqlite";
 import type { ToolchainCard } from "../../capabilities";
 import { byId, latestRunOfMessage } from "../repository";
+import type { Run } from "../contracts";
 import type { DialogueDeps } from "./context";
 import { readyCatalog } from "./delegate-conversation";
 import { TOOL_NAMES } from "./generation-tools";
@@ -12,7 +13,7 @@ import { lineText } from "./input-text";
 type Source = { id: string; revision: string };
 export type ConversationOffer = {
 	card: ToolchainCard;
-	replyId: string;
+	replyId?: string;
 	sources: Source[];
 };
 
@@ -94,10 +95,11 @@ function previousSearch(
 }
 
 /** Rebuild the single latest list, including its unselected candidates. An invalidated list grants nothing. */
-export function conversationOffers(
+function savedOffers(
 	deps: DialogueDeps,
 	db: Database,
 	conversationId: string,
+	active: ReadonlyMap<string, string>,
 ): ConversationOffer[] {
 	const registry = deps.toolchains;
 	if (!registry) return [];
@@ -145,11 +147,6 @@ export function conversationOffers(
 		? sources
 		: [...sources, ...offerSources(deps, db, [messageId])];
 	if (!currentSources(deps, db, conversationId, evidence)) return [];
-	const active = new Map(
-		readyCatalog(deps, db)
-			.filter((c) => c.selectable !== false)
-			.map((c) => [c.id, c.revisionId]),
-	);
 	return search.candidates!.flatMap(({ id, revisionId }) => {
 		const revision = revisionId ?? legacy?.get(id);
 		if (!revision || active.get(id) !== revision) return [];
@@ -158,6 +155,27 @@ export function conversationOffers(
 			? [{ card, replyId: messageId, sources: evidence }]
 			: [];
 	});
+}
+
+export function conversationOffers(
+	deps: DialogueDeps,
+	db: Database,
+	run: Run,
+): ConversationOffer[] {
+	const ready = readyCatalog(deps, db, run).filter(
+		(c) => c.selectable !== false,
+	);
+	const screen: ConversationOffer[] = [];
+	const searchable = new Map<string, string>();
+	for (const entry of ready) {
+		if (!entry.runtime.binding?.requiresScreen) {
+			searchable.set(entry.id, entry.revisionId);
+			continue;
+		}
+		const card = deps.toolchains?.cardInTransaction(db, entry.revisionId);
+		if (card) screen.push({ card, sources: [] });
+	}
+	return [...screen, ...savedOffers(deps, db, run.conversationId, searchable)];
 }
 
 /**
@@ -183,16 +201,20 @@ function developmentLine(deps: DialogueDeps, tx: Database) {
 export function offerContext(
 	deps: DialogueDeps,
 	tx: Database,
-	conversationId: string,
+	run: Run,
 	stateLines: string[],
 ) {
-	const offers = conversationOffers(deps, tx, conversationId);
+	const offers = conversationOffers(deps, tx, run);
 	const development = developmentLine(deps, tx);
 	if (development) stateLines.push(development);
 	if (offers.length) {
-		stateLines.push("検索済みの担当候補:");
+		let heading = "";
 		const seen = new Set<string>();
 		for (const offer of offers) {
+			const next = offer.replyId
+				? "検索済みの担当候補:"
+				: "表示中の画面の操作:";
+			if (heading !== next) stateLines.push((heading = next));
 			const userSources = offer.sources
 				.filter((source) => !seen.has(source.id))
 				.flatMap((source) => {
@@ -211,6 +233,8 @@ export function offerContext(
 	}
 	return {
 		offers,
-		sources: offers.flatMap((o) => [o.replyId, ...o.sources.map((s) => s.id)]),
+		sources: offers.flatMap((o) =>
+			o.replyId ? [o.replyId, ...o.sources.map((s) => s.id)] : [],
+		),
 	};
 }

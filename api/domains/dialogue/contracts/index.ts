@@ -11,6 +11,7 @@ import {
 	addresseeSchema,
 	guidanceLanguageSchema,
 	runViewingSchema,
+	screenObservationSchema,
 } from "./specialist";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
 import type {
@@ -144,6 +145,10 @@ export const noticeSchema = z.object({
 	requestId: z.string().min(1).max(200),
 	conversationId: z.string().min(1).max(120),
 	text: z.string().trim().min(1).max(8000),
+	/** An earlier notice of the same source this one replaces: withdrawn when it has not started yet. */
+	supersedes: z.string().min(1).max(200).optional(),
+	/** A notice scoped to a screen must still have that screen when the answer starts. */
+	screen: screenObservationSchema.optional(),
 });
 export type Notice = z.infer<typeof noticeSchema>;
 export const progressSchema = z.object({

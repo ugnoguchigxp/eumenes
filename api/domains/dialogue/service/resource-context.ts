@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { parseResourceUri } from "../../resources";
-import { runViewingSchema, type Run } from "../contracts";
-import { runViewing } from "../repository";
+import type { Run } from "../contracts";
 import { runViewingResource } from "../repository/resources";
 import type { DialogueDeps } from "./context";
 import { lineText } from "./input-text";
 import { replaceResourceUris } from "./resource-text";
 import { viewedSpecialistTarget } from "./specialist-context";
+import { currentRunScreen, sentScreen } from "./run-screen";
 
 /** The displayed text and the ledger reference the host actually placed on this line. */
 export type ResourceContextLine = { text: string; resource?: string };
@@ -61,16 +61,19 @@ export function screenLinesInTransaction(
 	db: Database,
 	run: Run,
 ): ResourceContextLine[] {
-	const screen = runViewingSchema.safeParse(runViewing(db, run.id)).data
-		?.screen;
+	const sent = sentScreen(db, run.id);
+	const live = currentRunScreen(deps, db, run);
+	const useLive = sent === undefined || run.sourceKind === "notice";
+	const observed = useLive ? live : sent;
 	const registered =
-		screen &&
-		deps.toolchains?.screenInTransaction?.(db, screen.artifactRevisionId, {
-			phase: screen.phase,
-			...(screen.contentRevision !== undefined
-				? { contentRevision: screen.contentRevision }
+		observed &&
+		deps.toolchains?.screenInTransaction?.(db, observed.artifactRevisionId, {
+			phase: observed.phase,
+			...(observed.contentRevision !== undefined
+				? { contentRevision: observed.contentRevision }
 				: {}),
 		});
+	const screen = registered?.conversationScreen && !live ? undefined : observed;
 	const lines: ResourceContextLine[] = [];
 	const variant =
 		registered && (screen?.variantId ?? registered.defaultVariant);
@@ -78,7 +81,7 @@ export function screenLinesInTransaction(
 		variant && registered?.variants.includes(variant)
 			? registered.adapterRefs
 			: undefined;
-	if (screen && variant && adapterRefs) {
+	if (screen && registered && variant && adapterRefs) {
 		const details = [
 			phases[screen.phase],
 			screen.selection && selections[screen.selection],
@@ -90,10 +93,11 @@ export function screenLinesInTransaction(
 			.filter(Boolean)
 			.join("、");
 		lines.push({
-			text: `- 送信時の画面「${lineText(registered.title)}」（表示モード「${lineText(variant)}」、${details}、観測 ${screen.observedAt}）`,
+			text: `- ${useLive ? "今の画面" : "送信時の画面"}「${lineText(registered.title)}」（表示モード「${lineText(variant)}」、${details}、観測 ${screen.observedAt}）`,
 		});
-		// What the screen's own domain tells of it from its saved state: one item, its further lines indented.
-		for (const block of registered.facts ?? []) {
+		// What the screen's own domain tells of it from its saved state: one item, its further lines indented. Given
+		// for what the user looked at when sending only; a notice or the agent's own turn carries its own facts.
+		for (const block of useLive ? [] : (registered.facts ?? [])) {
 			const [head, ...rest] = block.map(lineText);
 			if (head)
 				lines.push({

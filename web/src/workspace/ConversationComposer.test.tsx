@@ -261,10 +261,10 @@ test("the badge beside the memory keeper follows the conversation addressee duri
 		addresseeStatus: "success",
 		session: { agentLabel: "Collaboration" },
 	} as const;
-	const canvasRun = {
-		id: "canvas-run",
+	const toolchainRun = {
+		id: "toolchain-run",
 		status: "running",
-		pinnedToolchainId: "toolchain:canvas.app@1",
+		pinnedToolchainId: "toolchain:timers.manage@1",
 		specialistSessionId: null,
 	} as WorkspaceState["activeRun"];
 	const composer = (
@@ -283,7 +283,7 @@ test("the badge beside the memory keeper follows the conversation addressee duri
 	expect(screen.getByText("担当 確認中")).toBeTruthy();
 	view.rerender(composer({ ...normal, addresseeStatus: "error" }));
 	expect(screen.getByText("担当 未確認")).toBeTruthy();
-	view.rerender(composer(normal, canvasRun));
+	view.rerender(composer(normal, toolchainRun));
 	expect(screen.getByText("担当 通常")).toBeTruthy();
 	view.rerender(composer(brave));
 	const badge = screen.getByText("担当 Collaboration");
@@ -291,7 +291,7 @@ test("the badge beside the memory keeper follows the conversation addressee duri
 		screen.getByText("メモリー整理").parentElement?.nextElementSibling,
 	);
 	expect(badge.getAttribute("title")).toBe("Braveの共同作業");
-	view.rerender(composer(brave, canvasRun));
+	view.rerender(composer(brave, toolchainRun));
 	expect(screen.getByText("担当 Collaboration")).toBe(badge);
 	view.rerender(
 		composer({

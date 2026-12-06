@@ -98,6 +98,10 @@ export function createMatch(options: {
 	seed: number;
 	level: LevelParams;
 	onMoment?: (moment: DuelMoment) => void;
+	/** A side's falling pair touched down and locked (the screen plays the landing sound). */
+	onLand?: (side: DuelSide) => void;
+	/** A side's drops start to clear, as step `chain` of its chain (the screen plays the chain sound). */
+	onClear?: (side: DuelSide, chain: number) => void;
 	random?: () => number;
 }) {
 	const random = options.random ?? Math.random;
@@ -204,6 +208,7 @@ export function createMatch(options: {
 		if (c) {
 			p.chain++;
 			p.maxChain = Math.max(p.maxChain, p.chain);
+			options.onClear?.(p.side, p.chain);
 			const score = clearScore(c, p.chain);
 			p.score += score;
 			const cancelled = attack(p, score);
@@ -266,8 +271,10 @@ export function createMatch(options: {
 	function stepPlayer(p: Player, dt: number) {
 		// A press while nothing falls is not kept for the next pair (it would drop it at once).
 		if (p.state !== "fall") p.input.pressed.length = 0;
-		if (p.state === "fall") fall(p, dt, fallMs());
-		else if (p.state === "settle") {
+		if (p.state === "fall") {
+			fall(p, dt, fallMs());
+			if (p.state !== "fall") options.onLand?.(p.side);
+		} else if (p.state === "settle") {
 			p.t -= dt;
 			if (p.t <= 0) resolve(p);
 		} else if (p.state === "clear") {

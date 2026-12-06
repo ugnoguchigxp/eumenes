@@ -1,11 +1,14 @@
 import {
+	terminalQueueRequestSchema,
+	terminalQueueViewSchema,
 	terminalSessionViewSchema,
 	terminalSessionsViewSchema,
 } from "../api/domains/terminals/contracts";
-import { callJson, json, type Transport } from "./transport";
+import { callJson, json, type Transport, withQuery } from "./transport";
 
 type Size = { cols: number; rows: number };
 const path = (id: string) => `/api/terminals/${encodeURIComponent(id)}`;
+const queuePath = "/api/terminals/requests";
 
 export function terminalsClient(transport: Transport) {
 	return {
@@ -13,6 +16,24 @@ export function terminalsClient(transport: Transport) {
 			callJson(transport, terminalSessionsViewSchema, "/api/terminals", {
 				signal,
 			}),
+		terminalRequestQueue: (conversationId: string, signal?: AbortSignal) =>
+			callJson(
+				transport,
+				terminalQueueViewSchema,
+				withQuery(queuePath, { conversationId }),
+				{ signal },
+			),
+		reserveTerminalSteer: (
+			conversationId: string,
+			id: string,
+			targetId: string,
+		) =>
+			callJson(
+				transport,
+				terminalQueueRequestSchema,
+				`${queuePath}/${encodeURIComponent(id)}/steer`,
+				json({ conversationId, targetId }),
+			),
 		startTerminal: async (input: { title?: string } & Size) =>
 			callJson(
 				transport,

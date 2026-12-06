@@ -1,6 +1,6 @@
-# 連鎖ドロップ対戦
+# ぷにぷにドロップ
 
-落ちものパズルのリアルタイム対戦。利用者とエージェントが同時に操作し、連鎖で灰色の石（お邪魔）を送り合う。普段の会話で「連鎖ドロップ対戦を開いて」「落ちものパズルで対戦しよう」と送るか、右上の「アーティファクトを開く」から「連鎖ドロップ対戦」を選ぶ。
+落ちものパズルのリアルタイム対戦。利用者とエージェントが同時に操作し、連鎖で灰色の石（お邪魔）を送り合う。普段の会話で「ぷにぷにドロップを開いて」「落ちものパズルで対戦しよう」と送るか、右上の「アーティファクトを開く」から「ぷにぷにドロップ」を選ぶ。
 
 エージェントの側は、会話（LLM）ではなく画面の**決定モデル**がリアルタイムに操作する。会話は落下の速さでは動けず話せもしないため、操作は決定モデルに任せ、会話は**局面ごとに一言話す**。
 
@@ -12,8 +12,10 @@
 | 次の組 | 各盤の上に、次と次の次の2組。両者に同じ順番で配る |
 | 届く石 | 盤の上に予告する。小さい石1個、大きい石6個（1段）、赤い石30個 |
 | 得点・勝ち星 | 2本先取。第何試合かと決定モデルの強さを見出しの横に出す |
-| 開始の画面 | ルールの要約、決定モデルの強さ（よわい・ふつう・つよい）、「対戦を始める」 |
+| タイトル画面 | 5連鎖のデモから「ぷにぷにドロップ」のロゴへつながるアニメーション。クリック・Enter・Space・「はじめる」で開始の画面へ進む |
+| 開始の画面 | ルールの要約、決定モデルの強さ（よわい・ふつう・つよい）、「対戦を始める」、「タイトルを見る」 |
 | 一時停止 | 画面からフォーカスが離れる（会話欄に入力するなど）か Esc で止まる。「再開する」で続ける |
+| 効果音 | 着地音: 組が着地して固定されるたびに鳴らす。連鎖音: ドロップが消え始めるたびに鳴らし、1連鎖目を元の高さとして1連鎖ごとに全音上げる（7連鎖目で1オクターブ上、それ以上は同じ高さ）。どちらも利用者の盤は左寄り、エージェントの盤は右寄りで少し小さく聞こえる。音は開いている画面のブラウザーだけで鳴り、一時停止中は鳴らない（`apps/drop-duel/components/DropDuel/duelSound.ts`、音源は同じ場所の `sounds/`） |
 | 試合の結果 | 勝敗と勝ち星。「次の試合」（マッチが決まったら「新しいマッチ」）、「強さを変える」（開始の画面に戻り、そこから始めると勝ち星0の新しいマッチになる） |
 
 | 操作 | キー | タッチ |
@@ -81,13 +83,13 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| ゲーム本体 | `apps/drop-duel/components/DropDuel`（`engine.ts` ルール、`decision.ts` 決定モデル、`match.ts` と `hand.ts` 実時間の進行、`draw.ts` 描画、`DropDuel.tsx` 画面）。盤面は保存しない |
+| ゲーム本体 | `apps/drop-duel/components/DropDuel`（`engine.ts` ルール、`decision.ts` 決定モデル、`match.ts` と `hand.ts` 実時間の進行、`draw.ts` 描画、`TitleAnimation.tsx` タイトルアニメーション、`DropDuel.tsx` 画面）。盤面は保存しない |
 | domain | `apps/drop-duel/domain`（tier 0、依存なし）。報告された局面の記録、会話向けの文面 |
 | 保存 | `drop_duel_phases`（報告された局面の受付記録。新しい200件を残す）。migration `drop-duel/0001-phases` |
 | 書き込み | `drop-duel.phase`（`schema:drop-duel-phase@1`、画面からだけ。画面の操作は文字列で送るため数は数字の文字列）。同じ操作IDの再送は最初の結果を返す |
 | 通知 | commit 後に `dialogue.notify`（requestId `drop-duel-phase:<操作ID>`）。失敗は `drop_duel.notice_failed` の警告だけ |
 | 拒否コード | `invalid_drop_duel_input` |
-| 登録 | `apps/drop-duel/drop-duel.bundle.json`、`artifact:drop-duel.screen@1`（上部メニューの入口）、`adapter:drop-duel@1`、`query:drop-duel.screen@1`、`toolchain:drop-duel.open@1`（`binding:drop-duel.open@1`）。OpenUI の `drop-duel` view（`apps/drop-duel/web/view.tsx`）がアプリの部品 `DropDuel` を呼ぶ。Web adapter は `apps/drop-duel/web/toolchain-adapter.ts`。本体との継ぎ目は `apps/server.ts`・`apps/views.ts`・`apps/web.ts`（[アプリの分離](../spec/apps-separation-2026-12-06.md)） |
+| 登録 | `apps/drop-duel/drop-duel.bundle.json`、`artifact:drop-duel.screen@2`（上部メニューの入口）、`adapter:drop-duel@1`、`query:drop-duel.screen@1`、`toolchain:drop-duel.open@2`（`binding:drop-duel.open@2`）。OpenUI の `drop-duel` view（`apps/drop-duel/web/view.tsx`）がアプリの部品 `DropDuel` を呼ぶ。Web adapter は `apps/drop-duel/web/toolchain-adapter.ts`。本体との継ぎ目は `apps/server.ts`・`apps/views.ts`・`apps/web.ts`（[アプリの分離](../spec/apps-separation-2026-12-06.md)） |
 
 ## 検証
 

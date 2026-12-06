@@ -90,6 +90,8 @@ test("a scheduled goal review publishes the adopted judgment through HTTP and me
 								waitRef: "recheck-later",
 								question: null,
 								missing: null,
+								questionNeed: null,
+								resolvedQuestionRefs: [],
 							};
 				return {
 					value: value as T,

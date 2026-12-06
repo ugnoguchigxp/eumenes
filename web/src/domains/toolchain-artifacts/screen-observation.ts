@@ -10,6 +10,18 @@ type MountedState = Omit<
 	"sessionId" | "sequence" | "observedAt"
 > & { adapterRef?: string };
 const visibleScreens = new Map<string, MountedState>();
+const listeners = new Set<() => void>();
+const changed = () => {
+	for (const listener of listeners) listener();
+};
+
+/** Calls `listener` after any visible screen recorded or dropped its state (often: debounce it). */
+export function onScreenObservation(listener: () => void) {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
 
 /** Record only the public projection of the committed, visible render. */
 export function useScreenObservation(
@@ -20,8 +32,11 @@ export function useScreenObservation(
 	useLayoutEffect(() => {
 		if (!visible) return;
 		visibleScreens.set(tabId, state);
+		changed();
 		return () => {
-			if (visibleScreens.get(tabId) === state) visibleScreens.delete(tabId);
+			if (visibleScreens.get(tabId) !== state) return;
+			visibleScreens.delete(tabId);
+			changed();
 		};
 	});
 }

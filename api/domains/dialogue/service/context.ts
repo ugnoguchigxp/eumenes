@@ -109,6 +109,11 @@ export interface GenerateInput {
 	fitHistory?: import("./answer-budget").FitHistory;
 	/** Previously presented candidates still callable for this conversation. */
 	offers?: import("./conversation-offers").ConversationOffer[];
+	/** A prepared prompt with live artifact controls is valid for this reporting session. */
+	screenScope?: Pick<
+		import("../contracts").ScreenObservation,
+		"artifactRevisionId" | "sessionId"
+	>;
 	/** Passed only to the model calls that produce this reply. */
 	observeInput?: import("../../inference/contracts").CallSession["observeInput"];
 	runId: string;
@@ -181,6 +186,8 @@ export interface Accept {
 }
 /** Everything the dialogue service parts share: the injected ports. */
 export type DialogueDeps = {
+	/** The screen each conversation's Web shows now (set by `createDialogueService`). */
+	screens?: import("./screen-presence").ScreenPresence;
 	externalOutput?: import("../contracts/external-output").ExternalOutputPort;
 	store: SqliteStore;
 	conversation: ConversationService;

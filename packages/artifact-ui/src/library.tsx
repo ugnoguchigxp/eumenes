@@ -103,9 +103,6 @@ const UiStudioView = lazyView(() =>
 const RecordsWorkspaceView = lazyView(() =>
 	import("./records-components").then((m) => m.RecordsWorkspaceView),
 );
-const CanvasWorkspaceView = lazyView(() =>
-	import("./canvas-components").then((m) => m.CanvasWorkspaceView),
-);
 const DrawingWorkspaceView = lazyView(() =>
 	import("./drawing-components").then((m) => m.DrawingWorkspaceView),
 );
@@ -235,7 +232,6 @@ const renderers = {
 	"kanban-board": KanbanBoardView,
 	"activity-timeline": ActivityTimelineView,
 	"drawing-workspace": DrawingWorkspaceView,
-	"canvas-workspace": CanvasWorkspaceView,
 	"image-workspace": ImageWorkspaceView,
 	"image-creation-form": ImageCreationView,
 	"image-preview": ImagePreviewView,

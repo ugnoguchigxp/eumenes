@@ -11,7 +11,7 @@
 
 利用者が会話で目的を伝えると、既に伝えた条件を持った制作担当が下書きを作り、利用者が画面で確認保存して使い始められるようにする。生成したJSONの不備は制作担当が検査結果から修正し、利用者に項目IDや内部スキーマの指定を求めない。公開後の改訂、予約、出典、保存失敗からの復帰も同じ経路で扱う。
 
-既存の会話LLMによる担当選択、専門担当セッション、作業文書、版付きbundle、DomainAdapter、OpenUI、Pipeline、Queue、Schedulerを使う。Canvas専用ランタイムでコードを生成する経路は [Canvasアプリ改善計画](canvas-app-improvement-plan-2026-11-23.md) が担当する。名称だけで振り分けず、登録された能力と利用者の指定から会話LLMが選ぶ。
+既存の会話LLMによる担当選択、専門担当セッション、作業文書、版付きbundle、DomainAdapter、OpenUI、Pipeline、Queue、Schedulerを使う。Canvas専用ランタイムでコードを生成する経路は [旧Canvasアプリの改善記録](../.archived/canvas-app-improvement-plan-2026-11-23.md) が担当する。名称だけで振り分けず、登録された能力と利用者の指定から会話LLMが選ぶ。
 
 ## 1. 評価で確認した問題
 

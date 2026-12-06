@@ -1,0 +1,1147 @@
+{
+  "date": "2026-12-06",
+  "worktreeBaseAtStart": "fa01dee45cceb9fad7a193d8c4e4b387979ba915",
+  "threadSwitchChangesRecordedIn": "55cca299f671b25846dbf2d572aa315349d716b4",
+  "scope": "一時 SQLite と対話試験用エージェントを使った Eumenes テキスト対話 API のプロセス内結合測定。推論は実際の Codex SDK とモデル。",
+  "method": {
+    "model": "gpt-6-luna",
+    "configuredWindow": 272000,
+    "reasoning": "low",
+    "pairs": 6,
+    "sourceHistoryRows": 116,
+    "sourceHistoryEstimate": 8304,
+    "sourceDigest": "3f7c0a4a04333db91d570e636625eacf79fae056d2fe816a697d897515c15a87",
+    "inputMode": "text",
+    "trialOrder": "AB BA AB BA AB BA",
+    "fixtureStateAt": "2026-12-06T05:39:00.000Z",
+    "replacementPairLimit": 2,
+    "inputRoute": "POST /api/runs",
+    "userText": "最新の臨時点検の受付番号を、番号だけ一行で教えてください。",
+    "expectedAnswer": "K-503",
+    "history": "同じ会話の過去58往復。切替前に保存済みの要約がない状態から開始。",
+    "newSession": "計測前に実 SDK で旧スレッドを作成し、検証会話の履歴境界に登録。計測では mode=new かつ旧 threadId と異なることを照合。",
+    "before": "同じ作業ツリーの一時試験インスタンスで切替時の圧縮フックを無効化。実 SDK へ旧セッションの原文を再送。",
+    "after": "現行処理でスレッド変更時に既存の履歴圧縮を適用。",
+    "invariantDigestIncludes": "切替判定前の発言と履歴・指示・ツール定義・会話コンテキスト、送信時の指示・ツール定義・出力形式・今回の発言。",
+    "firstInputTokens": "最初の inference.codex_usage_updated の providerPromptTokens。最初の SDK 累計値との一致を確認。",
+    "firstCachedTokens": "同じイベントの providerCachedTokens。入力トークンに含まれる。",
+    "acceptedToFirstMs": "dialogue.accepted から dialogue.first_delta (streamed) まで。旧スレッドの準備は受付前。",
+    "providerStartToFirstMs": "performance.stage の provider_first_delta。推論呼出し開始から最初の空白以外の本文まで。",
+    "turnUsage": "同じ SDK ターンの最後の利用量更新での累計。ターン中の追加要求を含む。",
+    "pilot": "計測用の固定時刻が試行中の受付期限にも使われたため前バッチは中断。受付期限に余裕を持たせて6組すべてを再計測。"
+  },
+  "completed": {
+    "trials": 12,
+    "completePairs": 6,
+    "replaced": [],
+    "invariantDigest": "c95a3b2d8a82e9a0334aa2354dddc6cf4f30e618c060a4267eb13a239fefae30",
+    "sourceDigest": "3f7c0a4a04333db91d570e636625eacf79fae056d2fe816a697d897515c15a87"
+  },
+  "trials": [
+    {
+      "pair": 1,
+      "variant": "before",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 116,
+      "summaryRows": 0,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 8840,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 17718,
+      "turnCachedTokens": 8704,
+      "acceptedToFirstMs": 3525,
+      "acceptedAt": "2026-12-06T13:39:42.859+09:00",
+      "sdkUsageUpdates": 2,
+      "providerStartToFirstMs": 3424.4112910000003
+    },
+    {
+      "pair": 1,
+      "variant": "after",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 0,
+      "summaryRows": 1,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 2137,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 4312,
+      "turnCachedTokens": 1920,
+      "acceptedToFirstMs": 3599,
+      "acceptedAt": "2026-12-06T13:39:52.372+09:00",
+      "sdkUsageUpdates": 2,
+      "providerStartToFirstMs": 3508.5246659999993
+    },
+    {
+      "pair": 2,
+      "variant": "after",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 0,
+      "summaryRows": 1,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 2137,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 4312,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 5105,
+      "acceptedAt": "2026-12-06T13:40:02.289+09:00",
+      "sdkUsageUpdates": 2,
+      "providerStartToFirstMs": 4863.806166999999
+    },
+    {
+      "pair": 2,
+      "variant": "before",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 116,
+      "summaryRows": 0,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 8840,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 8840,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 2226,
+      "acceptedAt": "2026-12-06T13:40:13.719+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 1990.4063749999987
+    },
+    {
+      "pair": 3,
+      "variant": "before",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 116,
+      "summaryRows": 0,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 8840,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 8840,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 2555,
+      "acceptedAt": "2026-12-06T13:40:21.810+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 2441.0782499999987
+    },
+    {
+      "pair": 3,
+      "variant": "after",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 0,
+      "summaryRows": 1,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 2137,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 4312,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 3475,
+      "acceptedAt": "2026-12-06T13:40:30.450+09:00",
+      "sdkUsageUpdates": 2,
+      "providerStartToFirstMs": 3395.702750000004
+    },
+    {
+      "pair": 4,
+      "variant": "after",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 0,
+      "summaryRows": 1,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 2137,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 2137,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 34752,
+      "acceptedAt": "2026-12-06T13:40:40.322+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 34566.613625000005
+    },
+    {
+      "pair": 4,
+      "variant": "before",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 116,
+      "summaryRows": 0,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 8840,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 8840,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 2900,
+      "acceptedAt": "2026-12-06T13:41:22.792+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 2650.3990420000046
+    },
+    {
+      "pair": 5,
+      "variant": "before",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 116,
+      "summaryRows": 0,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 8840,
+      "firstCachedTokens": 8704,
+      "turnInputTokens": 8840,
+      "turnCachedTokens": 8704,
+      "acceptedToFirstMs": 7628,
+      "acceptedAt": "2026-12-06T13:41:31.955+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 7533.667834000007
+    },
+    {
+      "pair": 5,
+      "variant": "after",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 0,
+      "summaryRows": 1,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 2137,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 4312,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 3306,
+      "acceptedAt": "2026-12-06T13:41:45.881+09:00",
+      "sdkUsageUpdates": 2,
+      "providerStartToFirstMs": 3110.4246660000063
+    },
+    {
+      "pair": 6,
+      "variant": "after",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 0,
+      "summaryRows": 1,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 2137,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 2137,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 2482,
+      "acceptedAt": "2026-12-06T13:42:16.021+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 2389.362374999997
+    },
+    {
+      "pair": 6,
+      "variant": "before",
+      "sdkMode": "new",
+      "oldIdChanged": true,
+      "historyRows": 116,
+      "summaryRows": 0,
+      "replyCorrect": true,
+      "actualModelConfirmed": true,
+      "providerWindow": 258400,
+      "firstInputTokens": 8840,
+      "firstCachedTokens": 0,
+      "turnInputTokens": 8840,
+      "turnCachedTokens": 0,
+      "acceptedToFirstMs": 2640,
+      "acceptedAt": "2026-12-06T13:42:24.413+09:00",
+      "sdkUsageUpdates": 1,
+      "providerStartToFirstMs": 2484.029790999979
+    }
+  ],
+  "followUpTiming": {
+    "date": "2026-12-06",
+    "commitAtStart": "55cca299f671b25846dbf2d572aa315349d716b4",
+    "scope": "同じ合成履歴116件・テキスト対話 API・実際の Codex SDK で改めて6組。前回と同じ入力のハッシュ、実モデル、実効容量、各回の threadId の変更を照合。一時ベンチに計時を追加した。",
+    "retrospective": {
+      "byVariant": {
+        "before": {
+          "count": 6,
+          "bodyMs": 2770,
+          "inferenceRangeMs": 2567.214416,
+          "outsideInferenceRangeMs": 134.94598,
+          "bodyMsWithoutPair4": 2640
+        },
+        "after": {
+          "count": 6,
+          "bodyMs": 3537,
+          "inferenceRangeMs": 3452.113708,
+          "outsideInferenceRangeMs": 139.012,
+          "bodyMsWithoutPair4": 3475
+        }
+      },
+      "slowSample": {
+        "pair": 4,
+        "acceptedAt": "2026-12-06T13:40:40.322+09:00",
+        "bodyMs": 34752,
+        "inferenceRangeMs": 34566.613625,
+        "outsideInferenceRangeMs": 185.386375,
+        "beforeSendSummaryMs": null,
+        "sdkSendToFirstReplyMs": null,
+        "usageUpdates": 1
+      }
+    },
+    "boundaries": {
+      "acceptedToSdkSendMs": "dialogue.accepted から Codex App Server の turn/start 直前まで。",
+      "summaryAndRebuildMs": "対話側 prepareCodexInput の開始から戻りまで。既存の圧縮処理による簡易要約、履歴境界の更新と入力の組み直しを含む。SDK の応答待ちを含まない。",
+      "sdkSendToTurnAckMs": "turn/start 直前から codex_turn_start の完了記録まで。",
+      "sdkSendToFirstRawDeltaMs": "turn/start 直前から SDK の item/agentMessage/delta で最初の空白以外の出力を観測するまで。",
+      "sdkSendToFirstReplyMs": "turn/start 直前から、SDK の出力から抽出した最初の本文が推論層に届くまで。",
+      "replyToPublishMs": "推論層に最初の本文が届いてから dialogue.first_delta の記録まで。",
+      "usageTimeline": "同じ SDK ターン内で利用量の更新が届いた時刻。本文の前に届いた更新を区別。"
+    },
+    "setupTimeouts": [
+      {
+        "pair": 3,
+        "variant": "after",
+        "observedDuring": "old-thread preparation",
+        "replyRequestAccepted": false,
+        "reason": "The operation timed out."
+      }
+    ],
+    "completed": {
+      "completePairs": 6,
+      "replaced": [],
+      "warmupRetries": [],
+      "invariantDigest": "c95a3b2d8a82e9a0334aa2354dddc6cf4f30e618c060a4267eb13a239fefae30",
+      "sourceDigest": "3f7c0a4a04333db91d570e636625eacf79fae056d2fe816a697d897515c15a87",
+      "trials": 12
+    },
+    "byVariant": {
+      "before": {
+        "trials": 6,
+        "firstInputTokens": {
+          "count": 6,
+          "median": 8840,
+          "min": 8840,
+          "max": 8840
+        },
+        "firstCachedTokens": {
+          "count": 6,
+          "median": 0,
+          "min": 0,
+          "max": 8704
+        },
+        "wallMs": {
+          "count": 6,
+          "median": 4668.5,
+          "min": 2958,
+          "max": 54938
+        },
+        "phases": {
+          "acceptedToPublishMs": {
+            "count": 6,
+            "median": 4668.218979,
+            "min": 2958.086084,
+            "max": 54937.843875
+          },
+          "acceptedToSdkSendMs": {
+            "count": 6,
+            "median": 56.232208,
+            "min": 39.910209,
+            "max": 60.85575
+          },
+          "acceptanceToHostMs": {
+            "count": 6,
+            "median": 17.109646,
+            "min": 8.737084,
+            "max": 25.146625
+          },
+          "sdkThreadReadyMs": {
+            "count": 6,
+            "median": 38.19075,
+            "min": 30.631917,
+            "max": 41.933667
+          },
+          "hostToThreadReadyMs": {
+            "count": 6,
+            "median": 38.466104,
+            "min": 30.757125,
+            "max": 42.129916
+          },
+          "summaryAndRebuildMs": {
+            "count": 6,
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "summaryToCutRecordMs": {
+            "count": 6,
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "threadReadyToSendMs": {
+            "count": 6,
+            "median": 0.596417,
+            "min": 0.416,
+            "max": 1.001584
+          },
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": {
+            "count": 6,
+            "median": 2.056646,
+            "min": 1.76075,
+            "max": 2.614042
+          },
+          "sdkSendToFirstRawDeltaMs": {
+            "count": 6,
+            "median": 4378.393479,
+            "min": 2613.029292,
+            "max": 54623.85125
+          },
+          "sdkSendToFirstReplyMs": {
+            "count": 6,
+            "median": 4380.303937,
+            "min": 2769.983084,
+            "max": 54781.545041
+          },
+          "rawDeltaToFirstReplyMs": {
+            "count": 6,
+            "median": 151.360792,
+            "min": 1.341958,
+            "max": 159.077208
+          },
+          "replyToPublishMs": {
+            "count": 6,
+            "median": 130.531959,
+            "min": 83.485666,
+            "max": 254.31925
+          }
+        },
+        "sdkUsageUpdatesAtLeastTwo": 3,
+        "sdkUsageUpdateBeforeFirstReply": 3
+      },
+      "after": {
+        "trials": 6,
+        "firstInputTokens": {
+          "count": 6,
+          "median": 2137,
+          "min": 2137,
+          "max": 2137
+        },
+        "firstCachedTokens": {
+          "count": 6,
+          "median": 0,
+          "min": 0,
+          "max": 1920
+        },
+        "wallMs": {
+          "count": 6,
+          "median": 4636,
+          "min": 2277,
+          "max": 7435
+        },
+        "phases": {
+          "acceptedToPublishMs": {
+            "count": 6,
+            "median": 4636.153709,
+            "min": 2276.866875,
+            "max": 7434.639542
+          },
+          "acceptedToSdkSendMs": {
+            "count": 6,
+            "median": 58.84773,
+            "min": 56.599417,
+            "max": 67.232125
+          },
+          "acceptanceToHostMs": {
+            "count": 6,
+            "median": 15.848771,
+            "min": 15.128542,
+            "max": 24.760833
+          },
+          "sdkThreadReadyMs": {
+            "count": 6,
+            "median": 38.670897,
+            "min": 36.094416,
+            "max": 42.172458
+          },
+          "hostToThreadReadyMs": {
+            "count": 6,
+            "median": 38.841542,
+            "min": 36.303125,
+            "max": 42.366041
+          },
+          "summaryAndRebuildMs": {
+            "count": 6,
+            "median": 2.332229,
+            "min": 1.58225,
+            "max": 3.476375
+          },
+          "summaryToCutRecordMs": {
+            "count": 6,
+            "median": 2.32425,
+            "min": 1.5775,
+            "max": 3.461334
+          },
+          "threadReadyToSendMs": {
+            "count": 6,
+            "median": 3.247667,
+            "min": 2.372959,
+            "max": 5.016959
+          },
+          "summaryEndToSendMs": {
+            "count": 6,
+            "median": 0.841437,
+            "min": 0.645917,
+            "max": 1.193584
+          },
+          "sdkSendToTurnAckMs": {
+            "count": 6,
+            "median": 2.031374,
+            "min": 1.811,
+            "max": 2.818541
+          },
+          "sdkSendToFirstRawDeltaMs": {
+            "count": 6,
+            "median": 4279.378791,
+            "min": 1973.091083,
+            "max": 7158.332125
+          },
+          "sdkSendToFirstReplyMs": {
+            "count": 6,
+            "median": 4441.199708,
+            "min": 1974.807958,
+            "max": 7159.844791
+          },
+          "rawDeltaToFirstReplyMs": {
+            "count": 6,
+            "median": 1.893687,
+            "min": 1.301833,
+            "max": 321.546708
+          },
+          "replyToPublishMs": {
+            "count": 6,
+            "median": 206.969688,
+            "min": 72.421625,
+            "max": 245.758667
+          }
+        },
+        "sdkUsageUpdatesAtLeastTwo": 4,
+        "sdkUsageUpdateBeforeFirstReply": 4
+      }
+    },
+    "trials": [
+      {
+        "pair": 1,
+        "variant": "before",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 116,
+        "summaryRows": 0,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 8840,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 17800,
+        "turnCachedTokens": 8704,
+        "acceptedToFirstMs": 5651,
+        "acceptedAt": "2026-12-06T13:47:26.655+09:00",
+        "phases": {
+          "acceptedToPublishMs": 5650.433708,
+          "acceptedToSdkSendMs": 60.85575,
+          "acceptanceToHostMs": 25.146625,
+          "sdkThreadReadyMs": 34.814208,
+          "hostToThreadReadyMs": 34.959708,
+          "summaryAndRebuildMs": 0,
+          "summaryToCutRecordMs": 0,
+          "threadReadyToSendMs": 0.749417,
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": 1.76075,
+          "sdkSendToFirstRawDeltaMs": 5332.77975,
+          "sdkSendToFirstReplyMs": 5335.258708,
+          "rawDeltaToFirstReplyMs": 2.478958,
+          "replyToPublishMs": 254.31925
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 3819.391125,
+            "beforeFirstReply": true,
+            "providerInputTokens": 8840,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 100
+          },
+          {
+            "sdkSendElapsedMs": 5571.965833,
+            "beforeFirstReply": false,
+            "providerInputTokens": 8960,
+            "providerCachedTokens": 8704,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 5374.608792,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 1,
+        "variant": "after",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 0,
+        "summaryRows": 1,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 2137,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 2137,
+        "turnCachedTokens": 0,
+        "acceptedToFirstMs": 2277,
+        "acceptedAt": "2026-12-06T13:47:39.191+09:00",
+        "phases": {
+          "acceptedToPublishMs": 2276.866875,
+          "acceptedToSdkSendMs": 56.599417,
+          "acceptanceToHostMs": 15.279333,
+          "sdkThreadReadyMs": 36.094416,
+          "hostToThreadReadyMs": 36.303125,
+          "summaryAndRebuildMs": 3.476375,
+          "summaryToCutRecordMs": 3.461334,
+          "threadReadyToSendMs": 5.016959,
+          "summaryEndToSendMs": 1.193584,
+          "sdkSendToTurnAckMs": 2.818541,
+          "sdkSendToFirstRawDeltaMs": 2062.605583,
+          "sdkSendToFirstReplyMs": 2063.907416,
+          "rawDeltaToFirstReplyMs": 1.301833,
+          "replyToPublishMs": 156.360042
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 2210.77625,
+            "beforeFirstReply": false,
+            "providerInputTokens": 2137,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 2107.509875,
+        "sdkUsageUpdates": 1,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 2,
+        "variant": "after",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 0,
+        "summaryRows": 1,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 2137,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 2137,
+        "turnCachedTokens": 0,
+        "acceptedToFirstMs": 2277,
+        "acceptedAt": "2026-12-06T13:47:47.721+09:00",
+        "phases": {
+          "acceptedToPublishMs": 2277.4905,
+          "acceptedToSdkSendMs": 56.923875,
+          "acceptanceToHostMs": 16.418208,
+          "sdkThreadReadyMs": 37.675041,
+          "hostToThreadReadyMs": 37.930125,
+          "summaryAndRebuildMs": 1.844,
+          "summaryToCutRecordMs": 1.840625,
+          "threadReadyToSendMs": 2.575542,
+          "summaryEndToSendMs": 0.645917,
+          "sdkSendToTurnAckMs": 1.946958,
+          "sdkSendToFirstRawDeltaMs": 1973.091083,
+          "sdkSendToFirstReplyMs": 1974.807958,
+          "rawDeltaToFirstReplyMs": 1.716875,
+          "replyToPublishMs": 245.758667
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 2213.278708,
+            "beforeFirstReply": false,
+            "providerInputTokens": 2137,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 2017.355375,
+        "sdkUsageUpdates": 1,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 2,
+        "variant": "before",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 116,
+        "summaryRows": 0,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 8840,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 8840,
+        "turnCachedTokens": 0,
+        "acceptedToFirstMs": 31383,
+        "acceptedAt": "2026-12-06T13:47:55.870+09:00",
+        "phases": {
+          "acceptedToPublishMs": 31383.073125,
+          "acceptedToSdkSendMs": 39.910209,
+          "acceptanceToHostMs": 8.737084,
+          "sdkThreadReadyMs": 30.631917,
+          "hostToThreadReadyMs": 30.757125,
+          "summaryAndRebuildMs": 0,
+          "summaryToCutRecordMs": 0,
+          "threadReadyToSendMs": 0.416,
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": 2.039916,
+          "sdkSendToFirstRawDeltaMs": 31113.909458,
+          "sdkSendToFirstReplyMs": 31259.67725,
+          "rawDeltaToFirstReplyMs": 145.767792,
+          "replyToPublishMs": 83.485666
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 31327.867166,
+            "beforeFirstReply": false,
+            "providerInputTokens": 8840,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 31292.0315,
+        "sdkUsageUpdates": 1,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 3,
+        "variant": "before",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 116,
+        "summaryRows": 0,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 8840,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 8840,
+        "turnCachedTokens": 0,
+        "acceptedToFirstMs": 54938,
+        "acceptedAt": "2026-12-06T13:48:33.296+09:00",
+        "phases": {
+          "acceptedToPublishMs": 54937.843875,
+          "acceptedToSdkSendMs": 56.01725,
+          "acceptanceToHostMs": 17.798541,
+          "sdkThreadReadyMs": 37.426875,
+          "hostToThreadReadyMs": 37.616375,
+          "summaryAndRebuildMs": 0,
+          "summaryToCutRecordMs": 0,
+          "threadReadyToSendMs": 0.602334,
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": 2.381833,
+          "sdkSendToFirstRawDeltaMs": 54623.85125,
+          "sdkSendToFirstReplyMs": 54781.545041,
+          "rawDeltaToFirstReplyMs": 157.693791,
+          "replyToPublishMs": 100.281584
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 54869.71725,
+            "beforeFirstReply": false,
+            "providerInputTokens": 8840,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 54821.503583,
+        "sdkUsageUpdates": 1,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 3,
+        "variant": "after",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 0,
+        "summaryRows": 1,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 2137,
+        "firstCachedTokens": 1920,
+        "turnInputTokens": 4409,
+        "turnCachedTokens": 3840,
+        "acceptedToFirstMs": 5400,
+        "acceptedAt": "2026-12-06T13:51:29.543+09:00",
+        "phases": {
+          "acceptedToPublishMs": 5399.988708,
+          "acceptedToSdkSendMs": 67.232125,
+          "acceptanceToHostMs": 24.760833,
+          "sdkThreadReadyMs": 38.567459,
+          "hostToThreadReadyMs": 38.733084,
+          "summaryAndRebuildMs": 2.396167,
+          "summaryToCutRecordMs": 2.38675,
+          "threadReadyToSendMs": 3.738208,
+          "summaryEndToSendMs": 1.137833,
+          "sdkSendToTurnAckMs": 1.907375,
+          "sdkSendToFirstRawDeltaMs": 5104.472875,
+          "sdkSendToFirstReplyMs": 5106.543375,
+          "rawDeltaToFirstReplyMs": 2.0705,
+          "replyToPublishMs": 226.213208
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 3900.954167,
+            "beforeFirstReply": true,
+            "providerInputTokens": 2137,
+            "providerCachedTokens": 1920,
+            "providerOutputTokens": 115
+          },
+          {
+            "sdkSendElapsedMs": 5318.116,
+            "beforeFirstReply": false,
+            "providerInputTokens": 2272,
+            "providerCachedTokens": 1920,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 5152.695584,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 4,
+        "variant": "after",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 0,
+        "summaryRows": 1,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 2137,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 4312,
+        "turnCachedTokens": 1920,
+        "acceptedToFirstMs": 4043,
+        "acceptedAt": "2026-12-06T13:52:30.292+09:00",
+        "phases": {
+          "acceptedToPublishMs": 4042.866542,
+          "acceptedToSdkSendMs": 60.132459,
+          "acceptanceToHostMs": 17.305292,
+          "sdkThreadReadyMs": 40.276959,
+          "hostToThreadReadyMs": 40.454208,
+          "summaryAndRebuildMs": 1.58225,
+          "summaryToCutRecordMs": 1.5775,
+          "threadReadyToSendMs": 2.372959,
+          "summaryEndToSendMs": 0.746,
+          "sdkSendToTurnAckMs": 2.115791,
+          "sdkSendToFirstRawDeltaMs": 3588.76575,
+          "sdkSendToFirstReplyMs": 3910.312458,
+          "rawDeltaToFirstReplyMs": 321.546708,
+          "replyToPublishMs": 72.421625
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 2532.980166,
+            "beforeFirstReply": true,
+            "providerInputTokens": 2137,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 18
+          },
+          {
+            "sdkSendElapsedMs": 3974.456708,
+            "beforeFirstReply": false,
+            "providerInputTokens": 2175,
+            "providerCachedTokens": 1920,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 3955.842208,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 4,
+        "variant": "before",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 116,
+        "summaryRows": 0,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 8840,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 17718,
+        "turnCachedTokens": 8704,
+        "acceptedToFirstMs": 3604,
+        "acceptedAt": "2026-12-06T13:53:30.870+09:00",
+        "phases": {
+          "acceptedToPublishMs": 3603.136625,
+          "acceptedToSdkSendMs": 56.447167,
+          "acceptanceToHostMs": 16.464708,
+          "sdkThreadReadyMs": 39.211334,
+          "hostToThreadReadyMs": 39.40675,
+          "summaryAndRebuildMs": 0,
+          "summaryToCutRecordMs": 0,
+          "threadReadyToSendMs": 0.575709,
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": 2.073375,
+          "sdkSendToFirstRawDeltaMs": 3254.176333,
+          "sdkSendToFirstReplyMs": 3413.253541,
+          "rawDeltaToFirstReplyMs": 159.077208,
+          "replyToPublishMs": 133.435917
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 2184.414083,
+            "beforeFirstReply": true,
+            "providerInputTokens": 8840,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 18
+          },
+          {
+            "sdkSendElapsedMs": 3531.2645,
+            "beforeFirstReply": false,
+            "providerInputTokens": 8878,
+            "providerCachedTokens": 8704,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 3455.327125,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 5,
+        "variant": "before",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 116,
+        "summaryRows": 0,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 8840,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 8840,
+        "turnCachedTokens": 0,
+        "acceptedToFirstMs": 2958,
+        "acceptedAt": "2026-12-06T13:54:31.301+09:00",
+        "phases": {
+          "acceptedToPublishMs": 2958.086084,
+          "acceptedToSdkSendMs": 60.475,
+          "acceptanceToHostMs": 17.754584,
+          "sdkThreadReadyMs": 41.933667,
+          "hostToThreadReadyMs": 42.129916,
+          "summaryAndRebuildMs": 0,
+          "summaryToCutRecordMs": 0,
+          "threadReadyToSendMs": 0.5905,
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": 2.614042,
+          "sdkSendToFirstRawDeltaMs": 2613.029292,
+          "sdkSendToFirstReplyMs": 2769.983084,
+          "rawDeltaToFirstReplyMs": 156.953792,
+          "replyToPublishMs": 127.628
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 2884.225125,
+            "beforeFirstReply": false,
+            "providerInputTokens": 8840,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 2814.674167,
+        "sdkUsageUpdates": 1,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 5,
+        "variant": "after",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 0,
+        "summaryRows": 1,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 2137,
+        "firstCachedTokens": 0,
+        "turnInputTokens": 4388,
+        "turnCachedTokens": 1920,
+        "acceptedToFirstMs": 7435,
+        "acceptedAt": "2026-12-06T13:55:32.992+09:00",
+        "phases": {
+          "acceptedToPublishMs": 7434.639542,
+          "acceptedToSdkSendMs": 60.646292,
+          "acceptanceToHostMs": 15.128542,
+          "sdkThreadReadyMs": 42.172458,
+          "hostToThreadReadyMs": 42.366041,
+          "summaryAndRebuildMs": 2.268292,
+          "summaryToCutRecordMs": 2.26175,
+          "threadReadyToSendMs": 3.151709,
+          "summaryEndToSendMs": 0.804417,
+          "sdkSendToTurnAckMs": 1.811,
+          "sdkSendToFirstRawDeltaMs": 7158.332125,
+          "sdkSendToFirstReplyMs": 7159.844791,
+          "rawDeltaToFirstReplyMs": 1.512666,
+          "replyToPublishMs": 214.148459
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 5992.295583,
+            "beforeFirstReply": true,
+            "providerInputTokens": 2137,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 94
+          },
+          {
+            "sdkSendElapsedMs": 7365.816583,
+            "beforeFirstReply": false,
+            "providerInputTokens": 2251,
+            "providerCachedTokens": 1920,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 7207.811125,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 6,
+        "variant": "after",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 0,
+        "summaryRows": 1,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 2137,
+        "firstCachedTokens": 1920,
+        "turnInputTokens": 4403,
+        "turnCachedTokens": 1920,
+        "acceptedToFirstMs": 5229,
+        "acceptedAt": "2026-12-06T13:56:34.215+09:00",
+        "phases": {
+          "acceptedToPublishMs": 5229.440875,
+          "acceptedToSdkSendMs": 57.563,
+          "acceptanceToHostMs": 15.269375,
+          "sdkThreadReadyMs": 38.774334,
+          "hostToThreadReadyMs": 38.95,
+          "summaryAndRebuildMs": 2.404084,
+          "summaryToCutRecordMs": 2.3975,
+          "threadReadyToSendMs": 3.343625,
+          "summaryEndToSendMs": 0.878458,
+          "sdkSendToTurnAckMs": 2.418917,
+          "sdkSendToFirstRawDeltaMs": 4969.991833,
+          "sdkSendToFirstReplyMs": 4972.086958,
+          "rawDeltaToFirstReplyMs": 2.095125,
+          "replyToPublishMs": 199.790917
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 3960.139083,
+            "beforeFirstReply": true,
+            "providerInputTokens": 2137,
+            "providerCachedTokens": 1920,
+            "providerOutputTokens": 109
+          },
+          {
+            "sdkSendElapsedMs": 5163.444917,
+            "beforeFirstReply": false,
+            "providerInputTokens": 2266,
+            "providerCachedTokens": 0,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 5016.12975,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      },
+      {
+        "pair": 6,
+        "variant": "before",
+        "sdkMode": "new",
+        "oldIdChanged": true,
+        "historyRows": 116,
+        "summaryRows": 0,
+        "replyCorrect": true,
+        "actualModelConfirmed": true,
+        "providerWindow": 258400,
+        "firstInputTokens": 8840,
+        "firstCachedTokens": 8704,
+        "turnInputTokens": 17718,
+        "turnCachedTokens": 17408,
+        "acceptedToFirstMs": 3686,
+        "acceptedAt": "2026-12-06T13:57:35.119+09:00",
+        "phases": {
+          "acceptedToPublishMs": 3686.00425,
+          "acceptedToSdkSendMs": 55.605,
+          "acceptanceToHostMs": 15.287583,
+          "sdkThreadReadyMs": 38.954625,
+          "hostToThreadReadyMs": 39.315833,
+          "summaryAndRebuildMs": 0,
+          "summaryToCutRecordMs": 0,
+          "threadReadyToSendMs": 1.001584,
+          "summaryEndToSendMs": null,
+          "sdkSendToTurnAckMs": 1.991375,
+          "sdkSendToFirstRawDeltaMs": 3424.007208,
+          "sdkSendToFirstReplyMs": 3425.349166,
+          "rawDeltaToFirstReplyMs": 1.341958,
+          "replyToPublishMs": 205.050084
+        },
+        "usageTimeline": [
+          {
+            "sdkSendElapsedMs": 2158.496916,
+            "beforeFirstReply": true,
+            "providerInputTokens": 8840,
+            "providerCachedTokens": 8704,
+            "providerOutputTokens": 18
+          },
+          {
+            "sdkSendElapsedMs": 3623.665375,
+            "beforeFirstReply": false,
+            "providerInputTokens": 8878,
+            "providerCachedTokens": 8704,
+            "providerOutputTokens": 21
+          }
+        ],
+        "providerStartToFirstMs": 3467.678209,
+        "sdkUsageUpdates": 2,
+        "sdkAgentMessageUpdateCount": 11,
+        "turnReasoningTokens": 0
+      }
+    ]
+  }
+}

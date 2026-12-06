@@ -46,7 +46,7 @@ export type ToolExecutor = (
 		receipt?: Receipt;
 		routedSteps?: readonly RoutedPipelineStep[];
 		/** A named or default assignee resolved by the host before toolchain retrieval. */
-		standingAssignee?: string;
+		standingAssignee?: string | null;
 		/** The searches and hand-overs this generation made before this call. */
 		exchange: readonly ExchangeStep[];
 	},
@@ -107,6 +107,7 @@ export function candidateOf(
 		title: card.title,
 		summary: card.summary,
 		useWhen: card.useWhen,
+		...(card.avoidWhen?.length ? { avoidWhen: card.avoidWhen } : {}),
 		...(card.execution ? { execution: card.execution } : {}),
 		...(card.general ? { general: true as const } : {}),
 		...(produces.length ? { produces } : {}),
@@ -116,6 +117,13 @@ export function candidateOf(
 		...(card.commandInputs ? { commandInputs: card.commandInputs } : {}),
 		...(targets ? { targets } : {}),
 	};
+}
+
+function seedOffers(input: GenerateInput): Array<[string, ToolchainCard]> {
+	return [
+		...(input.switching ? [{ card: input.switching }] : []),
+		...(input.offers ?? []),
+	].map((entry) => [entry.card.id, entry.card]);
 }
 
 /**
@@ -133,12 +141,7 @@ export function createExecutorContext(
 	const { clock, continuity } = deps;
 	const { input, jobId } = ctx;
 	const events = continuity.events;
-	const offered = new Map<string, ToolchainCard>(
-		[
-			...(input.switching ? [{ card: input.switching }] : []),
-			...(input.offers ?? []),
-		].map((entry) => [entry.card.id, entry.card]),
-	);
+	const offered = new Map<string, ToolchainCard>(seedOffers(input));
 	const state: {
 		search: { route: ToolchainRoute; query?: QueryVector; text: string } | null;
 		newlyOffered: Set<string>;
@@ -242,6 +245,11 @@ export function createExecutorContext(
 		publish: ctx.publish,
 		events,
 		offered,
+		resetOffers() {
+			offered.clear();
+			for (const [id, card] of seedOffers(input)) offered.set(id, card);
+			state.newlyOffered.clear();
+		},
 		state,
 		at,
 		utteranceText,

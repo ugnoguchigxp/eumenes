@@ -82,6 +82,7 @@ export function DuelCard({
 	onStart,
 	onResume,
 	onMenu,
+	onTitle,
 }: {
 	view: "menu" | "pause" | "result";
 	agent: string;
@@ -93,6 +94,7 @@ export function DuelCard({
 	onStart: (fresh: boolean) => void;
 	onResume: () => void;
 	onMenu: () => void;
+	onTitle: () => void;
 }) {
 	const matchOver = wins.user >= MATCH_WINS || wins.agent >= MATCH_WINS;
 	const resultText =
@@ -110,7 +112,7 @@ export function DuelCard({
 			<div className="drop-duel-card">
 				{view === "menu" && (
 					<>
-						<h3>{agent}と連鎖ドロップで対戦</h3>
+						<h3>{agent}とぷにぷにドロップで対戦</h3>
 						<ul>
 							<li>
 								同じ色を4つ以上つなげると消えます。消えたあとに落ちて、また消えると連鎖です。
@@ -130,9 +132,14 @@ export function DuelCard({
 							value={level}
 							onValueChange={(v) => onLevel(v as DecisionLevel)}
 						/>
-						<Button type="button" onClick={() => onStart(true)}>
-							対戦を始める
-						</Button>
+						<div className="drop-duel-buttons">
+							<Button type="button" onClick={() => onStart(true)}>
+								対戦を始める
+							</Button>
+							<Button type="button" variant="outline" onClick={onTitle}>
+								タイトルを見る
+							</Button>
+						</div>
 					</>
 				)}
 				{view === "pause" && (

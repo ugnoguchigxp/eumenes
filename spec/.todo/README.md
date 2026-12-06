@@ -75,8 +75,6 @@
 | 計画 | 残ること・制約 |
 | --- | --- |
 | [Eumenesの試作環境](instant-project-sandbox-plan-2026-11-28.md) | P0〜P4の実装と隔離検証。独立Gitと共有依存、単体起動、会話からのClaude Code制作、実LARM画像、既存作品の試験導入と資源計測を確認した。正式移行の対象は利用者が選ぶ。[P0](../verification/instant-project-sandbox-2026-11-28/README.md) · [P1](../verification/instant-project-sandbox-p1-2026-11-28/README.md) · [P2](../verification/instant-project-sandbox-p2-2026-11-28/README.md) · [P3](../verification/instant-project-sandbox-p3-2026-11-28/README.md) · [P4](../verification/instant-project-sandbox-p4-2026-11-28/README.md) |
-| [Canvas改善](canvas-app-improvement-plan-2026-11-23.md) | 一部実施。改善・固定検証済み、保持方針とArtifact正式gateが残る。 |
-| [Canvas統合](canvas-app-integration-2026-11-12.md) | 一部実施。描画・画面操作まで実受入した後、受付票の不具合を修正。修正後の会話通しは未確認。 |
 | [Docling Desk接続](docling-desk-integration-design-2026-10-25.md) | 未完。修正済み上流版の配備・実接続再受入と全体gateが未了。 |
 | [MarkdownとLARM文書](markdown-larm-documents-integration-2026-11-07.md) | 実LARMの保存・読戻しと、[手元の編集を残す競合解決](../.archived/markdown-save-conflict-local-edit-2026-11-29.md)は確認済み。一括検証の再確認が残る。 |
 | [3D命令の準備](model3d-command-readiness-fix-2026-10-31.md) | 一部実施。domain検証は成功、実LARM依頼はwaiting_gpuからの完成・GLB取得未確認。 |

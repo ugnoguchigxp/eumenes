@@ -506,7 +506,7 @@ const runtime: ArtifactRuntime = {
 
 Artifactが保持する表示定義はJSONとし、専用の`kind`やReactコードを増やさない。ただし、現行のArtifactタブはインメモリーで、再読込み後のタブ復元は未実装。DBへのJSON保存・復元が要件なら別途範囲に含め、実装前に対応済みと書かない。
 
-WebGLなどパッケージに持ち込まない描画は、viewを `source` なしで登録し、ホストが `ArtifactRuntime.hostViews` で描画を渡す（例: 光の精霊の動作試写 `avatar-motion-lab`。`ToolchainArtifactHost` が `LightAvatarMotionLab` を渡す）。hostViewsの無いホストでは「利用できません」と表示する。tabsの各タブは `arrangement: "form-preview"` で、設定項目と字幕の見本を一つの設定欄にまとめて表示できる。
+ホスト側で行うWebGL描画は `ArtifactRuntime.hostViews` から渡す。たとえば `model3d-viewer` は3DモデルのIDを受け取り、`ToolchainArtifactHost` が描画する。設定項目と字幕の見本は、`form-preview` で一つの設定欄にまとめられる。
 
 LLMに表示の選択・構成を任せる場合は、公開済みview・source・入力schemaをSystemContextとツール契約へ提示する。UI登録だけで会話に新しいツールが公開されるわけではない。既存操作の結果を既定の画面で開く用途では、その返却経路を再利用する。
 

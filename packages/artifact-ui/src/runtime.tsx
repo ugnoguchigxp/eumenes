@@ -51,7 +51,6 @@ export type ArtifactRuntime = {
 				thumbnailUrl?: string;
 			}) => void;
 		}) => ReactNode;
-		"avatar-motion-lab"?: () => ReactNode;
 		"model3d-viewer"?: (props: { assetId: string }) => ReactNode;
 		"model3d-thumbnail"?: (props: { assetId: string }) => ReactNode;
 	};

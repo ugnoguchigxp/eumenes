@@ -29,6 +29,7 @@ import { refusalText, toolResultText } from "./result-text";
 import { parseChoice, strictChoiceSchema } from "./routed-choice";
 import { createTalkWork } from "./routed-talk-work";
 import { routeWorkIntake } from "./routed-work-intake";
+import { preparedScreenIsCurrent } from "./run-screen";
 import {
 	carriesExchange,
 	mergeReplyExchange,
@@ -48,6 +49,7 @@ export type RoutedTurnOptions = {
 	preparation?: SpeechPreparation;
 	session?: Pick<CallSession, "context" | "refs">;
 	execute: ToolExecutor;
+	resetOffers?: () => void;
 };
 
 /**
@@ -141,10 +143,19 @@ export async function runConversationTurn(
 		if (!work) await turn.talk();
 	} catch (error) {
 		const code = error instanceof Error ? error.message : "";
-		if (options.signal.aborted || turn.published() || !callFailed(code))
+		if (code === "screen_closed" && !options.signal.aborted) {
+			if (input.final.kind === "utterances" && !turn.said())
+				turn.answer("表示中の画面が閉じられました。");
+		} else if (
+			options.signal.aborted ||
+			turn.published() ||
+			!callFailed(code)
+		) {
 			throw error;
-		turn.recordReplyFailure(code);
-		turn.answer(SAID_FAILED);
+		} else {
+			turn.recordReplyFailure(code);
+			turn.answer(SAID_FAILED);
+		}
 	}
 	log.info("dialogue.turn_routed", {
 		kind: work ? "work_intake" : "talk",
@@ -184,6 +195,11 @@ export async function runConversationTurn(
 		exchange: turn.exchange,
 		ended: turn.executed.some(({ outcome }) => outcome.end === true),
 	};
+}
+
+function assertScreenCurrent(deps: DialogueDeps, input: GenerateInput) {
+	if (input.screenScope && !preparedScreenIsCurrent(deps, input))
+		throw new Error("screen_closed");
 }
 
 /** What the steps of one routed turn share: its words, its model calls and its host operations. */
@@ -228,7 +244,7 @@ function turnModelCall(
 	});
 
 	/** One model call on the run's request: a streamed reply (`onDelta`) or a silent choice (`outputSchema`). */
-	return async (
+	const streamed = async (
 		messages: ChatMessage[] | AgentMessage[],
 		onDelta: ((text: string) => void) | undefined,
 		extra: Pick<CallSession, "outputSchema" | "cloudOutputSchema">,
@@ -243,6 +259,7 @@ function turnModelCall(
 				: null;
 		signal.throwIfAborted();
 		onCall();
+		assertScreenCurrent(deps, input);
 		let outgoing = (fitted?.messages ?? messages) as ChatMessage[];
 		const prepareCodexInput = fitted?.prepareCodexInput;
 		const receipt = await withLogContext({ phase: "generation" }, () =>
@@ -262,6 +279,7 @@ function turnModelCall(
 						? {
 								prepareCodexInput: async (threadId, callSignal) => {
 									const next = await prepareCodexInput(threadId, callSignal);
+									assertScreenCurrent(deps, input);
 									if (next) outgoing = next.messages as ChatMessage[];
 									return next;
 								},
@@ -276,44 +294,31 @@ function turnModelCall(
 		);
 		return { receipt, messages: outgoing };
 	};
+	return {
+		streamed,
+		unstreamed(messages: ChatMessage[], signal: AbortSignal) {
+			assertScreenCurrent(deps, input);
+			return deps.larm.answer(messages, signal);
+		},
+	};
 }
 
-function createTurn(
-	deps: DialogueDeps,
-	input: GenerateInput,
-	options: RoutedTurnOptions,
-	debug: Pick<GenerationOutcome, "debugTarget">,
+/** Executes a host operation and records its outcome for the reply and its history. */
+function createTurnOperation(
+	{ signal, execute }: Pick<RoutedTurnOptions, "signal" | "execute">,
+	currentReceipt: () => Receipt | undefined,
+	executed: GenerationOutcome["executed"],
+	exchange: ExchangeStep[],
 ) {
-	const { signal } = options;
-	const executed: GenerationOutcome["executed"] = [];
-	const exchange: ExchangeStep[] = [];
-	let receipt: Receipt | undefined;
-	let imageAnswer: GenerationOutcome["imageAnswer"];
-	let writeOutput: ((db: Database) => boolean) | undefined;
-	let replyError: GenerationOutcome["replyError"];
-	let said = "";
-	let emotion: GenerationOutcome["emotion"];
-	let calls = 0;
 	let seq = 0;
-	let published = false;
-	/** Every word for the user goes out here: the run is marked as having said something once a word went. */
-	const delta = (text: string) => {
-		if (signal.aborted) return;
-		if (text) published = true;
-		options.delta(text);
-	};
-	const call = turnModelCall(deps, input, options, () => {
-		calls++;
-	});
-
-	/** One host operation through the generation's executor, kept as an executed call of the turn. */
-	async function operate(
+	return async function operate(
 		name: string,
 		args: Record<string, unknown>,
 		routedSteps?: readonly RoutedPipelineStep[],
-		standingAssignee?: string,
+		standingAssignee?: string | null,
 	): Promise<{ outcome: ToolOutcome } | { refused: ValidationFailure }> {
 		signal.throwIfAborted();
+		const receipt = currentReceipt();
 		const raw = {
 			id: `routed-${++seq}`,
 			name,
@@ -321,11 +326,11 @@ function createTurn(
 		};
 		try {
 			const parsed = parseCall(raw);
-			const outcome = await options.execute(parsed, {
+			const outcome = await execute(parsed, {
 				signal,
 				...(receipt ? { receipt } : {}),
 				...(routedSteps ? { routedSteps } : {}),
-				...(standingAssignee ? { standingAssignee } : {}),
+				...(standingAssignee !== undefined ? { standingAssignee } : {}),
 				exchange,
 			});
 			executed.push({ call: parsed, outcome });
@@ -351,7 +356,47 @@ function createTurn(
 				});
 			return { refused: error };
 		}
-	}
+	};
+}
+
+function createTurn(
+	deps: DialogueDeps,
+	input: GenerateInput,
+	options: RoutedTurnOptions,
+	debug: Pick<GenerationOutcome, "debugTarget">,
+) {
+	const { signal } = options;
+	const executed: GenerationOutcome["executed"] = [];
+	const exchange: ExchangeStep[] = [];
+	let receipt: Receipt | undefined;
+	let imageAnswer: GenerationOutcome["imageAnswer"];
+	let writeOutput: ((db: Database) => boolean) | undefined;
+	let replyError: GenerationOutcome["replyError"];
+	let said = "";
+	let emotion: GenerationOutcome["emotion"];
+	let calls = 0;
+	let published = false;
+	/** Every word for the user goes out here: the run is marked as having said something once a word went. */
+	const delta = (text: string) => {
+		if (signal.aborted) return;
+		if (text) published = true;
+		options.delta(text);
+	};
+	const { streamed: call, unstreamed } = turnModelCall(
+		deps,
+		input,
+		options,
+		() => {
+			calls++;
+		},
+	);
+
+	const operate = createTurnOperation(
+		options,
+		() => receipt,
+		executed,
+		exchange,
+	);
 
 	return {
 		deps,
@@ -425,6 +470,11 @@ function createTurn(
 		/** One host operation through the generation's executor: its outcome, or the refusal of its arguments. */
 		act: operate,
 
+		/** Drop speculative search offers when work intake falls back to normal conversation. */
+		resetOffers() {
+			options.resetOffers?.();
+		},
+
 		/** Why the host refused an operation, as the retry reads it. */
 		reasonOf(error: ValidationFailure) {
 			return error.repair?.length
@@ -490,7 +540,7 @@ function createTurn(
 							// A port without the streamed call answers in one piece, as the agent loop's does.
 							if (!input.requestId || !deps.larm.executeStream) {
 								// The messages of this call (steered words and the agency's state are in them), not the prompt's.
-								const text = await deps.larm.answer(
+								const text = await unstreamed(
 									request.messages as ChatMessage[],
 									chatSignal,
 								);

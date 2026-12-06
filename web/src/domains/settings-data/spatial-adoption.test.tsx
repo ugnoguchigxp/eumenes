@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { settingsFixture } from "../settings/sections/fixture";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 beforeEach(() => vi.stubGlobal("matchMedia", () => ({ matches: false })));
 afterEach(() => {
@@ -32,21 +33,26 @@ test("the actual Spatial registration exposes 350 to 500 and saves through share
 	expect(backend.saved().general.spatialScatter).toBe(500);
 });
 
-test("Hiyori is a third background and persists through the existing draft and save flow", async () => {
+test("the published Display screen offers Live2D and Spatial and saves a switch back to Live2D", async () => {
 	const bundle = JSON.parse(
 		readFileSync(
 			"api/domains/capabilities/bundles/settings.spatial.bundle.json",
 			"utf8",
 		),
 	);
+	const initial = settingsFixture();
+	initial.general.background = "spatial";
 	const backend = createSettingsBackend({
 		artifacts: { display: bundle.artifacts.at(-1) },
+		initial,
 	});
 	render(
 		<Screens backend={backend} start="display" cache={newCache(backend)} />,
 	);
-	expect(await screen.findByRole("button", { name: "光の妖精" })).toBeTruthy();
-	expect(screen.getByRole("button", { name: "Spatial" })).toBeTruthy();
+	const spatial = await screen.findByRole("button", { name: "Spatial" });
+	expect(spatial.getAttribute("aria-pressed")).toBe("true");
+	expect(screen.queryByRole("button", { name: "光の妖精" })).toBeNull();
+	expect(screen.queryByRole("tab", { name: "アニメーション" })).toBeNull();
 	fireEvent.click(
 		await screen.findByRole("button", { name: "桃瀬ひより（Live2D）" }),
 	);

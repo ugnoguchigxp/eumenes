@@ -226,7 +226,7 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 			task: "README の手順を直して 既存のコマンド例は残してください。",
 		});
 		expect(works(a)).toMatchObject([
-			{ toolchain_revision_id: "toolchain:claude-code.request@9" },
+			{ toolchain_revision_id: "toolchain:claude-code.request@10" },
 		]);
 		expect(h.commandContexts).toHaveLength(0);
 

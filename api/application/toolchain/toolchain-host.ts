@@ -136,7 +136,6 @@ export async function createHostToolchain(
 		store: SqliteStore;
 		dbPath?: string;
 		queue: QueueService;
-		canvasAdapter?: import("../../domains/tool-runtime").DomainAdapter;
 		uiCompositions?: UiCompositionsService;
 		markdown?: import("../../domains/markdown").MarkdownService;
 		ocr?: import("../../domains/ocr").OcrService;
@@ -207,7 +206,6 @@ export async function createHostToolchain(
 			},
 			timers: s.timers,
 			schedules: s.schedules,
-			canvasAdapter: s.canvasAdapter,
 			uiCompositions: s.uiCompositions,
 			markdown: s.markdown,
 			ocr: s.ocr,

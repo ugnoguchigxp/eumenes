@@ -47,6 +47,7 @@ export function createLedger(rt: Runtime) {
 	const committed = new Set<(event: TerminalRequestFinished) => void>();
 	/** Final states written in a transaction that has not been seen to commit yet. */
 	let uncommitted: TerminalRequestFinished[] = [];
+	const uncommittedQueueChanges = new Set<string>();
 	/** Final states whose save failed: tried once more by the next hook or sweep. */
 	const unsaved = new Map<string, { outcome: Outcome; session?: Session }>();
 	const store = () => {
@@ -74,6 +75,7 @@ export function createLedger(rt: Runtime) {
 			rt.nowIso(),
 		);
 		if (!moved) return null;
+		repository.settleSteers(tx, id, outcome, rt.nowIso());
 		const event = toFinished(repository.get(tx, id)!);
 		for (const listener of finished) listener(tx, event);
 		if (committed.size > 0) uncommitted.push(event);
@@ -141,6 +143,8 @@ export function createLedger(rt: Runtime) {
 				exclusiveGroup: request.exclusiveGroup,
 				createdAt: at,
 			});
+			if (request.origin === "conversation" && request.target === "current")
+				uncommittedQueueChanges.add(request.attemptId);
 			return toView(repository.get(tx, request.attemptId)!);
 		},
 
@@ -148,7 +152,7 @@ export function createLedger(rt: Runtime) {
 		markSending: (id: string, sessionId: string, run: number) =>
 			store().write((tx) => {
 				const row = repository.get(tx, id);
-				if (row?.state !== "queued") return false;
+				if (row?.state !== "queued" || row.steerTargetId) return false;
 				if (
 					rt.options.workspace &&
 					!rt.options.workspace.reserveSending(tx, {
@@ -235,6 +239,8 @@ export function createLedger(rt: Runtime) {
 			if (!rt.options.store) return;
 			await rt.options.store.write((tx) => {
 				for (const row of repository.open(tx)) {
+					// A steer follows its parent; finalizing the parent settles its linked rows.
+					if (row.steerTargetId) continue;
 					if (continues?.(row)) continue;
 					finalizeIn(
 						tx,
@@ -249,13 +255,15 @@ export function createLedger(rt: Runtime) {
 		},
 
 		cancelQueued(tx: Database, id: string): boolean {
-			return repository.transition(
+			const cancelled = repository.transition(
 				tx,
 				id,
 				["queued"],
 				{ state: "cancelled", reason: "cancelled_by_person" },
 				rt.nowIso(),
 			);
+			if (cancelled) uncommittedQueueChanges.add(id);
+			return cancelled;
 		},
 
 		request: (tx: Database, id: string) => repository.get(tx, id),
@@ -276,7 +284,16 @@ export function createLedger(rt: Runtime) {
 		 */
 		flushCommitted() {
 			const store = rt.options.store;
-			if (!store || uncommitted.length === 0) return;
+			if (!store) return;
+			if (uncommittedQueueChanges.size > 0) {
+				const ids = [...uncommittedQueueChanges];
+				uncommittedQueueChanges.clear();
+				const changed = store.read((tx) =>
+					ids.some((id) => repository.get(tx, id)?.owner === "direct"),
+				);
+				if (changed) rt.changed();
+			}
+			if (uncommitted.length === 0) return;
 			const events = uncommitted;
 			uncommitted = [];
 			for (const event of events) {

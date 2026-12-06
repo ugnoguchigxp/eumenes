@@ -5,6 +5,7 @@ import {
 	type BackgroundKind,
 	billingPath,
 	defaultReasoningEffort,
+	effectiveBackground,
 	isAgentConnection,
 	larmReasoningEfforts,
 	type Settings,
@@ -330,7 +331,7 @@ export function useBackground(client: EumenesClient) {
 		client,
 		"背景を切り替えられませんでした",
 	);
-	const selected = general?.background ?? "light-fairy";
+	const selected = effectiveBackground(general?.background);
 	async function select(kind: BackgroundKind) {
 		if (kind === selected) return;
 		await save((next) => {

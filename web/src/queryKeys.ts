@@ -1,5 +1,6 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 import type { ChangeKind } from "../../client/events";
+import { appChangeRoots } from "../../apps/web";
 
 /** First element of every react-query key. Keys are `[root, identity, ...]`. */
 export const queryRoots = {
@@ -68,6 +69,8 @@ export const changeRoots = [
 	queryRoots.terminals,
 	queryRoots.kanban,
 	queryRoots.steward,
+	// The apps' screens the conversation can change (the games' boards).
+	...appChangeRoots,
 ] as const;
 const savedRoots: ReadonlySet<unknown> = new Set(changeRoots);
 

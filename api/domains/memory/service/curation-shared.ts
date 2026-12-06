@@ -3,7 +3,7 @@ import type { AccessContext } from "eumenes-memory";
 import type { HostSourceState } from "eumenes-memory/sqlite";
 import { sha256Hex } from "../../../infrastructure/digest";
 import type { ConversationService } from "../../conversation";
-import type { ContinuityService } from "../../continuity";
+import { historyOnlyEvent, type ContinuityService } from "../../continuity";
 import {
 	PRINCIPAL,
 	PROFILE_SCOPE,
@@ -71,6 +71,17 @@ export const rejected = (
 	op: CurationItem["op"],
 	reason: CurationRejection,
 ): CurationResult => ({ status: "rejected", op, reason });
+
+/** The message is readable in the conversation but cannot ground a long-term memory. */
+export function isHistoryOnlySource(
+	continuity: ContinuityService,
+	db: Database,
+	messageId: string,
+) {
+	return continuity.events
+		.ofMessageInTransaction(db, messageId)
+		.some(historyOnlyEvent);
+}
 
 /** The message as the library's evidence check sees it (its digest is that of the current text). */
 export function hostMessageSource(

@@ -35,6 +35,7 @@ function setup() {
 		},
 		cancel: async (id) => accepted.get(id)!,
 		clearRecent: async () => ({ ok: true as const }),
+		reportScreen: async () => ({ accepted: true }),
 		runErrorReport: async (id) => ({ runId: id, text: "" }),
 		specialistSession: async () => ({ session: null }),
 		specialistCommand: async () => {

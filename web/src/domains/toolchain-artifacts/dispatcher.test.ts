@@ -40,7 +40,11 @@ function memoryStore() {
 	};
 }
 
-function setup(api: Partial<ActionApi>, now = () => NOW) {
+function setup(
+	api: Partial<ActionApi>,
+	now = () => NOW,
+	extra: { conversationId?: string } = {},
+) {
 	const store = memoryStore();
 	const outbox = createOutbox("api", store);
 	const settled = vi.fn();
@@ -58,6 +62,7 @@ function setup(api: Partial<ActionApi>, now = () => NOW) {
 		artifactId: "tab",
 		artifactRevisionId: REV,
 		scopeRef: "scope:main",
+		...extra,
 		onSettled: settled,
 		onDiscarded: discarded,
 		now,
@@ -98,6 +103,21 @@ test("a settled start is recorded before sending, fixes its times once, and leav
 		input: draft.input,
 	});
 	expect(sent).not.toHaveProperty("targetRef");
+});
+
+test("a screen open in a conversation names it on every action, so the backend can tell that conversation", async () => {
+	const submit = vi.fn(async (_event: object) => ({
+		httpStatus: 200,
+		view: view("accepted", { result }),
+	}));
+	const { dispatcher } = setup({ submitToolchainAction: submit }, () => NOW, {
+		conversationId: "main",
+	});
+	await dispatcher.send(draft);
+	expect(submit.mock.calls[0]![0]).toMatchObject({
+		conversationId: "main",
+		actionId: "timer-start",
+	});
 });
 
 test("a lost answer is indeterminate and a resend reuses the same event unchanged", async () => {

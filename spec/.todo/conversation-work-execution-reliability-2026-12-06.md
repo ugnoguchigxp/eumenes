@@ -96,3 +96,9 @@
 固定試験では、過去の回答がすでに訂正された発言を参照する場合は、その回答を履歴結果から外して最初のジョブで保存した。履歴を読んだ後に訂正された場合は、旧版に基づく回答を破棄して新しい内容で保存した。読み直した発言が即答機能の引数抽出にも届くことを確認した。対象の部分・結合試験50件とWeb試験35件が合格した。5ドメインの検証はCanvas作品検索の結合試験1件で失敗し、追加の天気予報の結合試験は2件失敗した。3件とも今回の修正を外した同じ構成で再現した。
 
 主会話 `main` で前置きと最初の依頼を保存済みの原文どおりに再送した。run `648ad214-f00c-40d4-9b31-cb34c27c3799` は、失効済みの参照を持つ発言1件を除外して履歴12件を読み、登録候補4件を検索した。同じジョブで `weather.forecast` を `place=釧路市`、`prefecture=北海道`、`day=tomorrow` として1回実行した。13:35:46.412 JSTに予報を取得し、13:35:46.532に返答1件を保存した。生成1回、採用時のエラー0件、自動再試行0回。取得した予報と保存本文が全文一致し、Webに表示された。画面の再読み込み後も同じ返答を確認した。[予報元のデータ](https://weather.tsukumijima.net/api/forecast/city/014020)
+
+### 非開発タスクの誤配送抑止とツールチェーン適合評価（2026-12-06 追記）
+
+- `feature` 検索では `development.defaultAgent`（Claude Code）を `standing` に自動注入しない（`standingAssignee: null`）。登録確認（`lookupOnly`）でも未指定検索の一覧から既定の開発担当を除外する。
+- `ToolchainCard` と候補表現（`candidateOf` / `selectFeature` / `find_toolchain`）に `avoidWhen` を通し、使わない条件を判定材料として渡す。
+- 担当未指定の `development` 判定で `fieldsOf` が引数不適合（`choice: "none"`）を返した場合は、Claude Code へのエラーで打ち切らず、Claude Code 抜きの `feature` 検索と適合評価（`selectFeature`）を行う。適合する機能があればそれを実行し、適合候補がない場合は `dialogue_work_intake` を `cancelled` にして通常の会話返答（`turn.talk()`）へ戻す。

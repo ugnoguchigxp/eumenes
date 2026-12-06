@@ -158,84 +158,15 @@ select:focus-visible {
 	flex-direction: column;
 	background: transparent;
 }
-.light-avatar-background {
-	position: absolute;
-	inset: 0;
-	z-index: -1;
-	overflow: hidden;
-	pointer-events: none;
-	background: #0b1018;
-}
-.light-avatar-background canvas {
-	display: block;
-	width: 100%;
-	height: 100%;
-	pointer-events: none;
-}
 /* Background mode: the chat stays mounted (draft, scroll, voice) but is hidden; the background takes input. */
 .chat-panel[data-chat-hidden]
 	> :not(
-		.light-avatar-background,
 		.hiyori-avatar-background,
-		.light-avatar-touches,
 		.spatial-container,
 		.subtitle,
 		.chat-drop-target
 	) {
 	visibility: hidden;
-}
-.light-avatar-background[data-interactive] {
-	pointer-events: auto;
-}
-.light-avatar-background[data-touchable] {
-	cursor: pointer;
-}
-.light-avatar-touches {
-	position: absolute;
-	inset: 0;
-	z-index: -1;
-	overflow: hidden;
-	pointer-events: none;
-}
-.light-avatar-touch {
-	position: absolute;
-	width: 64px;
-	height: 64px;
-	margin: -32px 0 0 -32px;
-	border: 2px solid #b3dbff;
-	border-radius: 50%;
-	box-shadow: 0 0 12px #b3dbff;
-	animation: light-avatar-touch 0.6s ease-out forwards;
-}
-.light-avatar-touch[data-hit] {
-	width: 96px;
-	height: 96px;
-	margin: -48px 0 0 -48px;
-	border-color: #ffdca2;
-	box-shadow: 0 0 18px #ffdca2;
-}
-@keyframes light-avatar-touch {
-	from {
-		opacity: 0.9;
-		transform: scale(0.5);
-	}
-	to {
-		opacity: 0;
-		transform: scale(1);
-	}
-}
-@keyframes light-avatar-touch-still {
-	from {
-		opacity: 0.8;
-	}
-	to {
-		opacity: 0;
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.light-avatar-touch {
-		animation: light-avatar-touch-still 0.4s steps(1, end) forwards;
-	}
 }
 .model-select {
 	width: auto;
@@ -809,8 +740,7 @@ select:focus-visible {
 		.music-workspace,
 		.image-workspace,
 		.ds-video-workspace,
-		.terminal-workspace,
-		.canvas-workbench
+		.terminal-workspace
 	)
 ) {
 	padding: 0;
@@ -842,8 +772,7 @@ select:focus-visible {
 			.music-workspace,
 			.image-workspace,
 			.ds-video-workspace,
-			.terminal-workspace,
-			.canvas-workbench
+			.terminal-workspace
 		)
 	)
 	> .toolchain-artifact {
@@ -854,8 +783,7 @@ select:focus-visible {
 			.music-workspace,
 			.image-workspace,
 			.ds-video-workspace,
-			.terminal-workspace,
-			.canvas-workbench
+			.terminal-workspace
 		)
 	)
 	.artifact-ui {
@@ -870,20 +798,13 @@ select:focus-visible {
 			.music-workspace,
 			.image-workspace,
 			.ds-video-workspace,
-			.terminal-workspace,
-			.canvas-workbench
+			.terminal-workspace
 		)
 	) {
 	display: flex;
 	flex-direction: column;
 	flex: 1;
 	min-height: 0;
-}
-.artifact-panel-body .canvas-workbench:not(.canvas-workbench-expanded) {
-	flex: 1;
-	height: 100%;
-	min-height: 0;
-	border-radius: 0;
 }
 .artifact-panel-body:has(
 		:is(

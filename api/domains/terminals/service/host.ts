@@ -27,6 +27,7 @@ import {
 	type TerminalHostEvent,
 	type TerminalHostInput,
 } from "./host-protocol";
+import { relayHostedSteers } from "./host-steering";
 
 type Run = {
 	snapshot: SessionSnapshot;
@@ -46,6 +47,42 @@ const unavailable = (reason: string, status = 409) =>
 const backlogBytes = 512 * 1024;
 const eventLimit = 1024;
 const uuid = /^[0-9a-f-]{36}$/i;
+
+function authenticatedRun(request: Request, run: Run | undefined) {
+	const token = request.headers.get(HOOK_TOKEN_HEADER);
+	return run?.status === "running" && token && sameToken(token, run.token)
+		? run
+		: undefined;
+}
+
+function input(run: Run, message: TerminalHostInput) {
+	if (run.status !== "running") throw new Error("terminal_not_running");
+	switch (message.kind) {
+		case "write":
+			run.pty.write(message.data);
+			run.snapshot.manualInputSeen = true;
+			run.snapshot.lastInputAtMs = Date.now();
+			run.snapshot.lastUsedAtMs = run.snapshot.lastInputAtMs;
+			break;
+		case "resize":
+			run.pty.resize(message.size);
+			break;
+		case "stop":
+			run.pty.kill(message.signal);
+			break;
+		case "paste": {
+			if (run.lastPaste === message.attempt.id) return;
+			run.pty.write(message.data);
+			run.lastPaste = message.attempt.id;
+			run.snapshot.inflight = { ...message.attempt, phase: "delivered" };
+			const submit = setTimeout(() => {
+				if (run.status === "running") run.pty.write("\r");
+			}, message.delayMs);
+			submit.unref();
+			break;
+		}
+	}
+}
 
 /** Owned by the development launcher. The API can disconnect without touching these PTYs. */
 export function createTerminalHost({
@@ -72,6 +109,11 @@ export function createTerminalHost({
 		changed.resolve();
 		changed = Promise.withResolvers<void>();
 	}
+	const steering = relayHostedSteers(events, eventLimit, (id, run, message) => {
+		const seq = ++sequence;
+		publish({ seq, kind: "steer", id, run, message });
+		return seq;
+	});
 
 	function prune() {
 		const exited = [...runs.values()].filter(
@@ -90,7 +132,8 @@ export function createTerminalHost({
 		)
 			throw new Error("terminal_project_unknown");
 		const previous = runs.get(snapshot.id);
-		if (previous?.snapshot.run === snapshot.run) return;
+		if (previous?.snapshot.run === snapshot.run)
+			return { steerSupported: previous.snapshot.steerSupported === true };
 		if (
 			previous?.status === "running" ||
 			(previous && previous.snapshot.run >= snapshot.run)
@@ -100,12 +143,16 @@ export function createTerminalHost({
 		const program = command ?? (claude ? [claude] : null);
 		if (!program) throw new Error("terminal_unavailable");
 		const token = newHookToken();
+		const steerSupported =
+			snapshot.owner === "direct" && snapshot.mode === "work";
+		snapshot.steerSupported = steerSupported;
 		const settingsPath = writeHookSettings(
 			"http://localhost",
 			snapshot.id,
 			token,
 			snapshot.owner.startsWith("kanban:") && snapshot.mode === "work",
 			socket,
+			steerSupported,
 		);
 		let run: Run;
 		try {
@@ -153,18 +200,12 @@ export function createTerminalHost({
 			removeHookSettings(settingsPath);
 			throw error;
 		}
+		return { steerSupported };
 	}
 
 	async function receiveHook(request: Request, id: string) {
-		const run = runs.get(id);
-		const token = request.headers.get(HOOK_TOKEN_HEADER);
-		if (
-			!run ||
-			run.status !== "running" ||
-			!token ||
-			!sameToken(token, run.token)
-		)
-			return unavailable("terminal_hook_forbidden", 403);
+		const run = authenticatedRun(request, runs.get(id));
+		if (!run) return unavailable("terminal_hook_forbidden", 403);
 		const bytes = await readBounded(request.body, {
 			limit: 4 * 1024 * 1024,
 			signal: request.signal,
@@ -196,35 +237,6 @@ export function createTerminalHost({
 		return noContent();
 	}
 
-	function input(run: Run, message: TerminalHostInput) {
-		if (run.status !== "running") throw new Error("terminal_not_running");
-		switch (message.kind) {
-			case "write":
-				run.pty.write(message.data);
-				run.snapshot.manualInputSeen = true;
-				run.snapshot.lastInputAtMs = Date.now();
-				run.snapshot.lastUsedAtMs = run.snapshot.lastInputAtMs;
-				break;
-			case "resize":
-				run.pty.resize(message.size);
-				break;
-			case "stop":
-				run.pty.kill(message.signal);
-				break;
-			case "paste": {
-				if (run.lastPaste === message.attempt.id) return;
-				run.pty.write(message.data);
-				run.lastPaste = message.attempt.id;
-				run.snapshot.inflight = { ...message.attempt, phase: "delivered" };
-				const submit = setTimeout(() => {
-					if (run.status === "running") run.pty.write("\r");
-				}, message.delayMs);
-				submit.unref();
-				break;
-			}
-		}
-	}
-
 	function save(snapshot: SessionSnapshot) {
 		const run = runs.get(snapshot.id);
 		if (run?.snapshot.run === snapshot.run) run.snapshot = snapshot;
@@ -243,8 +255,20 @@ export function createTerminalHost({
 			)
 				return null;
 			try {
-				if (request.method === "POST" && path.startsWith(`${HOOK_PATH}/`))
-					return await receiveHook(request, path.slice(HOOK_PATH.length + 1));
+				if (request.method === "POST" && path.startsWith(`${HOOK_PATH}/`)) {
+					const id = path.slice(HOOK_PATH.length + 1);
+					if (!id.endsWith("/steer")) return await receiveHook(request, id);
+					const terminalId = id.slice(0, -"/steer".length);
+					const run = authenticatedRun(request, runs.get(terminalId));
+					if (!run?.snapshot.steerSupported)
+						return unavailable("terminal_hook_forbidden", 403);
+					return await steering.forward(
+						request,
+						terminalId,
+						run.snapshot.run,
+						() => run === runs.get(terminalId) && run.status === "running",
+					);
+				}
 				const route = path.slice(TERMINAL_HOST_PATH.length);
 				if (request.method === "GET") {
 					if (route === "/state")
@@ -284,8 +308,7 @@ export function createTerminalHost({
 				const body = JSON.parse(new TextDecoder().decode(bytes));
 				switch (route) {
 					case "/start":
-						start(body.session, socket, body.prompt);
-						break;
+						return Response.json(start(body.session, socket, body.prompt));
 					case "/checkpoint":
 						for (const snapshot of body.sessions) save(snapshot);
 						sent = body.sent;
@@ -296,6 +319,7 @@ export function createTerminalHost({
 						if (events[0]?.seq === body.seq) {
 							if (body.session) save(body.session);
 							events.shift();
+							steering.received(body.seq, body.steer);
 							prune();
 						}
 						break;

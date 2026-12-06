@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { settingsSchema } from "../contracts";
+import { defaultBackground, settingsSchema } from "../contracts";
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
@@ -24,6 +24,7 @@ const isObject = (v: unknown): v is Json =>
  * - The removed `memory` section (the deep consolidation's time window) is dropped: the sleeping
  *   layer is gone.
  * - The removed `codingSupervision` section (instruction approval for the retired CLI runner) is dropped.
+ * - The retired light fairy and older documents without a background use the Live2D default.
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
  * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
  * It is idempotent: a migrated document passes through unchanged.
@@ -52,6 +53,12 @@ export function migrateStoredSettings(
 			} = rest.agency;
 			rest.agency = agency;
 		}
+		if (
+			isObject(rest.general) &&
+			(rest.general.background === undefined ||
+				rest.general.background === "light-fairy")
+		)
+			rest.general = { ...rest.general, background: defaultBackground };
 		raw = rest;
 	}
 	if (isObject(raw) && isObject(raw.larm)) {

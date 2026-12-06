@@ -1,3 +1,4 @@
+import { createScreenPresence, screenPorts } from "./screen-presence";
 import { clearOffersFromMessage } from "../repository/search-offers";
 import { forgetWorkIntake, workIntake } from "../repository/work-intake";
 import {
@@ -247,6 +248,7 @@ export function createDialogueService({
 	...options
 }: DialogueServiceOptions) {
 	const deps: DialogueDeps = { ...options, clock, id };
+	deps.screens = createScreenPresence();
 	const { agents, conversation, larm, logFile, queue, resources, store } = deps;
 	if (debugDiagnostics) {
 		deps.contextInputs = createContextInputs(deps, debugDiagnostics);
@@ -294,6 +296,7 @@ export function createDialogueService({
 			deps,
 		),
 		notifyInTransaction: intake.notifyInTransaction,
+		...screenPorts(deps.screens),
 		revokeExecutionNoticeInTransaction: (db: Database, eventId: string) =>
 			revokeExecutionNotice(deps, db, eventId),
 		...createOperationPorts(deps),

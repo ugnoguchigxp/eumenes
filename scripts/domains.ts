@@ -276,13 +276,6 @@ export const domains = {
 		components: "web/src/components/domains/artifact",
 		depends: { api: [], web: ["conversation"], test: [] },
 	},
-	canvas: {
-		tier: 0,
-		backend: null,
-		web: "web/src/domains/canvas",
-		components: null,
-		depends: { api: [], web: [], test: [] },
-	},
 	tasks: {
 		tier: 0,
 		backend: "api/domains/tasks",
@@ -295,16 +288,6 @@ export const domains = {
 		backend: "api/domains/capabilities",
 		web: null,
 		components: null,
-		integrationTests: [
-			"api/application/canvas/canvas.test.ts",
-			"api/application/canvas/canvas-input.test.ts",
-			"api/application/canvas/canvas-jobs.test.ts",
-			"api/application/canvas/canvas-adoption.test.ts",
-			"api/application/canvas/canvas-workbench.test.ts",
-			"api/application/canvas/canvas-registration.test.ts",
-			"api/application/canvas/canvas-runtime.test.ts",
-			"api/application/canvas/canvas-toolchain.test.ts",
-		],
 		depends: { api: [], web: [], test: [] },
 	},
 	pipelines: {
@@ -785,7 +768,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/agent-attempt-purge.test.ts",
 		"api/application/task-purge.test.ts",
 	],
-	artifact: ["api/application/canvas"],
 	browser: ["api/application/browser"],
 	capabilities: ["api/application/toolchain"],
 	"claude-code": ["api/application/work/claude-runners.ts"],

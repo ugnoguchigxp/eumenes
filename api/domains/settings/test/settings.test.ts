@@ -20,35 +20,47 @@ import {
 	registerSettings,
 } from "..";
 import { defaults } from "../service";
+import { save } from "../repository";
 import type { Settings } from "../contracts";
 import { applySchema, cloudEndpoint, settingsSchema } from "../contracts";
 import { cleanup, cloud, setup } from "./settings.fixture";
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });
-test("background selection persists without changing inference permissions; old documents remain valid", async () => {
+test("startup defaults and migrates backgrounds while preserving the saved document", async () => {
 	const h = await setup();
 	const original = h.settings.get();
-	expect(original.general.background).toBe("light-fairy");
-	const legacy = structuredClone(original);
-	delete legacy.general.background;
-	expect(settingsSchema.parse(legacy).general.background).toBeUndefined();
-	for (const background of ["spatial", "light-fairy"] as const) {
-		const settings = h.settings.get();
-		settings.general.background = background;
-		await h.settings.apply({
-			requestId: crypto.randomUUID(),
-			expectedRevision: settings.revision,
-			settings,
-			keys: [],
-		});
+	expect(original.general.background).toBe("live2d-hiyori");
+	const cases = [
+		[undefined, "live2d-hiyori"],
+		["light-fairy", "live2d-hiyori"],
+		["live2d-hiyori", "live2d-hiyori"],
+		["spatial", "spatial"],
+	] as const;
+	for (const [stored, background] of cases) {
+		const settings = structuredClone(original);
+		if (stored === undefined) delete settings.general.background;
+		else settings.general.background = stored;
+		settings.general.avatarBackgroundColor = "#123456";
+		settings.general.avatarBackdropImageId = "saved_backdrop";
+		settings.general.spatialScatter = 400;
+		await h.store.write((db) => save(db, settings));
 		const reopened = await createSettings(h.store, {
 			dbPath: h.dbPath,
 			env: {},
 		});
-		expect(reopened.get().general.background).toBe(background);
-		expect(reopened.get().routes).toEqual(original.routes);
-		expect(reopened.get().larm).toEqual(original.larm);
+		const expected = {
+			...settings,
+			general: { ...settings.general, background },
+		};
+		expect(reopened.get()).toEqual(expected);
+		const row = h.store.read(
+			(db) =>
+				db.query("SELECT document FROM settings_document WHERE id=1").get() as {
+					document: string;
+				},
+		);
+		expect(JSON.parse(row.document)).toEqual(expected);
 	}
 	expect(
 		settingsSchema.safeParse({
@@ -56,6 +68,47 @@ test("background selection persists without changing inference permissions; old 
 			general: { ...original.general, background: "unknown-background" },
 		}).success,
 	).toBe(false);
+});
+
+test("legacy background saves and replays return Live2D without overwriting newer settings", async () => {
+	const h = await setup();
+	const settings = h.settings.get();
+	settings.general.background = "light-fairy";
+	const request = {
+		requestId: crypto.randomUUID(),
+		expectedRevision: settings.revision,
+		settings,
+		keys: [],
+	};
+	const accepted = await h.settings.apply(request);
+	expect(accepted.general.background).toBe("live2d-hiyori");
+	expect(h.settings.get()).toEqual(accepted);
+	const legacyResult = {
+		...accepted,
+		general: { ...accepted.general, background: "light-fairy" },
+	};
+	await h.store.write((db) =>
+		db
+			.query("UPDATE settings_requests SET result=? WHERE id=?")
+			.run(JSON.stringify(legacyResult), request.requestId),
+	);
+	const switched = await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: accepted.revision,
+		settings: {
+			...accepted,
+			general: { ...accepted.general, background: "spatial" },
+		},
+		keys: [],
+	});
+	expect(await h.settings.apply(request)).toEqual(accepted);
+	expect(h.settings.get()).toEqual(switched);
+	await expect(
+		h.settings.apply({ ...request, settings: accepted }),
+	).rejects.toThrow("request_conflict");
+	await expect(
+		h.settings.apply({ ...request, requestId: crypto.randomUUID() }),
+	).rejects.toThrow("revision_conflict");
 });
 test("the Live2D backdrop image id defaults to none, persists, clears and rejects other forms", async () => {
 	const h = await setup();

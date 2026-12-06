@@ -18,6 +18,8 @@ import { createLedger } from "./ledger";
 import { createTerminalLifecycle } from "./lifecycle";
 import * as repository from "../repository";
 import { toView } from "./requests";
+import { createTerminalSteering } from "./steering";
+import type { SteerHookMessage } from "./steer-hook";
 import {
 	activityStale,
 	createSessions,
@@ -117,12 +119,14 @@ export function createTerminals(options: TerminalsOptions = {}) {
 	);
 	const dispatcher = createDispatcher(rt, ledger, sessions);
 	const applyHook = createHookEvents(rt, ledger, trackingLost);
+	const steering = createTerminalSteering(rt);
 	const lifecycle = createTerminalLifecycle(
 		rt,
 		ledger,
 		sessions,
 		dispatcher,
 		applyHook,
+		steering,
 	);
 
 	function verifyHook(id: string, token: string) {
@@ -164,6 +168,10 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		/** Requests can be tracked and saved on this host. */
 		trackable: rt.trackable,
 		list,
+		requestQueue: steering.list,
+		reserveSteer: steering.reserve,
+		steerHook: (id: string, token: string, message: SteerHookMessage) =>
+			steering.hook(verifyHook(id, token), message),
 		configureWatch: panes.configureWatch,
 		start: (request: { title?: string } & TerminalSize): TerminalSessionView =>
 			sessionView(sessions.open(request)),
@@ -215,6 +223,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
 				const row = store.read((db) => repository.get(db, attemptId));
 				if (!row) throw new Error("terminal_not_found");
 				if (TERMINAL_REQUEST_FINAL.has(row.state)) return "final";
+				if (row.steerTargetId) throw new Error("terminal_not_running");
 				const handover = dispatcher.sending(attemptId);
 				if (handover) {
 					await handover;
