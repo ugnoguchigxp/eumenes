@@ -54,6 +54,13 @@ export const domains = {
 		components: "packages/design-system/src/components/UsageDashboard",
 		depends: { api: [], web: [], test: [] },
 	},
+	othello: {
+		tier: 0,
+		backend: "api/domains/othello",
+		web: "web/src/domains/othello",
+		components: "packages/design-system/src/components/OthelloBoard",
+		depends: { api: [], web: [], test: [] },
+	},
 	docling: {
 		tier: 1,
 		backend: "api/domains/docling",
@@ -456,6 +463,8 @@ export const domains = {
 			"api/application/agency/goal-capability-selection.test.ts",
 			"api/application/agency/goal-deliberation.test.ts",
 			"api/application/agency/goal-claude-execution.test.ts",
+			"api/application/agency/goal-web-note.test.ts",
+			"api/application/agency/goal-work-confirmation.test.ts",
 			"api/application/agency/goal-read-policy.test.ts",
 			"api/application/agency/goal-completion.test.ts",
 			"api/application/agency/goal-design-documents.test.ts",
@@ -784,6 +793,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/agency/goal-deliberation.ts",
 		"api/application/agency/goal-assignments.ts",
 		"api/application/agency/goal-work.ts",
+		"api/application/agency/goal-work-confirmation.ts",
 		"api/application/agency/goal-thought-budget.ts",
 		"api/application/agency/goal-execution-source.ts",
 		"api/application/agency/goal-input-sources.ts",
@@ -833,6 +843,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	tasks: ["api/application/work"],
 	timers: ["api/application/timers"],
 	usage: ["api/application/usage"],
+	othello: ["api/application/othello"],
 	"web-note": ["api/application/web-note"],
 	world: ["api/application/world"],
 	application: [

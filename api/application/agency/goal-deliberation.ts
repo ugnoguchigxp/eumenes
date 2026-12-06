@@ -13,10 +13,11 @@ import document from "eumenes-thought-plan/plans/goal-pursuit.json" with { type:
 import { portForTurn } from "./goal-thought-port";
 import type { GoalCapability } from "./goal-progress-context";
 import {
-	ownerNotice,
 	THOUGHT_LIMIT,
+	thoughtLimitReached,
 	type ThoughtBudget,
 } from "./goal-thought-budget";
+import { isWorkQuestion } from "./goal-work-confirmation";
 
 /**
  * A registered goal's thinking (spec/goal-thought-session-2026-11-26.md). One autonomous run of a goal is one
@@ -100,8 +101,13 @@ export function cycleOf(progress: GoalProgress): GoalCycle {
 /** The questions of the goal the owner has answered. */
 export const answeredRefs = (progress: GoalProgress) =>
 	progress.state.questions
-		.filter(({ answeredBy }) => answeredBy)
+		.filter((question) => question.answeredBy && !isWorkQuestion(question))
 		.map(({ ref }) => ref);
+
+export const freshGoalCycle = (progress: GoalProgress): GoalCycle => ({
+	...emptyCycle,
+	answers: answeredRefs(progress),
+});
 
 /** An answer the run has not seen begins a new autonomous run: a new session and its own bound of thinking. */
 export function ownRun(
@@ -433,7 +439,7 @@ function verifyAll(context: GoalStepContext, steps: PlannedStep[]): GoalStep {
 /**
  * The turn. Applies a decided step, a due check or the procedure's next step without the model; otherwise thinks
  * one round of the autonomous run's session (the first round, or the next after a result that went wrong) and
- * returns what it concluded. Past the bound of thinking it asks the owner once, without the model.
+ * Returns what it concluded. At the bound of thinking it records a wait without calling the model.
  */
 export async function deliberateGoal(input: {
 	readonly llm: LlmPort;
@@ -518,28 +524,12 @@ export async function deliberateGoal(input: {
 			evidence: [],
 		};
 	}
-	const notice = (): Deliberation => {
-		const step = ownerNotice(context, cycle);
-		return stepOffered(context, step)
-			? {
-					kind: "step",
-					step,
-					planned: null,
-					cycle: {
-						...cycle,
-						consumed,
-						current: null,
-						remaining: [],
-						since: [],
-					},
-				}
-			: {
-					kind: "pause",
-					reason: "goal_step_not_offered",
-					cycle: budgetOf(cycle),
-				};
-	};
-	if (cycle.thoughts >= THOUGHT_LIMIT) return notice();
+	const exhausted = (): Deliberation => ({
+		kind: "pause",
+		reason: thoughtLimitReached,
+		cycle: { ...cycle, ...budgetOf(cycle), consumed },
+	});
+	if (cycle.thoughts >= THOUGHT_LIMIT) return exhausted();
 
 	// Think: the next round of this run's session with what the last step returned, or a new run's first round.
 	const state =
@@ -575,7 +565,7 @@ export async function deliberateGoal(input: {
 					options,
 				)
 			: await runPlan(goalThoughtPlan, planInputs(snapshot), options);
-	if (run.errorCode === "rounds_exhausted") return notice();
+	if (run.errorCode === "rounds_exhausted") return exhausted();
 	// A round that could not finish is not a stop: it counts as thought, and the goal waits with the usual
 	// back-off before the next try. A preempted or cancelled call ends like an aborted job.
 	if (run.status !== "completed") {

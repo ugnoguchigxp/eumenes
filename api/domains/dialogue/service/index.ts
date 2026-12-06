@@ -1,4 +1,5 @@
 import { clearOffersFromMessage } from "../repository/search-offers";
+import { forgetWorkIntake, workIntake } from "../repository/work-intake";
 import {
 	registerGeneratedImageObservation,
 	type GeneratedImagePort,
@@ -100,6 +101,7 @@ const log = getLogger("dialogue");
 function registerCorrectionHook(deps: DialogueDeps) {
 	deps.conversation.addCorrectHook?.((db, messageId, at) => {
 		clearOffersFromMessage(db, messageId);
+		forgetWorkIntake(db, [messageId]);
 		const found = deps.conversation.messageInTransaction(db, messageId);
 		if (!found) return;
 		const { message } = found;
@@ -129,6 +131,7 @@ function registerChangeHooks(deps: DialogueDeps) {
 	registerCorrectionHook(deps);
 	deps.conversation.addRetractHook?.((db, messageId) => {
 		clearOffersFromMessage(db, messageId);
+		forgetWorkIntake(db, [messageId]);
 		deps.contextInputs?.invalidate();
 	});
 	registerForgetHook(deps);
@@ -143,6 +146,7 @@ function registerForgetHook(deps: DialogueDeps) {
 	deps.memory?.registerForgetPurge?.((db, purge) => {
 		deps.contextInputs?.invalidate();
 		forgetCollaborationState(db, purge.messageIds);
+		forgetWorkIntake(db, purge.messageIds);
 		forgetObservations(db, purge.messageIds);
 		releaseHiddenMessages(db, purge.messageIds);
 		const changed = retractForgottenInput(deps, db, purge);
@@ -191,6 +195,7 @@ interface DialogueServiceOptions {
 	/** The conversation agent that answers every generation. */
 	conversationAgent: ConversationAgentPort;
 	toolchains?: import("../contracts/toolchains").ToolchainRoutingPort;
+	artifactCatalog?: DialogueDeps["artifactCatalog"];
 	/** The resource registry and the kinds each toolchain makes; without it the conversation has no resources. */
 	resources?: ResourceAccess;
 	specialist?: import("../contracts").SpecialistPort;
@@ -467,6 +472,12 @@ export function createDialogueService({
 				? (conversation.message(run.answerMessageId)?.text ?? null)
 				: null;
 		},
+		answerScreenOnly(runId: string): boolean {
+			return store.read((db) => {
+				const intake = workIntake(db, runId);
+				return intake?.state === "accepted" && intake.screenOnly;
+			});
+		},
 		list(conversationId: string) {
 			return store.read((db) => listRuns(db, conversationId));
 		},
@@ -506,6 +517,9 @@ export function createDialogueService({
 		},
 		/** Stops a run's reply only (a voice turn cut off, muted or given up): the run is cancelled. */
 		async stopReply(runId: string): Promise<Run | null> {
+			const work = store.read((db) => workIntake(db, runId));
+			if (work?.state === "ready" || work?.state === "accepted")
+				return service.get(runId);
 			return service.cancel(runId);
 		},
 		/** Runs are stopped by the queue's own shutdown; nothing is owned here. */

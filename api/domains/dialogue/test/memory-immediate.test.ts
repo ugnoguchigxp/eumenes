@@ -29,14 +29,23 @@ const toolResult = (call: Call) =>
 	[...call.messages].reverse().find((m) => (m.role as string) === "tool")
 		?.content ?? "";
 const memoryCall = (args: Record<string, unknown>) => ({
-	calls: [{ name: "memory", args: { operation: "request", ...args } }],
+	calls: [
+		{
+			name: "memory",
+			args: Object.hasOwn(args, "action")
+				? args
+				: { operation: "request", ...args },
+		},
+	],
 });
 const remember = (text: string, key: string, quote = text) =>
 	memoryCall({
-		kind: "remember",
+		action: "remember",
 		what: text,
 		quote,
-		memory: { kind: "preference", semanticKey: key, text },
+		text,
+		recordKind: "preference",
+		semanticKey: key,
 	});
 
 async function open(window?: number) {
@@ -76,10 +85,9 @@ test("an operation on the registered goals is refused where no agency host takes
 	h!.state.steps.push(
 		choice({ choice: "none" }),
 		memoryCall({
-			kind: "goal",
-			what: "登録目標",
+			action: "goal_register",
 			quote: "目標に登録して",
-			goal: { action: "register", desiredState: "毎朝走る" },
+			desiredState: "毎朝走る",
 		}),
 		{ text: "いまは登録できません。" },
 	);

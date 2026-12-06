@@ -58,7 +58,7 @@ for (const request of [
 			await f.user("user-b");
 			const { seen } = await replyWith(
 				f,
-				[{ name: "read_note", arguments: { id: note.id } }],
+				[{ name: "note", arguments: { id: note.id, action: "read" } }],
 				{ runId: "read", messageIds: ["user-b"] },
 			);
 			// Routine conversation gets the summary; the explicit read gets the original, including its tail.
@@ -73,7 +73,7 @@ for (const request of [
 			f.documents.originals.clear();
 			const missing = await replyWith(
 				f,
-				[{ name: "read_note", arguments: { id: note.id } }],
+				[{ name: "note", arguments: { id: note.id, action: "read" } }],
 				{ runId: "missing", messageIds: ["user-b"] },
 			);
 			expect(

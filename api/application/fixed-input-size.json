@@ -7,12 +7,12 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 2457,
-			"tokens": 2096
+			"chars": 2831,
+			"tokens": 2411
 		},
 		"system.alwaysOn.Role": {
-			"chars": 856,
-			"tokens": 762
+			"chars": 1230,
+			"tokens": 1076
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
@@ -31,8 +31,8 @@
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 3057,
-			"tokens": 2474
+			"chars": 3400,
+			"tokens": 2780
 		},
 		"tools.read": {
 			"chars": 984,
@@ -51,40 +51,36 @@
 			"tokens": 149
 		},
 		"tools.talkWork": {
-			"chars": 1398,
-			"tokens": 695
+			"chars": 1752,
+			"tokens": 943
 		},
 		"tool.find_toolchain": {
-			"chars": 288,
-			"tokens": 154
+			"chars": 378,
+			"tokens": 231
 		},
 		"tool.delegate": {
-			"chars": 1107,
-			"tokens": 540
+			"chars": 1371,
+			"tokens": 710
 		},
 		"tools.agenda": {
-			"chars": 1434,
-			"tokens": 710
+			"chars": 1274,
+			"tokens": 630
 		},
 		"tool.start_preparation": {
 			"chars": 438,
 			"tokens": 239
 		},
-		"tool.read_note": {
-			"chars": 281,
-			"tokens": 143
-		},
-		"tool.show_note": {
-			"chars": 209,
-			"tokens": 93
+		"tool.note": {
+			"chars": 331,
+			"tokens": 156
 		},
 		"tool.set_quiet": {
 			"chars": 501,
 			"tokens": 234
 		},
 		"tool.memory": {
-			"chars": 3517,
-			"tokens": 1296
+			"chars": 2761,
+			"tokens": 1032
 		},
 		"agency.planSystem": {
 			"chars": 5736,

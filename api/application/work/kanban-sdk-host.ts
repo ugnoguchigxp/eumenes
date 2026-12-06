@@ -20,7 +20,7 @@ import {
 	type KanbanExecutor,
 	type KanbanService,
 } from "../../domains/kanban";
-import { createTerminals } from "../../domains/terminals";
+import { createTerminals, terminalHostClient } from "../../domains/terminals";
 import { createKanbanExecutorRegistry } from "./kanban-executors";
 import {
 	createCodexTaskPort,
@@ -40,7 +40,7 @@ export function createKanbanSdkHost(options: {
 	capabilities: () => Capabilities;
 	dbPath: string;
 	cwd?: string;
-	hooks?: { baseUrl: string; publish: () => void };
+	hooks?: { baseUrl: string; publish: () => void; socket?: string };
 	runner?: ReturnType<typeof import("../../domains/coding").sdkRunnerClient>;
 	terminals?: (
 		options: Parameters<typeof createTerminals>[0],
@@ -61,6 +61,9 @@ export function createKanbanSdkHost(options: {
 		store: options.store,
 		cwd,
 		hookBaseUrl: options.hooks?.baseUrl,
+		host: options.hooks?.socket
+			? terminalHostClient(options.hooks.socket)
+			: undefined,
 		onChange: options.hooks?.publish,
 		workspace: createTerminalWorkspacePort({
 			store: options.store,

@@ -98,6 +98,7 @@ export function goalInferenceConfiguration(configured: Settings) {
 	return [
 		route,
 		configured.general.reasoningEffort,
+		configured.agency.goalWorkMode ?? "automatic",
 		resources,
 		configured.connections.filter((connection) =>
 			resources.some((resource) => resource.connectionId === connection.id),

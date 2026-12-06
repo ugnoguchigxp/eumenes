@@ -122,6 +122,8 @@ export async function controlAssignment(input: {
 			item,
 			ticket: c.tickets.find((t) => t.itemId === item.id && t.goal),
 		});
+	if (parsed.action === "approve" || parsed.action === "decline")
+		return { content: "refused: goal_confirmation_required" };
 	const ticket = c.tickets.find((t) => t.itemId === item.id && t.assignment);
 	const state = deps.state;
 	if (!state) return { content: "refused: agency_unavailable" };
@@ -227,7 +229,9 @@ async function controlGoal(input: {
 	if (!view) return { content: "refused: assignment_ended" };
 	// The answer is to the question the user was asked: one the goal no longer asks is not answered by it.
 	if (
-		parsed.action === "answer" &&
+		(parsed.action === "answer" ||
+			parsed.action === "approve" ||
+			parsed.action === "decline") &&
 		(!view.question || view.question.prompt !== item.question)
 	)
 		return { content: "refused: goal_question_not_current" };

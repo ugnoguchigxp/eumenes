@@ -18,6 +18,7 @@ import {
 	type CloudAgentResult,
 } from "./cloud-agent-shared";
 import type { CodexHost } from "./codex-host";
+import type { CodexTurn } from "./codex-app-server";
 
 const log = getLogger("inference");
 /** Codex has no host-defined functions: a strict output schema chooses reply or call. */
@@ -237,10 +238,10 @@ export async function runCodex(
 	host: CodexHost,
 	call: CloudAgentCall,
 ): Promise<CloudAgentResult> {
-	const { system, prompt, images, turn: body } = promptParts(call.messages);
+	const initial = promptParts(call.messages);
 	const tools = call.tools?.length ? call.tools : undefined;
 	const instructions =
-		system +
+		initial.system +
 		(tools
 			? codexFunctions(tools)
 			: call.outputSchema
@@ -250,6 +251,41 @@ export async function runCodex(
 					)
 				: "");
 	const outputSchema = tools ? codexChoiceSchema(tools) : call.outputSchema;
+	const input = (
+		messages: Messages,
+		omittedMessages: number | undefined,
+		parts = promptParts(messages),
+	): Pick<CodexTurn, "messages" | "input" | "onSend"> => {
+		const { system, prompt, images, turn } = parts;
+		if (system !== initial.system) throw fail("codex_instructions_changed");
+		return {
+			messages: turn.map(messageDigest),
+			input: (from) =>
+				from === 0 ? { prompt, images } : appendParts(turn.slice(from)),
+			...(call.observeInput || call.onInput
+				? {
+						onSend: (mode, carried, sent) => {
+							call.onInput?.(messages);
+							observeModelInput(call.observeInput, () => ({
+								boundary: "codex-sdk",
+								messages: inputMessages(messages),
+								tools,
+								format: outputSchema,
+								omittedMessages,
+								sdk: {
+									mode,
+									carried,
+									instructions,
+									prompt: sent.prompt,
+									images: inputImages(sent.images),
+								},
+							}));
+						},
+					}
+				: {}),
+		};
+	};
+	const prepareInput = call.prepareInput;
 	let streamed = "";
 	let written = "";
 	let completed: CloudAgentResult | undefined;
@@ -268,26 +304,15 @@ export async function runCodex(
 			requestId: call.requestId,
 			model: call.model,
 			instructions,
-			messages: body.map(messageDigest),
-			input: (from) =>
-				from === 0 ? { prompt, images } : appendParts(body.slice(from)),
-			...(call.observeInput
+			...input(call.messages, call.omittedMessages, initial),
+			...(prepareInput
 				? {
-						onSend: (mode, carried, sent) =>
-							observeModelInput(call.observeInput, () => ({
-								boundary: "codex-sdk",
-								messages: inputMessages(call.messages),
-								tools,
-								format: outputSchema,
-								omittedMessages: call.omittedMessages,
-								sdk: {
-									mode,
-									carried,
-									instructions,
-									prompt: sent.prompt,
-									images: inputImages(sent.images),
-								},
-							})),
+						prepareInput: async (threadId: string) => {
+							const prepared = await prepareInput(threadId);
+							return (
+								prepared && input(prepared.messages, prepared.omittedMessages)
+							);
+						},
 					}
 				: {}),
 			nativeWebSearch: call.nativeWebSearch,

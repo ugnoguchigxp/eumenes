@@ -231,6 +231,12 @@ export interface InstantAdapter {
 	): Promise<InstantResult>;
 }
 
+/** The public observation of a screen the Web sent with an input: what it drew, never its source data. */
+export type ScreenReport = {
+	phase: "loading" | "ready" | "blocked" | "error";
+	contentRevision?: number;
+};
+
 export interface DomainAdapter {
 	/** Work to do outside the writer before a selected command's snapshot and inference claim. */
 	commandPreparationInTransaction?(
@@ -344,6 +350,13 @@ export interface DomainAdapter {
 		targetRef: string | undefined,
 		params?: unknown,
 	): { revision: number; data: unknown } | null;
+	/**
+	 * What the conversation may know of this adapter's screen when the user sent, drawn by fixed rules from the
+	 * domain's own saved state and the public observation the Web reported (its phase and the content revision it
+	 * drew). The lines must say plainly when the screen's content could not be confirmed, never guess it.
+	 * Absent: the screen adds nothing beyond its registered title and phase.
+	 */
+	screenFactsInTransaction?(tx: Database, screen: ScreenReport): string[];
 	/** Convert a source and its current revision to the operation input fields it implies. */
 	targetInput(
 		query: string,

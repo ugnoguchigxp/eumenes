@@ -240,6 +240,83 @@ test("the logs script shows UTC and JST records in JST and filters --since by in
 	expect(run("--json")[0]).toContain('"time":"2026-10-17T13:00:00.000Z"');
 });
 
+test("the logs script keeps records up to and including --until, alone or with --since", () => {
+	const file = join(temp(), "api.jsonl");
+	const row = (time: string, n: number) =>
+		JSON.stringify({ time, level: "info", component: "t", event: "t.e", n });
+	writeFileSync(
+		`${file}.1`,
+		`${row("2026-10-17T13:00:00.000Z", 1)}\n${row("2026-10-17T20:00:00Z", 2)}\n`,
+	);
+	writeFileSync(file, `${row("2026-10-18T06:00:00.250+09:00", 3)}\n`);
+	const spawn = (...extra: string[]) =>
+		Bun.spawnSync(
+			[process.execPath, "scripts/logs.ts", "--file", file, "--json", ...extra],
+			{ cwd: resolve(import.meta.dir, "../..") },
+		);
+	const run = (...extra: string[]) => {
+		const result = spawn(...extra);
+		expect(result.exitCode).toBe(0);
+		const text = result.stdout.toString().trim();
+		return text ? text.split("\n").map((line) => JSON.parse(line).n) : [];
+	};
+	// The end is inclusive: 05:00 JST is exactly the second record's instant (20:00Z).
+	expect(run("--until", "2026-10-18T05:00")).toEqual([1, 2]);
+	expect(run("--until", "2026-10-18T04:59:59.999")).toEqual([1]);
+	expect(run("--until", "2026-10-17T20:00:00Z")).toEqual([1, 2]);
+	expect(run("--until", "2026-10-18T06:00:00.250+09:00")).toEqual([1, 2, 3]);
+	// A date without a time is 00:00 JST (= 2026-10-17T15:00Z).
+	expect(run("--until", "2026-10-18")).toEqual([1]);
+	expect(run("--until", "2026-10-17T21:59:59.999")).toEqual([]);
+	// Combined with --since, both ends are inclusive, and an equal start and end is one instant.
+	expect(
+		run("--since", "2026-10-17T22:00", "--until", "2026-10-18T05:00"),
+	).toEqual([1, 2]);
+	expect(
+		run("--since", "2026-10-17T22:00:00.001", "--until", "2026-10-18T06:00"),
+	).toEqual([2]);
+	expect(
+		run("--since", "2026-10-17T20:00:00Z", "--until", "2026-10-18T05:00"),
+	).toEqual([2]);
+	for (const extra of [
+		["--until", "yesterday"],
+		["--until", "2026-13-40"],
+		["--until"],
+		["--since", "2026-10-18T06:00", "--until", "2026-10-18T05:59:59.999"],
+		["--since", "2026-10-18T05:00:00Z", "--until", "2026-10-18T05:00"],
+	]) {
+		const result = spawn(...extra);
+		expect(result.exitCode).toBe(2);
+		expect(result.stdout.toString()).toBe("");
+	}
+});
+
+test("the logs script treats the epoch and earlier as real --since and --until bounds", () => {
+	const file = join(temp(), "api.jsonl");
+	const row = (time: string, n: number) =>
+		JSON.stringify({ time, level: "info", component: "t", event: "t.e", n });
+	writeFileSync(
+		file,
+		`${row("1969-12-31T23:59:59Z", 1)}\n${row("1970-01-01T00:00:00Z", 2)}\n${row("1970-01-01T00:00:01Z", 3)}\n`,
+	);
+	const run = (...extra: string[]) => {
+		const result = Bun.spawnSync(
+			[process.execPath, "scripts/logs.ts", "--file", file, "--json", ...extra],
+			{ cwd: resolve(import.meta.dir, "../..") },
+		);
+		expect(result.exitCode).toBe(0);
+		const text = result.stdout.toString().trim();
+		return text ? text.split("\n").map((line) => JSON.parse(line).n) : [];
+	};
+	// A pre-epoch --until alone has no start to conflict with.
+	expect(run("--until", "1969-12-31T23:59:59Z")).toEqual([1]);
+	// An epoch --since is a start bound, so the earlier record is left out.
+	expect(
+		run("--since", "1970-01-01T00:00:00Z", "--until", "1970-01-01T00:00:00Z"),
+	).toEqual([2]);
+	expect(run("--since", "1970-01-01T00:00:00Z")).toEqual([2, 3]);
+});
+
 test("following logs survives rotation without duplicates and retries an incomplete final line", async () => {
 	const file = join(temp(), "api.jsonl");
 	const sink = rotatingLogFile(file, 200, 4);
@@ -292,6 +369,64 @@ test("following logs survives rotation without duplicates and retries an incompl
 				.split("\n")
 				.map((line) => JSON.parse(line).count),
 		).toEqual([1, 2, 3, 4]);
+		expect(await errors).toBe("");
+	} finally {
+		if (child.exitCode === null) child.kill("SIGKILL");
+		await child.exited;
+		await read;
+	}
+}, 15000);
+
+test("following logs with --until shows records at the end instant and skips newer appended ones", async () => {
+	const file = join(temp(), "api.jsonl");
+	const row = (time: string, n: number) =>
+		JSON.stringify({ time, level: "info", component: "t", event: "t.e", n });
+	// --until 2026-10-18T05:00 (JST) is exactly 2026-10-17T20:00:00Z.
+	writeFileSync(file, `${row("2026-10-17T20:00:00Z", 1)}\n`);
+	const child = Bun.spawn(
+		[
+			process.execPath,
+			"scripts/logs.ts",
+			"--file",
+			file,
+			"--follow",
+			"--json",
+			"--until",
+			"2026-10-18T05:00",
+		],
+		{ cwd: resolve(import.meta.dir, "../.."), stdout: "pipe", stderr: "pipe" },
+	);
+	let output = "";
+	const read = (async () => {
+		const reader = child.stdout.getReader();
+		const decoder = new TextDecoder();
+		for (;;) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			output += decoder.decode(chunk.value, { stream: true });
+		}
+	})();
+	const errors = new Response(child.stderr).text();
+	const numbers = () =>
+		output
+			.trim()
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => JSON.parse(line).n);
+	try {
+		await waitFor(() => output.includes('"n":1'));
+		// One append: a record 1 ms past the end, then one exactly at the end.
+		// Waiting for the later record proves the newer one was read and dropped.
+		appendFileSync(
+			file,
+			`${row("2026-10-17T20:00:00.001Z", 2)}\n${row("2026-10-18T05:00:00+09:00", 3)}\n`,
+		);
+		await waitFor(() => output.includes('"n":3'));
+		expect(numbers()).toEqual([1, 3]);
+		child.kill("SIGTERM");
+		expect(await child.exited).toBe(0);
+		await read;
+		expect(numbers()).toEqual([1, 3]);
 		expect(await errors).toBe("");
 	} finally {
 		if (child.exitCode === null) child.kill("SIGKILL");

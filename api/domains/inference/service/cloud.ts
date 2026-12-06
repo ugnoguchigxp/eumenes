@@ -1,6 +1,7 @@
 import { imageMessageParts } from "../../../infrastructure/chat-image-parts";
 import {
 	inputMessages,
+	modelMessages,
 	observeModelInput,
 } from "../../../infrastructure/model-input";
 import { cloudImages, checkImageRequest } from "./cloud-images";
@@ -40,6 +41,7 @@ import {
 import type { CallSessionRole } from "./attempt-record";
 import type { InferenceMemoryLedger } from "./memory-ledger";
 import type { ContextWindows } from "./snapshot-port";
+import { recordInputSections } from "./input-sections";
 
 const log = getLogger("inference");
 /** Tokens kept free below the window for the estimate's error. */
@@ -256,9 +258,12 @@ async function agentRequest(
 	// Fit first: dropping history turns changes the split the session resumes from.
 	const contextWindow =
 		env.contextWindows?.window(connection, resource) ?? resource.contextWindow;
-	const fitted = measureSyncStage("inference", "context_fit", () =>
-		fitMessages(row, { ...resource, contextWindow }, input, role?.context),
-	);
+	const fit = (messages: Messages, context?: CallSession["context"]) =>
+		measureSyncStage("inference", "context_fit", () =>
+			fitMessages(row, { ...resource, contextWindow }, messages, context),
+		);
+	const fitted = fit(input, role?.context);
+	const prepare = connection.kind === "codex-sdk" && role?.prepareCodexInput;
 	const session = await agentSession(
 		env,
 		connection,
@@ -283,6 +288,42 @@ async function agentRequest(
 		auth: connection.auth,
 		nativeWebSearch,
 		messages: fitted.messages,
+		...(prepare
+			? {
+					onInput: (messages: Messages) =>
+						recordInputSections(
+							{
+								inferenceId: row.id,
+								subjectId: row.subject,
+								attemptId,
+								purpose: row.purpose,
+								source: "cloud",
+								conversationId: role?.agentSession?.conversationId ?? undefined,
+							},
+							{
+								messages,
+								tools: options?.tools,
+								outputSchema: role?.outputSchema,
+							},
+						),
+					prepareInput: async (threadId: string) => {
+						const next = await prepare(threadId, signal);
+						if (!next) return;
+						const messages = await cloudImages(
+							modelMessages(next.messages),
+							connection,
+							resource,
+							env.models,
+							signal,
+						);
+						const outgoing = fit(messages, next.context).messages;
+						return {
+							messages: outgoing,
+							omittedMessages: messages.length - outgoing.length,
+						};
+					},
+				}
+			: {}),
 		...(options?.observeInput
 			? {
 					observeInput: options.observeInput,

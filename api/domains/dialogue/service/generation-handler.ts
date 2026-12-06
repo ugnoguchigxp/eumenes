@@ -6,6 +6,7 @@ import {
 } from "../../../infrastructure/performance";
 import type { Run } from "../contracts";
 import { byId } from "../repository";
+import { cancelWorkIntake, workIntake } from "../repository/work-intake";
 import { resolveAttachmentContext } from "./attachment-context";
 import { GENERATE_KIND, type DialogueDeps } from "./context";
 import { createGenerationExecutor } from "./generation-executor";
@@ -148,9 +149,15 @@ export function createGenerationHandler(
 						}
 						if (generated.text.length > 65536)
 							throw new Error("chat_output_too_large");
+						const reusedReceipt =
+							!generated.executed.length &&
+							store.read(
+								(db) => workIntake(db, input.runId)?.state === "accepted",
+							);
 						// Saying nothing completes the run (the system allows it); it is kept countable.
 						if (
 							!generated.text.trim() &&
+							!generated.artifactOpen &&
 							!generated.finishSilentReplyInTransaction
 						)
 							log.info("dialogue.no_answer", {
@@ -167,6 +174,10 @@ export function createGenerationHandler(
 									}
 								: {}),
 							text: generated.text,
+							...(generated.screenOnly ? { screenOnly: true } : {}),
+							...(generated.artifactOpen
+								? { artifactOpen: generated.artifactOpen }
+								: {}),
 							...(generated.replyError
 								? { replyError: generated.replyError }
 								: {}),
@@ -182,7 +193,7 @@ export function createGenerationHandler(
 								: {}),
 							...(generated.receipt ? { receipt: generated.receipt } : {}),
 							...(generated.emotion ? { emotion: generated.emotion } : {}),
-							...(input.final.kind === "utterances"
+							...(input.final.kind === "utterances" && !reusedReceipt
 								? {
 										selection: executor.answered(delegationRefused(generated)),
 									}
@@ -206,6 +217,7 @@ export function createGenerationHandler(
 		// A session switched or ended while this settled: abort what that withdrew.
 		afterCommit: () => flushDeferred(deps),
 		cancelInTransaction(tx, job) {
+			cancelWorkIntake(tx, job.payload.runId);
 			const run = byId(tx, job.payload.runId);
 			if (
 				run?.jobId === job.jobId &&

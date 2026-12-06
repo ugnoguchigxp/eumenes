@@ -252,7 +252,7 @@ export function createVoiceDialogue(
 			// a restarted backend never answers a voice turn nobody is listening to.
 			const runIds = store.read((db) => activeRunIds(db));
 			await store.write((db) => interrupt(db, clock()));
-			for (const runId of runIds) await dialogue.cancel(runId);
+			for (const runId of runIds) await dialogue.stopReply(runId);
 		},
 		start(sessionId: string, generation: number, screenId?: string) {
 			if (externalActive()) throw new Error("live_legacy_voice_disabled");

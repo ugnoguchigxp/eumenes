@@ -379,6 +379,10 @@ export const settingsSchema = z
 			.object({
 				debugMode: z.boolean().optional(),
 				thinkResourceId: z.string().min(1).nullable().optional(),
+				goalWorkMode: z
+					.enum(["automatic", "confirm"])
+					.default("automatic")
+					.optional(),
 				speechIntervalSec: z
 					.number()
 					.int()
@@ -404,6 +408,7 @@ export const settingsSchema = z
 			.strict()
 			.default({
 				actions: { enabled: true, maxConcurrent: 1, dailyLimit: 3 },
+				goalWorkMode: "automatic",
 				interests: [],
 				emotion: true,
 			}),

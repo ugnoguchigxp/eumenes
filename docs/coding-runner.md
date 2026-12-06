@@ -27,6 +27,7 @@ Claude Code の常駐プロセス（`src/claude-cli.ts serve`、データは `da
 | Claude CLI の実行ファイル | 実行ごとに `claude` の実体を解決し直す（CLI の自動更新で古い版は消えるため）。見つからなければ `claude_cli_missing` |
 | CLI を一度も起動できずに終わった実行 | 停止確認済みの失敗（`failed`・`managedExecutionStopped: true`）。runner を隔離しない |
 | 停止を確認できない実行（`unknown`） | runner は新しい依頼を受けない（`ready: false`）。起動時に、ホストの再起動・記録した CLI の pid とプロセスグループの消滅・旧形式で結果があり出来事が0件（CLI が起動しなかった）のいずれかを確かめた receipt は解決し（`recovery`）、隔離しない |
+| backend 側で停止未確認のまま終わった会話の仕事（`stop: unconfirmed`） | 作業フォルダーの保持（`kanban_workspace_guards` の `unknown`）を残したまま見直しを続ける（`pending=1`）。5秒ごとに runner の記録を読み、停止済み（`stopped`・`failed`・`finished` かつ `managedExecutionStopped`）なら保持を外して `stop: confirmed` にする（`recoverStopped`、2026-12-05）。それまでは開発監督・Works の仕事だけが見直されていて、会話の仕事の保持は残り続け、「Claude Code」画面が「作業フォルダーが使用中」で開けなかった |
 
 11/25 の runner は `retire_stale` を知らないため、自動では入れ替わりません。手で止める必要があります（2026-12-05）。
 

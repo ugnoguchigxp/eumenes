@@ -229,10 +229,13 @@ export function createLedger(rt: Runtime) {
 		},
 
 		/** Startup: nothing sent before the restart is known to have arrived or finished. */
-		async recover() {
+		async recover(
+			continues?: (row: ReturnType<typeof repository.open>[number]) => boolean,
+		) {
 			if (!rt.options.store) return;
 			await rt.options.store.write((tx) => {
 				for (const row of repository.open(tx)) {
+					if (continues?.(row)) continue;
 					finalizeIn(
 						tx,
 						row.id,

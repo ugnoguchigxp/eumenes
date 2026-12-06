@@ -159,6 +159,9 @@ export type SetupOptions = {
 		"captureInTransaction" | "executeRequest"
 	>;
 	screenInTransaction?: ToolchainRoutingPort["screenInTransaction"];
+	artifactCatalog?: Parameters<
+		typeof createDialogueService
+	>[0]["artifactCatalog"];
 	externalOutput?: Parameters<
 		typeof createDialogueService
 	>[0]["externalOutput"];
@@ -187,6 +190,7 @@ export type SetupOptions = {
 	unbuildable?: string[];
 	/** The model window the run's LARM lease reports (tokens); absent: the reference window. */
 	window?: number;
+	codexThread?: () => string;
 	/** Agent runtime for task executions (notice runs); absent: no agents. */
 	agents?: unknown;
 	/** The resource registry and the kinds each toolchain makes; absent: the conversation has no resources. */
@@ -318,6 +322,7 @@ export async function setup(options: SetupOptions = {}) {
 					}),
 				}),
 		llmContextWindowInTransaction: () => options.window,
+		llmUsesCodexInTransaction: () => !!options.codexThread,
 		setContextPolicyInTransaction: (
 			_db: unknown,
 			requestId: string,
@@ -350,6 +355,12 @@ export async function setup(options: SetupOptions = {}) {
 			tools: Array<{ function: { name: string } }> | undefined,
 			session?: CallSession,
 		) => {
+			const prepare = session?.prepareCodexInput;
+			const threadId = prepare && options.codexThread?.();
+			if (threadId) {
+				const prepared = await prepare(threadId, signal);
+				if (prepared) messages = prepared.messages as ChatMessage[];
+			}
 			state.calls.push({
 				messages: messages.map((m) => ({ ...m })),
 				tools: (tools ?? []).map((t) => t.function.name),
@@ -363,7 +374,11 @@ export async function setup(options: SetupOptions = {}) {
 			session?.observeInput?.({
 				inferenceId: requestId,
 				attemptId: result.attemptId,
-				input: { boundary: "larm", messages: inputMessages(messages), tools },
+				input: {
+					boundary: threadId ? "codex-sdk" : "larm",
+					messages: inputMessages(messages),
+					tools,
+				},
 			});
 			if (state.gate) await state.gate;
 			signal.throwIfAborted();
@@ -409,9 +424,10 @@ export async function setup(options: SetupOptions = {}) {
 				? undefined
 				: cardOf(revisionId),
 		resolveInTransaction: (_db: unknown, revisionId: string) => {
-			if (!cardOf(revisionId)) throw new Error("toolchain_unavailable");
+			const card = cardOf(revisionId);
+			if (!card) throw new Error("toolchain_unavailable");
 			return {
-				toolchain: {},
+				toolchain: { title: card.title, aliases: [] },
 				packageRevisionId: "package:fake@1",
 				runtime: runtimeOf(revisionId),
 			};
@@ -505,6 +521,7 @@ export async function setup(options: SetupOptions = {}) {
 		continuity,
 		conversationAgent: options.conversationAgent ?? testConversationAgent,
 		toolchains,
+		artifactCatalog: options.artifactCatalog,
 		image,
 		...(music ? { music } : {}),
 		...(steward ? { steward } : {}),

@@ -28,7 +28,7 @@ import {
 	memoryLines,
 } from "./memory-lines";
 import {
-	compactOnOverLimitInTransaction,
+	compactHistoryInTransaction,
 	overHardLimit,
 	summaryRefsValid,
 	type WorkingLimits,
@@ -95,7 +95,7 @@ export function recentMessages(
 	/** Draw the saved calls and results. */
 	withCalls = false,
 	originOf?: (utterance: Utterance) => InputOrigin,
-	/** Include agency-owned tools (`start_preparation`, `read_note`, goal tools) when the agency serves replies. */
+	/** Include tools such as `start_preparation` and `note` when the agency serves replies. */
 	includeAgency = withCalls,
 	layout?: { separate?: boolean; utteranceLimit?: number },
 ): ChatMessage[] {
@@ -227,14 +227,14 @@ export function placeCutInTransaction(
 		return { cut: existing, reason: prior ? null : "started", window };
 	const targetSeq =
 		overLimit && shown
-			? compactOnOverLimitInTransaction(
+			? compactHistoryInTransaction(
 					deps,
 					tx,
 					conversationId,
 					existing,
 					shown,
 					at,
-					input.limits,
+					{ limits: input.limits },
 				)
 			: existing.seq;
 	if (targetSeq === existing.seq && reason === "over_limit" && !existing.due)

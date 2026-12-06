@@ -7,7 +7,7 @@ import {
 	isStandardExecutionSource,
 	type ChildExecution,
 } from "../../tool-runtime";
-import type { BoundCommandSet } from "../contracts/toolchains";
+import type { BoundCommandSet, BoundInvocation } from "../contracts/toolchains";
 import { byId } from "../repository";
 import type { DialogueDeps } from "./context";
 import { commandSource } from "./command-source";
@@ -19,16 +19,6 @@ import {
 } from "./toolchain-command";
 import { executionSourceInTransaction } from "./execution-source";
 import { specialistExecutionSource } from "./specialist-source";
-
-/** The typed operation of a bound chain, as the agent runtime executes it (route "action"). */
-type BoundInvocation = {
-	bindingRevisionId: string;
-	adapterRef: string;
-	packageRevisionId: string;
-	toolRevisionId: string;
-	operationName: string;
-	input: Record<string, unknown>;
-};
 
 /** The existing command translator, with a real source turn and a separate child-call identity. */
 export function executionCommands(deps: DialogueDeps) {

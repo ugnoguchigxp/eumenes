@@ -27,10 +27,25 @@ const edit = "claude-code:edit";
 const operations = { [read]: "analysis", [edit]: "work" } as const;
 type Binding = { toolchainRevisionId: string; bindingRevisionId: string };
 
+/**
+ * The background Claude Code a goal runs: the unselectable `claude-code.supervised` first, as development supervision
+ * does, since the conversation's `claude-code.request` hands work to the screen's terminal (2026-12-05).
+ */
 function bindingFor(db: Database, capabilities: Capabilities): Binding | null {
+	return (
+		boundTo(db, capabilities, "claude-code.supervised") ??
+		boundTo(db, capabilities, "claude-code.request")
+	);
+}
+
+function boundTo(
+	db: Database,
+	capabilities: Capabilities,
+	id: string,
+): Binding | null {
 	const active = capabilities
 		.toolchainsInTransaction(db)
-		.find(({ id }) => id === "claude-code.request");
+		.find((entry) => entry.id === id);
 	if (!active) return null;
 	const binding = capabilities.toolchainBindingInTransaction(
 		db,

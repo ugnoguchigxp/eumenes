@@ -510,6 +510,8 @@ export function createActionRequests(deps: {
 		epoch: deps.authorityEpoch ?? (() => 0),
 		secretKey: deps.secretKey ?? (() => undefined),
 	};
+	const artifactsInTransaction = (db: Database): ArtifactListEntry[] =>
+		usableArtifacts(ctx, db);
 	return {
 		scopeRef: ctx.scopeRef,
 		/** Accept one UI action; throws ActionRequestError for every refusal that settles nothing. */
@@ -560,8 +562,9 @@ export function createActionRequests(deps: {
 		},
 		/** Launcher entries: one per active artifact whose adapter is usable now. */
 		artifacts(): ArtifactListEntry[] {
-			return store.readSnapshot((db) => usableArtifacts(ctx, db));
+			return store.readSnapshot(artifactsInTransaction);
 		},
+		artifactsInTransaction,
 		artifact(artifactRevisionId: string): ArtifactView {
 			return store.readSnapshot((db) =>
 				artifactView(ctx, db, artifactRevisionId),

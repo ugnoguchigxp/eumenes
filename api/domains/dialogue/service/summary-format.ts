@@ -287,17 +287,17 @@ export function summaryRefsValid(
 }
 
 /**
- * Resolves the cut seq on an `over_limit` compaction: promotes a valid pre-computed `staged` LLM summary in 0ms
- * when its cut leaves the working area within Hard limits, else installs an instant mechanical fallback summary.
+ * Moves the history boundary with a valid staged summary, filling an uncovered range with the mechanical summary.
+ * A session boundary has an exact target. Budget compaction can use an earlier complete exchange boundary.
  */
-export function compactOnOverLimitInTransaction(
+export function compactHistoryInTransaction(
 	deps: DialogueDeps,
 	tx: Database,
 	conversationId: string,
 	existing: ConversationCut,
 	shown: readonly Utterance[],
 	at: string,
-	limits?: WorkingLimits,
+	{ limits, through }: { limits?: WorkingLimits; through?: number },
 ): number {
 	const store = deps.conversation.input;
 	const staged = store.stagedSummaryInTransaction?.(
@@ -305,7 +305,7 @@ export function compactOnOverLimitInTransaction(
 		conversationId,
 		existing.revision,
 	);
-	const targetSeq = keepNewestCut(shown, existing.seq, limits);
+	const targetSeq = through ?? keepNewestCut(shown, existing.seq, limits);
 	const validStaged =
 		staged &&
 		staged.coveredThroughSeq > existing.seq &&
@@ -318,8 +318,10 @@ export function compactOnOverLimitInTransaction(
 			(u) => u.seq > validStaged.coveredThroughSeq,
 		);
 		if (
-			exchangeStarts(shown).includes(boundary) &&
-			!overHardLimit(shown.slice(boundary), limits)
+			(through !== undefined && validStaged.coveredThroughSeq === through) ||
+			(through === undefined &&
+				exchangeStarts(shown).includes(boundary) &&
+				!overHardLimit(shown.slice(boundary), limits))
 		) {
 			store.activateStagedSummaryInTransaction?.(
 				tx,

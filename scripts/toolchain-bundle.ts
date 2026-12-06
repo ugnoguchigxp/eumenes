@@ -18,6 +18,7 @@ import { openStore } from "../api/infrastructure/sqlite";
 const BACKENDS = [
 	"canvas",
 	"docling",
+	"othello",
 	"markdown",
 	"task-execution",
 	"pursuit",

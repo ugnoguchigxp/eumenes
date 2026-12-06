@@ -4,6 +4,11 @@ export {
 	migrations,
 } from "./repository";
 export { createTerminals, type TerminalsService } from "./service";
+export { createTerminalHost } from "./service/host";
+export {
+	terminalHostClient,
+	TERMINAL_HOST_SOCKET,
+} from "./service/host-protocol";
 export type {
 	/** @public */ SpawnPty,
 	/** @public */ TerminalsOptions,

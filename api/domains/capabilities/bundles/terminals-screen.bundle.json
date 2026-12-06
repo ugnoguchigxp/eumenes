@@ -65,6 +65,67 @@
 			"toolRevisionIds": ["tool:claude-code.request@2"]
 		},
 		{
+			"kind": "profile",
+			"id": "claude-code.request",
+			"revision": 2,
+			"title": "Claude Code 端末への引き継ぎ",
+			"summary": "会話から受け取った開発依頼を Claude Code 端末に登録する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "会話が確定した依頼文を Claude Code の端末依頼表に登録する。"
+		},
+		{
+			"kind": "skill",
+			"id": "claude-code.request",
+			"revision": 2,
+			"title": "Claude Code 端末への依頼",
+			"summary": "依頼文とセッションの引き継ぎ",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "依頼文を保持して端末のキューに載せる。セッション指定が無ければ接続中の Claude Code を使う。着手と完了は端末のフックで確認する。"
+		},
+		{
+			"kind": "tool",
+			"id": "claude-code.request",
+			"revision": 3,
+			"title": "Claude Code に依頼する",
+			"summary": "会話の依頼文を Claude Code 端末のキューに載せる",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "claude-code",
+			"schemaKey": "claudeCodeHandoff"
+		},
+		{
+			"kind": "package",
+			"id": "claude-code.request",
+			"revision": 3,
+			"title": "Claude Code",
+			"summary": "会話から Claude Code 端末にコーディング作業を依頼する",
+			"aliases": ["クロードコード"],
+			"tags": [],
+			"useWhen": ["コードの実装・修正・調査を Claude Code に頼みたい"],
+			"avoidWhen": ["プログラミングの一般的な質問に答えるだけ"],
+			"dependencies": [
+				"profile:claude-code.request@2",
+				"skill:claude-code.request@2",
+				"tool:claude-code.request@3"
+			],
+			"backend": "claude-code",
+			"schemaKey": "claudeCodeHandoff",
+			"profileRevisionId": "profile:claude-code.request@2",
+			"requiredSkillRevisionIds": ["skill:claude-code.request@2"],
+			"toolRevisionIds": ["tool:claude-code.request@3"]
+		},
+		{
 			"kind": "toolchain",
 			"id": "claude-code.request",
 			"revision": 2,
@@ -264,6 +325,68 @@
 			"minImpact": "modify_existing"
 		},
 		{
+			"kind": "toolchain",
+			"id": "claude-code.request",
+			"revision": 8,
+			"publishFromRevision": 7,
+			"title": "Claude Code",
+			"summary": "Claude Code が開発作業を引き受ける。実行中の端末を使い、なければホストが登録済みの作業場所で起動して依頼文を渡す。",
+			"aliases": ["Claude Code", "クロードコード"],
+			"tags": [],
+			"useWhen": [
+				"コードの実装・修正・調査・テストを Claude Code に頼みたい",
+				"登録済みの作業場所で Claude Code に開発作業を任せ、端末で進捗を見たい"
+			],
+			"avoidWhen": [
+				"プログラミングの一般的な質問に答えるだけ",
+				"Claude Code の使い方や料金を聞いているだけ"
+			],
+			"dependencies": ["package:claude-code.request@2"],
+			"examples": [
+				"Claude Code でログイン画面のバグを直して",
+				"README のセットアップ手順を最新にするよう Claude Code に頼んで",
+				"Claude Code で設定画面に項目を足して",
+				"別のセッションの Claude Code で依存パッケージを更新して"
+			],
+			"packageRevisionId": "package:claude-code.request@2",
+			"functionName": "claude_code",
+			"redirects": [],
+			"bindingRevisionId": "binding:claude-code.request@3",
+			"artifactRevisionId": "artifact:terminals.workspace@2",
+			"minImpact": "modify_existing"
+		},
+		{
+			"kind": "toolchain",
+			"id": "claude-code.request",
+			"revision": 9,
+			"publishFromRevision": [6, 7, 8],
+			"title": "Claude Code",
+			"summary": "Claude Code が開発作業を引き受ける。実行中の端末を使い、なければホストが登録済みの作業場所で起動して依頼文を渡す。",
+			"aliases": ["Claude Code", "クロードコード"],
+			"tags": [],
+			"useWhen": [
+				"コードの実装・修正・調査・テストを Claude Code に頼みたい",
+				"登録済みの作業場所で Claude Code に開発作業を任せ、端末で進捗を見たい"
+			],
+			"avoidWhen": [
+				"プログラミングの一般的な質問に答えるだけ",
+				"Claude Code の使い方や料金を聞いているだけ"
+			],
+			"dependencies": ["package:claude-code.request@3"],
+			"examples": [
+				"Claude Code でログイン画面のバグを直して",
+				"README のセットアップ手順を最新にするよう Claude Code に頼んで",
+				"Claude Code で設定画面に項目を足して",
+				"別のセッションの Claude Code で依存パッケージを更新して"
+			],
+			"packageRevisionId": "package:claude-code.request@3",
+			"functionName": "claude_code",
+			"redirects": [],
+			"bindingRevisionId": "binding:claude-code.request@4",
+			"artifactRevisionId": "artifact:terminals.workspace@2",
+			"minImpact": "modify_existing"
+		},
+		{
 			"kind": "skill",
 			"id": "claude-code.repair",
 			"revision": 4,
@@ -396,6 +519,26 @@
 					"toolRevisionId": "tool:claude-code.request@2",
 					"operationId": "claude-code.request",
 					"inputSchemaRef": "builtin:claudeCodeRequest",
+					"conversationRequestField": "prompt"
+				}
+			],
+			"outputSchemaRef": "domain:claude-code.receipt@1",
+			"resultProjectionRef": "projection:claude-code.result@1",
+			"artifactRevisionId": "artifact:terminals.workspace@2"
+		},
+		{
+			"kind": "binding",
+			"id": "claude-code.request",
+			"revision": 4,
+			"execution": "command",
+			"adapterRef": "adapter:terminals@1",
+			"availabilityRef": "availability:terminals@1",
+			"directRequest": true,
+			"tools": [
+				{
+					"toolRevisionId": "tool:claude-code.request@3",
+					"operationId": "claude-code.handoff",
+					"inputSchemaRef": "builtin:claudeCodeHandoff",
 					"conversationRequestField": "prompt"
 				}
 			],

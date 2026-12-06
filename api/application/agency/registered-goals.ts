@@ -300,6 +300,8 @@ export function createRegisteredGoals(ports: {
 		goals,
 		queue,
 		enabled,
+		workMode: (db) =>
+			settings.inTransaction(db).agency.goalWorkMode ?? "automatic",
 		sourcesCurrent,
 		llm,
 		thoughtLedger: createLedger(store),
@@ -384,6 +386,7 @@ export function createRegisteredGoals(ports: {
 		...ports,
 		enabled,
 		reply: (conversationId) => reply(conversationId),
+		confirm: reply.confirm,
 	});
 	function forgetInTransaction(db: Database, purge: ForgetPurge) {
 		const messages = new Set(purge.messageIds);

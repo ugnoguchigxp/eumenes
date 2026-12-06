@@ -65,7 +65,12 @@ export function screenLinesInTransaction(
 		?.screen;
 	const registered =
 		screen &&
-		deps.toolchains?.screenInTransaction?.(db, screen.artifactRevisionId);
+		deps.toolchains?.screenInTransaction?.(db, screen.artifactRevisionId, {
+			phase: screen.phase,
+			...(screen.contentRevision !== undefined
+				? { contentRevision: screen.contentRevision }
+				: {}),
+		});
 	const lines: ResourceContextLine[] = [];
 	const variant =
 		registered && (screen?.variantId ?? registered.defaultVariant);
@@ -87,6 +92,14 @@ export function screenLinesInTransaction(
 		lines.push({
 			text: `- 送信時の画面「${lineText(registered.title)}」（表示モード「${lineText(variant)}」、${details}、観測 ${screen.observedAt}）`,
 		});
+		// What the screen's own domain tells of it from its saved state: one item, its further lines indented.
+		for (const block of registered.facts ?? []) {
+			const [head, ...rest] = block.map(lineText);
+			if (head)
+				lines.push({
+					text: [`- ${head}`, ...rest.map((line) => `  ${line}`)].join("\n"),
+				});
+		}
 	}
 	const viewing = screen
 		? adapterRefs

@@ -1,12 +1,17 @@
 import { z } from "zod";
-import { claudeCodeRequest } from "../../domains/capabilities/contracts";
+import {
+	claudeCodeHandoff,
+	claudeCodeRequest,
+} from "../../domains/capabilities/contracts";
 import type { TerminalsService } from "../../domains/terminals";
+import type { RequestState } from "../../domains/terminals/contracts";
 import type { AdapterResult, DomainAdapter } from "../../domains/tool-runtime";
 import { sha256Hex } from "../../infrastructure/digest";
 
 export const TERMINALS_ADAPTER_REF = "adapter:terminals@1";
 const SESSIONS = "query:terminals.sessions@1";
 const REQUEST = "claude-code.request";
+const HANDOFF = "claude-code.handoff";
 const RECEIPT = "domain:claude-code.receipt@1";
 /** The project a conversation's direct request works in (the registry holds one for now). */
 const DEFAULT_PROJECT = "eumenes";
@@ -35,6 +40,10 @@ export const describeTerminalsAdapter = () => ({
 			REQUEST,
 			{ inputSchemaRef: "builtin:claudeCodeRequest", effect: "write" as const },
 		],
+		[
+			HANDOFF,
+			{ inputSchemaRef: "builtin:claudeCodeHandoff", effect: "write" as const },
+		],
 	]),
 	queries: new Set([SESSIONS]),
 	inputAdapters: new Map(),
@@ -60,6 +69,7 @@ export function createTerminalsAdapter(
 		receipt: ClaudeCodeReceipt,
 		requestId: string,
 		replay: boolean,
+		state: RequestState = "queued",
 	): AdapterResult {
 		return {
 			receipt,
@@ -78,14 +88,16 @@ export function createTerminalsAdapter(
 				},
 			],
 			replay,
-			// Saving is not completion: Claude Code takes the request when it is free, and the
-			// conversation is told when the work is over.
-			answerContext: {
-				delivered: "queued",
-				task: receipt.task,
-				completed: false,
-				reportedWhenDone: true,
-			},
+			// Keep the receipt fixed while reporting the request's state at the time of this read.
+			answerContext:
+				state === "queued"
+					? {
+							delivered: "queued",
+							task: receipt.task,
+							completed: false,
+							reportedWhenDone: true,
+						}
+					: { state, task: receipt.task },
 		};
 	}
 	return {
@@ -138,7 +150,10 @@ export function createTerminalsAdapter(
 			};
 		},
 		invokeInTransaction(tx, request) {
-			if (request.operationName !== REQUEST)
+			if (
+				request.operationName !== REQUEST &&
+				request.operationName !== HANDOFF
+			)
 				throw new Error("unsupported_operation");
 			const attemptId = attemptIdOf(request.requestId);
 			const saved = terminals.requestInTransaction(tx, attemptId);
@@ -151,16 +166,28 @@ export function createTerminalsAdapter(
 					},
 					request.requestId,
 					true,
+					saved.state,
 				);
-			const input = claudeCodeRequest.parse(request.input);
+			const input: z.infer<typeof claudeCodeHandoff> & { task?: string } =
+				request.operationName === HANDOFF
+					? claudeCodeHandoff.parse(request.input)
+					: claudeCodeRequest.parse(request.input);
+			const target = input.session ?? "current";
+			const task =
+				input.task ??
+				input.prompt
+					.replace(/\s+/g, " ")
+					.slice(0, 40)
+					.replace(/[\uD800-\uDBFF]$/u, "")
+					.trimEnd();
 			terminals.enqueueInTransaction(tx, {
 				attemptId,
 				owner: "direct",
-				target: input.session === "new" ? "new" : "current",
+				target,
 				mode: "work",
 				projectId: DEFAULT_PROJECT,
 				prompt: input.prompt,
-				task: input.task,
+				task,
 				origin:
 					request.origin.kind === "task"
 						? "execution"
@@ -172,15 +199,7 @@ export function createTerminalsAdapter(
 					? { conversationId: request.origin.conversationId }
 					: {}),
 			});
-			return result(
-				{
-					attemptId,
-					task: input.task,
-					target: input.session === "new" ? "new" : "current",
-				},
-				request.requestId,
-				false,
-			);
+			return result({ attemptId, task, target }, request.requestId, false);
 		},
 		readInTransaction(tx, operationId) {
 			const saved = terminals.requestInTransaction(
@@ -196,6 +215,7 @@ export function createTerminalsAdapter(
 						},
 						operationId,
 						true,
+						saved.state,
 					)
 				: null;
 		},

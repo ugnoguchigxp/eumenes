@@ -74,7 +74,8 @@ export function TerminalPane({
 		if (!host) return;
 		const terminal = new Terminal({
 			allowProposedApi: true,
-			cursorBlink: true,
+			disableStdin: callbacks.current.status !== "running",
+			cursorBlink: callbacks.current.status === "running",
 			fontFamily:
 				'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
 			fontSize,
@@ -105,16 +106,35 @@ export function TerminalPane({
 				callbacks.current.onInput?.(data);
 		});
 		const resize = terminal.onResize(emitSize);
+		const safeFit = () => {
+			if (host.clientWidth <= 0 || host.clientHeight <= 0) return false;
+			try {
+				fit.fit();
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		let visible = host.clientWidth > 0 && host.clientHeight > 0;
 		let frame = 0;
 		const observer = new ResizeObserver(() => {
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
-				if (host.clientWidth > 0 && host.clientHeight > 0) fit.fit();
+				if (host.clientWidth <= 0 || host.clientHeight <= 0) {
+					visible = false;
+					return;
+				}
+				const becameVisible = !visible;
+				visible = true;
+				if (safeFit() && becameVisible) {
+					terminal.refresh(0, Math.max(0, terminal.rows - 1));
+					emitSize();
+				}
 			});
 		});
 		observer.observe(host);
-		if (host.clientWidth > 0 && host.clientHeight > 0) fit.fit();
-		emitSize();
+		safeFit();
+		if (!host.closest("[hidden]")) emitSize();
 
 		const themeObserver = new MutationObserver(() => {
 			terminal.options.theme = readTheme(host);
@@ -152,7 +172,16 @@ export function TerminalPane({
 			aria-label={title}
 		>
 			{heading && <header className="terminal-pane-heading">{heading}</header>}
-			<div ref={hostRef} className="terminal-pane-screen" />
+			{/* Clicking outer padding focuses xterm; clicks inside .xterm preserve selection. */}
+			{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+			<div
+				ref={hostRef}
+				className="terminal-pane-screen"
+				onMouseDown={(event) => {
+					if (event.target === hostRef.current && status === "running")
+						terminalRef.current?.focus();
+				}}
+			/>
 			{status === "exited" && (
 				<footer className="terminal-pane-ended">
 					<p role="status">

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { ModelInput } from "../../../infrastructure/model-input";
 import type { CallSession } from "../../inference/contracts";
 import type { Run } from "../contracts";
 import type {
@@ -31,6 +32,31 @@ type RecordedRun = {
 	baseSize: number;
 	inputs: Capture[];
 };
+
+/** The reply and its summary can acquire sources after the generation was prepared. */
+function sentSources(deps: DialogueDeps, run: Run, input: ModelInput) {
+	const replySources = deps.agency?.replyInputInTransaction;
+	const summaryIds = new Set(
+		input.messages.flatMap((message) =>
+			message.origins
+				.filter((origin) => origin.kind === "summary")
+				.map((origin) => origin.id),
+		),
+	);
+	if (!replySources && !summaryIds.size) return [];
+	return deps.store.read((db) => {
+		const summary = summaryIds.size
+			? deps.conversation.input.activeSummaryInTransaction(
+					db,
+					run.conversationId,
+				)
+			: null;
+		return [
+			...(replySources?.(db, run.id)?.sources ?? []),
+			...(summary && summaryIds.has(summary.id) ? summary.sourceRefs : []),
+		];
+	});
+}
 
 export function createContextInputs(
 	deps: DialogueDeps,
@@ -188,11 +214,9 @@ export function createContextInputs(
 				const recorded = runs.get(run.id);
 				if (!enabled || recorded?.token !== token) return;
 				const cut = cutAtSend();
-				const replySources = deps.agency?.replyInputInTransaction;
-				const extra = replySources
-					? store.read((db) => replySources(db, run.id)?.sources ?? [])
-					: [];
-				const references = [...new Set([...sources, ...extra])];
+				const references = [
+					...new Set([...sources, ...sentSources(deps, run, input)]),
+				];
 				const at = Date.now();
 				const encoded = JSON.stringify(input);
 				const ref = {

@@ -8,17 +8,20 @@ import {
 	type WindowPlan,
 } from "../../../infrastructure/context-budget";
 import { getLogger } from "../../../infrastructure/logger";
-import { StaleAnswerInput } from "../../inference";
+import { StaleAnswerInput, type CallSession } from "../../inference";
 import type { AgentMessage, Run } from "../contracts";
 import { byId } from "../repository";
 import { answerSessionContext } from "./answer-input";
 import {
 	conversationPrefixFrom,
+	moveCutInTransaction,
+	pendingMessageIdsInTransaction,
 	placeCutInTransaction,
 	type ConversationPrefix,
 } from "./conversation-input";
 import type { DialogueDeps } from "./context";
 import {
+	compactHistoryInTransaction,
 	historyLimits,
 	tokensOf,
 	workingLimits,
@@ -54,6 +57,7 @@ export type FitHistory = (
 ) => Promise<{
 	messages: AgentMessage[];
 	context: ReturnType<typeof answerSessionContext>;
+	prepareCodexInput?: CallSession["prepareCodexInput"];
 }>;
 
 /** Compaction can replace the admitted history without resending any tool or touching this turn's input. */
@@ -64,50 +68,99 @@ export function createAnswerBudget(
 	initial: ConversationPrefix,
 	limits: WorkingLimits,
 	plan: WindowPlan,
-	options: { requestId?: string; onCut: () => void },
+	options: {
+		requestId?: string;
+		codex?: boolean;
+		onCut: (reason: "over_limit" | "codex_thread_changed") => void;
+	},
 ): { history: WorkingLimits; fit?: FitHistory } {
-	if (!limits.window) return { history: limits };
+	const knownWindow = limits.window !== undefined;
+	if (!knownWindow && !options.codex) return { history: limits };
 	const history = { ...limits };
 	const originalHistory = initial.messages.slice(1);
 	const tailFrom = initial.messages.length;
 	let prefix = initial;
-	let context = answerSessionContext(initial);
+	let context = answerSessionContext(initial, knownWindow);
 	let historicalMessages = originalHistory;
 	let historicalSize = estimate(historicalMessages);
 	let historicalTokens = tokensOf(initial.recent);
 	const usePrefix = (next: ConversationPrefix) => {
 		prefix = next;
-		context = answerSessionContext(next);
+		context = answerSessionContext(next, knownWindow);
 		historicalMessages = next.messages.slice(1);
 		historicalSize = estimate(historicalMessages);
 		historicalTokens = tokensOf(next.recent);
 	};
 
-	async function compact(signal: AbortSignal) {
+	async function compact(signal: AbortSignal, threadId?: string) {
 		return deps.store.write((tx) => {
 			signal.throwIfAborted();
 			const current = byId(tx, run.id);
-			const cut = deps.conversation.input.cutInTransaction(
-				tx,
-				run.conversationId,
-			);
+			const ledger = deps.conversation.input;
+			const cut = ledger.cutInTransaction(tx, run.conversationId);
 			if (
+				!cut ||
 				current?.status !== "running" ||
 				current.revision !== run.revision ||
-				cut?.revision !== prefix.cut?.revision ||
-				cut?.seq !== prefix.cut?.seq
+				cut.revision !== prefix.cut?.revision ||
+				cut.seq !== prefix.cut?.seq
 			)
 				throw new StaleAnswerInput();
-			const placed = placeCutInTransaction(deps, tx, run.conversationId, {
-				...input,
-				nowMs: Date.parse(deps.clock()),
-				limits: history,
-				shown: prefix.recent,
-				freezeMemory: true,
-			});
-			if (placed.cut.seq === cut?.seq) return null;
+			const nowMs = Date.parse(deps.clock());
+			let pending = input.pending;
+			if (threadId === undefined) {
+				const placed = placeCutInTransaction(deps, tx, run.conversationId, {
+					...input,
+					nowMs,
+					limits: history,
+					shown: prefix.recent,
+					freezeMemory: true,
+				});
+				if (placed.cut.seq === cut.seq) return null;
+			} else {
+				if (cut.codexThreadId === threadId) return null;
+				pending = new Set([
+					...input.pending,
+					...pendingMessageIdsInTransaction(deps, tx, run.conversationId),
+				]);
+				const completed = prefix.recent.filter(
+					(u) =>
+						u.speaker !== "user" || !u.messageId || !pending.has(u.messageId),
+				);
+				const latestCompleted = ledger
+					.latestUtterancesInTransaction(
+						tx,
+						run.conversationId,
+						pending.size + 1,
+					)
+					.findLast(
+						(u) =>
+							u.speaker !== "user" || !u.messageId || !pending.has(u.messageId),
+					);
+				const through = latestCompleted?.seq ?? cut.seq;
+				if (through > cut.seq) {
+					compactHistoryInTransaction(
+						deps,
+						tx,
+						run.conversationId,
+						cut,
+						completed,
+						new Date(nowMs).toISOString(),
+						{ limits: history, through },
+					);
+					moveCutInTransaction(deps, tx, run.conversationId, {
+						...input,
+						seq: through,
+						nowMs,
+						freezeMemory: true,
+					});
+				}
+				ledger.bindCodexThreadInTransaction(tx, run.conversationId, threadId);
+				if (!prefix.recent.length) return null;
+			}
 			return conversationPrefixFrom(deps, tx, run.conversationId, {
 				...input,
+				pending,
 				assignRefs: false,
 				utterances: prefix.recent,
 			});
@@ -160,7 +213,7 @@ export function createAnswerBudget(
 						messages[i + 1]?.content === entry.content,
 				)
 			) {
-				if (prefix !== initial) throw new StaleAnswerInput();
+				if (prefix !== initial || options.codex) throw new StaleAnswerInput();
 				if (estimate(messages) + fixed > bound.hardTokens)
 					throw new Error("context_window_exceeded");
 				return { messages, context: answerSessionContext(initial) };
@@ -169,6 +222,22 @@ export function createAnswerBudget(
 			const currentSize = estimate([system, ...tail]) + fixed;
 			const assemble = () => [system, ...historicalMessages, ...tail];
 			let outgoing = prefix === initial ? messages : assemble();
+			const prepareCodexInput: CallSession["prepareCodexInput"] = options.codex
+				? async (threadId, signal) => {
+						if (prefix.cut?.codexThreadId === threadId) return;
+						const next = await compact(signal, threadId);
+						if (!next) return;
+						usePrefix(next);
+						options.onCut("codex_thread_changed");
+						log.info("dialogue.input_cut", {
+							reason: "codex_thread_changed",
+							runId: run.id,
+						});
+						return { messages: assemble(), context };
+					}
+				: undefined;
+			if (!knownWindow)
+				return { messages: outgoing, context, prepareCodexInput };
 			let size = historicalSize + currentSize;
 			const reviseBudget = () => {
 				const reserved = Math.max(
@@ -189,7 +258,7 @@ export function createAnswerBudget(
 					outgoing = assemble();
 					size = historicalSize + currentSize;
 					reviseBudget();
-					options.onCut();
+					options.onCut("over_limit");
 					log.info("dialogue.input_cut", {
 						reason: "over_limit",
 						runId: run.id,
@@ -201,7 +270,7 @@ export function createAnswerBudget(
 			}
 			if (size > window - plan.output)
 				throw new Error("context_window_exceeded");
-			return { messages: outgoing, context };
+			return { messages: outgoing, context, prepareCodexInput };
 		},
 	};
 }

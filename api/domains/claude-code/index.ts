@@ -17,7 +17,7 @@ import {
 	type Work,
 } from "./contracts";
 import { DECISION_JOB, registerDecisionJobs } from "./jobs";
-import { drive, recover, tryRecovery } from "./driver";
+import { drive, recover, recoverStopped, tryRecovery } from "./driver";
 import { createTaskPort } from "./task";
 import { goalTaskView } from "./goal-task";
 import {
@@ -377,7 +377,7 @@ export function createClaudeCode({
 							})
 						: isSupervisedExecutionSource(source)
 							? recoverSupervised(source, id, proof)
-							: Promise.resolve(false),
+							: recoverOrdinary(id),
 				),
 			),
 		);
@@ -396,6 +396,20 @@ export function createClaudeCode({
 				maintenance = undefined;
 			});
 		return maintenance;
+	}
+	async function recoverOrdinary(id: string) {
+		const currentHost = host;
+		const client = store.read((db) => {
+			const work = read(db, id);
+			return work ? runnerFor(work) : undefined;
+		});
+		if (!currentHost || !client) return false;
+		const recovered = await recoverStopped(store, currentHost, client, id, now);
+		if (recovered) {
+			nextProbe = 0;
+			void kick();
+		}
+		return recovered;
 	}
 	function recoverSupervised(
 		source: OwnedSupervisedExecutionSource,
@@ -531,7 +545,9 @@ function collectPendingWork(rows: Work[], checkRecovery: boolean) {
 		if (
 			checkRecovery &&
 			work.stop === "unconfirmed" &&
-			(work.works || isSupervisedExecutionSource(work.source))
+			(work.works ||
+				isSupervisedExecutionSource(work.source) ||
+				work.executionId)
 		)
 			unconfirmed.push(work);
 	}

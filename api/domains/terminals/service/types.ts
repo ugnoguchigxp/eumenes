@@ -1,5 +1,24 @@
-import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Database } from "bun:sqlite";
+import type {
+	Listener,
+	Pty,
+	SpawnPty,
+	TerminalSize,
+} from "../../../infrastructure/pty";
+import type { SqliteStore } from "../../../infrastructure/sqlite";
+import type { TerminalHostClient } from "./host-protocol";
+import type {
+	ProjectResolver,
+	RequestReason,
+	SessionMode,
+	SessionOwner,
+	TerminalActivity,
+	TerminalRequestFinished,
+	TerminalStatus,
+} from "../contracts";
+
+export type { Pty, SpawnPty, TerminalSize } from "../../../infrastructure/pty";
+
 export type TerminalWorkspaceIdentity = {
 	sessionId: string;
 	owner: SessionOwner;
@@ -20,22 +39,10 @@ export type TerminalWorkspacePort = {
 		identity: TerminalWorkspaceIdentity,
 	) => boolean;
 };
-import type {
-	ProjectResolver,
-	RequestReason,
-	SessionMode,
-	SessionOwner,
-	TerminalActivity,
-	TerminalRequestFinished,
-	TerminalStatus,
-} from "../contracts";
-import type { Listener } from "../../../infrastructure/pty";
-
-import type { Pty, SpawnPty, TerminalSize } from "../../../infrastructure/pty";
-export type { Pty, SpawnPty, TerminalSize } from "../../../infrastructure/pty";
 
 export type TerminalsOptions = {
 	workspace?: TerminalWorkspacePort;
+	host?: TerminalHostClient;
 	/** The fixed program; null when it is not installed. Defaults to `claude` on PATH. */
 	command?: readonly string[] | null;
 	/** Working directory of the default project `eumenes` and of screen-started sessions. */
@@ -98,7 +105,11 @@ export type Session = {
 	exitCode?: number | null;
 	startedAt: string;
 	endedAt?: string;
-	pty: Pty;
+	pty: Pick<Pty, "close"> & {
+		write(data: string): void | Promise<void>;
+		resize(size: TerminalSize): void | Promise<void>;
+		kill(signal?: "SIGTERM" | "SIGKILL"): void | Promise<void>;
+	};
 	size: TerminalSize;
 	activity: TerminalActivity;
 	owner: SessionOwner;
@@ -154,7 +165,9 @@ export type Runtime = {
 	options: TerminalsOptions;
 	sessions: Map<string, Session>;
 	closing: boolean;
-	command: readonly string[] | null;
+	/** Allows dispatch after startup has reconciled the PTYs with SQLite. */
+	recovered: boolean;
+	resolveCommand(): readonly string[] | null;
 	/** Validated loopback URL of the hooks; undefined when hooks are off. */
 	baseUrl: string | undefined;
 	projects: ProjectResolver;

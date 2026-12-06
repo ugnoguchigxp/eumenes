@@ -57,7 +57,7 @@ const sourceFile = "api/feature/colour.ts";
 const criterion = "設定から複数の背景色を保存できる";
 
 for (const needsEdit of [false, true]) {
-	test(`a registered goal ${needsEdit ? "makes the needed change" : "checks existing code"} through the ordinary workspace and reports once`, async () => {
+	test(`a registered goal ${needsEdit ? "starts approved edits without forwarding a repeated confirmation" : "checks existing code without allowing an out-of-scope read"} and reports once`, async () => {
 		const root = realpathSync(
 			mkdtempSync(join(tmpdir(), "goal-claude-execution-")),
 		);
@@ -82,7 +82,8 @@ for (const needsEdit of [false, true]) {
 				bundleHostOf(createAdapterRegistry([adapter, imageAdapter])),
 		});
 		const workspace = claudeWorkspace(ordinaryClaudeWorkspaceRef)!;
-		const permissionId = crypto.randomUUID();
+		const questionId = crypto.randomUUID();
+		const continueAnswer = "許可された範囲で進める";
 		const finish = (id: string) => ({
 			executionId: id,
 			state: "finished" as const,
@@ -96,47 +97,83 @@ for (const needsEdit of [false, true]) {
 				"export const setColour = (value: string) => value;\n",
 			);
 		const starts: { id: string; readOnly: boolean }[] = [];
+		const replies: string[] = [];
+		let observed: Awaited<ReturnType<Runner["inspect"]>> = null;
 		const runner: Runner = {
 			ready: () => true,
 			async start(spec) {
 				starts.push({ id: spec.id, readOnly: spec.readOnly });
 				expect(spec.supervised).toBeUndefined();
 				expect(spec.readOnly).toBe(!needsEdit);
-				if (needsEdit) {
-					availableFiles();
-					return finish(spec.id);
-				}
-				return {
+				expect(spec.instruction).toContain(
+					"この登録目標に着手・再開する許可を確認済みです",
+				);
+				observed = {
 					executionId: spec.id,
 					state: "waiting",
 					seq: 1,
 					managedExecutionStopped: false,
 					question: {
-						id: permissionId,
-						kind: "permission",
-						tool: "Read",
-						prompt: "作業先外のファイルを読み取りますか？",
+						id: questionId,
+						...(needsEdit
+							? {
+									kind: "question" as const,
+									prompt: "指定された作業をこのまま始めていいですか？",
+									options: [continueAnswer, "確認を待つ"],
+								}
+							: {
+									kind: "permission" as const,
+									tool: "Read",
+									prompt: "作業先外のファイルを読み取りますか？",
+								}),
 						expiresAt: Date.now() + 10_000,
 						inputSchema: {},
 					},
 				};
+				return observed;
 			},
 			async inspect() {
-				return null;
+				return observed;
 			},
 			async stop() {
 				return null;
 			},
-			async reply(id, _operationId, questionId, answer) {
-				expect(questionId).toBe(permissionId);
-				expect(answer).toBe("deny");
-				return finish(id);
+			async reply(id, _operationId, answeredQuestionId, answer) {
+				expect(answeredQuestionId).toBe(questionId);
+				expect(answer).toBe(needsEdit ? continueAnswer : "deny");
+				replies.push(answer);
+				if (needsEdit) availableFiles();
+				observed = finish(id);
+				return observed;
 			},
 		};
 		const inference = {
 			captureUserControlInTransaction: () => "request",
 			executeControl: async (_id, messages) => {
 				const input = JSON.parse(messages.at(-1)!.content);
+				expect(input.workAuthorization).toEqual({
+					status: "approved",
+					scope: needsEdit ? "requested-work" : "read-only",
+				});
+				if (input.pendingQuestion) {
+					expect(needsEdit).toBe(true);
+					expect(input.answers).toEqual([]);
+					expect(messages[0]?.content).toContain(
+						"If pendingQuestion asks only whether to start or resume the approved work, use reply",
+					);
+					return {
+						requestId: "request",
+						attemptId: "attempt",
+						value: JSON.stringify({
+							decision: {
+								action: "reply",
+								summary: "確認済みの範囲で継続する",
+								memo: "",
+								answer: continueAnswer,
+							},
+						}),
+					};
+				}
 				return {
 					requestId: "request",
 					attemptId: "attempt",
@@ -388,8 +425,12 @@ for (const needsEdit of [false, true]) {
 			expect(view()?.question).toBeNull();
 			await store.write((db) => workspace.release(db, "manual-terminal", true));
 			claude.flush();
-			await waitFor(() => state().phase === "completed", { timeout: 14_000 });
+			await waitFor(() => ["completed", "needs_user"].includes(state().phase), {
+				timeout: 14_000,
+			});
 			const done = state();
+			expect(done.phase).toBe("completed");
+			expect(replies).toEqual([needsEdit ? continueAnswer : "deny"]);
 			expect(done.goalRevision).toBe(key.goalRevision);
 			expect(done.state.criteria[0]).toMatchObject({
 				id: "root",

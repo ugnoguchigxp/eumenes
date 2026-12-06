@@ -97,14 +97,19 @@ export function useToolchainArtifacts(
 		},
 		[cache, client, openEntry],
 	);
-	/** A navigate binding: open the registered artifact with this id (no variant override). */
+	/** Open a registered artifact, with an exact public launcher revision for a conversation request. */
 	const openById = useCallback(
-		async (artifactId: string) => {
+		async (artifactId: string, expectedRevisionId?: string) => {
+			const query = toolchainArtifactsQuery(client);
 			const entries = await cache
-				.fetchQuery(toolchainArtifactsQuery(client))
+				.fetchQuery(expectedRevisionId ? { ...query, staleTime: 0 } : query)
 				.catch(() => []);
 			const entry = entries.find(
-				(e) => artifactIdOf(e.artifactRevisionId) === artifactId,
+				(e) =>
+					artifactIdOf(e.artifactRevisionId) === artifactId &&
+					(!expectedRevisionId ||
+						(e.artifactRevisionId === expectedRevisionId &&
+							!e.launcher?.group)),
 			);
 			if (!entry) return false;
 			openEntry(entry, undefined, false);

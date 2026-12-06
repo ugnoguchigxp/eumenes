@@ -192,7 +192,7 @@ for (const saved of [true, false]) {
 					if (question === earlierRedisplay)
 						return { text: `こちらです。${earlierDocumentUri}` };
 					if (question === redisplay) {
-						const [read] = toolResults(afterUtterance(messages), "read_note");
+						const [read] = toolResults(afterUtterance(messages), "note");
 						if (read) {
 							expect(read).toContain(`"availableDocumentTitles":["${title}"]`);
 							expect(read).not.toContain("eumenes://");
@@ -214,7 +214,11 @@ for (const saved of [true, false]) {
 								note.summary.startsWith(`文書リンク: ${title}\n`),
 						);
 						expect(report?.title).toMatch(/^作業報告:/u);
-						return { calls: [{ name: "read_note", args: { id: report.id } }] };
+						return {
+							calls: [
+								{ name: "note", args: { id: report.id, action: "read" } },
+							],
+						};
 					}
 					if (
 						question === clarification &&

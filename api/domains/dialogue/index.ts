@@ -3,8 +3,17 @@ export { registerDialogue } from "./controller";
 export { /** @public */ migration } from "./repository";
 export type { DialogueService } from "./service";
 export type { DiagnosticScope, DiagnosticsPort } from "./contracts/diagnostics";
-export { goalOperation, type GoalOperation } from "./contracts/goal-operation";
-export { MEMORY_REQUEST_TOOL } from "./service/routed-turn";
+export type { GoalOperation } from "./contracts/goal-operation";
+export {
+	MEMORY_REQUEST_TOOL,
+	parseRegisteredMemoryInput,
+} from "./service/memory-tool";
+export {
+	NOTE_TOOL,
+	legacyNoteAction,
+	noteInput,
+	noteToolDefinition,
+} from "./service/note-tool";
 export { ASSIGNMENT_ACTIONS } from "./service/routed-talk-work";
 export { createDialogueService } from "./service";
 export {
@@ -44,6 +53,7 @@ export type {
 export {
 	isAgendaSnapshot,
 	agendaSources,
+	assignmentSources,
 	baseRef,
 	type AgendaHostSnapshot,
 	type AgendaNote,

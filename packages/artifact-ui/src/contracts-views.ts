@@ -126,6 +126,15 @@ export const viewRegistry = {
 			title,
 		}),
 	},
+	"othello-board": {
+		name: "OthelloBoard",
+		label: "オセロの盤面",
+		schema: z.strictObject({
+			view: z.literal("othello-board"),
+			source,
+			title,
+		}),
+	},
 	"external-app-launcher": {
 		name: "ExternalAppLauncher",
 		label: "外部アプリを開く",

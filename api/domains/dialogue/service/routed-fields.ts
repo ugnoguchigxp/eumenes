@@ -2,6 +2,7 @@ import { askBack, type Step } from "./routed-actions";
 import {
 	fillMessages,
 	fillSchema,
+	type ArgumentSources,
 	type ChoiceCandidate,
 } from "./routed-choice";
 import { styleOf } from "./routed-search";
@@ -11,7 +12,8 @@ import { REPAIR_TOOLCHAIN } from "./diagnostic-evidence";
 
 const log = getLogger("dialogue");
 
-export type Filled = { fields: Record<string, unknown> } | { step: Step };
+export type Filled =
+	{ fields: Record<string, unknown> } | { step: Step; question?: string };
 
 /** Fill arguments for a particular candidate; a question keeps the request the conversation wrote. */
 export function fieldsOf(
@@ -20,6 +22,7 @@ export function fieldsOf(
 	candidate: ChoiceCandidate,
 	asked?: string,
 	diagnosticProvided = false,
+	options?: ArgumentSources,
 ): Promise<Filled> {
 	const inputs = candidate.inputs as { properties?: object } | undefined;
 	if (
@@ -32,7 +35,7 @@ export function fieldsOf(
 		!candidate.targets?.length
 	)
 		return Promise.resolve({ fields: {} });
-	return fill(turn, text, candidate, asked);
+	return fill(turn, text, candidate, asked, options);
 }
 
 /** The conversation model fills the one candidate's fields (it may also find nothing to ask for, or ask back). */
@@ -41,10 +44,17 @@ async function fill(
 	text: string,
 	candidate: ChoiceCandidate,
 	asked?: string,
+	options?: ArgumentSources,
 ): Promise<Filled> {
 	const routed = turn.routed!;
 	const chosen = await turn.choose(
-		fillMessages({ style: styleOf(turn), routed, candidate, utterance: text }),
+		fillMessages({
+			style: styleOf(turn),
+			routed,
+			candidate,
+			utterance: text,
+			...options,
+		}),
 		fillSchema(candidate, routed),
 	);
 	log.info("dialogue.choice_made", {
@@ -60,14 +70,14 @@ async function fill(
 	});
 	if (chosen === "cut" || !chosen || chosen.choice === "none")
 		return { step: "talk" };
-	if (chosen.choice === "ask")
-		return {
-			step: askBack(
-				turn,
-				typeof chosen.say === "string" ? chosen.say : "",
-				asked,
-			),
-		};
+	if (
+		chosen.choice === "ask" &&
+		typeof chosen.say === "string" &&
+		chosen.say.trim()
+	)
+		return options
+			? { step: "done", question: chosen.say }
+			: { step: askBack(turn, chosen.say, asked) };
 	if (chosen.choice !== candidate.id) return { step: "talk" };
 	return { fields: chosen };
 }

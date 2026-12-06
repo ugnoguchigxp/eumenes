@@ -14,7 +14,7 @@
 | 回答・変更・取消 | 会話エージェント | `assignment(id, action, text)` | ツールの結果 |
 | 返却 | ホスト | 結果を作業報告メモにして返す。作った物は資源番号を付けて台帳へ入れる | `assignments` の状態、`notes` |
 | 報告 | agency | 頼まれたものは自分から話す。作った物は報告の発言に資源チップとして付く | 自分の発言 |
-| 参照 | 会話エージェント | `read_note` / `show_note` | メモ本文 |
+| 参照 | 会話エージェント | `note`（`read` / `show`） | メモ本文 |
 
 即時回答型（`card.instant`。天気・株価）は依頼項目にならず、`delegate` の結果でその場の文を返す。session 型（`develop_app` など）は変わらず、ホストの予告「「…」に頼みます。」で会話を引き継ぐ。
 
@@ -167,7 +167,7 @@ refused: invalid_answer（回答の形: {"type":"object","properties":{…}}）
 - eumenes://image/a82
 ```
 
-作った物（画像・曲・図）は、作業を鍵にした資源番号 `a<n>` で台帳に入り、報告の発言に資源チップとして付く。メモは `read_note` で読み、`show_note` で画面に出せる（[agency.md](agency.md)の「調べもののメモを見る」）。
+作った物（画像・曲・図）は、作業を鍵にした資源番号 `a<n>` で台帳に入り、報告の発言に資源チップとして付く。メモは `note` の `read` で読み、`show` で画面に出せる（[agency.md](agency.md)の「調べもののメモを見る」）。
 
 ## 担当の画面を開く
 
@@ -178,7 +178,7 @@ refused: invalid_answer（回答の形: {"type":"object","properties":{…}}）
 | 合図 | `GET /api/agency/conversations/:id/status` の `assignments: [{ assignment, adapterRef, at }]`。担当の起動が成功した時点で記録し（起動を断られた依頼は載らない）、10分間（終わった後も）、会話ごとに新しい8件まで載る。`at` は起動の時刻（epoch ms） |
 | Web | `useAssignmentArtifacts`（`web/src/domains/dialogue/hooks/assignments.ts`）が、ページの読み込み時刻より後に起動した `assignment` ごとに一度だけ `openByAdapter(adapterRef)` で開く。読み込みより前に起動したものは開かない |
 | 開かないもの | agency 自身の調べもの、画面のフォーム送信からの依頼（その画面はもう開いている）、instant・session、対応する画面の無い担当 |
-| Claude Code | 専任担当の質問と報告は依頼元の会話で確認する。対話用端末に直接渡した依頼は `useClaudeCodeArtifacts` で「Claude Code」画面を開く |
+| Claude Code | 会話からの依頼は対話用端末の Claude Code に渡り、`useClaudeCodeArtifacts` が「Claude Code」画面を開く。完了は依頼元の会話に報告する（[2026年12月5日の決定](../spec/claude-code-terminal-supervision-2026-12-05.md)）。開発監督・登録目標の専任担当の質問と報告は依頼元の会話で確認する |
 
 ```json
 {"conversationId":"main","assignments":[{"assignment":"a7","adapterRef":"adapter:music@1","at":1795651200000}]}

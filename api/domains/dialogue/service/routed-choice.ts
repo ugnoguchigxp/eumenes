@@ -12,18 +12,9 @@ export type ChoiceCandidate = {
 	execution?: string;
 	general?: true;
 	inputs?: Record<string, unknown>;
+	commandInputs?: Record<string, unknown>;
 	targets?: Array<{ ref: string; label: string }>;
 };
-
-/** What a memory request may ask (the memory tool's kinds). */
-export const MEMORY_KINDS = [
-	"forget",
-	"remember",
-	"correct",
-	"goal",
-	"withdraw",
-	"suppress",
-] as const;
 
 type Schema = Record<string, unknown>;
 const SAY: Schema = { type: "string", minLength: 1, maxLength: 80 };
@@ -64,7 +55,8 @@ function candidateBranch(
 	return branch(
 		{
 			choice,
-			...(candidate.execution === "task" && candidate.inputs
+			...((candidate.execution === "task" || candidate.commandInputs) &&
+			candidate.inputs
 				? { inputs: candidate.inputs }
 				: {}),
 			...(candidate.targets?.length
@@ -115,12 +107,22 @@ function previousLine(routed: RoutedInput): string[] {
 }
 
 /** Give argument extraction the selected toolchain, the conversation's request and relevant records. */
-export function fillMessages(input: {
-	style: string;
-	routed: RoutedInput;
-	candidate: ChoiceCandidate;
-	utterance: string;
-}): ChatMessage[] {
+export type ArgumentSources = {
+	originalRequest?: string;
+	referencedHistory?: readonly {
+		speaker: "user" | "assistant";
+		text: string;
+	}[];
+};
+
+export function fillMessages(
+	input: ArgumentSources & {
+		style: string;
+		routed: RoutedInput;
+		candidate: ChoiceCandidate;
+		utterance: string;
+	},
+): ChatMessage[] {
 	const { routed } = input;
 	const lines = [
 		...(routed.memory ? [routed.memory] : []),
@@ -134,6 +136,18 @@ export function fillMessages(input: {
 			: []),
 		INPUT_HEADINGS.candidates,
 		toolResultText("find_toolchain", { candidates: [input.candidate] }),
+		...(input.originalRequest
+			? [`## Original request\n${dataText(input.originalRequest)}`]
+			: []),
+		...(input.referencedHistory?.length
+			? [
+					"## Referenced history",
+					...input.referencedHistory.map(
+						({ speaker, text }) =>
+							`- ${speaker === "user" ? "利用者" : "Eumenes"}: ${lineText(text)}`,
+					),
+				]
+			: []),
 		`${INPUT_HEADINGS.user}\n${dataText(input.utterance)}`,
 	];
 	return [

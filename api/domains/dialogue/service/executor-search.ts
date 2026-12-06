@@ -60,6 +60,7 @@ export async function find(
 	call: ParsedCall,
 	query: string,
 	signal: AbortSignal,
+	standingAssignee?: string,
 ): Promise<ToolOutcome> {
 	const { deps, offered, current, acted } = x;
 	const { store, toolchains } = deps;
@@ -82,6 +83,7 @@ export async function find(
 		// The development assignee the settings name stands in every search (the user's decision, 2026-12-05).
 		const development =
 			deps.larm.snapshotInTransaction?.(tx).development?.defaultAgent ?? null;
+		const standing = standingAssignee ?? development;
 		const route = toolchains.routeInTransaction(tx, {
 			runId: run.id,
 			text: query,
@@ -94,7 +96,7 @@ export async function find(
 			strict: true,
 			lexicalFallback: true,
 			mentions: userMentions(deps, tx, run),
-			...(development ? { standing: [development] } : {}),
+			...(standing ? { standing: [standing] } : {}),
 		});
 		x.state.search = {
 			route,

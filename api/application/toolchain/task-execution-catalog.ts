@@ -61,7 +61,7 @@ export function taskChildContext(host: TaskExecutionHost) {
 	function live(db: Database, child: ChildExecution) {
 		if (!agents.executions.authorizeChildInTransaction(db, child))
 			throw new Error("execution_changed");
-		resolve(db, child);
+		return resolve(db, child);
 	}
 	function research(
 		db: Database,

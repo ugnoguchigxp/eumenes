@@ -241,13 +241,16 @@ test("a registered screen reaches normal talk through the public submit without 
 	const revision = "artifact:test.images@1";
 	h = await setup({
 		resources: resources.access,
-		screenInTransaction: (_db, id) =>
+		screenInTransaction: (_db, id, observed) =>
 			id === revision
 				? {
 						title: "画像一覧",
 						variants: ["gallery"],
 						defaultVariant: "gallery",
 						adapterRefs: ["image"],
+						facts: observed
+							? [[`画像の枚数 3（画面の段階 ${observed.phase}）`, "選択 1枚目"]]
+							: [],
 					}
 				: null,
 	});
@@ -287,6 +290,9 @@ test("a registered screen reaches normal talk through the public submit without 
 	const modelInput = h.state.calls[0]!.messages.at(-1)!.content;
 	expect(modelInput).toContain("送信時の画面「画像一覧」");
 	expect(modelInput).toContain("対象選択済み");
+	expect(modelInput).toContain(
+		"\n- 画像の枚数 3（画面の段階 ready）\n  選択 1枚目\n",
+	);
 	expect(modelInput).toContain("a1 画像「最初の画像」");
 	expect(modelInput).not.toContain(uri);
 	await submit({ screen: { ...screen, variantId: "unknown" }, resource: uri });
@@ -296,6 +302,9 @@ test("a registered screen reaches normal talk through the public submit without 
 	);
 	expect(h.state.calls[1]!.messages.at(-1)!.content).not.toContain(
 		"最初の画像",
+	);
+	expect(h.state.calls[1]!.messages.at(-1)!.content).not.toContain(
+		"画像の枚数",
 	);
 	await submit();
 	expect(h.state.calls).toHaveLength(3);

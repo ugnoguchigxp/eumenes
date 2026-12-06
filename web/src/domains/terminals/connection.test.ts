@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { ApiError } from "../../../../client";
 import { createTerminalConnection } from "../toolchain-artifacts/terminal-connection";
 
 const sse = (...frames: string[]) =>
@@ -124,4 +125,52 @@ test("reopens a dropped stream with a reset while the run lasts", async () => {
 	});
 	expect(chunks).toEqual(["one", "\x1bc", "one two"]);
 	expect(terminalOutput).toHaveBeenCalledTimes(2);
+});
+
+test("refreshes the session list when input finds a missing or ended session", async () => {
+	const ended = vi.fn();
+	const failed = vi.fn();
+	const connection = createTerminalConnection(
+		{
+			terminalInput: vi
+				.fn()
+				.mockRejectedValueOnce(new ApiError(404, "terminal_not_found"))
+				.mockRejectedValueOnce(new ApiError(409, "terminal_not_running")),
+			resizeTerminal: vi.fn(),
+			terminalOutput: vi.fn(),
+		},
+		"s1",
+		{ onEnded: ended, onResized: () => {}, onInputFailed: failed },
+	);
+	connection.input("a");
+	await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+	expect(ended).toHaveBeenCalledTimes(1);
+	connection.input("b");
+	await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(2));
+	expect(ended).toHaveBeenCalledTimes(2);
+});
+
+test("cancels a pending debounced resize when unsubscribed", async () => {
+	vi.useFakeTimers();
+	const resizeTerminal = vi.fn(async () => {});
+	const connection = createTerminalConnection(
+		{
+			terminalInput: vi.fn(),
+			resizeTerminal,
+			terminalOutput: vi.fn(
+				() =>
+					new Promise<Response>(() => {
+						// Kept open until aborted.
+					}),
+			),
+		},
+		"s1",
+		{ onEnded: () => {}, onResized: () => {}, onInputFailed: () => {} },
+	);
+	const unsubscribe = connection.output.subscribe(() => {});
+	connection.resize({ cols: 100, rows: 30 });
+	unsubscribe();
+	await vi.advanceTimersByTimeAsync(150);
+	expect(resizeTerminal).not.toHaveBeenCalled();
+	vi.useRealTimers();
 });

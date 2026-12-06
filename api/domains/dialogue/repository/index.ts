@@ -1,4 +1,5 @@
 import { forgetHiddenMigration } from "./forget-hidden";
+import { workIntakeMigration } from "./work-intake";
 import { memoryRefsMigration } from "./memory-refs";
 import { dropRetiredTodosMigration } from "./retired-todos";
 import {
@@ -115,13 +116,18 @@ export function saveAnnouncement(
 export * from "./specialist";
 export * from "./forget-hidden";
 export * from "./memory-refs";
-export function linkAnswer(db: Database, runId: string, jobId: string) {
+export function linkAnswer(
+	db: Database,
+	runId: string,
+	jobId: string,
+	deadlineAt?: string,
+) {
 	if (
 		db
 			.query(
-				"UPDATE dialogue_runs SET job_id=? WHERE id=? AND status IN ('queued','running')",
+				"UPDATE dialogue_runs SET job_id=?, deadline_at=COALESCE(?,deadline_at) WHERE id=? AND status IN ('queued','running')",
 			)
-			.run(jobId, runId).changes !== 1
+			.run(jobId, deadlineAt ?? null, runId).changes !== 1
 	)
 		throw new Error("run_changed");
 }
@@ -149,6 +155,9 @@ function map(row: Record<string, unknown>): Run {
 		sourceKind: row.source_kind as Run["sourceKind"],
 		pinnedToolchainId:
 			(row.pinned_toolchain_id as string | null | undefined) ?? null,
+		...(typeof row.artifact_open_revision_id === "string"
+			? { artifactOpenRevisionId: row.artifact_open_revision_id }
+			: {}),
 		scheduleId: row.schedule_id as string | null,
 		occurrenceId: row.occurrence_id as string | null,
 		specialistSessionId:
@@ -315,6 +324,21 @@ export function endTransition(
 			.changes === 1
 	);
 }
+
+/** Attach the display request in the same transaction as the run's completion. */
+export function saveRunArtifactOpen(
+	db: Database,
+	runId: string,
+	artifactRevisionId: string,
+) {
+	const result = db
+		.query(
+			"UPDATE dialogue_runs SET artifact_open_revision_id=? WHERE id=? AND status='completed' AND artifact_open_revision_id IS NULL",
+		)
+		.run(artifactRevisionId, runId);
+	if (result.changes !== 1) throw new Error("run_changed");
+}
+
 /** Runs without a queue job predate the queue: they are interrupted, and returned (as they were) so the end can be recorded. */
 export function interruptUnfinished(db: Database, now: string): Run[] {
 	const runs = (
@@ -568,6 +592,12 @@ CREATE TABLE dialogue_search_offers (
 		id: "dialogue/0050-text-answer-adoption",
 		after: ["dialogue/0001-init"],
 		sql: "ALTER TABLE dialogue_runs ADD COLUMN answer_adoption TEXT;",
+	},
+	workIntakeMigration,
+	{
+		id: "dialogue/0058-conversation-artifact-open",
+		after: ["dialogue/0057-conversation-work-intake"],
+		sql: "ALTER TABLE dialogue_runs ADD COLUMN artifact_open_revision_id TEXT;",
 	},
 ];
 

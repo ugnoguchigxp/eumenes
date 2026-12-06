@@ -16,6 +16,7 @@ import {
 	readLogEntries,
 	type LogEntry,
 } from "../../../infrastructure/log-reader";
+import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import type { Run } from "../contracts";
 import { hiddenMessages, recentRuns } from "../repository";
@@ -37,6 +38,8 @@ import { withheldIn } from "./memory-refs";
  * them back as records, never instructions. Nothing is changed by a read, and nothing forgotten is read: a message in
  * memory's block ledger is left out wherever it would show.
  */
+
+const log = getLogger("dialogue");
 
 /** How many items one `read_memory` call returns; the agency host reads the same number to record what a reply saw. */
 export const READ_MEMORY_LIMIT = 16;
@@ -292,8 +295,30 @@ function historyFound(
 					limit: LIMITS.historySearch,
 				},
 			);
-		const kept = candidates.filter((view) => !blocked.has(view.messageId));
-		const shown = kept.slice(0, LIMITS.history);
+		const memory = deps.memory?.referenceInputs;
+		const withSources = candidates
+			.filter((view) => !blocked.has(view.messageId))
+			.map((view) => ({
+				view,
+				sources:
+					memory?.captureInTransaction(db, { messageIds: [view.messageId] })
+						.sources ?? [],
+			}));
+		// A saved reply can still point to a superseded version of an earlier message.
+		const stale = new Set(
+			memory?.staleInTransaction(db, [
+				...new Set(withSources.flatMap(({ sources }) => sources)),
+			]),
+		);
+		const kept = withSources.filter(
+			({ sources }) => !sources.some((ref) => stale.has(ref)),
+		);
+		if (kept.length < withSources.length)
+			log.info("dialogue.history_stale_sources_skipped", {
+				count: withSources.length - kept.length,
+			});
+		const selected = kept.slice(0, LIMITS.history);
+		const shown = selected.map(({ view }) => view);
 		const agentIds = shown
 			.filter((view) => view.speaker !== "user")
 			.map((view) => view.messageId);
@@ -317,13 +342,14 @@ function historyFound(
 			return `- ${when(view.createdAt)} ${view.speaker === "user" ? "利用者" : "Eumenes"}: ${clip(view.text, LIMITS.textChars)} ${imageReferenceText((view.imageReferences ?? []).filter((ref) => !blocked.has(ref.messageId)))} ${tag}`.trimEnd();
 		});
 		const messageIds = shown.map((view) => view.messageId);
+		const sources = [...new Set(selected.flatMap((entry) => entry.sources))];
 		return {
 			lines,
 			log: true,
 			...(args.query ? { worded: true as const } : {}),
 			more: Math.max(0, kept.length - shown.length),
 			...(partialMatch && lines.length ? { partialMatch: true as const } : {}),
-			...(messageIds.length ? { sources: { messageIds } } : {}),
+			...(messageIds.length ? { sources: { messageIds, sources } } : {}),
 			// The search stops at its scan bound: what lies before it was not looked at.
 			...(cursor !== null || !scope.scanComplete
 				? { partial: true as const }

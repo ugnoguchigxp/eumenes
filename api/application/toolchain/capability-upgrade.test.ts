@@ -145,12 +145,8 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 		// The deployed bundle had one request toolchain and no repair toolchain.
 		oldTerminal.definitions = oldTerminal.definitions.filter(
 			(d) =>
-				d.id !== "claude-code.repair" &&
-				!(
-					d.kind === "toolchain" &&
-					d.id === "claude-code.request" &&
-					d.revision !== 2
-				),
+				d.id === "claude-code.request" &&
+				d.revision === (d.kind === "profile" || d.kind === "skill" ? 1 : 2),
 		);
 		oldTerminal.bindings = oldTerminal.bindings.filter(
 			(b) => b.id === "claude-code.request" && b.revision === 2,
@@ -225,7 +221,7 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 			}));
 		expect(published()).toEqual({
 			toolchains: [
-				"toolchain:claude-code.request@6",
+				"toolchain:claude-code.request@9",
 				"toolchain:kanban.manage@6",
 			],
 			board: ["artifact:kanban.board@5"],
@@ -303,13 +299,67 @@ test.each(["original", "revised"] as const)(
 			await caps.seed();
 			expect(active()).toEqual([
 				["toolchain:claude-code.repair@6", "binding:claude-code.repair@3"],
-				["toolchain:claude-code.request@6", "binding:claude-code.request@3"],
+				["toolchain:claude-code.request@9", "binding:claude-code.request@4"],
 			]);
 			expect(oldSkill()).toEqual(before);
 			const after = active();
 			await caps.seed();
 			expect(active()).toEqual(after);
 			expect(oldSkill()).toEqual(before);
+		} finally {
+			await store.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+);
+
+test.each([6, 7, 8, 4])(
+	"the direct terminal handoff upgrades the intended published revision from @%i",
+	async (revision) => {
+		const dir = mkdtempSync(join(tmpdir(), "eumenes-direct-terminal-upgrade-"));
+		const store = openStore(join(dir, "db"), migrations);
+		const caps = createCapabilities(store, new Set(["claude-code"]), {
+			bundleHost: offlineBundleHost,
+		});
+		try {
+			const next = bundle("terminals-screen");
+			const previous = bundle("terminals-screen");
+			previous.definitions = previous.definitions.filter(
+				(d) =>
+					!(
+						d.kind === "toolchain" &&
+						d.id === "claude-code.request" &&
+						d.revision === 9
+					),
+			);
+			await store.write((db) => {
+				for (const definition of [bundle("claude-code-task"), previous])
+					expect(
+						caps.importBundleInTransaction(db, definition, offlineBundleHost())
+							.issues,
+					).toEqual([]);
+				caps.publishToolchainRevisionInTransaction(
+					db,
+					"claude-code.request",
+					`toolchain:claude-code.request@${revision}`,
+				);
+				const old = caps.getDefinitionInTransaction(
+					db,
+					`toolchain:claude-code.request@${revision}`,
+				);
+				expect(
+					caps.importBundleInTransaction(db, next, offlineBundleHost()).issues,
+				).toEqual([]);
+				const active = caps
+					.toolchainsInTransaction(db)
+					.find((chain) => chain.id === "claude-code.request");
+				expect(active?.revisionId).toBe(
+					`toolchain:claude-code.request@${revision === 4 ? 4 : 9}`,
+				);
+				expect(caps.getDefinitionInTransaction(db, old!.revisionId)?.hash).toBe(
+					old!.hash,
+				);
+			});
 		} finally {
 			await store.close();
 			rmSync(dir, { recursive: true, force: true });

@@ -20,7 +20,11 @@ import {
 } from "./goal-deliberation";
 import { SESSION_SYSTEM } from "./goal-thought-port";
 import type { GoalCapability } from "./goal-progress-context";
-import { THOUGHT_LIMIT, thoughtCounted } from "./goal-thought-budget";
+import {
+	THOUGHT_LIMIT,
+	thoughtCounted,
+	thoughtLimitReached,
+} from "./goal-thought-budget";
 import { createIdleWatch, GOAL_IDLE_AFTER_MS } from "./registered-goals";
 
 const goalText =
@@ -451,7 +455,7 @@ test("waiting on nothing in particular stops the goal for a while; asking ends t
 	});
 });
 
-test("one autonomous run thinks at most four rounds, then asks once; the owner's answer starts a new session", async () => {
+test("four rounds leave a reason for waiting without a question; a new answer still starts a session", async () => {
 	const ctx = context();
 	const { llm, asked } = model({});
 	const spent = await turn(
@@ -465,11 +469,11 @@ test("one autonomous run thinks at most four rounds, then asks once; the owner's
 		}),
 	);
 	expect(asked).toEqual([]);
-	expect(spent).toMatchObject({ kind: "step", step: { kind: "ask" } });
-	if (spent.kind === "step" && spent.step.kind === "ask") {
-		expect(spent.step.question).toContain(`${THOUGHT_LIMIT}回考えて進めました`);
-		expect(spent.step.question).toContain("最後の判断: 独立検査が不成立");
-	}
+	expect(spent).toMatchObject({
+		kind: "pause",
+		reason: thoughtLimitReached,
+		cycle: { thoughts: THOUGHT_LIMIT, reason: "独立検査が不成立" },
+	});
 	const fresh = model({
 		recall,
 		judge: judge("continue"),
@@ -490,7 +494,7 @@ test("one autonomous run thinks at most four rounds, then asks once; the owner's
 	expect(answered.cycle!.runId).not.toBe("run-1");
 });
 
-test("a session past its rounds asks the owner without the model", async () => {
+test("a session past its rounds waits without the model", async () => {
 	const store = openLedgerStore(":memory:");
 	const ledger = createLedger(store);
 	const ctx = context();
@@ -513,7 +517,7 @@ test("a session past its rounds asks the owner without the model", async () => {
 		verificationFailed: true,
 	});
 	expect(asked).toHaveLength(calls);
-	expect(beyond).toMatchObject({ kind: "step", step: { kind: "ask" } });
+	expect(beyond).toMatchObject({ kind: "pause", reason: thoughtLimitReached });
 	store.close();
 });
 

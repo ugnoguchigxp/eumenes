@@ -82,6 +82,15 @@ export function createRebuildingAgencyHost(
 					status: "refused" as const,
 					code: "agency_unavailable",
 				},
+			assignWorkInTransaction: (
+				...args: Parameters<
+					NonNullable<typeof current.dialoguePort.assignWorkInTransaction>
+				>
+			) =>
+				current.dialoguePort.assignWorkInTransaction?.(...args) ?? {
+					status: "refused" as const,
+					code: "agency_unavailable",
+				},
 			isCurrentInputInTransaction: (
 				...args: Parameters<
 					NonNullable<typeof current.dialoguePort.isCurrentInputInTransaction>

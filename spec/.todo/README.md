@@ -18,6 +18,7 @@
 
 | 計画 | 残ること・制約 |
 | --- | --- |
+| [会話の着手指示を担当の受付まで進める](conversation-work-execution-reliability-2026-12-06.md) | 合意済み・稼働反映済み。復旧時の重複防止、隔離環境の実装試験、稼働環境の読み取り依頼の完了を確認。 |
 | [always-on統合](agency-always-on-integration-plan-2026-11-08.md) | 未完。§10のP5実配送、P6全体検証、P7実モデル受入が残る。 |
 | [自律性改善](agency-autonomy-improvement-design-2026-11-05.md) | 一部実施。P0だけ受入済み、P1以降未着手。 |
 | [P0・P1実装依頼](agency-shadow-p0-p1-implementation-request-2026-11-05.md) | 一部実施。P1と実モデル計測が未実施。 |

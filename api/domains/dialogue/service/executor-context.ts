@@ -15,6 +15,7 @@ import type {
 import type { QueryVector, ToolchainRoute } from "../contracts/toolchains";
 import { byId } from "../repository";
 import type { DialogueDeps, GenerateInput } from "./context";
+import type { ArtifactOpenRequest } from "./artifact-open";
 import { operationRejection } from "./operation-authority";
 import { consumeAnswer } from "./result-intake";
 
@@ -44,12 +45,16 @@ export type ToolExecutor = (
 		signal: AbortSignal;
 		receipt?: Receipt;
 		routedSteps?: readonly RoutedPipelineStep[];
+		/** A named or default assignee resolved by the host before toolchain retrieval. */
+		standingAssignee?: string;
 		/** The searches and hand-overs this generation made before this call. */
 		exchange: readonly ExchangeStep[];
 	},
 ) => Promise<ToolOutcome>;
 
 export type GenerationOutcome = {
+	screenOnly?: boolean;
+	artifactOpen?: ArtifactOpenRequest;
 	/** Publishes visible output, or returns the host's spoken fallback when the write fails. */
 	finishSilentReplyInTransaction?: (db: Database) => string;
 	debugTarget?: string;
@@ -107,6 +112,7 @@ export function candidateOf(
 		...(card.instant ? { inputs: card.instant.parameters } : {}),
 		...(card.read ? { inputs: card.read.parameters } : {}),
 		...(card.taskInputs ? { inputs: card.taskInputs } : {}),
+		...(card.commandInputs ? { commandInputs: card.commandInputs } : {}),
 		...(targets ? { targets } : {}),
 	};
 }

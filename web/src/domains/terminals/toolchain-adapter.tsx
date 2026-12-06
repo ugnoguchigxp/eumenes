@@ -18,6 +18,9 @@ const MESSAGES: Record<string, string> = {
 	terminal_not_found: "このセッションは既に終了しています。",
 	terminal_workspace_busy:
 		"Claude Code の作業フォルダーが使用中です。空いてから開き直してください。",
+	terminal_workspace_releasing:
+		"このセッションは終了処理中です。完了してからやり直してください。",
+	terminal_workspace_unregistered: "作業フォルダーの設定が見つかりません。",
 };
 const rejected = (error: unknown): Receipt => ({
 	status: "rejected",
@@ -36,6 +39,7 @@ export const terminalsWebAdapter: WebArtifactAdapter = {
 	useArtifact({ client, artifact, artifactRevisionId, notify }) {
 		const source = artifact.sourceBindings[0]?.source ?? "terminals";
 		const sizes = useRef(new Map<string, { cols: number; rows: number }>());
+		const lastSize = useRef<{ cols: number; rows: number } | null>(null);
 		const list = useQuery({
 			// Refreshed on backend change events, so sessions the conversation starts appear here.
 			queryKey: [queryRoots.terminals, client.identity, artifactRevisionId],
@@ -58,7 +62,10 @@ export const terminalsWebAdapter: WebArtifactAdapter = {
 			(_source: string, sessionId: string) =>
 				createTerminalConnection(client, sessionId, {
 					onEnded: reload,
-					onResized: (size) => sizes.current.set(sessionId, size),
+					onResized: (size) => {
+						lastSize.current = size;
+						sizes.current.set(sessionId, size);
+					},
 					onInputFailed: () =>
 						notify("入力を送信できませんでした。接続を確認してください。"),
 				}),
@@ -103,7 +110,7 @@ export const terminalsWebAdapter: WebArtifactAdapter = {
 				const id = typeof event.values.id === "string" ? event.values.id : "";
 				try {
 					if (event.action === "terminal-start")
-						await client.startTerminal(INITIAL_SIZE);
+						await client.startTerminal(lastSize.current ?? INITIAL_SIZE);
 					else if (event.action === "terminal-restart")
 						await client.restartTerminal(
 							id,

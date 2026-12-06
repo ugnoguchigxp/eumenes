@@ -156,7 +156,7 @@ export function createDispatcher(
 			if (!moved) return;
 			try {
 				if (!sessions.isLive(session)) throw new Error("terminal_not_running");
-				sessions.paste(session, row.prompt);
+				await sessions.paste(session, flight);
 			} catch {
 				await fail(row, session);
 				return;
@@ -179,7 +179,7 @@ export function createDispatcher(
 			entry.mode = row.mode;
 			entry.cwd = project.cwd;
 			try {
-				sessions.launch(entry, {
+				await sessions.launch(entry, {
 					size: reuse?.size ?? DEFAULT_TERMINAL_SIZE,
 					claude: {
 						resume: row.target === "conversation",

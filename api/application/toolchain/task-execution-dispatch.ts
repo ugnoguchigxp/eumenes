@@ -3,6 +3,7 @@ import { taskAutonomy } from "./task-autonomy";
 import { isStandardExecutionSource } from "../../domains/tool-runtime";
 import type { ToolchainRoutingPort } from "../../domains/dialogue";
 import type { DialogueService } from "../../domains/dialogue";
+import type { BoundInvocation } from "../../domains/dialogue/contracts/toolchains";
 import type {
 	ChildExecution,
 	ChildResult,
@@ -20,6 +21,45 @@ type DeferredCommand = {
 	bindingRevisionId: string;
 	prepare(signal: AbortSignal): Promise<void>;
 };
+type DirectCommand = { kind: "direct_command"; invocation: BoundInvocation };
+
+function directCommand(
+	routing: ToolchainRoutingPort,
+	db: Database,
+	child: ChildExecution,
+): DirectCommand {
+	const set = routing.commandSetInTransaction(
+		db,
+		child.chainRevisionId,
+	).binding;
+	const tool = set?.tools[0];
+	const port = routing.bound;
+	if (
+		!set ||
+		set.tools.length !== 1 ||
+		!tool?.conversationRequestField ||
+		!port
+	)
+		throw new Error("capability_unavailable");
+	const parsed = port.parseInvocation(
+		set,
+		tool.id,
+		child.arguments,
+		child.request,
+	);
+	if (!parsed.ok) throw new Error(parsed.code);
+	return {
+		kind: "direct_command",
+		invocation: {
+			bindingRevisionId: set.bindingRevisionId,
+			adapterRef: set.adapterRef,
+			packageRevisionId: set.packageRevisionId,
+			toolRevisionId: parsed.toolRevisionId,
+			operationName: parsed.operationName,
+			input: parsed.input,
+		},
+	};
+}
 
 export function taskExecutionDispatch(
 	host: TaskExecutionHost,
@@ -27,7 +67,7 @@ export function taskExecutionDispatch(
 	readReference: ToolchainExecutionPort["readReferenceInTransaction"],
 ): Pick<ToolchainExecutionPort, "prepareInTransaction" | "execute"> {
 	const { store, capabilities, agents, routing, dialogue, inference } = host;
-	const { resolve, live, research, bound } = context;
+	const { live, research, bound } = context;
 	function withReferenceData(db: Database, child: ChildExecution) {
 		const input = {
 			...child,
@@ -70,14 +110,70 @@ export function taskExecutionDispatch(
 			return commandInput(db, withReferenceData(db, child));
 		});
 	}
+	function invokeBound(
+		db: Database,
+		child: ChildExecution,
+		command: BoundInvocation,
+		calls: number,
+	): ChildResult {
+		if (child.source.origin === "autonomous") {
+			const policy = host.registry
+				.get(command.adapterRef)
+				?.describe()
+				.operations.get(command.operationName);
+			if (policy?.effect !== "read" && policy?.autonomy !== "create")
+				throw new Error("agency_approval_required");
+		}
+		const actionCapability = capabilities.prepareBoundInTransaction(
+			db,
+			{
+				rootRunId: child.source.runId,
+				taskId: child.id,
+				cancelEpoch: child.revision,
+			},
+			command.packageRevisionId,
+			command.toolRevisionId,
+			command.input,
+		);
+		agents.startInTransaction(db, {
+			rootRunId: child.source.runId,
+			deadline: child.deadline,
+			execution: { ...child, modelCalls: child.modelCalls - calls },
+			actionCapability,
+			input: {
+				kind: "action",
+				question: child.request,
+				originalRequest: child.source.request,
+				command,
+			},
+		});
+		const dispatchId = child.dispatchId ?? child.id;
+		const accepted = agents.executionChildInTransaction(db, dispatchId);
+		if (!accepted?.action)
+			return result(
+				"failed",
+				{ kind: "bound" },
+				accepted?.root.error_code ?? "operation_rejected",
+				total(child, calls),
+			);
+		if (accepted.ticket)
+			agents.adoptExecutionChildInTransaction(db, dispatchId);
+		return bound(db, child, {
+			kind: "bound",
+			dispatchId,
+			adapterRef: command.adapterRef,
+			operationId: accepted.action.operation_id,
+			calls,
+		});
+	}
 	return {
 		prepareInTransaction(db, child) {
 			if (!isStandardExecutionSource(child.source))
 				throw new Error("execution_source_invalid");
-			live(db, child);
-			child = withReferenceData(db, child);
-			const resolved = resolve(db, child);
+			const resolved = live(db, child);
 			const { execution: kind, binding } = resolved.runtime;
+			if (binding?.directRequest) return directCommand(routing, db, child);
+			child = withReferenceData(db, child);
 			if (kind === "command") {
 				const adapter = binding && host.registry.get(binding.adapterRef);
 				const prepare = adapter?.commandPreparationInTransaction?.(db);
@@ -155,6 +251,7 @@ export function taskExecutionDispatch(
 				throw new Error("execution_source_invalid");
 			const prepared = raw as
 				| { kind: "command"; input: CommandInput }
+				| DirectCommand
 				| DeferredCommand
 				| {
 						kind: "instant";
@@ -209,6 +306,12 @@ export function taskExecutionDispatch(
 					return research(db, child);
 				});
 			}
+			if (prepared.kind === "direct_command")
+				return store.write((db) => {
+					live(db, child);
+					signal.throwIfAborted();
+					return invokeBound(db, child, prepared.invocation, 0);
+				});
 			if (prepared.kind !== "command" && prepared.kind !== "deferred_command")
 				return prepared.result;
 			const input =
@@ -246,62 +349,7 @@ export function taskExecutionDispatch(
 						translated.command,
 					);
 				}
-				const command = translated.invocation;
-				if (child.source.origin === "autonomous") {
-					const policy = host.registry
-						.get(command.adapterRef)
-						?.describe()
-						.operations.get(command.operationName);
-					if (policy?.effect !== "read" && policy?.autonomy !== "create")
-						throw new Error("agency_approval_required");
-				}
-				const actionCapability = capabilities.prepareBoundInTransaction(
-					db,
-					{
-						rootRunId: child.source.runId,
-						taskId: child.id,
-						cancelEpoch: child.revision,
-					},
-					command.packageRevisionId,
-					command.toolRevisionId,
-					command.input,
-				);
-				agents.startInTransaction(db, {
-					rootRunId: child.source.runId,
-					deadline: child.deadline,
-					execution: { ...child, modelCalls: child.modelCalls - 1 },
-					actionCapability,
-					input: {
-						kind: "action",
-						question: child.request,
-						originalRequest: child.source.request,
-						command,
-					},
-				});
-				const accepted = agents.executionChildInTransaction(
-					db,
-					child.dispatchId ?? child.id,
-				);
-				if (!accepted?.action)
-					return result(
-						"failed",
-						{ kind: "bound" },
-						accepted?.root.error_code ?? "operation_rejected",
-						total(child, 1),
-					);
-				const ref = {
-					kind: "bound",
-					dispatchId: child.dispatchId ?? child.id,
-					adapterRef: command.adapterRef,
-					operationId: accepted.action.operation_id,
-					calls: 1,
-				};
-				if (accepted.ticket)
-					agents.adoptExecutionChildInTransaction(
-						db,
-						child.dispatchId ?? child.id,
-					);
-				return bound(db, child, ref);
+				return invokeBound(db, child, translated.invocation, 1);
 			});
 		},
 	};

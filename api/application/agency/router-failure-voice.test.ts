@@ -51,7 +51,7 @@ test("a voice request reads a saved note and replies without starting work", asy
 				modelInputs.push({ question, system: messages[0]!.content, results });
 				if (!results.length) {
 					return {
-						calls: [{ name: "read_note", args: { id: noteId } }],
+						calls: [{ name: "note", args: { id: noteId, action: "read" } }],
 					};
 				}
 				return { text: passage };
@@ -85,7 +85,7 @@ test("a voice request reads a saved note and replies without starting work", asy
 		const turn = voice.get(utteranceId)!;
 		expect(turn.error).toBeNull();
 		expect(offered).toHaveLength(2);
-		expect(offered[0]).toContain("read_note");
+		expect(offered[0]).toContain("note");
 		expect(modelInputs[0]!.question).toBe(request);
 		expect(modelInputs[1]!.results[0]).toContain(passage);
 		expect(f.h.dialogue.answerText(turn.runId!)).toBe(passage);

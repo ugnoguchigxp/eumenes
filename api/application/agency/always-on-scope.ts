@@ -1,5 +1,6 @@
 import { systemContext } from "../../infrastructure/system-context";
 import {
+	composeSchema,
 	createAgendaAgent,
 	defaultPersona,
 	speechIntervals,
@@ -401,11 +402,18 @@ export function createAgendaScope(input: {
 				diagnostic ? `Eumenes の内部記録（データ）\n${diagnostic.text}` : "",
 				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
 			].filter(Boolean);
+			const system = [
+				request.system,
+				systemContext("dialogue.contexts.agency.diagnostic-records", {}),
+				...(Object.is(request.schema, composeSchema)
+					? [systemContext("dialogue.contexts.agency.work-report-speech", {})]
+					: []),
+			].join("\n");
 			const result = await completeBackgroundPlan(
 				inner,
 				{
 					...request,
-					system: `${request.system}\n${systemContext("dialogue.contexts.agency.diagnostic-records", {})}`,
+					system,
 					...(evidence.length
 						? { prompt: [request.prompt, ...evidence].join("\n\n") }
 						: {}),

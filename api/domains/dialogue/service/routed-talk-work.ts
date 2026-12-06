@@ -19,9 +19,15 @@ const log = getLogger("dialogue");
 
 /**
  * What `delegate` may do to work already handed over (the agent's `assignments`): the user's answer to its question,
- * a change of its conditions, or calling it off. It goes the way a request does; the agency's host takes it.
+ * a change of its conditions, calling it off, or deciding a registered goal's start confirmation.
  */
-export const ASSIGNMENT_ACTIONS = ["answer", "amend", "cancel"] as const;
+export const ASSIGNMENT_ACTIONS = [
+	"answer",
+	"amend",
+	"cancel",
+	"approve",
+	"decline",
+] as const;
 
 /** The reply's two tools; what they do is the host's text, when to use them the agent's rules. */
 export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
@@ -54,6 +60,11 @@ export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
 					maxLength: REQUEST_CHARS,
 					description: "担当への作業指示全文",
 				},
+				inputs: {
+					type: "object",
+					additionalProperties: true,
+					description: "候補の commandInputs に示された項目だけ",
+				},
 				diagnosticRef: { type: "string", description: "該当診断参照 e<n>" },
 				refs: {
 					type: "array",
@@ -73,7 +84,7 @@ export const TALK_WORK_TOOLS: readonly AgentToolDefinition[] = [
 					additionalProperties: false,
 					required: ["id", "action"],
 					description:
-						"進行中の仕事（assignments の id）への操作。答え・変更後の条件は request",
+						"assignments の操作。答え・変更後の条件は request。登録目標の着手確認への本人の明示の同意は approve、見送りは decline。request に今回の発言をそのまま引用する。",
 					properties: {
 						id: { type: "string" },
 						action: { type: "string", enum: [...ASSIGNMENT_ACTIONS] },
@@ -129,6 +140,9 @@ export function createTalkWork(turn: Turn) {
 				execution: choice.execution,
 				...(choice.execution === "task" && choice.inputs
 					? { inputs: choice.inputs }
+					: {}),
+				...(choice.commandInputs
+					? { commandInputs: choice.commandInputs }
 					: {}),
 				...(choice.produces?.length ? { produces: choice.produces } : {}),
 				...(choice.role ? { role: choice.role } : {}),
@@ -200,7 +214,15 @@ export function createTalkWork(turn: Turn) {
 				next: TOOL_NAMES.search,
 			});
 		const choice = found.get(args.toolchain);
-		if (!choice) return answer({ delegated: false, code: "unknown_toolchain" });
+		// Not among the candidates held for this turn (never found, or its saved revision was replaced): the reply searches
+		// again rather than ending the turn on the refusal (2026-12-06: the saved Claude Code candidate was dropped after its
+		// revision changed, and the agent told the person the request failed).
+		if (!choice)
+			return answer({
+				delegated: false,
+				code: "unknown_toolchain",
+				next: TOOL_NAMES.search,
+			});
 		const selectedRefs = delegateArgs.shape.refs.safeParse(args.refs);
 		if (!selectedRefs.success) {
 			log.warn("dialogue.operation_rejected", {
@@ -214,6 +236,13 @@ export function createTalkWork(turn: Turn) {
 			});
 		}
 		// The reply owns the request. The fill supplies arguments specific to the selected toolchain.
+		const inputs = delegateArgs.shape.inputs.safeParse(args.inputs);
+		if (!inputs.success || (inputs.data && !choice.commandInputs))
+			return answer({
+				delegated: false,
+				code: "invalid_arguments",
+				field: "inputs",
+			});
 		const said = turn.said();
 		const filled = await fieldsOf(
 			turn,
@@ -261,6 +290,7 @@ export function createTalkWork(turn: Turn) {
 				? { refs: resources }
 				: {}),
 			...given,
+			...(inputs.data ? { inputs: inputs.data } : {}),
 			...(selectedRefs.data === undefined ? {} : { refs: selectedRefs.data }),
 			...(typeof args.diagnosticRef === "string"
 				? { diagnosticRef: args.diagnosticRef }

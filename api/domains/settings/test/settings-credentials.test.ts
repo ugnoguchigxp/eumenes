@@ -579,6 +579,7 @@ test("agency defaults, also for saved documents without it", async () => {
 	const h = await setup();
 	const defaultAgency = {
 		actions: { enabled: true, maxConcurrent: 1, dailyLimit: 3 },
+		goalWorkMode: "automatic" as const,
 		interests: [],
 		emotion: true,
 	};
@@ -607,6 +608,7 @@ test("agency persists through apply", async () => {
 	const s = h.settings.get();
 	s.agency = {
 		actions: { enabled: false, maxConcurrent: 2, dailyLimit: 5 },
+		goalWorkMode: "confirm",
 		interests: ["a", "b", "c"],
 		emotion: false,
 	};
@@ -623,6 +625,7 @@ test("agency rejects out-of-range values and unknown fields", async () => {
 		settingsSchema.safeParse({ ...s, agency: { ...s.agency, ...patch } })
 			.success;
 	expect(withAgency({})).toBe(true);
+	expect(withAgency({ goalWorkMode: "every_step" })).toBe(false);
 	// The removed fields are not accepted any more (a stored document loses them in the migration).
 	expect(withAgency({ idleSec: 20 })).toBe(false);
 	expect(withAgency({ maxUnanswered: 1 })).toBe(false);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * An operation on the registered goals (the agenda's ten slots), asked through the `memory` tool with `kind: goal`
+ * An operation on the registered goals (the agenda's ten slots), decoded from the `memory` tool
  * (spec/.archived/goal-memory-tool-integration-design-2026-11-29.md). The agent names a slot and, for a design it was
  * shown, the design note: the host resolves the goal's id, its revision and the design's digest, so none of them is
  * copied by the model. The agency's host applies it; a conversation without one refuses it.
@@ -31,7 +31,7 @@ const workPermission = z
 	.strict();
 
 const desiredState = z.string().trim().min(1).max(500);
-const goalFields = z
+export const goalFields = z
 	.object({
 		action: z.enum(GOAL_ACTIONS),
 		/** The slot (1 to 10). A registration without one takes the first free slot. */
@@ -50,7 +50,6 @@ const goalFields = z
 	})
 	.strict();
 
-// A refinement alone would omit the registration requirement from the model's tool schema.
 export const goalOperation = z.union([
 	goalFields.extend({ action: z.literal("register"), desiredState }),
 	goalFields

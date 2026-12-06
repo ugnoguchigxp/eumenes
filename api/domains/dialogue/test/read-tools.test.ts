@@ -362,6 +362,103 @@ test("the conversation log is read from before the current words, the recent run
 	expect(runs).not.toContain("さっきの依頼はどう扱われた");
 });
 
+test("reading history can save a reply when a prior answer depends on a superseded message", async () => {
+	h = await setup({ memory: true });
+	h.state.steps.push(...reply("前の行き先は京都です。"));
+	const past = await h.say("行き先は京都です。");
+	await h.conversation.correct({
+		messageId: past.inputMessageId,
+		text: "行き先は奈良です。",
+	});
+
+	const memory = h.memory!.referenceInputs;
+	const stale = h.store.read((db) =>
+		memory.staleInTransaction(
+			db,
+			memory.captureInTransaction(db, { messageIds: [past.answerMessageId!] })
+				.sources,
+		),
+	);
+	expect(stale.map((ref) => memory.targetOf(ref))).toContainEqual({
+		kind: "message",
+		id: past.inputMessageId,
+	});
+
+	const before = h.state.calls.length;
+	const historyReply = [
+		choice({ choice: "none" }),
+		{ calls: [{ name: "read_history", args: {} }] },
+		{ text: "行き先は奈良です。" },
+	];
+	h.state.steps.push(...historyReply, ...historyReply);
+	const accepted = await h.dialogue.submit({
+		requestId: crypto.randomUUID(),
+		conversationId: "main",
+		text: "会話ログを読み直して、行き先を教えてください。",
+	});
+	const finished = await h.dialogue.waitForTerminal(accepted.id, {
+		timeoutMs: 5000,
+	});
+	expect(finished).toMatchObject({
+		status: "completed",
+		jobId: accepted.jobId,
+	});
+	expect(h.dialogue.answerText(accepted.id)).toBe("行き先は奈良です。");
+	const result = h.state.calls
+		.slice(before)
+		.map(toolResult)
+		.findLast((text) => text?.startsWith("会話ログの記録です"));
+	expect(result).toContain("利用者: 行き先は奈良です。");
+	expect(result).not.toContain("前の行き先は京都です。");
+});
+
+test("an answer is regenerated if a message changes after read_history returns it", async () => {
+	h = await setup({ memory: true });
+	const messageId = "saved-travel-plan";
+	await h.conversation.append({
+		id: messageId,
+		conversationId: "main",
+		role: "user",
+		text: "以前の行き先は京都です。",
+		createdAt: new Date(Date.now() - 60_000).toISOString(),
+		runId: null,
+	});
+	const executeStream = h.larm.executeStream!;
+	let corrected = false;
+	h.larm.executeStream = async (...args) => {
+		if (
+			!corrected &&
+			args[1].some(
+				(message) =>
+					message.role === "tool" &&
+					message.content.includes("以前の行き先は京都です。"),
+			)
+		) {
+			await h!.conversation.correct({ messageId, text: "行き先は奈良です。" });
+			corrected = true;
+		}
+		return executeStream(...args);
+	};
+	for (const text of ["以前の行き先は京都です。", "行き先は奈良です。"])
+		h.state.steps.push(
+			choice({ choice: "none" }),
+			{ calls: [{ name: "read_history", args: {} }] },
+			{ text },
+		);
+	const accepted = await h.dialogue.submit({
+		requestId: crypto.randomUUID(),
+		conversationId: "main",
+		text: "会話ログを読んで行き先を教えてください。",
+	});
+	const finished = await h.dialogue.waitForTerminal(accepted.id, {
+		timeoutMs: 5000,
+	});
+	expect(corrected).toBe(true);
+	expect(finished?.status).toBe("completed");
+	expect(finished?.jobId).not.toBe(accepted.jobId);
+	expect(h.dialogue.answerText(accepted.id)).toBe("行き先は奈良です。");
+});
+
 test("a tool the talk turn was not offered is refused and never run; its next call answers", async () => {
 	h = await setup();
 	h.state.steps.push(

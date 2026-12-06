@@ -132,6 +132,7 @@ export * from "./components/ExternalAppLauncher";
 
 export * from "./components/VisualAnalysis";
 export * from "./components/UsageDashboard";
+export * from "./components/OthelloBoard";
 
 export type {
 	MarkdownCurrent,

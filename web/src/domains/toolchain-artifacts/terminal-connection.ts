@@ -100,10 +100,15 @@ export function createTerminalConnection(
 			pending = pending.slice(end);
 			try {
 				await client.terminalInput(sessionId, chunk);
-			} catch {
+			} catch (error) {
 				// The run ended or the link dropped; typed input is not replayed later.
 				pending = "";
 				hooks.onInputFailed();
+				if (
+					error instanceof ApiError &&
+					(error.status === 404 || error.status === 409)
+				)
+					hooks.onEnded();
 			}
 		}
 		sending = false;
@@ -144,7 +149,10 @@ export function createTerminalConnection(
 						delay = Math.min(delay * 2, RECONNECT_MS.max);
 					}
 				})();
-				return () => abort.abort();
+				return () => {
+					clearTimeout(resizeTimer);
+					abort.abort();
+				};
 			},
 		},
 		input(data) {

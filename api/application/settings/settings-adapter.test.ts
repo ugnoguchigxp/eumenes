@@ -448,7 +448,7 @@ test("the registered settings bundle applies a draft through the action ledger a
 			eventCreatedAt: new Date(now).toISOString(),
 			eventExpiresAt: new Date(now + 60_000).toISOString(),
 			artifactId: "tab-1",
-			artifactRevisionId: "artifact:settings.conversation@15",
+			artifactRevisionId: "artifact:settings.conversation@16",
 			source,
 			sourceRevision: revision,
 			actionId: "apply",
@@ -461,6 +461,7 @@ test("the registered settings bundle applies a draft through the action ledger a
 		{ fieldId: "conversation.agent-name", value: "アルフレッド" },
 		{ fieldId: "agency.debug-mode", value: "true" },
 		{ fieldId: "agency.speech-interval", value: "60" },
+		{ fieldId: "agency.goal-work-mode", value: "confirm" },
 		{ fieldId: "conversation.persona", value: "maid" },
 	]);
 	expect(accepted.request.status).toBe("accepted");
@@ -472,6 +473,7 @@ test("the registered settings bundle applies a draft through the action ledger a
 	expect(h.settings.get().agency).toMatchObject({
 		debugMode: true,
 		speechIntervalSec: 60,
+		goalWorkMode: "confirm",
 	});
 	// The same draft against the old revision is a conflict the screen can show.
 	const stale = await send(revision, [

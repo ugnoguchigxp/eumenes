@@ -26,6 +26,7 @@ import { offlineBundleHost } from "./toolchain-adapters";
 const backends = new Set([
 	"development-supervision",
 	"docling",
+	"othello",
 	"web",
 	"web-note",
 	"inspect-source",

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ValidationFailure } from "../../../infrastructure/validation-log";
 import { parseCall } from "../service/generation-tools";
 
 test("the argument schemas leave each tool's required fields to the host's check", () => {
@@ -112,4 +113,67 @@ test("a goal operation rides on a goal request, with the user's words for every 
 	expect(() =>
 		parseCall(call({ kind: "forget", goal: { action: "list" } })),
 	).toThrow();
+});
+
+test("flat memory arguments preserve the original call and report errors on flat fields", () => {
+	const remembered = {
+		action: "remember",
+		what: "飲み物の好み",
+		text: "紅茶が好き",
+		quote: "紅茶が好き",
+		recordKind: "preference",
+		semanticKey: "drink.preference",
+		subject: "self",
+		validFrom: "2026-12",
+	};
+	const call = (args: unknown) => ({
+		id: "c1",
+		name: "memory",
+		arguments: JSON.stringify(args),
+	});
+	const original = call(remembered);
+	expect(parseCall(original)).toMatchObject({
+		call: original,
+		args: {
+			kind: "remember",
+			memory: {
+				kind: "preference",
+				text: "紅茶が好き",
+				subject: "self",
+				validFrom: "2026-12",
+			},
+		},
+	});
+	expect(
+		parseCall(call({ action: "record_goal", what: "毎朝走りたい" })),
+	).toMatchObject({ args: { kind: "goal", what: "毎朝走りたい" } });
+	expect(parseCall(call({ action: "goal_list" }))).toMatchObject({
+		args: { kind: "goal", goal: { action: "list" } },
+	});
+	const badCalls = [
+		[{ ...remembered, recordKind: undefined }, "recordKind"],
+		[{ ...remembered, sensitive: "yes" }, "sensitive"],
+		[{ ...remembered, validFrom: "2026/12" }, "validFrom"],
+		[{ ...remembered, slot: 2 }, "slot"],
+		[
+			{
+				action: "goal_revoke_work",
+				slot: 2,
+				quote: "取り消して",
+				permitId: "p1",
+			},
+			"permitRevision",
+		],
+	];
+	for (const [args, field] of badCalls) {
+		try {
+			parseCall(call(args));
+			throw new Error("accepted an invalid flat memory call");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ValidationFailure);
+			expect((error as ValidationFailure).repair).toContainEqual(
+				expect.objectContaining({ path: field }),
+			);
+		}
+	}
 });

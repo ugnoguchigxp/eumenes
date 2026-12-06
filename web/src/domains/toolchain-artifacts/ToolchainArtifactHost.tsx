@@ -9,7 +9,14 @@ import { Model3dViewer } from "../model3d/Model3dViewer";
 import { Model3dThumbnail } from "../model3d/Model3dThumbnail";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteLibraryImage } from "../../media/use-image-library";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import type { EumenesClient } from "../../../../client";
 import { queryRoots } from "../../queryKeys";
@@ -291,9 +298,10 @@ function AdapterScreen({
 		snapshot,
 		documentFields,
 	});
-	useEffect(() => {
+	// A child can dispatch an automatic action from a passive effect on this commit.
+	useLayoutEffect(() => {
 		latest.current = { state, snapshot, documentFields };
-	});
+	}, [state, snapshot, documentFields]);
 	const getLatest = useCallback(() => latest.current, []);
 	const { describe, dispatcherRef, notice, setNotice, settledEpoch } =
 		useActionWiring({

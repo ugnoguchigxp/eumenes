@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-	READ_NOTE,
-	SHOW_NOTE,
-	SET_QUIET,
-	type AgendaGoalContext,
-} from "eumenes-agency/agenda";
+import { SET_QUIET, type AgendaGoalContext } from "eumenes-agency/agenda";
 import {
 	CLAUDE_CODE,
 	createGoalStore,
@@ -285,7 +280,7 @@ test("forgetting a research input revokes a design even when the designer did no
 		await g.start();
 		const design = await g.design();
 		const [read] = await g.say("設計書を読んでください。", [
-			{ name: READ_NOTE, args: { id: design.id } },
+			{ name: "note", args: { id: design.id, action: "read" } },
 		]);
 		expect(read).toContain(researchBody);
 		await g.f.h.memory!.forget({
@@ -295,8 +290,8 @@ test("forgetting a research input revokes a design even when the designer did no
 		});
 		expect(g.f.documents.forgotten).toContain(design.id);
 		const replies = await g.say("同じ設計書を表示してください。", [
-			{ name: READ_NOTE, args: { id: design.id } },
-			{ name: SHOW_NOTE, args: { id: design.id } },
+			{ name: "note", args: { id: design.id, action: "read" } },
+			{ name: "note", args: { id: design.id, action: "show" } },
 		]);
 		expect(replies).toEqual(["refused: no_such_note", "refused: no_such_note"]);
 		expect(g.f.documents.links).toHaveLength(0);
@@ -353,7 +348,7 @@ test("permission given before design authorizes the first design only", async ()
 		});
 		const first = await g.design();
 		const [visible] = await g.say("3番の設計書を読んでください。", [
-			{ name: READ_NOTE, args: { id: first.id } },
+			{ name: "note", args: { id: first.id, action: "read" } },
 		]);
 		expect(visible).toContain(agendaText);
 		await cancelAgendaItem(g.profile(), itemId);

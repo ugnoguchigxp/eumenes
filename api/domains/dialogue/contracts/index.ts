@@ -111,6 +111,8 @@ export const runSchema = z.object({
 	specialistSessionId: z.string().nullable(),
 	/** The toolchain a screen's form submit named; the run skips the main agent's selection. */
 	pinnedToolchainId: z.string().nullable().optional(),
+	/** The public launcher revision this completed run requested the Web workspace to open. */
+	artifactOpenRevisionId: z.string().optional(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });
@@ -299,33 +301,38 @@ export type WorldRecords = {
  * current interests, intents and what it means to say, as reference lines (never instructions), and its
  * opportunity when work changes.
  */
+export type AssignmentRequest = {
+	toolchainId: string;
+	revisionId: string;
+	title: string;
+	request: string;
+	references: import("../../tool-runtime").ExecutionReference[];
+	source: import("./agency-always-on").AssignmentSource;
+	details?: import("./agency-always-on").AssignmentDetails;
+	/** Source messages that supplied conditions or the version of the plan the user accepted. */
+	basisRefs?: readonly string[];
+	/** The toolchain's screen opens only after the assignee starts. */
+	adapterRef?: string;
+	/** A form submit supplies user authority without adding spoken words to the conversation. */
+	userMessage?: { id: string; text: string };
+};
+
+export type AssignmentResult =
+	| { status: "accepted"; id: string }
+	| { status: "refused"; code: string; id?: string };
+
 export interface AgencyLayerPort {
 	/**
 	 * Work the user asks a task toolchain for, held by the agent as its own assignment, as a research is (spec
 	 * toolchain-assignment-as-research-2026-11-25.md): accepted with the agent's item id, or refused (a duplicate
 	 * names the item that does it already).
 	 */
-	assign?(input: {
-		toolchainId: string;
-		revisionId: string;
-		title: string;
-		request: string;
-		references: import("../../tool-runtime").ExecutionReference[];
-		source: import("./agency-always-on").AssignmentSource;
-		details?: import("./agency-always-on").AssignmentDetails;
-		/**
-		 * The toolchain binding's adapter, for the user's own `delegate` request: the status tells the Web to open that
-		 * adapter's registered screen. Not given for a screen's form submit (the screen is open already).
-		 */
-		adapterRef?: string;
-		/**
-		 * A screen's form submit: its message is not words of the talk (an artifact), yet it is the user's own action
-		 * on the screen, so the agent takes it as the user's request for this assignment only.
-		 */
-		userMessage?: { id: string; text: string };
-	}):
-		| { status: "accepted"; id: string }
-		| { status: "refused"; code: string; id?: string };
+	assign?(input: AssignmentRequest): AssignmentResult;
+	/** Checkpoints the assignment in the same writer transaction as the conversation's receipt. */
+	assignWorkInTransaction?(
+		db: Database,
+		input: AssignmentRequest,
+	): AssignmentResult & { committed?(): void; rollback?(): void };
 	isCurrentInputInTransaction?(
 		db: Database,
 		input: { sources: readonly string[]; complete: boolean },

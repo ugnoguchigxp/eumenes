@@ -93,6 +93,7 @@ export type AgendaAssignment = {
 	references: ExecutionReference[];
 	/** The user's words the request was made in: the toolchain takes the work as the user's, not the agency's. */
 	source: AssignmentSource;
+	basisRefs?: readonly string[];
 	details?: AssignmentDetails;
 	/**
 	 * The adapter whose registered screen the Web opens once the assignment has started (the user's own `delegate`
@@ -205,6 +206,7 @@ const snapshotSchema = z.strictObject({
 					request: z.string(),
 					digest: z.string().min(1),
 				}),
+				basisRefs: strings.optional(),
 				details: assignmentDetails.optional(),
 				adapterRef: z.string().min(1).optional(),
 			}),
@@ -244,6 +246,10 @@ export function isAgendaSnapshot(value: unknown): value is AgendaHostSnapshot {
 /** Message ids refer to the user's lines; a corrected line is `<id>:c<seq>` for the agent. */
 export const baseRef = (ref: string) => ref.replace(/:c\d+$/u, "");
 
+export const assignmentSources = (assignment: AgendaAssignment) => [
+	...new Set([assignment.source.messageId, ...(assignment.basisRefs ?? [])]),
+];
+
 /** Every reference the checkpoint rests on (dependency registration and forgetting reach). */
 export function agendaSources(value: AgendaHostSnapshot): string[] {
 	return [
@@ -255,7 +261,7 @@ export function agendaSources(value: AgendaHostSnapshot): string[] {
 				...n.refs.map(baseRef),
 				...(n.inputs ?? []),
 			]),
-			...(value.assignments ?? []).map((a) => a.source.messageId),
+			...(value.assignments ?? []).flatMap(assignmentSources),
 			...(value.awayMaterials ?? []).flatMap((m) => [
 				m.messageId,
 				...m.refs.map(baseRef),
@@ -288,7 +294,7 @@ export function forgetAgenda(
 	// An assignment rests on the user's words it was asked in: with them it goes, and its item and ticket with it.
 	const lostAssignments = new Set(
 		(value.assignments ?? [])
-			.filter((a) => gone([a.source.messageId]))
+			.filter((a) => gone(assignmentSources(a)))
 			.map((a) => a.itemId),
 	);
 	const tickets = value.tickets.filter(

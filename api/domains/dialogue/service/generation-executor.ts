@@ -19,7 +19,7 @@ export function createGenerationExecutor(
 	const x = createExecutorContext(deps, ctx);
 	const execute: ToolExecutor = (
 		call,
-		{ signal, receipt, exchange, routedSteps },
+		{ signal, receipt, exchange, routedSteps, standingAssignee },
 	) =>
 		measureStage(
 			"dialogue",
@@ -31,7 +31,7 @@ export function createGenerationExecutor(
 					case "memory":
 						return memory(x, call, call.args);
 					case "find_toolchain":
-						return find(x, call, call.args.query, signal);
+						return find(x, call, call.args.query, signal, standingAssignee);
 					case "delegate":
 						return delegate(x, call, call.args, signal, routedSteps);
 					default:

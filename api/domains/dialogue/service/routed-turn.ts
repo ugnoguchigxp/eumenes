@@ -6,13 +6,11 @@ import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { ValidationFailure } from "../../../infrastructure/validation-log";
 import { emotionEmojis } from "eumenes-agency";
-import { z } from "zod";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
 import {
 	ANSWER_TIMEOUT_CODE,
 	type AgentMessage,
 	type AgentToolCall,
-	type AgentToolDefinition,
 } from "../contracts";
 import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
 import { conversationOutput } from "./conversation-output";
@@ -24,10 +22,12 @@ import type {
 	ToolExecutor,
 	ToolOutcome,
 } from "./executor-context";
-import { memoryArgs, parseCall, TOOL_NAMES } from "./generation-tools";
+import { parseCall } from "./generation-tools";
+import { MEMORY_REQUEST_TOOL } from "./memory-tool";
 import { refusalText, toolResultText } from "./result-text";
 import { parseChoice, strictChoiceSchema } from "./routed-choice";
 import { createTalkWork } from "./routed-talk-work";
+import { routeWorkIntake } from "./routed-work-intake";
 import {
 	carriesExchange,
 	mergeReplyExchange,
@@ -37,33 +37,8 @@ import {
 const log = getLogger("dialogue");
 /** The host's words for a turn whose call failed before anything was said. */
 const SAID_FAILED = systemContext("dialogue.contexts.local.turn-failed", {});
-/** Strip non-structural string length bounds from the tool schema sent to the model; Zod still enforces them. */
-function compactToolSchema(schema: unknown): unknown {
-	if (Array.isArray(schema)) return schema.map(compactToolSchema);
-	if (!schema || typeof schema !== "object") return schema;
-	const out: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(schema)) {
-		if (key === "$schema" || key === "minLength" || key === "maxLength")
-			continue;
-		out[key] = compactToolSchema(value);
-	}
-	return out;
-}
-
-const memoryParameters = compactToolSchema(
-	z.toJSONSchema(memoryArgs.options[0]!),
-) as Record<string, unknown>;
-/** The memory calls one reply may make: a request, and the repairs of a refused one. */
+/** One memory request and the repairs of a refused call. */
 const MEMORY_CALLS = 3;
-/**
- * The `memory` tool as every reply reads it. The agency's host offers it too when the conversation does not (no
- * steward): the registered goals are operated through it.
- */
-export const MEMORY_REQUEST_TOOL: AgentToolDefinition = {
-	name: TOOL_NAMES.memory,
-	description: systemContext("dialogue.contexts.local.memory-request", {}),
-	parameters: memoryParameters,
-};
 
 export type RoutedTurnOptions = {
 	signal: AbortSignal;
@@ -158,8 +133,10 @@ export async function runConversationTurn(
 ): Promise<GenerationOutcome> {
 	const debug: Pick<GenerationOutcome, "debugTarget"> = {};
 	const turn = createTurn(deps, input, options, debug);
+	let work: Awaited<ReturnType<typeof routeWorkIntake>> = null;
 	try {
-		await turn.talk();
+		work = await routeWorkIntake(turn);
+		if (!work) await turn.talk();
 	} catch (error) {
 		const code = error instanceof Error ? error.message : "";
 		if (options.signal.aborted || turn.published() || !callFailed(code))
@@ -167,13 +144,18 @@ export async function runConversationTurn(
 		turn.recordReplyFailure(code);
 		turn.answer(SAID_FAILED);
 	}
-	log.info("dialogue.turn_routed", { kind: "talk", count: turn.calls() });
+	log.info("dialogue.turn_routed", {
+		kind: work ? "work_intake" : "talk",
+		count: turn.calls(),
+	});
 	options.signal.throwIfAborted();
 	const { receipt, emotion, imageAnswer, writeOutput, replyError } =
 		turn.result();
 	const readSources = collectReadSources(turn.executed);
 	return {
 		text: turn.said().trim(),
+		...(work?.screenOnly ? { screenOnly: true } : {}),
+		...(work?.artifactOpen ? { artifactOpen: work.artifactOpen } : {}),
 		...(replyError ? { replyError } : {}),
 		...(writeOutput
 			? {
@@ -256,7 +238,8 @@ function turnModelCall(
 				: null;
 		signal.throwIfAborted();
 		onCall();
-		const outgoing = (fitted?.messages ?? messages) as ChatMessage[];
+		let outgoing = (fitted?.messages ?? messages) as ChatMessage[];
+		const prepareCodexInput = fitted?.prepareCodexInput;
 		const receipt = await withLogContext({ phase: "generation" }, () =>
 			stream.call(
 				deps.larm,
@@ -270,6 +253,15 @@ function turnModelCall(
 					...session,
 					...(onDelta ? replySession() : {}),
 					...(fitted ? { context: fitted.context } : {}),
+					...(prepareCodexInput
+						? {
+								prepareCodexInput: async (threadId, callSignal) => {
+									const next = await prepareCodexInput(threadId, callSignal);
+									if (next) outgoing = next.messages as ChatMessage[];
+									return next;
+								},
+							}
+						: {}),
 					...extra,
 					...(onDelta && input.observeInput
 						? { observeInput: input.observeInput }
@@ -314,6 +306,7 @@ function createTurn(
 		name: string,
 		args: Record<string, unknown>,
 		routedSteps?: readonly RoutedPipelineStep[],
+		standingAssignee?: string,
 	): Promise<{ outcome: ToolOutcome } | { refused: ValidationFailure }> {
 		signal.throwIfAborted();
 		const raw = {
@@ -327,6 +320,7 @@ function createTurn(
 				signal,
 				...(receipt ? { receipt } : {}),
 				...(routedSteps ? { routedSteps } : {}),
+				...(standingAssignee ? { standingAssignee } : {}),
 				exchange,
 			});
 			executed.push({ call: parsed, outcome });

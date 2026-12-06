@@ -94,6 +94,8 @@ export const errorStatus = {
 	terminal_prompt_invalid: 400,
 	terminal_conversation_busy: 409,
 	terminal_workspace_busy: 409,
+	terminal_workspace_releasing: 409,
+	terminal_workspace_unregistered: 503,
 } as const satisfies Record<string, HttpErrorStatus>;
 
 /*

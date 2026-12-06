@@ -38,7 +38,16 @@ type BoundCapability = GoalCapability & {
 	readonly operationRef: string;
 	readonly permitId: string;
 	readonly permitRevision: number;
+	readonly permitScopeDigest: string;
 };
+
+const permitScopeDigest = ({
+	toolchainRevisionId,
+	workspace,
+	scope,
+	policyGeneration,
+}: GoalPermit) =>
+	goalDigest([toolchainRevisionId, workspace, scope, policyGeneration]);
 export interface GoalSurface {
 	readonly capabilities: readonly GoalCapability[];
 	readonly watches: readonly GoalWatch[];
@@ -177,6 +186,7 @@ function offeredSurface(
 				description: `作業先 ${permit.scope.workspaceRef}。${item.description}`,
 				permitId: permit.id,
 				permitRevision: permit.revision,
+				permitScopeDigest: permitScopeDigest(permit),
 			})),
 	);
 	const defaults = permits.length ? undefined : deps.surface(db, row, null);
@@ -331,7 +341,12 @@ export function prepareGoalSnapshot(
 		}));
 	const configuration = progress.state.configuration;
 	const openQuestions = progress.state.questions
-		.filter(({ answeredBy, resolution }) => !answeredBy && !resolution)
+		.filter(
+			(question) =>
+				!question.answeredBy &&
+				!question.resolution &&
+				!("workConfirmation" in question),
+		)
 		.map((question) => {
 			const canResolve = canResolveGoalQuestion(progress.state, question);
 			return {
@@ -434,6 +449,7 @@ export function prepareGoalSnapshot(
 		input,
 		ordinaryWorkspace: permits.some(({ scope }) => scope.version === 2),
 		capabilities,
+		permitScopes: permits.map(permitScopeDigest),
 		watches,
 		controlGeneration: control?.generation ?? 0,
 	};

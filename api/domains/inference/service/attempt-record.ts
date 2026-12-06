@@ -8,6 +8,7 @@ import type { InferenceMemoryLedger } from "./memory-ledger";
 /** A call's resolved session lifetime (LLM calls only). */
 export type CallSessionRole = {
 	observeInput?: CallSession["observeInput"];
+	prepareCodexInput?: CallSession["prepareCodexInput"];
 	independent?: true;
 	agentSession?: CallSession["agentSession"];
 	sessionRole: "main" | "subagent" | "auxiliary";
@@ -87,6 +88,7 @@ export function resolveSession(
 			given?.sessionRole ||
 			given?.taskId ||
 			given?.context ||
+			given?.prepareCodexInput ||
 			given?.refs ||
 			given?.outputSchema !== undefined ||
 			given?.target !== undefined ||
@@ -125,6 +127,7 @@ export function resolveSession(
 			!controlSchemaAllowed) ||
 		(given?.target !== undefined && sessionRole !== "main") ||
 		(given?.retainRequest !== undefined && sessionRole !== "main") ||
+		(given?.prepareCodexInput !== undefined && sessionRole !== "main") ||
 		(given?.emotionMarks !== undefined &&
 			(sessionRole !== "main" || !validMarks(given.emotionMarks))) ||
 		(sessionRole === "main" && row.mode !== "answer") ||
@@ -160,6 +163,9 @@ export function resolveSession(
 	return {
 		sessionRole,
 		...(given?.observeInput ? { observeInput: given.observeInput } : {}),
+		...(given?.prepareCodexInput
+			? { prepareCodexInput: given.prepareCodexInput }
+			: {}),
 		...(given?.independent ? { independent: true as const } : {}),
 		...(given?.agentSession ? { agentSession: { ...given.agentSession } } : {}),
 		...(given?.taskId ? { taskId: given.taskId } : {}),

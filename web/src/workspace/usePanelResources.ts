@@ -21,6 +21,7 @@ import {
 } from "./toolchain-adapters";
 import type { WorkspaceState } from "./useWorkspace";
 import { useShownNotes } from "./useShownNotes";
+import { useConversationArtifactOpens } from "./useConversationArtifactOpens";
 import { prototypeScreenRef } from "../../../api/domains/prototype/contracts";
 import { worksScreen } from "../domains/prototype/resource-screen";
 
@@ -76,6 +77,11 @@ export function usePanelResources(
 	const [scratchId, setScratchId] = useState<string | null>(null);
 	const launcher = useWorkspaceLauncher(state, setScratchId);
 	const notice = useResourceNotice();
+	useConversationArtifactOpens(
+		state.runs.data,
+		state.toolchain.openById,
+		notice.show,
+	);
 	const openResource = useResourceOpener({
 		client,
 		launcher,

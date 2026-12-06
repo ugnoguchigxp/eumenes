@@ -18,6 +18,7 @@ import {
 	ConversationContextPanel,
 	type ContextSelection,
 } from "./ConversationContextPanel";
+import { ContextInputDetail } from "./ContextInputDetail";
 
 afterEach(cleanup);
 
@@ -46,6 +47,36 @@ function captured(
 		previous: null,
 	};
 }
+
+test("the Codex input shows tool definitions and output format before the message list", () => {
+	const capture = captured("first", 1, [
+		{ role: "system", content: "指示本文", origins: [] },
+		{ role: "user", content: "以前の発言", origins: [] },
+	]);
+	capture.summary.boundary = "codex-sdk";
+	capture.input = {
+		...capture.input,
+		boundary: "codex-sdk",
+		tools: [{ function: { name: "read_history" } }],
+		format: { type: "object" },
+		sdk: {
+			mode: "reset",
+			carried: 0,
+			instructions: "指示本文",
+			prompt: "以前の発言",
+			images: [],
+		},
+	};
+
+	render(<ContextInputDetail capture={capture} />);
+	const messages = screen.getByRole("list", { name: "SDK 変換前のメッセージ" });
+	for (const label of ["ツール定義", "出力形式"]) {
+		expect(
+			screen.getByText(label).compareDocumentPosition(messages) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	}
+});
 
 test("a change notice loads the next capture, tool changes are visible, and an older selection stays pinned", async () => {
 	const correction = {

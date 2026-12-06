@@ -5,7 +5,7 @@ import {
 	inputToolExchangeMigration,
 	restoreToolExchangeMigration,
 	utteranceNoticeMigration,
-	utteranceTokensMigration,
+	inputWindowMigrations,
 } from "./input";
 import {
 	conversationSummaryMigration,
@@ -796,5 +796,5 @@ export const migrations: readonly Migration[] = [
 	},
 	conversationSummaryMigration,
 	resetUnverifiedSummariesMigration,
-	utteranceTokensMigration,
+	...inputWindowMigrations,
 ];

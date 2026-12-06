@@ -4,11 +4,7 @@ import {
 	openClaudeCodeMock,
 	type GoalHostEvent,
 } from "eumenes-agency/agenda/runtime";
-import {
-	READ_NOTE,
-	SHOW_NOTE,
-	type AgendaGoalContext,
-} from "eumenes-agency/agenda";
+import { type AgendaGoalContext } from "eumenes-agency/agenda";
 import { readProfile } from "eumenes-memory-host";
 import { createGoalsService } from "../../domains/goals";
 import { MAX_ADOPTED_GOALS } from "../../domains/goals/contracts";
@@ -189,8 +185,8 @@ test("a full steward ledger leaves all ten conversation slots available through 
 		expect(third.goal).not.toHaveProperty("goalId");
 		expect(JSON.parse(listed!).freeSlots).toEqual([]);
 		const [read] = await say("3番の設計書をメモとして見せてください。", [
-			{ name: READ_NOTE, args: { id: design.id } },
-			{ name: SHOW_NOTE, args: { id: design.id } },
+			{ name: "note", args: { id: design.id, action: "read" } },
+			{ name: "note", args: { id: design.id, action: "show" } },
 		]);
 		expect(read).toContain(JSON.stringify(body));
 		await waitFor(() => f.documents.links.length > 0);
@@ -258,7 +254,7 @@ test("a full steward ledger leaves all ten conversation slots available through 
 			"3番の進み具合と設計書の本文を確認したいです。",
 			[
 				goalMemory({ action: "list" }),
-				{ name: READ_NOTE, args: { id: design.id } },
+				{ name: "note", args: { id: design.id, action: "read" } },
 			],
 		);
 		expect(JSON.parse(status!).slots[2]).toMatchObject({

@@ -29,7 +29,11 @@ export type ThreadLease = {
 	/**
 	 * The turn ended well. If the host can describe the answer it will use, a later call can prove it continues this turn.
 	 */
-	done(totals: CodexTotals | null, reply?: ThreadReply): void;
+	done(
+		totals: CodexTotals | null,
+		reply: ThreadReply | undefined,
+		messages: readonly string[],
+	): void;
 	/** No turn was started: the thread is as it was leased. */
 	untouched(): void;
 	/** The turn was interrupted and ended: the thread stays, to be reverted before it is used again. */
@@ -305,16 +309,16 @@ export function createCodexThreads(options: {
 				turnStarted(turnId) {
 					entry.firstTurnId ??= turnId;
 				},
-				done(totals, reply) {
+				done(totals, reply, messages) {
 					if (entry.gone) return;
 					entry.lastPrefix = reply
-						? [...input.messages, reply.digest]
-						: [...input.messages];
+						? [...messages, reply.digest]
+						: [...messages];
 					entry.continuation =
 						input.requestId && reply
 							? {
 									requestId: input.requestId,
-									covered: [...input.messages, reply.digest],
+									covered: [...messages, reply.digest],
 									awaitsMore: reply.awaitsMore,
 								}
 							: undefined;

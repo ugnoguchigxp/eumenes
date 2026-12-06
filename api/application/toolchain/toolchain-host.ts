@@ -11,7 +11,10 @@ import { dirname, join, resolve } from "node:path";
 
 import { createShell } from "../../domains/shell";
 import { reportShellRuns } from "../shell/shell-reports";
-import { reportFinishedTasks } from "../work/claude-code-reports";
+import {
+	reportFinishedTasks,
+	saveHostedTerminalReports,
+} from "../work/claude-code-reports";
 
 import { createToolchain } from "./toolchain";
 import type { Embed } from "./toolchain-vectors";
@@ -160,7 +163,7 @@ export async function createHostToolchain(
 		/** The conversation's shared files: the sub-agents' `scratch.write` and 3D generation's attached images. */
 		scratch?: import("../../domains/scratch").ScratchStore;
 		/** This server's loopback URL for Claude Code hooks, and the change publisher. */
-		terminalHooks?: { baseUrl: string; publish: () => void };
+		terminalHooks?: { baseUrl: string; publish: () => void; socket?: string };
 	},
 ) {
 	const links = createToolchainHostLinks(s);
@@ -243,7 +246,9 @@ export async function createHostToolchain(
 			) {
 				links.attachDialogue(dialogue);
 				// A finished conversation task is reported in that conversation.
-				reportFinishedTasks(terminals, dialogue, s.log);
+				if (terminals.hosted)
+					saveHostedTerminalReports(terminals, s.conversation);
+				else reportFinishedTasks(terminals, dialogue, s.log);
 				reportShellRuns(shell, dialogue);
 			},
 		},

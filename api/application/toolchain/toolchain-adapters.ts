@@ -256,6 +256,7 @@ export const hostAdapterDescriptions: Array<
 		describe: () => describeCollaborationAdapter(kind),
 	})),
 	{ ref: USAGE_ADAPTER_REF, describe: describeUsageAdapter },
+	{ ref: OTHELLO_ADAPTER_REF, describe: describeOthelloAdapter },
 	{ ref: DOCLING_ADAPTER_REF, describe: describeDoclingAdapter },
 	{ ref: canvasAdapterRef, describe: describeCanvasAdapter },
 	{ ref: DOTS_DELEGATION_ADAPTER_REF, describe: describeDotsDelegationAdapter },
@@ -444,3 +445,7 @@ import {
 	USAGE_ADAPTER_REF,
 	describeUsageAdapter,
 } from "../usage/usage-adapter";
+import {
+	OTHELLO_ADAPTER_REF,
+	describeOthelloAdapter,
+} from "../othello/othello-adapter";

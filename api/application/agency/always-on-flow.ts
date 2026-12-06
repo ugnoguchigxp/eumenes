@@ -269,7 +269,9 @@ export async function startResearch(input: {
 			{ ...ticket, text: item?.text ?? ticket.text },
 			// A research rests on what the agent has seen lately. An assignment rests on the user's words it was asked in
 			// (the item's refs), and the resources it names are checked by their owner: nothing unrelated may end it.
-			assignment ? [] : seenRefs(deps, c, input.now()),
+			assignment
+				? (assignment.basisRefs ?? [])
+				: seenRefs(deps, c, input.now()),
 			assignment?.revisionId,
 		),
 	);

@@ -69,7 +69,7 @@ test("the goals are read and registered through `memory`, with no goal tool offe
 	expect(g.port.tools.map((tool) => tool.name)).toEqual(["memory"]);
 	// Reading the slots needs no words of the user. The list holds the goals that are there, without what the host
 	// resolves for the model, and the free slots by number.
-	expect(await g.goal({ action: "list" })).toEqual({
+	expect(await g.call("memory", { action: "goal_list" })).toEqual({
 		slots: [
 			{
 				slot: 2,
@@ -81,10 +81,11 @@ test("the goals are read and registered through `memory`, with no goal tool offe
 		freeSlots: [1],
 	});
 	expect(
-		await g.goal(
-			{ action: "register", desiredState: "README を直す。" },
-			"目標に登録して。README を直す。",
-		),
+		await g.call("memory", {
+			action: "goal_register",
+			desiredState: "README を直す。",
+			quote: "目標に登録して。README を直す。",
+		}),
 	).toMatchObject({ status: "registered" });
 	expect(g.asked).toEqual([["register", null, "README を直す。"]]);
 	// A change stands on the user's own words of this reply: the goal host's check, as before.
@@ -96,6 +97,39 @@ test("the goals are read and registered through `memory`, with no goal tool offe
 		reason: "user_request_not_found",
 	});
 	expect(g.passed).toEqual([]);
+});
+
+test("flat permissions keep the request and scope quotes separate", async () => {
+	const g = goals();
+	const scope = {
+		action: "goal_authorize_work",
+		slot: 2,
+		quote: "3番の設計で進めていいです。",
+		workspaceRef: "fixture",
+		workMode: "read",
+		readablePaths: ["docs"],
+		writablePaths: [],
+		checkRefs: [],
+	};
+	expect(await g.call("memory", scope)).toMatchObject({
+		reason: "invalid_goal_input",
+		fields: [
+			expect.objectContaining({ path: "permissionQuote", code: "required" }),
+		],
+	});
+	expect(
+		await g.call("memory", { ...scope, permissionQuote: "言っていない許可" }),
+	).toEqual({
+		status: "refused",
+		reason: "permission_quote_not_found",
+	});
+	expect(
+		await g.call("memory", { ...scope, permissionQuote: "進めていいです。" }),
+	).toEqual({
+		status: "refused",
+		reason: "goal_worker_unavailable",
+	});
+	expect(g.asked).toEqual([]);
 });
 
 test("registration requires the desired outcome and the user's request before calling the goal host", async () => {
@@ -128,16 +162,17 @@ test("registration requires the desired outcome and the user's request before ca
 
 test("the model's memory schema requires desiredState for registration and accepts listing without it", () => {
 	const schema = z.fromJSONSchema(MEMORY_REQUEST_TOOL.parameters);
-	const register = (goal: Record<string, unknown>) =>
-		goalMemory({ action: "register", ...goal }, "目標に登録してください").args;
+	const register = (goal: Record<string, unknown>) => ({
+		action: "goal_register",
+		quote: "目標に登録してください",
+		...goal,
+	});
 	expect(schema.safeParse(register({ slot: 1 })).success).toBe(false);
 	expect(
 		schema.safeParse(register({ desiredState: "受付票の確認を報告する" }))
 			.success,
 	).toBe(true);
-	expect(schema.safeParse(goalMemory({ action: "list" }).args).success).toBe(
-		true,
-	);
+	expect(schema.safeParse({ action: "goal_list" }).success).toBe(true);
 });
 
 test("a change names the slot only: the host fills the goal's id, its revision and the design's digest", async () => {

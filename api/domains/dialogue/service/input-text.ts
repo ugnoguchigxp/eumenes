@@ -42,6 +42,10 @@ export function lineText(text: string): string {
 	return dataText(text).replace(/\n+/g, " ").trim();
 }
 
+/** Name comparison for registrations selected from natural-language input. */
+export const nameKey = (text: string) =>
+	text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+
 /** A `## ` section; null when it has no lines. */
 export function section(
 	heading: string,

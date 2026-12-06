@@ -6,6 +6,8 @@ import {
 	START_PREPARATION,
 } from "eumenes-agency/agenda";
 import { TOOL_NAMES } from "./generation-tools";
+import { memoryArgumentsForHistory } from "./memory-tool";
+import { legacyNoteAction, NOTE_TOOL } from "./note-tool";
 
 /**
  * The tools whose calls and normalized results stay in the working conversation epoch until compaction
@@ -13,6 +15,7 @@ import { TOOL_NAMES } from "./generation-tools";
  */
 const AGENDA_TOOLS = new Set<string>([
 	START_PREPARATION,
+	NOTE_TOOL,
 	READ_NOTE,
 	SHOW_NOTE,
 	SET_QUIET,
@@ -288,10 +291,12 @@ function normalizeStepResult(
 	const cap = (base: number) =>
 		maxCharsOverride !== undefined ? Math.min(base, maxCharsOverride) : base;
 	if (AGENDA_TOOLS.has(step.name)) {
+		const note =
+			step.name === NOTE_TOOL
+				? recordOf(tryParseJson(step.arguments)).action
+				: legacyNoteAction(step.name);
 		const limit = cap(
-			step.name === READ_NOTE
-				? RESULT_CHARS.readNote
-				: RESULT_CHARS.agendaOther,
+			note === "read" ? RESULT_CHARS.readNote : RESULT_CHARS.agendaOther,
 		);
 		const text = typeof step.result === "string" ? step.result : "";
 		return clipText(text, limit);
@@ -359,6 +364,10 @@ export function callsMark(calls: readonly UtteranceToolCall[]): string {
 	const labels = calls.slice(0, MARKED_CALLS).map((call) => {
 		const args = recordOf(tryParseJson(call.arguments));
 		const result = recordOf(tryParseJson(call.result));
+		const note =
+			legacyNoteAction(call.name) ??
+			(call.name === NOTE_TOOL ? args.action : undefined);
+		if (note === "read" || note === "show") return `${NOTE_TOOL}(${note})`;
 		if (call.name === TOOL_NAMES.search) {
 			const found = (Array.isArray(result.candidates) ? result.candidates : [])
 				.slice(0, MARKED_CALLS)
@@ -396,11 +405,28 @@ export function replayableCalls(
 	},
 	includeAgency = true,
 ): UtteranceToolCall[] {
-	return utterance.toolCalls.filter(
-		(call) =>
-			REPLAYABLE.has(call.name) &&
-			(includeAgency || !AGENDA_TOOLS.has(call.name)),
-	);
+	return utterance.toolCalls
+		.filter(
+			(call) =>
+				REPLAYABLE.has(call.name) &&
+				(includeAgency || !AGENDA_TOOLS.has(call.name)),
+		)
+		.map((call) => {
+			const note = legacyNoteAction(call.name);
+			if (note) {
+				const { id } = recordOf(tryParseJson(call.arguments));
+				return {
+					...call,
+					name: NOTE_TOOL,
+					arguments: JSON.stringify({ id, action: note }),
+				};
+			}
+			if (call.name === TOOL_NAMES.memory) {
+				const flat = memoryArgumentsForHistory(tryParseJson(call.arguments));
+				if (flat) return { ...call, arguments: JSON.stringify(flat) };
+			}
+			return call;
+		});
 }
 
 /** Stable, bounded records of completed calls, rendered as conversation data. */

@@ -25,6 +25,22 @@ export function createContextWindows() {
 }
 export type ContextWindows = ReturnType<typeof createContextWindows>;
 
+function cloudLlm(snapshot: Settings) {
+	const route = snapshot.routes.llm;
+	if (route.mode !== "cloud-only") return null;
+	const resource = snapshot.resources.find(
+		(item) => item.id === route.fallbackId && item.purpose === "llm",
+	);
+	return resource
+		? {
+				resource,
+				connection: snapshot.connections.find(
+					(item) => item.id === resource.connectionId,
+				),
+			}
+		: null;
+}
+
 /**
  * The model window (tokens) the LLM route of these settings gives: the saved resource's `contextWindow` on a
  * cloud-only route; on a route where LARM answers, the window of the LARM lease held now (null while none is
@@ -38,13 +54,9 @@ function routeWindow(
 	const route = snapshot.routes.llm;
 	if (route.mode !== "cloud-only")
 		return port(snapshot).llmContextWindow?.() ?? null;
-	const resource = snapshot.resources.find(
-		(item) => item.id === route.fallbackId && item.purpose === "llm",
-	);
-	if (!resource) return null;
-	const connection = snapshot.connections.find(
-		(item) => item.id === resource.connectionId,
-	);
+	const selected = cloudLlm(snapshot);
+	if (!selected) return null;
+	const { connection, resource } = selected;
 	return connection
 		? windows.window(connection, resource)
 		: resource.contextWindow;
@@ -61,6 +73,7 @@ export function snapshotPort(
 		InferencePort,
 		| "snapshotInTransaction"
 		| "llmContextWindowInTransaction"
+		| "llmUsesCodexInTransaction"
 		| "savedLlmContextWindow"
 	>
 > {
@@ -69,6 +82,10 @@ export function snapshotPort(
 		llmContextWindowInTransaction(db: Database, requestId: string) {
 			const snapshot = ledger.getRequest(db, requestId)?.snapshot;
 			return snapshot ? routeWindow(snapshot, port, windows) : null;
+		},
+		llmUsesCodexInTransaction(db: Database, requestId: string) {
+			const snapshot = ledger.getRequest(db, requestId)?.snapshot;
+			return !!snapshot && cloudLlm(snapshot)?.connection?.kind === "codex-sdk";
 		},
 		savedLlmContextWindow: () => routeWindow(settings.get(), port, windows),
 	};

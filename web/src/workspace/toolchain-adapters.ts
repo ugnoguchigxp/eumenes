@@ -28,6 +28,12 @@ const loaders: readonly AdapterLoader[] = [
 		],
 	},
 	{
+		match: (ref) => ref === "adapter:othello@1",
+		load: async () => [
+			(await import("../domains/othello/toolchain-adapter")).othelloWebAdapter,
+		],
+	},
+	{
 		match: (ref) => ref === "adapter:docling@1",
 		load: async () => [
 			(await import("../domains/docling/toolchain-adapter")).doclingWebAdapter,

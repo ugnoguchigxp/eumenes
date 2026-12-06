@@ -6,6 +6,9 @@ import {
 	estimateTextTokens,
 } from "../../../infrastructure/context-budget";
 import type { Messages } from "../contracts";
+import { getLogger } from "../../../infrastructure/logger";
+
+const log = getLogger("inference");
 
 /**
  * The sections of one model input, for measuring where a provider's cached prefix breaks: a section is one
@@ -115,6 +118,39 @@ export function inputSections(input: {
 		});
 	for (const message of input.messages) sections.push(messageSection(message));
 	return sections;
+}
+
+export function recordInputSections(
+	fields: {
+		inferenceId: string;
+		subjectId: string;
+		attemptId: string;
+		purpose: string;
+		source: string;
+		conversationId?: string;
+	},
+	input: Parameters<typeof inputSections>[0],
+) {
+	try {
+		const sections = inputSections(input);
+		log.info("inference.input_sections", {
+			...fields,
+			count: sections.length,
+			sections: encodeSections(sections),
+		});
+		const tail = tailSections(
+			input.messages,
+			fields.subjectId.startsWith("background:"),
+		);
+		if (tail.length)
+			log.info("inference.input_tail", {
+				...fields,
+				count: tail.length,
+				sections: encodeSections(tail),
+			});
+	} catch {
+		// An input measurement must not change the call.
+	}
 }
 
 /** The fields of `## State` the host writes (a line that ends a field's name with `:`), by a fixed word each. */
