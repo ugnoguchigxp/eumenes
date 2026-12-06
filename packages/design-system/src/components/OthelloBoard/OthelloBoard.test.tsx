@@ -90,7 +90,7 @@ it("shows the result when the game is over and starts a new game as either colou
 	fireEvent.click(
 		screen.getByRole("button", { name: "白（後手）で新しい対局" }),
 	);
-	expect(start).toHaveBeenCalledExactlyOnceWith("white");
+	expect(start).toHaveBeenCalledExactlyOnceWith("white", "search");
 	expect(move).not.toHaveBeenCalled();
 });
 
@@ -117,4 +117,66 @@ it("names a draw and an AI win", () => {
 	expect(screen.getByRole("status")).toHaveTextContent(
 		"AIの勝ちです（20対44）",
 	);
+});
+
+it("starts a game against the agent, shows it choosing and offers to ask again when it chose nothing", () => {
+	const start = vi.fn();
+	const retry = vi.fn();
+	const { rerender } = render(
+		<OthelloBoard
+			{...base}
+			legalMoves={[]}
+			opponent="conversation"
+			agentName="光"
+			opponentState="thinking"
+			recent={[{ by: "ai", kind: "move", cell: "c3", flipped: 1 }]}
+			onStart={start}
+			onRetryOpponent={retry}
+		/>,
+	);
+	expect(screen.getByRole("status")).toHaveTextContent("光が考えています…");
+	expect(screen.getByText("光（白）")).toBeInTheDocument();
+	expect(screen.getByText("光が c3 に置き、1枚返しました")).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "もう一度考えてもらう" }),
+	).not.toBeInTheDocument();
+	// The next game keeps the agent unless the user picks the AI.
+	expect(screen.getByRole("radio", { name: "光" })).toBeChecked();
+	fireEvent.click(screen.getByRole("radio", { name: "AI（探索）" }));
+	fireEvent.click(
+		screen.getByRole("button", { name: "黒（先手）で新しい対局" }),
+	);
+	expect(start).toHaveBeenCalledExactlyOnceWith("black", "search");
+	rerender(
+		<OthelloBoard
+			{...base}
+			legalMoves={[]}
+			opponent="conversation"
+			agentName="光"
+			opponentState="stalled"
+			onStart={start}
+			onRetryOpponent={retry}
+		/>,
+	);
+	expect(screen.getByRole("status")).toHaveTextContent(
+		"光が手を決められませんでした",
+	);
+	fireEvent.click(screen.getByRole("button", { name: "もう一度考えてもらう" }));
+	expect(retry).toHaveBeenCalledOnce();
+	// Without a configured agentName it falls back to Eumenes.
+	cleanup();
+	render(
+		<OthelloBoard
+			{...base}
+			legalMoves={[]}
+			opponent="conversation"
+			opponentState="thinking"
+			onStart={start}
+		/>,
+	);
+	expect(screen.getByRole("status")).toHaveTextContent(
+		"Eumenesが考えています…",
+	);
+	expect(screen.getByText("Eumenes（白）")).toBeInTheDocument();
+	expect(screen.getByRole("radio", { name: "Eumenes" })).toBeChecked();
 });

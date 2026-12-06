@@ -6,8 +6,12 @@ import { openStore } from "../../../infrastructure/sqlite";
 import { createOthello, migrations } from "..";
 import type { Cell, Disc, GameState } from "../contracts";
 import { chooseMove } from "../service/ai";
-import { conversationFacts } from "../service/conversation";
-import { boardData, newGame, userMove } from "../service/game";
+import {
+	conversationFacts,
+	opponentNotice,
+	screenNotice,
+} from "../service/conversation";
+import { boardData, newGame, opponentChoices, userMove } from "../service/game";
 import {
 	cellIndex,
 	cellName,
@@ -439,7 +443,7 @@ test("the conversation reads the saved board only when the screen drew that revi
 		expect(
 			store.read((db) => othello.conversationFactsInTransaction(db, ready(0))),
 		).toEqual([
-			"オセロの盤面（送信時の画面と同じ保存済みの対局 版0。列a–hは左から、行1–8は上から。黒●が利用者、白○がAI（オセロ画面の探索AI。会話のあなたが打つのではない）、・は空き）",
+			"オセロの盤面（送信時の画面と同じ保存済みの対局 版0。列a–hは左から、行1–8は上から。黒●が利用者、白○がAI（オセロ画面の探索AI。会話のあなたは利用者の側で、頼まれたときだけ利用者の石を置く）、・は空き）",
 			"列: a b c d e f g h",
 			"1: ・ ・ ・ ・ ・ ・ ・ ・",
 			"2: ・ ・ ・ ・ ・ ・ ・ ・",
@@ -449,7 +453,7 @@ test("the conversation reads the saved board only when the screen drew that revi
 			"6: ・ ・ ・ ・ ・ ・ ・ ・",
 			"7: ・ ・ ・ ・ ・ ・ ・ ・",
 			"8: ・ ・ ・ ・ ・ ・ ・ ・",
-			"手数 0、石の数 利用者 2・AI 2。利用者の番。置ける場所 4か所（d3 c4 f5 e6）",
+			"手数 0、石の数 利用者 2・AI 2。利用者の番。置ける場所 4か所（d3 c4 f5 e6）。置ける場所は画面に表示済みのため、利用者に聞かれない限り読み上げない",
 			"直前の流れ: まだ誰も置いていない",
 			"角: a1 空、h1 空、a8 空、h8 空",
 		]);
@@ -469,7 +473,7 @@ test("the conversation reads the saved board only when the screen drew that revi
 			`直前の流れ: 利用者が d3 に置き1枚返した → AIが ${after.lastMove!.cell} に置き1枚返した`,
 		);
 		expect(played).toContain(
-			`手数 2、石の数 利用者 ${after.counts.user}・AI ${after.counts.ai}。利用者の番。置ける場所 ${after.legalMoves.length}か所（${after.legalMoves.join(" ")}）`,
+			`手数 2、石の数 利用者 ${after.counts.user}・AI ${after.counts.ai}。利用者の番。置ける場所 ${after.legalMoves.length}か所（${after.legalMoves.join(" ")}）。置ける場所は画面に表示済みのため、利用者に聞かれない限り読み上げない`,
 		);
 		expect(after.flipped).toHaveLength(1);
 		expect(played).toContain(
@@ -524,4 +528,451 @@ test("a finished game tells the result and who holds each corner", () => {
 		"手数 0、石の数 利用者 31・AI 33。終局: AIの勝ち（利用者 31・AI 33）",
 	);
 	expect(facts).toContain("角: a1 AI、h1 AI、a8 利用者、h8 AI");
+});
+
+test("the conversation places the user's disc on the revision it saw, and a refused move saves nothing", async () => {
+	const store = database();
+	const othello = createOthello({ clock: () => "2026-12-06T00:00:00.000Z" });
+	try {
+		const play = (cell: string, revision: number) =>
+			store.write((db) =>
+				othello.playInTransaction(db, crypto.randomUUID(), { cell, revision }),
+			);
+		const played = (await play("d3", 0)).split("\n");
+		const after = store.read((db) => othello.gameInTransaction(db));
+		expect(after.revision).toBe(1);
+		expect(after.moveCount).toBe(2);
+		expect(played[0]).toBe("利用者の石を d3 に置いた（版0→版1）。");
+		expect(played[1]).toStartWith("オセロの盤面（保存済みの対局 版1。");
+		expect(played).toContain(
+			`直前の流れ: 利用者が d3 に置き1枚返した → AIが ${after.lastMove!.cell} に置き1枚返した`,
+		);
+		expect(played).toContain(
+			`手数 2、石の数 利用者 ${after.counts.user}・AI ${after.counts.ai}。利用者の番`,
+		);
+		expect(played.join("\n")).not.toContain("置ける場所 ");
+		expect(played.at(-1)).toBe(
+			"利用者の置ける場所は画面に表示されているため、読み上げたり列挙したりしない。",
+		);
+		// The board moved on since the revision the conversation saw: no disc, the reason and the board as it is.
+		const stale = (await play(after.legalMoves[0]!, 0)).split("\n");
+		expect(stale[0]).toBe(
+			"石を置いていない: 盤面が版0から版1に進んでいる（利用者が画面で打ったか、新しい対局が始まったか、前に頼んだ手がもう置かれている）。置き直さず、最新の盤面で利用者に確かめる。",
+		);
+		expect(stale[1]).toStartWith("オセロの盤面（保存済みの対局 版1。");
+		expect((await play("a1", 1)).split("\n")[0]).toBe(
+			"石を置いていない: a1 には置けない（空きマスでないか、相手の石を挟めない）。置ける場所から選ぶ。",
+		);
+		expect(store.read((db) => othello.gameInTransaction(db))).toEqual(after);
+		await store.write((db) =>
+			db.query("UPDATE othello_games SET state=? WHERE id='current'").run(
+				JSON.stringify({
+					...newGame("black", chooseMove),
+					turn: null,
+				}),
+			),
+		);
+		expect((await play("d3", 1)).split("\n")[0]).toBe(
+			"石を置いていない: この対局は終わっている。新しい対局は画面で始める。",
+		);
+		expect(store.read((db) => othello.gameInTransaction(db)).revision).toBe(1);
+	} finally {
+		await store.close();
+	}
+});
+
+test("the notice of a screen move or new game names it and gives the saved board after the AI's replies", async () => {
+	const store = database();
+	const othello = createOthello({ clock: () => "2026-12-06T00:00:00.000Z" });
+	try {
+		await store.write((db) =>
+			othello.moveInTransaction(db, "m1", {
+				expectedRevision: "0",
+				cell: "d3",
+			}),
+		);
+		const moved = store
+			.read((db) =>
+				othello.screenNoticeInTransaction(db, { kind: "moved", cell: "d3" }),
+			)
+			.split("\n");
+		expect(moved[0]).toBe(
+			"【通知】利用者がオセロの画面で d3 に置いた（対局 版1）。",
+		);
+		expect(moved[1]).toStartWith("オセロの盤面（保存済みの対局 版1。");
+		expect(moved.join("\n")).not.toContain("置ける場所 ");
+		const afterMoved = store.read((db) => othello.gameInTransaction(db));
+		expect(moved).toContain(
+			`手数 2、石の数 利用者 ${afterMoved.counts.user}・AI ${afterMoved.counts.ai}。利用者の番`,
+		);
+		expect(moved.at(-1)).toBe(
+			"利用者に、この手と盤面について一、二文で反応してください。利用者の置ける場所は画面に表示されているため、読み上げたり列挙したりしない。この通知への返事では石を置かない。",
+		);
+		await store.write((db) =>
+			othello.startInTransaction(db, "s1", {
+				expectedRevision: "1",
+				userColor: "white",
+			}),
+		);
+		const started = store.read((db) =>
+			othello.screenNoticeInTransaction(db, {
+				kind: "started",
+				userColor: "white",
+			}),
+		);
+		expect(started).toStartWith(
+			"【通知】利用者がオセロの画面で新しい対局を始めた（利用者は白・後手）（対局 版2）。",
+		);
+		expect(started).toContain("白○が利用者、黒●がAI");
+		expect(started).toContain("手数 1、");
+		expect(started).not.toContain("置ける場所 ");
+		expect(started.split("\n").at(-1)).toBe(
+			"利用者に、新しい対局の開始について一、二文で反応してください。利用者の置ける場所は画面に表示されているため、読み上げたり列挙したりしない。この通知への返事では石を置かない。",
+		);
+		// Against the conversation: start as black, pass on opponent, and end-of-game notices tailor their instructions.
+		await store.write((db) =>
+			othello.startInTransaction(
+				db,
+				"s2",
+				{ expectedRevision: "2", userColor: "black", opponent: "conversation" },
+				"main",
+			),
+		);
+		const vsStarted = store.read((db) =>
+			othello.screenNoticeInTransaction(db, {
+				kind: "started",
+				userColor: "black",
+			}),
+		);
+		expect(vsStarted).not.toContain("置ける場所 ");
+		expect(vsStarted.split("\n").at(-1)).toBe(
+			"この対局の相手はあなたです。利用者に、対局を始める挨拶を一、二文で伝えてください。利用者の置ける場所は画面に表示されているため、読み上げたり列挙したりしない。この通知への返事では石を置かない。",
+		);
+		const vsPass = screenNotice(
+			boardData(
+				{
+					...newGame("black", chooseMove, { conversationId: "main" }),
+					events: [
+						{ by: "black", kind: "move", cell: "a1", flipped: ["b1"] },
+						{ by: "white", kind: "pass" },
+					],
+				},
+				5,
+			),
+			{ kind: "moved", cell: "a1" },
+		);
+		expect(vsPass.split("\n").at(-1)).toBe(
+			"この対局の相手はあなたです。あなたに置ける場所がなくパスになったことと盤面について、利用者に一、二文で伝えてください。利用者の置ける場所は画面に表示されているため、読み上げたり列挙したりしない。この通知への返事では石を置かない。",
+		);
+		const finishedBoard = boardData(
+			state(
+				board(
+					"BBBBBBBB",
+					"BBBBBBBB",
+					"BBBBBBBB",
+					"BBBBBBBB",
+					"WWWWWWWW",
+					"WWWWWWWW",
+					"WWWWWWWW",
+					"WWWWWWWB",
+				),
+				"black",
+				null,
+			),
+			10,
+		);
+		expect(
+			screenNotice(finishedBoard, { kind: "moved", cell: "h8" })
+				.split("\n")
+				.at(-1),
+		).toBe(
+			"利用者に、終局の結果について一、二文で反応してください。この通知への返事では石を置かない。",
+		);
+		expect(
+			screenNotice(
+				{ ...finishedBoard, opponent: "conversation" },
+				{ kind: "moved", cell: "h8" },
+			)
+				.split("\n")
+				.at(-1),
+		).toBe(
+			"この対局の相手はあなたです。利用者に、終局の結果について一、二文で伝えてください。この通知への返事では石を置かない。",
+		);
+		expect(opponentNotice(finishedBoard, "終局").split("\n").at(-1)).toBe(
+			"利用者に、あなたが置いた手と終局の結果を一、二文で伝えてください。この通知への返事では石を置かない。",
+		);
+	} finally {
+		await store.close();
+	}
+});
+
+test("against the conversation the game stops on its turn, takes its move on that revision and drops a stale one", async () => {
+	const store = database();
+	const othello = createOthello({ clock: () => "2026-12-06T00:00:00.000Z" });
+	try {
+		await expect(
+			store.write((db) =>
+				othello.startInTransaction(db, "s0", {
+					expectedRevision: "0",
+					userColor: "black",
+					opponent: "conversation",
+				}),
+			),
+		).rejects.toThrow("othello_opponent_unavailable");
+		await store.write((db) =>
+			othello.startInTransaction(
+				db,
+				"s1",
+				{ expectedRevision: "0", userColor: "black", opponent: "conversation" },
+				"main",
+			),
+		);
+		expect(
+			store.read((db) => othello.awaitingOpponentInTransaction(db)),
+		).toBeNull();
+		await store.write((db) =>
+			othello.moveInTransaction(db, "m1", {
+				expectedRevision: "1",
+				cell: "d3",
+			}),
+		);
+		const waiting = store.read((db) => othello.gameInTransaction(db));
+		expect(waiting).toMatchObject({
+			revision: 2,
+			moveCount: 1,
+			opponent: "conversation",
+			opponentState: "thinking",
+			legalMoves: [],
+		});
+		expect(
+			store.read((db) => othello.awaitingOpponentInTransaction(db)),
+		).toEqual({ revision: 2, conversationId: "main" });
+		const turn = store.read((db) => othello.opponentTurnInTransaction(db, 2))!;
+		expect(turn.cells).toEqual(["c3", "e3", "c5"]);
+		const task = turn.task.split("\n");
+		expect(task[0]).toContain(
+			"黒●が利用者、白○があなた（この対局の利用者の相手）",
+		);
+		expect(turn.task).toContain("あなたの番（手を選んでいるところ）");
+		expect(task.slice(-4)).toEqual([
+			"あなたの置ける場所 3か所:",
+			"- c3: 返る石 1枚、置いた後に利用者が置ける場所 4か所",
+			"- e3: 返る石 1枚、置いた後に利用者が置ける場所 5か所",
+			"- c5: 返る石 1枚、置いた後に利用者が置ける場所 5か所",
+		]);
+		expect(
+			store.read((db) => othello.opponentTurnInTransaction(db, 1)),
+		).toBeNull();
+		// The search AI does not answer for the conversation, and the conversation places no disc for the user.
+		expect(
+			(
+				await store.write((db) =>
+					othello.playInTransaction(db, "p1", { cell: "c3", revision: 2 }),
+				)
+			).split("\n")[0],
+		).toBe(
+			"石を置いていない: この対局の相手はあなた。相手のあなたが利用者の石を置くことはできない。利用者に画面で置いてもらう。",
+		);
+		await expect(
+			store.write((db) =>
+				othello.opponentMoveInTransaction(db, {
+					revision: 1,
+					cell: "c3",
+					remark: "古い",
+				}),
+			),
+		).rejects.toThrow("revision_conflict");
+		const placed = await store.write((db) =>
+			othello.opponentMoveInTransaction(db, {
+				revision: 2,
+				cell: "c3",
+				remark: "中央を保つ",
+			}),
+		);
+		expect(placed.receipt).toEqual({
+			id: "opponent:2",
+			action: "moved",
+			revision: 3,
+		});
+		const notice = placed.notice!.split("\n");
+		expect(notice[0]).toBe(
+			"【通知】オセロの対局（相手はあなた）で、あなたの手が盤面に置かれた（対局 版3）。流れ: 利用者が d3 に置き1枚返した → あなたが c3 に置き1枚返した。",
+		);
+		expect(notice[1]).toBe("あなたが手を選んだときのメモ: 中央を保つ");
+		expect(notice.find((l) => l.startsWith("手数 2、"))).toBe(
+			"手数 2、石の数 利用者 3・あなた 3。利用者の番",
+		);
+		expect(notice.join("\n")).not.toContain("置ける場所 ");
+		expect(notice.at(-1)).toBe(
+			"利用者に、あなたが置いた手を一、二文で伝えてください。利用者の置ける場所は画面に表示されているため、利用者がどこに置けるかは読み上げたり列挙したりしない。この通知への返事では石を置かない。",
+		);
+		expect(store.read((db) => othello.gameInTransaction(db))).toMatchObject({
+			revision: 3,
+			opponentState: null,
+			lastMove: { by: "ai", cell: "c3" },
+		});
+		// A replayed settlement places nothing twice.
+		expect(
+			await store.write((db) =>
+				othello.opponentMoveInTransaction(db, {
+					revision: 2,
+					cell: "c3",
+					remark: "中央を保つ",
+				}),
+			),
+		).toMatchObject({ replay: true, notice: null });
+	} finally {
+		await store.close();
+	}
+});
+
+test("a conversation that chose no move stalls the game until the screen asks again; the user as white waits for it first", async () => {
+	const store = database();
+	const othello = createOthello({ clock: () => "2026-12-06T00:00:00.000Z" });
+	try {
+		await store.write((db) =>
+			othello.startInTransaction(
+				db,
+				"s1",
+				{ expectedRevision: "0", userColor: "white", opponent: "conversation" },
+				"main",
+			),
+		);
+		expect(store.read((db) => othello.gameInTransaction(db))).toMatchObject({
+			revision: 1,
+			moveCount: 0,
+			opponentState: "thinking",
+		});
+		await expect(
+			store.write((db) =>
+				othello.retryOpponentInTransaction(db, "r0", { expectedRevision: "1" }),
+			),
+		).rejects.toThrow("othello_not_opponent_turn");
+		expect(
+			await store.write((db) =>
+				othello.opponentStalledInTransaction(db, 0, "othello_opponent_timeout"),
+			),
+		).toBe(false);
+		// A failure code the saved game does not take (digits) is kept as a general failure: the game stays readable.
+		expect(
+			await store.write((db) =>
+				othello.opponentStalledInTransaction(db, 1, "larm_inference_500"),
+			),
+		).toBe(true);
+		expect(
+			JSON.parse(
+				store.read(
+					(db) =>
+						db.query("SELECT state FROM othello_games").get() as {
+							state: string;
+						},
+				).state,
+			).opponent,
+		).toEqual({ conversationId: "main", stalled: "othello_opponent_failed" });
+		expect(store.read((db) => othello.gameInTransaction(db))).toMatchObject({
+			revision: 1,
+			opponentState: "stalled",
+		});
+		expect(
+			store.read((db) => othello.awaitingOpponentInTransaction(db)),
+		).toBeNull();
+		expect(store.read((db) => othello.boardAnswerInTransaction(db))).toContain(
+			"あなたの番（前回は手を決められなかった。利用者が画面で頼み直すと、もう一度選ぶ）",
+		);
+		const retried = await store.write((db) =>
+			othello.retryOpponentInTransaction(db, "r1", { expectedRevision: "1" }),
+		);
+		expect(retried.receipt).toEqual({
+			id: "r1",
+			action: "retried",
+			revision: 2,
+		});
+		expect(
+			store.read((db) => othello.awaitingOpponentInTransaction(db)),
+		).toEqual({ revision: 2, conversationId: "main" });
+		expect(
+			store.read((db) => othello.gameInTransaction(db)).opponentState,
+		).toBe("thinking");
+	} finally {
+		await store.close();
+	}
+});
+
+test("opponentChoices flags moves adjacent to an empty corner and moves that let the user take a corner", async () => {
+	const store = database();
+	const othello = createOthello({ clock: () => "2026-12-06T00:00:00.000Z" });
+	try {
+		// a1 is empty; white playing b2 flips b3 (via b4=W) and lets black take a1 (via c3=B).
+		const crafted = board(
+			"........",
+			"........",
+			".BB.....",
+			".W......",
+			"........",
+			"........",
+			"........",
+			"........",
+		);
+		const gameState: GameState = {
+			userColor: "black",
+			board: crafted,
+			turn: "white",
+			events: [],
+			opponent: { conversationId: "main" },
+		};
+		expect(opponentChoices(gameState)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					cell: "b2",
+					flipped: 1,
+					corner: false,
+					adjacentToEmptyCorner: true,
+					userCanTakeCorner: true,
+				}),
+			]),
+		);
+
+		// When a1 is already occupied, b2 is not adjacent to an empty corner.
+		const adjOccupied = board(
+			"W.......",
+			"........",
+			"..B.....",
+			"...W....",
+			"........",
+			"........",
+			"........",
+			"........",
+		);
+		expect(
+			opponentChoices({
+				...gameState,
+				board: adjOccupied,
+			}),
+		).toEqual([
+			{
+				cell: "b2",
+				flipped: 1,
+				corner: false,
+				adjacentToEmptyCorner: false,
+				userMoves: 0,
+				userCanTakeCorner: false,
+			},
+		]);
+
+		await store.write((db) =>
+			db
+				.query(
+					"INSERT INTO othello_games(id,state,revision,updated_at) VALUES('current',?,?,?)",
+				)
+				.run(JSON.stringify(gameState), 1, "2026-12-06T00:00:00.000Z"),
+		);
+		const task = store.read(
+			(db) => othello.opponentTurnInTransaction(db, 1)!.task,
+		);
+		expect(task).toContain(
+			"- b2: 返る石 1枚、空きの角の隣、置いた後に利用者が置ける場所 3か所、次に利用者が角を取れる",
+		);
+	} finally {
+		await store.close();
+	}
 });

@@ -5,15 +5,19 @@ import type {
 	AdapterState,
 	WebArtifactAdapter,
 } from "../toolchain-artifacts/registry";
+import { queryRoots } from "../../queryKeys";
 
-/** The Othello screen reads the saved game; every move and new game is a write the backend checks. */
+/**
+ * The Othello screen reads the saved game; every move, new game and request to the conversation to choose again is a
+ * write the backend checks. A saved change (the conversation placed a disc) reads it again.
+ */
 function useOthelloArtifact({
 	client,
 	artifactRevisionId,
 	visible,
 }: AdapterHostContext): AdapterState {
 	const query = useQuery({
-		queryKey: ["othello-board", client.identity, artifactRevisionId],
+		queryKey: [queryRoots.othello, client.identity, artifactRevisionId],
 		queryFn: ({ signal }) =>
 			client.toolchainArtifactSource(
 				artifactRevisionId,
@@ -25,6 +29,13 @@ function useOthelloArtifact({
 		enabled: visible,
 		retry: false,
 	});
+	const settings = useQuery({
+		queryKey: [queryRoots.settings, client.identity],
+		queryFn: () => client.settings(),
+		enabled: visible && typeof client.settings === "function",
+		retry: 0,
+	});
+	const agentName = settings.data?.general.agentName?.trim() || "Eumenes";
 	const refresh = () => {
 		void query.refetch();
 	};
@@ -46,7 +57,9 @@ function useOthelloArtifact({
 			? {
 					othello: {
 						...data,
-						busy: query.isFetching,
+						agentName,
+						// Only the screen's own write locks the board (the host's pending action), not a reload after a
+						// change elsewhere: every saved change reloads the board.
 						message: query.isError
 							? "最新の盤面を読み込めませんでした。表示は最後に読み込んだ時点の盤面です。"
 							: "",
@@ -68,6 +81,8 @@ function useOthelloArtifact({
 						"盤面が別の画面で進みました。最新の盤面を読み込みました。",
 					othello_illegal_move: "そこには置けません。",
 					othello_not_user_turn: "今はあなたの番ではありません。",
+					othello_not_opponent_turn: `${agentName}の番ではないため、考え直しを頼めません。最新の盤面を読み込みました。`,
+					othello_opponent_unavailable: `今は${agentName}を相手にした対局を始められません。相手をAIにして始めてください。`,
 					othello_game_over:
 						"この対局は終わっています。新しい対局を始めてください。",
 					invalid_othello_input: "操作を確認してください。",
