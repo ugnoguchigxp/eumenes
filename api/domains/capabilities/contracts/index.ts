@@ -94,6 +94,18 @@ import { musicPlaybackPlanV2 } from "./music-playback-v2";
 import { resourceRead, scratchWrite } from "./resource-read";
 import { weatherPlace } from "./weather";
 import { appValidators } from "../../../../apps/schemas";
+export {
+	parametric3dProjectDelete,
+	parametric3dProjectRename,
+	parametric3dTargetRef,
+	parametric3dWorkSave,
+} from "./parametric3d";
+import {
+	parametric3dProjectDelete,
+	parametric3dProjectRename,
+	parametric3dTargetRef,
+	parametric3dWorkSave,
+} from "./parametric3d";
 import {
 	model3dFind,
 	model3dGenerate,
@@ -287,6 +299,10 @@ export const validators = {
 	uiTargetRef,
 	uiResponseFields,
 	uiSubmitRequest,
+	parametric3dTargetRef,
+	parametric3dWorkSave,
+	parametric3dProjectDelete,
+	parametric3dProjectRename,
 	recognitionManageV2,
 	drawingRequest,
 	drawingPlan,

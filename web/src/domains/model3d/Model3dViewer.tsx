@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../../../client/transport";
 import { GlbTooLargeError, type Model3dApi } from "./api";
-import type { GlbBackground, GlbScene } from "./glb-scene";
+import type {
+	GlbBackground,
+	GlbScene,
+} from "../../components/domains/glb-scene";
 import "./Model3dViewer.css";
 
 type Loaded = { assetId: string; error?: string };
@@ -38,7 +41,7 @@ export function Model3dViewer({
 		void (async () => {
 			try {
 				const [{ createGlbScene }, bytes] = await Promise.all([
-					import("./glb-scene"),
+					import("../../components/domains/glb-scene"),
 					api.assetContent(assetId, abort.signal),
 				]);
 				if (disposed || !frame.current) return;

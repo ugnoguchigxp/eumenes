@@ -53,6 +53,10 @@ export type ArtifactRuntime = {
 		}) => ReactNode;
 		"model3d-viewer"?: (props: { assetId: string }) => ReactNode;
 		"model3d-thumbnail"?: (props: { assetId: string }) => ReactNode;
+		"parametric3d-viewer"?: (props: {
+			targetKind: "works" | "projects";
+			targetId: string;
+		}) => ReactNode;
 	};
 	/**
 	 * Connects one live PTY session of a terminal source (output stream, ordered input, resize).

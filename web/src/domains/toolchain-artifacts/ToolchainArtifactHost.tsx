@@ -5,6 +5,8 @@ import { Button } from "@eumenes/design-system";
 import { GooglePhotoPicker } from "../../media/GooglePhotoPicker";
 import { model3dApiFor } from "../model3d/api";
 import { Model3dViewer } from "../model3d/Model3dViewer";
+import { parametric3dApiFor } from "../parametric3d/api";
+import { Parametric3dViewer } from "../parametric3d/Parametric3dViewer";
 import { Model3dThumbnail } from "../model3d/Model3dThumbnail";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteLibraryImage } from "../../media/use-image-library";
@@ -79,6 +81,13 @@ function hostViewsFor(client: EumenesClient): ArtifactRuntime["hostViews"] {
 		),
 		"model3d-viewer": ({ assetId }) => (
 			<Model3dViewer assetId={assetId} api={model3dApiFor(client)} />
+		),
+		"parametric3d-viewer": ({ targetKind, targetId }) => (
+			<Parametric3dViewer
+				targetKind={targetKind}
+				targetId={targetId}
+				api={parametric3dApiFor(client)}
+			/>
 		),
 		"model3d-thumbnail": ({ assetId }) => (
 			<Model3dThumbnail assetId={assetId} api={model3dApiFor(client)} />

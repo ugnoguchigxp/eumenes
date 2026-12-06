@@ -182,6 +182,11 @@ import {
 	describeComputeAdapter,
 } from "../compute/compute-adapter";
 import { createAdapterRegistry } from "../../domains/tool-runtime";
+import {
+	describeParametric3dAdapter,
+	PARAMETRIC3D_ADAPTER_REF,
+	parametric3dDomainSchemas,
+} from "../media/parametric3d-adapter";
 
 /** `domain:` result schemas registered by the host's adapters. */
 const domainSchemas: Readonly<Record<string, ZodType>> = {
@@ -198,6 +203,7 @@ const domainSchemas: Readonly<Record<string, ZodType>> = {
 		}),
 	]),
 	...uiCompositionsDomainSchemas,
+	...parametric3dDomainSchemas,
 	...model3dDomainSchemas,
 	"domain:video.receipt@1": videoCommandReceipt,
 	...imageVectorizationDomainSchemas,
@@ -297,6 +303,7 @@ export const hostAdapterDescriptions: Array<
 	{ ref: MUSIC_SCREEN_ADAPTER_REF, describe: describeMusicScreenAdapter },
 	{ ref: IMAGE_SCREEN_ADAPTER_REF, describe: describeImageScreenAdapter },
 	{ ref: UI_COMPOSITIONS_ADAPTER_REF, describe: describeUiCompositionsAdapter },
+	{ ref: PARAMETRIC3D_ADAPTER_REF, describe: describeParametric3dAdapter },
 	{ ref: MARKDOWN_ADAPTER_REF, describe: describeMarkdownAdapter },
 	{ ref: MARKDOWN_COMPOSE_ADAPTER, describe: describeMarkdownComposeAdapter },
 	{

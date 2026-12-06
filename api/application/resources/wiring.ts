@@ -33,6 +33,7 @@ import {
 } from "../../domains/kanban";
 import type { LarmPlayground } from "../../domains/larm";
 import { createModel3dResourceAdapter } from "../../domains/model3d";
+import { createParametric3dResourceAdapter } from "../../domains/parametric3d";
 import { createMusicResourceAdapters } from "../../domains/music";
 import { createOcrResourceAdapter } from "../../domains/ocr";
 import {
@@ -129,6 +130,7 @@ export function buildResources(deps: {
 			track,
 			playlist,
 			createModel3dResourceAdapter({ store, owner }),
+			createParametric3dResourceAdapter({ store }),
 			createDrawingResourceAdapter({ store, conversationId: CONVERSATIONS[0] }),
 			...(deps.retireUiCompositions
 				? []

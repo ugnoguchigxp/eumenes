@@ -37,6 +37,7 @@ export function appServices(s: Services) {
 		objectRecognition: s.objectRecognition,
 		ocr: s.ocr,
 		model3d: s.model3d,
+		parametric3d: { store: s.store, service: s.parametric3d },
 		imageVectorization: s.imageVectorization,
 		video: s.video,
 		scratch: s.scratch,

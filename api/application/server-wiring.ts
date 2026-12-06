@@ -16,6 +16,10 @@ import { createOcr } from "../domains/ocr";
 import type { createScheduler } from "../domains/scheduler";
 import type { createTimers } from "../domains/timers";
 import { createUiCompositions } from "../domains/ui-compositions";
+import {
+	createFormaCliExecutor,
+	createParametric3d,
+} from "../domains/parametric3d";
 import type { Config } from "../infrastructure/config";
 import type { getLogger } from "../infrastructure/logger";
 import type { assembleAgency } from "./agency/assembly";
@@ -92,6 +96,9 @@ export function buildWorkspaceServices(
 		changes.publish(),
 	);
 	const uiCompositions = createUiCompositions();
+	const parametric3d = createParametric3d({
+		executor: createFormaCliExecutor(),
+	});
 	const ocr = createOcr({
 		analyses: buildAnalysisFactory(config, settings, store, queue),
 		store,
@@ -122,6 +129,7 @@ export function buildWorkspaceServices(
 		docling,
 		markdown,
 		uiCompositions,
+		parametric3d,
 		ocr,
 		model3d,
 		imageVectorization,
@@ -419,6 +427,7 @@ export async function buildHostToolchainService(
 	const {
 		docling,
 		markdown,
+		parametric3d,
 		ocr,
 		model3d,
 		imageVectorization,

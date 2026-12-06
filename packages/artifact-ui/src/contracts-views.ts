@@ -384,6 +384,15 @@ export const viewRegistry = {
 			title,
 		}),
 	},
+	"parametric3d-workspace": {
+		name: "Parametric3dWorkspace",
+		label: "パラメトリック3Dモデリング",
+		schema: z.strictObject({
+			view: z.literal("parametric3d-workspace"),
+			source,
+			title,
+		}),
+	},
 	"vectorization-workspace": {
 		name: "VectorizationWorkspace",
 		label: "画像のSVG変換",

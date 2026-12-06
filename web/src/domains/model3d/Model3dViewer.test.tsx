@@ -16,7 +16,9 @@ const scene = vi.hoisted(() => ({
 	dispose: vi.fn(),
 }));
 const create = vi.hoisted(() => vi.fn());
-vi.mock("./glb-scene", () => ({ createGlbScene: create }));
+vi.mock("../../components/domains/glb-scene", () => ({
+	createGlbScene: create,
+}));
 
 import { Model3dViewer } from "./Model3dViewer";
 

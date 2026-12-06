@@ -23,7 +23,8 @@
 | `compute` | 1 | `api/domains/compute/index.ts` | `web/src/domains/compute/` | `packages/design-system/src/components/ComputeWorkspace/index.tsx` | `resources` | `resources` | `queue` |
 | `image-vectorization` | 1 | `api/domains/image-vectorization/index.ts` | `web/src/domains/image-vectorization/` | `packages/design-system/src/components/VectorizationWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
 | `video` | 1 | `api/domains/video/index.ts` | `web/src/domains/video/` | `packages/design-system/src/components/VideoWorkspace/index.ts` | `larm`、`queue` | なし | なし |
-| `model3d` | 1 | `api/domains/model3d/index.ts` | `web/src/domains/model3d/` | `packages/design-system/src/components/Model3dWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
+| `model3d` | 1 | `api/domains/model3d/index.ts` | `web/src/domains/model3d/index.ts` | `packages/design-system/src/components/Model3dWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
+| `parametric3d` | 1 | `api/domains/parametric3d/index.ts` | `web/src/domains/parametric3d/` | `packages/design-system/src/components/Parametric3dWorkspace/index.ts` | `resources` | `resources` | なし |
 | `browser` | 1 | `api/domains/browser/index.ts` | `web/src/domains/browser/` | `packages/design-system/src/components/BrowserWorkspace/index.ts` | `queue`、`resources` | `resources` | なし |
 | `kanban` | 1 | `api/domains/kanban/index.ts` | `web/src/domains/kanban/` | なし | `capabilities`、`resources` | `resources` | なし |
 | `codex-tasks` | 1 | `api/domains/codex-tasks/index.ts` | `web/src/domains/codex-tasks/` | なし | `coding`、`resources` | なし | なし |
