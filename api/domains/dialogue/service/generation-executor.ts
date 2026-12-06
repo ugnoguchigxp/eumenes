@@ -29,7 +29,7 @@ export function createGenerationExecutor(
 				x.state.exchange = exchange;
 				switch (call.name) {
 					case "memory":
-						return memory(x, call, call.args);
+						return memory(x, call, call.args, signal);
 					case "find_toolchain":
 						return find(x, call, call.args.query, signal, standingAssignee);
 					case "delegate":

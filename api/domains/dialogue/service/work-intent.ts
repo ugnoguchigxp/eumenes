@@ -12,6 +12,12 @@ import {
 } from "../repository/work-intake";
 import { artifactLaunchers } from "./artifact-open";
 import type { DialogueDeps } from "./context";
+import {
+	isOperationChoice,
+	operationChoices,
+	parseOperationChoice,
+	type ConversationOperations,
+} from "./conversation-operations";
 import { generationStale } from "./generation-stream";
 import { operationRejection } from "./operation-authority";
 import type { Turn } from "./routed-turn";
@@ -56,7 +62,11 @@ const historyLookup = z.strictObject({
 });
 const action = z.union([openArtifact, intent]);
 
-function decisionSchema(refs: string[], historyRead: boolean) {
+function decisionSchema(
+	refs: string[],
+	historyRead: boolean,
+	operations: ConversationOperations | undefined,
+) {
 	const refsField = refs.length
 		? { contextRefs: z.array(z.enum(refs)).max(6).optional() }
 		: {};
@@ -65,9 +75,13 @@ function decisionSchema(refs: string[], historyRead: boolean) {
 		.extend(refsField);
 	const workDecision = intent.omit({ contextRefs: true }).extend(refsField);
 	return z.toJSONSchema(
-		historyRead
-			? z.union([reply, artifactDecision, workDecision])
-			: z.union([reply, historyLookup, artifactDecision, workDecision]),
+		z.union([
+			reply,
+			...(historyRead ? [] : [historyLookup]),
+			artifactDecision,
+			workDecision,
+			...operationChoices(operations, refs),
+		]),
 	);
 }
 
@@ -176,14 +190,16 @@ function inputOf(turn: Turn, recalledIds: readonly string[] = []) {
 		const prior = previous?.runId ? workIntake(db, previous.runId) : null;
 		const proposal =
 			previous &&
-			!prior &&
+			(!prior || prior.conversationResult) &&
 			deps.conversation.originalMessageInTransaction(db, previous.id)
 				? previous
 				: null;
 		const awaiting =
 			prior?.state === "waiting" &&
+			prior.plan &&
+			prior.plan.kind !== "conversation_operation" &&
 			currentWorkSources(deps, db, input.conversationId, prior.sources)
-				? prior
+				? { ...prior, plan: prior.plan }
 				: null;
 		return { own, history, following, previous, proposal, awaiting };
 	});
@@ -199,6 +215,7 @@ function chooseIntent(
 		awaiting,
 	}: NonNullable<ReturnType<typeof inputOf>>,
 	historyRead: boolean,
+	operations: ConversationOperations | undefined,
 	repair?: string,
 ) {
 	const { deps } = turn;
@@ -226,6 +243,7 @@ function chooseIntent(
 					resources: turn.routed?.resources ?? [],
 					diagnostics: turn.routed?.diagnosticRefs,
 					launchers,
+					conversationOperations: operations,
 					historyRead,
 					repair,
 					user: own.message.text,
@@ -236,8 +254,29 @@ function chooseIntent(
 		decisionSchema(
 			[...history, ...following].map(({ id }) => id),
 			historyRead,
+			operations,
 		),
 	);
+}
+
+function validateSources(
+	{ own, history, following }: NonNullable<ReturnType<typeof inputOf>>,
+	decided: { authority: string; contextRefs?: string[] },
+): { rejected: string } | { sources: WorkSource[] } {
+	if (!own.message.text.includes(decided.authority))
+		return { rejected: "authority_quote_mismatch" } as const;
+	const contextRefs = new Set(decided.contextRefs);
+	const basis = [...history, ...following].filter(({ id }) =>
+		contextRefs.has(id),
+	);
+	if (basis.length !== contextRefs.size)
+		return { rejected: "unknown_history_reference" } as const;
+	return {
+		sources: [
+			{ id: own.message.id, revision: own.revision },
+			...basis.map(({ id, revision }) => ({ id, revision })),
+		],
+	};
 }
 
 function validateIntent(
@@ -247,20 +286,11 @@ function validateIntent(
 ) {
 	const parsed = action.safeParse(chosen);
 	if (!parsed.success) return { rejected: "invalid_fields" } as const;
-	const { own, history, following, previous, proposal, awaiting } = evidence;
 	const decided = parsed.data;
-	if (!own.message.text.includes(decided.authority))
-		return { rejected: "authority_quote_mismatch" } as const;
-	const contextRefs = new Set(decided.contextRefs);
-	const basis = [...history, ...following].filter(({ id }) =>
-		contextRefs.has(id),
-	);
-	if (basis.length !== contextRefs.size)
-		return { rejected: "unknown_history_reference" } as const;
-	const sources = [
-		{ id: own.message.id, revision: own.revision },
-		...basis.map(({ id, revision }) => ({ id, revision })),
-	];
+	const validated = validateSources(evidence, decided);
+	if ("rejected" in validated) return validated;
+	const { history, previous, proposal, awaiting } = evidence;
+	const { sources } = validated;
 	if (decided.choice === "open_artifact") {
 		const artifactIntent: ArtifactIntent = {
 			kind: "open_artifact",
@@ -311,16 +341,9 @@ function validateIntent(
 	};
 }
 
-async function saveDecision(
+function saveIntake(
 	turn: Turn,
-	{
-		decided,
-		kind,
-		query,
-		priorPlan,
-		sources,
-		continued,
-	}: Extract<ReturnType<typeof validateIntent>, { decided: unknown }>,
+	decision: Omit<Parameters<typeof saveWorkIntake>[1], "runId">,
 ) {
 	const { deps, input, signal } = turn;
 	return deps.store.write((db) => {
@@ -332,33 +355,67 @@ async function saveDecision(
 				receipt: turn.result().receipt,
 				settle: { runId: input.runId },
 			}) ||
-			!currentWorkSources(deps, db, input.conversationId, sources)
+			!currentWorkSources(deps, db, input.conversationId, decision.sources)
 		)
 			throw new Error("work_intake_source_changed");
 		if (byId(db, input.runId)?.status !== "running")
 			throw new Error("run_changed");
-		if (
-			!saveWorkIntake(db, {
-				runId: input.runId,
-				previous: continued,
-				plan: {
-					request: decided.request,
-					kind,
-					assignee: priorPlan?.assignee ?? decided.assignee,
-					...(kind === "feature"
-						? { query, lookupOnly: priorPlan?.lookupOnly ?? decided.lookupOnly }
-						: {}),
-					refs: decided.resources ?? priorPlan?.refs,
-					diagnosticRef: decided.diagnosticRef ?? priorPlan?.diagnosticRef,
-				},
-				sources,
-				screenOnly: !!(decided.screenOnly || continued?.screenOnly),
-				question: decided.choice === "ask" ? decided.say : undefined,
-			})
-		)
+		if (!saveWorkIntake(db, { ...decision, runId: input.runId }))
 			throw new Error("work_intake_changed");
 		return workIntake(db, input.runId)!;
 	});
+}
+
+function saveDecision(
+	turn: Turn,
+	{
+		decided,
+		kind,
+		query,
+		priorPlan,
+		sources,
+		continued,
+	}: Extract<ReturnType<typeof validateIntent>, { decided: unknown }>,
+) {
+	return saveIntake(turn, {
+		previous: continued,
+		plan: {
+			request: decided.request,
+			kind,
+			assignee: priorPlan?.assignee ?? decided.assignee,
+			...(kind === "feature"
+				? { query, lookupOnly: priorPlan?.lookupOnly ?? decided.lookupOnly }
+				: {}),
+			refs: decided.resources ?? priorPlan?.refs,
+			diagnosticRef: decided.diagnosticRef ?? priorPlan?.diagnosticRef,
+		},
+		sources,
+		screenOnly: !!(decided.screenOnly || continued?.screenOnly),
+		question: decided.choice === "ask" ? decided.say : undefined,
+	});
+}
+
+function validateOperation(
+	turn: Turn,
+	evidence: NonNullable<ReturnType<typeof inputOf>>,
+	chosen: unknown,
+	available: ConversationOperations | undefined,
+): { rejected: string } | { result: Promise<WorkIntake> } {
+	const decided = parseOperationChoice(chosen, available);
+	if (!decided) return { rejected: "invalid_fields" } as const;
+	const validated = validateSources(evidence, decided);
+	if ("rejected" in validated) return validated;
+	const { operation } = decided;
+	return {
+		result: saveIntake(turn, {
+			plan: {
+				kind: "conversation_operation",
+				...("question" in operation ? operation : { operation }),
+			},
+			sources: validated.sources,
+			screenOnly: !!decided.screenOnly,
+		}),
+	} as const;
 }
 
 async function recallWorkSources(turn: Turn, query?: string) {
@@ -385,10 +442,25 @@ export async function prepareWorkIntake(
 ): Promise<"reply" | "invalid" | WorkIntake | ArtifactIntent> {
 	let evidence = inputOf(turn);
 	if (!evidence) return "reply";
+	const { deps, input } = turn;
+	const scope = evidence.following.length
+		? undefined
+		: deps.conversationAgent.operationContext?.(input.conversationId);
+	const goalRecording = !!deps.steward;
+	const operations =
+		scope && (goalRecording || scope.goalRegistration || scope.notes.length)
+			? { ...scope, goalRecording }
+			: undefined;
 	let historyRead = false;
 	let repair: string | undefined;
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const chosen = await chooseIntent(turn, evidence, historyRead, repair);
+		const chosen = await chooseIntent(
+			turn,
+			evidence,
+			historyRead,
+			operations,
+			repair,
+		);
 		if (typeof chosen === "object" && chosen?.choice === "reply")
 			return "reply";
 		if (
@@ -409,12 +481,26 @@ export async function prepareWorkIntake(
 			historyRead = true;
 			continue;
 		}
-		const decision = validateIntent(turn, evidence, chosen);
-		if (decision.artifactIntent) return decision.artifactIntent;
-		if (!("rejected" in decision)) return saveDecision(turn, decision);
-		log.warn("dialogue.work_intent_rejected", { reason: decision.rejected });
+		let rejected: string;
+		if (
+			typeof chosen === "object" &&
+			chosen &&
+			isOperationChoice(chosen.choice)
+		) {
+			const validated = validateOperation(turn, evidence, chosen, operations);
+			if ("result" in validated) return validated.result;
+			rejected = validated.rejected;
+		} else {
+			const validated = validateIntent(turn, evidence, chosen);
+			if ("artifactIntent" in validated && validated.artifactIntent)
+				return validated.artifactIntent;
+			if ("decided" in validated && validated.decided)
+				return saveDecision(turn, validated);
+			rejected = validated.rejected ?? "invalid_fields";
+		}
+		log.warn("dialogue.work_intent_rejected", { reason: rejected });
 		if (repair) break;
-		repair = decision.rejected;
+		repair = rejected;
 	}
 	return "invalid";
 }

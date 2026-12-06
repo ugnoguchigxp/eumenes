@@ -11,6 +11,7 @@ import {
 	ANSWER_TIMEOUT_CODE,
 	type AgentMessage,
 	type AgentToolCall,
+	type ConversationOperation,
 } from "../contracts";
 import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
 import { conversationOutput } from "./conversation-output";
@@ -43,6 +44,7 @@ const MEMORY_CALLS = 3;
 export type RoutedTurnOptions = {
 	signal: AbortSignal;
 	delta: (text: string) => void;
+	protectOperation?: (check: (db: Database) => boolean) => void;
 	preparation?: SpeechPreparation;
 	session?: Pick<CallSession, "context" | "refs">;
 	execute: ToolExecutor;
@@ -156,6 +158,9 @@ export async function runConversationTurn(
 		text: turn.said().trim(),
 		...(work?.screenOnly ? { screenOnly: true } : {}),
 		...(work?.artifactOpen ? { artifactOpen: work.artifactOpen } : {}),
+		...(work?.operationApplied === undefined
+			? {}
+			: { operationApplied: work.operationApplied }),
 		...(replyError ? { replyError } : {}),
 		...(writeOutput
 			? {
@@ -360,6 +365,7 @@ function createTurn(
 		calls: () => calls,
 		said: () => said,
 		published: () => published,
+		protectOperation: options.protectOperation,
 		result: () => ({ receipt, emotion, imageAnswer, writeOutput, replyError }),
 		recordReplyFailure(code: string) {
 			if (code === ANSWER_TIMEOUT_CODE) replyError = code;
@@ -426,7 +432,10 @@ function createTurn(
 				: toolResultText("refused", { refused: true, issues: error.issues });
 		},
 
-		async talk(): Promise<void> {
+		async talk(
+			operation?: ConversationOperation,
+			screenOnly = false,
+		): Promise<boolean | undefined> {
 			signal.throwIfAborted();
 			let talkImageAnswer: GenerationOutcome["imageAnswer"];
 			const { messages } = input;
@@ -442,6 +451,13 @@ function createTurn(
 			);
 			// What this talk spoke, and whether it read: a call that fails after a read gets the host's words after it.
 			let spoken = "";
+			const replyFailure = (code: string) => {
+				this.recordReplyFailure(code);
+				said = [said, spoken.trim()].filter(Boolean).join("\n");
+				if (screenOnly)
+					this.answer([said, SAID_FAILED].filter(Boolean).join("\n"));
+				else this.speak(SAID_FAILED);
+			};
 			let toolMade = false;
 			const saidBefore = said;
 			const exchangeBefore = exchange.length;
@@ -467,6 +483,7 @@ function createTurn(
 							input.final.kind === "utterances" ? input.final.messageIds : [],
 					},
 					messages: messages as AgentMessage[],
+					...(operation ? { operation } : {}),
 					chat: {
 						async complete(request, onDelta, chatSignal) {
 							const output = conversationOutput(onDelta, system);
@@ -519,17 +536,16 @@ function createTurn(
 					signal,
 					onDelta: (text) => {
 						spoken += text;
-						delta(text);
+						if (!screenOnly) delta(text);
 					},
 					maxToolCalls: toolPort.maxToolCalls,
 				});
 			} catch (error) {
 				const code = error instanceof Error ? error.message : "";
-				if (signal.aborted || !toolMade || !callFailed(code)) throw error;
-				this.recordReplyFailure(code);
-				said = [said, spoken.trim()].filter(Boolean).join("\n");
-				this.speak(SAID_FAILED);
-				return;
+				if (signal.aborted || (!toolMade && !operation) || !callFailed(code))
+					throw error;
+				replyFailure(code);
+				return operation ? false : undefined;
 			}
 			// A user turn needs a reply, a handover announcement, or visible output that can be published at adoption.
 			if (
@@ -539,7 +555,11 @@ function createTurn(
 				input.final.kind === "utterances"
 			) {
 				writeOutput = await reply.prepareSilentOutput?.();
-				if (!writeOutput) throw new Error("chat_output_empty");
+				if (!writeOutput) {
+					if (!operation) throw new Error("chat_output_empty");
+					replyFailure("chat_output_empty");
+					return false;
+				}
 			}
 			if (debug.debugTarget) return;
 			emotion = reply.emotion;
@@ -549,6 +569,7 @@ function createTurn(
 			// The host's words said inside a tool (a question back) came after what the reply had said.
 			const hosted = said.slice(saidBefore.length).trim();
 			said = [saidBefore.trim(), reply.text, hosted].filter(Boolean).join("\n");
+			return reply.operationApplied;
 		},
 	};
 }

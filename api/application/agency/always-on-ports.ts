@@ -52,6 +52,10 @@ import { recentScreens } from "./always-on-screens";
 import { heldMemoryRefs } from "./always-on-recall";
 import { agendaReplyNoteTools } from "./always-on-note-tools";
 import {
+	respondToOperation,
+	unavailableOperation,
+} from "./conversation-operation-reply";
+import {
 	assignmentCall,
 	controlAssignment,
 	respondWithAssignmentRetry,
@@ -243,7 +247,9 @@ async function executeAgendaReply(
 	c: AgendaScope,
 	run: NonNullable<Parameters<ConversationAgentPort["respond"]>[0]["run"]>,
 	args: Parameters<ConversationAgentPort["respond"]>[0],
-) {
+): Promise<
+	Awaited<ReturnType<typeof runRespond>> & { operationApplied?: boolean }
+> {
 	const { deps, now, catchUp, changed } = input;
 	catchUp();
 	input.heard(c);
@@ -352,7 +358,7 @@ async function executeAgendaReply(
 	let steer: ReturnType<NonNullable<AgendaScope["steering"]>["begin"]> | null =
 		null;
 	try {
-		if (!args.readOnly)
+		if (!args.readOnly && !args.operation)
 			steer = c.steering?.begin(run.runId, args.traceInput) ?? null;
 	} catch (error) {
 		// No steer for this reply: words sent meanwhile get a reply of their own.
@@ -447,11 +453,15 @@ async function executeAgendaReply(
 			signal: args.signal,
 			onDelta: args.onDelta,
 		};
-		const reply = await respondWithAssignmentRetry(
-			respondInput,
-			c.agent,
-			asks ? run.runId : undefined,
-		);
+		const reply = args.operation
+			? args.readOnly
+				? unavailableOperation(args.operation)
+				: await respondToOperation(respondInput, args.operation)
+			: await respondWithAssignmentRetry(
+					respondInput,
+					c.agent,
+					asks ? run.runId : undefined,
+				);
 		// A reply that said something before a tool and again after says it once in the record.
 		const text = dropRepeatedSentences(reply.text);
 		if (own.readNotes.size && text.trim())
@@ -675,9 +685,27 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 		system: () =>
 			agencyReplyParts(deps.settings.get().agency, agendaReady(deps)),
 		handsWork: () => true,
+		operationContext(conversationId) {
+			const c = serving(conversationId);
+			if (!c) return;
+			input.catchUp();
+			return {
+				goalRegistration: !!input.goalAgenda,
+				notes: replyNoteReferences(deps, c).notes.map(
+					({ id, title, summary, at }) => ({
+						id,
+						title,
+						summary,
+						madeMinutesAgo: Math.max(0, Math.round((input.now() - at) / 60000)),
+					}),
+				),
+			};
+		},
 		async respond(args) {
 			const { run, signal } = args;
 			const c = run ? serving(run.conversationId) : null;
+			if ((!c || !run) && args.operation)
+				return unavailableOperation(args.operation);
 			const reply =
 				c && run
 					? await executeAgendaReply(input, c, run, args)
@@ -699,6 +727,10 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 				text: reply.text,
 				ended: reply.ended,
 				calls: reply.calls,
+				...("operationApplied" in reply &&
+				typeof reply.operationApplied === "boolean"
+					? { operationApplied: reply.operationApplied }
+					: {}),
 				...(prepareSilentOutput ? { prepareSilentOutput } : {}),
 				...(reply.emotion
 					? { emotion: deliveryEmotionOf(emotionName(reply.emotion)) }

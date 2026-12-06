@@ -13,6 +13,14 @@ import {
 	runViewingSchema,
 } from "./specialist";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
+import type {
+	ConversationOperation,
+	ConversationOperationContext,
+} from "./conversation-operation";
+export type {
+	ConversationOperation,
+	ConversationOperationContext,
+} from "./conversation-operation";
 /** The longest utterance the user may send (typed, corrected or spoken), in characters. */
 export const UTTERANCE_MAX_CHARS = 4000;
 const submitFields = z.object({
@@ -441,6 +449,10 @@ export interface ConversationAgentPort {
 	 * offers it `find_toolchain` and `delegate` then (spec router-package-integration, 2026-11-12). Absent: it may not.
 	 */
 	handsWork?(): boolean;
+	/** Operations the current conversation can decide, with only the notes it may refer to. */
+	operationContext?(
+		conversationId: string,
+	): ConversationOperationContext | undefined;
 	respond(input: {
 		/** The run this reply answers for, when it answers the user's words (the agency steers its reply by them). */
 		run?: {
@@ -450,6 +462,8 @@ export interface ConversationAgentPort {
 			messageIds: readonly string[];
 		};
 		messages: AgentMessage[];
+		/** An authorised operation to execute before any model-written reply. */
+		operation?: ConversationOperation;
 		traceInput?: true;
 		/** Only read tools may be offered or run, including tools supplied by the agent itself. */
 		readOnly?: boolean;
@@ -477,6 +491,7 @@ export interface ConversationAgentPort {
 		emotion?: DeliveryEmotion;
 		/** A tool handed the work over and ended the reply. */
 		ended: boolean;
+		operationApplied?: boolean;
 		/** Prepares user-visible output for a reply with no words. The write returns true when the output is published. */
 		prepareSilentOutput?(): Promise<((db: Database) => boolean) | undefined>;
 		/** Tool calls made in the reply and their results, including calls handled by the host. */

@@ -55,10 +55,15 @@ export function createAnswerStream(
 ) {
 	const { store } = deps;
 	const abort = new AbortController();
+	let operationIsCurrent: ((db: Database) => boolean) | undefined;
 	const scoped = AbortSignal.any([signal, abort.signal]);
 	const publish = open(input.runId, crypto.randomUUID(), scoped);
 	const validate = () => {
-		const failure = store.read((db) => generationStale(deps, db, input));
+		const failure = store.read((db) =>
+			operationIsCurrent && !operationIsCurrent(db)
+				? "work_intake_source_changed"
+				: generationStale(deps, db, input),
+		);
 		if (failure) {
 			const retry =
 				failure === "memory_stale" &&
@@ -84,6 +89,11 @@ export function createAnswerStream(
 	return {
 		delta,
 		signal: scoped,
+		protectOperation(check: (db: Database) => boolean) {
+			operationIsCurrent = check;
+			validate();
+			scoped.throwIfAborted();
+		},
 		close: stop,
 		/** Transport cancellation must not erase the source/authority failure that caused it. */
 		rethrow(error: unknown): never {

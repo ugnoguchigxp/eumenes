@@ -7,12 +7,12 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 2831,
-			"tokens": 2411
+			"chars": 2859,
+			"tokens": 2427
 		},
 		"system.alwaysOn.Role": {
-			"chars": 1230,
-			"tokens": 1076
+			"chars": 1258,
+			"tokens": 1092
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
@@ -31,8 +31,8 @@
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 3400,
-			"tokens": 2780
+			"chars": 3702,
+			"tokens": 3039
 		},
 		"tools.read": {
 			"chars": 984,
@@ -63,24 +63,24 @@
 			"tokens": 710
 		},
 		"tools.agenda": {
-			"chars": 1274,
-			"tokens": 630
+			"chars": 1291,
+			"tokens": 647
 		},
 		"tool.start_preparation": {
 			"chars": 438,
 			"tokens": 239
 		},
 		"tool.note": {
-			"chars": 331,
-			"tokens": 156
+			"chars": 348,
+			"tokens": 173
 		},
 		"tool.set_quiet": {
 			"chars": 501,
 			"tokens": 234
 		},
 		"tool.memory": {
-			"chars": 2761,
-			"tokens": 1032
+			"chars": 2830,
+			"tokens": 1080
 		},
 		"agency.planSystem": {
 			"chars": 5736,

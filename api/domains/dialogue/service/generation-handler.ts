@@ -126,6 +126,7 @@ export function createGenerationHandler(
 						const turn = {
 							signal: body.signal,
 							delta: body.delta,
+							protectOperation: body.protectOperation,
 							preparation: answerCollection(run, speaksChunks(deps, run)),
 							session: answerSession(input),
 							execute: executor.execute,
@@ -174,6 +175,9 @@ export function createGenerationHandler(
 									}
 								: {}),
 							text: generated.text,
+							...(generated.operationApplied === undefined
+								? {}
+								: { operationApplied: generated.operationApplied }),
 							...(generated.screenOnly ? { screenOnly: true } : {}),
 							...(generated.artifactOpen
 								? { artifactOpen: generated.artifactOpen }

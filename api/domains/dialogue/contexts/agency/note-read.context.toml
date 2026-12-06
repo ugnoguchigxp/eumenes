@@ -1,2 +1,2 @@
 # Source: api/domains/dialogue/service/note-tool.ts
-text = '''id は提示されたメモID。read で本文を読む。文書リンクの依頼では該当する作業報告を読み、availableDocumentTitles の文書名を伝える。'''
+text = '''id は提示されたメモID。read で本文を読む。本文は会話エージェントだけに返る。文書リンクの依頼では該当する作業報告を読み、availableDocumentTitles の文書名を伝える。'''

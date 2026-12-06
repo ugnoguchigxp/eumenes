@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
+import type { ConversationOperation } from "../contracts/conversation-operation";
 
-export type WorkPlan = {
+export type AssignmentPlan = {
 	kind: "development" | "research" | "feature";
 	request: string;
 	assignee?: string;
@@ -11,12 +12,21 @@ export type WorkPlan = {
 	diagnosticRef?: string;
 };
 
+export type WorkPlan =
+	| AssignmentPlan
+	| ({ kind: "conversation_operation" } & (
+			{ operation: ConversationOperation } | { question: string }
+	  ));
+
+type StoredPlan = WorkPlan | { kind: "conversation_operation_result" };
+
 export type WorkSource = { id: string; revision: string };
 
-export type WorkIntake = {
+export type WorkIntake<Plan extends WorkPlan = WorkPlan> = {
 	id: string;
 	runId: string;
-	plan: WorkPlan | null;
+	plan: Plan | null;
+	conversationResult: boolean;
 	sources: WorkSource[];
 	screenOnly: boolean;
 	state: "ready" | "waiting" | "accepted" | "failed" | "cancelled";
@@ -55,10 +65,14 @@ export function workIntake(db: Database, runId: string): WorkIntake | null {
 		.query<Row, [string]>("SELECT * FROM dialogue_work_intake WHERE run_id=?")
 		.get(runId);
 	if (!row) return null;
+	const stored = (row.plan_json &&
+		JSON.parse(row.plan_json)) as StoredPlan | null;
+	const conversationResult = stored?.kind === "conversation_operation_result";
 	return {
 		id: row.id,
 		runId: row.run_id,
-		plan: row.plan_json && JSON.parse(row.plan_json),
+		plan: conversationResult ? null : stored,
+		conversationResult,
 		sources: JSON.parse(row.sources_json),
 		screenOnly: !!row.screen_only,
 		state: row.state,
@@ -119,7 +133,12 @@ export function finishWorkIntake(
 		db
 			.query(
 				`UPDATE dialogue_work_intake SET state=?, say=?, assignment=?,
- plan_json=CASE WHEN ?='waiting' THEN plan_json ELSE NULL END
+ plan_json=CASE
+   WHEN ?='waiting' THEN plan_json
+   WHEN json_extract(plan_json,'$.kind')='conversation_operation'
+     THEN '{"kind":"conversation_operation_result"}'
+   ELSE NULL
+ END
  WHERE run_id=? AND state='ready'`,
 			)
 			.run(

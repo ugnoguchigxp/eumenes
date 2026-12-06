@@ -70,6 +70,8 @@ export function createRebuildingAgencyHost(
 			system: () =>
 				agencyReplyParts(deps.settings.get().agency, agendaReady(deps)),
 			handsWork: () => current.conversationAgent.handsWork?.() ?? false,
+			operationContext: (id: string) =>
+				current.conversationAgent.operationContext?.(id),
 			respond: (
 				...args: Parameters<typeof current.conversationAgent.respond>
 			) => current.conversationAgent.respond(...args),

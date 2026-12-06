@@ -1,9 +1,11 @@
+import type { Database } from "bun:sqlite";
 import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { byId } from "../repository";
 import {
 	finishWorkIntake,
 	workIntake,
+	type AssignmentPlan,
 	type WorkIntake,
 } from "../repository/work-intake";
 import {
@@ -81,6 +83,7 @@ const titles = (candidate: ChoiceCandidate) =>
 	lineText(candidate.title).slice(0, 80);
 
 type FeatureCandidate = ChoiceCandidate & { useWhen?: string[]; role?: string };
+type AssignedIntake = WorkIntake<AssignmentPlan> & { plan: AssignmentPlan };
 
 function exactFeature(query: string, candidates: readonly FeatureCandidate[]) {
 	const key = nameKey(query);
@@ -93,11 +96,11 @@ function exactFeature(query: string, candidates: readonly FeatureCandidate[]) {
 /** Search finds the live cards. The model matches the requested operation against their registered descriptions. */
 async function selectFeature(
 	turn: Turn,
-	intake: WorkIntake,
+	intake: AssignedIntake,
 	candidates: readonly FeatureCandidate[],
 	named: string | undefined,
 ) {
-	const plan = intake.plan!;
+	const { plan } = intake;
 	const { deps, input } = turn;
 	const available = candidates.filter(
 		({ id, role, execution }) =>
@@ -160,18 +163,9 @@ async function selectFeature(
 }
 
 /** Deliver the saved decision. Neither selection nor delivery depends on the prose reply. */
-async function deliver(turn: Turn, intake: WorkIntake) {
+async function deliver(turn: Turn, intake: AssignedIntake) {
 	const { deps, input } = turn;
-	const plan = intake.plan!;
-	if (
-		!deps.store.read((db) =>
-			currentWorkSources(deps, db, input.conversationId, intake.sources),
-		)
-	)
-		return finish(turn, {
-			state: "failed",
-			say: "元の依頼か条件が更新されたため、着手していません。",
-		});
+	const { plan } = intake;
 	const feature = plan.kind === "feature";
 	const named = namedToolchain(turn, feature ? plan.query : plan.assignee);
 	const assignee =
@@ -313,9 +307,11 @@ async function deliver(turn: Turn, intake: WorkIntake) {
 }
 
 /** Returns null for a normal reply, or the presentation of the work-intake result. */
-export async function routeWorkIntake(
-	turn: Turn,
-): Promise<{ screenOnly: boolean; artifactOpen?: ArtifactOpenRequest } | null> {
+export async function routeWorkIntake(turn: Turn): Promise<{
+	screenOnly: boolean;
+	artifactOpen?: ArtifactOpenRequest;
+	operationApplied?: boolean;
+} | null> {
 	const { deps, input } = turn;
 	if (
 		!deps.agency?.assignWorkInTransaction ||
@@ -350,8 +346,33 @@ export async function routeWorkIntake(
 			},
 		};
 	}
-	if (intake.state === "ready") await deliver(turn, intake);
-	else turn.answer(intake.say ?? "");
+	if (intake.state === "ready" && intake.plan) {
+		const { plan, screenOnly } = intake;
+		const current = (db: Database) =>
+			currentWorkSources(deps, db, input.conversationId, intake.sources);
+		if (!deps.store.read(current)) {
+			await finish(turn, {
+				state: "failed",
+				say: "元の依頼か条件が更新されたため、着手していません。",
+			});
+			return {
+				screenOnly: plan.kind === "conversation_operation" && screenOnly,
+			};
+		}
+		if (plan.kind === "conversation_operation") {
+			turn.protectOperation?.(current);
+			if ("question" in plan) {
+				turn.answer(plan.question);
+				return { screenOnly, operationApplied: true };
+			}
+			return {
+				screenOnly,
+				operationApplied:
+					(await turn.talk(plan.operation, screenOnly)) === true,
+			};
+		}
+		await deliver(turn, { ...intake, plan });
+	} else turn.answer(intake.say ?? "");
 	// When a prerequisite is missing, the user needs the actual question to continue.
 	const held = deps.store.read((db) => workIntake(db, input.runId));
 	return { screenOnly: held?.state === "accepted" && held.screenOnly };

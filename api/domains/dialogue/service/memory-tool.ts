@@ -162,6 +162,15 @@ const flatFields = z.strictObject({
 	permitRevision: permit.revision.optional(),
 });
 
+export const conversationGoalInputs = {
+	record: flatFields
+		.pick({ what: true, detail: true })
+		.required({ what: true }),
+	register: flatFields
+		.pick({ desiredState: true, slot: true, priority: true })
+		.required({ desiredState: true }),
+};
+
 const isRegisteredAction = (action: unknown) =>
 	typeof action === "string" && action.startsWith("goal_");
 
