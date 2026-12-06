@@ -1,3 +1,4 @@
+import type { Parametric3dPreviewState } from "@eumenes/design-system";
 import { createContext, useContext, type ReactNode } from "react";
 import type {
 	ArtifactEvent,
@@ -53,10 +54,7 @@ export type ArtifactRuntime = {
 		}) => ReactNode;
 		"model3d-viewer"?: (props: { assetId: string }) => ReactNode;
 		"model3d-thumbnail"?: (props: { assetId: string }) => ReactNode;
-		"parametric3d-viewer"?: (props: {
-			targetKind: "works" | "projects";
-			targetId: string;
-		}) => ReactNode;
+		"parametric3d-viewer"?: (props: Parametric3dPreviewState) => ReactNode;
 	};
 	/**
 	 * Connects one live PTY session of a terminal source (output stream, ordered input, resize).

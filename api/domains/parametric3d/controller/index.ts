@@ -4,11 +4,13 @@ import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
 	exportMime,
 	formaExportFormats,
+	formaPreviewViews,
 	type FormaExportFormat,
 } from "../contracts";
 import type { Parametric3dService } from "../service";
 
 const formatParam = z.enum([...formaExportFormats, "png"]);
+const viewParam = z.enum(formaPreviewViews);
 
 function failure(c: Context, e: unknown) {
 	const code = e instanceof Error ? e.message : "";
@@ -28,10 +30,11 @@ export function registerParametric3d(
 	app: Hono,
 	deps: { store: SqliteStore; service: Parametric3dService },
 ) {
-	const content = (kind: "projects" | "works") => (c: Context) => {
+	const content = (kind: "projects" | "works") => async (c: Context) => {
 		const parsed = id(c);
 		const format = formatParam.safeParse(c.req.query("format") ?? "glb");
-		if (!parsed.success || !format.success)
+		const view = viewParam.safeParse(c.req.query("view") ?? "quad");
+		if (!parsed.success || !format.success || !view.success)
 			return c.json({ error: "invalid_parametric3d_request" }, 400);
 		const script = deps.store.read((db) =>
 			kind === "projects"
@@ -42,8 +45,8 @@ export function registerParametric3d(
 		try {
 			const bytes =
 				format.data === "png"
-					? deps.service.executor.preview(script)
-					: deps.service.executor.export(
+					? await deps.service.executor.preview(script, view.data)
+					: await deps.service.executor.export(
 							script,
 							format.data as FormaExportFormat,
 						);

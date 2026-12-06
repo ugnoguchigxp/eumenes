@@ -49,8 +49,8 @@ const executor: FormaExecutor = {
 			],
 		},
 	}),
-	export: () => new Uint8Array([1]),
-	preview: () => new Uint8Array([1]),
+	export: async () => new Uint8Array([1]),
+	preview: async () => new Uint8Array([1]),
 };
 
 function setup() {

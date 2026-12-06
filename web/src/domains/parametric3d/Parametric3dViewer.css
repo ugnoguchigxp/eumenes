@@ -1,20 +1,102 @@
-.model3d-viewer-host {
-	position: relative;
+.parametric3d-viewer {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
-	background: var(--muted);
+	background: var(--card);
 	color: var(--foreground);
 }
-.model3d-viewer-frame {
+.parametric3d-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem 0.75rem;
+	padding: 0.45rem 0.5rem;
+	border-bottom: 1px solid var(--border);
+}
+.parametric3d-toolgroup {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+.parametric3d-toolgroup button {
+	min-height: 1.85rem;
+	padding: 0 0.6rem;
+	border: 0;
+	border-radius: calc(var(--radius) - 2px);
+	background: transparent;
+	color: inherit;
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+.parametric3d-toolgroup button:hover {
+	background: var(--muted);
+}
+.parametric3d-toolgroup button[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--primary) 22%, transparent);
+	color: var(--foreground);
+}
+.parametric3d-viewport {
+	position: relative;
+}
+.parametric3d-frame {
+	position: relative;
 	width: 100%;
-	height: 22rem;
-	min-height: 16rem;
+	height: clamp(22rem, 62vh, 44rem);
+	overflow: hidden;
 	touch-action: none;
 }
-.model3d-viewer-status {
+.parametric3d-canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.parametric3d-overlay {
 	position: absolute;
-	inset: 0 0 2.5rem;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+}
+.parametric3d-label {
+	position: absolute;
+	top: 0;
+	left: 0;
+	padding: 0.05rem 0.35rem;
+	border-radius: 3px;
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	background: rgb(20 22 28 / 72%);
+	color: #f3f5f8;
+}
+.parametric3d-overlay[data-background="light"] .parametric3d-label {
+	background: rgb(255 255 255 / 85%);
+	color: #1d2230;
+	box-shadow: 0 0 0 1px rgb(0 0 0 / 12%);
+}
+.parametric3d-label-dim {
+	font-weight: 600;
+}
+.parametric3d-label-axis-x,
+.parametric3d-label-axis-y,
+.parametric3d-label-axis-z {
+	background: none !important;
+	box-shadow: none !important;
+	font-weight: 700;
+}
+.parametric3d-label-axis-x {
+	color: #e0474c !important;
+}
+.parametric3d-label-axis-y {
+	color: #3fae5a !important;
+}
+.parametric3d-label-axis-z {
+	color: #3d7be0 !important;
+}
+.parametric3d-viewer-status {
+	position: absolute;
+	inset: 0;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -24,30 +106,28 @@
 	background: color-mix(in srgb, var(--background) 70%, transparent);
 	font-size: 0.9rem;
 }
-.model3d-viewer-tools {
+.parametric3d-viewer-footer {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem;
-	padding: 0.4rem 0.6rem;
+	gap: 0.5rem 0.75rem;
+	padding: 0.45rem 0.6rem;
 	border-top: 1px solid var(--border);
-	background: var(--card);
 	font-size: 0.8rem;
 }
-.model3d-viewer-tools small {
-	flex: 1 1 12rem;
+.parametric3d-section-control {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+.parametric3d-viewer-footer input[type="range"] {
+	flex: 0 1 10rem;
+}
+.parametric3d-viewer-footer small {
+	flex: 1 1 14rem;
 	color: var(--muted-foreground);
 }
-.model3d-viewer-tools button {
-	min-height: 2rem;
-	padding: 0 0.7rem;
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	background: transparent;
-	color: inherit;
-	cursor: pointer;
-}
-.model3d-viewer-tools button[aria-pressed="true"] {
-	border-color: var(--primary);
-	background: color-mix(in srgb, var(--primary) 10%, transparent);
+.parametric3d-grid-step {
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-foreground);
 }

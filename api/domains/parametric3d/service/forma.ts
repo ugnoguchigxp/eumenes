@@ -150,88 +150,142 @@ function readExported(out: string): Uint8Array {
 	return new Uint8Array(readFileSync(out));
 }
 
+/** Run the CLI for an export without blocking the event loop (exports are read per request). */
+async function runFormaCliAsync(cli: string, args: string[], script: string) {
+	const proc = Bun.spawn([process.execPath, cli, ...args, "-"], {
+		stdin: Buffer.from(script),
+		stdout: "ignore",
+		stderr: "pipe",
+		timeout: limits.formaTimeoutMs,
+	});
+	const [stderr, exitCode] = await Promise.all([
+		new Response(proc.stderr).text(),
+		proc.exited,
+	]);
+	return { stderr, exitCode };
+}
+
 /**
- * Bounded result caches: Forma is deterministic for a script, and the screen
- * re-reads the same exports often. Keyed by the script text itself.
+ * Bounded least-recently-used result caches: Forma is deterministic for a
+ * script, and the screen re-reads the same exports often. Keyed by the script text.
  */
-const CACHE_MAX = 32;
+function lru<V>(max: number) {
+	const entries = new Map<string, V>();
+	return {
+		get(key: string) {
+			const hit = entries.get(key);
+			if (hit === undefined) return undefined;
+			entries.delete(key);
+			entries.set(key, hit);
+			return hit;
+		},
+		set(key: string, value: V) {
+			entries.delete(key);
+			entries.set(key, value);
+			if (entries.size > max) entries.delete(entries.keys().next().value!);
+		},
+	};
+}
 /** Exports larger than this are returned without being kept. */
 const EXPORT_CACHE_BYTES = 4 * 1024 * 1024;
-function cached<K, V>(
-	cache: Map<K, V>,
-	key: K,
-	make: () => V,
-	keep: (value: V) => boolean = () => true,
-): V {
-	const hit = cache.get(key);
-	if (hit !== undefined) return hit;
-	const value = make();
-	if (!keep(value)) return value;
-	if (cache.size >= CACHE_MAX) cache.clear();
-	cache.set(key, value);
-	return value;
-}
-const keepExport = (bytes: Uint8Array) =>
-	bytes.byteLength <= EXPORT_CACHE_BYTES;
+/** Exports and previews run at most this many CLI processes at once; the rest wait. */
+const EXPORT_CONCURRENCY = 2;
 
 /** The default executor: Forma as a separate CLI program (never imported, GPL-3.0). */
 export function createFormaCliExecutor(cliPath?: string): FormaExecutor {
 	const cli = resolveFormaCli(cliPath);
-	const evalCache = new Map<string, FormaEvalOutcome>();
-	const exportCache = new Map<string, Uint8Array>();
-	const run = (script: string, extra: string[]) => {
-		if (!cli) fail("forma_unavailable");
-		return runFormaCli(cli!, ["eval", "--strict", "--scene", ...extra], script);
+	const evalCache = lru<FormaEvalOutcome>(32);
+	const exportCache = lru<Uint8Array>(32);
+	// Library thumbnails get their own room so downloads never evict them.
+	const previewCache = lru<Uint8Array>(64);
+	const inFlight = new Map<string, Promise<Uint8Array>>();
+	let running = 0;
+	const waiting: Array<() => void> = [];
+	const slot = async () => {
+		if (running >= EXPORT_CONCURRENCY)
+			await new Promise<void>((resolve) => waiting.push(resolve));
+		running++;
 	};
-	const exported = (script: string, extra: string[], out: string) => {
-		const { stderr, exitCode } = run(script, ["--json", ...extra]);
-		if (exitCode !== 0)
-			fail(`forma_export_failed:${stderr.trim().slice(0, 200)}`);
-		return readExported(out);
+	const release = () => {
+		running--;
+		waiting.shift()?.();
+	};
+	const exportOnce = async (
+		script: string,
+		extra: (out: string) => string[],
+		file: string,
+	) => {
+		if (!cli) fail("forma_unavailable");
+		await slot();
+		const dir = mkdtempSync(join(tmpdir(), "eumenes-forma-"));
+		const out = join(dir, file);
+		try {
+			const { stderr, exitCode } = await runFormaCliAsync(
+				cli!,
+				["eval", "--strict", "--scene", "--json", ...extra(out)],
+				script,
+			);
+			if (exitCode !== 0)
+				fail(`forma_export_failed:${stderr.trim().slice(0, 200)}`);
+			return readExported(out);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+			release();
+		}
+	};
+	/** One CLI run per key at a time; concurrent readers of the same export share it. */
+	const exported = (
+		cache: ReturnType<typeof lru<Uint8Array>>,
+		key: string,
+		run: () => Promise<Uint8Array>,
+	) => {
+		const hit = cache.get(key);
+		if (hit) return Promise.resolve(hit);
+		const pending = inFlight.get(key);
+		if (pending) return pending;
+		const job = run()
+			.then((bytes) => {
+				if (bytes.byteLength <= EXPORT_CACHE_BYTES) cache.set(key, bytes);
+				return bytes;
+			})
+			.finally(() => inFlight.delete(key));
+		inFlight.set(key, job);
+		return job;
 	};
 	return {
 		available: () => cli !== null,
-		eval: (script) =>
-			cached(evalCache, script, () => {
-				const { stdout, stderr, exitCode } = run(script, ["--json"]);
-				try {
-					return parseObservation(JSON.parse(stdout) as RawObservation);
-				} catch {
-					return {
-						ok: false,
-						error: (stderr.trim() || `forma_exit_${exitCode}`).slice(0, 500),
-					};
-				}
-			}),
+		eval: (script) => {
+			const hit = evalCache.get(script);
+			if (hit) return hit;
+			if (!cli) fail("forma_unavailable");
+			const { stdout, stderr, exitCode } = runFormaCli(
+				cli!,
+				["eval", "--strict", "--scene", "--json"],
+				script,
+			);
+			let outcome: FormaEvalOutcome;
+			try {
+				outcome = parseObservation(JSON.parse(stdout) as RawObservation);
+			} catch {
+				outcome = {
+					ok: false,
+					error: (stderr.trim() || `forma_exit_${exitCode}`).slice(0, 500),
+				};
+			}
+			evalCache.set(script, outcome);
+			return outcome;
+		},
 		export: (script, format) =>
-			cached(
-				exportCache,
-				`${format}:${script}`,
-				() => {
-					const dir = mkdtempSync(join(tmpdir(), "eumenes-forma-"));
-					const out = join(dir, `model.${format}`);
-					try {
-						return exported(script, ["--out", out], out);
-					} finally {
-						rmSync(dir, { recursive: true, force: true });
-					}
-				},
-				keepExport,
+			exported(exportCache, `${format}:${script}`, () =>
+				exportOnce(script, (out) => ["--out", out], `model.${format}`),
 			),
-		preview: (script) =>
-			cached(
-				exportCache,
-				`png:${script}`,
-				() => {
-					const dir = mkdtempSync(join(tmpdir(), "eumenes-forma-"));
-					const out = join(dir, "preview.png");
-					try {
-						return exported(script, ["--render", out, "--view", "quad"], out);
-					} finally {
-						rmSync(dir, { recursive: true, force: true });
-					}
-				},
-				keepExport,
+		preview: (script, view = "quad") =>
+			exported(previewCache, `png:${view}:${script}`, () =>
+				exportOnce(
+					script,
+					(out) => ["--render", out, "--view", view],
+					"preview.png",
+				),
 			),
 	};
 }
