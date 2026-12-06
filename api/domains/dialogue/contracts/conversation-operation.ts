@@ -8,9 +8,11 @@ export type ConversationOperation =
 			slot?: number;
 			priority?: number;
 	  }
-	| { action: "note_read" | "note_show"; id: string };
+	| { action: "note_read" | "note_show"; id: string }
+	| { action: "quiet_speech" };
 
 export type ConversationOperationContext = {
+	quietSpeech?: boolean;
 	goalRegistration: boolean;
 	notes: readonly {
 		id: string;

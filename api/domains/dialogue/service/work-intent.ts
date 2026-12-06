@@ -448,7 +448,11 @@ export async function prepareWorkIntake(
 		: deps.conversationAgent.operationContext?.(input.conversationId);
 	const goalRecording = !!deps.steward;
 	const operations =
-		scope && (goalRecording || scope.goalRegistration || scope.notes.length)
+		scope &&
+		(goalRecording ||
+			scope.goalRegistration ||
+			scope.notes.length ||
+			scope.quietSpeech)
 			? { ...scope, goalRecording }
 			: undefined;
 	let historyRead = false;
