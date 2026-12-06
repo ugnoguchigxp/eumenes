@@ -475,7 +475,10 @@ export function createDialogueService({
 		answerScreenOnly(runId: string): boolean {
 			return store.read((db) => {
 				const intake = workIntake(db, runId);
-				return intake?.state === "accepted" && intake.screenOnly;
+				return !!(
+					intake?.screenOnly &&
+					(intake.state === "accepted" || intake.conversationResult)
+				);
 			});
 		},
 		list(conversationId: string) {
@@ -518,7 +521,10 @@ export function createDialogueService({
 		/** Stops a run's reply only (a voice turn cut off, muted or given up): the run is cancelled. */
 		async stopReply(runId: string): Promise<Run | null> {
 			const work = store.read((db) => workIntake(db, runId));
-			if (work?.state === "ready" || work?.state === "accepted")
+			if (
+				work?.plan?.kind !== "conversation_operation" &&
+				(work?.state === "ready" || work?.state === "accepted")
+			)
 				return service.get(runId);
 			return service.cancel(runId);
 		},

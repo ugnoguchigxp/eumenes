@@ -54,6 +54,7 @@ export type ToolExecutor = (
 
 export type GenerationOutcome = {
 	screenOnly?: boolean;
+	operationApplied?: boolean;
 	artifactOpen?: ArtifactOpenRequest;
 	/** Publishes visible output, or returns the host's spoken fallback when the write fails. */
 	finishSilentReplyInTransaction?: (db: Database) => string;

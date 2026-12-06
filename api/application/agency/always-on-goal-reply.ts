@@ -18,10 +18,9 @@ export function goalReplyInstructions(
 	const [system, ...rest] = messages;
 	if (!system || system.role !== "system") return messages;
 	const rules =
-		systemContext("dialogue.contexts.agency.goal-reply", {}) +
 		(registeredWork
-			? "\n" + systemContext("dialogue.contexts.agency.goal-work", {})
-			: "");
+			? systemContext("dialogue.contexts.agency.goal-work", {}) + "\n"
+			: "") + systemContext("dialogue.contexts.agency.goal-reply", {});
 	return [{ ...system, content: `${system.content}\n\n${rules}` }, ...rest];
 }
 

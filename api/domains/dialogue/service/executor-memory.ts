@@ -51,6 +51,7 @@ export async function memory(
 	x: ExecutorContext,
 	_call: ParsedCall,
 	args: MemoryArgs,
+	signal?: AbortSignal,
 ): Promise<ToolOutcome> {
 	const { deps, input, current, actedOnce, handle } = x;
 	/**
@@ -66,6 +67,7 @@ export async function memory(
 			? [...input.final.messageIds].reverse()
 			: [];
 	return deps.store.write((tx) => {
+		signal?.throwIfAborted();
 		const run = current(tx);
 		const latest = messageIds[0];
 		if (!latest || isSystemPrompt(run.sourceKind))

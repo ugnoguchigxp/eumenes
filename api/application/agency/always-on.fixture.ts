@@ -145,6 +145,8 @@ export async function agendaFixture(
 					conversationAgent: {
 						system: () => host.conversationAgent.system(),
 						handsWork: () => host.conversationAgent.handsWork?.() ?? false,
+						operationContext: (id) =>
+							host.conversationAgent.operationContext?.(id),
 						respond: (args) => host.conversationAgent.respond(args),
 					},
 				}

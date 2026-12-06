@@ -16,7 +16,11 @@ import {
 	saveRunArtifactOpen,
 	transition,
 } from "../repository";
-import { cancelWorkIntake, workIntake } from "../repository/work-intake";
+import {
+	cancelWorkIntake,
+	finishWorkIntake,
+	workIntake,
+} from "../repository/work-intake";
 import { artifactLaunchers, type ArtifactOpenRequest } from "./artifact-open";
 import {
 	DEFAULT_DEADLINE_MS,
@@ -43,6 +47,7 @@ const log = getLogger("dialogue");
 
 export type GenerationResult = {
 	screenOnly?: boolean;
+	operationApplied?: boolean;
 	artifactOpen?: GenerationOutcome["artifactOpen"];
 	finishSilentReplyInTransaction?: GenerationOutcome["finishSilentReplyInTransaction"];
 	debugTarget?: string;
@@ -317,6 +322,16 @@ export function createGenerationSettlement(
 				return retryNotAdopted(deps, tx, run, input, claim.payload)
 					? "applied"
 					: fail(deps, tx, run, stale, input);
+			if (result.operationApplied !== undefined) {
+				const intake = workIntake(tx, run.id);
+				if (
+					intake?.plan?.kind !== "conversation_operation" ||
+					!currentWorkSources(deps, tx, run.conversationId, intake.sources)
+				) {
+					cancelWorkIntake(tx, run.id);
+					return fail(deps, tx, run, "work_intake_source_changed", input);
+				}
+			}
 			// What the agency or read tools gave the reply is gone (forgotten meanwhile): it is written again, not adopted.
 			if (!recordAgencyInput(deps, tx, run, result.readSources)) {
 				const retried = retryNotAdopted(
@@ -394,10 +409,15 @@ export function createGenerationSettlement(
 			const artifactOpen =
 				result.artifactOpen &&
 				adoptArtifactOpen(deps, tx, run.conversationId, result.artifactOpen);
-			const text =
-				artifactOpen?.text ??
-				result.finishSilentReplyInTransaction?.(tx) ??
-				result.text;
+			const silent = artifactOpen
+				? undefined
+				: result.finishSilentReplyInTransaction?.(tx);
+			const text = artifactOpen?.text ?? silent ?? result.text;
+			if (result.operationApplied !== undefined)
+				finishWorkIntake(tx, run.id, {
+					state: result.operationApplied && !silent ? "accepted" : "failed",
+					say: "",
+				});
 			let messageId: string | null = null;
 			const external =
 				!result.screenOnly &&
