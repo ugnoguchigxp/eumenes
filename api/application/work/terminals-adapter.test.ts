@@ -247,6 +247,7 @@ test("execution adapter maps person interrupts to cancelled with reason and sets
 		await store.write((tx) => {
 			const invoked = adapter.invokeInTransaction(tx, {
 				requestId: opId,
+				issuedAt: new Date().toISOString(),
 				operationName: "claude-code.handoff",
 				input: { prompt: "queued work" },
 				origin: {
@@ -273,6 +274,7 @@ test("execution adapter maps person interrupts to cancelled with reason and sets
 			await store.write((tx) => {
 				const invoked = adapter.invokeInTransaction(tx, {
 					requestId: id,
+					issuedAt: new Date().toISOString(),
 					operationName: "claude-code.handoff",
 					input: { prompt: "work" },
 					origin: {

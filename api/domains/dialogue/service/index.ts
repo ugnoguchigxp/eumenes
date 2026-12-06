@@ -200,6 +200,7 @@ interface DialogueServiceOptions {
 	/** The resource registry and the kinds each toolchain makes; without it the conversation has no resources. */
 	resources?: ResourceAccess;
 	specialist?: import("../contracts").SpecialistPort;
+	terminalState?: DialogueDeps["terminalState"];
 	/** The operational log file the error report reads (`config.logFile`); no log is read when absent. */
 	logFile?: () => string | undefined;
 }

@@ -87,6 +87,7 @@ test("terminal-host preserves queued execution, manualFlight snapshot fields, an
 		await store.write((tx) => {
 			const res = adapter1.invokeInTransaction(tx, {
 				requestId: op1,
+				issuedAt: new Date().toISOString(),
 				operationName: "claude-code.handoff",
 				input: { prompt: "最初の実装" },
 				origin: {
@@ -128,6 +129,7 @@ test("terminal-host preserves queued execution, manualFlight snapshot fields, an
 		await store.write((tx) => {
 			const res = adapter1.invokeInTransaction(tx, {
 				requestId: op2,
+				issuedAt: new Date().toISOString(),
 				operationName: "claude-code.handoff",
 				input: { prompt: "後続キュータスク" },
 				origin: {
