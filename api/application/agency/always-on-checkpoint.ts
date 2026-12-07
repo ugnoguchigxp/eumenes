@@ -20,7 +20,8 @@ import {
 export type ScopePatch = {
 	tickets: AgendaResearchTicket[];
 	notes: AgendaNote[];
-	droppedItems?: Set<string>;
+	/** Items that no longer need to be restored as pending. */
+	closedItems?: Set<string>;
 };
 
 export function createAgendaCheckpoints(input: {
@@ -122,12 +123,13 @@ export function createAgendaCheckpoints(input: {
 					tickets: change.tickets,
 					notes: change.notes,
 				};
-				if (change.droppedItems?.size) {
-					const keep = (item: { id: string }) =>
-						!change.droppedItems!.has(item.id);
-					snapshot.agent.items = snapshot.agent.items.filter(keep);
+				const closed = change.closedItems;
+				if (closed?.size) {
+					snapshot.agent.items = snapshot.agent.items.filter(
+						(item) => !closed.has(item.id),
+					);
 					snapshot.assignments = snapshot.assignments?.filter(
-						(item) => !change.droppedItems!.has(item.itemId),
+						(item) => !closed.has(item.itemId),
 					);
 				}
 				record.snapshot = snapshot;

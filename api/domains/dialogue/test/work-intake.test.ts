@@ -205,7 +205,7 @@ test("an explicit request is dispatched before generating any prose reply", asyn
 	}
 });
 
-test("catalog lookup returns a verified match and an open request executes the selected feature", async () => {
+test("catalog lookup returns a verified match and usage without assigning the work", async () => {
 	const { agency, assigned } = recorder();
 	const h = await setup({
 		agency,
@@ -213,11 +213,11 @@ test("catalog lookup returns a verified match and an open request executes the s
 		developmentAgent: CLAUDE.id,
 	});
 	try {
-		const search = "登録済みのカレンダーがあるか探してください。";
+		const search = "登録済みのカレンダーを探して使い方を教えてください。";
 		h.state.steps.push(feature(search, true));
 		const found = await h.say(search);
 		expect(h.dialogue.answerText(found.id)).toBe(
-			"「カレンダー」が登録されています。",
+			`「カレンダー」が登録されています。\n${CALENDAR.summary}`,
 		);
 		expect(assigned).toEqual([]);
 

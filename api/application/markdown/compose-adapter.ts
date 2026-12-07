@@ -1,8 +1,11 @@
 import type { Capabilities } from "../../domains/capabilities";
+import type { QueueService } from "../../domains/queue";
+import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { Receipt } from "../../domains/inference";
 import {
 	MARKDOWN_COMPOSE_ADAPTER,
-	type createMarkdownCompose,
+	createMarkdownCompose,
+	type MarkdownService,
 } from "../../domains/markdown";
 import {
 	executionControl,
@@ -97,5 +100,32 @@ export function createMarkdownComposeAdapter(
 		readInTransaction: () => null,
 		sourceInTransaction: () => null,
 		targetInput: () => ({}),
+	};
+}
+
+export function registeredCompose(
+	store: SqliteStore,
+	queue: QueueService,
+	markdown: MarkdownService | undefined,
+	capabilities: () => Capabilities,
+) {
+	if (!markdown) return undefined;
+	const service = createMarkdownCompose<Receipt>({
+		store,
+		queue,
+		generated: markdown.generated,
+		bindingCurrentInTransaction(db, work) {
+			return (
+				capabilities().toolchainBindingInTransaction(
+					db,
+					work.toolchainRevisionId,
+					{ retained: true },
+				)?.binding.revisionId === work.bindingRevisionId
+			);
+		},
+	});
+	return {
+		service,
+		adapter: createMarkdownComposeAdapter(service, capabilities),
 	};
 }

@@ -644,6 +644,21 @@ export const domains = {
 			test: [],
 		},
 	},
+	kakudo: {
+		tier: 3,
+		backend: "api/domains/kakudo",
+		web: null,
+		components: null,
+		integrationTests: [
+			"api/application/kakudo/kakudo-integration.test.ts",
+			"api/application/kakudo/mcp-client.test.ts",
+		],
+		depends: {
+			api: ["capabilities", "queue", "tool-runtime"],
+			web: [],
+			test: [],
+		},
+	},
 	dialogue: {
 		tier: 5,
 		backend: "api/domains/dialogue",
@@ -884,6 +899,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"apps/drop-duel/drop-duel.bundle.json",
 	],
 	"web-note": ["api/application/web-note"],
+	kakudo: ["api/application/kakudo"],
 	world: ["api/application/world"],
 	application: [
 		"api/application/media",

@@ -14,9 +14,7 @@ import { createSupervisionAdapter } from "../work/supervision-adapter";
 import { createClaudeCodeTaskAdapter } from "../work/claude-code-task-adapter";
 import { createWebNoteAdapters } from "../web-note/web-note-adapter";
 import { createMarkdownAdapter } from "../markdown/markdown-adapter";
-import { createMarkdownComposeAdapter } from "../markdown/compose-adapter";
-import { createMarkdownCompose } from "../../domains/markdown";
-import type { Receipt } from "../../domains/inference";
+import { registeredCompose } from "../markdown/compose-adapter";
 import { createArchiveResearchAdapter } from "../markdown/archive-research-adapter";
 import {
 	createArchiveResearchTools,
@@ -114,6 +112,10 @@ import { createReadPorts } from "./research-history-ports";
 import { createToolchainHistory } from "../../domains/toolchain-history";
 import { createVectorRefresh, type Embed } from "./toolchain-vectors";
 type ToolchainOptions = {
+	kakudo?: Pick<
+		Awaited<ReturnType<typeof import("../kakudo/host").createKakudoHost>>,
+		"configured" | "adapter"
+	>;
 	/** The apps on Eumenes: the conversation's notice input and memory's record of their results. */
 	apps?: import("../../../apps/server").AppHostPorts;
 	docling?: import("../../domains/docling").DoclingService;
@@ -264,6 +266,7 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.docling ? ["docling"] : []),
 		...(options.markdown ? ["markdown", "development-supervision"] : []),
 		"task-execution",
+		...(options.kakudo?.configured ? ["kakudo"] : []),
 		...(options.webNote?.turn ? ["web-note"] : []),
 		...(options.webNote?.inspectSource ? ["inspect-source"] : []),
 		...(options.webResearch !== false ? ["web"] : []),
@@ -315,31 +318,25 @@ async function seedToolchainCapabilities(
 	return capabilities;
 }
 
-function registeredCompose(
-	store: SqliteStore,
-	queue: QueueService,
-	markdown: ToolchainOptions["markdown"],
-	capabilities: () => ReturnType<typeof createCapabilities>,
+function registeredSharedKanban(
+	sdk: ToolchainOptions["kanbanSdk"],
+	supervision: () =>
+		ReturnType<typeof createDevelopmentSupervision> | undefined,
 ) {
-	if (!markdown) return undefined;
-	const service = createMarkdownCompose<Receipt>({
-		store,
-		queue,
-		generated: markdown.generated,
-		bindingCurrentInTransaction(db, work) {
-			return (
-				capabilities().toolchainBindingInTransaction(
-					db,
-					work.toolchainRevisionId,
-					{ retained: true },
-				)?.binding.revisionId === work.bindingRevisionId
-			);
-		},
-	});
-	return {
-		service,
-		adapter: createMarkdownComposeAdapter(service, capabilities),
-	};
+	return (
+		sdk &&
+		extendKanbanAdapter(
+			createKanbanAdapter(sdk.kanban, {
+				runnable: sdk.terminals.trackable,
+			}),
+			{
+				kanban: sdk.kanban,
+				registry: sdk.registry,
+				activity: sdk.activity,
+				supervision,
+			},
+		)
+	);
 }
 
 export async function createToolchain(
@@ -354,19 +351,7 @@ export async function createToolchain(
 	let supervision: ReturnType<typeof createDevelopmentSupervision> | undefined;
 	let taskRuntime:
 		import("../../domains/agent-runtime").AgentRuntime | undefined;
-	const shared =
-		options.kanbanSdk &&
-		extendKanbanAdapter(
-			createKanbanAdapter(options.kanbanSdk.kanban, {
-				runnable: options.kanbanSdk.terminals.trackable,
-			}),
-			{
-				kanban: options.kanbanSdk.kanban,
-				registry: options.kanbanSdk.registry,
-				activity: options.kanbanSdk.activity,
-				supervision: () => supervision,
-			},
-		);
+	const shared = registeredSharedKanban(options.kanbanSdk, () => supervision);
 	const weather = options.weather && createWeatherAdapter(options.weather);
 	const stock = options.stock && createStockAdapter(options.stock);
 	const collaboration = createCollaborationHost(queue, options.schedules);
@@ -377,6 +362,7 @@ export async function createToolchain(
 		() => capabilities,
 	);
 	const registry = createHostAdapterRegistry([
+		...(options.kakudo ? [options.kakudo.adapter] : []),
 		...collaboration.adapters,
 		...(options.markdown ? [createMarkdownAdapter(options.markdown)] : []),
 		...(markdownCompose ? [markdownCompose.adapter] : []),

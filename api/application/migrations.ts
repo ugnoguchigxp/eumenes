@@ -4,6 +4,7 @@ import { migrations as pursuitMigrations } from "../domains/pursuit";
 import { migrations as developmentSupervisionMigrations } from "../domains/development-supervision";
 import { migrations as claudeCodeMigrations } from "../domains/claude-code";
 import { migrations as webNoteMigrations } from "../domains/web-note";
+import { migrations as kakudoMigrations } from "../domains/kakudo";
 import { migrations as ocrMigrations } from "../domains/ocr";
 import { migrations as computeMigrations } from "../domains/compute";
 import { migrations as imageVectorizationMigrations } from "../domains/image-vectorization";
@@ -173,6 +174,7 @@ function packageMigrations(
 const catalog: readonly Migration[] = [
 	...pursuitMigrations,
 	...webNoteMigrations,
+	...kakudoMigrations,
 	...claudeCodeMigrations,
 	...developmentSupervisionMigrations,
 	...liveVoiceMigrations,

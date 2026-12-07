@@ -12,25 +12,21 @@ export type SpeechRouter = (
 	text: string,
 	origin?: { id: string; ordinal: number; input: InputContext },
 ) => boolean;
+type AssistantMessage = {
+	conversationId: string;
+	messageId: string;
+	text: string;
+	at: number;
+	ticket: Pick<ActionTicket, "emotion" | "findingWorkRefs">;
+	input: InputContext;
+};
+
 export function persistSpeech(
 	deps: AgencyHostDeps,
 	db: Database,
-	{
-		conversationId,
-		messageId,
-		text,
-		at,
-		ticket,
-		input,
-	}: {
-		conversationId: string;
-		messageId: string;
-		text: string;
-		at: number;
-		ticket: Pick<ActionTicket, "emotion" | "findingWorkRefs">;
-		input: InputContext;
-	},
+	message: AssistantMessage,
 ): "routed" | "appended" {
+	const { conversationId, messageId, text, input } = message;
 	if (
 		deps.routeSpeechInTransaction?.(db, conversationId, text, {
 			id: messageId,
@@ -39,6 +35,16 @@ export function persistSpeech(
 		})
 	)
 		return "routed";
+	appendAssistantMessage(deps, db, message);
+	return "appended";
+}
+
+/** Stores a line and the attachments of its works in the same transaction. */
+export function appendAssistantMessage(
+	deps: AgencyHostDeps,
+	db: Database,
+	{ conversationId, messageId, text, at, ticket, input }: AssistantMessage,
+) {
 	deps.conversation.appendInTransaction(db, {
 		id: messageId,
 		conversationId,
@@ -63,5 +69,4 @@ export function persistSpeech(
 		messageId,
 		ticket.findingWorkRefs ?? [],
 	);
-	return "appended";
 }

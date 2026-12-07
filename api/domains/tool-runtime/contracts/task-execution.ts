@@ -54,6 +54,8 @@ export type ExecutionDocument = {
 export type ExecutionResult = {
 	status: ExecutionStatus;
 	summary: string;
+	/** A task owner's completion message, delivered with the accepted result and its links. */
+	completionMessage?: string;
 	fulfilled: string[];
 	missing: string[];
 	refs: string[];

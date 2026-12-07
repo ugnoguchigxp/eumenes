@@ -28,6 +28,7 @@ const backends = new Set([
 	"drop-duel",
 	"web",
 	"web-note",
+	"kakudo",
 	"inspect-source",
 	"history",
 	"timer",

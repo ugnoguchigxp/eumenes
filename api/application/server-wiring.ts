@@ -457,6 +457,7 @@ export async function buildHostToolchainService(
 		dotsConfiguration: deps.tasks.dots.config,
 		dotsMessages: deps.dotsMessages,
 		dbPath: config.dbPath,
+		kakudoConfigPath: config.kakudoConfigPath,
 		store,
 		queue,
 		markdown,

@@ -16,6 +16,8 @@ export type VectorizationResource = Omit<
 > & { kind: "vectorization-workspace"; revision: number };
 
 const rasterPath = /^\/api\/(?:scratch|images)\/[\w.%-]+\/content$/;
+const svgThumbnailPath =
+	/^\/api\/image-vectorizations\/[a-f0-9-]{36}\/svg\?conversationId=[a-z0-9.*_%+-]+$/i;
 function raster(url?: string) {
 	return url?.startsWith("blob:") || (url && rasterPath.test(url))
 		? url
@@ -55,6 +57,13 @@ export function VectorizationWorkspaceView({
 			savedImages={resource.savedImages.map((item) => ({
 				...item,
 				thumbnailUrl: raster(item.thumbnailUrl),
+			}))}
+			history={resource.history.map((item) => ({
+				...item,
+				thumbnailUrl:
+					item.thumbnailUrl && svgThumbnailPath.test(item.thumbnailUrl)
+						? item.thumbnailUrl
+						: undefined,
 			}))}
 			selectedJob={job}
 			pending={action.pending}

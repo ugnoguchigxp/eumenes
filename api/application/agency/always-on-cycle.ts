@@ -6,6 +6,7 @@ import {
 } from "eumenes-agency/agenda";
 import { getLogger } from "../../infrastructure/logger";
 import { toErrorCode } from "../../infrastructure/error-code";
+import { appendAssistantMessage } from "./speech";
 import { currentInput } from "./input";
 import { agendaSettingsKey } from "./always-on-settings";
 import {
@@ -409,6 +410,7 @@ export async function collectAgendaResults(host: ResultHost) {
 		itemId: string;
 		status: "succeeded" | "failed";
 		note: AgendaNote | null;
+		reported: boolean;
 	};
 	const adopted: Adopted[] = [];
 	const discarded: { c: AgendaScope; ticket: AgendaResearchTicket }[] = [];
@@ -422,6 +424,7 @@ export async function collectAgendaResults(host: ResultHost) {
 		discarded.length = 0;
 		handoverDropped.length = 0;
 		patch.clear();
+		let replying: ReadonlySet<string> | undefined;
 		for (const r of deps.state!.resultsInTransaction(db)) {
 			const c = conv(r.conversationId);
 			if (c.epoch !== r.epoch) continue;
@@ -443,11 +446,20 @@ export async function collectAgendaResults(host: ResultHost) {
 				if (ticket) {
 					const p = patchOf();
 					p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
-					(p.droppedItems ??= new Set()).add(ticket.itemId);
+					(p.closedItems ??= new Set()).add(ticket.itemId);
 					discarded.push({ c, ticket });
 				}
 				continue;
 			}
+			const completion =
+				ticket.assignment &&
+				"completionMessage" in r &&
+				typeof r.completionMessage === "string"
+					? r.completionMessage
+					: undefined;
+			// An immediate result follows the receipt or answer already being written in that conversation.
+			if (completion && (replying ??= deps.busyConversations(db)).has(c.id))
+				continue;
 			if (r.cancel) deps.state!.cancelInTransaction(db, r.rootId);
 			const taken = deps.state!.returnedInTransaction(db, r.rootId);
 			const done =
@@ -459,7 +471,7 @@ export async function collectAgendaResults(host: ResultHost) {
 			) {
 				const p = patchOf();
 				p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
-				(p.droppedItems ??= new Set()).add(ticket.itemId);
+				(p.closedItems ??= new Set()).add(ticket.itemId);
 				handoverDropped.push({ c, ticket });
 				continue;
 			}
@@ -490,6 +502,17 @@ export async function collectAgendaResults(host: ResultHost) {
 			const p = patchOf();
 			p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
 			if (note) p.notes = keepNotes([...p.notes, note]);
+			if (note && completion) {
+				appendAssistantMessage(deps, db, {
+					conversationId: c.id,
+					messageId: speechId(c, `report:${ticket.id}`),
+					text: completion,
+					at: note.at,
+					ticket: { findingWorkRefs: [ticket.id] },
+					input: { sources: ticket.inputs, complete: true },
+				});
+				(p.closedItems ??= new Set()).add(ticket.itemId);
+			}
 			adopted.push({
 				c,
 				ticketId: ticket.id,
@@ -497,6 +520,7 @@ export async function collectAgendaResults(host: ResultHost) {
 				itemId: ticket.itemId,
 				status: good ? "succeeded" : "failed",
 				note,
+				reported: !!(note && completion),
 			});
 		}
 		if (patch.size) saveInTransaction(db, patch);
@@ -534,12 +558,16 @@ export async function collectAgendaResults(host: ResultHost) {
 			status: a.status,
 			note: a.note ? noteRef(a.note) : null,
 		});
+		if (a.reported && a.note) a.c.agent.noteUsed(a.note.id, at);
 		// A ticket the running agent does not know (a restart took its item) leaves the item waiting: the
 		// agent asks again, and the result is told then.
 		const waiting = a.c.agent
 			.view()
 			.items.find((i) => i.id === a.itemId && i.status === "open");
-		if (waiting) a.c.finished.set(a.itemId, { status: a.status, note: a.note });
+		if (waiting) {
+			if (a.reported) a.c.agent.forget([a.itemId]);
+			else a.c.finished.set(a.itemId, { status: a.status, note: a.note });
+		}
 		a.c.revision++;
 		a.c.kick();
 	}

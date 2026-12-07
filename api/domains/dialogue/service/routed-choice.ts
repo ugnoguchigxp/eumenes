@@ -111,6 +111,7 @@ function previousLine(routed: RoutedInput): string[] {
 /** Give argument extraction the selected toolchain, the conversation's request and relevant records. */
 export type ArgumentSources = {
 	originalRequest?: string;
+	previousInputs?: Record<string, unknown>;
 	referencedHistory?: readonly {
 		speaker: "user" | "assistant";
 		text: string;
@@ -148,6 +149,11 @@ export function fillMessages(
 						({ speaker, text }) =>
 							`- ${speaker === "user" ? "利用者" : "Eumenes"}: ${lineText(text)}`,
 					),
+				]
+			: []),
+		...(input.previousInputs
+			? [
+					`## Previous tool inputs\n${dataText(JSON.stringify(input.previousInputs))}`,
 				]
 			: []),
 		`${INPUT_HEADINGS.user}\n${dataText(input.utterance)}`,
@@ -199,7 +205,8 @@ export function parseChoice(
 
 /** The inputs without the fields the strict form made the answer fill with null (the ones it left out). */
 function withoutNulls(value: unknown): unknown {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+	if (Array.isArray(value)) return value.map(withoutNulls);
+	if (!value || typeof value !== "object") return value;
 	return Object.fromEntries(
 		Object.entries(value)
 			.filter(([, field]) => field !== null)
@@ -219,6 +226,13 @@ function strictInput(field: Schema): Schema | null {
 		typeof field.description === "string"
 			? { description: field.description }
 			: {};
+	if (Array.isArray(field.anyOf)) {
+		const types = field.anyOf as Schema[];
+		const defined = types.filter(({ type }) => type !== "null");
+		if (defined.length !== 1 || types.length !== 2) return null;
+		const inner = strictInput(defined[0]!);
+		return inner && nullable({ ...inner, ...described });
+	}
 	if (field.type === "object") {
 		const inner = strictInputs(field);
 		return inner && { ...inner, ...described };
@@ -306,8 +320,13 @@ function mergedField(variants: readonly Schema[]): Schema {
 
 /** A field the answer may leave out, as a strict provider needs it: required, and null when not used. */
 function nullable(field: Schema): Schema {
-	if (Array.isArray(field.anyOf))
-		return { anyOf: [...(field.anyOf as Schema[]), { type: "null" }] };
+	if (Array.isArray(field.type) && field.type.includes("null")) return field;
+	if (Array.isArray(field.anyOf)) {
+		const variants = field.anyOf as Schema[];
+		return variants.some(({ type }) => type === "null")
+			? field
+			: { ...field, anyOf: [...variants, { type: "null" }] };
+	}
 	if (field.type === undefined || field.type === "object")
 		return { anyOf: [field, { type: "null" }] };
 	if (Array.isArray(field.enum))
