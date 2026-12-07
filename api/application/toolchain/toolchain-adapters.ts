@@ -187,9 +187,15 @@ import {
 	PARAMETRIC3D_ADAPTER_REF,
 	parametric3dDomainSchemas,
 } from "../media/parametric3d-adapter";
+import {
+	describeKakudoAdapter,
+	KAKUDO_ADAPTER,
+	kakudoDomainSchemas,
+} from "../kakudo/adapter";
 
 /** `domain:` result schemas registered by the host's adapters. */
 const domainSchemas: Readonly<Record<string, ZodType>> = {
+	...kakudoDomainSchemas,
 	...dotsWorkDomainSchemas,
 	"domain:kanban.supervised-control@1": supervisedControl,
 	...doclingDomainSchemas,
@@ -257,6 +263,7 @@ export function bundleHostOf(
 export const hostAdapterDescriptions: Array<
 	Pick<DomainAdapter, "ref" | "describe">
 > = [
+	{ ref: KAKUDO_ADAPTER, describe: describeKakudoAdapter },
 	...(["pipeline", "interact", "brave", "task"] as const).map((kind) => ({
 		ref: collaborationRef(kind),
 		describe: () => describeCollaborationAdapter(kind),

@@ -30,6 +30,10 @@ export type ToolchainRoute = {
  * narrows the offer; the conversation model chooses, and the toolchain's sub-agent executes.
  */
 export interface ToolchainRoutingPort {
+	/** Published opt-in features that are available for the work-intake model to consider. */
+	workIntakeFeaturesInTransaction?(
+		db: Database,
+	): Array<{ id: string; title: string; summary: string }>;
 	/**
 	 * The published definition of the screen, independent of any browser-provided title. Given the observation
 	 * the Web sent, `facts` holds what each of the screen's adapters tells of it from its own saved state (one block

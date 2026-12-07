@@ -318,10 +318,13 @@ async function run() {
 			name: "SVGに変換",
 			exact: true,
 		});
-		const picker = panel.getByRole("combobox", { name: "変換する画像" });
+		const attachments = panel.getByRole("button", { name: "添付画像を選ぶ" });
 		const select = async (name: string) => {
 			if (name !== "グラフ") {
-				await picker.selectOption(sourceRefs.get(name)!);
+				await attachments.click();
+				await panel
+					.getByRole("button", { name: `${name}.pngを選ぶ`, exact: true })
+					.click();
 				return;
 			}
 			await panel.getByRole("button", { name: "保存画像を選ぶ" }).click();
@@ -333,7 +336,7 @@ async function run() {
 			await card.getByRole("button", { name: /を選ぶ$/ }).click();
 			await panel.getByRole("button", { name: "この画像を使う" }).click();
 		};
-		await picker.waitFor({ timeout: 20_000 });
+		await attachments.waitFor({ timeout: 20_000 });
 		assert.equal(
 			trace.calls.filter(({ step }) =>
 				["create", "claim", "infer"].includes(step),
@@ -451,6 +454,21 @@ async function run() {
 				`${sample.name}の変換・プレビュー・原本ダウンロード・解放を確認しました。`,
 			);
 		}
+		await panel.getByRole("button", { name: "SVG一覧", exact: true }).click();
+		const thumbnail = panel.getByRole("img", { name: "図形.svg", exact: true });
+		await thumbnail.evaluate((img) => (img as HTMLImageElement).decode());
+		await panel.screenshot({ path: join(output, "SVG一覧.png") });
+		await panel
+			.getByRole("button", { name: "図形.svgを表示", exact: true })
+			.click();
+		await panel
+			.getByText("図形.svg", { exact: true })
+			.waitFor({ timeout: 20_000 });
+		const previous = panel.getByRole("img", {
+			name: "変換したSVG",
+			exact: true,
+		});
+		await previous.evaluate((img) => (img as HTMLImageElement).decode());
 		const created = trace.calls.filter(
 			(entry) => entry.step === "create" && entry.id,
 		);

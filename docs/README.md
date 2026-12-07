@@ -35,6 +35,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [toolchain.md](toolchain.md) | 会話からのツールチェーン(capabilities・tool-runtime・agent-runtime・toolchain-history) |
+| [kakudo.md](kakudo.md) | 差分のテスト計画・開発工数・p95試算を会話から使う |
 | [toolchain-extension.md](toolchain-extension.md) | 追加の種類ごとの変更箇所・最小登録例・revision更新・登録漏れの確認手順 |
 | [toolchain-extension-verification.md](toolchain-extension-verification.md) | ツールチェーン追加の段階別検証・停止条件と2026年10月11日の基準記録 |
 | [web-research.md](web-research.md) | llm-fetch による Web 取得、保存と期限、検索地域 |

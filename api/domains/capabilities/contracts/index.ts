@@ -93,7 +93,12 @@ import { stockQuote } from "./stock";
 import { musicPlaybackPlanV2 } from "./music-playback-v2";
 import { resourceRead, scratchWrite } from "./resource-read";
 import { weatherPlace } from "./weather";
-import { appValidators } from "../../../../apps/schemas";
+import {
+	kakudoEffortInput,
+	kakudoSloInput,
+	kakudoTestPlanInput,
+} from "./kakudo";
+export * from "./kakudo";
 export {
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
@@ -106,6 +111,7 @@ import {
 	parametric3dTargetRef,
 	parametric3dWorkSave,
 } from "./parametric3d";
+import { appValidators } from "../../../../apps/schemas";
 import {
 	model3dFind,
 	model3dGenerate,
@@ -365,6 +371,9 @@ export const validators = {
 	worldFind,
 	worldQuery,
 	weatherPlace,
+	kakudoEffortInput,
+	kakudoSloInput,
+	kakudoTestPlanInput,
 	// The apps' tool inputs (the conversation's moves in the games).
 	...appValidators,
 	musicPlaybackPlanV2,

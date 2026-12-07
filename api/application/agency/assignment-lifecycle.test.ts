@@ -73,6 +73,68 @@ const until = (f: Fixture, condition: () => boolean, timeout = 15_000) =>
 		{ timeout },
 	);
 
+test("an assignment's completion message and attachments arrive once after the current reply", async () => {
+	const gate = Promise.withResolvers<void>();
+	const f = await agendaFixture({
+		media: imageFixture("success", gate.promise),
+	});
+	const completionMessage =
+		"作業が完了しました。作成したファイルをこの会話に添付しました。";
+	const results = f.deps.state.resultsInTransaction;
+	f.deps.state.resultsInTransaction = (db) =>
+		results(db).map((result) => ({ ...result, completionMessage }));
+	let replying = false;
+	f.deps.busyConversations = () => new Set(replying ? ["ao"] : []);
+	const reports = () =>
+		f.h.conversation
+			.get("ao")
+			.messages.filter(({ text }) => text === completionMessage);
+	try {
+		await f.start();
+		const source = await userWords(f, "夕焼けの海の絵を描いて");
+		expect(assign(f, source)).toMatchObject({ status: "accepted" });
+		await until(f, () => works(f).length === 1);
+		replying = true;
+		gate.resolve();
+		await until(f, () => executions(f)[0]?.status === "completed");
+		expect(reports()).toHaveLength(0);
+		expect(works(f)[0]?.returned).toBe(0);
+
+		replying = false;
+		await f.assistant("ack", "依頼を受け付けました。");
+		await until(f, () => reports().length === 1);
+		const [report] = reports();
+		expect(report?.role).toBe("assistant");
+		expect(
+			f.h.conversation
+				.get("ao")
+				.messages.map(({ id }) => id)
+				.slice(-2),
+		).toEqual(["ack", report!.id]);
+		const resources = await (
+			await f.h.request("/api/conversations/ao/resources")
+		).json();
+		const image = resources.resources.find(
+			(resource: { kind: string }) => resource.kind === "image",
+		);
+		expect(image).toBeDefined();
+		expect(resources.messages).toContainEqual({
+			messageId: report!.id,
+			uris: [image.uri],
+		});
+		expect(snapshot(f).notes).toHaveLength(1);
+		expect(f.calls("compose")).toHaveLength(0);
+
+		await f.restart();
+		await f.advance();
+		expect(reports()).toHaveLength(1);
+		expect(works(f)).toHaveLength(1);
+	} finally {
+		gate.resolve();
+		await f.close();
+	}
+}, 30_000);
+
 test("a change of the agency's settings keeps the user's running assignment: its work goes on and its result is adopted", async () => {
 	const gate = Promise.withResolvers<void>();
 	const f = await agendaFixture({

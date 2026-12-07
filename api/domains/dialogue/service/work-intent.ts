@@ -21,6 +21,8 @@ import {
 import { generationStale } from "./generation-stream";
 import { operationRejection } from "./operation-authority";
 import type { Turn } from "./routed-turn";
+import { isAgendaSnapshot } from "../contracts/agency-always-on";
+import { agencyRecord } from "../repository/agency";
 
 const sourceSchema = z.string().min(1).max(160);
 const querySchema = z.string().trim().min(1).max(200);
@@ -139,6 +141,41 @@ export function featureEvidenceInTransaction(
 	});
 }
 
+/** Reuse the recorded inputs of the completed calculation the current request refers to. */
+export function previousInstantInputsInTransaction(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	sources: readonly WorkSource[],
+	toolchainId: string,
+): Record<string, unknown> | undefined {
+	const runs = new Set(
+		sources.flatMap((ref) => {
+			const saved = source(deps, db, conversationId, ref.id);
+			return saved?.revision === ref.revision && saved.message.runId
+				? [saved.message.runId]
+				: [];
+		}),
+	);
+	const requests = [...runs].flatMap((runId) => {
+		const chosen = deps.toolchains?.usageOfRunInTransaction?.(db, runId);
+		return chosen?.toolchainId === toolchainId &&
+			chosen.outcome === "completed" &&
+			chosen.request
+			? [chosen.request]
+			: [];
+	});
+	if (requests.length !== 1) return undefined;
+	try {
+		const inputs: unknown = JSON.parse(requests[0]!);
+		if (inputs && typeof inputs === "object" && !Array.isArray(inputs))
+			return inputs as Record<string, unknown>;
+	} catch {
+		// A request that was shortened in storage cannot supply exact previous conditions.
+	}
+	return undefined;
+}
+
 function inputOf(turn: Turn, recalledIds: readonly string[] = []) {
 	const { deps, input } = turn;
 	return deps.store.read((db) => {
@@ -219,8 +256,25 @@ function chooseIntent(
 	repair?: string,
 ) {
 	const { deps } = turn;
-	const launchers = deps.store.readSnapshot((db) =>
-		artifactLaunchers(deps, db),
+	const { launchers, features, assignmentQuestions } = deps.store.readSnapshot(
+		(db) => {
+			const snapshot = agencyRecord(db, turn.input.conversationId)?.snapshot;
+			return {
+				launchers: artifactLaunchers(deps, db),
+				features: deps.toolchains?.workIntakeFeaturesInTransaction?.(db),
+				assignmentQuestions: isAgendaSnapshot(snapshot)
+					? snapshot.agent.items.flatMap((item) =>
+							item.delegatedTo &&
+							item.question &&
+							snapshot.tickets.some(
+								(ticket) => ticket.assignment && ticket.itemId === item.id,
+							)
+								? [item.question]
+								: [],
+						)
+					: [],
+			};
+		},
 	);
 	return turn.choose(
 		[
@@ -243,6 +297,8 @@ function chooseIntent(
 					resources: turn.routed?.resources ?? [],
 					diagnostics: turn.routed?.diagnosticRefs,
 					launchers,
+					...(assignmentQuestions.length ? { assignmentQuestions } : {}),
+					...(features?.length ? { features } : {}),
 					conversationOperations: operations,
 					historyRead,
 					repair,

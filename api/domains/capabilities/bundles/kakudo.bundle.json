@@ -1,0 +1,483 @@
+{
+	"formatVersion": 1,
+	"bundleId": "kakudo",
+	"pins": [],
+	"definitions": [
+		{
+			"kind": "profile",
+			"id": "kakudo.test.plan",
+			"revision": 1,
+			"title": "差分のテスト計画",
+			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "開発中の差分からテスト計画を作る。受付後に走査し、選定理由・実行候補・直列実行時間の推定・未確認範囲を伝える。テスト実行権限は持たない。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.test.plan",
+			"revision": 1,
+			"title": "差分のテスト計画の利用手順",
+			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "会話でテスト計画を求められたら、この担当を delegate で選ぶ。projectId は登録IDが明らかな場合にだけ渡す。省略して対象が複数なら、依頼項目に出る候補から選んでもらう。既定は HEAD と standard。比較基準やモードは指定を保持する。テストの時間予算を秒に換算して budgetSeconds に渡す（例 10分は600）。単に時間内に終わるかを尋ねられた場合は standard のまま比較し、予算内で候補を絞る依頼なら optimized を選ぶ。受付結果で依頼IDが返ってから受付を伝える。作業報告にあるコマンドと未確認事項をそのまま伝え、0件でも全件コマンドがある場合は提示する。範囲が不明な全件実行の所要時間は未判定と伝える。走査開始後に条件を変更するなら既存の取消操作で止めて変更条件で再依頼する。"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.test.plan",
+			"revision": 1,
+			"title": "差分のテスト計画",
+			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.test.plan@1",
+				"skill:kakudo.test.plan@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoTestPlanInput",
+			"profileRevisionId": "profile:kakudo.test.plan@1",
+			"requiredSkillRevisionIds": ["skill:kakudo.test.plan@1"],
+			"toolRevisionIds": []
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.test.plan",
+			"revision": 1,
+			"title": "差分のテスト計画",
+			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
+			"aliases": ["差分テスト", "テスト選定"],
+			"tags": [],
+			"useWhen": [
+				"今の差分で何をテストすべきかを知りたい",
+				"この変更で必要な回帰テストや、予算内の実行候補を選びたい",
+				"比較ブランチやコミットを指定してテスト計画を作りたい"
+			],
+			"avoidWhen": [
+				"テストを実際に実行して結果を知りたい",
+				"作業ツリーの差分と無関係な一般的なテスト手法を質問している"
+			],
+			"dependencies": ["package:kakudo.test.plan@1"],
+			"examples": [
+				"今の差分で何をテストする？ 10分で終わりそう？",
+				"mainとの差分で実行する回帰テストを選んで",
+				"今の変更で必須チェックを残して5分に収まるテスト計画を作って"
+			],
+			"packageRevisionId": "package:kakudo.test.plan@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.test.plan@1",
+			"functionName": "kakudo_test_plan"
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.test.plan",
+			"revision": 2,
+			"title": "差分のテスト計画",
+			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
+			"aliases": ["差分テスト", "テスト選定"],
+			"tags": ["work-intake"],
+			"useWhen": [
+				"今の差分で何をテストすべきかを知りたい",
+				"この変更で必要な回帰テストや、予算内の実行候補を選びたい",
+				"比較ブランチやコミットを指定してテスト計画を作りたい"
+			],
+			"avoidWhen": [
+				"テストを実際に実行して結果を知りたい",
+				"作業ツリーの差分と無関係な一般的なテスト手法を質問している"
+			],
+			"dependencies": ["package:kakudo.test.plan@1"],
+			"examples": [
+				"今の差分で何をテストする？ 10分で終わりそう？",
+				"mainとの差分で実行する回帰テストを選んで",
+				"今の変更で必須チェックを残して5分に収まるテスト計画を作って"
+			],
+			"packageRevisionId": "package:kakudo.test.plan@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.test.plan@1",
+			"functionName": "kakudo_test_plan"
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.test.plan",
+			"revision": 3,
+			"title": "差分のテスト計画",
+			"summary": "Kakudo で登録済みの作業ツリーの差分からテスト候補・実行コマンド・所要時間の推定を作ります。「今の差分で何をテストする？ 10分で終わりそう？」のように頼めます。対象や比較基準（既定は HEAD）を指定でき、複数登録で対象が曖昧なら候補を確認します。完了時に依頼した会話へ作業報告を届け、明細 JSON と必要に応じて pytest-args.txt を添付します。テストの実行は利用者が行います。",
+			"aliases": ["差分テスト", "テスト選定", "Kakudo テスト計画"],
+			"tags": ["work-intake"],
+			"useWhen": [
+				"今の差分で何をテストすべきかを知りたい",
+				"この変更で必要な回帰テストや、予算内の実行候補を選びたい",
+				"比較ブランチやコミットを指定してテスト計画を作りたい"
+			],
+			"avoidWhen": [
+				"テストを実際に実行して結果を知りたい",
+				"作業ツリーの差分と無関係な一般的なテスト手法を質問している"
+			],
+			"dependencies": ["package:kakudo.test.plan@1"],
+			"examples": [
+				"今の差分で何をテストする？ 10分で終わりそう？",
+				"mainとの差分で実行する回帰テストを選んで",
+				"今の変更で必須チェックを残して5分に収まるテスト計画を作って"
+			],
+			"packageRevisionId": "package:kakudo.test.plan@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.test.plan@1",
+			"functionName": "kakudo_test_plan"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.effort.estimate",
+			"revision": 1,
+			"title": "開発工数の概算",
+			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "従来開発体制で工数と暦日を試算する。成果と受入を満たすまでの分位点を、同梱の人材・単位工数の仮定とともに返す。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.effort.estimate",
+			"revision": 1,
+			"title": "開発工数の概算の利用手順",
+			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "problem に成果の概要、items に個々の成果、teamSize に1〜8の人数、startDate に指定日または会話の今日をYYYY-MM-DDで、acceptance に利用者の受入条件を渡す。items の type は feature、change、api、migration、infrastructure。件数が不明なら null。利用者が概算を求め、仮置きを認める場合は allowAssumptions を true にする。確定した対象外、外部依存、外部待ちは保持し、不明な外部依存は unknown。成果や受入条件に必要な情報がなければ、その項目だけ質問する。続けて人数を変える場合は前の成果、受入、日付、仮定を引き継ぐ。前の受入条件が欠けていれば補ってもらう。受入到達率が80%未満ならP80は未算出と伝える。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.effort.estimate",
+			"revision": 1,
+			"title": "開発工数の概算",
+			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoEffortInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.effort.estimate",
+			"revision": 1,
+			"title": "開発工数の概算",
+			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.effort.estimate@1",
+				"skill:kakudo.effort.estimate@1",
+				"tool:kakudo.effort.estimate@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoEffortInput",
+			"profileRevisionId": "profile:kakudo.effort.estimate@1",
+			"requiredSkillRevisionIds": ["skill:kakudo.effort.estimate@1"],
+			"toolRevisionIds": ["tool:kakudo.effort.estimate@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.effort.estimate",
+			"revision": 1,
+			"title": "開発工数の概算",
+			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
+			"aliases": ["開発見積", "工数見積"],
+			"tags": [],
+			"useWhen": [
+				"開発・改修・連携を何人で何日かかるか概算したい",
+				"人日と暦日のP50やP80を比較したい",
+				"直前にした工数見積の人数や条件を変えたい"
+			],
+			"avoidWhen": [
+				"作業ツリーのテストの直列実行時間を知りたい",
+				"サービスの応答時間やRPSを評価したい"
+			],
+			"dependencies": ["package:kakudo.effort.estimate@1"],
+			"examples": [
+				"在庫CSVの出力を足したい。在庫一覧と明細が一致すれば受入。2人で何日？ 件数は仮置きで",
+				"在庫照会機能を3件変更する。現行の画面と結果が一致する条件で4人なら何人日？",
+				"同じ条件で3人なら？"
+			],
+			"packageRevisionId": "package:kakudo.effort.estimate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.effort.estimate@1",
+			"functionName": "kakudo_estimate_effort"
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.effort.estimate",
+			"revision": 2,
+			"title": "開発工数の概算",
+			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
+			"aliases": ["開発見積", "工数見積"],
+			"tags": ["work-intake"],
+			"useWhen": [
+				"開発・改修・連携を何人で何日かかるか概算したい",
+				"人日と暦日のP50やP80を比較したい",
+				"直前にした工数見積の人数や条件を変えたい"
+			],
+			"avoidWhen": [
+				"作業ツリーのテストの直列実行時間を知りたい",
+				"サービスの応答時間やRPSを評価したい"
+			],
+			"dependencies": ["package:kakudo.effort.estimate@1"],
+			"examples": [
+				"在庫CSVの出力を足したい。在庫一覧と明細が一致すれば受入。2人で何日？ 件数は仮置きで",
+				"在庫照会機能を3件変更する。現行の画面と結果が一致する条件で4人なら何人日？",
+				"同じ条件で3人なら？"
+			],
+			"packageRevisionId": "package:kakudo.effort.estimate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.effort.estimate@1",
+			"functionName": "kakudo_estimate_effort"
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.effort.estimate",
+			"revision": 3,
+			"title": "開発工数の概算",
+			"summary": "Kakudo の工数見積です。開発するもの、受入条件、人数を伝えると、人日と暦日の P50・P80、受入到達率をその場で返します。「在庫CSVを足したい。在庫一覧と一致すれば受入。2人で何日？ 件数は仮置きで」のように頼めます。続けて人数だけ変えることもできます。",
+			"aliases": ["開発見積", "工数見積", "Kakudo 工数見積"],
+			"tags": ["work-intake"],
+			"useWhen": [
+				"開発・改修・連携を何人で何日かかるか概算したい",
+				"人日と暦日のP50やP80を比較したい",
+				"直前にした工数見積の人数や条件を変えたい"
+			],
+			"avoidWhen": [
+				"作業ツリーのテストの直列実行時間を知りたい",
+				"サービスの応答時間やRPSを評価したい"
+			],
+			"dependencies": ["package:kakudo.effort.estimate@1"],
+			"examples": [
+				"在庫CSVの出力を足したい。在庫一覧と明細が一致すれば受入。2人で何日？ 件数は仮置きで",
+				"在庫照会機能を3件変更する。現行の画面と結果が一致する条件で4人なら何人日？",
+				"同じ条件で3人なら？"
+			],
+			"packageRevisionId": "package:kakudo.effort.estimate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.effort.estimate@1",
+			"functionName": "kakudo_estimate_effort"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.slo.evaluate",
+			"revision": 1,
+			"title": "p95・処理性能の試算",
+			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "ポアソン到着と指数サービス時間を仮定し、p95とSLOを守れるRPS、指定負荷で許される平均占有時間を計算する。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.slo.evaluate",
+			"revision": 1,
+			"title": "p95・処理性能の試算の利用手順",
+			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "想定ピークの毎秒リクエスト数を arrivalRps、並列ワーカー数を workers、I/O待ちを含む平均占有時間のミリ秒を serviceMs、p95目標のミリ秒を targetMs に渡す。4条件のうち不明な項目だけ確認する。前の試算から条件が一意に分かるフォローアップは、利用者が変更した値だけ差し替える。結果はモデル上の試算として扱い、実測性能と区別する。0 RPSは境界値として保持し、飽和・目標達成不能も別々に返す。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.slo.evaluate",
+			"revision": 1,
+			"title": "p95・処理性能の試算",
+			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoSloInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.slo.evaluate",
+			"revision": 1,
+			"title": "p95・処理性能の試算",
+			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.slo.evaluate@1",
+				"skill:kakudo.slo.evaluate@1",
+				"tool:kakudo.slo.evaluate@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoSloInput",
+			"profileRevisionId": "profile:kakudo.slo.evaluate@1",
+			"requiredSkillRevisionIds": ["skill:kakudo.slo.evaluate@1"],
+			"toolRevisionIds": ["tool:kakudo.slo.evaluate@1"]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.slo.evaluate",
+			"revision": 1,
+			"title": "p95・処理性能の試算",
+			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
+			"aliases": ["p95試算", "SLO試算"],
+			"tags": [],
+			"useWhen": [
+				"RPS・ワーカー数・平均処理時間からp95の目標を守れるか知りたい",
+				"p95を満たす負荷の上限や許容サービス時間を知りたい",
+				"直前の性能試算からワーカー台数や負荷だけ変えたい"
+			],
+			"avoidWhen": [
+				"実測値を計測することや負荷試験の実行を求めている",
+				"ソフトウェア開発の工数を知りたい"
+			],
+			"dependencies": ["package:kakudo.slo.evaluate@1"],
+			"examples": [
+				"ピーク30 RPS、I/O込みの平均処理40 ms、ワーカー2台で p95 300 ms を守れる？",
+				"平均80msの処理をワーカー4台でさばく。40 RPSでp95 450msに収まりそう？",
+				"同じ負荷と処理時間で3台なら？"
+			],
+			"packageRevisionId": "package:kakudo.slo.evaluate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.slo.evaluate@1",
+			"functionName": "kakudo_evaluate_slo"
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.slo.evaluate",
+			"revision": 2,
+			"title": "p95・処理性能の試算",
+			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
+			"aliases": ["p95試算", "SLO試算"],
+			"tags": ["work-intake"],
+			"useWhen": [
+				"RPS・ワーカー数・平均処理時間からp95の目標を守れるか知りたい",
+				"p95を満たす負荷の上限や許容サービス時間を知りたい",
+				"直前の性能試算からワーカー台数や負荷だけ変えたい"
+			],
+			"avoidWhen": [
+				"実測値を計測することや負荷試験の実行を求めている",
+				"ソフトウェア開発の工数を知りたい"
+			],
+			"dependencies": ["package:kakudo.slo.evaluate@1"],
+			"examples": [
+				"ピーク30 RPS、I/O込みの平均処理40 ms、ワーカー2台で p95 300 ms を守れる？",
+				"平均80msの処理をワーカー4台でさばく。40 RPSでp95 450msに収まりそう？",
+				"同じ負荷と処理時間で3台なら？"
+			],
+			"packageRevisionId": "package:kakudo.slo.evaluate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.slo.evaluate@1",
+			"functionName": "kakudo_evaluate_slo"
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.slo.evaluate",
+			"revision": 3,
+			"title": "p95・処理性能の試算",
+			"summary": "Kakudo の性能試算です。ピーク RPS、ワーカー数、I/O込み平均処理時間、p95 目標を伝えると、モデル上の p95 と目標内の負荷上限をその場で返します。「ピーク30 RPS、平均40 ms、ワーカー2台で p95 300 ms を守れる？」のように頼めます。",
+			"aliases": ["p95試算", "SLO試算", "Kakudo SLO試算"],
+			"tags": ["work-intake"],
+			"useWhen": [
+				"RPS・ワーカー数・平均処理時間からp95の目標を守れるか知りたい",
+				"p95を満たす負荷の上限や許容サービス時間を知りたい",
+				"直前の性能試算からワーカー台数や負荷だけ変えたい"
+			],
+			"avoidWhen": [
+				"実測値を計測することや負荷試験の実行を求めている",
+				"ソフトウェア開発の工数を知りたい"
+			],
+			"dependencies": ["package:kakudo.slo.evaluate@1"],
+			"examples": [
+				"ピーク30 RPS、I/O込みの平均処理40 ms、ワーカー2台で p95 300 ms を守れる？",
+				"平均80msの処理をワーカー4台でさばく。40 RPSでp95 450msに収まりそう？",
+				"同じ負荷と処理時間で3台なら？"
+			],
+			"packageRevisionId": "package:kakudo.slo.evaluate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.slo.evaluate@1",
+			"functionName": "kakudo_evaluate_slo"
+		}
+	],
+	"bindings": [
+		{
+			"kind": "binding",
+			"id": "kakudo.test.plan",
+			"revision": 1,
+			"execution": "task",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [],
+			"inputSchemaRef": "builtin:kakudoTestPlanInput",
+			"outputSchemaRef": "domain:kakudo.test-plan@1",
+			"timeLimits": {
+				"runMs": 600000,
+				"turnMs": 10000,
+				"inferenceMs": 10000
+			},
+			"limits": {
+				"parentCalls": 2,
+				"childCalls": 1,
+				"searches": 1,
+				"modelCalls": 2
+			}
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.effort.estimate",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.effort.estimate@1",
+					"operationId": "kakudo.effort.estimate",
+					"inputSchemaRef": "builtin:kakudoEffortInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.slo.evaluate",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.slo.evaluate@1",
+					"operationId": "kakudo.slo.evaluate",
+					"inputSchemaRef": "builtin:kakudoSloInput"
+				}
+			]
+		}
+	],
+	"artifacts": [],
+	"schemas": []
+}

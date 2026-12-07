@@ -150,6 +150,76 @@ test("a cloud provider gets the fill in strict form: one object, every field req
 	).toEqual({ choice: "weather", inputs: { place: "鎌倉" } });
 });
 
+test("nullable input properties keep their named fields, including objects inside arrays", () => {
+	const inputs = strictChoiceSchema(
+		fillSchema(
+			{
+				id: "estimate",
+				title: "工数見積",
+				execution: "instant",
+				inputs: {
+					type: "object",
+					properties: {
+						items: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									label: { type: "string" },
+									count: { anyOf: [{ type: "integer" }, { type: "null" }] },
+								},
+								required: ["label"],
+							},
+						},
+					},
+					required: ["items"],
+				},
+			},
+			{ resources: [] },
+		),
+	).properties as Record<string, unknown>;
+	expect(inputs.inputs).toEqual({
+		anyOf: [
+			{
+				type: "object",
+				additionalProperties: false,
+				required: ["items"],
+				properties: {
+					items: {
+						type: "array",
+						items: {
+							type: "object",
+							additionalProperties: false,
+							required: ["label", "count"],
+							properties: {
+								label: { type: "string" },
+								count: { type: ["integer", "null"] },
+							},
+						},
+					},
+				},
+			},
+			{ type: "null" },
+		],
+	});
+	expect(
+		parseChoice(
+			JSON.stringify({
+				choice: "estimate",
+				inputs: {
+					items: [
+						{ label: "CSV", count: null },
+						{ label: "API", count: 2 },
+					],
+				},
+			}),
+		),
+	).toEqual({
+		choice: "estimate",
+		inputs: { items: [{ label: "CSV" }, { label: "API", count: 2 }] },
+	});
+});
+
 test("strict inputs: a field the answer may leave out is required and nullable, and its null is dropped; inputs with no named field go as JSON text", () => {
 	const history: ChoiceCandidate = {
 		id: "read_history",

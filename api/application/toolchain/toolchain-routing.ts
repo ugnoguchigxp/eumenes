@@ -264,6 +264,24 @@ export function createToolchainRouting(
 	const bound = createBoundCommandPort(capabilities, registry, schemas);
 	return {
 		embedQuery,
+		workIntakeFeaturesInTransaction: (db) =>
+			toolchains(db).flatMap((toolchain) => {
+				if (
+					toolchain.selectable === false ||
+					!toolchain.tags.includes("work-intake")
+				)
+					return [];
+				const binding = runtimeInTransaction(db, toolchain)?.binding;
+				return binding?.available && !binding.requiresScreen
+					? [
+							{
+								id: toolchain.id,
+								title: toolchain.title,
+								summary: toolchain.summary,
+							},
+						]
+					: [];
+			}),
 		taskInTransaction: (db, revisionId) =>
 			registeredTask(capabilities, registry, db, revisionId),
 		cardInTransaction(db, revisionId) {

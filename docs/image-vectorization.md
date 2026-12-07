@@ -4,7 +4,7 @@
 
 ## 登録と接続
 
-- `toolchain:image.vectorize@1` → `package:image.vectorize@1` → `binding:image.vectorize@1` → `adapter:image-vectorization@1` → `artifact:image-vectorization.workspace@1`。会話担当は依頼と提示済みの参照から対象を決める。対象が曖昧なら確認する。
+- `toolchain:image.vectorize@2` → `package:image.vectorize@2` → `binding:image.vectorize@1` → `adapter:image-vectorization@1` → `artifact:image-vectorization.workspace@1`。会話担当は依頼と提示済みの参照から対象を決める。指定された画像が1件に定まれば変換し、対象が曖昧なら確認する。
 - backendは保存済みLARM設定とControl認証を使い、`GET /v3/agent-profiles?profile=imageVectorization`で対応を確認する。画面の閲覧では起動しない。実行ごとに専用Agent Connectionを作成し、準備完了後にclaimする。変換POSTにはclaimのendpoint・model・短期credentialを使う。
 - 受付IDとジョブを既存writerで同時に保存する。実行中の受付は1件。LARMの起動待ちは120秒、推論クライアントは305秒、ジョブは最長480秒または親の期限まで。画面の操作応答は受付時点で返り、進行と終端をポーリングで読む。
 - 入力はPNG・JPEG・WebPの静止画1枚。最大4 MiB、4,194,304画素、一辺8192 px。変換後はSVGの静的subsetと応答の契約を検証し、元画像参照・原本・モデル・設定・計測情報と共に保存する。ビューの座標は原本のまま保持する。
@@ -12,7 +12,7 @@
 
 ## Artifact
 
-画像生成で使う画像選択とDesignSystemの表示枠・状態表示を再利用する。OpenUIの登録viewが入力欄、元画像とSVGの比較、保存状態とダウンロードを配置する。狭い画面では比較を縦に並べる。SVGは認証済みAPIから取得したBlobを画像として表示する。配信は添付扱いとし、SVGをアプリのDOMに埋め込まない。
+画像生成の一覧と同じサムネイルグリッドをSVG一覧と添付画像の選択に使う。SVG一覧のカードから元画像との比較を開き、保存済みの原本をダウンロードできる。変換途中や失敗した履歴は「処理状況」から開ける。保存画像の選択には既存の画像ピッカーを使う。狭い画面では比較を縦に並べる。SVG一覧のサムネイルは認証済みAPIのSVGを画像として読み込み、比較プレビューでは取得したBlobを画像として表示する。SVG原本は添付として配信する。
 
 ## 確認項目
 

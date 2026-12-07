@@ -1,0 +1,124 @@
+import { z } from "zod";
+
+import {
+	kakudoProjectId as projectId,
+	type TestPlanInput,
+	type EffortInput,
+	type SloInput,
+} from "../capabilities";
+
+export const project = z.strictObject({
+	id: projectId,
+	name: z.string().trim().min(1).max(160),
+});
+export type Project = z.infer<typeof project>;
+
+export const testPlanTool = "kakudo_test_plan";
+export const effortTool = "kakudo_estimate_effort";
+export const sloTool = "kakudo_evaluate_slo";
+const versions = {
+	[testPlanTool]: "kakudo.mcp.test-plan.v1",
+	[effortTool]: "kakudo.mcp.effort-estimate.v1",
+	[sloTool]: "kakudo.mcp.slo-evaluate.v1",
+} as const;
+export const kakudoToolVersions = versions;
+
+const quantiles = { p50: z.number().nullable(), p80: z.number().nullable() };
+const missingInput = z.strictObject({
+	field: z.string(),
+	reason: z.string(),
+	choices: z.array(project),
+});
+function envelope<V extends string, D extends z.ZodType>(version: V, data: D) {
+	const common = {
+		schemaVersion: z.literal(version),
+		assumptions: z.array(z.string()),
+		missingInputs: z.array(missingInput),
+		provenance: z.looseObject({
+			kakudoVersion: z.string(),
+			inputs: z.record(z.string(), z.unknown()),
+		}),
+	};
+	return z.discriminatedUnion("status", [
+		z.strictObject({
+			...common,
+			status: z.literal("needs_input"),
+			data: z.null(),
+		}),
+		z.strictObject({
+			...common,
+			status: z.enum(["complete", "conditional", "partial"]),
+			data,
+		}),
+	]);
+}
+
+const reportedCommand = z.looseObject({
+	command: z.string(),
+	args_file: z.string().nullable(),
+});
+const testPlanData = z.strictObject({
+	projectId,
+	projectName: z.string(),
+	plannedTime: z
+		.strictObject({
+			...quantiles,
+			withinBudgetProbability: z.number().min(0).max(1).nullable(),
+			testsWithHistory: z.number().int().nonnegative(),
+			testsWithExplicitDuration: z.number().int().nonnegative(),
+			testsWithAssumedDuration: z.number().int().nonnegative(),
+		})
+		.nullable(),
+	plan: z.looseObject({
+		git: z.looseObject({
+			baseline: z.string().nullable(),
+			head: z.string().nullable(),
+			status: z.string(),
+		}),
+		scan: z.looseObject({
+			status: z.string(),
+			unanalysed: z.array(z.unknown()),
+		}),
+		selection: z.looseObject({ ordered_tests: z.array(z.string()) }),
+		impact: z.looseObject({ expanded_for: z.array(z.string()) }),
+		full_runner_scope: z.boolean(),
+		execution: z.looseObject({
+			commands: z.array(reportedCommand),
+			missing_javascript_parser: z.boolean(),
+		}),
+		unverified_files: z.array(z.string()),
+		pytestArgs: z.string().nullable(),
+	}),
+});
+const effortData = z.strictObject({
+	wbs: z.array(z.looseObject({ id: z.string() })),
+	acceptedPersonDays: z.strictObject(quantiles),
+	completionCalendarDays: z.strictObject(quantiles),
+	acceptanceRate: z.number().min(0).max(1),
+});
+const sloData = z.strictObject({
+	p95Ms: z.number().nullable(),
+	sloLimitRps: z.number().nullable(),
+	serviceLimitMs: z.number(),
+	status: z.enum(["within", "exceeds", "saturated", "unattainable"]),
+});
+
+export const testPlanResult = envelope(versions[testPlanTool], testPlanData);
+export const effortResult = envelope(versions[effortTool], effortData);
+export const sloResult = envelope(versions[sloTool], sloData);
+
+export type TestPlanResult = z.infer<typeof testPlanResult>;
+export type EffortResult = z.infer<typeof effortResult>;
+export type SloResult = z.infer<typeof sloResult>;
+
+export type CallOptions = { signal: AbortSignal; timeout: number };
+export interface KakudoPort {
+	projects: readonly Project[];
+	ready(): boolean;
+	testPlan(
+		input: TestPlanInput & { scanSeconds: number },
+		options: CallOptions,
+	): Promise<TestPlanResult>;
+	effort(input: EffortInput, options: CallOptions): Promise<EffortResult>;
+	slo(input: SloInput, options: CallOptions): Promise<SloResult>;
+}

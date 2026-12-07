@@ -6,6 +6,14 @@ import {
 import { callJson, withQuery, type Transport } from "./transport";
 
 const root = "/api/image-vectorizations";
+export function imageVectorizationArtifactPath(
+	conversationId: string,
+	id: string,
+	kind: "source" | "svg",
+) {
+	return withQuery(`${root}/${z.uuid().parse(id)}/${kind}`, { conversationId });
+}
+
 export function imageVectorizationClient(t: Transport) {
 	return {
 		imageVectorization: {
@@ -24,9 +32,7 @@ export function imageVectorizationClient(t: Transport) {
 				signal?: AbortSignal,
 			) {
 				const response = await t.call(
-					withQuery(`${root}/${z.uuid().parse(id)}/${kind}`, {
-						conversationId,
-					}),
+					imageVectorizationArtifactPath(conversationId, id, kind),
 					{ signal },
 				);
 				const blob = await response.blob();

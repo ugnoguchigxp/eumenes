@@ -26,6 +26,7 @@ import {
 	currentWorkSources,
 	featureEvidenceInTransaction,
 	prepareWorkIntake,
+	previousInstantInputsInTransaction,
 } from "./work-intent";
 
 const log = getLogger("dialogue");
@@ -194,16 +195,31 @@ async function deliverCandidate(
 	const argumentCard = candidate.commandInputs
 		? { ...candidate, inputs: candidate.commandInputs }
 		: candidate;
-	const referencedHistory = feature
-		? deps.store.read((db) =>
-				featureEvidenceInTransaction(
-					deps,
-					db,
-					input.conversationId,
-					intake.sources.filter(({ id }) => id !== input.inputMessageId),
-				),
-			)
-		: undefined;
+	const evidence = feature
+		? deps.store.read((db) => {
+				const refs = intake.sources.filter(
+					({ id }) => id !== input.inputMessageId,
+				);
+				return {
+					referencedHistory: featureEvidenceInTransaction(
+						deps,
+						db,
+						input.conversationId,
+						refs,
+					),
+					previousInputs:
+						candidate.execution === "instant"
+							? previousInstantInputsInTransaction(
+									deps,
+									db,
+									input.conversationId,
+									refs,
+									candidate.id,
+								)
+							: undefined,
+				};
+			})
+		: {};
 	const filled = await fieldsOf(
 		turn,
 		plan.request,
@@ -212,7 +228,7 @@ async function deliverCandidate(
 		!!plan.diagnosticRef,
 		{
 			originalRequest: turn.utterance,
-			referencedHistory,
+			...evidence,
 		},
 	);
 	if ("step" in filled) {
@@ -364,8 +380,19 @@ async function deliver(
 			await finish(turn, {
 				state: "accepted",
 				say: exact
-					? `「${titles(exact)}」が登録されています。`
-					: `登録済みの検索候補は${listed.map((item) => `「${titles(item)}」`).join("、")}です。`,
+					? [
+							`「${titles(exact)}」が登録されています。`,
+							lineText(exact.summary ?? ""),
+						]
+							.filter(Boolean)
+							.join("\n")
+					: [
+							"登録済みの検索候補です。",
+							...listed.map(
+								(item) =>
+									`- ${[titles(item), lineText(item.summary ?? "")].filter(Boolean).join("　")}`,
+							),
+						].join("\n"),
 			});
 			return "done";
 		}

@@ -70,6 +70,7 @@
 | `development-supervision` | 3 | `api/domains/development-supervision/index.ts` | なし | なし | `capabilities`、`inference`、`queue`、`tool-runtime` | なし | なし |
 | `claude-code` | 3 | `api/domains/claude-code/index.ts` | なし | なし | `capabilities`、`coding`、`inference`、`queue`、`tool-runtime` | なし | なし |
 | `web-note` | 3 | `api/domains/web-note/index.ts` | なし | なし | `capabilities`、`queue`、`tool-runtime` | なし | なし |
+| `kakudo` | 3 | `api/domains/kakudo/index.ts` | なし | なし | `capabilities`、`queue`、`tool-runtime` | なし | なし |
 | `dialogue` | 5 | `api/domains/dialogue/index.ts` | `web/src/domains/dialogue/index.ts` | なし | `agent-runtime`、`capabilities`、`continuity`、`conversation`、`delivery`、`inference`、`memory`、`queue`、`resources`、`scheduler`、`toolchain-history`、`tool-runtime` | `conversation` | `goals` |
 | `voice-dialogue` | 6 | `api/domains/voice-dialogue/index.ts` | `web/src/domains/voice-dialogue/index.ts` | なし | `delivery`、`dialogue`、`inference` | `audio`、`avatar`、`dialogue`、`settings` | `tts-dictionary` |
 | `application` | 7 | なし | なし | なし | なし | なし | なし |

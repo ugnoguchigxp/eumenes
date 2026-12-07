@@ -16,6 +16,7 @@ import {
 	parseResourceUri,
 } from "../../../../api/domains/resources/contracts";
 import type { EumenesClient } from "../../../../client";
+import { imageVectorizationArtifactPath } from "../../../../client/image-vectorization";
 import {
 	imageContentUrl,
 	libraryLoadError,
@@ -242,7 +243,13 @@ export const imageVectorizationWebAdapter: WebArtifactAdapter = {
 			selectedJob: selected ? describeJob(selected, preview) : undefined,
 			history: jobs.map((job) => ({
 				id: job.id,
-				name: `${job.artifact?.name ?? job.source.name} · ${status[job.state][1]}`,
+				title: job.artifact?.name ?? job.source.name,
+				createdAt: job.createdAt,
+				statusTitle: status[job.state][1],
+				downloadable: !!job.artifact,
+				thumbnailUrl: job.artifact
+					? imageVectorizationArtifactPath(conversationId, job.id, "svg")
+					: undefined,
 			})),
 			message: workspace.isError
 				? "変換の状態を取得できませんでした。"

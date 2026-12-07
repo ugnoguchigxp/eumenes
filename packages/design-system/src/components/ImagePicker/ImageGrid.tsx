@@ -22,6 +22,7 @@ export function ImageGrid<T extends ImageGridItem>({
 	onSelect,
 	onPreview,
 	selectLabel = (image) => `${image.title}を選ぶ`,
+	allowSelectionOnThumbnailError = false,
 	renderCaption,
 	renderActions,
 	classNames,
@@ -35,6 +36,8 @@ export function ImageGrid<T extends ImageGridItem>({
 	onSelect: (id: string) => void;
 	onPreview?: (id: string) => void;
 	selectLabel?: (image: T) => string;
+	/** Saved results can still open their detail even when the thumbnail fails. */
+	allowSelectionOnThumbnailError?: boolean;
 	renderCaption?: (image: T) => ReactNode;
 	renderActions?: (image: T) => ReactNode;
 	/** Keep a consuming gallery's existing skin and integration selectors. */
@@ -106,7 +109,8 @@ export function ImageGrid<T extends ImageGridItem>({
 									disabled ||
 									(!onPreview && !!image.disabledReason) ||
 									(!!image.thumbnailUrl &&
-										failed[image.id] === image.thumbnailUrl)
+										failed[image.id] === image.thumbnailUrl &&
+										(!!onPreview || !allowSelectionOnThumbnailError))
 								}
 								aria-label={
 									onPreview ? `${image.title}を拡大` : selectLabel(image)
@@ -151,7 +155,8 @@ export function ImageGrid<T extends ImageGridItem>({
 									disabled={
 										disabled ||
 										!!image.disabledReason ||
-										(!!image.thumbnailUrl &&
+										(!allowSelectionOnThumbnailError &&
+											!!image.thumbnailUrl &&
 											failed[image.id] === image.thumbnailUrl)
 									}
 									onClick={() => onSelect(image.id)}
