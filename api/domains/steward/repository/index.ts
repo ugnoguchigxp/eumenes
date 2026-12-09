@@ -3,6 +3,7 @@ import type { Migration } from "../../../infrastructure/sqlite";
 import {
 	FORGET_KEY,
 	SLEEP_KEY,
+	type ControlAdoption,
 	type DecisionDto,
 	type InboxState,
 	type StoredRequestKind,
@@ -104,6 +105,11 @@ export const migrations: readonly Migration[] = [
 	targetRequestsMigration,
 	sleepPressureMigration,
 	eventFailureMigration,
+	{
+		id: "steward/0011-control-adoption",
+		after: [eventFailureMigration.id],
+		sql: "ALTER TABLE steward_unit ADD COLUMN control_adoption TEXT;",
+	},
 ];
 
 const CHUNK = 200;
@@ -219,7 +225,16 @@ export function closeUnit(
 	id: string,
 	state: Exclude<UnitState, "open">,
 	now: string,
+	adoption?: ControlAdoption,
 ): boolean {
+	if (adoption)
+		return (
+			db
+				.query(
+					"UPDATE steward_unit SET state=?, closed_at=?, control_adoption=? WHERE id=? AND state='open'",
+				)
+				.run(state, now, JSON.stringify(adoption), id).changes === 1
+		);
 	return (
 		db
 			.query(
@@ -260,13 +275,41 @@ export function putRequest(
 		"INSERT OR REPLACE INTO steward_request (job_id, step, request_id) VALUES (?,?,?)",
 	).run(jobId, step, requestId);
 }
-/** Removes and returns the requests a job holds (they are released together). */
-export function takeRequests(db: Database, jobId: string): string[] {
+export function requestsForJob(db: Database, jobId: string): string[] {
 	const rows = db
 		.query("SELECT request_id AS id FROM steward_request WHERE job_id = ?")
 		.all(jobId) as Array<{ id: string }>;
-	db.query("DELETE FROM steward_request WHERE job_id = ?").run(jobId);
 	return rows.map((row) => row.id);
+}
+export function dropJobRequests(db: Database, jobId: string) {
+	db.query("DELETE FROM steward_request WHERE job_id = ?").run(jobId);
+}
+/** Removes and returns the requests a job holds (they are released together). */
+export function takeRequests(db: Database, jobId: string): string[] {
+	const requests = requestsForJob(db, jobId);
+	dropJobRequests(db, jobId);
+	return requests;
+}
+
+export function controlAuthority(
+	db: Database,
+	id: string,
+	jobId: string,
+	requestId: string,
+) {
+	const row = db
+		.query<
+			{ state: UnitState; control_adoption: string | null },
+			[string, string]
+		>("SELECT state,control_adoption FROM steward_unit WHERE id=? AND job_id=?")
+		.get(id, jobId);
+	if (row?.state === "open" && requestsForJob(db, jobId).includes(requestId))
+		return "running" as const;
+	if (row?.state === "applied" && row.control_adoption) {
+		const proof = JSON.parse(row.control_adoption) as ControlAdoption;
+		if (proof?.requestId === requestId) return proof;
+	}
+	return "ended" as const;
 }
 
 // ---- inbox ----

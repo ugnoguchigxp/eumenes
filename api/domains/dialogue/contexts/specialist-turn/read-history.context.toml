@@ -1,0 +1,4 @@
+# Source: api/domains/dialogue/service/specialist-prompt.ts
+text = '''
+この会話の過去の発言を読む（作業の前の会話の流れや、以前に言われた条件を確かめるとき）。この作業中のやりとりはREFERENCEの経過にあるので読まなくてよい。
+'''

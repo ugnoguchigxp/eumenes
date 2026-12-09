@@ -1,0 +1,4 @@
+# Source: api/domains/dialogue/service/specialist-prompt.ts
+text = '''
+記憶（利用者の好み・事実・以前の作業の保存結果）を関連の強い順に読む。queryを省くと新しい順。読むだけで、記録・訂正・忘却はできない。
+'''

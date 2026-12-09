@@ -66,6 +66,16 @@ export function voiceDialogueClient(transport: Transport) {
 				"/api/voice/sessions/stop",
 				json({ sessionId, generation }),
 			),
+		voiceSpeechStarted: async (
+			sessionId: string,
+			generation: number,
+			screenId?: string,
+		) => {
+			await transport.call(
+				"/api/voice/sessions/speech-started",
+				json({ sessionId, generation, screenId }),
+			);
+		},
 		voiceSessionActive: async (
 			sessionId: string,
 			generation: number,

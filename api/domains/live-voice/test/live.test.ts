@@ -128,6 +128,21 @@ test("stopping fences microphone input before sending the provider close event",
 		"session.input_audio.append",
 	);
 });
+
+test("speech starts signal foreground work before the live transcript arrives", async () => {
+	let reports = 0;
+	h = await setup({ speechStarted: () => reports++ });
+	const id = await h.start();
+	h.service.speechStarted("other-session");
+	expect(reports).toBe(0);
+	h.service.speechStarted(id);
+	expect(reports).toBe(1);
+	expect(h.service.state(id)?.segments).toHaveLength(0);
+	h.peer.event({ type: "session.input_audio.muted" });
+	await until(() => h!.service.state(id)!.muted);
+	h.service.speechStarted(id);
+	expect(reports).toBe(1);
+});
 test("test sessions never publish conversation messages or execute delegated work", async () => {
 	h = await setup();
 	const id = await h.start(true);

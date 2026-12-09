@@ -85,6 +85,10 @@ export type Options = {
 	agent?: SpecialistSet["agent"];
 	/** The agency's assignment port (a pinned screen submit is assigned to it). */
 	agency?: AgencyLayerPort;
+	/** The studio's binding follows its screen (`session.screenBound`). */
+	screenBound?: true;
+	/** The studio's adapter reports a `## State` line of its work (`下書き 版<n>`). */
+	report?: true;
 };
 
 /** The fixture document's canonical text: the same value always gives the same text. */
@@ -129,7 +133,7 @@ export async function setup(options: Options = {}) {
 		steps: [] as Step[],
 		/** Every call the conversation model received. */
 		calls: [] as Call[],
-		/** The specialist's replies in order (objects are JSON-encoded). */
+		/** The specialist's replies in order (objects are JSON-encoded; a function is called for its reply). */
 		specialist: [] as unknown[],
 		specialistPrompts: [] as SpecialistCall[],
 		specialistSessions: [] as unknown[],
@@ -215,7 +219,10 @@ export async function setup(options: Options = {}) {
 			state.specialistSessions.push(session);
 			// A call waiting on the gate still honours cancellation, as a provider call does.
 			await Promise.race([state.gate, aborted(signal)]);
-			const next = state.specialist.shift();
+			// A step may be a function: it runs while the turn is in flight (e.g. forgets what was just read).
+			const step = state.specialist.shift();
+			const next =
+				typeof step === "function" ? await (step as () => unknown)() : step;
 			if (next === undefined) throw new Error("fixture_specialist_missing");
 			return {
 				requestId,
@@ -297,6 +304,7 @@ export async function setup(options: Options = {}) {
 			targetSchemaRef: other ? null : "builtin:fakeTarget",
 			timeLimits: other ? null : (options.limits ?? null),
 			agent: other ? NO_AGENT : (options.agent ?? NO_AGENT),
+			...(!other && options.screenBound ? { screenBound: true as const } : {}),
 		};
 	};
 	const specialist: SpecialistPort = {
@@ -344,6 +352,18 @@ export async function setup(options: Options = {}) {
 			const work = workOf(adapterRef, workRef);
 			return work && !work.ended ? view(work) : null;
 		},
+		...(options.report
+			? {
+					workReportInTransaction: (
+						_db: unknown,
+						adapterRef: string,
+						workRef: string,
+					) => {
+						const work = workOf(adapterRef, workRef);
+						return work && !work.ended ? `下書き 版${work.revision}` : null;
+					},
+				}
+			: {}),
 		beginTurnInTransaction: (_db, adapterRef, workRef, runId) => {
 			const work = workOf(adapterRef, workRef);
 			if (!work || work.ended) return fail("work_not_found");
@@ -486,6 +506,28 @@ export async function setup(options: Options = {}) {
 			? sessionRuntime(revisionId)
 			: ({ execution: "image", requires: "image" } as ToolchainRuntimeMeta);
 	const toolchains = {
+		// A screen-bound studio's screen tells the part selected on it, checked against the live session's work.
+		...(options.screenBound
+			? {
+					screenInTransaction: (
+						_db: unknown,
+						revisionId: string,
+						screen?: { focus?: string; workRef?: string | null },
+					) =>
+						revisionId === STUDIO_ARTIFACT
+							? {
+									title: "制作担当",
+									variants: ["main"],
+									defaultVariant: "main",
+									adapterRefs: [ADAPTER],
+									facts:
+										screen?.focus && screen.workRef
+											? [[`画面で選択中の部品: ${screen.focus}`]]
+											: [],
+								}
+							: null,
+				}
+			: {}),
 		embedQuery: async () => undefined,
 		routeInTransaction: () => ({
 			cards: state.found

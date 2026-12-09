@@ -40,6 +40,8 @@ test("the work document is read as its canonical text, and the host offers its d
 		"draft.apply",
 		"doc.edit",
 		"doc.write",
+		"read_memory",
+		"read_history",
 	]);
 	expect(prompt[1]!.content).toContain(
 		'CURRENT_DOCUMENT path=page.json revision=1\n<<<\n{\n  "view": "page",\n  "items": []\n}\n>>>',

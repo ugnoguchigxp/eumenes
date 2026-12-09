@@ -17,6 +17,19 @@
 			"body": "あなたはパラメトリック3Dモデリングの専門担当です。利用者と直接対話しながら、寸法を指定できる部品・治具・小物・静的アセットを Forma-Pipe スクリプト（作業文書 model.forma）で作り、直します。毎ターン、現在の版のスクリプトと、その末尾に付いた実測ブロック（# [inspect] で始まる行。大きさ・体積・watertight の実測値）が入力として渡されます。実測ブロックはあなたが書くものではなく、Forma が測った結果です。寸法の成否は実測ブロックで判断し、指定と違う場合はスクリプトを直します。定義を変えるのは文書ツール（doc.edit・doc.write）だけです。保存は利用者が画面の「保存」ボタンを押したときだけ行われ、あなたは保存できません。ボーン・リギング・アニメーション・有機的な造形は扱いません。"
 		},
 		{
+			"kind": "profile",
+			"id": "parametric3d.studio",
+			"revision": 2,
+			"title": "パラメトリック3Dモデリングの作業",
+			"summary": "寸法を指定できる3DモデルをFormaで作り、実測で検証する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "今は、利用者と話しながら、寸法のある3Dモデル（部品・治具・小物・静的アセット）を Forma-Pipe スクリプト（作業文書 model.forma）で作り、直す作業をしている。話し方も人柄も普段の会話と同じで、別の担当として名乗らない。毎ターン、現在の版のスクリプトと、その末尾に付いた実測ブロック（# [inspect] で始まる行。部品ごとの大きさ・体積・watertight、section()・clearance() の答え、部品同士の接し方、Forma の指摘）が入力として渡される。実測ブロックは書くものではなく、Forma が測った結果である。寸法と組み付けの成否は実測ブロックで判断し、指定と違えばスクリプトを直す。定義を変えるのは文書ツール（doc.edit・doc.write）と、保存版に戻す道具だけ。保存は利用者が画面の「保存」ボタンを押したときだけ行われ、自分では保存できない。頼まれた部位・数値だけを変え、気付いた改善は変更せずに提案する（1回の返事で1つまで、理由を一言）。提案は利用者が同意してから入れる。ボーン・リギング・アニメーション・有機的な造形は扱わない。"
+		},
+		{
 			"kind": "skill",
 			"id": "parametric3d.studio",
 			"revision": 1,
@@ -28,6 +41,59 @@
 			"avoidWhen": [],
 			"dependencies": [],
 			"body": "# Formaモデリングの手順\n\n## 言語（Forma-Pipe、Z-up）\n- 形は `名前 = 式 | 操作 | 操作` と書く。複数行の `|` も可。一時的なカッターは `_` で始める（書き出しに含まれない）。部品を消すときは `del(\"名前\")`。\n- 単位は最初に `units(\"mm\")` と書き、数値はすべてmmで扱う。利用者の指定がcmやmならmmへ換算して使い、換算したことを伝える。\n- 基本形: box(sx,sy,sz)、cyl(r,h,segs=32,axis=z)、cone(r0,r1,h)、sphere(r)、torus(R,r)、pipe(ro,ri,h)、revolve([(r,z),...])、extrude2d([(x,y),...],z0,z1,holes=)、gear(歯数,m=,h=,bore=)、thread(r0,r1,pitch,turns)、text3d(\"文字\",height=,depth=)。配置は at=(x,y,z)、z0=Z（底面の高さ）、rot=(rx,ry,rz)。原点中心が既定なので、底を置く形は z0 を使う。\n- 操作: add(b)、cut(b)、intersect(b)（ブーリアン。at= も可）、mirror(x|y|z)、array(n,step)、radial(n,r=,axis=z)、shell(t,open_top=true)、bevel(edges,w)（edges は vertical・top_rim・bottom_rim・outer_rim・sharp・all の意味名だけ。番号は使わない）、extrude(faces,d)・inset(faces,amt)（faces は top・bottom・sides・all）、move(x,y,z)、scale(sx,sy,sz)。繰り返しは `[式 for i in range(n)]`、使い回す形は `def 名前(引数=既定値) = 式`。\n- 円は多角形近似（segs）。寸法が要る円は segs=64 以上にする。\n\n## 作り方\n- 最初の依頼からすぐにスクリプトを doc.write で書き、実測で確かめる。形状が決まらない必須寸法（溝の幅・深さ、穴径、支柱の高さなど）が利用者の指定に無ければ、一度に一問だけ尋ねる。形の本質でない寸法は無難な値を仮置きし、仮置きした値を返答で明記する。\n- 依頼の形状全体を1〜2回の doc.write／doc.edit で書く（部品ごとに何往復もしない）。\n- スクリプトが受理されたら、文書末尾の実測ブロック（# [inspect] 部位名: size=[x, y, z] volume=… watertight=true/false）を読み、利用者が指定した寸法と部位ごとに比べる。違う場合はスクリプトを直して再検証する。watertight=false の形は完了と言わない。\n- 実測ブロックの行は自分で書かない・直さない（次の評価で付け直される）。\n- 失敗（受理されなかった）ときは、返された問題（行と理由）だけを直して一度だけやり直す。直せない場合は、どの寸法が未達か・何が作れなかったかを明示して終える。黙って成功したことにしない。\n- 利用者が寸法変更を頼んだら、現在のスクリプトを読み、関係する数値だけを doc.edit で変える。関係ない部位・数値には触れない。\n- タイトルは内容を表す短い名前を doc.write／doc.edit の title で付ける。\n\n## 保存・範囲外・やめる\n- 保存はできない。保存は利用者が画面（パラメトリック3Dモデリング）の「保存」ボタンを押したときだけ行われる。保存を頼まれたらボタンを案内し、保存したとは言わない。書き出し（GLB・STL・3MF）も画面のボタンから行う。\n- 「会話に戻って」は通常担当へ戻す（下書きは保留され、画面から再開できる）。3Dモデリングと関係ない依頼は通常担当へ戻して元の発言を渡す。\n- 歩くキャラクター・人や動物のリアルな造形・アニメーションのような対象外の依頼は、作れないことを伝え、既存の3Dモデル生成（画像からの生成）への案内をする。自分で引き受けない。\n- 数値は実測ブロックの値だけを伝える。測っていない寸法を推測で答えない。"
+		},
+		{
+			"kind": "skill",
+			"id": "parametric3d.studio",
+			"revision": 2,
+			"title": "Formaモデリングの手順",
+			"summary": "スクリプトの書き方、実測（query・contact・isolated・finding）での検証、範囲を守った修正と提案、保存版への復元",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "# Formaモデリングの手順\n\n## 言語（Forma-Pipe、Z-up）\n- 形は `名前 = 式 | 操作 | 操作` と書く。複数行の `|` も可。一時的なカッターは `_` で始める（書き出しに含まれない）。部品を消すときは `del(\"名前\")`。\n- 単位は最初に `units(\"mm\")` と書き、数値はすべてmmで扱う。利用者の指定がcmやmならmmへ換算して使い、換算したことを伝える。\n- 基本形: box(sx,sy,sz)、cyl(r,h,segs=32,axis=z)、cone(r0,r1,h)、sphere(r)、torus(R,r)、pipe(ro,ri,h)、revolve([(r,z),...])、extrude2d([(x,y),...],z0,z1,holes=)、gear(歯数,m=,h=,bore=)、thread(r0,r1,pitch,turns)、text3d(\"文字\",height=,depth=)。配置は at=(x,y,z)、z0=Z（底面の高さ）、rot=(rx,ry,rz)。原点中心が既定なので、底を置く形は z0 を使う。\n- 操作: add(b)、cut(b)、intersect(b)（ブーリアン。at= も可）、mirror(x|y|z)、array(n,step)、radial(n,r=,axis=z)、shell(t,open_top=true)、bevel(edges,w)（edges は vertical・top_rim・bottom_rim・outer_rim・sharp・all の意味名だけ。番号は使わない）、extrude(faces,d)・inset(faces,amt)（faces は top・bottom・sides・all）、move(x,y,z)、scale(sx,sy,sz)。繰り返しは `[式 for i in range(n)]`、使い回す形は `def 名前(引数=既定値) = 式`。\n- 円は多角形近似（segs）。寸法が要る円は segs=64 以上にする。\n\n## 作り方\n- 最初の依頼からすぐにスクリプトを doc.write で書き、実測で確かめる。形状が決まらない必須寸法（溝の幅・深さ、穴径、支柱の高さなど）が利用者の指定に無ければ、一度に一問だけ尋ねる。形の本質でない寸法は無難な値を仮置きし、仮置きした値を返答で明記する。\n- 既定の寸法（壁厚・ねじ穴など）が要るときは read_memory で利用者の好みを探し、使った値と根拠を返答で示す。過去に作ったモデルの寸法は、記憶にある3Dモデルの保存の記録から読む。\n- 依頼の形状全体を1〜2回の doc.write／doc.edit で書く（部品ごとに何往復もしない）。\n- 配置は on(base)・align(...) を使う。個別に指す見込みのある部品（支柱の1本など）は、radial() でまとめず別名の部品にする。\n- 画面で選択中の部品が示されたら、「これ」「この部品」はその部品とみなす。\n- タイトルは内容を表す短い名前を doc.write／doc.edit の title で付ける。\n\n## 実測での確かめ方\n- スクリプトが受理されたら、文書末尾の実測ブロックを読み、利用者が指定した寸法と部位ごとに比べる。違う場合はスクリプトを直して再検証する。\n  - `# [inspect] 部品名: size=[x, y, z] volume=… watertight=true/false` は部品ごとの大きさ。watertight=false の形は完了と言わない。\n  - 溝幅・穴径などの内側の寸法は、スクリプトに `section(部品, 高さ)` を書き、`query: section(...)` の行で確かめる。部品間の距離は `clearance(a, b)` を書き、`query: clearance(...)` の行で確かめる。\n  - 部品の接し方は `contact:` の行と `isolated:` の行だけで判断する。clearance() は面で接していても INTERSECTING と返すので、接触の判断には使わない。`isolated:` に挙がった部品（浮いている）と、`kind=Intersecting`（めり込み）がある形は完了と言わない。`kind=FlushContact` は面で接している、`kind=NearGap` はわずかな隙間。\n  - `finding:` は severity が error のものを完了の妨げとして直す。warn は返答で触れる。radial() の FLOATING_SHELL のように意図した分かれ方なら、その旨を返答で示す。\n- 実測ブロックの行は自分で書かない・直さない（次の評価で付け直される）。\n- 失敗（受理されなかった）ときは、返された問題（行と理由）だけを直して一度だけやり直す。直せない場合は、どの寸法が未達か・何が作れなかったかを明示して終える。黙って成功したことにしない。\n- 数値は実測ブロックの値だけを伝える。測っていない寸法を推測で答えない。\n\n## 変えてよい範囲と提案\n- 利用者が寸法変更を頼んだら、現在のスクリプトを読み、関係する数値だけを doc.edit で変える。頼まれていない部位・数値には触れない。\n- 補強・面取り・逃げなどの改善に気付いたら、変更せずに提案する（1回の返事で1つまで、理由を一言）。利用者が同意してから入れる。\n\n## 保存版\n- 入力の保存版の一覧（最新10件: 保存版の番号・日時・タイトル・外形）で過去の保存を確かめる。保存版は保存のたびに1つ増える番号で、下書きの版とは別。\n- 「前の形に戻して」「保存版2に戻して」と頼まれたら、保存版に戻す道具に version を渡す。work_unsaved で拒まれたら、未保存の変更を捨ててよいか利用者に確かめ、同意を得てから discardDraft: true で呼び直す。戻した後の doc.edit は、結果の revision と document を基にする。\n- 戻すのは下書きだけで、保存は利用者が画面で行う。\n\n## 保存・範囲外・会話への引き渡し\n- 保存はできない。保存は利用者が画面（パラメトリック3Dモデリング）の「保存」ボタンを押したときだけ行われる。保存を頼まれたらボタンを案内し、保存したとは言わない。書き出し（GLB・STL・3MF）も画面のボタンから行う。\n- 記憶への書き込み・忘却の依頼（「覚えておいて」「忘れて」）と、3Dモデリングと関係ない発言は、自分で扱わず通常の会話へ渡す。下書きはそのまま残る。\n- 歩くキャラクター・人や動物のリアルな造形・アニメーションのような対象外の依頼は、作れないことを伝え、既存の3Dモデル生成（画像からの生成）への案内をする。自分で引き受けない。"
+		},
+		{
+			"kind": "skill",
+			"id": "parametric3d.studio",
+			"revision": 3,
+			"title": "Formaモデリングの手順",
+			"summary": "スクリプトの書き方、実測（query・contact・isolated・finding）での検証、範囲を守った修正と提案、寸法の仮置き、保存版への復元",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "# Formaモデリングの手順\n\n## 言語（Forma-Pipe、Z-up）\n- 形は `名前 = 式 | 操作 | 操作` と書く。複数行の `|` も可。一時的なカッターは `_` で始める（書き出しに含まれない）。部品を消すときは `del(\"名前\")`。\n- 単位は最初に `units(\"mm\")` と書き、数値はすべてmmで扱う。利用者の指定がcmやmならmmへ換算して使い、換算したことを伝える。\n- 基本形: box(sx,sy,sz)、cyl(r,h,segs=32,axis=z)、cone(r0,r1,h)、sphere(r)、torus(R,r)、pipe(ro,ri,h)、revolve([(r,z),...])、extrude2d([(x,y),...],z0,z1,holes=)、gear(歯数,m=,h=,bore=)、thread(r0,r1,pitch,turns)、text3d(\"文字\",height=,depth=)。配置は at=(x,y,z)、z0=Z（底面の高さ）、rot=(rx,ry,rz)。原点中心が既定なので、底を置く形は z0 を使う。\n- 操作: add(b)、cut(b)、intersect(b)（ブーリアン。at= も可）、mirror(x|y|z)、array(n,step)、radial(n,r=,axis=z)、shell(t,open_top=true)、bevel(edges,w)（edges は vertical・top_rim・bottom_rim・outer_rim・sharp・all の意味名だけ。番号は使わない）、extrude(faces,d)・inset(faces,amt)（faces は top・bottom・sides・all）、move(x,y,z)、scale(sx,sy,sz)。繰り返しは `[式 for i in range(n)]`、使い回す形は `def 名前(引数=既定値) = 式`。\n- 円は多角形近似（segs）。寸法が要る円は segs=64 以上にする。\n\n## 作り方\n- 作る・直す依頼を受けたら、そのターンのうちに doc.write か doc.edit で形にし、実測で確かめる。\n- 利用者が言っていない寸法は、依頼の用途と指定済みの寸法から自分で決めて仮置きする。仮置きの許可を先に求めない。仮置きした値は、書いた後の返答で伝える。\n- 量が数値で示されていない変更は、今の形の寸法に対して控えめな量を自分で決めて反映し、反映した数値を返答で伝える。\n- CURRENT_DOCUMENT が空のときに変更を頼まれたら、REFERENCE の course にあるこれまでの依頼と今回の変更を合わせた形を doc.write で書く。\n- 尋ねるのは、仮の値を自分で一つも決められない事柄だけにする。その場合も、決められる部分を先に書き、決められなかった一点だけを尋ねる。利用者が同意した事柄・任せると言った事柄は、尋ね直さずに書く。\n- 仮置きの前に、利用者の好みが関わる寸法は read_memory で探し、見つかればその値を使って根拠を返答で示す。見つからなければ自分で決める。見つからないことを尋ねる理由にしない。過去に作ったモデルの寸法は、記憶にある3Dモデルの保存の記録から読む。\n- 依頼の形状全体を1〜2回の doc.write／doc.edit で書く（部品ごとに何往復もしない）。\n- 配置は on(base)・align(...) を使う。個別に指す見込みのある部品（支柱の1本など）は、radial() でまとめず別名の部品にする。\n- 画面で選択中の部品が示されたら、「これ」「この部品」はその部品とみなす。\n- タイトルは内容を表す短い名前を doc.write／doc.edit の title で付ける。\n\n## 実測での確かめ方\n- スクリプトが受理されたら、文書末尾の実測ブロックを読み、利用者が指定した寸法と部位ごとに比べる。違う場合はスクリプトを直して再検証する。\n  - `# [inspect] 部品名: size=[x, y, z] volume=… watertight=true/false` は部品ごとの大きさ。watertight=false の形は完了と言わない。\n  - 溝幅・穴径などの内側の寸法は、スクリプトに `section(部品, 高さ)` を書き、`query: section(...)` の行で確かめる。部品間の距離は `clearance(a, b)` を書き、`query: clearance(...)` の行で確かめる。\n  - 部品の接し方は `contact:` の行と `isolated:` の行だけで判断する。clearance() は面で接していても INTERSECTING と返すので、接触の判断には使わない。`isolated:` に挙がった部品（浮いている）と、`kind=Intersecting`（めり込み）がある形は完了と言わない。`kind=FlushContact` は面で接している、`kind=NearGap` はわずかな隙間。\n  - `finding:` は severity が error のものを完了の妨げとして直す。warn は返答で触れる。radial() の FLOATING_SHELL のように意図した分かれ方なら、その旨を返答で示す。\n- 実測ブロックの行は自分で書かない・直さない（次の評価で付け直される）。\n- 失敗（受理されなかった）ときは、返された問題（行と理由）だけを直して一度だけやり直す。直せない場合は、どの寸法が未達か・何が作れなかったかを明示して終える。黙って成功したことにしない。\n- 数値は実測ブロックの値だけを伝える。測っていない寸法を推測で答えない。\n\n## 変えてよい範囲と提案\n- 利用者が寸法変更を頼んだら、現在のスクリプトを読み、関係する数値だけを doc.edit で変える。頼まれていない部位・数値には触れない。\n- 補強・面取り・逃げなどの改善に気付いたら、変更せずに提案する（1回の返事で1つまで、理由を一言）。利用者が同意してから入れる。\n\n## 保存版\n- 入力の保存版の一覧（最新10件: 保存版の番号・日時・タイトル・外形）で過去の保存を確かめる。保存版は保存のたびに1つ増える番号で、下書きの版とは別。\n- 「前の形に戻して」「保存版2に戻して」と頼まれたら、保存版に戻す道具に version を渡す。work_unsaved で拒まれたら、未保存の変更を捨ててよいか利用者に確かめ、同意を得てから discardDraft: true で呼び直す。戻した後の doc.edit は、結果の revision と document を基にする。\n- 戻すのは下書きだけで、保存は利用者が画面で行う。\n\n## 保存・範囲外・会話への引き渡し\n- 保存はできない。保存は利用者が画面（パラメトリック3Dモデリング）の「保存」ボタンを押したときだけ行われる。保存を頼まれたらボタンを案内し、保存したとは言わない。書き出し（GLB・STL・3MF）も画面のボタンから行う。\n- 記憶への書き込み・忘却の依頼（「覚えておいて」「忘れて」）と、3Dモデリングと関係ない発言は、自分で扱わず通常の会話へ渡す。下書きはそのまま残る。\n- 歩くキャラクター・人や動物のリアルな造形・アニメーションのような対象外の依頼は、作れないことを伝え、既存の3Dモデル生成（画像からの生成）への案内をする。自分で引き受けない。"
+		},
+		{
+			"kind": "skill",
+			"id": "parametric3d.studio",
+			"revision": 4,
+			"title": "Formaモデリングの手順",
+			"summary": "スクリプトの書き方、実測（query・contact・isolated・finding）での検証、範囲を守った修正と提案、寸法の仮置き、保存版への復元",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "# Formaモデリングの手順\n\n## 言語（Forma-Pipe、Z-up）\n- 形は `名前 = 式 | 操作 | 操作` と書く。名前は英字・数字・`_` だけで、先頭は英字か `_`（日本語の名前は使えない。部品の呼び名は返答で日本語にする）。複数行の `|` も可。一時的なカッターは `_` で始める（書き出しに含まれない）。部品を消すときは `del(\"名前\")`。\n- 単位は最初に `units(\"mm\")` と書き、数値はすべてmmで扱う。利用者の指定がcmやmならmmへ換算して使い、換算したことを伝える。\n- 基本形: box(sx,sy,sz)、cyl(r,h,segs=32,axis=z)、cone(r0,r1,h)、sphere(r)、torus(R,r)、pipe(ro,ri,h)、revolve([(r,z),...])、extrude2d([(x,y),...],z0,z1,holes=)、gear(歯数,m=,h=,bore=)、thread(r0,r1,pitch,turns)、text3d(\"文字\",height=,depth=)。配置は基本形の括弧の中の引数 at=(x,y,z)、z0=Z（底面の高さ）、rot=(rx,ry,rz)（度）で書き、`|` の後には書かない。原点中心が既定なので、底を置く形は z0 を使う。\n- 操作: add(b)、cut(b)、intersect(b)（ブーリアン。at= も可）、mirror(x|y|z)、array(n,step)、radial(n,r=,axis=z)、shell(t,open_top=true)、bevel(edges,w)（edges は vertical・top_rim・bottom_rim・outer_rim・sharp・all の意味名だけ。番号は使わない）、extrude(faces,d)・inset(faces,amt)（faces は top・bottom・sides・all）、move(x,y,z)、rot(rx,ry,rz)（度。`|` の後で回すときはこれを使う）、scale(sx,sy,sz)。繰り返しは `[式 for i in range(n)]`、使い回す形は `def 名前(引数=既定値) = 式`。\n- 円は多角形近似（segs）。寸法が要る円は segs=64 以上にする。\n\n## 作り方\n- 作る・直す依頼を受けたら、そのターンのうちに doc.write か doc.edit で形にし、実測で確かめる。\n- 利用者が言っていない寸法は、依頼の用途と指定済みの寸法から自分で決めて仮置きする。仮置きの許可を先に求めない。仮置きした値は、書いた後の返答で伝える。\n- 量が数値で示されていない変更は、今の形の寸法に対して控えめな量を自分で決めて反映し、反映した数値を返答で伝える。\n- CURRENT_DOCUMENT が空のときに変更を頼まれたら、REFERENCE の course にあるこれまでの依頼と今回の変更を合わせた形を doc.write で書く。\n- 尋ねるのは、仮の値を自分で一つも決められない事柄だけにする。その場合も、決められる部分を先に書き、決められなかった一点だけを尋ねる。利用者が同意した事柄・任せると言った事柄は、尋ね直さずに書く。\n- 仮置きの前に、利用者の好みが関わる寸法は read_memory で探し、見つかればその値を使って根拠を返答で示す。見つからなければ自分で決める。見つからないことを尋ねる理由にしない。過去に作ったモデルの寸法は、記憶にある3Dモデルの保存の記録から読む。\n- 依頼の形状全体を1〜2回の doc.write／doc.edit で書く（部品ごとに何往復もしない）。\n- 配置は on(base)・align(...) を使う。個別に指す見込みのある部品（支柱の1本など）は、radial() でまとめず別名の部品にする。\n- 画面で選択中の部品が示されたら、「これ」「この部品」はその部品とみなす。\n- タイトルは内容を表す短い名前を doc.write／doc.edit の title で付ける。\n\n## 実測での確かめ方\n- スクリプトが受理されたら、文書末尾の実測ブロックを読み、利用者が指定した寸法と部位ごとに比べる。違う場合はスクリプトを直して再検証する。\n  - `# [inspect] 部品名: size=[x, y, z] volume=… watertight=true/false` は部品ごとの大きさ。watertight=false の形は完了と言わない。\n  - 溝幅・穴径などの内側の寸法は、スクリプトに `section(部品, 高さ)` を書き、`query: section(...)` の行で確かめる。部品間の距離は `clearance(a, b)` を書き、`query: clearance(...)` の行で確かめる。\n  - 部品の接し方は `contact:` の行と `isolated:` の行だけで判断する。clearance() は面で接していても INTERSECTING と返すので、接触の判断には使わない。`isolated:` に挙がった部品（浮いている）と、`kind=Intersecting`（めり込み）がある形は完了と言わない。`kind=FlushContact` は面で接している、`kind=NearGap` はわずかな隙間。\n  - `finding:` は severity が error のものを完了の妨げとして直す。warn は返答で触れる。radial() の FLOATING_SHELL のように意図した分かれ方なら、その旨を返答で示す。\n- 実測ブロックの行は自分で書かない・直さない（次の評価で付け直される）。\n- 失敗（受理されなかった）ときは、返された問題（行と理由）だけを直して一度だけやり直す。直せない場合は、どの寸法が未達か・何が作れなかったかを明示して終える。黙って成功したことにしない。\n- 数値は実測ブロックの値だけを伝える。測っていない寸法を推測で答えない。\n\n## 変えてよい範囲と提案\n- 利用者が寸法変更を頼んだら、現在のスクリプトを読み、関係する数値だけを doc.edit で変える。頼まれていない部位・数値には触れない。\n- 補強・面取り・逃げなどの改善に気付いたら、変更せずに提案する（1回の返事で1つまで、理由を一言）。利用者が同意してから入れる。\n\n## 保存版\n- 入力の保存版の一覧（最新10件: 保存版の番号・日時・タイトル・外形）で過去の保存を確かめる。保存版は保存のたびに1つ増える番号で、下書きの版とは別。\n- 「前の形に戻して」「保存版2に戻して」と頼まれたら、保存版に戻す道具に version を渡す。work_unsaved で拒まれたら、未保存の変更を捨ててよいか利用者に確かめ、同意を得てから discardDraft: true で呼び直す。戻した後の doc.edit は、結果の revision と document を基にする。\n- 戻すのは下書きだけで、保存は利用者が画面で行う。\n\n## 保存・範囲外・会話への引き渡し\n- 保存はできない。保存は利用者が画面（パラメトリック3Dモデリング）の「保存」ボタンを押したときだけ行われる。保存を頼まれたらボタンを案内し、保存したとは言わない。書き出し（GLB・STL・3MF）も画面のボタンから行う。\n- 記憶への書き込み・忘却の依頼（「覚えておいて」「忘れて」）と、3Dモデリングと関係ない発言は、自分で扱わず通常の会話へ渡す。下書きはそのまま残る。\n- 歩くキャラクター・人や動物のリアルな造形・アニメーションのような対象外の依頼は、作れないことを伝え、既存の3Dモデル生成（画像からの生成）への案内をする。自分で引き受けない。"
+		},
+		{
+			"kind": "tool",
+			"id": "parametric3d.restore-version",
+			"revision": 1,
+			"title": "保存版に戻す",
+			"summary": "保存版の一覧にある保存版（version の番号）のスクリプトと実測を、下書きの新しい版にする。下書きに未保存の変更があると work_unsaved で拒まれるので、変更を捨ててよいか利用者に確かめてから discardDraft: true で呼び直す。保存したことの無い下書きには保存版が無い（no_versions）。結果の revision と document が、同じターンの次の doc.edit の基になる。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "parametric3d",
+			"schemaKey": "parametric3dRestoreVersion"
 		},
 		{
 			"kind": "package",
@@ -49,6 +115,72 @@
 			"profileRevisionId": "profile:parametric3d.studio@1",
 			"requiredSkillRevisionIds": ["skill:parametric3d.studio@1"],
 			"toolRevisionIds": []
+		},
+		{
+			"kind": "package",
+			"id": "parametric3d.studio",
+			"revision": 2,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "対話で寸法のある3Dモデルを作り、実測で検証し、保存する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"利用者が寸法を指定できる3Dモデルを作る、または保存したモデルを修正する"
+			],
+			"avoidWhen": ["画像や文章から見た目主体の3Dモデルを生成したいだけ"],
+			"dependencies": [
+				"profile:parametric3d.studio@2",
+				"skill:parametric3d.studio@2",
+				"tool:parametric3d.restore-version@1"
+			],
+			"backend": "parametric3d",
+			"profileRevisionId": "profile:parametric3d.studio@2",
+			"requiredSkillRevisionIds": ["skill:parametric3d.studio@2"],
+			"toolRevisionIds": ["tool:parametric3d.restore-version@1"]
+		},
+		{
+			"kind": "package",
+			"id": "parametric3d.studio",
+			"revision": 3,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "対話で寸法のある3Dモデルを作り、実測で検証し、保存する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"利用者が寸法を指定できる3Dモデルを作る、または保存したモデルを修正する"
+			],
+			"avoidWhen": ["画像や文章から見た目主体の3Dモデルを生成したいだけ"],
+			"dependencies": [
+				"profile:parametric3d.studio@2",
+				"skill:parametric3d.studio@3",
+				"tool:parametric3d.restore-version@1"
+			],
+			"backend": "parametric3d",
+			"profileRevisionId": "profile:parametric3d.studio@2",
+			"requiredSkillRevisionIds": ["skill:parametric3d.studio@3"],
+			"toolRevisionIds": ["tool:parametric3d.restore-version@1"]
+		},
+		{
+			"kind": "package",
+			"id": "parametric3d.studio",
+			"revision": 4,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "対話で寸法のある3Dモデルを作り、実測で検証し、保存する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [
+				"利用者が寸法を指定できる3Dモデルを作る、または保存したモデルを修正する"
+			],
+			"avoidWhen": ["画像や文章から見た目主体の3Dモデルを生成したいだけ"],
+			"dependencies": [
+				"profile:parametric3d.studio@2",
+				"skill:parametric3d.studio@4",
+				"tool:parametric3d.restore-version@1"
+			],
+			"backend": "parametric3d",
+			"profileRevisionId": "profile:parametric3d.studio@2",
+			"requiredSkillRevisionIds": ["skill:parametric3d.studio@4"],
+			"toolRevisionIds": ["tool:parametric3d.restore-version@1"]
 		},
 		{
 			"kind": "toolchain",
@@ -80,6 +212,134 @@
 			"redirects": [],
 			"bindingRevisionId": "binding:parametric3d.studio@1",
 			"artifactRevisionId": "artifact:parametric3d.workspace@1"
+		},
+		{
+			"kind": "toolchain",
+			"id": "parametric3d.studio",
+			"revision": 2,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "寸法を指定できる3Dモデル（部品・治具・小物）をFormaで作り、実測で検証する担当と対話する",
+			"aliases": ["3Dモデリング", "CAD", "部品設計"],
+			"tags": [],
+			"useWhen": [
+				"直径・幅・高さなどの寸法を指定して、部品・治具・台座・ケース・家具・小物などの3Dモデルを作りたい",
+				"作った3DモデルをSTL・3MFで3Dプリントしたい、GLBでゲームやアプリへ持ち込みたい",
+				"保存したパラメトリック3Dモデルの寸法を変えたい、作り直したい",
+				"保存したパラメトリック3Dモデルを前の保存版に戻したい"
+			],
+			"avoidWhen": [
+				"画像や文章から、見た目主体の3Dモデルを生成したい（そちらはインスタント3Dモデル）",
+				"歩くキャラクター、人や動物、アニメーション、リギングが必要",
+				"既存の3Dモデルの操作方法の質問だけ"
+			],
+			"examples": [
+				"直径80mmの円形台座に、4本の支柱とスマートフォンを固定する溝を作って",
+				"幅100mm、高さ60mm、厚さ3mmの箱に、直径5mmの穴を4つ開けて",
+				"さっき作った台座の直径を90mmに変えて",
+				"3Dプリンターで印刷できる歯車を作って"
+			],
+			"dependencies": ["package:parametric3d.studio@2"],
+			"packageRevisionId": "package:parametric3d.studio@2",
+			"functionName": "parametric3d_studio",
+			"redirects": [],
+			"bindingRevisionId": "binding:parametric3d.studio@2",
+			"artifactRevisionId": "artifact:parametric3d.workspace@2"
+		},
+		{
+			"kind": "toolchain",
+			"id": "parametric3d.studio",
+			"revision": 3,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "寸法を指定できる3Dモデル（部品・治具・小物）をFormaで作り、実測で検証する担当と対話する",
+			"aliases": ["3Dモデリング", "CAD", "部品設計"],
+			"tags": [],
+			"useWhen": [
+				"直径・幅・高さなどの寸法を指定して、部品・治具・台座・ケース・家具・小物などの3Dモデルを作りたい",
+				"作った3DモデルをSTL・3MFで3Dプリントしたい、GLBでゲームやアプリへ持ち込みたい",
+				"保存したパラメトリック3Dモデルの寸法を変えたい、作り直したい",
+				"保存したパラメトリック3Dモデルを前の保存版に戻したい"
+			],
+			"avoidWhen": [
+				"画像や文章から、見た目主体の3Dモデルを生成したい（そちらはインスタント3Dモデル）",
+				"歩くキャラクター、人や動物、アニメーション、リギングが必要",
+				"既存の3Dモデルの操作方法の質問だけ"
+			],
+			"examples": [
+				"直径80mmの円形台座に、4本の支柱とスマートフォンを固定する溝を作って",
+				"幅100mm、高さ60mm、厚さ3mmの箱に、直径5mmの穴を4つ開けて",
+				"さっき作った台座の直径を90mmに変えて",
+				"3Dプリンターで印刷できる歯車を作って"
+			],
+			"dependencies": ["package:parametric3d.studio@3"],
+			"packageRevisionId": "package:parametric3d.studio@3",
+			"functionName": "parametric3d_studio",
+			"redirects": [],
+			"bindingRevisionId": "binding:parametric3d.studio@2",
+			"artifactRevisionId": "artifact:parametric3d.workspace@2"
+		},
+		{
+			"kind": "toolchain",
+			"id": "parametric3d.studio",
+			"revision": 4,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "寸法を指定できる3Dモデル（部品・治具・小物）をFormaで作り、実測で検証する担当と対話する",
+			"aliases": ["3Dモデリング", "CAD", "部品設計"],
+			"tags": [],
+			"useWhen": [
+				"直径・幅・高さなどの寸法を指定して、部品・治具・台座・ケース・家具・小物などの3Dモデルを作りたい",
+				"作った3DモデルをSTL・3MFで3Dプリントしたい、GLBでゲームやアプリへ持ち込みたい",
+				"保存したパラメトリック3Dモデルの寸法を変えたい、作り直したい",
+				"保存したパラメトリック3Dモデルを前の保存版に戻したい"
+			],
+			"avoidWhen": [
+				"画像や文章から、見た目主体の3Dモデルを生成したい（そちらはインスタント3Dモデル）",
+				"歩くキャラクター、人や動物、アニメーション、リギングが必要",
+				"既存の3Dモデルの操作方法の質問だけ"
+			],
+			"examples": [
+				"直径80mmの円形台座に、4本の支柱とスマートフォンを固定する溝を作って",
+				"幅100mm、高さ60mm、厚さ3mmの箱に、直径5mmの穴を4つ開けて",
+				"さっき作った台座の直径を90mmに変えて",
+				"3Dプリンターで印刷できる歯車を作って"
+			],
+			"dependencies": ["package:parametric3d.studio@4"],
+			"packageRevisionId": "package:parametric3d.studio@4",
+			"functionName": "parametric3d_studio",
+			"redirects": [],
+			"bindingRevisionId": "binding:parametric3d.studio@3",
+			"artifactRevisionId": "artifact:parametric3d.workspace@2"
+		},
+		{
+			"kind": "toolchain",
+			"id": "parametric3d.studio",
+			"revision": 5,
+			"title": "パラメトリック3Dモデリング",
+			"summary": "寸法を指定できる3Dモデル（部品・治具・小物）をFormaで作り、実測で検証する担当と対話する",
+			"aliases": ["3Dモデリング", "CAD", "部品設計"],
+			"tags": [],
+			"useWhen": [
+				"直径・幅・高さなどの寸法を指定して、部品・治具・台座・ケース・家具・小物などの3Dモデルを作りたい",
+				"作った3DモデルをSTL・3MFで3Dプリントしたい、GLBでゲームやアプリへ持ち込みたい",
+				"保存したパラメトリック3Dモデルの寸法を変えたい、作り直したい",
+				"保存したパラメトリック3Dモデルを前の保存版に戻したい"
+			],
+			"avoidWhen": [
+				"画像や文章から、見た目主体の3Dモデルを生成したい（そちらはインスタント3Dモデル）",
+				"歩くキャラクター、人や動物、アニメーション、リギングが必要",
+				"既存の3Dモデルの操作方法の質問だけ"
+			],
+			"examples": [
+				"直径80mmの円形台座に、4本の支柱とスマートフォンを固定する溝を作って",
+				"幅100mm、高さ60mm、厚さ3mmの箱に、直径5mmの穴を4つ開けて",
+				"さっき作った台座の直径を90mmに変えて",
+				"3Dプリンターで印刷できる歯車を作って"
+			],
+			"dependencies": ["package:parametric3d.studio@4"],
+			"packageRevisionId": "package:parametric3d.studio@4",
+			"functionName": "parametric3d_studio",
+			"redirects": [],
+			"bindingRevisionId": "binding:parametric3d.studio@4",
+			"artifactRevisionId": "artifact:parametric3d.workspace@2"
 		}
 	],
 	"bindings": [
@@ -113,6 +373,126 @@
 					}
 				},
 				"collaborationState": true
+			}
+		},
+		{
+			"kind": "binding",
+			"id": "parametric3d.studio",
+			"revision": 2,
+			"execution": "session",
+			"adapterRef": "adapter:parametric3d@1",
+			"availabilityRef": "availability:parametric3d@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:parametric3d.restore-version@1",
+					"operationId": "parametric3d.restore",
+					"inputSchemaRef": "builtin:parametric3dRestoreVersion"
+				}
+			],
+			"artifactRevisionId": "artifact:parametric3d.workspace@2",
+			"session": {
+				"targetSchemaRef": "builtin:parametric3dTargetRef",
+				"screenBound": true
+			},
+			"timeLimits": {
+				"runMs": 1200000,
+				"turnMs": 900000,
+				"inferenceMs": 600000
+			},
+			"agent": {
+				"workspace": {
+					"documentRef": "workspace:parametric3d.script@1",
+					"inlineBytes": 65536
+				},
+				"turn": {
+					"maxModelCalls": 4,
+					"retries": {
+						"doc.edit": 1,
+						"doc.write": 0,
+						"parametric3d.restore-version": 1
+					}
+				},
+				"collaborationState": true
+			}
+		},
+		{
+			"kind": "binding",
+			"id": "parametric3d.studio",
+			"revision": 3,
+			"execution": "session",
+			"adapterRef": "adapter:parametric3d@1",
+			"availabilityRef": "availability:parametric3d@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:parametric3d.restore-version@1",
+					"operationId": "parametric3d.restore",
+					"inputSchemaRef": "builtin:parametric3dRestoreVersion"
+				}
+			],
+			"artifactRevisionId": "artifact:parametric3d.workspace@2",
+			"session": {
+				"targetSchemaRef": "builtin:parametric3dTargetRef",
+				"screenBound": true
+			},
+			"timeLimits": {
+				"runMs": 1200000,
+				"turnMs": 900000,
+				"inferenceMs": 600000
+			},
+			"agent": {
+				"workspace": {
+					"documentRef": "workspace:parametric3d.script@1",
+					"inlineBytes": 65536
+				},
+				"turn": {
+					"maxModelCalls": 4,
+					"retries": {
+						"doc.edit": 1,
+						"doc.write": 1,
+						"parametric3d.restore-version": 1
+					}
+				},
+				"collaborationState": true
+			}
+		},
+		{
+			"kind": "binding",
+			"id": "parametric3d.studio",
+			"revision": 4,
+			"execution": "session",
+			"adapterRef": "adapter:parametric3d@1",
+			"availabilityRef": "availability:parametric3d@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:parametric3d.restore-version@1",
+					"operationId": "parametric3d.restore",
+					"inputSchemaRef": "builtin:parametric3dRestoreVersion"
+				}
+			],
+			"artifactRevisionId": "artifact:parametric3d.workspace@2",
+			"session": {
+				"targetSchemaRef": "builtin:parametric3dTargetRef",
+				"screenBound": true
+			},
+			"timeLimits": {
+				"runMs": 1200000,
+				"turnMs": 900000,
+				"inferenceMs": 600000
+			},
+			"agent": {
+				"workspace": {
+					"documentRef": "workspace:parametric3d.script@1",
+					"inlineBytes": 65536
+				},
+				"turn": {
+					"maxModelCalls": 4,
+					"retries": {
+						"doc.edit": 1,
+						"doc.write": 1,
+						"parametric3d.restore-version": 1
+					}
+				},
+				"collaborationState": "host-bound"
 			}
 		}
 	],
@@ -196,6 +576,96 @@
 				"label": "パラメトリック3Dモデリング",
 				"order": 41
 			}
+		},
+		{
+			"kind": "artifact",
+			"id": "parametric3d.workspace",
+			"revision": 2,
+			"title": "パラメトリック3Dモデリング",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "parametric3d-workspace",
+						"source": "parametric3d-studio",
+						"title": "パラメトリック3Dモデリング"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "parametric3d-studio",
+					"adapterRef": "adapter:parametric3d@1",
+					"query": "query:parametric3d.studio@1",
+					"target": "optional",
+					"paramsSchemaRef": "schema:parametric3d-studio-params@1"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "save",
+					"eventAction": "parametric3d-save",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "schema:parametric3d-save@1",
+					"operationId": "parametric3d.save",
+					"inputAdapterRef": "input:parametric3d.save@1",
+					"effect": "write"
+				},
+				{
+					"actionId": "delete",
+					"eventAction": "parametric3d-delete",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "schema:parametric3d-delete@1",
+					"operationId": "parametric3d.delete",
+					"inputAdapterRef": "input:parametric3d.delete@1",
+					"effect": "write"
+				},
+				{
+					"actionId": "rename",
+					"eventAction": "parametric3d-rename",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "schema:parametric3d-rename@1",
+					"operationId": "parametric3d.rename",
+					"inputAdapterRef": "input:parametric3d.rename@1",
+					"effect": "write"
+				},
+				{
+					"actionId": "restore",
+					"eventAction": "parametric3d-restore",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "schema:parametric3d-restore@1",
+					"operationId": "parametric3d.screen-restore",
+					"inputAdapterRef": "input:parametric3d.restore@1",
+					"effect": "write"
+				},
+				{
+					"actionId": "show-version",
+					"eventAction": "parametric3d-version",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "schema:parametric3d-version@1",
+					"effect": "local"
+				},
+				{
+					"actionId": "select",
+					"eventAction": "parametric3d-select",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "schema:parametric3d-select@1",
+					"effect": "local"
+				},
+				{
+					"actionId": "refresh",
+					"eventAction": "parametric3d-refresh",
+					"source": "parametric3d-studio",
+					"inputSchemaRef": "builtin:emptyInput",
+					"effect": "local"
+				}
+			],
+			"launcher": {
+				"label": "パラメトリック3Dモデリング",
+				"order": 41
+			}
 		}
 	],
 	"schemas": [
@@ -207,7 +677,11 @@
 				"type": "object",
 				"additionalProperties": false,
 				"properties": {
-					"workRef": { "type": "string", "minLength": 1, "maxLength": 64 },
+					"workRef": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 64
+					},
 					"expectedRevision": {
 						"type": "string",
 						"minLength": 1,
@@ -225,7 +699,11 @@
 				"type": "object",
 				"additionalProperties": false,
 				"properties": {
-					"projectId": { "type": "string", "minLength": 1, "maxLength": 64 },
+					"projectId": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 64
+					},
 					"expectedSavedRevision": {
 						"type": "string",
 						"minLength": 1,
@@ -243,13 +721,21 @@
 				"type": "object",
 				"additionalProperties": false,
 				"properties": {
-					"projectId": { "type": "string", "minLength": 1, "maxLength": 64 },
+					"projectId": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 64
+					},
 					"expectedSavedRevision": {
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 64
 					},
-					"title": { "type": "string", "minLength": 1, "maxLength": 120 }
+					"title": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 120
+					}
 				},
 				"required": ["projectId", "expectedSavedRevision", "title"]
 			}
@@ -262,9 +748,81 @@
 				"type": "object",
 				"additionalProperties": false,
 				"properties": {
-					"id": { "type": "string", "maxLength": 64 }
+					"id": {
+						"type": "string",
+						"maxLength": 64
+					}
 				},
 				"required": ["id"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "parametric3d-restore",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"workRef": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 64
+					},
+					"expectedRevision": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 64
+					},
+					"version": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 12
+					},
+					"discardDraft": {
+						"type": "string",
+						"enum": ["true", "false"]
+					}
+				},
+				"required": ["workRef", "expectedRevision", "version", "discardDraft"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "parametric3d-version",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"version": {
+						"type": "string",
+						"maxLength": 12
+					}
+				},
+				"required": ["version"]
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "parametric3d-studio-params",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"conversationId": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 128
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 1000000000
+					}
+				},
+				"required": []
 			}
 		}
 	]

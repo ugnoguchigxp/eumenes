@@ -23,7 +23,12 @@ const HOST_RULES = systemContext("dialogue.contexts.specialist-turn.rules", {});
 const RULES = [
 	systemContext("dialogue.contexts.specialist-turn.common-rules", {}),
 	HOST_RULES,
+	systemContext("dialogue.contexts.specialist-turn.shared-agent", {}),
 ].join("\n");
+const SCREEN_BOUND_RULES = systemContext(
+	"dialogue.contexts.specialist-turn.screen-bound",
+	{},
+);
 const STATE_RULES = systemContext(
 	"dialogue.contexts.specialist-turn.state",
 	{},
@@ -46,6 +51,8 @@ export function specialistControl(
 		inputSchema: unknown;
 	}> = [],
 	replyOnly = false,
+	/** The conversation agent's identity and speaking rules: the specialist is the same agent (§4.8). */
+	persona = "",
 ): ControlContract {
 	const schema =
 		set.agent.collaborationState && !replyOnly
@@ -95,9 +102,13 @@ export function specialistControl(
 				})),
 				...hostTools,
 			];
+	const base =
+		(persona ? persona + "\n\n" : "") +
+		RULES +
+		(set.screenBound ? "\n" + SCREEN_BOUND_RULES : "");
 	const rules = tools.some(({ id }) => id === "get_guidance")
-		? RULES + "\n" + GUIDANCE_RULES
-		: RULES;
+		? base + "\n" + GUIDANCE_RULES
+		: base;
 	return agentControl({
 		profile: set.profile,
 		skills: set.skills,

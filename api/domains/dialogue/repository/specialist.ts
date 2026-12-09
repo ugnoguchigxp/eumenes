@@ -54,6 +54,8 @@ export type SessionEvent =
 			request: string;
 			references?: import("../../tool-runtime").ExecutionReference[];
 			previousSessionId?: string;
+			/** The screen opened the session with the user's own words (no main-agent hand-over). */
+			source?: "screen";
 	  }
 	| {
 			kind: "tool";
@@ -132,6 +134,8 @@ export type SessionRecord = {
 	/** The work's label as of the last time dialogue saw it (kept for the record after the session ends). */
 	label: string;
 	reported: boolean;
+	/** The work's fixed-form line read before it ended (`## State`), null when none was read. */
+	report: string | null;
 	expiresAt: string;
 	createdAt: string;
 	updatedAt: string;
@@ -164,6 +168,7 @@ function map(row: Record<string, unknown>): SessionRecord {
 			: null,
 		label: row.label as string,
 		reported: (row.reported as number) === 1,
+		report: (row.report as string | null | undefined) ?? null,
 		expiresAt: row.expires_at as string,
 		createdAt: row.created_at as string,
 		updatedAt: row.updated_at as string,
@@ -282,6 +287,7 @@ type Patch = Partial<
 		| "activeRunId"
 		| "pendingSwitch"
 		| "label"
+		| "report"
 		| "expiresAt"
 	>
 > & {
@@ -299,6 +305,7 @@ const COLUMN = {
 	activeRunId: "active_run_id",
 	pendingSwitch: "pending_switch_json",
 	label: "label",
+	report: "report",
 	expiresAt: "expires_at",
 } as const;
 /** Update the named fields of one session; `bump` also advances the revision. */

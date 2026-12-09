@@ -352,6 +352,9 @@ export function useVoiceDialogue(
 				},
 				() => {
 					if (!inputLive() || machine.get().session?.failed) return;
+					void client
+						.voiceSpeechStarted(next.id, next.generation, screenId)
+						.catch(() => {});
 					const nextCandidate = {
 						id: crypto.randomUUID(),
 					};

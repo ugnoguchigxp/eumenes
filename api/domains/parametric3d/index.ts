@@ -5,6 +5,7 @@ export {
 	type Caller,
 } from "./service";
 export { createFormaCliExecutor, resolveFormaCli } from "./service/forma";
+export { extentOf as parametric3dExtent } from "./service/shared";
 export { createParametric3dResourceAdapter } from "./service/resource-adapter";
 export { migrations } from "./repository";
 export {

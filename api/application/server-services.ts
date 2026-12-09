@@ -43,6 +43,9 @@ import { createToolchainRouting } from "./toolchain/toolchain-routing";
 import { createSearchCheck } from "./toolchain/toolchain-search-check";
 import { createDotsMessages } from "./work/dots-messages";
 import { appObservedSources } from "../../apps/server";
+import { PARAMETRIC3D_RESULT_SOURCE } from "./media/parametric3d-adapter";
+import { buildPersonModelHost } from "./person-model/assembly";
+import { PERSON_MODEL_RESULT_SOURCE } from "./person-model/adapter";
 
 const log = getLogger("server");
 
@@ -60,6 +63,7 @@ function buildRegisteredGoalServices(
 			Parameters<typeof createRegisteredGoals>[0]["records"]
 		>["continuity"];
 		markdown: Parameters<typeof createRegisteredGoals>[0]["markdown"];
+		onSpeechStart: ReturnType<typeof createLiveBridge>["onSpeechStart"];
 	},
 ) {
 	const { store, conversation, settings, inference, queue } = core;
@@ -93,6 +97,7 @@ function buildRegisteredGoalServices(
 		},
 		markdown,
 		activity: inference,
+		onSpeechStart: ports.onSpeechStart,
 		...(toolchain.developmentSupervision
 			? { supervision: toolchain.developmentSupervision }
 			: {}),
@@ -104,7 +109,7 @@ function buildServerAgency(
 	core: Awaited<ReturnType<typeof buildCore>>,
 	ports: Omit<
 		Parameters<typeof buildRegisteredGoalServices>[1],
-		"agendaGoalStore"
+		"agendaGoalStore" | "onSpeechStart"
 	> & {
 		dbPath: string;
 		toolchains: ReturnType<typeof createToolchainRouting> | undefined;
@@ -147,6 +152,7 @@ function buildServerAgency(
 		memory,
 		continuity,
 		markdown,
+		onSpeechStart: liveBridge.onSpeechStart,
 	});
 	const agency = assembleAgency(
 		{
@@ -196,6 +202,7 @@ function buildMemoryAndCuration(
 	core: Awaited<ReturnType<typeof buildCore>>,
 	continuity: ReturnType<typeof createContinuityService>,
 	embedder: Awaited<ReturnType<typeof buildCore>>["inference"]["embed"],
+	observedResultVisible: NonNullable<Parameters<typeof createMemoryService>[3]["observedResultVisible"]>,
 ) {
 	const { store, conversation, inference, queue, settings } = core;
 	const memoryJournalPath = resolve(config.memoryJournalPath);
@@ -203,7 +210,12 @@ function buildMemoryAndCuration(
 		journalPath: memoryJournalPath,
 		embed: () => embedder,
 		// The apps' screens whose results memory keeps (the games' ends).
-		observedSources: appObservedSources,
+		observedSources: new Map([
+			...appObservedSources,
+			[PARAMETRIC3D_RESULT_SOURCE, "3Dモデリングの保存結果"],
+			[PERSON_MODEL_RESULT_SOURCE, "人物モデルの保存結果"],
+		]),
+		observedResultVisible,
 		// The saved model's window plan (the reference window while it is not known): background work sizes from it.
 		windowPlan: () =>
 			planWindow({
@@ -278,8 +290,15 @@ export async function buildServices(
 		commands: tasks.dots.commands,
 		events: tasks.dotsEvents,
 	});
+	let personResultVisible: ReturnType<typeof buildPersonModelHost>["publicationVisible"] | undefined;
 	const { memory, stewardAssembly, steward, goals, world } =
-		buildMemoryAndCuration(config, core, continuity, embedder);
+		buildMemoryAndCuration(config, core, continuity, embedder, (db, source, id) =>
+			source !== PERSON_MODEL_RESULT_SOURCE || !!personResultVisible?.(db, id),
+		);
+	const personModel = buildPersonModelHost({
+		store, conversation, memory, inference, queue: core.queue, uiScope: timers.scope,
+	});
+	personResultVisible = personModel.publicationVisible;
 	let toolchainCapabilities: Capabilities | null = null;
 	const workspace = buildWorkspaceServices(config, {
 		core,
@@ -308,6 +327,7 @@ export async function buildServices(
 			goalWorkspaces,
 			worksEnabled: !!works?.execution,
 			workspace,
+			personModel: personModel.adapter,
 			lateResources,
 			tasks,
 			dotsMessages,
@@ -336,6 +356,7 @@ export async function buildServices(
 		store,
 		markdown,
 		retireUiCompositions: true,
+		personModel: personModel.resource,
 		capabilities: toolchain.capabilities,
 		gateway: media.gateway,
 		events: continuity.events,

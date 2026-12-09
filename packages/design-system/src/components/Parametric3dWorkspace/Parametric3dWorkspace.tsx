@@ -40,11 +40,22 @@ export type Parametric3dHistoryItem = {
 	/** A rendered isometric image supplied by the host. */
 	thumbnailUrl?: string;
 };
+/** One saved version of the project shown (the newest first). */
+export type Parametric3dVersionItem = {
+	version: number;
+	title: string;
+	/** Epoch milliseconds of the save. */
+	createdAt: number;
+	/** Measured outer size [x, y, z] in mm; null when nothing was measured. */
+	size: Vec3 | null;
+};
 /** What the workspace shares with the host's 3D viewer. */
 export type Parametric3dPreviewState = {
 	/** The shown model: the live draft, or a saved project chosen from the library. */
 	targetKind: "works" | "projects";
 	targetId: string;
+	/** A saved version of the project being shown; omitted: the draft or the latest save. */
+	version?: number;
 	/** Changes whenever the shown shape does (draft or saved revision). */
 	modelKey: string;
 	partNames: string[];
@@ -68,6 +79,20 @@ export type Parametric3dWorkspaceProps = {
 	/** The saved project chosen from the library. */
 	viewing: (Parametric3dModel & { id: string; savedRevision: number }) | null;
 	history: Parametric3dHistoryItem[];
+	/** The saved versions of the project shown (the draft's, else the viewed one's). */
+	versions?: { projectId: string; items: Parametric3dVersionItem[] } | null;
+	/** A saved version chosen from the versions, shown read-only. */
+	shownVersion?:
+		| (Parametric3dModel & {
+				projectId: string;
+				version: number;
+				createdAt: number;
+		  })
+		| null;
+	/** Show a saved version (null: back to the draft or the viewed project). */
+	onShowVersion?(version: number | null): void;
+	/** Make a saved version the draft's next revision; `discardDraft` after the user confirmed. */
+	onRestoreVersion?(version: number, discardDraft: boolean): void;
 	/**
 	 * The host's 3D viewer for the shown model: a project chosen from the library,
 	 * unless it is the one the live draft edits (then the newer draft).
@@ -79,8 +104,6 @@ export type Parametric3dWorkspaceProps = {
 	onSave(): void;
 	onDelete(id: string, savedRevision: number): void;
 	onRename(id: string, savedRevision: number, title: string): void;
-	/** Back to the ordinary conversation (the draft is kept), when a session is live. */
-	onReturn?(): void;
 	className?: string;
 };
 
@@ -287,6 +310,105 @@ function Downloads({ downloads }: { downloads: Parametric3dDownloads }) {
 	);
 }
 
+const savedAt = (ms: number) =>
+	new Date(ms).toLocaleString("ja-JP", {
+		dateStyle: "medium",
+		timeStyle: "short",
+	});
+
+function Versions({
+	items,
+	shown,
+	pending,
+	onShow,
+}: {
+	items: Parametric3dVersionItem[];
+	shown: number | null;
+	pending: boolean;
+	onShow(version: number | null): void;
+}) {
+	return (
+		<section className="parametric3d-section" aria-label="保存版">
+			<h4>保存版</h4>
+			<ol className="parametric3d-versions">
+				{items.map((item) => (
+					<li key={item.version} data-shown={shown === item.version}>
+						<div>
+							<strong>保存版{item.version}</strong>
+							<time dateTime={new Date(item.createdAt).toISOString()}>
+								{savedAt(item.createdAt)}
+							</time>
+							<small>
+								{item.title || "無題の3Dモデル"}
+								{item.size ? `・${dims(item.size)} mm` : ""}
+							</small>
+						</div>
+						<Button
+							size="sm"
+							variant="ghost"
+							aria-pressed={shown === item.version}
+							aria-label={`保存版${item.version}を表示`}
+							onClick={() =>
+								onShow(shown === item.version ? null : item.version)
+							}
+							disabled={pending}
+						>
+							{shown === item.version ? "表示中" : "表示"}
+						</Button>
+					</li>
+				))}
+			</ol>
+		</section>
+	);
+}
+
+/** 「この保存版に戻す」: unsaved changes of the draft are discarded only after a second, explicit choice. */
+function RestoreVersion({
+	version,
+	dirty,
+	pending,
+	onRestore,
+}: {
+	version: number;
+	dirty: boolean;
+	pending: boolean;
+	onRestore(discardDraft: boolean): void;
+}) {
+	const [confirming, setConfirming] = useState(false);
+	if (confirming)
+		return (
+			<div
+				className="parametric3d-confirm"
+				role="group"
+				aria-label="保存版に戻す確認"
+			>
+				<span>下書きの未保存の変更は破棄されます。</span>
+				<Button
+					variant="destructive"
+					onClick={() => {
+						setConfirming(false);
+						onRestore(true);
+					}}
+					disabled={pending}
+				>
+					破棄して戻す
+				</Button>
+				<Button variant="outline" onClick={() => setConfirming(false)}>
+					やめる
+				</Button>
+			</div>
+		);
+	return (
+		<Button
+			onClick={() => (dirty ? setConfirming(true) : onRestore(false))}
+			disabled={pending}
+			aria-label={`保存版${version}に戻す`}
+		>
+			この保存版に戻す
+		</Button>
+	);
+}
+
 function Rename({
 	viewing,
 	pending,
@@ -343,31 +465,41 @@ export function Parametric3dWorkspace({
 	work,
 	viewing,
 	history,
+	versions,
+	shownVersion,
 	renderPreview,
 	pending = false,
 	message,
+	onShowVersion,
+	onRestoreVersion,
 	onSelect,
 	onSave,
 	onDelete,
 	onRename,
-	onReturn,
 	className,
 }: Parametric3dWorkspaceProps) {
 	const showViewing = !!viewing && (!work || work.savedRef !== viewing.id);
-	const shown = showViewing ? viewing : work;
-	const target = showViewing
+	const shown = shownVersion ?? (showViewing ? viewing : work);
+	const target = shownVersion
 		? {
 				targetKind: "projects" as const,
-				targetId: viewing!.id,
-				modelKey: `projects:${viewing!.id}:${viewing!.savedRevision}`,
+				targetId: shownVersion.projectId,
+				version: shownVersion.version,
+				modelKey: `versions:${shownVersion.projectId}:${shownVersion.version}`,
 			}
-		: work
+		: showViewing
 			? {
-					targetKind: "works" as const,
-					targetId: work.workRef,
-					modelKey: `works:${work.workRef}:${work.revision}`,
+					targetKind: "projects" as const,
+					targetId: viewing!.id,
+					modelKey: `projects:${viewing!.id}:${viewing!.savedRevision}`,
 				}
-			: null;
+			: work
+				? {
+						targetKind: "works" as const,
+						targetId: work.workRef,
+						modelKey: `works:${work.workRef}:${work.revision}`,
+					}
+				: null;
 	const modelKey = target?.modelKey ?? "";
 	const [tab, setTab] = useState<Tab>(
 		shown || !history.length ? "model" : "library",
@@ -382,7 +514,15 @@ export function Parametric3dWorkspace({
 		setHidden([]);
 		if (modelKey && !seenKey) setTab("model");
 	}
-	const status = statusOf(showViewing ? null : work, viewing);
+	const status = shownVersion
+		? { label: `保存版${shownVersion.version}`, variant: "outline" as const }
+		: statusOf(showViewing ? null : work, viewing);
+	// Only the draft's own project can be restored, and only into that draft.
+	const restorable =
+		!!shownVersion &&
+		!!work &&
+		work.savedRef === shownVersion.projectId &&
+		!!onRestoreVersion;
 	const partNames = shown?.parts.map((part) => part.name) ?? [];
 	const selectedPart = shown?.parts.find((part) => part.name === selected);
 	return (
@@ -402,7 +542,27 @@ export function Parametric3dWorkspace({
 					{status && <Badge variant={status.variant}>{status.label}</Badge>}
 				</div>
 				<div className="parametric3d-header-actions">
-					{work && !showViewing && (
+					{shownVersion && restorable && work && (
+						<RestoreVersion
+							key={shownVersion.version}
+							version={shownVersion.version}
+							dirty={work.dirty}
+							pending={pending}
+							onRestore={(discard) =>
+								onRestoreVersion?.(shownVersion.version, discard)
+							}
+						/>
+					)}
+					{shownVersion && onShowVersion && (
+						<Button
+							variant="outline"
+							onClick={() => onShowVersion(null)}
+							disabled={pending}
+						>
+							保存版の表示をやめる
+						</Button>
+					)}
+					{!shownVersion && work && !showViewing && (
 						<Button
 							onClick={onSave}
 							disabled={pending || work.busy || !work.dirty}
@@ -410,18 +570,13 @@ export function Parametric3dWorkspace({
 							保存
 						</Button>
 					)}
-					{work && showViewing && (
+					{!shownVersion && work && showViewing && (
 						<Button
 							variant="outline"
 							onClick={() => onSelect("")}
 							disabled={pending}
 						>
 							作業中の下書きを表示
-						</Button>
-					)}
-					{onReturn && (
-						<Button variant="outline" onClick={onReturn} disabled={pending}>
-							会話に戻る
 						</Button>
 					)}
 				</div>
@@ -483,6 +638,14 @@ export function Parametric3dWorkspace({
 									/>
 									{selectedPart && <PartDetail part={selectedPart} />}
 								</section>
+								{versions && versions.items.length > 0 && onShowVersion && (
+									<Versions
+										items={versions.items}
+										shown={shownVersion?.version ?? null}
+										pending={pending}
+										onShow={onShowVersion}
+									/>
+								)}
 								<Downloads downloads={shown.downloads} />
 								{shown.script && (
 									<details className="parametric3d-script">
@@ -492,7 +655,7 @@ export function Parametric3dWorkspace({
 										</pre>
 									</details>
 								)}
-								{showViewing && viewing && (
+								{!shownVersion && showViewing && viewing && (
 									<Rename
 										key={viewing.id}
 										viewing={viewing}

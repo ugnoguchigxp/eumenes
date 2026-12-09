@@ -1,6 +1,6 @@
 # 会話エージェント（agency）と agenda の思考表示
 
-会話の返事と自分からの話しかけは `eumenes-agency` が担う。背景で動くのは always-on の agenda エージェント（計画・調べもの・自分からの発話。ログは `agency.llm_call` の `purpose: "think"`）だけで、設定の切替はない。設計と決定は [spec/agency-agenda-integration-2026-11-11.md](../spec/.todo/agency-agenda-integration-2026-11-11.md)。記憶系の作り直し（即時の層と睡眠の層）の設計は [spec/memory-architecture-redesign-2026-11-22.md](../spec/.todo/memory-architecture-redesign-2026-11-22.md)。
+会話の返事と自分からの話しかけは `eumenes-agency` が担う。背景で動くのは always-on の agenda エージェント（計画・調べもの・自分からの発話。ログは `agency.llm_call` の `purpose: "think"`）だけで、設定の切替はない。設計と決定は [spec/agency-agenda-integration-2026-11-11.md](../spec/.archived/agency-agenda-integration-2026-11-11.md)。記憶系の作り直し（即時の層と睡眠の層）の設計は [spec/memory-architecture-redesign-2026-11-22.md](../spec/.archived/memory-architecture-redesign-2026-11-22.md)。
 
 ## 設定変更と host の作り直し
 
@@ -10,7 +10,7 @@ host が設定から読むのは、`agency.thinkResourceId`・`agency.speechInte
 
 返事の入力には、末尾の利用者のメッセージの先頭に `## Agency` の節として Agency の状態（計画・関心・メモ・調べもの・問いの候補・静かな時間など）を入れる。現在時刻は `## State` の「今:」だけに置く。記憶は会話エージェントが必要なときに `read_memory` で読み、その返事で読んだ記憶だけを返事の出典として記録する（忘却で消えると、その返事の記録も無効になる）。`## State` には期限の近い予定と、枠に入った目標が載る（[会話の入力](dialogue.md#state-の予定目標の欄)）。登録済みの目標が0件のときは、目標の処理を動かさない。登録目標（10枠）の登録・改訂・取下げ・解放・実行の許可と、枠の状態の確認は、会話の `memory` で行う。登録は `action: "goal_register"`、一覧は `action: "goal_list"` を使う（[設計](../spec/.archived/goal-memory-tool-integration-design-2026-11-29.md)）。
 
-背景の呼出し（`plan`・下書き・`askCheck`）には、host が読む時に渡す。記憶に当たる記録（`known`。呼出しごとに plan 12・下書き 6・問いの確認 6 件まで）、計画・目標・未解決の矛盾・質問の台帳（`records`）、それらの印（`marks`）の 3 つで、除外・抑制されたものは渡さない（[設計書](../spec/.todo/memory-architecture-redesign-2026-11-22.md) §5.4）。
+背景の呼出し（`plan`・下書き・`askCheck`）には、host が読む時に渡す。記憶に当たる記録（`known`。呼出しごとに plan 12・下書き 6・問いの確認 6 件まで）、計画・目標・未解決の矛盾・質問の台帳（`records`）、それらの印（`marks`）の 3 つで、除外・抑制されたものは渡さない（[設計書](../spec/.archived/memory-architecture-redesign-2026-11-22.md) §5.4）。
 
 - 印の「見直し中」は、変更フィードの訂正（`correction`）で置き換わった旧版を、今の項目（と計画）が根拠に持っているものだけに付ける。項目が現行の版で作り直されれば外れる。見直し中の項目は、返事にも話しかけにも使わない。「抑制」は、事実に付いたものと話題の語の両方で、Agency の話題選びと問いかけから外す。印の読みは、続けて選ぶ 1 回の間は 1 度だけで、読めなければその呼出しを失敗にする（読めなかったものを通さない）。
 - 意味の変わらない版の更新（統合。`consolidation`）は、旧版を参照する項目を新版へ付け替える（保存する checkpoint も新版の参照になる）。訂正は見直し中、忘却は落とす。
@@ -44,7 +44,7 @@ host が設定から読むのは、`agency.thinkResourceId`・`agency.speechInte
 
 ## 自分から話す間合い（agenda）
 
-agent の規則は参照ホスト（agenda の CLI）と同じ。Eumenes が違うのは、言葉を画面が読み上げることと、サーバーの再起動が会話の区切りではないことで、その差は host が埋める（[設計](../spec/.todo/agency-agenda-integration-2026-11-11.md)の「参照ホスト（CLI）との挙動差の解消」）。
+agent の規則は参照ホスト（agenda の CLI）と同じ。Eumenes が違うのは、言葉を画面が読み上げることと、サーバーの再起動が会話の区切りではないことで、その差は host が埋める（[設計](../spec/.archived/agency-agenda-integration-2026-11-11.md)の「参照ホスト（CLI）との挙動差の解消」）。
 
 | こと | 規則 |
 | --- | --- |
@@ -68,6 +68,9 @@ agent の規則は参照ホスト（agenda の CLI）と同じ。Eumenes が違�
 
 - 渡すのは、agenda が返事を担う会話で、利用者の発言に答える回だけ（通知・作業報告の回には渡さない）。
 - 担当へ頼んだ返事は、結果を待たずに話して終わる。進捗と担当の質問は状態の `assignments` に出て、終わると「作業報告: …」のメモになり、返事が自分から知らせる（作った物は報告の発言に資源チップとして付く）。起動前の確認はしない。session 型（専門担当への切替）だけは、host の予告（「〜に頼みます。」）が回の答えになる。即答の担当の答えは、返事が自分の言葉で伝える。
+- 専門担当（session 型）が受けた発言と担当の返事には反応しない（dialogue の宛先の記録 `dialogue_session_messages` で外す。記憶の印ではない）。担当がその発言だけを渡した（`pass`）ときは、その発言に答える。
+- 専門担当との作業は、`## State` の「担当との作業 … 作業中／保留中／終了」の行（末尾に作業の報告）で知る。利用者が保存した成果は記憶の項目（例: 記録元 `parametric3d`）として残り、後日の会話でも `## Memory`・`read_memory` で知る。
+- 画面に結び付いた担当（`session.screenBound`）の作業中は、会話ごとの推論の system に `contexts/agency/screen-work.context.toml` の規則と「画面で進行中の作業」のデータが加わり、自分から話すのはその作業への提案だけになる。調べものなどの準備は止めない。
 - agenda が会話の返事を担当していないときは、`delegate` は `agency_unavailable` で断る。
 - 形式・規則・検証は [assignments.md](assignments.md)。
 - 確かめ方: ログの `dialogue.read_tools_offered` に `source: "work"` があれば道具は渡っている。探した回は `dialogue.candidates_selected`、頼んだ回は会話ログの `acted`（`delegate`）に残る。
@@ -111,7 +114,7 @@ host の負荷は変化の量に比例する: commit ごとの判定は1回の�
 
 ## 調べものの深さ
 
-どこまで調べるかは調べもの担当（`web.note`、Codex）が決める。会話エージェントの指示文・道具の説明・状態には、深さ・詳しさ・所要時間の語を置かない（`start_preparation` の引数は `request` と `askedByUser` だけ）。設計は [調べものの深さを Codex が決める](../spec/.todo/web-note-auto-depth-2026-11-28.md)。
+どこまで調べるかは調べもの担当（`web.note`、Codex）が決める。会話エージェントの指示文・道具の説明・状態には、深さ・詳しさ・所要時間の語を置かない（`start_preparation` の引数は `request` と `askedByUser` だけ）。設計は [調べものの深さを Codex が決める](../spec/.archived/web-note-auto-depth-2026-11-28.md)。
 
 | 手 | 推論 | すること |
 | --- | --- | --- |
@@ -125,7 +128,7 @@ host の負荷は変化の量に比例する: commit ごとの判定は1回の�
 
 - 利用者が頼んだ調べもの（`askedByUser`）は、票を作るときに host が本人の発言と会話の新しいメモ 5 件の題と要約を `references` として付ける。自発の調べものには付けない。
   - 本人の発言は、本人の言葉が最後に受け止められて以降の発言すべて（`eumenes-agency` の `wordsSinceAsked`）で、合わせて 1,000 字まで（溢れれば古い発言から外す）。受け止められた: `start_preparation` を呼んだ返事、聞き返さなかった返事、新しいメモ。依頼と、聞き返しへの答え（時点・範囲・詳しさ）が届く。
-- 頼まれた依頼が、走っている自発の調べものと同じ本人の発言を根拠にし、題材も重なる（`themeOverlap` 0.3 以上）なら、新しく調べものを始めない。走っている方を頼まれたものに上げ、返事は「もう調べています」と伝える。結果は頼まれた調べものとして知らせる（0.1.18、[設計](../spec/.todo/requested-research-first-2026-11-29.md)）。自発の調べものそのものには制限を足さない。
+- 頼まれた依頼が、走っている自発の調べものと同じ本人の発言を根拠にし、題材も重なる（`themeOverlap` 0.3 以上）なら、新しく調べものを始めない。走っている方を頼まれたものに上げ、返事は「もう調べています」と伝える。結果は頼まれた調べものとして知らせる（0.1.18、[設計](../spec/.archived/requested-research-first-2026-11-29.md)）。自発の調べものそのものには制限を足さない。
 - 時点や範囲の指定がなければ、担当が今日時点の最新として調べる。会話エージェントは聞き返さずに頼む（`eumenes-agency` 0.1.17 の返事の規則と `skill:web.note@5`）。
 - 頼まれた調べものの票は 20 分、自発のものは 10 分まで待つ（`eumenes-agency` 0.1.16 の `researchTtlMs`）。
 - 2手目の上限は、1手目の開始からの上限と run 自体の期限の 10 秒前の早い方。2手目が時間切れ・失敗のときは1手目のメモが結果になる。取消・停止は今までどおり run を終える。
@@ -146,7 +149,7 @@ host の負荷は変化の量に比例する: commit ごとの判定は1回の�
 | 後から開く | メッセージのチップ、または Markdown の一覧の `notes/`（Docling に保存できたもの。表示を頼んでいないメモもここにある） |
 | 失敗 | 保存できなかったときはメッセージを出さない。ログは `agency.show_note_failed` |
 
-設計は [agency-agenda-integration](../spec/.todo/agency-agenda-integration-2026-11-11.md) の「メモは Markdown 文書として表示する」と「メモを Markdown に蓄積する」。
+設計は [agency-agenda-integration](../spec/.archived/agency-agenda-integration-2026-11-11.md) の「メモは Markdown 文書として表示する」と「メモを Markdown に蓄積する」。
 
 ### 過去の調査メモを探す
 
@@ -154,7 +157,7 @@ host の負荷は変化の量に比例する: commit ごとの判定は1回の�
 
 別の会話も対象にするには「別の会話や保存ライブラリの調査メモも探して」と指定する。現在の Docling 接続で、保存時と同じ版を読めるメモが対象になる。検索結果の文書チップでは、開く時にも版と権限を照合し、確認できた本文を読み取り専用で表示する。接続や来歴を確認できない範囲があるときは、回答でその範囲を伝える。
 
-旧メモの取り込みには、採用された調査実行と当時の参照資料の版が確認できる保存記録を使う。索引の作成件数と除外理由は `markdown.note_index_recovered` と `markdown.note_index_skipped` で確認できる。根拠となった発言・記憶を忘却すると、対応する索引と Eumenes 側の原文を削除する。Docling に保存したファイルの管理は、引き続き保存ライブラリで行う。 [検索の設計と検証](../spec/.todo/agency-note-search-implementation-plan-2026-12-07.md)
+旧メモの取り込みには、採用された調査実行と当時の参照資料の版が確認できる保存記録を使う。索引の作成件数と除外理由は `markdown.note_index_recovered` と `markdown.note_index_skipped` で確認できる。根拠となった発言・記憶を忘却すると、対応する索引と Eumenes 側の原文を削除する。Docling に保存したファイルの管理は、引き続き保存ライブラリで行う。 [検索の設計と検証](../spec/.archived/agency-note-search-implementation-plan-2026-12-07.md)
 
 ## 調べものと担当への依頼
 
@@ -173,4 +176,4 @@ host の負荷は変化の量に比例する: commit ごとの判定は1回の�
 
 「設定 → 会話 → 登録目標の着手」で、「許可の範囲で自動着手」（既定）と「着手前に一度確認」を切り替えられる。確認モードでは、目標の現行版と提示した作業範囲について一度だけ承認を求める。承認と着手予定を保存し、再起動後も同じ範囲で作業を続ける。受付済みの作業は同じ受付IDで照会する。 [着手確認と復旧の設計](../spec/registered-goal-work-confirmation-2026-12-06.md)
 
-登録目標の開発作業は、通常の Claude Code と同じ checkout で進める。作業場所やファイルごとの指定は不要。実装が揃っていれば検証へ進み、改修した場合も元の達成条件を別の実行で確認する。実行枠の空きや停止の状態は目標の詳細に残す。 [通常の Claude Code 実行の設計](../spec/.todo/registered-goal-claude-execution-2026-11-26.md)
+登録目標の開発作業は、通常の Claude Code と同じ checkout で進める。作業場所やファイルごとの指定は不要。実装が揃っていれば検証へ進み、改修した場合も元の達成条件を別の実行で確認する。実行枠の空きや停止の状態は目標の詳細に残す。 [通常の Claude Code 実行の設計](../spec/.archived/registered-goal-claude-execution-2026-11-26.md)

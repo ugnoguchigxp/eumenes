@@ -8,6 +8,7 @@ import {
 import {
 	type UnitRow,
 	closeUnit,
+	controlAuthority,
 	putRequest,
 	readUnit,
 	setUnitPrepared,
@@ -157,6 +158,10 @@ export function createPrepare(
 		wake.captureSucceeded(unit.conversationId, unit.slot);
 		// Kept in the database: a job lost to a restart or an expired lease can still release its request.
 		putRequest(db, claim.jobId, unit.step, requestId);
+		if (inference.prepareAnswerAdoptionInTransaction)
+			inference.bindAnswerAuthorityInTransaction?.(db, requestId, (tx) =>
+				controlAuthority(tx, unit.id, claim.jobId, requestId),
+			);
 		setUnitPrepared(db, unit.id, {
 			forgetSeq: memory.forgetSeqInTransaction(db),
 			// What the step reports replaces its own keys.

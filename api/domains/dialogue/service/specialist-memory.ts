@@ -11,6 +11,7 @@ import {
 	type SessionRecord,
 } from "../repository";
 import type { ChatMessage, DialogueDeps } from "./context";
+import { withheldIn } from "./memory-refs";
 import type { AgentPolicy } from "./specialist-agent";
 import { CollaborationError, issuesOf } from "./collaboration-error";
 
@@ -91,6 +92,8 @@ const turnContextSchema = z.object({
 		.optional(),
 });
 
+/** What a forgotten message shows in the course: that it existed, not what it said. */
+const FORGOTTEN = "（忘れた発言）";
 const clip = (text: string, chars: number) =>
 	text.length > chars ? `${text.slice(0, chars)}…` : text;
 
@@ -117,10 +120,24 @@ export function sessionCourse(
 	const byRun = new Map<string, SessionEvent[]>();
 	for (const event of events)
 		byRun.set(event.runId, [...(byRun.get(event.runId) ?? []), event]);
+	// A message the memory forgot (or excludes while its forget is on its way) shows only that it existed (§4.6).
+	const forgotten = (id: string) =>
+		!!deps.memory?.isSourceRevokedInTransaction(tx, id) ||
+		withheldIn(deps, tx, [id]).has(id);
 	const text = (id: string | null) =>
 		id
-			? (deps.conversation.messageInTransaction(tx, id)?.message.text ?? "")
+			? forgotten(id)
+				? FORGOTTEN
+				: (deps.conversation.messageInTransaction(tx, id)?.message.text ?? "")
 			: "";
+	// The request's copy came from the run's utterance: it goes with it.
+	const forgottenHandover = (
+		event: SessionEvent | undefined,
+		inputMessageId: string,
+	): SessionEvent | undefined =>
+		event?.kind === "handover" && forgotten(inputMessageId)
+			? { ...event, request: FORGOTTEN }
+			: event;
 	const runs = sessionRunsBefore(tx, session.id, run.id, COURSE_TURNS).filter(
 		(entry) =>
 			entry.status === "completed" ||
@@ -143,7 +160,10 @@ export function sessionCourse(
 	for (const [index, entry] of [...runs].reverse().entries()) {
 		if (interrupted && entry === last) continue;
 		const own = byRun.get(entry.id) ?? [];
-		const handover = own.find((e) => e.kind === "handover");
+		const handover = forgottenHandover(
+			own.find((e) => e.kind === "handover"),
+			entry.inputMessageId,
+		);
 		const steps = own.flatMap((e) =>
 			e.kind === "tool"
 				? [
@@ -182,7 +202,10 @@ export function sessionCourse(
 			...(full && reply ? { reply } : {}),
 		});
 	}
-	const current = byRun.get(run.id)?.find((e) => e.kind === "handover");
+	const current = forgottenHandover(
+		byRun.get(run.id)?.find((e) => e.kind === "handover"),
+		run.inputMessageId,
+	);
 	return {
 		course,
 		interrupted,

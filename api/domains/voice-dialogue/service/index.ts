@@ -29,6 +29,44 @@ function audibleRun(run: ReturnType<DialogueService["get"]>) {
 	);
 }
 
+/** Advances the turn under its current revision and the inference authority it still needs. */
+function advanceVoiceTurn(
+	store: SqliteStore,
+	larm: InferencePort,
+	clock: () => string,
+) {
+	return async (
+		id: string,
+		status: VoiceTurn["status"],
+		patch: { error?: string } = {},
+	) => {
+		const result = await store.write((db) => {
+			const current = get(db, id);
+			if (
+				status !== "failed" &&
+				status !== "cancelled" &&
+				larm.validInTransaction
+			) {
+				const parents = [
+					larm.requestFor?.(db, id, "asr"),
+					current?.runId ? larm.requestFor?.(db, current.runId, "llm") : null,
+				];
+				if (parents.some((ref) => ref && !larm.validInTransaction?.(db, ref)))
+					throw new Error("permission_revoked");
+			}
+			const moved = current
+				? update(db, id, current.revision, status, clock(), patch)
+				: false;
+			if (moved && ["cancelled", "failed", "interrupted"].includes(status))
+				larm.noteAnswerEndInTransaction?.(db, id, "asr");
+			return moved;
+		});
+		if (result) log.debug("voice.transition", { utteranceId: id, status });
+		else log.debug("voice.transition_skipped", { utteranceId: id, status });
+		return result;
+	};
+}
+
 export function createVoiceDialogue(
 	store: SqliteStore,
 	dialogue: DialogueService,
@@ -143,33 +181,7 @@ export function createVoiceDialogue(
 		canSpeak,
 		makeRoomForSpeech,
 	});
-	async function advance(
-		id: string,
-		status: VoiceTurn["status"],
-		patch: { error?: string } = {},
-	) {
-		const result = await store.write((db) => {
-			const current = get(db, id);
-			if (
-				status !== "failed" &&
-				status !== "cancelled" &&
-				larm.validInTransaction
-			) {
-				const parents = [
-					larm.requestFor?.(db, id, "asr"),
-					current?.runId ? larm.requestFor?.(db, current.runId, "llm") : null,
-				];
-				if (parents.some((ref) => ref && !larm.validInTransaction?.(db, ref)))
-					throw new Error("permission_revoked");
-			}
-			return current
-				? update(db, id, current.revision, status, clock(), patch)
-				: false;
-		});
-		if (result) log.debug("voice.transition", { utteranceId: id, status });
-		else log.debug("voice.transition_skipped", { utteranceId: id, status });
-		return result;
-	}
+	const advance = advanceVoiceTurn(store, larm, clock);
 	const input = createInputCollector({
 		store,
 		larm,
@@ -218,8 +230,22 @@ export function createVoiceDialogue(
 		externalActive,
 		closing: closing.signal,
 	});
+	const speechStarts = new Set<() => void>();
 	return {
 		available: () => !externalActive(),
+		onSpeechStart(listener: () => void) {
+			speechStarts.add(listener);
+			return () => {
+				speechStarts.delete(listener);
+			};
+		},
+		speechStarted(sessionId: string, generation: number, screenId?: string) {
+			if (sessions.get(sessionId) !== generation)
+				throw new Error("voice_session_inactive");
+			if (owners.get(sessionId)?.screenId !== screenId)
+				throw new Error("not_playback_screen");
+			for (const listener of speechStarts) listener();
+		},
 		/** Claims an automatic speech or notice for this screen; throws the refusal code. */
 		claimSpeech: speechClaims.claim,
 		openRunSpeech: runSpeech.open,

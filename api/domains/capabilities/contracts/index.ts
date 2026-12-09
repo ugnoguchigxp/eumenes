@@ -102,13 +102,17 @@ export * from "./kakudo";
 export {
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
+	parametric3dRestoreVersion,
 	parametric3dTargetRef,
+	parametric3dWorkRestore,
 	parametric3dWorkSave,
 } from "./parametric3d";
 import {
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
+	parametric3dRestoreVersion,
 	parametric3dTargetRef,
+	parametric3dWorkRestore,
 	parametric3dWorkSave,
 } from "./parametric3d";
 import { appValidators } from "../../../../apps/schemas";
@@ -238,6 +242,7 @@ const imageRegion = z
 
 export const validators = {
 	vectorizeImage,
+	personModelTargetRef: z.uuid(),
 	...collaborationInputs,
 	appReview: appReviewInput,
 	browserInteractStart,
@@ -309,6 +314,8 @@ export const validators = {
 	parametric3dWorkSave,
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
+	parametric3dRestoreVersion,
+	parametric3dWorkRestore,
 	recognitionManageV2,
 	drawingRequest,
 	drawingPlan,

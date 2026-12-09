@@ -42,6 +42,7 @@ export function createLiveVoice({
 	clock = () => new Date().toISOString(),
 	stopLegacy = async () => {},
 	validateProposal,
+	speechStarted,
 }: {
 	store: SqliteStore;
 	settings: SettingsService;
@@ -49,6 +50,7 @@ export function createLiveVoice({
 	connect?: ConnectLive;
 	clock?: () => string;
 	stopLegacy?: () => Promise<void>;
+	speechStarted?: () => void;
 	validateProposal?: (
 		db: Database,
 		conversationId: string,
@@ -141,6 +143,7 @@ export function createLiveVoice({
 		finish,
 		enqueue,
 		emit,
+		speechStarted,
 	});
 	const start = createStarter({
 		store,
@@ -233,6 +236,16 @@ export function createLiveVoice({
 		current: (conversationId: string) => {
 			const id = store.read((db) => latest(db, conversationId)?.id);
 			return id ? state(id) : null;
+		},
+		speechStarted(id: string) {
+			const value = state(id);
+			if (
+				value?.status === "active" &&
+				!value.test &&
+				!value.muted &&
+				valid(id)
+			)
+				speechStarted?.();
 		},
 		async audio(id: string, sequence: number, audio: string) {
 			const value = state(id);

@@ -99,6 +99,13 @@ export function registerVoiceDialogue(
 		await service.stop(parsed.data.sessionId, parsed.data.generation);
 		return c.json({ stopped: true });
 	});
+	app.post("/api/voice/sessions/speech-started", async (c) => {
+		const parsed = await parseJsonBody(c, voiceStartSchema);
+		if (!parsed.ok) return parsed.response;
+		const { sessionId, generation, screenId } = parsed.data;
+		service.speechStarted(sessionId, generation, screenId);
+		return c.body(null, 204);
+	});
 	app.get("/api/voice/sessions/:id", (c) => {
 		const id = voiceStartSchema.shape.sessionId.safeParse(c.req.param("id"));
 		if (!id.success) return c.json({ error: "invalid_voice_ids" }, 400);

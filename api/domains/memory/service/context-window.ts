@@ -129,6 +129,7 @@ function currentItems(
 	policyRevision: string,
 	nowMs: number,
 	observed: (namespace: string) => boolean,
+	visible: (db: Database, item: StateItem) => boolean,
 	suppressed: "mark" | "omit" = "mark",
 ) {
 	const listed = listAllState(db, {
@@ -155,7 +156,7 @@ function currentItems(
 	const marks = readMarks(db);
 	const docs = new Map<string, string>();
 	const states = listed.items
-		.filter((item) => isCurrentSelf(item, nowMs))
+		.filter((item) => visible(db, item) && isCurrentSelf(item, nowMs))
 		.map((item): ProfileItem => {
 			const validity = (
 				item as {
@@ -221,9 +222,11 @@ export function createContextWindowStore(deps: {
 	id: () => string;
 	/** Whether a namespace is a registered source of observed results (shown as observed, not inferred). */
 	observed?: (namespace: string) => boolean;
+	visible?: (db: Database, item: StateItem) => boolean;
 }) {
 	const { clock, id } = deps;
 	const observed = deps.observed ?? (() => false);
+	const visible = deps.visible ?? (() => true);
 	/** The tendencies a forget in flight holds back (set by the service once the sources are known). */
 	let withheldTendencies: ((db: Database) => ReadonlySet<string>) | undefined;
 	/** The current profile items; a tendency standing on an excluded item, candidate or message is left out. */
@@ -233,7 +236,7 @@ export function createContextWindowStore(deps: {
 		nowMs: number,
 		suppressed: "mark" | "omit" = "mark",
 	) => {
-		const found = currentItems(db, policyRevision, nowMs, observed, suppressed);
+		const found = currentItems(db, policyRevision, nowMs, observed, visible, suppressed);
 		const hidden = withheldTendencies?.(db);
 		return !hidden || hidden.size === 0
 			? found

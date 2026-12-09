@@ -50,6 +50,7 @@ export async function setup(
 	options: {
 		history?: LiveConversationPort["history"];
 		validInput?: LiveConversationPort["validInput"];
+		speechStarted?: () => void;
 		validateProposal?: (
 			db: Database,
 			conversationId: string,
@@ -101,6 +102,7 @@ export async function setup(
 	const service = createLiveVoice({
 		store,
 		settings,
+		speechStarted: options.speechStarted,
 		validateProposal: options.validateProposal,
 		connect: () => peer as unknown as LiveSocket,
 		stopLegacy: async () => {

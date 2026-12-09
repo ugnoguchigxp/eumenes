@@ -169,20 +169,6 @@ it("shows a chosen saved model over an unrelated draft, and can go back to the d
 	expect(onSelect).toHaveBeenCalledWith("");
 });
 
-it("delegates the return to the conversation when a session is live", () => {
-	const onReturn = vi.fn();
-	render(
-		<Parametric3dWorkspace
-			{...base}
-			onReturn={onReturn}
-			work={null}
-			viewing={null}
-		/>,
-	);
-	fireEvent.click(screen.getByRole("button", { name: "会話に戻る" }));
-	expect(onReturn).toHaveBeenCalledOnce();
-});
-
 it("shows the unavailable reason without a save action", () => {
 	render(
 		<Parametric3dWorkspace
@@ -198,4 +184,80 @@ it("shows the unavailable reason without a save action", () => {
 	expect(
 		screen.queryByRole("button", { name: "保存" }),
 	).not.toBeInTheDocument();
+});
+
+it("lists the saved versions, shows one read-only and restores it after confirming the discard", () => {
+	const onShowVersion = vi.fn();
+	const onRestoreVersion = vi.fn();
+	const states: Parametric3dPreviewState[] = [];
+	const versions = {
+		projectId: "p1",
+		items: [
+			{
+				version: 2,
+				title: "スマホ台座",
+				createdAt: Date.UTC(2026, 11, 9, 3),
+				size: [80, 80, 45] as [number, number, number],
+			},
+			{
+				version: 1,
+				title: "スマホ台座",
+				createdAt: Date.UTC(2026, 11, 8, 3),
+				size: null,
+			},
+		],
+	};
+	const { rerender } = render(
+		<Parametric3dWorkspace
+			{...base}
+			work={{ ...work, savedRef: "p1" }}
+			viewing={null}
+			versions={versions}
+			onShowVersion={onShowVersion}
+			onRestoreVersion={onRestoreVersion}
+		/>,
+	);
+	expect(screen.getByText("保存版2")).toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: "保存版1を表示" }));
+	expect(onShowVersion).toHaveBeenCalledWith(1);
+	rerender(
+		<Parametric3dWorkspace
+			{...base}
+			work={{ ...work, savedRef: "p1" }}
+			viewing={null}
+			versions={versions}
+			shownVersion={{
+				projectId: "p1",
+				version: 1,
+				createdAt: Date.UTC(2026, 11, 8, 3),
+				title: "スマホ台座",
+				parts,
+				downloads: {},
+			}}
+			onShowVersion={onShowVersion}
+			onRestoreVersion={onRestoreVersion}
+			renderPreview={(state) => {
+				states.push(state);
+				return <div>viewer</div>;
+			}}
+		/>,
+	);
+	expect(states.at(-1)).toMatchObject({
+		targetKind: "projects",
+		targetId: "p1",
+		version: 1,
+	});
+	// The draft has unsaved changes: the first press only asks.
+	fireEvent.click(screen.getByRole("button", { name: "保存版1に戻す" }));
+	expect(onRestoreVersion).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("button", { name: "破棄して戻す" }));
+	expect(onRestoreVersion).toHaveBeenCalledWith(1, true);
+	fireEvent.click(screen.getByRole("button", { name: "保存版の表示をやめる" }));
+	expect(onShowVersion).toHaveBeenCalledWith(null);
+	expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+});
+
+it("never offers to hand the conversation back", () => {
+	render(<Parametric3dWorkspace {...base} work={work} viewing={null} />);
+	expect(screen.queryByRole("button", { name: "会話に戻る" })).toBeNull();
 });

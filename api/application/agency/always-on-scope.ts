@@ -399,13 +399,21 @@ export function createAgendaScope(input: {
 			signal.throwIfAborted();
 			const diagnostic = c.stepDiagnostic;
 			const work = c.stepWork;
+			// The user is at a screen-bound work: only proposals about it are spoken (§4.9).
+			const screenWork = deps.store.read(
+				(db) => deps.screenWorkInTransaction?.(db, id) ?? null,
+			);
 			const evidence = [
 				diagnostic ? `Eumenes の内部記録（データ）\n${diagnostic.text}` : "",
 				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
+				screenWork ? `画面で進行中の作業（データ）\n${screenWork}` : "",
 			].filter(Boolean);
 			const system = [
 				request.system,
 				systemContext("dialogue.contexts.agency.diagnostic-records", {}),
+				...(screenWork
+					? [systemContext("dialogue.contexts.agency.screen-work", {})]
+					: []),
 				...(Object.is(request.schema, composeSchema)
 					? [systemContext("dialogue.contexts.agency.work-report-speech", {})]
 					: []),

@@ -177,6 +177,17 @@ export const domains = {
 			test: [],
 		},
 	},
+	"person-model": {
+		tier: 3,
+		backend: "api/domains/person-model",
+		web: "web/src/domains/person-model",
+		components: null,
+		depends: {
+			api: ["inference", "queue", "tool-runtime"],
+			web: [],
+			test: [],
+		},
+	},
 	browser: {
 		tier: 1,
 		backend: "api/domains/browser",
@@ -874,6 +885,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/memory-host-integration.test.ts",
 		"api/application/memory-package-integration.test.ts",
 	],
+	"person-model": ["api/application/person-model"],
 	pipelines: ["api/application/pipelines"],
 	pursuit: ["api/application/pursuit"],
 	resources: ["api/application/resources"],

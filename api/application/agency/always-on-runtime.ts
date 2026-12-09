@@ -57,7 +57,8 @@ export function readUserMessageText(deps: AgencyHostDeps, messageId: string) {
 		const source = deps.conversation.sourceInTransaction(db, messageId);
 		return source.state === "available" &&
 			source.message.role === "user" &&
-			withheldIds(deps, db, [messageId]).size === 0
+			withheldIds(deps, db, [messageId]).size === 0 &&
+			!deps.sessionMessagesInTransaction?.(db, [messageId]).size
 			? source.message.text
 			: null;
 	});

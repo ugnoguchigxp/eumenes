@@ -151,9 +151,14 @@ function handoffLine(handoff: string): string {
 	try {
 		const parsed = JSON.parse(handoff) as {
 			specialist?: unknown;
+			work?: unknown;
 			label?: unknown;
 		};
-		return `担当 ${String(parsed.specialist ?? "")} が今回の発言を担当の外として戻した${parsed.label ? `（作業「${String(parsed.label)}」）` : ""}`;
+		const work = parsed.label ? `（作業「${String(parsed.label)}」）` : "";
+		// Only this utterance came: the work goes on, and the next ones go to it again.
+		return parsed.work === "active"
+			? `${String(parsed.specialist ?? "")}の作業中に、今回の発言だけが自分に渡された${work}`
+			: `担当 ${String(parsed.specialist ?? "")} が今回の発言を担当の外として戻した${work}`;
 	} catch {
 		return handoff;
 	}

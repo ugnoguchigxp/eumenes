@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { AnswerAdoption, AnswerAuthority, Receipt } from "../contracts";
+import type { Purpose } from "../../settings/contracts";
 import type { Env } from "./execute-types";
 
 /** Inference supplies the proof; the caller owns the state that makes it usable. */
@@ -18,7 +19,7 @@ export function createAnswerAdoptionOperations(
 				db,
 				requestId,
 				{ answerAuthority: authority },
-				(row) => row.purpose === "llm" && row.mode === "answer",
+				(row) => row.purpose === "llm" || row.purpose === "asr",
 			);
 		},
 		prepareAnswerAdoptionInTransaction(
@@ -28,23 +29,29 @@ export function createAnswerAdoptionOperations(
 		): AnswerAdoption | null {
 			const row = ledger.getRequest(db, requestId);
 			if (!row?.answerAuthority) return null;
-			if (!receipt)
-				return allowed(db, row)
-					? { requestId, attemptId: null, connectionId: null }
-					: null;
+			if (!receipt) {
+				if (row.purpose !== "llm" || row.mode !== "answer" || !allowed(db, row))
+					return null;
+				ending.add(requestId);
+				return { requestId, attemptId: null, connectionId: null };
+			}
 			if (receipt.requestId !== requestId || !validateReceipt(db, receipt))
 				return null;
 			const attempt = ledger.getAttempt(db, receipt.attemptId);
-			return attempt
-				? {
-						requestId,
-						attemptId: attempt.id,
-						connectionId: attempt.connectionId,
-					}
-				: null;
+			if (!attempt) return null;
+			ending.add(requestId);
+			return {
+				requestId,
+				attemptId: attempt.id,
+				connectionId: attempt.connectionId,
+			};
 		},
-		noteAnswerEndInTransaction(db: Database, subject: string) {
-			const request = ledger.findRequest(db, subject, "llm");
+		noteAnswerEndInTransaction(
+			db: Database,
+			subject: string,
+			purpose: Purpose = "llm",
+		) {
+			const request = ledger.findRequest(db, subject, purpose);
 			if (request?.answerAuthority) ending.add(request.id);
 		},
 	};

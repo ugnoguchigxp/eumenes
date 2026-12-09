@@ -2,7 +2,7 @@ import { UTTERANCE_MAX_CHARS, type RunViewing } from "../../dialogue/contracts";
 import { measureStage } from "../../../infrastructure/performance";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { InferencePort } from "../../inference";
+import type { AnswerAdoption, InferencePort } from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { get, lastSequence, update } from "../repository";
 import {
@@ -81,7 +81,7 @@ export function createInputCollector({
 		db: Database,
 		turn: VoiceTurn,
 		current: VoiceTurn,
-		heard: { text: string; requestId: string } | null,
+		heard: { text: string; requestId: string; asrAdoption?: AnswerAdoption },
 	) {
 		const previousId = previousInputId(
 			db,
@@ -91,11 +91,15 @@ export function createInputCollector({
 		);
 		const previous = previousId ? get(db, previousId) : null;
 		const previousPrepared = previousId ? readInput(db, previousId) : null;
-		const addition = heard?.text.trim() ?? "";
+		const addition = heard.text.trim();
 		if (!addition && !previous) {
-			update(db, turn.utteranceId, current.revision, "completed", clock(), {
-				text: "",
-			});
+			if (
+				!update(db, turn.utteranceId, current.revision, "completed", clock(), {
+					text: "",
+					asrAdoption: heard.asrAdoption,
+				})
+			)
+				throw new Error("voice_input_stale");
 			larm.skipInTransaction?.(db, turn.utteranceId, "llm");
 			larm.skipInTransaction?.(db, turn.utteranceId, "tts");
 			return "completed" as const;
@@ -105,10 +109,7 @@ export function createInputCollector({
 		const prepared: PreparedInput = {
 			utteranceId: turn.utteranceId,
 			sources: [...(previousPrepared?.sources ?? []), turn.utteranceId],
-			asrRequests: [
-				...(previousPrepared?.asrRequests ?? []),
-				...(heard ? [heard.requestId] : []),
-			],
+			asrRequests: [...(previousPrepared?.asrRequests ?? []), heard.requestId],
 		};
 		const text = [previous?.text, addition].filter(Boolean).join("\n");
 		// A merged input is still an utterance the dialogue accepts.
@@ -126,6 +127,7 @@ export function createInputCollector({
 		if (
 			!update(db, turn.utteranceId, current.revision, "input_ready", clock(), {
 				text,
+				asrAdoption: heard.asrAdoption,
 			})
 		)
 			throw new Error("voice_input_stale");
@@ -143,14 +145,18 @@ export function createInputCollector({
 			const status = await store.write((db) => {
 				valid(turn, controller.signal);
 				const current = get(db, turn.utteranceId);
-				if (
-					current?.status !== "recognizing" ||
-					!larm.acceptInTransaction?.(db, receipt)
-				)
+				if (current?.status !== "recognizing")
+					throw new Error("permission_revoked");
+				const owned =
+					larm.bindAnswerAuthorityInTransaction &&
+					larm.prepareAnswerAdoptionInTransaction;
+				const asrAdoption = owned?.(db, receipt.requestId, receipt);
+				if (owned ? !asrAdoption : !larm.acceptInTransaction?.(db, receipt))
 					throw new Error("permission_revoked");
 				return stage(db, turn, current, {
 					text: receipt.value as string,
 					requestId: receipt.requestId,
+					asrAdoption: asrAdoption ?? undefined,
 				});
 			});
 			if (status === "completed")
@@ -179,6 +185,7 @@ export function createInputCollector({
 						update(db, turn.utteranceId, current.revision, "failed", clock(), {
 							error: reason,
 						});
+						larm.noteAnswerEndInTransaction?.(db, turn.utteranceId, "asr");
 					})
 					.catch(() => {});
 			}

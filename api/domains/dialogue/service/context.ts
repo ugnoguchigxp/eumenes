@@ -52,6 +52,8 @@ export type SpecialistTurnPayload = {
 	epoch: number;
 	request?: string;
 	guidanceLanguage?: GuidanceLanguage;
+	/** The turn is written again once because what it read was forgotten meanwhile (§4.2). */
+	readRetry?: true;
 };
 export const PROMPT_TARGET_KIND = "dialogue.prompt";
 export const DEFAULT_DEADLINE_MS = RESEARCH_BUDGET.rootMilliseconds;

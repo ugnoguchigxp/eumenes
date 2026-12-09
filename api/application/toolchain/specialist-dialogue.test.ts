@@ -564,7 +564,12 @@ test("only the screen saves: the saved work shows in the history and the special
 	const tools = JSON.parse(
 		r.specialistPrompts[0]![0]!.content.split("TOOLS=")[1]!.split("\n")[0]!,
 	) as Array<{ id: string }>;
-	expect(tools.map((t) => t.id)).toEqual(["doc.edit", "doc.write"]);
+	// The document tools, and the log read every specialist has (no memory in this harness: no read_memory).
+	expect(tools.map((t) => t.id)).toEqual([
+		"doc.edit",
+		"doc.write",
+		"read_history",
+	]);
 
 	expect((await r.act("save")).status).toBe("accepted");
 	const saved = await r.source();

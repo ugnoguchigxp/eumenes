@@ -293,3 +293,277 @@ test("the real Forma CLI measures a cylinder stand and exports GLB bytes", async
 	expect(Array.from(iso.slice(0, 4))).toEqual([137, 80, 78, 71]);
 	expect(Buffer.from(iso).equals(Buffer.from(png))).toBe(false);
 });
+
+/** A work saved once (version 1); returns the work and its project. */
+async function savedDraft(s: Setup) {
+	const workRef = await draft(s);
+	const saved = await s.store.write((db) =>
+		s.service.saveInTransaction(db, ui, { workRef, expectedRevision: 1 }, id()),
+	);
+	return { workRef, projectId: saved.receipt.projectId, saved };
+}
+/** Commit a new script as the UI (no turn), making the draft differ from the save. */
+async function edit(s: Setup, workRef: string, radius: number) {
+	const checked = s.service.checkScript(
+		`units("mm")\nresult = cyl(${radius}, 5, segs=64, z0=0)`,
+	);
+	if (!checked.ok) throw new Error(checked.error);
+	const revision = s.store.read(
+		(db) => s.service.documentInTransaction(db, workRef)!.revision,
+	);
+	await s.store.write((db) =>
+		s.service.commitDocumentInTransaction(db, ui, workRef, {
+			baseRevision: revision,
+			script: checked.script,
+			inspect: checked.inspect,
+		}),
+	);
+}
+
+test("every save keeps a saved version; a rename makes none; delete removes them all", async () => {
+	const s = setup();
+	const { workRef, projectId, saved } = await savedDraft(s);
+	expect(saved.receipt.version).toBe(1);
+	await edit(s, workRef, 30);
+	const again = await s.store.write((db) =>
+		s.service.saveInTransaction(db, ui, { workRef, expectedRevision: 3 }, id()),
+	);
+	expect(again.receipt.version).toBe(2);
+	await s.store.write((db) =>
+		s.service.renameInTransaction(
+			db,
+			ui,
+			{ projectId, expectedSavedRevision: 2, title: "台座2" },
+			id(),
+		),
+	);
+	const studio = s.store.read((db) =>
+		s.service.studioInTransaction(db, {
+			viewingId: undefined,
+			workRef,
+			version: 1,
+		}),
+	);
+	expect(studio.versions?.items.map((item) => item.version)).toEqual([2, 1]);
+	expect(studio.versions?.items[1]?.size).toEqual([80, 80, 5]);
+	expect(studio.version?.script).toBe(SCRIPT);
+	// The specialist reads the saved versions beside its document.
+	const state = s.store.read((db) =>
+		s.service.workStateInTransaction(db, workRef),
+	);
+	expect(state?.context).toMatchObject({
+		savedVersions: [{ version: 2 }, { version: 1, size: [80, 80, 5] }],
+	});
+	await s.store.write((db) =>
+		s.service.endWorkInTransaction(db, workRef, "close"),
+	);
+	const deleted = await s.store.write((db) =>
+		s.service.deleteInTransaction(
+			db,
+			ui,
+			{ projectId, expectedSavedRevision: 3 },
+			id(),
+		),
+	);
+	expect(deleted.receipt.version).toBe(2);
+	const left = s.store.read(
+		(db) =>
+			db
+				.query(
+					"SELECT COUNT(*) AS n FROM parametric3d_versions WHERE project_id=?",
+				)
+				.get(projectId) as { n: number },
+	);
+	expect(left.n).toBe(0);
+});
+
+test("restoring a saved version makes the next draft revision and refuses what it must", async () => {
+	const s = setup();
+	const fresh = await draft(s);
+	// A draft never saved has no versions.
+	await expect(
+		s.store.write((db) =>
+			s.service.restoreInTransaction(
+				db,
+				ui,
+				{ workRef: fresh, version: 1, expectedRevision: 1 },
+				id(),
+			),
+		),
+	).rejects.toThrow("no_versions");
+	const { workRef } = await savedDraft(s);
+	await edit(s, workRef, 30);
+	const restore = (input: { version: number; discardDraft?: boolean }) =>
+		s.store.write((db) =>
+			s.service.restoreInTransaction(
+				db,
+				ui,
+				{ workRef, expectedRevision: 3, ...input },
+				id(),
+			),
+		);
+	await expect(restore({ version: 9 })).rejects.toThrow("version_not_found");
+	// Unsaved changes are kept unless the user agreed to discard them.
+	await expect(restore({ version: 1 })).rejects.toThrow("work_unsaved");
+	const done = await restore({ version: 1, discardDraft: true });
+	expect(done.receipt).toMatchObject({
+		state: "restored",
+		version: 1,
+		revision: 4,
+	});
+	const document = s.store.read((db) =>
+		s.service.documentInTransaction(db, workRef),
+	);
+	expect(document?.revision).toBe(4);
+	expect(document?.text.startsWith(SCRIPT)).toBe(true);
+	// A turn holding the work refuses the screen.
+	await s.store.write((db) =>
+		s.service.beginTurnInTransaction(db, workRef, "run-1"),
+	);
+	await expect(
+		s.store.write((db) =>
+			s.service.restoreInTransaction(
+				db,
+				ui,
+				{ workRef, version: 1, expectedRevision: 4 },
+				id(),
+			),
+		),
+	).rejects.toThrow("generation_in_progress");
+	// The specialist holding the turn may restore.
+	const byAgent = await s.store.write((db) =>
+		s.service.restoreInTransaction(
+			db,
+			{ kind: "specialist", runId: "run-1", workRef },
+			{ workRef, version: 1 },
+			id(),
+		),
+	);
+	expect(byAgent.receipt.revision).toBe(5);
+});
+
+test("the projects saved before versions existed become version 1", async () => {
+	const dir = mkdtempSync(
+		join(import.meta.dir, "../../../..", ".parametric3d-test-"),
+	);
+	dirs.push(dir);
+	const file = join(dir, "db.sqlite3");
+	const first = openStore(file, [migrations[0]!]);
+	await first.write((db) =>
+		db
+			.query(
+				"INSERT INTO parametric3d_projects(id,scope,title,script,inspect_json,saved_revision,created_at,updated_at) VALUES('p1','default','台座','s',NULL,3,1,2)",
+			)
+			.run(),
+	);
+	await first.close();
+	const store = openStore(file, [...migrations]);
+	closes.push(() => store.close());
+	const rows = store.read((db) =>
+		db
+			.query(
+				"SELECT project_id,version,title,script,created_at FROM parametric3d_versions",
+			)
+			.all(),
+	);
+	expect(rows).toEqual([
+		{ project_id: "p1", version: 1, title: "台座", script: "s", created_at: 2 },
+	]);
+});
+
+test("the studio shows only the draft it is given", async () => {
+	const s = setup();
+	const workRef = await draft(s);
+	const none = s.store.read((db) =>
+		s.service.studioInTransaction(db, { viewingId: undefined, workRef: null }),
+	);
+	expect(none.work).toBeNull();
+	const mine = s.store.read((db) =>
+		s.service.studioInTransaction(db, { viewingId: undefined, workRef }),
+	);
+	expect(mine.work?.workRef).toBe(workRef);
+});
+
+test("the critique becomes query, contact, isolated and finding lines", async () => {
+	const { parseObservation, inspectBlock } = await import("../service/forma");
+	const part = {
+		size: [6, 6, 6],
+		bbox_min: [0, 0, 0],
+		bbox_max: [6, 6, 6],
+		volume: 216,
+		watertight: true,
+		tris: 12,
+	};
+	const outcome = parseObservation({
+		ok: true,
+		parts: { base: part, lamp: part, posts: part },
+		text: "OK\n- base: ...\nquery: clearance(base, posts): INTERSECTING\nother line",
+		lint: {
+			contacts: [
+				{ a: "base", b: "posts", kind: "FlushContact", min_distance: 0 },
+			],
+			findings: Array.from({ length: 10 }, (_, i) => ({
+				code: "FLOATING_SHELL",
+				message: `shells\n${i}`,
+				part: "posts",
+				severity: "warn",
+			})),
+		},
+	});
+	expect(outcome.ok).toBe(true);
+	if (!outcome.ok) return;
+	const block = inspectBlock(outcome.inspect).split("\n");
+	expect(block).toContain(
+		"# [inspect] query: clearance(base, posts): INTERSECTING",
+	);
+	expect(block).toContain(
+		"# [inspect] contact: base<->posts kind=FlushContact min_distance=0",
+	);
+	expect(block).toContain("# [inspect] isolated: lamp");
+	expect(block.filter((line) => line.includes("finding:"))).toHaveLength(8);
+	expect(block).toContain(
+		"# [inspect] finding: warn FLOATING_SHELL posts: shells 0",
+	);
+	// One part alone is never "isolated".
+	const single = parseObservation({ ok: true, parts: { base: part } });
+	expect(single.ok && single.inspect.isolated).toEqual([]);
+});
+
+test("the real Forma CLI reports sections, contacts, isolated parts and findings", () => {
+	const { createFormaCliExecutor, inspectBlock } =
+		require("../service/forma") as typeof import("../service/forma");
+	const executor = createFormaCliExecutor();
+	if (!executor.available()) return; // Forma CLI not installed in this environment.
+	const outcome = executor.eval(
+		[
+			'units("mm")',
+			"base = cyl(40, 5, segs=64, z0=0)",
+			"posts = box(6, 6, 30, z0=5) | radial(4, r=25)",
+			"lamp = box(6, 6, 6, at=(0, 0, 60))",
+			"section(base, 2.5)",
+			"clearance(base, posts)",
+		].join("\n"),
+	);
+	expect(outcome.ok).toBe(true);
+	if (!outcome.ok) return;
+	const block = inspectBlock(outcome.inspect).split("\n");
+	expect(
+		block.some((line) =>
+			line.startsWith("# [inspect] query: section(base, z=2.500)"),
+		),
+	).toBe(true);
+	expect(
+		block.some((line) =>
+			line.startsWith("# [inspect] query: clearance(base, posts)"),
+		),
+	).toBe(true);
+	expect(block).toContain(
+		"# [inspect] contact: base<->posts kind=FlushContact min_distance=0",
+	);
+	expect(block).toContain("# [inspect] isolated: lamp");
+	expect(
+		block.some((line) =>
+			line.startsWith("# [inspect] finding: warn FLOATING_SHELL posts:"),
+		),
+	).toBe(true);
+});

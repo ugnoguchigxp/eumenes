@@ -16,6 +16,9 @@ import {
 	type SpecialistSet,
 } from "../contracts";
 import { byId, sessionById, transition } from "../repository";
+import { specialistAdoption } from "../repository/answer-adoption";
+import { askedBeforeRun } from "../repository/specialist-asks";
+import { bindRunAnswerAuthority } from "./answer-adoption";
 import { SPECIALIST_KIND, type ChatMessage } from "./context";
 import type { DialogueDeps, SpecialistTurnPayload } from "./context";
 import { endRun } from "./run-end";
@@ -32,6 +35,7 @@ import {
 import { agentPolicy } from "./specialist-agent";
 import { invokeSpecialistTool, StaleTurn } from "./specialist-invoke";
 import { materialReadTool } from "./specialist-handoff-context";
+import { isSpecialistReadTool } from "./executor-read";
 import {
 	decodeSpecialistOutput,
 	SpecialistOutputError,
@@ -43,6 +47,7 @@ import {
 	prepareSpecialistPrompt,
 } from "./specialist-turn-prompt";
 import { settleSpecialistTurn } from "./specialist-settle";
+import { dropStrayClosers } from "./specialist-brackets";
 import {
 	collaborationSnapshot,
 	collaborationReference,
@@ -68,8 +73,12 @@ const updatedReply = (label: string) =>
 export type TurnOutput = {
 	/** Every control receipt of the turn; each is accepted (or the turn is not adopted). */
 	receipts: Receipt[];
+	/** The turn ended with a question to the user (an `ask` let through as the reply). */
+	asked?: true;
+	/** What the turn's read tools showed (memory items, messages): checked when the answer is adopted (§4.2). */
+	readSources?: import("./executor-context").ReadSources;
 	action:
-		| Exclude<SpecialistAction, { kind: "invoke" }>
+		| Exclude<SpecialistAction, { kind: "invoke" } | { kind: "ask" }>
 		| {
 				kind: "handoff";
 				handoff: import("../../tool-runtime").SpecialistHandoff;
@@ -79,9 +88,11 @@ export type TurnOutput = {
 export type TurnInput = {
 	observation?: true;
 	observedExcerpt?: string;
+	observedTurnStamp?: string;
 	guidanceNoticeRef?: string;
 	runId: string;
 	revision: number;
+	storedAnswer?: boolean;
 	sessionId: string;
 	epoch: number;
 	adapterRef: string;
@@ -101,11 +112,36 @@ export type TurnInput = {
 		requestBytes: number;
 	};
 	messages: ChatMessage[];
+	/** The turn's own utterance: a read of the log leaves it out. */
+	inputMessageId?: string;
+	/** The session's previous turn ended with a question: this utterance is its answer. */
+	askedBefore?: true;
+	/** Collected while the turn runs (never serialized): what its read tools showed. */
+	reads?: import("./executor-context").ReadSources[];
 	/** Epoch ms the model calls and operations of this turn must finish by. */
 	deadline: number;
 	/** The turn's time from its start: the shortest of its turn time, the run's and the session's remaining time. */
 	limitMs: number;
 };
+
+/** Every read of the turn as one set of sources, or undefined when nothing was read. */
+function mergeReads(
+	reads: readonly import("./executor-context").ReadSources[] = [],
+): import("./executor-context").ReadSources | undefined {
+	const join = (pick: (r: (typeof reads)[number]) => string[] | undefined) => [
+		...new Set(reads.flatMap((r) => pick(r) ?? [])),
+	];
+	const messageIds = join((r) => r.messageIds);
+	const itemIds = join((r) => r.itemIds);
+	const sources = join((r) => r.sources);
+	return messageIds.length || itemIds.length || sources.length
+		? {
+				...(messageIds.length ? { messageIds } : {}),
+				...(itemIds.length ? { itemIds } : {}),
+				...(sources.length ? { sources } : {}),
+			}
+		: undefined;
+}
 
 function failRun(
 	deps: DialogueDeps,
@@ -139,19 +175,39 @@ function updatedTurn(
 	};
 }
 
-function assertTurnCurrent(deps: DialogueDeps, tx: Database, input: TurnInput) {
+function currentTurnRefusal(
+	deps: DialogueDeps,
+	tx: Database,
+	input: TurnInput,
+) {
 	const run = byId(tx, input.runId);
-	const refusal =
-		run?.status === "running"
-			? turnRefusal(
-					sessionById(tx, input.sessionId),
-					input.runId,
-					input.epoch,
-					deps.clock(),
-				)
-			: "specialist_session_changed";
+	return run?.status === "running" &&
+		run.revision === input.revision &&
+		run.specialistSessionId === input.sessionId
+		? turnRefusal(
+				sessionById(tx, input.sessionId),
+				input.runId,
+				input.epoch,
+				deps.clock(),
+			)
+		: "specialist_session_changed";
+}
+
+function assertTurnCurrent(deps: DialogueDeps, tx: Database, input: TurnInput) {
+	const refusal = currentTurnRefusal(deps, tx, input);
 	if (refusal) throw new StaleTurn(refusal);
 }
+
+/** What a state update itself got wrong (not the session, the revision or the receipt): its operation still runs. */
+const STATE_CONTENT_REJECTIONS: ReadonlySet<string> = new Set([
+	"duplicate_fact",
+	"fact_missing",
+	"superseded_fact_missing",
+	"supersession_cycle",
+	"source_invalid",
+	"confirmation_evidence_required",
+	"candidate_state_invalid",
+]);
 
 /** State adoption shares the turn's live-run, cancellation and receipt boundary. */
 const stateChanges = z.looseObject({
@@ -219,7 +275,20 @@ async function statefulAction(
 			checked.proposal,
 		);
 	});
-	return adopted.ok ? { ok: true as const, action: checked.action } : adopted;
+	if (adopted.ok) return { ok: true as const, action: checked.action };
+	// A valid operation is not lost to a broken state update: the state stays as it was (spec
+	// specialist-over-asking-improvement §6.3). A reply goes back to the repair as before.
+	if (
+		checked.action.kind === "invoke" &&
+		STATE_CONTENT_REJECTIONS.has(adopted.reason)
+	) {
+		log.warn("dialogue.specialist_state_skipped", {
+			reason: adopted.reason,
+			toolchainId: input.set.toolchainId,
+		});
+		return { ok: true as const, action: checked.action };
+	}
+	return adopted;
 }
 
 function stateReference(
@@ -288,6 +357,8 @@ export function createSpecialistTurnHandler(
 			epoch: z.number().int(),
 			request: z.string().max(8000).optional(),
 			guidanceLanguage: guidanceLanguageSchema.optional(),
+			/** The turn written again once after what it read was forgotten (§4.2): a second time fails. */
+			readRetry: z.literal(true).optional(),
 		}),
 		recovery: "interrupt",
 		resourceKey: "inference.llm",
@@ -347,16 +418,29 @@ export function createSpecialistTurnHandler(
 			}
 			if (!transition(tx, run.id, run.revision, "running", clock()))
 				return { status: "stale", reason: "run_changed" };
+			const running = byId(tx, run.id) as Run;
+			const storedAnswer = bindRunAnswerAuthority(
+				deps,
+				tx,
+				running,
+				larm.requestFor?.(tx, run.id, "llm"),
+				claim,
+			);
 			return {
 				status: "ready",
 				input: {
 					runId: run.id,
-					revision: (byId(tx, run.id) as Run).revision,
+					revision: running.revision,
+					storedAnswer,
 					sessionId: session.id,
 					epoch: session.epoch,
 					adapterRef: session.adapterRef,
 					workRef: session.workRef,
 					conversationId: run.conversationId,
+					inputMessageId: run.inputMessageId,
+					...(askedBeforeRun(tx, session.id, run.id)
+						? { askedBefore: true as const }
+						: {}),
 					set,
 					...prepareSpecialistPrompt(
 						deps,
@@ -388,7 +472,10 @@ export function createSpecialistTurnHandler(
 						} satisfies TurnOutput;
 					logCandidateDelivery(input);
 					await appendGuidanceResult(deps, input, signal);
-					return await runTurn(deps, input, signal);
+					input.reads = [];
+					const output = await runTurn(deps, input, signal);
+					const readSources = mergeReads(input.reads);
+					return readSources ? { ...output, readSources } : output;
 				} catch (error) {
 					if (timeout.aborted && !caller.aborted) {
 						log.warn("dialogue.specialist_turn_timeout", {
@@ -416,6 +503,56 @@ export function createSpecialistTurnHandler(
 	};
 }
 
+/**
+ * Why the host sends a question back to the work instead of the user (spec specialist-over-asking-improvement
+ * §6.1), from its fields only: a value the specialist could set itself, or a value question right after the
+ * previous turn's question with no work done since. Null: the question goes to the user.
+ */
+function askSentBack(
+	action: Extract<SpecialistAction, { kind: "ask" }>,
+	stalled: boolean | undefined,
+): { error: string; detail: string } | null {
+	if (action.reason !== "value") return null;
+	if (action.assumed)
+		return {
+			error: "ask_has_assumed",
+			detail:
+				"仮置きできる値があります。その値で作業を実行し、使った値を返答で伝えてください。",
+		};
+	return stalled
+		? {
+				error: "ask_without_progress",
+				detail:
+					"前のターンも質問で終わり、その後に作業が進んでいません。利用者の今回の発言を答えとして受け取り、残りの値は自分で決めて作業を実行してください。",
+			}
+		: null;
+}
+
+/**
+ * The specialist's output as JSON. A closing bracket too many is taken out by the host before the output counts as
+ * broken (`dropStrayClosers`); anything else is the decoder's as before.
+ */
+function parseSpecialistJson(raw: string, toolchainId: string): unknown {
+	try {
+		return parseLlmJson(raw);
+	} catch (error) {
+		if (!(error instanceof LlmJsonError)) throw error;
+		const fixed = dropStrayClosers(raw);
+		if (!fixed.dropped) throw error;
+		let value: unknown;
+		try {
+			value = parseLlmJson(fixed.text);
+		} catch {
+			throw error;
+		}
+		log.warn("dialogue.specialist_output_completed", {
+			count: fixed.dropped,
+			toolchainId,
+		});
+		return value;
+	}
+}
+
 /** The turn's model calls, with the operations the specialist invokes in between. */
 async function runTurn(
 	deps: DialogueDeps,
@@ -435,6 +572,8 @@ async function runTurn(
 	let applied = false;
 	/** Refusals per tool in this turn, against the tool's retries (spec §7.4). */
 	const refusals = new Map<string, number>();
+	/** A question was sent back to the work once in this turn; a second one goes to the user. */
+	let askReturned = false;
 	const updated = () => updatedTurn(deps, input, receipts);
 	const hostReply = (text: string): TurnOutput => ({
 		receipts,
@@ -460,6 +599,14 @@ async function runTurn(
 					? { attemptMs: input.set.timeLimits.inferenceMs }
 					: {}),
 			});
+			if (larm.prepareAnswerAdoptionInTransaction)
+				larm.bindAnswerAuthorityInTransaction?.(tx, requestId, (db) => {
+					if (currentTurnRefusal(deps, db, input) === null) return "running";
+					return (
+						specialistAdoption(db, input.runId, input.revision, requestId) ??
+						"ended"
+					);
+				});
 			return { requestId, baseline: state.baseline };
 		});
 		// The provider session lives as long as the specialist session; it is released when that ends.
@@ -486,7 +633,7 @@ async function runTurn(
 		try {
 			value = input.candidateDelivery
 				? decodeSpecialistOutput(raw)
-				: parseLlmJson(raw);
+				: parseSpecialistJson(raw, input.set.toolchainId);
 		} catch (error) {
 			signal.throwIfAborted();
 			if (error instanceof SpecialistOutputError) issues = error.issues;
@@ -507,12 +654,17 @@ async function runTurn(
 				else if ("issues" in checked && checked.issues)
 					issues = [...checked.issues];
 				else issues = [{ path: "stateUpdate", code: checked.reason }];
-			} else action = parseSpecialistAction(value);
+			} else
+				action = parseSpecialistAction(
+					value,
+					input.observedTurnStamp !== undefined,
+				);
 		}
 		if (!action || (input.observation && action.kind !== "reply")) {
 			const violations = action
 				? [{ path: "action", code: "host_event_reply_only" }]
-				: (issues ?? specialistViolations(value));
+				: (issues ??
+					specialistViolations(value, input.observedTurnStamp !== undefined));
 			log.warn("dialogue.specialist_output_rejected", {
 				reason: "invalid_contract",
 				repairAttempt: repaired ? 1 : 0,
@@ -532,10 +684,30 @@ async function runTurn(
 		}
 		repaired = false;
 		replySchema = specialistOutputSchema;
+		if (action.kind === "ask") {
+			const back = askSentBack(action, input.askedBefore && !applied);
+			if (!back || askReturned || call === max)
+				return {
+					receipts,
+					asked: true,
+					action: { kind: "reply", text: action.text },
+				};
+			askReturned = true;
+			log.warn("dialogue.specialist_ask_returned", {
+				reason: back.error,
+				toolchainId: input.set.toolchainId,
+			});
+			messages.push({ role: "assistant", content: raw });
+			messages.push(
+				toolResultMessage({ ok: false, ...back, callsLeft: max - call }),
+			);
+			continue;
+		}
 		if (action.kind !== "invoke") return { receipts, action };
 		const lookup =
 			action.tool === input.guidanceToolId ||
-			action.tool === materialReadTool.id;
+			action.tool === materialReadTool.id ||
+			isSpecialistReadTool(action.tool);
 		// A lookup needs a following call to consume the result.
 		if (call === max && (!action.text || lookup)) {
 			if (applied) return updated();

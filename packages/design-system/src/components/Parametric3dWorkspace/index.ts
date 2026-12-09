@@ -8,5 +8,6 @@ export type {
 	Parametric3dModel,
 	Parametric3dPart,
 	Parametric3dPreviewState,
+	Parametric3dVersionItem,
 	Parametric3dWorkspaceProps,
 } from "./Parametric3dWorkspace";

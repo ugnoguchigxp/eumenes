@@ -1,6 +1,6 @@
 # 会話の入力と記憶ツール（dialogue）
 
-会話の入力の仕様は [conversation-input-spec](../spec/conversation-input-spec-2026-10-26.md)、記憶系の作り直しは [memory-architecture-redesign](../spec/.todo/memory-architecture-redesign-2026-11-22.md)。本書は、記憶系の作り直しで dialogue に入った即時の層の配線だけを書く。記憶側の公開操作は [memory.md](memory.md#即時の層明示の依頼の反映)、Agency 側は [agency.md](agency.md)。
+会話の入力の仕様は [conversation-input-spec](../spec/conversation-input-spec-2026-10-26.md)、記憶系の作り直しは [memory-architecture-redesign](../spec/.archived/memory-architecture-redesign-2026-11-22.md)。本書は、記憶系の作り直しで dialogue に入った即時の層の配線だけを書く。記憶側の公開操作は [memory.md](memory.md#即時の層明示の依頼の反映)、Agency 側は [agency.md](agency.md)。
 
 ## `memory` ツール
 
@@ -55,7 +55,7 @@
 
 - 最近の会話の写し（取り消して、区切りを `due='forget'` にする）と、それを根拠にした要約・状態。
 - `read_history` などの読む道具の対象。表 `dialogue_forget_hidden`（`dialogue/0046-forget-hidden`）に message ID を持ち、閉包削除（forget の purge）で解放する。発言は、**その発言が属する会話**で隠す（忘却を頼んだ会話ではない）。
-- 記憶が持つ「除外済みで閉包削除前」（`memory.withheldMessagesInTransaction`）。読む道具はこれも見る。最近の会話は、これから別の理由（専門担当の対話・予定の発話）で記憶が止めた発言を除いたものだけを外す（ホスト自身の言葉は最近の会話に残す）。
+- 記憶が持つ「除外済みで閉包削除前」（`memory.withheldMessagesInTransaction`）。読む道具はこれも見る。最近の会話は、これから別の理由（予定の発話、以前の専門担当の対話の印）で記憶が止めた発言を除いたものだけを外す（ホスト自身の言葉は最近の会話に残す）。
 
 発言が自分の prompt に入っていても、自分の忘却では返事は失効しない（入力の版を進める）。閉包削除が走り終わって発言が除外台帳に載ると、まだ生成中の返事は失効し、作り直される。
 
@@ -85,3 +85,44 @@
 ## 採用の検査
 
 返事の採用の検査（`memory_stale`）は、記憶の窓の版と、除外台帳に載った発言が基準。自分の run の `memory` 操作による即時の変更は、検査から除く。追加では失効しない。生成の途中で他の変更（他の run の訂正・忘却・抑制）があれば、作り直す（`retryNotAdopted`）。
+
+## 専門担当の発言と記憶の共有
+
+専門担当（session 型のツールチェーン）が受けた発言と担当の返事は、記憶から外さない。dialogue が message 単位の宛先の記録 `dialogue_session_messages`（`message_id`・`session_id`・`toolchain_id`・`title`・`kind`=`input`|`answer`）を持ち、読み手はこれで扱いを分ける。会話エージェントへ戻した発言（`forwardToMain`）は記録から消える。記録は session が終わっても消さない（後日の `read_history` でも誰の発言かを示すため。本文は持たず message id と作業名だけ）。
+
+| 読み手 | 担当が受けた発言 | 担当の返事 |
+| --- | --- | --- |
+| agency の反応の起点（`wordsOf`・`readUserMessageText`） | 入れない | 入れない |
+| 会話エージェントの最近の会話（`conversation_utterances`） | 入れない | 入れない |
+| `read_history`・`read_runs`・調べもの担当の会話履歴 | 入れる | 入れる。話者は「Eumenes（作業名）」 |
+| 記憶の学習（steward） | 根拠にする | 直前の文脈としてだけ読む |
+| World の抽出 | 入れる | 入れない（採用済みの答えに数えない） |
+| メインの実行の出所（`executionSourceInTransaction`） | 入れない（担当の出所は `specialistExecutionSourceInTransaction`） | — |
+
+専門担当のターン:
+
+- 会話エージェントと同じ設定から作る人格（`## Role`）と話し方（`## Speaking`）を system に入れる。感情の規則は入れない。共通の規則は `contexts/specialist-turn/shared-agent.context.toml`。
+- `read_memory`・`read_history` を host の道具として渡す（記憶が使えるときだけ `read_memory`）。読んだ記憶の項目と発言は読んだ時点の版で控え、返事の採用時に検査する。読んだ後に忘却・除外されていれば採用せずターンを1回だけやり直し、やり直しでも同じなら run を `memory_stale` で失敗にする。採用した run は読んだ出所を入力として記録する。
+- 出力の `action` に `pass` がある。その発言だけを会話エージェントへ渡し、session は active のまま、後ろに並んだ発言は担当のまま、次の発言がターンを取る。記憶への記録・訂正・忘却を求める発言に使う。
+- 共通の規則で、利用者の依頼はその範囲で下書きを作る・変える許可を含むと伝え、許可を求め直させない（[改善提案](../spec/specialist-over-asking-improvement-2026-12-09.md)）。
+- 質問は出力の `action` の `ask` で、理由 `reason`（`target`＝対象が一意に決まらない、`consent`＝取り消せない操作の同意、`value`＝値が無く仮の値も決められない）と、尋ねずに進めるなら使う値 `assumed` を持つ。`reply` は質問に使わない。host は文面を読まず項目だけで検査し、`value` で `assumed` があれば `ask_has_assumed`、前のターンが質問で終わり（`dialogue_runs.specialist_asked`）このターンで作業が進んでいない `value` の質問は `ask_without_progress` として、`TOOL_RESULT` で担当へ差し戻す。差し戻しは1ターン1回で、2度目や最後の推論の質問は利用者へ届く。`target`・`consent` はそのまま利用者へ。差し戻しは warn `dialogue.specialist_ask_returned` に残る。
+- 担当の出力の JSON で閉じ括弧が余るとき（ルートの後の `}`、次の項目の前でルートを閉じた `}`）は、host が取り除いてから読む（`specialist-brackets.ts`、warn `dialogue.specialist_output_completed`）。足すことはしないので、途中で切れた出力や種類の違う括弧はこれまでどおり直しの推論へ回る。担当は項目を書き、括弧の整合は host が持つ。
+- 状態つきの担当（`collaborationState`）で、契約に合う `invoke` に付いた状態更新だけが内容の不備（`superseded_fact_missing` など）で拒まれたときは、操作を実行して状態を前の版のまま残す（warn `dialogue.specialist_state_skipped`）。`reply`・`ask` に付いた不備、形の崩れ、版や session の食い違いは、これまでどおり直しの推論へ回すか失敗にする。状態の規則は、自分で決めて使った値を question でなく仮定（assumption）にし、未決が残っても作業を止めない。
+- 担当の経過（course）と引継ぎの依頼の写しは、忘却・除外された発言を「（忘れた発言）」に置き換える。
+- 送信時の画面が ready なら、その画面の adapter が返す事実の行（例: `- 画面で選択中の部品: post_1（size=[6, 6, 30]）`）を `SCREEN=` として入力に入れる。
+
+### 画面に結び付いた担当（`session.screenBound`）
+
+binding の `session.screenBound: true` の担当では、送信時の `viewing.screen` が宛先を決める（`specialist-screen-route.ts`）。
+
+| 送信時の画面 | 行き先 |
+| --- | --- |
+| 省略（CLI・Live 音声など） | 今の宛先のまま |
+| その担当の画面・ready | その担当の session。active ならそのまま、中断中なら resume、無ければ会話エージェントを経ずに開く（引継ぎの記録は `source: "screen"`）。別の担当の active session は suspend する |
+| その担当の画面・ready 以外 | 今の宛先のまま |
+| `null` または別の画面 | active の screenBound session を suspend（未保存の有無にかかわらず）し、会話エージェントへ |
+
+- 宛先の検査に `addressee: { screen: artifactRevisionId }` の形がある。結果の session がその画面の担当でなければ `addressee_changed`。
+- screenBound の担当の `return`（`forward: true`）は `pass` として扱い、session を離れない。
+- 画面のタブを閉じても session は終えない（Web は close を送らない）。次に画面の外から送った発言で suspend する。期限内の suspended の screenBound session は、作業が保存済み・未作成でも掃除（`sweepInTransaction`）で終えず、期限で終わる。
+- `## State` の担当の作業の行は、作業中・保留中・終了（一度だけ）の各行の末尾に adapter の `session.reportInTransaction` の1行（200字まで）を付ける。終了の行の値は work を終える前に読み、session の `report` 列に残す。

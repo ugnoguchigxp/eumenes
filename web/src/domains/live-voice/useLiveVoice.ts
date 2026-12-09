@@ -161,6 +161,13 @@ export function useLiveVoice(
 						const rt = runtime.current;
 						if (rt?.ready) rt.upload.push(chunk);
 					},
+					onSpeechStarted: () => {
+						const rt = runtime.current;
+						if (rt?.ready)
+							void client
+								.liveSpeechStarted(rt.id, rt.controller.signal)
+								.catch(() => {});
+					},
 				});
 				if (!mounted.current) {
 					audio.close();

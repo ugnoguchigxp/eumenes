@@ -252,3 +252,47 @@
 		position: static;
 	}
 }
+
+.parametric3d-versions {
+	display: grid;
+	gap: 0.25rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	max-height: 16rem;
+	overflow-y: auto;
+}
+.parametric3d-versions li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 0.25rem 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+.parametric3d-versions li[data-shown="true"] {
+	border-color: var(--primary);
+}
+.parametric3d-versions li > div {
+	display: grid;
+	min-width: 0;
+}
+.parametric3d-versions time,
+.parametric3d-versions small {
+	color: var(--muted-foreground);
+	font-size: 0.75rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.parametric3d-confirm {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+.parametric3d-confirm span {
+	color: var(--destructive);
+	font-size: 0.875rem;
+}

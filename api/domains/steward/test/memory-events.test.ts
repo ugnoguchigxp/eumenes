@@ -179,7 +179,6 @@ test("events that carry nothing to learn from are handled without a model", asyn
 			["delivered", "host"],
 			["acted", "agent"],
 			["notice", "host"],
-			["said", "specialist"],
 		] as const)
 			h.continuity.events.appendInTransaction(db, {
 				conversationId: "c1",
@@ -214,9 +213,27 @@ test("events that carry nothing to learn from are handled without a model", asyn
 		h.steward.kickInTransaction(db, "c1");
 	});
 	await h.drain();
-	expect(curated(h)).toEqual([true, true, true, true, true]);
+	expect(curated(h)).toEqual([true, true, true, true]);
 	expect(h.inference.callsOf("curate-memory")).toHaveLength(0);
 	expect(h.units()).toEqual([]);
+});
+
+test("a specialist session's words wait as the context of the user's next words", async () => {
+	const h = await setup();
+	await h.store.write((db) => {
+		h.continuity.events.appendInTransaction(db, {
+			conversationId: "c1",
+			at: new Date(h.time.ms).toISOString(),
+			type: "said",
+			by: "specialist",
+			fields: { text: "台座の高さは 35mm にしました" },
+		});
+		h.steward.kickInTransaction(db, "c1");
+	});
+	await h.drain();
+	// Alone they ground nothing and are not given up either: they wait for the user.
+	expect(curated(h)).toEqual([false]);
+	expect(h.inference.callsOf("curate-memory")).toHaveLength(0);
 });
 
 test("a failed answer is run again without saving the memory twice", async () => {

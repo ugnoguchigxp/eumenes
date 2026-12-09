@@ -16,7 +16,7 @@ ALTER TABLE memory_host_settings ADD COLUMN recall_items INTEGER NOT NULL DEFAUL
 `;
 
 /**
- * The size-first input (spec/.todo/conversation-input-size-budget-design-2026-11-28.md section 7): `## Memory` holds
+ * The size-first input (spec/.archived/conversation-input-size-budget-design-2026-11-28.md section 7): `## Memory` holds
  * only what steers every reply (the user's constraints and preferences) within 100 tokens; the rest is read with
  * `read_memory`. A saved bound above it is lowered once; the settings API can still set another value.
  */

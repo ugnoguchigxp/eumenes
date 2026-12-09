@@ -16,6 +16,7 @@ export function createReceiver({
 	finish,
 	enqueue,
 	emit,
+	speechStarted,
 }: {
 	store: SqliteStore;
 	conversation: LiveConversationPort;
@@ -32,6 +33,7 @@ export function createReceiver({
 	) => Promise<void>;
 	enqueue: (id: string, work: () => Promise<void>) => void;
 	emit: (id: string, event: LiveEvent) => void;
+	speechStarted?: () => void;
 }) {
 	function scheduleDelegations(id: string) {
 		const rt = runtimes.get(id);
@@ -137,23 +139,34 @@ export function createReceiver({
 					Number(event.end_ms) > 604_800_000
 				)
 					throw new Error("live_transcript_invalid");
-				await store.write((db) =>
+				const speaker =
+					event.type === "session.input_transcript.delta"
+						? "user"
+						: "assistant";
+				const delta = event.delta;
+				const foreground = await store.write((db) => {
+					const row = session(db, id);
 					appendTranscript(
 						db,
 						id,
 						{
-							speaker:
-								event.type === "session.input_transcript.delta"
-									? "user"
-									: "assistant",
-							delta: event.delta as string,
+							speaker,
+							delta,
 							start: Number(event.start_ms),
 							end: Number(event.end_ms),
 						},
 						conversation,
 						clock(),
-					),
-				);
+					);
+					return (
+						speaker === "user" &&
+						delta.trim().length > 0 &&
+						row?.status === "active" &&
+						!row.test &&
+						!row.muted
+					);
+				});
+				if (foreground) speechStarted?.();
 				sendState(id);
 				const rt = runtimes.get(id);
 				if (rt) {

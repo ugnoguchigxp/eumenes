@@ -232,14 +232,25 @@ test("a refused or invalid operation is data for the next call, never a crash", 
 	expect(lastPrompt(h)).toContain('"error":"specialist_tool_unknown"');
 });
 
-test("the specialist is not given memory, World, the main prompt or the conversation's persona", async () => {
+test("the specialist is the same agent: the conversation's persona and speaking rules, memory and log read tools, no World nor the main prompt", async () => {
 	const h = await harness();
 	await start(h);
 	const prompt = h.state.specialistPrompts[0]!;
 	expect(prompt[0]!.role).toBe("system");
 	expect(prompt[0]!.content).toContain("制作の専門担当");
 	expect(prompt[0]!.content).toContain("TOOLS=");
-	expect(prompt[0]!.content).not.toContain("執事");
+	// The persona and the speaking rules come from the same settings as the conversation agent's (§4.8).
+	expect(prompt[0]!.content).toContain(
+		"## Role\n役割: ユーザーに仕える日本語の執事。",
+	);
+	expect(prompt[0]!.content).toContain("## Speaking\n");
+	expect(prompt[0]!.content).not.toContain("## Emotion");
+	const tools = JSON.parse(
+		prompt[0]!.content.split("TOOLS=")[1]!.split("\nOUTPUT_SCHEMA=")[0]!,
+	) as Array<{ id: string }>;
+	expect(tools.map((t) => t.id)).toContain("read_memory");
+	expect(tools.map((t) => t.id)).toContain("read_history");
+	expect(tools.map((t) => t.id)).not.toContain("read_world");
 	expect(prompt).toHaveLength(3);
 	// The current request alone, as the user said it, after the enclosed reference data.
 	expect(prompt.at(-1)!.content).toBe("作って");

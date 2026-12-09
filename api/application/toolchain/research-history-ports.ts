@@ -20,11 +20,20 @@ export type BlockedMessages = Pick<
 type HistoryMessage = ReturnType<
 	ConversationService["historyReadInTransaction"]
 >["messages"][number];
-/** A forgotten message and its image links never reach the researcher. */
+/** The specialist session each message belongs to, with the work's name (dialogue's session messages). */
+export type SessionMessagesOf = (
+	db: Database,
+	messageIds: readonly string[],
+) => ReadonlyMap<string, { title: string }>;
+/**
+ * A forgotten message and its image links never reach the researcher. A specialist session's message is
+ * attributed to the same agent at that work (spec dedicated-agents-shared-memory 2026-12-09 §4.1, §4.8).
+ */
 function visibleHistoryMessages(
 	db: Database,
 	messages: HistoryMessage[],
 	blocked?: BlockedMessages,
+	sessionOf?: SessionMessagesOf,
 ): HistoryMessage[] {
 	const hidden =
 		blocked?.blockedMessageIdsInTransaction(
@@ -34,14 +43,31 @@ function visibleHistoryMessages(
 				...(m.imageReferences ?? []).map((ref) => ref.messageId),
 			]),
 		) ?? new Set<string>();
+	const sessions =
+		sessionOf?.(
+			db,
+			messages.map((m) => m.messageId),
+		) ?? new Map<string, { title: string }>();
 	return messages
 		.filter((m) => !hidden.has(m.messageId))
-		.map((m) => ({
-			...m,
-			imageReferences: m.imageReferences?.filter(
-				(ref) => !hidden.has(ref.messageId),
-			),
-		}));
+		.map((m) => {
+			const work = m.speaker === "user" ? undefined : sessions.get(m.messageId);
+			return {
+				...m,
+				imageReferences: m.imageReferences?.filter(
+					(ref) => !hidden.has(ref.messageId),
+				),
+				...(work && !m.attribution
+					? {
+							attribution: {
+								namespace: "dialogue.session",
+								sourceId: m.messageId.slice(0, 160),
+								displayName: `Eumenes（${work.title}）`.slice(0, 120),
+							},
+						}
+					: {}),
+			};
+		});
 }
 /** A stored conversation message as the evidence source a research report may cite. */
 function conversationSource(m: HistoryMessage, scopeRef: string): Source {
@@ -77,6 +103,7 @@ export function createReadPorts(
 	conversation: ConversationService | undefined,
 	runtime: () => AgentRuntime,
 	blocked?: BlockedMessages,
+	sessionOf?: SessionMessagesOf,
 ): Pick<
 	ToolAdapter,
 	| "operationFingerprintInTransaction"
@@ -208,7 +235,7 @@ export function createReadPorts(
 			// A forgotten message stays in the conversation but never reaches the researcher.
 			const found =
 				"candidates" in result ? result.candidates : result.messages;
-			const messages = visibleHistoryMessages(db, found, blocked);
+			const messages = visibleHistoryMessages(db, found, blocked, sessionOf);
 			const readings = messages.map((m) =>
 				conversationSource(m, result.scope.scopeRef),
 			);

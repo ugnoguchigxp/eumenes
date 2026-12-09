@@ -6,6 +6,7 @@ import {
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
 import type { VoiceTurn } from "../contracts";
+import { parseAnswerAdoption, type AnswerAdoption } from "../../inference";
 export const migration = `
 CREATE TABLE voice_turns (utterance_id TEXT PRIMARY KEY,session_id TEXT NOT NULL,generation INTEGER NOT NULL,status TEXT NOT NULL,text TEXT,run_id TEXT,error TEXT,revision INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE INDEX voice_turns_session ON voice_turns(session_id,generation,created_at);
@@ -69,23 +70,45 @@ export function update(
 	expected: number,
 	status: VoiceTurn["status"],
 	now: string,
-	patch: { text?: string; runId?: string; error?: string } = {},
+	patch: {
+		text?: string;
+		runId?: string;
+		error?: string;
+		asrAdoption?: AnswerAdoption;
+	} = {},
 ): boolean {
 	return (
 		db
 			.query(
-				"UPDATE voice_turns SET status=?,text=COALESCE(?,text),run_id=COALESCE(?,run_id),error=COALESCE(?,error),revision=revision+1,updated_at=? WHERE utterance_id=? AND revision=? AND status NOT IN ('cancelled','failed','interrupted','played','completed','merged')",
+				"UPDATE voice_turns SET status=?,text=COALESCE(?,text),run_id=COALESCE(?,run_id),error=COALESCE(?,error),asr_adoption=COALESCE(?,asr_adoption),revision=revision+1,updated_at=? WHERE utterance_id=? AND revision=? AND status NOT IN ('cancelled','failed','interrupted','played','completed','merged')",
 			)
 			.run(
 				status,
 				patch.text ?? null,
 				patch.runId ?? null,
 				patch.error ?? null,
+				patch.asrAdoption ? JSON.stringify(patch.asrAdoption) : null,
 				now,
 				id,
 				expected,
 			).changes === 1
 	);
+}
+export function asrAuthority(db: Database, turn: VoiceTurn) {
+	const row = db
+		.query<
+			{ status: VoiceTurn["status"]; asr_adoption: string | null },
+			[string, string, number]
+		>(
+			"SELECT status,asr_adoption FROM voice_turns WHERE utterance_id=? AND session_id=? AND generation=?",
+		)
+		.get(turn.utteranceId, turn.sessionId, turn.generation);
+	if (!row) return null;
+	if (row.status === "recognizing") return "running" as const;
+	if (row.status === "cancelled" || row.status === "interrupted")
+		return "ended" as const;
+	// A later answer or playback failure can still leave a transcript that the conversation uses.
+	return parseAnswerAdoption(row.asr_adoption) ?? ("ended" as const);
 }
 export function interrupt(db: Database, now: string) {
 	db.query(
@@ -133,5 +156,10 @@ export const migrations: readonly Migration[] = [
 		id: "voice-dialogue/0005-input-text-dedup",
 		sql: inputTextDedupMigration,
 		after: ["voice-dialogue/0004-input-simplification"],
+	},
+	{
+		id: "voice-dialogue/0006-asr-adoption",
+		sql: "ALTER TABLE voice_turns ADD COLUMN asr_adoption TEXT;",
+		after: ["voice-dialogue/0005-input-text-dedup"],
 	},
 ];

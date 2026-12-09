@@ -403,6 +403,7 @@ export async function buildHostToolchainService(
 		goalWorkspaces?: import("./agency/goal-workspaces").GoalWorkspaceRegistry;
 		worksEnabled?: boolean;
 		workspace: ReturnType<typeof buildWorkspaceServices>;
+		personModel?: import("../domains/tool-runtime").DomainAdapter;
 		lateResources: ReturnType<typeof createLateResources>;
 		tasks: Awaited<ReturnType<typeof buildTasks>>;
 		dotsMessages: ReturnType<typeof createDotsMessages>;
@@ -466,6 +467,7 @@ export async function buildHostToolchainService(
 		queue,
 		markdown,
 		parametric3d,
+		personModel: deps.personModel,
 		ocr,
 		model3d,
 		imageVectorization,

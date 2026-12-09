@@ -67,6 +67,8 @@ export function assembleAgency(
 				DialogueService,
 				| "backgroundDiagnosticInTransaction"
 				| "activeSpecialistAgentLabelsInTransaction"
+				| "sessionMessageIdsInTransaction"
+				| "screenWorkInTransaction"
 				| "repairDiagnosticReferenceInTransaction"
 			>
 		> &
@@ -99,6 +101,10 @@ export function assembleAgency(
 			targetsSettled: (conversationId) =>
 				dialogue().targetsSettled?.(conversationId),
 		},
+		screenWorkInTransaction: (db, conversationId) =>
+			dialogue().screenWorkInTransaction?.(db, conversationId) ?? null,
+		sessionMessagesInTransaction: (db, ids) =>
+			dialogue().sessionMessageIdsInTransaction?.(db, ids) ?? new Set(),
 		busyConversations: (db) =>
 			dialogue().conversationsWithActiveRunInTransaction(db),
 		pausedConversations: (db) =>

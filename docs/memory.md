@@ -118,7 +118,7 @@ ContextWindowの内容・並び・予算・保持・再構成・忘却の扱い�
 | 続き | （同じ種類） | 前の単位が終わった時点で、その間に新しい対象が来ている | すぐもう一度（次の kick が単位の終わりで呼ばれる） |
 
 - 「会話が休んでいる」は、会話に動いている run が無く、利用者の最後の発話から、利用者が決めた話しかけの間隔（`agency.speechIntervalSec`）が過ぎたこと。固定の待ち時間は置かない。間が過ぎるのを待つ timer だけが steward の wake timer に入る（Queue には未来の時刻のジョブを積まない。同じ `concurrencyKey` の後続を止めるため）。
-- 記憶の反映の「出来事」は、会話ごとの出来事の列のうち、まだ記憶の反映が読んでいない（未整理の）発言。本人と会話エージェントの発言だけを読み、ホスト・専門担当の発言、忘却された発言、除外された発言、依頼の行為を持つ発言は読まずに済みにする。
+- 記憶の反映の「出来事」は、会話ごとの出来事の列のうち、まだ記憶の反映が読んでいない（未整理の）発言。本人の発言を根拠に読み、会話エージェントと専門担当の発言は本人の発言の直前の文脈（最大2件）としてだけ読む。専門担当の作業中の本人の発言も記録の根拠になる（新しい発言には `specialist_dialogue` の印を付けない。どの発言を専門担当が受けたかは dialogue の宛先の記録 `dialogue_session_messages` が持つ）。ホストの発言、忘却された発言、除外された発言、依頼の行為を持つ発言は読まずに済みにする。
 - ライブラリの書き込みは steward が包んだ `store.write` で行い、同じ transaction の最初に、memory が使えること・prepare 以後に忘却が無いこと（`forgetSeq`）を検べる。変わっていれば何も書かず、単位は `stale` で閉じ（失敗に数えない）、すぐ読み直す。
 - 忘却の削除は `memory.closeExclusionInTransaction`（件数の上限なし）で行い、ジョブは `inference.aux` の枠を取らない（資源 `steward.forget`）。DB の復元の後は、起動時と timer の kick で、記憶が除外したまま inbox の `excluded` の行が名指さない State を同じ単位で閉包削除する。
 
@@ -265,7 +265,7 @@ HTTP は `GET /api/steward/decisions?conversationId=main&limit=50` と `GET /api
 
 ## 即時の層（明示の依頼の反映）
 
-設計は [記憶系の作り直し](../spec/.todo/memory-architecture-redesign-2026-11-22.md) §5.1・§7.2・§9.2。会話エージェントの `memory` ツールは、dialogue が会話の run の中（ツールを呼んだ時の writer transaction）で、記憶の公開操作に渡す。全操作に run の ID（`sourceRunId`）を付け、拒否は例外にせず `{status: "rejected", reason}` で返す。dialogue の側の扱いは [dialogue.md](dialogue.md#memory-ツール)。
+設計は [記憶系の作り直し](../spec/.archived/memory-architecture-redesign-2026-11-22.md) §5.1・§7.2・§9.2。会話エージェントの `memory` ツールは、dialogue が会話の run の中（ツールを呼んだ時の writer transaction）で、記憶の公開操作に渡す。全操作に run の ID（`sourceRunId`）を付け、拒否は例外にせず `{status: "rejected", reason}` で返す。dialogue の側の扱いは [dialogue.md](dialogue.md#memory-ツール)。
 
 | 公開操作 | 内容 |
 | --- | --- |
@@ -311,3 +311,13 @@ bun run logs -- --id <runId> --json     # 会話の run。往復の登録（dial
 4. 忘れたはずの内容が出る: 除外台帳（`memory_message_block`）と判断記録の消去状態を確認し、`stale_forget` で単位が破棄されているかを見る。forget journal の照合が終わっていない（または journal が読めない）場合は memory が使えない。
 
 **ログと判断記録に渡さないもの**: 会話本文・音声・認証情報・設定・Provider の生応答。ログには件数・理由コード・ID・所要時間だけを出す。判断記録の出力は正規化後のもので、忘却に触れたものは消える。
+
+## 作業の結果の記録（専門担当）
+
+専門担当の作業で利用者が保存した成果は、記憶の観測結果の口（`recordObservedResultInTransaction`）で1つの項目として残る。保存のたびに同じ項目が最新の保存の内容に置き換わり、削除すると「削除した」の文面になる。会話エージェントも全担当も、普段の記憶（`## Memory`・`read_memory`）でこれを知る。
+
+| 記録元 | 表示名 | 項目の id | 文面の例 |
+| --- | --- | --- | --- |
+| `parametric3d` | 3Dモデリングの保存結果 | プロジェクト ID | 3Dモデル「スマホ台座」を保存した（保存版3・外形 80×80×35mm・水密・部品 base, posts） |
+
+記憶の学習を切っている間は記録しない。利用者が忘却を頼めば他の記憶と同じく消える。以前の `specialist_dialogue` の印は、その印が付いた過去の発言にだけ残る。

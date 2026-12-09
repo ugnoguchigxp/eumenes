@@ -7,6 +7,29 @@ import {
 
 const { setup } = createSettingsVoiceFixture();
 
+test("speech starts before upload and only the current microphone owner can signal it", async () => {
+	const h = await setup();
+	const session = crypto.randomUUID();
+	const screen = crypto.randomUUID();
+	h.voice.start(session, 1, screen);
+	let reports = 0;
+	const stop = h.voice.onSpeechStart(() => reports++);
+	expect(() => h.voice.speechStarted(session, 2, screen)).toThrow(
+		"voice_session_inactive",
+	);
+	expect(() => h.voice.speechStarted(session, 1, crypto.randomUUID())).toThrow(
+		"not_playback_screen",
+	);
+	h.voice.speechStarted(session, 1, screen);
+	expect(reports).toBe(1);
+	expect(
+		h.inference
+			.inspectRequests()
+			.filter((request) => request.purpose === "asr"),
+	).toHaveLength(0);
+	stop();
+});
+
 test("each recording that reaches the server for recognition is told to the listeners (the user's voice is there)", async () => {
 	const h = await setup(undefined, {
 		transcribe: async () => "ただいま",

@@ -180,20 +180,24 @@ test("the specialist's reply is logged as said by the specialist, with the toolc
 	]);
 });
 
-test("specialist dialogue is blocked from memory, and the specialist's turns tell the steward nothing", async () => {
+test("specialist dialogue is recorded as the session's (not kept from memory), and the specialist's turns tell the steward nothing", async () => {
 	const h = await harness();
 	const first = await startDirty(h);
 	h.state.specialist.push(reply("返答"));
 	const run = await h.ask("もう少し");
-	const blocked = new Set(h.blocked());
-	expect(blocked.has(run.inputMessageId)).toBe(true);
-	expect(blocked.has(run.answerMessageId!)).toBe(true);
-	expect(blocked.has(first.inputMessageId)).toBe(true);
-	const reasons = h
-		.rows("SELECT DISTINCT reason FROM memory_message_block")
-		.map((row) => row.reason);
-	expect(reasons).toEqual(["specialist_dialogue"]);
-	// A session's turn is not learned from; an ordinary run is.
+	const kinds = new Map(
+		h
+			.rows(
+				"SELECT message_id, kind, toolchain_id FROM dialogue_session_messages",
+			)
+			.map((row) => [row.message_id, `${row.kind}:${row.toolchain_id}`]),
+	);
+	expect(kinds.get(run.inputMessageId)).toBe("input:fake.studio");
+	expect(kinds.get(run.answerMessageId!)).toBe("answer:fake.studio");
+	expect(kinds.get(first.inputMessageId)).toBe("input:fake.studio");
+	// The hand-over's own notice is the conversation agent's words, not the session's.
+	expect(h.blocked()).toEqual([]);
+	// A session's turn is not learned from as a run; its words reach the steward as events (§4.1).
 	expect(h.state.runEnds.map((e) => e.runId)).not.toContain(run.id);
 	expect(h.state.runEnds.map((e) => e.runId)).not.toContain(first.id);
 });

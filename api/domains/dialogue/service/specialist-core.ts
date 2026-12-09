@@ -11,8 +11,10 @@ import {
 	latestUserRunForSession,
 	extendRunDeadline,
 	patchSession,
+	recordSessionMessages,
 	sessionById,
 	unfinishedSessionRuns,
+	type SessionMessageKind,
 	type SessionRecord,
 } from "../repository";
 import type { DialogueDeps } from "./context";
@@ -213,6 +215,8 @@ export function endSessionInTransaction(
 			: undefined;
 	if (ownedEnd && "blocked" in ownedEnd) throw expiredCloseSource;
 	let label = ownedEnd?.label ?? record.label;
+	// The work's line for `## State`, read while the work still exists (§4.3); an automatic end has none.
+	let report: string | null = null;
 	if (!ownedEnd) {
 		releaseTurns();
 		const work = port.workStateInTransaction(
@@ -221,6 +225,9 @@ export function endSessionInTransaction(
 			record.workRef,
 		);
 		if (work) {
+			report =
+				port.workReportInTransaction?.(tx, record.adapterRef, record.workRef) ??
+				null;
 			port.endWorkInTransaction(tx, record.adapterRef, record.workRef, mode);
 			label = work.label;
 		}
@@ -237,6 +244,7 @@ export function endSessionInTransaction(
 			activeRunId: null,
 			pendingSwitch: null,
 			label,
+			report,
 			bump: true,
 		},
 		deps.clock(),
@@ -328,17 +336,24 @@ export function turnRefusal(
 	return null;
 }
 
-/** Specialist dialogue never reaches memory nor the main agent's context while it belongs to the session. */
-export function blockSpecialistMessages(
-	deps: Pick<DialogueDeps, "memory">,
+/**
+ * The messages a session took or said (spec dedicated-agents-shared-memory 2026-12-09 §4.1): the main agent does
+ * not react to them, while memory, World and the read tools see them under the work's name. New messages are no
+ * longer kept from memory (the `specialist_dialogue` block stays only on messages recorded before).
+ */
+export function recordSessionMessagesInTransaction(
 	tx: Database,
-	conversationId: string,
+	session: Pick<SessionRecord, "id" | "conversationId" | "toolchainId" | "title">,
+	kind: SessionMessageKind,
 	messageIds: readonly string[],
 ) {
-	deps.memory?.blockMessagesInTransaction(tx, {
-		conversationId,
+	recordSessionMessages(tx, {
+		conversationId: session.conversationId,
+		sessionId: session.id,
+		toolchainId: session.toolchainId,
+		title: session.title,
+		kind,
 		messageIds,
-		reason: "specialist_dialogue",
 	});
 }
 

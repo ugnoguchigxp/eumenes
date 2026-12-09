@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { hash } from "../../capabilities";
 import type { ExecutionSource } from "../../tool-runtime";
-import { byId } from "../repository";
+import { byId, sessionMessages } from "../repository";
 import type { DialogueDeps } from "./context";
 
 /** A completed originating conversation turn may own a still active parent. Notices never authorize it. */
@@ -19,7 +19,9 @@ export function executionSourceInTransaction(
 		found.message.conversationId !== run.conversationId ||
 		deps.memory
 			?.blockedMessageIdsOfConversationInTransaction(db, run.conversationId)
-			.includes(run.inputMessageId)
+			.includes(run.inputMessageId) ||
+		// A specialist session's utterance is its own source (`specialistExecutionSourceInTransaction`), not the main one.
+		sessionMessages(db, [run.inputMessageId]).size > 0
 	)
 		return null;
 	return {

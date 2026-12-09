@@ -15,6 +15,10 @@ export function createLiveBridge() {
 	let liveVoice: ReturnType<typeof buildLiveVoice> | undefined;
 	/** The agency's ear for the user's voice reaching the server (the voice service is built after the agency). */
 	const voiceInput = new Set<() => void>();
+	const speechStarts = new Set<() => void>();
+	const speechStarted = () => {
+		for (const listener of speechStarts) listener();
+	};
 	const externalOutput: ExternalOutputPort = {
 		active: (tx, id) => liveVoice?.externalOutput.active(tx, id) ?? false,
 		reattach: (tx, id, conv, input) =>
@@ -30,6 +34,12 @@ export function createLiveBridge() {
 	};
 	return {
 		externalOutput,
+		onSpeechStart(listener: () => void) {
+			speechStarts.add(listener);
+			return () => {
+				speechStarts.delete(listener);
+			};
+		},
 		agency: {
 			routeSpeechInTransaction: ((tx, id, text, origin) =>
 				liveVoice?.live.proposeInTransaction(tx, id, text, origin) ??
@@ -86,7 +96,9 @@ export function createLiveBridge() {
 				undefined,
 				() => liveVoice?.live.isActive("main") ?? false,
 			);
+			voice.onSpeechStart(speechStarted);
 			voice.onInput(() => {
+				speechStarted();
 				for (const listener of voiceInput) listener();
 			});
 			liveVoice = buildLiveVoice({
@@ -96,6 +108,7 @@ export function createLiveBridge() {
 				dialogue,
 				memory,
 				agency,
+				speechStarted,
 				stopLegacy: async () => {
 					await voice.pauseAll();
 					await serviceTests.pauseVoice();

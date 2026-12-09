@@ -1,0 +1,104 @@
+.person-model-workspace {
+	display: grid;
+	gap: 1rem;
+	padding: 1rem;
+	max-width: 58rem;
+	margin-inline: auto;
+}
+.person-model-workspace section,
+.person-model-form {
+	display: grid;
+	gap: 0.8rem;
+}
+.person-model-workspace label:not(.person-model-check) {
+	display: grid;
+	gap: 0.35rem;
+}
+.person-model-workspace :is(button, input, select, textarea) {
+	font: inherit;
+	color: inherit;
+}
+.person-model-workspace
+	:is(input:not([type="checkbox"]), select, textarea, button) {
+	border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+	border-radius: 0.45rem;
+	background: transparent;
+	padding: 0.48rem 0.65rem;
+}
+.person-model-workspace button {
+	width: fit-content;
+	cursor: pointer;
+}
+.person-model-workspace button[aria-pressed="true"] {
+	background: color-mix(in srgb, currentColor 13%, transparent);
+	font-weight: 600;
+}
+.person-model-workspace button:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+.person-model-workspace :is(p, h3, ul, blockquote) {
+	margin: 0;
+}
+.person-model-workspace textarea {
+	resize: vertical;
+}
+.person-model-row,
+.person-model-check {
+	display: flex;
+	gap: 0.6rem;
+	align-items: flex-start;
+}
+.person-model-row {
+	flex-wrap: wrap;
+	align-items: center;
+}
+.person-model-check input {
+	flex: none;
+	margin-top: 0.35em;
+}
+.person-model-card {
+	display: grid;
+	gap: 0.55rem;
+	border: 1px solid color-mix(in srgb, currentColor 17%, transparent);
+	border-radius: 0.6rem;
+	padding: 0.75rem;
+}
+.person-model-card.person-model-row {
+	display: flex;
+}
+.person-model-tree,
+.person-model-tree ul,
+.person-model-questions {
+	list-style: none;
+	padding-inline-start: 0;
+}
+.person-model-branch {
+	display: grid;
+	gap: 0.35rem;
+	overflow-wrap: anywhere;
+}
+.person-model-branch ul {
+	display: grid;
+	gap: 0.65rem;
+	padding-inline-start: 1rem;
+	border-inline-start: 1px solid
+		color-mix(in srgb, currentColor 25%, transparent);
+}
+.person-model-evidence blockquote {
+	margin-block: 0.45rem;
+	padding-inline-start: 0.6rem;
+	border-inline-start: 2px solid
+		color-mix(in srgb, currentColor 35%, transparent);
+	white-space: pre-wrap;
+}
+.person-model-questions li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+	justify-content: space-between;
+	margin-block: 0.45rem;
+}
+.person-model-workspace small {
+	color: color-mix(in srgb, currentColor 78%, transparent);
+}

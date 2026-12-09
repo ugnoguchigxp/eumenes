@@ -73,6 +73,8 @@ const launcherEntry = z
 		/** The artifact's adapter; the server sends all of them as `adapterRefs`. */
 		adapterRef: z.string().nullish(),
 		adapterRefs: z.array(z.string()).optional(),
+		/** Sending from this screen talks to its session (spec dedicated-agents-shared-memory 2026-12-09 §4.4). */
+		screenBound: z.literal(true).optional(),
 		launcher: z
 			.looseObject({
 				label: z.string().min(1),
