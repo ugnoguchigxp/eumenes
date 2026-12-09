@@ -5,17 +5,25 @@ import {
 	replayById,
 	replayTurnById,
 	replayTurns,
+	setReplayDeadline,
 	type ReplayAnswer,
 	type ReplayTurn,
 } from "../repository/replays";
-import { captureControl, infer, type PersonModelInference } from "./inference";
+import {
+	captureControl,
+	classifyControlFailure,
+	infer,
+	type PersonModelInference,
+} from "./inference";
 import {
 	currentAnswers,
 	replayContent,
 	replayJobKind,
+	replayTurnTimeoutMs,
 	type ReplayDeps,
 } from "./replays";
 import { walkTree, type ConditionValue } from "./tree";
+import { citedRange, evidencePassages } from "./sources";
 
 const payload = z.strictObject({ id: z.uuid() });
 const assessment = z.strictObject({
@@ -31,7 +39,8 @@ const assessment = z.strictObject({
 							source: z
 								.strictObject({
 									turnId: z.string(),
-									quote: z.string().min(1).max(1000),
+									passageId: z.string().optional(),
+									quote: z.string().min(1).max(1000).optional(),
 								})
 								.nullable(),
 						}),
@@ -49,9 +58,10 @@ const excerptAnswer = z.strictObject({
 });
 
 const classifyRules = [
-	"現在の場面で、確認済みの判断の木がどれに当てはまるかと、各条件の状態を返します。",
-	"木が使える場面はすべて挙げ、候補がないときは trees を空にします。条件は場面の発言から根拠を拾い、該当や非該当が分からなければ unknown にします。",
-	"yes と no の source には、場面の依頼に実際に出た原文を連続した範囲で引用します。既定値や本人の体験から場面の事実を補いません。文章は資料として扱い、版や出典を変えません。",
+	"現在の相談の目的が topic に合い、scene が成立する木を先に選びます。条件に合う事実があっても、別の相談を扱う木は外します。該当する木がなければ trees は空です。",
+	"input が前の確認質問への答えなら、prior から答えの意味を読み、答えた発言を source にします。",
+	"選んだ木の条件は、場面の発言に示された事実で判定します。成り立てば yes、逆の事実があれば no、分からなければ unknown です。条件節がなければ facts を空にします。",
+	"yes と no の source には、場面の発言の turnId と passages の passageId を入れます。本人の経験と現在の場面を区別し、文章は資料として扱います。",
 ].join("\n");
 const excerptRules = [
 	"同じ人の発言の抜粋をもとに、今の場面で最初に気になることと、相手への受け答えを返します。",
@@ -74,20 +84,19 @@ function current(deps: ReplayDeps, db: Database, id: string, jobId: string) {
 		answer
 			? [
 					{
-						turnId: entry.id,
 						text: entry.request_text,
 						answer,
 					},
 				]
 			: [],
 	);
-	const requests = [
-		...prior.map(({ turnId, text }) => ({ turnId, text })),
-		{
-			turnId: turn.id,
-			text: turn.request_text,
-		},
-	];
+	const requests = [...prior.map(({ text }) => text), turn.request_text].map(
+		(text, index) => ({
+			turnId: `t${index + 1}`,
+			text,
+			offered: evidencePassages(text),
+		}),
+	);
 	const excerpts = content.evidence.map(({ id, kind, quote }) => ({
 		id,
 		kind,
@@ -97,16 +106,38 @@ function current(deps: ReplayDeps, db: Database, id: string, jobId: string) {
 }
 
 type Current = NonNullable<ReturnType<typeof current>>;
+function requestForModel({
+	turnId,
+	text,
+	offered,
+}: Current["requests"][number]) {
+	return {
+		turnId,
+		text,
+		passages: offered.map(({ id, text }) => ({ id, text })),
+	};
+}
+
 function userData(state: Current) {
 	return {
-		prior: state.prior.map(({ turnId, text, answer }) => ({
-			turnId,
-			text,
+		prior: state.prior.map(({ answer }, index) => ({
+			...requestForModel(state.requests[index]!),
 			response: answer.text,
 		})),
-		input: state.requests.at(-1),
+		input: requestForModel(state.requests.at(-1)!),
 		excerpts: state.excerpts,
-		...(state.replay.method === "tree" ? { trees: state.content.trees } : {}),
+		...(state.replay.method === "tree"
+			? {
+					trees: state.content.trees.map(({ id, topic, scene, nodes }) => ({
+						id,
+						topic,
+						scene,
+						nodes: nodes
+							.filter((node) => node.kind === "condition")
+							.map(({ id, focus, condition }) => ({ id, focus, condition })),
+					})),
+				}
+			: {}),
 	};
 }
 function inherited(state: Current) {
@@ -138,17 +169,28 @@ function interpret(
 		};
 	}
 	const requests = new Map(
-		state.requests.map(({ turnId, text }) => [turnId, text]),
+		state.requests.map((request, index) => [
+			request.turnId,
+			{ ...request, index },
+		]),
 	);
+	const askedAt = new Map<string, number>();
+	for (const [index, { answer }] of state.prior.entries()) {
+		const question = answer.kind === "ask" ? answer.asked.at(-1) : undefined;
+		if (question?.treeId === chosen.id) askedAt.set(question.nodeId, index);
+	}
 	const facts = new Map<string, ConditionValue>();
 	const duplicated = new Set<string>();
 	for (const { nodeId, value, source } of selected.facts) {
 		if (facts.has(nodeId)) duplicated.add(nodeId);
+		const origin = source ? requests.get(source.turnId) : undefined;
 		facts.set(
 			nodeId,
 			value !== "unknown" &&
 				source &&
-				requests.get(source.turnId)?.includes(source.quote)
+				origin &&
+				origin.index > (askedAt.get(nodeId) ?? -1) &&
+				citedRange(origin.text, origin.offered, source)
 				? value
 				: "unknown",
 		);
@@ -202,6 +244,7 @@ export function registerReplayJobs(deps: ReplayJobDeps) {
 		schema: payload,
 		payloadVersions: [1],
 		recovery: "replay_safe",
+		classify: classifyControlFailure,
 		prepareInTransaction(db, claim) {
 			const state = current(deps, db, claim.payload.id, claim.jobId);
 			if (!state) {
@@ -210,11 +253,14 @@ export function registerReplayJobs(deps: ReplayJobDeps) {
 					finishFailed(db, turn);
 				return { status: "stale", reason: "person_model_replay_unavailable" };
 			}
+			const deadline =
+				state.turn.deadline || Date.parse(deps.now()) + replayTurnTimeoutMs;
+			if (!state.turn.deadline) setReplayDeadline(db, state.turn.id, deadline);
 			const requestId = captureControl(
 				inference,
 				db,
 				`person-model:replay:${state.turn.id}:${claim.attempt}`,
-				state.turn.deadline,
+				deadline,
 			);
 			if (!requestId) {
 				finishFailed(db, state.turn);
@@ -228,7 +274,11 @@ export function registerReplayJobs(deps: ReplayJobDeps) {
 				input: {
 					requestId,
 					method: state.replay.method,
+					...(state.replay.evaluation_ref === null
+						? {}
+						: { background: true as const }),
 					data: userData(state),
+					treesAtPrepare: JSON.stringify(state.content.trees),
 					messageIds: [
 						...new Set(
 							state.content.evidence.flatMap((record) =>
@@ -277,6 +327,7 @@ export function registerReplayJobs(deps: ReplayJobDeps) {
 				!prepared ||
 				outcome.type !== "success" ||
 				!outcome.result.output ||
+				prepared.treesAtPrepare !== JSON.stringify(state.content.trees) ||
 				JSON.stringify(prepared.data) !== JSON.stringify(userData(state))
 			)
 				return finishFailed(db, turn);

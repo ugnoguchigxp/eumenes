@@ -5,6 +5,22 @@
 	max-width: 58rem;
 	margin-inline: auto;
 }
+.person-model-blind-scoring {
+	inset: 0;
+	margin: 0;
+	padding: 0;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	border: 0;
+}
+.person-model-scoring-heading {
+	position: sticky;
+	top: 0;
+	justify-content: space-between;
+	padding-block: 0.5rem;
+}
 .person-model-workspace section,
 .person-model-form {
 	display: grid;

@@ -181,7 +181,6 @@ type Services = {
 	available: () => boolean;
 	receipt(db: Database, id: string): unknown;
 	saveReceipt(db: Database, id: string, receipt: unknown): void;
-	wake: () => void;
 };
 function validate<O extends Operation>(
 	operation: O,
@@ -458,6 +457,6 @@ export function createPersonModelAdapter(s: Services): DomainAdapter {
 			};
 		},
 		targetInput: () => ({}),
-		afterCommit: s.wake,
+		afterCommit: s.replays.flushCancellations,
 	};
 }

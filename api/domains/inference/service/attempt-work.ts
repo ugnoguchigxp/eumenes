@@ -125,6 +125,7 @@ export function callOptionsFor(
 					!!r.outputContract ||
 						!!r.session?.outputSchema ||
 						r.row.structuredOutput,
+					source === "cloud",
 				)
 			: {}),
 		// Every strict schema goes out in the provider's form (on LARM, without the length ranges its grammar fails on).

@@ -199,7 +199,13 @@ export interface SessionTurnObserver {
 	promptInTransaction(
 		tx: Database,
 		address: SessionTurnAddress,
-	): { stamp: string; data: unknown; messageIds?: string[] } | null;
+	): {
+		stamp: string;
+		data: unknown;
+		messageIds?: string[];
+		/** The offered proposal IDs. An empty list means a reply cannot deliver a proposal. */
+		proposalIds?: string[];
+	} | null;
 	canReplyInTransaction(
 		tx: Database,
 		address: SessionTurnAddress,

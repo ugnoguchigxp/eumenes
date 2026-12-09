@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, type FormEvent } from "react";
 import type {
 	DispatchPersonModel,
 	PersonModelEvaluation,
@@ -112,14 +112,81 @@ function Rate({
 					{label}
 				</label>
 			))}
-			<FivePoints
-				label="本人が見た言葉選び・説明の長さ・相手への配慮"
-				name="style"
-			/>
+			{trial.styleRequired !== false && (
+				<FivePoints
+					label="本人が見た言葉選び・説明の長さ・相手への配慮"
+					name="style"
+				/>
+			)}
 			<button type="submit" disabled={pending}>
 				方式を伏せた採点を保存
 			</button>
 		</form>
+	);
+}
+
+export function BlindScoring({
+	evaluation,
+	act,
+	pending,
+	message,
+	close,
+}: {
+	evaluation: PersonModelEvaluation;
+	act: DispatchPersonModel;
+	pending: boolean;
+	message: string;
+	close(): void;
+}) {
+	const dialogRef = useRef<HTMLDialogElement>(null);
+	const title = useId();
+	useLayoutEffect(() => {
+		const dialog = dialogRef.current;
+		if (dialog && !dialog.open) dialog.showModal();
+	}, []);
+	return (
+		<dialog
+			ref={dialogRef}
+			aria-labelledby={title}
+			className="person-model-blind-scoring bg-background text-foreground"
+			onCancel={(event) => {
+				event.preventDefault();
+				close();
+			}}
+		>
+			<div className="person-model-workspace">
+				<header className="person-model-scoring-heading person-model-row bg-background">
+					<h2 id={title}>方式を伏せた採点</h2>
+					<button type="button" onClick={close}>
+						採点を閉じる
+					</button>
+				</header>
+				{message && <p role="status">{message}</p>}
+				{evaluation.rubric && <p>{evaluation.rubric}</p>}
+				{evaluation.trials.map((trial) => (
+					<Rate
+						key={trial.trialId}
+						trial={trial}
+						pending={pending}
+						submit={(form) =>
+							void act("eval-rate", {
+								evaluationRevision: String(evaluation.revision),
+								trialId: trial.trialId,
+								rating: JSON.stringify({
+									...Object.fromEntries(
+										scoreLabels.map(([name]) => [name, checked(form, name)]),
+									),
+									style:
+										trial.styleRequired === false
+											? null
+											: Number(value(form, "style")),
+								}),
+							})
+						}
+					/>
+				))}
+			</div>
+		</dialog>
 	);
 }
 
@@ -236,7 +303,7 @@ export function EvaluationPanel({
 						maxLength={64000}
 						required
 						placeholder={
-							'{ "studyId": "pilot1", "participant": 1, "topic": "B", "cases": […], "fixedQuestions": [] }'
+							'{ "studyId": "pilot1", "participant": 1, "topic": "B", "cases": […], "styleCaseIds": ["場面ID"], "fixedQuestions": [] }'
 						}
 					/>
 				</label>
@@ -245,7 +312,48 @@ export function EvaluationPanel({
 				</button>
 			</form>
 		);
+	return (
+		<>
+			<EvaluationStep
+				model={model}
+				evaluation={evaluation}
+				pending={pending}
+				act={act}
+			/>
+			{evaluation.state !== "score" && evaluation.result !== null && (
+				<details open>
+					<summary>
+						{evaluation.state === "complete"
+							? "集計用の評価結果"
+							: "集計用の採録結果"}
+					</summary>
+					{evaluation.state !== "complete" && <p>比較評価は保留中です。</p>}
+					<pre>{JSON.stringify(evaluation.result, null, 2)}</pre>
+				</details>
+			)}
+		</>
+	);
+}
+
+function EvaluationStep({
+	model,
+	evaluation,
+	pending,
+	act,
+}: {
+	model: PersonModelView;
+	evaluation: PersonModelEvaluation;
+	pending: boolean;
+	act: DispatchPersonModel;
+}) {
 	const base = { evaluationRevision: String(evaluation.revision) };
+	if (evaluation.incompleteReplay)
+		return (
+			<p>
+				応答がそろった試行は{evaluation.incompleteReplay.ready}件です。
+				失敗・取消は{evaluation.incompleteReplay.failed}件です。
+			</p>
+		);
 	if (evaluation.failed)
 		return (
 			<p>
@@ -388,30 +496,7 @@ export function EvaluationPanel({
 				</>
 			);
 		case "score":
-			return (
-				<>
-					{evaluation.rubric && <p>{evaluation.rubric}</p>}
-					{evaluation.trials.map((trial) => (
-						<Rate
-							key={trial.trialId}
-							trial={trial}
-							pending={pending}
-							submit={(form) =>
-								void act("eval-rate", {
-									...base,
-									trialId: trial.trialId,
-									rating: JSON.stringify({
-										...Object.fromEntries(
-											scoreLabels.map(([name]) => [name, checked(form, name)]),
-										),
-										style: Number(value(form, "style")),
-									}),
-								})
-							}
-						/>
-					))}
-				</>
-			);
+			return null;
 		case "audit":
 			return evaluation.trials.map((trial) => (
 				<div className="person-model-card" key={trial.trialId}>
@@ -453,11 +538,6 @@ export function EvaluationPanel({
 				</div>
 			));
 		case "complete":
-			return (
-				<details open>
-					<summary>集計用の評価結果</summary>
-					<pre>{JSON.stringify(evaluation.result, null, 2)}</pre>
-				</details>
-			);
+			return null;
 	}
 }

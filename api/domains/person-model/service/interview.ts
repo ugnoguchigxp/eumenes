@@ -175,6 +175,7 @@ function interviewer(deps: InterviewDeps): SessionTurnObserver {
 			),
 			data,
 			messageIds: [...new Set(messageIds)],
+			proposalIds: questions.map(({ id }) => id),
 		};
 	};
 	return {

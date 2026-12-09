@@ -1,6 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import {
+	afterUtterance,
+	searchThenDelegate,
+	toolResults,
+} from "../../api/application/toolchain/conversation-script.fixture";
 import { harness } from "../../api/application/toolchain/toolchain.fixture";
 import {
 	createContinuityService,
@@ -16,6 +21,10 @@ const topic = "予定変更時の連絡";
 const example = "向かっている人には、次の場所を決める前に一報します。";
 const question = "もし誰も出発していなかったら、いつ知らせますか？";
 const shortAnswer = "それなら変更先を決めてから知らせます。";
+const startRequest =
+	"私の判断や受け答えを、会話を続けながら人物モデルに残したいです。";
+const savedQuestion = "何を保存しましたか？";
+const sharedResult = "人物モデルの確認版を保存した。";
 const emptyUpdate = {
 	evidence: [],
 	trees: [],
@@ -35,27 +44,116 @@ const mime: Record<string, string> = {
 	".woff2": "font/woff2",
 };
 
-test("the registered workspace collects a chat turn, confirms a branch, and runs the saved model", async ({
+async function expectStoppedReport(model: Locator) {
+	await model
+		.getByRole("combobox", { name: "人物モデル", exact: true })
+		.selectOption("");
+	await model.getByLabel("表示名").fill("中断した採録の検証");
+	await model.getByLabel("知りたい観点（1行に1件）").fill(topic);
+	await model.getByRole("button", { name: "モデルを作成" }).click();
+	await model.getByRole("button", { name: "評価", exact: true }).click();
+	const cases = [
+		...Array.from({ length: 6 }, (_, pair) =>
+			[0, 1].map((side) => ({
+				id: `case-${pair}-${side}`,
+				pairId: `pair-${pair}`,
+				kind: pair < 3 ? "condition" : "surface",
+				scene: `評価場面 ${pair} の ${side}`,
+				clues: [],
+			})),
+		).flat(),
+		{
+			id: "outside",
+			pairId: null,
+			kind: "outside",
+			scene: "範囲外",
+			clues: [],
+		},
+		{
+			id: "insufficient",
+			pairId: null,
+			kind: "insufficient",
+			scene: "情報不足",
+			clues: [],
+		},
+	];
+	await model.getByLabel("評価計画（JSON）").fill(
+		JSON.stringify({
+			studyId: "stopped-fixture",
+			participant: 1,
+			topic: "B",
+			cases,
+			styleCaseIds: ["case-0-0"],
+			fixedQuestions: [],
+		}),
+	);
+	await model.getByRole("button", { name: "評価計画を登録" }).click();
+	await model.getByLabel("独立した評価者が確認した判断点").fill("0");
+	await model.getByLabel("うち自発的な発言で得た判断点").fill("0");
+	await model.getByLabel("同じ質問を繰り返した回数").fill("0");
+	await model.getByLabel("本人が感じた質問の自然さ").selectOption("4");
+	await model.getByLabel("本人が感じた答えやすさ").selectOption("4");
+	await model.getByLabel("会話を途中で終了した").check();
+	await model.getByRole("button", { name: "採録と下書きを確定" }).click();
+	const report = model
+		.locator("details")
+		.filter({ hasText: "集計用の採録結果" });
+	await expect(report.getByText("比較評価は保留中です。")).toBeVisible();
+	await expect(report.locator("pre")).toContainText('"rounds": 0');
+	await expect(report.locator("pre")).toContainText('"replay": null');
+}
+
+test("conversation opens the workspace, which captures a question, replays, shares, and saves a correction", async ({
 	playwright,
 }) => {
 	test.setTimeout(60000);
 	const dist = resolve(
 		process.env.EUMENES_PERSON_MODEL_BROWSER_DIST ?? "dist-web",
 	);
+	const replySchemas: Array<Record<string, unknown> | undefined> = [];
 	const h = await harness({
 		origin,
-		specialist: (messages) =>
-			messages.some(
+		firstRound: (tools, question, messages) => {
+			if (question === startRequest)
+				return searchThenDelegate(
+					({ id }) => id === "person-model.workspace",
+					startRequest,
+				)(messages);
+			if (question !== savedQuestion) return;
+			const [result] = toolResults(afterUtterance(messages), "read_memory");
+			if (result !== undefined)
+				return {
+					text: result.includes(sharedResult)
+						? sharedResult
+						: "保存結果が見つかりません。",
+				};
+			if (tools.some((tool) => tool.function.name === "read_memory"))
+				return {
+					calls: [{ name: "read_memory", args: { query: "人物モデル" } }],
+				};
+		},
+		specialist: (messages, _signal, options) => {
+			replySchemas.push(options?.jsonSchema);
+			const hasCandidate = messages.some(
 				({ content }) =>
 					content.startsWith("WORK_DATA=") &&
 					content.includes('"id":"if_none"'),
-			)
-				? {
-						action: "reply",
-						text: question,
-						proposal: { id: "if_none", excerpt: question, hypothetical: true },
-					}
-				: { action: "reply", text: "連絡の順番が分かりました。" },
+			);
+			if (!hasCandidate)
+				return { action: "reply", text: "連絡の順番が分かりました。" };
+			const repaired = messages.some(({ content }) =>
+				content.includes("質問文を proposal.excerpt の一か所にだけ入れます"),
+			);
+			return {
+				action: "reply",
+				...(repaired
+					? { preface: "連絡の順番を確かめたいです。" }
+					: {
+							text: `事情が分かりました。連絡の順番を確かめたいです。${question}`,
+						}),
+				proposal: { id: "if_none", excerpt: question, hypothetical: true },
+			};
+		},
 		personModel: (messages) => {
 			const { input, premises } = JSON.parse(messages.at(-1)!.content) as {
 				input: { turnId: string; text: string };
@@ -146,15 +244,17 @@ test("the registered workspace collects a chat turn, confirms a branch, and runs
 						],
 					},
 				],
-				resolved: ["if_none"],
+				resolved: [{ id: "if_none", evidenceIds: ["alternative"] }],
 			};
 		},
 	});
 	const browser = await playwright.chromium.launch({ args: ["--mute-audio"] });
 	try {
+		await h.memory!.setEnabled(true);
 		const page = await browser.newPage({
 			viewport: { width: 1280, height: 850 },
 		});
+		page.setDefaultTimeout(8000);
 		await page.route("**/*", async (route) => {
 			const request = route.request();
 			const url = new URL(request.url());
@@ -200,14 +300,6 @@ test("the registered workspace collects a chat turn, confirms a branch, and runs
 			}
 		});
 		await page.goto(origin);
-		await openFromLauncher(page, "人物モデル");
-		const model = page.locator(".person-model-workspace");
-		await model.getByLabel("表示名").fill("継承モデルの検証");
-		await model.getByLabel("知りたい観点（1行に1件）").fill(topic);
-		await model.getByRole("button", { name: "モデルを作成" }).click();
-		await model.getByRole("checkbox", { name: /この観点について/ }).check();
-		await model.getByRole("button", { name: "採録を始める" }).click();
-		await expect(model.getByText(/採録中/)).toBeVisible();
 		const conversation = page.getByRole("region", { name: "会話" });
 		async function send(text: string) {
 			await conversation
@@ -230,9 +322,31 @@ test("the registered workspace collects a chat turn, confirms a branch, and runs
 			expect(completed?.status).toBe("completed");
 			return completed!;
 		}
-		await send(example);
+		const entry = await send(startRequest);
+		expect(entry.artifactOpenRevisionId).toBe(
+			"artifact:person-model.workspace@1",
+		);
+		expect(h.queue.list({ kind: "person-model.capture" }).items).toHaveLength(
+			0,
+		);
+		const model = page.locator(".person-model-workspace");
+		await model.getByLabel("表示名").fill("継承モデルの検証");
+		await model.getByLabel("知りたい観点（1行に1件）").fill(topic);
+		await model.getByRole("button", { name: "モデルを作成" }).click();
+		await model.getByRole("checkbox", { name: /この観点について/ }).check();
+		await model.getByRole("button", { name: "採録を始める" }).click();
+		await expect(model.getByText(/採録中/)).toBeVisible();
+		replySchemas.splice(0);
+		const first = await send(example);
+		expect(first.artifactOpenRevisionId).toBeUndefined();
+		expect(replySchemas[0]?.properties).toBeDefined();
+		expect(replySchemas[0]?.properties).not.toHaveProperty("proposal");
 		await expect(model.getByText(question, { exact: true })).toBeVisible();
 		const asked = await send("さっきの連絡の話の続きです。");
+		expect(replySchemas[1]).toMatchObject({
+			properties: { proposal: { properties: { id: { enum: ["if_none"] } } } },
+		});
+		expect(replySchemas[2]).toEqual(replySchemas[1]);
 		await expect(
 			conversation.getByRole("paragraph").filter({ hasText: question }),
 		).toBeVisible();
@@ -264,6 +378,10 @@ test("the registered workspace collects a chat turn, confirms a branch, and runs
 			.check();
 		await model.getByRole("button", { name: "選んだ経路を保存" }).click();
 		await model.getByRole("button", { name: "再現利用を許可" }).click();
+		await model.getByRole("button", { name: "成果を通常会話へ共有" }).click();
+		await expect(
+			model.getByRole("button", { name: "成果共有を取り消す" }),
+		).toBeVisible();
 		await model.getByRole("button", { name: "再現", exact: true }).click();
 		await model.getByRole("button", { name: "保存版 1 で開始" }).click();
 		await model
@@ -283,6 +401,34 @@ test("the registered workspace collects a chat turn, confirms a branch, and runs
 		).toBeVisible();
 		await closeArtifact(page, "人物モデル");
 		await expect(page.locator(".conversation-addressee")).toContainText("通常");
+		const ordinary = await send(savedQuestion);
+		expect(ordinary.specialistSessionId).toBeNull();
+		await expect(
+			conversation.getByText(sharedResult, { exact: true }),
+		).toBeVisible();
+
+		await openFromLauncher(page, "人物モデル");
+		await model
+			.getByRole("combobox", { name: "人物モデル", exact: true })
+			.selectOption({
+				label: "継承モデルの検証",
+			});
+		await model.getByRole("button", { name: "確認と保存" }).click();
+		const branch = model
+			.locator(".person-model-branch")
+			.filter({
+				has: page.getByRole("checkbox", { name: "先にその人へ一報します。" }),
+			})
+			.last();
+		await branch.getByText("訂正", { exact: true }).click();
+		await branch.getByLabel("訂正する項目").selectOption("response");
+		const correction = "向かっている人に、最初に電話で伝えます。";
+		await branch.getByLabel("本人の訂正").fill(correction);
+		await branch.getByRole("button", { name: "訂正を保存" }).click();
+		await model.getByRole("checkbox", { name: correction }).check();
+		await model.getByRole("button", { name: "選んだ経路を保存" }).click();
+		await expect(model.getByText("保存版 2", { exact: true })).toBeVisible();
+		await expectStoppedReport(model);
 	} finally {
 		await browser.close();
 		await h.close();

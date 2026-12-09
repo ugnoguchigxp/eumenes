@@ -40,6 +40,7 @@ export type ReplayTurn = {
 	request_text: string;
 	state: "queued" | "completed" | "cancelled" | "failed";
 	job_id: string | null;
+	/** Zero for an evaluation turn that is still waiting for its first inference. */
 	deadline: number;
 	answer_json: string | null;
 };
@@ -91,6 +92,23 @@ export function replayTurns(db: Database, replayId: string): ReplayTurn[] {
 		)
 		.all(replayId);
 }
+
+export function pendingReplayJobs(
+	db: Database,
+	modelId: string,
+	version: number,
+) {
+	return db
+		.query<{ jobId: string }, [string, number]>(
+			`SELECT turn.job_id AS jobId
+			FROM person_model_replay_turns AS turn
+			JOIN person_model_replays AS replay ON replay.id = turn.replay_id
+			WHERE replay.model_id = ? AND replay.version = ?
+			  AND turn.state = 'queued' AND turn.job_id IS NOT NULL`,
+		)
+		.all(modelId, version)
+		.map(({ jobId }) => jobId);
+}
 export function turnAtRevision(
 	db: Database,
 	replayId: string,
@@ -121,6 +139,11 @@ export function setReplayJob(db: Database, id: string, jobId: string) {
 		jobId,
 		id,
 	);
+}
+export function setReplayDeadline(db: Database, id: string, deadline: number) {
+	db.query(
+		"UPDATE person_model_replay_turns SET deadline=? WHERE id=? AND deadline=0",
+	).run(deadline, id);
 }
 export function finishReplayTurn(
 	db: Database,

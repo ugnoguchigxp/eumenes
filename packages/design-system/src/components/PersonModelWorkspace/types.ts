@@ -96,6 +96,7 @@ export type PersonModelEvaluation = {
 		trialId: string;
 		caseId: string;
 		scene: string;
+		styleRequired?: boolean;
 		answers: string[];
 		clues: Array<{ id: string; whenAsked: string }>;
 		baseline?: { focus: string; response: string; action: string };
@@ -103,6 +104,7 @@ export type PersonModelEvaluation = {
 		evidence?: PersonModelEvidence[];
 	}>;
 	failed: boolean;
+	incompleteReplay?: { ready: number; failed: number } | null;
 	canScore: boolean;
 	result: unknown;
 };

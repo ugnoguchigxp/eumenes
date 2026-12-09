@@ -11,7 +11,9 @@ import {
 	linkAnswer,
 	unfinishedSessionRuns,
 	patchSession,
+	saveRunArtifactOpen,
 	sessionById,
+	sessionEvents,
 	setRunSession,
 	transition,
 	type SessionRecord,
@@ -42,6 +44,7 @@ import type { TurnInput, TurnOutput } from "./specialist-turn";
 import { startSpecialistSession } from "./specialist-start";
 import { specialistHandoffReferences } from "./specialist-handoff-context";
 import { observedTextTurn } from "./specialist-turn-observer";
+import { artifactLaunchers } from "./artifact-open";
 
 function failTurn(
 	deps: DialogueDeps,
@@ -202,15 +205,15 @@ export function settleSpecialistTurn(
 	);
 	if (refusal || !session) return failTurn(deps, tx, run, refusal ?? "x");
 	let deliveredExcerpt: string | undefined;
+	let targetUnselected: boolean;
 	try {
-		if (
-			!deps.specialist?.workStateInTransaction(
-				tx,
-				session.adapterRef,
-				session.workRef,
-			)
-		)
-			return failTurn(deps, tx, run, "specialist_work_revoked");
+		const work = deps.specialist?.workStateInTransaction(
+			tx,
+			session.adapterRef,
+			session.workRef,
+		);
+		if (!work) return failTurn(deps, tx, run, "specialist_work_revoked");
+		targetUnselected = work.savedRef === null;
 		if (run.sourceKind === "notice") {
 			deliveredExcerpt = observationExcerpt(
 				specialistObservation(deps, tx, run.id, session),
@@ -256,7 +259,7 @@ export function settleSpecialistTurn(
 			: outcome.result.action;
 	const replyText = "text" in action ? action.text : undefined;
 	const observed = replyText ? observedTextTurn(deps, tx, run, session) : null;
-	if (replyText && input.observedTurnStamp !== undefined) {
+	if (replyText && input.observedTurn) {
 		const proposal = action.kind === "reply" ? action.proposal : undefined;
 		const at = proposal ? replyText.indexOf(proposal.excerpt) : -1;
 		const exact =
@@ -266,7 +269,7 @@ export function settleSpecialistTurn(
 			!observed?.observer.canReplyInTransaction(
 				tx,
 				observed.address,
-				input.observedTurnStamp,
+				input.observedTurn.stamp,
 				proposal,
 			)
 		) {
@@ -307,6 +310,25 @@ export function settleSpecialistTurn(
 	if (settled === "applied") {
 		saveSpecialistAdoption(tx, run.id, run.revision, proofs);
 		if (outcome.result.asked) markSpecialistAsked(tx, run.id);
+		if (
+			action.kind === "reply" &&
+			observed &&
+			input.set.screenTargetRequired &&
+			targetUnselected &&
+			sessionEvents(tx, session.id).some(
+				(event) =>
+					event.kind === "handover" &&
+					event.runId === run.id &&
+					event.source === undefined &&
+					event.previousSessionId === undefined,
+			) &&
+			artifactLaunchers(deps, tx).some(
+				({ id, toolchainId }) =>
+					id === session.artifactRevisionId &&
+					toolchainId === session.toolchainId,
+			)
+		)
+			saveRunArtifactOpen(tx, run.id, session.artifactRevisionId);
 	}
 	return settled;
 }

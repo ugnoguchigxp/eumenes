@@ -124,6 +124,7 @@ const pane = z.object({
 					trialId: modelRef,
 					caseId: z.string(),
 					scene: z.string(),
+					styleRequired: z.boolean().optional(),
 					answers: z.array(z.string()),
 					clues: z.array(z.object({ id: z.string(), whenAsked: z.string() })),
 					baseline: z
@@ -138,6 +139,9 @@ const pane = z.object({
 				}),
 			),
 			failed: z.boolean(),
+			incompleteReplay: z
+				.object({ ready: revision, failed: revision })
+				.nullish(),
 			canScore: z.boolean(),
 			result: z.unknown(),
 		})
@@ -163,6 +167,8 @@ const rejectionMessages: Record<string, string> = {
 		"登録済みの予備問と場面対を確認してください。",
 	person_model_evaluation_plan_invalid:
 		"出題、採点基準、割付を確認してください。",
+	person_model_evaluation_style_invalid:
+		"話し方の評点は、指定された場面で1〜5を入力してください。",
 };
 const mounted = createLiveScreen<{
 	show(ref: string): void;

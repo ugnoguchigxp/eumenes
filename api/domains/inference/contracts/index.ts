@@ -13,6 +13,8 @@ export type Messages = ChatMessage[];
 export type ControlContract = {
 	instructions: string;
 	outputSchema: unknown;
+	/** On a structured cloud request, the provider's strict representation of this answer. */
+	cloudOutputSchema?: Record<string, unknown>;
 	/** Host opt-in for the isolated public search worker. */
 	nativeWebSearch?: true;
 };
@@ -42,8 +44,9 @@ export function promptTime(ms: number) {
 export function controlJsonOptions(
 	control: ControlContract | undefined,
 	structuredOutput: boolean,
+	cloud = false,
 ): { jsonOutput: true; jsonSchema?: Record<string, unknown> } {
-	const schema = control?.outputSchema;
+	const schema = (cloud && control?.cloudOutputSchema) || control?.outputSchema;
 	return structuredOutput &&
 		schema &&
 		typeof schema === "object" &&
