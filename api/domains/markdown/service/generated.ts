@@ -83,7 +83,11 @@ export function createGeneratedDocuments(
 				)
 					throw new Error("markdown_archive_unavailable");
 				const value: GeneratedReceipt["archive"] = result.ok
-					? { state: "saved", sourceId: result.entry.sourceId }
+					? {
+							state: "saved",
+							sourceId: result.entry.sourceId,
+							revision: result.entry.revision,
+						}
 					: { state: result.state, code: result.code };
 				db.query("UPDATE markdown_generated SET archive_json=? WHERE id=?").run(
 					JSON.stringify(value),
@@ -228,13 +232,18 @@ export function createGeneratedDocuments(
 				value.local = { state: "expired", code: "item_not_found" };
 			return value;
 		},
-		cancelInTransaction(db: Database, id: string, forget = false) {
+		cancelInTransaction(
+			db: Database,
+			id: string,
+			forget = false,
+			deferLocal = false,
+		) {
 			const r = generatedRow(db, id);
 			if (!r) return;
 			queue.cancelInTransaction(db, r.job_id, "markdown_source_invalid");
 			aborted.add(r.job_id);
 			const owner = hostFor(generatedValue(r).ownerRef);
-			if (owner && "forgetLocal" in owner) owner.forgetLocal(id);
+			if (!deferLocal && owner && "forgetLocal" in owner) owner.forgetLocal(id);
 			if (forget) {
 				db.query("DELETE FROM markdown_generated WHERE id=?").run(id);
 			} else

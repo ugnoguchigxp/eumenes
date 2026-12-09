@@ -268,6 +268,10 @@ export function createConversationService(
 			return latestEvent(db, id)?.kind === "added";
 		},
 		/** Current source state of a message: available / retracted / missing. */
+		ownerScope: () => ({
+			principal: outbox.principal,
+			scopeKey: outbox.scopeKey,
+		}),
 		sourceInTransaction(db: Database, id: string): ConversationSourceState {
 			return sourceState(db, id, outbox);
 		},

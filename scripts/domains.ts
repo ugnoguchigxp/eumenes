@@ -684,6 +684,7 @@ export const domains = {
 			"api/application/agency/memory-ref-staleness.test.ts",
 			"api/application/agency/system-context.test.ts",
 			"api/application/agency/note-documents.test.ts",
+			"api/application/agency/note-search.test.ts",
 			"api/application/agency/note-input.test.ts",
 			"api/application/agency/research-note-persistence.test.ts",
 			"api/application/agency/research-admission.test.ts",

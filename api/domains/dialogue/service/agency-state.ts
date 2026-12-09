@@ -12,6 +12,7 @@ import {
 	type AgencyActionDeps,
 	type AgencyStartInput,
 } from "./agency-actions";
+import { legacyResearchNote } from "./agency-note-history";
 import { agencyForgetting } from "./agency-forgetting";
 import { refreshAgencyDependencies } from "./agency-memory";
 import { staleAgencySources } from "./agency-sources";
@@ -183,6 +184,17 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 			if (!work) return "missing";
 			return work.revoked || work.returned ? "closed" : "accepted";
 		},
+		legacyResearchNoteInTransaction: (
+			db: Database,
+			conversationId: string,
+			documentId: string,
+		) =>
+			legacyResearchNote(
+				db,
+				deps.memory?.referenceInputs,
+				conversationId,
+				documentId,
+			),
 		staleSourcesInTransaction: (db: Database, refs: readonly string[]) =>
 			staleAgencySources(refs, () => catalog(db).map((c) => c.revisionId)),
 		observationsInTransaction: agencyObservations,

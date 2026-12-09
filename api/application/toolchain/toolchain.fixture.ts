@@ -559,6 +559,7 @@ export async function harness(options: HarnessOptions = {}) {
 				observedSources: appObservedSources,
 			})
 		: undefined;
+	if (memory) options.beforeMemoryRecovery?.({ store, memory, markdown });
 	await memory?.recover();
 	const toolchain = await createToolchain(store, queue, inference, web, {
 		apps: {
@@ -666,6 +667,7 @@ export async function harness(options: HarnessOptions = {}) {
 		image,
 		music,
 		markdown?.generated,
+		markdown?.noteSearch,
 	);
 	const knowledge =
 		options.knowledgeSelectionResourceId || options.knowledgeSource

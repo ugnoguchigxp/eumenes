@@ -167,6 +167,10 @@ export function registerForgetPurges(deps: {
 		),
 	);
 	memory.registerForgetPurge(
+		deps.noteDocuments.purgeInTransaction,
+		deps.noteDocuments.planForgetInTransaction,
+	);
+	memory.registerForgetPurge(
 		deps.agency.forgetInTransaction,
 		deps.agency.planForgetInTransaction,
 	);

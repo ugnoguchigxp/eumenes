@@ -8,6 +8,7 @@ import { getLogger } from "../../infrastructure/logger";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { appendAssistantMessage } from "./speech";
 import { currentInput } from "./input";
+import { adoptNoteSearch, noteInputsCurrent } from "./note-provenance";
 import { agendaSettingsKey } from "./always-on-settings";
 import {
 	deliverSpeak,
@@ -439,7 +440,8 @@ export async function collectAgendaResults(host: ResultHost) {
 			const ticket = c.tickets.find((t) => t.id === r.ticketId);
 			if (
 				!ticket ||
-				!currentInput(deps, db, { sources: ticket.inputs, complete: true })
+				!currentInput(deps, db, { sources: ticket.inputs, complete: true }) ||
+				(ticket.noteSearch && !noteInputsCurrent(deps, db, ticket.inputs))
 			) {
 				deps.state!.cancelInTransaction(db, r.rootId);
 				deps.state!.returnedInTransaction(db, r.rootId);
@@ -487,6 +489,7 @@ export async function collectAgendaResults(host: ResultHost) {
 			// Freeze the full body in the same transaction as adoption, before bounding the checkpoint preview.
 			if (note && deps.noteDocuments) {
 				const id = startNoteDocument(deps, db, c.id, note);
+				adoptNoteSearch(deps, db, c.id, ticket, note, id);
 				deps.goalResearchNoteInTransaction?.(db, {
 					id,
 					conversationId: c.id,

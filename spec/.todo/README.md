@@ -6,6 +6,8 @@
 - 外部依頼の文書を置いたことは、別チャットや外部サービスへの送信指示ではない。
 - 大きな設計変更や、合意されていない案は、実装前に現行設計と合わせて合意する。
 
+[今すぐやる](now.md) から着手できる残件を進める。着手や受入を止めている条件は [待ち条件と保留案](#待ち条件と保留案) から辿れる。
+
 ## 取り組む順序の推奨
 
 1. 既存の作業が止まる・誤取消しする・結果が届かない問題と、登録目標の受入を優先する。[現行方式で引き継ぐ目的](current-continuity-and-safety.md)・[登録目標](registered-goal-autonomy-2026-11-23.md)
@@ -25,6 +27,7 @@
 | [Agency会話担当への置換](agency-conversation-agent-design-2026-10-25.md) | 一部実施・後続変更あり。§11.4では多数のdomain fixtureが通過したがapplicationは900件中899件。TODO完了通知などは後続設計で変更され、冒頭は実装中。 |
 | [Agency全行動](agency-general-action-design-2026-11-07.md) | 一部実施。固定625件と稼働後の通常会話・判断は成功。ただし最新反映後の新規生成、成果物リンク永続化、調査の報告完了までの全受入は未確認。 |
 | [Agenda取込](agency-agenda-integration-2026-11-11.md) | 一部実施。agenda取込みと後続修正を記録する一方、Liveへの発話は受付時に数え実際に話されたか未確認。設定変更で約束が消える制約も残る。 |
+| [会話から調査メモを探す](agency-note-search-implementation-plan-2026-12-07.md) | 開発環境に反映済み。旧メモ55件を移行し、同じ会話・別会話での検索と本文読取、Webの文書チップを確認。移行できなかった理由と検証結果は§9。 |
 | [Agenda目標統合](agenda-goals-integration-2026-11-21.md) | 一部実施。現行コードに10枠の読取と `agenda-goals` scopeの取扱いがあり、対象scopeを使う固定試験もある。設計・許可・再開など全文書の条件について、この文書に実施結果はなく、後続実装との完全な対応は未確定。 |
 | [目標の待機中思考に残る項目](../.archived/goal-idle-deliberation-redesign-2026-11-26.md#9-実装の対応2026-11-26) | 利用者が話し始めたときのクラウド推論の停止などは、表示の新計画とは別に現行方式と照合する。実目標の受入は登録目標のClaude実行で追う。 |
 | [記憶の層の再設計](memory-architecture-redesign-2026-11-22.md) | 一部実施・部分的に後続変更。実装・fixtureの記録があるが、睡眠の層は直接curation設計で取り消し。基準計測は途中でサーバー停止し126件が接続失敗。 |
@@ -32,21 +35,21 @@
 | [登録目標の実装手順](registered-goal-autonomy-implementation-2026-11-23.md) | 一部実施。段階別固定検証と初期の隔離実モデル通しは成功。後続補修後の実目標受入は検証記録上未完了。 |
 | [登録目標の能力選択](registered-goal-capability-selection-2026-11-23.md) | 一部実施。正式検証済みだが補修版の実稼働再受入待ち。 |
 | [登録目標のClaude実行](registered-goal-claude-execution-2026-11-26.md) | 一部実施。固定・結合と隔離Live2D検証は成功、稼働環境の独立検証2回は未確認。後続補修の固定検証後、既存目標の実runner受入は未確認。 |
-| [登録目標の設計書の版照合](../.archived/goal-memory-tool-integration-design-2026-11-29.md#61-独立レビュー2026-11-291-回) | 同じメモIDのまま編集された本文を、許可時に照合する扱いが未実装。残件は編集経路の確認と版照合。 |
+| [登録目標の設計書の版照合](../.archived/goal-memory-tool-integration-design-2026-11-29.md#61-独立レビュー2026-11-291-回) | 2026-12-09に現行経路を調査。設計の生成で新しい ID と本文の digest を記録する。同じ ID への別本文の再登録と、別の設計 ID を指定した許可を拒否する既存固定試験が合格。 [結果](now.md#完了) |
 
 ## 音声・アバター
 
 | 計画 | 残ること・制約 |
 | --- | --- |
 | [Agency感情](agency-emotion-design-2026-10-24.md) | 一部実施。発話・読み上げの感情表現はあるが、通常応答の15種化が未決、設定画面での切替は未追加。 |
-| [音声入力セッション](asr-input-session-redesign-2026-11-15.md) | 一部実施。Eumenes側は実機確認済み、LARM逐次セッション契約待ち。 |
-| [アバター感情アニメーション](avatar-emotion-animation-2026-11-12.md) | 一部実施。通常の表示・動作は検証済み、Liveの発話単位の感情適用は上流契約待ち。 |
+| [音声入力セッション](asr-input-session-redesign-2026-11-15.md) | 一部実施。Eumenes側は実機確認済み、LARM逐次セッション契約待ち。 [#4](https://github.com/ugnoguchigxp/eumenes/issues/4) |
+| [アバター感情アニメーション](avatar-emotion-animation-2026-11-12.md) | 一部実施。通常の表示・動作は検証済み、Liveの発話単位の感情適用は上流契約待ち。 [#7](https://github.com/ugnoguchigxp/eumenes/issues/7) |
 | [アバター表情の文脈](avatar-expression-context-design-2026-10-09.md) | 一部実施。チャンク単位の判断・ヒステリシスは未実装。 |
 | [完了音声の重複](completion-audio-duplication-2026-10-31.md) | 未完。TTS対象漏れは補修したが、二重再生の発生元の特定・根本修正・同条件受入は未完了。 |
 | [改善計画3：Web・音声・検証](grok-improvement-plan-3-web-voice-verification-2026-11-17.md) | 一部実施。検証記録では初回JSを削減したが当時の上限に未達。複数項目の評価、統合検証、音声実機3往復は未実施。 |
-| [ASR逐次契約依頼](larm-asr-streaming-contract-request-2026-11-15.md) | 未実施の外部契約提案。承認済み依頼書で、送信・実装は未実施。 |
+| [ASR逐次契約依頼](larm-asr-streaming-contract-request-2026-11-15.md) | 未実施の外部契約提案。承認済み依頼書で、送信・実装は未実施。 [#4](https://github.com/ugnoguchigxp/eumenes/issues/4) |
 | [LARM音声ready依頼文](larm-voice-connection-ready-request-prompt-2026-10-25.md) | 外部依頼資料。Eumenes側ではProvider別ready対応と本番API確認を完了したが、依頼先LARM側の原因調査・修正の完了はこの資料から確認できない。 |
-| [Live音声](live-voice-design-2026-10-31.md) | 未完。製品実装と固定検証あり、本人機器での3往復を含む音声MVP受入は未完。 |
+| [Live音声](live-voice-design-2026-10-31.md) | 製品実装と固定検証あり。本人機器での3往復と再生中の割込みを受け入れる。 [#3](https://github.com/ugnoguchigxp/eumenes/issues/3) |
 | [TTS初動待ち](tts-ack-latency-2026-11-15.md) | 初回待ちと追加レビューの残件あり。[古い確定回答の取得不具合](../.archived/completed-answer-progress-2026-11-28.md)と[保存通知による画面更新の停止](../.archived/workspace-save-notice-refresh-2026-11-28.md)は修正・検証済み。 |
 | [TTS句ごとの先行再生](tts-async-clause-playback-2026-11-15.md) | 一部実施。固定と文字・音声入力の実測済み、遅延改善と本人機器3往復は未完。 |
 | [音声の補修](voice-repair-work-record-2026-10-25.md) | 一部実施。関連domainの固定検証済みだが、15秒超のコールド起動成功と実機器3往復は未確認。 |
@@ -74,10 +77,10 @@
 | 計画 | 残ること・制約 |
 | --- | --- |
 | [Eumenesの試作環境](instant-project-sandbox-plan-2026-11-28.md) | P0〜P4の実装と隔離検証。独立Gitと共有依存、単体起動、会話からのClaude Code制作、実LARM画像、既存作品の試験導入と資源計測を確認した。正式移行の対象は利用者が選ぶ。[P0](../verification/instant-project-sandbox-2026-11-28/README.md) · [P1](../verification/instant-project-sandbox-p1-2026-11-28/README.md) · [P2](../verification/instant-project-sandbox-p2-2026-11-28/README.md) · [P3](../verification/instant-project-sandbox-p3-2026-11-28/README.md) · [P4](../verification/instant-project-sandbox-p4-2026-11-28/README.md) |
-| [Docling Desk接続](docling-desk-integration-design-2026-10-25.md) | 未完。修正済み上流版の配備・実接続再受入と全体gateが未了。 |
-| [MarkdownとLARM文書](markdown-larm-documents-integration-2026-11-07.md) | 実LARMの保存・読戻しと、[手元の編集を残す競合解決](../.archived/markdown-save-conflict-local-edit-2026-11-29.md)は確認済み。一括検証の再確認が残る。 |
+| [Docling Desk接続](docling-desk-integration-design-2026-10-25.md) | 未完。修正済み上流版の配備・実接続再受入と全体gateが未了。 [#6](https://github.com/ugnoguchigxp/eumenes/issues/6) |
+| [MarkdownとLARM文書](markdown-larm-documents-integration-2026-11-07.md) | 実LARMの保存・読戻しと、[手元の編集を残す競合解決](../.archived/markdown-save-conflict-local-edit-2026-11-29.md)は確認済み。2026-12-09に `markdown`・`docling` の標準検証が合格。全 domain の一括検証は残る。 [結果](now.md#完了) |
 | [3D命令の準備](model3d-command-readiness-fix-2026-10-31.md) | 一部実施。domain検証は成功、実LARM依頼はwaiting_gpuからの完成・GLB取得未確認。 |
-| [物体認識の対象・引継ぎ](object-recognition-targets-and-llm-handoff-design-2026-10-18.md) | 一部実施。対象指定は上流対応待ち、§5.3はfixture済み。 |
+| [物体認識の対象・引継ぎ](object-recognition-targets-and-llm-handoff-design-2026-10-18.md) | 一部実施。対象指定は上流対応待ち、§5.3はfixture済み。 [#8](https://github.com/ugnoguchigxp/eumenes/issues/8) |
 | [OCR補正・範囲・QR](ocr-correction-region-qr-design-2026-10-25.md) | 一部実施。固定・ブラウザー検証あり、実LLMの補正品質受入は未達。 |
 | [リソースURI](resource-uri-implementation-plan-2026-10-25.md) | ArtifactのMarkdown内リンクを既存の起動処理に接続。一部削除・固定タブ登録とP7が残る。 |
 | [旧アプリの制作設計](reusable-content-workflows-design-2026-11-09.md) · [見本](web-app-samples-design-2026-11-10.md) · [担当の改善記録](web-app-toolchain-improvement-plan-2026-11-23.md) | [Webアプリ開発の一括廃止](../.archived/app-development-retirement-2026-12-05.md) を反映済み。過去の設計と受入結果を参照できる。 |
@@ -87,7 +90,7 @@
 | 計画 | 残ること・制約 |
 | --- | --- |
 | [Claude Code専任担当](claude-code-managed-task-design-2026-11-15.md) | 一部実施。主要経路の固定試験済み。複数選択、個別承認、独立package、イベント期限削除、停止未確認後の引継ぎは今後の実装対象で、認証済み隔離環境の受入も未確認。 |
-| [対話用 Claude Code 端末の停止・Steer・完了イベントを会話エージェントへ届ける設計](claude-code-events-for-conversation-agent-design-2026-12-06.md) | 2026-12-06・第1稿（合意待ち・未実装）。対話用端末の停止・予約/手動 Steer・完了と `dev:apply` 温存時の回復を `terminal_events` 台帳に記録し、会話の `## State` と Agency 観測へ供給する。 |
+| [対話用 Claude Code 端末の停止・Steer・完了イベントを会話エージェントへ届ける設計](claude-code-events-for-conversation-agent-design-2026-12-06.md) | 2026-12-06の§10に Stage 0〜3 の実装と固定検証を記録。開発環境への反映結果の確認と、実ブラウザー・実 Claude Code での Stage 4 の通し受入が残る。 |
 | [Codex SDK仕事・画面](codex-sdk-task-artifact-plan-2026-10-14.md) | 未完。P5と実API復元・通し等の記録が残る。 |
 | [Codex再起動後の再開](codex-thread-resume-after-restart-2026-11-17.md) | 未実施の提案。停止中に記録を保持する方針が未決。 |
 | [開発監督](development-supervisor-design-2026-11-22.md) | 一部実施。初版の実編集と隔離検証を§7に記録。後続の登録目標・Claude実行設計にも変更があり、最新版の実目標受入は未完了。 |
@@ -117,7 +120,7 @@
 | [サブエージェントの接続選択](subagent-selected-llm-fix-2026-10-31.md) | 一部実施。推論経路は実接続で成功したがLive音声出力はなく、追加のブラウザー確認も接続失敗と未確認内容の補完があり成功とは扱えない。 |
 | [担当の二つの型](subagent-task-and-session-agents-design-2026-10-18.md) | 一部実施。P0〜P2の固定試験済み、P3とP4は未実装と記載。 |
 | [テスト品質の候補](test-quality-improvement-options-2026-10-15.md) | 未導入の将来候補。Replay・property試験・JiTTestなど。 |
-| [担当の時間上限](toolchain-time-limits-design-2026-10-18.md) | 一部実施。実装・fixture済みとあるがT7・T8の専用試験とlive・実機器は未了。 |
+| [担当の時間上限](toolchain-time-limits-design-2026-10-18.md) | 実装・fixture済みとある。実接続・実機器の受入が残る。 |
 | [一時的なユーザー状態](user-condition-implementation-plan-2026-10-24.md) | 未実施の保留計画。実装・試験は未着手。 |
 
 ## 会話・接続・性能
@@ -136,12 +139,12 @@
 | [ツール呼出しの安定化](conversation-toolcall-reliability-design-2026-10-27.md) | 一部実施・一部撤回。P1・P2はfixture済みで、順序案の一部は利用者判断で撤回。会話入力と呼出し方式は後続設計で変更された。 |
 | [委任の受入・直接端末の継続・自律調査の受付](../.archived/conversation-work-handoff-design-2026-11-23.md#2-会話から担当へ渡す契約) | 旧計画の§2・§3に残る別件。管理型Claude Codeの質問・回答・同じ作業の再開は [受入済み](../.archived/claude-code-question-answer-resume-2026-11-29.md)。 |
 | [LARM後続計画](eumenes-larm-followup-plan-2026-10-24.md) | 一部実施。A〜CとD切分けは完了、通常配置の受入と接続寿命の追加設計が保留。 |
-| [LARM空き待ち](larm-capacity-wait-design-2026-11-01.md) | 一部実施。各domainの固定検証は成功したがT7・T8の専用試験、live・実機器受入は未了。 |
+| [LARM空き待ち](larm-capacity-wait-design-2026-11-01.md) | 2026-12-09に画像・音楽の T7・T8 の固定試験が合格。3D 生成中に依頼した画像が空き待ちから完成する実接続での受入は、LARM の容量不足応答の確認待ち。 [検証結果](larm-capacity-wait-design-2026-11-01.md#10-画像音楽の-t7t8-固定検証2026-12-09) · [#5](https://github.com/ugnoguchigxp/eumenes/issues/5) |
 | [LARM接続キャッシュ](larm-connection-cache-design-2026-10-25.md) | 一部実施。Q1・Q2は実装済み、Q3は未着手と記載。 |
 | [埋込み索引移行](larm-embedding-index-migration-2026-11-21.md) | 一部実施。固定・隔離環境の実LARM検索を検証し5件1位。ただし標準検証は既存の3件失敗等で完了せず、作業範囲は隔離環境までと記載。 |
 | [LARMメイン接続再利用](larm-main-reuse-fix-2026-11-01.md) | 一部実施。受入記録で固定検証とASR/TTS実接続を確認。新メインの生成はpending、当時の稼働backendは未反映。 |
 | [LARM prompt cache依頼文](larm-prompt-cache-request-prompt-2026-10-22.md) | 外部依頼・一部改善。新版の実接続では約14,000 tokenの対照入力で補助要求後も再利用できた。一方、通常配置では後方systemの欠落と初期判断のcache 0が残り、依頼全体の完了とは判定しない。 |
-| [LARM空間監視](larm-spatial-monitoring-integration-design-2026-10-18.md) | 一部実施。本体の固定応答検証済み、本番API公開と実画面が未完。 |
+| [LARM空間監視](larm-spatial-monitoring-integration-design-2026-10-18.md) | 一部実施。本体の固定応答検証済み、本番API公開と実画面が未完。 [#9](https://github.com/ugnoguchigxp/eumenes/issues/9) |
 
 ## 現行仕様に残す未完事項
 
@@ -150,3 +153,34 @@
 ## 現行経路で引き継ぐ利用者の目的
 
 [旧方式から引き継ぐ目的](current-continuity-and-safety.md) は、取り下げた旧Router・旧Collaboration・旧CLI監督を復活させずに確認する項目。
+
+## 待ち条件と保留案
+
+2026-12-09 時点。条件が確認できたら、対応する受入や実装を [今すぐやる](now.md) に載せる。
+
+### 起票済みの Blocker
+
+- 利用者のマイクとヘッドホンでの音声会話3往復と再生中の割込み。 [#3](https://github.com/ugnoguchigxp/eumenes/issues/3)
+- LARM の逐次音声認識セッションの公開契約。 [#4](https://github.com/ugnoguchigxp/eumenes/issues/4)
+- 3D 生成中の画像依頼に対する LARM の容量不足応答と、空き待ちから完成までの実接続受入。 [#5](https://github.com/ugnoguchigxp/eumenes/issues/5)
+- Docling Desk の修正済み backend・画面資産の配備確認と実ブラウザーでの再受入。 [#6](https://github.com/ugnoguchigxp/eumenes/issues/6)
+- Live 音声の発話区間と感情表示の同期に必要な上流契約。 [#7](https://github.com/ugnoguchigxp/eumenes/issues/7)
+- 物体認識で対象を指定できる上流契約。 [#8](https://github.com/ugnoguchigxp/eumenes/issues/8)
+- LARM の監視 API を利用できる配備先での Spatial 実画面受入。 [#9](https://github.com/ugnoguchigxp/eumenes/issues/9)
+
+### 受入環境の確認が必要な作業
+
+- **ブラウザー操作とサービス内検索。** 利用者の Brave・拡張機能と検証用タブで、接続、撮影、操作、検索の結果を確認する。 [ブラウザーの実装と受入](../../docs/browser.md) · [サービス内検索](browser-service-search-design-2026-10-21.md)
+- **Claude Code・Codex・Kanban の実ランナー受入。** 検証用の作業先と利用できるランナーを揃え、質問への回答、停止・訂正、API 復旧後の継続、完了報告まで確認する。 [対話端末 Stage 4](claude-code-events-for-conversation-agent-design-2026-12-06.md#9-段階的な実装順と検証受入計画) · [Codex SDK](codex-sdk-task-artifact-plan-2026-10-14.md) · [Kanban と Claude Code](kanban-claude-code-plan-2026-10-14.md)
+- **登録目標の実ランナー。** 稼働環境で、同じ目標の ID と版のまま元の設定に戻すところまで確認し、完了報告が一件になることを記録する。 [登録目標の受入条件](registered-goal-claude-execution-2026-11-26.md#5-実装と受入の順序)
+- **成果物・画面の実利用。** リソース URI の音声受入、実 LARM の GLB 取得、Forma の実 LLM 受入は、それぞれ使える接続・入力データを確認して行う。 [リソース URI P7](resource-uri-implementation-plan-2026-10-25.md) · [3D モデル生成](instant-3d-model-toolchain-design-2026-10-18.md) · [Forma](forma-parametric3d-toolchain-design-2026-12-06.md)
+- **現行の実モデルでの会話受入。** 複数依頼の選択、調査の引継ぎ、OCR 補正、画面との連携は、隔離した検証データで確認する。先に [今すぐやる](now.md) の固定ケースを整える。 [全体課題 EUM001〜006・020〜025](../project-issues-2026-11-06.md#一覧)
+
+### 採否・実施範囲を決める案
+
+- **仕事の引き継ぎ。** 反映後に Codex と Claude Code の同じ仕事をどこまで継続させるか、既存の端末復旧の範囲と合わせて決める。 [反映と再起動後の引き継ぎ](development-apply-recovery-design-2026-12-06.md) · [Codex 再起動後の再開](codex-thread-resume-after-restart-2026-11-17.md)
+- **会話入力と専用エージェント。** 入力の2,000トークン案と現行の広い履歴の適用範囲、記憶を共有する専用担当と画面に結び付く切替の設計を、各文書で決める。 [入力の最適化計画](conversation-input-size-budget-design-2026-11-28.md) · [広い履歴](wide-conversation-context-design-2026-12-04.md) · [専用エージェントの共通基盤](../dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)
+- **会話から育てる人物モデル。** 設計案。普段の会話で質問を動的に作り、本人が確認できる決定木を更新する。初見の場面では本人の回答と比較して再現を検証する。 [人物モデルの設計](person-model-domain-design-2026-12-09.md)
+- **新機能の候補。** MCP 公開、一時的な利用者状態、音声ファイルの受け口と分析、通常応答の感情表現の拡張は、それぞれ採用する範囲を決める。 [MCP](eumenes-toolchain-mcp-plan-2026-11-26.md) · [利用者状態](user-condition-implementation-plan-2026-10-24.md) · [生成メディア](generated-media-delivery-design-2026-11-15.md) · [感情表現](agency-emotion-design-2026-10-24.md)
+- **評価方法と接続の追加案。** 判断比較の追加指標、テスト方式、接続キャッシュの追加段階は、現行の計測と検証を確認して適用範囲を決める。 [判断モデル比較](decision-model-benchmark-design.md) · [テスト品質の候補](test-quality-improvement-options-2026-10-15.md) · [LARM 後続計画](eumenes-larm-followup-plan-2026-10-24.md)
+- **移行・外部展開。** 試作環境へ正式に移す作品は利用者の選択後、第三者導入・配布条件は外部展開の対象決定後に具体化する。 [試作環境](instant-project-sandbox-plan-2026-11-28.md) · [EUM032・033](../project-issues-2026-11-06.md#一覧)

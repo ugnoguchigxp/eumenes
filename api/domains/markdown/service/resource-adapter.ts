@@ -14,6 +14,7 @@ import {
 } from "../repository/generated";
 import { row, list, type Workspace } from "../repository";
 import type { MarkdownService } from "./index";
+import { NOTE_ARCHIVE_TARGET } from "./note-search";
 
 export function createMarkdownResourceAdapter(
 	store: SqliteStore,
@@ -22,6 +23,7 @@ export function createMarkdownResourceAdapter(
 		MarkdownService["generated"],
 		"localPreviewInTransaction" | "visibleInTransaction"
 	>,
+	noteSearch?: MarkdownService["noteSearch"],
 ): ResourceAdapter {
 	const local = (
 		db: Database,
@@ -102,6 +104,22 @@ export function createMarkdownResourceAdapter(
 			return value ? [ref(value)] : [];
 		},
 		getInTransaction(db, id) {
+			if (id.startsWith(NOTE_ARCHIVE_TARGET)) {
+				const documentId = id.slice(NOTE_ARCHIVE_TARGET.length);
+				const ref = generatedRef(db, documentId);
+				return ref &&
+					noteSearch?.provenanceInTransaction(db, documentId) &&
+					noteSearch.linkArchiveInTransaction(db, documentId)
+					? {
+							...ref,
+							uri: formatResourceUri("markdown.document", id),
+							adapterRef: "adapter:markdown@1",
+							targetRef: id,
+							actions: ["open", "read"],
+							preview: "調査文書",
+						}
+					: null;
+			}
 			if (id.startsWith("generated-")) {
 				const ref = generatedRef(db, id.slice("generated-".length));
 				return ref
@@ -139,7 +157,21 @@ export function createMarkdownResourceAdapter(
 				.slice(0, query.limit)
 				.map(ref);
 		},
-		async read(id) {
+		async read(id, signal) {
+			if (id.startsWith(NOTE_ARCHIVE_TARGET)) {
+				if (!noteSearch) throw new Error("item_not_found");
+				const note = await noteSearch.archivePreview(
+					id.slice(NOTE_ARCHIVE_TARGET.length),
+					signal ?? AbortSignal.timeout(30000),
+				);
+				return {
+					text: headWithin(
+						note.markdown,
+						560,
+						"…（全文は文書画面で確認できます）",
+					).text,
+				};
+			}
 			if (id.startsWith("generated-")) {
 				const r = store.read((db) => {
 					const row = generatedRow(db, id.slice("generated-".length));

@@ -1,29 +1,42 @@
 import { expect, test, type Page } from "@playwright/test";
-import { build } from "vite";
-import react from "@vitejs/plugin-react";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 test.use({ launchOptions: { args: ["--mute-audio"] } });
 let directory: string;
-test.beforeAll(async () => {
+test.beforeAll(() => {
 	directory = mkdtempSync(join(tmpdir(), "eumenes-voice-response-"));
-	await build({
-		configFile: false,
-		plugins: [react()],
-		logLevel: "error",
-		define: { "process.env.NODE_ENV": JSON.stringify("production") },
-		build: {
-			outDir: directory,
-			lib: {
-				entry: resolve("tests/browser/voice-response-prefetch.fixture.tsx"),
-				name: "VoiceResponseFixture",
-				formats: ["iife"],
-				fileName: () => "fixture.js",
-			},
-		},
-	});
+	// The fixture starts real playback and never opens the microphone.
+	execFileSync("bun", [
+		"--eval",
+		`
+const result = await Bun.build({
+  entrypoints: ["tests/browser/voice-response-prefetch.fixture.tsx"],
+  outdir: ${JSON.stringify(directory)},
+  naming: "fixture.js",
+  target: "browser",
+  format: "iife",
+  define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [{
+    name: "unused-input-workers",
+    setup(builder) {
+      builder.onResolve({ filter: /recorder\\.worklet\\.ts\\?worker&url$|vad\\.worker\\.ts\\?worker$/ }, ({ path }) => ({
+        path, namespace: "unused-input-worker",
+      }));
+      builder.onLoad({ filter: /.*/, namespace: "unused-input-worker" }, ({ path }) => ({
+        loader: "js",
+        contents: path.endsWith("&url")
+          ? 'export default "/unused-recorder.js";'
+          : 'export default class { constructor() { throw new Error("unexpected_vad_worker"); } }',
+      }));
+    },
+  }],
+});
+if (!result.success) throw new Error(result.logs.map(String).join("\\n"));
+`,
+	]);
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 const trace = (page: Page) =>

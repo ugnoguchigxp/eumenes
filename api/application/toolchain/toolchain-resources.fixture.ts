@@ -18,6 +18,7 @@ export function fixtureResources(
 	image: unknown,
 	music: unknown,
 	generated?: Parameters<typeof createMarkdownResourceAdapter>[2],
+	noteSearch?: Parameters<typeof createMarkdownResourceAdapter>[3],
 ) {
 	const resources = options.resources
 		? createResourceAccess({
@@ -39,6 +40,7 @@ export function fixtureResources(
 									store,
 									(id) => !!options.scratch?.get(id),
 									generated,
+									noteSearch,
 								),
 							]
 						: []),

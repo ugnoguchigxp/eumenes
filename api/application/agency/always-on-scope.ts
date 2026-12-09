@@ -138,6 +138,7 @@ export type AgendaScope = {
 	background: LlmPort;
 	/** What each reply was given (memory, notes, the agent's state), as references: captured again when it is adopted. */
 	given: Map<string, string[]>;
+	noteSearchReplies: Map<string, import("./reply-note-search").ReplyNoteSearch>;
 	/** Notes successfully read for a reply, used to attach the work's results when that reply is stored. */
 	readNotes: Map<string, string[]>;
 	/** The notes a reply showed (show_note), shown to the user once the reply is adopted. */
@@ -516,6 +517,7 @@ export function createAgendaScope(input: {
 		proposals: new Map(),
 		routed: new Map(),
 		given: new Map(),
+		noteSearchReplies: new Map(),
 		readNotes: new Map(),
 		shows: new Map(),
 		unheard: [],

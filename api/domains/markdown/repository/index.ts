@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
+import { noteSearchMigration } from "./note-search";
 export const migrations: readonly Migration[] = [
 	{
 		id: "markdown/0001-workspaces",
@@ -73,6 +74,7 @@ CREATE UNIQUE INDEX markdown_workspace_remote ON markdown_workspaces(source_id,r
 			data_json TEXT NOT NULL
 		);`,
 	},
+	noteSearchMigration,
 ];
 export type Workspace = {
 	id: string;

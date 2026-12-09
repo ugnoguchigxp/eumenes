@@ -30,7 +30,7 @@ const entry = {
 	namespace: "eumenes",
 	contentDigest: "c".repeat(64),
 };
-function mount(empty = false, generated?: "remote" | "local") {
+function mount(empty = false, generated?: "remote" | "local" | "note") {
 	const markdown = "\uFEFF# 日本語\r\n末尾  \r\n",
 		document = importer(markdown);
 	importer.mockClear();
@@ -64,7 +64,9 @@ function mount(empty = false, generated?: "remote" | "local") {
 						? {}
 						: generated === "remote"
 							? { openSourceId: remoteId }
-							: { preview: { title: entry.title, markdown } }),
+							: generated === "note"
+								? { noteArchiveId: localId }
+								: { preview: { title: entry.title, markdown } }),
 				},
 			}),
 		),
@@ -80,6 +82,7 @@ function mount(empty = false, generated?: "remote" | "local") {
 			recovery: empty ? "" : JSON.stringify(document),
 			document: empty ? null : document,
 		})),
+		markdownNotePreview: vi.fn(async () => ({ title: entry.title, markdown })),
 		markdownStage: vi.fn(async (_content: unknown, _signal?: AbortSignal) => ({
 			id: "import-stage",
 		})),
@@ -221,4 +224,35 @@ test("a temporary research result focuses the Plate preview without importing a 
 	});
 	expect(h.client.markdownOpen).not.toHaveBeenCalled();
 	expect(h.client.markdownStage).not.toHaveBeenCalled();
+});
+
+test("a search link uses its permission-checked preview and clears it when the saved version is revoked", async () => {
+	const h = mount(true, "note");
+	await waitFor(() =>
+		expect(h.hook.result.current.snapshot["markdown-workspace"]).toMatchObject({
+			current: null,
+			preview: { title: entry.title, markdown: h.markdown },
+		}),
+	);
+	expect(await markdownWebAdapter.focus!(generatedId)).toBe(true);
+	expect(h.client.markdownNotePreview).toHaveBeenCalledWith(
+		localId,
+		expect.any(AbortSignal),
+	);
+	expect(h.client.markdownPreview).not.toHaveBeenCalled();
+	expect(h.client.markdownOpen).not.toHaveBeenCalled();
+	h.client.markdownNotePreview.mockRejectedValue(
+		new Error("markdown_not_found"),
+	);
+	await act(async () => {
+		await h.cache.invalidateQueries({
+			predicate: (query) => query.queryKey.includes("note-preview"),
+		});
+	});
+	await waitFor(() =>
+		expect(h.hook.result.current.snapshot["markdown-workspace"]).toMatchObject({
+			preview: undefined,
+		}),
+	);
+	expect(h.client.markdownPreview).not.toHaveBeenCalled();
 });

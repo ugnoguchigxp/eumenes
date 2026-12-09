@@ -7,7 +7,8 @@ import {
 } from "eumenes-agency/agenda";
 import {
 	legacyNoteAction,
-	noteInput,
+	noteCallInput,
+	SEARCH_NOTE_REF,
 	replaceResourceUris,
 } from "../../domains/dialogue";
 import type { AgentToolCall } from "../../domains/dialogue/contracts";
@@ -15,12 +16,13 @@ import type { AgendaScope } from "./always-on-scope";
 import { workDocumentTitles } from "./always-on-reply-state";
 import type { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
+import type { ReplyNoteSearch } from "./reply-note-search";
 
 function parseNote(call: AgentToolCall) {
 	try {
 		const raw: unknown = JSON.parse(call.arguments);
 		const legacy = legacyNoteAction(call.name);
-		return noteInput.safeParse(
+		return noteCallInput.safeParse(
 			legacy ? { id: (raw as { id?: unknown })?.id, action: legacy } : raw,
 		).data;
 	} catch {
@@ -35,6 +37,7 @@ export function agendaReplyNoteTools(input: {
 	goalAgenda: ReturnType<typeof createGoalAgenda> | undefined;
 	titles: ReadonlyMap<string, readonly string[]>;
 	readOnly: boolean;
+	search?: ReplyNoteSearch;
 	now(): number;
 	onGoalNote(id: string): void;
 	onShow(id: string): void;
@@ -49,11 +52,13 @@ export function agendaReplyNoteTools(input: {
 				c.notes.find((n) => n.id === id) ?? goalAgenda?.noteForDisplay(id);
 			if (!note) return null;
 			const source = note.documentId
-				? deps.store.read(
-						(db) =>
-							deps.noteDocuments?.readInTransaction(db, note.documentId!) ??
-							null,
-					)
+				? deps.store.readSnapshot((db) => {
+						const id = note.documentId!;
+						const document = deps.noteDocuments?.readInTransaction(db, id);
+						return document && input.search?.known(db, id, !!capture) !== false
+							? document
+							: null;
+					})
 				: note;
 			if (!source) return null;
 			const original = {
@@ -71,9 +76,25 @@ export function agendaReplyNoteTools(input: {
 	async function callNote(call: AgentToolCall, signal: AbortSignal) {
 		const note = parseNote(call);
 		if (!note) return { content: "refused: invalid_arguments" };
+		if (note.action === "search") {
+			return (
+				input.search?.search(
+					note.query,
+					note.scope ?? "conversation",
+					signal,
+				) ?? { content: "refused: read_only" }
+			);
+		}
 		if (input.readOnly && note.action === "show")
 			return { content: "refused: read_only" };
 		const id = note.id.replace(/^note:/u, "");
+		if (id.startsWith(SEARCH_NOTE_REF)) {
+			return (
+				(note.action === "read"
+					? input.search?.read(id, signal)
+					: undefined) ?? { content: "refused: no_such_note" }
+			);
+		}
 		if (goalAgenda && id.startsWith("goal-design-")) {
 			if (!(await goalAgenda.validNote(id)))
 				return { content: "refused: no_such_note" };

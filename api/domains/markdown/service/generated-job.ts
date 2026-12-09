@@ -178,7 +178,11 @@ export function registerGeneratedJob(
 			if (previous.state === "unknown") {
 				const result = await confirmSave(archive, frozenGenerated(r), signal);
 				return result.ok
-					? { state: "saved", sourceId: result.entry.sourceId }
+					? {
+							state: "saved",
+							sourceId: result.entry.sourceId,
+							revision: result.entry.revision,
+						}
 					: { state: result.state, code: result.code };
 			}
 			try {
@@ -212,7 +216,11 @@ export function registerGeneratedJob(
 					signal,
 				);
 				return outcome.ok
-					? { state: "saved", sourceId: outcome.entry.sourceId }
+					? {
+							state: "saved",
+							sourceId: outcome.entry.sourceId,
+							revision: outcome.entry.revision,
+						}
 					: {
 							state: outcome.state,
 							code: outcome.code,

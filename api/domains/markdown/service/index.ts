@@ -15,6 +15,7 @@ import { createArchiveLibrary } from "./archive-library";
 import { createArchiveResearch } from "./archive-research";
 import { createLibraryManagement } from "./library-management";
 import { createGeneratedDocuments } from "./generated";
+import { createNoteSearch } from "./note-search";
 import { staged, stageDocument } from "./inputs";
 
 export function createMarkdown(deps: {
@@ -26,9 +27,16 @@ export function createMarkdown(deps: {
 	const { store, queue, archive } = deps;
 	const saves = createArchiveSave(archive, queue, deps.publish);
 	queue.registerHandler(saves.handler);
+	const generated = createGeneratedDocuments(
+		store,
+		queue,
+		archive,
+		deps.publish,
+	);
 	return {
 		observeArchiveSave: saves.observe,
-		generated: createGeneratedDocuments(store, queue, archive, deps.publish),
+		generated,
+		noteSearch: createNoteSearch(store, archive, generated),
 		...createLibraryManagement(store, archive, deps.publish),
 		available: archive.available,
 		research: createArchiveResearch(archive),

@@ -2,6 +2,8 @@
 
 > **整理判断（2026-11-28）: 今後取り組む。** 一部実施。各domainの固定検証は成功したがT7・T8の専用試験、live・実機器受入は未了。 実装済みの部分をやり直す指示ではない。未合意の設計は、着手時に現行方式と照合し必要な合意を得る。
 
+2026-12-09 に画像・音楽の T7・T8 の固定試験が合格した。 [検証結果](#10-画像音楽の-t7t8-固定検証2026-12-09)
+
 ## 状態
 
 合意済み・実装済み・fixture検証済み（2026-11-01、§8）。利用者がLARMの統一の拒否を決定し（「HTTP 503 / code: resource_exhausted resource: memory を統一規格として返す様にします。その想定で実装してください」）、P0の契約が確定した（§4.1）。サーバーの再起動とlive・実機器の受入は未実施。
@@ -315,3 +317,12 @@ LARMは同じ「重い処理の実行中」でも、3Dの段階により 503 `re
 ### 9.3 検証（fixture）
 
 `bun run verify -- --domain larm --domain image --domain music --domain model3d --domain ocr --domain object-recognition --domain excalidraw --domain docling` 成功（96.1秒、bun 786件・web 191件・design-system 4ファイル）。design-system の対象部品 104件、larm の共通部品の試験（`capacity-wait.test.ts`・`resend.test.ts`）成功。改善後のコードを live で確認するには backend の再起動が要る。
+
+## 10. 画像・音楽の T7・T8 固定検証（2026-12-09）
+
+| 条件 | 結果 |
+| --- | --- |
+| T7、同じ会話の次の発言 | 画像・音楽それぞれで空き待ち中に発言を送り、その応答が保存された。生成の送信は初回の1回で、待機ジョブを取消した後も再送は0件。画像・音楽の結合試験ファイルを個別に実行し、合計26件が合格。 [画像](../../api/application/media/image-e2e.test.ts) · [音楽](../../api/application/media/music-e2e.test.ts) |
+| T8、空き待ちの復元 | 一時 SQLite を閉じ、同じ DB で登録し直したキューを復元した。待機ジョブの ID と次回時刻が一致し、時刻前は再送0件、時刻到達後に1件再送して生成が完了した。空き待ちの部分試験は画像・音楽で合計23件が合格。 [画像](../../api/domains/image/test/capacity-wait.test.ts) · [音楽](../../api/domains/music/test/capacity-wait.test.ts) |
+
+`bun run verify -- --domain image --domain music` は backend 96 件、Web 65 件が合格。3D 生成中に画像を依頼し、空き待ちを経て完成する実接続での受入は LARM の容量不足応答の確認を待つ。 [#5](https://github.com/ugnoguchigxp/eumenes/issues/5)

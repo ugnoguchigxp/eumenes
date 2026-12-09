@@ -126,6 +126,19 @@ export function registerMarkdown(
 			return failure(c, e);
 		}
 	});
+	app.get("/api/markdown/generated/:id/note-preview", async (c) => {
+		const parsed = id.safeParse(c.req.param("id"));
+		if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+		try {
+			return c.json(
+				await service.noteSearch.archivePreview(parsed.data, signal(c)),
+				200,
+				headers,
+			);
+		} catch (e) {
+			return failure(c, e);
+		}
+	});
 	app.post("/api/markdown/generated/:id/check", async (c) => {
 		const parsed = id.safeParse(c.req.param("id"));
 		if (!parsed.success) return c.json({ error: "invalid_request" }, 400);

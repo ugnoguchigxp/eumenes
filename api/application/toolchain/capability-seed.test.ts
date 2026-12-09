@@ -42,6 +42,7 @@ const backends = new Set([
 	"object-recognition",
 	"ocr",
 	"model3d",
+	"parametric3d",
 	"image-vectorization",
 	"browser",
 	"shell",
