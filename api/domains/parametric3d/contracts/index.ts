@@ -7,6 +7,14 @@ export const limits = {
 	/** Saved projects offered to the command snapshot and the screen history. */
 	choices: 20,
 	history: 50,
+	/** Saved versions handed to the specialist with its work. */
+	versionsForAgent: 10,
+	/** Saved versions listed on the screen. */
+	versionsOnScreen: 50,
+	/** Lines of each kind the inspect block keeps (Forma output is bounded here). */
+	inspectQueries: 16,
+	inspectContacts: 16,
+	inspectFindings: 8,
 	/** One Forma CLI invocation may not run longer than this. */
 	formaTimeoutMs: 30_000,
 	/** Exported mesh / preview bytes accepted from one Forma invocation. */
@@ -28,12 +36,38 @@ export type FormaPartInspect = {
 	tris: number;
 };
 
-/** The measured geometry of one evaluated script, as reported by Forma `inspect`. */
+/** Two parts Forma's critique found touching, overlapping or nearly touching. */
+export type FormaContact = {
+	a: string;
+	b: string;
+	/** Forma's own kind, as given: `FlushContact`, `Intersecting` or `NearGap`. */
+	kind: string;
+	minDistance: number;
+};
+/** One finding of Forma's critique (`severity` is `error` or `warn`). */
+export type FormaFinding = {
+	severity: string;
+	code: string;
+	part: string;
+	message: string;
+};
+
+/**
+ * The measured geometry of one evaluated script, as reported by Forma `inspect`
+ * and `--critique`. The critique fields are absent on measurements stored
+ * before the critique was taken.
+ */
 export type FormaInspect = {
 	ok: boolean;
 	elapsedMs: number;
 	parts: FormaPartInspect[];
 	warnings: string[];
+	/** The `query:` lines of `section()` / `clearance()` written in the script, verbatim. */
+	queries?: string[];
+	contacts?: FormaContact[];
+	/** With two or more parts: the parts in no contact at all (Forma reports nothing for them). */
+	isolated?: string[];
+	findings?: FormaFinding[];
 };
 
 export const formaExportFormats = ["glb", "stl", "3mf", "obj", "step"] as const;

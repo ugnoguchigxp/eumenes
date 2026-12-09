@@ -67,7 +67,9 @@ export function useSubmit(client: DialogueClient, id: string) {
 				: value;
 			const locale = document.documentElement.lang;
 			const guidanceLanguage: "ja" | "en" | undefined =
-				addressee?.sessionId && (locale === "ja" || locale === "en")
+				addressee &&
+				("screen" in addressee || addressee.sessionId) &&
+				(locale === "ja" || locale === "en")
 					? locale
 					: undefined;
 			const previous = pending.current;

@@ -125,6 +125,10 @@ export class EvidenceCatalog {
 						}
 					: {}),
 				speaker: source.speaker,
+				// Who said it, when the speaker is more than its role (a specialist session's work name).
+				...(source.attribution
+					? { attribution: source.attribution.displayName }
+					: {}),
 				...(source.imageReferences?.length
 					? { imageReferences: source.imageReferences }
 					: {}),

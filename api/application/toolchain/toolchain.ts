@@ -98,6 +98,7 @@ import { createMusicScreenAdapter } from "../media/music-screen-adapter";
 import { createImageScreenAdapter } from "../media/image-screen-adapter";
 import { createUiCompositionsAdapter } from "../media/ui-compositions-adapter";
 import { createParametric3dAdapter } from "../media/parametric3d-adapter";
+import { parametric3dLinks, type SpecialistLinks } from "./specialist-links";
 import { createObjectRecognitionScreenAdapter } from "../media/object-recognition-screen-adapter";
 import { createShellAdapter } from "../shell/shell-adapter";
 import { createTerminalsAdapter } from "../work/terminals-adapter";
@@ -111,7 +112,7 @@ import {
 import { createReadPorts } from "./research-history-ports";
 import { createToolchainHistory } from "../../domains/toolchain-history";
 import { createVectorRefresh, type Embed } from "./toolchain-vectors";
-type ToolchainOptions = {
+type ToolchainOptions = SpecialistLinks & {
 	kakudo?: Pick<
 		Awaited<ReturnType<typeof import("../kakudo/host").createKakudoHost>>,
 		"configured" | "adapter"
@@ -129,11 +130,7 @@ type ToolchainOptions = {
 	markdown?: import("../../domains/markdown").MarkdownService;
 	uiCompositions?: import("../../domains/ui-compositions").UiCompositionsService;
 	parametric3d?: import("../../domains/parametric3d").Parametric3dService;
-	/** Whether a specialist session still owns its work (UI undo/redo/save guard). */
-	specialistSessionLive?: (
-		tx: import("bun:sqlite").Database,
-		sessionId: string,
-	) => boolean;
+	personModel?: import("../../domains/tool-runtime").DomainAdapter;
 	objectRecognition?: boolean;
 	ocr?: import("../../domains/ocr").OcrService;
 	imageVectorization?: Parameters<typeof createImageVectorizationAdapter>[0];
@@ -276,6 +273,7 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.image ? ["image"] : []),
 		...(options.uiCompositions ? ["ui-compositions"] : []),
 		...(options.parametric3d ? ["parametric3d"] : []),
+		...(options.personModel ? ["person-model"] : []),
 		...(options.objectRecognition ? ["object-recognition"] : []),
 		...(options.shell ? ["shell"] : []),
 		...(options.claudeRunner || options.terminals || options.worksEnabled
@@ -423,11 +421,13 @@ export async function createToolchain(
 			: []),
 		...(options.parametric3d
 			? [
-					createParametric3dAdapter(options.parametric3d, {
-						sessionLive: options.specialistSessionLive,
-					}),
+					createParametric3dAdapter(
+						options.parametric3d,
+						parametric3dLinks(options),
+					),
 				]
 			: []),
+		...(options.personModel ? [options.personModel] : []),
 		...(options.ocr ? [createOcrAdapter(options.ocr)] : []),
 		...(options.model3d
 			? [createModel3dAdapter(options.model3d, options.scratch)]
@@ -512,6 +512,7 @@ export async function createToolchain(
 		options.history === false ? undefined : options.conversation,
 		() => agents,
 		options.blockedMessages,
+		options.specialistSessionMessages,
 	);
 	const world = options.worldResearch?.(() => agents);
 	const worldPorts = () => {

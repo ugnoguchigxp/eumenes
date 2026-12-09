@@ -1,7 +1,7 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { InferencePort } from "../../inference";
 import type { VoiceTurn } from "../contracts";
-import { get, insert, lastSequence } from "../repository";
+import { asrAuthority, get, insert, lastSequence } from "../repository";
 import { canQueueInput } from "../repository/input";
 import { toErrorCode } from "../../../infrastructure/error-code";
 import { getLogger } from "../../../infrastructure/logger";
@@ -84,14 +84,26 @@ export function createVoiceIntake({
 			};
 			insert(db, turn, clock());
 			const snapshot = larm.snapshotInTransaction?.(db);
-			for (const purpose of ["asr", "llm", "tts"] as const)
-				larm.captureInTransaction?.(
+			for (const purpose of ["asr", "llm", "tts"] as const) {
+				const request = larm.captureInTransaction?.(
 					db,
 					utteranceId,
 					purpose,
 					Date.now() + 270_000,
 					snapshot,
 				);
+				if (
+					purpose === "asr" &&
+					request &&
+					larm.prepareAnswerAdoptionInTransaction
+				)
+					larm.bindAnswerAuthorityInTransaction?.(db, request, (tx) => {
+						const state = asrAuthority(tx, turn);
+						return state === "running" && !sessionActive(sessionId, generation)
+							? "ended"
+							: state;
+					});
+			}
 			return { turn, fresh: true };
 		});
 		if (fresh) {

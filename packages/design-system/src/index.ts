@@ -61,6 +61,8 @@ export {
 export * from "./components/MusicPlayer";
 export * from "./components/Model3dWorkspace";
 export * from "./components/Parametric3dWorkspace";
+export { PersonModelWorkspace } from "./components/PersonModelWorkspace/PersonModelWorkspace";
+export type * from "./components/PersonModelWorkspace/types";
 export * from "./components/BrowserWorkspace";
 export * from "./components/MusicWorkspace";
 export * from "./components/Playlist";

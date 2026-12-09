@@ -45,6 +45,10 @@ export function registerLiveVoice(app: Hono, service: LiveVoiceService) {
 		await service.audio(c.req.param("id"), input.sequence, input.audio);
 		return c.body(null, 204);
 	});
+	app.post("/api/live/sessions/:id/speech-started", (c) => {
+		service.speechStarted(c.req.param("id"));
+		return c.body(null, 204);
+	});
 	app.post("/api/live/sessions/:id/mute", async (c) => {
 		const input = await body(c, z.object({ muted: z.boolean() }).strict());
 		await service.mute(c.req.param("id"), input.muted);

@@ -31,9 +31,10 @@ export function isRequestEvent(
 
 /**
  * The handled events the memory reflection still has to read, oldest first. Events that carry nothing to learn
- * from (a delivery, an action, a notice, a specialist session's words, a forgotten event, a message of the block
- * ledger, an utterance that made a request to the memory: the immediate layer applied it already) are marked
- * handled here: they are never offered. A forgotten event shows only that it existed.
+ * from (a delivery, an action, a notice, a forgotten event, a message of the block ledger, an utterance that made
+ * a request to the memory: the immediate layer applied it already) are marked handled here: they are never offered.
+ * A forgotten event shows only that it existed. A specialist session's words are read like the agent's: only as the
+ * context of the user's next words, never as grounds (spec dedicated-agents-shared-memory 2026-12-09 §4.1).
  */
 /** How many of the agent's words just before the user's are read with them (what the user answers). */
 const AGENT_CONTEXT = 2;
@@ -55,7 +56,6 @@ export function pendingEvents(env: StepEnv): ConversationEvent[] {
 		if (
 			event.type !== "said" ||
 			event.by === "host" ||
-			event.by === "specialist" ||
 			event.forgotten ||
 			historyOnlyEvent(event) ||
 			event.messageIds.some((id) => blocked.has(id)) ||
@@ -64,8 +64,8 @@ export function pendingEvents(env: StepEnv): ConversationEvent[] {
 			skip.push(event.seq);
 		else todo.push(event);
 	}
-	// Only the user's words can ground a record: the agent's words wait for the user's next words (the context they
-	// answer), and only the last few of them before it are kept as that context.
+	// Only the user's words can ground a record: the agent's (and a specialist session's) words wait for the user's
+	// next words (the context they answer), and only the last few of them before it are kept as that context.
 	const firstUser = todo.findIndex((event) => event.by === "user");
 	const stale =
 		firstUser < 0 ? [] : todo.splice(0, Math.max(0, firstUser - AGENT_CONTEXT));

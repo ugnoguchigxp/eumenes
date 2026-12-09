@@ -65,6 +65,7 @@ export function createSpecialistPort(deps: {
 		return session;
 	};
 	return {
+		turnObserver: (ref) => registry.get(ref)?.session?.turnObserver,
 		agentLabel: (ref) => registry.get(ref)?.session?.agentLabel,
 		prepareRead(set, input, signal) {
 			const adapter = adapterOf(set.adapterRef);
@@ -131,6 +132,12 @@ export function createSpecialistPort(deps: {
 		workStateInTransaction: (db, adapterRef, workRef) =>
 			registry.get(adapterRef)?.session?.stateInTransaction(db, workRef) ??
 			null,
+		workReportInTransaction: (db, adapterRef, workRef) => {
+			const line =
+				registry.get(adapterRef)?.session?.reportInTransaction?.(db, workRef) ??
+				null;
+			return line ? line.replace(/\s+/g, " ").trim().slice(0, 200) || null : null;
+		},
 		endWorkAutomaticallyInTransaction: (db, adapterRef, input, releaseTurns) =>
 			registry
 				.get(adapterRef)

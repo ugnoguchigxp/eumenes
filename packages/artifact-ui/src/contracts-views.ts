@@ -393,6 +393,11 @@ export const viewRegistry = {
 			title,
 		}),
 	},
+	"person-model-workspace": {
+		name: "PersonModelWorkspace",
+		label: "人物モデル",
+		schema: z.strictObject({ view: z.literal("person-model-workspace"), source, title }),
+	},
 	"vectorization-workspace": {
 		name: "VectorizationWorkspace",
 		label: "画像のSVG変換",

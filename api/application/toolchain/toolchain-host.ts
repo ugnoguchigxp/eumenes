@@ -36,6 +36,14 @@ import { createKakudoHost } from "../kakudo/host";
 import { KAKUDO_ADAPTER } from "../kakudo/adapter";
 
 type SessionLive = (tx: Database, sessionId: string) => boolean;
+type SessionMessagesOf =
+	import("./research-history-ports").SessionMessagesOf;
+/** The work of the conversation's live session of an adapter (null: none). */
+type LiveWork = (
+	tx: Database,
+	conversationId: string,
+	adapterRef: string,
+) => string | null;
 
 /** How many of the person's latest statements a World correction may cite as its reason. */
 
@@ -81,6 +89,8 @@ export function createToolchainHostLinks(services: {
 }) {
 	const { settings, inference, world } = services;
 	let sessionLive: SessionLive | undefined;
+	let liveWork: LiveWork | undefined;
+	let sessionMessagesOf: SessionMessagesOf | undefined;
 	const worldPorts: WorldAdapterPorts | undefined = world && {
 		claims: world.claims,
 		documents: world.documents,
@@ -122,11 +132,22 @@ export function createToolchainHostLinks(services: {
 			// Until dialogue is attached no specialist session exists, so none is live.
 			specialistSessionLive: (tx: Database, sessionId: string) =>
 				sessionLive?.(tx, sessionId) ?? false,
+			specialistLiveWork: (
+				tx: Database,
+				conversationId: string,
+				adapterRef: string,
+			) => liveWork?.(tx, conversationId, adapterRef) ?? null,
+			specialistSessionMessages: (tx: Database, ids: readonly string[]) =>
+				sessionMessagesOf?.(tx, ids) ?? new Map<string, { title: string }>(),
 		},
 		attachDialogue(dialogue: {
 			specialistSessionLiveInTransaction: SessionLive;
+			specialistLiveWorkInTransaction: LiveWork;
+			sessionMessagesInTransaction: SessionMessagesOf;
 		}) {
 			sessionLive = dialogue.specialistSessionLiveInTransaction;
+			liveWork = dialogue.specialistLiveWorkInTransaction;
+			sessionMessagesOf = dialogue.sessionMessagesInTransaction;
 		},
 	};
 }
@@ -143,6 +164,7 @@ export async function createHostToolchain(
 		queue: QueueService;
 		uiCompositions?: UiCompositionsService;
 		parametric3d?: import("../../domains/parametric3d").Parametric3dService;
+		personModel?: import("../../domains/tool-runtime").DomainAdapter;
 		markdown?: import("../../domains/markdown").MarkdownService;
 		ocr?: import("../../domains/ocr").OcrService;
 		docling?: import("../../domains/docling").DoclingService;
@@ -256,6 +278,7 @@ export async function createHostToolchain(
 			schedules: s.schedules,
 			uiCompositions: s.uiCompositions,
 			parametric3d: s.parametric3d,
+			personModel: s.personModel,
 			markdown: s.markdown,
 			ocr: s.ocr,
 			docling: s.docling,

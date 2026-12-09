@@ -35,6 +35,8 @@ export type { BrowserWorkspaceResource } from "./browser-components";
 import type { RecordsResource } from "./records-components";
 import type { Model3dWorkspaceResource } from "./model3d-components";
 import type { Parametric3dWorkspaceResource } from "./parametric3d-components";
+import type { PersonModelWorkspaceResource } from "./person-model-components";
+export type { PersonModelWorkspaceResource } from "./person-model-components";
 import type { BrowserWorkspaceResource } from "./browser-components";
 import type { VideoWorkspaceResource } from "./video-components";
 export type { VideoWorkspaceResource } from "./video-components";
@@ -346,6 +348,7 @@ export type Resource =
 	| VideoWorkspaceResource
 	| Model3dWorkspaceResource
 	| Parametric3dWorkspaceResource
+	| PersonModelWorkspaceResource
 	| ComputeWorkspaceResource
 	| VectorizationResource
 	| BrowserWorkspaceResource

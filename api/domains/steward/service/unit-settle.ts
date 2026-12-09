@@ -1,6 +1,12 @@
 import { getLogger } from "../../../infrastructure/logger";
 import type { StewardJobHandler, StewardPayload } from "../contracts";
-import { closeUnit, readUnit, takeRequests, type UnitRow } from "../repository";
+import {
+	closeUnit,
+	dropJobRequests,
+	readUnit,
+	requestsForJob,
+	type UnitRow,
+} from "../repository";
 import { forgetClosure } from "./forget-closure";
 import type { Kick } from "./kick";
 import { noticeInTransaction } from "./notices";
@@ -41,6 +47,24 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 		const { db } = env;
 		const { conversationId } = unit;
 		db.exec("SAVEPOINT steward_apply");
+		const rollback = () => {
+			db.exec("ROLLBACK TO steward_apply");
+			db.exec("RELEASE steward_apply");
+		};
+		const owned =
+			inference.bindAnswerAuthorityInTransaction &&
+			inference.prepareAnswerAdoptionInTransaction;
+		const adoption = owned?.(db, result.receipt.requestId, result.receipt);
+		if (
+			owned ? !adoption : !inference.acceptInTransaction(db, result.receipt)
+		) {
+			rollback();
+			end.release(db, [result.receipt.requestId]);
+			end.failUnit(env, unit, jobId, "not_accepted", true, {
+				durationMs: result.durationMs,
+			});
+			return "applied";
+		}
 		let applied: ApplyResult;
 		try {
 			applied = input.step.apply(
@@ -50,8 +74,7 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 				result.extras,
 			);
 		} catch (error) {
-			db.exec("ROLLBACK TO steward_apply");
-			db.exec("RELEASE steward_apply");
+			rollback();
 			log.warn(
 				"steward.apply_failed",
 				{ stepId: unit.step, reason: "apply_failed" },
@@ -63,8 +86,7 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 			return "applied";
 		}
 		if (applied.stale !== undefined || applied.unusable === true) {
-			db.exec("ROLLBACK TO steward_apply");
-			db.exec("RELEASE steward_apply");
+			rollback();
 			if (applied.stale !== undefined)
 				end.staleUnit(env, unit, jobId, applied.stale);
 			else
@@ -105,7 +127,8 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 			},
 			before,
 		);
-		closeUnit(db, unit.id, "applied", deps.clock());
+		if (!closeUnit(db, unit.id, "applied", deps.clock(), adoption ?? undefined))
+			throw new Error("steward_unit_changed");
 		log.info("steward.unit_settled", {
 			stepId: unit.step,
 			kind: unit.kind,
@@ -207,8 +230,8 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 		return "applied";
 	}
 
-	function settleInTransaction(...[db, claim, input, outcome]: Settle) {
-		const held = takeRequests(db, claim.jobId);
+	function settle(...[db, claim, input, outcome]: Settle) {
+		const held = requestsForJob(db, claim.jobId);
 		const unit = readUnit(db, claim.payload.unitId);
 		if (!unit || unit.state !== "open") {
 			end.release(db, held);
@@ -283,15 +306,13 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 			});
 			return "applied" as const;
 		}
-		if (!inference.acceptInTransaction(db, result.receipt)) {
-			end.release(db, held);
-			end.failUnit(env, unit, claim.jobId, "not_accepted", true, {
-				durationMs: result.durationMs,
-			});
-			return "applied" as const;
-		}
 		return adopt(env, input, unit, result, claim.jobId);
 	}
 
-	return settleInTransaction;
+	return (...args: Settle) => {
+		const [db, claim] = args;
+		const result = settle(...args);
+		dropJobRequests(db, claim.jobId);
+		return result;
+	};
 }

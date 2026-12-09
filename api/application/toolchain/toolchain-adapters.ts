@@ -194,6 +194,10 @@ import {
 } from "../kakudo/adapter";
 
 /** `domain:` result schemas registered by the host's adapters. */
+import {
+	describePersonModelAdapter, PERSON_MODEL_ADAPTER, personModelDomainSchemas,
+} from "../person-model/adapter";
+
 const domainSchemas: Readonly<Record<string, ZodType>> = {
 	...kakudoDomainSchemas,
 	...dotsWorkDomainSchemas,
@@ -210,6 +214,7 @@ const domainSchemas: Readonly<Record<string, ZodType>> = {
 	]),
 	...uiCompositionsDomainSchemas,
 	...parametric3dDomainSchemas,
+	...personModelDomainSchemas,
 	...model3dDomainSchemas,
 	"domain:video.receipt@1": videoCommandReceipt,
 	...imageVectorizationDomainSchemas,
@@ -264,6 +269,7 @@ export const hostAdapterDescriptions: Array<
 	Pick<DomainAdapter, "ref" | "describe">
 > = [
 	{ ref: KAKUDO_ADAPTER, describe: describeKakudoAdapter },
+	{ ref: PERSON_MODEL_ADAPTER, describe: describePersonModelAdapter },
 	...(["pipeline", "interact", "brave", "task"] as const).map((kind) => ({
 		ref: collaborationRef(kind),
 		describe: () => describeCollaborationAdapter(kind),

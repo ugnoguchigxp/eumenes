@@ -23,6 +23,12 @@ import type {
 	BridgeResult,
 	SpecialistBridge,
 } from "../domains/toolchain-artifacts/specialist-bridge";
+import { readScreenState } from "../domains/toolchain-artifacts/screen-observation";
+import {
+	addresseeLabel,
+	addresseeOf,
+	screenBoundOf as boundIn,
+} from "./screen-bound-addressee";
 
 const conversationId = "main";
 const noticeMs = 6_000;
@@ -53,11 +59,14 @@ export function useSpecialistWorkspace({
 	client,
 	artifacts,
 	toolchain,
+	agentName,
 	runSignature,
 }: {
 	client: EumenesClient;
 	artifacts: Workspace;
 	toolchain: ToolchainLauncher;
+	/** The agent's name from the settings: a screen-bound specialist is the same agent at that work. */
+	agentName?: string;
 	/** Changes whenever a run starts or ends, so the session is read again promptly. */
 	runSignature: string;
 }) {
@@ -70,11 +79,19 @@ export function useSpecialistWorkspace({
 	const sessionRef = useRef(session);
 	const tabsRef = useRef(artifacts.tabs);
 	const activeRef = useRef(artifacts.active);
+	const entriesRef = useRef(toolchain.entries);
 	useEffect(() => {
 		sessionRef.current = session;
 		tabsRef.current = artifacts.tabs;
 		activeRef.current = artifacts.active;
+		entriesRef.current = toolchain.entries;
 	});
+	/** Whether this artifact's screen decides who listens (spec dedicated-agents-shared-memory §4.4). */
+	const screenBoundOf = useCallback(
+		(artifactRevisionId: string | undefined) =>
+			boundIn(entriesRef.current, artifactRevisionId),
+		[],
+	);
 	const { close, setTarget } = artifacts;
 	const { openEntry } = toolchain;
 
@@ -119,7 +136,8 @@ export function useSpecialistWorkspace({
 			: null;
 		const fresh =
 			sessionActive && (!before || !before.active || before.id !== sessionId);
-		if (fresh) {
+		// On screen-bound work, the visible screen already chose the target.
+		if (fresh && !screenBoundOf(sessionArtifact)) {
 			const tab = tabOf(sessionArtifact);
 			if (tab) setTarget(tab.id, undefined);
 			else
@@ -135,8 +153,8 @@ export function useSpecialistWorkspace({
 					false,
 				);
 		}
-		// The first read is the baseline: only a change after it is announced.
-		if (loaded.current) {
+		// Only a change after the first read is announced; a screen-bound session's switch is no news (§4.8).
+		if (loaded.current && !screenBoundOf(sessionArtifact)) {
 			// The same specialist taking another saved item is not a change of addressee.
 			if (fresh && wasActive && before?.artifact === sessionArtifact)
 				setNotice("編集する作品を切り替えました");
@@ -155,6 +173,7 @@ export function useSpecialistWorkspace({
 		openEntry,
 		toolchain.entries,
 		tabOf,
+		screenBoundOf,
 	]);
 	useEffect(() => {
 		if (!notice) return;
@@ -189,7 +208,10 @@ export function useSpecialistWorkspace({
 		async (artifactRevisionId: string): Promise<BridgeResult> => {
 			const tab = tabOf(artifactRevisionId);
 			if (!tab) return ok;
-			const current = await freshSession();
+			// Closing a screen-bound screen only closes it: the session waits, unsaved work and all (spec §4.4).
+			const current = screenBoundOf(artifactRevisionId)
+				? null
+				: await freshSession();
 			if (current?.artifactRevisionId !== artifactRevisionId) {
 				close(tab.id);
 				return ok;
@@ -222,7 +244,7 @@ export function useSpecialistWorkspace({
 			close(tab.id);
 			return ok;
 		},
-		[command, close, refetchSession, freshSession, tabOf],
+		[command, close, refetchSession, freshSession, tabOf, screenBoundOf],
 	);
 	const closeTab = useCallback(
 		(tabId: string) => {
@@ -297,26 +319,28 @@ export function useSpecialistWorkspace({
 	}, []);
 
 	/** Who the user sees as the addressee now; sent with a message so a switch is not missed. */
-	const addresseeNow = useCallback((): Addressee => {
-		const current = sessionRef.current;
-		return current?.state === "active"
-			? { sessionId: current.id, epoch: current.epoch }
-			: { sessionId: null, epoch: null };
-	}, []);
+	const addresseeNow = useCallback(
+		(): Addressee =>
+			addresseeOf(
+				entriesRef.current,
+				activeRef.current,
+				sessionRef.current,
+				(tabId, revision) => readScreenState(tabId, revision)?.phase,
+			),
+		[],
+	);
 
 	return {
 		session,
 		refetchSession,
 		addresseeNow,
 		addresseeStatus: query.data === undefined ? query.status : "success",
-		addressee:
-			session?.state === "active"
-				? { kind: "specialist" as const, label: session.title }
-				: {
-						kind: "normal" as const,
-						label: "通常",
-						suspended: session?.state === "suspended" ? session.title : null,
-					},
+		addressee: addresseeLabel(
+			toolchain.entries,
+			artifacts.active,
+			session,
+			agentName,
+		),
 		notice,
 		dismissNotice: () => setNotice(null),
 		bridge,

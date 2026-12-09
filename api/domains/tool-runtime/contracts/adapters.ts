@@ -167,7 +167,61 @@ export interface WorkDocumentAdapter {
 export type SessionWorkEnd =
 	{ label?: string } | { blocked: "source_session_expired" };
 
+export type SessionTurnAddress = {
+	workRef: string;
+	sessionId: string;
+	epoch: number;
+	runId: string;
+	conversationId: string;
+	acceptedAt: string;
+	scopeKey: string;
+	principal: string;
+	input: { id: string; revision: string };
+	previousReplyId?: string;
+};
+
+export const sessionReplyProposal = z.strictObject({
+	id: z.string().min(1).max(80),
+	excerpt: z.string().min(1).max(300),
+	hypothetical: z.boolean().optional(),
+});
+export type SessionReplyProposal = z.infer<typeof sessionReplyProposal>;
+
+/**
+ * An opted-in adapter observes addressed text turns. Acceptance includes runs queued behind a
+ * busy work. Only a reply committed to the conversation reaches repliedInTransaction.
+ */
+export interface SessionTurnObserver {
+	receivedInTransaction(
+		tx: Database,
+		address: SessionTurnAddress,
+	): { linkedPreviousReply: boolean } | void;
+	promptInTransaction(
+		tx: Database,
+		address: SessionTurnAddress,
+	): { stamp: string; data: unknown; messageIds?: string[] } | null;
+	canReplyInTransaction(
+		tx: Database,
+		address: SessionTurnAddress,
+		stamp: string,
+		proposal: SessionReplyProposal | undefined,
+	): boolean;
+	repliedInTransaction(
+		tx: Database,
+		address: SessionTurnAddress,
+		reply: {
+			id: string;
+			revision: string;
+			text: string;
+			proposal?: SessionReplyProposal;
+		},
+	): void;
+	/** Cleans up the acceptance on completion, transfer, cancellation, or failure. */
+	endedInTransaction(tx: Database, workRef: string, runId: string): void;
+}
+
 export interface SessionWorkAdapter {
+	turnObserver?: SessionTurnObserver;
 	/** Display name of the agent that takes over the conversation. */
 	agentLabel?: string;
 	/**
@@ -209,6 +263,11 @@ export interface SessionWorkAdapter {
 	): void;
 	/** The work's text document, when the adapter declares one in `describe().workspaces`. */
 	document?: WorkDocumentAdapter;
+	/**
+	 * One fixed-form line of the work's state and latest saved result for the conversation's `## State`
+	 * (at most 200 characters, no inference); null when there is nothing to say. Read before the work ends.
+	 */
+	reportInTransaction?(tx: Database, workRef: string): string | null;
 }
 
 /** The outcome of an instant operation: the answer sentence, or a safe code for why there is none. */
@@ -242,6 +301,11 @@ export interface InstantAdapter {
 export type ScreenReport = {
 	phase: "loading" | "ready" | "blocked" | "error";
 	contentRevision?: number;
+	/** The screen's selected element as an identifier (never free text); the adapter checks it against its state. */
+	focus?: string;
+	/** The conversation the screen belongs to, and the work of its live session of this adapter (null: none). */
+	conversationId?: string;
+	workRef?: string | null;
 };
 
 export interface DomainAdapter {

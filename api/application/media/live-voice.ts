@@ -20,6 +20,7 @@ export function buildLiveVoice({
 	connect,
 	memory,
 	agency,
+	speechStarted,
 }: {
 	store: SqliteStore;
 	settings: SettingsService;
@@ -30,12 +31,14 @@ export function buildLiveVoice({
 	connect?: ConnectLive;
 	memory?: Pick<MemoryService, "referenceInputs" | "isBlockedInTransaction">;
 	agency?: AgencyLayerPort;
+	speechStarted?: () => void;
 }) {
 	const live = createLiveVoice({
 		store,
 		settings,
 		stopLegacy,
 		connect,
+		speechStarted,
 		validateProposal: (tx, id, origin) => {
 			const input = agency?.inputForMessageInTransaction?.(tx, origin.id);
 			return (

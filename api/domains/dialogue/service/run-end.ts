@@ -50,6 +50,7 @@ export function endRun(
 	error: string | null = null,
 	answerMessageId: string | null = null,
 	adoption: AnswerAdoption | null = null,
+	afterTransition?: () => void,
 ): boolean {
 	if (
 		!endTransition(
@@ -64,6 +65,7 @@ export function endRun(
 		)
 	)
 		return false;
+	afterTransition?.();
 	deps.larm.noteAnswerEndInTransaction?.(tx, run.id);
 	runEndedInTransaction(deps, tx, run, state);
 	if (state === "failed" || state === "interrupted")

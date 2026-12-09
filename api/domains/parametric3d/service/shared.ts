@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { sha256Hex } from "../../../infrastructure/digest";
 import type { FormaInspect } from "../contracts";
-import { fail } from "../contracts";
+import { fail, limits } from "../contracts";
 import {
 	bumpRevision,
 	getProject,
+	listVersions,
 	receipt,
 	saveReceipt,
 	work,
@@ -69,6 +70,37 @@ export function dirtyOf(db: Database, row: WorkRow): boolean {
 	const saved = getProject(db, row.project_id);
 	return !saved || saved.script !== row.script;
 }
+/** The outer size of all parts from their measured boxes, or null when nothing was measured. */
+export function extentOf(
+	inspect: FormaInspect | null,
+): [number, number, number] | null {
+	const parts = inspect?.parts ?? [];
+	if (!parts.length) return null;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (const part of parts)
+		for (let i = 0; i < 3; i++) {
+			min[i] = Math.min(min[i]!, part.bboxMin[i]!);
+			max[i] = Math.max(max[i]!, part.bboxMax[i]!);
+		}
+	const round = (n: number) => Math.round(n * 1000) / 1000;
+	return [
+		round(max[0]! - min[0]!),
+		round(max[1]! - min[1]!),
+		round(max[2]! - min[2]!),
+	];
+}
+
+/** The saved versions of a project, newest first (no scripts), with their outer size. */
+export function versionsOf(db: Database, projectId: string, limit: number) {
+	return listVersions(db, projectId, limit).map((row) => ({
+		version: row.version,
+		title: row.title,
+		createdAt: row.created_at,
+		size: extentOf(parseJson<FormaInspect>(row.inspect_json)),
+	}));
+}
+
 export function stateOf(db: Database, row: WorkRow) {
 	return {
 		workRef: row.id,
@@ -82,6 +114,23 @@ export function stateOf(db: Database, row: WorkRow) {
 			script: row.script,
 			inspect: parseJson<FormaInspect>(row.inspect_json),
 		},
+		// Read beside the work document: the saved versions restore_version may name.
+		...(row.project_id
+			? {
+					context: {
+						savedVersions: versionsOf(
+							db,
+							row.project_id,
+							limits.versionsForAgent,
+						).map(({ version, title, createdAt, size }) => ({
+							version,
+							savedAt: new Date(createdAt).toISOString(),
+							title,
+							size,
+						})),
+					},
+				}
+			: {}),
 	};
 }
 

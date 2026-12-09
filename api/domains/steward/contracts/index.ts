@@ -160,7 +160,22 @@ export interface ControlReceipt {
 	attemptId: string;
 	value: string | Uint8Array;
 }
+export type ControlAdoption = {
+	requestId: string;
+	attemptId: string | null;
+	connectionId: string | null;
+};
 export interface InferencePort {
+	bindAnswerAuthorityInTransaction?(
+		db: Database,
+		requestId: string,
+		authority: (db: Database) => "running" | "ended" | ControlAdoption,
+	): boolean;
+	prepareAnswerAdoptionInTransaction?(
+		db: Database,
+		requestId: string,
+		receipt: ControlReceipt,
+	): ControlAdoption | null;
 	captureBackgroundControlInTransaction(
 		db: Database,
 		input: {

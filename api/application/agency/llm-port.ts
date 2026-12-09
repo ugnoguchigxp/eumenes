@@ -252,13 +252,15 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			if (!parsed.success) return rejectOutput("schema_mismatch");
 
 			const accepted = await deps.store
-				.write((db) => inference.acceptInTransaction(db, receipt))
+				.write(
+					(db) => !signal.aborted && inference.acceptInTransaction(db, receipt),
+				)
 				.catch(() => false);
+			signal.throwIfAborted();
 			if (!accepted) {
 				logFailure("accept", "receipt_rejected");
 				throw new LlmCallError("receipt_rejected", false);
 			}
-			signal.throwIfAborted();
 			return { value: parsed.data, ...usage, latencyMs };
 		},
 	};

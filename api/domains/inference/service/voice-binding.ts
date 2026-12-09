@@ -28,12 +28,7 @@ export function createVoiceBinding(
 			throw new Error("invalid_voice_inference");
 		for (const id of transcriptions) {
 			const r = ledger.getRequest(db, id);
-			if (
-				!r ||
-				r.purpose !== "asr" ||
-				r.status !== "accepted" ||
-				!valid(db, id)
-			)
+			if (r?.purpose !== "asr" || !valid(db, id))
 				throw new Error("permission_revoked");
 		}
 		const parents = [

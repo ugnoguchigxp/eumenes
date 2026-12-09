@@ -71,3 +71,20 @@ export function historyOnlyEvent(event: ConversationEvent) {
 		return false;
 	}
 }
+
+/** The mode of a question or its answer, set by the host independently of the utterance text. */
+export function hypotheticalEvent(
+	event: ConversationEvent,
+	kind?: "question" | "answer",
+) {
+	if (!event.text || event.type !== "said" || event.forgotten) return false;
+	try {
+		const mode = (JSON.parse(event.text) as { hypothetical?: unknown } | null)
+			?.hypothetical;
+		return kind === undefined
+			? mode === "question" || mode === "answer"
+			: mode === kind;
+	} catch {
+		return false;
+	}
+}

@@ -8,6 +8,7 @@ export function inputClientFixture(
 	const accepted = new Map<string, VoiceTurn>();
 	return {
 		...fake,
+		voiceSpeechStarted: fake.voiceSpeechStarted ?? (async () => {}),
 		async voiceSend(sessionId, generation, sequence, utteranceId, wav) {
 			const result = await fake.voiceSend(
 				sessionId,

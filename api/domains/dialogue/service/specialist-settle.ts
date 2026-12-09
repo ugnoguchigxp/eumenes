@@ -2,8 +2,12 @@ import { jstSeconds } from "../../../infrastructure/jst-time";
 import { recordUtteranceInTransaction } from "./utterances";
 import type { Database } from "bun:sqlite";
 import type { HandlerDefinition } from "../../queue";
+import { hypotheticalEvent } from "../../continuity";
+import { getLogger } from "../../../infrastructure/logger";
+import type { AnswerAdoption } from "../../inference";
 import {
 	byId,
+	forgetSessionMessages,
 	linkAnswer,
 	unfinishedSessionRuns,
 	patchSession,
@@ -12,16 +16,19 @@ import {
 	transition,
 	type SessionRecord,
 } from "../repository";
+import { saveSpecialistAdoption } from "../repository/answer-adoption";
+import { markSpecialistAsked } from "../repository/specialist-asks";
 import type { Run } from "../contracts";
 import {
 	GENERATE_KIND,
+	SPECIALIST_KIND,
 	type DialogueDeps,
 	type SpecialistTurnPayload,
 } from "./context";
 import { acceptRunAnswer, endRun, type RunEndState } from "./run-end";
 import { traceFailure, traceOutcome } from "./selection-outcome";
 import {
-	blockSpecialistMessages,
+	recordSessionMessagesInTransaction,
 	endOrMarkClosing,
 	safeCode,
 	turnRefusal,
@@ -34,6 +41,7 @@ import {
 import type { TurnInput, TurnOutput } from "./specialist-turn";
 import { startSpecialistSession } from "./specialist-start";
 import { specialistHandoffReferences } from "./specialist-handoff-context";
+import { observedTextTurn } from "./specialist-turn-observer";
 
 function failTurn(
 	deps: DialogueDeps,
@@ -46,12 +54,13 @@ function failTurn(
 	return { status: "failed", errorCode: code };
 }
 
-/** The specialist's words as the session's assistant message (blocked like the rest of the session). */
+/** The specialist's words as the session's assistant message (recorded as the session's, §4.1). */
 function appendSpecialistAnswer(
 	deps: DialogueDeps,
 	tx: Database,
 	run: Run,
 	text: string,
+	hypothetical = false,
 ): string | null {
 	if (deps.externalOutput?.offer(tx, run, text)) return null;
 	const messageId = deps.id();
@@ -63,17 +72,24 @@ function appendSpecialistAnswer(
 		createdAt: deps.clock(),
 		runId: run.id,
 	});
-	blockSpecialistMessages(deps, tx, run.conversationId, [messageId]);
 	// The main agent knows later what the specialist said (section 6.8): an event of the conversation.
 	const session = run.specialistSessionId
 		? sessionById(tx, run.specialistSessionId)
 		: null;
+	if (session)
+		recordSessionMessagesInTransaction(tx, session, "answer", [messageId]);
 	deps.continuity.events.appendInTransaction(tx, {
 		conversationId: run.conversationId,
 		at: jstSeconds(Date.parse(deps.clock())),
 		type: "said",
 		by: "specialist",
-		fields: { text, ...(session ? { toolchain: session.toolchainId } : {}) },
+		fields: {
+			text,
+			...(session ? { toolchain: session.toolchainId } : {}),
+			...(hypothetical
+				? { hypothetical: "question", memory: "history_only" }
+				: {}),
+		},
 		messageIds: [messageId],
 		dedupeKey: `message:${messageId}`,
 	});
@@ -86,10 +102,13 @@ export function forwardToMain(
 	tx: Database,
 	run: Run,
 	record: SessionRecord,
-	state: "suspended" | "ended" | "closing",
+	/** What became of the session; `active`: only this utterance went, the session works on. */
+	state: "active" | "suspended" | "ended" | "closing",
 	label: string,
 ) {
+	// A message recorded before session messages existed still carries the memory block.
 	deps.memory?.unblockSpecialistMessagesInTransaction(tx, [run.inputMessageId]);
+	forgetSessionMessages(tx, [run.inputMessageId]);
 	setRunSession(tx, run.id, null);
 	// The utterance is the main agent's unhandled one again (section 6.8), shown as said to it.
 	const events = deps.continuity.events;
@@ -97,7 +116,12 @@ export function forwardToMain(
 		?.message.text;
 	for (const event of events.ofMessageInTransaction(tx, run.inputMessageId))
 		if (text !== undefined && event.conversationId === run.conversationId)
-			events.reopenInTransaction(tx, run.conversationId, event.seq, { text });
+			events.reopenInTransaction(tx, run.conversationId, event.seq, {
+				text,
+				...(hypotheticalEvent(event, "answer")
+					? { hypothetical: "answer", memory: "history_only" }
+					: {}),
+			});
 	// The words said to the specialist are the main agent's now: they join the conversation's input.
 	if (text !== undefined)
 		recordUtteranceInTransaction(deps, tx, {
@@ -127,6 +151,8 @@ export function forwardToMain(
 	linkAnswer(tx, run.id, job.id);
 	transition(tx, run.id, run.revision, "queued", deps.clock());
 }
+
+const log = getLogger("dialogue");
 
 type Handler = HandlerDefinition<SpecialistTurnPayload, TurnInput, TurnOutput>;
 
@@ -197,26 +223,133 @@ export function settleSpecialistTurn(
 	} catch {
 		return failTurn(deps, tx, run, "specialist_work_revoked");
 	}
-	for (const receipt of outcome.result.receipts)
-		if (!deps.larm.acceptInTransaction?.(tx, receipt))
+	const proofs: AnswerAdoption[] = [];
+	const owned =
+		deps.larm.bindAnswerAuthorityInTransaction &&
+		deps.larm.prepareAnswerAdoptionInTransaction;
+	for (const receipt of outcome.result.receipts) {
+		if (owned) {
+			const proof = owned(tx, receipt.requestId, receipt);
+			if (!proof) return failTurn(deps, tx, run, "permission_revoked");
+			proofs.push(proof);
+		} else if (!deps.larm.acceptInTransaction?.(tx, receipt)) {
 			return failTurn(deps, tx, run, "permission_revoked");
-	const { action } = outcome.result;
-	if (action.kind === "reply") {
-		if (!acceptRunAnswer(deps, tx, run))
-			return failTurn(deps, tx, run, "permission_revoked");
-		const messageId = appendSpecialistAnswer(
-			deps,
-			tx,
-			run,
-			deliveredExcerpt ?? action.text,
-		);
-		const done = endRun(deps, tx, run, "completed", null, messageId);
-		if (done) traceOutcome(deps, tx, run.id, { outcome: "completed" });
-		return done ? "applied" : "stale";
+		}
 	}
-	if (action.kind === "handoff")
-		return settleHandoff(deps, tx, run, session, action);
-	return settleHandback(deps, tx, run, session, action);
+	// What the turn read is gone (forgotten meanwhile): its answer is written again once, not adopted (§4.2).
+	if (!specialistReadsCurrent(deps, tx, run, outcome.result.readSources)) {
+		const retried = retryAfterStaleRead(deps, tx, run, claim.payload);
+		log.warn("dialogue.adoption_rejected", {
+			runId: run.id,
+			phase: "specialist_read",
+			reason: "memory_stale",
+			status: retried ? "queued" : "failed",
+		});
+		return retried ? "applied" : failTurn(deps, tx, run, "memory_stale");
+	}
+	// A screen-bound session is not left by an unrelated utterance: only that utterance goes (§4.5).
+	const action =
+		outcome.result.action.kind === "return" &&
+		outcome.result.action.forward &&
+		screenBoundSession(deps, tx, session)
+			? ({ kind: "pass" } as const)
+			: outcome.result.action;
+	const replyText = "text" in action ? action.text : undefined;
+	const observed = replyText ? observedTextTurn(deps, tx, run, session) : null;
+	if (replyText && input.observedTurnStamp !== undefined) {
+		const proposal = action.kind === "reply" ? action.proposal : undefined;
+		const at = proposal ? replyText.indexOf(proposal.excerpt) : -1;
+		const exact =
+			!proposal || (at >= 0 && replyText.lastIndexOf(proposal.excerpt) === at);
+		if (
+			!exact ||
+			!observed?.observer.canReplyInTransaction(
+				tx,
+				observed.address,
+				input.observedTurnStamp,
+				proposal,
+			)
+		) {
+			const retried = retryAfterStaleRead(deps, tx, run, claim.payload);
+			return retried
+				? "applied"
+				: failTurn(deps, tx, run, "specialist_context_stale");
+		}
+	}
+	const finishesHere =
+		action.kind !== "handoff" &&
+		action.kind !== "pass" &&
+		!(action.kind === "return" && action.forward);
+	let adoption: AnswerAdoption | null = null;
+	if (finishesHere) {
+		const requestId = deps.larm.requestFor?.(tx, run.id, "llm");
+		if (input.storedAnswer && requestId)
+			adoption = owned?.(tx, requestId) ?? null;
+		if (!(input.storedAnswer ? adoption : acceptRunAnswer(deps, tx, run)))
+			return failTurn(deps, tx, run, "permission_revoked");
+	}
+	const settled =
+		action.kind === "reply"
+			? settleReply(
+					deps,
+					tx,
+					run,
+					deliveredExcerpt ?? action.text,
+					adoption,
+					observed,
+					action.proposal,
+				)
+			: action.kind === "handoff"
+				? settleHandoff(deps, tx, run, session, action)
+				: action.kind === "pass"
+					? settlePass(deps, tx, run, session)
+					: settleHandback(deps, tx, run, session, action, adoption);
+	if (settled === "applied") {
+		saveSpecialistAdoption(tx, run.id, run.revision, proofs);
+		if (outcome.result.asked) markSpecialistAsked(tx, run.id);
+	}
+	return settled;
+}
+
+function settleReply(
+	deps: DialogueDeps,
+	tx: Database,
+	run: Run,
+	text: string,
+	adoption: AnswerAdoption | null,
+	observed: ReturnType<typeof observedTextTurn>,
+	proposal: import("../../tool-runtime").SessionReplyProposal | undefined,
+): ReturnType<Handler["settleInTransaction"]> {
+	const messageId = appendSpecialistAnswer(
+		deps,
+		tx,
+		run,
+		text,
+		!!observed && proposal?.hypothetical === true,
+	);
+	const done = endRun(
+		deps,
+		tx,
+		run,
+		"completed",
+		null,
+		messageId,
+		adoption,
+		observed && messageId
+			? () => {
+					const source = deps.conversation.sourceInTransaction(tx, messageId);
+					if (source.state === "available")
+						observed.observer.repliedInTransaction(tx, observed.address, {
+							id: messageId,
+							revision: source.revision,
+							text,
+							...(proposal ? { proposal } : {}),
+						});
+				}
+			: undefined,
+	);
+	if (done) traceOutcome(deps, tx, run.id, { outcome: "completed" });
+	return done ? "applied" : "stale";
 }
 
 function settleHandoff(
@@ -260,6 +393,101 @@ function settleHandoff(
 	}
 }
 
+/**
+ * Whether the memory items and messages the turn read are all still current; the run then records them as its input
+ * (as the conversation agent's reply does), so forgetting one of them later reaches this answer too.
+ */
+function specialistReadsCurrent(
+	deps: DialogueDeps,
+	tx: Database,
+	run: Run,
+	reads: TurnOutput["readSources"],
+): boolean {
+	const memory = deps.memory?.referenceInputs;
+	if (!reads || !memory) return true;
+	const captured = memory.captureInTransaction(tx, {
+		messageIds: reads.messageIds,
+		itemIds: reads.itemIds,
+	});
+	const sources = [
+		...new Set([
+			...captured.sources,
+			...(reads.messageIds ?? []),
+			...(reads.itemIds ?? []).map((itemId) => `memory:${itemId}`),
+			...(reads.sources ?? []),
+		]),
+	];
+	if (memory.staleInTransaction(tx, sources).length) return false;
+	const known = memory.readRunInTransaction(tx, run.id);
+	memory.recordRunInTransaction(tx, run.id, {
+		sources: [...new Set([...(known?.sources ?? []), ...sources])],
+		complete: (known?.complete ?? true) && captured.complete,
+	});
+	return true;
+}
+
+/** The same turn once more, on the same work: the session still addresses this run. */
+function retryAfterStaleRead(
+	deps: DialogueDeps,
+	tx: Database,
+	run: Run,
+	payload: SpecialistTurnPayload,
+): boolean {
+	if (payload.readRetry) return false;
+	const { job, fresh } = deps.queue.enqueueInTransaction(tx, {
+		scope: "dialogue",
+		kind: SPECIALIST_KIND,
+		dedupeKey: `specialist-turn:${run.id}:read-retry`,
+		payload: { ...payload, readRetry: true },
+		subjectRef: run.id,
+		lane: "interactive",
+		resourceKey: "inference.llm",
+		maxAttempts: 1,
+		concurrencyKey: `conversation:${run.conversationId}`,
+		deadlineAtMs: Date.parse(run.deadlineAt!),
+	});
+	// The retry already ran (its flag lost or replayed): failing beats waiting for a job that never runs again.
+	if (!fresh) return false;
+	linkAnswer(tx, run.id, job.id);
+	return !!transition(tx, run.id, run.revision, "queued", deps.clock());
+}
+
+function screenBoundSession(
+	deps: DialogueDeps,
+	tx: Database,
+	session: SessionRecord,
+): boolean {
+	try {
+		return !!deps.specialist?.setInTransaction(tx, session.toolchainRevisionId)
+			.screenBound;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * pass: this utterance alone goes to the main agent (a memory request, or one unrelated to a screen-bound work,
+ * spec dedicated-agents-shared-memory 2026-12-09 §4.5). The session stays active: the utterances queued behind
+ * it stay its own, and the turn is given up so the next of them takes the work.
+ */
+function settlePass(
+	deps: DialogueDeps,
+	tx: Database,
+	run: Run,
+	session: SessionRecord,
+): ReturnType<Handler["settleInTransaction"]> {
+	const record = sessionById(tx, session.id) as SessionRecord;
+	const work = deps.specialist!.workStateInTransaction(
+		tx,
+		record.adapterRef,
+		record.workRef,
+	);
+	deps.specialist!.guidance?.finishTurn(tx, record.id, run.id, false);
+	releaseSpecialistTurn(deps, tx, run);
+	forwardToMain(deps, tx, run, record, "active", work?.label ?? record.label);
+	return "applied";
+}
+
 /** return / discard: the turn gives the work back; the session is suspended or ended. */
 function settleHandback(
 	deps: DialogueDeps,
@@ -267,13 +495,8 @@ function settleHandback(
 	run: Run,
 	session: SessionRecord,
 	action: Extract<TurnOutput["action"], { kind: "return" | "discard" }>,
+	adoption: AnswerAdoption | null,
 ): ReturnType<Handler["settleInTransaction"]> {
-	// A forwarded run is answered by the main agent on its own request; any other ends with this turn's answer.
-	if (
-		!(action.kind === "return" && action.forward) &&
-		!acceptRunAnswer(deps, tx, run)
-	)
-		return failTurn(deps, tx, run, "permission_revoked");
 	const port = deps.specialist!;
 	const record = sessionById(tx, session.id) as SessionRecord;
 	const work = port.workStateInTransaction(
@@ -319,7 +542,7 @@ function settleHandback(
 	const messageId = action.text
 		? appendSpecialistAnswer(deps, tx, run, action.text)
 		: null;
-	const done = endRun(deps, tx, run, "completed", null, messageId);
+	const done = endRun(deps, tx, run, "completed", null, messageId, adoption);
 	if (done) traceOutcome(deps, tx, run.id, { outcome: "completed" });
 	return done ? "applied" : "stale";
 }

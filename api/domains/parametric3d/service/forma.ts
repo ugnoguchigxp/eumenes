@@ -10,8 +10,10 @@ import { join } from "node:path";
 import {
 	fail,
 	limits,
+	type FormaContact,
 	type FormaEvalOutcome,
 	type FormaExecutor,
+	type FormaFinding,
 	type FormaInspect,
 	type FormaPartInspect,
 } from "../contracts";
@@ -37,6 +39,22 @@ type RawObservation = {
 	parts?: Record<string, RawPart>;
 	warnings?: string[];
 	error?: string;
+	/** The human report; its `query:` lines carry the script's section()/clearance() answers. */
+	text?: string;
+	lint?: {
+		contacts?: Array<{
+			a?: string;
+			b?: string;
+			kind?: string;
+			min_distance?: number;
+		}>;
+		findings?: Array<{
+			code?: string;
+			message?: string;
+			part?: string;
+			severity?: string;
+		}>;
+	};
 };
 
 const triple = (value: number[] | undefined): [number, number, number] => [
@@ -66,12 +84,43 @@ export function parseObservation(raw: RawObservation): FormaEvalOutcome {
 			tris: part.tris ?? 0,
 		}),
 	);
+	const named = parts.map((part) => ({
+		...part,
+		name: oneLine(part.name, 64),
+	}));
+	const contacts: FormaContact[] = (raw.lint?.contacts ?? []).map((c) => ({
+		a: oneLine(c.a ?? "", 64),
+		b: oneLine(c.b ?? "", 64),
+		kind: oneLine(c.kind ?? "", 32),
+		minDistance: c.min_distance ?? 0,
+	}));
+	const touching = new Set(contacts.flatMap(({ a, b }) => [a, b]));
+	const findings: FormaFinding[] = (raw.lint?.findings ?? [])
+		.slice(0, limits.inspectFindings)
+		.map((f) => ({
+			severity: oneLine(f.severity ?? "", 16),
+			code: oneLine(f.code ?? "", 64),
+			part: oneLine(f.part ?? "", 64),
+			message: oneLine(f.message ?? "", 200),
+		}));
 	const inspect: FormaInspect = {
 		ok: true,
 		elapsedMs: raw.elapsed_ms ?? 0,
-		parts: parts.map((part) => ({ ...part, name: oneLine(part.name, 64) })),
+		parts: named,
 		// The inspect block is one line per entry; measured text must never break it.
 		warnings: (raw.warnings ?? []).slice(0, 8).map((w) => oneLine(w, 200)),
+		queries: (raw.text ?? "")
+			.split("\n")
+			.filter((line) => line.startsWith("query:"))
+			.slice(0, limits.inspectQueries)
+			.map((line) => oneLine(line.slice("query:".length).trim(), 200)),
+		contacts: contacts.slice(0, limits.inspectContacts),
+		// Forma says nothing of a part apart from the rest, so the host names it.
+		isolated:
+			named.length >= 2
+				? named.map(({ name }) => name).filter((name) => !touching.has(name))
+				: [],
+		findings,
 	};
 	return { ok: true, inspect };
 }
@@ -100,6 +149,20 @@ export function inspectBlock(inspect: FormaInspect): string {
 		(part) =>
 			`${INSPECT_MARK} ${oneLine(part.name, 64)}: size=[${part.size.map(fmt).join(", ")}] volume=${fmt(part.volume)} watertight=${part.watertight} tris=${part.tris}`,
 	);
+	for (const query of (inspect.queries ?? []).slice(0, limits.inspectQueries))
+		lines.push(`${INSPECT_MARK} query: ${oneLine(query, 200)}`);
+	for (const c of (inspect.contacts ?? []).slice(0, limits.inspectContacts))
+		lines.push(
+			`${INSPECT_MARK} contact: ${oneLine(c.a, 64)}<->${oneLine(c.b, 64)} kind=${oneLine(c.kind, 32)} min_distance=${fmt(c.minDistance)}`,
+		);
+	if (inspect.isolated?.length)
+		lines.push(
+			`${INSPECT_MARK} ${oneLine(`isolated: ${inspect.isolated.join(", ")}`, 200)}`,
+		);
+	for (const f of (inspect.findings ?? []).slice(0, limits.inspectFindings))
+		lines.push(
+			`${INSPECT_MARK} finding: ${oneLine(f.severity, 16)} ${oneLine(f.code, 64)} ${oneLine(f.part, 64)}: ${oneLine(f.message, 200)}`,
+		);
 	for (const warning of inspect.warnings.slice(0, 8))
 		lines.push(`${INSPECT_MARK} warning: ${oneLine(warning, 200)}`);
 	return lines.join("\n");
@@ -260,7 +323,7 @@ export function createFormaCliExecutor(cliPath?: string): FormaExecutor {
 			if (!cli) fail("forma_unavailable");
 			const { stdout, stderr, exitCode } = runFormaCli(
 				cli!,
-				["eval", "--strict", "--scene", "--json"],
+				["eval", "--strict", "--scene", "--json", "--critique"],
 				script,
 			);
 			let outcome: FormaEvalOutcome;

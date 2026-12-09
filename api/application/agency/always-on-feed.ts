@@ -28,7 +28,9 @@ export function wordsOf(
 	if (
 		source.state !== "available" ||
 		source.message.presentation === "artifact" ||
-		withheldIds(deps, db, [messageId]).size > 0
+		withheldIds(deps, db, [messageId]).size > 0 ||
+		// A specialist session took or said it: the session answers, not the agent (§4.1).
+		(deps.sessionMessagesInTransaction?.(db, [messageId]).size ?? 0) > 0
 	)
 		return null;
 	const m = source.message;

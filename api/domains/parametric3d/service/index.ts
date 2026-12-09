@@ -7,10 +7,11 @@ import {
 } from "../contracts";
 import {
 	bumpRevision,
-	currentWork,
 	deleteWork,
 	getProject,
+	getVersion,
 	insertWork,
+	latestVersion,
 	listProjects,
 	receipt,
 	revision,
@@ -23,7 +24,9 @@ import { checkFormaScript, stripInspectBlock } from "./forma";
 import {
 	deleteInTransaction,
 	renameInTransaction,
+	restoreInTransaction,
 	saveInTransaction,
+	savedResultInTransaction,
 	studioInTransaction,
 } from "./projects";
 import {
@@ -175,7 +178,33 @@ export function createParametric3d(deps: { executor: FormaExecutor }) {
 		saveInTransaction,
 		deleteInTransaction,
 		renameInTransaction,
+		restoreInTransaction,
 		// --- reads ---
+		savedResultInTransaction,
+		/** What the conversation's state line says of a work: its draft and its latest saved version. */
+		reportFactsInTransaction(db: Database, workRef: string) {
+			const row = work(db, workRef);
+			if (!row || row.scope !== scope) return null;
+			const latest = row.project_id ? latestVersion(db, row.project_id) : null;
+			return {
+				title: row.title,
+				draftRevision: row.draft_revision,
+				hasScript: row.script.trim() !== "",
+				dirty: dirtyOf(db, row),
+				saved: latest
+					? {
+							version: latest.version,
+							inspect: parseJson<FormaInspect>(latest.inspect_json),
+						}
+					: null,
+			};
+		},
+		/** The part names the work's latest measurement has, with their sizes. */
+		workPartsInTransaction(db: Database, workRef: string) {
+			const row = work(db, workRef);
+			if (!row || row.scope !== scope) return null;
+			return parseJson<FormaInspect>(row.inspect_json)?.parts ?? [];
+		},
 		revisionInTransaction: (db: Database) => revision(db, scope),
 		listInTransaction: (db: Database, limit: number = limits.history) =>
 			listProjects(db, scope, limit).map(summary),
@@ -183,19 +212,33 @@ export function createParametric3d(deps: { executor: FormaExecutor }) {
 			const row = getProject(db, id);
 			return row && row.scope === scope ? row : null;
 		},
+		/** One saved version of a project in this scope, or null. */
+		versionInTransaction: (db: Database, id: string, version: number) =>
+			getProject(db, id)?.scope === scope ? getVersion(db, id, version) : null,
 		workInTransaction: (db: Database, id: string) => {
 			const row = work(db, id);
 			return row?.scope === scope ? row : null;
 		},
 		receiptInTransaction: (db: Database, id: string) =>
 			receipt(db, id)?.receipt ?? null,
-		studioInTransaction: (db: Database, viewingId: string | undefined) =>
-			studioInTransaction(
+		/** The screen's data; `workRef` is the conversation's live work (null: the screen shows no draft). */
+		studioInTransaction: (
+			db: Database,
+			input: {
+				viewingId: string | undefined;
+				workRef: string | null;
+				version?: number;
+			},
+		) => {
+			const row = input.workRef ? work(db, input.workRef) : null;
+			return studioInTransaction(
 				db,
-				viewingId,
+				input.viewingId,
 				executor.available(),
-				currentWork(db, scope),
-			),
+				row?.scope === scope ? row : null,
+				input.version,
+			);
+		},
 		/** Strip the generated block (used where a raw script is needed). */
 		plainScript: stripInspectBlock,
 	};

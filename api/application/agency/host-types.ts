@@ -255,6 +255,19 @@ export type AgencyHostDeps = {
 			input: { id: string; outcome: "applied" | "unresolved" },
 		): unknown;
 	};
+	/**
+	 * The messages among these a specialist session took or said (spec dedicated-agents-shared-memory 2026-12-09
+	 * §4.1): the agent does not react to them (the session answers them); memory still learns them.
+	 */
+	sessionMessagesInTransaction?(
+		db: Database,
+		messageIds: readonly string[],
+	): ReadonlySet<string>;
+	/**
+	 * The work the user is at on a screen-bound specialist's screen (its toolchain and label, one line), or null:
+	 * the agent's own words are then proposals about it only (spec dedicated-agents-shared-memory §4.9).
+	 */
+	screenWorkInTransaction?(db: Database, conversationId: string): string | null;
 	/** The dialogue domain's side of a resolved target (built after the agency: read when used). */
 	dialogueTargets?: {
 		/** The messages the excluded records stand on leave the recent conversation, the summaries and the history reads. */

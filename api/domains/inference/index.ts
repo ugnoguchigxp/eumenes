@@ -16,6 +16,7 @@ export {
 	estimateMessageTokens,
 	estimateTextTokens,
 	headWithin,
+	parseAnswerAdoption,
 	planWindow,
 	promptTime,
 	/** @public */ referenceJson,

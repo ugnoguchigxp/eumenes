@@ -62,6 +62,7 @@ import type {
 import { jstSeconds } from "../../../infrastructure/jst-time";
 import { byId, interruptUnfinished, listRuns } from "../repository";
 import { createAgentSync } from "./agent-sync";
+import { sessionMessageOps } from "./session-message-ops";
 import {
 	forgetRetiredTodoTracesInTransaction,
 	type RetiredResearchErase,
@@ -313,8 +314,7 @@ export function createDialogueService({
 		/** The agent label of each conversation's active specialist session, every conversation in one read. */
 		activeSpecialistAgentLabelsInTransaction: (db: Database) =>
 			activeSpecialistAgentLabels(deps, db),
-		/** True only for an active or suspended session that has not expired (the guard of the work's screen operations). */
-		specialistSessionLiveInTransaction: specialistOps.liveInTransaction,
+		...sessionMessageOps(deps, specialistOps.liveInTransaction),
 		/** return / resume / discard / close from the screen: idempotent by requestId, guarded by the revision. */
 		specialistCommand: specialistOps.command,
 		specialistRetarget: specialistOps.retarget,

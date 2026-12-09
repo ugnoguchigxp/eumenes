@@ -12,6 +12,11 @@ import {
 	readSpecialistMaterial,
 } from "./specialist-handoff-context";
 import { recordRunFailure } from "./run-failures";
+import {
+	isSpecialistReadTool,
+	specialistRead,
+	specialistReadTools,
+} from "./executor-read";
 
 const log = getLogger("dialogue");
 /** The longest repair hint of a refused operation that reaches the specialist. */
@@ -117,6 +122,39 @@ export async function invokeSpecialistTool(
 		} catch (error) {
 			if (error instanceof StaleTurn || signal.aborted) throw error;
 			const code = safeCode(error, "material_unavailable");
+			await refused(code);
+			return { ok: false, error: code };
+		}
+	}
+	// Memory and the conversation's log, read as the conversation agent reads them (§4.2).
+	if (isSpecialistReadTool(action.tool)) {
+		const tool = action.tool;
+		try {
+			const read = deps.store.read((tx) => {
+				authorized(tx);
+				if (!specialistReadTools(deps, tx).includes(tool))
+					throw new Error("read_unavailable");
+				return specialistRead(
+					deps,
+					tx,
+					{
+						conversationId: input.conversationId,
+						runId: input.runId,
+						...(input.inputMessageId ? { current: input.inputMessageId } : {}),
+					},
+					tool,
+					action.arguments,
+				);
+			});
+			if (read.sources) (input.reads ??= []).push(read.sources);
+			await deps.store.write((tx) => {
+				authorized(tx);
+				record(tx, { ok: true });
+			});
+			return { ok: true, result: read.text };
+		} catch (error) {
+			if (error instanceof StaleTurn || signal.aborted) throw error;
+			const code = safeCode(error, "read_unavailable");
 			await refused(code);
 			return { ok: false, error: code };
 		}

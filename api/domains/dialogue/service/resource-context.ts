@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { parseResourceUri } from "../../resources";
-import type { Run } from "../contracts";
+import type { Run, ScreenObservation } from "../contracts";
+import type { ScreenReport } from "../../tool-runtime";
+import { liveSession } from "../repository";
 import { runViewingResource } from "../repository/resources";
 import type { DialogueDeps } from "./context";
 import { lineText } from "./input-text";
@@ -55,6 +57,55 @@ const activities = {
 	cancelled: "処理取消済み",
 } as const;
 
+/**
+ * What the adapters of a screen are told of it: its phase and content revision, the selected element (an identifier
+ * the adapter checks against its own state, §4.7), the conversation, and the work of the conversation's live session
+ * on that screen (null: the screen shows no session's work).
+ */
+function screenReport(
+	db: Database,
+	conversationId: string,
+	observed: ScreenObservation,
+): ScreenReport {
+	const live = liveSession(db, conversationId);
+	return {
+		phase: observed.phase,
+		...(observed.contentRevision !== undefined
+			? { contentRevision: observed.contentRevision }
+			: {}),
+		...(observed.focus ? { focus: observed.focus } : {}),
+		conversationId,
+		workRef:
+			live &&
+			live.state !== "closing" &&
+			live.artifactRevisionId === observed.artifactRevisionId
+				? live.workRef
+				: null,
+	};
+}
+
+/**
+ * What the screen the user sent from tells of itself, from its own domain's saved state (`- 画面で選択中の部品: …`): the
+ * specialist reads these with the utterance (§4.7). Empty when the run carries no ready screen.
+ */
+export function sentScreenFactsInTransaction(
+	deps: DialogueDeps,
+	db: Database,
+	run: Run,
+): string[] {
+	const sent = sentScreen(db, run.id);
+	if (!sent || sent.phase !== "ready") return [];
+	const registered = deps.toolchains?.screenInTransaction?.(
+		db,
+		sent.artifactRevisionId,
+		screenReport(db, run.conversationId, sent),
+	);
+	return (registered?.facts ?? []).flatMap((block) => {
+		const [head, ...rest] = block.map(lineText);
+		return head ? [`- ${head}`, ...rest.map((line) => `  ${line}`)] : [];
+	});
+}
+
 /** A bounded projection of the run's own screen, shared by routing and normal talk. */
 export function screenLinesInTransaction(
 	deps: DialogueDeps,
@@ -67,12 +118,11 @@ export function screenLinesInTransaction(
 	const observed = useLive ? live : sent;
 	const registered =
 		observed &&
-		deps.toolchains?.screenInTransaction?.(db, observed.artifactRevisionId, {
-			phase: observed.phase,
-			...(observed.contentRevision !== undefined
-				? { contentRevision: observed.contentRevision }
-				: {}),
-		});
+		deps.toolchains?.screenInTransaction?.(
+			db,
+			observed.artifactRevisionId,
+			screenReport(db, run.conversationId, observed),
+		);
 	const screen = registered?.conversationScreen && !live ? undefined : observed;
 	const lines: ResourceContextLine[] = [];
 	const variant =

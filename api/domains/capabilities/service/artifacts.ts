@@ -26,6 +26,8 @@ export type ArtifactEntry = {
 	/** Every adapter the artifact's sources (and binding) need; all must be available. */
 	adapterRefs: string[];
 	launcher?: NonNullable<ArtifactDefinitionV1["launcher"]>;
+	/** The screen decides who listens: its session toolchain's binding follows the screen (`session.screenBound`). */
+	screenBound?: true;
 };
 
 const unique = (values: string[]) => [...new Set(values)];
@@ -71,6 +73,7 @@ export function createArtifacts(deps: {
 		artifact: FixedDocument<ArtifactDefinitionV1>,
 		toolchain: FixedDefinition | null,
 		bindingAdapter?: string,
+		screenBound?: boolean,
 	): ArtifactEntry => {
 		const adapterRefs = unique([
 			...(bindingAdapter ? [bindingAdapter] : []),
@@ -87,6 +90,7 @@ export function createArtifacts(deps: {
 			...(artifact.document.launcher
 				? { launcher: artifact.document.launcher }
 				: {}),
+			...(screenBound ? { screenBound: true as const } : {}),
 		};
 	};
 	/**
@@ -100,7 +104,15 @@ export function createArtifacts(deps: {
 			const found = deps.bindingOf(db, d.revisionId);
 			if (!found?.artifact || seen.has(found.artifact.revisionId)) continue;
 			seen.add(found.artifact.revisionId);
-			out.push(entry(found.artifact, d, found.binding.document.adapterRef));
+			const binding = found.binding.document;
+			out.push(
+				entry(
+					found.artifact,
+					d,
+					binding.adapterRef,
+					binding.execution === "session" && !!binding.session.screenBound,
+				),
+			);
 		}
 		for (const id of artifactPointers(db)) {
 			const artifact = seen.has(id) ? null : artifactInTransaction(db, id);

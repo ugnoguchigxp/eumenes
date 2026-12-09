@@ -2,7 +2,7 @@
 
 作成日: 2026-12-09。状態: **第3稿・合意待ち**（第2稿で独立レビューの指摘19件を反映。第3稿で利用者の決定「同じエージェントに見せる」「提案はよいが勝手な改修は抑える」「作業の記録は引き継がず、やりきった結果は会話エージェントが把握する」を反映）。
 
-関連: [Forma パラメトリック3D 設計](.todo/forma-parametric3d-toolchain-design-2026-12-06.md)（MVP 実装済み）、[サブエージェントの二つの型](.todo/subagent-task-and-session-agents-design-2026-10-18.md)、[ContextWindow 仕様](context-window-spec-2026-10-24.md)、[会話の入力の仕様](conversation-input-spec-2026-10-26.md)、[パラメトリック3Dモデリング](../docs/parametric3d.md)
+関連: [Forma パラメトリック3D 設計](.archived/forma-parametric3d-toolchain-design-2026-12-06.md)（MVP 実装済み）、[サブエージェントの二つの型](.archived/subagent-task-and-session-agents-design-2026-10-18.md)、[ContextWindow 仕様](context-window-spec-2026-10-24.md)、[会話の入力の仕様](conversation-input-spec-2026-10-26.md)、[パラメトリック3Dモデリング](../docs/parametric3d.md)
 
 ## 1. 前提と目的
 
@@ -60,7 +60,7 @@
 | --- | --- | --- |
 | 個人の記憶（好み・事実） | 全エージェントで共有 | session 中の利用者の言葉も記憶（steward）と World が学ぶ。専門担当も `read_memory`・`read_history` で読む |
 | やりとりの経過（作業の記録） | 引き継がない | 会話エージェントの最近の会話（`conversation_utterances`）には入れない。必要になったときだけ `read_history` などで読める（作業名付きの話者で出る） |
-| やりきった結果（保存した成果） | 会話エージェントへ引き継ぐ | 保存のたびに記憶へ結果を記録し（§4.3）、全エージェントが普段の記憶として知る。成果物は `a<n>` で引ける |
+| やりきった結果（保存した成果） | 会話エージェントへ引き継ぐ | 保存のたびに記憶へ結果を記録し（§4.3）、全エージェントが普段の記憶として知る。成果物は資源（`parametric3d.model`）として読む道具で引ける |
 | 道具・手順・作業文書 | 担当ごとに分離 | 3D担当だけが `model.forma` を編集する。会話エージェントの入力は増やさない |
 | 今の発言を処理する者 | 1人だけ | session が受けた発言に、会話エージェントは反応しない（二重の返事を防ぐ） |
 | 忘却 | 全エージェントで共通 | 忘れた発言・記録は、どのエージェントの入力・読む道具・担当の経過からも消える（§4.6） |
@@ -124,11 +124,11 @@
 | --- | --- | --- | --- |
 | 記憶への結果の記録 | 成果の要約（タイトル・保存版・主な実測・部品・成果物） | 保存のたび、削除したとき | **ずっと残る**。記憶の個人的な事実として、会話エージェントにも全担当にも普段の記憶（`## Memory`・`read_memory`）で出る |
 | `## State` の担当の作業の行 | 作業の状態と直近の成果 | 作業中・中断中は毎回、終了は一度だけ | その回の入力だけ |
-| 成果物 | `parametric3d.model`（`a<n>`） | 保存後 | 読む道具で実測を読める |
+| 成果物 | `parametric3d.model` | 保存後 | 読む道具で実測を読める |
 
 記憶への結果の記録:
 
-- 記憶に既にある汎用の口 `recordObservedResultInTransaction`（`memory/service/observed-result.ts`。オセロの対局結果で使用中）を使う。記録元 `parametric3d` を記憶の `observedSources`（`application/server-services.ts:206` の `appObservedSources`）に登録する（表示名「3Dモデリング」）。
+- 記憶に既にある汎用の口 `recordObservedResultInTransaction`（`memory/service/observed-result.ts`。オセロの対局結果で使用中）を使う。記録元 `parametric3d` を記憶の `observedSources`（`application/server-services.ts:206` の `appObservedSources`）に登録する（表示名「3Dモデリングの保存結果」）。
 - 呼ぶのは adapter（application 層）で、保存・削除と同じ writer transaction の中で、toolchain host が渡す port（`toolchain-host.ts:253` の `recordObservedResult`）を使う。parametric3d domain は memory を参照しない。
 - 結果の id はプロジェクト ID とし、`semanticKey` を `parametric3d.result.<projectId>` で固定する。保存のたびに同じ項目を最新の保存版の内容で更新し、プロジェクトごとに1項目にする。
 - 文面は adapter が実測から決まった形で作る（推論しない。200字まで）。
@@ -145,7 +145,7 @@
 
 `## State` の担当の作業の行:
 
-- 今の行（`state-text.ts` の `specialistLines`。中断中と終了だけ）に、**作業中** の行を足し、各行の末尾に adapter の hook `sessionReportInTransaction(db, workRef): string | null`（1行・200字まで。推論しない）の値を付ける。
+- 今の行（`state-text.ts` の `specialistLines`。中断中と終了だけ）に、**作業中** の行を足し、各行の末尾に adapter の hook `session.reportInTransaction(db, workRef): string | null`（port では `workReportInTransaction`）（1行・200字まで。推論しない）の値を付ける。
 - hook の値は、作業中・中断中は毎回 adapter から読む。終了の値は work を消す前（`specialist-core.ts:224` の adapter の `end` より前）に同じ writer transaction で取り、session の記録の新しい列 `report` に保存する。`closing`・期限切れなど work を読めない終わり方、hook の無い adapter では値を付けない。
 - 新しいメッセージや「作業報告」は作らない（agency の「作業報告: …」メモと混同しないため）。読み上げない。
 - 会話エージェントの返事の入力には、この行が `generation-prepare.ts:505` の `stateProjectionInTransaction` で入る（2026-12-09 確認）。agency の自発の回の入力にこの行が入らない場合は、同じ行を dialogue の公開操作で渡す（実装の最初に確かめる）。
@@ -293,7 +293,7 @@ profile（@2）は「パラメトリック3Dモデリングの専門担当です
 | 既存のプロジェクト | 同じ migration で、各プロジェクトの現在のスクリプトを保存版1として入れる |
 | 削除 | プロジェクトを削除するとき、保存版も同じ transaction で消す（削除は利用者が画面で確認した操作だけ） |
 | 担当の入力 | ターンの入力に保存版の一覧（最新10件: 保存版・日時・タイトル・外形）を入れる |
-| 担当の道具 | `restore_version`（操作 `parametric3d.restore`、入力 `{ version, discardDraft? }`）。指定の保存版のスクリプトと実測を、下書きの新しい版にする。結果として新しい下書きの版を返し、同じターンの後続の `doc.edit` はその版を基にする。下書きに未保存の変更があれば `work_unsaved` で拒み、担当が利用者に確かめて `discardDraft: true` で呼び直す。下書きに保存済みプロジェクトが無ければ `no_versions` |
+| 担当の道具 | `parametric3d.restore-version`（操作 `parametric3d.restore`、入力 `{ version, discardDraft? }`）。指定の保存版のスクリプトと実測を、下書きの新しい版にする。結果として新しい下書きの版を返し、同じターンの後続の `doc.edit` はその版を基にする。下書きに未保存の変更があれば `work_unsaved` で拒み、担当が利用者に確かめて `discardDraft: true` で呼び直す。下書きに保存済みプロジェクトが無ければ `no_versions` |
 | 画面 | 側面に保存版の一覧。「この保存版を表示」は表示だけで、source の params（`{ conversationId, version }`）で読む。「この保存版に戻す」は `effect:"write"` の登録 action で、担当のターン中は今の規則どおり `generation_in_progress` で拒み、画面に「担当の作業が終わってから戻せます」と出す |
 | 書き出し | `GET /api/parametric3d/projects/:id/content?format=&version=` で保存版を指定できる。省略時は最新 |
 
@@ -303,15 +303,15 @@ profile（@2）は「パラメトリック3Dモデリングの専門担当です
 
 | 定義 | 内容 |
 | --- | --- |
-| `tool:parametric3d.restore-version@1` | `restore_version` の道具の定義（新設） |
-| `schema:parametric3d-restore@1` | `{ version: integer ≥1, discardDraft?: boolean }` |
-| `binding:parametric3d.studio@2` | `session.screenBound: true`。`tools` に `restore_version`（`operationId: parametric3d.restore`、上の schema）。`conversationHandoff` は付けない（§4.4） |
-| `artifact:parametric3d.workspace@2` | source の `paramsSchemaRef`（`{ conversationId, version? }`）、action の「この保存版に戻す」（`parametric3d-restore`、`effect:"write"`）と「この保存版を表示」（`effect:"local"`）、それぞれの schema と inputAdapter |
+| `tool:parametric3d.restore-version@1` | 担当の道具 `parametric3d.restore-version` の定義（新設） |
+| `schema:parametric3d-restore@1`（`builtin:parametric3dRestoreVersion`） | `{ version: integer ≥1, discardDraft?: boolean }` |
+| `binding:parametric3d.studio@2` | `session.screenBound: true`。`tools` に `parametric3d.restore-version`（`operationId: parametric3d.restore`、上の schema）。`conversationHandoff` は付けない（§4.4） |
+| `artifact:parametric3d.workspace@2` | source の `paramsSchemaRef`（`{ conversationId, version? }`）、action の「この保存版に戻す」（`parametric3d-restore`、操作 `parametric3d.screen-restore`、`effect:"write"`）と「この保存版を表示」（`effect:"local"`）、それぞれの schema と inputAdapter |
 | `profile:parametric3d.studio@2`・`skill:parametric3d.studio@2` | §4.2・§4.5・§4.8・§4.9・§5.1・§5.2 の規則 |
 | `package:parametric3d.studio@2` | 上の profile・skill と `toolRevisionIds: [tool:parametric3d.restore-version@1]` |
 | `toolchain:parametric3d.studio@2` | 上の package・binding・artifact を参照 |
-| adapter | `describe().operations` に `parametric3d.restore`（effect `write`）、`inputAdapters` に `input:parametric3d.restore@1`、`screenFactsInTransaction`、`sessionReportInTransaction`。保存・削除の操作で `recordObservedResult` を呼ぶ（§4.3）。`agentLabel` は宣言しない（§4.9） |
-| 記憶の記録元 | `appObservedSources` に `parametric3d`（表示名「3Dモデリング」）を足す |
+| adapter | `describe().operations` に `parametric3d.restore`（effect `write`）、`inputAdapters` に `input:parametric3d.restore@1`、`screenFactsInTransaction`、`session.reportInTransaction`。保存・削除の操作で `recordObservedResult` を呼ぶ（§4.3）。`agentLabel` は宣言しない（§4.9） |
+| 記憶の記録元 | `server-services.ts` の observed sources に `parametric3d`（表示名「3Dモデリングの保存結果」）を足す |
 
 開いたままの @1 の画面は @2 の binding に結び付かない（`artifactRevisionId` が違う）。画面を開き直すと @2 になる。
 
@@ -321,11 +321,11 @@ profile（@2）は「パラメトリック3Dモデリングの専門担当です
 | --- | --- |
 | [ContextWindow 仕様](context-window-spec-2026-10-24.md) §6.8・§8.1 | session 中の発言の除外を、記憶の印から dialogue の宛先の記録へ移す。`addresseeMatches` の運用（宛先を画面が決める）。1発言だけ渡す形 |
 | [会話の入力の仕様](conversation-input-spec-2026-10-26.md) §6.3 | 変更しない（担当の発言は `conversation_utterances` に入れない）ことを明記する |
-| [サブエージェントの二つの型](.todo/subagent-task-and-session-agents-design-2026-10-18.md) §8 | 協働型の記憶に、共有の記憶を読む道具と忘却の反映を足す |
-| [Forma パラメトリック3D 設計](.todo/forma-parametric3d-toolchain-design-2026-12-06.md) §11 | 下書きの混線の残件を解消済みにする |
+| [サブエージェントの二つの型](.archived/subagent-task-and-session-agents-design-2026-10-18.md) §8 | 協働型の記憶に、共有の記憶を読む道具と忘却の反映を足す |
+| [Forma パラメトリック3D 設計](.archived/forma-parametric3d-toolchain-design-2026-12-06.md) §11 | 下書きの混線の残件を解消済みにする |
 | `docs/memory.md`（`specialist_dialogue` の説明・結果の記録元）・`docs/dialogue.md`（記憶が止めた発言） | 新しい発言には印を付けないこと、宛先の記録、記録元 `parametric3d` |
 | `docs/agency.md` | 会話エージェントが作業の結果を記憶と `## State` で知ること。専用の作業中の自発の発話は提案に限ること |
-| `docs/toolchain-extension.md`・`docs/toolchain.md` | `session.screenBound`、`sessionReportInTransaction`、結果の記憶への記録、画面の `focus`、専門担当の読む道具・人格の共有・提案の規則 |
+| `docs/toolchain-extension.md`・`docs/toolchain.md` | `session.screenBound`、`session.reportInTransaction`、結果の記憶への記録、画面の `focus`、専門担当の読む道具・人格の共有・提案の規則 |
 | `docs/parametric3d.md`・README 機能表 | 画面での切替、実測ブロックの新しい行、保存版の履歴と復元 |
 
 ## 7. 対象外
@@ -360,7 +360,7 @@ profile（@2）は「パラメトリック3Dモデリングの専門担当です
 | 担当の読む道具 | 同じ問い合わせに対して、担当の `read_memory` は会話エージェントと同じ記憶の項目を返す（短い参照と `## Memory` 由来の除外の違いを除く） |
 | 採用時の検査 | 担当が読んだ記憶を採用前に忘却すると、その返事は採用されずやり直しになる |
 | 経過の忘却 | 忘れた発言は担当の経過で「（忘れた発言）」になる |
-| State の行 | 作業中・中断・終了の行に `sessionReportInTransaction` の値が付き、終了の行は一度だけ出る |
+| State の行 | 作業中・中断・終了の行に `session.reportInTransaction` の値が付き、終了の行は一度だけ出る |
 | 結果の記録 | 保存で記憶に `parametric3d.result.<projectId>` の項目ができ、再保存で同じ項目が最新の保存版の内容になる。削除で「削除した」の文面になる。記憶の学習を切っていれば記録されない |
 | 結果を会話が知る | 保存後の別の会話の回で、会話エージェントの `## Memory`（または `read_memory`）に結果の記録が出る |
 
@@ -386,3 +386,46 @@ profile（@2）は「パラメトリック3Dモデリングの専門担当です
 | 3D担当の `conversationHandoff` | 付けない | 画面起点の session には効かず、park の副作用と毎ターンの入力増がある |
 | 「会話に戻る」ボタン | `screenBound` の担当では出さない | 画面を開いている限り担当が受けるため、押しても意味が無い |
 | 過去の `specialist_dialogue` の印 | 解除しない | 一斉の再学習を避ける |
+
+## 10. 実装結果（2026-12-09）
+
+実装済み: §4.1〜§4.9 の共通基盤、§5 の3D担当、§6 の文書。主な置き場所:
+
+| 項目 | 置き場所 |
+| --- | --- |
+| 宛先の記録 | `dialogue/repository/session-messages.ts`（migration `dialogue/0059-session-messages`。session の `report` 列も同じ migration） |
+| 画面による宛先 | `dialogue/service/specialist-screen-route.ts`（`routeByScreen`・`listenerOf`）。Web は `web/src/workspace/screen-bound-addressee.ts` |
+| 1発言だけ渡す | 出力の `pass`（`specialist-settle.ts` の `settlePass`）。screenBound の `return`（forward）も pass |
+| 読む道具と採用時の検査 | `executor-read.ts` の `specialistRead`（読んだ時点の版を控える）、`specialist-settle.ts` の `specialistReadsCurrent`・`retryAfterStaleRead`（1回だけやり直し、2回目は `memory_stale`） |
+| 他 domain への読取り | `dialogue/service/session-message-ops.ts` |
+| 作業の報告 | port の `workReportInTransaction`（adapter は `session.reportInTransaction`） |
+
+実装時の検証: fixture のみ。`bun check`、size budget（自分の変更分）、`context:check`、fixed-names、`toolchain:bundle check`（parametric3d）、dialogue 試験 1,052 件のうち 1,051 件、選んだ domain の試験 1,899 件のうち 1,897 件、Web の宛先規則 6 件。失敗の2件は他の作業中の変更によるもの（答えの採用の権限、`kakudo` の停止順）。`verify` は他の作業の size budget 超過（`reply-note-search.ts`）で段の途中で止まるため、後続の段を個別に実行した。
+
+追加の検証（同日）:
+
+| 種類 | 内容 | 結果 |
+| --- | --- | --- |
+| fixture | `dialogue/test/specialist-screen-bound.test.ts` 14件（世界からの除外、選択中の部品が `SCREEN=` に入る、掃除が screenBound の中断中 session を残す ほか）、`application/agency/always-on-screen-work.test.ts` 3件（画面作業の規則とデータ、担当の発言の除外） | 合格 |
+| Web 実画面 | `tests/browser/parametric3d-screen.spec.ts`（消音の画面なしブラウザー、固定 backend `scripts/parametric3d-fixture-server.ts`）: 宛先表示「ルリ（パラメトリック3Dモデリング）」、画面で作成、曜日の質問は pass で会話エージェント、画面を閉じると宛先「通常」で担当は保留、戻ると続き | 合格 |
+| live（実 LLM、検証用会話 `debug-3d-shared-memory-1209c`） | 画面の発言は担当へ、曜日の質問は pass で会話エージェントが答える、画面の外の発言で suspended と会話エージェント、画面に戻ると同じ session を resume | 合格 |
+| live | 下書きの作成 → 保存 → 後の会話で結果を知る | 未確認。担当の `doc.write` 出力が3回中2回、`"text"` の後に余分な `}` が入った不正 JSON（`specialist_invalid_contract`）になり、下書きができない。2026-11-09 から specialist のターンにある状態つき契約（`stateUpdate`）の出力で、この計画の前からの問題 |
+
+検証で見つけて直したもの:
+
+| 見つけたこと | 対応 |
+| --- | --- |
+| 掃除が、保存済み・未作成の work の suspended の screenBound session を終えていた（§4.4 の「離れても終えず中断」に反する） | 掃除は screenBound の session を期限まで残す。試験を追加 |
+| 担当が出力の誤りの指摘を pass し、会話エージェントが Claude Code へ委任した（編集はなく終了） | `screen-bound.context.toml` と `pass` の説明に「この作業への依頼は、誤りの指摘の後も pass にしない」を足した |
+| Web で screenBound の画面のタブを閉じると close を送り、session を終えていた | 閉じるのはタブだけにし、次の画面の外の発言で suspend する |
+
+live で見えた、この計画の範囲外のこと: 担当が作る前に確認を重ねる。会話エージェントは `## State` の保留中の行があっても作業を特定できないと答えた（報告の末尾は下書きが無いので空）。
+
+独立レビュー（correctness/security）の指摘と対応:
+
+| 指摘 | 対応 |
+| --- | --- |
+| 再試行の印 `readRetry` が queue の schema で落ち、2回目の stale で run が queued のまま残る | schema に `readRetry` を足し、enqueue が新規でなければ失敗にする。試験を追加 |
+| `read_memory` の項目を読んだ後に忘却しても採用時に検出されない | 読んだ時点の版（stamp）を出所に入れ、採用時に照合する |
+| 画面離脱の suspend で、後続の発言の引継ぎが「終了」と伝わる | `forwardQueuedToMain` に状態を渡し「中断」と伝える |
+| 宛先の記録の掃除が無い | 意図どおり残す（後日の `read_history` の話者表示に要る。本文は持たない）。`docs/dialogue.md` に明記 |

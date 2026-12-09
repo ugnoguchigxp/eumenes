@@ -11,6 +11,17 @@ const controlRequests = (h: Awaited<ReturnType<typeof setup>>) => ({
 	n: h.inference.inspectRequests().filter((r) => r.mode === "control").length,
 });
 
+function asrProof(h: Awaited<ReturnType<typeof setup>>, id: string) {
+	return h.store.read((db) => {
+		const row = db
+			.query<{ asr_adoption: string | null }, [string]>(
+				"SELECT asr_adoption FROM voice_turns WHERE utterance_id=?",
+			)
+			.get(id);
+		return row?.asr_adoption ? JSON.parse(row.asr_adoption) : null;
+	});
+}
+
 test("cancelling during ASR rejects the late transcript before dialogue or speech", async () => {
 	let finish!: (value: string) => void;
 	const h = await setup(undefined, {
@@ -30,6 +41,7 @@ test("cancelling during ASR rejects the late transcript before dialogue or speec
 	await Bun.sleep(30);
 	expect(h.voice.get(id)?.status).toBe("cancelled");
 	expect(h.voice.get(id)?.text).toBeNull();
+	expect(asrProof(h, id)).toBeNull();
 	expect(h.dialogue.list("main")).toHaveLength(0);
 	expect(h.voice.takeAudio(id)).toBeNull();
 });
@@ -45,6 +57,10 @@ test("a transcript is ready as heard, with no language or endpoint control", asy
 	await h.voice.accept(session, 1, 1, id, wav());
 	await until(() => h.voice.get(id)?.status === "input_ready");
 	expect(h.voice.get(id)?.text).toBe("Hello, 今日の予定は？");
+	expect(asrProof(h, id)).toMatchObject({
+		requestId: expect.any(String),
+		attemptId: expect.any(String),
+	});
 	expect(controlRequests(h)).toEqual({ n: 0 });
 });
 

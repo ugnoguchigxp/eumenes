@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import type { InferencePort } from "../contracts";
 import { setupSteward, type StewardHarness } from "./steward.fixture";
 
 const open: StewardHarness[] = [];
@@ -23,6 +24,31 @@ async function initial(h: StewardHarness) {
 		origin: "agent_inferred",
 	});
 }
+
+test("the settled background control is authorized by the applied SQLite unit", async () => {
+	const h = await setup();
+	type Bind = NonNullable<InferencePort["bindAnswerAuthorityInTransaction"]>;
+	const authorities = new Map<string, Parameters<Bind>[2]>();
+	h.inference.port.bindAnswerAuthorityInTransaction = (_db, id, authority) => {
+		authorities.set(id, authority);
+		return true;
+	};
+	h.inference.port.prepareAnswerAdoptionInTransaction = (db, id, receipt) =>
+		authorities.get(id)?.(db) === "running"
+			? { requestId: id, attemptId: receipt.attemptId, connectionId: null }
+			: null;
+	h.inference.answer("curate-memory", empty);
+	await h.run({ user: "今日は晴れています。", end: "completed" });
+	await h.drain();
+	const [call] = h.inference.callsOf("curate-memory");
+	expect(call).toBeDefined();
+	const read = authorities.get(call!.requestId);
+	expect(h.store.read((db) => read?.(db))).toMatchObject({
+		requestId: call!.requestId,
+		attemptId: expect.any(String),
+	});
+	expect(h.inference.statuses("accepted")).toBe(0);
+});
 
 test("explicit remember with omitted wording retains the existing negative value when reconfirmed", async () => {
 	const h = await setup();

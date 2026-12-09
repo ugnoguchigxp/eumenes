@@ -8,6 +8,8 @@ import { createContinuityService } from "../../domains/continuity";
 import { createAnalysisFactory } from "../media/analysis";
 import { reportShellRuns } from "../shell/shell-reports";
 import { createDotsHarness } from "../work/dots-harness.fixture";
+import { buildPersonModelHost } from "../person-model/assembly";
+import { PERSON_MODEL_RESULT_SOURCE } from "../person-model/adapter";
 
 import { createMemoryService } from "../../domains/memory";
 import { dormantBundleFile } from "../../domains/capabilities";
@@ -37,6 +39,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../infrastructure/sqlite";
+import {
+	createFormaCliExecutor,
+	createParametric3d,
+} from "../../domains/parametric3d";
 import { migrations } from "../migrations";
 import { createConversationService } from "../../domains/conversation";
 import { createSettings } from "../../domains/settings";
@@ -52,7 +58,7 @@ import { createVoiceDialogue } from "../../domains/voice-dialogue";
 import type { HarnessOptions } from "./toolchain-harness-options.fixture";
 import { createToolchain } from "./toolchain";
 import { createToolchainHostLinks } from "./toolchain-host";
-import { createTimers } from "../../domains/timers";
+import { createTimers, DEFAULT_TIMER_SCOPE } from "../../domains/timers";
 import { createKnowledge } from "../knowledge/service";
 import { createSpecialistPort } from "./specialist-port";
 import { configureTaskExecution } from "./task-execution-port";
@@ -230,6 +236,10 @@ export async function harness(options: HarnessOptions = {}) {
 					confidence: 0.99,
 				});
 			const system = messages[0]!.content;
+			if (options.personModel && (
+				system.includes("本人の判断の境目を根拠付きで見つける") ||
+				system.includes("本人の着眼点と言葉を手掛かりに")
+			)) return JSON.stringify(options.personModel(messages));
 			if (callOptions?.jsonSchema && options.structuredResponse) {
 				const response = options.structuredResponse(messages);
 				if (response !== undefined) return JSON.stringify(response);
@@ -523,6 +533,9 @@ export async function harness(options: HarnessOptions = {}) {
 	const uiCompositions = options.uiCompositions
 		? createUiCompositions()
 		: undefined;
+	const parametric3d = options.parametric3d
+		? createParametric3d({ executor: createFormaCliExecutor() })
+		: undefined;
 	const ocr = options.ocrFetcher
 		? createOcr({
 				store,
@@ -553,14 +566,24 @@ export async function harness(options: HarnessOptions = {}) {
 	// As in the server: the apps' screens reach the conversation once the dialogue exists.
 	let appDialogue: import("../../../apps/server").AppDialogue | undefined;
 	const continuity = createContinuityService();
-	const memory = options.memory
+	let personVisible: ReturnType<typeof buildPersonModelHost>["publicationVisible"] | undefined;
+	const memory = options.memory || options.personModel
 		? createMemoryService(store, conversation, continuity, {
 				journalPath: join(dir, "journal.jsonl"),
-				observedSources: appObservedSources,
+				observedSources: options.personModel
+					? new Map([...appObservedSources, [PERSON_MODEL_RESULT_SOURCE, "人物モデルの保存結果"]])
+					: appObservedSources,
+				...(options.personModel ? {
+					observedResultVisible: (db, name, id) => name !== PERSON_MODEL_RESULT_SOURCE || !!personVisible?.(db, id),
+				} : {}),
 			})
 		: undefined;
 	if (memory) options.beforeMemoryRecovery?.({ store, memory, markdown });
 	await memory?.recover();
+	const personModel = options.personModel && memory
+		? buildPersonModelHost({ store, conversation, memory, inference, queue, uiScope: timers?.scope ?? DEFAULT_TIMER_SCOPE })
+		: undefined;
+	personVisible = personModel?.publicationVisible;
 	const toolchain = await createToolchain(store, queue, inference, web, {
 		apps: {
 			dialogue: () => appDialogue,
@@ -586,6 +609,8 @@ export async function harness(options: HarnessOptions = {}) {
 		music: !!options.musicGateway,
 		image: !!options.imageGateway,
 		uiCompositions,
+		parametric3d,
+		personModel: personModel?.adapter,
 		markdown,
 		scratch: options.scratch,
 		excalidraw: !!options.drawingConnection,
@@ -785,6 +810,9 @@ export async function harness(options: HarnessOptions = {}) {
 			scratch: options.scratch,
 			markdown,
 			markdownObservations: store,
+			...(parametric3d
+				? { parametric3d: { store, service: parametric3d } }
+				: {}),
 			docling: options.docling,
 			changes,
 			excalidraw,
@@ -826,6 +854,7 @@ export async function harness(options: HarnessOptions = {}) {
 		});
 	return {
 		executionPort,
+		personModel,
 		resources: resources?.registry,
 		dir,
 		memory,

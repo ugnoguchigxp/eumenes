@@ -81,7 +81,10 @@ function terminalStateLines(
 	return lines;
 }
 
-/** What the host knows of a specialist's work: a suspended one, a switch waiting for the user, one that ended. */
+/**
+ * What the host knows of a specialist's work: the one in progress, a suspended one, a switch waiting for the user,
+ * one that ended (once). Each line ends with the adapter's fixed-form line of the work and its saved result (§4.3).
+ */
 function specialistLines(
 	deps: DialogueDeps,
 	tx: Database,
@@ -91,23 +94,44 @@ function specialistLines(
 	const port = deps.specialist;
 	if (!port) return [];
 	const lines: string[] = [];
+	const withReport = (line: string, report: string | null | undefined) =>
+		report ? `${line}: ${lineText(report).slice(0, 200)}` : line;
 	const live = liveSession(tx, conversationId);
-	if (live?.state === "suspended") {
+	if (live?.state === "active" || live?.state === "suspended") {
 		const work = port.workStateInTransaction(tx, live.adapterRef, live.workRef);
-		const notes = [
-			work?.dirty ? "未保存" : null,
-			live.expiresAt ? `${jstNowLine(Date.parse(live.expiresAt))}まで` : null,
-			live.pendingSwitch ? "別の作業への切替の確認待ち" : null,
-		].filter((note): note is string => !!note);
-		lines.push(
-			`- 担当との作業 ${lineText(live.title)}「${lineText(work?.label ?? live.label ?? "")}」保留中${notes.length ? `（${notes.join("、")}）` : ""}`,
-		);
+		const report = work
+			? port.workReportInTransaction?.(tx, live.adapterRef, live.workRef)
+			: null;
+		const label = lineText(work?.label ?? live.label ?? "");
+		if (live.state === "active")
+			lines.push(
+				withReport(
+					`- 担当との作業 ${lineText(live.title)}「${label}」作業中`,
+					report,
+				),
+			);
+		else {
+			const notes = [
+				work?.dirty ? "未保存" : null,
+				live.expiresAt ? `${jstNowLine(Date.parse(live.expiresAt))}まで` : null,
+				live.pendingSwitch ? "別の作業への切替の確認待ち" : null,
+			].filter((note): note is string => !!note);
+			lines.push(
+				withReport(
+					`- 担当との作業 ${lineText(live.title)}「${label}」保留中${notes.length ? `（${notes.join("、")}）` : ""}`,
+					report,
+				),
+			);
+		}
 	}
 	if (consume) {
 		const ended = unreportedEnded(tx, conversationId);
 		if (ended) {
 			lines.push(
-				`- 担当との作業 ${lineText(ended.title)}「${lineText(ended.label ?? "")}」終了（${lineText(ended.endReason ?? "")}）`,
+				withReport(
+					`- 担当との作業 ${lineText(ended.title)}「${lineText(ended.label ?? "")}」終了（${lineText(ended.endReason ?? "")}）`,
+					ended.report,
+				),
 			);
 			markReported(tx, conversationId);
 		}

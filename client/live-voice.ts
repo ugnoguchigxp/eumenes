@@ -43,6 +43,12 @@ export function liveVoiceClient(t: Transport) {
 				signal,
 			});
 		},
+		liveSpeechStarted: async (id: string, signal: AbortSignal) => {
+			await t.call(`${path(id)}/speech-started`, {
+				method: "POST",
+				signal,
+			});
+		},
 		liveDisplayed: async (id: string, notice: string) => {
 			await t.call(
 				`${path(id)}/notices/${encodeURIComponent(notice)}/displayed`,

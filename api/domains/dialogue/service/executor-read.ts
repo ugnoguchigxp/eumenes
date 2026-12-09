@@ -6,6 +6,7 @@ import {
 	historyRange,
 	READ_TOOLS,
 	readToolParameters,
+	readToolInputs as readToolSchemas,
 	type readToolInputs,
 	type ReadTool,
 	type ReadToolName,
@@ -19,7 +20,7 @@ import {
 import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import type { Run } from "../contracts";
-import { hiddenMessages, recentRuns } from "../repository";
+import { hiddenMessages, recentRuns, sessionMessages } from "../repository";
 import type { DialogueDeps, GenerateInput } from "./context";
 import type {
 	ExecutorContext,
@@ -28,6 +29,7 @@ import type {
 } from "./executor-context";
 import type { ParsedCall } from "./generation-tools";
 import { callsMark } from "./tool-exchange";
+import { lineText } from "./input-text";
 import { memoryItemLine } from "./result-text";
 import { messageDigests, readDiagnostic } from "./diagnostic-evidence";
 import { withheldIn } from "./memory-refs";
@@ -265,17 +267,23 @@ async function memoryFound(
 	};
 }
 
+/** Whose read of the log: the conversation, the run reading it, and the current turn's first utterance (left out). */
+type HistoryScope = {
+	conversationId: string;
+	runId: string;
+	current?: string;
+};
+
 function historyFound(
 	deps: DialogueDeps,
 	db: Database,
-	input: GenerateInput,
+	input: HistoryScope,
 	args: z.infer<(typeof readToolInputs)["read_history"]>,
 ): Found | null {
 	const blocked = blockedOf(deps, db, input.conversationId);
 	if (!blocked) return null;
 	// The pending utterances are the current turn's: the log is read from before them.
-	const current =
-		input.final.kind === "utterances" ? input.final.messageIds[0] : undefined;
+	const current = input.current;
 	const key = `read:${input.runId}`;
 	try {
 		const { candidates, cursor, scope, partialMatch } =
@@ -337,9 +345,18 @@ function historyFound(
 				if (u.messageId && u.speaker === "agent" && u.toolCalls.length)
 					toolByMessage.set(u.messageId, u.toolCalls);
 		}
+		// A specialist session's words carry the work's name: the same agent, at that work (§4.1, §4.8).
+		const sessionOf = sessionMessages(db, agentIds);
 		const lines = shown.map((view) => {
 			const tag = callsMark(toolByMessage.get(view.messageId) ?? []);
-			return `- ${when(view.createdAt)} ${view.speaker === "user" ? "利用者" : "Eumenes"}: ${clip(view.text, LIMITS.textChars)} ${imageReferenceText((view.imageReferences ?? []).filter((ref) => !blocked.has(ref.messageId)))} ${tag}`.trimEnd();
+			const work = sessionOf.get(view.messageId)?.title;
+			const speaker =
+				view.speaker === "user"
+					? "利用者"
+					: work
+						? `Eumenes（${lineText(work)}）`
+						: "Eumenes";
+			return `- ${when(view.createdAt)} ${speaker}: ${clip(view.text, LIMITS.textChars)} ${imageReferenceText((view.imageReferences ?? []).filter((ref) => !blocked.has(ref.messageId)))} ${tag}`.trimEnd();
 		});
 		const messageIds = shown.map((view) => view.messageId);
 		const sources = [...new Set(selected.flatMap((entry) => entry.sources))];
@@ -414,16 +431,27 @@ async function runsFound(
 	const rows = deps.store.read((db) => {
 		const blocked = blockedOf(deps, db, input.conversationId);
 		if (!blocked) return null;
-		return recentRuns(db, input.conversationId, input.runId, LIMITS.scannedRuns)
+		const runs = recentRuns(
+			db,
+			input.conversationId,
+			input.runId,
+			LIMITS.scannedRuns,
+		)
 			.filter((run) => !blocked.has(run.inputMessageId))
-			.slice(0, count)
-			.map((run) => ({
-				run,
-				said:
-					deps.conversation.messageInTransaction(db, run.inputMessageId)
-						?.message.text ?? "",
-				usage: deps.toolchains?.usageOfRunInTransaction?.(db, run.id),
-			}));
+			.slice(0, count);
+		// A run a specialist session took names its toolchain (§4.1).
+		const sessionOf = sessionMessages(
+			db,
+			runs.map((run) => run.inputMessageId),
+		);
+		return runs.map((run) => ({
+			run,
+			said:
+				deps.conversation.messageInTransaction(db, run.inputMessageId)?.message
+					.text ?? "",
+			usage: deps.toolchains?.usageOfRunInTransaction?.(db, run.id),
+			session: sessionOf.get(run.inputMessageId)?.toolchainId,
+		}));
 	});
 	if (!rows) return null;
 	const entries = await logEntries(
@@ -432,12 +460,12 @@ async function runsFound(
 	);
 	const messageIds = rows.map(({ run }) => run.inputMessageId).filter(Boolean);
 	return {
-		lines: rows.map(({ run, said, usage }) => {
+		lines: rows.map(({ run, said, usage, session }) => {
 			const logs = logsByRun(entries, run);
 			return [
 				`- ${when(run.createdAt)} 発言「${clip(said, LIMITS.headChars)}」`,
 				...(logs.turn ? [`回: ${logs.turn}`] : []),
-				`担当: ${usage?.toolchainId ?? "なし"}`,
+				`担当: ${usage?.toolchainId ?? session ?? "なし"}`,
 				`結果: ${run.status}${codeText(usage?.code ?? run.error)}`,
 				...(logs.warnings.length ? [`警告: ${logs.warnings.join("、")}`] : []),
 			].join(" ");
@@ -491,7 +519,13 @@ async function found(
 				historyFound(
 					deps,
 					db,
-					input,
+					{
+						conversationId: input.conversationId,
+						runId: input.runId,
+						...(input.final.kind === "utterances"
+							? { current: input.final.messageIds[0] }
+							: {}),
+					},
 					args as z.infer<(typeof readToolInputs)["read_history"]>,
 				),
 			);
@@ -600,4 +634,105 @@ export async function read(
 			...(records?.sources ? { readSources: records.sources } : {}),
 		};
 	});
+}
+
+/** The read tools a specialist session's turn may use (spec dedicated-agents-shared-memory 2026-12-09 §4.2). */
+export type SpecialistReadTool = "read_memory" | "read_history";
+export const SPECIALIST_READ_TOOLS: readonly SpecialistReadTool[] = [
+	"read_memory",
+	"read_history",
+];
+
+export const isSpecialistReadTool = (
+	tool: string,
+): tool is SpecialistReadTool =>
+	(SPECIALIST_READ_TOOLS as readonly string[]).includes(tool);
+
+/** The specialist's read tools now: memory while it is usable, the log always. */
+export function specialistReadTools(
+	deps: DialogueDeps,
+	db: Database,
+): SpecialistReadTool[] {
+	return SPECIALIST_READ_TOOLS.filter((name) =>
+		name === "read_memory" ? !!deps.memory?.readyInTransaction(db) : true,
+	);
+}
+
+/**
+ * One read of a specialist's turn: the same search and exclusion as the conversation agent's, bound to the session's
+ * turn instead of the conversation's prompt. Memory has no `## Memory` window here, so nothing is left out as shown and
+ * no short reference is handed out (the specialist does not correct or forget); the log leaves out the turn's own
+ * utterance. Nothing is recorded as an action: the session's course keeps the read.
+ */
+export function specialistRead(
+	deps: DialogueDeps,
+	db: Database,
+	scope: HistoryScope,
+	name: SpecialistReadTool,
+	raw: unknown,
+): { text: string; sources?: ReadSources } {
+	const tool = toolOf(name);
+	const parsed = readToolSchemas[name].safeParse(raw ?? {});
+	if (!parsed.success) throw new Error("read_arguments_invalid");
+	let records: Found | null;
+	try {
+		if (name === "read_memory") {
+			const query = (parsed.data as { query?: string }).query;
+			const recalled = deps.memory?.recall({
+				text: query ?? "",
+				limit: LIMITS.memory,
+				shown: new Set(),
+				omitShown: false,
+				minScore: 0,
+			});
+			records = recalled
+				? {
+						lines: recalled.items.map(memoryItemLine),
+						more: recalled.matched - recalled.items.length,
+						...(recalled.items.length
+							? { sources: { itemIds: recalled.items.map((item) => item.id) } }
+							: {}),
+					}
+				: null;
+		} else
+			records = historyFound(
+				deps,
+				db,
+				scope,
+				parsed.data as z.infer<(typeof readToolInputs)["read_history"]>,
+			);
+	} catch {
+		records = null;
+	}
+	return {
+		text: records
+			? resultText(tool, records)
+			: systemContext("dialogue.contexts.local.read-unavailable", {
+					subject: tool.subject,
+				}),
+		...(records?.sources
+			? { sources: stampedAtRead(deps, db, records.sources) }
+			: {}),
+	};
+}
+
+/**
+ * The read's sources with the versions they had when the turn saw them: forgetting one before the answer is adopted
+ * makes it stale (a plain item or message id alone is not checked against a later state).
+ */
+function stampedAtRead(
+	deps: DialogueDeps,
+	db: Database,
+	read: ReadSources,
+): ReadSources {
+	const memory = deps.memory?.referenceInputs;
+	if (!memory) return read;
+	const captured = memory.captureInTransaction(db, {
+		messageIds: read.messageIds,
+		itemIds: read.itemIds,
+	});
+	return {
+		...read,
+		sources: [...new Set([...(read.sources ?? []), ...captured.sources])],
+	};
 }

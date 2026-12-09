@@ -197,6 +197,13 @@ const sessionBindingV1 = z.strictObject({
 		 * (host-issued refs offered to the conversation model). Omitted: sessions start empty only.
 		 */
 		targetSchemaRef: schemaRef.optional(),
+		/**
+		 * While the user sends from this toolchain's screen, the session takes the utterance without the
+		 * conversation agent; leaving the screen suspends it (spec dedicated-agents-shared-memory 2026-12-09 §4.4).
+		 */
+		screenBound: z.literal(true).optional(),
+		/** A ready screen must name a valid target before its session can take the turn. */
+		screenTargetRequired: z.literal(true).optional(),
 	}),
 	timeLimits: timeLimitsV1.optional(),
 	agent: agentV1.optional(),

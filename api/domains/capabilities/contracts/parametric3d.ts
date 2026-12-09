@@ -20,3 +20,15 @@ export const parametric3dProjectRename = z.strictObject({
 	expectedSavedRevision: z.number().int().positive(),
 	title: z.string().trim().min(1).max(120),
 });
+/** The specialist's restore_version tool: a saved version of the work's project becomes the next draft. */
+export const parametric3dRestoreVersion = z.strictObject({
+	version: z.number().int().min(1),
+	discardDraft: z.boolean().optional(),
+});
+/** Restoring from the screen: the work and the draft revision it showed. */
+export const parametric3dWorkRestore = z.strictObject({
+	workRef: z.string().uuid(),
+	expectedRevision: z.number().int().min(0),
+	version: z.number().int().min(1),
+	discardDraft: z.boolean().optional(),
+});

@@ -105,12 +105,10 @@ async function startServerWorld(dir: string, enabled: boolean) {
 		requireOutbox: true,
 	});
 	const memoryJournalPath = join(dir, "memory-forget-journal.jsonl");
-	const memory = createMemoryService(
-		store,
-		conversation,
-		createContinuityService(),
-		{ journalPath: memoryJournalPath },
-	);
+	const continuity = createContinuityService();
+	const memory = createMemoryService(store, conversation, continuity, {
+		journalPath: memoryJournalPath,
+	});
 	const settings = await createSettings(store, { dbPath, env: {} });
 	const saved = settings.get();
 	if (saved.world.enabled !== enabled) {
@@ -125,6 +123,7 @@ async function startServerWorld(dir: string, enabled: boolean) {
 	const world = assembleServerWorld(loadConfig({}), {
 		store,
 		conversation,
+		continuity,
 		memory,
 		steward: { kickInTransaction: () => {} },
 		dbPath,

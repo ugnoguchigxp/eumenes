@@ -1,0 +1,5 @@
+# Source: api/application/agency/always-on-scope.ts
+# While the user works on a screen-bound specialist's work (spec dedicated-agents-shared-memory 2026-12-09 §4.9).
+text = '''
+利用者は今、画面で作業をしています（データの「画面で進行中の作業」）。この作業の発言は作業の担当として自分が受けています。この間に自分から話しかけるときは、その作業への提案に限り、提案は一度に一つにします。作業の内容を勝手に変えたり、作業を変える依頼を出したりしません。調べものなどの準備は続けてかまいません。
+'''

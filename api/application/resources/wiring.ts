@@ -76,6 +76,7 @@ export function buildResources(deps: {
 	webResearch: Pick<WebResearchService, "get">;
 	shell?: Pick<ShellService, "runInTransaction" | "recentInTransaction">;
 	scratch?: ScratchStore;
+	personModel?: import("../../domains/resources").ResourceAdapter;
 	markdown?: Pick<MarkdownService, "generated"> &
 		Partial<Pick<MarkdownService, "noteSearch">>;
 }) {
@@ -132,6 +133,7 @@ export function buildResources(deps: {
 			playlist,
 			createModel3dResourceAdapter({ store, owner }),
 			createParametric3dResourceAdapter({ store }),
+			...(deps.personModel ? [deps.personModel] : []),
 			createDrawingResourceAdapter({ store, conversationId: CONVERSATIONS[0] }),
 			...(deps.retireUiCompositions
 				? []

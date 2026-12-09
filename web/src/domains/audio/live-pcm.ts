@@ -1,4 +1,9 @@
 import { analyseAssistantSpeech } from "./assistant-speech";
+import {
+	createSpeechClassifier,
+	type SpeechClassifier,
+} from "./controller/speech-classifier";
+import { SpeechDetector } from "./controller/speech-detector";
 import recorderUrl from "./worklet/recorder.worklet.ts?worker&url";
 
 export function pcm16(samples: Float32Array): Uint8Array {
@@ -46,6 +51,7 @@ export async function createLivePcm(options: {
 	volume: number;
 	muted: boolean;
 	onInput: (audio: string) => void;
+	onSpeechStarted?: () => void;
 	onPlaying: (playing: boolean) => void;
 	onError: () => void;
 }) {
@@ -53,6 +59,8 @@ export async function createLivePcm(options: {
 	let stream: MediaStream | undefined;
 	let node: AudioWorkletNode | undefined;
 	let source: MediaStreamAudioSourceNode | undefined;
+	let classifier: SpeechClassifier | undefined;
+	let detector: SpeechDetector | undefined;
 	let muted = options.muted,
 		closed = false,
 		nextAt = 0;
@@ -68,6 +76,7 @@ export async function createLivePcm(options: {
 	const close = () => {
 		if (closed) return;
 		closed = true;
+		classifier?.close();
 		releaseSpeech();
 		for (const track of stream?.getTracks() ?? []) track.stop();
 		node?.disconnect();
@@ -108,9 +117,38 @@ export async function createLivePcm(options: {
 		source = context.createMediaStreamSource(stream);
 		node = new AudioWorkletNode(context, "eumenes-recorder");
 		const convert = resampler(context.sampleRate);
+		// Live keeps sending PCM even on browsers where the local speech detector cannot run.
+		if (options.onSpeechStarted)
+			void Promise.resolve()
+				.then(createSpeechClassifier)
+				.then((loaded) => {
+					if (closed) {
+						loaded.close();
+						return;
+					}
+					classifier = loaded;
+					detector = new SpeechDetector({
+						sampleRate: context.sampleRate,
+						classifier,
+					});
+				})
+				.catch(() => classifier?.close());
 		node.port.onmessage = (event: MessageEvent<Float32Array>) => {
 			if (!closed) {
 				if (muted) event.data.fill(0);
+				else if (detector) {
+					const wasSpeaking = detector.hasDetectedSpeech();
+					const observation = detector.observe(event.data, {
+						strict: playing.size > 0,
+					});
+					if (!wasSpeaking && observation.hasSpeech)
+						options.onSpeechStarted?.();
+					if (observation.shouldFinalize) detector.restart();
+					if (detector.failure) {
+						detector = undefined;
+						classifier?.close();
+					}
+				}
 				const bytes = convert(event.data);
 				if (bytes.length) options.onInput(base64(bytes));
 			}
@@ -140,6 +178,7 @@ export async function createLivePcm(options: {
 		close,
 		clear,
 		mute(value: boolean) {
+			if (value !== muted) detector?.restart();
 			muted = value;
 			for (const track of stream?.getAudioTracks() ?? [])
 				track.enabled = !value;

@@ -21,6 +21,7 @@ function failure(c: Context, e: unknown) {
 	return c.json({ error: "parametric3d_failed" }, 502);
 }
 const id = (c: Context) => z.string().uuid().safeParse(c.req.param("id"));
+const versionParam = z.coerce.number().int().min(1).max(1_000_000_000);
 
 /**
  * Authenticated content delivery for the screen: the saved script is exported
@@ -34,12 +35,24 @@ export function registerParametric3d(
 		const parsed = id(c);
 		const format = formatParam.safeParse(c.req.query("format") ?? "glb");
 		const view = viewParam.safeParse(c.req.query("view") ?? "quad");
-		if (!parsed.success || !format.success || !view.success)
+		const rawVersion = c.req.query("version");
+		// A saved version of a project; omitted: the latest save.
+		const version =
+			rawVersion === undefined ? undefined : versionParam.safeParse(rawVersion);
+		if (
+			!parsed.success ||
+			!format.success ||
+			!view.success ||
+			(version && (!version.success || kind !== "projects"))
+		)
 			return c.json({ error: "invalid_parametric3d_request" }, 400);
 		const script = deps.store.read((db) =>
-			kind === "projects"
-				? deps.service.projectInTransaction(db, parsed.data)?.script
-				: deps.service.workInTransaction(db, parsed.data)?.script,
+			kind === "works"
+				? deps.service.workInTransaction(db, parsed.data)?.script
+				: version?.success
+					? deps.service.versionInTransaction(db, parsed.data, version.data)
+							?.script
+					: deps.service.projectInTransaction(db, parsed.data)?.script,
 		);
 		if (!script) return c.json({ error: "parametric3d_not_found" }, 404);
 		try {

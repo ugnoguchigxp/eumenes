@@ -3,7 +3,7 @@ import type { ScreenObservation } from "../../../../api/domains/dialogue/contrac
 
 export type PublicScreenState = Pick<
 	ScreenObservation,
-	"selection" | "activity" | "contentRevision" | "dirty"
+	"selection" | "activity" | "contentRevision" | "dirty" | "focus"
 >;
 type MountedState = Omit<
 	ScreenObservation,

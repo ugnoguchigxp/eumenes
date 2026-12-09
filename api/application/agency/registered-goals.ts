@@ -32,7 +32,7 @@ import { createGoalReplyWork } from "./goal-permission";
 import { createGoalWork } from "./goal-work";
 import { goalQuestionMessageId } from "./goal-question-delivery";
 import { recoverGoalWorkspaceChecks } from "./goal-workspace-verification";
-import { goalSubject } from "./goal-deliberation";
+import { deliberateGoal, goalSubject } from "./goal-deliberation";
 import {
 	createGoalPolicyConfiguration,
 	goalInferenceConfiguration,
@@ -96,23 +96,60 @@ export function createIdleWatch(
 		  }
 		| undefined,
 	now: () => number = Date.now,
+	onSpeechStart?: (listener: () => void) => () => void,
 ) {
-	let lastForegroundAt = 0;
+	let lastForegroundAt: number | null = null;
 	let wasBusy = false;
+	const turns = new Set<AbortController>();
+	const foreground = () => {
+		lastForegroundAt = now();
+		for (const turn of turns) turn.abort();
+	};
 	// Every request starting or ending is reported; only the foreground's own start and end move the clock,
 	// so background calls (a goal's own thinking included) never postpone idling.
 	activity?.onActivity(() => {
 		const busy = activity.foregroundBusy();
-		if (busy || wasBusy) lastForegroundAt = now();
+		if (busy || wasBusy) foreground();
 		wasBusy = busy;
 	});
+	onSpeechStart?.(foreground);
+	function until(): number | null {
+		const at = now();
+		if (activity?.foregroundBusy()) return at + GOAL_IDLE_AFTER_MS;
+		if (lastForegroundAt === null) return null;
+		const from = lastForegroundAt + GOAL_IDLE_AFTER_MS;
+		return from > at ? from : null;
+	}
+	async function duringTurn<T>(
+		signal: AbortSignal,
+		execute: (turnSignal: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		const turn = new AbortController();
+		const combined = AbortSignal.any([signal, turn.signal]);
+		turns.add(turn);
+		try {
+			if (until() !== null) turn.abort();
+			combined.throwIfAborted();
+			const result = await execute(combined);
+			combined.throwIfAborted();
+			return result;
+		} catch (error) {
+			if (!signal.aborted && turn.signal.aborted)
+				throw Object.assign(new Error("goal_cycle_llm_preempted"), {
+					code: "goal_cycle_llm_preempted",
+				});
+			throw error;
+		} finally {
+			turns.delete(turn);
+		}
+	}
 	return {
-		until(): number | null {
-			if (!activity) return null;
-			const at = now();
-			if (activity.foregroundBusy()) return at + GOAL_IDLE_AFTER_MS;
-			const from = lastForegroundAt + GOAL_IDLE_AFTER_MS;
-			return lastForegroundAt && from > at ? from : null;
+		until,
+		duringTurn,
+		deliberate(input: Parameters<typeof deliberateGoal>[0]) {
+			return duringTurn(input.signal, (signal) =>
+				deliberateGoal({ ...input, signal }),
+			);
 		},
 	};
 }
@@ -181,6 +218,7 @@ export function createRegisteredGoals(ports: {
 		foregroundBusy(): boolean;
 		onActivity(listener: () => void): () => void;
 	};
+	onSpeechStart?(listener: () => void): () => void;
 }) {
 	const { store, goals, conversation, settings, inference, queue, workspaces } =
 		ports;
@@ -294,7 +332,7 @@ export function createRegisteredGoals(ports: {
 		webPolicy: research?.readPolicy,
 		ordinary,
 	});
-	const idle = createIdleWatch(ports.activity);
+	const idle = createIdleWatch(ports.activity, Date.now, ports.onSpeechStart);
 	progress = createGoalProgress({
 		store,
 		goals,
@@ -306,6 +344,7 @@ export function createRegisteredGoals(ports: {
 		llm,
 		thoughtLedger: createLedger(store),
 		idleUntil: idle.until,
+		deliberate: idle.deliberate,
 		legacyAccess: access,
 		onConfigurationChange(listener) {
 			const stopSettings = settings.onChange(listener);

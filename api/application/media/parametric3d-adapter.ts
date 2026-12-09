@@ -8,12 +8,16 @@ import type {
 import {
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
+	parametric3dRestoreVersion,
+	parametric3dWorkRestore,
 	parametric3dWorkSave,
 } from "../../domains/capabilities/contracts";
 import type { Database } from "bun:sqlite";
 import {
+	parametric3dExtent,
 	parametric3dLimits,
 	type Caller,
+	type FormaInspect,
 	type Parametric3dService,
 } from "../../domains/parametric3d";
 
@@ -22,6 +26,7 @@ const STUDIO = "query:parametric3d.studio@1";
 const SAVE = "input:parametric3d.save@1";
 const DELETE = "input:parametric3d.delete@1";
 const RENAME = "input:parametric3d.rename@1";
+const RESTORE = "input:parametric3d.restore@1";
 const TARGET_REF = "builtin:parametric3dTargetRef";
 /** The Forma-Pipe script the session's specialist edits. */
 export const PARAMETRIC3D_SCRIPT_DOCUMENT = "workspace:parametric3d.script@1";
@@ -32,6 +37,7 @@ const receiptSchema = z.strictObject({
 	workRef: z.string().optional(),
 	revision: z.number().int().optional(),
 	savedRevision: z.number().int().optional(),
+	version: z.number().int().optional(),
 	title: z.string().optional(),
 });
 type Receipt = z.infer<typeof receiptSchema>;
@@ -80,11 +86,43 @@ export const describeParametric3dAdapter = () => ({
 				effect: "write" as const,
 			},
 		],
+		// The specialist's restore_version tool (the work is its session's own).
+		[
+			"parametric3d.restore",
+			{
+				inputSchemaRef: "builtin:parametric3dRestoreVersion",
+				effect: "write" as const,
+			},
+		],
+		// The screen's 「この保存版に戻す」, naming the work and the draft revision it showed.
+		[
+			"parametric3d.screen-restore",
+			{
+				inputSchemaRef: "builtin:parametric3dWorkRestore",
+				effect: "write" as const,
+			},
+		],
 	]),
 	queries: new Set([STUDIO]),
 	inputAdapters: new Map([
 		[SAVE, numbers("workRef", "expectedRevision")],
 		[DELETE, numbers("projectId", "expectedSavedRevision")],
+		[
+			RESTORE,
+			(raw: Record<string, unknown>) => {
+				const base = numbers("workRef", "expectedRevision", "version")(raw);
+				// The screen asks again before it discards unsaved changes.
+				return base.ok
+					? {
+							ok: true as const,
+							value: {
+								...base.value,
+								discardDraft: raw.discardDraft === "true",
+							},
+						}
+					: base;
+			},
+		],
 		[
 			RENAME,
 			(raw: Record<string, unknown>) => {
@@ -126,8 +164,93 @@ function callerOf(origin: AdapterOrigin): Caller {
 	throw new Error("origin_not_allowed");
 }
 
+/** The screen's source query: the conversation whose live draft it shows, and a saved version to show. */
+const studioParams = z.strictObject({
+	conversationId: z.string().min(1).max(128).optional(),
+	version: z.number().int().min(1).optional(),
+});
+
+const RESULT_CHARS = 200;
+const num = (n: number) => String(Math.round(n * 100) / 100);
+const cut = (text: string) => [...text].slice(0, RESULT_CHARS).join("");
+/** The measured facts every result and state line is made of (never inferred). */
+function shapeFacts(inspect: FormaInspect | null) {
+	const size = parametric3dExtent(inspect);
+	const parts = inspect?.parts ?? [];
+	return {
+		size: size ? `外形 ${size.map(num).join("×")}mm` : null,
+		watertight: parts.length
+			? parts.every((part) => part.watertight)
+				? "水密"
+				: "水密でない部品あり"
+			: null,
+		parts: parts.map((part) => part.name),
+	};
+}
+/** The memory text of a save: the title, the version and its measurement, within 200 characters. */
+export function savedResultText(
+	title: string,
+	version: number,
+	inspect: FormaInspect | null,
+) {
+	const facts = shapeFacts(inspect);
+	const head = [`保存版${version}`, facts.size, facts.watertight].filter(
+		(item): item is string => !!item,
+	);
+	const build = (shown: number) => {
+		const names = facts.parts.slice(0, shown);
+		const more = facts.parts.length - shown;
+		const parts = names.length
+			? [`部品 ${names.join(", ")}${more ? ` ほか${more}` : ""}`]
+			: [];
+		return `3Dモデル「${title}」を保存した（${[...head, ...parts].join("・")}）`;
+	};
+	let shown = facts.parts.length;
+	let text = build(shown);
+	while ([...text].length > RESULT_CHARS && shown > 1) text = build(--shown);
+	return cut(text);
+}
+/** The memory text of a deletion: the last saved version and its size. */
+export function deletedResultText(
+	title: string,
+	version: number,
+	inspect: FormaInspect | null,
+) {
+	const facts = shapeFacts(inspect);
+	const tail = [`最後の保存版${version}`, facts.size].filter(Boolean);
+	return cut(`3Dモデル「${title}」を削除した（${tail.join("・")}）`);
+}
+/** The state line's value for a work: its draft against the latest save, or the save itself. */
+export function workReportText(
+	facts: ReturnType<Parametric3dService["reportFactsInTransaction"]>,
+): string | null {
+	if (!facts) return null;
+	if (facts.saved && !facts.dirty) {
+		const shape = shapeFacts(facts.saved.inspect);
+		return cut(
+			[`保存版${facts.saved.version}`, shape.size, shape.watertight]
+				.filter(Boolean)
+				.join("・"),
+		);
+	}
+	if (!facts.hasScript) return null;
+	return facts.saved
+		? `下書き 版${facts.draftRevision}・保存版${facts.saved.version}から変更あり`
+		: `下書き 版${facts.draftRevision}・未保存`;
+}
+
+/** The memory source of saved 3D results (registered in the memory's observed sources). */
+export const PARAMETRIC3D_RESULT_SOURCE = "parametric3d";
+
 export type Parametric3dAdapterOptions = {
 	sessionLive?: (db: Database, sessionId: string) => boolean;
+	/** The work of the conversation's live session of this adapter (the screen shows that draft); null: none. */
+	liveWork?: (db: Database, conversationId: string) => string | null;
+	/** Keep a saved result in memory, in the saving transaction (absent: nothing is recorded). */
+	recordObservedResult?: (
+		db: Database,
+		input: { source: string; id: string; ordinal: number; text: string },
+	) => void;
 };
 
 export function createParametric3dAdapter(
@@ -135,16 +258,23 @@ export function createParametric3dAdapter(
 	options: Parametric3dAdapterOptions = {},
 ): DomainAdapter {
 	/** A repeated request replays its receipt; anything new needs a live session. */
-	function requireLiveSession(db: Database, input: unknown, requestId: string) {
-		if (!options.sessionLive || service.receiptInTransaction(db, requestId))
-			return;
-		const workRef = (input as { workRef?: unknown } | null)?.workRef;
-		const sessionId =
-			typeof workRef === "string"
-				? service.sessionOfWorkInTransaction(db, workRef)
-				: null;
-		if (sessionId && !options.sessionLive(db, sessionId))
+	function requireLiveSession(
+		db: Database,
+		workRef: string,
+		requestId: string,
+		origin: AdapterOrigin,
+	) {
+		if (service.receiptInTransaction(db, requestId)) return;
+		const sessionId = service.sessionOfWorkInTransaction(db, workRef);
+		if (sessionId && options.sessionLive && !options.sessionLive(db, sessionId))
 			throw new Error("session_expired");
+		if (
+			origin.kind === "ui" &&
+			options.liveWork &&
+			(!origin.conversationId ||
+				options.liveWork(db, origin.conversationId) !== workRef)
+		)
+			throw new Error("specialist_session_changed");
 	}
 	function result(
 		receipt: Receipt,
@@ -193,23 +323,81 @@ export function createParametric3dAdapter(
 			const { requestId } = request;
 			switch (request.operationName) {
 				case "parametric3d.save": {
-					requireLiveSession(db, request.input, requestId);
+					const input = parseInput(parametric3dWorkSave, request.input);
+					requireLiveSession(db, input.workRef, requestId, request.origin);
 					const outcome = service.saveInTransaction(
 						db,
 						caller,
-						parseInput(parametric3dWorkSave, request.input),
+						input,
 						requestId,
 					);
+					const saved = outcome.replay
+						? null
+						: service.savedResultInTransaction(db, outcome.receipt.projectId);
+					// The finished result goes to memory with the save, so the conversation knows it.
+					if (saved)
+						options.recordObservedResult?.(db, {
+							source: PARAMETRIC3D_RESULT_SOURCE,
+							id: outcome.receipt.projectId,
+							ordinal: saved.version,
+							text: savedResultText(saved.title, saved.version, saved.inspect),
+						});
 					return result(outcome.receipt, requestId, outcome.replay);
 				}
 				case "parametric3d.delete": {
+					const input = parseInput(parametric3dProjectDelete, request.input);
+					// Read before the project and its versions are gone.
+					const last = service.savedResultInTransaction(db, input.projectId);
 					const outcome = service.deleteInTransaction(
 						db,
 						caller,
-						parseInput(parametric3dProjectDelete, request.input),
+						input,
 						requestId,
 					);
+					if (!outcome.replay && last)
+						options.recordObservedResult?.(db, {
+							source: PARAMETRIC3D_RESULT_SOURCE,
+							id: outcome.receipt.projectId,
+							ordinal: last.version + 1,
+							text: deletedResultText(last.title, last.version, last.inspect),
+						});
 					return result(outcome.receipt, requestId, outcome.replay);
+				}
+				case "parametric3d.restore":
+				case "parametric3d.screen-restore": {
+					const fromTool = request.operationName === "parametric3d.restore";
+					if (fromTool !== (caller.kind === "specialist"))
+						throw new Error("origin_not_allowed");
+					const input =
+						caller.kind === "specialist"
+							? {
+									...parseInput(parametric3dRestoreVersion, request.input),
+									workRef: caller.workRef,
+								}
+							: parseInput(parametric3dWorkRestore, request.input);
+					requireLiveSession(db, input.workRef, requestId, request.origin);
+					const outcome = service.restoreInTransaction(
+						db,
+						caller,
+						input,
+						requestId,
+					);
+					const done = result(outcome.receipt, requestId, outcome.replay);
+					// The specialist's next doc.edit works on the restored draft: its revision and text.
+					const document =
+						caller.kind === "specialist"
+							? service.documentInTransaction(db, input.workRef)
+							: null;
+					return {
+						...done,
+						answerContext: {
+							projectId: outcome.receipt.projectId,
+							state: outcome.receipt.state,
+							version: outcome.receipt.version,
+							revision: outcome.receipt.revision,
+							...(document ? { document: document.text } : {}),
+						},
+					};
 				}
 				case "parametric3d.rename": {
 					const outcome = service.renameInTransaction(
@@ -228,12 +416,43 @@ export function createParametric3dAdapter(
 			const saved = service.receiptInTransaction(db, operationId);
 			return saved ? result(saved, operationId, true) : null;
 		},
-		sourceInTransaction(db, query, targetRef) {
+		sourceInTransaction(db, query, targetRef, params) {
 			if (query !== STUDIO) return null;
+			const parsed = studioParams.safeParse(params ?? {});
+			if (!parsed.success) throw new Error("parametric3d_input_invalid");
+			const { conversationId, version } = parsed.data;
+			// The draft is the one of this conversation's live session; none without a conversation.
+			const workRef =
+				conversationId && options.liveWork
+					? options.liveWork(db, conversationId)
+					: null;
 			return {
 				revision: service.revisionInTransaction(db),
-				data: service.studioInTransaction(db, targetRef),
+				data: service.studioInTransaction(db, {
+					viewingId: targetRef,
+					workRef,
+					...(version !== undefined ? { version } : {}),
+				}),
 			};
+		},
+		screenFactsInTransaction(db, screen) {
+			if (!screen.focus || screen.phase !== "ready") return [];
+			const workRef =
+				screen.workRef !== undefined
+					? screen.workRef
+					: screen.conversationId && options.liveWork
+						? options.liveWork(db, screen.conversationId)
+						: null;
+			if (!workRef) return [];
+			// Only a part the work's latest measurement has; anything else says nothing.
+			const part = service
+				.workPartsInTransaction(db, workRef)
+				?.find((item) => item.name === screen.focus);
+			return part
+				? [
+						`画面で選択中の部品: ${part.name}（size=[${part.size.map(num).join(", ")}]）`,
+					]
+				: [];
 		},
 		targetInput: () => ({}),
 		session: {
@@ -249,6 +468,8 @@ export function createParametric3dAdapter(
 				service.endTurnInTransaction(db, workRef, runId),
 			endInTransaction: (db, workRef, mode) =>
 				service.endWorkInTransaction(db, workRef, mode),
+			reportInTransaction: (db, workRef) =>
+				workReportText(service.reportFactsInTransaction(db, workRef)),
 			document: {
 				readInTransaction: (db, workRef) =>
 					service.documentInTransaction(db, workRef),

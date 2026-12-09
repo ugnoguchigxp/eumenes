@@ -50,12 +50,15 @@ export function addressedSession(
 
 /**
  * Whether what the screen showed when the user sent is still the conversation's addressee: the same active
- * session at the same epoch, or the main agent on both sides.
+ * session at the same epoch, the main agent on both sides, or a session of the screen-bound screen it was sent from.
  */
 export function addresseeMatches(
 	addressee: Addressee,
 	current: SessionRecord | null,
 ): boolean {
+	// A screen-bound screen names itself: the session must be of the toolchain whose screen it is.
+	if ("screen" in addressee)
+		return !!current && current.artifactRevisionId === addressee.screen;
 	return current
 		? addressee.sessionId === current.id && addressee.epoch === current.epoch
 		: addressee.sessionId === null;

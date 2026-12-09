@@ -12,6 +12,7 @@ import {
 	type AgentPolicy,
 } from "./specialist-agent";
 import { viewedSpecialistTarget } from "./specialist-context";
+import { sentScreenFactsInTransaction } from "./resource-context";
 import { sessionCourse, specialistTurnMessages } from "./specialist-memory";
 import {
 	observationExcerpt,
@@ -19,6 +20,9 @@ import {
 } from "./specialist-notices";
 import { structuredSpecialistControl } from "./specialist-output";
 import { specialistControl } from "./specialist-prompt";
+import { conversationPersona } from "./context-system";
+import { specialistReadTools, type SpecialistReadTool } from "./executor-read";
+import { readToolParameters } from "../../capabilities";
 import { turnRefusal } from "./specialist-core";
 import {
 	materialReadTool,
@@ -26,6 +30,45 @@ import {
 	specialistHandoffMaterials,
 } from "./specialist-handoff-context";
 import type { TurnInput } from "./specialist-turn";
+import { observedTextTurn } from "./specialist-turn-observer";
+import { observedSpecialistActionSchema } from "./specialist-action";
+
+/** The specialist's own words for its read tools: it has no `## Memory` nor `今:` (§4.2). */
+const READ_DESCRIPTIONS: Record<SpecialistReadTool, string> = {
+	read_memory: systemContext(
+		"dialogue.contexts.specialist-turn.read-memory",
+		{},
+	),
+	read_history: systemContext(
+		"dialogue.contexts.specialist-turn.read-history",
+		{},
+	),
+};
+const readToolDefinition = (name: SpecialistReadTool) => ({
+	id: name,
+	description: READ_DESCRIPTIONS[name],
+	inputSchema: readToolParameters(name),
+});
+
+/**
+ * The conversation agent's identity and speaking rules (the same settings: name, persona, the user's name), so the
+ * specialist is the same agent to the user (spec dedicated-agents-shared-memory 2026-12-09 §4.8). No emotion rules.
+ */
+function sharedPersona(deps: DialogueDeps, tx: Database): string {
+	const persona = deps.larm.snapshotInTransaction?.(tx).general ?? {
+		agentName: "",
+		userName: "",
+		persona: "butler" as const,
+	};
+	const own = conversationPersona(persona);
+	const speaking = [
+		deps.conversationAgent.system().spokenReplyStyle,
+		systemContext("dialogue.contexts.system.talk-speaking", {
+			style: own.style,
+		}),
+	].filter((part): part is string => !!part);
+	return `## Role\n${own.role}\n\n## Speaking\n${speaking.join("\n")}`;
+}
 
 const HOST_EVENT_NOTICE = systemContext(
 	"dialogue.contexts.specialist-turn.host-observation",
@@ -105,8 +148,10 @@ export function prepareSpecialistPrompt(
 			...documentTools(set, document?.outlined ?? false),
 			...(guidance ? [guidance] : []),
 			...(materials.length ? [materialReadTool] : []),
+			...specialistReadTools(deps, tx).map(readToolDefinition),
 		],
 		hostEvent !== null,
+		sharedPersona(deps, tx),
 	);
 	const delivery =
 		candidates?.length && document
@@ -115,9 +160,13 @@ export function prepareSpecialistPrompt(
 					candidates,
 				}
 			: undefined;
+	const turn = hostEvent === null && !delivery && !set.agent.collaborationState
+		? observedTextTurn(deps, tx, run, session)
+		: null;
+	const privateContext = turn?.observer.promptInTransaction(tx, turn.address);
 	const modelControl = delivery
 		? structuredSpecialistControl(control)
-		: control;
+		: privateContext ? { ...control, outputSchema: observedSpecialistActionSchema } : control;
 	const messages = specialistTurnMessages({
 		system: agentSystemMessage(modelControl),
 		utterance: hostEvent !== null ? HOST_EVENT_NOTICE : report,
@@ -147,6 +196,19 @@ export function prepareSpecialistPrompt(
 			role: "user",
 			content: "GUIDANCE_CANDIDATES=" + JSON.stringify(delivery),
 		});
+	if (privateContext)
+		messages.splice(messages.length - 1, 0, {
+			role: "user",
+			content: "WORK_DATA=" + JSON.stringify(privateContext.data),
+		});
+	// What the screen the user sent from shows now, as its own domain tells it (the selected part, §4.7).
+	const screenFacts =
+		hostEvent === null ? sentScreenFactsInTransaction(deps, tx, run) : [];
+	if (screenFacts.length)
+		messages.splice(messages.length - 1, 0, {
+			role: "user",
+			content: "SCREEN=" + JSON.stringify(screenFacts.join("\n")),
+		});
 	if (materials.length)
 		messages.splice(messages.length - 1, 0, {
 			role: "user",
@@ -157,6 +219,14 @@ export function prepareSpecialistPrompt(
 	return {
 		control: modelControl,
 		messages,
+		...(privateContext
+			? {
+					observedTurnStamp: privateContext.stamp,
+					...(privateContext.messageIds?.length
+						? { reads: [{ messageIds: privateContext.messageIds }] }
+						: {}),
+				}
+			: {}),
 		...(materials.length ? { materials } : {}),
 		...(hostEvent !== null ? { observation: true as const } : {}),
 		observedExcerpt: observationExcerpt(hostEvent),

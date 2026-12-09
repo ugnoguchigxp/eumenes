@@ -15,6 +15,10 @@ import { createWorldView, type StewardService } from "../domains/steward";
 import type { Settings } from "../domains/settings";
 import { WORLD_CURATE_PURPOSE } from "../domains/world";
 import { agendaInterval } from "./agency/always-on-scope";
+import {
+	hypotheticalEvent,
+	type ContinuityService,
+} from "../domains/continuity";
 
 type WorldInput = Parameters<typeof createWorldAssembly>[0];
 
@@ -33,6 +37,7 @@ export function assembleServerWorld(
 		steward: Pick<StewardService, "kickInTransaction">;
 		dbPath: string;
 		memoryJournalPath: string;
+		continuity: ContinuityService;
 	},
 ) {
 	const { store, conversation, memory, steward } = deps;
@@ -42,7 +47,18 @@ export function assembleServerWorld(
 		blockedMessageIds: (
 			db: Parameters<typeof isAdoptedAnswerInTransaction>[0],
 			ids: readonly string[],
-		) => memory.blockedMessageIdsInTransaction(db, ids),
+		) => {
+			const blocked = memory.blockedMessageIdsInTransaction(db, ids);
+			for (const id of ids) {
+				if (
+					deps.continuity.events
+						.ofMessageInTransaction(db, id)
+						.some((event) => hypotheticalEvent(event))
+				)
+					blocked.add(id);
+			}
+			return blocked;
+		},
 		onEventsReceived: (conversationIds: readonly string[]) =>
 			store.write((db) => {
 				for (const id of conversationIds) steward.kickInTransaction(db, id);

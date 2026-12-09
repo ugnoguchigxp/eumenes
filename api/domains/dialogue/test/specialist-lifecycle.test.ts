@@ -449,7 +449,7 @@ test("the live check holds only for an active or suspended session that has not 
 	).toBe(false);
 });
 
-test("after the specialist leaves, the conversation's own exchanges are not blocked from memory and are learned from", async () => {
+test("after the specialist leaves, the conversation's own exchanges are the conversation's and are learned from", async () => {
 	const h = await harness();
 	await startDirty(h);
 	h.state.specialist.push({
@@ -461,10 +461,16 @@ test("after the specialist leaves, the conversation's own exchanges are not bloc
 	h.talk("晴れです");
 	const run = await h.ask("天気は？");
 	expect(run.status).toBe("completed");
-	const blocked = new Set(h.blocked());
-	expect(blocked.has(left.inputMessageId)).toBe(true);
-	expect(blocked.has(run.inputMessageId)).toBe(false);
-	expect(blocked.has(run.answerMessageId!)).toBe(false);
+	const session = new Set(
+		h
+			.rows("SELECT message_id FROM dialogue_session_messages")
+			.map((row) => row.message_id),
+	);
+	expect(session.has(left.inputMessageId)).toBe(true);
+	expect(session.has(run.inputMessageId)).toBe(false);
+	expect(session.has(run.answerMessageId!)).toBe(false);
+	// Nothing is kept from memory any more: the session's words are learned too (§4.1).
+	expect(h.blocked()).toEqual([]);
 	expect(h.state.runEnds.map((e) => e.runId)).toContain(run.id);
 	expect(h.state.runEnds.map((e) => e.runId)).not.toContain(left.id);
 });

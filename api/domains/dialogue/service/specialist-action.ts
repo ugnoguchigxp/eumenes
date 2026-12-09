@@ -7,10 +7,22 @@ import {
 	spokenReplyMeasure,
 } from "../../delivery";
 import { actionFieldViolation } from "../../inference";
+import {
+	sessionReplyProposal,
+	type SessionReplyProposal,
+} from "../../tool-runtime";
 import { stateProposalSchema } from "../contracts/collaboration-state";
 
+/** Why a specialist asks the user instead of doing the work (spec specialist-over-asking-improvement §6.1). */
+export type AskReason = "target" | "consent" | "value";
+
 export type SpecialistAction =
-	| { kind: "reply"; text: string }
+	| { kind: "reply"; text: string; proposal?: SessionReplyProposal }
+	/**
+	 * One question only the user can settle. A value the specialist could set itself (`assumed`) is not asked:
+	 * the host sends it back to the work.
+	 */
+	| { kind: "ask"; text: string; reason: AskReason; assumed: string | null }
 	| {
 			kind: "invoke";
 			tool: string;
@@ -19,6 +31,8 @@ export type SpecialistAction =
 			text?: string;
 	  }
 	| { kind: "return"; forward: boolean; text?: string }
+	/** Hand this one utterance to the conversation agent; the session goes on as it is. */
+	| { kind: "pass" }
 	| { kind: "discard"; text?: string };
 
 type SpecialistViolation =
@@ -37,70 +51,115 @@ type SpecialistViolation =
  * (not a union) so that a model fills one shape; the host checks which fields the action needs.
  * The descriptions are the model-facing contract and one example per action sits in `action`'s. The
  * schema carries no top-level `examples`: `controlInstructions` would then render only those and drop
- * the descriptions.
+ * the descriptions. `rest` is what else the one object holds after the action's fields (the stateful
+ * contract's `stateUpdate`): an example closed before it was copied with an extra brace.
  */
-const outputShape = z
-	.strictObject({
-		action: z
-			.enum(["reply", "invoke", "return", "discard"])
-			.describe(
-				[
-					'reply=利用者への短い説明・質問・完了報告。必須条件が欠けるとき、または停止・破棄・復帰の意図が曖昧なときは、確認を一つだけ尋ねる。例 {"action":"reply","text":"どの題材にしますか。"}',
-					'invoke=TOOLSの登録操作を一つ実行する。textを付けると、操作が成功したときにそのtextで利用者へ答えてターンを終える（次の推論はしない）。textを付けないと、TOOL_RESULTを読んでから次を決める。TOOL_RESULTがok:falseなら、errorとdetail・issuesを基に直して同じターンでinvokeし直す。callsLeftが1のときのinvokeには必ずtextを付ける。例 {"action":"invoke","tool":"<TOOLSのid>","arguments":{},"text":"見出しを大きくしました。"}',
-					'return=担当範囲外の依頼、または復帰の依頼で、担当を離れる。例 {"action":"return","forward":true}',
-					'discard=利用者が未保存作業の破棄を明示したときだけ使う。例 {"action":"discard","text":"破棄しました。"}',
-				].join("\n"),
-			),
-		text: z
-			.string()
-			.trim()
-			.max(SPOKEN_REPLY_MAX_CHARS)
-			.refine(isBriefSpokenReply)
-			.optional()
-			.describe(
-				"短い返答。replyでは必須。invokeでは操作が成功したときの返答（任意）。音声で聞かれるため通常一文、補足込みでも二文・300字以内。制作物や実装内容は読み上げない。",
-			),
-		tool: z
-			.string()
-			.min(1)
-			.max(64)
-			.optional()
-			.describe("invokeのときだけ必須。TOOLSのid。"),
-		arguments: z
-			.record(z.string(), z.unknown())
-			.optional()
-			.describe(
-				"invokeのときだけ。成果物本体を入れ、依頼された内容を省略しない。依頼の変更箇所だけを反映し、未指定の項目は作業を進められる範囲で仮置きする。",
-			),
-		forward: z
-			.boolean()
-			.optional()
-			.describe(
-				"returnのときだけ必須。true=担当範囲外の依頼を、原文のまま通常担当へ渡す。viewing.refがsavedRefと異なる別作品の編集を求められたときもtrueにし、現在の作業は変えない。false=復帰だけが依頼で、短い返答を添える。未保存の作業は保留される。",
-			),
-	})
-	.describe(
-		"返すJSONは一つだけ。長期記憶・World・別会話は参照も更新もできない。",
-	);
+const actionShape = (rest: string) =>
+	z
+		.strictObject({
+			action: z
+				.enum(["reply", "ask", "invoke", "return", "pass", "discard"])
+				.describe(
+					[
+						`reply=利用者への短い説明・完了報告。質問は入れない。依頼された作業を実行できるときはreplyではなくinvokeを使う。例 {"action":"reply","text":"<返答>"${rest}}`,
+						`ask=利用者にしか決められないことを一つだけ尋ねる。reasonで理由を示す。例 {"action":"ask","reason":"<理由>","assumed":null,"text":"<質問>"${rest}}`,
+						`invoke=TOOLSの登録操作を一つ実行する。textを付けると、操作が成功したときにそのtextで利用者へ答えてターンを終える（次の推論はしない）。textを付けないと、TOOL_RESULTを読んでから次を決める。TOOL_RESULTがok:falseなら、errorとdetail・issuesを基に直して同じターンでinvokeし直す。callsLeftが1のときのinvokeには必ずtextを付ける。例 {"action":"invoke","tool":"<TOOLSのid>","arguments":{},"text":"見出しを大きくしました。"${rest}}`,
+						`return=担当範囲外の依頼、または復帰の依頼で、担当を離れる。例 {"action":"return","forward":true${rest}}`,
+						`pass=この発言だけを会話のエージェントへ渡し、担当の作業はそのまま続ける。規則が渡すと定める発言だけに使い、この作業への依頼には使わない。例 {"action":"pass"${rest}}`,
+						`discard=利用者が未保存作業の破棄を明示したときだけ使う。例 {"action":"discard","text":"破棄しました。"${rest}}`,
+					].join("\n"),
+				),
+			text: z
+				.string()
+				.trim()
+				.max(SPOKEN_REPLY_MAX_CHARS)
+				.refine(isBriefSpokenReply)
+				.optional()
+				.describe(
+					"短い返答。reply・askでは必須。invokeでは操作が成功したときの返答（任意）。音声で聞かれるため通常一文、補足込みでも二文・300字以内。制作物や実装内容は読み上げない。",
+				),
+			reason: z
+				.enum(["target", "consent", "value"])
+				.optional()
+				.describe(
+					"askのときだけ必須。target=対象が一意に決まらない。consent=未保存の作業の破棄や保存版への復元など、取り消せない操作の同意が要る。新しく作る・書き換えることへの同意には使わない（依頼がその許可を含む）。value=作業に要る値が無く、仮の値も自分で決められない。",
+				),
+			assumed: z
+				.string()
+				.trim()
+				.max(200)
+				.nullable()
+				.optional()
+				.describe(
+					"askでreasonがvalueのときだけ使う。尋ねずに進めるなら自分が使う値。一つも決められないときだけnull。",
+				),
+			tool: z
+				.string()
+				.min(1)
+				.max(64)
+				.optional()
+				.describe("invokeのときだけ必須。TOOLSのid。"),
+			arguments: z
+				.record(z.string(), z.unknown())
+				.optional()
+				.describe(
+					"invokeのときだけ。成果物本体を入れ、依頼された内容を省略しない。依頼の変更箇所だけを反映し、未指定の項目は作業を進められる範囲で仮置きする。",
+				),
+			forward: z
+				.boolean()
+				.optional()
+				.describe(
+					"returnのときだけ必須。true=担当範囲外の依頼を、原文のまま通常担当へ渡す。viewing.refがsavedRefと異なる別作品の編集を求められたときもtrueにし、現在の作業は変えない。false=復帰だけが依頼で、短い返答を添える。未保存の作業は保留される。",
+				),
+		})
+		.describe(
+			"返すJSONは一つだけ。記憶とこの会話の記録は読む道具で読めるが、更新はできない。World・別会話は参照も更新もできない。",
+		);
+const outputShape = actionShape("");
 
 /** Per action: the fields it needs and the fields it must not carry (`arguments` is ignored outside invoke). */
 const ACTION_FIELDS = {
-	reply: { needs: ["text"], refuses: ["tool", "forward"] },
-	invoke: { needs: ["tool"], refuses: ["forward"] },
-	return: { needs: ["forward"], refuses: ["tool"] },
-	discard: { needs: [], refuses: ["tool", "forward"] },
+	reply: { needs: ["text"], refuses: ["tool", "forward", "reason", "assumed"] },
+	ask: { needs: ["text", "reason"], refuses: ["tool", "forward"] },
+	invoke: { needs: ["tool"], refuses: ["forward", "reason", "assumed"] },
+	return: { needs: ["forward"], refuses: ["tool", "reason", "assumed"] },
+	pass: { needs: [], refuses: ["tool", "forward", "reason", "assumed"] },
+	discard: { needs: [], refuses: ["tool", "forward", "reason", "assumed"] },
 } as const;
 
 type Shape = z.infer<typeof outputShape>;
-/** A field counts as given when it has a value (an empty text or tool is none). */
-const given = (out: Shape, field: "text" | "tool" | "forward") =>
-	field === "forward" ? out.forward !== undefined : !!out[field];
+const observedOutputShape = outputShape.extend({
+	proposal: sessionReplyProposal
+		.optional()
+		.describe(
+			"候補を実際に返信に含めた場合のみ、その候補のidと返信からそのまま抜き出した一箇所のexcerpt。仮定の場面を尋ねた場合は hypothetical を true にする。",
+		),
+});
+const turnOutputShape = (
+	observed: boolean,
+): z.ZodType<z.infer<typeof observedOutputShape>> =>
+	observed ? observedOutputShape : outputShape;
+/** A field counts as given when it has a value (an empty text or tool, or a null `assumed`, is none). */
+const given = (
+	out: Shape,
+	field: "text" | "tool" | "forward" | "reason" | "assumed",
+) =>
+	field === "forward"
+		? out.forward !== undefined
+		: field === "assumed"
+			? out.assumed !== undefined && out.assumed !== null
+			: !!out[field];
 
 /** The object a model returned, as a typed action; null when it breaks the contract. */
-export function parseSpecialistAction(value: unknown): SpecialistAction | null {
-	const parsed = outputShape.safeParse(value);
+export function parseSpecialistAction(
+	value: unknown,
+	observed = false,
+): SpecialistAction | null {
+	const parsed = turnOutputShape(observed).safeParse(value);
 	if (!parsed.success) return null;
 	const out = parsed.data;
+	const { proposal } = out;
+	if (proposal && out.action !== "reply") return null;
 	if (
 		actionFieldViolation(out.action, ACTION_FIELDS[out.action], (field) =>
 			given(out, field),
@@ -108,7 +167,15 @@ export function parseSpecialistAction(value: unknown): SpecialistAction | null {
 	)
 		return null;
 	const text = out.text || undefined;
-	if (out.action === "reply") return { kind: "reply", text: text! };
+	if (out.action === "reply")
+		return { kind: "reply", text: text!, ...(proposal ? { proposal } : {}) };
+	if (out.action === "ask")
+		return {
+			kind: "ask",
+			text: text!,
+			reason: out.reason!,
+			assumed: out.assumed || null,
+		};
 	if (out.action === "invoke")
 		return {
 			kind: "invoke",
@@ -122,6 +189,7 @@ export function parseSpecialistAction(value: unknown): SpecialistAction | null {
 			forward: out.forward!,
 			...(text ? { text } : {}),
 		};
+	if (out.action === "pass") return { kind: "pass" };
 	return { kind: "discard", ...(text ? { text } : {}) };
 }
 
@@ -132,10 +200,15 @@ const MAX_VIOLATIONS = 8;
  * schema's path and kind, the reply's measured length against its limits, or the fields the chosen action
  * lacks or must not carry. Empty when it is valid.
  */
-export function specialistViolations(value: unknown): SpecialistViolation[] {
-	const parsed = outputShape.safeParse(value);
+export function specialistViolations(
+	value: unknown,
+	observed = false,
+): SpecialistViolation[] {
+	const parsed = turnOutputShape(observed).safeParse(value);
 	if (parsed.success) {
 		const out = parsed.data;
+		if (out.proposal && out.action !== "reply")
+			return [{ path: "proposal", code: "reply_only" }];
 		const found = actionFieldViolation(
 			out.action,
 			ACTION_FIELDS[out.action],
@@ -198,6 +271,12 @@ export function violationNames(
 }
 
 export const specialistActionSchema = z.toJSONSchema(outputShape);
+/** The same fields, its examples holding the state update in the one object. */
+const statefulActionSchema = z.toJSONSchema(
+	actionShape(',"stateUpdate":{<状態更新>}'),
+);
+export const observedSpecialistActionSchema =
+	z.toJSONSchema(observedOutputShape);
 const {
 	$schema: _dialect,
 	$defs,
@@ -207,12 +286,12 @@ const {
 /** Opt-in schema for proposing state and choosing an action in the same call. */
 export const statefulSpecialistContract = {
 	outputSchema: {
-		...specialistActionSchema,
+		...statefulActionSchema,
 		properties: {
-			...specialistActionSchema.properties,
+			...statefulActionSchema.properties,
 			stateUpdate: stateSchema,
 		},
-		required: [...(specialistActionSchema.required ?? []), "stateUpdate"],
+		required: [...(statefulActionSchema.required ?? []), "stateUpdate"],
 		$defs,
 	},
 	check(value: unknown) {

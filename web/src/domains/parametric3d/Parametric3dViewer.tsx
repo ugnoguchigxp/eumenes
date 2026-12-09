@@ -2,6 +2,7 @@ import { parametric3dPartColor } from "@eumenes/design-system";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../../../client/transport";
 import { GlbTooLargeError, type Parametric3dApi } from "./api";
+import { publishSelection } from "./selection";
 import type {
 	CadBackground,
 	CadProjection,
@@ -69,6 +70,7 @@ function Toggle({
 export function Parametric3dViewer({
 	targetKind,
 	targetId,
+	version,
 	modelKey,
 	partNames,
 	selectedPart,
@@ -78,6 +80,8 @@ export function Parametric3dViewer({
 }: {
 	targetKind: "works" | "projects";
 	targetId: string;
+	/** A saved version of the project; omitted: the draft or the latest save. */
+	version?: number;
 	modelKey: string;
 	partNames: string[];
 	selectedPart: string | null;
@@ -124,6 +128,20 @@ export function Parametric3dViewer({
 		};
 	});
 	const key = `${targetKind}:${targetId}:${modelKey}`;
+	// The selection is what the screen reports as its focus (the part, never free text).
+	useEffect(() => {
+		publishSelection(
+			selectedPart
+				? {
+						targetKind,
+						targetId,
+						...(version !== undefined ? { version } : {}),
+						part: selectedPart,
+					}
+				: null,
+		);
+	}, [targetKind, targetId, version, selectedPart]);
+	useEffect(() => () => publishSelection(null), []);
 	useEffect(() => {
 		const abort = new AbortController();
 		let disposed = false;
@@ -132,7 +150,7 @@ export function Parametric3dViewer({
 			try {
 				const [{ createCadScene }, bytes] = await Promise.all([
 					import("./cad-scene"),
-					api.content(targetKind, targetId, abort.signal),
+					api.content(targetKind, targetId, abort.signal, version),
 				]);
 				if (disposed || !frame.current) return;
 				const now = settings.current;
@@ -169,7 +187,7 @@ export function Parametric3dViewer({
 			created?.dispose();
 			scene.current = null;
 		};
-	}, [key, api, targetKind, targetId]);
+	}, [key, api, targetKind, targetId, version]);
 	useEffect(() => scene.current?.setSelected(selectedPart), [selectedPart]);
 	useEffect(() => scene.current?.setHidden(hiddenParts), [hiddenParts]);
 	const current = loaded?.key === key ? loaded : undefined;

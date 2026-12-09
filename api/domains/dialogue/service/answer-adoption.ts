@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Run } from "../contracts";
-import { answerRun, parseAnswerAdoption } from "../repository/answer-adoption";
+import { parseAnswerAdoption } from "../../inference";
+import { answerRun } from "../repository/answer-adoption";
 import type { DialogueDeps } from "./context";
 import type { GenerationHandler } from "./generation-settle";
 
@@ -8,19 +9,32 @@ type Claim = Parameters<GenerationHandler["prepareInTransaction"]>[1];
 
 /** Ordinary typed turns use the same run and job the Writer uses to adopt the answer. */
 export function bindTextAnswerAuthority(
-	{ larm, queue }: Pick<DialogueDeps, "larm" | "queue">,
+	deps: Pick<DialogueDeps, "larm" | "queue">,
 	tx: Database,
 	run: Run,
 	requestId: string | null | undefined,
 	claim?: Claim,
 ): boolean {
 	if (
-		!requestId ||
-		!larm.bindAnswerAuthorityInTransaction ||
-		!larm.prepareAnswerAdoptionInTransaction ||
 		run.sourceKind !== "manual" ||
 		run.specialistSessionId ||
 		run.pinnedToolchainId
+	)
+		return false;
+	return bindRunAnswerAuthority(deps, tx, run, requestId, claim);
+}
+
+export function bindRunAnswerAuthority(
+	{ larm, queue }: Pick<DialogueDeps, "larm" | "queue">,
+	tx: Database,
+	run: Run,
+	requestId: string | null | undefined,
+	claim?: Pick<Claim, "jobId" | "owner" | "attempt" | "generation">,
+): boolean {
+	if (
+		!requestId ||
+		!larm.bindAnswerAuthorityInTransaction ||
+		!larm.prepareAnswerAdoptionInTransaction
 	)
 		return false;
 	const { id, revision } = run;

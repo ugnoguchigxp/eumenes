@@ -11,16 +11,20 @@ import { useArtifactRuntime } from "./runtime";
 /** What the host supplies for the parametric 3D screen; operations come from dispatch. */
 export type Parametric3dWorkspaceResource = Omit<
 	Parametric3dWorkspaceProps,
-	"renderPreview" | "onSelect" | "onSave" | "onDelete" | "onRename" | "onReturn"
+	| "renderPreview"
+	| "onSelect"
+	| "onSave"
+	| "onDelete"
+	| "onRename"
+	| "onShowVersion"
+	| "onRestoreVersion"
 > & {
 	kind: "parametric3d";
 	revision: number;
-	/** A specialist session is live, so the screen can hand the conversation back. */
-	canReturn?: boolean;
 };
 
 const contentPath =
-	/^\/api\/parametric3d\/(?:projects|works)\/[A-Za-z0-9-]{1,64}\/content\?format=(?:glb|stl|3mf|obj|step|png)$/;
+	/^\/api\/parametric3d\/(?:projects|works)\/[A-Za-z0-9-]{1,64}\/content\?format=(?:glb|stl|3mf|obj|step|png)(?:&version=[0-9]{1,10})?$/;
 const thumbnailPath =
 	/^\/api\/parametric3d\/projects\/[A-Za-z0-9-]{1,64}\/content\?format=png&view=iso$/;
 /** Download URLs are supplied by the authorized host, never by the UI JSON. */
@@ -71,6 +75,29 @@ export function Parametric3dWorkspaceView({
 					: null
 			}
 			history={safeHistory(resource.history)}
+			versions={resource.versions ?? null}
+			shownVersion={
+				resource.shownVersion
+					? {
+							...resource.shownVersion,
+							downloads: safeDownloads(resource.shownVersion.downloads),
+						}
+					: null
+			}
+			onShowVersion={(version) => {
+				void action.send("parametric3d-version", {
+					version: version === null ? "" : String(version),
+				});
+			}}
+			onRestoreVersion={(version, discardDraft) => {
+				if (resource.work)
+					void action.send("parametric3d-restore", {
+						workRef: resource.work.workRef,
+						expectedRevision: String(resource.work.revision),
+						version: String(version),
+						discardDraft: discardDraft ? "true" : "false",
+					});
+			}}
 			renderPreview={(state) =>
 				viewer ? viewer(state) : <p>この画面では3D表示を利用できません。</p>
 			}
@@ -92,13 +119,6 @@ export function Parametric3dWorkspaceView({
 					expectedSavedRevision: String(savedRevision),
 				});
 			}}
-			onReturn={
-				resource.canReturn
-					? () => {
-							void action.send("parametric3d-return", {});
-						}
-					: undefined
-			}
 			onRename={(id, savedRevision, title) => {
 				void action.send("parametric3d-rename", {
 					projectId: id,

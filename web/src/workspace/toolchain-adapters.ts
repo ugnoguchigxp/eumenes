@@ -105,6 +105,10 @@ const loaders: readonly AdapterLoader[] = [
 		],
 	},
 	{
+		match: (ref) => ref === "adapter:person-model@1",
+		load: async () => [(await import("../domains/person-model/toolchain-adapter")).personModelWebAdapter],
+	},
+	{
 		match: (ref) => ref === "adapter:parametric3d@1",
 		load: async () => [
 			(await import("../domains/parametric3d/toolchain-adapter"))

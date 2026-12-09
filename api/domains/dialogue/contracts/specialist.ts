@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { resourceUriSchema } from "../../resources";
-import type { SessionWorkEnd } from "../../tool-runtime";
+import type { SessionTurnObserver, SessionWorkEnd } from "../../tool-runtime";
 
 /**
  * Specialist sessions (spec toolchain-specialist-dialogue 2026-10-17 §4). After the conversation
@@ -131,6 +131,11 @@ export const screenObservationSchema = z.strictObject({
 		.optional(),
 	contentRevision: z.number().int().nonnegative().optional(),
 	dirty: z.boolean().optional(),
+	/** The selected element's identifier (a part name); the adapter checks it against its own state. */
+	focus: z
+		.string()
+		.regex(/^[A-Za-z0-9_]{1,64}$/)
+		.optional(),
 });
 export type ScreenObservation = z.infer<typeof screenObservationSchema>;
 /**
@@ -163,12 +168,19 @@ export type RunViewing = z.infer<typeof runViewingSchema>;
  * never silently goes to another agent; the screen keeps the text for the user to confirm.
  * `sessionId: null` means the main agent.
  */
-export const addresseeSchema = z
-	.object({
-		sessionId: z.string().min(1).max(200).nullable(),
-		epoch: z.number().int().min(0).nullable(),
-	})
-	.strict();
+export const addresseeSchema = z.union([
+	z
+		.object({
+			sessionId: z.string().min(1).max(200).nullable(),
+			epoch: z.number().int().min(0).nullable(),
+		})
+		.strict(),
+	/**
+	 * The screen-bound toolchain's screen the user sends from (spec dedicated-agents-shared-memory 2026-12-09
+	 * §4.4): the screen decides the session, so the send names the screen instead of a session.
+	 */
+	z.strictObject({ screen: z.string().min(1).max(200) }),
+]);
 export type Addressee = z.infer<typeof addresseeSchema>;
 
 /** The resolved session toolchain the specialist runs with (fixed at session start). */
@@ -192,6 +204,9 @@ export type SpecialistSet = {
 	}>;
 	/** Schema whose choices list startable saved items; null when sessions start empty only. */
 	targetSchemaRef: string | null;
+	/** The session follows the toolchain's screen (binding `session.screenBound`). */
+	screenBound?: true;
+	screenTargetRequired?: true;
 	/** The binding's time limits (run from the hand-over, one turn, one inference); null: the host defaults. */
 	timeLimits: { runMs: number; turnMs: number; inferenceMs: number } | null;
 	/**
@@ -316,6 +331,8 @@ export type GuidanceSelectContext = GuidanceReadContext & {
 };
 
 export interface SpecialistPort {
+	/** Optional lifecycle observation for the session's registered adapter. */
+	turnObserver?(adapterRef: string): SessionTurnObserver | undefined;
 	agentLabel?(adapterRef: string): string | undefined;
 	prepareRead?(
 		set: SpecialistSet,
@@ -362,6 +379,15 @@ export interface SpecialistPort {
 		adapterRef: string,
 		workRef: string,
 	): SpecialistWorkState | null;
+	/**
+	 * The adapter's fixed-form line of the work and its latest saved result for `## State` (at most 200
+	 * characters), or null (no such line, no adapter, the work is gone). Read before the work ends.
+	 */
+	workReportInTransaction?(
+		db: Database,
+		adapterRef: string,
+		workRef: string,
+	): string | null;
 	endWorkAutomaticallyInTransaction?(
 		db: Database,
 		adapterRef: string,

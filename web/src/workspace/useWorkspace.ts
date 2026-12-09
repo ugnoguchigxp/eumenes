@@ -259,6 +259,7 @@ export function useWorkspace({
 		client,
 		artifacts,
 		toolchain,
+		agentName: settings.data?.general.agentName,
 		runSignature: latestRun ? `${latestRun.id}:${latestRun.status}` : "",
 	});
 	useAutomaticSpeech({

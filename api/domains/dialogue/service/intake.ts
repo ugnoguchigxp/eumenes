@@ -25,6 +25,7 @@ import {
 	patchSession,
 	setRunSession,
 	setRunViewing,
+	type SessionRecord,
 } from "../repository";
 import {
 	DEFAULT_DEADLINE_MS,
@@ -35,16 +36,14 @@ import {
 	type DialogueDeps,
 } from "./context";
 import {
-	blockSpecialistMessages,
+	recordSessionMessagesInTransaction,
 	expiryAfter,
 	flushCancelled,
 } from "./specialist-core";
-import {
-	addresseeMatches,
-	addressedSession,
-	sessionRunMs,
-} from "./specialist-intake";
+import { addresseeMatches, sessionRunMs } from "./specialist-intake";
 import { enterSharedInTransaction, sharedInputUris } from "./shared-files";
+import { listenerOf, recordScreenHandover } from "./specialist-screen-route";
+import { observeTurnIntake } from "./specialist-turn-observer";
 import { bindTextAnswerAuthority } from "./answer-adoption";
 type ExistingInput = {
 	requestId: string;
@@ -76,6 +75,7 @@ function recordInputInTransaction(
 	messageId: string,
 	now: string,
 	toSpecialist: boolean,
+	hypothetical: boolean,
 ) {
 	const { conversation, continuity } = deps;
 	const at = jstSeconds(Date.parse(now));
@@ -128,9 +128,10 @@ function recordInputInTransaction(
 		by: "user",
 		fields: {
 			text: eventText(deps, withAttachmentNotes(input.text, attachments)),
-			...(historyOnlyScreen(deps, db, screen)
+			...(hypothetical || historyOnlyScreen(deps, db, screen)
 				? { memory: "history_only" }
 				: {}),
+			...(hypothetical ? { hypothetical: "answer" } : {}),
 			...(input.sourceKind === "schedule" ? { origin: "schedule" } : {}),
 			...(toSpecialist ? { to: "specialist" } : {}),
 		},
@@ -153,6 +154,37 @@ function generationPayload(
 				: {}),
 		};
 	return { runId };
+}
+
+/** Associate the source with its recipient even if its turn has to wait for the work slot. */
+function recordSessionIntake(
+	deps: DialogueDeps,
+	db: Tx,
+	run: Run,
+	session: SessionRecord | null,
+	opened: SessionRecord | null,
+	text: string,
+	now: string,
+) {
+	if (!session) return false;
+	setRunSession(db, run.id, session.id);
+	recordSessionMessagesInTransaction(db, session, "input", [
+		run.inputMessageId,
+	]);
+	const hypothetical = observeTurnIntake(deps, db, run, session);
+	if (opened?.id === session.id)
+		recordScreenHandover(deps, db, session, run.id, text);
+	if (session.activeRunId === null) {
+		deps.specialist!.beginTurnInTransaction(
+			db,
+			session.adapterRef,
+			session.workRef,
+			run.id,
+		);
+		patchSession(db, session.id, { activeRunId: run.id }, now);
+	}
+	patchSession(db, session.id, { expiresAt: expiryAfter(now) }, now);
+	return hypothetical;
 }
 
 /** Input acceptance: idempotent run creation, manual/voice submit, notices and the schedule target. */
@@ -193,10 +225,11 @@ export function createIntake(deps: DialogueDeps) {
 		const messageId = input.existingMessageId ?? id();
 		// An active specialist session takes the utterance directly: no main-agent generation at all.
 		// A screen's pinned form submit is the main conversation's: it never goes to a session.
-		const { session: addressee, cancelled } =
-			!isSystemPrompt(input.sourceKind) && !input.toolchainId
-				? addressedSession(deps, db, input.conversationId, now)
-				: { session: null, cancelled: { flush: [], runs: [] } };
+		const {
+			session: addressee,
+			opened,
+			cancelled,
+		} = listenerOf(deps, db, input, now);
 		// What the screen showed when the user sent must still be who listens, or nothing is stored.
 		if (input.addressee && !addresseeMatches(input.addressee, addressee))
 			throw new Error("addressee_changed");
@@ -289,31 +322,30 @@ export function createIntake(deps: DialogueDeps) {
 		});
 		saveDeadlinePolicy(db, run.id, input.deadlineMs !== undefined);
 		if (input.toolchainId) savePinnedToolchain(db, runId, input.toolchainId);
-		if (addressee) {
-			// The utterance belongs to the session: the work is taken for its turn (refused while busy), the
-			// message is kept from memory and the main agent's context, and the idle expiry restarts.
-			setRunSession(db, runId, addressee.id);
-			blockSpecialistMessages(deps, db, input.conversationId, [messageId]);
-			// A turn still holds the work: this utterance waits in the queue behind it (the conversation's
-			// concurrency key keeps them in order) and takes the work when the earlier turn ends.
-			if (addressee.activeRunId === null) {
-				deps.specialist!.beginTurnInTransaction(
-					db,
-					addressee.adapterRef,
-					addressee.workRef,
-					runId,
-				);
-				patchSession(db, addressee.id, { activeRunId: runId }, now);
-			}
-			patchSession(db, addressee.id, { expiresAt: expiryAfter(now) }, now);
-		}
+		const hypothetical = recordSessionIntake(
+			deps,
+			db,
+			run,
+			addressee,
+			opened,
+			input.text,
+			now,
+		);
 		const viewing = input.viewing;
 		if (viewing && "resource" in viewing) {
 			setRunViewingResource(db, runId, viewing.resource);
 			if (viewing.screen !== undefined)
 				setRunViewing(db, runId, { screen: viewing.screen });
 		} else if (viewing) setRunViewing(db, runId, viewing);
-		recordInputInTransaction(deps, db, input, messageId, now, !!addressee);
+		recordInputInTransaction(
+			deps,
+			db,
+			input,
+			messageId,
+			now,
+			!!addressee,
+			hypothetical,
+		);
 		if (input.sharedUris?.length)
 			enterSharedInTransaction(
 				deps,

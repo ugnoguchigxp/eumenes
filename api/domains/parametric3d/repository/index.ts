@@ -27,6 +27,21 @@ CREATE TABLE parametric3d_revisions (
 );
 `,
 	},
+	{
+		// Every save keeps a saved version; the projects saved so far start at version 1.
+		id: "parametric3d/0002-versions",
+		after: ["parametric3d/0001-init"],
+		sql: `
+CREATE TABLE parametric3d_versions (
+ project_id TEXT NOT NULL REFERENCES parametric3d_projects(id),
+ version INTEGER NOT NULL, title TEXT NOT NULL, script TEXT NOT NULL,
+ inspect_json TEXT, created_at INTEGER NOT NULL,
+ PRIMARY KEY (project_id, version)
+);
+INSERT INTO parametric3d_versions(project_id,version,title,script,inspect_json,created_at)
+ SELECT id,1,title,script,inspect_json,updated_at FROM parametric3d_projects;
+`,
+	},
 ];
 
 export type ProjectRow = {
@@ -53,12 +68,22 @@ export type WorkRow = {
 	rejected_json: string | null;
 	updated_at: number;
 };
+export type VersionRow = {
+	project_id: string;
+	version: number;
+	title: string;
+	script: string;
+	inspect_json: string | null;
+	created_at: number;
+};
 export type StoredReceipt = {
 	projectId: string;
 	state: string;
 	workRef?: string;
 	revision?: number;
 	savedRevision?: number;
+	/** The saved version the operation made (save), removed last (delete) or restored (restore). */
+	version?: number;
 	title?: string;
 };
 
@@ -102,8 +127,48 @@ export function updateProject(
 		"UPDATE parametric3d_projects SET title=?, script=?, inspect_json=?, saved_revision=saved_revision+1, updated_at=? WHERE id=?",
 	).run(row.title, row.script, row.inspect_json, row.updated_at, row.id);
 }
+/** A project goes with all its saved versions. */
 export function deleteProject(db: Database, id: string) {
+	db.query("DELETE FROM parametric3d_versions WHERE project_id=?").run(id);
 	db.query("DELETE FROM parametric3d_projects WHERE id=?").run(id);
+}
+
+export const latestVersion = (db: Database, projectId: string) =>
+	db
+		.query(
+			"SELECT * FROM parametric3d_versions WHERE project_id=? ORDER BY version DESC LIMIT 1",
+		)
+		.get(projectId) as VersionRow | null;
+export const getVersion = (db: Database, projectId: string, version: number) =>
+	db
+		.query(
+			"SELECT * FROM parametric3d_versions WHERE project_id=? AND version=?",
+		)
+		.get(projectId, version) as VersionRow | null;
+/** The newest versions first, without their scripts. */
+export const listVersions = (db: Database, projectId: string, limit: number) =>
+	db
+		.query(
+			"SELECT project_id,version,title,inspect_json,created_at FROM parametric3d_versions WHERE project_id=? ORDER BY version DESC LIMIT ?",
+		)
+		.all(projectId, limit) as Array<Omit<VersionRow, "script">>;
+/** Keep the project's current script as its next saved version; returns the version number. */
+export function insertVersion(
+	db: Database,
+	row: Omit<VersionRow, "version">,
+): number {
+	const version = (latestVersion(db, row.project_id)?.version ?? 0) + 1;
+	db.query(
+		"INSERT INTO parametric3d_versions(project_id,version,title,script,inspect_json,created_at) VALUES(?,?,?,?,?,?)",
+	).run(
+		row.project_id,
+		version,
+		row.title,
+		row.script,
+		row.inspect_json,
+		row.created_at,
+	);
+	return version;
 }
 
 export const work = (db: Database, id: string) =>
@@ -114,12 +179,6 @@ export const workBySession = (db: Database, sessionId: string) =>
 	db
 		.query("SELECT * FROM parametric3d_works WHERE session_id=?")
 		.get(sessionId) as WorkRow | null;
-export const currentWork = (db: Database, scope: string) =>
-	db
-		.query(
-			"SELECT * FROM parametric3d_works WHERE scope=? ORDER BY updated_at DESC LIMIT 1",
-		)
-		.get(scope) as WorkRow | null;
 export function insertWork(
 	db: Database,
 	row: Omit<WorkRow, "busy_run_id" | "rejected_json">,

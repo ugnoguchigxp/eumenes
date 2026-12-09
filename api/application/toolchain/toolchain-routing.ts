@@ -416,6 +416,10 @@ export function createToolchainRouting(
 				skills: set.skills,
 				tools: boundTools(db, set, doc.tools, schemas),
 				targetSchemaRef: doc.session.targetSchemaRef ?? null,
+				...(doc.session.screenBound ? { screenBound: true as const } : {}),
+				...(doc.session.screenTargetRequired
+					? { screenTargetRequired: true as const }
+					: {}),
 				timeLimits: doc.timeLimits ?? null,
 				agent: agentOf(doc.agent, () => adapter.describe().workspaces),
 			};

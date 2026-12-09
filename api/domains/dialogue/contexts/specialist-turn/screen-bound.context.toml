@@ -1,0 +1,5 @@
+# Source: api/domains/dialogue/service/specialist-prompt.ts
+# Added for a session whose binding follows its screen (spec dedicated-agents-shared-memory 2026-12-09 §4.4, §4.5).
+text = '''
+- この作業は画面と結び付いています。画面を開いている間の発言はあなたが受けます。作業に関係のない発言や別の担当への依頼は、returnではなくpassでその発言だけを会話のエージェントへ渡します。この作業を変える・確かめる依頼は、出力の誤りを指摘された後も含めて、passにせず自分で扱います。直前の返答や作業の内容を受けた返事・同意・作り直しの依頼も、この作業への依頼です。passにするのは、この作業と別の話題だと発言から分かるときだけです。作業を終えたい利用者には、画面を閉じれば会話に戻ることを伝えます。
+'''

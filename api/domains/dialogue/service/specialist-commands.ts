@@ -41,13 +41,32 @@ const absorb = (into: Cancelled, from: { flush: string[]; runs: string[] }) => {
 };
 
 /**
+ * A screen-bound session waits for its screen even when its work is saved (its course is kept, spec
+ * dedicated-agents-shared-memory §4.4): only its expiry ends it.
+ */
+function screenBound(
+	deps: DialogueDeps,
+	db: Database,
+	record: SessionRecord,
+): boolean {
+	try {
+		return !!deps.specialist!.setInTransaction(db, record.toolchainRevisionId)
+			.screenBound;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Utterances queued behind the turn in flight go to the main agent in their order (D5). They leave the session
  * first, so withdrawing the turn afterwards hands the work to none of them.
  */
-function forwardQueuedToMain(
+export function forwardQueuedToMain(
 	deps: DialogueDeps,
 	tx: Database,
 	record: SessionRecord,
+	/** What the work becomes; unset: suspended while unsaved, else ended (the return command). */
+	state?: "suspended",
 ) {
 	const work = deps.specialist!.workStateInTransaction(
 		tx,
@@ -63,7 +82,7 @@ function forwardQueuedToMain(
 				tx,
 				sibling,
 				record,
-				work?.dirty ? "suspended" : "ended",
+				state ?? (work?.dirty ? "suspended" : "ended"),
 				work?.label ?? record.label,
 			);
 	}
@@ -348,7 +367,7 @@ export function createSpecialistOps(deps: DialogueDeps) {
 				record.workRef,
 			);
 			// A suspended work with nothing unsaved (saved in its screen) has nothing left to keep.
-			if (!work || !work.dirty)
+			if ((!work || !work.dirty) && !(work && screenBound(deps, db, record)))
 				absorb(cancelled, endOrMarkClosing(deps, db, record, "closed"));
 		}
 		return cancelled;

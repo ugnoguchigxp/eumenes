@@ -40,15 +40,16 @@ async function readCapped(response: Response, limit: number) {
 
 export function parametric3dApi(t: Transport) {
 	return {
-		/** The GLB of a work draft or a saved project, through the authenticated API. */
+		/** The GLB of a work draft or a saved project (one saved version of it when given), through the authenticated API. */
 		content: async (
 			kind: "works" | "projects",
 			id: string,
 			signal?: AbortSignal,
+			version?: number,
 		) =>
 			readCapped(
 				await t.call(
-					`/api/parametric3d/${kind}/${encodeURIComponent(id)}/content?format=glb`,
+					`/api/parametric3d/${kind}/${encodeURIComponent(id)}/content?format=glb${version !== undefined ? `&version=${version}` : ""}`,
 					{
 						signal,
 					},

@@ -127,6 +127,10 @@ export async function agendaFixture(
 		noteSavingPolls?: number;
 		/** The real note index and its forget hooks, installed before the harness recovers Memory. */
 		noteSearch?: boolean;
+		/** The conversation's active screen-bound work, as dialogue tells it (null: none). */
+		screenWork?: (conversationId: string) => string | null;
+		/** The messages a specialist session took or said, as dialogue records them. */
+		sessionMessages?: ReadonlySet<string>;
 	} = {},
 ) {
 	let host: ReturnType<typeof createAlwaysOnHost>;
@@ -306,6 +310,21 @@ export async function agendaFixture(
 	const continuity = createContinuityService();
 	const deps = {
 		noteDocuments,
+		...(options.screenWork
+			? {
+					screenWorkInTransaction: (_db: unknown, id: string) =>
+						options.screenWork!(id),
+				}
+			: {}),
+		...(options.sessionMessages
+			? {
+					sessionMessagesInTransaction: (
+						_db: unknown,
+						ids: readonly string[],
+					) =>
+						new Set([...ids].filter((id) => options.sessionMessages!.has(id))),
+				}
+			: {}),
 		store: h.store,
 		conversation: h.conversation,
 		settings: h.settings,

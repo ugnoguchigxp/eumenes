@@ -1,5 +1,7 @@
 import { forgetHiddenMigration } from "./forget-hidden";
 import { workIntakeMigration } from "./work-intake";
+import { sessionMessagesMigration } from "./session-messages";
+import { specialistAdoptionMigration } from "./answer-adoption";
 import { memoryRefsMigration } from "./memory-refs";
 import { dropRetiredTodosMigration } from "./retired-todos";
 import {
@@ -49,6 +51,7 @@ import {
 import type { Run } from "../contracts";
 import type { AnswerAdoption } from "../../inference";
 import { specialistEventsMigration, specialistMigration } from "./specialist";
+import { specialistAskedMigration } from "./specialist-asks";
 import {
 	commandInteractionsMigration,
 	questionChoicesMigration,
@@ -116,6 +119,7 @@ export function saveAnnouncement(
 export * from "./specialist";
 export * from "./forget-hidden";
 export * from "./memory-refs";
+export * from "./session-messages";
 export function linkAnswer(
 	db: Database,
 	runId: string,
@@ -599,6 +603,9 @@ CREATE TABLE dialogue_search_offers (
 		after: ["dialogue/0057-conversation-work-intake"],
 		sql: "ALTER TABLE dialogue_runs ADD COLUMN artifact_open_revision_id TEXT;",
 	},
+	sessionMessagesMigration,
+	specialistAdoptionMigration,
+	specialistAskedMigration,
 ];
 
 /** A screen's form submit names its toolchain; only such a run writes the column. */

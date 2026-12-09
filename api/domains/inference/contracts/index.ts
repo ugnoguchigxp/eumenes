@@ -79,7 +79,24 @@ export type AnswerAdoption = {
 	connectionId: string | null;
 };
 
-/** The caller's SQLite decision for this generation of an answer. */
+const answerAdoptionSchema = z.object({
+	requestId: z.string().min(1),
+	attemptId: z.string().min(1).nullable(),
+	connectionId: z.string().min(1).nullable(),
+});
+
+export function parseAnswerAdoption(
+	value: string | null,
+): AnswerAdoption | null {
+	if (value === null) return null;
+	try {
+		return answerAdoptionSchema.safeParse(JSON.parse(value)).data ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/** The caller's SQLite decision for this generation of a result. */
 export type AnswerAuthority = (
 	db: Database,
 ) => "queued" | "running" | "ended" | AnswerAdoption | null;
@@ -427,7 +444,11 @@ export interface InferencePort {
 		receipt?: Receipt,
 	): AnswerAdoption | null;
 	/** Reconciles the process's observations with the caller's terminal state on commit. */
-	noteAnswerEndInTransaction?(db: Database, subject: string): void;
+	noteAnswerEndInTransaction?(
+		db: Database,
+		subject: string,
+		purpose?: Purpose,
+	): void;
 	/**
 	 * Accepts a pending answer request whose answer the host fixed itself, so no model answer was adopted: the
 	 * request is `accepted` with no accepted attempt (that absence is the record; earlier rounds of the run may
