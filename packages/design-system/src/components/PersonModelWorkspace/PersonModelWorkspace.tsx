@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type {
 	DispatchPersonModel,
 	PersonModelEvidence,
@@ -9,7 +9,7 @@ import type {
 	PersonModelWorkspaceData,
 } from "./types";
 import "./PersonModelWorkspace.css";
-import { EvaluationPanel } from "./EvaluationPanel";
+import { BlindScoring, EvaluationPanel } from "./EvaluationPanel";
 
 const questionLabels = {
 	ready: "まだ聞いていない",
@@ -601,12 +601,32 @@ export function PersonModelWorkspace({
 	const [section, setSection] = useState<
 		"capture" | "review" | "replay" | "evaluate"
 	>("capture");
+	const evaluationTab = useRef<HTMLButtonElement>(null);
 	function select(next: typeof section) {
 		if ((next === "replay" || next === "evaluate") && model?.capturing)
 			void act("capture", { ...edit(model), state: "pause" }).then((ok) => {
 				if (ok) setSection(next);
 			});
 		else setSection(next);
+	}
+	if (
+		model &&
+		section === "evaluate" &&
+		evaluation?.state === "score" &&
+		!evaluation.failed
+	) {
+		return (
+			<BlindScoring
+				evaluation={evaluation}
+				act={act}
+				pending={pending}
+				message={message}
+				close={() => {
+					setSection("capture");
+					requestAnimationFrame(() => evaluationTab.current?.focus());
+				}}
+			/>
+		);
 	}
 	return (
 		<div className="person-model-workspace">
@@ -642,6 +662,7 @@ export function PersonModelWorkspace({
 						).map(([id, label]) => (
 							<button
 								key={id}
+								ref={id === "evaluate" ? evaluationTab : undefined}
 								type="button"
 								aria-pressed={section === id}
 								disabled={pending}

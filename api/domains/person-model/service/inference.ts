@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { strictCloudOutput } from "../../../infrastructure/cloud-output-schema";
 import { parseLlmJson } from "../../../infrastructure/llm-json";
 import { sha256Hex } from "../../../infrastructure/digest";
 import {
@@ -11,11 +12,18 @@ import {
 export type PersonModelInference = Pick<
 	InferencePort,
 	| "captureUserControlInTransaction"
+	| "captureBackgroundControlInTransaction"
 	| "executeControl"
 	| "countControlTokens"
 	| "acceptInTransaction"
 	| "releaseTaskSession"
 >;
+
+export function classifyControlFailure(error: unknown) {
+	return error instanceof Error && error.message === "larm_preempted"
+		? "retry"
+		: "fail";
+}
 
 export function captureControl(
 	inference: PersonModelInference,
@@ -38,16 +46,20 @@ export async function infer<T>(input: {
 	inference: PersonModelInference;
 	requestId: string;
 	signal: AbortSignal;
+	background?: true;
 	profile: string;
 	rules: string;
 	data: unknown;
 	schema: z.ZodType<T>;
+	outputSchema?: Record<string, unknown>;
+	example?: T;
 	messageIds?: string[];
 }) {
 	const {
 		inference,
 		requestId,
 		signal,
+		background,
 		profile,
 		rules,
 		data,
@@ -56,16 +68,23 @@ export async function infer<T>(input: {
 	} = input;
 	if (!inference.executeControl)
 		throw new Error("person_model_inference_unavailable");
-	const control = agentControl({
-		profile,
-		rules,
-		skills: [],
-		tools: [],
-		outputSchema: z.toJSONSchema(schema),
-	});
+	const outputSchema = input.outputSchema ?? z.toJSONSchema(schema);
+	const cloudOutput = strictCloudOutput(outputSchema);
+	const control = {
+		...agentControl({ profile, rules, skills: [], tools: [], outputSchema }),
+		cloudOutputSchema: cloudOutput.schema,
+	};
 	const content = JSON.stringify(data);
 	const messages = [
-		agentSystemMessage(control),
+		input.example === undefined
+			? agentSystemMessage(control)
+			: {
+					role: "system" as const,
+					content:
+						control.instructions +
+						"\nOUTPUT_FORMAT=" +
+						JSON.stringify(input.example),
+				},
 		{ role: "user" as const, content },
 	];
 	if (
@@ -75,15 +94,19 @@ export async function infer<T>(input: {
 		throw new Error("person_model_input_limit");
 	const receipt = await inference
 		.executeControl(requestId, messages, signal, control, {
-			sessionRole: "subagent",
-			taskId: requestId,
+			...(background
+				? { sessionRole: "auxiliary", yields: true }
+				: { sessionRole: "subagent", taskId: requestId }),
 			...(messageIds?.length ? { refs: { messageIds, itemIds: [] } } : {}),
 		})
-		.finally(() =>
-			inference.releaseTaskSession?.(requestId).catch(() => undefined),
-		);
+		.finally(() => {
+			if (!background)
+				return inference.releaseTaskSession?.(requestId).catch(() => undefined);
+		});
 	try {
-		const parsed = schema.safeParse(parseLlmJson(String(receipt.value)));
+		const parsed = schema.safeParse(
+			cloudOutput.unpack(parseLlmJson(String(receipt.value))),
+		);
 		if (parsed.success) return { receipt, output: parsed.data };
 	} catch {
 		signal.throwIfAborted();

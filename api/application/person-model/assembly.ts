@@ -162,11 +162,12 @@ export function buildPersonModelHost(deps: {
 		session,
 		uiScope,
 		available: () =>
-			!!inference.captureUserControlInTransaction && !!inference.executeControl,
+			!!inference.captureUserControlInTransaction &&
+			!!inference.captureBackgroundControlInTransaction &&
+			!!inference.executeControl,
 		receipt: (db, id) => operationReceipt(db, uiScope, id),
 		saveReceipt: (db, id, receipt) =>
 			insertOperationReceipt(db, uiScope, id, receipt),
-		wake: queue.wake,
 	});
 	const kind = "person.model";
 	const refOf = (

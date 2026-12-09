@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Connection, Resource } from "../../settings/contracts";
 import { type CloudAgentCall } from "../adapters/cloud-agent-shared";
 import { createCloudAgents } from "../adapters/cloud-agents";
+import { controlJsonOptions } from "../contracts";
 import { fakeCodex } from "./codex.fixture";
 import type { RequestRow } from "../repository";
 import { codexModels } from "../adapters/codex-models";
@@ -17,7 +18,23 @@ const schema = {
 	required: ["done"],
 	additionalProperties: false,
 };
-const options = { jsonOutput: true, jsonSchema: schema };
+const options = { jsonOutput: true as const, jsonSchema: schema };
+
+test("structured control can give the cloud its own schema within the same request policy", () => {
+	const outputSchema = {
+		type: "object",
+		properties: { hint: { type: "string" } },
+	};
+	const control = { instructions: "", outputSchema, cloudOutputSchema: schema };
+	expect(controlJsonOptions(control, true, true)).toEqual(options);
+	expect(controlJsonOptions(control, true)).toEqual({
+		jsonOutput: true,
+		jsonSchema: outputSchema,
+	});
+	expect(controlJsonOptions(control, false, true)).toEqual({
+		jsonOutput: true,
+	});
+});
 const connectionId = crypto.randomUUID();
 const row = {
 	id: "req",

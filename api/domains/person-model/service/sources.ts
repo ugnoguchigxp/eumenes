@@ -21,6 +21,44 @@ import { conflictsFor } from "../repository/conflicts";
 
 export type SourceReader = (db: Database, id: string) => SourceMessage | null;
 
+const sentences = new Intl.Segmenter("ja", { granularity: "sentence" });
+
+/** Address exact parts of a turn, including when the same words occur twice. */
+export function evidencePassages(text: string) {
+	const result: Array<{
+		id: string;
+		start: number;
+		end: number;
+		text: string;
+	}> = [];
+	for (const { index, segment } of sentences.segment(text)) {
+		const trimmed = segment.trim();
+		if (!trimmed) continue;
+		const start = index + segment.indexOf(trimmed);
+		result.push({
+			id: `p${result.length + 1}`,
+			start,
+			end: start + trimmed.length,
+			text: trimmed,
+		});
+		if (result.length === 24) break;
+	}
+	return result;
+}
+
+export function citedRange(
+	text: string,
+	offered: ReturnType<typeof evidencePassages>,
+	ref: { passageId?: string; quote?: string },
+) {
+	if (ref.passageId) return offered.find(({ id }) => id === ref.passageId);
+	if (!ref.quote) return undefined;
+	const start = text.indexOf(ref.quote);
+	return start >= 0 && text.lastIndexOf(ref.quote) === start
+		? { start, end: start + ref.quote.length }
+		: undefined;
+}
+
 export function owned(model: Model | null, owner: Owner): model is Model {
 	return (
 		!!model &&
@@ -153,6 +191,8 @@ export function readDraft(
 		questions: draft.questions.filter(
 			(question) =>
 				question.evidenceIds.every((id) => ids.has(id)) &&
+				(!question.answerEvidenceIds ||
+					question.answerEvidenceIds.every((id) => ids.has(id))) &&
 				(!question.delivery ||
 					currentSource(deps, db, model, question.delivery)) &&
 				(!question.answer || currentSource(deps, db, model, question.answer)),

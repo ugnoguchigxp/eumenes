@@ -1,4 +1,7 @@
-import { PersonModelWorkspace, type PersonModelWorkspaceData } from "@eumenes/design-system";
+import {
+	PersonModelWorkspace,
+	type PersonModelWorkspaceData,
+} from "@eumenes/design-system";
 import { useAction } from "./action";
 import type { ArtifactRequest } from "./contracts";
 
@@ -7,7 +10,11 @@ export type PersonModelWorkspaceResource = PersonModelWorkspaceData & {
 	revision: number;
 };
 
-export function PersonModelWorkspaceView({ request }: { request: ArtifactRequest }) {
+export function PersonModelWorkspaceView({
+	request,
+}: {
+	request: ArtifactRequest;
+}) {
 	const action = useAction(request);
 	if (action.resource?.kind !== "person-model-workspace") return null;
 	return (

@@ -37,6 +37,7 @@ const BACKENDS = [
 	"ocr",
 	"model3d",
 	"parametric3d",
+	"person-model",
 	"image-vectorization",
 	"video",
 	"compute",

@@ -130,7 +130,18 @@ test("the specialist owns the answer from the handover commit", async () => {
 		else bound.delete(id);
 		return true;
 	};
-	h.larm.prepareAnswerAdoptionInTransaction = () => null;
+	h.larm.prepareAnswerAdoptionInTransaction = (_db, id, receipt) => {
+		if (!bound.has(id)) return null;
+		if (id === "control" && receipt?.requestId === id)
+			return {
+				requestId: id,
+				attemptId: receipt.attemptId,
+				connectionId: "fixture",
+			};
+		if (id.startsWith("req:") && !receipt)
+			return { requestId: id, attemptId: null, connectionId: null };
+		return null;
+	};
 	h.larm.acceptHostAnswerInTransaction = (_db, id) => !bound.has(id);
 	let boundAtHandover: boolean | undefined;
 	const stop = h.store.onCommit(() => {
@@ -143,7 +154,7 @@ test("the specialist owns the answer from the handover commit", async () => {
 	try {
 		const run = await startDirty(h);
 		expect(boundAtHandover).toBe(false);
-		expect(run.status).toBe("completed");
+		expect(run).toMatchObject({ status: "completed", error: null });
 		expect(h.answerText(run.id)).toBe("作りました");
 	} finally {
 		stop();

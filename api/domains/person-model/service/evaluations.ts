@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
+import { minimumPilotRounds, validStyleCaseIds } from "../contracts/evaluation";
 import type {
 	BaselineAnswer,
 	CaseReplacement,
 	EvaluationPlan,
 	EvaluationRating,
 	HeldOutCase,
+	IncompleteReplay,
 	InterviewRating,
 } from "../contracts/evaluation";
 import {
@@ -67,7 +69,11 @@ function requirePlan(plan: EvaluationPlan, method: Evaluation["method"]) {
 			]);
 	}
 	if (method === "fixed") {
-		if (scenarios.length || plan.fixedQuestions.length !== 12)
+		if (
+			scenarios.length ||
+			plan.fixedQuestions.length !== 12 ||
+			plan.styleCaseIds !== undefined
+		)
 			throw new Error("person_model_evaluation_plan_invalid");
 		return;
 	}
@@ -77,6 +83,10 @@ function requirePlan(plan: EvaluationPlan, method: Evaluation["method"]) {
 	);
 	if (
 		plan.cases.length !== 14 ||
+		!validStyleCaseIds(
+			new Set(plan.cases.map(({ id }) => id)),
+			plan.styleCaseIds,
+		) ||
 		plan.fixedQuestions.length ||
 		kinds.filter((kind) => kind === "outside").length !== 1 ||
 		kinds.filter((kind) => kind === "insufficient").length !== 1 ||
@@ -98,23 +108,28 @@ function replaceCases(plan: EvaluationPlan, replacements: CaseReplacement[]) {
 	const replaces = new Map(
 		replacements.map(({ original, reserve }) => [original, reserve]),
 	);
+	const originalIds = new Set(plan.cases.map(({ id }) => id));
 	if (
 		replaces.size !== replacements.length ||
-		new Set(replaces.values()).size !== replacements.length
+		new Set(replaces.values()).size !== replacements.length ||
+		replacements.some(({ original }) => !originalIds.has(original))
 	)
 		throw new Error("person_model_evaluation_case_invalid");
 	const cases = plan.cases.map((scenario) => {
 		const reserveId = replaces.get(scenario.id);
 		if (reserveId === undefined) return scenario;
-		replaces.delete(scenario.id);
 		const replacement = plan.reserveCases?.find(({ id }) => id === reserveId);
 		if (!replacement || replacement.kind !== scenario.kind)
 			throw new Error("person_model_evaluation_case_invalid");
 		return replacement;
 	});
-	if (replaces.size) throw new Error("person_model_evaluation_case_invalid");
-	requirePlan({ ...plan, cases, reserveCases: [] }, "adaptive");
-	return cases;
+	const replaced = { ...plan, cases };
+	if (plan.styleCaseIds)
+		replaced.styleCaseIds = plan.styleCaseIds.map(
+			(id) => replaces.get(id) ?? id,
+		);
+	requirePlan({ ...replaced, reserveCases: [] }, "adaptive");
+	return replaced;
 }
 
 function trialView(
@@ -144,6 +159,7 @@ function trialView(
 		trialId: trial.id,
 		caseId: trial.caseId,
 		scene: scenario.scene,
+		styleRequired: row.plan.styleCaseIds?.includes(scenario.id) ?? true,
 		revision: replay.revision,
 		state: last?.turn.state ?? "queued",
 		awaitingClue: followUp,
@@ -154,7 +170,11 @@ function trialView(
 	};
 }
 
-function summarize(row: Evaluation) {
+function summarize(
+	row: Evaluation,
+	complete: boolean,
+	incompleteReplay: IncompleteReplay | null = null,
+) {
 	const ratings = row.trials.flatMap((trial) =>
 		trial.rating && trial.grounded !== undefined
 			? [
@@ -175,8 +195,9 @@ function summarize(row: Evaluation) {
 		method: row.method,
 		interview: row.interview,
 		rounds: row.rounds,
+		...(incompleteReplay ? { incompleteReplay } : {}),
 		replay:
-			row.method === "adaptive"
+			complete && row.method === "adaptive"
 				? {
 						cases: row.plan.cases.map(({ id, pairId, kind }) => ({
 							id,
@@ -184,6 +205,9 @@ function summarize(row: Evaluation) {
 							kind,
 						})),
 						changedPairs: row.changedPairs,
+						...(row.plan.styleCaseIds
+							? { styleCaseIds: row.plan.styleCaseIds }
+							: {}),
 						ratings,
 					}
 				: null,
@@ -191,7 +215,7 @@ function summarize(row: Evaluation) {
 }
 
 function evaluationView(deps: ReplayDeps, db: Database, modelId: string) {
-	readModel(db, deps.owner, modelId);
+	const model = readModel(db, deps.owner, modelId);
 	const row = evaluationOf(db, modelId);
 	if (!row) return null;
 	const next =
@@ -204,11 +228,25 @@ function evaluationView(deps: ReplayDeps, db: Database, modelId: string) {
 				view: trialView(deps, db, row, trial),
 			}))
 		: [];
-	const valid =
-		trialViews.every(({ view }) => view !== null) &&
-		!trialViews.some(
-			({ view }) => view?.state === "failed" || view?.state === "cancelled",
-		);
+	const available = trialViews.every(({ view }) => view !== null);
+	const failed = trialViews.filter(
+		({ view }) => view?.state === "failed" || view?.state === "cancelled",
+	).length;
+	const ready = trialViews.filter(
+		({ view }) => view?.state === "completed" && !view.awaitingClue,
+	).length;
+	const valid = available && failed === 0;
+	const incompleteReplay =
+		available && failed > 0 && row.state === "run" ? { ready, failed } : null;
+	const complete = row.state === "complete";
+	const unfinishedEvaluation =
+		!complete &&
+		available &&
+		row.draftRevision === model.draft_revision &&
+		row.interview &&
+		(row.interview.stopped ||
+			(row.rounds !== null && row.rounds < minimumPilotRounds) ||
+			incompleteReplay !== null);
 	return {
 		revision: row.revision,
 		state: row.state,
@@ -261,13 +299,14 @@ function evaluationView(deps: ReplayDeps, db: Database, modelId: string) {
 							})
 						: [],
 		failed: !valid,
-		canScore:
-			valid &&
-			row.state === "run" &&
-			trialViews.every(
-				({ view }) => view?.state === "completed" && !view.awaitingClue,
-			),
-		result: row.state === "complete" && valid ? summarize(row) : null,
+		incompleteReplay,
+		canScore: valid && row.state === "run" && ready === trialViews.length,
+		result:
+			valid && complete
+				? summarize(row, true)
+				: unfinishedEvaluation
+					? summarize(row, false, incompleteReplay)
+					: null,
 	};
 }
 
@@ -371,8 +410,7 @@ export function createPersonEvaluations(deps: ReplayDeps) {
 			if (input.replacements?.length) {
 				if (row.method !== "adaptive")
 					throw new Error("person_model_evaluation_case_invalid");
-				const cases = replaceCases(row.plan, input.replacements);
-				row.plan = { ...row.plan, cases };
+				row.plan = replaceCases(row.plan, input.replacements);
 			}
 			pauseForEvaluation(db, model, deps.now());
 			row.interview = input.interview;
@@ -496,8 +534,11 @@ export function createPersonEvaluations(deps: ReplayDeps) {
 		) {
 			const { row } = edit(db, input, "score");
 			const trial = row.trials.find(({ id }) => id === input.trialId);
-			if (!trial || !trialView(deps, db, row, trial))
+			const view = trial && trialView(deps, db, row, trial);
+			if (!trial || !view)
 				throw new Error("person_model_evaluation_case_invalid");
+			if (view.styleRequired !== (input.rating.style !== null))
+				throw new Error("person_model_evaluation_style_invalid");
 			trial.rating = input.rating;
 			if (row.trials.every((entry) => entry.rating)) row.state = "audit";
 			return commit(db, row);

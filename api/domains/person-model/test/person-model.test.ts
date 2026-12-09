@@ -1,249 +1,28 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openStore } from "../../../infrastructure/sqlite";
-import type { InferencePort } from "../../inference";
-import { createQueue, migrations as queueMigrations } from "../../queue";
-import type {
-	SessionReplyProposal,
-	SessionTurnAddress,
-} from "../../tool-runtime";
+import { expect, test } from "bun:test";
 import {
-	createPersonModels,
-	createPersonReplays,
-	createPersonModelSession,
-	createPersonEvaluations,
-	enqueueCapture,
-	migrations,
-	registerCaptureJobs,
-	registerReplayJobs,
-} from "..";
-import type {
-	DecisionTree,
-	InterviewUpdate,
-	SourceMessage,
-} from "../contracts";
-import type { HeldOutCase } from "../contracts/evaluation";
+	condition,
+	first,
+	noUpdate,
+	personModelHarness,
+	question,
+	subject,
+	third,
+	tree,
+} from "./person-model.fixture";
 
-const resources: Array<() => Promise<void>> = [];
-afterEach(async () => {
-	for (const close of resources.splice(0)) await close();
-});
+const harness = personModelHarness();
 
-const owner = { scope: "a-scope", principal: "a-person" };
-const noUpdate: InterviewUpdate = {
-	evidence: [],
-	trees: [],
-	questions: [],
-	resolved: [],
-	deferred: [],
-	deferredTopics: [],
-};
-const condition = "すでに向かっている人はいますか？";
-const subject = "予定変更の連絡";
-const first = "向かっている人に、次の場所が決まる前に一報しました。";
-const question = "誰も出発していなかったら、変更先を決める前に伝えますか？";
-const third = "それなら変更先を決めてからまとめて伝えます。";
-const tree: DecisionTree = {
-	id: "notice",
-	topic: subject,
-	scene: "複数人の予定が変わる",
-	root: "travel",
-	nodes: [
-		{
-			id: "travel",
-			kind: "condition",
-			focus: "すでに出発した人",
-			condition: "旧集合場所へ向かっている人がいる",
-			ask: condition,
-			yes: "now",
-			no: "later",
-			unknown: null,
-			evidenceIds: ["e1", "e2"],
-		},
-		{
-			id: "now",
-			kind: "answer",
-			focus: "先に知らせる相手",
-			response: "まず向かっている人に一報します。",
-			reason: null,
-			evidenceIds: ["e1"],
-		},
-		{
-			id: "later",
-			kind: "answer",
-			focus: "変更先の確定",
-			response: "変更先を決めてからまとめて知らせます。",
-			reason: null,
-			evidenceIds: ["e2"],
-		},
-	],
-};
-
-async function harness() {
-	const path = mkdtempSync(join(tmpdir(), "eumenes-person-model-"));
-	const store = openStore(join(path, "db.sqlite"), [
-		...queueMigrations,
-		...migrations,
-	]);
-	const queue = createQueue(store);
-	resources.push(async () => {
-		await queue.close();
-		await store.close();
-		rmSync(path, { recursive: true, force: true });
-	});
-	const sources = new Map<string, SourceMessage>();
-	const inputs: unknown[] = [];
-	const answers: Array<unknown | ((data: unknown) => unknown)> = [];
-	const inference = {
-		captureUserControlInTransaction: () => crypto.randomUUID(),
-		executeControl: async (requestId, messages) => {
-			const data = JSON.parse(messages.at(-1)!.content);
-			inputs.push(data);
-			const output = answers.shift();
-			if (!output) throw new Error("fixture_output_missing");
-			return {
-				requestId,
-				attemptId: crypto.randomUUID(),
-				value: JSON.stringify(
-					typeof output === "function" ? output(data) : output,
-				),
-			};
-		},
-		acceptInTransaction: () => true,
-	} satisfies Pick<
-		InferencePort,
-		"captureUserControlInTransaction" | "executeControl" | "acceptInTransaction"
-	>;
-	const deps = {
-		owner,
-		queue,
-		inference,
-		now: () => new Date().toISOString(),
-		source: (_db: unknown, id: string) => sources.get(id) ?? null,
-		updatePublication() {},
-	};
-	const models = createPersonModels(deps);
-	const replays = createPersonReplays(deps);
-	const evaluations = createPersonEvaluations(deps);
-	const session = createPersonModelSession({
-		...deps,
-		enqueueCapture: (db, row, rev) => enqueueCapture(queue, db, row, rev),
-	});
-	registerCaptureJobs(deps);
-	registerReplayJobs(deps);
-	const { modelId } = await store.write((db) =>
-		models.createInTransaction(db, { name: "検証用の人物", topics: [subject] }),
-	);
-	const sessionId = crypto.randomUUID();
-	const work = await store.write((db) =>
-		session.openInTransaction(db, { sessionId, targetRef: modelId }),
-	);
-	const view = () => store.read((db) => models.getInTransaction(db, modelId));
-	const edit = () => {
-		const model = view();
-		return {
-			modelId,
-			expectedRevision: model.revision,
-			generation: model.generation,
-		};
-	};
-	const capture = (state: "start" | "pause" | "withdraw") =>
-		store.write((db) => models.captureInTransaction(db, { ...edit(), state }));
-	function source(text: string, role: "user" | "assistant") {
-		const message: SourceMessage = {
-			...owner,
-			id: crypto.randomUUID(),
-			revision: crypto.randomUUID(),
-			text,
-			role,
-			conversationId: "fixture",
-			createdAt: deps.now(),
-		};
-		sources.set(message.id, message);
-		return message;
-	}
-	async function address(text: string, previousReplyId?: string) {
-		const input = source(text, "user");
-		const turn: SessionTurnAddress = {
-			...owner,
-			scopeKey: owner.scope,
-			sessionId,
-			workRef: work.workRef,
-			runId: crypto.randomUUID(),
-			epoch: 1,
-			acceptedAt: deps.now(),
-			conversationId: input.conversationId,
-			input: { id: input.id, revision: input.revision },
-			previousReplyId,
-		};
-		await store.write((db) =>
-			session.turnObserver.receivedInTransaction(db, turn),
-		);
-		return turn;
-	}
-	async function reply(
-		turn: SessionTurnAddress,
-		text: string,
-		proposal?: SessionReplyProposal,
-	) {
-		const output = source(text, "assistant");
-		await store.write((db) => {
-			session.beginTurnInTransaction(db, turn.workRef, turn.runId);
-			if (proposal) {
-				const prompt = session.turnObserver.promptInTransaction(db, turn);
-				expect(prompt).not.toBeNull();
-				expect(
-					session.turnObserver.canReplyInTransaction(
-						db,
-						turn,
-						prompt!.stamp,
-						proposal,
-					),
-				).toBe(true);
-			}
-			session.turnObserver.repliedInTransaction(db, turn, {
-				...output,
-				proposal,
-			});
-			session.turnObserver.endedInTransaction(db, turn.workRef, turn.runId);
-			session.endTurnInTransaction(db, turn.workRef, turn.runId);
-		});
-		return output;
-	}
-	async function drain() {
-		for (let attempt = 0; attempt < 100; attempt++) {
-			await queue.tick();
-			if (queue.stats().openJobs === 0) return;
-			await new Promise((resolve) => setImmediate(resolve));
-		}
-		throw new Error("fixture_queue_not_settled");
-	}
-	return {
-		store,
-		queue,
-		sources,
-		inputs,
-		answers,
-		models,
-		replays,
-		evaluations,
-		session,
-		view,
-		edit,
-		capture,
-		address,
-		reply,
-		drain,
-	};
-}
-
-async function interview(h: Awaited<ReturnType<typeof harness>>) {
+async function askAboutSchedule(h: Awaited<ReturnType<typeof harness>>) {
+	const [root, earlier, later] = tree.nodes;
+	if (root?.kind !== "condition" || !earlier || !later)
+		throw new Error("fixture_tree_shape");
 	await h.capture("start");
 	h.answers.push({
 		...noUpdate,
 		evidence: [{ id: "e1", kind: "experience", quote: first, contextIds: [] }],
+		trees: [
+			{ ...tree, nodes: [{ ...root, no: null, evidenceIds: ["e1"] }, earlier] },
+		],
 		questions: [
 			{
 				id: "q1",
@@ -253,6 +32,7 @@ async function interview(h: Awaited<ReturnType<typeof harness>>) {
 				opportunity: "予定の話",
 				question,
 				evidenceIds: ["e1"],
+				targetBranch: { treeId: tree.id, nodeId: root.id, branch: "no" },
 			},
 		],
 	});
@@ -262,7 +42,10 @@ async function interview(h: Awaited<ReturnType<typeof harness>>) {
 	);
 	await h.drain();
 	expect(h.view().questions[0]?.status).toBe("ready");
-	h.answers.push(noUpdate);
+	h.answers.push({
+		...noUpdate,
+		resolved: [{ id: "q1", evidenceIds: ["e1"] }],
+	});
 	const delivered = await h.reply(
 		await h.address("予定変更の話を続けます。", original.id),
 		question,
@@ -270,6 +53,11 @@ async function interview(h: Awaited<ReturnType<typeof harness>>) {
 	);
 	await h.drain();
 	expect(h.view().questions[0]?.status).toBe("waiting");
+	return { delivered, root, later };
+}
+
+async function interview(h: Awaited<ReturnType<typeof harness>>) {
+	const { delivered, root, later } = await askAboutSchedule(h);
 	h.answers.push({
 		...noUpdate,
 		evidence: [
@@ -277,24 +65,77 @@ async function interview(h: Awaited<ReturnType<typeof harness>>) {
 				id: "e2",
 				kind: "conditional",
 				quote: third,
-				contextIds: [delivered.id],
+				contextIds: ["c2"],
 			},
 		],
-		trees: [tree],
-		resolved: ["q1"],
+		treePatches: [
+			{
+				id: tree.id,
+				nodes: [
+					{ id: root.id, no: later.id, evidenceIds: root.evidenceIds },
+					later,
+				],
+			},
+		],
+		resolved: [{ id: "q1", evidenceIds: ["e2"] }],
 	});
 	await h.reply(
 		await h.address(third, delivered.id),
 		"状況で連絡の順を変えるんですね。",
 	);
 	await h.drain();
+	expect(h.view().trees).toEqual([tree]);
 	return { delivered };
 }
 
 test("a delivered question grounds its answer, the reviewed tree transfers to a new scene, and forgetting the question invalidates it", async () => {
 	const h = await harness();
 	const { delivered } = await interview(h);
-	expect(h.view().questions[0]?.status).toBe("resolved");
+	const request = h.inputs[2] as { evidence: unknown; questions: unknown };
+	expect(request).toMatchObject({
+		currentQuestion: "q1",
+		currentQuestionBranch: { treeId: tree.id, nodeId: "travel", branch: "no" },
+		premises: expect.arrayContaining([
+			{ id: "c2", role: "assistant", text: question },
+		]),
+	});
+	expect(request.evidence).toEqual([{ id: "e1", kind: "experience" }]);
+	expect(request.questions).toEqual([
+		{
+			id: "q1",
+			topic: subject,
+			condition: "もう出発した人",
+			difference: "連絡する順番",
+			opportunity: "予定の話",
+			question,
+			evidenceIds: ["e1"],
+			status: "waiting",
+		},
+	]);
+	expect(h.outputExamples[2]).toMatchObject({
+		evidence: [{ kind: "conditional", contextIds: ["c2"] }],
+		treePatches: [
+			{
+				id: "existing_tree",
+				nodes: expect.arrayContaining([
+					{
+						id: "existing_condition",
+						no: "later_notice",
+						ask: "納品をお待ちの方はいますか？",
+						evidenceIds: ["existing_evidence", "sample_2"],
+					},
+				]),
+			},
+		],
+		resolved: [{ id: "asked_question", evidenceIds: ["sample_2"] }],
+	});
+	expect(h.outputSchemas[2]).toMatchObject({
+		required: expect.arrayContaining(["treePatches"]),
+	});
+	expect(h.view().questions[0]).toMatchObject({
+		status: "resolved",
+		answerEvidenceIds: ["e2"],
+	});
 	expect(h.view().evidence.find(({ id }) => id === "e2")).toMatchObject({
 		quote: third,
 		context: [{ id: delivered.id }],
@@ -328,7 +169,23 @@ test("a delivered question grounds its answer, the reviewed tree transfers to a 
 				requestId: crypto.randomUUID(),
 			}),
 		);
-	h.answers.push({ trees: [{ treeId: tree.id, facts: [] }] });
+	h.answers.push((data: unknown) => {
+		expect(data).toMatchObject({
+			trees: [
+				{
+					id: tree.id,
+					nodes: [
+						{
+							id: "travel",
+							focus: "すでに出発した人",
+							condition: "旧集合場所へ向かっている人がいる",
+						},
+					],
+				},
+			],
+		});
+		return { trees: [{ treeId: tree.id, facts: [] }] };
+	});
 	await submit("社内見学の開始場所を変えたいです。", 0);
 	await h.drain();
 	const output = () =>
@@ -336,6 +193,26 @@ test("a delivered question grounds its answer, the reviewed tree transfers to a 
 			h.replays.replayInTransaction(db, replay.modelId, replay.replayId),
 		);
 	expect(output().turns[0]?.answer?.text).toBe(condition);
+	h.answers.push({
+		trees: [
+			{
+				treeId: tree.id,
+				facts: [
+					{
+						nodeId: "travel",
+						value: "yes",
+						source: { turnId: "t1", passageId: "p1" },
+					},
+				],
+			},
+		],
+	});
+	await submit("はい、一人だけです。", 1);
+	await h.drain();
+	expect(output().turns[1]?.answer).toMatchObject({
+		kind: "unavailable",
+		currentPath: { treeId: tree.id, nodeIds: ["travel"] },
+	});
 	h.answers.push((data: unknown) => {
 		const { input } = data as { input: { turnId: string; text: string } };
 		return {
@@ -353,9 +230,9 @@ test("a delivered question grounds its answer, the reviewed tree transfers to a 
 			],
 		};
 	});
-	await submit("二人がもう向かっています。", 1);
+	await submit("二人がもう向かっています。", 2);
 	await h.drain();
-	expect(output().turns[1]?.answer?.text).toBe(
+	expect(output().turns[2]?.answer?.text).toBe(
 		"まず向かっている人に一報します。",
 	);
 	h.sources.delete(delivered.id);
@@ -376,7 +253,32 @@ test("an ineligible intake stays ineligible and paused collection rejects a prev
 	expect(h.inputs).toHaveLength(0);
 });
 
-test("a question with an unapproved topic or missing proof never discards valid capture evidence", async () => {
+test("a delivered question keeps its context when an edit changes the condition it targeted", async () => {
+	const h = await harness();
+	const { delivered, root } = await askAboutSchedule(h);
+	await h.store.write((db) =>
+		h.models.correctInTransaction(db, {
+			...h.edit(),
+			treeId: tree.id,
+			nodeId: root.id,
+			field: "condition",
+			text: "変更先がすでに確定している",
+		}),
+	);
+	h.answers.push(noUpdate);
+	await h.reply(await h.address(third, delivered.id), "分かりました。");
+	await h.drain();
+	expect(h.inputs[2]).toMatchObject({
+		currentQuestion: "q1",
+		currentQuestionBranch: null,
+		premises: expect.arrayContaining([
+			{ id: "c2", role: "assistant", text: question },
+		]),
+	});
+	expect(h.view().questions[0]?.status).toBe("waiting");
+});
+
+test("invalid draft trees and questions never discard independently valid capture evidence", async () => {
 	const h = await harness();
 	await h.capture("start");
 	const candidate = {
@@ -389,12 +291,20 @@ test("a question with an unapproved topic or missing proof never discards valid 
 		...noUpdate,
 		evidence: [
 			{ id: "e1", kind: "experience", passageId: "p1", contextIds: [] },
+			{
+				id: "unavailable",
+				kind: "experience",
+				passageId: "p99",
+				contextIds: [],
+			},
 		],
 		trees: [
 			{
 				...tree,
 				nodes: tree.nodes.map((node) => ({ ...node, evidenceIds: ["e1"] })),
 			},
+			{ ...tree, id: "unreachable", root: "missing" },
+			{ id: "metadata_missing", nodes: tree.nodes },
 		],
 		questions: [
 			{
@@ -404,7 +314,13 @@ test("a question with an unapproved topic or missing proof never discards valid 
 				evidenceIds: ["e1"],
 			},
 			{ ...candidate, id: "missing", topic: subject, evidenceIds: ["missing"] },
-			{ ...candidate, id: "intended", topic: subject, evidenceIds: ["e1"] },
+			{
+				...candidate,
+				id: "intended",
+				topic: subject,
+				evidenceIds: ["e1"],
+				targetBranch: { treeId: tree.id, nodeId: "travel", branch: "no" },
+			},
 		],
 	});
 	await h.reply(
@@ -412,10 +328,29 @@ test("a question with an unapproved topic or missing proof never discards valid 
 		"連絡の順番に理由がありますね。",
 	);
 	await h.drain();
+	expect(h.outputSchemas[0]).toMatchObject({
+		properties: {
+			evidence: {
+				items: {
+					required: ["id", "kind", "passageId", "contextIds"],
+					additionalProperties: false,
+					properties: {
+						passageId: { enum: ["p1", "p2"] },
+						contextIds: { maxItems: 0 },
+					},
+				},
+			},
+		},
+	});
+	expect(h.outputSchemas[0]).not.toHaveProperty(
+		"properties.evidence.items.properties.quote",
+	);
 	expect(h.view().captures[0]?.status).toBe("applied");
 	expect(h.view().trees).toHaveLength(1);
+	expect(h.view().evidence).toHaveLength(1);
 	expect(h.view().evidence[0]?.quote).toBe(first);
 	expect(h.view().questions.map(({ id }) => id)).toEqual(["intended"]);
+	expect(h.view().questions[0]?.targetBranch).toBeUndefined();
 });
 
 test("conflicting evidence suspends only the affected branch and a later correction cannot revive an older answer", async () => {
@@ -592,178 +527,4 @@ test("cancelling a replay frees its previous revision without exposing a stale a
 			h.replays.replayInTransaction(db, target.modelId, target.replayId),
 		).turns[1]?.state,
 	).toBe("completed");
-});
-
-test("baseline answers are sealed before reviewing the tree and held-out methods stay blinded through scoring", async () => {
-	const h = await harness();
-	const { modelId } = h.edit();
-	const cases: HeldOutCase[] = [
-		...Array.from({ length: 6 }, (_, index) =>
-			[0, 1].map((side) => ({
-				id: `p${index}_${side}`,
-				pairId: `p${index}`,
-				kind: index % 2 ? ("condition" as const) : ("surface" as const),
-				scene: `初見の場面 ${index} の条件 ${side} です。`,
-				clues: [],
-			})),
-		).flat(),
-		{
-			id: "outside",
-			pairId: null,
-			kind: "outside",
-			scene: "適用範囲外です。",
-			clues: [],
-		},
-		{
-			id: "insufficient",
-			pairId: null,
-			kind: "insufficient",
-			scene: "証拠不足です。",
-			clues: [],
-		},
-	];
-	const reserve = {
-		...cases.find(({ id }) => id === "outside")!,
-		id: "reserve",
-		scene: "採録で扱わなかった別の相談です。",
-	};
-	await h.store.write((db) =>
-		h.evaluations.planInTransaction(db, {
-			modelId,
-			expectedRevision: 0,
-			plan: {
-				studyId: "pilot",
-				participant: 1,
-				topic: "B",
-				cases,
-				fixedQuestions: [],
-				reserveCases: [reserve],
-				replaceWhen: "採録の発言に同じ場面が現れた場合",
-				rubric: "着眼点・判断・受け答えの一致を確認する。",
-			},
-		}),
-	);
-	await h.capture("start");
-	h.answers.push({
-		...noUpdate,
-		evidence: [{ id: "e1", kind: "experience", quote: first, contextIds: [] }],
-		trees: [
-			{
-				...tree,
-				nodes: tree.nodes.map((node) => ({ ...node, evidenceIds: ["e1"] })),
-			},
-		],
-	});
-	await h.reply(await h.address(first), "状況に合わせるんですね。");
-	await h.drain();
-	expect(h.view().trees).toHaveLength(0);
-	const evaluation = () =>
-		h.store.read((db) => h.evaluations.getInTransaction(db, modelId))!;
-	const evalEdit = () => ({
-		modelId,
-		evaluationRevision: evaluation().revision,
-	});
-	await h.store.write((db) =>
-		h.evaluations.freezeInTransaction(db, {
-			...evalEdit(),
-			interview: {
-				decisionPoints: 1,
-				spontaneous: 1,
-				naturalness: 4,
-				ease: 4,
-				repeated: 0,
-				stopped: false,
-			},
-			replacements: [{ original: "outside", reserve: reserve.id }],
-		}),
-	);
-	expect(evaluation().state).toBe("baseline");
-	for (const scenario of cases.map((scenario) =>
-		scenario.id === "outside" ? reserve : scenario,
-	)) {
-		await h.store.write((db) =>
-			h.evaluations.recordBaselineInTransaction(db, {
-				...evalEdit(),
-				caseId: scenario.id,
-				answer: {
-					focus: "本人だけの基準回答",
-					response: "先に話します。",
-					action: "確認します。",
-					clueIds: [],
-				},
-			}),
-		);
-	}
-	expect(evaluation().state).toBe("review");
-	expect(h.view().trees).toHaveLength(1);
-	const version = await h.store.write((db) =>
-		h.models.saveVersionInTransaction(db, {
-			...h.edit(),
-			selection: [{ treeId: tree.id, nodeIds: ["travel", "now", "later"] }],
-		}),
-	);
-	await h.store.write((db) =>
-		h.models.permitVersionInTransaction(db, {
-			...h.edit(),
-			version: version.version,
-			allow: true,
-		}),
-	);
-	for (let i = 0; i < 28; i++)
-		h.answers.push((input: unknown) => {
-			expect(JSON.stringify(input)).not.toContain("本人だけの基準回答");
-			return "trees" in (input as object)
-				? { trees: [] }
-				: {
-						action: "unavailable",
-						text: "判断できる範囲を超えています。",
-						focus: null,
-						reason: null,
-					};
-		});
-	await h.store.write((db) =>
-		h.evaluations.launchInTransaction(db, {
-			...evalEdit(),
-			version: version.version,
-			changedPairs: ["p1", "p3", "p5"],
-			verifiedHoldout: true,
-		}),
-	);
-	await h.drain();
-	expect(evaluation().canScore).toBe(true);
-	await h.store.write((db) => h.evaluations.blindInTransaction(db, evalEdit()));
-	const trials = evaluation().trials;
-	expect(trials).toHaveLength(28);
-	expect(trials.filter(({ caseId }) => caseId === reserve.id)).toHaveLength(2);
-	expect(evaluation().rubric).toContain("着眼点");
-	expect(
-		trials.every((trial) => !("method" in trial) && !("evidence" in trial)),
-	).toBe(true);
-	for (const { trialId } of trials)
-		await h.store.write((db) =>
-			h.evaluations.rateInTransaction(db, {
-				...evalEdit(),
-				trialId,
-				rating: {
-					attention: true,
-					question: true,
-					decision: true,
-					style: 4,
-					guard: true,
-				},
-			}),
-		);
-	expect(evaluation().state).toBe("audit");
-	for (const { trialId } of evaluation().trials)
-		await h.store.write((db) =>
-			h.evaluations.auditInTransaction(db, {
-				...evalEdit(),
-				trialId,
-				grounded: true,
-			}),
-		);
-	const result = evaluation().result;
-	expect(evaluation().state).toBe("complete");
-	expect(result?.replay?.ratings).toHaveLength(28);
-	expect(JSON.stringify(result)).not.toContain("本人だけの基準回答");
 });

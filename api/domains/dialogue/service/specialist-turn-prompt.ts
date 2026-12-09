@@ -160,13 +160,19 @@ export function prepareSpecialistPrompt(
 					candidates,
 				}
 			: undefined;
-	const turn = hostEvent === null && !delivery && !set.agent.collaborationState
-		? observedTextTurn(deps, tx, run, session)
-		: null;
+	const turn =
+		hostEvent === null && !delivery && !set.agent.collaborationState
+			? observedTextTurn(deps, tx, run, session)
+			: null;
 	const privateContext = turn?.observer.promptInTransaction(tx, turn.address);
+	const observedReplySchema =
+		privateContext &&
+		observedSpecialistActionSchema(privateContext.proposalIds);
 	const modelControl = delivery
 		? structuredSpecialistControl(control)
-		: privateContext ? { ...control, outputSchema: observedSpecialistActionSchema } : control;
+		: observedReplySchema
+			? { ...control, outputSchema: observedReplySchema }
+			: control;
 	const messages = specialistTurnMessages({
 		system: agentSystemMessage(modelControl),
 		utterance: hostEvent !== null ? HOST_EVENT_NOTICE : report,
@@ -219,9 +225,12 @@ export function prepareSpecialistPrompt(
 	return {
 		control: modelControl,
 		messages,
-		...(privateContext
+		...(privateContext && observedReplySchema
 			? {
-					observedTurnStamp: privateContext.stamp,
+					observedTurn: {
+						stamp: privateContext.stamp,
+						outputSchema: observedReplySchema,
+					},
 					...(privateContext.messageIds?.length
 						? { reads: [{ messageIds: privateContext.messageIds }] }
 						: {}),

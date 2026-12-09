@@ -25,6 +25,7 @@ import { createPersonModels, type ModelDeps, type ModelEdit } from "./models";
 import { owned, readModel, readVersion } from "./sources";
 
 export const replayJobKind = "person-model.replay";
+export const replayTurnTimeoutMs = 120_000;
 export type ReplayDeps = ModelDeps & { queue: QueueService };
 
 export function replayVersion(
@@ -120,6 +121,7 @@ export function queueReplayTurn(
 		turnAtRevision(db, replay.id, input.expectedTurn)
 	)
 		throw new Error("revision_conflict");
+	const evaluation = replay.evaluation_ref !== null;
 	const turn: ReplayTurn = {
 		id: input.requestId,
 		replay_id: replay.id,
@@ -127,7 +129,7 @@ export function queueReplayTurn(
 		request_text: input.text,
 		state: "queued",
 		job_id: null,
-		deadline: Date.parse(deps.now()) + 2 * 60_000,
+		deadline: evaluation ? 0 : Date.parse(deps.now()) + replayTurnTimeoutMs,
 		answer_json: null,
 	};
 	insertReplayTurn(db, turn);
@@ -137,11 +139,11 @@ export function queueReplayTurn(
 		dedupeKey: `replay:${turn.id}`,
 		payload: { id: turn.id },
 		subjectRef: replay.id,
-		lane: "interactive",
-		resourceKey: "inference.llm",
+		lane: evaluation ? "background" : "interactive",
+		resourceKey: evaluation ? "inference.aux" : "inference.llm",
 		concurrencyKey: `person-model-replay:${replay.id}`,
 		maxAttempts: 2,
-		deadlineAtMs: turn.deadline,
+		...(evaluation ? {} : { deadlineAtMs: turn.deadline }),
 	}).job;
 	setReplayJob(db, turn.id, job.id);
 	return { ...turn, job_id: job.id };
@@ -162,6 +164,13 @@ export function createPersonReplays(deps: ReplayDeps) {
 		return replay;
 	}
 	return {
+		flushCancellations() {
+			const pending = deps.queue.list({
+				kind: replayJobKind,
+				state: "cancel_requested",
+			});
+			deps.queue.flushCancellations(pending.items.map(({ id }) => id));
+		},
 		openReplayInTransaction(
 			db: Database,
 			input: ModelEdit & { version: number },

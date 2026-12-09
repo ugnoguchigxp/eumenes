@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { QueueService } from "../../queue";
 import { decisionNode, type SelectedPath } from "../contracts";
 import {
 	allowVersion,
@@ -26,7 +27,7 @@ import {
 	type SourceReader,
 } from "./sources";
 import { confirmedTrees } from "./tree";
-import { replaysFor } from "../repository/replays";
+import { pendingReplayJobs, replaysFor } from "../repository/replays";
 import { recentCaptures } from "../repository";
 import { evaluationOf } from "../repository/evaluations";
 import {
@@ -39,6 +40,7 @@ export type ModelDeps = {
 	owner: Owner;
 	now: () => string;
 	source: SourceReader;
+	queue: Pick<QueueService, "cancelInTransaction">;
 	/** The application writes or forgets the shared result in the same writer. */
 	updatePublication: (
 		db: Database,
@@ -367,6 +369,7 @@ export function createPersonModels(deps: ModelDeps) {
 				question.status = "ready";
 				delete question.delivery;
 				delete question.answer;
+				delete question.answerEvidenceIds;
 			}
 			draft.deferredTopics = draft.deferredTopics.filter(
 				(topic) => topic !== input.topic,
@@ -395,8 +398,16 @@ export function createPersonModels(deps: ModelDeps) {
 			)
 				throw new Error("person_model_version_unavailable");
 			allowVersion(db, model.id, version.version, input.allow);
-			if (!input.allow && model.published_version === version.version)
-				clearPublication(db, model);
+			if (!input.allow) {
+				for (const jobId of pendingReplayJobs(db, model.id, version.version))
+					deps.queue.cancelInTransaction(
+						db,
+						jobId,
+						"person_model_version_revoked",
+					);
+				if (model.published_version === version.version)
+					clearPublication(db, model);
+			}
 			return commit(db, model);
 		},
 		shareInTransaction(

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Database } from "bun:sqlite";
+import { strictCloudOutput } from "../../../infrastructure/cloud-output-schema";
 import { stateProposalSchema } from "../contracts/collaboration-state";
 import { LlmJsonError, parseLlmJson } from "../../../infrastructure/llm-json";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
@@ -88,7 +89,7 @@ export type TurnOutput = {
 export type TurnInput = {
 	observation?: true;
 	observedExcerpt?: string;
-	observedTurnStamp?: string;
+	observedTurn?: { stamp: string; outputSchema: Record<string, unknown> };
 	guidanceNoticeRef?: string;
 	runId: string;
 	revision: number;
@@ -337,6 +338,18 @@ function specialistRepair(
 	if (singleSentence)
 		message.content +=
 			"\n要点を first の一文にまとめ、second は null にします。原文の引用と観測値は正確に保ちます。";
+	if (
+		input.observedTurn &&
+		violations.some(
+			(issue) =>
+				"path" in issue &&
+				("chars" in issue ||
+					issue.path.startsWith("proposal") ||
+					issue.path === "preface"),
+		)
+	)
+		message.content +=
+			"\n会話への返事は text の一文にまとめます。聞き取り候補を尋ねるときは action を reply にし、質問文を proposal.excerpt の一か所にだけ入れます。返事を添える場合は preface に一文で入れます。";
 	return {
 		message,
 		outputSchema: singleSentence
@@ -565,6 +578,9 @@ async function runTurn(
 	const receipts: Receipt[] = [];
 	const policy = agentPolicy(input.set);
 	const max = policy.maxModelCalls;
+	const observedOutput = input.observedTurn
+		? strictCloudOutput(input.observedTurn.outputSchema)
+		: undefined;
 	/** The current output was rejected once; a valid action resets it (one repair per output, D3). */
 	let repaired = false;
 	let replySchema: Record<string, unknown> = specialistOutputSchema;
@@ -617,7 +633,14 @@ async function runTurn(
 			input.control,
 			{
 				sessionRole: "subagent",
-				...(input.candidateDelivery ? { outputSchema: replySchema } : {}),
+				...(input.candidateDelivery
+					? { outputSchema: replySchema }
+					: input.observedTurn && observedOutput
+						? {
+								outputSchema: input.observedTurn.outputSchema,
+								cloudOutputSchema: observedOutput.schema,
+							}
+						: {}),
 				taskId: input.sessionId,
 				agentSession: {
 					conversationId: input.conversationId,
@@ -634,6 +657,7 @@ async function runTurn(
 			value = input.candidateDelivery
 				? decodeSpecialistOutput(raw)
 				: parseSpecialistJson(raw, input.set.toolchainId);
+			if (observedOutput) value = observedOutput.unpack(value);
 		} catch (error) {
 			signal.throwIfAborted();
 			if (error instanceof SpecialistOutputError) issues = error.issues;
@@ -654,17 +678,12 @@ async function runTurn(
 				else if ("issues" in checked && checked.issues)
 					issues = [...checked.issues];
 				else issues = [{ path: "stateUpdate", code: checked.reason }];
-			} else
-				action = parseSpecialistAction(
-					value,
-					input.observedTurnStamp !== undefined,
-				);
+			} else action = parseSpecialistAction(value, !!input.observedTurn);
 		}
 		if (!action || (input.observation && action.kind !== "reply")) {
 			const violations = action
 				? [{ path: "action", code: "host_event_reply_only" }]
-				: (issues ??
-					specialistViolations(value, input.observedTurnStamp !== undefined));
+				: (issues ?? specialistViolations(value, !!input.observedTurn));
 			log.warn("dialogue.specialist_output_rejected", {
 				reason: "invalid_contract",
 				repairAttempt: repaired ? 1 : 0,

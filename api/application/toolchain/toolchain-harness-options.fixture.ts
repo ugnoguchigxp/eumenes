@@ -31,6 +31,8 @@ export type HarnessOptions = {
 	memory?: boolean;
 	personModel?: (
 		messages: import("../../domains/inference/contracts").Messages,
+		signal: AbortSignal,
+		options?: import("../../domains/larm").LarmCallOptions,
 	) => unknown;
 	beforeMemoryRecovery?(input: {
 		store: import("../../infrastructure/sqlite").SqliteStore;
