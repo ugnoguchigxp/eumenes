@@ -13,6 +13,7 @@ import {
 	reportLine,
 	resources,
 	until,
+	userWords,
 	works,
 } from "./assignment.fixture";
 
@@ -305,7 +306,7 @@ test("a music assignment starts though the conversation earlier used only anothe
 	}
 }, 30_000);
 
-test("LARM's free-memory refusal puts the music into a wait: one POST, assignment kept open, cancel stops it", async () => {
+test("music waiting for LARM lets the next turn finish and can be cancelled", async () => {
 	const f = musicFixture("success", { capacityRefusal: true });
 	const a = await agenda(f);
 	const posts = () =>
@@ -326,6 +327,17 @@ test("LARM's free-memory refusal puts the music into a wait: one POST, assignmen
 		// The assignment stays open while the track waits: still an item of the agent, not ended at its owner.
 		expect(items(a)).toHaveLength(1);
 		expect(ended(a)).toBe(false);
+		const next = await userWords(a, "こんにちは。");
+		await until(a, () => a.h.dialogue.get(next.runId)?.status === "completed");
+		expect(a.h.dialogue.get(next.runId)?.answerMessageId).toEqual(
+			expect.any(String),
+		);
+		expect(a.h.music!.list("ao")[0]).toMatchObject({
+			id: record.id,
+			phase: "waiting_capacity",
+			capacityWait: { count: 1 },
+		});
+		expect(posts()).toHaveLength(1);
 		await cancelAssignment(a, id);
 		await until(a, () => a.h.music!.list("ao")[0]!.state === "cancelled");
 		await Bun.sleep(50);

@@ -20,6 +20,7 @@ import type {
 	GoalStore,
 } from "eumenes-agency/agenda/runtime";
 import type { HostResult } from "eumenes-memory-host";
+import type { IndexedNote, MarkdownService } from "../../domains/markdown";
 export type AgencySettings = Settings["agency"];
 export type HostPersona = Pick<
 	Settings["general"],
@@ -31,6 +32,15 @@ export type HostPersona = Pick<
  * reply shows is put on a message of the conversation, whose screen shows it.
  */
 export type NoteDocumentPort = {
+	search?: MarkdownService["noteSearch"];
+	configureNoteValidation?(
+		validate: (db: Database, note: IndexedNote) => boolean,
+	): void;
+	searchLinkInTransaction?(
+		db: Database,
+		id: string,
+		crossConversation: boolean,
+	): { uri: string; label: string } | null;
 	/** Starts saving the note as a document and returns the document's id; the same note is the same document. */
 	startInTransaction(
 		db: Database,
@@ -156,13 +166,14 @@ export type AgencyHostDeps = {
 	routeSpeechInTransaction?: SpeechRouter;
 	/** Told when the user's voice reaches the server for recognition (a sign the user is there). */
 	onVoiceInput?(listener: () => void): () => void;
-	store: Pick<SqliteStore, "read" | "write" | "onCommit">;
+	store: Pick<SqliteStore, "read" | "readSnapshot" | "write" | "onCommit">;
 	conversation: Pick<
 		ConversationService,
 		| "get"
 		| "changesInTransaction"
 		| "outboxHeadInTransaction"
 		| "sourceInTransaction"
+		| "ownerScope"
 		| "imageReferencesInTransaction"
 		| "latestOrdinalInTransaction"
 		| "appendInTransaction"
@@ -205,6 +216,8 @@ export type AgencyHostDeps = {
 				| "referenceInputs"
 				| "isBlockedInTransaction"
 				| "blockMessagesInTransaction"
+				| "referenceSourcesVisibleInTransaction"
+				| "journalHealthy"
 			>
 		> & {
 			/** The messages among these the memory withholds now (forgotten, or excluded while a forget is on its way). */

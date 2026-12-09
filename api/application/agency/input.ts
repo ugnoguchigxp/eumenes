@@ -12,6 +12,31 @@ import {
 } from "./plan-reference";
 
 export const recordPrefix = "agency-record:";
+const noteDocumentPrefix = "agency-note-input:";
+export const noteDocumentSource = (id: string, revision: string) =>
+	noteDocumentPrefix + JSON.stringify([id, revision]);
+
+function staleNoteSources(
+	deps: AgencyHostDeps,
+	db: Database,
+	sources: readonly string[],
+) {
+	return sources.filter((source) => {
+		if (!source.startsWith(noteDocumentPrefix)) return false;
+		try {
+			const [id, revision] = JSON.parse(
+				source.slice(noteDocumentPrefix.length),
+			);
+			return !deps.noteDocuments?.search?.matchesRevisionInTransaction(
+				db,
+				id,
+				revision,
+			);
+		} catch {
+			return true;
+		}
+	});
+}
 export type AgencyRecordInputDeps = Pick<
 	AgencyHostDeps,
 	"continuity" | "conversation"
@@ -120,6 +145,7 @@ export function staleInputSources(
 		...(deps.memory.referenceInputs?.staleInTransaction(db, sources) ?? []),
 		...(deps.state?.staleSourcesInTransaction(db, sources) ?? []),
 		...staleRecordInputs(deps, db, sources),
+		...staleNoteSources(deps, db, sources),
 	];
 }
 
@@ -155,7 +181,8 @@ export function currentInput(
 		(!deps.memory.referenceInputs ||
 			deps.memory.referenceInputs.isCurrentInTransaction(db, input)) &&
 		!deps.state?.staleSourcesInTransaction(db, input.sources).length &&
-		!staleRecordInputs(deps, db, input.sources).length
+		!staleRecordInputs(deps, db, input.sources).length &&
+		!staleNoteSources(deps, db, input.sources).length
 	);
 }
 

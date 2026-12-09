@@ -108,6 +108,13 @@ export function markdownClient(t: Transport) {
 				`/api/markdown/remote/${encodeURIComponent(id)}`,
 				{ signal },
 			),
+		markdownNotePreview: (id: string, signal?: AbortSignal) =>
+			callJson(
+				t,
+				z.object({ title: z.string(), markdown: z.string() }),
+				`/api/markdown/generated/${encodeURIComponent(id)}/note-preview`,
+				{ signal },
+			),
 		markdownOpen: (
 			sourceId: string,
 			signal?: AbortSignal,

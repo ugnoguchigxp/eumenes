@@ -6,7 +6,10 @@ import {
 	applyInput,
 	saveInput,
 } from "../../domains/markdown/contracts";
-import type { MarkdownService } from "../../domains/markdown";
+import {
+	NOTE_ARCHIVE_TARGET,
+	type MarkdownService,
+} from "../../domains/markdown";
 
 export const MARKDOWN_ADAPTER_REF = "adapter:markdown@1";
 const query = "query:markdown.workspace@1";
@@ -142,6 +145,19 @@ export function createMarkdownAdapter(service: MarkdownService): DomainAdapter {
 			const parsed = z
 				.strictObject({ workRef: z.string().optional() })
 				.parse(params ?? {});
+			if (targetRef?.startsWith(NOTE_ARCHIVE_TARGET)) {
+				const id = targetRef.slice(NOTE_ARCHIVE_TARGET.length);
+				if (
+					!service.noteSearch.provenanceInTransaction(db, id) ||
+					!service.noteSearch.linkArchiveInTransaction(db, id) ||
+					!service.generated.visibleInTransaction(db, id)
+				)
+					return null;
+				return {
+					revision: 2,
+					data: { ...service.currentInTransaction(db), noteArchiveId: id },
+				};
+			}
 			if (targetRef?.startsWith("generated-")) {
 				const id = targetRef.slice("generated-".length),
 					saved = service.generated.currentInTransaction(db, id);

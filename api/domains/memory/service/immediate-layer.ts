@@ -17,6 +17,7 @@ import { createShortRefs } from "./short-refs";
 import { createSuppression } from "./suppression";
 import { createWithdraw } from "./withdraw";
 import { createWithheld } from "./withheld";
+import { everyItem } from "./immediate-shared";
 import type { ConversationService } from "../../conversation";
 
 /**
@@ -62,6 +63,33 @@ export function createImmediateLayer(
 			purgeMarks(db, purge.itemIds);
 		},
 		operations: {
+			journalHealthy: () => deps.health.healthy,
+			referenceSourcesVisibleInTransaction(
+				db: Database,
+				input: {
+					messageIds: readonly string[];
+					memoryItemIds: readonly string[];
+				},
+			) {
+				if (!deps.health.healthy) return false;
+				const hidden = withheld.sources(db, input);
+				if (hidden.messageIds.size || hidden.memoryItemIds.size) return false;
+				if (!input.memoryItemIds.length) return true;
+				const facts = new Set(
+					suppression
+						.list(db)
+						.facts.map(({ kind, semanticKey }) =>
+							JSON.stringify([kind, semanticKey]),
+						),
+				);
+				return (
+					!facts.size ||
+					!everyItem(db, deps, [...input.memoryItemIds]).some(
+						({ kind, semanticKey }) =>
+							facts.has(JSON.stringify([kind, semanticKey])),
+					)
+				);
+			},
 			/** "Remember this" and what the user stated of themselves: saved `user_confirmed` when the quote stands in their message. */
 			rememberExplicitInTransaction: explicit.remember,
 			/** A correction of the version the user named: the old version is replaced (`correction`), the new one saved. */

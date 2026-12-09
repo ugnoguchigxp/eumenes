@@ -28,6 +28,11 @@ import {
 import { getLogger } from "../../infrastructure/logger";
 import type { AgencyHostDeps } from "./host-types";
 import { prepareResearch } from "./research-admission";
+import {
+	briefingProvenance,
+	isWebNoteResearch,
+	noteInputsCurrent,
+} from "./note-provenance";
 import { openScreen } from "./always-on-screens";
 import {
 	GOAL_ASSIGNEE,
@@ -119,6 +124,7 @@ export function researchBriefing(
 	db: Database,
 	c: Pick<AgendaScope, "id" | "notes" | "agent">,
 	ticket: Pick<ResearchTicket, "refs">,
+	onSources?: (words: readonly string[], notes: readonly AgendaNote[]) => void,
 ): ExecutionReference[] {
 	const userWords = (ref: string) => {
 		const source = deps.conversation.sourceInTransaction(db, ref);
@@ -150,18 +156,21 @@ export function researchBriefing(
 	const words = last ? [...earlier, last] : [];
 	// Past the limit the oldest words give way first; one that does not fit keeps its start.
 	const kept: string[] = [];
+	const keptWords: string[] = [];
 	let room = BRIEFED_WORDS_CHARS;
 	for (const w of [...words].reverse()) {
 		if (room <= 0) break;
 		const chars = [...w.source.message.text.trim()];
 		if (!chars.length) continue;
 		kept.unshift(chars.slice(0, room).join(""));
+		keptWords.push(w.ref);
 		room -= chars.length + 1;
 	}
 	const text = kept.join("\n");
 	const notes = [...c.notes]
 		.sort((a, b) => b.at - a.at)
 		.slice(0, BRIEFED_NOTES);
+	onSources?.(keptWords, notes);
 	return [
 		...(last && text
 			? [
@@ -331,12 +340,42 @@ export async function startResearch(input: {
 						? { details: structuredClone(assignment.details) }
 						: {}),
 				}
-			: ticket.requested
-				? briefed(
-						deps.store.read((db) => researchBriefing(deps, db, c, ticket)),
-					)
-				: {}),
+			: {}),
 	};
+	if (!taken && !assignment) {
+		const trackBriefing =
+			isWebNoteResearch(held) && !!deps.noteDocuments?.search;
+		const briefing = deps.store.readSnapshot((db) => {
+			let supplemental: ReturnType<typeof briefingProvenance> | undefined;
+			const references = ticket.requested
+				? researchBriefing(deps, db, c, ticket, (words, notes) => {
+						if (trackBriefing)
+							supplemental = briefingProvenance(deps, db, words, notes);
+					})
+				: [];
+			const inputs = [
+				...new Set([...held.inputs, ...(supplemental?.sources ?? [])]),
+			];
+			const stale =
+				trackBriefing &&
+				(supplemental?.stale || !noteInputsCurrent(deps, db, inputs));
+			return {
+				references,
+				inputs,
+				stale,
+				complete: supplemental?.complete ?? true,
+			};
+		});
+		if (briefing.stale) return fail("agency_reference_stale");
+		Object.assign(held, briefed(briefing.references));
+		if (trackBriefing) {
+			held.inputs = briefing.inputs;
+			held.noteSearch = {
+				...deps.conversation.ownerScope(),
+				complete: briefing.complete,
+			};
+		}
+	}
 	if (!taken) c.tickets.push(held);
 	held.agentTicketId = ticket.id;
 	/** The toolchain took the work just now: its screen (if the user's request has one) is told to the Web. */
@@ -359,7 +398,10 @@ export async function startResearch(input: {
 		await deps.store.write((db) => {
 			if (!input.current(db) || !c.tickets.includes(held))
 				throw new Error("agency_origin_stale");
-			if (!currentInput(deps, db, { sources: held.inputs, complete: true }))
+			if (
+				!currentInput(deps, db, { sources: held.inputs, complete: true }) ||
+				(held.noteSearch && !noteInputsCurrent(deps, db, held.inputs))
+			)
 				throw new Error("agency_reference_stale");
 			deps.state!.startInTransaction(db, {
 				rootId: workRoot(c, held.id),

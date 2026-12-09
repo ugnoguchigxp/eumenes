@@ -13,6 +13,7 @@ import {
 	reportLine,
 	resources,
 	until,
+	userWords,
 	works,
 } from "./assignment.fixture";
 
@@ -278,7 +279,7 @@ for (const [status, code] of [
 		}
 	}, 30_000);
 
-test("LARM's free-memory refusal puts the image into a wait: connection released, one POST, assignment kept open, cancel stops it", async () => {
+test("an image waiting for LARM releases its connection, lets the next turn finish, and can be cancelled", async () => {
 	const f = imageFixture("success", undefined, undefined, {
 		status: 503,
 		code: "resource_exhausted",
@@ -310,6 +311,17 @@ test("LARM's free-memory refusal puts the image into a wait: connection released
 		// The assignment stays open while the image waits: still an item of the agent, not ended at its owner.
 		expect(items(a)).toHaveLength(1);
 		expect(ended(a)).toBe(false);
+		const next = await userWords(a, "こんにちは。");
+		await until(a, () => a.h.dialogue.get(next.runId)?.status === "completed");
+		expect(a.h.dialogue.get(next.runId)?.answerMessageId).toEqual(
+			expect.any(String),
+		);
+		expect(a.h.image!.list("ao")[0]).toMatchObject({
+			id: record.id,
+			phase: "waiting_capacity",
+			capacityWait: { count: 1 },
+		});
+		expect(generations(f)).toHaveLength(1);
 		// Cancelling the assignment cancels the waiting job; nothing is sent afterwards.
 		await cancelAssignment(a, id);
 		await until(a, () => a.h.image!.list("ao")[0]!.state === "cancelled");

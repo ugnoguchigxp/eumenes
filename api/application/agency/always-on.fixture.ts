@@ -1,7 +1,10 @@
 import type { LlmPort, LlmRequest, ToolDefinition } from "eumenes-agency";
 import { createSteeringInbox } from "eumenes-steer";
 import { SET_QUIET, START_PREPARATION } from "eumenes-agency/agenda";
-import { createAgencyStatePort } from "../../domains/dialogue";
+import {
+	createAgencyStatePort,
+	type ConversationResourcePort,
+} from "../../domains/dialogue";
 import { createAlwaysOnHost } from "./always-on-host";
 import { settle } from "../../infrastructure/wait-for";
 import { harness } from "../toolchain/toolchain.fixture";
@@ -18,6 +21,20 @@ import {
 import { join } from "node:path";
 import { backgroundPlanSchema } from "./background-plan";
 import { planSchema } from "eumenes-agency/agenda";
+import { createNoteDocuments } from "./note-documents";
+import type { ArchivePort } from "../../domains/markdown";
+
+const offline = async (): Promise<never> => {
+	throw new Error("offline");
+};
+export const offlineNoteArchive: ArchivePort = {
+	available: () => false,
+	binding: () => null,
+	capabilities: offline,
+	list: offline,
+	read: offline,
+	save: offline,
+};
 
 export type CallKind =
 	| "plan"
@@ -108,9 +125,13 @@ export async function agendaFixture(
 		>;
 		/** How many looks find a shown note's document still being saved. */
 		noteSavingPolls?: number;
+		/** The real note index and its forget hooks, installed before the harness recovers Memory. */
+		noteSearch?: boolean;
 	} = {},
 ) {
 	let host: ReturnType<typeof createAlwaysOnHost>;
+	let realDocuments: ReturnType<typeof createNoteDocuments> | undefined;
+	let ledger: ConversationResourcePort | undefined;
 	const h = await harness({
 		memory: true,
 		resources: true,
@@ -136,6 +157,10 @@ export async function agendaFixture(
 							host.dialoguePort.servesRepliesInTransaction!(db, id),
 						linkReplyResourcesInTransaction: (...args) =>
 							host.dialoguePort.linkReplyResourcesInTransaction?.(...args),
+						replyInputInTransaction: (...args) =>
+							options.noteSearch
+								? (host.dialoguePort.replyInputInTransaction?.(...args) ?? null)
+								: null,
 					},
 				}
 			: {}),
@@ -156,7 +181,22 @@ export async function agendaFixture(
 			? { model: options.media.model, imageGateway: options.media.gateway }
 			: {}),
 		...options.harness,
+		beforeMemoryRecovery(input) {
+			options.harness?.beforeMemoryRecovery?.(input);
+			if (!options.noteSearch || !input.markdown) return;
+			realDocuments = createNoteDocuments({
+				store: input.store,
+				markdown: input.markdown,
+				scratch: options.harness?.scratch,
+				ledger: () => ledger,
+			});
+			input.memory.registerForgetPurge(
+				realDocuments.purgeInTransaction,
+				realDocuments.planForgetInTransaction,
+			);
+		},
 	});
+	ledger = h.dialogue.resourceLedger;
 	const config = h.settings.get();
 	config.agency.emotion = false;
 	await h.settings.apply({
@@ -216,7 +256,7 @@ export async function agendaFixture(
 		polls: new Map<string, number>(),
 		failing: null as string | null,
 	};
-	const noteDocuments: NoteDocumentPort = {
+	const modeledDocuments: NoteDocumentPort = {
 		readInTransaction(_db, id) {
 			return documents.forgotten.includes(id.replace(/^doc-/u, ""))
 				? null
@@ -261,6 +301,7 @@ export async function agendaFixture(
 			documents.forgotten.push(...noteIds);
 		},
 	};
+	const noteDocuments = realDocuments ?? modeledDocuments;
 	// The harness keeps its continuity service to itself: this one reads and writes the same tables.
 	const continuity = createContinuityService();
 	const deps = {
@@ -393,6 +434,7 @@ export async function agendaFixture(
 		kinds,
 		signals,
 		documents,
+		noteDocuments,
 		goalStore,
 		goalsService,
 		memoryHost,

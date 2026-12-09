@@ -34,6 +34,7 @@ const sourceSchema = z.object({
 	),
 	archiveAvailable: z.boolean(),
 	openSourceId: z.string().optional(),
+	noteArchiveId: z.uuid().optional(),
 	preview: z
 		.object({
 			title: z.string(),
@@ -111,7 +112,28 @@ export const markdownWebAdapter: WebArtifactAdapter = {
 		}, [cache, root]);
 		useEffect(refresh, [refresh, session?.updatedAt, session?.revision]);
 		const parsed = sourceSchema.safeParse(query.data?.data);
-		const data = parsed.success ? parsed.data : null;
+		const source = parsed.success && !query.isError ? parsed.data : null;
+		const noteArchiveId = source?.noteArchiveId;
+		const notePreview = useQuery({
+			queryKey: [...root, "note-preview", noteArchiveId],
+			enabled: visible && !!noteArchiveId,
+			queryFn: ({ signal }) =>
+				client.markdownNotePreview(noteArchiveId!, signal),
+			refetchOnMount: "always",
+			gcTime: 0,
+			retry: false,
+		});
+		const data =
+			source && noteArchiveId
+				? {
+						...source,
+						current: null,
+						preview:
+							notePreview.isSuccess && !notePreview.isFetching
+								? { ...notePreview.data, checkId: undefined }
+								: undefined,
+					}
+				: source;
 		const selected = data?.current?.id;
 		const displayedId = data?.preview ? targetRef : selected;
 		const generatedId =
@@ -127,6 +149,9 @@ export const markdownWebAdapter: WebArtifactAdapter = {
 		const notifyOpenFailed = useEffectEvent(() =>
 			notify("Doclingの調査文書を開けませんでした。"),
 		);
+		useEffect(() => {
+			if (visible && noteArchiveId && notePreview.isError) notifyOpenFailed();
+		}, [visible, noteArchiveId, notePreview.isError]);
 		const openSourceId = data?.openSourceId;
 		useEffect(() => {
 			if (!visible || !openSourceId || !targetRef?.startsWith("generated-"))

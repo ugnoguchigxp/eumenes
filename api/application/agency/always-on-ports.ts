@@ -6,6 +6,7 @@ import {
 	legacyNoteAction,
 	NOTE_TOOL,
 	noteToolDefinition,
+	ephemeralNoteCall,
 } from "../../domains/dialogue";
 import { goalMemoryTools, goalReplyInstructions } from "./always-on-goal-reply";
 import { goalScope, goalSlots, type createGoalAgenda } from "./goal-agenda";
@@ -51,6 +52,7 @@ import { quietThought } from "./always-on-thoughts";
 import { recentScreens } from "./always-on-screens";
 import { heldMemoryRefs } from "./always-on-recall";
 import { agendaReplyNoteTools } from "./always-on-note-tools";
+import { createReplyNoteSearch } from "./reply-note-search";
 import {
 	respondToOperation,
 	unavailableOperation,
@@ -255,6 +257,8 @@ async function executeAgendaReply(
 	input.heard(c);
 	c.readNotes.delete(run.runId);
 	c.shows.delete(run.runId);
+	c.noteSearchReplies.get(run.runId)?.close();
+	c.noteSearchReplies.delete(run.runId);
 	const at = now();
 	const userIds = new Set(
 		c.agent
@@ -268,7 +272,7 @@ async function executeAgendaReply(
 	// A reply to a notice or a work report asks the user nothing of its own: no question is offered.
 	const asks = !args.readOnly && run.messageIds.length > 0;
 	const goals = asks ? await input.goalAgenda?.init() : undefined;
-	const { notes, titles } = replyNoteReferences(deps, c);
+	const { notes, titles, visible: visibleNotes } = replyNoteReferences(deps, c);
 	// The memory is not in the state: the reply reads it with `read_memory`, and what that returns is recorded below.
 	const state = agendaReplyMessages({
 		agent: asks ? c.agent : { ...c.agent, askForReply: () => null },
@@ -303,19 +307,30 @@ async function executeAgendaReply(
 	// What rests on a corrected or suppressed record is held back from the reply: it is not given, so it is not cited.
 	const held = heldMemoryRefs(deps, c);
 	remember(c.given, run.runId, [
-		...c.notes.map((n) => `note:${n.id}`),
+		...visibleNotes.map((n) => `note:${n.id}`),
 		...c.agent
 			.view()
 			.items.flatMap((i) => i.refs.filter(citable))
 			.filter((ref) => !held.has(ref)),
 	]);
 	const readOnly = args.readOnly ?? false;
+	const noteSearch = createReplyNoteSearch({
+		deps,
+		conversationId: c.id,
+		runId: run.runId,
+		messageIds: run.messageIds,
+		searchEnabled: asks && !args.operation,
+		signal: args.signal,
+		hold: () => args.holdOutput?.(),
+	});
+	if (noteSearch) remember(c.noteSearchReplies, run.runId, noteSearch);
 	const own = agendaReplyNoteTools({
 		deps,
 		scope: c,
 		goalAgenda: input.goalAgenda,
 		titles,
 		readOnly,
+		...(noteSearch ? { search: noteSearch } : {}),
 		now,
 		onGoalNote(id) {
 			remember(c.given, run.runId, [
@@ -332,7 +347,9 @@ async function executeAgendaReply(
 	const hostNames = new Set(args.tools.tools.map((t) => t.name));
 	const offered = own.tools.flatMap((tool) => {
 		if (tool.name === READ_NOTE)
-			return hostNames.has(NOTE_TOOL) ? [] : [noteToolDefinition(readOnly)];
+			return hostNames.has(NOTE_TOOL)
+				? []
+				: [noteToolDefinition(readOnly, noteSearch?.enabled === true)];
 		return tool.name === SHOW_NOTE || readOnly || hostNames.has(tool.name)
 			? []
 			: [compactAgendaTool(tool)];
@@ -451,7 +468,9 @@ async function executeAgendaReply(
 			),
 			emotion: deps.settings.get().agency.emotion,
 			signal: args.signal,
-			onDelta: args.onDelta,
+			onDelta: (text) => {
+				if (!noteSearch?.holding) args.onDelta(text);
+			},
 		};
 		const reply = args.operation
 			? args.readOnly
@@ -464,11 +483,16 @@ async function executeAgendaReply(
 				);
 		// A reply that said something before a tool and again after says it once in the record.
 		const text = dropRepeatedSentences(reply.text);
+		await noteSearch?.finish();
 		if (own.readNotes.size && text.trim())
 			remember(c.readNotes, run.runId, [...own.readNotes]);
 		for (const id of notesMentioned(text, c.notes.map(noteRef)))
 			c.agent.noteUsed(id, now());
-		remember(c.calls, run.runId, reply.calls);
+		remember(
+			c.calls,
+			run.runId,
+			reply.calls.filter((call) => !ephemeralNoteCall(call)),
+		);
 		// Which tools a reply used, by name only (never arguments or results): how often each is needed.
 		for (const call of reply.calls)
 			log.info("agency.reply_tool_called", {
@@ -478,6 +502,7 @@ async function executeAgendaReply(
 		ok = true;
 		return { ...reply, text };
 	} finally {
+		noteSearch?.close();
 		// Release steering inbox and reply handle synchronously before any async cleanup.
 		if (!ok) c.agent.infoChanged(now());
 		const latestQuiet = c.agent.view().quiet;
@@ -648,6 +673,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 			convs.has(conversationId) && agendaReady(deps),
 		linkReplyResourcesInTransaction(db, conversationId, runId, messageId) {
 			const c = convs.get(conversationId);
+			c?.noteSearchReplies.get(runId)?.linkInTransaction(db, messageId);
 			const read = c?.readNotes.get(runId);
 			if (!c || !read?.length) return;
 			const tickets = c.notes
@@ -672,12 +698,21 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 					(ref) =>
 						input.goalAgenda?.displayNoteInTransaction(db, ref.slice(5)) ?? [],
 				);
-			return referencedInput(
+			const inputSources = referencedInput(
 				deps,
 				db,
 				[...citableNotes(c), ...goalNotes],
 				refs,
 			);
+			const searched = c.noteSearchReplies.get(runId)?.inputInTransaction(db);
+			return searched
+				? {
+						sources: [
+							...new Set([...inputSources.sources, ...searched.sources]),
+						],
+						complete: inputSources.complete && searched.complete,
+					}
+				: inputSources;
 		},
 	};
 

@@ -82,15 +82,26 @@ export function workDocumentTitles(
 
 /** Names the work's document beside the report whose read attaches its link to the reply. */
 export function replyNoteReferences(
-	deps: Pick<AgencyHostDeps, "state" | "store">,
+	deps: Pick<AgencyHostDeps, "state" | "store" | "noteDocuments">,
 	c: AgendaScope,
 ) {
+	const documents = deps.noteDocuments;
+	const visible = documents?.search
+		? deps.store.readSnapshot((db) =>
+				c.notes.filter(
+					(note) =>
+						!note.documentId ||
+						!documents.search!.provenanceInTransaction(db, note.documentId) ||
+						documents.readInTransaction(db, note.documentId),
+				),
+			)
+		: c.notes;
 	const titles = workDocumentTitles(
 		deps,
 		c.id,
-		c.notes.map((n) => n.ticketId),
+		visible.map((n) => n.ticketId),
 	);
-	const refs = c.notes.map((note) => {
+	const refs = visible.map((note) => {
 		const ref = noteRef(note);
 		const documents = titles.get(note.ticketId);
 		return documents
@@ -100,7 +111,7 @@ export function replyNoteReferences(
 				}
 			: ref;
 	});
-	return { titles, notes: replyNotes(refs, c.agent.view().said) };
+	return { titles, notes: replyNotes(refs, c.agent.view().said), visible };
 }
 
 /**

@@ -10,7 +10,10 @@ export {
 } from "./service/memory-tool";
 export {
 	NOTE_TOOL,
+	SEARCH_NOTE_REF,
 	legacyNoteAction,
+	noteCallInput,
+	ephemeralNoteCall,
 	noteInput,
 	noteToolDefinition,
 } from "./service/note-tool";

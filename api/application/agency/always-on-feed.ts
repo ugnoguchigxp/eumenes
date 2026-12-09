@@ -104,6 +104,7 @@ export function feedAgenda(input: {
 		c.readNotes.delete(m.runId);
 		c.shows.delete(m.runId);
 		c.given.delete(m.runId);
+		c.noteSearchReplies.delete(m.runId);
 	}
 	// What a Live session says of the lines handed to it is its own transcript: the work behind them shows there.
 	if (c.routed.size && m.attribution?.namespace === "live-voice") {

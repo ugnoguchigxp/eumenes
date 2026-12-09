@@ -35,6 +35,7 @@ export type GeneratedReceipt = {
 	archive: {
 		state: "saved" | "unsaved" | "unknown" | "conflict";
 		sourceId?: string;
+		revision?: string;
 		code?: string;
 		httpStatus?: number;
 	};

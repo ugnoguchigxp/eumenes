@@ -81,6 +81,9 @@ export type AgencyStartInput = {
 	details?: AssignmentDetails;
 };
 
+export const agencyActionDigest = (value: unknown) =>
+	hash(canonicalJson(value, { keyOrder: "codeUnit", omitUndefined: true }));
+
 /** Starts the work at its owner: a task toolchain's owner, a pipeline, or a selected execution of the runtime. */
 function launch(
 	deps: AgencyActionDeps,
@@ -149,8 +152,7 @@ function launch(
 }
 
 export function createAgencyActions(deps: AgencyActionDeps) {
-	const digest = (value: unknown) =>
-		hash(canonicalJson(value, { keyOrder: "codeUnit", omitUndefined: true }));
+	const digest = agencyActionDigest;
 	const work = agencyActionWork(deps.resources, deps.now);
 	const limits = (db: Database) =>
 		deps.settings?.inTransaction(db).agency.actions ?? {
@@ -532,8 +534,7 @@ function assertAgendaTicket(
 		details?: AssignmentDetails;
 	},
 ) {
-	const digest = (value: unknown) =>
-		hash(canonicalJson(value, { keyOrder: "codeUnit", omitUndefined: true }));
+	const digest = agencyActionDigest;
 	const own = agenda.tickets.find((t) => t.id === input.ticketId);
 	if (
 		!own ||

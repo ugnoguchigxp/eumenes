@@ -228,6 +228,7 @@ function turnModelCall(
 	input: GenerateInput,
 	options: RoutedTurnOptions,
 	onCall: () => void,
+	outputHeld: () => boolean,
 ) {
 	const { signal } = options;
 	const session = callSession(input, options);
@@ -269,7 +270,7 @@ function turnModelCall(
 				outgoing,
 				signal,
 				onDelta,
-				onDelta ? options.preparation : undefined,
+				onDelta && !outputHeld() ? options.preparation : undefined,
 				tools,
 				{
 					...session,
@@ -376,9 +377,10 @@ function createTurn(
 	let emotion: GenerationOutcome["emotion"];
 	let calls = 0;
 	let published = false;
+	let outputHeld = false;
 	/** Every word for the user goes out here: the run is marked as having said something once a word went. */
 	const delta = (text: string) => {
-		if (signal.aborted) return;
+		if (signal.aborted || outputHeld) return;
 		if (text) published = true;
 		options.delta(text);
 	};
@@ -389,6 +391,7 @@ function createTurn(
 		() => {
 			calls++;
 		},
+		() => outputHeld,
 	);
 
 	const operate = createTurnOperation(
@@ -584,6 +587,9 @@ function createTurn(
 					},
 					tools: toolPort,
 					signal,
+					holdOutput: () => {
+						outputHeld = true;
+					},
 					onDelta: (text) => {
 						spoken += text;
 						if (!screenOnly) delta(text);

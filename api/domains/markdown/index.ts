@@ -10,6 +10,12 @@ export {
 } from "./contracts";
 
 export { createMarkdownResourceAdapter } from "./service/resource-adapter";
+export {
+	NOTE_ARCHIVE_TARGET,
+	normalizeNoteQuery,
+	type NoteArchiveVersion,
+} from "./service/note-search";
+export type { IndexedNote, NoteProvenance } from "./repository/note-search";
 
 export type {
 	GeneratedHost,

@@ -58,8 +58,10 @@ const targets = [
 type Step = "busy" | { busy: number } | "ok" | Error;
 const dirs: string[] = [];
 const stores: SqliteStore[] = [];
+const queues: ReturnType<typeof createQueue>[] = [];
 afterEach(async () => {
 	setSystemTime();
+	for (const queue of queues.splice(0)) await queue.close(100);
 	for (const s of stores.splice(0)) await s.close().catch(() => {});
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -90,12 +92,6 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 	setSystemTime(new Date(BASE));
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-music-wait-"));
 	dirs.push(dir);
-	const store = openStore(join(dir, "db.sqlite3"), [
-		...queueMigrations,
-		...migrations,
-	]);
-	stores.push(store);
-	const queue = createQueue(store, { pollMs: 5 });
 	const requests: number[] = [];
 	const inference = {
 		captureUserControlInTransaction: () => "request-1",
@@ -125,19 +121,32 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 		},
 		images: { remove: async () => ({ deleted: true }) },
 	} as unknown as LarmPlayground;
-	const music = createMusic({
-		store,
-		queue,
-		inference,
-		capabilities,
-		gateway: () => gateway,
-		validateExecutionInTransaction: () => true,
-	});
-	queue.start();
+	const openServices = () => {
+		const store = openStore(join(dir, "db.sqlite3"), [
+			...queueMigrations,
+			...migrations,
+		]);
+		stores.push(store);
+		const queue = createQueue(store, { pollMs: 5 });
+		queues.push(queue);
+		const music = createMusic({
+			store,
+			queue,
+			inference,
+			capabilities,
+			gateway: () => gateway,
+			validateExecutionInTransaction: () => true,
+		});
+		const job = (id: string) =>
+			queue.get(store.read((db) => row(db, id)!.queue_job_id!))!;
+		return { store, queue, music, job };
+	};
+	const current = openServices();
+	current.queue.start();
 	const deadline = BASE + (options.deadlineMs ?? 3 * 3600 * SECOND);
 	const start = () =>
-		store.write((db) =>
-			music.startInTransaction(db, {
+		current.store.write((db) =>
+			current.music.startInTransaction(db, {
 				runId: "run-1",
 				conversationId: "main",
 				question: "雨の曲を作って",
@@ -146,17 +155,13 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 				execution: execution(deadline),
 			}),
 		);
-	const job = (id: string) =>
-		queue.get(store.read((db) => row(db, id)!.queue_job_id!))!;
 	const advance = (to: number) => setSystemTime(new Date(to));
 	return {
-		store,
-		queue,
-		music,
+		...current,
+		openServices,
 		requests,
 		deadline,
 		start,
-		job,
 		advance,
 	};
 }
@@ -206,6 +211,36 @@ test("T2: Retry-After 90 schedules the next try 90 s later", async () => {
 	await until(() => h.music.get(id)?.state === "completed");
 	expect(h.requests).toHaveLength(2);
 	await h.queue.close(100);
+});
+
+test("T8: reopening the database resumes queued music at its saved retry time", async () => {
+	const h = setup(["busy", "ok"]);
+	const { id } = await h.start();
+	await until(waiting(h, id, 1));
+	const scheduled = h.job(id);
+	await h.queue.close(100);
+	await h.store.close();
+
+	h.advance(BASE + 29 * SECOND);
+	const reopened = h.openServices();
+	await reopened.queue.recover();
+	await reopened.queue.tick();
+	expect(reopened.job(id)).toMatchObject({
+		id: scheduled.id,
+		state: "queued",
+		availableAtMs: BASE + 30 * SECOND,
+	});
+	expect(reopened.music.get(id)).toMatchObject({
+		phase: LARM_CAPACITY_WAITING,
+		capacityWait: { startedAt: BASE, count: 1 },
+	});
+	expect(h.requests).toEqual([BASE]);
+
+	h.advance(BASE + 30 * SECOND);
+	reopened.queue.start();
+	await until(() => reopened.music.get(id)?.state === "completed");
+	expect(reopened.music.get(id)?.phase).toBe("completed");
+	expect(h.requests).toEqual([BASE, BASE + 30 * SECOND]);
 });
 
 test("T3: a refusal that never ends retries every 30 s and stops at 30 minutes with larm_capacity_timeout", async () => {

@@ -65,6 +65,8 @@ export type AgendaResearchTicket = {
 	refs: string[];
 	/** The sources of those references (Memory stamps) captured when it started. */
 	inputs: string[];
+	/** Snapshot of the authority and completeness of the researcher's actual inputs. */
+	noteSearch?: { principal: string; scopeKey: string; complete: boolean };
 	/** The operation was checkpointed and its acceptance still needs to be reconciled. */
 	pendingAdmission?: true;
 	/** Work the user asked a toolchain for (`delegate`): started with the user's request as its authority. */
@@ -174,6 +176,13 @@ const snapshotSchema = z.strictObject({
 			at: z.number(),
 			refs: strings,
 			inputs: strings,
+			noteSearch: z
+				.strictObject({
+					principal: z.string().min(1),
+					scopeKey: z.string().min(1),
+					complete: z.boolean(),
+				})
+				.optional(),
 			pendingAdmission: z.literal(true).optional(),
 			assignment: z.literal(true).optional(),
 			references: z.array(executionReference).optional(),

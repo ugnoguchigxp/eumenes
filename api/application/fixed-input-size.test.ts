@@ -20,6 +20,7 @@ import { systemContext } from "../infrastructure/system-context";
 import {
 	agendaFixture,
 	composeSay,
+	offlineNoteArchive,
 	planNothing,
 	replyWith,
 	type CallKind,
@@ -124,6 +125,8 @@ async function agencyCalls() {
 	let phase = 0;
 	const f = await agendaFixture({
 		media: imageFixture("success"),
+		harness: { markdown: offlineNoteArchive },
+		noteSearch: true,
 		script: (kind, request) => {
 			if (kind === "compose") return composeSay("できました");
 			if (kind !== "plan") return undefined;

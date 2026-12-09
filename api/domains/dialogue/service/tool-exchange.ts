@@ -7,7 +7,7 @@ import {
 } from "eumenes-agency/agenda";
 import { TOOL_NAMES } from "./generation-tools";
 import { memoryArgumentsForHistory } from "./memory-tool";
-import { legacyNoteAction, NOTE_TOOL } from "./note-tool";
+import { ephemeralNoteCall, legacyNoteAction, NOTE_TOOL } from "./note-tool";
 
 /**
  * The tools whose calls and normalized results stay in the working conversation epoch until compaction
@@ -326,7 +326,9 @@ function normalizeStepResult(
 export function carriedToolCalls(
 	steps: readonly ExchangeStep[],
 ): UtteranceToolCall[] {
-	const kept = steps.filter((step) => carriesExchange(step.name));
+	const kept = steps.filter(
+		(step) => carriesExchange(step.name) && !ephemeralNoteCall(step),
+	);
 	const calls = kept.map((step) => ({
 		name: step.name,
 		arguments: carriedArguments(step.arguments),

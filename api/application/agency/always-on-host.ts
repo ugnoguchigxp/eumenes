@@ -31,6 +31,7 @@ import { type AgendaScope, agendaReady } from "./always-on-scope";
 import { agendaSettingsKey } from "./always-on-settings";
 import { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
+import { configureNoteSearch } from "./note-provenance";
 
 /**
  * The always-on runtime: the agenda agent (eumenes-agency/agenda) of each conversation, and what Eumenes runs around
@@ -51,6 +52,7 @@ function hostTimers(deps: AgencyHostDeps) {
 }
 
 export function createAlwaysOnHost(deps: AgencyHostDeps) {
+	configureNoteSearch(deps);
 	const { now, setTimer, clearTimer } = hostTimers(deps);
 	const convs = new Map<string, AgendaScope>();
 	const persisted = new Map<string, number>();

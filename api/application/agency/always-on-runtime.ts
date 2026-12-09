@@ -27,6 +27,7 @@ import type { AgencyHostDeps } from "./host-types";
 import type { createAgendaPresence } from "./always-on-presence";
 import type { LookPass } from "./always-on-looks";
 import { workObservation, workVersionInTransaction } from "./work-observation";
+import { recoverNoteSearch } from "./note-provenance";
 
 const log = getLogger("agency");
 
@@ -145,6 +146,9 @@ export async function recoverAgendaRecords(
 	await deps.store.write((db) => {
 		deps.state!.quarantineLegacyInTransaction(db);
 		deps.state!.recoverForgottenInTransaction(db);
+	});
+	await recoverNoteSearch(deps);
+	await deps.store.write((db) => {
 		for (const r of deps.state!.recordsInTransaction(db)) {
 			const agenda = isAgendaSnapshot(r.snapshot);
 			if (agenda && r.settingsDigest === hostDigest) continue;

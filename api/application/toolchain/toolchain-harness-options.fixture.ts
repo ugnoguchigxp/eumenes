@@ -29,6 +29,11 @@ export type HarnessOptions = {
 	>;
 	/** A real memory service (its journal in the harness directory): what the conversation's `## Memory` shows. */
 	memory?: boolean;
+	beforeMemoryRecovery?(input: {
+		store: import("../../infrastructure/sqlite").SqliteStore;
+		memory: import("../../domains/memory").MemoryService;
+		markdown: import("../../domains/markdown").MarkdownService | undefined;
+	}): void;
 	everyday?: boolean;
 	/** Task pipelines run on the parent execution, without the suspended task bundle. */
 	pipelines?: boolean;

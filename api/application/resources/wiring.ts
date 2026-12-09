@@ -76,7 +76,8 @@ export function buildResources(deps: {
 	webResearch: Pick<WebResearchService, "get">;
 	shell?: Pick<ShellService, "runInTransaction" | "recentInTransaction">;
 	scratch?: ScratchStore;
-	markdown?: Pick<MarkdownService, "generated">;
+	markdown?: Pick<MarkdownService, "generated"> &
+		Partial<Pick<MarkdownService, "noteSearch">>;
 }) {
 	const { store } = deps;
 	const owner = CONVERSATION_DEFAULT_PRINCIPAL;
@@ -139,6 +140,7 @@ export function buildResources(deps: {
 				store,
 				(id) => !!deps.scratch?.get(id),
 				deps.markdown?.generated,
+				deps.markdown?.noteSearch,
 			),
 			...(deps.scratch ? [createScratchResourceAdapter(deps.scratch)] : []),
 			reports,
