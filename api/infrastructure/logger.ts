@@ -48,6 +48,8 @@ export interface LogFields {
 	repairHint?: string;
 	/** A rejected output's broken points: the fields and kinds of break, a reply's measured length; never a value. */
 	violations?: string;
+	/** The form of an output the decoder rejected (empty, not_object, trailing_text, syntax); never its text. */
+	shape?: string;
 	expectedType?: string;
 	actualType?: string;
 	issueCount?: number;
@@ -264,6 +266,7 @@ const keys = new Set<keyof LogFields>([
 	"validationCode",
 	"repairHint",
 	"violations",
+	"shape",
 	"expectedType",
 	"actualType",
 	"issueCount",

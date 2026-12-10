@@ -64,6 +64,7 @@ function appendSpecialistAnswer(
 	run: Run,
 	text: string,
 	hypothetical = false,
+	notice = false,
 ): string | null {
 	if (deps.externalOutput?.offer(tx, run, text)) return null;
 	const messageId = deps.id();
@@ -92,6 +93,8 @@ function appendSpecialistAnswer(
 			...(hypothetical
 				? { hypothetical: "question", memory: "history_only" }
 				: {}),
+			// The host's fixed words for a failed turn teach nothing: kept in the history, not in memory.
+			...(notice ? { memory: "history_only" } : {}),
 		},
 		messageIds: [messageId],
 		dedupeKey: `message:${messageId}`,
@@ -258,8 +261,11 @@ export function settleSpecialistTurn(
 			? ({ kind: "pass" } as const)
 			: outcome.result.action;
 	const replyText = "text" in action ? action.text : undefined;
-	const observed = replyText ? observedTextTurn(deps, tx, run, session) : null;
-	if (replyText && input.observedTurn) {
+	// The host's failure notice is no reply to an observed turn (an interview): its observer is not told.
+	const failure = outcome.result.failure;
+	const observed =
+		replyText && !failure ? observedTextTurn(deps, tx, run, session) : null;
+	if (replyText && input.observedTurn && !failure) {
 		const proposal = action.kind === "reply" ? action.proposal : undefined;
 		const at = proposal ? replyText.indexOf(proposal.excerpt) : -1;
 		const exact =
@@ -301,6 +307,7 @@ export function settleSpecialistTurn(
 					adoption,
 					observed,
 					action.proposal,
+					failure,
 				)
 			: action.kind === "handoff"
 				? settleHandoff(deps, tx, run, session, action)
@@ -311,6 +318,7 @@ export function settleSpecialistTurn(
 		saveSpecialistAdoption(tx, run.id, run.revision, proofs);
 		if (outcome.result.asked) markSpecialistAsked(tx, run.id);
 		if (
+			!failure &&
 			action.kind === "reply" &&
 			observed &&
 			input.set.screenTargetRequired &&
@@ -341,6 +349,8 @@ function settleReply(
 	adoption: AnswerAdoption | null,
 	observed: ReturnType<typeof observedTextTurn>,
 	proposal: import("../../tool-runtime").SessionReplyProposal | undefined,
+	/** The turn failed and `text` is the host's notice: the code stays on the completed run. */
+	failure?: string,
 ): ReturnType<Handler["settleInTransaction"]> {
 	const messageId = appendSpecialistAnswer(
 		deps,
@@ -348,13 +358,14 @@ function settleReply(
 		run,
 		text,
 		!!observed && proposal?.hypothetical === true,
+		failure !== undefined,
 	);
 	const done = endRun(
 		deps,
 		tx,
 		run,
 		"completed",
-		null,
+		failure ?? null,
 		messageId,
 		adoption,
 		observed && messageId
@@ -370,7 +381,8 @@ function settleReply(
 				}
 			: undefined,
 	);
-	if (done) traceOutcome(deps, tx, run.id, { outcome: "completed" });
+	if (done && failure) traceFailure(deps, tx, run.id, "failed", failure);
+	else if (done) traceOutcome(deps, tx, run.id, { outcome: "completed" });
 	return done ? "applied" : "stale";
 }
 

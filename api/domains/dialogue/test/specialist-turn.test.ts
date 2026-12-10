@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { FAILED_REPLY } from "../service/specialist-failure";
 import { Hono } from "hono";
 import { answerError } from "../../../application/app";
 import { configureLogging } from "../../../infrastructure/logger";
@@ -38,7 +39,7 @@ const lastPrompt = (h: Harness) =>
 		.map((m) => m.content)
 		.join("\n");
 
-test("a malformed output is repaired once with the rejected output as data; a second one fails the run", async () => {
+test("a malformed output is repaired once with the rejected output as data; a second one ends the turn with the host's failure notice", async () => {
 	const h = await harness();
 	await start(h);
 	h.state.specialist.push("これはJSONではありません", reply("直しました"));
@@ -51,9 +52,12 @@ test("a malformed output is repaired once with the rejected output as data; a se
 	h.state.specialist.push({ action: "reply" }, { action: "reply" });
 	const failed = await h.ask("もう一度");
 	expect(failed).toMatchObject({
-		status: "failed",
+		status: "completed",
 		error: "specialist_invalid_contract",
 	});
+	expect(h.conversation.message(failed.answerMessageId!)!.text).toBe(
+		FAILED_REPLY,
+	);
 	// A failed turn releases the work and leaves the session as it was.
 	expect(h.work()[0]!.holder).toBeNull();
 	expect((await h.session())!.state).toBe("active");

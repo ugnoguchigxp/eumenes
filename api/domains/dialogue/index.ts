@@ -18,6 +18,7 @@ export {
 	noteToolDefinition,
 } from "./service/note-tool";
 export { ASSIGNMENT_ACTIONS } from "./service/routed-talk-work";
+export { PASSED_FROM_ACTIVE_WORK } from "./contracts/specialist";
 export { createDialogueService } from "./service";
 export { readActionOriginInTransaction } from "./service/action-origin";
 export { isAdoptedAnswerInTransaction } from "./service/adopted-answer";

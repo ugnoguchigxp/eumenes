@@ -2,7 +2,10 @@
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import type { EumenesClient } from "../../../client";
 import type { Message } from "../../../api/domains/conversation/contracts";
-import { isCompletedAnswerTimeout } from "../../../api/domains/dialogue/contracts";
+import {
+	isCompletedAnswerTimeout,
+	isCompletedSpecialistFailure,
+} from "../../../api/domains/dialogue/contracts";
 import { ResourceChips } from "../domains/resources";
 import { formatResourceUri } from "../../../api/domains/resources/contracts";
 import { SCRATCH_RESOURCE_KIND } from "../../../api/domains/scratch/contracts";
@@ -94,6 +97,13 @@ export function ConversationHistory({
 							load={(signal) => client.runErrorReport(answerRun.id, signal)}
 							heading={RUN_FAILURE_HEADING}
 							summary="回答の生成が時間切れになりました"
+						/>
+					)}
+					{answerRun && isCompletedSpecialistFailure(answerRun) && (
+						<ErrorReportButton
+							load={(signal) => client.runErrorReport(answerRun.id, signal)}
+							heading={RUN_FAILURE_HEADING}
+							summary="担当が返事を作れませんでした"
 						/>
 					)}
 					{onInspectContext && answerRun && (

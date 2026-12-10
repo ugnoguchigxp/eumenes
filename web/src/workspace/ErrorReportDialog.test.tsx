@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { EumenesClient } from "../../../client";
-import type { Run } from "../../../api/domains/dialogue/contracts";
+import {
+	isCompletedSpecialistFailure,
+	type Run,
+} from "../../../api/domains/dialogue/contracts";
 import { ErrorReportButton } from "./ErrorReportDialog";
 import { RunDetails, RunFailure } from "./RunDetails";
 import { describeError } from "../errorMessages";
@@ -243,4 +246,22 @@ test("a research that failed and ended as completed shows the detail on its card
 	} finally {
 		cache.clear();
 	}
+});
+
+test("a reply gets the detail button when it is a specialist's failure notice: completed, with an error, in a session", () => {
+	const notice = {
+		status: "completed",
+		error: "specialist_invalid_contract",
+		specialistSessionId: "s1",
+	} as const;
+	expect(isCompletedSpecialistFailure(run(notice))).toBe(true);
+	expect(isCompletedSpecialistFailure(run({ ...notice, error: null }))).toBe(
+		false,
+	);
+	expect(
+		isCompletedSpecialistFailure(run({ ...notice, specialistSessionId: null })),
+	).toBe(false);
+	expect(
+		isCompletedSpecialistFailure(run({ ...notice, status: "failed" })),
+	).toBe(false);
 });

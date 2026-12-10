@@ -21,6 +21,7 @@ import {
 	type WorkRow,
 } from "../repository";
 import { checkFormaScript, stripInspectBlock } from "./forma";
+import { tiltInTransaction, type TiltInput } from "./tilt";
 import {
 	deleteInTransaction,
 	renameInTransaction,
@@ -174,6 +175,13 @@ export function createParametric3d(deps: { executor: FormaExecutor }) {
 			);
 			bumpRevision(db, scope);
 		},
+		/** The specialist's tilt-part tool: one appended statement, measured before and after (runs the Forma CLI). */
+		tiltInTransaction: (
+			db: Database,
+			caller: Caller,
+			workRef: string,
+			input: TiltInput,
+		) => tiltInTransaction(db, executor, caller, workRef, input),
 		// --- screen operations ---
 		saveInTransaction,
 		deleteInTransaction,

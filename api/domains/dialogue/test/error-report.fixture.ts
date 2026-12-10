@@ -75,6 +75,8 @@ export function task(
 export async function scenario(options: {
 	status?: "failed" | "interrupted" | "completed" | "queued";
 	error?: string | null;
+	/** The run is a specialist session's turn. */
+	specialistSessionId?: string;
 	tasks?: TaskDto[];
 	lines?: (ids: Ids) => string[];
 	rotated?: (ids: Ids) => string[];
@@ -103,11 +105,12 @@ export async function scenario(options: {
 	});
 	await store.write((db) => {
 		db.query(
-			"UPDATE dialogue_runs SET status=?, error=?, agent_task_id=?, updated_at=? WHERE id=?",
+			"UPDATE dialogue_runs SET status=?, error=?, agent_task_id=?, specialist_session_id=?, updated_at=? WHERE id=?",
 		).run(
 			options.status ?? "failed",
 			options.error ?? null,
 			tasks.length ? ROOT : null,
+			options.specialistSessionId ?? null,
 			new Date(T0 + 30_000).toISOString(),
 			submitted.id,
 		);

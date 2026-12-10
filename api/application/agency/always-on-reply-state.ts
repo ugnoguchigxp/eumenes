@@ -2,6 +2,7 @@ import { relevantNotes } from "eumenes-agency/agenda";
 import type { NoteRef, Said } from "eumenes-agency/agenda";
 import { estimateJsonTokens } from "../../infrastructure/context-budget";
 import { systemContext } from "../../infrastructure/system-context";
+import { PASSED_FROM_ACTIVE_WORK } from "../../domains/dialogue";
 import { noteRef, type AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 import budget from "./input-budget.json";
@@ -131,6 +132,21 @@ const ADDED_WORDS_MARK = "（返事を書いている途中に、相手が続け
 
 const filled = (value: unknown) => Array.isArray(value) && value.length > 0;
 
+/** `## State` of the last message names an utterance passed from a work that goes on (the host's line, not the user's). */
+function passedFromActiveWork(lastMessage: string) {
+	const state = /^## State$([\s\S]*?)(?=^## |(?![\s\S]))/mu.exec(lastMessage);
+	// Only the host's line: `- {worker}{mark}` with the work's label, if any, after it. The worker's name is the host's;
+	// the label and other lines of `## State` may hold the user's words, so the mark must come before any of them.
+	return !!state?.[1]
+		?.split("\n")
+		.some((line) =>
+			new RegExp(
+				`^- [^:：「」（）\\n]*${PASSED_FROM_ACTIVE_WORK}(（作業「.*」）)?$`,
+				"u",
+			).test(line),
+		);
+}
+
 /**
  * The rules of this reply only (section 14.3): a rule is given when what it speaks of is in the reply's input, by the
  * keys of the agent's state and the host's own mark, never by what the user's words say. The reply's system holds
@@ -164,6 +180,9 @@ export function replyRules(
 			: []),
 		...(filled(state.assignments)
 			? [systemContext("dialogue.contexts.agency.rules-assignments", {}).trim()]
+			: []),
+		...(passedFromActiveWork(lastMessage)
+			? [systemContext("dialogue.contexts.agency.rules-passed", {}).trim()]
 			: []),
 	];
 }

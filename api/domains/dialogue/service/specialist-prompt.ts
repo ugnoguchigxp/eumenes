@@ -10,6 +10,7 @@ import {
 	specialistViolations,
 	statefulSpecialistContract,
 } from "./specialist-action";
+import type { RejectedShape } from "./specialist-brackets";
 
 export {
 	parseSpecialistAction,
@@ -37,6 +38,17 @@ const CORRECTION = systemContext(
 	"dialogue.contexts.specialist-turn.correction",
 	{},
 );
+/** The added sentence for an output that was prose or nothing (spec specialist-remaining-issues 2026-12-10 §3.2, §3.3). */
+const SHAPE_CORRECTIONS: Partial<Record<RejectedShape, string>> = {
+	not_object: systemContext(
+		"dialogue.contexts.specialist-turn.correction-not-object",
+		{},
+	),
+	empty: systemContext(
+		"dialogue.contexts.specialist-turn.correction-empty",
+		{},
+	),
+};
 const GUIDANCE_RULES = systemContext(
 	"dialogue.contexts.specialist-turn.knowledge-guidance",
 	{},
@@ -132,9 +144,12 @@ export const correctionMessage = (
 	raw: string,
 	violations: ReturnType<typeof specialistViolations>,
 	callsLeft: number,
+	shape?: RejectedShape,
 ) =>
 	rejectedOutputMessage(
-		[CORRECTION, HOST_RULES].join("\n"),
+		[CORRECTION, shape && SHAPE_CORRECTIONS[shape], HOST_RULES]
+			.filter(Boolean)
+			.join("\n"),
 		raw,
 		violations,
 		callsLeft,

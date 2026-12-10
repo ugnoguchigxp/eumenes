@@ -1,0 +1,2 @@
+# Source: api/domains/dialogue/service/specialist-prompt.ts
+text = '''直前の出力は空でした。契約どおりのJSONオブジェクトを一つ返します。'''

@@ -10,13 +10,15 @@ export type RunEndState = "completed" | "failed" | "interrupted" | "cancelled";
 /**
  * What the rest of the system learns when a run ends, in the transaction that ends it: the steward is told,
  * whatever the way it ended.
- * A specialist session's turn is neither: its work is released from the turn and nothing is learned from it.
+ * A specialist session's turn is neither: its work is released from the turn and nothing is learned from it. A turn
+ * that ended with the host's failure notice (completed with an error) does not count as its guidance succeeding.
  */
 export function runEndedInTransaction(
 	deps: Pick<DialogueDeps, "steward" | "specialist" | "clock">,
 	tx: Database,
 	run: Run,
 	state: RunEndState,
+	error: string | null = null,
 ): void {
 	if (run.specialistSessionId) {
 		releaseSpecialistTurn(deps, tx, run);
@@ -24,7 +26,7 @@ export function runEndedInTransaction(
 			tx,
 			run.specialistSessionId,
 			run.id,
-			state === "completed",
+			state === "completed" && error === null,
 		);
 		return;
 	}
@@ -67,7 +69,7 @@ export function endRun(
 		return false;
 	afterTransition?.();
 	deps.larm.noteAnswerEndInTransaction?.(tx, run.id);
-	runEndedInTransaction(deps, tx, run, state);
+	runEndedInTransaction(deps, tx, run, state, error);
 	if (state === "failed" || state === "interrupted")
 		deps.debugDiagnostics?.enqueue(tx, run.conversationId, run.id);
 	return true;

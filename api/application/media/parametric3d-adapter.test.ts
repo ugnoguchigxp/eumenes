@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openStore } from "../../infrastructure/sqlite";
 import {
+	createFormaCliExecutor,
 	createParametric3d,
 	type FormaExecutor,
 } from "../../domains/parametric3d";
@@ -54,14 +55,17 @@ const executor: FormaExecutor = {
 	preview: async () => new Uint8Array([1]),
 };
 
-function setup(options: Parametric3dAdapterOptions = {}) {
+function setup(
+	options: Parametric3dAdapterOptions = {},
+	forma: FormaExecutor = executor,
+) {
 	const dir = mkdtempSync(
 		join(import.meta.dir, "../../..", ".parametric3d-adapter-test-"),
 	);
 	dirs.push(dir);
 	const store = openStore(join(dir, "db.sqlite3"), [...migrations]);
 	closes.push(() => store.close());
-	const service = createParametric3d({ executor });
+	const service = createParametric3d({ executor: forma });
 	return {
 		store,
 		service,
@@ -77,6 +81,7 @@ test("describe registers the session workspace and screen operations", () => {
 		"parametric3d.delete",
 		"parametric3d.rename",
 		"parametric3d.restore",
+		"parametric3d.tilt",
 		"parametric3d.screen-restore",
 	]);
 	expect(described.workspaces.has("workspace:parametric3d.script@1")).toBe(
@@ -344,3 +349,45 @@ test("restore_version hands the specialist the restored draft for its next edit"
 		}),
 	).rejects.toThrow("generation_in_progress");
 });
+
+const realForma = createFormaCliExecutor();
+(realForma.available() ? test : test.skip)(
+	"tilt_part hands the specialist the measured before and after and the tilted draft; the screen cannot tilt",
+	async () => {
+		const s = setup({}, realForma);
+		const workRef = await drafted(
+			s,
+			'units("mm")\nback = box(400, 20, 450, at=(0, 180, 0), z0=420)',
+		);
+		const runId = crypto.randomUUID();
+		await s.store.write((db) =>
+			s.adapter.session!.beginTurnInTransaction(db, workRef, runId),
+		);
+		const specialist = {
+			kind: "specialist",
+			sessionId: crypto.randomUUID(),
+			runId,
+			conversationId: "c1",
+			workRef,
+		};
+		const input = {
+			part: "back",
+			topToward: "+y",
+			degrees: 10,
+			keep: "bottom",
+		};
+		const done = await invoke(s, "parametric3d.tilt", input, specialist);
+		expect(done.resultRefs).toEqual([]);
+		expect(done.answerContext).toMatchObject({
+			state: "tilted",
+			revision: 2,
+			top: { before: [0, 180, 870] },
+		});
+		expect((done.answerContext as { document: string }).document).toContain(
+			"# [tilt] topToward=+y degrees=10 keep=bottom",
+		);
+		await expect(invoke(s, "parametric3d.tilt", input)).rejects.toThrow(
+			"origin_not_allowed",
+		);
+	},
+);

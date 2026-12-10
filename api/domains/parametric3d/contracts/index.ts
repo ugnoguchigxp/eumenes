@@ -104,12 +104,16 @@ export interface FormaExecutor {
 }
 
 export class Parametric3dError extends Error {
-	constructor(readonly code: string) {
+	constructor(
+		readonly code: string,
+		/** A short repair hint for the specialist (never a definition). */
+		readonly detail?: string,
+	) {
 		super(code);
 	}
 }
-export function fail(code: string): never {
-	throw new Parametric3dError(code);
+export function fail(code: string, detail?: string): never {
+	throw new Parametric3dError(code, detail);
 }
 
 export const projectTitle = z.string().trim().min(1).max(limits.titleLength);
