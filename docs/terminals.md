@@ -20,7 +20,7 @@
 
 ## 作業依頼（会話からの直接依頼と Kanban の土台）
 
-Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`）** に保存し、commit した後に送信器が PTY へ送る。会話からの依頼は `claude-code.handoff`（write）が呼び出し側の writer transaction の中で `enqueueInTransaction`（`owner: direct`、`mode: work`、`target: current` か `new`）を呼ぶ。Kanban は同じ公開操作を `owner: kanban:<cardId>` で使う。 [Kanban の計画](../spec/.todo/kanban-claude-code-plan-2026-10-14.md)
+Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`）** に保存し、commit した後に送信器が PTY へ送る。会話からの依頼は `claude-code.handoff`（write）が呼び出し側の writer transaction の中で `enqueueInTransaction`（`owner: direct`、`mode: work`、`target: current` か `new`）を呼ぶ。Kanban は同じ公開操作を `owner: kanban:<cardId>` で使う。 [Kanban の計画](../spec/.archived/kanban-claude-code-plan-2026-10-14.md)
 
 | 状態 | 意味 |
 | --- | --- |

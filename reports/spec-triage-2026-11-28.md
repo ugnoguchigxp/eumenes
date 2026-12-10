@@ -13,9 +13,9 @@
 
 ## やらない旧案
 
-一般的な利用者目的は捨てず、[現行方式で引き継ぐ目的](../spec/.todo/current-continuity-and-safety.md) に残した。以下は個別方式の判断である。
+一般的な利用者目的は捨てず、[現行方式で引き継ぐ目的](../spec/.archived/current-continuity-and-safety.md) に残した。以下は個別方式の判断である。
 
-旧Routerの撤去は[会話の性能・負債計画](../spec/.todo/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md)、旧TODOの廃止は[依頼項目の設計](../spec/.todo/toolchain-assignment-as-research-2026-11-25.md)、Pursuit・Collaborationの方針は[専門担当の設計](../spec/.archived/specialist-evaluator-design-2026-11-13.md)に記録されている。REST全面統一と物体認識の独自学習は、それぞれの未合意・保留状態と現状の必要性を踏まえた**今回の整理判断**であり、過去に利用者が明示的に中止したという意味ではない。
+旧Routerの撤去は[会話の性能・負債計画](../spec/.archived/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md)、旧TODOの廃止は[依頼項目の設計](../spec/.archived/toolchain-assignment-as-research-2026-11-25.md)、Pursuit・Collaborationの方針は[専門担当の設計](../spec/.archived/specialist-evaluator-design-2026-11-13.md)に記録されている。REST全面統一と物体認識の独自学習は、それぞれの未合意・保留状態と現状の必要性を踏まえた**今回の整理判断**であり、過去に利用者が明示的に中止したという意味ではない。
 
 | 文書 | やらない理由 |
 | --- | --- |
@@ -43,7 +43,7 @@
 
 ## 今後取り組むもの
 
-個別の残件と実施状況は [一覧](../spec/.todo/README.md) を正本とする。記載は今後取り組む内容で、未合意案の実装承認や、外部への送信・サーバー操作の許可ではない。
+個別の残件と実施状況は [一覧](../spec/.archived/README.md) を正本とする。記載は今後取り組む内容で、未合意案の実装承認や、外部への送信・サーバー操作の許可ではない。
 
 ## 直下に残す現行資料
 

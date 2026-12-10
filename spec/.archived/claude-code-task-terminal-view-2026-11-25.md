@@ -11,7 +11,7 @@
 
 利用者の要望（2026-11-25）: 「専門の担当が見る形で構わないが、Claude Code のアーティファクトを見て経過を見守りたい」。
 
-[専任サブエージェント設計](../.todo/claude-code-managed-task-design-2026-11-15.md) の実行方式（専任担当が Claude Agent SDK の runner を監督する）は変えない。同設計の 374 行目「初期版の利用者向け表示は既存のTODO、質問、通知とwork照会で満たす」を改め、端末アーティファクト「Claude Code」（`artifact:terminals.workspace`）に、専任担当が動かす実行を**読み取り専用の見守りペイン**として出す。
+[専任サブエージェント設計](../.archived/claude-code-managed-task-design-2026-11-15.md) の実行方式（専任担当が Claude Agent SDK の runner を監督する）は変えない。同設計の 374 行目「初期版の利用者向け表示は既存のTODO、質問、通知とwork照会で満たす」を改め、端末アーティファクト「Claude Code」（`artifact:terminals.workspace`）に、専任担当が動かす実行を**読み取り専用の見守りペイン**として出す。
 
 ## 1. 現状（2026-11-25 の本番 DB とログで確認）
 
@@ -100,7 +100,7 @@
 ## 6. 範囲外
 
 - 実行方式を PTY に戻すこと、実行中の Claude Code へ端末から直接入力すること。
-- 作業一覧の状態（`todo` のまま）や重複依頼の防止。別に進んでいる[TODO廃止の設計](../.todo/toolchain-assignment-as-research-2026-11-25.md)と合わせて扱う。
+- 作業一覧の状態（`todo` のまま）や重複依頼の防止。別に進んでいる[TODO廃止の設計](../.archived/toolchain-assignment-as-research-2026-11-25.md)と合わせて扱う。
 - 監督つき実行（`origin: supervised`、登録目標）の表示。開発監督の画面側で扱う。
 
 ## 7. 検証

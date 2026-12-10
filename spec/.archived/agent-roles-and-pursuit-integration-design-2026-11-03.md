@@ -20,9 +20,9 @@
 
 | 正本・確認箇所 | 現在の契約・実装 | 本書での扱い |
 | --- | --- | --- |
-| [会話エージェントをAgencyに置き換える設計](../.todo/agency-conversation-agent-design-2026-10-25.md)、[自律行動の接続](agency-autonomy-integration-2026-11-02.md)、`api/application/agency/` | 会話の返答と関心・意図・自律行動をAgencyが判断する。自律調査は保存済みのintent/candidate/ticketを出所とし、利用者messageを作らない | 主人格と仕事を始める動機を維持。Pursuitへ人格・関心形成の責任を移さない |
+| [会話エージェントをAgencyに置き換える設計](../.archived/agency-conversation-agent-design-2026-10-25.md)、[自律行動の接続](agency-autonomy-integration-2026-11-02.md)、`api/application/agency/` | 会話の返答と関心・意図・自律行動をAgencyが判断する。自律調査は保存済みのintent/candidate/ticketを出所とし、利用者messageを作らない | 主人格と仕事を始める動機を維持。Pursuitへ人格・関心形成の責任を移さない |
 | [会話入力仕様](../conversation-input-spec-2026-10-26.md) §7〜10、[ContextWindow仕様](../context-window-spec-2026-10-24.md) §6 | 会話からの依頼、TODO、質問への回答・訂正・取消、結果のHost notice。結果全文をStateへ持ち越さない | Pursuitも会話上は一件の仕事として見せる。内部の試行を会話のTODOへ逐一展開しない |
-| [単発型・協働型の設計](../.todo/subagent-task-and-session-agents-design-2026-10-18.md) §4〜6、`dialogue/service/specialist-*.ts` | 単発型は結果を通常担当へ返す。協働型は会話の宛先を引き継ぐ。作業領域はdomain、sessionはdialogueが所有 | 4役割は責務の分類。単発／協働というライフサイクルの分類と併存させる |
+| [単発型・協働型の設計](../.archived/subagent-task-and-session-agents-design-2026-10-18.md) §4〜6、`dialogue/service/specialist-*.ts` | 単発型は結果を通常担当へ返す。協働型は会話の宛先を引き継ぐ。作業領域はdomain、sessionはdialogueが所有 | 4役割は責務の分類。単発／協働というライフサイクルの分類と併存させる |
 | [ツールチェーンの登録](../../docs/toolchain-extension.md)、`tool-runtime/contracts/adapters.ts` | bundle・profile・SKILL・binding・登録adapterで能力を接続。task lifecycleと非同期operation追跡の接点がある | 新しい発話別dispatcherや専用の外部実行経路を作らず、既存経路へ接続する |
 | 同文書「日常の複数操作を接続するtask型」、`task-execution.bundle.dormant.json` | 汎用の`task.execute`は休止中。親実行の実装自体は存在し、Pipelineにも使う | 公開済みの万能親担当があるとは扱わない。休止中の親判断ループをPursuitの上に重ねない |
 | [Pipeline設計](task-pipeline-design-2026-10-22.md) §13、`agent-runtime/service/execution-pipeline.ts` | 公開した版を固定手順で実行し、子の確定結果を受け渡す。実行中のamendは非対応 | 確定手順の進行は既存Pipelineが担当。Pursuitは制作・検査・修正、必要なら別実行の判断を担う |

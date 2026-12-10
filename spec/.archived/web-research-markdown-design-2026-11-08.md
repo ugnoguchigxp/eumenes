@@ -37,7 +37,7 @@
 | `api/domains/markdown/service/archive-save.ts`、`archive-content.ts`、`api/application/markdown/markdown-composition.ts` | Queue、一回のPUT、固定IDと入力、digest照合、GETのみの確認、競合・結果不明、接続bindingを再利用する。現行enqueueはPlate workspaceに結び付くため、未編集Markdownの新規保存入口が不足 |
 | `api/domains/markdown/service/archive-library.ts`、`web/src/domains/markdown/toolchain-adapter.tsx` | `recovery=""` の文書は、Webで既存Plate取込みを行って編集できる。backendで空のPlate文書や擬似的な復元情報を作る必要はない |
 | `api/application/scratch/scratch-composition.ts`、`api/domains/scratch/` | Markdown MIME・SSDへの書込み・容量・貸出・起動寿命・HTTP取得・会話の成果物登録がある。Pursuit runtimeには通常のagent-runtimeの `scratch.write` がそのまま付くわけではないため、applicationの接続が必要 |
-| [文書ライブラリ引継ぎ](../reference/larm-document-library-handoff-2026-11-07.md)、[Markdown保存設計](../.todo/markdown-larm-documents-integration-2026-11-07.md) | LARMの文書APIと既存credentialで保存する。Docling本体の起動は不要。現行GET/PUTと拡張APIの両方を考慮する |
+| [文書ライブラリ引継ぎ](../reference/larm-document-library-handoff-2026-11-07.md)、[Markdown保存設計](../.archived/markdown-larm-documents-integration-2026-11-07.md) | LARMの文書APIと既存credentialで保存する。Docling本体の起動は不要。現行GET/PUTと拡張APIの両方を考慮する |
 
 指示だけの変更では、Pursuitに未接続の保存先とsession以外の書込み入口は増えない。追加コードの根拠は上の公開契約の不足であり、意味判断をコードに移すためではない。
 

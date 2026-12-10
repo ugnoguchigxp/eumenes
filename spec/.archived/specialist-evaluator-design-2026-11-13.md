@@ -1,14 +1,14 @@
 # 用途別サブエージェントと任意のEvaluator
 
-> **2026-12-06、開発停止中。** `eumenes_evaluator` を Eumenes 本体の統合対象と今後の作業から除外した。現在の評価経路は [SKILLを使う評価サブエージェント](../.todo/skill-based-review-design-2026-11-14.md) を参照。
+> **2026-12-06、開発停止中。** `eumenes_evaluator` を Eumenes 本体の統合対象と今後の作業から除外した。現在の評価経路は [SKILLを使う評価サブエージェント](../.archived/skill-based-review-design-2026-11-14.md) を参照。
 >
-> 本文は提案当時の記録。Pursuit と Collaboration に関する継続事項は [現行方式で引き継ぐ目的](../.todo/current-continuity-and-safety.md) を参照。
+> 本文は提案当時の記録。Pursuit と Collaboration に関する継続事項は [現行方式で引き継ぐ目的](../.archived/current-continuity-and-safety.md) を参照。
 
 2026-11-13 設計案。PursuitとCollaborationの廃案、およびEvaluatorの任意利用は利用者の方針。以下の後継担当の構成、移行順、初回の評価範囲は合意前の提案。
 
 ## 後継担当
 
-通常の会話担当が依頼の目的を捉え、既存の能力検索と委譲を使って担当を選ぶ。一件の仕事を受けて結果を返す単発型と、利用者と同じ下書きを編集するセッション型を使い分ける。各担当の目的、手順、許可する操作を版付きのprofile・Skill・bindingとして登録し、既存の実行機構と所有領域に接続する。依頼の意味と次の作業はモデルが判断し、ホストが引数・権限・期限・結果の有効性を検査する。 [既存の担当と実行方式](../.todo/subagent-task-and-session-agents-design-2026-10-18.md#5-二つの型) · [登録手順](../../docs/toolchain-extension.md)
+通常の会話担当が依頼の目的を捉え、既存の能力検索と委譲を使って担当を選ぶ。一件の仕事を受けて結果を返す単発型と、利用者と同じ下書きを編集するセッション型を使い分ける。各担当の目的、手順、許可する操作を版付きのprofile・Skill・bindingとして登録し、既存の実行機構と所有領域に接続する。依頼の意味と次の作業はモデルが判断し、ホストが引数・権限・期限・結果の有効性を検査する。 [既存の担当と実行方式](../.archived/subagent-task-and-session-agents-design-2026-10-18.md#5-二つの型) · [登録手順](../../docs/toolchain-extension.md)
 
 | 仕事 | 後継の案 |
 | --- | --- |

@@ -25,7 +25,7 @@
 
 インストール済みTypeScript SDKのUsage型には入力・出力・キャッシュ読取・作成・推論出力がある。ただし、このアプリのCodex接続はapp-server経路なので、SDKの型に項目があることを、実際に現在保存できている根拠とはしない。
 
-関連する既存設計: [Live](../.todo/live-voice-design-2026-10-31.md)、[指定LLMの継承](../.todo/subagent-selected-llm-fix-2026-10-31.md)。登録方法は[toolchain拡張](../../docs/toolchain-extension.md)と[検証手順](../../docs/toolchain-extension-verification.md)に従う。
+関連する既存設計: [Live](../.archived/live-voice-design-2026-10-31.md)、[指定LLMの継承](../.archived/subagent-selected-llm-fix-2026-10-31.md)。登録方法は[toolchain拡張](../../docs/toolchain-extension.md)と[検証手順](../../docs/toolchain-extension-verification.md)に従う。
 
 ## 3. 外部仕様から決まる表示
 

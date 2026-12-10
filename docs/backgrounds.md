@@ -30,7 +30,7 @@
 
 取得から1分以内の表示・フォーカス・通信復帰では前回結果を共有し、ローカルのCPU・Memory・SSD計測もbackendで1分間共有する。監視の通常取得はログに出さず、状態変化は残す。音声側のLARM準備確認も同じ接続・同じ状態の重複ログを出さない（[頻度の修正](../spec/.archived/spatial-polling-frequency-fix-2026-10-31.md)）。
 
-CPU・Memory・SSD・Backendと既存5サービスの状態は既存APIを利用する。LARM4体は既存のControl認証を使う読み取り専用監視APIへ接続する。個別の計測時刻・取得品質・履歴欠落を保持する。約1分の定期確認の間は、取得時に有効だった前回値を表示し、10秒の期限を超えただけでは画面の警告・停止を行わない。受信前から古い計測、取得失敗・世代不一致・3分以上の更新停止は区別する。時刻は1回だけ表示し、履歴は確認済み範囲と欠落を分ける。サービスは実行記録と設定経路を表示し、API取得時刻を疎通時刻とは呼ばない。詳細は[表示修正](../spec/.archived/spatial-status-display-fix-2026-10-31.md)。外部連携は引き続き未計測で、他サービスの状態を流用しない。言語・画像・楽曲の監視はAPIに残るが新しい形へ勝手に割り当てない。LARM本番APIの公開と実画面確認は[接続設計の記録](../spec/.todo/larm-spatial-monitoring-integration-design-2026-10-18.md)を参照する。
+CPU・Memory・SSD・Backendと既存5サービスの状態は既存APIを利用する。LARM4体は既存のControl認証を使う読み取り専用監視APIへ接続する。個別の計測時刻・取得品質・履歴欠落を保持する。約1分の定期確認の間は、取得時に有効だった前回値を表示し、10秒の期限を超えただけでは画面の警告・停止を行わない。受信前から古い計測、取得失敗・世代不一致・3分以上の更新停止は区別する。時刻は1回だけ表示し、履歴は確認済み範囲と欠落を分ける。サービスは実行記録と設定経路を表示し、API取得時刻を疎通時刻とは呼ばない。詳細は[表示修正](../spec/.archived/spatial-status-display-fix-2026-10-31.md)。外部連携は引き続き未計測で、他サービスの状態を流用しない。言語・画像・楽曲の監視はAPIに残るが新しい形へ勝手に割り当てない。LARM本番APIの公開と実画面確認は[接続設計の記録](../spec/.archived/larm-spatial-monitoring-integration-design-2026-10-18.md)を参照する。
 
 接続断（disconnected）は紫、faultは赤で区別し、無接続の光の時間変化は止める。LARMのあるLANの外ではLARM経由の用途とLARM4体の不達をunknown（`larm_off_lan`）にする（[§12](../spec/.archived/spatial-monitoring-eumenes-design-2026-10-18.md)）。取得失敗時はBackendをdisconnected、他をstaleへ。明示的な状態プレビューだけはデモ値を優先する。デモは実測として保存・表示しない。既存の監視判定の正本は[実測接続の設計](../spec/.archived/spatial-monitoring-eumenes-design-2026-10-18.md)。
 

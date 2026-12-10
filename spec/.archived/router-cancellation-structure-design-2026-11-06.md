@@ -45,4 +45,4 @@ live：既存20件を変更せず比較し、別の仕事名・曖昧な複数�
 
 ### 取消先に agency 自身の調べものを含めない（2026-11-12）
 
-構造解析へ渡す取消候補は、利用者が頼んだ仕事に限る。agency が自分で始めた調べものは台帳に載るが、候補にも取消先にもしない。経緯と変更箇所は [agency-agenda-integration](../.todo/agency-agenda-integration-2026-11-11.md) の「agency の調べものは会話のルーターの候補にしない」。
+構造解析へ渡す取消候補は、利用者が頼んだ仕事に限る。agency が自分で始めた調べものは台帳に載るが、候補にも取消先にもしない。経緯と変更箇所は [agency-agenda-integration](../.archived/agency-agenda-integration-2026-11-11.md) の「agency の調べものは会話のルーターの候補にしない」。

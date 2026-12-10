@@ -199,7 +199,7 @@ tool定義は全生成・全段階で同じ一組とし、推定2,000 token以�
 
 ### 6.3 生成の形
 
-- 会話エージェントは eumenes-agency である（[会話エージェントを agency に置き換える設計](.todo/agency-conversation-agent-design-2026-10-25.md)、2026-10-25 合意）。返答は agency の `runRespond` が行い、hostはモデルの呼出し（`executeStream`）と固定のtoolの実行を渡す。
+- 会話エージェントは eumenes-agency である（[会話エージェントを agency に置き換える設計](.archived/agency-conversation-agent-design-2026-10-25.md)、2026-10-25 合意）。返答は agency の `runRespond` が行い、hostはモデルの呼出し（`executeStream`）と固定のtoolの実行を渡す。
 - 1回の生成で、話す・記憶を読む・担当を検索する・依頼する・仕事を操作する、を組み合わせて選べる。toolを呼んだ場合は、tool結果を受けて続ける。同じ先頭なので、続きの呼出しはキャッシュが効く。
 - タスクの依頼かどうかを判断する回を設けない。会話の流れでツールが必要と判断したら、その返答の中で担当を使う。発言の分類（`kind`・`freshness`・`impact`・`approved`）は出させず、分類と行動の突き合わせ（根拠のない回答の検査）もしない。
 - 断りは本文で話す。承認は依頼toolの`approve`、影響は依頼toolの`impact`で表す（§6.7）。
@@ -253,6 +253,7 @@ tool定義は全生成・全段階で同じ一組とし、推定2,000 token以�
 - 切替の間の利用者の発言は専門担当へ直接届く（`dialogue/service/specialist-intake.ts`）。専門担当へ渡した時点で、その発言を処理済みにする（§8.2）。会話エージェントのA2には入れない。
 - 受付から処理までの間にsessionが終わった場合は、現行の`addresseeMatches`と同じく、宛先が一致しない発言を会話エージェントの未処理の発言として扱う。
 - 切替の間の発言も出来事として`log`に残す。専門担当の発言は`said`（`by: specialist`、toolchainのID付き）とする。会話エージェントは、切替が終わった後にそれまでの流れを知っている。
+- 改訂（2026-12-09、[専用エージェントの記憶の共有](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §4.1・§4.4）: 担当が受けた発言を会話エージェントから外す仕組みは、記憶の印（`specialist_dialogue`）ではなく dialogue の宛先の記録 `dialogue_session_messages` になる。新しい発言は記憶から外さない。`session.screenBound` の担当では、送信時の画面が宛先を決め、`addresseeMatches` は `{ screen: artifactRevisionId }` の形も照合する（結果の session がその画面の担当なら一致）。担当は1発言だけを会話エージェントへ渡せる（`pass`。session は active のまま）。
 
 ## 7. 予算と作業領域
 
@@ -587,7 +588,7 @@ cacheの区切りは、system末尾・`profile`末尾・`episode`末尾・`log`�
 
 ## 16. Agency
 
-- 会話エージェントは agency（eumenes-agency）である。利用者の発言への返答（`runRespond`）、自発発話（発話後・沈黙後の`decide`）、TODOの報告はすべて agency が行う（[設計](.todo/agency-conversation-agent-design-2026-10-25.md)）。agency は常に動き、ON/OFFの設定はない。推論はすべて Eumenes に設定された会話のLLMで行う。
+- 会話エージェントは agency（eumenes-agency）である。利用者の発言への返答（`runRespond`）、自発発話（発話後・沈黙後の`decide`）、TODOの報告はすべて agency が行う（[設計](.archived/agency-conversation-agent-design-2026-10-25.md)）。agency は常に動き、ON/OFFの設定はない。推論はすべて Eumenes に設定された会話のLLMで行う。
 - 返答の system の先頭は agency の`respondSystem`（自然な会話の基本・人格・音声の文体・感情・ツールの使い方。設定で決まる）。agency の変わる状態（意図・候補・関心の要約）は`now.agency`に置く。
 - Agencyの自発的な発言は`log`の出来事（`said`、`origin: spontaneous`）にする（§8.2）。
 - 本人の記憶と、エージェント自身の関心を混ぜない。Agencyの内部メモは記憶ツールで返さない。

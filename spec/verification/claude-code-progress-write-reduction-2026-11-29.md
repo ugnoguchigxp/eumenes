@@ -1,6 +1,6 @@
 # Claude Codeの表示用進捗の書き込み削減 検証結果
 
-2026年11月29日 JST。基準コミットは `7b75df34`。変更版は同じコミットに今回の差分を重ねた固定コピーで検証した。 [実装計画](../.todo/sqlite-write-reduction-and-shutdown-plan-2026-11-29.md)
+2026年11月29日 JST。基準コミットは `7b75df34`。変更版は同じコミットに今回の差分を重ねた固定コピーで検証した。 [実装計画](../.archived/sqlite-write-reduction-and-shutdown-plan-2026-11-29.md)
 
 ## 一時DBでの書き込み計測
 

@@ -12,4 +12,4 @@
 - 固定コピーで `bun run verify -- --domain conversation --domain docling --domain kanban` が合格した。Bun 318件、Web 131件、DesignSystem 3件が合格し、Bun 2件はスキップした。対象外の警告12件は検証レポートに記録した。変更した4ファイルは作業ツリーと固定コピーで一致した。
 - 画面の回帰試験では固定のHTTP応答を使った。稼働環境での発生頻度と修正後の動作は未確認。
 
-[画面の回帰試験](../../web/src/App.smoke.test.tsx) · [更新処理](../../web/src/queryKeys.ts) · [元の調査と残件](../.todo/tts-ack-latency-2026-11-15.md#会話体験の追加レビュー)
+[画面の回帰試験](../../web/src/App.smoke.test.tsx) · [更新処理](../../web/src/queryKeys.ts) · [元の調査と残件](../.archived/tts-ack-latency-2026-11-15.md#会話体験の追加レビュー)

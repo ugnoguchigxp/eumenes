@@ -359,9 +359,9 @@ bunx playwright test tests/browser/task-execution.spec.ts tests/browser/browser-
 ## 15 関連する設計
 
 - [ツールチェーンの登録と拡張](../../docs/toolchain-extension.md) と [検証手順](../../docs/toolchain-extension-verification.md)
-- [単発型と協働型](../.todo/subagent-task-and-session-agents-design-2026-10-18.md)。共有・非同期能力のP3は本計画の子実行接続と整合させるが、session全体への共有機能展開は別作業とする
-- [ContextWindow仕様](../context-window-spec-2026-10-24.md)、[時間制限](../.todo/toolchain-time-limits-design-2026-10-18.md)
-- [ブラウザ](../.todo/browser-tabs-toolchain-design-2026-10-18.md)、[実行Scriptと進捗](../.todo/browser-script-progress-ui-design-2026-10-20.md)
-- [ブラウザによるサービス内検索](../.todo/browser-service-search-design-2026-10-21.md)は別の設計案。子の関連付け・原文参照・完了配送が先に実装された場合はその公開契約を再利用し、別の台帳や通知機構を増やさない。本計画は同案全体の先行実装を必須にしない
+- [単発型と協働型](../.archived/subagent-task-and-session-agents-design-2026-10-18.md)。共有・非同期能力のP3は本計画の子実行接続と整合させるが、session全体への共有機能展開は別作業とする
+- [ContextWindow仕様](../context-window-spec-2026-10-24.md)、[時間制限](../.archived/toolchain-time-limits-design-2026-10-18.md)
+- [ブラウザ](../.archived/browser-tabs-toolchain-design-2026-10-18.md)、[実行Scriptと進捗](../.archived/browser-script-progress-ui-design-2026-10-20.md)
+- [ブラウザによるサービス内検索](../.archived/browser-service-search-design-2026-10-21.md)は別の設計案。子の関連付け・原文参照・完了配送が先に実装された場合はその公開契約を再利用し、別の台帳や通知機構を増やさない。本計画は同案全体の先行実装を必須にしない
 - [Pursuitの位置付け](../../../eumenes_pursuit/spec/host-contract-v1.md)。別の長期リサーチ担当であり、本計画から起動しない
 - [Harness2の実装](https://github.com/google-research/harness2/tree/1cfe254e8d25b15f37048c3730134686abe60335)。常時Contextと必要時のSkill・独立した担当・実行記録の分離だけを参考にする

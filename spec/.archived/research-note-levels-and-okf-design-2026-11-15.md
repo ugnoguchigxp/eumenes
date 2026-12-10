@@ -8,7 +8,7 @@
 - 会話エージェントに似たツールを複数提示せず、SystemContextを肥大化させない。
 - メモを再利用できるMarkdownとして保存する。OKFのYAML部分は後回しにする。会話側の短い利用規則と、調査側の詳しい指示を分ける。
 
-参照した既存設計は [web.note](web-note-codex-search-2026-11-11.md)、[agencyのメモ保存](../.todo/agency-agenda-integration-2026-11-11.md)、[Markdown文書](../../docs/markdown.md)、[登録手順](../../docs/toolchain-extension.md)。
+参照した既存設計は [web.note](web-note-codex-search-2026-11-11.md)、[agencyのメモ保存](../.archived/agency-agenda-integration-2026-11-11.md)、[Markdown文書](../../docs/markdown.md)、[登録手順](../../docs/toolchain-extension.md)。
 
 利用者が示した [電通総研の記事](https://aitc.dentsusoken.com/column/ai-okf-practical-guide-ai-ready-knowledge/) の用途を基に、形式の正本は [Google CloudのOKF v0.2仕様](https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md) とする。v0.2は生成履歴を `generated`、出典を `sources` に置く。`index.md` と `log.md` は任意である。以下の保存場所、型名、実装範囲はEumenes向けの提案であり、OKFが要求する固有仕様ではない。
 

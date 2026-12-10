@@ -17,7 +17,7 @@
 
 **最新の対応範囲（2026-11-06）。** 利用者は、既存の通知ダイアログと完了音で気付けるため、会話エージェントによる完了報告も結果通知の追加・改善も不要と明示した。EUM003の追加案は撤回し、修正対象と依存条件から外す。以下に残す過去の観測を、追加報告の実装理由に再利用しない。実行漏れと保留回答の誤配は引き続き修正対象である。
 
-2026年11月6日、EUM005と復元演習EUM013を完了した。EUM001・002では案Aを不採用とし、案Bと合意済みの取消先選択を実装した。現在の採用候補はRouter契約7/5・構造指示v8。Pipelineの回答/取消がcommand経路へ流れる接続漏れ、二操作を子一件にまとめる計画指示、取消後に残る質問、compute候補の会話スコープ、厳密出力flagの未接続を修正した。自然会話で依存・独立・同担当の二子実行、同じ親への回答、取消と古い回答の非再開を観測した。一方、判定のばらつきと余分な確認は残り、保存済み入口route/8秒へ復元している。EUM001・002・004は全体受入済みとしない。EUM003は対応対象外。EUM006は固定20件と追加9件で比較している。[第1段階の設計・結果](.todo/project-issues-first-batch-2026-11-06.md)と[検証記録](verification/project-issues-first-batch-2026-11-06/README.md)を参照する。進行中の保守性改修は重複実施していない。
+2026年11月6日、EUM005と復元演習EUM013を完了した。EUM001・002では案Aを不採用とし、案Bと合意済みの取消先選択を実装した。現在の採用候補はRouter契約7/5・構造指示v8。Pipelineの回答/取消がcommand経路へ流れる接続漏れ、二操作を子一件にまとめる計画指示、取消後に残る質問、compute候補の会話スコープ、厳密出力flagの未接続を修正した。自然会話で依存・独立・同担当の二子実行、同じ親への回答、取消と古い回答の非再開を観測した。一方、判定のばらつきと余分な確認は残り、保存済み入口route/8秒へ復元している。EUM001・002・004は全体受入済みとしない。EUM003は対応対象外。EUM006は固定20件と追加9件で比較している。[第1段階の設計・結果](.archived/project-issues-first-batch-2026-11-06.md)と[検証記録](verification/project-issues-first-batch-2026-11-06/README.md)を参照する。進行中の保守性改修は重複実施していない。
 
 ## 一覧
 
@@ -80,7 +80,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 **分かっていることと未確定部分。** 同じ環境でカードの例文「計算結果を使って別の作業を実行して」はPipelineを0.911で選んだ。hostはRouterのrow9をPipelineへ渡す実装を持つため、「hostが複数作業判定を常に捨てる」という原因ではない。候補の提示、採点、構造解析、保存設定のどこを変えるべきかは比較が必要。
 
-**着手箇所。** [実接続の詳細](.todo/pipeline-0.1.0-hardening-2026-11-06.md)、[選択記録](verification/pipeline-0.1.0-2026-11-06/live/routing-summary.json)、[試験会話](verification/pipeline-0.1.0-2026-11-06/live/conversations.jsonl)、[Router接続](../api/domains/dialogue/service/routed-package.ts)、[選択後の実行](../api/domains/dialogue/service/routed-router.ts)、[導入設計](.archived/router-package-integration-2026-11-04.md)。aのrunは `547b3539-e2a5-4fed-8646-3513c9b4596a`。
+**着手箇所。** [実接続の詳細](.archived/pipeline-0.1.0-hardening-2026-11-06.md)、[選択記録](verification/pipeline-0.1.0-2026-11-06/live/routing-summary.json)、[試験会話](verification/pipeline-0.1.0-2026-11-06/live/conversations.jsonl)、[Router接続](../api/domains/dialogue/service/routed-package.ts)、[選択後の実行](../api/domains/dialogue/service/routed-router.ts)、[導入設計](.archived/router-package-integration-2026-11-04.md)。aのrunは `547b3539-e2a5-4fed-8646-3513c9b4596a`。
 
 **対応方向。** まず既存Routerへの入力・候補の説明・評価データ・保存設定で改善できるか比較する。別entryや新しい優先規則を選ぶ場合は差分を設計合意する。発話例、接続名、地名に反応する専用分岐は追加しない。
 
@@ -104,7 +104,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 **2026-11-06・利用者の訂正により対象外。** ツールチェーンは担当へ仕事を渡した後に会話へ戻り、会話エージェントは完了報告をしない。利用者は、現用環境の通知ダイアログと完了音で完了に気付けるため、追加の結果報告や通知の改良は不要と明示した。これは利用者からの運用状況の説明であり、今回新たに実機検証したという意味ではない。
 
-完了時にassistant発言が無いことを不具合として扱い、報告用のLLM呼出しを追加しようとした課題化は撤回する。通知や結果カードを詳しくする案にも置き換えない。[撤回した追加案と範囲](.todo/project-issues-first-batch-2026-11-06.md#eum003-最終報告の追加設計案撤回今回の対応対象外)に記録する。既存の通知ダイアログ・完了音は今回変更しない。
+完了時にassistant発言が無いことを不具合として扱い、報告用のLLM呼出しを追加しようとした課題化は撤回する。通知や結果カードを詳しくする案にも置き換えない。[撤回した追加案と範囲](.archived/project-issues-first-batch-2026-11-06.md#eum003-最終報告の追加設計案撤回今回の対応対象外)に記録する。既存の通知ダイアログ・完了音は今回変更しない。
 
 元のケースa/dで必要な仕事自体が実行されなかった問題はEUM001へ残す。実行件数・引数・親子の状態・取消・重複実行は確認する。報告・通知を追加しないことを、実行漏れや未実行の仕事を成功とすることの許容へ広げない。過去の測定記録と固定事例は履歴として保持し、新しい結果報告の品質を今回の完了条件へ加えない。
 
@@ -116,7 +116,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 固定試験では、実registry・台帳・queueを使い、台本のモデル出力から子タイマー2件を完了する。これは実モデルの選択・計画精度の受入と別である。
 
-**根拠と着手箇所。** [採用版と実接続結果](.todo/pipeline-0.1.0-hardening-2026-11-06.md)、[結合試験](../api/application/pipelines/pipeline-execution.test.ts)、[計画の契約](../api/domains/pipelines/service/definition.ts)、[利用可能な部品](../api/application/pipelines/component-catalog.ts)。
+**根拠と着手箇所。** [採用版と実接続結果](.archived/pipeline-0.1.0-hardening-2026-11-06.md)、[結合試験](../api/application/pipelines/pipeline-execution.test.ts)、[計画の契約](../api/domains/pipelines/service/definition.ts)、[利用可能な部品](../api/application/pipelines/component-catalog.ts)。
 
 **完了条件。** 担当を固定指定しない通常の会話で、依存作業・独立作業を実モデルが計画し、追加回答後も同じ仕事を再開する。子の実行件数・引数・確定結果・生成物と親の状態が一致し、重複実行しないことを確認する。取消、利用不可の部品、不正な計画、一部失敗も確認する。EUM001・002の成功後に行い、入口の未解決で起きる失敗をcoreの不具合として追わない。完了報告や通知の追加・文章品質は受入条件に含めない。
 
@@ -170,7 +170,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 費用不明を0円と見なさず、サブスクリプションとAPI費用も混同しない。背景13件が不要だったとも、この記録だけでは断定しない。
 
-**着手箇所。** [性能](../docs/performance.md)、[利用量](../docs/usage.md)、[当日のPipeline記録](.todo/pipeline-0.1.0-hardening-2026-11-06.md)、既存の推論・利用量台帳。
+**着手箇所。** [性能](../docs/performance.md)、[利用量](../docs/usage.md)、[当日のPipeline記録](.archived/pipeline-0.1.0-hardening-2026-11-06.md)、既存の推論・利用量台帳。
 
 **完了条件。** 文字応答、短い確認、長考、音声、背景更新ごとに、待ち時間・呼出し数・待機・資源・確認できる費用と不明値を分けて記録する。代表条件・冷起動/再利用・入力長・並行仕事を固定し、中央値と遅い側を測る。利用者と許容値を決め、超過時にどの段階で悪化したか辿れる。新しい測定基盤を作る前に既存のログと台帳を再利用する。
 
@@ -256,7 +256,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 **P2・品質評価待ち。** Agencyには観測、関心、候補、予算、wake、返却と状態復旧がある。P0のfixture測定は28ケースを通しているが、実モデルの意味評価と長期運用の有用性を示さない。既存の少数合成試験では、期待した働きかけ4判断のうち2件が参照不備で却下された記録もある。日常の不要な発話・重複調査・有用な機会の見逃しを評価する必要がある。
 
-**根拠と着手箇所。** [自律基盤改善の設計](.todo/agency-autonomy-improvement-design-2026-11-05.md)、[P0結果](verification/agency-shadow-p0-p1/p0-report.md)、[Agencyの組立て](../api/application/agency/)。
+**根拠と着手箇所。** [自律基盤改善の設計](.archived/agency-autonomy-improvement-design-2026-11-05.md)、[P0結果](verification/agency-shadow-p0-p1/p0-report.md)、[Agencyの組立て](../api/application/agency/)。
 
 **完了条件。** 明示された目標・関心、解決済みの問い、訂正・撤回、集中中・離席中、無応答、仕事待ちを含む実モデル評価を行う。実行前の候補比較と実際の働きかけを分け、不要な介入・重複・見逃し・参照却下・呼出し量を記録する。話しかけない判断も評価する。EUM009の背景13件の内訳と便益を照合し、権限や発話上限を緩めて数だけ増やさない。
 
@@ -264,7 +264,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 **P2・実装差分。** 利用者が修復を依頼して外部coding担当へ渡す経路と、P0のfixture計測基盤はある。P1の予約前Shadow、実モデル比較、期限付き試験運用、本採用・棄却・切り戻し、結果を次の改善へ戻す循環全体は未完成。手動修復が動くことと、自律的な改善の効果が実証されたことを混ぜない。
 
-**根拠と着手箇所。** [自律改善計画](.todo/agency-autonomy-improvement-design-2026-11-05.md)、[P0とP1の依頼・受入](.todo/agency-shadow-p0-p1-implementation-request-2026-11-05.md)、[自己改善の採用方針](.todo/harness-self-improvement-design-2026-10-31.md)。後者の旧台帳・自動起票案はそのままの採用仕様ではない。
+**根拠と着手箇所。** [自律改善計画](.archived/agency-autonomy-improvement-design-2026-11-05.md)、[P0とP1の依頼・受入](.archived/agency-shadow-p0-p1-implementation-request-2026-11-05.md)、[自己改善の採用方針](.archived/harness-self-improvement-design-2026-10-31.md)。後者の旧台帳・自動起票案はそのままの採用仕様ではない。
 
 **完了条件。** 既存計画の合意済み範囲から段階を進め、候補1件を事前基準、通常条件との比較、未使用題材、許可された試験運用、採否、悪化時の切り戻しまで通す。候補の予約・予算・冷却等を変えない比較条件を確保する。無人で本番コード・権限・設定を変更せず、不採用と失敗も次の評価へ残す。
 
@@ -274,7 +274,7 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 **P1・現版の受入照合待ち。** Browserの固定試験では、所有者・観測・grant・承認・期限・取消後の遅延返却・private宛先の保護を確認している。利用説明には実機BraveとBridge拡張、実LLMの判断の受入が未実施と残る。11月6日のinteract採用更新があるため、古い未受入表示と新しい結果を照合する。ブラウザーの全能力が故障しているという指摘ではない。
 
-**着手箇所。** [Browser説明](../docs/browser.md)、[接続設計](.todo/browser-tabs-toolchain-design-2026-10-18.md)、[interact統合](.archived/browser-interact-integration-2026-11-05.md)、[権限試験](../api/domains/browser/test/)、[共同作業の実接続記録](verification/collaboration-integration-2026-11-06/summary.json)。
+**着手箇所。** [Browser説明](../docs/browser.md)、[接続設計](.archived/browser-tabs-toolchain-design-2026-10-18.md)、[interact統合](.archived/browser-interact-integration-2026-11-05.md)、[権限試験](../api/domains/browser/test/)、[共同作業の実接続記録](verification/collaboration-integration-2026-11-06/summary.json)。
 
 **完了条件。** 現在採用した版で、接続→対象タブ確認→読取り/撮影→操作→結果表示を本人の普段のBrowserで通す。ページ由来の値、別origin、ページ更新後の古い承認、送信・削除・公開に相当する操作、切断・取消・結果不明を確認する。無害な検証ページを使い、観測と承認を同じ操作に結合する。外部保存の追加は既存S3計画の合意範囲を別途確かめる。
 
@@ -317,11 +317,11 @@ a〜cは前の結果を使う依存作業、dは独立した作業である。�
 
 | 追跡単位 | 残確認と完了条件 | 根拠 |
 | --- | --- | --- |
-| EUM024a 計算 | 実CPU・PNG/CSV・画面には成功がある。今回、モデル用job候補と実操作の会話境界の不一致をadapterで修正し、同じ依頼の計算15→タイマー15を確認した。完了報告の追加は対象外。inputs付き計算、実進行中の取消→次job成功、再起動復旧、同key conflictも現在の記録と照合する | [計算](../docs/compute.md)、[導入の残件と実受入](.todo/compute-cpu-integration-design-2026-10-21.md) |
-| EUM024b 3D | 端末画像のLARM取込の成功と、実3D生成→取得→表示→変更/削除→再取得の受入を区別する。会話からの一巡も確認する | [3D](../docs/model3d.md)、[計画](.todo/instant-3d-model-toolchain-design-2026-10-18.md) |
+| EUM024a 計算 | 実CPU・PNG/CSV・画面には成功がある。今回、モデル用job候補と実操作の会話境界の不一致をadapterで修正し、同じ依頼の計算15→タイマー15を確認した。完了報告の追加は対象外。inputs付き計算、実進行中の取消→次job成功、再起動復旧、同key conflictも現在の記録と照合する | [計算](../docs/compute.md)、[導入の残件と実受入](.archived/compute-cpu-integration-design-2026-10-21.md) |
+| EUM024b 3D | 端末画像のLARM取込の成功と、実3D生成→取得→表示→変更/削除→再取得の受入を区別する。会話からの一巡も確認する | [3D](../docs/model3d.md)、[計画](.archived/instant-3d-model-toolchain-design-2026-10-18.md) |
 | EUM024c UI自由制作 | Collaborationの作成・部分修正・保存・復帰の新しい成功は保持する。未対応の部品・文脈・取消を洗い出し、未使用題材でも作品と対象IDを維持する | [UI](../docs/openui-artifact.md)、[共同作業結果](verification/collaboration-integration-2026-11-06/summary.json) |
 | EUM024d OCRと物体認識の入力 | 詳細分析の実接続成功と、実カメラの入力品質・座標・動画時刻・取消・会話添付の受入を分ける。補正品質はEUM023で扱う | [OCR](../docs/ocr.md)、[物体認識](../docs/object-recognition.md)、[視覚連携](.archived/visual-perception-subsystem-design-2026-10-25.md) |
-| EUM024e Docling | 別タブ表示の過去の成功と、現在の表示時起動要求・ログイン・文書操作の再受入を区別する | [文書KB](../docs/docling.md)、[導入設計](.todo/docling-desk-integration-design-2026-10-25.md) |
+| EUM024e Docling | 別タブ表示の過去の成功と、現在の表示時起動要求・ログイン・文書操作の再受入を区別する | [文書KB](../docs/docling.md)、[導入設計](.archived/docling-desk-integration-design-2026-10-25.md) |
 | EUM024f 図と生成メディア | 画像・音楽・図の現在の公開版と受入記録を照合し、会話で指定した成果物を正しい通知から開ける。取消/生成失敗/削除済みを成功にしない。可聴出力は利用者のWeb画面内に限る | [画像](../docs/images.md)、[図](../docs/excalidraw.md)、[LARM](../docs/larm.md) |
 | EUM024g CLI操作 | コマンドの確定内容・期限付き承認・実行場所・終了コード・取消を実LLMと画面で確認する。直接入力する端末と会話経由の実行を区別する | [CLI画面](../docs/shell.md)、[会話CLI](../docs/cli-chat.md) |
 | EUM024h タイマーと予約 | 固定API成功だけでなく、会話からの開始/変更/取消、再起動後の期限、一回の満了・予約実行を確認する。作成画面の追加等は現契約と分けて要否を決める | [自然言語受入](../docs/nl-acceptance.md)、[README](../README.md) |

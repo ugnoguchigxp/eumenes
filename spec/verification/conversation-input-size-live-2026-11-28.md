@@ -1,6 +1,6 @@
 # 入力量とキャッシュ読取りの実測（2026年11月28日）
 
-[1回の入力を 2,000 token 以下にする最適化計画](../.todo/conversation-input-size-budget-design-2026-11-28.md) の §13.1 までを入れて再起動した backend に、CLI 対話モードで検証用の会話（`input-size-20261128-224154`、12 発言、道具を使わない短い雑談）を送った。実際の Codex 経路。数値は `inference.codex_usage_updated`（プロバイダーが数えた入力とキャッシュ読取り）と `inference.input_sections`・`inference.input_tail`（推定量）。
+[1回の入力を 2,000 token 以下にする最適化計画](../.archived/conversation-input-size-budget-design-2026-11-28.md) の §13.1 までを入れて再起動した backend に、CLI 対話モードで検証用の会話（`input-size-20261128-224154`、12 発言、道具を使わない短い雑談）を送った。実際の Codex 経路。数値は `inference.codex_usage_updated`（プロバイダーが数えた入力とキャッシュ読取り）と `inference.input_sections`・`inference.input_tail`（推定量）。
 
 ## 発言ごと
 

@@ -12,4 +12,4 @@
 | 個別結果 | `GET /api/compute/jobs/:id` |
 | 成果物 | `GET /api/compute/jobs/:id/artifacts/:artifactId` |
 
-会話・Pipeline・直接 API からの新規 Python 計算と、ジョブへの書き込み操作は廃止しました。切替前の実行履歴と、計算時に取得済みのファイルを保全しています。[廃止の設計と移行手順](../spec/.todo/compute-toolchain-retirement-2026-12-06.md) · [旧計算の検証記録](../spec/verification/compute-cpu-2026-10-21/README.md)
+会話・Pipeline・直接 API からの新規 Python 計算と、ジョブへの書き込み操作は廃止しました。切替前の実行履歴と、計算時に取得済みのファイルを保全しています。[廃止の設計と移行手順](../spec/.archived/compute-toolchain-retirement-2026-12-06.md) · [旧計算の検証記録](../spec/verification/compute-cpu-2026-10-21/README.md)

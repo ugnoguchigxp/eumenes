@@ -301,6 +301,8 @@ TOOL_RESULT は次の形に統一する。
 
 ## 8 記憶（協働型）
 
+> 2026-12-09 追記（[専用エージェントの記憶の共有](../dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)）: 協働型の担当は、共有の記憶を読む道具 `read_memory`・`read_history` を持ち、会話エージェントと同じ人格・話し方で話す。担当の経過（course）と引継ぎの依頼の写しは、忘却・除外された発言を「（忘れた発言）」に置き換える。担当の発言は記憶から外さない（宛先は dialogue の `dialogue_session_messages` が持つ）。
+
 ### 8.1 セッション記録
 
 dialogue domain に、セッション記録の表 `dialogue_specialist_events` を新設する（A9）。run とメッセージから履歴を組み立て直す今の方式（完了した run だけ）をやめる。

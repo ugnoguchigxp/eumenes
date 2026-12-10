@@ -7,7 +7,7 @@
 - 依頼3: エラーのTODOを消す方法がない。TODO一覧にアーカイブするボタンを置く（§3.4）。
 - 依頼4（同日）: 通知にアーティファクトを開くアイコンを付ける（§3.2）。仕事を頼んだとき、終わったら通知で知らせることを会話エージェントが言えるようにする（§5.2）。完了の報告は引き続き行わない。
 
-置き換える現行の設計: [todo-spoken-report-delivery-design-2026-10-27.md](todo-spoken-report-delivery-design-2026-10-27.md)（音声の `heard: full` でアーカイブ確定）、[context-window-spec-2026-10-24.md](../context-window-spec-2026-10-24.md) §9.3・§9.4・§10.1 の `archived` の担当、[agency-conversation-agent-design-2026-10-25.md](../.todo/agency-conversation-agent-design-2026-10-25.md) §6 の完了報告とアーカイブ。
+置き換える現行の設計: [todo-spoken-report-delivery-design-2026-10-27.md](todo-spoken-report-delivery-design-2026-10-27.md)（音声の `heard: full` でアーカイブ確定）、[context-window-spec-2026-10-24.md](../context-window-spec-2026-10-24.md) §9.3・§9.4・§10.1 の `archived` の担当、[agency-conversation-agent-design-2026-10-25.md](../.archived/agency-conversation-agent-design-2026-10-25.md) §6 の完了報告とアーカイブ。
 
 ## 1. 変更の要点
 

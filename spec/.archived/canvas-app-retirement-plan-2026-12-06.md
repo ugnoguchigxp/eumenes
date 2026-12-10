@@ -39,7 +39,7 @@ Eumenes 本体では、SQLite の隣にある `canvas/store.json` に作品の�
 4. **専用実装を撤去する。** bundle、ホスト登録、Canvas 専用の job handler と `/api/canvas`、プレビュー接続と `EUMENES_CANVAS_PREVIEW_PORT` の設定、Workbench のための CSP 例外、Web adapter・専用 OpenUI view・`CanvasWorkbench`、`vendor/canvas` と package／lock の依存、Canvas 専用スクリプトと起動試験の入口を撤去する。保全・参照の回帰試験を移行手順に移し、共通の Playwright や他の Artifact の検証は引き続き使う。旧取り込み・改善の設計記録は参照資料にし、Works 計画の `canvas.app` を前提にした記述と、撤去したソースを指す本書のリンクを保管版への参照に改める。
 5. **反映する。** 開発環境へのコード反映には `bun run dev:apply` を使う。サーバーを直接操作する場合は利用者の操作または明示の許可に従う。切替後に旧登録が消え、各対戦と Works が使え、保管資料から保存版にたどれることを確認する。
 
-[退役 migration の先例](../../api/application/retired-app-development-migrations.ts#L68) · [登録と拡張の手順](../../docs/toolchain-extension.md) · [Works の試作環境計画](../.todo/instant-project-sandbox-plan-2026-11-28.md)
+[退役 migration の先例](../../api/application/retired-app-development-migrations.ts#L68) · [登録と拡張の手順](../../docs/toolchain-extension.md) · [Works の試作環境計画](../.archived/instant-project-sandbox-plan-2026-11-28.md)
 
 ## 5. 検証と切戻し
 

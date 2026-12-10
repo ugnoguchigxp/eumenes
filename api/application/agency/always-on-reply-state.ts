@@ -8,7 +8,7 @@ import type { AgencyHostDeps } from "./host-types";
 import budget from "./input-budget.json";
 
 /**
- * How much of the agent's state a reply reads (spec/.todo/conversation-input-size-budget-design-2026-11-28.md,
+ * How much of the agent's state a reply reads (spec/.archived/conversation-input-size-budget-design-2026-11-28.md,
  * sections 14.5 and 15.6). The package writes the state; what it is given and what is kept of it are the host's,
  * bounded by `input-budget.json`. The notes are what the conversation is about, so their summaries are read whole
  * up to the notes' tokens; past that a note keeps its title and the head of its summary, and `note` reads it.

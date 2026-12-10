@@ -6,4 +6,4 @@
 
 2026年11月8日の実稼働検証では、旧Routerで調査が続く、または新しい調査が始まる事例があった。取消候補 `t1.cancel` は提示されていたが、新規 `web.research` の順位が上だった。取消候補の仕事名は40文字に切られていた。担当2件と取消だけに絞った切り分けでは、候補説明の変更で取消を選べた。旧TODOを直接中止する操作も成功した。この記録は当時の結果として保管する。今回の移動にあたり、実稼働での再試験は行っていない。 [当時の検証記録](../verification/research-routing-performance-2026-11-08/README.md#再起動後の制御検証) · [採用しなかった旧Routerの追加案](research-routing-followup-design-2026-11-08.md)
 
-調査報告の品質と性能計測は引き続き元の計画で扱う。 [調査経路の残件](../.todo/research-routing-performance-2026-11-08.md)
+調査報告の品質と性能計測は引き続き元の計画で扱う。 [調査経路の残件](../.archived/research-routing-performance-2026-11-08.md)
