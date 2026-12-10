@@ -10,7 +10,7 @@
 | 2026-12-05 | 「普通の端末とclaude code 今見ているものそのものが動いてほしい」 |
 | 2026-12-05 | 「専任担当は普通のclaude codeを使って動くエージェント」 |
 
-会話から Claude Code に頼むと、「Claude Code」画面の対話用端末で動く本物の `claude` が依頼を引き受ける。この Claude Code が専任担当である。別の LLM が裏で Claude Code を監督する形（2026-11-15 の[専任サブエージェント設計](.todo/claude-code-managed-task-design-2026-11-15.md)の会話からの入口）は、会話からは使わない。
+会話から Claude Code に頼むと、「Claude Code」画面の対話用端末で動く本物の `claude` が依頼を引き受ける。この Claude Code が専任担当である。別の LLM が裏で Claude Code を監督する形（2026-11-15 の[専任サブエージェント設計](.archived/claude-code-managed-task-design-2026-11-15.md)の会話からの入口）は、会話からは使わない。
 
 ## 2. 変えたこと
 

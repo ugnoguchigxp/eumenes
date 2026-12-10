@@ -6,7 +6,7 @@
 
 利用者の依頼（2026-11-01）: 担当の選択・起動を、速く・正しく・単純にする作りを、今の実装を精査して独立に考える。追記（同日）:「Rerankerを導入するなら、Ruriによる『ツール利用か会話か』の二値判定も、削除候補にすべき」「Rerankerまたは専用Routerに、通常会話・各Toolchain・判断保留を統合し、1回の推論で振り分ける設計を第一候補として評価する」。
 
-関係する文書: [担当の検索と選び方](../.todo/toolchain-search-choice-design-2026-10-30.md)、[local ハーネスの作り直し](local-harness-rebuild-plan-2026-10-30.md)、[ハーネスの一本化](single-harness-plan-2026-10-31.md)、[迷ったら検索の1位](local-choice-top-candidate-design-2026-10-31.md)、[意図判定](intent-gate-design-2026-10-29.md)、[判断モデルのベンチマーク](../.todo/decision-model-benchmark-design.md)、[登録と拡張の手順](../../docs/toolchain-extension.md)。
+関係する文書: [担当の検索と選び方](../.archived/toolchain-search-choice-design-2026-10-30.md)、[local ハーネスの作り直し](local-harness-rebuild-plan-2026-10-30.md)、[ハーネスの一本化](single-harness-plan-2026-10-31.md)、[迷ったら検索の1位](local-choice-top-candidate-design-2026-10-31.md)、[意図判定](intent-gate-design-2026-10-29.md)、[判断モデルのベンチマーク](../.archived/decision-model-benchmark-design.md)、[登録と拡張の手順](../../docs/toolchain-extension.md)。
 
 ## 0 結論
 
@@ -598,7 +598,7 @@ async function routeTurn(turn: Turn): Promise<Step> {
 
 ## 7 実用性を確かめる PoC
 
-製品の経路に入れずに測る。モデルの実行・速度・学習は LARM 側（[依頼プロンプト](larm-router-request-prompt-2026-11-01.md)）、評価データの作成と、LARM が返した予測の記録からの精度の集計は Eumenes 側（[判断モデルのベンチマーク](../.todo/decision-model-benchmark-design.md) と同じく、モデルを呼ばずに再集計できる形）。測定は利用者の合図の後。
+製品の経路に入れずに測る。モデルの実行・速度・学習は LARM 側（[依頼プロンプト](larm-router-request-prompt-2026-11-01.md)）、評価データの作成と、LARM が返した予測の記録からの精度の集計は Eumenes 側（[判断モデルのベンチマーク](../.archived/decision-model-benchmark-design.md) と同じく、モデルを呼ばずに再集計できる形）。測定は利用者の合図の後。
 
 ### 7.1 評価データ
 

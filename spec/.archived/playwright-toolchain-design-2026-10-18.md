@@ -2,9 +2,9 @@
 
 作成日: 2026-10-18
 
-状態: 置換え（2026-10-18）。専用Chromiumを管理する方式は、利用者の普段のBraveをPlaywright MCP Bridge経由で操作する方式に置き換えた。現行は[ブラウザのタブ操作ツールチェーン設計](../.todo/browser-tabs-toolchain-design-2026-10-18.md)。
+状態: 置換え（2026-10-18）。専用Chromiumを管理する方式は、利用者の普段のBraveをPlaywright MCP Bridge経由で操作する方式に置き換えた。現行は[ブラウザのタブ操作ツールチェーン設計](../.archived/browser-tabs-toolchain-design-2026-10-18.md)。
 
-関連: [登録と拡張の手順](../../docs/toolchain-extension.md)、[検証手順](../../docs/toolchain-extension-verification.md)、[サブエージェントの二つの型](../.todo/subagent-task-and-session-agents-design-2026-10-18.md)、[LARM](../../docs/larm.md)、[画像ライブラリー](../../docs/images.md)、[Claude Code画面](../../docs/terminals.md)。
+関連: [登録と拡張の手順](../../docs/toolchain-extension.md)、[検証手順](../../docs/toolchain-extension-verification.md)、[サブエージェントの二つの型](../.archived/subagent-task-and-session-agents-design-2026-10-18.md)、[LARM](../../docs/larm.md)、[画像ライブラリー](../../docs/images.md)、[Claude Code画面](../../docs/terminals.md)。
 
 ## 1 目的と決定事項
 
@@ -175,7 +175,7 @@ command担当へ公開する操作は、`browser.task.start`・`browser.task.sta
 
 ### 5.4 単発型エージェント核との整合
 
-[サブエージェント設計§6](../.todo/subagent-task-and-session-agents-design-2026-10-18.md#6-エージェント核)の単発型へ合わせる。
+[サブエージェント設計§6](../.archived/subagent-task-and-session-agents-design-2026-10-18.md#6-エージェント核)の単発型へ合わせる。
 
 | 項目 | 本ツールチェーンでの契約 |
 | --- | --- |

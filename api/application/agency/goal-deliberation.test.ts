@@ -646,6 +646,35 @@ test("a goal thinks only once the foreground has been quiet for two minutes", ()
 	expect(createIdleWatch(undefined).until()).toBeNull();
 });
 
+test("speech interrupts a cloud thought and a late result cannot be used", async () => {
+	const clock = 1_000_000;
+	let speechStarted!: () => void;
+	const watch = createIdleWatch(
+		undefined,
+		() => clock,
+		(listener) => {
+			speechStarted = listener;
+			return () => {};
+		},
+	);
+	const job = new AbortController();
+	let providerSignal!: AbortSignal;
+	const cloud = Promise.withResolvers<string>();
+	const thought = watch.duringTurn(job.signal, (signal) => {
+		providerSignal = signal;
+		return cloud.promise;
+	});
+	expect(providerSignal.aborted).toBe(false);
+	speechStarted();
+	expect(providerSignal.aborted).toBe(true);
+	expect(job.signal.aborted).toBe(false);
+	cloud.resolve("late decision");
+	await expect(thought).rejects.toMatchObject({
+		code: "goal_cycle_llm_preempted",
+	});
+	expect(watch.until()).toBe(clock + GOAL_IDLE_AFTER_MS);
+});
+
 test("a goal does not think while the foreground is busy; it waits until idling can begin", async () => {
 	const { fixture } = await import("./goal-progress.fixture");
 	let idleAt: number | null = 10_000;

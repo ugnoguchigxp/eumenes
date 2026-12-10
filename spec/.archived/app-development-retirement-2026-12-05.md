@@ -8,7 +8,7 @@
 
 共通の OpenUI とアーティファクト、会話予約、登録済み Pipeline、Markdown はそれぞれの公開操作を使う。旧アプリの予約は終了扱いとし、定期処理が必要な場合は利用者が現在の予約契約で登録する。旧画面のリンクは共通の利用不可表示に着地する。保存された画面と結果のデータは退避資料から読めるようにする。
 
-[切替前のアプリ設計](../.todo/reusable-content-workflows-design-2026-11-09.md) · [Works の設計](../.todo/instant-project-sandbox-plan-2026-11-28.md) · [アーティファクトの公開契約](../../docs/openui-artifact.md#ホストとの契約)
+[切替前のアプリ設計](../.archived/reusable-content-workflows-design-2026-11-09.md) · [Works の設計](../.archived/instant-project-sandbox-plan-2026-11-28.md) · [アーティファクトの公開契約](../../docs/openui-artifact.md#ホストとの契約)
 
 ## 棚卸しとデータ保全
 

@@ -10,4 +10,4 @@ APIの回帰試験は、修正前の版で空の本文を再現し、修正後�
 
 `dialogue`、`conversation`、`voice-dialogue` の標準検証では Bun 885件とWeb 186件が合格した。検証中の作業ツリーの変更により、標準検証全体の結果は無効判定となった。稼働版への反映と実環境確認は未実施。
 
-[実装](../../api/domains/dialogue/service/progress.ts) · [APIの回帰試験](../../api/domains/dialogue/test/controller.test.ts) · [進捗通知の試験](../../api/domains/dialogue/test/progress-stream.test.ts) · [元の調査と残件](../.todo/tts-ack-latency-2026-11-15.md#会話体験の追加レビュー)
+[実装](../../api/domains/dialogue/service/progress.ts) · [APIの回帰試験](../../api/domains/dialogue/test/controller.test.ts) · [進捗通知の試験](../../api/domains/dialogue/test/progress-stream.test.ts) · [元の調査と残件](../.archived/tts-ack-latency-2026-11-15.md#会話体験の追加レビュー)

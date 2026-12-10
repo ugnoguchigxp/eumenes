@@ -4,7 +4,7 @@
 
 状態: 案・合意待ち。利用者の依頼（2026-10-31）「ある程度迷ったら検索一位をつかって見るように誘導したいです。」
 
-関係する文書: [local ハーネスの作り直し](local-harness-rebuild-plan-2026-10-30.md)（§4.3 依頼の回、§11.7 切断を会話の回へ）、[担当の検索と選び方](../.todo/toolchain-search-choice-design-2026-10-30.md)（候補の並び）。
+関係する文書: [local ハーネスの作り直し](local-harness-rebuild-plan-2026-10-30.md)（§4.3 依頼の回、§11.7 切断を会話の回へ）、[担当の検索と選び方](../.archived/toolchain-search-choice-design-2026-10-30.md)（候補の並び）。
 
 ## 1 今起きていること
 

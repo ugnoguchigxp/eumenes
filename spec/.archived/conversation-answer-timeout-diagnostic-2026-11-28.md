@@ -10,4 +10,4 @@
 - 消音Chromiumでは、会話画面からタイムアウトする質問と正常な質問を順に送った。時間切れの案内文はページ再読込み後も残り、その応答だけの「エラーの詳細」から実際の診断APIを呼び出せた。ダイアログに「会話の回答生成」と `local_timeout` が表示された。会話APIとその保存先を隔離し、モデル境界で時間切れを与えた試験。
 - 固定コピーで `dialogue`・`voice-dialogue`・`conversation` の標準検証が通過した。Bun 883件、Web 192件が合格した。
 
-[診断API](../../api/domains/dialogue/service/error-report.ts) · [APIの回帰試験](../../api/domains/dialogue/test/read-tools.test.ts) · [画面の回帰試験](../../web/src/App.smoke.test.tsx) · [障害引き継ぎの残件](../.todo/conversation-markdown-and-error-handoff-design-2026-11-28.md)
+[診断API](../../api/domains/dialogue/service/error-report.ts) · [APIの回帰試験](../../api/domains/dialogue/test/read-tools.test.ts) · [画面の回帰試験](../../web/src/App.smoke.test.tsx) · [障害引き継ぎの残件](../.archived/conversation-markdown-and-error-handoff-design-2026-11-28.md)

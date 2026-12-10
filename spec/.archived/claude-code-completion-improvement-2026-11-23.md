@@ -2,7 +2,7 @@
 
 作成日: 2026-11-23  
 状態: **実装済み・固定試験通過・実接続受入前**  
-基礎設計: [claude-code-managed-task-design-2026-11-15.md](../.todo/claude-code-managed-task-design-2026-11-15.md)
+基礎設計: [claude-code-managed-task-design-2026-11-15.md](../.archived/claude-code-managed-task-design-2026-11-15.md)
 
 ## 1. 目的と合意事項
 

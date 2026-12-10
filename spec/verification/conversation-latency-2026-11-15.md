@@ -10,7 +10,7 @@
 
 根拠となる既存設計:
 
-- [Agency の返答契約 §11.2](../.todo/agency-conversation-agent-design-2026-10-25.md): ツール選択と同じ出力の本文を前置きとして保持する。
+- [Agency の返答契約 §11.2](../.archived/agency-conversation-agent-design-2026-10-25.md): ツール選択と同じ出力の本文を前置きとして保持する。
 - [音声ストリーミング](../.archived/tts-sql-stall-and-streaming-design-2026-10-27.md): 生成中の本文を音声へ渡し、取消時に未再生分を破棄する。保存・SSEは採用済み本文を公開する。
 - [Router の選択方式](../.archived/router-package-integration-2026-11-04.md): 会話前の選択と会話からの外部検索。
 - [Memory 結合の受入](../.archived/memory-integration-2026-11-05.md): 推論量 low / medium で読取りツールを選ばない失敗があり、cloud は high を使う。

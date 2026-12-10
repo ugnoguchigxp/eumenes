@@ -6,7 +6,7 @@
 
 ## 変更前の挙動
 
-終了処理は、所有ドメインに作業の状態を問い合わせ、状態を取得できた場合に終了を依頼する。共同作業の状態取得には元発言の検証が含まれ、専門担当の期限切れと `closing` はどちらも拒否される。失敗時は作業の更新を巻き戻してセッションを `closing` にする。毎分の処理がこのセッションを再び選ぶため、経過時間で解消しない条件を繰り返し評価する。[終了処理](../../api/domains/dialogue/service/specialist-core.ts) · [発言参照の検証](../../api/domains/dialogue/service/specialist-source.ts) · [既知の再試行問題](../.todo/tts-ack-latency-2026-11-15.md#p2-終了できない専門担当が同じ失敗を毎分再試行する)
+終了処理は、所有ドメインに作業の状態を問い合わせ、状態を取得できた場合に終了を依頼する。共同作業の状態取得には元発言の検証が含まれ、専門担当の期限切れと `closing` はどちらも拒否される。失敗時は作業の更新を巻き戻してセッションを `closing` にする。毎分の処理がこのセッションを再び選ぶため、経過時間で解消しない条件を繰り返し評価する。[終了処理](../../api/domains/dialogue/service/specialist-core.ts) · [発言参照の検証](../../api/domains/dialogue/service/specialist-source.ts) · [既知の再試行問題](../.archived/tts-ack-latency-2026-11-15.md#p2-終了できない専門担当が同じ失敗を毎分再試行する)
 
 ## 再試行を止める条件
 

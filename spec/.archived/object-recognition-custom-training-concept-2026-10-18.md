@@ -4,7 +4,7 @@
 
 作成日: 2026-10-18。状態: **コンセプト、着手予定なし**。手作業が2〜3日かかるため保留している。撮影と枠付けを自動化できる見込みが立ったら再検討する。
 
-関連: [対象指定とLLM受け渡しの設計案](../.todo/object-recognition-targets-and-llm-handoff-design-2026-10-18.md)（名前指定の検出は上流のYOLOE-26で別に検討中）、[物体認識の現行仕様](../../docs/object-recognition.md)。
+関連: [対象指定とLLM受け渡しの設計案](../.archived/object-recognition-targets-and-llm-handoff-design-2026-10-18.md)（名前指定の検出は上流のYOLOE-26で別に検討中）、[物体認識の現行仕様](../../docs/object-recognition.md)。
 
 ## 1. 目的
 

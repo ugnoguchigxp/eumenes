@@ -6,7 +6,7 @@
 
 状態: 2026-10-17 実装・fixture済み（API・CLI・画面）、独立レビューの指摘（最初の失敗の選び方ほか）を修正済み。E1〜E3は§6で決定。2026-11-29に開発環境でWeb・API・CLIと原ログを照合した。操作失敗（actionFailure）で完了した run にも詳細が出る（調査失敗と区別する読み取りが agent-runtime に無いため）。
 
-関連: [ログの確認](../../docs/logging.md)、[調査失敗時の返答](../.todo/research-failure-reply-and-readahead-2026-10-17.md)、[会話の初動（削除済み。正本は会話エージェントのContextWindow仕様）](../context-window-spec-2026-10-24.md)。
+関連: [ログの確認](../../docs/logging.md)、[調査失敗時の返答](../.archived/research-failure-reply-and-readahead-2026-10-17.md)、[会話の初動（削除済み。正本は会話エージェントのContextWindow仕様）](../context-window-spec-2026-10-24.md)。
 
 ## 1. 目的
 

@@ -21,7 +21,7 @@
 - 位置付け: 2026-11-22 のプロジェクト多角評価で顕在化した6領域（サイズ予算、規約テスト、初期JS容量、運用性、配布性、持続可能性）と、それらを継続的に守る**ガードレール基盤の適正化**を一体で計画化する文書。
 - 関連文書:
   - [Eumenes 全体課題一覧](../project-issues-2026-11-06.md)（EUM010・EUM026・EUM028・EUM029・EUM031・EUM032・EUM033）
-  - [会話エージェントのトークン効率改善と技術的負債解消 実装計画書](../.todo/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md)（`D1`・`D4`・`D5`・`E2` と協調し重複実装しない）
+  - [会話エージェントのトークン効率改善と技術的負債解消 実装計画書](../.archived/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md)（`D1`・`D4`・`D5`・`E2` と協調し重複実装しない）
   - [技術評価の改修計画書](review-remediation-plan-2026-10-31.md)（A6・B3 の再蓄積分を本計画へ統合）
   - [計画3 Web・音声・検証 検証記録](../verification/grok-plan-3-web-voice-verification-2026-11-17.md)（2026-11-17 時点の初期 JS 実測）
   - [検証とログ](../../docs/verification.md)（固定コピー手順・現行の静的検査範囲・世代管理）
@@ -284,7 +284,7 @@
 - **`[M2]` `vendor/` 13 パッケージの更新手順の標準化（個別設計書へ分離）**
   - tarball 配置・sha256・manifest 更新・旧 tarball 削除・`bun install`・`vendor.test.ts` 実行を標準化する `scripts/vendor-sync.ts` を整備する方向（外部研究 domain の方針に沿い、`packages/` への昇格基準は設けない）。
 - **`[M3]` `retiring` コードの計画撤去（既存計画と接続）**
-  - 旧 F host 一式（13 ファイル・2,157 行）、休止中 `context-keeper.ts`（677 行）、旧 Router 残存（526+ 行）は、[11-22 トークン効率・負債計画](../.todo/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md) の `D4` が撤去する。本計画側では実施せず、撤去完了後に `size-budget.json` と `knip` の再計測を行う。
+  - 旧 F host 一式（13 ファイル・2,157 行）、休止中 `context-keeper.ts`（677 行）、旧 Router 残存（526+ 行）は、[11-22 トークン効率・負債計画](../.archived/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md) の `D4` が撤去する。本計画側では実施せず、撤去完了後に `size-budget.json` と `knip` の再計測を行う。
 
 ---
 
@@ -292,7 +292,7 @@
 
 | 既存計画・課題 | 重複を避ける分担ルール |
 | --- | --- |
-| [11-22 トークン効率・負債計画](../.todo/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md) `D1`・`D4`・`D5`・`E2` | 旧 `host.ts` 撤去（`D4`）と `onCommit` 最適化（`D1`）の仕様は 11-22 計画を正本とする。`S1x`（agency の超過 3 件）・`R2`・`M3` は同計画が編集中のファイルに属するため、同計画の作業とする。本計画は同計画の文書とファイルを書き換えず、完了後の再測定だけを行う。 |
+| [11-22 トークン効率・負債計画](../.archived/conversation-agent-token-efficiency-and-debt-plan-2026-11-22.md) `D1`・`D4`・`D5`・`E2` | 旧 `host.ts` 撤去（`D4`）と `onCommit` 最適化（`D1`）の仕様は 11-22 計画を正本とする。`S1x`（agency の超過 3 件）・`R2`・`M3` は同計画が編集中のファイルに属するため、同計画の作業とする。本計画は同計画の文書とファイルを書き換えず、完了後の再測定だけを行う。 |
 | [11-06 全体課題一覧](../project-issues-2026-11-06.md) EUM010・026・028・029・031〜033 | 各 EUM の完了条件を引き継ぐ。EUM010 の完了条件を変更する場合は §6 論点 3 で明示合意する。EUM032/033 は外部展開時の条件付きのまま扱う。 |
 | [10-31 技術評価改修計画](review-remediation-plan-2026-10-31.md) A6・B3 | 未参照 `vendor` 旧 tarball 削除（A6）と検証記録の自動整理（B3）は、本計画の `P1`・`G3`・`O2` に参照確認と再発防止ガード付きで統合する。 |
 | [11-17 計画3 検証記録](../verification/grok-plan-3-web-voice-verification-2026-11-17.md) | adapter 分割（399 KB → 343.7 KB）は既実施として重複させず、`B0` で最新差分と初回操作時間を補完計測する。 |

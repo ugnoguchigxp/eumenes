@@ -18,7 +18,7 @@ SpatialのLARM Core・CPU・Memory・GPUは、保存済みControl接続先の `G
 
 LARMが返す `observedAt` と `maxAgeMs`、rawな期限切れの判定は保持する。Webは約1分の定期確認の間、取得時に有効だった前回値を表示し、通常の更新待ちでは警告しない。受信前からの古い計測・取得失敗・3分の更新停止は区別し、時刻を更新して新しい計測には見せない（[表示修正](../spec/.archived/spatial-status-display-fix-2026-10-31.md)）。詳しい計測値・状態・履歴の品質は認証付き `GET /api/monitoring/snapshot` の `larm` に保持する。多くのGPU等がある場合は設定の `larm.monitoringNodeId`・`larm.monitoringGpuId` で対象IDを指定し、一意な対象だけなら自動選択する。
 
-契約は `larm-monitoring.v1`。正本と固定応答は[参照コピー](../spec/reference/larm-monitoring-v1/README.md)、責務・表示規則・配備との区別は[接続設計](../spec/.todo/larm-spatial-monitoring-integration-design-2026-10-18.md)。ソース実装とLARM本番APIの公開・Spatial実画面確認は分けて記録する。
+契約は `larm-monitoring.v1`。正本と固定応答は[参照コピー](../spec/reference/larm-monitoring-v1/README.md)、責務・表示規則・配備との区別は[接続設計](../spec/.archived/larm-spatial-monitoring-integration-design-2026-10-18.md)。ソース実装とLARM本番APIの公開・Spatial実画面確認は分けて記録する。
 
 LLMのProfileは設定画面で保存した値（`larm.profile`）だけを使います。コード・既定値・手順にProfile名やモデル名を固定しません。未保存のときは `larm_profile_missing` で接続しません。初回の `LARM_PROFILE` 指定は、未保存の設定へ取り込みます。選択肢は、保存済みのLARM接続先に `GET /v3/agent-profiles` をProfile指定なしで送って得たcatalogから作り、`selectionPolicy` が `default` で `deprecated` でなく、`llm` Providerを持つProfileだけを挙げます（`explicit-only` の用途別Profileと `backchannel` だけのProfileは含めません）。catalogを読めないときは保存済みのProfileをモデルなしで1件返します。
 
@@ -28,7 +28,7 @@ LLMのProfileは設定画面で保存した値（`larm.profile`）だけを使�
 
 Connectionは会話・エージェント・履歴分岐ごとに対応付け、作成応答のIDとbootEpochを保持します。clientはインストールの安定識別子と論理的な所有者・役割から導き、main/subで共有しません。本文や接続IDの文字列から役割を推測しません。生成枠はbackend共通でメイン1件、サブ・独立補助2件とし、追加要求は取消可能な待機列へ入れます。接続数を物理slot数とは扱わず、別エージェントの有効接続を枠のために追い出しません。
 
-主会話のConnectionはbackendの稼働中保持し、通常終了時もLARMの期限に任せます。同じ有効接続は再利用し、失効・idle release・bootEpochの変化では同じ役割・容量で作成し直します。接続とcredentialの短い方の期限でrenew・再claimします。入力キャッシュには接続IDとは別の不透明な `prompt_cache_key` を使い、同じ会話・エージェント・履歴分岐では再接続後も同じ値を送ります。キャッシュがなくても動くよう、毎回必要なmessagesを送ります。既存の会話prefixを読むonConversation処理は、同じメインエージェントの接続で直列に動きます。音声Providerは既存の独立scopeを維持します（[今回の設計](../spec/.archived/larm-agent-capacity-design-2026-11-01.md)、[以前の接続維持設計](../spec/.todo/larm-connection-cache-design-2026-10-25.md)）。
+主会話のConnectionはbackendの稼働中保持し、通常終了時もLARMの期限に任せます。同じ有効接続は再利用し、失効・idle release・bootEpochの変化では同じ役割・容量で作成し直します。接続とcredentialの短い方の期限でrenew・再claimします。入力キャッシュには接続IDとは別の不透明な `prompt_cache_key` を使い、同じ会話・エージェント・履歴分岐では再接続後も同じ値を送ります。キャッシュがなくても動くよう、毎回必要なmessagesを送ります。既存の会話prefixを読むonConversation処理は、同じメインエージェントの接続で直列に動きます。音声Providerは既存の独立scopeを維持します（[今回の設計](../spec/.archived/larm-agent-capacity-design-2026-11-01.md)、[以前の接続維持設計](../spec/.archived/larm-connection-cache-design-2026-10-25.md)）。
 
 待機はConnection lifecycleと呼出元の期限・取消に従い、初回はreadyとclaimableを確認するまで推論しません。生成POSTは従来のOpenAI互換で、独自のconnection ID・役割・slot項目やLARM内部ヘッダーを追加しません。通信切断で生成結果が不明なときは再生成しません。control要求の出力schemaは、LARMには `response_format: json_schema`（strict）、OpenAI互換のcloudには `response_format: json_schema`、Codexには `outputSchema`、Claude Agent SDKには `outputFormat` で渡します。
 
@@ -127,7 +127,7 @@ Controlの公開カタログから生成先とモデルを、公開APIの要求�
 
 ASRの文字起こしは会話入力になり、発話の続き判定や言語判定のcontrolは呼びません。ASR要求には設定から選んだ `language` を1つ渡します。ASR receiptの受理、取消、回答/TTSへの検証parentはbackendが管理します。詳細は [toolchain](toolchain.md#タイマーと音声) を参照してください。
 
-現在の接続先ASRには1要求12秒の制限があるため、長いPCM WAVはlarm adapterで12秒以内に分割します。PCM16は上限直前に200ms以上の低振幅区間があればそこで区切り、すべての区間が成功してから一つの認識結果として採用します。音声サンプルの省略・重複、意味による語句の補正は行いません。途中の失敗・取消では部分結果を会話へ渡しません。録音側の60秒上限は維持します。認識精度・会話の短さの未受入を含む結果は[音声修正記録](../spec/.todo/voice-repair-work-record-2026-10-25.md)を参照してください。
+現在の接続先ASRには1要求12秒の制限があるため、長いPCM WAVはlarm adapterで12秒以内に分割します。PCM16は上限直前に200ms以上の低振幅区間があればそこで区切り、すべての区間が成功してから一つの認識結果として採用します。音声サンプルの省略・重複、意味による語句の補正は行いません。途中の失敗・取消では部分結果を会話へ渡しません。録音側の60秒上限は維持します。認識精度・会話の短さの未受入を含む結果は[音声修正記録](../spec/.archived/voice-repair-work-record-2026-10-25.md)を参照してください。
 
 画像生成ツールチェーンと、プロンプト編集・全画面の画像一覧を接続しました。保存画像の一覧と取得はControlの `/v1/image-artifacts` を使用し、生成やProvider claimは不要です。2026-10-13の配備OpenAPIで `DELETE /v1/image-artifacts/{id}`、Bearer認証、HTTP200と`{id,deleted:true}`を確認しました。一覧から保存画像を物理削除し、Eumenesでは応答IDが対象と一致することを検査します。生成履歴は維持し、削除を自動再送しません。詳細は[画像生成](images.md)を参照してください。
 
@@ -146,7 +146,7 @@ Retry-After: 30
 
 オンデマンド起動の機能（画像生成、ジャケット画像、音楽・効果音、3D生成の送信、詳細分析、OCR・物体認識の解析、Excalidraw、文章ナレッジベース管理）は、この拒否を失敗にしない。状態を `waiting_capacity`（「LARMの空きを待っています」）にして、30秒後（`Retry-After` が長ければその時刻、上限5分）に同じ依頼を送り直す。待てるのは最初の拒否から30分までで、制作の300秒などの処理時間とは別に数える。会話runの期限はその分だけ延ばすが、呼出元が固定した期限・委任タスクの予算は超えない。待機中はLARMの接続を手放し、取消すれば待っている依頼も取り消す。30分で空かなければ `larm_capacity_timeout` で失敗する。
 
-判定と送り直しは `api/domains/larm/service/resend.ts` の1か所だけで行う。規則は、空きなし（上の拒否）、準備中（同じ接続へのclaim）、応答の喪失（同じ `Idempotency-Key` で1回）の3つで、各機能・キュー・Webは独自に送り直さない。ほかの状態コードや、503でもコード・resourceが違う拒否は待たない。会話のLLM・ASR・TTS・判定・embeddingとサービス試用は待たない（サービス試用は `larm_capacity_busy` を表示する）。設計は [LARMの空き待ち](../spec/.todo/larm-capacity-wait-design-2026-11-01.md)、ログは [logging](logging.md#larmの空き待ち)。
+判定と送り直しは `api/domains/larm/service/resend.ts` の1か所だけで行う。規則は、空きなし（上の拒否）、準備中（同じ接続へのclaim）、応答の喪失（同じ `Idempotency-Key` で1回）の3つで、各機能・キュー・Webは独自に送り直さない。ほかの状態コードや、503でもコード・resourceが違う拒否は待たない。会話のLLM・ASR・TTS・判定・embeddingとサービス試用は待たない（サービス試用は `larm_capacity_busy` を表示する）。設計は [LARMの空き待ち](../spec/.archived/larm-capacity-wait-design-2026-11-01.md)、ログは [logging](logging.md#larmの空き待ち)。
 
 ## 保存曲のプレイリストと再生
 

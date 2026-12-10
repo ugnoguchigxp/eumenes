@@ -175,7 +175,7 @@ dots domain にメッセージ会話、送信、返却の関連付けを追加�
 
 画面は既存の登録式 Artifact と Web adapter を使う。`dots-messaging.bundle.json` と `artifact:dots.messaging@1` を追加する案とし、query は保存状態を投影し、操作は認証済み API に接続する。汎用 DesignSystem の部品を使い、固定 runtime map を増やさない。[登録手順](../../docs/toolchain-extension.md)、[検証手順](../../docs/toolchain-extension-verification.md)
 
-主会話の生成担当・agency・ContextWindow の構造は変更しない。将来、主会話から依頼する場合は、既存の担当選択とデータドリブン登録に従う別の変更とする。[会話エージェント設計](../.todo/agency-conversation-agent-design-2026-10-25.md)
+主会話の生成担当・agency・ContextWindow の構造は変更しない。将来、主会話から依頼する場合は、既存の担当選択とデータドリブン登録に従う別の変更とする。[会話エージェント設計](../.archived/agency-conversation-agent-design-2026-10-25.md)
 
 ## 11 Events の先行修正
 

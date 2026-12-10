@@ -1,6 +1,6 @@
 # 会話エージェントの計測準備と Codex の追記検証
 
-2026-11-21。コードの比較基準は `04a9c7ab`。[性能改善計画](../.todo/conversation-agent-performance-improvement-plan-2026-11-21.md)の工程0の計測準備と工程1を実施した。
+2026-11-21。コードの比較基準は `04a9c7ab`。[性能改善計画](../.archived/conversation-agent-performance-improvement-plan-2026-11-21.md)の工程0の計測準備と工程1を実施した。
 
 ## 保存済みログの再集計
 

@@ -93,7 +93,7 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 ## LARMの空き待ち
 
-オンデマンド起動の機能（画像・ジャケット画像・音楽/効果音・3D送信・詳細分析・OCR/物体認識・Excalidraw・Docling）は、LARMのメモリ不足の拒否（HTTP 503、`resource_exhausted`、resource `memory`）を受けると失敗せず、30秒ごと（`Retry-After`が長ければそれ、上限5分）に同じ依頼を送り直します。待てるのは最初の拒否から30分までで、呼出元が固定した期限は超えません（[設計](../spec/.todo/larm-capacity-wait-design-2026-11-01.md)）。
+オンデマンド起動の機能（画像・ジャケット画像・音楽/効果音・3D送信・詳細分析・OCR/物体認識・Excalidraw・Docling）は、LARMのメモリ不足の拒否（HTTP 503、`resource_exhausted`、resource `memory`）を受けると失敗せず、30秒ごと（`Retry-After`が長ければそれ、上限5分）に同じ依頼を送り直します。待てるのは最初の拒否から30分までで、呼出元が固定した期限は超えません（[設計](../spec/.archived/larm-capacity-wait-design-2026-11-01.md)）。
 
 | イベント | レベル | 項目 |
 | --- | --- | --- |
@@ -239,7 +239,7 @@ LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `infer
 
 本人が30分以上空けて戻ったとき（[agency.md](agency.md#本人が戻ったときのまとめ)）は `agency.returned`（`info`、`subjectId`＝会話、`gapMs`＝前の気配からの間隔、`count`＝まとめた件数）を1行出します。本文は出しません。
 
-返事が使ったツールは、返事ごとに `agency.reply_tool_called`（`info`、`runId`、`kind`＝ツール名）で1行ずつ記録します。引数と結果は出しません。どのツールがどれだけ使われているかを数えるための記録です（[計画](../spec/.todo/conversation-input-size-budget-design-2026-11-28.md)）。
+返事が使ったツールは、返事ごとに `agency.reply_tool_called`（`info`、`runId`、`kind`＝ツール名）で1行ずつ記録します。引数と結果は出しません。どのツールがどれだけ使われているかを数えるための記録です（[計画](../spec/.archived/conversation-input-size-budget-design-2026-11-28.md)）。
 
 ## LLM生成JSONの補正と拒否
 

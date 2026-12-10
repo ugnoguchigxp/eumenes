@@ -11,7 +11,7 @@ import { ephemeralNoteCall, legacyNoteAction, NOTE_TOOL } from "./note-tool";
 
 /**
  * The tools whose calls and normalized results stay in the working conversation epoch until compaction
- * (`spec/.todo/conversation-cache-compaction-and-history-design-2026-11-22.md`, §3).
+ * (`spec/.archived/conversation-cache-compaction-and-history-design-2026-11-22.md`, §3).
  */
 const AGENDA_TOOLS = new Set<string>([
 	START_PREPARATION,

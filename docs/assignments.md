@@ -1,6 +1,6 @@
 # 担当への依頼と結果の報告（assignments）
 
-会話エージェントが担当（ツールチェーン）へ頼んだ仕事は、会話エージェント自身の担当（assignment）になる。Web 調べもの（`start_preparation` → 調べもの担当 → メモ → 自分から知らせる）と同じ流れで、TODO・確認 `c<n>`・`work` ツールは使わない。設計は [担当への依頼を調べものと同じ流れにする](../spec/.todo/toolchain-assignment-as-research-2026-11-25.md)、第2段の実装設計は [第2段の実装設計](../spec/.todo/toolchain-assignment-stage2-implementation-2026-11-25.md)。
+会話エージェントが担当（ツールチェーン）へ頼んだ仕事は、会話エージェント自身の担当（assignment）になる。Web 調べもの（`start_preparation` → 調べもの担当 → メモ → 自分から知らせる）と同じ流れで、TODO・確認 `c<n>`・`work` ツールは使わない。設計は [担当への依頼を調べものと同じ流れにする](../spec/.archived/toolchain-assignment-as-research-2026-11-25.md)、第2段の実装設計は [第2段の実装設計](../spec/.archived/toolchain-assignment-stage2-implementation-2026-11-25.md)。
 
 ## 流れ
 
@@ -171,7 +171,7 @@ refused: invalid_answer（回答の形: {"type":"object","properties":{…}}）
 
 ## 担当の画面を開く
 
-利用者の言葉から担当へ依頼すると、その担当の登録済みの画面（担当の binding の `adapterRef` を `sourceBindings` に持つ artifact）も Web のワークスペースに開く（[設計 §13](../spec/.todo/toolchain-assignment-as-research-2026-11-25.md)）。
+利用者の言葉から担当へ依頼すると、その担当の登録済みの画面（担当の binding の `adapterRef` を `sourceBindings` に持つ artifact）も Web のワークスペースに開く（[設計 §13](../spec/.archived/toolchain-assignment-as-research-2026-11-25.md)）。
 
 | 事柄 | 規則 |
 | --- | --- |

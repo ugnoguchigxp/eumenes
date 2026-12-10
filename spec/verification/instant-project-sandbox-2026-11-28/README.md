@@ -95,6 +95,6 @@ bun test ./api/application/work/claude-runners.test.ts \
 | 画像生成の直接受付 | 現行の4段階の移行SQLから作ったSQLiteを移行。既存行の順序・キューID・成果物参照と失敗時のロールバックを確認。画像の1回の処理枠5分、容量待ち最大30分、受付からの絶対期限最大35分を固定 | P3で製品DBの移行と既存ジョブ・実LARMへの接続を確認 |
 | 会話の作品選択 | 4つの担当入口、作品リソースの提示・再表示・明示指定の接続を定義。固定応答で未表示作品・同名・旧世代を区別（§5） | P2で実会話の担当選択と対象作品の固定を確認 |
 
-P0で実Claude Codeと実LARMの生成を呼び出した件数は0。実装開始の合意と受入はP1以降の段階で扱う。 [第6稿のP0出口条件](../../.todo/instant-project-sandbox-plan-2026-11-28.md#p0の進め方と出口条件)
+P0で実Claude Codeと実LARMの生成を呼び出した件数は0。実装開始の合意と受入はP1以降の段階で扱う。 [第6稿のP0出口条件](../../.archived/instant-project-sandbox-plan-2026-11-28.md#p0の進め方と出口条件)
 
 [共有版の発行・保持試験](runtime-release-probe.py) · [画像移行SQL](image-migration.sql) · [画像移行と期限の試験](image-migration-probe.ts) · [固定試験の結果](fixed-probes.json)

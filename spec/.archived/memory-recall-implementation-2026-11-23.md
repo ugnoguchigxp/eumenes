@@ -5,7 +5,7 @@
 - 日付: 2026-11-23
 - 状態: 実装済み・fixture 検証済み（2026-11-23、§11）。本番の掃除と L1→L2 の移し替えは適用済み（§11）。live 評価は行わない（利用者の判断、2026-11-23）
 - 前提: [記憶の想起の改善設計](memory-recall-improvement-2026-11-23.md)（以下「改善設計」）。利用者は §9 の推奨をすべて承認した（2026-11-23）
-- 元の設計: [記憶系の作り直し設計](../.todo/memory-architecture-redesign-2026-11-22.md) §5・§6・§13・§16
+- 元の設計: [記憶系の作り直し設計](../.archived/memory-architecture-redesign-2026-11-22.md) §5・§6・§13・§16
 - 対象のリポジトリ: 本体 `/Users/y.noguchi/Code/eumenes`。記憶ライブラリ `/Users/y.noguchi/Code/eumenes_memory` は変更しない（§9 に理由）
 
 ## 0. 目的と、やらないこと

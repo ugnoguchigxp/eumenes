@@ -2,7 +2,7 @@
 
 - 日付: 2026-11-23
 - 状態: 方針は利用者と合意（2026-11-23）。実装済み・fixture 検証済み。本番は再起動後に実行記録を数える
-- 前の設計: [記憶系の作り直し](../.todo/memory-architecture-redesign-2026-11-22.md)（睡眠の層の部分を取り消す）、[記憶の想起の改善](memory-recall-implementation-2026-11-23.md)（`## Recall`・似た記録・冪等の鍵の部分を取り消す）
+- 前の設計: [記憶系の作り直し](../.archived/memory-architecture-redesign-2026-11-22.md)（睡眠の層の部分を取り消す）、[記憶の想起の改善](memory-recall-implementation-2026-11-23.md)（`## Recall`・似た記録・冪等の鍵の部分を取り消す）
 
 ## 1. なぜ
 

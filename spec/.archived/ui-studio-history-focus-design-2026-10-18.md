@@ -36,6 +36,6 @@
 
 ## 4 実施記録
 
-- 2026-10-18 §2: 実装・固定試験済み。domain（`ui-compositions.test.ts` 削除の正常・使用中・版違い・origin・replay・回答の削除）、adapter（`ui-compositions-actions.test.ts`）、画面（`ui-studio.test.tsx` 閲覧中のボタンと確認、`toolchain-adapter.test.tsx` 削除後の閲覧解除）がpass。`toolchain:bundle check` 登録可能。ブラウザE2E・実機は未実施。binding `ui.studio@3`・toolchain `ui.compose@9` は[打ち切り時間の設計](../.todo/toolchain-time-limits-design-2026-10-18.md)の作業（`timeLimits` の追加）と同じrevisionを共有する。
+- 2026-10-18 §2: 実装・固定試験済み。domain（`ui-compositions.test.ts` 削除の正常・使用中・版違い・origin・replay・回答の削除）、adapter（`ui-compositions-actions.test.ts`）、画面（`ui-studio.test.tsx` 閲覧中のボタンと確認、`toolchain-adapter.test.tsx` 削除後の閲覧解除）がpass。`toolchain:bundle check` 登録可能。ブラウザE2E・実機は未実施。binding `ui.studio@3`・toolchain `ui.compose@9` は[打ち切り時間の設計](../.archived/toolchain-time-limits-design-2026-10-18.md)の作業（`timeLimits` の追加）と同じrevisionを共有する。
 - 2026-10-18 §3: 実装・固定試験済み。`specialist-dialogue.test.ts`（clean は即切替・未保存は拒否・破棄を選べば切替・同じ作品は同じセッション・対象外404）、`toolchain-adapter.test.tsx`（active での切替、破棄の選択、拒否時は表示を変えない、生成中・保留中・同じ作品は表示だけ）、`ui-studio.test.tsx`（未保存時の確認）、`useSpecialistWorkspace.test.tsx`（通知）がpass。ブラウザE2E・live・実機器は未実施。
 - 2026-10-18 レビュー後の修正: 受付済みで未着手の発言があるときも切り替えない（`work_busy`）。retarget の receipt は選んだ作品と破棄の選択も照合する（別の選択は `request_conflict`）。削除の確定は、表示中の作品が削除した作品のときだけ閲覧を解除する。`verify --domain dialogue --domain ui-compositions` pass。

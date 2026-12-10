@@ -2,7 +2,7 @@
 
 作成日: 2026-10-18
 
-状態: [サブエージェントの二つの型の設計](../.todo/subagent-task-and-session-agents-design-2026-10-18.md) §12 に統合して実装済み（fixer、`reply`付きの反映、反映できなかった案の S6 (a)(b)(c)）。要合意事項S1〜S6（§6）の扱いは同 §12。
+状態: [サブエージェントの二つの型の設計](../.archived/subagent-task-and-session-agents-design-2026-10-18.md) §12 に統合して実装済み（fixer、`reply`付きの反映、反映できなかった案の S6 (a)(b)(c)）。要合意事項S1〜S6（§6）の扱いは同 §12。
 
 関連: [専門担当との対話編集](toolchain-specialist-dialogue-implementation-plan-2026-10-17.md)、[表現力拡張](ui-studio-expressive-parts-implementation-plan-2026-10-17.md)
 
@@ -124,7 +124,7 @@ artifact-uiに`composition-fixer.ts`を置き、`@eumenes/artifact-ui/compositio
 | S1 | 行動のJSON自体が契約に合わない（下書き以前に、行動の形が読めない）ときの修正推論（repair）を残すか | 残さない。文法修復（`jsonrepair`）でも読めなければ、§3の5と同じ固定文で終える。1回の推論で終わることを優先する |
 | S2 | 補正で部品を捨てたことを返答で伝えるか | 伝える。一文だけ（§3の4） |
 | S3 | 共通機構への入れ方 | §3.1の`endTurn`。UI専用の分岐は作らない |
-| S4 | 時間の上限 | [ツールチェーンごとの打ち切り時間](../.todo/toolchain-time-limits-design-2026-10-18.md)で扱う（2026-10-18の利用者の指示で、120秒では打ち切らない） |
+| S4 | 時間の上限 | [ツールチェーンごとの打ち切り時間](../.archived/toolchain-time-limits-design-2026-10-18.md)で扱う（2026-10-18の利用者の指示で、120秒では打ち切らない） |
 | S5 | 初稿の大きさの目安 | 決定済み：目安を設けない（出力24kトークン・定義96 KiBまで緩和） |
 | S6 | 反映できなかった案のJSONの扱い（§3.2） | 議論する。候補は(a)〜(e)。(a)と(b)は最低限として入れ、(c)〜(e)は議論の結果で決める |
 

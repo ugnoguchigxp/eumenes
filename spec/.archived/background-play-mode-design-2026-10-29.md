@@ -7,7 +7,7 @@
 - 依頼3: Spatial はオブジェクトをクリックすると詳細が見られる。
 - 依頼4: 光の妖精はクリックすると「触られた」反応のアニメーションをする。
 
-変える現行の設計: [larm-spatial-monitoring-integration-design-2026-10-18.md](../.todo/larm-spatial-monitoring-integration-design-2026-10-18.md) §6.3「通常の会話背景に新しい常駐ボタンやドロップダウンは追加しない」。本書の切替ボタン1つだけを例外にする（Spatial 専用の常駐ボタンやドロップダウンは引き続き足さない）。
+変える現行の設計: [larm-spatial-monitoring-integration-design-2026-10-18.md](../.archived/larm-spatial-monitoring-integration-design-2026-10-18.md) §6.3「通常の会話背景に新しい常駐ボタンやドロップダウンは追加しない」。本書の切替ボタン1つだけを例外にする（Spatial 専用の常駐ボタンやドロップダウンは引き続き足さない）。
 
 ## 1. 変更の要点
 

@@ -9,4 +9,4 @@
 
 競合の解決と保存は既存の画面操作で通過した。初回の画面表示エラーはページの再読み込みで解消した。
 
-[元の計画](../.todo/markdown-larm-documents-integration-2026-11-07.md#競合と保存結果不明) · [前回の検証記録](../verification/markdown-larm-documents-2026-11-07/README.md#実ブラウザーと利用者確認)
+[元の計画](../.archived/markdown-larm-documents-integration-2026-11-07.md#競合と保存結果不明) · [前回の検証記録](../verification/markdown-larm-documents-2026-11-07/README.md#実ブラウザーと利用者確認)

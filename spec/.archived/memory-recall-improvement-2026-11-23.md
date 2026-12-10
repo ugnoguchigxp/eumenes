@@ -5,7 +5,7 @@
 - 日付: 2026-11-23
 - 状態: 第1稿（提案）。製品コード・評価コード・DB・設定は未変更。利用者の合意待ち（§9）
 - 対象: 記憶の domain（`api/domains/memory/**`）、会話の入力（`api/domains/dialogue/service/conversation-input.ts`・`state-plans.ts`・`executor-read.ts`・`executor-context.ts`）、Agency の背景のパス（`api/application/agency/always-on-records.ts`、パッケージ `eumenes-agency` の `src/agenda/extract.ts`）、会話の履歴（`api/domains/conversation/service/history.ts`）、評価（`/Users/y.noguchi/Code/eumenes_consolidation`）
-- 前提の設計書: [記憶系の作り直し設計](../.todo/memory-architecture-redesign-2026-11-22.md)（以下「作り直し設計」）。本書はその §16.4 の結果を受けた続きで、§7.1・§11 の段 5（auto-RAG の比較）・§16.3 の「記憶の件数の上限」を扱う
+- 前提の設計書: [記憶系の作り直し設計](../.archived/memory-architecture-redesign-2026-11-22.md)（以下「作り直し設計」）。本書はその §16.4 の結果を受けた続きで、§7.1・§11 の段 5（auto-RAG の比較）・§16.3 の「記憶の件数の上限」を扱う
 - 根拠: `results/merged-20261123-after-fixes/scores.json` の不合格 78 件すべてについて、`trial.json` の返事、本番 DB（読み取り専用）の `conversation_utterances.tool_exchange_json`（返事が呼んだ道具と結果）、記憶の一覧（`memory all --json`）、`continuity_plans`、`memory_inferred_candidate`、`steward_inbox`、実行ログを照合した
 
 ---

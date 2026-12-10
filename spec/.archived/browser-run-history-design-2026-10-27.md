@@ -4,7 +4,7 @@
 
 状態: **合意済み（2026-10-27）・実装済み・固定試験済み。実Brave・実LLMの受入（§10 最終行）は未実施。** 検証: `bun run verify -- --domain browser --domain capabilities` pass、application の結合試験（`api/application/browser/`・`task-execution-browser`・service-search）104件 pass。独立レビューの指摘8件のうち7件を修正（#4 の `history_variable` 経路への `fromPage` 検査は §5.1／D7 のとおり入れない）。 利用者の依頼「ブラウザの操作を履歴として保存し、ブラウザ担当は依頼に合う履歴を優先して使う。履歴の一覧と詳細モーダルでPlaywrightのソースを確認できる」に基づく。依頼や趣向で変わる値（検索語など）は、履歴に**変数**として保存する（2026-10-27 利用者決定）。履歴をツールチェーンとして登録してリプレイする案は、利用者の指示で後続とする（§11）。
 
-既存の[ブラウザ設計](../.todo/browser-tabs-toolchain-design-2026-10-18.md)と[実行Script・進捗の設計](../.todo/browser-script-progress-ui-design-2026-10-20.md)への追加・変更を定義する。
+既存の[ブラウザ設計](../.archived/browser-tabs-toolchain-design-2026-10-18.md)と[実行Script・進捗の設計](../.archived/browser-script-progress-ui-design-2026-10-20.md)への追加・変更を定義する。
 
 ## 1. 目的と範囲
 
@@ -90,7 +90,7 @@
 | `request` | 同上 |
 | その回の解釈文（Scriptの `summary`）・結果文 | 保存しない（選んだ動画名など、その回の内容のため） |
 
-Scriptの変数の値は、操作タブに今回の値として表示する（[実行Scriptの設計](../.todo/browser-script-progress-ui-design-2026-10-20.md) §5.5 の「入力値をScriptに複製しない」の例外。確認なしで入力される値を利用者が見られるようにするため）。値はタスクと一緒に7日で消える。
+Scriptの変数の値は、操作タブに今回の値として表示する（[実行Scriptの設計](../.archived/browser-script-progress-ui-design-2026-10-20.md) §5.5 の「入力値をScriptに複製しない」の例外。確認なしで入力される値を利用者が見られるようにするため）。値はタスクと一緒に7日で消える。
 
 ## 4. 保存・更新の規則
 

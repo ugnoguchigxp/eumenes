@@ -44,7 +44,7 @@ Docling側レビューで確認された解説のoverview事前判定不整合�
 
 ## 検証
 
-設計・検証条件は[連携設計](../spec/.todo/docling-desk-integration-design-2026-10-25.md)、fixture・live API・実ブラウザの結果と制約は[受入記録](../spec/verification/docling-desk-2026-10-25/acceptance.md)に分ける。
+設計・検証条件は[連携設計](../spec/.archived/docling-desk-integration-design-2026-10-25.md)、fixture・live API・実ブラウザの結果と制約は[受入記録](../spec/verification/docling-desk-2026-10-25/acceptance.md)に分ける。
 
 後続の[コードレビューと改善](../spec/verification/docling-desk-2026-10-25/review.md)で、保存設定の変更通知、接続中の設定/client切替時の取消、Artifactの競合理由表示を修正した。このレビューはSSHを使わず、ローカルfixtureで検証した。
 

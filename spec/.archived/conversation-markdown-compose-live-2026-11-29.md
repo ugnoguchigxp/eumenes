@@ -20,7 +20,7 @@
 | 元の調査メモのDocling ID | `wiki-588bd634bcb78e0b851604edbddcdc01` |
 | 生成文書のDocling ID | `wiki-ca5aec18cbde4c759784af00a9e71c4a` |
 
-先行する検証会話では、新版を検索できても委任せずに終わる応答があった。上の通し確認は新しい会話での成功1件。 [元の設計と残件](../.todo/conversation-markdown-and-error-handoff-design-2026-11-28.md)
+先行する検証会話では、新版を検索できても委任せずに終わる応答があった。上の通し確認は新しい会話での成功1件。 [元の設計と残件](../.archived/conversation-markdown-and-error-handoff-design-2026-11-28.md)
 
 ## 横浜港大さん橋の調査メモ2件での通し確認
 

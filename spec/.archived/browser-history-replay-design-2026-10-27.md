@@ -1,6 +1,6 @@
 # ブラウザ履歴のリプレイ 設計
 
-状態: **合意済み（2026-10-27）・実装済み・固定試験済み。実際の Brave でのリプレイ（§7 の実機）は未実施。** 検証: `bun run verify -- --domain browser --domain capabilities` pass、application の結合試験（`api/application/browser/` ほか）107 pass、web のブラウザ 52 pass、DesignSystem 53 pass、typecheck・bundle check 通過。独立レビューの指摘（中止で止まらない・代入のすり抜け・確認と実行のコードの食い違い・伏せ字の入力・正規表現・生成コードの拒否）は修正済み。 前提: [browser-run-history-design-2026-10-27.md](browser-run-history-design-2026-10-27.md)（§11 で後続とした「リプレイ」を、ツールチェーン登録なしで画面のボタンから行う）。安全境界は [browser-tabs-toolchain-design-2026-10-18.md](../.todo/browser-tabs-toolchain-design-2026-10-18.md) §4.4 に一つ例外を足す（§3）。
+状態: **合意済み（2026-10-27）・実装済み・固定試験済み。実際の Brave でのリプレイ（§7 の実機）は未実施。** 検証: `bun run verify -- --domain browser --domain capabilities` pass、application の結合試験（`api/application/browser/` ほか）107 pass、web のブラウザ 52 pass、DesignSystem 53 pass、typecheck・bundle check 通過。独立レビューの指摘（中止で止まらない・代入のすり抜け・確認と実行のコードの食い違い・伏せ字の入力・正規表現・生成コードの拒否）は修正済み。 前提: [browser-run-history-design-2026-10-27.md](browser-run-history-design-2026-10-27.md)（§11 で後続とした「リプレイ」を、ツールチェーン登録なしで画面のボタンから行う）。安全境界は [browser-tabs-toolchain-design-2026-10-18.md](../.archived/browser-tabs-toolchain-design-2026-10-18.md) §4.4 に一つ例外を足す（§3）。
 
 ## 1. 目的と範囲
 
