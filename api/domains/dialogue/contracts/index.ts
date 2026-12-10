@@ -134,6 +134,13 @@ export function isCompletedAnswerTimeout(run: Pick<Run, "status" | "error">) {
 	return run.status === "completed" && run.error === ANSWER_TIMEOUT_CODE;
 }
 
+/** A specialist's turn failed and the host saved its fixed words as the answer (the code stays as the error). */
+export function isCompletedSpecialistFailure(
+	run: Pick<Run, "status" | "error" | "specialistSessionId">,
+) {
+	return run.status === "completed" && !!run.error && !!run.specialistSessionId;
+}
+
 /**
  * A prompt of the system's (a scheduled prompt, or a notice such as a finished delegated task):
  * stored as a user message but never learned from, offered no toolchain, run in the background.

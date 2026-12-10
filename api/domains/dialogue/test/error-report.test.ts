@@ -728,6 +728,36 @@ test("an interrupted run, which ended without an answer, is reported like a fail
 	}
 });
 
+test("a specialist's turn the host answered with its failure notice is reported; another completed run with an error is not", async () => {
+	const notice = await scenario({
+		status: "completed",
+		error: "specialist_invalid_contract",
+		specialistSessionId: crypto.randomUUID(),
+		noLog: true,
+	});
+	try {
+		const text = (await notice.report()) as string;
+		expect(text).toContain(
+			"- 結果: completed / 担当の失敗の固定返答 / specialist_invalid_contract",
+		);
+	} finally {
+		await notice.close();
+	}
+	const other = await scenario({
+		status: "completed",
+		error: "specialist_invalid_contract",
+		noLog: true,
+	});
+	try {
+		expect(await other.report()).toEqual({
+			ok: false,
+			reason: "not_applicable",
+		});
+	} finally {
+		await other.close();
+	}
+});
+
 test("only fixed fields and identifier-like values are printed; text, settings and unknown fields never are", async () => {
 	const secret = "ユーザーの依頼文とAPIキー sk-secret";
 	const s = await scenario({

@@ -196,9 +196,8 @@ export function sessionCourse(
 				: {}),
 			...(steps.length ? { steps } : {}),
 			outcome: entry.status as CourseEntry["outcome"],
-			...(entry.status !== "completed" && entry.error
-				? { error: entry.error }
-				: {}),
+			// A completed turn with an error ended with the host's failure notice: its code shows too.
+			...(entry.error ? { error: entry.error } : {}),
 			...(full && reply ? { reply } : {}),
 		});
 	}

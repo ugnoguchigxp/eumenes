@@ -449,3 +449,10 @@ export interface SpecialistPort {
 	/** The work document of the binding's adapter; null when it declares none. */
 	documentOf(adapterRef: string): SpecialistDocument | null;
 }
+
+/**
+ * The host's words in `## State` for an utterance a specialist passed while its work stays active (spec
+ * specialist-remaining-issues 2026-12-10 §3.7): the reply's rule for such an utterance keys on them, never on the user's.
+ */
+export const PASSED_FROM_ACTIVE_WORK =
+	"の作業中に、今回の発言だけが自分に渡された";

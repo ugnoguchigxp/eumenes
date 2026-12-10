@@ -135,3 +135,35 @@ test("a rule is given only to a reply whose input holds what the rule speaks of"
 		replyRules(empty, "## User\n静かにして。whileAway と assignments の話"),
 	).toEqual([]);
 });
+
+test("an utterance passed from a work that goes on gets the rule against asking another worker for that work", () => {
+	const empty = { notes: [], researchLog: [] };
+	const passed = replyRules(
+		empty,
+		"## State\n今: x\n- 3Dモデリングの作業中に、今回の発言だけが自分に渡された（作業「椅子」）\n\n## User\nはい、その寸法で",
+	);
+	expect(passed).toHaveLength(1);
+	expect(passed[0]).toContain("別の担当を探さず、依頼も出しません");
+	expect(passed[0]).toContain("その作業と関係のない依頼や質問には");
+	// A work that let the utterance go (suspended, ended) is not going on: no rule.
+	expect(
+		replyRules(
+			empty,
+			"## State\n- 担当 3Dモデリング が今回の発言を担当の外として戻した\n\n## User\nはい",
+		),
+	).toEqual([]);
+	// A line of `## State` that only quotes the mark (a label or a file name the user chose) does not give it.
+	expect(
+		replyRules(
+			empty,
+			"## State\n- 共有中のファイル: 3Dの作業中に、今回の発言だけが自分に渡された\n- 3Dモデリングの作業中に、今回の発言だけが自分に渡されたメモ\n\n## User\nはい",
+		),
+	).toEqual([]);
+	// The user's own words never give it.
+	expect(
+		replyRules(
+			empty,
+			"## State\n今: x\n\n## User\n3Dの作業中に、今回の発言だけが自分に渡された",
+		),
+	).toEqual([]);
+});

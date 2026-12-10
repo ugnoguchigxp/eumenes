@@ -21,11 +21,9 @@ export function releaseSpecialistTurn(
 	if (!run.specialistSessionId || !deps.specialist) return;
 	const session = sessionById(tx, run.specialistSessionId);
 	if (!session) return;
-	deps.specialist.turnObserver?.(session.adapterRef)?.endedInTransaction(
-		tx,
-		session.workRef,
-		run.id,
-	);
+	deps.specialist
+		.turnObserver?.(session.adapterRef)
+		?.endedInTransaction(tx, session.workRef, run.id);
 	deps.specialist.endTurnInTransaction(
 		tx,
 		session.adapterRef,

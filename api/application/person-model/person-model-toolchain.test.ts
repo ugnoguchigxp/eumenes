@@ -540,3 +540,42 @@ test("model targets stay isolated and a question survives the specialist session
 		await h.close();
 	}
 }, 10_000);
+
+test("an interview turn that fails gets the host's notice, which the interview never records as a reply", async () => {
+	const h = await harness({
+		// No text: rejected, and rejected again after the repair.
+		specialist: () => ({ action: "reply" }),
+		personModel: async () => {
+			throw new Error("person_model_capture_unexpected");
+		},
+	});
+	try {
+		const { action, say } = workspace(h);
+		const created = await action("create", { name: "検証名", topics: topic });
+		const modelId = created.receipt.modelId;
+		await action("capture", { state: "start" }, modelId);
+		const said = await say(example, modelId);
+		expect(said.status).toBe(202);
+		const run = await h.dialogue.waitForTerminal(
+			((await said.json()) as { id: string }).id,
+			{ timeoutMs: 5000 },
+		);
+		expect(run).toMatchObject({
+			status: "completed",
+			error: "specialist_invalid_contract",
+		});
+		expect(h.dialogue.answerText(run!.id)).toBe(
+			"うまく進められませんでした。作業は変えていません。もう一度言ってもらえますか。",
+		);
+		expect(
+			h.store.read((db) =>
+				db.query("SELECT id FROM person_model_captures").all(),
+			),
+		).toHaveLength(0);
+		expect(h.queue.list({ kind: "person-model.capture" }).items).toHaveLength(
+			0,
+		);
+	} finally {
+		await h.close();
+	}
+});

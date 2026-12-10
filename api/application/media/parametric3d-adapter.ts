@@ -9,6 +9,7 @@ import {
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
 	parametric3dRestoreVersion,
+	parametric3dTiltPart,
 	parametric3dWorkRestore,
 	parametric3dWorkSave,
 } from "../../domains/capabilities/contracts";
@@ -91,6 +92,14 @@ export const describeParametric3dAdapter = () => ({
 			"parametric3d.restore",
 			{
 				inputSchemaRef: "builtin:parametric3dRestoreVersion",
+				effect: "write" as const,
+			},
+		],
+		// The specialist's tilt-part tool: the host writes the rotation (spec parametric3d-tilt-operation 2026-12-10).
+		[
+			"parametric3d.tilt",
+			{
+				inputSchemaRef: "builtin:parametric3dTiltPart",
 				effect: "write" as const,
 			},
 		],
@@ -396,6 +405,39 @@ export function createParametric3dAdapter(
 							version: outcome.receipt.version,
 							revision: outcome.receipt.revision,
 							...(document ? { document: document.text } : {}),
+						},
+					};
+				}
+				case "parametric3d.tilt": {
+					if (caller.kind !== "specialist")
+						throw new Error("origin_not_allowed");
+					requireLiveSession(db, caller.workRef, requestId, request.origin);
+					const outcome = service.tiltInTransaction(
+						db,
+						caller,
+						caller.workRef,
+						parseInput(parametric3dTiltPart, request.input),
+					);
+					// No project is needed (a draft may be unsaved): the receipt names the work and its revision.
+					const receipt = {
+						workRef: caller.workRef,
+						state: "tilted",
+						revision: outcome.revision,
+					};
+					return {
+						receipt,
+						receiptRef: {
+							owner: "parametric3d",
+							operationId: requestId,
+							digest: sha256Hex(JSON.stringify(receipt)),
+						},
+						resultRefs: [],
+						replay: false,
+						answerContext: {
+							state: "tilted",
+							...outcome,
+							document:
+								service.documentInTransaction(db, caller.workRef)?.text ?? "",
 						},
 					};
 				}

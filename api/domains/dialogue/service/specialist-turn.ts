@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Database } from "bun:sqlite";
 import { strictCloudOutput } from "../../../infrastructure/cloud-output-schema";
 import { stateProposalSchema } from "../contracts/collaboration-state";
-import { LlmJsonError, parseLlmJson } from "../../../infrastructure/llm-json";
+import { LlmJsonError } from "../../../infrastructure/llm-json";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import {
 	toolResultMessage,
@@ -35,6 +35,7 @@ import {
 } from "./specialist-prompt";
 import { agentPolicy } from "./specialist-agent";
 import { invokeSpecialistTool, StaleTurn } from "./specialist-invoke";
+import { failureNotice, type TurnProgress } from "./specialist-failure";
 import { materialReadTool } from "./specialist-handoff-context";
 import { isSpecialistReadTool } from "./executor-read";
 import {
@@ -48,7 +49,11 @@ import {
 	prepareSpecialistPrompt,
 } from "./specialist-turn-prompt";
 import { settleSpecialistTurn } from "./specialist-settle";
-import { dropStrayClosers } from "./specialist-brackets";
+import {
+	parseSpecialistJson,
+	rejectedShape,
+	type RejectedShape,
+} from "./specialist-brackets";
 import {
 	collaborationSnapshot,
 	collaborationReference,
@@ -76,6 +81,8 @@ export type TurnOutput = {
 	receipts: Receipt[];
 	/** The turn ended with a question to the user (an `ask` let through as the reply). */
 	asked?: true;
+	/** The turn failed and the host's words are its reply: the code kept on the completed run. */
+	failure?: string;
 	/** What the turn's read tools showed (memory items, messages): checked when the answer is adopted (§4.2). */
 	readSources?: import("./executor-context").ReadSources;
 	action:
@@ -328,8 +335,9 @@ function specialistRepair(
 	raw: string,
 	violations: Parameters<typeof correctionMessage>[1],
 	callsLeft: number,
+	shape?: RejectedShape,
 ) {
-	const message = correctionMessage(raw, violations, callsLeft);
+	const message = correctionMessage(raw, violations, callsLeft, shape);
 	const singleSentence =
 		input.candidateDelivery &&
 		violations.some(
@@ -475,6 +483,7 @@ export function createSpecialistTurnHandler(
 				Math.max(1, input.deadline - Date.now()),
 			);
 			const signal = AbortSignal.any([caller, timeout]);
+			const progress: TurnProgress = { applied: false, receipts: [] };
 			return withLogContext({ runId: input.runId }, async () => {
 				try {
 					signal.throwIfAborted();
@@ -486,18 +495,30 @@ export function createSpecialistTurnHandler(
 					logCandidateDelivery(input);
 					await appendGuidanceResult(deps, input, signal);
 					input.reads = [];
-					const output = await runTurn(deps, input, signal);
+					const output = await runTurn(deps, input, signal, progress);
 					const readSources = mergeReads(input.reads);
 					return readSources ? { ...output, readSources } : output;
-				} catch (error) {
-					if (timeout.aborted && !caller.aborted) {
+				} catch (thrown) {
+					let error = thrown;
+					// A stale turn stays stale even when its time ran out too: its result is never adopted.
+					if (
+						timeout.aborted &&
+						!caller.aborted &&
+						!(thrown instanceof StaleTurn)
+					) {
 						log.warn("dialogue.specialist_turn_timeout", {
 							runId: input.runId,
 							toolchainId: input.set.toolchainId,
 							limitMs: input.limitMs,
 						});
-						throw new Error("specialist_turn_timeout");
+						error = new Error("specialist_turn_timeout");
 					}
+					const notice = caller.aborted
+						? null
+						: failureNotice(error, input, progress, () =>
+								updatedTurn(deps, input, progress.receipts),
+							);
+					if (notice) return notice;
 					throw error;
 				}
 			});
@@ -541,41 +562,23 @@ function askSentBack(
 		: null;
 }
 
-/**
- * The specialist's output as JSON. A closing bracket too many is taken out by the host before the output counts as
- * broken (`dropStrayClosers`); anything else is the decoder's as before.
- */
-function parseSpecialistJson(raw: string, toolchainId: string): unknown {
-	try {
-		return parseLlmJson(raw);
-	} catch (error) {
-		if (!(error instanceof LlmJsonError)) throw error;
-		const fixed = dropStrayClosers(raw);
-		if (!fixed.dropped) throw error;
-		let value: unknown;
-		try {
-			value = parseLlmJson(fixed.text);
-		} catch {
-			throw error;
-		}
-		log.warn("dialogue.specialist_output_completed", {
-			count: fixed.dropped,
-			toolchainId,
-		});
-		return value;
-	}
-}
+/** The provider's "nothing came back" failures (cloud agent and chat paths). */
+const emptyOutput = (error: unknown) =>
+	error instanceof Error &&
+	(error.message === "cloud_agent_empty_output" ||
+		error.message === "chat_output_empty");
 
 /** The turn's model calls, with the operations the specialist invokes in between. */
 async function runTurn(
 	deps: DialogueDeps,
 	input: TurnInput,
 	signal: AbortSignal,
+	progress: TurnProgress,
 ): Promise<TurnOutput> {
 	const { larm, store } = deps;
 	const messages = [...input.messages];
 	const reference = messages[1]?.content ?? "";
-	const receipts: Receipt[] = [];
+	const { receipts } = progress;
 	const policy = agentPolicy(input.set);
 	const max = policy.maxModelCalls;
 	const observedOutput = input.observedTurn
@@ -584,8 +587,6 @@ async function runTurn(
 	/** The current output was rejected once; a valid action resets it (one repair per output, D3). */
 	let repaired = false;
 	let replySchema: Record<string, unknown> = specialistOutputSchema;
-	/** An operation of this turn succeeded: the turn is not lost when its reply is. */
-	let applied = false;
 	/** Refusals per tool in this turn, against the tool's retries (spec §7.4). */
 	const refusals = new Map<string, number>();
 	/** A question was sent back to the work once in this turn; a second one goes to the user. */
@@ -647,25 +648,36 @@ async function runTurn(
 					agentId: input.sessionId,
 				},
 			},
-		);
-		receipts.push(receipt);
-		const raw = String(receipt.value);
+		).catch((error: unknown) => {
+			// An output that ended cleanly with nothing in it is an output against the contract (spec
+			// specialist-remaining-issues 2026-12-10 §3.3): it goes to the one repair like any other.
+			if (!signal.aborted && emptyOutput(error)) return null;
+			throw error;
+		});
+		if (receipt) receipts.push(receipt);
+		const raw = receipt ? String(receipt.value) : "";
 		let value: unknown;
 		let action: SpecialistAction | null = null;
-		let issues: ReturnType<typeof specialistViolations> | undefined;
-		try {
-			value = input.candidateDelivery
-				? decodeSpecialistOutput(raw)
-				: parseSpecialistJson(raw, input.set.toolchainId);
-			if (observedOutput) value = observedOutput.unpack(value);
-		} catch (error) {
-			signal.throwIfAborted();
-			if (error instanceof SpecialistOutputError) issues = error.issues;
-			else if (error instanceof LlmJsonError)
-				issues = [{ path: "", code: error.code }];
-			else throw error;
-		}
-		if (!issues) {
+		let issues: ReturnType<typeof specialistViolations> | undefined = receipt
+			? undefined
+			: [{ path: "", code: "empty_output" }];
+		/** The form of an output the decoder could not read, for the log and the correction. */
+		let shape: RejectedShape | undefined = receipt ? undefined : "empty";
+		if (!issues)
+			try {
+				value = input.candidateDelivery
+					? decodeSpecialistOutput(raw)
+					: parseSpecialistJson(raw, input.set.toolchainId);
+				if (observedOutput) value = observedOutput.unpack(value);
+			} catch (error) {
+				signal.throwIfAborted();
+				if (error instanceof SpecialistOutputError) issues = error.issues;
+				else if (error instanceof LlmJsonError) {
+					issues = [{ path: "", code: error.code }];
+					shape = rejectedShape(raw);
+				} else throw error;
+			}
+		if (receipt && !issues) {
 			if (input.set.agent.collaborationState && !input.observation) {
 				const checked = await statefulAction(deps, input, signal, stillMine, {
 					value,
@@ -688,15 +700,22 @@ async function runTurn(
 				reason: "invalid_contract",
 				repairAttempt: repaired ? 1 : 0,
 				violations: violationNames(violations).join(" ").slice(0, 256),
+				...(shape ? { shape } : {}),
 			});
 			if (repaired || call === max) {
-				if (applied) return updated();
+				if (progress.applied) return updated();
 				throw new Error(
 					repaired ? "specialist_invalid_contract" : "specialist_turn_limit",
 				);
 			}
 			repaired = true;
-			const repair = specialistRepair(input, raw, violations, max - call);
+			const repair = specialistRepair(
+				input,
+				raw,
+				violations,
+				max - call,
+				shape,
+			);
 			messages.push(repair.message);
 			replySchema = repair.outputSchema;
 			continue;
@@ -704,7 +723,7 @@ async function runTurn(
 		repaired = false;
 		replySchema = specialistOutputSchema;
 		if (action.kind === "ask") {
-			const back = askSentBack(action, input.askedBefore && !applied);
+			const back = askSentBack(action, input.askedBefore && !progress.applied);
 			if (!back || askReturned || call === max)
 				return {
 					receipts,
@@ -729,7 +748,7 @@ async function runTurn(
 			isSpecialistReadTool(action.tool);
 		// A lookup needs a following call to consume the result.
 		if (call === max && (!action.text || lookup)) {
-			if (applied) return updated();
+			if (progress.applied) return updated();
 			throw new Error("specialist_turn_limit");
 		}
 		const result = await invokeSpecialistTool(
@@ -751,7 +770,7 @@ async function runTurn(
 					},
 				};
 			// Reading the document changes nothing: only an operation that may change the work counts.
-			if (action.tool !== "doc.view" && !lookup) applied = true;
+			if (action.tool !== "doc.view" && !lookup) progress.applied = true;
 			// The reply the operation carried ends the turn without another call (spec §6.3).
 			if (action.text && !lookup)
 				return hostReply(
@@ -759,19 +778,19 @@ async function runTurn(
 				);
 		} else {
 			if (result.error === "no_change")
-				return applied ? updated() : hostReply(NO_CHANGE_REPLY);
+				return progress.applied ? updated() : hostReply(NO_CHANGE_REPLY);
 			const count = (refusals.get(action.tool) ?? 0) + 1;
 			refusals.set(action.tool, count);
 			// Beyond the tool's retries, or with no call left to retry in, the host ends the turn.
 			if (count > policy.retriesOf(action.tool) || call === max) {
-				if (applied) return updated();
+				if (progress.applied) return updated();
 				return hostReply(result.kept ? KEPT_REPLY : REFUSED_REPLY);
 			}
 		}
 		messages.push({ role: "assistant", content: raw });
 		messages.push(toolResultMessage({ ...result, callsLeft: max - call }));
 	}
-	if (applied) return updated();
+	if (progress.applied) return updated();
 	// The specialist neither answered nor handed back within its calls.
 	throw new Error("specialist_turn_limit");
 }

@@ -18,6 +18,7 @@ import { harness } from "./toolchain.fixture";
 const requests = {
 	create: "来場者アンケートのUIを作ってください",
 	soften: "もっとやわらかい雰囲気にしてください",
+	broken: "いい感じに直してください",
 };
 const replies = {
 	[requests.create]: "アンケートの初稿を作りました。",
@@ -59,6 +60,8 @@ function model(synthesized: string[]): LarmPort {
 				});
 			// The specialist writes the work document with the reply it speaks once that succeeds: one call.
 			if (system.includes("TOOLS=")) {
+				// Prose twice: the turn ends with the host's failure notice.
+				if (spoken === requests.broken) return "これはJSONではありません";
 				const revision = Number(
 					/CURRENT_DOCUMENT path=definition\.json revision=(\d+)/.exec(
 						messages.map((m) => m.content).join("\n"),
@@ -99,6 +102,10 @@ function model(synthesized: string[]): LarmPort {
 	};
 	return port;
 }
+
+/** The host's words for a specialist turn that failed (dialogue's fixed failure notice). */
+const FAILED_REPLY =
+	"うまく進められませんでした。作業は変えていません。もう一度言ってもらえますか。";
 
 const rigs: Array<{ close: () => Promise<void> }> = [];
 afterEach(async () => {
@@ -204,3 +211,26 @@ test("speech delivery failure stays available on the completed run's diagnostic 
 	expect(text).toContain(`utteranceId ${id}`);
 	expect(text).toMatch(/- e\d+ 音声の配信 \/ fixture_tts_failed/u);
 });
+
+test("a spoken request whose specialist turn fails is answered and spoken with the host's failure notice", async () => {
+	const synthesized: string[] = [];
+	const h = await harness({ uiCompositions: true, model: model(synthesized) });
+	rigs.push(h);
+	const sessionId = crypto.randomUUID();
+	h.voice.start(sessionId, 1);
+	await speak(h, sessionId, 1, requests.create);
+	const failed = await speak(h, sessionId, 2, requests.broken);
+	expect(failed.run).toMatchObject({
+		status: "completed",
+		error: "specialist_invalid_contract",
+	});
+	expect(failed.turn.error ?? null).toBeNull();
+	expect(failed.turn.status).not.toBe("failed");
+	expect(h.dialogue.answerText(failed.run.id)).toBe(FAILED_REPLY);
+	// Spoken sentence by sentence, all of it.
+	expect(synthesized.slice(-3).join("")).toBe(FAILED_REPLY);
+	// The specialist still listens: saying it again reaches it.
+	const again = await speak(h, sessionId, 3, requests.soften);
+	expect(again.run).toMatchObject({ status: "completed", error: null });
+	expect(h.dialogue.answerText(again.run.id)).toBe(replies[requests.soften]!);
+}, 20000);

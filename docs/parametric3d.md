@@ -1,6 +1,6 @@
 # パラメトリック3Dモデリング
 
-寸法を指定できる3Dモデル（部品・治具・台座・ケース・小物）を、Forma（AI向けヘッドレス3Dエンジン）で作る担当。会話の `parametric3d_studio`（「パラメトリック3Dモデリング」）から専門担当と対話し、画面（Artifact）で形状・実測寸法・検証結果を見て、GLB／STL／3MF／OBJ／STEPへ書き出す。画像から見た目主体のモデルを作る[インスタント3Dモデル](model3d.md)とは別担当で、こちらは寸法を実測で検証できることが主眼。設計は[設計書](../spec/.archived/forma-parametric3d-toolchain-design-2026-12-06.md)と、専門担当の共通基盤・3D担当の拡張の[計画](../spec/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)（§4.3・§4.7・§5）。現行の toolchain は `toolchain:parametric3d.studio@5`（skill・package `@4`、binding `@4`、画面 `artifact:parametric3d.workspace@2`）。binding `@3` で `doc.write` の書き直しを1回にした（Forma に拒まれた行を直して一度だけやり直す、という SKILL の手順に合わせた）。binding `@4` は共同作業の状態を `host-bound` にした（版・session・出所の版は host が補い、担当は条件の追加と削除だけを書く）。
+寸法を指定できる3Dモデル（部品・治具・台座・ケース・小物）を、Forma（AI向けヘッドレス3Dエンジン）で作る担当。会話の `parametric3d_studio`（「パラメトリック3Dモデリング」）から専門担当と対話し、画面（Artifact）で形状・実測寸法・検証結果を見て、GLB／STL／3MF／OBJ／STEPへ書き出す。画像から見た目主体のモデルを作る[インスタント3Dモデル](model3d.md)とは別担当で、こちらは寸法を実測で検証できることが主眼。設計は[設計書](../spec/.archived/forma-parametric3d-toolchain-design-2026-12-06.md)と、専門担当の共通基盤・3D担当の拡張の[計画](../spec/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)（§4.3・§4.7・§5）。現行の toolchain は `toolchain:parametric3d.studio@10`（profile `@3`、skill・package `@9`、binding `@5`、道具 `tool:parametric3d.tilt-part@1`、画面 `artifact:parametric3d.workspace@2`）。skill `@5` は、向きや増減を言葉で示された変更で、変える数値の基準（どの向きが0で、増やすとどちらへ動くか）を確かめてから増減を決め、基準と変更前後の値を返答で伝える1行を足した（[提案](../spec/specialist-remaining-issues-2026-12-10.md) §3.8）。skill `@6` は Forma の回転の向き（右手系。rx を正にすると部品の上側は −y 側へ動く。基本形の rot= は部品の中心まわり、`|` の後の rot(...) は原点まわり）を書いた。`@5` の後の確認で、背もたれを「寝かせる」変更が上端を前へ倒す向きになっていたため（Forma で実測して確かめた）。binding `@3` で `doc.write` の書き直しを1回にした（Forma に拒まれた行を直して一度だけやり直す、という SKILL の手順に合わせた）。binding `@4` は共同作業の状態を `host-bound` にした（版・session・出所の版は host が補い、担当は条件の追加と削除だけを書く）。`@6` の後も「寝かせる」が逆向きだったため、`@8` で部品を倒す道具を足した（下の「部品を倒す」。[設計](../spec/parametric3d-tilt-operation-2026-12-10.md)）。profile `@3` は定義を変える手段に倒す道具を加え、skill `@7` は `@6` の回転の向きの行を「rot は新しく作る部品の向き決めに使い、すでにある部品を倒す変更は道具で行う」「`# [tilt]` の行は倒した履歴」の3行に置き換えた。skill `@8` は、傾いた部品は作るときもまっすぐ作ってから道具で倒す（rot= の rx・ry で傾けない）とし、`@9` はその回は書くときに text を付けず倒した結果を見てから返答する、を足した（`@8` の前の確認で、作るときに rot=(10,0,0) で前へ傾けていたため）。
 
 ## 接続とライセンス
 
@@ -51,6 +51,21 @@
 | 削除 | プロジェクトの削除で保存版も同じ transaction で消える |
 | 書き出し | `GET /api/parametric3d/projects/:id/content?format=&version=` で保存版を指定できる（省略時は最新） |
 
+## 部品を倒す
+
+回転の符号と軸の位置は host が決める。担当は部品・向き・角度・動かさない所だけを渡す。Forma は変えず、parametric3d domain（`service/tilt.ts`）が Forma の実測を使って行う。
+
+| 項目 | 規則 |
+| --- | --- |
+| 担当の道具 | `parametric3d.tilt-part`（操作 `parametric3d.tilt`、入力 `parametric3dTiltPart` = `{ part, topToward: "+x"\|"-x"\|"+y"\|"-y", degrees, keep: "bottom"\|"top"\|"center" }`）。担当からだけ呼べる（画面からは `origin_not_allowed`） |
+| 向き | `topToward` は部品の上面の中心が動く水平の向き（世界座標）。`+y` は `rot(-角度, 0, 0)`、`-y` は `rot(角度, 0, 0)`、`+x` は `rot(0, 角度, 0)`、`-x` は `rot(0, -角度, 0)`。角度は今の姿勢から追加する量 |
+| 軸 | `bottom` は下端の断面の倒す側の縁と最下点の高さ、`top` は上端の断面の反対側の縁と最上点の高さ、`center` は部品の範囲の中心。断面は `section()` で端から少し内側を測る。`bottom`・`top` では回転後の最下点（最上点）が元の高さに戻るよう最後の `move` の z を合わせる |
+| 足す行 | スクリプトの末尾に1行だけ足し、既存の行は変えない。例: `back = back \| move(0, -190, -420) \| rot(-10, 0, 0) \| move(0, 190, 420)  # [tilt] topToward=+y degrees=10 keep=bottom` |
+| 結果 | `{ state: "tilted", revision, part, topToward, degrees, keep, pivot, top: { before, after }, bottom: { before, after }, topMoved, document }`。before は上端・下端の断面の中心、after はその点に置いた目印（`eumenes_tilt_top`・`eumenes_tilt_bottom`。保存しない）の実測。上端が頼まれた向きへ動いたことを確かめてから版を作る |
+| 評価 | 1回の操作で Forma を3回動かす（断面の測定、回転と目印の測定、足した後のスクリプトの検査）。最後の実測が新しい版の実測ブロックになる。受領は保存しない（未保存の下書きでも使える） |
+| 拒否 | `part_not_found`（detail に実測の部品名）、`script_empty`、`turn_not_current`、`tilt_measure_failed`（断面が読めない・高さが0.01未満・目印の名前がぶつかる・スクリプト自身の照会が多く測定の行が切れる）、`tilt_direction_unverified`、`forma_eval_failed`（detail は固定文。Forma の文は担当のスクリプトを引用しうるので返さない）、`script_too_large`・`forma_unavailable`。拒んだときは何も保存しない |
+| 制約 | 足す行より前の `section()`・`clearance()`・`on(部品)` は倒す前の形を見る。担当が doc.edit・doc.write で rot を書くことは host では拒まない（SKILL で道具を使うと決めている） |
+
 ## 会話エージェントへの引継ぎ
 
 - 保存・削除のたびに、adapter が同じ writer transaction で記憶へ結果を記録する（記録元 `parametric3d`、`semanticKey` `parametric3d.result.<projectId>`。プロジェクトごとに1項目で、再保存で最新の保存版の内容になる）。文面は実測から決まった形で、推論しない（200字まで）。記憶の学習を切っていれば記録されない。
@@ -95,7 +110,7 @@
 ```sh
 bun run toolchain:bundle -- check api/domains/capabilities/bundles/parametric3d.bundle.json
 bun run verify -- --domain parametric3d
-bun test api/domains/parametric3d/test/parametric3d.test.ts api/application/media/parametric3d-adapter.test.ts
+bun test api/domains/parametric3d/test/parametric3d.test.ts api/domains/parametric3d/test/tilt.test.ts api/application/media/parametric3d-adapter.test.ts
 (cd packages/design-system && bunx vitest run src/components/Parametric3dWorkspace)
 bunx vitest run web/src/domains/parametric3d
 ```

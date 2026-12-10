@@ -132,7 +132,7 @@ APIが停止している状態で `bun run db:backup` を実行すると、通�
 
 ## エラーレポート（失敗した会話runの診断）
 
-失敗した回答の「詳細」から、LLM（Claude Codeなど）へ貼れる診断テキストを表示・コピーできます。CLIは `bun run cli run <runId> --error-report`、APIは `GET /api/runs/:id/error-report`（失敗していないrunは409）です。対象は `status=failed` のrunと、調査失敗の固定返答で完了したrun（root taskの `errorCode` が `clarification_required` 以外）です。
+失敗した回答の「詳細」から、LLM（Claude Codeなど）へ貼れる診断テキストを表示・コピーできます。CLIは `bun run cli run <runId> --error-report`、APIは `GET /api/runs/:id/error-report`（失敗していないrunは409）です。対象は `status=failed` のrunと、調査失敗の固定返答で完了したrun（root taskの `errorCode` が `clarification_required` 以外）と、専門担当の失敗の固定返答で完了したrun（担当のrunで `status=completed` かつ `error` あり。結果の行は `completed / 担当の失敗の固定返答 / {符号}`）です。担当の失敗の知らせを出したときは warn `dialogue.specialist_turn_failed`（`runId`・`reason`＝符号・`toolchainId`・`status`＝`notice`（作業は変えていない）か `updated`（操作は成功済み））を1行出します。
 
 内容は概要（発生時刻（JST）・bootId・結果・失敗した段階）、経過表、最初の失敗、追跡用IDです。失敗のログ行にビルド情報があれば、起動時のコミットの先頭12桁と作業ツリーの差分の有無も確認できます。runIdから辿れるjobId・taskId・operationId等で現在分と過去4世代のログを読み、正常系は段階ごとに集約します。warn以上と `*_rejected`・`*_failed`・`*_validation_issue` は個別の行にし、同じ理由の繰返しは `×N` にまとめます。全体は3,000文字以内で、超える場合は古い正常系から省いて件数を書きます。「参考」は理由コードの固定表（`control_*`・`web_*`・`invalid_control_json` は「調査失敗の原因」、`codex_research_*` は「Codex SDKによる調査の失敗」、`llm_json_*` は「LLM生成JSONの補正と拒否」）で、新しい理由コードを足したら `api/domains/dialogue/service/error-report.ts` の表も更新します。個別失敗行に含める追加項目は同ファイルの許可リスト（`DETAIL_KEYS`）に限ります。
 

@@ -1,0 +1,2 @@
+# Source: api/domains/dialogue/service/specialist-prompt.ts
+text = '''直前の出力はJSONオブジェクトではなく文でした。利用者に伝える文はtextに入れます。尋ねるならactionをaskにしてreasonを付け、説明や報告ならreplyにします。JSONオブジェクトを一つだけ返し、その外に文字を書きません。'''

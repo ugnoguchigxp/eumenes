@@ -343,7 +343,10 @@ export function turnRefusal(
  */
 export function recordSessionMessagesInTransaction(
 	tx: Database,
-	session: Pick<SessionRecord, "id" | "conversationId" | "toolchainId" | "title">,
+	session: Pick<
+		SessionRecord,
+		"id" | "conversationId" | "toolchainId" | "title"
+	>,
 	kind: SessionMessageKind,
 	messageIds: readonly string[],
 ) {

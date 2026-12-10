@@ -119,7 +119,7 @@ test("the contract: an ask names its reason, and no other action carries a reaso
 	);
 	const run = await h.ask("作って");
 	expect(run).toMatchObject({
-		status: "failed",
+		status: "completed",
 		error: "specialist_invalid_contract",
 	});
 });
@@ -190,7 +190,7 @@ test("a valid operation runs when only its state update is wrong; the state stay
 	h.state.specialist.push(reply("作りました。"), reply("作りました。"));
 	const replied = await h.ask("確認して");
 	expect(replied).toMatchObject({
-		status: "failed",
+		status: "completed",
 		error: "specialist_invalid_contract",
 	});
 });

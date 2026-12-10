@@ -136,7 +136,9 @@ export function createSpecialistPort(deps: {
 			const line =
 				registry.get(adapterRef)?.session?.reportInTransaction?.(db, workRef) ??
 				null;
-			return line ? line.replace(/\s+/g, " ").trim().slice(0, 200) || null : null;
+			return line
+				? line.replace(/\s+/g, " ").trim().slice(0, 200) || null
+				: null;
 		},
 		endWorkAutomaticallyInTransaction: (db, adapterRef, input, releaseTurns) =>
 			registry

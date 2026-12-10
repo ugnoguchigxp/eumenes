@@ -104,6 +104,7 @@ export {
 	parametric3dProjectRename,
 	parametric3dRestoreVersion,
 	parametric3dTargetRef,
+	parametric3dTiltPart,
 	parametric3dWorkRestore,
 	parametric3dWorkSave,
 } from "./parametric3d";
@@ -112,6 +113,7 @@ import {
 	parametric3dProjectRename,
 	parametric3dRestoreVersion,
 	parametric3dTargetRef,
+	parametric3dTiltPart,
 	parametric3dWorkRestore,
 	parametric3dWorkSave,
 } from "./parametric3d";
@@ -315,6 +317,7 @@ export const validators = {
 	parametric3dProjectDelete,
 	parametric3dProjectRename,
 	parametric3dRestoreVersion,
+	parametric3dTiltPart,
 	parametric3dWorkRestore,
 	recognitionManageV2,
 	drawingRequest,

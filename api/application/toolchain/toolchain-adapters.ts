@@ -195,7 +195,9 @@ import {
 
 /** `domain:` result schemas registered by the host's adapters. */
 import {
-	describePersonModelAdapter, PERSON_MODEL_ADAPTER, personModelDomainSchemas,
+	describePersonModelAdapter,
+	PERSON_MODEL_ADAPTER,
+	personModelDomainSchemas,
 } from "../person-model/adapter";
 
 const domainSchemas: Readonly<Record<string, ZodType>> = {

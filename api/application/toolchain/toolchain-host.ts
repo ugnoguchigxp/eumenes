@@ -36,8 +36,7 @@ import { createKakudoHost } from "../kakudo/host";
 import { KAKUDO_ADAPTER } from "../kakudo/adapter";
 
 type SessionLive = (tx: Database, sessionId: string) => boolean;
-type SessionMessagesOf =
-	import("./research-history-ports").SessionMessagesOf;
+type SessionMessagesOf = import("./research-history-ports").SessionMessagesOf;
 /** The work of the conversation's live session of an adapter (null: none). */
 type LiveWork = (
 	tx: Database,

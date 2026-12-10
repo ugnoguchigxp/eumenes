@@ -9,7 +9,11 @@ import {
 	type LogEntry,
 } from "../../../infrastructure/log-reader";
 import type { TaskDto } from "../../agent-runtime";
-import { isCompletedAnswerTimeout, type Run } from "../contracts";
+import {
+	isCompletedAnswerTimeout,
+	isCompletedSpecialistFailure,
+	type Run,
+} from "../contracts";
 import { byId } from "../repository";
 import type { Database } from "bun:sqlite";
 import { failureLabel, type ObservedRunFailure } from "./run-failures";
@@ -22,6 +26,7 @@ export type ErrorReportKind =
 	| "interrupted"
 	| "research_failed"
 	| "answer_timeout"
+	| "specialist_failed"
 	| "observed_failure";
 
 /** The root task of a run is its coordinator. */
@@ -34,12 +39,13 @@ const rootOf = (tasks: TaskDto[]) =>
  * with the fixed reply (`researchFailed`); a clarification request is not a failure.
  */
 function errorReportKind(
-	run: Pick<Run, "status" | "error">,
+	run: Pick<Run, "status" | "error" | "specialistSessionId">,
 	tasks: TaskDto[],
 ): ErrorReportKind | null {
 	if (run.status === "failed" || run.status === "interrupted")
 		return run.status;
 	if (isCompletedAnswerTimeout(run)) return "answer_timeout";
+	if (isCompletedSpecialistFailure(run)) return "specialist_failed";
 	const code = rootOf(tasks)?.errorCode;
 	if (run.status === "completed" && code && code !== "clarification_required")
 		return "research_failed";
@@ -521,7 +527,9 @@ function formatErrorReport(input: ErrorReportInput): string {
 	const result =
 		kind === "research_failed"
 			? `completed / 調査失敗の固定返答 / ${code ?? "不明"}`
-			: `${run.status} / ${code ?? "不明"}`;
+			: kind === "specialist_failed"
+				? `completed / 担当の失敗の固定返答 / ${code ?? "不明"}`
+				: `${run.status} / ${code ?? "不明"}`;
 	const taskLines = tasks
 		.slice(0, 4)
 		.map(

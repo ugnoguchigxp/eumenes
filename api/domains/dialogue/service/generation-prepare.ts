@@ -19,6 +19,7 @@ import { isSystemPrompt, type Run } from "../contracts";
 import { byId, transition } from "../repository";
 import { otherWorkInputMessages, workIntake } from "../repository/work-intake";
 import { liveSession } from "../repository/specialist";
+import { PASSED_FROM_ACTIVE_WORK } from "../contracts/specialist";
 import { withAttachmentNotes } from "./attachment-context";
 import {
 	DEFAULT_DEADLINE_MS,
@@ -157,7 +158,7 @@ function handoffLine(handoff: string): string {
 		const work = parsed.label ? `（作業「${String(parsed.label)}」）` : "";
 		// Only this utterance came: the work goes on, and the next ones go to it again.
 		return parsed.work === "active"
-			? `${String(parsed.specialist ?? "")}の作業中に、今回の発言だけが自分に渡された${work}`
+			? `${String(parsed.specialist ?? "")}${PASSED_FROM_ACTIVE_WORK}${work}`
 			: `担当 ${String(parsed.specialist ?? "")} が今回の発言を担当の外として戻した${work}`;
 	} catch {
 		return handoff;

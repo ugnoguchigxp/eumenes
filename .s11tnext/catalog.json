@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:0d5bb2b74efe00c9521633e54a8c7cf9d172e6367b28c812e23193b3351eb3b3",
+  "policyDigest": "sha256:49724febc3494199e1a7f0eaa47bfd9296649ebe39a7d4847782b6183df6487a",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -52,6 +52,7 @@
       "api/domains/dialogue/contexts/agency/rules-away.context.toml",
       "api/domains/dialogue/contexts/agency/rules-earlier.context.toml",
       "api/domains/dialogue/contexts/agency/rules-notes.context.toml",
+      "api/domains/dialogue/contexts/agency/rules-passed.context.toml",
       "api/domains/dialogue/contexts/agency/rules-quiet.context.toml",
       "api/domains/dialogue/contexts/agency/screen-work.context.toml",
       "api/domains/dialogue/contexts/agency/spoken.context.toml",
@@ -81,6 +82,8 @@
       "api/domains/dialogue/contexts/local/turn-failed.context.toml",
       "api/domains/dialogue/contexts/local/work-intent.context.toml",
       "api/domains/dialogue/contexts/specialist-turn/common-rules.context.toml",
+      "api/domains/dialogue/contexts/specialist-turn/correction-empty.context.toml",
+      "api/domains/dialogue/contexts/specialist-turn/correction-not-object.context.toml",
       "api/domains/dialogue/contexts/specialist-turn/correction.context.toml",
       "api/domains/dialogue/contexts/specialist-turn/guidance-intent.context.toml",
       "api/domains/dialogue/contexts/specialist-turn/host-observation.context.toml",
@@ -1634,6 +1637,39 @@
       "definitionHash": "sha256:8b14a39602af1c32debd67736f9bcb86c5105dca85e9ebbe1c6fe00efe9842ba",
       "releaseDigest": "sha256:98571de4d7a84bbb248a908fe7ed9b2941991a23f504a7d2b1466d384ac88444"
     },
+    "dialogue.contexts.agency.rules-passed": {
+      "key": "dialogue.contexts.agency.rules-passed",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "- `## State` に「作業中に、今回の発言だけが自分に渡された」とあるとき、その作業は画面で続いています。今回の発言がその作業を作る・変える・続ける依頼に読めるときは、別の担当を探さず、依頼も出しません。その作業への依頼として受け取れなかったことを一言で伝え、何を変えたいかを尋ねます。その作業と関係のない依頼や質問には、いつもどおり答え、必要なら担当を探します。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:0b360bb8be0ba217e7fb90dd63ceb62c3fbb74378851e37c42acc3aa11a8e6b1"
+        }
+      },
+      "definitionHash": "sha256:94517eb75ff9f1b8777c7c4d5c1d04ac2ecae7a53a6c33116072ecbacd94df76",
+      "releaseDigest": "sha256:88807994e52835294bc3e923bfe7fa4c1b6f21ffeba0303111fdbb16b4c37f27"
+    },
     "dialogue.contexts.agency.rules-quiet": {
       "key": "dialogue.contexts.agency.rules-quiet",
       "owner": "unowned",
@@ -2765,6 +2801,72 @@
       },
       "definitionHash": "sha256:039ce628ebc169220e971a42609433c6ca278d9fbc92293b511dfab089467cc4",
       "releaseDigest": "sha256:ca0a97c7096284140ed92ca44ddb05e0c86b43f5f8226fe856f87686a98b405f"
+    },
+    "dialogue.contexts.specialist-turn.correction-empty": {
+      "key": "dialogue.contexts.specialist-turn.correction-empty",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "直前の出力は空でした。契約どおりのJSONオブジェクトを一つ返します。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:84b165744af0c4b634b3cef40ae1e7a8badf2e1f23fa48a0848cc132db77659e"
+        }
+      },
+      "definitionHash": "sha256:afb6ec0682b858a92f654b882a17d591a5c36ed5763c1a8ce463ca2708804aa3",
+      "releaseDigest": "sha256:d264adf18c659bd1e75c40a3f5e0eea5923c4f2dbbcd24c7af09206ec2900b4c"
+    },
+    "dialogue.contexts.specialist-turn.correction-not-object": {
+      "key": "dialogue.contexts.specialist-turn.correction-not-object",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "直前の出力はJSONオブジェクトではなく文でした。利用者に伝える文はtextに入れます。尋ねるならactionをaskにしてreasonを付け、説明や報告ならreplyにします。JSONオブジェクトを一つだけ返し、その外に文字を書きません。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:1ede6ab00069b9ce770a36915087da160de926e460b8b64db8af83996bb0bedb"
+        }
+      },
+      "definitionHash": "sha256:4c416c65b266f3743894bc19680082271e1378769b527d0f8ab5c800376aea9e",
+      "releaseDigest": "sha256:adba84e796d656dad1d4d0de4635c96ff0a4031da71c3a1fe165d83456db0136"
     },
     "dialogue.contexts.specialist-turn.guidance-intent": {
       "key": "dialogue.contexts.specialist-turn.guidance-intent",
@@ -4215,5 +4317,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:b3b7c304e57beaa6c829fda6009805c2a4832a7b2affbf7a5cc252c80fb4c283"
+  "catalogDigest": "sha256:1c60c8b2c1f9759b97fbf9d1a2366897430a15a39e0c2637142658ed8881b472"
 }

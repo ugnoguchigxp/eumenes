@@ -98,7 +98,11 @@ test("the host supplies the state version and rejects a work change after infere
 	};
 	h.state.specialist.push(reply, reply);
 	const stale = await h.ask("条件を更新");
-	expect(stale.status).toBe("failed");
+	// The stale state is not adopted; the turn ends with the host's failure notice.
+	expect({ status: stale.status, error: stale.error }).toEqual({
+		status: "completed",
+		error: "specialist_invalid_contract",
+	});
 	expect(h.dialogue.specialistCollaborationState(session.id)).toEqual(adopted);
 });
 
@@ -188,7 +192,10 @@ test("writer forgetting removes dependent conditions and stale model sources can
 	).toEqual([]);
 	h.state.specialist.push(reply, reply);
 	const failed = await h.ask("続き");
-	expect(failed.status).toBe("failed");
+	expect({ status: failed.status, error: failed.error }).toEqual({
+		status: "completed",
+		error: "specialist_invalid_contract",
+	});
 	expect(
 		(h.dialogue.specialistCollaborationState(session.id) as CollaborationState)
 			.facts,
@@ -214,7 +221,16 @@ for (const change of ["work", "epoch", "permission"] as const) {
 		h.handOver({ request: "条件を保持" });
 		h.state.specialist.push(reply, reply);
 		const run = await h.ask("条件を保持");
-		expect(run.status).toBe("failed");
+		// A work change only rejects the state (the host's failure notice); the others make the turn stale.
+		expect({ status: run.status as string, error: run.error }).toEqual(
+			(
+				{
+					work: { status: "completed", error: "specialist_invalid_contract" },
+					epoch: { status: "failed", error: "specialist_session_changed" },
+					permission: { status: "failed", error: "permission_revoked" },
+				} as const
+			)[change] as { status: string; error: string | null },
+		);
 		const session = (await h.session())!;
 		expect(
 			(

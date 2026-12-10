@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { FAILED_REPLY } from "../service/specialist-failure";
 import { setup, type Harness } from "./specialist.fixture";
 
 const open: Harness[] = [];
@@ -90,7 +91,7 @@ test("a failed turn stays in the course with its refused operations and its code
 	);
 	const failed = await h.ask("グラフを足して");
 	expect(failed).toMatchObject({
-		status: "failed",
+		status: "completed",
 		error: "specialist_invalid_contract",
 	});
 	h.state.invokeError = null;
@@ -102,8 +103,9 @@ test("a failed turn stays in the course with its refused operations and its code
 	expect(reference.course.at(-1)).toEqual({
 		utterance: "グラフを足して",
 		steps: [{ tool: "draft.apply", ok: false, error: "ui_definition_invalid" }],
-		outcome: "failed",
+		outcome: "completed",
 		error: "specialist_invalid_contract",
+		reply: FAILED_REPLY,
 	});
 });
 
