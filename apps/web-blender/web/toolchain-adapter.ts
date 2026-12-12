@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { createTransport } from "../../../client/transport";
+import { useViewportConfirmed } from "../../../web/src/domains/toolchain-artifacts/screen-observation";
 import {
 	createLiveScreen,
 	type WebArtifactAdapter,
@@ -152,6 +153,20 @@ export const blenderWebAdapter: WebArtifactAdapter = {
 		const modelKey = `${path}/glb?hash=${hash}`;
 		const ready = rendered?.id === modelKey;
 		const online = connected && !query.isError;
+		const viewport =
+			scene &&
+			rendered &&
+			online &&
+			rendered.id.startsWith(`/api/web-blender/${scene.sceneId}/`)
+				? {
+						...rendered.camera,
+						sceneId: scene.sceneId,
+						viewId,
+						archived: !!target,
+						comparing,
+					}
+				: undefined;
+		const confirmed = useViewportConfirmed(viewport);
 		const focus = Object.keys(scene?.partIds ?? {}).find(
 			(name) => scene?.partIds[name] === selected,
 		);
@@ -184,6 +199,7 @@ export const blenderWebAdapter: WebArtifactAdapter = {
 					modelKey,
 					online,
 					ready,
+					confirmed,
 					operations: data?.operations ?? [],
 					saved: data?.saved ?? [],
 					show(id) {
@@ -251,20 +267,14 @@ export const blenderWebAdapter: WebArtifactAdapter = {
 									"Web Blender に接続できません。同じ端末の Web Blender が起動すると自動で再接続します。",
 							},
 			screenState:
-				scene && rendered && ready && online
+				scene && viewport && ready
 					? {
 							contentRevision: scene.revision,
 							selection: focus ? "selected" : "none",
 							focus,
-							viewport: {
-								...rendered.camera,
-								sceneId: scene.sceneId,
-								viewId,
-								archived: !!target,
-								comparing,
-							},
+							viewport,
 						}
-					: { selection: "loading" },
+					: { selection: "loading", viewport },
 			snapshot: resource
 				? { blender: resource }
 				: ({} as Record<string, never>),

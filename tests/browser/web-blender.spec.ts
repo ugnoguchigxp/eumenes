@@ -117,10 +117,31 @@ test("Web Blender shares approved edits, a pinned artifact and rear camera with 
 			expect(mcp.status, mcp.stderr).toBe(0);
 			const external = JSON.parse(mcp.stdout);
 			await expect(page.getByLabel("変更候補")).toHaveValue(external.candidate);
-			await button("候補を比較").click();
+			const pending = Promise.withResolvers<void>();
+			const endpoint = "**/api/conversations/*/screen";
+			let waiting = false;
+			await page.route(endpoint, async (route) => {
+				if (route.request().postDataJSON()?.screen?.viewport?.comparing) {
+					waiting = true;
+					await pending.promise;
+				}
+				await route.continue();
+			});
+			try {
+				await button("候補を比較").click();
+				await expect.poll(() => waiting).toBe(true);
+				await rendered(1);
+				await expect(button("採用")).toBeDisabled();
+				await expect(button("破棄")).toBeDisabled();
+			} finally {
+				pending.resolve();
+			}
 			await expect(button("採用")).toBeEnabled();
+			await page.unrouteAll({ behavior: "wait" });
 			await button("破棄").click();
+			await expect(page.getByLabel("変更候補")).toHaveCount(0);
 			await expect(button("候補を比較")).toHaveCount(0);
+			await expect(page.locator(".wb-studio header")).toContainText("共同編集");
 			await rendered(1);
 		}
 		await button("rest").click();

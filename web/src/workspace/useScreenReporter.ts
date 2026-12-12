@@ -5,6 +5,8 @@ import type { useArtifactWorkspace } from "../domains/artifact";
 import {
 	onScreenObservation,
 	readScreenState,
+	confirmViewport,
+	viewportKey,
 } from "../domains/toolchain-artifacts/screen-observation";
 
 type ActiveTab = ReturnType<typeof useArtifactWorkspace>["active"];
@@ -35,6 +37,8 @@ export function useScreenReporter(
 		let sequence = 0;
 		let last = "";
 		let shownTab: string | undefined;
+		let lastViewport: string | undefined;
+		let disposed = false;
 		let lastPhase:
 			NonNullable<ReturnType<typeof readScreenState>>["phase"] | undefined;
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,6 +65,9 @@ export function useScreenReporter(
 			}
 			shownTab = currentTab;
 			lastPhase = state?.phase;
+			const viewport = viewportKey(state?.viewport);
+			if (viewport !== lastViewport || !state) confirmViewport(undefined);
+			lastViewport = viewport;
 			if (!state) return;
 			const key = JSON.stringify(state);
 			if (!again && key === last) return;
@@ -75,13 +82,27 @@ export function useScreenReporter(
 				},
 			};
 			// Best effort: a lost report is replaced by the next change or heartbeat.
-			void client.reportScreen(conversationId, report).catch(() => {});
+			const sent = sequence;
+			const session = sessionId;
+			void client
+				.reportScreen(conversationId, report)
+				.then(({ accepted }) => {
+					if (
+						!disposed &&
+						session === sessionId &&
+						sent === sequence &&
+						accepted
+					)
+						confirmViewport(viewport);
+				})
+				.catch(() => {});
 		};
 		schedule.current = () => {
 			clearTimeout(timer);
 			const state = observe();
 			const changed =
 				(state ? tab.current?.id : undefined) !== shownTab ||
+				viewportKey(state?.viewport) !== lastViewport ||
 				state?.phase !== lastPhase;
 			timer = setTimeout(
 				() => send(false),
@@ -94,6 +115,8 @@ export function useScreenReporter(
 			if (shownTab) send(true);
 		}, SCREEN_REPORT_HEARTBEAT_MS);
 		return () => {
+			disposed = true;
+			confirmViewport(undefined);
 			stop();
 			clearTimeout(timer);
 			clearInterval(heartbeat);

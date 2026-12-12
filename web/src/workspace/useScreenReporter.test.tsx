@@ -1,7 +1,11 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScreenReport } from "../../../api/domains/dialogue/contracts";
-import { useScreenObservation } from "../domains/toolchain-artifacts/screen-observation";
+import {
+	useScreenObservation,
+	useViewportConfirmed,
+	type PublicScreenState,
+} from "../domains/toolchain-artifacts/screen-observation";
 import {
 	SCREEN_REPORT_DEBOUNCE_MS,
 	SCREEN_REPORT_HEARTBEAT_MS,
@@ -40,6 +44,55 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
+});
+
+it("only confirms the latest visible viewport after the server accepts its report", async () => {
+	const reports: ReturnType<
+		typeof Promise.withResolvers<{ accepted: boolean }>
+	>[] = [];
+	const client = {
+		reportScreen: () => {
+			const pending = Promise.withResolvers<{ accepted: boolean }>();
+			reports.push(pending);
+			return pending.promise;
+		},
+	};
+	const viewId = crypto.randomUUID();
+	function Studio({ comparing }: { comparing: boolean }) {
+		useScreenReporter(client, "main", tab);
+		const viewport: PublicScreenState["viewport"] = {
+			sceneId: "a".repeat(32),
+			viewId,
+			archived: false,
+			comparing,
+			position: [0, -1, 0],
+			target: [0, 0, 0],
+			right: [1, 0, 0],
+		};
+		useScreenObservation("tab-othello", true, {
+			artifactRevisionId: revisionId,
+			phase: "ready",
+			viewport,
+		});
+		return (
+			<button type="button" disabled={!useViewportConfirmed(viewport)}>
+				write
+			</button>
+		);
+	}
+	const screen = render(<Studio comparing={false} />);
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	screen.rerender(<Studio comparing />);
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	expect(reports).toHaveLength(2);
+	const write = screen.getByRole("button") as HTMLButtonElement;
+	expect(write.disabled).toBe(true);
+	await act(async () => reports[1]!.resolve({ accepted: true }));
+	expect(write.disabled).toBe(false);
+	await act(async () => reports[0]!.resolve({ accepted: true }));
+	expect(write.disabled).toBe(false);
+	screen.rerender(<Studio comparing={false} />);
+	expect(write.disabled).toBe(true);
 });
 
 it("tells the backend the shown screen once per change, again while shown, and that it closed", async () => {

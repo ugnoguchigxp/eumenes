@@ -73,6 +73,7 @@ export type BlenderResource = Pick<
 	archived: boolean;
 	online: boolean;
 	ready: boolean;
+	confirmed: boolean;
 	modelKey: string;
 	content: Parametric3dApi;
 	error?: string;
@@ -302,7 +303,7 @@ function Review({
 						)}
 						<button
 							type="button"
-							disabled={!data.online || !data.ready}
+							disabled={!data.online || !data.ready || !data.confirmed}
 							onClick={() =>
 								submit(c.status === "running" ? "cancel" : "discard")
 							}
@@ -324,7 +325,11 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 	const report = (comparing && data.candidate?.report) || scene.report;
 	const last = operations[0];
 	const busy =
-		action.pending || !data.online || !data.ready || last?.status === "queued";
+		action.pending ||
+		!data.online ||
+		!data.ready ||
+		!data.confirmed ||
+		last?.status === "queued";
 	return (
 		<section className="wb-studio" aria-label="Web Blender">
 			<header>

@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { ScreenObservation } from "../../../../api/domains/dialogue/contracts";
 
 export type PublicScreenState = Pick<
@@ -10,6 +10,30 @@ type MountedState = Omit<
 	"sessionId" | "sequence" | "observedAt"
 > & { adapterRef?: string };
 const visibleScreens = new Map<string, MountedState>();
+// The backend binds UI writes to a visible viewport. A rendered frame alone
+// does not establish that the matching screen report has reached the host.
+export function viewportKey(view: PublicScreenState["viewport"]) {
+	return (
+		view && [view.viewId, view.sceneId, view.archived, view.comparing].join("/")
+	);
+}
+let confirmed: string | undefined;
+const confirmations = new Set<() => void>();
+function subscribeConfirmation(listener: () => void) {
+	confirmations.add(listener);
+	return () => {
+		confirmations.delete(listener);
+	};
+}
+export function confirmViewport(key: string | undefined) {
+	if (confirmed === key) return;
+	confirmed = key;
+	for (const listener of confirmations) listener();
+}
+export function useViewportConfirmed(view: PublicScreenState["viewport"]) {
+	const current = useSyncExternalStore(subscribeConfirmation, () => confirmed);
+	return !!view && current === viewportKey(view);
+}
 const listeners = new Set<() => void>();
 const changed = () => {
 	for (const listener of listeners) listener();
