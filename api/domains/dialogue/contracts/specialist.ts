@@ -118,6 +118,16 @@ export const resourceViewingSchema = z
 	.strict();
 
 /** Only public, bounded state. The host supplies the title and resolves any saved target. */
+const cameraPoint = z.tuple([z.number(), z.number(), z.number()]);
+const viewportSchema = z.strictObject({
+	sceneId: z.string().regex(/^[a-f0-9]{32}$/),
+	viewId: z.uuid(),
+	position: cameraPoint,
+	target: cameraPoint,
+	right: cameraPoint,
+	archived: z.boolean(),
+	comparing: z.boolean(),
+});
 export const screenObservationSchema = z.strictObject({
 	artifactRevisionId: z.string().min(1).max(200),
 	variantId: z.string().min(1).max(80).optional(),
@@ -130,6 +140,7 @@ export const screenObservationSchema = z.strictObject({
 		.enum(["pending", "running", "completed", "failed", "cancelled"])
 		.optional(),
 	contentRevision: z.number().int().nonnegative().optional(),
+	viewport: viewportSchema.optional(),
 	dirty: z.boolean().optional(),
 	/** The selected element's identifier (a part name); the adapter checks it against its own state. */
 	focus: z
@@ -440,6 +451,7 @@ export interface SpecialistPort {
 			conversationId: string;
 			workRef: string;
 			prepared?: unknown;
+			screen?: ScreenObservation;
 		},
 	): {
 		answerContext: unknown;

@@ -2,7 +2,7 @@ import { createPlayback } from "./playback";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import { musicRequest, type Capabilities } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { PlanningInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { LarmPlayground } from "../../larm";
 import type { MusicRecord } from "../contracts";
@@ -26,7 +26,7 @@ const active = (r: MusicRecord) =>
 export function createMusic(deps: {
 	store: SqliteStore;
 	queue: QueueService;
-	inference: InferencePort;
+	inference: PlanningInference;
 	capabilities: Capabilities;
 	gateway: () => LarmPlayground;
 	validateExecutionInTransaction?: (

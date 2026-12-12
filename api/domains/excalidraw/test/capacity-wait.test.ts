@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
+import type { PlanningInference } from "../../inference";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import { createLocalServices } from "../../larm";
 import { createExcalidraw, migrations, registerDrawingOperations } from "..";
@@ -75,10 +76,17 @@ async function setup() {
 		pollMs: 1,
 		clock: () => clock.t,
 	});
+	const unexpectedPlanning = () => {
+		throw new Error("this fixture starts at the open job");
+	};
 	const operations = registerDrawingOperations({
 		store,
 		queue,
-		inference: {} as never,
+		inference: {
+			captureUserControlInTransaction: unexpectedPlanning,
+			executeControl: async () => unexpectedPlanning(),
+			acceptInTransaction: unexpectedPlanning,
+		} satisfies Required<PlanningInference>,
 		capabilities: { validateInTransaction() {} } as never,
 		service,
 		clock: () => clock.t,

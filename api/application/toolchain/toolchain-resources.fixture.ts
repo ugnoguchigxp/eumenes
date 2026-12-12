@@ -1,3 +1,4 @@
+import { appResources } from "../../../apps/server";
 import { createMarkdownResourceAdapter } from "../../domains/markdown";
 import { createScratchResourceAdapter } from "../../domains/scratch";
 import type { HarnessOptions } from "./toolchain-harness-options.fixture";
@@ -28,6 +29,7 @@ export function fixtureResources(
 						capabilities.resourceKindsInTransaction(db),
 					) as ResourceKind[],
 				adapters: [
+					...appResources(store),
 					...(options.works ? [options.works.resource] : []),
 					createPursuitReportResourceAdapter(store),
 					createComputeResourceAdapter({

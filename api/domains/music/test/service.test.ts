@@ -1,11 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, expectTypeOf, test } from "bun:test";
 import { Hono } from "hono";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import type { Capabilities, Prepared } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { PlanningInference } from "../../inference";
 import type { LarmPlayground, LarmTestTarget } from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import { MusicLibraryError } from "../../larm";
@@ -94,6 +94,8 @@ type Options = {
 	audio?: { bytes?: Uint8Array; mime?: string };
 	validate?: () => void;
 	accept?: boolean;
+	omitOperation?: keyof PlanningInference;
+	beforePlan?: (signal: AbortSignal) => Promise<void>;
 	artwork?: { bytes?: Uint8Array; mime?: string };
 	trackIds?: string[];
 	v2?: boolean;
@@ -139,24 +141,30 @@ function setup(options: Options = {}) {
 	const removed: string[] = [];
 	const trackQueries: unknown[] = [];
 	let nextValue = options.planValue;
-	const inference = {
-		captureControlInTransaction: () => "request-1",
-		captureUserControlInTransaction: () => "request-1",
-		executeControl: async (
-			_id: string,
-			messages: Array<{ content: string }>,
-		) => {
+	const planningCalls: string[] = [];
+	const inference: PlanningInference = {
+		captureUserControlInTransaction: () => {
+			planningCalls.push("capture");
+			return "request-1";
+		},
+		executeControl: async (requestId, messages, signal) => {
+			planningCalls.push("execute");
+			await options.beforePlan?.(signal);
 			const wantsPlayback = messages[1]!.content.includes("libraryTags");
 			return {
-				requestId: "request-1",
+				requestId,
 				attemptId: "attempt-1",
 				value: wantsPlayback
 					? (options.playbackValue ?? JSON.stringify(playbackPlan))
 					: (nextValue ?? JSON.stringify(plan)),
 			};
 		},
-		acceptInTransaction: () => options.accept ?? true,
-	} as unknown as InferencePort;
+		acceptInTransaction: () => {
+			planningCalls.push("accept");
+			return options.accept ?? true;
+		},
+	} satisfies Required<PlanningInference>;
+	if (options.omitOperation) delete inference[options.omitOperation];
 	const capabilities = {
 		prepareActiveByIdInTransaction: () => (options.v2 ? preparedV2 : prepared),
 		validateInTransaction: () => options.validate?.(),
@@ -235,6 +243,7 @@ function setup(options: Options = {}) {
 		executed,
 		removed,
 		trackQueries,
+		planningCalls,
 		setPlan: (value: string) => (nextValue = value),
 		start: (runId = "run-1", conversationId = "main") =>
 			store.write((db) =>
@@ -283,6 +292,9 @@ test("start is idempotent per execution and records one plan job", async () => {
 });
 
 test("plan then generate stores the audio and exposes it only when completed", async () => {
+	expectTypeOf<
+		Parameters<typeof createMusic>[0]["inference"]
+	>().toEqualTypeOf<PlanningInference>();
 	const h = setup();
 	const { id } = await h.start();
 	expect(h.music.audio(id)).toBeNull();
@@ -315,6 +327,7 @@ test("plan then generate stores the audio and exposes it only when completed", a
 			providerOptions: undefined,
 		},
 	]);
+	expect(h.planningCalls).toEqual(["capture", "execute", "accept"]);
 	expect(h.music.audio(id)).toEqual({
 		bytes: new Uint8Array([1, 2, 3, 4]),
 		mime: "audio/mpeg",
@@ -373,6 +386,8 @@ test("an invalid plan or generation result fails the record with a stable code",
 			phase: "failed",
 			errorCode: code,
 		});
+		if (options.planValue || options.accept === false)
+			expect(h.executed).toHaveLength(0);
 		expect(h.music.audio(id)).toBeNull();
 		await h.queue.close(100);
 	}
@@ -390,6 +405,96 @@ test("a revoked capability fails the record", async () => {
 	expect(h.executed).toEqual([]);
 	await h.queue.close(100);
 });
+
+for (const [omitted, errorCode, calls] of [
+	["captureUserControlInTransaction", "prepare_failed", []],
+	["executeControl", "prepare_failed", []],
+	["acceptInTransaction", "music_plan_invalidated", ["capture", "execute"]],
+] as const) {
+	test(`an absent ${omitted} stops music planning without starting generation`, async () => {
+		const h = setup({ omitOperation: omitted });
+		const { id } = await h.start();
+		await until(generationDone(h, id));
+		expect(h.music.get(id)).toMatchObject({ state: "failed", errorCode });
+		expect(h.executed).toHaveLength(0);
+		expect(h.queue.list({ kind: "music.generate" }).items).toHaveLength(0);
+		const playback = await h.startPlayback();
+		await until(playlistDone(h, playback.id));
+		expect(h.music.playback.get(playback.id)).toMatchObject({
+			state: "failed",
+			errorCode:
+				omitted === "acceptInTransaction" ? "playlist_invalidated" : errorCode,
+			trackIds: [],
+		});
+		expect(h.trackQueries).toHaveLength(
+			omitted === "acceptInTransaction" ? 1 : 0,
+		);
+		expect(h.planningCalls).toEqual([...calls, ...calls]);
+		await h.queue.close(100);
+	});
+}
+
+for (const kind of ["generation", "playback"] as const) {
+	test(`a capability revoked during ${kind} planning fences the receipt before adoption`, async () => {
+		let revoked = false;
+		const h = setup({
+			beforePlan: async () => {
+				revoked = true;
+			},
+			validate: () => {
+				if (revoked) throw new Error("capability_unavailable");
+			},
+		});
+		const start = kind === "generation" ? h.start : h.startPlayback;
+		const get = kind === "generation" ? h.music.get : h.music.playback.get;
+		const { id } = await start();
+		await until(() => get(id)?.state === "failed");
+		expect(get(id)).toMatchObject({
+			state: "failed",
+			errorCode: "capability_revoked",
+		});
+		expect(h.planningCalls).toEqual(["capture", "execute"]);
+		expect(h.executed).toHaveLength(0);
+		expect(h.queue.list({ kind: "music.generate" }).items).toHaveLength(0);
+		if (kind === "playback")
+			expect(get(id)).toMatchObject({ trackIds: [], currentId: null });
+		await h.queue.close(100);
+	});
+
+	test(`cancelling a running ${kind} plan discards the late receipt`, async () => {
+		const running = Promise.withResolvers<AbortSignal>();
+		const finish = Promise.withResolvers<void>();
+		const h = setup({
+			beforePlan: (signal) => {
+				running.resolve(signal);
+				return finish.promise;
+			},
+		});
+		try {
+			const start = kind === "generation" ? h.start : h.startPlayback;
+			const get = kind === "generation" ? h.music.get : h.music.playback.get;
+			const { id, jobId } = await start();
+			const signal = await running.promise;
+			expect(signal.aborted).toBe(false);
+			await h.queue.cancel(jobId);
+			expect(signal.aborted).toBe(true);
+			finish.resolve();
+			await until(() => h.queue.get(jobId)?.state === "cancelled");
+			expect(get(id)).toMatchObject({
+				state: "cancelled",
+				errorCode: "cancel_requested",
+			});
+			expect(h.planningCalls).toEqual(["capture", "execute"]);
+			expect(h.executed).toHaveLength(0);
+			expect(h.queue.list({ kind: "music.generate" }).items).toHaveLength(0);
+			if (kind === "playback")
+				expect(get(id)).toMatchObject({ trackIds: [], currentId: null });
+		} finally {
+			finish.resolve();
+			await h.queue.close(100);
+		}
+	});
+}
 
 test("list is scoped to the conversation, newest first and limited to eight", async () => {
 	const h = setup({ targets: [] });
@@ -424,6 +529,7 @@ test("playback builds a playlist from the library query and selects the first tr
 		currentId: "t1",
 		query: { q: "rain", tags: ["calm"], sort: "createdAt", order: "desc" },
 	});
+	expect(h.planningCalls).toEqual(["capture", "execute", "accept"]);
 	expect(h.trackQueries).toHaveLength(1);
 	expect(h.trackQueries[0]).not.toHaveProperty("favorite");
 	expect(h.music.playback.list("main")).toHaveLength(1);
@@ -462,8 +568,25 @@ test("an invalid playback plan fails the playlist", async () => {
 			state: "failed",
 			errorCode: code,
 		});
+		expect(h.planningCalls).toEqual(["capture", "execute"]);
+		expect(h.trackQueries).toHaveLength(0);
 		await h.queue.close(100);
 	}
+});
+
+test("receipt rejection leaves the playlist empty after its library read", async () => {
+	const h = setup({ accept: false });
+	const { id } = await h.startPlayback();
+	await until(playlistDone(h, id));
+	expect(h.music.playback.get(id)).toMatchObject({
+		state: "failed",
+		errorCode: "playlist_invalidated",
+		trackIds: [],
+		currentId: null,
+	});
+	expect(h.planningCalls).toEqual(["capture", "execute", "accept"]);
+	expect(h.trackQueries).toHaveLength(1);
+	await h.queue.close(100);
 });
 
 test("a playlist update validates the selected track and resets the selection on a new query", async () => {

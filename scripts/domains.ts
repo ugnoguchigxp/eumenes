@@ -54,6 +54,14 @@ export const domains = {
 		components: "packages/design-system/src/components/UsageDashboard",
 		depends: { api: [], web: [], test: [] },
 	},
+	"web-blender": {
+		tier: 2,
+		backend: "apps/web-blender/domain",
+		web: "apps/web-blender/web",
+		components: null,
+		depends: { api: [], web: ["parametric3d"], test: [] },
+		integrationTests: ["apps/web-blender/application/adapter.test.ts"],
+	},
 	othello: {
 		tier: 0,
 		backend: "apps/othello/domain",
@@ -690,6 +698,10 @@ export const domains = {
 			"api/application/agency/always-on-activity.test.ts",
 			"api/application/agency/always-on-heard.test.ts",
 			"api/application/agency/always-on-pace.test.ts",
+			"api/application/agency/always-on-step-scope.test.ts",
+			"api/application/agency/curiosity-host.test.ts",
+			"api/application/agency/curiosity-recovery.test.ts",
+			"api/application/agency/curiosity-flow.test.ts",
 			"api/application/agency/rebuilding-host.test.ts",
 			"api/application/agency/always-on-authority.test.ts",
 			"api/application/agency/always-on-checkpoint.test.ts",
@@ -910,6 +922,10 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	tasks: ["api/application/work"],
 	timers: ["api/application/timers"],
 	usage: ["api/application/usage"],
+	"web-blender": [
+		"apps/web-blender/application",
+		"apps/web-blender/web-blender.bundle.json",
+	],
 	othello: [
 		"apps/othello/application",
 		"apps/othello/contexts",

@@ -469,6 +469,12 @@ export interface InferencePort {
 	skipInTransaction?(db: Database, subject: string, purpose: Purpose): void;
 }
 
+/** Operations for planning an authorized user action and adopting its result. */
+export type PlanningInference = Pick<
+	InferencePort,
+	"captureUserControlInTransaction" | "executeControl" | "acceptInTransaction"
+>;
+
 const exchangeSchema = z.object({
 	connectionId: z.string(),
 	model: z.string(),

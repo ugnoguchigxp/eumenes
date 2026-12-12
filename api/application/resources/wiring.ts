@@ -1,3 +1,4 @@
+import { appResources } from "../../../apps/server";
 import {
 	createMarkdownResourceAdapter,
 	type MarkdownService,
@@ -126,6 +127,7 @@ export function buildResources(deps: {
 				deps.capabilities.resourceKindsInTransaction(db),
 			) as ResourceKind[],
 		adapters: [
+			...appResources(store),
 			...(deps.works ? [prototypeResource(deps.works)] : []),
 			createImageResourceAdapter({ store }),
 			createImageVectorizationResourceAdapter(store),

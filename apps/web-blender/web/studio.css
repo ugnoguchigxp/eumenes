@@ -1,0 +1,120 @@
+.wb-studio {
+	container-type: inline-size;
+	min-width: 0;
+	font-size: 0.85rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--foreground);
+	background: var(--card);
+}
+.wb-studio > header,
+.wb-studio .wb-row,
+.wb-parts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.42rem;
+}
+.wb-studio > header {
+	padding: 0.65rem 0.8rem;
+	border-bottom: 1px solid var(--border);
+	justify-content: space-between;
+}
+.wb-studio > header span {
+	font-size: 0.78rem;
+	color: var(--muted-foreground);
+}
+.wb-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(15rem, 29%);
+	gap: 1px;
+	background: var(--border);
+}
+.wb-body > *,
+.wb-studio aside > * {
+	background: var(--card);
+	min-width: 0;
+}
+.wb-studio aside > * {
+	padding: 0.75rem;
+	border-bottom: 1px solid var(--border);
+	overflow-wrap: anywhere;
+}
+.wb-studio h4 {
+	margin: 0 0 0.5rem;
+	font-size: 0.87rem;
+}
+.wb-studio p {
+	margin: 0.45rem 0;
+	line-height: 1.55;
+}
+.wb-studio aside :is(input, select, button),
+.wb-parts button,
+.wb-studio header button {
+	background: var(--background);
+	color: inherit;
+	border: 1px solid var(--border);
+	border-radius: 0.4rem;
+	padding: 0.4rem 0.55rem;
+	font-size: 0.8rem;
+	min-height: 2.05rem;
+}
+.wb-studio aside :is(input, select) {
+	width: 100%;
+	min-width: 0;
+}
+.wb-studio button,
+.wb-studio select,
+.wb-studio summary {
+	cursor: pointer;
+}
+.wb-studio button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.wb-parts {
+	padding: 0.6rem;
+}
+.wb-studio .wb-primary,
+.wb-parts button[aria-pressed="true"] {
+	background: var(--primary);
+	color: var(--primary-foreground);
+	border-color: transparent;
+}
+.wb-studio aside form button {
+	width: 100%;
+}
+.wb-studio .wb-axes {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0.35rem;
+	margin: 0.5rem 0;
+}
+.wb-studio details {
+	margin-top: 0.7rem;
+}
+.wb-studio pre {
+	white-space: pre-wrap;
+	max-height: 20rem;
+	overflow: auto;
+	font-size: 0.73rem;
+}
+.wb-studio [role="alert"],
+.wb-fail {
+	color: var(--destructive);
+	padding: 0.45rem;
+}
+.wb-studio .parametric3d-frame {
+	height: clamp(20rem, 51vh, 44rem);
+}
+@container (max-width:720px) {
+	.wb-body {
+		display: block;
+	}
+	.wb-studio aside {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+	}
+	.wb-studio .parametric3d-frame {
+		height: clamp(17rem, 40vh, 30rem);
+	}
+}

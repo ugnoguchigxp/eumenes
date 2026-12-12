@@ -36,8 +36,29 @@ export type CadView = "iso" | "front" | "back" | "right" | "left" | "top";
 export type CadProjection = "perspective" | "orthographic";
 export type CadBackground = "light" | "dark";
 
+type Point = [number, number, number];
+export type CadCamera = { position: Point; target: Point; right: Point };
+const millimeters = ({ x, y, z }: Vector3): Point =>
+	[x, -z, y].map((n) => Number(n.toFixed(6))) as Point;
+function cameraState(
+	camera: PerspectiveCamera | OrthographicCamera,
+	target: Vector3,
+): CadCamera {
+	return {
+		position: millimeters(camera.position),
+		target: millimeters(target),
+		right: millimeters(new Vector3(1, 0, 0).applyQuaternion(camera.quaternion)),
+	};
+}
 export type CadScene = {
-	show(glb: ArrayBuffer, partNames: string[]): Promise<string[]>;
+	show(
+		glb: ArrayBuffer,
+		partNames: string[],
+		load?: {
+			signal: AbortSignal;
+			onCamera?: ((camera: CadCamera) => void) | undefined;
+		},
+	): Promise<string[]>;
 	setStyle(style: CadStyle): void;
 	setView(view: CadView): void;
 	setProjection(projection: CadProjection): void;
@@ -73,28 +94,37 @@ function adoptParts(
 	model: Object3D,
 	partNames: string[],
 	colors: (index: number) => string,
+	sourceMaterials = false,
 ): Part[] {
 	const found: Part[] = [];
 	model.traverse((node) => {
 		if (!(node instanceof Mesh)) return;
-		const name = node.name || node.parent?.name || `part${found.length + 1}`;
+		const name =
+			(sourceMaterials && node.userData.name) ||
+			node.name ||
+			node.parent?.name ||
+			`part${found.length + 1}`;
 		const index = partNames.indexOf(name);
-		const color = new Color(
-			colors(index >= 0 ? index : partNames.length + found.length),
-		);
-		for (const old of Array.isArray(node.material)
-			? node.material
-			: [node.material])
-			old.dispose();
+		const source =
+			sourceMaterials && node.material instanceof MeshStandardMaterial
+				? node.material
+				: null;
+		const color = source
+			? source.color.clone()
+			: new Color(colors(index >= 0 ? index : partNames.length + found.length));
 		const material = new MeshStandardMaterial({
 			color,
-			metalness: 0.05,
-			roughness: 0.55,
+			metalness: source?.metalness ?? 0.05,
+			roughness: source?.roughness ?? 0.55,
 			side: DoubleSide,
 			polygonOffset: true,
 			polygonOffsetFactor: 1,
 			polygonOffsetUnits: 1,
 		});
+		for (const old of Array.isArray(node.material)
+			? node.material
+			: [node.material])
+			old.dispose();
 		node.material = material;
 		const edges = new LineSegments(
 			new EdgesGeometry(node.geometry, 25),
@@ -115,6 +145,7 @@ function paintParts(
 		hidden: Set<string>;
 		background: CadBackground;
 		planes: Plane[];
+		preserveColor: boolean;
 	},
 ) {
 	const { style, selected, hidden, background, planes } = state;
@@ -122,7 +153,9 @@ function paintParts(
 		const isSelected = selected === part.name;
 		const dimmed = selected !== null && !isSelected;
 		const material = part.material;
-		material.color.copy(isSelected ? SELECT : part.color);
+		material.color.copy(
+			isSelected && !state.preserveColor ? SELECT : part.color,
+		);
 		material.wireframe = style === "wireframe";
 		material.transparent = style === "xray" || dimmed;
 		material.opacity = style === "xray" ? 0.35 : dimmed ? 0.55 : 1;
@@ -131,7 +164,13 @@ function paintParts(
 		material.needsUpdate = true;
 		const edgeMaterial = part.edges.material as LineBasicMaterial;
 		edgeMaterial.color.set(
-			background === "dark" ? 0xe6e9ef : isSelected ? 0x7a4a00 : 0x1d2230,
+			isSelected && state.preserveColor
+				? SELECT
+				: background === "dark"
+					? 0xe6e9ef
+					: isSelected
+						? 0x7a4a00
+						: 0x1d2230,
 		);
 		edgeMaterial.clippingPlanes = planes;
 		edgeMaterial.needsUpdate = true;
@@ -139,6 +178,16 @@ function paintParts(
 		part.mesh.visible = !hidden.has(part.name);
 	}
 }
+
+// Directions are three.js vectors for Forma's named views (Z-up, front = looking along +Y).
+const VIEWS: Record<CadView, Vector3> = {
+	iso: new Vector3(1, 0.85, 1),
+	front: new Vector3(0, 0, 1),
+	back: new Vector3(0, 0, -1),
+	right: new Vector3(1, 0, 0),
+	left: new Vector3(-1, 0, 0),
+	top: new Vector3(0, 1, 0.0001),
+};
 
 /** Draws only on change (orbit, load, resize, setting), so an idle viewer costs nothing. */
 export function createCadScene(
@@ -149,6 +198,7 @@ export function createCadScene(
 		onPick(name: string | null): void;
 		/** The grid spacing in mm whenever the guides change (null: no grid). */
 		onGrid(step: number | null): void;
+		sourceMaterials?: boolean;
 	},
 ): CadScene {
 	const renderer = new WebGLRenderer({ antialias: true });
@@ -196,6 +246,7 @@ export function createCadScene(
 	let radius = 50;
 	let fitted = 100;
 	let disposed = false;
+	let reportCamera: ((value: CadCamera) => void) | undefined;
 
 	const render = () => {
 		if (disposed) return;
@@ -204,6 +255,7 @@ export function createCadScene(
 		fill.position.copy(camera.position).multiplyScalar(-1);
 		renderer.render(scene, camera);
 		guideLayer.place(camera, canvas.clientWidth, canvas.clientHeight);
+		reportCamera?.(cameraState(camera, controls.target));
 	};
 	controls.addEventListener("change", render);
 
@@ -249,6 +301,7 @@ export function createCadScene(
 			hidden,
 			background,
 			planes: section === null ? [] : [clip],
+			preserveColor: !!options.sourceMaterials,
 		});
 	}
 
@@ -284,16 +337,6 @@ export function createCadScene(
 		controls.update();
 		render();
 	}
-	// Directions are three.js vectors for Forma's named views (Z-up, front = looking along +Y).
-	const VIEWS: Record<CadView, Vector3> = {
-		iso: new Vector3(1, 0.85, 1),
-		front: new Vector3(0, 0, 1),
-		back: new Vector3(0, 0, -1),
-		right: new Vector3(1, 0, 0),
-		left: new Vector3(-1, 0, 0),
-		top: new Vector3(0, 1, 0.0001),
-	};
-
 	// A click (not a drag) picks the part under the pointer; empty space clears the pick.
 	const down = new Vector2();
 	const raycaster = new Raycaster();
@@ -335,28 +378,39 @@ export function createCadScene(
 
 	resize();
 	return {
-		async show(glb, partNames) {
+		async show(glb, partNames, load) {
 			// A Forma GLB is self-contained; nothing is fetched from elsewhere.
 			const manager = new LoadingManager();
 			manager.setURLModifier((url) =>
 				/^(blob|data):/.test(url) ? url : "data:,",
 			);
 			const gltf = await new GLTFLoader(manager).parseAsync(glb, "");
-			if (disposed) {
+			if (disposed || load?.signal.aborted) {
 				disposeObject(gltf.scene);
 				return [];
 			}
+			const retainView =
+				!!reportCamera &&
+				parts.length === partNames.length &&
+				parts.every((p) => partNames.includes(p.name));
+			reportCamera = load?.onCamera;
 			release();
 			const model = gltf.scene;
 			model.scale.setScalar(1000);
 			root.add(model);
 			model.updateMatrixWorld(true);
-			const found = adoptParts(model, partNames, options.colors);
+			const found = adoptParts(
+				model,
+				partNames,
+				options.colors,
+				options.sourceMaterials,
+			);
 			parts = found;
 			bounds = new Box3().setFromObject(model);
 			applyMaterials();
 			buildGuides();
-			placeCamera(VIEWS.iso);
+			if (retainView) render();
+			else placeCamera(VIEWS.iso);
 			return found.map((part) => part.name);
 		},
 		setStyle(next) {

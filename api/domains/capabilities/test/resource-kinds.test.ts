@@ -69,7 +69,7 @@ const definition = (
 	...patch,
 });
 
-test("the 14 builtin kinds load with their actions, default and owner", async () => {
+test("the 15 builtin kinds load with their actions, default and owner", async () => {
 	await withCapabilities(async (caps, store) => {
 		await caps.seed();
 		const kinds = store.read((db) => caps.resourceKindsInTransaction(db));
@@ -80,6 +80,12 @@ test("the 14 builtin kinds load with their actions, default and owner", async ()
 			]),
 		);
 		expect(summary).toEqual({
+			"webblender.model": [
+				"Web Blender 保存版",
+				"web-blender",
+				"open+read",
+				"open",
+			],
 			image: ["画像", "image", "open+read", "open"],
 			"music.track": ["曲", "music", "open+play+read", "play"],
 			"music.playlist": ["プレイリスト", "music", "open+play+read", "play"],
@@ -102,7 +108,7 @@ test("the 14 builtin kinds load with their actions, default and owner", async ()
 		});
 		expect(
 			resourceKindBuiltins.filter((d) => d.kind === "resource-kind"),
-		).toHaveLength(14);
+		).toHaveLength(15);
 	});
 });
 

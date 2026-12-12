@@ -1,11 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, expectTypeOf, test } from "bun:test";
 import { Hono } from "hono";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import type { Capabilities, Prepared } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { PlanningInference } from "../../inference";
 import type { LarmPlayground, LarmTestTarget } from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type { ChildExecution } from "../../tool-runtime";
@@ -92,6 +92,8 @@ type Options = {
 	output?: { bytes?: Uint8Array; mime?: string; artifactId?: string };
 	validate?: () => void;
 	accept?: boolean;
+	omitOperation?: keyof PlanningInference;
+	beforePlan?: (signal: AbortSignal) => Promise<void>;
 	images?: Partial<LarmPlayground["images"]>;
 };
 function setup(options: Options = {}) {
@@ -104,15 +106,27 @@ function setup(options: Options = {}) {
 	stores.push(store);
 	const queue = createQueue(store);
 	const executed: unknown[] = [];
-	const inference = {
-		captureUserControlInTransaction: () => "request-1",
-		executeControl: async () => ({
-			requestId: "request-1",
-			attemptId: "attempt-1",
-			value: options.planValue ?? JSON.stringify(plan),
-		}),
-		acceptInTransaction: () => options.accept ?? true,
-	} as unknown as InferencePort;
+	const planningCalls: string[] = [];
+	const inference: PlanningInference = {
+		captureUserControlInTransaction: () => {
+			planningCalls.push("capture");
+			return "request-1";
+		},
+		executeControl: async (requestId, _messages, signal) => {
+			planningCalls.push("execute");
+			await options.beforePlan?.(signal);
+			return {
+				requestId,
+				attemptId: "attempt-1",
+				value: options.planValue ?? JSON.stringify(plan),
+			};
+		},
+		acceptInTransaction: () => {
+			planningCalls.push("accept");
+			return options.accept ?? true;
+		},
+	} satisfies Required<PlanningInference>;
+	if (options.omitOperation) delete inference[options.omitOperation];
 	const capabilities = {
 		prepareActiveByIdInTransaction: () => prepared,
 		validateInTransaction: () => options.validate?.(),
@@ -179,7 +193,7 @@ function setup(options: Options = {}) {
 				execution: execution(callId, runId, conversationId),
 			}),
 		);
-	return { store, queue, image, executed, start };
+	return { store, queue, image, executed, planningCalls, start };
 }
 const settled = (h: ReturnType<typeof setup>, id: string) => () => {
 	const state = h.image.get(id)?.state;
@@ -199,6 +213,9 @@ test("a request becomes a planning record with one plan job and is idempotent pe
 });
 
 test("plan then generate completes the record with the artifact ", async () => {
+	expectTypeOf<
+		Parameters<typeof createImage>[0]["inference"]
+	>().toEqualTypeOf<PlanningInference>();
 	const h = setup();
 	const { id } = await h.start();
 	await until(settled(h, id));
@@ -214,6 +231,7 @@ test("plan then generate completes the record with the artifact ", async () => {
 	expect(h.executed).toEqual([
 		{ text: "a forest", width: 256, height: 256, format: "png", seed: 1 },
 	]);
+	expect(h.planningCalls).toEqual(["capture", "execute", "accept"]);
 	expect(
 		h.store.read((db) => h.image.resultForCallInTransaction(db, id)),
 	).toEqual(record);
@@ -251,6 +269,7 @@ test("an invalid plan fails the record with a stable code", async () => {
 			phase: "failed",
 			errorCode: code,
 		});
+		expect(h.planningCalls).toEqual(["capture", "execute"]);
 		expect(h.executed).toEqual([]);
 		await h.queue.close(100);
 	}
@@ -295,8 +314,78 @@ test("a plan whose inference receipt is no longer acceptable is invalidated", as
 		state: "failed",
 		errorCode: "image_plan_invalidated",
 	});
+	expect(h.planningCalls).toEqual(["capture", "execute", "accept"]);
 	expect(h.executed).toEqual([]);
 	await h.queue.close(100);
+});
+
+for (const [omitted, errorCode, calls] of [
+	["captureUserControlInTransaction", "prepare_failed", []],
+	["executeControl", "prepare_failed", []],
+	["acceptInTransaction", "image_plan_invalidated", ["capture", "execute"]],
+] as const) {
+	test(`an absent ${omitted} stops image planning without starting generation`, async () => {
+		const h = setup({ omitOperation: omitted });
+		const { id } = await h.start();
+		await until(settled(h, id));
+		expect(h.image.get(id)).toMatchObject({ state: "failed", errorCode });
+		expect(h.planningCalls).toEqual([...calls]);
+		expect(h.executed).toHaveLength(0);
+		expect(h.queue.list({ kind: "image.generate" }).items).toHaveLength(0);
+		await h.queue.close(100);
+	});
+}
+
+test("a capability revoked during planning fences the receipt before adoption", async () => {
+	let revoked = false;
+	const h = setup({
+		beforePlan: async () => {
+			revoked = true;
+		},
+		validate: () => {
+			if (revoked) throw new Error("capability_unavailable");
+		},
+	});
+	const { id } = await h.start();
+	await until(settled(h, id));
+	expect(h.image.get(id)).toMatchObject({
+		state: "failed",
+		errorCode: "capability_revoked",
+	});
+	expect(h.planningCalls).toEqual(["capture", "execute"]);
+	expect(h.executed).toHaveLength(0);
+	expect(h.queue.list({ kind: "image.generate" }).items).toHaveLength(0);
+	await h.queue.close(100);
+});
+
+test("cancelling a running plan drops the late receipt before generation", async () => {
+	const running = Promise.withResolvers<AbortSignal>();
+	const finish = Promise.withResolvers<void>();
+	const h = setup({
+		beforePlan: (signal) => {
+			running.resolve(signal);
+			return finish.promise;
+		},
+	});
+	try {
+		const { id, jobId } = await h.start();
+		const signal = await running.promise;
+		expect(signal.aborted).toBe(false);
+		await h.queue.cancel(jobId);
+		expect(signal.aborted).toBe(true);
+		finish.resolve();
+		await until(() => h.queue.get(jobId)?.state === "cancelled");
+		expect(h.image.get(id)).toMatchObject({
+			state: "cancelled",
+			errorCode: "cancel_requested",
+		});
+		expect(h.planningCalls).toEqual(["capture", "execute"]);
+		expect(h.executed).toHaveLength(0);
+		expect(h.queue.list({ kind: "image.generate" }).items).toHaveLength(0);
+	} finally {
+		finish.resolve();
+		await h.queue.close(100);
+	}
 });
 
 test("list is scoped to the conversation, newest first, and exposed to screens", async () => {

@@ -1,3 +1,4 @@
+import { sentScreen } from "./run-screen";
 import type { Database } from "bun:sqlite";
 import { getLogger } from "../../../infrastructure/logger";
 import type { Receipt } from "../../inference";
@@ -283,6 +284,7 @@ export async function invokeSpecialistTool(
 				operationName: checked.operationName,
 				input: checked.input,
 				requestId: crypto.randomUUID(),
+				screen: sentScreen(tx, input.runId) ?? undefined,
 				sessionId: input.sessionId,
 				runId: input.runId,
 				conversationId: input.conversationId,

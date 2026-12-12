@@ -4,7 +4,9 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
-2026-12-13　合意待ち　[Eumenes Curiosity　空き時間に次の問いを見つける](curiosity-integration-2026-12-13.md)　独立パッケージの tarball 導入、Agency と WorldModel の分担、音声応答の合成データでの受入案。
+2026-12-13　設計案　[機能別 SDK 化と独立プロジェクトへの移管](sdk-refactoring-2026-12-13/README.md)　[複数セッションの分担と開始手順](sdk-refactoring-2026-12-13/sessions.md)・[本体から除く処理と残す責務](sdk-refactoring-2026-12-13/eumenes.md)・[受入と切り戻し](sdk-refactoring-2026-12-13/release.md)。各プロジェクトの実装計画は全体計画から参照。
+
+2026-12-13　試験用ホスト実装・通常環境は無効　[Eumenes Curiosity　空き時間に次の問いを見つける](curiosity-integration-2026-12-13.md)・[本体の実装計画](curiosity-implementation-plan-2026-12-13.md)・[検証記録](verification/curiosity/README.md)　tarball の受入、待機・中断・復旧、合成試験と切り戻し、実資料と WorldModel への接続条件。
 
 アーカイブには完了した計画、旧案、2026年12月9日までの残件資料を保管します。外部依存や機器受入を追う GitHub Issues は [旧残件目録の「待ち条件と保留案」](.archived/README.md#待ち条件と保留案) から参照できます。
 

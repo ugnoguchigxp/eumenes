@@ -29,6 +29,7 @@ export type {
 	ChatImage,
 	InferencePort,
 	Messages,
+	PlanningInference,
 	Receipt,
 	SpeechOverride,
 	Usage,

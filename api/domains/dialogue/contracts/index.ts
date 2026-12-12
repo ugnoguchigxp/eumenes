@@ -12,6 +12,7 @@ import {
 	guidanceLanguageSchema,
 	runViewingSchema,
 	screenObservationSchema,
+	resourceViewingSchema,
 } from "./specialist";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
 import type {
@@ -156,6 +157,7 @@ export const noticeSchema = z.object({
 	supersedes: z.string().min(1).max(200).optional(),
 	/** A notice scoped to a screen must still have that screen when the answer starts. */
 	screen: screenObservationSchema.optional(),
+	resource: resourceViewingSchema.shape.resource.optional(),
 });
 export type Notice = z.infer<typeof noticeSchema>;
 export const progressSchema = z.object({

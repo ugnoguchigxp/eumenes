@@ -11,7 +11,7 @@ import {
 } from "../../capabilities";
 import {
 	delegatedTaskRules,
-	type InferencePort,
+	type PlanningInference,
 	type Receipt,
 } from "../../inference";
 import type { QueueService, HandlerDefinition } from "../../queue";
@@ -71,7 +71,7 @@ function patch(db: Database, r: Row, change: Partial<RecordValue>) {
 type Deps = {
 	store: SqliteStore;
 	queue: QueueService;
-	inference: InferencePort;
+	inference: PlanningInference;
 	capabilities: Capabilities;
 	service: ExcalidrawService;
 	clock?: () => number;

@@ -18,14 +18,13 @@ import { createLifecycleRunner } from "../lifecycle";
 import { migrations } from "../migrations";
 import { createLifecycles } from "../server-lifecycles";
 import { buildServices } from "../server-services";
+import { appBackends } from "../../../apps/server";
 import { offlineBundleHost } from "./toolchain-adapters";
 
 const backends = new Set([
 	"development-supervision",
 	"docling",
-	"othello",
-	"chess",
-	"drop-duel",
+	...appBackends,
 	"web",
 	"web-note",
 	"kakudo",

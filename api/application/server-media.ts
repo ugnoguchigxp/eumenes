@@ -6,6 +6,7 @@ import {
 	registerDrawingOperations,
 } from "../domains/excalidraw";
 import { createImage, type PrototypeImageGuard } from "../domains/image";
+import type { PlanningInference } from "../domains/inference";
 import type { ConversationService } from "../domains/conversation";
 import { sharedImageImports } from "./scratch/shared-image-import";
 import { createModel3d } from "../domains/model3d";
@@ -49,7 +50,7 @@ export function buildMedia(
 			deps.agents?.executions.authorizeChildInTransaction,
 		store,
 		queue,
-		inference,
+		inference: inference satisfies Required<PlanningInference>,
 		capabilities: deps.capabilities,
 		gateway: mediaGateway,
 	};

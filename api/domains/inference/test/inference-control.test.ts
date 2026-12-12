@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, expectTypeOf, test } from "bun:test";
+import type { InferenceService, PlanningInference } from "..";
 import {
 	INDEPENDENT_THINKING_HEADROOM_TOKENS,
 	REASONING_ALLOWANCE_TOKENS,
@@ -7,6 +8,13 @@ import { attemptDuration } from "../service/attempt-work";
 import { cleanup, messages, setup } from "./inference.fixture";
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
+});
+test("planning exposes only three optional operations backed by the inference service", () => {
+	expectTypeOf<keyof PlanningInference>().toEqualTypeOf<
+		"captureUserControlInTransaction" | "executeControl" | "acceptInTransaction"
+	>();
+	expectTypeOf<Partial<PlanningInference>>().toEqualTypeOf<PlanningInference>();
+	expectTypeOf<InferenceService>().toExtend<Required<PlanningInference>>();
 });
 test("control calls preserve exact context, stay local, skip emotion judgement, and rejected JSON is never adopted", async () => {
 	let judgement = 0;

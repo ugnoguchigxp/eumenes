@@ -1,9 +1,11 @@
+import { appRoutes } from "../../apps/server";
 import { createComputeHistory } from "../domains/compute";
 import type { Services } from "./server-services";
 import { registerDots } from "./work/dots-http";
 
 export function appServices(s: Services) {
 	return {
+		appsModule: appRoutes(s.store),
 		agency: { ...s.agency, listGoals: s.registeredGoals.list },
 		knowledge: s.knowledge,
 		capabilities: s.toolchain.capabilities,

@@ -74,6 +74,7 @@ function screenReport(
 			? { contentRevision: observed.contentRevision }
 			: {}),
 		...(observed.focus ? { focus: observed.focus } : {}),
+		...(observed.viewport ? { viewport: observed.viewport } : {}),
 		conversationId,
 		workRef:
 			live &&

@@ -364,6 +364,19 @@ export function createIntake(deps: DialogueDeps) {
 		return { run, fresh: true, cancelled };
 	}
 
+	function acceptNotice(db: Tx, input: Notice) {
+		const { supersedes, screen, resource, ...notice } =
+			noticeSchema.parse(input);
+		if (supersedes) withdrawQueuedNotice(deps, db, { ...notice, supersedes });
+		return acceptInTransaction(db, {
+			...notice,
+			...(screen
+				? { viewing: resource ? { screen, resource } : { screen } }
+				: {}),
+			presentation: "artifact",
+			sourceKind: "notice",
+		});
+	}
 	const promptTarget: TargetDefinition<PromptTarget> = {
 		kind: PROMPT_TARGET_KIND,
 		version: 1,
@@ -423,27 +436,10 @@ export function createIntake(deps: DialogueDeps) {
 		},
 		/** The system's notice: a hidden input the conversation answers (e.g. a task finished). */
 		notifyInTransaction(db: Tx, input: Notice) {
-			const { supersedes, screen, ...notice } = noticeSchema.parse(input);
-			if (supersedes) withdrawQueuedNotice(deps, db, { ...notice, supersedes });
-			return acceptInTransaction(db, {
-				...notice,
-				...(screen ? { viewing: { screen } } : {}),
-				presentation: "artifact",
-				sourceKind: "notice",
-			}).run;
+			return acceptNotice(db, input).run;
 		},
 		async notify(input: Notice): Promise<Run> {
-			const { supersedes, screen, ...notice } = noticeSchema.parse(input);
-			const accepted = await store.write((db) => {
-				if (supersedes)
-					withdrawQueuedNotice(deps, db, { ...notice, supersedes });
-				return acceptInTransaction(db, {
-					...notice,
-					...(screen ? { viewing: { screen } } : {}),
-					presentation: "artifact",
-					sourceKind: "notice",
-				});
-			});
+			const accepted = await store.write((db) => acceptNotice(db, input));
 			log.info(accepted.fresh ? "dialogue.accepted" : "dialogue.reused", {
 				requestId: accepted.run.requestId,
 				runId: accepted.run.id,

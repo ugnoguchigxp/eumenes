@@ -182,6 +182,7 @@ export function createSpecialistPort(deps: {
 				issuedAt: clock(),
 				prepared: input.prepared,
 				origin: {
+					...(input.screen ? { screen: input.screen } : {}),
 					kind: "specialist",
 					sessionId: input.sessionId,
 					runId: input.runId,

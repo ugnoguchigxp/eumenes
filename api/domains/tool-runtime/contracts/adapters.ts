@@ -40,6 +40,7 @@ export type AdapterOrigin =
 	 */
 	| {
 			kind: "specialist";
+			screen?: ScreenReport;
 			sessionId: string;
 			runId: string;
 			conversationId: string;
@@ -335,6 +336,15 @@ export interface InstantAdapter {
 export type ScreenReport = {
 	phase: "loading" | "ready" | "blocked" | "error";
 	contentRevision?: number;
+	viewport?: {
+		sceneId: string;
+		viewId: string;
+		position: [number, number, number];
+		target: [number, number, number];
+		right: [number, number, number];
+		archived: boolean;
+		comparing: boolean;
+	};
 	/** The screen's selected element as an identifier (never free text); the adapter checks it against its state. */
 	focus?: string;
 	/** The conversation the screen belongs to, and the work of its live session of this adapter (null: none). */

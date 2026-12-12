@@ -4,6 +4,7 @@ import { ApiError } from "../../../../client/transport";
 import { GlbTooLargeError, type Parametric3dApi } from "./api";
 import { publishSelection } from "./selection";
 import type {
+	CadCamera,
 	CadBackground,
 	CadProjection,
 	CadScene,
@@ -76,6 +77,7 @@ export function Parametric3dViewer({
 	selectedPart,
 	hiddenParts,
 	onPickPart,
+	onCamera,
 	api,
 }: {
 	targetKind: "works" | "projects";
@@ -88,6 +90,7 @@ export function Parametric3dViewer({
 	hiddenParts: string[];
 	onPickPart(name: string | null): void;
 	api: Parametric3dApi;
+	onCamera?(modelKey: string, camera: CadCamera): void;
 }) {
 	const frame = useRef<HTMLDivElement>(null);
 	const scene = useRef<CadScene | null>(null);
@@ -112,6 +115,7 @@ export function Parametric3dViewer({
 		hiddenParts,
 		partNames,
 		onPickPart,
+		onCamera,
 	});
 	// The latest settings, read by the loader and the pick callback (not during render).
 	useEffect(() => {
@@ -125,11 +129,13 @@ export function Parametric3dViewer({
 			hiddenParts,
 			partNames,
 			onPickPart,
+			onCamera,
 		};
 	});
 	const key = `${targetKind}:${targetId}:${modelKey}`;
 	// The selection is what the screen reports as its focus (the part, never free text).
 	useEffect(() => {
+		if (settings.current.onCamera) return;
 		publishSelection(
 			selectedPart
 				? {
@@ -141,53 +147,64 @@ export function Parametric3dViewer({
 				: null,
 		);
 	}, [targetKind, targetId, version, selectedPart]);
-	useEffect(() => () => publishSelection(null), []);
+	useEffect(() => {
+		const connected = !!settings.current.onCamera;
+		return () => {
+			if (!connected) publishSelection(null);
+		};
+	}, []);
+	// Reuse the WebGL context for revisions and candidates of one connected scene.
+	const rendererKey = onCamera ? targetKind + ":" + targetId : key;
+	useEffect(
+		() => () => {
+			scene.current?.dispose();
+			scene.current = null;
+		},
+		[rendererKey],
+	);
 	useEffect(() => {
 		const abort = new AbortController();
-		let disposed = false;
-		let created: CadScene | undefined;
+		const { signal } = abort;
 		void (async () => {
 			try {
 				const [{ createCadScene }, bytes] = await Promise.all([
 					import("./cad-scene"),
-					api.content(targetKind, targetId, abort.signal, version),
+					api.content(targetKind, targetId, signal, version),
 				]);
-				if (disposed || !frame.current) return;
+				if (signal.aborted || !frame.current) return;
 				const now = settings.current;
-				created = createCadScene(frame.current, {
-					background: now.background,
-					colors: parametric3dPartColor,
-					onPick: (name) => settings.current.onPickPart(name),
-					onGrid: setGridStep,
+				if (!scene.current) {
+					const created = createCadScene(frame.current, {
+						background: now.background,
+						colors: parametric3dPartColor,
+						onPick: (name) => settings.current.onPickPart(name),
+						onGrid: setGridStep,
+						sourceMaterials: !!now.onCamera,
+					});
+					scene.current = created;
+					created.setStyle(now.style);
+					created.setGuides(now.guides);
+					created.setSection(now.section);
+					created.setHidden(now.hiddenParts);
+					created.setSelected(now.selectedPart);
+					created.setProjection(now.projection);
+				}
+				await scene.current.show(bytes, now.partNames, {
+					signal,
+					onCamera: now.onCamera
+						? (camera) => {
+								if (!signal.aborted)
+									settings.current.onCamera?.(modelKey, camera);
+							}
+						: undefined,
 				});
-				scene.current = created;
-				created.setStyle(now.style);
-				created.setGuides(now.guides);
-				created.setSection(now.section);
-				created.setHidden(now.hiddenParts);
-				created.setSelected(now.selectedPart);
-				await created.show(bytes, now.partNames);
-				// Settings changed while the model was parsing win over the ones read before.
-				const latest = settings.current;
-				created.setStyle(latest.style);
-				created.setGuides(latest.guides);
-				created.setSection(latest.section);
-				created.setBackground(latest.background);
-				created.setHidden(latest.hiddenParts);
-				created.setSelected(latest.selectedPart);
-				created.setProjection(latest.projection);
-				if (!disposed) setLoaded({ key });
+				if (!signal.aborted) setLoaded({ key });
 			} catch (cause) {
-				if (!disposed) setLoaded({ key, error: failure(cause) });
+				if (!signal.aborted) setLoaded({ key, error: failure(cause) });
 			}
 		})();
-		return () => {
-			disposed = true;
-			abort.abort();
-			created?.dispose();
-			scene.current = null;
-		};
-	}, [key, api, targetKind, targetId, version]);
+		return () => abort.abort();
+	}, [key, api, targetKind, targetId, version, modelKey, rendererKey]);
 	useEffect(() => scene.current?.setSelected(selectedPart), [selectedPart]);
 	useEffect(() => scene.current?.setHidden(hiddenParts), [hiddenParts]);
 	const current = loaded?.key === key ? loaded : undefined;
@@ -269,10 +286,16 @@ export function Parametric3dViewer({
 				</div>
 			</div>
 			<div className="parametric3d-viewport">
-				<div ref={frame} className="parametric3d-frame" />
+				<div
+					ref={frame}
+					className="parametric3d-frame"
+					style={current?.error ? { visibility: "hidden" } : undefined}
+				/>
 				{!current && (
 					<output className="parametric3d-viewer-status">
-						Formaで形状を書き出しています
+						{onCamera
+							? "3D を読み込んでいます"
+							: "Formaで形状を書き出しています"}
 					</output>
 				)}
 				{current?.error && (

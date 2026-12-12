@@ -1,3 +1,4 @@
+import { runViewingResource } from "../repository/resources";
 import { saveLatestSearch } from "../repository/search-offers";
 import {
 	historyOnlyScreen,
@@ -437,6 +438,16 @@ export function createGenerationSettlement(
 					createdAt: clock(),
 					runId: run.id,
 				});
+				if (run.sourceKind === "notice" && deps.resourceLedger) {
+					const uri = runViewingResource(tx, run.id);
+					const resource =
+						uri &&
+						deps.resourceLedger.byUriInTransaction(tx, run.conversationId, uri);
+					if (resource && !resource.forgottenAt)
+						deps.resourceLedger.linkMessageInTransaction(tx, messageId, [
+							resource.id,
+						]);
+				}
 				deps.agency?.linkReplyResourcesInTransaction?.(
 					tx,
 					run.conversationId,

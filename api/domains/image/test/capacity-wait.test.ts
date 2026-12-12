@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { waitFor as until } from "../../../infrastructure/wait-for";
 import type { Capabilities, Prepared } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { PlanningInference } from "../../inference";
 import {
 	LARM_CAPACITY_TIMEOUT,
 	LARM_CAPACITY_WAITING,
@@ -106,7 +106,7 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 			value: JSON.stringify(plan),
 		}),
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies Required<PlanningInference>;
 	const capabilities = {
 		prepareActiveByIdInTransaction: () => prepared,
 		validateInTransaction: () => {},

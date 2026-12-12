@@ -94,7 +94,7 @@ const CONVERSATION_TOOLS = ["memory", "find_toolchain", "delegate"].map(
 	}),
 );
 import { fixtureParentReply, workerPacket } from "./toolchain-reply.fixture";
-import { appObservedSources } from "../../../apps/server";
+import { appObservedSources, appRoutes } from "../../../apps/server";
 export { workerPacket };
 export async function harness(options: HarnessOptions = {}) {
 	const dir =
@@ -826,6 +826,7 @@ export async function harness(options: HarnessOptions = {}) {
 		token: "fixture-token-for-toolchain-browser",
 		origin,
 		modules: appModules({
+			appsModule: appRoutes(store),
 			video,
 			imageVectorization,
 			scratch: options.scratch,

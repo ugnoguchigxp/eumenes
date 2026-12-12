@@ -1,3 +1,19 @@
+import {
+	createBlenderAdapter,
+	describeBlender,
+} from "./web-blender/application/adapter";
+import {
+	adapterRef as blenderRef,
+	createBlenderResource,
+} from "./web-blender/application/resource";
+import { migrations as blenderMigrations } from "./web-blender/domain";
+import { registerBlender } from "./web-blender/application/routes";
+export const appResources = (store: SqliteStore) => [
+	createBlenderResource(store),
+];
+export const appRoutes = (store: SqliteStore) => ({
+	mount: (app: import("hono").Hono) => registerBlender(app, store),
+});
 import type { ObservedSources } from "../api/domains/memory";
 import type { InferencePort } from "../api/domains/inference";
 import type { QueueService } from "../api/domains/queue";
@@ -34,18 +50,25 @@ export type { AppDialogue, RecordObservedResult } from "./contracts";
 
 /** The apps' tables, after the host's own migrations. */
 export const appMigrations = [
+	...blenderMigrations,
 	...othelloMigrations,
 	...chessMigrations,
 	...dropDuelMigrations,
 ];
 
 /** The backends the apps' bundles run on; always enabled (the apps need no optional host service). */
-export const appBackends = ["othello", "chess", "drop-duel"] as const;
+export const appBackends = [
+	"othello",
+	"chess",
+	"drop-duel",
+	"web-blender",
+] as const;
 
 /** The apps' adapters as the bundle host checks them before any adapter exists. */
 export const appAdapterDescriptions: Array<
 	Pick<DomainAdapter, "ref" | "describe">
 > = [
+	{ ref: blenderRef, describe: describeBlender },
 	{ ref: OTHELLO_ADAPTER_REF, describe: describeOthelloAdapter },
 	{ ref: CHESS_ADAPTER_REF, describe: describeChessAdapter },
 	{ ref: DROP_DUEL_ADAPTER_REF, describe: describeDropDuelAdapter },
@@ -72,6 +95,7 @@ type AppPorts = AppHostPorts & {
 
 /** The apps' adapters. The games tell the screen's moves and phases through the same notice input. */
 export const createAppAdapters = (ports: AppPorts): DomainAdapter[] => [
+	createBlenderAdapter(ports),
 	createOthelloAdapter(ports),
 	createChessAdapter(ports),
 	createDropDuelAdapter({ dialogue: ports.dialogue }),

@@ -116,6 +116,7 @@ export type AppServices = {
 		live: LiveVoiceService;
 		displayed: (id: string, notice: string) => Promise<void>;
 	};
+	appsModule?: AppModule;
 	dotsModule?: AppModule;
 	knowledge?: Knowledge;
 	capabilities?: Capabilities;
@@ -197,6 +198,7 @@ export function appModules(services: AppServices): AppModule[] {
 		},
 	});
 	const modules: Array<AppModule | undefined> = [
+		s.appsModule,
 		s.video && { mount: (app) => registerVideoAdmission(app, s.video!) },
 		s.agency && { mount: (app) => registerAgency(app, s.agency!) },
 		s.liveVoice && {
