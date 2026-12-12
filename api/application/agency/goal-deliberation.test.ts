@@ -234,7 +234,14 @@ const turn = (
 		...extra,
 	});
 const after = (state: GoalCycle, result: Awaited<ReturnType<typeof turn>>) =>
-	({ ...state, ...result.cycle, pending: null }) as GoalCycle;
+	({
+		...state,
+		...result.cycle,
+		pending: null,
+		...(result.thought && {
+			adoptedThought: { ...result.thought, revision: 1 },
+		}),
+	}) as GoalCycle;
 
 test("the stalled goal looks back, judges and devises in one session, and starts the procedure", async () => {
 	const ctx = context();
@@ -756,7 +763,8 @@ test("a next step no longer offered, or a step that never ran, goes back to the 
 		blocked.llm,
 		later,
 		cycle({
-			runId: first.cycle!.runId!,
+			runId: next.thought!.runId,
+			adoptedThought: { ...next.thought!, revision: ctx.goal.revision },
 			current: { step: "act read", kind: "act" },
 			remaining: [verify as never],
 			consumed: "attempt-1",
@@ -832,4 +840,48 @@ test("a question names only its blocked criterion and can reuse the question sho
 		kind: "pause",
 		reason: "goal_step_not_offered",
 	});
+});
+
+test("an unadopted later round or another revision is never fed into the next turn", async () => {
+	const store = openLedgerStore(":memory:");
+	try {
+		const ledger = createLedger(store);
+		const ctx = context();
+		const initial = model({
+			recall,
+			judge: judge("continue"),
+			devise: procedure(verify),
+			reflect: reflect("replan"),
+		});
+		const first = await turn(initial.llm, ctx, cycle(), ledger);
+		const saved = after(cycle(), first);
+		const lost = await turn(initial.llm, ctx, saved, ledger, {
+			verificationFailed: true,
+		});
+		expect(lost.thought).toEqual({ runId: first.thought!.runId, round: 2 });
+		for (const adoptedThought of [
+			saved.adoptedThought,
+			{ ...lost.thought!, revision: ctx.goal.revision + 1 },
+			undefined,
+		]) {
+			const current = model({
+				recall,
+				judge: judge("continue"),
+				devise: procedure(verify),
+			});
+			const restarted = await turn(
+				current.llm,
+				ctx,
+				{ ...saved, adoptedThought },
+				ledger,
+				{ verificationFailed: true },
+			);
+			expect(current.asked).toEqual(["recall", "judge", "devise"]);
+			expect(current.requests[0]!.session?.turns).toHaveLength(0);
+			expect(restarted.thought?.runId).not.toBe(first.thought!.runId);
+			expect(restarted.cycle?.thoughts).toBe(2);
+		}
+	} finally {
+		store.close();
+	}
 });

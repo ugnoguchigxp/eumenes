@@ -7,6 +7,7 @@ import {
 import type { SpecialistSet } from "../contracts";
 import {
 	specialistActionSchema,
+	verifiedFields,
 	specialistViolations,
 	statefulSpecialistContract,
 } from "./specialist-action";
@@ -20,6 +21,10 @@ export {
 	type SpecialistAction,
 } from "./specialist-action";
 
+const VERIFY_RULES = systemContext(
+	"dialogue.contexts.specialist-turn.verification",
+	{},
+);
 const HOST_RULES = systemContext("dialogue.contexts.specialist-turn.rules", {});
 const RULES = [
 	systemContext("dialogue.contexts.specialist-turn.common-rules", {}),
@@ -65,6 +70,7 @@ export function specialistControl(
 	replyOnly = false,
 	/** The conversation agent's identity and speaking rules: the specialist is the same agent (§4.8). */
 	persona = "",
+	verified = false,
 ): ControlContract {
 	const schema =
 		set.agent.collaborationState && !replyOnly
@@ -92,6 +98,7 @@ export function specialistControl(
 					required: schema.required?.filter((field) => field !== "stateUpdate"),
 					properties: {
 						...schema.properties,
+						...(verified ? verifiedFields : {}),
 						stateUpdate: {
 							type: "object",
 							properties: {
@@ -117,6 +124,7 @@ export function specialistControl(
 	const base =
 		(persona ? persona + "\n\n" : "") +
 		RULES +
+		(verified ? "\n" + VERIFY_RULES : "") +
 		(set.screenBound ? "\n" + SCREEN_BOUND_RULES : "");
 	const rules = tools.some(({ id }) => id === "get_guidance")
 		? base + "\n" + GUIDANCE_RULES
@@ -145,9 +153,15 @@ export const correctionMessage = (
 	violations: ReturnType<typeof specialistViolations>,
 	callsLeft: number,
 	shape?: RejectedShape,
+	verified = false,
 ) =>
 	rejectedOutputMessage(
-		[CORRECTION, shape && SHAPE_CORRECTIONS[shape], HOST_RULES]
+		[
+			CORRECTION,
+			shape && SHAPE_CORRECTIONS[shape],
+			HOST_RULES,
+			verified && VERIFY_RULES,
+		]
 			.filter(Boolean)
 			.join("\n"),
 		raw,

@@ -259,6 +259,7 @@ export type SpecialistDocument = {
 		title: string;
 		text: string;
 		rejected: RejectedDraft | null;
+		inspection?: import("../../tool-runtime").WorkInspection;
 	} | null;
 	check(
 		text: string,

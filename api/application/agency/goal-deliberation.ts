@@ -76,6 +76,10 @@ export type GoalCycle = {
 	readonly since: readonly { step: string; observed: string | null }[];
 	readonly pending: PlannedStep | null;
 	readonly pendingThought?: GoalThoughtRound | null;
+	/** Digest of the last operation actually reserved and the inputs selected for it. */
+	readonly lastWork?: string;
+	/** Documents and independent checks available at that reservation. */
+	readonly workInputs?: readonly string[];
 	readonly adoptedThought?:
 		(GoalThoughtRound & { readonly revision: number }) | null;
 	readonly parks: number;
@@ -566,9 +570,20 @@ export async function deliberateGoal(input: {
 	if (cycle.thoughts >= THOUGHT_LIMIT) return exhausted();
 
 	// Think: the next round of this run's session with what the last step returned, or a new run's first round.
+	// The thought ledger also contains diagnostic rounds that never committed a decision.
+	const selected = cycle.adoptedThought;
+	const saved =
+		selected &&
+		selected.revision === context.goal.revision &&
+		selected.runId === cycle.runId &&
+		result
+			? loadRunState(goalThoughtPlan, ledger, selected.runId)
+			: null;
 	const state =
-		cycle.runId && result
-			? loadRunState(goalThoughtPlan, ledger, cycle.runId)
+		saved &&
+		saved.subjectRef === goalSubject(context.goal.id) &&
+		saved.round === selected?.round
+			? saved
 			: null;
 	const options = {
 		llm: portForTurn(input.llm),

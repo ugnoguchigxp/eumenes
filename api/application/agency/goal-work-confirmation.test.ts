@@ -28,6 +28,7 @@ import { createGoalReplyWork } from "./goal-permission";
 import { createGoalPolicyConfiguration } from "./goal-policy-configuration";
 import { createGoalProgress, type GoalOwnerPort } from "./goal-progress";
 import { thoughtLimitReached } from "./goal-thought-budget";
+import { reportSpeech } from "./goal-report.fixture";
 import { createGoalWork } from "./goal-work";
 import {
 	isWorkQuestion,
@@ -418,6 +419,36 @@ function fixture(initialMode: "automatic" | "confirm", through = false) {
 				pipeline?.execute(attempt),
 			);
 			receipts.set(attempt.dispatchId, result);
+			if (pipeline) {
+				await close();
+				now += 5000;
+				const child = Bun.spawnSync(
+					[
+						process.execPath,
+						"--no-env-file",
+						join(import.meta.dir, "goal-restart.fixture.ts"),
+						dir,
+						String(now),
+					],
+					{
+						stdin: Buffer.from(JSON.stringify(result)),
+						stdout: "pipe",
+						stderr: "pipe",
+						timeout: 6000,
+					},
+				);
+				runtime = open();
+				expect(child.exitCode).toBe(0);
+				expect(JSON.parse(child.stdout.toString())).toEqual({
+					starts: 0,
+					lookups: 1,
+					phase: "ready",
+					work: null,
+				});
+				await runtime.queue.recover();
+				await runtime.progress.recover();
+				return;
+			}
 			await runtime.store.write((db) =>
 				runtime.progress.notifyWorkInTransaction(db, state(), result),
 			);
@@ -706,6 +737,24 @@ for (const mode of ["automatic", "confirm"] as const) {
 				status: "passed",
 				evidenceRefs: ["fixture-proof"],
 			});
+			const before = f.view();
+			const speech = reportSpeech(f.runtime, f.runtime.work, before);
+			expect(await speech.send()).toBe("appended");
+			await f.reopen();
+			await expect(
+				reportSpeech(f.runtime, f.runtime.work, before, speech.note).send(
+					{},
+					"reissued",
+				),
+			).rejects.toThrow("agency_origin_stale");
+			const messages = f.runtime.conversation.get("chat").messages;
+			expect(messages.filter((m) => m.role === "user")).toHaveLength(
+				mode === "confirm" ? 2 : 1,
+			);
+			expect(
+				messages.filter((m) => m.role === "assistant").map((m) => m.id),
+			).toEqual([speech.messageId]);
+			expect(f.starts).toHaveLength(2);
 		} finally {
 			await f.close();
 		}

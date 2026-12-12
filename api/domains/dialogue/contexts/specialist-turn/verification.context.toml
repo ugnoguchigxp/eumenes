@@ -1,0 +1,5 @@
+text = '''
+- 編集では最初の操作と同時に、元依頼と本人の訂正からすべての必須条件を stateUpdate.upserts に記録します。各要素は {id,kind:"condition",status:"confirmed",sourceRefs:[本人のref],supersedes:[],value:{target,check,dependsOn:[]}} です。条件を変更できるのは本人の新しい訂正だけです。仮定と質問は条件にしません。
+- 編集の invoke と編集後の reply には completion を付けます。途中は {"intent":"continue","reviewed":[]}。完了を求める前に今回の依頼とすべての有効な条件の原文を照合し、漏れを補い、{"intent":"complete","reviewed":[照合した発言のrefすべて]} を返します。単純な変更は初回から完了を求められます。text は返答案です。下書きの更新を保存や書き出しと伝えません。
+- TOOL_RESULT の verification にある検査結果を読み、未達だけを修正します。未確認なら不足する根拠を補います。成立した操作を繰り返しません。全件成立なら完了を求める reply を返します。最後の1回は結果を読んでから判断する操作を始めません。
+'''

@@ -302,12 +302,26 @@ async function assignTo(
 	try {
 		assigned = await store.write((tx) => {
 			const run = current(tx);
+			const live = executionSourceInTransaction(deps, tx, run.id);
+			if (
+				!live ||
+				live.runId !== runId ||
+				live.messageId !== messageId ||
+				live.conversationId !== conversationId ||
+				live.digest !== digest
+			)
+				throw new AssignmentRefused("work_intake_source_changed");
+			if (!offerEvidence(x, tx, chosen.card))
+				throw new AssignmentRefused("toolchain_unavailable");
 			const rawIntake = deps.agency!.assignWorkInTransaction
 				? workIntake(tx, run.id)
 				: null;
 			const intake = rawIntake?.state === "cancelled" ? null : rawIntake;
-			if (intake?.state === "accepted" && intake.assignment)
+			if (intake?.state === "accepted" && intake.assignment) {
+				if (!currentWorkSources(deps, tx, conversationId, intake.sources))
+					throw new AssignmentRefused("work_intake_source_changed");
 				return intake.assignment;
+			}
 			const entry = deps
 				.toolchains!.catalogInTransaction(tx)
 				.find((candidate) => candidate.id === chosen.card.id);

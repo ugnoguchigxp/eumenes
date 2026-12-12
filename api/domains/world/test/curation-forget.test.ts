@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { SCOPE, addMessage } from "./fixture";
+import { SCOPE, ACCESS, NOW, addMessage } from "./fixture";
 import {
+	assertionRows,
 	claimOf,
 	curate,
 	TEXT,
@@ -130,7 +131,29 @@ test("forgetting claims and entities is a durable intake the caller resumes; the
 		).toEqual([
 			{ origin: "steward", reason_code: "FORGET_REQUESTED", state: "pending" },
 		]);
-		expect((await heads(life)).has(first)).toBe(true);
+		expect(
+			assertionRows(life).some(
+				(row) => row.id === first && row.lifecycle === "active",
+			),
+		).toBe(true);
+		expect(
+			await life.world.read({ access: ACCESS, scope: SCOPE, asOf: NOW }),
+		).toMatchObject({
+			status: "blocked",
+			reasonCode: "WORLD_RECOVERY_REQUIRED",
+		});
+		expect(
+			life.store.readSnapshot((db) =>
+				life.world.readHistory(db, {
+					access: ACCESS,
+					scope: SCOPE,
+					assertionId: first,
+				}),
+			),
+		).toMatchObject({
+			status: "blocked",
+			reasonCode: "WORLD_RECOVERY_REQUIRED",
+		});
 		const report = await life.lifecycle.resumeForget(accepted.forgetId);
 		expect(report.complete).toBe(true);
 		expect((await heads(life)).has(first)).toBe(false);

@@ -127,8 +127,8 @@ export function createWorldContextNames(options: ContextNamesOptions) {
 		input: { conversationId: string; texts: readonly string[] },
 	): TopicCandidate[] {
 		if (input.texts.every((text) => text.trim() === "")) return [];
-		if (!world.statusInTransaction(db).usable) return [];
 		const scope = scopeOf(input.conversationId);
+		if (!world.statusInTransaction(db, scope).usable) return [];
 		const listed = listEntities(db, {
 			contractVersion: 1,
 			access: world.accessInTransaction(db, {

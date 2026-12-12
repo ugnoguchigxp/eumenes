@@ -1,4 +1,3 @@
-import { createContinuityService } from "../../domains/continuity";
 import {
 	conversationByScript,
 	isNoticeRound,
@@ -16,7 +15,7 @@ import { planAssertionTransition } from "eumenes-world-model";
 import {
 	CONVERSATION_DEFAULT_PRINCIPAL,
 	CONVERSATION_DEFAULT_SCOPE,
-	createConversationService,
+	type createConversationService,
 } from "../../domains/conversation";
 import { createDialogueService } from "../../domains/dialogue";
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
@@ -24,22 +23,17 @@ import { createGoalsFixture as createGoalsService } from "../../domains/goals/te
 import type { Messages } from "../../domains/inference/contracts";
 import { createInference } from "../../domains/inference";
 import type { LarmPort } from "../../domains/larm";
-import { createMemoryService } from "../../domains/memory";
+import type { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
-import { createSettings } from "../../domains/settings";
 import { createWebResearch } from "../../domains/web-research";
 import { sourceKeyOf } from "../../domains/world";
-import { openStore } from "../../infrastructure/sqlite";
-import { migrations } from "../migrations";
+import type { openStore } from "../../infrastructure/sqlite";
 import { createToolchain } from "../toolchain/toolchain";
 import { createToolchainHostLinks } from "../toolchain/toolchain-host";
 import { createToolchainRouting } from "../toolchain/toolchain-routing";
 import { fixtureDiscovery } from "../toolchain/discovery.fixture";
-import {
-	createWorldAssembly,
-	defaultWorldJournalPath,
-	resolveWorldCursorSecret,
-} from "./world";
+import type { WorldAssembly } from "./world";
+import { openWorldHost } from "./world-startup.fixture";
 import { manualAccess } from "./world-claims.fixture";
 
 /**
@@ -54,7 +48,7 @@ export const SCOPE = {
 export const NOW = Date.parse("2026-10-09T00:00:00Z");
 export const CLAIM_TEXT = "10月";
 
-const open: Array<() => Promise<void>> = [];
+const open: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
 	for (const close of open.splice(0).reverse()) await close();
 });
@@ -138,7 +132,7 @@ async function forgetFixtureSource(
 	store: ReturnType<typeof openStore>,
 	conversation: ReturnType<typeof createConversationService>,
 	memory: ReturnType<typeof createMemoryService>,
-	world: ReturnType<typeof createWorldAssembly>,
+	world: WorldAssembly,
 	settle: boolean,
 ) {
 	// "Forget this message": the conversation retracts it and Memory forgets its host source in one
@@ -178,14 +172,15 @@ async function forgetFixtureSource(
 
 export async function boot(steps: Step[], options: BootOptions = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-world-research-"));
-	const dbPath = join(dir, "db.sqlite3");
-	const store = openStore(dbPath, migrations);
-	const conversation = createConversationService(store, {
-		requireOutbox: true,
-	});
-	const settings = await createSettings(store, { dbPath });
+	open.push(() => rmSync(dir, { recursive: true, force: true }));
+	const host = await openWorldHost(dir, true);
+	open.push(host.close);
+	const { store, settings, conversation, continuity, memory, world } = host;
+	if (!world?.status().world.usable) throw new Error("fixture_world_not_ready");
+	const talk: { tools: string[]; input: string }[] = [];
 	const packets: Packet[] = [];
 	const workerMessages: string[] = [];
+	const scriptErrors: unknown[] = [];
 	let position = 0;
 	let hooks!: {
 		retractClaim(): Promise<void>;
@@ -209,7 +204,14 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 				});
 			// The conversation answers the user's words in words: the question goes to World's toolchain as an
 			// execution the test starts (the agent's assignment starts it at its owner the same way).
-			const conversationStep = () => ({ text: "承知しました。" });
+			const conversationStep = () => {
+				if (callOptions?.tools?.length)
+					talk.push({
+						tools: callOptions.tools.map((tool) => tool.function.name),
+						input: JSON.stringify(messages),
+					});
+				return { text: "承知しました。" };
+			};
 			const conversation = conversationByScript(
 				callOptions,
 				messages,
@@ -217,12 +219,19 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 			);
 			if (conversation) return conversation;
 			if (system.includes("TOOLS=")) {
-				workerMessages.push(JSON.stringify(messages));
-				const packet = workerPacket(messages);
-				packets.push(packet);
-				const step = steps[position++];
-				if (!step) throw new Error("replay_extra_model_call");
-				return JSON.stringify(await step(packet, hooks));
+				try {
+					workerMessages.push(JSON.stringify(messages));
+					const packet = workerPacket(messages);
+					packets.push(packet);
+					const step = steps[position++];
+					if (!step) throw new Error("replay_extra_model_call");
+					return JSON.stringify(await step(packet, hooks));
+				} catch (error) {
+					// Inference failures are handled by the worker. A failed test
+					// assertion must still reach the test that submitted the request.
+					scriptErrors.push(error);
+					throw error;
+				}
 			}
 			// The finished execution's notice is answered with no words: the agent reports it, not this reply.
 			if (isNoticeRound(messages as never)) return "";
@@ -232,6 +241,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 	const inference = createInference(store, settings, {
 		larmFactory: () => model,
 	});
+	open.push(() => inference.close());
 	const queue = createQueue(store, {
 		resources: { "inference.llm": 1, "inference.aux": 2, "web.fetch": 2 },
 		pollMs: 5,
@@ -246,28 +256,10 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 			},
 		},
 	});
-	const memoryJournalPath = join(dir, "memory-forget-journal.jsonl");
-	const memory = createMemoryService(
-		store,
-		conversation,
-		createContinuityService(),
-		{ journalPath: memoryJournalPath },
+	open.push(
+		() => web.close(),
+		() => queue.close(100),
 	);
-	const world = createWorldAssembly({
-		store,
-		conversation,
-		memory,
-		mode: "on",
-		journalPath: defaultWorldJournalPath(memoryJournalPath),
-		cursorSecret: resolveWorldCursorSecret({ dbPath, env: {} }),
-		pollMs: 60_000,
-	});
-	const recovery = await memory.recover();
-	await world.recover({
-		feedResyncRequired: recovery.feedResyncRequired === true,
-	});
-	await world.service.markInitialSyncComplete();
-	await world.service.setEnabled(true);
 	await conversation.append({
 		id: "m1",
 		conversationId: "main",
@@ -410,6 +402,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		...links.options,
 		reconcileThrottleMs: 0,
 	});
+	open.push(() => toolchain.agents.close());
 	const routing = createToolchainRouting(
 		toolchain.capabilities,
 		toolchain.history,
@@ -422,7 +415,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 	const dialogue = createDialogueService({
 		conversationAgent: testConversationAgent,
 		store,
-		continuity: createContinuityService(),
+		continuity,
 		conversation,
 		larm: inference,
 		queue,
@@ -430,6 +423,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		toolchains: routing,
 		worldContext: world.context,
 	} as never);
+	open.push(() => dialogue.close());
 	links.attachDialogue(dialogue);
 	configureTaskExecution({
 		store,
@@ -447,16 +441,6 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 	toolchain.agents.start();
 	queue.start();
 	if (options.feed !== false) world.start();
-	open.push(async () => {
-		await toolchain.agents.close();
-		await queue.close(100);
-		await web.close();
-		await dialogue.close();
-		await inference.close();
-		await world.close();
-		await store.close().catch(() => {});
-		rmSync(dir, { recursive: true, force: true });
-	});
 	/**
 	 * The user's words, handed to the World query toolchain the way the agent's assignment starts it: the execution
 	 * is started at its owner with the user's message as its source, and ends with its result.
@@ -488,6 +472,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 				),
 			{ timeout: 10000 },
 		);
+		if (scriptErrors.length) throw scriptErrors[0];
 		return { run, execution: toolchain.agents.executions.get(started.id)! };
 	};
 	return {
@@ -496,6 +481,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		dialogue,
 		routing,
 		ask,
+		talk,
 		packets,
 		workerMessages,
 		/** The results of the conversation's executions, oldest first: what the agent reports from. */
@@ -522,3 +508,8 @@ export const happy: Step[] = [
 	},
 	(packet) => finish(packet, CLAIM_TEXT),
 ];
+
+export const workerError = (h: Awaited<ReturnType<typeof boot>>) =>
+	h.store.read((db) =>
+		db.query("SELECT error_code FROM agent_tasks WHERE kind='worker'").get(),
+	);

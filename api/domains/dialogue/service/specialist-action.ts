@@ -11,13 +11,22 @@ import {
 	sessionReplyProposal,
 	type SessionReplyProposal,
 } from "../../tool-runtime";
-import { stateProposalSchema } from "../contracts/collaboration-state";
+import {
+	completionRequestSchema,
+	type CompletionRequest,
+	stateProposalSchema,
+} from "../contracts/collaboration-state";
 
 /** Why a specialist asks the user instead of doing the work (spec specialist-over-asking-improvement §6.1). */
 export type AskReason = "target" | "consent" | "value";
 
 export type SpecialistAction =
-	| { kind: "reply"; text: string; proposal?: SessionReplyProposal }
+	| {
+			kind: "reply";
+			text: string;
+			proposal?: SessionReplyProposal;
+			completion?: CompletionRequest;
+	  }
 	/**
 	 * One question only the user can settle. A value the specialist could set itself (`assumed`) is not asked:
 	 * the host sends it back to the work.
@@ -27,7 +36,8 @@ export type SpecialistAction =
 			kind: "invoke";
 			tool: string;
 			arguments: Record<string, unknown>;
-			/** The reply when the operation succeeds: the turn then ends without another call. */
+			completion?: CompletionRequest;
+			/** With verified editing this is only a draft reply. */
 			text?: string;
 	  }
 	| { kind: "return"; forward: boolean; text?: string }
@@ -346,6 +356,17 @@ const {
 	...stateSchema
 } = z.toJSONSchema(stateProposalSchema);
 
+export const verifiedFields = {
+	action: {
+		...z.toJSONSchema(outputShape.shape.action),
+		description: [
+			"invoke=TOOLSの登録操作を一つ実行。text は候補、完了は検査後に決める。失敗時は TOOL_RESULT の error と detail に従い修正。",
+			"reply=相談への説明または編集の報告。ask=本人しか決められない質問。return=復帰、pass=この発言だけを会話へ、discard=本人が求めた破棄。",
+		].join("\n"),
+	},
+	completion: z.toJSONSchema(completionRequestSchema),
+};
+
 /** Opt-in schema for proposing state and choosing an action in the same call. */
 export const statefulSpecialistContract = {
 	outputSchema: {
@@ -357,7 +378,7 @@ export const statefulSpecialistContract = {
 		required: [...(statefulActionSchema.required ?? []), "stateUpdate"],
 		$defs,
 	},
-	check(value: unknown) {
+	check(value: unknown, verified = false) {
 		if (!withinJsonLimits(value))
 			return { ok: false as const, reason: "json_resource_limit" };
 		if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -366,7 +387,22 @@ export const statefulSpecialistContract = {
 		const proposal = stateProposalSchema.safeParse(stateUpdate);
 		if (!proposal.success)
 			return { ok: false as const, reason: "proposal_invalid" };
+		const candidate = verified ? fields.completion : undefined;
+		if (verified) delete fields.completion;
 		const action = parseSpecialistAction(fields);
+		if (candidate !== undefined) {
+			const request = completionRequestSchema.safeParse(candidate);
+			if (
+				!request.success ||
+				(action?.kind !== "reply" && action?.kind !== "invoke")
+			)
+				return {
+					ok: false as const,
+					reason: "action_contract_violation",
+					violations: [{ path: "completion", code: "invalid_request" }],
+				};
+			action.completion = request.data;
+		}
 		return action
 			? { ok: true as const, action, proposal: proposal.data }
 			: {

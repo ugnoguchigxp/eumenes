@@ -82,6 +82,7 @@ test("describe registers the session workspace and screen operations", () => {
 		"parametric3d.rename",
 		"parametric3d.restore",
 		"parametric3d.tilt",
+		"parametric3d.tilt-verified",
 		"parametric3d.screen-restore",
 	]);
 	expect(described.workspaces.has("workspace:parametric3d.script@1")).toBe(
@@ -391,3 +392,24 @@ const realForma = createFormaCliExecutor();
 		);
 	},
 );
+
+test("the verified tilt also rejects UI and stale specialist origins", async () => {
+	const s = setup();
+	const workRef = await drafted(s);
+	const input = {
+		part: "result",
+		topToward: "+y",
+		degrees: 10,
+		keep: "bottom",
+	};
+	await expect(invoke(s, "parametric3d.tilt-verified", input)).rejects.toThrow(
+		"origin_not_allowed",
+	);
+	await expect(
+		invoke(s, "parametric3d.tilt-verified", input, {
+			kind: "specialist",
+			runId: crypto.randomUUID(),
+			workRef,
+		}),
+	).rejects.toThrow("turn_not_current");
+});

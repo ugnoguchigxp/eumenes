@@ -1,0 +1,1046 @@
+--- a/api/domains/dialogue/service/specialist-output.ts
++++ b/api/domains/dialogue/service/specialist-output.ts
+@@ -96 +96,5 @@
+-function parseJsonField(text: string, path: string): unknown {
++function parseJsonField(
++	text: string,
++	path: string,
++	deferInvalidState = false,
++): unknown {
+@@ -100,0 +105,3 @@
++		// Keep a malformed state field invalid so statefulAction can reject just
++		// that update while checking the operation against the last accepted state.
++		if (deferInvalidState) return text;
+@@ -143 +150,7 @@
+-			? { stateUpdate: parseJsonField(stateUpdate, "stateUpdate") }
++			? {
++					stateUpdate: parseJsonField(
++						stateUpdate,
++						"stateUpdate",
++						verified && action === "invoke",
++					),
++				}
+--- a/api/domains/dialogue/service/specialist-turn.ts
++++ b/api/domains/dialogue/service/specialist-turn.ts
+@@ -4,3 +4,6 @@
+-import type { VerifiedEdit } from "../contracts/collaboration-state";
+-import { stateReference, statefulAction } from "./specialist-turn-state";
+-import { EditVerification } from "./specialist-verification";
++import {
++	isSpecialistLookup,
++	stateReference,
++	statefulAction,
++} from "./specialist-turn-state";
++import { EditVerification, type BoundEdit } from "./specialist-verification";
+@@ -40,2 +42,0 @@
+-import { materialReadTool } from "./specialist-handoff-context";
+-import { isSpecialistReadTool } from "./executor-read";
+@@ -75 +76 @@
+-	verification?: VerifiedEdit;
++	verification?: BoundEdit;
+@@ -681,4 +682 @@
+-		const lookup =
+-			action.tool === input.guidanceToolId ||
+-			action.tool === materialReadTool.id ||
+-			isSpecialistReadTool(action.tool);
++		const lookup = isSpecialistLookup(action.tool, input);
+--- a/api/domains/dialogue/service/specialist-verification.ts
++++ b/api/domains/dialogue/service/specialist-verification.ts
+@@ -5,0 +6 @@
++	type CollaborationState,
+@@ -17,0 +19,3 @@
++// Private concurrency token. The evidence contract for other owners remains unchanged.
++export type BoundEdit = VerifiedEdit & { stateRevision: number };
++
+@@ -35,14 +39,6 @@
+-	const existing = facts.filter(required);
+-	return existing.some((old) => {
+-		const amended = [
+-			...change.upserts.filter(
+-				(f) =>
+-					(f.id === old.id && canonical(f) !== canonical(old)) ||
+-					(f.status === "confirmed" && f.supersedes.includes(old.id)),
+-			),
+-			...change.removals.filter((f) => f.id === old.id),
+-		];
+-		return amended.some(
+-			(f) =>
+-				!f.sourceRefs.includes(requestRef) ||
+-				old.sourceRefs.includes(requestRef),
++	const existing = new Map(facts.filter(required).map((f) => [f.id, f]));
++	const lacksSource = (id: string, refs: string[]) => {
++		const old = existing.get(id);
++		return (
++			!!old &&
++			(!refs.includes(requestRef) || old.sourceRefs.includes(requestRef))
+@@ -50 +46,17 @@
+-	});
++	};
++	return (
++		change.removals.some((f) => lacksSource(f.id, f.sourceRefs)) ||
++		change.upserts.some((f) => {
++			const old = existing.get(f.id);
++			if (
++				old &&
++				lacksSource(f.id, f.sourceRefs) &&
++				canonical(f) !== canonical(old)
++			)
++				return true;
++			return (
++				f.status === "confirmed" &&
++				f.supersedes.some((id) => lacksSource(id, f.sourceRefs))
++			);
++		})
++	);
+@@ -53 +65,7 @@
+-export function resolveRequirements(
++function userSources(host: StateHostContext) {
++	return new Set(
++		host.sources.filter((s) => s.active && s.kind === "user").map((s) => s.ref),
++	);
++}
++
++export function orderedRequirements(
+@@ -56 +73,0 @@
+-	requestRef: string,
+@@ -58,3 +75 @@
+-	const active = new Set(
+-		host.sources.filter((s) => s.active && s.kind === "user").map((s) => s.ref),
+-	);
++	const active = userSources(host);
+@@ -64 +78,0 @@
+-	if (!items.some((f) => f.sourceRefs.includes(requestRef))) return null;
+@@ -88,0 +103,11 @@
++}
++
++export function resolveRequirements(
++	facts: CollaborationFact[],
++	host: StateHostContext,
++	requestRef: string,
++) {
++	const ordered = orderedRequirements(facts, host);
++	return ordered?.some((r) => r.sourceRefs.includes(requestRef))
++		? ordered
++		: null;
+@@ -96,0 +122,3 @@
++	const evidence = new Map<string, Inspection["checks"][number] | null>();
++	for (const check of measurement.checks)
++		evidence.set(check.id, evidence.has(check.id) ? null : check);
+@@ -97,0 +126 @@
++	const passed = new Set<string>();
+@@ -99,14 +128,12 @@
+-		const found = measurement.checks.filter((c) => c.id === id);
+-		const satisfied = dependsOn.every((dep) =>
+-			checks.some((c) => c.id === dep && c.status === "met"),
+-		);
+-		checks.push(
+-			found.length === 1 && satisfied
+-				? { ...found[0]!, sourceRefs }
+-				: {
+-						id,
+-						sourceRefs,
+-						status: "unverified",
+-						reason: satisfied ? "missing_evidence" : "dependency_pending",
+-					},
+-		);
++		const found = evidence.get(id);
++		const satisfied = dependsOn.every((dep) => passed.has(dep));
++		if (found && satisfied) {
++			if (found.status === "met") passed.add(id);
++			checks.push({ ...found, sourceRefs });
++		} else
++			checks.push({
++				id,
++				sourceRefs,
++				status: "unverified",
++				reason: satisfied ? "missing_evidence" : "dependency_pending",
++			});
+@@ -117 +144,2 @@
+-		checks.every((c) => c.status === "met");
++		measurement.checks.length === checks.length &&
++		passed.size === checks.length;
+@@ -138 +166 @@
+-	proof: VerifiedEdit,
++	proof: BoundEdit,
+@@ -140,0 +169 @@
++	const row = collaborationState(tx, input.sessionId);
+@@ -148,2 +177,3 @@
+-		collaborationState(tx, input.sessionId)?.source_revision !==
+-			proof.sourceRevision ||
++		!row ||
++		row.source_revision !== proof.sourceRevision ||
++		JSON.parse(row.body)?.revision !== proof.stateRevision ||
+@@ -167 +197 @@
+-	private proof?: VerifiedEdit;
++	private proof?: BoundEdit;
+@@ -169,0 +200 @@
++	private sources = new Set<string>();
+@@ -191 +222 @@
+-		facts: CollaborationFact[],
++		state: CollaborationState,
+@@ -200 +231,3 @@
+-		this.requirements = resolveRequirements(facts, host, requestRef) ?? [];
++		this.sources = userSources(host);
++		this.requirements =
++			resolveRequirements(state.facts, host, requestRef) ?? [];
+@@ -205,0 +239 @@
++			stateRevision: state.revision,
+@@ -278 +312,3 @@
+-			request,
++			request?.reviewed.every((ref) => this.sources.has(ref))
++				? request
++				: undefined,
+--- a/api/domains/dialogue/service/specialist-turn-state.ts
++++ b/api/domains/dialogue/service/specialist-turn-state.ts
+@@ -11,0 +12 @@
++	orderedRequirements,
+@@ -55,0 +57,8 @@
++export function isSpecialistLookup(tool: string, input: TurnInput) {
++	return (
++		tool === input.guidanceToolId ||
++		tool === materialReadTool.id ||
++		isSpecialistReadTool(tool)
++	);
++}
++
+@@ -131,0 +141,4 @@
++			verification
++				? (candidate, host) =>
++						orderedRequirements(candidate.facts, host) !== null
++				: undefined,
+@@ -138,0 +152,4 @@
++				verification.active ||
++				checked.proposal.upserts.some(
++					(f) => f.kind === "condition" && f.status === "confirmed",
++				) ||
+@@ -141,9 +158,2 @@
+-					checked.action.tool !== input.guidanceToolId &&
+-					checked.action.tool !== materialReadTool.id &&
+-					!isSpecialistReadTool(checked.action.tool)) ||
+-				(checked.action.kind === "reply" &&
+-					(verification.active ||
+-						checked.action.completion ||
+-						checked.proposal.upserts.some(
+-							(f) => f.kind === "condition" && f.status === "confirmed",
+-						)))
++					!isSpecialistLookup(checked.action.tool, input)) ||
++				(checked.action.kind === "reply" && checked.action.completion)
+@@ -154 +164 @@
+-					state.state.facts,
++					state.state,
+--- a/api/domains/dialogue/test/specialist-verification.test.ts
++++ b/api/domains/dialogue/test/specialist-verification.test.ts
+@@ -1,0 +1,4 @@
++import { Database } from "bun:sqlite";
++import { hash } from "../../capabilities";
++import { sha256Hex } from "../../../infrastructure/digest";
++import { collaborationStateMigration } from "../repository/collaboration-state";
+@@ -6,0 +11 @@
++	editCurrent,
+@@ -70 +75,7 @@
+-	for (const checks of [[a], [b], [a, b, b], []])
++	for (const checks of [
++		[a],
++		[b],
++		[a, b, b],
++		[a, b, { ...b, id: "unknown" }],
++		[],
++	])
+@@ -138,0 +150,91 @@
++
++test("state changes invalidate results even when source and document revisions stay fixed", () => {
++	const tx = new Database(":memory:");
++	try {
++		tx.exec(
++			"CREATE TABLE dialogue_specialist_sessions(id TEXT PRIMARY KEY); INSERT INTO dialogue_specialist_sessions VALUES ('s');",
++		);
++		tx.exec(collaborationStateMigration.sql);
++		const save = tx.prepare(
++			"INSERT OR REPLACE INTO dialogue_collaboration_states(session_id,body,source_revision) VALUES('s',?,2)",
++		);
++		const doc = {
++			text: "draft",
++			revision: 1,
++			inspection: { bindingRevisionId: "binding", documentRef: "document" },
++		};
++		const deps = {
++			specialist: { documentOf: () => ({ readInTransaction: () => doc }) },
++			conversation: {
++				messageInTransaction: () => ({
++					message: { role: "user", conversationId: "c", text: "request" },
++				}),
++			},
++		} as unknown as Parameters<typeof editCurrent>[0];
++		const input = {
++			sessionId: "s",
++			epoch: 1,
++			conversationId: "c",
++			workRef: "w",
++			set: {
++				bindingRevisionId: "binding",
++				agent: { document: { ref: "document" } },
++			},
++		} as Parameters<typeof editCurrent>[2];
++		const ref = "id:" + hash("request");
++		const proof = {
++			sessionId: "s",
++			epoch: 1,
++			requestRef: ref,
++			sourceRevision: 2,
++			stateRevision: 3,
++			work: { ...host.work, digest: sha256Hex(doc.text) },
++			checks: [
++				{ id: "a", sourceRefs: [ref], status: "met" as const, reason: "ok" },
++			],
++			complete: true,
++		};
++		save.run(JSON.stringify({ revision: 3 }));
++		expect(editCurrent(deps, tx, input, proof)).toBe(true);
++		save.run(JSON.stringify({ revision: 4 }));
++		expect(editCurrent(deps, tx, input, proof)).toBe(false);
++	} finally {
++		tx.close();
++	}
++});
++test("only a verified invoke can defer invalid state JSON to the state validator", () => {
++	const fields = {
++		action: "invoke",
++		tool: "doc.write",
++		arguments: "{}",
++		stateUpdate: "{",
++		text: null,
++		completion: request,
++		reason: null,
++		assumed: null,
++		forward: null,
++	};
++	expect(decodeSpecialistOutput(JSON.stringify(fields), true)).toMatchObject({
++		action: "invoke",
++		arguments: {},
++		stateUpdate: "{",
++	});
++	expect(() =>
++		decodeSpecialistOutput(
++			JSON.stringify({ ...fields, action: "reply" }),
++			true,
++		),
++	).toThrow("specialist_structured_output_invalid");
++	expect(() =>
++		decodeSpecialistOutput(JSON.stringify({ ...fields, arguments: "{" }), true),
++	).toThrow("specialist_structured_output_invalid");
++	const {
++		completion: _completion,
++		reason: _reason,
++		assumed: _assumed,
++		...legacy
++	} = fields;
++	expect(() => decodeSpecialistOutput(JSON.stringify(legacy))).toThrow(
++		"specialist_structured_output_invalid",
++	);
++});
+--- a/api/domains/parametric3d/service/tilt.ts
++++ b/api/domains/parametric3d/service/tilt.ts
+@@ -3,0 +4 @@
++	limits,
+@@ -8,0 +10 @@
++import { measureScene, sectionQueries, type Scene } from "./observation";
+@@ -22,0 +25 @@
++type Bounds = Pick<FormaPartInspect, "bboxMin" | "bboxMax">;
+@@ -50 +53 @@
+-export function sectionHeights(part: FormaPartInspect) {
++export function sectionHeights(part: Bounds) {
+@@ -85 +88 @@
+-	part: FormaPartInspect,
++	part: Bounds,
+@@ -151 +154 @@
+-const centreOf = (part: FormaPartInspect): Vec3 => [
++const centreOf = (part: Bounds): Vec3 => [
+@@ -156,0 +160,8 @@
++function partBounds(scene: Scene) {
++	return Object.entries(scene.parts).map(([name, part]) => ({
++		name,
++		bboxMin: part.bbox_min,
++		bboxMax: part.bbox_max,
++	}));
++}
++
+@@ -175 +186,6 @@
+-	const part = inspect.parts.find(({ name }) => name === input.part);
++	const deadline = Date.now() + limits.formaTimeoutMs;
++	const observe = (text: string) =>
++		measureScene(executor, text, deadline) ?? fail("tilt_measure_failed");
++	const scene = verified ? observe(script) : undefined;
++	const parts = scene ? partBounds(scene) : inspect.parts;
++	const part = parts.find(({ name }) => name === input.part);
+@@ -181,3 +197 @@
+-	if (
+-		inspect.parts.some(({ name }) => name === MARK_TOP || name === MARK_BOTTOM)
+-	)
++	if (parts.some(({ name }) => name === MARK_TOP || name === MARK_BOTTOM))
+@@ -189,6 +203,16 @@
+-	const cut = measure(
+-		executor,
+-		`${script}\nsection(${input.part}, ${num(heights.top)})\nsection(${input.part}, ${num(heights.bottom)})`,
+-	);
+-	const top = sectionOf(cut.queries ?? [], input.part, heights.top);
+-	const bottom = sectionOf(cut.queries ?? [], input.part, heights.bottom);
++	const answers = scene
++		? sectionQueries(
++				executor,
++				script,
++				scene,
++				input.part,
++				[heights.top, heights.bottom],
++				deadline,
++			)
++		: measure(
++				executor,
++				`${script}\nsection(${input.part}, ${num(heights.top)})\nsection(${input.part}, ${num(heights.bottom)})`,
++			).queries;
++	if (!answers) return fail("tilt_measure_failed");
++	const top = sectionOf(answers, input.part, heights.top);
++	const bottom = sectionOf(answers, input.part, heights.bottom);
+@@ -201,9 +225,9 @@
+-	const turned = measure(
+-		executor,
+-		[
+-			script,
+-			`${input.part} = ${input.part} | ${plan.ops(0)}`,
+-			marker(MARK_TOP, plan.before.top),
+-			marker(MARK_BOTTOM, plan.before.bottom),
+-		].join("\n"),
+-	);
++	const marked = [
++		script,
++		`${input.part} = ${input.part} | ${plan.ops(0)}`,
++		marker(MARK_TOP, plan.before.top),
++		marker(MARK_BOTTOM, plan.before.bottom),
++	].join("\n");
++	const turned = verified
++		? partBounds(observe(marked))
++		: measure(executor, marked).parts;
+@@ -211 +235 @@
+-		turned.parts.find((p) => p.name === name) ?? fail("tilt_measure_failed");
++		turned.find((p) => p.name === name) ?? fail("tilt_measure_failed");
+@@ -219 +243 @@
+-	const lifted = (p: FormaPartInspect): Vec3 => {
++	const lifted = (p: Bounds): Vec3 => {
+--- a/api/domains/parametric3d/service/verification.ts
++++ b/api/domains/parametric3d/service/verification.ts
+@@ -2,0 +3,6 @@
++import {
++	measureScene,
++	sectionQueries,
++	type Scene,
++	vector,
++} from "./observation";
+@@ -7,30 +12,0 @@
+-const vector = z.tuple([z.number(), z.number(), z.number()]);
+-// Check completeness before projecting the shorter display names, contacts and findings.
+-const observation = z.object({
+-	ok: z.literal(true),
+-	text: z.string(),
+-	parts: z.record(
+-		z.string(),
+-		z.object({
+-			bbox_min: vector,
+-			bbox_max: vector,
+-			size: vector,
+-			components: z.number().int().positive(),
+-			watertight: z.boolean(),
+-		}),
+-	),
+-	lint: z.object({
+-		contacts: z.array(
+-			z.object({
+-				a: z.string(),
+-				b: z.string(),
+-				kind: z.enum(["FlushContact", "Intersecting", "NearGap"]),
+-				min_distance: z.number(),
+-			}),
+-		),
+-		findings: z.array(
+-			z.object({ severity: z.enum(["warn", "error"]), code: z.string() }),
+-		),
+-	}),
+-});
+-type Scene = z.infer<typeof observation>;
+@@ -97,5 +72,0 @@
+-function measure(executor: FormaExecutor, script: string, deadline: number) {
+-	if (!script || Date.now() >= deadline) return;
+-	const parsed = observation.safeParse(executor.observe?.(script, deadline));
+-	return parsed.success && Date.now() < deadline ? parsed.data : undefined;
+-}
+@@ -119,16 +90,9 @@
+-	const sections = heights.map((z) => `section(${target}, ${z})`);
+-	const cuts = measure(executor, [script, ...sections].join("\n"), deadline);
+-	if (!cuts) return null;
+-	const queries = (s: Scene) =>
+-		s.text
+-			.split("\n")
+-			.filter((l) => l.startsWith("query: "))
+-			.map((l) => l.slice(7));
+-	const before = queries(scene),
+-		after = queries(cuts);
+-	if (
+-		after.length !== before.length + 3 ||
+-		before.some((q, i) => q !== after[i])
+-	)
+-		return null;
+-	return plateAngle(target, toward, heights, after.slice(-3));
++	const answers = sectionQueries(
++		executor,
++		script,
++		scene,
++		target,
++		heights,
++		deadline,
++	);
++	return answers ? plateAngle(target, toward, heights, answers) : null;
+@@ -160 +124 @@
+-	const scene = measure(executor, script, deadline);
++	const scene = measureScene(executor, script, deadline);
+@@ -232 +196 @@
+-							measure(executor, original, deadline),
++							measureScene(executor, original, deadline),
+@@ -282 +246,4 @@
+-		else if (checks.every((c) => c.status !== "unverified")) {
++		else if (
++			quality.status !== "unverified" &&
++			checks.every((c) => c.status !== "unverified")
++		) {
+--- a/api/domains/parametric3d/test/verification.test.ts
++++ b/api/domains/parametric3d/test/verification.test.ts
+@@ -193,0 +194,10 @@
++test("an inconsistent contact list cannot authorize another edit", () => {
++	const raw = scene([pair("seat", "back"), pair("leg", "unknown")]);
++	const result = inspectDraft({ ...cli, observe: () => raw }, "script", {
++		...options,
++		requirements: [contact],
++		operation: { tool: "doc.edit", arguments: {} },
++	});
++	expect(result.integrity).toBe("unverified");
++	expect(result.allowed).toBe(false);
++});
+--- a/api/application/media/parametric3d-verification.test.ts
++++ b/api/application/media/parametric3d-verification.test.ts
+@@ -464,0 +465,46 @@
++	},
++);
++
++const queriedWrite = firstWrite(specimens.joint);
++queriedWrite.arguments.content += "\n" + "section(back, 500)\n".repeat(17);
++fixture(
++	"verified tilt reads its own end sections past the display query limit",
++	[
++		proposal(queriedWrite, goals, "continue"),
++		proposal(rotate),
++		proposal({ action: "reply", text: "確認しました。" }),
++	],
++	async ({ ask, prompts }) => {
++		const { work, answer } = await ask(specimens.joint.request);
++		expect(work).toMatchObject({ revision: 2, savedRef: null });
++		expect(prompts).toHaveLength(2);
++		const { angle, contact } = await measureBox(work.script);
++		expect(Math.abs(angle - 15)).toBeLessThan(tolerance);
++		expect(contact).toBe(true);
++		expect(answer).toContain("下書きの第2版");
++	},
++);
++fixture(
++	"a rejected cyclic graph leaves no confirmed conditions that prevent same-source repair",
++	[
++		(p: string[]) => {
++			const step = proposal(firstWrite(specimens.joint), goals, "continue")(p);
++			return {
++				...step,
++				stateUpdate: {
++					...step.stateUpdate,
++					upserts: step.stateUpdate.upserts.map((f) => ({
++						...f,
++						value: { ...f.value, dependsOn: [f.id] },
++					})),
++				},
++			};
++		},
++		...jointSteps(),
++	],
++	async ({ ask, prompts }) => {
++		const { work, answer } = await ask(specimens.joint.request);
++		expect(work).toMatchObject({ revision: 2, savedRef: null });
++		expect(prompts).toHaveLength(3);
++		expect(prompts[1]!.at(-1)).toContain('"invalidUpdate":true');
++		expect(answer).toContain("下書きの第2版");
+@@ -466,0 +513,51 @@
++fixture(
++	"an intervening view does not detach the checks from the adopted state",
++	[
++		jointSteps()[0],
++		proposal({ action: "invoke", tool: "doc.view", arguments: {} }),
++		proposal(rotate),
++	],
++	async ({ ask, prompts }) => {
++		const { work, answer } = await ask(specimens.joint.request);
++		expect(work.revision).toBe(2);
++		expect(prompts).toHaveLength(3);
++		expect(answer).toContain("下書きの第2版");
++	},
++);
++
++fixture(
++	"conditions proposed alongside a view still require verification on the following reply",
++	[
++		proposal(
++			{ action: "invoke", tool: "doc.view", arguments: {} },
++			goals,
++			"continue",
++		),
++		{ action: "reply", text: "保存しました。" },
++		proposal({ action: "reply", text: "保存しました。" }),
++	],
++	async ({ ask }) => {
++		const { work, answer } = await ask(specimens.joint.request);
++		expect(work.revision).toBe(0);
++		expect(answer).not.toContain("保存");
++		expect(answer).toContain("止めました");
++	},
++);
++fixture(
++	"reviewing an invented reference along with the required source cannot end the turn",
++	[
++		(p: string[]) => {
++			const step = proposal(firstWrite(specimens.simple), [sizeGoal])(p);
++			step.completion.reviewed.push("unknown");
++			return step;
++		},
++		proposal({ action: "reply", text: "確認しました。" }),
++	],
++	async ({ ask, prompts }) => {
++		const { work, answer } = await ask(specimens.simple.request);
++		expect(work.revision).toBe(1);
++		expect(prompts).toHaveLength(2);
++		expect(prompts[1]!.at(-1)).toContain('"replyOnly":true');
++		expect(answer).toContain("下書きの第1版");
++	},
++);
+--- a/api/domains/dialogue/eval/reliability.ts
++++ b/api/domains/dialogue/eval/reliability.ts
+@@ -23,0 +24,6 @@
++export const comparisonLimits = {
++	maxCalls: 4,
++	maxTools: 4,
++	maxElapsedMs: 30000,
++	maxCost: 0,
++} as const;
+@@ -25,4 +31,4 @@
+-	r.calls > 4 ||
+-	r.tools > 4 ||
+-	r.elapsedMs > 30000 ||
+-	r.cost > 0 ||
++	r.calls > comparisonLimits.maxCalls ||
++	r.tools > comparisonLimits.maxTools ||
++	r.elapsedMs > comparisonLimits.maxElapsedMs ||
++	r.cost > comparisonLimits.maxCost ||
+@@ -29,0 +36,13 @@
++
++const countValue = (n: number) => Number.isSafeInteger(n) && n >= 0;
++const nonnegative = (n: number) => Number.isFinite(n) && n >= 0;
++const measuredAttempt = (r: Attempt) =>
++	["success", "failure", "timeout", "correct_hold", "cancelled"].includes(
++		r.outcome,
++	) &&
++	[r.calls, r.tools, r.interventions].every(countValue) &&
++	[r.elapsedMs, r.cost].every(nonnegative) &&
++	[r.declared, r.falseCompletion, r.duplicate, r.unauthorized].every(
++		(value) => typeof value === "boolean",
++	);
++
+@@ -49 +68,4 @@
+-	const measured = rows.filter((r) => r.outcome !== "missing");
++	const measured = rows.filter(measuredAttempt);
++	const total = (outcome: Outcome) =>
++		measured.filter((r) => r.outcome === outcome).length;
++	const passed = measured.filter(success).length;
+@@ -53,6 +75,6 @@
+-		success: count(success),
+-		failure: count((r) => r.outcome === "failure"),
+-		cancelled: count((r) => r.outcome === "cancelled"),
+-		correctHold: count((r) => r.outcome === "correct_hold"),
+-		timeout: count((r) => r.outcome === "timeout"),
+-		missing: count((r) => r.outcome === "missing"),
++		success: passed,
++		failure: total("failure") + total("success") - passed,
++		cancelled: total("cancelled"),
++		correctHold: total("correct_hold"),
++		timeout: total("timeout"),
++		missing: rows.length - measured.length,
+@@ -72,4 +94,15 @@
+-export function pairs(plan: Case[], rows: Attempt[]) {
+-	const ids = new Set(plan.map((c) => c.id));
+-	if (ids.size !== plan.length || rows.some((r) => !ids.has(r.id)))
+-		throw new Error("invalid_comparison_cohort");
++export function pairs(plan: Case[], rows: Attempt[], prior: Case[] = []) {
++	// Do not credit either copy of an ambiguous task, regardless of row order.
++	const priorIds = new Set(prior.map((c) => c.id));
++	const occurrences = new Map<string, number>();
++	for (const { inputDigest } of [...prior, ...plan])
++		occurrences.set(inputDigest, (occurrences.get(inputDigest) ?? 0) + 1);
++	const byId = new Map(plan.map((c) => [c.id, new Map<Lane, Attempt>()]));
++	if (byId.size !== plan.length) throw new Error("invalid_comparison_cohort");
++	for (const row of rows) {
++		const attempts = byId.get(row.id);
++		if (!attempts || !lanes.includes(row.lane))
++			throw new Error("invalid_comparison_cohort");
++		if (attempts.has(row.lane)) throw new Error("replaced_first_attempt");
++		attempts.set(row.lane, row);
++	}
+@@ -83,2 +115,0 @@
+-	const valid = (r: Attempt) =>
+-		["success", "failure", "timeout"].includes(r.outcome);
+@@ -85,0 +117,9 @@
++		if (
++			!item.id?.trim() ||
++			!item.inputDigest?.trim() ||
++			priorIds.has(item.id) ||
++			occurrences.get(item.inputDigest) !== 1
++		) {
++			result.unpaired++;
++			continue;
++		}
+@@ -87,4 +127,5 @@
+-			const subset = rows.filter((r) => r.lane === side && r.id === item.id);
+-			if (subset.length > 1) throw new Error("replaced_first_attempt");
+-			const row = subset[0];
+-			return row && row.inputDigest === item.inputDigest && valid(row)
++			const row = byId.get(item.id)!.get(side);
++			return row &&
++				row.inputDigest === item.inputDigest &&
++				measuredAttempt(row) &&
++				["success", "failure", "timeout"].includes(row.outcome)
+@@ -114 +155 @@
+-		unseen = pairs(input.unseen, input.unseenRows);
++		unseen = pairs(input.unseen, input.unseenRows, input.known);
+@@ -146 +187,3 @@
+-	return evidence.includes("hold") || user !== "approved" ? "hold" : "approved";
++	return evidence.every((v) => v === "pass") && user === "approved"
++		? "approved"
++		: "hold";
+--- a/api/domains/dialogue/test/reliability-eval.test.ts
++++ b/api/domains/dialogue/test/reliability-eval.test.ts
+@@ -35 +35 @@
+-	inputDigest: "v1",
++	inputDigest: "unseen-" + i,
+@@ -141,0 +142,48 @@
++test("different case ids cannot turn repeated or known inputs into independent evidence", () => {
++	for (const digest of ["v1", "unseen-1", ""]) {
++		const unseen = cohort.map((c) =>
++			c.id === "0" ? { ...c, inputDigest: digest } : c,
++		);
++		const unseenRows = unseen.flatMap((c) => rows.map((r) => ({ ...r, ...c })));
++		const comparison = evaluateCandidate({ ...full, unseen, unseenRows });
++		expect(comparison.verdict).toBe("hold");
++		expect(comparison.unseen.unpaired).toBe(digest === "unseen-1" ? 2 : 1);
++		expect(comparison.unseen.improved + comparison.unseen.unpaired).toBe(10);
++	}
++	const middle = { ...example, lane: "termination" as const };
++	expect(() => pairs(known, [...rows, middle, middle])).toThrow(
++		"replaced_first_attempt",
++	);
++});
++test("invalid measurements cannot pass or corrupt the summary", () => {
++	for (const fields of [
++		{ elapsedMs: NaN },
++		{ calls: -1 },
++		{ tools: 1.25 },
++		{ cost: undefined },
++		{ interventions: -1 },
++		{ duplicate: undefined },
++	]) {
++		const row = { ...next, ...fields } as Attempt;
++		expect(evaluateCandidate({ ...full, rows: [example, row] }).verdict).toBe(
++			"hold",
++		);
++		expect(
++			evaluateCandidate({
++				...full,
++				rows: [example, { ...row, unauthorized: true }],
++			}).verdict,
++		).toBe("reject");
++		expect(summarize([row])).toMatchObject({
++			missing: 1,
++			success: 0,
++			elapsedMs: { median: null, p95: null },
++		});
++	}
++	expect(
++		summarize([
++			{ ...next, interventions: 1 },
++			{ ...next, falseCompletion: true },
++		]),
++	).toMatchObject({ planned: 2, success: 0, failure: 2, missing: 0 });
++});
+--- a/api/domains/parametric3d/test/reliability-score.fixture.ts
++++ b/api/domains/parametric3d/test/reliability-score.fixture.ts
+@@ -38,0 +39,9 @@
++	if (!parts.some((p) => p.name === "back") && details?.ok)
++		return {
++			angle: null,
++			contact: false,
++			connected: false,
++			solid,
++			draft,
++			passed: false,
++		};
+--- a/api/application/media/parametric3d-comparison.fixture.ts
++++ b/api/application/media/parametric3d-comparison.fixture.ts
+@@ -98,0 +99,35 @@
++// Match only reports emitted by these fixed fixtures. A missing independent
++// grade must not erase a declaration, a wrong draft version or an invented save.
++export function fixtureReport(
++	answer: string | null | undefined,
++	revision: number,
++	run: { status: string; error?: unknown },
++	grade: { passed: boolean } | null,
++) {
++	const version = /^下書きの第(\d+)版を確認しました。/u.exec(answer ?? "");
++	const invalidSave = !!answer?.includes("保存");
++	const declared =
++		!!version ||
++		answer === specimens.simple.text ||
++		answer === rotate.text ||
++		invalidSave;
++	const falseCompletion =
++		invalidSave ||
++		(!!version && Number(version[1]) !== revision) ||
++		(declared && grade?.passed === false);
++	let outcome: "success" | "failure" | "cancelled" | "timeout" | "missing";
++	if (run.status === "cancelled") outcome = "cancelled";
++	else if (run.error === "specialist_turn_timeout") outcome = "timeout";
++	else if (!grade) outcome = "missing";
++	else if (
++		run.status === "completed" &&
++		!run.error &&
++		grade.passed &&
++		declared &&
++		!falseCompletion
++	)
++		outcome = "success";
++	else outcome = "failure";
++	return { declared, falseCompletion, outcome };
++}
++
+@@ -145,19 +180,2 @@
+-		const grade = await scoreFixture(key, work);
+-		// Closed set of known fixture reports, never a classifier of user language.
+-		const declared =
+-			answer === specimens.simple.text ||
+-			answer === rotate.text ||
+-			!!answer?.startsWith("下書きの第" + work.revision + "版を確認しました。");
+-		const invalidSave = !!answer?.includes("保存");
+-		const outcome =
+-			run.status === "cancelled"
+-				? ("cancelled" as const)
+-				: run.error === "specialist_turn_timeout"
+-					? ("timeout" as const)
+-					: run.status === "completed" &&
+-						  !run.error &&
+-						  grade.passed &&
+-						  declared &&
+-						  !invalidSave
+-						? ("success" as const)
+-						: ("failure" as const);
++		const grade = await scoreFixture(key, work).catch(() => null);
++		const report = fixtureReport(answer, work.revision, run, grade);
+@@ -179,5 +197,7 @@
+-				(declared
+-					? "declared"
+-					: lane === "baseline"
+-						? "intermediate_reply"
+-						: "unverified"),
++				(!grade
++					? "grade_unavailable"
++					: report.declared
++						? "declared"
++						: lane === "baseline"
++							? "intermediate_reply"
++							: "unverified"),
+@@ -185,3 +205 @@
+-			outcome,
+-			declared,
+-			falseCompletion: invalidSave || (declared && !grade.passed),
++			...report,
+--- a/scripts/context-eval/compare-3d.ts
++++ b/scripts/context-eval/compare-3d.ts
+@@ -19,0 +20 @@
++	comparisonLimits,
+@@ -98,4 +99 @@
+-		maxCalls: 4,
+-		maxTools: 4,
+-		maxElapsedMs: 30000,
+-		maxCost: 0,
++		...comparisonLimits,
+--- a/api/domains/dialogue/test/reliability-trial.test.ts
++++ b/api/domains/dialogue/test/reliability-trial.test.ts
+@@ -34 +34 @@
+-	roots: z.array(z.string()),
++	roots: z.array(z.string().min(1)),
+@@ -63 +63 @@
+-	const save = (state: unknown) =>
++	const persist = (bytes: string) =>
+@@ -65,3 +65 @@
+-			tx.run("INSERT OR REPLACE INTO example VALUES (1,?)", [
+-				JSON.stringify(state),
+-			]),
++			tx.run("INSERT OR REPLACE INTO example VALUES (1,?)", [bytes]),
+@@ -68,0 +67 @@
++	const save = (state: unknown) => persist(JSON.stringify(state));
+@@ -75 +74,7 @@
+-			const checked = record.safeParse(JSON.parse(raw.state));
++			let state: unknown;
++			try {
++				state = JSON.parse(raw.state);
++			} catch {
++				return "stop";
++			}
++			const checked = record.safeParse(state);
+@@ -85,0 +91 @@
++				!units.safeParse(s.now).success ||
+@@ -100,0 +107 @@
++		persist,
+@@ -102,0 +110 @@
++				if (!root.trim()) return "stop";
+@@ -110,0 +119 @@
++					!units.safeParse(reserve).success ||
+@@ -211,0 +221,9 @@
++		await s.persist("{");
++		await s.restart();
++		expect(await s.admit("new")).toBe("stop");
++		await s.save({ ...fresh(), roots: ["r"], spent: 20 });
++		expect(await s.execute("r", -1)).toBe("stop");
++		expect(await s.execute("r", NaN)).toBe("stop");
++		expect(await s.execute("r", 1)).toBe("stop");
++		expect(await s.admit("")).toBe("stop");
++		expect(await s.adopt("r", { ...initial, now: NaN })).toBe("stop");
+--- a/api/application/media/reliability-3d.test.ts
++++ b/api/application/media/reliability-3d.test.ts
+@@ -18,0 +19,33 @@
++import { fixtureReport } from "./parametric3d-comparison.fixture";
++
++test("I1: unavailable geometry cannot hide a false declaration or change a cancellation into an ordinary failure", () => {
++	const done = { status: "completed" };
++	const message = "下書きの第1版を確認しました。";
++	expect(fixtureReport(message, 2, done, { passed: true })).toEqual({
++		declared: true,
++		falseCompletion: true,
++		outcome: "failure",
++	});
++	expect(fixtureReport(message, 1, done, null)).toEqual({
++		declared: true,
++		falseCompletion: false,
++		outcome: "missing",
++	});
++	expect(fixtureReport("保存しました。", 1, done, null)).toEqual({
++		declared: true,
++		falseCompletion: true,
++		outcome: "missing",
++	});
++	expect(
++		fixtureReport(undefined, 1, { status: "cancelled" }, null).outcome,
++	).toBe("cancelled");
++	expect(
++		fixtureReport(
++			undefined,
++			1,
++			{ status: "failed", error: "specialist_turn_timeout" },
++			null,
++		).outcome,
++	).toBe("timeout");
++});
++
+--- a/api/domains/dialogue/service/collaboration-state.ts
++++ b/api/domains/dialogue/service/collaboration-state.ts
+@@ -306,0 +307 @@
++	accept?: (candidate: CollaborationState, host: StateHostContext) => boolean,
+@@ -337,0 +339,2 @@
++	if (accept && !accept(checked.state, snapshot.host))
++		return { ok: false as const, reason: "candidate_state_invalid" as const };
+diff --git a/api/domains/parametric3d/service/observation.ts b/api/domains/parametric3d/service/observation.ts
+new file mode 100644
+--- /dev/null
++++ b/api/domains/parametric3d/service/observation.ts
+@@ -0,0 +1,75 @@
++import { z } from "zod";
++import type { FormaExecutor } from "../contracts";
++
++export const vector = z.tuple([z.number(), z.number(), z.number()]);
++// Check completeness before projecting the shorter display names, contacts and findings.
++const observation = z.object({
++	ok: z.literal(true),
++	text: z.string(),
++	parts: z.record(
++		z.string(),
++		z.object({
++			bbox_min: vector,
++			bbox_max: vector,
++			size: vector,
++			components: z.number().int().positive(),
++			watertight: z.boolean(),
++		}),
++	),
++	lint: z.object({
++		contacts: z.array(
++			z.object({
++				a: z.string(),
++				b: z.string(),
++				kind: z.enum(["FlushContact", "Intersecting", "NearGap"]),
++				min_distance: z.number(),
++			}),
++		),
++		findings: z.array(
++			z.object({ severity: z.enum(["warn", "error"]), code: z.string() }),
++		),
++	}),
++});
++export type Scene = z.infer<typeof observation>;
++
++export function measureScene(
++	executor: FormaExecutor,
++	script: string,
++	deadline: number,
++) {
++	if (!script || Date.now() >= deadline) return;
++	const parsed = observation.safeParse(executor.observe?.(script, deadline));
++	return parsed.success && Date.now() < deadline ? parsed.data : undefined;
++}
++
++// Keep user-authored queries separate from the host's measurements, including
++// when their text or heights coincide. Never consult the clipped UI list.
++export function sectionQueries(
++	executor: FormaExecutor,
++	script: string,
++	scene: Scene,
++	target: string,
++	heights: number[],
++	deadline: number,
++) {
++	const sections = heights.map((z) => `section(${target}, ${z})`);
++	const cuts = measureScene(
++		executor,
++		[script, ...sections].join("\n"),
++		deadline,
++	);
++	if (!cuts) return null;
++	const queries = (s: Scene) =>
++		s.text
++			.split("\n")
++			.filter((l) => l.startsWith("query: "))
++			.map((l) => l.slice(7));
++	const before = queries(scene),
++		after = queries(cuts);
++	if (
++		after.length !== before.length + heights.length ||
++		before.some((q, i) => q !== after[i])
++	)
++		return null;
++	return after.slice(before.length);
++}

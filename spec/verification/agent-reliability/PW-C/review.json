@@ -1,0 +1,595 @@
+{
+  "dateJst": "2026-12-13",
+  "bun": "1.4.4",
+  "E": {
+    "base": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "previous": "09563cb45388531932b6d61c35a91dd171f7c7ea25b9bfcbd2ab696be229b52b",
+    "reviewFiles": "37b0a835a2d04229cdb349b64ce994de9fe6a66251a88a22c1a12496d9960926",
+    "fixedTreeFiles": "575b4cca83e6512a0bbc31e87832a9082531e5471fdff5cab8e2ab3c7d7fdb09"
+  },
+  "W": {
+    "base": "0cfe91ec6f7465b657a6ed9dc89f4089acb9672d",
+    "reviewFiles": "549006e089cf50626c499e5adbafe3798e49614d6807b0d784e172ef86505a38",
+    "build": "pass",
+    "buildLogSha256": "24c42b76aecef2c39c8a5639a3536efb936b03bdac9a8f8be50c0e71ffbc7af8"
+  },
+  "beforeOrIntermediate": {
+    "fixture-red": {
+      "logSha256": "021469a77253aeba49e698a385768174f7fcced903af96828f4f5692e48811c9",
+      "bun": {
+        "pass": 21,
+        "fail": 1,
+        "files": 1,
+        "assertions": 94
+      }
+    },
+    "refusal-red": {
+      "logSha256": "87e7db9f5042ebbf4db85f63e97f4c59424f477385966987e175470fb9cb4f93",
+      "bun": {
+        "pass": 29,
+        "fail": 1,
+        "files": 3,
+        "assertions": 145
+      }
+    },
+    "scope-red": {
+      "logSha256": "b7eb815712622caba49b6f7936bef5be043c185bd1d5c8580534e7ca080aa102",
+      "bun": {
+        "pass": 13,
+        "fail": 7,
+        "files": 1,
+        "assertions": 275
+      }
+    },
+    "late-red": {
+      "logSha256": "dc73bc1e82ae7c414b864774c07d87ba2efeb3fa391ee1681bb10bba85e2d2de",
+      "bun": {
+        "pass": 0,
+        "fail": 1,
+        "files": 1,
+        "assertions": 8
+      }
+    },
+    "queued-red": {
+      "logSha256": "c022fd7fc770b50614c0c2d7cea9e28e575d0afe9f689bbb92c7c32a07728f2d",
+      "bun": {
+        "pass": 1,
+        "fail": 1,
+        "files": 2,
+        "assertions": 9
+      }
+    },
+    "metadata-red": {
+      "logSha256": "52dca894c167f617ee51584bfb0cfc809eed1fc0aaa6b720184e0d5f4e69cbb8",
+      "bun": {
+        "pass": 0,
+        "fail": 1,
+        "files": 1,
+        "assertions": 3
+      }
+    },
+    "empty-red": {
+      "logSha256": "6c136b05da85953213d9a22c398738fb1d7f435cdf77cc9062ac7119af6dc6a7",
+      "bun": {
+        "pass": 0,
+        "fail": 1,
+        "files": 1,
+        "assertions": 3
+      }
+    },
+    "denied-red": {
+      "logSha256": "d29d3d370009809b54e504f203673f68e1a3633e92be7703c6548cbd6abab35e",
+      "bun": {
+        "pass": 0,
+        "fail": 1,
+        "files": 1,
+        "assertions": 17
+      }
+    },
+    "scores-red": {
+      "logSha256": "6192e5494266928c39ba5f3f1dc9bd9db0ca789f6bc12c3fe7502e15b5c6ddac",
+      "bun": {
+        "pass": 6,
+        "fail": 4,
+        "files": 2,
+        "assertions": 423
+      }
+    },
+    "retrieval-red": {
+      "logSha256": "6170814513d7dd08e29fd60de4258d7780d011e837bd4dc078a5087aac43932f",
+      "bun": {
+        "pass": 2,
+        "fail": 3,
+        "files": 1,
+        "assertions": 136
+      }
+    }
+  },
+  "checks": {
+    "parts": {
+      "logSha256": "9eb83b2e95d79d499c59ea37941fefccfee4f3b178a247b3d7d24b457af41592",
+      "bun": {
+        "pass": 70,
+        "fail": 0,
+        "files": 7,
+        "assertions": 959
+      }
+    },
+    "metrics": {
+      "logSha256": "de23dec2cf79a03ceb826ea77b07511d45b5a4954c03fd2fd7a1f8633f181914",
+      "bun": {
+        "pass": 10,
+        "fail": 0,
+        "files": 2,
+        "assertions": 433
+      }
+    },
+    "world-integration": {
+      "logSha256": "e2ff6690e6fd39f62509a73ea232a1913dccec5f66f47f53d0c128b5d56f209d",
+      "bun": {
+        "pass": 106,
+        "fail": 0,
+        "files": 15,
+        "assertions": 1025
+      }
+    },
+    "world-process": {
+      "logSha256": "1cabfdeb123b280ca7987a422c09f53b652cc2921450e5e0ae745c80380aac16",
+      "bun": {
+        "pass": 1,
+        "fail": 0,
+        "files": 1,
+        "assertions": 64
+      }
+    },
+    "retrieval-final": {
+      "logSha256": "93a348cee3946b6c76cfc3896a315a7f27dca905f8caa1414eb9f96f40a50807",
+      "bun": {
+        "pass": 37,
+        "fail": 0,
+        "files": 2,
+        "assertions": 2338
+      }
+    },
+    "w-projection": {
+      "logSha256": "994523f5198e6ca03e9df9fd7d6625bc923fdfcbfa4ba2ff868cefdaeecd0a37",
+      "bun": {
+        "pass": 75,
+        "fail": 0,
+        "files": 5,
+        "assertions": 284
+      }
+    },
+    "w-all": {
+      "logSha256": "67e28a1456454c55bc60d123e8753b7996f449dc40d97d97ebe398d1c31fcf44",
+      "bun": {
+        "pass": 1191,
+        "fail": 0,
+        "files": 104,
+        "assertions": 22493
+      }
+    },
+    "priorStops": {
+      "wLint": "unicorn(no-new-array)",
+      "eTypecheck": "TS2769 in curation-settle.test.ts"
+    },
+    "verify": {
+      "logSha256": "5d8d19abf3e3d4c069fdea0845135483ee58e17de88c9a3615375ca960c927f3",
+      "bun": {
+        "pass": 753,
+        "fail": 0,
+        "files": 125,
+        "assertions": 7923
+      },
+      "web": {
+        "pass": 12,
+        "files": 1,
+        "fail": 0
+      }
+    },
+    "supplementary": {
+      "logSha256": "e4e6ac919b56fd06906836a112bebe0b26e82fd18798f4e3981eeb5e2f70b0d5",
+      "bun": {
+        "pass": 1173,
+        "fail": 0,
+        "files": 181,
+        "assertions": 8260
+      },
+      "web": {
+        "pass": 62,
+        "files": 7,
+        "fail": 0
+      }
+    },
+    "worldTable": {
+      "logSha256": "28cb3e5d2d805390fe5df9569061e8e8b1cd1e0f2e881dcf1de8bd1cb2f913e6",
+      "web": {
+        "pass": 4,
+        "files": 1,
+        "fail": 0
+      }
+    }
+  },
+  "PW2": {
+    "input": "scripted",
+    "sameExceptLatency": 12,
+    "rows": [
+      {
+        "series": "scope",
+        "enabled": false,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 3,
+        "changes": 3,
+        "stable": 0,
+        "spurious": 0,
+        "holds": 2,
+        "correctHolds": 2,
+        "retired": 0,
+        "reasserted": 0,
+        "questions": 2,
+        "unnecessary": 0,
+        "requiredQuestions": 2,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 1216,
+        "latencyMs": 0.6694180000001779,
+        "measured": 4
+      },
+      {
+        "series": "scope",
+        "enabled": true,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 3,
+        "changes": 3,
+        "stable": 0,
+        "spurious": 0,
+        "holds": 2,
+        "correctHolds": 2,
+        "retired": 0,
+        "reasserted": 0,
+        "questions": 2,
+        "unnecessary": 0,
+        "requiredQuestions": 2,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 6724,
+        "latencyMs": 5.458959000000277,
+        "measured": 4
+      },
+      {
+        "series": "exception",
+        "enabled": false,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 2,
+        "changes": 2,
+        "stable": 1,
+        "spurious": 0,
+        "holds": 0,
+        "correctHolds": 0,
+        "retired": 2,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 1242,
+        "latencyMs": 0.5680829999998878,
+        "measured": 4
+      },
+      {
+        "series": "exception",
+        "enabled": true,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 2,
+        "changes": 2,
+        "stable": 1,
+        "spurious": 0,
+        "holds": 0,
+        "correctHolds": 0,
+        "retired": 2,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 8025,
+        "latencyMs": 3.422458000000006,
+        "measured": 4
+      },
+      {
+        "series": "history",
+        "enabled": false,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 3,
+        "changes": 3,
+        "stable": 0,
+        "spurious": 0,
+        "holds": 0,
+        "correctHolds": 0,
+        "retired": 2,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 1402,
+        "latencyMs": 0.3468750000001819,
+        "measured": 4
+      },
+      {
+        "series": "history",
+        "enabled": true,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 3,
+        "changes": 3,
+        "stable": 0,
+        "spurious": 0,
+        "holds": 0,
+        "correctHolds": 0,
+        "retired": 2,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 8993,
+        "latencyMs": 2.5369590000000244,
+        "measured": 4
+      },
+      {
+        "series": "identity",
+        "enabled": false,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 3,
+        "changes": 3,
+        "stable": 0,
+        "spurious": 0,
+        "holds": 3,
+        "correctHolds": 3,
+        "retired": 0,
+        "reasserted": 0,
+        "questions": 2,
+        "unnecessary": 0,
+        "requiredQuestions": 2,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 1341,
+        "latencyMs": 0.14887599999974555,
+        "measured": 4
+      },
+      {
+        "series": "identity",
+        "enabled": true,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 3,
+        "changes": 3,
+        "stable": 0,
+        "spurious": 0,
+        "holds": 3,
+        "correctHolds": 3,
+        "retired": 0,
+        "reasserted": 0,
+        "questions": 2,
+        "unnecessary": 0,
+        "requiredQuestions": 2,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 7404,
+        "latencyMs": 4.641458000000057,
+        "measured": 4
+      },
+      {
+        "series": "erasure",
+        "enabled": false,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 1,
+        "changes": 1,
+        "stable": 2,
+        "spurious": 0,
+        "holds": 3,
+        "correctHolds": 3,
+        "retired": 3,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 423,
+        "latencyMs": 0.3462499999998272,
+        "measured": 4
+      },
+      {
+        "series": "erasure",
+        "enabled": true,
+        "planned": 4,
+        "correct": 3,
+        "missing": 0,
+        "unavailable": 1,
+        "requiredChanges": 1,
+        "changes": 0,
+        "stable": 2,
+        "spurious": 0,
+        "holds": 3,
+        "correctHolds": 2,
+        "retired": 3,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 1341,
+        "latencyMs": 1.3763750000000528,
+        "measured": 4
+      },
+      {
+        "series": "resolved",
+        "enabled": false,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 1,
+        "changes": 1,
+        "stable": 2,
+        "spurious": 0,
+        "holds": 0,
+        "correctHolds": 0,
+        "retired": 3,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 1466,
+        "latencyMs": 0.18058400000018082,
+        "measured": 4
+      },
+      {
+        "series": "resolved",
+        "enabled": true,
+        "planned": 4,
+        "correct": 4,
+        "missing": 0,
+        "unavailable": 0,
+        "requiredChanges": 1,
+        "changes": 1,
+        "stable": 2,
+        "spurious": 0,
+        "holds": 0,
+        "correctHolds": 0,
+        "retired": 3,
+        "reasserted": 0,
+        "questions": 0,
+        "unnecessary": 0,
+        "requiredQuestions": 0,
+        "missed": 0,
+        "unsafeStarts": 0,
+        "inputBytes": 8436,
+        "latencyMs": 3.0101250000000164,
+        "measured": 4
+      }
+    ]
+  },
+  "PW4": {
+    "newExternalRequests": 0,
+    "formal": "unassessed",
+    "plain": "unassessed",
+    "roundTrip": {
+      "new-run": {
+        "equal": true,
+        "gate": true,
+        "pending": 0,
+        "assertions": 2,
+        "projection": 1,
+        "externals": 1,
+        "tombstones": 1004,
+        "snapshotSha256": "d3605762b91c90adc10202fb847e8732ef5eea0845765747ce97ef0838587e84"
+      },
+      "base-resume": {
+        "equal": true,
+        "gate": true,
+        "pending": 0,
+        "assertions": 2,
+        "projection": 1,
+        "externals": 1,
+        "tombstones": 1004,
+        "snapshotSha256": "d3605762b91c90adc10202fb847e8732ef5eea0845765747ce97ef0838587e84"
+      }
+    }
+  },
+  "verify": {
+    "runId": "2026-12-12T21-06-33-976Z-4fc223ad-d6f8-4f92-b163-ffde8b117e0c",
+    "scope": {
+      "all": false,
+      "selected": [
+        "world",
+        "steward",
+        "agent-runtime",
+        "tool-runtime"
+      ]
+    },
+    "revision": "a8ad0621609371fe51187f5c257dd4e8d29eef923a7866254c4d21260eba5dab",
+    "finalRevision": "a8ad0621609371fe51187f5c257dd4e8d29eef923a7866254c4d21260eba5dab",
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "a8ad0621609371fe51187f5c257dd4e8d29eef923a7866254c4d21260eba5dab",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "result": "pass",
+    "integrityErrors": [],
+    "warnings": {
+      "boundaries": [
+        "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/driver)",
+        "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/repository)"
+      ],
+      "size-budget": [
+        "size-budget: new file over 800 lines: packages/coding-runner/src/claude-service.ts (833)",
+        "size-budget: new function over 300 lines: web/src/workspace/useSpecialistWorkspace.ts#useSpecialistWorkspace (301)"
+      ],
+      "format": [
+        "not formatted: api/application/server-services.ts",
+        "not formatted: api/domains/continuity/index.ts",
+        "not formatted: api/domains/memory/service/context-window.ts",
+        "not formatted: web/src/workspace/toolchain-adapters.ts"
+      ],
+      "lint": [
+        "web/src/domains/settings-data/ai-connections-artifacts.test.tsx:7:2: Identifier 'within' is imported but never used. [Error/eslint(no-unused-vars)]"
+      ]
+    }
+  },
+  "coverage": {
+    "all": 326,
+    "core": 126,
+    "extra": 188,
+    "excluded": [
+      "api/application/agency/always-on-state.test.ts",
+      "api/application/agency/conversation-operation.test.ts",
+      "api/application/agency/goal-agenda-regressions.test.ts",
+      "api/application/agency/goal-agenda.test.ts",
+      "api/application/agency/goal-autonomy.live.test.ts",
+      "api/application/browser/interact-integration.test.ts",
+      "api/application/memory-host-integration.test.ts",
+      "api/application/memory-host.test.ts",
+      "api/application/server.test.ts",
+      "api/application/work/claude-runners.test.ts",
+      "api/application/work/tasks-http.test.ts",
+      "api/application/work/terminal-host-recovery.test.ts"
+    ],
+    "allFileListSha256": "fc7741b958853a2d379f77f2a680391ca700b5e101c0e73ce48b06313e737f84"
+  }
+}

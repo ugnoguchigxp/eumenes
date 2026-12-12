@@ -199,7 +199,10 @@ function findWorldTargets(
 	raw: unknown,
 ) {
 	const { names } = worldFind.parse(raw);
-	if (!world.statusInTransaction(db).usable)
+	if (
+		!world.statusInTransaction(db, { principal: ctx.principal, scopeKey })
+			.usable
+	)
 		throw new Error("world_unavailable");
 	const wanted = [...new Set(names.map(normalize))].filter(usableName);
 	const listing = entitiesOf(world, db, ctx, scopeKey);
@@ -286,7 +289,7 @@ export function createWorldResearchPorts(options: {
 }): WorldResearchPorts {
 	const { store, world } = options;
 	const query = createWorldQuery({ store, world, now: options.now });
-	const documents = createWorldDocuments(store);
+	const documents = createWorldDocuments(store, world);
 	const now = options.now ?? Date.now;
 
 	/**
@@ -431,6 +434,8 @@ export function createWorldResearchPorts(options: {
 		};
 	}
 
+	// Keep routing stable during forget. Actual reads and adoption check the Scope
+	// in their own transaction, so a rejected report retains evidence_invalidated.
 	return {
 		available: (db) =>
 			db.inTransaction

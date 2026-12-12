@@ -46,14 +46,17 @@ import { recordPrefix, type AgencyRecordInputDeps } from "./input";
 import { createGoalNoteAdopter } from "./goal-note-adoption";
 import { createAgencyLlmPort } from "./llm-port";
 
-type Inference = Parameters<typeof createAgencyLlmPort>[0]["inference"] & {
-	usage?(): Array<{
-		id: string;
-		model: string | null;
-		inputTokens: number | null;
-		outputTokens: number | null;
-	}>;
-};
+import type { GoalInference } from "./goal-adoption";
+
+type Inference = GoalInference &
+	Parameters<typeof createAgencyLlmPort>[0]["inference"] & {
+		usage?(): Array<{
+			id: string;
+			model: string | null;
+			inputTokens: number | null;
+			outputTokens: number | null;
+		}>;
+	};
 const access = { principal: PRINCIPAL, scopeKeys: [PROFILE_SCOPE] };
 
 export function registeredDevelopmentBinding(
@@ -98,10 +101,12 @@ export function createIdleWatch(
 	now: () => number = Date.now,
 	onSpeechStart?: (listener: () => void) => () => void,
 ) {
+	let generation = 0;
 	let lastForegroundAt: number | null = null;
 	let wasBusy = false;
 	const turns = new Set<AbortController>();
 	const foreground = () => {
+		generation++;
 		lastForegroundAt = now();
 		for (const turn of turns) turn.abort();
 	};
@@ -145,6 +150,7 @@ export function createIdleWatch(
 	}
 	return {
 		until,
+		generation: () => generation,
 		duringTurn,
 		deliberate(input: Parameters<typeof deliberateGoal>[0]) {
 			return duringTurn(input.signal, (signal) =>
@@ -193,6 +199,36 @@ function watchGoalBindings(
 	});
 }
 
+function goalLlm(
+	store: SqliteStore,
+	inference: Inference,
+	settings: Pick<SettingsService, "get">,
+): GoalProgressPorts["llm"] {
+	return (generation, pending) =>
+		createAgencyLlmPort({
+			pending,
+			store,
+			inference,
+			...attemptUsage(inference),
+			next: (request) => {
+				const resourceId = settings.get().agency.thinkResourceId;
+				// A goal's thinking comes as one session: its earlier exchanges as messages, under its id.
+				const { messages, session } = request as {
+					messages?: Messages;
+					session?: { id: string };
+				};
+				return {
+					decisionId: crypto.randomUUID(),
+					independent: true,
+					generation,
+					...(resourceId ? { resourceId } : {}),
+					...(messages && { messages }),
+					...(session && { sessionId: session.id }),
+				};
+			},
+		});
+}
+
 export function createRegisteredGoals(ports: {
 	store: SqliteStore;
 	goals: GoalStore;
@@ -235,28 +271,7 @@ export function createRegisteredGoals(ports: {
 	const sourcesCurrent: GoalProgressPorts["sourcesCurrent"] = (db, _row, ids) =>
 		ids.length === 0 ||
 		captureGoalSources(db, ports.referenceInputs, ids, ports.records).complete;
-	const llm: GoalProgressPorts["llm"] = (generation) =>
-		createAgencyLlmPort({
-			store,
-			inference,
-			...attemptUsage(inference),
-			next: (request) => {
-				const resourceId = settings.get().agency.thinkResourceId;
-				// A goal's thinking comes as one session: its earlier exchanges as messages, under its id.
-				const { messages, session } = request as {
-					messages?: Messages;
-					session?: { id: string };
-				};
-				return {
-					decisionId: crypto.randomUUID(),
-					independent: true,
-					generation,
-					...(resourceId ? { resourceId } : {}),
-					...(messages && { messages }),
-					...(session && { sessionId: session.id }),
-				};
-			},
-		});
+	const llm = goalLlm(store, inference, settings);
 	const designs = createGoalDesignDocuments({
 		goals,
 		llm,
@@ -344,6 +359,10 @@ export function createRegisteredGoals(ports: {
 		llm,
 		thoughtLedger: createLedger(store),
 		idleUntil: idle.until,
+		foregroundGeneration: idle.generation,
+		inference,
+		captureSources: (db, refs) =>
+			captureGoalSources(db, ports.referenceInputs, refs, ports.records),
 		deliberate: idle.deliberate,
 		legacyAccess: access,
 		onConfigurationChange(listener) {
@@ -423,6 +442,7 @@ export function createRegisteredGoals(ports: {
 	});
 	const work = createGoalWork({
 		...ports,
+		sourcesCurrent,
 		enabled,
 		reply: (conversationId) => reply(conversationId),
 		confirm: reply.confirm,

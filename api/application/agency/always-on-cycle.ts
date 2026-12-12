@@ -6,6 +6,7 @@ import {
 } from "eumenes-agency/agenda";
 import { getLogger } from "../../infrastructure/logger";
 import { toErrorCode } from "../../infrastructure/error-code";
+import { assignmentNoteId, assignmentVersion } from "./assignment-references";
 import { appendAssistantMessage } from "./speech";
 import { currentInput } from "./input";
 import { adoptNoteSearch, noteInputsCurrent } from "./note-provenance";
@@ -14,6 +15,7 @@ import {
 	deliverSpeak,
 	startNoteDocument,
 	speechId,
+	spokenMessageId,
 	SPEECH_BUSY,
 	startResearch,
 } from "./always-on-flow";
@@ -40,6 +42,7 @@ import {
 } from "./work-observation";
 import {
 	goalNote,
+	goalNoteId,
 	offerGoalItems,
 	type GoalWorkView,
 } from "./goal-assignments";
@@ -348,7 +351,7 @@ async function handleTicket(
 			// What it promised, written into the conversation in charge, waits for a welcome back (a Live line is heard
 			// by the user speaking with it).
 			if (delivered === "appended" && c.id === host.active())
-				holdAwayMaterial(c, ticket, speechId(c, ticket.id), {
+				holdAwayMaterial(c, ticket, spokenMessageId(c, ticket), {
 					at,
 					lastSign: host.lastSign?.() ?? null,
 				});
@@ -374,7 +377,7 @@ async function handleTicket(
 	// The line is said when the user has heard it: the agent's gaps run from the end of the reading.
 	host.hearing.appeared(
 		c,
-		{ id: speechId(c, ticket.id), at: deliveredAt, own: true },
+		{ id: spokenMessageId(c, ticket), at: deliveredAt, own: true },
 		(saidAt) => {
 			c.agent.recordDelivery({
 				ticketId: ticket.id,
@@ -480,7 +483,9 @@ export async function collectAgendaResults(host: ResultHost) {
 			// A result with nothing usable in it is a failure, not "done".
 			let note = done
 				? noteFromResult({
-						id: `n${crypto.randomUUID().slice(0, 8)}`,
+						id:
+							assignmentNoteId(c, ticket) ??
+							`n${crypto.randomUUID().slice(0, 8)}`,
 						ticket,
 						summary: r.summary,
 						at: now(),
@@ -625,8 +630,9 @@ function tellObserved(
 	at: number,
 	progress: string | null,
 	question: string | null,
+	version?: string,
 ) {
-	const key = JSON.stringify([progress, question]);
+	const key = JSON.stringify([progress, question, version]);
 	const before = c.observed.get(ticket.id);
 	if (before === key) return;
 	c.observed.set(ticket.id, key);
@@ -637,16 +643,17 @@ function tellObserved(
 		question,
 	});
 	// Progress alone is shown to the next reply as it is; a question that came or went is the agent's to act on.
-	const asked = before === undefined ? null : JSON.parse(before)[1];
-	if (asked === question) return;
+	const [, asked, prior] =
+		before === undefined ? [null, null, null] : JSON.parse(before);
+	if (asked === question && (!question || prior === (version ?? null))) return;
 	c.revision++;
 	c.kick();
 }
 
 /**
  * Registered goals as the agent's assignments: each goal of a conversation becomes its item, what the goal shows now
- * is told to the agent like an assignee's, and a met goal's report becomes a work-report note (once, with the goal's
- * report marked told in the same transaction). A goal that went (withdrawn, revised, forgotten) ends its item quietly.
+ * is told to the agent like an assignee's. Handing the report to the agent leaves it pending until message commit.
+ * A goal that went (withdrawn, revised, forgotten) ends its item quietly.
  */
 async function collectGoalWork(host: ResultHost) {
 	const { deps, convs, now } = host;
@@ -690,6 +697,7 @@ async function collectGoalWork(host: ResultHost) {
 					now(),
 					view.progress,
 					view.question?.prompt ?? null,
+					view.question?.ref,
 				);
 		}
 	}
@@ -703,18 +711,22 @@ async function collectGoalWork(host: ResultHost) {
 	await deps.store.write((db) => {
 		adopted.length = 0;
 		patch.clear();
+		const current = work.viewsInTransaction(db);
 		for (const { c, ticket, view } of reported) {
-			let note = goalNote(ticket, view, now());
-			if (deps.noteDocuments)
+			const id = goalNoteId(view);
+			if (!current.some((item) => item.report && goalNoteId(item) === id))
+				continue;
+			const existing = c.notes.find((item) => item.id === id);
+			let note = existing ?? goalNote(ticket, view, now());
+			if (!existing && deps.noteDocuments)
 				note = withNoteDocument(note, startNoteDocument(deps, db, c.id, note));
-			work.reportedInTransaction(db, view);
 			const p = patch.get(c.id) ?? {
 				tickets: [...c.tickets],
 				notes: [...c.notes],
 			};
 			patch.set(c.id, p);
 			p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
-			p.notes = keepNotes([...p.notes, note]);
+			if (!existing) p.notes = keepNotes([...p.notes, note]);
 			adopted.push({ c, ticket, note });
 		}
 		host.saveInTransaction(db, patch);
@@ -722,7 +734,8 @@ async function collectGoalWork(host: ResultHost) {
 	for (const { c, ticket, note } of adopted) {
 		c.tickets = c.tickets.filter((t) => t.id !== ticket.id);
 		c.observed.delete(ticket.id);
-		holdNote(c, keepNotes([...c.notes, note]));
+		if (!c.notes.some((item) => item.id === note.id))
+			holdNote(c, keepNotes([...c.notes, note]));
 		const at = now();
 		think(c, at, "researched", `${note.title}: ${note.summary}`);
 		c.agent.researchReturned({
@@ -748,6 +761,7 @@ function observeAssignments(host: ResultHost) {
 				c,
 				ticket,
 				progress: view.progress?.summary ?? null,
+				version: assignmentVersion(view),
 				question:
 					view.status === "waiting_user"
 						? (view.question?.prompt ?? null)
@@ -755,6 +769,6 @@ function observeAssignments(host: ResultHost) {
 			})),
 		),
 	);
-	for (const { c, ticket, progress, question } of seen)
-		tellObserved(c, ticket, now(), progress, question);
+	for (const { c, ticket, progress, question, version } of seen)
+		tellObserved(c, ticket, now(), progress, question, version);
 }

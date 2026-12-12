@@ -334,6 +334,32 @@ test("A28 the applied position is the settled PREFIX: 13 inputs, 12 settled, one
 	}
 });
 
+test("a source page can stage an unrelated message alongside a retraction", async () => {
+	const life = await started();
+	try {
+		await addMessage(life, "old", "取り消す発言。");
+		await life.lifecycle.consumeSourceChanges(SCOPE);
+		await life.conversation.retract({ messageId: "old" });
+		await addMessage(life, "new", "残す発言。");
+		const page = await life.lifecycle.consumeSourceChanges(SCOPE);
+		expect(page).toMatchObject({
+			blocked: null,
+			changes: 2,
+			received: 1,
+			skippedInputs: 0,
+			forgets: [{ complete: true }],
+		});
+		const rig = curationFor(life);
+		expect(pending(rig).map((e) => e.messageId)).toEqual(["new"]);
+		await drain(rig, nothing);
+		expect(JSON.stringify(rig.shown)).toContain("残す発言");
+		expect(JSON.stringify(rig.shown)).not.toContain("取り消す発言");
+		expect((await life.lifecycle.consumeSourceChanges(SCOPE)).changes).toBe(0);
+	} finally {
+		await life.cleanup();
+	}
+});
+
 test("A29 a forget overtakes the pending extraction: nothing of the forgotten message is read or kept", async () => {
 	const life = await started();
 	try {

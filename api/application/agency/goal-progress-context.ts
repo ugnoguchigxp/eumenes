@@ -14,6 +14,12 @@ import {
 } from "eumenes-agency/agenda/runtime";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
 
+export const goalProgressKey = ({
+	principal,
+	goalId,
+	goalRevision,
+}: GoalProgress) => ({ principal, goalId, goalRevision });
+
 export const goalDigest = (value: unknown) =>
 	sha256Hex(
 		canonicalJson(value, { omitUndefined: true, keyOrder: "codeUnit" }),
@@ -476,9 +482,17 @@ export function prepareGoalSnapshot(
 			evidence.map(({ digest }) => digest),
 		]),
 	};
+	// A new owner receipt is a result of this work, not a new document for repeating it.
+	// The model's bounded history omits older attempts, so use the full list here.
+	const results = new Set(
+		allAttempts.flatMap(({ evidenceRefs }) => evidenceRefs),
+	);
 	return {
 		context,
 		input,
+		workInputs: evidence
+			.filter(({ ref }) => ref !== originRef && !results.has(ref))
+			.map(({ ref, version, digest }) => goalDigest([ref, version, digest])),
 		ordinaryWorkspace: permits.some(({ scope }) => scope.version === 2),
 		capabilities,
 		permitScopes: permits.map(permitScopeDigest),

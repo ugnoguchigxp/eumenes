@@ -181,7 +181,8 @@ export function createParametric3d(deps: { executor: FormaExecutor }) {
 			caller: Caller,
 			workRef: string,
 			input: TiltInput,
-		) => tiltInTransaction(db, executor, caller, workRef, input),
+			verified = false,
+		) => tiltInTransaction(db, executor, caller, workRef, input, verified),
 		// --- screen operations ---
 		saveInTransaction,
 		deleteInTransaction,

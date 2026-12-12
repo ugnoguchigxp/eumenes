@@ -68,10 +68,10 @@ export function composeGoalVerifiers(
 			(machineChecks.length && !runMachine)
 		)
 			return null;
-		return async (signal) => [
+		return async (signal, pending) => [
 			...(runMachine ? await runMachine(signal) : []),
-			...(runWorkspace ? await runWorkspace(signal) : []),
-			...(runDocuments ? await runDocuments(signal) : []),
+			...(runWorkspace ? await runWorkspace(signal, pending) : []),
+			...(runDocuments ? await runDocuments(signal, pending) : []),
 		];
 	};
 	return {

@@ -18,8 +18,6 @@ import { join } from "node:path";
 import { createContinuityService } from "../../domains/continuity";
 import { createConversationService } from "../../domains/conversation";
 import { createMemoryService } from "../../domains/memory";
-import { createSettings } from "../../domains/settings";
-import { loadConfig } from "../../infrastructure/config";
 import { openStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import {
@@ -31,7 +29,7 @@ import {
 	type WorldAssembly,
 } from "./world";
 import { manualAccess } from "./world-claims.fixture";
-import { assembleServerWorld } from "../server-world";
+import { openWorldHost } from "./world-startup.fixture";
 import { waitFor } from "../../infrastructure/wait-for";
 
 const dirs: string[] = [];
@@ -99,44 +97,7 @@ async function assemble(
 
 /** The startup path of server.ts: saved setting + stored content decide the mode. */
 async function startServerWorld(dir: string, enabled: boolean) {
-	const dbPath = join(dir, "db.sqlite3");
-	const store = openStore(dbPath, migrations);
-	const conversation = createConversationService(store, {
-		requireOutbox: true,
-	});
-	const memoryJournalPath = join(dir, "memory-forget-journal.jsonl");
-	const continuity = createContinuityService();
-	const memory = createMemoryService(store, conversation, continuity, {
-		journalPath: memoryJournalPath,
-	});
-	const settings = await createSettings(store, { dbPath, env: {} });
-	const saved = settings.get();
-	if (saved.world.enabled !== enabled) {
-		saved.world.enabled = enabled;
-		await settings.apply({
-			requestId: crypto.randomUUID(),
-			expectedRevision: saved.revision,
-			settings: saved,
-			keys: [],
-		});
-	}
-	const world = assembleServerWorld(loadConfig({}), {
-		store,
-		conversation,
-		continuity,
-		memory,
-		steward: { kickInTransaction: () => {} },
-		dbPath,
-		memoryJournalPath,
-	});
-	const recovery = await memory.recover();
-	await world?.recover({
-		feedResyncRequired: recovery.feedResyncRequired === true,
-	});
-	const close = async () => {
-		await world?.close();
-		await store.close();
-	};
+	const { store, world, close } = await openWorldHost(dir, enabled);
 	closers.push(close);
 	return {
 		store,

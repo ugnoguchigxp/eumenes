@@ -1,0 +1,31 @@
+{
+  "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+  "runtime": {
+    "bun": "1.4.4",
+    "formaSha256": "6bb946db59ffbcf6baf19d6da42eca3223b77cfcce70bc42d49443272e9b9966"
+  },
+  "frozen": "4884cdec9fb02f1afca721cfcab2b3244f92847001093d06114a3f9ef6cbaae2",
+  "lanes": [
+    "baseline",
+    "termination",
+    "candidate"
+  ],
+  "cases": [
+    {
+      "key": "joint",
+      "id": "D01",
+      "inputDigest": "d9b6c0b4fb6008e1546e4b225c85c2cc9929ccce23ebfc1e03b85a8f859bc46a"
+    },
+    {
+      "key": "simple",
+      "id": "D02",
+      "inputDigest": "51a9ce1edc833354d4df016065707774980f1e4e61eae335fcf569da67c29fdb"
+    }
+  ],
+  "attempts": 1,
+  "split": "known",
+  "maxCalls": 4,
+  "maxTools": 4,
+  "maxElapsedMs": 30000,
+  "maxCost": 0
+}

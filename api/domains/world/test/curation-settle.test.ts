@@ -19,6 +19,50 @@ import {
 
 // World curation: stale settles, bad answers and released prepares. See curation-fixture.ts for the shared rig.
 
+test("a forgotten input is purged immediately and does not prevent rejecting a different blocked input", async () => {
+	const { life, rig } = await started();
+	try {
+		await addMessage(life, "m1", TEXT);
+		await addMessage(life, "m2", "別の発言です。");
+		await addMessage(life, "m3", "おはよう。");
+		await received(life);
+		const queued = pending(rig).map((e) => e.eventId);
+		expect(queued).toHaveLength(3);
+		const intake = await life.store.write((db) =>
+			rig.curation.acceptSourceForgetInTransaction(db, {
+				scope: SCOPE,
+				messageIds: ["m1"],
+				reasonCode: "SOURCE_BLOCKED",
+				origin: "steward",
+			}),
+		);
+		if (intake.status !== "accepted") throw new Error(intake.status);
+		expect(pending(rig).map((event) => event.messageId)).toEqual(["m2", "m3"]);
+		expect(
+			await life.store.write((db) =>
+				rig.curation.settleEmptyInTransaction(db, SCOPE, [queued[2]!]),
+			),
+		).toEqual([queued[2]!]);
+		rig.ports.blocked.add("m2");
+		expect((await curate(rig, nothing, queued)).prepare).toEqual({
+			status: "stale",
+			reason: "no_input",
+			finalized: [
+				{ eventId: queued[1]!, messageId: "m2", reason: "SOURCE_BLOCKED" },
+			],
+		});
+		expect(rig.shown).toEqual([]);
+		expect(worldEdges(life)).toHaveLength(0);
+		expect((await life.lifecycle.resumeForget(intake.forgetId)).complete).toBe(
+			true,
+		);
+		expect(pending(rig)).toEqual([]);
+		expect(assertionRows(life)).toHaveLength(0);
+	} finally {
+		await life.cleanup();
+	}
+});
+
 test("owner archive during inference fences the old curation result without deleting its inputs", async () => {
 	const { life, rig } = await started();
 	try {
@@ -105,7 +149,7 @@ test("a result is not adopted when the world moved since prepare, and its Memory
 		prepare = await prepareNow();
 		if (prepare.status !== "ready") throw new Error(prepare.status);
 		await addMessage(life, "other", "関係のない発言です。");
-		await life.store.write((db) =>
+		const accepted = await life.store.write((db) =>
 			rig.curation.acceptSourceForgetInTransaction(db, {
 				scope: SCOPE,
 				messageIds: ["other"],
@@ -117,6 +161,15 @@ test("a result is not adopted when the world moved since prepare, and its Memory
 			status: "stale",
 			reason: "forget_epoch_changed",
 		});
+
+		if (accepted.status !== "accepted") throw new Error(accepted.status);
+		expect(await prepareNow()).toMatchObject({
+			status: "not_ready",
+			reason: "world_unavailable",
+		});
+		expect(
+			(await life.lifecycle.resumeForget(accepted.forgetId)).complete,
+		).toBe(true);
 
 		// 3. an entity it was shown changed (here: another registration does not matter, a forgotten one does)
 		// 4. the message became blocked

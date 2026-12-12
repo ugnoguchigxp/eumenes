@@ -1,4 +1,10 @@
 import type { Database } from "bun:sqlite";
+import type { PendingAgencyCalls } from "./llm-port";
+import {
+	withGoalProof,
+	type GoalInference,
+	type GoalProof,
+} from "./goal-adoption";
 import type { LlmPort } from "eumenes-agency";
 import type {
 	GoalAccess,
@@ -63,6 +69,7 @@ export type OwnerResult =
 	| { status: "unknown" | "absent" }
 	| { status: "refused"; reason: string }
 	| { status: "known"; observation: GoalObservation };
+/** The owner must deduplicate starts on attempt.dispatchId. Only an authoritative negative lookup is absent. */
 export interface GoalOwnerPort {
 	startInTransaction(
 		db: Database,
@@ -94,7 +101,16 @@ export interface GoalProgressPorts {
 	readonly store: SqliteStore;
 	readonly goals: GoalStore;
 	readonly queue: QueueService;
-	readonly llm: (progressVersion: number) => LlmPort;
+	readonly llm: (
+		progressVersion: number,
+		pending?: PendingAgencyCalls,
+	) => LlmPort;
+	readonly inference?: GoalInference;
+	readonly foregroundGeneration?: () => number;
+	readonly captureSources?: (
+		db: Database,
+		refs: readonly string[],
+	) => { complete: boolean; sources: readonly string[] };
 	readonly surface: (
 		db: Database,
 		progress: GoalProgress,
@@ -127,7 +143,12 @@ export interface GoalProgressPorts {
 	readonly verify?: (
 		db: Database,
 		progress: GoalProgress,
-	) => ((signal: AbortSignal) => Promise<CheckOutcome>) | null;
+	) =>
+		| ((
+				signal: AbortSignal,
+				pending?: PendingAgencyCalls,
+		  ) => Promise<CheckOutcome>)
+		| null;
 	readonly staleVerificationEvidence?: (
 		db: Database,
 		progress: GoalProgress,
@@ -276,6 +297,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 		note: string,
 		claimId: string,
 		cycle?: Partial<GoalCycle>,
+		proof?: GoalProof,
 	) {
 		const hold = note === thoughtLimitReached || note === workDeclined;
 		// The step is cleared below; this line keeps which step could not go on, for the goal's later reading.
@@ -294,7 +316,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 				// Looked at again later even if nothing changes: 1 hour, then twice as long each time, up to 24 hours.
 				dueAtMs: hold ? null : now() + parkDelayMs(cycleOf(current).parks),
 				state: {
-					...withCycle(current.state, {
+					...withCycle(withGoalProof(current.state, proof), {
 						...parkedCycle(current, note, cycle),
 						parks: cycleOf(current).parks + 1,
 						pending: null,

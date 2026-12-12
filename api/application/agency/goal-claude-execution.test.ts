@@ -25,6 +25,7 @@ import {
 } from "../../domains/goals";
 import { migrations as kanbanMigrations } from "../../domains/kanban";
 import type { InferencePort } from "../../domains/inference";
+import { reportSpeech } from "./goal-report.fixture";
 import { setupMemory } from "../../domains/memory/test/memory.fixture";
 import {
 	createQueue,
@@ -448,7 +449,14 @@ for (const needsEdit of [false, true]) {
 			// The report is the agent's to tell as its assignment's: nothing is written to the conversation for it.
 			const met = view()!;
 			expect(met.report?.text).toBeTruthy();
-			await store.write((db) => work.reportedInTransaction(db, met));
+			expect(conversation.get("c1").messages.map(({ role }) => role)).toEqual([
+				"user",
+			]);
+			const report = reportSpeech(h, work, met);
+			expect(await report.send()).toBe("appended");
+			await expect(report.send({}, "reissue")).rejects.toThrow(
+				"agency_origin_stale",
+			);
 			const delivered = store.read((db) =>
 				goals.goalReportsInTransaction(db, access),
 			);
@@ -457,7 +465,9 @@ for (const needsEdit of [false, true]) {
 			expect(view()).toBeUndefined();
 			expect(conversation.get("c1").messages.map(({ role }) => role)).toEqual([
 				"user",
+				"assistant",
 			]);
+			expect(conversation.get("c1").messages.at(-1)?.id).toBe(report.messageId);
 			expect(starts).toHaveLength(1);
 		} finally {
 			progress.close();

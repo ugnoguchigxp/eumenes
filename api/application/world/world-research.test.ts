@@ -8,12 +8,23 @@ import {
 	SCOPE,
 	QUESTION,
 	happy,
+	workerError,
 } from "./world-research.fixture";
 import { fit, sourceOf, summaryOf } from "./world-research-readings";
 
 /** Whether the executions' results carry the saved report's projection: a source object of the `world_claim` kind. */
 const projectsWorldClaim = (reported: string) =>
 	reported.includes('"kind":"world_claim"');
+
+test("a scripted worker error reaches the test even when inference handles it", async () => {
+	const error = new Error("fixture_step_failed");
+	const h = await boot([
+		async () => {
+			throw error;
+		},
+	]);
+	await expect(h.ask(QUESTION)).rejects.toBe(error);
+});
 
 test("a World question delegates to route world: the sub-agent finds the target, reads claims as sources and the report is projected", async () => {
 	const h = await boot(happy);
@@ -136,28 +147,39 @@ test("World off: the World investigation is not offered", async () => {
 	).not.toContain("world");
 });
 
-test("a query the World refuses comes back as a machine failure code, not as a reading", async () => {
-	const h = await boot([
-		() => invoke("world.query", { mode: "relevance", entityId: "unknown-id" }),
-		(packet) => {
-			const op = packet.operations[0]!;
-			expect(op.state).toBe("succeeded");
-			expect(op.failures).toEqual([{ url: "world", code: "not_available" }]);
-			return {
+test.each([
+	{ input: { mode: "relevance", entityId: "unknown-id" }, refused: false },
+	{ input: { mode: "gaps", goalId: "unknown-goal" }, refused: true },
+])(
+	"empty result and refused query have different report outcomes ($input.mode)",
+	async ({ input, refused }) => {
+		const summary = "対象の記録はありません。";
+		const h = await boot([
+			() => invoke("world.query", input),
+			() => ({
 				action: "finish",
-				report: {
-					outcome: "not_found",
-					summary: "照会できませんでした。",
-					claims: [],
-					limitations: [],
-				},
-			};
-		},
-	]);
-	const { execution } = await h.ask("謎の対象に関係の深いものは？");
-	expect(execution.status).toBe("failed");
-	expect(h.packets[1]!.observations).toEqual([]);
-});
+				report: { outcome: "not_found", summary, claims: [], limitations: [] },
+			}),
+		]);
+		const { execution } = await h.ask("謎の対象に関係の深いものは？");
+		const packet = h.packets[1]!;
+		expect(packet.observations).toEqual([]);
+		expect(packet.operations[0]!).toMatchObject({
+			tool: "world.query",
+			state: "succeeded",
+			failures: refused ? [{ url: "world", code: "not_available" }] : [],
+		});
+		if (refused) {
+			expect(execution.status).toBe("failed");
+			expect(workerError(h)).toEqual({ error_code: "evidence_invalidated" });
+			expect(h.reported()).not.toContain(summary);
+		} else {
+			expect(execution.status).toBe("partial");
+			expect(workerError(h)).toEqual({ error_code: null });
+			expect(h.reported()).toContain(summary);
+		}
+	},
+);
 
 test("a snapshot given one entityId (the live mistake) reads that single start point", async () => {
 	const h = await boot([
@@ -310,10 +332,6 @@ const readReport = (h: Awaited<ReturnType<typeof boot>>) =>
 			) as { report_json: string }
 		).report_json,
 	) as { coverage: string; sources: Array<Record<string, unknown>> };
-const workerError = (h: Awaited<ReturnType<typeof boot>>) =>
-	h.store.read((db) =>
-		db.query("SELECT error_code FROM agent_tasks WHERE kind='worker'").get(),
-	);
 
 test("a claim revised (disputed) while the research ran keeps the report from being adopted", async () => {
 	const h = await boot([

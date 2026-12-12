@@ -1,11 +1,13 @@
 import type { Database } from "bun:sqlite";
 import {
 	fail,
+	limits,
 	type FormaExecutor,
 	type FormaInspect,
 	type FormaPartInspect,
 } from "../contracts";
 import { bumpRevision, updateWork } from "../repository";
+import { measureScene, sectionQueries, type Scene } from "./observation";
 import { checkFormaScript } from "./forma";
 import { loadWork, parseJson, scope, type Caller } from "./shared";
 
@@ -20,6 +22,7 @@ export type TiltInput = {
 	degrees: number;
 	keep: "bottom" | "top" | "center";
 };
+type Bounds = Pick<FormaPartInspect, "bboxMin" | "bboxMax">;
 type Vec3 = [number, number, number];
 export type TiltOutcome = {
 	revision: number;
@@ -47,7 +50,7 @@ const r3 = (n: number) => {
 const num = (n: number) => String(r3(n));
 
 /** The heights the end sections are taken at: a little inside the part's lowest and highest points. */
-export function sectionHeights(part: FormaPartInspect) {
+export function sectionHeights(part: Bounds) {
 	const h = part.bboxMax[2] - part.bboxMin[2];
 	if (h < 0.01) return fail("tilt_measure_failed");
 	const inset = Math.max(h * 0.001, 0.002);
@@ -82,9 +85,10 @@ export function sectionOf(
 
 /** Pure: the axis, the transform and the appended statement of one tilt (no I/O). */
 export function planTilt(
-	part: FormaPartInspect,
+	part: Bounds,
 	sections: { top: SectionRange; bottom: SectionRange },
 	input: TiltInput,
+	preciseHeight = false,
 ) {
 	const axis = input.topToward.endsWith("x") ? "x" : "y";
 	const a = axis === "x" ? 0 : 1;
@@ -107,10 +111,14 @@ export function planTilt(
 						(part.bboxMin[a]! + part.bboxMax[a]!) / 2,
 						(part.bboxMin[2] + part.bboxMax[2]) / 2,
 					];
+	// A three-decimal display value can turn an exact contact into a NearGap
+	// on the next tilt. Keep the measured height for the verification binding.
+	const vertical = (height: number) =>
+		preciseHeight ? String(height) : num(height);
 	const move = (shift: number, height: number) =>
 		axis === "x"
-			? `move(${num(shift)}, 0, ${num(height)})`
-			: `move(0, ${num(shift)}, ${num(height)})`;
+			? `move(${num(shift)}, 0, ${vertical(height)})`
+			: `move(0, ${num(shift)}, ${vertical(height)})`;
 	const ops = (lift: number) =>
 		`${move(-at, -z)} | rot(${num(rx)}, ${num(ry)}, 0) | ${move(at, z + lift)}`;
 	const centre = (range: SectionRange, height: number): Vec3 => [
@@ -143,11 +151,19 @@ function measure(executor: FormaExecutor, script: string): FormaInspect {
 	if (!outcome.ok) return fail("forma_eval_failed", REFUSED_HINT);
 	return outcome.inspect;
 }
-const centreOf = (part: FormaPartInspect): Vec3 => [
+const centreOf = (part: Bounds): Vec3 => [
 	(part.bboxMin[0] + part.bboxMax[0]) / 2,
 	(part.bboxMin[1] + part.bboxMax[1]) / 2,
 	(part.bboxMin[2] + part.bboxMax[2]) / 2,
 ];
+
+function partBounds(scene: Scene) {
+	return Object.entries(scene.parts).map(([name, part]) => ({
+		name,
+		bboxMin: part.bbox_min,
+		bboxMax: part.bbox_max,
+	}));
+}
 
 export function tiltInTransaction(
 	db: Database,
@@ -155,6 +171,7 @@ export function tiltInTransaction(
 	caller: Caller,
 	workRef: string,
 	input: TiltInput,
+	verified = false,
 ): TiltOutcome {
 	const row = loadWork(db, workRef);
 	if (
@@ -164,45 +181,63 @@ export function tiltInTransaction(
 	)
 		return fail("turn_not_current");
 	const script = row.script.trim();
-	const inspect = parseJson<FormaInspect>(row.inspect_json);
-	if (!script || !inspect) return fail("script_empty");
-	const part = inspect.parts.find(({ name }) => name === input.part);
+	if (!script) return fail("script_empty");
+	const deadline = Date.now() + limits.formaTimeoutMs;
+	const observe = (text: string) =>
+		measureScene(executor, text, deadline) ?? fail("tilt_measure_failed");
+	const scene = verified ? observe(script) : undefined;
+	// Older saved versions may have script text but no display projection.
+	const parts = scene
+		? partBounds(scene)
+		: parseJson<FormaInspect>(row.inspect_json)?.parts;
+	if (!parts) return fail("script_empty");
+	const part = parts.find(({ name }) => name === input.part);
 	if (!part)
 		return fail(
 			"part_not_found",
-			`部品: ${inspect.parts.map(({ name }) => name).join(", ")}`.slice(0, 200),
+			verified
+				? undefined
+				: `部品: ${parts.map(({ name }) => name).join(", ")}`.slice(0, 200),
 		);
-	if (
-		inspect.parts.some(({ name }) => name === MARK_TOP || name === MARK_BOTTOM)
-	)
+	if (parts.some(({ name }) => name === MARK_TOP || name === MARK_BOTTOM))
 		return fail("tilt_measure_failed");
 	if (!executor.available()) return fail("forma_unavailable");
 
 	// The end sections of the part as it stands now.
 	const heights = sectionHeights(part);
-	const cut = measure(
-		executor,
-		`${script}\nsection(${input.part}, ${num(heights.top)})\nsection(${input.part}, ${num(heights.bottom)})`,
-	);
-	const top = sectionOf(cut.queries ?? [], input.part, heights.top);
-	const bottom = sectionOf(cut.queries ?? [], input.part, heights.bottom);
+	const answers = scene
+		? sectionQueries(
+				executor,
+				script,
+				scene,
+				input.part,
+				[heights.top, heights.bottom],
+				deadline,
+			)
+		: measure(
+				executor,
+				`${script}\nsection(${input.part}, ${num(heights.top)})\nsection(${input.part}, ${num(heights.bottom)})`,
+			).queries;
+	if (!answers) return fail("tilt_measure_failed");
+	const top = sectionOf(answers, input.part, heights.top);
+	const bottom = sectionOf(answers, input.part, heights.bottom);
 	if (!top || !bottom) return fail("tilt_measure_failed");
-	const plan = planTilt(part, { top, bottom }, input);
+	const plan = planTilt(part, { top, bottom }, input, verified);
 
 	// The rotation alone, with markers at the top and bottom points carried by the same transform.
 	const marker = (name: string, at: Vec3) =>
 		`${name} = box(1, 1, 1, at=(${at.map(num).join(", ")})) | ${plan.ops(0)}`;
-	const turned = measure(
-		executor,
-		[
-			script,
-			`${input.part} = ${input.part} | ${plan.ops(0)}`,
-			marker(MARK_TOP, plan.before.top),
-			marker(MARK_BOTTOM, plan.before.bottom),
-		].join("\n"),
-	);
+	const marked = [
+		script,
+		`${input.part} = ${input.part} | ${plan.ops(0)}`,
+		marker(MARK_TOP, plan.before.top),
+		marker(MARK_BOTTOM, plan.before.bottom),
+	].join("\n");
+	const turned = verified
+		? partBounds(observe(marked))
+		: measure(executor, marked).parts;
 	const find = (name: string) =>
-		turned.parts.find((p) => p.name === name) ?? fail("tilt_measure_failed");
+		turned.find((p) => p.name === name) ?? fail("tilt_measure_failed");
 	const moved = find(input.part);
 	const lift =
 		input.keep === "bottom"
@@ -210,7 +245,7 @@ export function tiltInTransaction(
 			: input.keep === "top"
 				? part.bboxMax[2] - moved.bboxMax[2]
 				: 0;
-	const lifted = (p: FormaPartInspect): Vec3 => {
+	const lifted = (p: Bounds): Vec3 => {
 		const [x, y, z] = centreOf(p);
 		return [r3(x), r3(y), r3(z + lift)];
 	};
@@ -259,4 +294,47 @@ export function tiltInTransaction(
 			r3(after.top[i]! - plan.before.top[i]!),
 		) as Vec3,
 	};
+}
+
+/** Measure the final centreline, independently of the recorded transform and its direction markers.
+ * The midpoint checks that the two interior sections belong to a single straight plate. */
+export function plateAngle(
+	part: string,
+	toward: TiltInput["topToward"],
+	heights: number[],
+	answers: string[],
+) {
+	const axis = toward.endsWith("x") ? 0 : 1;
+	const side = axis === 0 ? 1 : 0;
+	const centres: number[][] = [];
+	if (heights.length !== 3 || answers.length !== 3) return null;
+	for (const [i, z] of heights.entries()) {
+		const answer = answers[i]!;
+		if (!answer.includes("loops=1 ")) return null;
+		const range = sectionOf([answer], part, z);
+		if (!range || ![...range.min, ...range.max].every(Number.isFinite))
+			return null;
+		const width = range.max[side] - range.min[side],
+			thickness = range.max[axis] - range.min[axis];
+		if (
+			thickness <= 0 ||
+			width <= thickness ||
+			heights[2]! - heights[0]! <= thickness
+		)
+			return null;
+		centres.push(range.min.map((v, k) => (v + range.max[k]!) / 2));
+	}
+	const slope = (a: number, l: number, r: number) =>
+		(Math.atan2(centres[r]![a]! - centres[l]![a]!, heights[r]! - heights[l]!) *
+			180) /
+		Math.PI;
+	if (
+		Math.abs(slope(side, 0, 2)) > 0.05 ||
+		Math.abs(slope(side, 0, 1)) > 0.05 ||
+		Math.abs(slope(side, 1, 2)) > 0.05 ||
+		Math.abs(slope(axis, 0, 1) - slope(axis, 1, 2)) > 0.05
+	)
+		return null;
+	const angle = slope(axis, 0, 2) * (toward.startsWith("+") ? 1 : -1);
+	return Number.isFinite(angle) ? angle : null;
 }

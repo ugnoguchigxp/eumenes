@@ -1,0 +1,109 @@
+diff --git a/api/domains/agent-runtime/service/search-report.ts b/api/domains/agent-runtime/service/search-report.ts
+index d39d952c..bbad4136 100644
+--- a/api/domains/agent-runtime/service/search-report.ts
++++ b/api/domains/agent-runtime/service/search-report.ts
+@@ -1,5 +1,5 @@
+ import type { Database } from "bun:sqlite";
+-import { hash } from "../../capabilities";
++import { hash, toolRuntimeOf } from "../../capabilities";
+ import type { ToolRuntime } from "../../tool-runtime";
+ import type { Task } from "../contracts";
+ import type { z } from "zod";
+@@ -18,10 +18,24 @@ export function saveSearchReport(
+ 	now: number,
+ ) {
+ 	const observations = tools.observationsInTransaction(db, task.id);
++	const invocations = tools.invocationsInTransaction(db, task.id);
++	// A negative report has no citations to revalidate. A blocked World read
++	// cannot establish absence, whether the tool failed or returned a refusal.
++	if (
++		raw.outcome === "not_found" &&
++		observations.some((o) => {
++			if (!(
++				("errorCode" in o && o.errorCode === "world_unavailable") ||
++				o.failures.some((f) => f.code === "world_unavailable")
++			))
++				return false;
++			const call = invocations.find((i) => i.id === o.invocationId);
++			return call && toolRuntimeOf(call.toolRevisionId)?.operation === "world";
++		})
++	)
++		throw new Error("evidence_invalidated");
+ 	const report = verifyReport(
+-		catalog.report(raw, [
+-			`確認した操作${tools.invocationsInTransaction(db, task.id).length}件。`,
+-		]),
++		catalog.report(raw, [`確認した操作${invocations.length}件。`]),
+ 		catalog.sources(),
+ 		observations.some((o) => o.state !== "succeeded" || o.failures.length > 0),
+ 		true,
+diff --git a/api/application/world/world-unavailable-report.test.ts b/api/application/world/world-unavailable-report.test.ts
+new file mode 100644
+index 00000000..4b76492b
+--- /dev/null
++++ b/api/application/world/world-unavailable-report.test.ts
+@@ -0,0 +1,64 @@
++import { expect, test } from "bun:test";
++import { boot, QUESTION, invoke, SCOPE } from "./world-research.fixture";
++
++const reads = [
++	["world.find", { names: ["音声サービス"] }],
++	["world.query", { mode: "snapshot", entityIds: ["svc-1"] }],
++	["world.documents", { query: "資料" }],
++] as const;
++for (const [tool, args] of reads)
++	test.each(["not_found", "failed"] as const)(
++		tool + " after an unavailable read: report %s",
++		async (outcome) => {
++			const summary =
++				outcome === "not_found"
++					? "対象の記録はありません。"
++					: "照会に失敗しました。";
++			const h = await boot(
++				[
++					() => invoke(tool, args),
++					() => ({
++						action: "finish",
++						report: {
++							outcome,
++							summary,
++							claims: [],
++							limitations: [],
++						},
++					}),
++				],
++				{ feed: false },
++			);
++			const accepted = await h.store.write((db) =>
++				h.world.curation.forgetEntitiesInTransaction(db, {
++					scope: SCOPE,
++					entityIds: ["svc-1"],
++				}),
++			);
++			if (accepted.status !== "accepted") throw new Error(accepted.status);
++			const { execution } = await h.ask(QUESTION);
++			expect(h.world.lifecycle.forgetStatus(accepted.forgetId)?.state).toBe(
++				"pending",
++			);
++			const packet = h.packets[1]!;
++			const operation = packet.operations[0]!;
++			expect(operation).toMatchObject(
++				tool === "world.query"
++					? {
++							tool,
++							state: "succeeded",
++							failures: [{ url: "world", code: "world_unavailable" }],
++						}
++					: { tool, state: "failed", errorCode: "world_unavailable" },
++			);
++			expect(operation.notes?.entities).toBeUndefined();
++			expect(packet.observations).toEqual([]);
++			if (outcome === "not_found") {
++				expect(h.reported()).not.toContain(summary);
++				expect(execution.status).toBe("failed");
++			} else {
++				expect(execution.status).toBe("partial");
++				expect(h.reported()).toContain(summary);
++			}
++		},
++	);

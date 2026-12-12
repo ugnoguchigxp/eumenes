@@ -87,12 +87,12 @@ const docView = z.strictObject({
 export type DocToolId = "doc.edit" | "doc.write" | "doc.view";
 const DOC_TOOLS: Record<
 	DocToolId,
-	{ schema: z.ZodType; summary: (path: string) => string }
+	{ schema: z.ZodType; summary: (path: string, verified?: boolean) => string }
 > = {
 	"doc.edit": {
 		schema: docEdit,
-		summary: (path) =>
-			`${path}の一部を置き換えて新しい版にする（修正はこれを使う）。成功したらinvokeのtextで一言伝えてターンを終える。edit_not_foundでnearがあれば、nearの行（文書の実際の行）からoldを写し直す。`,
+		summary: (path, verified) =>
+			`${path}の一部を置き換えて新しい版にする（修正はこれを使う）。${verified ? "" : "成功したらinvokeのtextで一言伝えてターンを終える。"}edit_not_foundでnearがあれば、nearの行（文書の実際の行）からoldを写し直す。`,
 	},
 	"doc.write": {
 		schema: docWrite,
@@ -113,6 +113,7 @@ export const isDocTool = (tool: string): tool is DocToolId =>
 export function documentTools(
 	set: SpecialistSet,
 	outlined: boolean,
+	verified = false,
 ): Array<{ id: string; description: string; inputSchema: unknown }> {
 	const document = set.agent.document;
 	if (!document) return [];
@@ -120,7 +121,7 @@ export function documentTools(
 		.filter((id) => id !== "doc.view" || outlined)
 		.map((id) => ({
 			id,
-			description: DOC_TOOLS[id].summary(document.path),
+			description: DOC_TOOLS[id].summary(document.path, verified),
 			inputSchema: z.toJSONSchema(DOC_TOOLS[id].schema),
 		}));
 }

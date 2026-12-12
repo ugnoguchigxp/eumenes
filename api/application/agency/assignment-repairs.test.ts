@@ -3,6 +3,7 @@ import { createAgendaAgent } from "eumenes-agency/agenda";
 import { createAgencyStatePort } from "../../domains/dialogue";
 import type { ExecutionView } from "../../domains/tool-runtime";
 import { noteFromResult } from "./always-on-memory";
+import { assignmentVersion } from "./assignment-references";
 import { controlAssignment } from "./always-on-assignments";
 import { agendaFixture } from "./always-on.fixture";
 import type { AgendaScope } from "./always-on-scope";
@@ -196,7 +197,23 @@ test("the assignment tool tells the agent the shape a refused answer needs, so i
 		delegatedTo: "ブラウザー",
 	});
 	if (!("item" in asked)) throw new Error("not_taken");
+	const view: ExecutionView = {
+		id: "work",
+		conversationId: "ao",
+		revision: 1,
+		request: "送信する",
+		status: "waiting_user",
+		deadline: 100,
+		question: {
+			id: "q1",
+			prompt: "送信してよいですか",
+			expiresAt: 100,
+			inputSchema: schema,
+		},
+		result: null,
+	};
 	const c = {
+		id: "ao",
 		agent,
 		tickets: [
 			{
@@ -213,14 +230,27 @@ test("the assignment tool tells the agent the shape a refused answer needs, so i
 			},
 		],
 		assignments: new Map([[asked.item.id, {}]]),
-		observed: new Map(),
+		observed: new Map([
+			[
+				"t1",
+				JSON.stringify([null, view.question!.prompt, assignmentVersion(view)]),
+			],
+		]),
 		scope: "s",
 		revision: 0,
 		kick: () => {},
 	} as unknown as AgendaScope;
 	const deps = {
 		store: { write: async (fn: (db: unknown) => unknown) => fn({}) },
+		conversation: {
+			sourceInTransaction: () => ({
+				state: "available",
+				message: { role: "user", conversationId: "ao" },
+			}),
+		},
+		memory: {},
 		state: {
+			assignmentViewInTransaction: () => view,
 			controlAssignmentInTransaction: () => {
 				throw Object.assign(new Error("invalid_answer"), {
 					inputSchema: schema,

@@ -1,0 +1,91 @@
+--- a/api/domains/dialogue/service/specialist-verification.ts
++++ b/api/domains/dialogue/service/specialist-verification.ts
+@@ -171,0 +172 @@
++	private unmet = false;
+@@ -214 +215 @@
+-		this.met = false;
++		this.met = this.unmet = false;
+@@ -241 +242 @@
+-				proof.complete = this.met = false;
++				proof.complete = this.met = this.unmet = false;
+@@ -282,0 +284,2 @@
++		this.unmet =
++			result.integrity === "unmet" || checks.some((c) => c.status === "unmet");
+@@ -324,0 +328,5 @@
++		const remaining = this.met
++			? "確認できたのは下書きの実測結果までです"
++			: this.unmet
++				? "修正と再検査が必要なため、下書きのまま止めました"
++				: "条件の確認が必要なため、下書きのまま止めました";
+@@ -327 +335 @@
+-			: `${measured}。${this.met ? "確認できたのは下書きの実測結果までです" : "条件を満たしたか確認できないため、下書きのまま止めました"}。`;
++			: `${measured}。${remaining}。`;
+--- a/api/domains/parametric3d/service/verification.ts
++++ b/api/domains/parametric3d/service/verification.ts
+@@ -68 +68,5 @@
+-export function integrity(scene: Scene): { status: Status; detail: string } {
++export function integrity(scene: Scene): {
++	status: Status;
++	detail: string;
++	isolated?: string[];
++} {
+@@ -88,2 +92,3 @@
+-	if (names.length > 1 && names.some((n) => !touching.has(n)))
+-		return { status: "unmet", detail: "接していない部品があります" };
++	const isolated = names.filter((n) => !touching.has(n));
++	if (names.length > 1 && isolated.length > 0)
++		return { status: "unmet", detail: "接していない部品があります", isolated };
+@@ -158,0 +164 @@
++	const measurements: string[] = [];
+@@ -159,0 +166 @@
++	const reportedGaps = new Set<string>();
+@@ -182,3 +189,3 @@
+-				summaries.push(
+-					`寸法は${size.join("×")}mm${equal ? "" : "で指定と異なります"}`,
+-				);
++				const sizeText = `寸法は${size.join("×")}mm`;
++				if (equal) measurements.push(sizeText);
++				else summaries.push(sizeText + "で指定と異なります");
+@@ -203,5 +210,7 @@
+-				summaries.push(
+-					pair.some((c) => c.kind === "Intersecting")
+-						? "指定部品が食い込んでいます"
+-						: "指定部品に隙間があります",
+-				);
++				if (pair.some((c) => c.kind === "Intersecting"))
++					summaries.push("指定部品が食い込んでいます");
++				else {
++					reportedGaps.add(target);
++					reportedGaps.add(goal.other);
++					summaries.push("指定部品に隙間があります");
++				}
+@@ -234,3 +243,3 @@
+-			summaries.push(
+-				`指定方向への傾きは${observed}度${satisfied ? "" : "で指定と異なります"}`,
+-			);
++			const angleText = `指定方向への傾きは${observed}度`;
++			if (satisfied) measurements.push(angleText);
++			else summaries.push(angleText + "で指定と異なります");
+@@ -252 +261,6 @@
+-	if (quality.status !== "met" || !summaries.length)
++	// A required gap already explains isolation of these parts. Keep
++	// independent findings, including isolation of any other part.
++	if (
++		quality.status !== "met" &&
++		!quality.isolated?.every((n) => reportedGaps.has(n))
++	)
+@@ -255,0 +270,5 @@
++	if (measurements.length)
++		summaries.unshift(
++			measurements.join("、") + (summaries.length ? "" : "です"),
++		);
++	if (!summaries.length) summaries.push(quality.detail);
+--- a/api/application/media/parametric3d-verification.test.ts
++++ b/api/application/media/parametric3d-verification.test.ts
+@@ -83,0 +84,3 @@
++		expect(answer).toContain("修正と再検査");
++		expect(answer).not.toContain("接していない部品");
++		expect(answer).not.toContain("確認できない");
+@@ -120,0 +124,2 @@
++		expect(answer).toContain("条件の確認");
++		expect(answer).not.toContain("修正と再検査");

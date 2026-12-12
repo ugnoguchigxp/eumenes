@@ -8,8 +8,13 @@ import type {
 } from "eumenes-agency/agenda/runtime";
 import type { ConversationService } from "../../domains/conversation";
 import type { SqliteStore } from "../../infrastructure/sqlite";
+import { goalWaitReason } from "./goal-receipts";
 import { cycleOf } from "./goal-deliberation";
-import type { GoalWorkPort, GoalWorkView } from "./goal-assignments";
+import {
+	goalNoteId,
+	type GoalWorkPort,
+	type GoalWorkView,
+} from "./goal-assignments";
 import type { ConfirmGoalWork } from "./goal-permission";
 import { goalAccess } from "./goal-progress-context";
 import { isWorkQuestion, workDeclined } from "./goal-work-confirmation";
@@ -26,6 +31,11 @@ export function createGoalWork(ports: {
 	goals: GoalStore;
 	conversation: Pick<ConversationService, "sourceInTransaction">;
 	blocked(db: Database, messageId: string): boolean;
+	sourcesCurrent?(
+		db: Database,
+		row: GoalProgress,
+		refs: readonly string[],
+	): boolean;
 	enabled?(db: Database): boolean;
 	/** The goal operations of a conversation (`update_goal`'s). */
 	reply(conversationId: string): GoalReplyWorkPort;
@@ -40,21 +50,24 @@ export function createGoalWork(ports: {
 		const access = goalAccess(report);
 		const goal = goals.currentGoalInTransaction(db, access, report.goalId);
 		const progress = goals.progressInTransaction(db, access, report);
+		const refs = [
+			...(progress?.state.sourceRef ? [progress.state.sourceRef] : []),
+			...report.evidence.flatMap((item) => item.sources ?? []),
+		];
 		return (
 			goal?.status === "completed" &&
 			goal.revision === report.completedRevision &&
 			progress?.phase === "completed" &&
-			![
-				...(progress.state.sourceRef ? [progress.state.sourceRef] : []),
-				...report.evidence.flatMap((item) => item.sources ?? []),
-			].some((id) => ports.blocked(db, id))
+			!refs.some((id) => ports.blocked(db, id)) &&
+			ports.sourcesCurrent?.(db, progress, refs) !== false
 		);
 	}
 
 	function progressOf(db: Database, row: GoalProgress) {
 		const step = cycleOf(row).current?.step;
 		const doing =
-			row.phase === "observing"
+			goalWaitReason(row) ??
+			(row.phase === "observing"
 				? `実行中: ${step ?? "手順の手"}`
 				: row.phase === "verifying"
 					? "検査で確かめている"
@@ -62,7 +75,7 @@ export function createGoalWork(ports: {
 						? `待っている（${row.state.problem === workDeclined ? "着手を見送った" : (row.state.watch?.condition ?? row.state.problem ?? "見直しの時刻")}）`
 						: row.phase === "needs_user"
 							? "回答を待っている"
-							: "次の手を考えている";
+							: "次の手を考えている");
 		const last = [...goals.goalAttemptsInTransaction(db, goalAccess(row), row)]
 			.reverse()
 			.find(({ outcome }) => outcome !== "reserved" && outcome !== "running");
@@ -195,17 +208,32 @@ export function createGoalWork(ports: {
 				.filter((until) => until > at);
 			return held.length ? Math.min(...held) : null;
 		},
-		reportedInTransaction(db, view) {
+		reportedInTransaction(db, view, messageId) {
+			const source = conversation.sourceInTransaction(db, messageId);
+			const current = viewsInTransaction(db).find(
+				(candidate) =>
+					candidate.report &&
+					view.report &&
+					goalNoteId(candidate) === goalNoteId(view),
+			);
+			if (
+				!current?.report ||
+				!messageId.endsWith(":report:" + goalNoteId(current)) ||
+				source.state !== "available" ||
+				source.message.conversationId !== current.conversationId ||
+				source.message.role !== "assistant"
+			)
+				throw new Error("agency_origin_stale");
 			const report = goals
 				.pendingGoalReportsInTransaction(db)
-				.find(({ id }) => id === view.report?.id);
-			if (report)
-				goals.setGoalReportInTransaction(
-					db,
-					goalAccess(report),
-					report.id,
-					"delivered",
-				);
+				.find(({ id }) => id === current.report!.id);
+			if (!report) throw new Error("agency_origin_stale");
+			goals.setGoalReportInTransaction(
+				db,
+				goalAccess(report),
+				report.id,
+				"delivered",
+			);
 		},
 		async control({ conversationId, view, action, text, messageId, signal }) {
 			const words = store.read((db) =>

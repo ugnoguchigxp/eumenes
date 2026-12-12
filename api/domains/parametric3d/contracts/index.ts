@@ -97,6 +97,8 @@ export type FormaPreviewView = (typeof formaPreviewViews)[number];
 export interface FormaExecutor {
 	available(): boolean;
 	eval(script: string): FormaEvalOutcome;
+	/** Verification only. Raw observations never enter the stored or model-facing inspection. */
+	observe?(script: string, deadline: number): unknown;
 	/** Exports run outside the event loop and are queued (the screen reads many at once). */
 	export(script: string, format: FormaExportFormat): Promise<Uint8Array>;
 	/** A PNG render: the four-view sheet, or one isometric view for thumbnails. */

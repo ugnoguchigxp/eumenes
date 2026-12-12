@@ -1,0 +1,235 @@
+[
+  {
+    "runId": "2026-12-12T16-22-25-071Z-0966903b-0a34-47bd-9efc-f9a1c8f218e2",
+    "result": "pass",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+    "finalRevision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+    "scope": {
+      "all": false,
+      "selected": [
+        "world",
+        "steward",
+        "agent-runtime",
+        "tool-runtime"
+      ]
+    },
+    "totalMs": 45073,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "sourceList": "481d8da3eb1c4d0492956962c0c1d58f3e10132d69e579fc62b0baaf3bfdf436",
+    "file": "world-4.json",
+    "sha256": "a1f9ae83223ff96bdc11ca429ebcb2ccc2a0f7346fa9e624a30e4a61f7b9caa3",
+    "shards": 4,
+    "warnings": 10,
+    "failedSteps": []
+  },
+  {
+    "runId": "2026-12-12T16-23-11-077Z-e72a82eb-4652-44b5-b737-37e6580524be",
+    "result": "pass",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+    "finalRevision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+    "scope": {
+      "all": false,
+      "selected": [
+        "inference"
+      ]
+    },
+    "totalMs": 31100,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "sourceList": "481d8da3eb1c4d0492956962c0c1d58f3e10132d69e579fc62b0baaf3bfdf436",
+    "file": "inference.json",
+    "sha256": "b4f68e15cc878c2af98d13ea2d2c706e335d5028e5ec50eaecac92ec04a640cb",
+    "shards": 4,
+    "warnings": 10,
+    "failedSteps": []
+  },
+  {
+    "runId": "2026-12-12T16-23-42-943Z-c928f2ab-48b9-4e76-b2ae-28aea4d5b374",
+    "result": "fail",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+    "finalRevision": "78aa3bd0687349a4c33e7060a5b4abc77873c2cecc9f19c0300cdbacf6fca959",
+    "scope": {
+      "all": false,
+      "selected": [
+        "goals",
+        "dialogue",
+        "inference",
+        "queue"
+      ]
+    },
+    "totalMs": 4641,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true
+    },
+    "sourceList": "481d8da3eb1c4d0492956962c0c1d58f3e10132d69e579fc62b0baaf3bfdf436",
+    "file": "size.json",
+    "sha256": "ac44808f6d78938014f5f71bd116bbe4f1311e4a37adb26254a9d4035e7c6c75",
+    "shards": 4,
+    "warnings": 2,
+    "failedSteps": [
+      "size-budget"
+    ],
+    "excluded": [
+      "./api/application/work/claude-runners.test.ts",
+      "./api/application/work/tasks-http.test.ts",
+      "./api/application/agency/goal-autonomy.live.test.ts"
+    ]
+  },
+  {
+    "runId": "2026-12-12T16-24-45-391Z-de099dbe-fcdb-44de-91e6-c1520f1bb755",
+    "result": "fail",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "finalRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "scope": {
+      "all": false,
+      "selected": [
+        "goals",
+        "dialogue",
+        "inference",
+        "queue"
+      ]
+    },
+    "totalMs": 82946,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "sourceList": "4359b68560280a26f8fe63970e75b74e0a6c4d233c7a76f83a12b56041c63a6e",
+    "file": "subset-parallel1.json",
+    "sha256": "f8a695da1328eaeba6cb833167689bd3c92c4d8d7e9c64373e787a62ef9e6f08",
+    "shards": 4,
+    "warnings": 9,
+    "failedSteps": [
+      "bun tests (server-free subset)"
+    ],
+    "excluded": [
+      "./api/application/work/claude-runners.test.ts",
+      "./api/application/work/tasks-http.test.ts",
+      "./api/application/agency/goal-autonomy.live.test.ts"
+    ]
+  },
+  {
+    "runId": "2026-12-12T16-26-40-453Z-38f27edb-d6be-4eeb-85bd-fbbe44542521",
+    "result": "fail",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "finalRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "scope": {
+      "all": false,
+      "selected": [
+        "goals",
+        "dialogue",
+        "inference",
+        "queue"
+      ]
+    },
+    "totalMs": 66368,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "sourceList": "4359b68560280a26f8fe63970e75b74e0a6c4d233c7a76f83a12b56041c63a6e",
+    "file": "subset-parallel2.json",
+    "sha256": "e4664011849a177c55a44d634632536ad25c816e195b5005c32e46cb4cfb3979",
+    "shards": 4,
+    "warnings": 9,
+    "failedSteps": [
+      "bun tests (server-free subset)"
+    ],
+    "excluded": [
+      "./api/application/work/claude-runners.test.ts",
+      "./api/application/work/tasks-http.test.ts",
+      "./api/application/agency/goal-autonomy.live.test.ts"
+    ]
+  },
+  {
+    "runId": "2026-12-12T16-29-35-586Z-3ab628c9-bc1b-40dc-bdba-6d6cc04cbd84",
+    "result": "pass",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "finalRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "scope": {
+      "all": false,
+      "selected": [
+        "world",
+        "steward",
+        "agent-runtime",
+        "tool-runtime",
+        "inference",
+        "parametric3d",
+        "capabilities"
+      ]
+    },
+    "totalMs": 87504,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "sourceList": "4359b68560280a26f8fe63970e75b74e0a6c4d233c7a76f83a12b56041c63a6e",
+    "file": "seven.json",
+    "sha256": "9ce6b8823bca6cdbd1b23cfd562d515a84862b328eef3a879fb21ed36384ce71",
+    "shards": 2,
+    "warnings": 9,
+    "failedSteps": []
+  },
+  {
+    "runId": "2026-12-12T16-31-03-906Z-d4952b8f-66d6-4d4f-bc41-d9c34b88b8e2",
+    "result": "pass",
+    "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+    "revision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "finalRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+    "scope": {
+      "all": false,
+      "selected": [
+        "goals",
+        "dialogue",
+        "inference",
+        "queue"
+      ]
+    },
+    "totalMs": 107850,
+    "integrityErrors": [],
+    "build": {
+      "sharedOutput": true,
+      "inputRevision": "e9eb2cbbbdb85c0b25525521e3dd1fb0988204c4dbbb03b8c27949041bdf4ed2",
+      "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+      "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+    },
+    "sourceList": "4359b68560280a26f8fe63970e75b74e0a6c4d233c7a76f83a12b56041c63a6e",
+    "file": "subset-serial.json",
+    "sha256": "cb23f0d60dad17860c3063d2b13342fde611660774c8a3a41f066ea5175a73cd",
+    "shards": 1,
+    "warnings": 9,
+    "failedSteps": [],
+    "excluded": [
+      "./api/application/work/claude-runners.test.ts",
+      "./api/application/work/tasks-http.test.ts",
+      "./api/application/agency/goal-autonomy.live.test.ts"
+    ]
+  }
+]

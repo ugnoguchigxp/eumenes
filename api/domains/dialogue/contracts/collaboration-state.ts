@@ -46,3 +46,31 @@ export type StateHostContext = {
 		active: boolean;
 	}>;
 };
+
+/** Conditions are confirmed requirements, not self-reported outcomes. */
+export const requirementValueSchema = z.strictObject({
+	target: ref,
+	check: z.record(z.string(), z.json()),
+	dependsOn: z.array(ref).max(64),
+});
+export const completionRequestSchema = z.strictObject({
+	intent: z.enum(["continue", "complete"]),
+	reviewed: z.array(ref).max(64),
+});
+export type CompletionRequest = z.infer<typeof completionRequestSchema>;
+export type ConditionEvidence = {
+	id: string;
+	sourceRefs: string[];
+	status: "met" | "unmet" | "unverified";
+	reason: string;
+	observed?: number;
+};
+export type VerifiedEdit = {
+	sessionId: string;
+	epoch: number;
+	sourceRevision: number;
+	requestRef: string;
+	work: WorkVersion;
+	checks: ConditionEvidence[];
+	complete: boolean;
+};

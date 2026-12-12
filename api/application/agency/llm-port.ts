@@ -8,7 +8,8 @@ import {
 	type LlmResult,
 } from "eumenes-agency";
 import { z } from "zod";
-import type { InferencePort, Messages } from "../../domains/inference";
+import type { Database } from "bun:sqlite";
+import type { InferencePort, Messages, Receipt } from "../../domains/inference";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { LlmJsonError, parseLlmJson } from "../../infrastructure/llm-json";
 import { getLogger } from "../../infrastructure/logger";
@@ -49,7 +50,20 @@ export type AgencyCallIdentity = {
 	sessionId?: string;
 };
 
+/** A caller that owns a later SQLite settlement keeps the receipt private until that settlement. */
+export interface PendingAgencyCalls {
+	bind(
+		db: Database,
+		requestId: string,
+		decisionId: string,
+		sources: readonly string[],
+	): boolean;
+	receive(receipt: Receipt, signal: AbortSignal, result: object): boolean;
+	discard(result: object): void;
+}
+
 export type AgencyLlmPortDeps = {
+	pending?: PendingAgencyCalls;
 	store: Pick<SqliteStore, "write">;
 	inference: Required<
 		Pick<
@@ -144,8 +158,8 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			const deadline = nowMs() + BACKGROUND_DEADLINE_MS;
 			let requestId: string;
 			try {
-				requestId = await deps.store.write((db) =>
-					inference.captureBackgroundControlInTransaction(db, {
+				requestId = await deps.store.write((db) => {
+					const id = inference.captureBackgroundControlInTransaction(db, {
 						taskId: "agency",
 						decisionId: identity.decisionId,
 						authorityEpoch: 1,
@@ -158,8 +172,19 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 							identity.independent && identity.resourceId
 								? { resourceId: identity.resourceId, strict: true }
 								: "conversation",
-					}),
-				);
+					});
+					if (
+						deps.pending &&
+						!deps.pending.bind(
+							db,
+							id,
+							identity.decisionId,
+							request.input?.sources ?? [],
+						)
+					)
+						throw new Error("agency_control_stale");
+					return id;
+				});
 			} catch (error) {
 				const code = toErrorCode(error, "capture_failed");
 				logFailure("capture", code);
@@ -251,17 +276,23 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			}
 			if (!parsed.success) return rejectOutput("schema_mismatch");
 
-			const accepted = await deps.store
-				.write(
-					(db) => !signal.aborted && inference.acceptInTransaction(db, receipt),
-				)
-				.catch(() => false);
+			const result = { value: parsed.data, ...usage, latencyMs };
+			const accepted =
+				receipt.requestId === requestId &&
+				(deps.pending
+					? deps.pending.receive(receipt, signal, result)
+					: await deps.store
+							.write(
+								(db) =>
+									!signal.aborted && inference.acceptInTransaction(db, receipt),
+							)
+							.catch(() => false));
 			signal.throwIfAborted();
 			if (!accepted) {
 				logFailure("accept", "receipt_rejected");
 				throw new LlmCallError("receipt_rejected", false);
 			}
-			return { value: parsed.data, ...usage, latencyMs };
+			return result;
 		},
 	};
 }

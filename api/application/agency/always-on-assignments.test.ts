@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import type { ExecutionView } from "../../domains/tool-runtime";
+import { assignmentVersion } from "./assignment-references";
 import { createAgendaAgent } from "eumenes-agency/agenda";
 import { assignmentCall, controlAssignment } from "./always-on-assignments";
 import { noteFromResult } from "./always-on-memory";
@@ -88,20 +90,56 @@ function scopeWith(running: boolean) {
 	});
 	if (!("item" in asked)) throw new Error("not_taken");
 	const calls: string[] = [];
+	const view: ExecutionView = {
+		id: "owner",
+		conversationId: "chat",
+		status: "waiting_user",
+		revision: 2,
+		deadline: 200,
+		request: ticket.question,
+		result: null,
+		question: {
+			id: "q1",
+			prompt: "どの画面ですか",
+			inputSchema: { type: "string" },
+			expiresAt: 200,
+		},
+	};
 	const c = {
+		id: "chat",
 		agent,
 		tickets: running ? [{ ...ticket, itemId: asked.item.id }] : [],
 		assignments: new Map([[asked.item.id, {}]]),
-		observed: new Map(),
+		observed: new Map([
+			[
+				ticket.id,
+				JSON.stringify([null, view.question!.prompt, assignmentVersion(view)]),
+			],
+		]),
 		scope: "s",
 		revision: 0,
 		kick: () => calls.push("kick"),
 	} as unknown as AgendaScope;
 	const deps = {
+		memory: {
+			isBlockedInTransaction: (_db: unknown, id: string) => id === "forgotten",
+		},
+		conversation: {
+			sourceInTransaction: (_db: unknown, id: string) => ({
+				state: "available",
+				message: {
+					id,
+					conversationId: id === "other" ? "elsewhere" : "chat",
+					role: id === "notice" ? "assistant" : "user",
+				},
+			}),
+		},
 		store: {
+			read: (fn: (db: unknown) => unknown) => fn({}),
 			write: async (fn: (db: unknown) => unknown) => fn({}),
 		},
 		state: {
+			assignmentViewInTransaction: () => view,
 			cancelInTransaction: (_db: unknown, root: string) =>
 				calls.push(`cancel ${root}`),
 			controlAssignmentInTransaction: (
@@ -112,7 +150,7 @@ function scopeWith(running: boolean) {
 			) => calls.push(`${input.action} ${root} ${input.text} ${messageId}`),
 		},
 	} as unknown as AgencyHostDeps;
-	return { c, deps, calls, id: asked.item.id };
+	return { c, deps, calls, view, id: asked.item.id };
 }
 
 test("a cancel stops the running work at its owner and drops the agent's item without a failure", async () => {
@@ -158,6 +196,7 @@ test("the scope lets go of the work before the cancel is awaited: a result that 
 
 test("a cancel the owner refused leaves the work as it was", async () => {
 	const { c, deps, id } = scopeWith(true);
+	const write = deps.store.write;
 	deps.store.write = async () => {
 		throw new Error("cancel_failed");
 	};
@@ -175,6 +214,16 @@ test("a cancel the owner refused leaves the work as it was", async () => {
 	expect(c.agent.view().items.find((i) => i.id === id)?.status).not.toBe(
 		"dropped",
 	);
+	deps.store.write = write;
+	const answer = await controlAssignment({
+		deps,
+		c,
+		arguments: JSON.stringify({ id, action: "answer", text: "会話画面" }),
+		messageId: "m3",
+		at: 2,
+		save: async () => true,
+	});
+	expect(answer.content).toBe("answered: Claude Codeに回答を渡した");
 });
 
 test("an answer goes to the assignee's control as the user's words; one not started yet or without text is refused", async () => {
@@ -432,4 +481,49 @@ test("an operation on handed-over work comes through `delegate`: its id and acti
 	// A malformed operation stays here (the control refuses it): it never starts new work.
 	for (const assignment of [null, { id: "a1" }, { id: "a1", action: "stop" }])
 		expect(call({ toolchain: "x", request: "やめて", assignment })).toBe("{}");
+});
+
+for (const action of ["answer", "amend", "cancel"] as const) {
+	test(
+		action +
+			" requires current words in the assignment conversation inside the writer",
+		async () => {
+			for (const messageId of ["other", "notice", "forgotten"]) {
+				const { c, deps, calls, id } = scopeWith(true);
+				const outcome = await controlAssignment({
+					deps,
+					c,
+					arguments: JSON.stringify({ id, action, text: "青" }),
+					at: 10,
+					messageId,
+					save: async () => true,
+				});
+				expect(outcome.content).toBe("refused: utterance_required");
+				expect(c.tickets).toHaveLength(1);
+				expect(c.assignments.has(id)).toBe(true);
+				expect(calls).toEqual([]);
+			}
+		},
+	);
+}
+
+test("a replacement question with identical words cannot take an earlier answer", async () => {
+	const { c, deps, calls, id, view } = scopeWith(true);
+	const observed = new Map(c.observed);
+	view.question = { ...view.question!, id: "q2" };
+	c.observed.set(
+		ticket.id,
+		JSON.stringify([null, view.question.prompt, assignmentVersion(view)]),
+	);
+	const result = await controlAssignment({
+		deps,
+		c,
+		observed,
+		arguments: JSON.stringify({ id, action: "answer", text: "背景" }),
+		messageId: "m2",
+		at: 10,
+		save: async () => true,
+	});
+	expect(result.content).toBe("refused: question_changed");
+	expect(calls).toEqual([]);
 });

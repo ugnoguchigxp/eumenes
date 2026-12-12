@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { hash } from "../../capabilities";
+import { hash, toolRuntimeOf } from "../../capabilities";
 import type { ToolRuntime } from "../../tool-runtime";
 import type { Task } from "../contracts";
 import type { z } from "zod";
@@ -18,12 +18,27 @@ export function saveSearchReport(
 	now: number,
 ) {
 	const observations = tools.observationsInTransaction(db, task.id);
+	const invocations = tools.invocationsInTransaction(db, task.id);
+	const failedReads = new Set(
+		observations
+			.filter((o) => o.state !== "succeeded" || o.failures.length > 0)
+			.map((o) => o.invocationId),
+	);
+	// A negative report has no citations to revalidate. Both a failed tool
+	// and a World refusal in a successful tool result leave absence unproven.
+	if (
+		raw.outcome === "not_found" &&
+		invocations.some(
+			(call) =>
+				failedReads.has(call.id) &&
+				toolRuntimeOf(call.toolRevisionId)?.operation === "world",
+		)
+	)
+		throw new Error("evidence_invalidated");
 	const report = verifyReport(
-		catalog.report(raw, [
-			`確認した操作${tools.invocationsInTransaction(db, task.id).length}件。`,
-		]),
+		catalog.report(raw, [`確認した操作${invocations.length}件。`]),
 		catalog.sources(),
-		observations.some((o) => o.state !== "succeeded" || o.failures.length > 0),
+		failedReads.size > 0,
 		true,
 	);
 	if (!tools.validateEvidenceInTransaction(db, owner(task), report.sources))

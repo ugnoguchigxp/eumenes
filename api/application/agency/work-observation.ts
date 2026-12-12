@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { sha256Hex } from "../../infrastructure/digest";
+import { assignmentVersion } from "./assignment-references";
 import { workRoot } from "./always-on-flow";
 import type { AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
@@ -26,7 +27,7 @@ export function workVersionInTransaction(
 ) {
 	const items = assignmentViews(deps, db, c).map(({ ticket, view }) => [
 		ticket.id,
-		view.status,
+		assignmentVersion(view),
 	]);
 	const terminal = deps.terminalObservationInTransaction?.(db, c.id) ?? null;
 	if (!terminal) return JSON.stringify(items);
@@ -74,24 +75,32 @@ export function workObservation(
 	db: Database,
 	c: AgendaScope,
 ): WorkObservation | null {
+	const versions: string[] = [];
 	const current = assignmentViews(deps, db, c)
 		.filter(({ ticket }) =>
 			currentInput(deps, db, { sources: ticket.inputs, complete: true }),
 		)
-		.map(({ ticket, view }) => ({
-			work: ticket.itemId,
-			request: ticket.question.slice(0, 240),
-			status: view.status,
-			reportReceived: view.result != null,
-		}));
+		.map(({ ticket, view }) => {
+			versions.push(assignmentVersion(view));
+			return {
+				work: ticket.itemId,
+				source: c.assignments.get(ticket.itemId)?.source.messageId,
+				basisRefs: c.assignments.get(ticket.itemId)?.basisRefs,
+				revision: view.revision,
+				request: ticket.question.slice(0, 240),
+				status: view.status,
+				reportReceived: view.result != null,
+			};
+		});
 	const terminal = deps.terminalObservationInTransaction?.(db, c.id) ?? null;
 	if (!current.length && !terminal) return null;
+
 	const active = current.filter(({ reportReceived }) => !reportReceived);
 	const terminalData = terminal ? compactTerminalObservation(terminal) : null;
 	if (!terminalData) {
 		return {
 			text: active.length ? JSON.stringify(active) : "",
-			digest: sha256Hex(JSON.stringify(current)),
+			digest: sha256Hex(JSON.stringify({ current, versions })),
 			reportPending: active.length !== current.length,
 		};
 	}
@@ -100,7 +109,9 @@ export function workObservation(
 			...(active.length ? { active } : {}),
 			terminal: terminalData,
 		}),
-		digest: sha256Hex(JSON.stringify({ current, terminal: terminalData })),
+		digest: sha256Hex(
+			JSON.stringify({ current, versions, terminal: terminalData }),
+		),
 		reportPending: active.length !== current.length,
 	};
 }

@@ -1,3 +1,7 @@
+import {
+	installCandidate,
+	jointSteps,
+} from "../api/application/media/parametric3d-candidate.fixture";
 import type { LarmPort } from "../api/domains/larm";
 import { harness } from "../api/application/toolchain/toolchain.fixture";
 import { isUtteranceRound } from "../api/application/toolchain/conversation-script.fixture";
@@ -39,6 +43,12 @@ function specialistTurn(messages: Prompt) {
 	};
 }
 
+// Only this isolated fixture can load the verification bundle. No runtime switch.
+const scenario = process.argv[2];
+const verification =
+	scenario === "joint" || scenario === "gap"
+		? jointSteps(scenario === "gap")
+		: null;
 const model: LarmPort = {
 	status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
 	connect: async () => {},
@@ -54,6 +64,11 @@ const model: LarmPort = {
 				confidence: 0.99,
 			});
 		if (system.includes("TOOLS=")) {
+			if (verification) {
+				const step = verification.shift();
+				if (!step) throw new Error("unexpected_specialist_step");
+				return JSON.stringify(step(messages.map((m) => m.content)));
+			}
 			const { request, revision, stateUpdate, applied } =
 				specialistTurn(messages);
 			const state = stateUpdate ? { stateUpdate } : {};
@@ -92,6 +107,7 @@ const model: LarmPort = {
 };
 
 const h = await harness({ parametric3d: true, model });
+if (verification) await installCandidate(h);
 const settings = h.settings.get();
 await h.settings.apply({
 	requestId: crypto.randomUUID(),

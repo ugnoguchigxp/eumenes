@@ -1,7 +1,12 @@
 import { z } from "zod";
 import type { Database } from "bun:sqlite";
 import { strictCloudOutput } from "../../../infrastructure/cloud-output-schema";
-import { stateProposalSchema } from "../contracts/collaboration-state";
+import {
+	isSpecialistLookup,
+	stateReference,
+	statefulAction,
+} from "./specialist-turn-state";
+import { EditVerification, type BoundEdit } from "./specialist-verification";
 import { LlmJsonError } from "../../../infrastructure/llm-json";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import {
@@ -30,19 +35,17 @@ import {
 	parseSpecialistAction,
 	specialistViolations,
 	violationNames,
-	statefulSpecialistContract,
 	type SpecialistAction,
 } from "./specialist-prompt";
 import { agentPolicy } from "./specialist-agent";
 import { invokeSpecialistTool, StaleTurn } from "./specialist-invoke";
 import { failureNotice, type TurnProgress } from "./specialist-failure";
-import { materialReadTool } from "./specialist-handoff-context";
-import { isSpecialistReadTool } from "./executor-read";
 import {
 	decodeSpecialistOutput,
 	SpecialistOutputError,
 	specialistOutputSchema,
 	specialistSingleSentenceOutputSchema,
+	verifiedOutputSchema,
 } from "./specialist-output";
 import {
 	appendGuidanceResult,
@@ -54,13 +57,6 @@ import {
 	rejectedShape,
 	type RejectedShape,
 } from "./specialist-brackets";
-import {
-	collaborationSnapshot,
-	collaborationReference,
-	adoptCollaborationState,
-	stateUpdateBase,
-} from "./collaboration-state";
-
 const log = getLogger("dialogue");
 
 const MAX_OUTPUT_TOKENS = 24_576;
@@ -77,6 +73,7 @@ const updatedReply = (label: string) =>
 
 /** What the specialist prepared for the host to apply at settlement. */
 export type TurnOutput = {
+	verification?: BoundEdit;
 	/** Every control receipt of the turn; each is accepted (or the turn is not adopted). */
 	receipts: Receipt[];
 	/** The turn ended with a question to the user (an `ask` let through as the reply). */
@@ -94,6 +91,7 @@ export type TurnOutput = {
 		  };
 };
 export type TurnInput = {
+	verifiedRevision?: number;
 	observation?: true;
 	observedExcerpt?: string;
 	observedTurn?: { stamp: string; outputSchema: Record<string, unknown> };
@@ -206,120 +204,6 @@ function assertTurnCurrent(deps: DialogueDeps, tx: Database, input: TurnInput) {
 	if (refusal) throw new StaleTurn(refusal);
 }
 
-/** What a state update itself got wrong (not the session, the revision or the receipt): its operation still runs. */
-const STATE_CONTENT_REJECTIONS: ReadonlySet<string> = new Set([
-	"duplicate_fact",
-	"fact_missing",
-	"superseded_fact_missing",
-	"supersession_cycle",
-	"source_invalid",
-	"confirmation_evidence_required",
-	"candidate_state_invalid",
-]);
-
-/** State adoption shares the turn's live-run, cancellation and receipt boundary. */
-const stateChanges = z.looseObject({
-	stateUpdate: stateProposalSchema
-		.pick({ upserts: true, removals: true })
-		.nullish(),
-});
-const fullStateUpdate = z.looseObject({ stateUpdate: stateProposalSchema });
-
-function proposalRefusal(error: z.ZodError) {
-	return {
-		ok: false as const,
-		reason: "proposal_invalid",
-		issues: error.issues.slice(0, 8).map((issue) => ({
-			path: issue.path.join("."),
-			code: issue.code,
-			...("expected" in issue ? { expected: issue.expected } : {}),
-		})),
-	};
-}
-
-async function statefulAction(
-	deps: DialogueDeps,
-	input: TurnInput,
-	signal: AbortSignal,
-	stillMine: (tx: Database) => void,
-	output: {
-		value: unknown;
-		receipt: Receipt;
-		call: number;
-		baseline?: ReturnType<typeof stateUpdateBase>;
-	},
-) {
-	let value = output.value;
-	if (output.baseline) {
-		const proposal = stateChanges.safeParse(value);
-		if (!proposal.success) return proposalRefusal(proposal.error);
-		value = {
-			...proposal.data,
-			stateUpdate: { ...output.baseline, ...proposal.data.stateUpdate },
-		};
-	}
-	const checked = statefulSpecialistContract.check(value);
-	if (!checked.ok) {
-		if (checked.reason === "proposal_invalid") {
-			const proposal = fullStateUpdate.safeParse(value);
-			if (!proposal.success) return proposalRefusal(proposal.error);
-		}
-		return checked;
-	}
-	const adopted = await deps.store.write((tx) => {
-		stillMine(tx);
-		signal.throwIfAborted();
-		if (!deps.larm.validateReceiptInTransaction?.(tx, output.receipt))
-			throw new StaleTurn("permission_revoked");
-		return adoptCollaborationState(
-			deps,
-			tx,
-			{
-				sessionId: input.sessionId,
-				epoch: input.epoch,
-				runId: input.runId,
-				operationId: `${input.runId}:${input.sessionId}:${input.epoch}:${output.call}`,
-			},
-			checked.proposal,
-		);
-	});
-	if (adopted.ok) return { ok: true as const, action: checked.action };
-	// A valid operation is not lost to a broken state update: the state stays as it was (spec
-	// specialist-over-asking-improvement §6.3). A reply goes back to the repair as before.
-	if (
-		checked.action.kind === "invoke" &&
-		STATE_CONTENT_REJECTIONS.has(adopted.reason)
-	) {
-		log.warn("dialogue.specialist_state_skipped", {
-			reason: adopted.reason,
-			toolchainId: input.set.toolchainId,
-		});
-		return { ok: true as const, action: checked.action };
-	}
-	return adopted;
-}
-
-function stateReference(
-	deps: DialogueDeps,
-	tx: Database,
-	input: TurnInput,
-	reference: string,
-) {
-	if (!input.set.agent.collaborationState || input.observation)
-		return { content: reference };
-	const hostBound = input.set.agent.collaborationState === "host-bound";
-	const snapshot = collaborationSnapshot(
-		deps,
-		tx,
-		sessionById(tx, input.sessionId)!,
-		input.runId,
-	);
-	return {
-		content: reference + collaborationReference(snapshot, hostBound),
-		baseline: hostBound ? stateUpdateBase(snapshot) : undefined,
-	};
-}
-
 /** The specialist turn: the user's utterance goes to the toolchain's specialist, never to the main model. */
 function logCandidateDelivery(input: TurnInput) {
 	if (!input.candidateDelivery) return;
@@ -337,7 +221,13 @@ function specialistRepair(
 	callsLeft: number,
 	shape?: RejectedShape,
 ) {
-	const message = correctionMessage(raw, violations, callsLeft, shape);
+	const message = correctionMessage(
+		raw,
+		violations,
+		callsLeft,
+		shape,
+		input.verifiedRevision !== undefined,
+	);
 	const singleSentence =
 		input.candidateDelivery &&
 		violations.some(
@@ -360,9 +250,12 @@ function specialistRepair(
 			"\n会話への返事は text の一文にまとめます。聞き取り候補を尋ねるときは action を reply にし、質問文を proposal.excerpt の一か所にだけ入れます。返事を添える場合は preface に一文で入れます。";
 	return {
 		message,
-		outputSchema: singleSentence
-			? specialistSingleSentenceOutputSchema
-			: specialistOutputSchema,
+		outputSchema:
+			input.verifiedRevision !== undefined
+				? verifiedOutputSchema(!!singleSentence)
+				: singleSentence
+					? specialistSingleSentenceOutputSchema
+					: specialistOutputSchema,
 	};
 }
 
@@ -484,6 +377,10 @@ export function createSpecialistTurnHandler(
 			);
 			const signal = AbortSignal.any([caller, timeout]);
 			const progress: TurnProgress = { applied: false, receipts: [] };
+			const verification =
+				input.verifiedRevision !== undefined
+					? new EditVerification(deps, input)
+					: undefined;
 			return withLogContext({ runId: input.runId }, async () => {
 				try {
 					signal.throwIfAborted();
@@ -495,7 +392,13 @@ export function createSpecialistTurnHandler(
 					logCandidateDelivery(input);
 					await appendGuidanceResult(deps, input, signal);
 					input.reads = [];
-					const output = await runTurn(deps, input, signal, progress);
+					const output = await runTurn(
+						deps,
+						input,
+						signal,
+						progress,
+						verification,
+					);
 					const readSources = mergeReads(input.reads);
 					return readSources ? { ...output, readSources } : output;
 				} catch (thrown) {
@@ -516,7 +419,12 @@ export function createSpecialistTurnHandler(
 					const notice = caller.aborted
 						? null
 						: failureNotice(error, input, progress, () =>
-								updatedTurn(deps, input, progress.receipts),
+								verification?.active
+									? verification.finish(
+											progress.receipts,
+											"verification_interrupted",
+										)
+									: updatedTurn(deps, input, progress.receipts),
 							);
 					if (notice) return notice;
 					throw error;
@@ -574,6 +482,7 @@ async function runTurn(
 	input: TurnInput,
 	signal: AbortSignal,
 	progress: TurnProgress,
+	verification?: EditVerification,
 ): Promise<TurnOutput> {
 	const { larm, store } = deps;
 	const messages = [...input.messages];
@@ -586,18 +495,27 @@ async function runTurn(
 		: undefined;
 	/** The current output was rejected once; a valid action resets it (one repair per output, D3). */
 	let repaired = false;
-	let replySchema: Record<string, unknown> = specialistOutputSchema;
+	const baseSchema = verification
+		? verifiedOutputSchema()
+		: specialistOutputSchema;
+	let replySchema: Record<string, unknown> = baseSchema;
 	/** Refusals per tool in this turn, against the tool's retries (spec §7.4). */
 	const refusals = new Map<string, number>();
 	/** A question was sent back to the work once in this turn; a second one goes to the user. */
 	let askReturned = false;
-	const updated = () => updatedTurn(deps, input, receipts);
+	const updated = () =>
+		verification?.active
+			? verification.finish(receipts, "verification_interrupted")
+			: updatedTurn(deps, input, receipts);
 	const hostReply = (text: string): TurnOutput => ({
 		receipts,
 		action: { kind: "reply", text },
 	});
 	/** The session still addresses this turn; checked in the same transaction as each capture/operation. */
-	const stillMine = (tx: Database) => assertTurnCurrent(deps, tx, input);
+	const stillMine = (tx: Database) => {
+		assertTurnCurrent(deps, tx, input);
+		verification?.assertCurrent(tx);
+	};
 	for (let call = 1; call <= max; call++) {
 		signal.throwIfAborted();
 		const { requestId, baseline } = await store.write((tx) => {
@@ -666,7 +584,7 @@ async function runTurn(
 		if (!issues)
 			try {
 				value = input.candidateDelivery
-					? decodeSpecialistOutput(raw)
+					? decodeSpecialistOutput(raw, !!verification)
 					: parseSpecialistJson(raw, input.set.toolchainId);
 				if (observedOutput) value = observedOutput.unpack(value);
 			} catch (error) {
@@ -679,12 +597,19 @@ async function runTurn(
 			}
 		if (receipt && !issues) {
 			if (input.set.agent.collaborationState && !input.observation) {
-				const checked = await statefulAction(deps, input, signal, stillMine, {
-					value,
-					receipt,
-					call,
-					baseline,
-				});
+				const checked = await statefulAction(
+					deps,
+					input,
+					signal,
+					stillMine,
+					verification,
+					{
+						value,
+						receipt,
+						call,
+						baseline,
+					},
+				);
 				if (checked.ok) action = checked.action;
 				else if ("violations" in checked) issues = checked.violations;
 				else if ("issues" in checked && checked.issues)
@@ -721,7 +646,7 @@ async function runTurn(
 			continue;
 		}
 		repaired = false;
-		replySchema = specialistOutputSchema;
+		replySchema = baseSchema;
 		if (action.kind === "ask") {
 			const back = askSentBack(action, input.askedBefore && !progress.applied);
 			if (!back || askReturned || call === max)
@@ -741,15 +666,41 @@ async function runTurn(
 			);
 			continue;
 		}
+		if (action.kind === "reply" && verification?.active) {
+			verification.reply(action.completion);
+			if (verification.stop(call === max)) return verification.finish(receipts);
+			messages.push(
+				{ role: "assistant", content: raw },
+				toolResultMessage({
+					verification: verification.feedback(),
+					callsLeft: max - call,
+				}),
+			);
+			continue;
+		}
 		if (action.kind !== "invoke") return { receipts, action };
-		const lookup =
-			action.tool === input.guidanceToolId ||
-			action.tool === materialReadTool.id ||
-			isSpecialistReadTool(action.tool);
+		const lookup = isSpecialistLookup(action.tool, input);
 		// A lookup needs a following call to consume the result.
-		if (call === max && (!action.text || lookup)) {
+		const edit =
+			verification && !lookup && action.tool !== "doc.view"
+				? verification
+				: undefined;
+		if (call === max && (verification ? !edit : !action.text || lookup)) {
 			if (progress.applied) return updated();
 			throw new Error("specialist_turn_limit");
+		}
+		if (edit && !edit.before(action)) {
+			if (edit.stop(call === max)) return edit.finish(receipts);
+			messages.push(
+				{ role: "assistant", content: raw },
+				toolResultMessage({
+					ok: false,
+					error: "verification_required",
+					verification: edit.feedback(),
+					callsLeft: max - call,
+				}),
+			);
+			continue;
 		}
 		const result = await invokeSpecialistTool(
 			deps,
@@ -771,24 +722,46 @@ async function runTurn(
 				};
 			// Reading the document changes nothing: only an operation that may change the work counts.
 			if (action.tool !== "doc.view" && !lookup) progress.applied = true;
-			// The reply the operation carried ends the turn without another call (spec §6.3).
-			if (action.text && !lookup)
+			if (edit) {
+				const inspectionMs = edit.after(action, result.result);
+				if (edit.stop(call === max)) return edit.finish(receipts);
+				messages.push(
+					{ role: "assistant", content: raw },
+					toolResultMessage({
+						verification: edit.feedback(),
+						inspectionMs,
+						callsLeft: max - call,
+						...result,
+					}),
+				);
+				continue;
+			}
+			// The reply the operation carried ends an ordinary turn without another call (spec §6.3).
+			if (!verification && action.text && !lookup)
 				return hostReply(
 					result.dropped ? `${action.text}${DROPPED_NOTE}` : action.text,
 				);
 		} else {
+			if (edit && result.error === "no_change") return edit.finish(receipts);
 			if (result.error === "no_change")
 				return progress.applied ? updated() : hostReply(NO_CHANGE_REPLY);
 			const count = (refusals.get(action.tool) ?? 0) + 1;
 			refusals.set(action.tool, count);
 			// Beyond the tool's retries, or with no call left to retry in, the host ends the turn.
 			if (count > policy.retriesOf(action.tool) || call === max) {
+				if (edit) return edit.finish(receipts, result.error);
 				if (progress.applied) return updated();
 				return hostReply(result.kept ? KEPT_REPLY : REFUSED_REPLY);
 			}
 		}
 		messages.push({ role: "assistant", content: raw });
-		messages.push(toolResultMessage({ ...result, callsLeft: max - call }));
+		messages.push(
+			toolResultMessage({
+				...(edit ? { verification: edit.feedback() } : {}),
+				...result,
+				callsLeft: max - call,
+			}),
+		);
 	}
 	if (progress.applied) return updated();
 	// The specialist neither answered nor handed back within its calls.

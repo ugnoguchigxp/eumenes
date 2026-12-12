@@ -1,5 +1,6 @@
 /**
  * context-eval CLI. Usage:
+ *   bun scripts/context-eval/cli.ts compare-3d  (known synthetic responses only, no live or holdout inputs)
  *   bun scripts/context-eval/cli.ts validate --experiment <dir>
  *   bun scripts/context-eval/cli.ts prepare  --experiment <dir>
  *   bun scripts/context-eval/cli.ts run      --experiment <dir> [--live] [--split dev|holdout|all]
@@ -53,6 +54,10 @@ const splitOf = (fallback: SplitChoice): SplitChoice => {
 
 async function main() {
 	const ctx = defaultCtx(repoRoot);
+	if (command === "compare-3d") {
+		if (rest.length) throw new Error("compare-3d accepts no options");
+		return (await import("./compare-3d")).compare3d(ctx);
+	}
 	const experiment = required("experiment");
 	switch (command) {
 		case "validate": {
@@ -137,7 +142,7 @@ async function main() {
 		}
 		default:
 			throw new Error(
-				"usage: cli.ts validate|prepare|run|score|analyze --experiment <dir>",
+				"usage: cli.ts compare-3d | validate|prepare|run|score|analyze --experiment <dir>",
 			);
 	}
 }

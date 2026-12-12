@@ -248,17 +248,34 @@ export function createWorldAdapter(
 				}
 				case DOCUMENTS_PAGE: {
 					if (!ports.documents || ctx.scopeKeys.length !== 1) return null;
-					return {
-						revision: 0,
-						data: ports.documents.pageInTransaction(
-							tx,
-							{
-								principal: ctx.principal,
-								scopeKey: ctx.scopeKeys[0]!,
+					try {
+						return {
+							revision: 0,
+							data: ports.documents.pageInTransaction(
+								tx,
+								{
+									principal: ctx.principal,
+									scopeKey: ctx.scopeKeys[0]!,
+								},
+								params ?? {},
+							),
+						};
+					} catch (error) {
+						if (
+							!(error instanceof Error) ||
+							!["world_disabled", "world_unavailable"].includes(error.message)
+						)
+							throw error;
+						return {
+							revision: 0,
+							data: {
+								items: [],
+								total: 0,
+								unavailable: error.message,
+								unavailableText: unavailableText("資料の一覧", error.message),
 							},
-							params ?? {},
-						),
-					};
+						};
+					}
 				}
 				case CLAIMS_PAGE: {
 					const parsed = claimPageQuery.safeParse(params ?? {});

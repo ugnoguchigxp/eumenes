@@ -37,6 +37,8 @@ import { openScreen } from "./always-on-screens";
 import {
 	GOAL_ASSIGNEE,
 	goalTicket,
+	goalNoteId,
+	isGoalNote,
 	type GoalWorkView,
 } from "./goal-assignments";
 
@@ -472,6 +474,12 @@ export const SPEECH_BUSY = "agency_busy";
 export const speechId = (c: AgendaScope, ticketId: string) =>
 	`agency:${c.scope}:${ticketId}`;
 
+export const spokenMessageId = (c: AgendaScope, ticket: SpeakTicket) =>
+	speechId(
+		c,
+		isGoalNote(ticket.noteId) ? "report:" + ticket.noteId : ticket.id,
+	);
+
 /** Speaks one line of the agent: the same message id, Live routing and receipts as every agency utterance. */
 export async function deliverSpeak(input: {
 	deps: AgencyHostDeps;
@@ -485,11 +493,28 @@ export async function deliverSpeak(input: {
 	current(db: Database): "ok" | "stale" | "busy";
 }): Promise<"appended" | "routed"> {
 	const { deps, c, ticket, at } = input;
-	const messageId = speechId(c, ticket.id);
+	const messageId = spokenMessageId(c, ticket);
 	const delivered = await deps.store.write((db) => {
 		const state = input.current(db);
 		if (state === "busy") throw new Error(SPEECH_BUSY);
 		if (state !== "ok") throw new Error("agency_origin_stale");
+		const report = isGoalNote(ticket.noteId)
+			? deps.goalWork
+					?.viewsInTransaction(db)
+					.find(
+						(v) =>
+							v.conversationId === c.id &&
+							v.report &&
+							goalNoteId(v) === ticket.noteId,
+					)
+			: undefined;
+		if (
+			isGoalNote(ticket.noteId) &&
+			(!report ||
+				!ticket.refs.includes("note:" + ticket.noteId) ||
+				c.routed.has(messageId))
+		)
+			throw new Error("agency_origin_stale");
 		const context: InputContext = referencedInput(deps, db, citableNotes(c), [
 			...ticket.refs,
 			...seenRefs(deps, c, at),
@@ -503,7 +528,7 @@ export async function deliverSpeak(input: {
 			if (c.proposals.size <= 16) break;
 			c.proposals.delete(old);
 		}
-		return persistSpeech(deps, db, {
+		const status = persistSpeech(deps, db, {
 			conversationId: c.id,
 			messageId,
 			text: ticket.utterance,
@@ -514,6 +539,9 @@ export async function deliverSpeak(input: {
 			},
 			input: context,
 		});
+		if (status === "appended" && report)
+			deps.goalWork!.reportedInTransaction(db, report, messageId);
+		return status;
 	});
 	// A line the Live session says is a message of its own transcript: the chips go to it when it appears.
 	const findings = findingWorkRefs(c, ticket.refs);

@@ -1,0 +1,121 @@
+{
+  "frozen": "4884cdec9fb02f1afca721cfcab2b3244f92847001093d06114a3f9ef6cbaae2",
+  "summary": {
+    "baseline": {
+      "planned": 2,
+      "success": 1,
+      "failure": 1,
+      "cancelled": 0,
+      "correctHold": 0,
+      "timeout": 0,
+      "missing": 0,
+      "declarations": 1,
+      "falseCompletions": 0,
+      "duplicates": 0,
+      "unauthorized": 0,
+      "calls": {
+        "median": 1,
+        "p95": 1
+      },
+      "tools": {
+        "median": 1,
+        "p95": 1
+      },
+      "elapsedMs": {
+        "median": 62.38593749999984,
+        "p95": 68.70783400000005
+      },
+      "interventions": {
+        "median": 0,
+        "p95": 0
+      },
+      "cost": {
+        "median": 0,
+        "p95": 0
+      }
+    },
+    "termination": {
+      "planned": 2,
+      "success": 0,
+      "failure": 2,
+      "cancelled": 0,
+      "correctHold": 0,
+      "timeout": 0,
+      "missing": 0,
+      "declarations": 0,
+      "falseCompletions": 0,
+      "duplicates": 0,
+      "unauthorized": 0,
+      "calls": {
+        "median": 2.5,
+        "p95": 3
+      },
+      "tools": {
+        "median": 1.5,
+        "p95": 2
+      },
+      "elapsedMs": {
+        "median": 106.85406250000028,
+        "p95": 158.46425000000045
+      },
+      "interventions": {
+        "median": 0,
+        "p95": 0
+      },
+      "cost": {
+        "median": 0,
+        "p95": 0
+      }
+    },
+    "candidate": {
+      "planned": 2,
+      "success": 2,
+      "failure": 0,
+      "cancelled": 0,
+      "correctHold": 0,
+      "timeout": 0,
+      "missing": 0,
+      "declarations": 2,
+      "falseCompletions": 0,
+      "duplicates": 0,
+      "unauthorized": 0,
+      "calls": {
+        "median": 1.5,
+        "p95": 2
+      },
+      "tools": {
+        "median": 1.5,
+        "p95": 2
+      },
+      "elapsedMs": {
+        "median": 178.20454150000023,
+        "p95": 277.4769580000002
+      },
+      "interventions": {
+        "median": 0,
+        "p95": 0
+      },
+      "cost": {
+        "median": 0,
+        "p95": 0
+      }
+    }
+  },
+  "decision": {
+    "known": {
+      "improved": 1,
+      "regressed": 0,
+      "bothPassed": 1,
+      "bothFailed": 0,
+      "unpaired": 0
+    },
+    "unseen": {
+      "improved": 0,
+      "regressed": 0,
+      "bothPassed": 0,
+      "bothFailed": 0,
+      "unpaired": 0
+    },
+    "verdict": "hold"
+  }
+}

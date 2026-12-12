@@ -9,13 +9,14 @@ import { createFixture } from "./fixture";
  * conversation agent answers `今日は何曜日ですか` with "水曜日です。" and anything else with "かしこまりました。".
  */
 test.setTimeout(120000);
-const fixture = createFixture();
-let origin: string;
-test.beforeAll(async () => {
+async function launch(
+	fixture: ReturnType<typeof createFixture>,
+	scenario: "ordinary" | "joint" | "gap",
+) {
 	const [apiPort, webPort] = (await fixture.ports(2)) as [number, number];
-	origin = `http://127.0.0.1:${webPort}`;
+	const origin = `http://127.0.0.1:${webPort}`;
 	await fixture.launch(
-		["scripts/parametric3d-fixture-server.ts"],
+		["scripts/parametric3d-fixture-server.ts", scenario],
 		{ EUMENES_PORT: String(apiPort), EUMENES_ORIGIN: origin },
 		{ ports: [apiPort] },
 	);
@@ -27,8 +28,8 @@ test.beforeAll(async () => {
 		cacheDir: `/tmp/eumenes-parametric3d-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
-});
-test.afterAll(() => fixture.stopAll());
+	return origin;
+}
 
 const TITLE = "パラメトリック3Dモデリング";
 const conversation = (page: Page) => page.getByRole("region", { name: "会話" });
@@ -55,11 +56,12 @@ test("on the 3D screen the same agent takes the words at the work; away from it 
 	playwright,
 }) => {
 	const browser = await playwright.chromium.launch({ args: ["--mute-audio"] });
+	const fixture = createFixture();
 	const page = await browser.newPage({
 		viewport: { width: 1400, height: 900 },
 	});
 	try {
-		await page.goto(origin);
+		await page.goto(await launch(fixture, "ordinary"));
 		await expect(addressee(page)).toContainText("通常");
 
 		await openFromLauncher(page, TITLE);
@@ -94,5 +96,57 @@ test("on the 3D screen the same agent takes the words at the work; away from it 
 		await expect(page.locator(".parametric3d-summary")).toBeVisible();
 	} finally {
 		await browser.close();
+		await fixture.stopAll();
 	}
 });
+
+for (const scenario of ["joint", "gap"] as const) {
+	test(
+		"verified 3D draft and measured report agree: " + scenario,
+		async ({ playwright }) => {
+			const fixture = createFixture();
+			const browser = await playwright.chromium.launch({
+				args: ["--mute-audio"],
+			});
+			try {
+				const page = await browser.newPage({
+					viewport: { width: 1400, height: 900 },
+				});
+				await page.goto(await launch(fixture, scenario));
+				await openFromLauncher(page, TITLE);
+				await studioReady(page);
+				await say(page, "背もたれを後ろに15度傾けた椅子を作って");
+				const reply = conversation(page)
+					.getByText(/指定方向への傾きは15度/)
+					.last();
+				await expect(reply).toBeVisible();
+				await expect(reply).toContainText(
+					scenario === "joint" ? "下書きの第2版" : "隙間",
+				);
+				await expect(reply).not.toContainText("保存");
+				await expect(
+					page.getByText("未保存", { exact: true }).first(),
+				).toBeVisible();
+				await expect(page.locator(".parametric3d-summary")).toContainText(
+					"すべて水密",
+				);
+				await page.getByText("Formaスクリプト", { exact: true }).click();
+				const code = page.locator(".parametric3d-script code");
+				await expect(code).toContainText(
+					"# [tilt] topToward=+y degrees=15 keep=bottom",
+				);
+				await expect(code).toContainText(
+					scenario === "joint" ? "z0=420" : "z0=440",
+				);
+				const size = page.locator("tr").filter({
+					has: page.getByRole("button", { name: "back", exact: true }),
+				});
+				await expect(size).toContainText("400 × 135");
+				if (scenario === "gap") await expect(reply).toContainText("止めました");
+			} finally {
+				await browser.close();
+				await fixture.stopAll();
+			}
+		},
+	);
+}

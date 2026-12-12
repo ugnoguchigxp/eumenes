@@ -200,7 +200,7 @@ test("a goal's question is the agent's to ask, and the user's answer goes back t
 	).toBe("refused: utterance_required");
 });
 
-test("a met goal's report becomes a work-report note once, told by the agent; the goal's report is marked told", async () => {
+test("a met goal hands off one note and one talk item while delivery is pending", async () => {
 	const { c } = scope();
 	const met = view({
 		progress: null,
@@ -221,7 +221,7 @@ test("a met goal's report becomes a work-report note once, told by the agent; th
 	};
 	const { host: h, saved } = host(c, work);
 	await collectAgendaResults(h);
-	expect(reported).toEqual(["r1"]);
+	expect(reported).toEqual([]);
 	expect(saved).toHaveLength(1);
 	expect(c.tickets).toEqual([]);
 	expect(c.notes).toHaveLength(1);
@@ -242,6 +242,22 @@ test("a met goal's report becomes a work-report note once, told by the agent; th
 	).toHaveLength(1);
 	await collectAgendaResults(h);
 	expect(c.notes).toHaveLength(1);
+	expect(c.tickets).toHaveLength(0);
+	expect(reported).toEqual([]);
+	// Crash between note commit and researchReturned. The restored ticket uses the original note.
+	const restarted = scope().c;
+	await held(restarted, met);
+	restarted.notes = [...c.notes];
+	await collectAgendaResults(host(restarted, work).host);
+	expect(restarted.notes).toEqual(c.notes);
+	expect(
+		restarted.agent
+			.view()
+			.items.filter(
+				(item) => item.kind === "talk" && item.noteId === c.notes[0]!.id,
+			),
+	).toHaveLength(1);
+	expect(reported).toHaveLength(0);
 });
 
 test("a goal that went (withdrawn or revised) ends its item without a word; a cancel withdraws the goal", async () => {
@@ -426,4 +442,90 @@ test("a goal start approval reaches the confirmation that was shown", async () =
 	await collectAgendaResults(h);
 	expect((await answer()).content).toBe("approved");
 	expect(decisions).toEqual(["approve:q2"]);
+});
+
+test.each(["answer", "approve", "decline"] as const)(
+	"an old %s cannot reach a different goal question with the same wording",
+	async (action) => {
+		const { c } = scope();
+		const question = (ref: string) =>
+			view({
+				question: {
+					ref,
+					prompt: "同じ対象ですか？",
+					...(action !== "answer" && { confirmation: true as const }),
+				},
+			});
+		let shown = question("q1");
+		const { item } = await held(c, shown);
+		const sent: string[] = [];
+		const { deps, host: h } = host(c, {
+			viewsInTransaction: () => [shown],
+			heldUntilInTransaction: () => null,
+			reportedInTransaction: () => {},
+			control: async ({ view }) => {
+				sent.push(view.question!.ref);
+				return "ok";
+			},
+		});
+		const reply = (observed: ReadonlyMap<string, string>) =>
+			controlAssignment({
+				c,
+				deps,
+				observed,
+				arguments: JSON.stringify({ id: item.id, action, text: "はい" }),
+				messageId: "m2",
+				at: 6,
+				save: async () => true,
+			});
+		await collectAgendaResults(h);
+		const old = new Map(c.observed);
+		shown = question("q2");
+		expect((await reply(old)).content).toBe(
+			"refused: goal_question_not_current",
+		);
+		await collectAgendaResults(h);
+		expect((await reply(old)).content).toBe(
+			"refused: goal_question_not_current",
+		);
+		expect(sent).toEqual([]);
+		expect((await reply(c.observed)).content).toBe("ok");
+		expect(sent).toEqual(["q2"]);
+	},
+);
+
+test("an unissued item cannot cancel a namesake from another source or an ambiguous goal", async () => {
+	const { c } = scope();
+	offerGoalItems(c, [view()], 1);
+	const pending = c.agent
+		.view()
+		.items.find((i) => i.delegatedTo === GOAL_ASSIGNEE)!;
+	const sent: string[] = [];
+	const other = view({ goalId: "g2", sourceMessageId: "m2" });
+	let visible = [other];
+	const { deps } = host(c, {
+		viewsInTransaction: () => visible,
+		heldUntilInTransaction: () => null,
+		reportedInTransaction: () => {},
+		control: async ({ view }) => {
+			sent.push(view.goalId);
+			return "ok";
+		},
+	});
+	const cancel = () =>
+		controlAssignment({
+			c,
+			deps,
+			arguments: JSON.stringify({ id: pending.id, action: "cancel" }),
+			messageId: "m3",
+			at: 6,
+			save: async () => true,
+		});
+	expect((await cancel()).content).toBe("refused: assignment_ended");
+	visible = [view(), view({ goalId: "g3" })];
+	expect((await cancel()).content).toBe("refused: assignment_ended");
+	expect(sent).toEqual([]);
+	visible = [other, view()];
+	expect((await cancel()).content).toBe("ok");
+	expect(sent).toEqual(["goal-1"]);
 });

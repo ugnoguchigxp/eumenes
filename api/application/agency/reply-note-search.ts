@@ -55,6 +55,25 @@ function excerpt(markdown: string, query: string) {
 		.join("");
 }
 
+function noteAuthority(
+	db: Database,
+	deps: AgencyHostDeps,
+	conversationId: string,
+	messageIds: readonly string[],
+) {
+	for (const messageId of [...messageIds].reverse()) {
+		const src = deps.conversation.sourceInTransaction(db, messageId);
+		if (
+			src.state === "available" &&
+			src.message.conversationId === conversationId &&
+			src.message.role === "user" &&
+			!deps.memory.isBlockedInTransaction?.(db, messageId)
+		)
+			return { principal: src.principal, scopeKey: src.scopeKey };
+	}
+	return messageIds.length ? null : deps.conversation.ownerScope();
+}
+
 export function createReplyNoteSearch(input: {
 	deps: AgencyHostDeps;
 	conversationId: string;
@@ -81,27 +100,13 @@ export function createReplyNoteSearch(input: {
 	let searches = 0;
 	let serial = Promise.resolve<unknown>(undefined);
 
-	function authority(db: Database) {
-		for (const messageId of [...messageIds].reverse()) {
-			const src = deps.conversation.sourceInTransaction(db, messageId);
-			if (
-				src.state === "available" &&
-				src.message.conversationId === conversationId &&
-				src.message.role === "user" &&
-				!deps.memory.isBlockedInTransaction?.(db, messageId)
-			)
-				return { principal: src.principal, scopeKey: src.scopeKey };
-		}
-		return messageIds.length ? null : deps.conversation.ownerScope();
-	}
-
 	function readEvidence(db: Database, evidence: Evidence) {
 		const note = index!.readInTransaction(
 			db,
 			evidence.documentId,
 			evidence.revision,
 		);
-		const owner = authority(db);
+		const owner = noteAuthority(db, deps, conversationId, messageIds);
 		if (
 			!note ||
 			!owner ||
@@ -135,7 +140,7 @@ export function createReplyNoteSearch(input: {
 		if (scope === "library" && !libraryBinding)
 			reasons.add("archive_unavailable");
 		const matches = store.readSnapshot((db) => {
-			const access = authority(db);
+			const access = noteAuthority(db, deps, conversationId, messageIds);
 			if (!access) return null;
 			const coverage = index!.coverageInTransaction(db, conversationId);
 			if (coverage.pending) reasons.add("index_pending");

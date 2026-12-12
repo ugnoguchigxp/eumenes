@@ -21,6 +21,7 @@ import {
 import { goalTerminal, goalPollMs, goalSlotBusy } from "./goal-receipts";
 import {
 	goalAccess,
+	goalProgressKey,
 	goalEditAvailabilityWatch,
 	type prepareGoalSnapshot,
 } from "./goal-progress-context";
@@ -41,8 +42,19 @@ import {
 	pendingWorkQuestion,
 	rebindProposedWork,
 	workDecision,
+	workBasis,
+	unchangedWork,
+	workAdmission,
+	repeatedWork,
 	workDeclined,
 } from "./goal-work-confirmation";
+import {
+	beginGoalAdoption,
+	saveGoalProof,
+	withGoalProof,
+	type GoalAdoption,
+	type GoalProof,
+} from "./goal-adoption";
 import type { GoalProgressPorts } from "./goal-progress";
 
 const log = getLogger("agency");
@@ -67,7 +79,7 @@ type WorkConfirmation = {
 	ref: string;
 	disposition: "discard" | "needs_user" | "unavailable";
 };
-type Prepared =
+type Prepared = { adoption?: GoalAdoption } & (
 	| {
 			kind: "decide";
 			snapshot: Snapshot;
@@ -79,8 +91,12 @@ type Prepared =
 	| WorkConfirmation
 	| { kind: "deferred"; untilMs: number }
 	| { kind: "design"; preparation: GoalDesignPreparation }
-	| { kind: "verify"; verify: (signal: AbortSignal) => Promise<CheckOutcome> }
-	| { kind: "receipt" | "wake" | "unavailable" | "suspended" | "recheck" };
+	| {
+			kind: "verify";
+			verify: NonNullable<ReturnType<NonNullable<GoalProgressPorts["verify"]>>>;
+	  }
+	| { kind: "receipt" | "wake" | "unavailable" | "suspended" | "recheck" }
+);
 type Result =
 	| { kind: "decide"; deliberation: Deliberation }
 	| WorkConfirmation
@@ -101,6 +117,7 @@ type GoalAdvanceOps = {
 		note: string,
 		jobId: string,
 		cycle?: Partial<GoalCycle>,
+		proof?: GoalProof,
 	) => void;
 	retryReceipt: (db: Database, row: GoalProgress, jobId: string) => void;
 	scopeAllowed: (db: Database, row: GoalProgress) => boolean;
@@ -162,7 +179,9 @@ function prepareGoalAdvance(
 		| "snapshot"
 	>,
 	db: Database,
-	claim: { payload: Payload; jobId: string },
+	claim: Parameters<
+		HandlerDefinition<Payload, Prepared, Result>["prepareInTransaction"]
+	>[1],
 ): ReturnType<
 	HandlerDefinition<Payload, Prepared, Result>["prepareInTransaction"]
 > {
@@ -193,7 +212,20 @@ function prepareGoalAdvance(
 		const verify = ports.verify?.(db, row);
 		return {
 			status: "ready",
-			input: verify ? { kind: "verify", verify } : { kind: "unavailable" },
+			input: verify
+				? {
+						kind: "verify",
+						verify,
+						adoption: beginGoalAdoption(
+							db,
+							ports,
+							row,
+							claim,
+							"verify",
+							row.state.sourceRef ? [row.state.sourceRef] : [],
+						),
+					}
+				: { kind: "unavailable" },
 		};
 	}
 	if (row.phase !== "ready")
@@ -207,7 +239,21 @@ function prepareGoalAdvance(
 	if (!row.state.design) {
 		const preparation = ports.prepareDesign?.(db, row);
 		if (preparation)
-			return { status: "ready", input: { kind: "design", preparation } };
+			return {
+				status: "ready",
+				input: {
+					kind: "design",
+					preparation,
+					adoption: beginGoalAdoption(
+						db,
+						ports,
+						row,
+						claim,
+						"design",
+						preparation.sources,
+					),
+				},
+			};
 	}
 	const prepared = snapshot(db, row);
 	return prepared
@@ -216,21 +262,20 @@ function prepareGoalAdvance(
 				input: {
 					kind: "decide",
 					snapshot: prepared,
+					adoption: beginGoalAdoption(
+						db,
+						ports,
+						row,
+						claim,
+						"decide",
+						prepared.input.sources,
+					),
 					cycle: cycleOf(row),
 					verificationFailed: row.state.problem === "verification_incomplete",
 					answered: answeredRefs(row),
 				},
 			}
 		: { status: "stale", reason: "goal_not_current" };
-}
-
-/** The goal's state with what a turn thought kept (its session and count), when its step is not taken. */
-function keepingThought(progress: GoalProgress, result: Result) {
-	const thought =
-		result.kind === "decide" ? result.deliberation.cycle : undefined;
-	return thought
-		? withCycle(progress.state, { ...cycleOf(progress), ...budgetOf(thought) })
-		: progress.state;
 }
 
 /** A turn whose run reached the model is not tried again by the queue: it counts once, and the goal waits. */
@@ -267,10 +312,34 @@ export function createGoalAdvanceHandler(
 		execute: (input, { signal }) => executeGoalAdvance(ports, input, signal),
 		classify,
 		settleInTransaction(db, claim, input, settled) {
+			input?.adoption?.end(db);
 			const row = claimRow(db, claim.payload, claim.jobId);
 			if (!row) return "stale";
 			if (settled.type === "retry") return "applied";
+			// The request authority includes the running job. Check it before detaching the job.
+			const proof =
+				settled.type === "success" ? input?.adoption?.prepare(db) : undefined;
 			goals.clearGoalJobInTransaction(db, row, claim.jobId);
+			const reschedule = (dueAtMs = row.dueAtMs) =>
+				advance(
+					db,
+					row,
+					(current) => ({
+						phase: current.phase,
+						state: current.state,
+						dueAtMs,
+					}),
+					claim.jobId,
+				);
+			if (
+				proof === null ||
+				(input?.kind === "design" &&
+					ports.prepareDesign?.(db, row)?.inputVersion !==
+						input.preparation.inputVersion)
+			) {
+				reschedule();
+				return "stale";
+			}
 			if (settled.type !== "success") {
 				const reason =
 					settled.type === "expired"
@@ -293,16 +362,7 @@ export function createGoalAdvanceHandler(
 			}
 			const result = settled.result;
 			if (result.kind === "deferred") {
-				advance(
-					db,
-					row,
-					(current) => ({
-						phase: current.phase,
-						state: current.state,
-						dueAtMs: result.untilMs,
-					}),
-					claim.jobId,
-				);
+				reschedule(result.untilMs);
 				return "applied";
 			}
 			if (result.kind === "receipt") {
@@ -310,16 +370,7 @@ export function createGoalAdvanceHandler(
 				return "applied";
 			}
 			if (result.kind === "suspended" || stopped(db, row)) {
-				advance(
-					db,
-					row,
-					(current) => ({
-						phase: current.phase,
-						state: keepingThought(current, result),
-						dueAtMs: current.dueAtMs,
-					}),
-					claim.jobId,
-				);
+				reschedule();
 				return "applied";
 			}
 			if (!scopeAllowed(db, row)) return "stale";
@@ -400,6 +451,7 @@ export function createGoalAdvanceHandler(
 						designed.blocked,
 						input?.kind === "design" ? input.preparation : null,
 						claim.jobId,
+						proof,
 					);
 				} else {
 					const saved = goals.adoptGoalCriteriaInTransaction(db, access, row, {
@@ -407,30 +459,39 @@ export function createGoalAdvanceHandler(
 						expectedVersion: row.progressVersion,
 					});
 					if (saved.status === "applied") {
-						ports.saveDesign?.(db, saved.progress, designed);
-						submit(db, saved.progress, claim.jobId);
+						const ready = saveGoalProof(db, ports, saved.progress, proof);
+						ports.saveDesign?.(db, ready, designed);
+						submit(db, ready, claim.jobId);
 					} else problem(db, row, "goal_design_conflict", claim.jobId);
 				}
 			} else if (result.kind === "verify") {
 				const current = (tx: Database, progress: GoalProgress) =>
 					ports.verificationCurrent?.(tx, progress, result.checks) === true;
-				const finished = goals.recordGoalChecksInTransaction(db, access, row, {
+				const checked = goals.recordGoalChecksInTransaction(db, access, row, {
 					expectedVersion: row.progressVersion,
 					checks: result.checks,
 					current,
 				});
-				if (!finished)
+				if (!checked) {
 					problem(db, row, "goal_verification_unavailable", claim.jobId);
-				else if (
+					return "applied";
+				}
+				const finished = saveGoalProof(db, ports, checked, proof);
+				if (
 					finished.state.criteria.every(({ status }) => status === "passed")
 				) {
-					const complete = goals.completeInTransaction(db, access, row, {
-						expectedVersion: finished.progressVersion,
-						current,
-						text:
-							ports.report?.(finished) ??
-							finished.state.criteria.map(({ text }) => text).join("\n"),
-					});
+					const complete = goals.completeInTransaction(
+						db,
+						access,
+						claim.payload,
+						{
+							expectedVersion: finished.progressVersion,
+							current,
+							text:
+								ports.report?.(finished) ??
+								finished.state.criteria.map(({ text }) => text).join("\n"),
+						},
+					);
 					if (complete.status !== "applied")
 						throw new Error("goal_completion_conflict");
 				} else submit(db, finished, claim.jobId);
@@ -443,6 +504,7 @@ export function createGoalAdvanceHandler(
 					claim.jobId,
 					input,
 					result,
+					proof,
 				);
 			} else problem(db, row, "goal_worker_unavailable", claim.jobId);
 			return "applied";
@@ -465,6 +527,7 @@ function settleGoalDecision(
 	jobId: string,
 	input: Extract<Prepared, { kind: "decide" }>,
 	result: Extract<Result, { kind: "decide" }>,
+	proof?: GoalProof,
 ) {
 	const { goals } = ports;
 	const { snapshot, advance, problem, now, slotTurn, submit } = ops;
@@ -474,13 +537,13 @@ function settleGoalDecision(
 		!current ||
 		current.context.contextId !== input.snapshot.context.contextId
 	) {
-		// The goal moved on meanwhile: the step is not taken, but what was thought is kept.
+		// The step and its unadopted session are both stale.
 		advance(
 			db,
 			row,
 			(latest) => ({
 				phase: "ready",
-				state: keepingThought(latest, result),
+				state: latest.state,
 			}),
 			jobId,
 		);
@@ -500,6 +563,9 @@ function settleGoalDecision(
 			adoptedThought && deliberation.reason === "goal_wait_recheck"
 				? { ...deliberation.cycle, adoptedThought }
 				: deliberation.cycle,
+			adoptedThought && deliberation.reason === "goal_wait_recheck"
+				? proof
+				: undefined,
 		);
 		return "applied";
 	}
@@ -507,6 +573,14 @@ function settleGoalDecision(
 	const capability =
 		step.kind === "act" &&
 		current.capabilities.find(({ ref }) => ref === step.capabilityRef);
+	const basis =
+		step.kind === "act" &&
+		capability &&
+		workBasis(row, current, step, capability);
+	if (basis && unchangedWork(cycleOf(row), basis)) {
+		problem(db, row, repeatedWork, jobId, budgetOf(deliberation.cycle ?? {}));
+		return "applied";
+	}
 	if (step.kind === "act" && capability) {
 		const decisionFor = (item: typeof capability) =>
 			workDecision(row, item, (ref) => ports.sourcesCurrent(db, row, [ref]));
@@ -535,7 +609,7 @@ function settleGoalDecision(
 						phase: "needs_user",
 						dueAtMs: null,
 						state: {
-							...withCycle(latest.state, {
+							...withCycle(withGoalProof(latest.state, proof), {
 								...cycleOf(latest),
 								...deliberation.cycle,
 								...(adoptedThought && { adoptedThought }),
@@ -570,24 +644,15 @@ function settleGoalDecision(
 						status === "open" && !step.criterionIds.includes(id),
 				)
 			: [];
+	const key = goalProgressKey(row);
 	const accepted =
 		step.kind === "act" && !slotTurn(db, row)
 			? ({ status: "busy" } as const)
-			: goals.applyDecisionInTransaction(db, access, row, step, {
+			: goals.applyDecisionInTransaction(db, access, key, step, {
 					nowMs: now(),
 					contextId: current.context.contextId,
 					current: () => true,
-					...(capability
-						? {
-								act: {
-									owner: capability.owner,
-									bindingRevisionId: capability.bindingRevisionId,
-									permitId: capability.permitId,
-									permitRevision: capability.permitRevision,
-									operationRef: capability.operationRef,
-								},
-							}
-						: {}),
+					...(capability && { act: workAdmission(capability) }),
 					...(watch ? { watch } : {}),
 					...(retryWhileAsking ? { retryWhileAsking } : {}),
 					...(step.kind === "ask" && {
@@ -612,6 +677,7 @@ function settleGoalDecision(
 			...(adoptedThought && { adoptedThought }),
 			pending: null,
 			pendingThought: null,
+			...basis,
 			parks: 0,
 		};
 		const kept = goals.transitionProgressInTransaction(
@@ -624,7 +690,7 @@ function settleGoalDecision(
 				dueAtMs: latest.dueAtMs,
 				state: withCycle(
 					{
-						...latest.state,
+						...withGoalProof(latest.state, proof),
 						...(input.resume && {
 							questions: clearProposedWork(
 								latest,
@@ -637,7 +703,8 @@ function settleGoalDecision(
 				),
 			}),
 		);
-		submit(db, kept ?? accepted.progress, jobId);
+		if (!kept) throw new Error("goal_adoption_conflict");
+		submit(db, kept, jobId);
 	} else if (accepted.status === "busy")
 		advance(
 			db,
@@ -646,9 +713,10 @@ function settleGoalDecision(
 				phase: "waiting",
 				dueAtMs: now() + goalPollMs,
 				state: {
-					...withCycle(latest.state, {
+					...withCycle(withGoalProof(latest.state, proof), {
 						...cycleOf(latest),
 						...deliberation.cycle,
+						...(adoptedThought && { adoptedThought }),
 						pending: deliberation.planned,
 						pendingThought: deliberation.thought ?? null,
 					}),
@@ -686,6 +754,7 @@ async function executeGoalAdvance(
 					// The same call shape; the two packages only carry their own zod type definitions.
 					llm: ports.llm(
 						input.snapshot.context.progressVersion,
+						input.adoption,
 					) as unknown as ThoughtPlanLlm,
 					ledger: ports.thoughtLedger ?? createLedger(null, "off"),
 					snapshot: input.snapshot,
@@ -713,8 +782,14 @@ async function executeGoalAdvance(
 		return { kind: "decide", deliberation };
 	}
 	if (input.kind === "design")
-		return { kind: "design", designed: await input.preparation.run(signal) };
+		return {
+			kind: "design",
+			designed: await input.preparation.run(signal, input.adoption),
+		};
 	if (input.kind === "verify")
-		return { kind: "verify", checks: await input.verify(signal) };
+		return {
+			kind: "verify",
+			checks: await input.verify(signal, input.adoption),
+		};
 	return input;
 }

@@ -9,9 +9,13 @@ import {
 	type GoalProgress,
 } from "eumenes-agency/agenda/runtime";
 import { z } from "zod";
+import { receiptUnknown } from "./goal-receipts";
 import { GOAL_ADVANCE_KIND } from "./goal-progress";
 import {
 	access,
+	choice,
+	workScope,
+	capability,
 	fixture,
 	original,
 	source,
@@ -225,32 +229,6 @@ const asking = {
 	missing: "変更手段",
 	question: "編集能力を利用できますか？",
 };
-const choice = (capabilityRef: string) => ({
-	kind: "act",
-	capabilityRef,
-	request: "許可内作業を進める",
-	expectedObservation: "実作業の観測",
-	evidenceRefs: [],
-});
-const workScope = (editable = false) => ({
-	version: 1 as const,
-	basis: { kind: "message" as const, sourceRefs: ["words"] },
-	workspaceRef: "local",
-	baselineCommit: "head",
-	readablePaths: ["manual"],
-	writablePaths: editable ? ["manual"] : [],
-	checks: [],
-	expiresAtMs: null,
-});
-const capability = (effect: "read" | "write") => ({
-	ref: effect,
-	description: "許可内で事実を確認する",
-	allowedScope: "manual",
-	owner: "runner",
-	bindingRevisionId: "runner:1",
-	effect,
-});
-
 test("the same failed observation calls for review across work IDs and request wording", async () => {
 	let starts = 0;
 	const f = fixture(
@@ -459,6 +437,7 @@ test("an invalid decision is tried three times and resumes only after a changed 
 
 test("a confirmed waiting owner returns the slot and takes it back for the same question once", async () => {
 	const receipts = new Map<string, ReturnType<typeof held>>();
+	let reachable = true;
 	const accepted: { attempt: string; question: string; answer: string }[] = [];
 	const held = (attempt: GoalAttempt, question = false, completed = false) => {
 		const version = completed ? 2 : 1;
@@ -505,7 +484,9 @@ test("a confirmed waiting owner returns the slot and takes it back for the same 
 						return entry;
 					},
 					lookupInTransaction: (_db, row) =>
-						receipts.get(row.goalId) ?? { status: "absent" },
+						!reachable && row.goalId === first
+							? { status: "unknown" }
+							: (receipts.get(row.goalId) ?? { status: "absent" }),
 					cancelInTransaction: () => true,
 					answerInTransaction(_db, _row, attempt, _permit, answer) {
 						accepted.push({
@@ -580,7 +561,43 @@ test("a confirmed waiting owner returns the slot and takes it back for the same 
 			receipts.set(second, finished);
 			f.progress.notifyWorkInTransaction(db, row, finished.observation);
 		});
+		reachable = false;
 		f.advance(10_000);
+		await f.until(() => f.state(parent).state.problem === receiptUnknown);
+		expect(accepted).toHaveLength(0);
+		expect(f.state(parent).state.questions[0]).toMatchObject({
+			ref: "owner-question",
+			answeredBy: "answer",
+		});
+		expect(f.state(parent).state.questions[0]?.delivered).toBeUndefined();
+		reachable = true;
+		const originalReceipt = receipts.get(first)!;
+		for (const change of [
+			"old",
+			"wrongQuestion",
+			"conflict",
+			"wrongProducer",
+		]) {
+			const stale = structuredClone(originalReceipt);
+			const update = stale.observation.attempt;
+			if (change === "old") {
+				update.ownerRevision = 0;
+				stale.observation.version = "0";
+			} else if (change === "wrongQuestion")
+				update.question!.ref = "replacement";
+			else if (change === "conflict")
+				stale.observation.digest = "another receipt";
+			else stale.observation.producer = "another owner";
+			receipts.set(first, stale);
+			const version = f.state(parent).progressVersion;
+			f.advance(5000);
+			await f.until(() => f.state(parent).progressVersion > version);
+			expect(accepted).toEqual([]);
+			expect(f.state(parent).state.problem).toBe(receiptUnknown);
+			expect(f.state(parent).currentWorkId).toBeNull();
+		}
+		receipts.set(first, originalReceipt);
+		f.advance(5_000);
 		await f.until(() => accepted.length === 1);
 		expect(accepted).toEqual([
 			{ attempt: attemptId, question: "owner-question", answer: "Scope A" },

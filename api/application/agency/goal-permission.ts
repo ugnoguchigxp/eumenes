@@ -14,6 +14,7 @@ import type { SqliteStore } from "../../infrastructure/sqlite";
 import { goalDigest } from "./goal-progress-context";
 import type { createGoalProgress } from "./goal-progress";
 import type { GoalWorkspaceRegistry } from "./goal-workspaces";
+import { goalWaitReason } from "./goal-receipts";
 import { goalDecisionSummary } from "./goal-decision-summary";
 import {
 	isWorkQuestion,
@@ -117,7 +118,11 @@ function createGoalList(ports: WorkPorts) {
 					progress: {
 						state: row.phase,
 						...goalDecisionSummary(db, row, goal.revision),
-						reason: row.state.problem ?? row.state.watch?.condition ?? null,
+						reason:
+							goalWaitReason(row) ??
+							row.state.problem ??
+							row.state.watch?.condition ??
+							null,
 						attempt: attempt && {
 							id: attempt.id,
 							request: attempt.step.request,

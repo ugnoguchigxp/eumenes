@@ -19,6 +19,15 @@ import {
 
 /** Host-owned reference material. Import is not extraction, adoption, or verification of external truth. */
 export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
+	const unavailable = (db: Database, scope: WorldDocumentScope) => {
+		if (!world) return null;
+		const status = world.statusInTransaction(db, scope);
+		return !status.enabled
+			? "world_disabled"
+			: !status.usable
+				? "world_unavailable"
+				: null;
+	};
 	const api = {
 		maintenance: createWorldMaintenance(store, world),
 		pageInTransaction(
@@ -26,7 +35,12 @@ export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
 			scope: WorldDocumentScope,
 			raw: unknown = {},
 		) {
-			return pageDocuments(db, scope, worldDocumentPageInput.parse(raw));
+			const read = () => {
+				const code = unavailable(db, scope);
+				if (code) throw new Error(code);
+				return pageDocuments(db, scope, worldDocumentPageInput.parse(raw));
+			};
+			return db.inTransaction ? read() : db.transaction(read)();
 		},
 		async import(scope: WorldDocumentScope, raw: unknown) {
 			const doc = worldDocumentInput.parse(raw);
@@ -52,6 +66,8 @@ export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
 			});
 		},
 		lookupInTransaction(db: Database, scope: WorldDocumentScope, raw: unknown) {
+			const code = unavailable(db, scope);
+			if (code) throw new Error(code);
 			const input = worldDocumentsInput.parse(raw);
 			if (!!input.query === !!input.documentId)
 				throw new Error("invalid_input");
@@ -109,6 +125,7 @@ export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
 			id: string,
 			revision: string,
 		) {
+			if (unavailable(db, scope)) return false;
 			const doc = readDocument(db, scope, id);
 			return (
 				!!doc &&

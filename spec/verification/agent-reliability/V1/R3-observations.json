@@ -1,0 +1,269 @@
+{
+  "scope": "R3-isolated-elapsed",
+  "sourceList": "85b7167e60fdea23a729361323d168188a2905fac4112a1c1efd1b49e4bf34ca",
+  "fixtureManifest": "376d81e2310b1a1401f96259325f2dfa31078da4c6399d7c1d2c260482fd3016",
+  "stages": [
+    {
+      "stage": 0,
+      "checks": 31,
+      "observations": [
+        {
+          "mode": "automatic",
+          "stage": 0,
+          "pid": 72075,
+          "atMs": 1797095009808,
+          "phase": "observing",
+          "dueAtMs": 1797095014745,
+          "ids": [
+            "dcf3fc95572205673709a6fb4e64ad8943cd25492ce58b47c6a2843279ea1bcf"
+          ],
+          "starts": 1,
+          "questions": 0,
+          "userMessages": 1,
+          "runningLookups": 0,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        },
+        {
+          "mode": "confirm",
+          "stage": 0,
+          "pid": 72075,
+          "atMs": 1797095009859,
+          "phase": "observing",
+          "dueAtMs": 1797095014811,
+          "ids": [
+            "ff7bbf1229e7fab6d7bc66c8a8ef3d431014ec19a7380113790be2a96d7dfd39"
+          ],
+          "starts": 1,
+          "questions": 1,
+          "userMessages": 2,
+          "runningLookups": 0,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "checks": 29,
+      "observations": [
+        {
+          "mode": "automatic",
+          "stage": 1,
+          "pid": 72650,
+          "atMs": 1797095611455,
+          "phase": "observing",
+          "dueAtMs": 1797095616421,
+          "ids": [
+            "dcf3fc95572205673709a6fb4e64ad8943cd25492ce58b47c6a2843279ea1bcf"
+          ],
+          "starts": 1,
+          "questions": 0,
+          "userMessages": 1,
+          "runningLookups": 1,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        },
+        {
+          "mode": "confirm",
+          "stage": 1,
+          "pid": 72650,
+          "atMs": 1797095611473,
+          "phase": "observing",
+          "dueAtMs": 1797095616459,
+          "ids": [
+            "ff7bbf1229e7fab6d7bc66c8a8ef3d431014ec19a7380113790be2a96d7dfd39"
+          ],
+          "starts": 1,
+          "questions": 1,
+          "userMessages": 2,
+          "runningLookups": 1,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "checks": 35,
+      "observations": [
+        {
+          "mode": "automatic",
+          "stage": 2,
+          "pid": 73736,
+          "atMs": 1797097360404,
+          "phase": "ready",
+          "dueAtMs": 1797097420202,
+          "ids": [
+            "dcf3fc95572205673709a6fb4e64ad8943cd25492ce58b47c6a2843279ea1bcf"
+          ],
+          "starts": 1,
+          "questions": 0,
+          "userMessages": 1,
+          "runningLookups": 0,
+          "foregroundUntil": 1797097420202,
+          "independentTest": [],
+          "assistantMessages": 0
+        },
+        {
+          "mode": "confirm",
+          "stage": 2,
+          "pid": 73736,
+          "atMs": 1797097360580,
+          "phase": "ready",
+          "dueAtMs": 1797097420407,
+          "ids": [
+            "ff7bbf1229e7fab6d7bc66c8a8ef3d431014ec19a7380113790be2a96d7dfd39"
+          ],
+          "starts": 1,
+          "questions": 1,
+          "userMessages": 2,
+          "runningLookups": 0,
+          "foregroundUntil": 1797097420407,
+          "independentTest": [],
+          "assistantMessages": 0
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "checks": 31,
+      "observations": [
+        {
+          "mode": "automatic",
+          "stage": 3,
+          "pid": 74816,
+          "atMs": 1797099161167,
+          "phase": "observing",
+          "dueAtMs": 1797099166134,
+          "ids": [
+            "dcf3fc95572205673709a6fb4e64ad8943cd25492ce58b47c6a2843279ea1bcf",
+            "d0dfee9120407d203e7aff5082190f21b400a0c2023568e96443bfd9d4e0b6a8"
+          ],
+          "starts": 2,
+          "questions": 0,
+          "userMessages": 1,
+          "runningLookups": 0,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        },
+        {
+          "mode": "confirm",
+          "stage": 3,
+          "pid": 74816,
+          "atMs": 1797099161192,
+          "phase": "observing",
+          "dueAtMs": 1797099166169,
+          "ids": [
+            "ff7bbf1229e7fab6d7bc66c8a8ef3d431014ec19a7380113790be2a96d7dfd39",
+            "4003f7537bbb0f85d48de775b117c8df66b4c30383d12a72725d6a5413c8166a"
+          ],
+          "starts": 2,
+          "questions": 1,
+          "userMessages": 2,
+          "runningLookups": 0,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "checks": 29,
+      "observations": [
+        {
+          "mode": "automatic",
+          "stage": 4,
+          "pid": 75906,
+          "atMs": 1797100951768,
+          "phase": "observing",
+          "dueAtMs": 1797100956733,
+          "ids": [
+            "dcf3fc95572205673709a6fb4e64ad8943cd25492ce58b47c6a2843279ea1bcf",
+            "d0dfee9120407d203e7aff5082190f21b400a0c2023568e96443bfd9d4e0b6a8"
+          ],
+          "starts": 2,
+          "questions": 0,
+          "userMessages": 1,
+          "runningLookups": 1,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        },
+        {
+          "mode": "confirm",
+          "stage": 4,
+          "pid": 75906,
+          "atMs": 1797100951787,
+          "phase": "observing",
+          "dueAtMs": 1797100956771,
+          "ids": [
+            "ff7bbf1229e7fab6d7bc66c8a8ef3d431014ec19a7380113790be2a96d7dfd39",
+            "4003f7537bbb0f85d48de775b117c8df66b4c30383d12a72725d6a5413c8166a"
+          ],
+          "starts": 2,
+          "questions": 1,
+          "userMessages": 2,
+          "runningLookups": 1,
+          "foregroundUntil": null,
+          "independentTest": [],
+          "assistantMessages": 0
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "checks": 63,
+      "observations": [
+        {
+          "mode": "automatic",
+          "stage": 5,
+          "pid": 76933,
+          "atMs": 1797102756891,
+          "phase": "completed",
+          "dueAtMs": null,
+          "ids": [
+            "dcf3fc95572205673709a6fb4e64ad8943cd25492ce58b47c6a2843279ea1bcf",
+            "d0dfee9120407d203e7aff5082190f21b400a0c2023568e96443bfd9d4e0b6a8"
+          ],
+          "starts": 2,
+          "questions": 0,
+          "userMessages": 1,
+          "runningLookups": 0,
+          "foregroundUntil": null,
+          "independentTest": [
+            0
+          ],
+          "assistantMessages": 1
+        },
+        {
+          "mode": "confirm",
+          "stage": 5,
+          "pid": 76933,
+          "atMs": 1797102757114,
+          "phase": "completed",
+          "dueAtMs": null,
+          "ids": [
+            "ff7bbf1229e7fab6d7bc66c8a8ef3d431014ec19a7380113790be2a96d7dfd39",
+            "4003f7537bbb0f85d48de775b117c8df66b4c30383d12a72725d6a5413c8166a"
+          ],
+          "starts": 2,
+          "questions": 1,
+          "userMessages": 2,
+          "runningLookups": 0,
+          "foregroundUntil": null,
+          "independentTest": [
+            0
+          ],
+          "assistantMessages": 1
+        }
+      ]
+    }
+  ]
+}

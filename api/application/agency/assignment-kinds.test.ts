@@ -211,6 +211,14 @@ test("an image and a song asked in one utterance both start: one source, two ass
 			"completed",
 			"completed",
 		]);
+		const reports = f.host.inspect("ao")!.snapshot.notes;
+		expect(new Set(reports.map((n) => n.ticketId)).size).toBe(2);
+		expect(reports.every((n) => n.refs.includes(source.messageId))).toBe(true);
+		expect(await assign(f, source, "image.create")).toMatchObject({
+			status: "refused",
+			code: "duplicate",
+		});
+		expect(executions(f)).toHaveLength(2);
 	} finally {
 		await f.close();
 	}
@@ -425,3 +433,307 @@ test("a playback assignment makes its playlist appear in the conversation's list
 		await f.close();
 	}
 }, 30_000);
+
+test("two purposes stay separate across a question, its answer and a new request in the answer", async () => {
+	let questions = 0;
+	const f = await agendaFixture({
+		harness: {
+			timers: true,
+			command: (messages) => {
+				const packet = JSON.parse(messages.at(-1)!.content);
+				const tea = packet.request.includes("紅茶");
+				if (tea && ++questions === 1)
+					return JSON.stringify({
+						action: "clarify",
+						question: "紅茶は何分ですか？",
+					});
+				const label = tea
+					? "紅茶"
+					: packet.request.includes("蒸し野菜")
+						? "蒸し野菜"
+						: "卵";
+				return JSON.stringify({
+					action: "invoke",
+					tool: "timer.start",
+					arguments: {
+						durationSeconds: tea ? 180 : label === "卵" ? 420 : 600,
+						label,
+					},
+				});
+			},
+		},
+		catalog: (id) => id.startsWith("toolchain:timers.manage@"),
+		script: said,
+	});
+	try {
+		await f.start();
+		const tea = "紅茶のタイマーを作る",
+			egg = "卵のタイマーを7分で作る";
+		const source = await userWords(f, tea + "。" + egg);
+		const first = await assign(f, source, "timers.manage", undefined, tea);
+		await until(f, () => !!items(f)[0]?.question);
+		const second = await assign(f, source, "timers.manage", undefined, egg);
+		expect(second.status).toBe("accepted");
+		expect(first.id).not.toBe(second.id);
+		expect(await assign(f, source, "timers.manage", undefined, egg)).toEqual({
+			status: "refused",
+			code: "duplicate",
+			id: second.id,
+		});
+		await until(f, () => executions(f).some((e) => e.status === "completed"));
+		expect(
+			executions(f).filter((e) => e.status === "waiting_user"),
+		).toHaveLength(1);
+		await until(f, () => f.host.inspect("ao")!.snapshot.notes.length === 1);
+		expect(
+			await assign(f, source, "timers.manage", undefined, egg),
+		).toMatchObject({ status: "refused", code: "duplicate" });
+		const third = "蒸し野菜も10分で作る";
+		const words = await userWords(f, "紅茶は3分。" + third);
+		const { seen } = await replyWith(
+			f,
+			[assignmentCall(first.id!, "answer", "3分")],
+			{ runId: "mix", messageIds: [words.messageId] },
+		);
+		expect(
+			seen[1]!.some(
+				(m) => m.role === "tool" && m.content.startsWith("answered:"),
+			),
+		).toBe(true);
+		await until(f, () => executions(f).every((e) => e.status === "completed"));
+		expect(works(f)).toHaveLength(2);
+		expect(
+			(await assign(f, words, "timers.manage", undefined, third)).status,
+		).toBe("accepted");
+		await until(f, () => f.host.inspect("ao")!.snapshot.notes.length === 3);
+		const reports = f.host.inspect("ao")!.snapshot.notes;
+		expect(
+			reports.filter((n) => n.refs.includes(source.messageId)),
+		).toHaveLength(2);
+		expect(
+			reports.filter((n) => n.refs.includes(words.messageId)),
+		).toHaveLength(1);
+		expect(new Set(works(f).map((w) => w.execution_id)).size).toBe(3);
+		const timers = await (await f.h.request("/api/timers")).json();
+		expect(timers.items.map((t: { label: string }) => t.label).sort()).toEqual(
+			["卵", "紅茶", "蒸し野菜"].sort(),
+		);
+	} finally {
+		await f.close();
+	}
+}, 30000);
+
+for (const mode of ["success", "failure", "interleaved"] as const) {
+	const fail = mode === "failure";
+	const mixed = mode === "interleaved";
+	test(
+		"a dependent timer consumes only the confirmed duration of the first operation, " +
+			mode,
+		async () => {
+			const gate = Promise.withResolvers<void>();
+			const first = "2分半を秒に換算して予熱タイマーを作成";
+			const next = "予熱の確定秒数の倍で調理タイマーを作成";
+			const prior: string[] = [];
+			let calls = 0,
+				tea = 0;
+			const f = await agendaFixture({
+				harness: {
+					timers: true,
+					pipelines: true,
+					commandGate: gate.promise,
+					commandGateQuestion: mixed ? "予熱" : undefined,
+					compose: (messages) => ({
+						status: "ready",
+						definition: {
+							request: JSON.parse(messages.at(-1)!.content).request,
+							steps: [
+								{
+									id: "convert",
+									bundle: "timers.manage",
+									task: first,
+									from: ["request"],
+									result: "確定した秒数",
+								},
+								{
+									id: "cook",
+									bundle: "timers.manage",
+									task: next,
+									from: ["convert"],
+									result: "保存済みの調理タイマー",
+								},
+							],
+							output: { from: ["cook"], deliver: "結果を表示" },
+						},
+					}),
+					command: (messages) => {
+						const packet = JSON.parse(messages.at(-1)!.content);
+						if (mixed && packet.request.includes("紅茶")) {
+							return JSON.stringify(
+								++tea === 1
+									? { action: "clarify", question: "紅茶は何分ですか？" }
+									: {
+											action: "invoke",
+											tool: "timer.start",
+											arguments: { durationSeconds: 180, label: "紅茶" },
+										},
+							);
+						}
+						calls++;
+						if (calls === 1)
+							return JSON.stringify({
+								action: "invoke",
+								tool: fail ? "timer.missing" : "timer.start",
+								arguments: { durationSeconds: 2 * 60 + 30, label: "予熱" },
+							});
+						const ref = packet.references.find((r: { ref: string }) =>
+							r.ref.startsWith("result:"),
+						);
+						prior.push(ref.ref);
+						const { output } = JSON.parse(ref.text);
+						expect(output.complete).toBe(true);
+						expect(output.items).toHaveLength(1);
+						const duration = output.items[0].durationSeconds;
+						expect(duration).toBe(150);
+						return JSON.stringify({
+							action: "invoke",
+							tool: "timer.start",
+							arguments: { durationSeconds: duration * 2, label: "調理" },
+						});
+					},
+				},
+				catalog: (id) =>
+					id.startsWith("toolchain:pipeline.execute@") ||
+					id.startsWith("toolchain:timers.manage@"),
+				script: said,
+			});
+			try {
+				await f.start();
+				let waiting: string | undefined;
+				if (mixed) {
+					const independent = await userWords(f, "紅茶のタイマーも作って");
+					const task = await assign(f, independent, "timers.manage");
+					expect(task.status).toBe("accepted");
+					waiting = task.id;
+					await until(f, () =>
+						items(f).some((i) => i.id === waiting && !!i.question),
+					);
+					expect(tea).toBe(1);
+				}
+				const existing = new Set(executions(f).map((e) => e.id));
+				const source = await userWords(f, first + "。" + next);
+				const revisionId = card(f, "timers.manage").revisionId;
+				const routedSteps = [first, next].map((text, index) => ({
+					text,
+					entry: "timers.manage",
+					revisionId,
+					after: index ? [0] : [],
+				}));
+				expect(
+					(await assign(f, source, "pipeline.execute", { routedSteps })).status,
+				).toBe("accepted");
+				await until(f, () => f.h.commandContexts.length > tea);
+				expect(f.h.commandContexts).toHaveLength(tea + 1);
+				expect((await (await f.h.request("/api/timers")).json()).items).toEqual(
+					[],
+				);
+				const main = executions(f).find((e) => !existing.has(e.id))!.id;
+				if (mixed) {
+					expect(calls).toBe(0);
+					expect(prior).toHaveLength(0);
+					expect(works(f)).toHaveLength(2);
+				}
+				gate.resolve();
+				const parent = () => executions(f).find((e) => e.id === main);
+				await until(f, () => !!parent()?.result);
+				expect(parent()?.status).toBe(fail ? "partial" : "completed");
+				if (mixed) {
+					expect(
+						executions(f).filter((e) => e.status === "waiting_user"),
+					).toHaveLength(1);
+					const answer = await userWords(f, "紅茶は3分で");
+					await replyWith(f, [assignmentCall(waiting!, "answer", "3分")], {
+						runId: "interleaved",
+						messageIds: [answer.messageId],
+					});
+					await until(
+						f,
+						() =>
+							executions(f).every((e) => e.status === "completed") &&
+							f.host.inspect("ao")!.snapshot.notes.length === 2,
+					);
+					expect(tea).toBe(2);
+					expect(
+						f.host
+							.inspect("ao")!
+							.snapshot.notes.filter((n) => n.refs.includes(source.messageId)),
+					).toHaveLength(1);
+				}
+				expect(calls).toBe(fail ? 1 : 2);
+				expect(prior).toHaveLength(fail ? 0 : 1);
+				const timers = await (await f.h.request("/api/timers")).json();
+				expect(
+					timers.items
+						.map((t: { durationSeconds: number }) => t.durationSeconds)
+						.sort(),
+				).toEqual(fail ? [] : mixed ? [150, 180, 300] : [150, 300]);
+				expect(works(f)).toHaveLength(mixed ? 2 : 1);
+			} finally {
+				gate.resolve();
+				await f.close();
+			}
+		},
+		30000,
+	);
+}
+
+test("a failed song leaves the independently delivered image and its receipt intact", async () => {
+	const image = imageFixture("success");
+	const music = musicFixture("failure");
+	const f = await agendaFixture({
+		media: image,
+		harness: {
+			model: mediaModel({ image, music }),
+			musicGateway: music.gateway,
+		},
+		catalog: (id) =>
+			id.startsWith("toolchain:image.create@") ||
+			id.startsWith("toolchain:music.create@"),
+		script: said,
+	});
+	try {
+		await f.start();
+		const source = await userWords(f, "夕焼けの絵と、落ち着く曲を作って");
+		expect((await assign(f, source, "image.create")).status).toBe("accepted");
+		expect((await assign(f, source, "music.create")).status).toBe("accepted");
+		await until(
+			f,
+			() => works(f).length === 2 && works(f).every((w) => w.returned),
+		);
+		const rows = works(f);
+		const of = (owner: string) =>
+			rows.find((w) =>
+				w.toolchain_revision_id.startsWith("toolchain:" + owner + "@"),
+			)!;
+		const done = of("image.create"),
+			failed = of("music.create");
+		expect(done.execution_id).not.toBe(failed.execution_id);
+		expect(executions(f).find((e) => e.id === done.execution_id)?.status).toBe(
+			"completed",
+		);
+		const missing = executions(f).find((e) => e.id === failed.execution_id)!;
+		expect(["failed", "partial"]).toContain(missing.status);
+		expect(missing.result).not.toBeNull();
+		const reports = f.host.inspect("ao")!.snapshot.notes;
+		expect(
+			reports.filter((n) => done.root_id.endsWith(":" + n.ticketId)),
+		).toHaveLength(1);
+		expect(await assign(f, source, "image.create")).toMatchObject({
+			status: "refused",
+			code: "duplicate",
+		});
+		await f.advance(1000);
+		expect(works(f)).toEqual(rows);
+	} finally {
+		await f.close();
+	}
+}, 30000);

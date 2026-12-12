@@ -30,6 +30,7 @@ import type {
 } from "../../domains/dialogue/contracts";
 import { getLogger } from "../../infrastructure/logger";
 import { currentInput, referencedInput } from "./input";
+import { adoptedResult } from "./assignment-references";
 import { logNoteDisplayFailure } from "./always-on-flow";
 import { agencyReplyParts } from "./system-context";
 import {
@@ -355,6 +356,7 @@ async function executeAgendaReply(
 			: [compactAgendaTool(tool)];
 	});
 	// The user's latest words the reply answers (those it took in meanwhile included): what an answer to an assignee is.
+	const observed = new Map(c.observed);
 	const userMessage = () =>
 		deps.store.read((db) => {
 			const delivered = [...run.messageIds, ...(steer?.delivered() ?? [])];
@@ -413,6 +415,7 @@ async function executeAgendaReply(
 						deps,
 						c,
 						arguments: assignment,
+						observed,
 						messageId: userMessage(),
 						at: now(),
 						save: input.save,
@@ -573,6 +576,8 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 	): AssignmentResult & { committed?(): void; rollback?(): void } {
 		const c = input.serving(request.source.conversationId);
 		if (!c) return { status: "refused", code: "agency_unavailable" };
+		if (adoptedResult(c, request))
+			return { status: "refused", code: "duplicate" };
 		const asked = c.agent.requestResearch({
 			text: request.request,
 			at: input.now(),
@@ -590,6 +595,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 							.items.find(
 								(i) =>
 									i.delegatedTo === request.title &&
+									i.text.trim() === request.request.trim() &&
 									(i.status === "open" || i.status === "doing"),
 							)
 					: undefined;

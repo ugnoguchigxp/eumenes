@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { ScopeRef } from "eumenes-world-model";
 import { WorldHostStateError } from "./index";
 
 /**
@@ -210,6 +211,21 @@ export function getIntake(db: Database, forgetId: string): IntakeRow | null {
 		.query("SELECT * FROM world_host_forget_intake WHERE forget_id = ?")
 		.get(forgetId) as RawIntake | null | undefined;
 	return row ? toIntake(row) : null;
+}
+
+/** Package operations enforce the Scope gate after deletion starts. Host-only reads need the entire intake. */
+export function awaitingWorldForget(
+	db: Database,
+	scope: ScopeRef,
+	path: "host" | "package",
+): boolean {
+	return !!db
+		.query(
+			`SELECT 1 FROM world_host_forget_intake
+		WHERE state <> 'complete' AND principal = ? AND scope_key = ?
+		AND (? = 'host' OR state IN ('pending','journaled')) LIMIT 1`,
+		)
+		.get(scope.principal, scope.scopeKey, path);
 }
 
 /** Every intake that is not complete, oldest first. */

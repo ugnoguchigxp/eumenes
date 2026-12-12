@@ -150,3 +150,29 @@ export function fixture(
 		},
 	};
 }
+
+export const choice = (capabilityRef: string) => ({
+	kind: "act",
+	capabilityRef,
+	request: "許可内作業を進める",
+	expectedObservation: "実作業の観測",
+	evidenceRefs: [],
+});
+export const workScope = (editable = false) => ({
+	version: 1 as const,
+	basis: { kind: "message" as const, sourceRefs: ["words"] },
+	workspaceRef: "local",
+	baselineCommit: "head",
+	readablePaths: ["manual"],
+	writablePaths: editable ? ["manual"] : [],
+	checks: [],
+	expiresAtMs: null,
+});
+export const capability = (effect: "read" | "write") => ({
+	ref: effect,
+	description: "許可内で事実を確認する",
+	allowedScope: "manual",
+	owner: "runner",
+	bindingRevisionId: "runner:1",
+	effect,
+});

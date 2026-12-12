@@ -17,6 +17,7 @@ import { captureGoalSources } from "./goal-input-sources";
 import { createGoalNoteAdopter } from "./goal-note-adoption";
 import { createGoalProgress } from "./goal-progress";
 import { createGoalSemanticVerification } from "./goal-semantic-verification";
+import { reportSpeech } from "./goal-report.fixture";
 import { createGoalWork } from "./goal-work";
 import { referencedInput } from "./input";
 
@@ -164,6 +165,7 @@ test("a met goal shows its report to the agency once, after its own completion r
 		expect(f.conversation.get("c1").messages.map(({ role }) => role)).toEqual([
 			"user",
 		]);
+		const beforeForget = reportSpeech(f, work, views()[0]!);
 		f.memory.registerForgetPurge((db, purge) => {
 			f.goals.forgetGoalInputsInTransaction(db, access, {
 				goalIds: [],
@@ -179,6 +181,10 @@ test("a met goal shows its report to the agency once, after its own completion r
 		});
 		await work.recover();
 		expect(views()).toEqual([]);
+		await expect(beforeForget.send()).rejects.toThrow("agency_origin_stale");
+		expect(f.conversation.get("c1").messages.map(({ role }) => role)).toEqual([
+			"user",
+		]);
 		expect(
 			f.store.read((db) => f.goals.pendingGoalReportsInTransaction(db)),
 		).toEqual([]);
@@ -244,7 +250,43 @@ test("a report the agency adopted is not shown again", async () => {
 			});
 		});
 		const [view] = f.store.read((db) => work.viewsInTransaction(db));
-		await f.store.write((db) => work.reportedInTransaction(db, view!));
+		const speech = reportSpeech(f, work, view!);
+		const pending = () =>
+			f.store.read((db) => f.goals.pendingGoalReportsInTransaction(db));
+		const messages = () =>
+			f.conversation
+				.get("c1")
+				.messages.filter(({ role }) => role === "assistant");
+		expect(pending()).toHaveLength(1);
+		await expect(
+			f.store.write((db) =>
+				work.reportedInTransaction(db, view!, speech.messageId),
+			),
+		).rejects.toThrow("agency_origin_stale");
+		expect(await speech.send({ routeSpeechInTransaction: () => true })).toBe(
+			"routed",
+		);
+		expect(messages()).toHaveLength(0);
+		expect(pending()).toHaveLength(1);
+		const reopened = reportSpeech(f, work, view!, speech.note);
+		await expect(
+			reopened.send({
+				goalWork: {
+					...work,
+					reportedInTransaction(...args) {
+						work.reportedInTransaction(...args);
+						throw new Error("after_message");
+					},
+				},
+			}),
+		).rejects.toThrow("after_message");
+		expect(messages()).toHaveLength(0);
+		expect(pending()).toHaveLength(1);
+		expect(await reopened.send()).toBe("appended");
+		await expect(
+			reportSpeech(f, work, view!, speech.note).send({}, "another-ticket"),
+		).rejects.toThrow("agency_origin_stale");
+		expect(messages().map(({ id }) => id)).toEqual([speech.messageId]);
 		expect(f.store.read((db) => work.viewsInTransaction(db))).toEqual([]);
 		expect(
 			f.store.read(

@@ -5,24 +5,100 @@ import type {
 	GoalProgress,
 	GoalStore,
 } from "eumenes-agency/agenda/runtime";
+import { repeatedWork } from "./goal-work-confirmation";
 import { goalAccess } from "./goal-progress-context";
-import type { GoalProgressPorts } from "./goal-progress";
+import type {
+	GoalOwnerPort,
+	GoalProgressPorts,
+	OwnerResult,
+} from "./goal-progress";
 
 export const goalPollMs = 5_000;
 export const goalSlotBusy = "goal_work_slot_busy";
+export const receiptUnknown = "goal_receipt_unknown";
+const stopping = "goal_release_pending";
+const answerBusy = "goal_answer_slot_busy";
+
+export function goalWaitReason(row: GoalProgress) {
+	switch (row.state.problem) {
+		case repeatedWork:
+			return "同じ手と根拠では進めないため再送を止めました。新しい資料か別の手段が必要です";
+		case receiptUnknown:
+			return "担当の受付状況を照合中。重複を避けるため確認するまで再送しません";
+		case stopping:
+			return "担当の停止確認待ち。確認するまで実行枠を保持します";
+		case goalSlotBusy:
+		case answerBusy:
+			return "実行枠の空き待ち。空き次第、保存した手から再開します。再指示は不要です";
+		default:
+			return null;
+	}
+}
+
+function checkedReceipt(
+	result: OwnerResult,
+	attempt: GoalAttempt,
+): OwnerResult {
+	if (result.status !== "known") return result;
+	const { observation } = result;
+	const receipt = observation.attempt;
+	return receipt &&
+		observation.producer === attempt.owner &&
+		observation.ref === attempt.dispatchId &&
+		observation.version === String(receipt.ownerRevision) &&
+		receipt.id === attempt.id &&
+		receipt.dispatchId === attempt.dispatchId &&
+		(attempt.ownerRevision === null ||
+			receipt.ownerRevision >= attempt.ownerRevision) &&
+		(attempt.ownerWorkId === null ||
+			receipt.ownerWorkId === attempt.ownerWorkId)
+		? result
+		: { status: "unknown" };
+}
+
+// Lookup is read-only. A missing response cannot establish that the dispatch was absent.
+function lookup(
+	owner: GoalOwnerPort,
+	db: Database,
+	row: GoalProgress,
+	attempt: GoalAttempt,
+): OwnerResult {
+	try {
+		return checkedReceipt(owner.lookupInTransaction(db, row, attempt), attempt);
+	} catch {
+		// Keep the same reservation and check its owner on the next poll.
+	}
+	return { status: "unknown" };
+}
+
 export const goalTerminal = (row: GoalProgress) =>
 	row.phase === "completed" ||
 	row.phase === "withdrawn" ||
 	row.phase === "superseded";
 
-const answerFor = (row: GoalProgress, attemptId?: string) =>
-	row.state.questions.find(
-		(item) =>
-			item.owner &&
-			(!attemptId || item.owner.attemptId === attemptId) &&
-			item.answeredBy &&
-			!item.delivered,
+// GoalStore keeps answered questions for history and appends a new owner question.
+// Select the current question before testing whether it still needs delivery.
+function pendingQuestion(row: GoalProgress, attemptId: string) {
+	const question = row.state.questions.findLast(
+		(item) => item.owner?.attemptId === attemptId,
 	);
+	return question?.delivered ? undefined : question;
+}
+
+function waitingToAnswer(db: Database, goals: GoalStore, row: GoalProgress) {
+	// Only a parked owner has released its slot. While its receipt is unknown it
+	// cannot accept an answer, so it cannot compete for a free slot yet.
+	if (
+		row.currentWorkId ||
+		row.phase === "verifying" ||
+		row.state.problem === receiptUnknown ||
+		!row.state.questions.some((q) => q.owner && q.answeredBy && !q.delivered)
+	)
+		return false;
+	return goals
+		.parkedGoalAttemptsInTransaction(db, goalAccess(row), row)
+		.some((attempt) => !!pendingQuestion(row, attempt.id)?.answeredBy);
+}
 
 export const goalHasParkedWork = (
 	db: Database,
@@ -44,7 +120,7 @@ export function slotTurnByPriority(
 				other.principal === row.principal &&
 				(other.goalId === row.goalId ||
 					other.state.problem === goalSlotBusy ||
-					!!answerFor(other)) &&
+					waitingToAnswer(db, goals, other)) &&
 				!stopped(db, other) &&
 				!!goals.activeProgressInTransaction(db, goalAccess(other), other),
 		);
@@ -119,6 +195,19 @@ export function createGoalReceipts(
 			return null;
 		return scopeAllowed(db, row) && !stopped(db, row) ? permit : null;
 	}
+	function resumeReceipt(db: Database, row: GoalProgress, claimId?: string) {
+		if (!goalWaitReason(row)) return submit(db, row, claimId);
+		advance(
+			db,
+			row,
+			(current) => ({
+				phase: current.phase,
+				dueAtMs: current.dueAtMs,
+				state: { ...current.state, problem: null },
+			}),
+			claimId,
+		);
+	}
 	function acceptObservation(
 		db: Database,
 		row: GoalProgress,
@@ -137,7 +226,8 @@ export function createGoalReceipts(
 					evidence.attempt?.outcome === "running" ? now() + goalPollMs : null,
 			},
 		);
-		if (result.status === "applied") submit(db, result.progress, claimId);
+		if (result.status === "applied")
+			resumeReceipt(db, result.progress, claimId);
 		return result.status;
 	}
 	function pendingParkedReceipt(db: Database, row: GoalProgress) {
@@ -146,9 +236,7 @@ export function createGoalReceipts(
 			goals
 				.parkedGoalAttemptsInTransaction(db, goalAccess(row), row)
 				.find((attempt) => {
-					const question = row.state.questions.find(
-						(item) => item.owner?.attemptId === attempt.id && !item.delivered,
-					);
+					const question = pendingQuestion(row, attempt.id);
 					return (
 						!permitFor(db, row, attempt) ||
 						!question?.owner ||
@@ -173,16 +261,18 @@ export function createGoalReceipts(
 		)) {
 			const live = goals.activeProgressInTransaction(db, access, row);
 			if (!live || !permitFor(db, live, attempt)) continue;
-			const result = ports.owners[attempt.owner]?.lookupInTransaction(
-				db,
-				live,
-				attempt,
-			);
+			const owner = ports.owners[attempt.owner];
+			const result = owner && lookup(owner, db, live, attempt);
 			if (result?.status === "known")
 				acceptObservation(db, live, result.observation);
 		}
 	}
-	function retryReceipt(db: Database, row: GoalProgress, claimId: string) {
+	function retryReceipt(
+		db: Database,
+		row: GoalProgress,
+		claimId: string,
+		reason: string | null = receiptUnknown,
+	) {
 		if (goalTerminal(row)) {
 			const next = goals.deferGoalCleanupInTransaction(
 				db,
@@ -200,7 +290,11 @@ export function createGoalReceipts(
 			(current) => ({
 				phase: current.currentWorkId ? "observing" : current.phase,
 				dueAtMs: now() + goalPollMs,
-				state: current.state,
+				state: {
+					...current.state,
+					problem:
+						reason ?? (goalWaitReason(current) ? null : current.state.problem),
+				},
 			}),
 			claimId,
 		);
@@ -216,7 +310,7 @@ export function createGoalReceipts(
 		}
 		const owner = ports.owners[attempt.owner];
 		const permit = permitFor(db, row, attempt);
-		const answer = answerFor(row, attempt.id);
+		const answer = pendingQuestion(row, attempt.id);
 		const answerText =
 			answer?.answeredBy && ports.sourceText?.(db, answer.answeredBy);
 		const canAnswer =
@@ -228,7 +322,7 @@ export function createGoalReceipts(
 					row.currentWorkId === answer.owner.attemptId));
 		if (!permit || !owner || (!row.currentWorkId && !canAnswer)) {
 			if (!owner || !owner.cancelInTransaction(db, row, attempt)) {
-				retryReceipt(db, row, claimId);
+				retryReceipt(db, row, claimId, stopping);
 				return;
 			}
 			const next = goals.releaseGoalAttemptInTransaction(
@@ -243,19 +337,21 @@ export function createGoalReceipts(
 		}
 		if (answer?.answeredBy) {
 			if (canAnswer && owner.answerInTransaction) {
-				const receipt = owner.lookupInTransaction(db, row, attempt);
+				const receipt = lookup(owner, db, row, attempt);
+				if (receipt.status !== "known") return retryReceipt(db, row, claimId);
+				// A new observation supersedes this turn. Only a replay of the same
+				// owner receipt can authorize delivery of the saved answer.
+				const status = acceptObservation(db, row, receipt.observation, claimId);
+				if (status === "applied") return;
+				const current = receipt.observation.attempt;
 				if (
-					receipt.status === "known" &&
-					receipt.observation.attempt &&
-					(attempt.ownerRevision ?? -1) <
-						receipt.observation.attempt.ownerRevision
-				) {
-					if (
-						acceptObservation(db, row, receipt.observation, claimId) ===
-						"applied"
-					)
-						return;
-				}
+					status !== "replayed" ||
+					current?.ownerRevision !== attempt.ownerRevision ||
+					current.outcome !== "running" ||
+					current.question?.ref !== answer.ref ||
+					current.question.expiresAtMs <= now()
+				)
+					return retryReceipt(db, row, claimId);
 				const alreadyHolding =
 					answer.owner?.released === false && row.currentWorkId === attempt.id;
 				const admission =
@@ -280,18 +376,21 @@ export function createGoalReceipts(
 						row,
 						answer.ref,
 					);
-					if (delivered) submit(db, delivered, claimId);
+					if (delivered) resumeReceipt(db, delivered, claimId);
 					return;
 				}
 				if (admission === "busy") {
-					retryReceipt(db, row, claimId);
+					retryReceipt(db, row, claimId, answerBusy);
 					return;
 				}
 			}
 		}
-		let receipt = owner.lookupInTransaction(db, row, attempt);
+		let receipt = lookup(owner, db, row, attempt);
 		if (receipt.status === "absent" && attempt.ownerWorkId === null)
-			receipt = owner.startInTransaction(db, row, attempt, permit);
+			receipt = checkedReceipt(
+				owner.startInTransaction(db, row, attempt, permit),
+				attempt,
+			);
 		if (receipt.status === "refused") {
 			const next = goals.releaseGoalAttemptInTransaction(
 				db,
@@ -310,7 +409,12 @@ export function createGoalReceipts(
 				throw new Error("goal_receipt_conflict");
 		}
 		// No new receipt version means no additional observation. The next poll still gets its own job.
-		retryReceipt(db, row, claimId);
+		retryReceipt(
+			db,
+			row,
+			claimId,
+			receipt.status === "known" ? null : receiptUnknown,
+		);
 	}
 
 	return {

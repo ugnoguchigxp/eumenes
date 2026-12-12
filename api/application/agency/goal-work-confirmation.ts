@@ -60,6 +60,48 @@ const evidenceOf = ({ context }: Snapshot, step: WorkStep) =>
 		context.evidence.filter(({ ref }) => step.evidenceRefs.includes(ref)),
 	);
 
+export function workAdmission({
+	owner,
+	bindingRevisionId,
+	permitId,
+	permitRevision,
+	operationRef,
+}: Capability) {
+	return { owner, bindingRevisionId, permitId, permitRevision, operationRef };
+}
+
+export const repeatedWork = "goal_unchanged_work";
+
+export function workBasis(
+	row: GoalProgress,
+	snapshot: Snapshot,
+	step: WorkStep,
+	capability: Capability,
+) {
+	const lastWork = goalDigest([
+		bindingOf(capability),
+		step.request,
+		[...step.criterionIds].sort(),
+		evidenceOf(snapshot, step),
+		row.state.configuration?.ref,
+		row.state.questions.flatMap((q) =>
+			q.answeredBy && !isWorkQuestion(q) ? [q.answeredBy] : [],
+		),
+	]);
+	return { lastWork, workInputs: snapshot.workInputs };
+}
+
+export function unchangedWork(
+	previous: { lastWork?: string; workInputs?: readonly string[] },
+	basis: ReturnType<typeof workBasis>,
+) {
+	if (previous.lastWork !== basis.lastWork) return false;
+	// The thought plan's act step has no document selection. Only a new, still
+	// current input can unblock the same operation. Losing an input cannot.
+	const known = new Set(previous.workInputs);
+	return basis.workInputs.every((id) => known.has(id));
+}
+
 export function askForGoalWork(
 	snapshot: Snapshot,
 	step: WorkStep,

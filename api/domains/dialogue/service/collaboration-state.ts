@@ -304,6 +304,7 @@ export function adoptCollaborationState(
 		operationId: string;
 	},
 	proposal: unknown,
+	accept?: (candidate: CollaborationState, host: StateHostContext) => boolean,
 ) {
 	if (!withinJsonLimits(proposal))
 		return { ok: false as const, reason: "json_resource_limit" };
@@ -335,6 +336,8 @@ export function adoptCollaborationState(
 			: { ok: false as const, reason: "operation_identity_conflict" };
 	const checked = proposeStateUpdate(snapshot.state, proposal, snapshot.host);
 	if (!checked.ok) return checked;
+	if (accept && !accept(checked.state, snapshot.host))
+		return { ok: false as const, reason: "candidate_state_invalid" as const };
 	db.query(
 		"UPDATE dialogue_collaboration_states SET body=?,orphaned='[]' WHERE session_id=?",
 	).run(JSON.stringify(checked.state), session.id);

@@ -1,3 +1,4 @@
+import { completionRequestSchema } from "../contracts/collaboration-state";
 import { z } from "zod";
 import type { ControlContract } from "../../inference";
 import { spokenReplyMeasure } from "../../delivery";
@@ -48,8 +49,27 @@ export const specialistSingleSentenceOutputSchema = z.toJSONSchema(
 	{ io: "input" },
 );
 
+const verifiedOutput = output.extend({
+	action: z.enum(["reply", "ask", "invoke", "return", "pass", "discard"]),
+	completion: completionRequestSchema.nullable(),
+	reason: z.enum(["target", "consent", "value"]).nullable(),
+	assumed: z.string().nullable(),
+});
+export const verifiedOutputSchema = (single = false) =>
+	z.toJSONSchema(
+		single
+			? verifiedOutput.extend({
+					text: z
+						.strictObject({ first: sentence, second: z.null() })
+						.nullable(),
+				})
+			: verifiedOutput,
+		{ io: "input" },
+	);
+
 export function structuredSpecialistControl(
 	control: ControlContract,
+	verified = false,
 ): ControlContract {
 	const state = (
 		control.outputSchema as { properties?: { stateUpdate?: unknown } }
@@ -63,7 +83,7 @@ export function structuredSpecialistControl(
 				? "\nstateUpdate の中に入れる JSON の形式は STATE_UPDATE_SCHEMA=" +
 					JSON.stringify(state)
 				: "\nこのターンの stateUpdate には null を入れます。"),
-		outputSchema: specialistOutputSchema,
+		outputSchema: verified ? verifiedOutputSchema() : specialistOutputSchema,
 	};
 }
 
@@ -73,18 +93,27 @@ export class SpecialistOutputError extends Error {
 	}
 }
 
-function parseJsonField(text: string, path: string): unknown {
+function parseJsonField(
+	text: string,
+	path: string,
+	deferInvalidState = false,
+): unknown {
 	try {
 		return JSON.parse(text);
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
+		// Keep a malformed state field invalid so statefulAction can reject just
+		// that update while checking the operation against the last accepted state.
+		if (deferInvalidState) return text;
 		throw new SpecialistOutputError([{ path, code: "invalid_json" }]);
 	}
 }
 
 /** Decode the transport fields before the existing action, tool and state validators run. */
-export function decodeSpecialistOutput(raw: string): unknown {
-	const parsed = output.safeParse(parseJsonField(raw, ""));
+export function decodeSpecialistOutput(raw: string, verified = false): unknown {
+	const parsed = (verified ? verifiedOutput : output).safeParse(
+		parseJsonField(raw, ""),
+	);
 	if (!parsed.success)
 		throw new SpecialistOutputError(
 			parsed.error.issues.slice(0, 8).map(({ path, code }) => ({
@@ -102,6 +131,15 @@ export function decodeSpecialistOutput(raw: string): unknown {
 	} = parsed.data;
 	return {
 		action,
+		...("completion" in parsed.data && parsed.data.completion
+			? { completion: parsed.data.completion }
+			: {}),
+		...("reason" in parsed.data && parsed.data.reason
+			? { reason: parsed.data.reason }
+			: {}),
+		...("assumed" in parsed.data && parsed.data.assumed != null
+			? { assumed: parsed.data.assumed }
+			: {}),
 		...(tool !== null ? { tool } : {}),
 		...(args !== null ? { arguments: parseJsonField(args, "arguments") } : {}),
 		...(text
@@ -109,7 +147,13 @@ export function decodeSpecialistOutput(raw: string): unknown {
 			: {}),
 		...(forward !== null ? { forward } : {}),
 		...(stateUpdate !== null
-			? { stateUpdate: parseJsonField(stateUpdate, "stateUpdate") }
+			? {
+					stateUpdate: parseJsonField(
+						stateUpdate,
+						"stateUpdate",
+						verified && action === "invoke",
+					),
+				}
 			: {}),
 	};
 }

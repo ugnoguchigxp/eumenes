@@ -15,6 +15,7 @@ import {
 } from "../../domains/capabilities/contracts";
 import type { Database } from "bun:sqlite";
 import {
+	inspectDraft,
 	parametric3dExtent,
 	parametric3dLimits,
 	type Caller,
@@ -32,6 +33,8 @@ const TARGET_REF = "builtin:parametric3dTargetRef";
 /** The Forma-Pipe script the session's specialist edits. */
 export const PARAMETRIC3D_SCRIPT_DOCUMENT = "workspace:parametric3d.script@1";
 
+const VERIFIED_DOCUMENT = "workspace:parametric3d.script@2";
+const VERIFIED_BINDING = "binding:parametric3d.studio@6";
 const receiptSchema = z.strictObject({
 	projectId: z.string(),
 	state: z.string(),
@@ -103,6 +106,13 @@ export const describeParametric3dAdapter = () => ({
 				effect: "write" as const,
 			},
 		],
+		[
+			"parametric3d.tilt-verified",
+			{
+				inputSchemaRef: "builtin:parametric3dTiltPart",
+				effect: "write" as const,
+			},
+		],
 		// The screen's 「この保存版に戻す」, naming the work and the draft revision it showed.
 		[
 			"parametric3d.screen-restore",
@@ -154,6 +164,7 @@ export const describeParametric3dAdapter = () => ({
 	projections: new Set(["projection:parametric3d.result@1"]),
 	availability: "availability:parametric3d@1",
 	workspaces: new Map([
+		[VERIFIED_DOCUMENT, { path: "model.forma", mediaType: "text/plain" }],
 		[
 			PARAMETRIC3D_SCRIPT_DOCUMENT,
 			{ path: "model.forma", mediaType: "text/plain" },
@@ -408,6 +419,7 @@ export function createParametric3dAdapter(
 						},
 					};
 				}
+				case "parametric3d.tilt-verified":
 				case "parametric3d.tilt": {
 					if (caller.kind !== "specialist")
 						throw new Error("origin_not_allowed");
@@ -417,6 +429,7 @@ export function createParametric3dAdapter(
 						caller,
 						caller.workRef,
 						parseInput(parametric3dTiltPart, request.input),
+						request.operationName === "parametric3d.tilt-verified",
 					);
 					// No project is needed (a draft may be unsaved): the receipt names the work and its revision.
 					const receipt = {
@@ -513,8 +526,19 @@ export function createParametric3dAdapter(
 			reportInTransaction: (db, workRef) =>
 				workReportText(service.reportFactsInTransaction(db, workRef)),
 			document: {
-				readInTransaction: (db, workRef) =>
-					service.documentInTransaction(db, workRef),
+				readInTransaction(db, workRef) {
+					const draft = service.documentInTransaction(db, workRef);
+					if (!draft) return null;
+					return {
+						...draft,
+						inspection: {
+							bindingRevisionId: VERIFIED_BINDING,
+							documentRef: VERIFIED_DOCUMENT,
+							inspect: (input) =>
+								inspectDraft(service.executor, draft.text, input),
+						},
+					};
+				},
 				check(text) {
 					const checked = service.checkScript(text);
 					return checked.ok

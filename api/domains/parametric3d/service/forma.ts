@@ -193,12 +193,13 @@ function runFormaCli(
 	cli: string,
 	args: string[],
 	script: string,
+	timeout: number = limits.formaTimeoutMs,
 ): { stdout: string; stderr: string; exitCode: number } {
 	const proc = Bun.spawnSync([process.execPath, cli, ...args, "-"], {
 		stdin: Buffer.from(script),
 		stdout: "pipe",
 		stderr: "pipe",
-		timeout: limits.formaTimeoutMs,
+		timeout,
 	});
 	return {
 		stdout: proc.stdout.toString(),
@@ -257,6 +258,7 @@ const EXPORT_CONCURRENCY = 2;
 /** The default executor: Forma as a separate CLI program (never imported, GPL-3.0). */
 export function createFormaCliExecutor(cliPath?: string): FormaExecutor {
 	const cli = resolveFormaCli(cliPath);
+	const observations = lru<unknown>(8);
 	const evalCache = lru<FormaEvalOutcome>(32);
 	const exportCache = lru<Uint8Array>(32);
 	// Library thumbnails get their own room so downloads never evict them.
@@ -317,6 +319,31 @@ export function createFormaCliExecutor(cliPath?: string): FormaExecutor {
 	};
 	return {
 		available: () => cli !== null,
+		observe(script, deadline) {
+			const remaining = deadline - Date.now();
+			if (
+				!cli ||
+				remaining <= 0 ||
+				Buffer.byteLength(script) > limits.scriptBytes
+			)
+				return null;
+			const hit = observations.get(script);
+			if (hit) return hit;
+			const { stdout, exitCode } = runFormaCli(
+				cli,
+				["eval", "--strict", "--scene", "--json", "--critique"],
+				script,
+				Math.min(remaining, limits.formaTimeoutMs),
+			);
+			if (exitCode !== 0 || Date.now() >= deadline) return null;
+			try {
+				const raw: unknown = JSON.parse(stdout);
+				observations.set(script, raw);
+				return raw;
+			} catch {
+				return null;
+			}
+		},
 		eval: (script) => {
 			const hit = evalCache.get(script);
 			if (hit) return hit;

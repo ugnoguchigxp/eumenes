@@ -4,9 +4,19 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
+2026-12-13　合意待ち　[Eumenes Curiosity　空き時間に次の問いを見つける](curiosity-integration-2026-12-13.md)　独立パッケージの tarball 導入、Agency と WorldModel の分担、音声応答の合成データでの受入案。
+
 アーカイブには完了した計画、旧案、2026年12月9日までの残件資料を保管します。外部依存や機器受入を追う GitHub Issues は [旧残件目録の「待ち条件と保留案」](.archived/README.md#待ち条件と保留案) から参照できます。
 
 人物モデルは、一つの toolchain で起動する専用エージェントとして初版を実装しました。採録、決定木の保存、初見の場面での再現を固定試験で確認し、本人参加の評価手順を整えています。 [人物モデルの設計と検証](.archived/person-model-domain-design-2026-12-09.md#10-初版の実装と受入)
+
+## 実装計画（3セッションで着手）
+
+2026-12-13　第3稿　[複合依頼の完遂・自律実行の継続・Personal World・自己改善の分担表](agent-reliability-implementation-plan-2026-12-12.md)　全16票を3セッションに分け、B が通し受入を集約する。[第2稿のレビュー記録](reviews/agent-reliability-2026-12-13.md)
+
+- [A　複合依頼・3D・自己改善](agent-reliability-a-3d-improvement-2026-12-13.md)　F0、C1、C2、I1〜I3（6票）
+- [B　自律実行・複数担当・製品統合](agent-reliability-b-agency-integration-2026-12-13.md)　R1〜R3、C3、PW5、V1（6票）
+- [C　Personal World・WorldModel](agent-reliability-c-world-model-2026-12-13.md)　PW1〜PW4（4票）
 
 ## 従来の索引（説明は整理前の記録）
 

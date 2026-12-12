@@ -15,6 +15,8 @@ import {
 	goalDigest,
 	type prepareGoalSnapshot,
 } from "./goal-progress-context";
+import type { PendingAgencyCalls } from "./llm-port";
+import { withGoalProof, type GoalProof } from "./goal-adoption";
 import type { GoalProgressPorts } from "./goal-progress";
 
 const owner = "registered-goal-design";
@@ -34,7 +36,7 @@ export type Designed =
 export type GoalDesignPreparation = {
 	inputVersion: string;
 	sources: readonly string[];
-	run: (signal: AbortSignal) => Promise<Designed>;
+	run: (signal: AbortSignal, pending?: PendingAgencyCalls) => Promise<Designed>;
 };
 export type AdvanceGoalProgress = (
 	db: Database,
@@ -50,6 +52,7 @@ export function continueAfterDesignFailure(
 	problem: string,
 	preparation: GoalDesignPreparation | null,
 	claimId?: string,
+	proof?: GoalProof,
 ) {
 	return advance(
 		db,
@@ -57,7 +60,7 @@ export function continueAfterDesignFailure(
 		(current) => ({
 			phase: "ready",
 			state: {
-				...current.state,
+				...withGoalProof(current.state, proof),
 				problem,
 				watch: null,
 				next: null,
@@ -237,9 +240,9 @@ export function createGoalDesignDocuments(ports: {
 			memory: [],
 			notes,
 		};
-		const run = async (signal: AbortSignal) => {
+		const run = async (signal: AbortSignal, pending?: PendingAgencyCalls) => {
 			const generate = createRegisteredGoalDesignGenerator(async (request) => {
-				const llm = ports.llm(row.progressVersion);
+				const llm = ports.llm(row.progressVersion, pending);
 				const completion = {
 					purpose: "think" as const,
 					prompt: request.data,
@@ -251,7 +254,8 @@ export function createGoalDesignDocuments(ports: {
 					},
 					maxOutputTokens: 2400,
 				};
-				const { value } = await llm.complete(completion, request.signal);
+				const candidate = await llm.complete(completion, request.signal);
+				const { value } = candidate;
 				request.signal.throwIfAborted();
 				try {
 					return validateRegisteredGoalDesign(designInput, value);
@@ -261,6 +265,7 @@ export function createGoalDesignDocuments(ports: {
 						error.message !== invalidGoalCriterionQuote
 					)
 						throw error;
+					pending?.discard(candidate);
 					const { criteria } = request.schema.parse(value);
 					const fields = criteria.flatMap(({ sourceQuote }, index) =>
 						source.includes(sourceQuote)

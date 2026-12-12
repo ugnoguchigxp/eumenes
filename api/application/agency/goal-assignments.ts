@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
+import { goalDigest } from "./goal-progress-context";
 import type { AgendaScope } from "./always-on-scope";
 
 /**
@@ -40,8 +41,12 @@ export type GoalWorkPort = {
 	viewsInTransaction(db: Database): readonly GoalWorkView[];
 	/** When the goals' own quiet ends for a question it holds back now (null: none is held). */
 	heldUntilInTransaction(db: Database): number | null;
-	/** The report was made a note and is the agent's to tell: it is not delivered another way. */
-	reportedInTransaction(db: Database, view: GoalWorkView): void;
+	/** Called only in the transaction appending the agent's report to the original conversation. */
+	reportedInTransaction(
+		db: Database,
+		view: GoalWorkView,
+		messageId: string,
+	): void;
 	/** The user's answer, change or call-off, in words of theirs (`messageId`), handed to the goal. */
 	control(input: {
 		conversationId: string;
@@ -55,6 +60,12 @@ export type GoalWorkPort = {
 
 const goalKey = (view: Pick<GoalWorkView, "goalId" | "revision">) =>
 	`${view.goalId}@${view.revision}`;
+// One stable report reference across the checkpoint, a reissued ticket and the eventual message.
+// Other notes use a random hexadecimal suffix. No inferred links to legacy notes.
+export const goalNoteId = (view: GoalWorkView) =>
+	"ng" + goalDigest([view.conversationId, goalKey(view), view.report!.id]);
+export const isGoalNote = (id: string | null): id is string =>
+	!!id && /^ng[0-9a-f]{64}$/u.test(id);
 export const goalTicketOf = (
 	c: AgendaScope,
 	view: Pick<GoalWorkView, "goalId" | "revision">,
@@ -76,6 +87,15 @@ export function offerGoalItems(
 	let changed = false;
 	for (const view of views) {
 		if (view.conversationId !== c.id || goalTicketOf(c, view)) continue;
+		if (
+			view.report &&
+			c.agent
+				.view()
+				.items.some(
+					(item) => item.kind === "talk" && item.noteId === goalNoteId(view),
+				)
+		)
+			continue;
 		const made = c.agent.requestResearch({
 			text: view.text,
 			at: now,
@@ -88,10 +108,26 @@ export function offerGoalItems(
 	return changed;
 }
 
-/**
- * The agent issued the goal's item: it is held as a ticket of the goal, with no work started (the goal runs on its
- * own). The item's words name the goal; a goal that went meanwhile leaves the ticket unknown, and the item fails.
- */
+/** Before issue, only the original user reference and the item's words can identify a goal. */
+export function goalForItem(
+	views: readonly GoalWorkView[],
+	conversationId: string,
+	item: { text: string; refs: readonly string[] },
+	goal?: AgendaResearchTicket["goal"],
+) {
+	const matches = views.filter(
+		(candidate) =>
+			candidate.conversationId === conversationId &&
+			item.refs.includes(candidate.sourceMessageId) &&
+			(goal
+				? candidate.goalId === goal.goalId &&
+					candidate.revision === goal.revision
+				: candidate.text.trim() === item.text.trim()),
+	);
+	return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Issue a ticket for the existing goal without starting another work item. */
 export function goalTicket(
 	ticket: {
 		id: string;
@@ -104,11 +140,10 @@ export function goalTicket(
 	views: readonly GoalWorkView[],
 	conversationId: string,
 ): AgendaResearchTicket | null {
-	const view = views.find(
-		(candidate) =>
-			candidate.conversationId === conversationId &&
-			candidate.text.trim() === itemText.trim(),
-	);
+	const view = goalForItem(views, conversationId, {
+		refs: ticket.refs,
+		text: itemText,
+	});
 	return view
 		? {
 				id: ticket.id,
@@ -142,7 +177,7 @@ export function goalNote(
 			: []),
 	].join("\n\n");
 	return {
-		id: `n${crypto.randomUUID().slice(0, 8)}`,
+		id: goalNoteId(view),
 		title,
 		summary: report.text.replace(/\s+/gu, " ").slice(0, 200),
 		markdown: `# ${title}\n\n${body}`,

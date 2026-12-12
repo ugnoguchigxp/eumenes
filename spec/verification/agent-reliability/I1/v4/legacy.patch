@@ -1,0 +1,94 @@
+--- a/api/domains/parametric3d/service/tilt.ts
++++ b/api/domains/parametric3d/service/tilt.ts
+@@ -184,2 +184 @@
+-	const inspect = parseJson<FormaInspect>(row.inspect_json);
+-	if (!script || !inspect) return fail("script_empty");
++	if (!script) return fail("script_empty");
+@@ -190 +189,5 @@
+-	const parts = scene ? partBounds(scene) : inspect.parts;
++	// Older saved versions may have script text but no display projection.
++	const parts = scene
++		? partBounds(scene)
++		: parseJson<FormaInspect>(row.inspect_json)?.parts;
++	if (!parts) return fail("script_empty");
+@@ -195 +198,3 @@
+-			`部品: ${inspect.parts.map(({ name }) => name).join(", ")}`.slice(0, 200),
++			verified
++				? undefined
++				: `部品: ${parts.map(({ name }) => name).join(", ")}`.slice(0, 200),
+--- a/api/domains/parametric3d/service/verification.ts
++++ b/api/domains/parametric3d/service/verification.ts
+@@ -240 +240 @@
+-	if (operation && Date.now() < deadline) {
++	if (operation && checks.length > 0 && Date.now() < deadline) {
+--- a/api/domains/parametric3d/test/verification.test.ts
++++ b/api/domains/parametric3d/test/verification.test.ts
+@@ -2 +2,8 @@
+-import { createFormaCliExecutor, type FormaExecutor, inspectDraft } from "..";
++import { Database } from "bun:sqlite";
++import {
++	createParametric3d,
++	migrations,
++	createFormaCliExecutor,
++	type FormaExecutor,
++	inspectDraft,
++} from "..";
+@@ -203,0 +211,58 @@
++real(
++	"a legacy draft with no stored summary is remeasured before verified tilt",
++	async () => {
++		const db = new Database(":memory:");
++		try {
++			for (const m of migrations) db.exec(m.sql);
++			db.run(
++				"INSERT INTO parametric3d_projects VALUES('saved','default','chair',?,NULL,1,0,0)",
++				[upright],
++			);
++			const service = createParametric3d({ executor: cli });
++			const { workRef } = service.openWorkInTransaction(db, {
++				sessionId: "s",
++				targetRef: "saved",
++			});
++			service.beginTurnInTransaction(db, workRef, "run");
++			const caller = { kind: "specialist" as const, workRef, runId: "run" };
++			const input = {
++				part: "back",
++				degrees: 15,
++				topToward: "+y" as const,
++				keep: "bottom" as const,
++			};
++			const missing = createParametric3d({
++				executor: { ...cli, observe: () => null },
++			});
++			expect(() =>
++				missing.tiltInTransaction(db, caller, workRef, input, true),
++			).toThrow("tilt_measure_failed");
++			expect(service.workInTransaction(db, workRef)?.draft_revision).toBe(0);
++			const result = service.tiltInTransaction(
++				db,
++				caller,
++				workRef,
++				input,
++				true,
++			);
++			expect(result.revision).toBe(1);
++			const draft = service.workInTransaction(db, workRef)!;
++			const { angle, contact } = await measureBox(draft.script);
++			expect(Math.abs(angle - 15)).toBeLessThan(tolerance);
++			expect(contact).toBe(true);
++			expect(draft.inspect_json).not.toBeNull();
++		} finally {
++			db.close();
++		}
++	},
++);
++test("an empty condition list grants no operation even on a blank draft", () => {
++	for (const tool of ["doc.write", "parametric3d.restore-version"])
++		expect(
++			inspectDraft(cli, "", {
++				...options,
++				requirements: [],
++				operation: { tool, arguments: {} },
++			}).allowed,
++		).toBe(false);
++});

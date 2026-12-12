@@ -2,13 +2,17 @@ import { runRespond } from "eumenes-agency";
 import { z } from "zod";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
+import {
+	requireAssignmentUser,
+	assignmentVersion,
+} from "./assignment-references";
 import { workRoot } from "./always-on-flow";
 import {
 	ASSIGNMENT_ACTIONS,
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 import type { AgendaScope } from "./always-on-scope";
-import { GOAL_ASSIGNEE } from "./goal-assignments";
+import { GOAL_ASSIGNEE, goalForItem } from "./goal-assignments";
 import type { AgencyHostDeps } from "./host-types";
 
 /** The conversation's `delegate`: an operation on work already handed over comes through it too. */
@@ -98,6 +102,7 @@ export async function controlAssignment(input: {
 	arguments: string;
 	/** The user's message the reply answers; the toolchain checks the words are the user's. */
 	messageId: string | undefined;
+	observed?: ReadonlyMap<string, string>;
 	at: number;
 	/** Saves the checkpoint of the host (what `startResearch` saves with). */
 	save(): Promise<boolean>;
@@ -128,24 +133,36 @@ export async function controlAssignment(input: {
 	const state = deps.state;
 	if (!state) return { content: "refused: agency_unavailable" };
 	// Every operation is the user's: a reply to no words of theirs (a notice, its own speech) changes nothing.
-	if (!input.messageId) return { content: "refused: utterance_required" };
+	const messageId = input.messageId;
+	if (!messageId) return { content: "refused: utterance_required" };
 	if (parsed.action === "cancel") {
 		const entry = c.assignments.get(item.id);
 		if (ticket) {
 			// The scope lets go of the work before the cancel is awaited: a result that comes meanwhile is the cancelled
 			// work's, and finds no ticket to be adopted as a failure.
 			c.tickets = c.tickets.filter((t) => t !== ticket);
+			const observed = c.observed.get(ticket.id);
 			c.observed.delete(ticket.id);
 			c.assignments.delete(item.id);
 			try {
-				await deps.store.write((db) =>
-					state.cancelInTransaction(db, workRoot(c, ticket.id)),
-				);
+				await deps.store.write((db) => {
+					requireAssignmentUser(deps, db, c.id, messageId);
+					state.cancelInTransaction(db, workRoot(c, ticket.id));
+				});
 			} catch (error) {
 				// Not cancelled: the work goes on as it was.
 				c.tickets.push(ticket);
+				if (observed !== undefined) c.observed.set(ticket.id, observed);
 				if (entry) c.assignments.set(item.id, entry);
 				return { content: `refused: ${toErrorCode(error, "cancel_failed")}` };
+			}
+		} else {
+			try {
+				deps.store.read((db) =>
+					requireAssignmentUser(deps, db, c.id, messageId),
+				);
+			} catch {
+				return { content: "refused: utterance_required" };
 			}
 		}
 		c.assignments.delete(item.id);
@@ -167,14 +184,30 @@ export async function controlAssignment(input: {
 		return { content: "refused: not_started（担当はまだ始めていない）" };
 	const { action, text } = parsed;
 	try {
-		await deps.store.write((db) =>
+		await deps.store.write((db) => {
+			requireAssignmentUser(deps, db, c.id, messageId);
+			if (!c.tickets.includes(ticket)) throw new Error("assignment_ended");
+			const root = workRoot(c, ticket.id);
+			const view = state.assignmentViewInTransaction(db, root);
+			if (!view || view.conversationId !== c.id || view.result)
+				throw new Error("assignment_ended");
+			if (action === "answer") {
+				const shown = (input.observed ?? c.observed).get(ticket.id);
+				if (
+					!shown ||
+					!view.question ||
+					view.status !== "waiting_user" ||
+					JSON.parse(shown)[2] !== assignmentVersion(view)
+				)
+					throw new Error("question_changed");
+			}
 			state.controlAssignmentInTransaction(
 				db,
-				workRoot(c, ticket.id),
+				root,
 				{ action, text, question: item.question ?? null },
-				input.messageId!,
-			),
-		);
+				messageId,
+			);
+		});
 	} catch (error) {
 		// An answer the question cannot take is told the shape it needs, so it can be answered again.
 		const schema = (error as { inputSchema?: unknown }).inputSchema;
@@ -203,7 +236,13 @@ async function controlGoal(input: {
 	deps: AgencyHostDeps;
 	c: AgendaScope;
 	parsed: z.infer<typeof args>;
-	item: { id: string; text: string; question?: string | null };
+	item: {
+		id: string;
+		text: string;
+		refs: readonly string[];
+		question?: string | null;
+	};
+	observed?: ReadonlyMap<string, string>;
 	/** Absent while the agent has not issued the item yet (or after a restart, until it does). */
 	ticket: AgendaResearchTicket | undefined;
 	messageId: string | undefined;
@@ -216,23 +255,19 @@ async function controlGoal(input: {
 	if (!input.messageId) return { content: "refused: utterance_required" };
 	if (parsed.action !== "cancel" && !parsed.text)
 		return { content: "refused: text_required" };
-	// The goal is the ticket's; before the agent issued the item, the one its words name in this conversation.
-	const view = deps.store
-		.read((db) => work.viewsInTransaction(db))
-		.find((candidate) =>
-			ticket?.goal
-				? candidate.goalId === ticket.goal.goalId &&
-					candidate.revision === ticket.goal.revision
-				: candidate.conversationId === c.id &&
-					candidate.text.trim() === item.text.trim(),
-		);
+	const view = deps.store.read((db) =>
+		goalForItem(work.viewsInTransaction(db), c.id, item, ticket?.goal),
+	);
 	if (!view) return { content: "refused: assignment_ended" };
-	// The answer is to the question the user was asked: one the goal no longer asks is not answered by it.
+	const shown = ticket && (input.observed ?? c.observed).get(ticket.id);
 	if (
 		(parsed.action === "answer" ||
 			parsed.action === "approve" ||
 			parsed.action === "decline") &&
-		(!view.question || view.question.prompt !== item.question)
+		(!shown ||
+			!view.question ||
+			view.question.prompt !== item.question ||
+			JSON.parse(shown)[2] !== view.question.ref)
 	)
 		return { content: "refused: goal_question_not_current" };
 	let content: string;

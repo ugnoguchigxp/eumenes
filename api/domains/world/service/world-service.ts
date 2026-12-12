@@ -41,7 +41,7 @@ import {
 	writeRestoreEpoch,
 	type FeedCursorRow,
 } from "../repository";
-import { upsertDependent } from "../repository/lifecycle";
+import { awaitingWorldForget, upsertDependent } from "../repository/lifecycle";
 import {
 	assertionSourceRefs,
 	isMemoryStateItem,
@@ -70,6 +70,18 @@ const PROTECTIVE_KINDS: ReadonlySet<WorldOperation["kind"]> = new Set([
 	"rebuild",
 ]);
 
+/** Leave access denials to the package. An ungranted caller cannot probe the host's forget ledger. */
+function pendingBeforeApply(
+	db: Database,
+	{ access, scope }: Pick<WorldApplyRequest, "access" | "scope">,
+) {
+	return (
+		access.principal === scope.principal &&
+		access.scopeKeys.includes(scope.scopeKey) &&
+		awaitingWorldForget(db, scope, "package")
+	);
+}
+
 /** Only initial inbox staging may precede the ON flag; it cannot adopt or extract content. */
 function writeGuard(
 	db: Database,
@@ -88,6 +100,16 @@ function writeGuard(
 		return refusal("blocked", "WORLD_RECOVERY_REQUIRED");
 	if (!readHostState(db).enabled && !initial)
 		return refusal("blocked", "WORLD_DISABLED");
+	// The same feed page can retract one source and receive another. Empty
+	// or rejected events also advance a cursor without using any evidence.
+	const op = request.operation;
+	const metadataOnly =
+		op?.kind === "inbox.receive" ||
+		(op?.kind === "candidate.settle" &&
+			op.assertions?.length === 0 &&
+			(!op.manifest || op.manifest.dependencies?.length === 0));
+	if (!metadataOnly && pendingBeforeApply(db, request))
+		return refusal("blocked", "WORLD_RECOVERY_REQUIRED");
 	return null;
 }
 
@@ -148,6 +170,45 @@ function schemaInTransaction(db: Database): WorldSchemaStatus {
 		: "current";
 }
 
+function hostChecks(
+	db: Database,
+	scope: ScopeRef,
+	access: AccessContext,
+	states: HostChecks["sourceSnapshot"]["states"],
+): HostChecks {
+	return {
+		gate: "open",
+		sourceSnapshot: { states },
+		forgetEpoch: readForgetEpoch(db, scope.principal, scope.scopeKey),
+		restoreEpoch: readHostState(db).restoreEpoch,
+		// The same value the access carries (and the memory service uses).
+		policyRevision: access.policyRevision,
+	};
+}
+
+function createReadGuard(gate: WorldHostGate | undefined) {
+	const closed = () => gate !== undefined && !gate.isOpen();
+	const readBlocked = (
+		db: Database,
+		request: WorldReadRequest | WorldHistoryRequest,
+	) => closed() || pendingBeforeApply(db, request);
+
+	function statusInTransaction(db: Database, scope?: ScopeRef): WorldStatus {
+		const { enabled } = readHostState(db);
+		const schema = schemaInTransaction(db);
+		return {
+			enabled,
+			schema,
+			usable:
+				enabled &&
+				schema === "current" &&
+				(!scope || (!closed() && !awaitingWorldForget(db, scope, "host"))),
+		};
+	}
+
+	return { readBlocked, statusInTransaction };
+}
+
 /**
  * Composition of World, the host SourceAdapters and Memory. Thin glue: all
  * World semantics and SQL stay in `eumenes-world-model`; this file builds
@@ -173,27 +234,7 @@ export function createWorldService(options: WorldServiceOptions) {
 		policyRevision: options.policyRevision(db),
 	});
 
-	function hostChecks(
-		db: Database,
-		scope: ScopeRef,
-		access: AccessContext,
-		states: HostChecks["sourceSnapshot"]["states"],
-	): HostChecks {
-		return {
-			gate: "open",
-			sourceSnapshot: { states },
-			forgetEpoch: readForgetEpoch(db, scope.principal, scope.scopeKey),
-			restoreEpoch: readHostState(db).restoreEpoch,
-			// The same value the access carries (and the memory service uses).
-			policyRevision: access.policyRevision,
-		};
-	}
-
-	function statusInTransaction(db: Database): WorldStatus {
-		const { enabled } = readHostState(db);
-		const schema = schemaInTransaction(db);
-		return { enabled, schema, usable: enabled && schema === "current" };
-	}
+	const { readBlocked, statusInTransaction } = createReadGuard(options.gate);
 
 	/**
 	 * Entity operations applied by this process (a rolled-back one still counts). World lists one
@@ -300,7 +341,7 @@ export function createWorldService(options: WorldServiceOptions) {
 		includeExcluded = false,
 	): WorldReadResult {
 		requireTransaction(db);
-		if (options.gate && !options.gate.isOpen())
+		if (readBlocked(db, request))
 			return { status: "blocked", reasonCode: "WORLD_RECOVERY_REQUIRED" };
 		if (!readHostState(db).enabled)
 			return { status: "blocked", reasonCode: "WORLD_DISABLED" };
@@ -359,7 +400,7 @@ export function createWorldService(options: WorldServiceOptions) {
 		request: WorldHistoryRequest,
 	): WorldHistoryReadResult {
 		requireTransaction(db);
-		if (options.gate && !options.gate.isOpen())
+		if (readBlocked(db, request))
 			return { status: "blocked", reasonCode: "WORLD_RECOVERY_REQUIRED" };
 		if (!readHostState(db).enabled)
 			return { status: "blocked", reasonCode: "WORLD_DISABLED" };

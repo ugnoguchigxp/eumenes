@@ -98,7 +98,15 @@ export async function invokeSpecialistTool(
 			record(tx, { ok: false, error });
 		});
 	/** Check the authority of every result used to choose this operation before any mutation. */
+	const beforeCommit = () => {
+		if (input.verifiedRevision === undefined) return;
+		signal.throwIfAborted();
+		if (Date.now() >= input.deadline)
+			throw new Error("specialist_turn_timeout");
+	};
 	const authorized = (tx: Database) => {
+		if (input.verifiedRevision !== undefined && Date.now() >= input.deadline)
+			throw new Error("specialist_turn_timeout");
 		stillMine(tx);
 		signal.throwIfAborted();
 		for (const receipt of receipts)
@@ -208,6 +216,7 @@ export async function invokeSpecialistTool(
 		const outcome = await deps.store.write((tx) => {
 			authorized(tx);
 			const done = runDocTool(tx, document, tool, action.arguments, input);
+			beforeCommit();
 			record(tx, {
 				ok: done.ok,
 				...(!done.ok ? { error: done.error } : {}),
@@ -280,6 +289,7 @@ export async function invokeSpecialistTool(
 				workRef: input.workRef,
 				prepared,
 			});
+			beforeCommit();
 			const revision = (done.answerContext as { revision?: unknown } | null)
 				?.revision;
 			record(tx, {
@@ -295,7 +305,12 @@ export async function invokeSpecialistTool(
 			handoff: result.specialistHandoff,
 		};
 	} catch (error) {
-		if (error instanceof StaleTurn || signal.aborted) throw error;
+		if (
+			error instanceof StaleTurn ||
+			signal.aborted ||
+			(error instanceof Error && error.message === "specialist_turn_timeout")
+		)
+			throw error;
 		const code = safeCode(error, "operation_failed");
 		// A short repair hint the operation attached (never a definition): data for the next call.
 		const detail = (error as { detail?: unknown }).detail;

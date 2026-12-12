@@ -92,6 +92,11 @@ function turnDocument(
 		: null;
 	if (!declared || !document) return null;
 	return {
+		...(document.inspection?.bindingRevisionId === set.bindingRevisionId &&
+		document.inspection.documentRef === declared.ref &&
+		set.agent.collaborationState === "host-bound"
+			? { verified: true as const }
+			: {}),
 		path: declared.path,
 		revision: document.revision,
 		title: document.title,
@@ -142,16 +147,18 @@ export function prepareSpecialistPrompt(
 		set.agent.handoffMaterials && hostEvent === null
 			? specialistHandoffMaterials(deps, tx, session.id)
 			: [];
+	const verified = document?.verified && hostEvent === null;
 	const control = specialistControl(
 		set,
 		[
-			...documentTools(set, document?.outlined ?? false),
+			...documentTools(set, document?.outlined ?? false, verified),
 			...(guidance ? [guidance] : []),
 			...(materials.length ? [materialReadTool] : []),
 			...specialistReadTools(deps, tx).map(readToolDefinition),
 		],
 		hostEvent !== null,
 		sharedPersona(deps, tx),
+		verified,
 	);
 	const delivery =
 		candidates?.length && document
@@ -169,7 +176,7 @@ export function prepareSpecialistPrompt(
 		privateContext &&
 		observedSpecialistActionSchema(privateContext.proposalIds);
 	const modelControl = delivery
-		? structuredSpecialistControl(control)
+		? structuredSpecialistControl(control, verified)
 		: observedReplySchema
 			? { ...control, outputSchema: observedReplySchema }
 			: control;
@@ -224,6 +231,7 @@ export function prepareSpecialistPrompt(
 		});
 	return {
 		control: modelControl,
+		...(verified ? { verifiedRevision: document.revision } : {}),
 		messages,
 		...(privateContext && observedReplySchema
 			? {

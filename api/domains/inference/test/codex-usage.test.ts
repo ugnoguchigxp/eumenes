@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureLogging } from "../../../infrastructure/logger";
+import { waitFor } from "../../../infrastructure/wait-for";
 import { createCodexHost } from "../adapters/codex-host";
 import { codexUsage } from "../adapters/codex-usage";
 import { codexCall, fakeCodex, user } from "./codex.fixture";
@@ -205,22 +206,54 @@ test("usage updates are recorded even when the SDK turn fails after reporting cu
 	]).toEqual([1000, 100, 400, 0]);
 });
 
-test("native Web search is isolated and requires a completed search in the current turn", async () => {
-	const codex = await fakeCodex();
-	try {
-		const agents = codex.agents(codex.host());
-		const run = (nativeWebSearch?: true) =>
-			agents.run(codexCall([user("public lookup")], { nativeWebSearch }));
-		expect((await run()).text).toBe("answer");
-		await codex.behave({ search: "other" });
-		await expect(run(true)).rejects.toThrow("cloud_agent_web_search_missing");
-		await codex.behave({ search: "this" });
-		expect((await run(true)).text).toBe("answer");
-		const argv = (await codex.of("spawn")).map((r) => r.params.argv.join(" "));
-		expect(argv).toHaveLength(2);
-		expect(argv[0]).toContain('web_search="disabled"');
-		expect(argv[1]).toContain('web_search="live"');
-	} finally {
-		await codex.cleanup();
-	}
-});
+test.each(["deleting", "exited"] as const)(
+	"native Web search is isolated and requires a completed search in the current turn (previous process %s)",
+	async (phase) => {
+		const codex = await fakeCodex();
+		const processes: string[] = [];
+		configureLogging({
+			level: "info",
+			destination: {
+				write(line) {
+					const entry = JSON.parse(line);
+					if (entry.event === "inference.codex_process")
+						processes.push(entry.outcome);
+				},
+			},
+		});
+		try {
+			const agents = codex.agents(codex.host());
+			const run = (nativeWebSearch?: true) =>
+				agents.run(codexCall([user("public lookup")], { nativeWebSearch }));
+			expect((await run()).text).toBe("answer");
+			const deleting = phase === "deleting";
+			await codex.behave({ search: "other", deferDeleteReply: deleting });
+			await expect(run(true)).rejects.toThrow("cloud_agent_web_search_missing");
+			// A failed turn retires its thread asynchronously. Fix the order of
+			// deletion and the next call instead of racing the process sweep.
+			await waitFor(async () => (await codex.of("thread/delete")).length === 1);
+			if (!deleting) await waitFor(() => processes.includes("exited"));
+			await codex.behave({ search: "this" });
+			expect((await run(true)).text).toBe("answer");
+			const spawns = await codex.of("spawn");
+			expect(spawns).toHaveLength(deleting ? 2 : 3);
+			expect(spawns[0]!.params.argv).toContain('web_search="disabled"');
+			for (const spawn of spawns.slice(1))
+				expect(spawn.params.argv).toContain('web_search="live"');
+			const turns = await codex.of("turn/start");
+			expect(turns.map((t) => t.pid)).toEqual([
+				spawns[0]!.pid,
+				spawns[1]!.pid,
+				spawns.at(-1)!.pid,
+			]);
+			const failed = turns[1]!.params.threadId;
+			expect((await codex.of("thread/delete"))[0]!.params.threadId).toBe(
+				failed,
+			);
+			expect(turns[2]!.params.threadId).not.toBe(failed);
+		} finally {
+			await codex.cleanup();
+			configureLogging({ level: "silent" });
+		}
+	},
+);

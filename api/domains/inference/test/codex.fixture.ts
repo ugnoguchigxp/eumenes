@@ -32,6 +32,8 @@ export type FakeBehavior = {
 	deltas?: number;
 	/** `thread/delete` is answered with an error and leaves its record file. */
 	deleteFails?: boolean;
+	/** Acknowledge deletion only when this process receives the next thread/start. */
+	deferDeleteReply?: boolean;
 	/** What `debug models` prints; absent: the CLI has no catalog to print (it exits with an error). */
 	catalog?: unknown;
 };
@@ -71,6 +73,7 @@ if (process.argv[2] === "debug" && process.argv[3] === "models") {
 }
 note({ method: "spawn", params: { argv: process.argv.slice(2), home: process.env.CODEX_HOME, cwd: process.cwd(), key: process.env.CODEX_API_KEY ?? null } });
 const threads = new Map();
+const pendingDeleteReplies = [];
 let n = 0;
 const running = new Map();
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -84,6 +87,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	if (m.method === "initialize") out({ id: m.id, result: {} });
 	else if (m.method === "model/list") out({ id: m.id, result: { data: [{ model: "fixture-model", displayName: "fixture", inputModalities: ["text", "image"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }, { reasoningEffort: "high", description: "" }, { reasoningEffort: "xhigh", description: "" }], defaultReasoningEffort: "high" }], nextCursor: null } });
 	else if (m.method === "thread/start") {
+		for (const id of pendingDeleteReplies.splice(0)) out({ id, result: {} });
 		const id = "thread-" + process.pid + "-" + ++n;
 		threads.set(id, { turns: [], total: { input: 0, output: 0, cached: 0 }, ephemeral: m.params.ephemeral !== false });
 		mkdirSync(sessions(), { recursive: true });
@@ -102,7 +106,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		else {
 			threads.delete(m.params.threadId);
 			rmSync(join(sessions(), "rollout-" + m.params.threadId + ".jsonl"), { force: true });
-			out({ id: m.id, result: {} });
+			if (behave().deferDeleteReply) pendingDeleteReplies.push(m.id);
+			else out({ id: m.id, result: {} });
 		}
 	} else if (m.method === "turn/interrupt") {
 		out({ id: m.id, result: {} });

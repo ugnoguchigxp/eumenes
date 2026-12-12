@@ -126,7 +126,13 @@ export function createWorldClaims(options: WorldClaimsOptions) {
 
 	function status(ctx: WorldClaimsContext): WorldClaimsStatus {
 		const host = options.state();
-		const world_ = store.readSnapshot((db) => world.statusInTransaction(db));
+		const scopeKey = resolveScope(ctx, undefined);
+		const world_ = store.readSnapshot((db) =>
+			world.statusInTransaction(
+				db,
+				scopeKey === null ? undefined : { principal: ctx.principal, scopeKey },
+			),
+		);
 		return {
 			mode: host.mode,
 			enabled: world_.enabled,

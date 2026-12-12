@@ -115,6 +115,33 @@ export type RejectedDraft = {
 	createdAt: string;
 };
 
+/** A read-only check of a particular draft. Only the registered binding may use it. */
+export type WorkInspection = {
+	bindingRevisionId: string;
+	documentRef: string;
+	inspect(input: {
+		requirements: Array<{
+			id: string;
+			target: string;
+			fromCurrentRequest: boolean;
+			check: Record<string, unknown>;
+		}>;
+		initialText: string;
+		deadline: number;
+		operation?: { tool: string; arguments: Record<string, unknown> };
+	}): {
+		allowed: boolean;
+		integrity: "met" | "unmet" | "unverified";
+		checks: Array<{
+			id: string;
+			status: "met" | "unmet" | "unverified";
+			reason: string;
+			observed?: number;
+		}>;
+		summary: string;
+	};
+};
+
 /**
  * The text document of a work (spec subagent-task-and-session-agents 2026-10-18 §7.2). The domain owns
  * its canonical text (the same value always gives the same text), its fixing and its strict check; the
@@ -130,6 +157,7 @@ export interface WorkDocumentAdapter {
 		title: string;
 		text: string;
 		rejected: RejectedDraft | null;
+		inspection?: WorkInspection;
 	} | null;
 	/** Read text into a value, fix what the domain fixes, check it strictly. Makes no revision. */
 	check(

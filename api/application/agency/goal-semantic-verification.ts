@@ -3,6 +3,7 @@ import type { LlmPort } from "eumenes-agency";
 import type { GoalEvidence, GoalProgress } from "eumenes-agency/agenda/runtime";
 import { z } from "zod";
 import { goalDigest } from "./goal-progress-context";
+import type { PendingAgencyCalls } from "./llm-port";
 import type { GoalProgressPorts } from "./goal-progress";
 
 export const goalDocumentCheckRef = "goal-document-condition";
@@ -98,13 +99,14 @@ export function createGoalSemanticVerification(ports: {
 			documents: ReturnType<typeof documents>;
 		}[],
 		signal: AbortSignal,
+		pending?: PendingAgencyCalls,
 	) {
 		const sources = [
 			...new Set(
 				selected.flatMap((item) => item.documents.flatMap((doc) => doc.inputs)),
 			),
 		];
-		const receipt = await ports.llm(row.progressVersion).complete(
+		const receipt = await ports.llm(row.progressVersion, pending).complete(
 			{
 				purpose: "think",
 				system: [
@@ -159,8 +161,10 @@ export function createGoalSemanticVerification(ports: {
 					? null
 					: "指定された証拠に、照合できる保存済みの文書がありません。文書照合は文書IDの資料だけを照合します。";
 		const judged = selected.filter((item) => !unjudged(item.documents));
-		return async (signal) => {
-			const assessment = judged.length ? await assess(row, judged, signal) : [];
+		return async (signal, pending) => {
+			const assessment = judged.length
+				? await assess(row, judged, signal, pending)
+				: [];
 			return selected.map(({ criterionId, documents: docs }) => {
 				const refusal = unjudged(docs);
 				const assessed = refusal

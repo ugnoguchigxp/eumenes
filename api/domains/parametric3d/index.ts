@@ -13,3 +13,4 @@ export {
 	type FormaExecutor,
 	type FormaInspect,
 } from "./contracts";
+export { inspectDraft } from "./service/verification";

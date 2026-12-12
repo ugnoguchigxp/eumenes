@@ -1,0 +1,683 @@
+{
+  "baseline": {
+    "pw1Input": "feab23c04ef6800e53b68efd7ea403e40938b684dd7c184fcf1f27ec4898d6d1",
+    "pw2Input": "814db9223a2abf1eccb3a67ba182ea4850c400394b71e2f7b2b3cd776c069e98",
+    "tests": {
+      "pw1-part.log": {
+        "sha256": "773a17549aab33a66a10df89bca903fbbb3b5c1d808f55ef7f34884305b51e37",
+        "passed": 40,
+        "failed": 0,
+        "files": 4,
+        "failedTests": []
+      },
+      "pw1-first.log": {
+        "sha256": "929e3a2475cbfb786d6cab9ecdc888f64e64169ad4e6c1141ffa579a3b64a77e",
+        "passed": 3,
+        "failed": 1,
+        "files": 1,
+        "failedTests": [
+          "a hidden Scope and a pending forget return no claim, recovery in protect completes the intake"
+        ]
+      },
+      "pw2-adopt-before.log": {
+        "sha256": "4e697d14413ed76d7eea47434e0fea00f4b83e2dc2b1a115495354882c39d952",
+        "passed": 0,
+        "failed": 1,
+        "files": 1,
+        "failedTests": [
+          "a World claim forgotten after the worker read it cannot support a report while the intake is pending"
+        ]
+      },
+      "pw2-docs-red.log": {
+        "sha256": "3fe73f501d2c519a065460aebbcf70fb19e2449a3ab623e86d3f59ea5d009903",
+        "passed": 0,
+        "failed": 1,
+        "files": 1,
+        "failedTests": [
+          "a protected store cannot present collected document excerpts or validate them for use"
+        ]
+      },
+      "pw2-fixed.log": {
+        "sha256": "6021f55e10ea072ab28152066b1461d26e5ca588d8c52d4487df0dea5fd35a58",
+        "passed": 6,
+        "failed": 0,
+        "files": 1,
+        "failedTests": []
+      },
+      "pw3-red.log": {
+        "sha256": "4ebe3ba7cfa3e7d41243bf9c86effa6a9b27e9fdc99b5c5ac376aaa65eb1b693",
+        "passed": 5,
+        "failed": 2,
+        "files": 2,
+        "failedTests": [
+          "a result is not adopted when the world moved since prepare, and its Memory dependents are given back",
+          "forgetting claims and entities is a durable intake the caller resumes; the epoch moves"
+        ]
+      }
+    }
+  },
+  "hostFix": {
+    "inputSha256": "ee5ab3bef2034130f7230be7418ba138ab7825268ea7b3739e1eaaece68cab32",
+    "tests": {
+      "pw3-part2.log": {
+        "sha256": "452ef8ced64c4baaf237e8be734d5219d4323323687a3b3df3a9cd40095a298d",
+        "passed": 30,
+        "failed": 0,
+        "files": 5,
+        "failedTests": []
+      },
+      "pw3-host2.log": {
+        "sha256": "17a5a9c908f84947dcb9a14dde3219e9c55da6ced2548d840b1fe8ae8296d758",
+        "passed": 28,
+        "failed": 0,
+        "files": 3,
+        "failedTests": []
+      },
+      "pw3-rollback.log": {
+        "sha256": "20f0e14f8b8413d625c777d16d0f3029de8af56facf911e58cede36df4714ba6",
+        "passed": 26,
+        "failed": 0,
+        "files": 2,
+        "failedTests": []
+      },
+      "pw3-final19.log": {
+        "sha256": "3c8a6d68dee09be3224758205b70d4bf0c062cd0f1bc0c0cda8581b36fc694e0",
+        "passed": 82,
+        "failed": 0,
+        "files": 13,
+        "failedTests": []
+      },
+      "pw3-final19-process.log": {
+        "sha256": "c8c184d7a953d80c51ebae653eb71d7f8710ac09f8b2b6cb6f102f31ec775812",
+        "passed": 1,
+        "failed": 0,
+        "files": 1,
+        "failedTests": []
+      },
+      "pw3-research-individual.log": {
+        "sha256": "5a8b8425375dd41216095556230212d879841a391ad0fddef2642c007798333e",
+        "passed": 22,
+        "failed": 0,
+        "files": 1,
+        "failedTests": []
+      },
+      "pw3-six-red.log": {
+        "sha256": "b717be8c2eebbce9c23214f6f37ba45ee184653257e68dd334028dcdd0487e94",
+        "passed": 3,
+        "failed": 3,
+        "files": 1,
+        "failedTests": [
+          "world.documents after an unavailable read: report not_found",
+          "world.find after an unavailable read: report not_found",
+          "world.query after an unavailable read: report not_found"
+        ]
+      }
+    },
+    "verify": [
+      {
+        "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+        "runId": "2026-12-12T15-59-54-523Z-1874bb72-d84b-42ba-96c7-b5d67e044a79",
+        "startedAt": "2026-12-12T15:59:54.523Z",
+        "finishedAt": "2026-12-12T16:00:38.470Z",
+        "scope": {
+          "all": false,
+          "selected": [
+            "world",
+            "steward",
+            "agent-runtime"
+          ]
+        },
+        "runtime": {
+          "bun": "1.4.4",
+          "node": "26.3.0",
+          "platform": "darwin",
+          "arch": "arm64",
+          "ci": false,
+          "runner": null
+        },
+        "revision": "829c600e6b4e7d2b84c098e3c50302f847c266c3b14bef6b9682a4185ddceff7",
+        "finalRevision": "829c600e6b4e7d2b84c098e3c50302f847c266c3b14bef6b9682a4185ddceff7",
+        "build": {
+          "sharedOutput": true,
+          "inputRevision": "829c600e6b4e7d2b84c098e3c50302f847c266c3b14bef6b9682a4185ddceff7",
+          "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+          "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+        },
+        "integrityErrors": [],
+        "result": "pass",
+        "reportSha256": "5103127ea322e28d7caddef1ab430091f3663625c8b2491cf60980a57dbb761f",
+        "checks": {
+          "inventory": {
+            "status": "pass",
+            "ms": 71
+          },
+          "boundaries": {
+            "status": "pass",
+            "ms": 1670
+          },
+          "system-context": {
+            "status": "pass",
+            "ms": 154
+          },
+          "size-budget": {
+            "status": "pass",
+            "ms": 830
+          },
+          "fixed-names": {
+            "status": "pass",
+            "ms": 290
+          },
+          "sql-boundaries": {
+            "status": "pass",
+            "ms": 824
+          },
+          "domain-docs": {
+            "status": "pass",
+            "ms": 18
+          },
+          "format": {
+            "status": "pass",
+            "ms": 146
+          },
+          "lint": {
+            "status": "pass",
+            "ms": 567
+          },
+          "design-system typecheck": {
+            "status": "pass",
+            "ms": 427
+          },
+          "design-system build": {
+            "status": "pass",
+            "ms": 9759
+          },
+          "typecheck": {
+            "status": "pass",
+            "ms": 983
+          },
+          "bun tests": {
+            "status": "pass",
+            "ms": 22688
+          },
+          "web tests": {
+            "status": "pass",
+            "ms": 4162
+          }
+        },
+        "outsideWarnings": [
+          "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/driver)",
+          "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/repository)",
+          "size-budget: new file over 800 lines: packages/coding-runner/src/claude-service.ts (833)",
+          "size-budget: new function over 300 lines: api/application/agency/reply-note-search.ts#createReplyNoteSearch (305)",
+          "size-budget: new function over 300 lines: web/src/workspace/useSpecialistWorkspace.ts#useSpecialistWorkspace (301)",
+          "not formatted: api/application/server-services.ts",
+          "not formatted: api/domains/continuity/index.ts",
+          "not formatted: api/domains/memory/service/context-window.ts",
+          "not formatted: web/src/workspace/toolchain-adapters.ts",
+          "web/src/domains/settings-data/ai-connections-artifacts.test.tsx:7:2: Identifier 'within' is imported but never used. [Error/eslint(no-unused-vars)]"
+        ],
+        "tests": {
+          "sha256": "b45dfff957bb726a169733eded34035c70130f480e23d2c510baaf355ec377f1",
+          "passed": 503,
+          "failed": 0,
+          "files": 86,
+          "failedTests": []
+        }
+      },
+      {
+        "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+        "runId": "2026-12-12T16-02-58-913Z-8e3a8382-bae8-46b8-b1ad-d1a3c5c3e90b",
+        "startedAt": "2026-12-12T16:02:58.913Z",
+        "finishedAt": "2026-12-12T16:03:19.679Z",
+        "scope": {
+          "all": false,
+          "selected": [
+            "tool-runtime"
+          ]
+        },
+        "runtime": {
+          "bun": "1.4.4",
+          "node": "26.3.0",
+          "platform": "darwin",
+          "arch": "arm64",
+          "ci": false,
+          "runner": null
+        },
+        "revision": "829c600e6b4e7d2b84c098e3c50302f847c266c3b14bef6b9682a4185ddceff7",
+        "finalRevision": "829c600e6b4e7d2b84c098e3c50302f847c266c3b14bef6b9682a4185ddceff7",
+        "build": {
+          "sharedOutput": true,
+          "inputRevision": "829c600e6b4e7d2b84c098e3c50302f847c266c3b14bef6b9682a4185ddceff7",
+          "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+          "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+        },
+        "integrityErrors": [],
+        "result": "pass",
+        "reportSha256": "775c5b9691e4e4aeaea5892447c0bc1f1bd1cdedc59ff7090412dbd451c6a46e",
+        "checks": {
+          "inventory": {
+            "status": "pass",
+            "ms": 86
+          },
+          "boundaries": {
+            "status": "pass",
+            "ms": 2100
+          },
+          "system-context": {
+            "status": "pass",
+            "ms": 178
+          },
+          "size-budget": {
+            "status": "pass",
+            "ms": 904
+          },
+          "fixed-names": {
+            "status": "pass",
+            "ms": 291
+          },
+          "sql-boundaries": {
+            "status": "pass",
+            "ms": 924
+          },
+          "domain-docs": {
+            "status": "pass",
+            "ms": 23
+          },
+          "format": {
+            "status": "pass",
+            "ms": 150
+          },
+          "lint": {
+            "status": "pass",
+            "ms": 321
+          },
+          "design-system typecheck": {
+            "status": "pass",
+            "ms": 93
+          },
+          "design-system build": {
+            "status": "pass",
+            "ms": 1
+          },
+          "typecheck": {
+            "status": "pass",
+            "ms": 771
+          },
+          "bun tests": {
+            "status": "pass",
+            "ms": 13548
+          }
+        },
+        "outsideWarnings": [
+          "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/driver)",
+          "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/repository)",
+          "size-budget: new file over 800 lines: packages/coding-runner/src/claude-service.ts (833)",
+          "size-budget: new function over 300 lines: api/application/agency/reply-note-search.ts#createReplyNoteSearch (305)",
+          "size-budget: new function over 300 lines: web/src/workspace/useSpecialistWorkspace.ts#useSpecialistWorkspace (301)",
+          "not formatted: api/application/server-services.ts",
+          "not formatted: api/domains/continuity/index.ts",
+          "not formatted: api/domains/memory/service/context-window.ts",
+          "not formatted: web/src/workspace/toolchain-adapters.ts",
+          "web/src/domains/settings-data/ai-connections-artifacts.test.tsx:7:2: Identifier 'within' is imported but never used. [Error/eslint(no-unused-vars)]"
+        ],
+        "tests": {
+          "sha256": "2373dbf9d26881fa215f62c41977218e4f6818cabf63a84c8b8a8ed0390596ef",
+          "passed": 205,
+          "failed": 0,
+          "files": 36,
+          "failedTests": []
+        }
+      }
+    ],
+    "supplementary": {
+      "all": 317,
+      "covered": 120,
+      "excluded": [
+        "api/application/agency/always-on-state.test.ts",
+        "api/application/agency/conversation-operation.test.ts",
+        "api/application/agency/goal-agenda-regressions.test.ts",
+        "api/application/agency/goal-agenda.test.ts",
+        "api/application/agency/goal-autonomy.live.test.ts",
+        "api/application/browser/interact-integration.test.ts",
+        "api/application/memory-host-integration.test.ts",
+        "api/application/memory-host.test.ts",
+        "api/application/server.test.ts",
+        "api/application/work/claude-runners.test.ts",
+        "api/application/work/tasks-http.test.ts",
+        "api/application/work/terminal-host-recovery.test.ts"
+      ],
+      "remaining": 185,
+      "groups": {
+        "bun": 178,
+        "web": 7,
+        "client": 0,
+        "design-system": 0
+      },
+      "fileListSha256": "a125c5d85f8f37136ef606a0d6f5439f0389d32e17eafc07f8fcaddbcd70931d",
+      "tests": {
+        "consumer-bun.err": {
+          "sha256": "d82b9f0217a782a049bd1f4cbebc02019d14696da0dfc72fc02613c63f4deeaa",
+          "passed": 1130,
+          "failed": 0,
+          "files": 178,
+          "failedTests": []
+        },
+        "consumer-web.log": {
+          "sha256": "eec7862452c7d32de67aa084a2bed860028f0b5943aecdc356f21e72fa297296",
+          "passed": 62,
+          "failed": 0,
+          "files": 7,
+          "failedTests": []
+        }
+      }
+    }
+  },
+  "isolated": {
+    "inputSha256": "09563cb45388531932b6d61c35a91dd171f7c7ea25b9bfcbd2ab696be229b52b",
+    "patchSha256": "07fb62085ee83390c85fa50fb7a3c9fb8c16cd4f48035de7fdbae677d469a124",
+    "tests": {
+      "pw3-report-candidate.log": {
+        "sha256": "53cb0d12e128a6d5aa72fb8464c3105f151e1e84bc25d48eda5c6189c7053505",
+        "passed": 6,
+        "failed": 0,
+        "files": 1,
+        "failedTests": []
+      },
+      "pw3-proposal-all.log": {
+        "sha256": "1f075348178b59aeda5d091e9965d32879c72cb205ef343e672fea2573ee50c1",
+        "passed": 88,
+        "failed": 1,
+        "files": 15,
+        "failedTests": [
+          "SIGKILL at journal and forget commit boundaries recovers the full replay, including Memory confirmations and cursors"
+        ]
+      },
+      "pw3-process-alone.log": {
+        "sha256": "8faba23830156e6a52693c4df1cb3044af8a6015a8c4c1f190f1d738397a71a5",
+        "passed": 1,
+        "failed": 0,
+        "files": 1,
+        "failedTests": []
+      },
+      "pw3-six-green.log": {
+        "sha256": "884fec0bd03f26ce6f56b547349ca1509a76606993500f3cce99acb13b47ed1a",
+        "passed": 29,
+        "failed": 0,
+        "files": 3,
+        "failedTests": []
+      }
+    },
+    "verify": {
+      "baseCommit": "54dd9c1bece773e6979f598d1d16268246cabfd1",
+      "runId": "2026-12-12T16-15-01-056Z-cf9acd1c-227a-475c-aabe-fa9a2856de33",
+      "startedAt": "2026-12-12T16:15:01.056Z",
+      "finishedAt": "2026-12-12T16:15:59.885Z",
+      "scope": {
+        "all": false,
+        "selected": [
+          "world",
+          "steward",
+          "agent-runtime",
+          "tool-runtime"
+        ]
+      },
+      "runtime": {
+        "bun": "1.4.4",
+        "node": "26.3.0",
+        "platform": "darwin",
+        "arch": "arm64",
+        "ci": false,
+        "runner": null
+      },
+      "revision": "4f04229bb078136dc60065faf87ab0329d3673b1aee75ddbaafea397343a07cf",
+      "finalRevision": "4f04229bb078136dc60065faf87ab0329d3673b1aee75ddbaafea397343a07cf",
+      "build": {
+        "sharedOutput": true,
+        "inputRevision": "4f04229bb078136dc60065faf87ab0329d3673b1aee75ddbaafea397343a07cf",
+        "distAfterBuild": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb",
+        "distAfterConsumers": "42a87cbd21b7f0d374d850cd34bfc3ebf7570ea34803492d8a5e1b4bee2b0afb"
+      },
+      "integrityErrors": [],
+      "result": "pass",
+      "reportSha256": "03deae09ba817cd87cb8eb0747fa2b6f3435b5a64e6158d38fd070ebb1b1d156",
+      "checks": {
+        "inventory": {
+          "status": "pass",
+          "ms": 176
+        },
+        "boundaries": {
+          "status": "pass",
+          "ms": 5813
+        },
+        "system-context": {
+          "status": "pass",
+          "ms": 502
+        },
+        "size-budget": {
+          "status": "pass",
+          "ms": 3358
+        },
+        "fixed-names": {
+          "status": "pass",
+          "ms": 767
+        },
+        "sql-boundaries": {
+          "status": "pass",
+          "ms": 2564
+        },
+        "domain-docs": {
+          "status": "pass",
+          "ms": 49
+        },
+        "format": {
+          "status": "pass",
+          "ms": 438
+        },
+        "lint": {
+          "status": "pass",
+          "ms": 935
+        },
+        "design-system typecheck": {
+          "status": "pass",
+          "ms": 195
+        },
+        "design-system build": {
+          "status": "pass",
+          "ms": 2
+        },
+        "typecheck": {
+          "status": "pass",
+          "ms": 2407
+        },
+        "bun tests": {
+          "status": "pass",
+          "ms": 35327
+        },
+        "web tests": {
+          "status": "pass",
+          "ms": 3129
+        }
+      },
+      "outsideWarnings": [
+        "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/driver)",
+        "api/application/work/claude-code-ordinary-recovery.test.ts: application must use claude-code public entry (../../domains/claude-code/repository)",
+        "size-budget: new file over 800 lines: packages/coding-runner/src/claude-service.ts (833)",
+        "size-budget: new function over 300 lines: api/application/agency/reply-note-search.ts#createReplyNoteSearch (305)",
+        "size-budget: new function over 300 lines: web/src/workspace/useSpecialistWorkspace.ts#useSpecialistWorkspace (301)",
+        "not formatted: api/application/server-services.ts",
+        "not formatted: api/domains/continuity/index.ts",
+        "not formatted: api/domains/memory/service/context-window.ts",
+        "not formatted: web/src/workspace/toolchain-adapters.ts",
+        "web/src/domains/settings-data/ai-connections-artifacts.test.tsx:7:2: Identifier 'within' is imported but never used. [Error/eslint(no-unused-vars)]"
+      ],
+      "tests": {
+        "sha256": "3be01166306ccb46e76eeb7e7c3c1443443566505d1b6cc6d11f5a03bf5b06f4",
+        "passed": 697,
+        "failed": 0,
+        "files": 120,
+        "failedTests": []
+      }
+    }
+  },
+  "worldModel": {
+    "inputSha256": "7361e88ec1d99960722b3eca6075126bad797c9e214c4cf0e99cd328b75a7d68",
+    "tests": {
+      "w-long.log": {
+        "sha256": "1094b5f603e04cab0c467811f309972187e83cb5537691e9f7e6ce4d8e5ae8a5",
+        "passed": 34,
+        "failed": 0,
+        "files": 2,
+        "failedTests": []
+      },
+      "w-proj.log": {
+        "sha256": "f3b05f2f56c64496698e43882f46e0b51fc388ed8fa38b60014aad2a463901b5",
+        "passed": 75,
+        "failed": 0,
+        "files": 5,
+        "failedTests": []
+      },
+      "w-fixed.log": {
+        "sha256": "443d753f533d3c834e2de7b52ef6574ad099e2c08dee551396e9c21eafe304c8",
+        "passed": 140,
+        "failed": 0,
+        "files": 2,
+        "failedTests": []
+      },
+      "w-all.log": {
+        "sha256": "5a833967d9dfc780944e45408afb84f4b3673f5642b7034469af7399005a8556",
+        "passed": 1188,
+        "failed": 0,
+        "files": 104,
+        "failedTests": []
+      }
+    },
+    "buildLogSha256": "24c42b76aecef2c39c8a5639a3536efb936b03bdac9a8f8be50c0e71ffbc7af8",
+    "prepared": {
+      "status": "prepared",
+      "modelCalls": 0,
+      "accepted": false,
+      "episodes": 3,
+      "checkpoints": 24,
+      "plannedCells": 96,
+      "plannedAnswers": 384,
+      "maximumRequests": 960,
+      "note": "Protocol preparation only. No budget opened, no model measured. Estimate adequate remaining budget before live execution."
+    },
+    "manifestSha256": "a1ba37e423ee92393438c123b562b78cd958bb11dddf9f20fe27f00158263af7"
+  },
+  "compatibility": {
+    "consumer": [
+      {
+        "commit": "64033aa7618105d1c8ca7ddba831d21e9c0c1f9a",
+        "digest": "337b07126dd61299cdd19f77c4cd7dfe85318e7882964fca9f4c312c10a4998b",
+        "migrations": 7,
+        "exports": [
+          82,
+          10
+        ],
+        "memory": "0.0.6",
+        "mismatchBlocked": true,
+        "recovered": true
+      },
+      {
+        "commit": "0cfe91ec6f7465b657a6ed9dc89f4089acb9672d",
+        "digest": "337b07126dd61299cdd19f77c4cd7dfe85318e7882964fca9f4c312c10a4998b",
+        "migrations": 7,
+        "exports": [
+          82,
+          10
+        ],
+        "memory": "0.0.6",
+        "mismatchBlocked": true,
+        "recovered": true
+      },
+      {
+        "commit": "64033aa7618105d1c8ca7ddba831d21e9c0c1f9a",
+        "digest": "337b07126dd61299cdd19f77c4cd7dfe85318e7882964fca9f4c312c10a4998b",
+        "migrations": 7,
+        "exports": [
+          82,
+          10
+        ],
+        "memory": "0.0.6",
+        "mismatchBlocked": true,
+        "recovered": true
+      }
+    ],
+    "host": {
+      "run": {
+        "gate": true,
+        "openIntakes": 0,
+        "storedRevisions": 2,
+        "current": 1,
+        "tombstones": 1004,
+        "confirmed": 1,
+        "snapshotSha256": "d3605762b91c90adc10202fb847e8732ef5eea0845765747ce97ef0838587e84"
+      },
+      "revert": {
+        "gate": true,
+        "openIntakes": 0,
+        "storedRevisions": 2,
+        "current": 1,
+        "tombstones": 1004,
+        "confirmed": 1,
+        "snapshotSha256": "d3605762b91c90adc10202fb847e8732ef5eea0845765747ce97ef0838587e84"
+      }
+    }
+  },
+  "mainRecheck": {
+    "inputSha256": "09563cb45388531932b6d61c35a91dd171f7c7ea25b9bfcbd2ab696be229b52b",
+    "sameFilesAsIsolated": 21,
+    "supplementaryFileListSha256": "a125c5d85f8f37136ef606a0d6f5439f0389d32e17eafc07f8fcaddbcd70931d",
+    "tests": {
+      "recheck/consumer-bun.err": {
+        "sha256": "79ec305e39278675502c5c3abf854af58dab674b5a496f40417400c4a947ed0b",
+        "passed": 1130,
+        "failed": 0,
+        "files": 178
+      },
+      "recheck/consumer-web.log": {
+        "sha256": "11deb21988bdb28fdc9020284a9fe25e542486519bee0dfad0f1e27a71fe2eea",
+        "passed": 62,
+        "failed": 0,
+        "files": 7
+      },
+      "recheck/research.log": {
+        "sha256": "3047afba5e37e4363e4f8ae339eb7a5a9b3683c58f860be1e7f4d864a62459bb",
+        "passed": 22,
+        "failed": 0,
+        "files": 1
+      },
+      "world-table.log": {
+        "sha256": "28c0c1f90b6c9206f2748b115680e17857b1a4de0b3848fa6fb1bb7630f1ad79",
+        "passed": 4,
+        "failed": 0,
+        "files": 1
+      }
+    },
+    "hostRoundTrip": {
+      "run": {
+        "gate": true,
+        "openIntakes": 0,
+        "storedRevisions": 2,
+        "current": 1,
+        "tombstones": 1004,
+        "confirmed": 1,
+        "snapshotSha256": "d3605762b91c90adc10202fb847e8732ef5eea0845765747ce97ef0838587e84"
+      },
+      "revert": {
+        "gate": true,
+        "openIntakes": 0,
+        "storedRevisions": 2,
+        "current": 1,
+        "tombstones": 1004,
+        "confirmed": 1,
+        "snapshotSha256": "d3605762b91c90adc10202fb847e8732ef5eea0845765747ce97ef0838587e84"
+      }
+    },
+    "logs": {
+      "recheck/compat-run.log": "3ceb6b068457da656b29b2eae761c8f3230b09f5b8294ce16a80b01daa96c0d9",
+      "recheck/compat-revert.log": "3ceb6b068457da656b29b2eae761c8f3230b09f5b8294ce16a80b01daa96c0d9"
+    }
+  }
+}

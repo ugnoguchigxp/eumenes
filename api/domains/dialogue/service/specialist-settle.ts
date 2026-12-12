@@ -40,6 +40,7 @@ import {
 	observationExcerpt,
 	specialistObservation,
 } from "./specialist-notices";
+import { editCurrent } from "./specialist-verification";
 import type { TurnInput, TurnOutput } from "./specialist-turn";
 import { startSpecialistSession } from "./specialist-start";
 import { specialistHandoffReferences } from "./specialist-handoff-context";
@@ -207,6 +208,11 @@ export function settleSpecialistTurn(
 		deps.clock(),
 	);
 	if (refusal || !session) return failTurn(deps, tx, run, refusal ?? "x");
+	if (
+		outcome.result.verification &&
+		!editCurrent(deps, tx, input, outcome.result.verification)
+	)
+		return failTurn(deps, tx, run, "work_revision_conflict");
 	let deliveredExcerpt: string | undefined;
 	let targetUnselected: boolean;
 	try {
