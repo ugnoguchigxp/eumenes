@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
 	agentControl,
 	agentSystemMessage,
-	type InferencePort,
+	type DecisionInference,
 } from "../inference";
 import {
 	isGoalExecutionSource,
@@ -52,7 +52,7 @@ const goalWorkRules = [
 
 export function capture(
 	db: Database,
-	inference: InferencePort,
+	inference: DecisionInference,
 	work: Work,
 	now: number,
 ) {
@@ -74,7 +74,7 @@ export function capture(
 }
 
 export async function decide(
-	inference: InferencePort,
+	inference: DecisionInference,
 	id: string,
 	work: Work,
 	signal: AbortSignal,

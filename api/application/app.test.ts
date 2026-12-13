@@ -325,14 +325,7 @@ test("full queue is reported as 503 for submissions", async () => {
 		store,
 		continuity: createContinuityService(),
 		conversation: createConversationService(store),
-		larm: {
-			status: () => ({ state: "ready", capabilities: [] }),
-			connect: async () => {},
-			answer: async () => "",
-			transcribe: async () => "",
-			speak: async () => new Uint8Array(),
-			close: async () => {},
-		},
+		larm: { answer: async () => "" },
 		queue: small,
 	});
 	const app = createApp({

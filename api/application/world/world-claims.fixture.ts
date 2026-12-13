@@ -10,7 +10,11 @@ import {
 	createConversationService,
 } from "../../domains/conversation";
 import { createDialogueService } from "../../domains/dialogue";
-import { createInference, voiceInference } from "../../domains/inference";
+import {
+	createInference,
+	dialogueInference,
+	voiceInference,
+} from "../../domains/inference";
 import type { LarmPort } from "../../domains/larm";
 import { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
@@ -19,7 +23,7 @@ import { createSettings } from "../../domains/settings";
 import { createVoiceDialogue } from "../../domains/voice-dialogue";
 import { openStore } from "../../infrastructure/sqlite";
 import { createApp } from "../app";
-import { appModules } from "../app-modules";
+import { appModules, httpInference } from "../app-modules";
 import { createChanges } from "../events";
 import { migrations } from "../migrations";
 import {
@@ -269,7 +273,7 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 		store,
 		continuity: createContinuityService(),
 		conversation,
-		larm: inference,
+		larm: dialogueInference(inference),
 		queue,
 		memory,
 		worldContext: world.context,
@@ -283,10 +287,9 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 			conversation,
 			dialogue,
 			voice: createVoiceDialogue(store, dialogue, voiceInference(inference)),
-			larm: inference,
+			...httpInference(inference),
 			queue,
 			scheduler: createScheduler(store, queue),
-			inference,
 			memory,
 		}),
 	});

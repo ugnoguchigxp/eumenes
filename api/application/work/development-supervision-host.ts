@@ -7,7 +7,7 @@ import type {
 	SupervisionHost,
 } from "../../domains/development-supervision";
 import type { DialogueService } from "../../domains/dialogue";
-import type { InferencePort } from "../../domains/inference";
+import type { ControlVerificationInference } from "../../domains/inference";
 import type { MarkdownService } from "../../domains/markdown";
 import type { ToolchainExecutionPort } from "../../domains/tool-runtime";
 import type { WebNoteService } from "../../domains/web-note";
@@ -25,7 +25,7 @@ import type { GoalWorkspaceRegistry } from "../agency/goal-workspaces";
 export function configureDevelopmentSupervision(input: {
 	supervisor: DevelopmentSupervisionService;
 	store: SqliteStore;
-	inference: InferencePort;
+	inference: ControlVerificationInference;
 	execution: ToolchainExecutionPort;
 	capabilities: Capabilities;
 	note: WebNoteService;

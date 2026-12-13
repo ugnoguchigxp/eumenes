@@ -198,7 +198,10 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "excalidraw_recovery", recover: () => s.excalidraw.recover() },
 		{ name: "voice_recovery", recover: () => s.voice.recover() },
 		{ name: "live_voice_recovery", recover: () => s.liveVoice.live.recover() },
-		{ name: "inference_recovery", recover: () => s.inference.recover() },
+		{
+			name: "inference_recovery",
+			recover: () => s.inferenceLifecycle.recover(),
+		},
 		{ name: "service_tests_recovery", recover: () => s.serviceTests.recover() },
 		{
 			name: "terminals_recovery",
@@ -321,7 +324,8 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "scratch", close: () => s.scratch.close() },
 		{
 			name: "inference",
-			close: () => Promise.race([s.inference.close(), Bun.sleep(5_000)]),
+			close: () =>
+				Promise.race([s.inferenceLifecycle.close(), Bun.sleep(5_000)]),
 		},
 		{
 			// In-flight dialogue settlement ends before closing dialogue.

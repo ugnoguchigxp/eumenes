@@ -4,7 +4,7 @@ import {
 	codexRuntime,
 	disabledFeatures,
 	requestHeadOverrides,
-	type InferencePort,
+	type ExternalUsageInference,
 } from "../../domains/inference";
 import type { WebNoteDeps } from "../../domains/web-note";
 import { codexTemporaries, isolateCodex } from "./codex-isolation";
@@ -23,7 +23,7 @@ const temporaries = codexTemporaries("eumenes-web-note-");
 export function createCodexWebNote(
 	environment: Readonly<Record<string, string | undefined>>,
 	executable: string | undefined,
-	inference: Pick<InferencePort, "recordExternalCodexAttempt">,
+	inference: ExternalUsageInference,
 	/** Test seam for the Codex SDK entry point. */
 	run: typeof runCodexTurn = runCodexTurn,
 ): Pick<WebNoteDeps, "turn" | "record"> {
@@ -79,7 +79,7 @@ export function createCodexWebNote(
 export async function createCodexInspection(
 	environment: Readonly<Record<string, string | undefined>>,
 	executable: string,
-	inference: Pick<InferencePort, "recordExternalCodexAttempt">,
+	inference: ExternalUsageInference,
 ) {
 	return {
 		...createCodexWebNote(environment, executable, inference),

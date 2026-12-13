@@ -1,5 +1,5 @@
 import type { SqliteStore } from "../../infrastructure/sqlite";
-import type { InferenceService } from "../../domains/inference";
+import type { BackgroundInference } from "../../domains/inference";
 import {
 	createWebContentReview,
 	contentReviewSchema,
@@ -8,7 +8,7 @@ import {
 /** One isolated control call: the fetched document is data, with no dialogue history or execution tools. */
 export function createWebReview(
 	store: SqliteStore,
-	inference: InferenceService,
+	inference: BackgroundInference,
 	timeoutMs = 30_000,
 ) {
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000)

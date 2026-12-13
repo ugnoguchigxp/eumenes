@@ -22,6 +22,7 @@ import {
 	migrations as memoryMigrations,
 } from "../../../memory";
 import { migrations as dialogueMigrations } from "../..";
+import { defaults } from "../../../settings";
 import { DEFAULT_START, type SeedWiring } from "../../eval/context/session";
 
 /** Opens an isolated store; `close()` removes it. */
@@ -55,6 +56,7 @@ export async function openSeedWiring(): Promise<SeedWiring> {
 		throw new Error("context_eval_memory_unhealthy");
 	}
 	return {
+		snapshot: () => defaults({}),
 		store,
 		conversation,
 		continuity,

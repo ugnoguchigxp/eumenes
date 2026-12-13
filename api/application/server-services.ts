@@ -3,7 +3,11 @@ import { createSteeringInbox } from "eumenes-steer";
 import type { Capabilities } from "../domains/capabilities";
 import { createContinuityService } from "../domains/continuity";
 import type { GoogleProvider } from "../domains/google-accounts";
-import { REFERENCE_WINDOW_TOKENS, planWindow } from "../domains/inference";
+import {
+	REFERENCE_WINDOW_TOKENS,
+	planWindow,
+	planningInference,
+} from "../domains/inference";
 import { NOMINAL_FIXED_TOKENS, createMemoryService } from "../domains/memory";
 import { createScheduler } from "../domains/scheduler";
 import { createTimers } from "../domains/timers";
@@ -431,6 +435,7 @@ export async function buildServices(
 	});
 	const composeHost = markdownComposeHost({
 		...core,
+		inference: planningInference(inference),
 		dialogue,
 		memory,
 		notes: noteDocuments,
@@ -514,6 +519,7 @@ export async function buildServices(
 		datasetStore: core.datasetStore,
 		attitudeDataset: core.attitudeDataset,
 		inference,
+		inferenceLifecycle: core.inferenceLifecycle,
 		connectionModels: core.connectionModels,
 		serviceTests,
 		docling,

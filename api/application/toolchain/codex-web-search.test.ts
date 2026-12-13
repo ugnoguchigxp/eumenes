@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import type { InferenceService } from "../../domains/inference";
+import type { BackgroundInference } from "../../domains/inference";
 import type { SettingsService } from "../../domains/settings";
 import { createWebAcquisition } from "../../domains/web-research";
 import type { SqliteStore } from "../../infrastructure/sqlite";
@@ -26,6 +26,8 @@ function fixture(abort?: AbortController) {
 	const execute = mock(async (..._args: unknown[]) => {
 		abort?.abort();
 		return {
+			requestId: "request",
+			attemptId: "attempt",
 			value: JSON.stringify({
 				hits: [
 					{
@@ -48,7 +50,7 @@ function fixture(abort?: AbortController) {
 		executeControl: execute,
 		acceptInTransaction: accept,
 		cancelSubject: cancel,
-	} as unknown as InferenceService;
+	} satisfies BackgroundInference;
 	return {
 		search: createCodexWebSearch(store, settings, inference),
 		capture,

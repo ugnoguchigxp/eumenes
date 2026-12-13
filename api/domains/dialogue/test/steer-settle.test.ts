@@ -148,10 +148,8 @@ test("the non-streaming call answers over the call's own messages (steered words
 			},
 		},
 	});
-	(h.larm as unknown as Record<string, unknown>).executeStream = undefined;
-	(h.larm as unknown as Record<string, unknown>).answer = async (
-		messages: Array<{ content: string }>,
-	) => {
+	h.larm.executeStream = undefined;
+	h.larm.answer = async (messages: Array<{ content: string }>) => {
 		seen.push(messages.map((m) => m.content).join("\n"));
 		return "答えました。";
 	};

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { createCapabilities } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { DecisionInference } from "../../inference";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import { createClaudeCode } from "..";
 import type { Host, Observation, Runner, Work } from "../contracts";
@@ -130,9 +130,9 @@ async function fixture(initial: (work: Work) => void = () => {}) {
 					decision: { action: "wait", summary: "判断後の進捗。", memo: "" },
 				}),
 			};
-		}) satisfies NonNullable<InferencePort["executeControl"]>,
+		}) satisfies NonNullable<DecisionInference["executeControl"]>,
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies DecisionInference;
 	let authorized = true;
 	const host: Host = {
 		validSourceInTransaction: () => authorized,

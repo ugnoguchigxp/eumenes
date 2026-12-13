@@ -29,7 +29,8 @@ import {
 	taskControl,
 	taskMessages,
 	type AgentTool,
-	type InferencePort,
+	type ReviewInference,
+	type ExecutionInference,
 	type TaskState,
 } from "../../domains/inference";
 import { expireObservations } from "./browser-fold";
@@ -104,16 +105,7 @@ export type TaskRunnerPorts = {
 	) => string | null;
 	store: SqliteStore;
 	/** The model calls of a task: user-authorized single-shot control requests, one per job. */
-	inference: Pick<
-		InferencePort,
-		| "captureUserControlInTransaction"
-		| "executeControl"
-		| "acceptInTransaction"
-		| "cancelRequestsInTransaction"
-		| "countControlTokens"
-		| "savedLlmContextWindow"
-		| "releaseTaskSession"
-	>;
+	inference: ReviewInference & Pick<ExecutionInference, "releaseTaskSession">;
 	/** The capability registry; assembled after the browser, so it is read when a task starts. */
 	capabilities: () => Pick<
 		Capabilities,

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { createDialogueService } from "..";
 import { createContinuityService } from "../../continuity";
 import { createConversationService } from "../../conversation";
-import { createInference } from "../../inference";
+import { createInference, dialogueInference } from "../../inference";
 import type { LarmPort } from "../../larm";
 import { createQueue, type QueueService } from "../../queue";
 import { createSettings } from "../../settings";
@@ -60,12 +60,13 @@ export async function textAnswerFixture(
 	const conversation = createConversationService(store);
 	const queue = createQueue(store, { pollMs: 5 });
 	options.configureQueue?.(queue);
+	const model = dialogueInference(inference);
 	const dialogue = createDialogueService({
 		conversationAgent: testConversationAgent,
 		store,
 		conversation,
 		continuity: createContinuityService(),
-		larm: inference,
+		larm: model,
 		queue,
 	});
 	let closed = false;
@@ -74,6 +75,7 @@ export async function textAnswerFixture(
 		dbPath,
 		store,
 		inference,
+		model,
 		queue,
 		dialogue,
 		settings,

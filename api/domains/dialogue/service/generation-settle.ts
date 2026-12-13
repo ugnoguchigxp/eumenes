@@ -9,7 +9,7 @@ import { lastShownSearch } from "./tool-exchange";
 import type { Database } from "bun:sqlite";
 import { recordUtteranceInTransaction } from "./utterances";
 import type { HandlerDefinition } from "../../queue";
-import type { Receipt } from "../../inference";
+import type { AnswerAdoptionInference, Receipt } from "../../inference";
 import type { ImageAnswerTrace } from "../../conversation";
 import { hostDelivery, type DeliveryEmotion } from "../../delivery";
 import { jstSeconds } from "../../../infrastructure/jst-time";
@@ -303,7 +303,8 @@ function adoptArtifactOpen(
 export function createGenerationSettlement(
 	deps: DialogueDeps,
 ): GenerationHandler["settleInTransaction"] {
-	const { larm, memory, clock, id, conversation, continuity } = deps;
+	const { memory, clock, id, conversation, continuity } = deps;
+	const larm: AnswerAdoptionInference = deps.larm;
 	const events = continuity.events;
 	return (tx, claim, input, outcome) => {
 		const run = byId(tx, claim.payload.runId);

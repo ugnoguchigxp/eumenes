@@ -108,8 +108,8 @@ test("SQLite cancellation refuses a successful receipt held before settlement", 
 	const fixture = await textAnswerFixture();
 	let received: Receipt | undefined;
 	const release = Promise.withResolvers<void>();
-	const execute = fixture.inference.executeStream;
-	fixture.inference.executeStream = async (...args) => {
+	const execute = fixture.model.executeStream;
+	fixture.model.executeStream = async (...args) => {
 		const receipt = await execute(...args);
 		if (args[3] && receipt.value === fixtureAnswer) {
 			received = receipt;

@@ -1,12 +1,12 @@
 import type { Capabilities } from "../../domains/capabilities";
 import type { ReviewPort } from "../../domains/collaboration";
-import type { InferencePort } from "../../domains/inference";
+import type { ReviewInference } from "../../domains/inference";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { createReviewSubagent } from "./subagent";
 
 export function workflowReviewer(
 	store: SqliteStore,
-	inference: InferencePort,
+	inference: ReviewInference,
 	capabilities: Capabilities,
 ): ReviewPort["evaluate"] | undefined {
 	const evaluate = createReviewSubagent(store, inference, capabilities);

@@ -13,6 +13,9 @@ import { buildScratch } from "./scratch/scratch-composition";
 import { createSettings } from "../domains/settings";
 import {
 	createInference,
+	backgroundInference,
+	type BackgroundInference,
+	type InferenceLifecycle,
 	createCloudAgents,
 	createCodexHost,
 	createConnectionModels,
@@ -79,7 +82,7 @@ export async function buildCore(
 		store,
 		codexHost,
 	});
-	const inference = createInference(store, settings, {
+	const { recover, close, ...inference } = createInference(store, settings, {
 		connectionModels,
 		cloudAgents: createCloudAgents(config.env, { codexHost }),
 		token: config.larmToken,
@@ -89,10 +92,16 @@ export async function buildCore(
 		attitudeDataset,
 		judgeActivity: activity.judge,
 	});
+	const inferenceLifecycle: InferenceLifecycle = { recover, close };
 	const unsubscribeStatus = inference.onChange(() => changes.publish());
-	const serviceTests = createServiceTests(store, settings, inference, {
-		token: config.larmToken,
-	});
+	const serviceTests = createServiceTests(
+		store,
+		settings,
+		{ testResource: inference.testResource },
+		{
+			token: config.larmToken,
+		},
+	);
 	const queue = createQueue(store, {
 		resourceAliases: { "larm.llm": "inference.llm" },
 		resources: {
@@ -116,6 +125,7 @@ export async function buildCore(
 		datasetStore,
 		attitudeDataset,
 		inference,
+		inferenceLifecycle,
 		connectionModels,
 		unsubscribeStatus,
 		serviceTests,
@@ -128,9 +138,12 @@ export type Core = Awaited<ReturnType<typeof buildCore>>;
 /** Web research on its own cache database; an unopenable cache only disables caching. */
 export function buildWebResearch(
 	config: Config,
-	core: Pick<Core, "store" | "queue" | "inference" | "settings">,
+	core: Pick<Core, "store" | "queue" | "settings"> & {
+		inference: BackgroundInference;
+	},
 ) {
-	const { store, queue, inference, settings } = core;
+	const { store, queue, settings } = core;
+	const inference = backgroundInference(core.inference);
 	// v2: named migrations. The earlier file named them by position and is not read.
 	const cachePath = resolve(
 		join(dirname(config.dbPath), "cache/web-research-v2.sqlite3"),

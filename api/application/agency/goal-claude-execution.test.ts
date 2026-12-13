@@ -24,7 +24,7 @@ import {
 	migrations as goalsMigrations,
 } from "../../domains/goals";
 import { migrations as kanbanMigrations } from "../../domains/kanban";
-import type { InferencePort } from "../../domains/inference";
+import type { DecisionInference } from "../../domains/inference";
 import { reportSpeech } from "./goal-report.fixture";
 import { setupMemory } from "../../domains/memory/test/memory.fixture";
 import {
@@ -199,17 +199,12 @@ for (const needsEdit of [false, true]) {
 				};
 			},
 			acceptInTransaction: () => true,
-		} satisfies Pick<
-			InferencePort,
-			| "captureUserControlInTransaction"
-			| "executeControl"
-			| "acceptInTransaction"
-		>;
+		} satisfies DecisionInference;
 		claude = createClaudeCode({
 			store,
 			queue,
 			capabilities,
-			inference: inference as unknown as InferencePort,
+			inference,
 			runner,
 			root,
 		});

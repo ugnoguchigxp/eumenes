@@ -4,7 +4,7 @@ import type {
 	Notice,
 	ScreenObservation,
 } from "../../../api/domains/dialogue/contracts";
-import type { InferencePort } from "../../../api/domains/inference";
+import type { CancellablePlanningInference } from "../../../api/domains/inference";
 import type { createOthello } from "../domain";
 import type { QueueService } from "../../../api/domains/queue";
 import { toErrorCode } from "../../../api/infrastructure/error-code";
@@ -29,7 +29,7 @@ export type OthelloOpponentPorts = {
 	othello: ReturnType<typeof createOthello>;
 	store: Pick<SqliteStore, "write">;
 	queue: QueueService;
-	inference: InferencePort;
+	inference: CancellablePlanningInference;
 	screenOf(conversationId: string): ScreenObservation | undefined;
 	withOutcomeConversation<T>(
 		conversationId: string | undefined,

@@ -12,6 +12,7 @@ import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import {
 	toolResultMessage,
 	type ControlContract,
+	type SpecialistInference,
 	type Receipt,
 } from "../../inference";
 import type { HandlerDefinition } from "../../queue";
@@ -262,7 +263,8 @@ function specialistRepair(
 export function createSpecialistTurnHandler(
 	deps: DialogueDeps,
 ): HandlerDefinition<SpecialistTurnPayload, TurnInput, TurnOutput> {
-	const { larm, clock } = deps;
+	const { clock } = deps;
+	const larm: SpecialistInference = deps.larm;
 	return {
 		kind: SPECIALIST_KIND,
 		payloadVersions: [1],
@@ -484,7 +486,8 @@ async function runTurn(
 	progress: TurnProgress,
 	verification?: EditVerification,
 ): Promise<TurnOutput> {
-	const { larm, store } = deps;
+	const { store } = deps;
+	const larm: SpecialistInference = deps.larm;
 	const messages = [...input.messages];
 	const reference = messages[1]?.content ?? "";
 	const { receipts } = progress;

@@ -1,6 +1,8 @@
-import type { InferencePort } from "../../inference";
+import type { DialogueInference } from "../../inference";
 
-type Snapshot = ReturnType<NonNullable<InferencePort["snapshotInTransaction"]>>;
+type Snapshot = ReturnType<
+	NonNullable<DialogueInference["snapshotInTransaction"]>
+>;
 type Connection = Snapshot["connections"][number];
 
 /**

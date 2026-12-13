@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import { jstSeconds } from "../../../../infrastructure/jst-time";
 import type { ToolchainCard } from "../../../capabilities";
-import type { InferencePort } from "../../../inference";
+import type { DialogueInference } from "../../../inference";
 import type { QueueService } from "../../../queue";
 import type { DialogueDeps } from "../../service/context";
 import { createPrepare } from "../../service/generation-prepare";
@@ -69,12 +69,21 @@ export function createSessionContext(
 			);
 		return value;
 	};
-	const larm = {
+	const larm: DialogueInference = {
+		answer: async () => {
+			throw new Error("unexpected_eval_answer");
+		},
 		requestFor: () => "eval-request",
 		llmContextWindowInTransaction: () => ports.modelWindow,
 		setContextPolicyInTransaction: () => {},
-		snapshotInTransaction: () => ({ general: ports.persona }),
-	} as unknown as InferencePort;
+		snapshotInTransaction: (tx) => {
+			const snapshot = wiring.snapshot(tx);
+			return {
+				...snapshot,
+				general: { ...snapshot.general, ...ports.persona },
+			};
+		},
+	};
 	const deps: DialogueDeps = {
 		store,
 		conversation,

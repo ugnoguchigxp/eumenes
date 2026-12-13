@@ -12,6 +12,11 @@ import {
 	createLarmRepository,
 	createMonitoring,
 } from "../domains/monitoring";
+import {
+	type InferenceMonitoring,
+	dialogueInference,
+	ocrInference,
+} from "../domains/inference";
 import { createOcr } from "../domains/ocr";
 import type { createScheduler } from "../domains/scheduler";
 import type { createTimers } from "../domains/timers";
@@ -97,7 +102,7 @@ export function buildWorkspaceServices(
 		store,
 		queue,
 		connection: () => settings.ocrCredentials(),
-		inference,
+		inference: ocrInference(inference),
 		capabilities: deps.getCapabilities,
 	});
 	const model3d = buildModel3d(config, { core: deps.core, conversation });
@@ -191,7 +196,7 @@ export function buildMonitoringService(
 	deps: {
 		store: CoreServices["store"];
 		settings: CoreServices["settings"];
-		inference: CoreServices["inference"];
+		inference: InferenceMonitoring;
 		queue: CoreServices["queue"];
 		activity: CoreServices["activity"];
 		media: ReturnType<typeof buildMedia>;
@@ -225,7 +230,7 @@ export function buildDialogueService(
 		settings: CoreServices["settings"];
 		changes: CoreServices["changes"];
 		conversation: CoreServices["conversation"];
-		inference: CoreServices["inference"];
+		inference: Parameters<typeof dialogueInference>[0];
 		queue: CoreServices["queue"];
 		scheduler: ReturnType<typeof createScheduler>;
 		liveBridge: ReturnType<typeof createLiveBridge>;
@@ -271,7 +276,7 @@ export function buildDialogueService(
 		excalidraw: enabled ? deps.media.drawingOperations : undefined,
 		store: deps.store,
 		conversation: deps.conversation,
-		larm: deps.inference,
+		larm: dialogueInference(deps.inference),
 		queue: deps.queue,
 		continuity: deps.continuity,
 		memory: deps.memory,
@@ -316,7 +321,8 @@ export function wireToolchainExecution(deps: {
 	dialogue: ReturnType<typeof createDialogueService>;
 	conversation: CoreServices["conversation"];
 	memory: ReturnType<typeof createMemoryService>;
-	inference: CoreServices["inference"];
+	inference: Parameters<typeof configureTaskExecution>[0]["inference"] &
+		Parameters<typeof configureDevelopmentSupervision>[0]["inference"];
 	media: ReturnType<typeof buildMedia>;
 	resources: ReturnType<typeof buildResources>;
 	markdown: ReturnType<typeof buildMarkdown>;

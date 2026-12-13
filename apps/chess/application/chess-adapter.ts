@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import type { Notice } from "../../../api/domains/dialogue/contracts";
 import type { AppDialogue, RecordObservedResult } from "../../contracts";
-import type { InferencePort } from "../../../api/domains/inference";
+import type { CancellablePlanningInference } from "../../../api/domains/inference";
 import type {
 	AdapterResult,
 	DomainAdapter,
@@ -46,7 +46,7 @@ export type ChessPorts = {
 	store?: SqliteStore;
 	/** With `inference`: the conversation can play the other side (absent: only the search AI). */
 	queue?: QueueService;
-	inference?: InferencePort;
+	inference?: CancellablePlanningInference;
 	/** The conversation's notice input, once the dialogue exists (absent: nothing is told). */
 	dialogue?: () => AppDialogue | undefined;
 	recordObservedResult?: RecordObservedResult;

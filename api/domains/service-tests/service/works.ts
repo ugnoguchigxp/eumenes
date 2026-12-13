@@ -6,7 +6,7 @@ import {
 	type TestOutput,
 	type TestProgress,
 } from "../../larm";
-import type { InferenceService } from "../../inference";
+import type { ResourceTestInference } from "../../inference";
 import type { SettingsService } from "../../settings";
 import type {
 	HealthRow,
@@ -24,7 +24,7 @@ type Settings = ReturnType<SettingsService["get"]>;
 export type WorkDeps = {
 	store: SqliteStore;
 	save: (id: string, change: Partial<RunRecord>) => Promise<unknown>;
-	inference: Pick<InferenceService, "testResource">;
+	inference: ResourceTestInference;
 	gateway: (s?: Settings) => LarmPlayground;
 	uploads: ReadonlyMap<string, { bytes: Uint8Array }>;
 	refresh: () => Promise<ServiceCatalog>;

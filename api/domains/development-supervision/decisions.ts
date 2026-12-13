@@ -5,7 +5,7 @@ import { hash } from "../capabilities";
 import {
 	agentControl,
 	agentSystemMessage,
-	type InferencePort,
+	type DecisionInference,
 } from "../inference";
 import type {
 	SupervisionChildObservation,
@@ -92,7 +92,7 @@ export type Judgement = z.infer<typeof judgementSchema>;
 
 export function captureInference(
 	db: Database,
-	inference: InferencePort,
+	inference: DecisionInference,
 	parent: Parent,
 	now: number,
 ) {
@@ -107,7 +107,7 @@ export function captureInference(
 }
 
 async function infer<T>(input: {
-	inference: InferencePort;
+	inference: DecisionInference;
 	requestId: string;
 	parent: Parent;
 	schema: z.ZodType<T>;
@@ -208,7 +208,7 @@ export function coordinationScopes(
 }
 
 export function planWork(
-	inference: InferencePort,
+	inference: DecisionInference,
 	requestId: string,
 	parent: Parent,
 	others: ReturnType<typeof coordinationScopes>,
@@ -269,7 +269,7 @@ export function planWork(
 }
 
 export function judgeWork(
-	inference: InferencePort,
+	inference: DecisionInference,
 	requestId: string,
 	parent: Parent,
 	task: Task,
@@ -348,7 +348,7 @@ const ceilingSchema = z.strictObject({
 });
 
 export function inferAuthority(
-	inference: InferencePort,
+	inference: DecisionInference,
 	requestId: string,
 	parent: Parent,
 	signal: AbortSignal,

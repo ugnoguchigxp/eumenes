@@ -2,13 +2,13 @@ import type { DesignInference } from "eumenes-agency/agenda/runtime";
 import {
 	agentControl,
 	agentSystemMessage,
-	type InferencePort,
+	type ControlVerificationInference,
 } from "../../domains/inference";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 
 export function supervisionDesignInference(
 	store: Pick<SqliteStore, "read" | "write">,
-	inference: InferencePort,
+	inference: ControlVerificationInference,
 ): DesignInference {
 	return async ({ instructions, data, schema, signal }) => {
 		if (

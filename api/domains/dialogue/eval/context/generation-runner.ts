@@ -2,7 +2,7 @@
  * Runs one prepared generation through `runConversationTurn` with the fixture or live inference port.
  * The evaluation substitutes read-only host operations for the application's execution ports.
  */
-import type { InferencePort } from "../../../inference";
+import type { AnswerInference } from "../../../inference";
 import type { DialogueDeps, GenerateInput } from "../../service/context";
 import { TOOL_NAMES, toolRejection } from "../../service/generation-tools";
 import {
@@ -115,7 +115,7 @@ function createEvalExecutor(
  * turn's own: the host says its fixed words, as in the product. Any other error is the caller's transport error.
  */
 export async function runConversation(options: {
-	inference: Pick<InferencePort, "answer" | "executeStream">;
+	inference: AnswerInference;
 	input: GenerateInput;
 	catalog: readonly EvalCard[];
 	persona: Persona;

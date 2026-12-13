@@ -11,7 +11,7 @@ import {
 	createQueue,
 	migrations as queueMigrations,
 } from "../../domains/queue";
-import type { InferencePort } from "../../domains/inference";
+import type { DecisionInference } from "../../domains/inference";
 import {
 	createClaudeCode,
 	migrations,
@@ -141,7 +141,9 @@ async function fixture(
 			expect(input.deadline).toBeLessThanOrEqual(Date.now() + 120_000);
 			attempts.push(input.attemptMs!);
 			return "request";
-		}) satisfies NonNullable<InferencePort["captureUserControlInTransaction"]>,
+		}) satisfies NonNullable<
+			DecisionInference["captureUserControlInTransaction"]
+		>,
 		executeControl: (async (_, _messages, _signal, contract) => {
 			expect(contract?.outputSchema).toMatchObject({
 				type: "object",
@@ -164,9 +166,9 @@ async function fixture(
 					},
 				}),
 			};
-		}) satisfies NonNullable<InferencePort["executeControl"]>,
+		}) satisfies NonNullable<DecisionInference["executeControl"]>,
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies DecisionInference;
 	service = createClaudeCode({ store, queue, capabilities, inference, runner });
 	service.configure({
 		imageInTransaction: (_db, conversationId, ref) =>

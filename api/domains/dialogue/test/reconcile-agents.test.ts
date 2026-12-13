@@ -12,8 +12,6 @@ import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import type { AgentRuntime } from "../../agent-runtime";
 import { createConversationService } from "../../conversation";
 import { createContinuityService } from "../../continuity";
-import type { InferencePort } from "../../inference";
-import type { LarmPort } from "../../larm";
 import { createQueue } from "../../queue";
 import { createDialogueService } from "..";
 import { dialogueMigrationList } from "./store.fixture";
@@ -50,14 +48,7 @@ async function setup(root: RootMode, failed: { ids: string[] } = { ids: [] }) {
 			},
 		},
 	});
-	const larm = {
-		status: () => ({ state: "ready", capabilities: ["llm"] }),
-		connect: async () => {},
-		answer: async () => "回答",
-		transcribe: async () => "",
-		speak: async () => new Uint8Array(),
-		close: async () => {},
-	} as unknown as LarmPort & InferencePort;
+	const larm = { answer: async () => "回答" };
 	const conversation = createConversationService(store);
 	const queue = createQueue(store);
 	let calls = 0;

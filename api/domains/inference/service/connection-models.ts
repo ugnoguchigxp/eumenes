@@ -23,6 +23,10 @@ import type { ConnectionModels } from "../contracts";
 import { learnedContextWindows } from "./agent-session";
 import { googleCloudTtsModels } from "../adapters/google-cloud-tts";
 
+type ConnectionSettings = Pick<SettingsService, "credential"> & {
+	get(): { connections: readonly Connection[] };
+};
+
 export type ConnectionModelsService = {
 	/** Runtime models of a saved connection; null if it has no supported catalog. */
 	list(
@@ -179,14 +183,14 @@ async function subscriptionModels(
  * (`store`), a model whose provider reports no context window gets the one a past call learned.
  */
 export function createConnectionModels(
-	settings: Pick<SettingsService, "get" | "credential">,
+	settings: ConnectionSettings,
 	environment: Readonly<Record<string, string | undefined>>,
 	options: {
 		fetch?: typeof fetch;
 		claudeQuery?: typeof query;
 		now?: () => number;
 		codexHost?: CodexHost;
-		store?: SqliteStore;
+		store?: Pick<SqliteStore, "read">;
 	} = {},
 ): ConnectionModelsService {
 	const listed = createListing(settings, environment, options);
@@ -211,7 +215,7 @@ export function createConnectionModels(
 }
 
 function createListing(
-	settings: Pick<SettingsService, "get" | "credential">,
+	settings: ConnectionSettings,
 	environment: Readonly<Record<string, string | undefined>>,
 	options: {
 		fetch?: typeof fetch;

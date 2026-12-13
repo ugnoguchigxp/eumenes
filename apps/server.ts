@@ -22,7 +22,7 @@ export const appRoutes = (
 	mount: (app: import("hono").Hono) => registerBlender(app, store, models),
 });
 import type { ObservedSources } from "../api/domains/memory";
-import type { InferencePort } from "../api/domains/inference";
+import type { CancellablePlanningInference } from "../api/domains/inference";
 import type { QueueService } from "../api/domains/queue";
 import type { DomainAdapter } from "../api/domains/tool-runtime";
 import type { SqliteStore } from "../api/infrastructure/sqlite";
@@ -99,7 +99,7 @@ type AppPorts = AppHostPorts & {
 	/** The writer, queue and inference the conversation's own moves use (absent: only the search AIs play). */
 	store?: SqliteStore;
 	queue?: QueueService;
-	inference?: InferencePort;
+	inference?: CancellablePlanningInference;
 };
 
 /** The apps' adapters. The games tell the screen's moves and phases through the same notice input. */

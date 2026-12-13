@@ -3,7 +3,7 @@
  * the case's own checks and answers through the product's routed turn, so the host's routing, the schema-bound choice
  * and the host side of the operations are exercised without a provider.
  */
-import type { InferencePort, Receipt } from "../../../inference";
+import type { AnswerInference, Receipt } from "../../../inference";
 import type { ContextCase } from "./case-schema";
 import { type ConversationRunner, runConversation } from "./generation-runner";
 import type { JudgeFn } from "./judge";
@@ -61,9 +61,7 @@ function choiceOf(testCase: ContextCase, schema: Schema): Schema {
 }
 
 /** A model that follows `testCase`'s plan, then answers with one short sentence (or stays silent). */
-function scriptedInference(
-	testCase: ContextCase,
-): Pick<InferencePort, "answer" | "executeStream"> {
+function scriptedInference(testCase: ContextCase): AnswerInference {
 	const silent = testCase.expect.checks.some((c) => c.kind === "silent");
 	return {
 		answer: async () => WORDS,

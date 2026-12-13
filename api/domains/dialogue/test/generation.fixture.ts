@@ -10,7 +10,8 @@ import {
 	type ConversationEvent,
 } from "../../continuity";
 import { createConversationService } from "../../conversation";
-import type { CallSession, InferencePort, Receipt } from "../../inference";
+import { defaults } from "../../settings";
+import type { CallSession, DialogueInference, Receipt } from "../../inference";
 import { createMemoryService, type MemoryService } from "../../memory";
 import { createQueue } from "../../queue";
 import { createDialogueService } from "..";
@@ -155,7 +156,7 @@ export type SetupOptions = {
 		typeof createDialogueService
 	>[0]["debugDiagnostics"];
 	debugInference?: Pick<
-		InferencePort,
+		DialogueInference,
 		"captureInTransaction" | "executeRequest"
 	>;
 	screenInTransaction?: ToolchainRoutingPort["screenInTransaction"];
@@ -201,7 +202,7 @@ export type SetupOptions = {
 	 * The saved settings the run captures its routes from (the snapshot a LARM lease would be taken on). Absent: the
 	 * run has a LARM request from the start and no settings.
 	 */
-	settings?: unknown;
+	settings?: ReturnType<typeof defaults>;
 	/** With `settings`: the run is not captured when it is accepted, so its prepare takes the request. */
 	lateCapture?: boolean;
 };
@@ -268,7 +269,7 @@ export async function setup(options: SetupOptions = {}) {
 			snapshot: unknown;
 		}>,
 	};
-	const captured = new Map<string, unknown>();
+	const captured = new Map<string, ReturnType<typeof defaults>>();
 	const accepted = new Set<string>();
 	const acceptedAttempts = new Set<string>();
 	const finishedAttempts = new Map<string, "succeeded" | "failed">();
@@ -284,21 +285,19 @@ export async function setup(options: SetupOptions = {}) {
 		})),
 	});
 	const nextModelStep = conversationSteps(state.steps, cards);
-	const larm = {
-		status: () => ({ state: "ready", capabilities: ["llm"] }),
+	const initial = defaults({});
+	const larm: DialogueInference = {
 		requestFor: (_db: unknown, runId: string) =>
 			options.settings && !captured.has(runId) ? null : `req:${runId}`,
 		...(options.settings
 			? {
-					snapshotInTransaction: () => ({
-						...structuredClone(options.settings as object),
-					}),
+					snapshotInTransaction: () => structuredClone(options.settings!),
 					captureInTransaction: (
 						_db: unknown,
 						subject: string,
 						purpose: string,
 						_deadline: number,
-						snapshot: unknown,
+						snapshot?: ReturnType<typeof defaults>,
 					) => {
 						// A late capture leaves the accept-time one out: the run's request is then taken at prepare.
 						if (options.lateCapture && !accepted.has(subject)) {
@@ -306,7 +305,7 @@ export async function setup(options: SetupOptions = {}) {
 							return `req:${subject}`;
 						}
 						// A capture without a snapshot takes the saved settings as they are.
-						const taken = snapshot ?? structuredClone(options.settings);
+						const taken = snapshot ?? structuredClone(options.settings!);
 						captured.set(subject, taken);
 						state.captures.push({ subject, purpose, snapshot: taken });
 						return `req:${subject}`;
@@ -317,11 +316,17 @@ export async function setup(options: SetupOptions = {}) {
 			: {
 					// Without saved settings use the persona defaults.
 					snapshotInTransaction: () => ({
-						general: { agentName: "", userName: "", persona: "butler" },
+						...initial,
+						general: {
+							...initial.general,
+							agentName: "",
+							userName: "",
+							persona: "butler",
+						},
 						development: { defaultAgent: options.developmentAgent ?? null },
 					}),
 				}),
-		llmContextWindowInTransaction: () => options.window,
+		llmContextWindowInTransaction: () => options.window ?? null,
 		llmUsesCodexInTransaction: () => !!options.codexThread,
 		setContextPolicyInTransaction: (
 			_db: unknown,
@@ -339,7 +344,11 @@ export async function setup(options: SetupOptions = {}) {
 		usageOfInTransaction: (_db: unknown, result: Receipt) => {
 			const status = finishedAttempts.get(result.attemptId);
 			return status
-				? { status, accepted: acceptedAttempts.has(result.attemptId) ? 1 : 0 }
+				? {
+						status,
+						reason: null,
+						accepted: acceptedAttempts.has(result.attemptId) ? 1 : 0,
+					}
 				: null;
 		},
 		answer: async () => {
@@ -392,7 +401,7 @@ export async function setup(options: SetupOptions = {}) {
 			return result;
 		},
 		...options.debugInference,
-	} as unknown as InferencePort;
+	};
 	const cardOf = (revisionId: string) =>
 		cards.find((c) => c.revisionId === revisionId);
 	const runtimeOf = (revisionId: string): ToolchainRuntimeMeta =>

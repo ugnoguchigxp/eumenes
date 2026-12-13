@@ -12,7 +12,7 @@ import {
 	type TestOutput,
 } from "../../larm";
 import type { SettingsService } from "../../settings";
-import type { InferenceService } from "../../inference";
+import type { ResourceTestInference } from "../../inference";
 import {
 	startSchema,
 	type ServiceCatalog,
@@ -29,7 +29,7 @@ const startInTransactionSchema = startSchema.extend({
 export function createServiceTests(
 	store: SqliteStore,
 	settings: SettingsService,
-	inference: Pick<InferenceService, "testResource">,
+	inference: ResourceTestInference,
 	options: {
 		token?: string;
 		gateway?: (s: ReturnType<SettingsService["get"]>) => LarmPlayground;

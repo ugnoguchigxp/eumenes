@@ -53,7 +53,7 @@ import {
 	registerConversation,
 } from "../domains/conversation";
 import { type DialogueService, registerDialogue } from "../domains/dialogue";
-import { type LarmPort, registerLarmStatus } from "../domains/larm";
+import { registerLarmStatus } from "../domains/larm";
 import { type QueueService, registerQueue } from "../domains/queue";
 import { registerMemory, type MemoryService } from "../domains/memory";
 import { registerSteward, type StewardService } from "../domains/steward";
@@ -78,8 +78,10 @@ import {
 import { registerSettings, type SettingsService } from "../domains/settings";
 import {
 	registerInference,
+	inferenceQueries,
 	type ConnectionModelsService,
-	type InferenceService,
+	type InferenceQueries,
+	type InferenceConnection,
 } from "../domains/inference";
 import type { Changes } from "./events";
 import { registerTasks, type TasksService } from "../domains/tasks";
@@ -109,6 +111,17 @@ import {
 /** One independently mountable group of routes. Mounting order is registration order. */
 export type AppModule = { mount(app: Hono): void };
 
+/** HTTP routes borrow status, connection and query operations only. */
+export function httpInference(source: InferenceConnection & InferenceQueries) {
+	return {
+		larm: {
+			status: source.status.bind(source),
+			connect: source.connect.bind(source),
+		},
+		inference: inferenceQueries(source),
+	};
+}
+
 /** The services a production or test composition may route to. Only the core five are mandatory. */
 export type AppServices = {
 	agency?: Parameters<typeof registerAgency>[1];
@@ -126,12 +139,12 @@ export type AppServices = {
 	conversation: ConversationService;
 	dialogue: DialogueService;
 	voice: VoiceDialogueService;
-	larm: Pick<LarmPort, "status" | "connect"> & Partial<LarmPort>;
+	larm: InferenceConnection;
 	queue: QueueService;
 	scheduler: SchedulerService;
 	googleAccounts?: GoogleAccounts;
 	settings?: SettingsService;
-	inference?: InferenceService;
+	inference?: InferenceQueries;
 	connectionModels?: ConnectionModelsService;
 	memory?: MemoryService;
 	steward?: StewardService;

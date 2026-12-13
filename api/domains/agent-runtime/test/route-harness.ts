@@ -225,7 +225,11 @@ export async function harness(
 			session?: unknown,
 		) => {
 			sessions.push(session);
-			return { value: control.value };
+			return {
+				requestId: _id,
+				attemptId: crypto.randomUUID(),
+				value: control.value,
+			};
 		},
 		releaseTaskSession: async (taskId: string) => {
 			releasedSessions.push(taskId);
@@ -237,7 +241,7 @@ export async function harness(
 		store,
 		capabilities: caps,
 		tools,
-		inference: inference as never,
+		inference,
 		queue,
 		now,
 		resources,

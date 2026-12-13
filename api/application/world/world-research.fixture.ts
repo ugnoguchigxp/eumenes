@@ -21,7 +21,7 @@ import { createDialogueService } from "../../domains/dialogue";
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
 import { createGoalsFixture as createGoalsService } from "../../domains/goals/test/fixture";
 import type { Messages } from "../../domains/inference/contracts";
-import { createInference } from "../../domains/inference";
+import { createInference, dialogueInference } from "../../domains/inference";
 import type { LarmPort } from "../../domains/larm";
 import type { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
@@ -417,12 +417,12 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		store,
 		continuity,
 		conversation,
-		larm: inference,
+		larm: dialogueInference(inference),
 		queue,
 		agents: toolchain.agents,
 		toolchains: routing,
 		worldContext: world.context,
-	} as never);
+	});
 	open.push(() => dialogue.close());
 	links.attachDialogue(dialogue);
 	configureTaskExecution({

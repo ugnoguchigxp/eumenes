@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
-import type { InferencePort } from "../../inference";
+import type { PersonModelInference } from "..";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type {
 	SessionReplyProposal,
@@ -124,13 +124,7 @@ export function personModelHarness() {
 				};
 			},
 			acceptInTransaction: () => true,
-		} satisfies Pick<
-			InferencePort,
-			| "captureUserControlInTransaction"
-			| "captureBackgroundControlInTransaction"
-			| "executeControl"
-			| "acceptInTransaction"
-		>;
+		} satisfies PersonModelInference;
 		const deps = {
 			owner,
 			queue,

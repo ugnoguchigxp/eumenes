@@ -1,12 +1,9 @@
 import { z } from "zod";
 import type { Hono } from "hono";
 import { screenPresenceSchema } from "../contracts/screen-presence";
-import type { InferenceService } from "../service";
+import type { ScreenInference } from "../service/management";
 
-export function registerScreenPresence(
-	app: Hono,
-	service: Pick<InferenceService, "screenPresence" | "isPlaybackScreen">,
-) {
+export function registerScreenPresence(app: Hono, service: ScreenInference) {
 	app.put("/api/inference/screen/:id", async (c) => {
 		if (!z.uuid().safeParse(c.req.param("id")).success)
 			return c.json({ error: "invalid_request" }, 400);

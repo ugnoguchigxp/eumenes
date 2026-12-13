@@ -2,7 +2,7 @@ import type { SqliteStore } from "../../../infrastructure/sqlite";
 import { toErrorCode } from "../../../infrastructure/error-code";
 import type { getLogger } from "../../../infrastructure/logger";
 import type { Capabilities, Prepared, Owner } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { AgentControlInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { ToolRuntime } from "../../tool-runtime";
 import type { Task } from "../contracts";
@@ -31,7 +31,7 @@ type RuntimeDeps = {
 	store: SqliteStore;
 	capabilities: Capabilities;
 	tools: ToolRuntime;
-	inference: InferencePort;
+	inference: AgentControlInference;
 	queue: QueueService;
 	now: () => number;
 	/** Minimum gap between the end of one reconcile pass and the start of a commit-triggered one. */

@@ -74,7 +74,7 @@ export function learnContextWindow(
 
 /** What the ledger learned about a connection's models: a model that reported a context window, by model id. */
 export function learnedContextWindows(
-	store: SqliteStore,
+	store: Pick<SqliteStore, "read">,
 	connectionId: string,
 	auth: AgentAuth,
 ): Map<string, number> {

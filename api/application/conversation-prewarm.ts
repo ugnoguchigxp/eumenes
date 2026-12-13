@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { getLogger } from "../infrastructure/logger";
 import type { SqliteStore } from "../infrastructure/sqlite";
-import type { InferenceService, Messages } from "../domains/inference";
+import type { PrewarmInference, Messages } from "../domains/inference";
 
 const log = getLogger("dialogue");
 
@@ -23,15 +23,7 @@ type Prompt = { messages: Messages };
  */
 export function createConversationPrewarm(deps: {
 	store: SqliteStore;
-	inference: Pick<
-		InferenceService,
-		| "captureMaintenanceControlInTransaction"
-		| "executeControl"
-		| "rejectControlInTransaction"
-		| "screenPresent"
-		| "onScreenShown"
-		| "onActivity"
-	>;
+	inference: PrewarmInference;
 	latestConversationIdInTransaction(db: Database): string | null;
 	/** Whether the conversation's model is served by LARM (the conversation's own route judgement). */
 	usesLarm(db: Database): boolean;

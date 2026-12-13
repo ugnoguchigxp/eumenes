@@ -89,7 +89,7 @@ test("camera and screen stills persist in a durable queue and import as WebP wit
 		store,
 		queue,
 		gateway,
-		inference: {} as never,
+		inference: {},
 		capabilities: {} as never,
 	});
 	let recognition!: ObjectRecognitionService;

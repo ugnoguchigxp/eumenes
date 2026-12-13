@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { InferencePort, Receipt } from "../../inference";
+import type { AnswerAdoptionInference, Receipt } from "../../inference";
 import type { MemoryService } from "../../memory";
 import { validateMemoryWindow, type PreparedMemory } from "./memory-window";
 
@@ -7,7 +7,7 @@ import { validateMemoryWindow, type PreparedMemory } from "./memory-window";
 export function operationRejection(
 	db: Database,
 	input: {
-		inference: InferencePort;
+		inference: Pick<AnswerAdoptionInference, "validateReceiptInTransaction">;
 		receipt?: Receipt;
 		memory?: MemoryService;
 		memoryWindow?: PreparedMemory;

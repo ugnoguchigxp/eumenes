@@ -6,7 +6,7 @@ import type {
 import type {
 	AnswerAdoption,
 	AnswerAuthority,
-	InferencePort,
+	DialogueInference,
 	Receipt,
 } from "../../domains/inference";
 import type { GoalProgressPorts } from "./goal-progress";
@@ -19,7 +19,7 @@ import type { PendingAgencyCalls } from "./llm-port";
 
 export type GoalInference = Required<
 	Pick<
-		InferencePort,
+		DialogueInference,
 		| "bindAnswerAuthorityInTransaction"
 		| "prepareAnswerAdoptionInTransaction"
 		| "validateReceiptInTransaction"

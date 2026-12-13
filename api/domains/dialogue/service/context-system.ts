@@ -1,13 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../../infrastructure/system-context";
-import type { InferencePort } from "../../inference";
+import type { DialogueInference } from "../../inference";
 import type { ConversationAgentSystem } from "../contracts";
 import { hasImageObservations } from "../repository/generated-images";
 import type { DialogueDeps } from "./context";
 
 /** The persona the system part is written for: the agent's name, the user's name and the tone. */
 export type PersonaSpec = Pick<
-	ReturnType<NonNullable<InferencePort["snapshotInTransaction"]>>["general"],
+	ReturnType<
+		NonNullable<DialogueInference["snapshotInTransaction"]>
+	>["general"],
 	"agentName" | "userName" | "persona"
 >;
 

@@ -1,8 +1,8 @@
-import type { InferencePort } from "../../inference";
+import type { DialogueInference } from "../../inference";
 
 /** Saved settings for the harness tests: a conversation model resource of a connection kind, and how the route picks it. */
 export type Snapshot = ReturnType<
-	NonNullable<InferencePort["snapshotInTransaction"]>
+	NonNullable<DialogueInference["snapshotInTransaction"]>
 >;
 export type Kind = "openai-compatible" | "codex-sdk" | "claude-agent-sdk";
 

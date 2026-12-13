@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { LarmPort } from "../../larm";
-import { createInference, type InferenceService } from "../../inference";
+import { createInference, dialogueInference } from "../../inference";
 import { createSettings } from "../../settings";
 import { routeConversation } from "../service/harness";
 import { settings } from "./harness.fixture";
@@ -28,7 +28,7 @@ async function setup() {
 		connect: async () => {},
 		close: async () => {},
 	} as unknown as LarmPort;
-	const inference: InferenceService = createInference(store, saved, {
+	const inference = createInference(store, saved, {
 		larmFactory: () => larm,
 	});
 	cleanup.push(async () => {
@@ -36,7 +36,7 @@ async function setup() {
 		await store.close();
 		removeDialogueStore(dir);
 	});
-	return { store, inference };
+	return { store, inference: dialogueInference(inference) };
 }
 
 test("the route of a voice run is found from its bound llm request by the run id", async () => {

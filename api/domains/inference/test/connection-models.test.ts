@@ -3,8 +3,7 @@ import { Database } from "bun:sqlite";
 import type { AccountInfo, query } from "@anthropic-ai/claude-agent-sdk";
 import { Hono } from "hono";
 import type { Connection } from "../../settings/contracts";
-import { registerInference } from "../controller";
-import type { InferenceService } from "../service";
+import { registerConnectionModels } from "../controller";
 import { createConnectionModels } from "../service/connection-models";
 
 const apiKeyId = crypto.randomUUID();
@@ -30,7 +29,7 @@ const connections: Connection[] = [
 	connection({ id: codexId, kind: "codex-sdk" }),
 ];
 const settingsWith = (credential: string | null = "secret") => ({
-	get: () => ({ connections }) as never,
+	get: () => ({ connections }),
 	credential: () => credential,
 });
 
@@ -154,7 +153,7 @@ test("the last list of a connection stays known past the time limit, until the c
 	let clock = 0;
 	const state = { connections };
 	const service = createConnectionModels(
-		{ get: () => state as never, credential: () => "secret" },
+		{ get: () => state, credential: () => "secret" },
 		{},
 		{ fetch: send, now: () => clock },
 	);
@@ -331,7 +330,7 @@ test("the models route maps results and failures to HTTP", async () => {
 	const working = createConnectionModels(settingsWith(), {}, { fetch: send });
 	const mount = (models: typeof working) => {
 		const app = new Hono();
-		registerInference(app, {} as InferenceService, models);
+		registerConnectionModels(app, models);
 		return app;
 	};
 	const ok = await mount(working).request(
@@ -374,7 +373,7 @@ test("a model whose provider reports no context window gets the one the ledger l
 	// Other connections and auths never leak in, and the provider's own value wins.
 	learn(subscriptionId, "subscription", "model-c", 1);
 	learn(apiKeyId, "api-key", "model-a", 5);
-	const store = { read: (fn: (db: Database) => unknown) => fn(db) } as never;
+	const store = { read: <T>(fn: (db: Database) => T) => fn(db) };
 	const service = createConnectionModels(
 		settingsWith(),
 		{},

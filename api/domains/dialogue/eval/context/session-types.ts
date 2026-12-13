@@ -5,6 +5,7 @@ import type {
 	ConversationService,
 	UtteranceToolCall,
 } from "../../../conversation";
+import type { DialogueInference } from "../../../inference";
 import type { MemoryService } from "../../../memory";
 import type { GenerateInput } from "../../service/context";
 
@@ -16,6 +17,7 @@ export const DEFAULT_START = "2026-10-13T00:00:00.000Z";
 
 /** What the session needs from the host: real services on a temp store. */
 export interface SeedWiring {
+	snapshot: NonNullable<DialogueInference["snapshotInTransaction"]>;
 	store: SqliteStore;
 	conversation: ConversationService;
 	continuity: ContinuityService;

@@ -3,7 +3,7 @@ import { parseLlmJson } from "../../../infrastructure/llm-json";
 import type { CapabilityBindingPort, Prepared } from "../../capabilities";
 import {
 	controlInstructions,
-	type InferencePort,
+	type OcrInference,
 	type Receipt,
 } from "../../inference";
 import type { HandlerDefinition } from "../../queue";
@@ -21,7 +21,7 @@ import {
 	digest,
 } from "./correction-shared";
 export function correctionHandler(
-	inference: InferencePort,
+	inference: OcrInference,
 	capabilities: () => Pick<CapabilityBindingPort, "validateInTransaction">,
 ) {
 	const handler: HandlerDefinition<

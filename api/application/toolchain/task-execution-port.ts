@@ -24,7 +24,7 @@ import type {
 	DialogueService,
 	ToolchainRoutingPort,
 } from "../../domains/dialogue";
-import type { InferencePort } from "../../domains/inference";
+import type { ExecutionInference } from "../../domains/inference";
 import type { MemoryService } from "../../domains/memory";
 import type { Database } from "bun:sqlite";
 import type {
@@ -64,7 +64,10 @@ export type TaskExecutionHost = {
 	dialogue: DialogueService;
 	conversation: ConversationService;
 	memory?: MemoryService;
-	inference: InferencePort;
+	inference: Pick<
+		ExecutionInference,
+		"captureUserControlInTransaction" | "executeStream" | "acceptInTransaction"
+	>;
 	media?: import("./task-media-execution").TaskMediaPorts;
 	legacy?: import("./task-legacy-execution").TaskLegacyPorts;
 	browser?: import("../../domains/browser").BrowserService;

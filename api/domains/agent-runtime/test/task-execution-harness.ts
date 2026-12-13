@@ -7,7 +7,7 @@ import { openStore } from "../../../infrastructure/sqlite";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import { migrations } from "../repository";
 import { hash, type ToolchainCard } from "../../capabilities";
-import type { InferencePort, Receipt } from "../../inference";
+import type { ExecutionInference } from "../../inference";
 import type { ChildResult, ToolchainExecutionPort } from "../../tool-runtime";
 import { createTaskExecutions } from "../service/executions";
 
@@ -57,7 +57,7 @@ export async function setup(
 		searches = 0,
 		valid = true,
 		result = initial;
-	const inference = {
+	const inference: ExecutionInference = {
 		captureUserControlInTransaction: (
 			_db: unknown,
 			input: { route?: "subagent" },
@@ -72,7 +72,7 @@ export async function setup(
 			_signal: AbortSignal,
 			_delta: unknown,
 			_prep: unknown,
-			tools: Array<{ function: { name: string } }>,
+			tools = [],
 		) => {
 			observed.push({
 				tools: tools.map((t) => t.function.name),
@@ -95,9 +95,9 @@ export async function setup(
 						arguments: JSON.stringify(call.arguments),
 					},
 				],
-			} as Receipt;
+			};
 		},
-	} as unknown as InferencePort;
+	};
 	const runtime = createTaskExecutions({
 		store,
 		queue,

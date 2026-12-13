@@ -8,7 +8,8 @@ import {
 	type ConversationEvent,
 } from "../../continuity";
 import { createConversationService } from "../../conversation";
-import type { CallSession, InferencePort, Receipt } from "../../inference";
+import { defaults } from "../../settings";
+import type { CallSession, DialogueInference, Receipt } from "../../inference";
 import { createMemoryService, type MemoryService } from "../../memory";
 import { createQueue } from "../../queue";
 import { createDialogueService } from "..";
@@ -176,12 +177,18 @@ export async function setup(options: Options = {}) {
 		});
 	const cards: ToolchainCard[] = [STUDIO, OTHER, IMAGE];
 	const nextModelStep = conversationSteps(state.steps, cards);
-	const larm = {
-		status: () => ({ state: "ready", capabilities: ["llm"] }),
+	const initial = defaults({});
+	const larm: DialogueInference = {
 		snapshotInTransaction: () => ({
-			general: { agentName: "", userName: "", persona: "butler" },
+			...initial,
+			general: {
+				...initial.general,
+				agentName: "",
+				userName: "",
+				persona: "butler",
+			},
 		}),
-		captureInTransaction: () => {},
+		captureInTransaction: (_tx, id) => "req:" + id,
 		captureControlInTransaction: (
 			_db: unknown,
 			input: Record<string, unknown>,
@@ -190,7 +197,7 @@ export async function setup(options: Options = {}) {
 			return "control";
 		},
 		requestFor: (_db: unknown, runId: string) => `req:${runId}`,
-		llmContextWindowInTransaction: () => undefined,
+		llmContextWindowInTransaction: () => null,
 		setContextPolicyInTransaction: () => {},
 		validateReceiptInTransaction: () => state.receiptAllowed,
 		acceptInTransaction: () => state.receiptAllowed,
@@ -252,7 +259,7 @@ export async function setup(options: Options = {}) {
 			if (step.text) delta?.(step.text);
 			return receipt(requestId, step);
 		},
-	} as unknown as InferencePort;
+	};
 
 	const fail = (code: string): never => {
 		throw new Error(code);

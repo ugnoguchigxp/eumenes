@@ -11,7 +11,7 @@ import {
 	createQueue,
 	migrations as queueMigrations,
 } from "../../domains/queue";
-import type { InferencePort } from "../../domains/inference";
+import type { DecisionInference } from "../../domains/inference";
 import {
 	createClaudeCode,
 	migrations,
@@ -68,7 +68,7 @@ async function harness(options: {
 			};
 		},
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies DecisionInference;
 	service = createClaudeCode({
 		store,
 		queue,

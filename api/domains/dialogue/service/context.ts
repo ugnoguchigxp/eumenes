@@ -1,6 +1,6 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { ConversationService } from "../../conversation";
-import type { CallSession, InferencePort } from "../../inference";
+import type { CallSession, DialogueInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { MemoryService } from "../../memory";
 import type { PreparedMemory } from "./memory-window";
@@ -210,7 +210,7 @@ export type DialogueDeps = {
 	externalOutput?: import("../contracts/external-output").ExternalOutputPort;
 	store: SqliteStore;
 	conversation: ConversationService;
-	larm: InferencePort;
+	larm: DialogueInference;
 	queue: QueueService;
 	clock: () => string;
 	id: () => string;

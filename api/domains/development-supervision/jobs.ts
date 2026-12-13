@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { hash } from "../capabilities";
-import type { InferencePort } from "../inference";
+import type { DecisionInference } from "../inference";
 import type { QueueService } from "../queue";
 import {
 	childObservation,
@@ -193,7 +193,7 @@ export function registerJobs({
 	kick,
 }: {
 	queue: QueueService;
-	inference: InferencePort;
+	inference: DecisionInference;
 	getHost: () => SupervisionHost | undefined;
 	now: () => number;
 	save: (db: Database, parent: Parent, previous: Parent) => void;

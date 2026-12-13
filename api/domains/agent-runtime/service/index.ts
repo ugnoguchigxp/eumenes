@@ -1,7 +1,7 @@
 import { getLogger } from "../../../infrastructure/logger";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Capabilities } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { AgentInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { ToolRuntime } from "../../tool-runtime";
 import { createAnswer } from "./answer";
@@ -34,7 +34,7 @@ export function createAgentRuntime({
 	store: SqliteStore;
 	capabilities: Capabilities;
 	tools: ToolRuntime;
-	inference: InferencePort;
+	inference: AgentInference;
 	queue: QueueService;
 	now?: () => number;
 	/** Minimum gap between the end of one reconcile pass and the start of a commit-triggered one. */

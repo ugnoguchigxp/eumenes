@@ -21,8 +21,7 @@ import {
 } from "../../domains/tool-runtime";
 import {
 	createConnectionModels,
-	registerInference,
-	type InferenceService,
+	registerConnectionModels,
 } from "../../domains/inference";
 import {
 	createSettingsAdapter,
@@ -211,7 +210,7 @@ export async function workersSettingsFixture(
 	});
 	registerSettings(app, settings);
 	registerToolchainActions(app, ledger);
-	registerInference(app, {} as InferenceService, models);
+	registerConnectionModels(app, models);
 	return {
 		app,
 		store,

@@ -1,6 +1,5 @@
 import { modelArchive } from "../media/model-archive";
 import type { ConversationService } from "../../domains/conversation";
-import type { InferencePort } from "../../domains/inference";
 import type { QueueService } from "../../domains/queue";
 import type { TimersService } from "../../domains/timers";
 import type { WebResearchService } from "../../domains/web-research";
@@ -125,7 +124,7 @@ export function createToolchainHostLinks(services: {
 			worldResearch,
 			serviceTests: services.serviceTests,
 			records: {
-				larm: inference.inspect as RecordsPorts["larm"],
+				larm: inference.inspect,
 				diagnostics: settings.diagnostics,
 			},
 			secretKey: () => settings.derivedKey("tool-runtime.action-digest"),
@@ -174,8 +173,7 @@ export async function createHostToolchain(
 		model3d?: import("../../domains/model3d").Model3dService;
 		video?: import("../../domains/video").VideoService;
 		browser?: import("../browser/browser-composition").BrowserAssembly;
-		inference: InferencePort &
-			Parameters<typeof createToolchainHostLinks>[0]["inference"];
+		inference: Parameters<typeof createToolchain>[2];
 		webResearch: WebResearchService;
 		claudeRunner?: import("../../domains/claude-code").Runner;
 		worksEnabled?: boolean;

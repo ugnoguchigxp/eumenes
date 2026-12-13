@@ -14,7 +14,7 @@ import {
 	type Runner,
 } from "../../domains/claude-code";
 import type { Observation } from "../../domains/claude-code/contracts";
-import type { InferencePort } from "../../domains/inference";
+import type { DecisionInference } from "../../domains/inference";
 import {
 	migrations as kanbanMigrations,
 	readWorkspaceGuards,
@@ -64,7 +64,7 @@ test("backend recovery retains an unknown holder across restart and only release
 			}),
 		}),
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies DecisionInference;
 	const frozen = Date.now();
 	let now = frozen;
 	let confirmed = false;

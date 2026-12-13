@@ -1,11 +1,11 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { InferencePort } from "../../inference";
+import type { ExecutionInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { ToolchainExecutionPort } from "../../tool-runtime";
 export type ExecutionContext = {
 	store: SqliteStore;
 	queue: QueueService;
-	inference: InferencePort;
+	inference: ExecutionInference;
 	now: () => number;
 	port: () => ToolchainExecutionPort;
 };

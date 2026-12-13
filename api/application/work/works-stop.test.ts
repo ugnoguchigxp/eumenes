@@ -20,7 +20,7 @@ import {
 	type WorksTarget,
 } from "../../domains/claude-code";
 import type { Observation, Start } from "../../domains/claude-code/contracts";
-import type { InferencePort } from "../../domains/inference";
+import type { DecisionInference } from "../../domains/inference";
 import {
 	migrations as kanbanMigrations,
 	readWorkspaceGuards,
@@ -68,7 +68,9 @@ test("Works starts no idle runners and quarantines only the unconfirmed project 
 	});
 	const inference = {
 		captureUserControlInTransaction: () => "request",
-		executeControl: async () => ({
+		executeControl: async (requestId) => ({
+			requestId,
+			attemptId: "attempt",
 			value: JSON.stringify({
 				decision: {
 					action: "invoke",
@@ -79,7 +81,7 @@ test("Works starts no idle runners and quarantines only the unconfirmed project 
 			}),
 		}),
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies DecisionInference;
 	let now = Date.now();
 	let proof: "none" | "wrong" | "confirmed" = "none";
 	const started = new Map<string, Start>();

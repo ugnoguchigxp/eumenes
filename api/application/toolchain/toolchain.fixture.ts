@@ -47,7 +47,11 @@ import {
 import { migrations } from "../migrations";
 import { createConversationService } from "../../domains/conversation";
 import { createSettings } from "../../domains/settings";
-import { createInference, voiceInference } from "../../domains/inference";
+import {
+	createInference,
+	dialogueInference,
+	voiceInference,
+} from "../../domains/inference";
 import { createTtsDictionary } from "../../domains/tts-dictionary";
 import { createQueue } from "../../domains/queue";
 import { createScheduler } from "../../domains/scheduler";
@@ -67,7 +71,7 @@ import { taskMediaPorts } from "./task-media-execution";
 import { taskLegacyPorts } from "./task-legacy-execution";
 import { createTimerAnnouncements } from "../timers/timer-announcements";
 import { createApp } from "../app";
-import { appModules } from "../app-modules";
+import { appModules, httpInference } from "../app-modules";
 import type { LarmPort } from "../../domains/larm";
 import { fixtureRouting } from "./toolchain-search.fixture";
 import { researchAcquisition } from "./research-acquisition.fixture";
@@ -768,7 +772,7 @@ export async function harness(options: HarnessOptions = {}) {
 					},
 				}
 			: {}),
-		larm: inference,
+		larm: dialogueInference(inference),
 		queue,
 		agents: toolchain.agents,
 		toolchains: routing,
@@ -861,10 +865,9 @@ export async function harness(options: HarnessOptions = {}) {
 			conversation,
 			dialogue,
 			voice,
-			larm: inference,
+			...httpInference(inference),
 			queue,
 			scheduler,
-			inference,
 			timers,
 			shell,
 			terminals,

@@ -7,7 +7,10 @@ import {
 	type LlmRequest,
 } from "eumenes-agency";
 import { z } from "zod";
-import type { InferencePort, Receipt } from "../../domains/inference";
+import type {
+	BackgroundControlInference,
+	Receipt,
+} from "../../domains/inference";
 import { configureLogging } from "../../infrastructure/logger";
 import { WriterBusyError } from "../../infrastructure/sqlite";
 import {
@@ -17,7 +20,9 @@ import {
 } from "./llm-port";
 
 type BackgroundControl = Parameters<
-	NonNullable<InferencePort["captureBackgroundControlInTransaction"]>
+	NonNullable<
+		BackgroundControlInference["captureBackgroundControlInTransaction"]
+	>
 >[1];
 const schema = z.object({ pick: z.string(), score: z.number() });
 

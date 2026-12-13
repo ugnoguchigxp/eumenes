@@ -4,7 +4,7 @@ import { hash, type Capabilities } from "../../domains/capabilities";
 import {
 	agentControl,
 	agentSystemMessage,
-	type InferencePort,
+	type ReviewInference,
 	type Messages,
 } from "../../domains/inference";
 import { parseLlmJson } from "../../infrastructure/llm-json";
@@ -156,7 +156,7 @@ function checkedResult(review: ReviewRequest, result: z.infer<typeof output>) {
 
 export function createReviewSubagent(
 	store: SqliteStore,
-	inference: InferencePort,
+	inference: ReviewInference,
 	capabilities: Pick<Capabilities, "getDefinitionInTransaction">,
 ) {
 	const {

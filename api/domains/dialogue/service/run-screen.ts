@@ -37,7 +37,7 @@ export function currentRunScreen(
 
 /** A turn prepared for one opening cannot use a later opening of the same artifact. */
 export function preparedScreenIsCurrent(
-	deps: DialogueDeps,
+	deps: Pick<DialogueDeps, "screens">,
 	{
 		conversationId,
 		screenScope,

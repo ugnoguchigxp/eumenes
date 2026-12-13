@@ -18,6 +18,7 @@ import {
 } from "../../dialogue";
 import {
 	createInference,
+	dialogueInference,
 	voiceInference,
 	migrations as inferenceMigrations,
 } from "../../inference";
@@ -156,7 +157,7 @@ async function setup(
 		store,
 		conversation,
 		continuity,
-		larm: inference,
+		larm: dialogueInference(inference),
 		queue,
 		agency,
 	});

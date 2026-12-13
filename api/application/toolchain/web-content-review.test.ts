@@ -1,6 +1,6 @@
 import { expect, test, mock } from "bun:test";
 import type { SqliteStore } from "../../infrastructure/sqlite";
-import type { InferenceService } from "../../domains/inference";
+import type { BackgroundInference } from "../../domains/inference";
 import { createWebReview } from "./web-content-review";
 const input = {
 	source: { kind: "web", trust: "untrusted" },
@@ -28,7 +28,7 @@ function harness(accepted = true, abort?: AbortController) {
 		executeControl: execute,
 		acceptInTransaction: accept,
 		cancelSubject: cancel,
-	} as unknown as InferenceService;
+	} satisfies BackgroundInference;
 	return {
 		review: createWebReview(store, inference),
 		capture,

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { QueueService } from "../queue";
-import type { InferencePort } from "../inference";
+import type { DecisionInference } from "../inference";
 import type { Host, Work } from "./contracts";
 import { capture, decide } from "./decision";
 import {
@@ -17,7 +17,7 @@ const payload = z.strictObject({ id: z.uuid() });
 
 export function registerDecisionJobs(
 	queue: QueueService,
-	inference: InferencePort,
+	inference: DecisionInference,
 	getHost: () => Host | undefined,
 	now: () => number,
 	kick: () => void,

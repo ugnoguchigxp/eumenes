@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { CallSession, Receipt } from "../../inference";
+import type { AnswerInference, CallSession, Receipt } from "../../inference";
 import type { SpeechPreparation } from "../../delivery";
 import type { RoutedPipelineStep } from "../../tool-runtime";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
@@ -167,7 +167,10 @@ export async function runConversationTurn(
 	};
 }
 
-function assertScreenCurrent(deps: DialogueDeps, input: GenerateInput) {
+function assertScreenCurrent(
+	deps: Pick<DialogueDeps, "screens">,
+	input: GenerateInput,
+) {
 	if (input.screenScope && !preparedScreenIsCurrent(deps, input))
 		throw new Error("screen_closed");
 }
@@ -194,7 +197,9 @@ function callSession(
 }
 
 function turnModelCall(
-	deps: DialogueDeps,
+	deps: Pick<DialogueDeps, "screens" | "conversationAgent"> & {
+		larm: AnswerInference;
+	},
 	input: GenerateInput,
 	options: RoutedTurnOptions,
 	onCall: () => void,

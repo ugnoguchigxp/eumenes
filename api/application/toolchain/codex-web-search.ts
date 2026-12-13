@@ -1,5 +1,5 @@
 import { duckDuckGo, type SearchProvider } from "llm-fetch";
-import type { InferenceService } from "../../domains/inference";
+import type { BackgroundInference } from "../../domains/inference";
 import type { SettingsService } from "../../domains/settings";
 import {
 	codexSearchMessages,
@@ -12,7 +12,7 @@ import type { SqliteStore } from "../../infrastructure/sqlite";
 export function createCodexWebSearch(
 	store: SqliteStore,
 	settings: SettingsService,
-	inference: InferenceService,
+	inference: BackgroundInference,
 ): SearchProvider {
 	const existing = duckDuckGo({ timeoutMs: 10_000 });
 	return {

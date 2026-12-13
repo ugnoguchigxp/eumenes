@@ -5,7 +5,7 @@ import type { DialogueService } from "../../domains/dialogue";
 import {
 	agentControl,
 	agentSystemMessage,
-	type InferencePort,
+	type PlanningInference,
 	type Receipt,
 } from "../../domains/inference";
 import type { ComposeHost, ComposeSources } from "../../domains/markdown";
@@ -21,7 +21,7 @@ export function markdownComposeHost(options: {
 		"executionSourceInTransaction" | "recordRunFailureInTransaction"
 	>;
 	memory?: Pick<MemoryService, "isSourceRevokedInTransaction">;
-	inference: InferencePort;
+	inference: PlanningInference;
 	notes: Pick<
 		NoteDocumentPort,
 		"listComposeSourcesInTransaction" | "readComposeSourceInTransaction"

@@ -83,6 +83,12 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 			EUMENES_WORLD: "protect",
 		}),
 	);
+	expect(services.inference).not.toHaveProperty("close");
+	expect(services.inference).not.toHaveProperty("recover");
+	expect(Object.keys(services.inferenceLifecycle).sort()).toEqual([
+		"close",
+		"recover",
+	]);
 	// Any toolchain's result may name a shared file it wrote (spec/server-scratch-cache-design-2026-11-07.md §3).
 	expect(
 		services.store.read((db) =>

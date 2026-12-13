@@ -1,15 +1,25 @@
 import type { Database } from "bun:sqlite";
 import type { Run } from "../contracts";
-import { parseAnswerAdoption } from "../../inference";
+import {
+	parseAnswerAdoption,
+	type AnswerAdoptionInference,
+} from "../../inference";
 import { answerRun } from "../repository/answer-adoption";
 import type { DialogueDeps } from "./context";
 import type { GenerationHandler } from "./generation-settle";
+
+type AuthorityDeps = Pick<DialogueDeps, "queue"> & {
+	larm: Pick<
+		AnswerAdoptionInference,
+		"bindAnswerAuthorityInTransaction" | "prepareAnswerAdoptionInTransaction"
+	>;
+};
 
 type Claim = Parameters<GenerationHandler["prepareInTransaction"]>[1];
 
 /** Ordinary typed turns use the same run and job the Writer uses to adopt the answer. */
 export function bindTextAnswerAuthority(
-	deps: Pick<DialogueDeps, "larm" | "queue">,
+	deps: AuthorityDeps,
 	tx: Database,
 	run: Run,
 	requestId: string | null | undefined,
@@ -25,7 +35,7 @@ export function bindTextAnswerAuthority(
 }
 
 export function bindRunAnswerAuthority(
-	{ larm, queue }: Pick<DialogueDeps, "larm" | "queue">,
+	{ larm, queue }: AuthorityDeps,
 	tx: Database,
 	run: Run,
 	requestId: string | null | undefined,

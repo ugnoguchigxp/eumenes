@@ -1,10 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { ConversationService } from "../../domains/conversation";
-import type { InferencePort } from "../../domains/inference";
 import type { MemoryService } from "../../domains/memory";
 import {
 	createPersonModels,
+	type PersonModelInference,
 	createPersonModelSession,
 	createPersonReplays,
 	createPersonEvaluations,
@@ -58,7 +58,7 @@ export function buildPersonModelHost(deps: {
 	store: SqliteStore;
 	conversation: ConversationService;
 	memory: MemoryService;
-	inference: InferencePort;
+	inference: PersonModelInference;
 	queue: QueueService;
 	uiScope: string;
 }) {
@@ -86,7 +86,7 @@ export function buildPersonModelHost(deps: {
 	};
 	const common: import("../../domains/person-model").ModelDeps & {
 		queue: QueueService;
-		inference: InferencePort;
+		inference: PersonModelInference;
 	} = {
 		owner: { principal, scope: scopeKey },
 		now,

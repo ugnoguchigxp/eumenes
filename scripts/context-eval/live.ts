@@ -5,7 +5,7 @@
  * profile.
  */
 import { createHash } from "node:crypto";
-import type { InferencePort, Receipt } from "../../api/domains/inference";
+import type { AnswerInference, Receipt } from "../../api/domains/inference";
 import type { EvalCard } from "../../api/domains/dialogue/eval/context/session";
 import { runConversation } from "../../api/domains/dialogue/eval/context/generation-runner";
 import type { ConversationRunner } from "../../api/domains/dialogue/eval/context/generation-runner";
@@ -22,7 +22,7 @@ export async function createLiveLane(catalog: readonly EvalCard[]) {
 		process.env.EUMENES_DB || "./data/eumenes.sqlite3",
 	);
 	/** The turn's model calls: a talk call streams words; a choice call is strict JSON held to its schema. */
-	const inference: Pick<InferencePort, "answer" | "executeStream"> = {
+	const inference: AnswerInference = {
 		answer: (messages, signal) => live.answer(messages, signal),
 		executeStream: async (
 			requestId,

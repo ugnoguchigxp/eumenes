@@ -63,8 +63,6 @@ test("voice capture to ASR, dialogue, TTS; duplicate utterance is ignored", asyn
 		llm = 0,
 		tts = 0;
 	const larm = withVoiceAuthority({
-		status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
-		connect: async () => {},
 		answer: async () => {
 			llm++;
 			return "今日は晴れです";
@@ -77,7 +75,6 @@ test("voice capture to ASR, dialogue, TTS; duplicate utterance is ignored", asyn
 			tts++;
 			return wav;
 		},
-		close: async () => {},
 	});
 	try {
 		const store = openStore(join(dir, "db.sqlite3"), schemaMigrations());
@@ -155,12 +152,9 @@ test("voice capture to ASR, dialogue, TTS; duplicate utterance is ignored", asyn
 test("restart cancels the run of a stale voice turn so no old answer is spoken", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-voice-recover-"));
 	const larm = withVoiceAuthority({
-		status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
-		connect: async () => {},
 		answer: () => new Promise(() => {}),
 		transcribe: async () => "質問",
 		speak: async () => wav,
-		close: async () => {},
 	});
 	try {
 		const store = openStore(join(dir, "db.sqlite3"), schemaMigrations());
@@ -258,15 +252,12 @@ async function evictionHarness(
 		},
 	} as unknown as ReturnType<typeof createDialogueService>;
 	const larm = withVoiceAuthority({
-		status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
-		connect: async () => {},
 		answer: async () => "回答",
 		transcribe: async () => "質問",
 		speak: async () => wav,
 		prepareVoice: async (signal: AbortSignal) => {
 			options.prepared?.push(signal);
 		},
-		close: async () => {},
 	});
 	let now = Date.parse("2026-10-10T00:00:00.000Z");
 	const voice = createVoiceDialogue(store, dialogue, voiceInference(larm), () =>
@@ -433,15 +424,12 @@ test("stopping a session fences acceptance waiting in the writer queue", async (
 	const store = openStore(join(dir, "db.sqlite3"), schemaMigrations());
 	let asr = 0;
 	const larm = withVoiceAuthority({
-		status: () => ({ state: "ready", capabilities: ["asr"] }),
-		connect: async () => {},
 		answer: async () => "answer",
 		transcribe: async () => {
 			asr++;
 			return "text";
 		},
 		speak: async () => wav,
-		close: async () => {},
 	});
 	const voice = createVoiceDialogue(
 		store,
@@ -681,8 +669,6 @@ test.each([
 			} as unknown as ReturnType<typeof createDialogueService>;
 			const calls: string[] = [];
 			const larm = withVoiceAuthority({
-				status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
-				connect: async () => {},
 				answer: async () => "回答",
 				transcribe: async () => "質問",
 				speak: async (text) => {
@@ -690,7 +676,6 @@ test.each([
 					if (text.includes("壊れ")) throw new Error(code);
 					return wav;
 				},
-				close: async () => {},
 			});
 			const voice = createVoiceDialogue(store, dialogue, voiceInference(larm));
 			const sessionId = crypto.randomUUID(),
@@ -734,8 +719,6 @@ test("a failed turn stores only a machine-readable error code", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "eumenes-voice-error-"));
 		const store = openStore(join(dir, "db.sqlite3"), schemaMigrations());
 		const larm = withVoiceAuthority({
-			status: () => ({ state: "ready", capabilities: ["asr"] }),
-			connect: async () => {},
 			transcribe: async () => {
 				throw new Error(thrown);
 			},
@@ -745,7 +728,6 @@ test("a failed turn stores only a machine-readable error code", async () => {
 			speak: async () => {
 				throw new Error("unexpected_speech");
 			},
-			close: async () => {},
 		});
 		const voice = createVoiceDialogue(
 			store,
@@ -772,12 +754,9 @@ test("a failed turn stores only a machine-readable error code", async () => {
 async function raceFixture(prefix: string) {
 	const dir = mkdtempSync(join(tmpdir(), prefix));
 	const base = withVoiceAuthority({
-		status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
-		connect: async () => {},
 		answer: async () => "回答",
 		transcribe: async () => "質問",
 		speak: async () => wav,
-		close: async () => {},
 	});
 	const larm = base;
 	const store = openStore(join(dir, "db.sqlite3"), schemaMigrations());

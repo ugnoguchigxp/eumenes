@@ -44,7 +44,10 @@ import { createCollaborationHost } from "../collaboration/collaboration-host";
 import type { BrowserAssembly } from "../browser/browser-composition";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { QueueService } from "../../domains/queue";
-import type { InferencePort } from "../../domains/inference";
+import {
+	toolchainInference,
+	type ToolchainInference,
+} from "./toolchain-inference";
 import {
 	webToolArguments,
 	type WebResearchService,
@@ -340,10 +343,11 @@ function registeredSharedKanban(
 export async function createToolchain(
 	store: SqliteStore,
 	queue: QueueService,
-	inference: InferencePort,
+	source: ToolchainInference,
 	web: WebResearchService,
 	options: ToolchainOptions = {},
 ) {
+	const { app, decision, runtime } = toolchainInference(source);
 	let webNoteRuntime: WebNoteService | undefined;
 	let claudeCode: ClaudeCodeService | undefined;
 	let supervision: ReturnType<typeof createDevelopmentSupervision> | undefined;
@@ -377,7 +381,7 @@ export async function createToolchain(
 			: []),
 		createSupervisionAdapter(() => supervision),
 		createPipelinesAdapter(() => taskRuntime),
-		...createAppAdapters({ store, queue, inference, ...options.apps }),
+		...createAppAdapters({ store, queue, ...app, ...options.apps }),
 		...(shared && options.kanbanSdk
 			? [
 					shared,
@@ -496,11 +500,11 @@ export async function createToolchain(
 		options,
 	);
 	const taskDeps = { store, queue, capabilities };
-	supervision = createDevelopmentSupervision({ ...taskDeps, inference });
+	supervision = createDevelopmentSupervision({ ...taskDeps, ...decision });
 	webNoteRuntime = createWebNote({ ...taskDeps, ...options.webNote });
 	claudeCode = createClaudeCode({
 		...taskDeps,
-		inference,
+		...decision,
 		runner: options.claudeRunner,
 		goalRunners: options.goalClaudeRunners,
 		root: process.cwd(),
@@ -589,7 +593,7 @@ export async function createToolchain(
 		capabilities,
 		tools,
 		queue,
-		inference,
+		inference: runtime,
 		reconcileThrottleMs: options.reconcileThrottleMs,
 		...(options.resources ? { resources: options.resources.read } : {}),
 		...(options.sharedWrite ? { sharedWrite: options.sharedWrite } : {}),

@@ -1,8 +1,15 @@
-import type { InferencePort, Receipt } from "../../inference";
-import type { Messages } from "../../inference/contracts";
+import type {
+	AnswerInference,
+	DialogueInference,
+	Receipt,
+	VoiceInferenceSource,
+} from "../../inference";
 import { defaults } from "../../settings";
 /** Synthetic authority fixture; real inference policy is tested separately. */
-export function withVoiceAuthority(port: InferencePort): InferencePort {
+export function withVoiceAuthority(
+	port: AnswerInference &
+		Pick<VoiceInferenceSource, "transcribe" | "speak" | "prepareVoice">,
+): VoiceInferenceSource & DialogueInference {
 	const requests = new Map<
 		string,
 		{ subject: string; purpose: string; accepted: boolean }
@@ -26,15 +33,16 @@ export function withVoiceAuthority(port: InferencePort): InferencePort {
 			[...requests].find(
 				([, r]) => r.subject === subject && r.purpose === purpose,
 			)?.[0] ?? null,
-		executeRequest: async (id, input, signal) =>
-			receipt(
-				id,
-				requests.get(id)?.purpose === "asr"
-					? await port.transcribe(input as Uint8Array, signal)
-					: requests.get(id)?.purpose === "tts"
-						? await port.speak(input as string, signal)
-						: await port.answer(input as Messages, signal),
-			),
+		executeRequest: async (id, input, signal) => {
+			const purpose = requests.get(id)?.purpose;
+			if (purpose === "asr" && input instanceof Uint8Array)
+				return receipt(id, await port.transcribe(input, signal));
+			if (purpose === "tts" && typeof input === "string")
+				return receipt(id, await port.speak(input, signal));
+			if (purpose === "llm" && Array.isArray(input))
+				return receipt(id, await port.answer(input, signal));
+			throw new Error("unexpected_voice_request");
+		},
 		bindInTransaction: (_db, _voice, run) => {
 			capture(run, "llm");
 		},

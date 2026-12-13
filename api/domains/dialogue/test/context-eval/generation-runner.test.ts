@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { InferencePort, Receipt } from "../../../inference";
+import type { AnswerInference, Receipt } from "../../../inference";
 import {
 	rankCandidates,
 	runConversation,
@@ -56,7 +56,7 @@ type Seen = {
 function scripted(script: { choices?: unknown[]; talk?: string }) {
 	const seen: Seen[] = [];
 	let choice = 0;
-	const inference: Pick<InferencePort, "answer" | "executeStream"> = {
+	const inference: AnswerInference = {
 		answer: async () => "",
 		executeStream: async (
 			requestId,

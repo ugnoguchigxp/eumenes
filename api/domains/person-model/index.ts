@@ -1,3 +1,4 @@
+export type { PersonModelInference } from "./service/inference";
 export { migrations } from "./repository";
 export { operationReceipt, insertOperationReceipt } from "./repository";
 export { createPersonModels, type ModelDeps } from "./service/models";

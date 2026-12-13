@@ -3,7 +3,7 @@ import {
 	routeConversation,
 	type DialogueService,
 } from "../../domains/dialogue";
-import type { InferencePort } from "../../domains/inference";
+import type { DialogueInference } from "../../domains/inference";
 import {
 	createStewardService,
 	type RunLookup,
@@ -23,7 +23,7 @@ type AssemblyDeps = Omit<
 > & {
 	/** The route judgement reads the saved settings, so the snapshot read is required here. */
 	inference: StewardDeps["inference"] &
-		Required<Pick<InferencePort, "snapshotInTransaction">>;
+		Required<Pick<DialogueInference, "snapshotInTransaction">>;
 	queue: StewardDeps["queue"] & {
 		registerHandler(handler: StewardService["handler"]): void;
 	};

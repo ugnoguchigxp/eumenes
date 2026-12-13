@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { Hono } from "hono";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createQueue, migrations as queueMigrations } from "../../queue";
-import type { InferencePort } from "../../inference";
+import type { OcrInference } from "../../inference";
 import type { CapabilityBindingPort, Prepared } from "../../capabilities";
 import { createOcr, migrations, registerOcr } from "..";
 import {
@@ -105,10 +105,15 @@ function fixture(
 	let systemPrompt = "";
 	let sentImage: { mime: string; bytes: Uint8Array } | undefined;
 	const cancelledRequests: string[] = [];
+	const flushedRequests: string[] = [];
 	const inference = {
 		captureUserControlInTransaction: () => crypto.randomUUID(),
 		cancelRequestsInTransaction: (_db: unknown, ids: string[]) => {
 			cancelledRequests.push(...ids);
+		},
+		flushCancelledRequests(ids) {
+			for (const id of ids) expect(cancelledRequests).toContain(id);
+			flushedRequests.push(...ids);
 		},
 		executeControl: async (
 			_id: string,
@@ -145,7 +150,7 @@ function fixture(
 				},
 			},
 		}),
-	} as unknown as InferencePort;
+	} satisfies OcrInference;
 	const image = {
 		kind: "image",
 		model: "fixture",
@@ -201,6 +206,7 @@ function fixture(
 		systemPrompt: () => systemPrompt,
 		sentImage: () => sentImage,
 		cancelledRequests,
+		flushedRequests,
 		requestedPackages,
 	};
 }
@@ -658,6 +664,8 @@ test("cancelling an in-flight correction discards its late reply", async () => {
 		() => h.service.corrections!.get("alice", requestId).state === "running",
 	);
 	await h.service.corrections!.cancel("alice", requestId);
+	expect(h.flushedRequests).toHaveLength(1);
+	expect([...new Set(h.cancelledRequests)]).toEqual(h.flushedRequests);
 	release();
 	await until(
 		() => h.service.corrections!.get("alice", requestId).state === "cancelled",

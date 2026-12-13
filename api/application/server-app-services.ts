@@ -1,3 +1,4 @@
+import { httpInference } from "./app-modules";
 import { modelArchive } from "./media/model-archive";
 import { appRoutes } from "../../apps/server";
 import { createComputeHistory } from "../domains/compute";
@@ -17,11 +18,10 @@ export function appServices(s: Services) {
 		dialogue: s.dialogue,
 		voice: s.voice,
 		liveVoice: s.liveVoice,
-		larm: s.inference,
+		...httpInference(s.inference),
 		queue: s.queue,
 		scheduler: s.scheduler,
 		settings: s.settings,
-		inference: s.inference,
 		connectionModels: s.connectionModels,
 		googleAccounts: s.googleAccounts,
 		memory: s.memory,

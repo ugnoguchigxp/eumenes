@@ -27,7 +27,7 @@ export type {
 	AnswerAuthority,
 	CallSession,
 	ChatImage,
-	InferencePort,
+	/** @public */ InferencePort,
 	Messages,
 	PlanningInference,
 	Receipt,
@@ -56,7 +56,7 @@ export {
 	type TaskState,
 	type TaskToolResult,
 } from "./contracts/agent-task";
-export { registerInference } from "./controller";
+export { registerInference, registerConnectionModels } from "./controller";
 export {
 	/** @public */ controlMigration,
 	/** @public */ diagnosticsMigration,
@@ -65,6 +65,42 @@ export {
 	/** @public */ parentsMigration,
 } from "./repository";
 export { createInference, type InferenceService } from "./service";
+export {
+	dialogueInference,
+	type DialogueInference,
+	type AnswerInference,
+	type AnswerAdoptionInference,
+	type SpecialistInference,
+} from "./service/dialogue-inference";
+export {
+	inferenceQueries,
+	type InferenceLifecycle,
+	type InferenceConnection,
+	type InferenceMonitoring,
+	type ExternalUsageInference,
+	type PrewarmInference,
+	type ResourceTestInference,
+	type InferenceQueries,
+} from "./service/management";
+export {
+	planningInference,
+	decisionInference,
+	cancellablePlanningInference,
+	backgroundInference,
+	type DecisionInference,
+	type ReviewInference,
+	type BackgroundInference,
+	type BackgroundControlInference,
+	type SessionDecisionInference,
+	type ControlVerificationInference,
+	agentInference,
+	type AgentControlInference,
+	type AgentInference,
+	type ExecutionInference,
+	ocrInference,
+	type CancellablePlanningInference,
+	type OcrInference,
+} from "./service/control-inference";
 export {
 	asrInference,
 	ttsInference,

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { hash, type Capabilities } from "../capabilities";
-import type { InferencePort } from "../inference";
+import type { DecisionInference } from "../inference";
 import type { QueueService } from "../queue";
 import {
 	authorize,
@@ -43,7 +43,7 @@ type Deps = {
 	store: SqliteStore;
 	queue: QueueService;
 	capabilities: Capabilities;
-	inference: InferencePort;
+	inference: DecisionInference;
 	now?: () => number;
 };
 

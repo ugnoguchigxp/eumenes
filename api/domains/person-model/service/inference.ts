@@ -6,18 +6,10 @@ import { sha256Hex } from "../../../infrastructure/digest";
 import {
 	agentControl,
 	agentSystemMessage,
-	type InferencePort,
+	type SessionDecisionInference,
 } from "../../inference";
 
-export type PersonModelInference = Pick<
-	InferencePort,
-	| "captureUserControlInTransaction"
-	| "captureBackgroundControlInTransaction"
-	| "executeControl"
-	| "countControlTokens"
-	| "acceptInTransaction"
-	| "releaseTaskSession"
->;
+export type PersonModelInference = SessionDecisionInference;
 
 export function classifyControlFailure(error: unknown) {
 	return error instanceof Error && error.message === "larm_preempted"

@@ -10,7 +10,7 @@ import {
 	hash,
 	migrations as capabilityMigrations,
 } from "../../capabilities";
-import type { InferencePort } from "../../inference";
+import type { DecisionInference } from "../../inference";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type {
 	ExecutionSource,
@@ -147,7 +147,7 @@ export async function fixture(
 		},
 		executeControl: async (
 			requestId: string,
-			messages: Parameters<NonNullable<InferencePort["executeControl"]>>[1],
+			messages: Parameters<NonNullable<DecisionInference["executeControl"]>>[1],
 		) => {
 			const data = JSON.parse(messages.at(-1)!.content as string) as Record<
 				string,
@@ -156,11 +156,11 @@ export async function fixture(
 			return {
 				requestId,
 				attemptId: requestId,
-				value: { decision: reply(data) },
+				value: JSON.stringify({ decision: reply(data) }),
 			};
 		},
 		acceptInTransaction: () => true,
-	} as unknown as InferencePort;
+	} satisfies DecisionInference;
 	function auth(
 		input: SupervisionStart,
 		action: SupervisedAuthorityRequest["action"],

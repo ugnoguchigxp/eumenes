@@ -183,14 +183,7 @@ test("a database with only the original three migrations (plus later ones) upgra
 			store: upgraded,
 			conversation: createConversationService(upgraded),
 			continuity: createContinuityService(),
-			larm: {
-				status: () => ({ state: "ready", capabilities: [] }),
-				connect: async () => {},
-				answer: async () => "ok",
-				transcribe: async () => "",
-				speak: async () => new Uint8Array(),
-				close: async () => {},
-			},
+			larm: { answer: async () => "ok" },
 			queue,
 		});
 		const run = await dialogue.submit({

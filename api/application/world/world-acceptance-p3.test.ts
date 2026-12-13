@@ -36,11 +36,7 @@ import {
 } from "../../domains/conversation";
 import { createDialogueService } from "../../domains/dialogue";
 import { createGoalsFixture as createGoalsService } from "../../domains/goals/test/fixture";
-import {
-	voiceInference,
-	type InferencePort,
-	type Receipt,
-} from "../../domains/inference";
+import { voiceInference, type Receipt } from "../../domains/inference";
 import { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
 import { createVoiceDialogue } from "../../domains/voice-dialogue";
@@ -129,12 +125,7 @@ async function boot(options: BootOptions) {
 	const seen: { role: string; content: string }[][] = [];
 	const spoken: string[] = [];
 	let sends = 0;
-	const larm: InferencePort = withVoiceAuthority({
-		status: () =>
-			options.modelStopped
-				? { state: "failed", capabilities: [], error: "model_stopped" }
-				: { state: "ready", capabilities: ["llm", "asr", "tts"] },
-		connect: async () => {},
+	const larm = withVoiceAuthority({
 		answer: async () => {
 			throw new Error("fixture answers through executeStream");
 		},
@@ -143,10 +134,6 @@ async function boot(options: BootOptions) {
 			spoken.push(text);
 			return wav;
 		},
-		close: async () => {},
-		requestFor: (_db, subject, purpose) =>
-			purpose === "llm" ? `req-${subject}` : null,
-		validRequest: () => true,
 		executeStream: async (requestId, messages, _signal, onDelta) => {
 			if (options.modelStopped) throw new Error("model_stopped");
 			sends += 1;
@@ -160,10 +147,6 @@ async function boot(options: BootOptions) {
 			};
 			return receipt;
 		},
-		executeRequest: async () => {
-			throw new Error("fixture streams");
-		},
-		acceptInTransaction: () => true,
 	});
 
 	// Startup order: memory.recover -> world.recover -> queue.recover/start -> world.start.

@@ -9,7 +9,11 @@ import {
 } from "eumenes-agency";
 import { z } from "zod";
 import type { Database } from "bun:sqlite";
-import type { InferencePort, Messages, Receipt } from "../../domains/inference";
+import type {
+	BackgroundControlInference,
+	Messages,
+	Receipt,
+} from "../../domains/inference";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { LlmJsonError, parseLlmJson } from "../../infrastructure/llm-json";
 import { getLogger } from "../../infrastructure/logger";
@@ -65,15 +69,7 @@ export interface PendingAgencyCalls {
 export type AgencyLlmPortDeps = {
 	pending?: PendingAgencyCalls;
 	store: Pick<SqliteStore, "write">;
-	inference: Required<
-		Pick<
-			InferencePort,
-			| "captureBackgroundControlInTransaction"
-			| "executeControl"
-			| "acceptInTransaction"
-		>
-	> &
-		Pick<InferencePort, "rejectControlInTransaction">;
+	inference: BackgroundControlInference;
 	next(request: LlmRequest<unknown>): AgencyCallIdentity;
 	/**
 	 * The conversation's reference data with this call's JSON in `## Task`. Its system is replaced with the exact
