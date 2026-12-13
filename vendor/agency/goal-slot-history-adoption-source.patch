@@ -1,0 +1,1882 @@
+diff --git a/package.json b/package.json
+index 54e12f5..5087502 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.19",
++	"version": "0.1.23",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/runtime/agenda/agenda-goals.ts b/runtime/agenda/agenda-goals.ts
+index ee8393e..3cd0b36 100644
+--- a/runtime/agenda/agenda-goals.ts
++++ b/runtime/agenda/agenda-goals.ts
+@@ -304,7 +304,7 @@ export function withGoalReplyInstructions(
+ 	const instructions = [
+ 		"【利用者が登録する目標】発話で明示的に頼まれた目標は register_goal で保存します。単なる関心や一般の依頼を目標登録に変えません。登録や改訂の後は、実行許可の前から空き時間に設計相談を進めます。",
+ 		"登録完了は register_goal が status: registered を返してから伝えます。拒否理由の goal_slots_full は全枠が使用中、goal_slot_occupied は指定枠が使用中、goal_limit は保存先の採用上限です。",
+-		"登録した目標の状態や設計書を聞かれたら list_goals で該当枠と版を確認します。設計書の内容は read_note で読み、見せてと言われたら同じIDを show_note で表示します。",
++		"登録した目標の状態や設計書を聞かれたら list_goals で該当枠と版を確認します。枠を離れた完了目標は completedHistory で確認します。設計書の内容は read_note で読み、見せてと言われたら同じIDを show_note で表示します。",
+ 		"登録済みの目標を Claude Code モックで進めると利用者が明示したときは、list_goals にある枠番号・目標ID・版を指定して update_goal の authorize_mock を使います。設計書がある場合は許可の対象になったノートIDと版を design に渡します。利用者が見た設計書が現行版と異なる場合は、現行版を提示して実行許可を待ちます。登録目標の準備や実作業は目標ホストが進めます。通常の start_preparation、find_toolchain、delegate は会話で直接頼まれた別の作業に使います。",
+ 		"目標への変更や実行許可の quote は、今回の利用者の言葉から実際の依頼箇所を原文のまま引用します。メモ、設計書、以前の推測を許可として使わず、ツールが確認した状態だけを伝えます。",
+ 	].join("\n");
+@@ -341,8 +341,14 @@ export function withGoalReplyTools(
+ 			),
+ 		],
+ 		async call(call, signal) {
+-			if (call.name === "list_goals")
+-				return result(work ? work.list() : { slots: host.list() });
++			if (call.name === "list_goals") {
++				if (work) return result(work.list());
++				const history = host.completedHistory?.();
++				return result({
++					slots: host.list(),
++					...(history?.length && { completedHistory: history }),
++				});
++			}
+ 			if (call.name !== "register_goal" && call.name !== "update_goal")
+ 				return base.call(call, signal);
+ 			try {
+diff --git a/runtime/agenda/goal-host.ts b/runtime/agenda/goal-host.ts
+index ced9bc3..4b39da3 100644
+--- a/runtime/agenda/goal-host.ts
++++ b/runtime/agenda/goal-host.ts
+@@ -1017,6 +1017,23 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		nextAt,
+ 		infoChanged,
+ 		reports: () => store.deliveredReports(access()),
++		completedHistory() {
++			const own = access();
++			const reports = new Map(
++				store.deliveredReports(own).map((report) => [report.goalId, report]),
++			);
++			return store.completedHistory(own).map(({ formerSlot, goal }) => {
++				const { goalId, desiredState, updatedAt: completedAt } = goal;
++				const report = reports.get(goalId);
++				return {
++					formerSlot,
++					goalId,
++					desiredState,
++					completedAt,
++					report: report ? { text: report.text } : null,
++				};
++			});
++		},
+ 		notes: () =>
+ 			options.scopes().includes(options.opportunity().scopeKey)
+ 				? listNotes(options.opportunity().scopeKey)
+diff --git a/runtime/agenda/goal-progress-contracts.ts b/runtime/agenda/goal-progress-contracts.ts
+index 1dde39f..a13e013 100644
+--- a/runtime/agenda/goal-progress-contracts.ts
++++ b/runtime/agenda/goal-progress-contracts.ts
+@@ -1,4 +1,8 @@
+-import type { GoalStep, GoalStepContext } from "../../src/agenda/index.ts";
++import type {
++	GoalQuestionBlocker,
++	GoalStep,
++	GoalStepContext,
++} from "../../src/agenda/index.ts";
+ import type { GoalDesignRef } from "./goal-design.ts";
+ 
+ export type GoalMode = "mock" | "goal";
+@@ -48,6 +52,7 @@ export interface GoalQuestion {
+ 	readonly criterionIds: readonly string[];
+ 	readonly missing: string;
+ 	readonly question: string;
++	readonly blocker?: GoalQuestionBlocker;
+ 	readonly inputSources?: readonly string[];
+ 	readonly configurationAtCreation?: string;
+ 	readonly evaluatedConfiguration?: string;
+@@ -71,11 +76,33 @@ export function goalOwnerQuestionCriteria(
+ 	questions: readonly GoalQuestion[],
+ 	criteria: readonly GoalCriterion[],
+ ) {
+-	const blocked = questions.flatMap((question) =>
+-		question.owner?.released && !question.delivered
+-			? question.criterionIds
+-			: [],
++	return questionCriteria(
++		questions.filter(
++			(question) => question.owner?.released && !question.delivered,
++		),
++		criteria,
+ 	);
++}
++
++export function goalBlockedQuestionCriteria(
++	questions: readonly GoalQuestion[],
++	criteria: readonly GoalCriterion[],
++) {
++	return questionCriteria(
++		questions.filter((question) =>
++			question.owner
++				? question.owner.released && !question.delivered
++				: question.blocker && !question.answeredBy && !question.resolution,
++		),
++		criteria,
++	);
++}
++
++function questionCriteria(
++	questions: readonly GoalQuestion[],
++	criteria: readonly GoalCriterion[],
++) {
++	const blocked = questions.flatMap(({ criterionIds }) => criterionIds);
+ 	return new Set(
+ 		criteria.flatMap(({ id }) =>
+ 			blocked.some(
+diff --git a/runtime/agenda/goal-progress-store.ts b/runtime/agenda/goal-progress-store.ts
+index 30813a7..dad7d69 100644
+--- a/runtime/agenda/goal-progress-store.ts
++++ b/runtime/agenda/goal-progress-store.ts
+@@ -1,6 +1,7 @@
+ import type { Database } from "bun:sqlite";
+ import {
+ 	canResolveGoalQuestion,
++	goalBlockedQuestionCriteria,
+ 	goalOwnerQuestionCriteria,
+ } from "./goal-progress-contracts.ts";
+ import { randomUUID } from "node:crypto";
+@@ -80,13 +81,21 @@ const keyArgs = ({ principal, goalId, goalRevision }: GoalProgressKey) =>
+ 	[principal, goalId, goalRevision] as const;
+ const goalQuestionRef = (
+ 	key: GoalProgressKey,
+-	{ criterionIds, missing }: Pick<GoalQuestion, "criterionIds" | "missing">,
++	{
++		blocker,
++		criterionIds,
++		missing,
++	}: Pick<GoalQuestion, "criterionIds" | "missing"> & {
++		readonly blocker?: GoalQuestion["blocker"];
++	},
+ ) =>
+-	contentDigest([
+-		keyArgs(key),
+-		[...new Set(criterionIds)].sort(),
+-		missing.trim(),
+-	]);
++	blocker
++		? contentDigest([keyArgs(key), "blocker", blocker.kind, blocker.targetRef])
++		: contentDigest([
++				keyArgs(key),
++				[...new Set(criterionIds)].sort(),
++				missing.trim(),
++			]);
+ const keyWhere = "principal=? AND goal_id=? AND goal_revision=?";
+ const terminal = (phase: GoalPhase) =>
+ 	phase === "completed" || phase === "withdrawn" || phase === "superseded";
+@@ -132,7 +141,7 @@ function readyOrNeedsUser(
+ 	criteria: GoalProgressState["criteria"],
+ 	questions: readonly GoalQuestion[],
+ ): GoalPhase {
+-	const blocked = goalOwnerQuestionCriteria(questions, criteria);
++	const blocked = goalBlockedQuestionCriteria(questions, criteria);
+ 	return blocked.size &&
+ 		!criteria.some(({ id, status }) => status === "open" && !blocked.has(id))
+ 		? "needs_user"
+@@ -713,7 +722,10 @@ export function createGoalProgressStore(owners: {
+ 			const phase =
+ 				progress.currentWorkId || progress.phase === "verifying"
+ 					? progress.phase
+-					: readyOrNeedsUser(progress.state.criteria, progress.state.questions);
++					: readyOrNeedsUser(
++							progress.state.criteria,
++							progress.state.questions.filter(({ blocker }) => !blocker),
++						);
+ 			const advanced = advance(db, progress, {
+ 				phase,
+ 				dueAtMs: phase === "ready" ? null : progress.dueAtMs,
+@@ -842,6 +854,14 @@ export function createGoalProgressStore(owners: {
+ 							},
+ 				);
+ 			}
++			if (step.kind === "act" || step.kind === "verify") {
++				const blocked = goalBlockedQuestionCriteria(
++					questions,
++					progress.state.criteria,
++				);
++				if (step.criterionIds.some((id) => blocked.has(id)))
++					return { status: "forbidden" };
++			}
+ 			switch (step.kind) {
+ 				case "act": {
+ 					const allowed =
+@@ -885,10 +905,35 @@ export function createGoalProgressStore(owners: {
+ 					phase = "waiting";
+ 					break;
+ 				case "ask": {
++					const { blocker } = step;
++					const target = blocker?.targetRef;
++					if (
++						target &&
++						!step.criterionIds.includes(target) &&
++						target !== progress.state.sourceRef &&
++						!progress.state.evidence.some(({ ref }) => ref === target)
++					)
++						return { status: "forbidden" };
+ 					const id = goalQuestionRef(key, step);
+-					const matching = questions.filter(
++					const legacy = goalQuestionRef(key, { ...step, blocker: undefined });
++					const priorQuestions = questions.filter(
++						(question) => !question.owner && !("workConfirmation" in question),
++					);
++					const referenced =
++						step.questionRef &&
++						priorQuestions.find(
++							(question) =>
++								question.ref === step.questionRef &&
++								question.criterionIds.some((criterion) =>
++									step.criterionIds.includes(criterion),
++								),
++						);
++					if (step.questionRef && !referenced) return { status: "forbidden" };
++					const matching = priorQuestions.filter(
+ 						(question) =>
+-							!question.owner && goalQuestionRef(key, question) === id,
++							question === referenced ||
++							goalQuestionRef(key, question) === id ||
++							(!question.blocker && goalQuestionRef(key, question) === legacy),
+ 					);
+ 					if (
+ 						matching.some(
+@@ -906,6 +951,7 @@ export function createGoalProgressStore(owners: {
+ 								criterionIds: step.criterionIds,
+ 								missing: step.missing,
+ 								question: step.question,
++								...(blocker && { blocker }),
+ 								...(observation && {
+ 									configurationAtCreation: observation.ref,
+ 								}),
+@@ -914,6 +960,10 @@ export function createGoalProgressStore(owners: {
+ 								}),
+ 							},
+ 						];
++					else if (blocker && !prior.blocker)
++						questions = questions.map((question) =>
++							question === prior ? { ...question, blocker } : question,
++						);
+ 					if (
+ 						admission.retryWhileAsking?.dueAtMs &&
+ 						admission.retryWhileAsking.dueAtMs > admission.nowMs
+diff --git a/runtime/agenda/goal-store.ts b/runtime/agenda/goal-store.ts
+index e5c42a2..bdfc149 100644
+--- a/runtime/agenda/goal-store.ts
++++ b/runtime/agenda/goal-store.ts
+@@ -55,6 +55,7 @@ export interface StoredGoal {
+ 	readonly desiredState: string;
+ 	readonly priority: number;
+ 	readonly status: "proposed" | "adopted" | "withdrawn" | "completed";
++	readonly updatedAt: string;
+ }
+ type GoalsRow = Omit<StoredGoal, "goalId"> & { id: string };
+ 
+@@ -253,6 +254,17 @@ const documentMigration = {
+ 	CREATE INDEX goal_design_documents_scope ON goal_design_documents(principal, scope_key);`,
+ } as const;
+ 
++const slotHistoryMigration = {
++	id: "agency-goals/0007-slot-history",
++	after: [goalPolicyMigration.id],
++	sql: `CREATE TABLE goal_slot_history (
++		principal TEXT NOT NULL,
++		goal_id TEXT PRIMARY KEY NOT NULL REFERENCES goals_ledger(id) ON DELETE CASCADE,
++		slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 10)
++	);
++	CREATE INDEX goal_slot_history_principal ON goal_slot_history(principal);`,
++} as const;
++
+ export const goalMigrations = [
+ 	migration,
+ 	preparationMigration,
+@@ -260,6 +272,7 @@ export const goalMigrations = [
+ 	documentMigration,
+ 	progressMigration,
+ 	goalPolicyMigration,
++	slotHistoryMigration,
+ ] as const;
+ 
+ export async function openGoalStore(
+@@ -328,6 +341,20 @@ export function createGoalStore(
+ 				"SELECT goal_id FROM goal_slots WHERE principal=? AND slot=?",
+ 			)
+ 			.get(principal, slot)?.goal_id;
++	const bindings = (db: Database, principal: string) =>
++		db
++			.query<{ slot: number; goalId: string }, [string]>(
++				"SELECT slot, goal_id AS goalId FROM goal_slots WHERE principal=? ORDER BY slot",
++			)
++			.all(principal);
++	const archiveSlot = (
++		db: Database,
++		principal: string,
++		{ slot, goalId }: { slot: number; goalId: string },
++	) =>
++		db
++			.query("INSERT INTO goal_slot_history VALUES (?, ?, ?)")
++			.run(principal, goalId, slot);
+ 	const atSlot = (db: Database, access: GoalAccess, target: GoalTarget) => {
+ 		slotNumber(target.slot);
+ 		const id = occupant(db, access.principal, target.slot);
+@@ -352,6 +379,23 @@ export function createGoalStore(
+ 			)
+ 			.all(principal)
+ 			.map(record);
++	const deliveredMockReportsInTransaction = (
++		db: Database,
++		access: GoalAccess,
++	) =>
++		db
++			.query<{ payload: string }, [string]>(
++				"SELECT payload FROM goal_reports WHERE principal=? AND state='delivered' AND mode='mock' ORDER BY rowid",
++			)
++			.all(access.principal)
++			.map((row) => JSON.parse(row.payload) as GoalReport)
++			.filter((report) => access.scopeKeys.includes(report.work.scopeKey))
++			.map(({ id, work, goalRevision, text }) => ({
++				id,
++				goalId: work.request.goalId,
++				goalRevision,
++				text,
++			}));
+ 	const activePermit = (
+ 		db: Database,
+ 		principal: string,
+@@ -435,6 +479,27 @@ export function createGoalStore(
+ 			WHERE principal=? AND goal_id=? AND goal_revision=? AND mode='goal'`)
+ 			.get(principal, id, revision);
+ 
++	function chooseSlot(db: Database, access: GoalAccess) {
++		const occupied = bindings(db, access.principal);
++		for (let slot = 1; slot <= GOAL_SLOTS; slot++) {
++			if (!occupied.some((binding) => binding.slot === slot))
++				return { slot, goalId: null };
++		}
++		const completed = new Map(
++			visible(db, access)
++				.filter((goal) => goal.status === "completed")
++				.map((goal) => [goal.goalId, Date.parse(goal.updatedAt)]),
++		);
++		const [oldest] = occupied
++			.flatMap((binding) => {
++				const completedAt = completed.get(binding.goalId);
++				return completedAt === undefined ? [] : [{ ...binding, completedAt }];
++			})
++			.sort((a, b) => a.completedAt - b.completedAt || a.slot - b.slot);
++		if (!oldest) throw new Error("goal_slots_full");
++		return oldest;
++	}
++
+ 	function registerInTransaction(
+ 		db: Database,
+ 		access: GoalAccess,
+@@ -468,15 +533,18 @@ export function createGoalStore(
+ 				ledgerScopeKey,
+ 				input.operationKey,
+ 			);
+-		const slot =
+-			requestedSlot ??
+-			replay?.slot ??
+-			Array.from({ length: GOAL_SLOTS }, (_, i) => i + 1).find(
+-				(i) => !occupant(db, access.principal, i),
+-			);
+-		if (slot === undefined) throw new Error("goal_slots_full");
++		const specified = requestedSlot ?? replay?.slot;
++		const chosen =
++			specified === undefined
++				? chooseSlot(db, access)
++				: { slot: specified, goalId: null };
++		const { slot } = chosen;
+ 		if (replay && replay.slot !== slot) throw new Error("operation_conflict");
+-		if (!replay && occupant(db, access.principal, slot))
++		if (
++			!replay &&
++			requestedSlot !== null &&
++			occupant(db, access.principal, slot)
++		)
+ 			throw new Error("goal_slot_occupied");
+ 		const { sourceMessageIds, ...adoption } = input;
+ 		const goal = goals.adoptInTransaction(db, ledgerAccess(access), {
+@@ -485,25 +553,31 @@ export function createGoalStore(
+ 			...(sourceMessageIds ? { sourceMessageIds: [...sourceMessageIds] } : {}),
+ 		});
+ 		if (!replay) {
+-			db.query("INSERT INTO goal_slots VALUES (?, ?, ?)").run(
+-				access.principal,
+-				slot,
+-				goal.id,
+-			);
++			if (chosen.goalId !== null) {
++				archiveSlot(db, access.principal, { slot, goalId: chosen.goalId });
++				db.query(
++					"UPDATE goal_slots SET goal_id=? WHERE principal=? AND slot=?",
++				).run(goal.id, access.principal, slot);
++			} else {
++				db.query("INSERT INTO goal_slots VALUES (?, ?, ?)").run(
++					access.principal,
++					slot,
++					goal.id,
++				);
++			}
+ 			db.query("INSERT INTO goal_slot_operations VALUES (?, ?, ?, ?)").run(
+ 				access.principal,
+ 				ledgerScopeKey,
+ 				input.operationKey,
+ 				slot,
+ 			);
+-		}
+-		if (!replay)
+ 			initializeProgress(
+ 				db,
+ 				access.principal,
+ 				{ ...goal, goalId: goal.id },
+ 				options,
+ 			);
++		}
+ 		return goal;
+ 	}
+ 	function reviseInTransaction(
+@@ -615,13 +689,38 @@ export function createGoalStore(
+ 				)
+ 				.map((goal) => [goal.goalId, goal]),
+ 		);
++		const slots = new Map(
++			bindings(db, access.principal).map(({ slot, goalId }) => [slot, goalId]),
++		);
+ 		return Array.from({ length: GOAL_SLOTS }, (_, index) => {
+ 			const slot = index + 1;
+-			const id = occupant(db, access.principal, slot);
++			const id = slots.get(slot);
+ 			return { slot, goal: id ? (byId.get(id) ?? null) : null };
+ 		});
+ 	}
+ 
++	function completedHistoryInTransaction(db: Database, access: GoalAccess) {
++		const history = db
++			.query<{ formerSlot: number; goalId: string }, [string]>(
++				"SELECT slot AS formerSlot, goal_id AS goalId FROM goal_slot_history WHERE principal=?",
++			)
++			.all(access.principal);
++		if (!history.length) return [];
++		const byId = new Map(
++			visible(db, access).map((goal) => [goal.goalId, goal]),
++		);
++		return history
++			.flatMap(({ formerSlot, goalId }) => {
++				const goal = byId.get(goalId);
++				return goal?.status === "completed" ? [{ formerSlot, goal }] : [];
++			})
++			.sort(
++				(a, b) =>
++					Date.parse(b.goal.updatedAt) - Date.parse(a.goal.updatedAt) ||
++					a.formerSlot - b.formerSlot,
++			);
++	}
++
+ 	return {
+ 		...goalProgress,
+ 		activateLegacyGoalsInTransaction,
+@@ -711,6 +810,9 @@ export function createGoalStore(
+ 		goal: (access: GoalAccess, id: string) =>
+ 			store.read((db) => visible(db, access).find((g) => g.goalId === id)),
+ 		listInTransaction,
++		completedHistoryInTransaction,
++		completedHistory: (access: GoalAccess) =>
++			store.readSnapshot((db) => completedHistoryInTransaction(db, access)),
+ 		goalAtSlotInTransaction: atSlot,
+ 		list: (access: GoalAccess, mode?: GoalMode) =>
+ 			store.readSnapshot((db) => listInTransaction(db, access, mode)),
+@@ -734,6 +836,8 @@ export function createGoalStore(
+ 				const goal = atSlot(db, access, target);
+ 				if (goal.status !== "completed" && goal.status !== "withdrawn")
+ 					throw new Error("goal_state_conflict");
++				if (goal.status === "completed")
++					archiveSlot(db, access.principal, target);
+ 				db.query("DELETE FROM goal_slots WHERE principal=? AND slot=?").run(
+ 					access.principal,
+ 					target.slot,
+@@ -885,22 +989,9 @@ export function createGoalStore(
+ 					.all(principal)
+ 					.map((row) => JSON.parse(row.payload) as GoalReport),
+ 			),
++		deliveredMockReportsInTransaction,
+ 		deliveredReports: (access: GoalAccess) =>
+-			store.read((db) =>
+-				db
+-					.query<{ payload: string }, [string]>(
+-						"SELECT payload FROM goal_reports WHERE principal=? AND state='delivered' AND mode='mock' ORDER BY rowid",
+-					)
+-					.all(access.principal)
+-					.map((row) => JSON.parse(row.payload) as GoalReport)
+-					.filter((report) => access.scopeKeys.includes(report.work.scopeKey))
+-					.map(({ id, work, goalRevision, text }) => ({
+-						id,
+-						goalId: work.request.goalId,
+-						goalRevision,
+-						text,
+-					})),
+-			),
++			store.read((db) => deliveredMockReportsInTransaction(db, access)),
+ 		setReport: (id: string, state: "delivered" | "invalidated") =>
+ 			store.write((db) => {
+ 				db.query(
+diff --git a/runtime/agenda/index.ts b/runtime/agenda/index.ts
+index e6f9565..22ddd91 100644
+--- a/runtime/agenda/index.ts
++++ b/runtime/agenda/index.ts
+@@ -33,6 +33,7 @@ export type { GoalDecisionAdmission } from "./goal-progress-store.ts";
+ export type * from "./goal-progress-contracts.ts";
+ export {
+ 	canResolveGoalQuestion,
++	goalBlockedQuestionCriteria,
+ 	goalOwnerQuestionCriteria,
+ } from "./goal-progress-contracts.ts";
+ export {
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 3e42315..0bc19b2 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -12,6 +12,7 @@ import {
+ 	defaultSpeechIntervalSec,
+ 	IDLE_PLAN_MS,
+ 	RESEARCH_RETRY_MS,
++	RETURN_LINES,
+ 	RUNNING_THEME_OVERLAP,
+ 	researchTtlMs,
+ 	TOPIC_RECENT_MS,
+@@ -59,12 +60,14 @@ import {
+ 	planSystem,
+ } from "./prompt.ts";
+ import {
++	clearDig,
+ 	createState,
+ 	isAssignment,
+ 	makeItem,
+ 	nextId,
+ 	notes,
+ 	remember,
++	retryDig,
+ 	wantPlan,
+ 	type AgendaDeps,
+ 	type AgendaState,
+@@ -96,6 +99,7 @@ export interface AgendaView {
+ 	readonly researching: AgendaItem | null;
+ 	readonly planDue: boolean;
+ 	readonly unanswered: number;
++	readonly awaitingUserAnswer: boolean;
+ }
+ 
+ export interface AgendaAgent {
+@@ -127,6 +131,8 @@ export interface AgendaAgent {
+ 	 * (`promisedOnly`) no plan, and only promised lines.
+ 	 */
+ 	nextAt(now: number, host?: StepHost): number | null;
++	/** Next plan if the host stays available and no new information arrives. */
++	nextPlanAt(now: number, host?: StepHost): number | null;
+ 	/** The host's answer to a research ticket: accepted, or refused (busy researcher). */
+ 	researchStarted(ticketId: string, accepted: boolean, at: number): void;
+ 	/**
+@@ -151,6 +157,20 @@ export interface AgendaAgent {
+ 	}): void;
+ 	/** The user called an assignment off: it is dropped, no failure is told. */
+ 	assignmentEnded(r: { itemId: string; at: number; status: "dropped" }): void;
++	/**
++	 * The host saw the user come back after a while (`awayMs`). `lines` are what the agent told
++	 * the conversation meanwhile and the user has not answered, newest first, each with what it
++	 * rests on: one promised line gathers the newest of them (forgetting any ref drops it). An
++	 * earlier welcome back not said yet gives way to this one. Null: nothing to gather.
++	 */
++	returned(r: {
++		at: number;
++		awayMs: number;
++		lines: readonly {
++			readonly text: string;
++			readonly refs: readonly string[];
++		}[];
++	}): AgendaItem | null;
+ 	/** The host delivered (or failed to deliver) a speak ticket. */
+ 	recordDelivery(r: {
+ 		ticketId: string;
+@@ -214,6 +234,21 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 		askCheck: askCheckSystem(),
+ 	});
+ 	if (deps.restore) restore(st, deps.restore);
++	const nextPlanAt = (now: number, host?: StepHost) => {
++		if (st.stopped || paused(st, now) || host?.busy || host?.promisedOnly)
++			return null;
++		if (st.planDue) return Math.max(now, st.planRetryAt ?? now);
++		if (canDig(st, now)) return now;
++		return Math.max(
++			now,
++			Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) + IDLE_PLAN_MS,
++		);
++	};
++	const infoChanged = (at: number) => {
++		clearDig(st);
++		wantPlan(st);
++		st.lastInfoAt = Math.max(st.lastInfoAt, at);
++	};
+ 	const researchingItem = () =>
+ 		st.researching
+ 			? (st.items.find((i) => i.id === st.researching!.ticket.itemId) ?? null)
+@@ -351,6 +386,24 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			let next = nextResearch(st, now);
+ 			if (next && next.checkedRequest === undefined) {
+ 				checked = await check(st, next, now, signal);
++				const fromDig = st.digResearch.delete(next.id);
++				if (
++					checked.verdict === "covered" &&
++					fromDig &&
++					!next.requested &&
++					!next.promised &&
++					!st.stopped &&
++					!paused(st, now) &&
++					!signal.aborted &&
++					!st.planDue &&
++					st.ready === null &&
++					!st.items.some((i) => i.status === "open" || i.status === "doing")
++				)
++					retryDig(
++						st,
++						[{ kind: "research", why: "covered" }],
++						checked.coveredBy,
++					);
+ 				if (checked.verdict === "covered" || checked.verdict === "failed")
+ 					next = null;
+ 			}
+@@ -525,6 +578,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				...(s.calls?.length ? { calls: structuredClone([...s.calls]) } : {}),
+ 			});
+ 			if (s.who === "user") {
++				clearDig(st);
+ 				// The user talking ends a quiet for speech: they are here (user, 2026-11-09: after
+ 				// "そろそろ寝よう" set seven hours of quiet, six more minutes of talk got no word of
+ 				// its own). Asked for again, the reply sets it again; a pause of everything stays.
+@@ -542,6 +596,12 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				st.epoch++;
+ 				// A line written ahead is stale now; its item may go to the reply instead.
+ 				dropReady();
++				// A welcome back not said yet is the reply's now: it tells what was done meanwhile.
++				for (const i of st.items)
++					if (i.away && i.status === "open") {
++						i.status = "dropped";
++						i.endedAt = s.at;
++					}
+ 			} else {
+ 				// The question offered to this reply is asked when the reply asks one.
+ 				const offered = st.offeredAsk;
+@@ -566,10 +626,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			}
+ 		},
+ 
+-		infoChanged(at) {
+-			wantPlan(st);
+-			st.lastInfoAt = Math.max(st.lastInfoAt, at);
+-		},
++		infoChanged,
+ 
+ 		// One reply at a time (the hosts serialize the user's turns): a second offer replaces the first.
+ 		askForReply(now) {
+@@ -699,15 +756,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			if (st.quiet.speechUntil !== null && st.quiet.speechUntil > now)
+ 				times.push(st.quiet.speechUntil);
+ 			// Off screen nothing is planned: a plan that is due waits for the screen.
+-			if (!promisedOnly) {
+-				if (st.planDue) times.push(Math.max(now, st.planRetryAt ?? now));
+-				// Nothing that may be said (topics from elsewhere wait while the talk goes on): dig now.
+-				if (canDig(st, now)) times.push(now);
+-				times.push(
+-					Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) +
+-						IDLE_PLAN_MS,
+-				);
+-			}
++			const planAt = nextPlanAt(now, host);
++			if (planAt !== null) times.push(planAt);
+ 			if (st.researching === null) {
+ 				for (const i of st.items)
+ 					if (i.status === "open" && i.kind === "research" && !isAssignment(i))
+@@ -757,6 +807,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			return times.length ? Math.max(now, Math.min(...times)) : null;
+ 		},
+ 
++		nextPlanAt,
++
+ 		researchStarted(ticketId, accepted, at) {
+ 			const t = st.issued.get(ticketId);
+ 			if (!t || t.kind !== "research" || accepted) return;
+@@ -774,8 +826,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			if (!t || t.kind !== "research") return;
+ 			st.issued.delete(r.ticketId);
+ 			if (st.researching?.ticket.id === r.ticketId) st.researching = null;
+-			wantPlan(st);
+-			st.lastInfoAt = Math.max(st.lastInfoAt, r.at);
++			infoChanged(r.at);
+ 			if (r.status === "failed") {
+ 				researchFailed(t, r.at);
+ 				return;
+@@ -883,8 +934,34 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 					createdAt: r.at,
+ 				}),
+ 			);
+-			wantPlan(st);
+-			st.lastInfoAt = Math.max(st.lastInfoAt, r.at);
++			infoChanged(r.at);
++		},
++
++		returned(r) {
++			for (const i of st.items)
++				if (i.away && i.status === "open") {
++					i.status = "dropped";
++					i.endedAt = r.at;
++				}
++			const lines = r.lines
++				.filter((l) => !l.refs.some((x) => st.forgotten.has(x)))
++				.slice(0, RETURN_LINES);
++			if (!lines.length) return null;
++			const item = makeItem(st, {
++				kind: "talk",
++				text: `離れていた間に伝えたこと（${lines.length}件）をまとめて伝える`,
++				refs: [...new Set(lines.flatMap((l) => l.refs))],
++				value: 5,
++				reason: "戻ってきた相手に、離れていた間のことをまとめて伝える",
++				promised: true,
++				createdAt: r.at,
++				away: {
++					minutes: Math.round(r.awayMs / 60_000),
++					lines: lines.map((l) => l.text),
++				},
++			});
++			st.items.push(item);
++			return item;
+ 		},
+ 
+ 		assignmentEnded(r) {
+@@ -900,8 +977,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			closeAssignment(item);
+ 			for (const [id, t] of st.issued)
+ 				if (t.kind === "research" && t.itemId === item.id) st.issued.delete(id);
+-			wantPlan(st);
+-			st.lastInfoAt = Math.max(st.lastInfoAt, r.at);
++			infoChanged(r.at);
+ 		},
+ 
+ 		recordDelivery(r) {
+@@ -1058,10 +1134,12 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 
+ 		setStopped(s) {
+ 			st.stopped = s;
++			if (s) clearDig(st);
+ 			st.epoch++;
+ 		},
+ 
+ 		forget(refs) {
++			clearDig(st);
+ 			for (const r of refs) st.forgotten.add(r);
+ 			// Fixed point: words and items resting on forgotten refs go, and what rests on them.
+ 			const gone = (rs: readonly string[]) =>
+@@ -1098,6 +1176,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			researching: structuredClone(researchingItem()),
+ 			planDue: st.planDue,
+ 			unanswered: st.unanswered,
++			awaitingUserAnswer: askBlocked(st),
+ 		}),
+ 
+ 		snapshot: (now) => ({
+@@ -1132,6 +1211,9 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 						: {}),
+ 					...(i.question !== undefined ? { question: i.question } : {}),
+ 					...(i.progress !== undefined ? { progress: i.progress } : {}),
++					...(i.away !== undefined
++						? { away: { minutes: i.away.minutes, lines: [...i.away.lines] } }
++						: {}),
+ 				})),
+ 		}),
+ 	};
+@@ -1170,6 +1252,7 @@ function restore(st: AgendaState, given: AgendaSnapshot): void {
+ 			...(x.delegatedTo !== undefined ? { delegatedTo: x.delegatedTo } : {}),
+ 			...(x.question !== undefined ? { question: x.question } : {}),
+ 			...(x.progress !== undefined ? { progress: x.progress } : {}),
++			...(x.away !== undefined ? { away: x.away } : {}),
+ 		});
+ 	}
+ 	const highest = Math.max(
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 46252a9..cf5096c 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -97,6 +97,8 @@ export const OPEN_LIMITS = { ask: 4, research: 6, talk: 4 } as const;
+ export const PLAN_ADD_LIMITS = { ask: 2, research: 3, talk: 2 } as const;
+ 
+ export const agendaKinds = ["ask", "research", "talk"] as const;
++/** What one welcome back gathers at most (the newest). */
++export const RETURN_LINES = 3;
+ export type AgendaKind = (typeof agendaKinds)[number];
+ 
+ /** One thing to do. `refs` say what it rests on; forgetting any of them drops it. */
+@@ -141,6 +143,15 @@ export interface AgendaItem {
+ 	lastDecline?: { readonly reason: string; readonly at: number } | null;
+ 	/** What it is about, as the plan names it: in a talk, said while the user is on that topic. */
+ 	readonly topic?: string;
++	/**
++	 * `talk` only: the user came back after a while, and these are what the agent told the
++	 * conversation meanwhile that the user has not answered (its promised reports, an assignee's
++	 * question). The line gathers them once; `minutes` is how long the user was away.
++	 */
++	readonly away?: {
++		readonly minutes: number;
++		readonly lines: readonly string[];
++	};
+ }
+ 
+ /**
+@@ -177,6 +188,12 @@ export const agendaSnapshotSchema = z.strictObject({
+ 				delegatedTo: z.string().optional(),
+ 				question: z.string().nullable().optional(),
+ 				progress: z.string().nullable().optional(),
++				away: z
++					.strictObject({
++						minutes: z.number().int().min(0),
++						lines: z.array(z.string()).max(RETURN_LINES),
++					})
++					.optional(),
+ 			}),
+ 		)
+ 		.max(200),
+@@ -352,6 +369,7 @@ export interface CallRecord {
+ }
+ 
+ export interface PlanOutcome {
++	readonly trigger: "scheduled" | "dig" | "reconsideration";
+ 	readonly added: readonly AgendaItem[];
+ 	readonly dropped: readonly string[];
+ 	readonly rejected: readonly string[];
+diff --git a/src/agenda/goal-step.ts b/src/agenda/goal-step.ts
+index 2f0ca25..e1dffcf 100644
+--- a/src/agenda/goal-step.ts
++++ b/src/agenda/goal-step.ts
+@@ -9,6 +9,12 @@ const version = z.int().min(1);
+ const criterionIds = z.array(ref).min(1);
+ const evidenceRefs = z.array(ref);
+ 
++const blocker = z.strictObject({
++	kind: z.enum(["workspace", "source", "requirement", "decision", "scope"]),
++	targetRef: ref,
++});
++export type GoalQuestionBlocker = z.infer<typeof blocker>;
++
+ const goalStepContextSchema = z.strictObject({
+ 	version: z.literal(1),
+ 	contextId: ref,
+@@ -84,6 +90,19 @@ const goalStepContextSchema = z.strictObject({
+ 			configurationRef: ref.optional(),
+ 		}),
+ 	),
++	previousQuestions: z
++		.array(
++			z.strictObject({
++				ref,
++				criterionIds,
++				missing: text,
++				question: text,
++				status: z.enum(["pending", "answered", "resolved"]),
++				blocker: blocker.optional(),
++				answer: text.optional(),
++			}),
++		)
++		.optional(),
+ 	reviewRequired: z.boolean(),
+ });
+ 
+@@ -112,6 +131,8 @@ function goalStepOptions<const Fields extends z.ZodRawShape>(fields: Fields) {
+ 			kind: z.literal("ask"),
+ 			missing: text,
+ 			question: text,
++			blocker: blocker.optional(),
++			questionRef: ref.optional(),
+ 		}),
+ 		z.strictObject({
+ 			...shared,
+@@ -165,12 +186,35 @@ const instructions = [
+ 	"失敗や部分達成では実際の観測を使って次の方法を決めます。再試行なら前回から変わった条件を示してください。既存の受付の照会と再開はホストが同じ受付IDで行います。進められる独立した条件があればそちらを進めます。",
+ 	"attempts の savedReceipt はホストが台帳に保存した実行先の受付と版です。resultRef がある observed と evidenceRefs はその版の保存済み結果です。担当が別ファイルに保存できないと述べた場合も、台帳にある観測を根拠として使います。act は新しい実作業を受付し、登録済み検査を選べば固定コマンドを実行します。保存済み結果の確認には台帳の観測を使います。",
+ 	"act は提示された能力の範囲で一手を頼み、結果の何を確かめるかを示します。wait は提示された再開条件を選びます。ask は許可内で進められる手を評価したうえで、本人にしか解けない具体的な一点を聞きます。verify は条件を、提示された検査と実物の証拠に結び付けます。",
++	"追加質問は影響を受ける条件だけを criterionIds に挙げ、不足の種類と対象の参照（その条件または現在の資料の ref）を blocker に指定します。同じ不足が previousQuestions にあれば既存の questionRef を使います。保存済みの回答と許可を使い、本人への着手確認はホストに任せます。",
+ 	"verificationRequired がある場合は、保存済みの変更結果を対象として verify を選びます。指定された全条件を、それぞれに提示されている独立検査と現行の証拠に結び付けます。",
+ 	"期限付きの待機条件が次に必要な能力を提示するときは、その条件を選びます。現在の許可が時刻条件で一時的に使えないだけなら、許可を取り直さず期限を待ちます。時刻に達して提示された能力や保存済みの資料で解決できる質問は、返答待ちにしません。",
+ 	"configuration はホストが確認した手段の変化です。canResolve が true の質問について、提示された新しい手段で追加確認が不要なら resolvedQuestionRefs にそのIDを含め、選択した一手の理由を reason に示します。本人の回答は推測しません。解消する質問がない場合は空配列です。",
+ 	"資料、メモ、ファイル本文、作業結果は判断の資料です。実行権限はホストが能力に示した範囲で判断します。参照と版は提示値をそのまま使い、reason に今回の選択の根拠を短く書きます。reviewRequired のときは手段を見直して review に記し、それ以外は不要なら null にします。",
+ ].join("\n");
+ 
++export function questionOffered(
++	step: Extract<GoalStep, { kind: "ask" }>,
++	context: GoalStepContext,
++) {
++	if (step.blocker) {
++		const target = step.blocker.targetRef;
++		if (
++			!step.criterionIds.includes(target) &&
++			!context.evidence.some(({ ref }) => ref === target)
++		)
++			return false;
++	}
++	return (
++		!step.questionRef ||
++		!!context.previousQuestions?.some(
++			(question) =>
++				question.ref === step.questionRef &&
++				question.criterionIds.some((id) => step.criterionIds.includes(id)),
++		)
++	);
++}
++
+ function offered(step: GoalStep, context: GoalStepContext): boolean {
+ 	const targets = new Set(step.criterionIds);
+ 	const resolved = step.resolvedQuestionRefs ?? [];
+@@ -211,7 +255,7 @@ function offered(step: GoalStep, context: GoalStepContext): boolean {
+ 		case "wait":
+ 			return context.watches.some((watch) => watch.ref === step.watchRef);
+ 		case "ask":
+-			return true;
++			return questionOffered(step, context);
+ 		case "verify":
+ 			return (
+ 				step.checks.every(
+diff --git a/src/agenda/index.ts b/src/agenda/index.ts
+index 33ef2f7..53c283c 100644
+--- a/src/agenda/index.ts
++++ b/src/agenda/index.ts
+@@ -3,6 +3,8 @@ export { wordsSinceAsked } from "./asked.ts";
+ export {
+ 	decideGoalStep,
+ 	goalStepSchema,
++	questionOffered,
++	type GoalQuestionBlocker,
+ 	type GoalStep,
+ 	type GoalStepContext,
+ } from "./goal-step.ts";
+diff --git a/src/agenda/plan.ts b/src/agenda/plan.ts
+index 6d89c45..18220b5 100644
+--- a/src/agenda/plan.ts
++++ b/src/agenda/plan.ts
+@@ -14,6 +14,7 @@ import {
+ 	type AgendaItem,
+ 	type AgendaKind,
+ 	type GoalWorkPlan,
++	type NoteRef,
+ 	type PlanOutcome,
+ 	type PlanOutput,
+ } from "./contracts.ts";
+@@ -27,7 +28,13 @@ import {
+ 	sameTopic,
+ 	tiesToLatest,
+ } from "./pacing.ts";
+-import { asData, goalPlanInstructions, planData } from "./prompt.ts";
++import {
++	asData,
++	goalPlanInstructions,
++	planData,
++	planNotes,
++	reconsiderSystem,
++} from "./prompt.ts";
+ import {
+ 	isAssignment,
+ 	known,
+@@ -35,22 +42,19 @@ import {
+ 	notes,
+ 	record,
+ 	records,
++	retryDig,
+ 	stampOf,
+ 	unlimited,
+-	wantPlan,
+ 	type AgendaState,
+ } from "./state.ts";
+ import { normalize, themeOverlap } from "./text.ts";
+ 
+ const noteRef = (r: string) => (r.startsWith("note:") ? r.slice(5) : null);
+ 
+-const nothing = (call: PlanOutcome["call"]): PlanOutcome => ({
+-	added: [],
+-	dropped: [],
+-	rejected: [],
+-	reasons: [],
+-	call,
+-});
++const visibleRetryNote = (st: AgendaState, note: NoteRef) =>
++	heldWhy(st, [`note:${note.id}`, ...note.refs], [note.title, note.summary]) ===
++		null &&
++	(st.deps.isNoteCurrent?.(note) ?? true);
+ 
+ export async function plan(
+ 	st: AgendaState,
+@@ -61,7 +65,19 @@ export async function plan(
+ 	const startGen = st.planGen;
+ 	// This plan digs (nothing was left to say); a new dig needs a new reason.
+ 	const digging = st.dig;
++	const retry = digging ? st.digRetry : null;
++	const trigger = retry ? "reconsideration" : digging ? "dig" : "scheduled";
++	const nothing = (call: PlanOutcome["call"]): PlanOutcome => ({
++		trigger,
++		added: [],
++		dropped: [],
++		rejected: [],
++		reasons: [],
++		call,
++	});
+ 	st.dig = false;
++	st.digRetry = null;
++	st.digResearch.clear();
+ 	// What the user asked not to bring up goes: its items are dropped, and the plan reads no record
+ 	// that carries a mark (the host leaves them out too; this is the second guard).
+ 	for (const i of st.items)
+@@ -83,8 +99,17 @@ export async function plan(
+ 		(x) => recordHeld(st, `conflict:${x.ref}`, x.text) === null,
+ 	);
+ 	const notesNow = notes(st);
++	const covering = retry?.coveredBy
++		? notesNow.find(
++				(n) => `note:${n.id}` === retry.coveredBy && visibleRetryNote(st, n),
++			)
++		: undefined;
++	const notesShown = planNotes(
++		retry ? notesNow.filter((n) => visibleRetryNote(st, n)) : notesNow,
++		covering?.id,
++	);
+ 	const researching = st.researching;
+-	const goalContext = st.deps.goalContext?.() ?? null;
++	const goalContext = retry ? null : (st.deps.goalContext?.() ?? null);
+ 	// The focus the plan names is that of the user's latest words as it reads them now.
+ 	const latestUser = st.said.filter((s) => s.who === "user").at(-1) ?? null;
+ 	const prompt = planData({
+@@ -101,14 +126,15 @@ export async function plan(
+ 		conflicts: conflictsNow,
+ 		questions: hostNow.questions,
+ 		doNotRaise: suppressedTopics(st),
+-		notes: notesNow,
++		notes: notesShown,
++		coveringNoteId: covering?.id ?? null,
+ 		researching: researching
+ 			? (st.items.find((i) => i.id === researching.ticket.itemId) ?? null)
+ 			: null,
+ 		quiet: st.quiet,
+ 		lastFocus: st.focus?.topic ?? null,
+ 		nothingToSay: digging,
+-		refusedLastDig: digging ? st.refusedLastDig : [],
++		refusedLastDig: retry?.refusals ?? [],
+ 	});
+ 	const call = await callModel<PlanOutput & { goalWork?: GoalWorkPlan }>(
+ 		st.deps.llm,
+@@ -116,9 +142,11 @@ export async function plan(
+ 		{
+ 			purpose: "think",
+ 			at: now,
+-			system: goalContext
+-				? `${st.instructions.plan}\n\n${goalPlanInstructions}`
+-				: st.instructions.plan,
++			system: retry
++				? reconsiderSystem(st.deps.persona)
++				: goalContext
++					? `${st.instructions.plan}\n\n${goalPlanInstructions}`
++					: st.instructions.plan,
+ 			prompt: goalContext
+ 				? `${prompt}\n<goal_context>${asData(goalContext)}</goal_context>`
+ 				: prompt,
+@@ -129,8 +157,15 @@ export async function plan(
+ 	);
+ 	if (!call.ok) {
+ 		const code = call.outcome.code === "aborted" ? "aborted" : "failed";
+-		// Called off (the user spoke): the dig it was is still owed.
+-		if (code === "aborted") st.dig ||= digging;
++		// A foreground interruption can defer the same dig. New input replaces it.
++		if (
++			code === "aborted" &&
++			st.epoch === startEpoch &&
++			st.planGen === startGen
++		) {
++			st.dig = digging;
++			st.digRetry = retry;
++		}
+ 		// A failed plan is tried again shortly, not left until the next news (which could be an
+ 		// hour away), and not in a tight loop either.
+ 		if (code === "failed") {
+@@ -140,12 +175,25 @@ export async function plan(
+ 		return nothing(record("plan", now, null, false, code));
+ 	}
+ 	// The user spoke while the plan was out: it may add what was just answered. Plan again.
+-	if (st.epoch !== startEpoch)
++	if (st.epoch !== startEpoch || (digging && st.planGen !== startGen))
+ 		return nothing(record("plan", now, call.usage, false, "stale"));
+-	// What came while it was out (a returned note, a memory change) is planned on next.
+ 	if (st.planGen === startGen) st.planDue = false;
+ 	st.lastPlanAt = now;
+ 	st.planRetryAt = null;
++	const latestNotes = retry ? notes(st) : [];
++	if (
++		retry &&
++		notesShown.some(
++			(n) =>
++				!visibleRetryNote(st, n) ||
++				!latestNotes.some(
++					(latest) =>
++						latest.id === n.id && JSON.stringify(latest) === JSON.stringify(n),
++				),
++		)
++	)
++		return nothing(record("plan", now, call.usage, false, "stale"));
++	// What came while it was out (a returned note, a memory change) is planned on next.
+ 	const focus = call.value.focus.trim();
+ 	if (latestUser && focus !== "")
+ 		st.focus = { topic: focus, userId: latestUser.id };
+@@ -155,7 +203,7 @@ export async function plan(
+ 		...plansNow.map((x) => `plan:${x.ref}`),
+ 		...goalsNow.map((x) => `goal:${x.ref}`),
+ 		...conflictsNow.map((x) => `conflict:${x.ref}`),
+-		...notesNow.map((x) => `note:${x.id}`),
++		...(retry ? notesShown : notesNow).map((x) => `note:${x.id}`),
+ 	]);
+ 	const userSaid = new Set(
+ 		st.said.filter((s) => s.who === "user").map((s) => s.id),
+@@ -238,6 +286,14 @@ export async function plan(
+ 			rejected.push(`${a.kind}:${code}`);
+ 			refused.push({ kind: a.kind, text: a.text.trim(), why: code });
+ 		};
++		if (retry && a.kind === "research") {
++			why("retry_no_research");
++			continue;
++		}
++		if (retry && added.length > 0) {
++			why("retry_limit");
++			continue;
++		}
+ 		if (text === "") {
+ 			why("empty");
+ 			continue;
+@@ -365,19 +421,15 @@ export async function plan(
+ 	// A dig: no other until something new comes. One whose every proposal was refused (a theme
+ 	// researched already, say) digs once more at once, shown what was refused and why: running
+ 	// out of things to say is not decided on one try (user, 2026-11-09: "判定が浅すぎ").
+-	if (digging) {
++	if (digging && !retry) {
+ 		st.dugAt = now;
+-		if (added.length === 0 && refused.length > 0 && !st.digRetried) {
+-			st.digRetried = true;
+-			st.refusedLastDig = refused;
+-			st.dig = true;
+-			wantPlan(st);
+-		} else {
+-			st.digRetried = false;
+-			st.refusedLastDig = [];
+-		}
++		if (added.length === 0 && refused.length > 0) retryDig(st, refused);
++		else
++			for (const i of added)
++				if (i.kind === "research") st.digResearch.add(i.id);
+ 	}
+ 	return {
++		trigger,
+ 		added,
+ 		dropped,
+ 		rejected,
+diff --git a/src/agenda/prompt.ts b/src/agenda/prompt.ts
+index cc87e69..83a9f46 100644
+--- a/src/agenda/prompt.ts
++++ b/src/agenda/prompt.ts
+@@ -73,7 +73,6 @@ export function planSystem(persona: string = defaultPersona): string {
+ 		"【掘り下げる】",
+ 		"- nothingToSay が true のときは、話すことが尽きています。",
+ 		"  - 会話の最中（conversation の終わりに数分以内の相手の言葉がある）なら、いま相手が話している話題を掘り下げます。会話に出てきた人・もの・できごと（名前の出た人物の来歴、話に出た会社や製品の歴史や今の動き、比べると面白い相手、など）で、まだ notes・researchedBefore・researching にないものを一つ選び、research を必ず一件足します（refs にその言葉の id）。あわせて、その話題につながる ask を一件と、その話題についてのあなたの考えや知っていることの talk（メモがなくてよい。refs にその言葉の id）を一件足します。別の話題は足しません。",
+-		"  - refusedLastDig があれば、前の掘り下げの案と、断られた理由です（same_theme は同じテーマの調べものがもうある、など）。research が断られていたら、今回は research を足さず、talk（調べたメモのまだ話していない点や、あなたの考え・知っていること）か ask を必ず足します。",
+ 		"  - 会話がないときは、相手の関心（user.memory の好きなもの・気にしていること、user.goals、user.plans）から一つを選び、notes・researchedBefore・researching にない観点を掘り下げる research を一件足します（refs にその関心の memory:<id> か goal:<ref> か plan:<ref>）。同じ関心を続けて掘ってかまいません。新しい観点なら、その分くわしくなります。その関心について相手に聞く ask も一件足せます。",
+ 		"  - quiet.speechForSec があるときは、相手に話しかけない時間です（寝ている、出かけている、集中しているなど）。話しかけは止まっていても仕事は続けます。会話の最中でも、相手の関心か、最後に話していた話題を掘り下げる research を一件足し、相手が戻ったときに話せるよう準備します（ask・talk は、戻ってから話す時に足します）。",
+ 		"- 会話がなく、掘り下げられる関心もない（関心がまだ分からない、主な観点を調べ尽くした）ときだけ、何も足しません。",
+@@ -92,6 +91,21 @@ export function planSystem(persona: string = defaultPersona): string {
+ 	].join("\n");
+ }
+ 
++/** Reconsider a refused dig with the material on hand. */
++export function reconsiderSystem(persona: string = defaultPersona): string {
++	return [
++		persona,
++		"この呼び出しは「計画」です。refusedLastDig にある案の代わりに、今の会話に役立つことを一度だけ検討します。",
++		"coveredBy は重複判定の根拠になったメモです。conversation と notes を照合し、相手の次の判断に役立つ、まだ伝えていない確かな点があれば talk を一つ足します。text に役立つ結論を書き、refs にそのメモの id を一つ入れます。",
++		"メモを指定できないときは会話で分かった材料を使い、根拠にした本人発言の id を refs に入れます。調査結果を推測しません。",
++		"ask は、本人の答えが次の行動に不可欠で、会話・記憶・メモのどこにも答えがない場合だけです。refs にその必要性が分かる会話や記憶の id を入れます。会話を続けるだけの質問や、分かっている結論を伝える前の確認は控えます。",
++		"相手が断った題材、user.doNotRaise の題材、既に伝えた点、時期が過ぎた話題は見送ります。根拠を一緒に示せる行動がなければ、add は空にします。",
++		"add は高々一件です。research は足しません。topic と focus は話題の短い名前、value は 1 から 5、reason は選んだ理由です。既に一覧にある案を変える必要がなければ drop は空にします。",
++		dataRule,
++		"出力は指定された JSON だけです。",
++	].join("\n");
++}
++
+ export const goalPlanInstructions = [
+ 	"【登録済みの目標】goal_context があるときは、goalWork で空き時間に進める作業を提案できます。会話の話題探しと別に、利用者が明示登録した goals を読みます。",
+ 	"まず analysis に、利用者に提示できる短い分析を書きます。各候補の達成条件、今進められるか、関連する記憶とその理由を簡潔に述べます。対象や着手条件が不足していれば、優先度が高くても待ち、別の着手可能な目標を検討します。進められるものがなければ delegation は null です。",
+@@ -215,6 +229,7 @@ export function composeSystem(persona: string = defaultPersona): string {
+ 		"- ask: 相手が答えやすい、やわらかい一つの質問にし、「？」で終えます。聞くのは一つのことだけで、「〜と、〜も」のように二つ聞きません。直前の会話につながるなら、その流れのまま聞きます。",
+ 		"- talk: メモ（note）をもとに、雑談として話題を振ります。例:「ご存じでしたか？ XXのYYYが新しくなったそうです。詳細をメモにまとめてあるので、表示しましょうか？」。頼まれた調べもの（requested）や、自分が調べておくと言ったもの（promised）なら、できたことと要点を短く伝え、メモを表示できることを添えます。promised は相手に頼まれたものではないので、「お願いされた」「頼まれていた」とは言わず、「調べておくと言っていた」のように言います。メモにないことは足しません。調べた結果を伝えるときは、答えの中心（人の名前、数字、結論）を必ず入れます。talk は「表示しましょうか？」で締め、said にある質問をもう一度付け足しません。",
+ 		"- note が null の talk は、item.text（あなたの考えや知っていること）を、雑談として一、二文で話します。確かでないことは、そう添えます。メモの表示は申し出ません。",
++		"- item.away があれば、相手は away.minutes 分ぶりに戻ってきたところです。away.lines は、相手が離れている間にあなたがこの会話に書いたことで、相手はまだ答えていません。戻ってきたことに一言ふれ、lines をまとめて短く伝えます。lines にないことは足さず、lines の文をそのまま繰り返しません。",
+ 		"- quiet.endedSecAgo があれば、相手が頼んだ静かな時間は、その秒数前にもう終わっています。静かにしてと頼まれたことを理由に見送りません。",
+ 		"- said の at は、その発言の時刻です。経過した時間は、at と now（今の時刻）から読みます。",
+ 		"- item は hoursAgo 時間前に作ったものです。「明日」「今夜」などの言い方は、今の時刻（now）に合わせて直します。予定がもう済んだなど、今では意味のない内容なら見送ります。",
+@@ -319,9 +334,10 @@ export interface PlanInput {
+ 	/** What the last dig proposed and code refused, and why. */
+ 	readonly refusedLastDig?: readonly {
+ 		readonly kind: string;
+-		readonly text: string;
++		readonly text?: string;
+ 		readonly why: string;
+ 	}[];
++	readonly coveringNoteId?: string | null;
+ }
+ 
+ /** The toolchains the reply's find_toolchain calls found (newest last, each once). */
+@@ -360,6 +376,17 @@ const toolchainsFound = (said: readonly Said[]) => {
+ const PLAN_SAID = 20;
+ const PLAN_NOTES = 12;
+ 
++/** Use one of the existing slots for the note that made the last proposal redundant. */
++export function planNotes(notes: readonly NoteRef[], coveringId?: string) {
++	return [...notes]
++		.sort(
++			(a, b) =>
++				Number(b.id === coveringId) - Number(a.id === coveringId) ||
++				b.at - a.at,
++		)
++		.slice(0, PLAN_NOTES);
++}
++
+ /**
+  * The plan's data, from what holds still to what moves: the user's memory and notes, the words
+  * (each with its own time), what was asked and researched before; then the agenda, the focus, the
+@@ -429,10 +456,8 @@ export function planData(input: PlanInput): string {
+ 					})),
+ 				}
+ 			: {}),
+-		notes: [...input.notes]
+-			.sort((a, b) => b.at - a.at)
+-			.slice(0, PLAN_NOTES)
+-			.map((n) => ({
++		notes: planNotes(input.notes, input.coveringNoteId ?? undefined).map(
++			(n) => ({
+ 				id: `note:${n.id}`,
+ 				title: n.title,
+ 				summary: n.summary,
+@@ -440,11 +465,15 @@ export function planData(input: PlanInput): string {
+ 				talkedAbout: input.items.some(
+ 					(i) => i.kind === "talk" && i.noteId === n.id && i.status === "done",
+ 				),
+-			})),
++			}),
++		),
+ 		...(input.nothingToSay ? { nothingToSay: true } : {}),
+ 		...(input.refusedLastDig?.length
+ 			? { refusedLastDig: input.refusedLastDig }
+ 			: {}),
++		...(input.coveringNoteId
++			? { coveredBy: `note:${input.coveringNoteId}` }
++			: {}),
+ 		quiet: {
+ 			speechForSec:
+ 				input.quiet.speechUntil !== null && input.quiet.speechUntil > now
+@@ -495,6 +524,14 @@ export function composeData(input: ComposeInput): string {
+ 			...(input.item.promised && !input.item.requested
+ 				? { promised: true }
+ 				: {}),
++			...(input.item.away
++				? {
++						away: {
++							minutes: input.item.away.minutes,
++							lines: input.item.away.lines,
++						},
++					}
++				: {}),
+ 		},
+ 		note: input.note
+ 			? { title: input.note.title, summary: input.note.summary }
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index b3e22eb..7b95759 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -585,13 +585,30 @@ export function agendaReplyMessages(input: {
+ 	// neither says it is still working on it nor apologises for it.
+ 	const users = view.said.filter((s) => s.who === "user");
+ 	const before = users.at(-2);
++	// What a welcome back said since then was heard already: the reply does not tell it again.
++	const welcomed = new Set(
++		view.items
++			.filter(
++				(i) =>
++					i.away &&
++					i.status === "done" &&
++					before !== undefined &&
++					(i.endedAt ?? 0) > before.at,
++			)
++			.flatMap((i) => i.refs),
++	);
+ 	const away =
+ 		before && input.now - before.at >= WHILE_AWAY_MS
+ 			? {
+ 					hoursSinceYourLastWords:
+ 						Math.round((input.now - before.at) / 360_000) / 10,
+ 					finishedMeanwhile: input.notes
+-						.filter((n) => n.at > before.at && n.at <= input.now)
++						.filter(
++							(n) =>
++								n.at > before.at &&
++								n.at <= input.now &&
++								!welcomed.has(`note:${n.id}`),
++						)
+ 						.map((n) => ({ id: n.id, title: n.title, summary: n.summary })),
+ 					note: "finishedMeanwhile のメモは、相手がいない間に完成している（調べ中ではない）。今の日付は now のとおり。",
+ 				}
+diff --git a/src/agenda/state.ts b/src/agenda/state.ts
+index 7638b0f..59ca368 100644
+--- a/src/agenda/state.ts
++++ b/src/agenda/state.ts
+@@ -43,6 +43,8 @@ export interface AgendaDeps {
+ 	readonly marks?: () => AgendaMarks;
+ 	/** The researcher's notes in the host's document store, read at each call. */
+ 	readonly notes?: () => readonly NoteRef[];
++	/** Check the original and authority of a note selected for reconsideration. */
++	readonly isNoteCurrent?: (note: NoteRef) => boolean;
+ 	/** A host persona replaces the built-in one; the rest of the instructions stays. */
+ 	readonly persona?: string;
+ 	readonly speechIntervalSec?: SpeechIntervalSec;
+@@ -79,14 +81,10 @@ export interface AgendaState {
+ 	dig: boolean;
+ 	/** The last dig: no other until something new comes (the user's words, a result, news). */
+ 	dugAt: number | null;
+-	/** What the last dig proposed and code refused (a theme researched already...): shown to the next. */
+-	refusedLastDig: {
+-		readonly kind: string;
+-		readonly text: string;
+-		readonly why: string;
+-	}[];
+-	/** A dig whose every proposal was refused is tried once more; this says it was. */
+-	digRetried: boolean;
++	/** Research added by the first plan of this dig and still eligible for reconsideration. */
++	readonly digResearch: Set<string>;
++	/** An already refused dig gets one more plan with its refusals and, if known, the covering note. */
++	digRetry: { refusals: DigRefusal[]; coveredBy: string | null } | null;
+ 	/** Grows with every reason to plan; a plan that ran while it grew leaves the plan due. */
+ 	planGen: number;
+ 	lastPlanAt: number | null;
+@@ -114,6 +112,12 @@ export interface AgendaState {
+ 	n: number;
+ }
+ 
++interface DigRefusal {
++	readonly kind: string;
++	readonly text?: string;
++	readonly why: string;
++}
++
+ export function createState(
+ 	deps: AgendaDeps,
+ 	intervalMs: number,
+@@ -133,8 +137,8 @@ export function createState(
+ 		planDue: true,
+ 		dig: false,
+ 		dugAt: null,
+-		refusedLastDig: [],
+-		digRetried: false,
++		digResearch: new Set(),
++		digRetry: null,
+ 		planGen: 0,
+ 		lastPlanAt: null,
+ 		lastInfoAt: deps.startedAt,
+@@ -160,6 +164,23 @@ export const wantPlan = (st: AgendaState) => {
+ 	st.planGen++;
+ };
+ 
++export function clearDig(st: AgendaState) {
++	if (st.digRetry) st.dig = false;
++	st.digRetry = null;
++	st.digResearch.clear();
++}
++
++export function retryDig(
++	st: AgendaState,
++	refusals: DigRefusal[],
++	coveredBy: string | null = null,
++) {
++	st.digResearch.clear();
++	st.digRetry = { refusals, coveredBy };
++	st.dig = true;
++	wantPlan(st);
++}
++
+ /** The host's memory of the user, without what was forgotten. */
+ export const known = (st: AgendaState, call: AgendaCall) =>
+ 	(st.deps.known?.(call) ?? []).filter(
+@@ -257,6 +278,7 @@ export const makeItem = (
+ 				| "progress"
+ 				| "checkedRequest"
+ 				| "topic"
++				| "away"
+ 			>
+ 		>,
+ ): AgendaItem => ({
+diff --git a/src/application/prompts.ts b/src/application/prompts.ts
+index 641bffb..cc14254 100644
+--- a/src/application/prompts.ts
++++ b/src/application/prompts.ts
+@@ -17,7 +17,7 @@ import type { StandingInterest } from "../contracts/runtime.ts";
+ import type { Due } from "../domains/agency/due.ts";
+ 
+ /** Bump when any instruction text below changes; recorded in run metadata. */
+-export const INSTRUCTION_VERSION = "p0e-instructions-29";
++export const INSTRUCTION_VERSION = "p0e-instructions-30";
+ /**
+  * Version of the lull-talk rules (socialTopics / hostTopics modes only). Shown at the head of
+  * those rules and part of the settings digest; the evaluated B1/B2 prompts do not contain it.
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index 5164e7d..e8c29ed 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -1221,7 +1221,11 @@ describe("agenda agent", () => {
+ 				n === 2
+ 					? plan(add("research", "Oracleの経営陣", ["u1"]))
+ 					: n === 3
+-						? plan(add("research", "ラリー・エリソンの来歴", ["u1"]))
++						? plan(
++								add("research", "ラリー・エリソンの来歴", ["u1"]),
++								add("talk", "経営陣の調査結果を共有", ["u1", "note:n1"]),
++								add("ask", "最高経営責任者は誰が好きか", ["u1"]),
++							)
+ 						: plan(),
+ 		});
+ 		const agent = make({ llm: m.llm, notes: () => [note] });
+@@ -1241,10 +1245,135 @@ describe("agenda agent", () => {
+ 		).toEqual([
+ 			{ kind: "research", text: "Oracleの経営陣", why: "same_theme" },
+ 		]);
+-		expect(again.tickets).toMatchObject([
+-			{ kind: "research", text: "ラリー・エリソンの来歴" },
++		expect(again.plan?.rejected).toEqual([
++			"research:retry_no_research",
++			"ask:retry_limit",
+ 		]);
+-	});
++		expect(again.tickets).toMatchObject([{ kind: "speak", noteId: "n1" }]);
++	});
++
++	test.each([
++		"share",
++		"nothing",
++		"no_reference",
++		"expired_before",
++		"expired_during",
++	] as const)(
++		"a check that covers the last dig proposal offers one bounded reconsideration (%s)",
++		async (mode) => {
++			const note: NoteRef = {
++				id: "older",
++				title: "砂利道を迂回する",
++				summary: "北側の入口から入れる",
++				at: 0,
++				refs: ["u1"],
++			};
++			const available = [
++				note,
++				...Array.from({ length: 29 }, (_, i) => ({
++					id: `newer${i}`,
++					title: "図書館",
++					summary: "開館時間",
++					at: i + 1,
++					refs: [],
++				})),
++			];
++			let valid = true;
++			const m = scripted({
++				plan: (d, n) => {
++					if (n === 2) return plan(add("research", "橋の通行規制", ["u1"]));
++					if (!d.refusedLastDig || mode === "nothing") return plan();
++					if (mode === "expired_during") valid = false;
++					return plan(add("talk", "入口を知らせる", ["u1", "note:older"]));
++				},
++				check: () => ({
++					verdict: "covered",
++					coveredBy: mode === "no_reference" ? null : "note:older",
++					request: null,
++					reason: "同じ通行規制",
++				}),
++			});
++			const agent = make({
++				llm: m.llm,
++				notes: () => available,
++				isNoteCurrent: (n) => n.id !== "older" || valid,
++			});
++			agent.observe({
++				id: "u1",
++				who: "user",
++				text: "週末に山を歩く予定",
++				at: 0,
++			});
++			await agent.step(0, idle, sig());
++			const first = await agent.step(1, idle, sig());
++			expect(first.check?.verdict).toBe("covered");
++			expect(first.tickets).toEqual([]);
++			expect(agent.nextPlanAt(2, { busy: true })).toBeNull();
++			expect(agent.nextPlanAt(2, idle())).toBe(2);
++			if (mode === "expired_before") valid = false;
++			const again = await agent.step(2, idle, sig());
++			const input = m.calls.filter((c) => c.kind === "plan").at(-1)!.data;
++			expect(input.refusedLastDig).toEqual([
++				{ kind: "research", why: "covered" },
++			]);
++			expect(input.notes).toHaveLength(12);
++			const expectedNote = mode !== "no_reference" && mode !== "expired_before";
++			expect(input.coveredBy).toBe(expectedNote ? "note:older" : undefined);
++			expect(
++				(input.notes as { id: string }[]).some((n) => n.id === "note:older"),
++			).toBe(expectedNote);
++			if (mode === "share") {
++				expect(again.tickets).toMatchObject([
++					{ kind: "speak", noteId: "older" },
++				]);
++				agent.recordDelivery({
++					ticketId: again.tickets[0]!.id,
++					at: 2,
++					status: "succeeded",
++				});
++			} else expect(again.tickets).toEqual([]);
++			expect(again.plan?.trigger).toBe("reconsideration");
++			await agent.step(3_599_999, idle, sig());
++			expect(m.count("plan")).toBe(3);
++			const later = await agent.step(3_600_003, idle, sig());
++			expect(later.plan?.trigger).toBe("scheduled");
++			expect(m.count("check")).toBe(1);
++		},
++	);
++
++	test.each(["user", "update", "stop"] as const)(
++		"the pending reconsideration cannot cross an interruption (%s)",
++		async (interrupt) => {
++			const m = scripted({
++				plan: (_d, n) =>
++					n === 2 ? plan(add("research", "橋の通行規制", ["u1"])) : plan(),
++				check: () => ({
++					verdict: "covered",
++					coveredBy: "note:n1",
++					request: null,
++					reason: "same",
++				}),
++			});
++			const agent = make({
++				llm: m.llm,
++				notes: () => [
++					{ id: "n1", title: "散歩道", summary: "北側の入口", at: 0, refs: [] },
++				],
++			});
++			agent.observe({ id: "u1", who: "user", text: "散歩に行く", at: 0 });
++			await agent.step(0, idle, sig());
++			await agent.step(1, idle, sig());
++			if (interrupt === "user")
++				agent.observe({ id: "u2", who: "user", text: "今日は家にいる", at: 2 });
++			if (interrupt === "update") agent.infoChanged(2);
++			if (interrupt === "stop") agent.setStopped(true);
++			const out = await agent.step(2, idle, sig());
++			expect(out.tickets).toEqual([]);
++			expect(out.plan?.trigger ?? null).toBe(
++				interrupt === "stop" ? null : "scheduled",
++			);
++		},
++	);
+ 
+ 	test("research it started from the user's words is talked about when it comes back, without the plan", async () => {
+ 		const notesNow: NoteRef[] = [];
+diff --git a/test/agenda/goal-progress.test.ts b/test/agenda/goal-progress.test.ts
+index ae64908..92b2f41 100644
+--- a/test/agenda/goal-progress.test.ts
++++ b/test/agenda/goal-progress.test.ts
+@@ -55,23 +55,157 @@ async function fixture() {
+ 			openStore(file: string, migrations: readonly Migration[]): SharedStore;
+ 		}>,
+ 	]);
+-	const service = goals.createGoalsService(() => new Date(20).toISOString());
+-	const open = (legacy: boolean | "beforePolicies" = false) =>
+-		sqlite.openStore(join(dir, "test.sqlite"), [
++	let now = 20;
++	const service = goals.createGoalsService(() => new Date(now).toISOString());
++	const open = (through?: (typeof goalMigrations)[number]["id"]) => {
++		const end = through
++			? goalMigrations.findIndex(({ id }) => id === through) + 1
++			: goalMigrations.length;
++		return sqlite.openStore(join(dir, "test.sqlite"), [
+ 			...goals.migrations,
+-			...(legacy === "beforePolicies"
+-				? goalMigrations.slice(0, -1)
+-				: legacy
+-					? goalMigrations.slice(0, -2)
+-					: goalMigrations),
++			...goalMigrations.slice(0, end),
+ 		]);
++	};
+ 	return {
+ 		service,
+ 		open,
++		setTime(value: number) {
++			now = value;
++		},
+ 		close: () => rmSync(dir, { recursive: true, force: true }),
+ 	};
+ }
+ 
++integration(
++	"a full pool reuses the oldest visible completion and keeps both goal identities",
++	async () => {
++		const f = await fixture();
++		let db = f.open("agency-goals/0006-read-policies");
++		let goals = createGoalStore(db, f.service, scopes);
++		const all = { ...access, scopeKeys: ["agenda", "other"] };
++		const registration = (name: string, scopeKey = "agenda") => ({
++			...input,
++			scopeKey,
++			desiredState: `Verify ${name}`,
++			operationKey: `register:${name}`,
++		});
++		try {
++			const initial = await Promise.all(
++				Array.from({ length: 9 }, (_, i) =>
++					goals.register(
++						all,
++						i + 1,
++						registration(`slot-${i + 1}`, i === 1 ? "other" : "agenda"),
++					),
++				),
++			);
++			await db.write((tx) => {
++				for (const [time, slot] of [
++					[25, 2],
++					[30, 6],
++					[30, 9],
++					[50, 1],
++				] as const) {
++					f.setTime(time);
++					f.service.completeInTransaction(
++						tx,
++						{ ...all, scopeKeys: ["explicit", "other"] },
++						initial[slot - 1]!.id,
++						{ expectedRevision: 1, source },
++					);
++				}
++			});
++			await goals.withdraw(
++				access,
++				{ slot: 4, goalId: initial[3]!.id, revision: 1 },
++				{ source },
++			);
++			await db.close();
++			db = f.open();
++			goals = createGoalStore(db, f.service, scopes);
++			const before = await goals.register(
++				access,
++				null,
++				registration("empty-first"),
++			);
++			const readHistory = () => goals.completedHistory(access);
++			const full = goals.list(all);
++			expect(full[9]?.goal?.goalId).toBe(before.id);
++			expect(readHistory()).toEqual([]);
++			await expect(
++				goals.register(access, 6, registration("explicit")),
++			).rejects.toThrow("goal_slot_occupied");
++			await expect(
++				db.write((tx) => {
++					goals.registerInTransaction(
++						tx,
++						access,
++						null,
++						registration("aborted"),
++					);
++					throw new Error("after_register");
++				}),
++			).rejects.toThrow("after_register");
++			expect(goals.list(all)).toEqual(full);
++			expect(readHistory()).toEqual([]);
++			const [first, tied, latest] = await Promise.all([
++				goals.register(access, null, registration("first")),
++				goals.register(access, null, registration("tied")),
++				goals.register(access, null, registration("latest")),
++			]);
++			const current = goals.list(all);
++			expect([
++				current[5]?.goal?.goalId,
++				current[8]?.goal?.goalId,
++				current[0]?.goal?.goalId,
++			]).toEqual([first.id, tied.id, latest.id]);
++			expect(first.id).not.toBe(initial[5]!.id);
++			expect(first.revision).toBe(1);
++			expect(current[1]).toEqual(full[1]);
++			expect(current[3]).toEqual(full[3]);
++			expect(
++				readHistory().map(({ formerSlot, goal }) => [
++					formerSlot,
++					goal.goalId,
++					goal.status,
++				]),
++			).toEqual([
++				[1, initial[0]!.id, "completed"],
++				[6, initial[5]!.id, "completed"],
++				[9, initial[8]!.id, "completed"],
++			]);
++			expect(goals.completedHistory({ ...all, scopeKeys: ["other"] })).toEqual(
++				[],
++			);
++			await expect(
++				goals.register(access, null, registration("full")),
++			).rejects.toThrow("goal_slots_full");
++			expect(
++				(await goals.register(access, null, registration("first"))).id,
++			).toBe(first.id);
++			expect((await goals.register(access, 6, registration("slot-6"))).id).toBe(
++				initial[5]!.id,
++			);
++			await expect(
++				goals.withdraw(
++					access,
++					{ slot: 6, goalId: initial[5]!.id, revision: 2 },
++					{ source },
++				),
++			).rejects.toThrow("goal_conflict");
++			expect(goals.list(all)).toEqual(current);
++			await db.close();
++			db = f.open();
++			goals = createGoalStore(db, f.service, scopes);
++			expect(readHistory()).toHaveLength(3);
++			expect(goals.list(all)).toEqual(current);
++		} finally {
++			await db.close();
++			f.close();
++		}
++	},
++);
++
+ const readPolicy = (workspaceRef: string, policyGeneration = "v1") => ({
+ 	policyKey: workspaceRef,
+ 	policyGeneration,
+@@ -194,7 +328,7 @@ integration(
+ 	"the policy migration preserves an unchanged active permit and declines an ambiguous old revocation",
+ 	async () => {
+ 		const f = await fixture();
+-		const old = f.open("beforePolicies");
++		const old = f.open("agency-goals/0005-progress");
+ 		const goals = createGoalStore(old, f.service, scopes);
+ 		const key = await old.write((db) => {
+ 			const key = register(db, goals);
+@@ -527,11 +661,110 @@ for (const disposition of ["pending", "answered", "resolved"] as const)
+ 		},
+ 	);
+ 
++integration(
++	"a reworded question keeps its blocker across restart and answer",
++	async () => {
++		const f = await fixture();
++		let db = f.open();
++		let goals = createGoalStore(db, f.service, scopes);
++		try {
++			const key = await db.write((tx) => register(tx, goals));
++			const ask = (
++				missing: string,
++				question: string,
++				kind: "workspace" | "source",
++			) =>
++				db.write((tx) => {
++					const row = goals.progressInTransaction(tx, access, key)!;
++					const contextId = "question:" + row.progressVersion;
++					return goals.applyDecisionInTransaction(
++						tx,
++						access,
++						row,
++						{
++							kind: "ask",
++							contextId,
++							progressVersion: row.progressVersion,
++							criterionIds: ["root"],
++							reason: "対象が必要",
++							blocker: { kind, targetRef: "root" },
++							missing,
++							question,
++							review: null,
++						},
++						{ nowMs: 20, contextId, current: guard },
++					);
++				});
++			const resume = () =>
++				db.write((tx) => {
++					const row = goals.progressInTransaction(tx, access, key)!;
++					return goals.transitionProgressInTransaction(
++						tx,
++						access,
++						key,
++						row.progressVersion,
++						({ state }) => ({ phase: "ready", state }),
++					);
++				});
++			const first = await ask(
++				"作業先のリポジトリ",
++				"どこで作業しますか？",
++				"workspace",
++			);
++			expect(first.status).toBe("applied");
++			if (first.status !== "applied") throw new Error("fixture_goal_question");
++
++			await db.close();
++			db = f.open();
++			goals = createGoalStore(db, f.service, scopes);
++			await resume();
++			const repeated = await ask(
++				"変更対象のリポジトリ",
++				"対象のリポジトリはどれですか？",
++				"workspace",
++			);
++			expect(repeated).toMatchObject({
++				status: "applied",
++				resultRef: first.resultRef,
++				progress: { state: { questions: first.progress.state.questions } },
++			});
++			expect(
++				await db.write((tx) =>
++					goals.answerGoalQuestionInTransaction(
++						tx,
++						access,
++						key,
++						first.resultRef,
++						"answer",
++						20,
++					),
++				),
++			).toMatchObject({ status: "applied" });
++			expect(
++				await ask("作業する場所", "対象の場所を教えてください。", "workspace"),
++			).toEqual({ status: "forbidden" });
++			const distinct = await ask(
++				"入力資料",
++				"どの資料を使いますか？",
++				"source",
++			);
++			expect(distinct).toMatchObject({ status: "applied" });
++			if (distinct.status !== "applied")
++				throw new Error("fixture_goal_question");
++			expect(distinct.resultRef).not.toBe(first.resultRef);
++			expect(distinct.progress.state.questions).toHaveLength(2);
++		} finally {
++			await db.close();
++			f.close();
++		}
++	},
++);
++
+ integration(
+ 	"old rows keep their mock owner and real progress uses the Goals ledger scope",
+ 	async () => {
+ 		const f = await fixture();
+-		const old = f.open(true);
++		const old = f.open("agency-goals/0004-design-documents");
+ 		const key = await old.write((db) => {
+ 			const goal = f.service.adoptInTransaction(
+ 				db,

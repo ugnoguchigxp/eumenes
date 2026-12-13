@@ -4,6 +4,8 @@
 
 Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts/pack.ts --out <out>` を実行する。生成された tgz に `python3 normalize-pack.py <built.tgz> <normalized.tgz>` を実行し、正規化後の SHA-256 を `manifest.json` と `.sha256` に照合する。
 
+0.1.23 は 0.1.22 に登録枠の自動再利用を加えた。枠指定を省略した登録では空き枠を優先し、満枠のときに最も早く完了した枠を使う。元の目標と旧枠の対応は `agency-goals/0007-slot-history` に残す。採用元からの全差分は `goal-slot-history-adoption-source.patch` に収録した。 [登録枠の再利用と完了履歴](../../docs/agency.md#登録枠の再利用と完了履歴)
+
 0.1.22 は Eumenes が採用済みの 0.1.21 の上に、最後の自発調査を調査済みとして取り下げた後の再検討と、待機状態の読取りを加えた。再検討は一度で、既存メモと質問を検討できる。採用元からの全差分は `initiative-adoption-source.patch` に収録した。 [自発行動の改善計画](../../spec/agency-initiative-improvement-plan-2026-12-13.md)
 
 0.1.10 は 0.1.9 の上に、記憶系の作り直し（`spec/memory-architecture-redesign-2026-11-22.md` §5.3・§5.4・§9.1）のパッケージ側だけを加えた。「予定と関心」の Markdown（`profile.ts`、`updateProfile`・`emptyProfile`・`profileLines`・`PROFILE_TITLE`）を廃止し、構造化出力の書き出し（`extract.ts`、`extractRecords`）、ホストの記録（`AgendaDeps.records`・`known(call)`）と印（`AgendaDeps.marks`、`marks.ts`）、質問の台帳、返事の規則行の変更（`reply.ts`）を入れた。差分は `memory-redesign-adoption-source.patch`（`baseCommit` からの全差分）。0.1.11 の `derivedFrom` の照合用に 0.1.10 の tgz とこのパッチを保持し、元でなくなった 0.1.9 の tgz と `prompt-cache-adoption-source.patch` は削除した。

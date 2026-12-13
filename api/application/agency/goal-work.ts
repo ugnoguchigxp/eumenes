@@ -5,6 +5,7 @@ import type {
 	GoalReplyWorkPort,
 	GoalReportV1,
 	GoalStore,
+	StoredGoal,
 } from "eumenes-agency/agenda/runtime";
 import type { ConversationService } from "../../domains/conversation";
 import type { SqliteStore } from "../../infrastructure/sqlite";
@@ -21,47 +22,63 @@ import { isWorkQuestion, workDeclined } from "./goal-work-confirmation";
 
 const PROGRESS_CHARACTERS = 120;
 
-/**
- * Registered goals as the agency reports them (spec/goal-results-as-assignments-2026-11-26.md): a view of each goal
- * that goes on or has a report to tell, and the user's answer, change and call-off handed to the goal's own
- * operations. Nothing is written to the conversation here: the agent tells it, in its own words.
- */
-export function createGoalWork(ports: {
-	store: SqliteStore;
-	goals: GoalStore;
-	conversation: Pick<ConversationService, "sourceInTransaction">;
+export type GoalReportSources = {
 	blocked(db: Database, messageId: string): boolean;
 	sourcesCurrent?(
 		db: Database,
 		row: GoalProgress,
 		refs: readonly string[],
 	): boolean;
-	enabled?(db: Database): boolean;
-	/** The goal operations of a conversation (`update_goal`'s). */
-	reply(conversationId: string): GoalReplyWorkPort;
-	confirm?: ConfirmGoalWork;
-	now?: () => number;
-}): GoalWorkPort & { recover(): Promise<void> } {
+};
+
+/** The goal is met at the report's version and its sources are still available. */
+export function goalReportCurrent(
+	ports: GoalReportSources & { goals: GoalStore },
+	db: Database,
+	report: GoalReportV1,
+	knownGoal?: StoredGoal,
+) {
+	const access = goalAccess(report);
+	const goal =
+		knownGoal ??
+		ports.goals.currentGoalInTransaction(db, access, report.goalId);
+	if (
+		goal?.status !== "completed" ||
+		goal.goalId !== report.goalId ||
+		goal.revision !== report.completedRevision
+	)
+		return false;
+	const progress = ports.goals.progressInTransaction(db, access, report);
+	if (progress?.phase !== "completed") return false;
+	const refs = [
+		...(progress.state.sourceRef ? [progress.state.sourceRef] : []),
+		...report.evidence.flatMap((item) => item.sources ?? []),
+	];
+	return (
+		!refs.some((id) => ports.blocked(db, id)) &&
+		ports.sourcesCurrent?.(db, progress, refs) !== false
+	);
+}
+
+/**
+ * Registered goals as the agency reports them (spec/goal-results-as-assignments-2026-11-26.md): a view of each goal
+ * that goes on or has a report to tell, and the user's answer, change and call-off handed to the goal's own
+ * operations. Nothing is written to the conversation here: the agent tells it, in its own words.
+ */
+export function createGoalWork(
+	ports: GoalReportSources & {
+		store: SqliteStore;
+		goals: GoalStore;
+		conversation: Pick<ConversationService, "sourceInTransaction">;
+		enabled?(db: Database): boolean;
+		/** The goal operations of a conversation (`update_goal`'s). */
+		reply(conversationId: string): GoalReplyWorkPort;
+		confirm?: ConfirmGoalWork;
+		now?: () => number;
+	},
+): GoalWorkPort & { recover(): Promise<void> } {
 	const now = ports.now ?? Date.now;
 	const { store, goals, conversation } = ports;
-
-	/** A report that may still be told: the goal is met at the report's version and nothing it rests on went. */
-	function reportCurrent(db: Database, report: GoalReportV1) {
-		const access = goalAccess(report);
-		const goal = goals.currentGoalInTransaction(db, access, report.goalId);
-		const progress = goals.progressInTransaction(db, access, report);
-		const refs = [
-			...(progress?.state.sourceRef ? [progress.state.sourceRef] : []),
-			...report.evidence.flatMap((item) => item.sources ?? []),
-		];
-		return (
-			goal?.status === "completed" &&
-			goal.revision === report.completedRevision &&
-			progress?.phase === "completed" &&
-			!refs.some((id) => ports.blocked(db, id)) &&
-			ports.sourcesCurrent?.(db, progress, refs) !== false
-		);
-	}
 
 	function progressOf(db: Database, row: GoalProgress) {
 		const step = cycleOf(row).current?.step;
@@ -154,7 +171,7 @@ export function createGoalWork(ports: {
 				(item) =>
 					item.goalId === row.goalId &&
 					item.goalRevision === row.goalRevision &&
-					reportCurrent(db, item),
+					goalReportCurrent(ports, db, item),
 			);
 			const active = goals.activeProgressInTransaction(db, access, row);
 			if (!active && !report) return [];
@@ -162,12 +179,12 @@ export function createGoalWork(ports: {
 			const slot = goals
 				.listInTransaction(db, access)
 				.find((entry) => entry.goal?.goalId === row.goalId)?.slot;
-			if (!goal || slot === undefined) return [];
+			if (!goal || (slot === undefined && !report)) return [];
 			return [
 				{
 					goalId: row.goalId,
 					revision: row.goalRevision,
-					slot,
+					slot: slot ?? null,
 					text: goal.desiredState,
 					conversationId:
 						row.deliveryConversationId ?? source.message.conversationId,
@@ -236,6 +253,7 @@ export function createGoalWork(ports: {
 			);
 		},
 		async control({ conversationId, view, action, text, messageId, signal }) {
+			if (view.slot === null) throw new Error("goal_state_conflict");
 			const words = store.read((db) =>
 				conversation.sourceInTransaction(db, messageId),
 			);
@@ -303,7 +321,7 @@ export function createGoalWork(ports: {
 		async recover() {
 			await store.write((db) => {
 				for (const report of goals.pendingGoalReportsInTransaction(db))
-					if (!reportCurrent(db, report))
+					if (!goalReportCurrent(ports, db, report))
 						goals.setGoalReportInTransaction(
 							db,
 							goalAccess(report),

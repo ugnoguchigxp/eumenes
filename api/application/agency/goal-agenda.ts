@@ -21,11 +21,11 @@ import type { createMemoryHostConnection } from "../memory-host";
 import { currentInput, referencedInput } from "./input";
 import { agendaClock, type AgendaScope } from "./always-on-scope";
 import { slotGoals } from "./always-on-recall";
+import { goalMockReportMessageId } from "./goal-assignments";
 import type { AgencyHostDeps, NoteDocumentPort } from "./host-types";
 
 const access = { principal: PRINCIPAL, scopeKeys: [PROFILE_SCOPE] };
 export const goalScope = PROFILE_SCOPE;
-const reportMessage = (id: string) => `agency-goal-report:${id}`;
 
 /**
  * The goals in the agenda's slots, in slot order, for `## State`. A goal that stands on a message the memory withholds
@@ -336,8 +336,10 @@ export function createGoalAgenda(input: {
 			reports: {
 				lookupReport: (id) =>
 					deps.store.read((db) =>
-						deps.conversation.sourceInTransaction(db, reportMessage(id))
-							.state === "missing"
+						deps.conversation.sourceInTransaction(
+							db,
+							goalMockReportMessageId(id),
+						).state === "missing"
 							? "absent"
 							: "delivered",
 					),
@@ -348,7 +350,7 @@ export function createGoalAgenda(input: {
 				) {
 					const c = activeRequired();
 					await deps.store.write((db) => {
-						const id = reportMessage(report.id);
+						const id = goalMockReportMessageId(report.id);
 						if (
 							deps.conversation.sourceInTransaction(db, id).state !== "missing"
 						)

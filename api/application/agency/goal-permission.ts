@@ -11,11 +11,13 @@ import type {
 } from "eumenes-agency/agenda/runtime";
 import type { ConversationService } from "../../domains/conversation";
 import type { SqliteStore } from "../../infrastructure/sqlite";
+import { goalMockReportMessageId, goalNoteId } from "./goal-assignments";
 import { goalDigest } from "./goal-progress-context";
 import type { createGoalProgress } from "./goal-progress";
 import type { GoalWorkspaceRegistry } from "./goal-workspaces";
 import { goalWaitReason } from "./goal-receipts";
 import { goalDecisionSummary } from "./goal-decision-summary";
+import { goalReportCurrent, type GoalReportSources } from "./goal-work";
 import {
 	isWorkQuestion,
 	recordWorkDecision,
@@ -23,7 +25,7 @@ import {
 } from "./goal-work-confirmation";
 import { thoughtLimitReached } from "./goal-thought-budget";
 
-type WorkPorts = {
+type WorkPorts = GoalReportSources & {
 	readonly store: Pick<SqliteStore, "read" | "write">;
 	readonly goals: GoalStore;
 	readonly progress: Pick<
@@ -31,7 +33,6 @@ type WorkPorts = {
 		"submitInTransaction" | "wake"
 	>;
 	readonly conversation: Pick<ConversationService, "sourceInTransaction">;
-	readonly blocked: (db: Database, messageId: string) => boolean;
 	readonly workspaces: GoalWorkspaceRegistry;
 	readonly binding: (db: Database) => { toolchainRevisionId: string } | null;
 	readonly reconcileConfiguration?: (
@@ -78,9 +79,62 @@ function slotProgress(
 			: null)
 	);
 }
+
+function completedGoalHistory(
+	ports: WorkPorts,
+	db: Database,
+	reports: ReturnType<GoalStore["goalReportsInTransaction"]>,
+	conversationId?: string,
+) {
+	const { goals, access } = ports;
+	const history = goals.completedHistoryInTransaction(db, access);
+	if (!history.length) return [];
+	const byGoal = new Map(reports.map((entry) => [entry.report.goalId, entry]));
+	const mockByGoal = new Map(
+		goals
+			.deliveredMockReportsInTransaction(db, access)
+			.map((report) => [report.goalId, report]),
+	);
+	return history.map(({ formerSlot, goal }) => {
+		const { goalId, revision, desiredState, updatedAt: completedAt } = goal;
+		const completion = byGoal.get(goalId);
+		const mock = mockByGoal.get(goalId);
+		let report: {
+			text: string;
+			criteria: readonly string[];
+			noteId: string | null;
+		} | null = null;
+		if (completion && goalReportCurrent(ports, db, completion.report, goal)) {
+			const { report: saved, state } = completion;
+			const delivery = saved.deliveryConversationId;
+			report = {
+				text: saved.text,
+				criteria: saved.criteria.map(({ text }) => text),
+				noteId:
+					state === "delivered" &&
+					delivery &&
+					(!conversationId || delivery === conversationId)
+						? goalNoteId({
+								goalId,
+								revision: saved.goalRevision,
+								conversationId: delivery,
+								report: saved,
+							})
+						: null,
+			};
+		} else if (mock?.goalRevision === revision) {
+			const messageId = goalMockReportMessageId(mock.id);
+			const source = ports.conversation.sourceInTransaction(db, messageId);
+			if (source.state === "available" && !ports.blocked(db, messageId))
+				report = { text: source.message.text, criteria: [], noteId: null };
+		}
+		return { formerSlot, goalId, desiredState, completedAt, report };
+	});
+}
+
 function createGoalList(ports: WorkPorts) {
 	const { store, goals, access } = ports;
-	return (legacy?: GoalHost) =>
+	return (legacy?: GoalHost, conversationId?: string) =>
 		store.read((db) => {
 			const reports = goals.goalReportsInTransaction(db, access);
 			let mockSlots: ReturnType<GoalHost["list"]> | undefined;
@@ -166,7 +220,16 @@ function createGoalList(ports: WorkPorts) {
 					})),
 				};
 			});
-			return { slots, workspaces: ports.workspaces.list() };
+			return {
+				slots,
+				workspaces: ports.workspaces.list(),
+				completedHistory: completedGoalHistory(
+					ports,
+					db,
+					reports,
+					conversationId,
+				),
+			};
 		});
 }
 function requireCurrentUser(
@@ -334,7 +397,7 @@ export function createGoalReplyWork(ports: WorkPorts) {
 		legacy?: GoalHost,
 	): GoalReplyWorkPort {
 		return {
-			list: () => list(legacy),
+			list: () => list(legacy, conversationId),
 			async register(input, user, signal) {
 				const saved = await store.write((db) => {
 					signal.throwIfAborted();
@@ -358,7 +421,7 @@ export function createGoalReplyWork(ports: WorkPorts) {
 							startedAt: clock(),
 						},
 					);
-					const row = goals.progressInTransaction(db, access, {
+					const row = goals.activeProgressInTransaction(db, access, {
 						principal: access.principal,
 						goalId: goal.id,
 						goalRevision: goal.revision,

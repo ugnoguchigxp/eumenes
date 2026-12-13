@@ -1287,16 +1287,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "【目標の依頼】今の依頼や了承された直前の提案で目標が特定できたら、まず memory を呼び、その結果で答える。\n- 正式な目標への追加・枠への登録を本人が頼むか了承した時点で、登録の承認は済んでいる。すぐに action=goal_register を呼ぶ。desiredState は目標と達成条件、quote は今回の依頼・了承の原文。枠が指定されれば slot に入れ、省略時はホストが空き枠を使う。持ち主の指定のない依頼は本人の目標として扱う。指定された期限・回数を保ち、達成や実績の確認は登録後に扱う。結果が registered なら登録を伝える。\n- 相談・希望の共有・見送りには会話で答える。確認質問は、操作や目標を今の発言と会話から特定できない場合に限る。\n【登録済み目標】進捗、待つ理由、見直し予定を聞かれたら、回答前に memory の goal_list で照会する。判断の理由は progress.lastDecision.reason、次回は progress.nextReviewAt を使い、空欄は確認できないと伝える。版・設計書の参照も goal_list。設計書の本文を読むときは note の read、表示を頼まれたら show。モック実行の許可は goal_authorize_mock に slot と利用者が見た設計書のメモID（design）を渡す（design_not_current なら返された現行版を見せて待つ）。通常作業は start_preparation・find_toolchain・delegate。\n【目標の記録】これから目指すことを今後の会話のために覚える・記録する依頼や了承には、最初に memory を action=record_goal で呼ぶ。what に確定した目標と条件を渡す。今後続けたい行動も目標に含み、時期は相対的な表現のまま渡せる。memory の結果で受付を確認してから利用者に伝える。"
+                  "value": "【目標の依頼】今の依頼や了承された直前の提案で目標が特定できたら、まず memory を呼び、その結果で答える。\n- 正式な目標への追加・枠への登録を本人が頼むか了承した時点で、登録の承認は済んでいる。すぐに action=goal_register を呼ぶ。desiredState は目標と達成条件、quote は今回の依頼・了承の原文。枠番号は本人が指定したときだけ slot に入れる。持ち主の指定のない依頼は本人の目標として扱う。指定された期限・回数を保ち、達成や実績の確認は登録後に扱う。結果が registered なら登録を伝える。\n- 相談・希望の共有・見送りには会話で答える。確認質問は、操作や目標を今の発言と会話から特定できない場合に限る。\n【登録済み目標】進捗、待つ理由、見直し予定、過去の完了を聞かれたら memory の goal_list で照会する。判断の理由は progress.lastDecision.reason、次回は progress.nextReviewAt を使い、空欄は確認できないと伝える。枠を離れた完了目標は completedHistory で読む。設計書や完了報告のメモ本文は note の read、表示を頼まれたら show。モック実行の許可は goal_authorize_mock に slot と利用者が見た設計書のメモID（design）を渡す（design_not_current なら返された現行版を見せて待つ）。通常作業は start_preparation・find_toolchain・delegate。\n【目標の記録】これから目指すことを今後の会話のために覚える・記録する依頼や了承には、最初に memory を action=record_goal で呼ぶ。what に確定した目標と条件を渡す。今後続けたい行動も目標に含み、時期は相対的な表現のまま渡せる。memory の結果で受付を確認してから利用者に伝える。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:ea06aa6f65c1e15ce54b3708509e1675f1f98cd94d9ebdbb800f414fd8c2ea16"
+          "artifactHash": "sha256:974ea887007499efec1bc05e4e526b4d54339c2c885974f721009cbef40b0548"
         }
       },
-      "definitionHash": "sha256:fa46d355afef45095d6d26f16818c0dccea4c0cbdeb1740eaed2e5f98fbe93ae",
-      "releaseDigest": "sha256:90e4f02f504e6fc9b685e5250efb44de566e072279c84a2739f87377a2bd8234"
+      "definitionHash": "sha256:53e65a6ec64f0d68652788a756d4c7dfe134507afa937a68d6a1b1010c7635da",
+      "releaseDigest": "sha256:b30ed6bc968d38e81bd9bf6f0dbd585295cbb4756976ac15cbd5756126395d95"
     },
     "dialogue.contexts.agency.goal-work": {
       "key": "dialogue.contexts.agency.goal-work",
@@ -4419,5 +4419,5 @@
       "releaseDigest": "sha256:a5598b0dc9cde21fc18bc489c3e5be973275f0493307e41ad62feedf4d30ae6f"
     }
   },
-  "catalogDigest": "sha256:1a07f2df000f503008ead94351cd9f352a43dd5e54dfd320f71067c46743ed26"
+  "catalogDigest": "sha256:dbd4ce68a00fba4349a20122621a576eb29da0be258b03e77b22f230ef1fb3fd"
 }

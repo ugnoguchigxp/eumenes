@@ -138,6 +138,7 @@ const head = (value: unknown, chars: number) =>
 		: value;
 /** What a reply reads of an attempt's request, of what it observed and of a report. */
 const LIST_CHARS = { request: 200, observed: 300, report: 300, reports: 2 };
+const HISTORY_ITEMS = 10;
 
 /**
  * The slots as a reply reads them: the goals that are there, without what the host resolves for the model (the
@@ -154,12 +155,29 @@ function briefList(result: { content: string }) {
 	}
 	if (!isJson(all) || !Array.isArray(all.slots)) return result;
 	const rows = all.slots.filter(isJson);
+	const history = Array.isArray(all.completedHistory)
+		? all.completedHistory.filter(isJson)
+		: [];
 	return {
 		...result,
 		content: JSON.stringify({
 			slots: rows.filter((row) => isJson(row.goal)).map(briefSlot),
 			freeSlots: rows.filter((row) => !isJson(row.goal)).map((row) => row.slot),
 			...(all.workspaces === undefined ? {} : { workspaces: all.workspaces }),
+			...(history.length && {
+				completedHistoryCount: history.length,
+				completedHistory: history.slice(0, HISTORY_ITEMS).map((entry) => ({
+					formerSlot: entry.formerSlot,
+					completedAt: entry.completedAt,
+					desiredState: entry.desiredState,
+					report: isJson(entry.report)
+						? {
+								text: head(entry.report.text, LIST_CHARS.report),
+								noteId: entry.report.noteId,
+							}
+						: null,
+				})),
+			}),
 		}),
 	};
 }

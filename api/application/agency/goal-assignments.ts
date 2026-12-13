@@ -14,7 +14,7 @@ export const GOAL_ASSIGNEE = "登録目標";
 export type GoalWorkView = {
 	readonly goalId: string;
 	readonly revision: number;
-	readonly slot: number;
+	readonly slot: number | null;
 	/** The goal as the user registered it (its desired state). */
 	readonly text: string;
 	readonly conversationId: string;
@@ -62,8 +62,13 @@ const goalKey = (view: Pick<GoalWorkView, "goalId" | "revision">) =>
 	`${view.goalId}@${view.revision}`;
 // One stable report reference across the checkpoint, a reissued ticket and the eventual message.
 // Other notes use a random hexadecimal suffix. No inferred links to legacy notes.
-export const goalNoteId = (view: GoalWorkView) =>
-	"ng" + goalDigest([view.conversationId, goalKey(view), view.report!.id]);
+export const goalNoteId = (
+	view: Pick<GoalWorkView, "conversationId" | "goalId" | "revision"> & {
+		report: { id: string } | null;
+	},
+) => "ng" + goalDigest([view.conversationId, goalKey(view), view.report!.id]);
+export const goalMockReportMessageId = (id: string) =>
+	`agency-goal-report:${id}`;
 export const isGoalNote = (id: string | null): id is string =>
 	!!id && /^ng[0-9a-f]{64}$/u.test(id);
 export const goalTicketOf = (

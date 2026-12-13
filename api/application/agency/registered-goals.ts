@@ -433,6 +433,7 @@ export function createRegisteredGoals(ports: {
 	});
 	const reply = createGoalReplyWork({
 		...ports,
+		sourcesCurrent,
 		progress,
 		access,
 		scopeKey: PROFILE_SCOPE,

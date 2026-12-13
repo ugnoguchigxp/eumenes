@@ -12,13 +12,17 @@ import {
 	migrations as queueMigrations,
 } from "../../domains/queue";
 import { collectAgendaResults } from "./always-on-cycle";
+import { goalMemoryTools } from "./always-on-goal-reply";
 import type { AgencyHostDeps } from "./host-types";
 import { captureGoalSources } from "./goal-input-sources";
+import { goalMemory } from "./goal-memory.fixture";
 import { createGoalNoteAdopter } from "./goal-note-adoption";
+import { createGoalReplyWork } from "./goal-permission";
 import { createGoalProgress } from "./goal-progress";
 import { createGoalSemanticVerification } from "./goal-semantic-verification";
 import { reportSpeech } from "./goal-report.fixture";
 import { createGoalWork } from "./goal-work";
+import { createGoalWorkspaceRegistry } from "./goal-workspaces";
 import { referencedInput } from "./input";
 
 const access = { principal: PRINCIPAL, scopeKeys: [PROFILE_SCOPE] };
@@ -193,8 +197,20 @@ test("a met goal shows its report to the agency once, after its own completion r
 	}
 });
 
-test("a report the agency adopted is not shown again", async () => {
+test("a report remains deliverable after its slot is reused and is shown only once", async () => {
 	const f = await fixture();
+	const reply = createGoalReplyWork({
+		store: f.store,
+		goals: f.goals,
+		conversation: f.conversation,
+		access,
+		scopeKey: PROFILE_SCOPE,
+		workspaces: createGoalWorkspaceRegistry(undefined),
+		progress: { submitInTransaction() {}, wake() {} },
+		binding: () => null,
+		blocked: (db, id) => f.memory.isBlockedInTransaction(db, id),
+	});
+	const { list } = reply;
 	const work = createGoalWork({
 		store: f.store,
 		goals: f.goals,
@@ -250,7 +266,82 @@ test("a report the agency adopted is not shown again", async () => {
 			});
 		});
 		const [view] = f.store.read((db) => work.viewsInTransaction(db));
-		const speech = reportSpeech(f, work, view!);
+		if (!view) throw new Error("fixture_goal_report_missing");
+		expect(view.slot).toBe(1);
+		const registration = (operationKey: string) => ({
+			scopeKey: PROFILE_SCOPE,
+			desiredState: `Goal ${operationKey}`,
+			priority: 50,
+			source: f.source,
+			operationKey,
+		});
+		for (let slot = 2; slot <= 10; slot++)
+			await f.goals.register(access, slot, registration(`filler-${slot}`));
+		const desiredState = "公開用の変更履歴を整理する。";
+		const quote = `目標を登録してください。${desiredState}`;
+		const user = { id: await f.say("user", quote, "c2"), text: quote };
+		const memory = goalMemoryTools(
+			{
+				tools: [],
+				call() {
+					throw new Error("unexpected_tool");
+				},
+			},
+			{} as never,
+			() => user,
+			PROFILE_SCOPE,
+			reply("c2"),
+		);
+		const invoke = async (
+			operation: Record<string, unknown>,
+			words?: string,
+		) => {
+			const { name, args } = goalMemory(operation, words);
+			const result = await memory.call(
+				{ id: "test", name, arguments: JSON.stringify(args) },
+				new AbortController().signal,
+			);
+			return JSON.parse(result.content);
+		};
+		const replacement = await invoke(
+			{ action: "register", desiredState },
+			quote,
+		);
+		expect(replacement).toMatchObject({
+			status: "registered",
+			slot: 1,
+			revision: 1,
+			permissionStatus: "not_requested",
+		});
+		expect(replacement.goalId).not.toBe(key.goalId);
+		expect(
+			await invoke({ action: "register", desiredState }, quote),
+		).toMatchObject({ slot: 1, goalId: replacement.goalId });
+		expect(f.goals.list(access)[0]?.goal?.goalId).toBe(replacement.goalId);
+		const oldViews = () =>
+			f.store
+				.read((db) => work.viewsInTransaction(db))
+				.filter(({ goalId }) => goalId === key.goalId);
+		expect(oldViews()).toEqual([{ ...view, slot: null }]);
+		expect(list().completedHistory).toMatchObject([
+			{
+				formerSlot: 1,
+				goalId: key.goalId,
+				desiredState: view.text,
+				report: { text: "Done.", noteId: null },
+			},
+		]);
+		const visible = await invoke({ action: "list" });
+		expect(visible.completedHistoryCount).toBe(1);
+		expect(visible.completedHistory).toEqual([
+			{
+				formerSlot: 1,
+				completedAt: list().completedHistory[0]!.completedAt,
+				desiredState: view.text,
+				report: { text: "Done.", noteId: null },
+			},
+		]);
+		const speech = reportSpeech(f, work, view);
 		const pending = () =>
 			f.store.read((db) => f.goals.pendingGoalReportsInTransaction(db));
 		const messages = () =>
@@ -260,7 +351,7 @@ test("a report the agency adopted is not shown again", async () => {
 		expect(pending()).toHaveLength(1);
 		await expect(
 			f.store.write((db) =>
-				work.reportedInTransaction(db, view!, speech.messageId),
+				work.reportedInTransaction(db, view, speech.messageId),
 			),
 		).rejects.toThrow("agency_origin_stale");
 		expect(await speech.send({ routeSpeechInTransaction: () => true })).toBe(
@@ -268,7 +359,7 @@ test("a report the agency adopted is not shown again", async () => {
 		);
 		expect(messages()).toHaveLength(0);
 		expect(pending()).toHaveLength(1);
-		const reopened = reportSpeech(f, work, view!, speech.note);
+		const reopened = reportSpeech(f, work, view, speech.note);
 		await expect(
 			reopened.send({
 				goalWork: {
@@ -284,10 +375,11 @@ test("a report the agency adopted is not shown again", async () => {
 		expect(pending()).toHaveLength(1);
 		expect(await reopened.send()).toBe("appended");
 		await expect(
-			reportSpeech(f, work, view!, speech.note).send({}, "another-ticket"),
+			reportSpeech(f, work, view, speech.note).send({}, "another-ticket"),
 		).rejects.toThrow("agency_origin_stale");
 		expect(messages().map(({ id }) => id)).toEqual([speech.messageId]);
-		expect(f.store.read((db) => work.viewsInTransaction(db))).toEqual([]);
+		expect(oldViews()).toEqual([]);
+		expect(list().completedHistory[0]?.report?.noteId).toBe(speech.note.id);
 		expect(
 			f.store.read(
 				(db) => f.goals.goalReportsInTransaction(db, access)[0]?.state,
