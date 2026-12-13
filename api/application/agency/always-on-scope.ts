@@ -3,6 +3,7 @@ import {
 	composeSchema,
 	createAgendaAgent,
 	defaultPersona,
+	planSchema,
 	speechIntervals,
 	type AgendaAgent,
 	type AgendaSnapshot,
@@ -29,9 +30,21 @@ import type { AgencyHostDeps } from "./host-types";
 import type { WorkObservation } from "./work-observation";
 import { completeBackgroundPlan } from "./background-plan";
 import { prepareResearch } from "./research-admission";
-import { knownFor, marksFor, recordsFor, saidOf } from "./always-on-recall";
+import {
+	knownFor,
+	marksFor,
+	planMemoryInTransaction,
+	recordsFor,
+	userWordsOf,
+	type PlanMemory,
+} from "./always-on-recall";
+import { referencedInput } from "./input";
+import { memoryInputCurrent } from "./always-on-plan-memory";
 import { takePosition } from "./always-on-position";
-import type { AgencyThought } from "../../domains/dialogue/contracts/agency-status";
+import type {
+	AgencyRejection,
+	AgencyThought,
+} from "../../domains/dialogue/contracts/agency-status";
 import type { Unheard } from "./always-on-heard";
 
 /** How long a line handed to a Live session is waited on for the words that say it. */
@@ -101,6 +114,14 @@ export type AgendaScope = {
 		NonNullable<AgencyHostDeps["backgroundDiagnostic"]>
 	>;
 	stepWork: WorkObservation | null;
+	planMemory?: PlanMemory;
+	memoryPlanPending?: boolean;
+	/** Memory versions read by the model in this step, before accepting its reply. */
+	stepMemory: Partial<Record<"plan" | "compose", InputContext>>;
+	/** Plans can wait before issuing a ticket, and drafts can wait before being spoken. */
+	planInputs: Map<string, InputContext>;
+	draftInput?: { itemId: string; input: InputContext };
+	lastRejection?: AgencyRejection;
 	workVersion: string | undefined;
 	stepping: boolean;
 	again: boolean;
@@ -397,6 +418,11 @@ export function createAgendaScope(input: {
 		async complete<T>(request: LlmRequest<T>, signal: AbortSignal) {
 			const started = c.generation;
 			signal.throwIfAborted();
+			const memory = Object.is(request.schema, planSchema)
+				? c.stepMemory.plan
+				: Object.is(request.schema, composeSchema)
+					? c.stepMemory.compose
+					: undefined;
 			const diagnostic = c.stepDiagnostic;
 			const work = c.stepWork;
 			// The user is at a screen-bound work: only proposals about it are spoken (§4.9).
@@ -451,7 +477,9 @@ export function createAgendaScope(input: {
 			if (
 				c.generation !== started ||
 				signal.aborted ||
-				(understanding && understanding !== deps.curiosity?.judgment(id))
+				(understanding && understanding !== deps.curiosity?.judgment(id)) ||
+				(memory &&
+					!deps.store.read((db) => memoryInputCurrent(deps, db, memory)))
 			)
 				throw new DOMException("agenda_stale", "AbortError");
 			return result;
@@ -460,7 +488,27 @@ export function createAgendaScope(input: {
 	const agent = createAgendaAgent({
 		llm,
 		known: (call) => {
-			const known = knownFor(deps, call, saidOf(c), now());
+			const words = userWordsOf(c);
+			const known = deps.store.read((db) => {
+				const plan =
+					call.purpose === "plan"
+						? planMemoryInTransaction(deps, db, words, now())
+						: null;
+				if (plan) {
+					c.planMemory = plan.input;
+					c.memoryPlanPending = false;
+				}
+				const known = plan?.known ?? knownFor(deps, call, words, now());
+				if (call.purpose !== "ask_check") {
+					const refs = deps.memory.referenceInputs;
+					if (known.length && refs)
+						c.stepMemory[call.purpose] = refs.captureInTransaction(db, {
+							itemIds: known.map((item) => item.id),
+						});
+					else delete c.stepMemory[call.purpose];
+				}
+				return known;
+			});
 			for (const item of known) c.shown.add(`memory:${item.id}`);
 			for (const old of c.shown) {
 				if (c.shown.size <= SHOWN_KEPT) break;
@@ -468,9 +516,18 @@ export function createAgendaScope(input: {
 			}
 			return known;
 		},
-		records: (call) => recordsFor(deps, call, saidOf(c)),
+		records: (call) => recordsFor(deps, call, userWordsOf(c)),
 		marks: () => marksFor(deps, c),
 		notes: () => c.notes.map(noteRef),
+		isNoteCurrent: ({ id }) =>
+			deps.store.read((db) => {
+				const note = c.notes.find((n) => n.id === id);
+				if (!note) return false;
+				const input = note.inputs
+					? { sources: note.inputs, complete: true }
+					: referencedInput(deps, db, citableNotes(c), ["note:" + id]);
+				return memoryInputCurrent(deps, db, input);
+			}),
 		persona: personaOf(deps),
 		speechIntervalSec: agendaInterval(cfg.agency.speechIntervalSec),
 		clock: agendaClock,
@@ -519,6 +576,8 @@ export function createAgendaScope(input: {
 		controller: null,
 		stepDiagnostic: null,
 		stepWork: null,
+		stepMemory: {},
+		planInputs: new Map(),
 		workVersion: undefined,
 		stepping: false,
 		again: false,

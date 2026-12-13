@@ -1,3 +1,5 @@
+import type { LarmCallOptions } from "../../larm";
+import type { RunPcm } from "../contracts";
 import { expect, test, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { createContinuityService } from "../../continuity";
@@ -16,9 +18,11 @@ async function fixture(
 	speak: (
 		text: string,
 		signal: AbortSignal,
+		options?: LarmCallOptions,
 	) => Promise<Uint8Array> = async () => wav(),
 	cloud = false,
 	adoption?: { complete: boolean },
+	pcm?: (value: RunPcm) => void,
 ) {
 	let delta: ((text: string) => void) | undefined;
 	let resolve!: (text: string) => void;
@@ -80,6 +84,7 @@ async function fixture(
 		screenId,
 		abort.signal,
 		(value) => frames.push(value),
+		pcm,
 	);
 	watching.catch(() => {});
 	await until(() => frames.some((f) => f.type === "generation"));
@@ -427,5 +432,73 @@ test("a failed receipt writer never consumes or records a clause", async () => {
 		f.abort.abort();
 		f.finish();
 		await f.watching.catch(() => {});
+	}
+});
+
+test("negotiated typed speech publishes the first bytes before acceptance, a single receipt per segment, no WAV replay", async () => {
+	const pending = Promise.withResolvers<void>();
+	const frames: RunPcm[] = [];
+	const calls: string[] = [];
+	const f = await fixture(
+		async (text, _signal, options) => {
+			calls.push(text);
+			const pcm = options?.pcm;
+			if (!pcm) throw new Error("missing_pcm");
+			pcm.sent?.();
+			pcm.write(Uint8Array.of(0, 1));
+			await pending.promise;
+			pcm.write(Uint8Array.of(2, 3));
+			return new Uint8Array();
+		},
+		false,
+		undefined,
+		(frame) => frames.push(frame),
+	);
+	try {
+		f.push("一");
+		await settle();
+		expect(calls).toEqual([]);
+		f.push("、");
+		await until(() => frames.length === 1);
+		const { generationId, sessionId } = frames[0]!;
+		const played = (index: number) =>
+			f.client.runSpeechPlayed(f.run.id, sessionId, {
+				screenId: f.screenId,
+				generationId,
+				index,
+				audible: true,
+			});
+		expect(frames[0]!.frame).toMatchObject({
+			phase: "begin",
+			index: 0,
+			offset: 0,
+		});
+		await expect(played(0)).rejects.toThrow("speech_session_stale");
+		f.push("二。");
+		await settle();
+		expect(calls).toEqual(["一、"]);
+		pending.resolve();
+		await until(() => frames.length === 6);
+		expect(f.h.dialogue.get(f.run.id)?.status).toBe("running");
+		expect(calls).toEqual(["一、", "二。"]);
+		expect(frames.map((f) => [f.frame.phase, f.frame.offset])).toEqual([
+			["begin", 0],
+			["data", 2],
+			["end", 4],
+			["begin", 0],
+			["data", 2],
+			["end", 4],
+		]);
+		expect(new Set(frames.map((f) => f.frame.requestId)).size).toBe(2);
+		expect(f.audio()).toHaveLength(0);
+		f.finish();
+		await played(0);
+		await played(1);
+		await f.watching;
+		expect(f.frames.at(-1)?.type).toBe("finished");
+	} finally {
+		pending.resolve();
+		f.finish();
+		f.abort.abort();
 	}
 });

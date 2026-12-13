@@ -187,6 +187,14 @@ DELETE FROM capability_artifact_pointers WHERE artifact_id='collaboration.task';
 		after: ["capabilities/0013-retire-collaboration-task"],
 		sql: `DELETE FROM capability_artifact_pointers WHERE artifact_id='agency.todos';`,
 	},
+	{
+		id: "capabilities/0015-retire-parametric3d",
+		after: ["capabilities/0014-retire-agency-todos"],
+		sql: `DELETE FROM capability_toolchain_vectors WHERE revision_id IN (SELECT id FROM capability_revisions WHERE item_key='toolchain:parametric3d.studio');
+ DELETE FROM capability_search WHERE key IN ('profile:parametric3d.studio','skill:parametric3d.studio','tool:parametric3d.restore-version','tool:parametric3d.tilt-part','package:parametric3d.studio','toolchain:parametric3d.studio');
+ DELETE FROM capability_items WHERE key IN ('profile:parametric3d.studio','skill:parametric3d.studio','tool:parametric3d.restore-version','tool:parametric3d.tilt-part','package:parametric3d.studio','toolchain:parametric3d.studio');
+ DELETE FROM capability_artifact_pointers WHERE artifact_id='parametric3d.workspace';`,
+	},
 ];
 
 export type DocumentKind = "binding" | "artifact" | "schema";

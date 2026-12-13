@@ -1,3 +1,5 @@
+import type { PcmFeed } from "../../audio";
+import { createPcmReceiver } from "./pcm-receiver";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { deliveryAvatarCue, type AvatarCue } from "../../avatar";
 import type { RunSpeechEvent } from "../../../../../api/domains/voice-dialogue/contracts";
@@ -6,6 +8,7 @@ import { reportPlayed, speechTrace } from "./audio-timing";
 export type StreamedSpeechChunk = {
 	text: string;
 	wav: Uint8Array;
+	pcm?: PcmFeed;
 	motion: AvatarCue["motion"];
 	emotion?: AvatarCue["emotion"];
 	index: number;
@@ -19,6 +22,7 @@ export function createRunSpeechSource(
 	runId: string,
 	screenId: string,
 ) {
+	const receiver = createPcmReceiver();
 	const lifetime = new AbortController();
 	const receipts = new AbortController();
 	let generation = new AbortController();
@@ -37,50 +41,66 @@ export function createRunSpeechSource(
 		// server's finished event arrives. It already accepted all played clauses.
 		if (!finished) receipts.abort();
 		generation.abort();
+		receiver.clear();
 		chunks.length = 0;
 		ended = true;
 		ready(false);
 		notify();
 	};
+	function enqueue(
+		event: Omit<Extract<RunSpeechEvent, { type: "audio" }>, "type" | "wav"> & {
+			wav?: string;
+		},
+		pcm?: PcmFeed,
+	) {
+		if (chunks.length >= 3) throw new Error("speech_audio_backpressure");
+		const identity = { runId, chunkIndex: event.index };
+		speechTrace("received", identity);
+		const signal = pcm
+			? AbortSignal.any([generation.signal, pcm.signal])
+			: generation.signal;
+		const cue = deliveryAvatarCue(
+			`stream:${runId}:${event.index}`,
+			event.delivery,
+		);
+		chunks.push({
+			text: event.text,
+			wav: event.wav
+				? Uint8Array.from(atob(event.wav), (c) => c.charCodeAt(0))
+				: new Uint8Array(),
+			pcm,
+			motion: cue.motion,
+			emotion: cue.emotion,
+			index: event.index,
+			signal,
+			played: (audible) =>
+				reportPlayed(identity, () =>
+					client.runSpeechPlayed(
+						runId,
+						event.sessionId,
+						{
+							screenId,
+							generationId: event.generationId,
+							index: event.index,
+							audible,
+						},
+						receipts.signal,
+					),
+				),
+		});
+		ready(true);
+		notify();
+	}
 	const receive = (event: RunSpeechEvent) => {
 		if (lifetime.signal.aborted || finished) return;
 		if (event.type === "generation") {
 			generation.abort();
+			receiver.clear();
 			generation = new AbortController();
 			chunks.length = 0;
 			notify();
 		} else if (event.type === "audio") {
-			const identity = { runId, chunkIndex: event.index };
-			speechTrace("received", identity);
-			const signal = generation.signal;
-			const cue = deliveryAvatarCue(
-				`stream:${runId}:${event.index}`,
-				event.delivery,
-			);
-			chunks.push({
-				text: event.text,
-				wav: Uint8Array.from(atob(event.wav), (c) => c.charCodeAt(0)),
-				motion: cue.motion,
-				emotion: cue.emotion,
-				index: event.index,
-				signal,
-				played: (audible) =>
-					reportPlayed(identity, () =>
-						client.runSpeechPlayed(
-							runId,
-							event.sessionId,
-							{
-								screenId,
-								generationId: event.generationId,
-								index: event.index,
-								audible,
-							},
-							receipts.signal,
-						),
-					),
-			});
-			ready(true);
-			notify();
+			enqueue(event);
 		} else if (event.type === "finished") {
 			finished = true;
 			ended = true;
@@ -89,11 +109,23 @@ export function createRunSpeechSource(
 		}
 	};
 	void client
-		.watchRunSpeech(runId, screenId, lifetime.signal, receive)
+		.watchRunSpeech(
+			runId,
+			screenId,
+			lifetime.signal,
+			receive,
+			({ frame, ...identity }) => {
+				if (lifetime.signal.aborted || finished || generation.signal.aborted)
+					return;
+				const feed = receiver.receive(frame);
+				if (frame.phase === "begin") enqueue({ ...identity, ...frame }, feed);
+			},
+		)
 		.catch((cause) => {
 			if (!lifetime.signal.aborted) {
 				error = cause;
 				generation.abort();
+				receiver.clear();
 				chunks.length = 0;
 			}
 			ended = true;

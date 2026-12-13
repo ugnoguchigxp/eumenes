@@ -7,6 +7,7 @@ import type { TtsVoices } from "../contracts";
 import type { ActivityRecorder } from "../contracts/activity";
 
 type Judge = Parameters<NonNullable<LarmPort["judge"]>>;
+import { createSpeechSocket } from "./speech-socket";
 import { createSpeechSynthesizer } from "./speech";
 import { answerRequest } from "./answer-request";
 import { assertAttitudeQuestions } from "./context";
@@ -20,6 +21,36 @@ import { fetchCatalog } from "./connect";
 import { leasePort } from "./lease-port";
 import { type Fetcher, type Provider } from "./profiles";
 import { localEndpoint, readJson, record, untilAborted } from "./guards";
+
+function voiceDiscovery(
+	control: ReturnType<typeof createControl>,
+	voiceCatalogs: WeakMap<Provider, TtsVoices>,
+) {
+	return async function readVoices(
+		p: Provider,
+		signal: AbortSignal,
+	): Promise<TtsVoices> {
+		// The connection credential is scoped to inference. Voice discovery uses
+		// the backend control credential at the control origin only.
+		const available = record(
+			await untilAborted(
+				control(
+					`/v1/audio/voices?model=${encodeURIComponent(p.model)}`,
+					{ method: "GET" },
+					[200],
+				).then(readJson),
+				signal,
+			),
+		);
+		if (available.model !== undefined && available.model !== p.model)
+			throw new Error("larm_invalid_voice_catalog");
+		const parsed = ttsVoicesSchema.safeParse({ ...available, model: p.model });
+		if (!parsed.success) throw new Error("larm_invalid_voice_catalog");
+		signal.throwIfAborted();
+		voiceCatalogs.set(p, parsed.data);
+		return parsed.data;
+	};
+}
 
 /** A catalog entry as a conversation profile: generally selectable, not deprecated, with an llm provider. */
 function conversationProfile(item: unknown) {
@@ -54,6 +85,7 @@ type LarmConfig = {
 	llmConnection?: false;
 	promptCacheKey?: string;
 	voice?: string;
+	streamVoice?: string;
 	fetch?: Fetcher;
 	speed?: number;
 	style?: string;
@@ -138,7 +170,9 @@ export function createLarm(config: LarmConfig): LarmPort {
 		request: plainFetch(config.fetch ?? fetch),
 		token,
 	});
+	const socket = createSpeechSocket();
 	const leases = createLeaseManager({
+		onSpeechProvider: socket.refresh,
 		base,
 		token,
 		profile,
@@ -226,29 +260,7 @@ export function createLarm(config: LarmConfig): LarmPort {
 			void previous.finally(finish);
 		}
 	}
-	async function readVoices(
-		p: Provider,
-		signal: AbortSignal,
-	): Promise<TtsVoices> {
-		// The connection credential is scoped to inference. Voice discovery uses
-		// the backend control credential at the control origin only.
-		const available = record(
-			await untilAborted(
-				control(
-					`/v1/audio/voices?model=${encodeURIComponent(p.model)}`,
-					{ method: "GET" },
-					[200],
-				).then(readJson),
-				signal,
-			),
-		);
-		const parsed = ttsVoicesSchema.safeParse({ ...available, model: p.model });
-		if (!parsed.success) throw new Error("larm_invalid_voice_catalog");
-		signal.throwIfAborted();
-		voiceCatalogs.set(p, parsed.data);
-		return parsed.data;
-	}
-
+	const readVoices = voiceDiscovery(control, voiceCatalogs);
 	async function judgeOnce(...[state, questions, signal]: Judge) {
 		judging = true;
 		try {
@@ -393,6 +405,8 @@ export function createLarm(config: LarmConfig): LarmPort {
 			);
 		},
 		speak: createSpeechSynthesizer({
+			lifetime: lifetime.signal,
+			socket,
 			withProvider,
 			infer,
 			japaneseVoice: () => leases.current("tts")?.providers.get("tts"),
@@ -402,6 +416,8 @@ export function createLarm(config: LarmConfig): LarmPort {
 			voice,
 		}),
 		close: (options) =>
-			leases.close(() => helpers.close(options), !!options?.keepConnection),
+			leases
+				.close(() => helpers.close(options), !!options?.keepConnection)
+				.finally(socket.close),
 	};
 }

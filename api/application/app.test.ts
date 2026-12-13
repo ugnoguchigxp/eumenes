@@ -69,7 +69,11 @@ function setup() {
 		queue,
 	});
 	scheduler.registerTarget(dialogue.promptTarget);
-	const voice = createVoiceDialogue(store, dialogue, larm);
+	const voice = createVoiceDialogue(store, dialogue, {
+		asr: {},
+		tts: { speak: larm.speak },
+		turns: {},
+	});
 	const webResearch = createWebResearch({
 		store,
 		queue,
@@ -338,12 +342,9 @@ test("full queue is reported as 503 for submissions", async () => {
 			conversation: createConversationService(store),
 			dialogue,
 			voice: createVoiceDialogue(store, dialogue, {
-				status: () => ({ state: "ready", capabilities: [] }),
-				connect: async () => {},
-				answer: async () => "",
-				transcribe: async () => "",
-				speak: async () => new Uint8Array(),
-				close: async () => {},
+				asr: {},
+				tts: { speak: async () => new Uint8Array() },
+				turns: {},
 			}),
 			larm: {
 				status: () => ({ state: "ready", capabilities: [] }),

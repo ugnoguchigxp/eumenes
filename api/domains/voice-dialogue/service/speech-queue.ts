@@ -1,4 +1,5 @@
-import type { Receipt } from "../../inference";
+import { pcmClause, type PcmTarget } from "./pcm-clause";
+import type { Receipt, SpeechPcm } from "../../inference";
 import type { SpeechPreparation, SpeechDelivery } from "../../delivery";
 import type { Speech, SpeechChunk } from "./speech-state";
 import { SpeechSentences } from "./sentences";
@@ -17,10 +18,13 @@ export function createSpeechQueue(options: {
 	sequence: { generation: number; nextIndex: number };
 	clock: () => string;
 	canSpeak: () => boolean;
+	stream?: () => PcmTarget | undefined | Promise<PcmTarget | undefined>;
 	synthesize: (
 		text: string,
 		index: number,
 		preparation: SpeechPreparation,
+		signal: AbortSignal,
+		write?: SpeechPcm,
 	) => Promise<SpeechResult>;
 	/** Calls adopt inside the source's acceptance transaction, before observers are notified. */
 	publish: (
@@ -28,6 +32,7 @@ export function createSpeechQueue(options: {
 		result: SpeechResult,
 		adopt: () => void,
 	) => Promise<boolean>;
+	confirmed?: (order: number) => void;
 	ready?: (chunk: SpeechChunk, first: boolean, elapsedMs: number) => void;
 	skipped?: (index: number, error: unknown) => void;
 }): Speech {
@@ -36,13 +41,14 @@ export function createSpeechQueue(options: {
 		text: string;
 		preparation: SpeechPreparation;
 		order: number;
+		confirmedAt: number;
 	}> = [];
 	let chunkOrder = 0;
 	const publishedOrders = new Map<number, number>();
 	const playedOrders = new Set<number>();
 	let previousAssistantChunk: string | undefined;
 	const sentences = new SpeechSentences(true);
-	const synthesisStarted = performance.now();
+
 	let inputDone = false,
 		spoken = false,
 		skipError: unknown;
@@ -96,7 +102,9 @@ export function createSpeechQueue(options: {
 			if (state.error || controller.signal.aborted) return;
 			for (const clause of sentences.append(text, final || flush)) {
 				const order = chunkOrder++;
+				options.confirmed?.(order);
 				pending.push({
+					confirmedAt: performance.now(),
 					order,
 					text: clause,
 					preparation: {
@@ -137,15 +145,30 @@ export function createSpeechQueue(options: {
 					text,
 					preparation: clausePreparation,
 					order,
+					confirmedAt,
 				} = pending.shift()!;
 				if (!options.canSpeak()) throw new Error("permission_revoked");
 				// A failed clause is not spoken: no retry and no other voice (spec tts-single-lane §4.6).
 				// The turn goes on with the next clause and fails only if nothing could be spoken.
 				const n = sequence.nextIndex++;
+				const target = await options.stream?.();
+				if (!options.canSpeak()) throw new Error("permission_revoked");
+				const pcm = pcmClause(target, n, text, options.canSpeak);
+				const signal = target
+					? AbortSignal.any([controller.signal, target.signal])
+					: controller.signal;
 				let synthesized: SpeechResult;
 				try {
-					synthesized = await options.synthesize(text, n, clausePreparation);
+					synthesized = await options.synthesize(
+						text,
+						n,
+						clausePreparation,
+						signal,
+						pcm.write,
+					);
+					pcm.check(synthesized.requestId);
 				} catch (error) {
+					if (!controller.signal.aborted) pcm.finish("discard");
 					if (
 						controller.signal.aborted ||
 						(error instanceof Error && error.message === "permission_revoked")
@@ -162,19 +185,27 @@ export function createSpeechQueue(options: {
 					index: n,
 					text,
 					wav: synthesized.wav,
+					streamed: pcm.streaming,
 					requestId: synthesized.requestId,
 					delivery: synthesized.delivery ?? synthesized.receipt?.delivery,
 				};
-				const published = await options.publish(chunk, synthesized, () => {
-					state.chunks.set(n, chunk);
-					publishedOrders.set(n, order);
-				});
-				if (!published) {
-					state.chunks.delete(n);
-					publishedOrders.delete(n);
-					return;
+				try {
+					const published = await options.publish(chunk, synthesized, () => {
+						state.chunks.set(n, chunk);
+						publishedOrders.set(n, order);
+					});
+					if (!published) {
+						pcm.finish("discard");
+						state.chunks.delete(n);
+						publishedOrders.delete(n);
+						return;
+					}
+					pcm.check(chunk.requestId);
+					pcm.finish("end");
+				} finally {
+					if (!controller.signal.aborted) pcm.finish("discard");
 				}
-				options.ready?.(chunk, !spoken, performance.now() - synthesisStarted);
+				options.ready?.(chunk, !spoken, performance.now() - confirmedAt);
 				spoken = true;
 				continue;
 			}

@@ -20,6 +20,7 @@ import {
 	inputCommitSchema,
 	speechClaimSchema,
 	voiceResponseOwnerSchema,
+	speechPcmAccept,
 } from "../contracts";
 
 const log = getLogger("voice");
@@ -168,6 +169,7 @@ export function registerVoiceDialogue(
 				parsed.data.revision,
 				parsed.data.viewing,
 				parsed.data.screenId,
+				parsed.data.pcm,
 			),
 			202,
 		);
@@ -267,7 +269,12 @@ export function registerVoiceDialogue(
 		});
 		if (!query.ok) return query.response;
 		return c.body(
-			service.responseEvents(c.req.param("id"), query.data, c.req.raw.signal),
+			service.responseEvents(
+				c.req.param("id"),
+				query.data,
+				c.req.raw.signal,
+				c.req.header("accept") === speechPcmAccept,
+			),
 			200,
 			SSE_HEADERS,
 		);

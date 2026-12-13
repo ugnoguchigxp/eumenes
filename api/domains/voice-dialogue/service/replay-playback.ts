@@ -4,7 +4,7 @@ import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { SpeechPreparation } from "../../delivery";
 import type { DialogueService } from "../../dialogue";
 import type { Run } from "../../dialogue/contracts";
-import type { InferencePort } from "../../inference";
+import type { TtsInference } from "../../inference";
 
 /** The sentences an on-demand replay speaks, split as a live answer is. */
 export const replaySentences = (text: string) =>
@@ -24,12 +24,12 @@ function replayTextMatches(
 export function createReplaySpeech({
 	store,
 	dialogue,
-	larm,
+	tts,
 	externalActive,
 }: {
 	store: SqliteStore;
 	dialogue: DialogueService;
-	larm: InferencePort;
+	tts: Pick<TtsInference, "speak" | "speakWithDelivery">;
 	externalActive: () => boolean;
 }) {
 	return async function replaySpeech(
@@ -76,9 +76,9 @@ export function createReplaySpeech({
 			...(hostDelivery ? { delivery: hostDelivery } : {}),
 			deliveryScope: "chunk",
 		};
-		const speech = larm.speakWithDelivery
-			? await larm.speakWithDelivery(text, signal, preparation)
-			: { wav: await larm.speak(text, signal) };
+		const speech = tts.speakWithDelivery
+			? await tts.speakWithDelivery(text, signal, preparation)
+			: { wav: await tts.speak(text, signal) };
 		signal.throwIfAborted();
 		if (runId && speech.delivery)
 			await store.write((db) => {

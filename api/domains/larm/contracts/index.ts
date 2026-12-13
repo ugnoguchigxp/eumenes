@@ -121,6 +121,13 @@ export type LarmCallOptions = {
 	};
 	onExchange?: (exchange: LarmExchange) => Promise<void>;
 	speechVoice?: string;
+	/** Opt in for a single Japanese clause. PCM replaces the WAV payload. */
+	pcm?: {
+		transport: "websocket" | "http";
+		write: (bytes: Uint8Array) => void;
+		sent?: () => void;
+		drain?: (pending: Promise<void>) => void;
+	};
 	intonationScale?: number;
 	speed?: number;
 	pitchScale?: number;
@@ -139,7 +146,7 @@ export type LarmStatus = {
 	catalogCheck?: z.infer<typeof catalogCheckSchema>;
 };
 import type { TtsVoices } from "./voices";
-export { ttsVoicesSchema, type TtsVoices } from "./voices";
+export { fixedControls, ttsVoicesSchema, type TtsVoices } from "./voices";
 export interface LarmPort {
 	embed?: import("../service/embedding-contract").Embed;
 	/** An explicitly ended task releases only its sub-agent connections, after active borrowers finish. */

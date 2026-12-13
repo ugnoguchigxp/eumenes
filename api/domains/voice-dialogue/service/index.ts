@@ -1,3 +1,4 @@
+import { createTurnPcm } from "./turn-pcm";
 import { inputEvents } from "./input-events";
 import { linkVoiceRun, pauseLegacy } from "./exclusive";
 import { createSpeechSynthesis } from "./synthesis";
@@ -16,7 +17,12 @@ import { createRunSpeech } from "./run-speech";
 
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { InferencePort, SpeechOverride } from "../../inference";
+import type {
+	AsrInference,
+	TtsInference,
+	VoiceTurnInference,
+	SpeechOverride,
+} from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { activeIds, activeRunIds, get, interrupt, update } from "../repository";
 import { createVoiceTurnOutput } from "./turn-output";
@@ -32,7 +38,10 @@ function audibleRun(run: ReturnType<DialogueService["get"]>) {
 /** Advances the turn under its current revision and the inference authority it still needs. */
 function advanceVoiceTurn(
 	store: SqliteStore,
-	larm: InferencePort,
+	turns: Pick<
+		VoiceTurnInference,
+		"requestFor" | "validInTransaction" | "noteAnswerEndInTransaction"
+	>,
 	clock: () => string,
 ) {
 	return async (
@@ -45,20 +54,20 @@ function advanceVoiceTurn(
 			if (
 				status !== "failed" &&
 				status !== "cancelled" &&
-				larm.validInTransaction
+				turns.validInTransaction
 			) {
 				const parents = [
-					larm.requestFor?.(db, id, "asr"),
-					current?.runId ? larm.requestFor?.(db, current.runId, "llm") : null,
+					turns.requestFor?.(db, id, "asr"),
+					current?.runId ? turns.requestFor?.(db, current.runId, "llm") : null,
 				];
-				if (parents.some((ref) => ref && !larm.validInTransaction?.(db, ref)))
+				if (parents.some((ref) => ref && !turns.validInTransaction?.(db, ref)))
 					throw new Error("permission_revoked");
 			}
 			const moved = current
 				? update(db, id, current.revision, status, clock(), patch)
 				: false;
 			if (moved && ["cancelled", "failed", "interrupted"].includes(status))
-				larm.noteAnswerEndInTransaction?.(db, id, "asr");
+				turns.noteAnswerEndInTransaction?.(db, id, "asr");
 			return moved;
 		});
 		if (result) log.debug("voice.transition", { utteranceId: id, status });
@@ -70,7 +79,15 @@ function advanceVoiceTurn(
 export function createVoiceDialogue(
 	store: SqliteStore,
 	dialogue: DialogueService,
-	larm: InferencePort,
+	{
+		asr,
+		tts,
+		turns,
+	}: {
+		asr: Omit<AsrInference, "transcribe">;
+		tts: TtsInference;
+		turns: VoiceTurnInference;
+	},
 	clock: () => string = () => new Date().toISOString(),
 	externalActive: () => boolean = () => false,
 ) {
@@ -83,7 +100,7 @@ export function createVoiceDialogue(
 	const disconnectAnnouncementDelivery = connectAnnouncementDelivery(
 		store,
 		dialogue,
-		larm,
+		turns,
 		audio,
 	);
 	const warming = new Map<string, AbortController>();
@@ -102,13 +119,13 @@ export function createVoiceDialogue(
 		)
 			return false;
 		const refs = store.read((db) => ({
-			asr: larm.requestFor?.(db, id, "asr"),
-			llm: larm.requestFor?.(db, runId, "llm"),
+			asr: turns.requestFor?.(db, id, "asr"),
+			llm: turns.requestFor?.(db, runId, "llm"),
 		}));
 		return !!(
-			(!refs.asr || larm.validRequest?.(refs.asr)) &&
+			(!refs.asr || turns.validRequest?.(refs.asr)) &&
 			(!refs.llm ||
-				(larm.liveRequest?.(refs.llm) ?? larm.validRequest?.(refs.llm)))
+				(turns.liveRequest?.(refs.llm) ?? turns.validRequest?.(refs.llm)))
 		);
 	}
 	const LIVE_STATUSES = ["responding", "synthesizing", "ready"];
@@ -172,26 +189,33 @@ export function createVoiceDialogue(
 			warming.delete(id);
 		}
 	}
+	const turnPcm = createTurnPcm(async (id) => {
+		const turn = store.read((db) => get(db, id));
+		if (turn && LIVE_STATUSES.includes(turn.status)) await cancel(id);
+	});
 	const createSpeech = createSpeechSynthesis({
+		stream: turnPcm.stream,
 		store,
 		dialogue,
-		larm,
+		tts,
 		audio,
 		clock,
 		canSpeak,
 		makeRoomForSpeech,
 	});
-	const advance = advanceVoiceTurn(store, larm, clock);
+	const advance = advanceVoiceTurn(store, turns, clock);
 	const input = createInputCollector({
 		store,
-		larm,
+		asr,
+		turns,
 		sessions,
 		controllers,
 		assertOwner(turn, screenId) {
 			if (owners.get(turn.sessionId)?.screenId !== screenId)
 				throw new Error("not_playback_screen");
 		},
-		confirmed(turn) {
+		confirmed(turn, stream) {
+			if (stream) turnPcm.expectReader(turn.utteranceId, stream);
 			const owner = owners.get(turn.sessionId);
 			if (owner && sessions.get(turn.sessionId) === turn.generation)
 				owner.committed = turn.utteranceId;
@@ -200,7 +224,7 @@ export function createVoiceDialogue(
 		respond: createVoiceResponder({
 			store,
 			dialogue,
-			larm,
+			turns,
 			advance,
 			createSpeech,
 			audio,
@@ -210,19 +234,21 @@ export function createVoiceDialogue(
 		}),
 		clock,
 	});
-	const speechClaims = createSpeechClaims({ store, dialogue, larm });
+	const speechClaims = createSpeechClaims({ store, dialogue, turns });
 	const runSpeech = createRunSpeech({
 		store,
+		tts,
 		dialogue,
-		larm,
+		turns,
 		clock,
 		externalActive,
 		claim: speechClaims.claimStream,
 	});
 	const output = createVoiceTurnOutput({
+		turnPcm,
 		store,
 		dialogue,
-		larm,
+		turns,
 		audio,
 		clock,
 		owners,
@@ -230,6 +256,19 @@ export function createVoiceDialogue(
 		externalActive,
 		closing: closing.signal,
 	});
+	async function cancel(id: string) {
+		const advanceCancelled = () =>
+			advance(id, "cancelled", { error: "cancel_requested" });
+		if (!(await cancelHeard(store, dialogue, audio, id, advanceCancelled)))
+			return null;
+		const latest = store.read((db) => get(db, id)); // After the cancel: an earlier queued run link shows.
+		controllers.get(id)?.abort();
+		audio.get(id)?.wake();
+		await turns.cancelSubject?.(id);
+		audio.delete(id);
+		if (latest?.runId) await dialogue.stopReply(latest.runId);
+		return output.get(id);
+	}
 	const speechStarts = new Set<() => void>();
 	return {
 		available: () => !externalActive(),
@@ -261,13 +300,13 @@ export function createVoiceDialogue(
 			if (externalActive()) throw new Error("live_legacy_voice_disabled");
 			if (!text.trim() || text.length > 400)
 				throw new Error("replay_text_invalid");
-			return larm.speak(text, signal);
+			return tts.speak(text, signal);
 		},
-		replaySpeech: createReplaySpeech({ store, dialogue, larm, externalActive }),
+		replaySpeech: createReplaySpeech({ store, dialogue, tts, externalActive }),
 		/** Synthesizes a fixed sample with unsaved voice settings. */
 		async sampleAudio(override: SpeechOverride, signal: AbortSignal) {
 			if (externalActive()) throw new Error("live_legacy_voice_disabled");
-			return larm.speak(
+			return tts.speak(
 				"こんにちは。これは音声のサンプルです。",
 				signal,
 				override,
@@ -293,7 +332,7 @@ export function createVoiceDialogue(
 			warming.get(sessionId)?.abort();
 			const warm = new AbortController();
 			warming.set(sessionId, warm);
-			void larm
+			void turns
 				.prepareVoice?.(warm.signal)
 				.catch(() => {})
 				.finally(() => {
@@ -303,7 +342,8 @@ export function createVoiceDialogue(
 		},
 		...createVoiceIntake({
 			store,
-			larm,
+			asr,
+			turns,
 			sessions,
 			touchSession,
 			clock,
@@ -317,18 +357,7 @@ export function createVoiceDialogue(
 		inputEvents: (id: string, signal: AbortSignal) =>
 			inputEvents(store, id, signal),
 		...output,
-		async cancel(id: string) {
-			const cancel = () =>
-				advance(id, "cancelled", { error: "cancel_requested" });
-			if (!(await cancelHeard(store, dialogue, audio, id, cancel))) return null;
-			const latest = store.read((db) => get(db, id)); // After the cancel: an earlier queued run link shows.
-			controllers.get(id)?.abort();
-			audio.get(id)?.wake();
-			await larm.cancelSubject?.(id);
-			audio.delete(id);
-			if (latest?.runId) await dialogue.stopReply(latest.runId);
-			return this.get(id);
-		},
+		cancel,
 		async stop(sessionId: string, generation: number) {
 			if (sessions.get(sessionId) !== generation) return;
 			log.info("voice.session_stopping", { sessionId, generation });

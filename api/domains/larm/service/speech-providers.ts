@@ -4,6 +4,16 @@ import { providerEndpoint, record, string } from "./guards";
 import type { ProviderHosts } from "./connect";
 
 type Rec = Record<string, unknown>;
+/** The catalog external name may differ from our role. Older voice scopes
+ * identify the Japanese binding by role alone. Never choose an English sibling. */
+export function japaneseSpeechProvider(catalog: Rec[]) {
+	const choices = catalog.filter((p) => p.capability === "speech.tts");
+	if (choices.length > 1) throw new Error("larm_catalog_provider_missing");
+	return (
+		choices[0] ??
+		catalog.find((p) => p.name === "tts" && p.capability === undefined)
+	);
+}
 /** Bind the optional English voice to its catalog-selected name, never to a model family or port. */
 export function englishSpeechProvider(
 	claimed: Rec,

@@ -1,5 +1,5 @@
 import type { RunSpeechDeps } from "./run-speech";
-import type { RunSpeechEvent, RunSpeechPlayed } from "../contracts";
+import type { RunSpeechEvent, RunSpeechPlayed, RunPcm } from "../contracts";
 import type { Speech, SpeechChunk } from "./speech-state";
 import { createSpeechQueue } from "./speech-queue";
 import { recordRunSpeech } from "./run-speech-record";
@@ -22,6 +22,35 @@ function acknowledgeChunk(
 	speech.wake();
 }
 
+function emitReadyChunk(
+	identity: Pick<RunPcm, "runId" | "sessionId">,
+	next: string,
+	emit: (event: RunSpeechEvent) => void,
+	chunk: SpeechChunk,
+	first: boolean,
+	elapsed: number,
+) {
+	const { runId } = identity;
+	log.info("voice.chunk_ready", {
+		runId,
+		count: chunk.index,
+		inferenceId: chunk.requestId,
+		bytes: chunk.wav.length,
+	});
+	if (first)
+		log.info("voice.first_chunk_ready", { runId, durationMs: elapsed });
+	if (chunk.streamed) return;
+	emit({
+		...identity,
+		type: "audio",
+		generationId: next,
+		index: chunk.index,
+		text: chunk.text,
+		wav: Buffer.from(chunk.wav).toString("base64"),
+		delivery: chunk.delivery,
+	});
+}
+
 export function createRunSpeechSession(
 	deps: RunSpeechDeps,
 	input: {
@@ -29,14 +58,16 @@ export function createRunSpeechSession(
 		runId: string;
 		screenId: string;
 		signal: AbortSignal;
+		pcm?: boolean;
 		remove: () => void;
 	},
 ) {
-	const { store, dialogue, larm } = deps;
+	const { store, dialogue, tts, turns } = deps;
 	const { id: sessionId, runId, screenId } = input;
 	const identity = { runId, sessionId };
 	let emit: (event: RunSpeechEvent) => void = () => {};
 	let end = () => {};
+	let sendPcm: ((value: RunPcm) => void) | undefined;
 	let closed = false,
 		adopted = false,
 		recording = false;
@@ -54,7 +85,7 @@ export function createRunSpeechSession(
 	};
 	const acknowledged = new Set<number>();
 	const currentRequest = (ref?: string | null) =>
-		!ref || !!(larm.liveRequest?.(ref) ?? larm.validRequest?.(ref));
+		!ref || !!(turns.liveRequest?.(ref) ?? turns.validRequest?.(ref));
 	const valid = (forPlayback = false) => {
 		const run = dialogue.get(runId);
 		if (
@@ -62,12 +93,12 @@ export function createRunSpeechSession(
 			deps.externalActive() ||
 			!run ||
 			!["queued", "running", "completed"].includes(run.status) ||
-			!larm.isPlaybackScreen?.(screenId) ||
+			!turns.isPlaybackScreen?.(screenId) ||
 			!spokenBySpeaker(run, dialogue)
 		)
 			return false;
 		if (run.status === "queued") return !forPlayback;
-		const ref = store.read((db) => larm.requestFor?.(db, runId, "llm"));
+		const ref = store.read((db) => turns.requestFor?.(db, runId, "llm"));
 		return (
 			currentRequest(ref) &&
 			[...(speech?.chunks.values() ?? [])].every((chunk) =>
@@ -151,6 +182,8 @@ export function createRunSpeechSession(
 		}
 		emit({ ...identity, type: "generation", generationId });
 		const run = dialogue.get(runId)!;
+		const canSpeak = () =>
+			!local.signal.aborted && local === generation && valid(true);
 		speech = createSpeechQueue({
 			controller: local,
 			sequence,
@@ -165,46 +198,39 @@ export function createRunSpeechSession(
 					chunkOrder: null,
 				},
 			},
-			canSpeak: () =>
-				!local.signal.aborted && local === generation && valid(true),
-			async synthesize(text, index, preparation) {
+			confirmed: (count) =>
+				log.info("voice.clause_confirmed", {
+					runId,
+					count,
+				}),
+			canSpeak,
+			stream: () =>
+				input.pcm && sendPcm
+					? {
+							signal: local.signal,
+							send: (frame) => {
+								if (!canSpeak()) throw new Error("permission_revoked");
+								sendPcm?.({ ...identity, generationId: next, frame });
+							},
+						}
+					: undefined,
+			async synthesize(text, index, preparation, signal, write) {
 				log.debug("voice.chunk_synthesis_started", { runId, count: index });
-				const result = larm.speakWithDelivery
-					? await larm.speakWithDelivery(text, local.signal, preparation)
-					: { wav: await larm.speak(text, local.signal) };
+				const result = tts.speakWithDelivery
+					? await tts.speakWithDelivery(text, signal, preparation, write)
+					: { wav: await tts.speak(text, local.signal) };
 				if (result.wav.length > 4_000_000) throw new Error("audio_too_large");
 				return result;
 			},
 			async publish(chunk, _result, accept) {
-				if (
-					local.signal.aborted ||
-					local !== generation ||
-					!valid(true) ||
-					!currentRequest(chunk.requestId)
-				)
+				if (!canSpeak() || !currentRequest(chunk.requestId))
 					throw new Error("permission_revoked");
 				accept();
 				return true;
 			},
 			ready(chunk, first, elapsed) {
 				if (closed || local !== generation || local.signal.aborted) return;
-				log.info("voice.chunk_ready", {
-					runId,
-					count: chunk.index,
-					inferenceId: chunk.requestId,
-					bytes: chunk.wav.length,
-				});
-				if (first)
-					log.info("voice.first_chunk_ready", { runId, durationMs: elapsed });
-				emit({
-					...identity,
-					type: "audio",
-					generationId: next,
-					index: chunk.index,
-					text: chunk.text,
-					wav: Buffer.from(chunk.wav).toString("base64"),
-					delivery: chunk.delivery,
-				});
+				emitReadyChunk(identity, next, emit, chunk, first, elapsed);
 			},
 			skipped(index, error) {
 				log.warn("voice.speech_skipped", {
@@ -225,7 +251,12 @@ export function createRunSpeechSession(
 		runId,
 		screenId,
 		close,
-		connect(send: typeof emit, finish: () => void) {
+		connect(
+			send: typeof emit,
+			finish: () => void,
+			pcm?: (value: RunPcm) => void,
+		) {
+			sendPcm = pcm;
 			emit = send;
 			end = finish;
 			emit({ ...identity, type: "start" });
@@ -283,7 +314,7 @@ export function createRunSpeechSession(
 					if (!closed && !valid()) close("permission_revoked");
 				}),
 			);
-			const changed = larm.onChange?.(() => {
+			const changed = turns.onChange?.(() => {
 				if (!closed && !valid()) close("permission_revoked");
 			});
 			if (changed) register(changed);

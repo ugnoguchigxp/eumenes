@@ -2,7 +2,7 @@ import { searchThenDelegate } from "../../../api/application/toolchain/conversat
 import { test, expect } from "bun:test";
 import { harness } from "../../../api/application/toolchain/toolchain.fixture";
 import { createFeed, createStudioClient } from "./client";
-import type { Job } from "../domain";
+import { modelMemory, type Job } from "../domain";
 const pin = "a".repeat(32),
 	id = crypto.randomUUID(),
 	hash = "f".repeat(64);
@@ -95,9 +95,12 @@ test("the published artifact is registered twice without duplicating tools, read
 		await h.toolchain.capabilities.seed();
 		const base =
 			"/api/toolchain-artifacts/" +
-			encodeURIComponent("artifact:web-blender.workspace@1");
+			encodeURIComponent("artifact:web-blender.workspace@2");
 		const registration = await (await h.request(base)).json();
 		expect(registration.scopeRef).toBeString();
+		expect((await h.request(base.replace("%402", "%401"))).status).not.toBe(
+			200,
+		);
 		expect((await h.app.request("/api/web-blender/events")).status).toBe(401);
 		const res = await h.request("/api/toolchain-actions", {
 			version: 1,
@@ -105,7 +108,7 @@ test("the published artifact is registered twice without duplicating tools, read
 			eventCreatedAt: new Date().toISOString(),
 			eventExpiresAt: new Date(Date.now() + 60000).toISOString(),
 			artifactId: "fixture",
-			artifactRevisionId: "artifact:web-blender.workspace@1",
+			artifactRevisionId: "artifact:web-blender.workspace@2",
 			sourceRevision: 1,
 			scopeRef: registration.scopeRef,
 			source: "blender",
@@ -219,6 +222,51 @@ test("a conversation can open Web Blender before the first scene subscription", 
 			adapterRef: "adapter:web-blender@1",
 			state: "active",
 		});
+	} finally {
+		await h.close();
+	}
+});
+
+test("observations follow the learning switch and keep a single memory per work", async () => {
+	const h = await harness({ resources: true, memory: true });
+	try {
+		const memory = h.memory!;
+		const write = (revision: number, status = "adopted") =>
+			h.store.write((db) =>
+				memory.recordObservedResultInTransaction(
+					db,
+					modelMemory(pin + "-1", revision, {
+						projectId: 1,
+						projectTitle: "台座",
+						status,
+						revision,
+						size: [80, 80, 5],
+					}),
+				),
+			);
+		const facts = () =>
+			h.store.read((db) =>
+				memory.observedResultItemsInTransaction(db, "web-blender"),
+			);
+		await memory.setEnabled(false);
+		await write(1);
+		expect(facts()).toHaveLength(0);
+		await memory.setEnabled(true);
+		await write(2);
+		await write(2);
+		expect(facts().map((r) => r.resultId)).toEqual([pin + "-1"]);
+		await write(3);
+		expect(
+			memory.list().filter((item) => item.status === "active"),
+		).toHaveLength(1);
+		await write(4, "deleted");
+		expect(
+			memory.list().filter((item) => item.status === "active"),
+		).toHaveLength(1);
+		expect(
+			JSON.stringify(memory.list().filter((i) => i.status === "active")),
+		).toContain("一覧から削除");
+		expect([...new Set(facts().map((r) => r.resultId))]).toEqual([pin + "-1"]);
 	} finally {
 		await h.close();
 	}

@@ -1,3 +1,4 @@
+import { modelArchive } from "../media/model-archive";
 import type { ConversationService } from "../../domains/conversation";
 import type { InferencePort } from "../../domains/inference";
 import type { QueueService } from "../../domains/queue";
@@ -270,6 +271,7 @@ export async function createHostToolchain(
 		{
 			kakudo,
 			apps: {
+				models: modelArchive,
 				dialogue: () => appDialogue,
 				recordObservedResult: s.memory?.recordObservedResultInTransaction,
 			},

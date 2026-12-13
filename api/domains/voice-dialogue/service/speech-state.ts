@@ -3,6 +3,7 @@ export type SpeechChunk = {
 	index: number;
 	text: string;
 	wav: Uint8Array;
+	streamed?: boolean;
 	requestId?: string;
 	delivery?: SpeechDelivery;
 };

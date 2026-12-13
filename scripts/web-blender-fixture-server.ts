@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { seedModelUpgrade } from "../api/application/media/model-archive.fixture";
 import { harness } from "../api/application/toolchain/toolchain.fixture";
 import type { LarmPort } from "../api/domains/larm";
 import { createLiveLarm } from "./live-larm";
@@ -25,6 +29,27 @@ const scripted: LarmPort = {
 			});
 		if (system.includes("TOOLS=")) {
 			const text = messages.map((m) => m.content).join("\n");
+			if (text.includes("選択 seat"))
+				return JSON.stringify({
+					action: "invoke",
+					tool: "web-blender.propose",
+					arguments: {
+						change: {
+							type: "createProject",
+							title: "検査用の台座",
+							source: 'units("mm")\nbase = box(80,80,5,z0=0)',
+						},
+						expectations: [
+							{
+								kind: "size",
+								part: "base",
+								mm: [80, 80, 5],
+								toleranceMm: 0.05,
+							},
+						],
+					},
+					text: "新しい台座の候補を検査します。",
+				});
 			const rear = text.includes("画面右の単位ベクトル -1,0,0");
 			if (!text.includes("選択 rest") && !rear)
 				return JSON.stringify({
@@ -94,7 +119,13 @@ const model: LarmPort =
 					},
 				}
 			: scripted;
+const directory =
+	process.env.EUMENES_BLENDER_UPGRADE === "1"
+		? mkdtempSync(join(tmpdir(), "blender-upgrade-"))
+		: undefined;
+if (directory) await seedModelUpgrade(directory);
 const h = await harness({
+	directory,
 	resources: true,
 	model,
 	settingsEnv: cloud ? { [cloud.envRef]: process.env[cloud.envRef] } : {},
@@ -142,6 +173,7 @@ const server = Bun.serve({
 const stop = async () => {
 	await server.stop(true);
 	await h.close();
+	if (directory) rmSync(directory, { recursive: true, force: true });
 	process.exit(0);
 };
 process.once("SIGTERM", stop);

@@ -1,3 +1,4 @@
+import { pcmPlayback, type PcmFeed } from "./pcm-playback";
 import {
 	browserTiming,
 	timedAudioDecode,
@@ -17,7 +18,7 @@ export function createAudioPlayback(deps: {
 }) {
 	const { state, options, outputWatch, emit, isCapturing } = deps;
 	let output: ReturnType<typeof connectPlaybackOutput> | undefined;
-	let playback: AudioBufferSourceNode | undefined;
+	let playback: { stop: () => void } | undefined;
 	let playbackAudible = false;
 	let keepAliveSource: AudioBufferSourceNode | undefined;
 	let playbackEpoch = 0;
@@ -112,6 +113,7 @@ export function createAudioPlayback(deps: {
 			playOptions: {
 				/** Only assistant speech drives the avatar; notices and tones leave this off. */
 				assistantSpeech?: boolean;
+				pcm?: PcmFeed;
 				waitForPrevious?: boolean;
 				/** A caller can await renewed permission after decoding and before starting the sound. */
 				beforePlayback?: () => Promise<void> | undefined;
@@ -129,11 +131,9 @@ export function createAudioPlayback(deps: {
 			if (!state.context || state.disposed)
 				throw new Error("audio_not_started");
 			// Decoded while the previous one still plays, so the next starts right at its end.
-			const buffer = await timedAudioDecode(
-				state.context,
-				bytes,
-				playOptions.timing,
-			);
+			const buffer = playOptions.pcm
+				? undefined
+				: await timedAudioDecode(state.context, bytes, playOptions.timing);
 			if (playOptions.waitForPrevious && playback) await playbackDone;
 			const readiness = playOptions.beforePlayback?.();
 			if (readiness) await readiness;
@@ -141,23 +141,26 @@ export function createAudioPlayback(deps: {
 				state.disposed ||
 				!state.context ||
 				waitingEpoch !== playbackEpoch ||
+				playOptions.pcm?.signal.aborted ||
 				playOptions.shouldPlay?.() === false
 			) {
 				playOptions.onInterrupted?.();
 				return;
 			}
 			this.stopPlayback();
-			const next = state.context.createBufferSource();
-			next.buffer = buffer;
+			const context = state.context;
+			const wav = buffer ? context.createBufferSource() : undefined;
+			if (wav && buffer) wav.buffer = buffer;
+			const source = wav ?? context.createGain();
 			const volume = playOptions.volume ?? 1;
 			output = connectPlaybackOutput(
-				state.context,
-				next,
+				context,
+				source,
 				volume,
 				playOptions.assistantSpeech ?? false,
 				isCapturing(),
 			);
-			playback = next;
+
 			playbackAudible = volume > 0;
 			playbackSuppressInput =
 				playbackAudible && (playOptions.suppressInput ?? false);
@@ -165,7 +168,12 @@ export function createAudioPlayback(deps: {
 			playbackDone = new Promise<void>((resolve) => {
 				finishPlayback = resolve;
 			});
-			next.onended = () => {
+			const started = () => {
+				browserTiming("playback_scheduled", playOptions.timing ?? {});
+				playOptions.onStarted?.();
+				emit("playing");
+			};
+			const ended = () => {
 				if (playback === next) {
 					interruptedPlayback = undefined;
 					output?.release();
@@ -180,10 +188,23 @@ export function createAudioPlayback(deps: {
 					onEnded();
 				}
 			};
+			const next =
+				wav ??
+				pcmPlayback(context, playOptions.pcm!, source, {
+					started,
+					ended,
+					allowed: (): boolean =>
+						playback === next &&
+						!state.disposed &&
+						playOptions.shouldPlay?.() !== false,
+					interrupted: () => {
+						if (playback === next) this.stopPlayback();
+					},
+				});
+			playback = next;
+			if (wav) wav.onended = ended;
 			next.start();
-			browserTiming("playback_scheduled", playOptions.timing ?? {});
-			playOptions.onStarted?.();
-			emit("playing");
+			if (wav) started();
 		},
 		stopPlayback() {
 			output?.release();
@@ -199,7 +220,7 @@ export function createAudioPlayback(deps: {
 			interruptedPlayback = undefined;
 			playback = undefined;
 			if (old) {
-				old.onended = null;
+				if ("onended" in old) old.onended = null;
 				old.stop();
 				interrupted?.();
 			}

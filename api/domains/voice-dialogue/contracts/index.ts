@@ -3,6 +3,7 @@ import type { HttpErrorStatus } from "../../../infrastructure/http";
 import { speechDeliverySchema } from "../../delivery";
 import { runViewingSchema } from "../../dialogue/contracts";
 export * from "./run-speech";
+export * from "./pcm";
 export const voiceStartSchema = z.object({
 	sessionId: z.uuid(),
 	generation: z.number().int().positive(),
@@ -149,6 +150,7 @@ export const chunkPlayedSchema = z
 export type ChunkGap = { gapMs: number; fetchLateMs: number };
 export const inputCommitSchema = z
 	.object({
+		pcm: z.literal(true).optional(),
 		revision: z.number().int().nonnegative(),
 		screenId: z.uuid().optional(),
 		/** The saved item on screen when the user spoke; re-checked by the host like a typed message's. */

@@ -281,4 +281,5 @@ export function useAutomaticSpeech({
 			clearQueue();
 		};
 	}, [clearQueue]);
+	return clearQueue;
 }

@@ -20,6 +20,7 @@ import { EMBEDDING_SELECTOR } from "./embedding-contract";
 const log = getLogger("larm");
 
 type Options = {
+	onSpeechProvider?: (provider?: Provider) => void;
 	llmConnection?: false;
 	connectionRole?: "main" | "sub";
 	base: URL | undefined;
@@ -171,6 +172,7 @@ function createScope({
 	lifetime,
 	llmConnection,
 	embeddingOnly,
+	onSpeechProvider,
 }: Options) {
 	let lease: Lease | undefined;
 	let creating: Promise<Lease> | undefined;
@@ -188,7 +190,10 @@ function createScope({
 			lease: lease?.providers.size ? lease : undefined,
 		});
 	const changes = createStatusChanges(status);
-	const notify = changes.notify;
+	const notify = () => {
+		if (!embeddingOnly) onSpeechProvider?.(lease?.providers.get("tts"));
+		changes.notify();
+	};
 	async function release(current: Lease, force = false) {
 		stopUsing(current);
 		if (current.useCount > 0 && !force) return;

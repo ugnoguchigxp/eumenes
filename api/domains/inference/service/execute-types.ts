@@ -88,6 +88,8 @@ export type Input = Messages | string | Uint8Array;
 export type Source = "larm" | "cloud";
 /** Per-request state shared by the larm attempt and a cloud fallback attempt. */
 export type Request = {
+	pcm?: import("../contracts").SpeechPcm;
+	draining?: Promise<void>;
 	voiceOverride?: SpeechOverride;
 	tools?: import("../../../infrastructure/chat-stream").NativeTool[];
 	toolChoice?: "required";

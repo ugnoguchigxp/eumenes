@@ -1,4 +1,4 @@
-import type { BlenderResource } from "./web-blender/web/view";
+import type { BlenderSnapshot } from "./web-blender/web/view";
 import type { ComponentType } from "react";
 import type { ArtifactRequest } from "@eumenes/artifact-ui/contracts";
 import type { ChessBoardResource } from "./chess/web/view";
@@ -33,13 +33,14 @@ export const appViewLoaders: Record<AppView, () => Promise<AppViewComponent>> =
 
 /** The data the apps' screens read from their sources. */
 export type AppResource =
-	| BlenderResource
+	| BlenderSnapshot
 	| OthelloBoardResource
 	| ChessBoardResource
 	| DropDuelResource;
 
 /** The screen actions the apps' views send (bound to operations in each app's bundle). */
 export type AppAction =
+	| "blender-project"
 	| "blender-review"
 	| "blender-manual"
 	| "othello-move"

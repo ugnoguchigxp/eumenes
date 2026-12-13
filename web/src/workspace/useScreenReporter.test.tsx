@@ -58,7 +58,13 @@ it("only confirms the latest visible viewport after the server accepts its repor
 		},
 	};
 	const viewId = crypto.randomUUID();
-	function Studio({ comparing }: { comparing: boolean }) {
+	function Studio({
+		comparing,
+		revision = 1,
+	}: {
+		comparing: boolean;
+		revision?: number;
+	}) {
 		useScreenReporter(client, "main", tab);
 		const viewport: PublicScreenState["viewport"] = {
 			sceneId: "a".repeat(32),
@@ -72,10 +78,14 @@ it("only confirms the latest visible viewport after the server accepts its repor
 		useScreenObservation("tab-othello", true, {
 			artifactRevisionId: revisionId,
 			phase: "ready",
+			contentRevision: revision,
 			viewport,
 		});
 		return (
-			<button type="button" disabled={!useViewportConfirmed(viewport)}>
+			<button
+				type="button"
+				disabled={!useViewportConfirmed(viewport, revision)}
+			>
 				write
 			</button>
 		);
@@ -90,6 +100,11 @@ it("only confirms the latest visible viewport after the server accepts its repor
 	await act(async () => reports[1]!.resolve({ accepted: true }));
 	expect(write.disabled).toBe(false);
 	await act(async () => reports[0]!.resolve({ accepted: true }));
+	expect(write.disabled).toBe(false);
+	screen.rerender(<Studio comparing revision={2} />);
+	expect(write.disabled).toBe(true);
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	await act(async () => reports[2]!.resolve({ accepted: true }));
 	expect(write.disabled).toBe(false);
 	screen.rerender(<Studio comparing={false} />);
 	expect(write.disabled).toBe(true);

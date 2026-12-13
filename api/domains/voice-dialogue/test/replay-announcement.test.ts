@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
 import type { Run } from "../../dialogue/contracts";
-import type { InferencePort } from "../../inference";
+import type { TtsInference } from "../../inference";
 import { createVoiceDialogue } from "..";
 import { Hono } from "hono";
 import { registerVoiceDialogue } from "..";
@@ -27,13 +27,17 @@ test("replay accepts only clauses of a completed run's saved announcement when n
 		answerText: () => null,
 		answerContext: () => null,
 	} as unknown as DialogueService;
-	const port = {
+	const tts: TtsInference = {
 		speak: async () => {
 			calls++;
 			return wav;
 		},
-	} as unknown as InferencePort;
-	const service = createVoiceDialogue(store, dialogue, port);
+	};
+	const service = createVoiceDialogue(store, dialogue, {
+		asr: {},
+		tts,
+		turns: {},
+	});
 	const app = new Hono();
 	registerVoiceDialogue(app, service);
 	const request = (text: string) =>

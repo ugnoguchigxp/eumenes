@@ -1,6 +1,6 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { InferencePort } from "../../inference";
+import type { VoiceTurnInference } from "../../inference";
 import type {
 	VoiceAudioOwner,
 	VoiceResponseOwner,
@@ -13,8 +13,16 @@ import type { Speech } from "./speech-state";
 
 export function createVoiceTurnOutput(deps: {
 	store: SqliteStore;
+	turnPcm?: ReturnType<typeof import("./turn-pcm").createTurnPcm>;
 	dialogue: DialogueService;
-	larm: InferencePort;
+	turns: Pick<
+		VoiceTurnInference,
+		| "requestFor"
+		| "validRequest"
+		| "liveRequest"
+		| "isPlaybackScreen"
+		| "onPlaybackScreenChanged"
+	>;
 	audio: Map<string, Speech>;
 	clock: () => string;
 	owners: ReadonlyMap<string, { screenId: string; committed?: string }>;
@@ -25,7 +33,7 @@ export function createVoiceTurnOutput(deps: {
 	const {
 		store,
 		dialogue,
-		larm,
+		turns,
 		audio,
 		clock,
 		owners,
@@ -42,7 +50,7 @@ export function createVoiceTurnOutput(deps: {
 			owner.sessionId === turn.sessionId &&
 			owner.generation === turn.generation &&
 			sessions.get(turn.sessionId) === turn.generation &&
-			larm.isPlaybackScreen?.(owner.screenId) === true
+			turns.isPlaybackScreen?.(owner.screenId) === true
 		);
 	}
 	function permitsChunk(
@@ -58,10 +66,18 @@ export function createVoiceTurnOutput(deps: {
 		);
 	}
 	return {
-		responseEvents(id: string, owner: VoiceResponseOwner, signal: AbortSignal) {
+		responseEvents(
+			id: string,
+			owner: VoiceResponseOwner,
+			signal: AbortSignal,
+			pcm = false,
+		) {
 			return voiceResponseEvents({
+				subscribe: pcm
+					? (current, send) => deps.turnPcm?.subscribe(id, current, send)
+					: undefined,
 				store,
-				larm,
+				turns,
 				signal: AbortSignal.any([signal, closing]),
 				current() {
 					const turn = store.read((db) => get(db, id));
@@ -79,11 +95,13 @@ export function createVoiceTurnOutput(deps: {
 			return {
 				...turn,
 				audioGeneration: state?.generation,
-				audioChunks: [...(state?.chunks.values() ?? [])].map((c) => ({
-					index: c.index,
-					text: c.text,
-					...(c.delivery ? { delivery: c.delivery } : {}),
-				})),
+				audioChunks: [...(state?.chunks.values() ?? [])]
+					.filter((c) => !c.streamed)
+					.map((c) => ({
+						index: c.index,
+						text: c.text,
+						...(c.delivery ? { delivery: c.delivery } : {}),
+					})),
 				audioComplete: state?.finished ?? turn.status === "played",
 				audioSkipped: state?.skipped ?? 0,
 			};
@@ -101,17 +119,17 @@ export function createVoiceTurnOutput(deps: {
 				return null;
 			const chunk = state.chunks.get(index);
 			const refs = store.read((db) => ({
-				asr: larm.requestFor?.(db, id, "asr"),
-				llm: larm.requestFor?.(db, turn.runId!, "llm"),
+				asr: turns.requestFor?.(db, id, "asr"),
+				llm: turns.requestFor?.(db, turn.runId!, "llm"),
 			}));
 			if (
-				(refs.asr && !larm.validRequest?.(refs.asr)) ||
+				(refs.asr && !turns.validRequest?.(refs.asr)) ||
 				(refs.llm &&
-					!(larm.liveRequest?.(refs.llm) ?? larm.validRequest?.(refs.llm))) ||
-				(chunk?.requestId && !larm.validRequest?.(chunk.requestId))
+					!(turns.liveRequest?.(refs.llm) ?? turns.validRequest?.(refs.llm))) ||
+				(chunk?.requestId && !turns.validRequest?.(chunk.requestId))
 			)
 				return null;
-			return chunk?.wav ?? null;
+			return chunk?.streamed ? null : (chunk?.wav ?? null);
 		},
 		async played(
 			id: string,

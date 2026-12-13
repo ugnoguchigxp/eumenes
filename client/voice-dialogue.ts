@@ -39,7 +39,8 @@ export function voiceDialogueClient(transport: Transport) {
 			screenId: string,
 			signal: AbortSignal,
 			receive: Parameters<typeof watchRunSpeech>[4],
-		) => watchRunSpeech(transport, runId, screenId, signal, receive),
+			pcm?: Parameters<typeof watchRunSpeech>[5],
+		) => watchRunSpeech(transport, runId, screenId, signal, receive, pcm),
 		runSpeechPlayed: (
 			runId: string,
 			sessionId: string,
@@ -120,13 +121,15 @@ export function voiceDialogueClient(transport: Transport) {
 			owner: VoiceResponseOwner,
 			signal: AbortSignal,
 			receive: Parameters<typeof watchVoiceResponse>[4],
-		) => watchVoiceResponse(transport, id, owner, signal, receive),
+			pcm?: Parameters<typeof watchVoiceResponse>[5],
+		) => watchVoiceResponse(transport, id, owner, signal, receive, pcm),
 		voiceCommit: async (
 			id: string,
 			revision: number,
 			viewing?: RunViewing,
 			timing?: InputTiming,
 			screenId?: string,
+			pcm?: true,
 		) =>
 			callJson(
 				transport,
@@ -135,6 +138,7 @@ export function voiceDialogueClient(transport: Transport) {
 				json({
 					revision,
 					screenId,
+					pcm,
 					...(viewing ? { viewing } : {}),
 					...(timing ? { timing } : {}),
 				}),

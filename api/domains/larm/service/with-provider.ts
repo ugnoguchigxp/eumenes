@@ -89,6 +89,15 @@ export function createWithProvider({
 				signal.throwIfAborted();
 				return result;
 			} catch (error) {
+				if (
+					name === "tts" &&
+					error instanceof LarmInferenceError &&
+					(error.status === 401 || error.status === 403)
+				) {
+					if (current.providers.get(name) === selected)
+						current.providers.delete(name);
+					throw error;
+				}
 				let unusable =
 					error instanceof LarmInferenceError &&
 					error.status === 409 &&

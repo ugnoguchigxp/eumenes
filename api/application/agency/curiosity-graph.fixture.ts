@@ -10,6 +10,8 @@ import type {
 	Proposal,
 } from "eumenes-curiosity/graph";
 import { installCuriosityFixture } from "../../domains/dialogue/test/curiosity-receipts.fixture";
+import { curiosityStorage } from "../../domains/dialogue";
+import { migrations } from "../migrations";
 import { createWorldQuery } from "../../domains/world";
 import {
 	addMessage,
@@ -58,7 +60,7 @@ export async function graphFixture(
 	mode: GraphPorts["mode"] = "active",
 	material?: { draft: string; subject: string; llm: LlmPort },
 ) {
-	const h = await openHarness();
+	const h = await openHarness({}, { migrations });
 	const { store } = h;
 	const ledger = await store.write(installCuriosityFixture);
 	const state: CuriosityAvailability = {
@@ -96,7 +98,10 @@ export async function graphFixture(
 	const owner = (db: Database): Claim | undefined =>
 		JSON.parse(ledger.previous(db, "owner") ?? "null");
 	const previous = (db: Database): Graph | undefined =>
-		JSON.parse(ledger.previous(db, "graph") ?? "null") ?? undefined;
+		curiosityStorage.previous(db, {
+			principal: SCOPE.principal,
+			scope: SCOPE.scopeKey,
+		});
 	const query = createWorldQuery({
 		store,
 		world: h.world,
@@ -146,10 +151,7 @@ export async function graphFixture(
 			SCOPE.scopeKey,
 			local,
 		);
-		const prior = previous(db);
-		return world
-			? { input: { world, ...(prior ? { previous: prior } : {}) }, limits }
-			: null;
+		return world ? { input: { world }, limits } : null;
 	};
 	const ports: GraphPorts = {
 		...ledger,
@@ -222,9 +224,6 @@ export async function graphFixture(
 			ledger.save(db, "owner", claim);
 			progress.adopted++;
 			return true;
-		},
-		save(db, graph) {
-			ledger.save(db, "graph", graph);
 		},
 	};
 	const drive = await createGraphDrive(ports);

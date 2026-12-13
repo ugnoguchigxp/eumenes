@@ -32,6 +32,7 @@ export type {
 	PlanningInference,
 	Receipt,
 	SpeechOverride,
+	SpeechPcm,
 	Usage,
 } from "./contracts";
 export {
@@ -64,6 +65,15 @@ export {
 	/** @public */ parentsMigration,
 } from "./repository";
 export { createInference, type InferenceService } from "./service";
+export {
+	asrInference,
+	ttsInference,
+	voiceInference,
+	type AsrInference,
+	type TtsInference,
+	type VoiceInferenceSource,
+	type VoiceTurnInference,
+} from "./service/voice-inference";
 export {
 	createConnectionModels,
 	type ConnectionModelsService,

@@ -2,13 +2,14 @@ import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../api/infrastructure/sqlite";
 import {
 	blenderManual,
-	blenderPropose,
+	blenderProposeV2,
 	type Snapshot,
 	type Job,
 	type Saved,
 	type Outcome,
 } from "./contracts";
 export * from "./contracts";
+export * from "./library";
 
 export const migrations: readonly Migration[] = [
 	{
@@ -19,6 +20,14 @@ CREATE TABLE blender_work (id TEXT PRIMARY KEY, run TEXT);
 CREATE TABLE blender_requests (id TEXT PRIMARY KEY, job TEXT NOT NULL, outcome TEXT NOT NULL);
 CREATE TABLE blender_saved (id TEXT PRIMARY KEY, sceneId TEXT NOT NULL, revision INTEGER NOT NULL, glbHash TEXT NOT NULL, label TEXT NOT NULL, createdAt TEXT NOT NULL, UNIQUE(sceneId, revision));
 `,
+	},
+	{
+		id: "web-blender/0002-library",
+		after: ["web-blender/0001-work"],
+		sql: `
+ CREATE TABLE blender_legacy (id TEXT PRIMARY KEY,title TEXT, deleted INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE blender_links (scene TEXT NOT NULL,legacy TEXT NOT NULL,project INTEGER NOT NULL, PRIMARY KEY (scene,legacy));
+ `,
 	},
 ];
 
@@ -78,20 +87,47 @@ export function accept(db: Database, job: Job) {
 	);
 	return false;
 }
-export function recent(db: Database, scene: string) {
+export function recent(db: Database, scene: string, projectId?: number) {
 	return db
-		.query<{ id: string }, [string]>(
-			"SELECT id FROM blender_requests WHERE json_extract(job,'$.sceneId')=? ORDER BY rowid DESC LIMIT 10",
+		.query<{ id: string }, [string, number | null, number | null]>(
+			"SELECT id FROM blender_requests WHERE json_extract(job,'$.sceneId')=? AND (? IS NULL OR coalesce(json_extract(outcome,'$.projectId'),json_extract(job,'$.projectId'),1)=?) ORDER BY rowid DESC LIMIT 10",
 		)
-		.all(scene)
+		.all(scene, projectId ?? null, projectId ?? null)
 		.map(({ id }) => {
 			const result = readJob(db, id)!;
 			return { id, candidateId: result.job.candidateId, ...result.outcome };
 		});
 }
+export function importFor(db: Database, scene: string, id: string) {
+	const job = readJob(db, id)?.job;
+	return job?.sceneId === scene && job.legacy ? job : undefined;
+}
 export function settle(db: Database, id: string, value: Outcome) {
 	const record = readJob(db, id);
 	if (!record) throw Error("operation_missing");
+	if (record.outcome.status !== "queued") {
+		if (
+			record.outcome.status === "cancelled" ||
+			JSON.stringify(record.outcome) === JSON.stringify(value)
+		)
+			return false;
+		throw Error("revision_conflict");
+	}
+	if (
+		(value.status === "deleted" || value.status === "renamed") &&
+		value.projectId
+	) {
+		db.query(
+			`INSERT INTO blender_legacy(id,title,deleted,revision)
+ SELECT legacy,?,?,1 FROM blender_links WHERE scene=? AND project=?
+ ON CONFLICT(id) DO UPDATE SET title=excluded.title, deleted=excluded.deleted,revision=revision+1`,
+		).run(
+			value.projectTitle ?? null,
+			Number(value.status === "deleted"),
+			record.job.sceneId,
+			value.projectId,
+		);
+	}
 	if (value.status === "adopted" && value.revision && value.glbHash) {
 		const { sceneId } = record.job;
 		const key = `${sceneId}-${value.revision}`;
@@ -103,6 +139,15 @@ export function settle(db: Database, id: string, value: Outcome) {
 			(value.label || "Web Blender").slice(0, 80),
 			new Date().toISOString(),
 		);
+		const legacy = readJob(db, record.job.candidateId)?.job.legacy;
+		if (legacy && value.projectId) {
+			const store = db.query(
+				"INSERT OR IGNORE INTO blender_links(scene,legacy,project) VALUES (?,?,?)",
+			);
+			store.run(sceneId, legacy.id, value.projectId);
+			if (legacy.projectId)
+				store.run(sceneId, legacy.projectId, value.projectId);
+		}
 		if (saved(db, key)?.glbHash !== value.glbHash)
 			throw Error("revision_conflict");
 	}
@@ -110,6 +155,7 @@ export function settle(db: Database, id: string, value: Outcome) {
 		JSON.stringify(value),
 		id,
 	);
+	return true;
 }
 export const saved = (db: Database, id: string) =>
 	db.query<Saved, [string]>("SELECT * FROM blender_saved WHERE id=?").get(id);
@@ -129,7 +175,7 @@ export function prepareProposal(
 	selectedId: string | null,
 	input: unknown,
 ) {
-	const proposal = blenderPropose.parse(input);
+	const proposal = blenderProposeV2.parse(input);
 	const { change } = proposal;
 	if (selectedId) {
 		if (!Object.values(scene.partIds).includes(selectedId))
@@ -177,6 +223,8 @@ export function facts(scene: Snapshot) {
 	return {
 		sceneId: scene.sceneId,
 		revision: scene.revision,
+		projectId: scene.projectId,
+		title: scene.projectTitle,
 		params: scene.params,
 		parts: Object.entries(scene.report.parts)
 			.slice(0, 64)
@@ -187,7 +235,12 @@ export function facts(scene: Snapshot) {
 				min: p.bbox_min,
 				max: p.bbox_max,
 				bottom: p.bottomCenter,
+				volume: p.volume,
+				watertight: p.watertight,
 			})),
+		isolated: scene.report.isolated?.slice(0, 64),
+		warnings: scene.report.warnings?.slice(0, 8),
+		findings: scene.report.findings?.slice(0, 8),
 		contacts: scene.report.contacts.slice(0, 64),
 		checks: scene.report.checks.slice(0, 64),
 		constraints: scene.constraints,

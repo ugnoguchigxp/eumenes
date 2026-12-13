@@ -9,6 +9,7 @@ import type {
 	Messages,
 	Receipt,
 	SpeechOverride,
+	SpeechPcm,
 } from "../contracts";
 import type { Env } from "./execute-types";
 import type { createRequestValidity } from "./request-validity";
@@ -111,6 +112,7 @@ export function createRequestOperations(
 		onDelta?: (text: string) => void,
 		override?: SpeechOverride,
 		preparation?: SpeechPreparation,
+		pcm?: SpeechPcm,
 	) {
 		const id = captureDirect(
 			crypto.randomUUID(),
@@ -127,6 +129,9 @@ export function createRequestOperations(
 			undefined,
 			undefined,
 			override,
+			undefined,
+			undefined,
+			pcm,
 		);
 		if (!acceptDirect(receipt)) throw new Error("permission_revoked");
 		return receipt;
@@ -253,6 +258,7 @@ export function createRequestOperations(
 			signal: AbortSignal,
 			preparation?: SpeechPreparation,
 			session?: CallSession,
+			pcm?: SpeechPcm,
 		) =>
 			executeRequest(
 				id,
@@ -264,6 +270,8 @@ export function createRequestOperations(
 				undefined,
 				undefined,
 				session,
+				undefined,
+				pcm,
 			),
 		executeStream: (
 			...[

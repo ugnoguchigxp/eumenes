@@ -18,6 +18,7 @@ import {
 } from "../../dialogue";
 import {
 	createInference,
+	voiceInference,
 	migrations as inferenceMigrations,
 } from "../../inference";
 import type { LarmPort } from "../../larm";
@@ -159,7 +160,7 @@ async function setup(
 		queue,
 		agency,
 	});
-	const voice = createVoiceDialogue(store, dialogue, inference);
+	const voice = createVoiceDialogue(store, dialogue, voiceInference(inference));
 	queue.start();
 	cleanup.push(async () => {
 		await voice.close();

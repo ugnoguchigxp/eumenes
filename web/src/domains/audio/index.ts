@@ -16,3 +16,5 @@ export { createAudioStore } from "./store";
 export { createLivePcm } from "./live-pcm";
 
 export { readAssistantMouth } from "./assistant-speech";
+
+export { createPcmFeed, type PcmFeed } from "./controller/pcm-playback";

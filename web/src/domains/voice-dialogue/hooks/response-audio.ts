@@ -1,3 +1,9 @@
+import { createPcmReceiver } from "./pcm-receiver";
+import type { PcmFeed } from "../../audio";
+import type {
+	TurnPcm,
+	VoiceTurn,
+} from "../../../../../api/domains/voice-dialogue/contracts";
 import type {
 	VoiceResponseEvent,
 	VoiceResponseOwner,
@@ -21,6 +27,16 @@ export function createVoicePrefetch(
 	id: string,
 	owner: VoiceResponseOwner,
 ) {
+	const receiver = createPcmReceiver();
+	const feeds = new Map<
+		number,
+		{ feed: PcmFeed; chunk: NonNullable<VoiceTurn["audioChunks"]>[number] }
+	>();
+	const resetPcm = () => {
+		receiver.clear();
+		for (const { feed } of feeds.values()) feed.discard();
+		feeds.clear();
+	};
 	let generation: number | undefined;
 	let available = true;
 	let retired = false;
@@ -39,6 +55,7 @@ export function createVoicePrefetch(
 		confirmation = undefined;
 	}
 	function clear() {
+		resetPcm();
 		releasePlaybackWait();
 		for (const index of entries.keys()) forget(index);
 	}
@@ -47,7 +64,7 @@ export function createVoicePrefetch(
 		available &&
 		(generation === undefined || generation === version);
 	function request(version: number, index: number) {
-		if (!permits(version)) return;
+		if (!permits(version) || feeds.has(index)) return;
 		const saved = entries.get(index);
 		if (saved?.version === version) return saved.download;
 		forget(index);
@@ -68,11 +85,47 @@ export function createVoicePrefetch(
 		return download;
 	}
 	return {
+		get streaming() {
+			return feeds.size > 0;
+		},
+		pcm: (index: number) => feeds.get(index)?.feed,
+		release: (index: number) => feeds.delete(index),
+		chunks() {
+			return [...feeds.values()].map((f) => f.chunk);
+		},
+		receive({ frame, audioGeneration }: TurnPcm) {
+			if (
+				retired ||
+				!available ||
+				(generation !== undefined && audioGeneration < generation)
+			)
+				return false;
+			if (audioGeneration !== generation) resetPcm();
+			generation = audioGeneration;
+			const feed = receiver.receive(frame);
+			if (frame.phase === "begin") {
+				if (feeds.has(frame.index) || feeds.size >= 3)
+					throw new Error("speech_audio_backpressure");
+				const { index, text, delivery } = frame;
+				feeds.set(index, { feed, chunk: { index, text, delivery } });
+				releasePlaybackWait();
+				return true;
+			}
+			if (frame.phase === "discard") feeds.delete(frame.index);
+			return false;
+		},
 		get retired() {
 			return retired;
 		},
 		publish(event: Extract<VoiceResponseEvent, { type: "snapshot" }>) {
 			if (retired) return;
+			if (
+				generation !== undefined &&
+				(event.audioGeneration ?? -1) < generation &&
+				!event.terminal
+			)
+				return;
+			if (event.terminal || generation !== event.audioGeneration) resetPcm();
 			generation = event.audioGeneration;
 			available = !event.terminal;
 			for (const [index, entry] of entries)

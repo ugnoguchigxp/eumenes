@@ -44,9 +44,12 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function openVoice(options?: Parameters<typeof createSettingsBackend>[0]) {
+function openVoice(
+	options?: Parameters<typeof createSettingsBackend>[0],
+	available = catalog,
+) {
 	const backend = createSettingsBackend(options);
-	backend.client.larmVoices.mockResolvedValue(catalog);
+	backend.client.larmVoices.mockResolvedValue(available);
 	const view = render(
 		<Screens backend={backend} start="voice-input" cache={newCache(backend)} />,
 	);
@@ -344,4 +347,59 @@ test("the change review names values as the screen that owns the field does: lan
 	// The review screen has no options of its own: it reads them where the fields were registered.
 	await screen.findByText("ヘッドセットのマイク");
 	expect(screen.queryByText("mic-test")).toBeNull();
+});
+
+test("fixed voices disable the old settings and preserve them while saving the current voice and transport", async () => {
+	const initial = createSettingsBackend().saved();
+	const old = {
+		voice: "previous",
+		style: "previous-style",
+		pitchScale: 0.05,
+		speed: 1.1,
+		intonationScale: 1.2,
+	};
+	Object.assign(initial.larm, old);
+	const fixed = (value: number) => ({
+		minimum: value,
+		maximum: value,
+		default: value,
+	});
+	const { backend } = openVoice(
+		{ initial },
+		{
+			model: catalog.model,
+			default_voice: "first",
+			voices: ["first", "second"].map((id) => ({
+				id,
+				display_name: id,
+				styles: [],
+				capabilities: {
+					speed: fixed(1.4),
+					pitch_scale: fixed(0),
+					intonation_scale: fixed(1),
+				},
+			})),
+		},
+	);
+	const voices = await screen.findByLabelText("日本語の声");
+	expect(voices).toHaveProperty("value", "first");
+	expect(screen.getByLabelText("キャラクター")).toHaveProperty(
+		"disabled",
+		true,
+	);
+	fireEvent.click(screen.getByText("詳細設定"));
+	for (const name of [/話す速さ/, /声の高さ/, /抑揚/])
+		for (const field of screen.getAllByLabelText(name))
+			expect(field).toHaveProperty("disabled", true);
+	const transport = screen.getByLabelText("日本語の読み上げ方式");
+	expect(transport).toHaveProperty("value", "websocket");
+	fireEvent.change(transport, { target: { value: "http" } });
+	fireEvent.change(voices, { target: { value: "second" } });
+	fireEvent.click(saveButton());
+	await screen.findByText("変更を適用しました");
+	expect(backend.saved().larm).toMatchObject({
+		...old,
+		streamVoice: "second",
+		speechTransport: "http",
+	});
 });

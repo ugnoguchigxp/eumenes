@@ -4,6 +4,10 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
+2026-12-13　初回実装済み　[自発行動の改善計画](agency-initiative-improvement-plan-2026-12-13.md)・[実装と受入結果](verification/agency-initiative-implementation-2026-12-13.md)　[初回調査と修正](agency-initiative-2026-12-13.md)・[再レビュー](verification/agency-initiative-review-2026-12-13.md)。調査済みと判定された後の再検討、記憶更新時の再計画、質問待ちと伝達結果の確認。
+
+2026-12-13　[Web Blender への集約の実装計画](web-blender-implementation-plan-2026-12-13.md)・[設計と互換性確認](web-blender-consolidation-2026-12-13.md)　作品管理・旧作と下書きの引継ぎ、実測・書き出し、旧担当の廃止。[実装結果と確認範囲](verification/web-blender-consolidation-2026-12-13.md)。
+
 2026-12-13　設計案　[機能別 SDK 化と独立プロジェクトへの移管](sdk-refactoring-2026-12-13/README.md)　[複数セッションの分担と開始手順](sdk-refactoring-2026-12-13/sessions.md)・[本体から除く処理と残す責務](sdk-refactoring-2026-12-13/eumenes.md)・[受入と切り戻し](sdk-refactoring-2026-12-13/release.md)。各プロジェクトの実装計画は全体計画から参照。
 
 2026-12-13　[知識グラフと行動試験](verification/curiosity/graph.md)・通常環境は無効　[Eumenes Curiosity　空き時間に次の問いを見つける](curiosity-integration-2026-12-13.md)・[本体の実装計画](curiosity-implementation-plan-2026-12-13.md)・[検証記録](verification/curiosity/README.md)　tarball の受入、待機・中断・復旧、合成試験と切り戻し、実資料と WorldModel への接続条件。

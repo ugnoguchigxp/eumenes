@@ -27,6 +27,10 @@ import {
 } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
 import type { AgencyHostDeps } from "./host-types";
+import {
+	adoptedSpeechInput,
+	memoryInputCurrent,
+} from "./always-on-plan-memory";
 import { prepareResearch } from "./research-admission";
 import {
 	briefingProvenance,
@@ -72,7 +76,7 @@ export const ASSIGNMENT_TTL_MS = 2 * 60 * 60 * 1000;
 type SpeakTicket = Extract<AgendaTicket, { kind: "speak" }>;
 
 export type ResearchOutcome =
-	| { status: "started" }
+	| { status: "started"; taskId?: string }
 	| { status: "retry"; code: string }
 	| { status: "failed"; code: string; refusal?: "recorded" | "repeated" };
 
@@ -99,11 +103,6 @@ function markResearchAccepted(
 	return { status: "started" };
 }
 
-/**
- * Hands one research ticket of the agent to the toolchain: the ticket is saved with the checkpoint first (it is
- * what authorizes the work), then the work is started in the writer. After a restart the same item may come back with
- * a new ticket: the work already running for it is taken over, never started twice.
- */
 /** How many of the conversation's notes a requested research is told of (title and summary). */
 const BRIEFED_NOTES = 5;
 /** The longest user's words a requested research is handed. */
@@ -319,6 +318,9 @@ export async function startResearch(input: {
 				: "agency_no_research_capability",
 		);
 	if (prepared.reason) return fail(prepared.reason);
+	const plan = c.planInputs.get(ticket.itemId);
+	if (plan && !deps.store.read((db) => memoryInputCurrent(deps, db, plan)))
+		return fail("agency_reference_stale");
 	if (input.now() >= deadline) return fail("agency_research_admission_expired");
 	if (taken && taken.revisionId !== prepared.revisionId) {
 		discard(taken);
@@ -332,7 +334,9 @@ export async function startResearch(input: {
 		question: ticket.text,
 		at: ticket.at,
 		refs: [...ticket.refs],
-		inputs: [...prepared.context.sources],
+		inputs: [
+			...new Set([...prepared.context.sources, ...(plan?.sources ?? [])]),
+		],
 		pendingAdmission: true,
 		...(assignment
 			? {
@@ -397,15 +401,16 @@ export async function startResearch(input: {
 		for (let attempt = 0; attempt < 5 && !saved; attempt++)
 			saved = await input.save();
 		if (!saved) throw new Error("agency_checkpoint_stale");
-		await deps.store.write((db) => {
+		const taskId = await deps.store.write((db) => {
 			if (!input.current(db) || !c.tickets.includes(held))
 				throw new Error("agency_origin_stale");
 			if (
 				!currentInput(deps, db, { sources: held.inputs, complete: true }) ||
-				(held.noteSearch && !noteInputsCurrent(deps, db, held.inputs))
+				(held.noteSearch && !noteInputsCurrent(deps, db, held.inputs)) ||
+				(plan && !memoryInputCurrent(deps, db, plan))
 			)
 				throw new Error("agency_reference_stale");
-			deps.state!.startInTransaction(db, {
+			return deps.state!.startInTransaction(db, {
 				rootId: workRoot(c, held.id),
 				conversationId: c.id,
 				epoch: c.epoch,
@@ -430,7 +435,8 @@ export async function startResearch(input: {
 				outboundIntervalMs: 0,
 			});
 		});
-		return started();
+		started();
+		return { status: "started", taskId: taskId ?? undefined };
 	} catch (error) {
 		const code = toErrorCode(error, "agency_research_failed");
 		if (code === "request_conflict") return fail(code, held);
@@ -486,6 +492,7 @@ export async function deliverSpeak(input: {
 	c: AgendaScope;
 	ticket: SpeakTicket;
 	at: number;
+	memory?: readonly InputContext[];
 	/**
 	 * Inside the writer: the origin is still current (`stale` when not), and the user can be spoken to (`busy` while
 	 * they type, are answered or are read to).
@@ -520,10 +527,11 @@ export async function deliverSpeak(input: {
 			...seenRefs(deps, c, at),
 		]);
 		if (!context.complete) throw new Error("agency_origin_stale");
+		const adopted = adoptedSpeechInput(deps, db, context, input.memory);
 		// The epoch fence of the record; the gap between utterances is the agent's own pacing.
 		if (!deps.state!.claimDispatchInTransaction(db, c.id, c.epoch, at, 0))
 			throw new Error("agency_dispatch_interval");
-		c.proposals.set(messageId, context);
+		c.proposals.set(messageId, adopted);
 		for (const old of c.proposals.keys()) {
 			if (c.proposals.size <= 16) break;
 			c.proposals.delete(old);
@@ -537,7 +545,7 @@ export async function deliverSpeak(input: {
 				findingWorkRefs: findingWorkRefs(c, ticket.refs),
 				...(ticket.emotion ? { emotion: emotionName(ticket.emotion) } : {}),
 			},
-			input: context,
+			input: adopted,
 		});
 		if (status === "appended" && report)
 			deps.goalWork!.reportedInTransaction(db, report, messageId);

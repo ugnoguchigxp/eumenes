@@ -282,6 +282,9 @@ export const settingsSchema = z
 				profile: z.string().trim().min(1).max(200).optional(),
 				audience: z.enum(["saaa-desktop", "same-host"]),
 				voice: z.string().max(200),
+				/** New clients may request PCM for ordinary Japanese replies. */
+				speechTransport: z.enum(["websocket", "http", "wav"]).optional(),
+				streamVoice: z.string().trim().max(200).optional(),
 				/** Routes English stretches of spoken text to the catalog's English voice. */
 				englishSpeechEnabled: z.boolean().optional(),
 				/** Legacy fields accepted for stored documents; English voices and speed are fixed. */

@@ -1,3 +1,4 @@
+import { speechPcmAccept } from "../../api/domains/voice-dialogue/contracts";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { voiceDialogueClient } from "../../client/voice-dialogue";
@@ -11,8 +12,32 @@ import type { Run } from "../../api/domains/dialogue/contracts";
 import type { RunSpeechEvent } from "../../api/domains/voice-dialogue/contracts";
 const id = { runId: "fixture-run", sessionId: crypto.randomUUID() };
 let generationId = crypto.randomUUID();
+let previous = generationId;
 let sink: ReadableStreamDefaultController<Uint8Array> | undefined;
 let closed = false;
+let pcmSink: ReadableStreamDefaultController<Uint8Array> | undefined;
+function pcm(
+	index: number,
+	phase: "begin" | "data" | "end",
+	offset: number,
+	late = false,
+) {
+	note(phase, index);
+	const frame = {
+		index,
+		requestId: "req-" + index,
+		phase,
+		offset,
+		...(phase === "begin" ? { text: "先行再生。" } : {}),
+		...(phase !== "end" ? { audio: btoa("\0".repeat(19200)) } : {}),
+	};
+	const value = { ...id, generationId: late ? previous : generationId, frame };
+	pcmSink?.enqueue(
+		new TextEncoder().encode(
+			"event: pcm\ndata: " + JSON.stringify(value) + "\n\n",
+		),
+	);
+}
 const events: Array<{ type: string; index?: number; at: number }> = [];
 const note = (type: string, index?: number) =>
 	events.push({ type, index, at: performance.now() });
@@ -35,6 +60,8 @@ const client = voiceDialogueClient({
 			new ReadableStream({
 				start(controller) {
 					sink = controller;
+					if (new Headers(init?.headers).get("Accept") === speechPcmAccept)
+						pcmSink = controller;
 					note("connected");
 					init?.signal?.addEventListener("abort", () => {
 						if (!closed) {
@@ -133,6 +160,7 @@ function Fixture() {
 	useEffect(() => {
 		window.runSpeechFixture = {
 			events: () => events,
+			pcm,
 			audio(index) {
 				note("received", index);
 				send({
@@ -145,6 +173,7 @@ function Fixture() {
 				});
 			},
 			replace() {
+				previous = generationId;
 				generationId = crypto.randomUUID();
 				send({ ...id, type: "generation", generationId });
 			},
@@ -152,6 +181,7 @@ function Fixture() {
 				send({ ...id, type: "error", reason: "tts_failed" });
 			},
 			mute() {
+				note("interrupt");
 				setEnabled(false);
 			},
 			finish() {
@@ -180,6 +210,7 @@ declare global {
 	interface Window {
 		runSpeechFixture: {
 			events(): typeof events;
+			pcm: typeof pcm;
 			audio(index: number): void;
 			replace(): void;
 			fail(): void;

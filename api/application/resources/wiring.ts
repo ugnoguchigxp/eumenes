@@ -1,4 +1,4 @@
-import { appResources } from "../../../apps/server";
+import { appResources, legacyModelTarget } from "../../../apps/server";
 import {
 	createMarkdownResourceAdapter,
 	type MarkdownService,
@@ -134,7 +134,7 @@ export function buildResources(deps: {
 			track,
 			playlist,
 			createModel3dResourceAdapter({ store, owner }),
-			createParametric3dResourceAdapter({ store }),
+			createParametric3dResourceAdapter({ store, target: legacyModelTarget }),
 			...(deps.personModel ? [deps.personModel] : []),
 			createDrawingResourceAdapter({ store, conversationId: CONVERSATIONS[0] }),
 			...(deps.retireUiCompositions

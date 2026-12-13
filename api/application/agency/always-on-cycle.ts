@@ -1,5 +1,10 @@
 import type { Database } from "bun:sqlite";
 import {
+	keepDecisionInputs,
+	memoryInputCurrent,
+} from "./always-on-plan-memory";
+import { observeSpeech, observeStep, rejection } from "./always-on-observation";
+import {
 	RESEARCH_RETRY_MS,
 	type AgendaTicket,
 	type StepOutcome,
@@ -18,6 +23,7 @@ import {
 	spokenMessageId,
 	SPEECH_BUSY,
 	startResearch,
+	workRoot,
 } from "./always-on-flow";
 import type { AgendaHearing } from "./always-on-heard";
 import {
@@ -141,22 +147,6 @@ export const stepsPromisedOnly = (
 	work: () => WorkObservation | null,
 ) => c.id !== active || work()?.reportPending === true;
 
-const logCalls = (c: AgendaScope, out: StepOutcome) => {
-	for (const call of [
-		out.plan?.call,
-		out.check?.call,
-		out.compose?.call,
-	].filter((x) => x !== undefined))
-		log.info("agency.llm_call", {
-			subjectId: c.id,
-			purpose: "think",
-			outcome: call.code,
-			durationMs: call.latencyMs,
-			promptTokens: call.inputTokens,
-			completionTokens: call.outputTokens,
-		});
-};
-
 /**
  * One step of the agenda agent now (or right after the one running): the agent plans, starts research and picks what
  * to say as its rules allow; the host hands its tickets over. Resolves when the tickets are handled and saved.
@@ -193,6 +183,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			c.controller = controller;
 			c.revision++;
 			let out: StepOutcome;
+			c.stepMemory = {};
 			try {
 				c.stepDiagnostic = diagnosis;
 				c.stepWork = work;
@@ -211,7 +202,8 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 				if (c.controller === controller) c.controller = null;
 			}
 			c.revision++;
-			logCalls(c, out);
+			keepDecisionInputs(c, out);
+			observeStep(c, out);
 			stepThoughts(c, out);
 			const current = () => on() && convs.get(c.id) === c;
 			// A line is for the conversation as the step saw it; a user who is busy only delays it.
@@ -280,7 +272,17 @@ async function handleTicket(
 		}
 		if (outcome.status === "started") {
 			researchThought(c, now(), ticket, "started");
+			log.info("agency.research_admitted", {
+				subjectId: c.id,
+				stepId: ticket.itemId,
+				taskId: outcome.taskId,
+				operationId: workRoot(
+					c,
+					c.tickets.find((t) => t.itemId === ticket.itemId)?.id ?? ticket.id,
+				),
+			});
 		} else if (outcome.status === "retry") {
+			rejection(c, now(), "admission", "retry");
 			log.info("agency.research_retry", {
 				subjectId: c.id,
 				reason: outcome.code,
@@ -288,6 +290,7 @@ async function handleTicket(
 			});
 			c.agent.researchStarted(ticket.id, false, now());
 		} else {
+			rejection(c, now(), "admission", "refused");
 			if (outcome.refusal !== "repeated") {
 				researchThought(c, now(), ticket, "refused");
 				log.info("agency.research_unavailable", {
@@ -336,18 +339,23 @@ async function handleTicket(
 			: "ok";
 	};
 	let deliveredAt: number | null = null;
+	const plan = c.planInputs.get(ticket.itemId);
+	const draft =
+		c.draftInput?.itemId === ticket.itemId ? c.draftInput.input : undefined;
+	const memory = [plan, draft].filter((input) => input !== undefined);
 	for (;;) {
 		const at = now();
 		try {
-			// A Live handoff is a proposal the voice session takes; the agent counts it as said.
 			const delivered = await deliverSpeak({
 				deps,
 				c,
 				ticket,
 				at,
 				current: speechAllowed,
+				memory,
 			});
 			deliveredAt = at;
+			observeSpeech(c, ticket, delivered);
 			// What it promised, written into the conversation in charge, waits for a welcome back (a Live line is heard
 			// by the user speaking with it).
 			if (delivered === "appended" && c.id === host.active())
@@ -361,11 +369,21 @@ async function handleTicket(
 			// The user began to type or to be answered in the instant before the line was stored: the line is held
 			// to the end of that, as the agent holds a line it wrote ahead, and not said if they spoke meanwhile.
 			if (reason === SPEECH_BUSY && (await host.idle(c))) continue;
+			if (
+				reason === "agency_reference_stale" &&
+				plan &&
+				!deps.store.read((db) => memoryInputCurrent(deps, db, plan))
+			) {
+				c.agent.forget([ticket.itemId]);
+				c.planInputs.delete(ticket.itemId);
+			}
 			log.warn("agency.delivery_failed", { subjectId: c.id, reason });
+			rejection(c, now(), "delivery", "failed");
 			break;
 		}
 	}
 	c.revision++;
+	if (c.draftInput?.itemId === ticket.itemId) delete c.draftInput;
 	if (deliveredAt === null) {
 		c.agent.recordDelivery({
 			ticketId: ticket.id,
@@ -544,6 +562,13 @@ export async function collectAgendaResults(host: ResultHost) {
 		c.kick();
 	}
 	for (const a of adopted) {
+		log.info("agency.research_settled", {
+			subjectId: a.c.id,
+			stepId: a.itemId,
+			operationId: workRoot(a.c, a.ticketId),
+			outcome: a.status,
+			phase: a.reported ? "reported" : "result",
+		});
 		a.c.tickets = a.c.tickets.filter((t) => t.id !== a.ticketId);
 		// An assignment ends with its result: the agent's item holds what came of it.
 		a.c.assignments.delete(a.itemId);

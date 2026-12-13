@@ -21,12 +21,16 @@ export function useVoiceResponse(
 	cache: QueryClient,
 	accepted: AcceptedVoiceResponse | null,
 	onRevoked: (id: string) => void,
+	onPcm: (
+		value: import("../../../../../api/domains/voice-dialogue/contracts").TurnPcm,
+	) => void,
 	onAudioState: (
 		id: string,
 		generation: number | undefined,
 		terminal: boolean,
 	) => void,
 ) {
+	const pcm = useEffectEvent(onPcm);
 	const revoke = useEffectEvent(onRevoked);
 	const changed = useEffectEvent(onAudioState);
 	useEffect(() => {
@@ -101,12 +105,20 @@ export function useVoiceResponse(
 						target = Math.max(target, event.revision);
 						void refresh();
 					},
+					(value) => {
+						if (!active()) return;
+						if (prefetch.receive(value)) {
+							changed(id, value.audioGeneration, false);
+							pcm(value);
+						}
+					},
 				);
 				if (result === "stopped") return;
 			} catch {
 				// Reconnect and read the latest retained snapshot. The server rechecks the screen's authority.
 			}
 			if (active()) {
+				if (prefetch.streaming) return release();
 				prefetch.suspend();
 				reconnect = setTimeout(() => void follow(), retryMs);
 				retryMs = Math.min(4_000, retryMs * 2);

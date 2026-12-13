@@ -165,6 +165,14 @@ export function knownFor(
 	now: number,
 ): KnownItem[] {
 	const items = deps.store.read((db) => currentItems(deps, db, now));
+	return selectKnown(items, call, said).map(knownItem);
+}
+
+function selectKnown(
+	items: StateItems,
+	call: AgendaCall,
+	said: readonly string[],
+) {
 	const wanted = unitsOf(topicOf(call, said));
 	const limit = KNOWN_LIMITS[call.purpose];
 	const chosen = rank(items, wanted, (item) => item.value.text).slice(0, limit);
@@ -173,10 +181,48 @@ export function knownFor(
 			if (chosen.length >= limit) break;
 			if (!chosen.includes(item)) chosen.push(item);
 		}
-	return chosen.map((item) => ({
-		id: item.itemId,
-		text: `${item.value.polarity === "negated" ? "（否定）" : ""}${item.value.text}`,
-	}));
+	return chosen;
+}
+
+const knownItem = (item: StateItems[number]): KnownItem => ({
+	id: item.itemId,
+	text: `${item.value.polarity === "negated" ? "（否定）" : ""}${item.value.text}`,
+});
+
+export const memoryGeneration = (deps: AgencyHostDeps, db: Database) =>
+	deps.memory.referenceInputs?.generationInTransaction(db) ?? "";
+
+export type PlanMemory = { generation: string; version: string };
+
+/** The same bounded selection supplies the plan and determines whether a commit brought it new information. */
+export function planMemoryInTransaction(
+	deps: AgencyHostDeps,
+	db: Database,
+	said: readonly string[],
+	now: number,
+	generation = memoryGeneration(deps, db),
+) {
+	const items = selectKnown(
+		currentItems(deps, db, now),
+		{ purpose: "plan" },
+		said,
+	);
+	const review = reviewRefs(deps, db);
+	const terms = suppressedTerms(deps, db);
+	const visible = items.filter(
+		(item) =>
+			!review.has(`memory:${item.itemId}`) &&
+			!touchesSuppressedTerm(terms, item.value.text),
+	);
+	return {
+		known: visible.map(knownItem),
+		input: {
+			generation,
+			version: JSON.stringify(
+				visible.map((item) => [item.itemId, item.updatedSeq]),
+			),
+		} satisfies PlanMemory,
+	};
 }
 
 /**
@@ -386,6 +432,9 @@ export function heldMemoryRefs(
 	]);
 }
 
-/** What a call is given of `c`'s talk, for the host's selections. */
-export const saidOf = (c: Pick<AgendaScope, "agent">): string[] =>
-	c.agent.view().said.map((s) => s.text);
+/** Rank memory against the user's words. The plan still sees both speakers in its conversation. */
+export const userWordsOf = (c: Pick<AgendaScope, "agent">): string[] =>
+	c.agent
+		.view()
+		.said.filter((s) => s.who === "user")
+		.map((s) => s.text);

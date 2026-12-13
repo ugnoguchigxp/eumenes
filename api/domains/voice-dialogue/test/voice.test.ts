@@ -1,4 +1,3 @@
-import type { LarmPort } from "../../larm";
 import { withVoiceAuthority } from "./voice-fixture";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -26,7 +25,7 @@ import { createVoiceDialogue, migrations as voiceMigrations } from "..";
 import { SpeechSentences } from "../service/sentences";
 import { Hono } from "hono";
 import { registerVoiceDialogue } from "..";
-import type { InferencePort } from "../../inference";
+import { voiceInference, type TtsInference } from "../../inference";
 import { hostDelivery, type SpeechPreparation } from "../../delivery";
 import { testConversationAgent } from "./conversation-agent.fixture";
 
@@ -105,7 +104,11 @@ test("voice capture to ASR, dialogue, TTS; duplicate utterance is ignored", asyn
 					: store.write(operation),
 			close: () => store.close(),
 		};
-		const voice = createVoiceDialogue(voiceStore, dialogue, larm);
+		const voice = createVoiceDialogue(
+			voiceStore,
+			dialogue,
+			voiceInference(larm),
+		);
 		const sessionId = crypto.randomUUID(),
 			utteranceId = crypto.randomUUID();
 		voice.start(sessionId, 1);
@@ -171,7 +174,7 @@ test("restart cancels the run of a stale voice turn so no old answer is spoken",
 			larm,
 			queue,
 		});
-		const voice = createVoiceDialogue(store, dialogue, larm);
+		const voice = createVoiceDialogue(store, dialogue, voiceInference(larm));
 		const sessionId = crypto.randomUUID();
 		const utteranceId = crypto.randomUUID();
 		voice.start(sessionId, 1);
@@ -190,7 +193,7 @@ test("restart cancels the run of a stale voice turn so no old answer is spoken",
 			larm,
 			queue: queue2,
 		});
-		const voice2 = createVoiceDialogue(store, dialogue2, larm);
+		const voice2 = createVoiceDialogue(store, dialogue2, voiceInference(larm));
 		await voice2.recover();
 		await dialogue2.recover();
 		await queue2.recover();
@@ -266,7 +269,7 @@ async function evictionHarness(
 		close: async () => {},
 	});
 	let now = Date.parse("2026-10-10T00:00:00.000Z");
-	const voice = createVoiceDialogue(store, dialogue, larm, () =>
+	const voice = createVoiceDialogue(store, dialogue, voiceInference(larm), () =>
 		new Date(now).toISOString(),
 	);
 	const ids: string[] = [];
@@ -443,7 +446,7 @@ test("stopping a session fences acceptance waiting in the writer queue", async (
 	const voice = createVoiceDialogue(
 		store,
 		{} as ReturnType<typeof createDialogueService>,
-		larm,
+		voiceInference(larm),
 	);
 	try {
 		const session = crypto.randomUUID(),
@@ -469,16 +472,16 @@ test("replay splits finished text into clauses and synthesizes on demand", async
 	const spoken: string[] = [];
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-replay-"));
 	const store = openStore(join(dir, "db.sqlite3"), []);
-	const voice = createVoiceDialogue(
-		store,
-		{} as never,
-		{
-			speak: async (text: string) => {
+	const voice = createVoiceDialogue(store, {} as never, {
+		asr: {},
+		turns: {},
+		tts: {
+			speak: async (text) => {
 				spoken.push(text);
 				return wav;
 			},
-		} as unknown as LarmPort,
-	);
+		},
+	});
 	try {
 		expect(voice.replaySentences("今日は晴れです。明日は雨です。")).toEqual([
 			"今日は晴れです。",
@@ -510,15 +513,7 @@ test("replay HTTP returns the adopted Laya motion with the same audio and suppor
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-replay-motion-"));
 	const store = openStore(join(dir, "db.sqlite3"), []);
 	let synthesis = 0;
-	const port: InferencePort = {
-		status: () => ({ state: "ready", capabilities: ["tts"] }),
-		answer: async () => {
-			throw new Error("unexpected_answer");
-		},
-		transcribe: async () => {
-			throw new Error("unexpected_transcribe");
-		},
-		close: async () => {},
+	const port: TtsInference = {
 		speak: async () => {
 			synthesis++;
 			return wav;
@@ -538,7 +533,11 @@ test("replay HTTP returns the adopted Laya motion with the same audio and suppor
 			};
 		},
 	};
-	const service = createVoiceDialogue(store, {} as never, port);
+	const service = createVoiceDialogue(store, {} as never, {
+		asr: {},
+		tts: port,
+		turns: {},
+	});
 	const app = new Hono();
 	registerVoiceDialogue(app, service);
 	const request = () =>
@@ -568,15 +567,7 @@ test("host delivery reaches synthesis only for a clause of its own message, with
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-replay-host-"));
 	const store = openStore(join(dir, "db.sqlite3"), []);
 	const prepared: Array<SpeechPreparation | undefined> = [];
-	const port: InferencePort = {
-		status: () => ({ state: "ready", capabilities: ["tts"] }),
-		answer: async () => {
-			throw new Error("unexpected_answer");
-		},
-		transcribe: async () => {
-			throw new Error("unexpected_transcribe");
-		},
-		close: async () => {},
+	const port: TtsInference = {
 		speak: async () => wav,
 		speakWithDelivery: async (_text, _signal, preparation) => {
 			prepared.push(preparation);
@@ -605,7 +596,11 @@ test("host delivery reaches synthesis only for a clause of its own message, with
 				? { text: "そっか。つらかったね。", delivery: own }
 				: null,
 	};
-	const service = createVoiceDialogue(store, dialogue as never, port);
+	const service = createVoiceDialogue(store, dialogue as never, {
+		asr: {},
+		tts: port,
+		turns: {},
+	});
 	try {
 		const a = await service.replaySpeech(
 			"そっか。",
@@ -697,7 +692,7 @@ test.each([
 				},
 				close: async () => {},
 			});
-			const voice = createVoiceDialogue(store, dialogue, larm);
+			const voice = createVoiceDialogue(store, dialogue, voiceInference(larm));
 			const sessionId = crypto.randomUUID(),
 				utteranceId = crypto.randomUUID();
 			voice.start(sessionId, 1);
@@ -744,12 +739,18 @@ test("a failed turn stores only a machine-readable error code", async () => {
 			transcribe: async () => {
 				throw new Error(thrown);
 			},
+			answer: async () => {
+				throw new Error("unexpected_answer");
+			},
+			speak: async () => {
+				throw new Error("unexpected_speech");
+			},
 			close: async () => {},
-		} as unknown as LarmPort);
+		});
 		const voice = createVoiceDialogue(
 			store,
 			{} as ReturnType<typeof createDialogueService>,
-			larm,
+			voiceInference(larm),
 		);
 		try {
 			const session = crypto.randomUUID(),
@@ -818,7 +819,7 @@ test("linking a run to a cancelled turn rolls the run back", async () => {
 		cancelling = voice.cancel(id);
 		return f.dialogue.submitVoice(...args);
 	};
-	voice = createVoiceDialogue(f.store, racing, f.larm);
+	voice = createVoiceDialogue(f.store, racing, voiceInference(f.larm));
 	try {
 		const sessionId = crypto.randomUUID();
 		voice.start(sessionId, 1);

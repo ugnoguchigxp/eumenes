@@ -2,7 +2,7 @@ import type { RunViewing } from "../../dialogue/contracts";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Database } from "bun:sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { InferencePort } from "../../inference";
+import type { VoiceTurnInference } from "../../inference";
 import type { SpeechPreparation } from "../../delivery";
 import type { VoiceTurn } from "../contracts";
 import type { Speech } from "./speech-state";
@@ -206,7 +206,7 @@ function watchSpokenAnswer({
 export function createVoiceResponder({
 	store,
 	dialogue,
-	larm,
+	turns,
 	advance,
 	createSpeech,
 	audio,
@@ -215,7 +215,10 @@ export function createVoiceResponder({
 }: {
 	store: SqliteStore;
 	dialogue: DialogueService;
-	larm: InferencePort;
+	turns: Pick<
+		VoiceTurnInference,
+		"validRequest" | "snapshotFor" | "skipInTransaction"
+	>;
 	advance: VoiceAdvance;
 	createSpeech: (
 		id: string,
@@ -236,7 +239,7 @@ export function createVoiceResponder({
 		viewing?: RunViewing,
 	) => {
 		controller.signal.throwIfAborted();
-		if (!transcriptionRequestIds.every((id) => larm.validRequest?.(id)))
+		if (!transcriptionRequestIds.every((id) => turns.validRequest?.(id)))
 			throw new Error("permission_revoked");
 		let run: Awaited<ReturnType<DialogueService["submitVoice"]>>;
 		try {
@@ -261,7 +264,7 @@ export function createVoiceResponder({
 		}
 
 		const snapshot = store.read((db) =>
-			larm.snapshotFor?.(db, turn.utteranceId),
+			turns.snapshotFor?.(db, turn.utteranceId),
 		);
 		const autoSpeak = !snapshot || snapshot.voice.autoSpeak;
 		const live: SpokenBindings = {
@@ -304,7 +307,7 @@ export function createVoiceResponder({
 		try {
 			if (autoSpeak) {
 				await store.write((db) =>
-					larm.skipInTransaction?.(db, turn.utteranceId, "tts"),
+					turns.skipInTransaction?.(db, turn.utteranceId, "tts"),
 				);
 				controller.signal.throwIfAborted();
 				preparation = {
@@ -383,7 +386,7 @@ export function createVoiceResponder({
 				});
 				if (!live.speech)
 					await store.write((db) =>
-						larm.skipInTransaction?.(db, turn.utteranceId, "tts"),
+						turns.skipInTransaction?.(db, turn.utteranceId, "tts"),
 					);
 				await advance(turn.utteranceId, live.speech ? "played" : "completed");
 				return;
@@ -396,7 +399,7 @@ export function createVoiceResponder({
 					reason: "auto_speak_disabled",
 				});
 				await store.write((db) =>
-					larm.skipInTransaction?.(db, turn.utteranceId, "tts"),
+					turns.skipInTransaction?.(db, turn.utteranceId, "tts"),
 				);
 				await advance(turn.utteranceId, "completed");
 				return;

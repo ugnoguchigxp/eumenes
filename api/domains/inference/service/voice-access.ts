@@ -1,7 +1,7 @@
 import type { SettingsService, Settings } from "../../settings";
 import type { LarmPort } from "../../larm";
 import type { SpeechPreparation } from "../../delivery";
-import type { Receipt, SpeechOverride } from "../contracts";
+import type { Receipt, SpeechOverride, SpeechPcm } from "../contracts";
 import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("inference");
 
@@ -29,6 +29,7 @@ export function createVoiceAccess({
 		delta?: (text: string) => void,
 		override?: SpeechOverride,
 		preparation?: SpeechPreparation,
+		pcm?: SpeechPcm,
 	) => Promise<Receipt>;
 }) {
 	const flights = new Map<string, Flight>();
@@ -130,8 +131,21 @@ export function createVoiceAccess({
 			text: string,
 			signal: AbortSignal,
 			preparation?: SpeechPreparation,
+			pcm?: SpeechPcm,
 		) => {
-			const receipt = await synthesize(text, signal, undefined, preparation);
+			// A provisional stream has exactly one screen and one generation. It cannot join a replay.
+			const receipt =
+				pcm && settings.get().larm.speechTransport !== "wav"
+					? await standaloneReceipt(
+							"tts",
+							text,
+							signal,
+							undefined,
+							undefined,
+							preparation,
+							pcm,
+						)
+					: await synthesize(text, signal, undefined, preparation);
 			return {
 				wav: receipt.value as Uint8Array,
 				delivery: receipt.delivery,

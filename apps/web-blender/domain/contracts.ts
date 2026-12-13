@@ -103,6 +103,15 @@ export const blenderPropose = z.strictObject({
 	change,
 	expectations: z.array(check).max(32),
 });
+const title = z.string().trim().min(1).max(120);
+const createProject = z.strictObject({
+	type: z.literal("createProject"),
+	title,
+	source: z.string().min(1).max(65536),
+});
+export const blenderProposeV2 = blenderPropose.extend({
+	change: z.discriminatedUnion("type", [...change.options, createProject]),
+});
 export const blenderCandidate = z.strictObject({ id: z.uuid() });
 const base = { sceneId, baseRevision: version, viewId: z.uuid() };
 export const blenderReview = z.strictObject({
@@ -118,7 +127,7 @@ export const blenderManual = z.strictObject({
 	values: vector,
 	pivot: z.enum(["center", "bottom", "origin"]),
 });
-const report = z
+export const report = z
 	.object({
 		parts: z.record(
 			name,
@@ -129,9 +138,23 @@ const report = z
 					bbox_max: vector,
 					bottomCenter: vector.optional(),
 					volume: z.number(),
+					tris: version.optional(),
+					surface_area: z.number().optional(),
+					watertight: z.boolean().optional(),
 				})
 				.passthrough(),
 		),
+		isolated: z.array(name).optional(),
+		warnings: z.array(z.string()).optional(),
+		findings: z
+			.array(
+				z.object({
+					severity: z.string(),
+					code: z.string(),
+					message: z.string(),
+				}),
+			)
+			.optional(),
 		contacts: z.array(
 			z.object({ a: name, b: name, kind: z.string() }).passthrough(),
 		),
@@ -144,7 +167,24 @@ const report = z
 		),
 	})
 	.passthrough();
+export const project = z.object({
+	id: version,
+	title,
+	latest: version,
+	version,
+	updatedAt: z.string(),
+	size: vector.nullable(),
+});
+export const projectVersion = z.object({
+	projectId: version,
+	revision: version,
+	title,
+	createdAt: z.string(),
+	size: vector.nullable(),
+});
 export const savedScene = z.object({
+	projectId: version.optional(),
+	projectTitle: title.optional(),
 	sceneId,
 	revision: version,
 	source: z.string(),
@@ -189,11 +229,15 @@ export const candidate = summary.extend({
 export type Snapshot = z.infer<typeof savedScene>;
 export type Candidate = z.infer<typeof candidate>;
 export type Live = {
+	versions?: z.infer<typeof projectVersion>[];
 	scene: Snapshot;
 	candidates: z.infer<typeof summary>[];
 	candidateVersion: number;
+	libraryVersion?: number;
+	projects?: z.infer<typeof project>[];
 };
 export type Job = {
+	projectId?: number;
 	id: string;
 	sceneId: string;
 	revision: number;
@@ -202,11 +246,32 @@ export type Job = {
 	candidateId: string;
 	workRef?: string;
 	selectedId: string | null;
-	operation: "manual" | "propose" | "adopt" | "cancel" | "discard";
-	proposal?: z.infer<typeof blenderPropose>;
+	operation: "manual" | "propose" | "adopt" | "cancel" | "discard" | "manage";
+	legacy?: {
+		id: string;
+		draft: boolean;
+		version: number;
+		projectId: string | null;
+	};
+	manage?: {
+		projectId: number;
+		version: number;
+		action: { type: "rename"; title: string } | { type: "delete" };
+	};
+	proposal?:
+		| z.infer<typeof blenderProposeV2>
+		| {
+				change:
+					| { type: "openProject"; projectId: number; revision: number }
+					| { type: "restore"; revision: number };
+				expectations: [];
+		  };
 	hash?: string | null;
 };
 export type Outcome = {
+	projectId?: number;
+	projectTitle?: string;
+	size?: number[];
 	status: string;
 	revision?: number;
 	glbHash?: string;
@@ -232,6 +297,33 @@ export const blenderReviewForm = z.strictObject({
 	id: z.uuid(),
 	hash: z.union([z.literal(""), digest]),
 	decision: blenderReview.shape.decision,
+});
+const libraryAction = z.enum([
+	"create",
+	"open",
+	"rename",
+	"delete",
+	"restore",
+	"import",
+	"renameOld",
+	"deleteOld",
+]);
+const digits = z.string().regex(/^[1-9][0-9]*$/);
+export const blenderProjectForm = z.strictObject({
+	...screenFields,
+	action: libraryAction,
+	id: z.union([z.uuid(), digits]).optional(),
+	version: digits.optional(),
+	title: title.optional(),
+	draft: z.enum(["true", "false"]).optional(),
+});
+export const blenderProject = z.strictObject({
+	...base,
+	action: libraryAction,
+	id: z.union([z.uuid(), digits]).optional(),
+	version: version.optional(),
+	title: title.optional(),
+	draft: z.boolean().optional(),
 });
 const decimal = z
 	.string()

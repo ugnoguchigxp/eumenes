@@ -41,6 +41,8 @@
 
 ## 再現手順
 
+以下は Curiosity 0.2.0 を収録したコミット `41e65667` で実行する。0.3.0 の確認結果は[検索の検証記録](search.md)を参照。
+
 ```sh
 bun install --offline --frozen-lockfile --ignore-scripts
 bun scripts/verify-curiosity.ts vendor/curiosity/eumenes-curiosity-0.2.0-d22d9fcd083d.tgz d22d9fcd083d87ac3c982dda3537343bf5aaf9e4d9eff2077a41cc00b6c7fa7c

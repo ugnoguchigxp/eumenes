@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { ttsInference } from "..";
 import { cleanup, setup, wav, freshSignal } from "./inference.fixture";
 import { waitFor } from "../../../infrastructure/wait-for";
 afterEach(async () => {
@@ -150,4 +151,50 @@ test("different voice settings or text are separate syntheses", async () => {
 	voice.release("違う文です。");
 	await text;
 	expect(voice.started).toEqual(["別です。", "別です。", "違う文です。"]);
+});
+
+test("after cancelling provisional PCM, REST waits for the socket terminal and a late writer loses authority", async () => {
+	const terminal = Promise.withResolvers<void>();
+	const calls: string[] = [];
+	const output: number[] = [];
+	let late: (() => void) | undefined;
+	const h = await setup({
+		localSpeech: async (text, signal, options) => {
+			calls.push(text);
+			const pcm = options?.pcm;
+			if (!pcm) return wav();
+			pcm.drain?.(terminal.promise);
+			pcm.sent?.();
+			pcm.write(Uint8Array.of(1, 2));
+			late = () => pcm.write(Uint8Array.of(3, 4));
+			return new Promise<Uint8Array>((_, reject) =>
+				signal.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
+				}),
+			);
+		},
+	});
+	const stop = new AbortController();
+	const tts = ttsInference(h.inference);
+	const first = tts.speakWithDelivery!(
+		"最初、",
+		stop.signal,
+		undefined,
+		(_id, bytes) => output.push(...bytes),
+	);
+	first.catch(() => {});
+	await waitFor(() => !!late);
+	const next = h.inference.speak("別の試聴。", freshSignal());
+	stop.abort();
+	try {
+		expect(late!).toThrow();
+		await Bun.sleep(15);
+		expect(calls).toEqual(["最初、"]);
+		expect(output).toEqual([1, 2]);
+	} finally {
+		terminal.resolve();
+	}
+	await expect(first).rejects.toBeDefined();
+	expect(await next).toEqual(wav());
+	expect(calls).toEqual(["最初、", "別の試聴。"]);
 });

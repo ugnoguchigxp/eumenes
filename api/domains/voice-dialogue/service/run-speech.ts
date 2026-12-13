@@ -1,13 +1,21 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { InferencePort } from "../../inference";
+import type { TtsInference, VoiceTurnInference } from "../../inference";
 import type { RunSpeechPlayed } from "../contracts";
 import { createRunSpeechSession } from "./run-speech-session";
 
 export type RunSpeechDeps = {
 	store: SqliteStore;
 	dialogue: DialogueService;
-	larm: InferencePort;
+	tts: Pick<TtsInference, "speak" | "speakWithDelivery">;
+	turns: Pick<
+		VoiceTurnInference,
+		| "liveRequest"
+		| "validRequest"
+		| "requestFor"
+		| "isPlaybackScreen"
+		| "onChange"
+	>;
 	clock: () => string;
 	externalActive: () => boolean;
 	claim: (screenId: string, runId: string) => void;
@@ -17,7 +25,7 @@ export type RunSpeechDeps = {
 export function createRunSpeech(deps: RunSpeechDeps) {
 	const sessions = new Map<string, ReturnType<typeof createRunSpeechSession>>();
 	return {
-		open(runId: string, screenId: string, signal: AbortSignal) {
+		open(runId: string, screenId: string, signal: AbortSignal, pcm = false) {
 			signal.throwIfAborted();
 			if (deps.externalActive()) throw new Error("live_legacy_voice_disabled");
 			if (sessions.size >= 8) throw new Error("voice_audio_capacity");
@@ -25,6 +33,7 @@ export function createRunSpeech(deps: RunSpeechDeps) {
 			const id = crypto.randomUUID();
 			const session = createRunSpeechSession(deps, {
 				id,
+				pcm,
 				runId,
 				screenId,
 				signal,

@@ -191,3 +191,95 @@ test("a prefetched clause waits for renewed authority after a disconnect", async
 		)
 		.toEqual([0, 1]);
 });
+
+test("the first PCM plays while data and done are held; only the final sample permits played", async ({
+	page,
+}) => {
+	await expect
+		.poll(async () =>
+			(await trace(page)).some((e) => e.type === "ack" && e.index === 0),
+		)
+		.toBe(true);
+	const events = () =>
+		page.evaluate(() =>
+			window.voiceResponseFixture.events().filter((e) => e.index === 1),
+		);
+	await page.evaluate(() => window.voiceResponseFixture.pcm(1, "begin", 0));
+	await expect(page.getByTestId("subtitle")).toHaveText("先行再生。", {
+		timeout: 3000,
+	});
+	expect((await events()).map((e) => e.type)).toEqual(["begin", "started"]);
+	await page.evaluate(() => {
+		window.voiceResponseFixture.pcm(1, "data", 19200);
+		window.voiceResponseFixture.pcm(1, "end", 38400);
+	});
+	expect((await events()).some((e) => e.type === "ack")).toBe(false);
+	await expect
+		.poll(async () => (await events()).some((e) => e.type === "ack"))
+		.toBe(true);
+	const t = await events();
+	expect(t.map((e) => e.type)).toEqual([
+		"begin",
+		"started",
+		"data",
+		"end",
+		"ended",
+		"ack",
+	]);
+	expect(t[4]!.at - t[1]!.at).toBeGreaterThan(700);
+	console.info("pcm to playback ms", Math.round(t[1]!.at - t[0]!.at));
+});
+test("cancellation stops scheduled PCM and ignores late audio", async ({
+	page,
+}) => {
+	await expect
+		.poll(async () =>
+			(await trace(page)).some((e) => e.type === "ack" && e.index === 0),
+		)
+		.toBe(true);
+	await page.evaluate(() => {
+		window.voiceResponseFixture.pcm(1, "begin", 0);
+		window.voiceResponseFixture.pcm(1, "data", 19200);
+	});
+	await expect(page.getByTestId("subtitle")).toHaveText("先行再生。", {
+		timeout: 3000,
+	});
+	await page.evaluate(() => {
+		window.voiceResponseFixture.revoke();
+		window.voiceResponseFixture.pcm(1, "data", 38400);
+	});
+	await expect(page.getByTestId("subtitle")).toBeEmpty();
+	const t = await page.evaluate(() => window.voiceResponseFixture.events());
+	expect(
+		t
+			.filter(
+				(e) =>
+					e.index === 1 &&
+					["started", "interrupted", "ack", "ended", "fetch"].includes(e.type),
+			)
+			.map((e) => e.type),
+	).toEqual(["started", "interrupted"]);
+	console.info(
+		"interruption to stop ms",
+		(
+			t.find((e) => e.type === "interrupted")!.at -
+			t.find((e) => e.type === "interrupt")!.at
+		).toFixed(1),
+	);
+});
+test("losing the ownership stream stops PCM already scheduled on the device", async ({
+	page,
+}) => {
+	await expect
+		.poll(async () =>
+			(await trace(page)).some((e) => e.type === "ack" && e.index === 0),
+		)
+		.toBe(true);
+	await page.evaluate(() => window.voiceResponseFixture.pcm(1, "begin", 0));
+	await expect(page.getByTestId("subtitle")).toHaveText("先行再生。");
+	await page.evaluate(() => window.voiceResponseFixture.disconnect());
+	await expect(page.getByTestId("subtitle")).toBeEmpty();
+	expect(
+		(await trace(page)).filter((e) => e.index === 1).map((e) => e.type),
+	).toEqual(["begin", "started", "interrupted"]);
+});

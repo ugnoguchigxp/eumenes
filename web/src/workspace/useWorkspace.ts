@@ -154,24 +154,12 @@ export function useWorkspace({
 	const watchTimerRun = useTimerArtifacts(client, openTimer, runs.data);
 	const submit = useSubmit(client, "main");
 	const cancel = useCancel(client, "main");
-	// Filled once the screens are known below; a spoken message refers to what is shown, like a typed one.
+	// A spoken message refers to the same item shown on screen as a typed one.
 	const viewingNow = useRef<() => RunViewing | undefined>(() => undefined);
-	const voiceClient = useMemo<EumenesClient>(
-		() => ({
-			...client,
-			voiceCommit: (id, revision, viewing, timing, screenId) =>
-				client.voiceCommit(
-					id,
-					revision,
-					viewing ?? viewingNow.current(),
-					timing,
-					screenId,
-				),
-		}),
-		[client],
-	);
+	const voiceClient = useVoiceClient(client, viewingNow);
 	const [screenOutput] = useState(() => createScreenOutput());
 	const [screenId] = useState(() => crypto.randomUUID());
+	const interruptReading = useRef<() => void>(() => {});
 	const voice = useVoiceDialogue(
 		voiceClient,
 		store,
@@ -179,6 +167,7 @@ export function useWorkspace({
 		settings.data?.voice,
 		screenOutput.noticeQuiet,
 		screenId,
+		() => interruptReading.current(),
 	);
 	const sound = useScreenSound(client, screenOutput, voice, screenId);
 	const timerAudio = useNotificationAudio(
@@ -246,6 +235,9 @@ export function useWorkspace({
 		retry: false,
 		onSuccess: (data) => {
 			cache.setQueryData([queryRoots.larm, client.identity], data);
+			void cache.invalidateQueries({
+				queryKey: [queryRoots.larmVoices, client.identity],
+			});
 			client.reconnectChanges();
 			void invalidateAllButLive(cache);
 		},
@@ -262,7 +254,7 @@ export function useWorkspace({
 		agentName: settings.data?.general.agentName,
 		runSignature: latestRun ? `${latestRun.id}:${latestRun.status}` : "",
 	});
-	useAutomaticSpeech({
+	const stopReading = useAutomaticSpeech({
 		runs: runs.data,
 		messages: conversation.data?.messages,
 		enabled: !live.active && settings.data?.voice.autoSpeak,
@@ -274,6 +266,9 @@ export function useWorkspace({
 		screen: sound,
 		speaker: specialist.session,
 	});
+	useEffect(() => {
+		interruptReading.current = stopReading;
+	}, [stopReading]);
 	const currentViewing = useCurrentViewing(
 		specialist.viewing,
 		artifacts.active,
@@ -291,7 +286,17 @@ export function useWorkspace({
 		watchTimerRun,
 		currentViewing,
 		specialist.addresseeNow,
-		voice.takeInputOwnership,
+		() => {
+			if (settings.data?.voice.bargeIn !== false) {
+				stopReading();
+				if (
+					voice.turn &&
+					["responding", "synthesizing", "ready"].includes(voice.turn.status)
+				)
+					voice.interrupt();
+			}
+			voice.takeInputOwnership();
+		},
 	);
 	const edit = usePromptEdit({
 		client,
@@ -349,3 +354,24 @@ export function useWorkspace({
 }
 
 export type WorkspaceState = ReturnType<typeof useWorkspace>;
+
+function useVoiceClient(
+	client: EumenesClient,
+	viewingNow: { current: () => RunViewing | undefined },
+) {
+	return useMemo<EumenesClient>(
+		() => ({
+			...client,
+			voiceCommit: (id, revision, viewing, timing, screenId, pcm) =>
+				client.voiceCommit(
+					id,
+					revision,
+					viewing ?? viewingNow.current(),
+					timing,
+					screenId,
+					pcm,
+				),
+		}),
+		[client, viewingNow],
+	);
+}

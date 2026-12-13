@@ -8,11 +8,18 @@ import {
 } from "./web-blender/application/resource";
 import { migrations as blenderMigrations } from "./web-blender/domain";
 import { registerBlender } from "./web-blender/application/routes";
+export const legacyModelTarget = (id: string) => ({
+	adapterRef: blenderRef,
+	targetRef: "old-" + id,
+});
 export const appResources = (store: SqliteStore) => [
 	createBlenderResource(store),
 ];
-export const appRoutes = (store: SqliteStore) => ({
-	mount: (app: import("hono").Hono) => registerBlender(app, store),
+export const appRoutes = (
+	store: SqliteStore,
+	models?: import("./contracts").ModelArchive,
+) => ({
+	mount: (app: import("hono").Hono) => registerBlender(app, store, models),
 });
 import type { ObservedSources } from "../api/domains/memory";
 import type { InferencePort } from "../api/domains/inference";
@@ -76,12 +83,14 @@ export const appAdapterDescriptions: Array<
 
 /** The sources of results memory keeps from the apps' screens, with the label their evidence is shown under. */
 export const appObservedSources: ObservedSources = new Map([
+	["web-blender", "Web Blender の作品"],
 	[OTHELLO_RESULT_SOURCE, "オセロの終局結果"],
 	[CHESS_RESULT_SOURCE, "チェスの終局結果"],
 ]);
 
 /** What the host passes to the apps once it exists. */
 export type AppHostPorts = {
+	models?: import("./contracts").ModelArchive;
 	/** The conversation's notice input, once the dialogue exists (absent: nothing is told). */
 	dialogue?: () => AppDialogue | undefined;
 	recordObservedResult?: RecordObservedResult;

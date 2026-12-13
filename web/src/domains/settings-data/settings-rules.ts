@@ -80,6 +80,7 @@ export function createRuleOf({
 			maxLength: field.maxLength,
 			defaultValue: field.defaultValue,
 		};
+		if (field.path === "$.larm.streamVoice" && !voice.fixed) return null;
 		const value = String(readPath(effective, field.path, target) ?? "");
 		switch (field.path) {
 			case "$.live.model":
@@ -107,6 +108,7 @@ export function createRuleOf({
 					"再制作待ち（以前の通知音）",
 				);
 				break;
+			case "$.larm.streamVoice":
 			case "$.larm.voice": {
 				rule.options = selectedOptions(
 					[
@@ -121,10 +123,16 @@ export function createRuleOf({
 					value,
 					"保存されたキャラクター（一覧で確認できません）",
 				);
-				rule.disabled = !voice.catalog;
+				rule.disabled =
+					(field.path === "$.larm.voice" && voice.fixed) || !voice.catalog;
 				break;
 			}
+			case "$.larm.autoIntonation":
+			case "$.larm.autoStrength":
+				rule.disabled = voice.fixed;
+				break;
 			case "$.larm.style":
+				rule.disabled = voice.fixed || voice.selected?.styles.length === 1;
 				rule.options = selectedOptions(
 					[
 						...placeholder(field, "サービスの標準"),
@@ -149,6 +157,7 @@ export function createRuleOf({
 								: "speed"
 					];
 				if (range) {
+					rule.disabled = range.minimum === range.maximum;
 					rule.min = range.minimum;
 					rule.max = range.maximum;
 					rule.defaultValue = String(range.default);

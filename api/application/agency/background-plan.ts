@@ -1,6 +1,32 @@
 import type { LlmPort, LlmRequest } from "eumenes-agency";
-import { planSchema } from "eumenes-agency/agenda";
+import {
+	FIND_TOOLCHAIN,
+	planSchema,
+	type AgendaToolchain,
+	type ReplyCall,
+} from "eumenes-agency/agenda";
 import { z } from "zod";
+
+const searchResult = z.object({
+	candidates: z.array(z.object({ id: z.string().min(1), summary: z.string() })),
+});
+
+/** Only the agenda's copy uses the package's catalog format. The dialogue keeps its original tool exchange. */
+export function planningCall(call: ReplyCall): ReplyCall {
+	if (call.name !== FIND_TOOLCHAIN) return call;
+	let result: unknown;
+	try {
+		result = JSON.parse(call.content);
+	} catch {
+		return call;
+	}
+	const found = searchResult.safeParse(result);
+	if (!found.success) return call;
+	const candidates: AgendaToolchain[] = found.data.candidates.map(
+		({ id, summary }) => ({ toolchain: id, description: summary }),
+	);
+	return { ...call, content: JSON.stringify({ candidates }) };
+}
 
 const addition = planSchema.shape.add.element.extend({
 	researchSource: z.enum(["public", "work"]).nullable(),

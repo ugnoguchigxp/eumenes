@@ -6,6 +6,10 @@ import {
 } from "../../domains/dialogue";
 import type { MemoryService } from "../../domains/memory";
 import type { ExternalOutputPort } from "../../domains/dialogue/contracts/external-output";
+import {
+	voiceInference,
+	type VoiceInferenceSource,
+} from "../../domains/inference";
 import { createVoiceDialogue } from "../../domains/voice-dialogue";
 import { buildLiveVoice } from "./live-voice";
 import type { SpeechRouter } from "../agency/speech";
@@ -92,7 +96,7 @@ export function createLiveBridge() {
 			const voice = createVoiceDialogue(
 				store,
 				dialogue,
-				inference,
+				voiceInference(inference satisfies Required<VoiceInferenceSource>),
 				undefined,
 				() => liveVoice?.live.isActive("main") ?? false,
 			);

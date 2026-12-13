@@ -1,3 +1,4 @@
+import { fixedControls } from "../../../../api/domains/larm/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { EumenesClient } from "../../../../client";
@@ -75,14 +76,17 @@ export function useVoiceTools({
 			!!saved?.larm.baseUrl &&
 			!connectionChanged,
 		retry: false,
-		staleTime: Infinity,
-		refetchOnWindowFocus: false,
+		staleTime: 0,
+		refetchOnWindowFocus: true,
 	});
 	const catalog: VoiceCatalog | undefined =
 		target === "local" && !connectionChanged ? voices.data : undefined;
-	const selected = catalog?.voices.find(
-		(v) => v.id === (effective?.larm.voice || catalog.default_voice),
-	);
+	const fixed = !!catalog?.voices.length && catalog.voices.every(fixedControls);
+	const requested =
+		(fixed ? effective?.larm.streamVoice : undefined) ?? effective?.larm.voice;
+	const selected =
+		catalog?.voices.find((v) => v.id === requested) ??
+		catalog?.voices.find((v) => v.id === catalog.default_voice);
 	// Discovered devices are kept per API identity, so a review screen names the same devices.
 	const cache = useQueryClient();
 	const devicesKey = [queryRoots.settings, client.identity, "devices"] as const;
@@ -110,11 +114,15 @@ export function useVoiceTools({
 	const sample = useVoiceSample(
 		client,
 		{
-			voice: effective?.larm.voice ?? "",
-			style: effective?.larm.style ?? null,
-			speed: effective?.larm.speed,
-			pitchScale: effective?.larm.pitchScale,
-			intonationScale: effective?.larm.intonationScale,
+			voice: selected?.id ?? requested ?? "",
+			...(fixed
+				? {}
+				: {
+						style: effective?.larm.style ?? null,
+						speed: effective?.larm.speed,
+						pitchScale: effective?.larm.pitchScale,
+						intonationScale: effective?.larm.intonationScale,
+					}),
 		},
 		!active || connectionChanged || target !== "local" || !canSample,
 		effective?.voice.outputVolume,
@@ -152,6 +160,7 @@ export function useVoiceTools({
 		notification,
 		completion,
 		catalog,
+		fixed,
 		selected,
 		voices,
 		connectionChanged,

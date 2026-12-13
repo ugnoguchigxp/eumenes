@@ -32,13 +32,14 @@ export function commitIdleInput(
 		return;
 	inputs.committing.add(value.utteranceId);
 	// The transcript is on screen now (this runs with the render that shows it).
+	const negotiation: [string?, true?] = screen ? [screen.id, true] : [];
 	void client
 		.voiceCommit(
 			value.utteranceId,
 			value.revision,
 			undefined,
 			inputs.shown(value.utteranceId),
-			...(screen ? ([screen.id] as const) : ([] as const)),
+			...negotiation,
 		)
 		.then((accepted) => {
 			const state = machine.get();

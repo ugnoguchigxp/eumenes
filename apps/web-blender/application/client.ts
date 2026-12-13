@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { SqliteStore } from "../../../api/infrastructure/sqlite";
 import {
+	project,
+	projectVersion,
+	extent,
 	candidate,
 	savedScene,
 	sceneId,
@@ -15,6 +18,7 @@ const event = z.object({
 	sceneId,
 	revision: version,
 	candidateVersion: z.int().nonnegative(),
+	libraryVersion: version.optional(),
 });
 export const remoteError = (e: unknown) =>
 	e instanceof Error &&
@@ -113,6 +117,9 @@ export function createStudioClient(
 				status: "adopted",
 				revision,
 				glbHash: saved.glbHash,
+				projectId: saved.projectId,
+				projectTitle: saved.projectTitle,
+				size: extent(saved.report),
 				label: saved.label,
 			};
 		};
@@ -124,6 +131,28 @@ export function createStudioClient(
 			const item = await inspect(pin, id);
 			if (item.status === "running") await call(`${path}/cancel`, pin, {});
 		};
+		if (op === "manage" && job.manage) {
+			check();
+			const result = project
+				.extend({ deleted: z.boolean() })
+				.omit({ size: true })
+				.parse(
+					await (
+						await call(
+							"projects/manage",
+							pin,
+							{ ...job.manage, id: job.id, baseRevision: job.revision },
+							signal,
+						)
+					).json(),
+				);
+			if (result.id !== job.manage.projectId) throw Error("revision_conflict");
+			return {
+				status: result.deleted ? "deleted" : "renamed",
+				projectId: result.id,
+				projectTitle: result.title,
+			};
+		}
 		if (!current()) {
 			const existing = await get().catch(() => null);
 			if (existing?.adoptedRevision) return wasSaved(existing.adoptedRevision);
@@ -234,15 +263,59 @@ export function createFeed(client: StudioClient) {
 					for (const line of lines) {
 						if (!line.startsWith("data:")) continue;
 						const next = event.parse(JSON.parse(line.slice(5)));
-						const { sceneId: pin, revision, candidateVersion } = next;
+						const {
+							sceneId: pin,
+							revision,
+							candidateVersion,
+							libraryVersion,
+						} = next;
 						const same =
 							snapshot?.scene.sceneId === pin &&
 							snapshot.scene.revision === revision
 								? snapshot
 								: undefined;
-						if (same && same.candidateVersion >= candidateVersion) continue;
-						const scene =
+						if (
+							same &&
+							same.candidateVersion >= candidateVersion &&
+							same.libraryVersion === libraryVersion
+						)
+							continue;
+						const projects =
+							libraryVersion === undefined
+								? undefined
+								: same?.libraryVersion === libraryVersion
+									? same.projects
+									: z
+											.array(project)
+											.parse(
+												await (
+													await client.call("projects", pin, undefined, active)
+												).json(),
+											);
+						const stored =
 							same?.scene ?? (await client.read(pin, revision, active));
+						const current = projects?.find((p) => p.id === stored.projectId);
+						const scene = current
+							? { ...stored, projectTitle: current.title }
+							: stored;
+						const versions = current
+							? (same?.versions ??
+								z
+									.array(projectVersion)
+									.max(50)
+									.parse(
+										await (
+											await client.call(
+												"projects/" + current.id + "/versions",
+												pin,
+												undefined,
+												active,
+											)
+										).json(),
+									))
+							: undefined;
+						if (versions?.some((v) => v.projectId !== scene.projectId))
+							throw Error("content_changed");
 						const candidates = z
 							.array(summary)
 							.max(30)
@@ -252,7 +325,14 @@ export function createFeed(client: StudioClient) {
 								).json(),
 							);
 						active.throwIfAborted();
-						snapshot = { scene, candidates, candidateVersion };
+						snapshot = {
+							versions,
+							scene,
+							candidates,
+							candidateVersion,
+							projects,
+							libraryVersion,
+						};
 						changed();
 					}
 				}

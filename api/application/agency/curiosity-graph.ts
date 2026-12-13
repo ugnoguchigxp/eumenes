@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { curiosityStorage } from "../../domains/dialogue";
 import type {
 	Claim,
 	EvidenceResult,
@@ -14,6 +15,7 @@ import {
 	type CuriosityHost,
 } from "./curiosity-host";
 import { curiosityHold } from "./curiosity-input";
+import { createCuriositySearch, type SearchPorts } from "./curiosity-search";
 import {
 	interpretPremise,
 	type CuriosityReasoning,
@@ -42,8 +44,11 @@ export type GraphPorts = Pick<
 	> & {
 		mode: "off" | "observe" | "active";
 		reasoning?: CuriosityReasoning;
+		search?: SearchPorts;
 		/** A complete authorized slice, including current owner versions and withdrawals. */
-		input(db: Database): { input: GraphInput; limits: Limits } | null;
+		input(
+			db: Database,
+		): { input: Omit<GraphInput, "previous">; limits: Limits } | null;
 		/** Null unless this conversation is authorized and has a relevant focus. */
 		focus(
 			db: Database,
@@ -53,7 +58,6 @@ export type GraphPorts = Pick<
 		subscribe(wake: () => void): () => void;
 		accept(db: Database, claim: Claim): boolean;
 		finish: Active["finish"];
-		save(db: Database, graph: Graph): void;
 	};
 
 function context({ scope }: Graph) {
@@ -98,19 +102,11 @@ function authorizedMaterial(
 	return m;
 }
 
-/** Optional dependency. This module is never needed to assemble the default host. */
-export async function createGraphDrive(
+function graphReader(
 	ports: GraphPorts,
-): Promise<CuriosityDrive | undefined> {
-	if (ports.mode === "off") return;
-	const {
-		inspectGraph,
-		reconcileGraph,
-		reviewEvidence,
-		selectInquiry,
-		propositionId,
-	} = await import("eumenes-curiosity/graph");
-	function capture(db: Database) {
+	reconcileGraph: typeof import("eumenes-curiosity/graph").reconcileGraph,
+) {
+	return function capture(db: Database) {
 		const row = ports.input(db);
 		if (!row) return null;
 		const { input, limits } = row;
@@ -125,6 +121,7 @@ export async function createGraphDrive(
 			return null;
 		const { graph } = reconcileGraph({
 			...input,
+			previous: curiosityStorage.previous(db, input.world.scope),
 			limits: { maxNodes: limits.maxNodes },
 		});
 		return {
@@ -133,8 +130,28 @@ export async function createGraphDrive(
 			current: { graph },
 			limits,
 		};
-	}
+	};
+}
+
+/** Optional dependency. This module is never needed to assemble the default host. */
+export async function createGraphDrive(
+	ports: GraphPorts,
+): Promise<CuriosityDrive | undefined> {
+	if (ports.mode === "off") return;
+	const {
+		inspectGraph,
+		reconcileGraph,
+		reviewEvidence,
+		selectInquiry,
+		propositionId,
+	} = await import("eumenes-curiosity/graph");
+	const capture = graphReader(ports, reconcileGraph);
+	const retrieval =
+		ports.search && ports.mode === "active"
+			? await createCuriositySearch(ports, ports.search, capture)
+			: undefined;
 	return {
+		...(retrieval && { search: retrieval.search }),
 		judgment(conversationId) {
 			try {
 				return ports.store.readSnapshot((db) => {
@@ -241,6 +258,7 @@ export async function createGraphDrive(
 					if (!next) return false;
 					const { graph } = reconcileGraph({
 						...next.input,
+						previous: curiosityStorage.previous(db, next.input.world.scope),
 						attempts: [
 							...(next.input.attempts ?? []),
 							...(proposal.status === "rejected" ? [proposal.attempt] : []),
@@ -252,7 +270,7 @@ export async function createGraphDrive(
 						graph.scope.scope !== prior.scope
 					)
 						return false;
-					ports.save(db, graph);
+					curiosityStorage.save(db, graph);
 					return true;
 				},
 			});
@@ -261,6 +279,7 @@ export async function createGraphDrive(
 			let closed = false;
 			let interpreting: AbortController | undefined;
 			function interrupt() {
+				retrieval?.interrupt();
 				interpreting?.abort();
 				host.interrupt();
 			}
@@ -340,7 +359,7 @@ export async function createGraphDrive(
 									updated.scope.scope !== graph.scope.scope
 								)
 									throw new Error("lost_scope");
-								ports.save(db, updated);
+								curiosityStorage.save(db, updated);
 								last = ready.key;
 								return review;
 							});
@@ -360,7 +379,7 @@ export async function createGraphDrive(
 							current.revision !== ready.graph.revision
 						)
 							return false;
-						ports.save(db, current);
+						curiosityStorage.save(db, current);
 						return true;
 					});
 					if (!saved || ready.graph.coverage !== "complete") return;

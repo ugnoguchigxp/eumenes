@@ -82,6 +82,7 @@ export function createAgendaCheckpoints(input: {
 		// A records pass in flight is not kept (it read the words as they were).
 		c.forgetSeq++;
 		// Thoughts carry no refs: any forget takes them all off the screen.
+		delete c.lastRejection;
 		if (c.thoughts.length) {
 			c.thoughts = [];
 			c.thoughtsChanged();

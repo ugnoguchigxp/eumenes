@@ -238,6 +238,12 @@ export type AgentAttemptRevocation = {
 	/** Requests (by subject) the purge leaves standing: the run that made the forget answers it. */
 	exceptSubjects?: readonly string[];
 };
+export type SpeechPcm = (
+	requestId: string,
+	bytes: Uint8Array,
+	delivery?: SpeechDelivery,
+) => void;
+
 export interface InferencePort {
 	/** Exact usage of a finished receipt, for domain-owned metered workers. */
 	usageOfInTransaction?(
@@ -370,6 +376,7 @@ export interface InferencePort {
 		text: string,
 		signal: AbortSignal,
 		preparation?: SpeechPreparation,
+		pcm?: SpeechPcm,
 	): Promise<{
 		wav: Uint8Array;
 		delivery?: SpeechDelivery;
@@ -413,6 +420,7 @@ export interface InferencePort {
 		signal: AbortSignal,
 		preparation?: SpeechPreparation,
 		session?: CallSession,
+		pcm?: SpeechPcm,
 	): Promise<Receipt>;
 	executeStream?(
 		requestId: string,

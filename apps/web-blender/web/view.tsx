@@ -4,14 +4,27 @@ import type { ArtifactRequest } from "@eumenes/artifact-ui/contracts";
 import { Parametric3dViewer } from "../../../web/src/domains/parametric3d";
 import type { CadCamera } from "../../../web/src/domains/parametric3d";
 import type { Parametric3dApi } from "../../../web/src/domains/parametric3d";
+import { Library, type LibraryPort } from "./library";
+import { Measurements } from "./measurements";
 import "./studio.css";
 
 type Vec = [number, number, number];
-type Report = {
+export type Report = {
 	parts: Record<
 		string,
-		{ size: Vec; bbox_min: Vec; bbox_max: Vec; volume: number }
+		{
+			size: Vec;
+			bbox_min: Vec;
+			bbox_max: Vec;
+			volume: number;
+			tris?: number;
+			surface_area?: number;
+			watertight?: boolean;
+		}
 	>;
+	isolated?: string[];
+	warnings?: string[];
+	findings?: { code: string; message: string }[];
 	checks: {
 		expected: {
 			kind: string;
@@ -27,6 +40,8 @@ type Report = {
 };
 export type Scene = {
 	sceneId: string;
+	projectId?: number;
+	projectTitle?: string;
 	revision: number;
 	glbHash: string;
 	label: string;
@@ -42,12 +57,20 @@ type Summary = {
 	error: string | null;
 };
 export type Candidate = Summary & {
+	original?: {
+		title: string;
+		version: number;
+		draft: boolean;
+		parts: { name: string; size: Vec; volume: number }[];
+	};
 	hash: string | null;
 	report: Report | null;
 	differences: { id: string; name: string; fields: string[]; kind: string }[];
 	outsideScope: unknown[];
 };
 export type StudioData = {
+	projects?: LibraryPort["projects"];
+	libraryVersion?: number;
 	scene: Scene;
 	candidates: Summary[];
 	operations: {
@@ -58,12 +81,15 @@ export type StudioData = {
 	}[];
 	saved: { id: string; label: string; revision: number }[];
 };
-type Download = "glb" | "png" | "forma" | "json";
+type Download =
+	"glb" | "png" | "forma" | "json" | "stl" | "3mf" | "obj" | "step";
 export type BlenderResource = Pick<
 	StudioData,
 	"scene" | "operations" | "saved"
 > & {
 	kind: "web-blender";
+	library: LibraryPort;
+	opening: boolean;
 	revision: number;
 	viewId: string;
 	focus?: string;
@@ -84,6 +110,14 @@ export type BlenderResource = Pick<
 	camera(key: string, value: CadCamera): void;
 	download(format: Download): Promise<void>;
 };
+export type BlenderSnapshot =
+	| BlenderResource
+	| {
+			kind: "web-blender";
+			scene: null;
+			revision: number;
+			library: LibraryPort;
+	  };
 const status: Record<string, string> = {
 	ready: "検査合格",
 	invalid: "要修正",
@@ -93,6 +127,8 @@ const status: Record<string, string> = {
 	adopted: "保存済み",
 	discarded: "破棄済み",
 	cancelled: "取消済み",
+	renamed: "名前を変更しました",
+	deleted: "一覧から削除しました",
 };
 const checks: Record<string, string> = {
 	slope: "傾斜",
@@ -110,8 +146,16 @@ const fields: Record<string, string> = {
 	removed: "削除",
 };
 const round = (n: number) => Number(n.toFixed(3));
-const hidden: string[] = [];
-const outputs: Download[] = ["glb", "png", "forma", "json"];
+const outputs: Download[] = [
+	"glb",
+	"png",
+	"stl",
+	"3mf",
+	"obj",
+	"step",
+	"forma",
+	"json",
+];
 type Send = ReturnType<typeof useAction>["send"];
 
 function Inspector({
@@ -243,6 +287,32 @@ function Review({
 					<p>
 						<strong>{status[c.status]}</strong>　元の版 r{c.baseRevision}
 					</p>
+					{c.original && (
+						<div>
+							<strong>
+								{c.original.title} · {c.original.draft ? "下書き" : "保存版"}
+								{c.original.version}
+							</strong>
+							{!c.original.parts.length && <p>保存時の実測はありません。</p>}
+							{c.original.parts.map((p) => {
+								const next = c.report?.parts[p.name];
+								return (
+									<p key={p.name}>
+										{p.name} · 保存時 {p.size.map(round).join(" × ")} mm ·{" "}
+										{round(p.volume)} mm³
+										<br />
+										再検査{" "}
+										{next
+											? next.size.map(round).join(" × ") +
+												" mm · " +
+												round(next.volume) +
+												" mm³"
+											: "測定不能"}
+									</p>
+								);
+							})}
+						</div>
+					)}
 					{c.error && <p role="alert">{c.error}</p>}
 					{stale && (
 						<p role="alert">
@@ -320,7 +390,23 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 	const action = useAction(request);
 	const data = action.resource;
 	const [failed, fail] = useState(false);
+	const [visibility, hide] = useState<{ key: string; parts: string[] }>();
 	if (data?.kind !== "web-blender") return null;
+	if (data.scene === null)
+		return (
+			<section className="wb-studio">
+				<p>
+					Web Blender に接続待ちです。以前の作品の原稿と実測を確認できます。
+				</p>
+				<Library
+					key={data.library.focused}
+					port={data.library}
+					busy
+					send={action.send}
+				/>
+			</section>
+		);
+	const hidden = visibility?.key === data.modelKey ? visibility.parts : [];
 	const { scene, operations, focus, archived, comparing } = data;
 	const report = (comparing && data.candidate?.report) || scene.report;
 	const last = operations[0];
@@ -334,9 +420,17 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 		<section className="wb-studio" aria-label="Web Blender">
 			<header>
 				<strong>
-					{archived ? "保存版" : comparing ? "候補プレビュー" : "共同編集"}　r
-					{scene.revision}
+					{data.opening
+						? "保存版を読み込み中"
+						: (archived
+								? "保存版"
+								: comparing
+									? "候補プレビュー"
+									: "共同編集") +
+							"　r" +
+							scene.revision}
 				</strong>
+				<span>{scene.projectTitle}</span>
 				<span>
 					{data.online ? "● 同期中" : "接続待ち"}
 					{!archived && last && ` · ${status[last.status] ?? last.status}`}
@@ -363,7 +457,18 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 								: "操作が完了しませんでした。候補と接続を確認してください。")}
 				</div>
 			)}
-			<div className="wb-body">
+			<Library
+				key={data.library.focused}
+				port={data.library}
+				data={data}
+				send={action.send}
+				busy={busy || archived || comparing}
+			/>
+			<div
+				className="wb-body"
+				hidden={data.opening}
+				style={data.opening ? { display: "none" } : undefined}
+			>
 				<div
 					className="wb-model"
 					data-rendered={data.ready ? scene.revision : undefined}
@@ -380,7 +485,7 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 						onCamera={data.camera}
 					/>
 					<div className="wb-parts">
-						{Object.keys(scene.partIds).map((name) => (
+						{Object.keys(report.parts).map((name) => (
 							<button
 								type="button"
 								aria-pressed={name === focus}
@@ -399,6 +504,18 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 							<Review data={data} busy={busy} send={action.send} />
 						</section>
 					)}
+					<Measurements
+						report={report}
+						hidden={hidden}
+						toggle={(name) =>
+							hide({
+								key: data.modelKey,
+								parts: hidden.includes(name)
+									? hidden.filter((n) => n !== name)
+									: [...hidden, name],
+							})
+						}
+					/>
 					<Inspector
 						key={`${scene.sceneId}-${scene.revision}-${focus}`}
 						data={data}
@@ -413,6 +530,12 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 							onChange={(e) => data.show(e.target.value || undefined)}
 						>
 							<option value="">現行版</option>
+							{archived &&
+								!data.saved.some((s) => s.revision === scene.revision) && (
+									<option value={`${scene.sceneId}-${scene.revision}`}>
+										r{scene.revision} · {scene.label}
+									</option>
+								)}
 							{data.saved.map((s) => (
 								<option key={s.id} value={s.id}>
 									r{s.revision} · {s.label}
@@ -432,10 +555,25 @@ export function BlenderView({ request }: { request: ArtifactRequest }) {
 										void data.download(ext).catch(() => fail(true));
 									}}
 								>
-									{["GLB", "四面図", "原稿", "実測"][i]}
+									{
+										[
+											"GLB",
+											"四面図",
+											"STL",
+											"3MF",
+											"OBJ",
+											"STEP",
+											"原稿",
+											"実測",
+										][i]
+									}
 								</button>
 							))}
 						</div>
+						<small>
+							STL は色なし。STEP は形状により平面近似を含みます。
+							{comparing && "書き出し対象は採用済みの版です。"}
+						</small>
 						<details>
 							<summary>保存版の原稿と実測</summary>
 							<small>GLB SHA-256　{scene.glbHash}</small>

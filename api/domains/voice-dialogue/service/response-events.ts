@@ -1,22 +1,31 @@
 import { sseFrame, sseStream } from "../../../infrastructure/sse";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { InferencePort } from "../../inference";
-import type { VoiceResponseEvent, VoiceTurn } from "../contracts";
+import type { VoiceTurnInference } from "../../inference";
+import type { VoiceResponseEvent, VoiceTurn, TurnPcm } from "../contracts";
 import type { Speech } from "./speech-state";
 
 export function voiceResponseEvents(deps: {
 	store: SqliteStore;
-	larm: InferencePort;
+	turns: Pick<VoiceTurnInference, "onPlaybackScreenChanged">;
 	current(): { turn: VoiceTurn; speech?: Speech } | null;
 	signal: AbortSignal;
+	subscribe?: (
+		current: () => { turn: VoiceTurn; speech?: Speech } | null,
+		send: (value: TurnPcm) => void,
+	) => (() => void) | undefined;
 }) {
 	const frame = (event: VoiceResponseEvent) =>
 		sseFrame({ data: JSON.stringify(event) });
 	return sseStream({
 		signal: deps.signal,
-		highWaterMark: 1,
-		lagging: "latest",
+		highWaterMark: deps.subscribe ? 256 : 1,
+		lagging: deps.subscribe ? "disconnect" : "latest",
 		open(sink) {
+			const unsubscribe = deps.subscribe?.(deps.current, (value) =>
+				sink.send(sseFrame({ event: "pcm", data: JSON.stringify(value) })),
+			);
+			if (deps.subscribe && !unsubscribe)
+				return sink.end(frame({ type: "revoked" }));
 			let previous = "";
 			let pending: ReturnType<typeof setTimeout> | undefined;
 			const send = () => {
@@ -32,7 +41,11 @@ export function voiceResponseEvents(deps: {
 					generation: turn.generation,
 					revision: turn.revision,
 					audioGeneration: speech?.generation,
-					indices: terminal ? [] : [...(speech?.chunks.keys() ?? [])],
+					indices: terminal
+						? []
+						: [...(speech?.chunks.values() ?? [])]
+								.filter((c) => !c.streamed)
+								.map((c) => c.index),
 					terminal,
 				});
 				if (next === previous) return;
@@ -47,12 +60,13 @@ export function voiceResponseEvents(deps: {
 					send();
 				}, 0);
 			});
-			const stopPlayback = deps.larm.onPlaybackScreenChanged?.(send);
+			const stopPlayback = deps.turns.onPlaybackScreenChanged?.(send);
 			send();
 			return () => {
 				clearTimeout(pending);
 				stop();
 				stopPlayback?.();
+				unsubscribe?.();
 			};
 		},
 	});

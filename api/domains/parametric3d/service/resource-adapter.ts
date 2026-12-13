@@ -8,10 +8,14 @@ import {
 	type ResourceRef,
 	type ResourceSearch,
 } from "../../resources";
-import { getProject, listProjects, type ProjectRow } from "../repository";
+import {
+	getProject,
+	latestVersion,
+	listProjects,
+	type ProjectRow,
+} from "../repository";
 import { scope } from "./index";
 
-const ADAPTER_REF = "adapter:parametric3d@1";
 const KIND = "parametric3d.model";
 const SEARCH_WINDOW = 200;
 const READ_BUDGET_TOKENS = 560;
@@ -27,6 +31,7 @@ const saved = (db: Database, id: string) => {
 
 export function createParametric3dResourceAdapter(deps: {
 	store: SqliteStore;
+	target: (id: string) => { adapterRef: string; targetRef: string };
 }): ResourceAdapter {
 	const { store } = deps;
 	const refOf = (row: ProjectRow): ResourceRef => ({
@@ -53,10 +58,9 @@ export function createParametric3dResourceAdapter(deps: {
 			return row
 				? {
 						...refOf(row),
-						adapterRef: ADAPTER_REF,
-						targetRef: row.id,
+						...deps.target(row.id),
 						actions: ["open", "read"],
-						preview: `版${row.saved_revision}`,
+						preview: `版${latestVersion(db, row.id)?.version ?? 1}`,
 					}
 				: null;
 		},
@@ -88,7 +92,7 @@ export function createParametric3dResourceAdapter(deps: {
 					})
 				: null;
 			const lines = [
-				`3Dモデル「${titleOf(row)}」（版${row.saved_revision}）`,
+				`3Dモデル「${titleOf(row)}」（版${store.read((db) => latestVersion(db, row.id)?.version) ?? 1}）`,
 				`作成: ${new Date(row.created_at).toISOString()}`,
 				`更新: ${new Date(row.updated_at).toISOString()}`,
 			];

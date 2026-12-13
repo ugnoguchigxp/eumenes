@@ -1,4 +1,7 @@
 import {
+	runPcmSchema,
+	speechPcmAccept,
+	type RunPcm,
 	runSpeechEventSchema,
 	type RunSpeechEvent,
 } from "../api/domains/voice-dialogue/contracts";
@@ -12,6 +15,7 @@ export async function watchRunSpeech(
 	screenId: string,
 	signal: AbortSignal,
 	receive: (event: RunSpeechEvent) => void,
+	pcm?: (value: RunPcm) => void,
 ) {
 	let sessionId: string | undefined;
 	let generationId: string | undefined;
@@ -24,7 +28,7 @@ export async function watchRunSpeech(
 				signal: attempt,
 				headers: {
 					"Content-Type": "application/json",
-					Accept: "text/event-stream",
+					Accept: pcm ? speechPcmAccept : "text/event-stream",
 				},
 			}),
 		{
@@ -36,8 +40,24 @@ export async function watchRunSpeech(
 				invalid: "invalid_speech_stream",
 				tooLarge: "speech_frame_too_large",
 			},
-			onEvent({ data }) {
+			onEvent({ data, event: name }) {
 				if (!data) return;
+				if (name === "pcm" && pcm) {
+					const value = runPcmSchema.parse(JSON.parse(data));
+					if (value.runId !== runId || value.sessionId !== sessionId)
+						throw new Error("speech_stream_mismatch");
+					if (retired.has(value.generationId)) return;
+					if (value.generationId !== generationId)
+						throw new Error("speech_generation_mismatch");
+					if (value.frame.phase === "begin") {
+						if (value.frame.index <= lastIndex)
+							throw new Error("speech_stream_mismatch");
+						lastIndex = value.frame.index;
+					} else if (value.frame.index !== lastIndex)
+						throw new Error("speech_stream_mismatch");
+					pcm(value);
+					return;
+				}
 				const event = runSpeechEventSchema.parse(JSON.parse(data));
 				if (
 					event.runId !== runId ||

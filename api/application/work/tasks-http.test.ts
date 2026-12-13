@@ -60,7 +60,11 @@ function setup() {
 			conversation,
 			larm,
 		}),
-		voice = createVoiceDialogue(store, dialogue, larm);
+		voice = createVoiceDialogue(store, dialogue, {
+			asr: {},
+			tts: { speak: larm.speak },
+			turns: {},
+		});
 	const app = createApp({
 		token,
 		origin: "http://127.0.0.1:5173",

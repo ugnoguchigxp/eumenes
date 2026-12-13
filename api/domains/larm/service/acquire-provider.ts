@@ -1,3 +1,4 @@
+import { japaneseSpeechProvider } from "./speech-providers";
 import {
 	renewLifetime,
 	pendingRenewal,
@@ -32,13 +33,16 @@ export async function acquireProvider(
 	signal: AbortSignal,
 ) {
 	const catalog = current.catalogProviders ?? [];
-	const declared = catalog.find((p) =>
-		name === "tts-english"
-			? p.capability === "speech.tts.english"
-			: name === "system-one"
-				? p.capability === "decision.system-one"
-				: p.name === name,
-	);
+	const declared =
+		name === "tts"
+			? japaneseSpeechProvider(catalog)
+			: catalog.find((p) =>
+					name === "tts-english"
+						? p.capability === "speech.tts.english"
+						: name === "system-one"
+							? p.capability === "decision.system-one"
+							: p.name === name,
+				);
 	if (!declared && name === "tts-english" && !withoutEnglish.has(current)) {
 		const response = record(
 			await readJson(

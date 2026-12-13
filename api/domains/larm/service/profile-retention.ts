@@ -45,7 +45,7 @@ export async function repeatProfile(
 		if (!previous) continue;
 		const provider = created.providers
 			.map(record)
-			.find((item) => item.name === name);
+			.find((item) => item.name === (previous.claimName ?? name));
 		// claimable reflects a short-lived semantic probe cache, not this existing claim.
 		if (
 			!provider ||

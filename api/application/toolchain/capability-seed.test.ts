@@ -146,6 +146,12 @@ test("fresh initialization installs every repository seed and bundle without run
 				.toolchainsInTransaction(db)
 				.find((d) => d.id === "claude-code.repair"),
 		);
+		const active = store.read((db) =>
+			caps.toolchainsInTransaction(db).map((d) => d.id),
+		);
+		expect(active).toContain("model3d.studio");
+		expect(active).not.toContain("parametric3d.studio");
+		expect(active.filter((id) => id === "web-blender.studio")).toHaveLength(1);
 		expect(repair).toMatchObject({
 			functionName: "repair_error",
 			revisionId: "toolchain:claude-code.repair@7",
@@ -256,6 +262,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"app-development/0006-retire",
 		"capabilities/0013-retire-collaboration-task",
 		"capabilities/0014-retire-agency-todos",
+		"capabilities/0015-retire-parametric3d",
 		"dialogue/0043-retire-collaboration-task",
 		"dialogue/0044-confirmation-revision",
 		"dialogue/0045-consumed-confirmation-run",

@@ -160,6 +160,39 @@ music domainのプレイリストは会話/run・検索条件・曲IDを保存�
 
 読取り専用の実接続確認は `bun scripts/music-playback-live.ts --run`。保存済み曲だけを検索・再生し、生成・変更・削除は許可しない。固定試験とは区別して記録する。
 
+## 日本語の音声対話と自動読み上げ
+
+「設定」→「音声と入力」→「読み上げ」で LARM の日本語音声を選ぶ。固定値の声では「日本語の声」を使う。現在の声に合わない旧キャラクター、スタイル、速度、高さ、抑揚は保存したまま適用しない。選んだ声が一覧にないときは `default_voice` を使う。「詳細設定」→「日本語の読み上げ方式」を選んで保存する。
+
+| 方式 | `larm.speechTransport` | 適用先 |
+| --- | --- | --- |
+| WebSocket | `websocket`（未指定時も使用） | 通常の音声対話とチャットの自動読み上げ。発話ごとの ready で対応を確認 |
+| HTTP | `http` | PCM 逐次出力を提供する接続 |
+| REST | `wav` | WAV 専用の接続、従来方式への切り戻し |
+
+方式と声は別々に設定する。固定値の声の選択は `larm.streamVoice` に保存する。以前の合成サービスへ戻すときは REST を選び、そのサービスを日本語に割り当てた公開接続を使う。転送方式を変えても Provider は変わらない。内部 Profile は指定しない。試聴、読み上げ直し、英語音声、従来のクライアントには WAV を返す。Live の音声経路は独立している。
+
+- 保存済み接続の catalog から `speech.tts` を選び、音声用 Agent Connection の当該 Provider を claim する。声一覧は Control の `GET /v1/audio/voices?model=…` から取得し、claim が変わったら再取得する。合成先は同じ claim の検証済み `configuration.fields.baseURL` と `model` に限定する。POST と WebSocket のどちらも backend が TTS 用の Bearer ヘッダーを付ける。
+- 句の採用と再生済み通知を区別するため、確定した言語区間ごとに発話 ID を替える。WebSocket は `/v1/audio/speech/stream` で ready の照合後に text と finish を続けて送る。PCM は 24 kHz、モノラル、s16le。合成時の速度は 1.4、再生速度は 1。取消では cancel を送り、終端を確認できなければソケットを破棄する。認証失効時は次回の合成前に再 claim する。途中から同じ文を送り直したり別の声で読み直したりしない。
+- Web は既存の認証済み SSE に `Accept: text/event-stream; speech=pcm-v1` を指定する。音声手番は確定時にも `pcm: true` を伝え、最初の句が先に確定したら画面の購読を待つ。所有画面へだけ `pcm` イベントを届ける。最初の begin に字幕・音声、後続の data に音声を含め、どちらにも要求 ID・区間番号・バイト位置を付ける。end は合成と採用の成功、discard は未完の区間の破棄を表す。最後のサンプルを再生し終えてから従来の played を送る。
+- 診断は `voice.clause_confirmed`、`inference.speech_sent`、`inference.first_pcm`、Web の `eumenes.audio_playback` の started / interrupted / ended で区別する。本文・音声・認証情報は記録しない。
+
+[先行再生の設計](../spec/streaming-speech-2026-12-13.md) と [検証記録](../spec/verification/streaming-speech-2026-12-13/README.md)。
+
+### バックエンドで音声 SDK を使う
+
+アプリケーションの組み立て時に [inference の公開 API](../api/domains/inference/index.ts) から `asrInference(inference)` または `ttsInference(inference)` を呼び、利用側には必要な操作だけを渡す。通常の音声対話では [voiceInference(inference)](../api/application/media/live-bridge.ts) で同じ推論サービスから `asr`、`tts`、手番と再生権限を扱う `turns` を取り出す。接続の作成と終了は引き続きホストが担当する。
+
+| 用途 | 操作 |
+| --- | --- |
+| 単発の文字起こし | `asr.transcribe(wav, signal)` で文字列を得る。会話への送信は行わない。 |
+| 手番の認識 | `asr.requestFor(db, utteranceId)` で確保済みの要求を探し、`asr.executeRequest(id, wav, signal)` を実行する。世代と状態を再照合し、認識の採用根拠を入力と一緒に保存する。 |
+| 試聴・再読 | `tts.speak(text, signal, override)` は WAV を返す。配信情報も必要なら `tts.speakWithDelivery(text, signal, preparation)` を使う。 |
+| チャットの自動読み上げ | 確定した区間ごとに `tts.speakWithDelivery(text, signal, preparation, pcm)` を呼ぶ。 |
+| 音声手番の句 | `tts.captureSpeechChunkInTransaction(db, utteranceId, index)` で要求を確保し、`tts.executeRequest(id, text, signal, preparation, pcm)` を実行する。公開条件の照合と `tts.acceptInTransaction(db, receipt)` は同じ書き込みで行う。 |
+
+合成と認識の実行中は書き込み処理を占有しない。`pcm(requestId, bytes, delivery)` は合成中に同期的に呼ばれる。WebSocket と HTTP PCM は同じ受け取り方を使い、受信済みの区間を WAV で再生しない。停止には渡した `AbortSignal` を使う。所有画面・世代の確認と再生済み通知は音声対話側に残る。[型・代替実装・逐次受信の試験](../api/domains/inference/test/voice-inference.test.ts)。
+
 ## 日英混在文の読み上げ振分け
 
 読み上げ本文を句読点の句に分け、さらに日本語とラテン文字の境界で区間に分ける（`delivery` の `speechSegments`）。各区間の言語は文字種と語の形だけで決め、LARM の分類器・単語辞書は使わない。日本語を含む句ではラテン文字の通常語が2語以上続く部分を `en` とし、略語（`API`）、コード・アドレス形（`example.com`）、語中に大文字を含む語（`iPhone`）は語数に数えない。全語が大文字始まりの部分は固有名詞として `ja` に残す。日本語を含まない句は通常語が1語以上あれば `en`。規則と評価表は [計画](../spec/.archived/regex-speech-language-routing-plan-2026-10-16.md) と `api/domains/delivery/test/speech-language.test.ts`。

@@ -44,6 +44,23 @@ export const agencyThoughtsSchema = z.object({
 	thoughts: z.array(agencyThoughtSchema),
 });
 
+export const agencyRejectionSchema = z.object({
+	at: z.number(),
+	stage: z.enum(["plan", "check", "compose", "admission", "delivery"]),
+	reason: z.enum([
+		"same_theme",
+		"rule_rejected",
+		"dropped",
+		"covered",
+		"failed",
+		"question_repeat",
+		"declined",
+		"retry",
+		"refused",
+	]),
+});
+export type AgencyRejection = z.infer<typeof agencyRejectionSchema>;
+
 /** Operational metadata only: no observation, memory, prompt or connection contents. */
 export const agencyStatusSchema = z.object({
 	conversationId: z.string(),
@@ -61,6 +78,17 @@ export const agencyStatusSchema = z.object({
 			nextIntervalSec: z.number(),
 		})
 		.nullable(),
+	agenda: z
+		.object({
+			waitingForAnswer: z.boolean(),
+			pausedBy: z.enum(["unavailable", "collaboration", "quiet"]).nullable(),
+			pausedUntil: z.number().nullable(),
+			speechQuietUntil: z.number().nullable(),
+			nextPlanAt: z.number().nullable(),
+			lastRejection: agencyRejectionSchema.nullable(),
+		})
+		.nullable()
+		.default(null),
 	counts: z.object({
 		interests: z.number(),
 		openIntents: z.number(),

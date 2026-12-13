@@ -184,6 +184,7 @@ export function useVoiceDialogue(
 	settings?: Settings["voice"],
 	noticeQuiet?: () => Promise<void>,
 	screenId?: string,
+	onBargeIn?: () => void,
 ) {
 	const cache = useQueryClient();
 	const options = useRef(settings);
@@ -217,22 +218,23 @@ export function useVoiceDialogue(
 		setInputVersion((v) => v + 1);
 	}, [inputSession]);
 	const turn = useVoiceTurn(client, turnId, onInputDisconnect);
+	const player = useVoicePlayback({
+		value: turn.data,
+		client,
+		cache,
+		turnId,
+		machine,
+		controller,
+		options,
+		replacement,
+		setError,
+		setTurnId,
+		setRecognitionId,
+		noticeQuiet,
+		screenId,
+	});
 	const { avatarCue, subtitle, cancelPlayback, screen, releaseResponse } =
-		useVoicePlayback({
-			value: turn.data,
-			client,
-			cache,
-			turnId,
-			machine,
-			controller,
-			options,
-			replacement,
-			setError,
-			setTurnId,
-			setRecognitionId,
-			noticeQuiet,
-			screenId,
-		});
+		player;
 	function submitted(id: string) {
 		inputSession.end(id);
 		clearTimeout(inputDeadline.current);
@@ -352,6 +354,10 @@ export function useVoiceDialogue(
 				},
 				() => {
 					if (!inputLive() || machine.get().session?.failed) return;
+					if (options.current?.bargeIn !== false) {
+						onBargeIn?.();
+						if (player.ownsResponse()) actions.interrupt();
+					}
 					void client
 						.voiceSpeechStarted(next.id, next.generation, screenId)
 						.catch(() => {});
@@ -363,8 +369,6 @@ export function useVoiceDialogue(
 					setError(null);
 					setInputVersion((v) => v + 1);
 					setRecognitionId(nextCandidate.id);
-					// Energy alone cannot distinguish speech from noise. Keep the answer
-					// until the replacement has a nonempty accepted transcript.
 				},
 				createSegmentUploader({
 					client,

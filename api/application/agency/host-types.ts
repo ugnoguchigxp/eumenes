@@ -94,6 +94,7 @@ export type NoteDocumentPort = {
 
 /** Optional per-host inquiry. It cannot register goals, speak or open research tickets. */
 export type CuriosityDrive = {
+	search?: import("./curiosity-search").GraphSearch;
 	judgment(conversationId: string): string | null;
 	connect(
 		attention: () => import("./curiosity-input").CuriosityAvailability["conversations"],

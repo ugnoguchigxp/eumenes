@@ -1,6 +1,6 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { InferencePort } from "../../inference";
+import type { VoiceTurnInference } from "../../inference";
 import type { Speech } from "./speech-state";
 import { get } from "../repository";
 
@@ -8,13 +8,13 @@ import { get } from "../repository";
 export function connectAnnouncementDelivery(
 	store: SqliteStore,
 	dialogue: DialogueService,
-	larm: InferencePort,
+	turns: Pick<VoiceTurnInference, "snapshotFor">,
 	audio: Map<string, Speech>,
 ) {
 	return dialogue.setAnnouncementDelivery?.(async (run, signal) => {
 		const id = run.utteranceId;
 		if (!id) return "full";
-		const snapshot = store.read((db) => larm.snapshotFor?.(db, id));
+		const snapshot = store.read((db) => turns.snapshotFor?.(db, id));
 		// Not spoken: the text is shown whole.
 		if (snapshot && !snapshot.voice.autoSpeak) return "full";
 		const ready = () => {

@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createFixture } from "./fixture";
 import { openFromLauncher } from "./artifact-launcher";
+import {
+	exerciseLibrary,
+	inspectDisconnectedLibrary,
+} from "./web-blender-library";
 import { measureScreens } from "./web-blender-measure";
 const benchmark = process.env.EUMENES_BENCH_BLENDER === "1";
 const mode = process.env.EUMENES_LIVE_BLENDER;
@@ -55,7 +59,12 @@ test("Web Blender shares approved edits, a pinned artifact and rear camera with 
 		await f.ready(studio);
 		await f.launch(
 			["--no-env-file", "scripts/web-blender-fixture-server.ts"],
-			{ WB_PORT, EUMENES_PORT: String(apiPort), EUMENES_ORIGIN: origin },
+			{
+				WB_PORT,
+				EUMENES_PORT: String(apiPort),
+				EUMENES_ORIGIN: origin,
+				EUMENES_BLENDER_UPGRADE: live || benchmark ? "0" : "1",
+			},
 			{ ports: [apiPort] },
 		);
 		await f.ready(`http://127.0.0.1:${apiPort}/api/status`);
@@ -106,7 +115,21 @@ test("Web Blender shares approved edits, a pinned artifact and rear camera with 
 			);
 		};
 		await Promise.all([wb.goto(studio), page.goto(origin)]);
-		await openFromLauncher(page, "Web Blender");
+		if (!live && !benchmark) {
+			const events = "**/api/web-blender/events";
+			await page.route(events, (route) =>
+				route.fulfill({
+					contentType: "text/event-stream",
+					body: "data: offline\n\n",
+				}),
+			);
+			try {
+				await openFromLauncher(page, "Web Blender");
+				await inspectDisconnectedLibrary(page);
+			} finally {
+				await page.unroute(events);
+			}
+		} else await openFromLauncher(page, "Web Blender");
 		await rendered(1);
 		if (!live) {
 			const mcp = spawnSync("bun", ["--no-env-file", "tests/mcp-stdio.ts"], {
@@ -276,6 +299,7 @@ test("Web Blender shares approved edits, a pinned artifact and rear camera with 
 		await button("作業を再開").click();
 		await rendered(4);
 		if (benchmark) await measureScreens(studio, wb, page, 4);
+		else if (!live) await exerciseLibrary(page, wb, rendered, 4, say);
 		expect(errors).toEqual([]);
 	} catch (error) {
 		console.log("browser issues", errors);

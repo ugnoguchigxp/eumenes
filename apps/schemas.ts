@@ -1,4 +1,7 @@
 import {
+	blenderProjectForm,
+	blenderProject,
+	blenderProposeV2,
 	blenderManualForm,
 	blenderReviewForm,
 	blenderManual,
@@ -15,6 +18,9 @@ import { othelloPlay } from "./othello/domain/contracts/play";
  * are imported here: the host's contracts read this without loading any app.
  */
 export const appValidators = {
+	blenderProjectForm,
+	blenderProject,
+	blenderProposeV2,
 	blenderManualForm,
 	blenderReviewForm,
 	blenderManual,

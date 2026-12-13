@@ -23,7 +23,8 @@ export function playClause(
 			};
 			const abort = () => {
 				interrupted = true;
-				if (started && ownsOutput()) target.stopPlayback();
+				if (options.pcm) options.pcm.discard();
+				else if (started && ownsOutput()) target.stopPlayback();
 				finish();
 			};
 			signal.addEventListener("abort", abort, { once: true });
@@ -47,7 +48,7 @@ export function playClause(
 				})
 				.then(
 					() => {
-						if (!started) finish();
+						if (!started && !options.pcm) finish();
 					},
 					(cause) => {
 						signal.removeEventListener("abort", abort);

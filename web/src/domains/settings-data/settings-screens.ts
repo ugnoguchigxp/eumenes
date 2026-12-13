@@ -198,7 +198,11 @@ export function buildInputs({
 									(x) => x.fieldId === field.fieldId && x.target === target.id,
 								)?.length ?? 0,
 							)
-						: toWire(readPath(effective, field.path, target.id)),
+						: rule.disabled && rule.min !== undefined && rule.min === rule.max
+							? String(rule.min)
+							: field.path === "$.larm.streamVoice"
+								? (voice.selected?.id ?? "")
+								: toWire(readPath(effective, field.path, target.id)),
 					...(rule.defaultValue !== undefined
 						? { defaultValue: rule.defaultValue }
 						: {}),
@@ -441,6 +445,9 @@ export function groupsFor(
 		serviceSummary(effective, "tts") +
 		"\n変更は適用後、次の発話から反映します。\n" +
 		status +
+		(voice.fixed
+			? "\n「日本語の声」を使用します。以前のキャラクターと調整値は保存されています。"
+			: "") +
 		(voice.selected?.credit ? "\nクレジット：" + voice.selected.credit : "") +
 		(voice.sample.error ? "\n" + voice.sample.error : "");
 	if (!voice.notification.available)

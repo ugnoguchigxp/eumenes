@@ -59,7 +59,7 @@
 		"@playwright/test": "1.61.1",
 		"@tanstack/react-query": "5.101.0",
 		"bmp-ts": "1.0.9",
-		"eumenes-agency": "file:vendor/agency/eumenes-agency-0.1.21-0d5662113921-f7990b6246d0.tgz",
+		"eumenes-agency": "file:vendor/agency/eumenes-agency-0.1.22-0d5662113921-a8ab675c5453.tgz",
 		"eumenes-interact": "file:vendor/interact/eumenes-interact-0.1.3-eumenes.2-a88153a824ec.tgz",
 		"eumenes-memory": "file:vendor/eumenes-memory/eumenes-memory-0.0.6-a16777d3f9d9.tgz",
 		"eumenes-memory-host": "file:vendor/eumenes-memory-host/eumenes-memory-host-0.2.2-f0408abf80d4.tgz",
@@ -86,7 +86,7 @@
 		"zxing-wasm": "3.1.5"
 	},
 	"optionalDependencies": {
-		"eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.2.0-d22d9fcd083d.tgz"
+		"eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.3.0-5dc9af464e1a.tgz"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "2.4.0",

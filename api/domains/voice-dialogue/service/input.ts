@@ -2,7 +2,11 @@ import { UTTERANCE_MAX_CHARS, type RunViewing } from "../../dialogue/contracts";
 import { measureStage } from "../../../infrastructure/performance";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { AnswerAdoption, InferencePort } from "../../inference";
+import type {
+	AnswerAdoption,
+	AsrInference,
+	VoiceTurnInference,
+} from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { get, lastSequence, update } from "../repository";
 import {
@@ -24,7 +28,8 @@ const log = getLogger("voice-dialogue");
  */
 export function createInputCollector({
 	store,
-	larm,
+	asr,
+	turns,
 	sessions,
 	controllers,
 	respond,
@@ -34,12 +39,16 @@ export function createInputCollector({
 	clock,
 }: {
 	store: SqliteStore;
-	larm: InferencePort;
+	asr: Omit<AsrInference, "transcribe">;
+	turns: Pick<
+		VoiceTurnInference,
+		"skipInTransaction" | "noteAnswerEndInTransaction" | "validInTransaction"
+	>;
 	sessions: Map<string, number>;
 	controllers: Map<string, AbortController>;
 	respond: ReturnType<typeof createVoiceResponder>;
 	assertOwner: (turn: VoiceTurn, screenId?: string) => void;
-	confirmed: (turn: VoiceTurn) => void;
+	confirmed: (turn: VoiceTurn, stream?: AbortSignal) => void;
 	observeSpeechFailure?: (
 		db: Database,
 		failure: {
@@ -62,14 +71,12 @@ export function createInputCollector({
 		wav: Uint8Array,
 		signal: AbortSignal,
 	) {
-		const asrId = store.read((db) =>
-			larm.requestFor?.(db, turn.utteranceId, "asr"),
-		);
-		if (!asrId || !larm.executeRequest) throw new Error("permission_revoked");
+		const asrId = store.read((db) => asr.requestFor?.(db, turn.utteranceId));
+		if (!asrId || !asr.executeRequest) throw new Error("permission_revoked");
 		return measureStage(
 			"voice-dialogue",
 			"asr",
-			() => larm.executeRequest!(asrId, wav, signal),
+			() => asr.executeRequest!(asrId, wav, signal),
 			{ utteranceId: turn.utteranceId },
 		);
 	}
@@ -100,8 +107,8 @@ export function createInputCollector({
 				})
 			)
 				throw new Error("voice_input_stale");
-			larm.skipInTransaction?.(db, turn.utteranceId, "llm");
-			larm.skipInTransaction?.(db, turn.utteranceId, "tts");
+			turns.skipInTransaction?.(db, turn.utteranceId, "llm");
+			turns.skipInTransaction?.(db, turn.utteranceId, "tts");
 			return "completed" as const;
 		}
 		// An empty transcript after a pause carries the pending input forward instead of stranding it
@@ -120,8 +127,8 @@ export function createInputCollector({
 				!update(db, previous.utteranceId, previous.revision, "merged", clock())
 			)
 				throw new Error("voice_input_stale");
-			larm.skipInTransaction?.(db, previous.utteranceId, "llm");
-			larm.skipInTransaction?.(db, previous.utteranceId, "tts");
+			turns.skipInTransaction?.(db, previous.utteranceId, "llm");
+			turns.skipInTransaction?.(db, previous.utteranceId, "tts");
 		}
 		saveInput(db, prepared);
 		if (
@@ -148,10 +155,10 @@ export function createInputCollector({
 				if (current?.status !== "recognizing")
 					throw new Error("permission_revoked");
 				const owned =
-					larm.bindAnswerAuthorityInTransaction &&
-					larm.prepareAnswerAdoptionInTransaction;
+					asr.bindAnswerAuthorityInTransaction &&
+					asr.prepareAnswerAdoptionInTransaction;
 				const asrAdoption = owned?.(db, receipt.requestId, receipt);
-				if (owned ? !asrAdoption : !larm.acceptInTransaction?.(db, receipt))
+				if (owned ? !asrAdoption : !asr.acceptInTransaction?.(db, receipt))
 					throw new Error("permission_revoked");
 				return stage(db, turn, current, {
 					text: receipt.value as string,
@@ -185,7 +192,7 @@ export function createInputCollector({
 						update(db, turn.utteranceId, current.revision, "failed", clock(), {
 							error: reason,
 						});
-						larm.noteAnswerEndInTransaction?.(db, turn.utteranceId, "asr");
+						turns.noteAnswerEndInTransaction?.(db, turn.utteranceId, "asr");
 					})
 					.catch(() => {});
 			}
@@ -211,6 +218,7 @@ export function createInputCollector({
 			revision: number,
 			viewing?: RunViewing,
 			screenId?: string,
+			pcm = false,
 		) {
 			const controller = new AbortController();
 			const { turn, prepared } = await store.write((db) => {
@@ -230,14 +238,14 @@ export function createInputCollector({
 				if (turn.status !== "input_ready")
 					throw new Error("voice_input_not_ready");
 				for (const requestId of prepared.asrRequests)
-					if (!larm.validInTransaction?.(db, requestId))
+					if (!turns.validInTransaction?.(db, requestId))
 						throw new Error("permission_revoked");
 				if (!update(db, id, revision, "responding", clock()))
 					throw new Error("voice_input_stale");
 				return { turn: get(db, id)!, prepared };
 			});
 			if (prepared) {
-				confirmed(turn);
+				confirmed(turn, pcm && screenId ? controller.signal : undefined);
 				controllers.set(id, controller);
 				void withLogContext(
 					{

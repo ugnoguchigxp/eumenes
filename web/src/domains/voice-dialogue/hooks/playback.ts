@@ -116,6 +116,32 @@ export function useVoicePlayback(input: PlaybackInputs) {
 				})
 				.catch(() => {});
 		},
+		({ utteranceId, audioGeneration, preceding }) => {
+			const accepted = current.current;
+			if (!accepted || accepted.id !== utteranceId) return;
+			const value =
+				cache.getQueryData<VoiceTurn>([
+					queryRoots.voiceDialogue,
+					client.identity,
+					utteranceId,
+				]) ?? input.value;
+			if (
+				!value ||
+				value.utteranceId !== utteranceId ||
+				(value.audioGeneration ?? 0) > audioGeneration
+			)
+				return;
+			// Start from the SSE packet. Waiting for the next turn GET adds a round trip.
+			followVoicePlayback({
+				...input,
+				queue,
+				cancelPlayback,
+				setSubtitle,
+				setAvatarCue,
+				response: () => current.current,
+				value: { ...value, audioGeneration, audioChunks: preceding ?? [] },
+			});
+		},
 		(id, generation, terminal) => {
 			if (queue.current?.id !== id) return;
 			if (terminal) {
@@ -145,7 +171,14 @@ export function useVoicePlayback(input: PlaybackInputs) {
 		() => follow(),
 		[input.value, input.turnId, client, response, input.noticeQuiet],
 	);
-	return { avatarCue, subtitle, cancelPlayback, screen, releaseResponse };
+	return {
+		avatarCue,
+		subtitle,
+		cancelPlayback,
+		screen,
+		releaseResponse,
+		ownsResponse: () => !!current.current,
+	};
 }
 
 /** Follows the same voice machine and refs as capture; it owns no second session state. */
@@ -286,38 +319,53 @@ function followVoicePlayback(deps: {
 			};
 			queue.current = playback;
 		}
-		queueChunks(value, playback, {
-			client,
-			owner:
-				accepted && accepted.id === value.utteranceId
-					? { ...accepted.owner, audioGeneration }
-					: undefined,
-			prefetched: (index) => accepted?.prefetch.request(audioGeneration, index),
-			waitForPlayback: accepted?.prefetch.waitForPlayback,
-			cache,
-			controller: () => controller.current,
-			volume: () => options.current?.outputVolume,
-			delivered: (key) => machine.get().delivered.has(key),
-			markDelivered: (key) =>
-				machine.dispatch({ type: "delivered_marked", key }),
-			queued: () => machine.get().player?.epoch === playback.epoch,
-			valid: () => valid() && currentGeneration(),
-			setSubtitle,
-			setAvatarCue,
-			noticeQuiet,
-			fail: (e) => {
-				if (!valid()) return;
-				setError({
-					cause: e,
-					turn: value,
-					playbackPosition: playback.lastCompletedClause ?? null,
-				});
-				controller.current?.stopPlayback();
-				cancelPlayback();
-				machine.dispatch({ type: "turn_released" });
-				void client.voiceCancel(value.utteranceId).catch(() => {});
+		const pendingPcm = accepted?.prefetch.chunks() ?? [];
+		queueChunks(
+			pendingPcm.length
+				? {
+						...value,
+						audioChunks: [...value.audioChunks, ...pendingPcm].sort(
+							(a, b) => a.index - b.index,
+						),
+					}
+				: value,
+			playback,
+			{
+				client,
+				owner:
+					accepted && accepted.id === value.utteranceId
+						? { ...accepted.owner, audioGeneration }
+						: undefined,
+				pcm: accepted?.prefetch.pcm,
+				releasePcm: accepted?.prefetch.release,
+				prefetched: (index) =>
+					accepted?.prefetch.request(audioGeneration, index),
+				waitForPlayback: accepted?.prefetch.waitForPlayback,
+				cache,
+				controller: () => controller.current,
+				volume: () => options.current?.outputVolume,
+				delivered: (key) => machine.get().delivered.has(key),
+				markDelivered: (key) =>
+					machine.dispatch({ type: "delivered_marked", key }),
+				queued: () => machine.get().player?.epoch === playback.epoch,
+				valid: () => valid() && currentGeneration(),
+				setSubtitle,
+				setAvatarCue,
+				noticeQuiet,
+				fail: (e) => {
+					if (!valid()) return;
+					setError({
+						cause: e,
+						turn: value,
+						playbackPosition: playback.lastCompletedClause ?? null,
+					});
+					controller.current?.stopPlayback();
+					cancelPlayback();
+					machine.dispatch({ type: "turn_released" });
+					void client.voiceCancel(value.utteranceId).catch(() => {});
+				},
 			},
-		});
+		);
 		return;
 	}
 

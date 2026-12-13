@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { HostSourceState } from "eumenes-memory";
 import { assertUserState, type StateItem } from "eumenes-memory/sqlite";
 import { sha256Hex } from "../../../infrastructure/digest";
-import { readSettings } from "../repository";
+import { readSettings, inheritMarks } from "../repository";
 import type { CurationDeps } from "./curation-shared";
 import { listAllState } from "./state-snapshot";
 
@@ -13,6 +13,8 @@ export type ObservedResult = {
 	/** The result's id within the source (the saved revision). */
 	id: string;
 	ordinal: number;
+	/** The source owns a series of results for the same work. */
+	replacePrevious?: boolean;
 	text: string;
 };
 
@@ -100,12 +102,42 @@ export function createObservedResultMemory(
 			content: text,
 			ordinal: input.ordinal,
 		};
+		const semanticKey = `${input.source}.result.${input.id}`;
+		let previous: StateItem | undefined;
+		if (input.replacePrevious) {
+			const listed = listAllState(db, { ...scope, includeInactive: false });
+			if (listed.status !== "ok") throw Error("memory_blocked");
+			previous = listed.items.find(
+				(item) =>
+					item.subject === "self" &&
+					item.kind === "personal_fact" &&
+					item.semanticKey === semanticKey &&
+					item.status === "active",
+			);
+			// A manually confirmed or edited fact no longer belongs to the app.
+			if (
+				previous &&
+				(previous.origin !== "agent_inferred" ||
+					!previous.evidence.length ||
+					previous.evidence.some(
+						(e) =>
+							e.kind !== "result" ||
+							e.namespace !== input.source ||
+							e.id !== input.id,
+					) ||
+					previous.value.text === text)
+			)
+				return;
+		}
 		const result = assertUserState(db, {
 			...scope,
 			clock: { atMs: deps.atMs() },
 			kind: "personal_fact",
 			subject: "self",
-			semanticKey: `${input.source}.result.${input.id}`,
+			semanticKey,
+			...(previous
+				? { replaces: { itemId: previous.itemId, revision: previous.revision } }
+				: {}),
 			value: { text, polarity: "affirmed" },
 			origin: "agent_inferred",
 			sources: [source],
@@ -119,6 +151,8 @@ export function createObservedResultMemory(
 				},
 			],
 		});
+		if (result.status === "applied" && previous)
+			inheritMarks(db, [previous.itemId], result.item.itemId);
 		if (result.status !== "applied" && result.status !== "unchanged")
 			throw new Error(`${input.source}_result_memory_failed`);
 	};

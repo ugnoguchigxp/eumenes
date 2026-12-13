@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { openStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
 import type { Run } from "../../dialogue/contracts";
-import type { InferencePort } from "../../inference";
+import type { VoiceTurnInference } from "../../inference";
 import {
 	createVoiceDialogue,
 	migrations as voiceMigrations,
@@ -36,15 +36,26 @@ test("an automatic speech is claimed once, by the playback screen, and only for 
 		get: (id: string) => runs.get(id) ?? null,
 		specialistSession: () => session,
 	} as unknown as DialogueService;
-	const port = {
+	const turns: VoiceTurnInference = {
 		isPlaybackScreen: (id: string) => id === PLAYING,
-	} as unknown as InferencePort;
+	};
 	const app = new Hono();
 	app.onError((error) => {
 		const code = error.message as keyof typeof errorStatus;
 		return Response.json({ error: code }, { status: errorStatus[code] ?? 500 });
 	});
-	registerVoiceDialogue(app, createVoiceDialogue(store, dialogue, port));
+	registerVoiceDialogue(
+		app,
+		createVoiceDialogue(store, dialogue, {
+			asr: {},
+			turns,
+			tts: {
+				speak: async () => {
+					throw new Error("unexpected_speech");
+				},
+			},
+		}),
+	);
 	const claim = async (screenId: string, sourceKey: string) => {
 		const response = await app.request("/api/voice/speech-claims", {
 			method: "POST",

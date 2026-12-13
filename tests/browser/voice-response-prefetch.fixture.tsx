@@ -1,3 +1,4 @@
+import { speechPcmAccept } from "../../api/domains/voice-dialogue/contracts";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -31,6 +32,29 @@ let turn: VoiceTurn = {
 	audioGeneration: 0,
 	audioChunks: [],
 };
+let pcmSink: ReadableStreamDefaultController<Uint8Array> | undefined;
+function pcm(index: number, phase: "begin" | "data" | "end", offset: number) {
+	note(phase, index);
+	const frame = {
+		index,
+		requestId: "req-" + index,
+		phase,
+		offset,
+		...(phase === "begin" ? { text: "先行再生。" } : {}),
+		...(phase !== "end" ? { audio: btoa("\0".repeat(19200)) } : {}),
+	};
+	const value = {
+		utteranceId: turn.utteranceId,
+		generation: turn.generation,
+		audioGeneration: turn.audioGeneration,
+		frame,
+	};
+	pcmSink?.enqueue(
+		new TextEncoder().encode(
+			"event: pcm\ndata: " + JSON.stringify(value) + "\n\n",
+		),
+	);
+}
 const events: Array<{ type: string; index?: number; at: number }> = [];
 function note(type: string, index?: number) {
 	events.push({ type, index, at: performance.now() });
@@ -75,6 +99,8 @@ const client = voiceDialogueClient({
 			return new Response(
 				new ReadableStream<Uint8Array>({
 					start(controller) {
+						if (new Headers(init?.headers).get("Accept") === speechPcmAccept)
+							pcmSink = controller;
 						note("connected");
 						const close = () => {
 							send = undefined;
@@ -213,6 +239,7 @@ function Fixture() {
 }
 window.voiceResponseFixture = {
 	events: () => events,
+	pcm,
 	clause(index: number, replacement = false) {
 		const previous = snapshot;
 		turn = {
@@ -238,6 +265,7 @@ window.voiceResponseFixture = {
 		send?.(snapshot);
 	},
 	revoke(restarted = false) {
+		note("interrupt");
 		revoked = true;
 		if (restarted)
 			turn = {
@@ -253,6 +281,7 @@ declare global {
 	interface Window {
 		voiceResponseFixture: {
 			events(): typeof events;
+			pcm: typeof pcm;
 			clause(index: number, replacement?: boolean): void;
 			disconnect(hold?: boolean): void;
 			confirm(): void;

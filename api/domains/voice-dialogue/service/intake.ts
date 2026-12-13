@@ -1,5 +1,5 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { InferencePort } from "../../inference";
+import type { AsrInference, VoiceTurnInference } from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { asrAuthority, get, insert, lastSequence } from "../repository";
 import { canQueueInput } from "../repository/input";
@@ -8,14 +8,22 @@ import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
 export function createVoiceIntake({
 	store,
-	larm,
+	asr,
+	turns,
 	sessions,
 	touchSession,
 	dispatch,
 	clock,
 }: {
 	store: SqliteStore;
-	larm: InferencePort;
+	asr: Pick<
+		AsrInference,
+		"bindAnswerAuthorityInTransaction" | "prepareAnswerAdoptionInTransaction"
+	>;
+	turns: Pick<
+		VoiceTurnInference,
+		"captureInTransaction" | "snapshotInTransaction"
+	>;
 	sessions: Map<string, number>;
 	touchSession: (id: string) => void;
 	clock: () => string;
@@ -83,9 +91,9 @@ export function createVoiceIntake({
 				revision: 0,
 			};
 			insert(db, turn, clock());
-			const snapshot = larm.snapshotInTransaction?.(db);
+			const snapshot = turns.snapshotInTransaction?.(db);
 			for (const purpose of ["asr", "llm", "tts"] as const) {
-				const request = larm.captureInTransaction?.(
+				const request = turns.captureInTransaction?.(
 					db,
 					utteranceId,
 					purpose,
@@ -95,9 +103,9 @@ export function createVoiceIntake({
 				if (
 					purpose === "asr" &&
 					request &&
-					larm.prepareAnswerAdoptionInTransaction
+					asr.prepareAnswerAdoptionInTransaction
 				)
-					larm.bindAnswerAuthorityInTransaction?.(db, request, (tx) => {
+					asr.bindAnswerAuthorityInTransaction?.(db, request, (tx) => {
 						const state = asrAuthority(tx, turn);
 						return state === "running" && !sessionActive(sessionId, generation)
 							? "ended"

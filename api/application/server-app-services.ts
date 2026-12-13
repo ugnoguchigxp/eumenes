@@ -1,3 +1,4 @@
+import { modelArchive } from "./media/model-archive";
 import { appRoutes } from "../../apps/server";
 import { createComputeHistory } from "../domains/compute";
 import type { Services } from "./server-services";
@@ -5,7 +6,7 @@ import { registerDots } from "./work/dots-http";
 
 export function appServices(s: Services) {
 	return {
-		appsModule: appRoutes(s.store),
+		appsModule: appRoutes(s.store, modelArchive),
 		agency: { ...s.agency, listGoals: s.registeredGoals.list },
 		knowledge: s.knowledge,
 		capabilities: s.toolchain.capabilities,
@@ -39,7 +40,6 @@ export function appServices(s: Services) {
 		objectRecognition: s.objectRecognition,
 		ocr: s.ocr,
 		model3d: s.model3d,
-		parametric3d: { store: s.store, service: s.parametric3d },
 		imageVectorization: s.imageVectorization,
 		video: s.video,
 		scratch: s.scratch,

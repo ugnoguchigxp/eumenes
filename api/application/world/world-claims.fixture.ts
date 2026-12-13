@@ -10,7 +10,7 @@ import {
 	createConversationService,
 } from "../../domains/conversation";
 import { createDialogueService } from "../../domains/dialogue";
-import { createInference } from "../../domains/inference";
+import { createInference, voiceInference } from "../../domains/inference";
 import type { LarmPort } from "../../domains/larm";
 import { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
@@ -282,7 +282,7 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 			settings,
 			conversation,
 			dialogue,
-			voice: createVoiceDialogue(store, dialogue, inference),
+			voice: createVoiceDialogue(store, dialogue, voiceInference(inference)),
 			larm: inference,
 			queue,
 			scheduler: createScheduler(store, queue),

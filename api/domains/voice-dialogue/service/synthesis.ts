@@ -1,8 +1,9 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { InferencePort } from "../../inference";
+import type { TtsInference } from "../../inference";
 import { toErrorCode } from "../../../infrastructure/error-code";
 import type { SpeechPreparation } from "../../delivery";
+import type { PcmTarget } from "./pcm-clause";
 import type { Speech } from "./speech-state";
 import { createSpeechQueue } from "./speech-queue";
 import { get, update } from "../repository";
@@ -12,19 +13,25 @@ const log = getLogger("voice-dialogue");
 export function createSpeechSynthesis({
 	store,
 	dialogue,
-	larm,
+	tts,
 	audio,
 	clock,
 	canSpeak,
 	makeRoomForSpeech,
+	stream,
 }: {
 	store: SqliteStore;
 	dialogue: DialogueService;
-	larm: InferencePort;
+	tts: Omit<TtsInference, "speakWithDelivery">;
 	audio: Map<string, Speech>;
 	clock: () => string;
 	canSpeak: (id: string, runId: string, signal: AbortSignal) => boolean;
 	makeRoomForSpeech: () => void;
+	stream: (
+		id: string,
+		generation: number,
+		signal: AbortSignal,
+	) => Promise<PcmTarget | undefined>;
 }) {
 	return function createSpeech(
 		id: string,
@@ -40,25 +47,41 @@ export function createSpeechSynthesis({
 			preparation,
 			sequence,
 			clock,
-			canSpeak: () => canSpeak(id, runId, controller.signal),
-			async synthesize(text, n, clausePreparation) {
-				const requestId = larm.captureSpeechChunkInTransaction
+			confirmed: (count) =>
+				log.info("voice.clause_confirmed", {
+					utteranceId: id,
+					runId,
+					generation,
+					count,
+				}),
+			canSpeak: () =>
+				audio.get(id)?.generation === generation &&
+				canSpeak(id, runId, controller.signal),
+			stream: () => stream(id, generation, controller.signal),
+			async synthesize(text, n, clausePreparation, signal, write) {
+				const requestId = tts.captureSpeechChunkInTransaction
 					? await store.write((db) =>
-							larm.captureSpeechChunkInTransaction!(db, id, n),
+							tts.captureSpeechChunkInTransaction!(db, id, n),
 						)
 					: undefined;
 				const receipt =
-					requestId && larm.executeRequest
-						? await larm.executeRequest(
+					requestId && tts.executeRequest
+						? await tts.executeRequest(
 								requestId,
 								text,
-								controller.signal,
+								signal,
 								clausePreparation,
+								write &&
+									((actual, bytes, delivery) => {
+										if (actual !== requestId)
+											throw new Error("permission_revoked");
+										write(actual, bytes, delivery);
+									}),
 							)
 						: undefined;
 				const wav = receipt
 					? (receipt.value as Uint8Array)
-					: await larm.speak(text, controller.signal);
+					: await tts.speak(text, signal);
 				return { requestId, receipt, wav };
 			},
 			publish(_chunk, { receipt }, adopt) {
@@ -66,11 +89,13 @@ export function createSpeechSynthesis({
 					const turn = get(db, id);
 					if (
 						!turn ||
+						turn.runId !== runId ||
+						audio.get(id)?.generation !== generation ||
 						!["responding", "synthesizing", "ready"].includes(turn.status) ||
 						controller.signal.aborted
 					)
 						return false;
-					if (receipt && !larm.acceptInTransaction?.(db, receipt))
+					if (receipt && !tts.acceptInTransaction?.(db, receipt))
 						throw new Error("permission_revoked");
 					if (receipt?.delivery && preparation.deliveryScope !== "chunk")
 						dialogue.recordAnswerDeliveryInTransaction?.(

@@ -1,3 +1,4 @@
+import { modelArchive } from "../media/model-archive";
 import { generatedImageInput } from "../media/generated-image-input";
 import { createVideo } from "../../domains/video";
 import { collaborationScript } from "./collaboration-script.fixture";
@@ -46,7 +47,7 @@ import {
 import { migrations } from "../migrations";
 import { createConversationService } from "../../domains/conversation";
 import { createSettings } from "../../domains/settings";
-import { createInference } from "../../domains/inference";
+import { createInference, voiceInference } from "../../domains/inference";
 import { createTtsDictionary } from "../../domains/tts-dictionary";
 import { createQueue } from "../../domains/queue";
 import { createScheduler } from "../../domains/scheduler";
@@ -607,6 +608,7 @@ export async function harness(options: HarnessOptions = {}) {
 	personVisible = personModel?.publicationVisible;
 	const toolchain = await createToolchain(store, queue, inference, web, {
 		apps: {
+			models: modelArchive,
 			dialogue: () => appDialogue,
 			recordObservedResult: memory?.recordObservedResultInTransaction,
 		},
@@ -645,6 +647,17 @@ export async function harness(options: HarnessOptions = {}) {
 		stock: options.stock,
 	});
 	activeCapabilities = toolchain.capabilities;
+	if (parametric3d) {
+		// Only the isolated Forma fixtures can still open the archived specialist.
+		const registered = await store.write((db) =>
+			toolchain.capabilities.importBundleInTransaction(
+				db,
+				dormantBundleFile("parametric3d"),
+				bundleHostOf(toolchain.registry),
+			),
+		);
+		if (registered.issues.length) throw Error("dormant_bundle_rejected");
+	}
 
 	await dotsWork?.setup();
 	const music = options.musicGateway
@@ -819,14 +832,14 @@ export async function harness(options: HarnessOptions = {}) {
 		});
 	}
 	if (options.schedules) scheduler.registerTarget(dialogue.promptTarget);
-	const voice = createVoiceDialogue(store, dialogue, inference);
+	const voice = createVoiceDialogue(store, dialogue, voiceInference(inference));
 	if (terminals) reportFinishedTasks(terminals, dialogue);
 	if (shell) reportShellRuns(shell, dialogue);
 	const app = createApp({
 		token: "fixture-token-for-toolchain-browser",
 		origin,
 		modules: appModules({
-			appsModule: appRoutes(store),
+			appsModule: appRoutes(store, modelArchive),
 			video,
 			imageVectorization,
 			scratch: options.scratch,

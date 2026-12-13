@@ -31,6 +31,17 @@ export type ReplayDeps = {
 	createOutput?: (outputDevice: string) => OutputController;
 };
 
+async function prepareOutput(
+	{ settings, deps }: { settings: ReplayAudioSettings; deps: ReplayDeps },
+	ownOutput: ReturnType<typeof createScreenOutput>,
+) {
+	const session = deps.sessionAudio?.();
+	if (session) return session;
+	const output = deps.output ?? ownOutput;
+	const owned = output.controller(settings.outputDevice ?? "");
+	await output.start(owned);
+	return owned.audio;
+}
 function clampedVolume(volume: number | undefined) {
 	return Math.min(1, Math.max(0, volume ?? 1));
 }
@@ -100,13 +111,7 @@ export function useReplay(
 	);
 	// Unlock output from a user gesture before the asynchronous answer arrives.
 	const prepare = useCallback(async () => {
-		const { settings: audio, deps: live } = latest.current;
-		const session = live.sessionAudio?.();
-		if (session) return session;
-		const output = latest.current.deps.output ?? ownOutput;
-		const owned = output.controller(audio.outputDevice ?? "");
-		await output.start(owned);
-		return owned.audio;
+		return prepareOutput(latest.current, ownOutput);
 	}, [ownOutput]);
 	const play = useCallback(
 		async (
@@ -261,6 +266,7 @@ export function useReplay(
 						chunk.wav,
 						signal,
 						{
+							pcm: chunk.pcm,
 							assistantSpeech: true,
 							volume,
 							shouldPlay: current,

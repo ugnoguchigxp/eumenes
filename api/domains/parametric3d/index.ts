@@ -1,3 +1,4 @@
+export { createModelArchive } from "./service/archive";
 export { registerParametric3d } from "./controller";
 export {
 	createParametric3d,

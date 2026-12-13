@@ -5,7 +5,7 @@ import type {
 } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { ApiError } from "../../../../../client/transport";
-import type { AudioController } from "../../audio";
+import type { AudioController, PcmFeed } from "../../audio";
 import { deliveryAvatarCue, type AvatarCue } from "../../avatar";
 import { queryRoots } from "../../../queryKeys";
 import { chunkTiming, reportPlayed, timedVoiceAudio } from "./audio-timing";
@@ -72,6 +72,8 @@ export function queueChunks(
 	deps: {
 		client: VoiceDialogueClient;
 		owner?: VoiceAudioOwner;
+		pcm?: (index: number) => PcmFeed | undefined;
+		releasePcm?: (index: number) => void;
 		prefetched?: (
 			index: number,
 		) => Promise<{ bytes: Uint8Array; at: number }> | undefined;
@@ -102,30 +104,38 @@ export function queueChunks(
 		if (deps.delivered(key)) continue;
 		deps.markDelivered(key);
 		const identity = chunkTiming(turn.utteranceId, chunk.index);
-		const audio = retryTransport(
-			() =>
-				deps.prefetched?.(chunk.index) ??
-				timedVoiceAudio(client, identity, signal, deps.owner).then((bytes) => ({
-					bytes,
-					at: performance.now(),
-				})),
-			signal,
-			playable,
-		).catch(async (error: unknown) => {
-			if (error instanceof ApiError && error.message === "audio_unavailable") {
-				if (!playable()) return null;
-				// The old URL can expire before the change notification reaches the screen.
-				const current = await client
-					.voiceTurn(turn.utteranceId, signal)
-					.catch(() => null);
-				if (
-					current &&
-					(current.audioGeneration ?? 0) !== (turn.audioGeneration ?? 0)
-				)
-					return null;
-			}
-			throw error;
-		});
+		const pcm = deps.pcm?.(chunk.index);
+		const audio = pcm
+			? Promise.resolve({ bytes: new Uint8Array(), at: performance.now() })
+			: retryTransport(
+					() =>
+						deps.prefetched?.(chunk.index) ??
+						timedVoiceAudio(client, identity, signal, deps.owner).then(
+							(bytes) => ({
+								bytes,
+								at: performance.now(),
+							}),
+						),
+					signal,
+					playable,
+				).catch(async (error: unknown) => {
+					if (
+						error instanceof ApiError &&
+						error.message === "audio_unavailable"
+					) {
+						if (!playable()) return null;
+						// The old URL can expire before the change notification reaches the screen.
+						const current = await client
+							.voiceTurn(turn.utteranceId, signal)
+							.catch(() => null);
+						if (
+							current &&
+							(current.audioGeneration ?? 0) !== (turn.audioGeneration ?? 0)
+						)
+							return null;
+					}
+					throw error;
+				});
 		// Awaited in turn below; a failure before then must not surface as unhandled.
 		audio.catch(() => {});
 		const scheduled = chunkQueue.tail
@@ -139,6 +149,7 @@ export function queueChunks(
 				const volume = deps.volume();
 				let gap: { gapMs: number; fetchLateMs: number } | undefined;
 				const ended = () => {
+					deps.releasePcm?.(chunk.index);
 					chunkQueue.lastEndedAt = performance.now();
 					deps.setSubtitle((s) => (s?.key === key ? null : s));
 					const continues = playable() && chunkQueue.tail !== scheduled;
@@ -186,6 +197,7 @@ export function queueChunks(
 				let skipped = false;
 				await deps.controller()?.play(bytes, ended, {
 					assistantSpeech: true,
+					pcm,
 					waitForPrevious: true,
 					timing: identity,
 					volume,
@@ -193,6 +205,11 @@ export function queueChunks(
 					shouldPlay: playable,
 					onInterrupted: () => {
 						skipped = true;
+						if (pcm) {
+							deps.releasePcm?.(chunk.index);
+							deps.setSubtitle((s) => (s?.key === key ? null : s));
+							deps.setAvatarCue((c) => (c?.key === key ? null : c));
+						}
 					},
 					onStarted: () => {
 						const previous = chunkQueue.lastEndedAt;
@@ -202,6 +219,7 @@ export function queueChunks(
 								fetchLateMs: Math.max(0, Math.round(at - previous)),
 							};
 						if (!playable()) return;
+						if (pcm && text) deps.setSubtitle(() => ({ key, text }));
 						const cue = deliveryAvatarCue(key, chunk.delivery);
 						const audible = (deps.volume() ?? 1) > 0;
 						if (audible || cue.emotion)
@@ -213,7 +231,7 @@ export function queueChunks(
 						else deps.setAvatarCue(() => null);
 					},
 				});
-				if (!skipped && playable() && text)
+				if (!pcm && !skipped && playable() && text)
 					deps.setSubtitle(() => ({ key, text }));
 			})
 			.catch(fail);

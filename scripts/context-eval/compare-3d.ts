@@ -42,7 +42,7 @@ function inputs(root: string) {
 		"api/domains/tool-runtime/contracts/adapters.ts",
 		"api/domains/dialogue/contracts/collaboration-state.ts",
 		"api/domains/dialogue/contracts/specialist.ts",
-		"api/domains/capabilities/bundles/parametric3d.bundle.json",
+		"api/domains/capabilities/bundles/parametric3d.bundle.dormant.json",
 		"api/domains/capabilities/test/parametric3d-verification.bundle.json",
 		"api/domains/parametric3d/contracts/index.ts",
 		"api/domains/parametric3d/index.ts",

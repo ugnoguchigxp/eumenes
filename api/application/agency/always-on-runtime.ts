@@ -14,7 +14,8 @@ import {
 import type { createAgendaHearing } from "./always-on-heard";
 import { recallConversation } from "./always-on-recovery";
 import { keepPosition } from "./always-on-position";
-import { withheldIds } from "./always-on-recall";
+import { memoryGeneration, withheldIds } from "./always-on-recall";
+import { changedPlanMemory, notifyPlanMemory } from "./always-on-plan-memory";
 import { scheduleRecords } from "./always-on-records";
 import {
 	type AgendaScope,
@@ -442,13 +443,18 @@ export function createAgendaPumpScheduler(ctx: {
 	 * whether it is busy or paused, its assignments' status (read only for a scope that holds one) and its goals.
 	 * `versions` receives each scope's assignments version.
 	 */
-	const dbSignature = (db: Database, versions?: Map<AgendaScope, string>) => {
+	const dbSignature = (
+		db: Database,
+		memory: string,
+		versions?: Map<AgendaScope, string>,
+	) => {
 		if (!ctx.convs.size) return "";
 		const epochs = ctx.deps.state!.epochsInTransaction(db);
 		const running = ctx.deps.busyConversations(db);
 		const paused = ctx.deps.pausedConversations?.(db) ?? new Set<string>();
 		const goalViews = goalViewsByConversation(db);
-		return JSON.stringify(
+		return JSON.stringify([
+			memory,
 			[...ctx.convs.values()].map((c) => {
 				const work = workVersionInTransaction(ctx.deps, db, c);
 				versions?.set(c, work);
@@ -461,7 +467,7 @@ export function createAgendaPumpScheduler(ctx: {
 					goalSignature(goalViews.get(c.id) ?? []),
 				];
 			}),
-		);
+		]);
 	};
 	/** A goal question the goals' own quiet holds back is taken up when that quiet ends, with no commit to wake it. */
 	let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -528,7 +534,7 @@ export function createAgendaPumpScheduler(ctx: {
 				)
 					return true;
 				if (!ctx.convs.size) return false;
-				return observed !== dbSignature(db);
+				return observed !== dbSignature(db, memoryGeneration(ctx.deps, db));
 			});
 		} catch {
 			// A read that fails says nothing: the pump itself reports what is wrong.
@@ -538,9 +544,25 @@ export function createAgendaPumpScheduler(ctx: {
 	const pump = () => {
 		try {
 			const versions = new Map<AgendaScope, string>();
-			observed = ctx.deps.store.read((db) => dbSignature(db, versions));
+			const { signature, updatedMemory } = ctx.deps.store.read((db) => {
+				const memory = memoryGeneration(ctx.deps, db);
+				const active = ctx.state.activeId
+					? ctx.convs.get(ctx.state.activeId)
+					: undefined;
+				return {
+					signature: dbSignature(db, memory, versions),
+					updatedMemory: active
+						? changedPlanMemory(ctx.deps, db, active, memory, ctx.now())
+						: null,
+				};
+			});
+			observed = signature;
+			const memoryChanged = updatedMemory && notifyPlanMemory(updatedMemory);
 			for (const [c, version] of versions) {
-				if (c.workVersion !== undefined && c.workVersion !== version)
+				if (
+					c === memoryChanged ||
+					(c.workVersion !== undefined && c.workVersion !== version)
+				)
 					c.agent.infoChanged(ctx.now());
 				c.workVersion = version;
 			}

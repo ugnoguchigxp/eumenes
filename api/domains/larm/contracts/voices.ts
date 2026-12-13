@@ -57,3 +57,13 @@ export const ttsVoicesSchema = z
 			),
 	);
 export type TtsVoices = z.infer<typeof ttsVoicesSchema>;
+
+export function fixedControls(speaker?: TtsVoices["voices"][number]) {
+	const ranges = Object.values(speaker?.capabilities ?? {});
+	return (
+		!!speaker &&
+		speaker.styles.length <= 1 &&
+		ranges.length > 0 &&
+		ranges.every((r) => r.minimum === r.maximum)
+	);
+}

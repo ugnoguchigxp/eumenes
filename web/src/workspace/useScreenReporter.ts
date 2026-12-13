@@ -65,7 +65,7 @@ export function useScreenReporter(
 			}
 			shownTab = currentTab;
 			lastPhase = state?.phase;
-			const viewport = viewportKey(state?.viewport);
+			const viewport = viewportKey(state?.viewport, state?.contentRevision);
 			if (viewport !== lastViewport || !state) confirmViewport(undefined);
 			lastViewport = viewport;
 			if (!state) return;
@@ -102,7 +102,7 @@ export function useScreenReporter(
 			const state = observe();
 			const changed =
 				(state ? tab.current?.id : undefined) !== shownTab ||
-				viewportKey(state?.viewport) !== lastViewport ||
+				viewportKey(state?.viewport, state?.contentRevision) !== lastViewport ||
 				state?.phase !== lastPhase;
 			timer = setTimeout(
 				() => send(false),

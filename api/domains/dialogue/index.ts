@@ -18,6 +18,7 @@ export {
 	noteToolDefinition,
 } from "./service/note-tool";
 export { ASSIGNMENT_ACTIONS } from "./service/routed-talk-work";
+export { retiredModelDraft } from "./repository/retired-models";
 export { PASSED_FROM_ACTIVE_WORK } from "./contracts/specialist";
 export { createDialogueService } from "./service";
 export { readActionOriginInTransaction } from "./service/action-origin";
@@ -30,6 +31,7 @@ export type {
 	WorldContextPort,
 } from "./contracts";
 export { migrations } from "./repository";
+export { curiosityStorage } from "./repository/curiosity";
 export { INPUT_HEADINGS } from "./service/input-text";
 export { replaceResourceUris } from "./service/resource-text";
 export { READ_MEMORY_LIMIT } from "./service/executor-read";

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
+import { voiceInference } from "../api/domains/inference";
 import { createConversationPrewarm } from "../api/application/conversation-prewarm";
 import {
 	fixtureAnswer,
@@ -135,7 +136,7 @@ async function benchmark(
 	const { store, dbPath, queue, dialogue } = fixture;
 	const voice =
 		workload === "voice"
-			? createVoiceDialogue(store, dialogue, fixture.inference)
+			? createVoiceDialogue(store, dialogue, voiceInference(fixture.inference))
 			: undefined;
 	const prewarm =
 		workload === "prewarm"

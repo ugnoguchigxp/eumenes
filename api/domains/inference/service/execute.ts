@@ -69,6 +69,59 @@ function attemptLimit(r: Request, source: Source, abort: AbortController) {
 	};
 }
 
+function preparePcm(
+	r: Request,
+	source: Source,
+	attemptSignal: AbortSignal,
+	started: number,
+	delivery: () => SpeechDelivery | undefined,
+): import("../../larm").LarmCallOptions["pcm"] {
+	const { env, row } = r;
+	const logFields = { inferenceId: row.id, subjectId: row.subject };
+	const transport = row.snapshot.larm.speechTransport ?? "websocket";
+	if (
+		r.pcm &&
+		source === "larm" &&
+		row.purpose === "tts" &&
+		transport !== "wav"
+	) {
+		const write = r.pcm;
+		let sentAt = 0,
+			first = true;
+		return {
+			transport,
+			sent() {
+				sentAt = performance.now();
+				log.info("inference.speech_sent", {
+					...logFields,
+					durationMs: sentAt - started,
+				});
+			},
+			drain(pending) {
+				r.draining = pending.catch(() => {});
+			},
+			write(bytes) {
+				attemptSignal.throwIfAborted();
+				if (
+					Date.now() >= r.deadline ||
+					env.active.get(row.id) !== r.running ||
+					!env.store.read((db) => env.allowed(db, row))
+				)
+					throw new Error("permission_revoked");
+				if (first) {
+					first = false;
+					log.info("inference.first_pcm", {
+						...logFields,
+						durationMs: performance.now() - (sentAt || started),
+					});
+				}
+				write(row.id, bytes, delivery());
+				r.published = true;
+			},
+		};
+	}
+}
+
 async function attempt(
 	r: Request,
 	source: Source,
@@ -200,6 +253,8 @@ async function attempt(
 			return delivery;
 		};
 		let delivery = await prepare();
+		const pcm = preparePcm(r, source, attemptSignal, started, () => delivery);
+		if (pcm && language !== "en") callOptions.pcm = pcm;
 		log.info("inference.prepared", {
 			...logFields,
 			durationMs: performance.now() - started,
@@ -243,6 +298,7 @@ async function attempt(
 			language = "ja";
 			callOptions.speechLanguage = language;
 			delivery = await prepare();
+			if (pcm) callOptions.pcm = pcm;
 			value = await provide();
 		}
 		if (
@@ -428,6 +484,7 @@ export async function executeRequest(
 	voiceOverride?: SpeechOverride,
 	session?: CallSession,
 	outputContract?: ControlContract,
+	pcm?: Request["pcm"],
 ): Promise<Receipt> {
 	caller.throwIfAborted();
 	if (env.isClosed()) throw new Error("inference_closed");
@@ -519,6 +576,7 @@ export async function executeRequest(
 	env.active.set(row.id, running);
 	env.touch?.();
 	const request: Request = {
+		pcm,
 		voiceOverride,
 		env,
 		row,
@@ -546,7 +604,14 @@ export async function executeRequest(
 		if (row.purpose !== "tts") return await runAttempts(request);
 		return await env.speechLane.run(
 			signal,
-			() => runAttempts(request),
+			async () => {
+				try {
+					return await runAttempts(request);
+				} finally {
+					// The cancellation fence can reject before the socket confirms its terminal event.
+					await request.draining;
+				}
+			},
 			(waited, ahead) => {
 				if (ahead)
 					log.info("inference.speech_lane_waited", {

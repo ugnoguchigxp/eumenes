@@ -9,6 +9,7 @@ import { providerChatInput } from "./chat-input";
 import type { Capability } from "../contracts";
 import {
 	englishSpeechProvider,
+	japaneseSpeechProvider,
 	claimedSpeechProvider,
 } from "./speech-providers";
 import { providerEndpoint, readJson, record, string } from "./guards";
@@ -74,9 +75,13 @@ export async function fetchCatalog(
 	const catalogProviders = providersOf(catalogProfile);
 	for (const p of catalogProviders) if (p.name === "llm") providerChatInput(p);
 	for (const name of required) {
-		const provider = catalogProviders.find((item) => item.name === name);
+		const provider =
+			name === "tts"
+				? japaneseSpeechProvider(catalogProviders)
+				: catalogProviders.find((item) => item.name === name);
 		if (
 			!provider ||
+			!provider.name ||
 			provider.protocol !== protocols[name] ||
 			provider.endpoint !== endpoints[name] ||
 			!provider.model
@@ -265,7 +270,13 @@ export async function claimProviders(
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify({
 						format: "openai-provider-v1",
-						providers: input.claimNames ?? required,
+						providers:
+							input.claimNames ??
+							required.map((name) =>
+								name === "tts"
+									? string(japaneseSpeechProvider(catalogProviders)?.name)
+									: name,
+							),
 					}),
 				},
 				[200],
@@ -283,12 +294,21 @@ export async function claimProviders(
 		throw new Error("larm_expired");
 	const providers = new Map<ProviderName, Provider>();
 	for (const name of required) {
-		const info = providersOf(claimed).find((p) => p.name === name);
-		const announced = providersOf(created).find((p) => p.name === name);
-		const declared = catalogProviders.find((p) => p.name === name);
+		const declared =
+			name === "tts"
+				? japaneseSpeechProvider(catalogProviders)
+				: catalogProviders.find((p) => p.name === name);
+		const info = providersOf(claimed).find((p) => p.name === declared?.name);
+		const announced = providersOf(created).find(
+			(p) => p.name === declared?.name,
+		);
 		if (
 			!info ||
 			!declared ||
+			(name === "tts" &&
+				[announced, info].some(
+					(p) => p?.capability !== undefined && p.capability !== "speech.tts",
+				)) ||
 			info.protocol !== protocols[name] ||
 			info.model !== announced?.model ||
 			info.model !== declared?.model
@@ -311,7 +331,9 @@ export async function claimProviders(
 				JSON.stringify(providerChatInput(declared))
 		)
 			throw new Error("chat_input_contract_unavailable");
-		providers.set(name, speechProvider(name, info, hosts));
+		const bound = speechProvider(name, info, hosts);
+		if (declared.name !== name) bound.claimName = string(declared.name);
+		providers.set(name, bound);
 	}
 	const decision = input.fullProfile
 		? decisionProvider(claimed, created, catalogProviders, hosts)
@@ -334,6 +356,8 @@ function speechProvider(
 	const baseUrl = string(configuration.baseURL);
 	providerEndpoint(baseUrl, hosts.base, hosts.extra);
 	const endpoint = claimedEndpoint(info, baseUrl, name, hosts);
+	if (name === "tts" && info.baseUrl !== undefined && info.baseUrl !== baseUrl)
+		throw new Error("larm_claim_configuration_mismatch");
 	if (configuration.baseURL !== baseUrl || configuration.model !== info.model)
 		throw new Error("larm_claim_configuration_mismatch");
 	const contextWindow = name === "llm" ? record(info.contextWindow) : undefined;
@@ -374,6 +398,21 @@ function claimedEndpoint(
 	name: ProviderName,
 	hosts: ProviderHosts,
 ) {
+	if (name === "tts") {
+		const base = baseUrl.replace(/\/+$/, "");
+		const expected = new URL(
+			base + (base.endsWith("/v1") ? "/audio/speech" : endpoints.tts),
+		);
+		if (info.endpoint === undefined) return expected.href;
+		const actual = providerEndpoint(
+			string(info.endpoint),
+			hosts.base,
+			hosts.extra,
+		);
+		if (actual.href !== expected.href)
+			throw new Error("larm_claim_endpoint_mismatch");
+		return expected.href;
+	}
 	if (info.endpoint === undefined) return undefined;
 	const endpoint = providerEndpoint(
 		string(info.endpoint),

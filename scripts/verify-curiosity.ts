@@ -31,6 +31,8 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 		await files.get("package/distribution-manifest.json")!.text(),
 	);
 	const graph = pkg.exports?.["./graph"];
+	const search = pkg.exports?.["./search"];
+	const entries = search ? 3 : graph ? 2 : 1;
 	const graphAPI =
 		"inspectGraph,measurementGraph,propositionId,reconcileGraph,reviewEvidence,selectInquiry";
 	if (
@@ -40,8 +42,16 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 		pkg.type !== "module" ||
 		pkg.exports?.["."]?.types !== "./dist/index.d.ts" ||
 		pkg.exports?.["."]?.default !== "./dist/index.js" ||
-		Object.keys(pkg.exports).length !== (graph ? 2 : 1) ||
+		Object.keys(pkg.exports).length !== entries ||
 		(pkg.version === "0.2.0" && !graph) ||
+		(pkg.version === "0.3.0" && !search) ||
+		(search &&
+			(!graph ||
+				Object.keys(search).length !== 2 ||
+				search.types !== "./dist/search.d.ts" ||
+				search.default !== "./dist/search.js" ||
+				!files.has("package/dist/search.js") ||
+				!files.has("package/dist/search.d.ts"))) ||
 		(graph &&
 			(Object.keys(graph).length !== 2 ||
 				graph.types !== "./dist/graph/index.d.ts" ||
@@ -68,7 +78,11 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 		manifest.contractVersion !== 1 ||
 		!Array.isArray(manifest.exports?.["."]) ||
 		manifest.exports["."].join(",") !== "evaluate,resolve" ||
-		Object.keys(manifest.exports).length !== (graph ? 2 : 1) ||
+		Object.keys(manifest.exports).length !== entries ||
+		(search &&
+			(!Array.isArray(manifest.exports["./search"]) ||
+				manifest.exports["./search"].join(",") !==
+					"createRuriEmbedder,createSearchIndex")) ||
 		(graph &&
 			(!Array.isArray(manifest.exports["./graph"]) ||
 				manifest.exports["./graph"].join(",") !== graphAPI)) ||
@@ -166,6 +180,12 @@ export async function verifyCuriosity(path: string, expected: string) {
 				manifest.exports["./graph"]
 					? `import * as graph from "eumenes-curiosity/graph";
 			if(Object.keys(graph).sort().join(",") !== "${manifest.exports["./graph"].join(",")}") throw new Error("curiosity_graph_surface");`
+					: ""
+			}
+			${
+				manifest.exports["./search"]
+					? `import * as search from "eumenes-curiosity/search";
+			if(Object.keys(search).sort().join(",") !== "${manifest.exports["./search"].join(",")}") throw new Error("curiosity_search_surface");`
 					: ""
 			}
 			if (Object.keys(api).sort().join(",") !== "evaluate,resolve") throw new Error("curiosity_public_surface");

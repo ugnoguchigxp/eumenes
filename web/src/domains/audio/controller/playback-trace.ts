@@ -27,6 +27,7 @@ export function createPlaybackTrace() {
 }
 
 type ObservedOptions = {
+	pcm?: import("./pcm-playback").PcmFeed;
 	timing?: TimingIdentity;
 	onStarted?: () => void;
 	onInterrupted?: () => void;
@@ -69,7 +70,7 @@ export function traceAudioOutput<
 					},
 				},
 			);
-			if (!started) trace("discarded");
+			if (!started && !options.pcm) trace("discarded");
 		} catch (error) {
 			trace("failed");
 			throw error;

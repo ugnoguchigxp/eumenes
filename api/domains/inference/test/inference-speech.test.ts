@@ -600,3 +600,50 @@ test("the delivery judge reads the spoken turns only: a kept tool call and its r
 		{ role: "user", text: "ありがとう" },
 	]);
 });
+
+test("the negotiated transport follows the dictionary and the Japanese route only, WAV can be restored explicitly", async () => {
+	const calls: Array<[string, string | undefined, string]> = [];
+	const h = await setup({
+		speechText: (text) => text.replace(/\bAPI\b/g, "エーピーアイ"),
+		localSpeech: async (text, _signal, options) => {
+			calls.push([
+				text,
+				options?.speechLanguage,
+				options?.pcm?.transport ?? "wav",
+			]);
+			if (!options?.pcm) return wav();
+			options.pcm.sent?.();
+			options.pcm.write(Uint8Array.of(1, 2));
+			return new Uint8Array();
+		},
+	});
+	await enableEnglishSpeech(h);
+	const frames: number[] = [];
+	const speak = (text: string) =>
+		h.inference.speakWithDelivery(
+			text,
+			freshSignal(),
+			undefined,
+			(_id, bytes) => frames.push(...bytes),
+		);
+	await speak("APIを開く、");
+	expect((await speak("open the menu.")).wav).toEqual(wav());
+	for (const speechTransport of ["http", "wav"] as const) {
+		const settings = h.settings.get();
+		settings.larm.speechTransport = speechTransport;
+		await h.settings.apply({
+			requestId: crypto.randomUUID(),
+			expectedRevision: settings.revision,
+			settings,
+			keys: [],
+		});
+		await speak("次。");
+	}
+	expect(calls).toEqual([
+		["エーピーアイを開く、", "ja", "websocket"],
+		["open the menu.", "en", "wav"],
+		["次。", "ja", "http"],
+		["次。", "ja", "wav"],
+	]);
+	expect(frames).toEqual([1, 2, 1, 2]);
+});

@@ -88,7 +88,10 @@ export function createInfer({
 				operation,
 				started,
 				httpStatus: response.status,
-				...details,
+				// A synthesizer may echo the input in an error message.
+				...(operation === "audio/speech"
+					? { errorCode: details.errorCode }
+					: details),
 			});
 			throw new LarmInferenceError(response.status, details.errorCode);
 		}

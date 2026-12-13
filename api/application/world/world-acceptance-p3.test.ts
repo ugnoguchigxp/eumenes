@@ -36,7 +36,11 @@ import {
 } from "../../domains/conversation";
 import { createDialogueService } from "../../domains/dialogue";
 import { createGoalsFixture as createGoalsService } from "../../domains/goals/test/fixture";
-import type { InferencePort, Receipt } from "../../domains/inference";
+import {
+	voiceInference,
+	type InferencePort,
+	type Receipt,
+} from "../../domains/inference";
 import { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
 import { createVoiceDialogue } from "../../domains/voice-dialogue";
@@ -178,7 +182,7 @@ async function boot(options: BootOptions) {
 		memory,
 		worldContext: world.context,
 	});
-	const voice = createVoiceDialogue(store, dialogue, larm);
+	const voice = createVoiceDialogue(store, dialogue, voiceInference(larm));
 	await dialogue.recover();
 	await voice.recover();
 	await queue.recover();

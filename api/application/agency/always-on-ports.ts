@@ -1,3 +1,4 @@
+import { buildAgendaStatus } from "./always-on-status";
 import type { Database } from "bun:sqlite";
 import { markInput, prependInput } from "../../infrastructure/model-input";
 import { runRespond, emotionName } from "eumenes-agency";
@@ -20,7 +21,6 @@ import {
 	SHOW_NOTE,
 	START_PREPARATION,
 } from "eumenes-agency/agenda";
-import { agencyStatusSchema } from "../../domains/dialogue/contracts";
 import type {
 	AgencyLayerPort,
 	AgentMessage,
@@ -41,7 +41,6 @@ import {
 } from "./always-on-reply-state";
 import { deliveryEmotionOf } from "./speech";
 import {
-	agendaInterval,
 	agendaReady,
 	citableNotes,
 	noteRef,
@@ -50,8 +49,8 @@ import {
 } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 import { quietThought } from "./always-on-thoughts";
-import { recentScreens } from "./always-on-screens";
 import { heldMemoryRefs } from "./always-on-recall";
+import { planningCall } from "./background-plan";
 import { agendaReplyNoteTools } from "./always-on-note-tools";
 import { createReplyNoteSearch } from "./reply-note-search";
 import {
@@ -494,7 +493,7 @@ async function executeAgendaReply(
 		remember(
 			c.calls,
 			run.runId,
-			reply.calls.filter((call) => !ephemeralNoteCall(call)),
+			reply.calls.filter((call) => !ephemeralNoteCall(call)).map(planningCall),
 		);
 		// Which tools a reply used, by name only (never arguments or results): how often each is needed.
 		for (const call of reply.calls)
@@ -530,42 +529,6 @@ async function executeAgendaReply(
 					),
 				);
 	}
-}
-
-function buildAgendaStatus(input: AgendaPortsInput, id: string) {
-	const { deps, convs, active, display, now } = input;
-	const c = convs.get(id);
-	const view = c?.agent.view();
-	return agencyStatusSchema.parse({
-		conversationId: id,
-		activeConversationId: active(),
-		displayedConversationId:
-			display() && display()!.until > now() ? display()!.id : null,
-		displayExpiresAt: display()?.until ?? null,
-		actionsEnabled: deps.settings.get().agency.actions?.enabled ?? true,
-		tracked: !!c,
-		busy: !!c?.controller,
-		idle: c
-			? {
-					blockedBy: c.busy ? "busy" : null,
-					unanswered: view!.unanswered,
-					level: 0,
-					nextIntervalSec: agendaInterval(
-						deps.settings.get().agency.speechIntervalSec,
-					),
-				}
-			: null,
-		counts: {
-			interests: deps.settings.get().agency.interests.length,
-			openIntents: view
-				? view.items.filter((i) => i.status === "open" || i.status === "doing")
-						.length
-				: 0,
-			inFlight: c?.tickets.length ?? 0,
-		},
-		// Kept for a while after the work ends: a short assignment still opens its screen when the Web reads late.
-		assignments: c ? recentScreens(c, now()) : [],
-	});
 }
 
 export function createAgendaPorts(input: AgendaPortsInput) {

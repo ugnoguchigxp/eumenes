@@ -1,3 +1,5 @@
+import { voiceDialogueClient } from "../../../../client/voice-dialogue";
+import type { TurnPcm } from "../contracts";
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { registerVoiceDialogue } from "..";
@@ -112,4 +114,96 @@ test("only the screen that commits the assembled voice turn can follow, fetch, a
 		"voice_turn_inactive",
 	);
 	await subscription.cancel();
+});
+
+test("fast microphone replies wait for the committing PCM reader, reject a second screen and cannot be fetched as WAV", async () => {
+	const gate = Promise.withResolvers<void>();
+	const sent: string[] = [];
+	const h = await setup(undefined, {
+		transcribe: async () => "質問",
+		answer: async () => "最初。",
+		speak: async (text, _signal, options) => {
+			sent.push(text);
+			if (!options?.pcm) throw new Error("missing_pcm");
+			options.pcm.sent?.();
+			options.pcm.write(Uint8Array.of(1, 2));
+			await gate.promise;
+			options.pcm.write(Uint8Array.of(3, 4));
+			return new Uint8Array();
+		},
+	});
+	const owner = {
+		screenId: crypto.randomUUID(),
+		sessionId: crypto.randomUUID(),
+		generation: 1,
+	};
+	const id = crypto.randomUUID();
+	h.inference.screenPresence(owner.screenId, 1, true, Date.now(), {
+		voiceSession: true,
+	});
+	h.voice.start(owner.sessionId, 1, owner.screenId);
+	await h.voice.accept(owner.sessionId, 1, 1, id, wav());
+	await until(() => h.voice.get(id)?.status === "input_ready");
+	const app = new Hono();
+	registerVoiceDialogue(app, h.voice);
+	const client = voiceDialogueClient({
+		identity: "fixture",
+		call: async (path, init) => app.request(path, init),
+	});
+	const abort = new AbortController();
+	const packets: TurnPcm[] = [];
+	try {
+		await client.voiceCommit(
+			id,
+			h.voice.get(id)!.revision,
+			undefined,
+			undefined,
+			owner.screenId,
+			true,
+		);
+		await until(() => !!h.voice.get(id)?.runId);
+		expect(sent).toEqual([]);
+		const watch = client.watchVoiceResponse(
+			id,
+			owner,
+			abort.signal,
+			() => {},
+			(v) => packets.push(v),
+		);
+		watch.catch(() => {});
+		await until(() => packets.length === 1);
+		expect(packets[0]?.frame.phase).toBe("begin");
+		for (const screenId of [owner.screenId, crypto.randomUUID()]) {
+			const events: string[] = [];
+			await client.watchVoiceResponse(
+				id,
+				{ ...owner, screenId },
+				abort.signal,
+				(v) => events.push(v.type),
+				() => events.push("pcm"),
+			);
+			expect(events).toEqual(["revoked"]);
+		}
+		const audioOwner = {
+			...owner,
+			audioGeneration: packets[0]!.audioGeneration,
+		};
+		expect(h.voice.takeAudio(id, 0, audioOwner)).toBeNull();
+		await h.voice.played(id, 0, true, audioOwner);
+		expect(h.voice.get(id)?.status).not.toBe("played");
+		gate.resolve();
+		await until(
+			() => packets.length === 3 && h.voice.get(id)?.status === "ready",
+		);
+		expect(packets.map((p) => p.frame.phase)).toEqual(["begin", "data", "end"]);
+		expect(h.voice.get(id)?.audioChunks).toEqual([]);
+		expect(h.voice.takeAudio(id, 0, audioOwner)).toBeNull();
+		expect(sent.length).toBe(1);
+		await h.voice.played(id, 0, true, audioOwner);
+		await watch;
+		expect(h.voice.get(id)?.status).toBe("played");
+	} finally {
+		gate.resolve();
+		abort.abort();
+	}
 });

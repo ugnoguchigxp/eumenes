@@ -5,7 +5,7 @@ const DUCKED_SPEECH_GAIN = 0.01;
 /** One audible connection and an optional silent analysis tap, released together. */
 export function connectPlaybackOutput(
 	context: AudioContext,
-	source: AudioBufferSourceNode,
+	source: AudioNode,
 	volume: number,
 	assistantSpeech: boolean,
 	ducked: boolean,

@@ -1,7 +1,7 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
 import type { Run } from "../../dialogue/contracts";
-import type { InferencePort } from "../../inference";
+import type { VoiceTurnInference } from "../../inference";
 import { get } from "../repository";
 import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
@@ -30,17 +30,17 @@ export function spokenBySpeaker(
 export function createSpeechClaims({
 	store,
 	dialogue,
-	larm,
+	turns,
 	now = Date.now,
 }: {
 	store: SqliteStore;
 	dialogue: DialogueService;
-	larm: InferencePort;
+	turns: Pick<VoiceTurnInference, "isPlaybackScreen">;
 	now?: () => number;
 }) {
 	const claims = new Map<string, number>();
 	function refusal(screenId: string, sourceKey: string, streaming = false) {
-		if (!larm.isPlaybackScreen?.(screenId)) return "not_playback_screen";
+		if (!turns.isPlaybackScreen?.(screenId)) return "not_playback_screen";
 		const runKey = /^run:([^:]+):/.exec(sourceKey);
 		if (runKey) {
 			const run = dialogue.get(runKey[1]!);

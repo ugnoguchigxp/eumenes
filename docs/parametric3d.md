@@ -1,6 +1,14 @@
-# パラメトリック3Dモデリング
+# パラメトリック3Dから Web Blender への移行
 
-寸法を指定できる3Dモデル（部品・治具・台座・ケース・小物）を、Forma（AI向けヘッドレス3Dエンジン）で作る担当。会話の `parametric3d_studio`（「パラメトリック3Dモデリング」）から専門担当と対話し、画面（Artifact）で形状・実測寸法・検証結果を見て、GLB／STL／3MF／OBJ／STEPへ書き出す。画像から見た目主体のモデルを作る[インスタント3Dモデル](model3d.md)とは別担当で、こちらは寸法を実測で検証できることが主眼。設計は[設計書](../spec/.archived/forma-parametric3d-toolchain-design-2026-12-06.md)と、専門担当の共通基盤・3D担当の拡張の[計画](../spec/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)（§4.3・§4.7・§5）。現行の toolchain は `toolchain:parametric3d.studio@10`（profile `@3`、skill・package `@9`、binding `@5`、道具 `tool:parametric3d.tilt-part@1`、画面 `artifact:parametric3d.workspace@2`）。skill `@5` は、向きや増減を言葉で示された変更で、変える数値の基準（どの向きが0で、増やすとどちらへ動くか）を確かめてから増減を決め、基準と変更前後の値を返答で伝える1行を足した（[提案](../spec/specialist-remaining-issues-2026-12-10.md) §3.8）。skill `@6` は Forma の回転の向き（右手系。rx を正にすると部品の上側は −y 側へ動く。基本形の rot= は部品の中心まわり、`|` の後の rot(...) は原点まわり）を書いた。`@5` の後の確認で、背もたれを「寝かせる」変更が上端を前へ倒す向きになっていたため（Forma で実測して確かめた）。binding `@3` で `doc.write` の書き直しを1回にした（Forma に拒まれた行を直して一度だけやり直す、という SKILL の手順に合わせた）。binding `@4` は共同作業の状態を `host-bound` にした（版・session・出所の版は host が補い、担当は条件の追加と削除だけを書く）。`@6` の後も「寝かせる」が逆向きだったため、`@8` で部品を倒す道具を足した（下の「部品を倒す」。[設計](../spec/parametric3d-tilt-operation-2026-12-10.md)）。profile `@3` は定義を変える手段に倒す道具を加え、skill `@7` は `@6` の回転の向きの行を「rot は新しく作る部品の向き決めに使い、すでにある部品を倒す変更は道具で行う」「`# [tilt]` の行は倒した履歴」の3行に置き換えた。skill `@8` は、傾いた部品は作るときもまっすぐ作ってから道具で倒す（rot= の rx・ry で傾けない）とし、`@9` はその回は書くときに text を付けず倒した結果を見てから返答する、を足した（`@8` の前の確認で、作るときに rot=(10,0,0) で前へ傾けていたため）。
+独立した担当と画面は廃止し、寸法指定の3Dモデリングを **Web Blender** に集約した。Eumenes の **Web Blender → 作品一覧** から過去の作品と全保存版を選べる。会話のリンクは同じ作品を開く。下書きは作業していた会話で参照できる。
+
+続きは **再検査して候補を作る → 候補を比較 → 採用** で保存する。旧原稿と保存時の実測は残る。一括変換や手動でのファイル移動は不要。[操作方法と保存場所](web-blender.md) を参照。
+
+## 旧版の仕様と隔離試験の記録
+
+以下は廃止した担当の動作と検証用の記録。通常起動では旧担当の生成・編集経路を登録しない。
+
+寸法を指定できる3Dモデル（部品・治具・台座・ケース・小物）を、Forma（AI向けヘッドレス3Dエンジン）で作る担当。会話の `parametric3d_studio`（「パラメトリック3Dモデリング」）から専門担当と対話し、画面（Artifact）で形状・実測寸法・検証結果を見て、GLB／STL／3MF／OBJ／STEPへ書き出す。画像から見た目主体のモデルを作る[インスタント3Dモデル](model3d.md)とは別担当で、こちらは寸法を実測で検証できることが主眼。設計は[設計書](../spec/.archived/forma-parametric3d-toolchain-design-2026-12-06.md)と、専門担当の共通基盤・3D担当の拡張の[計画](../spec/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)（§4.3・§4.7・§5）。廃止時の toolchain は `toolchain:parametric3d.studio@10`（profile `@3`、skill・package `@9`、binding `@5`、道具 `tool:parametric3d.tilt-part@1`、画面 `artifact:parametric3d.workspace@2`）。skill `@5` は、向きや増減を言葉で示された変更で、変える数値の基準（どの向きが0で、増やすとどちらへ動くか）を確かめてから増減を決め、基準と変更前後の値を返答で伝える1行を足した（[提案](../spec/specialist-remaining-issues-2026-12-10.md) §3.8）。skill `@6` は Forma の回転の向き（右手系。rx を正にすると部品の上側は −y 側へ動く。基本形の rot= は部品の中心まわり、`|` の後の rot(...) は原点まわり）を書いた。`@5` の後の確認で、背もたれを「寝かせる」変更が上端を前へ倒す向きになっていたため（Forma で実測して確かめた）。binding `@3` で `doc.write` の書き直しを1回にした（Forma に拒まれた行を直して一度だけやり直す、という SKILL の手順に合わせた）。binding `@4` は共同作業の状態を `host-bound` にした（版・session・出所の版は host が補い、担当は条件の追加と削除だけを書く）。`@6` の後も「寝かせる」が逆向きだったため、`@8` で部品を倒す道具を足した（下の「部品を倒す」。[設計](../spec/parametric3d-tilt-operation-2026-12-10.md)）。profile `@3` は定義を変える手段に倒す道具を加え、skill `@7` は `@6` の回転の向きの行を「rot は新しく作る部品の向き決めに使い、すでにある部品を倒す変更は道具で行う」「`# [tilt]` の行は倒した履歴」の3行に置き換えた。skill `@8` は、傾いた部品は作るときもまっすぐ作ってから道具で倒す（rot= の rx・ry で傾けない）とし、`@9` はその回は書くときに text を付けず倒した結果を見てから返答する、を足した（`@8` の前の確認で、作るときに rot=(10,0,0) で前へ傾けていたため）。
 
 ## 接続とライセンス
 
@@ -108,7 +116,7 @@
 ## 確認
 
 ```sh
-bun run toolchain:bundle -- check api/domains/capabilities/bundles/parametric3d.bundle.json
+bun run toolchain:bundle -- check api/domains/capabilities/bundles/parametric3d.bundle.dormant.json
 bun run verify -- --domain parametric3d
 bun test api/domains/parametric3d/test/parametric3d.test.ts api/domains/parametric3d/test/tilt.test.ts api/application/media/parametric3d-adapter.test.ts
 (cd packages/design-system && bunx vitest run src/components/Parametric3dWorkspace)

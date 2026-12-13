@@ -36,6 +36,7 @@ export function createConfiguredLarm(
 			profile: s.larm.profile,
 			audience: s.larm.audience,
 			voice: s.larm.voice || undefined,
+			streamVoice: s.larm.streamVoice,
 			speed: s.larm.speed,
 			style: s.larm.style,
 			pitchScale: s.larm.pitchScale,

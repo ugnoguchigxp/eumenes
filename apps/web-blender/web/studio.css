@@ -118,3 +118,84 @@
 		height: clamp(17rem, 40vh, 30rem);
 	}
 }
+.wb-library {
+	padding: 0.65rem 0.8rem;
+	border-bottom: 1px solid var(--border);
+}
+.wb-library :is(button, select) {
+	background: var(--background);
+	color: inherit;
+	border: 1px solid var(--border);
+	border-radius: 0.4rem;
+	padding: 0.4rem 0.6rem;
+	max-width: 100%;
+	min-width: 0;
+	font-size: 0.82rem;
+}
+.wb-shelf {
+	display: grid;
+	grid-template-columns: minmax(12rem, 35%) minmax(0, 1fr);
+	gap: 1rem;
+	margin-top: 0.65rem;
+	overflow-wrap: anywhere;
+}
+.wb-shelf nav,
+.wb-shelf > div {
+	max-height: 23rem;
+	overflow: auto;
+}
+.wb-shelf nav button {
+	width: 100%;
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+	text-align: left;
+	margin-bottom: 0.35rem;
+}
+.wb-shelf nav button[aria-pressed="true"] {
+	border-color: var(--primary);
+	background: var(--muted);
+}
+.wb-shelf nav img {
+	width: 4rem;
+	height: 4rem;
+	object-fit: contain;
+	border-radius: 0.35rem;
+}
+.wb-shelf small {
+	display: block;
+	color: var(--muted-foreground);
+	margin: 0.25rem 0;
+}
+.wb-shelf section {
+	padding: 0 0 0.6rem;
+}
+.wb-shelf pre {
+	max-height: 12rem;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+.wb-shelf select {
+	width: 100%;
+}
+.wb-part {
+	border-top: 1px solid var(--border);
+	padding: 0.5rem 0;
+}
+.wb-part label {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+.wb-studio .wb-part input[type="checkbox"] {
+	width: auto;
+	min-height: auto;
+}
+@container (max-width: 32rem) {
+	.wb-shelf {
+		grid-template-columns: 1fr;
+	}
+	.wb-shelf nav {
+		max-height: 13rem;
+	}
+}
