@@ -317,3 +317,9 @@ export function createCapabilities(
 }
 export { zSchema } from "./schema";
 export type Capabilities = ReturnType<typeof createCapabilities>;
+
+/** Prepare an active capability revision and revalidate the binding in the caller's transaction. */
+export type CapabilityBindingPort = Pick<
+	Capabilities,
+	"prepareActiveByIdInTransaction" | "validateInTransaction"
+>;

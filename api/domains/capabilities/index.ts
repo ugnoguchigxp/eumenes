@@ -1,4 +1,9 @@
-export { createCapabilities, zSchema, type Capabilities } from "./service";
+export {
+	createCapabilities,
+	zSchema,
+	type Capabilities,
+	type CapabilityBindingPort,
+} from "./service";
 export { compileJsonSchemaSubset } from "./service/json-schema-subset";
 export {
 	dot,

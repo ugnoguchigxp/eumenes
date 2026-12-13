@@ -569,3 +569,20 @@ export function createLarmPlayground(config: {
 	};
 }
 export type LarmPlayground = ReturnType<typeof createLarmPlayground>;
+
+export type LarmImageGateway = Pick<
+	LarmPlayground,
+	| "catalog"
+	| "execute"
+	| "artifact"
+	| "images"
+	| "imageImports"
+	| "mediaBinding"
+>;
+
+export type LarmMusicGateway = Pick<
+	LarmPlayground,
+	"catalog" | "execute" | "library" | "musicProviders"
+> & {
+	images: Pick<LarmPlayground["images"], "remove">;
+};

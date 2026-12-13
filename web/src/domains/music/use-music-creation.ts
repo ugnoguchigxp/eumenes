@@ -5,18 +5,18 @@ import {
 	capacityTimeoutMessage,
 	capacityWaitingMessage,
 } from "@eumenes/design-system";
-import type { EumenesClient } from "../../../../client";
+import type { MusicRecord } from "../../../../api/domains/music/contracts";
+import type { DialogueRunClient } from "../../../../client";
 import type { MusicResource } from "@eumenes/artifact-ui/contracts";
 import { queryRoots } from "../../queryKeys";
-type Item = Awaited<ReturnType<EumenesClient["musicList"]>>[number];
 const running = (state?: string) => state === "queued" || state === "running";
 
 /** Uses the normal authenticated conversation and cancellation APIs. */
 export function useMusicCreation(
-	client: EumenesClient,
+	client: DialogueRunClient,
 	conversationId: string,
-	items: Item[],
-	initial?: Item,
+	items: MusicRecord[],
+	initial?: MusicRecord,
 ) {
 	const cache = useQueryClient();
 	const [runId, setRunId] = useState<string>();

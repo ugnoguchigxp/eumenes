@@ -1,4 +1,4 @@
-import { MusicLibraryError, type LarmPlayground } from "../../larm";
+import { MusicLibraryError, type LarmMusicGateway } from "../../larm";
 import { trackId as trackIdSchema } from "../../larm/contracts";
 import { parseResourceUri } from "../../resources";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
@@ -7,6 +7,8 @@ import {
 	MUSIC_PLAYLIST_RESOURCE_KIND,
 	MUSIC_TRACK_RESOURCE_KIND,
 } from "./resource-adapter";
+
+type TrackLookup = Pick<LarmMusicGateway["library"], "detail">;
 
 /** The resource URIs handed to this request (`kind: "resource"` references), in the stored form. */
 function handedUris(request: unknown) {
@@ -31,7 +33,7 @@ function handedUris(request: unknown) {
 async function resolveTracks(
 	uris: string[],
 	handed: Set<string>,
-	library: Pick<LarmPlayground["library"], "detail">,
+	library: TrackLookup,
 	playlistTracks: (id: string) => string[] | null,
 	signal: AbortSignal,
 ) {
@@ -65,7 +67,7 @@ async function resolveTracks(
 export async function openedTracks(
 	plan: object,
 	request: unknown,
-	deps: { store: SqliteStore; gateway: () => LarmPlayground },
+	deps: { store: SqliteStore; gateway: () => { library: TrackLookup } },
 	signal: AbortSignal,
 ) {
 	const uris = (plan as { trackUris?: string[] }).trackUris ?? [];

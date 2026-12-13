@@ -250,6 +250,10 @@ test("the drawing screen sends a refused open once after the wait, and unmountin
 			/>
 		</QueryClientProvider>,
 	);
+	// The drawing view is lazy. Advancing the retry clock cannot finish its import.
+	await act(async () => {
+		await vi.dynamicImportSettled();
+	});
 	await advance(10);
 	await act(async () => {
 		void drawingScreen.focus?.(referenceId);

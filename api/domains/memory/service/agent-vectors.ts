@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { sha256Hex } from "../../../infrastructure/digest";
+import { embedInBatches } from "../../../infrastructure/embedding";
 import { getLogger } from "../../../infrastructure/logger";
 import { packVector, vectorSpaceKey } from "../../../infrastructure/vector";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
@@ -15,7 +16,7 @@ import {
 const log = getLogger("memory");
 /** Embedding is best effort: it never holds the job longer than this. */
 const EMBED_MS = 10_000;
-const BATCH = 32;
+const REFRESH_LIMIT = 32;
 export const turnSpaceKey = (space: MemoryVectorSpace) =>
 	vectorSpaceKey(space, "conversation-message/v1");
 
@@ -71,25 +72,24 @@ export function createAgentVectors(deps: {
 		const passages = turns.flatMap(({ messageId, text }) =>
 			textChunks(text).map((chunk) => ({ messageId, text: chunk })),
 		);
-		let space: MemoryVectorSpace | undefined;
 		const vectors = new Map<string, number[]>();
-		for (let i = 0; i < passages.length; i += BATCH) {
-			const batch = passages.slice(i, i + BATCH);
-			const result = await embedAll(
-				batch.map(({ text }) => text),
-				"passage",
-				signal,
-			);
-			if (!result) return null;
-			if (space && turnSpaceKey(space) !== turnSpaceKey(result.space))
-				throw new Error("embedding_space_changed");
-			space = result.space;
-			batch.forEach(({ messageId }, index) => {
-				const vector = vectors.get(messageId);
-				if (vector) vector.push(...result.vectors[index]!);
-				else vectors.set(messageId, [...result.vectors[index]!]);
-			});
-		}
+		const space = await embedInBatches(
+			passages,
+			(batch) =>
+				embedAll(
+					batch.map(({ text }) => text),
+					"passage",
+					signal,
+				),
+			(batch, result) => {
+				batch.forEach(({ messageId }, index) => {
+					const vector = vectors.get(messageId);
+					if (vector) vector.push(...result.vectors[index]!);
+					else vectors.set(messageId, [...result.vectors[index]!]);
+				});
+			},
+			turnSpaceKey,
+		);
 		return space
 			? {
 					space,
@@ -129,7 +129,7 @@ export function createAgentVectors(deps: {
 			if (!space.embeddingSpace) return 0;
 			const key = turnSpaceKey(space);
 			const { pending, turns } = deps.store.read((db) => {
-				const pending = outdatedTurnVectors(db, key, BATCH);
+				const pending = outdatedTurnVectors(db, key, REFRESH_LIMIT);
 				const turns = pending.flatMap((row) => {
 					const found = source(db, row);
 					return found?.message.text.trim()

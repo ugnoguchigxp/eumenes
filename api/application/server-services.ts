@@ -202,7 +202,9 @@ function buildMemoryAndCuration(
 	core: Awaited<ReturnType<typeof buildCore>>,
 	continuity: ReturnType<typeof createContinuityService>,
 	embedder: Awaited<ReturnType<typeof buildCore>>["inference"]["embed"],
-	observedResultVisible: NonNullable<Parameters<typeof createMemoryService>[3]["observedResultVisible"]>,
+	observedResultVisible: NonNullable<
+		Parameters<typeof createMemoryService>[3]["observedResultVisible"]
+	>,
 ) {
 	const { store, conversation, inference, queue, settings } = core;
 	const memoryJournalPath = resolve(config.memoryJournalPath);
@@ -290,13 +292,25 @@ export async function buildServices(
 		commands: tasks.dots.commands,
 		events: tasks.dotsEvents,
 	});
-	let personResultVisible: ReturnType<typeof buildPersonModelHost>["publicationVisible"] | undefined;
+	let personResultVisible:
+		ReturnType<typeof buildPersonModelHost>["publicationVisible"] | undefined;
 	const { memory, stewardAssembly, steward, goals, world } =
-		buildMemoryAndCuration(config, core, continuity, embedder, (db, source, id) =>
-			source !== PERSON_MODEL_RESULT_SOURCE || !!personResultVisible?.(db, id),
+		buildMemoryAndCuration(
+			config,
+			core,
+			continuity,
+			embedder,
+			(db, source, id) =>
+				source !== PERSON_MODEL_RESULT_SOURCE ||
+				!!personResultVisible?.(db, id),
 		);
 	const personModel = buildPersonModelHost({
-		store, conversation, memory, inference, queue: core.queue, uiScope: timers.scope,
+		store,
+		conversation,
+		memory,
+		inference,
+		queue: core.queue,
+		uiScope: timers.scope,
 	});
 	personResultVisible = personModel.publicationVisible;
 	let toolchainCapabilities: Capabilities | null = null;

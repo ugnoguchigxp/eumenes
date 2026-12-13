@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
+import {
+	createCapabilities,
+	migrations as capabilityMigrations,
+} from "../../capabilities";
 import type { PlanningInference } from "../../inference";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import { createLocalServices } from "../../larm";
@@ -41,8 +45,14 @@ const refusal = (retryAfter?: string) =>
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-drawing-wait-"));
 	dirs.push(dir);
-	const store = openStore(join(dir, "db"), [...queueMigrations, ...migrations]);
+	const store = openStore(join(dir, "db"), [
+		...capabilityMigrations,
+		...queueMigrations,
+		...migrations,
+	]);
 	stores.push(store);
+	const capabilities = createCapabilities(store, new Set(["excalidraw"]));
+	await capabilities.seed();
 	const clock = { t: 1_700_000_000_000 };
 	const f = drawingFixture();
 	const leaseRequests: number[] = [];
@@ -87,7 +97,10 @@ async function setup() {
 			executeControl: async () => unexpectedPlanning(),
 			acceptInTransaction: unexpectedPlanning,
 		} satisfies Required<PlanningInference>,
-		capabilities: { validateInTransaction() {} } as never,
+		capabilities: {
+			prepareActiveByIdInTransaction: unexpectedPlanning,
+			validateInTransaction: capabilities.validateInTransaction,
+		},
 		service,
 		clock: () => clock.t,
 	});
@@ -113,6 +126,12 @@ async function setup() {
 			runId = `run-${id}`,
 			deadline = clock.t + (input.deadlineMs ?? 3 * 3600_000);
 		await store.write((db) => {
+			const prepared = capabilities.prepareActiveByIdInTransaction(
+				db,
+				{ rootRunId: runId, taskId: id, cancelEpoch: 0 },
+				"package:excalidraw.edit@1",
+				{ question: "保存した図を開いて" },
+			);
 			db.query("INSERT INTO excalidraw_operations VALUES(?,?,?,?,?,?,?,?)").run(
 				id,
 				runId,
@@ -136,7 +155,7 @@ async function setup() {
 					title: "図",
 					execution: { id, refs: [], erased: false },
 				}),
-				"{}",
+				JSON.stringify(prepared),
 				deadline,
 				null,
 			);

@@ -147,14 +147,24 @@ test("MacBook browser fixture: launch, edit, save, reopen, preserve failed draft
 	const runHeaders = {
 		authorization: "Bearer fixture-token-for-toolchain-browser",
 	};
-	await request.post(`${api}/api/runs`, {
-		headers: runHeaders,
-		data: {
-			requestId: crypto.randomUUID(),
-			conversationId: "main",
-			text: "別の図を描く画面を開いて",
-		},
-	});
+	const requestDrawing = async (text: string) => {
+		const submitted = await request.post(`${api}/api/runs`, {
+			headers: runHeaders,
+			data: { requestId: crypto.randomUUID(), conversationId: "main", text },
+		});
+		expect(submitted.status()).toBe(202);
+		const { id } = await submitted.json();
+		await expect
+			.poll(async () => {
+				const response = await request.get(`${api}/api/runs/${id}`, {
+					headers: runHeaders,
+				});
+				expect(response.ok()).toBe(true);
+				return (await response.json()).status;
+			})
+			.toBe("completed");
+	};
+	await requestDrawing("別の図を描く画面を開いて");
 	await expect
 		.poll(async () => {
 			const href = await link.getAttribute("src");
@@ -166,14 +176,7 @@ test("MacBook browser fixture: launch, edit, save, reopen, preserve failed draft
 		.toBe(true);
 	const next = await link.getAttribute("src");
 	expect(next).toContain("/excalidraw?embedded=1#drawing/");
-	await request.post(`${api}/api/runs`, {
-		headers: runHeaders,
-		data: {
-			requestId: crypto.randomUUID(),
-			conversationId: "main",
-			text: "もう一つ図の編集画面を開いて",
-		},
-	});
+	await requestDrawing("もう一つ図の編集画面を開いて");
 	await expect
 		.poll(async () => {
 			const href = await link.getAttribute("src");

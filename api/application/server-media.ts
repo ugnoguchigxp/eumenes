@@ -1,6 +1,6 @@
 import { buildAnalysisFactory } from "./media/visual-perception";
 import { registerCaptureLibrary } from "./media/capture-library";
-import type { Capabilities } from "../domains/capabilities";
+import type { CapabilityBindingPort } from "../domains/capabilities";
 import {
 	createExcalidraw,
 	registerDrawingOperations,
@@ -29,7 +29,7 @@ export function buildMedia(
 	config: Config,
 	deps: {
 		core: Pick<Core, "store" | "queue" | "inference" | "settings">;
-		capabilities: Capabilities;
+		capabilities: CapabilityBindingPort;
 		prototypeGuard?: PrototypeImageGuard;
 		agents?: import("../domains/agent-runtime").AgentRuntime;
 	},
@@ -52,11 +52,11 @@ export function buildMedia(
 		queue,
 		inference: inference satisfies Required<PlanningInference>,
 		capabilities: deps.capabilities,
-		gateway: mediaGateway,
 	};
-	const music = createMusic(mediaDependencies);
+	const music = createMusic({ ...mediaDependencies, gateway: mediaGateway });
 	const image = createImage({
 		...mediaDependencies,
+		gateway: mediaGateway,
 		prototypeGuard: deps.prototypeGuard,
 	});
 	const excalidraw = createExcalidraw({

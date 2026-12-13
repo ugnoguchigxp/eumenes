@@ -17,7 +17,9 @@ import { run as timer } from "./timer";
 import { run as web } from "./web";
 
 /** Command name to implementation. `task-report` and `task-cancel` share `task.ts`. */
-export const commands: Readonly<Record<string, CommandRun>> = {
+export const commands: Readonly<
+	Record<string, CommandRun> & { send: typeof send }
+> = {
 	requirements,
 	cancel,
 	chat,

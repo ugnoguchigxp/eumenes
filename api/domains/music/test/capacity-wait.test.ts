@@ -4,35 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { waitFor as until } from "../../../infrastructure/wait-for";
-import type { Capabilities, Prepared } from "../../capabilities";
 import type { PlanningInference } from "../../inference";
 import {
 	LARM_CAPACITY_TIMEOUT,
 	LARM_CAPACITY_WAITING,
 	LarmCapacityBusy,
-	type LarmPlayground,
-	type LarmTestTarget,
 } from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type { ChildExecution } from "../../tool-runtime";
 import { migrations, record, row } from "../repository";
 import { createMusic } from "../service";
+import { musicCapabilities, musicGateway } from "./planning.fixture";
 
 const BASE = Date.parse("2026-11-01T00:00:00Z");
 const SECOND = 1000;
-const prepared = {
-	package: {
-		kind: "package",
-		id: "music.create",
-		revision: 3,
-		profileRevisionId: "profile:music.fake@1",
-		requiredSkillRevisionIds: ["skill:music.fake@1"],
-	},
-	dependencies: [
-		{ revisionId: "profile:music.fake@1", kind: "profile", body: "担当" },
-		{ revisionId: "skill:music.fake@1", kind: "skill", body: "手順" },
-	],
-} as unknown as Prepared;
 const plan = {
 	task: "music",
 	title: "雨の本",
@@ -41,19 +26,6 @@ const plan = {
 	durationSeconds: 45,
 	instrumental: true,
 };
-const target = (capability: string, protocol = "fake.v1") =>
-	({
-		id: capability,
-		model: "fake-model",
-		capability,
-		protocol,
-		mode: "service",
-		description: "fake service",
-	}) as unknown as LarmTestTarget;
-const targets = [
-	target("media.music.generate"),
-	target("media.image.generate", "larm.image-generation.v1"),
-];
 
 type Step = "busy" | { busy: number } | "ok" | Error;
 const dirs: string[] = [];
@@ -67,25 +39,24 @@ afterEach(async () => {
 });
 const idle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const execution = (deadline: number) =>
-	({
-		id: "call-1",
-		executionId: "exec-1",
-		revision: 1,
-		step: 0,
-		chainRevisionId: "toolchain:music.create@1",
+const execution = (deadline: number): ChildExecution => ({
+	id: "call-1",
+	executionId: "exec-1",
+	revision: 1,
+	step: 0,
+	chainRevisionId: "toolchain:music.create@1",
+	request: "雨の曲を作って",
+	refs: [],
+	source: {
+		conversationId: "main",
+		messageId: "m1",
+		runId: "run-1",
 		request: "雨の曲を作って",
-		refs: [],
-		source: {
-			conversationId: "main",
-			messageId: "m1",
-			runId: "run-1",
-			request: "雨の曲を作って",
-			digest: "d",
-		},
-		deadline,
-		modelCalls: 6,
-	}) as unknown as ChildExecution;
+		digest: "d",
+	},
+	deadline,
+	modelCalls: 6,
+});
 
 /** A fake LARM: each request takes the next scripted step, the last one repeating. */
 function setup(script: Step[], options: { deadlineMs?: number } = {}) {
@@ -102,14 +73,9 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 		}),
 		acceptInTransaction: () => true,
 	} satisfies Required<PlanningInference>;
-	const capabilities = {
-		prepareActiveByIdInTransaction: () => prepared,
-		validateInTransaction: () => {},
-	} as unknown as Capabilities;
-	const gateway = {
-		musicProviders: async () => [],
-		catalog: async () => ({ targets }),
-		execute: async (t: LarmTestTarget) => {
+	const capabilities = musicCapabilities();
+	const gateway = musicGateway({
+		execute: async (t) => {
 			requests.push(Date.now());
 			const step = script[Math.min(requests.length, script.length) - 1]!;
 			if (step === "busy") throw new LarmCapacityBusy(null);
@@ -119,8 +85,7 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 				? { bytes: new Uint8Array([7, 7]), mime: "image/png" }
 				: { bytes: new Uint8Array([1, 2, 3, 4]), mime: "audio/mpeg" };
 		},
-		images: { remove: async () => ({ deleted: true }) },
-	} as unknown as LarmPlayground;
+	});
 	const openServices = () => {
 		const store = openStore(join(dir, "db.sqlite3"), [
 			...queueMigrations,

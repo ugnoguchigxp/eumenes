@@ -1,7 +1,8 @@
 import type { Run } from "../../api/domains/dialogue/contracts";
+import type { DialogueRunClient } from "../../client";
 import type { CommandRun } from "./types";
 
-export const run: CommandRun = async (args, io) => {
+export const run: CommandRun<DialogueRunClient> = async (args, io) => {
 	const { client } = io;
 	const content = args.positional.join(" ") || (await Bun.stdin.text());
 	if (!content.trim()) throw new Error("message required");

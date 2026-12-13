@@ -42,7 +42,7 @@ test.beforeAll(async () => {
 			"build",
 			"tests/browser/fixtures/docling.tsx",
 			"--target=browser",
-			"--format=iife",
+			"--format=esm",
 			"--minify",
 			"--define",
 			'process.env.NODE_ENV="production"',
@@ -127,7 +127,10 @@ for (const scenario of ["success", "auth-failed", "popup-blocked"] as const) {
 			content:
 				"body{background:var(--background);color:var(--foreground);font-family:system-ui}main{max-width:600px;padding:32px}h1{font-size:20px}.aui-stack,.aui-layout{display:grid;gap:24px}",
 		});
-		await page.addScriptTag({ path: join(build, "docling.js") });
+		await page.addScriptTag({
+			path: join(build, "docling.js"),
+			type: "module",
+		});
 		const button = page.getByRole("button", {
 			name: "文章ナレッジベース管理を開く",
 		});

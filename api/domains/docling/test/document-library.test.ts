@@ -4,7 +4,12 @@ import {
 	documentDigests,
 	DocumentFileError,
 } from "../service/documents";
-import { libraryFeatures, type LibraryCommand } from "../contracts/library";
+import {
+	libraryFeatures,
+	libraryPage,
+	libraryPath,
+	type LibraryCommand,
+} from "../contracts/library";
 const doc = `wiki-${"1".repeat(32)}`,
 	copy = `wiki-${"2".repeat(32)}`,
 	folder = `folder-${"a".repeat(32)}`,
@@ -59,6 +64,66 @@ const dir = (id = folder, path = "元") => ({
 	folderCount: 0,
 	hasUnsupportedEntries: false,
 });
+
+test("library pages validate Docling document metadata and tolerate invalid timestamps", () => {
+	const updatedAt = "2026-11-09T00:00:00+09:00";
+	const document = { kind: "document", ...saved(), updatedAt };
+	const directory = { kind: "folder", ...dir(), updatedAt: null };
+	const input = {
+		namespace: "eumenes",
+		path: "",
+		etag: libraryTag,
+		entries: [document, directory],
+		nextCursor: null,
+	};
+	const page = libraryPage.parse(input);
+	expect(page.entries[0]).toMatchObject({ kind: "document", updatedAt });
+	expect(page.entries[0]).not.toHaveProperty("markdown");
+	expect(page.entries[1]).toHaveProperty("updatedAt", undefined);
+
+	const result = libraryPage.safeParse({
+		...input,
+		entries: [
+			{
+				...document,
+				path: "",
+				title: "",
+				markdownSha256: "A".repeat(64),
+				recoverySha256: "short",
+				contentDigest: "",
+			},
+		],
+	});
+	expect(result.error?.issues.map(({ code, path }) => [code, path])).toEqual([
+		["too_small", ["entries", 0, "path"]],
+		["too_small", ["entries", 0, "title"]],
+		["invalid_format", ["entries", 0, "markdownSha256"]],
+		["invalid_format", ["entries", 0, "recoverySha256"]],
+		["invalid_format", ["entries", 0, "contentDigest"]],
+	]);
+});
+
+test("logical paths preserve their Unicode limits and reject invalid segments", () => {
+	const path = "😀".repeat(512);
+	expect(libraryPath.parse(path)).toBe(path);
+	for (const invalid of [
+		"",
+		"a/./b",
+		"a/../b",
+		"a//b",
+		"a\\b",
+		"a\u007fb",
+		" a",
+		"a\ud800",
+		"a".repeat(513),
+		path + "😀",
+	]) {
+		expect(libraryPath.safeParse(invalid).error?.issues).toEqual([
+			{ code: "custom", path: [], message: "Invalid input" },
+		]);
+	}
+});
+
 function fixture() {
 	let caps: unknown = extended,
 		now = 0,

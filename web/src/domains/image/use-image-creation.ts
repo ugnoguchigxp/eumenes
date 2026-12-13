@@ -5,18 +5,18 @@ import {
 	capacityTimeoutMessage,
 	capacityWaitingMessage,
 } from "@eumenes/design-system";
-import type { EumenesClient } from "../../../../client";
+import type { ImageRecord } from "../../../../api/domains/image/contracts";
+import type { DialogueRunClient } from "../../../../client";
 import type { ImageWorkspaceResource } from "@eumenes/artifact-ui/contracts";
 import { queryRoots } from "../../queryKeys";
-type Item = Awaited<ReturnType<EumenesClient["imageGenerations"]>>[number];
 const running = (state?: string) => state === "queued" || state === "running";
 
 /** Uses the normal authenticated conversation and cancellation APIs. */
 export function useImageCreation(
-	client: EumenesClient,
+	client: DialogueRunClient,
 	conversationId: string,
-	items: Item[],
-	initial?: Item,
+	items: ImageRecord[],
+	initial?: ImageRecord,
 ) {
 	const cache = useQueryClient();
 	const [runId, setRunId] = useState<string>();

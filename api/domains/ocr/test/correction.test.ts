@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, expectTypeOf, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type { InferencePort } from "../../inference";
-import type { Capabilities, Prepared } from "../../capabilities";
+import type { CapabilityBindingPort, Prepared } from "../../capabilities";
 import { createOcr, migrations, registerOcr } from "..";
 import {
 	correctionPlainText,
@@ -48,36 +48,59 @@ function fixture(
 		pollMs: 5,
 		backoff: { baseMs: 10, maxMs: 10 },
 	});
+	const revision = options.editPlan ? 3 : 1;
+	const profileRevisionId = `profile:ocr.correct@${revision}`;
+	const skillRevisionId = `skill:ocr.correct@${revision}`;
+	const definition = {
+		id: "ocr.correct",
+		revision,
+		generation: 1,
+		hash: "fixture",
+		title: "OCR 補正",
+		summary: "OCR 補正試験",
+		aliases: [],
+		tags: [],
+		useWhen: [],
+		avoidWhen: [],
+		dependencies: [],
+	};
 	const prepared = {
 		package: {
-			profileRevisionId: "profile:ocr.correct@1",
-			requiredSkillRevisionIds: ["skill:ocr.correct@1"],
+			...definition,
+			kind: "package",
+			revision: 3,
+			revisionId: "package:ocr.correct@3",
+			profileRevisionId,
+			requiredSkillRevisionIds: [skillRevisionId],
 		},
 		dependencies: [
-			{ revisionId: "profile:ocr.correct@1", body: "画像に忠実に補正する" },
-			{ revisionId: "skill:ocr.correct@1", body: "根拠を付けて返す" },
+			{
+				...definition,
+				kind: "profile",
+				revisionId: profileRevisionId,
+				body: options.editPlan
+					? "保持箇所と訂正を指定する"
+					: "画像に忠実に補正する",
+			},
+			{
+				...definition,
+				kind: "skill",
+				revisionId: skillRevisionId,
+				body: options.editPlan ? "元文へ編集を適用する" : "根拠を付けて返す",
+			},
 		],
-	} as Prepared;
-	if (options.editPlan) {
-		prepared.package.profileRevisionId = "profile:ocr.correct@3";
-		prepared.package.requiredSkillRevisionIds = ["skill:ocr.correct@3"];
-		prepared.dependencies = [
-			{ revisionId: "profile:ocr.correct@3", body: "保持箇所と訂正を指定する" },
-			{ revisionId: "skill:ocr.correct@3", body: "元文へ編集を適用する" },
-		] as Prepared["dependencies"];
-	}
+	} satisfies Omit<Prepared, "input">;
 	const requestedPackages: string[] = [];
 	const capabilities = {
-		prepareActiveByIdInTransaction: (
-			_db: unknown,
-			_run: unknown,
-			id: string,
-		) => {
+		prepareActiveByIdInTransaction(_db, _owner, id, input) {
 			requestedPackages.push(id);
-			return prepared;
+			return { ...prepared, input };
 		},
-		validateInTransaction: () => {},
-	} as unknown as Capabilities;
+		validateInTransaction(_db, binding) {
+			if (binding.package.revisionId !== prepared.package.revisionId)
+				throw new Error("fixture_unexpected_ocr_binding");
+		},
+	} satisfies CapabilityBindingPort;
 	let calls = 0;
 	let systemPrompt = "";
 	let sentImage: { mime: string; bytes: Uint8Array } | undefined;
@@ -182,6 +205,9 @@ function fixture(
 	};
 }
 test("new edit revision completes through the queue and exports the existing public result", async () => {
+	expectTypeOf<Parameters<typeof createOcr>[0]["capabilities"]>().toEqualTypeOf<
+		(() => CapabilityBindingPort | null) | undefined
+	>();
 	const h = fixture({
 		editPlan: true,
 		response: {

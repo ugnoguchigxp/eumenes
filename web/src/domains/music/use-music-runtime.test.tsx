@@ -6,8 +6,11 @@ import type {
 	ArtifactEvent,
 	MusicResource,
 } from "@eumenes/artifact-ui/contracts";
+import type { DialogueRunClient } from "../../../../client";
+import { queuedRun } from "../../../../client/test/run.fixture";
 import { musicStudioSource } from "./artifact-definition";
 import { musicArtifactDefinition } from "./artifact-definition.fixture";
+import { useMusicCreation } from "./use-music-creation";
 import { useMusicRuntime } from "./use-music-runtime";
 afterEach(() => {
 	cleanup();
@@ -185,6 +188,52 @@ test("authorized creation sends the exact editable prompt through the normal API
 	expect(r.api.cancel).toHaveBeenCalledWith("new-run");
 	await waitFor(() => expect(r.resource().creation?.status).toBe("cancelled"));
 });
+
+test("music creation submits, checks and cancels a run with only the dialogue run client", async () => {
+	let run = { ...queuedRun };
+	const client = {
+		submit: vi.fn<DialogueRunClient["submit"]>(async ({ requestId }) => {
+			run = { ...run, requestId };
+			return run;
+		}),
+		run: vi.fn(async () => run),
+		cancel: vi.fn(async () => {
+			run = { ...run, status: "cancelled", revision: 2 };
+			return run;
+		}),
+	} satisfies DialogueRunClient;
+	const cache = new QueryClient();
+	const { result } = renderHook(
+		() => useMusicCreation(client, run.conversationId, []),
+		{
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			),
+		},
+	);
+	await act(() => result.current.generate("雨音", { durationSeconds: 5 }));
+	expect(client.submit).toHaveBeenCalledExactlyOnceWith({
+		requestId: run.requestId,
+		conversationId: run.conversationId,
+		presentation: "artifact",
+		toolchainId: "music.create",
+		text: '次の制作プロンプトで音楽または効果音を1件作成してください。\n\n雨音\n\n制作条件（構造化選択）：{"durationSeconds":5}',
+	});
+	await waitFor(() =>
+		expect(client.run).toHaveBeenCalledWith(run.id, expect.any(AbortSignal)),
+	);
+	expect(result.current.creation.canCancel).toBe(true);
+	await act(() => result.current.cancel());
+	expect(client.cancel).toHaveBeenCalledWith(run.id);
+	await waitFor(() =>
+		expect(result.current.creation).toMatchObject({
+			status: "cancelled",
+			title: "楽曲の制作を取り消しました",
+			canCancel: false,
+		}),
+	);
+});
+
 test("the shared generation screen accepts the first creation with no previous music and keeps source validation", async () => {
 	const r = setup("completed", { studio: true, empty: true });
 	await waitFor(() => expect(r.result.current.loading).toBe(false));

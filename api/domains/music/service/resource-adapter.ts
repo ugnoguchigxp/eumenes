@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { headWithin } from "../../../infrastructure/context-budget";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import { MusicLibraryError, type LarmPlayground } from "../../larm";
+import { MusicLibraryError, type LarmMusicGateway } from "../../larm";
 import {
 	formatResourceUri,
 	RESOURCE_LABEL_MAX,
@@ -91,7 +91,9 @@ function completedPlaylist(db: Database, id: string): PlaylistRecord | null {
  */
 export function createMusicResourceAdapters(deps: {
 	store: SqliteStore;
-	gateway: () => LarmPlayground;
+	gateway: () => {
+		library: Pick<LarmMusicGateway["library"], "tracks" | "detail">;
+	};
 }): [ResourceAdapter, ResourceAdapter] {
 	const track: ResourceAdapter = {
 		kind: MUSIC_TRACK_RESOURCE_KIND,

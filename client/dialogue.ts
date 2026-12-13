@@ -7,16 +7,17 @@ import {
 	runContextSchema,
 	runSchema,
 	specialistSessionResponseSchema,
-	type PublicSubmit,
 	type Resubmit,
 	type ScreenReport,
 	type SpecialistCommand,
 	type SpecialistCommandKind,
 	type SpecialistRetarget,
 } from "../api/domains/dialogue/contracts";
+import { dialogueRunClient } from "./dialogue-run";
 import { callJson, json, type Transport } from "./transport";
 import { watchRun } from "./run-stream";
 export function dialogueClient(transport: Transport) {
+	const { submit, run, cancel } = dialogueRunClient(transport);
 	return {
 		identity: transport.identity,
 		debugDiagnostics: (id: string, signal?: AbortSignal) =>
@@ -49,12 +50,8 @@ export function dialogueClient(transport: Transport) {
 				`/api/conversations/${encodeURIComponent(id)}/runs`,
 				{ signal },
 			),
-		submit: async (input: PublicSubmit, signal?: AbortSignal) =>
-			callJson(transport, runSchema, "/api/runs", { ...json(input), signal }),
-		run: async (id: string, signal?: AbortSignal) =>
-			callJson(transport, runSchema, `/api/runs/${encodeURIComponent(id)}`, {
-				signal,
-			}),
+		submit,
+		run,
 		runContext: (id: string, signal?: AbortSignal) =>
 			callJson(
 				transport,
@@ -119,13 +116,7 @@ export function dialogueClient(transport: Transport) {
 					json(input),
 				)
 			).run,
-		cancel: async (id: string) =>
-			callJson(
-				transport,
-				runSchema,
-				`/api/runs/${encodeURIComponent(id)}/cancel`,
-				json({}),
-			),
+		cancel,
 		/** The conversation's next input starts with no earlier words; nothing is deleted. 409 while a run is active. */
 		clearRecent: async (conversationId: string) =>
 			callJson(

@@ -38,6 +38,7 @@ import { webResearchClient } from "./web-research";
 import { prototypeClient } from "./prototype";
 
 export { ApiError, ApiConnectionError } from "./transport";
+export { dialogueRunClient, type DialogueRunClient } from "./dialogue-run";
 export { readSse } from "./sse";
 export function createClient(
 	baseUrl: string,

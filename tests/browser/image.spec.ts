@@ -1,10 +1,17 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { createFixture } from "./fixture";
+
+const generatedImage = (page: Page) =>
+	page
+		.getByRole("list", { name: "関連する生成物", exact: true })
+		.getByRole("button", { name: "夕焼けの海を表示する", exact: true });
+
 test.setTimeout(60000);
 const fixture = createFixture();
 let origin: string;
-test.beforeAll(async () => {
+// Each conversation restores its last prompt and result, including after a page reload.
+test.beforeEach(async () => {
 	const [apiPort, webPort] = (await fixture.ports(2)) as [number, number];
 	origin = `http://127.0.0.1:${webPort}`;
 	await fixture.launch(
@@ -21,7 +28,7 @@ test.beforeAll(async () => {
 	});
 	await fixture.ready(origin);
 });
-test.afterAll(() => fixture.stopAll());
+test.afterEach(() => fixture.stopAll());
 test("enlarged image fits the viewport without dialog scrollbars", async ({
 	page,
 }) => {
@@ -102,9 +109,7 @@ test("artifact image request stays out of chat and its result opens the saved im
 			.locator(".message-user")
 			.filter({ hasText: "次の入力の制作プロンプト" }),
 	).toHaveCount(0);
-	const result = page.getByRole("button", {
-		name: "アーティファクトで画像を確認する",
-	});
+	const result = generatedImage(page);
 	await expect(result).toBeVisible();
 	await result.click();
 	await expect(
@@ -118,9 +123,7 @@ test("artifact image request stays out of chat and its result opens the saved im
 			.locator(".message-user")
 			.filter({ hasText: "次の入力の制作プロンプト" }),
 	).toHaveCount(0);
-	await expect(
-		page.getByRole("button", { name: "アーティファクトで画像を確認する" }),
-	).toBeVisible();
+	await expect(generatedImage(page)).toBeVisible();
 });
 test("OpenUI image studio: selected prompt, protected edits, artifact gallery and result operations", async ({
 	page,
@@ -182,9 +185,7 @@ test("OpenUI image studio: selected prompt, protected edits, artifact gallery an
 	await expect(
 		studio.getByText("画像が完成しました", { exact: true }),
 	).toBeVisible();
-	await expect(
-		page.getByRole("button", { name: "アーティファクトで画像を確認する" }),
-	).toBeVisible();
+	await expect(generatedImage(page)).toBeVisible();
 	await expect(
 		page
 			.locator(".message-user")

@@ -6,7 +6,7 @@ import type { SqliteStore } from "../../../infrastructure/sqlite";
 import {
 	drawingRequest,
 	drawingPlan,
-	type Capabilities,
+	type CapabilityBindingPort,
 	type Prepared,
 } from "../../capabilities";
 import {
@@ -72,7 +72,7 @@ type Deps = {
 	store: SqliteStore;
 	queue: QueueService;
 	inference: PlanningInference;
-	capabilities: Capabilities;
+	capabilities: CapabilityBindingPort;
 	service: ExcalidrawService;
 	clock?: () => number;
 	validateExecutionInTransaction?: (

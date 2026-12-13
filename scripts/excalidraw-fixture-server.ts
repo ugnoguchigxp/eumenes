@@ -1,12 +1,17 @@
-import { harness } from "../api/application/toolchain/toolchain.fixture";
+import { assignmentAgenda } from "../api/application/media/assignment.fixture";
 import { excalidrawFixture } from "../api/application/media/excalidraw.fixture";
 const f = excalidrawFixture();
-const h = await harness({
-	model: f.model,
-	drawingConnection: f.connection,
-	drawingFetch: f.fetcher,
-	drawingIdleMs: 1000,
+const agenda = await assignmentAgenda({
+	connectAssignments: true,
+	harness: {
+		routeTool: "drawing_editor",
+		model: f.model,
+		drawingConnection: f.connection,
+		drawingFetch: f.fetcher,
+		drawingIdleMs: 1000,
+	},
 });
+const { h } = agenda;
 const settings = h.settings.get();
 await h.settings.apply({
 	requestId: crypto.randomUUID(),
@@ -14,6 +19,8 @@ await h.settings.apply({
 	settings: { ...settings, voice: { ...settings.voice, autoSpeak: false } },
 	keys: [],
 });
+await agenda.start();
+await agenda.host.attend("main");
 const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.EUMENES_PORT),
@@ -42,7 +49,7 @@ const server = Bun.serve({
 const timer = setInterval(() => void h.excalidraw!.tick(), 100);
 const stop = async () => {
 	clearInterval(timer);
-	await h.close();
+	await agenda.close();
 	server.stop(true);
 	process.exit(0);
 };

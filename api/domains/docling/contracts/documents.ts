@@ -1,12 +1,13 @@
 import { z } from "zod";
+import { createDocumentSummarySchema } from "../../../infrastructure/document-library";
 
-export const documentId = z.string().regex(/^wiki-[a-f0-9]{32}$/);
-export const documentEtag = z.string().regex(/^"[a-f0-9]{64}"$/);
+export {
+	documentEtag,
+	documentId,
+	documentUpdatedAt,
+} from "../../../infrastructure/document-library";
+
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const documentUpdatedAt = z.iso
-	.datetime({ offset: true })
-	.optional()
-	.catch(undefined);
 export const documentCapabilities = z.object({
 	contractVersion: z.literal("larm.docling-files.v1"),
 	basePath: z.literal("/v1/docling/documents"),
@@ -33,16 +34,10 @@ export const documentCapabilities = z.object({
 		"sha256(ascii(markdownSha256 + LF + recoverySha256))",
 	),
 });
-export const documentSummary = z.object({
-	id: documentId,
-	namespace: z.string().min(1),
+export const documentSummary = createDocumentSummarySchema({
 	path: z.string().min(1),
 	title: z.string().min(1),
-	etag: documentEtag,
-	markdownSha256: digest,
-	recoverySha256: digest,
-	contentDigest: digest,
-	updatedAt: documentUpdatedAt,
+	digest,
 });
 export const savedDocument = documentSummary.extend({
 	markdown: z.string(),

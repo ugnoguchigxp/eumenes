@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { sha256Hex } from "../../../infrastructure/digest";
+import { vectorSpaceKey } from "../../../infrastructure/vector";
 import type { MemoryEmbed, MemoryVectorSpace } from "../contracts";
 import { setupMemory, type MemoryHarness } from "./memory.fixture";
 
@@ -95,6 +96,8 @@ test("turns are embedded as passages and failed query embeddings are reported", 
 		{ messageId: "b", text: "  " },
 		{ messageId: "c", text: "北海道の話" },
 	];
+	expect(await h.memory.vectors.embedTurns([turns[1]!], signal())).toBeNull();
+	expect(e.state.calls).toEqual([]);
 	const embedded = await h.memory.vectors.embedTurns(turns, signal());
 	expect(embedded?.items.map((i) => i.messageId)).toEqual(["a", "c"]);
 	expect(e.state.calls[0]).toEqual({
@@ -113,6 +116,100 @@ test("turns are embedded as passages and failed query embeddings are reported", 
 	}
 	const none = await setup();
 	expect(await none.memory.vectors.embedTurns(turns, signal())).toBeNull();
+	expect(await none.memory.vectors.embedQuery("京都", signal())).toBeNull();
+});
+
+test("turn chunks keep message order across the 32-passage boundary", async () => {
+	const leading = Array.from({ length: 31 }, (_, i) => ({
+		messageId: `turn-${i}`,
+		text: `turn ${i}`,
+	}));
+	const head = "あ".repeat(1599);
+	const tail = "🗻と最後の文";
+	const calls: string[][] = [];
+	let next = 0;
+	const h = await setup(async (texts, type) => {
+		expect(type).toBe("passage");
+		calls.push(texts);
+		return { space: SPACE, vectors: texts.map(() => [next++, 0, 0]) };
+	});
+	const timeout = spyOn(AbortSignal, "timeout");
+	try {
+		expect(
+			await h.memory.vectors.embedTurns(
+				[
+					...leading,
+					{ messageId: "split", text: head + tail },
+					{ messageId: "last", text: "end" },
+				],
+				signal(),
+			),
+		).toEqual({
+			space: SPACE,
+			items: [
+				...leading.map(({ messageId }, i) => ({
+					messageId,
+					vector: [i, 0, 0],
+				})),
+				{ messageId: "split", vector: [31, 0, 0, 32, 0, 0] },
+				{ messageId: "last", vector: [33, 0, 0] },
+			],
+		});
+		expect(calls).toEqual([
+			[...leading.map((turn) => turn.text), head],
+			[tail, "end"],
+		]);
+		expect(timeout.mock.calls).toEqual([[10_000], [10_000]]);
+	} finally {
+		timeout.mockRestore();
+	}
+});
+
+test("a legacy turn stays indexed when refresh receives bad vectors, mixed spaces or a late result after cancellation", async () => {
+	const space = { ...SPACE, embeddingSpace: { tokenizerDigest: "current" } };
+	const other = { ...space, embeddingSpace: { tokenizerDigest: "other" } };
+	const controller = new AbortController();
+	const cancelled = new Error("cancelled");
+	let tail = { space: other, vectors: [[NaN, 0, 0]] };
+	const h = await setup(async (texts, _type, providedSignal) => {
+		if (texts[0] !== "last")
+			return { space, vectors: texts.map(() => [1, 0, 0]) };
+		if (tail.space === space) {
+			controller.abort(cancelled);
+			expect(providedSignal.reason).toBe(cancelled);
+		}
+		return tail;
+	});
+	const text = "あ".repeat(1600 * 32) + "last";
+	const messageId = await h.say("user", text);
+	await h.store.write((db) =>
+		h.memory.vectors.saveTurnVectors(
+			db,
+			{ conversationId: "c1", digests: { [messageId]: sha256Hex(text) } },
+			{ space: SPACE, items: [{ messageId, vector: [0, 0, 1] }] },
+		),
+	);
+	const storedSpaces = () =>
+		h.store.read((db) =>
+			db
+				.query<{ space: string }, []>("SELECT space FROM memory_turn_vector")
+				.all(),
+		);
+	const legacy = [{ space: vectorSpaceKey(SPACE) }];
+	await expect(h.memory.vectors.refreshTurns(space, signal())).rejects.toThrow(
+		"embedding_invalid",
+	);
+	expect(storedSpaces()).toEqual(legacy);
+	tail = { space: other, vectors: [[1, 0, 0]] };
+	await expect(h.memory.vectors.refreshTurns(space, signal())).rejects.toThrow(
+		"embedding_space_changed",
+	);
+	expect(storedSpaces()).toEqual(legacy);
+	tail = { space, vectors: [[1, 0, 0]] };
+	await expect(
+		h.memory.vectors.refreshTurns(space, controller.signal),
+	).rejects.toBe(cancelled);
+	expect(storedSpaces()).toEqual(legacy);
 });
 
 test("saved turn vectors carry the digest of the whole message and are never kept for a blocked message", async () => {

@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import { imageRequest, type Capabilities } from "../../capabilities";
+import { imageRequest, type CapabilityBindingPort } from "../../capabilities";
 import type { PlanningInference } from "../../inference";
 import type { QueueService } from "../../queue";
-import type { LarmPlayground } from "../../larm";
+import type { LarmImageGateway } from "../../larm";
 import type { ImageRecord } from "../contracts";
 import {
 	row,
@@ -21,7 +21,7 @@ import { generatedImageVersion } from "./version";
 import { prototypeImages, type PrototypeImageGuard } from "./prototype";
 import type { ChildExecution } from "../../tool-runtime";
 async function readContent(
-	gateway: LarmPlayground,
+	gateway: LarmImageGateway,
 	id: string,
 	signal: AbortSignal,
 ) {
@@ -41,8 +41,8 @@ export function createImage(deps: {
 	store: SqliteStore;
 	queue: QueueService;
 	inference: PlanningInference;
-	capabilities: Capabilities;
-	gateway: () => LarmPlayground;
+	capabilities: CapabilityBindingPort;
+	gateway: () => LarmImageGateway;
 	prototypeGuard?: PrototypeImageGuard;
 	validateExecutionInTransaction?: (
 		db: Database,

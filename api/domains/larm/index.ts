@@ -22,6 +22,8 @@ export type {
 } from "./contracts/activity";
 export {
 	createLarmPlayground,
+	type LarmImageGateway,
+	type LarmMusicGateway,
 	type LarmPlayground,
 } from "./service/playground";
 export type {

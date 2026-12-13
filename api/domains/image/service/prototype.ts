@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { LarmPlayground, TestOutput } from "../../larm";
+import type { LarmImageGateway, TestOutput } from "../../larm";
 import type { QueueService } from "../../queue";
 import { MEDIA_GENERATION_TIMEOUT_MS, imagePlanV2 } from "../../capabilities";
 import {
@@ -36,10 +36,10 @@ const view = (r: Row) => {
 export function prototypeImages(deps: {
 	store: SqliteStore;
 	queue: QueueService;
-	gateway(): LarmPlayground;
+	gateway(): LarmImageGateway;
 	prototypeGuard?: PrototypeImageGuard;
 	readContent(
-		gateway: LarmPlayground,
+		gateway: LarmImageGateway,
 		id: string,
 		signal: AbortSignal,
 	): Promise<TestOutput>;

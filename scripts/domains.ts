@@ -949,6 +949,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/app.ts",
 		"api/application/app.test.ts",
 		"api/application/app-modules.ts",
+		"api/application/cli.fixture.ts",
 		"api/application/cli.test.ts",
 		"api/application/cli-chat.fixture.ts",
 		"api/application/cli-chat.test.ts",

@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentRuntime } from "../../domains/agent-runtime";
-import { createCapabilities, hash } from "../../domains/capabilities";
+import {
+	createCapabilities,
+	hash,
+	type CapabilityBindingPort,
+} from "../../domains/capabilities";
 import { drawingFixture } from "../../domains/excalidraw/test/connection.fixture";
 import { createInference } from "../../domains/inference";
 import type { LarmPort } from "../../domains/larm";
@@ -184,7 +188,16 @@ async function withMedia(
 			true,
 		);
 		const core = { store, queue, inference, settings };
-		const built = buildMedia(config, { core, capabilities, agents });
+		const mediaCapabilities = {
+			prepareActiveByIdInTransaction:
+				capabilities.prepareActiveByIdInTransaction,
+			validateInTransaction: capabilities.validateInTransaction,
+		} satisfies CapabilityBindingPort;
+		const built = buildMedia(config, {
+			core,
+			capabilities: mediaCapabilities,
+			agents,
+		});
 		const media = taskMediaPorts({
 			image: built.image,
 			music: built.music,

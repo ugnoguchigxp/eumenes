@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
-import { MusicLibraryError, type LarmPlayground } from "../../larm";
+import { MusicLibraryError } from "../../larm";
 import { migrations as queueMigrations } from "../../queue";
 import { migrations, createMusicResourceAdapters } from "..";
 import type { MusicRecord, PlaylistRecord } from "../contracts";
+import { musicLibraryTrack } from "./planning.fixture";
 
 const dirs: string[] = [];
 const stores: SqliteStore[] = [];
@@ -16,15 +17,7 @@ afterEach(async () => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-type LibraryTrack = {
-	id: string;
-	title: string;
-	tags: string[];
-	prompt: string;
-	instrumental: boolean;
-	durationSeconds: number;
-	createdAt: string;
-};
+type LibraryTrack = ReturnType<typeof musicLibraryTrack>;
 function setup(library: LibraryTrack[] = []) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-music-resource-"));
 	dirs.push(dir);
@@ -46,7 +39,9 @@ function setup(library: LibraryTrack[] = []) {
 				return found;
 			},
 		},
-	} as unknown as LarmPlayground;
+	} satisfies ReturnType<
+		Parameters<typeof createMusicResourceAdapters>[0]["gateway"]
+	>;
 	const [track, playlist] = createMusicResourceAdapters({
 		store,
 		gateway: () => gateway,
@@ -114,19 +109,8 @@ async function insertPlaylist(
 	return record;
 }
 const signal = new AbortController().signal;
-const libraryTrack = (
-	id: string,
-	createdAt: string,
-	title = id,
-): LibraryTrack => ({
-	id,
-	title,
-	tags: ["calm", "piano"],
-	prompt: "soft piano",
-	instrumental: true,
-	durationSeconds: 30.4,
-	createdAt,
-});
+const libraryTrack = (id: string, createdAt: string, title = id) =>
+	musicLibraryTrack(id, { title, createdAt });
 
 test("a completed music.create result maps to one track reference", async () => {
 	const { store, track } = setup();

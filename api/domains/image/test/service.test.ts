@@ -4,35 +4,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
-import type { Capabilities, Prepared } from "../../capabilities";
+import type { CapabilityBindingPort } from "../../capabilities";
 import type { PlanningInference } from "../../inference";
-import type { LarmPlayground, LarmTestTarget } from "../../larm";
+import type { LarmImageGateway, LarmTestTarget } from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type { ChildExecution } from "../../tool-runtime";
 import { migrations, registerImage } from "..";
 import { createImage, imageListInTransaction } from "../service";
 import { waitFor as until } from "../../../infrastructure/wait-for";
+import {
+	imageCapabilities,
+	imageGateway,
+	imageTarget,
+} from "./planning.fixture";
 
-const prepared = {
-	package: {
-		kind: "package",
-		id: "image.create",
-		revision: 1,
-		profileRevisionId: "profile:image.fake@1",
-		requiredSkillRevisionIds: ["skill:image.fake@1"],
-		toolRevisionIds: ["tool:image.fake@1"],
-	},
-	dependencies: [
-		{ revisionId: "profile:image.fake@1", kind: "profile", body: "担当" },
-		{ revisionId: "skill:image.fake@1", kind: "skill", body: "手順" },
-		{
-			revisionId: "tool:image.fake@1",
-			kind: "tool",
-			title: "生成",
-			summary: "画像を生成する",
-		},
-	],
-} as unknown as Prepared;
 const plan = {
 	action: "generate",
 	title: "森",
@@ -43,21 +28,6 @@ const plan = {
 	format: "png",
 	seed: 1,
 };
-const target: LarmTestTarget = {
-	id: "t1",
-	name: "image",
-	model: "fake-model",
-	capability: "media.image.generate",
-	protocol: "larm.image-generation.v1",
-	kind: "image",
-	mode: "service",
-	endpoint: "http://fake",
-	profile: "fake",
-	revision: "1",
-	onDemand: false,
-	primary: true,
-	description: "画像を生成する",
-};
 
 const dirs: string[] = [];
 const stores: SqliteStore[] = [];
@@ -66,25 +36,43 @@ afterEach(async () => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const execution = (id: string, runId: string, conversationId: string) =>
-	({
-		id,
-		executionId: "exec-1",
-		revision: 1,
-		step: 0,
-		chainRevisionId: "toolchain:image.create@1",
+const execution = (
+	id: string,
+	runId: string,
+	conversationId: string,
+): ChildExecution => ({
+	id,
+	executionId: "exec-1",
+	revision: 1,
+	step: 0,
+	chainRevisionId: "toolchain:image.create@1",
+	request: "森の画像を作って",
+	refs: [],
+	source: {
+		conversationId,
+		messageId: "m1",
+		runId,
 		request: "森の画像を作って",
-		refs: [],
-		source: {
-			conversationId,
-			messageId: "m1",
-			runId,
-			request: "森の画像を作って",
-			digest: "d",
-		},
-		deadline: Date.now() + 120_000,
-		modelCalls: 6,
-	}) as unknown as ChildExecution;
+		digest: "d",
+	},
+	deadline: Date.now() + 120_000,
+	modelCalls: 6,
+});
+
+type LibraryImage = Awaited<ReturnType<LarmImageGateway["images"]["get"]>>;
+const libraryImage = (id: string): LibraryImage => ({
+	id,
+	createdAt: "2026-11-01T00:00:00.000Z",
+	format: "png",
+	mimeType: "image/png",
+	width: 256,
+	height: 256,
+	hasAlpha: false,
+	bytes: 2,
+	sha256: "0".repeat(64),
+	model: "fake-model",
+	contentUrl: `/v1/image-artifacts/${id}/content`,
+});
 
 type Options = {
 	planValue?: string;
@@ -94,7 +82,7 @@ type Options = {
 	accept?: boolean;
 	omitOperation?: keyof PlanningInference;
 	beforePlan?: (signal: AbortSignal) => Promise<void>;
-	images?: Partial<LarmPlayground["images"]>;
+	images?: Partial<LarmImageGateway["images"]>;
 };
 function setup(options: Options = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-image-"));
@@ -127,15 +115,10 @@ function setup(options: Options = {}) {
 		},
 	} satisfies Required<PlanningInference>;
 	if (options.omitOperation) delete inference[options.omitOperation];
-	const capabilities = {
-		prepareActiveByIdInTransaction: () => prepared,
-		validateInTransaction: () => options.validate?.(),
-	} as unknown as Capabilities;
-	const gateway = {
-		catalog: async () => ({ targets: options.targets ?? [target] }),
-		execute: async (_t: unknown, input: unknown, _s: unknown, p: any) => {
+	const gateway = imageGateway(
+		async (_target, input, _signal, progress) => {
 			executed.push(input);
-			await p({
+			await progress({
 				phase: "generating",
 				artifact: {
 					id: options.output?.artifactId ?? "img-1",
@@ -153,27 +136,30 @@ function setup(options: Options = {}) {
 				},
 			};
 		},
-		images: {
-			list: async () => ({ images: [] }),
-			remove: async (id: string) => ({ id, deleted: true }),
-			get: async (id: string) => ({
-				id,
-				contentUrl: `/c/${id}`,
-				mimeType: "image/png",
-				model: "fake-model",
+		{
+			images: {
+				list: async () => ({
+					images: [],
+					totalBytes: 0,
+					maxBytes: 100,
+					targetBytes: 50,
+				}),
+				remove: async (id) => ({ id, deleted: true }),
+				get: async (id) => libraryImage(id),
+				...options.images,
+			},
+			artifact: async (a) => ({
+				bytes: new Uint8Array([9, 9]),
+				mime: a.mime,
 			}),
-			...options.images,
 		},
-		artifact: async (a: { mime: string }) => ({
-			bytes: new Uint8Array([9, 9]),
-			mime: a.mime,
-		}),
-	} as unknown as LarmPlayground;
+		options.targets,
+	);
 	const image = createImage({
 		store,
 		queue,
 		inference,
-		capabilities,
+		capabilities: imageCapabilities(options.validate),
 		gateway: () => gateway,
 		validateExecutionInTransaction: () => true,
 	});
@@ -216,6 +202,9 @@ test("plan then generate completes the record with the artifact ", async () => {
 	expectTypeOf<
 		Parameters<typeof createImage>[0]["inference"]
 	>().toEqualTypeOf<PlanningInference>();
+	expectTypeOf<
+		Parameters<typeof createImage>[0]["capabilities"]
+	>().toEqualTypeOf<CapabilityBindingPort>();
 	const h = setup();
 	const { id } = await h.start();
 	await until(settled(h, id));
@@ -277,7 +266,9 @@ test("an invalid plan fails the record with a stable code", async () => {
 
 test("generation fails when the catalog has no usable image service or returns no image", async () => {
 	const missing = setup({ targets: [] });
-	const noDescription = setup({ targets: [{ ...target, description: " " }] });
+	const noDescription = setup({
+		targets: [{ ...imageTarget, description: " " }],
+	});
 	const wrongMime = setup({ output: { mime: "text/plain" } });
 	const empty = setup({ output: { bytes: new Uint8Array() } });
 	for (const [h, code] of [
@@ -408,7 +399,7 @@ test("the content route validates ids and maps library failures to stable errors
 			remove: async (id: string) => {
 				if (id === "gone") throw new Error("larm_http_404");
 				if (id === "down") throw new Error("boom");
-				return { id, deleted: true } as never;
+				return { id, deleted: true };
 			},
 			list: async () => {
 				throw new Error("offline");
@@ -416,11 +407,11 @@ test("the content route validates ids and maps library failures to stable errors
 			get: async (id: string) => {
 				if (id === "bad") throw new Error("offline");
 				return {
-					id,
-					contentUrl: `/c/${id}`,
+					...libraryImage(id),
+					format: "webp",
 					mimeType: "image/webp",
 					model: "m",
-				} as never;
+				};
 			},
 		},
 	});

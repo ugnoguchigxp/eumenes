@@ -1,6 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, expectTypeOf, test } from "bun:test";
 import { Hono } from "hono";
 import { registerMarkdown } from "..";
+import {
+	libraryPage,
+	manageInput,
+	type LibraryCommand,
+	type LibraryEntry,
+} from "../contracts";
 import { document } from "./workspace.fixture";
 import {
 	managementFixture,
@@ -10,6 +16,113 @@ import {
 	tag,
 } from "./library-management.fixture";
 const signal = () => AbortSignal.timeout(10000);
+
+test("library pages accept Markdown document strings and omit invalid timestamps", () => {
+	expectTypeOf<LibraryEntry["kind"]>().toEqualTypeOf<"document" | "folder">();
+	expectTypeOf<
+		Extract<LibraryEntry, { kind: "document" }>["contentDigest"]
+	>().toEqualTypeOf<string>();
+	const entry = {
+		kind: "document" as const,
+		id: docId,
+		namespace: "eumenes",
+		path: "",
+		title: "",
+		etag: tag("a"),
+		markdownSha256: "opaque-markdown",
+		recoverySha256: "opaque-recovery",
+		contentDigest: "opaque-content",
+		updatedAt: "2026-11-09T00:00:00",
+	};
+	const input = {
+		namespace: "eumenes",
+		path: "",
+		etag: tag("b"),
+		entries: [{ ...entry, additionalField: true }],
+		nextCursor: null,
+	};
+	expect(libraryPage.parse(input)).toStrictEqual({
+		...input,
+		entries: [{ ...entry, updatedAt: undefined }],
+	});
+	const result = libraryPage.safeParse({
+		...input,
+		entries: [{ ...entry, contentDigest: 0 }],
+	});
+	expect(result.error?.issues.map(({ code, path }) => [code, path])).toEqual([
+		["invalid_type", ["entries", 0, "contentDigest"]],
+	]);
+});
+
+test("management inputs preserve batch limits and validation issue locations", () => {
+	expectTypeOf<
+		Extract<LibraryCommand, { op: "batch" }>["action"]
+	>().toEqualTypeOf<"move" | "copy" | "delete">();
+	const requestId = "12345678-1234-4123-8123-123456789012";
+	const item = { kind: "document" as const, id: docId, newId: "" };
+	const batch = {
+		op: "batch",
+		action: "delete",
+		namespace: "eumenes",
+		etag: tag("a"),
+		items: Array.from({ length: 100 }, () => item),
+	} satisfies LibraryCommand;
+	const parse = (command: unknown) =>
+		manageInput.safeParse({ requestId, command });
+	expect(
+		parse({ ...batch, additionalField: true }).data?.command,
+	).toStrictEqual(batch);
+	for (const [items, code] of [
+		[[], "too_small"],
+		[[...batch.items, item], "too_big"],
+	] as const) {
+		const result = parse({ ...batch, items });
+		expect(result.error?.issues.map(({ code, path }) => [code, path])).toEqual([
+			[code, ["command", "items"]],
+		]);
+	}
+	const invalidCopy = parse({
+		...batch,
+		action: "copy",
+		items: [{ ...item, id: folderId, path: "notes.txt" }],
+	});
+	expect(invalidCopy.error?.issues).toEqual([
+		{ code: "custom", path: ["command", "items", 0], message: "invalid_id" },
+		{ code: "custom", path: ["command"], message: "invalid_items" },
+		{ code: "custom", path: ["command"], message: "invalid_document_path" },
+	]);
+	expect(
+		parse({ op: "future" }).error?.issues.map(({ code, path }) => [code, path]),
+	).toEqual([["invalid_union", ["command", "op"]]]);
+});
+
+test("management patches use the title byte limit and keep folder title errors on the command", () => {
+	const requestId = "12345678-1234-4123-8123-123456789012";
+	const command = {
+		op: "patch",
+		kind: "document",
+		id: docId,
+		namespace: "eumenes",
+		etag: tag("a"),
+		title: "😀".repeat(1024),
+	} satisfies LibraryCommand;
+	expect(manageInput.parse({ requestId, command }).command).toEqual(command);
+	const invalidTitle = manageInput.safeParse({
+		requestId,
+		command: { ...command, title: command.title + "a" },
+	});
+	expect(invalidTitle.error?.issues).toEqual([
+		{ code: "custom", path: ["command", "title"], message: "Invalid input" },
+	]);
+	const folderTitle = manageInput.safeParse({
+		requestId,
+		command: { ...command, kind: "folder", id: folderId, title: "Folder" },
+	});
+	expect(folderTitle.error?.issues).toEqual([
+		{ code: "custom", path: ["command"], message: "invalid_patch" },
+	]);
+});
+
 test("document metadata changes adopt the same workspace without changing opaque content; copy keeps its source", async () => {
 	const h = managementFixture(),
 		opened = await h.service.open(docId, signal()),

@@ -236,7 +236,14 @@ export function createContextWindowStore(deps: {
 		nowMs: number,
 		suppressed: "mark" | "omit" = "mark",
 	) => {
-		const found = currentItems(db, policyRevision, nowMs, observed, visible, suppressed);
+		const found = currentItems(
+			db,
+			policyRevision,
+			nowMs,
+			observed,
+			visible,
+			suppressed,
+		);
 		const hidden = withheldTendencies?.(db);
 		return !hidden || hidden.size === 0
 			? found

@@ -4,43 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { waitFor as until } from "../../../infrastructure/wait-for";
-import type { Capabilities, Prepared } from "../../capabilities";
 import type { PlanningInference } from "../../inference";
 import {
 	LARM_CAPACITY_TIMEOUT,
 	LARM_CAPACITY_WAITING,
 	LarmCapacityBusy,
-	type LarmPlayground,
-	type LarmTestTarget,
 } from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type { ChildExecution } from "../../tool-runtime";
 import { migrations } from "..";
 import { createImage } from "../service";
 import { row } from "../repository";
+import { imageCapabilities, imageGateway } from "./planning.fixture";
 
 const BASE = Date.parse("2026-11-01T00:00:00Z");
 const SECOND = 1000;
-const prepared = {
-	package: {
-		kind: "package",
-		id: "image.create",
-		revision: 1,
-		profileRevisionId: "profile:image.fake@1",
-		requiredSkillRevisionIds: ["skill:image.fake@1"],
-		toolRevisionIds: ["tool:image.fake@1"],
-	},
-	dependencies: [
-		{ revisionId: "profile:image.fake@1", kind: "profile", body: "担当" },
-		{ revisionId: "skill:image.fake@1", kind: "skill", body: "手順" },
-		{
-			revisionId: "tool:image.fake@1",
-			kind: "tool",
-			title: "生成",
-			summary: "画像を生成する",
-		},
-	],
-} as unknown as Prepared;
 const plan = {
 	action: "generate",
 	title: "森",
@@ -51,14 +29,6 @@ const plan = {
 	format: "png",
 	seed: 1,
 };
-const target = {
-	id: "t1",
-	model: "fake-model",
-	capability: "media.image.generate",
-	protocol: "larm.image-generation.v1",
-	mode: "service",
-	description: "画像を生成する",
-} as unknown as LarmTestTarget;
 const artifact = { id: "img-1", path: "/a", mime: "image/png" };
 
 type Step = "busy" | { busy: number } | "ok" | Error;
@@ -72,25 +42,24 @@ afterEach(async () => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const execution = (deadline: number) =>
-	({
-		id: "call-1",
-		executionId: "exec-1",
-		revision: 1,
-		step: 0,
-		chainRevisionId: "toolchain:image.create@1",
+const execution = (deadline: number): ChildExecution => ({
+	id: "call-1",
+	executionId: "exec-1",
+	revision: 1,
+	step: 0,
+	chainRevisionId: "toolchain:image.create@1",
+	request: "森の画像を作って",
+	refs: [],
+	source: {
+		conversationId: "main",
+		messageId: "m1",
+		runId: "run-1",
 		request: "森の画像を作って",
-		refs: [],
-		source: {
-			conversationId: "main",
-			messageId: "m1",
-			runId: "run-1",
-			request: "森の画像を作って",
-			digest: "d",
-		},
-		deadline,
-		modelCalls: 6,
-	}) as unknown as ChildExecution;
+		digest: "d",
+	},
+	deadline,
+	modelCalls: 6,
+});
 
 /** A fake LARM: each request takes the next scripted step, the last one repeating. */
 function setup(script: Step[], options: { deadlineMs?: number } = {}) {
@@ -107,21 +76,15 @@ function setup(script: Step[], options: { deadlineMs?: number } = {}) {
 		}),
 		acceptInTransaction: () => true,
 	} satisfies Required<PlanningInference>;
-	const capabilities = {
-		prepareActiveByIdInTransaction: () => prepared,
-		validateInTransaction: () => {},
-	} as unknown as Capabilities;
-	const gateway = {
-		catalog: async () => ({ targets: [target] }),
-		execute: async () => {
-			requests.push(Date.now());
-			const step = script[Math.min(requests.length, script.length) - 1]!;
-			if (step === "busy") throw new LarmCapacityBusy(null);
-			if (step instanceof Error) throw step;
-			if (typeof step === "object") throw new LarmCapacityBusy(step.busy);
-			return { bytes: new Uint8Array([1, 2, 3]), mime: "image/png", artifact };
-		},
-	} as unknown as LarmPlayground;
+	const gateway = imageGateway(async () => {
+		requests.push(Date.now());
+		const step = script[Math.min(requests.length, script.length) - 1]!;
+		if (step === "busy") throw new LarmCapacityBusy(null);
+		if (step instanceof Error) throw step;
+		if (typeof step === "object") throw new LarmCapacityBusy(step.busy);
+		return { bytes: new Uint8Array([1, 2, 3]), mime: "image/png", artifact };
+	});
+	const capabilities = imageCapabilities();
 	const openServices = () => {
 		const store = openStore(join(dir, "db.sqlite3"), [
 			...queueMigrations,

@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
-import { createClient } from "../client";
+import { createClient, dialogueRunClient } from "../client";
+import { createTransport, type TransportOptions } from "../client/transport";
 import { cliFailure } from "./failure";
 import { submitSchema } from "../api/domains/dialogue/contracts";
 import { readApiToken } from "../api/infrastructure/auth-config";
 import { commands } from "./commands";
-import { USAGE, type CliArgs, type CliIo } from "./commands/types";
+import { USAGE, type CliArgs } from "./commands/types";
 
 /**
  * How long a request waits for a starting backend, which refuses everything but its status with 503 (spec
@@ -167,23 +168,25 @@ if (
 	console.error("Use run <id> --context [--call <number>] [--json]");
 	process.exit(2);
 }
-const url = process.env.EUMENES_URL ?? "http://127.0.0.1:8787";
-let client: ReturnType<typeof createClient>;
-try {
-	client = createClient(
-		url,
-		readApiToken(
-			process.env,
-			resolve(import.meta.dir, "../data/eumenes.sqlite3"),
-		),
-		{ startingWaitMs: STARTING_WAIT_MS },
-	);
-} catch (error) {
-	console.error(
-		error instanceof Error ? error.message : "API auth is not configured",
-	);
-	console.error("Start the backend once to create the API token.");
-	process.exit(2);
+function configureClient<Client>(
+	create: (url: string, token: string, options: TransportOptions) => Client,
+): Client {
+	try {
+		return create(
+			process.env.EUMENES_URL ?? "http://127.0.0.1:8787",
+			readApiToken(
+				process.env,
+				resolve(import.meta.dir, "../data/eumenes.sqlite3"),
+			),
+			{ startingWaitMs: STARTING_WAIT_MS },
+		);
+	} catch (error) {
+		console.error(
+			error instanceof Error ? error.message : "API auth is not configured",
+		);
+		console.error("Start the backend once to create the API token.");
+		process.exit(2);
+	}
 }
 function show(value: unknown) {
 	console.log(
@@ -195,13 +198,8 @@ function show(value: unknown) {
 	);
 }
 async function main(): Promise<number> {
-	const run =
-		command !== undefined && Object.hasOwn(commands, command)
-			? commands[command]
-			: undefined;
-	if (!run) throw new Error(USAGE);
 	const cliArgs: CliArgs = {
-		command: command!,
+		command: command ?? "",
 		positional,
 		json,
 		wait,
@@ -220,12 +218,19 @@ async function main(): Promise<number> {
 		historyBefore,
 		historyAfter,
 	};
-	const io: CliIo = {
-		client,
-		show,
-		error: (message) => console.error(message),
-	};
-	return run(cliArgs, io);
+	const io = { show, error: (message: string) => console.error(message) };
+	if (command === "send") {
+		const client = configureClient((url, token, options) =>
+			dialogueRunClient(createTransport(url, token, options)),
+		);
+		return commands.send(cliArgs, { ...io, client });
+	}
+	const client = configureClient(createClient);
+	const run = Object.hasOwn(commands, cliArgs.command)
+		? commands[cliArgs.command]
+		: undefined;
+	if (!run) throw new Error(USAGE);
+	return run(cliArgs, { ...io, client });
 }
 try {
 	process.exitCode = await main();

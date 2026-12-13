@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { json, withQuery } from "../transport";
+import { describe, expect, it, vi } from "vitest";
+import { dialogueRunClient } from "../dialogue-run";
+import {
+	ApiError,
+	createTransport,
+	json,
+	withQuery,
+	type Transport,
+} from "../transport";
 import { contracts, newClient, stubFetch } from "./harness";
+import { queuedRun as run } from "./run.fixture";
 
 const t0 = "2026-10-10T00:00:00.000Z";
 
@@ -22,25 +30,12 @@ contracts("conversation client", [
 	},
 ]);
 
-const run = {
-	id: "r1",
-	requestId: "q1",
+const submitInput = {
+	requestId: "11111111-1111-4111-8111-111111111111",
 	conversationId: "c1",
-	utteranceId: null,
-	status: "queued",
-	revision: 1,
-	inputMessageId: "m1",
-	answerMessageId: null,
-	error: null,
-	jobId: null,
-	deadlineAt: null,
-	sourceKind: "manual",
-	scheduleId: null,
-	occurrenceId: null,
-	specialistSessionId: null,
-	createdAt: t0,
-	updatedAt: t0,
+	text: "hi",
 };
+
 contracts("dialogue client", [
 	{
 		name: "runs",
@@ -51,19 +46,10 @@ contracts("dialogue client", [
 	},
 	{
 		name: "submit",
-		call: (c) =>
-			c.submit({
-				requestId: "11111111-1111-4111-8111-111111111111",
-				conversationId: "c1",
-				text: "hi",
-			}),
+		call: (c) => c.submit({ ...submitInput }),
 		method: "POST",
 		path: "/api/runs",
-		body: {
-			requestId: "11111111-1111-4111-8111-111111111111",
-			conversationId: "c1",
-			text: "hi",
-		},
+		body: submitInput,
 		response: run,
 	},
 	{
@@ -89,6 +75,78 @@ contracts("dialogue client", [
 		response: { ...run, status: "cancelled" },
 	},
 ]);
+
+describe("standalone dialogue run client", () => {
+	it("submits, looks up and cancels a run through an injected transport", async () => {
+		const signal = new AbortController().signal;
+		const submitted = { ...run, id: "r/1", requestId: submitInput.requestId };
+		const running = { ...submitted, status: "running", revision: 2 };
+		const cancelled = { ...running, status: "cancelled", revision: 3 };
+		const call = vi
+			.fn<Transport["call"]>()
+			.mockResolvedValueOnce(Response.json(submitted))
+			.mockResolvedValueOnce(Response.json(running))
+			.mockResolvedValueOnce(Response.json(cancelled));
+		const client = dialogueRunClient({ identity: "http://localhost", call });
+		expect(Object.keys(client).sort()).toEqual(["cancel", "run", "submit"]);
+		await expect(client.submit({ ...submitInput }, signal)).resolves.toEqual(
+			submitted,
+		);
+		await expect(client.run(submitted.id, signal)).resolves.toEqual(running);
+		await expect(client.cancel(submitted.id)).resolves.toEqual(cancelled);
+		expect(call.mock.calls).toEqual([
+			[
+				"/api/runs",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(submitInput),
+					signal,
+				},
+			],
+			["/api/runs/r%2F1", { signal }],
+			[
+				"/api/runs/r%2F1/cancel",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: "{}",
+				},
+			],
+		]);
+	});
+
+	it("validates run responses and preserves authentication and HTTP errors", async () => {
+		const client = dialogueRunClient(
+			createTransport("http://localhost", "test-token"),
+		);
+		stubFetch(() => Response.json({ ...run, status: "unknown" }));
+		await expect(client.run(run.id)).rejects.toMatchObject({
+			name: "ZodError",
+		});
+
+		const body = { error: "queue_full", message: "The queue is full" };
+		const seen = stubFetch(() =>
+			Response.json(body, {
+				status: 429,
+				headers: { "X-Request-Id": "http-1" },
+			}),
+		);
+		const error = await client
+			.submit(submitInput)
+			.catch((cause: unknown) => cause);
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({
+			status: 429,
+			message: body.error,
+			detail: body.message,
+			requestId: "http-1",
+			body,
+		});
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.headers.authorization).toBe("Bearer test-token");
+	});
+});
 
 const larmStatus = {
 	service: "larm",

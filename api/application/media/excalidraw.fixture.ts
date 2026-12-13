@@ -1,10 +1,15 @@
 import type { LarmPort } from "../../domains/larm";
 import { drawingFixture } from "../../domains/excalidraw/test/connection.fixture";
+import {
+	afterUtterance,
+	toolResults,
+} from "../toolchain/conversation-script.fixture";
 import { answerUtterance, handOver } from "./conversation-turn.fixture";
 export function excalidrawFixture(action: "create" | "library" = "create") {
 	const external = drawingFixture(),
 		stages: string[] = [],
 		contexts: string[] = [];
+	const delegate = handOver("excalidraw.edit", "準備します。");
 	const model: LarmPort = {
 		status: () => ({ state: "ready", capabilities: ["llm"] }),
 		connect: async () => {},
@@ -17,7 +22,15 @@ export function excalidrawFixture(action: "create" | "library" = "create") {
 				options,
 				messages,
 				options?.onToolCalls,
-				handOver("excalidraw.edit", "準備します。"),
+				(loop) => {
+					const [receipt] = toolResults(afterUtterance(loop), "delegate");
+					if (
+						receipt?.startsWith("{") &&
+						JSON.parse(receipt).delegated === true
+					)
+						return { text: "図の作成を受け付けました。" };
+					return delegate(loop);
+				},
 				() => stages.push("route"),
 			);
 			if (turn !== undefined) return turn;

@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import { waitFor } from "../../../infrastructure/wait-for";
 import { createQueue, migrations as queueMigrations } from "../../queue";
-import type { LarmPlayground } from "../../larm";
 import { MEDIA_GENERATION_TIMEOUT_MS } from "../../capabilities";
 import { migrations, record, row } from "../repository";
 import { createArtwork } from "../service/artwork";
+import { artworkTarget, unexpectedGatewayCall } from "./planning.fixture";
 
 for (const outcome of [
 	"success",
@@ -36,13 +36,10 @@ for (const outcome of [
 		const gateway = {
 			catalog: async () => ({
 				targets: [
-					{
-						mode: "service",
-						capability: "media.image.generate",
-						protocol: "larm.image-generation.v1",
-						description: "On-demand image",
-					},
+					{ ...artworkTarget, onDemand: true, description: "On-demand image" },
 				],
+				errors: [],
+				discoveredAt: now,
 			}),
 			execute: async () => {
 				calls++;
@@ -50,12 +47,13 @@ for (const outcome of [
 				if (outcome === "http-error") throw new Error("larm_http_500");
 				return { bytes: new Uint8Array([1, 2]), mime: "image/png" };
 			},
-		} as unknown as LarmPlayground;
+			images: { remove: unexpectedGatewayCall },
+		};
 		const artwork = createArtwork({
 			store,
 			queue,
 			gateway: () => gateway,
-		} as Parameters<typeof createArtwork>[0]);
+		});
 		const current = () => store.read((db) => record(row(db, "track")!).artwork);
 		try {
 			await store.write((db) =>

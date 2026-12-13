@@ -308,9 +308,14 @@ test("vendor/ contains no unreferenced tarballs outside package.json and manifes
 	const rootPkg = JSON.parse(read("package.json").toString()) as {
 		dependencies?: Record<string, string>;
 		devDependencies?: Record<string, string>;
+		optionalDependencies?: Record<string, string>;
 	};
 	const allowed = new Set<string>();
-	for (const section of [rootPkg.dependencies, rootPkg.devDependencies]) {
+	for (const section of [
+		rootPkg.dependencies,
+		rootPkg.devDependencies,
+		rootPkg.optionalDependencies,
+	]) {
 		for (const spec of Object.values(section ?? {})) {
 			if (spec.includes("vendor/")) {
 				allowed.add(spec.replace(/^file:/, "").replace(/^\.\//, ""));

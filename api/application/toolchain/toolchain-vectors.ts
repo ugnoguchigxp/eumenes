@@ -1,13 +1,15 @@
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { getLogger } from "../../infrastructure/logger";
+import {
+	assertSameEmbeddingSpace,
+	embedInBatches,
+} from "../../infrastructure/embedding";
 import type { Capabilities, VectorSpace } from "../../domains/capabilities";
-import { vectorSpaceKey } from "../../infrastructure/vector";
 import type { Embed } from "../../domains/larm";
 
 export type { Embed };
 
 const log = getLogger("toolchain");
-const BATCH = 32;
 const QUERY_TIMEOUT_MS = 2500;
 const PASSAGE_TIMEOUT_MS = 30_000;
 
@@ -33,23 +35,20 @@ export function createVectorRefresh(
 					: "embedding_failed",
 		});
 	}
-	async function passages(texts: string[]) {
-		const out: number[][] = [];
-		let space: VectorSpace | undefined;
-		for (let i = 0; i < texts.length; i += BATCH) {
-			const r = await embed!(
-				texts.slice(i, i + BATCH),
-				"passage",
-				AbortSignal.timeout(PASSAGE_TIMEOUT_MS),
-			);
-			if (space && vectorSpaceKey(space) !== vectorSpaceKey(r.space))
-				throw new Error("embedding_space_changed");
-			if (r.vectors.length !== Math.min(BATCH, texts.length - i))
-				throw new Error("invalid_embedding_result");
-			space = r.space;
-			out.push(...r.vectors);
-		}
-		return { vectors: out, space: space! };
+	async function passages(texts: string[], provider: Embed) {
+		const vectors: number[][] = [];
+		const space = await embedInBatches(
+			texts,
+			(batch) =>
+				provider(batch, "passage", AbortSignal.timeout(PASSAGE_TIMEOUT_MS)),
+			(_batch, result, expectedCount) => {
+				if (result.vectors.length !== expectedCount)
+					throw new Error("invalid_embedding_result");
+				vectors.push(...result.vectors);
+			},
+		);
+		// The callers supply a provider and at least one passage.
+		return { vectors, space: space! };
 	}
 	async function run() {
 		if (!embed) return;
@@ -64,9 +63,11 @@ export function createVectorRefresh(
 			capabilities.pendingToolchainVectorsInTransaction(db, space),
 		);
 		if (toolchains.length) {
-			const r = await passages(toolchains.map((t) => t.text));
-			if (vectorSpaceKey(r.space) !== vectorSpaceKey(space))
-				throw new Error("embedding_space_changed");
+			const r = await passages(
+				toolchains.map((t) => t.text),
+				embed,
+			);
+			assertSameEmbeddingSpace(r.space, space);
 			await store.write((db) => {
 				capabilities.saveToolchainVectorsInTransaction(
 					db,
@@ -99,7 +100,7 @@ export function createVectorRefresh(
 		/** Passages embedded now, for a trial of a draft that is not in the index (undefined without a provider). */
 		async embedPassages(texts: string[]) {
 			if (!embed || !texts.length) return undefined;
-			return passages(texts);
+			return passages(texts, embed);
 		},
 		async embedQuery(
 			text: string,

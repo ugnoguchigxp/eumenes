@@ -7,6 +7,7 @@ import { waitFor as until } from "../../../infrastructure/wait-for";
 import {
 	createCapabilities,
 	migrations as capabilityMigrations,
+	type CapabilityBindingPort,
 } from "../../capabilities";
 import type { PlanningInference } from "../../inference";
 import { createQueue, migrations as queueMigrations } from "../../queue";
@@ -160,6 +161,9 @@ test("an accepted open plan starts one drawing session", async () => {
 	expectTypeOf<
 		Parameters<typeof registerDrawingOperations>[0]["inference"]
 	>().toEqualTypeOf<PlanningInference>();
+	expectTypeOf<
+		Parameters<typeof registerDrawingOperations>[0]["capabilities"]
+	>().toEqualTypeOf<CapabilityBindingPort>();
 	const h = await setup();
 	await until(() => h.record()?.state === "completed");
 	expect(h.record()).toMatchObject({

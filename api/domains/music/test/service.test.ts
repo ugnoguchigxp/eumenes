@@ -4,29 +4,24 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
-import type { Capabilities, Prepared } from "../../capabilities";
+import type { CapabilityBindingPort } from "../../capabilities";
 import type { PlanningInference } from "../../inference";
-import type { LarmPlayground, LarmTestTarget } from "../../larm";
+import {
+	MusicLibraryError,
+	type LarmMusicGateway,
+	type LarmTestTarget,
+} from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
-import { MusicLibraryError } from "../../larm";
 import type { ChildExecution } from "../../tool-runtime";
 import { migrations, registerMusic } from "..";
 import { createMusic, musicListInTransaction } from "../service";
 import { waitFor as until } from "../../../infrastructure/wait-for";
+import {
+	musicCapabilities,
+	musicGateway,
+	musicLibraryTrack,
+} from "./planning.fixture";
 
-const prepared = {
-	package: {
-		kind: "package",
-		id: "music.create",
-		revision: 3,
-		profileRevisionId: "profile:music.fake@1",
-		requiredSkillRevisionIds: ["skill:music.fake@1"],
-	},
-	dependencies: [
-		{ revisionId: "profile:music.fake@1", kind: "profile", body: "担当" },
-		{ revisionId: "skill:music.fake@1", kind: "skill", body: "手順" },
-	],
-} as unknown as Prepared;
 const plan = {
 	task: "music",
 	title: "雨の本",
@@ -35,25 +30,6 @@ const plan = {
 	durationSeconds: 45,
 	instrumental: true,
 };
-/** Prepared with the V2 playback tool: its plan schema carries `trackUris`. */
-const preparedV2 = {
-	package: {
-		kind: "package",
-		id: "music.playback",
-		revision: 2,
-		profileRevisionId: "profile:music.fake@1",
-		requiredSkillRevisionIds: ["skill:music.fake@1"],
-	},
-	dependencies: [
-		{ revisionId: "profile:music.fake@1", kind: "profile", body: "担当" },
-		{ revisionId: "skill:music.fake@1", kind: "skill", body: "手順" },
-		{
-			revisionId: "tool:music.library@2",
-			kind: "tool",
-			schemaKey: "musicPlaybackPlanV2",
-		},
-	],
-} as unknown as Prepared;
 const playbackPlan = {
 	title: "雨の曲",
 	q: "rain",
@@ -62,23 +38,6 @@ const playbackPlan = {
 	sort: "createdAt",
 	order: "desc",
 };
-const target = (capability: string, protocol = "fake.v1"): LarmTestTarget => ({
-	id: capability,
-	name: capability,
-	model: "fake-model",
-	capability,
-	protocol,
-	kind: capability.includes("image") ? "image" : "music",
-	mode: "service",
-	endpoint: "http://fake",
-	profile: "fake",
-	revision: "1",
-	onDemand: false,
-	primary: true,
-	description: "fake service",
-});
-const musicTarget = target("media.music.generate");
-const imageTarget = target("media.image.generate", "larm.image-generation.v1");
 
 const dirs: string[] = [];
 const stores: SqliteStore[] = [];
@@ -100,34 +59,37 @@ type Options = {
 	trackIds?: string[];
 	v2?: boolean;
 };
-const execution = (id: string, uris: string[], conversationId = "main") =>
-	({
-		id,
-		executionId: "exec-1",
-		revision: 1,
-		step: 0,
-		chainRevisionId: "toolchain:music.library@1",
+const execution = (
+	id: string,
+	uris: string[],
+	conversationId = "main",
+): ChildExecution => ({
+	id,
+	executionId: "exec-1",
+	revision: 1,
+	step: 0,
+	chainRevisionId: "toolchain:music.library@1",
+	request: "この曲を流して",
+	refs: uris.map((uri) => ({
+		ref: uri,
+		owner: "resources",
+		id: uri,
+		revision: "",
+		digest: "d",
+		label: "曲",
+		kind: "resource",
+		preview: "",
+	})),
+	source: {
+		conversationId,
+		messageId: "m1",
+		runId: id,
 		request: "この曲を流して",
-		refs: uris.map((uri) => ({
-			ref: uri,
-			owner: "resources",
-			id: uri,
-			revision: "",
-			digest: "d",
-			label: "曲",
-			kind: "resource",
-			preview: "",
-		})),
-		source: {
-			conversationId,
-			messageId: "m1",
-			runId: id,
-			request: "この曲を流して",
-			digest: "d",
-		},
-		deadline: Date.now() + 120_000,
-		modelCalls: 6,
-	}) as unknown as ChildExecution;
+		digest: "d",
+	},
+	deadline: Date.now() + 120_000,
+	modelCalls: 6,
+});
 function setup(options: Options = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-music-"));
 	dirs.push(dir);
@@ -137,7 +99,7 @@ function setup(options: Options = {}) {
 	]);
 	stores.push(store);
 	const queue = createQueue(store);
-	const executed: Array<Record<string, unknown>> = [];
+	const executed: Array<Parameters<LarmMusicGateway["execute"]>[1]> = [];
 	const removed: string[] = [];
 	const trackQueries: unknown[] = [];
 	let nextValue = options.planValue;
@@ -165,21 +127,9 @@ function setup(options: Options = {}) {
 		},
 	} satisfies Required<PlanningInference>;
 	if (options.omitOperation) delete inference[options.omitOperation];
-	const capabilities = {
-		prepareActiveByIdInTransaction: () => (options.v2 ? preparedV2 : prepared),
-		validateInTransaction: () => options.validate?.(),
-	} as unknown as Capabilities;
-	const gateway = {
-		musicProviders: async () => [],
-		catalog: async () => ({
-			targets: options.targets ?? [musicTarget, imageTarget],
-		}),
-		execute: async (
-			t: LarmTestTarget,
-			input: Record<string, unknown>,
-			_s: unknown,
-			p: (v: unknown) => Promise<void>,
-		) => {
+	const gateway = musicGateway({
+		targets: options.targets,
+		execute: async (t, input, _signal, progress) => {
 			executed.push(input);
 			if (t.capability === "media.image.generate")
 				return {
@@ -187,7 +137,7 @@ function setup(options: Options = {}) {
 					mime: options.artwork?.mime ?? "image/png",
 					artifact: { id: "cover-1", path: "/a", mime: "image/png" },
 				};
-			await p({ phase: "generating", jobId: "job-77" });
+			await progress({ phase: "generating", jobId: "job-77" });
 			return {
 				bytes: options.audio?.bytes ?? new Uint8Array([1, 2, 3, 4]),
 				mime: options.audio?.mime ?? "audio/mpeg",
@@ -202,24 +152,25 @@ function setup(options: Options = {}) {
 		},
 		library: {
 			tags: async () => ({ tags: [{ tag: "calm", count: 2 }] }),
-			tracks: async (query: unknown) => {
+			tracks: async (query) => {
 				trackQueries.push(query);
-				return {
-					tracks: (options.trackIds ?? ["t1", "t2"]).map((id) => ({ id })),
-				};
+				const tracks = (options.trackIds ?? ["t1", "t2"]).map((id) =>
+					musicLibraryTrack(id),
+				);
+				return { tracks, total: tracks.length };
 			},
 			detail: async (id: string) => {
 				if (id === "unknown")
 					throw new MusicLibraryError(404, "larm_http_404", "not found");
-				return { id };
+				return musicLibraryTrack(id);
 			},
 		},
-	} as unknown as LarmPlayground;
+	});
 	const music = createMusic({
 		store,
 		queue,
 		inference,
-		capabilities,
+		capabilities: musicCapabilities(options),
 		gateway: () => gateway,
 		validateExecutionInTransaction: () => true,
 	});
@@ -295,6 +246,9 @@ test("plan then generate stores the audio and exposes it only when completed", a
 	expectTypeOf<
 		Parameters<typeof createMusic>[0]["inference"]
 	>().toEqualTypeOf<PlanningInference>();
+	expectTypeOf<
+		Parameters<typeof createMusic>[0]["capabilities"]
+	>().toEqualTypeOf<CapabilityBindingPort>();
 	const h = setup();
 	const { id } = await h.start();
 	expect(h.music.audio(id)).toBeNull();
@@ -713,12 +667,12 @@ test("library routes validate input and map library errors", async () => {
 	const library = {
 		tracks: async (query: unknown) => {
 			calls.push(["tracks", query]);
-			return { tracks: [], nextCursor: null };
+			return { tracks: [], total: 0 };
 		},
 		tags: async () => ({ tags: [] }),
 		detail: async (id: string) => {
 			if (id === "gone") throw failing;
-			return { id };
+			return musicLibraryTrack(id);
 		},
 		favorite: async (id: string, value: boolean) => {
 			calls.push(["favorite", id, value]);
@@ -727,9 +681,9 @@ test("library routes validate input and map library errors", async () => {
 			calls.push(["remove", id]);
 		},
 		audio: async () => new Response("pcm", { status: 206 }),
-	};
+	} satisfies LarmMusicGateway["library"];
 	const app = new Hono();
-	registerMusic(app, { ...h.music, library: () => library } as never);
+	registerMusic(app, { ...h.music, library: () => library });
 	const ok = await app.request(
 		"/api/music/tracks?q=rain&tags=a,b&limit=5&favorite=true",
 	);

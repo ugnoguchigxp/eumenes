@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type { Capabilities } from "../../capabilities";
+import type { CapabilityBindingPort } from "../../capabilities";
 import type { InferencePort } from "../../inference";
 import type { QueueService } from "../../queue";
 import {
@@ -77,7 +77,7 @@ export function createOcrCorrections(deps: {
 	store: SqliteStore;
 	queue: QueueService;
 	inference: InferencePort;
-	capabilities: () => Capabilities | null;
+	capabilities: () => CapabilityBindingPort | null;
 }) {
 	const { store, queue, inference } = deps;
 	const capabilities = () => {

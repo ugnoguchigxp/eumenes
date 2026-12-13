@@ -3,6 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { ArtifactEvent } from "@eumenes/artifact-ui/contracts";
+import type { DialogueRunClient } from "../../../../client";
+import { queuedRun } from "../../../../client/test/run.fixture";
+import { useImageCreation } from "./use-image-creation";
 import { imageStudioSource, useImageRuntime } from "./use-image-runtime";
 afterEach(cleanup);
 function setup(
@@ -144,6 +147,57 @@ test("host passes precise edited input through authenticated submission, rejects
 	expect(r.api.cancel).toHaveBeenCalledWith("new-run");
 	r.cache.clear();
 });
+
+test("image creation can retry an unacknowledged request and cancel with only the dialogue run client", async () => {
+	let run = { ...queuedRun };
+	const client = {
+		submit: vi
+			.fn<DialogueRunClient["submit"]>(async ({ requestId }) => {
+				run = { ...run, requestId };
+				return run;
+			})
+			.mockRejectedValueOnce(new Error("network lost")),
+		run: vi.fn(async () => run),
+		cancel: vi.fn(async () => {
+			run = { ...run, status: "cancelled", revision: 2 };
+			return run;
+		}),
+	} satisfies DialogueRunClient;
+	const cache = new QueryClient();
+	const { result } = renderHook(
+		() => useImageCreation(client, run.conversationId, []),
+		{
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			),
+		},
+	);
+	await act(async () => {
+		await expect(result.current.generate("森")).rejects.toThrow("network lost");
+	});
+	expect(client.submit).toHaveBeenCalledOnce();
+	expect(client.run).not.toHaveBeenCalled();
+
+	await act(() => result.current.generate("森"));
+	expect(client.submit).toHaveBeenCalledTimes(2);
+	expect(client.submit.mock.calls[1]?.[0].requestId).toBe(
+		client.submit.mock.calls[0]?.[0].requestId,
+	);
+	await waitFor(() =>
+		expect(client.run).toHaveBeenCalledWith(run.id, expect.any(AbortSignal)),
+	);
+	expect(result.current.creation.canCancel).toBe(true);
+	await act(() => result.current.cancel());
+	expect(client.cancel).toHaveBeenCalledWith(run.id);
+	await waitFor(() =>
+		expect(result.current.creation).toMatchObject({
+			status: "cancelled",
+			title: "画像の制作を取り消しました",
+			canCancel: false,
+		}),
+	);
+});
+
 test("confirmed deletion refreshes the authoritative list, clears selected preview and rejects duplicate, stale or unknown operations", async () => {
 	const r = setup();
 	await waitFor(() => expect(r.resource().images).toHaveLength(1));

@@ -10,6 +10,18 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { waitFor } from "../infrastructure/wait-for";
+import {
+	fixtureApi,
+	webRun,
+	TIMER_ID,
+	OPERATION_ID,
+	REQUEST_ID,
+	NOW,
+	timerDto,
+	memoryItem,
+	stewardDecision,
+	runBody,
+} from "./cli.fixture";
 
 const root = resolve(import.meta.dir, "../..");
 const scratch = mkdtempSync(join(tmpdir(), "eumenes-cli-test-"));
@@ -329,55 +341,6 @@ test("SIGINT also cancels a web status request whose response never arrives", as
 	}
 }, 2000);
 
-type Seen = { method: string; path: string; body: unknown };
-/** Fixture backend that records every request and answers from `routes` by "METHOD /path". */
-function fixtureApi(
-	routes: Record<string, (seen: Seen) => Response | Promise<Response>>,
-) {
-	const seen: Seen[] = [];
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		async fetch(req) {
-			expect(req.headers.get("authorization")).toBe(
-				"Bearer fixture-api-token-long-enough",
-			);
-			const url = new URL(req.url);
-			const text = req.method === "GET" ? "" : await req.text();
-			const entry: Seen = {
-				method: req.method,
-				path: url.pathname + url.search,
-				body: text ? JSON.parse(text) : undefined,
-			};
-			seen.push(entry);
-			const handler = routes[`${req.method} ${entry.path}`];
-			return handler
-				? handler(entry)
-				: Response.json({ error: "not_found" }, { status: 404 });
-		},
-	});
-	return {
-		seen,
-		url: `http://127.0.0.1:${server.port}`,
-		stop: () => server.stop(true),
-	};
-}
-
-/** A web research run as the API returns it. */
-const webRun = (over: Record<string, unknown>) => ({
-	id: "fixture-run",
-	requestId: "fixture-request",
-	jobId: "fixture-job",
-	operation: "lookup",
-	status: "queued",
-	createdAt: "2026-10-10T00:00:00.000Z",
-	finishedAt: null,
-	errorCode: null,
-	result: null,
-	resultExpired: false,
-	...over,
-});
-
 const tempDir = () => mkdtempSync(join(scratch, "case-"));
 
 test("collection CLI maps each subcommand to the attitude API and prints JSON", async () => {
@@ -557,28 +520,6 @@ test("collection CLI reports usage errors as 2 and API failures as 3", async () 
 	}
 });
 
-const TIMER_ID = "11111111-1111-4111-8111-111111111111";
-const OPERATION_ID = "22222222-2222-4222-8222-222222222222";
-const REQUEST_ID = "33333333-3333-4333-8333-333333333333";
-const NOW = "2026-10-10T00:00:00.000Z";
-const timerDto = (over: Record<string, unknown> = {}) => ({
-	id: TIMER_ID,
-	revision: 1,
-	state: "active",
-	label: "tea",
-	durationSeconds: 60,
-	startedAt: NOW,
-	dueAt: "2026-10-10T00:01:00.000Z",
-	cancelledAt: null,
-	remainingSeconds: 60,
-	conversationId: null,
-	originRunId: null,
-	originMessageId: null,
-	errorCode: null,
-	bodyExpired: false,
-	...over,
-});
-
 test("timer CLI lists, shows, starts and cancels with validated request IDs", async () => {
 	const api = fixtureApi({
 		"GET /api/timers": () =>
@@ -695,39 +636,6 @@ test("timer CLI rejects mutations without a request ID or valid arguments before
 	}
 });
 
-const memoryItem = (over: Record<string, unknown> = {}) => ({
-	id: "mem-1",
-	kind: "preference",
-	semanticKey: "drink",
-	text: "likes tea",
-	polarity: "affirmed",
-	status: "active",
-	origin: "user",
-	revision: 1,
-	sourceMessageIds: ["m1"],
-	validFromMs: null,
-	validUntilMs: null,
-	evidence: [{ messageId: "m1", quote: null }],
-	validity: null,
-	capturedBy: "request",
-	...over,
-});
-
-const stewardDecision = {
-	id: 7,
-	conversationId: "main",
-	jobId: "j1",
-	step: "curate-memory",
-	createdAt: "2026-10-14T00:00:00.000Z",
-	output: { remember: [] },
-	results: [{ status: "applied" }],
-	windowVersionBefore: 2,
-	windowVersionAfter: 3,
-	durationMs: 1200,
-	outputTokens: 80,
-	errorCode: null,
-};
-
 // Writing memory is the steward's job (and the conversation's memory request): the CLI only reads and toggles.
 test("memory CLI covers list, status, toggle and the steward's decisions", async () => {
 	const api = fixtureApi({
@@ -795,27 +703,6 @@ test("memory CLI rejects bad arguments with 2 and surfaces API failures as 3", a
 	}
 });
 
-const runBody = (over: Record<string, unknown> = {}) => ({
-	id: "run-1",
-	requestId: REQUEST_ID,
-	conversationId: "main",
-	utteranceId: null,
-	status: "queued",
-	revision: 1,
-	inputMessageId: "m1",
-	answerMessageId: null,
-	error: null,
-	jobId: null,
-	deadlineAt: null,
-	sourceKind: "manual",
-	specialistSessionId: null,
-	scheduleId: null,
-	occurrenceId: null,
-	createdAt: NOW,
-	updatedAt: NOW,
-	...over,
-});
-
 test("send --wait polls the run and maps its terminal status to the exit code", async () => {
 	let terminal = "completed";
 	const api = fixtureApi({
@@ -855,6 +742,31 @@ test("send --wait polls the run and maps its terminal status to the exit code", 
 	}
 });
 
+test("send --wait posts cancellation when the run deadline has passed", async () => {
+	const deadlineAt = new Date(Date.now() - 20_000).toISOString();
+	const api = fixtureApi({
+		"POST /api/runs": () => Response.json(runBody({ deadlineAt })),
+		"POST /api/runs/run-1/cancel": () =>
+			Response.json(runBody({ deadlineAt, status: "cancelled", revision: 2 })),
+	});
+	try {
+		const result = await cli(["send", "hello", "--wait", "--json"], api.url);
+		expect(result.code).toBe(4);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain(
+			"run run-1: timeout; cancellation requested, outcome unconfirmed",
+		);
+		expect(api.seen).toHaveLength(2);
+		expect(api.seen[1]).toEqual({
+			method: "POST",
+			path: "/api/runs/run-1/cancel",
+			body: {},
+		});
+	} finally {
+		await api.stop();
+	}
+});
+
 test("send without --wait prints the queued run, reads stdin and honours --conversation", async () => {
 	const api = fixtureApi({
 		"POST /api/runs": () => Response.json(runBody({ conversationId: "other" })),
@@ -888,7 +800,10 @@ test("send without --wait prints the queued run, reads stdin and honours --conve
 test("send reports the request ID when submission fails so a retry stays idempotent", async () => {
 	const api = fixtureApi({
 		"POST /api/runs": () =>
-			Response.json({ error: "queue_full" }, { status: 429 }),
+			Response.json(
+				{ error: "queue_full" },
+				{ status: 429, headers: { "X-Request-Id": "fixture-http-id" } },
+			),
 	});
 	try {
 		const result = await cli(
@@ -898,7 +813,61 @@ test("send reports the request ID when submission fails so a retry stays idempot
 		expect(result.code).toBe(3);
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain(`Request ID: ${REQUEST_ID}`);
+		expect(result.stderr).toContain("API request ID: fixture-http-id");
 		expect(result.stderr).toContain("queue_full");
+		expect(api.seen).toHaveLength(1);
+	} finally {
+		await api.stop();
+	}
+});
+
+test("send retries a startup refusal with the same request ID and body", async () => {
+	let ready = false;
+	const api = fixtureApi({
+		"POST /api/runs": () =>
+			ready
+				? Response.json(runBody())
+				: Response.json({ error: "server_starting" }, { status: 503 }),
+		"GET /api/status": () => {
+			ready = true;
+			return Response.json({ phase: "ready" });
+		},
+	});
+	try {
+		const result = await cli(
+			[
+				"send",
+				"hello",
+				"--request-id",
+				REQUEST_ID,
+				"--toolchain",
+				"image.create",
+				"--json",
+			],
+			api.url,
+		);
+		expect(result.code).toBe(0);
+		expect(result.stderr).toBe("");
+		expect(JSON.parse(result.stdout)).toMatchObject({
+			requestId: REQUEST_ID,
+			status: "queued",
+		});
+		const submission = {
+			method: "POST",
+			path: "/api/runs",
+			body: {
+				requestId: REQUEST_ID,
+				conversationId: "main",
+				text: "hello",
+				presentation: "artifact",
+				toolchainId: "image.create",
+			},
+		};
+		expect(api.seen).toEqual([
+			submission,
+			{ method: "GET", path: "/api/status", body: undefined },
+			submission,
+		]);
 	} finally {
 		await api.stop();
 	}

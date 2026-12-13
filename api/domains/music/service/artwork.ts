@@ -7,6 +7,7 @@ import {
 	LARM_CAPACITY_TIMEOUT,
 	LARM_CAPACITY_WAITING,
 	settleCapacityWait,
+	type LarmMusicGateway,
 	type TestOutput,
 } from "../../larm";
 import { MEDIA_GENERATION_TIMEOUT_MS } from "../../capabilities";
@@ -40,7 +41,11 @@ export class MusicArtworkError extends Error {
 		super(code);
 	}
 }
-export function createArtwork(deps: Parameters<typeof createMusic>[0]) {
+export function createArtwork(
+	deps: Pick<Parameters<typeof createMusic>[0], "store" | "queue"> & {
+		gateway: () => Pick<LarmMusicGateway, "catalog" | "execute" | "images">;
+	},
+) {
 	const { store, queue } = deps;
 	const current = (db: Database, id: string, revision: number) => {
 		const r = row(db, id);

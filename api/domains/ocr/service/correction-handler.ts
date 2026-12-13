@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseLlmJson } from "../../../infrastructure/llm-json";
-import type { Capabilities, Prepared } from "../../capabilities";
+import type { CapabilityBindingPort, Prepared } from "../../capabilities";
 import {
 	controlInstructions,
 	type InferencePort,
@@ -22,7 +22,7 @@ import {
 } from "./correction-shared";
 export function correctionHandler(
 	inference: InferencePort,
-	capabilities: () => Capabilities,
+	capabilities: () => Pick<CapabilityBindingPort, "validateInTransaction">,
 ) {
 	const handler: HandlerDefinition<
 		{ id: string },

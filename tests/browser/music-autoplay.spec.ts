@@ -13,7 +13,7 @@ test.beforeAll(() => {
 			"build",
 			"tests/browser/music-autoplay.fixture.tsx",
 			"--target=browser",
-			"--format=iife",
+			"--format=esm",
 			'--define=process.env={"NODE_ENV":"development"}',
 			"--outdir",
 			directory,
@@ -71,6 +71,7 @@ for (const viewport of [
 				);
 			});
 			await page.addScriptTag({
+				type: "module",
 				content: readFileSync(
 					join(directory, "music-autoplay.fixture.js"),
 					"utf8",

@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { QueueService } from "../../queue";
 import type { InferencePort } from "../../inference";
-import type { Capabilities } from "../../capabilities";
+import type { CapabilityBindingPort } from "../../capabilities";
 import {
 	maxInputBytes,
 	inputMime,
@@ -32,7 +32,7 @@ export function createOcr(deps: {
 	fetcher?: typeof fetch;
 	analyses?: MediaAnalysisFactory<AnalysisRecord, AnalysisCreate>;
 	inference?: InferencePort;
-	capabilities?: () => Capabilities | null;
+	capabilities?: () => CapabilityBindingPort | null;
 	qrDecoder?: typeof import("./qr-input").decodeQr;
 }) {
 	const { store, queue } = deps;

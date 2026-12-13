@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import { sha256Hex } from "../../../infrastructure/digest";
 import { getLogger } from "../../../infrastructure/logger";
-import { ImageImportError, type LarmPlayground } from "../../larm";
+import { ImageImportError, type LarmImageGateway } from "../../larm";
 import type { ImageImportView } from "../contracts";
 import { findImport, saveImportMetadata } from "../repository/imports";
 import { imageUploadLimits, prepareImageUpload } from "./prepare-upload";
@@ -14,7 +14,7 @@ const PENDING_SETTLE_BUDGET_MS = 120_000;
 
 type Options = {
 	store: SqliteStore;
-	gateway: () => LarmPlayground;
+	gateway: () => Pick<LarmImageGateway, "imageImports">;
 	principal?: string;
 	now?: () => number;
 };
@@ -63,7 +63,7 @@ function ensureImportMemoryCapacity(
 
 async function advanceImageImport(
 	ctx: {
-		gateway: () => LarmPlayground;
+		gateway: Options["gateway"];
 		now: () => number;
 		load: (id: string) => MemoryImport;
 		keep: KeepFn;
