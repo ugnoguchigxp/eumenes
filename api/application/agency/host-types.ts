@@ -92,7 +92,21 @@ export type NoteDocumentPort = {
 	forget(conversationId: string, noteIds: readonly string[]): void;
 };
 
+/** Optional per-host inquiry. It cannot register goals, speak or open research tickets. */
+export type CuriosityDrive = {
+	judgment(conversationId: string): string | null;
+	connect(
+		attention: () => import("./curiosity-input").CuriosityAvailability["conversations"],
+	): {
+		subscribe(wake: () => void): () => void;
+		step(): Promise<unknown>;
+		interrupt(): void;
+		close(): void;
+	};
+};
+
 export type AgencyHostDeps = {
+	curiosity?: CuriosityDrive;
 	terminalObservationInTransaction?: (
 		db: import("bun:sqlite").Database,
 		conversationId: string,

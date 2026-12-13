@@ -1,6 +1,6 @@
 # Eumenes 本体への Curiosity 導入　実装計画
 
-2026年12月13日（日本時間）　CU0〜CU6 の試験用ホストを実装。通常環境は無効。調査基準 `6ff5e3eb`　[検証記録と未実施範囲](verification/curiosity/README.md)
+2026年12月13日（日本時間）　CU0〜CU6 の試験用ホストを実装。後続の [G6](verification/curiosity/graph.md) で既知と未知のグラフを任意接続し、[配布物](../vendor/curiosity/manifest.json)を 0.2.0 に更新した。通常環境は無効。調査基準 `6ff5e3eb`　[検証記録と未実施範囲](verification/curiosity/README.md)
 
 本人の新しい指示も登録目標もないときに、手元の証拠から問いを一つ見つけ、答えによって次の問いが変わるところまでを本体で確かめる。対話、登録目標、約束した仕事を優先し、本人が戻ったら処理を譲る。
 
@@ -20,7 +20,7 @@
 | CU5　採用と失効 | CU4 | 結果で次の問いが変わる。訂正・忘却・権限変更で古い結果の再採用0件 |
 | CU6　本体での通し受入と切り戻し | CU1〜CU5 | 独立二例と訂正、障害注入、無効時の回帰、旧版への復帰の記録 |
 
-**受入版**　[配布物](../vendor/curiosity/manifest.json)は `eumenes-curiosity@0.1.2`、[公開契約](../../eumenes_curiosity/spec/plan/contracts.md)は第1版。`evaluate` と `resolve` の実物を合成試験で呼ぶ。障害注入用の代役や配布元の試験は本体での実物の受入件数に含めない。[レビューと再検証](verification/curiosity/review.md)に初回との差分を記録する。
+**計測版の受入**　当初の配布物は `eumenes-curiosity@0.1.2`、[公開契約](../../eumenes_curiosity/spec/plan/contracts.md)は第1版。`evaluate` と `resolve` の実物を合成試験で呼ぶ。障害注入用の代役や配布元の試験は本体での実物の受入件数に含めない。[レビューと再検証](verification/curiosity/review.md)に初回との差分を記録する。
 
 ## 2. CU0　既存の動作を比較できるようにする
 

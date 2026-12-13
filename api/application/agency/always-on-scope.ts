@@ -403,13 +403,18 @@ export function createAgendaScope(input: {
 			const screenWork = deps.store.read(
 				(db) => deps.screenWorkInTransaction?.(db, id) ?? null,
 			);
+			const understanding = deps.curiosity?.judgment(id);
 			const evidence = [
+				understanding ?? "",
 				diagnostic ? `Eumenes の内部記録（データ）\n${diagnostic.text}` : "",
 				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
 				screenWork ? `画面で進行中の作業（データ）\n${screenWork}` : "",
 			].filter(Boolean);
 			const system = [
 				request.system,
+				...(understanding
+					? [systemContext("dialogue.contexts.agency.curiosity-judgment", {})]
+					: []),
 				systemContext("dialogue.contexts.agency.diagnostic-records", {}),
 				...(screenWork
 					? [systemContext("dialogue.contexts.agency.screen-work", {})]
@@ -443,7 +448,11 @@ export function createAgendaScope(input: {
 							),
 					),
 			);
-			if (c.generation !== started || signal.aborted)
+			if (
+				c.generation !== started ||
+				signal.aborted ||
+				(understanding && understanding !== deps.curiosity?.judgment(id))
+			)
 				throw new DOMException("agenda_stale", "AbortError");
 			return result;
 		},

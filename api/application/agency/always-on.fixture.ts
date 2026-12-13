@@ -95,6 +95,7 @@ const fallback = (kind: CallKind) =>
 
 export async function agendaFixture(
 	options: {
+		curiosity?: AgencyHostDeps["curiosity"];
 		/** The scripted model: the value each call returns (default: nothing to plan, nothing to say). */
 		script?(
 			kind: CallKind,
@@ -309,6 +310,7 @@ export async function agendaFixture(
 	// The harness keeps its continuity service to itself: this one reads and writes the same tables.
 	const continuity = createContinuityService();
 	const deps = {
+		...(options.curiosity ? { curiosity: options.curiosity } : {}),
 		noteDocuments,
 		...(options.screenWork
 			? {

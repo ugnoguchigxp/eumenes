@@ -702,6 +702,7 @@ export const domains = {
 			"api/application/agency/curiosity-host.test.ts",
 			"api/application/agency/curiosity-recovery.test.ts",
 			"api/application/agency/curiosity-flow.test.ts",
+			"api/application/agency/curiosity-graph.test.ts",
 			"api/application/agency/rebuilding-host.test.ts",
 			"api/application/agency/always-on-authority.test.ts",
 			"api/application/agency/always-on-checkpoint.test.ts",

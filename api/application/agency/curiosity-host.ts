@@ -80,7 +80,7 @@ type Claim =
 	| { status: "blocked"; reason: string };
 
 type Replay<C, R, P> = {
-	mode: "replay";
+	mode: "replay" | "active";
 	// All writes are serialized by the same store. reserve also guards
 	// the idle interval across different keys. finish must consume a receipt once.
 	// Shared by the hosts of one owner. An in-progress send can still look
@@ -104,7 +104,7 @@ type Replay<C, R, P> = {
 		receiptId: string,
 		proposal: P,
 	): boolean;
-	// Only the fixture supplies this read-only, idempotent owner. No fallback
+	// The host supplies a read-only, idempotent owner. No fallback
 	// to dialogue research, user tickets, external services or goal registration.
 	lookup(
 		key: string,
@@ -163,8 +163,7 @@ function binding(
 	]);
 }
 
-// Explicitly driven by a test host. No timers, subscriptions, package import
-// or production assembly. One call can inspect or dispatch at most one probe.
+// Scheduling and package loading belong to the caller. One call can inspect or dispatch at most one probe.
 export function createCuriosityHost<
 	I,
 	C extends CuriosityCandidate,
@@ -256,7 +255,8 @@ export function createCuriosityHost<
 				if (!validCandidate(candidate, initial.context))
 					return held("mismatch");
 				if (method.cost > initial.limits.maxCost) return held("budget");
-				if (ports.mode !== "replay") return evaluation;
+				if (ports.mode !== "replay" && ports.mode !== "active")
+					return evaluation;
 				const replay = ports;
 				if (replay.inFlight.has(operationKey)) return held("in_flight");
 				replay.inFlight.add(operationKey);
@@ -388,7 +388,7 @@ export function createCuriosityHost<
 			// operation from the catch path or expose provider errors to a conversation.
 			if (controller.signal.aborted || turnSignal.aborted) {
 				const request = reservation;
-				if (request && ports.mode === "replay") {
+				if (request && (ports.mode === "replay" || ports.mode === "active")) {
 					await store
 						.write((db) => ports.discard(db, request, unsent))
 						.catch(() => {});
@@ -397,7 +397,7 @@ export function createCuriosityHost<
 			}
 			return held("unavailable");
 		} finally {
-			if (activeKey && ports.mode === "replay")
+			if (activeKey && (ports.mode === "replay" || ports.mode === "active"))
 				ports.inFlight.delete(activeKey);
 			running = undefined;
 		}

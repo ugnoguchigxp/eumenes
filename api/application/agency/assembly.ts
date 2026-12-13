@@ -30,6 +30,7 @@ export function assembleAgency(
 		| "goalResearchNoteInTransaction"
 		| "goalWork"
 		| "agendaGoals"
+		| "curiosity"
 		| "publish"
 		| "terminalObservationInTransaction"
 	> & {

@@ -8,6 +8,7 @@ import { collectAgendaResults, runAgendaStep } from "./always-on-cycle";
 import { prepareNoteDisplay } from "./always-on-flow";
 import { createAgendaPorts } from "./always-on-ports";
 import { createAgendaPresence } from "./always-on-presence";
+import { curiosityConversations } from "./curiosity-input";
 import { createAgendaAttention } from "./always-on-busy";
 import { createTargetQueue } from "./always-on-target";
 import {
@@ -51,9 +52,7 @@ function hostTimers(deps: AgencyHostDeps) {
 	};
 }
 
-export function createAlwaysOnHost(deps: AgencyHostDeps) {
-	configureNoteSearch(deps);
-	const { now, setTimer, clearTimer } = hostTimers(deps);
+function createRuntimeState() {
 	const convs = new Map<string, AgendaScope>();
 	const persisted = new Map<string, number>();
 	const recovering = new Set<string>();
@@ -68,6 +67,70 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		goalStep: null,
 		display: null,
 	};
+	const track = <T>(p: Promise<T>): Promise<T> => {
+		inflight.add(p);
+		void p.finally(() => inflight.delete(p)).catch(() => {});
+		return p;
+	};
+	return { convs, persisted, recovering, stoppers, inflight, state, track };
+}
+
+function connectCuriosity(
+	runtime: ReturnType<typeof createRuntimeState>,
+	deps: AgencyHostDeps,
+	on: () => boolean,
+	watch: Pick<ReturnType<typeof createAgendaAttention>, "busy" | "paused">,
+) {
+	const { state, convs, recovering, stoppers, track } = runtime;
+	const { busy, paused } = watch;
+	const attention = () => {
+		if (
+			!on() ||
+			recovering.size ||
+			state.goalStep ||
+			deps.inference.foregroundBusy()
+		)
+			return "unknown" as const;
+		if ([...convs.values()].some((c) => c.stepping || c.reply))
+			return "foreground" as const;
+		return curiosityConversations(convs.values(), { busy, paused });
+	};
+	const inquiry = deps.curiosity?.connect(attention);
+	let waiting = false;
+	const explore = () => {
+		if (!inquiry || !on()) return;
+		waiting = attention() !== "clear";
+		if (waiting) {
+			inquiry.interrupt();
+			return;
+		}
+		void track(inquiry.step().catch(() => {}));
+	};
+	if (inquiry) stoppers.push(() => inquiry.close());
+	return {
+		explore,
+		sync() {
+			if (!inquiry) return;
+			if (attention() !== "clear") {
+				waiting = true;
+				inquiry.interrupt();
+			} else if (waiting) explore();
+		},
+		start() {
+			if (inquiry && on()) {
+				stoppers.push(inquiry.subscribe(explore));
+				explore();
+			}
+		},
+	};
+}
+
+export function createAlwaysOnHost(deps: AgencyHostDeps) {
+	configureNoteSearch(deps);
+	const { now, setTimer, clearTimer } = hostTimers(deps);
+	const runtime = createRuntimeState();
+	const { convs, persisted, recovering, stoppers, inflight, state, track } =
+		runtime;
 	const digest = () => agendaSettingsKey(deps.settings.get());
 	const hostDigest = digest();
 	const { activity, hearing, busy, paused } = createAgendaAttention({
@@ -94,11 +157,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		clearTimer,
 		goalNoteInTransaction: goalAgenda?.displayNoteInTransaction,
 	});
-	const track = <T>(p: Promise<T>): Promise<T> => {
-		inflight.add(p);
-		void p.finally(() => inflight.delete(p)).catch(() => {});
-		return p;
-	};
+	const inquiry = connectCuriosity(runtime, deps, on, { busy, paused });
 	const { make, conv, records } = createAgendaScopeStore({
 		deps,
 		convs,
@@ -150,6 +209,10 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 		return track(
 			runAgendaStep(cycleHost(), c)
 				.then(() => runGoalStepIfDue({ state, goalAgenda, on, busy, now }, c))
+				.then(() => {
+					if (state.activeId === c.id && convs.get(c.id) === c)
+						inquiry.explore();
+				})
 				.finally(() => {
 					if (convs.get(c.id) === c) arm(c);
 				}),
@@ -173,6 +236,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	});
 	const syncBusy = () => {
 		targets.drain();
+		inquiry.sync();
 		syncAgendaBusy({
 			state,
 			convs,
@@ -298,7 +362,8 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	});
 	return {
 		recover: () => recoverAgendaRecords(deps, goalAgenda, hostDigest),
-		start: () =>
+		start: () => {
+			if (state.started || state.closed) return;
 			startAgendaHost({
 				deps,
 				state,
@@ -309,7 +374,9 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 				syncBusy,
 				track,
 				presence,
-			}),
+			});
+			inquiry.start();
+		},
 		close: () =>
 			closeAgendaHost({
 				deps,

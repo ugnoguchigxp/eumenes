@@ -16,6 +16,7 @@ const yes = (id: string) => ({
 
 export type RelationOptions = {
 	condition?: unknown;
+	observedAt?: number;
 	adopt?: boolean;
 };
 
@@ -34,6 +35,9 @@ export async function relate(
 			`c-${id}`,
 			claim(id, [ref], {
 				subjectId: from,
+				...(options.observedAt === undefined
+					? {}
+					: { observedAt: options.observedAt }),
 				predicate: relation,
 				payload: { kind: "relation", relation, objectId: to },
 				condition: options.condition ?? yes(id),

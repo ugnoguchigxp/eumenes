@@ -86,7 +86,7 @@
 		"zxing-wasm": "3.1.5"
 	},
 	"optionalDependencies": {
-		"eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.1.2-c1ed547f6107.tgz"
+		"eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.2.0-d22d9fcd083d.tgz"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "2.4.0",

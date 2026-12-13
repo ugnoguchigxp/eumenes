@@ -30,6 +30,9 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 	const manifest = JSON.parse(
 		await files.get("package/distribution-manifest.json")!.text(),
 	);
+	const graph = pkg.exports?.["./graph"];
+	const graphAPI =
+		"inspectGraph,measurementGraph,propositionId,reconcileGraph,reviewEvidence,selectInquiry";
 	if (
 		pkg.name !== "eumenes-curiosity" ||
 		typeof pkg.version !== "string" ||
@@ -37,7 +40,14 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 		pkg.type !== "module" ||
 		pkg.exports?.["."]?.types !== "./dist/index.d.ts" ||
 		pkg.exports?.["."]?.default !== "./dist/index.js" ||
-		Object.keys(pkg.exports).length !== 1 ||
+		Object.keys(pkg.exports).length !== (graph ? 2 : 1) ||
+		(pkg.version === "0.2.0" && !graph) ||
+		(graph &&
+			(Object.keys(graph).length !== 2 ||
+				graph.types !== "./dist/graph/index.d.ts" ||
+				graph.default !== "./dist/graph/index.js" ||
+				!files.has("package/dist/graph/index.js") ||
+				!files.has("package/dist/graph/index.d.ts"))) ||
 		Object.keys(pkg.exports["."]).length !== 2 ||
 		pkg.scripts ||
 		pkg.workspaces ||
@@ -58,7 +68,10 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 		manifest.contractVersion !== 1 ||
 		!Array.isArray(manifest.exports?.["."]) ||
 		manifest.exports["."].join(",") !== "evaluate,resolve" ||
-		Object.keys(manifest.exports).length !== 1 ||
+		Object.keys(manifest.exports).length !== (graph ? 2 : 1) ||
+		(graph &&
+			(!Array.isArray(manifest.exports["./graph"]) ||
+				manifest.exports["./graph"].join(",") !== graphAPI)) ||
 		!Array.isArray(manifest.source?.files) ||
 		!manifest.source.files.length ||
 		manifest.source.sourceDigest !==
@@ -149,6 +162,12 @@ export async function verifyCuriosity(path: string, expected: string) {
 			`
 			import {evaluate,resolve,type EvaluationInput,type LookupResult} from "eumenes-curiosity";
 			import * as api from "eumenes-curiosity";
+			${
+				manifest.exports["./graph"]
+					? `import * as graph from "eumenes-curiosity/graph";
+			if(Object.keys(graph).sort().join(",") !== "${manifest.exports["./graph"].join(",")}") throw new Error("curiosity_graph_surface");`
+					: ""
+			}
 			if (Object.keys(api).sort().join(",") !== "evaluate,resolve") throw new Error("curiosity_public_surface");
 			export function check(input:EvaluationInput,result:LookupResult) {
 				const {limits,...current}=input;

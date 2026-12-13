@@ -69,20 +69,7 @@ export function openCuriosityFixture() {
 		status(key: string) {
 			return store.read((db) => record(db, key));
 		},
-		previous(db: Database, scope: string): string | undefined {
-			return db
-				.query<{ state: string }, [string]>(
-					"SELECT state FROM adopted_state WHERE scope=?",
-				)
-				.get(scope)?.state;
-		},
-		save(db: Database, scope: string, state: unknown) {
-			db.query(
-				`INSERT INTO adopted_state(scope, state) VALUES (?, ?)
-				 ON CONFLICT(scope) DO UPDATE SET state=excluded.state
-				 WHERE adopted_state.state<>excluded.state`,
-			).run(scope, JSON.stringify(state));
-		},
+		...receiptTransactions(),
 		cost() {
 			return store.read(
 				(db) =>
@@ -105,6 +92,28 @@ export function openCuriosityFixture() {
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
+		},
+	};
+}
+export function installCuriosityFixture(db: Database) {
+	for (const sql of schema) db.exec(sql);
+	return { withinBudget, ...receiptTransactions() };
+}
+function receiptTransactions() {
+	return {
+		previous(db: Database, scope: string): string | undefined {
+			return db
+				.query<{ state: string }, [string]>(
+					"SELECT state FROM adopted_state WHERE scope=?",
+				)
+				.get(scope)?.state;
+		},
+		save(db: Database, scope: string, state: unknown) {
+			db.query(
+				`INSERT INTO adopted_state(scope, state) VALUES (?, ?)
+				 ON CONFLICT(scope) DO UPDATE SET state=excluded.state
+				 WHERE adopted_state.state<>excluded.state`,
+			).run(scope, JSON.stringify(state));
 		},
 		reserve(db: Database, req: Request, budget: number) {
 			const { operationKey, principal, idleId, binding, cost } = req;

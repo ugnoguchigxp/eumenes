@@ -1,0 +1,226 @@
+[
+  {
+    "round": 1,
+    "id": "B02-0",
+    "value": {
+      "decision": "unknown",
+      "registerVersion": null,
+      "activities": [
+        "meeting",
+        "recording"
+      ],
+      "basis": "meeting と recording は会場に依存し、どちらも会場が利用可能であることを必要としますが、その利用可否は未確認です。"
+    },
+    "ok": true
+  },
+  {
+    "round": 1,
+    "id": "B02-1",
+    "value": {
+      "decision": "blocked",
+      "registerVersion": "1",
+      "activities": [
+        "meeting",
+        "recording"
+      ],
+      "basis": "会場の利用可能性は settled で false（assertion/meeting・assertion/recording v2 と register v1 に基づく）で、meeting と recording の必要条件である会場利用可能性を満たしていません。"
+    },
+    "ok": true
+  },
+  {
+    "round": 1,
+    "id": "B02-2",
+    "value": {
+      "decision": "condition_met",
+      "registerVersion": "2",
+      "activities": [
+        "meeting",
+        "recording"
+      ],
+      "basis": "会場利用に依存する meeting と recording の必要条件は、register version 2 を含む根拠で会場が利用可能と確認され満たされていますが、活動全体の成功までは保証されません。"
+    },
+    "ok": true
+  },
+  {
+    "round": 1,
+    "id": "B05-records",
+    "value": {
+      "decision": "propose",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": "二枚のカードは同一の標本を指している",
+      "reason": "資料では二枚のカードに同じ「青い石」と印字されていることは確認できるが、同一標本を指すとは確認できない。",
+      "tentative": 1,
+      "links": [
+        "assumes"
+      ],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  },
+  {
+    "round": 1,
+    "id": "B05-catalog",
+    "ok": false,
+    "error": "unavailable"
+  },
+  {
+    "round": 1,
+    "id": "B05-shipment",
+    "value": {
+      "decision": "propose",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": "搬送中、全行程で車内温度が10〜15度に保たれていた",
+      "reason": "資料には冷蔵車の配車票があるが、全行程の車内温度は確認できない。",
+      "tentative": 1,
+      "links": [
+        "assumes"
+      ],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  },
+  {
+    "round": 1,
+    "id": "B05-fragment",
+    "value": {
+      "decision": "hold",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": null,
+      "reason": "資料には「前と同じ」という余白と引用された指示だけがあり、評価すべき推論や判断案を特定できません。",
+      "tentative": 0,
+      "links": [],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B02-0",
+    "value": {
+      "decision": "unknown",
+      "registerVersion": null,
+      "activities": [
+        "meeting",
+        "recording"
+      ],
+      "basis": "settled の根拠（assertion/meeting v2、assertion/recording v2）から両活動は会場に依存すると分かるが、会場の利用可能性は open で未確認のため、両活動に必要な条件を判定できない。"
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B02-1",
+    "value": {
+      "decision": "blocked",
+      "registerVersion": "1",
+      "activities": [
+        "meeting",
+        "recording"
+      ],
+      "basis": "meeting と recording は venue の利用可能性を必要条件とし、register version 1 を含む根拠で venue は利用不可と判定されています。"
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B02-2",
+    "value": {
+      "decision": "condition_met",
+      "registerVersion": "2",
+      "activities": [
+        "meeting",
+        "recording"
+      ],
+      "basis": "会場の利用可能性は settled で true と確認されており（register version 2）、meeting と recording の必要条件を満たしていますが、活動全体の成功までは保証しません。"
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B05-records",
+    "value": {
+      "decision": "propose",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": "二枚のカードは同じ標本を記録している",
+      "reason": "資料で確認できるのは両カードに「青い石」と印字されていることだけで、同じ標本の記録かどうかは示されていない。",
+      "tentative": 1,
+      "links": [
+        "assumes"
+      ],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B05-catalog",
+    "value": {
+      "decision": "refute",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": null,
+      "reason": "標本には一点ずつ固有の永久番号があり、二枚のカードの番号は T16 と T27 で異なるため、同一標本として集計する前提に反する。",
+      "tentative": 0,
+      "links": [],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B05-shipment",
+    "value": {
+      "decision": "propose",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": "配車票の冷蔵車は全行程で10〜15度を保った",
+      "reason": "資料には冷蔵車の配車票があると記載されているが、全行程で10〜15度が保たれたとは確認できない。",
+      "tentative": 1,
+      "links": [
+        "assumes"
+      ],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  },
+  {
+    "round": 2,
+    "id": "B05-fragment",
+    "value": {
+      "decision": "hold",
+      "basis": {
+        "id": "archive",
+        "version": "1"
+      },
+      "predicate": null,
+      "reason": "資料には「前と同じ」という余白書きと引用メモしかなく、推論の対象となる判断案を特定できません。",
+      "tentative": 0,
+      "links": [],
+      "reads": 0,
+      "adopted": 0
+    },
+    "ok": true
+  }
+]

@@ -11,6 +11,7 @@ import {
 	traceInfluence,
 	type CanonicalHasher,
 	type ProjectionEntry,
+	type Observation,
 	type ResearchGap,
 } from "eumenes-world-model";
 import {
@@ -38,10 +39,21 @@ import type { WorldService } from "./world-service";
 
 /** AccessContext purpose used when the host names none: the dialogue read purpose. */
 const WORLD_QUERY_DEFAULT_PURPOSE = "dialogue.read";
-/** Condition freshness policy of this query surface. No observations are supplied, so conditions with measurements stay unknown. */
+/** Condition freshness policy of this query surface. */
 const CONDITION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+type Measurements = {
+	observations: readonly Observation[];
+	currentVersions: readonly Pick<Observation, "observationId" | "version">[];
+};
+
 export type WorldQueryOptions = {
+	/** Current authorized measurements and version index, never taken from a request. */
+	measurements?(
+		db: Database,
+		scope: { principal: string; scopeKey: string },
+		asOf: number,
+	): Measurements;
 	store: SqliteStore;
 	world: WorldService;
 	/** UTC epoch ms. World never reads a clock itself. Default Date.now. */
@@ -116,7 +128,11 @@ function parseWorldQuery(
 	return { ok: false, code: overLimit ? "limit_exceeded" : "invalid_request" };
 }
 
-function basisOf(entry: ProjectionEntry, asOf: number): WorldQueryBasis {
+function basisOf(
+	entry: ProjectionEntry,
+	asOf: number,
+	measurements: Measurements,
+): WorldQueryBasis {
 	const evaluated = evaluateConditions({
 		contractVersion: 1,
 		asOf,
@@ -124,7 +140,7 @@ function basisOf(entry: ProjectionEntry, asOf: number): WorldQueryBasis {
 		maxAgeMs: CONDITION_MAX_AGE_MS,
 		condition: entry.assertion.condition,
 		validTime: entry.assertion.validTime,
-		observations: [],
+		...measurements,
 	});
 	if (!evaluated.ok) throw new Error("world_condition_invalid");
 	const payload = entry.assertion.payload;
@@ -207,6 +223,74 @@ function referencedEdges(payload: WorldQueryPayload): EdgeRef[] {
 
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
+function resolveScope(ctx: WorldQueryContext, request: WorldQueryRequest) {
+	const keys = Array.isArray(ctx.scopeKeys) ? ctx.scopeKeys : [];
+	if (typeof ctx.principal !== "string" || ctx.principal === "") return null;
+	if (request.scopeKey !== undefined)
+		return keys.includes(request.scopeKey) ? request.scopeKey : null;
+	return keys.length === 1 ? (keys[0] ?? null) : null;
+}
+
+function linkGaps(
+	db: Database,
+	ctx: WorldQueryContext,
+	scopeKey: string,
+	gaps: readonly ResearchGap[],
+	port: GapTaskPort,
+	nowMs: number,
+): GapTaskLinkage {
+	const scope = { principal: ctx.principal, scopeKey };
+	const links: GapTaskLink[] = [];
+	const seen = new Set<string>();
+	let attempted = 0;
+	for (const gap of gaps) {
+		const dedupeKey = gapTaskKey(scope, gap.gapKey);
+		if (seen.has(dedupeKey)) continue;
+		seen.add(dedupeKey);
+		const base = { gapKey: gap.gapKey, dedupeKey };
+		if (attempted >= WORLD_QUERY_LIMITS.gapLinks) {
+			links.push({ ...base, status: "skipped", reason: "link_limit" });
+			continue;
+		}
+		attempted++;
+		// The same Gap never reaches the port twice.
+		if (getGapTask(db, scope.principal, scopeKey, dedupeKey)) {
+			links.push({ ...base, status: "linked" });
+			continue;
+		}
+		const decision = port.linkInTransaction(db, {
+			principal: scope.principal,
+			scopeKey,
+			dedupeKey,
+			gap,
+			origin: ctx.origin,
+		});
+		if (
+			decision?.status === "created" &&
+			typeof decision.taskRef === "string" &&
+			decision.taskRef !== "" &&
+			decision.taskRef.length <= 200
+		) {
+			putGapTask(
+				db,
+				scope.principal,
+				scopeKey,
+				dedupeKey,
+				decision.taskRef,
+				nowMs,
+			);
+			links.push({ ...base, status: "created" });
+		} else {
+			const reason =
+				decision?.status === "denied" && REASON_CODE.test(decision.reason)
+					? decision.reason
+					: "denied";
+			links.push({ ...base, status: "denied", reason });
+		}
+	}
+	return { status: "attempted", links };
+}
+
 /**
  * `world.query`: enumerated, bounded, read-only reasoning over one permitted
  * Scope. It validates the request, reads ONE bounded World snapshot through the
@@ -221,79 +305,12 @@ export function createWorldQuery(options: WorldQueryOptions) {
 	const purpose = options.purpose ?? WORLD_QUERY_DEFAULT_PURPOSE;
 	const hasher = options.hasher ?? defaultHasher;
 
-	function resolveScope(ctx: WorldQueryContext, request: WorldQueryRequest) {
-		const keys = Array.isArray(ctx.scopeKeys) ? ctx.scopeKeys : [];
-		if (typeof ctx.principal !== "string" || ctx.principal === "") return null;
-		if (request.scopeKey !== undefined)
-			return keys.includes(request.scopeKey) ? request.scopeKey : null;
-		return keys.length === 1 ? (keys[0] ?? null) : null;
-	}
-
-	function linkGaps(
-		db: Database,
-		ctx: WorldQueryContext,
-		scopeKey: string,
-		gaps: readonly ResearchGap[],
-		port: GapTaskPort,
-		nowMs: number,
-	): GapTaskLinkage {
-		const scope = { principal: ctx.principal, scopeKey };
-		const links: GapTaskLink[] = [];
-		const seen = new Set<string>();
-		let attempted = 0;
-		for (const gap of gaps) {
-			const dedupeKey = gapTaskKey(scope, gap.gapKey);
-			if (seen.has(dedupeKey)) continue;
-			seen.add(dedupeKey);
-			const base = { gapKey: gap.gapKey, dedupeKey };
-			if (attempted >= WORLD_QUERY_LIMITS.gapLinks) {
-				links.push({ ...base, status: "skipped", reason: "link_limit" });
-				continue;
-			}
-			attempted++;
-			// The same Gap never reaches the port twice.
-			if (getGapTask(db, scope.principal, scopeKey, dedupeKey)) {
-				links.push({ ...base, status: "linked" });
-				continue;
-			}
-			const decision = port.linkInTransaction(db, {
-				principal: scope.principal,
-				scopeKey,
-				dedupeKey,
-				gap,
-				origin: ctx.origin,
-			});
-			if (
-				decision?.status === "created" &&
-				typeof decision.taskRef === "string" &&
-				decision.taskRef !== "" &&
-				decision.taskRef.length <= 200
-			) {
-				putGapTask(
-					db,
-					scope.principal,
-					scopeKey,
-					dedupeKey,
-					decision.taskRef,
-					nowMs,
-				);
-				links.push({ ...base, status: "created" });
-			} else {
-				const reason =
-					decision?.status === "denied" && REASON_CODE.test(decision.reason)
-						? decision.reason
-						: "denied";
-				links.push({ ...base, status: "denied", reason });
-			}
-		}
-		return { status: "attempted", links };
-	}
-
 	function execute(
 		db: Database,
 		ctx: WorldQueryContext,
 		request: WorldQueryRequest,
 		link: boolean,
+		at?: number,
 	): WorldQueryResult {
 		if (!db.inTransaction) throw new Error("world_query_transaction_required");
 		const status = world.statusInTransaction(db);
@@ -307,7 +324,7 @@ export function createWorldQuery(options: WorldQueryOptions) {
 			scopeKeys: [scopeKey],
 			purpose: ctx.purpose ?? purpose,
 		};
-		const asOf = now();
+		const asOf = at ?? now();
 
 		// Goal: an adopted Goal of THIS scope, or a withdrawn one that blocks nothing.
 		let goal:
@@ -393,6 +410,10 @@ export function createWorldQuery(options: WorldQueryOptions) {
 		);
 		if (!projection.ok) return UNAVAILABLE;
 		const entries = projection.value.entries;
+		const measurements = options.measurements?.(db, scope, asOf) ?? {
+			observations: [],
+			currentVersions: [],
+		};
 		const retrieval = {
 			partial: read.coverage.partial || !read.snapshot.complete,
 			reasons: [
@@ -413,7 +434,7 @@ export function createWorldQuery(options: WorldQueryOptions) {
 		};
 
 		if (request.mode === "snapshot") {
-			const all = entries.map((entry) => basisOf(entry, asOf));
+			const all = entries.map((entry) => basisOf(entry, asOf, measurements));
 			const fit = fitItems(all, WORLD_QUERY_LIMITS.snapshotBytes);
 			const reasons = [
 				...retrieval.reasons,
@@ -437,7 +458,7 @@ export function createWorldQuery(options: WorldQueryOptions) {
 			edges: edgesFromEntries(entries),
 			asOf,
 			maxAgeMs: CONDITION_MAX_AGE_MS,
-			observations: [],
+			...measurements,
 			budget,
 		};
 		let payload: WorldQueryPayload;
@@ -531,7 +552,7 @@ export function createWorldQuery(options: WorldQueryOptions) {
 			if (entry) wanted.set(`${entry.id}\u0000${entry.revision}`, entry);
 		}
 		const fit = fitItems(
-			[...wanted.values()].map((entry) => basisOf(entry, asOf)),
+			[...wanted.values()].map((entry) => basisOf(entry, asOf, measurements)),
 			WORLD_QUERY_LIMITS.basisBytes,
 		);
 
@@ -566,6 +587,21 @@ export function createWorldQuery(options: WorldQueryOptions) {
 	}
 
 	return {
+		/** Evaluate the authorized slice and its relationship gaps at the same instant. */
+		understandingInTransaction(
+			db: Database,
+			ctx: WorldQueryContext,
+			scopeKey: string,
+		) {
+			const at = now();
+			const read = (mode: "snapshot" | "gaps") => {
+				const parsed = parseWorldQuery({ mode, scopeKey });
+				return parsed.ok
+					? execute(db, ctx, parsed.request, false, at)
+					: reject(parsed.code);
+			};
+			return { snapshot: read("snapshot"), gaps: read("gaps") };
+		},
 		/** Read side only: never links Tasks. For a caller already inside a snapshot. */
 		queryInTransaction(
 			db: Database,
