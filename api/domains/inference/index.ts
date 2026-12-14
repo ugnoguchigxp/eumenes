@@ -103,6 +103,7 @@ export {
 } from "./service/control-inference";
 export {
 	asrInference,
+	speechTransport,
 	ttsInference,
 	voiceInference,
 	type AsrInference,

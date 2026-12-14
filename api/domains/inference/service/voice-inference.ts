@@ -1,6 +1,14 @@
 import type { Database } from "bun:sqlite";
 import type { SpeechPreparation } from "../../delivery";
+import type { Settings } from "../../settings";
 import type { InferencePort, Receipt, SpeechPcm } from "../contracts";
+
+/** Only LARM negotiates PCM. Cloud routes return a completed WAV even to a PCM-capable screen. */
+export function speechTransport(snapshot: Pick<Settings, "routes" | "larm">) {
+	return snapshot.routes.tts.mode === "cloud-only"
+		? "wav"
+		: (snapshot.larm.speechTransport ?? "websocket");
+}
 
 /** A recording can be transcribed alone or run against an existing turn's ASR request. */
 export type AsrInference = Pick<

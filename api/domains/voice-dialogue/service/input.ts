@@ -2,10 +2,11 @@ import { UTTERANCE_MAX_CHARS, type RunViewing } from "../../dialogue/contracts";
 import { measureStage } from "../../../infrastructure/performance";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import type {
-	AnswerAdoption,
-	AsrInference,
-	VoiceTurnInference,
+import {
+	speechTransport,
+	type AnswerAdoption,
+	type AsrInference,
+	type VoiceTurnInference,
 } from "../../inference";
 import type { VoiceTurn } from "../contracts";
 import { get, lastSequence, update } from "../repository";
@@ -42,7 +43,10 @@ export function createInputCollector({
 	asr: Omit<AsrInference, "transcribe">;
 	turns: Pick<
 		VoiceTurnInference,
-		"skipInTransaction" | "noteAnswerEndInTransaction" | "validInTransaction"
+		| "skipInTransaction"
+		| "noteAnswerEndInTransaction"
+		| "validInTransaction"
+		| "snapshotFor"
 	>;
 	sessions: Map<string, number>;
 	controllers: Map<string, AbortController>;
@@ -221,7 +225,7 @@ export function createInputCollector({
 			pcm = false,
 		) {
 			const controller = new AbortController();
-			const { turn, prepared } = await store.write((db) => {
+			const { turn, prepared, stream } = await store.write((db) => {
 				const turn = get(db, id),
 					prepared = readInput(db, id);
 				if (!turn || !prepared) throw new Error("voice_input_not_ready");
@@ -242,10 +246,16 @@ export function createInputCollector({
 						throw new Error("permission_revoked");
 				if (!update(db, id, revision, "responding", clock()))
 					throw new Error("voice_input_stale");
-				return { turn: get(db, id)!, prepared };
+				// A WAV stays fetchable after adoption. Only live PCM needs its reader before synthesis.
+				let stream = false;
+				if (pcm && screenId) {
+					const snapshot = turns.snapshotFor?.(db, id);
+					stream = !snapshot || speechTransport(snapshot) !== "wav";
+				}
+				return { turn: get(db, id)!, prepared, stream };
 			});
 			if (prepared) {
-				confirmed(turn, pcm && screenId ? controller.signal : undefined);
+				confirmed(turn, stream ? controller.signal : undefined);
 				controllers.set(id, controller);
 				void withLogContext(
 					{

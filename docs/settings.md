@@ -92,6 +92,8 @@ APIの根拠: [Workers AIの認証](https://developers.cloudflare.com/workers-ai
 
 Eumenes のサーバー環境に `GOOGLE_CLOUD_API_KEY` があると、起動時に音声接続を登録します。チャット欄上部の「TTSモデル」で「Google Cloud（日本語・女性）」の音声を選ぶと、読み上げがクラウドに切り替わります。Google の一覧から日本語（日本）の女性 Chirp 3 HD を取得し、声ごとに候補を表示します。
 
+Google を選ぶと、音声対話とチャット回答の自動読み上げは句ごとに REST API で合成し、完成した WAV を順に再生します。[LARM の日本語読み上げ方式](larm.md#日本語の音声対話と自動読み上げ)を手動で変更する必要はありません。LARM に戻すと、保存していた方式が再び使われます。
+
 `ffmpeg` が使えるサーバーでは Google から MP3 を受け取り、既存のブラウザー再生に合わせてサーバー内で WAV に変換します。`ffmpeg` がない環境では Google から WAV を受け取ります。
 
 ### エージェントSDKの接続（会話用途のみ）

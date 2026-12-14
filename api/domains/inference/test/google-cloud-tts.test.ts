@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { ttsInference } from "..";
 import { googleCloudTts } from "../../settings/contracts";
 import { createConnectionModels } from "../service/connection-models";
 import { probeWav } from "../service/wav";
@@ -98,4 +99,18 @@ test("selects a Japanese female catalog voice and synthesizes through the cloud 
 			audioConfig: { audioEncoding: Bun.which("ffmpeg") ? "MP3" : "LINEAR16" },
 		},
 	]);
+
+	// PCM support on a screen must not split one REST synthesis into two requests.
+	const tts = ttsInference(h.inference);
+	const frames: Uint8Array[] = [];
+	const [chat, replay] = await Promise.all([
+		tts.speakWithDelivery!("同じ句。", freshSignal(), undefined, (_id, bytes) =>
+			frames.push(bytes),
+		),
+		tts.speak("同じ句。", freshSignal()),
+	]);
+	expect(Buffer.from(chat.wav)).toEqual(Buffer.from(audio));
+	expect(Buffer.from(replay)).toEqual(Buffer.from(audio));
+	expect(frames).toEqual([]);
+	expect(sent).toHaveLength(2);
 });

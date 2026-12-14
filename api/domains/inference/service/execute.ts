@@ -25,6 +25,7 @@ import { fallbackErrors, safeError } from "./errors";
 import { operationOutputMessages } from "../contracts/operation-output";
 
 import type { Env, Input, Request, Running, Source } from "./execute-types";
+import { speechTransport } from "./voice-inference";
 import {
 	attemptDuration,
 	callOptionsFor,
@@ -77,14 +78,10 @@ function preparePcm(
 	delivery: () => SpeechDelivery | undefined,
 ): import("../../larm").LarmCallOptions["pcm"] {
 	const { env, row } = r;
+	if (!r.pcm || source !== "larm" || row.purpose !== "tts") return;
 	const logFields = { inferenceId: row.id, subjectId: row.subject };
-	const transport = row.snapshot.larm.speechTransport ?? "websocket";
-	if (
-		r.pcm &&
-		source === "larm" &&
-		row.purpose === "tts" &&
-		transport !== "wav"
-	) {
+	const transport = speechTransport(row.snapshot);
+	if (transport !== "wav") {
 		const write = r.pcm;
 		let sentAt = 0,
 			first = true;

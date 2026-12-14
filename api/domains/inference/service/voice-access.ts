@@ -2,6 +2,7 @@ import type { SettingsService, Settings } from "../../settings";
 import type { LarmPort } from "../../larm";
 import type { SpeechPreparation } from "../../delivery";
 import type { Receipt, SpeechOverride, SpeechPcm } from "../contracts";
+import { speechTransport } from "./voice-inference";
 import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("inference");
 
@@ -135,7 +136,7 @@ export function createVoiceAccess({
 		) => {
 			// A provisional stream has exactly one screen and one generation. It cannot join a replay.
 			const receipt =
-				pcm && settings.get().larm.speechTransport !== "wav"
+				pcm && speechTransport(settings.get()) !== "wav"
 					? await standaloneReceipt(
 							"tts",
 							text,

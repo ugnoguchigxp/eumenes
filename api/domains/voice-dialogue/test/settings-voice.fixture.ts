@@ -53,22 +53,27 @@ export function wav() {
 	b.set(new TextEncoder().encode("WAVE"), 8);
 	return b;
 }
-export function createSettingsVoiceFixture() {
+export function createSettingsVoiceFixture(env: Record<string, string> = {}) {
 	const cleanup: Array<() => Promise<void>> = [];
 	afterEach(async () => {
 		for (const close of cleanup.splice(0)) await close();
 	});
 	return {
 		setup: (
-			...args: Parameters<typeof setup> extends [unknown, ...infer Args]
+			...args: Parameters<typeof setup> extends [
+				unknown,
+				unknown,
+				...infer Args,
+			]
 				? Args
 				: never
-		) => setup(cleanup, ...args),
+		) => setup(cleanup, env, ...args),
 	};
 }
 
 async function setup(
 	cleanup: Array<() => Promise<void>>,
+	env: Record<string, string>,
 	fetcher?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
 	local: Partial<LarmPort> = {},
 	agency?: Parameters<typeof createDialogueService>[0]["agency"],
@@ -89,7 +94,7 @@ async function setup(
 			...dictionaryMigrations,
 		]),
 	);
-	const settings = await createSettings(store, { dbPath, env: {} });
+	const settings = await createSettings(store, { dbPath, env });
 	const value = settings.get();
 	const c = crypto.randomUUID();
 	value.connections.push({
@@ -116,7 +121,7 @@ async function setup(
 	if (!local.speak && !local.judge) value.routes.tts.mode = "cloud-only";
 	await settings.apply({
 		requestId: crypto.randomUUID(),
-		expectedRevision: 0,
+		expectedRevision: value.revision,
 		settings: value,
 		keys: [{ connectionId: c, value: "fixture-key" }],
 	});
