@@ -238,6 +238,7 @@ export type AgentAttemptRevocation = {
 	/** Requests (by subject) the purge leaves standing: the run that made the forget answers it. */
 	exceptSubjects?: readonly string[];
 };
+export type AsrStream = import("../../larm").AsrStream;
 export type SpeechPcm = (
 	requestId: string,
 	bytes: Uint8Array,
@@ -414,6 +415,11 @@ export interface InferencePort {
 	/** The same window from the saved settings now, tied to no request: for a budget that is not a run's. */
 	savedLlmContextWindow?(): number | null;
 	requestFor?(db: Database, subject: string, purpose: Purpose): string | null;
+	executeAsrStream?(
+		requestId: string,
+		input: AsrStream,
+		signal: AbortSignal,
+	): Promise<Receipt>;
 	executeRequest?(
 		requestId: string,
 		input: Messages | string | Uint8Array,

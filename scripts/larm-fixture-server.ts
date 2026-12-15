@@ -9,7 +9,12 @@ let holdNext = false;
 const releaseStreams = new Set<() => void>();
 const ttsInputs: string[] = [];
 const ttsParameters: Array<Record<string, unknown>> = [];
-const asrInputs: Array<{ rate: number; bytes: number }> = [];
+const asrInputs: Array<{
+	rate: number;
+	bytes: number;
+	transport?: "websocket";
+	end?: string;
+}> = [];
 /** Scripted final-ASR results; `delayMs` holds the transcript, as a slow recognizer would. */
 let voiceInputs: Array<{ text: string; delayMs?: number }> = [];
 // Neutral fixture ids: the product takes profile and model names from saved settings and the catalog.
@@ -81,8 +86,8 @@ const voiceCatalog = {
 		credit: `VOICEVOX:テスト話者${i ? "B" : "A"}`,
 	})),
 };
-function wav() {
-	const count = 22050 * 2;
+function wav(rate = 22050) {
+	const count = rate * 2;
 	const bytes = new Uint8Array(44 + count * 2);
 	const view = new DataView(bytes.buffer);
 	const tag = (n: number, s: string) => {
@@ -95,8 +100,8 @@ function wav() {
 	view.setUint32(16, 16, true);
 	view.setUint16(20, 1, true);
 	view.setUint16(22, 1, true);
-	view.setUint32(24, 22050, true);
-	view.setUint32(28, 44100, true);
+	view.setUint32(24, rate, true);
+	view.setUint32(28, rate * 2, true);
 	view.setUint16(32, 2, true);
 	view.setUint16(34, 16, true);
 	tag(36, "data");
@@ -104,15 +109,144 @@ function wav() {
 	for (let i = 0; i < count; i++)
 		view.setInt16(
 			44 + i * 2,
-			Math.sin((i * 2 * Math.PI * 440) / 22050) * 5000,
+			Math.sin((i * 2 * Math.PI * 440) / rate) * 5000,
 			true,
 		);
 	return bytes;
 }
+type AsrState = {
+	kind: "asr";
+	id?: string;
+	bytes: number;
+	revision: number;
+	text: string;
+	delayMs: number;
+	ending?: boolean;
+};
+type SpeechState = { kind: "tts"; id?: string; voice?: string; text?: string };
+function speechMessage(
+	ws: Bun.ServerWebSocket<SpeechState | AsrState>,
+	s: SpeechState,
+	data: string | Buffer,
+) {
+	const notify = (type: string, fields: object = {}) =>
+		ws.send(JSON.stringify({ type, id: s.id, ...fields }));
+	if (typeof data !== "string") return void notify("error");
+	const event = JSON.parse(data);
+	if (event.type === "start" && !s.id) {
+		s.id = event.id;
+		if (event.model !== model("tts") || event.sample_rate !== 24000)
+			return void notify("error");
+		s.voice = event.voice;
+		notify("ready", {
+			model: event.model,
+			voice: s.voice,
+			sample_rate: 24000,
+			channels: 1,
+			format: "s16le",
+			speed: 1.4,
+		});
+		return;
+	}
+	if (!s.id || event.id !== s.id) return void notify("error");
+	if (event.type === "text" && !s.text) {
+		s.text = event.text;
+		return;
+	}
+	if (event.type === "finish" && s.text) {
+		ttsInputs.push(s.text);
+		ttsParameters.push({
+			input: s.text,
+			voice: s.voice,
+			transport: "websocket",
+		});
+		const pcm = wav(24000).subarray(44);
+		for (let offset = 0; offset < pcm.length; offset += 4800)
+			ws.send(pcm.subarray(offset, offset + 4800));
+		notify("done", { samples: pcm.length / 2 });
+	} else if (event.type === "cancel") notify("cancelled");
+	else return void notify("error");
+	s.id = undefined;
+	s.text = undefined;
+}
 const server = Bun.serve({
+	websocket: {
+		data: {} as AsrState | SpeechState,
+		async message(ws, data) {
+			const s = ws.data;
+			if (s.kind === "tts") return speechMessage(ws, s, data);
+			const notify = (type: string, fields: object = {}) =>
+				ws.send(JSON.stringify({ type, id: s.id, ...fields }));
+			if (typeof data !== "string") {
+				if (
+					!s.id ||
+					s.ending ||
+					!data.length ||
+					data.length > 640 ||
+					data.length % 2 ||
+					s.bytes + data.length > 960000
+				)
+					return void notify("error");
+				s.bytes += data.length;
+				if (s.revision === 0)
+					notify("partial", {
+						revision: ++s.revision,
+						text: s.text.slice(0, 2),
+					});
+				if (s.revision === 1 && s.bytes >= 32000)
+					notify("correction", { revision: ++s.revision, text: s.text });
+				return;
+			}
+			const event = JSON.parse(data);
+			if (event.type === "start" && !s.id) {
+				s.id = event.id;
+				if (
+					event.model !== model("asr") ||
+					event.sample_rate !== 16000 ||
+					event.format !== "s16le" ||
+					event.language !== "ja" ||
+					event.channels !== 1
+				)
+					return void notify("error");
+				const scripted = voiceInputs.shift();
+				s.text = scripted?.text ?? "こんにちは";
+				s.delayMs = scripted?.delayMs ?? 0;
+				notify("ready", {
+					model: event.model,
+					sample_rate: 16000,
+					channels: 1,
+					format: "s16le",
+				});
+				return;
+			}
+			if (event.id !== s.id) return void notify("error");
+			if (event.type === "cancel") {
+				s.ending = true;
+				notify("cancelled");
+				return;
+			}
+			if (s.ending || !["finish", "commit"].includes(event.type))
+				return void notify("error");
+			s.ending = true;
+			asrInputs.push({
+				rate: 16000,
+				bytes: s.bytes,
+				transport: "websocket",
+				end: event.type,
+			});
+			if (s.delayMs) await Bun.sleep(s.delayMs);
+			if (ws.readyState === 1)
+				notify("done", {
+					revision: s.revision,
+					text: s.text,
+					corrected: false,
+					language: "Japanese",
+				});
+		},
+	},
 	hostname: "127.0.0.1",
 	port,
-	async fetch(request) {
+	async fetch(request, listener) {
 		// Production LARM accepts compressed JSON and multipart audio requests.
 		if (request.headers.get("content-encoding") === "gzip") {
 			const headers = new Headers(request.headers);
@@ -213,7 +347,12 @@ const server = Bun.serve({
 				id: binding(selected).agentProfile,
 				providers: names.map((name) => ({
 					name,
-					capability: name,
+					capability:
+						name === "tts"
+							? "speech.tts"
+							: name === "asr"
+								? "speech.stt"
+								: name,
 					protocol: protocol[name],
 					endpoint: endpoint[name],
 					model: model(name, selected),
@@ -373,6 +512,23 @@ const server = Bun.serve({
 				});
 		}
 
+		if (path === "/tts/v1/audio/speech/stream") {
+			if (request.headers.get("authorization") !== "Bearer fixture-tts")
+				return new Response(null, { status: 401 });
+			if (listener.upgrade(request, { data: { kind: "tts" } })) return;
+			return new Response(null, { status: 400 });
+		}
+		if (path === "/asr/v1/audio/transcriptions/stream") {
+			if (request.headers.get("authorization") !== "Bearer fixture-asr")
+				return new Response(null, { status: 401 });
+			if (
+				listener.upgrade(request, {
+					data: { kind: "asr", bytes: 0, revision: 0, text: "", delayMs: 0 },
+				})
+			)
+				return;
+			return new Response(null, { status: 400 });
+		}
 		if (path === "/asr/v1/audio/transcriptions") {
 			const form = await request.formData();
 			const file = form.get("file") as File;

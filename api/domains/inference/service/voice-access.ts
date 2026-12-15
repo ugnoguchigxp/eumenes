@@ -115,9 +115,9 @@ export function createVoiceAccess({
 		return join(flight, signal);
 	}
 	return {
-		voices: async (signal: AbortSignal, language?: "ja" | "en") => {
+		voices: async (signal: AbortSignal) => {
 			const snapshot = settings.get();
-			const value = await port(snapshot).voices?.(signal, language);
+			const value = await port(snapshot).voices?.(signal);
 			if (!value) throw new Error("larm_voice_discovery_unsupported");
 			if (JSON.stringify(snapshot.larm) !== JSON.stringify(settings.get().larm))
 				throw new Error("stale_voice_settings");

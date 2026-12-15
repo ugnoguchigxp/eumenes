@@ -11,6 +11,7 @@ import {
 import { toErrorCode } from "../../../infrastructure/error-code";
 import { getLogger } from "../../../infrastructure/logger";
 import { acceptedEmotion } from "../../delivery/contracts";
+import { registerCapture } from "./capture";
 import { registerRunSpeech } from "./run-speech";
 import {
 	replayInputSchema,
@@ -82,6 +83,7 @@ export function registerVoiceDialogue(
 		await next();
 	});
 	registerRunSpeech(app, service);
+	registerCapture(app, service);
 	app.post("/api/voice/sessions", async (c) => {
 		const parsed = await parseJsonBody(c, voiceStartSchema);
 		if (!parsed.ok) return parsed.response;
@@ -159,7 +161,7 @@ export function registerVoiceDialogue(
 		if (!parsed.ok) return parsed.response;
 		// The browser's side of speech end → transcript on screen; the server's side is in the ASR logs.
 		if (parsed.data.timing)
-			log.info("voice.input_timing", {
+			log.debug("voice.input_timing", {
 				utteranceId: c.req.param("id"),
 				...parsed.data.timing,
 			});
@@ -170,6 +172,7 @@ export function registerVoiceDialogue(
 				parsed.data.viewing,
 				parsed.data.screenId,
 				parsed.data.pcm,
+				parsed.data.timing,
 			),
 			202,
 		);
@@ -305,7 +308,7 @@ export function registerVoiceDialogue(
 		const parsed = await parseJsonBody(c, chunkPlayedSchema);
 		if (!parsed.ok) return parsed.response;
 		if (parsed.data.gapMs !== undefined)
-			log.info("voice.chunk_gap", {
+			log.debug("voice.chunk_gap", {
 				utteranceId: c.req.param("id"),
 				chunkIndex: index,
 				...parsed.data,
@@ -315,11 +318,18 @@ export function registerVoiceDialogue(
 			index,
 			parsed.data.audible,
 			query.data.owner,
+			parsed.data,
 		);
 		return turn ? c.json(turn) : c.json({ error: "not_found" }, 404);
 	});
 	app.post("/api/voice/turns/:id/cancel", async (c) => {
-		const turn = await service.cancel(c.req.param("id"));
+		const reason = c.req.query("reason");
+		const turn = await service.cancel(
+			c.req.param("id"),
+			reason === "interrupted" || reason === "playback_failed"
+				? reason
+				: undefined,
+		);
 		return turn ? c.json(turn) : c.json({ error: "not_found" }, 404);
 	});
 }

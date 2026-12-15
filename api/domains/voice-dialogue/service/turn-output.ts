@@ -1,7 +1,9 @@
+import type { TurnLog } from "./turn-log";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
 import type { VoiceTurnInference } from "../../inference";
 import type {
+	ChunkGap,
 	VoiceAudioOwner,
 	VoiceResponseOwner,
 	VoiceTurn,
@@ -12,6 +14,7 @@ import { voiceResponseEvents } from "./response-events";
 import type { Speech } from "./speech-state";
 
 export function createVoiceTurnOutput(deps: {
+	summary: TurnLog;
 	store: SqliteStore;
 	turnPcm?: ReturnType<typeof import("./turn-pcm").createTurnPcm>;
 	dialogue: DialogueService;
@@ -136,8 +139,9 @@ export function createVoiceTurnOutput(deps: {
 			index = 0,
 			audible = true,
 			owner?: VoiceAudioOwner,
+			timing?: Partial<ChunkGap>,
 		) {
-			await recordPlayed(
+			const done = await recordPlayed(
 				store,
 				dialogue,
 				audio,
@@ -147,6 +151,8 @@ export function createVoiceTurnOutput(deps: {
 				audible,
 				(turn, state) => permitsChunk(turn, state, owner),
 			);
+			if (done !== undefined) deps.summary.speech(id)?.played(audible, timing);
+			if (done) deps.summary.finish(id, "played");
 			return this.get(id);
 		},
 	};

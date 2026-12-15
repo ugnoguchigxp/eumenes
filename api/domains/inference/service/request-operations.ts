@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Purpose } from "../../settings";
 import type { SpeechPreparation } from "../../delivery/contracts";
 import type {
+	AsrStream,
 	BackgroundControl,
 	CallSession,
 	ControlContract,
@@ -252,6 +253,8 @@ export function createRequestOperations(
 					a.controller.abort();
 		},
 		captureInTransaction: capture,
+		executeAsrStream: (id: string, input: AsrStream, signal: AbortSignal) =>
+			executeRequest(id, input, signal),
 		executeRequest: (
 			id: string,
 			input: Messages | string | Uint8Array,

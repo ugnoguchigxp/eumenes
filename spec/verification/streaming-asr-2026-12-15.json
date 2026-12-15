@@ -1,0 +1,223 @@
+{
+  "date": "2026-12-15",
+  "evidence": "synthetic_ja_live_larm_muted_chromium",
+  "silenceMs": 1400,
+  "pairs": 20,
+  "percentile": "nearest_rank",
+  "modes": {
+    "wav": {
+      "trials": 20,
+      "samePcm": 20,
+      "oneRecognition": 20,
+      "oneVoiceCommit": 20,
+      "oneLlmHttpRequest": 20,
+      "ms": {
+        "onsetToFirstDisplay": {
+          "n": 20,
+          "median": 4061.0,
+          "p95": 5017,
+          "minimum": 2763,
+          "maximum": 5061
+        },
+        "speechEndToLastCorrection": null,
+        "speechEndToTranscriptionResult": {
+          "n": 20,
+          "median": 2435.0,
+          "p95": 2765,
+          "minimum": 2084,
+          "maximum": 2770
+        },
+        "silenceEndToVoiceCommit": {
+          "n": 20,
+          "median": 1037.5,
+          "p95": 1367,
+          "minimum": 688,
+          "maximum": 1375
+        },
+        "silenceEndToLlmHttpRequest": {
+          "n": 20,
+          "median": 1109.5,
+          "p95": 1416,
+          "minimum": 796,
+          "maximum": 1463
+        }
+      },
+      "atSilenceEnd": {
+        "referenceCharacters": 260,
+        "transcribedCharacters": 0,
+        "editDistance": 260,
+        "displayed": 0,
+        "exact": 0,
+        "microAccuracyPct": 0.0,
+        "trialAccuracyPct": {
+          "n": 20,
+          "median": 0.0,
+          "p95": 0.0,
+          "minimum": 0.0,
+          "maximum": 0.0
+        }
+      },
+      "atFinalResult": {
+        "referenceCharacters": 260,
+        "transcribedCharacters": 258,
+        "editDistance": 11,
+        "displayed": 20,
+        "exact": 17,
+        "microAccuracyPct": 95.77,
+        "trialAccuracyPct": {
+          "n": 20,
+          "median": 100.0,
+          "p95": 100.0,
+          "minimum": 36.36,
+          "maximum": 100.0
+        }
+      }
+    },
+    "ws": {
+      "trials": 20,
+      "samePcm": 20,
+      "oneRecognition": 20,
+      "oneVoiceCommit": 20,
+      "oneLlmHttpRequest": 20,
+      "ms": {
+        "onsetToFirstDisplay": {
+          "n": 20,
+          "median": 2175.5,
+          "p95": 2571,
+          "minimum": 1355,
+          "maximum": 2729
+        },
+        "speechEndToLastCorrection": {
+          "n": 19,
+          "median": 1060,
+          "p95": 1385,
+          "minimum": 876,
+          "maximum": 1385
+        },
+        "speechEndToTranscriptionResult": {
+          "n": 20,
+          "median": 1414.0,
+          "p95": 1417,
+          "minimum": 1409,
+          "maximum": 1421
+        },
+        "silenceEndToVoiceCommit": {
+          "n": 20,
+          "median": 16.5,
+          "p95": 20,
+          "minimum": 10,
+          "maximum": 23
+        },
+        "silenceEndToLlmHttpRequest": {
+          "n": 20,
+          "median": 80.0,
+          "p95": 144,
+          "minimum": 65,
+          "maximum": 1261
+        }
+      },
+      "atSilenceEnd": {
+        "referenceCharacters": 260,
+        "transcribedCharacters": 250,
+        "editDistance": 20,
+        "displayed": 20,
+        "exact": 16,
+        "microAccuracyPct": 92.31,
+        "trialAccuracyPct": {
+          "n": 20,
+          "median": 100.0,
+          "p95": 100.0,
+          "minimum": 10.0,
+          "maximum": 100.0
+        }
+      },
+      "atFinalResult": {
+        "referenceCharacters": 260,
+        "transcribedCharacters": 250,
+        "editDistance": 20,
+        "displayed": 20,
+        "exact": 16,
+        "microAccuracyPct": 92.31,
+        "trialAccuracyPct": {
+          "n": 20,
+          "median": 100.0,
+          "p95": 100.0,
+          "minimum": 10.0,
+          "maximum": 100.0
+        }
+      },
+      "correctionReceived": 19,
+      "lastEventMatchesResult": 20,
+      "displayAtCutoffMatchesResult": 20,
+      "concurrentTtsBytesFirstTrial": 79796
+    }
+  },
+  "longVoiceService": {
+    "samePcm": true,
+    "equivalent20msFrames": 3000,
+    "asrStreamCalls": 1,
+    "asrRestCalls": 0,
+    "internalBoundaries": 1,
+    "boundaryResultMs": 33048,
+    "partials": 51,
+    "corrections": 1,
+    "earlyDispatchOrAdoption": 0,
+    "presenceNotifications": 1,
+    "endToInputReadyMs": 17,
+    "explicitCommits": 1,
+    "llmHttpRequests": 1,
+    "asrLedgerRequests": 1,
+    "endToLlmHttpRequestMs": 1339,
+    "turns": 1
+  },
+  "columns": [
+    "pair",
+    "wavFirst",
+    "referenceCharacters",
+    "wavFirstDisplayMs",
+    "wavSpeechEndToResultMs",
+    "wavSilenceEndToVoiceCommitMs",
+    "wavSilenceEndToLlmMs",
+    "wavResultCharacters",
+    "wavResultEdits",
+    "wsFirstDisplayMs",
+    "wsLastCorrectionMs",
+    "wsSpeechEndToResultMs",
+    "wsSilenceEndToVoiceCommitMs",
+    "wsSilenceEndToLlmMs",
+    "wsAtCutoffAndFinalCharacters",
+    "wsAtCutoffAndFinalEdits"
+  ],
+  "longAsrOnly": {
+    "cancelAfterMs": 1800,
+    "cancelled": true,
+    "subsequentAudioSamples": 960000,
+    "internalBoundaries": 1,
+    "firstSegmentCompleteMs": 30051,
+    "completeMs": 60010,
+    "partials": 102,
+    "corrections": 12
+  },
+  "observations": [
+    [1, false, 13, 3843, 2303, 906, 960, 13, 0, 1936, 948, 1415, 19, 1261, 13, 0],
+    [2, true, 15, 4384, 2493, 1094, 1169, 15, 0, 2256, 1070, 1415, 20, 69, 15, 0],
+    [3, false, 5, 2763, 2084, 688, 796, 5, 0, 1355, 932, 1413, 14, 80, 5, 0],
+    [4, true, 13, 3807, 2297, 900, 989, 13, 0, 1942, 917, 1415, 19, 87, 13, 0],
+    [5, false, 10, 3817, 2434, 1039, 1131, 10, 0, 2729, null, 1414, 18, 99, 1, 9],
+    [6, true, 12, 3974, 2529, 1132, 1215, 12, 0, 1860, 1161, 1417, 20, 111, 12, 0],
+    [7, false, 16, 4509, 2423, 1028, 1088, 16, 0, 2341, 917, 1416, 18, 91, 16, 0],
+    [8, true, 13, 3926, 2288, 893, 956, 13, 0, 2101, 941, 1412, 17, 80, 13, 0],
+    [9, false, 17, 5061, 2718, 1322, 1373, 17, 0, 2571, 909, 1421, 23, 91, 17, 0],
+    [10, true, 13, 3834, 2547, 1152, 1218, 13, 0, 1826, 1279, 1414, 18, 144, 13, 0],
+    [11, false, 18, 5017, 2770, 1375, 1463, 18, 1, 2493, 1008, 1414, 16, 78, 18, 1],
+    [12, true, 14, 4625, 2765, 1367, 1416, 14, 0, 2242, 1358, 1409, 10, 74, 14, 0],
+    [13, false, 13, 4167, 2436, 1036, 1076, 13, 0, 2176, 1249, 1412, 12, 95, 13, 0],
+    [14, true, 14, 4129, 2366, 967, 1037, 14, 0, 2176, 982, 1414, 15, 68, 14, 0],
+    [15, false, 11, 3593, 2407, 1008, 1088, 10, 7, 1617, 1097, 1413, 13, 98, 11, 7],
+    [16, true, 11, 3612, 2329, 930, 1002, 11, 0, 1832, 1144, 1416, 17, 72, 11, 0],
+    [17, false, 14, 4164, 2304, 907, 952, 14, 0, 2266, 876, 1413, 13, 80, 14, 0],
+    [18, true, 11, 3993, 2615, 1216, 1292, 10, 3, 1929, 1385, 1411, 12, 65, 10, 3],
+    [19, false, 13, 4235, 2504, 1106, 1147, 13, 0, 2175, 1166, 1409, 10, 74, 13, 0],
+    [20, true, 14, 4379, 2552, 1154, 1232, 14, 0, 2335, 1060, 1412, 13, 65, 14, 0]
+  ]
+}

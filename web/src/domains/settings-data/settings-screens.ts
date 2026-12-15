@@ -446,7 +446,7 @@ export function groupsFor(
 		"\n変更は適用後、次の発話から反映します。\n" +
 		status +
 		(voice.fixed
-			? "\n「日本語の声」を使用します。以前のキャラクターと調整値は保存されています。"
+			? "\n「読み上げの声」をすべての言語で使用します。以前のキャラクターと調整値は保存されています。"
 			: "") +
 		(voice.selected?.credit ? "\nクレジット：" + voice.selected.credit : "") +
 		(voice.sample.error ? "\n" + voice.sample.error : "");

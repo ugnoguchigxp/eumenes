@@ -12,7 +12,8 @@ export async function watchVoiceInput(
 	signal: AbortSignal,
 	receive: (turn: VoiceTurn) => void,
 ) {
-	let revision = -1;
+	let revision = -1,
+		asrRevision = -1;
 	let owner: string | undefined;
 	const result = await readSse(
 		(attempt) =>
@@ -39,7 +40,12 @@ export async function watchVoiceInput(
 				if (turn.utteranceId !== id || (owner && owner !== nextOwner))
 					throw new Error("voice_input_stream_mismatch");
 				owner = nextOwner;
-				if (turn.revision <= revision) return;
+				if (
+					turn.revision < revision ||
+					(turn.revision === revision && (turn.asrRevision ?? 0) <= asrRevision)
+				)
+					return;
+				asrRevision = turn.asrRevision ?? 0;
 				revision = turn.revision;
 				signal.throwIfAborted();
 				receive(turn);

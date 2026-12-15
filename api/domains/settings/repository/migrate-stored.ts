@@ -12,7 +12,7 @@ const isObject = (v: unknown): v is Json =>
  * - Claude Agent SDK connections get the explicit `auth` the key used to imply
  *   (a stored key or an env ref: "api-key"; nothing: "subscription").
  * - The removed Managed Agents fields are dropped.
- * - The LARM sentence-language switch becomes `englishSpeechEnabled`; its classifier selector is dropped.
+ * - Drop obsolete language routing and voice-pair settings. Keep the selected TTS settings.
  * - The removed dedicated LLM selections (`subagent`, `agency.resourceId`, and `agency.searchResourceId`: the research
  *   model is fixed, user 2026-11-11) and the agency ON/OFF (`agency.enabled`: spontaneous speech is always on) are dropped: every inference
  *   other than World curation runs on the one LLM configured for the conversation.
@@ -63,12 +63,14 @@ export function migrateStoredSettings(
 	}
 	if (isObject(raw) && isObject(raw.larm)) {
 		const {
-			sentenceLanguageEnabled,
+			sentenceLanguageEnabled: _classification,
 			sentenceLanguageProvider: _provider,
+			englishSpeechEnabled: _routing,
+			englishVoice: _voice,
+			englishMasculineVoice: _masculineVoice,
+			englishSpeed: _speed,
 			...larm
 		} = raw.larm;
-		if (sentenceLanguageEnabled !== undefined)
-			larm.englishSpeechEnabled ??= sentenceLanguageEnabled;
 		raw = { ...raw, larm };
 	}
 	if (isObject(raw)) {

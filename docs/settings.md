@@ -92,7 +92,7 @@ APIの根拠: [Workers AIの認証](https://developers.cloudflare.com/workers-ai
 
 Eumenes のサーバー環境に `GOOGLE_CLOUD_API_KEY` があると、起動時に音声接続を登録します。チャット欄上部の「TTSモデル」で「Google Cloud（日本語・女性）」の音声を選ぶと、読み上げがクラウドに切り替わります。Google の一覧から日本語（日本）の女性 Chirp 3 HD を取得し、声ごとに候補を表示します。
 
-Google を選ぶと、音声対話とチャット回答の自動読み上げは句ごとに REST API で合成し、完成した WAV を順に再生します。[LARM の日本語読み上げ方式](larm.md#日本語の音声対話と自動読み上げ)を手動で変更する必要はありません。LARM に戻すと、保存していた方式が再び使われます。
+Google を選ぶと、音声対話とチャット回答の自動読み上げは句ごとに REST API で合成し、完成した WAV を順に再生します。[LARM の読み上げ方式](larm.md#音声対話と自動読み上げ)を手動で変更する必要はありません。LARM に戻すと、保存していた方式が再び使われます。
 
 `ffmpeg` が使えるサーバーでは Google から MP3 を受け取り、既存のブラウザー再生に合わせてサーバー内で WAV に変換します。`ffmpeg` がない環境では Google から WAV を受け取ります。
 
@@ -155,4 +155,4 @@ APIキーはAES-256-GCMで暗号化します。暗号鍵は32バイトをBase64�
 
 実装と検証の詳細は [設定画面の検証記録](../spec/verification/settings/README.md) を参照してください。
 
-音声の自動表現は全6候補へのモデル判定と `api/domains/delivery/data/speech-delivery.v1.json` のpresetを使います。本文の語句や句読点による速度・高さ・抑揚補正は行いません。判定失敗時は保存済み設定を維持し、`autoStrength`、`autoIntonation`、sample overrideと数値範囲の検査は適用されます。`autoIntonation` は未保存ならON、明示的に `false` を保存した場合だけ判定結果を声へ反映しません（表情判定とアバター動作は続けます）。調子は warmth・curiosity が bright、joy・surprise が excited、empathy が gentle、none が natural です。英語区間には適用しません。
+音声の自動表現は全6候補へのモデル判定と `api/domains/delivery/data/speech-delivery.v1.json` のpresetを使います。本文の語句や句読点による速度・高さ・抑揚補正は行いません。判定失敗時は保存済み設定を維持し、`autoStrength`、`autoIntonation`、sample overrideと数値範囲の検査は適用されます。`autoIntonation` は未保存ならON、明示的に `false` を保存した場合だけ判定結果を声へ反映しません（表情判定とアバター動作は続けます）。調子は warmth・curiosity が bright、joy・surprise が excited、empathy が gentle、none が natural です。英語や日英混在の句にも同じ設定を適用します。

@@ -1,6 +1,7 @@
 import type { Lease } from "./profiles";
 import { createConnection, fetchCatalog, type Control } from "./connect";
 import { string } from "./guards";
+import { voiceScopeProviders } from "./speech-providers";
 import { EMBEDDING_PROFILE, embeddingSpace } from "./embedding-contract";
 
 /** Acquire the scope once. Provider preparation belongs to its individual caller. */
@@ -49,13 +50,12 @@ export async function createVoiceLease(
 		fullProfile: !embeddingOnly,
 		...(embeddingOnly
 			? { providers: ["embedding"], ttlSeconds: 300 }
-			: deps.excludeLlm
-				? {
-						providers: catalog.catalogProviders
-							.filter((p) => p.name !== "llm")
-							.map((p) => string(p.name)),
-					}
-				: {}),
+			: {
+					providers: voiceScopeProviders(
+						catalog.catalogProviders,
+						deps.excludeLlm,
+					),
+				}),
 	});
 	let request = prepare();
 	const startedAt = performance.now();

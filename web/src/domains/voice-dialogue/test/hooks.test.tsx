@@ -470,7 +470,7 @@ for (const status of ["responding", "ready"] as const)
 		expect(newCue?.motion).toBe("greeting");
 		act(() => endings[0]?.());
 		expect(hook.result.current.avatarCue).toEqual(newCue);
-		expect(voiceCancel).toHaveBeenCalledWith(oldId);
+		expect(voiceCancel).toHaveBeenCalledWith(oldId, "interrupted");
 		await act(async () => {
 			endings[0]?.();
 			endings[1]?.();
@@ -580,7 +580,7 @@ test("an unfinalized speech candidate neither cancels nor hides an accepted reco
 		expect(hook.result.current.transcription).toBeNull(); // result belongs to the previous utterance
 		act(() => segment(new Uint8Array(44)));
 		await waitFor(() => expect(voiceSend).toHaveBeenCalledTimes(2));
-		expect(voiceCancel).toHaveBeenCalledWith(firstId);
+		expect(voiceCancel).toHaveBeenCalledWith(firstId, "interrupted");
 		await waitFor(() =>
 			expect(hook.result.current.transcription?.text).toBe(
 				"認識できています。",

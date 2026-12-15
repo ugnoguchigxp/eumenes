@@ -28,7 +28,10 @@ export function useVoiceDraft(
 			);
 			return;
 		}
-		if (edited.current !== id) setInput({ text, dictated: true });
+		if (edited.current !== id)
+			setInput((current) =>
+				!current.dictated && current.text ? current : { text, dictated: true },
+			);
 	}, [id, text, hold, status, setInput]);
 	return {
 		automaticInput: input.dictated && voice.active && !hold,

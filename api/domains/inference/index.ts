@@ -23,6 +23,7 @@ export {
 	type ControlContract,
 } from "./contracts";
 export type {
+	AsrStream,
 	AnswerAdoption,
 	AnswerAuthority,
 	CallSession,
@@ -103,6 +104,7 @@ export {
 } from "./service/control-inference";
 export {
 	asrInference,
+	streamsAsr,
 	speechTransport,
 	ttsInference,
 	voiceInference,

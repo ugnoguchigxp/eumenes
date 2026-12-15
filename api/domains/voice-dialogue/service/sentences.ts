@@ -1,15 +1,7 @@
-import { speechSegments } from "../../delivery";
-
-/** VOICEVOX fails on clauses with no phoneme (e.g. "。", "…", "！？"). */
+/** Skip clauses consisting only of punctuation or symbols. */
 const speakable = (text: string) => /[\p{L}\p{N}]/u.test(text);
 
 const MAX_CLAUSE = 240;
-
-/** Splits a finished clause at Japanese/English boundaries; each part is routed on its own. */
-const parts = (clause: string) =>
-	speechSegments(clause)
-		.map((s) => s.text)
-		.filter(speakable);
 
 /** Incremental speech clauses, independent of provider token boundaries. */
 export class SpeechSentences {
@@ -62,8 +54,9 @@ export class SpeechSentences {
 				if (/[\uD800-\uDBFF]/.test(this.buffer[boundary - 1] ?? "")) boundary--;
 			}
 			if (!boundary) {
-				if (final) chunks.push(...parts(this.buffer.trim()));
 				if (final) {
+					const tail = this.buffer.trim();
+					if (speakable(tail)) chunks.push(tail);
 					this.consumed += this.buffer.length;
 					this.committed =
 						this.consumed - (this.prefix.match(/\s*$/)?.[0].length ?? 0);
@@ -74,12 +67,12 @@ export class SpeechSentences {
 			const chunk = this.buffer.slice(0, boundary).trim();
 			this.buffer = this.buffer.slice(boundary);
 			this.consumed += boundary;
-			const emitted = parts(chunk);
-			if (emitted.length)
+			if (speakable(chunk)) {
+				chunks.push(chunk);
 				this.committed =
 					this.consumed -
 					(this.prefix.slice(0, this.consumed).match(/\s*$/)?.[0].length ?? 0);
-			chunks.push(...emitted);
+			}
 		}
 	}
 }

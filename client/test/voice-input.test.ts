@@ -50,6 +50,23 @@ test("direct notification delivers only newer revisions and finishes on the acce
 	expect(f.values.at(-1)?.text).toBe(ready.text);
 	expect(f.call).toHaveBeenCalledOnce();
 });
+test("newer ASR snapshots replace text within a turn revision without superseding adoption", async () => {
+	const f = run([
+		initial,
+		{ ...initial, asrRevision: 1, text: "途中" },
+		{ ...initial, asrRevision: 3, text: "訂正" },
+		{ ...initial, asrRevision: 2, text: "古い結果" },
+		{ ...initial, asrRevision: 3, text: "再掲" },
+		{ ...ready, revision: 1 },
+	]);
+	await f.done;
+	expect(f.values.map((v) => v.text)).toEqual([
+		null,
+		"途中",
+		"訂正",
+		ready.text,
+	]);
+});
 test("disconnect does not retry recognition or treat an interim state as final", async () => {
 	const f = run([initial]);
 	await expect(f.done).rejects.toThrow("voice_input_disconnected");

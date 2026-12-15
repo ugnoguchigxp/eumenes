@@ -9,23 +9,15 @@ import {
 const { setup } = createSettingsVoiceFixture();
 
 test("voice replies and replay synthesize saved readings for case variants and final s", async () => {
-	const spoken: Array<[string, string | undefined]> = [];
+	const spoken: string[] = [];
 	const answer = "Open the api settings for WINDOWS.";
 	const h = await setup(undefined, {
 		transcribe: async () => "設定はどこですか？",
 		answer: async () => answer,
-		speak: async (text, _signal, options) => {
-			spoken.push([text, options?.speechLanguage]);
+		speak: async (text) => {
+			spoken.push(text);
 			return wav();
 		},
-	});
-	const value = h.settings.get();
-	value.larm.englishSpeechEnabled = true;
-	await h.settings.apply({
-		requestId: crypto.randomUUID(),
-		expectedRevision: value.revision,
-		settings: value,
-		keys: [],
 	});
 	await h.store.write((db) =>
 		h.dictionary.saveInTransaction(db, {
@@ -52,8 +44,8 @@ test("voice replies and replay synthesize saved readings for case variants and f
 	expect(clause).toBe(answer);
 	await h.voice.replaySpeech(clause!, new AbortController().signal, runId);
 	expect(spoken).toEqual([
-		["Open the エーピーアイ settings for ウィンドウズ.", "ja"],
-		["Open the エーピーアイ settings for ウィンドウズ.", "ja"],
+		"Open the エーピーアイ settings for ウィンドウズ.",
+		"Open the エーピーアイ settings for ウィンドウズ.",
 	]);
 });
 

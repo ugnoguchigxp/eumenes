@@ -20,7 +20,7 @@ export async function recordPlayed(
 	audible = true,
 	permits: (turn: VoiceTurn, state: Speech) => boolean = () => true,
 ) {
-	log.info("voice.playback_report_received", {
+	log.debug("voice.playback_report_received", {
 		utteranceId: id,
 		chunkIndex: index,
 	});
@@ -64,20 +64,21 @@ export async function recordPlayed(
 					? played.map((part) => part.text).join("")
 					: undefined,
 			);
-		return played;
+		return { played, done };
 	});
 	if (!recorded) return;
 	// The transaction (including COMMIT) succeeded. Apply before the next serialized writer can run.
 	state.chunks.delete(index);
-	state.played = recorded;
+	state.played = recorded.played;
 	if (!audible) state.skipped++;
 	state.markPlayed(index);
 	state.wake();
-	log.info("voice.playback_report_accepted", {
+	log.debug("voice.playback_report_accepted", {
 		utteranceId: id,
 		chunkIndex: index,
 	});
 	if (state.finished && !state.chunks.size) audio.delete(id);
+	return recorded.done;
 }
 
 /**

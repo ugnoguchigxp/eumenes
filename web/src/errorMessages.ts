@@ -110,12 +110,6 @@ const messages: Record<string, string> = {
 	audio_too_large: "音声が長すぎます。短く区切って話してください。",
 	audio_empty: "音声が聞き取れませんでした。",
 	audio_invalid_wav: "音声データを読み取れませんでした。",
-	larm_tts_voice_presentation_unavailable:
-		"選んだ日本語の声の種類を確認できません。声の一覧を再取得してください。",
-	larm_tts_voice_presentation_mismatch:
-		"対応する英語の声の公開情報が一致しないため、読み上げを続けられません。",
-	speech_tts_target_unavailable:
-		"選択した言語の声を利用できません。音声設定を確認してください。",
 	reasoning_effort_unsupported:
 		"今の思考レベルをこのモデルは受け付けません。チャット画面の思考レベルを選び直してください。",
 	image_invalid: "画像を読み取れません。破損していない画像を選んでください。",

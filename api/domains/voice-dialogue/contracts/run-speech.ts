@@ -7,6 +7,7 @@ export const runSpeechPlayedSchema = runSpeechInputSchema
 		generationId: z.uuid(),
 		index: z.number().int().nonnegative(),
 		audible: z.boolean(),
+		playbackMs: z.number().int().nonnegative().max(600_000).optional(),
 	})
 	.strict();
 const identity = { runId: z.string(), sessionId: z.uuid() };

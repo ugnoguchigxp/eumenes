@@ -410,6 +410,42 @@ test("the default silence interval keeps a one-second pause inside a single ques
 	}
 });
 
+test("speech starts before the pre-roll, silence, resumed speech and tail form one exact PCM stream", async () => {
+	const mic = recorder(48000),
+		segment = vi.fn(),
+		start = vi.fn();
+	const blocks: Uint8Array[] = [];
+	const audio = createAudioController(() => {}, start, segment, {
+		silenceMs: 1400,
+		onPcm(block) {
+			expect(start).toHaveBeenCalledTimes(1);
+			blocks.push(block);
+		},
+	});
+	try {
+		await audio.start();
+		mic.feed(false, 6);
+		expect(blocks).toHaveLength(0);
+		mic.feed(true, 10);
+		const n = blocks.length;
+		expect(n).toBeGreaterThan(0);
+		mic.feed(false, 10);
+		expect(blocks.length).toBeGreaterThan(n);
+		expect(segment).not.toHaveBeenCalled();
+		mic.feed(true, 10);
+		mic.feed(false, 16);
+		expect(start).toHaveBeenCalledTimes(1);
+		expect(segment).toHaveBeenCalledTimes(1);
+		const pcm = Buffer.concat(blocks);
+		expect(pcm.equals(segment.mock.calls[0]![0].subarray(44))).toBe(true);
+		expect(pcm.subarray(0, 3200).every((v) => !v)).toBe(true);
+		expect(pcm.subarray(-32000).every((v) => !v)).toBe(true);
+		expect(pcm.some(Boolean)).toBe(true);
+	} finally {
+		await audio.stop();
+	}
+});
+
 test("the capture limit sends the retained recording once, stops the microphone and reports the limit", async () => {
 	const mic = recorder(),
 		segment = vi.fn(),
@@ -422,9 +458,7 @@ test("the capture limit sends the retained recording once, stops the microphone 
 		await audio.start();
 		mic.feed(true, 650);
 		expect(segment).toHaveBeenCalledTimes(1);
-		expect((segment.mock.calls[0]![0] as Uint8Array).length).toBeLessThan(
-			4_000_000,
-		);
+		expect(segment.mock.calls[0]![0]).toHaveLength(1_920_044);
 		expect(notice).toHaveBeenCalledWith("recording_limit");
 		expect(mic.stop).toHaveBeenCalledTimes(1);
 		expect(state.mock.lastCall?.[0].phase).toBe("idle");

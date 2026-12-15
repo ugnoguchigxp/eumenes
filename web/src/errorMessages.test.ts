@@ -45,13 +45,11 @@ test("DOMException names map to microphone messages", () => {
 	expect(name("SomethingElse")).toBe("エラーが発生しました。");
 });
 
-test.each([["speech_tts_target_unavailable", "声を利用できません"]])(
-	"speech routing failure %s explains why audio stopped",
-	(code, message) => {
-		expect(describeError(new Error(code))).toContain(message);
-		expect(describeError(new Error(code))).not.toContain(code);
-	},
-);
+test("a stale voice preview tells the user to sample the current voice", () => {
+	const text = describeError(new Error("stale_voice_preview"));
+	expect(text).toContain("試聴");
+	expect(text).not.toContain("stale_voice_preview");
+});
 
 test("an unsupported thinking level tells the user to choose again on the chat screen", () => {
 	const text = describeError(new Error("reasoning_effort_unsupported"));

@@ -9,6 +9,7 @@ import type {
 import type { Connection, Resource, Settings } from "../../settings";
 import type { SettingsService } from "../../settings";
 import {
+	type AsrStream,
 	type ControlContract,
 	type Messages,
 	type SpeechOverride,
@@ -69,6 +70,7 @@ export type Env = {
 	cooldown: Map<string, number>;
 	/** Speech synthesis takes turns here: one TTS request runs at a time. */
 	speechLane: SpeechLane;
+	asrLane: SpeechLane;
 	collectionAdoptions: Map<string, CollectionAdoption>;
 	contextWindows?: import("./snapshot-port").ContextWindows;
 	port(s: Settings): LarmPort;
@@ -84,7 +86,16 @@ export type Env = {
 	touch?(): void;
 };
 type Selected = ReturnType<Env["resolve"]>;
-export type Input = Messages | string | Uint8Array;
+export type Input = Messages | string | Uint8Array | AsrStream;
+export function isCapture(input: Input): input is AsrStream {
+	return (
+		typeof input === "object" &&
+		input !== null &&
+		"read" in input &&
+		"update" in input
+	);
+}
+export const RECORDING_MS = 60_000;
 export type Source = "larm" | "cloud";
 /** Per-request state shared by the larm attempt and a cloud fallback attempt. */
 export type Request = {

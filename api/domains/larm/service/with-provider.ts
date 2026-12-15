@@ -51,14 +51,12 @@ export function createWithProvider({
 		signal: AbortSignal,
 		use: (p: Provider, connectionId: string) => Promise<T>,
 	): Promise<T> {
-		const required: ProviderName[] =
-			name === "tts-english" ? ["tts", name] : [name];
 		for (let attempt = 0; ; attempt++) {
 			signal.throwIfAborted();
 			const current = await measureStage(
 				"larm",
 				"provider_ready",
-				() => untilAborted(connect(required, signal), signal),
+				() => untilAborted(connect([name], signal), signal),
 				{ kind: name },
 			);
 			const renewal = pendingRenewal(current);
@@ -67,8 +65,6 @@ export function createWithProvider({
 				continue;
 			}
 			const provider = current.providers.get(name);
-			if (name === "tts-english" && !provider)
-				throw new Error("speech_tts_target_unavailable");
 			if (name === "system-one" && !provider)
 				throw new Error("larm_system_one_unavailable");
 			if (

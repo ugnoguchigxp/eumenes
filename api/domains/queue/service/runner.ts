@@ -93,6 +93,19 @@ function rollbackPrepare(db: Tx, running: JobRecord, error: unknown) {
 	});
 }
 
+/** Run a per-job step; a throwing business callback must not poison the whole sweep/recovery. */
+function isolated(db: Tx, step: () => void, onError: () => void) {
+	db.exec("SAVEPOINT queue_isolated");
+	try {
+		step();
+		db.exec("RELEASE queue_isolated");
+	} catch {
+		db.exec("ROLLBACK TO queue_isolated");
+		db.exec("RELEASE queue_isolated");
+		onError();
+	}
+}
+
 export function createRunner(
 	store: SqliteStore,
 	registry: Registry,
@@ -143,18 +156,6 @@ export function createRunner(
 			opts.backoff.maxMs,
 			Math.round(base + base * 0.2 * opts.random()),
 		);
-	}
-	/** Run a per-job step; a throwing business callback must not poison the whole sweep/recovery. */
-	function isolated(db: Tx, step: () => void, onError: () => void) {
-		db.exec("SAVEPOINT queue_isolated");
-		try {
-			step();
-			db.exec("RELEASE queue_isolated");
-		} catch {
-			db.exec("ROLLBACK TO queue_isolated");
-			db.exec("RELEASE queue_isolated");
-			onError();
-		}
 	}
 	/** Close the running attempt as non-adopted and finish the job. */
 	function finishRunning(
@@ -374,6 +375,7 @@ export function createRunner(
 					active: {
 						claim,
 						input: prepared.input,
+						debugComponents: prepared.debugComponents,
 						handler,
 						controller: new AbortController(),
 						heartbeat: new AbortController(),
@@ -429,6 +431,7 @@ export function createRunner(
 		return withLogContext(
 			{
 				httpRequestId: undefined,
+				debugComponents: a.debugComponents,
 				requestId: undefined,
 				jobId: a.claim.jobId,
 				attempt: a.claim.attempt,

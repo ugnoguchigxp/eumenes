@@ -3,9 +3,8 @@ import {
 	estimateJsonTokens,
 	estimateMessageTokens,
 } from "../../../infrastructure/context-budget";
-import { getLogger } from "../../../infrastructure/logger";
+import { bindLogContext, getLogger } from "../../../infrastructure/logger";
 import { modelMessages } from "../../../infrastructure/model-input";
-import { speechLanguage, type SpeechLanguage } from "../../delivery";
 import type {
 	SpeechDelivery,
 	SpeechPreparation,
@@ -25,7 +24,8 @@ import { fallbackErrors, safeError } from "./errors";
 import { operationOutputMessages } from "../contracts/operation-output";
 
 import type { Env, Input, Request, Running, Source } from "./execute-types";
-import { speechTransport } from "./voice-inference";
+import { isCapture, RECORDING_MS } from "./execute-types";
+import { speechTransport, streamsAsr } from "./voice-inference";
 import {
 	attemptDuration,
 	callOptionsFor,
@@ -87,17 +87,17 @@ function preparePcm(
 			first = true;
 		return {
 			transport,
-			sent() {
+			sent: bindLogContext(() => {
 				sentAt = performance.now();
-				log.info("inference.speech_sent", {
+				log.debug("inference.speech_sent", {
 					...logFields,
 					durationMs: sentAt - started,
 				});
-			},
+			}),
 			drain(pending) {
 				r.draining = pending.catch(() => {});
 			},
-			write(bytes) {
+			write: bindLogContext((bytes: Uint8Array) => {
 				attemptSignal.throwIfAborted();
 				if (
 					Date.now() >= r.deadline ||
@@ -107,14 +107,14 @@ function preparePcm(
 					throw new Error("permission_revoked");
 				if (first) {
 					first = false;
-					log.info("inference.first_pcm", {
+					log.debug("inference.first_pcm", {
 						...logFields,
 						durationMs: performance.now() - (sentAt || started),
 					});
 				}
 				write(row.id, bytes, delivery());
 				r.published = true;
-			},
+			}),
 		};
 	}
 }
@@ -122,7 +122,7 @@ function preparePcm(
 async function attempt(
 	r: Request,
 	source: Source,
-	speech?: { text: string; language?: SpeechLanguage },
+	sent: Input,
 ): Promise<Receipt> {
 	const { env, row } = r;
 	if (r.signal.aborted) throw new Error("cancelled");
@@ -183,7 +183,7 @@ async function attempt(
 	let checkedAt = -1;
 	let providerStarted: number | undefined;
 	const delta = r.onDelta
-		? (text: string) => {
+		? bindLogContext((text: string) => {
 				attemptSignal.throwIfAborted();
 				if (row.deadline <= Date.now()) throw new Error("permission_revoked");
 				const generation = env.commitGeneration();
@@ -214,90 +214,53 @@ async function attempt(
 					// A piece the caller refused by throwing, or holds unpublished (`false`), has not gone out.
 					if (held !== false) r.published = true;
 				}
-			}
+			})
 		: undefined;
 	try {
-		let language = source === "larm" ? speech?.language : undefined;
-		if (language) {
-			callOptions.speechLanguage = language;
-			log.info("inference.speech_language_selected", {
-				...logFields,
-				kind: language,
+		let delivery: SpeechDelivery | undefined =
+			row.purpose === "tts" &&
+			r.preparation?.delivery?.version === 2 &&
+			(r.preparation.deliveryScope !== "chunk" ||
+				r.preparation.delivery.source === "host")
+				? r.preparation.delivery
+				: undefined;
+		if (
+			row.purpose === "tts" &&
+			source === "larm" &&
+			env.port(row.snapshot).judge
+		)
+			delivery = await chooseTtsDelivery(r, {
+				sent: sent as string,
+				decide,
+				callOptions,
+				attemptSignal,
+				connection,
 			});
-		}
-		const sent = speech?.text ?? r.input;
-		const prepare = async () => {
-			let delivery: SpeechDelivery | undefined =
-				row.purpose === "tts" &&
-				r.preparation?.delivery?.version === 2 &&
-				(r.preparation.deliveryScope !== "chunk" ||
-					r.preparation.delivery.source === "host")
-					? r.preparation.delivery
-					: undefined;
-			if (
-				row.purpose === "tts" &&
-				source === "larm" &&
-				(language !== "en" || r.preparation?.deliveryScope === "chunk") &&
-				env.port(row.snapshot).judge
-			)
-				delivery = await chooseTtsDelivery(r, {
-					sent: sent as string,
-					decide,
-					callOptions,
-					attemptSignal,
-					connection,
-				});
-			return delivery;
-		};
-		let delivery = await prepare();
 		const pcm = preparePcm(r, source, attemptSignal, started, () => delivery);
-		if (pcm && language !== "en") callOptions.pcm = pcm;
+		if (pcm) callOptions.pcm = pcm;
 		log.info("inference.prepared", {
 			...logFields,
 			durationMs: performance.now() - started,
 		});
-		const provide = () =>
-			measureStage(
-				"inference",
-				"provider",
-				() => {
-					providerStarted = performance.now();
-					return fenced(
-						startWork(r, {
-							source,
-							sent,
-							attemptSignal,
-							attemptId,
-							callOptions,
-							delta,
-						}),
+		const value = await measureStage(
+			"inference",
+			"provider",
+			() => {
+				providerStarted = performance.now();
+				return fenced(
+					startWork(r, {
+						source,
+						sent,
 						attemptSignal,
-					);
-				},
-				logFields,
-			);
-		let value: Awaited<ReturnType<typeof provide>>;
-		try {
-			value = await provide();
-		} catch (error) {
-			// Without an English voice the Japanese voice still speaks the clause.
-			if (
-				language !== "en" ||
-				attemptSignal.aborted ||
-				!(error instanceof Error) ||
-				error.message !== "speech_tts_target_unavailable"
-			)
-				throw error;
-			log.warn("inference.english_speech_fallback", {
-				...logFields,
-				reason: error.message,
-			});
-			language = "ja";
-			callOptions.speechLanguage = language;
-			delivery = await prepare();
-			if (pcm) callOptions.pcm = pcm;
-			value = await provide();
-		}
+						attemptId,
+						callOptions,
+						delta,
+					}),
+					attemptSignal,
+				);
+			},
+			logFields,
+		);
 		if (
 			row.purpose === "llm" &&
 			row.mode !== "control" &&
@@ -325,13 +288,7 @@ async function attempt(
 				? env
 						.port(row.snapshot)
 						.inspect?.()
-						.providers.find(
-							(p) =>
-								p.name ===
-								(callOptions.speechLanguage === "en"
-									? "tts-english"
-									: row.purpose),
-						)?.model
+						.providers.find((p) => p.name === row.purpose)?.model
 				: undefined;
 		// A forget may have revoked the attempt meanwhile: it stays revoked and its receipt is never adopted.
 		const finished = env.ledger.finishAttemptSucceeded(
@@ -348,7 +305,7 @@ async function attempt(
 			env.collectionAdoptions.set(attemptId, {
 				requestId: row.id,
 				identity: r.preparation.collection,
-				voice: voiceAdoption(r, source, delivery, language),
+				voice: voiceAdoption(r, source, delivery),
 				delivery,
 			});
 		return {
@@ -380,7 +337,11 @@ async function attempt(
 				);
 			}
 		}
-		log.warn(
+		const logFailure =
+			log.isDetail() && r.signal.aborted && code === "cancelled"
+				? log.debug
+				: log.warn;
+		logFailure(
 			"inference.attempt_failed",
 			{
 				...logFields,
@@ -414,11 +375,12 @@ function cloudAnswerAllowed(
 async function runAttempts(r: Request): Promise<Receipt> {
 	const { env, row, selected } = r;
 	const { mode } = route(r);
-	// Rewrite speech once, when it reaches the lane, and route by what will actually be spoken.
-	const speech =
-		row.purpose === "tts" ? prepareSpeech(r, mode !== "cloud-only") : undefined;
-	// The two LARM voices have separate cooldowns.
-	const key = `${row.purpose}:${JSON.stringify({ larm: row.snapshot.larm, route: row.snapshot.routes[row.purpose], resource: selected?.resource, connection: selected?.connection, voice: speech?.language })}`;
+	// Apply the reading dictionary once, when speech reaches the shared lane.
+	const sent =
+		row.purpose === "tts" && typeof r.input === "string"
+			? (env.options.speechText?.(r.input) ?? r.input)
+			: r.input;
+	const key = `${row.purpose}:${JSON.stringify({ larm: row.snapshot.larm, route: row.snapshot.routes[row.purpose], resource: selected?.resource, connection: selected?.connection })}`;
 	const cloudTarget = r.session?.target === "cloud";
 	if (cloudTarget && mode !== "cloud-only") r.reason = "cloud_requested";
 	if (mode !== "cloud-only" && !cloudTarget) {
@@ -432,7 +394,7 @@ async function runAttempts(r: Request): Promise<Receipt> {
 			r.reason = "local_cooldown";
 		else
 			try {
-				const result = await attempt(r, "larm", speech);
+				const result = await attempt(r, "larm", sent);
 				env.cooldown.delete(key);
 				return result;
 			} catch (error) {
@@ -448,25 +410,18 @@ async function runAttempts(r: Request): Promise<Receipt> {
 				env.cooldown.set(key, Date.now() + 30_000);
 			}
 	}
-	log.warn("inference.cloud_selected", {
+	// A configured cloud route can be used for every clause. A local failure must still warn.
+	const logSelection =
+		log.isDetail() && (!r.reason || r.reason === "cloud_requested")
+			? log.debug
+			: log.warn;
+	logSelection("inference.cloud_selected", {
 		inferenceId: row.id,
 		subjectId: row.subject,
 		purpose: row.purpose,
 		reason: r.reason ?? "cloud_only",
 	});
-	return await attempt(r, "cloud", speech);
-}
-
-function prepareSpeech(r: Request, local: boolean) {
-	const original = r.input as string;
-	const text = r.env.options.speechText?.(original) ?? original;
-	return {
-		text,
-		language:
-			local && r.row.snapshot.larm.englishSpeechEnabled
-				? speechLanguage(text)
-				: undefined,
-	};
+	return await attempt(r, "cloud", sent);
 }
 
 export async function executeRequest(
@@ -533,8 +488,12 @@ export async function executeRequest(
 		throw new Error("invalid_output_contract");
 	// Optional helpers are hidden calls: even partial provider text cannot be published as answer output.
 	if (session?.failureScope === "call") onDelta = undefined;
+	const capture = isCapture(input);
+	if (capture && (row.purpose !== "asr" || !streamsAsr(row.snapshot)))
+		throw new Error("invalid_audio");
 	if (
 		row.purpose === "asr" &&
+		!capture &&
 		(!(input instanceof Uint8Array) ||
 			input.length < 44 ||
 			input.length > 4_000_000)
@@ -549,6 +508,7 @@ export async function executeRequest(
 	const deadline = Math.min(
 		row.deadline,
 		Date.now() +
+			(capture ? RECORDING_MS : 0) +
 			Math.max(row.purpose === "llm" ? 180_000 : 45_000, row.attemptMs ?? 0),
 	);
 	row.deadline = deadline;

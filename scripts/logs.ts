@@ -96,6 +96,34 @@ function matches(entry: Entry) {
 			idKeys.some((key) => entry[key] === values.get("--id")))
 	);
 }
+function voiceSummary(entry: Entry) {
+	const title = entry.event === "voice.turn_summary" ? "音声対話" : "読み上げ";
+	const status =
+		entry.reason === "interrupted" || entry.status === "interrupted"
+			? "中断"
+			: entry.status === "failed" || entry.reason === "playback_failed"
+				? "失敗"
+				: entry.status === "cancelled"
+					? "取消"
+					: "完了";
+	const parts = [title + status];
+	if (entry.reason) parts.push(String(entry.reason));
+	if (typeof entry.audioMs === "number")
+		parts.push("録音 " + (entry.audioMs / 1000).toFixed(1) + "秒");
+	for (const [label, value] of [
+		["ASR", entry.asrMs],
+		["LLM", entry.llmMs],
+		["TTS", entry.ttsMs],
+	] as const)
+		if (typeof value === "number") parts.push(label + " " + value + "ms");
+	if (typeof entry.playbackMs === "number")
+		parts.push("再生 " + (entry.playbackMs / 1000).toFixed(1) + "秒");
+	if (typeof entry.count === "number" && entry.count)
+		parts.push(entry.count + "句");
+	for (const key of ["runId", "utteranceId"] as const)
+		if (entry[key]) parts.push(key + "=" + entry[key]);
+	return parts.join(" ｜ ");
+}
 function print(entry: Entry) {
 	if (flags.has("--json")) console.log(JSON.stringify(entry));
 	else {
@@ -109,8 +137,12 @@ function print(entry: Entry) {
 			...fields
 		} = entry;
 		const instant = logTimeMs(entry);
+		const body =
+			event === "voice.turn_summary" || event === "voice.speech_summary"
+				? voiceSummary(entry)
+				: JSON.stringify(fields);
 		console.log(
-			`${Number.isFinite(instant) ? jstIso(instant) : String(time)} ${String(level).toUpperCase()} ${component} ${event} ${JSON.stringify(fields)}`,
+			`${Number.isFinite(instant) ? jstIso(instant) : String(time)} ${String(level).toUpperCase()} ${component} ${event} ${body}`,
 		);
 	}
 }

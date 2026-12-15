@@ -1,6 +1,7 @@
 import type { LarmCallOptions } from "../../larm";
 import type { RunPcm } from "../contracts";
 import { expect, test, spyOn } from "bun:test";
+import { configureLogging } from "../../../infrastructure/logger";
 import { Hono } from "hono";
 import { createContinuityService } from "../../continuity";
 import {
@@ -111,17 +112,61 @@ async function fixture(
 		finish() {
 			resolve(text);
 		},
-		async played(index: number, audible = true) {
+		async played(index: number, audible = true, playbackMs?: number) {
 			const chunk = audio().find((f) => f.index === index)!;
 			return client.runSpeechPlayed(run.id, chunk.sessionId, {
 				screenId,
 				generationId: chunk.generationId,
 				index,
 				audible,
+				playbackMs,
 			});
 		},
 	};
 }
+
+test("standalone automatic speech emits one summary even with duplicate acknowledgement", async () => {
+	const f = await fixture();
+	const lines: string[] = [];
+	configureLogging({
+		level: "info",
+		destination: {
+			write(line) {
+				lines.push(line);
+			},
+		},
+	});
+	try {
+		f.push("最初。次。");
+		f.finish();
+		await until(() => f.audio().length === 2);
+		await f.played(0, true, 230);
+		await f.played(0, true, 999);
+		await f.played(1, true, 410);
+		await f.watching;
+		const events = lines
+			.map((l) => JSON.parse(l))
+			.filter(
+				(e) =>
+					e.level === "info" &&
+					(e.component === "voice-dialogue" || e.purpose === "tts"),
+			);
+		expect(events.map((e) => e.event)).toEqual(["voice.speech_summary"]);
+		expect(events[0]).toMatchObject({
+			status: "played",
+			runId: f.run.id,
+			playedCount: 2,
+			count: 2,
+			playbackMs: 640,
+			ttsMs: expect.any(Number),
+		});
+	} finally {
+		configureLogging({ level: "silent" });
+		f.abort.abort();
+		f.finish();
+		await f.watching.catch(() => {});
+	}
+});
 
 test("typed reply streams completed clauses before adoption and flushes its tail once", async () => {
 	const calls: string[] = [];

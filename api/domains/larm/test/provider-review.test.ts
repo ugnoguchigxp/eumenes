@@ -272,31 +272,12 @@ test("malformed optional decision metadata never becomes a public model value", 
 	}
 });
 
-test("catalog-selected optional names do not inherit Object prototype bindings", async () => {
-	const fake = fixture(
-		false,
-		"test-profile",
-		900_000,
-		"model-tts",
-		false,
-		true,
-	);
+test("catalog-selected voice names do not inherit Object prototype bindings", async () => {
+	const fake = fixture();
 	const port = makeLarm(async (input, init) => {
 		const path = new URL(String(input)).pathname;
-		if (path === "/v1/audio/voices")
-			return result({
-				default_voice: "fixture-voice",
-				voices: [
-					{ id: "fixture-voice", voice_presentation: "feminine" },
-					{ id: "Rosie", voice_presentation: "feminine" },
-				],
-			});
-		if (path === "/tts-english/v1/audio/speech") {
-			const wav = new Uint8Array(44);
-			wav.set(new TextEncoder().encode("RIFF"));
-			wav.set(new TextEncoder().encode("WAVE"), 8);
-			return new Response(wav);
-		}
+		if (path.endsWith("/claim"))
+			expect(JSON.parse(String(init?.body)).providers).toEqual(["constructor"]);
 		const response = await fake.fetcher(input, init);
 		if (
 			path === "/v3/agent-profiles" ||
@@ -311,17 +292,18 @@ test("catalog-selected optional names do not inherit Object prototype bindings",
 			]) {
 				if (Array.isArray(providers))
 					for (const p of providers)
-						if (p.name === "tts-english") p.name = "constructor";
+						if (p.name === "tts")
+							Object.assign(p, {
+								name: "constructor",
+								capability: "speech.tts",
+							});
 			}
 			return result(body, response.status);
 		}
 		return response;
 	});
 	try {
-		expect(
-			(await port.speak("test", freshSignal(), { speechLanguage: "en" }))
-				.length,
-		).toBe(44);
+		expect(await port.speak("test", freshSignal())).toHaveLength(44);
 	} finally {
 		await port.close();
 	}

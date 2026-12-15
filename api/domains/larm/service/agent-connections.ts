@@ -234,6 +234,10 @@ export function createAgentLarm(
 				),
 			};
 		},
+		transcribeStream(source, signal, options) {
+			yielding.preempt();
+			return root.transcribeStream!(source, signal, options);
+		},
 		transcribe(wav, signal, options) {
 			yielding.preempt();
 			return root.transcribe(wav, signal, options);

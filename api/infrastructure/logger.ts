@@ -121,6 +121,11 @@ export interface LogFields {
 	totalMs?: number;
 	/** voice.input_timing: the browser's side of speech end → transcript on screen. */
 	audioMs?: number;
+	asrMs?: number;
+	llmMs?: number;
+	ttsMs?: number;
+	playbackMs?: number;
+	playedCount?: number;
 	preRollMs?: number;
 	trailMs?: number;
 	endToSegmentMs?: number;
@@ -212,6 +217,11 @@ const keys = new Set<keyof LogFields>([
 	"maxTokens",
 	"requestedMaxTokens",
 	"audioMs",
+	"asrMs",
+	"llmMs",
+	"ttsMs",
+	"playbackMs",
+	"playedCount",
 	"preRollMs",
 	"trailMs",
 	"endToSegmentMs",
@@ -303,7 +313,9 @@ const keys = new Set<keyof LogFields>([
 	"exitCode",
 	"processSignal",
 ]);
-const scope = new AsyncLocalStorage<LogFields>();
+/** Internal stages of an operation with its own summary. Never serialized. */
+type LogContext = LogFields & { debugComponents?: readonly string[] };
+const scope = new AsyncLocalStorage<LogContext>();
 const bootId = crypto.randomUUID();
 
 /** A batch is written once this many characters are buffered. */
@@ -506,8 +518,19 @@ export function configureLogging(options: {
 	);
 }
 
-export function withLogContext<T>(fields: LogFields, action: () => T): T {
+export function withLogContext<T>(fields: LogContext, action: () => T): T {
 	return scope.run({ ...scope.getStore(), ...fields }, action);
+}
+
+/** Provider callbacks can run under the context of another request on a reused connection. */
+export function bindLogContext<Args extends unknown[], Result>(
+	callback: (...args: Args) => Result,
+) {
+	const context = scope.getStore();
+	return (...args: Args) =>
+		scope.getStore() === context
+			? callback(...args)
+			: scope.run(context ?? {}, callback, ...args);
 }
 
 /** Longest `sections` value: far above the 256 characters of every other string. */
@@ -547,12 +570,16 @@ function metadata(fields: LogFields) {
 }
 
 export function getLogger(component: string) {
+	const isDetail = () =>
+		scope.getStore()?.debugComponents?.includes(component) ?? false;
 	function log(
 		level: "debug" | "info" | "warn" | "error",
 		event: string,
 		fields: LogFields = {},
 		error?: unknown,
 	) {
+		if (level === "info" && isDetail()) level = "debug";
+		if (!writer.isLevelEnabled(level)) return;
 		// Error messages can contain tokens, URLs, SQL parameters or provider text.
 		// Frames retain source locations, but never retain the first (message) line.
 		const errorFrames =
@@ -577,6 +604,7 @@ export function getLogger(component: string) {
 	}
 	return {
 		isDebugEnabled: () => writer.isLevelEnabled("debug"),
+		isDetail,
 		debug: (event: string, fields?: LogFields, error?: unknown) =>
 			log("debug", event, fields, error),
 		info: (event: string, fields?: LogFields) => log("info", event, fields),

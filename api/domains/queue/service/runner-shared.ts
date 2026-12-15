@@ -5,6 +5,7 @@ const SCAN_PAGE = 256;
 const SCAN_MAX = 4096;
 
 export interface Active {
+	debugComponents?: readonly string[];
 	claim: JobClaim;
 	input: unknown;
 	handler: HandlerDefinition<unknown, unknown, unknown>;

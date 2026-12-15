@@ -281,249 +281,140 @@ test("an unadvertised default voice is rejected before speech inference", async 
 		await larm.close();
 	}
 });
-test.each(["model-tts-english", "model-tts-rich"])(
-	"English speech binds the catalog model, a dedicated credential and renewed claims; the sentence classifier is never claimed (%s)",
-	async (englishModel) => {
-		const fake = fixture(
-			false,
-			"test-profile",
-			60_000,
-			"model-tts",
-			false,
-			true,
-			englishModel,
-		);
-		const exchanges: import("../contracts").LarmExchange[] = [];
-		const headers: string[] = [];
-		const larm = createLarm({
-			baseUrl: "http://127.0.0.1:9810",
-			profile: "test-profile",
-			token: "control",
-			voice: "fixture-voice",
-			style: "ja-style",
-			speed: 1.5,
-			pitchScale: 0.1,
-			intonationScale: 1.6,
-			fetch: async (input, init) => {
-				const path = new URL(String(input)).pathname;
-				if (path === "/v1/audio/voices") {
-					const model = new URL(String(input)).searchParams.get("model");
-					return result({
-						model,
-						default_voice: model === "model-tts" ? "fixture-voice" : "Rosie",
-						voices:
-							model === "model-tts"
-								? [{ id: "fixture-voice", voice_presentation: "feminine" }]
-								: [
-										{ id: "Rosie", voice_presentation: "feminine" },
-										{ id: "Jasper", voice_presentation: "masculine" },
-									],
-					});
-				}
-				if (path.endsWith("/v1/systemone") && path.includes("language"))
-					throw new Error("classifier_must_not_be_called");
-				if (path === "/tts-english/v1/audio/speech") {
-					headers.push(new Headers(init?.headers).get("Authorization")!);
-					expect(JSON.parse(String(init?.body))).toEqual({
-						model: englishModel,
-						input: "First clause.",
-						voice: "Rosie",
-						speed: 1,
-						response_format: "wav",
-					});
-					const wav = new Uint8Array(44);
-					wav.set(new TextEncoder().encode("RIFF"));
-					wav.set(new TextEncoder().encode("WAVE"), 8);
-					return new Response(wav);
-				}
-				return fake.fetcher(input, init);
-			},
-		});
-		try {
-			const signal = new AbortController().signal;
-			const speak = () =>
-				larm.speak("First clause.", signal, {
-					speechLanguage: "en",
-					speed: 2,
-					pitchScale: 0.2,
-					intonationScale: 2,
-					onExchange: async (x) => {
-						exchanges.push(x);
-					},
-				});
-			// English speech on a lease that must renew does not wait on its own use.
-			expect((await speak()).length).toBe(44);
-			expect((await speak()).length).toBe(44);
-			// The second clause uses the credential re-claimed after renewal.
-			expect(headers).toEqual([
-				"Bearer secret-tts-english-1",
-				"Bearer secret-tts-english-2",
-			]);
-			expect(fake.calls.some((x) => x.endsWith("/renew"))).toBe(true);
-			expect(exchanges.map((x) => [x.operation, x.model])).toEqual([
-				["audio/speech", englishModel],
-				["audio/speech", englishModel],
-			]);
-			expect(larm.inspect!().providers.map((p) => p.name)).not.toContain(
-				"sentence-language",
-			);
-			expect(
-				larm.inspect!().providers.find((p) => p.name === "tts-english")?.model,
-			).toBe(englishModel);
-		} finally {
-			await larm.close();
-		}
-		expect(fake.calls.some((x) => x.startsWith("DELETE"))).toBe(true);
-	},
-);
-test("a missing English provider never reuses Japanese synthesis and is rechecked once per lease", async () => {
-	const fake = fixture(false, "test-profile", 900_000, "model-tts", true);
-	const larm = createLarm({
-		baseUrl: "http://127.0.0.1:9810",
-		profile: "test-profile",
-		token: "control",
-		fetch: fake.fetcher,
-	});
-	try {
-		const signal = new AbortController().signal;
-		for (let i = 0; i < 3; i++)
-			await expect(
-				larm.speak("text", signal, { speechLanguage: "en" }),
-			).rejects.toThrow("speech_tts_target_unavailable");
-		expect(
-			fake.calls.filter((x) => x === "GET /v1/agent-connections/connection1"),
-		).toHaveLength(2);
-		expect(
-			fake.calls.some(
-				(x) => x.includes("/systemone") || x.includes("/audio/speech"),
-			),
-		).toBe(false);
-	} finally {
-		await larm.close();
-	}
-});
-test.each(["model", "host", "renew"])(
-	"invalid optional speech bindings (%s) are discarded without breaking Japanese speech",
-	async (fault) => {
-		const fake = fixture(
-			false,
-			"test-profile",
-			fault === "renew" ? 60_000 : 900_000,
-			"model-tts",
-			false,
-			true,
-		);
-		let claims = 0;
-		const larm = createLarm({
-			baseUrl: "http://127.0.0.1:9810",
-			profile: "test-profile",
-			token: "control",
-			fetch: async (input, init) => {
-				const response = await fake.fetcher(input, init);
-				if (!new URL(String(input)).pathname.endsWith("/claim"))
-					return response;
-				claims++;
-				if (fault === "renew" && claims === 1) return response;
-				const body = await response.json();
-				for (const p of body.providers)
-					if (p.name === "tts-english") {
-						if (fault !== "host") p.model = "wrong-model";
-						else
-							Object.assign(p.configuration.fields, {
-								baseURL: "http://192.168.1.123/v1",
-							});
-					}
-				return result(body);
-			},
-		});
-		try {
-			const signal = new AbortController().signal;
-			expect((await larm.speak("日本語", signal)).length).toBe(44);
-			await expect(
-				larm.speak("English", signal, { speechLanguage: "en" }),
-			).rejects.toThrow("speech_tts_target_unavailable");
-			expect((await larm.speak("日本語", signal)).length).toBe(44);
-			expect(fake.calls.some((x) => x.includes("/tts-english/"))).toBe(false);
-		} finally {
-			await larm.close();
-		}
-	},
-);
-test("a cached pre-deployment voice lease reclaims the added English provider after epoch loss", async () => {
-	const fake = fixture(
-		false,
-		"test-profile",
-		900_000,
-		"model-tts",
-		false,
-		true,
-	);
-	let legacy = true,
-		lost = false;
+
+test("one selected voice and its renewed credential serve English, mixed and Japanese clauses", async () => {
+	const fake = fixture(false, "test-profile", 60_000);
+	const claims: string[][] = [];
+	const menus: string[] = [];
+	const headers: string[] = [];
+	const sent: unknown[] = [];
+	const exchanges: import("../contracts").LarmExchange[] = [];
 	const larm = createLarm({
 		baseUrl: "http://127.0.0.1:9810",
 		profile: "test-profile",
 		token: "control",
 		voice: "fixture-voice",
+		speed: 1.5,
 		fetch: async (input, init) => {
 			const url = new URL(String(input));
-			const path = url.pathname;
-			if (
-				lost &&
-				path === "/v1/agent-connections/connection1" &&
-				init?.method === "GET"
-			)
-				return result({ error: "not_found" }, 404);
-			if (lost && path === "/v1/agent-connections" && init?.method === "POST")
-				lost = false;
-			if (path === "/v1/audio/voices") {
-				const model = url.searchParams.get("model");
+			if (url.pathname === "/v1/audio/voices") {
+				menus.push(url.searchParams.get("model")!);
 				return result({
-					model,
-					default_voice: model === "model-tts" ? "fixture-voice" : "Rosie",
-					voices:
-						model === "model-tts"
-							? [{ id: "fixture-voice", voice_presentation: "feminine" }]
-							: [{ id: "Rosie", voice_presentation: "feminine" }],
+					default_voice: "other",
+					voices: [{ id: "other" }, { id: "fixture-voice" }],
 				});
 			}
-			if (path === "/tts-english/v1/audio/speech") {
-				const wav = new Uint8Array(44);
-				wav.set(new TextEncoder().encode("RIFF"));
-				wav.set(new TextEncoder().encode("WAVE"), 8);
-				return new Response(wav);
+			if (url.pathname.endsWith("/claim"))
+				claims.push(JSON.parse(String(init?.body)).providers);
+			if (url.pathname === "/tts/v1/audio/speech") {
+				headers.push(new Headers(init?.headers).get("Authorization")!);
+				sent.push(JSON.parse(String(init?.body)));
 			}
 			const response = await fake.fetcher(input, init);
-			if (
-				legacy &&
-				(path === "/v3/agent-profiles" ||
-					path === "/v1/agent-connections" ||
-					path.endsWith("/claim"))
-			) {
+			if (url.pathname === "/v3/agent-profiles") {
 				const body = await response.json();
-				if (body.profiles)
-					for (const p of body.profiles)
-						p.providers = p.providers.filter(
-							(x: { name: string }) => x.name !== "tts-english",
-						);
-				if (body.providers)
-					body.providers = body.providers.filter(
-						(x: { name: string }) => x.name !== "tts-english",
-					);
-				return result(body, response.status);
+				const providers = body.profiles[0].providers;
+				providers.push({
+					...providers.find((p: { name: string }) => p.name === "tts"),
+					name: "alternate",
+					capability: "speech.tts.english",
+					model: "other-model",
+				});
+				return result(body);
 			}
 			return response;
 		},
 	});
+	const clauses = [
+		"First clause.",
+		"ここで Open the settings を押します。",
+		"最後です。",
+	];
 	try {
-		const signal = new AbortController().signal;
-		await larm.prepareVoice!(signal);
-		legacy = false;
-		lost = true;
-		expect(
-			(await larm.speak("English.", signal, { speechLanguage: "en" })).length,
-		).toBe(44);
-		expect(fake.requests).toHaveLength(2);
+		for (const text of clauses)
+			expect(
+				await larm.speak(text, AbortSignal.timeout(5000), {
+					onExchange: async (exchange) => {
+						exchanges.push(exchange);
+					},
+				}),
+			).toHaveLength(44);
+		expect(fake.requests.map((r) => r.providers)).toEqual([
+			["llm", "asr", "tts"],
+		]);
+		expect(claims).toEqual([["tts"], ["tts"]]);
+		expect(menus).toEqual(["model-tts", "model-tts"]);
+		expect(headers).toEqual([
+			"Bearer secret-tts-1",
+			"Bearer secret-tts-2",
+			"Bearer secret-tts-2",
+		]);
+		expect(fake.calls.some((x) => x.endsWith("/renew"))).toBe(true);
+		expect(sent).toEqual(
+			clauses.map((input) => ({
+				model: "model-tts",
+				input,
+				voice: "fixture-voice",
+				speed: 1.5,
+				response_format: "wav",
+			})),
+		);
+		expect(exchanges.map((x) => [x.operation, x.model, x.speechVoice])).toEqual(
+			clauses.map(() => ["audio/speech", "model-tts", "fixture-voice"]),
+		);
+		expect(larm.inspect!().providers.map((p) => p.name)).toEqual(["tts"]);
+	} finally {
+		await larm.close();
+	}
+	expect(fake.calls.some((x) => x.startsWith("DELETE"))).toBe(true);
+});
+
+test("a dedicated voice cannot satisfy the ordinary TTS capability", async () => {
+	const fake = fixture();
+	const larm = createLarm({
+		baseUrl: "http://127.0.0.1:9810",
+		profile: "test-profile",
+		token: "control",
+		fetch: async (input, init) => {
+			const response = await fake.fetcher(input, init);
+			if (new URL(String(input)).pathname !== "/v3/agent-profiles")
+				return response;
+			const body = await response.json();
+			body.profiles[0].providers.find(
+				(p: { name: string }) => p.name === "tts",
+			).capability = "speech.tts.english";
+			return result(body);
+		},
+	});
+	try {
+		await expect(
+			larm.speak("Hello.", AbortSignal.timeout(5000)),
+		).rejects.toThrow("larm_catalog_provider_missing");
+		expect(fake.requests).toEqual([]);
+	} finally {
+		await larm.close();
+	}
+});
+
+test("cancellation during voice discovery prevents synthesis", async () => {
+	const fake = fixture();
+	const abort = new AbortController();
+	const larm = createLarm({
+		baseUrl: "http://127.0.0.1:9810",
+		profile: "test-profile",
+		token: "control",
+		fetch: async (input, init) => {
+			if (new URL(String(input)).pathname === "/v1/audio/voices") {
+				abort.abort();
+				return result({ voices: [{ id: "fixture-voice" }] });
+			}
+			return fake.fetcher(input, init);
+		},
+	});
+	try {
+		await expect(larm.speak("Hello.", abort.signal)).rejects.toThrow();
+		expect(abort.signal.aborted).toBe(true);
+		expect(fake.calls.some((x) => x.endsWith("/audio/speech"))).toBe(false);
 	} finally {
 		await larm.close();
 	}

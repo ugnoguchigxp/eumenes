@@ -381,7 +381,7 @@ test("fixed voices disable the old settings and preserve them while saving the c
 			})),
 		},
 	);
-	const voices = await screen.findByLabelText("日本語の声");
+	const voices = await screen.findByLabelText("読み上げの声");
 	expect(voices).toHaveProperty("value", "first");
 	expect(screen.getByLabelText("キャラクター")).toHaveProperty(
 		"disabled",
@@ -391,7 +391,7 @@ test("fixed voices disable the old settings and preserve them while saving the c
 	for (const name of [/話す速さ/, /声の高さ/, /抑揚/])
 		for (const field of screen.getAllByLabelText(name))
 			expect(field).toHaveProperty("disabled", true);
-	const transport = screen.getByLabelText("日本語の読み上げ方式");
+	const transport = screen.getByLabelText("読み上げ方式");
 	expect(transport).toHaveProperty("value", "websocket");
 	fireEvent.change(transport, { target: { value: "http" } });
 	fireEvent.change(voices, { target: { value: "second" } });

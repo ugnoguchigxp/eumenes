@@ -2,6 +2,16 @@ import { browserTiming, type TimingIdentity } from "../../../performance";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import type { VoiceAudioOwner } from "../../../../../api/domains/voice-dialogue/contracts";
 
+/** Freeze the elapsed duration before any playback receipt retries. */
+export function playbackDuration(
+	start: number | undefined,
+	end = performance.now(),
+) {
+	return start === undefined
+		? undefined
+		: Math.min(600_000, Math.max(0, Math.round(end - start)));
+}
+
 export const chunkTiming = (utteranceId: string, chunkIndex: number) => ({
 	utteranceId,
 	chunkIndex,
@@ -19,7 +29,7 @@ export function speechTrace(
 	durationMs?: number,
 ) {
 	try {
-		console.info(
+		(stage === "report_failed" ? console.warn : console.debug)(
 			"eumenes.speech_transport",
 			JSON.stringify({
 				stage,

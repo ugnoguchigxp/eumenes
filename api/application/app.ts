@@ -8,12 +8,27 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
 const safeEqual = (a: string, b: string) =>
 	timingSafeEqual(digest(a), digest(b));
 const maxJsonBytes = 1024 * 1024;
-/** Writes sent per keystroke or pane resize; logged like reads so they do not flood the log. */
+/** Writes sent per keystroke, pane resize or voice stream; logged like reads so they do not flood the log. */
 const quietWriteRoutes = new Set([
 	"/api/inference/screen/:id",
 	"/api/terminals/:id/input",
 	"/api/terminals/:id/resize",
 	"/api/live/sessions/:id/audio",
+	"/api/voice/sessions",
+	"/api/voice/sessions/stop",
+	"/api/voice/sessions/speech-started",
+	"/api/voice/captures",
+	"/api/voice/captures/audio",
+	"/api/voice/captures/end",
+	"/api/voice/turns",
+	"/api/voice/turns/:id/commit",
+	"/api/voice/turns/:id/cancel",
+	"/api/voice/turns/:id/played",
+	"/api/voice/runs/:id/speech",
+	"/api/voice/runs/:id/speech/:sessionId/played",
+	"/api/voice/speech-claims",
+	"/api/voice/replay/audio",
+	"/api/voice/replay/sentences",
 ]);
 /**
  * Routes that read their body through their own bounded streaming reader

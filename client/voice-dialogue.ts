@@ -4,6 +4,7 @@ import {
 	replaySentencesSchema,
 	voiceSessionStatusSchema,
 	voiceTurnSchema,
+	type Capture,
 	type InputTiming,
 	type ChunkGap,
 	type RunSpeechPlayed,
@@ -92,6 +93,38 @@ export function voiceDialogueClient(transport: Transport) {
 					{ signal },
 				)
 			).active,
+		voiceOpenCapture: async (input: Capture, signal: AbortSignal) =>
+			(
+				await callJson(
+					transport,
+					z.object({ turn: voiceTurnSchema.nullable() }),
+					"/api/voice/captures",
+					{ ...json(input), signal },
+				)
+			).turn,
+		voiceAppendCapture: async (
+			input: Capture,
+			offset: number,
+			pcm: Uint8Array | null,
+			signal: AbortSignal,
+		) => {
+			await transport.call(
+				withQuery(
+					pcm ? "/api/voice/captures/audio" : "/api/voice/captures/end",
+					{ ...input, offset },
+				),
+				{
+					method: "POST",
+					signal,
+					...(pcm
+						? {
+								headers: { "Content-Type": "application/octet-stream" },
+								body: new Uint8Array(pcm),
+							}
+						: {}),
+				},
+			);
+		},
 		voiceSend: async (
 			sessionId: string,
 			generation: number,
@@ -263,11 +296,16 @@ export function voiceDialogueClient(transport: Transport) {
 				throw error;
 			}
 		},
-		voiceCancel: async (id: string) =>
+		voiceCancel: async (
+			id: string,
+			reason?: "interrupted" | "playback_failed",
+		) =>
 			callJson(
 				transport,
 				voiceTurnSchema,
-				`/api/voice/turns/${encodeURIComponent(id)}/cancel`,
+				withQuery(`/api/voice/turns/${encodeURIComponent(id)}/cancel`, {
+					reason,
+				}),
 				json({}),
 			),
 	};

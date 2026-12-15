@@ -1,12 +1,12 @@
 import { createTurnPcm } from "./turn-pcm";
-import { inputEvents } from "./input-events";
 import { linkVoiceRun, pauseLegacy } from "./exclusive";
 import { createSpeechSynthesis } from "./synthesis";
 import { createVoiceIntake } from "./intake";
 import { createVoiceResponder } from "./respond";
 import { createInputCollector } from "./input";
 import type { Speech } from "./speech-state";
-import { getLogger } from "../../../infrastructure/logger";
+import { createTurnLog, speechDetails, type TurnLog } from "./turn-log";
+import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import { toErrorCode } from "../../../infrastructure/error-code";
 const log = getLogger("voice-dialogue");
 import { cancelHeard } from "./playback";
@@ -37,6 +37,7 @@ function audibleRun(run: ReturnType<DialogueService["get"]>) {
 
 /** Advances the turn under its current revision and the inference authority it still needs. */
 function advanceVoiceTurn(
+	summary: TurnLog,
 	store: SqliteStore,
 	turns: Pick<
 		VoiceTurnInference,
@@ -48,6 +49,7 @@ function advanceVoiceTurn(
 		id: string,
 		status: VoiceTurn["status"],
 		patch: { error?: string } = {},
+		reason?: string,
 	) => {
 		const result = await store.write((db) => {
 			const current = get(db, id);
@@ -70,10 +72,72 @@ function advanceVoiceTurn(
 				turns.noteAnswerEndInTransaction?.(db, id, "asr");
 			return moved;
 		});
-		if (result) log.debug("voice.transition", { utteranceId: id, status });
-		else log.debug("voice.transition_skipped", { utteranceId: id, status });
+		if (result) {
+			log.debug("voice.transition", { utteranceId: id, status });
+			summary.finish(id, status, reason ?? patch.error);
+		} else log.debug("voice.transition_skipped", { utteranceId: id, status });
 		return result;
 	};
+}
+
+const LIVE_STATUSES = ["responding", "synthesizing", "ready"];
+const AUDIO_STALE_MS = 600_000;
+const MAX_AUDIO = 8;
+/** Frees one audio slot: a finished entry first, then a stale waiting one; else refuses. */
+function makeRoomForSpeech(
+	store: SqliteStore,
+	dialogue: DialogueService,
+	clock: () => string,
+	audio: Map<string, Speech>,
+	controllers: Map<string, AbortController>,
+	summary: TurnLog,
+) {
+	if (audio.size < MAX_AUDIO) return;
+	const nowMs = Date.parse(clock());
+	let finished: string | undefined;
+	let stale: string | undefined;
+	for (const [key, entry] of audio) {
+		const turn = store.read((db) => get(db, key));
+		if (!turn || !LIVE_STATUSES.includes(turn.status)) {
+			finished = key;
+			break;
+		}
+		if (!stale && nowMs - entry.createdAtMs >= AUDIO_STALE_MS) stale = key;
+	}
+	if (finished) {
+		audio.delete(finished);
+		return;
+	}
+	if (!stale) throw new Error("voice_audio_capacity");
+	const victim = stale;
+	audio.delete(victim);
+	void store
+		.write((db) => {
+			const turn = get(db, victim);
+			if (turn)
+				return update(db, victim, turn.revision, "failed", clock(), {
+					error: "audio_evicted",
+				});
+		})
+		.then((changed) => {
+			if (changed) {
+				log.error("voice.audio_evicted", {
+					utteranceId: victim,
+					reason: "audio_evicted",
+				});
+				summary.finish(victim, "failed", "audio_evicted");
+			}
+			const runId = store.read((db) => get(db, victim))?.runId;
+			if (runId) return dialogue.stopReply(runId);
+		})
+		.catch((error) =>
+			log.warn(
+				"voice.evict_failed",
+				{ reason: toErrorCode(error, "evict_failed") },
+				error,
+			),
+		);
+	controllers.get(victim)?.abort();
 }
 
 export function createVoiceDialogue(
@@ -91,6 +155,7 @@ export function createVoiceDialogue(
 	clock: () => string = () => new Date().toISOString(),
 	externalActive: () => boolean = () => false,
 ) {
+	const summary = createTurnLog();
 	const sessions = new Map<string, number>();
 	const owners = new Map<string, { screenId: string; committed?: string }>();
 	const closing = new AbortController();
@@ -105,8 +170,6 @@ export function createVoiceDialogue(
 	);
 	const warming = new Map<string, AbortController>();
 	const sessionUsed = new Map<string, number>();
-	const MAX_AUDIO = 8;
-	const AUDIO_STALE_MS = 600_000;
 	const SESSION_IDLE_MS = 1_800_000;
 	function canSpeak(id: string, runId: string, signal: AbortSignal) {
 		if (signal.aborted) return false;
@@ -128,49 +191,6 @@ export function createVoiceDialogue(
 				(turns.liveRequest?.(refs.llm) ?? turns.validRequest?.(refs.llm)))
 		);
 	}
-	const LIVE_STATUSES = ["responding", "synthesizing", "ready"];
-	/** Frees one audio slot: a finished entry first, then a stale waiting one; else refuses. */
-	function makeRoomForSpeech() {
-		if (audio.size < MAX_AUDIO) return;
-		const nowMs = Date.parse(clock());
-		let finished: string | undefined;
-		let stale: string | undefined;
-		for (const [key, entry] of audio) {
-			const turn = store.read((db) => get(db, key));
-			if (!turn || !LIVE_STATUSES.includes(turn.status)) {
-				finished = key;
-				break;
-			}
-			if (!stale && nowMs - entry.createdAtMs >= AUDIO_STALE_MS) stale = key;
-		}
-		if (finished) {
-			audio.delete(finished);
-			return;
-		}
-		if (!stale) throw new Error("voice_audio_capacity");
-		const victim = stale;
-		audio.delete(victim);
-		void store
-			.write((db) => {
-				const turn = get(db, victim);
-				if (turn)
-					update(db, victim, turn.revision, "failed", clock(), {
-						error: "audio_evicted",
-					});
-			})
-			.then(() => {
-				const runId = store.read((db) => get(db, victim))?.runId;
-				if (runId) return dialogue.stopReply(runId);
-			})
-			.catch((error) =>
-				log.warn(
-					"voice.evict_failed",
-					{ reason: toErrorCode(error, "evict_failed") },
-					error,
-				),
-			);
-		controllers.get(victim)?.abort();
-	}
 	function touchSession(sessionId: string) {
 		const now = Date.parse(clock());
 		sessionUsed.set(sessionId, now);
@@ -191,9 +211,13 @@ export function createVoiceDialogue(
 	}
 	const turnPcm = createTurnPcm(async (id) => {
 		const turn = store.read((db) => get(db, id));
-		if (turn && LIVE_STATUSES.includes(turn.status)) await cancel(id);
+		if (!turn || !LIVE_STATUSES.includes(turn.status)) return;
+		// Replacing the screen's subscription can close the previous PCM stream before its cancel POST.
+		const next = owners.get(turn.sessionId)?.committed;
+		await cancel(id, next && next !== id ? "interrupted" : "disconnected");
 	});
 	const createSpeech = createSpeechSynthesis({
+		summary,
 		stream: turnPcm.stream,
 		store,
 		dialogue,
@@ -201,10 +225,12 @@ export function createVoiceDialogue(
 		audio,
 		clock,
 		canSpeak,
-		makeRoomForSpeech,
+		makeRoomForSpeech: () =>
+			makeRoomForSpeech(store, dialogue, clock, audio, controllers, summary),
 	});
-	const advance = advanceVoiceTurn(store, turns, clock);
+	const advance = advanceVoiceTurn(summary, store, turns, clock);
 	const input = createInputCollector({
+		summary,
 		store,
 		asr,
 		turns,
@@ -222,6 +248,7 @@ export function createVoiceDialogue(
 		},
 		observeSpeechFailure: dialogue.recordRunFailureInTransaction,
 		respond: createVoiceResponder({
+			summary,
 			store,
 			dialogue,
 			turns,
@@ -245,6 +272,7 @@ export function createVoiceDialogue(
 		claim: speechClaims.claimStream,
 	});
 	const output = createVoiceTurnOutput({
+		summary,
 		turnPcm,
 		store,
 		dialogue,
@@ -256,9 +284,12 @@ export function createVoiceDialogue(
 		externalActive,
 		closing: closing.signal,
 	});
-	async function cancel(id: string) {
+	async function cancel(
+		id: string,
+		reason?: "interrupted" | "playback_failed" | "disconnected",
+	) {
 		const advanceCancelled = () =>
-			advance(id, "cancelled", { error: "cancel_requested" });
+			advance(id, "cancelled", { error: "cancel_requested" }, reason);
 		if (!(await cancelHeard(store, dialogue, audio, id, advanceCancelled)))
 			return null;
 		const latest = store.read((db) => get(db, id)); // After the cancel: an earlier queued run link shows.
@@ -266,25 +297,16 @@ export function createVoiceDialogue(
 		audio.get(id)?.wake();
 		await turns.cancelSubject?.(id);
 		audio.delete(id);
-		if (latest?.runId) await dialogue.stopReply(latest.runId);
+		if (latest?.runId) {
+			const runId = latest.runId;
+			await withLogContext({ debugComponents: ["dialogue"] }, () =>
+				dialogue.stopReply(runId),
+			);
+		}
 		return output.get(id);
 	}
-	const speechStarts = new Set<() => void>();
 	return {
 		available: () => !externalActive(),
-		onSpeechStart(listener: () => void) {
-			speechStarts.add(listener);
-			return () => {
-				speechStarts.delete(listener);
-			};
-		},
-		speechStarted(sessionId: string, generation: number, screenId?: string) {
-			if (sessions.get(sessionId) !== generation)
-				throw new Error("voice_session_inactive");
-			if (owners.get(sessionId)?.screenId !== screenId)
-				throw new Error("not_playback_screen");
-			for (const listener of speechStarts) listener();
-		},
 		/** Claims an automatic speech or notice for this screen; throws the refusal code. */
 		claimSpeech: speechClaims.claim,
 		openRunSpeech: runSpeech.open,
@@ -325,49 +347,55 @@ export function createVoiceDialogue(
 			if (generation <= previous) throw new Error("stale_voice_generation");
 			if (previous && owners.get(sessionId)?.screenId !== screenId)
 				throw new Error("not_playback_screen");
+			if (previous) {
+				const obsolete = store.read((db) =>
+					activeIds(db, sessionId, previous).filter(
+						(id) => get(db, id)?.status === "recognizing",
+					),
+				);
+				for (const id of obsolete) void cancel(id).catch(() => {});
+			}
 			if (screenId) owners.set(sessionId, { screenId });
 			sessions.set(sessionId, generation);
 			touchSession(sessionId);
-			log.info("voice.session_started", { sessionId, generation });
+			log.debug("voice.session_started", { sessionId, generation });
 			warming.get(sessionId)?.abort();
 			const warm = new AbortController();
 			warming.set(sessionId, warm);
-			void turns
-				.prepareVoice?.(warm.signal)
-				.catch(() => {})
+			void withLogContext({ debugComponents: speechDetails }, () =>
+				turns.prepareVoice?.(warm.signal),
+			)
+				?.catch(() => {})
 				.finally(() => {
 					if (warming.get(sessionId) === warm) warming.delete(sessionId);
 				});
 			return { sessionId, generation };
 		},
 		...createVoiceIntake({
+			summary,
 			store,
 			asr,
 			turns,
 			sessions,
 			touchSession,
 			clock,
-			dispatch: (turn, wav) => {
-				const controller = new AbortController();
-				controllers.set(turn.utteranceId, controller);
-				input.accept(turn, wav, controller);
-			},
+			owners,
+			controllers,
+			externalActive,
+			dispatch: input.accept,
 		}),
-
-		inputEvents: (id: string, signal: AbortSignal) =>
-			inputEvents(store, id, signal),
 		...output,
 		cancel,
 		async stop(sessionId: string, generation: number) {
 			if (sessions.get(sessionId) !== generation) return;
-			log.info("voice.session_stopping", { sessionId, generation });
+			log.debug("voice.session_stopping", { sessionId, generation });
 			sessions.delete(sessionId);
 			sessionUsed.delete(sessionId);
 			warming.get(sessionId)?.abort();
 			const ids = store.read((db) => activeIds(db, sessionId, generation));
 			await Promise.all(ids.map((id) => this.cancel(id)));
 			if (!sessions.has(sessionId)) owners.delete(sessionId);
-			log.info("voice.session_stopped", {
+			log.debug("voice.session_stopped", {
 				sessionId,
 				generation,
 				count: ids.length,
@@ -386,6 +414,7 @@ export function createVoiceDialogue(
 			owners.clear();
 			sessionUsed.clear();
 			audio.clear();
+			summary.close();
 		},
 	};
 }

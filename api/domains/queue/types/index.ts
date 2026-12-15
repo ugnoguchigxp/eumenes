@@ -52,7 +52,8 @@ export interface JobClaim<P = unknown> {
 }
 
 type PrepareResult<I> =
-	{ status: "ready"; input: I } | { status: "stale"; reason: string };
+	| { status: "ready"; input: I; debugComponents?: readonly string[] }
+	| { status: "stale"; reason: string };
 
 export type SettleOutcome<O> =
 	| { type: "success"; result: O; resultRef?: string }

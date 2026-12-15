@@ -1,3 +1,4 @@
+import { speechDetails, type TurnLog } from "./turn-log";
 import { UTTERANCE_MAX_CHARS, type RunViewing } from "../../dialogue/contracts";
 import { measureStage } from "../../../infrastructure/performance";
 import type { Database } from "bun:sqlite";
@@ -6,9 +7,10 @@ import {
 	speechTransport,
 	type AnswerAdoption,
 	type AsrInference,
+	type AsrStream,
 	type VoiceTurnInference,
 } from "../../inference";
-import type { VoiceTurn } from "../contracts";
+import type { InputTiming, VoiceTurn } from "../contracts";
 import { get, lastSequence, update } from "../repository";
 import {
 	previousInputId,
@@ -21,24 +23,8 @@ import { toErrorCode } from "../../../infrastructure/error-code";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
 
-/**
- * Serializes recognition per session, while answering stays on the existing dialogue queue.
- * A transcript is ready as heard (ASR is fixed to the language chosen from settings).
- * A segment arriving before the previous one was committed (the speaker resumed after a
- * pause) continues that input.
- */
-export function createInputCollector({
-	store,
-	asr,
-	turns,
-	sessions,
-	controllers,
-	respond,
-	assertOwner,
-	confirmed,
-	observeSpeechFailure,
-	clock,
-}: {
+interface InputDeps {
+	summary: TurnLog;
 	store: SqliteStore;
 	asr: Omit<AsrInference, "transcribe">;
 	turns: Pick<
@@ -63,27 +49,64 @@ export function createInputCollector({
 		},
 	) => void;
 	clock: () => string;
-}) {
+}
+
+async function transcribe(
+	store: SqliteStore,
+	asr: Omit<AsrInference, "transcribe">,
+	turn: VoiceTurn,
+	audio: Uint8Array | AsrStream,
+	signal: AbortSignal,
+) {
+	const asrId = store.read((db) => asr.requestFor?.(db, turn.utteranceId));
+	if (!asrId) throw new Error("permission_revoked");
+	return withLogContext(
+		{
+			utteranceId: turn.utteranceId,
+			debugComponents: [...speechDetails, "voice-dialogue"],
+		},
+		() =>
+			measureStage(
+				"voice-dialogue",
+				"asr",
+				() => {
+					const receipt =
+						audio instanceof Uint8Array
+							? asr.executeRequest?.(asrId, audio, signal)
+							: asr.executeAsrStream?.(asrId, audio, signal);
+					if (!receipt) throw new Error("permission_revoked");
+					return receipt;
+				},
+				{ utteranceId: turn.utteranceId },
+			),
+	);
+}
+
+/**
+ * Serializes recognition per session, while answering stays on the existing dialogue queue.
+ * A transcript is ready as heard (ASR is fixed to the language chosen from settings).
+ * A segment arriving before the previous one was committed (the speaker resumed after a
+ * pause) continues that input.
+ */
+export function createInputCollector({
+	summary,
+	store,
+	asr,
+	turns,
+	sessions,
+	controllers,
+	respond,
+	assertOwner,
+	confirmed,
+	observeSpeechFailure,
+	clock,
+}: InputDeps) {
 	const tails = new Map<string, Promise<void>>();
 	const valid = (turn: VoiceTurn, signal: AbortSignal) => {
 		signal.throwIfAborted();
 		if (sessions.get(turn.sessionId) !== turn.generation)
 			throw new Error("voice_input_stale");
 	};
-	async function transcribe(
-		turn: VoiceTurn,
-		wav: Uint8Array,
-		signal: AbortSignal,
-	) {
-		const asrId = store.read((db) => asr.requestFor?.(db, turn.utteranceId));
-		if (!asrId || !asr.executeRequest) throw new Error("permission_revoked");
-		return measureStage(
-			"voice-dialogue",
-			"asr",
-			() => asr.executeRequest!(asrId, wav, signal),
-			{ utteranceId: turn.utteranceId },
-		);
-	}
 	/**
 	 * Makes this turn the session's pending input: the previous uncommitted input (if any)
 	 * followed by what was heard. Without either, the turn ends as empty.
@@ -113,7 +136,7 @@ export function createInputCollector({
 				throw new Error("voice_input_stale");
 			turns.skipInTransaction?.(db, turn.utteranceId, "llm");
 			turns.skipInTransaction?.(db, turn.utteranceId, "tts");
-			return "completed" as const;
+			return { status: "completed" as const };
 		}
 		// An empty transcript after a pause carries the pending input forward instead of stranding it
 		// behind a later sequence. (A failed segment cannot: its own ASR was never accepted.)
@@ -142,18 +165,27 @@ export function createInputCollector({
 			})
 		)
 			throw new Error("voice_input_stale");
-		return previous ? ("merged" as const) : ("input_ready" as const);
+		return {
+			status: previous ? "merged" : "input_ready",
+			previousId: previous?.utteranceId,
+		};
 	}
 	async function collect(
 		turn: VoiceTurn,
-		wav: Uint8Array,
+		audio: Uint8Array | AsrStream,
 		controller: AbortController,
 	) {
 		try {
 			valid(turn, controller.signal);
-			const receipt = await transcribe(turn, wav, controller.signal);
+			const receipt = await transcribe(
+				store,
+				asr,
+				turn,
+				audio,
+				controller.signal,
+			);
 			valid(turn, controller.signal);
-			const status = await store.write((db) => {
+			const { status, previousId } = await store.write((db) => {
 				valid(turn, controller.signal);
 				const current = get(db, turn.utteranceId);
 				if (current?.status !== "recognizing")
@@ -170,13 +202,15 @@ export function createInputCollector({
 					asrAdoption: asrAdoption ?? undefined,
 				});
 			});
-			if (status === "completed")
-				log.info("voice.input_ignored", {
+			summary.prepared(turn.utteranceId, previousId);
+			if (status === "completed") {
+				summary.finish(turn.utteranceId, status, "empty_transcript");
+				log.debug("voice.input_ignored", {
 					utteranceId: turn.utteranceId,
 					reason: "empty_transcript",
 				});
-			else
-				log.info("voice.input_prepared", {
+			} else
+				log.debug("voice.input_prepared", {
 					utteranceId: turn.utteranceId,
 					sessionId: turn.sessionId,
 					generation: turn.generation,
@@ -185,7 +219,7 @@ export function createInputCollector({
 		} catch (error) {
 			if (!controller.signal.aborted) {
 				const reason = toErrorCode(error, "voice_failed");
-				log.warn("voice.input_preparation_failed", {
+				log.error("voice.input_preparation_failed", {
 					utteranceId: turn.utteranceId,
 					reason,
 				});
@@ -193,10 +227,21 @@ export function createInputCollector({
 					.write((db) => {
 						const current = get(db, turn.utteranceId);
 						if (current?.status !== "recognizing") return;
-						update(db, turn.utteranceId, current.revision, "failed", clock(), {
-							error: reason,
-						});
+						const changed = update(
+							db,
+							turn.utteranceId,
+							current.revision,
+							"failed",
+							clock(),
+							{
+								error: reason,
+							},
+						);
 						turns.noteAnswerEndInTransaction?.(db, turn.utteranceId, "asr");
+						return changed;
+					})
+					.then((changed) => {
+						if (changed) summary.finish(turn.utteranceId, "failed", reason);
 					})
 					.catch(() => {});
 			}
@@ -207,10 +252,14 @@ export function createInputCollector({
 		}
 	}
 	return {
-		accept(turn: VoiceTurn, wav: Uint8Array, controller: AbortController) {
+		accept(
+			turn: VoiceTurn,
+			audio: Uint8Array | AsrStream,
+			controller: AbortController,
+		) {
 			const key = `${turn.sessionId}:${turn.generation}`;
 			const tail = (tails.get(key) ?? Promise.resolve()).then(() =>
-				collect(turn, wav, controller),
+				collect(turn, audio, controller),
 			);
 			tails.set(key, tail);
 			void tail.finally(() => {
@@ -223,6 +272,7 @@ export function createInputCollector({
 			viewing?: RunViewing,
 			screenId?: string,
 			pcm = false,
+			timing?: InputTiming,
 		) {
 			const controller = new AbortController();
 			const { turn, prepared, stream } = await store.write((db) => {
@@ -255,10 +305,12 @@ export function createInputCollector({
 				return { turn: get(db, id)!, prepared, stream };
 			});
 			if (prepared) {
+				summary.committed(id, timing);
 				confirmed(turn, stream ? controller.signal : undefined);
 				controllers.set(id, controller);
 				void withLogContext(
 					{
+						debugComponents: [...speechDetails, "dialogue"],
 						utteranceId: id,
 						sessionId: turn.sessionId,
 						generation: turn.generation,
@@ -276,28 +328,31 @@ export function createInputCollector({
 						if (controller.signal.aborted) return;
 						const reason = toErrorCode(error, "voice_failed");
 						const runId = store.read((db) => get(db, id)?.runId);
-						log.warn("voice.input_response_failed", {
+						log.error("voice.input_response_failed", {
 							utteranceId: id,
 							sessionId: turn.sessionId,
 							runId: runId ?? undefined,
 							reason,
 						});
-						await store.write((db) => {
+						const changed = await store.write((db) => {
 							const current = get(db, id);
 							if (
-								current &&
-								update(db, id, current.revision, "failed", clock(), {
+								!current ||
+								!update(db, id, current.revision, "failed", clock(), {
 									error: reason,
-								}) &&
-								current.runId
+								})
 							)
+								return false;
+							if (current.runId)
 								observeSpeechFailure?.(db, {
 									runId: current.runId,
 									utteranceId: id,
 									code: reason,
 									operation: "voice.speech",
 								});
+							return true;
 						});
+						if (changed) summary.finish(id, "failed", reason);
 					})
 					.finally(() => {
 						controller.abort();

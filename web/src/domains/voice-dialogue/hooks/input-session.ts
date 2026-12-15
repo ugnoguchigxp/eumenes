@@ -1,7 +1,10 @@
 /** An interaction deadline, not a speech or language classifier. */
 export const AUTOMATIC_INPUT_MS = 10_000;
 export type InputHold = "edited" | "delayed" | "disconnected" | null;
-export type RecognitionCandidate = { id: string };
+export type RecognitionCandidate = {
+	id: string;
+	stream?: import("./stream-capture").StreamCapture;
+};
 
 /** Synchronous ownership checks also fence callbacks scheduled before the next React render. */
 export function createInputSession(now = () => performance.now()) {

@@ -6,16 +6,12 @@ export const protocols = {
 	asr: "openai.audio-transcriptions.v1",
 	tts: "openai.audio-speech.v1",
 	"system-one": "larm.system-one.v1",
-	"tts-english": "openai.audio-speech.v1",
-	"language-fixture": "larm.system-one.v1",
 };
 export const paths = {
 	llm: "/v1/chat/completions",
 	asr: "/v1/audio/transcriptions",
 	tts: "/v1/audio/speech",
 	"system-one": "/v1/systemone",
-	"tts-english": "/v1/audio/speech",
-	"language-fixture": "/v1/systemone",
 };
 export const result = (value: unknown, status = 200) =>
 	Response.json(value, { status });
@@ -25,23 +21,12 @@ export function fixture(
 	initialExpiryMs = 900_000,
 	ttsModel = "model-tts",
 	decisions = false,
-	routing = false,
-	englishModel = "model-tts-english",
 ) {
-	const providerNames = routing
-		? ([...names, "system-one", "tts-english", "language-fixture"] as const)
-		: decisions
-			? ([...names, "system-one"] as const)
-			: names;
+	const providerNames = decisions ? ([...names, "system-one"] as const) : names;
 	const calls: string[] = [];
 	const requests: Record<string, unknown>[] = [];
 	const agentProfile = "fixture-profile";
-	const model = (name: string) =>
-		name === "tts-english"
-			? englishModel
-			: name === "tts"
-				? ttsModel
-				: `model-${name}`;
+	const model = (name: string) => (name === "tts" ? ttsModel : `model-${name}`);
 	const contextWindow =
 		selectedProfile === "test-profile-large"
 			? {
@@ -63,12 +48,6 @@ export function fixture(
 					name,
 					...(name === "system-one"
 						? { capability: "decision.system-one" }
-						: {}),
-					...(name === "tts-english"
-						? { capability: "speech.tts.english" }
-						: {}),
-					...(name === "language-fixture"
-						? { capability: "decision.sentence-language" }
 						: {}),
 					protocol: protocols[name],
 					endpoint: paths[name],
@@ -107,9 +86,8 @@ export function fixture(
 			secretFields: { apiKey: `providers.${name}.credential.token` },
 			configuration: {
 				fields: {
-					[name === "system-one" || name === "language-fixture"
-						? "daemonURL"
-						: "baseURL"]: `http://127.0.0.1/${name}/v1`,
+					[name === "system-one" ? "daemonURL" : "baseURL"]:
+						`http://127.0.0.1/${name}/v1`,
 					model: mismatch && name === "llm" ? "wrong-model" : model(name),
 					...(name === "tts" ? { voice: "fixture-voice" } : {}),
 				},

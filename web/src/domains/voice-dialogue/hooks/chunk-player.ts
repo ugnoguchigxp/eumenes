@@ -8,7 +8,12 @@ import { ApiError } from "../../../../../client/transport";
 import type { AudioController, PcmFeed } from "../../audio";
 import { deliveryAvatarCue, type AvatarCue } from "../../avatar";
 import { queryRoots } from "../../../queryKeys";
-import { chunkTiming, reportPlayed, timedVoiceAudio } from "./audio-timing";
+import {
+	chunkTiming,
+	playbackDuration,
+	reportPlayed,
+	timedVoiceAudio,
+} from "./audio-timing";
 
 /** One turn's chunks in playback order; `lastEndedAt` is when the latest one finished. */
 export type ChunkQueue = {
@@ -147,6 +152,7 @@ export function queueChunks(
 				await deps.noticeQuiet?.();
 				if (!playable()) return;
 				const volume = deps.volume();
+				let startedAt: number | undefined;
 				let gap: { gapMs: number; fetchLateMs: number } | undefined;
 				const ended = () => {
 					deps.releasePcm?.(chunk.index);
@@ -160,13 +166,22 @@ export function queueChunks(
 					if (!playable()) return;
 					const audible = (volume ?? 1) > 0;
 					if (audible && text) chunkQueue.lastCompletedClause = text;
+					const playbackMs = playbackDuration(
+						startedAt,
+						chunkQueue.lastEndedAt,
+					);
+					const report = !audible
+						? { ...gap, audible: false }
+						: playbackMs === undefined
+							? gap
+							: { ...gap, playbackMs };
 					void retryTransport(
 						() =>
 							reportPlayed(identity, () =>
 								client.voicePlayed(
 									turn.utteranceId,
 									chunk.index,
-									audible ? gap : { ...gap, audible: false },
+									report,
 									signal,
 									...(deps.owner ? ([deps.owner] as const) : ([] as const)),
 								),
@@ -212,10 +227,11 @@ export function queueChunks(
 						}
 					},
 					onStarted: () => {
+						startedAt = performance.now();
 						const previous = chunkQueue.lastEndedAt;
 						if (previous !== undefined)
 							gap = {
-								gapMs: Math.round(performance.now() - previous),
+								gapMs: Math.round(startedAt - previous),
 								fetchLateMs: Math.max(0, Math.round(at - previous)),
 							};
 						if (!playable()) return;

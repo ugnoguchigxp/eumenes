@@ -1,4 +1,4 @@
-import { japaneseSpeechProvider } from "./speech-providers";
+import { catalogSpeechProvider } from "./speech-providers";
 import {
 	renewLifetime,
 	pendingRenewal,
@@ -22,7 +22,6 @@ import {
 } from "./profiles";
 
 const log = getLogger("larm");
-const withoutEnglish = new WeakSet<Lease>();
 
 /** A Provider's own readiness and credential, fenced independently from its siblings. */
 export async function acquireProvider(
@@ -35,35 +34,17 @@ export async function acquireProvider(
 	const catalog = current.catalogProviders ?? [];
 	const declared =
 		name === "tts"
-			? japaneseSpeechProvider(catalog)
+			? catalogSpeechProvider(catalog)
 			: catalog.find((p) =>
-					name === "tts-english"
-						? p.capability === "speech.tts.english"
-						: name === "system-one"
-							? p.capability === "decision.system-one"
-							: p.name === name,
+					name === "system-one"
+						? p.capability === "decision.system-one"
+						: p.name === name,
 				);
-	if (!declared && name === "tts-english" && !withoutEnglish.has(current)) {
-		const response = record(
-			await readJson(
-				await control(
-					`/v1/agent-connections/${current.id}`,
-					{ method: "GET", signal },
-					[200],
-				),
-			),
-		);
-		if (["released", "expired"].includes(String(response.status)))
-			throw new Error(`larm_connection_${response.status}`);
-		withoutEnglish.add(current);
-	}
 	if (!declared)
 		throw new Error(
-			name === "tts-english"
-				? "speech_tts_target_unavailable"
-				: name === "system-one"
-					? "larm_system_one_unavailable"
-					: "larm_catalog_provider_missing",
+			name === "system-one"
+				? "larm_system_one_unavailable"
+				: "larm_catalog_provider_missing",
 		);
 	const externalName = String(declared.name);
 	if (
@@ -153,12 +134,7 @@ export async function acquireProvider(
 			if (current.closing) throw new Error("larm_connection_released");
 			const p =
 				"provider" in claimed ? claimed.provider : claimed.providers.get(name);
-			if (!p)
-				throw new Error(
-					name === "tts-english"
-						? "speech_tts_target_unavailable"
-						: "larm_system_one_unavailable",
-				);
+			if (!p) throw new Error("larm_system_one_unavailable");
 			if (name !== "embedding") p.expiresAt = claimed.expiresAt;
 			p.startedAt = current.startedAt;
 			current.providers.set(name, p);

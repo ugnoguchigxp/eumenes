@@ -41,7 +41,6 @@ test("per-request voice and style use the existing provider and leave subsequent
 		readVoices: async () => catalog,
 		withProvider: async (_name, _signal, use) =>
 			use(provider, "existing-connection"),
-		japaneseVoice: () => provider,
 		infer: async (p, _operation, init, _signal, connection) => {
 			expect(p).toBe(provider);
 			expect(connection).toBe("existing-connection");
@@ -106,7 +105,6 @@ test("a voice whose catalog entry declares no styles or ranges receives neither"
 		voiceCatalogs: new WeakMap([[provider, catalog]]),
 		readVoices: async () => catalog,
 		withProvider: async (_name, _signal, use) => use(provider, "connection"),
-		japaneseVoice: () => provider,
 		infer: async (_p, _operation, init) => {
 			requests.push(JSON.parse(String(init.body)));
 			const bytes = new Uint8Array(44);
@@ -148,7 +146,6 @@ test("a catalog without styled voices keeps the claim's voice, even one it does 
 		voiceCatalogs: new WeakMap([[provider, catalog]]),
 		readVoices: async () => catalog,
 		withProvider: async (_name, _signal, use) => use(provider, "connection"),
-		japaneseVoice: () => provider,
 		infer: async (_p, _operation, init) => {
 			voices.push(JSON.parse(String(init.body)).voice);
 			const bytes = new Uint8Array(44);

@@ -6,8 +6,42 @@ import { recordRunSpeech } from "./run-speech-record";
 import { reconcileSpeechBody, spokenPrefix } from "./spoken-text";
 import { spokenBySpeaker } from "./speech-claims";
 import { toErrorCode } from "../../../infrastructure/error-code";
-import { getLogger } from "../../../infrastructure/logger";
+import { createSpeechLog, speechDetails } from "./turn-log";
+import { getLogger, withLogContext } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
+
+function logSpeechEnd(
+	identity: { runId: string; sessionId: string },
+	summary: ReturnType<typeof createSpeechLog>,
+	reason?: string,
+) {
+	const code = reason ? toErrorCode(reason, "tts_failed") : undefined;
+	const fields = { ...identity, reason: code };
+	const cancelled =
+		code &&
+		[
+			"cancelled",
+			"generation_cancelled",
+			"disconnected",
+			"permission_revoked",
+		].includes(code);
+	if (code === "disconnected" || code === "speech_timeout")
+		log.warn("voice.speech_interrupted", fields);
+	else if (code && !cancelled) log.error("voice.speech_failed", fields);
+	log.info("voice.speech_summary", {
+		...fields,
+		...summary.fields(),
+		status: !code ? "played" : cancelled ? "cancelled" : "failed",
+	});
+}
+
+function heardText(past: Speech[], speech?: Speech) {
+	return [...past, ...(speech ? [speech] : [])]
+		.flatMap((s) => s.played)
+		.sort((a, b) => a.index - b.index)
+		.map((c) => c.text)
+		.join("");
+}
 
 function acknowledgeChunk(
 	speech: Speech,
@@ -31,14 +65,14 @@ function emitReadyChunk(
 	elapsed: number,
 ) {
 	const { runId } = identity;
-	log.info("voice.chunk_ready", {
+	log.debug("voice.chunk_ready", {
 		runId,
 		count: chunk.index,
 		inferenceId: chunk.requestId,
 		bytes: chunk.wav.length,
 	});
 	if (first)
-		log.info("voice.first_chunk_ready", { runId, durationMs: elapsed });
+		log.debug("voice.first_chunk_ready", { runId, durationMs: elapsed });
 	if (chunk.streamed) return;
 	emit({
 		...identity,
@@ -65,6 +99,7 @@ export function createRunSpeechSession(
 	const { store, dialogue, tts, turns } = deps;
 	const { id: sessionId, runId, screenId } = input;
 	const identity = { runId, sessionId };
+	const summary = createSpeechLog();
 	let emit: (event: RunSpeechEvent) => void = () => {};
 	let end = () => {};
 	let sendPcm: ((value: RunPcm) => void) | undefined;
@@ -107,16 +142,12 @@ export function createRunSpeechSession(
 		);
 	};
 	async function record(full: boolean) {
-		const heard = [...past, ...(speech ? [speech] : [])]
-			.flatMap((s) => s.played)
-			.sort((a, b) => a.index - b.index)
-			.map((c) => c.text)
-			.join("");
-		await recordRunSpeech(deps, runId, heard, full);
+		await recordRunSpeech(deps, runId, heardText(past, speech), full);
 	}
 	function close(reason?: string) {
 		if (closed) return;
 		closed = true;
+		logSpeechEnd(identity, summary, reason);
 		for (const cleanup of cleanups.splice(0)) cleanup();
 		generation.abort(new Error(reason ?? "speech_finished"));
 		speech?.chunks.clear();
@@ -199,7 +230,7 @@ export function createRunSpeechSession(
 				},
 			},
 			confirmed: (count) =>
-				log.info("voice.clause_confirmed", {
+				log.debug("voice.clause_confirmed", {
 					runId,
 					count,
 				}),
@@ -216,9 +247,15 @@ export function createRunSpeechSession(
 					: undefined,
 			async synthesize(text, index, preparation, signal, write) {
 				log.debug("voice.chunk_synthesis_started", { runId, count: index });
-				const result = tts.speakWithDelivery
-					? await tts.speakWithDelivery(text, signal, preparation, write)
-					: { wav: await tts.speak(text, local.signal) };
+				const started = performance.now();
+				const result = await withLogContext(
+					{ runId, debugComponents: speechDetails },
+					async () =>
+						tts.speakWithDelivery
+							? tts.speakWithDelivery(text, signal, preparation, write)
+							: { wav: await tts.speak(text, local.signal) },
+				);
+				summary.synthesized(started);
 				if (result.wav.length > 4_000_000) throw new Error("audio_too_large");
 				return result;
 			},
@@ -322,7 +359,7 @@ export function createRunSpeechSession(
 		},
 		async played(value: RunSpeechPlayed) {
 			const report = { ...identity, chunkIndex: value.index };
-			log.info("voice.playback_report_received", report);
+			log.debug("voice.playback_report_received", report);
 			if (!valid(true) || value.generationId !== generationId || !speech)
 				throw new Error("speech_session_stale");
 			if (acknowledged.has(value.index)) return;
@@ -339,7 +376,8 @@ export function createRunSpeechSession(
 			if (!accepted || closed) throw new Error("speech_session_stale");
 			acknowledged.add(value.index);
 			acknowledgeChunk(current, chunk, value.audible);
-			log.info("voice.playback_report_accepted", report);
+			summary.played(value.audible, value);
+			log.debug("voice.playback_report_accepted", report);
 			finishIfPlayed();
 		},
 	};

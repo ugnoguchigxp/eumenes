@@ -187,18 +187,6 @@ export const probeRow = (
 				.query("SELECT status,error FROM inference_probes WHERE id=?")
 				.get(id) as { status: string; error: string | null } | null,
 	);
-export async function enableEnglishSpeech(
-	h: Awaited<ReturnType<typeof setup>>,
-) {
-	const s = h.settings.get();
-	s.larm.englishSpeechEnabled = true;
-	await h.settings.apply({
-		requestId: crypto.randomUUID(),
-		expectedRevision: s.revision,
-		settings: s,
-		keys: [],
-	});
-}
 /** Speech has no fallback: the cloud voice speaks only on a cloud-only route. */
 export async function cloudSpeech(h: Awaited<ReturnType<typeof setup>>) {
 	const s = h.settings.get();

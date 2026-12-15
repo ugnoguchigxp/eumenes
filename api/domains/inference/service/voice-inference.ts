@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { SpeechPreparation } from "../../delivery";
+import { asrRequestLanguage } from "../../settings/contracts";
 import type { Settings } from "../../settings";
 import type { InferencePort, Receipt, SpeechPcm } from "../contracts";
 
@@ -10,10 +11,18 @@ export function speechTransport(snapshot: Pick<Settings, "routes" | "larm">) {
 		: (snapshot.larm.speechTransport ?? "websocket");
 }
 
+export function streamsAsr(snapshot: Pick<Settings, "routes" | "general">) {
+	return (
+		snapshot.routes.asr.mode !== "cloud-only" &&
+		asrRequestLanguage(snapshot.general.asrLanguages) === "ja"
+	);
+}
+
 /** A recording can be transcribed alone or run against an existing turn's ASR request. */
 export type AsrInference = Pick<
 	InferencePort,
 	| "transcribe"
+	| "executeAsrStream"
 	| "bindAnswerAuthorityInTransaction"
 	| "prepareAnswerAdoptionInTransaction"
 	| "acceptInTransaction"
@@ -70,6 +79,7 @@ export function asrInference(source: AsrSource): AsrInference {
 	const requestFor = source.requestFor?.bind(source);
 	return {
 		transcribe: source.transcribe.bind(source),
+		executeAsrStream: source.executeAsrStream?.bind(source),
 		requestFor: requestFor && ((db, id) => requestFor(db, id, "asr")),
 		executeRequest: source.executeRequest?.bind(source),
 		bindAnswerAuthorityInTransaction:

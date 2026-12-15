@@ -166,7 +166,6 @@ test("HTTP PCM carries a split sample; fixed controls keep old settings out of b
 	const speak = createSpeechSynthesizer({
 		config,
 		voice: "retired",
-		japaneseVoice: () => p,
 		voiceCatalogs: new WeakMap(),
 		readVoices: async () => catalog,
 		withProvider: async (_n, _s, fn) => fn(p, "fixture"),

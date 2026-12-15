@@ -190,7 +190,7 @@ test("replay failure logs and returns a code, never the raw message", async () =
 test("a commit's browser timing is logged as numbers, and unknown timing fields are refused", async () => {
 	const lines: string[] = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(line) },
 	});
 	try {
@@ -222,7 +222,7 @@ test("a commit's browser timing is logged as numbers, and unknown timing fields 
 		const entry = lines
 			.map((line) => JSON.parse(line))
 			.find((e) => e.event === "voice.input_timing");
-		expect(entry).toMatchObject({ utteranceId, ...timing });
+		expect(entry).toMatchObject({ level: "debug", utteranceId, ...timing });
 		expect(
 			(await commit({ revision: 2, timing: { ...timing, text: "はい" } }))
 				.status,
@@ -236,7 +236,7 @@ test("a commit's browser timing is logged as numbers, and unknown timing fields 
 test("a played report's chunk gap is logged as numbers; a report without one still counts", async () => {
 	const lines: string[] = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(line) },
 	});
 	try {
@@ -263,6 +263,7 @@ test("a played report's chunk gap is logged as numbers; a report without one sti
 			.filter((e) => e.event === "voice.chunk_gap");
 		expect(gaps).toHaveLength(1);
 		expect(gaps[0]).toMatchObject({
+			level: "debug",
 			utteranceId,
 			chunkIndex: 1,
 			gapMs: 40,
@@ -294,6 +295,9 @@ test("Live prevents legacy ASR and TTS requests before any body or provider oper
 	} as unknown as VoiceDialogueService);
 	for (const path of [
 		"/api/voice/sessions",
+		"/api/voice/captures",
+		"/api/voice/captures/audio",
+		"/api/voice/captures/end",
 		"/api/voice/turns",
 		"/api/voice/replay/audio",
 		"/api/voice/sample",
@@ -308,4 +312,51 @@ test("Live prevents legacy ASR and TTS requests before any body or provider oper
 		});
 	}
 	expect(requests).toBe(0);
+});
+
+test("stream upload checks query, content type and byte limit before admitting ordered PCM", async () => {
+	const appended: Array<[number, number | null]> = [];
+	const app = new Hono();
+	const input = { sessionId, utteranceId, generation: 1, sequence: 1 };
+	registerVoiceDialogue(app, {
+		available: () => true,
+		appendCapture(
+			owner: typeof input,
+			offset: number,
+			bytes: Uint8Array | null,
+		) {
+			expect(owner).toMatchObject(input);
+			appended.push([offset, bytes?.length ?? null]);
+		},
+	} as unknown as VoiceDialogueService);
+	const query = new URLSearchParams({
+		sessionId,
+		utteranceId,
+		generation: "1",
+		sequence: "1",
+	});
+	const append = (
+		offset: string,
+		size: number,
+		type = "application/octet-stream",
+	) =>
+		app.request("/api/voice/captures/audio?" + query + "&offset=" + offset, {
+			method: "POST",
+			headers: { "Content-Type": type },
+			body: new Uint8Array(size),
+		});
+	expect((await append("wrong", 640)).status).toBe(400);
+	expect((await append("0", 640, "audio/wav")).status).toBe(415);
+	expect((await append("0", 65537)).status).toBe(413);
+	expect(appended).toEqual([]);
+	expect((await append("0", 640)).status).toBe(204);
+	const end = await app.request(
+		"/api/voice/captures/end?" + query + "&offset=320",
+		{ method: "POST" },
+	);
+	expect(end.status).toBe(204);
+	expect(appended).toEqual([
+		[0, 640],
+		[320, null],
+	]);
 });

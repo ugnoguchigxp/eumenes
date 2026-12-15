@@ -7,11 +7,7 @@ import {
 } from "./context-capacity";
 import { providerChatInput } from "./chat-input";
 import type { Capability } from "../contracts";
-import {
-	englishSpeechProvider,
-	japaneseSpeechProvider,
-	claimedSpeechProvider,
-} from "./speech-providers";
+import { catalogSpeechProvider } from "./speech-providers";
 import { providerEndpoint, readJson, record, string } from "./guards";
 import { EMBEDDING_SELECTOR } from "./embedding-contract";
 import {
@@ -77,7 +73,7 @@ export async function fetchCatalog(
 	for (const name of required) {
 		const provider =
 			name === "tts"
-				? japaneseSpeechProvider(catalogProviders)
+				? catalogSpeechProvider(catalogProviders)
 				: catalogProviders.find((item) => item.name === name);
 		if (
 			!provider ||
@@ -274,7 +270,7 @@ export async function claimProviders(
 							input.claimNames ??
 							required.map((name) =>
 								name === "tts"
-									? string(japaneseSpeechProvider(catalogProviders)?.name)
+									? string(catalogSpeechProvider(catalogProviders)?.name)
 									: name,
 							),
 					}),
@@ -296,7 +292,7 @@ export async function claimProviders(
 	for (const name of required) {
 		const declared =
 			name === "tts"
-				? japaneseSpeechProvider(catalogProviders)
+				? catalogSpeechProvider(catalogProviders)
 				: catalogProviders.find((p) => p.name === name);
 		const info = providersOf(claimed).find((p) => p.name === declared?.name);
 		const announced = providersOf(created).find(
@@ -339,10 +335,6 @@ export async function claimProviders(
 		? decisionProvider(claimed, created, catalogProviders, hosts)
 		: undefined;
 	if (decision) providers.set("system-one", decision);
-	const english = input.fullProfile
-		? englishSpeechProvider(claimed, created, catalogProviders, hosts)
-		: undefined;
-	if (english) providers.set("tts-english", english);
 	return { expiresAt, providers };
 }
 
@@ -542,20 +534,6 @@ export async function renewProviders(
 		const info = claimed.providers
 			.map(record)
 			.find((p) => p.name === (previous.claimName ?? name));
-		if (name === "tts-english") {
-			if (
-				!info ||
-				info.model !== previous.model ||
-				info.protocol !== previous.protocol
-			)
-				continue;
-			try {
-				next.set(name, claimedSpeechProvider(name, info, hosts));
-			} catch {
-				/* Invalid optional bindings discard old tokens; selecting them fails. */
-			}
-			continue;
-		}
 		if (name === "system-one") {
 			try {
 				if (

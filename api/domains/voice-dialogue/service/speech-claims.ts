@@ -71,7 +71,7 @@ export function createSpeechClaims({
 	function claim(screenId: string, sourceKey: string, streaming = false) {
 		const reason = refusal(screenId, sourceKey, streaming);
 		if (reason) {
-			log.info("voice.speech_claim_rejected", {
+			log.debug("voice.speech_claim_rejected", {
 				screenId,
 				subjectId: sourceKey,
 				reason,
@@ -80,7 +80,7 @@ export function createSpeechClaims({
 		}
 		if (claims.size >= MAX_CLAIMS) claims.delete(claims.keys().next().value!);
 		claims.set(sourceKey, now());
-		log.info("voice.speech_claimed", { screenId, subjectId: sourceKey });
+		log.debug("voice.speech_claimed", { screenId, subjectId: sourceKey });
 	}
 	return {
 		claim: (screenId: string, sourceKey: string) => claim(screenId, sourceKey),

@@ -64,6 +64,22 @@ test("late results cannot overwrite manual edits and drafts can be sent explicit
 	expect(draft.result.current.automaticInput).toBe(false);
 	draft.unmount();
 });
+test("a fresh streaming preview leaves an existing typed draft intact", () => {
+	const h = setup();
+	act(() => h.result.current.editInput("書きかけの文章"));
+	h.rerender({
+		voice: {
+			...heard,
+			recognitionId: "next",
+			transcription: { id: "next", text: "途中の音声" },
+		},
+	});
+	expect(h.result.current.input).toEqual({
+		text: "書きかけの文章",
+		dictated: false,
+	});
+	h.unmount();
+});
 test("accepted automatic input leaves the composer without deleting subsequent manual text", () => {
 	const h = setup();
 	h.rerender({ voice: { ...heard, inputStatus: "sent" } });

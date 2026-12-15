@@ -4,8 +4,7 @@ import type { ProfileRequest } from "./connect";
 import type { ChatInput } from "../contracts/chat-input";
 import type { VectorSpaceShape } from "../../../infrastructure/vector";
 import { EMBEDDING_PROTOCOL } from "./embedding-contract";
-export type ProviderName =
-	Capability | "system-one" | "tts-english" | "embedding";
+export type ProviderName = Capability | "system-one" | "embedding";
 export type Provider = {
 	/** External catalog name, retained across renewal when the internal role differs. */
 	claimName?: string;
@@ -59,7 +58,6 @@ export const protocols: Record<ProviderName, string> = {
 	asr: "openai.audio-transcriptions.v1",
 	tts: "openai.audio-speech.v1",
 	"system-one": "larm.system-one.v1",
-	"tts-english": "openai.audio-speech.v1",
 	embedding: EMBEDDING_PROTOCOL,
 };
 export const endpoints: Record<ProviderName, string> = {
@@ -67,7 +65,6 @@ export const endpoints: Record<ProviderName, string> = {
 	asr: "/v1/audio/transcriptions",
 	tts: "/v1/audio/speech",
 	"system-one": "/v1/systemone",
-	"tts-english": "/v1/audio/speech",
 	embedding: "/v1/embed",
 };
 export type Fetcher = (

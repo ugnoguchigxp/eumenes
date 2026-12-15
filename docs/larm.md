@@ -34,9 +34,9 @@ Connectionは会話・エージェント・履歴分岐ごとに対応付け、�
 
 `GET /v3/agent-profiles?profile=...` から構成と `catalogRevision` を取得し、作成時に `expectedCatalogRevision` を指定します。同じclientとProfileの要求ではLARMが既存Connectionを再利用するため、各sessionに固有のclient識別子を使い、renew・再接続では同じ識別子を維持します。入力予算はclaimのcontext windowと正式なchat input計数から求めます。`contextWindow.outputLimit` が `remaining-context` の契約では、`outputReserveTokens` は予約値で生成上限ではありません。要求の出力予算を送り、入力・要求出力・安全余白がcontext windowに収まることを同じbodyの正式計数で確認します。正式計数のない経路も要求出力分を入力予算から引きます。`outputLimit` のない従来契約では予約値を上限として維持し、未知の契約値は拒否します。
 
-LLMのみの要求は `providers: ["llm"]`、音声の要求は `providers` を省略して選択Profile全体を取得します。不要なProviderを事前予約しません。Providerの接続先・model・tokenはclaimの `configuration.fields.baseURL` / `daemonURL`、`configuration.fields.model`、`credential.token` を使い、公開endpointとの整合性を確認します。ASR、日英TTS、Ruriの態度判定とembeddingは新Profileのcatalogから発見する既存経路を使います。期限前のrenew後は再claimでtokenを更新し、終了時に解放し、失効時は既存の再接続処理を使います。
+会話用の LLM は `providers: ["llm"]` で確保します。音声用の接続では、合成には通常の `speech.tts`、話し方の判定には `decision.system-one` を使います。Providerの接続先・model・tokenはclaimの `configuration.fields.baseURL` / `daemonURL`、`configuration.fields.model`、`credential.token` を使い、公開endpointとの整合性を確認します。音声用の接続で ASR、TTS、態度判定と embedding を利用し、必要な Provider ごとに claim します。期限前のrenew後は再claimでtokenを更新し、終了時に解放し、失効時は既存の再接続処理を使います。
 
-2026-10-12の実接続で主1＋補助3の同時応答、履歴分離、5つ目の待機と解放後の利用、ASR、日英TTS、Ruri両Provider、384次元embeddingを確認しました。設定の初期選択・保存済み選択の維持、renew・再claim・再接続・取消は固定試験でも検証しています。詳細は [検証記録](../spec/verification/ornith-profile-2026-10-12/README.md)。音声ファイルの取得は実機器の3往復受入に数えません。
+2026-10-12の実接続で主1＋補助3の同時応答、履歴分離、5つ目の待機と解放後の利用、ASR、当時の音声合成と判定、384次元embeddingを確認しました。設定の初期選択・保存済み選択の維持、renew・再claim・再接続・取消は固定試験でも検証しています。詳細は [検証記録](../spec/verification/ornith-profile-2026-10-12/README.md)。音声ファイルの取得は実機器の3往復受入に数えません。
 
 設定は [setup.md](setup.md)(環境変数)と [settings.md](settings.md)(画面)を参照してください。
 
@@ -127,7 +127,11 @@ Controlの公開カタログから生成先とモデルを、公開APIの要求�
 
 ASRの文字起こしは会話入力になり、発話の続き判定や言語判定のcontrolは呼びません。ASR要求には設定から選んだ `language` を1つ渡します。ASR receiptの受理、取消、回答/TTSへの検証parentはbackendが管理します。詳細は [toolchain](toolchain.md#タイマーと音声) を参照してください。
 
-現在の接続先ASRには1要求12秒の制限があるため、長いPCM WAVはlarm adapterで12秒以内に分割します。PCM16は上限直前に200ms以上の低振幅区間があればそこで区切り、すべての区間が成功してから一つの認識結果として採用します。音声サンプルの省略・重複、意味による語句の補正は行いません。途中の失敗・取消では部分結果を会話へ渡しません。録音側の60秒上限は維持します。認識精度・会話の短さの未受入を含む結果は[音声修正記録](../spec/.archived/voice-repair-work-record-2026-10-25.md)を参照してください。
+通常音声で認識言語が日本語なら、backend は既存の Agent Connection から ASR Provider を確保し、文字起こしの URL に `/stream` を付けた WebSocket を開きます。Provider のトークンとモデルを使い、TTS とは別のソケットで同時に利用できます。LARM ASR は WAV と逐次認識を合わせて同時に1件です。
+
+`start` への `ready` を受けてから、16 kHz、モノラル、s16le の PCM を原則20msずつ送ります。途中の無音も送ります。1区間は480000サンプルまでで、続きがあれば `finish` と `done` の後に新しい ID を使います。録音の最後は `commit` で最新の `done` を受け取り、追加の補正を待ちません。取消時は `cancel` を送ります。音声の送出後は同じ入力を REST へ送り直しません。[設計](../spec/streaming-asr-2026-12-15.md)と[測定結果](../spec/verification/streaming-asr-2026-12-15.md)を参照してください。
+
+単発の文字起こし、非日本語、従来クライアントの LARM REST 経路では、長いPCM WAVをlarm adapterで12秒以内に分割します。PCM16は上限直前に200ms以上の低振幅区間があればそこで区切り、すべての区間が成功してから一つの認識結果として採用します。音声サンプルの省略・重複、意味による語句の補正は行いません。途中の失敗・取消では部分結果を会話へ渡しません。録音側の60秒上限は維持します。認識精度・会話の短さの未受入を含む結果は[音声修正記録](../spec/.archived/voice-repair-work-record-2026-10-25.md)を参照してください。
 
 画像生成ツールチェーンと、プロンプト編集・全画面の画像一覧を接続しました。保存画像の一覧と取得はControlの `/v1/image-artifacts` を使用し、生成やProvider claimは不要です。2026-10-13の配備OpenAPIで `DELETE /v1/image-artifacts/{id}`、Bearer認証、HTTP200と`{id,deleted:true}`を確認しました。一覧から保存画像を物理削除し、Eumenesでは応答IDが対象と一致することを検査します。生成履歴は維持し、削除を自動再送しません。詳細は[画像生成](images.md)を参照してください。
 
@@ -160,9 +164,9 @@ music domainのプレイリストは会話/run・検索条件・曲IDを保存�
 
 読取り専用の実接続確認は `bun scripts/music-playback-live.ts --run`。保存済み曲だけを検索・再生し、生成・変更・削除は許可しない。固定試験とは区別して記録する。
 
-## 日本語の音声対話と自動読み上げ
+## 音声対話と自動読み上げ
 
-「設定」→「音声と入力」→「読み上げ」で LARM の日本語音声を選ぶ。固定値の声では「日本語の声」を使う。現在の声に合わない旧キャラクター、スタイル、速度、高さ、抑揚は保存したまま適用しない。選んだ声が一覧にないときは `default_voice` を使う。「詳細設定」→「日本語の読み上げ方式」を選んで保存する。
+「設定」→「音声と入力」→「読み上げ」で LARM の音声を選ぶ。調整値が固定の音声は「読み上げの声」で選ぶ。現在の声に合わない旧キャラクター、スタイル、速度、高さ、抑揚は保存したまま適用しない。選んだ声が一覧にないときは `default_voice` を使う。「詳細設定」→「読み上げ方式」を選んで保存する。
 
 | 方式 | `larm.speechTransport` | 適用先 |
 | --- | --- | --- |
@@ -170,10 +174,10 @@ music domainのプレイリストは会話/run・検索条件・曲IDを保存�
 | HTTP | `http` | PCM 逐次出力を提供する接続 |
 | REST | `wav` | WAV 専用の接続、従来方式への切り戻し |
 
-方式と声は別々に設定する。固定値の声の選択は `larm.streamVoice` に保存する。以前の合成サービスへ戻すときは REST を選び、そのサービスを日本語に割り当てた公開接続を使う。転送方式を変えても Provider は変わらない。内部 Profile は指定しない。試聴、読み上げ直し、英語音声、従来のクライアントには WAV を返す。Live の音声経路は独立している。
+方式と声は別々に設定する。固定値の声の選択は `larm.streamVoice` に保存する。以前の合成サービスへ戻すときは REST を選び、そのサービスを公開する接続を使う。転送方式を変えても Provider は変わらない。内部 Profile は指定しない。試聴、読み上げ直し、従来のクライアントには WAV を返す。Live の音声経路は独立している。
 
 - 保存済み接続の catalog から `speech.tts` を選び、音声用 Agent Connection の当該 Provider を claim する。声一覧は Control の `GET /v1/audio/voices?model=…` から取得し、claim が変わったら再取得する。合成先は同じ claim の検証済み `configuration.fields.baseURL` と `model` に限定する。POST と WebSocket のどちらも backend が TTS 用の Bearer ヘッダーを付ける。
-- 句の採用と再生済み通知を区別するため、確定した言語区間ごとに発話 ID を替える。WebSocket は `/v1/audio/speech/stream` で ready の照合後に text と finish を続けて送る。PCM は 24 kHz、モノラル、s16le。合成時の速度は 1.4、再生速度は 1。取消では cancel を送り、終端を確認できなければソケットを破棄する。認証失効時は次回の合成前に再 claim する。途中から同じ文を送り直したり別の声で読み直したりしない。
+- 句の採用と再生済み通知を区別するため、句が確定するたびに発話 ID を替える。WebSocket は `/v1/audio/speech/stream` で ready の照合後に text と finish を続けて送る。PCM は 24 kHz、モノラル、s16le。合成時の速度は 1.4、再生速度は 1。取消では cancel を送り、終端を確認できなければソケットを破棄する。認証失効時は次回の合成前に再 claim する。途中から同じ文を送り直したり別の声で読み直したりしない。
 - Web は既存の認証済み SSE に `Accept: text/event-stream; speech=pcm-v1` を指定する。音声手番は確定時にも `pcm: true` を伝え、最初の句が先に確定したら画面の購読を待つ。所有画面へだけ `pcm` イベントを届ける。最初の begin に字幕・音声、後続の data に音声を含め、どちらにも要求 ID・区間番号・バイト位置を付ける。end は合成と採用の成功、discard は未完の区間の破棄を表す。最後のサンプルを再生し終えてから従来の played を送る。
 - 診断は `voice.clause_confirmed`、`inference.speech_sent`、`inference.first_pcm`、Web の `eumenes.audio_playback` の started / interrupted / ended で区別する。本文・音声・認証情報は記録しない。
 
@@ -186,30 +190,28 @@ music domainのプレイリストは会話/run・検索条件・曲IDを保存�
 | 用途 | 操作 |
 | --- | --- |
 | 単発の文字起こし | `asr.transcribe(wav, signal)` で文字列を得る。会話への送信は行わない。 |
-| 手番の認識 | `asr.requestFor(db, utteranceId)` で確保済みの要求を探し、`asr.executeRequest(id, wav, signal)` を実行する。世代と状態を再照合し、認識の採用根拠を入力と一緒に保存する。 |
+| 手番の認識 | `asr.requestFor(db, utteranceId)` で確保済みの要求を探し、逐次入力は `asr.executeAsrStream(id, input, signal)`、WAV は `asr.executeRequest(id, wav, signal)` を実行する。世代と状態を再照合し、認識の採用根拠を入力と一緒に保存する。 |
 | 試聴・再読 | `tts.speak(text, signal, override)` は WAV を返す。配信情報も必要なら `tts.speakWithDelivery(text, signal, preparation)` を使う。 |
 | チャットの自動読み上げ | 確定した区間ごとに `tts.speakWithDelivery(text, signal, preparation, pcm)` を呼ぶ。 |
 | 音声手番の句 | `tts.captureSpeechChunkInTransaction(db, utteranceId, index)` で要求を確保し、`tts.executeRequest(id, text, signal, preparation, pcm)` を実行する。公開条件の照合と `tts.acceptInTransaction(db, receipt)` は同じ書き込みで行う。 |
 
 合成と認識の実行中は書き込み処理を占有しない。`pcm(requestId, bytes, delivery)` は合成中に同期的に呼ばれる。WebSocket と HTTP PCM は同じ受け取り方を使い、受信済みの区間を WAV で再生しない。停止には渡した `AbortSignal` を使う。所有画面・世代の確認と再生済み通知は音声対話側に残る。[型・代替実装・逐次受信の試験](../api/domains/inference/test/voice-inference.test.ts)。
 
-## 日英混在文の読み上げ振分け
+## 読み上げの区切りと読み方辞書
 
-読み上げ本文を句読点の句に分け、さらに日本語とラテン文字の境界で区間に分ける（`delivery` の `speechSegments`）。各区間の言語は文字種と語の形だけで決め、LARM の分類器・単語辞書は使わない。日本語を含む句ではラテン文字の通常語が2語以上続く部分を `en` とし、略語（`API`）、コード・アドレス形（`example.com`）、語中に大文字を含む語（`iPhone`）は語数に数えない。全語が大文字始まりの部分は固有名詞として `ja` に残す。日本語を含まない句は通常語が1語以上あれば `en`。規則と評価表は [計画](../spec/.archived/regex-speech-language-routing-plan-2026-10-16.md) と `api/domains/delivery/test/speech-language.test.ts`。
+本文の言語にかかわらず、設定した TTS と声を使う。音声対話、自動読み上げ、再読み上げでは句読点と長さの上限（240文字）で区切る。「ここで Open the settings を押します。」は一つの句として合成する。最大3区間まで先行して準備し、順番に再生する。[読み上げの設計](../spec/single-tts-2026-12-15.md)
 
-合成要求ごとに inference が読み方辞書を適用し、置換後の本文から `speechLanguage` を計算する。辞書の見出しは大文字・小文字を区別せずに照合する。同じ長さで表記の大文字・小文字だけが異なる登録が複数ある場合は、元の表記に完全一致する読みを優先し、完全一致がなければ見出しの文字コード順で最初の読みを使う。`en` は catalog の `speech.tts.english` capability を持つ Provider へ、`ja` は既存の日本語TTSへ渡す。区間に分かれていない混在本文（設定画面の試聴など）は `ja`。合成は最大3区間まで先行させ、再生は前の区間終了後に進める。回答LLMの出力形式は変更しない。
+LARM の声一覧は `GET /api/inference/voices` で取得する。言語を選ぶ操作はない。旧設定の文章言語判定と英語専用の声・速度・切替は起動時に取り除き、通常の音声設定を引き継ぐ。
+
+合成要求ごとに inference が読み方辞書を適用する。辞書の見出しは大文字・小文字を区別せずに照合する。同じ長さで表記の大文字・小文字だけが異なる登録が複数ある場合は、元の表記に完全一致する読みを優先し、完全一致がなければ見出しの文字コード順で最初の読みを使う。
 
 英字で終わる見出しは、単語の末尾に `s` または `S` が付いた表記にも一致する。複数形自体に登録があればその読みを優先し、基本形だけに登録がある場合、日本語の読みには「ズ」を付ける。英字で終わる読みには元の `s` または `S` を付け、空の読みはそのまま省略する。
 
-[全体コンセプト](https://chatgpt.com/space/page_9fab9c53bce8819181c9c8256a3b303a)の原則に従い、公開Profileを正本とする。英語TTSは独立したProviderの認証を使い、確保・claim・renew後の再claim・解放を共通機構で扱う。
-
-接続の内部設定は `larm.englishSpeechEnabled`（省略時無効）。旧 `sentenceLanguageEnabled` は保存文書の移行で引き継ぎ、`sentenceLanguageProvider` は削除する。英語の声は日本語の公開 `voice_presentation` が女性・中性ならRosie、男性ならJasperへ固定し、速度は常に1.0。旧 `englishVoice` / `englishMasculineVoice` / `englishSpeed` は保存文書の互換読取り用に受理するが実行には使わない。`en` 区間には日本語の声・style・pitch・intonation・速度を使わない。逐次音声の表情は英語区間も句ごとに判定するが、日本語向けの抑揚パラメーターは英語TTSへ渡さない。英語TTSの到達確認は `/api/inference/voices?language=en`。言語の任意指定は合成APIに公開しない。
-
-英語TTSを確保できない場合（`speech_tts_target_unavailable`）は、辞書適用後の同じ本文を `ja` として話し方を判定し、日本語TTSで合成する（`inference.english_speech_fallback` を warn で記録）。英語TTSの合成エラーは日本語TTSへ転送しない。TTSにはクラウドへの代替がない。読み上げの経路は「LARMのみ」か「クラウドのみ」で、LARMの合成が失敗（429を含む）した句は発話せず、再試行もしない（[設計](../spec/.archived/tts-single-lane-design-2026-11-01.md) §4.6）。クラウドのみの経路（Cloudflare Workers AI など）では言語判定を行わず、日本語読み辞書を適用する。
+読み上げの経路は「LARMのみ」か「クラウドのみ」で、LARMの合成が失敗（429を含む）した句は発話せず、再試行もしない（[設計](../spec/.archived/tts-single-lane-design-2026-11-01.md) §4.6）。クラウドのみの経路にも同じ読み方辞書を適用する。
 
 TTSの合成は backend 全体で同時に1件。音声対話の句・読み上げ直し・自動読み上げ・通知の読み上げ・試聴が先着順に並び、待つ間に取り消された要求は LARM へ送らない。まだ生成していない同じ入力（文・設定revision・声の上書き・話し方の準備）の読み上げ直し・通知・試聴は1回の合成にまとめ、合流した全員が取り消したときだけ止める。生成済みの音声は再利用しない。待ちは `inference.speech_lane_waited`（`durationMs`・`count`）、統合は `inference.speech_joined`、発話しなかった句は `voice.speech_skipped` で記録する。
 
-再確認は `bun scripts/mixed-speech-live.ts --run`。隔離backendに保存済みLARM設定を保存し、固定の日英混在回答を区間化して、区間ごとに日本語・英語TTSのどちらで合成されたか（attemptのmodel）とWAV取得を `verification-reports/mixed-speech-live/`（ローカルの検証記録。リポジトリには含めない）に記録する。合成音声の取得はスピーカー再生の実機器受入に数えない。旧Ruri分類の接続記録は [検証記録](../spec/verification/ruri-sentence-language-2026-10-12/README.md) に残す。
+実接続の確認には `bun scripts/mixed-speech-live.ts --run` を使う。隔離したアプリの設定 API に保存済みの LARM 接続を設定し、日英混在の回答が想定どおりの5句に分かれ、すべて同じモデルと声で1句につき1回だけ合成・採用されることを調べる。WAV と検証結果は `verification-reports/mixed-speech-live/` に保存する。テストサーバーの起動や音声の再生は行わない。
 
 ## 会話から担当を選ぶ
 

@@ -165,6 +165,7 @@ test("generation replacement interrupts old playback, discards queued audio and 
 			generationId: "replacement",
 			index: 2,
 			audible: true,
+			playbackMs: expect.any(Number),
 		}),
 		expect.any(AbortSignal),
 	);

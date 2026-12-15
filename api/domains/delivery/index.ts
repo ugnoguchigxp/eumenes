@@ -24,8 +24,3 @@ export {
 	SPOKEN_REPLY_MAX_CHARS,
 	SPOKEN_REPLY_MAX_SENTENCES,
 } from "./service/speech-reply";
-export {
-	speechLanguage,
-	speechSegments,
-	type SpeechLanguage,
-} from "./service/speech-language";

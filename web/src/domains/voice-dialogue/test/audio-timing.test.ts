@@ -4,7 +4,7 @@ import { reportPlayed, speechTrace } from "../hooks/audio-timing";
 afterEach(() => vi.restoreAllMocks());
 
 test("receipt starts immediately and records its own timestamps without user content", async () => {
-	const log = vi.spyOn(console, "info").mockImplementation(() => {});
+	const log = vi.spyOn(console, "debug").mockImplementation(() => {});
 	const identity = { runId: "run", chunkIndex: 4, text: "private" };
 	let finish!: (value: string) => void;
 	const send = vi.fn(
@@ -32,7 +32,8 @@ test("receipt starts immediately and records its own timestamps without user con
 });
 
 test("failed receipt preserves the original failure and records no error contents", async () => {
-	const log = vi.spyOn(console, "info").mockImplementation(() => {});
+	const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.spyOn(console, "debug").mockImplementation(() => {});
 	const error = new Error("private response");
 	await expect(
 		reportPlayed({ utteranceId: "u", chunkIndex: 2 }, async () => {
@@ -40,11 +41,12 @@ test("failed receipt preserves the original failure and records no error content
 		}),
 	).rejects.toBe(error);
 	expect(JSON.stringify(log.mock.calls)).not.toContain("private response");
-	expect(JSON.parse(log.mock.calls[1]![1]).stage).toBe("report_failed");
+	expect(log).toHaveBeenCalledOnce();
+	expect(JSON.parse(log.mock.calls[0]![1]).stage).toBe("report_failed");
 });
 
 test("unavailable diagnosis cannot prevent receipt handling", async () => {
-	vi.spyOn(console, "info").mockImplementation(() => {
+	vi.spyOn(console, "debug").mockImplementation(() => {
 		throw new Error("unavailable");
 	});
 	expect(() => speechTrace("received", {})).not.toThrow();

@@ -19,8 +19,6 @@ export {
 	imageArtifactDelete,
 	imageLibrary,
 } from "./image-library";
-/** Selects the Japanese or the English voice for one synthesis. */
-type SpeechLanguage = "ja" | "en";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
 export type Capability = "llm" | "asr" | "tts";
 export type LarmExchange = {
@@ -85,7 +83,6 @@ export type LarmCallOptions = {
 	reasoning?: string;
 	/** `subagent` only: the task whose calls share one agent session. */
 	taskId?: string;
-	speechLanguage?: SpeechLanguage;
 	/** ASR only: the language code the transcription is fixed to. */
 	asrLanguage?: string;
 	/**
@@ -121,7 +118,7 @@ export type LarmCallOptions = {
 	};
 	onExchange?: (exchange: LarmExchange) => Promise<void>;
 	speechVoice?: string;
-	/** Opt in for a single Japanese clause. PCM replaces the WAV payload. */
+	/** Opt in for a single clause. PCM replaces the WAV payload. */
 	pcm?: {
 		transport: "websocket" | "http";
 		write: (bytes: Uint8Array) => void;
@@ -147,6 +144,11 @@ export type LarmStatus = {
 };
 import type { TtsVoices } from "./voices";
 export { fixedControls, ttsVoicesSchema, type TtsVoices } from "./voices";
+/** One bounded mono 16 kHz s16le capture. null is the recorder's explicit end. */
+export type AsrStream = {
+	read(signal: AbortSignal): Promise<Uint8Array | null>;
+	update(text: string, kind: "partial" | "correction" | "segment"): void;
+};
 export interface LarmPort {
 	embed?: import("../service/embedding-contract").Embed;
 	/** An explicitly ended task releases only its sub-agent connections, after active borrowers finish. */
@@ -166,7 +168,7 @@ export interface LarmPort {
 		>,
 		signal: AbortSignal,
 	): Promise<unknown>;
-	voices?(signal: AbortSignal, language?: SpeechLanguage): Promise<TtsVoices>;
+	voices?(signal: AbortSignal): Promise<TtsVoices>;
 	status(): LarmStatus;
 	onChange?(listener: () => void): () => void;
 	inspect?(): {
@@ -186,7 +188,7 @@ export interface LarmPort {
 			state: LarmStatus["state"];
 		}>;
 		providers: Array<{
-			name: Capability | "tts-english";
+			name: Capability;
 			model: string;
 			baseUrl: string;
 			protocol: string;
@@ -209,6 +211,11 @@ export interface LarmPort {
 	): Promise<string>;
 	answer(
 		messages: ChatMessage[],
+		signal: AbortSignal,
+		options?: LarmCallOptions,
+	): Promise<string>;
+	transcribeStream?(
+		source: AsrStream,
 		signal: AbortSignal,
 		options?: LarmCallOptions,
 	): Promise<string>;

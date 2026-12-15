@@ -8,7 +8,8 @@ import {
 	openRecorderNode,
 	watchInputDevices,
 } from "./recording-input";
-import { createResampler } from "./resample";
+import { createIncrementalEncoder } from "./encoder";
+export { createIncrementalEncoder } from "./encoder";
 import { createSegmentClock, type SegmentTiming } from "./segment-timing";
 import {
 	createSpeechClassifier,
@@ -26,61 +27,6 @@ export type AudioState = {
 	error?: string;
 	level: number;
 };
-function wav(samples: Float32Array, rate: number): Uint8Array {
-	const bytes = new Uint8Array(44 + samples.length * 2);
-	const view = new DataView(bytes.buffer);
-	const tag = (offset: number, text: string) => {
-		for (let i = 0; i < text.length; i++)
-			view.setUint8(offset + i, text.charCodeAt(i));
-	};
-	tag(0, "RIFF");
-	view.setUint32(4, bytes.length - 8, true);
-	tag(8, "WAVE");
-	tag(12, "fmt ");
-	view.setUint32(16, 16, true);
-	view.setUint16(20, 1, true);
-	view.setUint16(22, 1, true);
-	view.setUint32(24, rate, true);
-	view.setUint32(28, rate * 2, true);
-	view.setUint16(32, 2, true);
-	view.setUint16(34, 16, true);
-	tag(36, "data");
-	view.setUint32(40, samples.length * 2, true);
-	for (let i = 0; i < samples.length; i++)
-		view.setInt16(
-			44 + i * 2,
-			Math.max(-1, Math.min(1, samples[i] ?? 0)) * 32767,
-			true,
-		);
-	return bytes;
-}
-/** Appends frames resampled to 16 kHz; partial results only filter the window still open. */
-export function createIncrementalEncoder(rate: number) {
-	const resampler = createResampler(rate);
-	let out = new Float32Array(16_384);
-	let outLength = 0;
-	return {
-		push(frame: Float32Array) {
-			const next = resampler.push(frame);
-			if (outLength + next.length > out.length) {
-				const grown = new Float32Array(
-					Math.max(out.length * 2, outLength + next.length),
-				);
-				grown.set(out.subarray(0, outLength));
-				out = grown;
-			}
-			out.set(next, outLength);
-			outLength += next.length;
-		},
-		wav(): Uint8Array {
-			const tail = resampler.tail();
-			const samples = new Float32Array(outLength + tail.length);
-			samples.set(out.subarray(0, outLength));
-			samples.set(tail, outLength);
-			return wav(samples, resampler.rate);
-		},
-	};
-}
 type IncrementalEncoder = ReturnType<typeof createIncrementalEncoder>;
 // 16 kHz PCM stays below the API's 4 MB limit without splitting a question.
 const MAX_RECORDING_SECONDS = 60;
@@ -170,10 +116,13 @@ export function createAudioController(
 	}
 
 	function pushFrame(frame: Float32Array) {
-		encoder ??= createIncrementalEncoder(state.context!.sampleRate);
-		encoder.push(frame);
+		const rate = state.context!.sampleRate;
+		encoder ??= createIncrementalEncoder(rate, options.onPcm);
+		const remaining = rate * MAX_RECORDING_SECONDS - sampleCount;
+		const part = frame.subarray(0, Math.max(0, remaining));
+		encoder.push(part);
 		lastFrame = frame;
-		sampleCount += frame.length;
+		sampleCount += part.length;
 	}
 	function resetRecording() {
 		encoder = lastFrame = undefined;
@@ -199,9 +148,7 @@ export function createAudioController(
 		const segment =
 			state.context && sampleCount >= state.context.sampleRate * 0.25
 				? clock.take(sampleCount, state.context.sampleRate, () =>
-						(encoder ??= createIncrementalEncoder(
-							state.context!.sampleRate,
-						)).wav(),
+						encoder!.wav(true),
 					)
 				: undefined;
 		resetRecording();
@@ -344,11 +291,11 @@ export function createAudioController(
 						if (observation?.hasSpeech) {
 							setSpeaking(true);
 							resetRecording();
+							onSpeech();
 							for (const candidate of candidateFrames) pushFrame(candidate);
 							clock.confirmed(sampleCount);
 							candidateFrames = [];
 							candidateSamples = 0;
-							onSpeech();
 						}
 					}
 					if (speaking) {

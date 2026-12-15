@@ -6,14 +6,7 @@ import { embeddingProvider } from "./embedding.fixture";
 
 function combinedFixture() {
 	const llm = capacityFixture();
-	const audio = fixture(
-		false,
-		llm.config.profile,
-		900000,
-		"model-tts",
-		true,
-		true,
-	);
+	const audio = fixture(false, llm.config.profile, 900000, "model-tts", true);
 	const nativeCalls: string[] = [];
 	const wav = new Uint8Array(44);
 	wav.set(new TextEncoder().encode("RIFF"));
@@ -30,6 +23,17 @@ function combinedFixture() {
 					(p: { name: string }) => p.name !== "llm",
 				),
 				embeddingProvider,
+				// A stale catalog must not bring either retired service into the voice connection.
+				{
+					name: "old-voice",
+					capability: "speech.tts.english",
+					protocol: "openai.audio-speech.v1",
+				},
+				{
+					name: "old-classifier",
+					capability: "decision.sentence-language",
+					protocol: "larm.system-one.v1",
+				},
 			];
 			return Response.json(catalog);
 		}
@@ -40,17 +44,12 @@ function combinedFixture() {
 		if (path.includes("server-issued-") || path === "/v1/chat/completions")
 			return llm.config.fetch(input, init);
 		if (path.endsWith("/audio/voices")) {
-			const english =
-				new URL(String(input)).searchParams.get("model") ===
-				"model-tts-english";
+			expect(new URL(String(input)).searchParams.get("model")).toBe(
+				"model-tts",
+			);
 			return Response.json({
-				default_voice: english ? "Rosie" : "fixture-voice",
-				voices: [
-					{
-						id: english ? "Rosie" : "fixture-voice",
-						voice_presentation: "feminine",
-					},
-				],
+				default_voice: "fixture-voice",
+				voices: [{ id: "fixture-voice" }],
 			});
 		}
 		if (path === "/shared-provider/v1/embed") {
@@ -66,19 +65,11 @@ function combinedFixture() {
 				embeddings: [[1, ...Array(511).fill(0)]],
 			});
 		}
-		if (
-			path.startsWith("/system-one/") ||
-			path === "/tts-english/v1/audio/speech"
-		) {
-			const name = path.split("/")[1];
+		if (path.startsWith("/system-one/")) {
 			expect(new Headers(init?.headers).get("authorization")).toBe(
-				`Bearer secret-${name}-1`,
+				"Bearer secret-system-one-1",
 			);
-			nativeCalls.push(name!);
-			if (name === "tts-english") {
-				expect(JSON.parse(String(init?.body)).voice).toBe("Rosie");
-				return new Response(wav);
-			}
+			nativeCalls.push("system-one");
 			return Response.json({ decisions: { attitude: "none" } });
 		}
 		if (path.startsWith("/asr/") || path.startsWith("/tts/")) {
@@ -141,9 +132,7 @@ test("managed LLMs coexist with ASR, TTS, attitude and embedding in the shared n
 		);
 		expect(await p.transcribe(f.wav, signal)).toBe("こんにちは");
 		expect(await p.speak("確認", signal)).toHaveLength(44);
-		expect(
-			await p.speak("Check", signal, { speechLanguage: "en" }),
-		).toHaveLength(44);
+		expect(await p.speak("Check", signal)).toHaveLength(44);
 		await p.judge!(
 			{ current_chunk: "確認" },
 			{
@@ -161,8 +150,6 @@ test("managed LLMs coexist with ASR, TTS, attitude and embedding in the shared n
 			"asr",
 			"tts",
 			"system-one",
-			"tts-english",
-			"language-fixture",
 			"embedding",
 		]);
 		expect(f.audio.requests[0]).not.toHaveProperty("contextTokens");
@@ -170,7 +157,7 @@ test("managed LLMs coexist with ASR, TTS, attitude and embedding in the shared n
 			"embedding",
 			"asr",
 			"tts",
-			"tts-english",
+			"tts",
 			"system-one",
 		]);
 		expect(f.llm.creates).toHaveLength(2);

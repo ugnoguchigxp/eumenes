@@ -1,3 +1,4 @@
+import { type TurnLog } from "./turn-log";
 import type { RunViewing } from "../../dialogue/contracts";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Database } from "bun:sqlite";
@@ -204,6 +205,7 @@ function watchSpokenAnswer({
 }
 
 export function createVoiceResponder({
+	summary,
 	store,
 	dialogue,
 	turns,
@@ -213,6 +215,7 @@ export function createVoiceResponder({
 	linkRunInTransaction,
 	clock,
 }: {
+	summary: TurnLog;
 	store: SqliteStore;
 	dialogue: DialogueService;
 	turns: Pick<
@@ -263,6 +266,7 @@ export function createVoiceResponder({
 			throw error;
 		}
 
+		summary.linked(turn.utteranceId, run.id, run.jobId);
 		const snapshot = store.read((db) =>
 			turns.snapshotFor?.(db, turn.utteranceId),
 		);
@@ -324,7 +328,7 @@ export function createVoiceResponder({
 					},
 				};
 				live.speech = startSpeech();
-				log.info("voice.synthesis_started", { runId: run.id });
+				log.debug("voice.synthesis_started", { runId: run.id });
 				({ unsubscribeBody, unsubscribe } = watchSpokenAnswer({
 					bindings: live,
 					dialogue,
@@ -377,10 +381,20 @@ export function createVoiceResponder({
 				throw new Error(final?.error ?? "dialogue_incomplete");
 			// The generation chose not to speak (ContextWindow section 2): the turn ends quietly, not as a failure.
 			const screenOnly = dialogue.answerScreenOnly?.(run.id) ?? false;
+			summary.answered(
+				turn.utteranceId,
+				screenOnly
+					? "screen_only"
+					: !final.answerMessageId
+						? "no_answer"
+						: !live.speech
+							? "auto_speak_disabled"
+							: undefined,
+			);
 			if (screenOnly || !final.answerMessageId) {
 				live.speechController.abort();
 				audio.delete(turn.utteranceId);
-				log.info("voice.synthesis_skipped", {
+				log.debug("voice.synthesis_skipped", {
 					runId: run.id,
 					reason: screenOnly ? "screen_only" : "no_answer",
 				});
@@ -394,7 +408,7 @@ export function createVoiceResponder({
 			const answer = dialogue.answerText(run.id);
 			if (!answer) throw new Error("answer_missing");
 			if (!live.speech) {
-				log.info("voice.synthesis_skipped", {
+				log.debug("voice.synthesis_skipped", {
 					runId: run.id,
 					reason: "auto_speak_disabled",
 				});
@@ -415,7 +429,7 @@ export function createVoiceResponder({
 			await live.speech.work;
 			if (controller.signal.aborted) return;
 			if (live.speech.error) throw live.speech.error;
-			log.info("voice.synthesis_completed", {
+			log.debug("voice.synthesis_completed", {
 				runId: run.id,
 				count: live.speech.chunks.size,
 			});

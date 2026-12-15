@@ -126,14 +126,14 @@ function useStableVoiceActions(deps: {
 		const id = machine.get().current;
 		if (!id) return;
 		machine.dispatch({ type: "turn_released" });
-		void client.voiceCancel(id).catch(() => {});
+		void client.voiceCancel(id, "interrupted").catch(() => {});
 	}, [cancelPlayback, releaseResponse, machine, client, controller]);
 	const takeInputOwnershipStable = useCallback(() => {
 		const { active: isActive, recognitionId: recId } = actionsRef.current;
 		if (!isActive && !recId) return;
+		inputSession.hold("edited");
 		actionsRef.current.pause();
 		const id = inputSession.submittedId();
-		inputSession.hold("edited");
 		setRecognitionId(null);
 		setInputVersion((v) => v + 1);
 		const cleanup = (upload.current?.tail ?? Promise.resolve())
@@ -209,6 +209,7 @@ export function useVoiceDialogue(
 	);
 	const [inputVersion, setInputVersion] = useState(0);
 	const [recognitionId, setRecognitionId] = useState<string | null>(null);
+	const [preview, setPreview] = useState<VoiceTurn>();
 	const [turnId, setTurnId] = useState<string | null>(null);
 	const [issue, setError] = useState<VoiceIssue | null>(null);
 	const [active, setActive] = useState(false);
@@ -347,6 +348,30 @@ export function useVoiceDialogue(
 				...next,
 			});
 			upload.current = { token: sessionToken, tail: Promise.resolve() };
+			const uploader = createSegmentUploader({
+				client,
+				screenId,
+				inputSession,
+				setPreview,
+				onInputDisconnect,
+				cache,
+				machine,
+				candidate,
+				upload,
+				inputs,
+				replacement,
+				setInputVersion,
+				setRecognitionId,
+				submitted,
+				setTurnId,
+				setError,
+				closeInactiveSession: () => stop(false),
+				suspendInput,
+				cancelPlayback,
+				live: () => live() && !machine.get().session?.inactive,
+				inputLive,
+				sessionToken,
+			});
 			const audio = createAudio(
 				(state) => {
 					if (live() && state.error !== voiceDetectorErrorCode)
@@ -361,42 +386,14 @@ export function useVoiceDialogue(
 					void client
 						.voiceSpeechStarted(next.id, next.generation, screenId)
 						.catch(() => {});
-					const nextCandidate = {
-						id: crypto.randomUUID(),
-					};
-					candidate.current = nextCandidate;
-					inputSession.begin(nextCandidate.id);
-					setError(null);
-					setInputVersion((v) => v + 1);
-					setRecognitionId(nextCandidate.id);
+					uploader.begin();
 				},
-				createSegmentUploader({
-					client,
-					cache,
-					machine,
-					candidate,
-					upload,
-					inputs,
-					replacement,
-					setInputVersion,
-					setRecognitionId,
-					submitted,
-					setTurnId,
-					setError,
-					closeInactiveSession: () => stop(false),
-					suspendInput,
-					cancelPlayback,
-					live: () => live() && !machine.get().session?.inactive,
-					inputLive,
-					sessionToken,
-				}),
+				uploader.submit,
 				{
 					...options.current,
+					onPcm: uploader.push,
 					onDiscard: () => {
-						if (!inputLive() || !candidate.current) return;
-						candidate.current = null;
-						setRecognitionId(inputSession.discardCapture());
-						setInputVersion((v) => v + 1);
+						if (inputLive()) uploader.discard();
 					},
 					// Without barge-in nothing may interrupt a reply, so it must not be heard either.
 					halfDuplex: () => options.current?.bargeIn === false,
@@ -447,6 +444,7 @@ export function useVoiceDialogue(
 		setRecognitionId(null);
 		inputSession.reset();
 		clearTimeout(inputDeadline.current);
+		void candidate.current?.stream?.discard();
 		candidate.current = null;
 		cancelPlayback();
 		const active = machine.get().session;
@@ -469,6 +467,7 @@ export function useVoiceDialogue(
 		if (!audio?.pauseInput) return stop();
 		// The controller stages the last spoken segment before detaching the mic.
 		audio.pauseInput();
+		void candidate.current?.stream?.discard();
 		inputEnabled.current = false;
 		setActive(false);
 		candidate.current = null;
@@ -478,6 +477,7 @@ export function useVoiceDialogue(
 		if (!inputEnabled.current) return;
 		inputEnabled.current = false;
 		setActive(false);
+		void candidate.current?.stream?.discard();
 		controller.current?.pauseInput?.();
 		candidate.current = null;
 		if (inputSession.isCapturing())
@@ -498,6 +498,7 @@ export function useVoiceDialogue(
 	useEffect(
 		() => () => {
 			clearTimeout(inputDeadline.current);
+			void candidate.current?.stream?.discard();
 			void controller.current?.stop();
 			cancelPlayback();
 			const active = machine.get().session;
@@ -508,7 +509,7 @@ export function useVoiceDialogue(
 		},
 		[client, machine, cancelPlayback],
 	);
-	const transcription = useTranscription(turn.data, recognitionId);
+	const transcription = useTranscription(turn.data, recognitionId, preview);
 	const currentInput =
 		turn.data?.utteranceId === recognitionId ? turn.data : undefined;
 	const recognizing =

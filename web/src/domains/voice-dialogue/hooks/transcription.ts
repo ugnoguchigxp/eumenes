@@ -27,6 +27,7 @@ function observe(previous: Snapshot | null, turn: VoiceTurn | undefined) {
 export function useTranscription(
 	turn: VoiceTurn | undefined,
 	recognitionId: string | null,
+	preview?: VoiceTurn,
 ) {
 	const [saved, setSaved] = useState<Snapshot | null>(null);
 	useEffect(() => {
@@ -42,6 +43,11 @@ export function useTranscription(
 		["failed", "cancelled", "interrupted"].includes(snapshot.turn.status)
 	)
 		return null;
+	if (preview?.utteranceId === recognitionId && !current) {
+		if (preview.status !== "recognizing") return null;
+		const text = join(pendingText(snapshot), preview.text);
+		return text ? { id: recognitionId, text } : null;
+	}
 	const text = current
 		? snapshot.turn.status === "recognizing"
 			? join(snapshot.prefix, snapshot.turn.text)

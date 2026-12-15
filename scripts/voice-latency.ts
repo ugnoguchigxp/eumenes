@@ -49,6 +49,7 @@ type Input = {
 	sources: Set<string>;
 	failures: string[];
 };
+const turns: LogEntry[] = [];
 const inputs = new Map<string, Input>();
 const gaps = new Map<string, { at: number; gap: number[]; late: number[] }>();
 const input = (id: string) => {
@@ -70,7 +71,8 @@ await createLogReader(file).read((entry) => {
 	if (at === undefined || at < since) return;
 	const id = String(entry.utteranceId ?? entry.subjectId ?? "");
 	if (!/^[0-9a-f-]{36}$/.test(id)) return;
-	if (entry.event === "voice.chunk_gap") {
+	if (entry.event === "voice.turn_summary") turns.push(entry);
+	else if (entry.event === "voice.chunk_gap") {
 		const found = gaps.get(id) ?? { at, gap: [], late: [] };
 		found.gap.push(num(entry.gapMs));
 		found.late.push(num(entry.fetchLateMs));
@@ -94,8 +96,28 @@ await createLogReader(file).read((entry) => {
 		if (entry.phase === "response_headers")
 			input(id).recognitionMs += num(entry.durationMs);
 	}
-}, /voice\.input_(timing|prepared)|voice\.chunk_gap|"purpose":"asr"/);
+}, /voice\.input_(timing|prepared)|voice\.(chunk_gap|turn_summary)|"purpose":"asr"/);
 
+if (turns.length) {
+	console.log(
+		"Voice turns (ms). ASR starts at recording end. LLM and speech may overlap.",
+	);
+	console.table(
+		turns.slice(-limit).map((entry) => ({
+			time: jstIso(logTimeMs(entry)).slice(11, 19),
+			id: String(entry.utteranceId).slice(0, 8),
+			status: entry.reason ?? entry.status,
+			mode: entry.mode,
+			audio: entry.audioMs,
+			asr: entry.asrMs,
+			llm: entry.llmMs,
+			tts: entry.ttsMs,
+			playback: entry.playbackMs,
+			clauses: entry.count,
+			"gap max": entry.gapMs,
+		})),
+	);
+}
 const rows = [...inputs.entries()]
 	.filter(([, i]) => i.shown)
 	.slice(-limit)
@@ -131,10 +153,8 @@ if (rows.length) {
 		"Input, in ms. end→shown = silence + upload + (asr total + notify+fetch).",
 	);
 	console.table(rows);
-} else
-	console.log(
-		"No voice.input_timing yet: speak once with the updated web, then run again.",
-	);
+} else if (!turns.length)
+	console.log("No voice turns. Detailed input timings require debug logging.");
 const median = (values: number[]) =>
 	[...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 const replies = [...gaps.entries()].slice(-limit).map(([id, g]) => ({
@@ -150,7 +170,7 @@ if (replies.length) {
 		"Replies, in ms: silence between chunks; late = audio arrived after the previous chunk ended.",
 	);
 	console.table(replies);
-} else
+} else if (!turns.length)
 	console.log(
-		"No voice.chunk_gap yet: listen to a reply of two or more chunks with the updated web.",
+		"Detailed gap timings require debug logging and at least two clauses.",
 	);

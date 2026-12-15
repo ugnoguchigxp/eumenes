@@ -18,6 +18,8 @@ import { cloudRequest } from "./cloud";
 import { sessionCallOptions } from "./attempt-record";
 import { reasoningToSend } from "./reasoning-effort";
 
+import { isCapture, RECORDING_MS } from "./execute-types";
+import { runAsr, cloudAudio } from "./asr";
 import type { Input, Request, Source } from "./execute-types";
 
 const log = getLogger("inference");
@@ -51,7 +53,10 @@ export function attemptDuration(r: Request, source: Source) {
 		route(r).cloudAllowed
 			? Math.min(cloudMs, remaining)
 			: 0;
-	return Math.min(configured, Math.max(1, remaining - reserve));
+	return Math.min(
+		configured + (isCapture(r.input) ? RECORDING_MS : 0),
+		Math.max(1, remaining - reserve),
+	);
 }
 
 /**
@@ -69,7 +74,7 @@ export const REASONING_ALLOWANCE_TOKENS = 10_000;
  */
 export const INDEPENDENT_THINKING_HEADROOM_TOKENS = 2800;
 
-/** Provider options and bounded exchange correlation across language, delivery and synthesis. */
+/** Provider options and bounded exchange correlation across delivery and synthesis. */
 export function callOptionsFor(
 	r: Request,
 	attemptId: string,
@@ -269,8 +274,7 @@ export async function chooseTtsDelivery(
 
 	if (
 		delivery.source !== "fallback" &&
-		r.row.snapshot.larm.autoIntonation !== false &&
-		args.callOptions.speechLanguage !== "en"
+		r.row.snapshot.larm.autoIntonation !== false
 	)
 		Object.assign(
 			args.callOptions,
@@ -322,7 +326,9 @@ export async function startWork(
 				contextWindows: env.contextWindows,
 			},
 			row,
-			args.sent,
+			isCapture(args.sent)
+				? await cloudAudio(args.sent, args.attemptSignal)
+				: args.sent,
 			r.selected!.connection,
 			r.selected!.resource,
 			args.attemptSignal,
@@ -349,11 +355,7 @@ export async function startWork(
 			});
 	}
 	if (row.purpose === "asr")
-		return p.transcribe(
-			r.input as Uint8Array,
-			args.attemptSignal,
-			args.callOptions,
-		);
+		return runAsr(r, p, args.attemptSignal, args.callOptions);
 	return p.speak(args.sent as string, args.attemptSignal, args.callOptions);
 }
 
@@ -415,11 +417,9 @@ export function voiceAdoption(
 	r: Request,
 	source: Source,
 	delivery: SpeechDelivery,
-	language?: "ja" | "en",
 ): VoiceAdoption | undefined {
 	if (r.row.purpose !== "tts") return undefined;
-	if (source !== "larm" || language === "en")
-		return { tone: null, application: "unmeasured" };
+	if (source !== "larm") return { tone: null, application: "unmeasured" };
 	if (r.row.snapshot.larm.autoIntonation === false)
 		return { tone: null, application: "manual" };
 	if (delivery.source !== "fallback")

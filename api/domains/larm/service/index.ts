@@ -1,4 +1,4 @@
-import { transcribeWav } from "./transcription";
+import { createTranscriber } from "./transcriber";
 import { measureStage } from "../../../infrastructure/performance";
 import { gzipFetch, plainFetch } from "./gzip-fetch";
 import type { Capability, LarmPort, LarmCallOptions } from "../contracts";
@@ -319,12 +319,8 @@ export function createLarm(config: LarmConfig): LarmPort {
 			const call = () => judgeOnce(state, questions, signal);
 			return config.judgeActivity?.track(call, signal) ?? call();
 		},
-		async voices(signal, language) {
-			return withProvider(
-				language === "en" ? "tts-english" : "tts",
-				signal,
-				(p) => readVoices(p, signal),
-			);
+		async voices(signal) {
+			return withProvider("tts", signal, (p) => readVoices(p, signal));
 		},
 		async connect() {
 			if (config.llmConnection === false) {
@@ -364,11 +360,8 @@ export function createLarm(config: LarmConfig): LarmPort {
 				providers: lease
 					? [...leases.providers().values()]
 							.filter(
-								(p): p is Provider & { name: Capability | "tts-english" } =>
-									p.name === "llm" ||
-									p.name === "asr" ||
-									p.name === "tts" ||
-									p.name === "tts-english",
+								(p): p is Provider & { name: Capability } =>
+									p.name === "llm" || p.name === "asr" || p.name === "tts",
 							)
 							.map((p) => ({
 								name: p.name,
@@ -397,19 +390,17 @@ export function createLarm(config: LarmConfig): LarmPort {
 			answer(messages, signal, undefined, options),
 		answerStream: answer,
 		prepareVoice: (signal) => connect(["asr"], signal).then(() => {}),
-		transcribe(wav, signal, options) {
-			// The user has spoken: the conversation's answer comes next, so its connection is freed now.
-			yielding.preempt();
-			return withProvider("asr", signal, (p, connectionId) =>
-				transcribeWav(p, wav, infer, signal, connectionId, options),
-			);
-		},
+		...createTranscriber(
+			withProvider,
+			infer,
+			lifetime.signal,
+			yielding.preempt,
+		),
 		speak: createSpeechSynthesizer({
 			lifetime: lifetime.signal,
 			socket,
 			withProvider,
 			infer,
-			japaneseVoice: () => leases.current("tts")?.providers.get("tts"),
 			readVoices,
 			voiceCatalogs,
 			config,

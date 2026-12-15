@@ -62,13 +62,14 @@ test.each([
 		}
 		vi.stubGlobal("AudioContext", Context);
 		let half = mode === "half-duplex";
+		const onPcm = vi.fn();
 		let speech = 0,
 			segments = 0;
 		const audio = createAudioController(
 			() => {},
 			() => speech++,
 			() => segments++,
-			{ keepAlive: false, halfDuplex: () => half, silenceMs: 700 },
+			{ keepAlive: false, halfDuplex: () => half, silenceMs: 700, onPcm },
 		);
 		await audio.start();
 		const feed = (value: number) =>
@@ -93,6 +94,7 @@ test.each([
 			expect(gains[0]!.setTargetAtTime).not.toHaveBeenCalled();
 		const first = gated ? 0 : 1;
 		expect([speech, segments]).toEqual([first, first]);
+		expect(onPcm.mock.calls.length > 0).toBe(!gated);
 		sources[0]?.onended?.();
 		utterance();
 		const second = gated ? 0 : 2;
@@ -107,12 +109,15 @@ test.each([
 		});
 		const replyGain = gains.at(-1)!;
 		expect(replyGain.value).toBe(0.6);
+		onPcm.mockClear();
 		// Barge-in over our own reply takes clearer, longer speech (0.4 s) than a normal start.
 		utterance(7);
 		expect([speech, segments]).toEqual([second + 1, second + 1]);
 		expect(replyGain.setTargetAtTime).not.toHaveBeenCalled();
+		expect(onPcm).not.toHaveBeenCalled();
 		for (let i = 0; i < 12; i++) feed(0.2);
 		expect(speech).toBe(second + 2);
+		expect(onPcm).toHaveBeenCalled();
 		expect(replyGain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(
 			0.006,
 			0,

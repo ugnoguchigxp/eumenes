@@ -46,7 +46,7 @@ test("a forced cut never splits an emoji into broken halves", () => {
 		false,
 	);
 });
-test("finished clauses split at Japanese/English boundaries for every token split", () => {
+test("mixed clauses stay intact across every token split", () => {
 	const source =
 		"設定は Open the settings で変えます。API キーは Docker に入れます。Thank you for waiting.";
 	for (let split = 0; split <= source.length; split++) {
@@ -56,11 +56,34 @@ test("finished clauses split at Japanese/English boundaries for every token spli
 			...sentences.append(source, true),
 		];
 		expect(chunks).toEqual([
-			"設定は",
-			"Open the settings",
-			"で変えます。",
+			"設定は Open the settings で変えます。",
 			"API キーは Docker に入れます。",
 			"Thank you for waiting.",
 		]);
 	}
+});
+
+test.each([
+	"the men は来ました",
+	"これは version 2.0 of the app です",
+	"これは Docker と Open the settings です。",
+	"彼は「Thank you so much」と言った",
+	"（see the docs）を参照",
+	"日本語のあとにEnglish wordsが続く",
+	"Open the door「API」look at it です",
+	"Café au lait は好き",
+	"ＡＢＣ は全角です",
+	"API キーを入れます",
+	"iPhone と JavaScript と GitHub",
+	"MP3 と H2O の話",
+	"OK",
+	"Hello!",
+])("one spoken clause preserves the original text: %s", (clause) => {
+	expect(new SpeechSentences().append(clause, true)).toEqual([clause]);
+});
+
+test("punctuation does not create standalone speech requests", () => {
+	expect(new SpeechSentences().append("…！？Hello!。…", true)).toEqual([
+		"Hello!",
+	]);
 });

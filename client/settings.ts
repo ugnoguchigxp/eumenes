@@ -30,13 +30,8 @@ export function settingsClient(t: Transport) {
 				"/api/settings/excalidraw",
 				json(excalidrawConnectionInput.parse(input), "PUT"),
 			),
-		larmVoices: async (signal?: AbortSignal, language?: "ja" | "en") =>
-			callJson(
-				t,
-				ttsVoicesSchema,
-				withQuery("/api/inference/voices", { language }),
-				{ signal },
-			),
+		larmVoices: async (signal?: AbortSignal) =>
+			callJson(t, ttsVoicesSchema, "/api/inference/voices", { signal }),
 		settings: async () => callJson(t, settingsSchema, "/api/settings"),
 
 		applySettings: async (input: ApplySettings) =>

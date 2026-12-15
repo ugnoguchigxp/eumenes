@@ -207,69 +207,50 @@ test("settings_requests keeps only the newest 64 requests", async () => {
 	);
 });
 
-test("old settings keep English speech routing disabled and English settings persist independently", async () => {
+const retiredSpeechSettings = {
+	sentenceLanguageEnabled: true,
+	sentenceLanguageProvider: "catalog-language",
+	englishSpeechEnabled: true,
+	englishVoice: "legacy-voice",
+	englishMasculineVoice: "legacy-alternate",
+	englishSpeed: 1.2,
+};
+
+test("new settings do not accept language routing or separate voice options", async () => {
 	const h = await setup();
 	const value = h.settings.get();
-	expect(value.larm.englishSpeechEnabled ?? false).toBe(false);
-	const japanese = {
-		voice: value.larm.voice,
-		style: value.larm.style,
-		speed: value.larm.speed,
-	};
-	Object.assign(value.larm, {
-		englishSpeechEnabled: true,
-		englishVoice: "Rosie",
-		englishMasculineVoice: "Jasper",
-		englishSpeed: 1.2,
-	});
-	await h.settings.apply({
-		requestId: crypto.randomUUID(),
-		expectedRevision: value.revision,
-		settings: value,
-		keys: [],
-	});
-	const reopened = await createSettings(h.store, { dbPath: h.dbPath, env: {} });
-	expect(readStoredLarm(h.dbPath)).toEqual(reopened.get().larm);
-	expect(reopened.get().larm.voice).toBe(japanese.voice);
-	expect(reopened.get().larm.style).toBe(japanese.style);
-	expect(reopened.get().larm.speed).toBe(japanese.speed);
-	expect(reopened.get().larm).toMatchObject({
-		englishSpeechEnabled: true,
-		englishVoice: "Rosie",
-		englishMasculineVoice: "Jasper",
-		englishSpeed: 1.2,
-	});
-	for (const englishSpeed of [0, 3, Infinity])
+	for (const [key, field] of Object.entries(retiredSpeechSettings))
 		expect(
 			settingsSchema.safeParse({
 				...value,
-				larm: { ...value.larm, englishSpeed },
+				larm: { ...value.larm, [key]: field },
 			}).success,
 		).toBe(false);
 });
 
-test("a stored sentence-language switch migrates to englishSpeechEnabled and drops the classifier selector", async () => {
+test("both generations of stored speech routing are removed without resetting the selected voice", async () => {
 	const h = await setup();
-	const raw = JSON.parse(
-		(
-			h.store.read((db) =>
-				db.query("SELECT document FROM settings_document WHERE id=1").get(),
-			) as { document: string }
-		).document,
-	);
-	raw.larm.sentenceLanguageEnabled = true;
-	raw.larm.sentenceLanguageProvider = "catalog-language";
+	const raw = h.settings.get();
+	const larm: Settings["larm"] = {
+		...raw.larm,
+		voice: "selected-voice",
+		style: "normal",
+		streamVoice: "selected-stream",
+		speed: 1.3,
+		speechTransport: "http",
+	};
 	await h.store.write((db) => {
 		db.query("UPDATE settings_document SET document=? WHERE id=1").run(
-			JSON.stringify(raw),
+			JSON.stringify({ ...raw, larm: { ...larm, ...retiredSpeechSettings } }),
 		);
 	});
-	const migrated = readStoredLarm(h.dbPath);
-	expect(migrated.englishSpeechEnabled).toBe(true);
-	expect(migrated).not.toHaveProperty("sentenceLanguageEnabled");
-	expect(migrated).not.toHaveProperty("sentenceLanguageProvider");
+	expect(readStoredLarm(h.dbPath)).toEqual(larm);
 	const reopened = await createSettings(h.store, { dbPath: h.dbPath, env: {} });
-	expect(reopened.get().larm).toEqual(migrated);
+	expect(reopened.get().larm).toEqual(larm);
+	const stored = h.store.read((db) =>
+		db.query("SELECT document FROM settings_document WHERE id=1").get(),
+	) as { document: string };
+	expect(JSON.parse(stored.document).larm).toEqual(larm);
 });
 
 test("a stored speech route that preferred LARM with a cloud fallback becomes LARM only; other purposes keep their fallback", async () => {

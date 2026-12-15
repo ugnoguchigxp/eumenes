@@ -3,7 +3,7 @@ import type { Provider } from "./profiles";
 import { pcmWriter } from "./speech-pcm";
 
 type Open = (url: string, headers: Record<string, string>) => WebSocket;
-const openSocket: Open = (url, headers) => {
+export const openSocket: Open = (url, headers) => {
 	// Bun's backend WebSocket constructor accepts headers, unlike the browser implementation.
 	const Socket = WebSocket as unknown as new (
 		url: string,
@@ -215,7 +215,7 @@ function exchange(
 				armIdleTimeout();
 				utterance.sent?.();
 				send("text", { text });
-				// One confirmed language segment per id: no inter-token flush or audio wait.
+				// Send one complete clause per id without waiting for audio between tokens.
 				send("finish");
 				return;
 			}

@@ -9,6 +9,11 @@ export const voiceStartSchema = z.object({
 	generation: z.number().int().positive(),
 	screenId: z.uuid().optional(),
 });
+export const captureSchema = voiceStartSchema.extend({
+	utteranceId: z.uuid(),
+	sequence: z.number().int().positive(),
+});
+export type Capture = z.infer<typeof captureSchema>;
 export const voiceSessionStatusSchema = z.object({ active: z.boolean() });
 export const sampleInputSchema = z
 	.object({
@@ -50,6 +55,8 @@ export const voiceTurnSchema = z.object({
 	runId: z.string().nullable(),
 	error: z.string().nullable(),
 	revision: z.number().int(),
+	/** Number of the volatile snapshot only. Never authorizes a commit. */
+	asrRevision: z.number().int().nonnegative().optional(),
 	/** Changes when the same turn replaces its queued speech. */
 	audioGeneration: z.number().int().nonnegative().optional(),
 	audioChunks: z
@@ -94,6 +101,8 @@ export const replaySentencesSchema = z.object({
 
 /** HTTP status of each error code this domain throws; merged by `api/application/error-status.ts`. */
 export const errorStatus = {
+	voice_pcm_invalid: 400,
+	voice_pcm_out_of_order: 409,
 	voice_sequence_out_of_order: 409,
 	voice_utterance_conflict: 409,
 	voice_sequence_invalid: 400,
@@ -144,10 +153,14 @@ export type InputTiming = z.infer<typeof inputTimingSchema>;
  * and how late its audio arrived relative to that end (ms, numbers only).
  */
 export const chunkPlayedSchema = z
-	.object({ gapMs: ms, fetchLateMs: ms, audible: z.boolean() })
+	.object({ gapMs: ms, fetchLateMs: ms, playbackMs: ms, audible: z.boolean() })
 	.partial()
 	.strict();
-export type ChunkGap = { gapMs: number; fetchLateMs: number };
+export type ChunkGap = {
+	gapMs: number;
+	fetchLateMs: number;
+	playbackMs?: number;
+};
 export const inputCommitSchema = z
 	.object({
 		pcm: z.literal(true).optional(),

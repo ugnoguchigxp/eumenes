@@ -108,7 +108,9 @@ for (const recognized of [false, true, "failed"])
 				receivers.get(ids[1]!)!(await client.voiceTurn(ids[1]!));
 			});
 			if (recognized === true) {
-				await waitFor(() => expect(voiceCancel).toHaveBeenCalledWith(ids[0]));
+				await waitFor(() =>
+					expect(voiceCancel).toHaveBeenCalledWith(ids[0], "interrupted"),
+				);
 				expect(voiceCancel).toHaveBeenCalledTimes(1);
 			} else {
 				await waitFor(() =>

@@ -4,6 +4,12 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
+2026-12-15　[読み上げで言語による切り替えを廃止](single-tts-2026-12-15.md)・[読み上げの区切りと読み方辞書](../docs/larm.md#読み上げの区切りと読み方辞書)。
+
+2026-12-15　[通常音声対話のログ集約](voice-turn-logging-2026-12-15.md)・[運用ログの見方](../docs/logging.md#音声対話の1往復)。
+
+2026-12-15　[通常音声の逐次認識](streaming-asr-2026-12-15.md)・[固定試験と実 LARM の比較](verification/streaming-asr-2026-12-15.md)　実機器の3往復は未受入。
+
 2026-12-13　初回実装済み　[自発行動の改善計画](agency-initiative-improvement-plan-2026-12-13.md)・[実装と受入結果](verification/agency-initiative-implementation-2026-12-13.md)　[初回調査と修正](agency-initiative-2026-12-13.md)・[再レビュー](verification/agency-initiative-review-2026-12-13.md)。調査済みと判定された後の再検討、記憶更新時の再計画、質問待ちと伝達結果の確認。
 
 2026-12-13　[Web Blender への集約の実装計画](web-blender-implementation-plan-2026-12-13.md)・[設計と互換性確認](web-blender-consolidation-2026-12-13.md)　作品管理・旧作と下書きの引継ぎ、実測・書き出し、旧担当の廃止。[実装結果と確認範囲](verification/web-blender-consolidation-2026-12-13.md)。
@@ -290,7 +296,7 @@
 | [research-and-history-tools-implementation-plan-2026-10-10.md](.archived/research-and-history-tools-implementation-plan-2026-10-10.md) | P0〜P5 と全体検証は通過。実モデル再受入は記録上未完了 |
 | [world-steward-implementation-plan-2026-10-14.md](.archived/world-steward-implementation-plan-2026-10-14.md) | World と steward の接続。fixture 通過。live は一部 |
 | [world-research-subagent-2026-10-15.md](.archived/world-research-subagent-2026-10-15.md) | World 照会を調査担当へ移した設計。fixture 通過。live は修正後に2問合格 |
-| [regex-speech-language-routing-plan-2026-10-16.md](.archived/regex-speech-language-routing-plan-2026-10-16.md) | 日英区間の読み上げ。実装と fixture 検証済み。live と実機器は未実施 |
+| [regex-speech-language-routing-plan-2026-10-16.md](.archived/regex-speech-language-routing-plan-2026-10-16.md) | 日英区間の振り分けは[2026-12-15 に廃止](single-tts-2026-12-15.md) |
 | [settings-openui-redesign-2026-10-12.md](.archived/settings-openui-redesign-2026-10-12.md) | 設定入口の全体設計。旧 `SettingsPage` は削除済み |
 | [settings-openui-definition-storage-2026-10-12.md](.archived/settings-openui-definition-storage-2026-10-12.md) | 設定項目の保存先設計。データドリブン設定が後続の実装 |
 | [settings-data-driven-design-2026-10-14.md](.archived/settings-data-driven-design-2026-10-14.md) | P1〜P4 の実装記録あり。実 LARM の接続確認は未実施 |

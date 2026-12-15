@@ -1,6 +1,7 @@
 export type { ChatMessage, ChatImage, ChatInput } from "./contracts/chat-input";
 export type {
 	LarmPort,
+	AsrStream,
 	LarmExchange,
 	LarmCallOptions,
 	LarmStatus,

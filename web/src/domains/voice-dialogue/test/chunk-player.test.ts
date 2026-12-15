@@ -83,10 +83,14 @@ it("fetches every listed chunk at once, plays the next without waiting for the p
 	await vi.waitFor(() => expect(starts).toHaveLength(2));
 	now = 1040;
 	starts[1]!();
+	now = 1540;
 	endings[1]!();
 	await vi.waitFor(() => expect(played).toHaveLength(2));
-	expect(played[0]).toEqual({ index: 0, gap: undefined });
-	expect(played[1]).toEqual({ index: 1, gap: { gapMs: 40, fetchLateMs: 0 } });
+	expect(played[0]).toEqual({ index: 0, gap: { playbackMs: 1000 } });
+	expect(played[1]).toEqual({
+		index: 1,
+		gap: { gapMs: 40, fetchLateMs: 0, playbackMs: 500 },
+	});
 	releaseReport();
 });
 

@@ -232,6 +232,7 @@ export function createInference(
 		active,
 		cooldown,
 		speechLane: createSpeechLane(),
+		asrLane: createSpeechLane(),
 		collectionAdoptions,
 		contextWindows,
 		port,

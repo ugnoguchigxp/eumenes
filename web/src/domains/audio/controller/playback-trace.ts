@@ -7,7 +7,7 @@ export function createPlaybackTrace() {
 		const playbackId = crypto.randomUUID();
 		return (stage: string) => {
 			try {
-				console.info(
+				console.debug(
 					"eumenes.audio_playback",
 					JSON.stringify({
 						controllerId,

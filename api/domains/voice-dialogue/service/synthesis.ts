@@ -1,3 +1,4 @@
+import { type TurnLog } from "./turn-log";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
 import type { TtsInference } from "../../inference";
@@ -11,6 +12,7 @@ import { getLogger } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
 
 export function createSpeechSynthesis({
+	summary,
 	store,
 	dialogue,
 	tts,
@@ -20,6 +22,7 @@ export function createSpeechSynthesis({
 	makeRoomForSpeech,
 	stream,
 }: {
+	summary: TurnLog;
 	store: SqliteStore;
 	dialogue: DialogueService;
 	tts: Omit<TtsInference, "speakWithDelivery">;
@@ -48,7 +51,7 @@ export function createSpeechSynthesis({
 			sequence,
 			clock,
 			confirmed: (count) =>
-				log.info("voice.clause_confirmed", {
+				log.debug("voice.clause_confirmed", {
 					utteranceId: id,
 					runId,
 					generation,
@@ -59,6 +62,7 @@ export function createSpeechSynthesis({
 				canSpeak(id, runId, controller.signal),
 			stream: () => stream(id, generation, controller.signal),
 			async synthesize(text, n, clausePreparation, signal, write) {
+				const started = performance.now();
 				const requestId = tts.captureSpeechChunkInTransaction
 					? await store.write((db) =>
 							tts.captureSpeechChunkInTransaction!(db, id, n),
@@ -82,6 +86,7 @@ export function createSpeechSynthesis({
 				const wav = receipt
 					? (receipt.value as Uint8Array)
 					: await tts.speak(text, signal);
+				summary.speech(id)?.synthesized(started);
 				return { requestId, receipt, wav };
 			},
 			publish(_chunk, { receipt }, adopt) {
@@ -109,7 +114,7 @@ export function createSpeechSynthesis({
 			},
 			ready(chunk, first, elapsedMs) {
 				if (first)
-					log.info("voice.first_chunk_ready", {
+					log.debug("voice.first_chunk_ready", {
 						utteranceId: id,
 						runId,
 						inferenceId: chunk.requestId,

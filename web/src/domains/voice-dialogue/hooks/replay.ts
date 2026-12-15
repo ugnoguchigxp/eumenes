@@ -13,6 +13,7 @@ import {
 	createRunSpeechSource,
 	type RunSpeechSource,
 } from "./run-speech-source";
+import { playbackDuration } from "./audio-timing";
 import { playClause } from "./play-clause";
 
 type Run = { abort: AbortController; automatic: boolean };
@@ -261,6 +262,7 @@ export function useReplay(
 					if (!current()) continue;
 					const volume = clampedVolume(latest.current.settings.outputVolume);
 					const key = `stream:${source.runId}:${chunk.index}`;
+					let startedAt: number | undefined;
 					const played = await playClause(
 						target,
 						chunk.wav,
@@ -273,6 +275,7 @@ export function useReplay(
 							timing: { runId: source.runId, chunkIndex: chunk.index },
 							onStarted: () => {
 								if (!current()) return;
+								startedAt = performance.now();
 								gap?.abort();
 								sounding.current = target;
 								setSubtitle(chunk.text);
@@ -313,12 +316,14 @@ export function useReplay(
 					if (chunk.signal.aborted) continue;
 					if (played.interrupted || !played.started) return;
 					// A receipt frees a server slot; its network round trip must not delay ready audio.
-					void chunk.played(volume > 0).catch((error) => {
-						if (!chunk.signal.aborted && valid()) {
-							setError(describeError(error));
-							source.stop();
-						}
-					});
+					void chunk
+						.played(volume > 0, playbackDuration(startedAt))
+						.catch((error) => {
+							if (!chunk.signal.aborted && valid()) {
+								setError(describeError(error));
+								source.stop();
+							}
+						});
 				}
 			} catch (error) {
 				if (valid()) setError(describeError(error));

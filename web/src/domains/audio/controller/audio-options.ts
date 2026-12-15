@@ -18,6 +18,8 @@ export type AudioOptions = {
 	autoGainControl?: boolean;
 	/** Capture was discarded (for example while output becomes half duplex), with no segment to send. */
 	onDiscard?: () => void;
+	/** Headerless mono 16 kHz s16le, from speech confirmation (including pre-roll) through flush. */
+	onPcm?: (bytes: Uint8Array) => void;
 	/**
 	 * Half duplex: while our own speech plays (and briefly after, for output
 	 * latency such as Bluetooth) the microphone is treated as silent, so the

@@ -8,7 +8,6 @@ import {
 	wav,
 	freshSignal,
 	judged,
-	enableEnglishSpeech,
 	cloudSpeech,
 } from "./inference.fixture";
 import { settle, waitFor } from "../../../infrastructure/wait-for";
@@ -234,7 +233,7 @@ test("speak with an override synthesizes with unsaved voice settings without cha
 	});
 	expect(h.settings.get().larm).toEqual(before);
 });
-test("sample voice overrides remain usable with English speech routing enabled; authority uses saved settings", async () => {
+test("an English sample uses the draft voice and keeps the saved settings", async () => {
 	let observed: import("../../larm").LarmCallOptions | undefined;
 	const h = await setup({
 		localSpeech: async (_text, _signal, options) => {
@@ -242,10 +241,9 @@ test("sample voice overrides remain usable with English speech routing enabled; 
 			return wav();
 		},
 	});
-	await enableEnglishSpeech(h);
 	const before = h.settings.get();
 	expect(
-		await h.inference.speak("試聴です。", freshSignal(), {
+		await h.inference.speak("Listen to this sample.", freshSignal(), {
 			voice: "Zundamon",
 			style: "normal",
 			speed: 1.4,
@@ -277,7 +275,6 @@ test("a sample shares the existing port through unrelated saves", async () => {
 			});
 		},
 	});
-	await enableEnglishSpeech(h);
 	const close = spyOn(h.port, "close");
 	const sample = h.inference
 		.speak("試聴です。", freshSignal(), { voice: "Zundamon", speed: 1.1 })
@@ -450,101 +447,74 @@ test("a host delivery holds for a single clause without a judge call; a judged c
 	expect(calls).toBe(1);
 	expect(judged.delivery?.source).not.toBe("host");
 });
-test("each clause routes by the spoken text after dictionary replacement", async () => {
-	const spoken: Array<[string, string | undefined]> = [];
+test("every clause uses the dictionary and ordinary speech delivery once", async () => {
+	const spoken: string[] = [];
+	const prepared: string[] = [];
+	const decisions: string[] = [];
 	const h = await setup({
-		speechText: (text) => text.replace(/\bAPI\b/gi, "エーピーアイ"),
+		speechText: (text) => {
+			prepared.push(text);
+			return text
+				.replace(/\bAPI\b/gi, "エーピーアイ")
+				.replace("waiting", "your patience");
+		},
+		judge: async (state) => {
+			decisions.push(state.current_chunk!);
+			return judged;
+		},
 		localSpeech: async (text, _signal, options) => {
-			spoken.push([text, options?.speechLanguage]);
+			spoken.push(text);
+			expect(options?.intonationScale).toBeGreaterThan(0);
 			return wav();
 		},
 	});
-	await enableEnglishSpeech(h);
-	await h.inference.speakWithDelivery("Open the api settings.", freshSignal());
-	await h.inference.speakWithDelivery("APIを確認します。", freshSignal());
-	await h.inference.speak("Open the settings.", freshSignal());
-	await h.inference.speak(
+	const inputs = [
+		"Open the api settings.",
+		"APIを確認します。",
+		"Open the settings.",
 		"ここで Open the settings を押します。",
-		freshSignal(),
-	);
-	const value = h.settings.get();
-	value.larm.englishSpeechEnabled = false;
-	await h.settings.apply({
-		requestId: crypto.randomUUID(),
-		expectedRevision: value.revision,
-		settings: value,
-		keys: [],
-	});
-	await h.inference.speak("Open the settings.", freshSignal());
+		"Thank you for waiting.",
+	];
+	for (const text of inputs)
+		expect(await h.inference.speak(text, freshSignal())).toEqual(wav());
+	expect(prepared).toEqual(inputs);
 	expect(spoken).toEqual([
-		["Open the エーピーアイ settings.", "ja"],
-		["エーピーアイを確認します。", "ja"],
-		["Open the settings.", "en"],
-		// A mixed request that was not split is spoken by the Japanese voice.
-		["ここで Open the settings を押します。", "ja"],
-		["Open the settings.", undefined],
+		"Open the エーピーアイ settings.",
+		"エーピーアイを確認します。",
+		"Open the settings.",
+		"ここで Open the settings を押します。",
+		"Thank you for your patience.",
 	]);
-	expect(
-		h.inference.usage().filter((r) => r.purpose === "tts" && r.accepted).length,
-	).toBe(5);
-});
-test("without an English voice an English clause keeps its dictionary replacement on the Japanese voice", async () => {
-	const spoken: Array<[string, string | undefined]> = [];
-	const h = await setup({
-		speechText: (text) => text.replace("waiting", "your patience"),
-		localSpeech: async (text, _signal, options) => {
-			if (options?.speechLanguage === "en")
-				throw new Error("speech_tts_target_unavailable");
-			spoken.push([text, options?.speechLanguage]);
-			return wav();
-		},
-	});
-	await enableEnglishSpeech(h);
-	expect(
-		await h.inference.speak("Thank you for waiting.", freshSignal()),
-	).toEqual(wav());
-	expect(spoken).toEqual([["Thank you for your patience.", "ja"]]);
+	expect(decisions).toEqual(spoken);
 	expect(h.calls).toEqual([]);
 	expect(
-		h.inference.usage().filter((r) => r.purpose === "tts" && r.accepted).length,
-	).toBe(1);
+		h.inference.usage().filter((r) => r.purpose === "tts" && r.accepted),
+	).toHaveLength(inputs.length);
 });
-test("an English voice synthesis error is not retried with the Japanese voice", async () => {
-	const languages: Array<string | undefined> = [];
-	const h = await setup({
-		localSpeech: async (_text, _signal, options) => {
-			languages.push(options?.speechLanguage);
-			throw new Error("larm_inference_500");
-		},
-	});
-	await enableEnglishSpeech(h);
-	await expect(
-		h.inference.speak("Thank you for waiting.", freshSignal()),
-	).rejects.toThrow("larm_inference_500");
-	expect(languages).toEqual(["en"]);
-});
-test("a failed LARM clause is not sent to the cloud voice; an English clause without its voice still tries the Japanese voice", async () => {
-	const languages: Array<string | undefined> = [];
-	const h = await setup({
-		localSpeech: async (_text, _signal, options) => {
-			languages.push(options?.speechLanguage);
-			throw new Error(
-				options?.speechLanguage === "en"
-					? "speech_tts_target_unavailable"
-					: "larm_inference_429",
+
+test.each(["larm_inference_500", "larm_inference_429"])(
+	"failed clauses use one LARM attempt with no other voice or cloud retry (%s)",
+	async (code) => {
+		const spoken: string[] = [];
+		const h = await setup({
+			localSpeech: async (text) => {
+				spoken.push(text);
+				throw new Error(code);
+			},
+		});
+		const inputs = [
+			"Thank you for waiting.",
+			"今日は晴れです。",
+			"ここで Open the settings を押します。",
+		];
+		for (const text of inputs)
+			await expect(h.inference.speak(text, freshSignal())).rejects.toThrow(
+				code,
 			);
-		},
-	});
-	await enableEnglishSpeech(h);
-	await expect(
-		h.inference.speak("Thank you for waiting.", freshSignal()),
-	).rejects.toThrow("larm_inference_429");
-	await expect(
-		h.inference.speak("今日は晴れです。", freshSignal()),
-	).rejects.toThrow("larm_inference_429");
-	expect(languages).toEqual(["en", "ja", "ja"]);
-	expect(h.calls.filter((url) => url.endsWith("audio/speech"))).toEqual([]);
-});
+		expect(spoken).toEqual(inputs);
+		expect(h.calls).toEqual([]);
+	},
+);
 
 test("the delivery judge reads the spoken turns only: a kept tool call and its result are not talk", async () => {
 	const states: Array<Record<string, string>> = [];
@@ -601,23 +571,18 @@ test("the delivery judge reads the spoken turns only: a kept tool call and its r
 	]);
 });
 
-test("the negotiated transport follows the dictionary and the Japanese route only, WAV can be restored explicitly", async () => {
-	const calls: Array<[string, string | undefined, string]> = [];
+test("the negotiated transport applies to all text and WAV can be restored explicitly", async () => {
+	const calls: Array<[string, string]> = [];
 	const h = await setup({
 		speechText: (text) => text.replace(/\bAPI\b/g, "エーピーアイ"),
 		localSpeech: async (text, _signal, options) => {
-			calls.push([
-				text,
-				options?.speechLanguage,
-				options?.pcm?.transport ?? "wav",
-			]);
+			calls.push([text, options?.pcm?.transport ?? "wav"]);
 			if (!options?.pcm) return wav();
 			options.pcm.sent?.();
 			options.pcm.write(Uint8Array.of(1, 2));
 			return new Uint8Array();
 		},
 	});
-	await enableEnglishSpeech(h);
 	const frames: number[] = [];
 	const speak = (text: string) =>
 		h.inference.speakWithDelivery(
@@ -627,7 +592,7 @@ test("the negotiated transport follows the dictionary and the Japanese route onl
 			(_id, bytes) => frames.push(...bytes),
 		);
 	await speak("APIを開く、");
-	expect((await speak("open the menu.")).wav).toEqual(wav());
+	await speak("open the menu.");
 	for (const speechTransport of ["http", "wav"] as const) {
 		const settings = h.settings.get();
 		settings.larm.speechTransport = speechTransport;
@@ -637,13 +602,13 @@ test("the negotiated transport follows the dictionary and the Japanese route onl
 			settings,
 			keys: [],
 		});
-		await speak("次。");
+		await speak("次は Open the menu です。");
 	}
 	expect(calls).toEqual([
-		["エーピーアイを開く、", "ja", "websocket"],
-		["open the menu.", "en", "wav"],
-		["次。", "ja", "http"],
-		["次。", "ja", "wav"],
+		["エーピーアイを開く、", "websocket"],
+		["open the menu.", "websocket"],
+		["次は Open the menu です。", "http"],
+		["次は Open the menu です。", "wav"],
 	]);
-	expect(frames).toEqual([1, 2, 1, 2]);
+	expect(frames).toEqual([1, 2, 1, 2, 1, 2]);
 });

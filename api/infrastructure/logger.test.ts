@@ -120,6 +120,75 @@ test("unwritable file leaves structured stderr destination working", () => {
 	expect(JSON.parse(lines[0]!).event).toBe("fixture.continues");
 });
 
+test("a summarized operation changes INFO for its own stages only", async () => {
+	const output = capture();
+	const stages = getLogger("stages");
+	await Promise.all(
+		[true, false].map(async (summarized) =>
+			withLogContext(
+				{
+					debugComponents: summarized ? ["stages"] : undefined,
+					runId: summarized ? "voice" : "other",
+				},
+				async () => {
+					await Bun.sleep(1);
+					stages.info("stage.done");
+					stages.warn("stage.slow");
+					stages.error("stage.failed");
+					getLogger("separate").info("separate.done");
+				},
+			),
+		),
+	);
+	const levels = (id: string) =>
+		output
+			.entries()
+			.filter((e) => e.runId === id)
+			.map((e) => e.level);
+	expect(levels("voice")).toEqual(["debug", "warn", "error", "info"]);
+	expect(levels("other")).toEqual(["info", "warn", "error", "info"]);
+	expect(output.lines.join("")).not.toContain("debugComponents");
+});
+
+test("voice transport successes stay at debug and failures keep their severity", async () => {
+	const output = capture();
+	const app = createApp({
+		token: "fixture",
+		origin: "http://fixture",
+		modules: [],
+	});
+	app.post("/api/voice/captures/audio", (c) =>
+		c.json({}, c.req.query("bad") ? 400 : 200),
+	);
+	app.post("/api/voice/turns/:id/played", (c) =>
+		c.json({}, c.req.query("bad") ? 500 : 200),
+	);
+	app.post("/api/other", (c) => c.json({}));
+	for (const path of [
+		"voice/captures/audio",
+		"voice/turns/id/played",
+		"voice/captures/audio?bad=1",
+		"voice/turns/id/played?bad=1",
+		"other",
+	])
+		await app.request("/api/" + path, {
+			method: "POST",
+			headers: { Authorization: "Bearer fixture", "content-length": "0" },
+		});
+	expect(
+		output
+			.entries()
+			.filter((e) => e.event === "http.completed")
+			.map((e) => [e.status, e.level]),
+	).toEqual([
+		[200, "debug"],
+		[200, "debug"],
+		[400, "warn"],
+		[500, "error"],
+		[200, "info"],
+	]);
+});
+
 test("HTTP response IDs correlate auth failures and errors without URL or body secrets", async () => {
 	const output = capture();
 	const app = createApp({
@@ -168,6 +237,44 @@ test("HTTP response IDs correlate auth failures and errors without URL or body s
 	).toBe("/api/fixture/:id");
 	expect(output.lines.join("")).not.toContain("SECRET");
 	expect(output.lines.join("")).not.toContain("PRIVATE");
+});
+
+test("voice summaries are readable in one line and unchanged in JSON and timing tools", () => {
+	const file = join(temp(), "api.jsonl");
+	const row = {
+		time: "2026-12-15T01:00:00.000Z",
+		level: "info",
+		component: "voice-dialogue",
+		event: "voice.turn_summary",
+		status: "played",
+		runId: crypto.randomUUID(),
+		utteranceId: crypto.randomUUID(),
+		audioMs: 4800,
+		asrMs: 16,
+		llmMs: 820,
+		ttsMs: 340,
+		playbackMs: 5200,
+		count: 4,
+	};
+	writeFileSync(file, JSON.stringify(row) + "\n");
+	const run = (script: string, ...args: string[]) => {
+		const result = Bun.spawnSync(
+			[process.execPath, script, "--file", file, ...args],
+			{ cwd: resolve(import.meta.dir, "../..") },
+		);
+		expect(result.exitCode).toBe(0);
+		return result.stdout.toString().trim();
+	};
+	const pretty = run("scripts/logs.ts", "--id", row.runId);
+	expect(pretty.split("\n")).toHaveLength(1);
+	expect(pretty).toContain(
+		"音声対話完了 ｜ 録音 4.8秒 ｜ ASR 16ms ｜ LLM 820ms ｜ TTS 340ms ｜ 再生 5.2秒 ｜ 4句",
+	);
+	expect(pretty).toContain(row.runId);
+	expect(JSON.parse(run("scripts/logs.ts", "--json"))).toEqual(row);
+	expect(run("scripts/voice-latency.ts")).toContain(
+		row.utteranceId.slice(0, 8),
+	);
 });
 
 test("log reader searches backups, matches exact IDs and skips malformed and partial records", () => {

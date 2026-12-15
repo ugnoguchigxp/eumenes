@@ -244,7 +244,9 @@ function followVoicePlayback(deps: {
 			) {
 				controller.current?.stopPlayback();
 				cancelPlayback();
-				void client.voiceCancel(pending.previous).catch(() => {});
+				void client
+					.voiceCancel(pending.previous, "interrupted")
+					.catch(() => {});
 			}
 		} else if (
 			["completed", "failed", "cancelled", "interrupted"].includes(value.status)
@@ -362,7 +364,9 @@ function followVoicePlayback(deps: {
 					controller.current?.stopPlayback();
 					cancelPlayback();
 					machine.dispatch({ type: "turn_released" });
-					void client.voiceCancel(value.utteranceId).catch(() => {});
+					void client
+						.voiceCancel(value.utteranceId, "playback_failed")
+						.catch(() => {});
 				},
 			},
 		);

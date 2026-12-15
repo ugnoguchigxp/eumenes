@@ -12,7 +12,11 @@ const log = getLogger("larm");
  * keyboard clicks into short text of arbitrary languages) and counts as nothing heard. A provider
  * that reports no language is taken as heard.
  */
-function heard(body: Record<string, unknown>, options?: LarmCallOptions) {
+export function heard(
+	body: Record<string, unknown>,
+	options?: LarmCallOptions,
+	provisional = false,
+) {
 	const text = body.text;
 	if (typeof text !== "string") throw new Error("larm_invalid_contract");
 	// Only a plain language name or code is read (and logged); anything else counts as unreported.
@@ -24,11 +28,12 @@ function heard(body: Record<string, unknown>, options?: LarmCallOptions) {
 		!options?.asrAcceptedLanguages ||
 		options.asrAcceptedLanguages.includes(language);
 	// kind: the language the provider detected; next: the language it was fixed to.
-	log.info("larm.asr_transcribed", {
-		...(language ? { kind: language } : {}),
-		...(options?.asrLanguage ? { next: options.asrLanguage } : {}),
-		outcome: accepted ? "heard" : "language_not_allowed",
-	});
+	if (!provisional)
+		log.info("larm.asr_transcribed", {
+			...(language ? { kind: language } : {}),
+			...(options?.asrLanguage ? { next: options.asrLanguage } : {}),
+			outcome: accepted ? "heard" : "language_not_allowed",
+		});
 	return accepted ? text : "";
 }
 

@@ -1,6 +1,10 @@
 /** One second of 16 kHz mono silence, used to probe ASR providers. */
 export function probeWav() {
-	const bytes = new Uint8Array(32044);
+	return pcmWav(new Uint8Array(32000));
+}
+
+export function pcmWav(pcm: Uint8Array) {
+	const bytes = new Uint8Array(44 + pcm.length);
 	const view = new DataView(bytes.buffer);
 	const tag = (offset: number, text: string) =>
 		bytes.set(new TextEncoder().encode(text), offset);
@@ -16,7 +20,8 @@ export function probeWav() {
 	view.setUint16(32, 2, true);
 	view.setUint16(34, 16, true);
 	tag(36, "data");
-	view.setUint32(40, 32000, true);
+	view.setUint32(40, pcm.length, true);
+	bytes.set(pcm, 44);
 	return bytes;
 }
 export const isWav = (bytes: Uint8Array) =>

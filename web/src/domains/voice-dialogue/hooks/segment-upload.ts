@@ -8,13 +8,18 @@ import { queryRoots } from "../../../queryKeys";
 import { type CreateAudio } from "../../audio";
 import { createInputLedger } from "./input-timing";
 import { createVoiceMachine } from "./machine";
-import { type RecognitionCandidate } from "./input-session";
+import { createStreamCapture } from "./stream-capture";
+import { type InputSession, type RecognitionCandidate } from "./input-session";
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type Ref<T> = MutableRefObject<T>;
 type Replacement = { id: string; previous: string | null } | null;
 /** Serial uploads preserve the accepting session's token, retry and cancellation rules. */
 export function createSegmentUploader(deps: {
 	client: VoiceDialogueClient;
+	screenId?: string;
+	inputSession: InputSession;
+	onInputDisconnect: () => void;
+	setPreview: Setter<VoiceTurn | undefined>;
 	cache: QueryClient;
 	machine: ReturnType<typeof createVoiceMachine>;
 	candidate: Ref<RecognitionCandidate | null>;
@@ -32,7 +37,7 @@ export function createSegmentUploader(deps: {
 	live: () => boolean;
 	inputLive: () => boolean;
 	sessionToken: number;
-}): Parameters<CreateAudio>[2] {
+}) {
 	const {
 		client,
 		cache,
@@ -53,9 +58,66 @@ export function createSegmentUploader(deps: {
 		inputLive,
 		sessionToken,
 	} = deps;
-	return (wav, timing) => {
+	// Admission is ordered even if a gated recording consumed a sequence before it was discarded.
+	let admitted = 0;
+	function begin() {
+		const id = crypto.randomUUID();
+		const uploads = upload.current!;
+		const previous = uploads.tail;
+		const active = machine.get().session!;
+		const stream =
+			typeof client.voiceOpenCapture === "function"
+				? createStreamCapture(
+						client,
+						async () => {
+							await previous;
+							if (!live() || machine.get().session?.failed) return null;
+							return {
+								sessionId: active.id,
+								generation: active.generation,
+								screenId: deps.screenId,
+								utteranceId: id,
+								sequence: admitted + 1,
+							};
+						},
+						(value) => {
+							if (live() && candidate.current?.id === id)
+								deps.setPreview(value);
+						},
+						() => {
+							if (live()) deps.onInputDisconnect();
+						},
+					)
+				: undefined;
+		if (stream)
+			uploads.tail = stream.admitted().then((reserved) => {
+				if (reserved) admitted++;
+			});
+		candidate.current = { id, stream };
+		deps.setPreview(undefined);
+		deps.inputSession.begin(id);
+		setError(null);
+		setInputVersion((v) => v + 1);
+		setRecognitionId(id);
+	}
+	function discard() {
+		const pending = candidate.current;
+		if (!pending) return;
+		const uploads = upload.current;
+		if (pending.stream && uploads) {
+			const cancelled = pending.stream.discard();
+			uploads.tail = Promise.all([uploads.tail, cancelled]).then(() => {});
+		}
+		candidate.current = null;
+		deps.setPreview(undefined);
+		setRecognitionId(deps.inputSession.discardCapture());
+		setInputVersion((v) => v + 1);
+	}
+	const submit: Parameters<CreateAudio>[2] = (wav, timing) => {
 		const active = machine.get().session;
 		if (!inputLive() || !active || active.failed) return;
+		if (candidate.current?.stream && deps.inputSession.reason() === "edited")
+			return discard();
 		const pauseAfterUpload = active.pending >= 2;
 		const old = machine.get().current;
 		const pending = candidate.current;
@@ -64,37 +126,39 @@ export function createSegmentUploader(deps: {
 		const id = pending?.id ?? crypto.randomUUID();
 		setRecognitionId(id);
 		submitted(id);
-		// Also becomes the current turn and drops the previous turn's delivered chunks.
-		const sequence = machine.dispatch({
+		machine.dispatch({
 			type: "segment_accepted",
 			utteranceId: id,
 			preserveCurrent: true,
-		}).session!.sequence;
+		});
 		const uploads = upload.current;
 		if (!uploads) return;
 		uploads.tail = uploads.tail
 			.then(async () => {
 				if (!live() || machine.get().session?.failed) return;
-				let accepted: VoiceTurn;
-				try {
-					accepted = await client.voiceSend(
-						active.id,
-						active.generation,
-						sequence,
-						id,
-						wav,
-					);
-				} catch (error) {
-					if (!(error instanceof TypeError) || !live()) throw error;
-					await new Promise((resolve) => setTimeout(resolve, 250));
-					if (!live()) return;
-					accepted = await client.voiceSend(
-						active.id,
-						active.generation,
-						sequence,
-						id,
-						wav,
-					);
+				let accepted = await pending?.stream?.finish(wav.length);
+				if (!accepted) {
+					const sequence = ++admitted;
+					try {
+						accepted = await client.voiceSend(
+							active.id,
+							active.generation,
+							sequence,
+							id,
+							wav,
+						);
+					} catch (error) {
+						if (!(error instanceof TypeError) || !live()) throw error;
+						await new Promise((resolve) => setTimeout(resolve, 250));
+						if (!live()) return;
+						accepted = await client.voiceSend(
+							active.id,
+							active.generation,
+							sequence,
+							id,
+							wav,
+						);
+					}
 				}
 				if (!live()) return;
 				inputs.current.uploaded(id, timing);
@@ -116,7 +180,7 @@ export function createSegmentUploader(deps: {
 					return;
 				}
 				// The failed upload also drops any unsent segments behind it.
-				candidate.current = null;
+				discard();
 				machine.dispatch({
 					type: "upload_failed",
 					sessionToken,
@@ -142,5 +206,13 @@ export function createSegmentUploader(deps: {
 					"録音を送信待ちに追加しました。送信が進んだらマイクを再開してください。",
 			});
 		}
+	};
+	return {
+		begin,
+		submit,
+		discard,
+		push: (bytes: Uint8Array) => {
+			if (inputLive()) candidate.current?.stream?.push(bytes);
+		},
 	};
 }

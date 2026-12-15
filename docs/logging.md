@@ -67,9 +67,9 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 本文取得が安全検査で拒否された場合は、同じWeb run/jobに `web.acquisition_rejected` を記録します。`reason=SEGMENT_COUNT_LIMIT` は検査対象の件数上限、`CHARACTER_BUDGET_LIMIT` は検査文字数上限、`INSPECTION_INCOMPLETE` は検査が完了できなかったことを示します。ライブラリが定義した7種類の理由だけを許可し、検出箇所・本文・生メッセージや未知の理由は渡しません。拒否したページの安全検査は省略しません。
 
-音声は同じ会話runIdで `voice.synthesis_started` → `voice.synthesis_completed` を確認します。`voice.synthesis_skipped` の `reason=auto_speak_disabled` は自動読上げ設定による省略です。`voice.processing_failed` には停止した `phase` と固定の `reason` を残します。再生ボタンや自発発話の読み上げ（`/api/voice/replay/audio`）を画面が停止・割込みで取りやめた場合は、合成の失敗ではないので `voice.replay_cancelled`（info、`reason=cancelled`、HTTP 499）を記録し、`voice.replay_failed`（error）は合成そのものの失敗だけに使います。設定画面の試聴（`/api/voice/sample`）の取りやめも同様に `voice.sample_cancelled`（info、HTTP 499）で、`voice.sample_failed`（error）とは分けます。回答の推論成功と音声合成成功は別です。取消は音声turnのcancel、`voice.session_stopping`、会話runのcancelをHTTPの `X-Request-Id` とsession/utterance/runのIDで追います。セッション停止と次の発話による割込みで進行中の回答が取り消される場合は、LLMの停止障害と区別します。
+音声は `voice.turn_summary` の `runId` で追えます。詳しい経過を記録した場合は同じ ID の `voice.synthesis_started` と `voice.synthesis_completed`、または `voice.synthesis_skipped` を確認します。`reason=auto_speak_disabled` は自動読み上げ設定による省略です。認識・応答・再生の失敗は `voice.input_preparation_failed`、`voice.input_response_failed`、`voice.playback_failed` に理由の符号を残します。再生ボタンや自発発話の読み上げ（`/api/voice/replay/audio`）を画面が停止・割込みで取りやめた場合は、合成の失敗ではないので `voice.replay_cancelled`（info、`reason=cancelled`、HTTP 499）を記録し、`voice.replay_failed`（error）は合成そのものの失敗だけに使います。設定画面の試聴（`/api/voice/sample`）の取りやめも同様に `voice.sample_cancelled`（info、HTTP 499）で、`voice.sample_failed`（error）とは分けます。回答の推論成功と音声合成成功は別です。取消は音声turnのcancel、`voice.session_stopping`、会話runのcancelをHTTPの `X-Request-Id` とsession/utterance/runのIDで追います。セッション停止と次の発話による割込みで進行中の回答が取り消される場合は、LLMの停止障害と区別します。
 
-空の音声認識は `voice.input_ignored` の `reason=empty_transcript` で確認します。本文や音声は記録せず、会話runを作らずに終了します。画面の「マイクを停止」は録音だけを止め、受付済みの推論・検索・読上げを続行します。雑音の検出だけでは割り込まず、新しい認識文の会話runが受け付けられた後に以前の回答を取り消します。明示的な回答中止・権限失効・画面終了時の取消は維持します。
+空の音声認識は `voice.turn_summary` の `reason=empty_transcript` で確認します。本文や音声は記録せず、会話runを作らずに終了します。画面の「マイクを停止」は録音だけを止め、受付済みの推論・検索・読上げを続行します。雑音の検出だけでは割り込まず、新しい認識文の会話runが受け付けられた後に以前の回答を取り消します。明示的な回答中止・権限失効・画面終了時の取消は維持します。
 
 起動時の `capability_revision_conflict` は、`capability.revision_conflict` の `subjectId` で衝突した組込み版を確認します。定義本文や保存済みの内容はログに出しません。保存済みの旧版は保持し、ルール変更を新しいSKILL・packageの版として登録します。最新の版の内容衝突は起動失敗として扱います。
 
@@ -77,11 +77,25 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 ## 正常系の出力量
 
-既定は `info`。起動・復旧・終了、入力受付、ジョブと推論の開始・終了、音声処理の開始・終了とセッション開始・停止を残します。開始だけ残って終了がない処理や、遅いASR・LLM・TTSを見つけるために必要な範囲です。警告・エラーだけでは途中で止まった処理を特定できません。
+既定は `info`。起動・復旧・終了、テキスト入力の受付、ジョブと推論の開始・終了を残します。通常音声は1往復に集約します。警告とエラーは終了を待たずに記録します。
 
 成功したGET、HTTP受付の詳細、音声の細かな状態変化、チャンク生成は `debug` のみ。障害再現時は `EUMENES_LOG_LEVEL=debug bun run dev` で起動し直します。警告以上だけを保存したい場合は `EUMENES_LOG_LEVEL=warn` にします。その場合、開始・終了と所要時間による調査材料は残りません。
 
-ブラウザの録音・再生・WebGL内部のログ収集は今回の対象に含めていません。backendログとNetwork欄でAPIまでの経路を確認し、機器側の問題はブラウザのConsoleと実機器受入で確認します。
+ブラウザの通信・再生の詳細は Console の Verbose（`console.debug`）で確認します。再生報告の送信失敗は警告です。機器側の問題は実機器受入で確認します。
+
+### 音声対話の1往復
+
+`bun run logs -- --event voice.turn_summary --follow` で、再生終了ごとに1行を表示します。以下は表示例です。
+
+```text
+音声対話完了 ｜ 録音 4.8秒 ｜ ASR 16ms ｜ LLM 820ms ｜ TTS 340ms ｜ 再生 5.2秒 ｜ 4句 ｜ runId=… ｜ utteranceId=…
+```
+
+- `mode=stream` または `wav`。録音長 `audioMs` はプリロールと無音を含み、統合した入力は計測できた長さを足します。区間分割・句の追加・同じ再生報告の再送では行を増やしません。
+- `asrMs` は最後の録音終了（WAV は受付）から認識結果の採用までの時間です。`llmMs` は入力確定から会話処理完了までで、ジョブの待機やツール処理を含みます。
+- `ttsMs` と `count` は合成が成功した句の所要時間の合計と句数です。`playedCount` は音量が正で再生報告を受理した句数、`playbackMs` はその句のブラウザでの再生時間の合計、`gapMs` は句間の最長無音です。再生時刻を測れない場合は所要時間を省きます。各工程は重なるため足しても全体の経過時間にはなりません。
+- `status` に再生済み・完了・取消・中断・失敗の別を残し、`reason` で `interrupted`（割り込み）、`cancel_requested`（取消）、`empty_transcript`（認識結果なし）などを区別します。入力の採用前に取り消すと `runId` はありません。テキスト回答など独立した自動読み上げは `voice.speech_summary` を1件記録します。
+- `--json` では集計の全項目と相関 ID を確認できます。`bun scripts/voice-latency.ts` も集計を表示します。音声 HTTP の成功、各句、ASR・LLM・TTS の内部工程、音声セッションの開始・終了は `debug` です。既定の設定で保存しなかった詳細は後から取得できません。
 
 ## LARM正式計数の診断
 
@@ -284,7 +298,7 @@ workerは共通補正の拒否分類を `agent.control_rejected.validationCode` 
 
 ### 音声入力：話し終えてから入力欄に表示されるまで
 
-ブラウザは、文字起こしを入力欄に表示した時点で送る確定要求（`POST /api/voice/turns/:id/commit`）に、その発話の区間の時間（ms・数値だけ）を添えます。サーバーはそれを `voice.input_timing`（`utteranceId` 付き）に記録します。本文・音声は含みません。
+ブラウザは、文字起こしを入力欄に表示した時点で送る確定要求（`POST /api/voice/turns/:id/commit`）に、その発話の区間の時間（ms・数値だけ）を添えます。サーバーはそれを debug の `voice.input_timing`（`utteranceId` 付き）に記録します。本文・音声は含みません。
 
 | 項目 | 意味 |
 | --- | --- |
@@ -294,7 +308,7 @@ workerは共通補正の拒否分類を `agent.control_rejected.validationCode` 
 | `uploadToShownMs` | 受付から入力欄に表示されるまで（ASR・変更通知・ブラウザの再取得） |
 | `audioMs` / `preRollMs` / `trailMs` | ASR に送った音声の長さ、そのうち確定前に残した分、最後の声の後の無音 |
 
-回答の音声は、区切りの再生が終わったときの再生報告（`POST /api/voice/turns/:id/played`）に、その区切りが前の区切りの終了から何ms後に鳴り始めたか（`gapMs`）と、音声の取得が前の区切りの終了より何ms遅れたか（`fetchLateMs`、間に合えば0）を添えます。サーバーは `voice.chunk_gap`（`utteranceId`・`chunkIndex`）に記録します。最初の区切りには付きません。
+回答の音声は、区切りの再生が終わったときの再生報告（`POST /api/voice/turns/:id/played`）に、その区切りが前の区切りの終了から何ms後に鳴り始めたか（`gapMs`）と、音声の取得が前の区切りの終了より何ms遅れたか（`fetchLateMs`、間に合えば0）を添えます。サーバーは debug の `voice.chunk_gap`（`utteranceId`・`chunkIndex`）に記録します。最初の区切りには付きません。
 
 サーバー側の内訳は同じ `utteranceId`（ASR の `subjectId`）で、`performance.stage`（`purpose=asr`）の `provider_ready`（LARM 接続の待ち）と `response_headers`（認識）、`inference.attempt_*` の `source`・失敗理由、`voice.input_prepared` で見ます。`bun scripts/voice-latency.ts [--since TIME] [--limit 20]` が発話ごとに突き合わせて一覧にし（回答ごとの区切りの間の無音の中央値・最大も出す）、`uploadToShownMs` から ASR の所要（受付〜`voice.input_prepared`）を引いた残りを「通知と再取得」として出します。表示されなかった発話（空の文字起こし・取消）は記録されません。
 

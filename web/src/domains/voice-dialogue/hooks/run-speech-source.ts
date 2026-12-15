@@ -13,7 +13,7 @@ export type StreamedSpeechChunk = {
 	emotion?: AvatarCue["emotion"];
 	index: number;
 	signal: AbortSignal;
-	played: (audible: boolean) => Promise<unknown>;
+	played: (audible: boolean, playbackMs?: number) => Promise<unknown>;
 };
 
 /** Starts synthesis immediately; the consumer may wait for the screen's output to become free. */
@@ -73,7 +73,7 @@ export function createRunSpeechSource(
 			emotion: cue.emotion,
 			index: event.index,
 			signal,
-			played: (audible) =>
+			played: (audible, playbackMs) =>
 				reportPlayed(identity, () =>
 					client.runSpeechPlayed(
 						runId,
@@ -83,6 +83,7 @@ export function createRunSpeechSource(
 							generationId: event.generationId,
 							index: event.index,
 							audible,
+							playbackMs,
 						},
 						receipts.signal,
 					),

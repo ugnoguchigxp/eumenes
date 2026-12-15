@@ -20,6 +20,7 @@ test("ASR and TTS can be supplied independently without access to answers, scree
 	expectTypeOf<InferenceService>().toExtend<Required<VoiceInferenceSource>>();
 	expectTypeOf<keyof AsrInference>().toEqualTypeOf<
 		| "transcribe"
+		| "executeAsrStream"
 		| "requestFor"
 		| "executeRequest"
 		| "acceptInTransaction"

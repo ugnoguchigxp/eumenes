@@ -83,13 +83,31 @@ export function createGenerationHandler(
 		}),
 		recovery: "interrupt",
 		resourceKey: "inference.llm",
-		prepareInTransaction: (tx, claim) =>
-			measureSyncStage(
-				"dialogue",
-				"generation_prepare",
-				() => prepare(tx, claim),
-				{ runId: claim.payload.runId, jobId: claim.jobId },
-			),
+		prepareInTransaction(tx, claim) {
+			// Queue processing resumes outside the submitting request's async context.
+			const debugComponents =
+				byId(tx, claim.payload.runId)?.sourceKind === "voice"
+					? [
+							"dialogue",
+							"inference",
+							"agency",
+							"larm",
+							"queue",
+							"toolchain-history",
+						]
+					: undefined;
+			const prepared = withLogContext({ debugComponents }, () =>
+				measureSyncStage(
+					"dialogue",
+					"generation_prepare",
+					() => prepare(tx, claim),
+					{ runId: claim.payload.runId, jobId: claim.jobId },
+				),
+			);
+			return debugComponents && prepared.status === "ready"
+				? { ...prepared, debugComponents }
+				: prepared;
+		},
 		async execute(input, { signal: caller }) {
 			const run = store.read((db) => byId(db, input.runId));
 			return withLogContext(
