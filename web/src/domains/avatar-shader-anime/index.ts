@@ -1,0 +1,50 @@
+import type { Material } from "three";
+import {
+	avatarPartDefine,
+	classifyAvatarMaterial,
+	injectBindPosition,
+	injectMaidNose,
+	injectShadowAndMood,
+	replacePbrFragment,
+	rgbaHex,
+	type AvatarShaderPlugin,
+} from "../avatar-shader-core";
+import { animeFragmentBody } from "./shader";
+
+export const animeAvatarShader: AvatarShaderPlugin = {
+	id: "anime",
+	label: "アニメ",
+	footShadow({ rx, ry, x, feet, strength }) {
+		const inner = rgbaHex("161228", 0.48 * strength);
+		const mid = rgbaHex("161228", 0.28 * strength);
+		return `radial-gradient(ellipse ${rx * 0.96}% ${ry * 0.96}% at ${x}% ${feet}%, ${inner}, ${mid} 56%, transparent 64%)`;
+	},
+	createSession({ materials, moodUniforms }) {
+		const onBeforeCompile: Material["onBeforeCompile"] = (shader) => {
+			if (shader.defines?.AVATAR_PART_HAIR) injectBindPosition(shader);
+			if (shader.defines?.AVATAR_PART_MAID_SKIN) injectMaidNose(shader);
+			const withShadowMask = injectShadowAndMood(shader, moodUniforms);
+			shader.fragmentShader = replacePbrFragment(
+				withShadowMask,
+				animeFragmentBody,
+			);
+		};
+
+		return {
+			activate() {
+				for (const [material, original] of materials) {
+					const part = classifyAvatarMaterial(material.name);
+					const defines: Record<string, unknown> = {
+						...original.defines,
+						AVATAR_ANIME: 1,
+					};
+					if (part) defines[avatarPartDefine(part)] = 1;
+					material.defines = defines;
+					material.onBeforeCompile = onBeforeCompile;
+					material.needsUpdate = true;
+				}
+			},
+			deactivate() {},
+		};
+	},
+};

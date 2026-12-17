@@ -1,17 +1,22 @@
+import type { AvatarShaderId } from "../avatar-shader-core/contracts";
+
 /** Position offsets are fractions of the viewport; positive values move right/down. */
 export type AvatarView = Readonly<{
 	zoom: number;
 	x: number;
 	y: number;
 	/** Only GLB backgrounds offer shading. Older views use the studio lights. */
-	shading?: "standard" | "anime" | "plush";
+	shading?: AvatarShaderId;
 }>;
 export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
 
 const storageKey = (kind: string) => `eumenes.avatar.${kind}.view.v1`;
 
 /** A missing or unknown shader must not invalidate saved framing. */
-export function readAvatarView(kind = "live2d-hiyori"): AvatarView {
+export function readAvatarView(
+	kind = "live2d-hiyori",
+	allowedShadingIds?: readonly AvatarShaderId[],
+): AvatarView {
 	try {
 		const saved = JSON.parse(
 			window.localStorage.getItem(storageKey(kind)) ?? "null",
@@ -33,9 +38,8 @@ export function readAvatarView(kind = "live2d-hiyori"): AvatarView {
 		const framing = { zoom: saved.zoom, x: saved.x, y: saved.y };
 		if (
 			kind.startsWith("glb-") &&
-			(saved.shading === "anime" ||
-				saved.shading === "standard" ||
-				saved.shading === "plush")
+			typeof saved.shading === "string" &&
+			allowedShadingIds?.includes(saved.shading)
 		)
 			return { ...framing, shading: saved.shading };
 		return framing;

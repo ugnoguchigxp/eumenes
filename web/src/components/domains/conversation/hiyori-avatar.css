@@ -13,6 +13,18 @@
 	z-index: -1;
 	background: center / cover no-repeat;
 }
+.hiyori-avatar-background[data-avatar-kind^="glb-"]
+	.hiyori-avatar-backdrop::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(
+		ellipse 38% 55% at 50% 48%,
+		rgba(255, 250, 245, 0.1),
+		transparent 72%
+	);
+}
 .hiyori-avatar-background canvas {
 	display: block;
 	width: 100%;

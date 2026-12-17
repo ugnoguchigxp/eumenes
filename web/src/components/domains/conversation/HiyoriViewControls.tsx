@@ -3,19 +3,18 @@ import {
 	type AvatarBackground,
 	type AvatarView,
 } from "../../../domains/avatar";
+import {
+	DEFAULT_AVATAR_SHADER_ID,
+	type AvatarShaderOption,
+} from "../../../domains/avatar-shader-core/contracts";
 import type { AvatarBackdrop } from "./HiyoriAvatarBackground";
 
 /** The colour picker needs a value; it shows the gradient's centre until a colour is chosen. */
 const gradientCentre = "#293347";
 
-const shaders = [
-	["standard", "標準"],
-	["anime", "アニメ"],
-	["plush", "ぬいぐるみ"],
-] as const;
-
 export function HiyoriViewControls({
 	threeD = false,
+	shaders,
 	view,
 	onChange,
 	background,
@@ -24,6 +23,7 @@ export function HiyoriViewControls({
 	backdrop,
 }: {
 	threeD?: boolean;
+	shaders?: readonly AvatarShaderOption[];
 	view: AvatarView;
 	onChange: (view: AvatarView) => void;
 	background: AvatarBackground;
@@ -108,16 +108,18 @@ export function HiyoriViewControls({
 						</button>
 					)}
 				</div>
-				{threeD && (
+				{threeD && shaders && shaders.length > 0 && (
 					<fieldset className="hiyori-view-section">
 						<legend>シェーダー</legend>
 						<div className="hiyori-view-actions hiyori-shaders">
-							{shaders.map(([shading, label]) => (
+							{shaders.map(({ id, label }) => (
 								<button
-									key={shading}
+									key={id}
 									type="button"
-									aria-pressed={(view.shading ?? "standard") === shading}
-									onClick={() => onChange({ ...view, shading })}
+									aria-pressed={
+										(view.shading ?? DEFAULT_AVATAR_SHADER_ID) === id
+									}
+									onClick={() => onChange({ ...view, shading: id })}
 								>
 									{label}
 								</button>

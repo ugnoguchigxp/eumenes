@@ -625,10 +625,23 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect
 				.poll(async () => (await chestPixels()).equals(neutral))
 				.toBe(false);
+			// On blue, the outer edge of the dark right sleeve can be measured
+			// independently of highlights and the controls on the left.
+			const sleeve = await sharp(await page.locator("canvas").screenshot())
+				.extract({ left: 360, top: 450, width: 360, height: 200 })
+				.extractChannel("blue")
+				.raw()
+				.toBuffer();
+			const outline = Array.from({ length: 200 }, (_, row) =>
+				sleeve
+					.subarray(row * 360, (row + 1) * 360)
+					.findLastIndex((b) => b < 245),
+			);
 			await page.getByRole("button", { name: "既定の背景" }).click();
 			await expect
 				.poll(async () => (await chestPixels()).equals(neutral))
 				.toBe(true);
+			return outline;
 		};
 		let maidAnime: Buffer | undefined;
 		let maidPlush: Buffer | undefined;
@@ -663,7 +676,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			// Check reflected light, independently of the background pixels.
 			await expect(standard).toHaveAttribute("aria-pressed", "true");
 			const neutral = await chestPixels();
-			await checkTint(neutral);
+			const bare = await checkTint(neutral);
 			const originalCanvas = await canvas.evaluateHandle((element) => element);
 			await anime.click();
 			await expect(anime).toHaveAttribute("aria-pressed", "true");
@@ -679,9 +692,13 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 				.toBe(false);
 			const fabric = await chestPixels();
 			expect(fabric.equals(neutral)).toBe(false);
-			await checkTint(fabric);
+			const fuzzy = await checkTint(fabric);
+			expect(fuzzy.filter((x, y) => x > bare[y]! + 1).length).toBeGreaterThan(
+				10,
+			);
 			await page.getByRole("button", { name: "全身" }).click();
-			await expect.poll(footShadow).toBe(fullShadow);
+			await expect.poll(footShadow).toContain("radial-gradient");
+			await expect.poll(footShadow).not.toBe(fullShadow);
 			await page.getByRole("button", { name: "胸上" }).click();
 			await expect.poll(chestPixels).toEqual(fabric);
 			if (name === "maid") maidPlush = fabric;
@@ -691,6 +708,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect
 				.poll(async () => (await chestPixels()).equals(neutral))
 				.toBe(true);
+			expect(await checkTint(neutral)).toEqual(bare);
 			await page.getByRole("button", { name: "全身" }).click();
 			await expect.poll(footShadow).toBe(fullShadow);
 			await page.getByRole("button", { name: "胸上" }).click();
@@ -720,6 +738,10 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 				.toBe(false);
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			await expect.poll(chestPixels).toEqual(fabric);
+			await page.getByText("チャットを表示").click();
+			await canvas.screenshot({ path: `test-results/${name}-plush.png` });
+			await page.getByText("チャットを隠す").click();
+			await page.getByText("モデルの表示調整").click();
 			await anime.click();
 			await expect(host).toHaveAttribute("data-avatar-state", "ready");
 			await expect

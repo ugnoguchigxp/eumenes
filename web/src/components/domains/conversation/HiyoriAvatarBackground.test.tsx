@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { HiyoriAvatarBackground } from "./HiyoriAvatarBackground";
+import { avatarShaderOptions } from "./avatarShaderRegistry";
 import { createHiyori, defaultAvatarView } from "../../../domains/avatar";
 import { readAssistantMouth } from "../../../domains/audio";
 
@@ -196,7 +197,14 @@ test("manual framing redraws once in reduced motion without starting animation o
 
 test("changing GLB shading keeps the mounted still model and is independent of framing", async () => {
 	const { view, model } = await fixture(true, "glb-maid");
-	view.rerender(<HiyoriAvatarBackground active interactive kind="glb-maid" />);
+	view.rerender(
+		<HiyoriAvatarBackground
+			active
+			interactive
+			kind="glb-maid"
+			shaders={avatarShaderOptions}
+		/>,
+	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	const button = (name: string) => screen.getByRole("button", { name });
 	const current = () => model.render.mock.lastCall?.[4];
@@ -215,12 +223,51 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("true");
 	expect(button("アニメ").getAttribute("aria-pressed")).toBe("false");
 	expect(button("標準").getAttribute("aria-pressed")).toBe("false");
+	fireEvent.click(button("印象派"));
+	expect(button("印象派").getAttribute("aria-pressed")).toBe("true");
+	expect(current()).toEqual({
+		zoom: 1,
+		x: 0.12,
+		y: 0,
+		shading: "impressionist",
+	});
 	fireEvent.click(button("標準"));
+	expect(button("印象派").getAttribute("aria-pressed")).toBe("false");
 	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("false");
 	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "standard" });
 	expect(createHiyori).toHaveBeenCalledTimes(1);
 	expect(model.dispose).not.toHaveBeenCalled();
 	expect(requestAnimationFrame).not.toHaveBeenCalled();
+
+	// If a saved shader is later removed from the registry, framing is preserved and standard becomes active.
+	fireEvent.click(button("印象派"));
+	view.unmount();
+	const withoutImpressionist = avatarShaderOptions.filter(
+		(option) => option.id !== "impressionist",
+	);
+	render(
+		<HiyoriAvatarBackground
+			active
+			interactive
+			kind="glb-maid"
+			shaders={withoutImpressionist}
+		/>,
+	);
+	await waitFor(() =>
+		expect(model.render).toHaveBeenLastCalledWith(
+			expect.any(Number),
+			"neutral",
+			0,
+			undefined,
+			{ zoom: 1, x: 0.12, y: 0 },
+			null,
+		),
+	);
+	fireEvent.click(screen.getByText("モデルの表示調整"));
+	expect(screen.queryByRole("button", { name: "印象派" })).toBeNull();
+	expect(
+		screen.getByRole("button", { name: "標準" }).getAttribute("aria-pressed"),
+	).toBe("true");
 });
 
 test("framing and reset survive destroying and recreating the background", async () => {

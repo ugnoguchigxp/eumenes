@@ -1,0 +1,262 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+	Group,
+	Mesh,
+	MeshBasicMaterial,
+	MeshPhysicalMaterial,
+	ShaderLib,
+	WebGLRenderer,
+} from "three";
+import { expect, test, vi } from "vitest";
+import { buildDefaultFootShadow } from "../contracts";
+import { PBR_BLOCK } from "../glsl";
+import {
+	DEFAULT_AVATAR_SHADER_ID,
+	avatarPartDefine,
+	classifyAvatarMaterial,
+	createAvatarShading,
+	injectBindPosition,
+	injectMaidNose,
+	injectShadowAndMood,
+	replacePbrFragment,
+	type AvatarShaderPlugin,
+} from "../index";
+
+function parseGlbJsonAndBin(file: string) {
+	const buf = readFileSync(resolve(process.cwd(), file));
+	const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+	const jsonSize = view.getUint32(12, true);
+	const doc = JSON.parse(buf.subarray(20, 20 + jsonSize).toString("utf8")) as {
+		materials: Array<{ name: string }>;
+		meshes: Array<{
+			name: string;
+			primitives: Array<{
+				material?: number;
+				attributes: Record<string, number>;
+			}>;
+		}>;
+		accessors: Array<{
+			bufferView: number;
+			componentType: number;
+			count: number;
+			type: string;
+			byteOffset?: number;
+		}>;
+		bufferViews: Array<{ byteOffset?: number; byteStride?: number }>;
+	};
+	const binOffset = 28 + jsonSize;
+	return { doc, bin: buf.subarray(binOffset) };
+}
+
+test("classifyAvatarMaterial maps skin, accent, eye, hair, and detail materials across both avatars", () => {
+	expect(classifyAvatarMaterial("skin")).toBe("maid-skin");
+	expect(classifyAvatarMaterial("肌")).toBe("skin");
+	expect(classifyAvatarMaterial("Midnight  |  continuous complexion")).toBe(
+		"skin",
+	);
+	expect(classifyAvatarMaterial("Auricle  |  soft cartilage")).toBe("skin");
+	expect(classifyAvatarMaterial("rimskin")).toBe("skin-accent");
+	expect(classifyAvatarMaterial("Dew • soft rose")).toBe("skin-accent");
+	expect(classifyAvatarMaterial("Rosé • Smile")).toBe("skin-accent");
+	expect(classifyAvatarMaterial("nail")).toBe("skin-accent");
+	expect(classifyAvatarMaterial("brow")).toBe("skin-accent");
+	expect(classifyAvatarMaterial("lashes_Velvet")).toBe("skin-accent");
+	expect(classifyAvatarMaterial("Brow | feathered chestnut")).toBe(
+		"skin-accent",
+	);
+	expect(classifyAvatarMaterial("Orbital  |  lash line.001")).toBe(
+		"skin-accent",
+	);
+
+	expect(classifyAvatarMaterial("deep_Iris")).toBe("eye");
+	expect(classifyAvatarMaterial("snow_Sclera")).toBe("eye");
+	expect(classifyAvatarMaterial("Eyes  |  smoke blue.001")).toBe("eye");
+	expect(classifyAvatarMaterial("snow")).toBe("eye");
+	expect(classifyAvatarMaterial("ice")).toBe("eye");
+	expect(classifyAvatarMaterial("Enamel  |  internal arch")).toBe("eye");
+
+	expect(classifyAvatarMaterial("hair_Lustre")).toBe("hair");
+	expect(classifyAvatarMaterial("tea")).toBe("hair");
+	expect(classifyAvatarMaterial("brown")).toBe("hair");
+	expect(classifyAvatarMaterial("Brushed hair   |   00")).toBe("hair");
+	expect(classifyAvatarMaterial("Groom   |   crown and nape")).toBe("hair");
+	expect(classifyAvatarMaterial("Underlayer  |  espresso")).toBe("hair");
+	expect(classifyAvatarMaterial("Sienna • strand")).toBe("hair");
+
+	expect(classifyAvatarMaterial("Seam • tea")).toBe("detail");
+	expect(classifyAvatarMaterial("Pressed seam  |  charcoal")).toBe("detail");
+	expect(classifyAvatarMaterial("Sash • rolled edge")).toBe("detail");
+	expect(classifyAvatarMaterial("Bow • woven edge")).toBe("detail");
+	expect(classifyAvatarMaterial("Patent • welt")).toBe("detail");
+
+	expect(classifyAvatarMaterial("gold")).toBeUndefined();
+	expect(classifyAvatarMaterial("navy")).toBeUndefined();
+	expect(classifyAvatarMaterial("navy_Navy")).toBeUndefined();
+
+	expect(avatarPartDefine("maid-skin")).toBe("AVATAR_PART_MAID_SKIN");
+	expect(avatarPartDefine("skin")).toBe("AVATAR_PART_SKIN");
+	expect(avatarPartDefine("skin-accent")).toBe("AVATAR_PART_SKIN_ACCENT");
+	expect(avatarPartDefine("eye")).toBe("AVATAR_PART_EYE");
+	expect(avatarPartDefine("hair")).toBe("AVATAR_PART_HAIR");
+	expect(avatarPartDefine("detail")).toBe("AVATAR_PART_DETAIL");
+});
+
+test("bundled GLBs satisfy nose-threshold and material-classification invariants", () => {
+	const { doc: maid, bin: maidBin } = parseGlbJsonAndBin(
+		"web/public/avatars/maid.glb",
+	);
+	const skinIds = new Set(
+		maid.materials
+			.map((m, i) => (m.name === "skin" ? i : -1))
+			.filter((i) => i >= 0),
+	);
+	expect(skinIds.size).toBeGreaterThan(0);
+
+	let faceNoseVerts = 0;
+	for (const mesh of maid.meshes) {
+		for (const prim of mesh.primitives) {
+			if (prim.material === undefined || !skinIds.has(prim.material)) continue;
+			const acc = maid.accessors[prim.attributes.POSITION!]!;
+			const bv = maid.bufferViews[acc.bufferView]!;
+			const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+			const stride = bv.byteStride ?? 12;
+			const view = new DataView(
+				maidBin.buffer,
+				maidBin.byteOffset + base,
+				acc.count * stride,
+			);
+			let over = 0;
+			for (let i = 0; i < acc.count; i++) {
+				if (view.getFloat32(i * stride + 8, true) > 0.101) over++;
+			}
+			if (mesh.name.startsWith("Face")) faceNoseVerts += over;
+			else expect(over).toBe(0);
+		}
+	}
+	expect(faceNoseVerts).toBeGreaterThan(0);
+
+	const { doc: midnight } = parseGlbJsonAndBin(
+		"web/public/avatars/midnight.glb",
+	);
+	for (const doc of [maid, midnight]) {
+		for (const m of doc.materials) {
+			if (
+				/(Auricle|rimskin|Dew|Rosé|snow|ice|Enamel|Brushed hair|Groom|_Lustre|• strand)|^nail$/.test(
+					m.name,
+				)
+			) {
+				expect(classifyAvatarMaterial(m.name)).toBeDefined();
+			}
+		}
+	}
+});
+
+test("createAvatarShading isolates plugins, falls back on unknown ids, and delegates mood & footShadow", () => {
+	const root = new Group();
+	const mat = new MeshPhysicalMaterial({ name: "skin" });
+	const unlit = new MeshBasicMaterial();
+	root.add(new Mesh(undefined, [mat, unlit]));
+
+	const standardActivate = vi.fn();
+	const standardDeactivate = vi.fn();
+	const customActivate = vi.fn();
+	const customDeactivate = vi.fn();
+	let capturedMood:
+		| { uAvatarPulse: { value: number }; uAvatarWarmth: { value: number } }
+		| undefined;
+
+	const standardPlugin: AvatarShaderPlugin = {
+		id: DEFAULT_AVATAR_SHADER_ID,
+		label: "標準",
+		createSession() {
+			return { activate: standardActivate, deactivate: standardDeactivate };
+		},
+	};
+	const customPlugin: AvatarShaderPlugin = {
+		id: "custom",
+		label: "カスタム",
+		footShadow({ rx, ry, x, feet }) {
+			return `custom(${rx},${ry},${x},${feet})`;
+		},
+		createSession({ materials, moodUniforms }) {
+			expect(materials.has(mat)).toBe(true);
+			expect(materials.size).toBe(1);
+			capturedMood = moodUniforms;
+			return { activate: customActivate, deactivate: customDeactivate };
+		},
+	};
+
+	const setShading = createAvatarShading(root, [standardPlugin, customPlugin]);
+	// Switching to unknown/removed shader id resolves to standard (no-op from initial standard).
+	setShading("removed-shader");
+	expect(standardActivate).not.toHaveBeenCalled();
+	expect(customActivate).not.toHaveBeenCalled();
+
+	setShading("custom");
+	setShading("custom");
+	expect(customActivate).toHaveBeenCalledTimes(1);
+	expect(standardDeactivate).not.toHaveBeenCalled();
+
+	// Fallback back to standard when unknown id is passed after custom.
+	setShading("removed-shader");
+	expect(customDeactivate).toHaveBeenCalledTimes(1);
+	expect(standardActivate).toHaveBeenCalledTimes(1);
+
+	setShading.setMood(0.75, 0.4);
+	expect(capturedMood?.uAvatarPulse.value).toBe(0.75);
+	expect(capturedMood?.uAvatarWarmth.value).toBe(0.4);
+
+	expect(
+		setShading.footShadow(
+			{ rx: 10, ry: 2, x: 50, feet: 90, bgColor: null },
+			"custom",
+		),
+	).toBe("custom(10,2,50,90)");
+	expect(
+		setShading.footShadow(
+			{ rx: 10, ry: 2, x: 50, feet: 90, bgColor: null },
+			"removed-shader",
+		),
+	).toBe(
+		buildDefaultFootShadow({
+			rx: 10,
+			ry: 2,
+			x: 50,
+			feet: 90,
+			bgColor: null,
+			strength: 1,
+		}),
+	);
+});
+
+test("GLSL helpers inject bind position, maid nose, shadow mask, and replace PBR cleanly", () => {
+	const shader = {
+		defines: {},
+		vertexShader: ShaderLib.physical.vertexShader,
+		fragmentShader: ShaderLib.physical.fragmentShader,
+		uniforms: {},
+	} as Parameters<MeshPhysicalMaterial["onBeforeCompile"]>[0] & {
+		defines: Record<string, unknown>;
+	};
+	const renderer = {} as WebGLRenderer;
+	expect(renderer).toBeDefined();
+	injectBindPosition(shader);
+	injectMaidNose(shader);
+	const withMood = injectShadowAndMood(shader, {
+		uAvatarPulse: { value: 0 },
+		uAvatarWarmth: { value: 0 },
+	});
+	expect(PBR_BLOCK).toBeInstanceOf(RegExp);
+	const result = replacePbrFragment(withMood, "gl_FragColor = vec4(1.0);");
+	expect(shader.vertexShader).toMatch(
+		/vBindPos = position \* 1000\.0;[\s\S]*#include <skinning_vertex>/,
+	);
+	expect(shader.vertexShader).toContain(
+		"vNose = smoothstep(0.101, 0.107, position.z);",
+	);
+	expect(result).toContain("#include <shadowmask_pars_fragment>");
+	expect(result).toContain("uniform float uAvatarPulse;");
+	expect(result).not.toContain("#include <lights_physical_fragment>");
+	expect(result).toContain("#include <colorspace_fragment>");
+});

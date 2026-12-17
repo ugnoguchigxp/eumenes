@@ -123,3 +123,70 @@ test("prepare configures STUDIO_SHADOW_LIFT per preset and patches physical frag
 	avatarRig.dispose();
 	studioRig.dispose();
 });
+
+test("avatar rig protects emissive eyes, tints fill/rim lights, focuses shadow, and resets cleanly", () => {
+	const makeRenderer = () =>
+		({
+			toneMapping: T.NoToneMapping,
+			toneMappingExposure: 1,
+			shadowMap: { enabled: false, type: T.PCFShadowMap, autoUpdate: true },
+			capabilities: { maxTextureSize: 4096, getMaxAnisotropy: () => 8 },
+		}) as unknown as T.WebGLRenderer;
+
+	const scene = new T.Scene();
+	const rig = createStudioLighting(makeRenderer(), scene, "y", 768, "avatar");
+	rig.enable(true);
+	rig.fit(new T.Box3(new T.Vector3(-1, -1, -1), new T.Vector3(1, 1, 1)));
+
+	const iris = new T.MeshPhysicalMaterial({ name: "deep_Iris" });
+	const cloth = new T.MeshPhysicalMaterial({ name: "navy" });
+	rig.prepare(new T.Mesh(undefined, [iris, cloth]));
+	expect(iris.defines).toHaveProperty("STUDIO_AVATAR_EYE", 1);
+	expect(cloth.defines).toHaveProperty("STUDIO_AVATAR_EYE", 0);
+
+	const compiled = {
+		defines: { ...iris.defines },
+		vertexShader: T.ShaderLib.physical.vertexShader,
+		fragmentShader: T.ShaderLib.physical.fragmentShader,
+		uniforms: {} as Record<string, { value: unknown }>,
+	};
+	iris.onBeforeCompile(
+		compiled as unknown as Parameters<
+			T.MeshPhysicalMaterial["onBeforeCompile"]
+		>[0],
+		makeRenderer(),
+	);
+	expect(compiled.fragmentShader).toContain("totalEmissiveRadiance");
+	expect(compiled.fragmentShader).toContain("studioEnv");
+	expect(compiled.fragmentShader).toContain("catchLight");
+	expect(compiled.uniforms.uAvatarTint).toBeDefined();
+
+	const panels: T.RectAreaLight[] = [];
+	scene.traverseVisible((node) => {
+		if (node instanceof T.RectAreaLight) panels.push(node);
+	});
+	const panelColors = () => panels.map((p) => p.color.toArray());
+	const initialPanels = panelColors();
+	rig.setBackgroundColor("#ff6600");
+	expect(panelColors()).not.toEqual(initialPanels);
+	rig.setBackgroundColor(null);
+	expect(panelColors()).toEqual(initialPanels);
+
+	const key = scene.getObjectByProperty(
+		"type",
+		"DirectionalLight",
+	) as T.DirectionalLight;
+	const fullTop = key.shadow.camera.top;
+	const fullBias = key.shadow.normalBias;
+	rig.focusShadow(new T.Vector3(0, 0.5, 0), 0.4);
+	expect(key.shadow.camera.top).toBeLessThan(fullTop);
+	expect(key.shadow.normalBias).toBeCloseTo(fullBias);
+	rig.focusShadow(null);
+	expect(key.shadow.camera.top).toBeCloseTo(fullTop);
+	expect(key.shadow.normalBias).toBeCloseTo(fullBias);
+
+	rig.setMood(0.7, 0.5);
+	expect(rig.getLightingState().pulse).toBe(0.7);
+
+	rig.dispose();
+});

@@ -7,6 +7,7 @@ import {
 	type AvatarBackground,
 	type AvatarCue,
 } from "../../../domains/avatar";
+import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
 import { HiyoriViewControls } from "./HiyoriViewControls";
 import "./hiyori-avatar.css";
 
@@ -42,6 +43,7 @@ export function HiyoriAvatarBackground({
 	interactive = false,
 	backdrop,
 	kind = "live2d-hiyori",
+	shaders,
 	createModel = createHiyori,
 }: {
 	active: boolean;
@@ -50,13 +52,19 @@ export function HiyoriAvatarBackground({
 	interactive?: boolean;
 	backdrop?: AvatarBackdrop;
 	kind?: "live2d-hiyori" | "glb-midnight" | "glb-maid";
+	shaders?: readonly AvatarShaderOption[];
 	createModel?: (
 		host: HTMLElement,
 		signal: AbortSignal,
 	) => Promise<AvatarModel>;
 }) {
 	const host = useRef<HTMLDivElement>(null);
-	const [view, setView] = useState(() => readAvatarView(kind));
+	const [view, setView] = useState(() =>
+		readAvatarView(
+			kind,
+			shaders?.map((shader) => shader.id),
+		),
+	);
 	const viewRef = useRef(view);
 	const saved = backdrop?.color ?? null;
 	// The colour being picked shows at once; it is saved once the picker rests and nothing else is saving.
@@ -229,6 +237,7 @@ export function HiyoriAvatarBackground({
 			{interactive && active && (
 				<HiyoriViewControls
 					threeD={kind !== "live2d-hiyori"}
+					shaders={shaders}
 					view={view}
 					onChange={setView}
 					background={background}

@@ -46,35 +46,9 @@ const lighting = {
 	},
 } as const;
 
-let initialized = false;
+const avatarEyeMaterial = /^(deep_Iris|Eyes  \|)/;
 
-// Area lights don't cast shadows in WebGL. Attenuate their fill with the
-// directional light's filtered visibility, then grade the AgX result.
-const grade: T.Material["onBeforeCompile"] = (shader) => {
-	shader.fragmentShader = shader.fragmentShader
-		.replace(
-			"#include <shadowmap_pars_fragment>",
-			`#include <shadowmap_pars_fragment>
-#include <shadowmask_pars_fragment>`,
-		)
-		.replace(
-			"#include <tonemapping_fragment>",
-			`
-#ifdef TONE_MAPPING
- gl_FragColor.rgb *= mix(vec3(0.40,0.33,0.325),vec3(1.0),getShadowMask());
- #include <tonemapping_fragment>
- float darkRegion = 1.0 - smoothstep(0.02, 0.22, max3(gl_FragColor.rgb));
- vec3 contrast = vec3(1.45,1.495,1.49)
-  + vec3(STUDIO_DARK_CONTRAST)*(1.0-smoothstep(0.07,0.58,gl_FragColor.r))
-  - vec3(STUDIO_SHADOW_LIFT)*darkRegion;
- gl_FragColor.rgb = pow(max(vec3(0.0),gl_FragColor.rgb),contrast);
-#if STUDIO_AVATAR_RIM
- float rimFacing = clamp(1.0 - abs(dot(normal, geometryViewDir)), 0.0, 1.0);
- gl_FragColor.rgb += vec3(0.064,0.078,0.114) * float(STUDIO_SHADOW_LIFT) * pow(rimFacing, 2.8) * darkRegion;
-#endif
-#endif`,
-		);
-};
+let initialized = false;
 
 export function hasColorMap(root: T.Object3D) {
 	let textured = false;
@@ -95,6 +69,66 @@ export function createStudioLighting(
 	preset: keyof typeof lighting = "studio",
 ) {
 	const settings = lighting[preset];
+	const avatarUniforms = {
+		uAvatarTint: { value: new T.Color(0x9ab8e8) },
+		uAvatarPulse: { value: 0 },
+		uAvatarWarmth: { value: 0 },
+	};
+	// Area lights don't cast shadows in WebGL. Attenuate their fill with the
+	// directional light's filtered visibility, then grade the AgX result.
+	const grade: T.Material["onBeforeCompile"] = (shader) => {
+		Object.assign(shader.uniforms, avatarUniforms);
+		shader.fragmentShader = shader.fragmentShader
+			.replace(
+				"#include <shadowmap_pars_fragment>",
+				`#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
+uniform vec3 uAvatarTint;
+uniform float uAvatarPulse;
+uniform float uAvatarWarmth;`,
+			)
+			.replace(
+				"#include <tonemapping_fragment>",
+				`
+#ifdef TONE_MAPPING
+ float shadowMask = getShadowMask();
+ vec3 shadowScale = mix(vec3(0.40,0.33,0.325),vec3(1.0),shadowMask);
+#if STUDIO_AVATAR_RIM
+ gl_FragColor.rgb = max(vec3(0.0), gl_FragColor.rgb - totalEmissiveRadiance) * shadowScale + totalEmissiveRadiance;
+ vec3 refl = reflect(-geometryViewDir, normal);
+ float envUp = smoothstep(-0.35, 0.75, refl.y);
+ vec3 studioEnv = mix(vec3(0.08, 0.09, 0.13), mix(vec3(0.32, 0.36, 0.46), uAvatarTint * 0.42, 0.35), envUp);
+ float keyCard = smoothstep(0.55, 0.92, dot(refl, normalize(vec3(-0.45, 0.58, 0.68))));
+ float fillCard = smoothstep(0.60, 0.94, dot(refl, normalize(vec3(0.62, 0.38, 0.68))));
+ studioEnv += vec3(0.55, 0.50, 0.45) * keyCard + mix(vec3(0.30, 0.38, 0.52), uAvatarTint * 0.45, 0.4) * fillCard;
+ float envSpec = smoothstep(0.58, 0.14, roughnessFactor) * (0.18 + 0.82 * metalnessFactor);
+ float envFresnel = 0.04 + 0.96 * pow(clamp(1.0 - abs(dot(normal, geometryViewDir)), 0.0, 1.0), 4.0);
+ vec3 envF0 = mix(vec3(envFresnel), diffuseColor.rgb, metalnessFactor);
+ gl_FragColor.rgb += studioEnv * envF0 * envSpec * (0.35 + 0.65 * shadowMask);
+#if STUDIO_AVATAR_EYE
+ vec3 catchHalf = normalize(normalize(vec3(-0.35, 0.52, 0.78)) + geometryViewDir);
+ float catchLight = smoothstep(0.985, 0.996, max(dot(normal, catchHalf), 0.0));
+ gl_FragColor.rgb += vec3(0.32, 0.34, 0.38) * catchLight;
+#endif
+#else
+ gl_FragColor.rgb *= shadowScale;
+#endif
+ #include <tonemapping_fragment>
+ float darkRegion = 1.0 - smoothstep(0.02, 0.22, max3(gl_FragColor.rgb));
+ vec3 contrast = vec3(1.45,1.495,1.49)
+  + vec3(STUDIO_DARK_CONTRAST)*(1.0-smoothstep(0.07,0.58,gl_FragColor.r))
+  - vec3(STUDIO_SHADOW_LIFT)*darkRegion;
+ gl_FragColor.rgb = pow(max(vec3(0.0),gl_FragColor.rgb),contrast);
+#if STUDIO_AVATAR_RIM
+ float rimFacing = clamp(1.0 - abs(dot(normal, geometryViewDir)), 0.0, 1.0);
+ float rimDir = 0.55 + 0.45 * clamp(normal.y * 0.65 + 0.35, 0.0, 1.0);
+ vec3 rimBase = mix(vec3(0.064,0.078,0.114), uAvatarTint * 0.12, 0.45);
+ gl_FragColor.rgb += rimBase * float(STUDIO_SHADOW_LIFT) * pow(rimFacing, 2.8) * rimDir * (0.35 + 0.65 * darkRegion) * (1.0 + 0.28 * uAvatarPulse);
+ gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.035, 0.995, 0.97), uAvatarWarmth);
+#endif
+#endif`,
+			);
+	};
 	const original = {
 		lights: scene.children.filter((o) => o instanceof T.Light && o.visible),
 		environment: scene.environment,
@@ -114,7 +148,14 @@ export function createStudioLighting(
 		const [width, x, y, z, aim] = panels[role];
 		const lamp = new T.RectAreaLight(color, power);
 		rig.add(lamp);
-		return { lamp, width, offset: new T.Vector3(x, y, z), aim };
+		return {
+			role,
+			baseColor: color,
+			lamp,
+			width,
+			offset: new T.Vector3(x, y, z),
+			aim,
+		};
 	});
 	scene.add(rig);
 	const shadow = key.shadow;
@@ -125,10 +166,39 @@ export function createStudioLighting(
 	shadow.radius = settings.shadow.radius;
 	shadow.intensity = settings.shadow.intensity;
 	shadow.blurSamples = 12;
+	const baseCenter = new T.Vector3();
+	let baseRadius = 1;
+	const keyDirection = new T.Vector3(...settings.key).normalize();
+	if (up === "z")
+		keyDirection.applyAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2);
+	const ambientSky = new T.Color();
+	const ambientGround = new T.Color();
+	const syncAmbientState = () => {
+		ambientSky.copy(ambient.color).multiplyScalar(ambient.intensity);
+		ambientGround.copy(ambient.groundColor).multiplyScalar(ambient.intensity);
+	};
+	syncAmbientState();
+	function applyShadowFrustum(targetCenter: T.Vector3, halfRadius: number) {
+		key.position
+			.fromArray(settings.key)
+			.multiplyScalar(baseRadius)
+			.add(targetCenter);
+		key.target.position.copy(targetCenter);
+		const c = shadow.camera;
+		c.top = c.right = halfRadius * 1.12;
+		c.bottom = c.left = -c.top;
+		c.near = baseRadius;
+		c.far = 7 * baseRadius;
+		c.updateProjectionMatrix();
+		shadow.normalBias = (settings.shadow.normalBias * baseRadius) / size;
+		renderer.shadowMap.needsUpdate = true;
+	}
 	function fit(bounds: T.Box3) {
 		const r = Math.max(bounds.getSize(new T.Vector3()).length() / 2, 1e-6);
 		const center = bounds.getCenter(new T.Vector3());
 		if (up === "z") center.set(center.x, center.z, -center.y);
+		baseCenter.copy(center);
+		baseRadius = r;
 		for (const { lamp, width, offset, aim } of boxes) {
 			lamp.width = lamp.height = width * r;
 			lamp.position.copy(center).addScaledVector(offset, r);
@@ -141,16 +211,17 @@ export function createStudioLighting(
 				),
 			);
 		}
-		key.position.fromArray(settings.key).multiplyScalar(r).add(center);
-		key.target.position.copy(center);
-		const c = shadow.camera;
-		c.top = c.right = r * 1.12;
-		c.bottom = c.left = -c.top;
-		c.near = r;
-		c.far = 7 * r;
-		c.updateProjectionMatrix();
-		shadow.normalBias = (settings.shadow.normalBias * r) / size;
-		renderer.shadowMap.needsUpdate = true;
+		applyShadowFrustum(baseCenter, baseRadius);
+	}
+	function focusShadow(target: T.Vector3 | null, radius?: number) {
+		if (!target) {
+			applyShadowFrustum(baseCenter, baseRadius);
+			return;
+		}
+		applyShadowFrustum(
+			target,
+			Math.max(radius ?? baseRadius, baseRadius * 0.2),
+		);
 	}
 	function enable(active: boolean) {
 		if (active === rig.visible) return;
@@ -181,17 +252,21 @@ export function createStudioLighting(
 					m.map.anisotropy = limit;
 					m.map.needsUpdate = true;
 				}
+				const eye =
+					preset === "avatar" && avatarEyeMaterial.test(m.name) ? 1 : 0;
 				if (
 					m.onBeforeCompile !== grade ||
 					m.defines?.STUDIO_DARK_CONTRAST !== settings.darkContrast ||
 					m.defines?.STUDIO_SHADOW_LIFT !== settings.shadowLift ||
-					m.defines?.STUDIO_AVATAR_RIM !== settings.avatarRim
+					m.defines?.STUDIO_AVATAR_RIM !== settings.avatarRim ||
+					(preset === "avatar" && m.defines?.STUDIO_AVATAR_EYE !== eye)
 				) {
 					m.defines = {
 						...m.defines,
 						STUDIO_DARK_CONTRAST: settings.darkContrast,
 						STUDIO_SHADOW_LIFT: settings.shadowLift,
 						STUDIO_AVATAR_RIM: settings.avatarRim,
+						...(preset === "avatar" ? { STUDIO_AVATAR_EYE: eye } : {}),
 					};
 					m.onBeforeCompile = grade;
 					m.needsUpdate = true;
@@ -201,17 +276,40 @@ export function createStudioLighting(
 	}
 	return {
 		fit,
+		focusShadow,
 		enable,
 		prepare,
+		setMood(pulse: number, warmth: number) {
+			avatarUniforms.uAvatarPulse.value = pulse;
+			avatarUniforms.uAvatarWarmth.value = warmth;
+		},
+		getLightingState() {
+			return {
+				keyDirection,
+				ambientSky,
+				ambientGround,
+				pulse: avatarUniforms.uAvatarPulse.value,
+			};
+		},
 		setBackgroundColor(color: string | null) {
 			// Mix from the authored colours every time so dragging never accumulates tint.
 			ambient.color.setHex(0xfff7f4);
 			ambient.groundColor.setHex(0xffdbcd);
+			avatarUniforms.uAvatarTint.value.setHex(0x9ab8e8);
+			for (const box of boxes) box.lamp.color.setHex(box.baseColor);
 			if (color) {
 				const reflected = new T.Color(color);
 				ambient.color.lerp(reflected, 0.14);
 				ambient.groundColor.lerp(reflected, 0.32);
+				if (preset === "avatar") {
+					avatarUniforms.uAvatarTint.value.lerp(reflected, 0.35);
+					for (const box of boxes) {
+						if (box.role === "fill") box.lamp.color.lerp(reflected, 0.18);
+						else if (box.role === "right") box.lamp.color.lerp(reflected, 0.22);
+					}
+				}
 			}
+			syncAmbientState();
 		},
 		get enabled() {
 			return rig.visible;

@@ -51,26 +51,29 @@ test("model views are independent and Live2D keeps its existing storage key", ()
 });
 
 test("only GLB views restore a recognized shader, independently of framing", () => {
+	const allowed = ["standard", "anime", "plush", "impressionist"];
 	const frame = { zoom: 2.4, x: 0.12, y: -0.08 };
 	const anime = { ...frame, shading: "anime" } as const;
 	saveAvatarView(anime, "glb-maid");
 	saveAvatarView(frame, "glb-midnight");
 	saveAvatarView(anime);
-	expect(readAvatarView("glb-maid")).toEqual(anime);
-	expect(readAvatarView("glb-midnight")).toEqual(frame);
-	expect(readAvatarView()).toEqual(frame);
+	expect(readAvatarView("glb-maid", allowed)).toEqual(anime);
+	expect(readAvatarView("glb-midnight", allowed)).toEqual(frame);
+	expect(readAvatarView(undefined, allowed)).toEqual(frame);
 	const plush = { ...frame, shading: "plush" } as const;
 	saveAvatarView(plush, "glb-midnight");
 	saveAvatarView(plush);
-	expect(readAvatarView("glb-midnight")).toEqual(plush);
-	expect(readAvatarView("glb-maid")).toEqual(anime);
-	expect(readAvatarView()).toEqual(frame);
+	expect(readAvatarView("glb-midnight", allowed)).toEqual(plush);
+	expect(readAvatarView("glb-maid", allowed)).toEqual(anime);
+	expect(readAvatarView(undefined, allowed)).toEqual(frame);
 	const standard = { ...frame, shading: "standard" } as const;
 	saveAvatarView(standard, "glb-maid");
-	expect(readAvatarView("glb-maid")).toEqual(standard);
+	expect(readAvatarView("glb-maid", allowed)).toEqual(standard);
+	// A shader removed from the registry drops only shading and keeps framing.
+	expect(readAvatarView("glb-midnight", ["standard", "anime"])).toEqual(frame);
 	localStorage.setItem(
 		"eumenes.avatar.glb-maid.view.v1",
 		JSON.stringify({ ...frame, shading: "unknown" }),
 	);
-	expect(readAvatarView("glb-maid")).toEqual(frame);
+	expect(readAvatarView("glb-maid", allowed)).toEqual(frame);
 });

@@ -12,9 +12,10 @@ import {
 	loadGlbMotions,
 	type AvatarCue,
 } from "../../../domains/avatar";
+import { createAvatarShading } from "../../../domains/avatar-shader-core";
 import { disposeObject, parseEmbeddedGlb } from "../glb-scene";
 import { createStudioLighting } from "../studioLighting";
-import { createAvatarShading } from "./avatarShading";
+import { avatarShaderOptions, avatarShaders } from "./avatarShaderRegistry";
 import { HiyoriAvatarBackground } from "./HiyoriAvatarBackground";
 
 const assets = {
@@ -64,13 +65,17 @@ async function createModel(
 		const bounds = new Box3().setFromObject(model);
 		const center = bounds.getCenter(new Vector3());
 		const size = bounds.getSize(new Vector3());
+		const fullRadius = Math.max(size.length() / 2, 1e-6);
 		const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, size.y * 5);
 		const gl = (renderer = new WebGLRenderer({ alpha: true, antialias: true }));
 		gl.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 		lights = createStudioLighting(gl, scene, "y", 768, "avatar");
 		lights.enable(true);
 		lights.prepare(model);
-		const setShading = createAvatarShading(model);
+		const activeLights = lights;
+		const setShading = createAvatarShading(model, avatarShaders, () =>
+			activeLights.getLightingState(),
+		);
 		lights.fit(bounds);
 		gl.shadowMap.autoUpdate = true;
 		const canvas = gl.domElement;
@@ -84,11 +89,16 @@ async function createModel(
 		resize();
 		let lastFraming: { zoom: number; x: number; y: number } | undefined;
 		let lastAspect = 0;
+		let lastShadowKey = "";
+		let currentBgColor: string | null = null;
 		return {
 			canvas,
 			resize,
 			dispose,
-			setBackgroundColor: lights.setBackgroundColor,
+			setBackgroundColor(color: string | null) {
+				currentBgColor = color;
+				activeLights.setBackgroundColor(color);
+			},
 			render(
 				time: number,
 				action: AvatarCue["motion"],
@@ -97,7 +107,37 @@ async function createModel(
 				view = defaultAvatarView,
 				cue?: AvatarCue | null,
 			) {
-				setShading(view.shading);
+				const resolved = setShading.resolve(view.shading);
+				setShading(resolved.id);
+				let pulse = 0;
+				let warmth = 0;
+				if (time > 0 || cue) {
+					const clampedIntensity = Number.isFinite(intensity)
+						? Math.min(1, Math.max(0, intensity))
+						: 1;
+					const speaking =
+						cue?.speaking ?? (action === "speaking" || mouth > 0.02);
+					if (action === "thinking" || speaking) {
+						const wave = 0.5 - 0.5 * Math.cos(time * 2.2);
+						pulse = speaking ? Math.min(1, wave * 0.65 + mouth * 0.8) : wave;
+					}
+					const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
+					const warmEmotion =
+						emotion === "warmth" ||
+						emotion === "joy" ||
+						emotion === "enjoyment" ||
+						emotion === "shy" ||
+						emotion === "relief" ||
+						emotion === "admiration" ||
+						action === "shy" ||
+						action === "joyful";
+					if (warmEmotion) {
+						const scale = emotion === "shy" || action === "shy" ? 1 : 0.65;
+						warmth = scale * clampedIntensity;
+					}
+				}
+				activeLights.setMood(pulse, warmth);
+				setShading.setMood(pulse, warmth);
 				player.update(time, action, mouth, intensity, cue);
 				const aspect = canvas.width / canvas.height;
 				const full = 1.08 * Math.max(size.y, size.x / aspect);
@@ -121,15 +161,33 @@ async function createModel(
 					lastFraming.y !== view.y ||
 					lastAspect !== aspect
 				) {
+					if (view.zoom <= 1.25) {
+						activeLights.focusShadow(null);
+					} else {
+						const focusTarget = new Vector3(
+							Math.min(bounds.max.x, Math.max(bounds.min.x, camera.position.x)),
+							Math.min(bounds.max.y, Math.max(bounds.min.y, camera.position.y)),
+							center.z,
+						);
+						const focusRadius = Math.min(fullRadius, Math.max(w, h) * 0.62);
+						activeLights.focusShadow(focusTarget, focusRadius);
+					}
+					lastFraming = { zoom: view.zoom, x: view.x, y: view.y };
+					lastAspect = aspect;
+				}
+				const shadowKey = `${view.zoom}:${view.x}:${view.y}:${aspect}:${resolved.id}:${currentBgColor ?? ""}`;
+				if (shadowKey !== lastShadowKey) {
 					// Project the soles onto the transparent canvas's CSS background.
 					// The browser clips the shadow along with the feet on zoom.
 					const x = 100 * (0.5 + view.x);
 					const feet = 100 * (0.5 + (camera.position.y - bounds.min.y) / h);
 					const rx = (size.y * 14) / w;
 					const ry = (size.y * 2.4) / h;
-					canvas.style.backgroundImage = `radial-gradient(ellipse ${rx}% ${ry}% at ${x}% ${feet}%, #06071180, #06071140 45%, transparent)`;
-					lastFraming = { zoom: view.zoom, x: view.x, y: view.y };
-					lastAspect = aspect;
+					canvas.style.backgroundImage = setShading.footShadow(
+						{ rx, ry, x, feet, bgColor: currentBgColor },
+						resolved.id,
+					);
+					lastShadowKey = shadowKey;
 				}
 				gl.render(scene, camera);
 			},
@@ -142,7 +200,7 @@ async function createModel(
 
 type Props = Omit<
 	ComponentProps<typeof HiyoriAvatarBackground>,
-	"createModel" | "kind"
+	"createModel" | "kind" | "shaders"
 > & { kind: keyof typeof assets };
 
 export default function GlbAvatarBackground({ kind, ...props }: Props) {
@@ -150,5 +208,12 @@ export default function GlbAvatarBackground({ kind, ...props }: Props) {
 		(host: HTMLElement, signal: AbortSignal) => createModel(host, signal, kind),
 		[kind],
 	);
-	return <HiyoriAvatarBackground {...props} kind={kind} createModel={create} />;
+	return (
+		<HiyoriAvatarBackground
+			{...props}
+			kind={kind}
+			shaders={avatarShaderOptions}
+			createModel={create}
+		/>
+	);
 }
