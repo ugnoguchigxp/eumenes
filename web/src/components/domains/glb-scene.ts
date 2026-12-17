@@ -18,6 +18,11 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import {
+	createStudioLighting,
+	hasColorMap,
+	studioBackground,
+} from "./studioLighting";
 export type GlbBackground = "light" | "dark";
 const backgrounds: Record<GlbBackground, number> = {
 	light: 0xf2f2f2,
@@ -25,6 +30,7 @@ const backgrounds: Record<GlbBackground, number> = {
 };
 
 export type GlbScene = {
+	readonly studio: boolean;
 	/** Replaces the shown model; the previous one is released first. */
 	show(glb: ArrayBuffer): Promise<void>;
 	reset(): void;
@@ -92,6 +98,19 @@ export function createGlbScene(
 	const fill = new DirectionalLight(0xffffff, 1);
 	fill.position.set(-3, 1, -2);
 	scene.add(key, fill);
+	const studio = createStudioLighting(
+		renderer,
+		scene,
+		"y",
+		thumbnailSize ? 512 : 2048,
+	);
+	function updateBackground() {
+		scene.background = new Color(
+			studio.enabled && background === "dark"
+				? studioBackground
+				: backgrounds[background],
+		);
+	}
 	const controls = new OrbitControls(camera, canvas);
 	let model: Object3D | undefined;
 	let disposed = false;
@@ -118,11 +137,18 @@ export function createGlbScene(
 		const center = box.getCenter(new Vector3());
 		const size = box.getSize(new Vector3());
 		object.position.sub(center);
+		studio.enable(hasColorMap(object));
+		if (studio.enabled) {
+			studio.prepare(object);
+			studio.fit(box.translate(center.negate()));
+		}
+		updateBackground();
 		const radius = Math.max(size.x, size.y, size.z, 1e-3) / 2;
 		const distance = (radius / Math.tan((camera.fov * Math.PI) / 360)) * 1.5;
 		camera.near = distance / 100;
 		camera.far = distance * 100;
-		camera.position.set(distance * 0.6, distance * 0.4, distance);
+		if (studio.enabled) camera.position.set(0, 0, distance);
+		else camera.position.set(distance * 0.6, distance * 0.4, distance);
 		camera.updateProjectionMatrix();
 		controls.target.set(0, 0, 0);
 		controls.minDistance = distance / 10;
@@ -137,13 +163,11 @@ export function createGlbScene(
 		model = undefined;
 	}
 	return {
+		get studio() {
+			return studio.enabled;
+		},
 		async show(glb) {
-			// Everything a GLB from LARM needs is inside it; nothing is fetched from elsewhere.
-			const manager = new LoadingManager();
-			manager.setURLModifier((url) =>
-				/^(blob|data):/.test(url) ? url : "data:,",
-			);
-			const gltf = await new GLTFLoader(manager).parseAsync(glb, "");
+			const gltf = await parseEmbeddedGlb(glb);
 			if (disposed) {
 				disposeObject(gltf.scene);
 				return;
@@ -159,7 +183,8 @@ export function createGlbScene(
 			render();
 		},
 		setBackground(mode) {
-			scene.background = new Color(backgrounds[mode]);
+			background = mode;
+			updateBackground();
 			render();
 		},
 		clear: release,
@@ -181,6 +206,7 @@ export function createGlbScene(
 			observer?.disconnect();
 			controls.dispose();
 			release();
+			studio.dispose();
 			renderer.dispose();
 			renderer.forceContextLoss();
 			canvas.remove();

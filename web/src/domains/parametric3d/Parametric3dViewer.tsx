@@ -13,7 +13,7 @@ import type {
 } from "./cad-scene";
 import "./Parametric3dViewer.css";
 
-type Loaded = { key: string; error?: string };
+type Loaded = { key: string; error?: string; studio?: boolean };
 
 function failure(cause: unknown) {
 	if (cause instanceof GlbTooLargeError)
@@ -95,14 +95,14 @@ export function Parametric3dViewer({
 	const frame = useRef<HTMLDivElement>(null);
 	const scene = useRef<CadScene | null>(null);
 	const [loaded, setLoaded] = useState<Loaded>();
-	const [style, setStyle] = useState<CadStyle>("edges");
+	const [style, setStyle] = useState<CadStyle>();
 	const [projection, setProjection] = useState<CadProjection>("perspective");
 	const [background, setBackground] = useState<CadBackground>("dark");
-	const [guides, setGuides] = useState({
-		grid: true,
-		dimensions: true,
-		axes: true,
-	});
+	const [guides, setGuides] = useState<{
+		grid: boolean;
+		dimensions: boolean;
+		axes: boolean;
+	}>();
 	const [section, setSection] = useState<number | null>(null);
 	const [gridStep, setGridStep] = useState<number | null>(null);
 	const settings = useRef({
@@ -182,8 +182,8 @@ export function Parametric3dViewer({
 						sourceMaterials: !!now.onCamera,
 					});
 					scene.current = created;
-					created.setStyle(now.style);
-					created.setGuides(now.guides);
+					if (now.style) created.setStyle(now.style);
+					if (now.guides) created.setGuides(now.guides);
 					created.setSection(now.section);
 					created.setHidden(now.hiddenParts);
 					created.setSelected(now.selectedPart);
@@ -198,7 +198,7 @@ export function Parametric3dViewer({
 							}
 						: undefined,
 				});
-				if (!signal.aborted) setLoaded({ key });
+				if (!signal.aborted) setLoaded({ key, studio: scene.current.studio });
 			} catch (cause) {
 				if (!signal.aborted) setLoaded({ key, error: failure(cause) });
 			}
@@ -208,6 +208,11 @@ export function Parametric3dViewer({
 	useEffect(() => scene.current?.setSelected(selectedPart), [selectedPart]);
 	useEffect(() => scene.current?.setHidden(hiddenParts), [hiddenParts]);
 	const current = loaded?.key === key ? loaded : undefined;
+	const visibleGuides = guides ?? {
+		grid: !current?.studio,
+		dimensions: !current?.studio,
+		axes: !current?.studio,
+	};
 	return (
 		<section
 			className="parametric3d-viewer"
@@ -230,7 +235,9 @@ export function Parametric3dViewer({
 					{STYLES.map(([value, label]) => (
 						<Toggle
 							key={value}
-							pressed={style === value}
+							pressed={
+								(style ?? (current?.studio ? "shaded" : "edges")) === value
+							}
 							onClick={() => {
 								setStyle(value);
 								scene.current?.setStyle(value);
@@ -262,9 +269,9 @@ export function Parametric3dViewer({
 					).map(([name, label]) => (
 						<Toggle
 							key={name}
-							pressed={guides[name]}
+							pressed={visibleGuides[name]}
 							onClick={() => {
-								const next = { ...guides, [name]: !guides[name] };
+								const next = { ...visibleGuides, [name]: !visibleGuides[name] };
 								setGuides(next);
 								scene.current?.setGuides(next);
 							}}

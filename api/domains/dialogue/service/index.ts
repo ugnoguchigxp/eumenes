@@ -171,6 +171,7 @@ function registerHandlers(
 }
 
 interface DialogueServiceOptions {
+	jointCodexIntake?: boolean;
 	externalOutput?: import("../contracts/external-output").ExternalOutputPort;
 	store: SqliteStore;
 	conversation: ConversationService;

@@ -1,7 +1,4 @@
-import type { EumenesClient } from "../../../../client";
 import type { Settings } from "../../../../api/domains/settings/contracts";
-
-export type VoiceCatalog = Awaited<ReturnType<EumenesClient["larmVoices"]>>;
 
 export function serviceSummary(s: Settings, purpose: "tts" | "asr") {
 	const route = s.routes[purpose];
@@ -20,6 +17,6 @@ export function serviceSummary(s: Settings, purpose: "tts" | "asr") {
 				: !route.cloudAllowed
 					? "ローカル優先。クラウドへの送信は許可していません"
 					: "ローカル優先。切り替わったとき：" + cloud) +
-		"。利用先・送信許可は「AIと接続」で変更します。"
+		"。利用先はチャット上部で選べます。"
 	);
 }

@@ -7,6 +7,7 @@ import type { InferenceMemoryLedger } from "./memory-ledger";
 
 /** A call's resolved session lifetime (LLM calls only). */
 export type CallSessionRole = {
+	codexLog?: CallSession["codexLog"];
 	observeInput?: CallSession["observeInput"];
 	prepareCodexInput?: CallSession["prepareCodexInput"];
 	independent?: true;
@@ -88,6 +89,7 @@ export function resolveSession(
 			given?.sessionRole ||
 			given?.taskId ||
 			given?.context ||
+			given?.codexLog ||
 			given?.prepareCodexInput ||
 			given?.refs ||
 			given?.outputSchema !== undefined ||
@@ -127,7 +129,8 @@ export function resolveSession(
 			!controlSchemaAllowed) ||
 		(given?.target !== undefined && sessionRole !== "main") ||
 		(given?.retainRequest !== undefined && sessionRole !== "main") ||
-		(given?.prepareCodexInput !== undefined && sessionRole !== "main") ||
+		((given?.codexLog || given?.prepareCodexInput !== undefined) &&
+			sessionRole !== "main") ||
 		(given?.emotionMarks !== undefined &&
 			(sessionRole !== "main" || !validMarks(given.emotionMarks))) ||
 		(sessionRole === "main" && row.mode !== "answer") ||
@@ -162,6 +165,7 @@ export function resolveSession(
 		throw new Error("invalid_session_context");
 	return {
 		sessionRole,
+		...(given?.codexLog ? { codexLog: given.codexLog } : {}),
 		...(given?.observeInput ? { observeInput: given.observeInput } : {}),
 		...(given?.prepareCodexInput
 			? { prepareCodexInput: given.prepareCodexInput }

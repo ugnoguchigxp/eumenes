@@ -25,7 +25,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-async function fixture(reduced = false) {
+async function fixture(reduced = false, kind?: "glb-maid") {
 	vi.clearAllMocks();
 	let draw: FrameRequestCallback | undefined;
 	let time = performance.now();
@@ -58,7 +58,9 @@ async function fixture(reduced = false) {
 	};
 	vi.mocked(createHiyori).mockResolvedValue(model);
 	vi.mocked(readAssistantMouth).mockReturnValue(0.45);
-	const view = render(<HiyoriAvatarBackground active phase="thinking" />);
+	const view = render(
+		<HiyoriAvatarBackground active phase="thinking" kind={kind} />,
+	);
 	await waitFor(() => expect(model.render).toHaveBeenCalled());
 	return {
 		view,
@@ -132,6 +134,7 @@ test("view controls only appear in background mode, preserve framing across chat
 	expect(screen.queryByText("モデルの表示調整")).toBeNull();
 	view.rerender(<HiyoriAvatarBackground active interactive />);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
+	expect(screen.queryByText("シェーダー")).toBeNull();
 	fireEvent.change(screen.getByRole("slider", { name: "ズーム" }), {
 		target: { value: "235" },
 	});
@@ -189,6 +192,29 @@ test("manual framing redraws once in reduced motion without starting animation o
 	);
 	expect(requestAnimationFrame).not.toHaveBeenCalled();
 	expect(createHiyori).toHaveBeenCalledTimes(1);
+});
+
+test("changing GLB shading keeps the mounted still model and is independent of framing", async () => {
+	const { view, model } = await fixture(true, "glb-maid");
+	view.rerender(<HiyoriAvatarBackground active interactive kind="glb-maid" />);
+	fireEvent.click(screen.getByText("モデルの表示調整"));
+	const button = (name: string) => screen.getByRole("button", { name });
+	const current = () => model.render.mock.lastCall?.[4];
+	expect(button("標準").getAttribute("aria-pressed")).toBe("true");
+	fireEvent.click(button("アニメ"));
+	expect(current()).toEqual({ ...defaultAvatarView, shading: "anime" });
+	fireEvent.click(button("胸上"));
+	expect(current()).toEqual({ zoom: 3, x: 0, y: 0, shading: "anime" });
+	fireEvent.click(button("全身"));
+	expect(current()).toEqual({ ...defaultAvatarView, shading: "anime" });
+	fireEvent.change(screen.getByRole("slider", { name: "左右の位置" }), {
+		target: { value: "12" },
+	});
+	fireEvent.click(button("標準"));
+	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "standard" });
+	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(model.dispose).not.toHaveBeenCalled();
+	expect(requestAnimationFrame).not.toHaveBeenCalled();
 });
 
 test("framing and reset survive destroying and recreating the background", async () => {

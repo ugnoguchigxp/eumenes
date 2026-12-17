@@ -18,11 +18,14 @@ const model = {
 	],
 };
 
+const catalog = { voiceCatalogMessage: null, retryVoiceCatalog: vi.fn() };
+
 test("both labelled selects dispatch the purpose and chosen resource", async () => {
 	const select = vi.fn();
 	render(
 		<SpeechModelSelect
 			models={{
+				...catalog,
 				ready: true,
 				busy: false,
 				error: null,
@@ -50,6 +53,7 @@ test("controls are locked while voice or saving is active", () => {
 	render(
 		<SpeechModelSelect
 			models={{
+				...catalog,
 				ready: true,
 				busy: false,
 				error: null,
@@ -71,6 +75,7 @@ test("opens ASR setup from the chat without selecting or saving a model", async 
 	render(
 		<SpeechModelSelect
 			models={{
+				...catalog,
 				ready: true,
 				busy: false,
 				error: null,

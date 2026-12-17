@@ -127,6 +127,18 @@ export const blenderManual = z.strictObject({
 	values: vector,
 	pivot: z.enum(["center", "bottom", "origin"]),
 });
+// Saved scenes can contain additional dimension checks made in Web Blender.
+// Keep proposal validation independent of the persisted report format.
+const savedCheck = z.discriminatedUnion("kind", [
+	...check.options,
+	z.strictObject({
+		kind: z.literal("span"),
+		part,
+		axis: z.enum(["x", "y", "z"]),
+		mm: mm.positive(),
+		toleranceMm: mm.nonnegative(),
+	}),
+]);
 export const report = z
 	.object({
 		parts: z.record(
@@ -160,7 +172,7 @@ export const report = z
 		),
 		checks: z.array(
 			z.object({
-				expected: check,
+				expected: savedCheck,
 				passed: z.boolean(),
 				actual: z.union([z.number(), z.string(), vector, z.null()]),
 			}),
@@ -192,7 +204,7 @@ export const savedScene = z.object({
 	glbHash: digest,
 	partIds: z.record(name, partId),
 	params: z.record(name, mm),
-	constraints: z.array(check),
+	constraints: z.array(savedCheck),
 	label: z.string(),
 	report,
 });

@@ -5,7 +5,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@eumenes/design-system";
-import type { useSpeechModels } from "../domains/settings/useSpeechModels";
+import type { useSpeechModels } from "../domains/settings-data/useSpeechModels";
 import { shortModelName } from "./model-name";
 
 const registerAsr = "settings.ai-connections";
@@ -29,6 +29,9 @@ export function SpeechModelSelect({
 			<Select
 				key={purpose}
 				value={model.selected}
+				onOpenChange={(open) => {
+					if (open && purpose === "tts") models.retryVoiceCatalog();
+				}}
 				onValueChange={(id) => {
 					if (purpose === "asr" && id === registerAsr) openAsrSettings();
 					else void models.select(purpose, id);
@@ -47,6 +50,11 @@ export function SpeechModelSelect({
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
+					{purpose === "tts" && models.voiceCatalogMessage && (
+						<SelectItem value="larm-voice-catalog-status" disabled>
+							{models.voiceCatalogMessage}
+						</SelectItem>
+					)}
 					{model.options.map((option) => (
 						<SelectItem key={option.id} value={option.id}>
 							{option.label}

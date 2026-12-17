@@ -4,6 +4,8 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
+2026-12-17　[LLMの2ターン目以降を速くする実装計画](llm-response-latency-implementation-plan-2026-12-17.md)・[現状調査と合成比較](llm-response-latency-2026-12-17.md)・[実測と採否](verification/llm-response-latency-2026-12-17.md)　会話ログ、圧縮時の先頭要約、短い着手判定を実装。[再評価](verification/llm-response-latency-reevaluation-2026-12-17.md)後は思考の段階と自発行動の機会を維持し、判定と返答の統合を対象外とした。
+
 2026-12-15　[読み上げで言語による切り替えを廃止](single-tts-2026-12-15.md)・[読み上げの区切りと読み方辞書](../docs/larm.md#読み上げの区切りと読み方辞書)。
 
 2026-12-15　[通常音声対話のログ集約](voice-turn-logging-2026-12-15.md)・[運用ログの見方](../docs/logging.md#音声対話の1往復)。

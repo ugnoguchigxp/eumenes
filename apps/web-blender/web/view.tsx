@@ -133,6 +133,7 @@ const status: Record<string, string> = {
 const checks: Record<string, string> = {
 	slope: "傾斜",
 	size: "外形寸法",
+	span: "軸方向の寸法",
 	contact: "接触",
 	section: "断面",
 };
@@ -346,7 +347,8 @@ function Review({
 							{check.expected.kind === "slope" &&
 							typeof check.actual === "number"
 								? `°（目標 ${check.expected.degrees}°）`
-								: check.expected.kind === "size"
+								: check.expected.kind === "size" ||
+									  check.expected.kind === "span"
 									? " mm"
 									: ""}
 						</p>

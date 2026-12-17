@@ -2,9 +2,15 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { EumenesClient } from "../../../../client";
 import { queryRoots } from "../../queryKeys";
-import { useSettings } from ".";
+import { useSettings } from "../settings";
+import {
+	larmVoiceSelection,
+	larmVoiceTuning,
+	useLarmVoices,
+} from "./larm-voice";
 
 const newModelPrefix = "new-model:";
+const larmVoicePrefix = "larm-voice:";
 
 type Purpose = "asr" | "tts";
 type Model = Awaited<
@@ -34,6 +40,14 @@ export function useSpeechModels(client: EumenesClient) {
 		staleTime: 60_000,
 	});
 	const value = query.data;
+	const voices = useLarmVoices(client, value?.larm);
+	const catalog = voices.data;
+	const larmVoice = larmVoiceSelection(catalog, value?.larm);
+	const localTtsOptions =
+		catalog?.voices.map((voice) => ({
+			id: larmVoicePrefix + voice.id,
+			label: `LARM / ${voice.display_name}`,
+		})) ?? [];
 	// A failed catalog request only hides the unregistered models.
 	const speechConnections = (value?.connections ?? []).filter(
 		(c) =>
@@ -57,9 +71,16 @@ export function useSpeechModels(client: EumenesClient) {
 	function model(purpose: Purpose) {
 		const route = value?.routes[purpose];
 		const provider = details.data?.providers.find((p) => p.name === purpose);
-		const options = [
-			{ id: "larm", label: provider ? `LARM / ${provider.model}` : "LARM" },
-		];
+		const local = {
+			id: "larm",
+			label: provider ? `LARM / ${provider.model}` : "LARM",
+		};
+		const options =
+			purpose === "asr" || !localTtsOptions.length
+				? [local]
+				: larmVoice.selected
+					? [...localTtsOptions]
+					: [local, ...localTtsOptions];
 		for (const connection of value?.connections ?? []) {
 			if (!connection.enabled) continue;
 			if (purpose === "tts" && connection.kind === "cloudflare-workers-ai")
@@ -93,7 +114,11 @@ export function useSpeechModels(client: EumenesClient) {
 		return {
 			options,
 			selected:
-				route?.mode === "cloud-only" ? (route.fallbackId ?? "") : "larm",
+				route?.mode === "cloud-only"
+					? (route.fallbackId ?? "")
+					: purpose === "tts" && larmVoice.selected
+						? larmVoicePrefix + larmVoice.selected.id
+						: "larm",
 		};
 	}
 	const asr = model("asr");
@@ -112,10 +137,21 @@ export function useSpeechModels(client: EumenesClient) {
 		try {
 			const settings = structuredClone(value);
 			const route = settings.routes[purpose];
-			if (id === "larm") {
+			const voice =
+				purpose === "tts"
+					? catalog?.voices.find((voice) => larmVoicePrefix + voice.id === id)
+					: undefined;
+			if (id === "larm" || voice) {
 				// Speech has no cloud fallback (a failed clause is not spoken).
 				if (purpose === "tts") route.mode = "larm-only";
 				else if (route.mode === "cloud-only") route.mode = "larm-preferred";
+				if (voice && voice.id !== larmVoice.requested) {
+					if (larmVoice.fixed) settings.larm.streamVoice = voice.id;
+					else {
+						Object.assign(settings.larm, larmVoiceTuning(voice, settings.larm));
+						settings.larm.voice = voice.id;
+					}
+				}
 			} else {
 				const entry = unregistered.get(id);
 				if (entry) {
@@ -159,6 +195,14 @@ export function useSpeechModels(client: EumenesClient) {
 		error,
 		asr,
 		tts,
+		voiceCatalogMessage: voices.isFetching
+			? "LARM の声を取得中…"
+			: voices.isError
+				? "LARM の声を取得できませんでした"
+				: null,
+		retryVoiceCatalog() {
+			if (voices.isError && !voices.isFetching) void voices.refetch();
+		},
 		select,
 	};
 }

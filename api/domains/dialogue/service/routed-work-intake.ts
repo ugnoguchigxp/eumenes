@@ -159,6 +159,8 @@ async function selectFeature(
 			required: ["choice"],
 			additionalProperties: false,
 		},
+		undefined,
+		"feature_selection",
 	);
 	return selected && selected !== "cut"
 		? available.find(({ id }) => id === selected.choice)

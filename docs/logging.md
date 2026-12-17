@@ -224,6 +224,8 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 
 ## 入力の区画とキャッシュの切れ目（2026-11-22追加）
 
+Codex の `inference.codex_input` は SDK 送信直前の指示、出力形式、機能、記憶、ログ各件、状態と今回の入力の推定量・起動内限定の鍵付きハッシュを残します。`count` は画像数、`mode` はスレッドの使用方法です。`inference.codex_first_output` の `durationMs` は送信から最初の SDK 出力までの時間です。`wirePrefix` は送信区画の一致、実際のキャッシュ読取は `inference.codex_usage_updated` で区別します。音声実行に付随する詳細は `debug` で記録します。
+
 LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `inference.input_sections` を1行記録します（`info`）。同じ種別の連続する呼出しで、入力の先頭から何トークン目までが前回と同じだったか、最初に分かれた区画はどれかを、あとから集計するための記録です（[集計](performance.md#保存済みログから会話の基準値を取る)）。
 
 | 項目 | 内容 |

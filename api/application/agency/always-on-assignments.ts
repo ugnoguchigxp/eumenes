@@ -27,6 +27,7 @@ export async function respondWithAssignmentRetry(
 	const reply = await runRespond(input);
 	// A successful call can leave no words after the emotion marker is removed.
 	if (
+		reply.deferred ||
 		!userRunId ||
 		reply.text ||
 		reply.calls.length ||

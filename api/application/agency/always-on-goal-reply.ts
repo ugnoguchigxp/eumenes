@@ -14,13 +14,17 @@ import { repairIssues } from "../../infrastructure/validation-log";
 export function goalReplyInstructions(
 	messages: ReplyMessage[],
 	registeredWork = false,
+	intake = false,
 ): ReplyMessage[] {
 	const [system, ...rest] = messages;
 	if (!system || system.role !== "system") return messages;
 	const rules =
 		(registeredWork
 			? systemContext("dialogue.contexts.agency.goal-work", {}) + "\n"
-			: "") + systemContext("dialogue.contexts.agency.goal-reply", {});
+			: "") +
+		(intake
+			? systemContext("dialogue.contexts.agency.goal-intake", {})
+			: systemContext("dialogue.contexts.agency.goal-reply", {}));
 	return [{ ...system, content: `${system.content}\n\n${rules}` }, ...rest];
 }
 

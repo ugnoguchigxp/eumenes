@@ -56,6 +56,17 @@ import { parkGenerationInTransaction } from "./targets-hold";
 import { bindTextAnswerAuthority } from "./answer-adoption";
 
 const log = getLogger("dialogue");
+function logSources(
+	prefix: ConversationPrefix,
+	current: string[],
+	imageSource?: string,
+) {
+	return {
+		history: prefix.recent.map((entry) => entry.messageId ?? null),
+		current,
+		imageSource,
+	};
+}
 
 /** The pending utterances: their texts (with the notes of their attachments) and the newest one's images. */
 function pendingInput(
@@ -65,13 +76,15 @@ function pendingInput(
 	traceInput?: boolean,
 ): {
 	texts: string[];
+	ids: string[];
 	final: FinalMessage;
 	attachments: Pick<ChatMessage, "attachments" | "sourceMessageId">;
 	origins?: InputOrigin[];
 } {
 	if (pending.length === 0)
-		return { texts: [], final: { kind: "fixed" }, attachments: {} };
+		return { texts: [], ids: [], final: { kind: "fixed" }, attachments: {} };
 	const texts: string[] = [];
+	const ids: string[] = [];
 	const origins: InputOrigin[] | undefined = traceInput ? [] : undefined;
 	let attachments: Pick<ChatMessage, "attachments" | "sourceMessageId"> = {};
 	for (const event of pending) {
@@ -80,6 +93,7 @@ function pendingInput(
 			? deps.conversation.messageInTransaction(tx, messageId)
 			: null;
 		if (!found) continue;
+		ids.push(found.message.id);
 		texts.push(
 			withAttachmentNotes(found.message.text, found.message.attachments),
 		);
@@ -99,6 +113,7 @@ function pendingInput(
 	if (texts.length === 0) throw new Error("run_input_missing");
 	return {
 		texts,
+		ids,
 		final: {
 			kind: "utterances",
 			seqs: pending.map((event) => event.seq),
@@ -443,7 +458,7 @@ export function createPrepare(
 			nowMs,
 			pending: pendingIds,
 			limits,
-			deferBudget: limits.window !== undefined,
+			deferBudget: limits.window !== undefined || codex,
 			activeScreen: liveScreen ?? null,
 		});
 		window = placed.window;
@@ -465,7 +480,7 @@ export function createPrepare(
 			conversationId,
 			prefixInput,
 		);
-		const { texts, final, attachments, origins } = pendingInput(
+		const { texts, ids, final, attachments, origins } = pendingInput(
 			deps,
 			tx,
 			pending,
@@ -604,6 +619,10 @@ export function createPrepare(
 				harness,
 				limits: budget.history,
 				fitHistory: budget.fit,
+				codexLog:
+					codex && routed && final.kind === "utterances"
+						? logSources(prefix, ids, attachments.sourceMessageId)
+						: undefined,
 				messages,
 				...(observeInput ? { observeInput } : {}),
 				utterances: texts,

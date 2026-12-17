@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { ttsVoicesSchema } from "../../../../api/domains/larm/contracts";
 import type { Settings } from "../../../../api/domains/settings/contracts";
-import { settingsFixture } from "./sections/fixture";
+import { settingsFixture } from "../settings/sections/fixture";
 import { useSpeechModels } from "./useSpeechModels";
 
 afterEach(cleanup);
@@ -55,6 +56,7 @@ function setup(
 		larmDetails: vi.fn(async () => ({
 			providers: [{ name: "asr", model: "local-recognition" }],
 		})),
+		larmVoices: vi.fn(),
 		connectionModels: vi.fn(async () => ({
 			models: catalog,
 			account: { auth: "api-key", subscriptionType: null },
@@ -107,6 +109,72 @@ test("failed save keeps the saved selection and reports an error", async () => {
 	expect(hook.result.current.error).toBeTruthy();
 	expect(hook.result.current.tts.selected).toBe("larm");
 });
+
+test.each([false, true])(
+	"selects and saves each LARM voice (fixed controls: %s)",
+	async (fixed) => {
+		const { saved, hook, client } = setup();
+		saved.larm.baseUrl = "http://127.0.0.1:9810";
+		saved.larm.voice = "character-a";
+		saved.larm.streamVoice = "character-b";
+		saved.larm.speed = 1.75;
+		saved.larm.style = "old-style";
+		const voices = ["A", "B"].map((name) => ({
+			id: `character-${name.toLowerCase()}`,
+			display_name: `キャラクター${name}`,
+			...(!fixed && {
+				default_style: "standard",
+				styles: [{ id: "standard", display_name: "標準" }],
+			}),
+			capabilities: {
+				speed: {
+					minimum: fixed ? 1 : 0.9,
+					maximum: fixed ? 1 : 1.25,
+					default: 1,
+				},
+			},
+		}));
+		client.larmVoices.mockResolvedValue(
+			ttsVoicesSchema.parse({
+				model: "fixture-voice-model",
+				voices,
+				default_voice: voices[0]!.id,
+			}),
+		);
+		await waitFor(() =>
+			expect(hook.result.current.tts.options.map((o) => o.label)).toEqual([
+				"LARM / キャラクターA",
+				"LARM / キャラクターB",
+				"音声接続 / test-tts",
+			]),
+		);
+		const choices = hook.result.current.tts.options;
+		const [previous, next] = fixed
+			? [choices[1]!, choices[0]!]
+			: [choices[0]!, choices[1]!];
+		expect(hook.result.current.tts.selected).toBe(previous.id);
+		await act(() => hook.result.current.select("tts", "tts"));
+		await act(() => hook.result.current.select("tts", next.id));
+		const { larm, routes } = client.applySettings.mock.calls[1]![0].settings;
+		expect(routes.tts.mode).toBe("larm-only");
+		expect(larm).toMatchObject(
+			fixed
+				? {
+						streamVoice: "character-a",
+						voice: saved.larm.voice,
+						style: "old-style",
+						speed: 1.75,
+					}
+				: {
+						voice: "character-b",
+						streamVoice: saved.larm.streamVoice,
+						style: "standard",
+						speed: 1,
+					},
+		);
+		expect(hook.result.current.tts.selected).toBe(next.id);
+	},
+);
 
 test("keeps the saved Google voice and offers another voice as a separate TTS option", async () => {
 	const voiceId = (name: string) => `ja-JP-Chirp3-HD-${name}`;

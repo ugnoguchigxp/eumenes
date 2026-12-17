@@ -56,6 +56,8 @@ async function fill(
 			...options,
 		}),
 		fillSchema(candidate, routed),
+		undefined,
+		"fill",
 	);
 	log.info("dialogue.choice_made", {
 		kind: "fill",

@@ -1,12 +1,11 @@
-import { fixedControls } from "../../../../api/domains/larm/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { EumenesClient } from "../../../../client";
 import type { Settings } from "../../../../api/domains/settings/contracts";
 import { queryRoots } from "../../queryKeys";
+import { larmVoiceSelection, useLarmVoices } from "./larm-voice";
 import { useVoiceSample } from "../settings/useVoiceSample";
 import { useNotificationSample } from "./useNotificationSample";
-import type { VoiceCatalog } from "./voice-presentation";
 
 /**
  * The effectful part of the voice screen, kept apart from the registered fields: the LARM voice
@@ -61,32 +60,17 @@ export function useVoiceTools({
 		)?.value ??
 		targets[0]?.value ??
 		(speech.local ? "local" : "");
-	const voices = useQuery({
-		queryKey: [
-			queryRoots.larmVoices,
-			client.identity,
-			saved?.larm.baseUrl,
-			saved?.larm.profile,
-			saved?.larm.audience,
-		],
-		queryFn: ({ signal }) => client.larmVoices(signal),
-		enabled:
-			active &&
-			target === "local" &&
-			!!saved?.larm.baseUrl &&
-			!connectionChanged,
-		retry: false,
-		staleTime: 0,
-		refetchOnWindowFocus: true,
-	});
-	const catalog: VoiceCatalog | undefined =
+	const voices = useLarmVoices(
+		client,
+		saved?.larm,
+		active && target === "local" && !connectionChanged,
+	);
+	const catalog =
 		target === "local" && !connectionChanged ? voices.data : undefined;
-	const fixed = !!catalog?.voices.length && catalog.voices.every(fixedControls);
-	const requested =
-		(fixed ? effective?.larm.streamVoice : undefined) ?? effective?.larm.voice;
-	const selected =
-		catalog?.voices.find((v) => v.id === requested) ??
-		catalog?.voices.find((v) => v.id === catalog.default_voice);
+	const { fixed, requested, selected } = larmVoiceSelection(
+		catalog,
+		effective?.larm,
+	);
 	// Discovered devices are kept per API identity, so a review screen names the same devices.
 	const cache = useQueryClient();
 	const devicesKey = [queryRoots.settings, client.identity, "devices"] as const;

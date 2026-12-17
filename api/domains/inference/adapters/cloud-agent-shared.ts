@@ -30,6 +30,7 @@ export type AgentSessionCall = {
 	drop(): Promise<void>;
 };
 export type CloudAgentCall = {
+	codexLog?: import("../contracts").CallSession["codexLog"];
 	observeInput?: import("../../../infrastructure/model-input").ObserveModelInput;
 	onInput?: (messages: Messages) => void;
 	omittedMessages?: number;
@@ -63,6 +64,7 @@ export type CloudAgentCall = {
 	onProgress?: () => void;
 };
 export type CloudAgentResult = {
+	decision?: Record<string, unknown>;
 	reasoningTokens?: number | null;
 	usageModel?: string | null;
 	text: string;
@@ -94,21 +96,30 @@ export const fail = (reason: string) => new Error(`cloud_agent_${reason}`);
  * so message text cannot forge turns. With a session context the history is split off first and the prompt is
  * this turn's input only.
  */
-export function promptParts(messages: Messages, context?: ContextSplit) {
+export function promptParts(
+	messages: Messages,
+	context?: ContextSplit,
+	renderLog?: (messages: Messages) => string,
+) {
 	const parts = splitMessages(messages, context, () =>
 		fail("invalid_session_context"),
 	);
 	const { turns: history, pending } = normalizeHistory(parts.history);
 	const turns = [...pending, ...parts.turn];
-	const rendered = renderTurn(
-		turns,
-		parts.turn,
-		turns.length === 1 && turns[0]!.role === "user"
-			? null
-			: context && !parts.whole
-				? "turn-context"
-				: "conversation-context",
-	);
+	const rendered = renderLog
+		? {
+				prompt: renderLog(messages),
+				images: parts.turn.flatMap((m) => m.images ?? []),
+			}
+		: renderTurn(
+				turns,
+				parts.turn,
+				turns.length === 1 && turns[0]!.role === "user"
+					? null
+					: context && !parts.whole
+						? "turn-context"
+						: "conversation-context",
+			);
 	return {
 		system:
 			parts.instructions.join("\n\n") ||

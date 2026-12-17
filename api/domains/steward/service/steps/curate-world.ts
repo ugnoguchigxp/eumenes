@@ -55,9 +55,9 @@ function prepare(
 		status: "ready",
 		data: {
 			today: localDay(env.deps.nowMs()),
-			utterances: prepared.model.utterances,
 			entities: prepared.model.entities,
 			claims: prepared.model.claims,
+			utterances: prepared.model.utterances,
 		},
 		targets: { events: prepared.eventIds },
 		context: { prepared } satisfies WorldContext,

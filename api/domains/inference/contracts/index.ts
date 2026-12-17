@@ -126,6 +126,16 @@ export interface BackgroundControl {
  * `auxiliary` (default): a one-shot call.
  */
 export type CallSession = {
+	/** Render the admitted conversation after fitting, including any thread change. */
+	codexLog?: {
+		render(messages: Messages): string;
+		/** Commit the projected reply boundary before publishing text or executing a tool. */
+		confirm?(): Promise<void>;
+		decision?: {
+			variants: Record<string, Record<string, unknown>>;
+			receive(value: Record<string, unknown>): void;
+		};
+	};
 	/** Diagnostic only: observes the input at the adapter's send boundary. */
 	observeInput?: (record: {
 		inferenceId: string;

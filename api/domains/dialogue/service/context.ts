@@ -109,6 +109,11 @@ export interface GenerateInput {
 	limits: import("./summary-format").WorkingLimits;
 	/** Fits this turn's final messages, including the agency's state and any tool exchanges added meanwhile. */
 	fitHistory?: import("./answer-budget").FitHistory;
+	codexLog?: {
+		history: (string | null)[];
+		current: string[];
+		imageSource?: string;
+	};
 	/** Previously presented candidates still callable for this conversation. */
 	offers?: import("./conversation-offers").ConversationOffer[];
 	/** A prepared prompt with live artifact controls is valid for this reporting session. */
@@ -205,6 +210,8 @@ export type TerminalStatePortSnapshot = {
 
 /** Everything the dialogue service parts share: the injected ports. */
 export type DialogueDeps = {
+	/** Enable the combined candidate only in an isolated acceptance run until it meets the operation criteria. */
+	jointCodexIntake?: boolean;
 	/** The screen each conversation's Web shows now (set by `createDialogueService`). */
 	screens?: import("./screen-presence").ScreenPresence;
 	externalOutput?: import("../contracts/external-output").ExternalOutputPort;

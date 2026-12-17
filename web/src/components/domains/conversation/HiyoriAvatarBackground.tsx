@@ -32,7 +32,7 @@ const colorSaveDelayMs = 300;
 type AvatarModel = Pick<
 	Awaited<ReturnType<typeof createHiyori>>,
 	"canvas" | "resize" | "render" | "dispose"
->;
+> & { setBackgroundColor?(color: AvatarBackground): void };
 
 /** Animation stays outside React; unmount, tab hiding and context loss cancel its single loop. */
 export function HiyoriAvatarBackground({
@@ -94,6 +94,11 @@ export function HiyoriAvatarBackground({
 		[],
 	);
 	const redraw = useRef<(() => void) | undefined>(undefined);
+	const lightColor = useRef(background);
+	useEffect(() => {
+		lightColor.current = background;
+		if (kind !== "live2d-hiyori") redraw.current?.();
+	}, [background, kind]);
 	const latest = useRef({ cue, phase });
 	useEffect(() => {
 		latest.current = { cue, phase };
@@ -162,6 +167,7 @@ export function HiyoriAvatarBackground({
 			stop();
 			previous = -Infinity;
 			if (!model) return;
+			model.setBackgroundColor?.(lightColor.current);
 			element.dataset.avatarState =
 				document.visibilityState === "hidden" ? "paused" : "ready";
 			draw(performance.now());

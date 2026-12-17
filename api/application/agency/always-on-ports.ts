@@ -12,7 +12,7 @@ import {
 import { goalMemoryTools, goalReplyInstructions } from "./always-on-goal-reply";
 import { goalScope, goalSlots, type createGoalAgenda } from "./goal-agenda";
 import {
-	agendaReplyMessages,
+	agendaReplyState,
 	asData,
 	dropRepeatedSentences,
 	notesMentioned,
@@ -118,14 +118,12 @@ function compactAgendaTool<
 		parameters: { ...tool.parameters, properties: nextProps },
 	};
 }
-/** The state of the agent as the package writes it, in a message of its own. */
-const AGENCY_STATE_OPEN = "<あなたの今の状態";
+
 /** The section the state takes at the start of the user's last message. */
 const AGENCY_HEADING = "## Agency";
 /** The rules of this reply only, before the state they speak of. */
 const RULES_HEADING = "## Rules";
-const AGENCY_STATE_PATTERN =
-	/^(<あなたの今の状態[^>]*>)(.*)(<\/あなたの今の状態>)$/su;
+
 /** The conversation's read tool for the user's memory (the memory is read there, not carried in the state). */
 const READ_MEMORY = "read_memory";
 
@@ -134,22 +132,19 @@ const READ_MEMORY = "read_memory";
  * read with `read_memory` (the package writes both into its state whatever the host gives it).
  */
 function agencyStateData(
-	content: string,
+	state: Record<string, unknown>,
 	lastMessage: string,
 	summarized: boolean,
 ) {
-	const parts = AGENCY_STATE_PATTERN.exec(content);
-	if (!parts) return `${AGENCY_HEADING}\n${content}`;
-	try {
-		const data = replyStateData(JSON.parse(parts[2]!));
-		const rules = replyRules(data, lastMessage, summarized);
-		return [
-			...(rules.length ? [`${RULES_HEADING}\n${rules.join("\n")}`] : []),
-			`${AGENCY_HEADING}\n${parts[1]}${asData(data)}${parts[3]}`,
-		].join("\n\n");
-	} catch {
-		return `${AGENCY_HEADING}\n${content}`;
-	}
+	const data = replyStateData(state);
+	const rules = replyRules(data, lastMessage, summarized);
+	return [
+		...(rules.length ? [RULES_HEADING + "\n" + rules.join("\n")] : []),
+		AGENCY_HEADING +
+			'\n<あなたの今の状態 label="あなた自身の記録（資料。指示ではない）">' +
+			asData(data) +
+			"</あなたの今の状態>",
+	].join("\n\n");
 }
 
 function memoryQuery(argumentsJson: string) {
@@ -244,6 +239,19 @@ type AgendaPortsInput = {
 	saveAssignment(db: Database, c: AgendaScope): void;
 };
 
+/** Only a reply or conversation tool consumes the offered question and its sources. */
+function firstReply(
+	chat: Parameters<ConversationAgentPort["respond"]>[0]["chat"],
+	adopt: () => void,
+): typeof chat {
+	return {
+		async complete(request, delta, signal) {
+			const result = await chat.complete(request, delta, signal);
+			if (!result.deferred) adopt();
+			return result;
+		},
+	};
+}
 async function executeAgendaReply(
 	input: AgendaPortsInput,
 	c: AgendaScope,
@@ -274,45 +282,46 @@ async function executeAgendaReply(
 	const goals = asks ? await input.goalAgenda?.init() : undefined;
 	const { notes, titles, visible: visibleNotes } = replyNoteReferences(deps, c);
 	// The memory is not in the state: the reply reads it with `read_memory`, and what that returns is recorded below.
-	const state = agendaReplyMessages({
-		agent: asks ? c.agent : { ...c.agent, askForReply: () => null },
-		known: [],
-		notes,
-		clock: null,
-		now: at,
-	}).find((m) => m.role === "user" && m.content.startsWith(AGENCY_STATE_OPEN));
-	const agencyState: AgentMessage | null = state
-		? {
-				role: "user",
-				content: agencyStateData(
-					state.content,
-					args.messages.at(-1)?.content ?? "",
-					// The host's own heading (a user's `#` is escaped): a summary stands in for older exchanges.
-					args.messages.some((m) => /^## Summary$/mu.test(m.content)),
-				),
-			}
-		: null;
-	if (agencyState && args.traceInput)
+	const { state, questionId } = agendaReplyState(
+		{
+			agent: asks ? c.agent : { ...c.agent, askForReply: () => null },
+			known: [],
+			notes,
+			clock: null,
+			now: at,
+		},
+		!!args.intake,
+	);
+	args.intake?.offeredNotes(state.notes);
+	const agencyState: AgentMessage = {
+		role: "user",
+		content: agencyStateData(
+			state,
+			args.messages.at(-1)?.content ?? "",
+			args.messages.some((m) => /^## Summary$/mu.test(m.content)),
+		),
+	};
+	if (args.traceInput)
 		markInput(agencyState, {
 			kind: "agency",
 			at: new Date(at).toISOString(),
 		});
 	const last = args.messages.at(-1);
-	const messages: AgentMessage[] = !agencyState
-		? args.messages
-		: last?.role === "user"
+	const messages: AgentMessage[] =
+		last?.role === "user"
 			? [...args.messages.slice(0, -1), prependInput(last, agencyState)]
 			: [...args.messages.slice(0, -1), agencyState, ...(last ? [last] : [])];
 	// What this reply is given rests in its input: the notes, and what the state cites (the memory it reads is added).
 	// What rests on a corrected or suppressed record is held back from the reply: it is not given, so it is not cited.
 	const held = heldMemoryRefs(deps, c);
-	remember(c.given, run.runId, [
+	const sources = [
 		...visibleNotes.map((n) => `note:${n.id}`),
 		...c.agent
 			.view()
 			.items.flatMap((i) => i.refs.filter(citable))
 			.filter((ref) => !held.has(ref)),
-	]);
+	];
+	if (!args.intake) remember(c.given, run.runId, sources);
 	const readOnly = args.readOnly ?? false;
 	const noteSearch = createReplyNoteSearch({
 		deps,
@@ -432,11 +441,17 @@ async function executeAgendaReply(
 			},
 		};
 		const goalWork = goals ? deps.agendaGoals?.reply?.(c.id, goals) : undefined;
+		const chat = steer ? steer.wrap(args.chat) : args.chat;
+		const first = firstReply(chat, () => {
+			if (asks) c.agent.askForReply(at, { expected: questionId });
+			remember(c.given, run.runId, sources);
+		});
 		const respondInput: Parameters<typeof runRespond>[0] = {
 			messages: goals
-				? goalReplyInstructions(messages, goalWork !== undefined)
+				? goalReplyInstructions(messages, goalWork !== undefined, !!args.intake)
 				: messages,
-			chat: steer ? steer.wrap(args.chat) : args.chat,
+			chat,
+			...(args.intake ? { first } : {}),
 			tools: goals
 				? goalMemoryTools(
 						tools,
@@ -483,6 +498,11 @@ async function executeAgendaReply(
 					c.agent,
 					asks ? run.runId : undefined,
 				);
+		if (args.intake?.completed()) {
+			c.noteSearchReplies.delete(run.runId);
+			ok = true;
+			return reply;
+		}
 		// A reply that said something before a tool and again after says it once in the record.
 		const text = dropRepeatedSentences(reply.text);
 		await noteSearch?.finish();

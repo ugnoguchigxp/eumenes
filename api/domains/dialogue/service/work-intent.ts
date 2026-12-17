@@ -1,3 +1,5 @@
+import { silentDecision } from "../../inference";
+import { replyIntake, silentIntake, replyVariants } from "./reply-intake";
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { getLogger } from "../../../infrastructure/logger";
@@ -176,7 +178,11 @@ export function previousInstantInputsInTransaction(
 	return undefined;
 }
 
-function inputOf(turn: Turn, recalledIds: readonly string[] = []) {
+function inputOf(
+	turn: Turn,
+	recalledIds: readonly string[] = [],
+	excluded?: ReadonlySet<string>,
+) {
 	const { deps, input } = turn;
 	return deps.store.read((db) => {
 		const own = source(deps, db, input.conversationId, input.inputMessageId);
@@ -195,7 +201,12 @@ function inputOf(turn: Turn, recalledIds: readonly string[] = []) {
 		const history = [...ids]
 			.flatMap((id) => {
 				const found = source(deps, db, input.conversationId, id);
-				if (!found || found.ordinal >= own.ordinal) return [];
+				if (
+					!found ||
+					found.ordinal >= own.ordinal ||
+					(excluded?.has(id) && !recalled.has(id))
+				)
+					return [];
 				return [
 					{
 						id,
@@ -253,6 +264,7 @@ function chooseIntent(
 	}: NonNullable<ReturnType<typeof inputOf>>,
 	historyRead: boolean,
 	operations: ConversationOperations | undefined,
+	excluded: Set<string>,
 	repair?: string,
 ) {
 	const { deps } = turn;
@@ -276,6 +288,66 @@ function chooseIntent(
 			};
 		},
 	);
+	const data = {
+		history: history.map(({ id, speaker, text }) => ({
+			id,
+			speaker,
+			text,
+		})),
+		proposalRef: proposal?.id,
+		waiting: awaiting?.plan
+			? { request: awaiting.plan.request, question: awaiting.say }
+			: undefined,
+		resources: turn.routed?.resources ?? [],
+		diagnostics: turn.routed?.diagnosticRefs,
+		launchers,
+		...(assignmentQuestions.length ? { assignmentQuestions } : {}),
+		...(features?.length ? { features } : {}),
+		conversationOperations: operations,
+		historyRead,
+		repair,
+		user: own.message.text,
+		following: following.map(({ id, text }) => ({ id, text })),
+	};
+	const schema = decisionSchema(
+		[...history, ...following].map(({ id }) => id),
+		historyRead,
+		operations,
+	);
+	if (turn.input.codexLog && !historyRead && !repair) {
+		if (!deps.jointCodexIntake) {
+			const selection = silentIntake(data);
+			return turn
+				.choose(
+					[
+						{
+							role: "system",
+							content:
+								systemContext("dialogue.contexts.local.work-intent", {}) +
+								"\n" +
+								systemContext("dialogue.contexts.local.silent-intake", {}),
+						},
+						{ role: "user", content: JSON.stringify(selection.data) },
+					],
+					schema,
+					silentDecision(replyVariants(schema)),
+					"intake",
+				)
+				.then((value) => (value === "cut" ? value : selection.expand(value)));
+		}
+		const choice = replyIntake(
+			data,
+			schema,
+			turn.input.codexLog,
+			own.message.id,
+			turn.input.utterances,
+		);
+		return turn.talk(undefined, false, choice.entry).then(() => {
+			for (const entry of history)
+				if (!choice.shown.has(entry.id)) excluded.add(entry.id);
+			return choice.result();
+		});
+	}
 	return turn.choose(
 		[
 			{
@@ -284,34 +356,18 @@ function chooseIntent(
 			},
 			{
 				role: "user",
-				content: JSON.stringify({
-					history: history.map(({ id, speaker, text }) => ({
-						id,
-						speaker,
-						text,
-					})),
-					proposalRef: proposal?.id,
-					waiting: awaiting?.plan
-						? { request: awaiting.plan.request, question: awaiting.say }
-						: undefined,
-					resources: turn.routed?.resources ?? [],
-					diagnostics: turn.routed?.diagnosticRefs,
-					launchers,
-					...(assignmentQuestions.length ? { assignmentQuestions } : {}),
-					...(features?.length ? { features } : {}),
-					conversationOperations: operations,
-					historyRead,
-					repair,
-					user: own.message.text,
-					following: following.map(({ id, text }) => ({ id, text })),
-				}),
+				content: JSON.stringify(data),
 			},
 		],
-		decisionSchema(
-			[...history, ...following].map(({ id }) => id),
-			historyRead,
-			operations,
-		),
+		schema,
+		undefined,
+		historyRead
+			? repair
+				? "intake_history_repair"
+				: "intake_history"
+			: repair
+				? "intake_repair"
+				: "intake",
 	);
 }
 
@@ -511,6 +567,8 @@ export async function prepareWorkIntake(
 			scope.quietSpeech)
 			? { ...scope, goalRecording }
 			: undefined;
+	// Only explicit retrieval can reintroduce evidence omitted from the actual first request.
+	const excluded = new Set<string>();
 	let historyRead = false;
 	let repair: string | undefined;
 	for (let attempt = 0; attempt < 3; attempt++) {
@@ -519,8 +577,21 @@ export async function prepareWorkIntake(
 			evidence,
 			historyRead,
 			operations,
+			excluded,
 			repair,
 		);
+		if (attempt === 0 && excluded.size) {
+			// Keep revisions from the request. Re-reading here could attach the decision
+			// to an edit the model never saw, or select a different proposal.
+			evidence = {
+				...evidence,
+				history: evidence.history.filter((line) => !excluded.has(line.id)),
+				proposal:
+					evidence.proposal && excluded.has(evidence.proposal.id)
+						? null
+						: evidence.proposal,
+			};
+		}
 		if (typeof chosen === "object" && chosen?.choice === "reply")
 			return "reply";
 		if (
@@ -536,7 +607,7 @@ export async function prepareWorkIntake(
 				turn,
 				query.success ? query.data : undefined,
 			);
-			evidence = inputOf(turn, recalled);
+			evidence = inputOf(turn, recalled, excluded);
 			if (!evidence) return "invalid";
 			historyRead = true;
 			continue;

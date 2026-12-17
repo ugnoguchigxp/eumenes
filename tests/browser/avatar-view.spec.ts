@@ -599,13 +599,37 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 				body: '<body><div id="root"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
-		await page.goto("http://127.0.0.1/__avatar_view__?glb");
-		await page.addStyleTag({
-			content: readFileSync(join(directory, "avatar-view.fixture.css"), "utf8"),
-		});
+		const open = async () => {
+			await page.goto("http://127.0.0.1/__avatar_view__?glb");
+			await page.addStyleTag({
+				content: readFileSync(
+					join(directory, "avatar-view.fixture.css"),
+					"utf8",
+				),
+			});
+		};
+		await open();
 		await expect(page.getByText("ほかの背景")).toBeVisible();
 		expect(assets).toEqual([]);
 		const expected: string[] = [];
+		const standard = page.getByRole("button", { name: "標準", exact: true });
+		const anime = page.getByRole("button", { name: "アニメ", exact: true });
+		const chestPixels = async () =>
+			sharp(await page.locator("canvas").screenshot())
+				.extract({ left: 340, top: 390, width: 40, height: 40 })
+				.raw()
+				.toBuffer();
+		const checkTint = async (neutral: Buffer) => {
+			await page.getByLabel("背景色", { exact: true }).fill("#0044ff");
+			await expect
+				.poll(async () => (await chestPixels()).equals(neutral))
+				.toBe(false);
+			await page.getByRole("button", { name: "既定の背景" }).click();
+			await expect
+				.poll(async () => (await chestPixels()).equals(neutral))
+				.toBe(true);
+		};
+		let maidAnime: Buffer | undefined;
 		for (const name of ["midnight", "maid"]) {
 			await page.getByRole("button", { name: "glb-" + name }).click();
 			const host = page.locator(`[data-avatar-kind="glb-${name}"]`);
@@ -621,12 +645,37 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			const full = await canvas.screenshot({
 				path: `test-results/${name}-full.png`,
 			});
+			const footShadow = () =>
+				canvas.evaluate((element) => getComputedStyle(element).backgroundImage);
+			const fullShadow = await footShadow();
+			expect(fullShadow).toContain("radial-gradient");
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await expect(page.getByRole("button", { name: "全身" })).toHaveAttribute(
 				"aria-pressed",
 				"true",
 			);
+			await page.getByRole("button", { name: "胸上" }).click();
+			await expect.poll(footShadow).not.toBe(fullShadow);
+			// The centre of the chest-up portrait is opaque on both models.
+			// Check reflected light, independently of the background pixels.
+			await expect(standard).toHaveAttribute("aria-pressed", "true");
+			const neutral = await chestPixels();
+			await checkTint(neutral);
+			const originalCanvas = await canvas.evaluateHandle((element) => element);
+			await anime.click();
+			await expect(anime).toHaveAttribute("aria-pressed", "true");
+			await expect
+				.poll(async () => (await chestPixels()).equals(neutral))
+				.toBe(false);
+			const painted = await chestPixels();
+			await checkTint(painted);
+			await standard.click();
+			await expect
+				.poll(async () => (await chestPixels()).equals(neutral))
+				.toBe(true);
+			await page.getByRole("button", { name: "全身" }).click();
+			await expect.poll(footShadow).toBe(fullShadow);
 			await page.getByRole("button", { name: "胸上" }).click();
 			await page.getByText("チャットを表示").click();
 			const chest = await canvas.screenshot({
@@ -638,11 +687,45 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect
 				.poll(async () => (await canvas.screenshot()).equals(chest))
 				.toBe(false);
+			await page.getByText("チャットを隠す").click();
+			await page.getByText("モデルの表示調整").click();
+			await anime.click();
+			await expect(anime).toHaveAttribute("aria-pressed", "true");
+			const moving = await canvas.screenshot();
+			await expect
+				.poll(async () => (await canvas.screenshot()).equals(moving))
+				.toBe(false);
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			await expect(host).toHaveAttribute("data-avatar-state", "ready");
+			await expect
+				.poll(async () => (await chestPixels()).equals(painted))
+				.toBe(true);
+			await page.getByText("チャットを表示").click();
+			await canvas.screenshot({ path: `test-results/${name}-anime.png` });
+			expect(
+				await originalCanvas.evaluate((element) => element.isConnected),
+			).toBe(true);
+			expect(assets).toEqual(expected);
+			if (name === "maid") maidAnime = painted;
 		}
 		await page.getByText("背景を切り替える").click();
 		await expect(page.locator("canvas")).toHaveCount(0);
+		await open();
+		await page.getByRole("button", { name: "glb-maid" }).click();
+		await expect(page.locator('[data-avatar-kind="glb-maid"]')).toHaveAttribute(
+			"data-avatar-state",
+			"ready",
+			{ timeout: 35000 },
+		);
+		expect(await chestPixels()).toEqual(maidAnime);
+		await page.getByText("チャットを隠す").click();
+		await page.getByText("モデルの表示調整").click();
+		await expect(anime).toHaveAttribute("aria-pressed", "true");
+		await expect(page.getByRole("button", { name: "胸上" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		expect(assets).toEqual([...expected, "/avatars/maid.glb"]);
 		expect(errors).toEqual([]);
 	} finally {
 		await browser.close();

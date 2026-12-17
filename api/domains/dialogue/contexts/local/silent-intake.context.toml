@@ -1,0 +1,2 @@
+text = '''
+出力は decision に選んだ操作名のキーを一つだけ入れ、その下に必要な欄を書きます。会話に渡す reply の値は true だけです。contextRefs は提示された h または f、basisRef は proposalRef、noteId は notes の n から選びます。記憶するだけの目標は record_goal に限ります。管理する目標への登録を本人が明示した場合に限り goal_register を使います。'''

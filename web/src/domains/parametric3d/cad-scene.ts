@@ -8,7 +8,6 @@ import {
 	HemisphereLight,
 	LineBasicMaterial,
 	LineSegments,
-	LoadingManager,
 	Mesh,
 	MeshStandardMaterial,
 	Object3D,
@@ -22,9 +21,15 @@ import {
 	WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { disposeObject } from "../../components/domains/glb-scene";
-import { createCadGuides } from "./cad-guides";
+import {
+	disposeObject,
+	parseEmbeddedGlb,
+} from "../../components/domains/glb-scene";
+import {
+	createStudioLighting,
+	studioBackground,
+} from "../../components/domains/studioLighting";
+import { createCadGuides, type CadGuideFlags } from "./cad-guides";
 
 /**
  * A CAD-style viewer for Forma models. Forma writes Z-up millimetres; its GLB is
@@ -51,6 +56,7 @@ function cameraState(
 	};
 }
 export type CadScene = {
+	readonly studio: boolean;
 	show(
 		glb: ArrayBuffer,
 		partNames: string[],
@@ -112,15 +118,14 @@ function adoptParts(
 		const color = source
 			? source.color.clone()
 			: new Color(colors(index >= 0 ? index : partNames.length + found.length));
-		const material = new MeshStandardMaterial({
-			color,
-			metalness: source?.metalness ?? 0.05,
-			roughness: source?.roughness ?? 0.55,
-			side: DoubleSide,
-			polygonOffset: true,
-			polygonOffsetFactor: 1,
-			polygonOffsetUnits: 1,
-		});
+		const material =
+			source?.clone() ??
+			new MeshStandardMaterial({ color, metalness: 0.05, roughness: 0.55 });
+		material.side = DoubleSide;
+		material.clipShadows = true;
+		material.polygonOffset = true;
+		material.polygonOffsetFactor = 1;
+		material.polygonOffsetUnits = 1;
 		for (const old of Array.isArray(node.material)
 			? node.material
 			: [node.material])
@@ -189,6 +194,54 @@ const VIEWS: Record<CadView, Vector3> = {
 	top: new Vector3(0, 1, 0.0001),
 };
 
+function fitViews(
+	box: Box3,
+	direction: Vector3,
+	perspective: PerspectiveCamera,
+	orthographic: OrthographicCamera,
+	controls: OrbitControls<PerspectiveCamera | OrthographicCamera>,
+) {
+	const center = box.getCenter(new Vector3());
+	const radius = Math.max(box.getSize(new Vector3()).length() / 2, 1);
+	const distance =
+		(radius / Math.sin((perspective.fov * Math.PI) / 360)) * 1.15;
+	for (const cam of [perspective, orthographic]) {
+		cam.position
+			.copy(center)
+			.add(direction.clone().normalize().multiplyScalar(distance));
+		cam.near = distance / 100;
+		cam.far = distance * 100;
+	}
+	const aspect = perspective.aspect || 1;
+	const half = radius * 1.2;
+	orthographic.top = half;
+	orthographic.bottom = -half;
+	orthographic.left = -half * aspect;
+	orthographic.right = half * aspect;
+	orthographic.zoom = 1;
+	perspective.updateProjectionMatrix();
+	orthographic.updateProjectionMatrix();
+	controls.target.copy(center);
+	controls.minDistance = distance / 20;
+	controls.maxDistance = distance * 20;
+	// Orthographic zoom stands for distance: zoom 1 is the fitted distance.
+	controls.minZoom = 1 / 20;
+	controls.maxZoom = 20;
+	return { radius, fitted: distance };
+}
+
+function createCadLights(scene: Scene, renderer: WebGLRenderer) {
+	scene.add(
+		new AmbientLight(0xffffff, 0.55),
+		new HemisphereLight(0xffffff, 0x556070, 1.1),
+	);
+	const key = new DirectionalLight(0xffffff, 2);
+	const fill = new DirectionalLight(0xffffff, 0.8);
+	scene.add(key, fill);
+	const studio = createStudioLighting(renderer, scene);
+	return { key, fill, studio };
+}
+
 /** Draws only on change (orbit, load, resize, setting), so an idle viewer costs nothing. */
 export function createCadScene(
 	container: HTMLElement,
@@ -215,13 +268,14 @@ export function createCadScene(
 	const scene = new Scene();
 	let background = options.background;
 	scene.background = new Color(BACKGROUNDS[background]);
-	scene.add(
-		new AmbientLight(0xffffff, 0.55),
-		new HemisphereLight(0xffffff, 0x556070, 1.1),
-	);
-	const key = new DirectionalLight(0xffffff, 2);
-	const fill = new DirectionalLight(0xffffff, 0.8);
-	scene.add(key, fill);
+	const { key, fill, studio } = createCadLights(scene, renderer);
+	function updateBackground() {
+		scene.background = new Color(
+			studio.enabled && background === "dark"
+				? studioBackground
+				: BACKGROUNDS[background],
+		);
+	}
 
 	const perspective = new PerspectiveCamera(35, 1, 0.1, 1e6);
 	const orthographic = new OrthographicCamera(-1, 1, 1, -1, 0.1, 1e6);
@@ -236,10 +290,10 @@ export function createCadScene(
 	scene.add(root);
 	const guideLayer = createCadGuides(scene, overlay);
 	let parts: Part[] = [];
-	let style: CadStyle = "edges";
+	let style: CadStyle | undefined;
 	let hidden = new Set<string>();
 	let selected: string | null = null;
-	let shownGuides = { grid: true, dimensions: true, axes: true };
+	let shownGuides: CadGuideFlags | undefined;
 	let section: number | null = null;
 	const clip = new Plane(new Vector3(0, -1, 0), 0);
 	let bounds = new Box3();
@@ -286,7 +340,11 @@ export function createCadScene(
 			parts.length ? visibleBounds() : null,
 			Math.min(bounds.min.y, 0),
 			background,
-			shownGuides,
+			shownGuides ?? {
+				grid: !studio.enabled,
+				dimensions: !studio.enabled,
+				axes: !studio.enabled,
+			},
 		);
 		options.onGrid(step);
 	}
@@ -296,7 +354,7 @@ export function createCadScene(
 				? Infinity
 				: bounds.min.y + (bounds.max.y - bounds.min.y) * section;
 		paintParts(parts, {
-			style,
+			style: style ?? (studio.enabled ? "shaded" : "edges"),
 			selected,
 			hidden,
 			background,
@@ -306,34 +364,13 @@ export function createCadScene(
 	}
 
 	function placeCamera(direction: Vector3) {
-		const box = visibleBounds();
-		const center = box.getCenter(new Vector3());
-		radius = Math.max(box.getSize(new Vector3()).length() / 2, 1);
-		const distance =
-			(radius / Math.sin((perspective.fov * Math.PI) / 360)) * 1.15;
-		for (const cam of [perspective, orthographic]) {
-			cam.position
-				.copy(center)
-				.add(direction.clone().normalize().multiplyScalar(distance));
-			cam.near = distance / 100;
-			cam.far = distance * 100;
-		}
-		const aspect = perspective.aspect || 1;
-		const half = radius * 1.2;
-		orthographic.top = half;
-		orthographic.bottom = -half;
-		orthographic.left = -half * aspect;
-		orthographic.right = half * aspect;
-		orthographic.zoom = 1;
-		perspective.updateProjectionMatrix();
-		orthographic.updateProjectionMatrix();
-		controls.target.copy(center);
-		controls.minDistance = distance / 20;
-		controls.maxDistance = distance * 20;
-		// Orthographic zoom stands for distance: zoom 1 is the fitted distance.
-		controls.minZoom = 1 / 20;
-		controls.maxZoom = 20;
-		fitted = distance;
+		({ radius, fitted } = fitViews(
+			visibleBounds(),
+			direction,
+			perspective,
+			orthographic,
+			controls,
+		));
 		controls.update();
 		render();
 	}
@@ -378,13 +415,11 @@ export function createCadScene(
 
 	resize();
 	return {
+		get studio() {
+			return studio.enabled;
+		},
 		async show(glb, partNames, load) {
-			// A Forma GLB is self-contained; nothing is fetched from elsewhere.
-			const manager = new LoadingManager();
-			manager.setURLModifier((url) =>
-				/^(blob|data):/.test(url) ? url : "data:,",
-			);
-			const gltf = await new GLTFLoader(manager).parseAsync(glb, "");
+			const gltf = await parseEmbeddedGlb(glb);
 			if (disposed || load?.signal.aborted) {
 				disposeObject(gltf.scene);
 				return [];
@@ -407,10 +442,16 @@ export function createCadScene(
 			);
 			parts = found;
 			bounds = new Box3().setFromObject(model);
+			studio.enable(parts.some((p) => p.material.map !== null));
+			if (studio.enabled) {
+				studio.fit(bounds);
+				studio.prepare(model);
+			}
+			updateBackground();
 			applyMaterials();
 			buildGuides();
 			if (retainView) render();
-			else placeCamera(VIEWS.iso);
+			else placeCamera(studio.enabled ? VIEWS.front : VIEWS.iso);
 			return found.map((part) => part.name);
 		},
 		setStyle(next) {
@@ -444,19 +485,27 @@ export function createCadScene(
 		},
 		setBackground(next) {
 			background = next;
-			scene.background = new Color(BACKGROUNDS[next]);
+			updateBackground();
 			overlay.dataset.background = next;
 			applyMaterials();
 			buildGuides();
 			render();
 		},
 		setHidden(names) {
+			// The host supplies fresh arrays even when only the camera changed.
+			if (
+				hidden.size === names.length &&
+				names.every((name) => hidden.has(name))
+			)
+				return;
 			hidden = new Set(names);
+			renderer.shadowMap.needsUpdate = true;
 			applyMaterials();
 			buildGuides();
 			render();
 		},
 		setSelected(name) {
+			if (selected === name) return;
 			selected = name;
 			applyMaterials();
 			render();
@@ -467,7 +516,9 @@ export function createCadScene(
 			render();
 		},
 		setSection(fraction) {
+			if (section === fraction) return;
 			section = fraction;
+			renderer.shadowMap.needsUpdate = true;
 			applyMaterials();
 			render();
 		},
@@ -480,6 +531,7 @@ export function createCadScene(
 			controls.dispose();
 			guideLayer.dispose();
 			release();
+			studio.dispose();
 			renderer.dispose();
 			renderer.forceContextLoss();
 			canvas.remove();

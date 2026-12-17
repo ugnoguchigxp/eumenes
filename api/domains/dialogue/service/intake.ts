@@ -422,6 +422,7 @@ export function createIntake(deps: DialogueDeps) {
 			log.info(accepted.fresh ? "dialogue.accepted" : "dialogue.reused", {
 				requestId: accepted.run.requestId,
 				runId: accepted.run.id,
+				conversationId: accepted.run.conversationId,
 				jobId: accepted.run.jobId ?? undefined,
 				utteranceId: accepted.run.utteranceId ?? undefined,
 				status: accepted.run.status,
@@ -443,6 +444,7 @@ export function createIntake(deps: DialogueDeps) {
 			log.info(accepted.fresh ? "dialogue.accepted" : "dialogue.reused", {
 				requestId: accepted.run.requestId,
 				runId: accepted.run.id,
+				conversationId: accepted.run.conversationId,
 				jobId: accepted.run.jobId ?? undefined,
 				status: accepted.run.status,
 			});
@@ -466,6 +468,7 @@ export function createIntake(deps: DialogueDeps) {
 			log.info(accepted.fresh ? "dialogue.accepted" : "dialogue.reused", {
 				requestId: accepted.run.requestId,
 				runId: accepted.run.id,
+				conversationId: accepted.run.conversationId,
 				jobId: accepted.run.jobId ?? undefined,
 				utteranceId: accepted.run.utteranceId ?? undefined,
 				status: accepted.run.status,

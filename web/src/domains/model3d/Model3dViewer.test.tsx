@@ -10,6 +10,7 @@ import { ApiError } from "../../../../client/transport";
 import { GlbTooLargeError, type Model3dApi } from "./api";
 
 const scene = vi.hoisted(() => ({
+	studio: false,
 	show: vi.fn(async () => {}),
 	reset: vi.fn(),
 	setBackground: vi.fn(),
@@ -124,4 +125,21 @@ test("aborts a read that is still running when the viewer goes away", async () =
 	view.unmount();
 	expect(signal?.aborted).toBe(true);
 	expect(create).not.toHaveBeenCalled();
+});
+
+test("studio assets default to the blue background and respect a manual change", async () => {
+	const api = apiWith(async () => new ArrayBuffer(8));
+	create.mockImplementation(() => ({ ...scene, studio: true }));
+	const viewer = render(<Model3dViewer assetId="first" api={api} />);
+	const toggle = await screen.findByRole("button", {
+		name: "背景を明るくする",
+	});
+	expect(scene.setBackground).toHaveBeenCalledWith("dark");
+	fireEvent.click(toggle);
+	viewer.rerender(<Model3dViewer assetId="second" api={api} />);
+	await waitFor(() => expect(scene.show).toHaveBeenCalledTimes(2));
+	await waitFor(() =>
+		expect(screen.queryByText("読み込んでいます")).toBeNull(),
+	);
+	expect(scene.setBackground).toHaveBeenLastCalledWith("light");
 });

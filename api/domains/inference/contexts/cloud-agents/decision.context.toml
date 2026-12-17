@@ -1,0 +1,3 @@
+text = '''
+Choose exactly one decision key. reply contains only the user-facing answer. tool calls one of the following application functions, with its name and arguments as a JSON object encoded in a string. No spoken text accompanies a tool or other action. Never use a conversation function to bypass the required intake of new work.
+'''

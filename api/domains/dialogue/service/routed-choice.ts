@@ -258,7 +258,7 @@ function strictInput(field: Schema): Schema | null {
  * answer leaves it out, so the provider holds the answer to the fields themselves. Null when the inputs name no
  * field or hold a shape past plain values, lists and objects of them: those go as their JSON text.
  */
-function strictInputs(schema: Schema): Schema | null {
+export function strictInputs(schema: Schema): Schema | null {
 	const fields = Object.entries(
 		(schema.properties ?? {}) as Record<string, Schema>,
 	);

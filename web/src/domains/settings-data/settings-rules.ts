@@ -1,5 +1,6 @@
 import type { Settings } from "../../../../api/domains/settings/contracts";
 import { presentationLabel } from "../settings/shared";
+import { larmVoiceTuning } from "./larm-voice";
 import type {
 	DocumentAccess,
 	FieldRule,
@@ -232,34 +233,18 @@ export function createAccess({
 				: [];
 		},
 		derive(field, _target, change) {
-			if (field.path !== "$.larm.voice" || "unset" in change) return [];
+			if (!effective || field.path !== "$.larm.voice" || "unset" in change)
+				return [];
 			const id = String(change.value);
 			const picked = voice.catalog?.voices.find(
 				(v) => v.id === (id || voice.catalog?.default_voice),
 			);
-			const out: Array<{ path: string; change: FieldChange }> = [
-				{
-					path: "$.larm.style",
-					change: picked?.default_style
-						? { value: picked.default_style }
-						: { unset: true },
-				},
-			];
-			for (const [path, key] of [
-				["$.larm.speed", "speed"],
-				["$.larm.pitchScale", "pitch_scale"],
-				["$.larm.intonationScale", "intonation_scale"],
-			] as const) {
-				const range = picked?.capabilities[key];
-				const current = effective ? readPath(effective, path) : undefined;
-				if (
-					range &&
-					typeof current === "number" &&
-					(current < range.minimum || current > range.maximum)
-				)
-					out.push({ path, change: { value: range.default } });
-			}
-			return out;
+			return Object.entries(larmVoiceTuning(picked, effective.larm)).map(
+				([key, value]): { path: string; change: FieldChange } => ({
+					path: `$.larm.${key}`,
+					change: value === undefined ? { unset: true } : { value },
+				}),
+			);
 		},
 	};
 	return access;

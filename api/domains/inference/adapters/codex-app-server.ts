@@ -135,6 +135,7 @@ export async function runCodexTurn(
 	let turnId: string | undefined;
 	let messageId: string | undefined;
 	let message = "";
+	let sentAt: number | undefined;
 	let final = "";
 	let searched = false;
 	let usage: CodexUsage | null = null;
@@ -159,6 +160,14 @@ export async function runCodexTurn(
 					message = "";
 				}
 				message += String(params.delta ?? "");
+				if (sentAt !== undefined && message.length) {
+					log.info("inference.codex_first_output", {
+						...fields,
+						mode: lease.mode,
+						durationMs: Math.round(performance.now() - sentAt),
+					});
+					sentAt = undefined;
+				}
 				turn.onMessage?.(message);
 			} else if (method === "item/completed") {
 				const item = params.item as { type?: string; text?: unknown };
@@ -254,6 +263,7 @@ export async function runCodexTurn(
 		lease.channel.beginTurn(Buffer.byteLength(JSON.stringify(params)));
 		if (!turn.signal.aborted)
 			outgoing.onSend?.(lease.mode, lease.sendFrom, input);
+		sentAt = performance.now();
 		const startResponse = rpc.request("turn/start", params, (result) => {
 			turnId = (result as { turn?: { id?: string } })?.turn?.id;
 			if (turnId) lease.turnStarted(turnId);

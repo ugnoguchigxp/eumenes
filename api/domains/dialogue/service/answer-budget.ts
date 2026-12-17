@@ -1,3 +1,4 @@
+import { codexBoundary } from "./codex-boundary";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
 import {
 	estimateJsonTokens,
@@ -22,6 +23,7 @@ import {
 import type { DialogueDeps } from "./context";
 import {
 	compactHistoryInTransaction,
+	overHardLimit,
 	historyLimits,
 	tokensOf,
 	workingLimits,
@@ -54,6 +56,7 @@ export type FitHistory = (
 	tools: NativeTool[] | undefined,
 	signal: AbortSignal,
 	inputRevision: number,
+	logInput?: CallSession["codexLog"],
 ) => Promise<{
 	messages: AgentMessage[];
 	context: ReturnType<typeof answerSessionContext>;
@@ -80,6 +83,7 @@ export function createAnswerBudget(
 	const originalHistory = initial.messages.slice(1);
 	const tailFrom = initial.messages.length;
 	let prefix = initial;
+	let jointAdopted = false;
 	let context = answerSessionContext(initial, knownWindow);
 	let historicalMessages = originalHistory;
 	let historicalSize = estimate(historicalMessages);
@@ -108,7 +112,7 @@ export function createAnswerBudget(
 				throw new StaleAnswerInput();
 			const nowMs = Date.parse(deps.clock());
 			let pending = input.pending;
-			if (threadId === undefined) {
+			if (threadId === undefined && !options.codex) {
 				const placed = placeCutInTransaction(deps, tx, run.conversationId, {
 					...input,
 					nowMs,
@@ -118,7 +122,8 @@ export function createAnswerBudget(
 				});
 				if (placed.cut.seq === cut.seq) return null;
 			} else {
-				if (cut.codexThreadId === threadId) return null;
+				if (threadId !== undefined && cut.codexThreadId === threadId)
+					return null;
 				pending = new Set([
 					...input.pending,
 					...pendingMessageIdsInTransaction(deps, tx, run.conversationId),
@@ -155,7 +160,8 @@ export function createAnswerBudget(
 						freezeMemory: true,
 					});
 				}
-				ledger.bindCodexThreadInTransaction(tx, run.conversationId, threadId);
+				if (threadId !== undefined)
+					ledger.bindCodexThreadInTransaction(tx, run.conversationId, threadId);
 				if (!prefix.recent.length) return null;
 			}
 			return conversationPrefixFrom(deps, tx, run.conversationId, {
@@ -169,7 +175,7 @@ export function createAnswerBudget(
 
 	return {
 		history,
-		async fit(messages, tools, signal, inputRevision) {
+		async fit(messages, tools, signal, inputRevision, logInput) {
 			const { reported, refreshed } = deps.store.readSnapshot((tx) => {
 				const cut = deps.conversation.input.cutInTransaction(
 					tx,
@@ -201,7 +207,10 @@ export function createAnswerBudget(
 					: limits;
 			const fixed =
 				TOKEN_ESTIMATE.requestOverheadTokens +
-				(tools?.length ? estimateJsonTokens(tools) : 0);
+				(tools?.length ? estimateJsonTokens(tools) : 0) +
+				(logInput?.decision
+					? estimateJsonTokens(logInput.decision.variants)
+					: 0);
 			const [system] = messages;
 			if (
 				!system ||
@@ -220,11 +229,54 @@ export function createAnswerBudget(
 			}
 			const tail = messages.slice(tailFrom);
 			const currentSize = estimate([system, ...tail]) + fixed;
+			const boundary =
+				options.codex && logInput?.decision
+					? codexBoundary(deps, run, input, prefix, history, signal)
+					: undefined;
+			let planned: ConversationPrefix | undefined;
+			let reason: "over_limit" | "codex_thread_changed" | undefined;
+			if (boundary && logInput)
+				logInput.confirm = async () => {
+					const committed = await boundary.confirm();
+					jointAdopted = true;
+					if (committed) usePrefix(committed);
+					if (reason && planned) {
+						options.onCut(reason);
+						log.info("dialogue.input_cut", { reason, runId: run.id });
+					}
+				};
+			const projected = (next: ConversationPrefix) => {
+				planned = next;
+				return [system, ...next.messages.slice(1), ...tail];
+			};
 			const assemble = () => [system, ...historicalMessages, ...tail];
 			let outgoing = prefix === initial ? messages : assemble();
+			const wireSize = (list: AgentMessage[]) =>
+				logInput
+					? Math.max(
+							0,
+							estimateTextTokens(logInput.render(list)) -
+								estimate(list.slice(1)),
+						)
+					: 0;
 			const prepareCodexInput: CallSession["prepareCodexInput"] = options.codex
 				? async (threadId, signal) => {
-						if (prefix.cut?.codexThreadId === threadId) return;
+						// After a joint tool call the SDK has to reset under a different schema.
+						// Its continuation does not own the main conversation thread or a new history epoch.
+						if (jointAdopted || prefix.cut?.codexThreadId === threadId) return;
+						if (boundary) {
+							const next = boundary.preview(threadId);
+							if (!next) return;
+							reason ??= "codex_thread_changed";
+							const messages = projected(next);
+							if (
+								knownWindow &&
+								estimate(messages) + fixed + wireSize(messages) >
+									window - plan.output
+							)
+								throw new Error("context_window_exceeded");
+							return { messages, context: answerSessionContext(next, true) };
+						}
 						const next = await compact(signal, threadId);
 						if (!next) return;
 						usePrefix(next);
@@ -236,9 +288,12 @@ export function createAnswerBudget(
 						return { messages: assemble(), context };
 					}
 				: undefined;
-			if (!knownWindow)
+			if (
+				!knownWindow &&
+				(!options.codex || !overHardLimit(prefix.recent, history))
+			)
 				return { messages: outgoing, context, prepareCodexInput };
-			let size = historicalSize + currentSize;
+			let size = historicalSize + currentSize + wireSize(outgoing);
 			const reviseBudget = () => {
 				const reserved = Math.max(
 					0,
@@ -250,13 +305,31 @@ export function createAnswerBudget(
 				);
 			};
 			reviseBudget();
-			if (size > bound.hardTokens && prefix.recent.length) {
-				const next = await compact(signal);
+			if ((!knownWindow || size > bound.hardTokens) && prefix.recent.length) {
+				if (boundary) {
+					const next = boundary.preview();
+					if (next) {
+						reason = "over_limit";
+						const messages = projected(next);
+						if (
+							knownWindow &&
+							estimate(messages) + fixed + wireSize(messages) >
+								window - plan.output
+						)
+							throw new Error("context_window_exceeded");
+						return {
+							messages,
+							context: answerSessionContext(next, true),
+							prepareCodexInput,
+						};
+					}
+				}
+				const next = boundary ? undefined : await compact(signal);
 				if (next) {
 					const before = size;
 					usePrefix(next);
 					outgoing = assemble();
-					size = historicalSize + currentSize;
+					size = historicalSize + currentSize + wireSize(outgoing);
 					reviseBudget();
 					options.onCut("over_limit");
 					log.info("dialogue.input_cut", {
@@ -268,7 +341,7 @@ export function createAnswerBudget(
 					});
 				}
 			}
-			if (size > window - plan.output)
+			if (knownWindow && size > window - plan.output)
 				throw new Error("context_window_exceeded");
 			return { messages: outgoing, context, prepareCodexInput };
 		},

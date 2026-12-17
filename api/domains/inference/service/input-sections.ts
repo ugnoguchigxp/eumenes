@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import {
 	TOKEN_ESTIMATE,
-	estimateJsonTokens,
+	estimateJsonTextTokens,
 	estimateMessageTokens,
 	estimateTextTokens,
 } from "../../../infrastructure/context-budget";
@@ -92,6 +92,16 @@ function messageSection(message: Message): InputSection {
 	};
 }
 
+function jsonSection(label: "tools" | "schema", value: unknown): InputSection {
+	const json = JSON.stringify(value);
+	return {
+		role: label,
+		label,
+		tokens: estimateJsonTextTokens(json),
+		hash: hash(json),
+	};
+}
+
 /**
  * The sections in the order the input is sent: the tool definitions and the output schema (when there are any)
  * come first, then the messages.
@@ -102,20 +112,9 @@ export function inputSections(input: {
 	outputSchema?: unknown;
 }): InputSection[] {
 	const sections: InputSection[] = [];
-	if (input.tools?.length)
-		sections.push({
-			role: "tools",
-			label: "tools",
-			tokens: estimateJsonTokens(input.tools),
-			hash: hash(JSON.stringify(input.tools)),
-		});
+	if (input.tools?.length) sections.push(jsonSection("tools", input.tools));
 	if (input.outputSchema !== undefined && input.outputSchema !== null)
-		sections.push({
-			role: "schema",
-			label: "schema",
-			tokens: estimateJsonTokens(input.outputSchema),
-			hash: hash(JSON.stringify(input.outputSchema)),
-		});
+		sections.push(jsonSection("schema", input.outputSchema));
 	for (const message of input.messages) sections.push(messageSection(message));
 	return sections;
 }
@@ -268,4 +267,53 @@ export function decodeSections(text: string): InputSection[] {
 		sections.push({ role, label, tokens: count, hash: digest });
 	}
 	return sections;
+}
+
+/** Measure the exact outgoing SDK representation. Only fixed labels and keyed digests cross into logs. */
+export function recordCodexInput(
+	attemptId: string,
+	mode: string,
+	instructions: string,
+	schema: unknown,
+	prompt: string,
+	images: number,
+	conversation: boolean,
+) {
+	try {
+		const sections: InputSection[] = [];
+		function add(label: string, text: string) {
+			sections.push({
+				role: "wire",
+				label,
+				tokens: estimateTextTokens(text),
+				hash: hash(text),
+			});
+		}
+		add("instructions", instructions);
+		add("format", JSON.stringify(schema ?? null));
+		if (conversation && mode !== "append") {
+			const payload = JSON.parse(prompt);
+			for (const key of ["launchers", "features", "memory"])
+				if (payload[key] !== undefined) add(key, JSON.stringify(payload[key]));
+			if (Array.isArray(payload.log))
+				for (const entry of payload.log) add("log", JSON.stringify(entry));
+			for (const key of [
+				"current",
+				"state",
+				"intake",
+				"imageReferences",
+				"continuation",
+			])
+				if (payload[key] !== undefined) add(key, JSON.stringify(payload[key]));
+		}
+		add("prompt", prompt);
+		log.info("inference.codex_input", {
+			attemptId,
+			mode,
+			count: images,
+			sections: encodeSections(sections),
+		});
+	} catch {
+		// Observability cannot affect the call.
+	}
 }

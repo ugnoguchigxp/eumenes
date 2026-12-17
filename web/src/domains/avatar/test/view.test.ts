@@ -49,3 +49,22 @@ test("model views are independent and Live2D keeps its existing storage key", ()
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 	expect(readAvatarView()).toEqual(defaultAvatarView);
 });
+
+test("only GLB views restore a recognized shader, independently of framing", () => {
+	const frame = { zoom: 2.4, x: 0.12, y: -0.08 };
+	const anime = { ...frame, shading: "anime" } as const;
+	saveAvatarView(anime, "glb-maid");
+	saveAvatarView(frame, "glb-midnight");
+	saveAvatarView(anime);
+	expect(readAvatarView("glb-maid")).toEqual(anime);
+	expect(readAvatarView("glb-midnight")).toEqual(frame);
+	expect(readAvatarView()).toEqual(frame);
+	const standard = { ...frame, shading: "standard" } as const;
+	saveAvatarView(standard, "glb-maid");
+	expect(readAvatarView("glb-maid")).toEqual(standard);
+	localStorage.setItem(
+		"eumenes.avatar.glb-maid.view.v1",
+		JSON.stringify({ ...frame, shading: "unknown" }),
+	);
+	expect(readAvatarView("glb-maid")).toEqual(frame);
+});

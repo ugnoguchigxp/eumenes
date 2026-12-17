@@ -85,7 +85,7 @@ export function estimateTextTokens(text: string): number {
 }
 
 /** Tokens of a JSON text: the structure characters are counted apart from the text between them. */
-function estimateJsonTextTokens(json: string): number {
+export function estimateJsonTextTokens(json: string): number {
 	let structure = 0;
 	let cjk = 0;
 	let bytes = 0;

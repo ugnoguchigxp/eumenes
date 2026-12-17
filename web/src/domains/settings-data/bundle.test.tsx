@@ -14,18 +14,21 @@ import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 afterEach(cleanup);
 
 /** The shipped registration, read from disk: the screens run on exactly what is registered. */
-const bundle = JSON.parse(
-	readFileSync(
-		resolve(
-			process.cwd(),
-			"api/domains/capabilities/bundles/settings.bundle.json",
+const readBundle = (name: string) =>
+	JSON.parse(
+		readFileSync(
+			resolve(
+				process.cwd(),
+				`api/domains/capabilities/bundles/${name}.bundle.json`,
+			),
+			"utf8",
 		),
-		"utf8",
-	),
-) as { artifacts: ArtifactDefinitionV1[] };
+	) as { artifacts: ArtifactDefinitionV1[] };
+const bundle = readBundle("settings");
+const chatModelSelection = readBundle("settings.voice-and-model-selection");
 // The records screen has its own adapter and tests.
 const artifacts = Object.fromEntries(
-	bundle.artifacts
+	[...bundle.artifacts, ...chatModelSelection.artifacts]
 		.filter((a) => a.id !== "settings.records")
 		.map((a) => [a.id.replace(/^settings\./, ""), a]),
 );
@@ -95,6 +98,25 @@ test("the shipped bundle's voice fields and review labels work together", async 
 			{ fieldId: "speech.volume", value: "0.4" },
 		]),
 	});
+});
+
+test("the published settings screens leave voice and route selection to the chat", async () => {
+	open(false);
+	fireEvent.click(await screen.findByRole("button", { name: "音声と入力" }));
+	await screen.findByLabelText(/^音量/);
+	for (const label of ["読み上げの声", "キャラクター"])
+		expect(screen.queryByLabelText(label, { exact: true })).toBeNull();
+	expect(
+		artifacts["voice-input"]?.fields?.map((field) => field.path),
+	).not.toContain("$.larm.streamVoice");
+	expect(
+		artifacts["voice-input"]?.fields?.map((field) => field.path),
+	).not.toContain("$.larm.voice");
+	expect(
+		artifacts["ai-connections"]?.fields?.some((field) =>
+			/^\$\.routes\.(llm|asr)\./.test(field.path),
+		),
+	).toBe(false);
 });
 
 test("the shipped AI and connections screen lists each connection as a group with its registered fields", async () => {

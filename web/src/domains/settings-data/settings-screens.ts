@@ -128,8 +128,8 @@ function sectionDescription(fields: readonly RegisteredField[]) {
 				f.path.startsWith("$.connections"),
 		)
 	)
-		return "LARM、AIの利用先、クラウド接続とモデルを設定します。変更は適用後に反映されます。";
-	return "声と音声入力を設定します。";
+		return "LARM とクラウドの接続を設定します。使うモデルはチャット上部で選べます。";
+	return "読み上げと音声入力を調整します。LARM の声はチャット上部の TTS で選べます。";
 }
 
 /** The saved document with the shared draft applied: what the screen should show. */
@@ -445,9 +445,6 @@ export function groupsFor(
 		serviceSummary(effective, "tts") +
 		"\n変更は適用後、次の発話から反映します。\n" +
 		status +
-		(voice.fixed
-			? "\n「読み上げの声」をすべての言語で使用します。以前のキャラクターと調整値は保存されています。"
-			: "") +
 		(voice.selected?.credit ? "\nクレジット：" + voice.selected.credit : "") +
 		(voice.sample.error ? "\n" + voice.sample.error : "");
 	if (!voice.notification.available)

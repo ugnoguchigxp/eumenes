@@ -73,7 +73,7 @@
 	margin: 0;
 	accent-color: #acd4ff;
 }
-.hiyori-view-background {
+.hiyori-view-section {
 	display: grid;
 	gap: 8px;
 	margin: 0;
@@ -81,12 +81,12 @@
 	border: 0;
 	border-top: 1px solid #46536a;
 }
-.hiyori-view-background legend {
+.hiyori-view-section legend {
 	float: left;
 	padding: 0;
 	color: #b9c3d5;
 }
-.hiyori-view-fields .hiyori-view-background input[type="color"] {
+.hiyori-view-fields .hiyori-view-section input[type="color"] {
 	min-height: 32px;
 	padding: 0;
 	border: 1px solid #52617a;
@@ -94,7 +94,7 @@
 	background: none;
 	cursor: pointer;
 }
-.hiyori-view-background button {
+.hiyori-view-section button {
 	min-height: 36px;
 	border: 1px solid #52617a;
 	border-radius: 8px;
@@ -102,7 +102,7 @@
 	color: inherit;
 	cursor: pointer;
 }
-.hiyori-view-background button:disabled {
+.hiyori-view-section button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }

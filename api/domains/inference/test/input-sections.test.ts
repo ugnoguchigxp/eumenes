@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { estimateJsonTokens } from "../../../infrastructure/context-budget";
 import { createHash } from "node:crypto";
 import {
 	decodeSections,
@@ -176,4 +177,31 @@ test("a background call's data is told by the keys of its JSON; a user's own JSO
 		"Data.other",
 	]);
 	expect(encodeSections(parts)).not.toContain("秘密");
+});
+
+test("each tool list and schema is encoded once per measurement, with no stale digest", () => {
+	let encodings = 0;
+	const value = { type: "string", enum: ["日本語", "a,b", "😀"] };
+	const observed = {
+		toJSON: () => {
+			encodings++;
+			return value;
+		},
+	};
+	const read = () =>
+		inputSections({ messages: [], tools: [observed], outputSchema: observed });
+	const first = read();
+	expect(encodings).toBe(2);
+	expect(first).toEqual(
+		inputSections({ messages: [], tools: [value], outputSchema: value }),
+	);
+	expect(first.map((s) => s.tokens)).toEqual([
+		estimateJsonTokens([value]),
+		estimateJsonTokens(value),
+	]);
+	value.enum.push("追加");
+	const next = read();
+	expect(encodings).toBe(4);
+	expect(next[0]!.hash).not.toBe(first[0]!.hash);
+	expect(next[1]!.hash).not.toBe(first[1]!.hash);
 });

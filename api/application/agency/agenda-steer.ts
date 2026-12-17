@@ -103,7 +103,11 @@ export function createAgendaSteering(input: {
 								throw error;
 							}
 							if (claimed.status === "claimed")
-								run.target.settle(claimed.batch.id, "committed");
+								run.target.settle(
+									claimed.batch.id,
+									out.deferred ? "released" : "committed",
+								);
+							if (out.deferred) return out;
 							for (const f of fresh) {
 								run.taken.add(f.id);
 								given.push({ at, message: f.message });

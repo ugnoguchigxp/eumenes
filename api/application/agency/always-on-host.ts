@@ -1,3 +1,4 @@
+import { bindLogContext } from "../../infrastructure/logger";
 import type { Database } from "bun:sqlite";
 import type {
 	AgencyActivity,
@@ -204,8 +205,8 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 			},
 			c,
 		);
-	/** One step now (or right after the one running), then the timer for the next. */
-	function kickScope(c: AgendaScope) {
+	/** A timer may be armed from any request. Charge background calls to the host, never to that voice or text run. */
+	const kickScope = bindLogContext((c: AgendaScope) => {
 		return track(
 			runAgendaStep(cycleHost(), c)
 				.then(() => runGoalStepIfDue({ state, goalAgenda, on, busy, now }, c))
@@ -217,7 +218,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 					if (convs.get(c.id) === c) arm(c);
 				}),
 		);
-	}
+	});
 	/** The scope of a conversation the agenda serves now (made when it has none). */
 	const serving = (id: string) => {
 		if (!on()) return undefined;

@@ -335,6 +335,39 @@ export function compactHistoryInTransaction(
 	at: string,
 	{ limits, through }: { limits?: WorkingLimits; through?: number },
 ): number {
+	const plan = planHistory(deps, tx, conversationId, existing, shown, at, {
+		limits,
+		through,
+	});
+	plan.apply(tx);
+	return plan.seq;
+}
+
+type SummaryView = Pick<ConversationSummary, "id" | "text" | "sourceRefs">;
+/** Planning is read-only. A staged summary can be consumed only by the writer that adopts this boundary. */
+export function planHistory(
+	deps: DialogueDeps,
+	tx: Database,
+	conversationId: string,
+	existing: ConversationCut,
+	shown: readonly Utterance[],
+	at: string,
+	{ limits, through }: { limits?: WorkingLimits; through?: number },
+): { seq: number; summary: SummaryView | null; apply(writer: Database): void } {
+	const activate = (
+		summary: ConversationSummary,
+		seq = summary.coveredThroughSeq,
+	) => ({
+		seq,
+		summary,
+		apply: (writer: Database) =>
+			store.activateStagedSummaryInTransaction?.(
+				writer,
+				conversationId,
+				summary.id,
+				at,
+			),
+	});
 	const store = deps.conversation.input;
 	const staged = store.stagedSummaryInTransaction?.(
 		tx,
@@ -359,13 +392,7 @@ export function compactHistoryInTransaction(
 				exchangeStarts(shown).includes(boundary) &&
 				!overHardLimit(shown.slice(boundary), limits))
 		) {
-			store.activateStagedSummaryInTransaction?.(
-				tx,
-				conversationId,
-				validStaged.id,
-				at,
-			);
-			return validStaged.coveredThroughSeq;
+			return activate(validStaged);
 		}
 	}
 	const candidates = shown.filter(
@@ -389,17 +416,17 @@ export function compactHistoryInTransaction(
 			candidates,
 		);
 		if (!dropped.length) {
-			if (validStaged)
-				store.activateStagedSummaryInTransaction?.(
-					tx,
-					conversationId,
-					validStaged.id,
-					at,
-				);
-			else if (!validCurrent)
-				store.clearSummariesInTransaction?.(tx, conversationId);
-			else store.clearStagedSummariesInTransaction?.(tx, conversationId);
-			return targetSeq;
+			if (validStaged) return activate(validStaged, targetSeq);
+			return {
+				seq: targetSeq,
+				summary: validCurrent,
+				apply(writer) {
+					if (!validCurrent)
+						store.clearSummariesInTransaction?.(writer, conversationId);
+					else
+						store.clearStagedSummariesInTransaction?.(writer, conversationId);
+				},
+			};
 		}
 		const text = buildMechanicalSummary(
 			validCurrent,
@@ -409,7 +436,7 @@ export function compactHistoryInTransaction(
 				: MECHANICAL_MAX_TOKENS,
 		);
 		if (text && summaryRefsValid(deps, tx, conversationId, sourceRefs)) {
-			store.replaceActiveSummaryInTransaction(tx, {
+			const summary = {
 				id: deps.id(),
 				conversationId,
 				baseCutRevision: existing.revision,
@@ -418,10 +445,20 @@ export function compactHistoryInTransaction(
 				text,
 				sourceRefs,
 				tokenEstimate: estimateTextTokens(text),
-				kind: "mechanical",
+				kind: "mechanical" as const,
 				at,
-			});
+			};
+			return {
+				seq: targetSeq,
+				summary,
+				apply: (writer) =>
+					store.replaceActiveSummaryInTransaction!(writer, summary),
+			};
 		}
 	}
-	return targetSeq;
+	return {
+		seq: targetSeq,
+		summary: store.activeSummaryInTransaction?.(tx, conversationId) ?? null,
+		apply() {},
+	};
 }

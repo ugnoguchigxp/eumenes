@@ -288,6 +288,7 @@ async function agentRequest(
 		auth: connection.auth,
 		nativeWebSearch,
 		messages: fitted.messages,
+		...(role?.codexLog ? { codexLog: role.codexLog } : {}),
 		...(prepare
 			? {
 					onInput: (messages: Messages) =>
@@ -355,6 +356,11 @@ async function agentRequest(
 		},
 	});
 	signal.throwIfAborted();
+	if (result.decision) {
+		if (!role?.codexLog?.decision)
+			throw new Error("cloud_agent_invalid_output");
+		role.codexLog.decision.receive(result.decision);
+	}
 	if (result.toolCalls?.length) {
 		if (!options?.tools?.length || !options.onToolCalls)
 			throw new Error("chat_tool_calls_unexpected");

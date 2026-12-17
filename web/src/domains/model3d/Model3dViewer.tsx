@@ -32,7 +32,7 @@ export function Model3dViewer({
 	const frame = useRef<HTMLDivElement>(null);
 	const scene = useRef<GlbScene | null>(null);
 	const [dark, setDark] = useState(false);
-	const background = useRef<GlbBackground>("light");
+	const background = useRef<GlbBackground | undefined>(undefined);
 	const [loaded, setLoaded] = useState<Loaded>();
 	useEffect(() => {
 		const abort = new AbortController();
@@ -45,10 +45,16 @@ export function Model3dViewer({
 					api.assetContent(assetId, abort.signal),
 				]);
 				if (disposed || !frame.current) return;
-				created = createGlbScene(frame.current, background.current);
+				created = createGlbScene(frame.current, background.current ?? "light");
 				scene.current = created;
 				await created.show(bytes);
-				if (!disposed) setLoaded({ assetId });
+				if (!disposed) {
+					if (!background.current) {
+						setDark(created.studio);
+						if (created.studio) created.setBackground("dark");
+					}
+					setLoaded({ assetId });
+				}
 			} catch (cause) {
 				if (!disposed) setLoaded({ assetId, error: failure(cause) });
 			}

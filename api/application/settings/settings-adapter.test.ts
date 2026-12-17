@@ -411,9 +411,20 @@ test("fields registered by published artifacts are found through capabilities", 
 		path: "$.general.theme",
 	});
 	expect(h.store.read((db) => lookup(db, "no.such-field"))).toBeUndefined();
-	// Every launcher artifact of the bundle is published, so every field is reachable.
-	for (const id of registered.keys())
-		expect(h.store.read((db) => lookup(db, id))?.fieldId).toBe(id);
+	const retired = new Set([
+		"route.llm.mode",
+		"route.llm.fallback",
+		"route.llm.cloud-allowed",
+		"route.asr.mode",
+		"route.asr.fallback",
+		"route.asr.cloud-allowed",
+		"larm.speech-voice",
+		"larm.stream-voice",
+	]);
+	for (const id of new Set([...registered.keys(), ...retired]))
+		expect(h.store.read((db) => lookup(db, id))?.fieldId).toBe(
+			retired.has(id) ? undefined : id,
+		);
 });
 
 test("the registered settings bundle applies a draft through the action ledger and rejects a stale one", async () => {

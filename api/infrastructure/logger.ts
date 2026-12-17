@@ -13,6 +13,20 @@ import pino, { type DestinationStream, type LevelWithSilent } from "pino";
 import type { BuildRevision } from "./build-revision";
 import { jstIso } from "./jst-time";
 
+/** The dialogue call site. Only used for timing and prefix comparisons. */
+export const dialogueSteps = [
+	"intake",
+	"intake_history",
+	"intake_repair",
+	"intake_history_repair",
+	"feature_selection",
+	"fill",
+	"reply",
+	"after_tool",
+	"joint",
+] as const;
+export type DialogueStep = (typeof dialogueSteps)[number];
+
 // Only operational metadata crosses this boundary. Never pass request bodies,
 // settings, provider responses, credentials, or raw Error objects to Pino.
 export interface LogFields {
@@ -35,6 +49,7 @@ export interface LogFields {
 	attemptId?: string;
 	stepId?: string;
 	phase?: string;
+	dialogueStep?: DialogueStep;
 	controlSchema?: string;
 	controlAction?: string;
 	outputType?: string;
@@ -266,6 +281,7 @@ const keys = new Set<keyof LogFields>([
 	"attemptId",
 	"stepId",
 	"phase",
+	"dialogueStep",
 	"controlSchema",
 	"controlAction",
 	"outputType",

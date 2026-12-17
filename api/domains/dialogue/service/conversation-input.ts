@@ -12,7 +12,11 @@ import {
 import type { ScreenObservation } from "../contracts";
 import { systemCopyCheck } from "./conversation-output";
 import { sha256Hex } from "../../../infrastructure/digest";
-import type { ConversationCut, Utterance } from "../../conversation";
+import type {
+	ConversationCut,
+	ConversationSummary,
+	Utterance,
+} from "../../conversation";
 import { imageReferenceText } from "../../conversation";
 import type { WindowSnapshot } from "../../memory";
 import { latestConversationId, readMemoryRefs } from "../repository";
@@ -386,6 +390,10 @@ export function conversationPrefixFrom(
 		assignRefs?: boolean;
 		/** Keep the stable memory and summary together ahead of the append-only history. */
 		separateMemory?: boolean;
+		preview?: {
+			seq: number;
+			summary: Pick<ConversationSummary, "id" | "text" | "sourceRefs"> | null;
+		};
 		/** Reframe only the history this turn had already admitted. */
 		utterances?: readonly Utterance[];
 		/** Screen visibility resolved for this run (undefined falls back to deps.screens.current). */
@@ -396,7 +404,9 @@ export function conversationPrefixFrom(
 	},
 ): ConversationPrefix {
 	const store = deps.conversation.input;
-	const cut = store.cutInTransaction(tx, conversationId);
+	const saved = store.cutInTransaction(tx, conversationId);
+	const cut =
+		input.preview && saved ? { ...saved, seq: input.preview.seq } : saved;
 	const { history } = input.harness;
 	// An utterance of the agent that copies the system part is not drawn: it was copied again turn after turn
 	// (section 5.5 #1). The generation's gate keeps new ones out; this keeps out those kept before it, and the
@@ -509,8 +519,9 @@ export function conversationPrefixFrom(
 		serves,
 		{ separate: input.separateMemory, utteranceLimit: history.utteranceLimit },
 	);
-	const rawSummary =
-		store.activeSummaryInTransaction?.(tx, conversationId) ?? null;
+	const rawSummary = input.preview
+		? input.preview.summary
+		: (store.activeSummaryInTransaction?.(tx, conversationId) ?? null);
 	const validSummary =
 		rawSummary &&
 		rawSummary.text.trim() &&

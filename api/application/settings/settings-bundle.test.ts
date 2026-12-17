@@ -174,7 +174,7 @@ test("the AI and external-work artifacts apply through the action ledger with st
 			eventCreatedAt: new Date(now).toISOString(),
 			eventExpiresAt: new Date(now + 60_000).toISOString(),
 			artifactId: "tab-ai",
-			artifactRevisionId: "artifact:settings.ai-connections@11",
+			artifactRevisionId: "artifact:settings.ai-connections@12",
 			source: "settings-ai",
 			sourceRevision: rev(h),
 			actionId: "apply",
@@ -185,12 +185,12 @@ test("the AI and external-work artifacts apply through the action ledger with st
 	const accepted = await send({
 		expectedRevision: rev(h),
 		structural: [structure(ADD_CONNECTION, connectionInput(connectionId))],
-		changes: [{ fieldId: "route.llm.cloud-allowed", value: "false" }],
+		changes: [{ fieldId: "larm.audience", value: "same-host" }],
 		keys: [{ connectionId, value: "sk-ledger" }],
 	});
 	expect(accepted.request.status).toBe("accepted");
 	expect(h.settings.get().connections.map((c) => c.id)).toEqual([connectionId]);
-	expect(h.settings.get().routes.llm.cloudAllowed).toBe(false);
+	expect(h.settings.get().larm.audience).toBe("same-host");
 	// The secret is neither in the stored result nor in the ledger row's input.
 	expect(JSON.stringify(accepted)).not.toContain("sk-ledger");
 	const row = h.store.read((db) =>

@@ -1,0 +1,943 @@
+diff --git a/package.json b/package.json
+index 5087502..4949e08 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.23",
++	"version": "0.1.24",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/runtime/agenda/goal-host.ts b/runtime/agenda/goal-host.ts
+index 639b720..4b39da3 100644
+--- a/runtime/agenda/goal-host.ts
++++ b/runtime/agenda/goal-host.ts
+@@ -8,7 +8,6 @@ import {
+ 	RESEARCH_RETRY_MS,
+ 	type AgendaAgent,
+ 	type AgendaGoalContext,
+-	type AgendaSnapshot,
+ 	type GoalWorkPlan,
+ 	type NoteRef,
+ 	type Quiet,
+@@ -39,7 +38,7 @@ import {
+ 	type GoalMemoryRef,
+ 	type HostMemory,
+ } from "./host-memory.ts";
+-import { openSnapshotFile, type SnapshotFile } from "./state-file.ts";
++import { openSnapshotFile } from "./state-file.ts";
+ import { createMockDocStore, type MockDocStore, type NoteDoc } from "./docs.ts";
+ import {
+ 	contentDigest,
+@@ -74,8 +73,6 @@ export interface GoalHostEvent {
+ export interface GoalHostOptions {
+ 	readonly dir: string;
+ 	readonly eumenesRoot?: string;
+-	/** Scope of the old unscoped file, when this host used that scope exclusively. */
+-	readonly legacyAgendaScopeKey?: string;
+ 	readonly principal: string;
+ 	readonly scopes: () => readonly string[];
+ 	readonly workspace: string;
+@@ -168,9 +165,12 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		contentDigest(notes.map(noteDigest));
+ 	const readNote = (id: string, scopeKey = options.opportunity().scopeKey) =>
+ 		options.scopes().includes(scopeKey) ? readScopedNote(scopeKey, id) : null;
++	let agendaScope = options.opportunity().scopeKey;
++	let snapshot: ReturnType<typeof openSnapshotFile> | null = null;
+ 	let standaloneMemory: HostMemory | null = null;
+ 	try {
+ 		if (!bindings) {
++			snapshot = openSnapshotFile(join(options.dir, `agenda-${home}.json`));
+ 			if (!options.shared && !options.memoryModel)
+ 				throw new Error("goal_memory_model_required");
+ 			standaloneMemory =
+@@ -186,50 +186,24 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		throw e;
+ 	}
+ 	const memory = bindings?.memory ?? standaloneMemory!;
+-	type ScopedAgenda = {
+-		scopeKey: string;
+-		agent: AgendaAgent;
+-		file: SnapshotFile | null;
+-	};
+-	let agenda: ScopedAgenda | null = null;
+-	const snapshots = new Map<string, AgendaSnapshot>();
+-	let offered: { agenda: ScopedAgenda; context: AgendaGoalContext } | null =
+-		null;
+-	const saveAgenda = (state: ScopedAgenda) => {
+-		const saved = state.agent.snapshot(now());
+-		if (state.file) state.file.save(saved);
+-		else snapshots.set(state.scopeKey, saved);
+-	};
+-	const enterScope = (scopeKey: string): ScopedAgenda => {
+-		if (!options.scopes().includes(scopeKey))
+-			throw new Error("goal_scope_forbidden");
+-		if (agenda?.scopeKey === scopeKey) return agenda;
+-		const filename =
+-			scopeKey === options.legacyAgendaScopeKey
+-				? `agenda-${home}.json`
+-				: `agenda-${contentDigest([principal, scopeKey])}.json`;
+-		const file = bindings
+-			? null
+-			: openSnapshotFile(join(options.dir, filename));
+-		const restore = file?.loaded ?? snapshots.get(scopeKey);
+-		const agent = createAgendaAgent({
++	let offered: AgendaGoalContext | null = null;
++	const createAgent = (restore: ReturnType<AgendaAgent["snapshot"]> | null) =>
++		createAgendaAgent({
+ 			llm: options.llm,
+ 			startedAt: now(),
+ 			clock: options.clock ?? ((at) => new Date(at).toISOString()),
+-			goalContext: () =>
+-				offered?.agenda.agent === agent && options.scopes().includes(scopeKey)
+-					? offered.context
+-					: null,
++			goalContext: () => offered,
+ 			notes: () =>
+-				options.scopes().includes(scopeKey) ? listNotes(scopeKey) : [],
++				options.scopes().includes(agendaScope) ? listNotes(agendaScope) : [],
+ 			...(restore ? { restore } : {}),
+ 		});
+-		if (agenda) {
+-			saveAgenda(agenda);
+-			agenda.agent.setStopped(true);
+-		}
+-		agenda = { scopeKey, agent, file };
+-		return agenda;
++	let agent = createAgent(snapshot?.loaded ?? null);
++	const enterScope = (scopeKey: string) => {
++		if (agendaScope === scopeKey) return;
++		const saved = agent.snapshot(now());
++		agent.setStopped(true);
++		agent = createAgent(saved);
++		agendaScope = scopeKey;
+ 	};
+ 	const access = () => ({ principal, scopeKeys: options.scopes() });
+ 	const scopeAccess = (scopeKey: string) => ({
+@@ -242,7 +216,6 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 	let plannedKey: string | null = null;
+ 	let plannedAt = 0;
+ 	let lastTickAt = Number.NEGATIVE_INFINITY;
+-	let lastTickScope: string | null = null;
+ 	let wakeRequested = true;
+ 	let retryAt: number | null = null;
+ 	let retried = false;
+@@ -264,10 +237,8 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		return next;
+ 	};
+ 
+-	const quiet = (scopeKey: string) =>
+-		bindings?.quiet() ??
+-		options.shared?.quiet() ??
+-		enterScope(scopeKey).agent.view().quiet;
++	const quiet = () =>
++		bindings?.quiet() ?? options.shared?.quiet() ?? agent.view().quiet;
+ 	const idleBlock = (scopeKey: string, speech = false) => {
+ 		if (!options.scopes().includes(scopeKey)) return "scope_unavailable";
+ 		const at = now();
+@@ -275,7 +246,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		if (!state.active || state.scopeKey !== scopeKey)
+ 			return "inactive_conversation";
+ 		if (state.busy) return "conversation_busy";
+-		const q = quiet(scopeKey);
++		const q = quiet();
+ 		if ((q.allUntil ?? 0) > at || (speech && (q.speechUntil ?? 0) > at))
+ 			return "quiet";
+ 		return null;
+@@ -924,9 +895,8 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		]);
+ 		if (plannedKey === key && now() < plannedAt + IDLE_PLAN_MS) return;
+ 		const id = randomUUID();
+-		const state = enterScope(scopeKey);
+-		const { agent } = state;
+-		offered = { agenda: state, context: { id, ...input } };
++		enterScope(scopeKey);
++		offered = { id, ...input };
+ 		try {
+ 			agent.infoChanged(now());
+ 			const step = await agent.step(
+@@ -934,7 +904,6 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 				() => ({ busy: idleBlock(scopeKey) !== null }),
+ 				signal,
+ 			);
+-			if (signal.aborted || agenda !== state || idleBlock(scopeKey)) return;
+ 			if (!step.plan) {
+ 				if (!signal.aborted) retryPlan();
+ 				return;
+@@ -949,7 +918,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			retried = false;
+ 			retryAt = null;
+ 			trace("goal_analysis", decision);
+-			if (signal.aborted || agenda !== state || idleBlock(scopeKey)) return;
++			if (signal.aborted || idleBlock(scopeKey)) return;
+ 			plannedKey = key;
+ 			plannedAt = now();
+ 			const proposal = decision.delegation;
+@@ -991,9 +960,6 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 	const tick = (signal = new AbortController().signal) =>
+ 		serialized(async () => {
+ 			lastTickAt = now();
+-			const { scopeKey } = options.opportunity();
+-			if (lastTickScope !== scopeKey) infoChanged();
+-			lastTickScope = scopeKey;
+ 			wakeRequested = false;
+ 			if (retryAt !== null && retryAt <= lastTickAt) retryAt = null;
+ 			const rows = workRows();
+@@ -1005,14 +971,14 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			}
+ 			const pendingReports = store.pendingReports(principal);
+ 			const report = pendingReports.find(
+-				(entry) => entry.work.scopeKey === scopeKey,
++				(entry) => entry.work.scopeKey === options.opportunity().scopeKey,
+ 			);
+ 			if (report && !signal.aborted) {
+ 				await deliver(report, signal);
+ 				if (!idleBlock(report.work.scopeKey, true)) return;
+ 			}
+ 			try {
+-				await plan(scopeKey, signal, rows);
++				await plan(options.opportunity().scopeKey, signal, rows);
+ 			} finally {
+ 				if (signal.aborted) wakeRequested = true;
+ 			}
+@@ -1023,7 +989,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		if (!active || !options.scopes().includes(scopeKey)) return null;
+ 		const at = now();
+ 		if (workRows().some(open)) return Math.max(at, lastTickAt + 1000);
+-		const q = quiet(scopeKey);
++		const q = quiet();
+ 		const due: number[] = [];
+ 		if (
+ 			store.pendingReports(principal).some((r) => r.work.scopeKey === scopeKey)
+@@ -1035,11 +1001,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			.list(scopeAccess(scopeKey), "mock")
+ 			.flatMap(({ goal }) => (goal?.status === "adopted" ? [goal] : []));
+ 		if (goals.length) {
+-			due.push(
+-				wakeRequested || lastTickScope !== scopeKey
+-					? at
+-					: lastTickAt + IDLE_PLAN_MS,
+-			);
++			due.push(wakeRequested ? at : lastTickAt + IDLE_PLAN_MS);
+ 			if (retryAt !== null) due.push(retryAt);
+ 			for (const goal of goals) {
+ 				const prep = store.preparation(goal.goalId, goal.revision);
+@@ -1090,38 +1052,26 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		},
+ 		replyTools: (events?: ReplyToolEvents) => {
+ 			const scopeKey = options.opportunity().scopeKey;
+-			const state = enterScope(scopeKey);
+-			const tools = createAgendaReplyTools({
+-				agent: state.agent,
++			enterScope(scopeKey);
++			return createAgendaReplyTools({
++				agent,
+ 				read: (id) => readNote(id, scopeKey),
+ 				now,
+ 				...(events ? { events } : {}),
+ 			});
+-			const current = () =>
+-				agenda === state &&
+-				options.opportunity().scopeKey === scopeKey &&
+-				options.scopes().includes(scopeKey);
+-			return {
+-				...tools,
+-				async call(...args: Parameters<typeof tools.call>) {
+-					if (!current()) return { content: "refused: scope_changed" };
+-					const result = await tools.call(...args);
+-					if (!current()) return { content: "refused: scope_changed" };
+-					saveAgenda(state);
+-					return result;
+-				},
+-			};
+ 		},
+ 		observe: (said: Parameters<AgendaAgent["observe"]>[0]) => {
+-			const state = enterScope(options.opportunity().scopeKey);
++			const { scopeKey } = options.opportunity();
++			if (!options.scopes().includes(scopeKey))
++				throw new Error("goal_scope_forbidden");
++			enterScope(scopeKey);
+ 			infoChanged();
+-			state.agent.observe(said);
+-			saveAgenda(state);
++			agent.observe(said);
++			snapshot?.save(agent.snapshot(now()));
+ 		},
+ 		setQuiet: (quiet: Parameters<AgendaAgent["setQuiet"]>[0]) => {
+-			const state = enterScope(options.opportunity().scopeKey);
+-			state.agent.setQuiet(quiet);
+-			saveAgenda(state);
++			agent.setQuiet(quiet);
++			snapshot?.save(agent.snapshot(now()));
+ 		},
+ 		list: () => {
+ 			const rows = workRows();
+@@ -1232,13 +1182,9 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		close: async () => {
+ 			await pending;
+ 			try {
+-				if (agenda) saveAgenda(agenda);
++				if (!options.shared) await standaloneMemory?.close();
+ 			} finally {
+-				try {
+-					if (!options.shared) await standaloneMemory?.close();
+-				} finally {
+-					await standaloneStore?.close();
+-				}
++				await standaloneStore?.close();
+ 			}
+ 		},
+ 	};
+diff --git a/runtime/agenda/research.ts b/runtime/agenda/research.ts
+index 089b4bf..8a76dae 100644
+--- a/runtime/agenda/research.ts
++++ b/runtime/agenda/research.ts
+@@ -1,5 +1,4 @@
+ import type { NoteRef } from "../../src/agenda/index.ts";
+-import { untilAborted } from "../../src/application/abort.ts";
+ import type { MockDocStore } from "./docs.ts";
+ import type { NoteWriter, WrittenNote } from "./web-research.ts";
+ 
+@@ -8,8 +7,6 @@ interface Job {
+ 	readonly refs: readonly string[];
+ 	readonly returnAt: number;
+ 	readonly result: Promise<WrittenNote | { failed: string }>;
+-	readonly cancel: AbortController;
+-	collecting: boolean;
+ }
+ 
+ export function createAgendaResearch(input: {
+@@ -34,12 +31,8 @@ export function createAgendaResearch(input: {
+ 			at: number,
+ 		): boolean {
+ 			if (job !== null) return false;
+-			const cancel = new AbortController();
+ 			const result = Promise.resolve()
+-				.then(() => {
+-					cancel.signal.throwIfAborted();
+-					return input.writer(ticket.text, ticket.delegatedTo, cancel.signal);
+-				})
++				.then(() => input.writer(ticket.text, ticket.delegatedTo))
+ 				.then((n) => (input.tamper ? input.tamper(n) : n))
+ 				.catch((e: unknown) => ({
+ 					failed: e instanceof Error ? e.message : String(e),
+@@ -49,18 +42,9 @@ export function createAgendaResearch(input: {
+ 				refs: [...ticket.refs],
+ 				returnAt: at + input.delayMs,
+ 				result,
+-				cancel,
+-				collecting: false,
+ 			};
+ 			return true;
+ 		},
+-		cancel(): string | null {
+-			if (job === null) return null;
+-			const cancelled = job;
+-			job = null;
+-			cancelled.cancel.abort();
+-			return cancelled.ticketId;
+-		},
+ 		nextAt: () => job?.returnAt ?? null,
+ 		/** The finished research, saved as a note, when it is due. */
+ 		async due(now: number): Promise<{
+@@ -70,17 +54,10 @@ export function createAgendaResearch(input: {
+ 			note: NoteRef | null;
+ 			error: string | null;
+ 		} | null> {
+-			if (job === null || job.collecting || job.returnAt > now) return null;
++			if (job === null || job.returnAt > now) return null;
+ 			const j = job;
+-			j.collecting = true;
+-			const r = await untilAborted(j.result, j.cancel.signal).catch(
+-				(error: unknown) => {
+-					if (!j.cancel.signal.aborted) throw error;
+-					return null;
+-				},
+-			);
+-			if (job !== j || r === null) return null;
+ 			job = null;
++			const r = await j.result;
+ 			if ("failed" in r)
+ 				return {
+ 					ticketId: j.ticketId,
+diff --git a/runtime/agenda/web-research.ts b/runtime/agenda/web-research.ts
+index 883875a..a8d205d 100644
+--- a/runtime/agenda/web-research.ts
++++ b/runtime/agenda/web-research.ts
+@@ -7,7 +7,6 @@ export interface WrittenNote {
+ export type NoteWriter = (
+ 	request: string,
+ 	delegatedTo?: string,
+-	signal?: AbortSignal,
+ ) => Promise<WrittenNote>;
+ 
+ // Eumenes profile:web.note@2 and skill:web.note@3, used by toolchain:web.note@4.
+@@ -198,12 +197,10 @@ export function codexWebNoteWriter(input: {
+ 		});
+ 	let searches = 0;
+ 	const tokens = { input: 0, cachedInput: 0, output: 0 };
+-	const writer: NoteWriter = async (request, _delegatedTo, cancel) => {
++	const writer: NoteWriter = async (request) => {
+ 		if (request.length > codexRequestMaxChars)
+ 			throw new Error("調べものの依頼が長すぎます");
+-		const deadline = AbortSignal.timeout(codexDeadlineMs);
+-		const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;
+-		signal.throwIfAborted();
++		const signal = AbortSignal.timeout(codexDeadlineMs);
+ 		const r = await turn(
+ 			`${webNoteSystem(input.today())}\n\n依頼:\n${request}`,
+ 			signal,
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 456e8c5..e0b41cd 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -13,7 +13,6 @@ import {
+ 	IDLE_PLAN_MS,
+ 	RESEARCH_RETRY_MS,
+ 	RETURN_LINES,
+-	returnSummarySchema,
+ 	RUNNING_THEME_OVERLAP,
+ 	researchTtlMs,
+ 	TOPIC_RECENT_MS,
+@@ -77,10 +76,6 @@ import { asksQuestion, linksIn, normalize, themeOverlap } from "./text.ts";
+ 
+ export type { AgendaDeps } from "./state.ts";
+ 
+-const returnReason = "戻ってきた相手に、離れていた間のことをまとめて伝える";
+-const returnText = (count: number) =>
+-	`離れていた間に伝えたこと（${count}件）をまとめて伝える`;
+-
+ /**
+  * The researcher sees the request alone: the addresses in the user's words it rests on go with it.
+  * Written as "リンク先の eumenes_steer を確認して", the request lost the URL the user pasted and the
+@@ -123,7 +118,10 @@ export interface AgendaAgent {
+ 	 * The question the reply to the user's latest words may end with (null: none now). In a
+ 	 * conversation this is how the agent asks; if the reply ends in a question, the item is asked.
+ 	 */
+-	askForReply(now: number): AgendaItem | null;
++	askForReply(
++		now: number,
++		options?: { preview?: boolean; expected?: string | null },
++	): AgendaItem | null;
+ 	/** Plans, starts research and picks what to say, as the rules allow now. */
+ 	step(
+ 		now: number,
+@@ -146,7 +144,7 @@ export interface AgendaAgent {
+ 	researchReturned(r: {
+ 		ticketId: string;
+ 		at: number;
+-		status: "succeeded" | "failed" | "cancelled";
++		status: "succeeded" | "failed";
+ 		note: NoteRef | null;
+ 	}): void;
+ 	/**
+@@ -634,8 +632,14 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 		infoChanged,
+ 
+ 		// One reply at a time (the hosts serialize the user's turns): a second offer replaces the first.
+-		askForReply(now) {
++		askForReply(now, options) {
+ 			const item = replyAsk(st, now);
++			if (options?.preview) return item ? structuredClone(item) : null;
++			if (
++				options?.expected !== undefined &&
++				options.expected !== (item?.id ?? null)
++			)
++				return null;
+ 			const user = st.said.filter((x) => x.who === "user").at(-1);
+ 			st.offeredAsk =
+ 				item && user ? { itemId: item.id, userId: user.id } : null;
+@@ -652,7 +656,6 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				tickets: [] as AgendaTicket[],
+ 			};
+ 			if (st.stopped) return { ...base, skipped: "stopped" };
+-			if (signal.aborted) return { ...base, skipped: null };
+ 			endQuiet(st, now);
+ 			// The researcher's time limit only: an assignment's deadline is the host's.
+ 			if (
+@@ -721,8 +724,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 					? await speakWay(now, host, signal, repeats, checkedNow)
+ 					: first;
+ 			const line = settleLine(s, now, host, signal);
+-			// Put unsent work back if this step was stopped, even if it has already resumed.
+-			if (st.stopped || signal.aborted) {
++			// Stopped while they were out: nothing is started or said.
++			if (st.stopped) {
+ 				takeBack(p.tickets);
+ 				takeBack(assigned);
+ 				dropReady();
+@@ -731,7 +734,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 					plan: p.planned,
+ 					check: p.checked,
+ 					repeats,
+-					skipped: st.stopped ? "stopped" : null,
++					skipped: "stopped",
+ 				};
+ 			}
+ 			// Nothing left to say and nothing on the way: the next plan digs into an interest.
+@@ -830,10 +833,6 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 		researchReturned(r) {
+ 			const t = st.issued.get(r.ticketId);
+ 			if (!t || t.kind !== "research") return;
+-			if (r.status === "cancelled") {
+-				takeBack([t]);
+-				return;
+-			}
+ 			st.issued.delete(r.ticketId);
+ 			if (st.researching?.ticket.id === r.ticketId) st.researching = null;
+ 			infoChanged(r.at);
+@@ -959,10 +958,10 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			if (!lines.length) return null;
+ 			const item = makeItem(st, {
+ 				kind: "talk",
+-				text: returnText(lines.length),
++				text: `離れていた間に伝えたこと（${lines.length}件）をまとめて伝える`,
+ 				refs: [...new Set(lines.flatMap((l) => l.refs))],
+ 				value: 5,
+-				reason: returnReason,
++				reason: "戻ってきた相手に、離れていた間のことをまとめて伝える",
+ 				promised: true,
+ 				createdAt: r.at,
+ 				away: {
+@@ -1204,8 +1203,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				.map((i) => ({
+ 					id: i.id,
+ 					kind: i.kind === "research" ? "research" : "talk",
+-					// A v1 reader can speak this as an ordinary promised line and keep every other item.
+-					text: i.away ? `${i.text}\n${JSON.stringify(i.away)}` : i.text,
++					text: i.text,
+ 					refs: [...i.refs],
+ 					value: i.value,
+ 					reason: i.reason,
+@@ -1222,32 +1220,14 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 						: {}),
+ 					...(i.question !== undefined ? { question: i.question } : {}),
+ 					...(i.progress !== undefined ? { progress: i.progress } : {}),
++					...(i.away !== undefined
++						? { away: { minutes: i.away.minutes, lines: [...i.away.lines] } }
++						: {}),
+ 				})),
+ 		}),
+ 	};
+ }
+ 
+-function restoredReturn(item: AgendaSnapshot["items"][number]) {
+-	if (item.kind !== "talk" || !item.promised || item.reason !== returnReason)
+-		return undefined;
+-	if (item.away) return item.away;
+-	const newline = item.text.indexOf("\n");
+-	if (newline < 0) return undefined;
+-	try {
+-		const detail = returnSummarySchema.safeParse(
+-			JSON.parse(item.text.slice(newline + 1)),
+-		);
+-		if (
+-			detail.success &&
+-			item.text.slice(0, newline) === returnText(detail.data.lines.length)
+-		)
+-			return detail.data;
+-	} catch {
+-		// Ordinary talk can contain a newline. Keep it as text if it has no valid summary.
+-	}
+-	return undefined;
+-}
+-
+ /**
+  * Puts back what a snapshot kept. Running work comes back queued (its researcher or its speech did
+  * not survive the restart); ids go on after the highest restored one.
+@@ -1260,11 +1240,10 @@ function restore(st: AgendaState, given: AgendaSnapshot): void {
+ 	for (const x of s.items) {
+ 		if (seen.has(x.id)) continue;
+ 		seen.add(x.id);
+-		const away = restoredReturn(x);
+ 		st.items.push({
+ 			id: x.id,
+ 			kind: x.kind,
+-			text: away ? returnText(away.lines.length) : x.text,
++			text: x.text,
+ 			refs: x.refs,
+ 			value: x.value,
+ 			reason: x.reason,
+@@ -1282,7 +1261,7 @@ function restore(st: AgendaState, given: AgendaSnapshot): void {
+ 			...(x.delegatedTo !== undefined ? { delegatedTo: x.delegatedTo } : {}),
+ 			...(x.question !== undefined ? { question: x.question } : {}),
+ 			...(x.progress !== undefined ? { progress: x.progress } : {}),
+-			...(away ? { away } : {}),
++			...(x.away !== undefined ? { away: x.away } : {}),
+ 		});
+ 	}
+ 	const highest = Math.max(
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 4c1cc71..cf5096c 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -99,10 +99,6 @@ export const PLAN_ADD_LIMITS = { ask: 2, research: 3, talk: 2 } as const;
+ export const agendaKinds = ["ask", "research", "talk"] as const;
+ /** What one welcome back gathers at most (the newest). */
+ export const RETURN_LINES = 3;
+-export const returnSummarySchema = z.strictObject({
+-	minutes: z.number().int().min(0),
+-	lines: z.array(z.string()).max(RETURN_LINES),
+-});
+ export type AgendaKind = (typeof agendaKinds)[number];
+ 
+ /** One thing to do. `refs` say what it rests on; forgetting any of them drops it. */
+@@ -192,8 +188,12 @@ export const agendaSnapshotSchema = z.strictObject({
+ 				delegatedTo: z.string().optional(),
+ 				question: z.string().nullable().optional(),
+ 				progress: z.string().nullable().optional(),
+-				// Read snapshots made before the 0.1.19-compatible encoding.
+-				away: returnSummarySchema.optional(),
++				away: z
++					.strictObject({
++						minutes: z.number().int().min(0),
++						lines: z.array(z.string()).max(RETURN_LINES),
++					})
++					.optional(),
+ 			}),
+ 		)
+ 		.max(200),
+diff --git a/src/agenda/host.ts b/src/agenda/host.ts
+index 2bd00b3..81d5543 100644
+--- a/src/agenda/host.ts
++++ b/src/agenda/host.ts
+@@ -249,7 +249,7 @@ export function createAgendaHost(deps: AgendaHostDeps) {
+ 
+ 	/** One step now (or right after the one running), then the timer for the next. */
+ 	const kick = async (): Promise<void> => {
+-		if (closed || stopped) return;
++		if (closed) return;
+ 		if (stepping) {
+ 			again = true;
+ 			return;
+@@ -265,7 +265,7 @@ export function createAgendaHost(deps: AgendaHostDeps) {
+ 					inFlight.signal,
+ 				);
+ 				inFlight = null;
+-				if (closed || stopped) return;
++				if (closed) return;
+ 				emit({ type: "step", outcome: out });
+ 				for (const t of out.tickets) handle(t);
+ 				const extra = deps.background;
+@@ -278,13 +278,12 @@ export function createAgendaHost(deps: AgendaHostDeps) {
+ 						background = null;
+ 					}
+ 				}
+-			} while (again && !closed && !stopped);
++			} while (again && !closed);
+ 		} catch (e) {
+ 			// A step that keeps failing is not retried at once, over and over.
+ 			backoffUntil = now() + STEP_RETRY_MS;
+ 			emit({ type: "error", where: "step", message: message(e) });
+ 		} finally {
+-			inFlight = null;
+ 			stepping = false;
+ 			arm();
+ 		}
+@@ -529,12 +528,11 @@ export function createAgendaHost(deps: AgendaHostDeps) {
+ 			await replies;
+ 			await writing;
+ 		},
+-		/** Pause automatic steps and host background work until resumed. */
++		/** The host's stop: nothing at all until resumed. */
+ 		stop(): void {
+ 			stopped = true;
+-			agent.setStopped(true);
+-			inFlight?.abort();
+ 			background?.abort();
++			agent.setStopped(true);
+ 			if (timer !== null) clearTimer(timer);
+ 			timer = null;
+ 		},
+@@ -545,7 +543,6 @@ export function createAgendaHost(deps: AgendaHostDeps) {
+ 		},
+ 		close(): void {
+ 			closed = true;
+-			inFlight?.abort();
+ 			background?.abort();
+ 			if (timer !== null) clearTimer(timer);
+ 			if (typing !== null) clearTimer(typing);
+diff --git a/src/agenda/index.ts b/src/agenda/index.ts
+index 53c283c..dd0088e 100644
+--- a/src/agenda/index.ts
++++ b/src/agenda/index.ts
+@@ -44,6 +44,8 @@ export {
+ export {
+ 	createAgendaReplyTools,
+ 	agendaReplyMessages,
++	agendaReplyState,
++	type AgendaReplyInput,
+ 	agendaReplySystem,
+ 	dropRepeatedSentences,
+ 	notesMentioned,
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index 7b95759..384a3b4 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -525,8 +525,7 @@ const WHILE_AWAY_MS = 30 * 60_000;
+ const minutesLeft = (until: number | null, now: number) =>
+ 	until === null || until <= now ? null : Math.ceil((until - now) / 60_000);
+ 
+-/** The reply's messages: instructions, the agent's state as data, then the recent conversation. */
+-export function agendaReplyMessages(input: {
++export type AgendaReplyInput = {
+ 	readonly agent: AgendaAgent;
+ 	readonly known: readonly KnownItem[];
+ 	readonly notes: readonly NoteRef[];
+@@ -538,47 +537,11 @@ export function agendaReplyMessages(input: {
+ 	readonly persona?: string;
+ 	/** The reply's tools include find_toolchain and delegate (the host gave its catalog). */
+ 	readonly toolchains?: boolean;
+-}): ReplyMessage[] {
++};
++
++/** The host may already own the transcript. Previewing this state never offers or consumes a question. */
++export function agendaReplyState(input: AgendaReplyInput, preview = false) {
+ 	const view = input.agent.view();
+-	type Turn = {
+-		role: "user" | "assistant" | "tool";
+-		content: string;
+-		tool_calls?: NonNullable<ReplyMessage["tool_calls"]>;
+-		tool_call_id?: string;
+-	};
+-	const turns: Turn[] = [];
+-	const opening: string[] = [];
+-	for (const s of view.said.slice(-40)) {
+-		const role = s.who === "user" ? "user" : "assistant";
+-		const last = turns[turns.length - 1];
+-		if (role === "assistant" && last === undefined) {
+-			opening.push(s.text);
+-			continue;
+-		}
+-		// The reply's own tool calls come back as its history: it sees what it actually did.
+-		if (s.who === "reply" && s.calls?.length) {
+-			// Tool-call ids allow letters, digits, _ and - only.
+-			const ids = s.calls.map((_, k) =>
+-				`${s.id}_${k}`.replace(/[^A-Za-z0-9_-]/gu, "_"),
+-			);
+-			turns.push({
+-				role: "assistant",
+-				content: "",
+-				tool_calls: s.calls.map((c, k) => ({
+-					id: ids[k]!,
+-					type: "function" as const,
+-					function: { name: c.name, arguments: c.arguments },
+-				})),
+-			});
+-			s.calls.forEach((c, k) =>
+-				turns.push({ role: "tool", content: c.content, tool_call_id: ids[k]! }),
+-			);
+-			turns.push({ role: "assistant", content: s.text });
+-			continue;
+-		}
+-		if (last?.role === role && !last.tool_calls) last.content += `\n${s.text}`;
+-		else turns.push({ role, content: s.text });
+-	}
+ 	const lastUser =
+ 		[...view.said].reverse().find((s) => s.who === "user")?.text ?? "";
+ 	// Back after a while: what got done meanwhile goes first, already digested, so the reply
+@@ -615,7 +578,7 @@ export function agendaReplyMessages(input: {
+ 			: null;
+ 	// In a conversation the agent asks only here: code picks the question and when (one in two
+ 	// replies); the reply words it, or leaves it out.
+-	const ask = input.agent.askForReply(input.now);
++	const ask = input.agent.askForReply(input.now, { preview });
+ 	// Work handed to a toolchain: the ones going on and the last 8 that ended. Its own place, so a
+ 	// request is never lost from view (the researcher's lists above are for research only).
+ 	const assignmentItems = view.items.filter(isAssignment);
+@@ -718,6 +681,51 @@ export function agendaReplyMessages(input: {
+ 			pausedForMin: minutesLeft(view.quiet.allUntil, input.now),
+ 		},
+ 	};
++	return { state, questionId: ask?.id ?? null };
++}
++/** The reply's messages: instructions, agent state as data, then recent conversation. */
++export function agendaReplyMessages(input: AgendaReplyInput): ReplyMessage[] {
++	const view = input.agent.view();
++	type Turn = {
++		role: "user" | "assistant" | "tool";
++		content: string;
++		tool_calls?: NonNullable<ReplyMessage["tool_calls"]>;
++		tool_call_id?: string;
++	};
++	const turns: Turn[] = [];
++	const opening: string[] = [];
++	for (const s of view.said.slice(-40)) {
++		const role = s.who === "user" ? "user" : "assistant";
++		const last = turns[turns.length - 1];
++		if (role === "assistant" && last === undefined) {
++			opening.push(s.text);
++			continue;
++		}
++		// The reply's own tool calls come back as its history: it sees what it actually did.
++		if (s.who === "reply" && s.calls?.length) {
++			// Tool-call ids allow letters, digits, _ and - only.
++			const ids = s.calls.map((_, k) =>
++				`${s.id}_${k}`.replace(/[^A-Za-z0-9_-]/gu, "_"),
++			);
++			turns.push({
++				role: "assistant",
++				content: "",
++				tool_calls: s.calls.map((c, k) => ({
++					id: ids[k]!,
++					type: "function" as const,
++					function: { name: c.name, arguments: c.arguments },
++				})),
++			});
++			s.calls.forEach((c, k) =>
++				turns.push({ role: "tool", content: c.content, tool_call_id: ids[k]! }),
++			);
++			turns.push({ role: "assistant", content: s.text });
++			continue;
++		}
++		if (last?.role === role && !last.tool_calls) last.content += `\n${s.text}`;
++		else turns.push({ role, content: s.text });
++	}
++	const { state } = agendaReplyState(input);
+ 	return [
+ 		{
+ 			role: "system",
+diff --git a/src/application/respond.ts b/src/application/respond.ts
+index 6bc4d7c..ac200d2 100644
+--- a/src/application/respond.ts
++++ b/src/application/respond.ts
+@@ -20,6 +20,8 @@ export interface RespondInput {
+ 	/** Exactly one nonempty system message first, followed by history/data. Snapshotted, not modified. */
+ 	readonly messages: readonly ReplyMessage[];
+ 	readonly chat: ReplyPort;
++	/** An optional decision call. Its reply or tool runs in this same loop; a host action returns deferred. */
++	readonly first?: ReplyPort;
+ 	readonly tools: ToolPort;
+ 	/** Default {@link defaultMaxToolCalls}. */
+ 	readonly maxToolCalls?: number;
+@@ -31,6 +33,7 @@ export interface RespondInput {
+ }
+ 
+ export interface RespondResult {
++	readonly deferred?: true;
+ 	/** All spoken text (preambles and the answer, in order), without the emotion emoji. */
+ 	readonly text: string;
+ 	/** emotion mode: the leading emoji when it is one of the 15; undefined otherwise. */
+@@ -162,7 +165,7 @@ export async function runRespond(input: RespondInput): Promise<RespondResult> {
+ 			},
+ 		);
+ 		const output = await untilAborted(
+-			chat.complete(
++			(calls.length === 0 && input.first ? input.first : chat).complete(
+ 				{
+ 					messages: structuredClone(messages),
+ 					tools: limited ? [] : tools.tools,
+@@ -175,6 +178,16 @@ export async function runRespond(input: RespondInput): Promise<RespondResult> {
+ 			signal,
+ 		);
+ 		signal.throwIfAborted();
++		if (output.deferred) {
++			if (
++				calls.length ||
++				filter.streamed ||
++				output.text ||
++				output.toolCalls.length
++			)
++				throw new ReplyOutputError("schema");
++			return { text: "", ended: false, calls, deferred: true };
++		}
+ 		const parsed = replyResultSchema.safeParse(output);
+ 		if (!parsed.success) throw new ReplyOutputError("schema");
+ 		const reply = parsed.data;
+diff --git a/src/contracts/ports.ts b/src/contracts/ports.ts
+index 905f157..6abdff2 100644
+--- a/src/contracts/ports.ts
++++ b/src/contracts/ports.ts
+@@ -93,7 +93,7 @@ export interface ReplyPort {
+ 		},
+ 		onDelta: (text: string) => void,
+ 		signal: AbortSignal,
+-	): Promise<{ text: string; toolCalls: ReplyToolCall[] }>;
++	): Promise<{ text: string; toolCalls: ReplyToolCall[]; deferred?: true }>;
+ }
+ 
+ /** The host's tools for the reply: definitions plus execution. */
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index e8c29ed..33a3894 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
+ import type { LlmPort, LlmRequest } from "../../src/index.ts";
+ import {
+ 	asksQuestion,
++	agendaReplyState,
+ 	createAgendaAgent,
+ 	REQUESTED_RESEARCH_TTL_MS,
+ 	RESEARCH_TTL_MS,
+@@ -414,7 +415,15 @@ describe("agenda agent", () => {
+ 		});
+ 		// The memory's question is worth more, but has nothing in common with the cat: the general
+ 		// one goes to the reply.
+-		expect(agent.askForReply(20_000)?.text).toBe("最近ハマっていること");
++		const preview = agendaReplyState(
++			{ agent, known: [], notes: [], clock: null, now: 20_000 },
++			true,
++		);
++		expect(preview.state.askIfFits).toBe("最近ハマっていること");
++		expect(agent.askForReply(20_000, { expected: "different" })).toBeNull();
++		expect(
++			agent.askForReply(20_000, { expected: preview.questionId })?.text,
++		).toBe("最近ハマっていること");
+ 	});
+ 
+ 	test("review 2026-11-11: a line written beside a plan that drops its item is not said", async () => {
+diff --git a/test/core/packed-agenda.fixture.ts b/test/core/packed-agenda.fixture.ts
+index 77686d7..8a1c799 100644
+--- a/test/core/packed-agenda.fixture.ts
++++ b/test/core/packed-agenda.fixture.ts
+@@ -91,7 +91,8 @@ assert.deepEqual(
+ 	),
+ 	{ status: "chosen", step: proposed },
+ );
+-assert.equal(goalMigrations.at(-1)?.id, "agency-goals/0006-read-policies");
++assert.equal(goalMigrations.at(-2)?.id, "agency-goals/0006-read-policies");
++assert.equal(goalMigrations.at(-1)?.id, "agency-goals/0007-slot-history");
+ const memoryModel: Complete = async () => ({
+ 	raw: JSON.stringify({
+ 		proposal: {
+diff --git a/test/core/respond.test.ts b/test/core/respond.test.ts
+index 0001a8a..60d3b69 100644
+--- a/test/core/respond.test.ts
++++ b/test/core/respond.test.ts
+@@ -342,3 +342,34 @@ describe("runRespond", () => {
+ 		});
+ 	});
+ });
++
++test("a deferred first decision ends before any tool, text or second chat", async () => {
++	const { chat, requests } = fakeChat([]);
++	const { input, deltas } = base({ chat });
++	const first: ReplyPort = {
++		async complete() {
++			return { text: "", toolCalls: [], deferred: true };
++		},
++	};
++	expect(await runRespond({ ...input, first })).toEqual({
++		deferred: true,
++		text: "",
++		calls: [],
++		ended: false,
++	});
++	expect(deltas).toEqual([]);
++	expect(requests).toHaveLength(0);
++});
++test("the decision tool enters the regular loop once", async () => {
++	const first = fakeChat([{ deltas: [], toolCalls: [call("trial")] }]);
++	const rest = fakeChat([{ deltas: ["answer"] }]);
++	const { input } = base({
++		chat: rest.chat,
++		tools: fakeTools({ find_toolchain: { content: "result" } }).port,
++	});
++	const reply = await runRespond({ ...input, first: first.chat });
++	expect(reply.calls).toHaveLength(1);
++	expect(first.requests).toHaveLength(1);
++	expect(rest.requests).toHaveLength(1);
++	expect(reply.text).toBe("answer");
++});

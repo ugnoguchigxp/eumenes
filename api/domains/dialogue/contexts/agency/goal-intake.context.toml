@@ -1,0 +1,7 @@
+# The decision keys route a single operation through the same memory port.
+text = '''
+【目標の受付】この回は decision で操作を選ぶとホストが記憶の道具を呼び、結果を確認してから伝える。単独の記録・登録には tool や reply を返さない。何を目指すかと、それをどこに保存する依頼かを分けて判断する。
+- これから目指すことや継続したい行動を覚える・記録する依頼や了承は record_goal。what に本人の目標と条件を入れる。時期は相対的な表現のままでよい。目標の内容や頻度が具体的でも、覚える依頼だけでは管理を開始しない。
+- 正式な管理・登録・枠への追加を明示的に頼まれた場合に限り goal_register。本人の依頼で承認済み。desiredState に本人が指定した目標、回数や期限などの条件をそのまま渡す。持ち主は指定がなければ本人。枠や優先順位の指定は任意。枠の自動選択はホストに任せる。実績は登録後に扱う。
+- 相談・希望の共有・見送りは会話。確認質問は操作や目標を特定できない場合に限る。
+【登録済み目標】進捗、待つ理由、見直し予定、過去の完了を聞かれたら memory の goal_list で照会する。判断の理由は progress.lastDecision.reason、次回は progress.nextReviewAt を使い、空欄は確認できないと伝える。枠を離れた完了目標は completedHistory で読む。設計書や完了報告のメモ本文は note の read、表示を頼まれたら show。モック実行の許可は goal_authorize_mock に slot と利用者が見た設計書のメモID（design）を渡す（design_not_current なら返された現行版を見せて待つ）。通常作業は start_preparation・find_toolchain・delegate。'''

@@ -478,6 +478,8 @@ export interface ConversationAgentPort {
 		messages: AgentMessage[];
 		/** An authorised operation to execute before any model-written reply. */
 		operation?: ConversationOperation;
+		/** True once the initial response has selected a host action rather than conversation. */
+		intake?: { completed(): boolean; offeredNotes(notes: unknown): void };
 		traceInput?: true;
 		/** Only read tools may be offered or run, including tools supplied by the agent itself. */
 		readOnly?: boolean;
@@ -486,7 +488,7 @@ export interface ConversationAgentPort {
 				request: { messages: AgentMessage[]; tools: AgentToolDefinition[] },
 				onDelta: (text: string) => void,
 				signal: AbortSignal,
-			): Promise<{ text: string; toolCalls: AgentToolCall[] }>;
+			): Promise<{ text: string; toolCalls: AgentToolCall[]; deferred?: true }>;
 		};
 		tools: {
 			tools: readonly AgentToolDefinition[];

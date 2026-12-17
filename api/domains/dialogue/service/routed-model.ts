@@ -1,0 +1,146 @@
+import { emotionEmojis } from "eumenes-agency";
+import {
+	type DialogueStep,
+	withLogContext,
+} from "../../../infrastructure/logger";
+import type { NativeTool } from "../../../infrastructure/chat-stream";
+import type { AnswerInference, CallSession } from "../../inference";
+import type { AgentMessage } from "../contracts";
+import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
+import {
+	conversationLog,
+	logInstructions,
+	type LogDecision,
+} from "./conversation-log";
+import { preparedScreenIsCurrent } from "./run-screen";
+import type { RoutedTurnOptions } from "./routed-turn";
+
+function assertScreenCurrent(
+	deps: Pick<DialogueDeps, "screens">,
+	input: GenerateInput,
+) {
+	if (input.screenScope && !preparedScreenIsCurrent(deps, input))
+		throw new Error("screen_closed");
+}
+
+function callSession(
+	input: GenerateInput,
+	options: RoutedTurnOptions,
+): CallSession {
+	return {
+		sessionRole: "main",
+		agentSession: {
+			conversationId: input.conversationId,
+			agentId: input.conversationId,
+		},
+		// The turn settles its request itself (a model answer, or the host's words): a failed call ends only that call,
+		// so a choice can be made again, the talk turn follow it, or the host answer.
+		retainRequest: true,
+		outputLimit: input.harness.call.outputLimit,
+		...(options.session?.refs ? { refs: options.session.refs } : {}),
+	};
+}
+
+export function turnModelCall(
+	deps: Pick<DialogueDeps, "screens" | "conversationAgent"> & {
+		larm: AnswerInference;
+	},
+	input: GenerateInput,
+	options: RoutedTurnOptions,
+	onCall: () => void,
+	outputHeld: () => boolean,
+) {
+	const { signal } = options;
+	const session = callSession(input, options);
+	/**
+	 * What only the reply call has: where its messages split (a choice call has messages of its own), and that its
+	 * feeling is read from its leading emoji when the agent asks for one: the marks are the emojis `runRespond` reads
+	 * (the delivery judge is not run for a reply that starts with one).
+	 */
+	const replySession = () => ({
+		...(options.session?.context ? { context: options.session.context } : {}),
+		...(deps.conversationAgent.system().emotionRules
+			? { emotionMarks: emotionEmojis }
+			: {}),
+	});
+
+	/** One model call on the run's request: a streamed reply (`onDelta`) or a silent choice (`outputSchema`). */
+	const streamed = async (
+		messages: ChatMessage[] | AgentMessage[],
+		onDelta: ((text: string) => void) | undefined,
+		extra: Pick<CallSession, "outputSchema" | "cloudOutputSchema">,
+		dialogueStep: DialogueStep,
+		tools?: NativeTool[],
+		decision?: LogDecision,
+	) => {
+		signal.throwIfAborted();
+		const stream = deps.larm.executeStream;
+		if (!input.requestId || !stream) throw new Error("routed_turn_unavailable");
+		const codexLog =
+			onDelta && input.codexLog ? conversationLog(input, decision) : undefined;
+		if (codexLog && messages[0]?.role === "system")
+			messages = [
+				{
+					...messages[0],
+					content: messages[0].content + logInstructions(decision),
+				},
+				...messages.slice(1),
+			] as AgentMessage[];
+		const fitted =
+			onDelta && input.fitHistory
+				? await input.fitHistory(
+						messages,
+						tools,
+						signal,
+						input.inputRevision,
+						codexLog,
+					)
+				: null;
+		signal.throwIfAborted();
+		onCall();
+		assertScreenCurrent(deps, input);
+		let outgoing = (fitted?.messages ?? messages) as ChatMessage[];
+		const prepareCodexInput = fitted?.prepareCodexInput;
+		const receipt = await withLogContext(
+			{ phase: "generation", dialogueStep },
+			() =>
+				stream.call(
+					deps.larm,
+					input.requestId!,
+					outgoing,
+					signal,
+					onDelta,
+					onDelta && !outputHeld() ? options.preparation : undefined,
+					tools,
+					{
+						...session,
+						...(codexLog ? { codexLog } : {}),
+						...(onDelta ? replySession() : {}),
+						...(fitted ? { context: fitted.context } : {}),
+						...(prepareCodexInput
+							? {
+									prepareCodexInput: async (threadId, callSignal) => {
+										const next = await prepareCodexInput(threadId, callSignal);
+										assertScreenCurrent(deps, input);
+										if (next) outgoing = next.messages as ChatMessage[];
+										return next;
+									},
+								}
+							: {}),
+						...extra,
+						...(onDelta && input.observeInput
+							? { observeInput: input.observeInput }
+							: {}),
+					},
+				),
+		);
+		return { receipt, messages: outgoing };
+	};
+	return {
+		streamed,
+		unstreamed(messages: ChatMessage[], signal: AbortSignal) {
+			assertScreenCurrent(deps, input);
+			return deps.larm.answer(messages, signal);
+		},
+	};
+}

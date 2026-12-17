@@ -3,35 +3,45 @@ import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLigh
 
 export const studioBackground = 0x4b5f82;
 
-// In chat, soften the fill and rim lights and keep detail in dark fabrics.
+// The editor uses Z-up millimetres, GLB viewers use Y-up. The panel width,
+// position and target height are all relative to the model radius.
+const panels = {
+	main: [1.78, -1.81, 2.16, 2.15, 0.36],
+	fill: [1.64, 1.86, 1.02, 1.85, 0.47],
+	right: [0.96, 1.07, 1.37, -0.86, 0.44],
+	left: [1.07, -1.04, 1.32, -0.76, 0.48],
+	front: [0.81, -0.07, 0.72, 1.24, 0.72],
+} as const;
+
 const lighting = {
 	studio: {
 		exposure: 1.335,
 		darkContrast: 0.3,
-		main: 17,
-		fill: 9,
-		rim: 24,
-		front: 6.1,
+		ambient: 0.65,
+		key: [-1.2, 1.8, 3.6],
+		shadow: { radius: 4.6, normalBias: 3.4, intensity: 1 },
+		panels: [
+			["main", 0xffede5, 17],
+			["fill", 0xe5edff, 9],
+			["right", 0xffdcbf, 24],
+			["left", 0xcedcff, 24],
+			["front", 0xfff5f2, 6.1],
+		],
 	},
 	avatar: {
 		exposure: 0.91,
 		darkContrast: 0,
-		main: 17,
-		fill: 5,
-		rim: 14,
-		front: 2,
+		ambient: 1.2,
+		key: [-1.35, 1.85, 3.6],
+		shadow: { radius: 2.7, normalBias: 3.4 * 0.72, intensity: 0.91 },
+		panels: [
+			["main", 0xffede0, 18.5],
+			["fill", 0xc4dbff, 5.6],
+			["right", 0xd1e4ff, 17],
+		],
 	},
 } as const;
 
-// The editor uses Z-up millimetres. GLB viewers use Y-up and may work in metres.
-// Keep the same rig in each standalone build, with distances relative to the model.
-const panels = [
-	[0xffede5, "main", 1.78, -1.81, 2.16, 2.15, 0.36],
-	[0xe5edff, "fill", 1.64, 1.86, 1.02, 1.85, 0.47],
-	[0xffdcbf, "rim", 0.96, 1.07, 1.37, -0.86, 0.44],
-	[0xcedcff, "rim", 1.07, -1.04, 1.32, -0.76, 0.48],
-	[0xfff5f2, "front", 0.81, -0.07, 0.72, 1.24, 0.72],
-] as const;
 let initialized = false;
 
 // Area lights don't cast shadows in WebGL. Attenuate their fill with the
@@ -87,9 +97,11 @@ export function createStudioLighting(
 	rig.visible = false;
 	if (up === "z") rig.rotation.x = Math.PI / 2;
 	const key = new T.DirectionalLight(0xffefe9, 1.5);
-	rig.add(key, key.target, new T.HemisphereLight(0xfff7f4, 0xffdbcd, 0.65));
-	const boxes = panels.map(([color, role, width, x, y, z, aim]) => {
-		const lamp = new T.RectAreaLight(color, settings[role]);
+	const ambient = new T.HemisphereLight(0xfff7f4, 0xffdbcd, settings.ambient);
+	rig.add(key, key.target, ambient);
+	const boxes = settings.panels.map(([role, color, power]) => {
+		const [width, x, y, z, aim] = panels[role];
+		const lamp = new T.RectAreaLight(color, power);
 		rig.add(lamp);
 		return { lamp, width, offset: new T.Vector3(x, y, z), aim };
 	});
@@ -99,7 +111,8 @@ export function createStudioLighting(
 	const size = Math.min(resolution, renderer.capabilities.maxTextureSize);
 	shadow.mapSize.setScalar(size);
 	shadow.bias = -0.00023;
-	shadow.radius = 4.6;
+	shadow.radius = settings.shadow.radius;
+	shadow.intensity = settings.shadow.intensity;
 	shadow.blurSamples = 12;
 	function fit(bounds: T.Box3) {
 		const r = Math.max(bounds.getSize(new T.Vector3()).length() / 2, 1e-6);
@@ -117,7 +130,7 @@ export function createStudioLighting(
 				),
 			);
 		}
-		key.position.set(-1.2, 1.8, 3.6).multiplyScalar(r).add(center);
+		key.position.fromArray(settings.key).multiplyScalar(r).add(center);
 		key.target.position.copy(center);
 		const c = shadow.camera;
 		c.top = c.right = r * 1.12;
@@ -125,7 +138,7 @@ export function createStudioLighting(
 		c.near = r;
 		c.far = 7 * r;
 		c.updateProjectionMatrix();
-		shadow.normalBias = (3.4 * r) / size;
+		shadow.normalBias = (settings.shadow.normalBias * r) / size;
 		renderer.shadowMap.needsUpdate = true;
 	}
 	function enable(active: boolean) {
@@ -175,6 +188,16 @@ export function createStudioLighting(
 		fit,
 		enable,
 		prepare,
+		setBackgroundColor(color: string | null) {
+			// Mix from the authored colours every time so dragging never accumulates tint.
+			ambient.color.setHex(0xfff7f4);
+			ambient.groundColor.setHex(0xffdbcd);
+			if (color) {
+				const reflected = new T.Color(color);
+				ambient.color.lerp(reflected, 0.14);
+				ambient.groundColor.lerp(reflected, 0.32);
+			}
+		},
 		get enabled() {
 			return rig.visible;
 		},

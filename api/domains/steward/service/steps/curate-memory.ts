@@ -279,10 +279,10 @@ function prepareStep(env: StepEnv, unit: PreparedUnit["unit"]) {
 		status: "ready" as const,
 		data: {
 			today: localDay(env.deps.nowMs()),
-			events: views,
-			requests: requestViews,
 			longTerm: memory.longTerm,
 			longTermCoverage: memory.coverage,
+			events: views,
+			requests: requestViews,
 			...shelves.data,
 		},
 		targets: {

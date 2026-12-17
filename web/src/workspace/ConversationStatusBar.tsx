@@ -2,7 +2,7 @@ import type { EumenesClient } from "../../../client";
 import { Button } from "../design-system";
 import type { useResourceNotice } from "../domains/resources";
 import { useBackground, useConversationModel } from "../domains/settings";
-import { useSpeechModels } from "../domains/settings/useSpeechModels";
+import { useSpeechModels } from "../domains/settings-data/useSpeechModels";
 import { describeConnectionState, describeError } from "../errorMessages";
 import { BackgroundSelect } from "./BackgroundSelect";
 import { ConversationModelSelect } from "./ConversationModelSelect";

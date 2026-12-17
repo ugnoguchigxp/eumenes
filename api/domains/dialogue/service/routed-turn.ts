@@ -1,12 +1,12 @@
+import type { LogDecision } from "./conversation-log";
+import { turnModelCall } from "./routed-model";
 import type { Database } from "bun:sqlite";
-import type { AnswerInference, CallSession, Receipt } from "../../inference";
+import type { CallSession, Receipt } from "../../inference";
 import type { SpeechPreparation } from "../../delivery";
 import type { RoutedPipelineStep } from "../../tool-runtime";
-import { getLogger, withLogContext } from "../../../infrastructure/logger";
+import { type DialogueStep, getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { ValidationFailure } from "../../../infrastructure/validation-log";
-import { emotionEmojis } from "eumenes-agency";
-import type { NativeTool } from "../../../infrastructure/chat-stream";
 import {
 	ANSWER_TIMEOUT_CODE,
 	type AgentMessage,
@@ -30,7 +30,6 @@ import { refusalText, toolResultText } from "./result-text";
 import { parseChoice, strictChoiceSchema } from "./routed-choice";
 import { createTalkWork } from "./routed-talk-work";
 import { routeWorkIntake } from "./routed-work-intake";
-import { preparedScreenIsCurrent } from "./run-screen";
 import {
 	carriesExchange,
 	mergeReplyExchange,
@@ -110,7 +109,7 @@ export async function runConversationTurn(
 	let work: Awaited<ReturnType<typeof routeWorkIntake>> = null;
 	try {
 		work = await routeWorkIntake(turn);
-		if (!work) await turn.talk();
+		if (!work && !turn.answered()) await turn.talk();
 	} catch (error) {
 		const code = error instanceof Error ? error.message : "";
 		if (code === "screen_closed" && !options.signal.aborted) {
@@ -167,117 +166,8 @@ export async function runConversationTurn(
 	};
 }
 
-function assertScreenCurrent(
-	deps: Pick<DialogueDeps, "screens">,
-	input: GenerateInput,
-) {
-	if (input.screenScope && !preparedScreenIsCurrent(deps, input))
-		throw new Error("screen_closed");
-}
-
 /** What the steps of one routed turn share: its words, its model calls and its host operations. */
 export type Turn = ReturnType<typeof createTurn>;
-
-function callSession(
-	input: GenerateInput,
-	options: RoutedTurnOptions,
-): CallSession {
-	return {
-		sessionRole: "main",
-		agentSession: {
-			conversationId: input.conversationId,
-			agentId: input.conversationId,
-		},
-		// The turn settles its request itself (a model answer, or the host's words): a failed call ends only that call,
-		// so a choice can be made again, the talk turn follow it, or the host answer.
-		retainRequest: true,
-		outputLimit: input.harness.call.outputLimit,
-		...(options.session?.refs ? { refs: options.session.refs } : {}),
-	};
-}
-
-function turnModelCall(
-	deps: Pick<DialogueDeps, "screens" | "conversationAgent"> & {
-		larm: AnswerInference;
-	},
-	input: GenerateInput,
-	options: RoutedTurnOptions,
-	onCall: () => void,
-	outputHeld: () => boolean,
-) {
-	const { signal } = options;
-	const session = callSession(input, options);
-	/**
-	 * What only the reply call has: where its messages split (a choice call has messages of its own), and that its
-	 * feeling is read from its leading emoji when the agent asks for one: the marks are the emojis `runRespond` reads
-	 * (the delivery judge is not run for a reply that starts with one).
-	 */
-	const replySession = () => ({
-		...(options.session?.context ? { context: options.session.context } : {}),
-		...(deps.conversationAgent.system().emotionRules
-			? { emotionMarks: emotionEmojis }
-			: {}),
-	});
-
-	/** One model call on the run's request: a streamed reply (`onDelta`) or a silent choice (`outputSchema`). */
-	const streamed = async (
-		messages: ChatMessage[] | AgentMessage[],
-		onDelta: ((text: string) => void) | undefined,
-		extra: Pick<CallSession, "outputSchema" | "cloudOutputSchema">,
-		tools?: NativeTool[],
-	) => {
-		signal.throwIfAborted();
-		const stream = deps.larm.executeStream;
-		if (!input.requestId || !stream) throw new Error("routed_turn_unavailable");
-		const fitted =
-			onDelta && input.fitHistory
-				? await input.fitHistory(messages, tools, signal, input.inputRevision)
-				: null;
-		signal.throwIfAborted();
-		onCall();
-		assertScreenCurrent(deps, input);
-		let outgoing = (fitted?.messages ?? messages) as ChatMessage[];
-		const prepareCodexInput = fitted?.prepareCodexInput;
-		const receipt = await withLogContext({ phase: "generation" }, () =>
-			stream.call(
-				deps.larm,
-				input.requestId!,
-				outgoing,
-				signal,
-				onDelta,
-				onDelta && !outputHeld() ? options.preparation : undefined,
-				tools,
-				{
-					...session,
-					...(onDelta ? replySession() : {}),
-					...(fitted ? { context: fitted.context } : {}),
-					...(prepareCodexInput
-						? {
-								prepareCodexInput: async (threadId, callSignal) => {
-									const next = await prepareCodexInput(threadId, callSignal);
-									assertScreenCurrent(deps, input);
-									if (next) outgoing = next.messages as ChatMessage[];
-									return next;
-								},
-							}
-						: {}),
-					...extra,
-					...(onDelta && input.observeInput
-						? { observeInput: input.observeInput }
-						: {}),
-				},
-			),
-		);
-		return { receipt, messages: outgoing };
-	};
-	return {
-		streamed,
-		unstreamed(messages: ChatMessage[], signal: AbortSignal) {
-			assertScreenCurrent(deps, input);
-			return deps.larm.answer(messages, signal);
-		},
-	};
-}
 
 /** Executes a host operation and records its outcome for the reply and its history. */
 function createTurnOperation(
@@ -353,6 +243,7 @@ function createTurn(
 	let calls = 0;
 	let published = false;
 	let outputHeld = false;
+	let answered = false;
 	/** Every word for the user goes out here: the run is marked as having said something once a word went. */
 	const delta = (text: string) => {
 		if (signal.aborted || outputHeld) return;
@@ -381,6 +272,7 @@ function createTurn(
 		input,
 		signal,
 		routed: input.routed,
+		answered: () => answered,
 		canChoose: !!(input.requestId && deps.larm.executeStream),
 		utterance: input.utterances.join("\n"),
 		executed,
@@ -422,13 +314,21 @@ function createTurn(
 		async choose(
 			messages: ChatMessage[],
 			schema: Record<string, unknown>,
+			silent:
+				ReturnType<typeof import("../../inference").silentDecision> | undefined,
+			dialogueStep: DialogueStep,
 		): Promise<ReturnType<typeof parseChoice> | "cut"> {
 			let answered: Receipt;
 			try {
-				({ receipt: answered } = await call(messages, undefined, {
-					outputSchema: schema,
-					cloudOutputSchema: strictChoiceSchema(schema),
-				}));
+				({ receipt: answered } = await call(
+					messages,
+					undefined,
+					{
+						outputSchema: schema,
+						cloudOutputSchema: silent?.format ?? strictChoiceSchema(schema),
+					},
+					dialogueStep,
+				));
 			} catch (error) {
 				if (signal.aborted || !(error instanceof Error)) throw error;
 				if (error.message === "chat_stream_incomplete") return "cut";
@@ -442,7 +342,9 @@ function createTurn(
 			}
 			signal.throwIfAborted();
 			receipt = answered;
-			return parseChoice(answered.value);
+			return parseChoice(
+				silent ? JSON.stringify(silent.decode(answered.value)) : answered.value,
+			);
 		},
 
 		/** One host operation through the generation's executor: its outcome, or the refusal of its arguments. */
@@ -463,8 +365,10 @@ function createTurn(
 		async talk(
 			operation?: ConversationOperation,
 			screenOnly = false,
+			decision?: LogDecision,
 		): Promise<boolean | undefined> {
 			signal.throwIfAborted();
+			let initial = decision;
 			let talkImageAnswer: GenerationOutcome["imageAnswer"];
 			const { messages } = input;
 			const system =
@@ -512,6 +416,7 @@ function createTurn(
 					},
 					messages: messages as AgentMessage[],
 					...(operation ? { operation } : {}),
+					...(decision ? { intake: decision } : {}),
 					chat: {
 						async complete(request, onDelta, chatSignal) {
 							const output = conversationOutput(onDelta, system);
@@ -526,17 +431,27 @@ function createTurn(
 								return { text: output.finish(text), toolCalls: [] };
 							}
 							try {
+								const first = initial;
+								initial = undefined;
 								const { receipt: answered, messages: sent } = await call(
 									request.messages as AgentMessage[],
 									output.delta,
 									{},
+									first
+										? "joint"
+										: request.messages.some((m) => m.role === "tool")
+											? "after_tool"
+											: "reply",
 									request.tools.map((tool) => ({
 										type: "function" as const,
 										function: tool,
 									})),
+									first,
 								);
 								chatSignal.throwIfAborted();
 								receipt = answered;
+								if (first?.completed())
+									return { text: "", toolCalls: [], deferred: true as const };
 								const { imageAnswer: trace, ...reply } = completedTalk(
 									answered,
 									sent,
@@ -578,6 +493,8 @@ function createTurn(
 				replyFailure(code);
 				return operation ? false : undefined;
 			}
+			if (decision?.completed()) return;
+			if (decision) answered = true;
 			// A user turn needs a reply, a handover announcement, or visible output that can be published at adoption.
 			if (
 				!reply.ended &&

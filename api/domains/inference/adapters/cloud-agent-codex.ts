@@ -1,3 +1,5 @@
+import { recordCodexInput } from "../service/input-sections";
+import { decisionSchema, readDecision, replyFragment } from "./codex-decision";
 import { createHash } from "node:crypto";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
 import { getLogger } from "../../../infrastructure/logger";
@@ -238,33 +240,55 @@ export async function runCodex(
 	host: CodexHost,
 	call: CloudAgentCall,
 ): Promise<CloudAgentResult> {
-	const initial = promptParts(call.messages);
+	const prepareParts = (messages: Messages) =>
+		promptParts(messages, undefined, call.codexLog?.render);
+	const initial = prepareParts(call.messages);
 	const tools = call.tools?.length ? call.tools : undefined;
+	const joint = call.codexLog?.decision;
 	const instructions =
 		initial.system +
-		(tools
-			? codexFunctions(tools)
-			: call.outputSchema
-				? systemContext(
-						"inference.contexts.cloud-agents.structured-completion",
-						{},
-					)
-				: "");
-	const outputSchema = tools ? codexChoiceSchema(tools) : call.outputSchema;
+		(joint
+			? "\n" +
+				systemContext("inference.contexts.cloud-agents.decision", {}) +
+				"\n" +
+				codexFunctionLines(tools ?? [])
+			: tools
+				? codexFunctions(tools)
+				: call.outputSchema
+					? systemContext(
+							"inference.contexts.cloud-agents.structured-completion",
+							{},
+						)
+					: "");
+	const outputSchema = joint
+		? decisionSchema(joint.variants, tools ?? [])
+		: tools
+			? codexChoiceSchema(tools)
+			: call.outputSchema;
 	const input = (
 		messages: Messages,
 		omittedMessages: number | undefined,
-		parts = promptParts(messages),
+		parts = prepareParts(messages),
 	): Pick<CodexTurn, "messages" | "input" | "onSend"> => {
-		const { system, prompt, images, turn } = parts;
+		const { system, images, turn, prompt } = parts;
 		if (system !== initial.system) throw fail("codex_instructions_changed");
 		return {
 			messages: turn.map(messageDigest),
 			input: (from) =>
 				from === 0 ? { prompt, images } : appendParts(turn.slice(from)),
-			...(call.observeInput || call.onInput
+			...(call.attemptId || call.observeInput || call.onInput
 				? {
 						onSend: (mode, carried, sent) => {
+							if (call.attemptId)
+								recordCodexInput(
+									call.attemptId,
+									mode,
+									instructions,
+									outputSchema,
+									sent.prompt,
+									sent.images.length,
+									!!call.codexLog,
+								);
 							call.onInput?.(messages);
 							observeModelInput(call.observeInput, () => ({
 								boundary: "codex-sdk",
@@ -287,12 +311,41 @@ export async function runCodex(
 	};
 	const prepareInput = call.prepareInput;
 	let streamed = "";
+	// The SDK calls onMessage synchronously. Buffer only while the writer validates the first choice.
+	const confirm = call.codexLog?.confirm;
+	let gate: Promise<void> | undefined;
+	let accepted = !confirm;
+	let ended = false;
+	let held = "";
+	function accept() {
+		if (!confirm || gate) return gate;
+		gate = confirm().then(() => {
+			call.signal.throwIfAborted();
+			if (ended) return;
+			accepted = true;
+			if (held) call.onDelta?.(held);
+			held = "";
+		});
+		// A rejection is rethrown to the caller when the provider finishes.
+		void gate.catch(() => {});
+		return gate;
+	}
 	let written = "";
 	let completed: CloudAgentResult | undefined;
 	const replyFor = (text: string) => {
 		if (completed) return completed;
 		const final = checkedText(text);
-		completed = tools ? codexChoice(final, tools) : { text: final };
+		if (joint) {
+			const result = readDecision(final, joint.variants);
+			completed = result.tool
+				? codexChoice(
+						JSON.stringify({ reply: null, tool: result.tool }),
+						tools ?? [],
+					)
+				: result.decision
+					? { text: "", decision: result.decision }
+					: { text: result.text! };
+		} else completed = tools ? codexChoice(final, tools) : { text: final };
 		return completed;
 	};
 	const running = host.run(
@@ -322,7 +375,8 @@ export async function runCodex(
 			...(outputSchema ? { outputSchema } : {}),
 			signal: call.signal,
 			onUsage: call.onUsage,
-			...(call.requestId
+			// A joint call cannot be appended to: its continuation has a different output contract.
+			...(call.requestId && !joint
 				? {
 						completedReply: (text: string) => {
 							try {
@@ -355,15 +409,26 @@ export async function runCodex(
 				written = text;
 				call.onProgress?.();
 				// With tools the turn is a JSON choice: only its reply text streams.
-				const visible = tools ? codexReplyPrefix(checkedText(text)) : text;
+				const visible = joint
+					? codexReplyPrefix(replyFragment(checkedText(text)))
+					: tools
+						? codexReplyPrefix(checkedText(text))
+						: text;
 				if (!call.onDelta || !visible.startsWith(streamed)) return;
 				const delta = visible.slice(streamed.length);
-				if (delta) call.onDelta(delta);
+				if (delta) {
+					if (accepted) call.onDelta(delta);
+					else {
+						held += delta;
+						accept();
+					}
+				}
 				streamed = visible;
 			},
 		},
 	);
 	const result = await running.catch((error: unknown) => {
+		ended = true;
 		if (call.signal.aborted && written)
 			log.warn("inference.codex_output_unfinished", {
 				...(call.attemptId ? { attemptId: call.attemptId } : {}),
@@ -373,8 +438,23 @@ export async function runCodex(
 		throw error;
 	});
 	call.signal.throwIfAborted();
-	const choice = replyFor(result.text);
-	if (!choice.toolCalls && !choice.text.trim()) throw fail("empty_output");
+	let choice: CloudAgentResult;
+	try {
+		choice = replyFor(result.text);
+	} catch (error) {
+		ended = true;
+		throw error;
+	}
+	if (joint && !choice.text.startsWith(streamed)) {
+		ended = true;
+		throw fail("invalid_output");
+	}
+	if (!choice.decision && confirm) {
+		await accept();
+		call.signal.throwIfAborted();
+	}
+	if (!choice.decision && !choice.toolCalls && !choice.text.trim())
+		throw fail("empty_output");
 	// Deliver whatever the stream did not cover (no deltas, or a final tail).
 	if (
 		call.onDelta &&

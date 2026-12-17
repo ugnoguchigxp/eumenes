@@ -46,10 +46,12 @@ export type Call = {
 	toolDefinitions?: unknown;
 	/** The session the call carried (its output limit and reasoning). */
 	session?: CallSession;
+	wire?: string;
 };
 
 /** What the fake model answers to one call: plain speech, native tool calls, or both. */
 export type Step = {
+	decision?: Record<string, unknown>;
 	text?: string;
 	calls?: Array<{ name: string; args: Record<string, unknown> }>;
 	/** The call fails with this code instead (`chat_output_empty`: it ended cleanly with nothing in it). */
@@ -192,6 +194,7 @@ export type SetupOptions = {
 	/** The model window the run's LARM lease reports (tokens); absent: the reference window. */
 	window?: number;
 	codexThread?: () => string;
+	jointCodexIntake?: boolean;
 	/** Agent runtime for task executions (notice runs); absent: no agents. */
 	agents?: unknown;
 	/** The resource registry and the kinds each toolchain makes; absent: the conversation has no resources. */
@@ -370,7 +373,9 @@ export async function setup(options: SetupOptions = {}) {
 				const prepared = await prepare(threadId, signal);
 				if (prepared) messages = prepared.messages as ChatMessage[];
 			}
+			const wire = session?.codexLog?.render(messages);
 			state.calls.push({
+				...(wire ? { wire } : {}),
 				messages: messages.map((m) => ({ ...m })),
 				tools: (tools ?? []).map((t) => t.function.name),
 				toolDefinitions: tools,
@@ -397,6 +402,10 @@ export async function setup(options: SetupOptions = {}) {
 					step.fail ? "failed" : "succeeded",
 				);
 			if (step.fail) throw new Error(step.fail);
+			if (step.decision) {
+				if (!session?.codexLog?.decision) throw new Error("not_a_joint_call");
+				session.codexLog.decision.receive(step.decision);
+			} else await session?.codexLog?.confirm?.();
 			if (step.text) delta?.(step.text);
 			return result;
 		},
@@ -529,6 +538,7 @@ export async function setup(options: SetupOptions = {}) {
 		clock,
 		continuity,
 		conversationAgent: options.conversationAgent ?? testConversationAgent,
+		jointCodexIntake: options.jointCodexIntake,
 		toolchains,
 		artifactCatalog: options.artifactCatalog,
 		image,

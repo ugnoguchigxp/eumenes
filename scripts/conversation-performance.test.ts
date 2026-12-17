@@ -230,45 +230,45 @@ test("stage timings follow selected runs, separate outcomes and preserve missing
 	});
 });
 
-test("reads the published usage dashboard pages and rejects a changed result set", async () => {
-	const artifactRevisionId = "artifact:usage.dashboard@2";
-	const pages: number[] = [];
-	let changed = false;
-	const client: Parameters<typeof readCodexUsage>[0] = {
-		toolchainArtifacts: async () => [
-			{ artifactRevisionId, title: "Usage", adapterRef: "adapter:usage@1" },
-		],
-		async toolchainArtifactSource(ref, source, _target, _signal, params) {
-			expect(ref).toBe(artifactRevisionId);
-			expect(source).toBe("usage");
-			expect(params).toMatchObject({
-				start: "2026-11-21",
-				end: "2026-11-21",
-				service: "codex",
-			});
-			const { pageIndex } = params as { pageIndex: number };
-			pages.push(pageIndex);
-			return {
-				revision: 0,
-				data: {
-					kind: "usage-dashboard",
-					query: { pageIndex },
-					pageSize: 1,
-					total: changed && pageIndex ? 3 : 2,
-					rows: [usage(`attempt-${pageIndex}`, 100, null)],
-				},
-			};
+test("usage uses the last cumulative counters, even on cancellation, and distinguishes zero and missing", () => {
+	const rows = readCodexUsage([
+		event(200, "inference.codex_usage_updated", {
+			attemptId: "a",
+			promptTokens: 10,
+			cachedTokens: 7,
+			completionTokens: 4,
+		}),
+		event(110, "inference.codex_usage_updated", {
+			attemptId: "a",
+			promptTokens: 8,
+			cachedTokens: 0,
+			completionTokens: 1,
+		}),
+		...["a", "b", "c", "absent"].map((attemptId) =>
+			event(100, "inference.attempt_started", { attemptId }),
+		),
+		event(240, "inference.attempt_failed", { attemptId: "a" }),
+		event(210, "inference.codex_usage_updated", {
+			attemptId: "b",
+			promptTokens: 8,
+			cachedTokens: 0,
+		}),
+		event(220, "inference.codex_usage_updated", {
+			attemptId: "c",
+			promptTokens: 8,
+		}),
+	]);
+	expect(rows).toMatchObject([
+		{
+			id: "a",
+			inputTokens: 10,
+			cacheReadTokens: 7,
+			outputTokens: 4,
+			status: "failed",
 		},
-	};
-	const signal = new AbortController().signal;
-	expect(
-		(await readCodexUsage(client, start, end, signal)).map((r) => r.id),
-	).toEqual(["attempt-0", "attempt-1"]);
-	expect(pages).toEqual([0, 1]);
-	changed = true;
-	await expect(readCodexUsage(client, start, end, signal)).rejects.toThrow(
-		"codex_usage_changed_during_read",
-	);
+		{ id: "b", cacheReadTokens: 0 },
+		{ id: "c", cacheReadTokens: null },
+	]);
 });
 
 test("call kinds count outcomes and name the section where the prefix broke", () => {
@@ -447,4 +447,202 @@ test("call kinds count outcomes and name the section where the prefix broke", ()
 	expect(
 		conversationPerformance(logs, start, end).callKinds[0]!.usage,
 	).toBeNull();
+});
+
+test("observed turns include cold and missing attempts, ordered by conversation even across thread changes", () => {
+	const events = [1, 2, 3, 4].flatMap((n) => {
+		const ids = { conversationId: "same", runId: "r" + n, jobId: "j" + n };
+		const call = {
+			...ids,
+			attemptId: "a" + n,
+			phase: "generation",
+			purpose: "llm",
+		};
+		const ms = 100 * n;
+		return [
+			event(ms, "dialogue.accepted", ids),
+			event(ms + 10, "inference.attempt_started", call),
+			event(ms + 11, "inference.codex_first_output", {
+				...call,
+				durationMs: 1,
+			}),
+			...(n === 2
+				? [
+						event(ms + 11, "inference.codex_usage_updated", {
+							...call,
+							promptTokens: 70,
+							cachedTokens: 0,
+						}),
+					]
+				: []),
+			event(ms + 11, "inference.codex_input", {
+				...call,
+				sections: "wire:format:5:1|wire:log:4:" + n,
+			}),
+			...(n === 4
+				? []
+				: [
+						event(ms + 12, "inference.codex_usage_updated", {
+							...call,
+							promptTokens: 200,
+							cachedTokens: n === 2 ? 0 : 180,
+						}),
+					]),
+			event(ms + 20, "dialogue.first_delta", { ...ids, kind: "streamed" }),
+			event(ms + 22, "inference.attempt_succeeded", call),
+			event(ms + 25, "queue.settled", { ...ids, status: "completed" }),
+		];
+	});
+	const report = conversationPerformance(
+		events,
+		start,
+		end,
+		readCodexUsage(events),
+	);
+	expect(
+		report.observedTurns.map((t) => [
+			t.group,
+			t.accepted,
+			t.fullyMeasured,
+			t.usage.cacheReadShare,
+		]),
+	).toEqual([
+		["first", 1, 1, 0.9],
+		["second", 1, 1, 0],
+		["later", 2, 1, 0.9],
+	]);
+	expect(report.observedTurns[1]).toMatchObject({
+		firstSdkOutputMs: { p50: 1 },
+		firstUsage: { inputTokens: 70 },
+		usage: { inputTokens: 200 },
+	});
+	expect(report.callKinds[0]?.wirePrefix.breaks[0]?.label).toBe("log");
+});
+
+test("foreground measurements compare the same step across turns and keep all usage exactly once", () => {
+	const logs: LogEntry[] = [];
+	const rows: ReturnType<typeof usage>[] = [];
+	const stages = [
+		"intake",
+		"intake_history",
+		"intake_repair",
+		"reply",
+		"after_tool",
+	];
+	for (const n of [1, 2]) {
+		const ids = { runId: "r" + n, jobId: "j" + n, bootId: "boot" };
+		logs.push(
+			event(n * 1000, "dialogue.accepted", { ...ids, conversationId: "main" }),
+		);
+		for (const [index, step] of stages.entries()) {
+			const at = n * 1000 + index * 100;
+			const attemptId = step + n;
+			const fields = {
+				...ids,
+				attemptId,
+				purpose: "llm",
+				phase: "generation",
+				source: "cloud",
+			};
+			const body = step === "reply" || step === "after_tool";
+			const sections =
+				"wire:instructions:100:" +
+				step +
+				"|wire:" +
+				(body ? "log" : "prompt") +
+				":5:" +
+				n;
+			logs.push(
+				event(at, "inference.attempt_started", {
+					...fields,
+					dialogueStep: step,
+				}),
+				event(at + 1, "inference.input_sections", { ...fields, sections }),
+				event(at + 2, "inference.codex_input", { attemptId, sections }),
+				event(at + 3, "inference.codex_first_output", {
+					attemptId,
+					durationMs: index + 1,
+				}),
+				event(at + 4, "inference.attempt_succeeded", {
+					...fields,
+					durationMs: 10 + index,
+				}),
+			);
+			rows.push(usage(attemptId, 100, n === 1 ? 0 : 80));
+		}
+	}
+	const report = conversationPerformance(logs, start, end, rows);
+	const reply = report.callKinds[0]!;
+	expect(reply).toMatchObject({
+		kind: "reply",
+		calls: 10,
+		succeeded: 10,
+		usage: {
+			calls: 10,
+			inputTokens: 1000,
+			cacheReadTokens: 400,
+			cacheReadShare: 0.4,
+		},
+		prefix: { pairs: 5 },
+		wirePrefix: {
+			pairs: 5,
+			breaks: [
+				{ label: "prompt", count: 3 },
+				{ label: "log", count: 2 },
+			],
+		},
+	});
+	expect(reply.steps).toHaveLength(stages.length);
+	for (const [index, step] of stages.entries()) {
+		expect(reply.steps?.find((s) => s.step === step)).toMatchObject({
+			calls: 2,
+			usage: { calls: 2, cacheReadTokens: 80, uncachedInputTokens: 120 },
+			attemptMs: { count: 2, p50: 10 + index },
+			attemptToSdkSendMs: { count: 2, p50: 2 },
+			firstSdkOutputMs: { count: 2, p50: 1 + index },
+			prefix: { pairs: 1, breaks: [{ meanMatchedTokens: 100 }] },
+			wirePrefix: { pairs: 1, breaks: [{ meanMatchedTokens: 100 }] },
+		});
+	}
+});
+
+test("untagged inputs stay apart by SDK shape, conversation, boot and source, and never imply a decision", () => {
+	const logs = [
+		["main", "b", "cloud", "log", null],
+		["main", "b", "cloud", "prompt", null],
+		["main", "b", "cloud", "log", "unknown-private-value"],
+		["other", "b", "cloud", "log", null],
+		["main", "b2", "cloud", "log", null],
+		["main", "b", "other", "log", null],
+		["main", "b", "cloud", "log", "reply"],
+	].flatMap(([conversationId, bootId, source, shape, dialogueStep], i) => {
+		const ids = { runId: "run" + i, bootId, jobId: "job" + i };
+		const call = {
+			...ids,
+			attemptId: "a" + i,
+			source,
+			purpose: "llm",
+			phase: "generation",
+		};
+		return [
+			event(i * 10, "dialogue.accepted", { ...ids, conversationId }),
+			event(i * 10 + 1, "inference.attempt_started", { ...call, dialogueStep }),
+			event(i * 10 + 2, "inference.codex_input", {
+				attemptId: call.attemptId,
+				sections: "wire:" + shape + ":5:" + i,
+			}),
+			event(i * 10 + 3, "inference.attempt_succeeded", call),
+		];
+	});
+	const [reply] = conversationPerformance(logs, start, end).callKinds;
+	expect(reply?.wirePrefix).toMatchObject({
+		pairs: 1,
+		breaks: [{ label: "log", count: 1 }],
+	});
+	expect(reply?.steps?.map((s) => s.step)).toEqual([
+		"unclassified_log",
+		"unclassified",
+		"reply",
+	]);
+	expect(JSON.stringify(reply)).not.toContain("unknown-private-value");
 });

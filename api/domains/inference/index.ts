@@ -1,3 +1,4 @@
+export { silentDecision } from "./adapters/codex-decision";
 export { createCloudAgents } from "./adapters/cloud-agents";
 export {
 	codexRuntime,

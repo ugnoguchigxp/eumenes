@@ -1,9 +1,7 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { readApiToken } from "../api/infrastructure/auth-config";
-import { jstDay, jstIso, parseTimeJst } from "../api/infrastructure/jst-time";
+import { jstIso, parseTimeJst } from "../api/infrastructure/jst-time";
 import {
 	createLogReader,
 	defaultLogFile,
@@ -12,11 +10,12 @@ import {
 	logTimeMs,
 } from "../api/infrastructure/log-reader";
 import { decodeSections } from "../api/domains/inference/service/input-sections";
-import { createClient } from "../client";
+import { dialogueSteps } from "../api/infrastructure/logger";
+import { prefixBreaks, type PrefixInput } from "./conversation-prefix";
 import { median } from "./verification-metrics";
 
 const events =
-	/dialogue\.(accepted|generation_started|router_selection|first_delta)|voice\.first_chunk_ready|queue\.settled|inference\.(attempt_(started|succeeded|failed)|input_sections|codex_thread|codex_usage_updated|prepared|router_usage)|performance\.stage|larm\.llm_timing/;
+	/dialogue\.(accepted|generation_started|router_selection|first_delta)|voice\.first_chunk_ready|queue\.settled|inference\.(attempt_(started|succeeded|failed)|input_sections|codex_input|codex_first_output|codex_thread|codex_usage_updated|prepared|router_usage)|performance\.stage|larm\.llm_timing/;
 const attemptEvents = new Set([
 	"inference.attempt_started",
 	"inference.attempt_succeeded",
@@ -43,13 +42,6 @@ const codexUsageRow = z.object({
 	cacheReadTokens: tokenCount,
 	outputTokens: tokenCount,
 	reasoningTokens: tokenCount,
-});
-const usagePage = z.object({
-	kind: z.literal("usage-dashboard"),
-	query: z.object({ pageIndex: z.number().int().nonnegative() }),
-	total: z.number().int().nonnegative(),
-	pageSize: z.number().int().positive(),
-	rows: z.array(codexUsageRow),
 });
 type Usage = z.infer<typeof codexUsageRow>;
 type Stage = (typeof stages)[number];
@@ -126,145 +118,150 @@ export function backgroundKind(subjectId: string) {
 		: "background";
 }
 
-type CallAttempt = {
+type CallAttempt = PrefixInput & {
+	id: string;
 	kind: string;
-	source: string | null;
-	outcome: "succeeded" | "failed" | "interrupted" | "unfinished";
-	conversationId: string | null;
-	/** The process that wrote the hashes: they are keyed per process, so only one process's calls are compared. */
-	bootId: string | null;
-	sections: ReturnType<typeof decodeSections> | null;
+	startedAt?: number;
+	attemptToSdkSendMs?: number | null;
+	durationMs: number | null;
 };
 
-const mean = (values: number[]) =>
-	values.length
-		? Math.round(values.reduce((a, b) => a + b, 0) / values.length)
-		: null;
-
-/**
- * Where a call's input first differs from the previous succeeded call of the same kind, session and process, and
- * what matched.
- */
-function prefixBreaks(calls: CallAttempt[]) {
-	const sequences = new Map<string, NonNullable<CallAttempt["sections"]>[]>();
+function groupBy(
+	calls: Iterable<CallAttempt>,
+	key: (c: CallAttempt) => string,
+) {
+	const groups = new Map<string, CallAttempt[]>();
 	for (const call of calls) {
-		// Only succeeded calls are compared: a failed or withdrawn one may not have filled the provider's cache.
-		if (!call.sections || call.outcome !== "succeeded") continue;
-		const key = JSON.stringify([call.source, call.conversationId, call.bootId]);
-		sequences.set(key, [...(sequences.get(key) ?? []), call.sections]);
+		const id = key(call);
+		const group = groups.get(id) ?? [];
+		group.push(call);
+		groups.set(id, group);
 	}
-	const bins = new Map<string, { matched: number[]; total: number[] }>();
-	let pairs = 0;
-	for (const sequence of sequences.values())
-		for (let i = 1; i < sequence.length; i++) {
-			const before = sequence[i - 1]!;
-			const now = sequence[i]!;
-			let at = 0;
-			while (
-				at < before.length &&
-				at < now.length &&
-				before[at]!.hash === now[at]!.hash
-			)
-				at++;
-			const label =
-				at === now.length && at === before.length
-					? "(identical)"
-					: at === before.length
-						? "(appended)"
-						: at === now.length
-							? "(shortened)"
-							: now[at]!.label;
-			const bin = bins.get(label) ?? { matched: [], total: [] };
-			bin.matched.push(now.slice(0, at).reduce((n, x) => n + x.tokens, 0));
-			bin.total.push(now.reduce((n, x) => n + x.tokens, 0));
-			bins.set(label, bin);
-			pairs++;
-		}
-	return {
-		pairs,
-		breaks: [...bins]
-			.map(([label, bin]) => ({
-				label,
-				count: bin.matched.length,
-				meanMatchedTokens: mean(bin.matched),
-				meanInputTokens: mean(bin.total),
-			}))
-			.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
-	};
+	return groups;
 }
 
-/** Per call kind (the conversation's reply, or a background name): counts, usage and where the prefix broke. */
+/** Keep totals by kind and compare only like steps within the foreground. */
 function callKinds(
 	entries: LogEntry[],
 	attempts: ReadonlyMap<string, Stage | "excluded">,
-	usage: readonly Usage[],
-	hasUsage: boolean,
+	usage: ReadonlyMap<string, Usage> | undefined,
+	firstOutputs: ReadonlyMap<string, number | null>,
 ) {
 	const calls = new Map<string, CallAttempt>();
+	const conversations = new Map<string, string>();
+	const text = (value: unknown) => (typeof value === "string" ? value : null);
 	for (const entry of entries) {
+		if (
+			entry.event === "dialogue.accepted" &&
+			typeof entry.runId === "string" &&
+			typeof entry.conversationId === "string"
+		)
+			conversations.set(entry.runId, entry.conversationId);
 		const id = entry.attemptId;
-		if (typeof id !== "string" || entry.purpose !== "llm") continue;
+		if (
+			typeof id !== "string" ||
+			(entry.purpose !== "llm" && entry.event !== "inference.codex_input")
+		)
+			continue;
 		const stage = attempts.get(id);
 		if (!stage || stage === "excluded") continue;
-		const text = (value: unknown) => (typeof value === "string" ? value : null);
-		const call = calls.get(id) ?? {
+		const call: CallAttempt = calls.get(id) ?? {
+			id,
 			kind:
-				stage === "reply"
-					? "reply"
-					: stage === "background"
-						? backgroundKind(text(entry.subjectId) ?? "")
-						: "unlinked",
+				stage === "background"
+					? backgroundKind(text(entry.subjectId) ?? "")
+					: stage,
+			step: null,
 			source: null,
-			outcome: "unfinished" as const,
+			outcome: "unfinished",
 			conversationId: null,
 			bootId: null,
-			sections: null,
+			durationMs: null,
 		};
 		call.source ??= text(entry.source);
-		if (entry.event === "inference.attempt_succeeded")
+		call.bootId ??= text(entry.bootId);
+		call.conversationId ??=
+			text(entry.conversationId) ??
+			(stage === "reply"
+				? (conversations.get(text(entry.runId) ?? "") ?? null)
+				: null);
+		if (entry.event === "inference.attempt_started")
+			call.startedAt = logTimeMs(entry);
+		if (stage === "reply" && !call.step)
+			call.step =
+				dialogueSteps.find((step) => step === entry.dialogueStep) ?? null;
+		if (entry.event === "inference.attempt_succeeded") {
 			call.outcome = "succeeded";
+			call.durationMs = duration(entry.durationMs);
+		}
 		if (entry.event === "inference.attempt_failed")
 			call.outcome = interruptedReasons.has(String(entry.reason))
 				? "interrupted"
 				: "failed";
-		if (entry.event === "inference.input_sections") {
-			call.conversationId = text(entry.conversationId);
-			call.bootId = text(entry.bootId);
+		if (entry.event === "inference.input_sections")
 			call.sections = decodeSections(text(entry.sections) ?? "");
+		if (entry.event === "inference.codex_input") {
+			if (call.startedAt !== undefined)
+				call.attemptToSdkSendMs ??= duration(logTimeMs(entry) - call.startedAt);
+			const sections = decodeSections(text(entry.sections) ?? "");
+			const split = sections.some((s) => s.label === "log");
+			call.wire = sections.filter((s) => !(split && s.label === "prompt"));
 		}
 		calls.set(id, call);
 	}
-	const kinds = new Map<string, [string, CallAttempt][]>();
-	for (const item of calls) {
-		const group = kinds.get(item[1].kind) ?? [];
-		group.push(item);
-		kinds.set(item[1].kind, group);
+	// Older logs identify an SDK log payload, but cannot tell us which decisions preceded it.
+	for (const call of calls.values())
+		if (call.kind === "reply" && !call.step)
+			call.step = call.wire?.some((s) => s.label === "log")
+				? "unclassified_log"
+				: "unclassified";
+
+	function summarize(group: CallAttempt[]) {
+		const rows = group.flatMap((c) => usage?.get(c.id) ?? []);
+		const count = (outcome: CallAttempt["outcome"]) =>
+			group.filter((c) => c.outcome === outcome).length;
+		const observed = group.flatMap((c) => (c.sections ? [c.sections] : []));
+		const total = observed.reduce(
+			(n, s) => n + s.reduce((sum, x) => sum + x.tokens, 0),
+			0,
+		);
+		return {
+			calls: group.length,
+			succeeded: count("succeeded"),
+			failed: count("failed"),
+			interrupted: count("interrupted"),
+			unfinished: count("unfinished"),
+			usage: usage ? { calls: rows.length, ...tokens(rows) } : null,
+			inputSections: {
+				observed: observed.length,
+				meanEstimatedInputTokens: observed.length
+					? Math.round(total / observed.length)
+					: null,
+			},
+			prefix: prefixBreaks(group, "sections"),
+			wirePrefix: prefixBreaks(group, "wire"),
+		};
 	}
-	return [...kinds]
-		.map(([kind, group]) => {
-			const rows = usage.filter((row) => calls.get(row.id)?.kind === kind);
-			const count = (outcome: CallAttempt["outcome"]) =>
-				group.filter(([, c]) => c.outcome === outcome).length;
-			const observed = group.flatMap(([, c]) =>
-				c.sections ? [c.sections] : [],
-			);
-			return {
-				kind,
-				calls: group.length,
-				succeeded: count("succeeded"),
-				failed: count("failed"),
-				interrupted: count("interrupted"),
-				unfinished: count("unfinished"),
-				usage: hasUsage ? { calls: rows.length, ...tokens(rows) } : null,
-				inputSections: {
-					observed: observed.length,
-					meanEstimatedInputTokens: mean(
-						observed.map((s) => s.reduce((n, x) => n + x.tokens, 0)),
-					),
-				},
-				prefix: prefixBreaks(group.map(([, c]) => c)),
-			};
-		})
+	return [...groupBy(calls.values(), (c) => c.kind)]
+		.map(([kind, group]) => ({
+			kind,
+			...summarize(group),
+			...(kind === "reply"
+				? {
+						steps: [...groupBy(group, (c) => c.step!)].map(([step, calls]) => ({
+							step,
+							...summarize(calls),
+							attemptMs: stats(calls.map((c) => c.durationMs)),
+							attemptToSdkSendMs: stats(
+								calls.map((c) => c.attemptToSdkSendMs ?? null),
+							),
+							firstSdkOutputMs: stats(
+								calls.map((c) => firstOutputs.get(c.id) ?? null),
+							),
+						})),
+					}
+				: {}),
+		}))
 		.sort((a, b) => b.calls - a.calls || a.kind.localeCompare(b.kind));
 }
 
@@ -390,6 +387,97 @@ function stageTimings(entries: LogEntry[]) {
 		.sort((a, b) => (b.p90 ?? 0) - (a.p90 ?? 0));
 }
 
+/** Number by acceptance order within the observation period, independently of warm/cold status. */
+function observedTurns(
+	runs: Map<string, LogEntry[]>,
+	usage: Map<string, Usage>,
+	firstUsage: Map<string, Usage>,
+	firstOutputs: Map<string, number | null>,
+) {
+	const position = new Map<string, number>();
+	const rows = [...runs.values()].map((entries) => {
+		const first = entries.find((e) => e.event === "dialogue.accepted")!;
+		const conversation = entries.find(
+			(e) => typeof e.conversationId === "string",
+		)?.conversationId;
+		const ordinal =
+			typeof conversation === "string"
+				? (position.get(conversation) ?? 0) + 1
+				: 0;
+		if (typeof conversation === "string") position.set(conversation, ordinal);
+		const calls = entries.filter(
+			(e) =>
+				e.event === "inference.attempt_started" &&
+				e.phase === "generation" &&
+				e.purpose === "llm",
+		);
+		const counts = calls.flatMap((e) =>
+			typeof e.attemptId === "string" && usage.has(e.attemptId)
+				? [usage.get(e.attemptId)!]
+				: [],
+		);
+		const starts = counts.flatMap(({ id }) =>
+			firstUsage.has(id) ? [firstUsage.get(id)!] : [],
+		);
+		const firstOutput = calls.flatMap(({ attemptId }) =>
+			typeof attemptId === "string"
+				? [firstOutputs.get(attemptId) ?? null]
+				: [],
+		);
+		const measured = tokens(counts);
+		const timing = runTiming(entries);
+		return {
+			group:
+				ordinal === 0
+					? "unlinked"
+					: ordinal === 1
+						? "first"
+						: ordinal === 2
+							? "second"
+							: "later",
+			voice: !!first.utteranceId,
+			calls: calls.length,
+			counts,
+			starts,
+			firstOutput,
+			measured:
+				measured.withCacheCounts === calls.length && calls.length
+					? measured
+					: null,
+			...timing,
+		};
+	});
+	return ["first", "second", "later", "unlinked"].flatMap((group) =>
+		[false, true].flatMap((voice) => {
+			const batch = rows.filter((r) => r.group === group && r.voice === voice);
+			if (!batch.length) return [];
+			const delivered = batch.filter(
+				(r) => r.outcome === "completed" && r.acceptToFirstBodyMs !== null,
+			);
+			return [
+				{
+					group,
+					voice,
+					accepted: batch.length,
+					streamed: delivered.length,
+					oneCall: batch.filter((t) => t.calls === 1).length,
+					attempts: batch.reduce((n, t) => n + t.calls, 0),
+					fullyMeasured: batch.filter((t) => t.measured).length,
+					acceptToFirstBodyMs: stats(
+						delivered.map((t) => t.acceptToFirstBodyMs),
+					),
+					inputTokens: stats(batch.map((t) => t.measured?.inputTokens ?? null)),
+					uncachedInputTokens: stats(
+						batch.map((t) => t.measured?.uncachedInputTokens ?? null),
+					),
+					firstSdkOutputMs: stats(batch.flatMap((t) => t.firstOutput)),
+					firstUsage: tokens(batch.flatMap((t) => t.starts)),
+					usage: tokens(batch.flatMap((t) => t.counts)),
+				},
+			];
+		}),
+	);
+}
 export function conversationPerformance(
 	logs: LogEntry[],
 	since: number,
@@ -411,6 +499,7 @@ export function conversationPerformance(
 	const attempts = new Map<string, Stage | "excluded">();
 	const threadModes = new Map<string, string>();
 	const usageUpdates = new Map<string, number>();
+	const firstOutputs = new Map<string, number | null>();
 	for (const entry of entries) {
 		if (typeof entry.attemptId !== "string") continue;
 		if (
@@ -418,6 +507,11 @@ export function conversationPerformance(
 			typeof entry.mode === "string"
 		)
 			threadModes.set(entry.attemptId, entry.mode);
+		if (
+			entry.event === "inference.codex_first_output" &&
+			!firstOutputs.has(entry.attemptId)
+		)
+			firstOutputs.set(entry.attemptId, duration(entry.durationMs));
 		if (entry.event === "inference.codex_usage_updated")
 			usageUpdates.set(
 				entry.attemptId,
@@ -454,6 +548,16 @@ export function conversationPerformance(
 	return {
 		period: { since: jstIso(since), until: jstIso(until) },
 		accepted: turns.length,
+		observedTurns: observedTurns(
+			runs,
+			savedUsage,
+			new Map(
+				usage
+					? readCodexUsage(entries, "first").map((row) => [row.id, row])
+					: [],
+			),
+			firstOutputs,
+		),
 		jobs: Object.fromEntries(
 			[...terminal, "unsettled"].map((status) => [
 				status,
@@ -484,8 +588,8 @@ export function conversationPerformance(
 		callKinds: callKinds(
 			entries,
 			attempts,
-			[...savedUsage.values()],
-			usage !== undefined,
+			usage === undefined ? undefined : savedUsage,
+			firstOutputs,
 		),
 		attempts: Object.fromEntries(
 			stages.map((stage) => [
@@ -548,54 +652,62 @@ export function conversationPerformance(
 	};
 }
 
-export async function readCodexUsage(
-	client: Pick<
-		ReturnType<typeof createClient>,
-		"toolchainArtifacts" | "toolchainArtifactSource"
-	>,
-	since: number,
-	until: number,
-	signal: AbortSignal,
-) {
-	const artifacts = await client.toolchainArtifacts(signal);
-	const dashboard = artifacts.find((a) =>
-		a.artifactRevisionId.startsWith("artifact:usage.dashboard@"),
-	);
-	if (!dashboard) throw new Error("codex_usage_dashboard_unavailable");
-	const page = async (pageIndex: number) =>
-		usagePage.parse(
-			(
-				await client.toolchainArtifactSource(
-					dashboard.artifactRevisionId,
-					"usage",
-					undefined,
-					signal,
-					{
-						start: jstDay(since),
-						end: jstDay(until - 1),
-						service: "codex",
-						model: "",
-						connectionId: "",
-						pageIndex,
-					},
-				)
-			).data,
-		);
-	const first = await page(0);
-	const rows = new Map(first.rows.map((row) => [row.id, row]));
-	for (let i = 1; i * first.pageSize < first.total; i++) {
-		const next = await page(i);
-		if (
-			next.query.pageIndex !== i ||
-			next.pageSize !== first.pageSize ||
-			next.total !== first.total
-		)
-			throw new Error("codex_usage_changed_during_read");
-		for (const row of next.rows) rows.set(row.id, row);
+/** Each update is cumulative for one SDK attempt, including upstream retries. */
+export function readCodexUsage(
+	entries: LogEntry[],
+	update: "first" | "last" = "last",
+): Usage[] {
+	const ledger = new Map<
+		string,
+		{ start?: LogEntry; last?: LogEntry; end?: LogEntry }
+	>();
+	for (const event of [...entries].sort(
+		(a, b) => logTimeMs(a) - logTimeMs(b),
+	)) {
+		const id = event.attemptId;
+		if (typeof id !== "string") continue;
+		const call = ledger.get(id) ?? {};
+		switch (event.event) {
+			case "inference.attempt_started":
+				call.start = event;
+				break;
+			case "inference.codex_usage_updated":
+				if (update === "last" || !call.last) call.last = event;
+				break;
+			case "inference.attempt_succeeded":
+			case "inference.attempt_failed":
+				call.end = event;
+				break;
+			default:
+				continue;
+		}
+		ledger.set(id, call);
 	}
-	if (rows.size !== first.total)
-		throw new Error("codex_usage_changed_during_read");
-	return [...rows.values()];
+	return [...ledger].flatMap(([id, { start, last, end }]) => {
+		if (!start || !last) return [];
+		const inputTokens = duration(last.promptTokens);
+		const cached = duration(last.cachedTokens);
+		return [
+			codexUsageRow.parse({
+				id,
+				started: new Date(logTimeMs(start)).toISOString(),
+				ended: new Date(logTimeMs(end ?? last)).toISOString(),
+				status:
+					end?.event === "inference.attempt_succeeded"
+						? "succeeded"
+						: end
+							? "failed"
+							: "incomplete",
+				inputTokens,
+				cacheReadTokens:
+					cached !== null && inputTokens !== null && cached <= inputTokens
+						? cached
+						: null,
+				outputTokens: duration(last.completionTokens),
+				reasoningTokens: null,
+			}),
+		];
+	});
 }
 
 async function main() {
@@ -623,27 +735,7 @@ async function main() {
 		const at = logTimeMs(entry);
 		if (at >= since && at < until) entries.push(entry);
 	}, events);
-	let usage: Usage[] | undefined;
-	if (values["with-usage"]) {
-		try {
-			const client = createClient(
-				process.env.EUMENES_URL ?? "http://127.0.0.1:8787",
-				readApiToken(
-					process.env,
-					resolve(import.meta.dir, "../data/eumenes.sqlite3"),
-				),
-			);
-			usage = await readCodexUsage(
-				client,
-				since,
-				until,
-				AbortSignal.timeout(15_000),
-			);
-		} catch {
-			console.error("Codex usage could not be read from the API.");
-			process.exitCode = 1;
-		}
-	}
+	const usage = values["with-usage"] ? readCodexUsage(entries) : undefined;
 	const selected = values["run-id"] ? new Set(values["run-id"]) : undefined;
 	console.log(
 		JSON.stringify(

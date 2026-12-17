@@ -1,5 +1,50 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { workersSettingsFixture } from "./workers-ai-settings.fixture";
+
+test("publishes chat model selection without changing saved settings or historical artifacts", async () => {
+	const h = await workersSettingsFixture();
+	const bundle = (name: string) =>
+		JSON.parse(
+			readFileSync(
+				new URL(
+					`../../domains/capabilities/bundles/${name}.bundle.json`,
+					import.meta.url,
+				),
+				"utf8",
+			),
+		);
+	const register = (input: unknown) =>
+		h.store.write((db) =>
+			h.caps.importBundleInTransaction(db, input, h.host()),
+		);
+	try {
+		expect((await register(bundle("settings.speech-voice"))).issues).toEqual(
+			[],
+		);
+		const settings = h.settings.get();
+		const artifact = (id: string) =>
+			h.store.read((db) => h.caps.documentInTransaction(db, id));
+		const historicalIds = [
+			"artifact:settings.ai-connections@11",
+			"artifact:settings.voice-input@14",
+		];
+		const previous = historicalIds.map(artifact);
+		const latest = bundle("settings.voice-and-model-selection");
+		for (let pass = 0; pass < 2; pass++)
+			expect((await register(latest)).issues).toEqual([]);
+		expect(h.ledger.artifacts().map((a) => a.artifactRevisionId)).toEqual(
+			expect.arrayContaining([
+				"artifact:settings.ai-connections@12",
+				"artifact:settings.voice-input@15",
+			]),
+		);
+		expect(historicalIds.map(artifact)).toEqual(previous);
+		expect(h.settings.get()).toEqual(settings);
+	} finally {
+		await h.close();
+	}
+});
 
 test("unsaved-row registration upgrades the existing screen without rewriting it and refuses credential previews", async () => {
 	const h = await workersSettingsFixture(false, 7);

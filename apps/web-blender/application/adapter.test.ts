@@ -271,3 +271,39 @@ test("observations follow the learning switch and keep a single memory per work"
 		await h.close();
 	}
 });
+
+test("saved span checks survive loading without accepting invalid axes or tolerances", async () => {
+	const expected = {
+		kind: "span" as const,
+		part: "rest",
+		axis: "z" as const,
+		mm: 42,
+		toleranceMm: 0.5,
+	};
+	const read = (measurement: unknown) =>
+		createStudioClient(async () =>
+			Response.json({
+				sceneId: pin,
+				revision: 2,
+				label: "measured",
+				source: "s",
+				sourceHash: hash,
+				glbHash: hash,
+				partIds: {},
+				params: {},
+				report: {
+					parts: {},
+					contacts: [],
+					checks: [{ expected: measurement, actual: 42.1, passed: true }],
+				},
+				constraints: [measurement],
+			}),
+		).read(pin, 2);
+	const saved = await read(expected);
+	expect(saved.report.checks).toEqual([
+		{ expected, actual: 42.1, passed: true },
+	]);
+	expect(saved.constraints).toEqual([expected]);
+	await expect(read({ ...expected, axis: "bad" })).rejects.toThrow();
+	await expect(read({ ...expected, toleranceMm: -1 })).rejects.toThrow();
+});

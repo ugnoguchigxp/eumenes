@@ -80,7 +80,7 @@ export function HiyoriViewControls({
 						<button
 							type="button"
 							aria-pressed={view.zoom === 1 && !view.x && !view.y}
-							onClick={() => onChange(defaultAvatarView)}
+							onClick={() => onChange({ ...view, ...defaultAvatarView })}
 						>
 							全身
 						</button>
@@ -90,7 +90,9 @@ export function HiyoriViewControls({
 						aria-pressed={
 							threeD ? view.zoom === 3 && !view.x && !view.y : undefined
 						}
-						onClick={() => onChange({ zoom: threeD ? 3 : 2.2, x: 0, y: 0 })}
+						onClick={() =>
+							onChange({ ...view, zoom: threeD ? 3 : 2.2, x: 0, y: 0 })
+						}
 					>
 						{threeD ? "胸上" : "上半身"}
 					</button>
@@ -100,7 +102,28 @@ export function HiyoriViewControls({
 						</button>
 					)}
 				</div>
-				<fieldset className="hiyori-view-background">
+				{threeD && (
+					<fieldset className="hiyori-view-section">
+						<legend>シェーダー</legend>
+						<div className="hiyori-view-actions">
+							<button
+								type="button"
+								aria-pressed={view.shading !== "anime"}
+								onClick={() => onChange({ ...view, shading: "standard" })}
+							>
+								標準
+							</button>
+							<button
+								type="button"
+								aria-pressed={view.shading === "anime"}
+								onClick={() => onChange({ ...view, shading: "anime" })}
+							>
+								アニメ
+							</button>
+						</div>
+					</fieldset>
+				)}
+				<fieldset className="hiyori-view-section">
 					<legend>背景</legend>
 					<label>
 						背景色 <output>{background ?? "既定"}</output>
