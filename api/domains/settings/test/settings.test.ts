@@ -35,6 +35,8 @@ test("startup defaults and migrates backgrounds while preserving the saved docum
 		[undefined, "live2d-hiyori"],
 		["light-fairy", "live2d-hiyori"],
 		["live2d-hiyori", "live2d-hiyori"],
+		["glb-midnight", "glb-midnight"],
+		["glb-maid", "glb-maid"],
 		["spatial", "spatial"],
 	] as const;
 	for (const [stored, background] of cases) {

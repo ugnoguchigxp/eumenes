@@ -9,6 +9,7 @@ import {
 	Scene,
 	LoadingManager,
 	Texture,
+	TextureLoader,
 	Vector3,
 	WebGLRenderer,
 	type Material,
@@ -32,6 +33,19 @@ export type GlbScene = {
 	clear(): void;
 	dispose(): void;
 };
+
+/** Both Forma and generated GLBs must be self-contained. */
+export function parseEmbeddedGlb(glb: ArrayBuffer) {
+	const manager = new LoadingManager();
+	manager.setURLModifier((url) => (/^(blob|data):/.test(url) ? url : "data:,"));
+	// Embedded images use blob URLs. Load them through <img> (img-src);
+	// ImageBitmapLoader uses fetch, which connect-src disallows for blobs.
+	const loader = new GLTFLoader(manager).register((parser) => {
+		parser.textureLoader = new TextureLoader(manager);
+		return { name: "embeddedImages" };
+	});
+	return loader.parseAsync(glb, "");
+}
 
 function disposeMaterial(material: Material) {
 	for (const value of Object.values(material))

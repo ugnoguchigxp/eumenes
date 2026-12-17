@@ -41,3 +41,11 @@ test("blocked or full storage does not throw into the rendering lifecycle", () =
 	expect(readAvatarView()).toEqual(defaultAvatarView);
 	expect(() => saveAvatarView(defaultAvatarView)).not.toThrow();
 });
+
+test("model views are independent and Live2D keeps its existing storage key", () => {
+	const chest = { zoom: 3, x: 0, y: 0 };
+	saveAvatarView(chest, "glb-midnight");
+	expect(readAvatarView("glb-midnight")).toEqual(chest);
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
+	expect(readAvatarView()).toEqual(defaultAvatarView);
+});

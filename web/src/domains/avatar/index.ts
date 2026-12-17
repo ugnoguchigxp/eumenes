@@ -12,7 +12,10 @@ export {
 	type AvatarView,
 } from "./view";
 export { cubismCoreUrl, hiyoriModelUrl } from "./live2d/load";
-/** The Live2D drawing area's `#rrggbb` colour (kept in the settings); null keeps the built-in gradient. */
+/** Keep Three.js and its motion mixer off the Live2D startup path. */
+export const loadGlbMotions = () => import("./glb/motion");
+
+/** The avatar drawing area's `#rrggbb` colour (kept in the settings); null keeps the built-in gradient. */
 export type AvatarBackground = string | null;
 
 /** Start the selected avatar's downloads before its host element is available. */

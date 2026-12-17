@@ -62,4 +62,6 @@ export const settingsConditions: Readonly<
 	/** The conversation background (draft included) is the Live2D model. */
 	"condition:settings.background-live2d@1": (c) =>
 		effectiveBackground(c.effective.general.background) === "live2d-hiyori",
+	"condition:settings.background-avatar@1": (c) =>
+		effectiveBackground(c.effective.general.background) !== "spatial",
 };

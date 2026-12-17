@@ -557,3 +557,94 @@ test("a chosen image fills the area behind the real model, and an unreadable one
 		rmSync(profile, { recursive: true, force: true });
 	}
 });
+
+test("3D chat backgrounds load only the chosen GLB, share framing controls and release the old canvas", async ({
+	playwright,
+}) => {
+	test.setTimeout(100000);
+	const browser = await playwright.chromium.launch({
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	});
+	try {
+		const page = await browser.newPage({
+			viewport: { width: 720, height: 850 },
+			reducedMotion: "reduce",
+		});
+		const assets: string[] = [],
+			errors: string[] = [];
+		page.on("pageerror", (e) => errors.push(e.message));
+		page.on("console", (e) => {
+			if (e.type() === "error") errors.push(e.text());
+		});
+		await page.route("http://127.0.0.1/**", (route) => {
+			const path = new URL(route.request().url()).pathname;
+			if (path.startsWith("/live2d/") || path.startsWith("/avatars/")) {
+				assets.push(path);
+				return route.fulfill({ path: resolve("web/public", "." + path) });
+			}
+			if (path === "/fixture.js")
+				return route.fulfill({
+					path: join(directory, "avatar-view.fixture.js"),
+					contentType: "text/javascript; charset=utf-8",
+				});
+			return route.fulfill({
+				contentType: "text/html; charset=utf-8",
+				body: '<body><div id="root"></div><script type="module" src="/fixture.js"></script></body>',
+			});
+		});
+		await page.goto("http://127.0.0.1/__avatar_view__?glb");
+		await page.addStyleTag({
+			content: readFileSync(join(directory, "avatar-view.fixture.css"), "utf8"),
+		});
+		await expect(page.getByText("ほかの背景")).toBeVisible();
+		expect(assets).toEqual([]);
+		const expected: string[] = [];
+		for (const name of ["midnight", "maid"]) {
+			await page.getByRole("button", { name: "glb-" + name }).click();
+			const host = page.locator(`[data-avatar-kind="glb-${name}"]`);
+			await expect(host).toHaveAttribute("data-avatar-state", "ready", {
+				timeout: 35000,
+			});
+			expected.push("/avatars/" + name + ".glb");
+			expect(assets).toEqual(expected);
+			await expect(page.locator("canvas")).toHaveCount(1);
+			await expect(page.locator(".hiyori-avatar-credit")).toHaveCount(0);
+			await expect(page.getByText("モデルの表示調整")).toHaveCount(0);
+			const canvas = host.locator("canvas");
+			const full = await canvas.screenshot({
+				path: `test-results/${name}-full.png`,
+			});
+			await page.getByText("チャットを隠す").click();
+			await page.getByText("モデルの表示調整").click();
+			await expect(page.getByRole("button", { name: "全身" })).toHaveAttribute(
+				"aria-pressed",
+				"true",
+			);
+			await page.getByRole("button", { name: "胸上" }).click();
+			await page.getByText("チャットを表示").click();
+			const chest = await canvas.screenshot({
+				path: `test-results/${name}-chest.png`,
+			});
+			expect(chest.equals(full)).toBe(false);
+			expect(assets).toEqual(expected);
+			await page.emulateMedia({ reducedMotion: "no-preference" });
+			await expect
+				.poll(async () => (await canvas.screenshot()).equals(chest))
+				.toBe(false);
+			await page.emulateMedia({ reducedMotion: "reduce" });
+			await expect(host).toHaveAttribute("data-avatar-state", "ready");
+		}
+		await page.getByText("背景を切り替える").click();
+		await expect(page.locator("canvas")).toHaveCount(0);
+		expect(errors).toEqual([]);
+	} finally {
+		await browser.close();
+	}
+});

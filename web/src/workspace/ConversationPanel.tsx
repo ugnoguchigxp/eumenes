@@ -53,10 +53,10 @@ export function ConversationPanel({
 		replay.subtitle ?? (phase === "playing" ? voice.subtitle : null);
 	const subtitles = settings.data?.general.subtitles;
 	const backgroundKind = effectiveBackground(settings.data?.general.background);
-	const hiyori = backgroundKind === "live2d-hiyori";
+	const avatar = backgroundKind !== "spatial";
 	const answerCue = useAnswerAvatarCue(
 		state.conversation.data?.messages,
-		!hiyori || !!replay.avatarCue || !!voice.avatarCue || state.live.playing,
+		!avatar || !!replay.avatarCue || !!voice.avatarCue || state.live.playing,
 	);
 	const monitored = useMonitoringItems(
 		client,
@@ -109,7 +109,7 @@ export function ConversationPanel({
 								: "neutral"
 				}
 			/>
-			{hiyori && (
+			{avatar && (
 				<AvatarBackdropPicker
 					client={client}
 					open={backdropPicking}

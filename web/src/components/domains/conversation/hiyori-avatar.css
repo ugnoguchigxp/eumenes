@@ -27,6 +27,7 @@
 	text-shadow: 0 0 3px #000c;
 }
 
+.avatar-loading,
 .hiyori-avatar-unavailable {
 	display: none;
 }
@@ -122,6 +123,11 @@
 	outline: 2px solid #acd4ff;
 	outline-offset: 2px;
 }
+.hiyori-view-actions button[aria-pressed="true"] {
+	color: #101927;
+	background: #acd4ff;
+}
+.hiyori-avatar-background[data-avatar-state="loading"] .avatar-loading,
 .hiyori-avatar-background:is(
 		[data-avatar-state="load-failed"],
 		[data-avatar-state="render-failed"],

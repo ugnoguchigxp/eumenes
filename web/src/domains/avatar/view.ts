@@ -2,13 +2,13 @@
 export type AvatarView = Readonly<{ zoom: number; x: number; y: number }>;
 export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
 
-const storageKey = "eumenes.avatar.live2d-hiyori.view.v1";
+const storageKey = (kind: string) => `eumenes.avatar.${kind}.view.v1`;
 
 /** Restore only the three finite, in-range viewport values from this browser. */
-export function readAvatarView(): AvatarView {
+export function readAvatarView(kind = "live2d-hiyori"): AvatarView {
 	try {
 		const saved = JSON.parse(
-			window.localStorage.getItem(storageKey) ?? "null",
+			window.localStorage.getItem(storageKey(kind)) ?? "null",
 		) as Partial<AvatarView> | null;
 		if (
 			!saved ||
@@ -30,9 +30,9 @@ export function readAvatarView(): AvatarView {
 	}
 }
 
-export function saveAvatarView(view: AvatarView): void {
+export function saveAvatarView(view: AvatarView, kind = "live2d-hiyori"): void {
 	try {
-		window.localStorage.setItem(storageKey, JSON.stringify(view));
+		window.localStorage.setItem(storageKey(kind), JSON.stringify(view));
 	} catch {
 		// Blocked or full browser storage must not interrupt framing or conversation.
 	}

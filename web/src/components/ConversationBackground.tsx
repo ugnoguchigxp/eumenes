@@ -30,6 +30,10 @@ const HiyoriAvatarBackground = lazy(() => {
 	);
 });
 
+const GlbAvatarBackground = lazy(
+	() => import("./domains/conversation/GlbAvatarBackground"),
+);
+
 const SpatialBackground = lazy(() =>
 	import("../domains/background").then((module) => ({
 		default: module.SpatialBackground,
@@ -90,7 +94,7 @@ export function ConversationBackground({
 	items?: readonly SpatialItem[];
 	/** Background mode: the chat is hidden and the background takes pointer input. */
 	interactive?: boolean;
-	/** The saved image behind the Live2D model. */
+	/** The saved image behind the selected avatar. */
 	backdrop?: AvatarBackdrop;
 	active: boolean;
 	cue?: AvatarCue | null;
@@ -105,6 +109,19 @@ export function ConversationBackground({
 					interactive={interactive}
 					backdrop={backdrop}
 				/>
+			</ErrorBoundary>
+		);
+	if (kind === "glb-midnight" || kind === "glb-maid")
+		return (
+			<ErrorBoundary label="avatar" key={kind}>
+				<Suspense fallback={null}>
+					<GlbAvatarBackground
+						{...avatar}
+						kind={kind}
+						interactive={interactive}
+						backdrop={backdrop}
+					/>
+				</Suspense>
 			</ErrorBoundary>
 		);
 	return (

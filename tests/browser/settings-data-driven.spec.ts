@@ -229,12 +229,21 @@ test("Display has Live2D by default and keeps the subtitle preview alongside its
 	const background = page.getByRole("group", { name: "会話の背景" });
 	await expect(background.getByRole("button")).toHaveText([
 		"桃瀬ひより（Live2D）",
+		"Midnight（3D）",
+		"AIメイドさん（3D）",
 		"Spatial",
 	]);
 	await expect(
 		background.getByRole("button", { name: "桃瀬ひより（Live2D）" }),
 	).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByLabel("Live2Dの背景色")).toBeVisible();
+	for (const name of [
+		"Midnight（3D）",
+		"AIメイドさん（3D）",
+		"桃瀬ひより（Live2D）",
+	]) {
+		await background.getByRole("button", { name }).click();
+		await expect(page.getByLabel("アバターの背景色")).toBeVisible();
+	}
 	await expect(page.getByTestId("subtitle")).toBeVisible();
 	await expect(page.getByRole("tab", { name: "アニメーション" })).toHaveCount(
 		0,

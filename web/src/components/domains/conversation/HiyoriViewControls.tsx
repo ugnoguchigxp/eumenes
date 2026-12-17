@@ -9,6 +9,7 @@ import type { AvatarBackdrop } from "./HiyoriAvatarBackground";
 const gradientCentre = "#293347";
 
 export function HiyoriViewControls({
+	threeD = false,
 	view,
 	onChange,
 	background,
@@ -16,6 +17,7 @@ export function HiyoriViewControls({
 	onBackgroundReset,
 	backdrop,
 }: {
+	threeD?: boolean;
 	view: AvatarView;
 	onChange: (view: AvatarView) => void;
 	background: AvatarBackground;
@@ -74,15 +76,29 @@ export function HiyoriViewControls({
 					/>
 				</label>
 				<div className="hiyori-view-actions">
+					{threeD && (
+						<button
+							type="button"
+							aria-pressed={view.zoom === 1 && !view.x && !view.y}
+							onClick={() => onChange(defaultAvatarView)}
+						>
+							全身
+						</button>
+					)}
 					<button
 						type="button"
-						onClick={() => onChange({ zoom: 2.2, x: 0, y: 0 })}
+						aria-pressed={
+							threeD ? view.zoom === 3 && !view.x && !view.y : undefined
+						}
+						onClick={() => onChange({ zoom: threeD ? 3 : 2.2, x: 0, y: 0 })}
 					>
-						上半身
+						{threeD ? "胸上" : "上半身"}
 					</button>
-					<button type="button" onClick={() => onChange(defaultAvatarView)}>
-						リセット
-					</button>
+					{!threeD && (
+						<button type="button" onClick={() => onChange(defaultAvatarView)}>
+							リセット
+						</button>
+					)}
 				</div>
 				<fieldset className="hiyori-view-background">
 					<legend>背景</legend>

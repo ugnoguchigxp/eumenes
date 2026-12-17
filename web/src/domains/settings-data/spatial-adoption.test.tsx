@@ -33,32 +33,38 @@ test("the actual Spatial registration exposes 350 to 500 and saves through share
 	expect(backend.saved().general.spatialScatter).toBe(500);
 });
 
-test("the published Display screen offers Live2D and Spatial and saves a switch back to Live2D", async () => {
-	const bundle = JSON.parse(
-		readFileSync(
-			"api/domains/capabilities/bundles/settings.spatial.bundle.json",
-			"utf8",
-		),
-	);
-	const initial = settingsFixture();
-	initial.general.background = "spatial";
-	const backend = createSettingsBackend({
-		artifacts: { display: bundle.artifacts.at(-1) },
-		initial,
-	});
-	render(
-		<Screens backend={backend} start="display" cache={newCache(backend)} />,
-	);
-	const spatial = await screen.findByRole("button", { name: "Spatial" });
-	expect(spatial.getAttribute("aria-pressed")).toBe("true");
-	expect(screen.queryByRole("button", { name: "光の妖精" })).toBeNull();
-	expect(screen.queryByRole("tab", { name: "アニメーション" })).toBeNull();
-	fireEvent.click(
-		await screen.findByRole("button", { name: "桃瀬ひより（Live2D）" }),
-	);
-	fireEvent.click(
-		screen.getByRole("button", { name: "設定の変更をすべて保存" }),
-	);
-	await screen.findAllByText("変更を適用しました");
-	expect(backend.saved().general.background).toBe("live2d-hiyori");
-});
+test.each([
+	["桃瀬ひより（Live2D）", "live2d-hiyori"],
+	["Midnight（3D）", "glb-midnight"],
+	["AIメイドさん（3D）", "glb-maid"],
+])(
+	"the published Display screen saves a switch from Spatial to %s",
+	async (name, kind) => {
+		const bundle = JSON.parse(
+			readFileSync(
+				"api/domains/capabilities/bundles/settings.spatial.bundle.json",
+				"utf8",
+			),
+		);
+		const initial = settingsFixture();
+		initial.general.background = "spatial";
+		const backend = createSettingsBackend({
+			artifacts: { display: bundle.artifacts.at(-1) },
+			initial,
+		});
+		render(
+			<Screens backend={backend} start="display" cache={newCache(backend)} />,
+		);
+		const spatial = await screen.findByRole("button", { name: "Spatial" });
+		expect(spatial.getAttribute("aria-pressed")).toBe("true");
+		expect(screen.queryByRole("button", { name: "光の妖精" })).toBeNull();
+		expect(screen.queryByRole("tab", { name: "アニメーション" })).toBeNull();
+		fireEvent.click(await screen.findByRole("button", { name }));
+		fireEvent.click(
+			screen.getByRole("button", { name: "設定の変更をすべて保存" }),
+		);
+		await screen.findAllByText("変更を適用しました");
+		expect(backend.saved().general.background).toBe(kind);
+		expect(screen.getByText("アバターの背景色")).toBeTruthy();
+	},
+);

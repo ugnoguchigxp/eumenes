@@ -29,6 +29,11 @@ export type AvatarBackdrop = {
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
 const colorSaveDelayMs = 300;
 
+type AvatarModel = Pick<
+	Awaited<ReturnType<typeof createHiyori>>,
+	"canvas" | "resize" | "render" | "dispose"
+>;
+
 /** Animation stays outside React; unmount, tab hiding and context loss cancel its single loop. */
 export function HiyoriAvatarBackground({
 	active,
@@ -36,6 +41,7 @@ export function HiyoriAvatarBackground({
 	phase = "neutral",
 	interactive = false,
 	backdrop,
+	kind = "live2d-hiyori",
 	createModel = createHiyori,
 }: {
 	active: boolean;
@@ -43,10 +49,14 @@ export function HiyoriAvatarBackground({
 	phase?: "neutral" | "listening" | "thinking";
 	interactive?: boolean;
 	backdrop?: AvatarBackdrop;
-	createModel?: typeof createHiyori;
+	kind?: "live2d-hiyori" | "glb-midnight" | "glb-maid";
+	createModel?: (
+		host: HTMLElement,
+		signal: AbortSignal,
+	) => Promise<AvatarModel>;
 }) {
 	const host = useRef<HTMLDivElement>(null);
-	const [view, setView] = useState(readAvatarView);
+	const [view, setView] = useState(() => readAvatarView(kind));
 	const viewRef = useRef(view);
 	const saved = backdrop?.color ?? null;
 	// The colour being picked shows at once; it is saved once the picker rests and nothing else is saving.
@@ -89,16 +99,16 @@ export function HiyoriAvatarBackground({
 		latest.current = { cue, phase };
 	}, [cue, phase]);
 	useEffect(() => {
-		saveAvatarView(view);
+		saveAvatarView(view, kind);
 		viewRef.current = view;
 		redraw.current?.();
-	}, [view]);
+	}, [view, kind]);
 	useEffect(() => {
 		const element = host.current;
 		if (!element || !active) return;
 		const abort = new AbortController();
 		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-		let model: Awaited<ReturnType<typeof createHiyori>> | undefined;
+		let model: AvatarModel | undefined;
 		let observer: ResizeObserver | undefined;
 		let frame = 0;
 		let previous = -Infinity;
@@ -191,6 +201,7 @@ export function HiyoriAvatarBackground({
 		<div
 			className="hiyori-avatar-background"
 			ref={host}
+			data-avatar-kind={kind}
 			data-avatar-state={active ? "loading" : "inactive"}
 			style={background ? { background } : undefined}
 		>
@@ -201,11 +212,17 @@ export function HiyoriAvatarBackground({
 				/>
 			)}
 			<output className="hiyori-avatar-unavailable">
-				桃瀬ひよりを読み込めませんでした。他の背景に切り替えて引き続き利用できます。
+				{kind === "live2d-hiyori" ? "桃瀬ひより" : "3Dモデル"}
+				を読み込めませんでした。他の背景に切り替えて引き続き利用できます。
 			</output>
-			<span className="hiyori-avatar-credit">桃瀬ひより © Live2D Inc.</span>
+			{kind === "live2d-hiyori" ? (
+				<span className="hiyori-avatar-credit">桃瀬ひより © Live2D Inc.</span>
+			) : (
+				<output className="avatar-loading">3Dモデルを読み込み中…</output>
+			)}
 			{interactive && active && (
 				<HiyoriViewControls
+					threeD={kind !== "live2d-hiyori"}
 					view={view}
 					onChange={setView}
 					background={background}

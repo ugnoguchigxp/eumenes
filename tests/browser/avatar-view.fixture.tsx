@@ -17,7 +17,11 @@ const colorKey = "avatar-view-fixture.color";
 
 function Shell() {
 	const [hidden, setHidden] = useState(false);
-	const [selected, setSelected] = useState(true);
+	const glb = location.search === "?glb";
+	const [selected, setSelected] = useState(!glb);
+	const [kind, setKind] = useState<
+		"live2d-hiyori" | "glb-midnight" | "glb-maid"
+	>("live2d-hiyori");
 	const [backdrop, setBackdrop] = useState<string | null>(null);
 	const [color, setColor] = useState(() => localStorage.getItem(colorKey));
 	const saveColor = (next: string | null) => {
@@ -33,6 +37,19 @@ function Shell() {
 			<button type="button" onClick={() => setSelected((v) => !v)}>
 				背景を切り替える
 			</button>
+			{glb &&
+				(["glb-midnight", "glb-maid"] as const).map((id) => (
+					<button
+						type="button"
+						key={id}
+						onClick={() => {
+							setSelected(true);
+							setKind(id);
+						}}
+					>
+						{id}
+					</button>
+				))}
 			<section
 				className="chat-panel"
 				data-chat-hidden={hidden || undefined}
@@ -40,7 +57,7 @@ function Shell() {
 			>
 				{selected ? (
 					<ConversationBackground
-						kind="live2d-hiyori"
+						kind={kind}
 						active
 						interactive={hidden}
 						backdrop={{
