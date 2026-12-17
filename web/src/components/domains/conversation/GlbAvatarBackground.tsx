@@ -66,7 +66,7 @@ async function createModel(
 		const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, size.y * 5);
 		const gl = (renderer = new WebGLRenderer({ alpha: true, antialias: true }));
 		gl.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-		lights = createStudioLighting(gl, scene, "y", 768);
+		lights = createStudioLighting(gl, scene, "y", 768, "avatar");
 		lights.enable(true);
 		lights.prepare(model);
 		lights.fit(bounds);

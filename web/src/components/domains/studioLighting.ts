@@ -3,14 +3,34 @@ import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLigh
 
 export const studioBackground = 0x4b5f82;
 
+// In chat, soften the fill and rim lights and keep detail in dark fabrics.
+const lighting = {
+	studio: {
+		exposure: 1.335,
+		darkContrast: 0.3,
+		main: 17,
+		fill: 9,
+		rim: 24,
+		front: 6.1,
+	},
+	avatar: {
+		exposure: 0.91,
+		darkContrast: 0,
+		main: 17,
+		fill: 5,
+		rim: 14,
+		front: 2,
+	},
+} as const;
+
 // The editor uses Z-up millimetres. GLB viewers use Y-up and may work in metres.
 // Keep the same rig in each standalone build, with distances relative to the model.
 const panels = [
-	[0xffede5, 17, 1.78, -1.81, 2.16, 2.15, 0.36],
-	[0xe5edff, 9, 1.64, 1.86, 1.02, 1.85, 0.47],
-	[0xffdcbf, 24, 0.96, 1.07, 1.37, -0.86, 0.44],
-	[0xcedcff, 24, 1.07, -1.04, 1.32, -0.76, 0.48],
-	[0xfff5f2, 6.1, 0.81, -0.07, 0.72, 1.24, 0.72],
+	[0xffede5, "main", 1.78, -1.81, 2.16, 2.15, 0.36],
+	[0xe5edff, "fill", 1.64, 1.86, 1.02, 1.85, 0.47],
+	[0xffdcbf, "rim", 0.96, 1.07, 1.37, -0.86, 0.44],
+	[0xcedcff, "rim", 1.07, -1.04, 1.32, -0.76, 0.48],
+	[0xfff5f2, "front", 0.81, -0.07, 0.72, 1.24, 0.72],
 ] as const;
 let initialized = false;
 
@@ -29,7 +49,7 @@ const grade: T.Material["onBeforeCompile"] = (shader) => {
 #ifdef TONE_MAPPING
  gl_FragColor.rgb *= mix(vec3(0.40,0.33,0.325),vec3(1.0),getShadowMask());
  #include <tonemapping_fragment>
- vec3 contrast = vec3(1.45,1.495,1.49) + vec3(0.30)*(1.0-smoothstep(0.07,0.58,gl_FragColor.r));
+ vec3 contrast = vec3(1.45,1.495,1.49) + vec3(STUDIO_DARK_CONTRAST)*(1.0-smoothstep(0.07,0.58,gl_FragColor.r));
  gl_FragColor.rgb = pow(max(vec3(0.0),gl_FragColor.rgb),contrast);
 #endif`,
 		);
@@ -51,7 +71,9 @@ export function createStudioLighting(
 	scene: T.Scene,
 	up: "y" | "z" = "y",
 	resolution = 2048,
+	preset: keyof typeof lighting = "studio",
 ) {
+	const settings = lighting[preset];
 	const original = {
 		lights: scene.children.filter((o) => o instanceof T.Light && o.visible),
 		environment: scene.environment,
@@ -66,8 +88,8 @@ export function createStudioLighting(
 	if (up === "z") rig.rotation.x = Math.PI / 2;
 	const key = new T.DirectionalLight(0xffefe9, 1.5);
 	rig.add(key, key.target, new T.HemisphereLight(0xfff7f4, 0xffdbcd, 0.65));
-	const boxes = panels.map(([color, power, width, x, y, z, aim]) => {
-		const lamp = new T.RectAreaLight(color, power);
+	const boxes = panels.map(([color, role, width, x, y, z, aim]) => {
+		const lamp = new T.RectAreaLight(color, settings[role]);
 		rig.add(lamp);
 		return { lamp, width, offset: new T.Vector3(x, y, z), aim };
 	});
@@ -116,7 +138,9 @@ export function createStudioLighting(
 		for (const light of original.lights) light.visible = !active;
 		scene.environment = active ? null : original.environment;
 		renderer.toneMapping = active ? T.AgXToneMapping : original.mapping;
-		renderer.toneMappingExposure = active ? 1.335 : original.exposure;
+		renderer.toneMappingExposure = active
+			? settings.exposure
+			: original.exposure;
 		renderer.shadowMap.enabled = active || original.shadows;
 		renderer.shadowMap.autoUpdate = active ? false : original.autoUpdate;
 		renderer.shadowMap.type = active ? T.VSMShadowMap : original.type;
@@ -133,7 +157,14 @@ export function createStudioLighting(
 					m.map.anisotropy = limit;
 					m.map.needsUpdate = true;
 				}
-				if (m.onBeforeCompile !== grade) {
+				if (
+					m.onBeforeCompile !== grade ||
+					m.defines?.STUDIO_DARK_CONTRAST !== settings.darkContrast
+				) {
+					m.defines = {
+						...m.defines,
+						STUDIO_DARK_CONTRAST: settings.darkContrast,
+					};
 					m.onBeforeCompile = grade;
 					m.needsUpdate = true;
 				}
