@@ -231,7 +231,16 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 		y: 0,
 		shading: "impressionist",
 	});
+	fireEvent.click(button("ホログラム"));
+	expect(button("ホログラム").getAttribute("aria-pressed")).toBe("true");
+	expect(current()).toEqual({
+		zoom: 1,
+		x: 0.12,
+		y: 0,
+		shading: "hologram",
+	});
 	fireEvent.click(button("標準"));
+	expect(button("ホログラム").getAttribute("aria-pressed")).toBe("false");
 	expect(button("印象派").getAttribute("aria-pressed")).toBe("false");
 	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("false");
 	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "standard" });

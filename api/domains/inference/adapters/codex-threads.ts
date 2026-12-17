@@ -8,6 +8,8 @@ import { emptyTotals, type CodexTotals } from "./codex-usage";
 const log = getLogger("inference");
 const MAX_IDLE_PER_IDENTITY = 2;
 const MAX_THREADS = 32;
+// One counter for all pools in this process. Compare only within the same log boot.
+let nextThreadSlot = 0;
 export const IDLE_MS = 10 * 60_000;
 /** A thread's record file keeps the text of reverted turns, so no thread lives longer than this. */
 export const MAX_AGE_MS = 30 * 60_000;
@@ -50,6 +52,7 @@ type Continuation = {
 
 type Entry = {
 	id: string;
+	slot: number;
 	rpc: CodexRpc;
 	identity: string;
 	continuation?: Continuation;
@@ -233,6 +236,7 @@ export function createCodexThreads(options: {
 					: "new";
 			const entry: Entry = reusable ?? {
 				id: "",
+				slot: ++nextThreadSlot,
 				rpc: input.rpc,
 				identity: input.identity,
 				busy: true,
@@ -244,6 +248,9 @@ export function createCodexThreads(options: {
 				idleSince: 0,
 				handler: null,
 			};
+			const idleDuration = reusable
+				? Math.max(0, now() - entry.idleSince)
+				: undefined;
 			entry.busy = true;
 			clearTimeout(entry.timer);
 			if (!reusable) entries.add(entry);
@@ -290,6 +297,8 @@ export function createCodexThreads(options: {
 			}
 			log.info("inference.codex_thread", {
 				...fields,
+				sdkThreadSlot: entry.slot,
+				sdkThreadIdleMs: idleDuration,
 				count: entries.size,
 			});
 			return {

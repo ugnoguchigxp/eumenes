@@ -96,6 +96,10 @@ export interface LogFields {
 	nextInMs?: number;
 	bytes?: number;
 	count?: number;
+	/** Process-local sequence of a Codex thread, unrelated to the provider's id. */
+	sdkThreadSlot?: number;
+	/** Time between a lease ending and the next acquisition, before any revert. */
+	sdkThreadIdleMs?: number;
 	/** A router's mode (`shadow`, `on`) and the decision table's row it decided by. */
 	mode?: string;
 	row?: number;
@@ -321,6 +325,8 @@ const keys = new Set<keyof LogFields>([
 	"nextInMs",
 	"bytes",
 	"count",
+	"sdkThreadSlot",
+	"sdkThreadIdleMs",
 	"mode",
 	"row",
 	"attempt",

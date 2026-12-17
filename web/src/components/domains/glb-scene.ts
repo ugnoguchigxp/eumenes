@@ -60,14 +60,17 @@ function disposeMaterial(material: Material) {
 }
 /** Releases the GPU resources of a model: geometries, materials and their textures. */
 export function disposeObject(root: Object3D) {
+	const meshes: Mesh[] = [];
 	root.traverse((node) => {
-		if (!(node instanceof Mesh)) return;
+		if (node instanceof Mesh) meshes.push(node);
+	});
+	for (const node of meshes) {
 		node.geometry.dispose();
 		for (const material of Array.isArray(node.material)
 			? node.material
 			: [node.material])
 			disposeMaterial(material);
-	});
+	}
 }
 
 /** Draws only on change (orbit, load, resize), so an idle viewer costs nothing. */

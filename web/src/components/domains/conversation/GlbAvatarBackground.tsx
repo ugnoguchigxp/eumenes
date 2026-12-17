@@ -42,7 +42,9 @@ async function createModel(
 	let renderer: WebGLRenderer | undefined;
 	let lights: ReturnType<typeof createStudioLighting> | undefined;
 	let motion: ReturnType<typeof createGlbMotion> | undefined;
+	let shadingController: ReturnType<typeof createAvatarShading> | undefined;
 	function dispose() {
+		shadingController?.dispose();
 		motion?.dispose();
 		lights?.dispose();
 		model.traverse((node) => {
@@ -73,18 +75,22 @@ async function createModel(
 		lights.enable(true);
 		lights.prepare(model);
 		const activeLights = lights;
-		const setShading = createAvatarShading(model, avatarShaders, () =>
-			activeLights.getLightingState(),
-		);
+		const setShading = (shadingController = createAvatarShading(
+			model,
+			avatarShaders,
+			() => activeLights.getLightingState(),
+		));
 		lights.fit(bounds);
 		gl.shadowMap.autoUpdate = true;
 		const canvas = gl.domElement;
-		const resize = () =>
+		const resize = () => {
 			gl.setSize(
 				Math.max(1, host.clientWidth),
 				Math.max(1, host.clientHeight),
 				false,
 			);
+			setShading.resize(canvas.width, canvas.height);
+		};
 		host.append(canvas);
 		resize();
 		let lastFraming: { zoom: number; x: number; y: number } | undefined;
@@ -189,7 +195,15 @@ async function createModel(
 					);
 					lastShadowKey = shadowKey;
 				}
-				gl.render(scene, camera);
+				setShading.render({
+					renderer: gl,
+					scene,
+					camera,
+					time,
+					pulse,
+					warmth,
+					zoom: view.zoom,
+				});
 			},
 		};
 	} catch (error) {

@@ -1,10 +1,13 @@
 import {
 	Mesh,
 	MeshStandardMaterial,
+	type Camera,
 	type Color,
 	type Material,
 	type Object3D,
+	type Scene,
 	type Vector3,
+	type WebGLRenderer,
 } from "three";
 import {
 	DEFAULT_AVATAR_SHADER_ID,
@@ -35,9 +38,21 @@ export type AvatarShaderContext = {
 	readLighting?: () => AvatarShaderLighting;
 };
 
+export type AvatarShaderRenderArgs = {
+	renderer: WebGLRenderer;
+	scene: Scene;
+	camera: Camera;
+	time: number;
+	pulse: number;
+	warmth: number;
+	zoom: number;
+};
+
 export type AvatarShaderSession = {
 	activate(): void;
 	deactivate(): void;
+	render?(args: AvatarShaderRenderArgs): void;
+	resize?(width: number, height: number): void;
 	dispose?(): void;
 };
 
@@ -49,6 +64,9 @@ export type AvatarShaderPlugin = AvatarShaderOption & {
 export type AvatarShadingController = ((shading?: AvatarShaderId) => void) & {
 	setMood(pulse: number, warmth: number): void;
 	resolve(shading?: AvatarShaderId): AvatarShaderPlugin;
+	render(args: AvatarShaderRenderArgs): void;
+	resize(width: number, height: number): void;
+	dispose(): void;
 	footShadow(
 		params: Omit<FootShadowParams, "strength">,
 		shading?: AvatarShaderId,
@@ -114,6 +132,18 @@ export function createAvatarShading(
 		moodUniforms.uAvatarWarmth.value = warmth;
 	};
 	setShading.resolve = resolve;
+	setShading.render = (args: AvatarShaderRenderArgs) => {
+		const active = sessions.get(currentId);
+		if (active?.render) active.render(args);
+		else args.renderer.render(args.scene, args.camera);
+	};
+	setShading.resize = (width: number, height: number) => {
+		for (const session of sessions.values()) session.resize?.(width, height);
+	};
+	setShading.dispose = () => {
+		for (const session of sessions.values()) session.dispose?.();
+		sessions.clear();
+	};
 	setShading.footShadow = (params, shading) => {
 		const plugin = resolve(shading);
 		const full: FootShadowParams = {

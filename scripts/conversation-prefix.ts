@@ -10,6 +10,7 @@ export type PrefixInput = {
 	sections?: InputSection[];
 	wire?: InputSection[];
 	wireMode?: "new" | "reset" | "append";
+	sdkThreadSlot?: number;
 };
 
 function prefixKey(call: PrefixInput) {
@@ -26,17 +27,22 @@ type Sample = {
 	step: NonNullable<PrefixInput["step"]>;
 	mode: PrefixInput["wireMode"] | null;
 	head: HeadChange;
+	sameThread: boolean | null;
 };
 
 /** Classify the observable SDK header before slicing by turn number. A match says
  * nothing about the provider's actual cache read or the variable prompt tail. */
 export function sdkHeads(calls: ReadonlyMap<string, PrefixInput>) {
-	const last = new Map<string, [string, string]>();
+	const last = new Map<
+		string,
+		{ instructions: string; format: string; slot?: number }
+	>();
 	const samples = new Map<string, Sample>();
 	for (const [id, call] of calls) {
 		if (!call.step || !call.wire) continue;
 		const [instructions, format] = call.wire;
 		let head: HeadChange = "unknown";
+		let sameThread: boolean | null = null;
 		if (
 			call.source &&
 			call.conversationId &&
@@ -49,15 +55,26 @@ export function sdkHeads(calls: ReadonlyMap<string, PrefixInput>) {
 			const prior = last.get(key);
 			head = !prior
 				? "first_seen"
-				: prior[0] !== instructions.hash
+				: prior.instructions !== instructions.hash
 					? "instructions"
-					: prior[1] !== format.hash
+					: prior.format !== format.hash
 						? "format"
 						: "same";
+			if (prior?.slot !== undefined && call.sdkThreadSlot !== undefined)
+				sameThread = prior.slot === call.sdkThreadSlot;
 			if (call.outcome === "succeeded")
-				last.set(key, [instructions.hash, format.hash]);
+				last.set(key, {
+					instructions: instructions.hash,
+					format: format.hash,
+					slot: call.sdkThreadSlot,
+				});
 		}
-		samples.set(id, { step: call.step, mode: call.wireMode ?? null, head });
+		samples.set(id, {
+			step: call.step,
+			mode: call.wireMode ?? null,
+			head,
+			sameThread,
+		});
 	}
 	return samples;
 }

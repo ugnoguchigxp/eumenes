@@ -50,9 +50,10 @@ test("impressionist shader patches ShaderLib.physical with bind-space dabs, UV s
 	const iris = new MeshPhysicalMaterial({ name: "deep_Iris" });
 	const sleeve = new MeshPhysicalMaterial({ name: "navy" });
 	const hair = new MeshPhysicalMaterial({ name: "hair_Lustre" });
+	const gold = new MeshPhysicalMaterial({ name: "gold" });
 	const originalDefines = skin.defines;
 	const originalCompile = skin.onBeforeCompile;
-	root.add(new Mesh(undefined, [skin, iris, sleeve, hair]));
+	root.add(new Mesh(undefined, [skin, iris, sleeve, hair, gold]));
 
 	const setShading = createAvatarShading(root, [
 		restoreStandard,
@@ -73,15 +74,25 @@ test("impressionist shader patches ShaderLib.physical with bind-space dabs, UV s
 		AVATAR_IMPRESSIONIST: 1,
 		AVATAR_PART_HAIR: 1,
 	});
+	expect(gold.defines).toMatchObject({
+		AVATAR_IMPRESSIONIST: 1,
+		IMPRESSIONIST_ACCENT_HARD: 1,
+	});
 	expect(sleeve.defines).toHaveProperty("AVATAR_IMPRESSIONIST", 1);
+	expect(sleeve.defines).not.toHaveProperty("IMPRESSIONIST_ACCENT_HARD");
 
 	const skinShader = compile(skin);
+	expect(skinShader.vertexShader).toMatch(
+		/vBindNormal = length\(objectNormal\)[\s\S]*#include <skinning_vertex>/,
+	);
 	expect(skinShader.vertexShader).toMatch(
 		/vBindPos = position \* 1000\.0;[\s\S]*#include <skinning_vertex>/,
 	);
 	expect(skinShader.vertexShader).toContain("vNose = smoothstep");
+	expect(skinShader.fragmentShader).toContain("impStroke2D(");
 	expect(skinShader.fragmentShader).toContain("impDab(");
 	expect(skinShader.fragmentShader).toContain("impUvShift(vBindPos)");
+	expect(skinShader.fragmentShader).toContain("IMPRESSIONIST_ACCENT_HARD");
 	expect(skinShader.fragmentShader).toContain(
 		"#if defined(AVATAR_PART_EYE) || defined(AVATAR_PART_SKIN_ACCENT)",
 	);

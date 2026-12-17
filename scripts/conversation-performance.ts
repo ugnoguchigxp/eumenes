@@ -128,6 +128,7 @@ type CallAttempt = PrefixInput & {
 	kind: string;
 	startedAt?: number;
 	attemptToSdkSendMs?: number | null;
+	threadIdleMs?: number | null;
 	durationMs: number | null;
 };
 
@@ -162,7 +163,9 @@ function readCalls(
 		const id = entry.attemptId;
 		if (
 			typeof id !== "string" ||
-			(entry.purpose !== "llm" && entry.event !== "inference.codex_input")
+			(entry.purpose !== "llm" &&
+				entry.event !== "inference.codex_input" &&
+				entry.event !== "inference.codex_thread")
 		)
 			continue;
 		const stage = attempts.get(id);
@@ -202,6 +205,12 @@ function readCalls(
 				: "failed";
 		if (entry.event === "inference.input_sections")
 			call.sections = decodeSections(text(entry.sections) ?? "");
+		if (entry.event === "inference.codex_thread") {
+			const slot = entry.sdkThreadSlot;
+			if (typeof slot === "number" && Number.isSafeInteger(slot) && slot > 0)
+				call.sdkThreadSlot = slot;
+			call.threadIdleMs = duration(entry.sdkThreadIdleMs);
+		}
 		if (entry.event === "inference.codex_input") {
 			if (call.startedAt !== undefined)
 				call.attemptToSdkSendMs ??= duration(logTimeMs(entry) - call.startedAt);
@@ -405,8 +414,9 @@ function observedTurns(
 	usage: Map<string, Usage>,
 	firstUsage: Map<string, Usage>,
 	firstOutputs: Map<string, number | null>,
-	heads: ReturnType<typeof sdkHeads>,
+	attempts: ReadonlyMap<string, CallAttempt>,
 ) {
+	const heads = sdkHeads(attempts);
 	const position = new Map<string, number>();
 	const rows = [...runs.values()].map((entries) => {
 		const first = entries.find((e) => e.event === "dialogue.accepted")!;
@@ -481,9 +491,25 @@ function observedTurns(
 					).map(({ ids, ...group }) => {
 						const rows = ids.flatMap((id) => usage.get(id) ?? []);
 						const measured = tokens(rows);
+						const wait = (hit: boolean) =>
+							stats(
+								rows.map((row) =>
+									row.inputTokens !== null &&
+									row.cacheReadTokens !== null &&
+									row.cacheReadTokens <= row.inputTokens &&
+									row.cacheReadTokens > 0 === hit
+										? (firstOutputs.get(row.id) ?? null)
+										: null,
+								),
+							);
 						return {
 							...group,
 							calls: ids.length,
+							threadIdleMs: stats(
+								ids.map((id) => attempts.get(id)?.threadIdleMs ?? null),
+							),
+							firstSdkOutputWithReadMs: wait(true),
+							firstSdkOutputZeroReadMs: wait(false),
 							zeroReads: measured.withCacheCounts
 								? rows.filter(
 										(r) => r.inputTokens !== null && r.cacheReadTokens === 0,
@@ -591,7 +617,7 @@ export function conversationPerformance(
 					: [],
 			),
 			firstOutputs,
-			sdkHeads(calls),
+			calls,
 		),
 		jobs: Object.fromEntries(
 			[...terminal, "unsettled"].map((status) => [

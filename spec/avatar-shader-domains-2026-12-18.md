@@ -67,3 +67,24 @@ Tier 2: conversation (単一の登録所 avatarShaderRegistry.ts のみで束ね
 - 各シェーダードメインおよび `avatar-shader-core` / `avatar` / `conversation` の単体試験に合格すること（削除済みシェーダー ID への安全フォールバック試験を含む）。
 - 消音 Chromium の `tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'` で AIメイドさん・Midnight 両体の「標準」「アニメ」「ぬいぐるみ」「印象派」切替、背景色反映、全身・胸上、動作中・静止時、再読込復元を確認し、実描画スクリーンショットの目視確認を行うこと。
 - `bun run dev:apply` で開発環境へ反映すること。
+
+## 検証結果（2026-12-18）
+
+- **固定試験（ドメイン検証）**:
+  - `bun run verify -- --domain avatar-shader-core --domain avatar-shader-standard --domain avatar-shader-anime --domain avatar-shader-plush --domain avatar-shader-impressionist --domain avatar`: 合格（10 テストファイル・43 テスト全合格、boundaries / sql-boundaries / size-budget / fixed-names / domain-docs / format / lint / typecheck 合格、対象範囲外の既存警告 5 件のみ）。
+  - `bun x --no-install vitest run web/src/components/domains/conversation/HiyoriAvatarBackground.test.tsx web/src/domains/avatar-shader-core/test/core.test.ts web/src/domains/avatar-shader-standard/test/standard.test.ts web/src/domains/avatar-shader-anime/test/anime.test.ts web/src/domains/avatar-shader-plush/test/plush.test.ts web/src/domains/avatar-shader-impressionist/test/impressionist.test.ts web/src/domains/avatar/test/view.test.ts`: 合格（7 テストファイル・39 テスト全合格）。
+  - `bun run check:guards -- --domain avatar-shader-core --domain avatar-shader-standard --domain avatar-shader-anime --domain avatar-shader-plush --domain avatar-shader-impressionist --domain avatar --domain conversation`: 合格（`failing=0, outsideWarnings=5`）。なお、`dist-web` 存在時に表示される `bundle-budget` INFO（`entryGzip: 58973 B` vs 記録値 `53416 B`）は `f5d69337` 以降の既存ベースライン差を含み、初期チャンクへ Three.js やシェーダーコードは混入していない。
+  - なお、先に実施した `bun run verify -- --domain conversation` では、既存の `dialogue/retire-parametric3d` に起因する `api/application/migrations.test.ts` の 1 件失敗（48 pass / 1 fail）により `web tests` 手前で終了している。
+- **消音 Chromium E2E**:
+  - `bun x playwright test tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'`: 合格（1 passed / 34.8s）。AIメイドさん・Midnight 両体での「標準」「アニメ」「ぬいぐるみ」「印象派」「漫画」切替、背景色反映、全身・胸上切替、動作中・静止時の描画変化、リロード復元、幅 390px モバイル表示のボタン収まり、および `glb-midnight` から `glb-maid` 切替時の安全解放（`web/src/components/domains/glb-scene.ts` の `disposeObject` 配列退避修正後）を確認した。
+  - スクリーンショット `test-results/maid-impressionist.png` と `test-results/midnight-impressionist.png` を目視確認し、初期試作で見られた丸い水玉模様・頬のざらつきを解消して、異方性平筆ストローク・暖色光×青紫影・金属パーツ（`IMPRESSIONIST_ACCENT_HARD`）の発色と顔の可愛さ・表情の読みやすさが両立されていることを確認した。
+- **開発環境反映**:
+  - `bun run dev:apply`: 成功（`Applied API and Web changes. Both are ready.`）。
+- **未検証範囲**:
+  - 実機器での音声入力・音声出力を伴う通し受入、実運用サーバー上の WebGL 実機描画、および他端末ブラウザーでの表示確認は未実施。
+
+### 印象派の平筆ストローク刷新（2026-12-18 追加）
+
+- 3D Voronoi 球セルと `dFdx`/`dFdy` バンプに起因するまだら模様・顔の砂嵐ノイズを解消するため、変形前法線 `vBindNormal` を使う Triplanar 2D 異方性平筆ストローク（`impStroke2D` / `impDab`）へ全面刷新した。
+- 各ストロークは角丸矩形平筆・長手方向刷毛目・解析的な絵具盛り上がり（`ridge`）で構成し、肌の `dFdx` バンプを完全廃止、連続波形 `impUvShift` により前髪テクスチャの UV にじみも抑えた。
+- 濃紺スーツ・ドレスは迷彩化を避ける調和的色彩分割（ウルトラマリン影 × 暖色光、ターミネーター中心の上品な Broken Color）へ調整し、`bun run verify -- --domain avatar-shader-impressionist --domain avatar-shader-core`（2 ファイル 7 件合格）および消音 Chromium による AIメイドさん・Midnight 両体の実描画目視確認を完了した。

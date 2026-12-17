@@ -3,7 +3,9 @@ import type {
 	AvatarShaderPlugin,
 } from "../../../domains/avatar-shader-core";
 import { animeAvatarShader } from "../../../domains/avatar-shader-anime";
+import { hologramAvatarShader } from "../../../domains/avatar-shader-hologram";
 import { impressionistAvatarShader } from "../../../domains/avatar-shader-impressionist";
+import { mangaAvatarShader } from "../../../domains/avatar-shader-manga";
 import { plushAvatarShader } from "../../../domains/avatar-shader-plush";
 import { standardAvatarShader } from "../../../domains/avatar-shader-standard";
 
@@ -16,6 +18,8 @@ export const avatarShaders: readonly AvatarShaderPlugin[] = [
 	animeAvatarShader,
 	plushAvatarShader,
 	impressionistAvatarShader,
+	mangaAvatarShader,
+	hologramAvatarShader,
 ];
 
 export const avatarShaderOptions: readonly AvatarShaderOption[] =

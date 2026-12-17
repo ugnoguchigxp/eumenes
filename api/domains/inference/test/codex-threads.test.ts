@@ -196,7 +196,14 @@ test("a call starts a new thread, appends to one it continues, or reverts one to
 			["reset", 1],
 		]);
 		expect(events("inference.codex_thread")[0]!.attemptId).toBe("attempt-1");
+		const leases = events("inference.codex_thread");
+		expect(leases[0].sdkThreadSlot).toBeGreaterThan(0);
+		expect(new Set(leases.map((e) => e.sdkThreadSlot)).size).toBe(1);
+		expect(leases[0]).not.toHaveProperty("sdkThreadIdleMs");
+		for (const lease of leases.slice(1))
+			expect(lease.sdkThreadIdleMs).toBeGreaterThanOrEqual(0);
 		const turns = await codex.of("turn/start");
+		expect(JSON.stringify(leases)).not.toContain(turns[0]!.params.threadId);
 		expect(observed.map(({ sdk }) => sdk?.prompt)).toEqual(turns.map(sentText));
 		expect(observed.map(({ sdk }) => sdk?.mode)).toEqual([
 			"new",
@@ -276,6 +283,10 @@ test("a call continues a thread only when it begins with what the thread holds, 
 			"new",
 		]);
 		expect(await codex.of("thread/start")).toHaveLength(2);
+		expect(
+			new Set(events("inference.codex_thread").map((e) => e.sdkThreadSlot))
+				.size,
+		).toBe(2);
 	} finally {
 		await codex.cleanup();
 	}

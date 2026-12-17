@@ -734,3 +734,89 @@ test("cache diagnostics separate a zero read with identical instructions and for
 	]);
 	expect(JSON.stringify(report)).not.toContain("private-");
 });
+
+test("a reset can use another thread, and only observed reads contribute to the corresponding wait", () => {
+	const rows: ReturnType<typeof usage>[] = [];
+	function turn(
+		n: number,
+		slot: number | undefined,
+		cached: number | null,
+		bootId = "one",
+	) {
+		const at = n * 100;
+		const ids = { runId: "r" + n, jobId: "j" + n, bootId };
+		const attemptId = "call" + n;
+		const call = {
+			...ids,
+			attemptId,
+			phase: "generation",
+			purpose: "llm",
+			source: "cloud",
+			dialogueStep: "reply",
+		};
+		rows.push(usage(attemptId, 120, cached));
+		return [
+			event(at, "dialogue.accepted", { ...ids, conversationId: "main" }),
+			event(at + 1, "inference.attempt_started", call),
+			event(at + 2, "inference.codex_thread", {
+				attemptId,
+				mode: "reset",
+				sdkThreadSlot: slot,
+				sdkThreadIdleMs: n * 11,
+			}),
+			event(at + 3, "inference.codex_input", {
+				attemptId,
+				mode: "reset",
+				sections: "wire:instructions:2:i|wire:format:1:f|wire:prompt:5:" + n,
+			}),
+			event(at + 4, "inference.codex_first_output", {
+				attemptId,
+				durationMs: n * 7,
+			}),
+			event(at + 5, "inference.attempt_succeeded", call),
+		];
+	}
+	const events = [
+		...turn(1, 268712, 0),
+		...turn(2, 268712, 0),
+		...turn(3, 268714, 110),
+		...turn(4, 268714, 0),
+		...turn(5, 268714, 75),
+		...turn(6, 268714, null),
+		...turn(7, undefined, 95),
+		...turn(8, 268714, 0, "restart"),
+	];
+	const report = conversationPerformance(events, start, end, rows);
+	const [first, second, later] = report.observedTurns;
+	expect(first!.cacheByStep[0]!.sameThread).toBeNull();
+	expect(second!.cacheByStep).toMatchObject([
+		{
+			sameThread: true,
+			zeroReads: 1,
+			head: "same",
+			threadIdleMs: { p50: 22 },
+			firstSdkOutputZeroReadMs: { p50: 14 },
+			firstSdkOutputWithReadMs: { count: 0 },
+		},
+	]);
+	expect(later!.cacheByStep).toMatchObject([
+		{
+			sameThread: false,
+			head: "same",
+			mode: "reset",
+			calls: 1,
+			firstSdkOutputWithReadMs: { p50: 21 },
+		},
+		{
+			sameThread: true,
+			calls: 3,
+			withCacheCounts: 2,
+			threadIdleMs: { p50: 55 },
+			firstSdkOutputWithReadMs: { count: 1, p50: 35 },
+			firstSdkOutputZeroReadMs: { count: 1, p50: 28 },
+		},
+		{ sameThread: null, head: "same" },
+		{ sameThread: null, head: "first_seen" },
+	]);
+	expect(JSON.stringify(report)).not.toContain("26871");
+});

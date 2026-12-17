@@ -5,6 +5,8 @@ import {
 	Mesh,
 	MeshBasicMaterial,
 	MeshPhysicalMaterial,
+	OrthographicCamera,
+	Scene,
 	ShaderLib,
 	WebGLRenderer,
 } from "three";
@@ -259,4 +261,72 @@ test("GLSL helpers inject bind position, maid nose, shadow mask, and replace PBR
 	expect(result).toContain("uniform float uAvatarPulse;");
 	expect(result).not.toContain("#include <lights_physical_fragment>");
 	expect(result).toContain("#include <colorspace_fragment>");
+});
+
+test("createAvatarShading delegates render, resize, and dispose hooks and falls back to renderer.render", () => {
+	const root = new Group();
+	const scene = new Scene();
+	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+	const renderer = { render: vi.fn() } as unknown as WebGLRenderer;
+	const customRender = vi.fn();
+	const customResize = vi.fn();
+	const customDispose = vi.fn();
+	const standardDispose = vi.fn();
+
+	const standardPlugin: AvatarShaderPlugin = {
+		id: DEFAULT_AVATAR_SHADER_ID,
+		label: "標準",
+		createSession() {
+			return {
+				activate() {},
+				deactivate() {},
+				dispose: standardDispose,
+			};
+		},
+	};
+	const customPlugin: AvatarShaderPlugin = {
+		id: "post",
+		label: "後処理",
+		createSession() {
+			return {
+				activate() {},
+				deactivate() {},
+				render: customRender,
+				resize: customResize,
+				dispose: customDispose,
+			};
+		},
+	};
+
+	const setShading = createAvatarShading(root, [standardPlugin, customPlugin]);
+	const args = {
+		renderer,
+		scene,
+		camera,
+		time: 1.5,
+		pulse: 0.4,
+		warmth: 0.2,
+		zoom: 3,
+	};
+
+	// Before any custom session is active, render delegates directly to Three.js.
+	setShading.render(args);
+	expect(renderer.render).toHaveBeenCalledTimes(1);
+	expect(renderer.render).toHaveBeenCalledWith(scene, camera);
+
+	setShading("post");
+	setShading.resize(800, 600);
+	expect(customResize).toHaveBeenCalledWith(800, 600);
+	setShading.render(args);
+	expect(customRender).toHaveBeenCalledWith(args);
+	expect(renderer.render).toHaveBeenCalledTimes(1);
+
+	// Switching back to standard restores direct rendering.
+	setShading("standard");
+	setShading.render(args);
+	expect(renderer.render).toHaveBeenCalledTimes(2);
+
+	setShading.dispose();
+	expect(customDispose).toHaveBeenCalledTimes(1);
+	expect(standardDispose).toHaveBeenCalledTimes(1);
 });
