@@ -210,7 +210,13 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 	fireEvent.change(screen.getByRole("slider", { name: "左右の位置" }), {
 		target: { value: "12" },
 	});
+	fireEvent.click(button("ぬいぐるみ"));
+	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "plush" });
+	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("true");
+	expect(button("アニメ").getAttribute("aria-pressed")).toBe("false");
+	expect(button("標準").getAttribute("aria-pressed")).toBe("false");
 	fireEvent.click(button("標準"));
+	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("false");
 	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "standard" });
 	expect(createHiyori).toHaveBeenCalledTimes(1);
 	expect(model.dispose).not.toHaveBeenCalled();

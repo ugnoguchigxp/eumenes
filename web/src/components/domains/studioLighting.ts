@@ -17,6 +17,8 @@ const lighting = {
 	studio: {
 		exposure: 1.335,
 		darkContrast: 0.3,
+		shadowLift: 0,
+		avatarRim: 0,
 		ambient: 0.65,
 		key: [-1.2, 1.8, 3.6],
 		shadow: { radius: 4.6, normalBias: 3.4, intensity: 1 },
@@ -31,6 +33,8 @@ const lighting = {
 	avatar: {
 		exposure: 0.91,
 		darkContrast: 0,
+		shadowLift: 0.28,
+		avatarRim: 1,
 		ambient: 1.2,
 		key: [-1.35, 1.85, 3.6],
 		shadow: { radius: 2.7, normalBias: 3.4 * 0.72, intensity: 0.91 },
@@ -59,8 +63,15 @@ const grade: T.Material["onBeforeCompile"] = (shader) => {
 #ifdef TONE_MAPPING
  gl_FragColor.rgb *= mix(vec3(0.40,0.33,0.325),vec3(1.0),getShadowMask());
  #include <tonemapping_fragment>
- vec3 contrast = vec3(1.45,1.495,1.49) + vec3(STUDIO_DARK_CONTRAST)*(1.0-smoothstep(0.07,0.58,gl_FragColor.r));
+ float darkRegion = 1.0 - smoothstep(0.02, 0.22, max3(gl_FragColor.rgb));
+ vec3 contrast = vec3(1.45,1.495,1.49)
+  + vec3(STUDIO_DARK_CONTRAST)*(1.0-smoothstep(0.07,0.58,gl_FragColor.r))
+  - vec3(STUDIO_SHADOW_LIFT)*darkRegion;
  gl_FragColor.rgb = pow(max(vec3(0.0),gl_FragColor.rgb),contrast);
+#if STUDIO_AVATAR_RIM
+ float rimFacing = clamp(1.0 - abs(dot(normal, geometryViewDir)), 0.0, 1.0);
+ gl_FragColor.rgb += vec3(0.064,0.078,0.114) * float(STUDIO_SHADOW_LIFT) * pow(rimFacing, 2.8) * darkRegion;
+#endif
 #endif`,
 		);
 };
@@ -172,11 +183,15 @@ export function createStudioLighting(
 				}
 				if (
 					m.onBeforeCompile !== grade ||
-					m.defines?.STUDIO_DARK_CONTRAST !== settings.darkContrast
+					m.defines?.STUDIO_DARK_CONTRAST !== settings.darkContrast ||
+					m.defines?.STUDIO_SHADOW_LIFT !== settings.shadowLift ||
+					m.defines?.STUDIO_AVATAR_RIM !== settings.avatarRim
 				) {
 					m.defines = {
 						...m.defines,
 						STUDIO_DARK_CONTRAST: settings.darkContrast,
+						STUDIO_SHADOW_LIFT: settings.shadowLift,
+						STUDIO_AVATAR_RIM: settings.avatarRim,
 					};
 					m.onBeforeCompile = grade;
 					m.needsUpdate = true;

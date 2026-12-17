@@ -11,7 +11,12 @@ import {
 } from "../api/infrastructure/log-reader";
 import { decodeSections } from "../api/domains/inference/service/input-sections";
 import { dialogueSteps } from "../api/infrastructure/logger";
-import { prefixBreaks, type PrefixInput } from "./conversation-prefix";
+import {
+	prefixBreaks,
+	sdkGroups,
+	sdkHeads,
+	type PrefixInput,
+} from "./conversation-prefix";
 import { median } from "./verification-metrics";
 
 const events =
@@ -140,12 +145,9 @@ function groupBy(
 	return groups;
 }
 
-/** Keep totals by kind and compare only like steps within the foreground. */
-function callKinds(
+function readCalls(
 	entries: LogEntry[],
 	attempts: ReadonlyMap<string, Stage | "excluded">,
-	usage: ReadonlyMap<string, Usage> | undefined,
-	firstOutputs: ReadonlyMap<string, number | null>,
 ) {
 	const calls = new Map<string, CallAttempt>();
 	const conversations = new Map<string, string>();
@@ -203,6 +205,7 @@ function callKinds(
 		if (entry.event === "inference.codex_input") {
 			if (call.startedAt !== undefined)
 				call.attemptToSdkSendMs ??= duration(logTimeMs(entry) - call.startedAt);
+			call.wireMode = modes.find((mode) => mode === entry.mode);
 			const sections = decodeSections(text(entry.sections) ?? "");
 			const split = sections.some((s) => s.label === "log");
 			call.wire = sections.filter((s) => !(split && s.label === "prompt"));
@@ -216,6 +219,15 @@ function callKinds(
 				? "unclassified_log"
 				: "unclassified";
 
+	return calls;
+}
+
+/** Keep totals by kind and compare only like steps within the foreground. */
+function callKinds(
+	calls: ReadonlyMap<string, CallAttempt>,
+	usage: ReadonlyMap<string, Usage> | undefined,
+	firstOutputs: ReadonlyMap<string, number | null>,
+) {
 	function summarize(group: CallAttempt[]) {
 		const rows = group.flatMap((c) => usage?.get(c.id) ?? []);
 		const count = (outcome: CallAttempt["outcome"]) =>
@@ -393,6 +405,7 @@ function observedTurns(
 	usage: Map<string, Usage>,
 	firstUsage: Map<string, Usage>,
 	firstOutputs: Map<string, number | null>,
+	heads: ReturnType<typeof sdkHeads>,
 ) {
 	const position = new Map<string, number>();
 	const rows = [...runs.values()].map((entries) => {
@@ -436,6 +449,9 @@ function observedTurns(
 							? "second"
 							: "later",
 			voice: !!first.utteranceId,
+			ids: calls.flatMap((c) =>
+				typeof c.attemptId === "string" ? [c.attemptId] : [],
+			),
 			calls: calls.length,
 			counts,
 			starts,
@@ -459,6 +475,23 @@ function observedTurns(
 					group,
 					voice,
 					accepted: batch.length,
+					cacheByStep: sdkGroups(
+						batch.flatMap((t) => t.ids),
+						heads,
+					).map(({ ids, ...group }) => {
+						const rows = ids.flatMap((id) => usage.get(id) ?? []);
+						const measured = tokens(rows);
+						return {
+							...group,
+							calls: ids.length,
+							zeroReads: measured.withCacheCounts
+								? rows.filter(
+										(r) => r.inputTokens !== null && r.cacheReadTokens === 0,
+									).length
+								: null,
+							...measured,
+						};
+					}),
 					streamed: delivered.length,
 					oneCall: batch.filter((t) => t.calls === 1).length,
 					attempts: batch.reduce((n, t) => n + t.calls, 0),
@@ -545,6 +578,7 @@ export function conversationPerformance(
 			inPeriod(Date.parse(row.ended))
 		)
 			savedUsage.set(row.id, row);
+	const calls = readCalls(entries, attempts);
 	return {
 		period: { since: jstIso(since), until: jstIso(until) },
 		accepted: turns.length,
@@ -557,6 +591,7 @@ export function conversationPerformance(
 					: [],
 			),
 			firstOutputs,
+			sdkHeads(calls),
 		),
 		jobs: Object.fromEntries(
 			[...terminal, "unsettled"].map((status) => [
@@ -586,8 +621,7 @@ export function conversationPerformance(
 			),
 		},
 		callKinds: callKinds(
-			entries,
-			attempts,
+			calls,
 			usage === undefined ? undefined : savedUsage,
 			firstOutputs,
 		),

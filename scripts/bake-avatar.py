@@ -43,7 +43,10 @@ def visibility(positions, normals, triangles):
     values = np.ones(len(positions), dtype=np.float32)
     radius = 0.028
     for i, (position, normal) in enumerate(zip(positions, normals)):
-        n = Vector(normal).normalized()
+        n = Vector(normal)
+        if n.length_squared < 1e-12:
+            continue
+        n.normalize()
         origin = Vector(position) + n * 0.00025
         orient = up.rotation_difference(n)
         blocked = 0.0
@@ -52,9 +55,12 @@ def visibility(positions, normals, triangles):
             if distance is not None:
                 blocked += 1 - distance / radius
         values[i] -= 0.48 * blocked / len(rays)
-    # Suppress undersampling without mixing separate pieces of clothing.
-    a = triangles.ravel()
-    b = np.roll(triangles, 1, axis=1).ravel()
+    # Suppress undersampling symmetrically without mixing separate pieces of clothing.
+    a = np.concatenate([triangles.ravel(), triangles.ravel()])
+    b = np.concatenate([
+        np.roll(triangles, 1, axis=1).ravel(),
+        np.roll(triangles, -1, axis=1).ravel(),
+    ])
     count = np.maximum(1, np.bincount(a, minlength=len(values)))
     for _ in range(2):
         total = np.bincount(a, values[b] - values[a], minlength=len(values))
@@ -83,6 +89,7 @@ def bake(source, target):
                           (view.get("byteStride", width * dtype.itemsize), dtype.itemsize))
 
     # Keep the source's animation, skin, morph, texture and index buffers intact.
+    binary.extend(b"\0" * (-len(binary) % 4))
     extra = bytearray()
     for group in GROUPS:
         meshes = [m for m in doc["meshes"] if m["name"].startswith(group)]
@@ -108,11 +115,14 @@ def bake(source, target):
             if "COLOR_0" in attrs:
                 rgb = array(attrs["COLOR_0"])[:, :3]
                 values = rgb * factor
-                rgb[:] = values if rgb.dtype.kind == "f" else np.rint(values)
+                if rgb.dtype.kind == "f":
+                    rgb[:] = values
+                else:
+                    rgb[:] = np.clip(np.rint(values), 0, np.iinfo(rgb.dtype).max)
             else:
                 # Normalized bytes with an opaque fourth channel for alignment.
                 colors = np.full((n, 4), 255, dtype=np.uint8)
-                colors[:, :3] = np.rint(factor * 255)
+                colors[:, :3] = np.clip(np.rint(factor * 255), 0, 255)
                 attrs["COLOR_0"] = len(accessors)
                 accessors.append(dict(bufferView=len(views), componentType=5121,
                                       normalized=True, type="VEC4", count=n))
@@ -122,6 +132,19 @@ def bake(source, target):
 
     eyes = [m for m in doc["materials"] if m["name"].startswith(("deep_Iris", "Eyes  |"))]
     assert eyes and any(m["name"].startswith(GROUPS[0]) for m in doc["meshes"])
+    skin_ids = {i for i, m in enumerate(doc["materials"]) if m["name"] == "skin"}
+    if skin_ids:
+        face_nose = 0
+        for mesh in doc["meshes"]:
+            for prim in mesh["primitives"]:
+                if prim.get("material") not in skin_ids:
+                    continue
+                over = int((array(prim["attributes"]["POSITION"])[:, 2] > 0.101).sum())
+                if mesh["name"].startswith("Face"):
+                    face_nose += over
+                else:
+                    assert over == 0, f"Unexpected skin vertex past z=0.101 on {mesh['name']}"
+        assert face_nose > 0, "Expected Face skin vertices past z=0.101 for nose shading"
     for material in eyes:
         material["pbrMetallicRoughness"]["roughnessFactor"] = 0.24
         material["extensions"]["KHR_materials_specular"]["specularFactor"] = 1.0

@@ -314,27 +314,36 @@ function chooseIntent(
 		historyRead,
 		operations,
 	);
+	const step = historyRead
+		? repair
+			? "intake_history_repair"
+			: "intake_history"
+		: repair
+			? "intake_repair"
+			: "intake";
+	// Rebuild aliases from this attempt's evidence. The actual schema still removes
+	// history lookup after a read, and only offers currently available operations.
+	if (turn.input.codexLog && !deps.jointCodexIntake) {
+		const selection = silentIntake(data);
+		return turn
+			.choose(
+				[
+					{
+						role: "system",
+						content:
+							systemContext("dialogue.contexts.local.work-intent", {}) +
+							"\n" +
+							systemContext("dialogue.contexts.local.silent-intake", {}),
+					},
+					{ role: "user", content: JSON.stringify(selection.data) },
+				],
+				schema,
+				silentDecision(replyVariants(schema)),
+				step,
+			)
+			.then((value) => (value === "cut" ? value : selection.expand(value)));
+	}
 	if (turn.input.codexLog && !historyRead && !repair) {
-		if (!deps.jointCodexIntake) {
-			const selection = silentIntake(data);
-			return turn
-				.choose(
-					[
-						{
-							role: "system",
-							content:
-								systemContext("dialogue.contexts.local.work-intent", {}) +
-								"\n" +
-								systemContext("dialogue.contexts.local.silent-intake", {}),
-						},
-						{ role: "user", content: JSON.stringify(selection.data) },
-					],
-					schema,
-					silentDecision(replyVariants(schema)),
-					"intake",
-				)
-				.then((value) => (value === "cut" ? value : selection.expand(value)));
-		}
 		const choice = replyIntake(
 			data,
 			schema,
@@ -361,13 +370,7 @@ function chooseIntent(
 		],
 		schema,
 		undefined,
-		historyRead
-			? repair
-				? "intake_history_repair"
-				: "intake_history"
-			: repair
-				? "intake_repair"
-				: "intake",
+		step,
 	);
 }
 

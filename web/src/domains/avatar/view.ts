@@ -4,7 +4,7 @@ export type AvatarView = Readonly<{
 	x: number;
 	y: number;
 	/** Only GLB backgrounds offer shading. Older views use the studio lights. */
-	shading?: "standard" | "anime";
+	shading?: "standard" | "anime" | "plush";
 }>;
 export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
 
@@ -33,7 +33,9 @@ export function readAvatarView(kind = "live2d-hiyori"): AvatarView {
 		const framing = { zoom: saved.zoom, x: saved.x, y: saved.y };
 		if (
 			kind.startsWith("glb-") &&
-			(saved.shading === "anime" || saved.shading === "standard")
+			(saved.shading === "anime" ||
+				saved.shading === "standard" ||
+				saved.shading === "plush")
 		)
 			return { ...framing, shading: saved.shading };
 		return framing;

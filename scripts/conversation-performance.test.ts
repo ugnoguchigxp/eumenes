@@ -646,3 +646,91 @@ test("untagged inputs stay apart by SDK shape, conversation, boot and source, an
 	]);
 	expect(JSON.stringify(reply)).not.toContain("unknown-private-value");
 });
+
+test("cache diagnostics separate a zero read with identical instructions and format from new inputs and missing usage", () => {
+	const rows: ReturnType<typeof usage>[] = [];
+	function turn(
+		n: number,
+		instructions: string,
+		format: string,
+		cached: number | null,
+		failed = false,
+		bootId = "boot",
+	) {
+		const ids = { runId: "run" + n, jobId: "job" + n, bootId };
+		const attemptId = "private-attempt" + n;
+		const at = n * 100;
+		const call = {
+			...ids,
+			attemptId,
+			source: "cloud",
+			purpose: "llm",
+			phase: "generation",
+			dialogueStep: "intake",
+		};
+		if (cached !== null) rows.push(usage(attemptId, 100, cached));
+		return [
+			event(at, "dialogue.accepted", { ...ids, conversationId: "main" }),
+			event(at + 1, "inference.attempt_started", call),
+			event(at + 2, "inference.codex_input", {
+				attemptId,
+				mode: n === 1 || n === 3 ? "new" : "reset",
+				sections:
+					"wire:instructions:10:" +
+					instructions +
+					"|wire:format:2:" +
+					format +
+					"|wire:prompt:5:" +
+					n,
+			}),
+			event(
+				at + 3,
+				failed ? "inference.attempt_failed" : "inference.attempt_succeeded",
+				call,
+			),
+		];
+	}
+	const events = [
+		...turn(1, "private-i", "f", 0),
+		...turn(2, "private-i", "f", 0),
+		...turn(3, "private-i", "g", 0, true),
+		...turn(4, "private-i", "f", 90),
+		...turn(5, "private-i", "f", null),
+		...turn(6, "other", "f", null),
+		...turn(7, "other", "f", 0, false, "restart"),
+	];
+	const report = conversationPerformance(events, start, end, rows);
+	const [first, second, later] = report.observedTurns;
+	expect(first!.cacheByStep).toMatchObject([
+		{ step: "intake", head: "first_seen", mode: "new" },
+	]);
+	expect(second!.cacheByStep).toMatchObject([
+		{
+			step: "intake",
+			head: "same",
+			mode: "reset",
+			calls: 1,
+			zeroReads: 1,
+			cacheReadShare: 0,
+		},
+	]);
+	expect(later!.cacheByStep).toMatchObject([
+		{ head: "format", mode: "new", zeroReads: 1 },
+		{
+			head: "same",
+			mode: "reset",
+			calls: 2,
+			withCacheCounts: 1,
+			zeroReads: 0,
+			cacheReadShare: 0.9,
+		},
+		{
+			head: "instructions",
+			withCacheCounts: 0,
+			zeroReads: null,
+			cacheReadShare: null,
+		},
+		{ head: "first_seen", mode: "reset", zeroReads: 1 },
+	]);
+	expect(JSON.stringify(report)).not.toContain("private-");
+});

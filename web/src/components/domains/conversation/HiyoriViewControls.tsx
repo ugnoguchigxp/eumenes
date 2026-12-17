@@ -8,6 +8,12 @@ import type { AvatarBackdrop } from "./HiyoriAvatarBackground";
 /** The colour picker needs a value; it shows the gradient's centre until a colour is chosen. */
 const gradientCentre = "#293347";
 
+const shaders = [
+	["standard", "標準"],
+	["anime", "アニメ"],
+	["plush", "ぬいぐるみ"],
+] as const;
+
 export function HiyoriViewControls({
 	threeD = false,
 	view,
@@ -105,21 +111,17 @@ export function HiyoriViewControls({
 				{threeD && (
 					<fieldset className="hiyori-view-section">
 						<legend>シェーダー</legend>
-						<div className="hiyori-view-actions">
-							<button
-								type="button"
-								aria-pressed={view.shading !== "anime"}
-								onClick={() => onChange({ ...view, shading: "standard" })}
-							>
-								標準
-							</button>
-							<button
-								type="button"
-								aria-pressed={view.shading === "anime"}
-								onClick={() => onChange({ ...view, shading: "anime" })}
-							>
-								アニメ
-							</button>
+						<div className="hiyori-view-actions hiyori-shaders">
+							{shaders.map(([shading, label]) => (
+								<button
+									key={shading}
+									type="button"
+									aria-pressed={(view.shading ?? "standard") === shading}
+									onClick={() => onChange({ ...view, shading })}
+								>
+									{label}
+								</button>
+							))}
 						</div>
 					</fieldset>
 				)}

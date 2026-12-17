@@ -70,7 +70,7 @@ async function createModel(
 		lights = createStudioLighting(gl, scene, "y", 768, "avatar");
 		lights.enable(true);
 		lights.prepare(model);
-		const setAnime = createAvatarShading(model);
+		const setShading = createAvatarShading(model);
 		lights.fit(bounds);
 		gl.shadowMap.autoUpdate = true;
 		const canvas = gl.domElement;
@@ -82,7 +82,7 @@ async function createModel(
 			);
 		host.append(canvas);
 		resize();
-		let lastView: typeof defaultAvatarView | undefined;
+		let lastFraming: { zoom: number; x: number; y: number } | undefined;
 		let lastAspect = 0;
 		return {
 			canvas,
@@ -97,7 +97,7 @@ async function createModel(
 				view = defaultAvatarView,
 				cue?: AvatarCue | null,
 			) {
-				setAnime(view.shading === "anime");
+				setShading(view.shading);
 				player.update(time, action, mouth, intensity, cue);
 				const aspect = canvas.width / canvas.height;
 				const full = 1.08 * Math.max(size.y, size.x / aspect);
@@ -115,7 +115,12 @@ async function createModel(
 				camera.top = h / 2;
 				camera.bottom = -h / 2;
 				camera.updateProjectionMatrix();
-				if (lastView !== view || lastAspect !== aspect) {
+				if (
+					lastFraming?.zoom !== view.zoom ||
+					lastFraming.x !== view.x ||
+					lastFraming.y !== view.y ||
+					lastAspect !== aspect
+				) {
 					// Project the soles onto the transparent canvas's CSS background.
 					// The browser clips the shadow along with the feet on zoom.
 					const x = 100 * (0.5 + view.x);
@@ -123,7 +128,7 @@ async function createModel(
 					const rx = (size.y * 14) / w;
 					const ry = (size.y * 2.4) / h;
 					canvas.style.backgroundImage = `radial-gradient(ellipse ${rx}% ${ry}% at ${x}% ${feet}%, #06071180, #06071140 45%, transparent)`;
-					lastView = view;
+					lastFraming = { zoom: view.zoom, x: view.x, y: view.y };
 					lastAspect = aspect;
 				}
 				gl.render(scene, camera);

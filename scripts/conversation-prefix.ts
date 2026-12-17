@@ -9,7 +9,71 @@ export type PrefixInput = {
 	bootId: string | null;
 	sections?: InputSection[];
 	wire?: InputSection[];
+	wireMode?: "new" | "reset" | "append";
 };
+
+function prefixKey(call: PrefixInput) {
+	return JSON.stringify([
+		call.source,
+		call.conversationId,
+		call.bootId,
+		call.step,
+	]);
+}
+
+type HeadChange = "first_seen" | "instructions" | "format" | "same" | "unknown";
+type Sample = {
+	step: NonNullable<PrefixInput["step"]>;
+	mode: PrefixInput["wireMode"] | null;
+	head: HeadChange;
+};
+
+/** Classify the observable SDK header before slicing by turn number. A match says
+ * nothing about the provider's actual cache read or the variable prompt tail. */
+export function sdkHeads(calls: ReadonlyMap<string, PrefixInput>) {
+	const last = new Map<string, [string, string]>();
+	const samples = new Map<string, Sample>();
+	for (const [id, call] of calls) {
+		if (!call.step || !call.wire) continue;
+		const [instructions, format] = call.wire;
+		let head: HeadChange = "unknown";
+		if (
+			call.source &&
+			call.conversationId &&
+			call.bootId &&
+			!call.step.startsWith("unclassified") &&
+			instructions?.label === "instructions" &&
+			format?.label === "format"
+		) {
+			const key = prefixKey(call);
+			const prior = last.get(key);
+			head = !prior
+				? "first_seen"
+				: prior[0] !== instructions.hash
+					? "instructions"
+					: prior[1] !== format.hash
+						? "format"
+						: "same";
+			if (call.outcome === "succeeded")
+				last.set(key, [instructions.hash, format.hash]);
+		}
+		samples.set(id, { step: call.step, mode: call.wireMode ?? null, head });
+	}
+	return samples;
+}
+
+export function sdkGroups(ids: string[], samples: ReturnType<typeof sdkHeads>) {
+	const groups = new Map<string, Sample & { ids: string[] }>();
+	for (const id of ids) {
+		const sample = samples.get(id);
+		if (!sample) continue;
+		const key = JSON.stringify(sample);
+		const group = groups.get(key) ?? { ...sample, ids: [] };
+		group.ids.push(id);
+		groups.set(key, group);
+	}
+	return [...groups.values()];
+}
 
 /** Compare each successful input with the preceding success of its step within one kind.
  * Digests use a per-process key. A failed or withdrawn call may not have populated the cache.
@@ -24,12 +88,7 @@ export function prefixBreaks(calls: PrefixInput[], field: "sections" | "wire") {
 	for (const call of calls) {
 		const now = call[field];
 		if (!now?.length || call.outcome !== "succeeded") continue;
-		const key = JSON.stringify([
-			call.source,
-			call.conversationId,
-			call.bootId,
-			call.step,
-		]);
+		const key = prefixKey(call);
 		const before = last.get(key);
 		last.set(key, now);
 		if (!before) continue;

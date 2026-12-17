@@ -68,3 +68,58 @@ test("regular viewers retain the studio lights and shadow settings", () => {
 	expect(key.shadow.intensity).toBe(1);
 	rig.dispose();
 });
+
+test("prepare configures STUDIO_SHADOW_LIFT per preset and patches physical fragment shader", () => {
+	const makeRenderer = () =>
+		({
+			toneMapping: T.NoToneMapping,
+			toneMappingExposure: 1,
+			shadowMap: { enabled: false, type: T.PCFShadowMap, autoUpdate: true },
+			capabilities: { maxTextureSize: 4096, getMaxAnisotropy: () => 8 },
+		}) as unknown as T.WebGLRenderer;
+
+	const avatarMat = new T.MeshPhysicalMaterial({ name: "navy" });
+	const studioMat = new T.MeshPhysicalMaterial({ name: "navy" });
+	const avatarRig = createStudioLighting(
+		makeRenderer(),
+		new T.Scene(),
+		"y",
+		768,
+		"avatar",
+	);
+	const studioRig = createStudioLighting(makeRenderer(), new T.Scene());
+
+	avatarRig.prepare(new T.Mesh(undefined, avatarMat));
+	studioRig.prepare(new T.Mesh(undefined, studioMat));
+
+	expect(avatarMat.defines).toMatchObject({
+		STUDIO_DARK_CONTRAST: 0,
+		STUDIO_SHADOW_LIFT: 0.28,
+		STUDIO_AVATAR_RIM: 1,
+	});
+	expect(studioMat.defines).toMatchObject({
+		STUDIO_DARK_CONTRAST: 0.3,
+		STUDIO_SHADOW_LIFT: 0,
+		STUDIO_AVATAR_RIM: 0,
+	});
+
+	const shader = {
+		defines: { ...avatarMat.defines },
+		vertexShader: T.ShaderLib.physical.vertexShader,
+		fragmentShader: T.ShaderLib.physical.fragmentShader,
+		uniforms: {},
+	};
+	avatarMat.onBeforeCompile(
+		shader as Parameters<T.MeshPhysicalMaterial["onBeforeCompile"]>[0],
+		makeRenderer(),
+	);
+	expect(shader.fragmentShader).toContain("STUDIO_SHADOW_LIFT");
+	expect(shader.fragmentShader).toContain("STUDIO_AVATAR_RIM");
+	expect(shader.fragmentShader).toContain(
+		"clamp(1.0 - abs(dot(normal, geometryViewDir)), 0.0, 1.0)",
+	);
+	expect(shader.fragmentShader).toContain("darkRegion");
+
+	avatarRig.dispose();
+	studioRig.dispose();
+});

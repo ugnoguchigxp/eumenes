@@ -119,6 +119,15 @@
 	color: inherit;
 	cursor: pointer;
 }
+.hiyori-shaders {
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.hiyori-shaders button {
+	flex-basis: auto;
+	padding: 0 6px;
+	white-space: nowrap;
+}
 .hiyori-view-controls :focus-visible {
 	outline: 2px solid #acd4ff;
 	outline-offset: 2px;

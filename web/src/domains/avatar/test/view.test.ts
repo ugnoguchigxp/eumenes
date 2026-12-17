@@ -59,6 +59,12 @@ test("only GLB views restore a recognized shader, independently of framing", () 
 	expect(readAvatarView("glb-maid")).toEqual(anime);
 	expect(readAvatarView("glb-midnight")).toEqual(frame);
 	expect(readAvatarView()).toEqual(frame);
+	const plush = { ...frame, shading: "plush" } as const;
+	saveAvatarView(plush, "glb-midnight");
+	saveAvatarView(plush);
+	expect(readAvatarView("glb-midnight")).toEqual(plush);
+	expect(readAvatarView("glb-maid")).toEqual(anime);
+	expect(readAvatarView()).toEqual(frame);
 	const standard = { ...frame, shading: "standard" } as const;
 	saveAvatarView(standard, "glb-maid");
 	expect(readAvatarView("glb-maid")).toEqual(standard);
