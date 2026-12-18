@@ -175,7 +175,7 @@ export async function prepareReplyInput(
 			.said.filter((s) => s.who === "user")
 			.at(-1)?.text ?? "";
 	const recalled =
-		asks && !args.intake && experience
+		asks && !args.operation && experience
 			? deps.store.readSnapshot((db) => experience(db, c.id, words))
 			: null;
 	const receipt: { text?: string } = {};

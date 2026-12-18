@@ -10,6 +10,8 @@ export const initiativeSchema = z
 			.enum(["off", "observe", "record", "local", "external", "share"])
 			.default("off"),
 		experience: z.boolean().default(false),
+		// Permission to use the saved conversation route for discovery and experience.
+		cloudInference: z.boolean().optional(),
 		timeZone: z
 			.string()
 			.min(1)

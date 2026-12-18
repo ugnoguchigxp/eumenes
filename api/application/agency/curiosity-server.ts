@@ -59,7 +59,8 @@ export function createServerCuriosity(p: ServerPorts) {
 		inference,
 		next: () => ({
 			independent: true,
-			localOnly: true,
+			localOnly: (db) =>
+				settings.inTransaction(db).agency.initiative?.cloudInference !== true,
 			generation: idle.generation() + 1,
 			decisionId: "discovery." + crypto.randomUUID(),
 		}),
@@ -70,11 +71,13 @@ export function createServerCuriosity(p: ServerPorts) {
 		llm,
 		now: Date.now,
 		settings: (db) => settings.inTransaction(db).agency,
-		// Optional experience is private. Do not add it to foreground calls
-		// which can spill to a paid provider or a fallback route.
 		experienceAllowed(db) {
-			const route = settings.inTransaction(db).routes.llm;
-			return route.mode === "larm-only" || !route.cloudAllowed;
+			const { agency, routes } = settings.inTransaction(db);
+			return (
+				agency.initiative?.cloudInference === true ||
+				routes.llm.mode === "larm-only" ||
+				!routes.llm.cloudAllowed
+			);
 		},
 		available(db) {
 			const now = Date.now();

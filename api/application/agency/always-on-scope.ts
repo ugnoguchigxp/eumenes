@@ -415,20 +415,27 @@ export function createAgendaScope(input: {
 			: undefined;
 	let c: AgendaScope;
 	// The agenda's calls are short structured outputs; their thinking level is the saved one, like every call's.
-	const inner = deps.createLlm((request) => ({
-		decisionId: crypto.randomUUID(),
-		generation: c.generation,
-		...(c.finding &&
-		c.composing === c.finding.itemId &&
-		Object.is(request.schema, composeSchema)
-			? { localOnly: true as const }
-			: {}),
-		conversationId: id,
-		independent: true,
-		...(cfg.agency.thinkResourceId
-			? { resourceId: cfg.agency.thinkResourceId }
-			: {}),
-	}));
+	const inner = deps.createLlm((request) => {
+		const finding =
+			c.finding &&
+			c.composing === c.finding.itemId &&
+			Object.is(request.schema, composeSchema);
+		return {
+			decisionId: crypto.randomUUID(),
+			generation: c.generation,
+			conversationId: id,
+			independent: true,
+			...(finding
+				? {
+						localOnly: (db: Database) =>
+							deps.settings.inTransaction(db).agency.initiative
+								?.cloudInference !== true,
+					}
+				: cfg.agency.thinkResourceId
+					? { resourceId: cfg.agency.thinkResourceId }
+					: {}),
+		};
+	});
 	// A call that began before the user's words, a correction or a forget is stale when it returns.
 	const llm: LlmPort = {
 		async complete<T>(request: LlmRequest<T>, signal: AbortSignal) {

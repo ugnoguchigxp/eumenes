@@ -571,6 +571,7 @@ export async function replyWith(
 		runId?: string;
 		messageIds?: string[];
 		readOnly?: boolean;
+		intake?: Parameters<typeof f.host.conversationAgent.respond>[0]["intake"];
 		host?: Pick<typeof f.host, "conversationAgent">;
 		/** The host's own read tools: the names it offers (each answers `host tool`). */
 		hostTools?: readonly string[];
@@ -590,6 +591,7 @@ export async function replyWith(
 			{ role: "user", content: "## User\nfixture user" },
 		],
 		...(options.readOnly ? { readOnly: true } : {}),
+		...(options.intake ? { intake: options.intake } : {}),
 		chat: {
 			async complete(request) {
 				seen.push(request.messages.map((m) => ({ ...m })));

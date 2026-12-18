@@ -42,8 +42,8 @@ export type AgencyAttemptUsage = {
 /** The host names each call: the id must be unique per call (inference binds it to the request). */
 export type AgencyCallIdentity = {
 	independent?: true;
-	/** No external fallback is permitted for private idle observations. */
-	localOnly?: true;
+	/** Force LARM when required. A dynamic restriction is read in the request writer. */
+	localOnly?: true | ((db: Database) => boolean);
 	resourceId?: string;
 	decisionId: string;
 	/** The host's execution generation (positive); bumped when input invalidates background work. */
@@ -157,6 +157,11 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 			let requestId: string;
 			try {
 				requestId = await deps.store.write((db) => {
+					signal.throwIfAborted();
+					const localOnly =
+						typeof identity.localOnly === "function"
+							? identity.localOnly(db)
+							: identity.localOnly;
 					const id = inference.captureBackgroundControlInTransaction(db, {
 						taskId: "agency",
 						decisionId: identity.decisionId,
@@ -166,7 +171,7 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 						taskDeadline: deadline,
 						maxOutputTokens,
 						structuredOutput: true,
-						...(identity.localOnly
+						...(localOnly
 							? {}
 							: {
 									route:
@@ -188,11 +193,13 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 					return id;
 				});
 			} catch (error) {
+				signal.throwIfAborted();
 				const code = toErrorCode(error, "capture_failed");
 				logFailure("capture", code);
 				throw new LlmCallError(code, false);
 			}
 
+			signal.throwIfAborted();
 			const conversationId = identity.conversationId;
 			const prefix = identity.messages
 				? { messages: identity.messages }
