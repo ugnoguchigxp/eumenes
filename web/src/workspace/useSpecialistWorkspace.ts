@@ -50,6 +50,91 @@ function describeCommandError(error: unknown) {
 type Workspace = ReturnType<typeof useArtifactWorkspace>;
 type ToolchainLauncher = ReturnType<typeof useToolchainArtifacts>;
 
+/** Opens the specialist's artifact when its session activates and announces switches. */
+function useSpecialistSessionNotice({
+	isSuccess,
+	session,
+	entries,
+	setTarget,
+	openEntry,
+	tabOf,
+	screenBoundOf,
+}: {
+	isSuccess: boolean;
+	session: SpecialistSession | null;
+	entries: ToolchainLauncher["entries"];
+	setTarget: Workspace["setTarget"];
+	openEntry: ToolchainLauncher["openEntry"];
+	tabOf: (artifactRevisionId: string) => Workspace["tabs"][number] | undefined;
+	screenBoundOf: (artifactRevisionId: string | undefined) => boolean;
+}) {
+	const announced = useRef<{
+		id: string;
+		active: boolean;
+		artifact: string;
+	} | null>(null);
+	const loaded = useRef(false);
+	const [notice, setNotice] = useState<string | null>(null);
+	const sessionId = session?.id ?? null;
+	const sessionActive = session?.state === "active";
+	const sessionTitle = session?.title ?? "";
+	const sessionArtifact = session?.artifactRevisionId ?? "";
+	useEffect(() => {
+		if (!isSuccess) return;
+		const before = announced.current;
+		const wasActive = !!before?.active;
+		announced.current = sessionId
+			? { id: sessionId, active: sessionActive, artifact: sessionArtifact }
+			: null;
+		const fresh =
+			sessionActive && (!before || !before.active || before.id !== sessionId);
+		// On screen-bound work, the visible screen already chose the target.
+		if (fresh && !screenBoundOf(sessionArtifact)) {
+			const tab = tabOf(sessionArtifact);
+			if (tab) setTarget(tab.id, undefined);
+			else
+				openEntry(
+					entries.find(
+						(entry) => entry.artifactRevisionId === sessionArtifact,
+					) ?? {
+						artifactRevisionId: sessionArtifact,
+						title: sessionTitle,
+						launcher: undefined,
+					},
+					undefined,
+					false,
+				);
+		}
+		// Only a change after the first read is announced; a screen-bound session's switch is no news (§4.8).
+		if (loaded.current && !screenBoundOf(sessionArtifact)) {
+			// The same specialist taking another saved item is not a change of addressee.
+			if (fresh && wasActive && before?.artifact === sessionArtifact)
+				setNotice("編集する作品を切り替えました");
+			else if (fresh)
+				setNotice(`サブエージェントに切り替えます（${sessionTitle}）`);
+			else if (wasActive && !sessionActive) setNotice("通常の会話に戻りました");
+		}
+		loaded.current = true;
+	}, [
+		isSuccess,
+		sessionId,
+		sessionActive,
+		sessionTitle,
+		sessionArtifact,
+		setTarget,
+		openEntry,
+		entries,
+		tabOf,
+		screenBoundOf,
+	]);
+	useEffect(() => {
+		if (!notice) return;
+		const timer = setTimeout(() => setNotice(null), noticeMs);
+		return () => clearTimeout(timer);
+	}, [notice]);
+	return [notice, setNotice] as const;
+}
+
 /**
  * The conversation's specialist session on the workspace: who the user is talking to, the
  * switch notice, opening and closing the specialist's artifact (with the screens that belong to
@@ -116,70 +201,15 @@ export function useSpecialistWorkspace({
 	}, [refetchSession]);
 
 	// The specialist's artifact opens when its session becomes active and shows the draft.
-	const announced = useRef<{
-		id: string;
-		active: boolean;
-		artifact: string;
-	} | null>(null);
-	const loaded = useRef(false);
-	const [notice, setNotice] = useState<string | null>(null);
-	const sessionId = session?.id ?? null;
-	const sessionActive = session?.state === "active";
-	const sessionTitle = session?.title ?? "";
-	const sessionArtifact = session?.artifactRevisionId ?? "";
-	useEffect(() => {
-		if (!query.isSuccess) return;
-		const before = announced.current;
-		const wasActive = !!before?.active;
-		announced.current = sessionId
-			? { id: sessionId, active: sessionActive, artifact: sessionArtifact }
-			: null;
-		const fresh =
-			sessionActive && (!before || !before.active || before.id !== sessionId);
-		// On screen-bound work, the visible screen already chose the target.
-		if (fresh && !screenBoundOf(sessionArtifact)) {
-			const tab = tabOf(sessionArtifact);
-			if (tab) setTarget(tab.id, undefined);
-			else
-				openEntry(
-					toolchain.entries.find(
-						(entry) => entry.artifactRevisionId === sessionArtifact,
-					) ?? {
-						artifactRevisionId: sessionArtifact,
-						title: sessionTitle,
-						launcher: undefined,
-					},
-					undefined,
-					false,
-				);
-		}
-		// Only a change after the first read is announced; a screen-bound session's switch is no news (§4.8).
-		if (loaded.current && !screenBoundOf(sessionArtifact)) {
-			// The same specialist taking another saved item is not a change of addressee.
-			if (fresh && wasActive && before?.artifact === sessionArtifact)
-				setNotice("編集する作品を切り替えました");
-			else if (fresh)
-				setNotice(`サブエージェントに切り替えます（${sessionTitle}）`);
-			else if (wasActive && !sessionActive) setNotice("通常の会話に戻りました");
-		}
-		loaded.current = true;
-	}, [
-		query.isSuccess,
-		sessionId,
-		sessionActive,
-		sessionTitle,
-		sessionArtifact,
+	const [notice, setNotice] = useSpecialistSessionNotice({
+		isSuccess: query.isSuccess,
+		session,
+		entries: toolchain.entries,
 		setTarget,
 		openEntry,
-		toolchain.entries,
 		tabOf,
 		screenBoundOf,
-	]);
-	useEffect(() => {
-		if (!notice) return;
-		const timer = setTimeout(() => setNotice(null), noticeMs);
-		return () => clearTimeout(timer);
-	}, [notice]);
+	});
 
 	const run = useCallback(
 		async (
@@ -256,7 +286,7 @@ export function useSpecialistWorkspace({
 				});
 			else close(tabId);
 		},
-		[close, requestClose],
+		[close, requestClose, setNotice],
 	);
 	// The session ended elsewhere while asking: nothing is left to discard.
 	const confirming = asking && asking.sessionId === session?.id ? asking : null;

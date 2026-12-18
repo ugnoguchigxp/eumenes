@@ -3,58 +3,107 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../infrastructure/sqlite";
-import { migrations, type Runner } from "../../domains/claude-code";
-import type { Host, Work } from "../../domains/claude-code/contracts";
-import { recoverStopped } from "../../domains/claude-code/driver";
-import { pending, read, save } from "../../domains/claude-code/repository";
+import {
+	createCapabilities,
+	migrations as capabilityMigrations,
+} from "../../domains/capabilities";
+import {
+	createClaudeCode,
+	migrations,
+	type Host,
+	type Runner,
+} from "../../domains/claude-code";
+import type { DecisionInference } from "../../domains/inference";
 import {
 	migrations as kanbanMigrations,
 	readWorkspaceGuards,
 } from "../../domains/kanban";
-import { migrations as queueMigrations } from "../../domains/queue";
+import {
+	createQueue,
+	migrations as queueMigrations,
+} from "../../domains/queue";
 import { claudeWorkspace } from "./claude-code-task-adapter";
 
 const dirs: string[] = [];
-afterEach(() => {
+const stores: Array<ReturnType<typeof openStore>> = [];
+afterEach(async () => {
+	for (const store of stores.splice(0)) await store.close();
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });
 });
 
 /** A conversation's ordinary work that ended interrupted without its stop confirmed, holding the folder. */
-async function setup() {
+async function setup(runner: Runner) {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-claude-ordinary-"));
 	dirs.push(dir);
 	const store = openStore(join(dir, "db"), [
+		...capabilityMigrations,
 		...queueMigrations,
 		...migrations,
 		...kanbanMigrations,
 	]);
+	stores.push(store);
+	const queue = createQueue(store);
+	const capabilities = createCapabilities(store, new Set(["claude-code"]));
+	const inference = {
+		captureUserControlInTransaction: () => "request",
+		executeControl: async () => ({
+			requestId: "request",
+			attemptId: "attempt",
+			value: JSON.stringify({}),
+		}),
+		acceptInTransaction: () => true,
+	} satisfies DecisionInference;
+	const service = createClaudeCode({
+		store,
+		queue,
+		capabilities,
+		inference,
+		runner,
+		now: () => 2,
+	});
 	const workspace = claudeWorkspace("eumenes")!;
-	const host = { workspace } as unknown as Host;
+	service.configure({
+		workspace,
+		deliverInTransaction: () => true,
+		validSourceInTransaction: () => true,
+	} as unknown as Host);
 	const id = crypto.randomUUID();
 	const executionId = crypto.randomUUID();
 	await store.write((db) => {
 		expect(workspace.hold(db, id)).toBe(true);
 		workspace.release(db, id, false);
-		save(
-			db,
-			{
+		db.query(
+			"INSERT INTO claude_code_work(id,pending,updated_at,data) VALUES(?,1,1,?)",
+		).run(
+			id,
+			JSON.stringify({
 				id,
+				revision: 1,
 				source: { conversationId: "main", messageId: "m", runId: "r" },
 				status: "interrupted",
 				stop: "unconfirmed",
 				executionId,
 				holdsWorkspace: false,
-			} as unknown as Work,
-			1,
+				deadline: 1000,
+			}),
 		);
 	});
 	const guards = () =>
 		store.readSnapshot((db) => readWorkspaceGuards(db, "eumenes"));
-	return { store, host, id, executionId, guards };
+	const readWork = () =>
+		store.readSnapshot((db) => {
+			const row = db
+				.query<{ pending: number; data: string }, [string]>(
+					"SELECT pending,data FROM claude_code_work WHERE id=?",
+				)
+				.get(id);
+			return row ? { pending: row.pending, work: JSON.parse(row.data) } : null;
+		});
+	return { service, id, executionId, guards, readWork };
 }
 
-const runner = (state: "stopped" | "failed" | "running" | "unknown") =>
+const makeRunner = (state: "stopped" | "failed" | "running" | "unknown") =>
 	({
 		ready: () => true,
 		async inspect(id: string) {
@@ -68,27 +117,29 @@ const runner = (state: "stopped" | "failed" | "running" | "unknown") =>
 	}) as unknown as Runner;
 
 test("an ordinary work's unconfirmed stop stays pending and frees the folder once the runner reports it stopped", async () => {
-	const { store, host, id, executionId, guards } = await setup();
-	expect(guards()).toMatchObject([{ state: "unknown" }]);
-	expect(store.readSnapshot((db) => pending(db)).map((w) => w.id)).toEqual([
-		id,
-	]);
-	expect(await recoverStopped(store, host, runner("failed"), id, () => 2)).toBe(
-		true,
+	const { service, executionId, guards, readWork } = await setup(
+		makeRunner("failed"),
 	);
+	expect(guards()).toMatchObject([{ state: "unknown" }]);
+	expect(readWork()?.pending).toBe(1);
+	await service.recover();
 	expect(guards()).toEqual([]);
-	const work = store.readSnapshot((db) => read(db, id))!;
-	expect(work).toMatchObject({ stop: "confirmed", status: "interrupted" });
-	expect(work.observation?.executionId).toBe(executionId);
-	expect(store.readSnapshot((db) => pending(db))).toEqual([]);
+	const saved = readWork()!;
+	expect(saved.pending).toBe(0);
+	expect(saved.work).toMatchObject({
+		stop: "confirmed",
+		status: "interrupted",
+	});
+	expect(saved.work.observation?.executionId).toBe(executionId);
+	await service.close();
 });
 
 test("the folder stays held while the runner cannot prove the execution stopped", async () => {
-	const { store, host, id, guards } = await setup();
-	for (const state of ["running", "unknown"] as const)
-		expect(await recoverStopped(store, host, runner(state), id, () => 2)).toBe(
-			false,
-		);
-	expect(guards()).toMatchObject([{ state: "unknown" }]);
-	expect(store.readSnapshot((db) => read(db, id))?.stop).toBe("unconfirmed");
+	for (const state of ["running", "unknown"] as const) {
+		const { service, guards, readWork } = await setup(makeRunner(state));
+		await service.recover();
+		expect(guards()).toMatchObject([{ state: "unknown" }]);
+		expect(readWork()?.work.stop).toBe("unconfirmed");
+		await service.close();
+	}
 });
