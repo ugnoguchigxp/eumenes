@@ -10,16 +10,9 @@ import {
 	WebGLRenderer,
 	type Object3D,
 } from "three";
-import {
-	disposeObject,
-	parseEmbeddedGlb,
-} from "../../../components/domains/glb-scene";
-import {
-	passage,
-	photosphereRadius,
-	type Asset,
-	type Traffic,
-} from "./traffic";
+import { disposeObject } from "../../../components/domains/glb-scene";
+import { buildCraft } from "./craft";
+import { passage, photosphereRadius, type Traffic } from "./traffic";
 import { passing, type SpaceFrame } from "./voyage";
 
 type Pose = NonNullable<ReturnType<typeof passage>>["main"];
@@ -48,12 +41,10 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	let aspect = 1;
 	let current: SpaceFrame | undefined;
 	let plan: Traffic | undefined;
-	let pending: AbortController | undefined;
 	let landmark: Object3D | undefined;
 	let ship: Object3D | undefined;
 
 	function release() {
-		pending?.abort();
 		for (const model of [landmark, ship]) {
 			if (!model) continue;
 			scene.remove(model);
@@ -105,33 +96,26 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			dispose();
 		}
 	}
-	async function load(name: Asset, signal: AbortSignal) {
+	/** The facility and the ship are built from the system's numbers, at once: no file is fetched. */
+	function build(next: Traffic) {
 		try {
-			const response = await fetch(`/backdrops/${name}.glb`, { signal });
-			if (!response.ok) return;
-			const bytes = await response.arrayBuffer();
-			if (signal.aborted) return;
-			const { scene: model } = await parseEmbeddedGlb(bytes);
-			if (signal.aborted || lost) {
-				disposeObject(model);
-				return;
-			}
-			if (name === "Swarm") {
-				// The sky supplies the visible star. Only depth hides sails behind its disc.
+			landmark = buildCraft(next.landmark, next.design);
+			if (next.landmark === "Swarm") {
+				// The sky supplies the visible star. Only depth hides collectors behind its disc.
 				const occluder = new Mesh(
 					new SphereGeometry(photosphereRadius, 32, 16),
 					new MeshBasicMaterial({ colorWrite: false }),
 				);
 				occluder.renderOrder = -1;
-				model.add(occluder);
+				landmark.add(occluder);
 			}
-			if (name === plan?.landmark) landmark = model;
-			else ship = model;
-			scene.add(model);
-			// Reduced motion has no next animation frame. Use the exact same frozen clock.
-			paint();
+			scene.add(landmark);
+			if (next.ship) {
+				ship = buildCraft(next.ship, next.shipDesign);
+				scene.add(ship);
+			}
 		} catch {
-			// One missing or cancelled file leaves the other model and the voyage running.
+			// A craft that cannot be built leaves the sky running without it.
 		}
 	}
 	canvas.addEventListener("webglcontextlost", whenLost);
@@ -147,9 +131,7 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			if (plan !== next) {
 				release();
 				plan = next;
-				pending = new AbortController();
-				void load(plan.landmark, pending.signal);
-				if (plan.ship) void load(plan.ship, pending.signal);
+				build(plan);
 			}
 			current = frame;
 			paint();

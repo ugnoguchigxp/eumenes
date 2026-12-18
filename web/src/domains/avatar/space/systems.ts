@@ -47,6 +47,22 @@ export type WorldShape = {
 	caps: number;
 };
 
+/**
+ * Air seen from space. It scatters the star's light in its own colour, most where the eye looks
+ * through the most of it (towards the edge of the globe); it dims and reddens the light that
+ * reaches the ground through it; and above the edge it shows as a thin band against space.
+ */
+export type Air = {
+	/** The colour the air scatters; the light passing through it loses most of this colour. */
+	colour: Rgb;
+	/** How thick it is straight up from the ground (optical depth): 0.1 thin, 1 the ground half hidden. */
+	depth: number;
+	/** How fast it thins with height, in the world's radii (scale height). */
+	height: number;
+	/** How the top of the cloud or ground darkens towards the edge: 1 not at all, more for more (Minnaert's k). */
+	darkening: number;
+};
+
 export type World = {
 	kind: WorldKind;
 	/** The centre: 1 is the edge of the area, across and up. Beyond 1 it is off the screen. */
@@ -57,9 +73,8 @@ export type World = {
 	/** The four colours the surface is painted from; what each is for depends on the kind. */
 	paint: readonly [Rgb, Rgb, Rgb, Rgb];
 	shape: WorldShape;
-	/** The colour of the air along the lit edge, and how much air there is (0: none). */
-	air: Rgb;
-	haze: number;
+	/** The world's air; null where it has none worth seeing, as the Moon, Io and Europa. */
+	air: Air | null;
 	/** The light of molten rock on the night side; null where nothing glows. */
 	ember: Rgb | null;
 	/** How much of the sky is cloud (0: none), and how strongly the ground's height catches the light. */
@@ -172,7 +187,7 @@ function look(
 	between: (from: number, to: number) => number,
 ): Pick<
 	World,
-	"paint" | "shape" | "air" | "haze" | "ember" | "clouds" | "relief" | "gloss"
+	"paint" | "shape" | "air" | "ember" | "clouds" | "relief" | "gloss"
 > {
 	const shape: WorldShape = {
 		scale: between(1.2, 2.6),
@@ -198,8 +213,13 @@ function look(
 				tone(sea, 0.1, between(0.9, 0.96)),
 			],
 			shape,
-			air: tone(sea - 5, 0.6, 0.7),
-			haze: between(0.6, 1),
+			// The sky scatters blue, as Earth's does, whatever colour its seas are.
+			air: {
+				colour: tone(sea - 5, 0.6, 0.66),
+				depth: between(0.09, 0.16),
+				height: 0.022,
+				darkening: 1,
+			},
 			clouds: between(0.2, 0.6),
 			relief: 0.05,
 			gloss: 1,
@@ -222,8 +242,13 @@ function look(
 				craters: between(0.08, 0.3),
 				caps: random() < 0.7 ? between(0.04, 0.14) : 0,
 			},
-			air: tone(sand + 8, 0.35, 0.68),
-			haze: between(0.2, 0.45),
+			// Thin air full of fine dust, as on Mars: a pale tan haze along the edge.
+			air: {
+				colour: tone(sand + 8, 0.3, 0.7),
+				depth: between(0.05, 0.13),
+				height: 0.014,
+				darkening: 1,
+			},
 			clouds: random() < 0.4 ? between(0.04, 0.1) : 0,
 			relief: 0.05,
 		};
@@ -245,8 +270,8 @@ function look(
 				level: between(0, 1),
 				storms: between(0, 0.3),
 			},
-			air: tone(sulphur, 0.3, 0.7),
-			haze: between(0.05, 0.2),
+			// Io's air is far too thin to see.
+			air: null,
 			ember: tone(between(8, 24), 0.95, 0.58),
 		};
 	}
@@ -254,6 +279,8 @@ function look(
 		// Europa, Enceladus, Pluto: pale ice, regions stained red-brown, faint wandering
 		// fractures, smooth plains of fresh frost.
 		const frost = between(190, 225);
+		// One world in four keeps a little air.
+		const hazy = Math.max(0, between(-3, 1));
 		return {
 			...plain,
 			paint: [
@@ -272,8 +299,15 @@ function look(
 				craters: random() < 0.5 ? between(0.08, 0.25) : 0,
 				caps: between(0.03, 0.2),
 			},
-			air: tone(frost, 0.3, 0.8),
-			haze: between(0.05, 0.25),
+			// Most icy moons have no air; a world like Pluto keeps thin layers of blue haze, high up.
+			air: hazy
+				? {
+						colour: tone(frost - 5, 0.45, 0.68),
+						depth: 0.03 + 0.08 * hazy,
+						height: 0.05,
+						darkening: 1,
+					}
+				: null,
 			relief: 0.04,
 			gloss: between(0.2, 0.4),
 		};
@@ -297,8 +331,7 @@ function look(
 				rough: between(0.5, 0.6),
 				craters: between(0.35, 0.9),
 			},
-			air: tone(rock, 0.1, 0.6),
-			haze: between(0, 0.06),
+			air: null,
 			relief: 0.12,
 		};
 	}
@@ -328,8 +361,13 @@ function look(
 				storms: between(0.03, 0.14),
 				craters: between(2, 4),
 			},
-			air: tone(hue, 0.3, 0.75),
-			haze: between(0.7, 1),
+			// High haze over the cloud tops: the edge of the disc is soft and darker.
+			air: {
+				colour: tone(hue, 0.3, 0.75),
+				depth: between(0.15, 0.3),
+				height: 0.012,
+				darkening: 1.15,
+			},
 		};
 	}
 	// Uranus, Neptune, Titan, Venus: all haze, with little to see in it.
@@ -359,8 +397,14 @@ function look(
 			storms: between(0, 0.1),
 			craters: between(1.5, 3),
 		},
-		air: tone(hue, 0.45, 0.75),
-		haze: between(0.8, 1),
+		// Deep haze, as Titan's and Venus's: it hides most of what is below and stands well above
+		// the disc as a wide soft band.
+		air: {
+			colour: tone(hue, 0.45, 0.72),
+			depth: between(0.4, 0.75),
+			height: 0.018,
+			darkening: 1.05,
+		},
 	};
 }
 

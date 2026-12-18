@@ -5,9 +5,9 @@ import { jump, passing, type SpaceFrame } from "./voyage";
 const landmarks = ["Station", "Cruiser", "Colony", "Gate", "Swarm"] as const;
 const ships = ["Shuttle", "Freighter", "Courier", "Tug"] as const;
 type Landmark = (typeof landmarks)[number];
-export type Asset = Landmark | (typeof ships)[number];
 
-// The opening between the innermost sails in the centred GLB.
+// The star's radius inside the swarm, whose farthest collector is 1 away: no collector is nearer
+// than `SWARM_INNER` (craft/swarm.ts), so the star never cuts through one.
 export const photosphereRadius = 0.78;
 const closeSunRadius = 0.26 * photosphereRadius;
 
@@ -79,6 +79,9 @@ export function traffic(seed: number, system: StarSystem) {
 		top = Math.min(top, body.y - size - radius - 0.04);
 	}
 	const y = bottom + up * Math.max(0.04, top - bottom);
+	// Which facility and which ship of their kinds: each is built from its own number.
+	const design = Math.floor(random() * 2 ** 31);
+	const shipDesign = Math.floor(random() * 2 ** 31);
 	return {
 		system:
 			landmark === "Swarm" ? withRoomForSwarm(system, side, random) : system,
@@ -90,6 +93,8 @@ export function traffic(seed: number, system: StarSystem) {
 		x,
 		y,
 		distance,
+		design,
+		shipDesign,
 	};
 }
 

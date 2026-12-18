@@ -384,6 +384,7 @@ uniform vec4 form${i};
 uniform vec4 ring${i};
 uniform vec4 look${i};
 uniform vec4 air${i};
+uniform vec2 shell${i};
 uniform vec3 ember${i};
 uniform vec3 dust${i};
 uniform sampler2D skin${i};`,
@@ -408,10 +409,16 @@ float lanes(float far, vec4 r, float own) {
 			* smoothstep(0.0, 0.02, abs(part - fract(own * 0.71 + 0.3))))
 		* smoothstep(0.0, 0.06, part) * (1.0 - smoothstep(0.94, 1.0, part));
 }
-// g: centre, radius, how much shows. f: turning, lean, relief, cloud. r: the ring. k: air, seed
-// and one step across and up the painted picture. air: its colour, and how the surface shines
-// (1: its water mirrors the star; less: all of it has a dull sheen; 0: not at all).
-void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec3 ember, vec3 dust, sampler2D skin,
+// How much more air the eye or the light passes through, slanting at this cosine, than straight
+// up: for a thin shell round a sphere it stays finite at the horizon (about sqrt(pi / 2H)).
+float slant(float cosine, float lowest) {
+	return 1.0 / (max(cosine, 0.0) + lowest);
+}
+// g: centre, radius, how much shows. f: turning, lean, relief, cloud. r: the ring. k: the air's
+// depth (0: no air), seed and one step across and up the painted picture. air: the colour the air
+// scatters, and how the surface shines (1: its water mirrors the star; less: all of it has a dull
+// sheen; 0: not at all). h: how fast the air thins with height, and how the top darkens to the edge.
+void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec2 h, vec3 ember, vec3 dust, sampler2D skin,
 	inout vec3 colour, inout float cover) {
 	if (g.w <= 0.0) return;
 	vec2 d = (at - g.xy) / g.z;
@@ -424,12 +431,25 @@ void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec3 ember, vec3 dust, samp
 	vec3 axis = vec3(-sin(f.y) * cos(r.z), cos(f.y) * cos(r.z), sin(r.z));
 	// About a pixel and a half, in this world's own radius.
 	float edge = 1.5 / (g.z * frame.y);
-	if (reach > 1.0 - edge) {
-		// The air beyond the edge: a thin bright line and a wider faint one, on the star's side.
-		// It begins under the world's own soft edge, so no dark line parts the two.
-		float out_ = min(0.0, 1.0 - reach);
-		colour += air.rgb * sunlight * g.w * k.x * smoothstep(-0.4, 0.5, dot(d / reach, light.xy))
-			* (0.5 * exp(out_ * 30.0) + 0.14 * exp(out_ * 8.0));
+	float depth = k.x;
+	// The colours the air takes out of light that passes through it: most of its own colour.
+	vec3 loses = air.rgb / max(max(air.r, air.g), max(air.b, 0.001));
+	// The air at the horizon, and how far past the edge of night its upper part still sees the star.
+	float lowest = sqrt(h.x * 0.6366198);
+	float twilight = sqrt(2.0 * h.x);
+	if (depth > 0.0 && reach > 1.0 - edge && reach < 1.0 + h.x * 6.0) {
+		// Above the edge the eye looks along the air, through far more of it than from above: a
+		// thin band against space, brightest at the ground and fading over a few scale heights,
+		// lit where the star stands over that part of the edge, and in the colour the light has
+		// left after its own way through the air.
+		float above = max(0.0, reach - 1.0);
+		float along = depth * sqrt(6.2831853 / h.x) * exp(-above / h.x);
+		vec3 edgeUp = vec3(d / max(reach, 0.0001), 0.0);
+		float over = dot(edgeUp, light);
+		vec3 through = exp(-depth * loses * slant(over, lowest));
+		float band = (1.0 - exp(-along)) * smoothstep(-twilight, twilight + 0.25, over);
+		colour += air.rgb * sunlight * through * band * g.w * 0.9;
+		cover = max(cover, (1.0 - exp(-along * 0.5)) * g.w * 0.6);
 	}
 	if (reach < 1.0 + edge) {
 		vec3 n = vec3(d, sqrt(max(0.0, 1.0 - span)));
@@ -470,38 +490,54 @@ void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec3 ember, vec3 dust, samp
 		}
 		float towards = dot(p, sunward);
 		float facing = smoothstep(-0.1, 0.4, towards);
-		// Air carries the light a little way round the edge of night; bare rock has a hard edge.
-		float wrap = 0.03 + 0.15 * k.x;
-		// Bare rock is lit almost evenly up to the edge of night, as the Moon is; a world with air
-		// is brightest under the star and dims round the globe.
-		float day = pow(clamp((towards + wrap) / (1.0 + wrap), 0.0, 1.0),
-			mix(0.5, 0.85, min(1.0, k.x * 1.5)));
 		// Ground that leans to the star is brighter and ground that leans away darker; the lower
 		// the star stands over a place, the longer the shade of its hills.
-		day *= clamp(1.0 + (dot(up, sunward) - towards) * 1.3 / (0.45 + max(towards, 0.0)), 0.3, 1.5);
+		float hills = clamp(1.0 + (dot(up, sunward) - towards) * 1.3 / (0.45 + max(towards, 0.0)), 0.3, 1.5);
+		float view = max(n.z, 0.0);
+		float day;
+		vec3 reaching = sunlight;
+		vec3 seen = vec3(1.0);
+		vec3 glow = vec3(0.0);
+		if (depth <= 0.0) {
+			// Bare rock in empty space, as the Moon: its dust throws the light back towards where it
+			// came from, so the disc is almost as bright at its edge as in its middle
+			// (Lommel-Seeliger), and night begins at a hard line: no air carries light past it.
+			float lit = max(towards, 0.0);
+			day = min(1.35, 2.0 * lit / (lit + view + 0.0001)) * smoothstep(0.0, 0.015, towards);
+		} else {
+			// A world with air: the ground (or the top of the cloud) darkens towards the edge, as it
+			// is lit and seen more and more aslant (Minnaert).
+			day = pow(max(towards, 0.0), h.y) * pow(max(view, 0.05), h.y - 1.0);
+			// The star's light comes down through the air: dimmer and redder the lower it stands.
+			reaching = sunlight * exp(-depth * loses * slant(towards, lowest));
+			// What leaves the ground passes the air again on its way to the eye, most aslant at the edge.
+			float sight = depth * slant(view, lowest);
+			seen = exp(-sight * loses);
+			// The air itself scatters the light in its colour, the more the more of it the eye looks
+			// through. Its upper part still sees the star a little past the edge of night, in the
+			// red that is left of the light at the end of its long way through the air.
+			float above = smoothstep(-twilight, 0.3, towards);
+			vec3 sky = sunlight * exp(-depth * loses * slant(towards + twilight, lowest));
+			glow = air.rgb * sky * (1.0 - exp(-sight)) * above * 0.95;
+		}
+		day *= hills;
 		if (r.w > 0.0) {
 			// The ring's shadow: follow the light back from this place to the ring's plane.
-			float slant = dot(light, axis);
-			float back = -dot(n, axis) / (abs(slant) < 0.02 ? 0.02 : slant);
+			float slant_ = dot(light, axis);
+			float back = -dot(n, axis) / (abs(slant_) < 0.02 ? 0.02 : slant_);
 			if (back > 0.0) day *= 1.0 - 0.8 * lanes(length(n + back * light), r, k.y);
 		}
-		// The last light before night is reddened where there is air for it to pass through.
-		float dusk = k.x * (1.0 - smoothstep(0.0, 0.35, towards + wrap));
-		vec3 body = mix(paint * shaded, vec3(0.9), veil)
-			* mix(sunlight, sunlight * vec3(1.0, 0.7, 0.5), dusk * 0.7) * (0.015 + 1.45 * day);
+		vec3 body = mix(paint * shaded, vec3(0.9), veil) * reaching * (0.015 + 1.45 * day);
 		if (air.w > 0.0) {
 			// The star's own image: sharp on open water, a wide dull sheen on ice.
 			float wet = air.w > 0.5
 				? (1.0 - smoothstep(0.5, 0.515, ground.a)) * (1.0 - veil) : 1.0;
 			float mirror = max(dot(n, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0);
-			body += sunlight * pow(mirror, air.w > 0.5 ? 70.0 : 10.0) * wet * air.w * 0.7 * facing;
+			body += reaching * pow(mirror, air.w > 0.5 ? 70.0 : 10.0) * wet * air.w * 0.7 * facing;
 		}
 		// Molten rock shows in the dark.
 		body += ember * ground.a * ground.a * (1.0 - 0.85 * facing);
-		// The air: a bright edge on the lit side, and a thin line of it carried past the edge of night.
-		float limb = 1.0 - n.z;
-		body += air.rgb * sunlight * k.x * (pow(limb, 2.5) * (0.1 + 0.9 * facing) * 0.8
-			+ pow(limb, 6.0) * smoothstep(-0.45, 0.0, towards) * 0.5);
+		body = body * seen + glow;
 		// Bright places roll off softly towards white and never reach it.
 		body = 1.0 - exp(-body * 1.35);
 		float solid = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, reach)) * g.w;
@@ -510,11 +546,11 @@ void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec3 ember, vec3 dust, samp
 	}
 	if (r.w > 0.0 && reach < r.y) {
 		// Where this pixel meets the ring's plane.
-		float depth = -(axis.x * d.x + axis.y * d.y) / axis.z;
-		vec3 q = vec3(d, depth);
+		float plane = -(axis.x * d.x + axis.y * d.y) / axis.z;
+		vec3 q = vec3(d, plane);
 		float far = length(q);
 		// Behind the world the ring is hidden.
-		if (far > r.x && far < r.y && (span > 1.0 || depth > 0.0)) {
+		if (far > r.x && far < r.y && (span > 1.0 || plane > 0.0)) {
 			float solid = lanes(far, r, k.y) * g.w;
 			// The world's shadow falls across the far side of the ring.
 			float along = dot(q, light);
@@ -555,7 +591,7 @@ void main() {
 ${worlds
 	.map(
 		(i) =>
-			`	world(globe${i}, form${i}, ring${i}, look${i}, air${i}, ember${i}, dust${i}, skin${i}, colour, cover);`,
+			`	world(globe${i}, form${i}, ring${i}, look${i}, air${i}, shell${i}, ember${i}, dust${i}, skin${i}, colour, cover);`,
 	)
 	.join("\n")}
 	// A grain too fine to see keeps the wide glows from showing as steps.

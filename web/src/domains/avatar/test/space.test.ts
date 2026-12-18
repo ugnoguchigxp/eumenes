@@ -74,7 +74,7 @@ test("every system has one to three worlds in calm colours, the largest beside t
 			// Pure colour mixed with grey: no channel is fully on or off.
 			for (const colour of [
 				...world.paint,
-				world.air,
+				...(world.air ? [world.air.colour] : []),
 				...(world.ember ? [world.ember] : []),
 				...(world.ring ? [world.ring.colour] : []),
 			])
@@ -115,7 +115,7 @@ test("no two worlds are alike: each has colours and a surface of its own", () =>
 		}
 	expect(twins).toBe(0);
 	// The values that shape a surface stay where its painting expects them.
-	for (const { shape, kind, clouds, relief, haze, ember } of worlds) {
+	for (const { shape, kind, clouds, relief, air, ember } of worlds) {
 		for (const value of Object.values(shape)) {
 			expect(Number.isFinite(value)).toBe(true);
 			expect(value).toBeGreaterThanOrEqual(0);
@@ -123,13 +123,30 @@ test("no two worlds are alike: each has colours and a surface of its own", () =>
 		expect(shape.rough).toBeLessThan(0.65);
 		expect(shape.caps).toBeLessThanOrEqual(0.3);
 		expect(clouds).toBeLessThanOrEqual(0.6);
-		expect(haze).toBeLessThanOrEqual(1);
+		// Bare rock, Io and most icy moons have no air; seas, dust and every cloud world have.
+		if (kind === "barren" || kind === "volcanic") expect(air).toBeNull();
+		else if (kind !== "ice") expect(air).not.toBeNull();
+		if (air) {
+			expect(air.depth).toBeGreaterThan(0);
+			expect(air.depth).toBeLessThan(1);
+			expect(air.height).toBeLessThanOrEqual(0.05);
+		}
 		// Only a world of volcanoes glows, and cloud worlds have no ground to cast shade.
 		expect(ember !== null).toBe(kind === "volcanic");
 		if (kind === "gas" || kind === "haze" || kind === "volcanic")
 			expect(relief).toBe(0);
 		else expect(relief).toBeGreaterThan(0);
 	}
+});
+
+test("of the icy worlds about one in four keeps thin air, as Pluto does; the rest have none", () => {
+	const ice = Array.from({ length: 400 }, (_, index) => createSystem(5, index))
+		.flatMap((system) => system.worlds)
+		.filter((world) => world.kind === "ice");
+	const hazy = ice.filter((world) => world.air).length / ice.length;
+	expect(ice.length).toBeGreaterThan(80);
+	expect(hazy).toBeGreaterThan(0.12);
+	expect(hazy).toBeLessThan(0.4);
 });
 
 test("the largest world is of every kind in turn and never the same kind twice in a row", () => {

@@ -281,3 +281,16 @@ test("tunnel duration does not advance the gate crossing", () => {
 		expect(pose.vessel!.y).toBeCloseTo(pose.main.y);
 	}
 });
+
+test("each system builds its own facility and ship: the numbers they are built from differ", () => {
+	const designs = new Set<number>();
+	const ships = new Set<number>();
+	for (let index = 0; index < 40; index++) {
+		const plan = traffic(7, createSystem(7, index));
+		expect(Number.isInteger(plan.design)).toBe(true);
+		designs.add(plan.design);
+		ships.add(plan.shipDesign);
+	}
+	expect(designs.size).toBe(40);
+	expect(ships.size).toBe(40);
+});

@@ -279,7 +279,7 @@ async function modelPixels(page: Page) {
 		if (x < 0.3 || x > 0.7) {
 			// The ship and the larger model have a band of empty sky between them.
 			const row = Math.floor(i / 3 / info.width);
-			if (below || (lastRow >= 0 && row - lastRow > 20)) below++;
+			if (below || (lastRow >= 0 && row - lastRow > 4)) below++;
 			else side++;
 			lastRow = row;
 		} else middle++;
@@ -336,12 +336,10 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 	try {
 		await page.route("http://127.0.0.1/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
-			if (/^\/backdrops\/[A-Za-z]+\.glb$/.test(path)) {
+			// Nothing of the voyage is a file: any model asked for is a mistake.
+			if (path.endsWith(".glb")) {
 				requested.push(path);
-				return route.fulfill({
-					path: resolve("web/public", "." + path),
-					contentType: "model/gltf-binary",
-				});
+				return route.abort();
 			}
 			if (path === "/fixture.js")
 				return route.fulfill({
@@ -402,10 +400,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		const departing = await modelPixels(page);
 		expect(departing.below).toBeGreaterThan(100);
 		expect(departing.middle).toBe(0);
-		expect(requested.slice().sort()).toEqual([
-			"/backdrops/Courier.glb",
-			"/backdrops/Cruiser.glb",
-		]);
+		// The cruiser and the courier are built in the page: no file is fetched for them.
+		expect(requested).toEqual([]);
 		const coasting = await sky(page, "coast");
 		// Dark space with a lit world in it, and nothing glaring.
 		expect(coasting.red + coasting.green + coasting.blue).toBeLessThan(185);
@@ -442,10 +438,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		);
 		await sky(page, "arrival");
 		await page.waitForTimeout(3000);
-		expect(requested.slice(2).sort()).toEqual([
-			"/backdrops/Colony.glb",
-			"/backdrops/Tug.glb",
-		]);
+		expect(requested).toEqual([]);
 		const fleet = await modelPixels(page);
 		expect(fleet.side).toBeGreaterThan(1000);
 		expect(fleet.below).toBeGreaterThan(100);
@@ -497,30 +490,11 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		expect(swarm.middle).toBe(0);
 		expect(swarm.width).toBeGreaterThan(160);
 		expect(swarm.width).toBeLessThan(205);
-		expect(requested.slice(4).sort()).toEqual([
-			"/backdrops/Courier.glb",
-			"/backdrops/Gate.glb",
-			"/backdrops/Swarm.glb",
-		]);
+		// Every facility and ship, the swarm too, is built in the page: no file is fetched.
+		expect(requested).toEqual([]);
 		expect((await sky(page, "swarm")).white).toBeLessThan(0.002);
 		await scene({ theme: "none" });
 		await expect(page.locator(models)).toHaveCount(0);
-		await page.evaluate(() => history.replaceState(null, "", "?seed=1"));
-
-		// A failed model download must leave the same sky visible, even with the loop at rest.
-		await page.emulateMedia({ reducedMotion: "reduce" });
-		await page.route("**/backdrops/*.glb", (route) => route.abort());
-		await scene({ theme: "space" });
-		await expect(page.locator(models)).toHaveCount(1);
-		const withoutFleet = await sky(page, "missing-models");
-		expect(withoutFleet.blue).toBeLessThan(tunnel.blue - 30);
-		expect(withoutFleet.lit).toBeGreaterThan(3000);
-		expect(await modelPixels(page)).toEqual({
-			side: 0,
-			below: 0,
-			middle: 0,
-			width: 0,
-		});
 		expect(errors).toEqual([]);
 	} finally {
 		await browser.close();

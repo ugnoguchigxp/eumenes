@@ -68,9 +68,17 @@ function createScene(gl: WebGLRenderingContext) {
 			"sunSize",
 			"sunlight",
 			...slots.flatMap((i) =>
-				["globe", "form", "ring", "look", "air", "ember", "dust", "skin"].map(
-					(name) => `${name}${i}`,
-				),
+				[
+					"globe",
+					"form",
+					"ring",
+					"look",
+					"air",
+					"shell",
+					"ember",
+					"dust",
+					"skin",
+				].map((name) => `${name}${i}`),
 			),
 		],
 	);
@@ -210,19 +218,26 @@ function createScene(gl: WebGLRenderingContext) {
 				ring?.opacity ?? 0,
 			);
 			// The slope of the ground is read a step and a half away, across and up the picture.
+			const { air } = world;
 			gl.uniform4f(
 				system.at[`look${slot}`]!,
-				world.haze,
+				air?.depth ?? 0,
 				world.seed,
 				1.5 / skin.width,
 				1.5 / skin.height,
 			);
+			const scatters = air?.colour ?? dark;
 			gl.uniform4f(
 				system.at[`air${slot}`]!,
-				world.air[0],
-				world.air[1],
-				world.air[2],
+				scatters[0]!,
+				scatters[1]!,
+				scatters[2]!,
 				world.gloss,
+			);
+			gl.uniform2f(
+				system.at[`shell${slot}`]!,
+				air?.height ?? 0.01,
+				air?.darkening ?? 1,
 			);
 			gl.uniform3fv(system.at[`ember${slot}`]!, world.ember ?? dark);
 			gl.uniform3fv(system.at[`dust${slot}`]!, ring?.colour ?? dark);
