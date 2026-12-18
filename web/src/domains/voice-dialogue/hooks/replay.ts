@@ -51,14 +51,15 @@ function replayAvatarCue(
 	key: string,
 	volume: number,
 	gestureKey: string,
-	motion: AvatarCue["motion"],
-	emotion?: AvatarCue["emotion"],
+	/** The clause as it is spoken: how the figure moves, what it feels and the tone of the voice. */
+	{ motion, emotion, tone }: Pick<AvatarCue, "motion" | "emotion" | "tone">,
 ): AvatarCue | null {
 	return volume > 0 || emotion
 		? {
 				key,
 				motion,
 				...(emotion ? { emotion } : {}),
+				...(tone ? { tone } : {}),
 				gestureKey,
 				speaking: volume > 0,
 			}
@@ -193,8 +194,7 @@ export function useReplay(
 										key,
 										volume,
 										mine.automatic ? `message:${id}` : playbackKey,
-										speech.motion,
-										speech.emotion,
+										speech,
 									),
 								);
 							},
@@ -280,13 +280,11 @@ export function useReplay(
 								sounding.current = target;
 								setSubtitle(chunk.text);
 								setAvatarCue(
-									replayAvatarCue(
-										key,
-										volume,
-										`run:${source.runId}`,
-										chunk.motion,
-										chunk.emotion,
-									),
+									replayAvatarCue(key, volume, `run:${source.runId}`, {
+										motion: chunk.motion,
+										emotion: chunk.emotion,
+										tone: chunk.tone,
+									}),
 								);
 							},
 						},

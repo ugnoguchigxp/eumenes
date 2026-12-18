@@ -325,10 +325,20 @@ describe("voice-dialogue binary endpoints", () => {
 		stubFetch(
 			() =>
 				new Response(new Uint8Array([1]), {
-					headers: { "X-Avatar-Motion": "bogus" },
+					headers: { "X-Avatar-Motion": "bogus", "X-Speech-Tone": "bogus" },
 				}),
 		);
-		expect((await newClient().replaySpeech("hi")).motion).toBe("neutral");
+		expect(await newClient().replaySpeech("hi")).toEqual({
+			wav: new Uint8Array([1]),
+			motion: "neutral",
+		});
+		stubFetch(
+			() =>
+				new Response(new Uint8Array([1]), {
+					headers: { "X-Avatar-Motion": "joyful", "X-Speech-Tone": "gentle" },
+				}),
+		);
+		expect((await newClient().replaySpeech("hi")).tone).toBe("gentle");
 	});
 	it("surfaces a 4xx {error} as ApiError", async () => {
 		stubFetch(() =>

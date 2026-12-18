@@ -538,12 +538,15 @@ test("replay HTTP returns the adopted Laya motion with the same audio and suppor
 		const response = await request();
 		expect(response.status).toBe(200);
 		expect(response.headers.get("X-Avatar-Motion")).toBe("joyful");
+		// The tone the clause was spoken in, for the screen's presentation of the voice.
+		expect(response.headers.get("X-Speech-Tone")).toBe("bright");
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(wav);
 		expect(synthesis).toBe(1);
 		delete port.speakWithDelivery;
 		const legacy = await request();
 		expect(legacy.status).toBe(200);
 		expect(legacy.headers.get("X-Avatar-Motion")).toBeNull();
+		expect(legacy.headers.get("X-Speech-Tone")).toBeNull();
 		expect(synthesis).toBe(2);
 	} finally {
 		await store.close();

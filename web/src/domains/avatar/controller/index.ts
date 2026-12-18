@@ -9,6 +9,8 @@ export type AvatarCue = {
 	key: string;
 	motion: AvatarMotion;
 	emotion?: DeliveryEmotion;
+	/** The tone the voice is spoken in; it shapes the ribbons' movement behind the figure. */
+	tone?: SpeechDelivery["tone"];
 	/** An utterance or playback identity shared by its audio clauses. */
 	gestureKey?: string;
 	speaking?: boolean;
@@ -25,5 +27,6 @@ export function deliveryAvatarCue(
 		key,
 		motion: delivery?.motion ?? "neutral",
 		...(emotion ? { emotion } : {}),
+		...(delivery ? { tone: delivery.tone } : {}),
 	};
 }

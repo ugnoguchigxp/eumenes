@@ -384,4 +384,20 @@ export function useAvatarBackdrop(client: EumenesClient) {
 	};
 }
 
+/** The ribbons of light behind the avatar: their own choice, apart from the colour and the image. */
+export function useAvatarRibbons(client: EumenesClient) {
+	const { general, busy, error, save } = useGeneralChange(
+		client,
+		"光のリボンを保存できませんでした",
+	);
+	const strength = general?.avatarRibbons ?? "off";
+	async function select(next: Settings["general"]["avatarRibbons"]) {
+		if (next === strength) return;
+		await save((general) => {
+			general.avatarRibbons = next;
+		});
+	}
+	return { ready: !!general, strength, busy, error, select };
+}
+
 export { notificationSoundWav, completionVoiceWav } from "./notification-sound";

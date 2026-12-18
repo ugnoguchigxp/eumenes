@@ -190,3 +190,45 @@ test("avatar rig protects emissive eyes, tints fill/rim lights, focuses shadow, 
 
 	rig.dispose();
 });
+
+test("the ribbons' light tints the avatar a little, on top of the background colour, and leaves exactly", () => {
+	const { ambient, rig, panels } = setup(true);
+	const colors = () => [
+		ambient.color.toArray(),
+		ambient.groundColor.toArray(),
+		rig.getLightingState().ambientGround.toArray(),
+		...panels.map((lamp) => lamp.color.toArray()),
+	];
+	const initial = colors();
+	expect(rig.setBackdropGlow(null)).toBe(false);
+	expect(rig.setBackdropGlow([1, 0.85, 0.3, 0.75])).toBe(true);
+	const lit = colors();
+	expect(lit).not.toEqual(initial);
+	// The same light, or a step too small to see, is not applied again.
+	expect(rig.setBackdropGlow([1, 0.85, 0.3, 0.75])).toBe(false);
+	expect(rig.setBackdropGlow([1, 0.851, 0.3, 0.751])).toBe(false);
+	// A fainter light of the same colour moves the lights less.
+	expect(rig.setBackdropGlow([1, 0.85, 0.3, 0.2])).toBe(true);
+	const faint = colors();
+	const green = (state: number[][]) => state[1]![1]!;
+	expect(Math.abs(green(faint) - green(initial))).toBeLessThan(
+		Math.abs(green(lit) - green(initial)),
+	);
+	// The background colour and the ribbons' light are kept apart: either one can go alone.
+	rig.setBackgroundColor("#0033ff");
+	const both = colors();
+	expect(rig.setBackdropGlow(null)).toBe(true);
+	rig.setBackgroundColor(null);
+	expect(colors()).toEqual(initial);
+	rig.setBackgroundColor("#0033ff");
+	expect(rig.setBackdropGlow([1, 0.85, 0.3, 0.2])).toBe(true);
+	expect(colors()).toEqual(both);
+	rig.dispose();
+
+	// The regular 3D viewer has no avatar behind it to light.
+	const viewer = setup(false);
+	const before = viewer.ambient.groundColor.toArray();
+	viewer.rig.setBackdropGlow([1, 0, 0, 1]);
+	expect(viewer.ambient.groundColor.toArray()).toEqual(before);
+	viewer.rig.dispose();
+});

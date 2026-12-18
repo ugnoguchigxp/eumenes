@@ -10,7 +10,7 @@ import type { AudioStore } from "../domains/audio";
 import { ConversationBackground } from "../components/ConversationBackground";
 import { Subtitle } from "../components/domains/subtitle/Subtitle";
 import { useMonitoringItems } from "../domains/monitoring";
-import { useAvatarBackdrop } from "../domains/settings";
+import { useAvatarBackdrop, useAvatarRibbons } from "../domains/settings";
 import { imageContentUrl } from "../media/use-image-library";
 import { AvatarBackdropPicker } from "./AvatarBackdropPicker";
 import { ConversationComposer } from "./ConversationComposer";
@@ -67,6 +67,7 @@ export function ConversationPanel({
 		[settings.data?.general],
 	);
 	const avatarBackdrop = useAvatarBackdrop(client);
+	const avatarRibbons = useAvatarRibbons(client);
 	const [backdropPicking, setBackdropPicking] = useState(false);
 	const backdrop = {
 		url: avatarBackdrop.imageId
@@ -97,6 +98,10 @@ export function ConversationPanel({
 				items={monitored}
 				interactive={chatHidden}
 				backdrop={backdrop}
+				ribbons={{
+					strength: avatarRibbons.strength,
+					onChange: (strength) => void avatarRibbons.select(strength),
+				}}
 				active={!!settings.data}
 				cue={replay.avatarCue ?? voice.avatarCue ?? answerCue}
 				phase={

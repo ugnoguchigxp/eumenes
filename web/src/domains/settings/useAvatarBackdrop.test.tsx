@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Settings } from "../../../../api/domains/settings/contracts";
-import { useAvatarBackdrop } from ".";
+import { useAvatarBackdrop, useAvatarRibbons } from ".";
 import { settingsFixture } from "./sections/fixture";
 
 afterEach(cleanup);
@@ -112,4 +112,55 @@ test("a failed colour save reports false and keeps the saved colour", async () =
 	});
 	expect(hook.result.current.error).toBe("背景を保存できませんでした");
 	expect(hook.result.current.color).toBe("#123456");
+});
+
+test("the ribbons are saved as their own choice, and the background's reset leaves them", async () => {
+	const saved = settingsFixture();
+	saved.general.avatarBackgroundColor = "#123456";
+	saved.general.avatarBackdropImageId = "image_1";
+	const client = {
+		identity: "test",
+		settings: vi.fn(async () => saved),
+		applySettings: vi.fn(async (input: { settings: Settings }) => ({
+			...input.settings,
+			revision: input.settings.revision + 1,
+		})),
+	};
+	const queries = new QueryClient();
+	const hook = renderHook(
+		() => ({
+			ribbons: useAvatarRibbons(client as never),
+			backdrop: useAvatarBackdrop(client as never),
+		}),
+		{
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+			),
+		},
+	);
+	await waitFor(() => expect(hook.result.current.ribbons.ready).toBe(true));
+	expect(hook.result.current.ribbons.strength).toBe(
+		saved.general.avatarRibbons,
+	);
+	await act(() =>
+		hook.result.current.ribbons.select(saved.general.avatarRibbons),
+	);
+	expect(client.applySettings).not.toHaveBeenCalled();
+
+	await act(() => hook.result.current.ribbons.select("rich"));
+	const first = client.applySettings.mock.calls[0]![0];
+	expect(first.settings).toEqual({
+		...saved,
+		general: { ...saved.general, avatarRibbons: "rich" },
+	});
+	await waitFor(() =>
+		expect(hook.result.current.ribbons.strength).toBe("rich"),
+	);
+	await act(() => hook.result.current.backdrop.reset());
+	const reset = client.applySettings.mock.calls[1]![0];
+	expect(reset.settings.general.avatarBackdropImageId).toBeNull();
+	expect("avatarBackgroundColor" in reset.settings.general).toBe(false);
+	expect(reset.settings.general.avatarRibbons).toBe("rich");
+	await act(() => hook.result.current.ribbons.select("off"));
+	await waitFor(() => expect(hook.result.current.ribbons.strength).toBe("off"));
 });

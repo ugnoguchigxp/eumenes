@@ -354,6 +354,13 @@ export const settingsSchema = z
 					.string()
 					.regex(/^#[0-9a-f]{6}$/)
 					.optional(),
+				/**
+				 * Ribbons of light behind the avatar that follow the agent's feeling and tone of voice.
+				 * Chosen apart from the colour and the image, and drawn over either; "off" draws none.
+				 */
+				avatarRibbons: z
+					.enum(["off", "subtle", "standard", "rich"])
+					.default("subtle"),
 				...spatialSettingsShape,
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})

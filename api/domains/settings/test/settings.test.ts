@@ -144,6 +144,40 @@ test("the Live2D backdrop image id defaults to none, persists, clears and reject
 			}).success,
 		).toBe(false);
 });
+test("the avatar's ribbons default to subtle, persist apart from the colour and the image, and reject other values", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	expect(original.general.avatarRibbons).toBe("subtle");
+	const legacy: { general: Record<string, unknown> } =
+		structuredClone(original);
+	delete legacy.general.avatarRibbons;
+	expect(settingsSchema.parse(legacy).general.avatarRibbons).toBe("subtle");
+	for (const strength of ["off", "standard", "rich", "subtle"] as const) {
+		const settings = h.settings.get();
+		settings.general.avatarRibbons = strength;
+		settings.general.avatarBackgroundColor = "#123456";
+		settings.general.avatarBackdropImageId = "saved_backdrop";
+		await h.settings.apply({
+			requestId: crypto.randomUUID(),
+			expectedRevision: settings.revision,
+			settings,
+			keys: [],
+		});
+		const reopened = (
+			await createSettings(h.store, { dbPath: h.dbPath, env: {} })
+		).get().general;
+		expect(reopened.avatarRibbons).toBe(strength);
+		expect(reopened.avatarBackgroundColor).toBe("#123456");
+		expect(reopened.avatarBackdropImageId).toBe("saved_backdrop");
+	}
+	for (const strength of ["", "on", "strong", null, 1])
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, avatarRibbons: strength },
+			}).success,
+		).toBe(false);
+});
 test("a fresh install has no profile; the env import and saved choices survive reopening", async () => {
 	expect(defaults({}).larm.profile).toBeUndefined();
 	expect(defaults({ LARM_PROFILE: " " }).larm.profile).toBeUndefined();

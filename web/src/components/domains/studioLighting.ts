@@ -178,6 +178,38 @@ uniform float uAvatarWarmth;`,
 		ambientGround.copy(ambient.groundColor).multiplyScalar(ambient.intensity);
 	};
 	syncAmbientState();
+	let backgroundColor: string | null = null;
+	// The ribbons of light behind the avatar: their colour (r, g, b) and how much of it shows.
+	const glow = new T.Color();
+	const glowNow = [0, 0, 0, 0];
+	const reflected = new T.Color();
+	/** Mix from the authored colours every time so dragging and easing never accumulate tint. */
+	function applyReflections() {
+		ambient.color.setHex(0xfff7f4);
+		ambient.groundColor.setHex(0xffdbcd);
+		avatarUniforms.uAvatarTint.value.setHex(0x9ab8e8);
+		for (const box of boxes) box.lamp.color.setHex(box.baseColor);
+		if (backgroundColor) {
+			reflected.set(backgroundColor);
+			ambient.color.lerp(reflected, 0.14);
+			ambient.groundColor.lerp(reflected, 0.32);
+			if (preset === "avatar") {
+				avatarUniforms.uAvatarTint.value.lerp(reflected, 0.35);
+				for (const box of boxes) {
+					if (box.role === "fill") box.lamp.color.lerp(reflected, 0.18);
+					else if (box.role === "right") box.lamp.color.lerp(reflected, 0.22);
+				}
+			}
+		}
+		const amount = glowNow[3]!;
+		if (amount > 0 && preset === "avatar") {
+			// A little on the rim and from below: the figure belongs to the light behind it.
+			avatarUniforms.uAvatarTint.value.lerp(glow, 0.3 * amount);
+			ambient.groundColor.lerp(glow, 0.12 * amount);
+			ambient.color.lerp(glow, 0.05 * amount);
+		}
+		syncAmbientState();
+	}
 	function applyShadowFrustum(targetCenter: T.Vector3, halfRadius: number) {
 		key.position
 			.fromArray(settings.key)
@@ -292,24 +324,27 @@ uniform float uAvatarWarmth;`,
 			};
 		},
 		setBackgroundColor(color: string | null) {
-			// Mix from the authored colours every time so dragging never accumulates tint.
-			ambient.color.setHex(0xfff7f4);
-			ambient.groundColor.setHex(0xffdbcd);
-			avatarUniforms.uAvatarTint.value.setHex(0x9ab8e8);
-			for (const box of boxes) box.lamp.color.setHex(box.baseColor);
-			if (color) {
-				const reflected = new T.Color(color);
-				ambient.color.lerp(reflected, 0.14);
-				ambient.groundColor.lerp(reflected, 0.32);
-				if (preset === "avatar") {
-					avatarUniforms.uAvatarTint.value.lerp(reflected, 0.35);
-					for (const box of boxes) {
-						if (box.role === "fill") box.lamp.color.lerp(reflected, 0.18);
-						else if (box.role === "right") box.lamp.color.lerp(reflected, 0.22);
-					}
-				}
+			backgroundColor = color;
+			applyReflections();
+		},
+		/**
+		 * The light of the ribbons behind the avatar as sRGB r, g, b and an amount (0 to 1); null: none.
+		 * Returns whether the lights changed, so a still picture knows to draw again.
+		 */
+		setBackdropGlow(light: ArrayLike<number> | null) {
+			let changed = false;
+			for (let i = 0; i < 4; i++) {
+				const next = light ? Math.min(1, Math.max(0, light[i] ?? 0)) : 0;
+				// Steps too small to see are not worth another pass over the lights.
+				if (Math.abs(next - glowNow[i]!) < (next === 0 ? 1e-6 : 0.004))
+					continue;
+				glowNow[i] = next;
+				changed = true;
 			}
-			syncAmbientState();
+			if (!changed) return false;
+			glow.setRGB(glowNow[0]!, glowNow[1]!, glowNow[2]!, T.SRGBColorSpace);
+			applyReflections();
+			return true;
 		},
 		get enabled() {
 			return rig.visible;

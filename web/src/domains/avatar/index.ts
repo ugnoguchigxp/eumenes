@@ -11,6 +11,12 @@ export {
 	saveAvatarView,
 	type AvatarView,
 } from "./view";
+export {
+	createRibbons,
+	ribbonStrengths,
+	type RibbonStrength,
+	type Ribbons,
+} from "./ribbons";
 export { cubismCoreUrl, hiyoriModelUrl } from "./live2d/load";
 /** Keep Three.js and its motion mixer off the Live2D startup path. */
 export const loadGlbMotions = () => import("./glb/motion");

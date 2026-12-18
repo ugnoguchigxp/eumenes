@@ -207,6 +207,8 @@ export function registerVoiceDialogue(
 				"Cache-Control": "no-store",
 				...(avatar ? { "X-Avatar-Motion": avatar.motion } : {}),
 				...(emotion ? { "X-Avatar-Emotion": emotion } : {}),
+				// The tone this clause was actually spoken in, for the screen's presentation.
+				...(speech.delivery ? { "X-Speech-Tone": speech.delivery.tone } : {}),
 			});
 		} catch (error) {
 			// The screen dropped the clause (stopped, interrupted, or moved on): a cancellation, not a TTS failure.

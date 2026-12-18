@@ -68,7 +68,8 @@ test("Live2D is the default and switching both ways persists and releases the pr
 	const menu = page.getByRole("combobox", { name: "会話の背景" });
 	await expect(menu).toContainText(hiyoriName);
 	const hiyoriCanvas = modelInstalled
-		? await hiyori.locator("canvas").elementHandle()
+		? // The model's own canvas: the ribbons of light have theirs beside it.
+			await hiyori.locator("canvas:not(.avatar-ribbons)").elementHandle()
 		: null;
 	if (!modelInstalled)
 		await expect(hiyori.locator(".hiyori-avatar-unavailable")).toBeVisible();

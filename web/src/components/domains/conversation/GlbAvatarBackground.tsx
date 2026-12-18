@@ -105,6 +105,9 @@ async function createModel(
 				currentBgColor = color;
 				activeLights.setBackgroundColor(color);
 			},
+			/** The ribbons behind the figure lend it a little of their colour. */
+			setRibbonLight: (light: ArrayLike<number> | null) =>
+				activeLights.setBackdropGlow(light),
 			render(
 				time: number,
 				action: AvatarCue["motion"],

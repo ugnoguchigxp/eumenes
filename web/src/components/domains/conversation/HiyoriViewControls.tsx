@@ -7,10 +7,20 @@ import {
 	DEFAULT_AVATAR_SHADER_ID,
 	type AvatarShaderOption,
 } from "../../../domains/avatar-shader-core/contracts";
-import type { AvatarBackdrop } from "./HiyoriAvatarBackground";
+import type { AvatarBackdrop, AvatarRibbons } from "./HiyoriAvatarBackground";
 
 /** The colour picker needs a value; it shows the gradient's centre until a colour is chosen. */
 const gradientCentre = "#293347";
+
+const ribbonChoices: readonly {
+	id: AvatarRibbons["strength"];
+	label: string;
+}[] = [
+	{ id: "off", label: "なし" },
+	{ id: "subtle", label: "控えめ" },
+	{ id: "standard", label: "標準" },
+	{ id: "rich", label: "豊か" },
+];
 
 export function HiyoriViewControls({
 	threeD = false,
@@ -21,6 +31,7 @@ export function HiyoriViewControls({
 	onBackgroundChange,
 	onBackgroundReset,
 	backdrop,
+	ribbons,
 }: {
 	threeD?: boolean;
 	shaders?: readonly AvatarShaderOption[];
@@ -31,6 +42,8 @@ export function HiyoriViewControls({
 	/** Back to the built-in gradient: the colour and the image go together. */
 	onBackgroundReset: () => void;
 	backdrop?: AvatarBackdrop;
+	/** Their own choice: the colour, the image and "既定の背景" never change it. */
+	ribbons?: AvatarRibbons;
 }) {
 	return (
 		<details className="hiyori-view-controls">
@@ -162,6 +175,23 @@ export function HiyoriViewControls({
 						既定の背景
 					</button>
 				</fieldset>
+				{ribbons && (
+					<fieldset className="hiyori-view-section">
+						<legend>光のリボン</legend>
+						<div className="hiyori-view-actions hiyori-shaders">
+							{ribbonChoices.map(({ id, label }) => (
+								<button
+									key={id}
+									type="button"
+									aria-pressed={ribbons.strength === id}
+									onClick={() => ribbons.onChange(id)}
+								>
+									{label}
+								</button>
+							))}
+						</div>
+					</fieldset>
+				)}
 			</div>
 		</details>
 	);

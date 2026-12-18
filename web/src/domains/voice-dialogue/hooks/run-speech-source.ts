@@ -11,6 +11,7 @@ export type StreamedSpeechChunk = {
 	pcm?: PcmFeed;
 	motion: AvatarCue["motion"];
 	emotion?: AvatarCue["emotion"];
+	tone?: AvatarCue["tone"];
 	index: number;
 	signal: AbortSignal;
 	played: (audible: boolean, playbackMs?: number) => Promise<unknown>;
@@ -71,6 +72,7 @@ export function createRunSpeechSource(
 			pcm,
 			motion: cue.motion,
 			emotion: cue.emotion,
+			tone: cue.tone,
 			index: event.index,
 			signal,
 			played: (audible, playbackMs) =>

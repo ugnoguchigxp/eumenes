@@ -16,6 +16,7 @@ import { watchRunSpeech } from "./run-speech";
 import {
 	avatarMotionSchema,
 	deliveryEmotionSchema,
+	speechToneSchema,
 } from "../api/domains/delivery/contracts";
 import { z } from "zod";
 import {
@@ -254,10 +255,14 @@ export function voiceDialogueClient(transport: Transport) {
 			const emotion = deliveryEmotionSchema.safeParse(
 				response.headers.get("X-Avatar-Emotion"),
 			);
+			const tone = speechToneSchema.safeParse(
+				response.headers.get("X-Speech-Tone"),
+			);
 			return {
 				wav: new Uint8Array(await response.arrayBuffer()),
 				motion: motion.success ? motion.data : ("neutral" as const),
 				...(emotion.success ? { emotion: emotion.data } : {}),
+				...(tone.success ? { tone: tone.data } : {}),
 			};
 		},
 		voiceSample: async (

@@ -16,7 +16,10 @@ import {
 	prepareHiyori,
 	type AvatarCue,
 } from "../domains/avatar";
-import type { AvatarBackdrop } from "./domains/conversation/HiyoriAvatarBackground";
+import type {
+	AvatarBackdrop,
+	AvatarRibbons,
+} from "./domains/conversation/HiyoriAvatarBackground";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const HiyoriAvatarBackground = lazy(() => {
@@ -96,6 +99,8 @@ export function ConversationBackground({
 	interactive?: boolean;
 	/** The saved image behind the selected avatar. */
 	backdrop?: AvatarBackdrop;
+	/** The ribbons of light behind the selected avatar; Spatial has none. */
+	ribbons?: AvatarRibbons;
 	active: boolean;
 	cue?: AvatarCue | null;
 	phase?: "neutral" | "listening" | "thinking";
