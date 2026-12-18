@@ -96,7 +96,14 @@ function lean(progress: number, { rise, hold }: (typeof postures)[Posture]) {
 type Posture = keyof typeof postures;
 
 /** A gesture that an emotion started; it plays to its end whatever happens to the cue. */
-type HeldGesture = { action: AnimationAction; key: string; utterance?: string };
+type HeldGesture = {
+	action: AnimationAction;
+	key: string;
+	utterance?: string;
+	/** The run whose answer the gesture expresses, and the emotion it was started for. */
+	runId?: string;
+	emotion: string;
+};
 
 function leaningJoints(root: Object3D) {
 	return leaning.flatMap(({ joint, bow, lower }) => {
@@ -156,26 +163,47 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 					? actions.get(name)
 					: undefined;
 			const utterance = cue ? (cue.gestureKey ?? cue.key) : undefined;
+			// The same answer reached by another cue (its text, then its reading) carries on.
+			const sameAnswer =
+				!!held &&
+				!!emotion &&
+				!!cue?.runId &&
+				cue.runId === held.runId &&
+				emotion === held.emotion;
 			// A still frame, another utterance or thinking cuts the emotion's gesture short.
 			if (
 				held &&
 				(time === 0 ||
-					(cue ? utterance !== held.utterance : motion === "thinking"))
+					(cue
+						? utterance !== held.utterance && !sameAnswer
+						: motion === "thinking"))
 			)
 				held = undefined;
 			const key = gesture
 				? `${utterance ?? "phase"}:${emotion ?? motion}`
 				: undefined;
 			if (gesture && emotion) {
-				if (key !== held?.key) {
+				if (held && sameAnswer) {
+					held.key = key!;
+					held.utterance = utterance;
+				} else if (key !== held?.key) {
 					gesture.reset().play();
-					held = { action: gesture, key: key!, utterance };
+					held = {
+						action: gesture,
+						key: key!,
+						utterance,
+						runId: cue?.runId,
+						emotion,
+					};
 					if (gesture === sadness)
 						posture = emotion === "apologetic" ? "bow" : "lower";
 					lastGesture = key;
 				}
 			} else if (!held?.action.isRunning()) {
-				if (gesture && key !== lastGesture) gesture.reset().play();
+				if (gesture && key !== lastGesture) {
+					gesture.reset().play();
+					if (gesture === sadness) posture = "lower";
+				}
 				lastGesture = key;
 			}
 			const speaking = cue?.speaking ?? (motion === "speaking" || mouth > 0);

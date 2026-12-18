@@ -8,13 +8,14 @@ function answer(
 	id: string,
 	emotionConfidence = 0.9,
 	runId: string | null = null,
-	emotion: "joy" | "apologetic" = "joy",
+	emotion: "joy" | "apologetic" | "none" = "joy",
+	options: { source?: "system-one" | "fallback"; conversationId?: string } = {},
 ): Message {
 	return {
 		id,
 		role: "assistant",
 		text: "よかったですね。",
-		conversationId: "main",
+		conversationId: options.conversationId ?? "main",
 		createdAt: "2026-11-12T00:00:00Z",
 		runId,
 		delivery: {
@@ -24,7 +25,7 @@ function answer(
 			emotionConfidence,
 			motion: "joyful",
 			tone: "bright",
-			source: "system-one",
+			source: options.source ?? "system-one",
 			confidence: emotionConfidence,
 			latencyMs: 10,
 		},
@@ -151,5 +152,88 @@ test("an answer that arrives after the reading is still expressed for a moment a
 	rerender({ messages: [old, answer("late", 0.9, "run-1")], blocked: false });
 	expect(result.current).toMatchObject({ key: "message:late", emotion: "joy" });
 	act(() => vi.advanceTimersByTime(2700));
+	expect(result.current).toBeNull();
+});
+
+test("the cue of an answer names the run it belongs to", () => {
+	const old = answer("history");
+	const { result, rerender } = renderHook(
+		({ messages }) => useAnswerAvatarCue(messages, false),
+		{ initialProps: { messages: [old] } },
+	);
+	rerender({ messages: [old, answer("run-answer", 0.9, "run-4")] });
+	expect(result.current).toMatchObject({
+		key: "message:run-answer",
+		gestureKey: "message:run-answer",
+		runId: "run-4",
+	});
+	rerender({
+		messages: [old, answer("run-answer", 0.9, "run-4"), answer("plain")],
+	});
+	expect(result.current).not.toHaveProperty("runId");
+});
+
+test("an answer without a visible emotion leaves the clause's emotion", () => {
+	const old = answer("history");
+	const { result, rerender } = reading(clause, [old]);
+	let list = [old];
+	for (const next of [
+		answer("none", 0.9, "run-1", "none"),
+		answer("fallback", 0.9, "run-1", "apologetic", { source: "fallback" }),
+	]) {
+		list = [...list, next];
+		rerender({ playing: clause, list });
+		expect(result.current).toBe(clause);
+	}
+});
+
+test("the newest answer of the run decides when several arrive at once", () => {
+	const old = answer("history");
+	const { result, rerender } = reading(clause, [old]);
+	rerender({
+		playing: clause,
+		list: [
+			old,
+			answer("first", 0.9, "run-1", "joy"),
+			answer("second", 0.9, "run-1", "apologetic"),
+		],
+	});
+	expect(result.current?.emotion).toBe("apologetic");
+	rerender({
+		playing: clause,
+		list: [
+			old,
+			answer("first", 0.9, "run-1", "joy"),
+			answer("second", 0.9, "run-1", "apologetic"),
+			answer("third", 0.9, "run-1", "none"),
+		],
+	});
+	expect(result.current).toBe(clause);
+});
+
+test("the history of a conversation that was just switched to is not news", () => {
+	const mainOld = answer("main-history");
+	const { result, rerender } = reading(clause, [mainOld]);
+	const other = answer("other-history", 0.9, "run-1", "apologetic", {
+		conversationId: "other",
+	});
+	rerender({ playing: clause, list: [other] });
+	expect(result.current).toBe(clause);
+	// Back in the first conversation, its earlier answer is history again as well.
+	rerender({ playing: clause, list: [mainOld] });
+	expect(result.current).toBe(clause);
+	const fresh = answer("main-new", 0.9, "run-1", "apologetic");
+	rerender({ playing: clause, list: [mainOld, fresh] });
+	expect(result.current?.emotion).toBe("apologetic");
+});
+
+test("switching conversations does not express the new history as a new answer", () => {
+	const { result, rerender } = renderHook(
+		({ messages }) => useAnswerAvatarCue(messages, false),
+		{ initialProps: { messages: [answer("history")] } },
+	);
+	rerender({
+		messages: [answer("other", 0.9, null, "joy", { conversationId: "other" })],
+	});
 	expect(result.current).toBeNull();
 });

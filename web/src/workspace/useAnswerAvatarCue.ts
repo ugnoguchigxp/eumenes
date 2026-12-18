@@ -10,12 +10,20 @@ export function useAnswerAvatarCue(
 	blocked: boolean,
 ) {
 	const seen = useRef<Set<string> | null>(null);
+	const conversation = useRef<string | undefined>(undefined);
 	const [cue, setCue] = useState<AvatarCue | null>(null);
 	const latest = messages?.findLast(
 		(message) => message.presentation !== "artifact",
 	);
 	useEffect(() => {
 		if (!messages) return;
+		// Another conversation's history is no more news than the first one shown.
+		const id = messages[0]?.conversationId;
+		if (id && conversation.current && id !== conversation.current) {
+			seen.current = null;
+			setCue(null);
+		}
+		conversation.current = id ?? conversation.current;
 		const fresh = seen.current && latest && !seen.current.has(latest.id);
 		seen.current ??= new Set();
 		for (const { id } of messages) seen.current.add(id);
@@ -26,7 +34,15 @@ export function useAnswerAvatarCue(
 		if (fresh) {
 			const key = `message:${latest.id}`;
 			const next = deliveryAvatarCue(key, latest.delivery);
-			setCue(next.emotion ? { ...next, gestureKey: key } : null);
+			setCue(
+				next.emotion
+					? {
+							...next,
+							gestureKey: key,
+							...(latest.runId ? { runId: latest.runId } : {}),
+						}
+					: null,
+			);
 		}
 	}, [blocked, latest, messages]);
 	useEffect(() => {
@@ -37,14 +53,18 @@ export function useAnswerAvatarCue(
 	return !blocked && cue?.key === `message:${latest?.id}` ? cue : null;
 }
 
-type Reply = { runId: string; emotion: NonNullable<AvatarCue["emotion"]> };
+type Reply = { runId: string; emotion: AvatarCue["emotion"] };
 type Tracked = {
 	messages: readonly Message[] | undefined;
+	conversationId: string | undefined;
 	seen: ReadonlySet<string> | null;
 	replies: readonly Reply[];
 };
 
-/** The answers of a run that arrived since the messages that were seen last, newest last. */
+/**
+ * The answers of a run that arrived since the messages that were seen last, newest last. One
+ * without an accepted emotion is kept: as the newest of its run it leaves the clause's own.
+ */
 function arrivals(messages: readonly Message[], seen: ReadonlySet<string>) {
 	const arrived: Reply[] = [];
 	// Newest first, up to the last message that was already there.
@@ -56,7 +76,7 @@ function arrivals(messages: readonly Message[], seen: ReadonlySet<string>) {
 			`message:${message.id}`,
 			message.delivery,
 		);
-		if (emotion) arrived.unshift({ runId: message.runId, emotion });
+		arrived.unshift({ runId: message.runId, emotion });
 	}
 	return arrived;
 }
@@ -73,16 +93,23 @@ export function useReplyEmotion(
 ) {
 	const [tracked, setTracked] = useState<Tracked>({
 		messages: undefined,
+		conversationId: undefined,
 		seen: null,
 		replies: [],
 	});
 	if (messages && messages !== tracked.messages) {
-		const arrived = tracked.seen ? arrivals(messages, tracked.seen) : [];
+		const id = messages[0]?.conversationId;
+		// Another conversation starts afresh, and its history is not news.
+		const switched =
+			!!id && !!tracked.conversationId && id !== tracked.conversationId;
+		const seen = switched ? null : tracked.seen;
+		const arrived = seen ? arrivals(messages, seen) : [];
 		setTracked({
 			messages,
-			seen: new Set([...(tracked.seen ?? []), ...messages.map(({ id }) => id)]),
+			conversationId: id ?? tracked.conversationId,
+			seen: new Set([...(seen ?? []), ...messages.map(({ id }) => id)]),
 			replies: [
-				...tracked.replies.filter(({ runId }) =>
+				...(switched ? [] : tracked.replies).filter(({ runId }) =>
 					arrived.every((reply) => reply.runId !== runId),
 				),
 				...arrived,
@@ -90,7 +117,7 @@ export function useReplyEmotion(
 		});
 	}
 	const emotion = playing?.runId
-		? tracked.replies.find(({ runId }) => runId === playing.runId)?.emotion
+		? tracked.replies.findLast(({ runId }) => runId === playing.runId)?.emotion
 		: undefined;
 	return useMemo(
 		() => (playing && emotion ? { ...playing, emotion } : playing),

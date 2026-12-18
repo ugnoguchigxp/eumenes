@@ -284,3 +284,70 @@ test("other gestures do not lean", () => {
 	run(1, "speaking", { ...apology, emotion: "joy" });
 	expect(pose().turn.angleTo(idle.turn)).toBeLessThan(1e-9);
 });
+
+const reply = (
+	cue: string,
+	runId: string | undefined,
+	emotion = "apologetic",
+) =>
+	({
+		key: `${cue}:0`,
+		gestureKey: cue,
+		motion: "speaking",
+		speaking: true,
+		emotion,
+		...(runId ? { runId } : {}),
+	}) as AvatarCue;
+
+test("the cue of the same answer and emotion carries the gesture on, even after it has ended", () => {
+	const { face, run } = figure();
+	run(1, "speaking", reply("message:1", "run-1"));
+	const before = face.position.x;
+	run(0.5, "speaking", reply("voice:1", "run-1"));
+	// The clip keeps going (x = 5t), it does not start over.
+	expect(face.position.x).toBeGreaterThan(before + 1.5);
+	run(1, "speaking", reply("voice:1", "run-1"));
+	expect(face.position.x).toBeGreaterThan(9);
+	// Ended and faded: another cue of the same answer does not play it again.
+	run(4, "neutral");
+	expect(face.position.x).toBe(0);
+	run(1, "speaking", reply("voice:2", "run-1"));
+	// Only the speaking loop (x = 1) shows, not the sadness clip (up to 20) again.
+	expect(face.position.x).toBeLessThan(1.2);
+});
+
+test("another run, no run or another emotion is another utterance as before", () => {
+	for (const next of [
+		reply("voice:1", "run-2"),
+		reply("voice:1", undefined),
+		reply("voice:1", "run-1", "enjoyment"),
+	]) {
+		const { face, run } = figure();
+		run(1.5, "speaking", reply("message:1", "run-1"));
+		const before = face.position.x;
+		// A new gesture starts over: the sadness clip had reached x = 7.5, the new one is near its start.
+		run(0.5, "speaking", next);
+		expect(face.position.x).toBeLessThan(before);
+	}
+	// Without a run on the first cue nothing is shared either.
+	const { face, run } = figure();
+	run(1.5, "speaking", reply("message:1", undefined));
+	const before = face.position.x;
+	run(0.5, "speaking", reply("voice:1", undefined));
+	expect(face.position.x).toBeLessThan(before);
+});
+
+test("a downcast gesture without an emotion droops even right after a bow", () => {
+	const { run, pose } = figure();
+	run(0.5, "neutral");
+	const idle = pose();
+	run(5, "speaking", apology);
+	run(5, "neutral");
+	run(1.8, "downcast", {
+		key: "plain:0",
+		gestureKey: "plain",
+		motion: "downcast",
+		speaking: false,
+	});
+	expect(pose().turn.angleTo(idle.turn)).toBeCloseTo((18 * Math.PI) / 180, 1);
+});
