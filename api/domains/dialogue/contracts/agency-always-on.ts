@@ -39,6 +39,8 @@ const assignmentDetails = z.strictObject({
 });
 import {
 	agendaSnapshotSchema,
+	developmentReportSchema,
+	type DevelopmentReport,
 	RETURN_LINES,
 	type AgendaSnapshot,
 } from "eumenes-agency/agenda";
@@ -127,6 +129,7 @@ export type AgendaNote = {
 	ticketId: string;
 	/** The verified source versions of that work, retained even when a parent note leaves the list. */
 	inputs?: string[];
+	development?: DevelopmentReport;
 };
 
 /** Host-owned envelope of one conversation's agenda agent. */
@@ -244,6 +247,7 @@ const snapshotSchema = z.strictObject({
 			refs: strings,
 			ticketId: z.string(),
 			inputs: strings.optional(),
+			development: developmentReportSchema.optional(),
 		}),
 	),
 });

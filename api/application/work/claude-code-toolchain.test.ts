@@ -145,6 +145,17 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 	const followup = "続けてテストも直して";
 	const a = await assignmentAgenda({
 		connectAssignments: true,
+		script(kind, req) {
+			if (kind !== "development") return;
+			const report = JSON.parse(req.prompt).report as string;
+			expect(report).toContain("テストは未実行です");
+			return {
+				work: "README のセットアップ手順を更新しました。",
+				checks: [{ scope: "テスト", status: "not_run" }],
+				remaining: [],
+				review: null,
+			};
+		},
 		harness: {
 			terminals: claude.terminals,
 			routeTool: "claude_code",
@@ -272,6 +283,7 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 		expect(note!.markdown).toContain("README のセットアップ手順を更新しました");
 		expect(note!.markdown).toContain("テストは未実行です");
 		await agentUntil(a, () => !!reportLine(a));
+		expect(reportLine(a)?.text).toContain("テストは未実行");
 		expect(
 			h.conversation
 				.get("ao")

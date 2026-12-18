@@ -15,6 +15,17 @@ export const HOOK_TOKEN_HEADER = "x-eumenes-hook-token";
 /** The last answer kept for the report; longer text is cut. */
 export const LAST_MESSAGE_CHARS = 4000;
 
+export function boundedTerminalReport(report: string): string {
+	if (report.length <= LAST_MESSAGE_CHARS) return report;
+	const omitted = "\n（途中を省略）\n";
+	const head = (LAST_MESSAGE_CHARS - omitted.length) >> 1;
+	return (
+		report.slice(0, head) +
+		omitted +
+		report.slice(-(LAST_MESSAGE_CHARS - omitted.length - head))
+	);
+}
+
 /** Hooks the host listens to, in the order they are written into the settings file. */
 const HOOK_EVENTS = [
 	"SessionStart",

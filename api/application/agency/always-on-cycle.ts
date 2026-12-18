@@ -17,6 +17,11 @@ import {
 import { getLogger } from "../../infrastructure/logger";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { assignmentNoteId } from "./assignment-references";
+import {
+	offerDevelopmentReviews,
+	prepareReturnedDevelopment,
+	recordReturnedDevelopment,
+} from "./development-records";
 import { appendAssistantMessage } from "./speech";
 import { currentInput } from "./input";
 import { adoptNoteSearch, noteInputsCurrent } from "./note-provenance";
@@ -396,6 +401,8 @@ async function handleTicket(
 			}
 			log.warn("agency.delivery_failed", { subjectId: c.id, reason });
 			rejection(c, now(), "delivery", "failed");
+			if (ticket.developmentReview && reason === "agency_origin_stale")
+				c.agent.forget([ticket.itemId]);
 			break;
 		}
 	}
@@ -432,6 +439,7 @@ export async function collectAgendaResults(host: ResultHost) {
 	const { deps, now, conv, saveInTransaction, collected } = host;
 	if (!deps.state) return;
 	observeAssignments(host);
+	for (const c of host.convs.values()) offerDevelopmentReviews(deps, c, now());
 	// A failure of the goals' side does not hold back the results of the user's other assignments.
 	try {
 		await collectGoalWork(host);
@@ -442,6 +450,7 @@ export async function collectAgendaResults(host: ResultHost) {
 	}
 	const results = deps.store.read((db) => deps.state!.resultsInTransaction(db));
 	if (!results.length) return;
+	const development = await prepareReturnedDevelopment(deps, conv, results);
 	type Adopted = {
 		c: AgendaScope;
 		ticketId: string;
@@ -491,6 +500,13 @@ export async function collectAgendaResults(host: ResultHost) {
 				}
 				continue;
 			}
+			const prepared = development.get(r.rootId);
+			if (
+				"developmentSource" in r &&
+				r.developmentSource &&
+				prepared?.input !== JSON.stringify(r.developmentSource)
+			)
+				continue;
 			const completion =
 				!scopeControl(db, c.id, now()).speech &&
 				ticket.assignment &&
@@ -524,6 +540,7 @@ export async function collectAgendaResults(host: ResultHost) {
 							`n${crypto.randomUUID().slice(0, 8)}`,
 						ticket,
 						summary: r.summary,
+						development: prepared?.report.report,
 						at: now(),
 					})
 				: null;
@@ -543,6 +560,8 @@ export async function collectAgendaResults(host: ResultHost) {
 				note = withNoteDocument(note, id);
 			}
 			const good = note !== null;
+			if (note && prepared)
+				recordReturnedDevelopment(db, c, ticket, note, prepared);
 			const p = patchOf();
 			p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
 			if (note) p.notes = keepNotes([...p.notes, note]);

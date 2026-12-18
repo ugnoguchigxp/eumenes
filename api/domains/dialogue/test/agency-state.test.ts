@@ -24,6 +24,7 @@ import {
 	saveAgencyLastSign,
 } from "../repository/agency";
 import { discoveryMigration } from "../repository/discovery";
+import { developmentMigration } from "../repository/development";
 import { createAgencyStatePort } from "../service/agency-state";
 function fixture() {
 	const db = new Database(":memory:");
@@ -33,6 +34,7 @@ function fixture() {
 	db.exec(agencyNotesMigration.sql);
 	db.exec(agencyRefusalsMigration.sql);
 	db.exec(discoveryMigration.sql);
+	db.exec(developmentMigration.sql);
 	const record = {
 		conversationId: "c",
 		epoch: 0,

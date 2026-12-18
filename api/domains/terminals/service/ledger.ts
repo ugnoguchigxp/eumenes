@@ -10,7 +10,7 @@ import type {
 	TerminalRequestView,
 	RequestReason,
 } from "../contracts";
-import { LAST_MESSAGE_CHARS } from "./hooks";
+import { boundedTerminalReport } from "./hooks";
 import * as repository from "../repository";
 import {
 	enqueueRequestSchema,
@@ -185,7 +185,7 @@ function insertTerminalEvent(
 ): TerminalEvent | null {
 	const summary =
 		input.summary !== undefined && input.summary !== null
-			? input.summary.slice(0, LAST_MESSAGE_CHARS)
+			? boundedTerminalReport(input.summary)
 			: null;
 	const event = repository.insertEvent(tx, {
 		...input,
@@ -358,7 +358,9 @@ export function createLedger(rt: Runtime) {
 			{
 				state: outcome.state,
 				reason: outcome.reason,
-				lastReport: outcome.report?.slice(0, LAST_MESSAGE_CHARS) || undefined,
+				lastReport: outcome.report
+					? boundedTerminalReport(outcome.report)
+					: undefined,
 				files,
 			},
 			at,

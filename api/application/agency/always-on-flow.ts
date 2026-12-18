@@ -19,13 +19,15 @@ import {
 	reportMessageInTransaction,
 	commitReportInTransaction,
 	reportHandoff,
+	saveDevelopmentRecord,
 	type AgendaNote,
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 import type { ExecutionReference } from "../../domains/tool-runtime";
 import { sha256Hex } from "../../infrastructure/digest";
 import { currentInput, referencedInput } from "./input";
-import { persistSpeech } from "./speech";
+import { appendAssistantMessage, persistSpeech } from "./speech";
+import { currentReview } from "./development-records";
 import {
 	citableNotes,
 	noteRef,
@@ -494,11 +496,13 @@ export const speechId = (c: AgendaScope, ticketId: string) =>
 export const spokenMessageId = (c: AgendaScope, ticket: SpeakTicket) =>
 	speechId(
 		c,
-		isGoalNote(ticket.noteId)
-			? "report:" + ticket.noteId
-			: ticket.reportRefs?.length
-				? "report:" + sha256Hex(JSON.stringify(ticket.reportRefs))
-				: ticket.id,
+		ticket.developmentReview
+			? "development-review:" + ticket.developmentReview
+			: isGoalNote(ticket.noteId)
+				? "report:" + ticket.noteId
+				: ticket.reportRefs?.length
+					? "report:" + sha256Hex(JSON.stringify(ticket.reportRefs))
+					: ticket.id,
 	);
 
 /** Speaks one line of the agent: the same message id, Live routing and receipts as every agency utterance. */
@@ -520,6 +524,11 @@ export async function deliverSpeak(input: {
 		const state = input.current(db);
 		if (state === "busy") throw new Error(SPEECH_BUSY);
 		if (state !== "ok") throw new Error("agency_origin_stale");
+		const review = ticket.developmentReview
+			? currentReview(deps, db, c, ticket.developmentReview)
+			: null;
+		if (ticket.developmentReview && !review)
+			throw new Error("agency_origin_stale");
 		const ref = ticket.reportRefs?.[0];
 		const key = ref ? { conversationId: c.id, scope: c.scope, ref } : null;
 		if (ref && key) {
@@ -594,6 +603,12 @@ export async function deliverSpeak(input: {
 			!deps.curiosity?.consumeInTransaction?.(db, c.id, finding.version)
 		)
 			throw Error("agency_origin_stale");
+		if (review?.row.review) {
+			appendAssistantMessage(deps, db, message);
+			review.row.review.deliveredBy = messageId;
+			saveDevelopmentRecord(db, review.row);
+			return "appended" as const;
+		}
 		const status = persistSpeech(deps, db, message);
 		if (key) {
 			if (status === "routed")

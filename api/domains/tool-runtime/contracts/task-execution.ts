@@ -51,6 +51,15 @@ export type ExecutionDocument = {
 		code?: string;
 	};
 };
+export type DevelopmentSource = {
+	attemptId: string;
+	report: string;
+	files: readonly string[];
+	projectId?: string;
+	generation?: number;
+	targetRevision?: string;
+	checks?: readonly { scope: string; evidenceRef: string }[];
+};
 export type ExecutionResult = {
 	status: ExecutionStatus;
 	summary: string;
@@ -86,6 +95,7 @@ export type ExecutionResult = {
 	assurance?: "model";
 	stopReason?: string;
 	report?: ExecutionEvidenceReport;
+	developmentSource?: DevelopmentSource;
 };
 export type ExecutionEvidenceReport = {
 	summary: string;
@@ -139,6 +149,7 @@ export type ExecutionView = {
 		inputSchema: Record<string, unknown>;
 	} | null;
 	result: ExecutionResult | null;
+	terminalAttempt?: string;
 	progress?: {
 		summary: string;
 		observedAt: number;
@@ -376,6 +387,8 @@ export type ChildResult = {
 	questionSchema?: Record<string, unknown>;
 	questionDeadline?: number;
 	output?: unknown;
+	developmentSource?: DevelopmentSource;
+	terminalAttempt?: string;
 	report?: ExecutionEvidenceReport;
 	code?: string;
 	modelCalls: number;

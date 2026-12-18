@@ -419,6 +419,9 @@ function selectedResult(row: ExecutionRow, result: ChildResult, ref: string) {
 		missing: result.state === "completed" ? [] : [result.code ?? result.state],
 		refs: [ref],
 		...(result.report ? { report: result.report } : {}),
+		...(result.developmentSource
+			? { developmentSource: result.developmentSource }
+			: {}),
 		...(result.code ? { code: result.code } : {}),
 	};
 }

@@ -48,6 +48,56 @@ export type WorkObservation = {
 	reportPending: boolean;
 };
 
+export function terminalAssignmentProgress(
+	deps: AgencyHostDeps,
+	db: Database,
+	conversationId: string,
+	attemptId: string,
+) {
+	const request = deps.developmentTerminals?.requestInTransaction(
+		db,
+		attemptId,
+	);
+	if (!request || request.conversationId !== conversationId) return null;
+	const terminal = deps.terminalObservationInTransaction?.(db, conversationId);
+	const event = terminal?.recentEvents.findLast(
+		(item) => item.attemptId === attemptId,
+	);
+	const phase =
+		request.state === "queued"
+			? "端末への送信待ち"
+			: request.state === "started"
+				? "作業中"
+				: request.state === "unknown"
+					? "実行状況を確認できません"
+					: request.state === "completed"
+						? "担当の応答が終了"
+						: "端末の着手確認待ち";
+	const files = request.files.slice(0, 4);
+	const progress = [
+		phase,
+		files.length ? `変更を観測したファイル ${files.join("、")}` : "",
+	]
+		.filter(Boolean)
+		.join("。");
+	const milestone =
+		event && (event.kind === "waiting" || event.kind === "steered")
+			? {
+					version: `terminal:${event.seq}`,
+					text:
+						event.kind === "waiting"
+							? `「${request.task}」は端末での応答を待っています。`
+							: `「${request.task}」の追加指示が担当に届きました。変更への反映は確認中です。`,
+				}
+			: request.state === "started" && files.length
+				? {
+						version: `terminal:${request.id}:first-edits`,
+						text: `「${request.task}」で ${files.join("、")} の変更を観測しました。作業は継続中です。`,
+					}
+				: undefined;
+	return { progress, milestone };
+}
+
 function compactTerminalObservation(
 	terminal: NonNullable<
 		ReturnType<NonNullable<AgencyHostDeps["terminalObservationInTransaction"]>>
@@ -89,6 +139,9 @@ export function workObservation(
 				revision: view.revision,
 				request: ticket.question.slice(0, 240),
 				status: view.status,
+				...(view.terminalAttempt
+					? { terminalAttempt: view.terminalAttempt }
+					: {}),
 				reportReceived: view.result != null,
 			};
 		});

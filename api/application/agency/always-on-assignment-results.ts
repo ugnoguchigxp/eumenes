@@ -12,7 +12,10 @@ import {
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 
-import { assignmentViews } from "./work-observation";
+import {
+	assignmentViews,
+	terminalAssignmentProgress,
+} from "./work-observation";
 import {
 	goalNote,
 	goalNoteId,
@@ -28,8 +31,9 @@ function tellObserved(
 	progress: string | null,
 	question: string | null,
 	version?: string,
+	notice?: { version: string; text: string },
 ) {
-	const key = JSON.stringify([progress, question, version]);
+	const key = JSON.stringify([progress, question, version, notice?.version]);
 	const before = c.observed.get(ticket.id);
 	if (before === key) return;
 	c.observed.set(ticket.id, key);
@@ -38,11 +42,17 @@ function tellObserved(
 		at,
 		progress,
 		question,
+		notice,
 	});
 	// Progress alone is shown to the next reply as it is; a question that came or went is the agent's to act on.
 	const [, asked, prior] =
 		before === undefined ? [null, null, null] : JSON.parse(before);
-	if (asked === question && (!question || prior === (version ?? null))) return;
+	if (
+		!notice &&
+		asked === question &&
+		(!question || prior === (version ?? null))
+	)
+		return;
 	c.revision++;
 	c.kick();
 }
@@ -154,18 +164,25 @@ export function observeAssignments(host: ResultHost) {
 	const { deps, convs, now } = host;
 	const seen = deps.store.read((db) =>
 		[...convs.values()].flatMap((c) =>
-			assignmentViews(deps, db, c).map(({ ticket, view }) => ({
-				c,
-				ticket,
-				progress: view.progress?.summary ?? null,
-				version: assignmentVersion(view),
-				question:
-					view.status === "waiting_user"
-						? (view.question?.prompt ?? null)
-						: null,
-			})),
+			assignmentViews(deps, db, c).map(({ ticket, view }) => {
+				const terminal =
+					view.terminalAttempt && !view.result
+						? terminalAssignmentProgress(deps, db, c.id, view.terminalAttempt)
+						: null;
+				return {
+					c,
+					ticket,
+					progress: terminal?.progress ?? view.progress?.summary ?? null,
+					notice: terminal?.milestone,
+					version: assignmentVersion(view),
+					question:
+						view.status === "waiting_user"
+							? (view.question?.prompt ?? null)
+							: null,
+				};
+			}),
 		),
 	);
-	for (const { c, ticket, progress, question, version } of seen)
-		tellObserved(c, ticket, now(), progress, question, version);
+	for (const { c, ticket, progress, question, version, notice } of seen)
+		tellObserved(c, ticket, now(), progress, question, version, notice);
 }

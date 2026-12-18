@@ -129,6 +129,49 @@ test("the selected queue entry is delivered once to the same turn and stays out 
 	}
 });
 
+test("a conversation correction reserves its exact terminal turn in the enqueue transaction", async () => {
+	const h = hooked();
+	try {
+		const parent = await h.enqueue(environment);
+		await h.begin(0, "turn-a", parent.prompt);
+		const session = h.spawned[0]!;
+		const input = {
+			...parent,
+			attemptId: crypto.randomUUID(),
+			target: "conversation" as const,
+			claudeSessionId: session.claudeId,
+			prompt: "色の変更だけ先に",
+			task: "作業範囲を変更",
+		};
+		for (let replay = 0; replay < 2; replay++)
+			await h.store.write((db) => {
+				h.terminals.enqueueInTransaction(db, input);
+				h.terminals.reserveCorrectionInTransaction(
+					db,
+					input.attemptId,
+					parent.attemptId,
+					"main",
+				);
+			});
+		const hook = {
+			kind: "claim" as const,
+			sessionId: session.claudeId,
+			promptId: "turn-a",
+			batchId: "a".repeat(64),
+			expiresAt: Date.now() + 5_000,
+		};
+		expect(
+			await h.terminals.steerHook(session.sessionId!, session.token!, hook),
+		).toEqual({ requestId: input.attemptId, text: input.prompt });
+		expect(
+			await h.terminals.steerHook(session.sessionId!, session.token!, hook),
+		).toBeUndefined();
+		expect(session.writes).toEqual([]);
+	} finally {
+		await h.finish();
+	}
+});
+
 test("a missed steer returns to ordinary delivery, while an unconfirmed delivery is held", async () => {
 	const h = hooked();
 	try {

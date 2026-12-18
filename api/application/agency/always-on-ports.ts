@@ -6,6 +6,7 @@ import {
 	remember,
 } from "./always-on-reply-input";
 import { applyQuietCommand, persistentQuietTool } from "./initiative-control";
+import { controlDevelopment, developmentTool } from "./development-records";
 import { buildAgendaStatus } from "./always-on-status";
 import type { Database } from "bun:sqlite";
 
@@ -23,6 +24,7 @@ import { goalScope, goalSlots, type createGoalAgenda } from "./goal-agenda";
 import {
 	currentReports,
 	dropRepeatedSentences,
+	formatDevelopmentReports,
 	notesMentioned,
 	READ_NOTE,
 	SET_QUIET,
@@ -151,11 +153,115 @@ function firstReply(
 		},
 	};
 }
+function supportingReplyTools(options: {
+	args: Parameters<ConversationAgentPort["respond"]>[0];
+	deps: AgencyHostDeps;
+	c: AgendaScope;
+	developmentIds: Set<string>;
+	offeredNames: ReadonlySet<string>;
+	run: NonNullable<Parameters<ConversationAgentPort["respond"]>[0]["run"]>;
+	latestUser(): { id: string; text: string } | undefined;
+	userMessage(): string | undefined;
+	now(): number;
+	readOnly: boolean;
+	asks: boolean;
+	recalled: boolean;
+	experienceCurrent(db: Database): boolean;
+	receipt: { text?: string };
+	assign: NonNullable<AgencyLayerPort["assignWorkInTransaction"]>;
+}) {
+	const {
+		args,
+		deps,
+		c,
+		developmentIds,
+		offeredNames,
+		run,
+		latestUser,
+		userMessage,
+		now,
+		readOnly,
+		asks,
+		recalled,
+		experienceCurrent,
+		receipt,
+		assign,
+	} = options;
+	return async (
+		call: Parameters<typeof args.tools.call>[0],
+		signal: AbortSignal,
+	) => {
+		if (developmentIds.size && call.name === developmentTool.name) {
+			const result = await controlDevelopment({
+				deps,
+				c,
+				ids: developmentIds,
+				arguments: call.arguments,
+				user: latestUser(),
+				runId: run.runId,
+				assign,
+			});
+			if (result.refs?.length)
+				remember(c.given, run.runId, [
+					...new Set([...(c.given.get(run.runId) ?? []), ...result.refs]),
+				]);
+			return result;
+		}
+		if (
+			call.name === SET_QUIET &&
+			offeredNames.has(call.name) &&
+			!readOnly &&
+			asks
+		) {
+			const saved = await applyQuietCommand(deps, {
+				conversationId: c.id,
+				messageId: userMessage(),
+				args: call.arguments,
+				now,
+				signal,
+			});
+			if (saved) {
+				if (
+					recalled &&
+					saved.acknowledgement &&
+					!deps.store.readSnapshot(experienceCurrent)
+				) {
+					// The successful command revoked our own input. Only its receipt
+					// may leave this turn, never a continuation using the stale prompt.
+					receipt.text = saved.acknowledgement;
+					c.experienceInputs.delete(run.runId);
+					const id = userMessage();
+					remember(c.given, run.runId, id ? [id] : []);
+					return { content: saved.content, end: true };
+				}
+				return saved;
+			}
+		}
+		if (call.name === READ_MEMORY) {
+			// The memory may change (a correction replaces A with A') while the tool reads: take the same
+			// read before and after the call and record both, so what the reply may have seen is never missed.
+			const query = memoryQuery(call.arguments);
+			const before = readMemoryRefs(deps, query, now());
+			const result = await args.tools.call(call, signal);
+			remember(c.given, run.runId, [
+				...new Set([
+					...(c.given.get(run.runId) ?? []),
+					...before,
+					...readMemoryRefs(deps, query, now()),
+				]),
+			]);
+			return result;
+		}
+		return null;
+	};
+}
+
 async function executeAgendaReply(
 	input: AgendaPortsInput,
 	c: AgendaScope,
 	run: NonNullable<Parameters<ConversationAgentPort["respond"]>[0]["run"]>,
 	args: Parameters<ConversationAgentPort["respond"]>[0],
+	assign: NonNullable<AgencyLayerPort["assignWorkInTransaction"]>,
 ): Promise<
 	Awaited<ReturnType<typeof runRespond>> & { operationApplied?: boolean }
 > {
@@ -173,6 +279,7 @@ async function executeAgendaReply(
 		messages,
 		sources,
 		receipt,
+		development,
 	} = await prepareReplyInput(input, c, run, args);
 	const readOnly = args.readOnly ?? false;
 	const noteSearch = createReplyNoteSearch({
@@ -254,7 +361,29 @@ async function executeAgendaReply(
 	let taken: string[] = [];
 	let ok = false;
 	const quiet = { ...c.agent.view().quiet };
+	const developmentIds = new Set(development.map(({ id }) => id));
+	const otherTools = supportingReplyTools({
+		args,
+		deps,
+		c,
+		developmentIds,
+		offeredNames,
+		run,
+		latestUser,
+		userMessage,
+		now,
+		readOnly,
+		asks,
+		recalled: !!recalled,
+		experienceCurrent,
+		receipt,
+		assign,
+	});
 	try {
+		const formatReports =
+			!readOnly && !args.operation
+				? formatDevelopmentReports(notes, state.pendingReports ?? [])
+				: undefined;
 		const tools = {
 			assertCurrent() {
 				own.assertCurrent?.();
@@ -262,55 +391,19 @@ async function executeAgendaReply(
 					throw Error("agency_reference_stale");
 			},
 			...(!readOnly && !args.operation && state.pendingReports?.length
-				? { pendingReports: state.pendingReports }
-				: {}),
-			tools: [...args.tools.tools, ...offered],
-			async call(call: Parameters<typeof own.call>[0], signal: AbortSignal) {
-				if (
-					call.name === SET_QUIET &&
-					offeredNames.has(call.name) &&
-					!readOnly &&
-					asks
-				) {
-					const saved = await applyQuietCommand(deps, {
-						conversationId: c.id,
-						messageId: userMessage(),
-						args: call.arguments,
-						now,
-						signal,
-					});
-					if (saved) {
-						if (
-							recalled &&
-							saved.acknowledgement &&
-							!deps.store.readSnapshot(experienceCurrent)
-						) {
-							// The successful command revoked our own input. Only its receipt
-							// may leave this turn, never a continuation using the stale prompt.
-							receipt.text = saved.acknowledgement;
-							c.experienceInputs.delete(run.runId);
-							const id = userMessage();
-							remember(c.given, run.runId, id ? [id] : []);
-							return { content: saved.content, end: true };
-						}
-						return saved;
+				? {
+						pendingReports: state.pendingReports,
+						...(formatReports ? { formatReports } : {}),
 					}
-				}
-				if (call.name === READ_MEMORY) {
-					// The memory may change (a correction replaces A with A') while the tool reads: take the same
-					// read before and after the call and record both, so what the reply may have seen is never missed.
-					const query = memoryQuery(call.arguments);
-					const before = readMemoryRefs(deps, query, now());
-					const result = await args.tools.call(call, signal);
-					remember(c.given, run.runId, [
-						...new Set([
-							...(c.given.get(run.runId) ?? []),
-							...before,
-							...readMemoryRefs(deps, query, now()),
-						]),
-					]);
-					return result;
-				}
+				: {}),
+			tools: [
+				...args.tools.tools,
+				...offered,
+				...(development.length ? [developmentTool] : []),
+			],
+			async call(call: Parameters<typeof own.call>[0], signal: AbortSignal) {
+				const auxiliary = await otherTools(call, signal);
+				if (auxiliary) return auxiliary;
 				// Work already handed over is answered, changed or called off through `delegate`, as it was asked for.
 				const assignment = args.readOnly ? null : assignmentCall(call);
 				if (assignment !== null)
@@ -393,7 +486,11 @@ async function executeAgendaReply(
 			return reply;
 		}
 		// A reply that said something before a tool and again after says it once in the record.
-		const text = receipt.text ?? dropRepeatedSentences(reply.text);
+		const text =
+			receipt.text ??
+			("reportRefs" in reply && reply.reportRefs?.length && formatReports
+				? reply.text
+				: dropRepeatedSentences(reply.text));
 		if (recalled && text && !noteSearch?.holding) args.onDelta(text);
 		if (receipt.text) {
 			ok = true;
@@ -659,7 +756,9 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 				return unavailableOperation(args.operation);
 			const reply =
 				c && run
-					? await executeAgendaReply(input, c, run, args)
+					? await executeAgendaReply(input, c, run, args, (db, request) =>
+							assign(request, db),
+						)
 					: await runRespond({
 							...args,
 							emotion: deps.settings.get().agency.emotion,

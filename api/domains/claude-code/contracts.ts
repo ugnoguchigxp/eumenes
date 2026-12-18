@@ -350,6 +350,7 @@ export type Host = Pick<
 		}): WorksTarget;
 		pick?(choice: WorksChoice): WorksTarget;
 		current(target: WorksTarget): boolean;
+		sourceRevision?(target: WorksTarget): string | null;
 		workspace(target: WorksTarget): Host["workspace"];
 		runner(target: WorksTarget): Runner;
 		dependencies?: {

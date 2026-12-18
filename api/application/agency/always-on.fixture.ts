@@ -43,11 +43,13 @@ export type CallKind =
 	| "compose"
 	| "records"
 	| "target"
+	| "development"
 	| "goal_mock"
 	| "goal_verify";
 
 /** Which of the agenda's four model calls a request is, by the call's own instruction. */
 export function callKind(request: { system: string }): CallKind {
+	if (request.system.startsWith("開発結果の整理です。")) return "development";
 	if (request.system.includes("この呼び出しは「計画」")) return "plan";
 	if (request.system.includes("調べものの重複チェック")) return "check";
 	if (request.system.includes("質問の聞き直しチェック")) return "ask_check";
@@ -81,17 +83,24 @@ export const composeSay = (utterance: string) => ({
 });
 
 const fallback = (kind: CallKind) =>
-	kind === "plan"
-		? planNothing()
-		: kind === "check"
-			? { verdict: "new", coveredBy: null, request: null, reason: "fixture" }
-			: kind === "ask_check"
-				? { verdicts: [] }
-				: kind === "records"
-					? noRecords()
-					: kind === "target"
-						? { targets: [], term: null }
-						: composeDecline();
+	kind === "development"
+		? {
+				work: "担当の作業が終了しました。",
+				checks: [],
+				remaining: [],
+				review: null,
+			}
+		: kind === "plan"
+			? planNothing()
+			: kind === "check"
+				? { verdict: "new", coveredBy: null, request: null, reason: "fixture" }
+				: kind === "ask_check"
+					? { verdicts: [] }
+					: kind === "records"
+						? noRecords()
+						: kind === "target"
+							? { targets: [], term: null }
+							: composeDecline();
 
 export async function agendaFixture(
 	options: {

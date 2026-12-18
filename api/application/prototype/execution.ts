@@ -77,6 +77,13 @@ export function prototypeExecution(
 			return target;
 		},
 		current: (target) => work.editTargetCurrent(target),
+		sourceRevision(target) {
+			try {
+				return work.sourceRevision(target.id, target.generation);
+			} catch {
+				return null;
+			}
+		},
 		workspace: (target) => claudeWorkspace("prototype:" + target.id),
 		...(publish
 			? {

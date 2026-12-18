@@ -102,7 +102,7 @@ test("a conversation request opens Claude Code, and the finished task is reporte
 
 	// Completion is reported by the conversation agent. Internal notices stay hidden.
 	await expect(
-		said("README の手順修正が終わりました。変更をコミットしますか？"),
+		said("README の手順修正が終わりました。テストは未実行"),
 	).toBeVisible();
 	await expect(page.getByText("【通知】")).toHaveCount(0);
 	await page.screenshot({ path: `${evidence}/conversation-reported.png` });
@@ -110,9 +110,11 @@ test("a conversation request opens Claude Code, and the finished task is reporte
 	// A follow-up is typed into the same session, shown in the same pane.
 	await ask(page, "続けてテストも直して");
 	await expect(said("承知しました。終わったらお知らせします。")).toHaveCount(2);
-	await expect(said("テストの修正も終わりました。")).toHaveCount(1);
+	await expect(said("テストの修正も終わりました。テストは未実行")).toHaveCount(
+		1,
+	);
 	await expect(
-		said("README の手順修正が終わりました。変更をコミットしますか？"),
+		said("README の手順修正が終わりました。テストは未実行"),
 	).toHaveCount(1);
 	await expect(pane).toHaveCount(1);
 	await page.screenshot({ path: `${evidence}/conversation-followup.png` });

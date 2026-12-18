@@ -35,6 +35,8 @@ export function assembleAgency(
 		| "cancelDiscoveryNote"
 		| "publish"
 		| "terminalObservationInTransaction"
+		| "developmentTerminals"
+		| "developmentPreview"
 	> & {
 			inference: AgencyHostDeps["inference"] &
 				Parameters<typeof createAgencyLlmPort>[0]["inference"] & {
@@ -83,6 +85,13 @@ export function assembleAgency(
 		(deps.research
 			? createAgencyStatePort({
 					...deps.research,
+					cancelDevelopmentCorrection: (db, attempt) => {
+						deps.developmentTerminals?.cancelQueuedInTransaction(
+							db,
+							attempt,
+							"execution_cancelled",
+						);
+					},
 					...(deps.cancelDiscoveryNote && {
 						cancelDiscoveryNote: deps.cancelDiscoveryNote,
 					}),

@@ -219,6 +219,9 @@ export const executionView = (row: ExecutionRow): ExecutionView => ({
 	result: row.result_json
 		? (JSON.parse(row.result_json) as ExecutionResult)
 		: null,
+	...(executionState(row).pending?.result?.terminalAttempt
+		? { terminalAttempt: executionState(row).pending!.result!.terminalAttempt }
+		: {}),
 	...(executionState(row).pipeline ? { pipeline: true as const } : {}),
 });
 /** Erase bodies while preserving the start key as a replay tombstone. */

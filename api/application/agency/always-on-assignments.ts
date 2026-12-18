@@ -2,6 +2,7 @@ import { runRespond } from "eumenes-agency";
 import { z } from "zod";
 import { toErrorCode } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
+import { sha256Hex } from "../../infrastructure/digest";
 import {
 	requireAssignmentUser,
 	assignmentVersion,
@@ -9,6 +10,8 @@ import {
 import { workRoot } from "./always-on-flow";
 import {
 	ASSIGNMENT_ACTIONS,
+	saveDevelopmentCorrection,
+	saveDevelopmentRecord,
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 import type { AgendaScope } from "./always-on-scope";
@@ -148,7 +151,55 @@ export async function controlAssignment(input: {
 			try {
 				await deps.store.write((db) => {
 					requireAssignmentUser(deps, db, c.id, messageId);
-					state.cancelInTransaction(db, workRoot(c, ticket.id));
+					const root = workRoot(c, ticket.id);
+					const view = state.assignmentViewInTransaction(db, root);
+					const terminal =
+						view?.terminalAttempt &&
+						deps.developmentTerminals?.requestInTransaction(
+							db,
+							view.terminalAttempt,
+						);
+					if (
+						entry &&
+						terminal &&
+						terminal.conversationId === c.id &&
+						!view?.result
+					) {
+						const id = "dev-stop-" + terminal.id;
+						const observed = terminal.files.length
+							? `。変更を観測したファイル ${terminal.files.slice(0, 8).join("、")}`
+							: "";
+						saveDevelopmentRecord(db, {
+							id,
+							conversationId: c.id,
+							scope: c.scope,
+							projectId: terminal.projectId,
+							at,
+							origin: entry,
+							request: ticket.question,
+							sources: [...ticket.inputs, ...ticket.refs, messageId],
+							result: {
+								requestId: ticket.itemId,
+								resultRef: "terminal:" + terminal.id,
+								resultRevision: terminal.updatedAt,
+							},
+							report: {
+								version: 1,
+								work: `利用者から中止の指示を受け付けました${observed}。`,
+								targetRevision: null,
+								checks: [
+									{
+										scope: "検証",
+										status: "unknown",
+										source: "unavailable",
+										evidenceRefs: [],
+									},
+								],
+								remaining: ["再開前に端末の停止と現在の差分を確認する"],
+							},
+						});
+					}
+					state.cancelInTransaction(db, root);
 				});
 			} catch (error) {
 				// Not cancelled: the work goes on as it was.
@@ -184,6 +235,7 @@ export async function controlAssignment(input: {
 	if (!ticket)
 		return { content: "refused: not_started（担当はまだ始めていない）" };
 	const { action, text } = parsed;
+	let terminalCorrection = false;
 	try {
 		await deps.store.write((db) => {
 			requireAssignmentUser(deps, db, c.id, messageId);
@@ -192,6 +244,56 @@ export async function controlAssignment(input: {
 			const view = state.assignmentViewInTransaction(db, root);
 			if (!view || view.conversationId !== c.id || view.result)
 				throw new Error("assignment_ended");
+			if (
+				action === "amend" &&
+				view.terminalAttempt &&
+				deps.developmentTerminals
+			) {
+				const terminal = deps.developmentTerminals;
+				const target = terminal.requestInTransaction(db, view.terminalAttempt);
+				if (
+					!target ||
+					target.conversationId !== c.id ||
+					target.owner !== "direct" ||
+					!target.claudeSessionId ||
+					target.mode !== "work" ||
+					target.state !== "started"
+				)
+					throw new Error("terminal_steer_target_changed");
+				const id = sha256Hex(JSON.stringify([c.id, target.id, messageId]));
+				const attemptId = [
+					id.slice(0, 8),
+					id.slice(8, 12),
+					id.slice(12, 16),
+					id.slice(16, 20),
+					id.slice(20, 32),
+				].join("-");
+				terminal.enqueueInTransaction(db, {
+					attemptId,
+					owner: "direct",
+					target: "conversation",
+					claudeSessionId: target.claudeSessionId,
+					mode: "work",
+					projectId: target.projectId,
+					conversationId: c.id,
+					origin: "conversation",
+					prompt: text,
+					task: text.replace(/\s+/gu, " ").slice(0, 40),
+				});
+				terminal.reserveCorrectionInTransaction(db, attemptId, target.id, c.id);
+				const originId = c.assignments.get(item.id)?.source.messageId;
+				if (!originId) throw new Error("assignment_ended");
+				saveDevelopmentCorrection(db, {
+					attemptId,
+					rootId: root,
+					conversationId: c.id,
+					scope: c.scope,
+					originId,
+					instructionId: messageId,
+				});
+				terminalCorrection = true;
+				return;
+			}
 			if (action === "answer") {
 				const shown = (input.observed ?? c.observed).get(ticket.id);
 				if (
@@ -222,8 +324,9 @@ export async function controlAssignment(input: {
 	c.observed.delete(ticket.id);
 	c.kick();
 	return {
-		content:
-			action === "answer"
+		content: terminalCorrection
+			? "queued: 変更指示を受け付けました。担当への引き渡しと反映は確認待ちです。"
+			: action === "answer"
 				? `answered: ${item.delegatedTo}に回答を渡した`
 				: `amended: ${item.delegatedTo}に変更を渡した`,
 	};

@@ -21,6 +21,7 @@ import {
 } from "./always-on-reply-state";
 
 import { type AgendaScope } from "./always-on-scope";
+import { developmentContext } from "./development-records";
 
 import { heldMemoryRefs } from "./always-on-recall";
 
@@ -179,6 +180,8 @@ export async function prepareReplyInput(
 			? deps.store.readSnapshot((db) => experience(db, c.id, words))
 			: null;
 	const receipt: { text?: string } = {};
+	const development =
+		asks && !args.operation ? developmentContext(deps, c) : [];
 	const experienceCurrent = (db: Database) =>
 		!!receipt.text ||
 		!recalled ||
@@ -187,7 +190,17 @@ export async function prepareReplyInput(
 	const agencyState: AgentMessage = {
 		role: "user",
 		content: agencyStateData(
-			recalled ? { ...state, experience: recalled.data } : state,
+			{
+				...state,
+				...(recalled ? { experience: recalled.data } : {}),
+				...(development.length
+					? {
+							developmentWork: development.map(
+								({ refs: _refs, ...item }) => item,
+							),
+						}
+					: {}),
+			},
 			args.messages.at(-1)?.content ?? "",
 			args.messages.some((m) => /^## Summary$/mu.test(m.content)),
 		),
@@ -206,6 +219,7 @@ export async function prepareReplyInput(
 	// What rests on a corrected or suppressed record is held back from the reply: it is not given, so it is not cited.
 	const held = heldMemoryRefs(deps, c);
 	const sources = [
+		...development.flatMap(({ refs }) => refs),
 		...(recalled?.refs ?? []),
 		...visibleNotes.map((n) => `note:${n.id}`),
 		...c.agent
@@ -215,6 +229,7 @@ export async function prepareReplyInput(
 	];
 	if (!args.intake) remember(c.given, run.runId, sources);
 	return {
+		development,
 		at,
 		asks,
 		goals,

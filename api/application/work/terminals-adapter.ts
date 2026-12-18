@@ -137,6 +137,17 @@ export function createTerminalsAdapter(
 					ref: { attemptId: attemptIdOf(operationId) },
 					summary: request?.lastReport ?? request?.state ?? "request_missing",
 					output: request,
+					...(request ? { terminalAttempt: request.id } : {}),
+					...(request?.state === "completed"
+						? {
+								developmentSource: {
+									attemptId: attemptIdOf(operationId),
+									report: request.lastReport ?? "",
+									files: request.files,
+									projectId: request.projectId,
+								},
+							}
+						: {}),
 					modelCalls: 0,
 					references: [],
 					...(request?.reason ? { code: request.reason } : {}),

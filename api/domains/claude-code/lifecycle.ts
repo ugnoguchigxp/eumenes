@@ -6,7 +6,7 @@ import {
 	type ExecutionView,
 	type OwnedExecutionView,
 } from "../tool-runtime";
-import { claudeInputDigest, codingCanonicalJSON } from "../coding";
+import { codingCanonicalJSON } from "../coding";
 import type {
 	Decision,
 	Host,
@@ -17,33 +17,10 @@ import type {
 import { describeRunningProgress, knownEvidenceRefs } from "./progress";
 import { terminal } from "./repository";
 import { requestWorksDependency } from "./works-dependency";
+import { worksChecksPassed, worksDevelopmentSource } from "./works-result";
 
 export const newId = () => crypto.randomUUID();
 
-function worksChecksPassed(work: Work) {
-	const scope = work.supervision?.authorization;
-	const observed = work.observation;
-	if (!scope || !observed?.managedExecutionStopped || scope.checks.length !== 2)
-		return false;
-	const digest = claudeInputDigest(
-		[...scope.readablePaths, ...scope.writablePaths],
-		undefined,
-		true,
-	);
-	return (
-		!!digest &&
-		scope.checks.every((check) =>
-			observed.structuredEvidence?.some(
-				(evidence) =>
-					evidence.kind === "check" &&
-					evidence.passed &&
-					evidence.exitCode === 0 &&
-					evidence.inputDigest === digest &&
-					codingCanonicalJSON(evidence.check) === codingCanonicalJSON(check),
-			),
-		)
-	);
-}
 const unavailableWorkspace: Host["workspace"] = {
 	hold: () => false,
 	release: () => {},
@@ -131,7 +108,7 @@ export function finish(
 	summary: string,
 	result: Pick<
 		NonNullable<Work["result"]>,
-		"fulfilled" | "missing" | "refs"
+		"fulfilled" | "missing" | "refs" | "developmentSource"
 	> = {
 		fulfilled: [],
 		missing: [],
@@ -686,6 +663,12 @@ export function applyDecision(
 						work.works && verified && decision.status === "completed"
 							? [`eumenes://prototype/${work.works.id}`, ...refs].slice(0, 12)
 							: refs,
+					developmentSource: worksDevelopmentSource(
+						host,
+						work,
+						decision,
+						worksVerified,
+					),
 				},
 			);
 			return;

@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { assignmentAgenda } from "../api/application/media/assignment.fixture";
-import { composeSay } from "../api/application/agency/always-on.fixture";
 import {
 	afterUtterance,
 	delegate,
@@ -12,16 +11,24 @@ import { createTerminals } from "../api/domains/terminals";
 // A fake `claude` (shell script) on a real PTY; the conversation path is the registered toolchain.
 // The two completed assignments get distinct reports, as in the conversation fixture.
 const reports = [
-	"README の手順修正が終わりました。変更をコミットしますか？",
+	"README の手順修正が終わりました。",
 	"テストの修正も終わりました。",
 ];
 const agenda = await assignmentAgenda({
 	connectAssignments: true,
-	script: (kind) => {
-		if (kind !== "compose") return;
+	script: (kind, input) => {
+		if (kind !== "development") return;
 		const report = reports.shift();
 		if (!report) throw new Error("unexpected_claude_code_report");
-		return composeSay(report);
+		const source = JSON.parse(input.prompt).report;
+		if (!source.includes("テストは未実行です。"))
+			throw new Error("fixture_verification_missing");
+		return {
+			work: report,
+			checks: [{ scope: "テスト", status: "not_run" }],
+			remaining: [],
+			review: null,
+		};
 	},
 	harness: {
 		timers: true,

@@ -126,10 +126,7 @@ async function handleStopHook(
 				flight.id,
 				{
 					state: "completed",
-					report: (payload.last_assistant_message ?? "").slice(
-						0,
-						LAST_MESSAGE_CHARS,
-					),
+					report: payload.last_assistant_message ?? "",
 				},
 				session,
 			);
@@ -149,10 +146,7 @@ async function handleStopHook(
 				attemptId: manual.supersededAttemptId ?? null,
 				promptId: manual.promptId,
 				files: manual.files,
-				summary: (payload.last_assistant_message ?? "").slice(
-					0,
-					LAST_MESSAGE_CHARS,
-				),
+				summary: payload.last_assistant_message ?? "",
 			});
 			if (session.manualFlight === manual) {
 				session.manualFlight = undefined;

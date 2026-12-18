@@ -68,6 +68,30 @@ export function createTerminalSteering(rt: Runtime, ledger?: Ledger) {
 	}
 
 	return {
+		reserveCorrectionInTransaction(
+			db: Database,
+			id: string,
+			targetId: string,
+			conversationId: string,
+		) {
+			const session = [...rt.sessions.values()].find(
+				(item) => item.inflight?.id === targetId,
+			);
+			const target = boundTarget(db, session);
+			const request = repository.get(db, id);
+			if (request?.steerTargetId === targetId) return;
+			if (
+				target?.id !== targetId ||
+				target.conversationId !== conversationId ||
+				request?.conversationId !== conversationId ||
+				request.projectId !== target.projectId ||
+				!session ||
+				request.claudeSessionId !== session.claudeSessionId
+			)
+				return;
+			if (!repository.reserveSteer(db, id, targetId, rt.nowIso()))
+				throw new Error("terminal_request_conflict");
+		},
 		list(conversationId: string): TerminalQueueView {
 			return (
 				store?.read((db) => {

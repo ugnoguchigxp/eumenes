@@ -123,6 +123,7 @@ function buildServerAgency(
 		resources: ReturnType<typeof buildResources>;
 		liveBridge: ReturnType<typeof createLiveBridge>;
 		noteDocuments: ReturnType<typeof createNoteDocuments>;
+		works?: ReturnType<typeof prototypeModule>;
 		dialogue: Parameters<typeof assembleAgency>[1];
 		execution: () => ToolchainExecutionPort | undefined;
 	},
@@ -167,6 +168,28 @@ function buildServerAgency(
 			continuity,
 			steward,
 			noteDocuments,
+			developmentTerminals: toolchain.terminals,
+			developmentPreview: (id, generation) => {
+				const service = ports.works?.service;
+				if (!service) return null;
+				try {
+					const project = service
+						.list()
+						.projects.find(
+							(item) => item.id === id && item.generation === generation,
+						);
+					const revision = project && service.sourceRevision(id, generation);
+					if (!project || !revision) return null;
+					const preview = service.preview(id);
+					return {
+						name: project.name,
+						revision,
+						ready: preview.state === "ready" && preview.version === revision,
+					};
+				} catch {
+					return null;
+				}
+			},
 			terminalObservationInTransaction: (db, conversationId) =>
 				toolchain.terminals.conversationStateInTransaction(
 					db,
@@ -431,6 +454,7 @@ export async function buildServices(
 			liveBridge,
 			noteDocuments,
 			dialogue: () => dialogue,
+			works,
 			execution: () => agencyExecution,
 		});
 	const dialogue = buildDialogueService(config, {

@@ -85,7 +85,8 @@ export function agencyResults(
 						view.status === "failed" &&
 						!!deps.toolchains &&
 						!deps.toolchains.cardInTransaction(db, w.toolchain_revision_id);
-					const { completionMessage, ...result } = view.result;
+					const { completionMessage, developmentSource, ...result } =
+						view.result;
 					return [
 						{
 							general: true,
@@ -110,7 +111,10 @@ export function agencyResults(
 											? ("interrupted" as const)
 											: ("failed" as const),
 							summary: revoked ? "capability_revoked" : JSON.stringify(result),
-							completionMessage,
+							completionMessage: developmentSource
+								? undefined
+								: completionMessage,
+							...(developmentSource && !revoked ? { developmentSource } : {}),
 						},
 					];
 				}

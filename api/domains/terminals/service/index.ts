@@ -199,8 +199,11 @@ export function createTerminals(options: TerminalsOptions = {}) {
 	const openRequest = (db: Database, id: string) => {
 		const row = ledger.request(db, id);
 		if (!row) return null;
-		const flight = sessions.all().find((s) => s.inflight?.id === id)?.inflight;
-		return toView(row, flight?.files ?? row.files);
+		const session = sessions.all().find((s) => s.inflight?.id === id);
+		const view = toView(row, session?.inflight?.files ?? row.files);
+		return session?.hookSessionId === session?.claudeSessionId && session
+			? { ...view, claudeSessionId: session.claudeSessionId }
+			: view;
 	};
 
 	function list(): TerminalSessionsView {
@@ -227,6 +230,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
 		list,
 		requestQueue: steering.list,
 		reserveSteer: steering.reserve,
+		reserveCorrectionInTransaction: steering.reserveCorrectionInTransaction,
 		steerHook: (id: string, token: string, message: SteerHookMessage) =>
 			steering.hook(verifyHook(id, token), message),
 		configureWatch: panes.configureWatch,

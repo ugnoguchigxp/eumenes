@@ -1,5 +1,9 @@
 import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
 import { NOTES_KEPT } from "./always-on-scope";
+import {
+	developmentReportText,
+	type DevelopmentReport,
+} from "eumenes-agency/agenda";
 
 const SUMMARY_MAX = 240;
 
@@ -80,6 +84,7 @@ function reportNote(input: {
 	result: Result | null;
 	summary: string;
 	at: number;
+	development?: DevelopmentReport;
 }): AgendaNote | null {
 	const { result } = input;
 	// The addresses the agent appended for the assignee are not part of what was asked.
@@ -98,7 +103,13 @@ function reportNote(input: {
 	);
 	const missing = lines(result?.missing);
 	const links = lines(result?.links);
-	if (!details.length && !fulfilled.length && !missing.length && !links.length)
+	if (
+		!input.development &&
+		!details.length &&
+		!fulfilled.length &&
+		!missing.length &&
+		!links.length
+	)
 		return null;
 	const title = `作業報告: ${request.replace(/\s+/gu, " ").slice(0, 50)}`;
 	const section = (heading: string, items: string[]) =>
@@ -110,6 +121,19 @@ function reportNote(input: {
 		...section("達成したこと", fulfilled),
 		...section("残ったこと", missing),
 		...section("作ったもの", links),
+		...(input.development
+			? [
+					"## 作業と検証",
+					developmentReportText({
+						id: input.id,
+						title,
+						summary,
+						at: input.at,
+						refs: [],
+						development: input.development,
+					}),
+				]
+			: []),
 	].join("\n\n");
 	return {
 		id: input.id,
@@ -122,6 +146,7 @@ function reportNote(input: {
 		refs: [...input.ticket.refs],
 		ticketId: input.ticket.id,
 		inputs: [...input.ticket.inputs],
+		...(input.development ? { development: input.development } : {}),
 	};
 }
 
@@ -150,6 +175,7 @@ export function noteFromResult(input: {
 	ticket: AgendaResearchTicket;
 	summary: string;
 	at: number;
+	development?: DevelopmentReport;
 }): AgendaNote | null {
 	let result: Result | null = null;
 	try {

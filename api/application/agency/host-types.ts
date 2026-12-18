@@ -123,6 +123,21 @@ export type CuriosityDrive = {
 };
 
 export type AgencyHostDeps = {
+	developmentPreview?: (
+		projectId: string,
+		generation: number,
+	) => {
+		name: string;
+		revision: string;
+		ready: boolean;
+	} | null;
+	developmentTerminals?: Pick<
+		import("../../domains/terminals").TerminalsService,
+		| "requestInTransaction"
+		| "enqueueInTransaction"
+		| "reserveCorrectionInTransaction"
+		| "cancelQueuedInTransaction"
+	>;
 	curiosity?: CuriosityDrive;
 	createCuriosity?: () => CuriosityDrive | undefined;
 	cancelDiscoveryNote?: (

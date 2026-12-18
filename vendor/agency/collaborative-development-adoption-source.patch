@@ -1,0 +1,442 @@
+diff --git a/package.json b/package.json
+index 5645742..1974e02 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.25",
++	"version": "0.1.26",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/scripts/pack.ts b/scripts/pack.ts
+index f13cb00..277143d 100644
+--- a/scripts/pack.ts
++++ b/scripts/pack.ts
+@@ -65,6 +65,8 @@ export const requiredExports = [
+ 
+ /** Names a host needs from `eumenes-agency/agenda` (the agenda agent, spec 2026-11-08). */
+ export const requiredAgendaExports = [
++	"developmentReportSchema",
++	"developmentReportText",
+ 	"createAgendaAgent",
+ 	"agendaSnapshotSchema",
+ 	"AGENDA_SNAPSHOT_VERSION",
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 954d8a8..e3dd1ec 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -124,6 +124,12 @@ export interface AgendaAgent {
+ 	/** Offer an already verified discovery to this conversation's writer. It
+ 	 * has no private payload and never becomes a promise or a research order. */
+ 	offerFinding(refs: readonly string[], at: number): string | null;
++	offerDevelopmentReview(
++		id: string,
++		text: string,
++		refs: readonly string[],
++		at: number,
++	): boolean;
+ 	/**
+ 	 * The question the reply to the user's latest words may end with (null: none now). In a
+ 	 * conversation this is how the agent asks; if the reply ends in a question, the item is asked.
+@@ -167,6 +173,7 @@ export interface AgendaAgent {
+ 		at: number;
+ 		progress: string | null;
+ 		question: string | null;
++		notice?: { version: string; text: string };
+ 	}): void;
+ 	/** The user called an assignment off: it is dropped, no failure is told. */
+ 	assignmentEnded(r: { itemId: string; at: number; status: "dropped" }): void;
+@@ -283,9 +290,20 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 	/** The assignee's question and progress end with the assignment; so does the line asking it. */
+ 	const closeAssignment = (item: AgendaItem) => {
+ 		if (item.question) dropQuestionLine(item, item.question);
++		dropProgressLine(item, item.endedAt ?? item.createdAt);
+ 		delete item.question;
+ 		delete item.progress;
+ 	};
++	const dropProgressLine = (item: AgendaItem, at: number) => {
++		for (const i of st.items)
++			if (
++				i.progressFor === item.id &&
++				(i.status === "open" || i.status === "doing")
++			) {
++				i.status = "dropped";
++				i.endedAt = at;
++			}
++	};
+ 	/** The line that would ask the assignee's question is not said once the question is gone. */
+ 	const dropQuestionLine = (item: AgendaItem, question: string) => {
+ 		const line = questionLine(item, question);
+@@ -629,6 +647,31 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			st.items.push(item);
+ 			return item.id;
+ 		},
++		offerDevelopmentReview(id, text, refs, at) {
++			if (
++				st.stopped ||
++				!available(refs) ||
++				st.items.some(
++					(item) =>
++						item.developmentReview === id &&
++						(item.status === "open" || item.status === "doing"),
++				)
++			)
++				return false;
++			const item = makeItem(st, {
++				kind: "talk",
++				text,
++				refs: [...refs],
++				createdAt: at,
++				reason: "開発成果の利用者確認",
++				value: 4,
++				promised: true,
++			});
++			item.developmentReview = id;
++			st.items.push(item);
++			infoChanged(at);
++			return true;
++		},
+ 		observe(s) {
+ 			if (st.forgotten.has(s.id))
+ 				throw new RangeError(`said ${s.id} was forgotten`);
+@@ -995,6 +1038,25 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			item.progress = r.progress;
+ 			const before = item.question ?? null;
+ 			item.question = r.question;
++			if (r.question !== null) dropProgressLine(item, r.at);
++			if (r.notice && !r.question && r.notice.version !== item.progressNotice) {
++				item.progressNotice = r.notice.version;
++				dropProgressLine(item, r.at);
++				const update = makeItem(st, {
++					kind: "talk",
++					text: r.notice.text,
++					refs: [...t.refs],
++					value: 4,
++					reason:
++						"作業の進捗。次の判断に役立つ変化なら伝え、受付や作業開始の言い直しなら見送る。",
++					requested: false,
++					promised: false,
++					createdAt: r.at,
++				});
++				update.progressFor = item.id;
++				st.items.push(update);
++				infoChanged(r.at);
++			}
+ 			if (before !== null && before !== r.question)
+ 				dropQuestionLine(item, before);
+ 			// A new question is asked of the user by the agent itself (not only if a reply happens
+@@ -1321,6 +1383,11 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 						: {}),
+ 					...(i.question !== undefined ? { question: i.question } : {}),
+ 					...(i.progress !== undefined ? { progress: i.progress } : {}),
++					...(i.progressNotice ? { progressNotice: i.progressNotice } : {}),
++					...(i.progressFor ? { progressFor: i.progressFor } : {}),
++					...(i.developmentReview
++						? { developmentReview: i.developmentReview }
++						: {}),
+ 				})),
+ 		}),
+ 	};
+@@ -1388,6 +1455,11 @@ function restore(st: AgendaState, given: AgendaSnapshot): void {
+ 			...(x.delegatedTo !== undefined ? { delegatedTo: x.delegatedTo } : {}),
+ 			...(x.question !== undefined ? { question: x.question } : {}),
+ 			...(x.progress !== undefined ? { progress: x.progress } : {}),
++			...(x.progressNotice ? { progressNotice: x.progressNotice } : {}),
++			...(x.progressFor ? { progressFor: x.progressFor } : {}),
++			...(x.developmentReview
++				? { developmentReview: x.developmentReview }
++				: {}),
+ 			...(away ? { away } : {}),
+ 		});
+ 	}
+diff --git a/src/agenda/compose.ts b/src/agenda/compose.ts
+index e7d8d66..bc59f5b 100644
+--- a/src/agenda/compose.ts
++++ b/src/agenda/compose.ts
+@@ -4,6 +4,7 @@
+  * says nothing that went stale meanwhile.
+  */
+ import { sameResult, resultRef } from "./evidence.ts";
++import { developmentReportText } from "./development-report.ts";
+ import { callModel } from "../application/model-call.ts";
+ import {
+ 	composeSchema,
+@@ -75,6 +76,37 @@ export async function compose(
+ 			null,
+ 		);
+ 	}
++	const development =
++		item.report &&
++		note?.development &&
++		sameResult(item.report, resultRef(item.report.requestId, note))
++			? note.development
++			: undefined;
++	if (
++		(development || item.developmentReview) &&
++		!host().busy &&
++		!speechQuiet(st, now) &&
++		!st.stopped
++	) {
++		return done(null, [], record("compose", now, null, true, "applied"), {
++			id: nextId(st, "t"),
++			kind: "speak",
++			itemId: item.id,
++			itemKind: "talk",
++			utterance:
++				development && note
++					? developmentReportText({ ...note, development })
++					: item.text,
++			emotion: null,
++			noteId: note?.id ?? null,
++			...(item.report ? { reportRefs: [{ ...item.report }] } : {}),
++			...(item.developmentReview
++				? { developmentReview: item.developmentReview }
++				: {}),
++			refs: [...item.refs],
++			at: now,
++		});
++	}
+ 	const forCall = {
+ 		purpose: "compose" as const,
+ 		item: {
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 5d312bd..07f1acb 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -144,6 +144,9 @@ export interface AgendaItem {
+ 	question?: string | null;
+ 	/** `delegatedTo`: the assignee's latest one-line progress (null: none). */
+ 	progress?: string | null;
++	progressNotice?: string;
++	progressFor?: string;
++	developmentReview?: string;
+ 	/** `research`: the note it became. */
+ 	resultNoteId?: string | null;
+ 	/** Why the utterance was last declined, and when (the plan learns from it). */
+@@ -197,6 +200,9 @@ export const agendaSnapshotSchema = z.strictObject({
+ 				delegatedTo: z.string().optional(),
+ 				question: z.string().nullable().optional(),
+ 				progress: z.string().nullable().optional(),
++				progressNotice: z.string().optional(),
++				progressFor: z.string().optional(),
++				developmentReview: z.string().optional(),
+ 				// Read snapshots made before the 0.1.19-compatible encoding.
+ 				away: returnSummarySchema.optional(),
+ 			}),
+@@ -312,6 +318,25 @@ export interface AgendaMarks {
+ }
+ 
+ /** A note the researcher wrote (a Markdown document in the host's store), cited `note:<id>`. */
++export const developmentReportSchema = z.strictObject({
++	version: z.literal(1),
++	work: z.string().trim().min(1).max(600),
++	targetRevision: z.string().min(1).max(160).nullable(),
++	checks: z
++		.array(
++			z.strictObject({
++				scope: z.string().trim().min(1).max(160),
++				status: z.enum(["passed", "failed", "not_run", "unknown"]),
++				source: z.enum(["observed", "assignee", "unavailable"]),
++				evidenceRefs: z.array(z.string().min(1).max(160)).max(8),
++			}),
++		)
++		.min(1)
++		.max(8),
++	remaining: z.array(z.string().trim().min(1).max(240)).max(8),
++});
++export type DevelopmentReport = z.infer<typeof developmentReportSchema>;
++
+ export interface NoteRef {
+ 	readonly revision?: string;
+ 	readonly id: string;
+@@ -319,6 +344,7 @@ export interface NoteRef {
+ 	readonly summary: string;
+ 	readonly at: number;
+ 	readonly refs: readonly string[];
++	readonly development?: DevelopmentReport;
+ }
+ 
+ /** The user's wish for quiet: speech only, or everything (research and planning too). */
+@@ -345,6 +371,7 @@ export type AgendaTicket =
+ 			readonly id: string;
+ 			readonly kind: "speak";
+ 			readonly reportRefs?: readonly ReportRef[];
++			readonly developmentReview?: string;
+ 			readonly itemId: string;
+ 			readonly itemKind: "ask" | "talk";
+ 			readonly utterance: string;
+diff --git a/src/agenda/index.ts b/src/agenda/index.ts
+index 93bec98..2be874e 100644
+--- a/src/agenda/index.ts
++++ b/src/agenda/index.ts
+@@ -1,4 +1,8 @@
+ export * from "./contracts.ts";
++export {
++	developmentReportText,
++	formatDevelopmentReports,
++} from "./development-report.ts";
+ export { wordsSinceAsked } from "./asked.ts";
+ export {
+ 	decideGoalStep,
+diff --git a/src/agenda/prompt.ts b/src/agenda/prompt.ts
+index 6552b80..6d13be2 100644
+--- a/src/agenda/prompt.ts
++++ b/src/agenda/prompt.ts
+@@ -536,7 +536,13 @@ export function composeData(input: ComposeInput): string {
+ 				: {}),
+ 		},
+ 		note: input.note
+-			? { title: input.note.title, summary: input.note.summary }
++			? {
++					title: input.note.title,
++					summary: input.note.summary,
++					...(input.note.development
++						? { development: input.note.development }
++						: {}),
++				}
+ 			: null,
+ 		...(input.quietEndedSecAgo !== null && input.quietEndedSecAgo < 3600
+ 			? { quiet: { endedSecAgo: input.quietEndedSecAgo } }
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index 044862d..78ba982 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -649,7 +649,12 @@ export function agendaReplyState(input: AgendaReplyInput, preview = false) {
+ 								n.at <= input.now &&
+ 								!welcomed.has(`note:${n.id}`),
+ 						)
+-						.map((n) => ({ id: n.id, title: n.title, summary: n.summary })),
++						.map((n) => ({
++							id: n.id,
++							title: n.title,
++							summary: n.summary,
++							...(n.development ? { development: n.development } : {}),
++						})),
+ 					note: "finishedMeanwhile のメモは、相手がいない間に完成している（調べ中ではない）。今の日付は now のとおり。",
+ 				}
+ 			: null;
+@@ -691,6 +696,16 @@ export function agendaReplyState(input: AgendaReplyInput, preview = false) {
+ 	);
+ 	const state = {
+ 		...(reports.length ? { pendingReports: reports } : {}),
++		...(reports.length
++			? {
++					developmentReports: reports.flatMap((ref) => {
++						const note = visible.find((n) => ref.resultRef === "note:" + n.id);
++						return note?.development
++							? [{ ref, title: note.title, development: note.development }]
++							: [];
++					}),
++				}
++			: {}),
+ 		...(away ? { whileAway: away } : {}),
+ 		now: input.clock,
+ 		...(ask ? { askIfFits: ask.text } : {}),
+@@ -723,6 +738,7 @@ export function agendaReplyState(input: AgendaReplyInput, preview = false) {
+ 			id: n.id,
+ 			title: n.title,
+ 			summary: n.summary,
++			...(n.development ? { development: n.development } : {}),
+ 			madeMinutesAgo: Math.max(0, Math.round((input.now - n.at) / 60_000)),
+ 		})),
+ 		researching: view.researching
+diff --git a/src/application/respond.ts b/src/application/respond.ts
+index 8686be8..7d41aeb 100644
+--- a/src/application/respond.ts
++++ b/src/application/respond.ts
+@@ -201,7 +201,7 @@ export async function runRespond(input: RespondInput): Promise<RespondResult> {
+ 			input.emotion,
+ 			(text) => {
+ 				spoken.push(text);
+-				input.onDelta(text);
++				if (!tools.formatReports) input.onDelta(text);
+ 			},
+ 			(emoji) => {
+ 				if (emotion === undefined && isEmotion(emoji)) emotion = emoji;
+@@ -307,9 +307,15 @@ export async function runRespond(input: RespondInput): Promise<RespondResult> {
+ 	}
+ 
+ 	tools.assertCurrent?.();
++	const draft = spoken.join("").trim();
++	const text =
++		reportRefs?.length && tools.formatReports
++			? tools.formatReports(reportRefs, draft)
++			: draft;
++	if (text && tools.formatReports) input.onDelta(text);
+ 	return {
+ 		...(reportRefs?.length ? { reportRefs } : {}),
+-		text: spoken.join("").trim(),
++		text,
+ 		...(emotion === undefined ? {} : { emotion }),
+ 		ended,
+ 		calls,
+diff --git a/src/contracts/ports.ts b/src/contracts/ports.ts
+index 9791547..33cc2c9 100644
+--- a/src/contracts/ports.ts
++++ b/src/contracts/ports.ts
+@@ -112,6 +112,8 @@ export interface ReplyPort {
+ export interface ToolPort {
+ 	/** Only results visible in this reply may be attached to a terminal report. */
+ 	readonly pendingReports?: readonly ReportRef[];
++	/** Compose the report text from the current saved results before emitting a terminal reply. */
++	readonly formatReports?: (refs: readonly ReportRef[], text: string) => string;
+ 	/** Stop before another model/tool call or adoption if the supplied evidence was withdrawn. */
+ 	readonly assertCurrent?: () => void;
+ 	readonly tools: readonly ToolDefinition[];
+diff --git a/src/agenda/development-report.ts b/src/agenda/development-report.ts
+new file mode 100644
+index 0000000..3a49ba2
+--- /dev/null
++++ b/src/agenda/development-report.ts
+@@ -0,0 +1,49 @@
++import type { DevelopmentReport, NoteRef } from "./contracts.ts";
++import type { ReportRef } from "../contracts/ports.ts";
++import { resultRef, sameResult } from "./evidence.ts";
++
++const outcomes = {
++	passed: "合格",
++	failed: "不合格",
++	not_run: "未実行",
++	unknown: "実行状況は不明",
++};
++
++export function developmentReportText(
++	note: NoteRef & { development: DevelopmentReport },
++) {
++	const { checks, work, remaining } = note.development;
++	const verification = checks.map(({ scope, status, source }) => {
++		const attribution = source === "assignee" ? "（担当の報告）" : "";
++		return `${scope}は${outcomes[status]}${attribution}`;
++	});
++	const sentence = (value: string) =>
++		/[。！？.!?]$/u.test(value) ? value : value + "。";
++	return [
++		sentence(work),
++		sentence(verification.join("、")),
++		...remaining.map(sentence),
++	].join("");
++}
++
++export function formatDevelopmentReports(
++	notes: readonly NoteRef[],
++	refs: readonly ReportRef[],
++): ((selected: readonly ReportRef[], draft: string) => string) | undefined {
++	const work = (ref: ReportRef) =>
++		notes.find(
++			(note) =>
++				note.development && sameResult(ref, resultRef(ref.requestId, note)),
++		);
++	if (!refs.some(work)) return undefined;
++	return (selected, draft) => {
++		const reports = selected.flatMap((ref) => {
++			const note = work(ref);
++			return note?.development
++				? [developmentReportText({ ...note, development: note.development })]
++				: [];
++		});
++		if (reports.length !== selected.length) reports.unshift(draft);
++		return reports.filter(Boolean).join("\n");
++	};
++}

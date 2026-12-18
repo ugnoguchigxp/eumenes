@@ -304,6 +304,7 @@ export const noteRef = (n: AgendaNote): NoteRef => ({
 	summary: n.summary,
 	at: n.at,
 	refs: n.refs,
+	...(n.development ? { development: n.development } : {}),
 });
 
 /** Every active memory item of the user (`memory:<id>`), without what is out of its validity, newest update first. */

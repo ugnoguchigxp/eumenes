@@ -280,6 +280,31 @@ test("hooks tie a turn to its request by prompt_id: start, edited files, permiss
 	expect(h.terminals.activities()[0]!.activity).toBe("idle");
 });
 
+test("long terminal reports retain the verification status at the end", async () => {
+	const h = hooked();
+	try {
+		const request = await h.enqueue();
+		await h.begin(0, "turn-long", request.prompt);
+		await h.hook(0, {
+			hook_event_name: "Stop",
+			prompt_id: "turn-long",
+			last_assistant_message: "設定を追加しました。".concat(
+				"補足です。".repeat(900),
+				"テストは未実行です。",
+			),
+		});
+		const view = h.store.read((db) =>
+			h.terminals.requestInTransaction(db, request.attemptId),
+		);
+		expect(view?.state).toBe("completed");
+		expect(view?.lastReport?.length).toBeLessThanOrEqual(4000);
+		expect(view?.lastReport?.startsWith("設定を追加しました。")).toBe(true);
+		expect(view?.lastReport?.endsWith("テストは未実行です。")).toBe(true);
+	} finally {
+		await h.finish();
+	}
+});
+
 test("changed files are deduplicated and capped at 200", async () => {
 	const h = make();
 	const request = await h.enqueue({ prompt: "多数" });

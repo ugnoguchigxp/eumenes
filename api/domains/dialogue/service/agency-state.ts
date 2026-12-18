@@ -43,6 +43,7 @@ import type { AgentRuntime } from "../../agent-runtime";
 import type { ToolchainRoutingPort } from "../contracts/toolchains";
 import { agencyObservations } from "../repository/agency-observations";
 import { resourcesOfWorks } from "../repository/resources";
+import { cancelDevelopmentCorrections } from "../repository/development";
 
 type AgencyStateDeps = AgencyActionDeps & {
 	agents?: AgentRuntime;
@@ -50,6 +51,7 @@ type AgencyStateDeps = AgencyActionDeps & {
 	now: () => number;
 	memory?: Pick<MemoryService, "referenceInputs">;
 	cancelDiscoveryNote?: (db: Database, operation: string) => boolean;
+	cancelDevelopmentCorrection?: (db: Database, attempt: string) => void;
 };
 
 function findingWorks(
@@ -69,6 +71,11 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 	const forgetting = agencyForgetting(deps);
 	const revoke = (db: Database, id: string) => {
 		for (const w of agencyWorks(db, id, true)) {
+			cancelDevelopmentCorrections(
+				db,
+				w.root_id,
+				deps.cancelDevelopmentCorrection,
+			);
 			if (w.execution_id) eraseAgencyActionWork(db, w, deps.now());
 			if (w.execution_id) stopAgencyExecution(deps, db, w, true);
 			deps.agents?.deleteTaskDataInTransaction(db, w.root_id);
@@ -323,6 +330,7 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 			messageId: string,
 		) => actions.control(db, rootId, input, messageId),
 		cancelInTransaction(db: Database, id: string) {
+			cancelDevelopmentCorrections(db, id, deps.cancelDevelopmentCorrection);
 			actions.cancel(db, id);
 			deps.agents?.deleteTaskDataInTransaction(db, id);
 			revokeAgencyWork(db, id);

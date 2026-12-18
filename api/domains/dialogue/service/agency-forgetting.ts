@@ -1,6 +1,10 @@
 import { forgetDiscoveryInTransaction } from "../repository/discovery";
 import { stopAgencyExecution } from "./agency-actions";
 import { eraseAgencyActionWork } from "./agency-action-work";
+import {
+	forgetDevelopmentCorrections,
+	forgetDevelopmentRecords,
+} from "../repository/development";
 import type { Database } from "bun:sqlite";
 import {
 	prepareForgetting,
@@ -80,6 +84,7 @@ export function agencyForgetting(deps: {
 	queue?: import("./agency-actions").AgencyActionDeps["queue"];
 	memory?: Pick<MemoryService, "referenceInputs">;
 	cancelDiscoveryNote?: (db: Database, operation: string) => boolean;
+	cancelDevelopmentCorrection?: (db: Database, attempt: string) => void;
 	now(): number;
 }) {
 	return {
@@ -114,6 +119,13 @@ export function agencyForgetting(deps: {
 				new Set([...refs, ...input.itemIds]),
 				undefined,
 				deps.cancelDiscoveryNote,
+			);
+			forgetDevelopmentRecords(db, refs, input.target);
+			forgetDevelopmentCorrections(
+				db,
+				refs,
+				deps.cancelDevelopmentCorrection,
+				input.target,
 			);
 			const changed: string[] = [];
 			const oldDependents: string[] = [];

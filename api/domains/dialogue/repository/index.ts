@@ -1,6 +1,7 @@
 import { discoveryMigration } from "./discovery";
 import { initiativeMigration } from "./initiative";
 import { reportMigration } from "./reports";
+import { developmentMigration } from "./development";
 import { retireModeling } from "./retired-models";
 import { forgetHiddenMigration } from "./forget-hidden";
 import { curiosityRevisionMigration, curiosityMigration } from "./curiosity";
@@ -617,6 +618,7 @@ CREATE TABLE dialogue_search_offers (
 	discoveryMigration,
 	reportMigration,
 	initiativeMigration,
+	developmentMigration,
 ];
 
 /** A screen's form submit names its toolchain; only such a run writes the column. */

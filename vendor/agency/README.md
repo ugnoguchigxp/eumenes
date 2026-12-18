@@ -4,7 +4,9 @@
 
 Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts/pack.ts --out <out>` を実行する。生成された tgz に `python3 normalize-pack.py <built.tgz> <normalized.tgz>` を実行し、正規化後の SHA-256 を `manifest.json` と `.sha256` に照合する。
 
-0.1.25 は依頼と報告の照合、忘却時の参照取消、目標の根拠と予約、手段のない未知を含む発案を追加した。再現用の差分は `goal-curiosity-adoption-source.patch`。0.1.24 を出自確認用に残し、0.1.23 の配布物と照合ファイルは入れ替えた。運用上の復帰先は今回の必須修正を保つ機能無効状態。[設定と切り戻し](../../docs/agency.md#目標の進行関心と本人の停止)
+0.1.26 は開発の成果と検証状況を同じ報告に含め、作業の進捗と利用者による検証依頼を扱う。再現用の差分は `collaborative-development-adoption-source.patch`。直接の採用元の 0.1.25 を保持する。
+
+0.1.25 は依頼と報告の照合、忘却時の参照取消、目標の根拠と予約、手段のない未知を含む発案を追加した。再現用の差分は `goal-curiosity-adoption-source.patch`。運用上の復帰先は今回の必須修正を保つ機能無効状態。[設定と切り戻し](../../docs/agency.md#目標の進行関心と本人の停止)
 
 0.1.24 は、返答のために履歴を組み直さずに状態と質問候補を取得する `agendaReplyState`、質問の仮選出と採用、`runRespond` での初回判定と保留を加えた。0.1.23 と開発元の差がある6ファイルは、採用済みの挙動を維持した。再現用の差分は `conversation-log-adoption-source.patch` に含めた。直接の採用元の 0.1.23 を保持し、参照元でなくなった 0.1.21 と 0.1.22 の配布物と照合ファイルを外した。[会話入力と圧縮の計画](../../spec/llm-response-latency-implementation-plan-2026-12-17.md)
 

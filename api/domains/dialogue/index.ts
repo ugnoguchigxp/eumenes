@@ -8,6 +8,14 @@ export {
 } from "./repository/initiative";
 export type { InitiativeOwner } from "./repository/initiative";
 export {
+	developmentRecord,
+	developmentRecords,
+	saveDevelopmentCorrection,
+	saveDevelopmentRecord,
+	searchDevelopmentRecords,
+	type DevelopmentRecord,
+} from "./repository/development";
+export {
 	reportIdsInTransaction,
 	reportHandoff,
 	reportMessageInTransaction,

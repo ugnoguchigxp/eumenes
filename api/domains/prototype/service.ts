@@ -302,6 +302,12 @@ export function createPrototypeService(options: PrototypeOptions) {
 				opened.get(id)?.output?.version ?? collect(row.root, row.trial).digest
 			);
 		},
+		sourceRevision(id: string, generation: number) {
+			const row = registry.get(id);
+			if (row.generation !== generation) return null;
+			registry.assertLocation(row);
+			return collect(row.root, row.trial).digest;
+		},
 		list: () => ({
 			projects: registry.list(),
 			defaultVersion: options.defaultVersion,
