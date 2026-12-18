@@ -16,7 +16,7 @@ Eventsジョブ `081e682e-8559-445c-aaa7-bc409b132cc2` は08:03:41に1回目の�
 
 08:09:24にbackendの正常終了ログ（shutdown_started/completed）を確認し、08:09:53のAPI観測は接続失敗。アプリ内の例外終了と決めつけず、終了の呼出元は未特定として記録する。08:10に再起動して、同じ試験タスクに既存APIからcancelを要求した。停止時に開始commandがsupersededとなり、authorityEpoch=2、状態はstopping。これは取消要求の受付であり、dotsによる停止確認の完了ではない。購読はsubscribed=trueのまま。確認済みの08:07の時点でSession・報告とも0件だった。
 
-今回は購読成功とEvents通知の受付まで確認できた。依頼全文のdots会話への表示、Session作成・Activity添付、回答返却は成功として扱わない。前回のnative権限のブロッカーも未解決。まずbackendの起動・停止の所有を安定させ、dotsからの取得エラーを再現・特定する必要がある。現在の画面の証拠は [audit-subscription-status-2026-10-11.png](audit-subscription-status-2026-10-11.png)。
+今回は購読成功とEvents通知の受付まで確認できた。依頼全文のdots会話への表示、Session作成・Activity添付、回答返却は成功として扱わない。前回のnative権限のブロッカーも未解決。まずbackendの起動・停止の所有を安定させ、dotsからの取得エラーを再現・特定する必要がある。現在の画面の証拠は audit-subscription-status-2026-10-11.png。
 
 08:11の再観測では、購読期限が08:15:05から08:25:41へ更新され、購読維持の実動作を確認した。更新時に未処理の停止commandの再通知も配信されている。セバスチャンの08:10の会話には、今回の新規command ID `3ac2365871816565a962c0d99e737f7f736b8ecc493f4a4f9f344a68536ce187` がそのまま表示された。get_commandの結果は `dots_stale`、一覧には停止command2件のみ、claim・Session作成・委任はしていないと報告している。取消後のAPI状態と一致する。このため、今回の新規依頼についても **Eventsだけでdotsが通知参照を受領した** ところまでは確認済み。本文取得・Session・回答の成功を意味しない。backend復旧時の再通知、cancel通知、購読更新時の再通知は観測JSONの各ジョブに記録した。ブラウザ送信やこちらによる代理報告は行っていない。
 

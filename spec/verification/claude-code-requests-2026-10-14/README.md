@@ -43,7 +43,7 @@ fixture（固定試験）・実機（実 `claude`）の結果を分けて記録�
 - 起動設定: Kanban の `work` の PTY の設定ファイルだけに `permissions.deny`（本文が「commit・push まで」でも同じ）。`commit` の PTY と `direct` には無い。設定は 0600、token は引数に出ない。
 - 直接依頼: `direct` の PTY だけに入る（Kanban の PTY には入らない）。会話への完了報告は `origin: conversation` かつ `owner: direct` のものだけ、commit 後に requestId `terminal-request:{attemptId}:{state}` で通知。追跡できず止めたときも報告する。
 
-画面: [会話から依頼](conversation-started.png)・[完了の報告](conversation-reported.png)・[追加の依頼を同じ枠へ](conversation-followup.png)。
+画面: 会話から依頼・完了の報告・追加の依頼を同じ枠へ。
 
 ## 共有ファイルの登録（監督者）
 

@@ -29,8 +29,8 @@ settings/contractsに設定と適用入力、inference/contractsに推論portを
 
 以下はfixtureの接続名とモデルを表示した実装画面。デスクトップと390px幅の画面で確認した。
 
-![デスクトップの設定画面](desktop.png)
+デスクトップの設定画面
 
-![狭い画面の設定画面](mobile.png)
+狭い画面の設定画面
 
 context_compileとcompile_evalは今回それぞれ1回実行した。設計と計画の依頼を含めた本会話の累計はそれぞれ3回。

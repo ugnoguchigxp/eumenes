@@ -27,7 +27,7 @@
 | 標準domain gate | 境界・SystemContextの後、既存の3ファイルの行数制限で停止。今回そのファイルは変更せず、上限も緩めていない。[domain-gate.log](domain-gate.log) |
 | 実ローカル反映 | 通常の開発起動を復元。設定artifact@5と仕事artifact@3をAPIで取得。保存設定は6項目で、不要な2項目なし。受付は無効のまま。[local-api.json](local-api.json) |
 
-画面: [仕事一覧](workspace-narrow-browser.png)、[設定](settings-before-save.png)。ブラウザは隔離した実backendと模擬Session/報告を使う。今回、実dotsの仕事は送信していない。PC停止中の実受入も行っていない。
+画面: 仕事一覧、設定。ブラウザは隔離した実backendと模擬Session/報告を使う。今回、実dotsの仕事は送信していない。PC停止中の実受入も行っていない。
 
 全体gateの停止理由は `packages/artifact-ui/src/composition-fixer.ts` 827行、`contracts.ts` 859行、`ui-studio-components.tsx` 974行。DesignSystemの変更はない。標準gateはbuild前に停止したため、他作業の開発サーバーと共用distのビルドは重ねていない。独立したdomain試験と全体型検査を別途実行した。
 

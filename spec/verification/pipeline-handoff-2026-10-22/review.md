@@ -48,6 +48,6 @@
 
 このレビューラウンドのcontext_compileは1回、compile_evalは1回（useful）。残作業はなし。
 
-- [改善後のモーダル](review-handoff-modal.png)
-- [画像選択](review-handoff-images.png)
-- [楽曲選択](review-handoff-music.png)
+- 改善後のモーダル
+- 画像選択
+- 楽曲選択

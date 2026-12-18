@@ -18,7 +18,7 @@
 | DS全型 | 担当外TimerWorkspace試験の2エラー |
 | verify:all | 担当外settings→memoryの依存境界で停止 |
 
-[制作（暗）](creation-dark.png)、[一覧（暗）](gallery-dark.png)、[制作（明）](creation-light.png)、[一覧（明）](gallery-light.png)、[制作（狭幅）](creation-mobile-dark.png)、[一覧（狭幅）](gallery-mobile-dark.png)。暗色は実LARM保存画像、明色はfixture。
+制作（暗）、一覧（暗）、制作（明）、一覧（明）、制作（狭幅）、一覧（狭幅）。暗色は実LARM保存画像、明色はfixture。
 
 [image gate](verify-image.json)、[artifact gate](verify-artifact.json)、[全体gate](verify-all.json)、[実保存画像読取結果](saved-images-ui-result.json)。gate後の変更はDS試験getByRoleの不正exact指定削除と記録のみ。削除後のDS試験11件は再成功し、DS型検査は担当外Timerのみで停止した。
 

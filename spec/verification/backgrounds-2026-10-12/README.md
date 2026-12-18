@@ -36,7 +36,7 @@ Three.jsの型定義を追加したため、既存の光の妖精には固定長
 
 このMacの実測、Provider health、実マイクとスピーカーの受入、性能比較はこのfixture検証に含めない。Dotsが作成する最終モデルも未接続である。
 
-- [画面確認](spatial-background.png)
+- 画面確認
 - [全体verifyの結果](verify-all.json)
 - [ブラウザの結果](browser-results.json)
 - [モデル組込み手順](../../../docs/backgrounds.md)

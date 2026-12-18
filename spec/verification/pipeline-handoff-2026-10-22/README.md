@@ -54,6 +54,6 @@
 
 ## 画面
 
-- [小さいモーダル](handoff-modal.png)
-- [画像選択](handoff-images.png)
-- [楽曲選択](handoff-music.png)
+- 小さいモーダル
+- 画像選択
+- 楽曲選択

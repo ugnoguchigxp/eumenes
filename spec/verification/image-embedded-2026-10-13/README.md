@@ -12,6 +12,6 @@
 | image/artifact gate、root型、製品DS/Web build | 成功 |
 | verify:all | 既存settings→memory境界違反で初期停止 |
 
-[制作（暗）](creation-dark.png)、[一覧（暗）](gallery-dark.png)、[制作（明）](creation-light.png)、[一覧（明）](gallery-light.png)、[制作（狭幅）](creation-mobile-dark.png)、[一覧（狭幅）](gallery-mobile-dark.png)、[Storybook](storybook-panel.png)。暗色の実画像は保存画像で、計画モデルはfixture。明色はAPI fixture。
+制作（暗）、一覧（暗）、制作（明）、一覧（明）、制作（狭幅）、一覧（狭幅）、Storybook。暗色の実画像は保存画像で、計画モデルはfixture。明色はAPI fixture。
 
 [image gate](verify-image.json)、[artifact最終gate](verify-artifact-final.json)、[全体gate](verify-all.json)、[ブラウザ](browser.log)、[実保存画像読取](saved-images-ui-result.json)。全体gate後の登録label更新はartifact gateと型・Web buildで再確認。実LLMの新規生成や実画像の削除は行っていない。

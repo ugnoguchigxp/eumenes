@@ -11,6 +11,6 @@ mainの元版に今回の差分だけを載せた固定コピーで検証しま�
 - [広域verify](verify-broad.json) / [最終verify](verify-final.json)
 - [backendの31件](backend.log) / [Webの5件](web.log) / [画面の2件](browser.log)
 - [旧runner等の追加検証50件](legacy.log)
-- [320pxの画面](interact-320.png) / [700pxの画面](interact-700.png)
+- 320pxの画面 / 700pxの画面
 
 追加の有料API呼出しは0件。共通台帳の保守的計上8.024065 USD、未確定11件の予約を保持し、10 USD上限を継続しています。単体の既存評価81.9点を本体統合後の再採点として扱いません。

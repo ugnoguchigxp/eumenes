@@ -31,7 +31,7 @@ backendのsettings domainの読み取り専用操作で保存済みLARM設定を
 | dialogue domain | backend 119・Web 6、静的検査・型検査成功 | [verify-dialogue.txt](verify-dialogue.txt) |
 | 全体 | backend等1,479・Web294・client329・DesignSystem1,095・ブラウザ44成功。backend 1・ブラウザ1スキップ。静的検査・型・境界・build・検証入力同一性も成功 | [verify-all.json](verify-all.json)、[出力](verify-all.txt) |
 | 実接続 | 実LLM選択・生成指示・POST1回・完了・認証取得・保存・会話返却・Opusデコード成功。最初のブラウザ確認は旧locatorで停止 | [live-events.json](live-events.json) |
-| 保存音声でのブラウザ確認 | 再生進行・一時停止・シーク・前後10秒・選曲・保存拡張子成功。認証付き読取fixtureのみ、生成API呼出しなし | [replay-result.json](replay-result.json)、[画面](replay.png) |
+| 保存音声でのブラウザ確認 | 再生進行・一時停止・シーク・前後10秒・選曲・保存拡張子成功。認証付き読取fixtureのみ、生成API呼出しなし | [replay-result.json](replay-result.json)、画面 |
 | 実機器 | 未実施 | 依頼範囲外 |
 
 全体検証は451,672 msで成功。検証入力hashは `c59afd86cc4faabfe26ff297c4515fde32e16a52bf3ac6c5a6a8d41921ef6838`。検証中はソースを編集せず、終了後に本記録・証拠・既存作業記録だけを追加した。

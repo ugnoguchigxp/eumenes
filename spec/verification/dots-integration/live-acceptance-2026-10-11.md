@@ -22,7 +22,7 @@ ChatGPT の実 dots「セバスチャン」を使用した。試験用接続は 
 | Session と成果 | sessions=[]、state=waiting_user、結果本文なし。完了条件3件とも未達 |
 | 購読終了 | dots が1件限定の指定に従い解除を報告 |
 
-taskId: `c88ff79e-0154-4621-8a89-01e5111dca61`。API の保存結果は [live-result-2026-10-11.json](live-result-2026-10-11.json)、公開境界は [oauth-https-boundary.json](oauth-https-boundary.json)。OAuth 成功画面は [oauth-connected-events.png](oauth-connected-events.png)、購読確認は [dots-subscribed.png](dots-subscribed.png)。
+taskId: `c88ff79e-0154-4621-8a89-01e5111dca61`。API の保存結果は [live-result-2026-10-11.json](live-result-2026-10-11.json)、公開境界は [oauth-https-boundary.json](oauth-https-boundary.json)。OAuth 成功画面は oauth-connected-events.png、購読確認は dots-subscribed.png。
 
 ## ブロッカーと残る確認
 
@@ -30,7 +30,7 @@ taskId: `c88ff79e-0154-4621-8a89-01e5111dca61`。API の保存結果は [live-re
 
 Codex のサンドボックス設定の存在と、dots が作成する子 Session にその制限を適用・確認できることは別である。実適用を確認せずに再開したり、Skill を弱めて完了扱いにしない。作成・再開・成果の返却、停止、再起動時の照合、予定からのリマインドは別途受入が必要。
 
-06:55 JST に dots へ、Session を作らず設定も変更せずに利用可能なツールの定義を確認する依頼を送った。dots は `cloud_threads.create` に `environmentConfigId` 等はあるが制限を直接指定する引数はなく、`list_environments` と `read` に適用済み権限を確認する専用機能はないと回答した。これは当該 dots の利用可能なツールに関する報告であり、製品全体に機能が存在しないという証明ではない。[確認依頼と返答の画面](native-permissions-blocker.png)。
+06:55 JST に dots へ、Session を作らず設定も変更せずに利用可能なツールの定義を確認する依頼を送った。dots は `cloud_threads.create` に `environmentConfigId` 等はあるが制限を直接指定する引数はなく、`list_environments` と `read` に適用済み権限を確認する専用機能はないと回答した。これは当該 dots の利用可能なツールに関する報告であり、製品全体に機能が存在しないという証明ではない。確認依頼と返答の画面。
 
 公式の [Permissions](https://learn.chatgpt.com/docs/permissions) は、ローカルコマンドの権限設定と、MCP・コネクター・ブラウザ等の権限を区別している。ローカルの read-only 設定だけでは全経路の外部送信禁止を証明できず、Work Cloud に同じ設定が適用されるとも仮定しない。
 

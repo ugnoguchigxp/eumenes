@@ -16,9 +16,9 @@ API、DB、認証、LLM指示、ツールチェーンの版・登録・操作sch
 
 以下は生成したデザイン画像ではなく、実装した配布ビルドのブラウザ表示。試験用の原本・OCR結果をブラウザの通信境界で固定し、稼働中backendの資料・会話・設定は変更していない。
 
-![実装後の2列表示](desktop.png)
+実装後の2列表示
 
-[狭幅の縦並び](narrow.png)、[空状態](empty.png)、[ブラウザ結果](browser.json)。
+狭幅の縦並び、空状態、[ブラウザ結果](browser.json)。
 
 ## 検証
 
@@ -40,7 +40,7 @@ verifyの最初の実行後にタブの幅だけを調整したため、最終�
 
 既存の `vite.config.ts` は `hmr: false`・`watch: null` で、起動中プロセスが持つモジュールは自動更新されない。配布ビルドのブラウザ確認と、稼働中Webの更新確認は別に実施した。利用者が「ビルドしていいけど、再起動は私がします」と指定し、その後「再起動しました」と連絡した。こちらではサーバーの停止・起動・再起動を行っていない。
 
-再起動後の[画面](running/desktop.png)、[狭幅](running/narrow.png)、[空状態](running/empty.png)、[結果JSON](running/browser.json)。実際の開発assetを使用し、結果JSONの `productionBuildRenderedViaBrowserRoutes` は `false`。幅1130pxで2列、狭幅602pxで1列かつ横のはみ出しなし。
+再起動後の画面、狭幅、空状態、[結果JSON](running/browser.json)。実際の開発assetを使用し、結果JSONの `productionBuildRenderedViaBrowserRoutes` は `false`。幅1130pxで2列、狭幅602pxで1列かつ横のはみ出しなし。
 
 再起動前後の確認途中では、行選択の待機がタイムアウトした実行もあった。再起動完了を利用者から受けた後、新しいブラウザで最初から実施し、主要操作を通して成功した。製品コードの変更や期待値の緩和は行っていない。いずれのUI試験も固定データを使うため、実gatewayの解析・取消・認証を再実施した結果ではない。実接続については[Mac gateway確認](../ocr-mac-gateway-2026-10-17/README.md)を参照する。
 
@@ -48,7 +48,7 @@ verifyの最初の実行後にタブの幅だけを調整したため、最終�
 
 利用者から両操作が見当たらないとの依頼を受け、結果見出しの直下へ「読み取り結果を補正」「全文をコピー」を並べた。全文コピーを通常サイズへ広げ、行選択用には「選択行をコピー」と表示した。下部の補正案詳細と既存の開始・採用・原文復帰は維持する。補正開始は既存callbackへ接続し、読込中・待機中・実行中・取消中には重複開始を無効にする。コピー対象と実行契約は変更せず、意味判断の専用分岐は追加していない。
 
-[操作帯追加後の部品表示](toolbar/desktop.png)、[狭幅の操作帯](toolbar/narrow-toolbar.png)、[ブラウザ結果](toolbar/result.json)。この追補の画像は、実製品部品とDesignSystemの配布CSSを使う単独ブラウザfixtureである。
+操作帯追加後の部品表示、狭幅の操作帯、[ブラウザ結果](toolbar/result.json)。この追補の画像は、実製品部品とDesignSystemの配布CSSを使う単独ブラウザfixtureである。
 
 - 部分試験: OcrPanel 7件成功。上部の開始操作・全文コピー、補正実行中の開始無効化、採用案と原文のコピー対象等を確認。
 - 関連試験: `bun run test:domain -- --domain ocr --domain artifact` 成功。backend 258件・Web 87件・DesignSystem 7件、計352件。

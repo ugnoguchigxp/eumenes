@@ -51,8 +51,8 @@ domain 試験は、起動を伴わない一覧取得、7 用途の adapter、Hea
 
 以下は fixture の画面。画像欄の白い画像は fixture 成果物であり、live の画像ではない。
 
-![デスクトップ](desktop.png)
-![狭い画面の自己診断](mobile.png)
+デスクトップ
+狭い画面の自己診断
 
 ## 拡張の範囲
 

@@ -33,8 +33,8 @@
 
 利用者がEumenesを再起動した後、Braveの実Artifact画面で次を確認した。[browser.json](browser.json)に結果を残す。
 
-- 実一覧のフォルダを開き、パンくずと直下の文書表が変わった。[一覧画面](folders.png)
-- 新規の検証用作業文書に題名と本文を入力し、ボタンを押さずに「cacheに一時保存済み」になった。Doclingは「未保存」のまま。[編集画面](editor-cache.png)
+- 実一覧のフォルダを開き、パンくずと直下の文書表が変わった。一覧画面
+- 新規の検証用作業文書に題名と本文を入力し、ボタンを押さずに「cacheに一時保存済み」になった。Doclingは「未保存」のまま。編集画面
 - 一覧→作業用文書→編集に戻り、入力中の題名と本文が一致した。保存アイコンには可視テキストがなく、アクセシブル名「Doclingに保存」とSVGがある。
 - Doclingの文書5件は画面操作の前後で不変。前の起動中に作ったcacheは、利用者の再起動後に公開GETで404となり、既存の一時ファイル寿命を確認できた。
 
@@ -44,7 +44,7 @@
 
 意味判断を固定分岐へ移す変更はない。フォルダはAPIの構造、検索は表示上の部分一致、保存状態は既存状態に基づく。今回以外のScratch・Agency・画像添付等の差分も存在し、削除・巻戻し・commitしていない。
 
-画像生成は組込みimage_genを使用。[画像案](design.png)と[生成条件](image-generation.md)を保存した。ContextStillはこのチャット累計context_compile 7回 / compile_eval 7回（今回useful）。
+画像生成は組込みimage_genを使用。画像案と[生成条件](image-generation.md)を保存した。ContextStillはこのチャット累計context_compile 7回 / compile_eval 7回（今回useful）。
 
 ## ヘッダーの追加表示調整
 

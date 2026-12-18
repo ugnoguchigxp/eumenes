@@ -12,13 +12,13 @@ Storybook にあった全11テーマ・3段階の密度・5段階の丸み・タ
 - `verify:all`：最初は範囲外の world 3ファイルの書式で停止。最終再試行も範囲外の9ファイル（`api/application/world-claims-http.test.ts`、world の `contracts/claims.ts` / `controller/claims.ts` / `test/world-claims.test.ts`、Web world の `ClaimDrawer.tsx` / `WorldPanel.test.tsx` / `WorldPanel.tsx` / `test/present.test.ts`、`web/src/domains/settings/index.tsx`）の書式で停止。全体 gate の通過とは扱わない。
 - context_compile / compile_eval：今回各1回。
 
-実サーバー `127.0.0.1:5173` の Brave でも Tokyo Night と個別の12pxの丸みを試し、入力部品の実寸が派生値10pxへ変わることを確認：[実画面](design-tokens-live.png)。製品への会話送信や設定保存は行っていない。画面確認：[デスクトップ](design-tokens-desktop.png) / [390px](design-tokens-mobile.png)。ライブ Provider・音声実機器の受入は含まない。
+実サーバー `127.0.0.1:5173` の Brave でも Tokyo Night と個別の12pxの丸みを試し、入力部品の実寸が派生値10pxへ変わることを確認：実画面。製品への会話送信や設定保存は行っていない。画面確認：デスクトップ / 390px。ライブ Provider・音声実機器の受入は含まない。
 
 ## 2026-10-10 起動中のショーケース読み込み失敗
 
 通常の Brave / 開発サーバー `127.0.0.1:5173` で、OpenUI SDK の依存URLが `504 Outdated Optimize Dep` となり、遅延 import の失敗がパネル外へ伝播して画面が空になる状態を確認。初回ロード用SDKを `optimizeDeps.include` に追加し、パネルに例外 boundary と再読み込みの案内を置いた。
 
-同じ実サーバーの Brave で表示回復、閉じて再度開く操作を確認：[実画面](live-showcase-restored.png)。調査中にはタイマーの `ensureOutput` 初期化前参照も表示されたが、最新ソースでその例外は再現せず、この変更では audio のソースを編集していない。実サーバー確認では会話送信や設定保存を行っていない。
+同じ実サーバーの Brave で表示回復、閉じて再度開く操作を確認：実画面。調査中にはタイマーの `ensureOutput` 初期化前参照も表示されたが、最新ソースでその例外は再現せず、この変更では audio のソースを編集していない。実サーバー確認では会話送信や設定保存を行っていない。
 
 fixture Chromium：13 / 13 pass。追加試験は遅延モジュールの取得を遮断し、エラーの案内、会話と下書きの保持、再読み込み後の表示復帰を確認。artifact domain gate（34件・source 固定確認を含む）、全体 TypeScript、対象の整形 / lint、既存 DesignSystem 配布物を使った Vite Web ビルドは pass。verify:all は範囲外の `api/domains/world/contracts/query.ts` / `api/domains/world/service/world-query.ts` の書式で停止。context_compile / compile_eval は今回各1回。
 
@@ -28,7 +28,7 @@ fixture Chromium：13 / 13 pass。追加試験は遅延モジュールの取得�
 
 fixture / ローカル検証：artifact domain gate（34件を含む）pass、Showcase Chromium 12 / 12 pass、最終配置試験の再実行 1 / 1 pass、Web / DesignSystem ビルド pass。1280px / 390px の両方で3つの選択欄が同じ行にあることを実寸で確認した。context_compile / compile_eval は今回各1回。
 
-実画面を目視確認：[ライト](settings-controls-light.png) / [ダーク](settings-controls-dark.png) / [390pxの操作行](settings-controls-mobile.png)。
+実画面を目視確認：ライト / ダーク / 390pxの操作行。
 
 ## 2026-10-10 表示と音声のテーマ一致
 
@@ -36,7 +36,7 @@ fixture / ローカル検証：artifact domain gate（34件を含む）pass、Sh
 
 fixture / ローカル検証：artifact domain gate（整形・lint・型・34件・source 固定確認）pass。Showcase Chromium 12 / 12 pass。ダーク環境でライトを初期表示、保存前の即時切替、送信失敗・再試行、保存後の再表示、初期化を確認。最終 Web / DesignSystem ビルドも pass。context_compile / compile_eval は今回各1回。
 
-選択値だけでなく computed background color と color-scheme を検査し、実画面を目視確認：[ライト](settings-theme-light.png) / [ダーク](settings-theme-dark.png)。
+選択値だけでなく computed background color と color-scheme を検査し、実画面を目視確認：ライト / ダーク。
 
 ## 2026-10-10 質問と回答の RadioButtonGroup
 
@@ -51,7 +51,7 @@ fixture / ローカル検証：artifact domain gate（整形・lint・型・34�
 - verify:all：初回はブラウザ試験ファイルの整形で停止。整形後の再実行は別の検証が実行中のため開始できず、全体 gate は未完了。
 - context_compile / compile_eval：今回各1回。
 
-実画面を目視確認：[ダーク](question-radio-dark.png) / [ライト](question-radio-light.png) / [320px](question-radio-narrow.png)。
+実画面を目視確認：ダーク / ライト / 320px。
 
 ## 2026-10-10 会話とアーティファクト境界のリサイズ
 
@@ -67,7 +67,7 @@ fixture / ローカル検証：artifact domain gate（整形・lint・型・34�
 | タッチ Chromium 追加試験 | 1 / 1 pass。指の移動量に沿った高さ変更、終了・取消時のドラッグ解除、取消後のフォーム操作を確認。実機器試験ではない |
 | `bun run verify:all` | 未通過。今回の範囲外の `api/application/world-scheduling.test.ts`、`api/domains/world/service/extraction-handler.ts`、`api/domains/world/test/scheduling.test.ts`、`scripts/toolchain-live.ts` の書式で停止 |
 
-幅1280pxと390pxの画面を確認：[左右の調整](resizable-workspace-desktop.png) / [上下の調整](resizable-workspace-mobile.png)。全体検証とタイマー連続試験の全通過とは扱わない。
+幅1280pxと390pxの画面を確認：左右の調整 / 上下の調整。全体検証とタイマー連続試験の全通過とは扱わない。
 
 2026-10-09 JST。すべて fixture での検証。ライブの LARM / 画像生成 Provider / 実機器の受入は含めない。
 
@@ -103,11 +103,11 @@ fixture / ローカル検証：artifact domain gate（整形・lint・型・34�
 
 デスクトップでは会話の横、スマートフォンでは会話に続く Artifact として表示する。SDK の開発用 Inspect が写るのは開発モードでの E2E のため。
 
-![Desktop](showcase-desktop.png)
+Desktop
 
-![Narrow](showcase-narrow.png)
+Narrow
 
-![Mobile](showcase-mobile.png)
+Mobile
 
 ## 2026-10-10 デザインシステム調整
 
@@ -131,7 +131,7 @@ fixture / ローカル検証：artifact domain gate（整形・lint・型・34�
 
 画像のEscape閉鎖試験は、今回のデザイン変更より前にも同じ箇所で失敗することを確認していた。通知・ルート・SSEの失敗原因は今回確定していない。全体検証を通過したとは扱わない。
 
-実画面のキャプチャ： [ダーク・デスクトップ](design-system-dark-1840.png) / [ライト・デスクトップ](design-system-light-1840.png) / [ダーク・スマートフォン](design-system-dark-390.png) / [ライト・スマートフォン](design-system-light-390.png)。中間幅も同じディレクトリに保存した。
+実画面のキャプチャ： ダーク・デスクトップ / ライト・デスクトップ / ダーク・スマートフォン / ライト・スマートフォン。中間幅も同じディレクトリに保存した。
 
 ## 計画の残り
 

@@ -32,7 +32,7 @@ skip は既存の `voice-media.spec.ts` の macOS 条件。Chromium の fake-med
 
 ブラウザ試験は一時 DB と実 backend／画面を使い、接続・プロジェクトの保存、担当版の選択、依頼、MCP からの質問、画面での回答、完了・Session・根拠の表示、画面幅1280／390での収まりを確認した。Native Session と報告内容自体は fixture。
 
-[デスクトップの確認画像](settings-1280.png) · [狭い画面の確認画像](settings-390.png)
+デスクトップの確認画像 · 狭い画面の確認画像
 
 ## 残る製品受入
 

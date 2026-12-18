@@ -48,8 +48,8 @@ snapshot取得失敗時の「停止未確認」は、HTTP503を注入した本�
 
 利用者による再起動後、稼働中のWeb画面を操作した。通常の保存済み試験画像を使い、新しいサーバーを起動していない。
 
-- OCR: 詳細分析から実行し完了。起動待ち約19.8秒・推論待ち約14.4秒・全体約34.2秒。「停止確認（LARMの稼働状態: COLD）」が変更通知で表示された。[画面](ocr-cold.png)
-- 物体認識: 詳細分析の解析中に中止。state cancelled、result不採用、releaseConfirmed true、その後COLD表示。「分析する」が再び利用できる。[画面](recognition-cancel-cold.png)
+- OCR: 詳細分析から実行し完了。起動待ち約19.8秒・推論待ち約14.4秒・全体約34.2秒。「停止確認（LARMの稼働状態: COLD）」が変更通知で表示された。画面
+- 物体認識: 詳細分析の解析中に中止。state cancelled、result不採用、releaseConfirmed true、その後COLD表示。「分析する」が再び利用できる。画面
 - [公開APIの保存結果メタデータ](ui-api.json)で、両画面のConnection・allocation・runtime・releasedAt・observedAtと結果採否を照合した。
 - UI部品分割後にbuild・部品試験と保存結果の再表示を確認。再表示では推論を再送しない。
 

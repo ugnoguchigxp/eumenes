@@ -29,8 +29,8 @@
 - [answer-record.json](answer-record.json): ローカル API から取得した永続回答。上記 ID、receipt、配送結果を含む。
 - [cli-answer.json](cli-answer.json): 保存済み回答を CLI の `wait` から再取得した stdout。終了コード 0。
 - [status-record.json](status-record.json): 本文・受信先 URL・秘密を含めない監査記録。イベント配送・依頼取得・回答保存・購読停止を照合できる。
-- [dot-success.jpg](dot-success.jpg): 実 dots が回答全文の返却と保存成功を報告した画面。
-- [plugin-events.jpg](plugin-events.jpg): 初回スキャン時に Events が検出された画面。復元用読取ツールを追加する前のもの。
+- dot-success.jpg: 実 dots が回答全文の返却と保存成功を報告した画面。
+- plugin-events.jpg: 初回スキャン時に Events が検出された画面。復元用読取ツールを追加する前のもの。
 
 ## 接続と実装
 

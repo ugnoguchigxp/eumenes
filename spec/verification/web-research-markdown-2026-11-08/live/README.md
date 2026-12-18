@@ -46,7 +46,7 @@ Cの開始runは `32c0cd66-f49f-4fc6-b4bf-4b7859572a49`、中止指示runは `be
 
 2件を並行した時間を含む実測で、単独実行時の性能とは比較していない。保存処理自体の待ち時間は短く、所要時間の大半はPursuitの調査・執筆・検証と共有推論資源の待ち時間だった。設定や予算を増やす変更はしていない。
 
-画面では利用者の既存会話へ発言せず、既存のミュート状態を維持した。通知から開く際の既読化とMarkdown workspaceへの通常の取込みだけを行った。取込み後もDocling本文と元の一時ファイルの一致を再確認し、文書の編集・再保存はしていない。[画面記録](case-a-editor.jpg)。
+画面では利用者の既存会話へ発言せず、既存のミュート状態を維持した。通知から開く際の既読化とMarkdown workspaceへの通常の取込みだけを行った。取込み後もDocling本文と元の一時ファイルの一致を再確認し、文書の編集・再保存はしていない。画面記録。
 
 根拠は `summary.json`、各 `*-checks.json`、`*-scratch.json`、`*-jobs.json`、`*-result.json`、生成Markdown。`usage-observed.json` は最新100件の使用記録APIから対象の調査だけを抜いた観測値であり、全使用量の集計ではない。通常ログは秘密・本文・Provider生応答を含まない既存logger出力だけを `verification-reports/toolchain/web-research-markdown-live-backend.jsonl`（0600、ローカル専用）へ分けて保存する。
 

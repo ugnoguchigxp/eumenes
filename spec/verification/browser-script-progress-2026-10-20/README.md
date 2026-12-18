@@ -61,8 +61,8 @@ Script用ツールを加えた当初、受付packageの必須コンテキスト�
 
 以下は生成デザインではなく、固定データを既存ArtifactPanelで表示した画面。ライブブラウザ映像ではない。
 
-- [操作とScript・420px](artifact-420.png)
-- [ブラウザの設定・320px](settings-320.png)
+- 操作とScript・420px
+- ブラウザの設定・320px
 
 ## 残る受入
 

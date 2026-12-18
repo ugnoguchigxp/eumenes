@@ -62,7 +62,7 @@
 
 [live結果](live.json)、[HTTP結果](live-http.json)。fixture、限定したlive、利用者による受入は別であり、実利用ブラウザーでの手動受入は未実施である。
 
-![実モデルの候補と未確認の表示](live-preview.png)
+実モデルの候補と未確認の表示
 
 ## 容量測定と残る判断
 

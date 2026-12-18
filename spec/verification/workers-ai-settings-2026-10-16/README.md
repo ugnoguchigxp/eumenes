@@ -46,7 +46,7 @@
 | bundleチェック | settings、settings.spatialとも登録可能。競合なし |
 | 変更対象のlint・サイズ・整形、差分の空白検査 | 成功 |
 
-登録の画面は[registration.png](registration.png)、モデル選択は[model-selection.png](model-selection.png)。表示しているモデルはfixtureであり、Cloudflareの実catalogではない。
+登録の画面はregistration.png、モデル選択はmodel-selection.png。表示しているモデルはfixtureであり、Cloudflareの実catalogではない。
 
 ### 変更範囲外の未解決事項
 

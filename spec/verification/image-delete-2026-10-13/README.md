@@ -18,6 +18,6 @@
 | verify:all | 担当外settings→memory依存境界で停止 |
 | DS全型 | 担当外TimerWorkspace試験の2件で停止 |
 
-[確認（明）](confirmation.png)、[確認（暗）](storybook-confirm-dark.png)、[確認（狭幅）](storybook-confirm-mobile.png)、[削除後の一覧](gallery-after.png)、[ブラウザ結果](browser.log)。
+確認（明）、確認（暗）、確認（狭幅）、削除後の一覧、[ブラウザ結果](browser.log)。
 
 [image gate](verify-image.json)、[larm gate](verify-larm.json)、[artifact gate](verify-artifact.json)、[全体gate](verify-all.json)。全gate中は入力を編集せず、完了後に結果記録だけ追記。

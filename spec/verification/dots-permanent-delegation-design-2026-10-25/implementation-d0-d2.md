@@ -53,7 +53,7 @@
 | 実ローカルAPI | 起動確認とartifact/設定の読取成功。実仕事やクラウドの受入ではない |
 | lint・差分 | 今回の対象ファイルのlint、`git diff --check` 成功 |
 
-画面証拠は [仕事](workspace-browser.png)、[約320pxの仕事一覧](workspace-narrow-browser.png)、[設定保存後](settings-browser.png)。実装したアプリと隔離した実backendを使うが、Sessionと報告は模擬データである。実dotsの送信、実Session・PC停止中の継続・実クラウド回収は今回行っていない。
+画面証拠は 仕事、約320pxの仕事一覧、設定保存後。実装したアプリと隔離した実backendを使うが、Sessionと報告は模擬データである。実dotsの送信、実Session・PC停止中の継続・実クラウド回収は今回行っていない。
 
 ### 全体検査の未解決事項
 

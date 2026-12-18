@@ -4,9 +4,9 @@
 
 ## 画像と実装
 
-組込み画像生成ツールで、アーティファクト枠だけの[画像案](artifact-design.png)を生成。[最終プロンプト](image-prompt.txt)を保存。画像の数字は例示であり実課金データではない。
+組込み画像生成ツールで、アーティファクト枠だけの画像案を生成。[最終プロンプト](image-prompt.txt)を保存。画像の数字は例示であり実課金データではない。
 
-実装画面: [900px・暗](artifact-900-dark.png)、[390px・暗](artifact-390-dark.png)、[1440px・暗](artifact-1440-dark.png)、[900px・明](artifact-900-light.png)、[390px・明](artifact-390-light.png)、[1440px・明](artifact-1440-light.png)。画面試験は架空データを返すAPI fixtureと実際の共通ArtifactHost・登録Rendererを使う。
+実装画面: 900px・暗、390px・暗、1440px・暗、900px・明、390px・明、1440px・明。画面試験は架空データを返すAPI fixtureと実際の共通ArtifactHost・登録Rendererを使う。
 
 登録: artifact:usage.dashboard@1 → adapter:usage@1 → query:usage.dashboard@1 / usage.rate-save → usage domainの公開操作 → 所有domainの読み取りport。OpenUIのusage-dashboard viewは共通DesignSystem部品へprops/eventsで接続。音声設定の既存revisionを保持し、新revision settings.live@4から関連画面として開ける。会話で判断する作業ではないため、新しいLLM担当やツールチェーンの会話用bindingは不要。
 

@@ -2,10 +2,10 @@
 
 実装の範囲、版と未確認事項は[作業記録](../../.archived/music-generation-ui-work-record-2026-10-11.md)。画像は固定モデル・認証付きAPI fixture・保存済みOpusによる実際の画面。外部の楽曲生成と画像生成は実行していない。
 
-- [ジャンルとプロンプト](genres.png)
-- [歌声・声質・歌詞](desktop.png)
-- [生成中・取消](generating.png)
-- [390px幅](narrow.png)
+- ジャンルとプロンプト
+- 歌声・声質・歌詞
+- 生成中・取消
+- 390px幅
 - [生成／取消APIと画像未呼出し](result.json)
 - [保存済み音声・Visualizer・プレイリスト](playback-result.json)
 

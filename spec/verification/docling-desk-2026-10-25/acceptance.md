@@ -53,18 +53,18 @@ domain試験には、HTTPを送らないstatus/prepare、一回だけの上流PO
 
 | 受入条件 | 観測結果・証拠 |
 | --- | --- |
-| 停止からEumenes経由で起動 | Controlがstopped/generation5を返した後、ボタンから別タブへログイン。generation6でライブラリ4件を確認。[停止観測](live-idle.json)、[再起動後一覧](live-restart-library.png) |
+| 停止からEumenes経由で起動 | Controlがstopped/generation5を返した後、ボタンから別タブへログイン。generation6でライブラリ4件を確認。[停止観測](live-idle.json)、再起動後一覧 |
 | 追加キーなしのログイン | ticket発行後、ブラウザが交換して画面を表示。backendは利用者用ticketを交換していない |
-| Word取り込み・閲覧 | 合成Wordを実画面のファイル選択から追加。success、原本Wordプレビュー内の識別文と本文を表示。[画像](live-word-preview.png) |
-| PDF OCR | テキスト層のない合成PDFを実画面から追加、local OCRでsuccess。PDF原本と抽出文、OCR確認コード48271を表示。[原本](live-pdf-preview.png)、[OCR結果](live-pdf-ocr.png) |
+| Word取り込み・閲覧 | 合成Wordを実画面のファイル選択から追加。success、原本Wordプレビュー内の識別文と本文を表示。画像 |
+| PDF OCR | テキスト層のない合成PDFを実画面から追加、local OCRでsuccess。PDF原本と抽出文、OCR確認コード48271を表示。原本、OCR結果 |
 | 対象通信・処理・leaseがなくなった後の停止 | Doclingタブを閉じ、Controlだけを15秒周期で観測。2回目は約181秒でstopping、約196秒でstopped。これは当時の観測値で、固定の停止時間ではない。通常APIやjobsを停止監視へ使っていない。[記録](live-idle-retention.json)。今回のレビューでは再実施していない |
-| 文書・ログイン保持 | generation6の停止後、新ticketを発行せずブラウザで通常入口を開いた。以前のCookieで資料4件とWord本文を表示。Controlでgeneration7を確認。[画像](live-cookie-retention-word.png) |
-| Eumenes設定保持 | 隔離Eumenes再起動後もDocling設定revision1、launcher1件、開くボタンを確認。[画像](live-artifact-restarted.png) |
+| 文書・ログイン保持 | generation6の停止後、新ticketを発行せずブラウザで通常入口を開いた。以前のCookieで資料4件とWord本文を表示。Controlでgeneration7を確認。画像 |
+| Eumenes設定保持 | 隔離Eumenes再起動後もDocling設定revision1、launcher1件、開くボタンを確認。画像 |
 | 認証失敗 | 独立した試験用の不正Bearerは401。fixtureでもEumenesに安全なエラーを表示 |
 | ticket再利用・期限切れ | 独立した試験用ticketは初回303、同じticketの再利用401。別ticketを61秒経過後に交換して401 |
 | 入力上限 | 50MiB＋1byteの合成ファイルは413。POSTを再送していない |
-| failed | 破損合成PDFはfailed、errorあり。通常時の実画面の失敗表示を確認。[画像](live-failed.png)。通信messageとの併記は未受入で、後述の改善候補 |
-| partial | 合成TeXはpartial、APIのwarnings1件とTeX errorあり。実画面で確認したのはTectonic未設定に関するTeX固有の組版失敗理由とソース。[画像](live-partial.png)。汎用warningsの画面表示が成功した証拠とは扱わない。その表示欠落は後にDocling側でコード修正・fixture検証済みとの報告を受領したが、配備・実ブラウザ再受入は未実施 |
+| failed | 破損合成PDFはfailed、errorあり。通常時の実画面の失敗表示を確認。画像。通信messageとの併記は未受入で、後述の改善候補 |
+| partial | 合成TeXはpartial、APIのwarnings1件とTeX errorあり。実画面で確認したのはTectonic未設定に関するTeX固有の組版失敗理由とソース。画像。汎用warningsの画面表示が成功した証拠とは扱わない。その表示欠落は後にDocling側でコード修正・fixture検証済みとの報告を受領したが、配備・実ブラウザ再受入は未実施 |
 
 APIの詳細は[live-negative.json](live-negative.json)。ticket/Cookie値、Bearer、auth URL、HAR/traceを証拠に保存していない。受入中のEumenesログについて、実資格情報・ticket query・Docling Cookieが含まれないことも値を出力せず確認した。
 

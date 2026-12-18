@@ -289,7 +289,7 @@ P0〜P4の機能実装と対象fixture・画面試験を行った。全体gate�
 
 登録制約の修正・429/503再試行試験を追加した後、上記と同じ6 domainの検証を再実行し、**583件のBun試験＋65件のWeb試験、合計648件が成功**した。型・format・lint・選択範囲のサイズ・境界・SystemContextの検査と、入力ソースとDesignSystem出力の同一性検査も成功した。初回のinvalidated記録に代わる有効な対象検証として、[domain-report.json](../verification/dots-messaging-2026-10-25/domain-report.json)を保存した。検証中は記録対象69ファイルのhash一致を確認した。その後、登録試験が内部bundleを直接importしていた参照境界を、公開操作で保存済み定義を読む形に修正した。また異なる返却ツールへの引数は形式上有効な状態で拒否を試すようにした。変更は試験だけで、該当3試験・全体import境界・lintの再実行は成功した。型検査はいったん2,481ファイルで成功した後、最終実行では下記の担当外エラーが出た。機能実装は変えていない。最終hashを受入記録へ保存した。
 
-別指定のMCP・既存委任・新規往復・登録試験は**44件成功**、client試験1件、サーバーなしのブラウザ試験2件、Queueのプロセス障害復旧試験3件が成功した。429/503再試行試験はdomain試験にも含まれるため件数を単純加算しない。全体型検査は2,479ファイル成功、Web本番buildとbundle dry-runも成功した。[検証結果と機能ソースhash](../verification/dots-messaging-2026-10-25/checks.json)、[画面のfixture記録](../verification/dots-messaging-2026-10-25/screen.png)。
+別指定のMCP・既存委任・新規往復・登録試験は**44件成功**、client試験1件、サーバーなしのブラウザ試験2件、Queueのプロセス障害復旧試験3件が成功した。429/503再試行試験はdomain試験にも含まれるため件数を単純加算しない。全体型検査は2,479ファイル成功、Web本番buildとbundle dry-runも成功した。[検証結果と機能ソースhash](../verification/dots-messaging-2026-10-25/checks.json)、画面のfixture記録。
 
 全体サイズ・SQL境界検査の未通過、`verify:all`、稼働サーバー反映、実dots受入は上記のとおり残っている。対象検証の成功をもってこれらが完了したとは扱わない。Context Stillはcontext_compile 1回、compile_eval 1回。
 

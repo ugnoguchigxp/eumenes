@@ -14,7 +14,7 @@
 
 ## ブラウザーと実アカウントの一覧
 
-- ブラウザー4ケースすべて成功（50.2秒）。広幅・狭幅、paste/drop/選択、サムネイル解除と拡大、画像のみの送信、履歴の再読込、通常の添付操作による再添付、受付失敗時の保持、cloud-onlyでLARM接続要求0件を確認。[結果](browser-summary.json)、[狭幅の画像付き会話](chat-narrow.png)、[狭幅の入力欄](composer-390.png)。ブラウザーは消音した。
+- ブラウザー4ケースすべて成功（50.2秒）。広幅・狭幅、paste/drop/選択、サムネイル解除と拡大、画像のみの送信、履歴の再読込、通常の添付操作による再添付、受付失敗時の保持、cloud-onlyでLARM接続要求0件を確認。[結果](browser-summary.json)、狭幅の画像付き会話、狭幅の入力欄。ブラウザーは消音した。
 - 初回のブラウザー起動で、今回追加した契約schemaがLARMのサーバー用public entryを参照し、ブラウザーへAsyncLocalStorageを取り込む不具合を検出。`larm/contracts`だけを参照するよう修正し、型・ビルド・関連試験と4ケースを再確認した。最初の実行を成功件数に含めていない。
 - 許可されたCodexの一覧取得だけを実行し、保存済み選択のLunaがcatalogに存在し、`inputModalities`が`text`と`image`であることを実アカウントで確認。[一覧確認の記録](codex-catalog.json)。モデルへの画像送信や推論は行っていない。
 - 追加確認した既存の`client/larm.test.ts`は、204のmock応答をJSONとして読む箇所で失敗。clientもHEAD版へ戻した比較用コピーで同じ失敗を再現し、期待値・API契約は変更していない。
@@ -35,13 +35,13 @@ Codexのapp-serverは入力を`userMessage`の開始・完了通知で返す。2
 
 **成功。** 07:50 JST、稼働WebからPNGを1枚添付して実モデルへ送信し、13.6秒で回答が保存された。保存済み設定revision 170のcloud-only経路を使い、接続・モデル・設定を変更していない。実行記録は `model=gpt-6-luna`、`source=cloud`、`billingPath=codex`、`status=succeeded`、`accepted=1`。runIdは `313780cb-414b-4393-a4e1-8f19ba5b0199`。
 
-[送信画像](live-input.png)は960×640のPNG。送信文は色・形・個数・配置・英数字を尋ねるだけで、答えは含めなかった。ファイル名は `live-input.png`、保存された添付にannotationはない。採用された回答は次の内容で、画像とすべて一致した。
+送信画像は960×640のPNG。送信文は色・形・個数・配置・英数字を尋ねるだけで、答えは含めなかった。ファイル名は `live-input.png`、保存された添付にannotationはない。採用された回答は次の内容で、画像とすべて一致した。
 
 > 赤い円が3個あり、上段の左・中央・右にあります。青い正方形が2個あり、下段の左・中央にあります。緑の三角形が1個あり、下段の右にあります。画像の英数字は「R7K4」です。
 
 稼働画面の再読込後も、画像1枚（960×640）と回答の表示を確認した。画面エラーは0件。検証ブラウザーは消音し、確認後に閉じた。API・Webはそれぞれ8787・5173で稼働を継続している。
 
-証拠: [live-summary.json](live-summary.json)、[再読込結果](live-web-summary.json)、[添付した画面](live-web-input.png)、[回答の画面](live-web-answer.png)。これらは新規検証用の画像・入力・採用済み回答だけを含む。通常ログ・設定dump・credential・Provider生応答は含めない。先の `fixture-summary.json` と `codex-catalog.json` は各検証時点の記録として保持する。
+証拠: [live-summary.json](live-summary.json)、[再読込結果](live-web-summary.json)、添付した画面、回答の画面。これらは新規検証用の画像・入力・採用済み回答だけを含む。通常ログ・設定dump・credential・Provider生応答は含めない。先の `fixture-summary.json` と `codex-catalog.json` は各検証時点の記録として保持する。
 
 起動時には、旧プロセスのDB終了処理が残る間の `database_writer_owned` と、`bun run dev` の30秒起動確認のtimeoutを観測した。旧所有者の終了を確認し、文書にあるAPI・Webの個別起動で復旧した。API健全性・画像能力・実画像認識・再読込確認はその後に成功した。起動のための製品コード変更やロックファイル削除は行っていない。起動時には並行作業分の既定migrationによる自動バックアップも記録されている。DBを直接開く手動操作は行っていない。
 
