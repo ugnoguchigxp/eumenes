@@ -1,0 +1,70 @@
+--- a/spec/verification/dialogue-and-agency-2026-12-18/inputs.ts
++++ b/spec/verification/dialogue-and-agency-2026-12-18/inputs.ts
+@@ -15,5 +15,6 @@
+ type Note = { id: string; title: string; summary: string; madeMinutesAgo: number };
+ const columns = ["id", "title", "summary", "madeMinutesAgo"] as const;
+-const arms = ["J", "labels", "notes"] as const;
++import { project } from "../llm-first-output-2026-12-18/catalog";
++const arms = ["W", "C"] as const;
+ type Arm = typeof arms[number];
+
+@@ -53,35 +54,8 @@
+ // Candidates are applied to local copies only. Include the explanatory sentence in each trial.
+ function change(input: Wire, arm: Arm): Wire {
+-	if (arm === "J") return input;
+-	const source = JSON.parse(input.prompt);
+-	const copy = structuredClone(source);
+-	let hint: string;
+-	if (arm === "labels") {
+-		hint = "\nlaunchers で label がないときの表示名は title と同じです。";
+-		for (const row of copy.launchers as Launcher[]) {
+-			if (row.label === row.title) delete row.label;
+-		}
+-	} else {
+-		hint = "\nnotes が表のとき、rows の各行は columns の順に各欄の値を持ちます。";
+-		const notes: Note[] = copy.conversationOperations.notes;
+-		if (notes.length > 0) copy.conversationOperations.notes = {
+-			columns,
+-			rows: notes.map(note => columns.map(key => note[key])),
+-		};
+-	}
+-	const prompt = JSON.stringify(copy);
+-	const restored = JSON.parse(prompt);
+-	if (arm === "labels") {
+-		for (const row of restored.launchers as Launcher[]) row.label ??= row.title;
+-	} else {
+-		const table = restored.conversationOperations.notes;
+-		if (!Array.isArray(table)) {
+-			assert.deepEqual(table.columns, columns);
+-			restored.conversationOperations.notes = table.rows.map((row: unknown[]) =>
+-				Object.fromEntries(columns.map((k, i) => [k, row[i]])));
+-		}
+-	}
+-	assert.deepStrictEqual(restored, source);
+-	return { ...input, prompt, instructions: input.instructions + hint };
++ if (arm === "W") return input;
++ const source = JSON.parse(input.prompt);
++ source.launchers = project(source.launchers);
++ return { ...input, prompt: JSON.stringify(source) };
+ }
+
+@@ -164,5 +138,5 @@
+ 			assert.equal(sent.user, utterance);
+ 			assert.equal(sent.launchers.length, changes && n >= 3 ? 2 : sample.launchers);
+-			const prior = previous.get("J");
++			const prior = previous.get("W");
+ 			if (prior) {
+ 				const before = Object.entries(JSON.parse(prior.frames));
+--- a/api/domains/dialogue/service/reply-intake.ts
++++ b/api/domains/dialogue/service/reply-intake.ts
+@@ -1,2 +1,3 @@
++import {project} from "../../../../spec/verification/llm-first-output-2026-12-18/catalog";
+ import type { GenerateInput } from "./context";
+ import { StaleAnswerInput } from "../../inference";
+@@ -99,5 +100,5 @@
+ 	return {
+ 		data: {
+-			launchers,
++			launchers: project(launchers),
+ 			features,
+ 			...rest,

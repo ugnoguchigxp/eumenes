@@ -89,6 +89,9 @@
 		"eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.3.0-5dc9af464e1a.tgz"
 	},
 	"devDependencies": {
+		"@gltf-transform/core": "4.5.1",
+		"@gltf-transform/extensions": "4.5.1",
+		"@gltf-transform/functions": "4.5.1",
 		"@modelcontextprotocol/client": "2.4.0",
 		"@testing-library/dom": "10.4.1",
 		"@testing-library/react": "16.3.2",
@@ -102,6 +105,7 @@
 		"eumenes-memory-schema8": "file:vendor/eumenes-memory/eumenes-memory-0.0.4-30721f30aa19.tgz",
 		"jsdom": "29.1.1",
 		"knip": "6.38.0",
+		"meshoptimizer": "1.3.0",
 		"oxlint": "1.86.0",
 		"s11tnext-cli": "0.1.2",
 		"typescript": "7.0.2",

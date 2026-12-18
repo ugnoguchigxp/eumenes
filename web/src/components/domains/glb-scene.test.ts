@@ -6,6 +6,9 @@ import {
 	Texture,
 	TextureLoader,
 } from "three";
+import { Document, WebIO } from "@gltf-transform/core";
+import { EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { MeshoptEncoder } from "meshoptimizer";
 import { expect, test, vi } from "vitest";
 import { disposeObject, parseEmbeddedGlb } from "./glb-scene";
 
@@ -45,4 +48,55 @@ test("embedded GLB images use the img-src path and preserve URL restrictions", a
 	} finally {
 		vi.unstubAllGlobals();
 	}
+});
+
+test("a GLB packed with meshopt unpacks to the same vertices", async () => {
+	await MeshoptEncoder.ready;
+	const corners = [0, 0, 0, 1.5, 0, 0, 0, 2.25, 0, 0, 0, -3.125];
+	const document = new Document();
+	const buffer = document.createBuffer();
+	const position = document
+		.createAccessor()
+		.setType("VEC3")
+		.setArray(new Float32Array(corners))
+		.setBuffer(buffer);
+	const indices = document
+		.createAccessor()
+		.setType("SCALAR")
+		.setArray(new Uint16Array([0, 1, 2, 0, 2, 3]))
+		.setBuffer(buffer);
+	const mesh = document
+		.createMesh()
+		.addPrimitive(
+			document
+				.createPrimitive()
+				.setAttribute("POSITION", position)
+				.setIndices(indices),
+		);
+	document.createScene().addChild(document.createNode().setMesh(mesh));
+	document
+		.createExtension(EXTMeshoptCompression)
+		.setRequired(true)
+		.setEncoderOptions({
+			method: EXTMeshoptCompression.EncoderMethod.QUANTIZE,
+		});
+	const packed = await new WebIO()
+		.registerExtensions([EXTMeshoptCompression])
+		.registerDependencies({ "meshopt.encoder": MeshoptEncoder })
+		.writeBinary(document);
+
+	const { scene } = await parseEmbeddedGlb(
+		packed.buffer.slice(
+			packed.byteOffset,
+			packed.byteOffset + packed.byteLength,
+		) as ArrayBuffer,
+	);
+	let found: Mesh | undefined;
+	scene.traverse((node) => {
+		if (node instanceof Mesh) found = node;
+	});
+	expect(Array.from(found!.geometry.attributes.position!.array)).toEqual(
+		corners,
+	);
+	expect(Array.from(found!.geometry.index!.array)).toEqual([0, 1, 2, 0, 2, 3]);
 });

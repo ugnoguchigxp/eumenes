@@ -17,6 +17,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
 import {
 	createStudioLighting,
@@ -50,6 +51,8 @@ export function parseEmbeddedGlb(glb: ArrayBuffer) {
 		parser.textureLoader = new TextureLoader(manager);
 		return { name: "embeddedImages" };
 	});
+	// The shipped models are packed with meshopt (scripts/glb-compress.ts).
+	loader.setMeshoptDecoder(MeshoptDecoder);
 	return loader.parseAsync(glb, "");
 }
 

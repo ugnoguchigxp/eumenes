@@ -85,6 +85,22 @@ blender -b --factory-startup --disable-autoexec -noaudio --python-exit-code 1 --
 
 この処理は2体のメッシュ名・材質名と共通座標系を前提にしています。[共通基盤](../web/src/domains/avatar-shader-core/contracts.ts)の材質分類と、[アニメ](../web/src/domains/avatar-shader-anime/index.ts)・[ぬいぐるみ](../web/src/domains/avatar-shader-plush/index.ts)・[漫画](../web/src/domains/avatar-shader-manga/index.ts)・[ホログラム](../web/src/domains/avatar-shader-hologram/index.ts)・[クレイ](../web/src/domains/avatar-shader-clay/index.ts)の描画も肌や髪、目の材質名を使います。各シェーダーは[登録所](../web/src/components/domains/conversation/avatarShaderRegistry.ts)だけで束ねており、1つのシェーダードメインを削除しても他に影響しません。AIメイドさんの鼻先の薄い影は、変形前の `skin` のうち、奥行き方向の座標が 0.101 m を超える部分に付けます。瞳の刺繍には `deep_Iris` のテクスチャ座標を使います。モデル更新時には対象の部位と頂点色を確認し、配布先に置いた後に `bun x playwright test tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'` で全シェーダーの表示・構図・背景色・動作を確認します。
 
+最後に、置いたGLBを軽くします。人物（`web/public/avatars/`）と宇宙旅行の船（`web/public/backdrops/`）のどちらにも使います。
+
+```sh
+bun scripts/glb-compress.ts web/public/avatars/maid.glb
+```
+
+| すること | 内容 |
+| --- | --- |
+| 座標 | 32ビットの小数のまま、モデルの大きさの 2^18 分の1 の刻みにそろえる（身長2mの人物で0.015mm）。シェーダーがモデル自身の単位で輪郭や毛並みを作るため、整数には直さない |
+| 法線・頂点色・重み・UV | 16ビットにする（UVは0〜1に収まるものだけ） |
+| 詰め方 | 頂点を詰めやすい順に並べ、meshopt で詰める。展開は[読み込み処理](../web/src/components/domains/glb-scene.ts)が行う |
+| 画像 | PNGを可逆のWebPにする。全画素が一致したものだけ置き換える |
+| 骨の配置 | 書き出しで丸められた値を、元の値に戻す |
+
+2026-12-18の実行では AIメイドさんが52.0MBから17.5MB、Midnightが67.1MBから26.7MB、船の9個が合計5.3MBから2.5MBになりました。消音Chromiumで圧縮の前後を同じ場面で撮って比べると、違いは輪郭と髪の線に沿った画素だけです（待機の全身で画素の0.7〜1.1%、うち色の差が8を超えるのは0.02%）。処理済みのファイルは飛ばします。Blenderは詰めたGLBを読めないので、焼き込みより後に実行し、未加工の書き出しは手元に残してください。
+
 ## 旧版の開発環境を更新するとき
 
 [Live2D専用機能の廃止](../spec/avatar-live2d-retirement-2026-12-18.md)により、外部のモデルを別途配置する手順はなくなりました。以前に手動で設置した `web/public/live2d/hiyori/` の素材はGitの更新だけでは消えません。ビルドに含まれないよう、更新前に公開ディレクトリの外へ退避してください。既存のファイルは上書きせず、退避先をGitに追加しないでください。
