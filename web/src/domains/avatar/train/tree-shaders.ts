@@ -63,12 +63,13 @@ float spray(vec2 uv, float seed) {
 	vec2 f = fract(uv * 7.0 + seed) - 0.5;
 	float leaf = 0.62 - length(f * vec2(1.0, 1.6)) + 0.25 * hash(vec3(cell, seed));
 	float inside = rim - r;
-	return min(inside * 4.0, mix(leaf * 3.0, 1.0, smoothstep(0.5, 0.05, r)));
+	return min(inside * 4.0, mix(leaf * 3.0, 1.0, 1.0 - smoothstep(0.05, 0.5, r)));
 }
 void main() {
 	float leafy = step(0.5, vPart.x);
 	float species = floor(vPart.w + 0.5);
-	float tuft = vPart.y + vLook.x;
+	// Seeds are whole numbers: rounded, so every pixel of a card agrees on its own.
+	float tuft = floor(vPart.y + 0.5) + floor(vLook.x + 0.5);
 	bool deciduous = species == 0.0 || species == 2.0;
 	vec3 n = normalize(vNormal);
 	vec3 toEye = cameraPosition - vWorld;
@@ -77,7 +78,7 @@ void main() {
 	float alpha = 1.0;
 	vec3 colour;
 	// Derivatives before any branch.
-	float shape = spray(vUv, vPart.y);
+	float shape = spray(vUv, floor(vPart.y + 0.5));
 	float edge = fwidth(shape);
 	if (leafy > 0.5) {
 		// Through autumn into winter the leaf cards fall, one by one.
@@ -103,7 +104,9 @@ void main() {
 		colour = weathered(bark * vLook.y * light, n, view, light, 1.0);
 	}
 #ifdef PICTURE
-	gl_FragColor = vec4(colour, alpha);
+	// Stored premultiplied, so the smaller copies of the picture blend edges with the empty sheet
+	// round them correctly; the card divides the alpha back out.
+	gl_FragColor = vec4(colour * alpha, alpha);
 #else
 	gl_FragColor = vec4(fogged(colour, distance), alpha);
 #endif
@@ -117,7 +120,7 @@ void main() {
 export const cardVertex = /* glsl */ `
 attribute vec4 aAt;
 attribute vec4 aKind;
-uniform vec4 uFrames[9];
+uniform vec4 uFrames[MODELS];
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;

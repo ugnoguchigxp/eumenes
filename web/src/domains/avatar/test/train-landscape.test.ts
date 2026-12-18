@@ -181,7 +181,15 @@ test("no tree or house stands in a paddy, and none in the water", () => {
 test("ground tiles are made as the train comes and freed once passed", () => {
 	const scene = new Scene();
 	const route = createRoute(3);
-	const ground = createGround(scene, landOf(route), {}, () => 10);
+	const ground = createGround(
+		scene,
+		landOf(route),
+		{},
+		{
+			count: 9,
+			heightOf: () => 10,
+		},
+	);
 	let most = 0;
 	for (let distance = 0; distance < 60000; distance += 150) {
 		ground.update(distance, 0.8, false);

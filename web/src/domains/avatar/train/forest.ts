@@ -23,6 +23,10 @@ import { treeFragment, treeVertex } from "./tree-shaders";
 const CELL = 256;
 /** Instance x is kept relative to a point this often moved, so it stays exact far down the line. */
 const ORIGIN = 4000;
+/** Trees are listed again after the train has gone this far: those out of the window's view are left out. */
+const REFILL = 40;
+/** While the light changes, the pictures are drawn again at most this often, in seconds. */
+const REPAINT = 0.25;
 
 function geometryOf(model: Model, capacity: number) {
 	const geometry = new InstancedBufferGeometry();
@@ -106,7 +110,8 @@ export function createForest(
 		mesh.visible = false;
 		pictures.add(mesh);
 		// A frame twice as tall as wide, the model standing at its bottom.
-		const high = Math.max(model.height * 1.04, model.half * 4.2);
+		// Some room round the model for the leaves swaying in the wind.
+		const high = Math.max(model.height * 1.04, model.half * 4.4);
 		const wide = high / 2;
 		return {
 			mesh,
@@ -124,9 +129,12 @@ export function createForest(
 	uniforms.uFrames = { value: frames.map((frame) => frame.frame) };
 
 	let drawnFor = "";
-	function paint(signature: string) {
+	let paintedAt = Number.NEGATIVE_INFINITY;
+	function paint(signature: string, clock: number, still: boolean) {
 		if (signature === drawnFor) return;
+		if (!still && clock - paintedAt < REPAINT && clock >= paintedAt) return;
 		drawnFor = signature;
+		paintedAt = clock;
 		const before = renderer.getRenderTarget();
 		const clear = renderer.getClearAlpha();
 		renderer.setRenderTarget(sheet);
@@ -149,12 +157,25 @@ export function createForest(
 
 	let origin = 0;
 	let filledFor: unknown[] = [];
-	function fill(lists: { index: number; trees: Float32Array }[], from: number) {
+	let filledAt = Number.NaN;
+	function fill(
+		lists: { index: number; trees: Float32Array }[],
+		from: number,
+		distance: number,
+		spread: number,
+	) {
 		origin = from;
+		filledAt = distance;
+		// Only the trees the window may see before the next listing: within its view either side
+		// at their own distance back, and the way the train goes in the meantime.
+		const seen = (index: number, trees: Float32Array, i: number) =>
+			Math.abs(index * 80 + trees[i]! - distance) <
+			spread * -trees[i + 2]! + REFILL + 20;
 		const counts = models.map(() => 0);
-		for (const { trees } of lists)
+		for (const { index, trees } of lists)
 			for (let i = 0; i < trees.length; i += TREE_STRIDE)
-				counts[modelOf(trees[i + 6]!, trees[i + 5]!)]!++;
+				if (seen(index, trees, i))
+					counts[modelOf(trees[i + 6]!, trees[i + 5]!)]!++;
 		meshes.forEach((entry, m) => {
 			if (counts[m]! > entry.slot.capacity) {
 				entry.slot.geometry.dispose();
@@ -165,6 +186,7 @@ export function createForest(
 		});
 		for (const { index, trees } of lists)
 			for (let i = 0; i < trees.length; i += TREE_STRIDE) {
+				if (!seen(index, trees, i)) continue;
 				const m = modelOf(trees[i + 6]!, trees[i + 5]!);
 				const { slot, model } = meshes[m]!;
 				const k = slot.geometry.instanceCount++;
@@ -186,25 +208,33 @@ export function createForest(
 
 	return {
 		models,
+		count: models.length,
 		/** The models' heights, so a far tree's card can be scaled like the near one. */
 		heightOf: (model: number) => models[model]!.height,
 		/** Keeps the near trees those of `lists` (the chunks in view), and the sheet in today's light. */
 		update(
 			lists: { index: number; trees: Float32Array }[],
-			distance: number,
-			signature: string,
+			at: {
+				distance: number;
+				spread: number;
+				signature: string;
+				clock: number;
+				still: boolean;
+			},
 		) {
+			const { distance } = at;
 			const from = Math.floor(distance / ORIGIN) * ORIGIN;
 			if (
 				from !== origin ||
+				!(Math.abs(distance - filledAt) < REFILL) ||
 				lists.length !== filledFor.length ||
 				lists.some((list, i) => list !== filledFor[i])
 			) {
-				fill(lists, from);
+				fill(lists, from, distance, at.spread);
 				filledFor = lists;
 			}
 			for (const { mesh } of meshes) mesh.position.x = origin - distance;
-			paint(signature);
+			paint(at.signature, at.clock, at.still);
 		},
 		dispose() {
 			for (const { mesh, slot } of meshes) {

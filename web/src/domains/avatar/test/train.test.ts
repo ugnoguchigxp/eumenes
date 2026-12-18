@@ -121,11 +121,6 @@ test("a station has a platform at the deck, a tunnel a wall with lamps, a bridge
 			expect(boxes.some((b) => b.kind === Kind.sign)).toBe(true);
 			expect(boxes.some((b) => b.kind === Kind.lamp)).toBe(true);
 			expect(boxes.some((b) => b.kind === Kind.glass)).toBe(true);
-			// People waiting on the platform.
-			const people = instances(buildChunk(route, index).cylinder).filter(
-				(c) => Math.abs(c.y - (DECK + 1.05)) < 0.01,
-			);
-			expect(people.length).toBeGreaterThan(0);
 		}
 		if (event.kind === "tunnel") {
 			expect(boxes.some((b) => b.h === 26 && b.z > -5)).toBe(true);

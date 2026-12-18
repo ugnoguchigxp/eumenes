@@ -1,5 +1,5 @@
 import { createRandom } from "../backdrop-gl";
-import { DECK, Kind, pick, shade, type Writer } from "./parts";
+import { DECK, Kind, pick, type Writer } from "./parts";
 import { mix, type LineEvent } from "./route";
 
 /** The platform's top, its edge by the train, and its back. */
@@ -7,16 +7,7 @@ const TOP = DECK + 1.05;
 const EDGE = -2.6;
 const BACK = -9.4;
 
-const clothes = [
-	[0.3, 0.31, 0.34],
-	[0.42, 0.4, 0.38],
-	[0.24, 0.25, 0.3],
-	[0.55, 0.52, 0.46],
-	[0.5, 0.36, 0.33],
-	[0.36, 0.42, 0.48],
-	[0.62, 0.6, 0.56],
-];
-
+/** Posters along the low wall at the back. */
 const posters = [
 	[0.78, 0.72, 0.6],
 	[0.55, 0.64, 0.72],
@@ -24,55 +15,33 @@ const posters = [
 	[0.62, 0.7, 0.58],
 ];
 
-/** A person waiting: legs, a coat, a head; now and then a bag. */
-function person(out: Writer, x: number, z: number, random: () => number) {
-	const tall = 1.55 + random() * 0.3;
-	const legs = tall * 0.47;
-	out.put(
-		"cylinder",
-		[x, TOP, z, 0],
-		[0.3, legs, 0.24, Kind.plain],
-		shade([0.22, 0.22, 0.25], random),
-	);
-	out.put(
-		"cylinder",
-		[x, TOP + legs, z, 0],
-		[0.44, tall * 0.36, 0.3, Kind.plain],
-		shade(pick(clothes, random), random, 0.1),
-	);
-	const head = tall * 0.075;
-	out.put(
-		"blob",
-		[x, TOP + tall - head, z, 0],
-		[head * 0.9, head, head * 0.9, Kind.plain],
-		shade([0.7, 0.58, 0.5], random),
-	);
-	out.put(
-		"blob",
-		[x, TOP + tall - head * 0.6, z - 0.03, 0],
-		[head * 0.95, head * 0.65, head * 0.95, Kind.plain],
-		[0.16, 0.14, 0.13],
-	);
-	if (random() < 0.3)
-		out.put(
-			"box",
-			[x + 0.28, TOP + legs * 0.75, z, 0],
-			[0.12, 0.34, 0.3, Kind.plain],
-			shade([0.3, 0.27, 0.25], random),
-		);
-}
-
 /** A stair down from the platform, under its own roof, with railings and an escalator beside it. */
 function stair(out: Writer, x: number) {
 	const long = 14;
 	const z = -6.4;
-	// The opening, its low walls and railings.
+	// The opening: the platform is solid, so the well is painted on it, dark going down, with the
+	// pale edges of the steps across it and the escalator's black handrails beside them.
 	out.put(
 		"box",
-		[x, TOP - 0.2, z, 0],
-		[long, 0.22, 3.6, Kind.plain],
-		[0.22, 0.22, 0.23],
+		[x, TOP, z, 0],
+		[long, 0.012, 3.6, Kind.plain],
+		[0.16, 0.16, 0.17],
 	);
+	for (let step = 0; step < 12; step++)
+		out.put(
+			"box",
+			[x - long / 2 + 0.8 + step * 1.05, TOP, z + 0.75, 0],
+			[0.12, 0.016, 1.8, Kind.plain],
+			[0.62 - step * 0.035, 0.62 - step * 0.035, 0.6 - step * 0.035],
+		);
+	for (const side of [-1.55, -0.45])
+		out.put(
+			"box",
+			[x, TOP, z + side, 0],
+			[long, 0.02, 0.12, Kind.plain],
+			[0.08, 0.08, 0.09],
+		);
+	// Its low walls and railings.
 	for (const side of [-1.9, 1.9])
 		out.put(
 			"box",
@@ -85,22 +54,6 @@ function stair(out: Writer, x: number) {
 		[x - long / 2, TOP, z, 0],
 		[0.12, 1.05, 3.8, Kind.plain],
 		[0.7, 0.7, 0.68],
-	);
-	// The steps going down, seen through the opening.
-	for (let step = 0; step < 8; step++)
-		out.put(
-			"box",
-			[x - long / 2 + 1 + step * 1.5, TOP - 0.25 - step * 0.45, z + 0.8, 0],
-			[1.5, 0.1, 1.9, Kind.plain],
-			[0.55, 0.55, 0.53],
-		);
-	// The escalator: a sloping band beside the steps.
-	const slope = Math.atan2(3.6, long);
-	out.put(
-		"box",
-		[x, TOP - 1.8, z - 1, -slope],
-		[long, 0.25, 1.1, Kind.plain],
-		[0.4, 0.42, 0.45],
 	);
 	// The stair's roof and the glass round its head.
 	out.put(
@@ -121,15 +74,14 @@ function stair(out: Writer, x: number) {
  * A station on the viaduct, seen from a train at its platform: the platform with its white edge
  * line, the yellow studded strip and the marks where each car's doors stop; the canopy on its
  * pillars, with lights, the station's name board and hanging signs; benches, a vending machine,
- * the departures board and a clock; the stair and escalator down; a windscreen of glass along the
- * back, fences at the ends; and people waiting.
+ * the departures board and a clock; the stair and escalator down (their well painted on the platform); a windscreen of glass along the
+ * back, and fences at the ends.
  */
 export function station(
 	out: Writer,
 	event: LineEvent,
 	from: number,
 	to: number,
-	busy: number,
 ) {
 	const a = Math.max(event.start, from);
 	const b = Math.min(event.end, to);
@@ -158,7 +110,7 @@ export function station(
 	);
 	// Where each car's doors stop: numbers painted on the floor every 20 metres.
 	for (
-		let x = Math.ceil((a - event.start) / 20) * 20 + event.start + 4;
+		let x = Math.ceil((a - event.start - 4) / 20) * 20 + event.start + 4;
 		x < b;
 		x += 20
 	)
@@ -345,17 +297,4 @@ export function station(
 		}
 	}
 	if (stairAt >= a && stairAt < b) stair(out, stairAt - from);
-	// People waiting by the doors, more at a busy station, a few at night.
-	const people = Math.round(length * (0.04 + 0.12 * busy));
-	for (let i = 0; i < people; i++) {
-		const x = a + random() * length;
-		if (Math.abs(x - stairAt) < 8) continue;
-		const door = Math.round((x - event.start - 4) / 5) * 5 + event.start + 4;
-		person(
-			out,
-			door - from + (random() - 0.5) * 1.6,
-			EDGE - 1.7 - random() * 4.2,
-			random,
-		);
-	}
 }

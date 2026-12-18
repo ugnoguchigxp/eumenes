@@ -168,7 +168,7 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 	sky.renderOrder = -1;
 	scene.add(sky);
 	const forest = createForest(scene, renderer, shared);
-	const ground = createGround(scene, landOf(route), shared, forest.heightOf);
+	const ground = createGround(scene, landOf(route), shared, forest);
 	const weather = createWeather(renderer);
 
 	const chunks = new Map<number, { meshes: Mesh[]; data: Chunk }>();
@@ -300,9 +300,11 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 				Math.tan((FOV * Math.PI) / 360) * camera.aspect * CROP * 1.05;
 			ground.update(distance, spread, still);
 			// The far trees' pictures are drawn again when the light or the season has moved on.
-			const r = (x: number) => Math.round(x * 50);
+			const r = (x: number) => Math.round(x * 20);
 			const signature = [
 				...light.sun,
+				...light.skyTop,
+				...light.horizon,
 				...light.sunColour,
 				light.sunStrength,
 				...light.skyAmbient,
@@ -319,8 +321,13 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 				.join();
 			forest.update(
 				[...chunks.values()].map((chunk) => chunk.data),
-				distance,
-				signature,
+				{
+					distance,
+					spread,
+					signature,
+					clock,
+					still,
+				},
 			);
 			camera.position.y = EYE + sway;
 			weather.render(scene, camera, light, clock, distance);

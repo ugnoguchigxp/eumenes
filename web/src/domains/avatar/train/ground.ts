@@ -34,8 +34,8 @@ export function createGround(
 	scene: Scene,
 	land: Land,
 	uniforms: Record<string, { value: unknown }>,
-	/** A model's own height, so a card is scaled as the tree would be. */
-	heightOf: (model: number) => number,
+	/** How many tree models there are, and each one's own height, so a card is scaled as the tree. */
+	models: { count: number; heightOf: (model: number) => number },
 ) {
 	const groundMaterial = new ShaderMaterial({
 		uniforms,
@@ -54,6 +54,7 @@ export function createGround(
 		// Soft outlines and the gaps in the crowns cover part of a pixel, without sorting the cards.
 		alphaToCoverage: true,
 		depthWrite: true,
+		defines: { MODELS: models.count },
 	});
 	const card = new BufferGeometry();
 	card.setAttribute(
@@ -108,7 +109,7 @@ export function createGround(
 							tree.x - start,
 							tree.y - 0.3 - d * 0.004,
 							tree.z,
-							tree.tall / heightOf(model),
+							tree.tall / models.heightOf(model),
 						],
 						i * 4,
 					);

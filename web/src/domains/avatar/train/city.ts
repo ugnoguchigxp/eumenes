@@ -65,9 +65,11 @@ function buildable(land: Land, lot: Lot) {
 	const cover = land.cover(x, z, corners[2]!, column);
 	return cover.farm < 0.25 || cover.village > 0.4;
 }
-/** How much a lot lies in a hamlet or a farmstead's yard. */
+/** How much a lot lies in a hamlet or a farmstead's yard among the fields (none in the woods). */
 function settledAt(land: Land, lot: Lot) {
-	return land.settled((lot.x0 + lot.x1) / 2, (lot.front + lot.back) / 2);
+	const x = (lot.x0 + lot.x1) / 2;
+	const z = (lot.front + lot.back) / 2;
+	return land.cover(x, z, land.height(x, z)).village;
 }
 
 /** Gaps either side of a building and how far it stands back from its street, by district. */
@@ -191,11 +193,16 @@ function lineTrees(
 	lots: Lot[],
 	from: number,
 	random: () => number,
+	events: LineEvent[],
+	land: Land,
 ) {
 	for (let x = 4; x < CHUNK; x += 8 + random() * 4) {
 		const at = from + x;
 		const lot = lots.find((l) => l.band === 0 && l.x0 <= at && l.x1 > at);
 		if (!lot || lot.front > -10.5) continue;
+		// Not over a river, nor anywhere the ground is under water.
+		if (within(events, "river", at, 6) || land.height(at, -9) < WATER + 0.4)
+			continue;
 		const share = {
 			office: 0.5,
 			redevelop: 0.7,
@@ -220,7 +227,7 @@ export function buildChunk(route: Route, index: number): Chunk {
 	const lots = layout.lots(from, to);
 	const land = landOf(route);
 	for (const lot of lots) plot(out, lot, from, events, land);
-	lineTrees(out, layout.lots(from - 60, to + 60), from, random);
+	lineTrees(out, layout.lots(from - 60, to + 60), from, random, events, land);
 	// Woods near the line, built whole; further back they are cards on the ground (see ground.ts).
 	for (const planted of trees(land, from, to, 0, CARDS)) {
 		// Near the window the trees are kept lower, so they pass under the view instead of filling it.
@@ -248,7 +255,11 @@ export function buildChunk(route: Route, index: number): Chunk {
 
 	// The line itself: a pole every 50 metres, and whatever the train is passing.
 	for (let x = Math.ceil(from / 50) * 50; x < to; x += 50)
-		if (!within(events, "tunnel", x, 2) && !within(events, "river", x, 2))
+		if (
+			!within(events, "tunnel", x, 2) &&
+			!within(events, "river", x, 2) &&
+			!within(events, "station", x, 2)
+		)
 			out.put(
 				"box",
 				[x - from, DECK, -4.2, 0],
@@ -258,14 +269,7 @@ export function buildChunk(route: Route, index: number): Chunk {
 	for (const event of route.between(from - 80, to + 80)) {
 		if (event.kind === "tunnel") tunnel(out, event, from, to);
 		else if (event.kind === "river") bridge(out, event, from, to);
-		else
-			station(
-				out,
-				event,
-				from,
-				to,
-				route.urbanity((event.start + event.end) / 2),
-			);
+		else station(out, event, from, to);
 	}
 	return {
 		index,
