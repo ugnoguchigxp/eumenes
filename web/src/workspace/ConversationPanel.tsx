@@ -1,7 +1,3 @@
-import {
-	useVideoAdmission,
-	videoAdmissionMessage,
-} from "../domains/video/admission";
 import { lazy, Suspense, useState } from "react";
 import { effectiveBackground } from "../../../api/domains/settings/contracts";
 import type { EumenesClient } from "../../../client";
@@ -32,6 +28,8 @@ export function ConversationPanel({
 	state,
 	resources,
 	chatHidden = false,
+	videoNotice,
+	videoBusy,
 	onInspectContext,
 }: {
 	client: EumenesClient;
@@ -40,9 +38,10 @@ export function ConversationPanel({
 	resources: ReturnType<typeof usePanelResources>;
 	/** Background mode: the chat stays mounted but hidden, and the background takes input. */
 	chatHidden?: boolean;
+	videoNotice?: string;
+	videoBusy: boolean;
 	onInspectContext?(runId: string, trigger: HTMLButtonElement): void;
 }) {
-	const admission = useVideoAdmission(client).data?.state;
 	const { panel, dragging } = usePanelFileDrop(state);
 	const {
 		replay,
@@ -149,8 +148,8 @@ export function ConversationPanel({
 			<ConversationComposer
 				state={state}
 				store={store}
-				videoNotice={videoAdmissionMessage(admission)}
-				videoBusy={admission === "active" || admission === "unconfirmed"}
+				videoNotice={videoNotice}
+				videoBusy={videoBusy}
 			/>
 			{resources.scratch.id && (
 				<ErrorBoundary label="一時ファイル" onReset={resources.scratch.close}>

@@ -1,4 +1,5 @@
 import { Button } from "../design-system";
+import { LiveMicrophoneButton } from "./MicrophoneButton";
 import type { WorkspaceState } from "./useWorkspace";
 
 export function LiveComposerControls({ state }: { state: WorkspaceState }) {
@@ -26,26 +27,7 @@ export function LiveComposerControls({ state }: { state: WorkspaceState }) {
 				{live.active ? <LiveIcon kind="stop" /> : <LiveIcon kind="wave" />}
 				<span>Live</span>
 			</Button>
-			{live.active && (
-				<Button
-					type="button"
-					size="icon"
-					className="composer-live-icon"
-					variant="ghost"
-					onClick={() => void live.mute()}
-					aria-label={
-						live.session?.muted
-							? "音声会話のマイクを再開"
-							: "音声会話のマイクを休止"
-					}
-				>
-					{live.session?.muted ? (
-						<LiveIcon kind="play" />
-					) : (
-						<LiveIcon kind="pause" />
-					)}
-				</Button>
-			)}
+			{live.active && <LiveMicrophoneButton live={live} />}
 			<Button
 				type="button"
 				variant="ghost"
@@ -61,11 +43,7 @@ export function LiveComposerControls({ state }: { state: WorkspaceState }) {
 	);
 }
 
-function LiveIcon({
-	kind,
-}: {
-	kind: "stop" | "wave" | "play" | "pause" | "settings";
-}) {
+function LiveIcon({ kind }: { kind: "stop" | "wave" | "settings" }) {
 	return (
 		<svg
 			width="16"
@@ -82,10 +60,6 @@ function LiveIcon({
 				<rect x="6" y="6" width="12" height="12" rx="2" />
 			) : kind === "wave" ? (
 				<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4" />
-			) : kind === "play" ? (
-				<path d="m8 5 11 7-11 7z" />
-			) : kind === "pause" ? (
-				<path d="M8 5v14M16 5v14" />
 			) : (
 				<>
 					<path d="M4 7h4m6 0h6M4 17h10m6 0h0" />

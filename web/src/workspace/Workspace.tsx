@@ -7,11 +7,19 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { TimerNotifications } from "../components/domains/timers/TimerNotifications";
 import { ChatVisibilityToggle } from "./ChatVisibilityToggle";
 import { ConversationPanel } from "./ConversationPanel";
+import {
+	ConversationMicrophoneButton,
+	LiveMicrophoneButton,
+} from "./MicrophoneButton";
 import { SpecialistCloseConfirm } from "./SpecialistCloseConfirm";
 import { SpecialistBridgeContext } from "../domains/toolchain-artifacts/specialist-bridge";
 import { useWorkspace } from "./useWorkspace";
 import { usePanelResources } from "./usePanelResources";
 import { Button } from "../design-system";
+import {
+	useVideoAdmission,
+	videoAdmissionMessage,
+} from "../domains/video/admission";
 import type { ContextSelection } from "./ConversationContextPanel";
 import {
 	artifactIdOf,
@@ -35,6 +43,8 @@ export function Workspace({
 }) {
 	const state = useWorkspace({ client, store });
 	const resources = usePanelResources(client, state);
+	const admission = useVideoAdmission(client).data?.state;
+	const videoBusy = admission === "active" || admission === "unconfirmed";
 	const {
 		openDrawing,
 		openPlaylist,
@@ -135,6 +145,16 @@ export function Workspace({
 		>
 			{!fullscreen && (
 				<div className="conversation-view-controls">
+					{chatHidden &&
+						(state.live.active ? (
+							<LiveMicrophoneButton live={state.live} compact />
+						) : (
+							<ConversationMicrophoneButton
+								state={state}
+								videoBusy={videoBusy}
+								compact
+							/>
+						))}
 					{contextAvailable && (
 						<Button
 							type="button"
@@ -228,6 +248,8 @@ export function Workspace({
 					state={state}
 					resources={resources}
 					chatHidden={chatHidden}
+					videoNotice={videoAdmissionMessage(admission)}
+					videoBusy={videoBusy}
 					onInspectContext={contextAvailable ? openReplyContext : undefined}
 				/>
 			</ResizableWorkspace>

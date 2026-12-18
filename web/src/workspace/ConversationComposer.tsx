@@ -1,4 +1,5 @@
 import { LiveComposerControls } from "./LiveComposerControls";
+import { ConversationMicrophoneButton } from "./MicrophoneButton";
 import { canSendChat } from "./chat-send";
 import { useState } from "react";
 import {
@@ -103,7 +104,6 @@ export function ConversationComposer({
 		phase,
 		activeRun,
 		send,
-		replay,
 		mute,
 		draft,
 		automaticInput,
@@ -264,23 +264,7 @@ export function ConversationComposer({
 				<div className="composer-actions">
 					{!editing && <ChatImageInput state={state} />}
 					<div className="voice-controls">
-						<Button
-							type="button"
-							variant={voice.active ? "destructive" : "secondary"}
-							onClick={() =>
-								void (voice.active
-									? voice.pause()
-									: (replay.stop(), voice.start()))
-							}
-							disabled={
-								live?.active ||
-								voice.checkingSession ||
-								(!voice.active && (videoBusy || phase !== "idle" || !!editing))
-							}
-							aria-label={voice.active ? "マイクを停止" : "音声を開始"}
-						>
-							{voice.active ? "マイクを停止" : "音声を開始"}
-						</Button>
+						<ConversationMicrophoneButton state={state} videoBusy={videoBusy} />
 						<Button
 							type="button"
 							variant={mute.muted ? "destructive" : "secondary"}

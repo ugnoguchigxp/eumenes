@@ -709,9 +709,14 @@ select:focus-visible {
 	min-width: 0;
 }
 @media (min-width: 701px) {
-	/* Keep tabs clear of the fixed chat toggle, launcher and notification buttons. */
+	/* Keep tabs clear of the fixed buttons. */
 	.artifact-panel-header .ds-tabs-list {
 		padding-right: calc(148px + env(safe-area-inset-right, 0px));
+	}
+	.app-shell:has(.background-microphone-trigger)
+		.artifact-panel-header
+		.ds-tabs-list {
+		padding-right: calc(192px + env(safe-area-inset-right, 0px));
 	}
 }
 .artifact-panel-header .ds-tabs-list {

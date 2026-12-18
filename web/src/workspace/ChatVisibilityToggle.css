@@ -8,6 +8,7 @@
 }
 
 .conversation-context-trigger,
+.background-microphone-trigger,
 .chat-visibility-trigger {
 	position: relative;
 	width: 36px;
@@ -21,8 +22,14 @@
 	overflow: visible;
 }
 .chat-visibility-trigger:hover,
+.background-microphone-trigger:hover,
 .conversation-context-trigger:hover {
 	background: var(--accent);
+}
+.background-microphone-trigger[aria-pressed="true"] {
+	border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
+	color: var(--destructive);
+	background: color-mix(in srgb, var(--destructive) 12%, var(--card));
 }
 .conversation-context-trigger[aria-expanded="true"] {
 	border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
