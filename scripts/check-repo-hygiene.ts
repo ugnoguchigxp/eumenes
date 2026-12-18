@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 
 /** Advisory threshold for newly added binary files under spec/ (P2). */
@@ -19,8 +19,13 @@ const BINARY_EXTENSIONS = new Set([
 	".pdf",
 	".zip",
 	".tgz",
+	".gz",
 	".sqlite",
 	".sqlite3",
+	".glb",
+	".gltf",
+	".onnx",
+	".wasm",
 ]);
 
 export type HygieneWarning = {
@@ -69,13 +74,42 @@ export function checkNewSpecBinaries(
 	return warnings;
 }
 
+/** Finds any `node_modules` directory placed under spec/ (tracked or untracked). */
+export function checkSpecNodeModules(
+	root = resolve(import.meta.dir, ".."),
+): HygieneWarning[] {
+	const specDir = join(root, "spec");
+	if (!existsSync(specDir)) return [];
+	const warnings: HygieneWarning[] = [];
+	const visit = (dir: string, rel: string) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			const childRel = `${rel}/${entry.name}`;
+			if (entry.name === "node_modules") {
+				warnings.push({
+					path: childRel,
+					bytes: 0,
+					reason:
+						"node_modules directory found under spec/; remove local dependencies from spec/",
+				});
+				continue;
+			}
+			visit(join(dir, entry.name), childRel);
+		}
+	};
+	visit(specDir, "spec");
+	return warnings;
+}
+
 if (import.meta.main) {
-	const warnings = checkNewSpecBinaries();
+	const warnings = [...checkNewSpecBinaries(), ...checkSpecNodeModules()];
 	if (warnings.length) {
 		for (const w of warnings)
 			console.warn(`repo-hygiene: ${w.path} - ${w.reason}`);
 		if (process.argv.includes("--strict")) process.exit(1);
 	} else {
-		console.log("repo-hygiene ok (no oversized new binaries under spec/)");
+		console.log(
+			"repo-hygiene ok (no oversized new binaries or node_modules under spec/)",
+		);
 	}
 }

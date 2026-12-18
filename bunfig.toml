@@ -23,6 +23,7 @@ ignorePatterns = [
 	"node_modules/**",
 	"dist/**",
 	"dist-web/**",
+	"artifacts/**",
 	"coverage/**",
 	"data/**",
 	"verification-reports/**",

@@ -10,6 +10,7 @@
 			"vite": false,
 			"entry": [
 				"web/src/main.tsx",
+				"web/src/domains/model3d/index.ts",
 				"api/domains/ocr/service/qr-decode.ts",
 				"web/src/domains/background/models/*.ts",
 				"scripts/**/*.{ts,tsx,mjs}",
@@ -34,7 +35,8 @@
 			],
 			"ignore": [
 				"api/infrastructure/wait-for.ts",
-				"api/application/work/dots-fixture.ts"
+				"api/application/work/dots-fixture.ts",
+				"api/domains/prototype/runtime/*.{ts,tsx}"
 			]
 		},
 		"packages/artifact-ui": {
