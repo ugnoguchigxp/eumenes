@@ -6,7 +6,17 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
-2026-12-19　第1稿・合意待ち　[Eumenes プロジェクト全体改善計画](project-improvement-plan-2026-12-19.md)　作業ツリー分離・静的ガードとデッドコード解消・verify:all 緑化・課題棚卸し・コア受入（音声3往復・応答2秒目標・記憶/World実品質）・vendor とリポジトリ容量改善の6段階計画。
+2026-12-19　一部実施・検証済み　[Eumenes プロジェクト全体改善計画](project-improvement-plan-2026-12-19.md)　作業ツリー分離・静的ガードとデッドコード解消・verify:all 緑化・課題棚卸し・コア受入・vendor とリポジトリ容量改善の6段階計画。Phase 0-2・1-1・1-2・1-3・2・5-1 と各設計/監査文書を完了。
+
+2026-12-19　現行正式台帳　[Eumenes 全体課題一覧（2026年12月版）](project-issues-2026-12-19.md)　EUM001〜EUM033 を現行構成（Router廃止・記憶直接書込み・単一TTS・Kanban/Live2D廃止・Agency 0.1.26）へ棚卸し。DG-2 周辺機能凍結ルールと EUM011 音声実機器3往復チェックリストを収録。
+
+2026-12-19　第1稿・合意待ち　[Agenda・Curiosity 背景推論の SQLite 採用設計](agency-background-sqlite-adoption-design-2026-12-19.md)　`registered-goals.ts` 移行済みを踏まえ、残る `assembly.ts` と `curiosity-server.ts` の採用・取消トランザクション設計を定義。
+
+2026-12-19　第1稿・合意待ち　[再起動をまたぐ仕事継続の設計（EUM014）](restart-work-continuation-design-2026-12-19.md)　仕事種別を自動再開／再照合継続／結果不明・人確認／中断確定の4区分に分類し、不変条件と段階移行を定義。
+
+2026-12-19　第1稿・合意待ち　[`vendor/*.tgz` 統合方式の見直し設計](vendor-integration-design-2026-12-19.md)　12 パッケージの棚卸しと案 A/B/C 比較・ハイブリッド推奨。
+
+2026-12-19　監査完了・更新計画待ち　[依存パッケージ監査と更新ポリシー（EUM026）](dependency-audit-and-policy-2026-12-19.md)　`bun audit` 実測 73 件（critical 4 / high 21 / moderate 40 / low 8）と `@typescript/typescript6` 依存 6 箇所の棚卸し。
 
 2026-12-18　実装済み　[通常の音声入力と添付画像の同時送信](voice-chat-images-2026-12-18.md)・[画像の添付方法](../docs/chat-images.md)
 

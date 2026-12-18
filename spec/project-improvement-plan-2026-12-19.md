@@ -333,3 +333,30 @@ Phase 0 → Phase 1 → Phase 2 の順で基盤を固め、Phase 3 にリソー�
 - [spec/dialogue-and-agency-implementation-plan-2026-12-18.md](dialogue-and-agency-implementation-plan-2026-12-18.md)
 - [reports/spec-implementation-todo-review-2026-12-09.md](../reports/spec-implementation-todo-review-2026-12-09.md)
 - [vendor/agency/README.md](../vendor/agency/README.md)
+
+---
+
+## 実施記録（2026-12-19）
+
+本実施では、別セッションが並行編集中だった作業ツリー内のファイル（`api/application/agency/curiosity-*`、`api/application/weather/*`、`api/domains/dialogue/*`、`api/domains/memory/*`、`web/src/domains/avatar/space/*`、`web/src/workspace/MicrophoneButton*` 等）に一切触れずに、安全に実行・検証できる項目を完了した。
+
+### 完了・検証済み
+
+- **Phase 0-2（ローカル衛生回復）**: 未追跡の旧リポジトリコピー `artifacts/othello-live-intake-q_qlkjz8/`（約 55 MB）と `spec/verification/markdown-plate-2026-11-07/node_modules/`（約 42 MB）を削除し、[bunfig.toml](../bunfig.toml) の `[fmt].ignorePatterns` に `artifacts/**` を追加。`bun test api/application/migrations.test.ts api/application/agency/assignment-lifecycle.test.ts` の二重実行・偽陽性失敗を解消（4 ファイル 53 件・1 件失敗・44.20s → **2 ファイル 27 件全通過・7.46s**）。
+- **Phase 1-1（境界違反解消）**: `recoverStopped` 等の内部単体試験を `api/domains/claude-code/test/ordinary-recovery.test.ts` へ移動し、[api/application/work/claude-code-ordinary-recovery.test.ts](../api/application/work/claude-code-ordinary-recovery.test.ts) を公開入口（`createClaudeCode` / `service.recover()`）経由の結合試験へ置換。`bun scripts/boundaries.ts` が **ok（3,784 ファイル）**、両テスト **4 件全通過**。
+- **Phase 1-2（サイズ予算超過解消）**: [packages/coding-runner/src/claude-service.ts](../packages/coding-runner/src/claude-service.ts) から型・入力検証・`processGone` 等を `claude-service-input.ts` へ分離、[web/src/workspace/useSpecialistWorkspace.ts](../web/src/workspace/useSpecialistWorkspace.ts) から `useSpecialistSessionNotice` を抽出。`size-budget ok (3 files)`、`claude-supervised-execution.test.ts` **7 件全通過**、`useSpecialistWorkspace.test.tsx` **13 件全通過**。
+- **Phase 1-3（デッドコード整理）**: `api/domains/kanban/` から保護対象（`migrations.ts`・`workspace-guard.ts`・`resources.ts`・`resource-adapter.ts`・`index.ts`）を残して不要 14 ファイル＋旧テスト 6 件を削除（ロールバック試験は `workspace-guard.test.ts` へ保全）。`api/domains/codex-tasks/` から不要 3 ファイルを削除し、`resource-adapter.test.ts` は SQL 直接投入へ移行。[knip.json](../knip.json) に `web/src/domains/model3d/index.ts` と `api/domains/prototype/runtime/*.{ts,tsx}` を登録。`kanban`・`codex-tasks`・`migrations.test.ts` **29 件全通過**、`knip` 未使用ファイルは **21 → 2** に減少（残 2 件は並行編集中の `curiosity-world.ts` とテスト中の `ui-compositions/toolchain-adapter.tsx`）。
+- **Phase 2-1 / 2-2（課題棚卸し・凍結ルール）**: [全体課題一覧（2026年12月版）](project-issues-2026-12-19.md)を作成し、EUM001〜EUM033 を現行構成基準へ再分類、DG-2 周辺機能凍結ルールと EUM011 実機器 3 往復チェックリストを収録。
+- **Phase 3-1 / 3-5 / 4-1 / 4-2（設計・監査文書）**:
+  - [Agenda・Curiosity 背景推論の SQLite 採用設計](agency-background-sqlite-adoption-design-2026-12-19.md)
+  - [再起動をまたぐ仕事継続の設計（EUM014）](restart-work-continuation-design-2026-12-19.md)
+  - [`vendor/*.tgz` 統合方式の見直し設計](vendor-integration-design-2026-12-19.md)
+  - [依存パッケージ監査と更新ポリシー（EUM026）](dependency-audit-and-policy-2026-12-19.md)（`bun audit` 実測 73 件: critical 4 / high 21 / moderate 40 / low 8）
+- **Phase 5-1（衛生ガード強化・索引整理）**: [scripts/check-repo-hygiene.ts](../scripts/check-repo-hygiene.ts) に `.glb`/`.gltf`/`.onnx`/`.gz`/`.wasm` と `spec/` 配下 `node_modules/` 検知を追加し、`check-repo-hygiene.test.ts`（**3 件全通過**）を作成。[spec/README.md](README.md) のアーカイブ済み一覧を [spec/.archived/README.md](.archived/README.md) へ移動し、サイズを約 **120 KB → 64 KB** へ削減。
+
+### 保留・待ち（理由付き）
+
+- **Phase 0-1 / `verify:all` / `bun run dev:apply`**: 別セッションの並行 WIP（`weather/*`、`memory/*`、`dialogue/*`、`avatar/space/*`、`curiosity-*`、`MicrophoneButton*` 等）が作業ツリーに残っているため、他作業の巻き込みと無効化を防ぐため保留。並行作業の確定後に全体 `verify:all` と `dev:apply` を実行する。
+- **Phase 3-2（EUM011 / EUM012）**: 利用者の実マイク・ヘッドホンによる 3 往復受入待ち。
+- **Phase 3-3 / 3-4（EUM007〜009・015〜018・030）**: 実接続ベンチマークおよび複数日の実利用評価待ち。
+- **Phase 3-1 / 3-5 / 4-1 の実装移行と Phase 4-2 の依存更新**: 各設計書・監査書に対する利用者合意（特に DG-4 案 A/B/C および `vite` / `zod` 等の更新承認）後に着手する。
