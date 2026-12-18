@@ -17,6 +17,7 @@ test("production app assembly mounts resident Markdown routes even when Desk has
 		loadConfig({
 			EUMENES_DB: join(dir, "test.sqlite"),
 			EUMENES_TOOLCHAIN_ENABLED: "0",
+			EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 			EUMENES_WORLD: "protect",
 		}),
 	);

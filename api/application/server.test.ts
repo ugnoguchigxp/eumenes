@@ -80,6 +80,7 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		loadConfig({
 			EUMENES_DB: join(dir, "db.sqlite3"),
 			EUMENES_TOOLCHAIN_ENABLED: "0",
+			EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 			EUMENES_WORLD: "protect",
 		}),
 	);
@@ -196,6 +197,7 @@ function spawnServer(dir: string, port: string) {
 			EUMENES_LOG_FILE: logFile,
 			EUMENES_PORT: port,
 			EUMENES_TOOLCHAIN_ENABLED: "0",
+			EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 			EUMENES_WORLD: "protect",
 			EUMENES_KEY_DIR: join(dir, "keys"),
 			EUMENES_API_TOKEN: "t".repeat(32),

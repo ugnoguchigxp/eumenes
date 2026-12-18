@@ -19,6 +19,7 @@ import {
 const dir = mkdtempSync(join(tmpdir(), "eumenes-google-browser-"));
 const config = loadConfig({
 	EUMENES_DB: join(dir, "db.sqlite3"),
+	EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 	EUMENES_KEY_DIR: join(dir, "keys"),
 	EUMENES_LOG_FILE: "-",
 	EUMENES_HOST: "127.0.0.1",

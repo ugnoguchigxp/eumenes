@@ -22,6 +22,7 @@ const TOKEN = "fixture-token-for-toolchain-browser";
 const dir = mkdtempSync(join(tmpdir(), "eumenes-settings-fixture-"));
 const config = loadConfig({
 	EUMENES_DB: join(dir, "eumenes.sqlite3"),
+	EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 	EUMENES_KEY_DIR: join(dir, "keys"),
 	EUMENES_LOG_FILE: "-",
 	EUMENES_HOST: "127.0.0.1",

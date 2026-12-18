@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -450,6 +450,7 @@ test.each(["fresh", "upgraded"])(
 				loadConfig({
 					EUMENES_DB: join(dir, "db"),
 					EUMENES_ATTITUDE_DATASET: join(dir, "dataset"),
+					EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 				}),
 			);
 			const lifecycles = createLifecycles(services, {
@@ -457,6 +458,7 @@ test.each(["fresh", "upgraded"])(
 				close() {},
 			});
 			try {
+				expect(existsSync(join(dir, "claude-code-runner"))).toBe(false);
 				const caps = services.toolchain.capabilities!;
 				if (variant === "upgraded") {
 					expect(archived(services.store)).toEqual(before);

@@ -108,6 +108,7 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 		loadConfig({
 			EUMENES_DB: join(folder, "db.sqlite3"),
 			EUMENES_TOOLCHAIN_ENABLED: "0",
+			EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 		});
 	let source: Awaited<ReturnType<typeof buildServices>> | undefined;
 	let restored: Awaited<ReturnType<typeof buildServices>> | undefined;
@@ -206,6 +207,8 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 		expect(existsSync(join(sourceDir, journal))).toBe(true);
 		copyFileSync(join(sourceDir, journal), join(restoreDir, journal));
 		restored = await buildServices(config(restoreDir));
+		expect(existsSync(join(sourceDir, "claude-code-runner"))).toBe(false);
+		expect(existsSync(join(restoreDir, "claude-code-runner"))).toBe(false);
 		const recovery = await restored.memory.recover();
 		expect(recovery.healthy).toBe(true);
 		expect(recovery.reapplied).toBeGreaterThan(0);

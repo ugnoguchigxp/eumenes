@@ -149,6 +149,7 @@ export async function startIsolated(options: {
 				["api/application/server.ts"],
 				{
 					EUMENES_DB: join(options.dir, "nl.sqlite3"),
+					EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 					EUMENES_LOG_FILE: join(options.dir, "logs/api.jsonl"),
 					EUMENES_LOG_LEVEL: "info",
 					EUMENES_API_TOKEN: token,

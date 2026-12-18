@@ -186,6 +186,7 @@ export function createFixture() {
 			{
 				EUMENES_DB: join(options.dir, "test.sqlite3"),
 				EUMENES_TOOLCHAIN_ENABLED: "0",
+				EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 				EUMENES_LOG_FILE: join(options.dir, "logs/api.jsonl"),
 				EUMENES_LOG_LEVEL: "debug",
 				EUMENES_API_TOKEN: options.token,

@@ -20,6 +20,7 @@ test("a forget invokes inference agent attempt revocation inside the forget's ow
 		loadConfig({
 			EUMENES_DB: join(dir, "db.sqlite3"),
 			EUMENES_TOOLCHAIN_ENABLED: "0",
+			EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 			EUMENES_WORLD: "protect",
 		}),
 	);

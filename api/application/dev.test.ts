@@ -55,6 +55,7 @@ function launch(
 				EUMENES_VITE_CACHE_DIR: join(dir, "vite"),
 				EUMENES_API_TOKEN: "fixture-api-token-long-enough",
 				EUMENES_DB: join(dir, "db.sqlite3"),
+				EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
 				EUMENES_KEY_DIR: join(dir, "keys"),
 				EUMENES_PORT: String(apiPort),
 				EUMENES_HOST: "127.0.0.1",
