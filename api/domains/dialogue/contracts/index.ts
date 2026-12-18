@@ -1,3 +1,5 @@
+export * from "./initiative";
+export * from "./report";
 import type { Database } from "bun:sqlite";
 export {
 	agencyStatusSchema,
@@ -468,6 +470,8 @@ export interface ConversationAgentPort {
 		conversationId: string,
 	): ConversationOperationContext | undefined;
 	respond(input: {
+		/** The exact records disclosed to this reply, including its own read_memory results. */
+		offeredMemoryIds?: () => readonly string[];
 		/** The run this reply answers for, when it answers the user's words (the agency steers its reply by them). */
 		run?: {
 			conversationId: string;

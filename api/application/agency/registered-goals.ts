@@ -1,3 +1,6 @@
+import { initiativeLimits, goalProgressEnabled } from "./goal-budget";
+import { readInitiativeControl } from "../../domains/dialogue";
+import type { InitiativeMemory } from "../../domains/memory";
 import {
 	abandonRunsInTransaction,
 	createLedger,
@@ -229,7 +232,7 @@ function goalLlm(
 		});
 }
 
-export function createRegisteredGoals(ports: {
+type RegisteredGoalPorts = {
 	store: SqliteStore;
 	goals: GoalStore;
 	conversation: Pick<
@@ -237,6 +240,7 @@ export function createRegisteredGoals(ports: {
 		"sourceInTransaction" | "appendInTransaction" | "retractInTransaction"
 	>;
 	referenceInputs: MemoryService["referenceInputs"];
+	memoryChanges?: InitiativeMemory & Pick<MemoryService, "shortRefs">;
 	records?: AgencyRecordInputDeps;
 	settings: Pick<SettingsService, "get" | "inTransaction" | "onChange">;
 	inference: Inference;
@@ -255,7 +259,15 @@ export function createRegisteredGoals(ports: {
 		onActivity(listener: () => void): () => void;
 	};
 	onSpeechStart?(listener: () => void): () => void;
-}) {
+};
+function goalSourceValidation(ports: RegisteredGoalPorts) {
+	const sourcesCurrent: GoalProgressPorts["sourcesCurrent"] = (db, _row, ids) =>
+		ids.length === 0 ||
+		captureGoalSources(db, ports.referenceInputs, ids, ports.records).complete;
+	return sourcesCurrent;
+}
+
+export function createRegisteredGoals(ports: RegisteredGoalPorts) {
 	const { store, goals, conversation, settings, inference, queue, workspaces } =
 		ports;
 	const binding = (db: Database) =>
@@ -268,9 +280,7 @@ export function createRegisteredGoals(ports: {
 			? source.message.text
 			: null;
 	};
-	const sourcesCurrent: GoalProgressPorts["sourcesCurrent"] = (db, _row, ids) =>
-		ids.length === 0 ||
-		captureGoalSources(db, ports.referenceInputs, ids, ports.records).complete;
+	const sourcesCurrent = goalSourceValidation(ports);
 	const llm = goalLlm(store, inference, settings);
 	const designs = createGoalDesignDocuments({
 		goals,
@@ -348,11 +358,42 @@ export function createRegisteredGoals(ports: {
 		ordinary,
 	});
 	const idle = createIdleWatch(ports.activity, Date.now, ports.onSpeechStart);
+	const initiative: NonNullable<GoalProgressPorts["initiative"]> = (
+		db,
+		row,
+	) => {
+		const control = readInitiativeControl(db, Date.now(), {
+			conversationId: row.deliveryConversationId ?? undefined,
+		});
+		return {
+			...control,
+			version: goalDigest([
+				control.version,
+				settings.inTransaction(db).agency.initiative,
+				settings.inTransaction(db).agency.actions,
+			]),
+		};
+	};
 	progress = createGoalProgress({
+		actionLimits: (db) => initiativeLimits(settings.inTransaction(db).agency),
+		...(ports.memoryChanges
+			? {
+					initiative,
+					memoryChanges: {
+						memory: ports.memoryChanges,
+						resolve: ports.memoryChanges.shortRefs.resolveInTransaction,
+						principal: PRINCIPAL,
+						scope: PROFILE_SCOPE,
+						enabled: (db: Database) =>
+							settings.inTransaction(db).agency.initiative?.memoryChanges ===
+							true,
+					},
+				}
+			: {}),
 		store,
 		goals,
 		queue,
-		enabled,
+		enabled: (db) => goalProgressEnabled(settings.inTransaction(db).agency),
 		workMode: (db) =>
 			settings.inTransaction(db).agency.goalWorkMode ?? "automatic",
 		sourcesCurrent,
@@ -442,6 +483,14 @@ export function createRegisteredGoals(ports: {
 		reconcileConfiguration,
 	});
 	const work = createGoalWork({
+		...(ports.memoryChanges
+			? {
+					initiativeSpeechUntil: (db, row) => {
+						const c = initiative(db, row);
+						return c.speech ? (c.nextAt ?? Number.MAX_SAFE_INTEGER) : 0;
+					},
+				}
+			: {}),
 		...ports,
 		sourcesCurrent,
 		enabled,
@@ -496,6 +545,7 @@ export function createRegisteredGoals(ports: {
 	const adoptNote = createGoalNoteAdopter(goals, progress, sourcesCurrent);
 
 	return {
+		idle,
 		progress,
 		recoverWorkspaceChecks: () => store.write(recoverGoalWorkspaceChecks),
 		reply,

@@ -2,6 +2,8 @@ import type { Hono } from "hono";
 import type { DialogueService } from "..";
 import {
 	publicSubmitSchema,
+	reportReceiptSchema,
+	initiativeControlSchema,
 	resubmitSchema,
 	screenReportSchema,
 	specialistCommandKinds,
@@ -25,6 +27,31 @@ export function registerDialogue(app: Hono, service: DialogueService) {
 			200,
 			SSE_HEADERS,
 		);
+	});
+	app.get("/api/initiative/controls", (c) => {
+		c.header("Cache-Control", "no-store");
+		return c.json(
+			service.readInitiativeControl({
+				conversationId: c.req.query("conversationId"),
+				interestId: c.req.query("interestId"),
+			}),
+		);
+	});
+	app.post("/api/initiative/controls", async (c) => {
+		const input = await parseJsonBody(c, initiativeControlSchema);
+		if (!input.ok) return input.response;
+		return c.json(await service.setInitiativeControl(input.data));
+	});
+	app.get("/api/conversations/:id/reports/:messageId/:destination", (c) => {
+		c.header("Cache-Control", "no-store");
+		const { id, messageId, destination } = c.req.param();
+		const status = service.reportStatus(id, messageId, destination);
+		return c.json(status);
+	});
+	app.post("/api/conversations/:id/reports", async (c) => {
+		const input = await parseJsonBody(c, reportReceiptSchema);
+		if (!input.ok) return input.response;
+		return c.json(await service.ackReport(c.req.param("id"), input.data));
 	});
 	app.get("/api/conversations/:id/debug-diagnostics", (c) => {
 		const result = service.debugDiagnostics?.list(c.req.param("id"));

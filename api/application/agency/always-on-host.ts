@@ -1,3 +1,4 @@
+import { controlFor } from "./initiative-control";
 import { bindLogContext } from "../../infrastructure/logger";
 import type { Database } from "bun:sqlite";
 import type {
@@ -30,7 +31,7 @@ import {
 	syncAgendaBusy,
 } from "./always-on-runtime";
 import { type AgendaScope, agendaReady } from "./always-on-scope";
-import { agendaSettingsKey } from "./always-on-settings";
+import { agendaSettingsKey, agendaRecordKey } from "./always-on-settings";
 import { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
 import { configureNoteSearch } from "./note-provenance";
@@ -133,7 +134,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	const { convs, persisted, recovering, stoppers, inflight, state, track } =
 		runtime;
 	const digest = () => agendaSettingsKey(deps.settings.get());
-	const hostDigest = digest();
+	const hostDigest = agendaRecordKey(deps.settings.get());
 	const { activity, hearing, busy, paused } = createAgendaAttention({
 		deps,
 		now,
@@ -209,9 +210,17 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	const kickScope = bindLogContext((c: AgendaScope) => {
 		return track(
 			runAgendaStep(cycleHost(), c)
-				.then(() => runGoalStepIfDue({ state, goalAgenda, on, busy, now }, c))
+				.then(() =>
+					controlFor(deps, c.id, now()).all
+						? undefined
+						: runGoalStepIfDue({ state, goalAgenda, on, busy, now }, c),
+				)
 				.then(() => {
-					if (state.activeId === c.id && convs.get(c.id) === c)
+					if (
+						state.activeId === c.id &&
+						convs.get(c.id) === c &&
+						!controlFor(deps, c.id, now()).experience
+					)
 						inquiry.explore();
 				})
 				.finally(() => {

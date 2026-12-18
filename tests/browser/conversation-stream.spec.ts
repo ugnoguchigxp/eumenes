@@ -146,3 +146,33 @@ test("disconnect clears the draft before reconnect and only the current stream i
 		"再接続後の内容です。",
 	);
 });
+
+test("receipts are sent for the rendered result only once and never for an in-progress answer", async ({
+	page,
+}) => {
+	const receipts = () =>
+		page.evaluate(() => window.conversationStreamFixture.reports());
+	await send(page, frame("編集中"));
+	await expect(page.locator('[aria-busy="true"]')).toContainText("編集中");
+	expect(await receipts()).toHaveLength(0);
+	await page.evaluate(() =>
+		window.conversationStreamFixture.adopt("原資料を確認しました。", true),
+	);
+	await expect.poll(receipts).toHaveLength(1);
+	expect((await receipts())[0]).toEqual({
+		messageId: "answer",
+		destination: expect.stringMatching(/^[\da-f-]{36}$/),
+		seq: 1,
+		event: "displayed",
+		position: 0,
+	});
+	await page.evaluate(() => {
+		window.conversationStreamFixture.adopt("原資料を確認しました。", true);
+		document.dispatchEvent(new Event("visibilitychange"));
+		window.dispatchEvent(new Event("online"));
+	});
+	await expect(
+		page.locator(".message").filter({ hasText: "原資料を確認しました。" }),
+	).toHaveCount(1);
+	expect(await receipts()).toHaveLength(1);
+});

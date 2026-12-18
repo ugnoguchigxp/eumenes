@@ -385,6 +385,17 @@ export async function agendaFixture(
 					requests.length,
 					signal,
 				) ?? fallback(kind));
+				if (
+					kind === "compose" &&
+					value &&
+					typeof value === "object" &&
+					"utterance" in value &&
+					value.utterance &&
+					!("reportRefs" in value)
+				) {
+					const item = JSON.parse(request.prompt.split("\n\n")[0]!).item;
+					if (item?.report) value = { ...value, reportRefs: [item.report] };
+				}
 				if (Object.is(request.schema, backgroundPlanSchema)) {
 					const plain = planSchema.safeParse(value);
 					if (plain.success)

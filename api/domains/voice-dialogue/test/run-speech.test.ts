@@ -1,3 +1,4 @@
+import { commitReportInTransaction } from "../../dialogue";
 import type { LarmCallOptions } from "../../larm";
 import type { RunPcm } from "../contracts";
 import { expect, test, spyOn } from "bun:test";
@@ -545,5 +546,40 @@ test("negotiated typed speech publishes the first bytes before acceptance, a sin
 		pending.resolve();
 		f.finish();
 		f.abort.abort();
+	}
+});
+
+test("the adopted streamed answer has its own playback acknowledgement even when text arrived first", async () => {
+	const f = await fixture(async () => wav());
+	try {
+		f.push("一、二。");
+		f.finish();
+		await until(
+			() =>
+				f.audio().length === 2 && !!f.h.dialogue.get(f.run.id)?.answerMessageId,
+		);
+		const answer = f.h.dialogue.get(f.run.id)!.answerMessageId!;
+		await f.h.store.write((db) =>
+			commitReportInTransaction(
+				db,
+				{
+					conversationId: "main",
+					scope: "scope",
+					ref: { requestId: "ask", resultRef: "note:a", resultRevision: "2" },
+				},
+				answer,
+			),
+		);
+		const status = () => f.h.dialogue.reportStatus("main", answer, f.screenId);
+		await f.played(0);
+		expect(status()?.audio).toBe("unconfirmed");
+		await f.played(1);
+		await f.watching;
+		await until(() => status()?.audio === "ended");
+		expect(status()).toMatchObject({ position: 2, seq: 1, displayed: false });
+	} finally {
+		f.abort.abort();
+		f.finish();
+		await f.watching.catch(() => {});
 	}
 });

@@ -23,6 +23,9 @@ export const scheduled = (row: GoalProgress) =>
 export function createGoalRecovery(
 	ports: GoalProgressPorts,
 	ops: {
+		observer: ReturnType<
+			typeof import("./goal-memory").createGoalMemoryObserver
+		>;
 		advance(
 			db: Database,
 			row: GoalProgress,
@@ -56,9 +59,6 @@ export function createGoalRecovery(
 		recoverParked,
 		resumeDesignFailure,
 	} = ops;
-	let unsubscribe: (() => void) | undefined;
-	let stopConfiguration: (() => void) | undefined;
-	let draining = false;
 	function needsRecovery(db: Database, row: GoalProgress) {
 		const active = goals.activeProgressInTransaction(db, goalAccess(row), row);
 		const job = row.jobId ? queue.getInTransaction(db, row.jobId) : null;
@@ -80,7 +80,7 @@ export function createGoalRecovery(
 		)
 			return true;
 		return (
-			(receipt ||
+			(!!receipt ||
 				(ports.enabled(db) && scopeAllowed(db, row) && scheduled(row))) &&
 			(row.needsEnqueue || !openJob(job?.state)) &&
 			queue.hasCapacityInTransaction(db, scope, "background")
@@ -109,6 +109,7 @@ export function createGoalRecovery(
 			);
 	}
 	function recoverInTransaction(db: Database) {
+		if (ops.observer.pending(db)) ops.observer.notifyMemoryInTransaction(db);
 		if (ports.legacyAccess && hasLegacy(db))
 			for (const adopted of goals.activateLegacyGoalsInTransaction(
 				db,
@@ -265,39 +266,135 @@ export function createGoalRecovery(
 			}) !== null
 		);
 	}
+	const subscription = goalRecoverySubscription(
+		ports,
+		ops,
+		hasLegacy,
+		needsRecovery,
+		configurationChangedInTransaction,
+		recoverInTransaction,
+	);
+	return {
+		recover,
+		configurationChangedInTransaction,
+		...subscription,
+	};
+}
+
+/** Commit notifications and expiry deadlines share a single listener lifecycle. */
+function goalRecoverySubscription(
+	ports: GoalProgressPorts,
+	ops: Parameters<typeof createGoalRecovery>[1],
+	hasLegacy: (db: Database) => boolean,
+	needsRecovery: (db: Database, row: GoalProgress) => boolean,
+	configurationChangedInTransaction: (db: Database) => void,
+	recoverInTransaction: (db: Database) => void,
+) {
+	const { store, goals } = ports;
+	const { now, wake, advance } = ops;
+	let unsubscribe: (() => void) | undefined;
+	let stopConfiguration: (() => void) | undefined;
+	let deadline: ReturnType<typeof setTimeout> | undefined;
+	let draining = false;
 	const listen = () => {
 		if (unsubscribe) return;
+		const versions = new Map<string, string>();
+		let due = Infinity;
+		function arm(at: number) {
+			if (at === due) return;
+			if (deadline) clearTimeout(deadline);
+			deadline = undefined;
+			due = at;
+			if (!Number.isFinite(at)) return;
+			deadline = setTimeout(
+				() => {
+					deadline = undefined;
+					due = Infinity;
+					if (unsubscribe) check();
+				},
+				Math.min(2147483647, Math.max(1, at - now())),
+			);
+			deadline.unref?.();
+		}
+		// The next source or stop expiry is an event even on a completely idle server.
+		function check() {
+			let next = Infinity;
+			const pending = store.read((db) => {
+				const changed: GoalProgress[] = [];
+				const active = new Set<string>();
+				const rows = goals.progressRowsInTransaction(db);
+				if (ports.initiative)
+					for (const row of rows) {
+						if (goalTerminal(row)) continue;
+						const key = JSON.stringify([
+							row.principal,
+							row.ledgerScope,
+							row.goalId,
+							row.goalRevision,
+						]);
+						active.add(key);
+						const { version, nextAt } = ports.initiative(db, row);
+						if (nextAt !== null && nextAt > now())
+							next = Math.min(next, nextAt);
+						const old = versions.get(key);
+						if (!draining) versions.set(key, version);
+						if (old !== undefined && version !== old) changed.push(row);
+					}
+				for (const k of versions.keys()) if (!active.has(k)) versions.delete(k);
+				const memoryAt = ops.observer.nextAt(db);
+				if (memoryAt !== null && memoryAt > now())
+					next = Math.min(next, memoryAt);
+				return changed.length ||
+					ops.observer.pending(db) ||
+					hasLegacy(db) ||
+					rows.some((row) => needsRecovery(db, row))
+					? changed
+					: null;
+			});
+			arm(next);
+			if (draining || !pending || !unsubscribe) return;
+			draining = true;
+			void store
+				.write((db) => {
+					for (const r of pending) {
+						const current = goals.activeProgressInTransaction(
+							db,
+							goalAccess(r),
+							r,
+						);
+						if (current && !current.currentWorkId && scheduled(current))
+							advance(db, current, (row) => ({
+								phase: row.phase,
+								state: row.state,
+								dueAtMs: row.dueAtMs,
+							}));
+					}
+					recoverInTransaction(db);
+				})
+				.then(
+					() => {
+						draining = false;
+						wake();
+					},
+					() => {
+						draining = false;
+					},
+				);
+		}
 		stopConfiguration = ports.onConfigurationChange?.(() => {
 			void store.write(configurationChangedInTransaction).then(wake, () => {});
 		});
-		unsubscribe = store.onCommit(() => {
-			if (
-				draining ||
-				!store.read(
-					(db) =>
-						hasLegacy(db) ||
-						goals
-							.progressRowsInTransaction(db)
-							.some((row) => needsRecovery(db, row)),
-				)
-			)
-				return;
-			draining = true;
-			void store
-				.write((db) => recoverInTransaction(db))
-				.then(wake, () => {})
-				.finally(() => {
-					draining = false;
-				});
-		});
+		unsubscribe = store.onCommit(check);
+		check();
 	};
 	return {
-		recover,
 		listen,
-		configurationChangedInTransaction,
+
 		close() {
 			unsubscribe?.();
 			stopConfiguration?.();
+			if (deadline) clearTimeout(deadline);
+			deadline = undefined;
 			unsubscribe = undefined;
 		},
 	};

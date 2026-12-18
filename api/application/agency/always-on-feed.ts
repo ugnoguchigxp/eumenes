@@ -1,3 +1,4 @@
+import { reportsForMessage } from "../../domains/dialogue";
 import { notesMentioned } from "eumenes-agency/agenda";
 import type { LookPass } from "./always-on-looks";
 import type { Database } from "bun:sqlite";
@@ -104,10 +105,18 @@ export function feedAgenda(input: {
 		c.touched = at;
 		return;
 	}
+	const reported = deps.store
+		.read((db) => reportsForMessage(db, c.id, m.id))
+		.filter((r) => r.scope === c.scope);
+	if (reported.length) c.agent.commitReports(m.id, reported, when);
+	const readRefs = m.runId
+		? (c.readNotes.get(m.runId)?.map((id) => "note:" + id) ?? [])
+		: [];
 	const calls = m.runId ? c.calls.get(m.runId) : undefined;
 	const shows = m.runId ? c.shows.get(m.runId) : undefined;
 	if (m.runId) {
 		c.calls.delete(m.runId);
+		c.reportDrafts.delete(m.runId);
 		c.readNotes.delete(m.runId);
 		c.shows.delete(m.runId);
 		c.given.delete(m.runId);
@@ -133,6 +142,7 @@ export function feedAgenda(input: {
 			who: "reply",
 			text,
 			at: saidAt,
+			refs: [...readRefs, ...reported.map((r) => r.resultRef)],
 			...(calls ? { calls } : {}),
 		});
 		for (const note of notesMentioned(text, c.notes.map(noteRef)))

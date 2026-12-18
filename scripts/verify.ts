@@ -250,7 +250,7 @@ export function verificationPlan(
 	});
 	check(
 		"typecheck",
-		tool(["check", "--no-pretty", "--all"], typecheckFindings),
+		tool(["scripts/typecheck.ts", "--no-pretty", "--all"], typecheckFindings),
 	);
 	const tests = all
 		? sourceFiles(root, "").filter(

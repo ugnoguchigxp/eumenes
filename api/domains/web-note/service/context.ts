@@ -20,6 +20,7 @@ export type WebNoteDeps = {
 	capabilities: Capabilities;
 	/** One Codex turn (the host's Codex SDK; a fake in tests). Absent: the task is not offered. */
 	turn?: WebNoteTurn;
+	publicResearch?: import("../contracts/discovery").PublicResearchProvider;
 	inspectSource?: InspectSource;
 	/** Records a finished turn in the inference ledger (a Codex SDK attempt, with its tokens). */
 	record?(attempt: WebNoteAttempt): Promise<void>;

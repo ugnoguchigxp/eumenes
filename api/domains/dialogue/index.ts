@@ -1,3 +1,19 @@
+export {
+	initiativeGeneration,
+	initiativeOwner,
+	ownerKey,
+	readInitiativeControl,
+	setInitiativeControl,
+	unavailableControl,
+} from "./repository/initiative";
+export type { InitiativeOwner } from "./repository/initiative";
+export {
+	reportIdsInTransaction,
+	reportHandoff,
+	reportMessageInTransaction,
+	commitReportInTransaction,
+	reportsForMessage,
+} from "./repository/reports";
 export type { GeneratedImagePort } from "./service/generated-images";
 export { registerDialogue } from "./controller";
 export { /** @public */ migration } from "./repository";
@@ -67,3 +83,5 @@ export {
 	type AssignmentSource,
 	type AssignmentDetails,
 } from "./contracts/agency-always-on";
+
+export * from "./repository/discovery";

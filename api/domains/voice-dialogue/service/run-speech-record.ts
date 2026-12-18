@@ -9,6 +9,7 @@ export async function recordRunSpeech(
 	runId: string,
 	heard: string,
 	full: boolean,
+	playback?: { destination: string; position: number },
 ) {
 	try {
 		if (["queued", "running"].includes(dialogue.get(runId)?.status ?? ""))
@@ -20,6 +21,7 @@ export async function recordRunSpeech(
 				runId,
 				full ? "full" : heard ? "partial" : "none",
 				heard,
+				playback,
 			);
 		});
 	} catch (error) {

@@ -2,6 +2,9 @@ import type { Database } from "bun:sqlite";
 import { recordUtteranceInTransaction } from "./utterances";
 import { historyOnlyScreenScope, sentScreen } from "./run-screen";
 import { jstSeconds } from "../../../infrastructure/jst-time";
+import { reportReceiptSchema } from "../contracts/report";
+import { reportAllowed } from "./reports";
+import { ackReport, reportStatus } from "../repository/reports";
 import { byId } from "../repository";
 import type { DialogueDeps } from "./context";
 import type { Heard } from "./event-fields";
@@ -17,9 +20,34 @@ export function recordHeardInTransaction(
 	runId: string,
 	heard: Heard,
 	spokenText = "",
+	playback?: { destination: string; position: number },
 ) {
 	const run = byId(db, runId);
 	if (!run) return;
+	// A typed reply can be visible before speech finishes. Keep endpoint
+	// acknowledgements separate from the conversation's one delivery event.
+	if (run.answerMessageId && playback && heard !== "none") {
+		const id = run.answerMessageId;
+		const prior = reportStatus(
+			db,
+			run.conversationId,
+			id,
+			playback.destination,
+		);
+		if (
+			prior &&
+			prior.audio !== "ended" &&
+			reportAllowed(deps, db, run.conversationId, id)
+		) {
+			const input = reportReceiptSchema.safeParse({
+				...playback,
+				messageId: id,
+				seq: prior.seq + 1,
+				event: heard === "full" ? "ended" : "interrupted",
+			});
+			if (input.success) ackReport(db, run.conversationId, input.data);
+		}
+	}
 	const events = deps.continuity.events;
 	const said = events.deliveredUtteranceInTransaction(
 		db,

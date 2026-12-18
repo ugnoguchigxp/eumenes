@@ -22,7 +22,16 @@ export function createRebuildingAgencyHost(
 	create: (deps: AgencyHostDeps) => Host = createAlwaysOnHost,
 ) {
 	const key = () => agendaSettingsKey(deps.settings.get());
-	let current = create(deps);
+	const build = () => {
+		const mode =
+			deps.createCuriosity && deps.settings.get().agency.initiative?.curiosity;
+		return create(
+			mode && mode !== "off" && deps.createCuriosity
+				? { ...deps, curiosity: deps.createCuriosity() }
+				: deps,
+		);
+	};
+	let current = build();
 	let ownerKey = key(),
 		started = false,
 		closed = false;
@@ -34,7 +43,7 @@ export function createRebuildingAgencyHost(
 				if (closed || key() === ownerKey) return;
 				await current.close();
 				const nextKey = key();
-				const next = create(deps);
+				const next = build();
 				try {
 					await next.recover();
 				} catch (error) {

@@ -57,3 +57,9 @@ export {
 export { RECALL_MIN_SCORE } from "./service/turn-recall";
 export type { WindowSnapshot } from "./service/context-window";
 export { migrations } from "./repository";
+export {
+	initiativeMaterials,
+	readInitiativeChanges,
+	type InitiativeMemory,
+	type MemoryMaterial,
+} from "./service/initiative";

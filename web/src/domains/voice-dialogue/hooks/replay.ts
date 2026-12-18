@@ -22,6 +22,11 @@ export type ReplayAudioSettings = {
 	outputDevice?: string;
 };
 export type ReplayDeps = {
+	onReportAudio?: (
+		id: string,
+		event: "interrupted" | "ended",
+		position: number,
+	) => void;
 	/** The live voice session's controller, when one is running (shares gate and epoch). */
 	sessionAudio?: () => Pick<AudioController, "play" | "stopPlayback"> | null;
 	/** Cuts off the live reply before a replay starts. */
@@ -31,6 +36,44 @@ export type ReplayDeps = {
 	/** Makes the controller of the hook's own output when no screen output is shared. */
 	createOutput?: (outputDevice: string) => OutputController;
 };
+
+/** Only a contiguous prefix of audible, naturally completed clauses counts. */
+function reportPlayback(id: string, receipt: ReplayDeps["onReportAudio"]) {
+	let position = 0,
+		started = false,
+		complete = false;
+	return {
+		started(volume: number) {
+			started ||= volume > 0;
+		},
+		heard(index: number) {
+			if (index === position) position++;
+		},
+		end(total: number) {
+			complete = position > 0 && position === total;
+		},
+		finish() {
+			if (started) receipt?.(id, complete ? "ended" : "interrupted", position);
+		},
+	};
+}
+function fetchClauses(
+	client: Pick<VoiceDialogueClient, "replaySpeech">,
+	id: string,
+	runId: string | null | undefined,
+	sentences: string[],
+	signal: AbortSignal,
+) {
+	return (index: number) =>
+		sentences[index] === undefined
+			? undefined
+			: client.replaySpeech(
+					sentences[index],
+					signal,
+					runId ?? undefined,
+					runId ? undefined : id,
+				);
+}
 
 async function prepareOutput(
 	{ settings, deps }: { settings: ReplayAudioSettings; deps: ReplayDeps },
@@ -139,6 +182,7 @@ export function useReplay(
 			const { signal } = mine.abort;
 			const valid = () => !signal.aborted && run.current === mine;
 			const playbackKey = crypto.randomUUID();
+			const receipt = reportPlayback(id, latest.current.deps.onReportAudio);
 			let releaseSpeech = () => {};
 			try {
 				const { deps: live } = latest.current;
@@ -150,15 +194,7 @@ export function useReplay(
 				releaseSpeech = output.beginSpeech();
 				const sentences = await client.replaySentences(text);
 				if (!valid()) return;
-				const fetchAt = (i: number) =>
-					sentences[i] === undefined
-						? undefined
-						: client.replaySpeech(
-								sentences[i],
-								signal,
-								runId ?? undefined,
-								runId ? undefined : id,
-							);
+				const fetchAt = fetchClauses(client, id, runId, sentences, signal);
 				let next = fetchAt(0);
 				next?.catch(() => {});
 				// A clause whose speech failed is not spoken; the reading goes on (spec tts-single-lane §4.6).
@@ -193,6 +229,7 @@ export function useReplay(
 							onStarted: () => {
 								if (!valid()) return;
 								spoken = true;
+								receipt.started(volume);
 								sounding.current = target;
 								setSubtitle(sentences[i] ?? null);
 								setAvatarCue(
@@ -219,7 +256,9 @@ export function useReplay(
 					cut = played.interrupted;
 					// Interrupted by something else: stop reading the rest.
 					if (!valid() || cut) return;
+					if (played.started && volume > 0) receipt.heard(i);
 				}
+				receipt.end(sentences.length);
 				// Only a reading the user asked for says that nothing could be spoken.
 				if (!spoken && failure !== undefined && !options.automatic)
 					setError(describeError(failure));
@@ -227,6 +266,7 @@ export function useReplay(
 				if (!signal.aborted) setError(describeError(e));
 			} finally {
 				releaseSpeech();
+				receipt.finish();
 				// A microphone interruption may leave the next clause's synthesis in flight.
 				mine.abort.abort();
 				if (run.current === mine) {

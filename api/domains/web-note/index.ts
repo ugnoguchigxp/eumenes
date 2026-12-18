@@ -16,3 +16,8 @@ export type {
 	WebNoteTurn,
 } from "./contracts";
 export { parseNote, today } from "./service/note";
+export type {
+	DiscoveryHandles,
+	PublicGrant,
+	PublicResearchProvider,
+} from "./contracts/discovery";

@@ -81,6 +81,11 @@ import type { HistoryOwner } from "../contracts/history";
 const GET_MESSAGE_LIMIT = 200;
 
 export type ConversationServiceOptions = {
+	reportIdsInTransaction?: (
+		db: Database,
+		conversationId: string,
+		ids: readonly string[],
+	) => ReadonlySet<string>;
 	/** Principal / scope recorded on outbox events and source states. */
 	principal?: string;
 	scopeKey?: string;
@@ -100,6 +105,39 @@ function retractSummariesAndMarkCut(
 	for (const conversationId of affected)
 		markCutDue(db, conversationId, "forget");
 	return affected;
+}
+
+function readConversation(
+	store: SqliteStore,
+	serviceOptions: ConversationServiceOptions,
+) {
+	return function get(
+		id: string,
+		options?: { includeDisplay?: boolean },
+	): Conversation {
+		return store.read((db) => {
+			const { messages, hasMore } = tailMessages(
+				db,
+				id,
+				GET_MESSAGE_LIMIT,
+				options?.includeDisplay,
+			);
+			if (options?.includeDisplay && serviceOptions.reportIdsInTransaction) {
+				const ids = serviceOptions.reportIdsInTransaction(
+					db,
+					id,
+					messages.filter((m) => m.role === "assistant").map((m) => m.id),
+				);
+				for (const m of messages) if (ids.has(m.id)) m.hasReport = true;
+			}
+			return {
+				id,
+				revision: revision(db, id),
+				messages,
+				...(hasMore ? { hasMore: true } : {}),
+			};
+		});
+	};
 }
 
 export function createConversationService(
@@ -291,22 +329,7 @@ export function createConversationService(
 		) {
 			return recordAnswerDelivery(db, runId, conversationId, delivery);
 		},
-		get(id: string, options?: { includeDisplay?: boolean }): Conversation {
-			return store.read((db) => {
-				const { messages, hasMore } = tailMessages(
-					db,
-					id,
-					GET_MESSAGE_LIMIT,
-					options?.includeDisplay,
-				);
-				return {
-					id,
-					revision: revision(db, id),
-					messages,
-					...(hasMore ? { hasMore: true } : {}),
-				};
-			});
-		},
+		get: readConversation(store, serviceOptions),
 		message(id: string): Message | null {
 			return store.read((db) => messageWithDelivery(db, id));
 		},

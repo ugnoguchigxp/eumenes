@@ -1,3 +1,12 @@
+import {
+	disposeAgendaScope,
+	invalidateAgendaScope,
+	syncAgendaBusy,
+} from "./always-on-lifecycle";
+export { disposeAgendaScope, invalidateAgendaScope, syncAgendaBusy };
+import { retireInactiveChecks } from "./curiosity-checks";
+import { controlFor } from "./initiative-control";
+import { initiativeGeneration } from "../../domains/dialogue";
 import type { Database } from "bun:sqlite";
 import { type AgencyRecord, isAgendaSnapshot } from "../../domains/dialogue";
 import type { AgencyActivity } from "../../domains/dialogue/contracts/agency-status";
@@ -148,6 +157,8 @@ export async function recoverAgendaRecords(
 	await deps.store.write((db) => {
 		deps.state!.quarantineLegacyInTransaction(db);
 		deps.state!.recoverForgottenInTransaction(db);
+		if (!deps.curiosity && deps.settings.inTransaction(db).agency.initiative)
+			retireInactiveChecks(db, deps.cancelDiscoveryNote);
 	});
 	await recoverNoteSearch(deps);
 	await deps.store.write((db) => {
@@ -286,64 +297,22 @@ export async function runGoalStepIfDue(
 	}
 }
 
-export function disposeAgendaScope(
-	hearing: ReturnType<typeof createAgendaHearing>,
-	clearTimer: (id: unknown) => void,
-	c: AgendaScope,
-) {
-	hearing.dispose(c);
-	c.closed.abort();
-	if (c.timer !== undefined) clearTimer(c.timer);
-	c.timer = undefined;
-}
-
-export function invalidateAgendaScope(
-	state: AgendaHostState,
-	idleWaiters: Set<() => void>,
-	c: AgendaScope,
-) {
-	c.generation++;
-	c.controller?.abort();
-	if (state.goalStep?.scope === c) state.goalStep.controller.abort();
-	c.revision++;
-	for (const look of idleWaiters) look();
-}
-
-export function syncAgendaBusy(ctx: {
-	state: AgendaHostState;
-	convs: Map<string, AgendaScope>;
-	recovering: Set<string>;
-	hearing: ReturnType<typeof createAgendaHearing>;
-	idleWaiters: Set<() => void>;
-	on(): boolean;
-	busy(c: AgendaScope): boolean;
-	arm(c: AgendaScope): void;
-	schedule(): void;
-	/** Starts the records writer's pass (the main conversation is free again after it called one off). */
-	records(c: AgendaScope): void;
-	foreground(): boolean;
-}) {
-	if (
-		ctx.state.goalStep &&
-		(ctx.state.goalStep.scope.id !== ctx.state.activeId ||
-			ctx.busy(ctx.state.goalStep.scope))
-	)
-		ctx.state.goalStep.controller.abort();
-	// A reading that ended: its words are said now, before anything is planned.
-	let heard = false;
-	for (const c of ctx.convs.values()) heard = ctx.hearing.check(c) || heard;
-	for (const c of ctx.convs.values()) {
-		c.busy =
-			ctx.busy(c) ||
-			c.id !== ctx.state.activeId ||
-			!ctx.on() ||
-			ctx.recovering.has(c.id);
-		ctx.arm(c);
-		if (c.recordsOwed && !c.recordsRun && !ctx.foreground()) ctx.records(c);
+/** Optional and ephemeral. All durable evidence stays with the graph owner.
+ * Absence of a source or withdrawal also invalidates a prepared utterance. */
+function syncFinding(deps: AgencyHostDeps, c: AgendaScope, at: number) {
+	const owner = deps.curiosity;
+	if (!owner?.findingInTransaction) return;
+	const next = deps.store.readSnapshot((db) =>
+		owner.findingInTransaction!(db, c.id),
+	);
+	if (c.finding?.version === next?.version) return;
+	if (c.finding) {
+		c.agent.forget([c.finding.itemId]);
+		delete c.finding;
 	}
-	for (const look of ctx.idleWaiters) look();
-	// What was said is saved, and the plan of it is due.
-	if (heard) ctx.schedule();
+	if (!next?.refs.length) return;
+	const itemId = c.agent.offerFinding(next.refs, at);
+	if (itemId) c.finding = { itemId, version: next.version };
 }
 
 export function armAgendaScope(
@@ -361,27 +330,45 @@ export function armAgendaScope(
 ) {
 	if (c.timer !== undefined) ctx.clearTimer(c.timer);
 	c.timer = undefined;
-	if (ctx.state.closed || c.stepping || !mayStep(ctx.cycleHost, c)) return;
+	if (ctx.state.closed || c.stepping) return;
+	const control = controlFor(ctx.cycleHost.deps, c.id, ctx.now());
+	if (control.nextAt !== null) {
+		c.timer = ctx.setTimer(
+			() => {
+				c.timer = undefined;
+				ctx.kick(c);
+			},
+			Math.min(2147483647, Math.max(0, control.nextAt - ctx.now())),
+		);
+	}
+	if (control.all || !mayStep(ctx.cycleHost, c)) return;
 	const isBusy = ctx.busy(c);
 	const goalAt =
 		!isBusy && !ctx.state.goalStep && ctx.state.activeId === c.id
 			? ctx.goalAgenda?.nextAt()
 			: null;
 	const { deps } = ctx.cycleHost;
+	if (!isBusy && ctx.state.activeId === c.id) syncFinding(deps, c, ctx.now());
 	// The agent's next time as the next step will see it: off screen a due plan is no reason to step.
 	const next = isBusy
 		? ctx.now()
 		: Math.min(
 				c.agent.nextAt(ctx.now(), {
 					busy: false,
-					promisedOnly: stepsPromisedOnly(c, ctx.state.activeId, () =>
-						deps.store.read((db) => workObservation(deps, db, c)),
-					),
+					speechStopped: control.speech,
+					requestsOnly: control.experience,
+					promisedOnly:
+						control.experience ||
+						stepsPromisedOnly(c, ctx.state.activeId, () =>
+							deps.store.read((db) => workObservation(deps, db, c)),
+						),
 				}) ?? Infinity,
 				goalAt ?? Infinity,
 			);
 	if (!Number.isFinite(next)) return;
 	const at = Math.max(next, c.backoffUntil);
+	if (control.nextAt !== null && at >= control.nextAt) return;
+	if (c.timer !== undefined) ctx.clearTimer(c.timer);
 	c.timer = ctx.setTimer(
 		() => {
 			c.timer = undefined;
@@ -454,6 +441,8 @@ export function createAgendaPumpScheduler(ctx: {
 		const paused = ctx.deps.pausedConversations?.(db) ?? new Set<string>();
 		const goalViews = goalViewsByConversation(db);
 		return JSON.stringify([
+			initiativeGeneration(db),
+			ctx.deps.curiosity?.sharingRevision?.(db),
 			memory,
 			[...ctx.convs.values()].map((c) => {
 				const work = workVersionInTransaction(ctx.deps, db, c);
@@ -461,6 +450,7 @@ export function createAgendaPumpScheduler(ctx: {
 				return [
 					c.id,
 					epochs.get(c.id) ?? 0,
+
 					running.has(c.id),
 					paused.has(c.id),
 					work,

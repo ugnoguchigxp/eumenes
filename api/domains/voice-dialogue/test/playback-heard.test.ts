@@ -1,3 +1,4 @@
+import { commitReportInTransaction } from "../../dialogue";
 import { expect, test } from "bun:test";
 import { createContinuityService } from "../../continuity";
 import {
@@ -193,3 +194,52 @@ test("an earlier muted clause prevents a later audible last clause from confirmi
 		expect.objectContaining({ heard: "partial", deliveredText: "二。" }),
 	]);
 });
+
+test.each(["complete", "cancel", "muted", "gap"] as const)(
+	"a voice report only acknowledges a continuous audible prefix after adoption (%s)",
+	async (mode) => {
+		const h = await setup(undefined, {
+			transcribe: async () => "教えてください",
+			answer: async () => "一、二、三。",
+			speak: async () => wav(),
+		});
+		const id = crypto.randomUUID(),
+			dest = crypto.randomUUID();
+		h.voice.start(dest, 1);
+		await say(h, dest, id);
+		await until(() => h.voice.get(id)?.status === "ready");
+		const turn = h.voice.get(id)!;
+		const answer = h.dialogue.get(turn.runId!)!.answerMessageId!;
+		expect(answer).toBeTruthy();
+		await h.store.write((db) =>
+			commitReportInTransaction(
+				db,
+				{
+					conversationId: "main",
+					scope: "scope",
+					ref: { requestId: "ask", resultRef: "note:a", resultRevision: "2" },
+				},
+				answer,
+			),
+		);
+		const status = () => h.dialogue.reportStatus("main", answer, dest);
+		expect(status()?.audio).toBe("unconfirmed");
+		await h.voice.played(id, 0, mode !== "muted");
+		expect(status()?.audio).toBe("unconfirmed");
+		if (mode === "cancel") await h.voice.cancel(id);
+		else {
+			await h.voice.played(id, 1, mode !== "muted" && mode !== "gap");
+			await h.voice.played(id, 2, mode !== "muted");
+		}
+		expect(status()).toMatchObject(
+			mode === "complete"
+				? { audio: "ended", position: 3 }
+				: mode === "muted"
+					? { audio: "unconfirmed", position: 0 }
+					: { audio: "interrupted", position: 1 },
+		);
+		expect(
+			h.dialogue.reportStatus("main", answer, crypto.randomUUID())?.audio,
+		).toBe("unconfirmed");
+	},
+);

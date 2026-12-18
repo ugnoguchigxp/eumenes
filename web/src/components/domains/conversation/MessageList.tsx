@@ -1,3 +1,4 @@
+import { confirmReport } from "../../../domains/conversation";
 import { AttachmentImages } from "./AttachmentImages";
 import type { EumenesClient } from "../../../../../client";
 import type {
@@ -143,7 +144,17 @@ export const MessageList = memo(function MessageList({
 	const assistantLabel = agentName || "Eumenes";
 	// Streaming text is not announced; a settled answer is, once per message id.
 	// Messages present on first load are history and stay silent.
-	const messages = conversation?.messages;
+	const messages = useMemo(() => {
+		if (!conversation?.messages) return;
+		const unique = new Map(
+			conversation.messages
+				.filter((m) => m.conversationId === conversation.id)
+				.map((m) => [m.id, m]),
+		);
+		return unique.size === conversation.messages.length
+			? conversation.messages
+			: [...unique.values()];
+	}, [conversation]);
 	const lastAssistant = useMemo(
 		() => messages?.findLast((message) => message.role === "assistant"),
 		[messages],
@@ -176,6 +187,37 @@ export const MessageList = memo(function MessageList({
 		historyRef,
 		followLatest,
 	);
+	const rendered = useRef(new Set<string>());
+	useEffect(() => {
+		if (!client || !conversation) return;
+		function confirm() {
+			if (document.visibilityState !== "visible") return;
+			for (const m of rows) {
+				if (
+					!m.hasReport ||
+					m.role !== "assistant" ||
+					m.presentation === "artifact"
+				)
+					continue;
+				const key = JSON.stringify([m.conversationId, m.id]);
+				if (rendered.current.has(key)) continue;
+				const sent = confirmReport(client, m.conversationId, m.id, "displayed");
+				if (sent) {
+					rendered.current.add(key);
+					void sent.then((ok) => {
+						if (!ok) rendered.current.delete(key);
+					});
+				}
+			}
+		}
+		confirm();
+		document.addEventListener("visibilitychange", confirm);
+		window.addEventListener("online", confirm);
+		return () => {
+			document.removeEventListener("visibilitychange", confirm);
+			window.removeEventListener("online", confirm);
+		};
+	}, [rows, client, conversation]);
 	const placed = useMemo(
 		() => placeThoughts(rows, thoughts ?? NO_THOUGHTS, hidden > 0),
 		[rows, thoughts, hidden],

@@ -1,3 +1,4 @@
+import { createInitiativeService } from "./initiative";
 import { createScreenPresence, screenPorts } from "./screen-presence";
 import { clearOffersFromMessage } from "../repository/search-offers";
 import { forgetWorkIntake, workIntake } from "../repository/work-intake";
@@ -93,6 +94,7 @@ import {
 	conversationTaskPort,
 } from "./conversation-input";
 import { revokeExecutionNotice } from "./execution-notices";
+import { createReportService } from "./reports";
 import { createContextInputs } from "./context-inputs";
 import type { MusicPort } from "../contracts/music";
 import type { ImagePort } from "../contracts/image";
@@ -244,6 +246,33 @@ function createRecentPorts(deps: DialogueDeps) {
 	};
 }
 
+function currentDeliveryContext(
+	{ store, conversation }: DialogueDeps,
+	progress: ReturnType<typeof createProgress>,
+) {
+	return function answerContext(runId: string): DeliveryContext | null {
+		const run = store.read((db) => byId(db, runId));
+		if (!run || !["running", "completed"].includes(run.status)) return null;
+		const answer = run.answerMessageId
+			? conversation.message(run.answerMessageId)
+			: null;
+		// Later queued user messages must not leak into this answer's decision.
+		const input = conversation.message(run.inputMessageId);
+		const before = conversation.turnsBefore(
+			run.conversationId,
+			run.inputMessageId,
+			3,
+		);
+		return {
+			answer: answer?.text ?? progress.progress(runId)?.text ?? "",
+			turns: (input ? [...before, input] : before).map(({ role, text }) => ({
+				role,
+				text,
+			})),
+		};
+	};
+}
+
 export function createDialogueService({
 	clock = () => new Date().toISOString(),
 	id = () => crypto.randomUUID(),
@@ -274,6 +303,8 @@ export function createDialogueService({
 	});
 	let eraseRetiredResearch: RetiredResearchErase | undefined;
 	const service = {
+		...createReportService(deps),
+		...createInitiativeService(deps),
 		...createSpecialistHost(deps),
 		/** The owner that forgets the research runs a dropped TODO named; registered before `recover`. */
 		registerRetiredResearchErase(erase: RetiredResearchErase) {
@@ -430,27 +461,7 @@ export function createDialogueService({
 				motion,
 			);
 		},
-		answerContext(runId: string): DeliveryContext | null {
-			const run = store.read((db) => byId(db, runId));
-			if (!run || !["running", "completed"].includes(run.status)) return null;
-			const answer = run.answerMessageId
-				? conversation.message(run.answerMessageId)
-				: null;
-			// Later queued user messages must not leak into this answer's decision.
-			const input = conversation.message(run.inputMessageId);
-			const before = conversation.turnsBefore(
-				run.conversationId,
-				run.inputMessageId,
-				3,
-			);
-			return {
-				answer: answer?.text ?? progress.progress(runId)?.text ?? "",
-				turns: (input ? [...before, input] : before).map(({ role, text }) => ({
-					role,
-					text,
-				})),
-			};
-		},
+		answerContext: currentDeliveryContext(deps, progress),
 		...conversationTaskPort(deps),
 		answerDelivery(runId: string): SpeechDelivery | undefined {
 			const run = store.read((db) => byId(db, runId));

@@ -35,7 +35,8 @@ export function createOperationPorts(deps: DialogueDeps) {
 			runId: string,
 			heard: Heard,
 			spokenText?: string,
-		) => recordHeardInTransaction(deps, db, runId, heard, spokenText),
+			playback?: Parameters<typeof recordHeardInTransaction>[5],
+		) => recordHeardInTransaction(deps, db, runId, heard, spokenText, playback),
 		/** What was heard of a run that kept no answer: it joins the chat and the record as the agent's words. */
 		recordUnadoptedSpeechInTransaction: (
 			db: Database,

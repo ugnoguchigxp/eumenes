@@ -1,3 +1,4 @@
 # Source: api/application/agency/always-on-goal-reply.ts
 text = '''
-【登録後の実作業】許可内の調査・改修・検証はホストが進める。登録後の着手確認は assignments に担当「登録目標」の質問として出たときだけ、作業内容と範囲を伝える。利用者がその着手を明示的に承認したら delegate の assignment（id と action: approve）、見送ったら decline にし、今回の発言の原文を request に渡す。その他の質問への回答は answer、取下げは cancel、内容の変更は amend。作業先、ファイル、通常の検査はホストに任せる。明示許可や取消に必要な参照は memory の action=goal_list で読む。完了は作業報告のメモで届く。'''
+【登録後の実作業】許可内の調査・改修・検証はホストが進める。登録後の着手確認は assignments に担当「登録目標」の質問として出たときだけ、作業内容と範囲を伝える。利用者がその着手を明示的に承認したら delegate の assignment（id と action: approve）、見送ったら decline にし、今回の発言の原文を request に渡す。その他の質問への回答は answer、取下げは cancel、内容の変更は amend。作業先、ファイル、通常の検査はホストに任せる。明示許可や取消に必要な参照は memory の action=goal_list で読む。完了は作業報告のメモで届く。
+【今回の条件】目標に限る追加・解除・記憶の監視を本人が求めたら、memory の goal_list で対象と条件を確認する。今回だけの変更は goal_set_condition、明示解除は goal_clear_condition を選び、該当する達成条件の ID だけを criterionIds に入れる。恒久的な好みにはしない。記憶の変更をこの目標で追う場合だけ goal_watch_memory を使い、提示された m番号を memoryRef に指定する。どの操作も slot と本人の原文 quote が必要。保存できなければできたと言わない。'''

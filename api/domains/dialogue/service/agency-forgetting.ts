@@ -1,3 +1,4 @@
+import { forgetDiscoveryInTransaction } from "../repository/discovery";
 import { stopAgencyExecution } from "./agency-actions";
 import { eraseAgencyActionWork } from "./agency-action-work";
 import type { Database } from "bun:sqlite";
@@ -78,6 +79,7 @@ export function agencyForgetting(deps: {
 	toolchains?: import("../contracts/toolchains").ToolchainRoutingPort;
 	queue?: import("./agency-actions").AgencyActionDeps["queue"];
 	memory?: Pick<MemoryService, "referenceInputs">;
+	cancelDiscoveryNote?: (db: Database, operation: string) => boolean;
 	now(): number;
 }) {
 	return {
@@ -107,6 +109,12 @@ export function agencyForgetting(deps: {
 		forgetInTransaction(db: Database, input: ForgetSources): string[] {
 			const refs = references(input);
 			if (!refs.size && !input.derived?.["memory.records"]?.length) return [];
+			forgetDiscoveryInTransaction(
+				db,
+				new Set([...refs, ...input.itemIds]),
+				undefined,
+				deps.cancelDiscoveryNote,
+			);
 			const changed: string[] = [];
 			const oldDependents: string[] = [];
 			const observations = agencyObservations(db).filter(

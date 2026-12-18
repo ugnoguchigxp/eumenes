@@ -1,3 +1,10 @@
+import {
+	currentGoalAction,
+	sendGoalAction,
+	stopGoalAction,
+	acceptGoalAction,
+	goalBudgetHold,
+} from "./goal-budget";
 import type { Database } from "bun:sqlite";
 import type {
 	GoalAttempt,
@@ -20,6 +27,8 @@ const stopping = "goal_release_pending";
 const answerBusy = "goal_answer_slot_busy";
 
 export function goalWaitReason(row: GoalProgress) {
+	if (row.state.problem?.startsWith(goalBudgetHold))
+		return "実行を保留しました。費用・時間・回数と必要な資料を確認し、別の手段を検討します。";
 	switch (row.state.problem) {
 		case repeatedWork:
 			return "同じ手と根拠では進めないため再送を止めました。新しい資料か別の手段が必要です";
@@ -127,36 +136,28 @@ export function slotTurnByPriority(
 	const priority = (item: GoalProgress) =>
 		goals.currentGoalInTransaction(db, goalAccess(item), item.goalId)
 			?.priority ?? 0;
-	const first = candidates.sort((a, b) => priority(b) - priority(a)).at(0);
+	const first = candidates
+		.sort(
+			(a, b) =>
+				priority(b) - priority(a) ||
+				(a.state.deadlineMs ?? Infinity) - (b.state.deadlineMs ?? Infinity) ||
+				a.state.startedAt - b.state.startedAt ||
+				a.goalId.localeCompare(b.goalId),
+		)
+		.at(0);
 	return !first || first.goalId === row.goalId;
 }
 
-export function createGoalReceipts(
+function currentPermit(
 	ports: GoalProgressPorts,
-	ops: {
-		advance(
-			db: Database,
-			row: GoalProgress,
-			next: Parameters<GoalStore["transitionProgressInTransaction"]>[4],
-			claimId?: string,
-		): GoalProgress | null;
-		submit(db: Database, row: GoalProgress, claimId?: string): void;
-		problem(
-			db: Database,
-			row: GoalProgress,
-			note: string,
-			claimId: string,
-		): void;
-		now(): number;
-		stopped(db: Database, row: GoalProgress): boolean;
-		scopeAllowed(db: Database, row: GoalProgress): boolean;
-		slotTurn(db: Database, row: GoalProgress): boolean;
-	},
+	{ scopeAllowed, stopped, now }: Parameters<typeof createGoalReceipts>[1],
 ) {
 	const { goals } = ports;
-	const { advance, submit, problem, now, stopped, scopeAllowed, slotTurn } =
-		ops;
-	function permitFor(db: Database, row: GoalProgress, attempt: GoalAttempt) {
+	return function permitFor(
+		db: Database,
+		row: GoalProgress,
+		attempt: GoalAttempt,
+	) {
 		const permit = goals.goalPermitInTransaction(
 			db,
 			goalAccess(row),
@@ -193,8 +194,39 @@ export function createGoalReceipts(
 			)
 		)
 			return null;
-		return scopeAllowed(db, row) && !stopped(db, row) ? permit : null;
-	}
+		return scopeAllowed(db, row) &&
+			!stopped(db, row) &&
+			currentGoalAction(db, ports, row, attempt, permit, now())
+			? permit
+			: null;
+	};
+}
+
+export function createGoalReceipts(
+	ports: GoalProgressPorts,
+	ops: {
+		advance(
+			db: Database,
+			row: GoalProgress,
+			next: Parameters<GoalStore["transitionProgressInTransaction"]>[4],
+			claimId?: string,
+		): GoalProgress | null;
+		submit(db: Database, row: GoalProgress, claimId?: string): void;
+		problem(
+			db: Database,
+			row: GoalProgress,
+			note: string,
+			claimId: string,
+		): void;
+		now(): number;
+		stopped(db: Database, row: GoalProgress): boolean;
+		scopeAllowed(db: Database, row: GoalProgress): boolean;
+		slotTurn(db: Database, row: GoalProgress): boolean;
+	},
+) {
+	const { goals } = ports;
+	const { advance, submit, problem, now, slotTurn } = ops;
+	const permitFor = currentPermit(ports, ops);
 	function resumeReceipt(db: Database, row: GoalProgress, claimId?: string) {
 		if (!goalWaitReason(row)) return submit(db, row, claimId);
 		advance(
@@ -226,8 +258,10 @@ export function createGoalReceipts(
 					evidence.attempt?.outcome === "running" ? now() + goalPollMs : null,
 			},
 		);
-		if (result.status === "applied")
+		if (result.status === "applied") {
+			acceptGoalAction(db, row.principal, evidence);
 			resumeReceipt(db, result.progress, claimId);
+		}
 		return result.status;
 	}
 	function pendingParkedReceipt(db: Database, row: GoalProgress) {
@@ -309,6 +343,28 @@ export function createGoalReceipts(
 			return;
 		}
 		const owner = ports.owners[attempt.owner];
+		// A rollback closes new starts, not the lookup of a sent operation.
+		// Only account for the receipt. A response to a retired request must
+		// never be evidence for completion or a reason to launch again.
+		if (owner && attempt.actionBasis && !ports.actionLimits?.(db, row)) {
+			const found = lookup(owner, db, row, attempt);
+			if (found.status === "unknown")
+				return retryReceipt(db, row, claimId, receiptUnknown);
+			if (found.status === "known") {
+				acceptGoalAction(db, row.principal, found.observation);
+				if (found.observation.attempt?.outcome === "running")
+					return retryReceipt(db, row, claimId, receiptUnknown);
+				const released = goals.releaseGoalAttemptInTransaction(
+					db,
+					access,
+					row,
+					attempt.id,
+					"goal_action_retired",
+				);
+				if (released) submit(db, released, claimId);
+				return;
+			}
+		}
 		const permit = permitFor(db, row, attempt);
 		const answer = pendingQuestion(row, attempt.id);
 		const answerText =
@@ -321,10 +377,16 @@ export function createGoalReceipts(
 				(owner?.answerWhileRunning &&
 					row.currentWorkId === answer.owner.attemptId));
 		if (!permit || !owner || (!row.currentWorkId && !canAnswer)) {
+			const absent =
+				!!attempt.actionBasis &&
+				!!owner &&
+				!attempt.ownerWorkId &&
+				lookup(owner, db, row, attempt).status === "absent";
 			if (!owner || !owner.cancelInTransaction(db, row, attempt)) {
 				retryReceipt(db, row, claimId, stopping);
 				return;
 			}
+			stopGoalAction(db, attempt, absent);
 			const next = goals.releaseGoalAttemptInTransaction(
 				db,
 				access,
@@ -386,12 +448,19 @@ export function createGoalReceipts(
 			}
 		}
 		let receipt = lookup(owner, db, row, attempt);
-		if (receipt.status === "absent" && attempt.ownerWorkId === null)
+		if (receipt.status === "absent" && attempt.ownerWorkId === null) {
+			if (
+				attempt.actionBasis &&
+				(ports.idleUntil?.() != null || !sendGoalAction(db, attempt, now()))
+			)
+				return retryReceipt(db, row, claimId, receiptUnknown);
 			receipt = checkedReceipt(
 				owner.startInTransaction(db, row, attempt, permit),
 				attempt,
 			);
+		}
 		if (receipt.status === "refused") {
+			stopGoalAction(db, attempt, false);
 			const next = goals.releaseGoalAttemptInTransaction(
 				db,
 				access,

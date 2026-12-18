@@ -7,6 +7,7 @@ import {
 	type GoalProgress,
 	type GoalStore,
 } from "eumenes-agency/agenda/runtime";
+import { actionReservation } from "../../domains/goals";
 import { hash } from "../../domains/capabilities";
 import type {
 	DevelopmentSupervisionService,
@@ -192,6 +193,21 @@ export function createGoalSupervision(ports: {
 		observation: attemptObservation(attempt, receipt),
 	});
 	const worker: GoalOwnerPort = {
+		quoteInTransaction(db, _row, _attempt, permit) {
+			const registered = workspaces.get(permit.scope.workspaceRef);
+			const limits = registered?.limits;
+			const bound = ports.binding(db);
+			if (
+				!limits ||
+				!bound ||
+				bound.toolchainRevisionId !== permit.toolchainRevisionId ||
+				registered.root !== permit.workspace ||
+				limits.maxCost !== permit.scope.limits?.maxCost ||
+				limits.durationMs !== permit.scope.limits.durationMs
+			)
+				return null;
+			return { cost: limits.maxCost, durationMs: limits.durationMs };
+		},
 		startInTransaction(db, row, attempt, permit) {
 			const bound = ports.binding(db);
 			if (!bound || bound.toolchainRevisionId !== permit.toolchainRevisionId)
@@ -303,6 +319,23 @@ export function createGoalSupervision(ports: {
 					workspaces.revision(permit.workspace) !== permit.scope.baselineCommit)
 			)
 				return null;
+			if (attempt.actionBasis) {
+				const reservation = actionReservation(db, {
+					principal: row.principal,
+					operationId: attempt.dispatchId,
+				});
+				if (
+					!reservation ||
+					reservation.basis !== attempt.actionBasis ||
+					!["sent", "accepted"].includes(reservation.state) ||
+					reservation.expires <= now()
+				)
+					return null;
+				scope.scope.deadline = Math.min(
+					scope.scope.deadline,
+					reservation.expires,
+				);
+			}
 			return {
 				...scope,
 				...(parked && { parked: true }),

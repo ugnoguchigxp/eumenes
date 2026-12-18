@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { inspectCuriosity } from "../../../scripts/verify-curiosity";
+import { createServerCuriosity } from "./curiosity-server";
 import { createCuriosityHost } from "./curiosity-host";
 import {
 	arrival,
@@ -26,11 +27,28 @@ const hasPackage = existsSync(join(installed, "package.json"));
 const hasVendor =
 	existsSync(vendor) && readdirSync(vendor).some((f) => f.endsWith(".tgz"));
 const integration = test.skipIf(!hasPackage || !hasVendor);
+test.skipIf(hasPackage)(
+	"a configured server with the optional engine absent touches no application port",
+	() => {
+		const calls: PropertyKey[] = [];
+		const forbidden = new Proxy(
+			{} as Parameters<typeof createServerCuriosity>[0],
+			{
+				get(_, name) {
+					calls.push(name);
+					throw Error("no_engine");
+				},
+			},
+		);
+		expect(createServerCuriosity(forbidden)).toBeUndefined();
+		expect(calls).toEqual([]);
+	},
+);
 const read = (file: string) => readFileSync(join(vendor, file));
 async function release() {
 	const manifest = JSON.parse(read("manifest.json").toString());
 	expect(manifest.artifact).toMatch(
-		/^eumenes-curiosity-[\d.]+-[\da-f]{12}\.tgz$/,
+		/^eumenes-curiosity-\d+\.\d+\.\d+(?:-rc\.\d+)?-[\da-f]{12}\.tgz$/,
 	);
 	const artifact = read(manifest.artifact);
 	const release = await inspectCuriosity(artifact, manifest.sha256);

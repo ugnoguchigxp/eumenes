@@ -11,9 +11,23 @@ const connections: Array<{
 	open: boolean;
 }> = [];
 const encoder = new TextEncoder();
+const reports: unknown[] = [];
+let delivered = false;
 // The browser receives real incremental SSE bytes; only its network peer is scripted.
 const fixtureFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 	const url = new URL(String(input), location.href);
+	if (url.pathname.startsWith("/api/conversations/main/reports")) {
+		if (init?.method === "POST") {
+			reports.push(JSON.parse(String(init.body)));
+			delivered = true;
+		}
+		return Response.json({
+			seq: Number(delivered),
+			displayed: delivered,
+			audio: "unconfirmed",
+			position: 0,
+		});
+	}
 	if (!url.pathname.endsWith("/stream"))
 		throw new Error("unexpected_fixture_request");
 	let connection: (typeof connections)[number];
@@ -45,7 +59,7 @@ Object.defineProperty(window, "fetch", {
 	configurable: true,
 });
 
-let adopt = (_text: string) => {};
+let adopt = (_text: string, _report = false) => {};
 const controls = {
 	count: () => connections.length,
 	send(index: number, value: RunProgress) {
@@ -62,7 +76,8 @@ const controls = {
 			connection.controller.error(new Error("fixture_disconnect"));
 		}
 	},
-	adopt: (text: string) => adopt(text),
+	adopt: (text: string, report = false) => adopt(text, report),
+	reports: () => [...reports],
 };
 declare global {
 	interface Window {
@@ -89,7 +104,7 @@ function Fixture() {
 		],
 	});
 	useEffect(() => {
-		adopt = (text) =>
+		adopt = (text, report) =>
 			setConversation((previous) => ({
 				...previous,
 				revision: previous.revision + 1,
@@ -97,6 +112,7 @@ function Fixture() {
 					...previous.messages,
 					{
 						id: "answer",
+						...(report && { hasReport: true }),
 						conversationId: "main",
 						role: "assistant",
 						text,

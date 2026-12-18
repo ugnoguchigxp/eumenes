@@ -13,6 +13,7 @@ import {
 	agendaEnvelope,
 	agendaRecord,
 	citableNotes,
+	noteRef,
 	type AgendaScope,
 } from "./always-on-scope";
 
@@ -22,26 +23,12 @@ export type ScopePatch = {
 	notes: AgendaNote[];
 	/** Items that no longer need to be restored as pending. */
 	closedItems?: Set<string>;
+	settled?: Map<string, { note: AgendaNote | null; at: number }>;
 };
 
-export function createAgendaCheckpoints(input: {
-	deps: AgencyHostDeps;
-	convs: Map<string, AgendaScope>;
-	now(): number;
-	hostDigest: string;
-	/** The revision of each scope as last saved (the host keeps it); a scope at another revision is dirty. */
-	persisted: ReadonlyMap<string, number>;
-	feed(): { cursor: number; activeId: string | null };
-	saved(captures: { id: string; revision: number }[], cursor: number): void;
-	invalidate(c: AgendaScope): void;
-}) {
-	const { deps, convs, now, hostDigest, persisted, feed, saved, invalidate } =
-		input;
-
-	const looks = createSourceLooks(deps, now);
-
+function createReferenceWithdrawal(deps: AgencyHostDeps, now: () => number) {
 	/** Drops what rests on `refs` from the running agent, the held tickets and the notes. */
-	function forgetRefs(c: AgendaScope, refs: Iterable<string>) {
+	return function forgetRefs(c: AgendaScope, refs: Iterable<string>) {
 		const set = new Set(refs);
 		const gone = (list: readonly string[]) =>
 			list.some((ref) => set.has(ref) || set.has(baseRef(ref)));
@@ -110,8 +97,26 @@ export function createAgendaCheckpoints(input: {
 			if (done.note && lost.some((n) => n.id === done.note!.id))
 				c.finished.delete(item);
 		c.revision++;
-	}
+	};
+}
 
+export function createAgendaCheckpoints(input: {
+	deps: AgencyHostDeps;
+	convs: Map<string, AgendaScope>;
+	now(): number;
+	hostDigest: string;
+	/** The revision of each scope as last saved (the host keeps it); a scope at another revision is dirty. */
+	persisted: ReadonlyMap<string, number>;
+	feed(): { cursor: number; activeId: string | null };
+	saved(captures: { id: string; revision: number }[], cursor: number): void;
+	invalidate(c: AgendaScope): void;
+}) {
+	const { deps, convs, now, hostDigest, persisted, feed, saved, invalidate } =
+		input;
+
+	const looks = createSourceLooks(deps, now);
+
+	const forgetRefs = createReferenceWithdrawal(deps, now);
 	function saveInTransaction(db: Database, patch?: Map<string, ScopePatch>) {
 		for (const c of convs.values()) {
 			const change = patch?.get(c.id);
@@ -124,7 +129,43 @@ export function createAgendaCheckpoints(input: {
 					tickets: change.tickets,
 					notes: change.notes,
 				};
+				// A crash between adoption and the in-memory researchReturned must never restore a queued execution.
 				const closed = change.closedItems;
+				for (const [requestId, { note, at }] of change.settled ?? []) {
+					const item = snapshot.agent.items.find((i) => i.id === requestId);
+					if (!item) continue;
+					snapshot.assignments = snapshot.assignments?.filter(
+						(a) => a.itemId !== requestId,
+					);
+					const id = "a" + ++snapshot.agent.n;
+					const report = note
+						? {
+								requestId,
+								resultRef: "note:" + note.id,
+								resultRevision: noteRef(note).revision!,
+							}
+						: undefined;
+					const remaining = snapshot.agent.items.filter(
+						(i) => i.id !== requestId,
+					);
+					remaining.push({
+						id,
+						kind: "talk",
+						value: 5,
+						declines: 0,
+						requested: item.requested,
+						promised: true,
+						text: note
+							? `「${note.title}」の結果を伝える`
+							: `「${item.text}」は完了できなかった`,
+						reason: "未報告の調査結果",
+						createdAt: at,
+						noteId: note?.id ?? null,
+						refs: report ? [report.resultRef, ...item.refs] : item.refs,
+						...(report ? { report } : {}),
+					});
+					snapshot.agent.items = remaining;
+				}
 				if (closed?.size) {
 					snapshot.agent.items = snapshot.agent.items.filter(
 						(item) => !closed.has(item.id),

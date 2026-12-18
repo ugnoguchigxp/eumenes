@@ -373,6 +373,24 @@ export function saveAgency(db: Database, r: AgencyRecord, at: number): boolean {
 		.query("SELECT epoch FROM dialogue_agency_state WHERE conversation_id=?")
 		.get(r.conversationId) as { epoch: number } | null;
 	if (held && held.epoch !== r.epoch) return false;
+	// A delayed refresh must not restore authority explicitly removed from an existing ticket.
+	if (held && isAgendaSnapshot(r.snapshot) && r.snapshot.assignments?.length) {
+		const before = agencyRecord(db, r.conversationId);
+		const prior = before?.snapshot;
+		if (isAgendaSnapshot(prior) && before?.scope === r.scope) {
+			const missing = new Set(
+				prior.tickets
+					.filter(
+						(t) =>
+							t.assignment &&
+							!prior.assignments?.some((a) => a.itemId === t.itemId),
+					)
+					.map((t) => t.itemId),
+			);
+			if (r.snapshot.assignments.some((a) => missing.has(a.itemId)))
+				return false;
+		}
+	}
 	const snapshot = saveNotes(db, r.conversationId, r.snapshot);
 	db.query(
 		`INSERT INTO dialogue_agency_state(conversation_id,epoch,scope,snapshot_json,idle_json,settings_digest,source_refs_json,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET scope=excluded.scope,snapshot_json=excluded.snapshot_json,idle_json=excluded.idle_json,settings_digest=excluded.settings_digest,source_refs_json=excluded.source_refs_json,updated_at=excluded.updated_at WHERE dialogue_agency_state.epoch=excluded.epoch`,

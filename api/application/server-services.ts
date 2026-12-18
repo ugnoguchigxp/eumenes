@@ -14,6 +14,7 @@ import { createTimers } from "../domains/timers";
 import type { ToolchainExecutionPort } from "../domains/tool-runtime";
 import type { Config } from "../infrastructure/config";
 import { getLogger } from "../infrastructure/logger";
+import { createServerCuriosity } from "./agency/curiosity-server";
 import { assembleAgency } from "./agency/assembly";
 import {
 	agendaGoalDeps,
@@ -93,6 +94,7 @@ function buildRegisteredGoalServices(
 		onWorkerAvailabilityChange: toolchain.claudeCode.onAvailabilityChange,
 		workspaces: goalWorkspaces,
 		referenceInputs: memory.referenceInputs,
+		memoryChanges: memory,
 		records: {
 			conversation,
 			memory,
@@ -171,6 +173,20 @@ function buildServerAgency(
 					conversationId,
 					5,
 				),
+			cancelDiscoveryNote: toolchain.webNote.discovery.cancelInTransaction,
+			createCuriosity: () =>
+				createServerCuriosity({
+					...core,
+					webNote: toolchain.webNote,
+					memory,
+					continuity,
+					goals: agendaGoalStore,
+					idle: registeredGoals.idle,
+					active: (db) =>
+						ports.dialogue().conversationsWithActiveRunInTransaction(db).size >
+						0,
+					onSpeechStart: liveBridge.onSpeechStart,
+				}),
 			goalResearchNoteInTransaction: registeredGoals.adoptNote,
 			goalWork: registeredGoals.work,
 			agendaGoals: agendaGoalDeps({

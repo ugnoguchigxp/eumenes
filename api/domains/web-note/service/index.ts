@@ -1,11 +1,14 @@
+import {
+	validDiscovery,
+	conversationSource,
+	createDiscoveryPort,
+} from "./discovery";
 import type { Database } from "bun:sqlite";
 import { getLogger } from "../../../infrastructure/logger";
 import { hash } from "../../capabilities";
 import {
 	executionControl,
 	isGoalExecutionSource,
-	isStandardExecutionSource,
-	type GoalExecutionSource,
 	isSupervisedExecutionSource,
 	type TaskLifecyclePort,
 } from "../../tool-runtime";
@@ -38,41 +41,37 @@ export {
 
 const log = getLogger("web-note");
 
-/**
- * Research notes by Codex's own web search: one Codex turn per request, answered with a note (title, summary,
- * Markdown body with its sources). The run is a queue job; the task lifecycle is what the dialogue and the agency
- * start, view, cancel and forget. A run that cannot end in a note ends failed with a reason, never as a made-up note.
- */
-export function createWebNote(deps: WebNoteDeps) {
-	const newId = deps.id ?? (() => crypto.randomUUID());
-	let source: SourcePort | undefined;
-	let goal: GoalWebNoteOwner | undefined;
-	let closed = false;
-	const ctx: Context = {
-		...deps,
-		now: deps.now ?? Date.now,
-		abortJobs: new Set(),
-		goal: () => goal,
-		source() {
-			if (!source) throw new Error("web_note_not_configured");
-			return source;
-		},
-	};
-	registerJobs(ctx);
-
+/** All entry points claim the same queue and ledger, after checking the
+ * appropriate source authority and before any model or network activity. */
+function createAdmission(ctx: Context, available: () => boolean) {
+	const newId = ctx.id ?? (() => crypto.randomUUID());
 	type Start = Parameters<TaskLifecyclePort["startInTransaction"]>[1];
 	function startInTransaction(
 		db: Database,
 		input: Omit<Start, "source"> & {
-			source: Start["source"] | GoalExecutionSource;
+			source: HostState["source"];
 		},
 		operationId?: string,
 	) {
-		if (closed || !source) throw new Error("web_note_unavailable");
+		if (!available()) throw new Error("web_note_unavailable");
+		const source = ctx.source();
 		if (!input.toolchainRevisionId || !input.bindingRevisionId)
 			throw new Error("web_note_unavailable");
 		let grantDeadline = Infinity;
-		if (input.source.origin === "goal") {
+		if (input.source.origin === "discovery") {
+			if (
+				!operationId ||
+				operationId !== input.source.runId ||
+				input.references.length ||
+				!validDiscovery(ctx, db, input.source, {
+					request: input.request,
+					toolchainRevisionId: input.toolchainRevisionId,
+					bindingRevisionId: input.bindingRevisionId,
+				})
+			)
+				throw Error("web_note_discovery_denied");
+			grantDeadline = input.source.deadline;
+		} else if (input.source.origin === "goal") {
 			if (
 				!isGoalExecutionSource(input.source) ||
 				hash([input.source.request, input.source.expectedObservation]) !==
@@ -81,7 +80,7 @@ export function createWebNote(deps: WebNoteDeps) {
 				input.source.runId !== operationId ||
 				input.source.toolchainRevisionId !== input.toolchainRevisionId ||
 				input.source.bindingRevisionId !== input.bindingRevisionId ||
-				!goal?.authorityInTransaction(db, input.source)
+				!ctx.goal()?.authorityInTransaction(db, input.source)
 			)
 				throw new Error("web_note_source_invalid");
 		} else if (operationId !== undefined) {
@@ -99,7 +98,7 @@ export function createWebNote(deps: WebNoteDeps) {
 				throw new Error("web_note_source_invalid");
 			grantDeadline = grant.deadline;
 		} else if (
-			!isStandardExecutionSource(input.source) ||
+			!conversationSource(input.source) ||
 			!source.validSourceInTransaction(db, input.source)
 		) {
 			throw new Error("web_note_source_invalid");
@@ -117,7 +116,7 @@ export function createWebNote(deps: WebNoteDeps) {
 		)
 			throw new Error("web_note_binding_invalid");
 		if (inspection) {
-			if (input.source.origin === "goal")
+			if (input.source.origin === "goal" || input.source.origin === "discovery")
 				throw new Error("web_note_binding_invalid");
 			if (!ctx.inspectSource) throw new Error("inspect_source_unavailable");
 			if (
@@ -127,7 +126,8 @@ export function createWebNote(deps: WebNoteDeps) {
 					input.source.specialistSessionId !== undefined)
 			)
 				throw new Error("inspect_source_conversation_required");
-		} else if (!ctx.turn) throw new Error("web_note_unavailable");
+		} else if (input.source.origin !== "discovery" && !ctx.turn)
+			throw new Error("web_note_unavailable");
 		const request = input.request.trim();
 		if (!request || request.length > policy.requestMaxChars)
 			throw new Error("web_note_request_invalid");
@@ -169,6 +169,7 @@ export function createWebNote(deps: WebNoteDeps) {
 			concurrencyKey: `web-note:${id}`,
 			lane:
 				input.source.origin === "goal" ||
+				input.source.origin === "discovery" ||
 				input.source.origin === "autonomous" ||
 				input.source.origin === "supervised"
 					? "background"
@@ -183,8 +184,14 @@ export function createWebNote(deps: WebNoteDeps) {
 			id,
 			input.source.origin === "goal"
 				? input.source.goalId
-				: input.source.conversationId,
-			input.source.origin === "goal" ? "goal" : "conversation",
+				: input.source.origin === "discovery"
+					? input.source.handles.operationId
+					: input.source.conversationId,
+			input.source.origin === "goal"
+				? "goal"
+				: input.source.origin === "discovery"
+					? "discovery"
+					: "conversation",
 			deadline,
 			job.job.id,
 			JSON.stringify(state),
@@ -193,13 +200,39 @@ export function createWebNote(deps: WebNoteDeps) {
 		);
 		return id;
 	}
+
+	return startInTransaction;
+}
+
+/**
+ * Research notes by Codex's own web search: one Codex turn per request, answered with a note (title, summary,
+ * Markdown body with its sources). The run is a queue job; the task lifecycle is what the dialogue and the agency
+ * start, view, cancel and forget. A run that cannot end in a note ends failed with a reason, never as a made-up note.
+ */
+export function createWebNote(deps: WebNoteDeps) {
+	let source: SourcePort | undefined;
+	let goal: GoalWebNoteOwner | undefined;
+	let closed = false;
+	const ctx: Context = {
+		...deps,
+		now: deps.now ?? Date.now,
+		abortJobs: new Set(),
+		goal: () => goal,
+		source() {
+			if (!source) throw new Error("web_note_not_configured");
+			return source;
+		},
+	};
+	registerJobs(ctx);
+
+	const startInTransaction = createAdmission(ctx, () => !closed && !!source);
 	const task: TaskLifecyclePort = {
 		startInTransaction: (db, input) =>
 			viewInTransaction(db, startInTransaction(db, input))!,
 		controlInTransaction(db, conversationId, raw) {
 			const input = executionControl.parse(raw),
 				row = current(ctx, db, input.workRef, true);
-			if (!isStandardExecutionSource(stateOf(row).source))
+			if (!conversationSource(stateOf(row).source))
 				throw new Error("web_note_source_invalid");
 			if (row.owner_kind !== "conversation" || row.owner_key !== conversationId)
 				throw new Error("web_note_conversation_mismatch");
@@ -217,7 +250,7 @@ export function createWebNote(deps: WebNoteDeps) {
 				const row = current(ctx, db, id, true);
 				if (
 					row.owner_kind !== "conversation" ||
-					!isStandardExecutionSource(stateOf(row).source)
+					!conversationSource(stateOf(row).source)
 				)
 					return null;
 				return viewInTransaction(db, id);
@@ -230,7 +263,7 @@ export function createWebNote(deps: WebNoteDeps) {
 			if (
 				row?.owner_kind === "conversation" &&
 				row.data_json &&
-				isStandardExecutionSource(stateOf(row).source) &&
+				conversationSource(stateOf(row).source) &&
 				row.owner_key === conversationId &&
 				active(row)
 			)
@@ -241,7 +274,7 @@ export function createWebNote(deps: WebNoteDeps) {
 			if (
 				row?.owner_kind === "conversation" &&
 				row.data_json &&
-				isStandardExecutionSource(stateOf(row).source)
+				conversationSource(stateOf(row).source)
 			)
 				forget(ctx, db, id);
 		},
@@ -263,6 +296,24 @@ export function createWebNote(deps: WebNoteDeps) {
 
 	return {
 		task,
+		discovery: createDiscoveryPort(
+			ctx,
+			() => !closed && !!source && !!ctx.publicResearch,
+			forget,
+			(db, origin, entry) =>
+				startInTransaction(
+					db,
+					{
+						source: origin,
+						request: entry.request,
+						references: [],
+						deadline: origin.deadline,
+						toolchainRevisionId: entry.toolchainRevisionId,
+						bindingRevisionId: entry.bindingRevisionId,
+					},
+					origin.runId,
+				),
+		),
 		supervised: createSupervisedWebNotePort(
 			ctx,
 			() => source,

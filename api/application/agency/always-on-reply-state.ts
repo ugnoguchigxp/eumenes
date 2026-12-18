@@ -160,6 +160,9 @@ export function replyRules(
 ): string[] {
 	const quiet = (state.quiet ?? {}) as Record<string, unknown>;
 	return [
+		...(filled(state.experience)
+			? [systemContext("dialogue.contexts.agency.rules-experience", {}).trim()]
+			: []),
 		...(summarized
 			? [systemContext("dialogue.contexts.agency.rules-earlier", {}).trim()]
 			: []),

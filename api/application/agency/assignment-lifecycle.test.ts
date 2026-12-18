@@ -124,8 +124,45 @@ test("an assignment's completion message and attachments arrive once after the c
 		});
 		expect(snapshot(f).notes).toHaveLength(1);
 		expect(f.calls("compose")).toHaveLength(0);
-
+		const destination = crypto.randomUUID(),
+			messageId = report!.id;
+		const displayed = f.h.conversation
+			.get("ao", { includeDisplay: true })
+			.messages.find((m) => m.id === messageId);
+		expect(displayed?.hasReport).toBe(true);
+		const status = async () =>
+			(
+				await f.h.request(
+					"/api/conversations/ao/reports/" +
+						encodeURIComponent(messageId) +
+						"/" +
+						destination,
+				)
+			).json();
+		const receipt = {
+			messageId,
+			destination,
+			event: "displayed",
+			seq: 1,
+			position: 0,
+		};
+		expect(await status()).toMatchObject({ displayed: false, seq: 0 });
+		expect(
+			await (
+				await f.h.request("/api/conversations/other/reports", receipt)
+			).json(),
+		).toBeNull();
+		expect(
+			await (
+				await f.h.request("/api/conversations/ao/reports", receipt)
+			).json(),
+		).toMatchObject({ displayed: true, seq: 1 });
 		await f.restart();
+		expect(await status()).toMatchObject({
+			displayed: true,
+			audio: "unconfirmed",
+			seq: 1,
+		});
 		await f.advance();
 		expect(reports()).toHaveLength(1);
 		expect(works(f)).toHaveLength(1);

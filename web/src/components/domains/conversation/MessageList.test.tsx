@@ -609,3 +609,51 @@ test("streamed text reuses the unchanged history selection and thought placement
 		);
 	expect(reads).toBe(0);
 });
+
+test("resync displays one report and acknowledges only the rendered origin", async () => {
+	const id = "agency:scope:report:one";
+	const message = {
+		...base,
+		id,
+		hasReport: true as const,
+		role: "assistant" as const,
+		text: "一つの報告",
+		runId: null,
+	};
+	const conversation = {
+		id: "main",
+		revision: 2,
+		messages: [
+			message,
+			message,
+			{ ...message, id: "agency:other:report:two", conversationId: "other" },
+		],
+	};
+	const ackReport = vi.fn(async () => ({ displayed: true }));
+	const client = {
+		ackReport,
+		reportStatus: vi.fn(async () => ({
+			seq: 4,
+			displayed: false,
+			audio: "unconfirmed",
+			position: 0,
+		})),
+	} as unknown as import("../../../../../client").EumenesClient;
+	const view = render(
+		<MessageList client={client} conversation={conversation} />,
+	);
+	expect(screen.getAllByText("一つの報告")).toHaveLength(1);
+	await vi.waitFor(() =>
+		expect(ackReport).toHaveBeenCalledWith(
+			"main",
+			expect.objectContaining({ messageId: id, event: "displayed", seq: 5 }),
+		),
+	);
+	view.rerender(
+		<MessageList
+			client={client}
+			conversation={{ ...conversation, revision: 3 }}
+		/>,
+	);
+	expect(ackReport).toHaveBeenCalledTimes(1);
+});

@@ -31,7 +31,10 @@ type WorkPorts = GoalReportSources & {
 	readonly progress: Pick<
 		ReturnType<typeof createGoalProgress>,
 		"submitInTransaction" | "wake"
-	>;
+	> &
+		Partial<
+			Pick<ReturnType<typeof createGoalProgress>, "setConditionInTransaction">
+		>;
 	readonly conversation: Pick<ConversationService, "sourceInTransaction">;
 	readonly workspaces: GoalWorkspaceRegistry;
 	readonly binding: (db: Database) => { toolchainRevisionId: string } | null;
@@ -183,6 +186,13 @@ function createGoalList(ports: WorkPorts) {
 							outcome: attempt.outcome,
 							observed: attempt.observed,
 						},
+						...(row.state.criteria.some((c) => c.status === "passed")
+							? {
+									verified: row.state.criteria.flatMap((c) =>
+										c.status === "passed" ? [{ id: c.id, text: c.text }] : [],
+									),
+								}
+							: {}),
 						unmet: row.state.criteria.filter(({ status }) => status === "open"),
 						next: row.state.next,
 						watch: row.state.watch,
@@ -340,16 +350,8 @@ function answerGoalQuestion(
 	);
 }
 
-export function createGoalReplyWork(ports: WorkPorts) {
-	const { store, goals, access } = ports;
-	const clock = ports.nowMs ?? Date.now;
-	const source = (id: string) => ({
-		namespace: "conversation",
-		kind: "message",
-		id,
-	});
-	const list = createGoalList(ports);
-
+function goalGrants(ports: WorkPorts) {
+	const { goals, access } = ports;
 	function authorize(
 		db: Database,
 		row: GoalProgress,
@@ -391,6 +393,20 @@ export function createGoalReplyWork(ports: WorkPorts) {
 				}).progress
 			: row;
 	}
+	return { authorize, grantReadPolicy };
+}
+
+export function createGoalReplyWork(ports: WorkPorts) {
+	const { store, goals, access } = ports;
+	const clock = ports.nowMs ?? Date.now;
+	const source = (id: string) => ({
+		namespace: "conversation",
+		kind: "message",
+		id,
+	});
+	const list = createGoalList(ports);
+
+	const { authorize, grantReadPolicy } = goalGrants(ports);
 	/** A conversation's goal operations; `legacy` is the mock goals' host, absent where only real goals are named. */
 	function workReply(
 		conversationId: string,
@@ -419,6 +435,9 @@ export function createGoalReplyWork(ports: WorkPorts) {
 							sourceRef: user.id,
 							deliveryConversationId: conversationId,
 							startedAt: clock(),
+							...(input.deadline
+								? { deadlineMs: Date.parse(input.deadline) }
+								: {}),
 						},
 					);
 					const row = goals.activeProgressInTransaction(db, access, {
@@ -479,6 +498,31 @@ export function createGoalReplyWork(ports: WorkPorts) {
 						source: source(user.id),
 						sourceMessageIds: [user.id],
 					};
+					if (
+						input.action === "set_condition" ||
+						input.action === "clear_condition" ||
+						input.action === "watch_memory"
+					) {
+						if (
+							!prior ||
+							goal.status !== "adopted" ||
+							prior.deliveryConversationId !== conversationId ||
+							!ports.progress.setConditionInTransaction
+						)
+							throw Error("goal_condition_unavailable");
+						const updated = ports.progress.setConditionInTransaction(
+							db,
+							prior,
+							input,
+							user,
+						);
+						return {
+							status: "applied",
+							revision,
+							progressVersion: updated.progressVersion,
+							criterionIds: input.criterionIds,
+						};
+					}
 					if (input.action === "revise" || input.action === "withdraw") {
 						const stored = goals.progressInTransaction(db, access, key);
 						if (
@@ -505,6 +549,9 @@ export function createGoalReplyWork(ports: WorkPorts) {
 											sourceRef: user.id,
 											deliveryConversationId:
 												prior?.deliveryConversationId ?? null,
+											...(input.deadline
+												? { deadlineMs: Date.parse(input.deadline) }
+												: {}),
 											startedAt: clock(),
 										},
 									)

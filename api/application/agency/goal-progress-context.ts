@@ -137,6 +137,10 @@ type GoalSnapshotPorts = {
 		sources: readonly string[],
 	) => boolean;
 	readonly sourceText?: (db: Database, id: string) => string | null;
+	readonly evidenceCurrent?: (
+		entry: GoalProgress["state"]["evidence"][number],
+	) => boolean;
+	readonly controlVersion?: string;
 	readonly ownerAvailable: (owner: string) => boolean;
 	readonly nowMs: number;
 };
@@ -245,7 +249,9 @@ export function prepareGoalSnapshot(
 		checks: offeredChecks,
 	} = offeredSurface(db, deps, progress);
 	const evidence = progress.state.evidence.filter(
-		({ sources }) => !sources || deps.sourcesCurrent(db, progress, sources),
+		(item) =>
+			(deps.evidenceCurrent?.(item) ?? true) &&
+			(!item.sources || deps.sourcesCurrent(db, progress, item.sources)),
 	);
 	const originRef = progress.state.sourceRef;
 	const original = originRef && deps.sourceText?.(db, originRef);
@@ -423,7 +429,17 @@ export function prepareGoalSnapshot(
 		...(verificationRequired && { verificationRequired }),
 		criteria,
 		attempts,
-		evidence: evidence.map(({ ref, version, summary }) => ({
+		...(progress.state.recheck?.length
+			? { recheck: progress.state.recheck.filter((id) => open.has(id)) }
+			: {}),
+		evidence: evidence.map(({ ref, version, summary, dependency }) => ({
+			...(dependency
+				? {
+						origin: dependency.origin,
+						reason: dependency.reason,
+						criterionIds: [...dependency.criterionIds],
+					}
+				: {}),
 			ref,
 			version,
 			summary,
@@ -478,6 +494,7 @@ export function prepareGoalSnapshot(
 			watches,
 			input,
 			control?.generation,
+			...(deps.controlVersion ? [deps.controlVersion] : []),
 			editAvailability,
 			evidence.map(({ digest }) => digest),
 		]),

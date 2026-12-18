@@ -1,6 +1,6 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { DialogueService } from "../../dialogue";
-import type { Speech } from "./speech-state";
+import { playbackPosition, type Speech } from "./speech-state";
 import type { VoiceTurn } from "../contracts";
 import { get, update } from "../repository";
 import { getLogger } from "../../../infrastructure/logger";
@@ -63,6 +63,7 @@ export async function recordPlayed(
 				state.skipped > 0 || !audible
 					? played.map((part) => part.text).join("")
 					: undefined,
+				playbackPosition(current.sessionId, played),
 			);
 		return { played, done };
 	});
@@ -108,6 +109,7 @@ export async function cancelHeard(
 				runId,
 				played.length ? "partial" : "none",
 				played.map((part) => part.text).join(""),
+				playbackPosition(turn.sessionId, played),
 			),
 		);
 	return true;

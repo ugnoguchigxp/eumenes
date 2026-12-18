@@ -1,3 +1,4 @@
+import { initiativeSchema } from "./initiative";
 import { z } from "zod";
 import {
 	completionVoiceIds,
@@ -421,6 +422,7 @@ export const settingsSchema = z
 			.object({
 				debugMode: z.boolean().optional(),
 				thinkResourceId: z.string().min(1).nullable().optional(),
+				initiative: initiativeSchema.optional(),
 				goalWorkMode: z
 					.enum(["automatic", "confirm"])
 					.default("automatic")

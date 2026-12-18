@@ -1,3 +1,5 @@
+import { actionBudgetMigration } from "./action-budget";
+import { goalMemoryMigration } from "./memory";
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
 import type { Goal, GoalSource, GoalStatus } from "../contracts";
@@ -404,4 +406,6 @@ export const migrations: readonly Migration[] = [
 		sql: excludedMigration,
 		after: ["goals/0003-sources"],
 	},
+	goalMemoryMigration,
+	actionBudgetMigration,
 ];

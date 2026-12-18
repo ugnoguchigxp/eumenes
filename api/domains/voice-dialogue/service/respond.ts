@@ -1,3 +1,4 @@
+import { playbackPosition } from "./speech-state";
 import { type TurnLog } from "./turn-log";
 import type { RunViewing } from "../../dialogue/contracts";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
@@ -449,6 +450,7 @@ export function createVoiceResponder({
 						run.id,
 						live.speech!.skipped > 0 ? "partial" : "full",
 						live.speech!.played.map((part) => part.text).join(""),
+						playbackPosition(turn.sessionId, live.speech!.played),
 					),
 				);
 			await advance(
@@ -467,6 +469,7 @@ export function createVoiceResponder({
 						run.id,
 						played.length ? "partial" : "none",
 						played.map((part) => part.text).join(""),
+						playbackPosition(turn.sessionId, played),
 					),
 				)
 				.catch(() => undefined);

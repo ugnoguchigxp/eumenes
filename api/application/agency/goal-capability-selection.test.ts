@@ -75,6 +75,28 @@ test("only explicitly registered acceptance checks enter a read policy", () => {
 	const root = checkout(true);
 	try {
 		const current = registration("local", root, []);
+		const limits = { maxCost: 3, durationMs: 4000 };
+		expect(
+			createGoalWorkspaceRegistry(
+				JSON.stringify([{ ...current, limits }]),
+			).readPolicies("read@1")[0]?.scope.limits,
+		).toEqual(limits);
+		expect(
+			createGoalWorkspaceRegistry(JSON.stringify([current])).readPolicies(
+				"read@1",
+			)[0]?.scope.limits,
+		).toBeUndefined();
+		for (const bad of [
+			{ ...limits, durationMs: 90001 },
+			{ ...limits, maxCost: -1 },
+			{ maxCost: 0 },
+		]) {
+			expect(() =>
+				createGoalWorkspaceRegistry(
+					JSON.stringify([{ ...current, limits: bad }]),
+				),
+			).toThrow();
+		}
 		expect(
 			createGoalWorkspaceRegistry(JSON.stringify([current])).readPolicies(
 				"read@1",

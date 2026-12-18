@@ -515,3 +515,50 @@ test("a write unrelated to the conversation makes the host pump without writing 
 		await f.close();
 	}
 });
+
+test("enabling and then rolling back discovery keeps the same promise, scope and pause across restarts", async () => {
+	const f = await agendaFixture();
+	try {
+		await f.start();
+		await f.user("user-a");
+		await replyWith(f, promiseResearch);
+		await f.host.attend("ao");
+		await settle();
+		const before = f.host.inspect("ao")!;
+		const promise = before.snapshot.agent.items[0]!;
+		expect(promise).toMatchObject({
+			requested: true,
+			promised: true,
+			text: "fixture promised research",
+		});
+		expect(before.snapshot.agent.quiet.allUntil).not.toBeNull();
+		for (const curiosity of ["local", "off"] as const) {
+			const settings = f.h.settings.get();
+			settings.agency.initiative = {
+				memoryChanges: curiosity !== "off",
+				goalInitiative: curiosity !== "off",
+				curiosity,
+				experience: curiosity !== "off",
+				automaticReports: false,
+				timeZone: "Asia/Tokyo",
+				dailyCostLimit: 0,
+				runCostLimit: 0,
+			};
+			await f.h.settings.apply({
+				requestId: crypto.randomUUID(),
+				expectedRevision: settings.revision,
+				settings,
+				keys: [],
+			});
+			await f.restart();
+			const resumed = f.host.inspect("ao")!;
+			expect(resumed.snapshot.agent.items).toEqual([promise]);
+			expect(resumed.snapshot.agent.quiet.allUntil).toBe(
+				before.snapshot.agent.quiet.allUntil,
+			);
+			expect(f.h.toolchain.agents.executions.list("ao")).toHaveLength(0);
+		}
+	} finally {
+		await f.close();
+	}
+});

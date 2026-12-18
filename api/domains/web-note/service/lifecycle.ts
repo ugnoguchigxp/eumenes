@@ -1,12 +1,10 @@
+import { validDiscovery, conversationSource } from "./discovery";
 import type { Database } from "bun:sqlite";
 import type { ExecutionResult, ExecutionView } from "../../tool-runtime";
 import type { GoalWebNoteReceipt, HostState } from "../contracts";
 import { active, rowOf, save, stateOf, type RunRow } from "../repository";
 import type { Context } from "./context";
-import {
-	isStandardExecutionSource,
-	isSupervisedExecutionSource,
-} from "../../tool-runtime";
+import { isSupervisedExecutionSource } from "../../tool-runtime";
 import { failedResult } from "./note";
 
 // The conversation message contract limits visual replies to 32,768 characters.
@@ -80,19 +78,24 @@ export function current(
 		throw new Error("web_note_run_stale");
 	const state = stateOf(row);
 	const valid =
-		state.source.origin === "goal"
-			? ctx.goal()?.authorityInTransaction(db, state.source)
-			: isSupervisedExecutionSource(state.source)
-				? ctx.source().supervised?.authorizeInTransaction(db, {
-						source: state.source,
-						request: state.request,
-						action: "continue",
-						workId: row.id,
-						toolchainRevisionId: state.toolchainRevisionId,
-						bindingRevisionId: state.bindingRevisionId,
-					})
-				: isStandardExecutionSource(state.source) &&
-					ctx.source().validSourceInTransaction(db, state.source);
+		state.source.origin === "discovery"
+			? row.owner_kind === "discovery" &&
+				row.owner_key === state.source.handles.operationId &&
+				state.source.runId === row.id &&
+				validDiscovery(ctx, db, state.source, state)
+			: state.source.origin === "goal"
+				? ctx.goal()?.authorityInTransaction(db, state.source)
+				: isSupervisedExecutionSource(state.source)
+					? ctx.source().supervised?.authorizeInTransaction(db, {
+							source: state.source,
+							request: state.request,
+							action: "continue",
+							workId: row.id,
+							toolchainRevisionId: state.toolchainRevisionId,
+							bindingRevisionId: state.bindingRevisionId,
+						})
+					: conversationSource(state.source) &&
+						ctx.source().validSourceInTransaction(db, state.source);
 	if (!valid) throw new Error("web_note_source_invalid");
 	if (
 		ctx.capabilities.toolchainBindingInTransaction(
@@ -119,9 +122,9 @@ function announce(
 		? ctx
 				.source()
 				.supervised?.deliverInTransaction(db, origin, view, eventId) === true
-		: isStandardExecutionSource(origin) &&
+		: conversationSource(origin) &&
 			ctx.source().deliverInTransaction(db, view, eventId);
-	if (!delivered && !isStandardExecutionSource(origin)) return;
+	if (!delivered && !conversationSource(origin)) return;
 	row.notice = delivered ? "delivered" : "accepted";
 }
 export function finish(
@@ -141,6 +144,10 @@ export function finish(
 	state.result = result;
 	// The user's words and the notes were for the researcher only: an ended run keeps neither.
 	delete state.briefing;
+	if (state.source.origin === "discovery") {
+		save(db, row, state, ctx.now());
+		return;
+	}
 	if (state.source.origin === "goal") {
 		save(db, row, state, ctx.now());
 		ctx.goal()?.observeInTransaction(db, state.source, goalReceipt(row, state));
@@ -175,7 +182,7 @@ export function forget(ctx: Context, db: Database, id: string) {
 		ctx.queue.cancelInTransaction(db, row.job_id, "web_note_forgotten");
 		ctx.abortJobs.add(row.job_id);
 	}
-	if (row.notice !== "none" && isStandardExecutionSource(stateOf(row).source))
+	if (row.notice !== "none" && conversationSource(stateOf(row).source))
 		ctx.source().revokeDeliveryInTransaction?.(db, `web-note:${id}`);
 	db.query(
 		"UPDATE web_note_runs SET data_json=NULL,job_id=NULL,notice='none',state='cancelled',revision=revision+1,updated_at=? WHERE id=?",

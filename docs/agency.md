@@ -1,10 +1,50 @@
 # 会話エージェント（agency）と agenda の思考表示
 
-会話の返事と自分からの話しかけは `eumenes-agency` が担う。背景で動くのは always-on の agenda エージェント（計画・調べもの・自分からの発話。ログは `agency.llm_call` の `purpose: "think"`）だけで、設定の切替はない。設計と決定は [spec/agency-agenda-integration-2026-11-11.md](../spec/.archived/agency-agenda-integration-2026-11-11.md)。記憶系の作り直し（即時の層と睡眠の層）の設計は [spec/memory-architecture-redesign-2026-11-22.md](../spec/.archived/memory-architecture-redesign-2026-11-22.md)。
+会話の返事と自分からの話しかけは `eumenes-agency` が担う。背景の計画・調べもの・自分からの発話は always-on の agenda エージェントが担う。登録目標の進捗と、設定で有効にした自主調査はそれぞれの担当と連携する。設計と決定は [spec/agency-agenda-integration-2026-11-11.md](../spec/.archived/agency-agenda-integration-2026-11-11.md)。記憶系の作り直し（即時の層と睡眠の層）の設計は [spec/memory-architecture-redesign-2026-11-22.md](../spec/.archived/memory-architecture-redesign-2026-11-22.md)。
+
+## 目標の進行、関心と本人の停止
+
+Agency 0.1.25 と Curiosity 0.4.1-rc.1 を使う。ホストの再起動はこの変更には含まれない。通常の会話、明示した話し方、目標の原文と達成条件は維持する。[Agency の配布手順](../vendor/agency/README.md) と各 manifest の SHA-256 で作業コピーの一致を検査する。
+
+### 常時適用される処理
+
+同じ発言からでも異なる依頼は独立に扱う。結果の参照は依頼 ID、結果 ID、結果版の組で照合し、採用した発話との対応を同じ書込みで保存する。メモを読んだだけでは未報告のまま残る。保存と端末への到達も別々に記録する。表示の再接続では同一発話をまとめる。音声は配信先ごとに音量が正で再生終了を確認した連続区間までを記録し、別端末の到達や途中で切れた音声を完了扱いしない。忘却済みの入力は再利用しない。
+
+### 所有者の設定
+
+既存の設定 API で `GET /api/settings` の現行値、版、他の設定を維持し、`POST /api/settings/apply` へ新しい requestId、expectedRevision、更新後の settings、鍵を変更しなければ空の keys を送る。設定の本体は `settings.agency.initiative`。従来の設定にこの項目がなければ既存の目標処理を維持して追加機能は休止する。一度設定した後に旧クライアントが項目を省略した場合は各段階を明示的に無効にする。段階の設定は実行権限の追加を兼ねない。
+
+| 項目 | 効果と制約 |
+| --- | --- |
+| `memoryChanges` | 明示的に結びつけた記憶の更新、失効、撤回を該当する条件ごとに見直す。目標限定の条件変更と本人の一般的な好みは分ける |
+| `goalInitiative` | 上記を前提に登録目標の進捗キューを使う。許可、原典、見積りを発注前に再検査し、費用と時間を確保する。明示的に切ると新規着手は止まり、送信済みの受付は照合する |
+| `timeZone`、`dailyCostLimit`、`runCostLimit` | 日付境界に使うタイムゾーン、日次・一連の処理の費用上限。費用は担当側の見積単位で両方の初期値は0。既存の `agency.actions.enabled`・並行数・日次件数も必要。無償と確認できた読取りに限り費用0の枠を使える。見積り不明なら保留 |
+| `curiosity` | 両段階が有効な場合に限り、`off` → `observe`（発案のみ）→ `record`（未知の保存）→ `local`（手元の資料の照合）の順で検証する。未解明と否定を区別し、観測できたこととその理由を別の命題にする |
+| `experience` | `record` 以降で、自己の関心と本人との経験に由来する接し方を分けて保存する。現在の話題と根拠に応じて短い振り返りと反例を返事に使う。クラウドへ流れ得る経路では返事に添えない |
+| `external` | `local` に公開調査を追加する。担当による許可、費用・期限の上限、本人と範囲を照合できる資料に限る。現在は外部への実行先を登録していない。共有の可否は `automaticReports` で指定する |
+| `share` と `automaticReports` | `share` は手元での照合と共有の組合せ。`share`、`external` のどちらも `automaticReports` と本人の発話許可が揃って初めて、根拠のある発見を関連する会話に提示できる。約束や依頼の報告を優先する |
+
+いずれの追加設定もここでは有効化しない。World Model への直接経路は受入保留。初期検証の上限は一度に1件、同じ発見には独立した原典での追加確認1件まで。自分の出力や転載では枠は増えない。会話・約束・目標・未報告分があれば自主調査は待つ。依存パッケージのない環境では起動しない。`bun run typecheck` はその場合だけ、ハッシュを照合した配布物の型宣言を一時的に展開する。
+
+### 公開調査の受付
+
+[Curiosity の依頼](../api/application/agency/curiosity-public.ts)は既存の [Web.Note](../api/domains/web-note/service/discovery.ts) のキューと受付台帳を使う。発話や登録目標の代理 ID は作らない。調査側で利用可能な資料を結びつけた許可済みの項目に限り、操作 ID、命題と手段の識別子、参照と版を渡す。生の検索文や会話本文は引数として受け取らない。調査先の入力は担当が管理する公開用の依頼文で、本人の発言、会話の資料、内部の参照は添えない。出典のある調査メモの要約だけが照合対象で、要約中の推論には事実の裏付けを与えない。
+
+接続には、許可されたカタログ、発注ごとの再認可、費用と期限の上限を強制できる実行先が必要。[提供側の契約](../api/domains/web-note/contracts/discovery.ts)は内部向けで、通常の Codex SDK の接続先には自動転送しない。受付の応答を失ったら同じ ID で照会する。先に取消が届いた操作は受け付けない。キューの再起動時に送信済みか確かめられなければ再送しない。実行期限後も、許可が続く限り期限内に完了した資料を引用できる。許可が失効した資料は以後の判断から除外し、保存処理で根拠を撤回した時に該当する調査メモも削除する。本人の忘却時は、受付の応答を待っている依頼も照合して、同じ書込みで保存内容を消し、後から届く要求を拒否する。[合成資料を使った通し試験](../api/application/agency/curiosity-public.test.ts)では実際の本体キューで検査し、検索先だけを置き換える。
+
+### 本人の指示と復旧
+
+会話中の明示的な指示を既存の `set_quiet` で扱う。例えば「今日はもう自分からは話しかけないで」「この会話では過去の経験から先回りするのをやめて」「全体の停止を解除して」のように範囲や期限を伝える。解釈はモデルが行い、会話中の原文と対象、版をホストが照合する。経験の利用停止と忘却は別の操作。再起動だけで停止は解除されない。
+
+`GET /api/initiative/controls` で実効範囲を確認し、更新には `POST /api/initiative/controls` を使う。対象は profile、conversation、interest。種別は all、speech、experience。特定の関心を指定できるのは experience のみ。指示ごとに operationId と expectedRevision を使い、再送時は同じ ID を保つ。競合なら読み直す。
+
+切り戻すときは自発共有と外部調査を先に閉じ、`curiosity` を `off`、`experience` と `automaticReports` を false にする。必要に応じて `goalInitiative`、`memoryChanges` の順に切る。受付不明の操作を再送せず、端末の受領・停止・忘却・適用済み移行の履歴を保つ。旧ホストによる新形式の上書きは避ける。
 
 ## 設定変更と host の作り直し
 
-host が設定から読むのは、`agency.thinkResourceId`・`agency.speechIntervalSec`・`agency.interests`・`agency.emotion`・`agency.actions.enabled`、`general.agentName`・`general.userName`・`general.persona` だけ。このどれかを保存すると host を止めて作り直す。保存済みの記録は作り直しの前の設定の `settingsDigest`（この 8 項目の hash）を持つので、新しい host は記録の `settingsDigest` が合わないものを破棄（revoke）する。進行中の調べものの結果は採用されず、計画・メモ・調べものは捨てられる（再起動は要らない）。思考レベル・画面・音声・接続など、ほかの設定を保存しても host は作り直さず、記録も有効のままで、進行中の調べものの結果も採用される。
+保存済みの記録を引き継ぐ基準は `agency.thinkResourceId`・`agency.speechIntervalSec`・`agency.interests`・`agency.emotion`・`agency.actions.enabled`、`general.agentName`・`general.userName`・`general.persona` の8項目。これらを変更するとホストを作り直し、`settingsDigest` の合わない記録は従来どおり利用者の割当依頼と関連する仕事を引き継いで、残りを無効にする。思考レベル・画面・音声・接続などの変更では作り直さない。
+
+`agency.initiative` だけを切り替えたときも、ホストは機能の接続を作り直して、変更前の未確定の判断を取り消す。保存済みの約束、休止期限、通常の調査の受付は引き継ぐ。機能を無効にした状態でも、未送信と確定した予約を解放する。外部で受け付けた可能性がある仕事は、結果か取消を確認するまで枠を保持する。
 
 ## 返事に渡す Agency の状態
 

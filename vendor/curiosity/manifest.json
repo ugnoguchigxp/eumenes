@@ -1,8 +1,10 @@
 {
 	"package": "eumenes-curiosity",
-	"version": "0.3.0",
+	"version": "0.4.1-rc.1",
 	"contractVersion": 1,
-	"sourceDigest": "c4e8823756137b0bd97895402f34d4eab478aa1507f0835ff2f7add8073d7598",
-	"sha256": "5dc9af464e1aabb61195e045659c26846e2216a86fb05a15c9598d10ba5ce38a",
-	"artifact": "eumenes-curiosity-0.3.0-5dc9af464e1a.tgz"
+	"sourceDigest": "3afc7e6adb97e59285e0c14d2d2abc4dbadd1e4df55820c00c65c1f2a004223f",
+	"sha256": "b171d961f89e6e0ba63376b8653b0f181e2331679554570cb42c95681465060c",
+	"artifact": "eumenes-curiosity-0.4.1-rc.1-b171d961f89e.tgz",
+	"derivedFrom": "eumenes-curiosity-0.3.0-5dc9af464e1a.tgz",
+	"candidateSource": "ae5934a583db9c6eef098d1a3fad2b4a495461a5"
 }

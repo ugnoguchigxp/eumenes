@@ -863,3 +863,38 @@ test("stored settings containing the retired router section load cleanly and str
 	);
 	expect("router" in stored).toBe(false);
 });
+
+test("an older client dropping the initiative field closes every optional stage without restoring unmetered work", async () => {
+	const h = await setup();
+	const value = h.settings.get();
+	expect(value.agency.initiative).toBeUndefined();
+	const apply = (settings: Settings) =>
+		h.settings.apply({
+			settings,
+			expectedRevision: settings.revision,
+			requestId: crypto.randomUUID(),
+			keys: [],
+		});
+	value.agency.initiative = {
+		automaticReports: true,
+		goalInitiative: true,
+		memoryChanges: true,
+		curiosity: "share",
+		experience: true,
+		timeZone: "Asia/Tokyo",
+		dailyCostLimit: 0,
+		runCostLimit: 0,
+	};
+	const next = await apply(value);
+	delete next.agency.initiative;
+	await apply(next);
+	expect(h.settings.get().agency.initiative).toEqual({
+		automaticReports: false,
+		goalInitiative: false,
+		memoryChanges: false,
+		curiosity: "off",
+		experience: false,
+		dailyCostLimit: 0,
+		runCostLimit: 0,
+	});
+});

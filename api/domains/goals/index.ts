@@ -9,3 +9,21 @@ export type {
 	StewardGoal,
 } from "./contracts";
 export { MAX_PROPOSED_GOALS } from "./contracts";
+export {
+	goalMemoryPosition,
+	commitGoalMemoryPosition,
+} from "./repository/memory";
+export {
+	actionBasis,
+	actionReservation,
+	actionRun,
+	advanceActionInTransaction,
+	reserveActionInTransaction,
+	reserveThoughtInTransaction,
+	pauseThoughtInTransaction,
+	pendingActions,
+	type ActionLimits,
+	type ActionIdentity,
+	type ActionRequest,
+	type ActionReservation,
+} from "./repository/action-budget";

@@ -20,6 +20,35 @@ export const curiosityMigration: Migration = {
   CREATE INDEX dialogue_curiosity_by_conversation ON dialogue_curiosity_vectors(conversation_id);`,
 };
 
+// Keep the installed 0062 schema and bytes unchanged. Historical states are
+// hints to reconciliation only. Current, authorized input determines the answers.
+export const curiosityRevisionMigration: Migration = {
+	id: "dialogue/0066-curiosity-revisions",
+	after: ["dialogue/0065-initiative-controls"],
+	sql: `CREATE TABLE dialogue_curiosity_revisions (
+    principal TEXT NOT NULL, scope_key TEXT NOT NULL, state_json TEXT NOT NULL,
+    PRIMARY KEY(principal,scope_key)
+ ) WITHOUT ROWID;`,
+};
+function readGraph(
+	db: Database,
+	{ principal, scope }: GraphScope,
+	legacy: boolean,
+) {
+	const row = db
+		.query<{ state_json: string }, string[]>(
+			legacy
+				? "SELECT state_json FROM dialogue_curiosity_graphs WHERE principal=? AND scope_key=?"
+				: "SELECT state_json FROM dialogue_curiosity_revisions WHERE principal=? AND scope_key=?",
+		)
+		.get(principal, scope);
+	if (!row) return;
+	const graph: Graph = JSON.parse(row.state_json);
+	if (graph.scope.principal !== principal || graph.scope.scope !== scope)
+		throw Error("curiosity_scope_mismatch");
+	return graph;
+}
+
 type Partition = GraphScope & { conversationId: string; snapshot: string };
 function writer(db: Database) {
 	if (!db.inTransaction) throw new Error("curiosity_transaction_required");
@@ -32,26 +61,26 @@ function clearScope(db: Database, { principal, scope }: GraphScope) {
 
 /** All operations borrow the caller's connection. The graph is not an authorization grant. */
 export const curiosityStorage = {
-	previous(db: Database, { principal, scope }: GraphScope): Graph | undefined {
-		const row = db
-			.query<{ state_json: string }, [string, string]>(
-				"SELECT state_json FROM dialogue_curiosity_graphs WHERE principal=? AND scope_key=?",
-			)
-			.get(principal, scope);
-		if (!row) return;
-		const graph: Graph = JSON.parse(row.state_json);
-		if (graph.scope.principal !== principal || graph.scope.scope !== scope)
-			throw new Error("curiosity_scope_mismatch");
-		return graph;
+	previous(db: Database, key: GraphScope): Graph | undefined {
+		return readGraph(db, key, false) ?? readGraph(db, key, true);
+	},
+	// A rollback reader may only use a legacy copy that still represents
+	// the current state. New or changed knowledge needs a down-conversion.
+	legacy(db: Database, key: GraphScope) {
+		const next = readGraph(db, key, false),
+			old = readGraph(db, key, true);
+		if (next && JSON.stringify(next) !== JSON.stringify(old))
+			throw Error("curiosity_legacy_unsafe");
+		return old;
 	},
 	save(db: Database, graph: Graph) {
 		writer(db);
 		const { principal, scope } = graph.scope;
 		const result = db
 			.query(
-				`INSERT INTO dialogue_curiosity_graphs(principal,scope_key,state_json)
+				`INSERT INTO dialogue_curiosity_revisions(principal,scope_key,state_json)
       VALUES (?,?,?) ON CONFLICT(principal,scope_key) DO UPDATE SET state_json=excluded.state_json
-      WHERE dialogue_curiosity_graphs.state_json<>excluded.state_json`,
+      WHERE dialogue_curiosity_revisions.state_json<>excluded.state_json`,
 			)
 			.run(principal, scope, JSON.stringify(graph));
 		if (result.changes) clearScope(db, graph.scope);
@@ -59,6 +88,9 @@ export const curiosityStorage = {
 	forget(db: Database, key: GraphScope) {
 		writer(db);
 		clearScope(db, key);
+		db.query(
+			"DELETE FROM dialogue_curiosity_revisions WHERE principal=? AND scope_key=?",
+		).run(key.principal, key.scope);
 		db.query(
 			"DELETE FROM dialogue_curiosity_graphs WHERE principal=? AND scope_key=?",
 		).run(key.principal, key.scope);

@@ -272,3 +272,40 @@ test("a change of a setting the host reads makes the next host, which revokes th
 		await r.close();
 	}
 }, 30_000);
+
+test("an initiative-only rebuild keeps the original owner and reconciles a running ordinary research once", async () => {
+	const r = await rebuilding();
+	const { f, host } = r;
+	try {
+		await r.out();
+		const execution = r.works()[0]!.execution_id;
+		await change(f, (s) => {
+			s.agency.initiative = {
+				memoryChanges: true,
+				goalInitiative: true,
+				automaticReports: false,
+				curiosity: "record",
+				experience: false,
+				runCostLimit: 0,
+				dailyCostLimit: 0,
+			};
+		});
+		await waitFor(() => r.made() === 2);
+		await host.attend("ao");
+		r.release();
+		await waitFor(async () => {
+			await f.advance(1000);
+			return host.inspect("ao")?.snapshot.notes.length === 1;
+		});
+		expect(r.works()).toHaveLength(1);
+		expect(r.works()[0]).toMatchObject({
+			execution_id: execution,
+			returned: 1,
+			revoked: 0,
+		});
+		expect(host.inspect("ao")!.snapshot.tickets).toHaveLength(0);
+	} finally {
+		await host.close();
+		await r.close();
+	}
+}, 30000);

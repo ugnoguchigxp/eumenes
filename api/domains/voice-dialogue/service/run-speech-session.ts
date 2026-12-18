@@ -1,6 +1,10 @@
 import type { RunSpeechDeps } from "./run-speech";
 import type { RunSpeechEvent, RunSpeechPlayed, RunPcm } from "../contracts";
-import type { Speech, SpeechChunk } from "./speech-state";
+import {
+	playbackPosition,
+	type Speech,
+	type SpeechChunk,
+} from "./speech-state";
 import { createSpeechQueue } from "./speech-queue";
 import { recordRunSpeech } from "./run-speech-record";
 import { reconcileSpeechBody, spokenPrefix } from "./spoken-text";
@@ -85,6 +89,37 @@ function emitReadyChunk(
 	});
 }
 
+const currentRequest = (turns: RunSpeechDeps["turns"], ref?: string | null) =>
+	!ref || !!(turns.liveRequest?.(ref) ?? turns.validRequest?.(ref));
+
+function currentRun(
+	deps: RunSpeechDeps,
+	runId: string,
+	screenId: string,
+	speech: Speech | undefined,
+	forPlayback: boolean,
+) {
+	const { store, turns, dialogue } = deps;
+
+	const run = dialogue.get(runId);
+	if (
+		deps.externalActive() ||
+		!run ||
+		!["queued", "running", "completed"].includes(run.status) ||
+		!turns.isPlaybackScreen?.(screenId) ||
+		!spokenBySpeaker(run, dialogue)
+	)
+		return false;
+	if (run.status === "queued") return !forPlayback;
+	const ref = store.read((db) => turns.requestFor?.(db, runId, "llm"));
+	return (
+		currentRequest(turns, ref) &&
+		[...(speech?.chunks.values() ?? [])].every((chunk) =>
+			currentRequest(turns, chunk.requestId),
+		)
+	);
+}
+
 export function createRunSpeechSession(
 	deps: RunSpeechDeps,
 	input: {
@@ -119,30 +154,20 @@ export function createRunSpeechSession(
 		else cleanups.push(stop);
 	};
 	const acknowledged = new Set<number>();
-	const currentRequest = (ref?: string | null) =>
-		!ref || !!(turns.liveRequest?.(ref) ?? turns.validRequest?.(ref));
-	const valid = (forPlayback = false) => {
-		const run = dialogue.get(runId);
-		if (
-			closed ||
-			deps.externalActive() ||
-			!run ||
-			!["queued", "running", "completed"].includes(run.status) ||
-			!turns.isPlaybackScreen?.(screenId) ||
-			!spokenBySpeaker(run, dialogue)
-		)
-			return false;
-		if (run.status === "queued") return !forPlayback;
-		const ref = store.read((db) => turns.requestFor?.(db, runId, "llm"));
-		return (
-			currentRequest(ref) &&
-			[...(speech?.chunks.values() ?? [])].every((chunk) =>
-				currentRequest(chunk.requestId),
-			)
-		);
-	};
+	const valid = (forPlayback = false) =>
+		!closed && currentRun(deps, runId, screenId, speech, forPlayback);
 	async function record(full: boolean) {
-		await recordRunSpeech(deps, runId, heardText(past, speech), full);
+		const heard = speech?.played ?? [];
+		const position = playbackPosition(screenId, heard);
+		await recordRunSpeech(
+			deps,
+			runId,
+			heardText(past, speech),
+			full,
+			adopted && (!full || position?.position === heard.length)
+				? position
+				: undefined,
+		);
 	}
 	function close(reason?: string) {
 		if (closed) return;
@@ -260,7 +285,7 @@ export function createRunSpeechSession(
 				return result;
 			},
 			async publish(chunk, _result, accept) {
-				if (!canSpeak() || !currentRequest(chunk.requestId))
+				if (!canSpeak() || !currentRequest(turns, chunk.requestId))
 					throw new Error("permission_revoked");
 				accept();
 				return true;

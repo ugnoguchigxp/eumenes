@@ -1,3 +1,7 @@
+import {
+	reportMessageInTransaction,
+	reportsForMessage,
+} from "../../domains/dialogue";
 import { SAID_KEPT } from "eumenes-agency/agenda";
 import { workRoot } from "./always-on-flow";
 import { wordsOf } from "./always-on-feed";
@@ -15,6 +19,18 @@ export function recoverAgendaScope(
 	now: number,
 ) {
 	if (!deps.state) return;
+	for (const item of c.agent.view().items) {
+		const ref = item.report;
+		if (!ref) continue;
+		const id = deps.store.read((db) =>
+			reportMessageInTransaction(db, {
+				conversationId: c.id,
+				scope: c.scope,
+				ref,
+			}),
+		);
+		if (id && c.agent.commitReports(id, [ref], now)) c.revision++;
+	}
 	const pendingItems = new Set(c.agent.view().items.map((item) => item.id));
 	const alive = deps.store.read((db) =>
 		c.tickets.filter(
@@ -50,15 +66,23 @@ export function recallConversation(
 		.read((db) =>
 			recent.flatMap((m) => {
 				const words = wordsOf(deps, db, m.id);
-				return words ? [words] : [];
+				return words && c.agent.available([m.id])
+					? [
+							{
+								...words,
+								refs: reportsForMessage(db, c.id, m.id).map((r) => r.resultRef),
+							},
+						]
+					: [];
 			}),
 		)
 		.slice(-SAID_KEPT);
-	for (const { message: m, text } of read) {
+	for (const { message: m, text, refs } of read) {
 		const at = Date.parse(m.createdAt);
 		if (!Number.isFinite(at)) continue;
 		c.agent.observe({
 			id: m.id,
+			refs,
 			who: m.role === "user" ? "user" : "reply",
 			text,
 			at,

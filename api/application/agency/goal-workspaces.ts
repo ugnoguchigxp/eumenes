@@ -24,6 +24,14 @@ const registry = z.array(
 		readablePaths: z.array(z.string().min(1)).min(1),
 		writablePaths: z.array(z.string().min(1)),
 		checks: z.array(checkRegistration),
+		// A host administrator may bind a worst-case quote to a registered
+		// workspace. No estimate is inferred from names, model choice or user text.
+		limits: z
+			.strictObject({
+				maxCost: z.int().nonnegative().max(1000000),
+				durationMs: z.int().positive().max(90000),
+			})
+			.optional(),
 		policyCheckRefs: z.array(z.string().min(1)).default([]),
 	}),
 );
@@ -130,6 +138,7 @@ export function createGoalWorkspaceRegistry(raw: string | undefined) {
 					version: 1,
 					workspaceRef: workspace.ref,
 					basis: { kind: "policy", revision: revisionId },
+					...(workspace.limits && { limits: workspace.limits }),
 					// A read-only policy is not tied to a commit: work and checks read the HEAD of their moment.
 					baselineCommit: READ_POLICY_BASELINE,
 					readablePaths: workspace.readablePaths.map((path) =>
@@ -216,6 +225,7 @@ export function createGoalWorkspaceRegistry(raw: string | undefined) {
 					version: 1,
 					workspaceRef: workspace.ref,
 					basis: { kind: "message", sourceRefs: [sourceRef] },
+					...(workspace.limits && { limits: workspace.limits }),
 					baselineCommit: revision(root),
 					readablePaths: read,
 					writablePaths: write,

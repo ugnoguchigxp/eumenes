@@ -33,8 +33,10 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 	const graph = pkg.exports?.["./graph"];
 	const search = pkg.exports?.["./search"];
 	const entries = search ? 3 : graph ? 2 : 1;
-	const graphAPI =
-		"inspectGraph,measurementGraph,propositionId,reconcileGraph,reviewEvidence,selectInquiry";
+	const current = pkg.version === "0.4.1-rc.1" || pkg.version === "0.4.0";
+	const graphAPI = current
+		? "compileGraph,createCatalog,inspectGraph,measurementGraph,propositionId,reconcileGraph,reconcileIncremental,reconcilePartitioned,reviewEvidence,selectInquiry"
+		: "inspectGraph,measurementGraph,propositionId,reconcileGraph,reviewEvidence,selectInquiry";
 	if (
 		pkg.name !== "eumenes-curiosity" ||
 		typeof pkg.version !== "string" ||
@@ -44,7 +46,7 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 		pkg.exports?.["."]?.default !== "./dist/index.js" ||
 		Object.keys(pkg.exports).length !== entries ||
 		(pkg.version === "0.2.0" && !graph) ||
-		(pkg.version === "0.3.0" && !search) ||
+		((pkg.version === "0.3.0" || current) && !search) ||
 		(search &&
 			(!graph ||
 				Object.keys(search).length !== 2 ||
@@ -118,6 +120,22 @@ export async function inspectCuriosity(archive: Uint8Array, expected: string) {
 	)
 		throw new Error("curiosity_unexpected_file");
 	return { version: pkg.version as string, sha256, manifest, files };
+}
+
+/** Migration tests need both verified engines in one process. Extract
+ * only the inspected graph runtime under separate caller-owned temp roots. */
+export async function loadVerifiedGraph(
+	archive: Uint8Array,
+	expected: string,
+	dir: string,
+) {
+	const { files } = await inspectCuriosity(archive, expected);
+	for (const [file, body] of files)
+		if (/^package\/dist\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.js$/.test(file))
+			await Bun.write(join(dir, file), body);
+	return (await import(
+		join(dir, "package/dist/graph/index.js")
+	)) as typeof import("eumenes-curiosity/graph");
 }
 
 export async function verifyCuriosity(path: string, expected: string) {

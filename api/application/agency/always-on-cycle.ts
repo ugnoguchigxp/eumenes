@@ -1,3 +1,8 @@
+import {
+	collectGoalWork,
+	observeAssignments,
+} from "./always-on-assignment-results";
+import { controlFor, scopeControl } from "./initiative-control";
 import type { Database } from "bun:sqlite";
 import {
 	keepDecisionInputs,
@@ -11,7 +16,7 @@ import {
 } from "eumenes-agency/agenda";
 import { getLogger } from "../../infrastructure/logger";
 import { toErrorCode } from "../../infrastructure/error-code";
-import { assignmentNoteId, assignmentVersion } from "./assignment-references";
+import { assignmentNoteId } from "./assignment-references";
 import { appendAssistantMessage } from "./speech";
 import { currentInput } from "./input";
 import { adoptNoteSearch, noteInputsCurrent } from "./note-provenance";
@@ -37,21 +42,12 @@ import { holdAwayMaterial } from "./always-on-presence";
 import type { ScopePatch } from "./always-on-checkpoint";
 import {
 	baseRef,
+	commitReportInTransaction,
 	type AgendaNote,
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
-import {
-	assignmentViews,
-	workObservation,
-	type WorkObservation,
-} from "./work-observation";
-import {
-	goalNote,
-	goalNoteId,
-	offerGoalItems,
-	type GoalWorkView,
-} from "./goal-assignments";
+import { workObservation, type WorkObservation } from "./work-observation";
 
 const log = getLogger("agency");
 
@@ -73,7 +69,7 @@ type CycleHost = {
 	/** Resolves when the user of the scope is free again (true), or the scope or the host is gone (false). */
 	idle(c: AgendaScope): Promise<boolean>;
 };
-type ResultHost = Pick<CycleHost, "deps" | "convs" | "now"> & {
+export type ResultHost = Pick<CycleHost, "deps" | "convs" | "now"> & {
 	conv(id: string): AgendaScope;
 	saveInTransaction(db: Database, patch: Map<string, ScopePatch>): void;
 	collected(): void;
@@ -162,9 +158,11 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 	try {
 		do {
 			c.again = false;
-			if (!mayStep(host, c)) break;
+			if (!mayStep(host, c) || controlFor(deps, c.id, now()).all) break;
 			await host.refresh(c);
 			if (!mayStep(host, c)) break;
+			const control = controlFor(deps, c.id, now());
+			if (control.all) break;
 			const generation = c.generation;
 			const ordinal = deps.store.read((db) =>
 				deps.conversation.latestOrdinalInTransaction(db, c.id),
@@ -192,7 +190,10 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 					now(),
 					() => ({
 						busy: busy(c) || !on(),
-						promisedOnly: stepsPromisedOnly(c, active(), () => work),
+						promisedOnly:
+							control.experience || stepsPromisedOnly(c, active(), () => work),
+						requestsOnly: control.experience,
+						speechStopped: control.speech,
 					}),
 					controller.signal,
 				);
@@ -206,9 +207,19 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			observeStep(c, out);
 			stepThoughts(c, out);
 			const current = () => on() && convs.get(c.id) === c;
+			const admits = (db: Database) => {
+				const activeControl = scopeControl(db, c.id, now());
+				return (
+					!activeControl.all &&
+					activeControl.version === control.version &&
+					agendaSettingsKey(deps.settings.inTransaction(db)) === before
+				);
+			};
 			// A line is for the conversation as the step saw it; a user who is busy only delays it.
 			const speech = (db: Database) =>
 				!current() ||
+				control.speech ||
+				!admits(db) ||
 				pausedIn(deps, db, c.id) ||
 				c.generation !== generation ||
 				controller.signal.aborted ||
@@ -224,7 +235,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 						? "busy"
 						: "ok";
 			for (const ticket of out.tickets)
-				await handleTicket(host, c, ticket, current, speech);
+				await handleTicket(host, c, ticket, current, speech, admits);
 			c.revision++;
 			await host.save().catch((error) =>
 				log.warn("agency.checkpoint_failed", {
@@ -254,6 +265,7 @@ async function handleTicket(
 	ticket: AgendaTicket,
 	current: () => boolean,
 	speech: (db: Database) => "ok" | "stale" | "busy",
+	admits: (db: Database) => boolean,
 ) {
 	const { deps, now } = host;
 	if (ticket.kind === "research") {
@@ -263,7 +275,7 @@ async function handleTicket(
 				deps,
 				c,
 				ticket,
-				current: (db) => current() && !pausedIn(deps, db, c.id),
+				current: (db) => current() && admits(db) && !pausedIn(deps, db, c.id),
 				save: host.save,
 				now,
 			});
@@ -356,6 +368,11 @@ async function handleTicket(
 			});
 			deliveredAt = at;
 			observeSpeech(c, ticket, delivered);
+			// A routed proposal has no stored transcript ID yet. Keep the promise open across recovery.
+			if (delivered === "routed" && ticket.reportRefs?.length) {
+				if (c.draftInput?.itemId === ticket.itemId) delete c.draftInput;
+				return;
+			}
 			// What it promised, written into the conversation in charge, waits for a welcome back (a Live line is heard
 			// by the user speaking with it).
 			if (delivered === "appended" && c.id === host.active())
@@ -475,6 +492,7 @@ export async function collectAgendaResults(host: ResultHost) {
 				continue;
 			}
 			const completion =
+				!scopeControl(db, c.id, now()).speech &&
 				ticket.assignment &&
 				"completionMessage" in r &&
 				typeof r.completionMessage === "string"
@@ -528,16 +546,32 @@ export async function collectAgendaResults(host: ResultHost) {
 			const p = patchOf();
 			p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
 			if (note) p.notes = keepNotes([...p.notes, note]);
-			if (note && completion) {
+			if (note && completion?.trim()) {
+				const messageId = speechId(c, `report:${ticket.id}`);
+				const ref = {
+					requestId: ticket.itemId,
+					resultRef: "note:" + note.id,
+					resultRevision: noteRef(note).revision!,
+				};
+				if (
+					commitReportInTransaction(
+						db,
+						{ conversationId: c.id, scope: c.scope, ref },
+						messageId,
+					) !== messageId
+				)
+					throw new Error("report_conflict");
 				appendAssistantMessage(deps, db, {
 					conversationId: c.id,
-					messageId: speechId(c, `report:${ticket.id}`),
+					messageId,
 					text: completion,
 					at: note.at,
 					ticket: { findingWorkRefs: [ticket.id] },
 					input: { sources: ticket.inputs, complete: true },
 				});
 				(p.closedItems ??= new Set()).add(ticket.itemId);
+			} else {
+				(p.settled ??= new Map()).set(ticket.itemId, { note, at: now() });
 			}
 			adopted.push({
 				c,
@@ -546,7 +580,7 @@ export async function collectAgendaResults(host: ResultHost) {
 				itemId: ticket.itemId,
 				status: good ? "succeeded" : "failed",
 				note,
-				reported: !!(note && completion),
+				reported: !!(note && completion?.trim()),
 			});
 		}
 		if (patch.size) saveInTransaction(db, patch);
@@ -591,7 +625,19 @@ export async function collectAgendaResults(host: ResultHost) {
 			status: a.status,
 			note: a.note ? noteRef(a.note) : null,
 		});
-		if (a.reported && a.note) a.c.agent.noteUsed(a.note.id, at);
+		if (a.reported && a.note) {
+			a.c.agent.commitReports(
+				speechId(a.c, `report:${a.ticketId}`),
+				[
+					{
+						requestId: a.itemId,
+						resultRef: "note:" + a.note.id,
+						resultRevision: noteRef(a.note).revision!,
+					},
+				],
+				at,
+			);
+		}
 		// A ticket the running agent does not know (a restart took its item) leaves the item waiting: the
 		// agent asks again, and the result is told then.
 		const waiting = a.c.agent
@@ -646,154 +692,4 @@ export function isPersonTerminalInterrupt(summary: string): boolean {
 	} catch {
 		return false;
 	}
-}
-
-/** A changed progress or question of an assignment is told to the agent; a question that came or went wakes it. */
-function tellObserved(
-	c: AgendaScope,
-	ticket: AgendaResearchTicket,
-	at: number,
-	progress: string | null,
-	question: string | null,
-	version?: string,
-) {
-	const key = JSON.stringify([progress, question, version]);
-	const before = c.observed.get(ticket.id);
-	if (before === key) return;
-	c.observed.set(ticket.id, key);
-	c.agent.assignmentObserved({
-		ticketId: ticket.agentTicketId,
-		at,
-		progress,
-		question,
-	});
-	// Progress alone is shown to the next reply as it is; a question that came or went is the agent's to act on.
-	const [, asked, prior] =
-		before === undefined ? [null, null, null] : JSON.parse(before);
-	if (asked === question && (!question || prior === (version ?? null))) return;
-	c.revision++;
-	c.kick();
-}
-
-/**
- * Registered goals as the agent's assignments: each goal of a conversation becomes its item, what the goal shows now
- * is told to the agent like an assignee's. Handing the report to the agent leaves it pending until message commit.
- * A goal that went (withdrawn, revised, forgotten) ends its item quietly.
- */
-async function collectGoalWork(host: ResultHost) {
-	const { deps, convs, now } = host;
-	const work = deps.goalWork;
-	if (!work) return;
-	const views = deps.store.read((db) => work.viewsInTransaction(db));
-	const viewOf = (c: AgendaScope, ticket: AgendaResearchTicket) =>
-		views.find(
-			({ goalId, revision, conversationId }) =>
-				conversationId === c.id &&
-				goalId === ticket.goal!.goalId &&
-				revision === ticket.goal!.revision,
-		);
-	const reported: {
-		c: AgendaScope;
-		ticket: AgendaResearchTicket;
-		view: GoalWorkView;
-	}[] = [];
-	for (const c of convs.values()) {
-		if (offerGoalItems(c, views, now())) {
-			c.revision++;
-			c.kick();
-		}
-		for (const ticket of c.tickets.filter(({ goal }) => goal)) {
-			const view = viewOf(c, ticket);
-			if (!view) {
-				c.tickets = c.tickets.filter((t) => t !== ticket);
-				c.observed.delete(ticket.id);
-				c.agent.assignmentEnded({
-					itemId: ticket.itemId,
-					at: now(),
-					status: "dropped",
-				});
-				c.revision++;
-				c.kick();
-			} else if (view.report) reported.push({ c, ticket, view });
-			else
-				tellObserved(
-					c,
-					ticket,
-					now(),
-					view.progress,
-					view.question?.prompt ?? null,
-					view.question?.ref,
-				);
-		}
-	}
-	if (!reported.length) return;
-	const adopted: {
-		c: AgendaScope;
-		ticket: AgendaResearchTicket;
-		note: AgendaNote;
-	}[] = [];
-	const patch = new Map<string, ScopePatch>();
-	await deps.store.write((db) => {
-		adopted.length = 0;
-		patch.clear();
-		const current = work.viewsInTransaction(db);
-		for (const { c, ticket, view } of reported) {
-			const id = goalNoteId(view);
-			if (!current.some((item) => item.report && goalNoteId(item) === id))
-				continue;
-			const existing = c.notes.find((item) => item.id === id);
-			let note = existing ?? goalNote(ticket, view, now());
-			if (!existing && deps.noteDocuments)
-				note = withNoteDocument(note, startNoteDocument(deps, db, c.id, note));
-			const p = patch.get(c.id) ?? {
-				tickets: [...c.tickets],
-				notes: [...c.notes],
-			};
-			patch.set(c.id, p);
-			p.tickets = p.tickets.filter((t) => t.id !== ticket.id);
-			if (!existing) p.notes = keepNotes([...p.notes, note]);
-			adopted.push({ c, ticket, note });
-		}
-		host.saveInTransaction(db, patch);
-	});
-	for (const { c, ticket, note } of adopted) {
-		c.tickets = c.tickets.filter((t) => t.id !== ticket.id);
-		c.observed.delete(ticket.id);
-		if (!c.notes.some((item) => item.id === note.id))
-			holdNote(c, keepNotes([...c.notes, note]));
-		const at = now();
-		think(c, at, "researched", `${note.title}: ${note.summary}`);
-		c.agent.researchReturned({
-			ticketId: ticket.agentTicketId,
-			at,
-			status: "succeeded",
-			note: noteRef(note),
-		});
-		c.revision++;
-		c.kick();
-	}
-}
-
-/**
- * What each running assignment's owner shows now (its progress, a question for the user), told to the agent when it
- * changes: the agent's state shows it to every reply, and a new question is the agent's to ask.
- */
-function observeAssignments(host: ResultHost) {
-	const { deps, convs, now } = host;
-	const seen = deps.store.read((db) =>
-		[...convs.values()].flatMap((c) =>
-			assignmentViews(deps, db, c).map(({ ticket, view }) => ({
-				c,
-				ticket,
-				progress: view.progress?.summary ?? null,
-				version: assignmentVersion(view),
-				question:
-					view.status === "waiting_user"
-						? (view.question?.prompt ?? null)
-						: null,
-			})),
-		),
-	);
-	for (const { c, ticket, progress, question, version } of seen)
-		tellObserved(c, ticket, now(), progress, question, version);
 }

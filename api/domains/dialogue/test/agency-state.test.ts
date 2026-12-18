@@ -23,6 +23,7 @@ import {
 	saveAgencyFeed,
 	saveAgencyLastSign,
 } from "../repository/agency";
+import { discoveryMigration } from "../repository/discovery";
 import { createAgencyStatePort } from "../service/agency-state";
 function fixture() {
 	const db = new Database(":memory:");
@@ -31,6 +32,7 @@ function fixture() {
 	db.exec(agencyActionsMigration);
 	db.exec(agencyNotesMigration.sql);
 	db.exec(agencyRefusalsMigration.sql);
+	db.exec(discoveryMigration.sql);
 	const record = {
 		conversationId: "c",
 		epoch: 0,
@@ -52,9 +54,11 @@ test("forget fences late checkpoints and removes their saved bodies", () => {
 	const { db, record } = fixture();
 	try {
 		const p = createAgencyStatePort({ now: () => 2 });
-		expect(
-			p.forgetInTransaction(db, { messageIds: [], itemIds: ["m1"] }),
-		).toEqual(["c"]);
+		const forget = () =>
+			p.forgetInTransaction(db, { messageIds: [], itemIds: ["m1"] });
+		expect(forget).toThrow("discovery_writer_required");
+		expect(agencyRecords(db)).toHaveLength(1);
+		expect(db.transaction(forget).immediate()).toEqual(["c"]);
 		expect(agencyEpoch(db, "c")).toBe(1);
 		expect(saveAgency(db, record, 3)).toBe(false);
 		expect(agencyRecords(db)).toEqual([]);

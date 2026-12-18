@@ -22,12 +22,20 @@ CREATE INDEX web_note_runs_active ON web_note_runs(state, deadline);
 		sql: `ALTER TABLE web_note_runs RENAME COLUMN conversation_id TO owner_key;
 ALTER TABLE web_note_runs ADD COLUMN owner_kind TEXT NOT NULL DEFAULT 'conversation' CHECK(owner_kind IN ('conversation','goal'));`,
 	},
+	{
+		id: "web-note/0003-discovery-owner",
+		after: ["web-note/0002-owner"],
+		sql: `ALTER TABLE web_note_runs RENAME COLUMN owner_kind TO previous_owner_kind;
+ALTER TABLE web_note_runs ADD COLUMN owner_kind TEXT NOT NULL DEFAULT 'conversation' CHECK(owner_kind IN ('conversation','goal','discovery'));
+UPDATE web_note_runs SET owner_kind=previous_owner_kind WHERE previous_owner_kind<>'conversation';
+ALTER TABLE web_note_runs DROP COLUMN previous_owner_kind;`,
+	},
 ];
 
 export type RunRow = {
 	id: string;
 	owner_key: string;
-	owner_kind: "conversation" | "goal";
+	owner_kind: "conversation" | "goal" | "discovery";
 	state: ExecutionStatus;
 	revision: number;
 	deadline: number;

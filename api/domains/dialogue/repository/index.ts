@@ -1,6 +1,9 @@
+import { discoveryMigration } from "./discovery";
+import { initiativeMigration } from "./initiative";
+import { reportMigration } from "./reports";
 import { retireModeling } from "./retired-models";
 import { forgetHiddenMigration } from "./forget-hidden";
-import { curiosityMigration } from "./curiosity";
+import { curiosityRevisionMigration, curiosityMigration } from "./curiosity";
 import { workIntakeMigration } from "./work-intake";
 import { sessionMessagesMigration } from "./session-messages";
 import { specialistAdoptionMigration } from "./answer-adoption";
@@ -610,6 +613,10 @@ CREATE TABLE dialogue_search_offers (
 	specialistAskedMigration,
 	retireModeling,
 	curiosityMigration,
+	curiosityRevisionMigration,
+	discoveryMigration,
+	reportMigration,
+	initiativeMigration,
 ];
 
 /** A screen's form submit names its toolchain; only such a run writes the column. */

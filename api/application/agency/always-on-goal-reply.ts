@@ -37,6 +37,7 @@ type Listed = {
 		goal: { goalId: string; revision: number } | null;
 		designNoteId?: string | null;
 		designDigest?: string | null;
+		progressVersion?: number;
 	}>;
 };
 
@@ -66,6 +67,7 @@ export function goalMemoryTools(
 	// A conversation that offers no `memory` (it has no steward) still has its goals: the tool is offered for them.
 	const offered = base.tools.some((tool) => tool.name === MEMORY);
 	return {
+		...base,
 		tools: offered ? base.tools : [...base.tools, MEMORY_REQUEST_TOOL],
 		async call(call, signal) {
 			const asked = goalCall(call);
@@ -95,6 +97,7 @@ export function goalMemoryTools(
 						slot: goal.slot ?? null,
 						desiredState: goal.desiredState,
 						priority: goal.priority ?? null,
+						...(goal.deadline ? { deadline: goal.deadline } : {}),
 						quote,
 						...work,
 					},
@@ -117,11 +120,19 @@ export function goalMemoryTools(
 				"update_goal",
 				{
 					action: goal.action,
+					...(goal.criterionIds
+						? {
+								criterionIds: goal.criterionIds,
+								progressVersion: row.progressVersion,
+							}
+						: {}),
+					...(goal.memoryRef ? { memoryRef: goal.memoryRef } : {}),
 					slot: row.slot,
 					goalId: row.goal.goalId,
 					revision: row.goal.revision,
 					design: design.design,
 					desiredState: goal.desiredState ?? null,
+					...(goal.deadline ? { deadline: goal.deadline } : {}),
 					priority: goal.priority ?? null,
 					quote,
 					...work,

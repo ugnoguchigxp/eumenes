@@ -1,3 +1,9 @@
+import {
+	authorizedGoalEvidence,
+	createGoalMemoryObserver,
+	type GoalMemoryPort,
+} from "./goal-memory";
+import type { InitiativeState } from "../../domains/dialogue/contracts";
 import type { Database } from "bun:sqlite";
 import type { PendingAgencyCalls } from "./llm-port";
 import {
@@ -71,6 +77,12 @@ export type OwnerResult =
 	| { status: "known"; observation: GoalObservation };
 /** The owner must deduplicate starts on attempt.dispatchId. Only an authoritative negative lookup is absent. */
 export interface GoalOwnerPort {
+	quoteInTransaction?(
+		db: Database,
+		row: GoalProgress,
+		attempt: GoalAttempt,
+		permit: GoalPermit,
+	): { cost: number; durationMs: number } | null;
 	startInTransaction(
 		db: Database,
 		progress: GoalProgress,
@@ -98,6 +110,12 @@ export interface GoalOwnerPort {
 	wake(): void;
 }
 export interface GoalProgressPorts {
+	readonly memoryChanges?: GoalMemoryPort;
+	readonly actionLimits?: (
+		db: Database,
+		row: GoalProgress,
+	) => import("../../domains/goals").ActionLimits | null;
+	readonly initiative?: (db: Database, row: GoalProgress) => InitiativeState;
 	readonly store: SqliteStore;
 	readonly goals: GoalStore;
 	readonly queue: QueueService;
@@ -191,8 +209,15 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 	const cancelled = new Set<string>();
 	const control = (db: Database, row: GoalProgress) =>
 		goals.goalScopeControlInTransaction(db, goalAccess(row), row.ledgerScope);
+	const pausedThrough = (db: Database, row: GoalProgress) => {
+		const rules = ports.initiative?.(db, row);
+		return Math.max(
+			control(db, row)?.allUntilMs ?? 0,
+			rules?.all ? (rules.nextAt ?? Number.MAX_SAFE_INTEGER) : 0,
+		);
+	};
 	const stopped = (db: Database, row: GoalProgress) =>
-		!ports.enabled(db) || (control(db, row)?.allUntilMs ?? 0) > now();
+		!ports.enabled(db) || pausedThrough(db, row) > now();
 	const slotTurn = (db: Database, row: GoalProgress) =>
 		slotTurnByPriority(db, ports, row, stopped);
 	const scopeAllowed = (db: Database, row: GoalProgress) =>
@@ -212,6 +237,8 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 				{
 					...ports,
 					ownerAvailable: (owner) => Object.hasOwn(ports.owners, owner),
+					evidenceCurrent: authorizedGoalEvidence(db, ports, row, now()),
+					controlVersion: ports.initiative?.(db, row).version,
 					nowMs: now(),
 				},
 				row,
@@ -243,7 +270,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 			progressVersion: row.progressVersion,
 		};
 		const pausedUntil =
-			row.currentWorkId || cleanup ? 0 : (control(db, row)?.allUntilMs ?? 0);
+			row.currentWorkId || cleanup ? 0 : pausedThrough(db, row);
 		try {
 			const { job } = queue.enqueueInTransaction(db, {
 				scope,
@@ -299,7 +326,10 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 		cycle?: Partial<GoalCycle>,
 		proof?: GoalProof,
 	) {
-		const hold = note === thoughtLimitReached || note === workDeclined;
+		const hold =
+			note === thoughtLimitReached ||
+			note === workDeclined ||
+			note.startsWith("goal_action_hold");
 		// The step is cleared below; this line keeps which step could not go on, for the goal's later reading.
 		log.warn("agency.goal_parked", {
 			reason: note,
@@ -395,7 +425,9 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 		}),
 	);
 
+	const observer = createGoalMemoryObserver(ports, advance, now);
 	const recovery = createGoalRecovery(ports, {
+		observer,
 		advance,
 		scopeAllowed,
 		slotTurn,
@@ -413,6 +445,8 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 
 	return {
 		...recovery,
+		notifyMemoryInTransaction: observer.notifyMemoryInTransaction,
+		setConditionInTransaction: observer.setConditionInTransaction,
 		wake,
 		submitInTransaction: submit,
 		notifyWorkInTransaction: acceptObservation,

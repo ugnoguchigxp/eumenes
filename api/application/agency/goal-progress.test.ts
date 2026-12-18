@@ -678,198 +678,227 @@ test("an old unfinished owner hands an unmet goal to real read after its final r
 	}
 });
 
-test.skipIf(process.platform !== "darwin")(
-	"accepted edits require a new independent check and a mismatch returns to editing",
-	async () => {
-		const root = realpathSync(mkdtempSync(join(tmpdir(), "goal-fresh-proof-")));
-		const a = join(root, "a.json");
-		const b = join(root, "b.json");
-		writeFileSync(a, '{"value":1}');
-		writeFileSync(b, '{"value":0}');
-		const git = (...args: string[]) =>
-			execFileSync("git", ["-C", root, ...args], { stdio: "ignore" });
-		git("init", "-q");
-		git("add", ".");
-		git(
-			"-c",
-			"user.name=Fixture",
-			"-c",
-			"user.email=test@example.invalid",
-			"-c",
-			"commit.gpgsign=false",
-			"commit",
-			"-qm",
-			"baseline",
-		);
-		const registry = createGoalWorkspaceRegistry(
-			JSON.stringify([
-				{
-					ref: "registered",
-					root,
-					readablePaths: ["a.json", "b.json"],
-					writablePaths: ["b.json"],
-					checks: ["a", "b"].map((ref) => ({
-						ref,
-						description: "Check the saved value",
-						command: "/bin/cat",
-						args: [ref + ".json"],
-						cwd: root,
-						acceptance: true,
-						expectedJson: { value: 1 },
-					})),
-				},
-			]),
-		);
-		let verification: ReturnType<typeof createGoalVerification>;
-		let edits = 0;
-		const verified: string[][] = [];
-		const f = fixture(
-			(snapshot) => {
-				if (
-					snapshot.criteria.length === 2 &&
-					snapshot.criteria[0]?.status === "passed" &&
-					edits < 2 &&
-					!snapshot.verificationRequired
-				)
-					return { ...choice("write"), criterionIds: ["root.1"] };
-				if (edits) {
-					expect(snapshot.verificationRequired).toEqual({
-						attemptRef: snapshot.attempts.at(-1)!.ref,
-						criterionIds: ["root", "root.1"],
-					});
-					expect(snapshot.capabilities).toHaveLength(0);
-				}
-				const criterionIds = snapshot.criteria
-					.filter(({ status }) => status === "open")
-					.map(({ id }) => id);
-				verified.push(criterionIds);
-				return {
-					kind: "verify",
-					criterionIds,
-					checks: criterionIds.map((criterionId) => ({
-						criterionId,
-						checkRef: criterionId === "root" ? "a" : "b",
-						evidenceRefs: [],
-					})),
-				};
-			},
-			{
-				surface: (_db, row) => ({
-					watches: [],
-					capabilities: [capability("write")],
-					verifyAfter: ["write"],
-					checks: [
-						{
-							ref: "a",
-							description: "A",
-							criterionIds: [row.state.criteria[0]!.id],
-						},
-						{
-							ref: "b",
-							description: "B",
-							criterionIds: [row.state.criteria[1]?.id ?? "root"],
-						},
-					],
-				}),
-				verify: (db, row) => verification.verify(db, row),
-				verificationCurrent: (db, row, checks) =>
-					verification.verificationCurrent(db, row, checks),
-				staleVerificationEvidence: (db, row) =>
-					verification.staleVerificationEvidence(db, row),
-				owners: {
-					runner: {
-						startInTransaction(_db, _row, attempt) {
-							edits++;
-							writeFileSync(b, JSON.stringify({ value: edits === 1 ? 2 : 1 }));
-							return {
-								status: "known",
-								observation: {
-									producer: attempt.owner,
-									ref: attempt.dispatchId,
-									version: "1",
-									digest: "edited",
-									attempt: {
-										id: attempt.id,
-										dispatchId: attempt.dispatchId,
-										ownerWorkId: attempt.dispatchId,
-										ownerRevision: 1,
-										outcome: "succeeded",
-										observed: "File changed",
-										resultRef: attempt.dispatchId,
-									},
-								},
-							};
-						},
-						lookupInTransaction: () => ({ status: "absent" }),
-						cancelInTransaction: () => true,
-						wake() {},
-					},
-				},
-			},
-		);
-		verification = createGoalVerification({
-			goals: f.goals,
-			workspaces: registry,
-			sourcesCurrent: () => true,
-		});
-		try {
-			const key = await f.register();
-			await f.store.write((db) => {
-				const permit = registry.resolve(
+for (const metered of [false, true])
+	test.skipIf(process.platform !== "darwin")(
+		(metered ? "metered queue: " : "") +
+			"accepted edits require a new independent check and a mismatch returns to editing",
+		async () => {
+			const root = realpathSync(
+				mkdtempSync(join(tmpdir(), "goal-fresh-proof-")),
+			);
+			const a = join(root, "a.json");
+			const b = join(root, "b.json");
+			writeFileSync(a, '{"value":1}');
+			writeFileSync(b, '{"value":0}');
+			const git = (...args: string[]) =>
+				execFileSync("git", ["-C", root, ...args], { stdio: "ignore" });
+			git("init", "-q");
+			git("add", ".");
+			git(
+				"-c",
+				"user.name=Fixture",
+				"-c",
+				"user.email=test@example.invalid",
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"-qm",
+				"baseline",
+			);
+			const registry = createGoalWorkspaceRegistry(
+				JSON.stringify([
 					{
-						workspaceRef: "registered",
-						mode: "edit",
-						quote: "Quote",
+						ref: "registered",
+						...(metered && { limits: { maxCost: 0, durationMs: 5000 } }),
+						root,
 						readablePaths: ["a.json", "b.json"],
 						writablePaths: ["b.json"],
-						checkRefs: ["a", "b"],
+						checks: ["a", "b"].map((ref) => ({
+							ref,
+							description: "Check the saved value",
+							command: "/bin/cat",
+							args: [ref + ".json"],
+							cwd: root,
+							acceptance: true,
+							expectedJson: { value: 1 },
+						})),
 					},
-					"words",
-				)!;
-				const grant = f.goals.authorizeWorkInTransaction(db, access, key, {
-					...permit,
-					toolchainRevisionId: "runner:1",
-					operationKey: "grant",
-				});
-				const adopted = f.goals.adoptGoalCriteriaInTransaction(
-					db,
-					access,
-					key,
-					{
-						expectedVersion: grant.progress.progressVersion,
-						source: original,
-						criteria: [{ text: "Condition B", sourceQuote: original }],
-						design: { id: "design", digest: "content" },
-					},
-				);
-				if (adopted.status !== "applied")
-					throw new Error("goal_design_fixture");
-				f.progress.submitInTransaction(db, adopted.progress);
-			});
-			f.advance(GOAL_ANALYSIS_MS);
-			await f.until(() => f.state(key).phase === "completed");
-			expect(edits).toBe(2);
-			expect(verified).toEqual([
-				["root", "root.1"],
-				["root", "root.1"],
-				["root", "root.1"],
-			]);
-			expect(f.state(key).state.criteria.map(({ status }) => status)).toEqual([
-				"passed",
-				"passed",
-			]);
-			const reports = f.store.read((db) =>
-				f.goals.goalReportsInTransaction(db, access),
+				]),
 			);
-			expect(reports).toHaveLength(1);
-			expect(reports[0]?.report.criteria).toHaveLength(2);
-		} finally {
-			await f.close();
-			rmSync(root, { recursive: true, force: true });
-		}
-	},
-	10_000,
-);
+			let verification: ReturnType<typeof createGoalVerification>;
+			let edits = 0;
+			const verified: string[][] = [];
+			const f = fixture(
+				(snapshot) => {
+					if (
+						snapshot.criteria.length === 2 &&
+						snapshot.criteria[0]?.status === "passed" &&
+						edits < 2 &&
+						!snapshot.verificationRequired
+					)
+						return { ...choice("write"), criterionIds: ["root.1"] };
+					if (edits) {
+						expect(snapshot.verificationRequired).toEqual({
+							attemptRef: snapshot.attempts.at(-1)!.ref,
+							criterionIds: ["root", "root.1"],
+						});
+						expect(snapshot.capabilities).toHaveLength(0);
+					}
+					const criterionIds = snapshot.criteria
+						.filter(({ status }) => status === "open")
+						.map(({ id }) => id);
+					verified.push(criterionIds);
+					return {
+						kind: "verify",
+						criterionIds,
+						checks: criterionIds.map((criterionId) => ({
+							criterionId,
+							checkRef: criterionId === "root" ? "a" : "b",
+							evidenceRefs: [],
+						})),
+					};
+				},
+				{
+					...(metered && {
+						actionLimits: () => ({
+							timeZone: "Asia/Tokyo",
+							durationMs: 90_000,
+							dailyLimit: 2,
+							maxConcurrent: 1,
+							dailyCostLimit: 0,
+							runCostLimit: 0,
+						}),
+					}),
+					surface: (_db, row) => ({
+						watches: [],
+						capabilities: [capability("write")],
+						verifyAfter: ["write"],
+						checks: [
+							{
+								ref: "a",
+								description: "A",
+								criterionIds: [row.state.criteria[0]!.id],
+							},
+							{
+								ref: "b",
+								description: "B",
+								criterionIds: [row.state.criteria[1]?.id ?? "root"],
+							},
+						],
+					}),
+					verify: (db, row) => verification.verify(db, row),
+					verificationCurrent: (db, row, checks) =>
+						verification.verificationCurrent(db, row, checks),
+					staleVerificationEvidence: (db, row) =>
+						verification.staleVerificationEvidence(db, row),
+					owners: {
+						runner: {
+							startInTransaction(_db, _row, attempt) {
+								if (metered) expect(attempt.actionBasis).toBeTruthy();
+								edits++;
+								writeFileSync(
+									b,
+									JSON.stringify({ value: edits === 1 ? 2 : 1 }),
+								);
+								return {
+									status: "known",
+									observation: {
+										producer: attempt.owner,
+										ref: attempt.dispatchId,
+										version: "1",
+										digest: "edited",
+										attempt: {
+											id: attempt.id,
+											dispatchId: attempt.dispatchId,
+											ownerWorkId: attempt.dispatchId,
+											ownerRevision: 1,
+											outcome: "succeeded",
+											observed: "File changed",
+											resultRef: attempt.dispatchId,
+										},
+									},
+								};
+							},
+							lookupInTransaction: () => ({ status: "absent" }),
+							cancelInTransaction: () => true,
+							wake() {},
+						},
+					},
+				},
+			);
+			verification = createGoalVerification({
+				goals: f.goals,
+				workspaces: registry,
+				sourcesCurrent: () => true,
+			});
+			try {
+				const key = await f.register();
+				await f.store.write((db) => {
+					const permit = registry.resolve(
+						{
+							workspaceRef: "registered",
+							mode: "edit",
+							quote: "Quote",
+							readablePaths: ["a.json", "b.json"],
+							writablePaths: ["b.json"],
+							checkRefs: ["a", "b"],
+						},
+						"words",
+					)!;
+					const grant = f.goals.authorizeWorkInTransaction(db, access, key, {
+						...permit,
+						toolchainRevisionId: "runner:1",
+						operationKey: "grant",
+					});
+					const adopted = f.goals.adoptGoalCriteriaInTransaction(
+						db,
+						access,
+						key,
+						{
+							expectedVersion: grant.progress.progressVersion,
+							source: original,
+							criteria: [{ text: "Condition B", sourceQuote: original }],
+							design: { id: "design", digest: "content" },
+						},
+					);
+					if (adopted.status !== "applied")
+						throw new Error("goal_design_fixture");
+					f.progress.submitInTransaction(db, adopted.progress);
+				});
+				f.advance(GOAL_ANALYSIS_MS);
+				await f.until(() => f.state(key).phase === "completed");
+				expect(edits).toBe(2);
+				expect(verified).toEqual([
+					["root", "root.1"],
+					["root", "root.1"],
+					["root", "root.1"],
+				]);
+				expect(f.state(key).state.criteria.map(({ status }) => status)).toEqual(
+					["passed", "passed"],
+				);
+				const reports = f.store.read((db) =>
+					f.goals.goalReportsInTransaction(db, access),
+				);
+				expect(reports).toHaveLength(1);
+				expect(reports[0]?.report.criteria).toHaveLength(2);
+				if (metered) {
+					expect(f.state(key).deliveryConversationId).toBeNull();
+					const decisions = f.decisions();
+					await f.progress.recover();
+					await f.queue.tick();
+					expect(f.decisions()).toBe(decisions);
+					expect(edits).toBe(2);
+					expect(
+						f.store.read((db) => f.goals.goalReportsInTransaction(db, access)),
+					).toHaveLength(1);
+				}
+			} finally {
+				await f.close();
+				rmSync(root, { recursive: true, force: true });
+			}
+		},
+		10_000,
+	);
 
 test("the physical slot is handed to the higher-priority eligible waiter", async () => {
 	const starts: string[] = [];

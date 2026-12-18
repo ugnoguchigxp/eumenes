@@ -31,6 +31,8 @@ export function assembleAgency(
 		| "goalWork"
 		| "agendaGoals"
 		| "curiosity"
+		| "createCuriosity"
+		| "cancelDiscoveryNote"
 		| "publish"
 		| "terminalObservationInTransaction"
 	> & {
@@ -81,6 +83,9 @@ export function assembleAgency(
 		(deps.research
 			? createAgencyStatePort({
 					...deps.research,
+					...(deps.cancelDiscoveryNote && {
+						cancelDiscoveryNote: deps.cancelDiscoveryNote,
+					}),
 					...(deps.memory.referenceInputs
 						? { memory: { referenceInputs: deps.memory.referenceInputs } }
 						: {}),

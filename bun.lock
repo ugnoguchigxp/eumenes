@@ -15,7 +15,7 @@
         "@playwright/test": "1.61.1",
         "@tanstack/react-query": "5.101.0",
         "bmp-ts": "1.0.9",
-        "eumenes-agency": "file:vendor/agency/eumenes-agency-0.1.24-ae570399b7df-b16bde1db4a2.tgz",
+        "eumenes-agency": "file:vendor/agency/eumenes-agency-0.1.25-ae570399b7df-aaddcb53e1ac.tgz",
         "eumenes-interact": "file:vendor/interact/eumenes-interact-0.1.3-eumenes.2-a88153a824ec.tgz",
         "eumenes-memory": "file:vendor/eumenes-memory/eumenes-memory-0.0.6-a16777d3f9d9.tgz",
         "eumenes-memory-host": "file:vendor/eumenes-memory-host/eumenes-memory-host-0.2.2-f0408abf80d4.tgz",
@@ -66,7 +66,7 @@
         "vitest": "4.1.8",
       },
       "optionalDependencies": {
-        "eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.3.0-5dc9af464e1a.tgz",
+        "eumenes-curiosity": "file:vendor/curiosity/eumenes-curiosity-0.4.1-rc.1-b171d961f89e.tgz",
       },
     },
     "packages/artifact-ui": {
@@ -1389,9 +1389,9 @@
 
     "etag": ["etag@1.8.1", "", {}, "sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg=="],
 
-    "eumenes-agency": ["eumenes-agency@vendor/agency/eumenes-agency-0.1.24-ae570399b7df-b16bde1db4a2.tgz", { "dependencies": { "zod": "4.6.7" }, "peerDependencies": { "@openai/codex-sdk": "0.160.0", "eumenes-memory": "0.0.4", "eumenes-memory-host": "0.1.0 || 0.2.0" }, "optionalPeers": ["@openai/codex-sdk", "eumenes-memory", "eumenes-memory-host"] }, "sha512-Mcz6qmF+4ONmYcOF3uQebZNQwqoWYySlYD4foxqFmvO6/nlV29oKshdRl+LBfvtGjY5khNlMINYIRD5+Odtwwg=="],
+    "eumenes-agency": ["eumenes-agency@vendor/agency/eumenes-agency-0.1.25-ae570399b7df-aaddcb53e1ac.tgz", { "dependencies": { "zod": "4.6.7" }, "peerDependencies": { "@openai/codex-sdk": "0.160.0", "eumenes-memory": "0.0.4", "eumenes-memory-host": "0.1.0 || 0.2.0" }, "optionalPeers": ["@openai/codex-sdk", "eumenes-memory", "eumenes-memory-host"] }, "sha512-BXkvRHtYjvC/2z+EzQOEOIMbO4HCE1yBzC3PY8dMzl3kFHRfvvDOWDS0oZZNd5Wv8/agjNf3swXT1SJJO0TRAQ=="],
 
-    "eumenes-curiosity": ["eumenes-curiosity@vendor/curiosity/eumenes-curiosity-0.3.0-5dc9af464e1a.tgz", {}, "sha512-qKskZpe90gQVXb/GbWSE52zvczjIPcGg9QkhzIhB6mVqQAUbicyOMY8XjE8gOo4D1I9+TEkuwIXH/5kuvW5ccw=="],
+    "eumenes-curiosity": ["eumenes-curiosity@vendor/curiosity/eumenes-curiosity-0.4.1-rc.1-b171d961f89e.tgz", {}, "sha512-ZqmLzihBMCwFltfJ8V0NxDb4E8yveiqgxe9HZ6ykn7VoSe/1TdsIKSQYfClsQsV8LjXSqFPpCkQ6ArMp7oO2Dw=="],
 
     "eumenes-interact": ["eumenes-interact@vendor/interact/eumenes-interact-0.1.3-eumenes.2-a88153a824ec.tgz", { "dependencies": { "jsonrepair": "3.15.0", "zod": "4.6.6" } }, "sha512-cacvzSBjQWSKFsvBw9WKx61OYJvfNdRm9eTD0Yx7LyNLmFozyITNxSFNP/BUTdgpISR8J6QaZ8y7I5M3zKhcJA=="],
 

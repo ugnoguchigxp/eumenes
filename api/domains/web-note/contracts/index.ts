@@ -10,7 +10,10 @@ import type { Database } from "bun:sqlite";
 
 /** What the research note task keeps of one run (the row's `data_json`). */
 export type HostState = {
-	source: ExecutionSource | GoalExecutionSource;
+	source:
+		| ExecutionSource
+		| GoalExecutionSource
+		| import("./discovery").DiscoverySource;
 	request: string;
 	toolchainRevisionId: string;
 	bindingRevisionId: string;

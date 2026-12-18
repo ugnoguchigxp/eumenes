@@ -9,6 +9,11 @@ import {
 	specialistSessionResponseSchema,
 	type Resubmit,
 	type ScreenReport,
+	reportStatusSchema,
+	type ReportReceipt,
+	initiativeStateSchema,
+	initiativeOutcomeSchema,
+	type InitiativeOperation,
 	type SpecialistCommand,
 	type SpecialistCommandKind,
 	type SpecialistRetarget,
@@ -126,6 +131,38 @@ export function dialogueClient(transport: Transport) {
 				json({}),
 			),
 		/** Tells the backend the screen the Web shows now (or that it closed it); kept in memory only. */
+		readInitiativeControl: (
+			context: { conversationId?: string; interestId?: string } = {},
+		) =>
+			callJson(
+				transport,
+				initiativeStateSchema,
+				"/api/initiative/controls?" + new URLSearchParams(context),
+			),
+		setInitiativeControl: (op: InitiativeOperation) =>
+			callJson(
+				transport,
+				initiativeOutcomeSchema,
+				"/api/initiative/controls",
+				json(op),
+			),
+		reportStatus: (
+			conversationId: string,
+			messageId: string,
+			destination: string,
+		) =>
+			callJson(
+				transport,
+				reportStatusSchema.nullable(),
+				`/api/conversations/${encodeURIComponent(conversationId)}/reports/${encodeURIComponent(messageId)}/${encodeURIComponent(destination)}`,
+			),
+		ackReport: (conversationId: string, input: ReportReceipt) =>
+			callJson(
+				transport,
+				reportStatusSchema.nullable(),
+				`/api/conversations/${encodeURIComponent(conversationId)}/reports`,
+				json(input),
+			),
 		reportScreen: async (
 			conversationId: string,
 			report: ScreenReport,

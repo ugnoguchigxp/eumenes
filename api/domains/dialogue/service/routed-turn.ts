@@ -406,6 +406,10 @@ function createTurn(
 			>;
 			try {
 				reply = await deps.conversationAgent.respond({
+					offeredMemoryIds: () => [
+						...input.memoryItemIds,
+						...(collectReadSources(executed)?.itemIds ?? []),
+					],
 					...(input.observeInput ? { traceInput: true } : {}),
 					// Every reply of a run is the agency's to serve (notices and work reports too), not only the user's words.
 					run: {

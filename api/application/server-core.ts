@@ -1,3 +1,4 @@
+import { reportIdsInTransaction } from "../domains/dialogue";
 import { dirname, join, resolve } from "node:path";
 import {
 	createGoogleAccounts,
@@ -52,6 +53,7 @@ export async function buildCore(
 	const unsubscribeCommits = store.onCommit(() => changes.publish());
 	const scratch = buildScratch(dbPath);
 	const conversation = createConversationService(store, {
+		reportIdsInTransaction,
 		requireOutbox: true,
 		attachmentStored: scratch.attachmentStored,
 	});

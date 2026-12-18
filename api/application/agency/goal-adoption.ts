@@ -115,6 +115,7 @@ export function beginGoalAdoption(
 	const permissions = (tx: Database) =>
 		goalDigest([
 			goals.goalScopeControlInTransaction(tx, access, ledgerScope)?.generation,
+			ports.initiative?.(tx, row).version,
 			currentGoalPermits(
 				tx,
 				{
@@ -142,6 +143,7 @@ export function beginGoalAdoption(
 		bind(tx, requestId, decisionId, refs) {
 			if (
 				!current ||
+				permissions(tx) !== before ||
 				epoch !== ports.foregroundGeneration?.() ||
 				!capture(tx, refs)
 			)

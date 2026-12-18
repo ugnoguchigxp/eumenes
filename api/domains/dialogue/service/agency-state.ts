@@ -49,6 +49,7 @@ type AgencyStateDeps = AgencyActionDeps & {
 	toolchains?: ToolchainRoutingPort | undefined;
 	now: () => number;
 	memory?: Pick<MemoryService, "referenceInputs">;
+	cancelDiscoveryNote?: (db: Database, operation: string) => boolean;
 };
 
 function findingWorks(

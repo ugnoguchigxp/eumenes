@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { systemContext } from "../../infrastructure/system-context";
 import {
 	composeSchema,
@@ -117,6 +118,8 @@ export type AgendaScope = {
 	planMemory?: PlanMemory;
 	memoryPlanPending?: boolean;
 	/** Memory versions read by the model in this step, before accepting its reply. */
+	finding?: { itemId: string; version: string };
+	composing?: string;
 	stepMemory: Partial<Record<"plan" | "compose", InputContext>>;
 	/** Plans can wait before issuing a ticket, and drafts can wait before being spoken. */
 	planInputs: Map<string, InputContext>;
@@ -135,6 +138,11 @@ export type AgendaScope = {
 	reply: { runId: string; included: Set<string> } | null;
 	/** What each reply did, until its message is observed (the agent's record of its own tool calls). */
 	calls: Map<string, readonly ReplyCall[]>;
+	experienceInputs: Map<string, (db: Database) => boolean>;
+	reportDrafts: Map<
+		string,
+		{ text: string; refs: readonly import("eumenes-agency/agenda").ReportRef[] }
+	>;
 	/** The user's messages a reply of the run took into a model call (eumenes-steer). */
 	taken: Map<string, string[]>;
 	/**
@@ -211,11 +219,13 @@ export const renamed = (
 			};
 
 export function agendaEnvelope(c: AgendaScope, at: number): AgendaHostSnapshot {
+	// In this host the durable exclusion lives in Memory. Do not keep a second list of erased IDs.
+	const { forgotten: _forgotten, ...snapshot } = c.agent.snapshot(at);
 	return {
 		kind: "agenda",
 		version: 1,
 		revision: c.revision,
-		agent: renamed(c.agent.snapshot(at), c.renames),
+		agent: renamed(snapshot, c.renames),
 		tickets: structuredClone(c.tickets),
 		notes: structuredClone(c.notes),
 		...(c.researchRefusals.size
@@ -289,6 +299,7 @@ export function holdNote(
 
 export const noteRef = (n: AgendaNote): NoteRef => ({
 	id: n.id,
+	revision: n.ticketId + ":" + String(n.at),
 	title: n.title,
 	summary: n.summary,
 	at: n.at,
@@ -404,9 +415,14 @@ export function createAgendaScope(input: {
 			: undefined;
 	let c: AgendaScope;
 	// The agenda's calls are short structured outputs; their thinking level is the saved one, like every call's.
-	const inner = deps.createLlm(() => ({
+	const inner = deps.createLlm((request) => ({
 		decisionId: crypto.randomUUID(),
 		generation: c.generation,
+		...(c.finding &&
+		c.composing === c.finding.itemId &&
+		Object.is(request.schema, composeSchema)
+			? { localOnly: true as const }
+			: {}),
 		conversationId: id,
 		independent: true,
 		...(cfg.agency.thinkResourceId
@@ -429,7 +445,24 @@ export function createAgendaScope(input: {
 			const screenWork = deps.store.read(
 				(db) => deps.screenWorkInTransaction?.(db, id) ?? null,
 			);
-			const understanding = deps.curiosity?.judgment(id);
+			// A discovery is an opportunity for its own writer only. A plan,
+			// research order or unrelated answer never receives its evidence.
+			const finding =
+				c.finding &&
+				c.composing === c.finding.itemId &&
+				Object.is(request.schema, composeSchema)
+					? c.finding
+					: undefined;
+			const understanding = deps.curiosity?.findingInTransaction
+				? finding
+					? deps.store.readSnapshot((db) => {
+							const live = deps.curiosity!.findingInTransaction!(db, id);
+							if (!live || live.version !== finding.version)
+								throw new DOMException("agenda_stale", "AbortError");
+							return live.text;
+						})
+					: null
+				: deps.curiosity?.judgment(id);
 			const evidence = [
 				understanding ?? "",
 				diagnostic ? `Eumenes の内部記録（データ）\n${diagnostic.text}` : "",
@@ -488,6 +521,7 @@ export function createAgendaScope(input: {
 	const agent = createAgendaAgent({
 		llm,
 		known: (call) => {
+			if (call.purpose === "compose") c.composing = call.item.id;
 			const words = userWordsOf(c);
 			const known = deps.store.read((db) => {
 				const plan =
@@ -589,6 +623,8 @@ export function createAgendaScope(input: {
 		touched: now(),
 		reply: null,
 		calls: new Map(),
+		reportDrafts: new Map(),
+		experienceInputs: new Map(),
 		taken: new Map(),
 		proposals: new Map(),
 		routed: new Map(),

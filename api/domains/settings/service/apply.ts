@@ -1,3 +1,4 @@
+import { initiativeSchema } from "../contracts/initiative";
 import { createHash, createHmac } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import {
@@ -54,6 +55,10 @@ export function createApplyInTransaction(deps: {
 			throw new Error("revision_conflict");
 		const next = structuredClone(input.settings);
 		next.revision = old.revision + 1;
+		// An older settings editor may omit the stage controls. A configured
+		// host then closes optional starts instead of re-entering legacy mode.
+		if (old.agency.initiative && !next.agency.initiative)
+			next.agency.initiative = initiativeSchema.parse({});
 		next.general.background = effectiveBackground(next.general.background);
 		// A changed LARM origin receives the LARM token, so it needs explicit confirmation.
 		const originOf = (value: string | null | undefined) =>

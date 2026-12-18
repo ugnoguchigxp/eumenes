@@ -33,6 +33,7 @@ type Prepared = {
 	briefing?: WebNoteBriefing;
 	/** The run's own deadline (the queue ends the turn there): a second turn ends before it. */
 	deadline: number;
+	discoveryCost?: number;
 	retainSourceEvidence: boolean;
 };
 type Done =
@@ -152,8 +153,22 @@ async function research(
 	input: Prepared,
 	signal: AbortSignal,
 ): Promise<Done> {
-	if (!ctx.turn) throw new Error("web_note_codex_unavailable");
-	const turnOf = ctx.turn;
+	const maxCost = input.discoveryCost;
+	const turnOf: WebNoteTurn | undefined =
+		maxCost === undefined
+			? ctx.turn
+			: async (call) => {
+					call.signal.throwIfAborted();
+					if (!ctx.publicResearch) throw Error("web_note_discovery_denied");
+					ctx.store.readSnapshot((db) => current(ctx, db, input.id));
+					return ctx.publicResearch.turn({
+						...call,
+						maxCost,
+						deadline: input.deadline,
+						idempotencyKey: input.id,
+					});
+				};
+	if (!turnOf) throw new Error("web_note_codex_unavailable");
 	// The research model is fixed, whatever LLM the conversation is set to (user, 2026-11-11).
 	const model = policy.model;
 	const began = ctx.now();
@@ -239,6 +254,8 @@ async function research(
 		verdict.depth === "thorough" && !input.briefing?.userWords
 			? "deepen"
 			: verdict.depth;
+	if (input.discoveryCost !== undefined)
+		return done(firstNote, { depth: "not_needed" });
 	if (depth === "not_needed") return done(firstNote, { depth });
 	const reason = verdict.reason ? { reason: verdict.reason } : {};
 	const section = depth === "thorough" ? "thorough" : "deepen";
@@ -304,6 +321,13 @@ export function registerJobs(ctx: Context) {
 				return { status: "stale", reason: "web_note_source_invalid" };
 			}
 			const state = stateOf(row);
+			// A worker lost after dispatch is ambiguous. A queue replay is
+			// never permission for a second external search.
+			if (state.source.origin === "discovery" && row.state === "deciding") {
+				row.job_id = null;
+				end(ctx, db, row, "interrupted", "web_note_dispatch_unknown");
+				return { status: "stale", reason: "web_note_dispatch_unknown" };
+			}
 			row.state = "deciding";
 			save(db, row, state, ctx.now());
 			return {
@@ -313,6 +337,9 @@ export function registerJobs(ctx: Context) {
 					jobId: claim.jobId,
 					instructions: state.instructions,
 					request: state.request,
+					...(state.source.origin === "discovery"
+						? { discoveryCost: state.source.maxCost }
+						: {}),
 					inspection: state.inspection,
 					...(state.briefing ? { briefing: state.briefing } : {}),
 					deadline: row.deadline,

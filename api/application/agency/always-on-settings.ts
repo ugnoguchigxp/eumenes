@@ -2,11 +2,10 @@ import { fixedInput } from "./input";
 import type { AgencySettings, HostPersona } from "./host-types";
 
 /**
- * The settings the always-on host reads, and nothing else. A saved settings change rebuilds the host (its state in
- * memory is dropped) only when this key moves, and the host's own digest (what a checkpoint and a speech line are
- * checked against) is this key: a setting the host does not read cannot stale either.
+ * The settings that define a checkpoint's identity. Keep the exact pre-initiative
+ * shape so switching a stage neither revokes ordinary promises nor clears a pause.
+ * The live host and its unsaved decisions additionally depend on the stage below.
  *
- * Every read of `deps.settings` in the agenda path is here:
  * - `agency.thinkResourceId`: the connection of the agenda's own calls (the scope and the goal steps).
  * - `agency.speechIntervalSec`: how soon the agent may speak again (given to the agent when its scope is made).
  * - `agency.interests`: the standing interests in the agent's persona and in the reply's system.
@@ -34,7 +33,16 @@ export function agendaSettings(settings: {
 	};
 }
 
-export const agendaSettingsKey = (settings: {
-	agency: AgencySettings;
-	general: HostPersona;
-}) => fixedInput(agendaSettings(settings)).sources[0]!;
+export const agendaRecordKey = (
+	settings: Parameters<typeof agendaSettings>[0],
+) => fixedInput(agendaSettings(settings)).sources[0]!;
+
+/** Rebuild optional ports and invalidate unsaved decisions on every stage change. */
+export function agendaSettingsKey(
+	settings: Parameters<typeof agendaSettings>[0],
+) {
+	const { initiative } = settings.agency;
+	return initiative
+		? fixedInput({ ...agendaSettings(settings), initiative }).sources[0]!
+		: agendaRecordKey(settings);
+}

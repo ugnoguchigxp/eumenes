@@ -12,6 +12,7 @@ import {
 	type SourcePort,
 	type WebNoteAttempt,
 	type WebNoteTurn,
+	type PublicResearchProvider,
 } from "..";
 
 export const NOTE_TEXT = [
@@ -30,6 +31,7 @@ type Turn = Parameters<WebNoteTurn>[0];
 export async function fixture(
 	options: {
 		turn?: WebNoteTurn | null;
+		publicResearch?: PublicResearchProvider;
 		record?: ((attempt: WebNoteAttempt) => Promise<void>) | null;
 		/** The clock's start (epoch ms). */
 		at?: number;
@@ -82,6 +84,9 @@ export async function fixture(
 		queue,
 		capabilities,
 		...(turn ? { turn } : {}),
+		...(options.publicResearch
+			? { publicResearch: options.publicResearch }
+			: {}),
 		record:
 			options.record === null
 				? undefined

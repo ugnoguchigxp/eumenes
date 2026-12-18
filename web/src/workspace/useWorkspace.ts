@@ -1,3 +1,4 @@
+import { confirmReport } from "../domains/conversation";
 import { useVoiceSettingsRevocation } from "./useVoiceSettingsRevocation";
 import { useConversationScroll } from "./useConversationScroll";
 import { useVoiceDraft } from "./useVoiceDraft";
@@ -182,6 +183,7 @@ export function useWorkspace({
 	const chime = timerAudio.chime;
 	useClaudeCodeArtifacts(client, openClaudeCode, chime);
 	const replay = useReplay(client, settings.data?.voice, {
+		onReportAudio: reportAudio(client, conversation.data),
 		sessionAudio: voice.audio,
 		interruptLive: voice.interrupt,
 		output: screenOutput,
@@ -355,3 +357,16 @@ export function useWorkspace({
 }
 
 export type WorkspaceState = ReturnType<typeof useWorkspace>;
+
+function reportAudio(
+	client: EumenesClient,
+	conversation: ReturnType<typeof useConversation>["data"],
+) {
+	return (id: string, event: "interrupted" | "ended", position: number) => {
+		const message = conversation?.messages.find(
+			(m) => m.id === id && m.hasReport,
+		);
+		if (message)
+			void confirmReport(client, message.conversationId, id, event, position);
+	};
+}

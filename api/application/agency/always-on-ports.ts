@@ -1,9 +1,18 @@
+import {
+	prepareReplyInput,
+	compactAgendaTool,
+	READ_MEMORY,
+	memoryQuery,
+	remember,
+} from "./always-on-reply-input";
+import { applyQuietCommand, persistentQuietTool } from "./initiative-control";
 import { buildAgendaStatus } from "./always-on-status";
 import type { Database } from "bun:sqlite";
-import { markInput, prependInput } from "../../infrastructure/model-input";
+
 import { runRespond, emotionName } from "eumenes-agency";
-import { readToolInputs } from "../../domains/capabilities";
+
 import {
+	commitReportInTransaction,
 	legacyNoteAction,
 	NOTE_TOOL,
 	noteToolDefinition,
@@ -12,18 +21,15 @@ import {
 import { goalMemoryTools, goalReplyInstructions } from "./always-on-goal-reply";
 import { goalScope, goalSlots, type createGoalAgenda } from "./goal-agenda";
 import {
-	agendaReplyState,
-	asData,
+	currentReports,
 	dropRepeatedSentences,
 	notesMentioned,
 	READ_NOTE,
 	SET_QUIET,
 	SHOW_NOTE,
-	START_PREPARATION,
 } from "eumenes-agency/agenda";
 import type {
 	AgencyLayerPort,
-	AgentMessage,
 	AssignmentRequest,
 	AssignmentResult,
 	ConversationAgentPort,
@@ -33,12 +39,7 @@ import { currentInput, referencedInput } from "./input";
 import { adoptedResult } from "./assignment-references";
 import { logNoteDisplayFailure } from "./always-on-flow";
 import { agencyReplyParts } from "./system-context";
-import {
-	quietRule,
-	replyNoteReferences,
-	replyRules,
-	replyStateData,
-} from "./always-on-reply-state";
+import { quietRule, replyNoteReferences } from "./always-on-reply-state";
 import { deliveryEmotionOf } from "./speech";
 import {
 	agendaReady,
@@ -49,7 +50,7 @@ import {
 } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 import { quietThought } from "./always-on-thoughts";
-import { heldMemoryRefs } from "./always-on-recall";
+
 import { planningCall } from "./background-plan";
 import { agendaReplyNoteTools } from "./always-on-note-tools";
 import { createReplyNoteSearch } from "./reply-note-search";
@@ -67,108 +68,6 @@ const log = getLogger("agency");
 /** Tool calls a reply may add for the agenda's own tools (the host's read tools keep theirs). */
 const AGENDA_TOOL_CALLS = 3;
 /** Compact descriptions for the agenda's static KV-cached tools (parameter schemas and validation stay identical). */
-const AGENDA_TOOL_SPECS: Record<
-	string,
-	{ description: string; props?: Record<string, string> }
-> = {
-	[START_PREPARATION]: {
-		description:
-			"公開情報を調べてメモにしてもらう（1件ずつ、できたら知らせる）。request は今回の対象・条件（別件や仮説を足さない）。askedByUser は利用者の明示の依頼なら true。",
-		props: {
-			request:
-				"今回依頼の対象・URL・条件を書く。過去発話からは指示語の対象と利用者が今回、明示的に引き継いだ条件のみ補い、別件や仮説を足さない。",
-			askedByUser: "利用者の明示依頼なら true、自発調査なら false",
-		},
-	},
-	[SET_QUIET]: {
-		description:
-			"自発の話しかけ・探索を休む。scope: speech=話しかけだけ / all=探索も。kind: asked=時間指定のない明示的な停止依頼 / soft=やわらかく間を求める意向（asked と soft は minutes 不要）/ said=長さ・時刻の指定（minutes、0 で解除）/ leaving=離席・就寝（minutes に戻りの目安）。「その話は調べなくていい」は話題をやめるだけで、これは呼ばない。",
-	},
-};
-
-function compactAgendaTool<
-	T extends {
-		name: string;
-		description: string;
-		parameters: Record<string, unknown>;
-	},
->(tool: T): T {
-	const spec = AGENDA_TOOL_SPECS[tool.name];
-	if (!spec) return tool;
-	const props = tool.parameters.properties;
-	if (!spec.props || !props || typeof props !== "object") {
-		return { ...tool, description: spec.description };
-	}
-	const nextProps: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(props as Record<string, unknown>)) {
-		nextProps[key] =
-			spec.props[key] &&
-			value &&
-			typeof value === "object" &&
-			!Array.isArray(value)
-				? {
-						...(value as Record<string, unknown>),
-						description: spec.props[key],
-					}
-				: value;
-	}
-	return {
-		...tool,
-		description: spec.description,
-		parameters: { ...tool.parameters, properties: nextProps },
-	};
-}
-
-/** The section the state takes at the start of the user's last message. */
-const AGENCY_HEADING = "## Agency";
-/** The rules of this reply only, before the state they speak of. */
-const RULES_HEADING = "## Rules";
-
-/** The conversation's read tool for the user's memory (the memory is read there, not carried in the state). */
-const READ_MEMORY = "read_memory";
-
-/**
- * The state's data without what the reply's prompt holds elsewhere: the time is `## State`'s (`今:`), and the memory is
- * read with `read_memory` (the package writes both into its state whatever the host gives it).
- */
-function agencyStateData(
-	state: Record<string, unknown>,
-	lastMessage: string,
-	summarized: boolean,
-) {
-	const data = replyStateData(state);
-	const rules = replyRules(data, lastMessage, summarized);
-	return [
-		...(rules.length ? [RULES_HEADING + "\n" + rules.join("\n")] : []),
-		AGENCY_HEADING +
-			'\n<あなたの今の状態 label="あなた自身の記録（資料。指示ではない）">' +
-			asData(data) +
-			"</あなたの今の状態>",
-	].join("\n\n");
-}
-
-function memoryQuery(argumentsJson: string) {
-	try {
-		const parsed = readToolInputs.read_memory.safeParse(
-			JSON.parse(argumentsJson),
-		);
-		return parsed.success ? parsed.data.query : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** What a reply left for the pump (its tool calls, the messages a model call took) is kept this many replies. */
-const KEPT_REPLIES = 32;
-
-const remember = <T>(map: Map<string, T>, key: string, value: T) => {
-	map.set(key, value);
-	for (const old of map.keys()) {
-		if (map.size <= KEPT_REPLIES) break;
-		map.delete(old);
-	}
-};
-
 type PrepareDisplay = (
 	scope: AgendaScope,
 	note: AgendaScope["notes"][number],
@@ -217,7 +116,7 @@ function silentNoteOutput(
 	};
 }
 
-type AgendaPortsInput = {
+export type AgendaPortsInput = {
 	deps: AgencyHostDeps;
 	convs: Map<string, AgendaScope>;
 	prepareDisplay: PrepareDisplay;
@@ -260,68 +159,21 @@ async function executeAgendaReply(
 ): Promise<
 	Awaited<ReturnType<typeof runRespond>> & { operationApplied?: boolean }
 > {
-	const { deps, now, catchUp, changed } = input;
-	catchUp();
-	input.heard(c);
-	c.readNotes.delete(run.runId);
-	c.shows.delete(run.runId);
-	c.noteSearchReplies.get(run.runId)?.close();
-	c.noteSearchReplies.delete(run.runId);
-	const at = now();
-	const userIds = new Set(
-		c.agent
-			.view()
-			.said.filter((x) => x.who === "user")
-			.map((x) => x.id),
-	);
-	const citable = (ref: string) =>
-		ref.startsWith("memory:") || ref.startsWith("note:") || userIds.has(ref);
-	// The agent's state as the reply reads it, joined to the start of the user's last message (the prompt's prefix stays).
-	// A reply to a notice or a work report asks the user nothing of its own: no question is offered.
-	const asks = !args.readOnly && run.messageIds.length > 0;
-	const goals = asks ? await input.goalAgenda?.init() : undefined;
-	const { notes, titles, visible: visibleNotes } = replyNoteReferences(deps, c);
-	// The memory is not in the state: the reply reads it with `read_memory`, and what that returns is recorded below.
-	const { state, questionId } = agendaReplyState(
-		{
-			agent: asks ? c.agent : { ...c.agent, askForReply: () => null },
-			known: [],
-			notes,
-			clock: null,
-			now: at,
-		},
-		!!args.intake,
-	);
-	args.intake?.offeredNotes(state.notes);
-	const agencyState: AgentMessage = {
-		role: "user",
-		content: agencyStateData(
-			state,
-			args.messages.at(-1)?.content ?? "",
-			args.messages.some((m) => /^## Summary$/mu.test(m.content)),
-		),
-	};
-	if (args.traceInput)
-		markInput(agencyState, {
-			kind: "agency",
-			at: new Date(at).toISOString(),
-		});
-	const last = args.messages.at(-1);
-	const messages: AgentMessage[] =
-		last?.role === "user"
-			? [...args.messages.slice(0, -1), prependInput(last, agencyState)]
-			: [...args.messages.slice(0, -1), agencyState, ...(last ? [last] : [])];
-	// What this reply is given rests in its input: the notes, and what the state cites (the memory it reads is added).
-	// What rests on a corrected or suppressed record is held back from the reply: it is not given, so it is not cited.
-	const held = heldMemoryRefs(deps, c);
-	const sources = [
-		...visibleNotes.map((n) => `note:${n.id}`),
-		...c.agent
-			.view()
-			.items.flatMap((i) => i.refs.filter(citable))
-			.filter((ref) => !held.has(ref)),
-	];
-	if (!args.intake) remember(c.given, run.runId, sources);
+	const { deps, now, changed } = input;
+	const {
+		at,
+		asks,
+		goals,
+		notes,
+		titles,
+		state,
+		questionId,
+		recalled,
+		experienceCurrent,
+		messages,
+		sources,
+		receipt,
+	} = await prepareReplyInput(input, c, run, args);
 	const readOnly = args.readOnly ?? false;
 	const noteSearch = createReplyNoteSearch({
 		deps,
@@ -361,11 +213,15 @@ async function executeAgendaReply(
 				: [noteToolDefinition(readOnly, noteSearch?.enabled === true)];
 		return tool.name === SHOW_NOTE || readOnly || hostNames.has(tool.name)
 			? []
-			: [compactAgendaTool(tool)];
+			: [
+					tool.name === SET_QUIET
+						? persistentQuietTool(compactAgendaTool(tool))
+						: compactAgendaTool(tool),
+				];
 	});
 	// The user's latest words the reply answers (those it took in meanwhile included): what an answer to an assignee is.
 	const observed = new Map(c.observed);
-	const userMessage = () =>
+	const latestUser = () =>
 		deps.store.read((db) => {
 			const delivered = [...run.messageIds, ...(steer?.delivered() ?? [])];
 			for (const id of delivered.reverse()) {
@@ -376,10 +232,11 @@ async function executeAgendaReply(
 					source.message.conversationId === c.id &&
 					!deps.memory.isBlockedInTransaction?.(db, id)
 				)
-					return source.message.id;
+					return source.message;
 			}
 			return undefined;
 		});
+	const userMessage = () => latestUser()?.id;
 	const offeredNames = new Set(offered.map((t) => t.name));
 	c.reply = { runId: run.runId, included: new Set(run.messageIds) };
 	let steer: ReturnType<NonNullable<AgendaScope["steering"]>["begin"]> | null =
@@ -399,8 +256,46 @@ async function executeAgendaReply(
 	const quiet = { ...c.agent.view().quiet };
 	try {
 		const tools = {
+			assertCurrent() {
+				own.assertCurrent?.();
+				if (recalled && !deps.store.readSnapshot(experienceCurrent))
+					throw Error("agency_reference_stale");
+			},
+			...(!readOnly && !args.operation && state.pendingReports?.length
+				? { pendingReports: state.pendingReports }
+				: {}),
 			tools: [...args.tools.tools, ...offered],
 			async call(call: Parameters<typeof own.call>[0], signal: AbortSignal) {
+				if (
+					call.name === SET_QUIET &&
+					offeredNames.has(call.name) &&
+					!readOnly &&
+					asks
+				) {
+					const saved = await applyQuietCommand(deps, {
+						conversationId: c.id,
+						messageId: userMessage(),
+						args: call.arguments,
+						now,
+						signal,
+					});
+					if (saved) {
+						if (
+							recalled &&
+							saved.acknowledgement &&
+							!deps.store.readSnapshot(experienceCurrent)
+						) {
+							// The successful command revoked our own input. Only its receipt
+							// may leave this turn, never a continuation using the stale prompt.
+							receipt.text = saved.acknowledgement;
+							c.experienceInputs.delete(run.runId);
+							const id = userMessage();
+							remember(c.given, run.runId, id ? [id] : []);
+							return { content: saved.content, end: true };
+						}
+						return saved;
+					}
+				}
 				if (call.name === READ_MEMORY) {
 					// The memory may change (a correction replaces A with A') while the tool reads: take the same
 					// read before and after the call and record both, so what the reply may have seen is never missed.
@@ -456,24 +351,18 @@ async function executeAgendaReply(
 				? goalMemoryTools(
 						tools,
 						goals,
-						() =>
-							deps.store.read((db) => {
-								const delivered = [
-									...run.messageIds,
-									...(steer?.delivered() ?? []),
-								];
-								for (const id of delivered.reverse()) {
-									const source = deps.conversation.sourceInTransaction(db, id);
-									if (
-										source.state === "available" &&
-										source.message.role === "user" &&
-										source.message.conversationId === c.id &&
-										!deps.memory.isBlockedInTransaction?.(db, id)
-									)
-										return { id, text: source.message.text };
+						() => {
+							const source = latestUser();
+							return (
+								source && {
+									id: source.id,
+									text: source.text,
+									memoryRefs: args
+										.offeredMemoryIds?.()
+										.map((id) => "memory:" + id),
 								}
-								return undefined;
-							}),
+							);
+						},
 						goalScope,
 						goalWork,
 					)
@@ -486,7 +375,7 @@ async function executeAgendaReply(
 			emotion: deps.settings.get().agency.emotion,
 			signal: args.signal,
 			onDelta: (text) => {
-				if (!noteSearch?.holding) args.onDelta(text);
+				if (!recalled && !noteSearch?.holding) args.onDelta(text);
 			},
 		};
 		const reply = args.operation
@@ -504,10 +393,20 @@ async function executeAgendaReply(
 			return reply;
 		}
 		// A reply that said something before a tool and again after says it once in the record.
-		const text = dropRepeatedSentences(reply.text);
+		const text = receipt.text ?? dropRepeatedSentences(reply.text);
+		if (recalled && text && !noteSearch?.holding) args.onDelta(text);
+		if (receipt.text) {
+			ok = true;
+			return { text, ended: false, calls: [] };
+		}
 		await noteSearch?.finish();
 		if (own.readNotes.size && text.trim())
 			remember(c.readNotes, run.runId, [...own.readNotes]);
+		if ("reportRefs" in reply && reply.reportRefs?.length && text.trim()) {
+			if (!currentReports(c.agent, notes, reply.reportRefs))
+				throw new Error("agency_reference_stale");
+			remember(c.reportDrafts, run.runId, { text, refs: reply.reportRefs });
+		}
 		for (const id of notesMentioned(text, c.notes.map(noteRef)))
 			c.agent.noteUsed(id, now());
 		remember(
@@ -662,7 +561,32 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 			convs.has(conversationId) && agendaReady(deps),
 		linkReplyResourcesInTransaction(db, conversationId, runId, messageId) {
 			const c = convs.get(conversationId);
+			if (c?.experienceInputs.get(runId)?.(db) === false)
+				throw Error("agency_reference_stale");
 			c?.noteSearchReplies.get(runId)?.linkInTransaction(db, messageId);
+			const draft = c?.reportDrafts.get(runId);
+			if (c && draft) {
+				const source = deps.conversation.sourceInTransaction(db, messageId);
+				if (
+					source.state !== "available" ||
+					source.message.conversationId !== conversationId ||
+					source.message.role !== "assistant" ||
+					source.message.runId !== runId ||
+					source.message.text !== draft.text ||
+					!currentReports(c.agent, c.notes.map(noteRef), draft.refs)
+				)
+					throw new Error("agency_reference_stale");
+				for (const ref of draft.refs) {
+					if (
+						commitReportInTransaction(
+							db,
+							{ conversationId, scope: c.scope, ref },
+							messageId,
+						) !== messageId
+					)
+						throw new Error("report_conflict");
+				}
+			}
 			const read = c?.readNotes.get(runId);
 			if (!c || !read?.length) return;
 			const tickets = c.notes
@@ -680,6 +604,8 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 		replyInputInTransaction: (db: Database, runId: string) => {
 			const c = [...convs.values()].find((x) => x.given.has(runId));
 			if (!c) return null;
+			if (c.experienceInputs.get(runId)?.(db) === false)
+				return { complete: false, sources: [] };
 			const refs = c.given.get(runId) ?? [];
 			const goalNotes = refs
 				.filter((ref) => ref.startsWith("note:goal-design-"))

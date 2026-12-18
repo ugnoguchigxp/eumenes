@@ -411,3 +411,107 @@ test.each([false, true])(
 		}
 	},
 );
+
+test("set_quiet persists a scoped stop only on a quoted current instruction and does not confuse a greeting with a release", async () => {
+	const f = await agendaFixture();
+	const { readInitiativeControl } = await import("../../domains/dialogue");
+	const active = () =>
+		f.h.store.read((db) =>
+			readInitiativeControl(db, f.now, { conversationId: "ao" }),
+		);
+	try {
+		await f.start();
+		const issue = async (
+			id: string,
+			kind: string,
+			text: string,
+			quote: string,
+		) => {
+			await f.user(id, "ao", text);
+			return replyWith(
+				f,
+				[
+					{
+						name: SET_QUIET,
+						arguments: { scope: "experience", kind, quote, target: "profile" },
+					},
+				],
+				{ runId: "run-" + id, messageIds: [id] },
+			);
+		};
+		const phrase = "どの会話でも経験からの先回りは休んで";
+		await issue("quiet-a", "stop", "今は雑談しよう", phrase);
+		expect(active().experience).toBe(false);
+		await issue("quiet-b", "stop", phrase, phrase);
+		expect(active()).toMatchObject({
+			all: false,
+			speech: false,
+			experience: true,
+		});
+		await f.restart();
+		await issue("quiet-c", "resume", "ただいま", "再開して");
+		expect(active().experience).toBe(true);
+		await issue(
+			"quiet-d",
+			"resume",
+			"全体の先回りを再開して",
+			"全体の先回りを再開して",
+		);
+		expect(active().experience).toBe(false);
+	} finally {
+		await f.close();
+	}
+});
+
+test("a stop that invalidates its own experience returns only the committed receipt and no stale continuation", async () => {
+	const { readInitiativeControl } = await import("../../domains/dialogue");
+	const f = await agendaFixture({
+		curiosity: {
+			experienceInTransaction(db, id) {
+				const c = readInitiativeControl(db, 0, { conversationId: id });
+				return c.experience
+					? null
+					: {
+							version: c.version,
+							refs: ["memory:memory-a"],
+							data: [{ topic: "example private interest" }],
+						};
+			},
+			judgment: () => null,
+			connect: () => ({
+				step: async () => {},
+				subscribe: () => () => {},
+				interrupt() {},
+				close() {},
+			}),
+		},
+	});
+	try {
+		await f.start();
+		const words = "この会話では先回りを休んで";
+		await f.user("user-a", "ao", words);
+		const { reply, seen } = await replyWith(f, [
+			{
+				name: SET_QUIET,
+				arguments: {
+					kind: "stop",
+					scope: "experience",
+					quote: words,
+					target: "conversation",
+				},
+			},
+		]);
+		expect(JSON.stringify(seen[0])).toContain("example private interest");
+		expect(seen).toHaveLength(1);
+		expect(reply.text).toContain("停止しました");
+		expect(reply.text).not.toContain("example private interest");
+		expect(
+			f.h.store.read(
+				(db) =>
+					readInitiativeControl(db, f.now, { conversationId: "ao" }).experience,
+			),
+		).toBe(true);
+	} finally {
+		await f.close();
+	}
+});

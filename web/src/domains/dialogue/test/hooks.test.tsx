@@ -19,6 +19,12 @@ function setup() {
 	const resubmitted: string[] = [];
 	let loseResponse = true;
 	const api: DialogueClient = {
+		readInitiativeControl: async () => {
+			throw Error("not_used");
+		},
+		setInitiativeControl: async () => {
+			throw Error("not_used");
+		},
 		identity: "http://127.0.0.1:8787",
 		debugDiagnostics: async () => ({ entries: [], omitted: 0 }),
 		debugDiagnosticDetail: async () => {
@@ -35,6 +41,8 @@ function setup() {
 		},
 		cancel: async (id) => accepted.get(id)!,
 		clearRecent: async () => ({ ok: true as const }),
+		reportStatus: async () => null,
+		ackReport: async () => null,
 		reportScreen: async () => ({ accepted: true }),
 		runErrorReport: async (id) => ({ runId: id, text: "" }),
 		specialistSession: async () => ({ session: null }),

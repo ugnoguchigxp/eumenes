@@ -228,3 +228,47 @@ test("automatic mute leaves explicitly requested replay playing", async () => {
 		await done;
 	});
 });
+
+for (const result of ["ended", "interrupted", "muted"] as const)
+	test(
+		"report delivery requires a natural audible end: " + result,
+		async () => {
+			const { output, played } = fakeOutput();
+			const onReportAudio = vi.fn();
+			const client = {
+				replaySentences: async () => ["第一句", "第二句"],
+				replaySpeech: async () => ({ wav: new Uint8Array(44) }),
+			} as unknown as VoiceDialogueClient;
+			const hook = renderHook(() =>
+				useReplay(
+					client,
+					{ outputVolume: result === "muted" ? 0 : 1 },
+					{ createOutput: () => output, onReportAudio },
+				),
+			);
+			let done!: Promise<void>;
+			act(() => {
+				done = hook.result.current.play("agency:x:report:1", "結果", null, {
+					automatic: true,
+				});
+			});
+			await waitFor(() => expect(played).toHaveLength(1));
+			await act(async () => {
+				played[0]!.onEnded();
+			});
+			await waitFor(() => expect(played).toHaveLength(2));
+			expect(onReportAudio).not.toHaveBeenCalled();
+			await act(async () => {
+				if (result === "interrupted") output.stopPlayback();
+				else played[1]!.onEnded();
+				await done;
+			});
+			if (result === "muted") expect(onReportAudio).not.toHaveBeenCalled();
+			else
+				expect(onReportAudio).toHaveBeenCalledWith(
+					"agency:x:report:1",
+					result,
+					result === "ended" ? 2 : 1,
+				);
+		},
+	);

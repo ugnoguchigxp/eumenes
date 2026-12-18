@@ -1,3 +1,4 @@
+import { reportIdsInTransaction } from "../../domains/dialogue";
 import { modelArchive } from "../media/model-archive";
 import { generatedImageInput } from "../media/generated-image-input";
 import { createVideo } from "../../domains/video";
@@ -116,6 +117,7 @@ export async function harness(options: HarnessOptions = {}) {
 	const changes = createChanges();
 	const unsubscribeChanges = store.onCommit(() => changes.publish());
 	const conversation = createConversationService(store, {
+			reportIdsInTransaction,
 			requireOutbox: true,
 		}),
 		settings = await createSettings(store, {

@@ -16,6 +16,9 @@ export const GOAL_ACTIONS = [
 	"revoke_mock",
 	"authorize_work",
 	"revoke_work",
+	"set_condition",
+	"clear_condition",
+	"watch_memory",
 ] as const;
 
 /** The scope of real work the user allowed in the same words (the goal host's own contract checks it again). */
@@ -34,10 +37,13 @@ const desiredState = z.string().trim().min(1).max(500);
 export const goalFields = z
 	.object({
 		action: z.enum(GOAL_ACTIONS),
+		criterionIds: z.array(z.string().min(1).max(256)).min(1).max(32).optional(),
+		memoryRef: z.string().min(1).max(256).optional(),
 		/** The slot (1 to 10). A registration without one takes the first free slot. */
 		slot: z.number().int().min(1).max(10).optional(),
 		/** What is to be reached and how it is known to be reached (`register`, `revise`). */
 		desiredState: desiredState.optional(),
+		deadline: z.iso.datetime({ offset: true }).optional(),
 		priority: z.number().int().min(0).max(100).optional(),
 		/** The design note the user was shown (`goal-design-…`), for `authorize_mock`. */
 		design: z.string().trim().min(1).max(160).optional(),

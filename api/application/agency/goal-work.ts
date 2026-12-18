@@ -71,6 +71,7 @@ export function createGoalWork(
 		goals: GoalStore;
 		conversation: Pick<ConversationService, "sourceInTransaction">;
 		enabled?(db: Database): boolean;
+		initiativeSpeechUntil?: (db: Database, row: GoalProgress) => number;
 		/** The goal operations of a conversation (`update_goal`'s). */
 		reply(conversationId: string): GoalReplyWorkPort;
 		confirm?: ConfirmGoalWork;
@@ -108,7 +109,11 @@ export function createGoalWork(
 			goalAccess(row),
 			row.ledgerScope,
 		);
-		return Math.max(control?.speechUntilMs ?? 0, control?.allUntilMs ?? 0);
+		return Math.max(
+			control?.speechUntilMs ?? 0,
+			control?.allUntilMs ?? 0,
+			ports.initiativeSpeechUntil?.(db, row) ?? 0,
+		);
 	}
 
 	/**
@@ -141,7 +146,10 @@ export function createGoalWork(
 				(permit.scope.expiresAtMs ?? Infinity) <= at)
 		)
 			return false;
-		return !(question.inputSources ?? []).some((id) => ports.blocked(db, id));
+		return (
+			!(question.inputSources ?? []).some((id) => ports.blocked(db, id)) &&
+			ports.sourcesCurrent?.(db, row, question.inputSources ?? []) !== false
+		);
 	}
 
 	/** The goal's open question for the user, once the goals' own quiet lets it be asked. */

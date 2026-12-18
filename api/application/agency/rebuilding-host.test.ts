@@ -11,6 +11,20 @@ type Change = [name: string, mutate: (settings: Settings) => void];
 /** The settings the always-on host reads: a saved change of one of them makes the next host. */
 const rebuilding: Change[] = [
 	[
+		"agency.initiative",
+		(s) =>
+			void (s.agency.initiative = {
+				memoryChanges: true,
+				goalInitiative: true,
+				curiosity: "record",
+				experience: true,
+				automaticReports: false,
+				timeZone: "Asia/Tokyo",
+				dailyCostLimit: 0,
+				runCostLimit: 0,
+			}),
+	],
+	[
 		"agency.thinkResourceId",
 		(s) => void (s.agency.thinkResourceId = crypto.randomUUID()),
 	],

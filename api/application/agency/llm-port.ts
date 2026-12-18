@@ -42,6 +42,8 @@ export type AgencyAttemptUsage = {
 /** The host names each call: the id must be unique per call (inference binds it to the request). */
 export type AgencyCallIdentity = {
 	independent?: true;
+	/** No external fallback is permitted for private idle observations. */
+	localOnly?: true;
 	resourceId?: string;
 	decisionId: string;
 	/** The host's execution generation (positive); bumped when input invalidates background work. */
@@ -164,10 +166,14 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 						taskDeadline: deadline,
 						maxOutputTokens,
 						structuredOutput: true,
-						route:
-							identity.independent && identity.resourceId
-								? { resourceId: identity.resourceId, strict: true }
-								: "conversation",
+						...(identity.localOnly
+							? {}
+							: {
+									route:
+										identity.independent && identity.resourceId
+											? { resourceId: identity.resourceId, strict: true }
+											: ("conversation" as const),
+								}),
 					});
 					if (
 						deps.pending &&

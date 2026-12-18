@@ -94,6 +94,22 @@ export type NoteDocumentPort = {
 
 /** Optional per-host inquiry. It cannot register goals, speak or open research tickets. */
 export type CuriosityDrive = {
+	findingInTransaction?(
+		db: Database,
+		conversationId: string,
+	): { id: string; version: string; refs: string[]; text: string } | null;
+	consumeInTransaction?(
+		db: Database,
+		conversationId: string,
+		version: string,
+	): boolean;
+	sharingRevision?(db: Database): number;
+	experienceInTransaction?(
+		db: Database,
+		conversationId: string,
+		words: string,
+	): import("./curiosity-experience").ExperienceInput | null;
+
 	search?: import("./curiosity-search").GraphSearch;
 	judgment(conversationId: string): string | null;
 	connect(
@@ -108,6 +124,11 @@ export type CuriosityDrive = {
 
 export type AgencyHostDeps = {
 	curiosity?: CuriosityDrive;
+	createCuriosity?: () => CuriosityDrive | undefined;
+	cancelDiscoveryNote?: (
+		db: import("bun:sqlite").Database,
+		operationId: string,
+	) => boolean;
 	terminalObservationInTransaction?: (
 		db: import("bun:sqlite").Database,
 		conversationId: string,
