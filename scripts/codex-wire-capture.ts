@@ -204,7 +204,10 @@ try {
 			first.prompt_cache_key === reset.prompt_cache_key,
 		"one prompt_cache_key for first, append and reset",
 	);
-	check(first.reasoning?.effort === "high", "reasoning.effort is named (high)");
+	check(
+		[first, append, reset].every((body) => body.reasoning?.effort === "high"),
+		"reasoning.effort stays high on first, append and reset",
+	);
 	check(
 		JSON.stringify(append.input.slice(0, first.input.length)) ===
 			JSON.stringify(first.input) &&

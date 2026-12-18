@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import {
 	applyForget,
@@ -39,6 +40,63 @@ const close = (services: Awaited<ReturnType<typeof buildServices>>) =>
 	createLifecycleRunner(
 		createLifecycles(services, { name: "http", close: () => {} }),
 	).closeAll(15_000);
+
+test("opening and backing up the shipped modeling retirements preserve the exact ledger", async () => {
+	const shipped = [
+		{
+			id: "dialogue/0063-retire-parametric-models",
+			previousId: "dialogue/retire-parametric3d",
+			checksum:
+				"4d1e3769a39c8ee32941b83356ab5bda617d1e3b3891d5aaae89fc2fd550a102",
+		},
+		{
+			id: "capabilities/0015-retire-parametric-models",
+			previousId: "capabilities/0015-retire-parametric3d",
+			checksum:
+				"57719ee31b26151c7a23d39e48c2985f6bfa5d0c61f0f1da57324a05db325534",
+		},
+	];
+	expect(
+		migrations
+			.filter((m) => m.previousId !== undefined)
+			.map(({ id, previousId, sql }) => ({
+				id,
+				previousId,
+				checksum: createHash("sha256").update(sql).digest("hex"),
+			})),
+	).toEqual(shipped);
+	const oldId = (id: string) =>
+		shipped.find((m) => m.id === id)?.previousId ?? id;
+	const previous = migrations.map(({ id, sql, after }) => ({
+		id: oldId(id),
+		sql,
+		after: after?.map(oldId),
+	}));
+	const ledger = (db: Database) =>
+		db
+			.query(
+				"SELECT id, checksum, applied_at FROM schema_migrations_v2 ORDER BY id",
+			)
+			.all();
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-migration-id-"));
+	const path = join(dir, "db.sqlite3");
+	try {
+		const old = openStore(path, previous);
+		const before = old.read(ledger);
+		await old.close();
+		const { backupPath } = await backupDatabaseOnRequest(path);
+		for (const file of [path, backupPath, path]) {
+			const store = openStore(file, migrations);
+			try {
+				expect(store.read(ledger)).toEqual(before);
+			} finally {
+				await store.close();
+			}
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("offline backup restores history, encrypted fixture credentials and queued work; latest forget journal prevents resurrection", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-restore-drill-"));

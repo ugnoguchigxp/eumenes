@@ -139,7 +139,8 @@ backend の domain は `contracts/`(公開型・schema)、`controller/`(HTTP 登
 ### migration の追加規則
 
 - migration は名前付きです。各 domain の `repository` が `export const migrations: readonly Migration[]`(`{ id, sql, after? }`)を持ち、`api/application/migrations.ts` が全 domain 分を集めます。DB には適用済みの id と SQL の SHA-256 を `schema_migrations_v2` に記録します。
-- id は `"<owner>/<4桁連番>-<slug>"`(例 `conversation/0006-xxx`)。連番は owner ごとに続け、一度配った id は変えません。package の migration は位置で `memory-package/0007` のように名付けます。
+- id は `"<owner>/<4桁連番>-<slug>"`(例 `conversation/0006-xxx`)。slug は英小文字とハイフンだけを使います。連番は owner ごとに続け、一度配った id は変えません。package の migration は位置で `memory-package/0007` のように名付けます。
+- [旧3Dモデリングの廃止時に配布した2件](../spec/migration-id-compatibility-2026-12-18.md)は、起動と手動バックアップの履歴照合に限り `previousId` も認識します。既存の履歴は保持し、未適用のDBと `after` には正規のidを使います。正規のidを記録したDBは、旧idしか知らない版では開けません。
 - 新しい migration は必ず `after`(先に適用する migration の id)を明示し、追加後も `legacyOrder` には書き足しません。`legacyOrder` は 2026-10-10 以前の位置方式の順序を凍結したもので、旧 DB(INTEGER 表 `schema_migrations`)を初回起動時に `schema_migrations_v2` へ写すためだけに使います。旧表は残します。
 - 適用済みの migration の SQL は 1 文字も変更・並べ替え・削除しません。変更は checksum 不一致(`migration_checksum_mismatch:<id>`)で起動失敗になります。直す場合は新しい migration を `after` 付きで足します。DB にあってコードに無い id は `migration_unknown_applied:<id>` で起動失敗になります(DB がコードより新しい)。
 - `api/application/migrations.test.ts` の GOLDEN が凍結済みの順序と SQL を固定しています。このテストが落ちたら実装を戻し、期待値は更新しません。

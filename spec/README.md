@@ -4,9 +4,13 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
+2026-12-18　実装済み　[配布済みの移行IDと命名規則の両立](migration-id-compatibility-2026-12-18.md)　旧3Dモデリングの廃止に伴う2件の履歴を保持し、新規適用から正規のIDを使用。
+
 2026-12-18　実装済み　[会話背景の桃瀬ひよりとLive2D専用機能の廃止](avatar-live2d-retirement-2026-12-18.md)　既定はAIメイドさん。MidnightとSpatialの選択も維持。
 
-2026-12-18　分業方針に合意・実装前レビュー待ち　[会話と自発行動を分担する実装計画](dialogue-and-agency-implementation-plan-2026-12-18.md)・[構成案と試算](dialogue-and-agency-proposal-2026-12-18.md)　人格と記憶の共有、入力キャッシュ、着手判定中の本文候補の比較試験と採否。
+2026-12-18　CLI 更新と互換設定を反映　[着手判定のセッション取得後の待ち](verification/llm-intake-wait-2026-12-18/README.md)・[生成要求後の待ちと着手判定の履歴配置](verification/llm-generation-and-prefix-2026-12-18/README.md)　思考段階を保ち、2回目と3〜5回目の本文開始・入力キャッシュを実接続で比較。
+
+2026-12-18　第2稿・レビュー反映　[会話と自発行動を分担する実装計画](dialogue-and-agency-implementation-plan-2026-12-18.md)・[判定時間の再集計と入力整理の固定試験](verification/dialogue-and-agency-2026-12-18/README.md)・[構成案と試算](dialogue-and-agency-proposal-2026-12-18.md)　直列での分業は版照合を先に検証。並行生成の試作・実接続は見送り。
 
 2026-12-18　実装済み　[長文の独立メッセージと次の判定・本文の先行準備](llm-message-frames-2026-12-18.md)・[比較試験と採否](verification/llm-message-frames-2026-12-18/README.md)　思考段階を維持し、2回目以降の本文開始と入力キャッシュを測定。
 

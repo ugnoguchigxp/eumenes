@@ -73,14 +73,25 @@ vec3 reconstructNormal(vec2 uv, float cDepth, vec3 cPos, vec2 texel) {
 	return len > 1e-6 ? n / len : vec3(0.0, 0.0, 1.0);
 }
 
-float sampleRing(vec2 uv, vec3 cPos, vec3 n, float radiusMm, float mmPerPx, float angleSeed, float phaseOffset, float biasMm) {
+float sampleRing(
+	vec2 uv,
+	vec3 cPos,
+	vec3 n,
+	float radiusMm,
+	float mmPerPx,
+	float angleSeed,
+	float phaseOffset,
+	float biasMm,
+	float stepMinMm,
+	float stepMaxMm
+) {
 	float pxRadius = clamp(radiusMm / max(mmPerPx, 0.05), 1.5, 36.0);
 	vec2 uvRadius = pxRadius / max(uResolution, vec2(1.0));
 	float sum = 0.0;
 	const float GOLDEN_ANGLE = 2.39996323;
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 12; i++) {
 		float fi = float(i);
-		float frac = (fi + 0.35 + phaseOffset) / 8.0;
+		float frac = (fi + 0.35 + phaseOffset) / 12.0;
 		float theta = angleSeed + fi * GOLDEN_ANGLE;
 		vec2 dir = vec2(cos(theta), sin(theta));
 		vec2 sUv = uv + dir * uvRadius * sqrt(frac);
@@ -92,9 +103,11 @@ float sampleRing(vec2 uv, vec3 cPos, vec3 n, float radiusMm, float mmPerPx, floa
 		if (dist < 1e-4) continue;
 		float horizon = max(0.0, dot(n, delta / dist) - biasMm / max(dist, 0.5));
 		float falloff = 1.0 - smoothstep(radiusMm * 0.65, radiusMm * 1.45, dist);
-		sum += horizon * falloff;
+		float dirWeight = 0.72 + 0.58 * clamp(dir.y, -0.5, 1.0);
+		float stepMask = smoothstep(stepMinMm, stepMaxMm, delta.z);
+		sum += horizon * falloff * dirWeight * stepMask;
 	}
-	return sum / 8.0;
+	return sum / 12.0;
 }
 
 void main() {
@@ -109,13 +122,13 @@ void main() {
 	float mmPerPx = max(uOrthoSizeMm.y / max(uResolution.y, 1.0), 0.05);
 	float angleSeed = ign(gl_FragCoord.xy) * 6.2831853;
 
-	// Micro contact ring (5.5 mm): buttons, stars, collar rims, eyes, nose, hair strands.
-	float micro = sampleRing(vUv, cPos, n, 5.5, mmPerPx, angleSeed, 0.0, 0.35);
-	// Macro cavity ring (19.0 mm): fringe->forehead, chin->neck, bow->apron, ruffles, lapels.
-	float macro = sampleRing(vUv, cPos, n, 19.0, mmPerPx, angleSeed + 1.97, 0.15, 0.75);
+	// Micro contact ring (6.5 mm): buttons, stars, collar rims, bow folds, hair strands (skip shallow <0.55 mm hollows).
+	float micro = sampleRing(vUv, cPos, n, 6.5, mmPerPx, angleSeed, 0.0, 0.16, 0.55, 2.4);
+	// Macro cavity ring (24.0 mm): fringe->forehead, chin->neck, bow->apron, ruffles, lapels (skip <1.4 mm hollows).
+	float macro = sampleRing(vUv, cPos, n, 24.0, mmPerPx, angleSeed + 1.97, 0.15, 0.45, 1.4, 5.5);
 
-	float occ = clamp(micro * 1.15 + macro * 1.05, 0.0, 1.0);
-	float ao = pow(1.0 - occ * 0.68, 1.25);
+	float occ = clamp(micro * 2.6 + macro * 2.3, 0.0, 1.0);
+	float ao = pow(1.0 - occ * 0.88, 1.55);
 	gl_FragColor = vec4(ao, ao, ao, 1.0);
 }
 `;
@@ -150,7 +163,7 @@ void main() {
 			float nDepth = texture2D(uDepthTex, nUv).r;
 			if (nDepth >= 0.9999) continue;
 			float dzMm = abs(cDepth - nDepth) * uDepthRangeMm;
-			float dw = exp(-dzMm * 0.28);
+			float dw = exp(-dzMm * 0.38);
 			float w = sw * dw;
 			sum += texture2D(uAoTex, nUv).r * w;
 			wSum += w;
@@ -175,11 +188,12 @@ vec3 clayMultiBounceAO(float ao, vec3 albedo) {
 	return max(vec3(ao), ((ao * a + b) * ao + c) * ao);
 }
 
-vec3 clayFilmicTone(vec3 x) {
-	// Gentle shoulder that preserves creamy clay whites without crushing midtones.
-	vec3 a = x * (x + 0.024) - 0.00009;
-	vec3 b = x * (0.98 * x + 0.42) + 0.055;
-	return clamp(a / max(b, vec3(1e-4)), 0.0, 1.0);
+vec3 clayStudioGrade(vec3 x) {
+	vec3 c = pow(max(x, vec3(0.0)), vec3(1.07));
+	vec3 num = c * (vec3(1.0) + c / (2.0 * 2.0));
+	vec3 toned = clamp(num / (vec3(1.0) + c * 0.28), 0.0, 1.0);
+	float luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
+	return clamp(mix(vec3(luma), toned, 1.05), 0.0, 1.0);
 }
 
 vec3 linearToSrgb(vec3 c) {
@@ -196,14 +210,16 @@ void main() {
 		return;
 	}
 	vec3 lin = max(scene.rgb / coverage, vec3(0.0));
-	float ao = clamp(texture2D(uAoTex, vUv).r, 0.25, 1.0);
+	float ao = clamp(texture2D(uAoTex, vUv).r, 0.12, 1.0);
 
-	// Blend a warm clay bounce tint so even dark navy or white clay shadows stay rich.
-	vec3 bounceAlbedo = mix(clamp(lin, 0.06, 0.90), vec3(0.82, 0.72, 0.65), 0.18);
-	vec3 coloredAo = clayMultiBounceAO(ao, bounceAlbedo);
-	lin *= mix(vec3(1.0), coloredAo, 0.92);
+	// Blend warm direct contact shadow with Jimenez multi-bounce so bright skin/apron keep clear seams.
+	vec3 bounceAlbedo = mix(clamp(lin, 0.05, 0.88), vec3(0.80, 0.70, 0.63), 0.14);
+	vec3 multiBounce = clayMultiBounceAO(ao, bounceAlbedo);
+	vec3 warmDirect = mix(vec3(ao) * vec3(1.04, 0.90, 0.83), vec3(ao), ao);
+	vec3 coloredAo = mix(warmDirect, multiBounce, 0.42);
+	lin *= mix(vec3(1.0), coloredAo, 0.96);
 
-	vec3 toned = clayFilmicTone(lin * 1.06);
+	vec3 toned = clayStudioGrade(lin);
 	vec3 srgb = clamp(linearToSrgb(toned), 0.0, 1.0);
 	gl_FragColor = vec4(srgb * coverage, coverage);
 }
@@ -417,13 +433,13 @@ export function createClayPost(): ClayPost {
 			const hw = t.aoBlurA.width;
 			const hh = t.aoBlurA.height;
 			blurMat!.uniforms.uAoTex!.value = t.aoRaw.texture;
-			(blurMat!.uniforms.uTexelOffset!.value as Vector2).set(1 / hw, 0);
+			(blurMat!.uniforms.uTexelOffset!.value as Vector2).set(0.85 / hw, 0);
 			renderer.setRenderTarget(t.aoBlurA);
 			renderer.clear(true, false, false);
 			renderer.render(blurScene!, postCam!);
 
 			blurMat!.uniforms.uAoTex!.value = t.aoBlurA.texture;
-			(blurMat!.uniforms.uTexelOffset!.value as Vector2).set(0, 1 / hh);
+			(blurMat!.uniforms.uTexelOffset!.value as Vector2).set(0, 0.85 / hh);
 			renderer.setRenderTarget(t.aoBlurB);
 			renderer.clear(true, false, false);
 			renderer.render(blurScene!, postCam!);

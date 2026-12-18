@@ -1,0 +1,48 @@
+--- a/api/domains/inference/adapters/codex-message-frames.ts
++++ b/api/domains/inference/adapters/codex-message-frames.ts
+@@ -76,5 +76,5 @@
+ 			throw new Error("invalid_session_context");
+ 		for (const item of payload.history) item.text = reference(item.text);
+-		// Keep this request and the other pending users verbatim in their original fields.
++		// Compare the previous independent format only for a multi-part current utterance.
+ 		if (
+ 			typeof payload.user !== "string" ||
+@@ -84,4 +84,6 @@
+ 		)
+ 			throw new Error("invalid_session_context");
++		if (Buffer.byteLength(quote(payload.user)) > MAX_CONTEXT_BYTES)
++			payload.user = reference(payload.user);
+ 	} else {
+ 		if (!Array.isArray(payload.log) || !Array.isArray(payload.current))
+--- a/scripts/codex-wire-capture.ts
++++ b/scripts/codex-wire-capture.ts
+@@ -292,4 +292,5 @@
+ 		"始" + special.repeat(86) + "拾う合言葉" + special.repeat(98) + "末尾";
+ 	const keys = new Map<string, string>();
++	let initialParts: string[] = [];
+ 	let total = captured.length;
+ 	for (let i = 0; i < 4; i++)
+@@ -376,4 +377,16 @@
+ 			else {
+ 				for (const entry of restored.history) entry.text = rows[entry.text.m];
++				if (i === 0) {
++					if (restored.user.m !== 0 || parts.length < 2)
++						throw Error("long_current");
++					initialParts = parts.map(content);
++					restored.user = rows[restored.user.m];
++				} else if (i === 1) {
++					if (
++						initialParts.length < 2 ||
++						initialParts.some((value, j) => value !== content(parts[j]))
++					)
++						throw Error("lost_prefix");
++				}
+ 			}
+ 			if (!keys.has(stage)) keys.set(stage, body.prompt_cache_key);
+@@ -386,5 +399,5 @@
+ 					!!body.prompt_cache_key &&
+ 					keys.get(stage) === body.prompt_cache_key &&
+-					JSON.stringify(stage === "reply" ? words : words.slice(0, -1)) ===
++					JSON.stringify(stage === "reply" || i === 0 ? words : words.slice(0, -1)) ===
+ 						JSON.stringify(rows) &&
+ 					JSON.stringify(restored) === prompt,

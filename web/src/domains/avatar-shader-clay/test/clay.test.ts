@@ -201,14 +201,10 @@ test("clay post-processing allocates contact SSAO passes lazily on render and di
 	expect(renderer.render).toHaveBeenCalledTimes(5);
 	expect(activeTarget).toBeNull();
 	const calls = vi.mocked(renderer.setRenderTarget).mock.calls;
-	const sizes = calls.map(([target]) => target && [target.width, target.height]);
-	expect(sizes).toEqual([
-		[800, 600],
-		[400, 300],
-		[400, 300],
-		[400, 300],
-		null,
-	]);
+	const sizes = calls.map(
+		([target]) => target && [target.width, target.height],
+	);
+	expect(sizes).toEqual([[800, 600], [400, 300], [400, 300], [400, 300], null]);
 	const sceneTarget = calls[0]?.[0];
 	expect(sceneTarget?.resolveDepthBuffer).toBe(true);
 	expect(sceneTarget?.depthTexture).toBeDefined();

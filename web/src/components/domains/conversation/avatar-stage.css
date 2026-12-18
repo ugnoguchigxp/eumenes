@@ -29,8 +29,9 @@
 	width: 100%;
 	height: 100%;
 }
-/* The voyage through space: over the colour and the image, below the ribbons (it comes first). */
-.avatar-background canvas.avatar-space {
+/* DOM order above the image: sky, ships, ribbons, then the figure. */
+.avatar-background canvas.avatar-space,
+.avatar-background canvas.avatar-space-models {
 	position: absolute;
 	inset: 0;
 	z-index: -1;

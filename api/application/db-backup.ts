@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { realpathSync } from "node:fs";
 import { loadProcessConfig } from "../infrastructure/config";
-import { openStore } from "../infrastructure/sqlite";
+import { openStore, readAppliedMigrationIds } from "../infrastructure/sqlite";
 import { backupOnRequest } from "../infrastructure/sqlite/pre-migration-backup";
 import { migrations } from "./migrations";
 
@@ -11,13 +11,7 @@ export async function backupDatabaseOnRequest(filename: string) {
 	const reader = new Database(path, { readonly: true });
 	let applied: Set<string>;
 	try {
-		applied = new Set(
-			(
-				reader.query("SELECT id FROM schema_migrations_v2").all() as {
-					id: string;
-				}[]
-			).map((row) => row.id),
-		);
+		applied = readAppliedMigrationIds(reader, migrations);
 	} finally {
 		reader.close();
 	}

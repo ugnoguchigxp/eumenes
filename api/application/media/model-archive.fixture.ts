@@ -15,9 +15,9 @@ import { appBackends } from "../../../apps/server";
 // Build the last shipped pair in an empty test directory. No user database or settings.
 export async function seedModelUpgrade(directory: string) {
 	const skip = new Set([
-		"capabilities/0015-retire-parametric3d",
+		"capabilities/0015-retire-parametric-models",
 		"capabilities/0016-retire-kanban",
-		"dialogue/retire-parametric3d",
+		"dialogue/0063-retire-parametric-models",
 		"web-blender/0002-library",
 	]);
 	const store = openStore(

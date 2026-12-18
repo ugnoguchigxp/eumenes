@@ -251,6 +251,39 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 });
 
 const space = `${host} canvas.avatar-space`;
+const models = `${host} canvas.avatar-space-models`;
+
+/** With the sky hidden and the stand-in transparent, only the GLBs can light these pixels. */
+async function modelPixels(page: Page) {
+	const picture = await page.locator(host).screenshot({
+		style: `${space}, .avatar-view-controls {visibility:hidden !important} ${host} {background:black !important}`,
+	});
+	const { data, info } = await sharp(picture)
+		.removeAlpha()
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	let side = 0;
+	let below = 0;
+	let lastRow = -1;
+	let left = info.width;
+	let right = 0;
+	let middle = 0;
+	for (let i = 0; i < data.length; i += 3) {
+		if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 35) continue;
+		const column = (i / 3) % info.width;
+		left = Math.min(column, left);
+		right = Math.max(column, right);
+		const x = column / info.width;
+		if (x < 0.3 || x > 0.7) {
+			// The ship and the larger model have a band of empty sky between them.
+			const row = Math.floor(i / 3 / info.width);
+			if (below || (lastRow >= 0 && row - lastRow > 20)) below++;
+			else side++;
+			lastRow = row;
+		} else middle++;
+	}
+	return { side, below, middle, width: Math.max(0, right - left + 1) };
+}
 
 /** The whole area: its mean colour, and how many pixels are lit and how many are all but white. */
 async function sky(page: Page, name: string) {
@@ -297,9 +330,17 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 	});
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
+	const requested: string[] = [];
 	try {
 		await page.route("http://127.0.0.1/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
+			if (/^\/backdrops\/[A-Za-z]+\.glb$/.test(path)) {
+				requested.push(path);
+				return route.fulfill({
+					path: resolve("web/public", "." + path),
+					contentType: "model/gltf-binary",
+				});
+			}
 			if (path === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
@@ -331,6 +372,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await expect(page.locator(ribbons)).toHaveCount(1);
 		const light = await sky(page, "light-colour");
 		expect(light.red).toBeGreaterThan(180);
+		expect(requested).toEqual([]);
+		await expect(page.locator(models)).toHaveCount(0);
 
 		// One theme at a time, chosen in the panel: space takes the ribbons away and covers the colour.
 		await page.getByText("モデルの表示調整").click();
@@ -347,9 +390,23 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await page.getByText("モデルの表示調整").click();
 		await page.waitForTimeout(1500);
+		await expect(
+			page.locator(`${space} + canvas.avatar-space-models`),
+		).toHaveCount(1);
+		await expect
+			.poll(async () => (await modelPixels(page)).side)
+			.toBeGreaterThan(1000);
+		// At both stops the small ship is below the facility or cruiser.
+		const departing = await modelPixels(page);
+		expect(departing.below).toBeGreaterThan(100);
+		expect(departing.middle).toBe(0);
+		expect(requested.slice().sort()).toEqual([
+			"/backdrops/Courier.glb",
+			"/backdrops/Cruiser.glb",
+		]);
 		const coasting = await sky(page, "coast");
 		// Dark space with a lit world in it, and nothing glaring.
-		expect(coasting.red + coasting.green + coasting.blue).toBeLessThan(150);
+		expect(coasting.red + coasting.green + coasting.blue).toBeLessThan(185);
 		expect(coasting.lit).toBeGreaterThan(3000);
 		expect(coasting.white).toBeLessThan(0.002);
 		// The chosen colour is still the saved one: space only covers it.
@@ -361,13 +418,36 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 
 		// A jump: the tunnel of pale blue light fills the area, and it is never white.
 		await page.evaluate(() => window.spaceJump());
-		await page.waitForTimeout(3300);
+		await page.waitForFunction((selector) => {
+			const opacity = Number(
+				document.querySelector<HTMLElement>(selector)?.style.opacity,
+			);
+			return opacity > 0 && opacity < 0.61;
+		}, models);
+		await sky(page, "charge");
+		await expect(page.locator(models)).toHaveCSS("opacity", "0");
+		await page.waitForTimeout(1300);
 		const tunnel = await sky(page, "tunnel");
 		expect(tunnel.blue).toBeGreaterThan(tunnel.red + 25);
 		expect(tunnel.blue).toBeGreaterThan(coasting.blue + 50);
 		expect(tunnel.white).toBeLessThan(0.002);
 		// Then another system: the sky is dark again and the worlds are not the ones left behind.
-		await page.waitForTimeout(5200);
+		await page.waitForFunction(
+			(selector) =>
+				Number(document.querySelector<HTMLElement>(selector)?.style.opacity) >
+				0.35,
+			models,
+		);
+		await sky(page, "arrival");
+		await page.waitForTimeout(3000);
+		expect(requested.slice(2).sort()).toEqual([
+			"/backdrops/Colony.glb",
+			"/backdrops/Tug.glb",
+		]);
+		const fleet = await modelPixels(page);
+		expect(fleet.side).toBeGreaterThan(1000);
+		expect(fleet.below).toBeGreaterThan(100);
+		expect(fleet.middle).toBe(0);
 		const arrived = await sky(page, "arrived");
 		expect(arrived.blue).toBeLessThan(tunnel.blue - 30);
 		expect(Math.abs(arrived.lit - coasting.lit)).toBeGreaterThan(2000);
@@ -388,11 +468,57 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await page.getByText("モデルの表示調整").click();
 		await choice("光のリボン").click();
 		await expect(page.locator(space)).toHaveCount(0);
+		await expect(page.locator(models)).toHaveCount(0);
 		await expect(page.locator(ribbons)).toHaveCount(1);
 		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
 		await choice("なし").click();
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await expect(page.locator(`${host} canvas`)).toHaveCount(1);
+		await page.getByText("モデルの表示調整").click();
+
+		// A different voyage starts with a gate. Its first jump ends beside the collectors.
+		await page.evaluate(() => history.replaceState(null, "", "?seed=3"));
+		await scene({ theme: "space" });
+		await expect
+			.poll(async () => (await modelPixels(page)).side)
+			.toBeGreaterThan(1000);
+		const gate = await modelPixels(page);
+		expect(gate.width).toBeLessThan(150);
+		expect(gate.middle).toBe(0);
+		await page.evaluate(() => window.spaceJump());
+		await expect(page.locator(models)).toHaveCSS("opacity", "0");
+		await expect
+			.poll(async () => (await modelPixels(page)).width)
+			.toBeGreaterThan(150);
+		await page.waitForTimeout(1800);
+		const swarm = await modelPixels(page);
+		expect(swarm.middle).toBe(0);
+		expect(swarm.width).toBeGreaterThan(160);
+		expect(swarm.width).toBeLessThan(205);
+		expect(requested.slice(4).sort()).toEqual([
+			"/backdrops/Courier.glb",
+			"/backdrops/Gate.glb",
+			"/backdrops/Swarm.glb",
+		]);
+		expect((await sky(page, "swarm")).white).toBeLessThan(0.002);
+		await scene({ theme: "none" });
+		await expect(page.locator(models)).toHaveCount(0);
+		await page.evaluate(() => history.replaceState(null, "", "?seed=1"));
+
+		// A failed model download must leave the same sky visible, even with the loop at rest.
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await page.route("**/backdrops/*.glb", (route) => route.abort());
+		await scene({ theme: "space" });
+		await expect(page.locator(models)).toHaveCount(1);
+		const withoutFleet = await sky(page, "missing-models");
+		expect(withoutFleet.blue).toBeLessThan(tunnel.blue - 30);
+		expect(withoutFleet.lit).toBeGreaterThan(3000);
+		expect(await modelPixels(page)).toEqual({
+			side: 0,
+			below: 0,
+			middle: 0,
+			width: 0,
+		});
 		expect(errors).toEqual([]);
 	} finally {
 		await browser.close();

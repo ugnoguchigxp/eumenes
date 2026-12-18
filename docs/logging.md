@@ -226,6 +226,8 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 
 入力の中身は `bun scripts/codex-wire-capture.ts` で確認できます。実 Codex CLI を一時ホームで起動し、通信なしの受け口へ向けて、最初の呼出し・`append`・`reset` の `input` の並びと `prompt_cache_key` を表示します。モデルは呼びません。
 
+CLI 0.179.0 との[互換性検査](../spec/verification/llm-intake-wait-2026-12-18/README.md#互換性の検査)では、プロセス起動時と `thread/start` の両方で `incremental_tools`、`untrusted_as_tool_output`、`reasoning_effort_override` を無効にしました。ホストの指示は1回だけ送り、履歴は権限のない資料として渡します。推論強度の指定は引き続き `turn/start` の `effort` に渡します。CLI を更新したときは、上記の送信検査で指示・履歴・強度と巻戻し後の鍵を確認してください。
+
 ## 入力の区画とキャッシュの切れ目（2026-11-22追加）
 
 Codex の `inference.codex_input` は SDK 送信直前の指示、出力形式、機能、記憶、ログ各件、状態と今回の入力の推定量・起動内限定の鍵付きハッシュを残します。`count` は画像数、`mode` はスレッドの使用方法です。`inference.codex_first_output` の `durationMs` は送信から最初の SDK 出力までの時間です。`wirePrefix` は送信区画の一致、実際のキャッシュ読取は `inference.codex_usage_updated` で区別します。音声実行に付随する詳細は `debug` で記録します。

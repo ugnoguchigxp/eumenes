@@ -9,6 +9,7 @@ import {
 	type RibbonStrength,
 	type Space,
 } from "../../web/src/domains/avatar";
+import { jump } from "../../web/src/domains/avatar/space/voyage";
 import "../../web/src/app.css";
 
 type Scene = {
@@ -46,7 +47,8 @@ async function createModel(host: HTMLElement) {
 function createSpaceLayer(host: HTMLElement, onLost?: () => void) {
 	const seed = Number(new URLSearchParams(location.search).get("seed") ?? 1);
 	const space: Space | null = createSpace(host, onLost, seed);
-	window.spaceJump = () => space?.depart();
+	// The shortest tunnel: the test knows when the next system has arrived.
+	window.spaceJump = () => space?.depart(jump.tunnel);
 	return space;
 }
 

@@ -264,7 +264,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"app-development/0006-retire",
 		"capabilities/0013-retire-collaboration-task",
 		"capabilities/0014-retire-agency-todos",
-		"capabilities/0015-retire-parametric3d",
+		"capabilities/0015-retire-parametric-models",
 		"capabilities/0016-retire-kanban",
 		"dialogue/0043-retire-collaboration-task",
 		"dialogue/0044-confirmation-revision",

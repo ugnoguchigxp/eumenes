@@ -58,6 +58,8 @@ export class MigrationUnknownAppliedError extends Error {
  */
 export interface Migration {
 	readonly id: string;
+	/** Read-only compatibility for a previously shipped spelling. Never used in after or new rows. */
+	readonly previousId?: string;
 	readonly sql: string;
 	readonly after?: readonly string[];
 }
@@ -72,6 +74,44 @@ const adhocId = (index: number) =>
 	`adhoc/${String(index + 1).padStart(4, "0")}`;
 const sha256 = (sql: string) => createHash("sha256").update(sql).digest("hex");
 
+function migrationIndex(list: readonly Migration[]) {
+	const index = new Map<string, Migration>();
+	for (const m of list) {
+		const ids = m.previousId === undefined ? [m.id] : [m.id, m.previousId];
+		for (const id of ids) {
+			if (!id || !m.sql) throw new Error("missing_migration");
+			if (index.has(id)) throw new Error(`migration_duplicate_id:${id}`);
+			index.set(id, m);
+		}
+	}
+	return index;
+}
+
+/** Match the stored history without rewriting it, including for an offline backup. */
+export function readAppliedMigrationIds(
+	db: Database,
+	list: readonly Migration[],
+) {
+	const index = migrationIndex(list);
+	const rows = db
+		.query<{ id: string; checksum: string }, []>(
+			"SELECT id, checksum FROM schema_migrations_v2",
+		)
+		.all();
+	const applied = new Set<string>();
+	for (const { id } of rows) {
+		const migration = index.get(id);
+		if (!migration) throw new MigrationUnknownAppliedError(id);
+		if (applied.has(migration.id))
+			throw new Error(`migration_duplicate_applied:${migration.id}`);
+		applied.add(migration.id);
+	}
+	for (const { id, checksum } of rows)
+		if (checksum !== sha256(index.get(id)!.sql))
+			throw new MigrationChecksumError(id);
+	return applied;
+}
+
 /**
  * Deterministic topological order: a migration is applied after everything it lists in
  * `after`; among the ready ones the earliest in the given list goes first, so a list that is
@@ -81,16 +121,12 @@ export function orderMigrations(input: readonly MigrationInput[]): Migration[] {
 	const list = input.map((entry, i) =>
 		typeof entry === "string" ? { id: adhocId(i), sql: entry } : entry,
 	);
-	const index = new Map<string, number>();
-	list.forEach((m, i) => {
-		if (!m.id || !m.sql) throw new Error("missing_migration");
-		if (index.has(m.id)) throw new Error(`migration_duplicate_id:${m.id}`);
-		index.set(m.id, i);
-	});
+	const index = migrationIndex(list);
 	const deps = list.map((m, i) => {
 		const after = m.after ?? (i > 0 ? [list[i - 1]!.id] : []);
 		for (const dep of after)
-			if (!index.has(dep)) throw new Error(`migration_after_unknown:${m.id}`);
+			if (index.get(dep)?.id !== dep)
+				throw new Error(`migration_after_unknown:${m.id}`);
 		return after;
 	});
 	const done = new Set<string>();
@@ -189,7 +225,6 @@ export function openStore(
 	let reader: Database | undefined;
 	try {
 		const ordered = orderMigrations(migrations);
-		const byId = new Map(ordered.map((m) => [m.id, m]));
 		const newDatabase = !existsSync(canonical);
 		if (newDatabase && shouldUseTestTemplate(ordered.length)) {
 			copyMigratedTemplate(canonical, ordered, !!options.incrementalVacuum);
@@ -208,21 +243,7 @@ export function openStore(
 		migrationWriter.exec(
 			"CREATE TABLE IF NOT EXISTS schema_migrations_v2 (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)",
 		);
-		const applied = new Map(
-			(
-				migrationWriter
-					.query("SELECT id, checksum FROM schema_migrations_v2")
-					.all() as { id: string; checksum: string }[]
-			).map((x) => [x.id, x.checksum]),
-		);
-		// A newer database than this code: refuse before touching anything.
-		for (const id of applied.keys())
-			if (!byId.has(id)) throw new MigrationUnknownAppliedError(id);
-		for (const { id, sql } of ordered) {
-			const stored = applied.get(id);
-			if (stored !== undefined && stored !== sha256(sql))
-				throw new MigrationChecksumError(id);
-		}
+		const applied = readAppliedMigrationIds(migrationWriter, ordered);
 		// An existing database gets a consistency check and a snapshot before its schema changes.
 		if (applied.size > 0 && ordered.some((m) => !applied.has(m.id)))
 			backupBeforeMigration(migrationWriter, canonical);

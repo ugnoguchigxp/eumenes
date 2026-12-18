@@ -29,6 +29,11 @@ export function codexRuntime(
 export const disabledFeatures = Object.fromEntries(
 	[
 		"shell_tool",
+		// Keep one copy of the host instructions and untrusted history as user messages.
+		// Effort still goes on turn/start, without an extra configuration_update in history.
+		"incremental_tools",
+		"untrusted_as_tool_output",
+		"reasoning_effort_override",
 		"js_repl",
 		"code_mode_host",
 		"multi_agent",

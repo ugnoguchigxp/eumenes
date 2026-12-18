@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openStore } from "./index";
+import { openStore, orderMigrations } from "./index";
 import {
 	backupOnRequest,
 	DatabaseIntegrityError,
@@ -22,6 +22,85 @@ const second = "ALTER TABLE t ADD COLUMN extra TEXT";
 const temp = () => mkdtempSync(join(tmpdir(), "eumenes-backup-"));
 const backups = (dir: string) =>
 	readdirSync(dir).filter((name) => name.includes(".pre-migration-"));
+
+const renamed = {
+	id: "sample/0001-init",
+	previousId: "sample/init",
+	sql: first,
+};
+const following = { id: "sample/0002-extra", after: [renamed.id], sql: second };
+
+test("previous names cannot shadow ids, collide or act as dependencies", () => {
+	for (const conflict of [
+		{ ...following, id: renamed.previousId },
+		{ ...following, previousId: renamed.id },
+		{ ...following, previousId: renamed.previousId },
+	]) {
+		expect(() => orderMigrations([renamed, conflict])).toThrow(
+			"migration_duplicate_id:",
+		);
+	}
+	expect(() =>
+		orderMigrations([renamed, { ...following, after: [renamed.previousId] }]),
+	).toThrow("migration_after_unknown:sample/0002-extra");
+});
+
+test("the previous name satisfies a dependency without a second execution or a spurious backup", async () => {
+	const dir = temp();
+	const file = join(dir, "db.sqlite3");
+	try {
+		const old = openStore(file, [{ id: renamed.previousId, sql: first }]);
+		await old.write((db) => db.exec("INSERT INTO t (v) VALUES ('kept')"));
+		await old.close();
+		await openStore(file, [renamed]).close();
+		expect(backups(dir)).toEqual([]);
+		for (let i = 0; i < 2; i++) {
+			const store = openStore(file, [renamed, following]);
+			try {
+				expect(
+					store.read((db) => db.query("SELECT v, extra FROM t").all()),
+				).toEqual([{ v: "kept", extra: null }]);
+				expect(
+					store.read((db) =>
+						db
+							.query("SELECT id FROM schema_migrations_v2 ORDER BY rowid")
+							.all(),
+					),
+				).toEqual([{ id: renamed.previousId }, { id: following.id }]);
+			} finally {
+				await store.close();
+			}
+		}
+		expect(backups(dir)).toHaveLength(1);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("reject changed SQL and duplicate history before backing up or applying pending SQL", async () => {
+	const dir = temp();
+	const file = join(dir, "db.sqlite3");
+	try {
+		await openStore(file, [{ id: renamed.previousId, sql: first }]).close();
+		expect(() =>
+			openStore(file, [{ ...renamed, sql: "SELECT 1" }, following]),
+		).toThrow("migration_checksum_mismatch:sample/init");
+		const db = new Database(file);
+		try {
+			db.query(
+				"INSERT INTO schema_migrations_v2 SELECT ?, checksum, applied_at FROM schema_migrations_v2",
+			).run(renamed.id);
+		} finally {
+			db.close();
+		}
+		expect(() => openStore(file, [renamed, following])).toThrow(
+			"migration_duplicate_applied:sample/0001-init",
+		);
+		expect(backups(dir)).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("a fresh database is migrated without a snapshot", async () => {
 	const dir = temp();

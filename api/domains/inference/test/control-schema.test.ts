@@ -347,6 +347,9 @@ test("Codex SDK passes the schema even without tools, sends the thinking level i
 			"include_environment_context=false",
 			"features.shell_snapshot=false",
 			"features.shell_tool=false",
+			"features.incremental_tools=false",
+			"features.untrusted_as_tool_output=false",
+			"features.reasoning_effort_override=false",
 		])
 			expect(argv).toContain(setting);
 		expect(argv.some((a) => a.startsWith("mcp_servers"))).toBe(false);
@@ -357,7 +360,16 @@ test("Codex SDK passes the schema even without tools, sends the thinking level i
 			sandbox: "read-only",
 			approvalPolicy: "never",
 			cwd: join(codex.home, "workspace"),
-			config: { features: { shell_tool: false, apps: false, plugins: false } },
+			config: {
+				features: {
+					shell_tool: false,
+					apps: false,
+					plugins: false,
+					incremental_tools: false,
+					untrusted_as_tool_output: false,
+					reasoning_effort_override: false,
+				},
+			},
 		});
 	} finally {
 		await codex.cleanup();

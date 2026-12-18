@@ -62,7 +62,7 @@ type AvatarModel = {
 		cue: AvatarCue | null | undefined,
 	): void;
 	setBackgroundColor?(color: AvatarBackground): void;
-	/** The ribbons' light (r, g, b, amount) on the figure; true when its lights changed. */
+	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', or the star's on the voyage; true when its lights changed. */
 	setRibbonLight?(light: ArrayLike<number> | null): boolean;
 };
 
@@ -252,13 +252,16 @@ export function AvatarStage({
 		};
 		// With reduced motion the loop may be resting when a context goes: start it again.
 		const woken = () => wake.current?.();
+		/** The theme behind lends the figure its light; a still figure is then drawn once more. */
+		const lend = (light: ArrayLike<number> | null) => {
+			if (model?.setRibbonLight?.(light)) stale = true;
+		};
+		const unlit = () => lend(null);
 		const ribbonLayer = keepLayer(
 			() => createRibbonLayer(element, woken),
-			() => {
-				if (model?.setRibbonLight?.(null)) stale = true;
-			},
+			unlit,
 		);
-		const spaceLayer = keepLayer(() => createSpaceLayer(element, woken));
+		const spaceLayer = keepLayer(() => createSpaceLayer(element, woken), unlit);
 		/** The ribbons share the model's loop and never take it down with them. */
 		const drawRibbons = (timestamp: number, mouth: number) => {
 			const { cue, phase, strength } = latest.current;
@@ -272,7 +275,7 @@ export function AvatarStage({
 					ribbonInput(cue, phase, mouth, viewRef.current.x, reduced.matches),
 					strength,
 				);
-				if (model?.setRibbonLight?.(layer.light)) stale = true;
+				lend(layer.light);
 				return moving;
 			});
 		};
@@ -281,9 +284,11 @@ export function AvatarStage({
 				spaceLayer.drop();
 				return false;
 			}
-			return spaceLayer.draw((layer) =>
-				layer.render(timestamp / 1000, reduced.matches),
-			);
+			return spaceLayer.draw((layer) => {
+				const moving = layer.render(timestamp / 1000, reduced.matches);
+				lend(layer.light);
+				return moving;
+			});
 		};
 		const release = () => {
 			stop();

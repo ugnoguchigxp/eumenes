@@ -1,5 +1,17 @@
 import { expect, test } from "vitest";
-import { WORLD_COUNT, createSystem, worldKinds } from "../space/systems";
+import {
+	DEBRIS_COUNT,
+	DEBRIS_FAR,
+	DEBRIS_STRIDE,
+	strew,
+} from "../space/debris";
+import {
+	WORLD_COUNT,
+	createSystem,
+	standsClear,
+	tone,
+	worldKinds,
+} from "../space/systems";
 import {
 	STAR_DEPTH,
 	coast,
@@ -60,7 +72,12 @@ test("every system has one to three worlds in calm colours, the largest beside t
 				expect(world.ring.outer).toBeGreaterThan(world.ring.inner + 0.4);
 			}
 			// Pure colour mixed with grey: no channel is fully on or off.
-			for (const colour of [...world.paint, world.air])
+			for (const colour of [
+				...world.paint,
+				world.air,
+				...(world.ember ? [world.ember] : []),
+				...(world.ring ? [world.ring.colour] : []),
+			])
 				for (const channel of colour) {
 					expect(channel).toBeGreaterThanOrEqual(0.2);
 					expect(channel).toBeLessThanOrEqual(0.8);
@@ -73,7 +90,79 @@ test("every system has one to three worlds in calm colours, the largest beside t
 	// Both kinds of view come up often, and rings are neither rare nor everywhere.
 	expect(horizons).toBeGreaterThan(60);
 	expect(horizons).toBeLessThan(160);
-	expect(ringed).toBeGreaterThan(60);
+	expect(ringed).toBeGreaterThan(40);
+});
+
+test("no two worlds are alike: each has colours and a surface of its own", () => {
+	const worlds = Array.from({ length: 200 }, (_, index) =>
+		createSystem(9, index),
+	).flatMap((system) => system.worlds);
+	const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
+	let twins = 0;
+	for (let a = 0; a < worlds.length; a++)
+		for (let b = a + 1; b < worlds.length; b++) {
+			const [one, other] = [worlds[a]!, worlds[b]!];
+			if (one.kind !== other.kind) continue;
+			const colours = one.paint.every((colour, part) =>
+				colour.every((channel, i) => near(channel, other.paint[part]![i]!)),
+			);
+			const surface =
+				near(one.shape.scale, other.shape.scale) &&
+				near(one.shape.warp, other.shape.warp) &&
+				near(one.seed / 90, other.seed / 90);
+			// Grey rock may come in the same greys twice; alike means the same colours on the same ground.
+			if (colours && surface) twins++;
+		}
+	expect(twins).toBe(0);
+	// The values that shape a surface stay where its painting expects them.
+	for (const { shape, kind, clouds, relief, haze, ember } of worlds) {
+		for (const value of Object.values(shape)) {
+			expect(Number.isFinite(value)).toBe(true);
+			expect(value).toBeGreaterThanOrEqual(0);
+		}
+		expect(shape.rough).toBeLessThan(0.65);
+		expect(shape.caps).toBeLessThanOrEqual(0.3);
+		expect(clouds).toBeLessThanOrEqual(0.6);
+		expect(haze).toBeLessThanOrEqual(1);
+		// Only a world of volcanoes glows, and cloud worlds have no ground to cast shade.
+		expect(ember !== null).toBe(kind === "volcanic");
+		if (kind === "gas" || kind === "haze" || kind === "volcanic")
+			expect(relief).toBe(0);
+		else expect(relief).toBeGreaterThan(0);
+	}
+});
+
+test("the largest world is of every kind in turn and never the same kind twice in a row", () => {
+	for (const seed of [1, 9, 4242]) {
+		const kinds = Array.from({ length: 70 }, (_, index) => {
+			const { worlds } = createSystem(seed, index);
+			return worlds.reduce((a, b) => (b.radius > a.radius ? b : a)).kind;
+		});
+		for (let i = 1; i < kinds.length; i++)
+			expect(kinds[i]).not.toBe(kinds[i - 1]);
+		for (let run = 0; run < 70; run += worldKinds.length)
+			expect(kinds.slice(run, run + worldKinds.length).sort()).toEqual(
+				[...worldKinds].sort(),
+			);
+	}
+});
+
+test("a tone is a calm colour of the hue asked for, whatever number the hue is", () => {
+	const red = tone(0, 1, 0.5);
+	expect(red[0]).toBeCloseTo(0.8);
+	expect(red[1]).toBeCloseTo(0.2);
+	expect(red[2]).toBeCloseTo(0.2);
+	expect(tone(360, 1, 0.5)).toEqual(tone(0, 1, 0.5));
+	expect(tone(-120, 1, 0.5)).toEqual(tone(240, 1, 0.5));
+	const green = tone(120, 1, 0.5);
+	expect(green[1]).toBeGreaterThan(green[0]);
+	// Without strength it is grey, as light as asked.
+	expect(tone(77, 0, 0.5)).toEqual([0.5, 0.5, 0.5]);
+	for (const hue of [0, 59.9, 60, 180, 299, 359.99, 720.5])
+		for (const channel of tone(hue, 1, 0.5)) {
+			expect(channel).toBeGreaterThanOrEqual(0.2 - 1e-9);
+			expect(channel).toBeLessThanOrEqual(0.8 + 1e-9);
+		}
 });
 
 test("a voyage coasts, then jumps: the stars stretch, a tunnel hides the sky, and the next system rises from ahead", () => {
@@ -125,7 +214,10 @@ test("a voyage coasts, then jumps: the stars stretch, a tunnel hides the sky, an
 		}
 		return frame.arrival > 0;
 	});
-	expect(through).toBeCloseTo(jump.tunnel, 1);
+	// This jump's tunnel has a length of its own, between the shortest and four times that.
+	expect(through).toBeCloseTo(inside.through, 1);
+	expect(inside.through).toBeGreaterThanOrEqual(jump.tunnel);
+	expect(inside.through).toBeLessThanOrEqual(jump.longest);
 	expect(deepest).toBe(1);
 
 	// Arriving, the stars shorten to points again and the worlds grow into their places.
@@ -255,4 +347,122 @@ test("a world grows out of the middle on arrival, swells past and fades on leavi
 	const narrow = place(horizon, frame, 0.5);
 	expect(narrow[2]).toBeLessThan(wide[2]!);
 	expect(narrow[1]! + narrow[2]!).toBeCloseTo(wide[1]! + wide[2]!);
+});
+
+test("every system has its star in sight, clear of every world, and the worlds are lit from it", () => {
+	const sizes = new Set<string>();
+	for (const seed of [9, 77])
+		for (let index = 0; index < 300; index++) {
+			const { sun, worlds } = createSystem(seed, index);
+			// Inside the area whatever its shape, in the upper part, off the middle where the figure stands.
+			expect(Math.abs(sun.x)).toBeGreaterThanOrEqual(0.2);
+			expect(Math.abs(sun.x) + sun.size).toBeLessThan(1);
+			expect(sun.y).toBeGreaterThanOrEqual(0.3);
+			expect(sun.y + sun.size).toBeLessThan(1);
+			expect(sun.size).toBeGreaterThanOrEqual(0.03);
+			expect(sun.size).toBeLessThanOrEqual(0.08);
+			expect(standsClear(sun, worlds)).toBe(true);
+			// Its light falls on the side of the worlds that the viewer sees.
+			expect(sun.depth).toBeGreaterThan(0.3);
+			for (const channel of sun.colour)
+				expect(channel).toBeLessThanOrEqual(0.8);
+			sizes.add(sun.size.toFixed(3));
+		}
+	expect(sizes.size).toBeGreaterThan(20);
+});
+
+test("now and then debris comes from far ahead and sweeps by on one side, the same for the same voyage", () => {
+	const pieces = new Float32Array(DEBRIS_COUNT * DEBRIS_STRIDE);
+	const again = new Float32Array(DEBRIS_COUNT * DEBRIS_STRIDE);
+	let empty = 0;
+	let most = 0;
+	const moments = 2400;
+	for (let moment = 0; moment < moments; moment++) {
+		const clock = moment * 0.25;
+		const count = strew(5, clock, pieces);
+		expect(strew(5, clock, again)).toBe(count);
+		expect([...again.subarray(0, count * DEBRIS_STRIDE)]).toEqual([
+			...pieces.subarray(0, count * DEBRIS_STRIDE),
+		]);
+		expect(count).toBeLessThanOrEqual(DEBRIS_COUNT);
+		if (!count) empty++;
+		most = Math.max(most, count);
+		for (let piece = 0; piece < count; piece++) {
+			const [x, y, ahead, size, , , red, green, blue, speed] = pieces.subarray(
+				piece * DEBRIS_STRIDE,
+			);
+			// Beside the viewer's path, never along it: it cannot pass through the figure.
+			expect(Math.abs(x!)).toBeGreaterThanOrEqual(1.8);
+			expect(Math.abs(y!)).toBeLessThanOrEqual(2.4);
+			expect(ahead).toBeGreaterThan(0);
+			expect(ahead).toBeLessThanOrEqual(DEBRIS_FAR);
+			expect(size).toBeGreaterThan(0.04);
+			expect(size).toBeLessThanOrEqual(0.35);
+			expect(speed).toBeGreaterThan(15);
+			for (const channel of [red!, green!, blue!]) {
+				expect(channel).toBeGreaterThanOrEqual(0.2);
+				expect(channel).toBeLessThanOrEqual(0.8);
+			}
+		}
+	}
+	// It is there often enough to show the speed, and the sky is clear between.
+	expect(empty).toBeGreaterThan(moments * 0.15);
+	expect(empty).toBeLessThan(moments * 0.7);
+	expect(most).toBeGreaterThan(1);
+	// A piece comes nearer with time and is then gone.
+	const start = Array.from({ length: 400 }, (_, i) => i * 0.1).find(
+		(clock) => strew(5, clock, pieces) === 1,
+	)!;
+	strew(5, start, pieces);
+	const first = pieces[2]!;
+	expect(strew(5, start + 0.05, pieces)).toBeGreaterThanOrEqual(1);
+	expect(pieces[2]).toBeLessThan(first);
+	// Another voyage meets other debris.
+	const other = Array.from({ length: 100 }, (_, i) => strew(6, i * 0.5, again));
+	const same = Array.from({ length: 100 }, (_, i) => strew(5, i * 0.5, again));
+	expect(other).not.toEqual(same);
+});
+
+test("the voyage carries the debris of its moment, and none while it stands still", () => {
+	const voyage = createVoyage(5);
+	let seen = 0;
+	for (let i = 0; i < 400; i++) seen += voyage.step(0.05, false).pieces;
+	expect(seen).toBeGreaterThan(0);
+	expect(voyage.step(0.05, true).pieces).toBe(0);
+});
+
+test("no two jumps take the same time: the tunnel lasts from once to four times its shortest", () => {
+	expect(jump.longest).toBeCloseTo(jump.tunnel * 4);
+	const lengths: number[] = [];
+	for (const seed of [1, 2, 3, 4, 5, 6]) {
+		const voyage = createVoyage(seed);
+		for (let jumps = 1; jumps <= 6; jumps++) {
+			voyage.depart();
+			until(voyage, (frame) => frame.jumps === jumps);
+			const { through } = voyage.step(0, false);
+			const seconds = until(voyage, (frame) => frame.arrival > 0);
+			expect(seconds).toBeCloseTo(through, 1);
+			lengths.push(through);
+			until(voyage, (frame) => frame.warp === 0);
+		}
+	}
+	for (const length of lengths) {
+		expect(length).toBeGreaterThanOrEqual(jump.tunnel);
+		expect(length).toBeLessThanOrEqual(jump.longest);
+	}
+	expect(
+		new Set(lengths.map((length) => length.toFixed(2))).size,
+	).toBeGreaterThan(lengths.length * 0.8);
+	// Short ones and long ones both come up.
+	expect(Math.min(...lengths)).toBeLessThan(jump.tunnel * 1.6);
+	expect(Math.max(...lengths)).toBeGreaterThan(jump.tunnel * 3.2);
+	// A caller that must know how long the tunnel lasts can say so, for that one jump.
+	const voyage = createVoyage(9);
+	voyage.depart(jump.tunnel);
+	until(voyage, (frame) => frame.jumps === 1);
+	expect(voyage.step(0, false).through).toBe(jump.tunnel);
+	until(voyage, (frame) => frame.warp === 0 && frame.arrival === 1);
+	voyage.depart();
+	until(voyage, (frame) => frame.jumps === 2);
+	expect(voyage.step(0, false).through).not.toBe(jump.tunnel);
 });

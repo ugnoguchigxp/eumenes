@@ -85,9 +85,285 @@ void main() {
 	gl_Position = vec4(corner, 0.0, 1.0);
 }`;
 
+export const skinVertex = `
+attribute vec2 corner;
+varying vec2 uv;
+void main() {
+	uv = corner * 0.5 + 0.5;
+	gl_Position = vec4(corner, 0.0, 1.0);
+}`;
+
+/**
+ * One world's whole surface, painted once into a picture that is laid round the globe: across is
+ * the way round, up is from pole to pole. The colour is the ground as it is in plain light; the
+ * fourth value is the height of the ground (or, on a world of volcanoes, how brightly its vents glow).
+ * This is worked out with care, because it is done once for a world and not for every frame.
+ */
+export const skinFragment = `${precision}
+varying vec2 uv;
+uniform float kind;
+uniform vec3 paintA;
+uniform vec3 paintB;
+uniform vec3 paintC;
+uniform vec3 paintD;
+uniform vec4 shapeA;
+uniform vec4 shapeB;
+uniform vec2 shapeC;
+vec3 hash33(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0;
+}
+float grain(vec3 x) {
+	vec3 i = floor(x);
+	vec3 f = fract(x);
+	vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float a = dot(hash33(i), f);
+	float b = dot(hash33(i + vec3(1, 0, 0)), f - vec3(1, 0, 0));
+	float c = dot(hash33(i + vec3(0, 1, 0)), f - vec3(0, 1, 0));
+	float d = dot(hash33(i + vec3(1, 1, 0)), f - vec3(1, 1, 0));
+	float e = dot(hash33(i + vec3(0, 0, 1)), f - vec3(0, 0, 1));
+	float g = dot(hash33(i + vec3(1, 0, 1)), f - vec3(1, 0, 1));
+	float h = dot(hash33(i + vec3(0, 1, 1)), f - vec3(0, 1, 1));
+	float k = dot(hash33(i + vec3(1, 1, 1)), f - vec3(1, 1, 1));
+	return clamp(0.5 + 0.62 * mix(
+		mix(mix(a, b, u.x), mix(c, d, u.x), u.y),
+		mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z), 0.0, 1.0);
+}
+// Six layers, each finer than the last; "rough" is how much each finer layer still counts.
+float layers(vec3 p, float rough) {
+	float sum = 0.0;
+	float share = 1.0;
+	float whole = 0.0;
+	for (int i = 0; i < 6; i++) {
+		sum += share * grain(p);
+		whole += share;
+		p = p * 2.03 + vec3(3.1, 1.7, 5.3);
+		share *= rough;
+	}
+	return sum / whole;
+}
+// Sharp crests where the layers cross their middle: mountain chains, dunes.
+float crests(vec3 p) {
+	float sum = 0.0;
+	float share = 1.0;
+	float whole = 0.0;
+	for (int i = 0; i < 5; i++) {
+		float crest = 1.0 - abs(2.0 * grain(p) - 1.0);
+		sum += share * crest * crest;
+		whole += share;
+		p = p * 2.1 + vec3(1.3, 4.7, 2.9);
+		share *= 0.5;
+	}
+	return sum / whole;
+}
+// The place itself pulled about, so that nothing stays round or straight.
+vec3 pulled(vec3 p, float amount) {
+	return p + amount * (vec3(
+		layers(p + 11.3, 0.5), layers(p + 27.1, 0.5), layers(p + 43.7, 0.5)) - 0.5) * 2.0;
+}
+// The nearest of the points scattered through space: how far it is, and a number of its own.
+vec2 nearest(vec3 x) {
+	vec3 i = floor(x);
+	vec3 f = fract(x);
+	float best = 8.0;
+	float own = 0.0;
+	for (int a = -1; a <= 1; a++) {
+		for (int b = -1; b <= 1; b++) {
+			for (int c = -1; c <= 1; c++) {
+				vec3 cell = vec3(float(a), float(b), float(c));
+				vec3 point = hash33(i + cell) * 0.5 + 0.5;
+				vec3 away = cell + point - f;
+				float far = dot(away, away);
+				if (far < best) {
+					best = far;
+					own = point.x;
+				}
+			}
+		}
+	}
+	return vec2(sqrt(best), own);
+}
+// Craters of three sizes: a bowl below the ground with a raised rim. "struck" is the share of
+// places that were hit; "ray" comes back as the pale dust thrown out round the fresh ones.
+// Every crater near a place counts, not the nearest alone: the ground has no step between two.
+float craters(vec3 p, float seed, float struck, out float ray) {
+	float dent = 0.0;
+	float depth = 0.5;
+	float size = 3.0;
+	ray = 0.0;
+	for (int i = 0; i < 3; i++) {
+		vec3 x = p * size + seed + float(i) * 17.0;
+		vec3 home = floor(x);
+		vec3 f = fract(x);
+		for (int a = -1; a <= 1; a++) {
+			for (int b = -1; b <= 1; b++) {
+				for (int c = -1; c <= 1; c++) {
+					vec3 next = vec3(float(a), float(b), float(c));
+					vec3 point = hash33(home + next) * 0.5 + 0.5;
+					float there = step(1.0 - struck, fract(point.x * 7.31)) * depth;
+					// No crater reaches further than its neighbouring cell: 2.2 of at most 0.42.
+					float from = length(next + point - f) / (0.2 + 0.22 * point.x);
+					float bowl = from < 1.0 ? (smoothstep(0.0, 1.0, from) - 1.0) * 0.6 : 0.0;
+					float rim = exp(-(from - 1.0) * (from - 1.0) * 16.0) * 0.3
+						* (1.0 - smoothstep(1.3, 1.6, from));
+					dent += there * (bowl + rim);
+					ray += there * exp(-(from - 1.05) * (from - 1.05) * 6.0)
+						* (1.0 - smoothstep(1.7, 2.2, from)) * step(0.6, point.x);
+				}
+			}
+		}
+		depth *= 0.55;
+		size *= 2.3;
+	}
+	return dent;
+}
+void main() {
+	float around = (uv.x - 0.5) * 6.2831853;
+	float north = (uv.y - 0.5) * 3.1415927;
+	vec3 p = vec3(cos(north) * cos(around), sin(north), cos(north) * sin(around));
+	float seed = shapeC.y;
+	float caps = shapeC.x;
+	vec3 q = p * shapeA.x + seed;
+	vec3 colour;
+	float extra = 0.5;
+	if (kind < 0.5) {
+		// Earth. Seas, dark in the deep and paler on the shelf; land that rises from the shore to
+		// mountain chains; ice at the poles and on the heights near them.
+		vec3 w = pulled(q, shapeA.y);
+		float height = layers(w, shapeA.w);
+		float shore = shapeA.z;
+		float land = smoothstep(shore, shore + 0.012, height);
+		float rise = clamp((height - shore) / (1.0 - shore) * 2.4, 0.0, 1.0);
+		rise = clamp(rise * (0.5 + 0.9 * crests(w * 2.3 + 5.0)), 0.0, 1.0);
+		// The climate goes by latitude: forest at the equator, desert either side of it, forest
+		// again, then cold bare ground. The weather of each place shifts the borders.
+		float far = abs(p.y);
+		float rain = (0.5 + 0.5 * cos(far * 9.5)) * (1.0 - smoothstep(0.7, 0.95, far))
+			+ 0.9 * (layers(q * 0.8 + 31.0, 0.5) - 0.5);
+		vec3 ground = mix(mix(paintC, vec3(0.5), 0.25), paintB, smoothstep(0.2, 0.7, rain));
+		ground = mix(ground, paintC * 0.7 + 0.12, smoothstep(0.4, 0.8, rise));
+		ground *= 0.86 + 0.28 * layers(w * 6.0, 0.55);
+		vec3 water = mix(paintA * 0.72, paintA * 1.2, smoothstep(shore - 0.06, shore, height));
+		colour = mix(water, ground, land);
+		float cold = far + 0.2 * (layers(q * 2.0 + 3.0, 0.5) - 0.5) + 0.14 * rise * land;
+		colour = mix(colour, paintD, smoothstep(1.0 - caps, 1.04 - caps, cold));
+		extra = 0.5 + 0.5 * rise * land;
+	} else if (kind < 1.5) {
+		// Mars. Bright dust in two shades, wide darker regions of bare rock, craters, white caps
+		// with ragged edges, and a canyon or two where a long break crosses one part of the world.
+		vec3 w = pulled(q, shapeA.y);
+		float height = layers(w, shapeA.w);
+		float rock = 1.0 - smoothstep(shapeA.z - 0.04, shapeA.z + 0.04,
+			layers(pulled(q * 0.55 + 9.0, 0.6), 0.5) + 0.12 * (height - 0.5));
+		colour = mix(paintA, paintC, smoothstep(0.35, 0.7, layers(w * 1.7 + 4.0, 0.5)));
+		colour = mix(colour, paintB, rock * 0.8);
+		colour *= 0.9 + 0.2 * layers(w * 7.0, 0.55);
+		float part = smoothstep(0.6, 0.68, layers(q * 0.5 + 40.0, 0.5));
+		float canyon = pow(1.0 - abs(2.0 * layers(w * 0.9 + 17.0, 0.5) - 1.0), 16.0) * part;
+		float ray;
+		float dent = craters(p, seed, shapeB.w, ray);
+		colour = mix(colour, paintD, canyon * 0.7);
+		colour = mix(colour, vec3(0.86), smoothstep(1.0 - caps, 1.03 - caps,
+			abs(p.y) + 0.14 * (height - 0.5)) * step(0.001, caps));
+		extra = 0.5 + 0.22 * (height - 0.5) - 0.2 * canyon + 0.7 * dent;
+	} else if (kind < 2.5) {
+		// Io. Sulphur plains in yellow and orange, paler where frost lies; dark vents scattered
+		// over them, dark flows running out of some, and round a few the ring of what they threw out.
+		vec3 w = pulled(q, shapeA.y);
+		colour = mix(paintA, paintB, smoothstep(0.35, 0.65, layers(w, shapeA.w)));
+		colour = mix(colour, paintD, smoothstep(0.56, 0.72, layers(q * 0.7 + 21.0, 0.5)) * 0.7);
+		colour *= 0.88 + 0.24 * layers(w * 6.0, 0.55);
+		vec2 vent = nearest(pulled(p * (3.0 + 3.0 * shapeA.z) + seed, 0.25));
+		float open = step(0.65 - shapeB.z, fract(vent.y * 5.3));
+		float wide = 0.08 + 0.18 * fract(vent.y * 9.7);
+		float pit = (1.0 - smoothstep(wide * 0.7, wide, vent.x)) * open;
+		// The ring of fallout is uneven, and stays well inside the vent's own neighbourhood.
+		float out_ = (vent.x * (0.8 + 0.4 * layers(w * 3.0 + 60.0, 0.5)) - min(wide * 1.8, 0.26))
+			/ (wide * 0.6);
+		float fall = exp(-out_ * out_ * 2.0) * step(0.72, fract(vent.y * 3.1)) * open;
+		float flow = smoothstep(0.6, 0.68, layers(w * 2.5 + 3.0, 0.55))
+			* (1.0 - smoothstep(wide, wide * 3.2, vent.x)) * open;
+		colour = mix(colour, paintB * vec3(1.15, 0.75, 0.6), fall * 0.6);
+		colour = mix(colour, paintC, max(pit, flow * 0.75));
+		// Half the vents are open to the molten rock below: those glow in the dark.
+		extra = pit * step(0.5, fract(vent.y * 7.9));
+	} else if (kind < 3.5) {
+		// Europa, Enceladus, Pluto. Pale mottled ice with regions that something has stained
+		// red-brown; faint fractures that wander and cross, more of them in the stained regions;
+		// on some worlds smooth bright plains of fresh frost; a few craters. The ground is nearly
+		// level: none of it casts shade worth seeing.
+		vec3 w = pulled(q, shapeA.y);
+		float height = layers(w, shapeA.w);
+		colour = mix(paintA, paintB, smoothstep(0.3, 0.7, height));
+		float stained = smoothstep(shapeA.z, shapeA.z + 0.14, layers(q * 0.6 + 13.0, 0.55));
+		colour = mix(colour, paintC, 0.5 * stained * (0.4 + 0.6 * layers(w * 5.0, 0.6)));
+		vec3 run = pulled(p * shapeB.x + seed, 0.6);
+		float one = grain(run * vec3(1.0, 0.35, 1.0)) + 0.3 * (grain(run * 2.3 + 5.0) - 0.5);
+		float two = grain(run.zxy * vec3(0.4, 1.7, 1.7) + 9.0) + 0.3 * (grain(run * 2.9 + 15.0) - 0.5);
+		float cracks = clamp(pow(max(0.0, 1.0 - abs(2.0 * one - 1.0)), 26.0)
+			+ 0.6 * pow(max(0.0, 1.0 - abs(2.0 * two - 1.0)), 22.0), 0.0, 1.0)
+			* (0.3 + 0.7 * stained) * smoothstep(0.35, 0.6, layers(q * 1.3 + 50.0, 0.5));
+		colour = mix(colour, paintC, cracks * shapeB.y);
+		float plains = smoothstep(0.78 - shapeB.z, 0.81 - shapeB.z,
+			layers(pulled(q * 0.45 + 70.0, 0.4), 0.5)) * step(0.001, shapeB.z);
+		colour = mix(colour, paintD, plains * 0.85);
+		float ray;
+		float dent = craters(p, seed, shapeB.w, ray) * (1.0 - plains);
+		colour = mix(colour, paintD, clamp(ray * 2.0, 0.0, 1.0) * (1.0 - plains));
+		colour = mix(colour, paintD, smoothstep(1.0 - caps, 1.05 - caps, abs(p.y) + 0.1 * (height - 0.5)));
+		extra = 0.5 + 0.12 * (height - 0.5) * (1.0 - plains) + 0.6 * dent;
+	} else if (kind < 4.5) {
+		// The Moon, Mercury. Bare rock: rough ground, wide dark plains, and craters of every size
+		// with pale dust round the fresh ones.
+		float height = layers(pulled(q, shapeA.y), shapeA.w);
+		float plain = 1.0 - smoothstep(shapeA.z - 0.05, shapeA.z + 0.05, layers(q * 0.45 + 9.0, 0.5));
+		float ray;
+		float dent = craters(p, seed, shapeB.w, ray);
+		colour = mix(paintA, paintB, smoothstep(0.35, 0.7, height));
+		colour = mix(colour, paintC, plain * 0.85);
+		colour = mix(colour, paintD, clamp(ray * 2.2, 0.0, 1.0));
+		extra = 0.5 + 0.25 * (height - 0.5) * (1.0 - 0.7 * plain) + dent;
+	} else if (kind < 5.5) {
+		// Jupiter, Saturn. Pale zones and darker belts of uneven width that the weather bends;
+		// along the belts the cloud is torn into streaks and curls; ovals of storm lie in the
+		// bands, each with a pale collar; the poles are duller.
+		float weather = layers(p * vec3(2.0, 5.0, 2.0) * shapeA.x + seed, 0.5) - 0.5;
+		float y = p.y + shapeB.y * 0.1 * weather * (1.0 - p.y * p.y);
+		float band = 0.65 * grain(vec3(y * shapeB.x, seed, 3.0))
+			+ 0.35 * grain(vec3(y * shapeB.x * 2.7, seed + 9.0, 1.0));
+		float shade = smoothstep(0.36, 0.64, band);
+		float streaks = layers(vec3(p.x * 4.0, y * 46.0, p.z * 4.0) + seed, 0.55) - 0.5;
+		float curls = layers(pulled(vec3(p.x * 5.0, y * 14.0, p.z * 5.0) + seed, 0.7), 0.55) - 0.5;
+		shade = clamp(shade + streaks * 0.22 + curls * 0.3 * (1.0 - shade), 0.0, 1.0);
+		colour = shade < 0.5
+			? mix(paintB, paintA, shade * 2.0) : mix(paintA, paintC, shade * 2.0 - 1.0);
+		colour = mix(colour, paintB * 0.9, smoothstep(0.75, 0.98, abs(p.y)) * 0.6);
+		vec2 storm = nearest(vec3(p.x, y * 2.6, p.z) * shapeB.w + seed);
+		float there = step(1.0 - shapeB.z, storm.y);
+		colour = mix(colour, paintC, (1.0 - smoothstep(0.2, 0.3, storm.x)) * there * 0.5);
+		colour = mix(colour, paintD, (1.0 - smoothstep(0.12, 0.2, storm.x)) * there * 0.8);
+	} else {
+		// Uranus, Neptune, Titan, Venus. A world under haze: soft swirls, faint bands, and now and
+		// then a spot.
+		vec3 w = pulled(q * 0.6, shapeA.y * 1.5);
+		float swirl = layers(w, 0.45);
+		float band = grain(vec3(p.y * shapeB.x, seed, 0.0));
+		colour = mix(paintA, paintB, smoothstep(0.38, 0.62, 0.5 * swirl + 0.5 * band));
+		colour = mix(colour, paintC, smoothstep(0.5, 0.75, layers(w * 2.0 + 8.0, 0.5)) * 0.6);
+		vec2 spot = nearest(vec3(p.x, p.y * 1.8, p.z) * shapeB.w + seed);
+		colour = mix(colour, paintD,
+			(1.0 - smoothstep(0.12, 0.34, spot.x)) * step(1.0 - shapeB.z, spot.y) * 0.6);
+	}
+	gl_FragColor = vec4(clamp(colour, 0.0, 1.0), clamp(extra, 0.0, 1.0));
+}`;
+
+const worlds = Array.from({ length: WORLD_COUNT }, (_, i) => i);
+
 /**
  * The clouds of gas, the sun and the worlds, drawn over the stars: the clouds and the sun add
- * their light, a world covers what is behind it.
+ * their light, a world covers what is behind it. Each world's ground comes from its painted
+ * picture; this only turns it, lights it and lays cloud and air over it.
  */
 export const systemFragment = `${precision}
 varying vec2 at;
@@ -99,13 +375,20 @@ uniform vec3 hazeFar;
 uniform vec4 hazeSeed;
 uniform vec3 sun;
 uniform vec4 sunColour;
-uniform vec4 globe[${WORLD_COUNT}];
-uniform vec4 form[${WORLD_COUNT}];
-uniform vec4 ring[${WORLD_COUNT}];
-uniform vec3 paintA[${WORLD_COUNT}];
-uniform vec3 paintB[${WORLD_COUNT}];
-uniform vec3 paintC[${WORLD_COUNT}];
-uniform vec3 air[${WORLD_COUNT}];
+uniform float sunSize;
+uniform vec3 sunlight;
+${worlds
+	.map(
+		(i) => `uniform vec4 globe${i};
+uniform vec4 form${i};
+uniform vec4 ring${i};
+uniform vec4 look${i};
+uniform vec4 air${i};
+uniform vec3 ember${i};
+uniform vec3 dust${i};
+uniform sampler2D skin${i};`,
+	)
+	.join("\n")}
 ${noise}
 vec3 turn(vec3 n, float lean, float spin) {
 	float c = cos(lean);
@@ -115,94 +398,169 @@ vec3 turn(vec3 n, float lean, float spin) {
 	s = sin(spin);
 	return vec3(c * n.x + s * n.z, n.y, c * n.z - s * n.x);
 }
-vec3 surface(vec3 p, float kind, float seed, vec3 a, vec3 b, vec3 c) {
-	vec3 q = p + seed;
-	if (kind < 0.5) {
-		// A gas giant: bands along its turning, pulled about by the weather, and pale storms.
-		float weather = fbm(q * vec3(2.0, 7.0, 2.0));
-		float band = sin((p.y * 5.0 + weather * 1.7 + seed) * 3.14159);
-		vec3 colour = mix(a, b, smoothstep(-0.5, 0.5, band));
-		float storm = smoothstep(0.66, 0.8, fbm(q * vec3(3.0, 6.0, 3.0) + 9.0));
-		return mix(colour, c, storm * 0.7);
+// How solid the ring is this far from the world's middle: lanes of dust and one or two gaps,
+// where they fall for this world alone.
+float lanes(float far, vec4 r, float own) {
+	float part = (far - r.x) / (r.y - r.x);
+	if (part <= 0.0 || part >= 1.0) return 0.0;
+	return r.w * (0.4 + 0.6 * noise(vec3(far * 34.0, own, 0.0)))
+		* (0.15 + 0.85 * smoothstep(0.0, 0.035, abs(part - fract(own * 0.37)))
+			* smoothstep(0.0, 0.02, abs(part - fract(own * 0.71 + 0.3))))
+		* smoothstep(0.0, 0.06, part) * (1.0 - smoothstep(0.94, 1.0, part));
+}
+// g: centre, radius, how much shows. f: turning, lean, relief, cloud. r: the ring. k: air, seed
+// and one step across and up the painted picture. air: its colour, and how the surface shines
+// (1: its water mirrors the star; less: all of it has a dull sheen; 0: not at all).
+void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec3 ember, vec3 dust, sampler2D skin,
+	inout vec3 colour, inout float cover) {
+	if (g.w <= 0.0) return;
+	vec2 d = (at - g.xy) / g.z;
+	float span = dot(d, d);
+	float reach = sqrt(span);
+	// The light comes from the system's star, from where it shows.
+	vec3 light = normalize(vec3(sun.xy - g.xy, sun.z));
+	// The ring lies in a plane through the world's middle and turns with the world: its axis is
+	// the world's own, leaned towards the viewer.
+	vec3 axis = vec3(-sin(f.y) * cos(r.z), cos(f.y) * cos(r.z), sin(r.z));
+	// About a pixel and a half, in this world's own radius.
+	float edge = 1.5 / (g.z * frame.y);
+	if (reach > 1.0 - edge) {
+		// The air beyond the edge: a thin bright line and a wider faint one, on the star's side.
+		// It begins under the world's own soft edge, so no dark line parts the two.
+		float out_ = min(0.0, 1.0 - reach);
+		colour += air.rgb * sunlight * g.w * k.x * smoothstep(-0.4, 0.5, dot(d / reach, light.xy))
+			* (0.5 * exp(out_ * 30.0) + 0.14 * exp(out_ * 8.0));
 	}
-	if (kind < 1.5) {
-		// A rocky world: seas and land, ice at the poles, and cloud drifting over both.
-		float height = fbm(q * 2.3);
-		vec3 colour = mix(a, b, smoothstep(0.49, 0.55, height));
-		colour = mix(colour, b * 0.7, smoothstep(0.6, 0.75, height));
-		colour = mix(colour, c, smoothstep(0.74, 0.9, abs(p.y) + 0.12 * height));
-		float cloud = smoothstep(0.52, 0.72, fbm(q * 3.6 + vec3(clock * 0.004, 7.0, 0.0)));
-		return mix(colour, vec3(0.86), cloud * 0.55);
+	if (reach < 1.0 + edge) {
+		vec3 n = vec3(d, sqrt(max(0.0, 1.0 - span)));
+		vec3 p = turn(n, f.y, f.x);
+		vec3 sunward = turn(light, f.y, f.x);
+		float north = asin(clamp(p.y, -1.0, 1.0));
+		vec2 where = vec2(atan(p.z, p.x) * 0.15915494 + 0.5, north * 0.31830989 + 0.5);
+		vec4 ground = texture2D(skin, where);
+		vec3 up = p;
+		if (f.z > 0.0) {
+			// The ground's own slope, east and north, tips the light: hills and craters cast shade.
+			float across = max(cos(north), 0.05);
+			vec3 east = normalize(vec3(-p.z, 0.0, p.x) + vec3(0.0, 0.0, 0.0001));
+			// Near a pole the picture is squeezed: the step east is widened to cover the same ground.
+			float stride = min(k.z / across, 0.02);
+			float byEast = (texture2D(skin, where + vec2(stride, 0.0)).a - ground.a)
+				/ (stride * 6.2831853 * across);
+			float byNorth = (texture2D(skin, where + vec2(0.0, k.w)).a - ground.a)
+				/ (k.w * 3.1415927);
+			up = normalize(p - f.z * (byEast * east + byNorth * cross(east, p)));
+		}
+		vec3 paint = ground.rgb;
+		// A large world shows more than its picture holds: fine grain keeps it from looking smooth.
+		if (g.z > 0.7 && f.z > 0.0) paint *= 0.94 + 0.12 * noise(p * 70.0 + k.y);
+		float veil = 0.0;
+		float shaded = 1.0;
+		if (f.w > 0.0) {
+			// Cloud turns a little faster than the ground and drifts by itself.
+			vec3 high = turn(n, f.y, f.x * 1.25 + 1.0) * vec3(3.0, 4.6, 3.0) + k.y
+				+ vec3(0.0, clock * 0.003, 0.0);
+			float thin = 0.66 - 0.32 * f.w;
+			// As on Earth there is most cloud at the equator and in the two belts of storms.
+			float belts = 0.07 * cos(p.y * 9.0) - 0.03;
+			veil = smoothstep(thin, thin + 0.18, fbm(high) + belts) * 0.85;
+			// The cloud that stands between a place and the star throws its shade on the ground.
+			vec3 lee = turn(light, f.y, f.x * 1.25 + 1.0) * vec3(3.0, 4.6, 3.0) * 0.035;
+			shaded = 1.0 - 0.45 * smoothstep(thin, thin + 0.18, fbm(high + lee) + belts);
+		}
+		float towards = dot(p, sunward);
+		float facing = smoothstep(-0.1, 0.4, towards);
+		// Air carries the light a little way round the edge of night; bare rock has a hard edge.
+		float wrap = 0.03 + 0.15 * k.x;
+		// Bare rock is lit almost evenly up to the edge of night, as the Moon is; a world with air
+		// is brightest under the star and dims round the globe.
+		float day = pow(clamp((towards + wrap) / (1.0 + wrap), 0.0, 1.0),
+			mix(0.5, 0.85, min(1.0, k.x * 1.5)));
+		// Ground that leans to the star is brighter and ground that leans away darker; the lower
+		// the star stands over a place, the longer the shade of its hills.
+		day *= clamp(1.0 + (dot(up, sunward) - towards) * 1.3 / (0.45 + max(towards, 0.0)), 0.3, 1.5);
+		if (r.w > 0.0) {
+			// The ring's shadow: follow the light back from this place to the ring's plane.
+			float slant = dot(light, axis);
+			float back = -dot(n, axis) / (abs(slant) < 0.02 ? 0.02 : slant);
+			if (back > 0.0) day *= 1.0 - 0.8 * lanes(length(n + back * light), r, k.y);
+		}
+		// The last light before night is reddened where there is air for it to pass through.
+		float dusk = k.x * (1.0 - smoothstep(0.0, 0.35, towards + wrap));
+		vec3 body = mix(paint * shaded, vec3(0.9), veil)
+			* mix(sunlight, sunlight * vec3(1.0, 0.7, 0.5), dusk * 0.7) * (0.015 + 1.45 * day);
+		if (air.w > 0.0) {
+			// The star's own image: sharp on open water, a wide dull sheen on ice.
+			float wet = air.w > 0.5
+				? (1.0 - smoothstep(0.5, 0.515, ground.a)) * (1.0 - veil) : 1.0;
+			float mirror = max(dot(n, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0);
+			body += sunlight * pow(mirror, air.w > 0.5 ? 70.0 : 10.0) * wet * air.w * 0.7 * facing;
+		}
+		// Molten rock shows in the dark.
+		body += ember * ground.a * ground.a * (1.0 - 0.85 * facing);
+		// The air: a bright edge on the lit side, and a thin line of it carried past the edge of night.
+		float limb = 1.0 - n.z;
+		body += air.rgb * sunlight * k.x * (pow(limb, 2.5) * (0.1 + 0.9 * facing) * 0.8
+			+ pow(limb, 6.0) * smoothstep(-0.45, 0.0, towards) * 0.5);
+		// Bright places roll off softly towards white and never reach it.
+		body = 1.0 - exp(-body * 1.35);
+		float solid = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, reach)) * g.w;
+		colour = mix(colour, body, solid);
+		cover = mix(cover, 1.0, solid);
 	}
-	// An ice world: pale plains crossed by long darker cracks, two sets that cut each other.
-	float plain = fbm(q * 2.6);
-	vec3 colour = mix(a, b, smoothstep(0.3, 0.7, plain));
-	float along = abs(noise(q * vec3(1.3, 11.0, 1.3)) - 0.5);
-	float across = abs(noise(q.zxy * vec3(1.6, 9.0, 1.6) + 5.0) - 0.5);
-	float crack = 1.0 - smoothstep(0.0, 0.035, min(along, across));
-	return mix(colour, c, crack * (0.25 + 0.5 * plain));
+	if (r.w > 0.0 && reach < r.y) {
+		// Where this pixel meets the ring's plane.
+		float depth = -(axis.x * d.x + axis.y * d.y) / axis.z;
+		vec3 q = vec3(d, depth);
+		float far = length(q);
+		// Behind the world the ring is hidden.
+		if (far > r.x && far < r.y && (span > 1.0 || depth > 0.0)) {
+			float solid = lanes(far, r, k.y) * g.w;
+			// The world's shadow falls across the far side of the ring.
+			float along = dot(q, light);
+			vec3 off = q - along * light;
+			float shadow = along < 0.0 ? smoothstep(0.9, 1.05, length(off)) : 1.0;
+			colour = mix(colour, dust * sunlight * (0.08 + 0.72 * shadow), solid);
+			cover = mix(cover, 1.0, solid);
+		}
+	}
 }
 void main() {
-	// The gas between the stars: two layers of cloud in the system's two colours.
+	vec2 from = at - sun.xy;
+	float away = length(from);
+	// The gas between the stars: two layers of cloud in the system's two colours, brighter and
+	// in the star's colour where the star's light reaches it.
 	vec3 where = vec3(at * 0.9, 0.0) + hazeSeed.xyz + vec3(clock * 0.002, 0.0, clock * 0.001);
 	float thick = smoothstep(0.36, 0.8, fbm(where));
 	float thin = smoothstep(0.4, 0.9, fbm(where * 2.3 + 11.0));
-	vec3 colour = (hazeNear * thick * 0.3 + hazeFar * thin * (0.12 + 0.3 * thick)) * hazeSeed.w * present;
+	vec3 colour = (hazeNear * thick * 0.3 + hazeFar * thin * (0.12 + 0.3 * thick)) * hazeSeed.w * present
+		* (1.0 + sunColour.rgb * 2.2 * exp(-away * 2.2));
 	float cover = 0.0;
-	float away = length(at - sun.xy);
-	// The sun is a soft light: its middle stays under white.
-	colour += sunColour.rgb * sunColour.a * present * min(1.1,
-		0.9 * (1.0 - smoothstep(0.03, 0.06, away)) + 0.1 / (away * 5.0 + 0.22) * exp(-away * 1.1));
-	for (int i = 0; i < ${WORLD_COUNT}; i++) {
-		vec4 g = globe[i];
-		if (g.w <= 0.0) continue;
-		vec2 d = (at - g.xy) / g.z;
-		float span = dot(d, d);
-		float reach = sqrt(span);
-		vec3 light = normalize(vec3(sun.xy - g.xy, sun.z));
-		// About a pixel and a half, in this world's own radius.
-		float edge = 1.5 / (g.z * frame.y);
-		if (reach < 1.0 + edge) {
-			vec3 n = vec3(d, sqrt(max(0.0, 1.0 - span)));
-			vec3 ground = surface(
-				turn(n, form[i].w, form[i].z), form[i].x, form[i].y, paintA[i], paintB[i], paintC[i]);
-			float day = smoothstep(-0.1, 0.4, dot(n, light));
-			vec3 body = ground * (0.025 + 0.975 * day);
-			// The air shows along the edge, on the lit side.
-			body += air[i] * pow(1.0 - n.z, 2.5) * (0.1 + 0.9 * day) * 0.55;
-			float solid = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, reach)) * g.w;
-			colour = mix(colour, min(body, vec3(0.92)), solid);
-			cover = mix(cover, 1.0, solid);
-		} else {
-			float lit = smoothstep(-0.4, 0.5, dot(d / reach, light.xy));
-			colour += air[i] * exp((1.0 - reach) * 16.0) * 0.3 * lit * g.w;
-		}
-		vec4 r = ring[i];
-		if (r.w > 0.0 && reach < r.y) {
-			// The ring lies in a plane through the world's middle; find where this pixel meets it.
-			// It turns with the world: the ring's own axis is the world's, leaned towards the viewer.
-			vec3 up = vec3(-sin(form[i].w) * cos(r.z), cos(form[i].w) * cos(r.z), sin(r.z));
-			float depth = -(up.x * d.x + up.y * d.y) / up.z;
-			vec3 q = vec3(d, depth);
-			float far = length(q);
-			// Behind the world the ring is hidden.
-			if (far > r.x && far < r.y && (span > 1.0 || depth > 0.0)) {
-				float part = (far - r.x) / (r.y - r.x);
-				float lanes = 0.45 + 0.55 * noise(vec3(far * 34.0, form[i].y, 0.0));
-				float gap = 0.2 + 0.8 * smoothstep(0.0, 0.04, abs(part - 0.62));
-				float solid = r.w * lanes * gap * smoothstep(0.0, 0.06, part)
-					* (1.0 - smoothstep(0.94, 1.0, part)) * g.w;
-				// The world's shadow falls across the far side of the ring.
-				float along = dot(q, light);
-				vec3 off = q - along * light;
-				float shadow = along < 0.0 ? smoothstep(0.9, 1.05, length(off)) : 1.0;
-				vec3 dust = mix(paintA[i], vec3(0.7), 0.45) * (0.08 + 0.72 * shadow);
-				colour = mix(colour, dust, solid);
-				cover = mix(cover, 1.0, solid);
-			}
-		}
-	}
-	gl_FragColor = vec4(colour, cover);
+	// The star: its disc, a little darker towards its edge and nearly white at its middle; the
+	// light that swells round it; a wide uneven glow; and four thin spikes, as a telescope shows a
+	// bright star, turned differently in every system. Together they roll off and never reach white.
+	float disc = (1.0 - smoothstep(sunSize * 0.92, sunSize * 1.08, away))
+		* (0.6 + 0.4 * sqrt(max(0.0, 1.0 - away * away / (sunSize * sunSize))))
+		// Seen large, its face is not even: it seethes slowly.
+		* (0.9 + 0.2 * fbm(vec3(from / sunSize * 3.0, clock * 0.05 + hazeSeed.z)));
+	float rays = 0.7 + 0.3 * noise(vec3(from / max(away, 0.0001) * 2.5, clock * 0.03 + hazeSeed.x));
+	float swell = 0.6 * exp(-away * away / (sunSize * sunSize * 4.0));
+	float glow = sunSize * 1.8 / (away + sunSize * 1.2) * exp(-away * 1.1) * rays;
+	float c = cos(hazeSeed.y);
+	float s = sin(hazeSeed.y);
+	vec2 arm = abs(vec2(c * from.x + s * from.y, c * from.y - s * from.x)) / sunSize;
+	float spikes = 0.45 * (exp(-arm.x * 9.0 - arm.y * 0.16) + exp(-arm.y * 9.0 - arm.x * 0.16));
+	colour += mix(sunColour.rgb, vec3(1.0), 0.55 * disc) * present
+		* (1.0 - exp(-(disc * 2.2 + swell + glow + spikes)));
+${worlds
+	.map(
+		(i) =>
+			`	world(globe${i}, form${i}, ring${i}, look${i}, air${i}, ember${i}, dust${i}, skin${i}, colour, cover);`,
+	)
+	.join("\n")}
+	// A grain too fine to see keeps the wide glows from showing as steps.
+	colour += (hash(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 160.0;
+	gl_FragColor = vec4(max(colour, 0.0), cover);
 }`;
 
 /** The tunnel between two systems: pale blue streaks and cloud rushing out of the middle. */
@@ -226,4 +584,48 @@ void main() {
 	// Where the streaks meet they would pinch into a knot: the light at the far end covers it.
 	colour = mix(colour, vec3(0.5, 0.6, 0.76), 1.0 - smoothstep(0.0, 0.16, reach));
 	gl_FragColor = vec4(min(colour, vec3(0.85)) * tunnel, tunnel);
+}`;
+
+export const debrisVertex = `
+attribute vec2 corner;
+uniform float aspect;
+uniform vec4 spot;
+uniform vec2 along;
+varying vec2 q;
+void main() {
+	// In the piece's own radii: along its way, where it is drawn out, and across.
+	q = corner * vec2(1.0 + spot.w, 1.0);
+	vec2 offset = (along * q.x + vec2(-along.y, along.x) * q.y) * spot.z;
+	gl_Position = vec4(spot.xy + offset / vec2(aspect, 1.0), 0.0, 1.0);
+}`;
+
+/**
+ * One piece of debris: a rock with an outline and a surface of its own, lit from the system's
+ * star and drawn out along its way by its speed.
+ */
+export const debrisFragment = `${precision}
+varying vec2 q;
+uniform vec4 body;
+uniform float soft;
+uniform vec3 tint;
+uniform vec3 shine;
+${noise}
+void main() {
+	// Every place along the streak has seen the piece pass.
+	vec2 p = vec2(q.x - clamp(q.x, -body.x, body.x), q.y);
+	float c = cos(body.y);
+	float s = sin(body.y);
+	vec2 r = vec2(c * p.x + s * p.y, c * p.y - s * p.x);
+	float far = length(r);
+	float rim = 0.55 + 0.4 * noise(vec3(r / max(far, 0.0001) * 1.6, body.z));
+	float inside = 1.0 - smoothstep(rim - soft, rim, far);
+	float rise = sqrt(max(0.0, 1.0 - far * far / (rim * rim)));
+	vec3 n = normalize(vec3(r / rim + (noise(vec3(r * 3.0, body.z + 7.0)) - 0.5) * 0.9, rise + 0.25));
+	// Back from the piece's own turning to the way it flies, where the light is given.
+	n.xy = vec2(c * n.x - s * n.y, s * n.x + c * n.y);
+	float day = clamp(dot(n, normalize(shine)), 0.0, 1.0);
+	vec3 colour = tint * length(shine) * (0.75 + 0.5 * noise(vec3(r * 5.0, body.z + 3.0)))
+		* (0.04 + 0.96 * day);
+	float solid = inside * body.w / (1.0 + body.x * 0.7);
+	gl_FragColor = vec4(min(colour, vec3(0.9)) * solid, solid);
 }`;

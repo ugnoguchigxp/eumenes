@@ -1,11 +1,20 @@
 import { createRandom } from "../backdrop-gl";
+import { DEBRIS_COUNT, DEBRIS_STRIDE, strew } from "./debris";
 import { createSystem, type StarSystem, type World } from "./systems";
 
 /** The stars lie in a box this deep; one that passes the viewer comes back at the far end. */
 export const STAR_DEPTH = 1200;
 
-/** Seconds of one jump: the stars stretch, the tunnel, and the arrival at the next system. */
-export const jump = { charge: 1.6, tunnel: 3.4, arrive: 1.5 } as const;
+/**
+ * Seconds of one jump: the stars stretch, the tunnel, and the arrival at the next system.
+ * The tunnel is as long as the way is far: each jump's lasts from `tunnel` to `longest` seconds.
+ */
+export const jump = {
+	charge: 1.6,
+	tunnel: 3.4,
+	longest: 13.6,
+	arrive: 1.5,
+} as const;
 /** Seconds of coasting before a jump: the first comes sooner, so a new viewer sees one. */
 export const coast = { first: [20, 30], later: [45, 85] } as const;
 
@@ -35,9 +44,13 @@ export type SpaceFrame = {
 	/** Seconds of the whole voyage and of the stay in this system. */
 	clock: number;
 	age: number;
-	/** Jumps made so far. */
+	/** Jumps made so far, and how many seconds the tunnel of the last one lasts. */
 	jumps: number;
+	through: number;
 	moving: boolean;
+	/** The debris passing at this moment (see `strew`), and how many pieces of it there are. */
+	debris: Float32Array;
+	pieces: number;
 };
 
 const smooth = (value: number) => value * value * (3 - 2 * value);
@@ -55,6 +68,8 @@ export function createVoyage(seed = 3) {
 	let phase: "coast" | "charge" | "tunnel" | "arrive" = "coast";
 	let since = 0;
 	let left = wait(coast.first);
+	/** How long the next tunnel is to last, where the caller of `depart` has said. */
+	let asked: number | undefined;
 	const frame: SpaceFrame = {
 		system: createSystem(seed, 0),
 		warp: 0,
@@ -66,7 +81,10 @@ export function createVoyage(seed = 3) {
 		clock: 0,
 		age: 0,
 		jumps: 0,
+		through: jump.tunnel,
 		moving: false,
+		debris: new Float32Array(DEBRIS_COUNT * DEBRIS_STRIDE),
+		pieces: 0,
 	};
 	function advance(seconds: number) {
 		since += seconds;
@@ -82,7 +100,10 @@ export function createVoyage(seed = 3) {
 			frame.jumps++;
 			frame.system = createSystem(seed, frame.jumps);
 			frame.age = 0;
-		} else if (phase === "tunnel" && since >= jump.tunnel) {
+			// Some systems lie near and some far: no two jumps take the same time.
+			frame.through = asked ?? wait([jump.tunnel, jump.longest]);
+			asked = undefined;
+		} else if (phase === "tunnel" && since >= frame.through) {
 			phase = "arrive";
 			since = 0;
 		} else if (phase === "arrive" && since >= jump.arrive) {
@@ -106,7 +127,7 @@ export function createVoyage(seed = 3) {
 			frame.tunnel = Math.min(
 				1,
 				since / tunnelIn,
-				(jump.tunnel - since) / tunnelOut,
+				(frame.through - since) / tunnelOut,
 			);
 		} else if (phase === "arrive") {
 			const rest = 1 - since / jump.arrive;
@@ -117,9 +138,14 @@ export function createVoyage(seed = 3) {
 		frame.streak = frame.warp * frame.warp * streakLength;
 	}
 	return {
-		/** Sets off for the next system at the next step, if the viewer is coasting. */
-		depart() {
-			if (phase === "coast") left = 0;
+		/**
+		 * Sets off for the next system at the next step, if the viewer is coasting. `through`: how
+		 * many seconds the tunnel is to last, for a caller that must know; else the voyage decides.
+		 */
+		depart(through?: number) {
+			if (phase !== "coast") return;
+			left = 0;
+			asked = through;
 		},
 		/** `seconds` since the last step. With `still` nothing moves and no jump is made. */
 		step(seconds: number, still: boolean): SpaceFrame {
@@ -132,6 +158,8 @@ export function createVoyage(seed = 3) {
 				}
 				pose();
 				frame.moving = false;
+				// Nothing passes a viewer who stands still.
+				frame.pieces = 0;
 				return frame;
 			}
 			const step = Number.isFinite(seconds)
@@ -144,6 +172,7 @@ export function createVoyage(seed = 3) {
 			frame.clock += step;
 			frame.age += step;
 			frame.moving = true;
+			frame.pieces = strew(seed, frame.clock, frame.debris);
 			return frame;
 		},
 	};

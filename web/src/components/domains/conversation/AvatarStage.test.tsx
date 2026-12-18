@@ -523,6 +523,7 @@ async function ribbonFixture(reduced = false) {
 	const space = {
 		resize: vi.fn(),
 		lost: false,
+		light: new Float32Array(4),
 		render: vi.fn(() => false),
 		depart: vi.fn(),
 		dispose: vi.fn(),
@@ -938,4 +939,18 @@ test("the ribbons fly on every frame of the display while the model keeps its ow
 	const drawn = still.layer.render.mock.calls.length;
 	await still.blink();
 	expect(still.layer.render).toHaveBeenCalledTimes(drawn);
+});
+
+test("a 3D figure picks up the light of the voyage's star, and gives it back when another theme is chosen", async () => {
+	const { model, space, element, step } = await ribbonFixture();
+	space.light.set([0.8, 0.7, 0.5, 0.3]);
+	const setRibbonLight = vi.fn(() => false);
+	Object.assign(model, { setRibbonLight });
+	const view = render(element("space", { kind: "glb-maid" }));
+	await waitFor(() => expect(space.render).toHaveBeenCalled());
+	expect(setRibbonLight).toHaveBeenLastCalledWith(space.light);
+	view.rerender(element("off", { kind: "glb-maid" }));
+	await step();
+	expect(setRibbonLight).toHaveBeenLastCalledWith(null);
+	expect(space.dispose).toHaveBeenCalledTimes(1);
 });

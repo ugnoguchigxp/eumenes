@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
 
 export const retireModeling: Migration = {
-	id: "dialogue/retire-parametric3d",
+	id: "dialogue/0063-retire-parametric-models",
+	previousId: "dialogue/retire-parametric3d",
 	after: ["dialogue/0042-specialist-close-block"],
 	sql: `
  CREATE TABLE dialogue_model_drafts (
