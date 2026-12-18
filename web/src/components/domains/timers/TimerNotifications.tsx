@@ -6,10 +6,7 @@ import type { TimerNotificationDto } from "../../../../../api/domains/timers/con
 import { useDeadline } from "../../../domains/timers/deadline";
 import { activeTimersQuery } from "../../../domains/timers/queries";
 import { useNotificationArchive } from "./useNotificationArchive";
-import {
-	NotificationCenter,
-	type KanbanNotifications,
-} from "./NotificationCenter";
+import { NotificationCenter } from "./NotificationCenter";
 
 type Attempt = {
 	id: string;
@@ -34,7 +31,6 @@ type TimerNotificationsProps = {
 	audioReady?: boolean;
 	prepareAudio?: () => Promise<void>;
 	repeatTone?: (signal: AbortSignal) => Promise<void>;
-	kanban?: KanbanNotifications;
 };
 
 /**
@@ -108,8 +104,7 @@ function useTimerNotifications(
 }
 
 /**
- * Scope-wide notices survive panel changes and refreshes during a claim. It owns the timer
- * notices and shows the Kanban and TODO ones (loaded by the caller) in the same notification center.
+ * Scope-wide notices survive panel changes and refreshes during a claim. It owns the timer notifications.
  */
 export function TimerNotifications({
 	client,
@@ -120,7 +115,6 @@ export function TimerNotifications({
 	audioReady = true,
 	prepareAudio,
 	repeatTone,
-	kanban,
 }: TimerNotificationsProps) {
 	const cache = useQueryClient();
 	const archive = useNotificationArchive(client);
@@ -399,7 +393,6 @@ export function TimerNotifications({
 	return (
 		<NotificationCenter
 			notices={notices}
-			kanban={kanban}
 			ringingId={canRing ? ringingId : null}
 			stoppingIds={stoppingIds}
 			onStop={stop}

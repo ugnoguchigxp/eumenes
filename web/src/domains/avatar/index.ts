@@ -12,6 +12,13 @@ export {
 	type AvatarView,
 } from "./view";
 export {
+	GLB_CHEST_UP_ZOOM,
+	GLB_ZOOM_MAX,
+	LIVE2D_ZOOM_MAX,
+	frameGlbFigure,
+	type GlbFigure,
+} from "./framing";
+export {
 	createRibbons,
 	ribbonStrengths,
 	type RibbonStrength,

@@ -48,10 +48,18 @@ test("model views are independent and Live2D keeps its existing storage key", ()
 	expect(readAvatarView("glb-midnight")).toEqual(chest);
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 	expect(readAvatarView()).toEqual(defaultAvatarView);
+	// 3D models zoom in to a face close-up; Live2D keeps its limit.
+	const face = { zoom: 8, x: 0, y: 0 };
+	saveAvatarView(face, "glb-maid");
+	saveAvatarView(face);
+	expect(readAvatarView("glb-maid")).toEqual(face);
+	expect(readAvatarView()).toEqual(defaultAvatarView);
+	saveAvatarView({ zoom: 8.01, x: 0, y: 0 }, "glb-maid");
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 });
 
 test("only GLB views restore a recognized shader, independently of framing", () => {
-	const allowed = ["standard", "anime", "plush", "impressionist"];
+	const allowed = ["standard", "anime", "plush", "manga", "hologram", "clay"];
 	const frame = { zoom: 2.4, x: 0.12, y: -0.08 };
 	const anime = { ...frame, shading: "anime" } as const;
 	saveAvatarView(anime, "glb-maid");

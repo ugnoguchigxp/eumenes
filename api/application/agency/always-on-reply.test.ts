@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { syntheticImages } from "../../domains/conversation/test/image.fixture";
+import type { Messages } from "../../domains/inference";
+import { imageLarmFixture } from "../../domains/larm/test/chat-input.fixture";
 import type { AgendaHostSnapshot } from "../../domains/dialogue";
 import { settle, waitFor } from "../../infrastructure/wait-for";
 import { imageFixture } from "../media/image.fixture";
@@ -14,6 +17,92 @@ import {
 } from "./always-on.fixture";
 import { createRebuildingAgencyHost } from "./rebuilding-host";
 import { agencyReplyParts } from "./system-context";
+
+test("a caption and image sent during a reply stay together for their own model call", async () => {
+	const model = imageLarmFixture();
+	const gate = Promise.withResolvers<void>();
+	const calls: Messages[] = [];
+	const f = await agendaFixture({
+		connectAssignments: true,
+		harness: {
+			model: {
+				...model.p,
+				async answerStream(messages, signal, delta, options) {
+					calls.push(messages);
+					if (calls.length === 1) {
+						await gate.promise;
+						options?.onToolCalls?.([
+							{
+								id: "quiet",
+								name: "set_quiet",
+								arguments: JSON.stringify({
+									scope: "speech",
+									kind: "said",
+									minutes: 1,
+								}),
+							},
+						]);
+						return "";
+					}
+					return model.p.answerStream!(messages, signal, delta, options);
+				},
+			},
+		},
+	});
+	try {
+		await f.start();
+		const { conversation, dialogue } = f.h;
+		const image = await conversation.uploadAttachment(
+			"ao",
+			crypto.randomUUID(),
+			(await syntheticImages())[1]!,
+		);
+		const first = await dialogue.submit({
+			requestId: crypto.randomUUID(),
+			conversationId: "ao",
+			text: "少し静かにして",
+		});
+		await waitFor(() => calls.length === 1);
+		const generation = f.host.inspect("ao")!.generation;
+		const text = "どんな色が見えますか";
+		const second = await dialogue.submit({
+			requestId: crypto.randomUUID(),
+			conversationId: "ao",
+			text,
+			attachmentIds: [image.id],
+		});
+		// Wait for the new message to reach the open reply before it makes its next call.
+		await waitFor(() => f.host.inspect("ao")!.generation > generation);
+		gate.resolve();
+		const terminal = (id: string) =>
+			dialogue.waitForTerminal(id, { timeoutMs: 5000 });
+		expect((await terminal(first.id))?.status).toBe("completed");
+		const result = await terminal(second.id);
+		expect(result).toMatchObject({ status: "completed", error: null });
+		expect(calls).toHaveLength(3);
+		expect(calls[1]!.some((m) => m.content.includes(text))).toBe(false);
+		const captioned = calls[2]!.find(
+			(m) => m.role === "user" && m.content.includes(text),
+		);
+		expect(captioned?.images).toHaveLength(1);
+		expect(captioned?.images?.[0]?.bytes.length).toBeGreaterThan(0);
+		expect(
+			f.h.store.read((db) =>
+				conversation.imageReferencesInTransaction(db, result!.answerMessageId!),
+			),
+		).toMatchObject([
+			{
+				messageId: second.inputMessageId,
+				attachmentIds: [image.id],
+				answerEvidence: expect.any(Object),
+			},
+		]);
+	} finally {
+		gate.resolve();
+		await f.close();
+		await model.p.close();
+	}
+});
 
 const planResearch = (ref: string) => ({
 	add: [

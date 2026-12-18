@@ -7,6 +7,23 @@ import type {
 import type { useSubmit } from "../domains/dialogue";
 export type ChatDraft = { text: string; dictated: boolean };
 
+/** The button and keyboard submission must agree, including when a rejected image has no preview. */
+export function canSendChat(
+	text: string,
+	images: ReturnType<typeof useChatAttachments>,
+	automaticInput: boolean,
+	pending: boolean,
+) {
+	const carried = images.items.length + images.files.items.length;
+	return (
+		(carried > 0 || (!!text.trim() && !automaticInput)) &&
+		!images.rejected &&
+		!pending &&
+		!images.busy &&
+		!images.files.busy
+	);
+}
+
 /** Accept exactly this draft; subsequent edits and added images survive the acknowledgement. */
 export function chatSend(
 	input: ChatDraft,
@@ -23,17 +40,10 @@ export function chatSend(
 ) {
 	return (event: FormEvent) => {
 		event.preventDefault();
+		if (!canSendChat(input.text, images, automaticInput, submit.isPending))
+			return;
 		const text = input.text.trim();
 		const { files } = images;
-		const carried = images.items.length + files.items.length;
-		if (
-			(!text && !carried) ||
-			(automaticInput && !carried) ||
-			submit.isPending ||
-			images.busy ||
-			files.busy
-		)
-			return;
 		claimDraft();
 		const snapshot = [...images.items];
 		const fileSnapshot = [...files.items];

@@ -80,7 +80,12 @@ export function createDispatcher(
 				(s) => sessions.isLive(s) && s.claudeSessionId === row.claudeSessionId,
 			);
 			if (live) {
-				if (live.closing) return WAIT;
+				if (
+					live.closing ||
+					(rt.options.workspace &&
+						!rt.options.workspace.acceptsOwner(live.owner))
+				)
+					return WAIT;
 				// After /clear the PTY talks in another conversation: never paste into it. Once it is
 				// idle it is closed, and the conversation is resumed in a PTY of its own.
 				if (live.hookSessionId !== live.claudeSessionId) {
@@ -249,6 +254,8 @@ export function createDispatcher(
 		if (!store) return;
 		for (const row of store.read((db) => repository.queued(db))) {
 			if (rt.closing) return;
+			if (rt.options.workspace && !rt.options.workspace.acceptsOwner(row.owner))
+				continue;
 			const chosen = plan(row);
 			if (chosen.kind === "wait") continue;
 			const send = execute(row, chosen).catch((error) => {

@@ -9,6 +9,11 @@ import {
 	rgbaHex,
 	type AvatarShaderPlugin,
 } from "../avatar-shader-core";
+import {
+	addAnimeOutlines,
+	createAnimeInkUniforms,
+	updateAnimeInkUniforms,
+} from "./outline";
 import { animeFragmentBody } from "./shader";
 
 export const animeAvatarShader: AvatarShaderPlugin = {
@@ -19,7 +24,9 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 		const mid = rgbaHex("161228", 0.28 * strength);
 		return `radial-gradient(ellipse ${rx * 0.96}% ${ry * 0.96}% at ${x}% ${feet}%, ${inner}, ${mid} 56%, transparent 64%)`;
 	},
-	createSession({ materials, moodUniforms }) {
+	createSession({ model, materials, moodUniforms }) {
+		const inkUniforms = createAnimeInkUniforms();
+		let outlines: ReturnType<typeof addAnimeOutlines> | undefined;
 		const onBeforeCompile: Material["onBeforeCompile"] = (shader) => {
 			if (shader.defines?.AVATAR_PART_HAIR) injectBindPosition(shader);
 			if (shader.defines?.AVATAR_PART_MAID_SKIN) injectMaidNose(shader);
@@ -32,6 +39,8 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 
 		return {
 			activate() {
+				outlines ??= addAnimeOutlines(model, inkUniforms);
+				for (const layer of outlines) layer.visible = true;
 				for (const [material, original] of materials) {
 					const part = classifyAvatarMaterial(material.name);
 					const defines: Record<string, unknown> = {
@@ -44,7 +53,13 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 					material.needsUpdate = true;
 				}
 			},
-			deactivate() {},
+			deactivate() {
+				if (outlines) for (const layer of outlines) layer.visible = false;
+			},
+			render({ renderer, scene, camera }) {
+				updateAnimeInkUniforms(inkUniforms, renderer, camera);
+				renderer.render(scene, camera);
+			},
 		};
 	},
 };

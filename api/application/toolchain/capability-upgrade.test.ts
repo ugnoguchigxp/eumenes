@@ -84,7 +84,7 @@ test("seed publishes the selectable source inspection task from an existing hidd
 	}
 });
 
-test("seed upgrades the deployed board and terminal schemas without replacing archived definitions", async () => {
+test("seed upgrades the deployed terminal schemas without replacing archived definitions", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-catalog-upgrade-"));
 	const store = openStore(join(dir, "db"), migrations);
 	const caps = createCapabilities(
@@ -101,39 +101,12 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 			"object-recognition",
 			"ocr",
 			"claude-code",
-			"kanban",
 			"steward",
 			"world-query",
 		]),
 		{ bundleHost: offlineBundleHost },
 	);
 	try {
-		// The deployed board predates its command agent and run controls.
-		const oldBoard = bundle("kanban");
-		oldBoard.definitions = [];
-		oldBoard.bindings = [];
-		oldBoard.schemas = oldBoard.schemas.filter(
-			(s) => !["kanban-followup", "kanban-resume"].includes(s.id),
-		);
-		for (const s of oldBoard.schemas) {
-			if (s.id === "kanban-add" || s.id === "kanban-edit") {
-				s.revision = 1;
-				(
-					s.schema as { properties: { prompt: { maxLength: number } } }
-				).properties.prompt.maxLength = 9000;
-			}
-		}
-		for (const a of oldBoard.artifacts) {
-			a.revision = 1;
-			a.actionBindings = a.actionBindings.filter((b) =>
-				["add", "edit", "move", "remove", "open"].includes(b.actionId),
-			);
-			for (const action of a.actionBindings)
-				action.inputSchemaRef = action.inputSchemaRef.replace(
-					/(kanban-(?:add|edit))@2$/,
-					"$1@1",
-				);
-		}
 		const oldTerminal = capabilityBundleV1.parse(
 			JSON.parse(
 				JSON.stringify(bundle("terminals-screen")).replace(
@@ -155,10 +128,10 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 			if (["tool", "package", "binding", "toolchain"].includes(String(d.kind)))
 				d.revision = 1;
 		await store.write((db) => {
-			for (const b of [oldBoard, oldTerminal])
-				expect(
-					caps.importBundleInTransaction(db, b, offlineBundleHost()).issues,
-				).toEqual([]);
+			expect(
+				caps.importBundleInTransaction(db, oldTerminal, offlineBundleHost())
+					.issues,
+			).toEqual([]);
 			// An earlier validator produced a different schemaHash under these same revision IDs.
 			for (const id of [
 				"tool:claude-code.request@1",
@@ -180,11 +153,6 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 		});
 		const archived = () =>
 			store.read((db) => ({
-				documents: db
-					.query(
-						"SELECT * FROM capability_documents WHERE id IN ('artifact:kanban.board@1','schema:kanban-add@1','schema:kanban-edit@1') ORDER BY id",
-					)
-					.all(),
 				revisions: db
 					.query(
 						"SELECT * FROM capability_revisions WHERE id IN ('tool:claude-code.request@1','package:claude-code.request@1') ORDER BY id",
@@ -195,15 +163,14 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 		await caps.seed();
 		expect(archived()).toEqual(before);
 		await store.write((db) => {
-			for (const name of ["kanban", "terminals-screen"])
-				expect(
-					caps.importBundleInTransaction(
-						db,
-						bundle(name),
-						offlineBundleHost(),
-						{ dryRun: true },
-					),
-				).toMatchObject({ issues: [], registered: [] });
+			expect(
+				caps.importBundleInTransaction(
+					db,
+					bundle("terminals-screen"),
+					offlineBundleHost(),
+					{ dryRun: true },
+				),
+			).toMatchObject({ issues: [], registered: [] });
 		});
 		const published = () =>
 			store.read((db) => ({
@@ -220,15 +187,12 @@ test("seed upgrades the deployed board and terminal schemas without replacing ar
 					.map((a) => a.artifactRevisionId),
 			}));
 		expect(published()).toEqual({
-			toolchains: [
-				"toolchain:claude-code.request@10",
-				"toolchain:kanban.manage@6",
-			],
-			board: ["artifact:kanban.board@5"],
+			toolchains: ["toolchain:claude-code.request@10"],
+			board: [],
 		});
 		await caps.seed();
 		expect(archived()).toEqual(before);
-		expect(published().board).toEqual(["artifact:kanban.board@5"]);
+		expect(published().board).toEqual([]);
 	} finally {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });

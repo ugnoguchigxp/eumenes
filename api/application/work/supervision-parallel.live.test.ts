@@ -331,9 +331,7 @@ test.skipIf(!launched)(
 					?.evidenceRefs,
 			).toContain(proof.ref);
 			expect(
-				reopened.board?.supervisedRows.find(
-					({ taskId }) => taskId === task.taskId,
-				)?.reason,
+				reopened.rows.find(({ taskId }) => taskId === task.taskId)?.reason,
 			).toBe("編集枠待ち");
 			expect((await inspect.inspect(aggregate.id))?.state).toBe("running");
 			const releasedAt = Date.now();
@@ -375,7 +373,9 @@ test.skipIf(!launched)(
 				completed.rows.find(({ title }) => title === inputTitle),
 			).toMatchObject({ taskId: task.taskId, outcome: "succeeded" });
 			expect(
-				completed.board?.supervisedRows.map(({ outcome }) => outcome),
+				completed.rows.map((row) =>
+					row.state === "finished" ? row.outcome : row.state,
+				),
 			).toEqual(["succeeded", "succeeded"]);
 			expect(startsAt(journal)).toHaveLength(3);
 			order(aggregateStarted, reading.at);
@@ -502,10 +502,10 @@ test.skipIf(!failureLaunched)(
 				const fromConversation = snapshot.parents[0]!.tasks.find(
 					(row) => row.title === title,
 				)!;
-				const fromBoard = snapshot.board?.supervisedRows.find(
+				const fromLedger = snapshot.rows.find(
 					(row) => row.taskId === fromConversation.taskId,
 				);
-				expect(fromBoard).toMatchObject({
+				expect(fromLedger).toMatchObject({
 					taskId: fromConversation.taskId,
 					parentRevision: fromConversation.parentRevision,
 					revision: fromConversation.revision,

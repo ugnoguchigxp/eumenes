@@ -55,7 +55,6 @@ export function appServices(s: Services) {
 		resources: s.resources,
 		shell: s.toolchain.shell,
 		terminals: s.toolchain.terminals,
-		kanban: s.toolchain.kanban,
 		toolchainActions: s.toolchain.actionRequests,
 		// With World OFF nothing is assembled and the routes do not exist.
 		...(s.world

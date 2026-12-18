@@ -1,13 +1,13 @@
 # Codex SDK runner
 
-`packages/coding-runner` は、Codex を `@openai/codex-sdk` で動かす独立したBun package。製品DBを開かない。Kanbanの実行者 `codex`、`codex-tasks` domain、`cli/codex-runner.ts` が使う。Codex CLIを直接起動する旧ランナー（`eumenes-coding/1`・`eumenes-coding/2`、MCP経由のworker、`coding` の実行記録、`coding-supervision`）は有効化されたことがなく、2026-10-31に削除した。計画02・03（`spec/delegated-coding-implementation-2026-10-09/`）はこの削除をもって中止とする。
+`packages/coding-runner` は、Codex を `@openai/codex-sdk` で動かす独立したBun package。製品DBを開かない。Web 検索（`web.note`）とソース調査（`inspect.source`）が `src/codex-turn.ts` を使う。[タスクボードの廃止](kanban.md)に伴い、ボード専用の常駐プロセスの自動起動と実行登録は終了した。Codex CLIを直接起動する旧ランナー（`eumenes-coding/1`・`eumenes-coding/2`、MCP経由のworker、`coding` の実行記録、`coding-supervision`）は有効化されたことがなく、2026-10-31に削除した。計画02・03（`spec/delegated-coding-implementation-2026-10-09/`）はこの削除をもって中止とする。
 
-## 構成
+## 旧ボード用の Codex 実行プロセス
 
 | 部分 | ファイル | 役割 |
 | --- | --- | --- |
 | 常駐プロセス | `src/sdk-cli.ts serve`、`src/sdk-server.ts` | 0600のUnixソケット `sdk.sock` で `POST /sdk` だけを受ける。要求は512 KiBまで |
-| 起動と接続 | `src/sdk-daemon.ts`、`src/sdk-client.ts` | backendは `sdkDaemonClient` で常駐プロセスを切り離して起動する。backendの停止では常駐プロセスを止めない |
+| 起動と接続 | `src/sdk-daemon.ts`、`src/sdk-client.ts` | 以前の backend は `sdkDaemonClient` で常駐プロセスを切り離して起動していた。既存のプロセスは backend の停止後も動作する |
 | 実行 | `src/sdk-service.ts`、`src/sdk-engine.ts`、`src/sdk-store.ts` | 実行ごとにspec・receipt・イベントを非公開directory（0700・0600）へ保存する。起動時に `epoch` を払い出す |
 | CLIの起動 | `src/sdk-transport.ts`、`src/sdk-process-tree.ts` | SDKが起動するCLIを `--ignore-user-config --ignore-rules` 付きで包み、process treeを観測して停止する |
 | Git | `src/sdk-git-*.ts` | 登録済みremoteへのcommit・pushを、固定したsnapshotとgrantで行う |
@@ -33,7 +33,7 @@ Claude Code の常駐プロセス（`src/claude-cli.ts serve`、データは `da
 
 ## 使う側
 
-`api/domains/coding/index.ts` はこのpackageの公開口（`contracts`・`client`）の再exportだけを持つ。`api/application/work/kanban-sdk-host.ts` と `codex-task-runner.ts` がここから常駐プロセスへ接続する。タスクやボードの方針は `codex-tasks` domain とapplicationが持ち、このpackageは実行の仕組みだけを持つ。
+旧ボード用の常駐プロセスには、既存実行の調査と復旧のために CLI から接続できる。
 
 `bun cli/index.ts codex-runner list|inspect|events|stop|recover` は、常駐プロセスのソケット（既定は `data/codex-sdk-runner/sdk.sock`、`--socket` で変更）を直接呼ぶ復旧用の操作で、製品DBを開かない。
 

@@ -28,8 +28,6 @@ const backends = new Set([
 	"browser",
 	"shell",
 	"claude-code",
-	"kanban",
-	"codex-tasks",
 	"steward",
 	"weather",
 	"stock",

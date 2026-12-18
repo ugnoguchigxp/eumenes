@@ -26,7 +26,50 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => fixture.stopAll());
 
-const evidence = "spec/verification/claude-code-requests-2026-10-14";
+test("the launcher offers Claude Code without a task board or legacy board requests", async ({
+	page,
+	request,
+}) => {
+	const legacyRequests: string[] = [];
+	page.on("request", (r) => {
+		const path = decodeURIComponent(new URL(r.url()).pathname);
+		if (
+			/\/api\/(kanban|codex-tasks)\b|artifact:(kanban\.board|codex-tasks\.settings)@/.test(
+				path,
+			)
+		)
+			legacyRequests.push(path);
+	});
+	await page.goto(origin);
+	await page.getByRole("button", { name: "アーティファクトを開く" }).click();
+	const claude = page.getByText("Claude Code", { exact: true });
+	await expect(claude).toBeVisible();
+	await expect(page.getByText("タスクボード", { exact: true })).toHaveCount(0);
+	await claude.click();
+	await expect(page.getByRole("tab", { name: "Claude Code" })).toBeVisible();
+	expect(legacyRequests).toEqual([]);
+	for (const path of [
+		"/api/kanban/notices/archive",
+		"/api/kanban/notices/" + crypto.randomUUID() + "/read",
+	]) {
+		const res = await request.post(apiOrigin + path, {
+			headers: { authorization: "Bearer fixture-token-for-toolchain-browser" },
+			data: {},
+		});
+		expect(res.status(), path).toBe(404);
+	}
+	for (const path of [
+		"/api/kanban/notices",
+		...["artifact:kanban.board@5", "artifact:codex-tasks.settings@1"].map(
+			(id) => "/api/toolchain-artifacts/" + encodeURIComponent(id),
+		),
+	]) {
+		const res = await request.get(apiOrigin + path, {
+			headers: { authorization: "Bearer fixture-token-for-toolchain-browser" },
+		});
+		expect(res.status(), path).toBe(404);
+	}
+});
 
 async function ask(page: import("@playwright/test").Page, text: string) {
 	await page.getByRole("textbox").first().fill(text);
@@ -36,6 +79,7 @@ async function ask(page: import("@playwright/test").Page, text: string) {
 test("a conversation request opens Claude Code, and the finished task is reported by name", async ({
 	page,
 }) => {
+	const evidence = test.info().outputDir;
 	await page.setViewportSize({ width: 1500, height: 950 });
 	await page.goto(origin);
 	// Chat messages only (the live region repeats the latest one for screen readers).
@@ -56,8 +100,7 @@ test("a conversation request opens Claude Code, and the finished task is reporte
 	await expect(pane.locator(".xterm-screen")).toBeVisible();
 	await page.screenshot({ path: `${evidence}/conversation-started.png` });
 
-	// When the task finishes, the agent reports it by name and suggests the next step. The
-	// notice that asked for the report is not shown as a message.
+	// Completion is reported by the conversation agent. Internal notices stay hidden.
 	await expect(
 		said("README の手順修正が終わりました。変更をコミットしますか？"),
 	).toBeVisible();
@@ -67,9 +110,10 @@ test("a conversation request opens Claude Code, and the finished task is reporte
 	// A follow-up is typed into the same session, shown in the same pane.
 	await ask(page, "続けてテストも直して");
 	await expect(said("承知しました。終わったらお知らせします。")).toHaveCount(2);
+	await expect(said("テストの修正も終わりました。")).toHaveCount(1);
 	await expect(
 		said("README の手順修正が終わりました。変更をコミットしますか？"),
-	).toHaveCount(2);
+	).toHaveCount(1);
 	await expect(pane).toHaveCount(1);
 	await page.screenshot({ path: `${evidence}/conversation-followup.png` });
 });

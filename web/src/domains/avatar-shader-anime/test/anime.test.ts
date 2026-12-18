@@ -1,12 +1,24 @@
 import {
+	BackSide,
+	Bone,
+	BoxGeometry,
+	Color,
+	Float32BufferAttribute,
 	Group,
 	Mesh,
 	MeshBasicMaterial,
 	MeshPhysicalMaterial,
+	OrthographicCamera,
+	Scene,
 	ShaderLib,
+	ShaderMaterial,
+	Skeleton,
+	SkinnedMesh,
+	Texture,
+	Vector2,
 	type WebGLRenderer,
 } from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	DEFAULT_AVATAR_SHADER_ID,
 	createAvatarShading,
@@ -129,6 +141,9 @@ test("anime onBeforeCompile patches ShaderLib.physical cleanly and strips unused
 	expect(shader.fragmentShader).toContain("sssBand");
 	expect(shader.fragmentShader).toContain("animeRimColor");
 	expect(shader.fragmentShader).toContain("vec3 ink =");
+	// Silhouettes come from the hull layers, so the surface no longer inks them by view angle.
+	expect(shader.fragmentShader).toContain("float line = 0.0;");
+	expect(shader.fragmentShader).toContain("vec3 rimHue =");
 	expect(hairShader.vertexShader).toContain("vBindPos = position * 1000.0;");
 	expect(hairShader.fragmentShader).toContain("bandPos");
 });
@@ -145,4 +160,129 @@ test("anime footShadow uses expected tint and radii", () => {
 	expect(shadow).toContain("9.6% 1.92%");
 	expect(shadow).toContain("#161228");
 	expect(shadow).toContain("transparent 64%");
+});
+
+test("anime attaches colour-traced outline hulls to eligible skinned meshes, sizes them per frame and cleans up", () => {
+	const root = new Group();
+	const skeleton = new Skeleton([new Bone()]);
+	function part(meshName: string, material: MeshPhysicalMaterial) {
+		const mesh = new SkinnedMesh(new BoxGeometry(), material);
+		mesh.name = meshName;
+		mesh.bind(skeleton);
+		root.add(mesh);
+		return mesh;
+	}
+
+	const map = new Texture();
+	const bodice = part(
+		"Bodice",
+		new MeshPhysicalMaterial({
+			name: "navy_Navy",
+			color: 0x336699,
+			map,
+			vertexColors: true,
+		}),
+	);
+	bodice.geometry.setAttribute(
+		"color",
+		new Float32BufferAttribute(
+			new Float32Array(bodice.geometry.attributes.position!.count * 3).fill(1),
+			3,
+		),
+	);
+	const face = part("Face", new MeshPhysicalMaterial({ name: "skin" }));
+	const hair = part("Bob", new MeshPhysicalMaterial({ name: "hair_Lustre" }));
+	const iris = part("IrisL", new MeshPhysicalMaterial({ name: "deep_Iris" }));
+	const lashes = part("Lashes", new MeshPhysicalMaterial({ name: "navy" }));
+	const seam = part("Hem", new MeshPhysicalMaterial({ name: "Seam • tea" }));
+	bodice.morphTargetInfluences = [0.3];
+
+	const setShading = createAvatarShading(root, [
+		restoreOriginal,
+		animeAvatarShader,
+	]);
+	expect(bodice.children).toHaveLength(0);
+	setShading("anime");
+
+	expect(iris.children).toHaveLength(0);
+	expect(lashes.children).toHaveLength(0);
+	expect(seam.children).toHaveLength(0);
+	expect(face.children).toHaveLength(1);
+	expect(hair.children).toHaveLength(1);
+	expect(bodice.children).toHaveLength(1);
+
+	const layer = bodice.children[0];
+	if (!(layer instanceof Mesh && layer.material instanceof ShaderMaterial)) {
+		throw new Error("Missing anime outline layer");
+	}
+	const ink = layer.material;
+	expect(layer.type).toBe("Mesh");
+	expect(layer.visible).toBe(true);
+	expect(layer.renderOrder).toBe(1);
+	expect(layer.castShadow).toBe(false);
+	expect(layer.geometry.attributes.aOutlineNormal).toBeDefined();
+	expect(layer.geometry.attributes.position).toBe(
+		bodice.geometry.attributes.position,
+	);
+	expect(layer.geometry.index).toBe(bodice.geometry.index);
+	expect(layer.morphTargetInfluences).toBe(bodice.morphTargetInfluences);
+	expect(ink.side).toBe(BackSide);
+	expect(ink.depthWrite).toBe(false);
+	expect(ink.uniforms.boneTexture?.value).toBe(skeleton.boneTexture);
+	// The line takes its colour from everything that colours the surface.
+	expect(ink.defines).toMatchObject({ INK_MAP: 1, INK_VERTEX_COLOR: 1 });
+	expect(ink.uniforms.uInkMap?.value).toBe(map);
+	expect(ink.uniforms.uInkBase?.value).toEqual(new Color(0x336699));
+	const faceInk = (face.children[0] as Mesh).material as ShaderMaterial;
+	const hairInk = (hair.children[0] as Mesh).material as ShaderMaterial;
+	expect(faceInk.defines).not.toHaveProperty("INK_MAP");
+	expect(hairInk.uniforms.uOutlineWidth?.value).toBeLessThan(
+		ink.uniforms.uOutlineWidth?.value as number,
+	);
+
+	const renderer = {
+		getDrawingBufferSize: vi.fn((v: Vector2) => v.set(1080, 1200)),
+		getPixelRatio: vi.fn(() => 1.5),
+		render: vi.fn(),
+	} as unknown as WebGLRenderer;
+	const scene = new Scene();
+	const camera = new OrthographicCamera(-0.4, 0.4, 0.3, -0.3, 0.1, 10);
+	setShading.render({
+		renderer,
+		scene,
+		camera,
+		time: 1,
+		pulse: 0,
+		warmth: 0,
+		zoom: 3,
+	});
+	expect(renderer.render).toHaveBeenCalledTimes(1);
+	expect(renderer.render).toHaveBeenCalledWith(scene, camera);
+	expect(ink.uniforms.uInkViewport?.value).toEqual(new Vector2(1080, 1200));
+	expect(ink.uniforms.uInkPixelRatio?.value).toBe(1.5);
+	// 0.6 m tall view on 1200 px: 2 px per millimetre.
+	expect(ink.uniforms.uInkPixelsPerMm?.value).toBeCloseTo(2, 5);
+	expect(faceInk.uniforms.uInkPixelsPerMm).toBe(ink.uniforms.uInkPixelsPerMm);
+
+	const geometryDisposed = vi.fn();
+	const materialDisposed = vi.fn();
+	layer.geometry.addEventListener("dispose", geometryDisposed);
+	ink.addEventListener("dispose", materialDisposed);
+
+	setShading("standard");
+	expect(layer.visible).toBe(false);
+	setShading("anime");
+	expect(layer.visible).toBe(true);
+	expect(bodice.children).toHaveLength(1);
+
+	bodice.geometry.dispose();
+	expect(geometryDisposed).toHaveBeenCalledTimes(1);
+	expect(materialDisposed).toHaveBeenCalledTimes(1);
+	expect(bodice.children).toHaveLength(0);
+	expect(() => {
+		root.traverse((node) => {
+			if (node instanceof Mesh) node.geometry.dispose();
+		});
+	}).not.toThrow();
+	skeleton.dispose();
 });

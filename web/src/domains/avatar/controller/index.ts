@@ -13,6 +13,8 @@ export type AvatarCue = {
 	tone?: SpeechDelivery["tone"];
 	/** An utterance or playback identity shared by its audio clauses. */
 	gestureKey?: string;
+	/** The run whose answer is being read; an answer of the same run may replace the emotion. */
+	runId?: string;
 	speaking?: boolean;
 	/** Presentation strength, independent of classifier confidence. */
 	intensity?: number;

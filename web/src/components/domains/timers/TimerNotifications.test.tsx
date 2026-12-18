@@ -63,7 +63,6 @@ function fixture(status = "pending", extraPages = false) {
 		archiveTimerNotifications: vi.fn(async () => {
 			note = { ...note, status: "dismissed", revision: 4 };
 		}),
-		archiveKanbanNotices: vi.fn(async () => {}),
 	};
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false } },

@@ -33,7 +33,6 @@ export const queryRoots = {
 	timers: "timers",
 	shell: "shell",
 	terminals: "terminals",
-	kanban: "kanban",
 	toolchainArtifacts: "toolchain-artifacts",
 	steward: "steward",
 } as const;
@@ -67,7 +66,6 @@ export const changeRoots = [
 	queryRoots.timers,
 	queryRoots.shell,
 	queryRoots.terminals,
-	queryRoots.kanban,
 	queryRoots.steward,
 	// The apps' screens the conversation can change (the games' boards).
 	...appChangeRoots,

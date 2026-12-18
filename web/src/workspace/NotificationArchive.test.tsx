@@ -8,7 +8,6 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { useKanbanNotices } from "../domains/kanban/useKanbanNotices";
 import { queryRoots } from "../queryKeys";
 import { TimerNotifications } from "../components/domains/timers/TimerNotifications";
 
@@ -28,15 +27,7 @@ function fixture() {
 			message: "タイマー終了",
 		},
 	];
-	let kanban = [
-		{
-			id: "kanban-note",
-			kind: "done" as const,
-			text: "ボード完了",
-			read: false,
-			createdAt: now,
-		},
-	];
+	const first = timers[0]!;
 	const client = {
 		identity: "archive-test",
 		timers: vi.fn(async () => ({ items: [], serverNow: now })),
@@ -46,33 +37,16 @@ function fixture() {
 			nextCursor: null,
 			activeTimers: 0,
 		})),
-		kanbanNotices: vi.fn(async () => ({
-			notices: kanban,
-			unread: kanban.filter((n) => !n.read).length,
-		})),
-		readKanbanNotice: vi.fn(async () => {}),
 		archiveTimerNotifications: vi.fn(async () => {
 			timers = [];
-		}),
-		archiveKanbanNotices: vi.fn(async () => {
-			kanban = [];
 		}),
 	};
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false, gcTime: 0 } },
 	});
-	const chime = vi.fn();
 	const playTone = vi.fn(async () => {});
-	const openById = vi.fn(async () => true);
 	function Center() {
-		const board = useKanbanNotices(client, chime, openById);
-		return (
-			<TimerNotifications
-				client={client as never}
-				playTone={playTone}
-				kanban={board}
-			/>
-		);
+		return <TimerNotifications client={client as never} playTone={playTone} />;
 	}
 	const show = () =>
 		render(
@@ -83,27 +57,26 @@ function fixture() {
 	return {
 		client,
 		cache,
-		chime,
 		show,
 		newNotice() {
-			kanban = [
+			timers = [
 				{
+					...first,
 					id: "new",
-					kind: "done" as const,
-					text: "新しいボード完了",
-					read: false,
-					createdAt: new Date().toISOString(),
+					timerId: "new-timer",
+					message: "新しいタイマー",
+					dueAt: new Date().toISOString(),
 				},
 			];
 		},
 	};
 }
 
-test("clear archives all sources, disables repeated clicks, updates the badge, survives remount, and accepts new notices", async () => {
+test("clear archives timer notifications, disables repeated clicks, updates the badge, survives remount, and accepts new notices", async () => {
 	const h = fixture();
 	let finish!: () => void;
-	const archive = h.client.archiveKanbanNotices.getMockImplementation()!;
-	h.client.archiveKanbanNotices.mockImplementationOnce(async () => {
+	const archive = h.client.archiveTimerNotifications.getMockImplementation()!;
+	h.client.archiveTimerNotifications.mockImplementationOnce(async () => {
 		await new Promise<void>((resolve) => {
 			finish = resolve;
 		});
@@ -112,11 +85,11 @@ test("clear archives all sources, disables repeated clicks, updates the badge, s
 	const view = h.show();
 	await waitFor(() =>
 		expect(
-			screen.getByRole("button", { name: "通知センター、2件" }),
+			screen.getByRole("button", { name: "通知センター、1件" }),
 		).toBeTruthy(),
 	);
-	fireEvent.click(screen.getByRole("button", { name: "通知センター、2件" }));
-	await screen.findByText("ボード完了");
+	fireEvent.click(screen.getByRole("button", { name: "通知センター、1件" }));
+	await screen.findByText("タイマー終了");
 	fireEvent.click(screen.getByRole("button", { name: "履歴をクリア" }));
 	const pending = screen.getByRole("button", {
 		name: "クリア中…",
@@ -124,7 +97,6 @@ test("clear archives all sources, disables repeated clicks, updates the badge, s
 	expect(pending.disabled).toBe(true);
 	fireEvent.click(pending);
 	expect(h.client.archiveTimerNotifications).toHaveBeenCalledOnce();
-	expect(h.client.archiveKanbanNotices).toHaveBeenCalledOnce();
 	await act(async () => finish());
 	await screen.findByText("通知はありません");
 	expect(
@@ -137,32 +109,34 @@ test("clear archives all sources, disables repeated clicks, updates the badge, s
 	h.show();
 	fireEvent.click(screen.getByRole("button", { name: "通知センター" }));
 	await screen.findByText("通知はありません");
-	await waitFor(() => expect(h.client.kanbanNotices).toHaveBeenCalledTimes(3));
+	await waitFor(() =>
+		expect(h.client.timerNotifications).toHaveBeenCalledTimes(3),
+	);
 	h.newNotice();
 	await act(async () => {
-		await h.cache.invalidateQueries({ queryKey: [queryRoots.kanban] });
+		await h.cache.invalidateQueries({ queryKey: [queryRoots.timers] });
 	});
-	await screen.findByText("新しいボード完了");
+	await screen.findByText("新しいタイマー");
 	fireEvent.click(screen.getByRole("button", { name: "通知センターを閉じる" }));
 	expect(
 		screen.getByRole("button", { name: "通知センター、1件" }),
 	).toBeTruthy();
-	expect(h.chime).toHaveBeenCalledOnce();
 });
 
-test("a failed source stays visible with an error while successful sources clear; retry completes", async () => {
+test("an archive failure leaves the notification visible with an error; retry completes", async () => {
 	const h = fixture();
-	h.client.archiveKanbanNotices.mockRejectedValueOnce(new Error("unavailable"));
+	h.client.archiveTimerNotifications.mockRejectedValueOnce(
+		new Error("unavailable"),
+	);
 	h.show();
 	fireEvent.click(
-		await screen.findByRole("button", { name: "通知センター、2件" }),
+		await screen.findByRole("button", { name: "通知センター、1件" }),
 	);
 	fireEvent.click(screen.getByRole("button", { name: "履歴をクリア" }));
 	await screen.findByText(
-		"一部の通知履歴をクリアできませんでした。もう一度試してください。",
+		"通知履歴をクリアできませんでした。もう一度試してください。",
 	);
-	expect(screen.queryByText("タイマー終了")).toBeNull();
-	expect(screen.getByText("ボード完了")).toBeTruthy();
+	expect(screen.getByText("タイマー終了")).toBeTruthy();
 	await waitFor(() =>
 		expect(
 			(
@@ -176,7 +150,7 @@ test("a failed source stays visible with an error while successful sources clear
 	await screen.findByText("通知はありません");
 	expect(
 		screen.queryByText(
-			"一部の通知履歴をクリアできませんでした。もう一度試してください。",
+			"通知履歴をクリアできませんでした。もう一度試してください。",
 		),
 	).toBeNull();
 });

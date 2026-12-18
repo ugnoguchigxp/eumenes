@@ -32,7 +32,7 @@
 		{
 			"kind": "tool",
 			"id": "weather.forecast",
-			"revision": 2,
+			"revision": 3,
 			"title": "天気予報の取得",
 			"summary": "指定した地名と日の予報を取得して回答文にする（読み取り専用）",
 			"aliases": [],
@@ -46,7 +46,7 @@
 		{
 			"kind": "package",
 			"id": "weather.forecast",
-			"revision": 2,
+			"revision": 3,
 			"title": "天気予報の即答",
 			"summary": "今日・明日・明後日の天気を、気象庁の予報から即答する",
 			"aliases": ["天気予報"],
@@ -59,22 +59,22 @@
 			"dependencies": [
 				"profile:weather.forecast@1",
 				"skill:weather.forecast@2",
-				"tool:weather.forecast@2"
+				"tool:weather.forecast@3"
 			],
 			"backend": "weather",
 			"schemaKey": "weatherPlace",
 			"profileRevisionId": "profile:weather.forecast@1",
 			"requiredSkillRevisionIds": ["skill:weather.forecast@2"],
-			"toolRevisionIds": ["tool:weather.forecast@2"]
+			"toolRevisionIds": ["tool:weather.forecast@3"]
 		},
 		{
 			"kind": "toolchain",
 			"id": "weather.forecast",
-			"revision": 3,
+			"revision": 4,
 			"title": "天気予報",
-			"summary": "今日・明日・明後日の天気予報（天気・最高最低気温・降水確率）を、言われた地名から気象庁の予報で即答する。担当への依頼文や予告は不要で、この関数の呼び出しがそのまま回答になる。今日から3日目までの天気の依頼はWeb検索より先にこの担当を使う。3日より先・時刻ごと・現在の気温は対象外",
+			"summary": "今日・明日・明後日の日単位の天気予報を、地名から取得して即答する（天気・最高最低気温・降水確率）。朝や夜など時間帯を指定した予報、時刻別の予報、実況、期間外の予報はWeb調査に頼む。",
 			"aliases": ["天気予報"],
-			"tags": [],
+			"tags": ["work-intake"],
 			"useWhen": [
 				"「今日の天気は？」「明日の横浜の天気を教えて」と、今日・明日・明後日の天気を質問している",
 				"雨が降るか・傘が要るか・気温はどれくらいか・暑いか寒いかなど、今日から3日目までの天気の様子を質問している",
@@ -82,11 +82,11 @@
 			],
 			"avoidWhen": [
 				"4日以上先の天気や週間予報を質問している",
-				"「午後3時の天気」「夜の気温」など時刻ごとの天気を質問している",
+				"「午後3時の天気」「夜の気温」など時刻や時間帯を指定した予報を求めている。Web調査を使う",
 				"「今の気温」「現在の降水量」など現在の観測値を質問している",
 				"過去の天気や、台風・警報・注意報の詳細を質問している"
 			],
-			"dependencies": ["package:weather.forecast@2"],
+			"dependencies": ["package:weather.forecast@3"],
 			"examples": [
 				"今日の天気を教えて",
 				"明日の横浜の天気は？",
@@ -95,9 +95,9 @@
 				"鎌倉の明日の天気と気温を教えて",
 				"明日は？"
 			],
-			"packageRevisionId": "package:weather.forecast@2",
+			"packageRevisionId": "package:weather.forecast@3",
 			"redirects": [],
-			"bindingRevisionId": "binding:weather.forecast@3",
+			"bindingRevisionId": "binding:weather.forecast@4",
 			"functionName": "weather_forecast"
 		}
 	],
@@ -105,13 +105,13 @@
 		{
 			"kind": "binding",
 			"id": "weather.forecast",
-			"revision": 3,
+			"revision": 4,
 			"execution": "instant",
 			"adapterRef": "adapter:weather@1",
 			"availabilityRef": "availability:weather@1",
 			"tools": [
 				{
-					"toolRevisionId": "tool:weather.forecast@2",
+					"toolRevisionId": "tool:weather.forecast@3",
 					"operationId": "weather.forecast",
 					"inputSchemaRef": "builtin:weatherPlace"
 				}

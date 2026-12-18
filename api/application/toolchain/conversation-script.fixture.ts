@@ -153,9 +153,11 @@ export const searchThenDelegate =
 		const candidates = candidatesOf(messages);
 		if (!candidates) return { calls: [findToolchain(request)] };
 		const chosen = candidates.find(pick);
-		return chosen
-			? { calls: [delegate(chosen.id, request, args)] }
-			: { text: UNAVAILABLE_TEXT };
+		if (!chosen) return { text: UNAVAILABLE_TEXT };
+		// The reply delegates by request. Only the separate fill call supplies instant inputs.
+		const fields =
+			chosen.execution === "instant" && !choiceRound(messages) ? {} : args;
+		return { calls: [delegate(chosen.id, request, fields)] };
 	};
 
 /**

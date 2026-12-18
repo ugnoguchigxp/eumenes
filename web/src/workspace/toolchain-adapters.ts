@@ -190,20 +190,6 @@ const loaders: readonly AdapterLoader[] = [
 			(await import("../domains/shell/toolchain-adapter")).shellWebAdapter,
 		],
 	},
-	{
-		match: (ref) => ref === "adapter:kanban@1" || ref === "adapter:kanban@2",
-		load: async () => {
-			const module = await import("../domains/kanban/toolchain-adapter");
-			return [module.kanbanWebAdapter, module.sharedKanbanWebAdapter];
-		},
-	},
-	{
-		match: (ref) => ref === "adapter:codex-tasks@1",
-		load: async () => [
-			(await import("../domains/codex-tasks/toolchain-adapter"))
-				.codexTasksWebAdapter,
-		],
-	},
 ];
 
 const byRef = new Map<string, WebArtifactAdapter>();

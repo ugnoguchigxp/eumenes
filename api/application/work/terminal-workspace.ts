@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { uptime } from "node:os";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { getLogger } from "../../infrastructure/logger";
@@ -12,8 +13,37 @@ import {
 	latestDirectTerminalActivityInTransaction,
 	type TerminalWorkspaceIdentity,
 	type TerminalWorkspacePort,
-	type TerminalsService,
+	createTerminals,
+	terminalHostClient,
 } from "../../domains/terminals";
+import { ordinaryClaudeWorkspaceRef } from "./claude-code-task-adapter";
+
+export function createApplicationTerminals(
+	store: SqliteStore,
+	hooks?: { baseUrl: string; publish: () => void; socket?: string },
+) {
+	const cwd = realpathSync(process.cwd());
+	return createTerminals({
+		store,
+		cwd,
+		hookBaseUrl: hooks?.baseUrl,
+		host: hooks?.socket ? terminalHostClient(hooks.socket) : undefined,
+		onChange: hooks?.publish,
+		workspace: createTerminalWorkspacePort({
+			store,
+			executorId: "claude-code",
+			workspaceRef(path) {
+				try {
+					return realpathSync(path ?? cwd) === cwd
+						? ordinaryClaudeWorkspaceRef
+						: null;
+				} catch {
+					return null;
+				}
+			},
+		}),
+	});
+}
 
 const log = getLogger("terminals");
 
@@ -68,7 +98,9 @@ export function createTerminalWorkspacePort(options: {
 		if (!value) throw new Error("terminal_workspace_unregistered");
 		return value;
 	}
+	const acceptsOwner = (owner: string) => owner === "direct";
 	const allowed = (identity: TerminalWorkspaceIdentity) =>
+		acceptsOwner(identity.owner) &&
 		options.store.readSnapshot((tx) => {
 			const guards = readWorkspaceGuards(tx, ref(identity));
 			const guard = guards[0];
@@ -82,6 +114,7 @@ export function createTerminalWorkspacePort(options: {
 			);
 		});
 	return {
+		acceptsOwner,
 		async recoverDirect(cwd) {
 			const workspaceRef = options.workspaceRef(cwd);
 			if (!workspaceRef || options.executorId !== "claude-code") return;
@@ -96,6 +129,8 @@ export function createTerminalWorkspacePort(options: {
 		},
 		reserveDirect: (identity) =>
 			options.store.write((tx) => {
+				if (!acceptsOwner(identity.owner))
+					throw new Error("terminal_unavailable");
 				const workspaceRef = ref(identity);
 				const held = readWorkspaceGuard(tx, workspaceRef, {
 					ownerRef: owner(identity),
@@ -136,6 +171,7 @@ export function createTerminalWorkspacePort(options: {
 			if (!allowed(identity)) throw new Error("terminal_workspace_releasing");
 		},
 		reserveSending: (tx, identity) => {
+			if (!acceptsOwner(identity.owner)) return false;
 			const workspaceRef = ref(identity);
 			const held = readWorkspaceGuard(tx, workspaceRef, {
 				ownerRef: owner(identity),
@@ -148,52 +184,6 @@ export function createTerminalWorkspacePort(options: {
 				epoch: held?.epoch ?? crypto.randomUUID(),
 				state: "held",
 			});
-		},
-	};
-}
-
-/** Reserve release in the writer. The actual PTY termination is a separate awaited operation. */
-export function createIdleTerminalHandoff(options: {
-	store: SqliteStore;
-	terminals: TerminalsService;
-	workspaceRef: (cwd: string | undefined) => string | null;
-}) {
-	return {
-		async begin(sessionId: string) {
-			const reserved = await options.store.write((tx) => {
-				const session = options.terminals
-					.workspaceSessions()
-					.find((entry) => entry.sessionId === sessionId);
-				if (
-					!session ||
-					session.owner === "direct" ||
-					session.activity !== "idle" ||
-					session.inflight ||
-					session.closing ||
-					session.pendingInput ||
-					session.manualInputSeen
-				)
-					return null;
-				const ref = options.workspaceRef(session.cwd);
-				if (!ref) return null;
-				const guard = readWorkspaceGuard(tx, ref, {
-					ownerRef: owner(session),
-					executorId: "claude-code",
-				});
-				if (
-					!guard ||
-					guard.ownerRef !== owner(session) ||
-					!beginWorkspaceReleaseInTransaction(tx, guard)
-				)
-					return null;
-				return { guard, sessionId: session.sessionId, run: session.run };
-			});
-			if (!reserved) return null;
-			const managedStopped = await options.terminals.closeIdleForHandoff(
-				reserved.sessionId,
-			);
-			// PTY exit does not certify arbitrary background descendants. Handoff policy decides release.
-			return { ...reserved, managedStopped };
 		},
 	};
 }

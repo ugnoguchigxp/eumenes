@@ -29,9 +29,6 @@ import {
 	readActionOriginInTransaction,
 } from "../../domains/dialogue";
 import { createChildOperations } from "./child-operations";
-import { extendKanbanAdapter } from "../work/kanban-shared-adapter";
-import { createCodexTasksAdapter } from "../work/codex-tasks-adapter";
-import type { createKanbanSdkHost } from "../work/kanban-sdk-host";
 import { createGoogleAccountsAdapter } from "../settings/google-accounts-adapter";
 import { createOcrAdapter } from "../media/ocr-adapter";
 import { createImageVectorizationAdapter } from "../media/image-vectorization-adapter";
@@ -105,7 +102,6 @@ import { parametric3dLinks, type SpecialistLinks } from "./specialist-links";
 import { createObjectRecognitionScreenAdapter } from "../media/object-recognition-screen-adapter";
 import { createShellAdapter } from "../shell/shell-adapter";
 import { createTerminalsAdapter } from "../work/terminals-adapter";
-import { createKanbanAdapter } from "../work/kanban-adapter";
 import {
 	bundleHostOf,
 	createHostAdapterRegistry,
@@ -127,7 +123,6 @@ type ToolchainOptions = SpecialistLinks & {
 	dotsConfiguration?: import("../work/dots-tasks").DotsTasks["config"];
 	dotsMessages?: import("../work/dots-messages").DotsMessages;
 	dots?: boolean;
-	kanbanSdk?: ReturnType<typeof createKanbanSdkHost>;
 	music?: boolean;
 	image?: boolean;
 	markdown?: import("../../domains/markdown").MarkdownService;
@@ -145,8 +140,6 @@ type ToolchainOptions = SpecialistLinks & {
 	/** PTY sessions for the terminal screen (absent: not offered). */
 	shell?: import("../../domains/shell").ShellService;
 	terminals?: import("../../domains/terminals").TerminalsService;
-	/** The task board (needs `terminals` for its runs). */
-	kanban?: import("../../domains/kanban").KanbanService;
 	excalidraw?: boolean;
 	history?: boolean;
 	/** LARM embedding provider; without it retrieval uses full-text search only. */
@@ -282,8 +275,6 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.claudeRunner || options.terminals || options.worksEnabled
 			? ["claude-code"]
 			: []),
-		...(options.kanban && options.terminals ? ["kanban"] : []),
-		...(options.kanbanSdk ? ["codex-tasks"] : []),
 		...(options.weather ? ["weather"] : []),
 		...(options.stock ? ["stock"] : []),
 		...(options.worldResearch ? ["world-query"] : []),
@@ -319,27 +310,6 @@ async function seedToolchainCapabilities(
 	return capabilities;
 }
 
-function registeredSharedKanban(
-	sdk: ToolchainOptions["kanbanSdk"],
-	supervision: () =>
-		ReturnType<typeof createDevelopmentSupervision> | undefined,
-) {
-	return (
-		sdk &&
-		extendKanbanAdapter(
-			createKanbanAdapter(sdk.kanban, {
-				runnable: sdk.terminals.trackable,
-			}),
-			{
-				kanban: sdk.kanban,
-				registry: sdk.registry,
-				activity: sdk.activity,
-				supervision,
-			},
-		)
-	);
-}
-
 export async function createToolchain(
 	store: SqliteStore,
 	queue: QueueService,
@@ -353,7 +323,6 @@ export async function createToolchain(
 	let supervision: ReturnType<typeof createDevelopmentSupervision> | undefined;
 	let taskRuntime:
 		import("../../domains/agent-runtime").AgentRuntime | undefined;
-	const shared = registeredSharedKanban(options.kanbanSdk, () => supervision);
 	const weather = options.weather && createWeatherAdapter(options.weather);
 	const stock = options.stock && createStockAdapter(options.stock);
 	const collaboration = createCollaborationHost(queue, options.schedules);
@@ -382,22 +351,6 @@ export async function createToolchain(
 		createSupervisionAdapter(() => supervision),
 		createPipelinesAdapter(() => taskRuntime),
 		...createAppAdapters({ store, queue, ...app, ...options.apps }),
-		...(shared && options.kanbanSdk
-			? [
-					shared,
-					createCodexTasksAdapter({
-						tasks: options.kanbanSdk.tasks,
-						kanban: options.kanbanSdk.kanban,
-						shared,
-						allowed: options.kanbanSdk.allowed,
-						settingsSource: (tx) => ({
-							settings: options.kanbanSdk!.tasks.settingsInTransaction(tx),
-							allowed: options.kanbanSdk!.allowed(),
-							resources: options.kanbanSdk!.resources(tx),
-						}),
-					}),
-				]
-			: []),
 		...(options.dotsMessages
 			? [createDotsMessagingAdapter(options.dotsMessages)]
 			: []),
@@ -461,13 +414,6 @@ export async function createToolchain(
 			: []),
 		...(options.shell ? [createShellAdapter(options.shell)] : []),
 		...(options.terminals ? [createTerminalsAdapter(options.terminals)] : []),
-		...(options.kanban && options.terminals
-			? [
-					createKanbanAdapter(options.kanban, {
-						runnable: () => options.terminals!.trackable(),
-					}),
-				]
-			: []),
 		...(options.timers ? [createTimerAdapter(options.timers)] : []),
 		...(options.settings
 			? [

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+	BoxGeometry,
 	Group,
 	Mesh,
 	MeshBasicMaterial,
@@ -22,6 +23,7 @@ import {
 	injectMaidNose,
 	injectShadowAndMood,
 	replacePbrFragment,
+	smoothVertexNormals,
 	type AvatarShaderPlugin,
 } from "../index";
 
@@ -329,4 +331,18 @@ test("createAvatarShading delegates render, resize, and dispose hooks and falls 
 	setShading.dispose();
 	expect(customDispose).toHaveBeenCalledTimes(1);
 	expect(standardDispose).toHaveBeenCalledTimes(1);
+});
+
+test("smoothVertexNormals gives coincident vertices one averaged unit normal", () => {
+	// A box has three vertices per corner, one per adjoining face.
+	const box = new BoxGeometry(2, 2, 2);
+	const position = box.attributes.position!;
+	const smooth = smoothVertexNormals(position, box.attributes.normal!);
+	expect(smooth.count).toBe(position.count);
+	const corner = 1 / Math.sqrt(3);
+	for (let i = 0; i < smooth.count; i++) {
+		expect(smooth.getX(i)).toBeCloseTo(Math.sign(position.getX(i)) * corner, 5);
+		expect(smooth.getY(i)).toBeCloseTo(Math.sign(position.getY(i)) * corner, 5);
+		expect(smooth.getZ(i)).toBeCloseTo(Math.sign(position.getZ(i)) * corner, 5);
+	}
 });

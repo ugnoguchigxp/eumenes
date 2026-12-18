@@ -1,4 +1,5 @@
 import type { AvatarShaderId } from "../avatar-shader-core/contracts";
+import { GLB_ZOOM_MAX, LIVE2D_ZOOM_MAX } from "./framing";
 
 /** Position offsets are fractions of the viewport; positive values move right/down. */
 export type AvatarView = Readonly<{
@@ -26,7 +27,7 @@ export function readAvatarView(
 			typeof saved.zoom !== "number" ||
 			!Number.isFinite(saved.zoom) ||
 			saved.zoom < 0.5 ||
-			saved.zoom > 3 ||
+			saved.zoom > (kind.startsWith("glb-") ? GLB_ZOOM_MAX : LIVE2D_ZOOM_MAX) ||
 			typeof saved.x !== "number" ||
 			!Number.isFinite(saved.x) ||
 			Math.abs(saved.x) > 0.5 ||

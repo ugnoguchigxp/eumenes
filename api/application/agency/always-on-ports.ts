@@ -721,7 +721,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 						id,
 						title,
 						summary,
-						madeMinutesAgo: Math.max(0, Math.round((input.now() - at) / 60000)),
+						madeMinutesAgo: Math.max(0, Math.floor((input.now() - at) / 60000)),
 					}),
 				),
 			};

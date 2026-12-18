@@ -215,6 +215,7 @@ function inputOf(
 							input.codexLog && !deps.jointCodexIntake
 								? found.message.text
 								: found.message.text.slice(0, 1600),
+						createdAt: found.message.createdAt,
 						revision: found.revision,
 						runId: found.message.runId,
 						ordinal: found.ordinal,
@@ -291,11 +292,22 @@ function chooseIntent(
 			};
 		},
 	);
+	// An instant answer has no research note. Date it against the new request,
+	// so re-reading the history cannot change the age halfway through the turn.
+	const askedAt = Date.parse(own.message.createdAt);
 	const data = {
-		history: history.map(({ id, speaker, text }) => ({
+		history: history.map(({ id, speaker, text, createdAt }) => ({
 			id,
 			speaker,
 			text,
+			...(speaker === "agent"
+				? {
+						madeMinutesAgo: Math.max(
+							0,
+							Math.floor((askedAt - Date.parse(createdAt)) / 60000),
+						),
+					}
+				: {}),
 		})),
 		proposalRef: proposal?.id,
 		waiting: awaiting?.plan

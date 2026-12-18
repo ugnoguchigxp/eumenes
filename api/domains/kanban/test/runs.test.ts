@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import { WORK_ONLY_INSTRUCTION, type KanbanDispatch } from "..";
+import { WORK_ONLY_INSTRUCTION, type KanbanDispatch } from "../contracts";
 import { openKanban } from "./kanban.fixture";
 import { KANBAN_PROMPT_MAX } from "../contracts";
 import type { KanbanRunFinish } from "../contracts";

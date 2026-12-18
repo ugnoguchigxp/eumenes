@@ -89,10 +89,16 @@ function reportNote(input: {
 	const summary = readable(
 		text(result?.summary) || (result ? "" : input.summary.trim()),
 	);
-	const fulfilled = lines(result?.fulfilled);
+	// Research assignments carry the note body and its source links in answer.
+	// Their fulfilled list can repeat the summary verbatim.
+	const answer = text(result?.answer);
+	const details = [...new Set([summary, answer].filter(Boolean))];
+	const fulfilled = lines(result?.fulfilled).filter(
+		(item) => !answer || item !== summary,
+	);
 	const missing = lines(result?.missing);
 	const links = lines(result?.links);
-	if (!summary && !fulfilled.length && !missing.length && !links.length)
+	if (!details.length && !fulfilled.length && !missing.length && !links.length)
 		return null;
 	const title = `作業報告: ${request.replace(/\s+/gu, " ").slice(0, 50)}`;
 	const section = (heading: string, items: string[]) =>
@@ -100,7 +106,7 @@ function reportNote(input: {
 	const body = [
 		"## 依頼",
 		request,
-		...(summary ? ["## 結果", summary] : []),
+		...(details.length ? ["## 結果", ...details] : []),
 		...section("達成したこと", fulfilled),
 		...section("残ったこと", missing),
 		...section("作ったもの", links),

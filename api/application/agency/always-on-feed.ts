@@ -91,9 +91,14 @@ export function feedAgenda(input: {
 		// The plan and the line out now are for words before these: called off.
 		c.controller?.abort();
 		c.agent.observe({ id, who: "user", text, at: when });
-		// A reply being written takes these words into its next model call (a message its prompt holds
-		// already, or a correction, is not sent).
-		if (event.kind !== "corrected" && c.reply && !c.reply.included.has(m.id))
+		// Steering delivers only text. Taking a caption here would mark the whole message
+		// handled before the queued reply could read its images.
+		if (
+			event.kind !== "corrected" &&
+			!m.attachments?.length &&
+			c.reply &&
+			!c.reply.included.has(m.id)
+		)
 			c.steering?.send(m.id);
 		c.revision++;
 		c.touched = at;

@@ -16,6 +16,7 @@ import { appBackends } from "../../../apps/server";
 export async function seedModelUpgrade(directory: string) {
 	const skip = new Set([
 		"capabilities/0015-retire-parametric3d",
+		"capabilities/0016-retire-kanban",
 		"dialogue/retire-parametric3d",
 		"web-blender/0002-library",
 	]);

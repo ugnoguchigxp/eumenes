@@ -94,6 +94,13 @@ test("hologram shader classifies materials, patches bind-space grid and mood uni
 	expect(skinShader.vertexShader).toContain("vNose = smoothstep");
 	expect(skinShader.fragmentShader).toContain("holoGrid(");
 	expect(skinShader.fragmentShader).toContain("uniform float uHoloTime;");
+	expect(skinShader.fragmentShader).toContain("uniform float uHoloPixel;");
+	expect(skinShader.fragmentShader).toContain("holoRaster(gl_FragCoord.y");
+	expect(skinShader.fragmentShader).toContain("holoSweep(vBindPos.y)");
+	// Alpha carries coverage and light density to the composite pass.
+	expect(skinShader.fragmentShader).toContain(
+		"gl_FragColor = vec4(paint, holoPackDensity(density));",
+	);
 	expect(skinShader.fragmentShader).toContain("uniform float uAvatarPulse;");
 	expect(skinShader.fragmentShader).toContain("uniform float uAvatarWarmth;");
 	expect(skinShader.fragmentShader).not.toContain(
@@ -115,7 +122,7 @@ test("hologram shader classifies materials, patches bind-space grid and mood uni
 	expect(skin.onBeforeCompile).toBe(originalCompile);
 });
 
-test("hologram footShadow produces a cyan radial projection glow", () => {
+test("hologram footShadow produces a cyan emitter pad with a ring and a light cone", () => {
 	const shadow = hologramAvatarShader.footShadow!({
 		rx: 10,
 		ry: 2,
@@ -126,7 +133,8 @@ test("hologram footShadow produces a cyan radial projection glow", () => {
 	});
 	expect(shadow).toContain("#7ceeff");
 	expect(shadow).toContain("#28b8ff");
-	expect(shadow).toContain("radial-gradient");
+	expect(shadow.match(/radial-gradient/g)).toHaveLength(2);
+	expect(shadow).toContain("conic-gradient(from -28deg at 50% 90%");
 });
 
 test("hologram post-processing allocates offscreen passes on render and disposes cleanly", () => {
@@ -141,6 +149,7 @@ test("hologram post-processing allocates offscreen passes on render and disposes
 		extensions: { has: () => true },
 		autoClear: true,
 		getDrawingBufferSize: vi.fn((v: Vector2) => v.set(800, 600)),
+		getPixelRatio: vi.fn(() => 1.5),
 		getRenderTarget: vi.fn(() => activeTarget),
 		setRenderTarget: vi.fn((t: unknown) => {
 			activeTarget = t;
@@ -167,9 +176,20 @@ test("hologram post-processing allocates offscreen passes on render and disposes
 		zoom: 3,
 	});
 
-	// 1 scene pass + 2 separable blur passes + 1 composite pass.
-	expect(renderer.render).toHaveBeenCalledTimes(4);
+	// 1 scene pass + 2 halo blur passes + 2 aura blur passes + 1 composite pass.
+	expect(renderer.render).toHaveBeenCalledTimes(6);
 	expect(activeTarget).toBeNull();
+	const sizes = vi
+		.mocked(renderer.setRenderTarget)
+		.mock.calls.map(([target]) => target && [target.width, target.height]);
+	expect(sizes).toEqual([
+		[800, 600],
+		[200, 150],
+		[200, 150],
+		[100, 75],
+		[100, 75],
+		null,
+	]);
 
 	setShading.resize(1000, 800);
 	setShading.dispose();

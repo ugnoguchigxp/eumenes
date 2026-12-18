@@ -5,11 +5,8 @@ import { join } from "node:path";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { formatResourceUri, parseResourceUri } from "../../resources";
-import {
-	createCodexTasks,
-	createCodexTasksResourceAdapter,
-	migrations,
-} from "..";
+import { createCodexTasksResourceAdapter, migrations } from "..";
+import { createCodexTasks } from "../service";
 import type { CodexEnqueue } from "../contracts";
 
 const stores: SqliteStore[] = [];
@@ -93,7 +90,7 @@ test("only a result naming one of this owner's attempts becomes a ref; a kanban 
 	expect(read(null)).toEqual([]);
 });
 
-test("get: the board card as the target; other prefixes, bare ids and missing attempts are null", async () => {
+test("get: archived results are read-only; other prefixes, bare ids and missing attempts are null", async () => {
 	const { store, adapter, enqueue } = setup();
 	await enqueue("attempt-1", "card-1", "READMEを直す\n詳細");
 	const views = store.read((db) => [
@@ -109,7 +106,7 @@ test("get: the board card as the target; other prefixes, bare ids and missing at
 		label: "READMEを直す",
 		adapterRef: "adapter:kanban@2",
 		targetRef: "card-1",
-		actions: ["open", "read"],
+		actions: ["read"],
 		preview: "受付済み",
 	});
 	expect(views.slice(1).every((v) => v === null)).toBe(true);

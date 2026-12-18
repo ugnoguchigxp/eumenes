@@ -1,4 +1,5 @@
 import { LiveComposerControls } from "./LiveComposerControls";
+import { canSendChat } from "./chat-send";
 import { useState } from "react";
 import {
 	ChatFilePreviews,
@@ -334,16 +335,13 @@ export function ConversationComposer({
 							type="submit"
 							disabled={
 								videoBusy ||
-								(!draft.trim() &&
-									!state.attachments.items.length &&
-									!state.attachments.files.items.length) ||
-								(automaticInput &&
-									!state.attachments.items.length &&
-									!state.attachments.files.items.length) ||
-								submit.isPending ||
-								(!!live?.active && live.session?.status !== "active") ||
-								state.attachments.busy ||
-								state.attachments.files.busy
+								!canSendChat(
+									draft,
+									state.attachments,
+									automaticInput,
+									submit.isPending,
+								) ||
+								(!!live?.active && live.session?.status !== "active")
 							}
 							aria-label="送信"
 						>

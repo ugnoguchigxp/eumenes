@@ -28,8 +28,8 @@
 | `parametric3d` | 1 | `api/domains/parametric3d/index.ts` | `web/src/domains/parametric3d/index.ts` | `packages/design-system/src/components/Parametric3dWorkspace/index.ts` | `resources` | `resources` | なし |
 | `person-model` | 3 | `api/domains/person-model/index.ts` | `web/src/domains/person-model/` | なし | `inference`、`queue`、`tool-runtime` | なし | なし |
 | `browser` | 1 | `api/domains/browser/index.ts` | `web/src/domains/browser/` | `packages/design-system/src/components/BrowserWorkspace/index.ts` | `queue`、`resources` | `resources` | なし |
-| `kanban` | 1 | `api/domains/kanban/index.ts` | `web/src/domains/kanban/` | なし | `capabilities`、`resources` | `resources` | なし |
-| `codex-tasks` | 1 | `api/domains/codex-tasks/index.ts` | `web/src/domains/codex-tasks/` | なし | `coding`、`resources` | なし | なし |
+| `kanban` | 1 | `api/domains/kanban/index.ts` | なし | なし | `resources` | なし | なし |
+| `codex-tasks` | 1 | `api/domains/codex-tasks/index.ts` | なし | なし | `coding`、`resources` | なし | なし |
 | `shell` | 0 | `api/domains/shell/index.ts` | `web/src/domains/shell/` | なし | なし | なし | なし |
 | `terminals` | 0 | `api/domains/terminals/index.ts` | `web/src/domains/terminals/` | なし | なし | なし | なし |
 | `background` | 0 | なし | `web/src/domains/background/index.ts` | なし | なし | なし | なし |
@@ -55,15 +55,15 @@
 | `avatar-shader-standard` | 1 | なし | `web/src/domains/avatar-shader-standard/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-anime` | 1 | なし | `web/src/domains/avatar-shader-anime/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-plush` | 1 | なし | `web/src/domains/avatar-shader-plush/index.ts` | なし | なし | `avatar-shader-core` | なし |
-| `avatar-shader-impressionist` | 1 | なし | `web/src/domains/avatar-shader-impressionist/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-manga` | 1 | なし | `web/src/domains/avatar-shader-manga/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-hologram` | 1 | なし | `web/src/domains/avatar-shader-hologram/index.ts` | なし | なし | `avatar-shader-core` | なし |
+| `avatar-shader-clay` | 1 | なし | `web/src/domains/avatar-shader-clay/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar` | 1 | なし | `web/src/domains/avatar/index.ts` | なし | なし | `avatar-shader-core`、`delivery` | なし |
 | `settings` | 0 | `api/domains/settings/index.ts` | `web/src/domains/settings/index.tsx` | なし | なし | なし | なし |
 | `live-voice` | 3 | `api/domains/live-voice/index.ts` | `web/src/domains/live-voice/index.ts` | なし | `settings` | `audio`、`settings` | `conversation` |
 | `inference` | 2 | `api/domains/inference/index.ts` | なし | なし | `attitude-dataset`、`delivery`、`larm`、`settings` | なし | なし |
 | `tts-dictionary` | 0 | `api/domains/tts-dictionary/index.ts` | なし | なし | なし | なし | なし |
-| `conversation` | 2 | `api/domains/conversation/index.ts` | `web/src/domains/conversation/index.ts` | `web/src/components/domains/conversation/index.ts` | `delivery` | `avatar`、`avatar-shader-core`、`avatar-shader-standard`、`avatar-shader-anime`、`avatar-shader-plush`、`avatar-shader-impressionist`、`avatar-shader-manga`、`avatar-shader-hologram`、`audio`、`delivery` | なし |
+| `conversation` | 2 | `api/domains/conversation/index.ts` | `web/src/domains/conversation/index.ts` | `web/src/components/domains/conversation/index.ts` | `delivery` | `avatar`、`avatar-shader-core`、`avatar-shader-standard`、`avatar-shader-anime`、`avatar-shader-plush`、`avatar-shader-manga`、`avatar-shader-hologram`、`avatar-shader-clay`、`audio`、`delivery` | なし |
 | `resources` | 0 | `api/domains/resources/index.ts` | `web/src/domains/resources/index.ts` | なし | なし | なし | なし |
 | `continuity` | 0 | `api/domains/continuity/index.ts` | なし | なし | なし | なし | なし |
 | `goals` | 0 | `api/domains/goals/index.ts` | なし | なし | なし | なし | なし |
@@ -98,7 +98,6 @@
 | avatar-shader-standard | なし | `web/src/domains/avatar-shader-standard/index.ts` | `web/src/domains/avatar-shader-standard/test/` |
 | avatar-shader-anime | なし | `web/src/domains/avatar-shader-anime/index.ts` | `web/src/domains/avatar-shader-anime/test/` |
 | avatar-shader-plush | なし | `web/src/domains/avatar-shader-plush/index.ts` | `web/src/domains/avatar-shader-plush/test/` |
-| avatar-shader-impressionist | なし | `web/src/domains/avatar-shader-impressionist/index.ts` | `web/src/domains/avatar-shader-impressionist/test/` |
 | avatar | なし | `web/src/domains/avatar/index.ts` | `web/src/domains/avatar/test/` |
 | service-tests | `api/domains/service-tests/index.ts` | `web/src/domains/service-tests/toolchain-adapter.tsx` | `api/domains/service-tests/test/` |
 | settings | `api/domains/settings/index.ts` | `web/src/domains/settings/index.tsx`（カテゴリ別の画面は `sections/`、共通部品は `shared.tsx`） | `api/domains/settings/test/`、`web/src/domains/settings/sections/*.test.tsx` |

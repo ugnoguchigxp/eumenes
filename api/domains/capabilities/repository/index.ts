@@ -195,6 +195,46 @@ DELETE FROM capability_artifact_pointers WHERE artifact_id='collaboration.task';
  DELETE FROM capability_items WHERE key IN ('profile:parametric3d.studio','skill:parametric3d.studio','tool:parametric3d.restore-version','tool:parametric3d.tilt-part','package:parametric3d.studio','toolchain:parametric3d.studio');
  DELETE FROM capability_artifact_pointers WHERE artifact_id='parametric3d.workspace';`,
 	},
+	{
+		id: "capabilities/0016-retire-kanban",
+		after: ["capabilities/0015-retire-parametric3d"],
+		// Keep immutable definitions and documents for historical receipts. Only remove
+		// publication and discovery records of the two former board agents.
+		// Preserve the space after VALUES exactly as in the applied SQL.
+		sql: `DELETE FROM capability_toolchain_vectors WHERE revision_id IN (
+ SELECT id FROM capability_revisions WHERE item_key IN ('toolchain:kanban.manage','toolchain:codex-tasks.manage')
+);
+CREATE TEMP TABLE retired_board_keys (key TEXT PRIMARY KEY);
+INSERT INTO retired_board_keys VALUES\x20
+ ('package:codex-tasks.manage'),
+ ('package:kanban.manage'),
+ ('profile:codex-tasks.manage'),
+ ('profile:codex-tasks.worker'),
+ ('profile:kanban.manage'),
+ ('skill:codex-tasks.manage'),
+ ('skill:codex-tasks.worker'),
+ ('skill:kanban.manage'),
+ ('tool:codex-tasks.cancel'),
+ ('tool:codex-tasks.followup'),
+ ('tool:codex-tasks.list'),
+ ('tool:codex-tasks.request'),
+ ('tool:codex-tasks.stop'),
+ ('tool:kanban.add'),
+ ('tool:kanban.add-run'),
+ ('tool:kanban.cancel'),
+ ('tool:kanban.edit'),
+ ('tool:kanban.followup'),
+ ('tool:kanban.list'),
+ ('tool:kanban.move'),
+ ('tool:kanban.remove'),
+ ('tool:kanban.run'),
+ ('toolchain:codex-tasks.manage'),
+ ('toolchain:kanban.manage');
+DELETE FROM capability_search WHERE key IN (SELECT key FROM retired_board_keys);
+DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_board_keys);
+DROP TABLE retired_board_keys;
+DELETE FROM capability_artifact_pointers WHERE artifact_id IN ('kanban.board','codex-tasks.settings');`,
+	},
 ];
 
 export type DocumentKind = "binding" | "artifact" | "schema";

@@ -2,11 +2,12 @@ import {
 	Bone,
 	BoxGeometry,
 	Group,
+	InstancedBufferGeometry,
 	Mesh,
 	MeshPhysicalMaterial,
-	Points,
+	OrthographicCamera,
+	Scene,
 	ShaderLib,
-	ShaderMaterial,
 	Skeleton,
 	SkinnedMesh,
 	type WebGLRenderer,
@@ -18,7 +19,7 @@ import {
 	type AvatarShaderPlugin,
 } from "../../avatar-shader-core";
 import { plushAvatarShader } from "../index";
-import { plushFabric } from "../pile";
+import { PLUSH_PILE_MAX_SHELLS, plushFabric, plushPileScale } from "../pile";
 import { plushHard } from "../shader";
 
 const mockStandard: AvatarShaderPlugin = {
@@ -119,7 +120,7 @@ test("plush anchors fibres before animation, isolates iris stitches and restores
 	expect(skin.onBeforeCompile).toBe(studio);
 });
 
-test("only plush textiles grow tufts, which follow the cloth and leave with it", () => {
+test("only plush textiles grow a pile of shells, which follow the cloth, fit the framing and leave with it", () => {
 	const root = new Group();
 	const skeleton = new Skeleton([new Bone()]);
 	function part(name: string) {
@@ -128,11 +129,15 @@ test("only plush textiles grow tufts, which follow the cloth and leave with it",
 			new MeshPhysicalMaterial({ name }),
 		);
 		mesh.bind(skeleton);
+		mesh.receiveShadow = true;
 		root.add(mesh);
 		return mesh;
 	}
 	const sleeve = part("navy_GatheredSleeve");
+	const cuff = part("navy_GatheredSleeve");
+	cuff.material = sleeve.material;
 	const wool = part("紺のウール");
+	const tights = part("tights");
 	const unchanged = [
 		"skin",
 		"deep_Iris",
@@ -154,19 +159,104 @@ test("only plush textiles grow tufts, which follow the cloth and leave with it",
 		expect(mesh.children).toHaveLength(0);
 		expect(mesh.material.defines).not.toHaveProperty("PLUSH_FABRIC");
 	}
-	expect(wool.children[0]).toBeInstanceOf(Points);
+	expect(wool.children[0]).toBeInstanceOf(SkinnedMesh);
 	expect(sleeve.material.defines).toHaveProperty("PLUSH_FABRIC", 1);
+	expect(sleeve.material.defines).not.toHaveProperty("PLUSH_PILE_SHELL");
+
 	const layer = sleeve.children[0];
-	if (!(layer instanceof Points && layer.material instanceof ShaderMaterial))
-		throw new Error("Missing plush sleeve layer");
-	expect(layer.geometry.index).toBeNull();
-	expect(sleeve.geometry.index).not.toBeNull();
+	if (!(
+		layer instanceof SkinnedMesh &&
+		layer.material instanceof MeshPhysicalMaterial &&
+		layer.geometry instanceof InstancedBufferGeometry
+	))
+		throw new Error("Missing plush sleeve pile");
+	// Shells reuse the cloth's vertices, skeleton and morph weights.
 	expect(layer.geometry.attributes.position).toBe(
 		sleeve.geometry.attributes.position,
 	);
+	expect(layer.geometry.index).toBe(sleeve.geometry.index);
+	expect(layer.geometry.attributes.aPileNormal?.count).toBe(
+		sleeve.geometry.attributes.position?.count,
+	);
+	expect(layer.geometry.attributes.aPileShell?.count).toBe(
+		PLUSH_PILE_MAX_SHELLS,
+	);
+	expect(layer.skeleton).toBe(skeleton);
 	expect(layer.morphTargetInfluences).toBe(sleeve.morphTargetInfluences);
-	expect(layer.material.uniforms.boneTexture?.value).toBe(skeleton.boneTexture);
-	expect(layer.material.depthWrite).toBe(false);
+	expect(layer.castShadow).toBe(false);
+	expect(layer.receiveShadow).toBe(true);
+	// The pile is the cloth's own program plus a shell offset, so it is lit and shadowed like the cloth.
+	expect(layer.material).not.toBe(sleeve.material);
+	expect(layer.material.name).toBe("navy_GatheredSleeve");
+	// Opaque shells: a see-through pile would let the page background show through the body.
+	expect(layer.material.transparent).toBe(false);
+	expect(layer.material.alphaToCoverage).toBe(false);
+	expect(layer.material.defines).toMatchObject({
+		AVATAR_PLUSH: 1,
+		PLUSH_FABRIC: 1,
+		PLUSH_PILE_SHELL: 1,
+		PLUSH_PILE_SCALE: 1,
+	});
+	expect(cuff.children[0]).toMatchObject({ material: layer.material });
+	const tightsPile = tights.children[0] as SkinnedMesh;
+	expect((tightsPile.material as MeshPhysicalMaterial).defines).toHaveProperty(
+		"PLUSH_PILE_SCALE",
+		0.5,
+	);
+	expect(plushPileScale("Bow • peacock silk")).toBe(0.5);
+	expect(plushPileScale("cream")).toBe(1);
+
+	const shell = compile(layer.material);
+	expect(shell.vertexShader).toContain("attribute vec3 aPileNormal;");
+	expect(shell.vertexShader).toMatch(
+		/transformed \+= aPileNormal \* pileReach;[\s\S]*vBindPos = position \* 1000\.0;[\s\S]*#include <skinning_vertex>/,
+	);
+	expect(shell.fragmentShader).toContain("varying float vPileShell;");
+	expect(shell.fragmentShader).toContain("if (pileCover <= dither) discard;");
+	expect(shell.fragmentShader).toContain(
+		"gl_FragColor = vec4(paint, diffuseColor.a);",
+	);
+	expect(shell.fragmentShader).toContain("getShadowMask()");
+	const surface = compile(sleeve.material);
+	expect(surface.vertexShader).not.toContain("aPileNormal");
+
+	// Fewer shells are drawn as the pile gets smaller on screen.
+	const renderer = {
+		domElement: { height: 1200 },
+		render: vi.fn(),
+	} as unknown as WebGLRenderer;
+	const scene = new Scene();
+	const pileUniforms = shell.uniforms as Record<string, { value: number }>;
+	// 0.6 m tall view: 2 px per mm, so the 4.6 mm pile spans more pixels than there are shells.
+	setShading.render({
+		renderer,
+		scene,
+		camera: new OrthographicCamera(-0.4, 0.4, 0.3, -0.3, 0.1, 10),
+		time: 1,
+		pulse: 0,
+		warmth: 0,
+		zoom: 3,
+	});
+	expect(renderer.render).toHaveBeenCalledTimes(1);
+	expect(layer.geometry.instanceCount).toBe(PLUSH_PILE_MAX_SHELLS);
+	expect(pileUniforms.uPileShells?.value).toBe(PLUSH_PILE_MAX_SHELLS);
+	// 1.8 m tall view: 0.67 px per mm, so the pile spans about 3 px.
+	setShading.render({
+		renderer,
+		scene,
+		camera: new OrthographicCamera(-1.2, 1.2, 0.9, -0.9, 0.1, 10),
+		time: 1,
+		pulse: 0,
+		warmth: 0,
+		zoom: 1,
+	});
+	expect(layer.geometry.instanceCount).toBe(4);
+	expect(pileUniforms.uPileShells?.value).toBe(4);
+	expect((wool.children[0] as SkinnedMesh).geometry).toHaveProperty(
+		"instanceCount",
+		4,
+	);
+
 	const geometryDisposed = vi.fn();
 	const materialDisposed = vi.fn();
 	layer.geometry.addEventListener("dispose", geometryDisposed);
@@ -179,10 +269,15 @@ test("only plush textiles grow tufts, which follow the cloth and leave with it",
 	}
 	sleeve.geometry.dispose();
 	expect(geometryDisposed).toHaveBeenCalledTimes(1);
-	expect(materialDisposed).toHaveBeenCalledTimes(1);
 	expect(sleeve.children).toHaveLength(0);
 	expect(wool.children).toHaveLength(1);
-	wool.geometry.dispose();
+	sleeve.material.dispose();
+	expect(materialDisposed).toHaveBeenCalledTimes(1);
+	expect(() => {
+		root.traverse((node) => {
+			if (node instanceof Mesh) node.geometry.dispose();
+		});
+	}).not.toThrow();
 	skeleton.dispose();
 });
 

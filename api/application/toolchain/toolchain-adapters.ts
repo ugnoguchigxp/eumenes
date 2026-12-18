@@ -5,7 +5,6 @@ import {
 } from "../markdown/markdown-adapter";
 import { describeMarkdownComposeAdapter } from "../markdown/compose-adapter";
 import { MARKDOWN_COMPOSE_ADAPTER } from "../../domains/markdown";
-import { supervisedControl } from "../work/supervision-board";
 import { describeSupervisionAdapter } from "../work/supervision-adapter";
 import { describeClaudeCodeTaskAdapter } from "../work/claude-code-task-adapter";
 import {
@@ -39,14 +38,6 @@ import {
 	collaborationRef,
 	describeCollaborationAdapter,
 } from "../collaboration/collaboration-adapter";
-import {
-	describeSharedKanbanAdapter,
-	SHARED_KANBAN_ADAPTER_REF,
-} from "../work/kanban-shared-adapter";
-import {
-	describeCodexTasksAdapter,
-	CODEX_TASKS_ADAPTER_REF,
-} from "../work/codex-tasks-adapter";
 import {
 	GOOGLE_ACCOUNTS_ADAPTER_REF,
 	describeGoogleAccountsAdapter,
@@ -161,11 +152,6 @@ import {
 	OBJECT_RECOGNITION_SCREEN_ADAPTER_REF,
 } from "../media/object-recognition-screen-adapter";
 import {
-	describeKanbanAdapter,
-	KANBAN_ADAPTER_REF,
-	kanbanDomainSchemas,
-} from "../work/kanban-adapter";
-import {
 	describeTerminalsAdapter,
 	TERMINALS_ADAPTER_REF,
 	terminalsDomainSchemas,
@@ -203,7 +189,6 @@ import {
 const domainSchemas: Readonly<Record<string, ZodType>> = {
 	...kakudoDomainSchemas,
 	...dotsWorkDomainSchemas,
-	"domain:kanban.supervised-control@1": supervisedControl,
 	...doclingDomainSchemas,
 	...markdownDomainSchemas,
 	...timerDomainSchemas,
@@ -224,7 +209,6 @@ const domainSchemas: Readonly<Record<string, ZodType>> = {
 	...interactDomainSchemas,
 	...terminalsDomainSchemas,
 	...shellDomainSchemas,
-	...kanbanDomainSchemas,
 };
 
 /** What this host can execute, for checking bundles before they are registered. */
@@ -331,12 +315,6 @@ export const hostAdapterDescriptions: Array<
 	{ ref: WORLD_ADAPTER_REF, describe: describeWorldAdapter },
 	{ ref: SERVICE_TESTS_ADAPTER_REF, describe: describeServiceTestsAdapter },
 	{ ref: TERMINALS_ADAPTER_REF, describe: describeTerminalsAdapter },
-	{ ref: KANBAN_ADAPTER_REF, describe: describeKanbanAdapter },
-	{
-		ref: SHARED_KANBAN_ADAPTER_REF,
-		describe: () => describeSharedKanbanAdapter(describeKanbanAdapter()),
-	},
-	{ ref: CODEX_TASKS_ADAPTER_REF, describe: describeCodexTasksAdapter },
 	{ ref: WEATHER_ADAPTER_REF, describe: describeWeatherAdapter },
 	{ ref: STOCK_ADAPTER_REF, describe: describeStockAdapter },
 ];

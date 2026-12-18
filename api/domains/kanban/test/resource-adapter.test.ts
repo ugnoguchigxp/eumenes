@@ -52,7 +52,7 @@ test("a card receipt or ref becomes a code.task ref with the kanban prefix; boar
 	expect(read(undefined)).toEqual([]);
 });
 
-test("get: the board screen with the card as target; other prefixes, bare ids and missing cards are null", async () => {
+test("get: archived cards are read-only; other prefixes, bare ids and missing cards are null", async () => {
 	const { store, adapter, add } = await setup();
 	const card = await add("A");
 	const views = store.read((db) => [
@@ -67,7 +67,7 @@ test("get: the board screen with the card as target; other prefixes, bare ids an
 		uri: formatResourceUri("code.task", `kanban:${card}`),
 		adapterRef: "adapter:kanban@2",
 		targetRef: card,
-		actions: ["open", "read"],
+		actions: ["read"],
 		preview: "未着手",
 	});
 	expect(views.slice(1).every((v) => v === null)).toBe(true);

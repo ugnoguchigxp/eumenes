@@ -8,7 +8,7 @@
 		{
 			"kind": "artifact",
 			"id": "settings.conversation",
-			"revision": 16,
+			"revision": 17,
 			"title": "会話の設定",
 			"variants": [
 				{
@@ -151,10 +151,6 @@
 						{
 							"value": "claude-code.request",
 							"label": "Claude Code"
-						},
-						{
-							"value": "codex-tasks.manage",
-							"label": "Codex"
 						},
 						{
 							"value": "development-supervision.request",

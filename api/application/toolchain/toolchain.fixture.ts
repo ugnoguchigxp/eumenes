@@ -31,8 +31,6 @@ import {
 	fixtureResearchOutput,
 	fixtureVerification,
 } from "../../domains/agent-runtime/test/research-fixture";
-import { createKanban } from "../../domains/kanban";
-import { connectKanbanRuns } from "../work/kanban-runs";
 import { migrations as terminalsMigrations } from "../../domains/terminals";
 import { reportFinishedTasks } from "../work/claude-code-reports";
 import { createChanges } from "../events";
@@ -113,18 +111,8 @@ export async function harness(options: HarnessOptions = {}) {
 	]);
 	const shell = options.shell?.(store);
 	await shell?.recover();
-	let terminals = options.terminals?.(store);
-	let kanban =
-		options.kanban && terminals ? createKanban({ store }) : undefined;
-	let kanbanRuns:
-		| ReturnType<typeof connectKanbanRuns>
-		| ReturnType<
-				typeof import("../work/kanban-sdk-host").createKanbanSdkHost
-		  >["runs"]
-		| undefined =
-		kanban && terminals ? connectKanbanRuns(kanban, terminals) : undefined;
+	const terminals = options.terminals?.(store);
 	await terminals?.recover();
-	await kanbanRuns?.recover();
 	const changes = createChanges();
 	const unsubscribeChanges = store.onCommit(() => changes.publish());
 	const conversation = createConversationService(store, {
@@ -134,18 +122,6 @@ export async function harness(options: HarnessOptions = {}) {
 			dbPath: join(dir, "db"),
 			env: options.settingsEnv,
 		});
-	const kanbanSdk = options.kanbanComposition?.(
-		store,
-		settings,
-		() => toolchain.capabilities,
-	);
-	if (kanbanSdk) {
-		terminals = kanbanSdk.terminals;
-		kanban = kanbanSdk.kanban;
-		kanbanRuns = kanbanSdk.runs;
-		await terminals.recover();
-		await kanbanRuns.recover();
-	}
 	const parentContexts: string[] = [],
 		workerContexts: string[] = [],
 		routeContexts: string[] = [],
@@ -645,8 +621,6 @@ export async function harness(options: HarnessOptions = {}) {
 		ocr,
 		shell,
 		terminals,
-		kanban,
-		kanbanSdk,
 		weather: options.weather,
 		stock: options.stock,
 	});
@@ -871,7 +845,6 @@ export async function harness(options: HarnessOptions = {}) {
 			timers,
 			shell,
 			terminals,
-			kanban,
 			toolchainHistory: toolchain.history,
 			toolchainActions: toolchain.actionRequests,
 			...toolchain,
@@ -900,7 +873,6 @@ export async function harness(options: HarnessOptions = {}) {
 		browser,
 		shell,
 		terminals,
-		kanban,
 		excalidraw,
 		drawingOperations,
 		image,
@@ -961,7 +933,6 @@ export async function harness(options: HarnessOptions = {}) {
 			await toolchain.claudeCode.close();
 			toolchain.webNote.close();
 			await browser?.service.disconnect();
-			await kanbanRuns?.disconnect();
 			terminals?.closeAll();
 			shell?.closeAll();
 			unsubscribeChanges();

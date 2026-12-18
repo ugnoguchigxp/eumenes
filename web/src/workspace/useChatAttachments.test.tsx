@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { EumenesClient } from "../../../client";
+import { canSendChat } from "./chat-send";
 import { useChatAttachments } from "./useChatAttachments";
 
 const settings = vi.hoisted(() => ({ revision: 1 }));
@@ -164,6 +165,33 @@ test("unknown image support prevents upload and preserves the draft; text-only s
 	expect(c.uploadAttachment).not.toHaveBeenCalled();
 	expect(hook.result.current.items).toHaveLength(1);
 	vi.unstubAllGlobals();
+});
+
+test("a rejected image holds the entire draft until discarded or replaced, even across a route check", async () => {
+	const c = client();
+	const hook = renderHook(() =>
+		useChatAttachments(c as unknown as EumenesClient, "main"),
+	);
+	const ready = () =>
+		canSendChat("この画像は何色？", hook.result.current, false, false);
+	const bad = new File(["image"], "bad.gif", { type: "image/gif" });
+	expect(ready()).toBe(true);
+	act(() => hook.result.current.add([bad]));
+	expect(ready()).toBe(false);
+	act(() => hook.result.current.discardRejected());
+	expect(ready()).toBe(true);
+
+	act(() => hook.result.current.addLibrary([{ id: "a", title: "画像A" }]));
+	await waitFor(() => expect(ready()).toBe(true));
+	act(() => hook.result.current.add([bad]));
+	settings.revision++;
+	hook.rerender();
+	await waitFor(() => expect(hook.result.current.busy).toBe(false));
+	expect(ready()).toBe(false);
+	expect(hook.result.current.items).toHaveLength(1);
+	act(() => hook.result.current.addLibrary([{ id: "b", title: "画像B" }]));
+	await waitFor(() => expect(ready()).toBe(true));
+	expect(hook.result.current.items).toHaveLength(2);
 });
 
 test("library images wait in the draft and become attachments only on send", async () => {

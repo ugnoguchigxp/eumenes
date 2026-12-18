@@ -26,12 +26,24 @@ export const hologramAvatarShader: AvatarShaderPlugin = {
 	id: "hologram",
 	label: "ホログラム",
 	footShadow({ rx, ry, x, feet, strength }) {
-		const inner = rgbaHex("7ceeff", 0.42 * strength);
-		const mid = rgbaHex("28b8ff", 0.18 * strength);
-		return `radial-gradient(ellipse ${rx * 1.15}% ${ry * 1.25}% at ${x}% ${feet}%, ${inner}, ${mid} 50%, transparent 72%)`;
+		const at = `at ${x}% ${feet}%`;
+		// Emitter pad: bright core, a thin projector ring around it, and a faint cone of light rising from it.
+		const inner = rgbaHex("7ceeff", 0.46 * strength);
+		const mid = rgbaHex("28b8ff", 0.2 * strength);
+		const ring = rgbaHex("7ceeff", 0.34 * strength);
+		const beam = rgbaHex("7ceeff", 0.13 * strength);
+		const beamEdge = rgbaHex("28b8ff", 0.05 * strength);
+		return [
+			`radial-gradient(ellipse ${rx * 1.15}% ${ry * 1.25}% ${at}, ${inner}, ${mid} 50%, transparent 72%)`,
+			`radial-gradient(ellipse ${rx * 1.75}% ${ry * 1.9}% ${at}, transparent 76%, ${ring} 82%, transparent 88%)`,
+			`conic-gradient(from -28deg ${at}, transparent 0deg, ${beamEdge} 9deg, ${beam} 28deg, ${beamEdge} 47deg, transparent 56deg)`,
+		].join(", ");
 	},
 	createSession({ materials, moodUniforms }) {
-		const holoUniforms = { uHoloTime: { value: 0 } };
+		const holoUniforms = {
+			uHoloTime: { value: 0 },
+			uHoloPixel: { value: 1 },
+		};
 		let post: HologramPost | undefined;
 		const onBeforeCompile: Material["onBeforeCompile"] = (shader) => {
 			Object.assign(shader.uniforms, holoUniforms);
@@ -62,6 +74,7 @@ export const hologramAvatarShader: AvatarShaderPlugin = {
 			deactivate() {},
 			render(args) {
 				holoUniforms.uHoloTime.value = args.time;
+				holoUniforms.uHoloPixel.value = args.renderer.getPixelRatio();
 				post ??= createHologramPost();
 				post.render(args);
 			},

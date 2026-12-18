@@ -45,10 +45,10 @@ Eumenesは、**ユーザーを継続的に理解し、任された仕事を進�
 | パイプライン | `eumenes-pipeline` 0.1.0を採用。今回の原依頼から、公開部品による1〜8件の短い定義を作り、既存の親子実行で直列に結果を渡す。旧list/publish APIは廃止済み。固定結合は成功。通常会話で依存・独立・同担当の二操作、質問後の同じ仕事への回答と取消をlive確認した。構造出力のばらつき、子の内容品質、保存設定での反復受入は残る。追加の完了報告・通知文の品質は受入条件に含めない。[現在の課題](spec/project-issues-2026-11-06.md) |
 | リソースURI | 生成物や会話の出来事を `eumenes://<種類>/<ID>` で指し、解決・種類をまたぐ検索のAPIと、会話の吹き出しのチップから開く。実装・固定試験済み。live・実機器は未実施。会話からの `resources` 担当と画面への指示は削除済み。 |
 | 一時ファイル（共有） | サーバーの起動中だけ残るファイル置き場（`eumenes://scratch/<uuid>`、合計2 GiB、古い順に自動で掃除、再起動で消える）。添付画像・画像以外の添付（Markdown・テキスト・CSV・JSON・PDF・GLB）・2,000字を超える貼り付けに番号 `a<n>` を付け、Stateの「提示中」「共有中」に出す。担当へは `refs` で渡し、担当は共通の `resource.read`（`offset` で続き）で読み、`scratch.write` で書き出して `finish.links` で返す。添付画像から3Dモデルを作れる。実装・固定試験済み（2026-11-07）。実LARMでの添付→3D、担当間の往復、実画面・実機器は未確認。[一時ファイル](docs/scratch.md) |
-| 作業ボード | タスクボードでカードを登録し、Claude CodeまたはCodexへ順番に依頼する。会話からの直接依頼は「Claude Code」画面の作業依頼表を使う。commitとpushはボード上の人の操作に限る。固定試験とブラウザfixtureはあり、実 `claude` のフック確認は記録済み。自然言語受入とCodex側の最終受入は未完了。 |
+| 開発 | 会話で Claude Code に直接依頼すると「Claude Code」画面が開き、作業結果が元の会話に届く。開発監督への依頼、状況確認、条件変更、取り消しも会話から行う。 |
 | 画面の自由制作 | 登録済みの部品（見出し・本文・カード・フォームのほか、画像・紙芝居・状態と式・数式・電卓・図解）の範囲で、会話または「UI自由制作」から協働型の担当とOpenUI画面を作り、同じ作品を手直しできる。任意のHTML・外部API実行は対象外。固定試験・ブラウザE2E済み。実モデル（live）は未実施。 |
 | 再起動時の扱い | キュー上の未着手ジョブ、タイマー満了、会話予約は再起動後に再開する。実行中だった会話生成・音声ターン・担当の仕事は中断（`backend_restarted`／`backend_stopped`）として記録し、自動では再開しない。LARMの接続は終了時に解放せず、次の起動で同じ接続に戻る（別プロセスのliveで入力キャッシュの再利用を確認。backend再起動後の実会話では未確認）。再起動をまたぐ仕事の継続は到達点であり、現状は未実装。 |
-| 作業委任 | Codex・dotsへの依頼、許可範囲、質問・進捗・報告、停止確認を保存する。dotsとは追加の受付サーバーを置かずに、メッセージの送受信（「dots メッセージ」）と作業委任（「dotsの仕事」）を行う。メッセージは実dotsとの3往復を試験用の認証で確認済み（2026-10-25）。Codexの実行はCodex SDK runner、Claude Codeの実行はタスクボードとClaude Code画面が担う。会話から頼んだClaude Codeの作業（専任担当が監督）は、「Claude Code」画面に読み取り専用のペインとして経過（Claudeの説明・コマンドと出力の先頭・編集したファイル・担当の判断・質問・結果）が流れる（2026-11-25、固定試験済み・実画面未確認）。詳しくは下記の制限を参照。 |
+| 作業委任 | dotsへの依頼、許可範囲、質問・進捗・報告、停止確認を保存する。dotsとは追加の受付サーバーを置かずに、メッセージの送受信（「dots メッセージ」）と作業委任（「dotsの仕事」）を行う。メッセージは実dotsとの3往復を試験用の認証で確認済み（2026-10-25）。 |
 | OpenUIアーティファクト | 会話と並べるタブに、設定・タイマー・画像・音楽・図などの登録済みviewを表示・合成する。JSONには表示定義を持ち、状態・認証・操作の検査はホスト側が担当する。 |
 | 俯瞰 | 記録・実行状態の照会、Spatial背景の監視銀河（Eumenes 10体・LARM 4体）がある。Spatialは既存APIの実測とLARMの読み取り専用監視APIへ接続済み（fixture）で、外部連携は未計測、LARM監視APIの本番公開と実画面確認は残る。状況と仕事を統合する俯瞰モニターの完成ではない。[現在の表示基盤](docs/backgrounds.md)を参照。 |
 | ハーネスの自己改善 | 採用必須の構想。既存の試験・評価・実行記録を、改善候補の期限付き試験運用、本採用・棄却、切り戻しへつなぐ全体機構は、実装・受入済みとしていない。 |
@@ -76,7 +76,7 @@ Eumenesは、**ユーザーを継続的に理解し、任された仕事を進�
 ## 画面の入口
 
 - 会話で調査・履歴確認・タイマー・制作・計算・CLI実行・ブラウザ操作・作業委任を依頼します。利用可能な担当と接続設定に応じて、担当の質問が会話に出て、結果は作業報告として会話エージェントから届きます。
-- 右上の「アーティファクトを開く」から、画像生成、音楽・効果音生成、音楽プレイリスト、3Dモデル、Web Blender、図を描く・編集する、映っている物を調べる、文字を読み取る、文章ナレッジベース管理、計算、UI自由制作、ブラウザ、Claude Code、CLI、タスクボード、dotsの仕事・メッセージ、タイマー、オセロ、設定などを開けます。adapterが使えない入口（例: `claude`がPATHにない）は表示されません。会話とアーティファクトの表示幅を調整できます。
+- 右上の「アーティファクトを開く」から、画像生成、音楽・効果音生成、音楽プレイリスト、3Dモデル、Web Blender、図を描く・編集する、映っている物を調べる、文字を読み取る、文章ナレッジベース管理、計算、UI自由制作、ブラウザ、Claude Code、CLI、dotsの仕事・メッセージ、タイマー、オセロ、設定などを開けます。adapterが使えない入口（例: `claude`がPATHにない）は表示されません。会話とアーティファクトの表示幅を調整できます。
 - 設定アーティファクトでは、会話、AIと接続、音声と入力、外部作業、表示を編集し、「設定の変更をすべて保存」で共通下書きを保存します。記録、記憶、Worldの閲覧、Google連携、動作確認、読み方辞書、変更一覧、dotsの設定、ブラウザの設定はそれぞれの画面から開きます。Google連携の実アカウント受入と配布用クライアントの同梱は未実施です。
 - 「動作確認」は個別の接続テスト・生成を行い、「自己診断」は接続状態を確認します。試用ではサービス利用が発生します。
 
@@ -139,7 +139,7 @@ EUMENES_LIVE_ASR_WAV=/absolute/path/speech.wav EUMENES_LIVE_EXPECT_TEXT=こん�
 
 - 実マイク・ヘッドホンによる3往復と再生中割込み、機器ごとの権限・echo、学習済み発話検出の実録音の受入は未完了です。通常音声の日本語 LARM ASR は録音中に認識します。[同一音声での比較](spec/verification/streaming-asr-2026-12-15.md)を記録しました。[音声受入記録](docs/acceptance.md)を参照してください。
 - 主会話と補助は、どちらも保存済みのProfileで独立したSessionを持ちます。待機・履歴分離の実接続記録が過去にありますが、この更新では実接続を再検証していません。[LARMの説明と検証記録](docs/larm.md)を参照してください。
-- dots連携は製品側の処理と一部の実接続記録がありますが、委任の新規Sessionから成果返却までの受入は未完了です。[dotsの受入状況](docs/dots.md)を参照してください。Codexの実行は[Codex SDK runner](docs/coding-runner.md)です。
+- dots連携は製品側の処理と一部の実接続記録がありますが、委任の新規Sessionから成果返却までの受入は未完了です。[dotsの受入状況](docs/dots.md)を参照してください。
 - 個別のサービスや画面の成功を、専属アシスタント全体の完成認定には使いません。[Excalidraw](docs/excalidraw.md)、[物体認識](docs/object-recognition.md)、[設定](docs/settings.md)の受入範囲は各文書と検証記録を参照してください。計画書には未実装・部分実装の内容を含みます。
 
 ## 構成とドキュメント
@@ -158,5 +158,5 @@ EUMENES_LIVE_ASR_WAV=/absolute/path/speech.wav EUMENES_LIVE_EXPECT_TEXT=こん�
 
 - 調査・拡張：[ツールチェーン](docs/toolchain.md)、[Web取得](docs/web-research.md)、[登録と拡張](docs/toolchain-extension.md)、[拡張の検証](docs/toolchain-extension-verification.md)、[リソースURI](docs/resources.md)、[一時ファイル（共有）](docs/scratch.md)
 - 制作・観測：[画像](docs/images.md)、[チャットの画像入力](docs/chat-images.md)、[音楽を含むLARMサービス](docs/larm.md)、[3Dモデル](docs/model3d.md)、[Web Blender](docs/web-blender.md)、[計算履歴](docs/compute.md)、[Excalidraw](docs/excalidraw.md)、[物体認識](docs/object-recognition.md)、[OCR](docs/ocr.md)、[文章ナレッジベース](docs/docling.md)、[OpenUI](docs/openui-artifact.md)
-- 作業：[タスクボード](docs/kanban.md)、[Claude Code画面](docs/terminals.md)、[CLI画面](docs/shell.md)、[ブラウザ](docs/browser.md)、[dots](docs/dots.md)、[委任タスクの基盤](docs/delegated-tasks.md)、[Codex SDK runner](docs/coding-runner.md)
+- 作業：[タスクボードの廃止と履歴](docs/kanban.md)、[Claude Code画面](docs/terminals.md)、[CLI画面](docs/shell.md)、[ブラウザ](docs/browser.md)、[dots](docs/dots.md)、[委任タスクの基盤](docs/delegated-tasks.md)、[Codex SDK runner](docs/coding-runner.md)
 - 運用・設計：[設定](docs/settings.md)、[記憶](docs/memory.md)、[Google連携](docs/google-accounts.md)、[SSE通知](docs/realtime.md)、[spec索引](spec/README.md)

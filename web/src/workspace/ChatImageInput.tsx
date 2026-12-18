@@ -211,7 +211,7 @@ export function ChatImagePreviews({ state }: { state: WorkspaceState }) {
 		capability?.primary.source === "larm"
 			? capability.primary.chatInput
 			: undefined;
-	if (!images.items.length && !images.error) return null;
+	if (!images.items.length && !images.error && !images.rejected) return null;
 	return (
 		<div className="chat-image-input">
 			{images.items.length > 0 && (
@@ -293,6 +293,19 @@ export function ChatImagePreviews({ state }: { state: WorkspaceState }) {
 					}
 					。
 				</small>
+			)}
+			{images.rejected && (
+				<div className="chat-error" role="alert">
+					画像を追加できませんでした。{images.rejected}{" "}
+					<Button
+						type="button"
+						size="sm"
+						variant="secondary"
+						onClick={images.discardRejected}
+					>
+						失敗した添付を取り消す
+					</Button>
+				</div>
 			)}
 			{images.error && (
 				<p className="chat-error" role="alert">

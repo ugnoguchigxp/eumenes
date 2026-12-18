@@ -269,3 +269,52 @@ it("a muted live chunk is acknowledged as inaudible", async () => {
 		queue.abort.signal,
 	);
 });
+
+it("names the run of the turn in the avatar cue of a clause that starts", async () => {
+	const client = {
+		identity: "x",
+		voiceAudio: vi.fn(async () => new Uint8Array(44)),
+		voicePlayed: vi.fn(async () => ({})),
+	} as unknown as VoiceDialogueClient;
+	const starts: Array<() => void> = [];
+	const controller = {
+		play: vi.fn(async (_bytes, _onEnded, options) => {
+			starts.push(() => options?.onStarted?.());
+		}),
+	} as unknown as AudioController;
+	const cues: unknown[] = [];
+	const queue: ChunkQueue = {
+		id: "u",
+		epoch: 1,
+		abort: new AbortController(),
+		tail: Promise.resolve(),
+	};
+	queueChunks(
+		{
+			utteranceId: "u",
+			runId: "run-7",
+			audioChunks: [{ index: 0, text: "先。" }],
+		} as unknown as VoiceTurn,
+		queue,
+		{
+			client,
+			cache: new QueryClient(),
+			controller: () => controller,
+			volume: () => 1,
+			delivered: () => false,
+			markDelivered: () => {},
+			queued: () => true,
+			valid: () => true,
+			setSubtitle: () => {},
+			setAvatarCue: (update) => cues.push(update(null)),
+			fail: (error) => {
+				throw error;
+			},
+		},
+	);
+	await vi.waitFor(() => expect(starts).toHaveLength(1));
+	starts[0]!();
+	expect(cues).toEqual([
+		expect.objectContaining({ gestureKey: "voice:u", runId: "run-7" }),
+	]);
+});

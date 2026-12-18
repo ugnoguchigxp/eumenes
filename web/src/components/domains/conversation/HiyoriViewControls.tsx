@@ -1,4 +1,7 @@
 import {
+	GLB_CHEST_UP_ZOOM,
+	GLB_ZOOM_MAX,
+	LIVE2D_ZOOM_MAX,
 	defaultAvatarView,
 	type AvatarBackground,
 	type AvatarView,
@@ -55,7 +58,7 @@ export function HiyoriViewControls({
 						aria-label="ズーム"
 						type="range"
 						min={50}
-						max={300}
+						max={(threeD ? GLB_ZOOM_MAX : LIVE2D_ZOOM_MAX) * 100}
 						step={1}
 						value={Math.round(view.zoom * 100)}
 						onChange={(event) =>
@@ -107,10 +110,17 @@ export function HiyoriViewControls({
 					<button
 						type="button"
 						aria-pressed={
-							threeD ? view.zoom === 3 && !view.x && !view.y : undefined
+							threeD
+								? view.zoom === GLB_CHEST_UP_ZOOM && !view.x && !view.y
+								: undefined
 						}
 						onClick={() =>
-							onChange({ ...view, zoom: threeD ? 3 : 2.2, x: 0, y: 0 })
+							onChange({
+								...view,
+								zoom: threeD ? GLB_CHEST_UP_ZOOM : 2.2,
+								x: 0,
+								y: 0,
+							})
 						}
 					>
 						{threeD ? "胸上" : "上半身"}

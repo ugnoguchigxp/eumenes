@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { harness } from "../toolchain/toolchain.fixture";
 import {
 	candidatesOf,
+	choiceRound,
 	searchThenDelegate,
 	UNAVAILABLE_TEXT,
 	type Candidate,
@@ -90,6 +91,95 @@ test("a cold weather request is answered after the router's decision and one fil
 	}
 });
 
+test("work intake answers a daily forecast immediately and hands a follow-up web request to research", async () => {
+	const service = weatherFetch();
+	const text = "鎌倉市の今日の天気を教えて。";
+	const followUp = "いや、普通にウェブ検索してくれればいいよ。";
+	const research = "鎌倉市の今日の天気をウェブ検索で調べてください。";
+	const offered: string[] = [];
+	const assigned: Array<{ toolchainId: string; request: string }> = [];
+	const h = await harness({
+		weather: { fetch: service.fetch },
+		webNote: {
+			turn: async () => {
+				throw new Error("the_assignment_recorder_owns_execution");
+			},
+		},
+		agency: {
+			servesRepliesInTransaction: () => true,
+			assign() {
+				throw new Error("work_must_be_checkpointed");
+			},
+			assignWorkInTransaction(_db, { toolchainId, request }) {
+				return {
+					status: "accepted",
+					id: "web-assignment",
+					committed: () => assigned.push({ toolchainId, request }),
+				};
+			},
+		},
+		structuredResponse(messages) {
+			if (choiceRound(messages) === "request")
+				return {
+					choice: "weather.forecast",
+					inputs: { ...kamakura, place: "鎌倉市", day: "today" },
+				};
+			const intake = JSON.parse(messages.at(-1)!.content);
+			if (intake.user === followUp) {
+				const prior = intake.history.find(
+					(item: { text: string }) => item.text === text,
+				);
+				return {
+					choice: "execute",
+					kind: "research",
+					basis: "user",
+					authority: followUp,
+					contextRefs: [prior.id],
+					request: research,
+				};
+			}
+			offered.push(...intake.features.map((item: { id: string }) => item.id));
+			return {
+				choice: "execute",
+				kind: "feature",
+				query: "weather.forecast",
+				basis: "user",
+				authority: text,
+				request: text,
+			};
+		},
+	});
+	try {
+		const run = await h.dialogue.submit({
+			requestId: crypto.randomUUID(),
+			conversationId: "main",
+			text,
+		});
+		await h.dialogue.waitForTerminal(run.id, { timeoutMs: 5000 });
+		expect(offered).toContain("weather.forecast");
+		expect(h.dialogue.answerText(run.id)).toBe(
+			"今日（10/18）の鎌倉市は晴れ、最高24℃、降水確率は最大0%です（神奈川県東部の予報・5時発表）。",
+		);
+		expect(
+			service.urls.filter((url) => url.endsWith("/city/140010")),
+		).toHaveLength(1);
+		expect(h.calls).toBe(2);
+		expect(assigned).toEqual([]);
+		const next = await h.dialogue.submit({
+			requestId: crypto.randomUUID(),
+			conversationId: "main",
+			text: followUp,
+		});
+		await h.dialogue.waitForTerminal(next.id, { timeoutMs: 5000 });
+		expect(assigned).toEqual([{ toolchainId: "web.note", request: research }]);
+		expect(
+			service.urls.filter((url) => url.endsWith("/city/140010")),
+		).toHaveLength(1);
+	} finally {
+		await h.close();
+	}
+});
+
 test("the search lists the weather toolchain as an instant candidate with its place, prefecture and day inputs", async () => {
 	const { h, candidates } = await weatherHarness();
 	try {
@@ -142,6 +232,10 @@ test("without the list of areas the weather toolchain is not among the candidate
 	});
 	try {
 		await h.toolchain.weather!.maintain();
+		const features = h.store.read((db) =>
+			h.routing.workIntakeFeaturesInTransaction!(db),
+		);
+		expect(features.some((item) => item.id === "weather.forecast")).toBe(false);
 		const run = await h.dialogue.submit({
 			requestId: crypto.randomUUID(),
 			conversationId: "main",

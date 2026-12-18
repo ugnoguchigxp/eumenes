@@ -5,7 +5,27 @@ import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import { migrations } from "..";
 
+test("the board retirement SQL matches the applied migration byte for byte", () => {
+	const migration = migrations.find(
+		(m) => m.id === "capabilities/0016-retire-kanban",
+	)!;
+	expect(
+		new Bun.CryptoHasher("sha256").update(migration.sql).digest("hex"),
+	).toBe("fbfd2ab39465f55440cce96824b755289b371816df3af09f90e4d313ab73092e");
+});
+
 for (const [migration, retired] of [
+	[
+		"capabilities/0016-retire-kanban",
+		[
+			"toolchain:kanban.manage",
+			"toolchain:codex-tasks.manage",
+			"skill:codex-tasks.worker",
+			"package:kanban.manage",
+			"tool:kanban.add-run",
+			"tool:codex-tasks.request",
+		],
+	],
 	[
 		"capabilities/0007-retire-steward-request",
 		["toolchain:steward.request", "tool:steward.request"],

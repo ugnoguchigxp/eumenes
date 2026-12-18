@@ -382,3 +382,82 @@ test("typing into a terminal whose workspace reservation is gone returns 409 rel
 		await h.close();
 	}
 });
+
+test("a retired board queue is kept for inspection and never reaches a terminal after recovery", async () => {
+	let launches = 0;
+	const h = fixture(() => {
+		launches++;
+		return fakeSpawn();
+	});
+	try {
+		const id = crypto.randomUUID();
+		const at = new Date().toISOString();
+		await h.store.write((db) => {
+			db.query(
+				`INSERT INTO terminal_requests (id,digest,state,owner,target,mode,project_id,task,prompt,origin,exclusive_group,created_at,updated_at)
+ VALUES (?, 'fixture', 'queued','kanban:old','new','work','eumenes','old','fixture','board','kanban',?,?)`,
+			).run(id, at, at);
+		});
+		await h.terminals.recover();
+		await h.terminals.settled();
+		const state = () =>
+			h.store.readSnapshot(
+				(db) => h.terminals.requestInTransaction(db, id)?.state,
+			);
+		expect(launches).toBe(0);
+		expect(state()).toBe("queued");
+		await expect(
+			h.store.write((db) =>
+				h.terminals.enqueueInTransaction(db, {
+					...request,
+					attemptId: crypto.randomUUID(),
+					owner: "kanban:old",
+					origin: "board",
+				}),
+			),
+		).rejects.toThrow("terminal_request_invalid");
+		expect((await h.start()).ok).toBe(true);
+		await h.terminals.settled();
+		expect(launches).toBe(1);
+		expect(state()).toBe("queued");
+	} finally {
+		await h.close();
+	}
+});
+
+test("a retained board reservation grants no terminal access after retirement", async () => {
+	const h = fixture(() => {
+		throw new Error("unexpected_launch");
+	});
+	try {
+		const port = createTerminalWorkspacePort({
+			store: h.store,
+			executorId: "claude-code",
+			workspaceRef: () => workspaceRef,
+		});
+		const old = {
+			owner: "kanban:old",
+			sessionId: "legacy",
+			run: 1,
+			cwd: undefined,
+		} as const;
+		const guard = {
+			workspaceRef,
+			ownerRef: old.owner,
+			executorId: "claude-code",
+			epoch: "fixture",
+			state: "held",
+		} as const;
+		await h.store.write((tx) => reserveWorkspaceInTransaction(tx, guard));
+		expect(() => port.assertLaunch(old)).toThrow("terminal_workspace_busy");
+		await expect(port.assertInput(old)).rejects.toThrow(
+			"terminal_workspace_releasing",
+		);
+		expect(await h.store.write((tx) => port.reserveSending(tx, old))).toBe(
+			false,
+		);
+		expect(h.guard()).toEqual(guard);
+	} finally {
+		await h.close();
+	}
+});

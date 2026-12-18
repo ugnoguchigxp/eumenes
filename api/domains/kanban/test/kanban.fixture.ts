@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
-import { createKanban, migrations } from "..";
+import { migrations } from "..";
+import { createKanban } from "../service";
 
 const dirs: string[] = [];
 export const stores: SqliteStore[] = [];

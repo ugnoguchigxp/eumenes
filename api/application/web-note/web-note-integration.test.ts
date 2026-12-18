@@ -71,6 +71,11 @@ test("a single lookup is the agent's assignment to the web note task, never to t
 		expect(note!.markdown).toContain(
 			"防湿容器に乾燥剤と一緒に入れて保管し、湿ったら乾燥機で乾かす。",
 		);
+		// The researcher's full Markdown, including the source link, survives assignment adoption.
+		expect(note!.markdown).toContain(NOTE.split("\n---\n")[1]!);
+		expect(note!.markdown.match(/https:\/\/example\.com\/petg/g)).toHaveLength(
+			1,
+		);
 		expect(source.request).toBe(request);
 		expect(items(a)).toHaveLength(0);
 		const main = await (await h.request("/api/conversations/main")).json();

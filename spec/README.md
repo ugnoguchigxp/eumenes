@@ -4,9 +4,17 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
-2026-12-18　実装済み　[感情と声の調子に連動する会話背景「光のリボン」](avatar-reactive-backdrop-2026-12-18.md)・[使い方](../docs/avatar.md#光のリボン)　人物の後ろの空間を飛ぶ立体の帯（見本は Airtight Interactive の「Ribbons」）が、感情で色と本数、声の調子で速さと曲がり方、読み上げの音量で太さを変える。背景色・画像とは別枠で強さを選ぶ。固定試験と消音 Chromium で確認、実機器の見え方は未受入。
+2026-12-18　提案・未承認　[会話の応答と自発行動を両立する構成案](dialogue-and-agency-proposal-2026-12-18.md)　会話・着手判定・Agency・専門担当の分担、非公開の本文候補を使う場合の試算と採否。
 
 2026-12-18　実装済み　[長文の独立メッセージと次の判定・本文の先行準備](llm-message-frames-2026-12-18.md)・[比較試験と採否](verification/llm-message-frames-2026-12-18/README.md)　思考段階を維持し、2回目以降の本文開始と入力キャッシュを測定。
+
+2026-12-18　実装済み　[タスクボードの廃止](kanban-retirement-2026-12-18.md)
+
+2026-12-18　実装中　[3Dアバターの感情表現を絵文字に揃え、他の動きより優先する](avatar-emotion-priority-2026-12-18.md)　音声会話でも返答の感情（絵文字）をアバターへ渡し、感情のしぐさを聞き取り・発話より優先して最後まで再生し、「申し訳ない」などに前かがみの姿勢を足す。
+
+2026-12-18　実装済み　[感情と声の調子に連動する会話背景「光のリボン」](avatar-reactive-backdrop-2026-12-18.md)・[使い方](../docs/avatar.md#光のリボン)　人物の後ろの空間を飛ぶ立体の帯（見本は Airtight Interactive の「Ribbons」）が、感情で色と本数、声の調子で速さと曲がり方、読み上げの音量で太さを変える。背景色・画像とは別枠で強さを選ぶ。固定試験と消音 Chromium で確認、実機器の見え方は未受入。
+
+2026-12-18　[「アニメ」シェーダーの輪郭線とリムライトの改訂](avatar-shader-anime-2026-12-18.md)・[「ぬいぐるみ」シェーダーの毛足の改訂](avatar-shader-plush-2026-12-18.md)・[3Dモデルの表示調整（ズームの基準・上限・胸上）の改訂](avatar-view-framing-2026-12-18.md)・[「ホログラム」シェーダーの投影光への改訂](avatar-shader-hologram-2026-12-18.md)・[「クレイ」シェーダーの追加](avatar-shader-clay-2026-12-18.md)　消音 Chromium で確認、実機器の表示は未受入。
 
 2026-12-17　[LLMの2ターン目以降を速くする実装計画](llm-response-latency-implementation-plan-2026-12-17.md)・[現状調査と合成比較](llm-response-latency-2026-12-17.md)・[実測と採否](verification/llm-response-latency-2026-12-17.md)　会話ログ、圧縮時の先頭要約、短い着手判定を実装。[再評価](verification/llm-response-latency-reevaluation-2026-12-17.md)後は思考の段階と自発行動の機会を維持し、判定と返答の統合を対象外とした。
 

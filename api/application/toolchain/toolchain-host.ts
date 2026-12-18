@@ -6,8 +6,8 @@ import type { WebResearchService } from "../../domains/web-research";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { AppDialogue } from "../../../apps/server";
-import { createKanbanSdkHost } from "../work/kanban-sdk-host";
-import { dirname, join, resolve } from "node:path";
+import { createApplicationTerminals } from "../work/terminal-workspace";
+import { dirname, resolve } from "node:path";
 
 import { createShell } from "../../domains/shell";
 import { reportShellRuns } from "../shell/shell-reports";
@@ -242,23 +242,12 @@ export async function createHostToolchain(
 				return source.message.text;
 		},
 	});
-	const sdkHost = createKanbanSdkHost({
-		store: s.store,
-		settings: s.settings,
-		dbPath: s.dbPath ?? join(process.cwd(), "data/eumenes.sqlite3"),
-		hooks: s.terminalHooks,
-		capabilities: () => {
-			if (!loadedCapabilities) throw new Error("capability_unavailable");
-			return loadedCapabilities;
-		},
-	});
-	const { terminals, kanban } = sdkHost;
+	const terminals = createApplicationTerminals(s.store, s.terminalHooks);
 	const shell = createShell({
 		store: s.store,
 		cwd: process.cwd(),
 		onChange: s.terminalHooks?.publish,
 	});
-	const kanbanRuns = sdkHost.runs;
 	// The apps' screens (the games' moves and phases) are told to the conversation once the dialogue is attached.
 	let appDialogue: AppDialogue | undefined;
 	const toolchain = await createToolchain(
@@ -294,8 +283,6 @@ export async function createHostToolchain(
 			objectRecognition: true,
 			shell,
 			terminals,
-			kanban,
-			kanbanSdk: sdkHost,
 			claudeRunner: s.claudeRunner,
 			worksEnabled: s.worksEnabled,
 			claudeProtectedPaths:
@@ -317,7 +304,7 @@ export async function createHostToolchain(
 	if (toolchain.claudeCode)
 		terminals.configureWatch(toolchain.claudeCode.watch);
 	return {
-		toolchain: { ...toolchain, shell, terminals, kanban, kanbanRuns, kakudo },
+		toolchain: { ...toolchain, shell, terminals, kakudo },
 		links: {
 			...links,
 			attachDialogue(

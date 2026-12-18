@@ -16,7 +16,7 @@ import { AvatarBackdropPicker } from "./AvatarBackdropPicker";
 import { ConversationComposer } from "./ConversationComposer";
 import { ConversationHistory } from "./ConversationHistory";
 import { ConversationStatusBar } from "./ConversationStatusBar";
-import { useAnswerAvatarCue } from "./useAnswerAvatarCue";
+import { useAnswerAvatarCue, useReplyEmotion } from "./useAnswerAvatarCue";
 import { usePanelFileDrop } from "./usePanelFileDrop";
 import type { usePanelResources } from "./usePanelResources";
 import { ScratchViewer } from "./ScratchViewer";
@@ -54,9 +54,14 @@ export function ConversationPanel({
 	const subtitles = settings.data?.general.subtitles;
 	const backgroundKind = effectiveBackground(settings.data?.general.background);
 	const avatar = backgroundKind !== "spatial";
+	const messages = state.conversation.data?.messages;
+	const reading = useReplyEmotion(
+		messages,
+		replay.avatarCue ?? voice.avatarCue ?? null,
+	);
 	const answerCue = useAnswerAvatarCue(
-		state.conversation.data?.messages,
-		!avatar || !!replay.avatarCue || !!voice.avatarCue || state.live.playing,
+		messages,
+		!avatar || !!reading || state.live.playing,
 	);
 	const monitored = useMonitoringItems(
 		client,
@@ -103,7 +108,7 @@ export function ConversationPanel({
 					onChange: (strength) => void avatarRibbons.select(strength),
 				}}
 				active={!!settings.data}
-				cue={replay.avatarCue ?? voice.avatarCue ?? answerCue}
+				cue={reading ?? answerCue}
 				phase={
 					phase === "playing"
 						? "neutral"

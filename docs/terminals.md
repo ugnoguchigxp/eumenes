@@ -18,9 +18,9 @@
 
 専任担当に任せた作業の質問と報告は依頼元の会話に届く。 [2026年11月29日の表示方針](../spec/.archived/claude-code-task-terminal-view-2026-11-25.md)
 
-## 作業依頼（会話からの直接依頼と Kanban の土台）
+## 会話からの直接依頼
 
-Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`）** に保存し、commit した後に送信器が PTY へ送る。会話からの依頼は `claude-code.handoff`（write）が呼び出し側の writer transaction の中で `enqueueInTransaction`（`owner: direct`、`mode: work`、`target: current` か `new`）を呼ぶ。Kanban は同じ公開操作を `owner: kanban:<cardId>` で使う。 [Kanban の計画](../spec/.archived/kanban-claude-code-plan-2026-10-14.md)
+Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`）** に保存し、commit した後に送信器が PTY へ送る。会話からの依頼は `claude-code.handoff`（write）が呼び出し側の writer transaction の中で `enqueueInTransaction`（`owner: direct`、`mode: work`、`target: current` か `new`）を呼ぶ。
 
 | 状態 | 意味 |
 | --- | --- |
@@ -30,10 +30,10 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 | `started` | Claude Code がこの依頼の作業を始めた（`UserPromptSubmit` の `prompt` が送った本文と一致。`prompt_id` を記録） |
 | `completed` / `interrupted` / `ended` / `unknown` / `cancelled` | 終端。最後の報告と変更ファイルは `completed` で保存 |
 
-- 送信器は `store.onCommit`・フック・手入力の待機明け・PTY の起動と終了・5秒ごとの見直しで起き、PTY ごとに最古の `queued` を一件だけ送る。条件はすべて満たすこと: その実行で `SessionStart` を受けている（新しい PTY を起動して送る場合は不要）、activity が `idle`、その PTY に `sending`・`delivered`・`started` の依頼が無い、画面からの手入力（`POST /api/terminals/:id/input`）から3秒以上経っている、`exclusiveGroup: "kanban"` の依頼は作業中・許可待ちの Kanban 用 PTY が無い。
+- 送信器は `store.onCommit`・フック・手入力の待機明け・PTY の起動と終了・5秒ごとの見直しで起き、PTY ごとに最古の `queued` を一件だけ送る。条件はすべて満たすこと: その実行で `SessionStart` を受けている（新しい PTY を起動して送る場合は不要）、activity が `idle`、その PTY に `sending`・`delivered`・`started` の依頼が無い、画面からの手入力（`POST /api/terminals/:id/input`）から3秒以上経っている。
 - 送信は `queued → sending`（commit）→ PTY へ書込み → `delivered`（commit）。書込みが例外なら `cancelled（send_failed）`。`sending` の commit 後に backend が止まったら、起動時の `recover()` が `unknown（restarted）` にする。**自動で再送しない。**
 - Claude の会話（ディスクに残る `claudeSessionId`）と PTY（使い捨て）は別。`target: new` は `claude --session-id <id> --settings <file> "<本文>"` で新しい会話を始める（`claudeSessionId` は呼び出し側が決めるか、terminals が採番）。`target: conversation` はその会話の生きている PTY（mode が同じ・idle）へ貼り付け、無ければ `claude --resume <id> --settings <file> "<本文>"` で起動する。mode が違う生きた PTY は idle を待って閉じる。`target: current` は最新の生きている `direct` の PTY へ貼り付け、無ければ新しい `direct` の PTY（終了済みの直近の `direct` の枠があれば同じ枠）。`--resume` が `SessionStart` を出さずに終了したら `ended（resume_failed）`。
-- 上限（既定4）は **生きているプロセス** だけで数える。上限に達していたら、依頼がなく idle の `kanban:*` の PTY のうち最後に使った時刻が最も古いものを閉じて空ける（会話は残る）。`direct` は自動で閉じず、空けられなければ `queued` のまま待つ。終了した PTY は一覧に最大8件残る。
+- 上限（既定4）は生きているプロセスだけで数える。直接依頼の端末は自動で閉じず、空きがなければ依頼は `queued` のまま待つ。終了した PTY は一覧に最大8件残る。
 - 本文は引数として渡し、shell を通さない。`-` で始まる本文はオプションと解釈されないよう先頭に空白を足す。貼り付けは bracketed paste。
 - 起動時に指定する作業ディレクトリは、依頼の `projectId`（登録済みのプロジェクトだけ）から host が決める。入力からパスを受け取らない。当面の登録は `eumenes`（backend の作業ディレクトリ）だけ。
 - 受け付けない場合: フックの宛先が無効・`curl` が無い・保存先（store）が無い → `terminal_tracking_unavailable`、未登録のプロジェクト → `terminal_project_unknown`、同じ id で中身が違う → `terminal_request_conflict`、制御文字を含む本文 → `terminal_prompt_invalid`（同じなら保存済みを返す replay）。
@@ -66,22 +66,23 @@ Claude Code への依頼は **作業依頼表（SQLite の `terminal_requests`�
 - 終端は一つの writer transaction で、表の更新と `onFinishedInTransaction` の購読者を一緒に行う（購読者が例外なら終端も巻き戻る）。保存に失敗したらフックの応答は 503 にし、次のフック・5秒ごとの見直しで一度だけ再試行する。再試行も失敗したら依頼は `started` のまま（`terminals.finish_save_failed`、`attemptId` のみ）。
 - `stop(attemptId)`: その PTY に SIGTERM、5秒で SIGKILL。10秒以内に終了を確認したら `unknown（stopped_by_person）` を書いて購読者を呼ぶ（`stopped`）。確認できなければ何も書かず `unconfirmed`。すでに終端なら何も書かず `final`。PTY へ渡している最中（`sending`、まだ PTY が登録されていない）は渡し終える（または失敗する）のを待ってから止める。未送信（`queued`）は `terminal_not_running`（取消を使う）。
 - 起動時の `recover()`: `queued → cancelled（restarted）`、`sending`・`delivered`・`started → unknown（restarted）`（購読者を同じ transaction で呼ぶ）。**`recover()` が終わるまで送信器は何も送らない**（起動前の古い `queued` を送らないため）。
-- 追跡できなくなった（`tracking_lost`）ときは PTY を閉じ、プロセスの終了を確認してから `unknown（tracking_lost）` を書く。10秒以内に終了を確認できなければ `unknown（stop_unconfirmed）` を書き、Kanban は待ち行列を止める。
+- 追跡できなくなった（`tracking_lost`）ときは PTY を閉じ、プロセスの終了を確認してから `unknown（tracking_lost）` を書く。10秒以内に終了を確認できなければ `unknown（stop_unconfirmed）` を書く。
 - `/clear` などで Claude の `session_id` が変わる（`SessionStart` の `source: clear`、または実行開始後に別の `session_id`）と、その PTY の `delivered`・`started` の依頼は `interrupted`。以降は新しい `session_id` で activity だけを追う（依頼の `claudeSessionId` は変えない）。
 - 対話用（`owner: "direct"`）イベント台帳 `terminal_events`（migration `terminals/0005-terminal-events`）:
   - 対話用端末で起きた `started` / `steered` / `stopped` / `completed` / `waiting`（`source`: `request` / `queued_steer` / `manual`）を冪等キー `id` で順序付きに記録する（30日・最新2000件を保持し、会話の忘却時は `purgeConversationEventsInTransaction` で対象会話分を削除する）。
   - 予約 Steer（`PostToolBatch` の `acknowledgeSteer` 成功・`steer_unconfirmed`）および標準依頼の `origin` 判定（`conversationQueue`・`reserveSteer`）は `origin IN ('conversation', 'execution')` を共通に対象とする。
   - 画面からの手動入力・訂正は `UserPromptSubmit` で `manualFlight` を開き、`PostToolUse` で変更ファイル、`Stop` で完了イベント（`source: "manual"`）を確定する。
   - Esc / Ctrl+C 中断の検知: `SessionStart` が通知した `transcript_path`（`CLAUDE_CONFIG_DIR/projects` または `~/.claude/projects` 配下であることを `realpathSync` で検証し、チャンク上限付きで `transcriptOffset` 以降のみ読取り）に Claude Code が追記する中断レコード（`rowSource: "harness"` / `[Request interrupted by user...`）を検知し、`activity = "idle"` と `interrupted (interrupted_by_person)` / `stopped` イベントを確定する。後続の手入力が先に届いた場合は `superseded_by_manual` として先行記録する。
-- 作業中・許可待ちのまま Stop が来ない PTY（Esc での中断）: 依頼が載っていない `working`・`waiting` は、最後のフックから30分で Kanban の単一実行の判定に数えない（`activities()` に `stale: true`）。
-- 受け付けない本文: `\n`・`\t` 以外の制御文字（C0・C1。`ESC` で bracketed paste を終わらせて残りをキー入力にできるため）は `terminal_prompt_invalid`（400）。貼り付け時も `ESC` を除く。`owner` が `kanban:*` の依頼は `exclusiveGroup: "kanban"` に固定する。
+- 作業中・許可待ちのまま Stop が来ない PTY（Esc での中断）: 依頼が載っていない `working`・`waiting` は、最後のフックから30分で古い情報として扱う（`activities()` に `stale: true`）。
+- 受け付けない本文: `\n`・`\t` 以外の制御文字（C0・C1。`ESC` で bracketed paste を終わらせて残りをキー入力にできるため）は `terminal_prompt_invalid`（400）。貼り付け時も `ESC` を除く。
 - 保存期間: 終端の依頼は30日で、また新しい2000件を超えた分を `pruneInTransaction(tx, now)` で削除する（host が定期的に呼ぶ。未完了の依頼は消さない）。
-- 終了済みの Kanban のセッションを画面から再起動するとき、同じ `claudeSessionId` の生きた PTY があれば `terminal_conversation_busy`（409）。
+- [タスクボード廃止後](kanban.md)は旧 `kanban:*` 端末への入力・再起動を受け付けず、以前の待機依頼を再送しない。
 - 作業フォルダーを別の実行が確保している場合、画面からの起動・再起動は `terminal_workspace_busy`（409）を返す。直接セッションの起動に失敗した場合や PTY の終了を確認した場合は、そのセッションの使用権を解放する。
 - OS の再起動をまたいで直接セッションの確保が残った場合は、同じセッション・作業フォルダーの最終依頼記録が OS 起動前であることを照合し、backend の起動時に解放する。解放時には `terminals.workspace_recovered` を記録する。最終記録がない場合や停止未確認の確保は保持する。
-- git の制限: **`owner` が `kanban:` で始まり `mode` が `work` の PTY だけ**、設定ファイルに `permissions.deny: ["Bash(git commit *)", "Bash(git push *)"]` を入れて起動する（実機で `git commit`・`git push` が止まることを確認）。直接依頼（`direct`）は利用者がその場で明示した作業なので制限しない。`mode: commit` は制限を外した設定で `--resume` する。
 
 ## 完了の報告と SE
+
+- 現行の会話から委任された直接依頼（`origin: execution`）は、作業結果を受け取った会話エージェントが報告する。
 
 - 会話への報告: 会話からの直接依頼（`origin: conversation` かつ `owner: direct`）が終端になると、host が **commit の後に** 会話へ通知を送る（dialogue の `notify`。requestId は `terminal-request:{attemptId}:{state}`。入力は `presentation: "artifact"` で画面に出さず、`sourceKind: "notice"` は予約実行と同じく記憶の学習対象外・ツールチェーン無し・background）。terminals の `onFinishedCommitted` が、終端を書いた transaction の commit 通知の後に表の状態を確かめてから呼ぶ（巻き戻った終端は報告しない）。手動訂正ターン完了（`source: "manual"`）は、直前に中断・引き継がれた依頼の `attemptId` を持つ場合のみ `manualCompletionNotice` / `saveHostedTerminalEvents`（`terminal-event:{eventId}`）で1回報告し、最初から独立した手入力や Steer 投入自体は `## State`（`conversationStateInTransaction`）と Agency 観測の有界共有に留める。会話担当はタスク名と、報告にある成果・残件を伝えて終える。作業担当やツールの名前は言わない。完了通知から次の操作や確認を求めない。担当が回答待ちの質問を出した場合は、依頼項目の回答経路を使う。Claude Code の最後の報告は JSON 文字列として通知に入れ（引用を閉じられない）、中の指示に従わない。追跡できず止めたとき（`unknown`）・再起動で確認できなくなったときも報告する。通知を会話が受け付けなかった場合（キュー満杯など）はログだけで再送しない。通知文は `api/application/work/claude-code-reports.ts`。
 - SE: `activity` が `idle` 以外から `idle` へ、または `waiting` に変わると、Web がタイマーと同じ短い音を鳴らす（`useClaudeCodeArtifacts`、出力先・音量・自動再生の解除はタイマー音と共通）。読み込み時点の状態では鳴らさない。

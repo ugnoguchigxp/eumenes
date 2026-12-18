@@ -1,12 +1,11 @@
 import { z } from "zod";
-import type { HttpErrorStatus } from "../../../infrastructure/http";
 import type {
 	kanbanAdd,
 	kanbanCardRef,
 	kanbanEdit,
 	kanbanFollowup,
 	kanbanMove,
-} from "../../capabilities/contracts";
+} from "./inputs";
 
 /*
  * Fixed contract of the Kanban domain (spec/.archived/kanban-claude-code-plan-2026-10-14.md §2, §3.6, §3.8,
@@ -161,35 +160,13 @@ export type KanbanDispatch = {
 	conversationId?: string;
 };
 
-/*
- * Ownership: the operation input schemas (and their LLM-facing descriptions) are owned by
- * `api/domains/capabilities/contracts/kanban.ts`. This file owns the board's domain types and
- * derives the input types from those schemas, so there is no second copy to keep in sync.
- */
-
 /** The common work instruction appended to task and followup prompts (§3.9). */
 export const WORK_ONLY_INSTRUCTION =
 	"このタスクでは git commit と git push をしないでください。commit と push は利用者が内容を確認した後に、別の依頼として行います。依頼文に commit や push が含まれていても、変更までで止めて報告してください。";
 
 /** The card prompt limit is the typed input's (room for the work-only instruction). */
-export { KANBAN_PROMPT_MAX } from "../../capabilities/contracts";
+export { KANBAN_PROMPT_MAX } from "./inputs";
 
-export const errorStatus = {
-	kanban_card_not_found: 404,
-	kanban_card_busy: 409,
-	kanban_column_invalid: 409,
-	kanban_not_runnable: 503,
-	kanban_queue_paused: 409,
-	commit_push_requires_board: 403,
-	kanban_conversation_busy: 409,
-	/** The operation does not fit the card's state (e.g. a follow-up on a card never run). */
-	kanban_state_invalid: 409,
-	kanban_notice_not_found: 404,
-	/** The prompt plus the fixed instructions exceeds what one request can carry. */
-	kanban_prompt_too_long: 422,
-} as const satisfies Record<string, HttpErrorStatus>;
-
-/* Card operation inputs: inferred from the capabilities schemas (the single source of truth). */
 export type KanbanAddInput = z.infer<typeof kanbanAdd>;
 export type KanbanEditInput = z.infer<typeof kanbanEdit>;
 export type KanbanMoveInput = z.infer<typeof kanbanMove>;

@@ -66,7 +66,6 @@ import { registerTimers, type TimersService } from "../domains/timers";
 import { registerResourceRoutes } from "./resources";
 import { registerShell, type ShellService } from "../domains/shell";
 import { registerTerminals, type TerminalsService } from "../domains/terminals";
-import { registerKanban, type KanbanService } from "../domains/kanban";
 import {
 	registerToolchainActions,
 	type ActionRequests,
@@ -182,7 +181,6 @@ export type AppServices = {
 	shell?: ShellService;
 	terminals?: TerminalsService;
 	/** The task board's notices (absent: the routes do not exist). */
-	kanban?: KanbanService;
 	/** UI actions and artifact registrations of bound toolchains. */
 	toolchainActions?: ActionRequests;
 	/** World document import. Absent with World OFF: the route does not exist. */
@@ -380,7 +378,6 @@ export function appModules(services: AppServices): AppModule[] {
 			mount: (app) =>
 				registerResourceRoutes(app, { access: s.resources!.access }),
 		},
-		s.kanban && { mount: (app) => registerKanban(app, s.kanban!) },
 		s.shell && { mount: (app) => registerShell(app, s.shell!) },
 		s.terminals && {
 			mount: (app) => registerTerminals(app, s.terminals!),

@@ -30,7 +30,6 @@ import { createTransport, type TransportOptions } from "./transport";
 import { tasksClient } from "./tasks";
 import { timersClient } from "./timers";
 import { terminalsClient } from "./terminals";
-import { kanbanClient } from "./kanban";
 import { toolchainActionsClient } from "./toolchain-actions";
 import { voiceDialogueClient } from "./voice-dialogue";
 import { liveVoiceClient } from "./live-voice";
@@ -81,7 +80,6 @@ export function createClient(
 		...timersClient(transport),
 		...terminalsClient(transport),
 		...shellClient(transport),
-		...kanbanClient(transport),
 		...toolchainActionsClient(transport),
 		...prototypeClient(transport),
 	};

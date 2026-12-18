@@ -41,6 +41,8 @@ export function useChatAttachments(
 	const [items, setItems] = useState<DraftImage[]>([]);
 	const current = useRef(items);
 	const [error, setError] = useState<string>();
+	// A rejected selection has no preview to remove. Keep it separate from retryable upload errors.
+	const [rejected, setRejected] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	const urls = useRef(new Set<string>());
 	// The saved images are read only once the library picker has been opened.
@@ -90,14 +92,23 @@ export function useChatAttachments(
 		};
 	}, [checkConnection, settingsRevision]);
 
+	function canAdd(count: number) {
+		if (!count) return false;
+		if (current.current.length + count <= attachmentLimits.maxImages)
+			return true;
+		setRejected("添付は8枚までです。画像を減らしてください。");
+		return false;
+	}
+	function append(images: DraftImage[]) {
+		setRejected(undefined);
+		current.current = [...current.current, ...images];
+		setItems(current.current);
+		checkConnection();
+	}
 	function add(files: File[]) {
-		setError(undefined);
-		if (current.current.length + files.length > attachmentLimits.maxImages) {
-			setError("添付は8枚までです。画像を減らしてください。");
-			return;
-		}
+		if (!canAdd(files.length)) return;
 		if (files.some((f) => f.size > attachmentLimits.maxBytes)) {
-			setError("1画像は3 MiBまでです。小さくして追加してください。");
+			setRejected("1画像は3 MiBまでです。小さくして追加してください。");
 			return;
 		}
 		if (
@@ -108,7 +119,7 @@ export function useChatAttachments(
 					) && !(f.type === "" && /\.(jpe?g|png|bmp)$/i.test(f.name)),
 			)
 		) {
-			setError("JPG・PNG・BMPの画像を選んでください。");
+			setRejected("JPG・PNG・BMPの画像を選んでください。");
 			return;
 		}
 		const appended = files.map((file): DraftImage => {
@@ -121,20 +132,14 @@ export function useChatAttachments(
 				source: { kind: "file", file },
 			};
 		});
-		current.current = [...current.current, ...appended];
-		setItems(current.current);
-		checkConnection();
+		append(appended);
 	}
 	/** Attachments the host already saved (e.g. a still with its detections from another screen). */
 	function addSaved(saved: { attachment: Attachment; file: File }[]) {
-		setError(undefined);
 		const fresh = saved.filter(
 			(s) => !current.current.some((i) => i.id === s.attachment.id),
 		);
-		if (current.current.length + fresh.length > attachmentLimits.maxImages) {
-			setError("添付は8枚までです。画像を減らしてください。");
-			return;
-		}
+		if (!canAdd(fresh.length)) return;
 		const appended = fresh.map(({ attachment, file }): DraftImage => {
 			const url = URL.createObjectURL(file);
 			urls.current.add(url);
@@ -146,32 +151,24 @@ export function useChatAttachments(
 				saved: attachment,
 			};
 		});
-		current.current = [...current.current, ...appended];
-		setItems(current.current);
-		checkConnection();
+		append(appended);
 	}
 	/** Saved library images, shown from the library and converted to attachments on send. */
 	function addLibrary(images: { id: string; title: string }[]) {
-		setError(undefined);
 		const fresh = images.filter(
 			(image) =>
 				!current.current.some(
 					(i) => i.source.kind === "library" && i.source.imageId === image.id,
 				),
 		);
-		if (current.current.length + fresh.length > attachmentLimits.maxImages) {
-			setError("添付は8枚までです。画像を減らしてください。");
-			return;
-		}
+		if (!canAdd(fresh.length)) return;
 		const appended = fresh.map((image): DraftImage => ({
 			id: crypto.randomUUID(),
 			name: image.title,
 			url: imageContentUrl(image.id),
 			source: { kind: "library", imageId: image.id },
 		}));
-		current.current = [...current.current, ...appended];
-		setItems(current.current);
-		checkConnection();
+		append(appended);
 	}
 	function remove(id: string) {
 		const item = current.current.find((i) => i.id === id);
@@ -243,6 +240,8 @@ export function useChatAttachments(
 		upload,
 		clear,
 		busy: busy || checking,
+		rejected,
+		discardRejected: () => setRejected(undefined),
 		error,
 		files,
 	};

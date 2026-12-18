@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { WORK_ONLY_INSTRUCTION } from "..";
+import { WORK_ONLY_INSTRUCTION } from "../contracts";
 import { followupBody, taskBody } from "../service/text";
 import { openKanban } from "./kanban.fixture";
 import { KANBAN_PROMPT_MAX } from "../contracts";

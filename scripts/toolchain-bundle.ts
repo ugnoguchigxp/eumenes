@@ -44,8 +44,6 @@ const BACKENDS = [
 	"browser",
 	"shell",
 	"claude-code",
-	"kanban",
-	"codex-tasks",
 	"steward",
 	"world-query",
 	"weather",

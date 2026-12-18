@@ -52,7 +52,12 @@ function replayAvatarCue(
 	volume: number,
 	gestureKey: string,
 	/** The clause as it is spoken: how the figure moves, what it feels and the tone of the voice. */
-	{ motion, emotion, tone }: Pick<AvatarCue, "motion" | "emotion" | "tone">,
+	{
+		motion,
+		emotion,
+		tone,
+		runId,
+	}: Pick<AvatarCue, "motion" | "emotion" | "tone" | "runId">,
 ): AvatarCue | null {
 	return volume > 0 || emotion
 		? {
@@ -60,6 +65,7 @@ function replayAvatarCue(
 				motion,
 				...(emotion ? { emotion } : {}),
 				...(tone ? { tone } : {}),
+				...(runId ? { runId } : {}),
 				gestureKey,
 				speaking: volume > 0,
 			}
@@ -284,6 +290,7 @@ export function useReplay(
 										motion: chunk.motion,
 										emotion: chunk.emotion,
 										tone: chunk.tone,
+										runId: source.runId,
 									}),
 								);
 							},

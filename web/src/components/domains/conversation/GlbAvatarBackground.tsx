@@ -9,8 +9,10 @@ import {
 } from "three";
 import {
 	defaultAvatarView,
+	frameGlbFigure,
 	loadGlbMotions,
 	type AvatarCue,
+	type GlbFigure,
 } from "../../../domains/avatar";
 import { createAvatarShading } from "../../../domains/avatar-shader-core";
 import { disposeObject, parseEmbeddedGlb } from "../glb-scene";
@@ -68,6 +70,20 @@ async function createModel(
 		const center = bounds.getCenter(new Vector3());
 		const size = bounds.getSize(new Vector3());
 		const fullRadius = Math.max(size.length() / 2, 1e-6);
+		// The head joint is near the chin; the eyes are about a fifth of the way up to the top of the hair.
+		const skull = model
+			.getObjectByName("Head_JNT")
+			?.getWorldPosition(new Vector3());
+		const figure: GlbFigure = {
+			bottom: bounds.min.y,
+			top: bounds.max.y,
+			centerX: center.x,
+			width: size.x,
+			faceX: skull?.x ?? center.x,
+			faceY: skull
+				? skull.y + 0.22 * (bounds.max.y - skull.y)
+				: bounds.max.y - 0.09 * size.y,
+		};
 		const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, size.y * 5);
 		const gl = (renderer = new WebGLRenderer({ alpha: true, antialias: true }));
 		gl.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -149,16 +165,10 @@ async function createModel(
 				setShading.setMood(pulse, warmth);
 				player.update(time, action, mouth, intensity, cue);
 				const aspect = canvas.width / canvas.height;
-				const full = 1.08 * Math.max(size.y, size.x / aspect);
-				const h = full / view.zoom;
-				const w = h * aspect;
-				// Preserve headroom as we zoom from shoes-to-hair to chest-up.
-				const y = center.y + Math.max(0, size.y - h / 1.08) / 2;
-				camera.position.set(
-					center.x - view.x * w,
-					y + view.y * h,
-					center.z + size.y * 2,
-				);
+				const frame = frameGlbFigure(view, aspect, figure);
+				const w = frame.width;
+				const h = frame.height;
+				camera.position.set(frame.x, frame.y, center.z + size.y * 2);
 				camera.left = -w / 2;
 				camera.right = w / 2;
 				camera.top = h / 2;

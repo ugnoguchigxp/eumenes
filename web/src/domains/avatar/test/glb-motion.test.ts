@@ -1,5 +1,15 @@
-import { AnimationClip, Mesh, NumberKeyframeTrack } from "three";
+import {
+	AnimationClip,
+	Bone,
+	Mesh,
+	NumberKeyframeTrack,
+	Object3D,
+	QuaternionKeyframeTrack,
+	Quaternion,
+	Vector3,
+} from "three";
 import { expect, test } from "vitest";
+import type { AvatarCue } from "../controller";
 import { createGlbMotion } from "../glb/motion";
 
 function rig() {
@@ -73,4 +83,204 @@ test("thinking and listening use distinct actions and blend out when interrupted
 	for (let i = 17; i <= 32; i++) player.update(i / 10, "neutral", 0);
 	expect(face.position.x).toBe(0);
 	player.dispose();
+});
+
+// A figure whose clips are told apart by how far they move `position.x`; the sadness clip lasts
+// four seconds and the joints from the waist to the head hang one above the other.
+function figure() {
+	const face = new Mesh();
+	face.morphTargetDictionary = { ParamMouthOpenY: 0 };
+	face.morphTargetInfluences = [0];
+	const rootJoint = new Bone();
+	rootJoint.name = "Root_JNT";
+	face.add(rootJoint);
+	const joints = ["Spine_JNT", "Chest_JNT", "Neck_JNT", "Head_JNT"].map(
+		(name) => {
+			const joint = new Bone();
+			joint.name = name;
+			joint.position.set(0, 0.1, 0);
+			return joint;
+		},
+	);
+	let parent: Object3D = rootJoint;
+	for (const joint of joints) {
+		parent.add(joint);
+		parent = joint;
+	}
+	const head = joints[3]!;
+	const turned = (name: string, ...names: string[]) =>
+		names.map(
+			(joint) =>
+				new QuaternionKeyframeTrack(
+					`${joint}.quaternion`,
+					[0, 4],
+					[0, 0, 0, 1, 0, 0, 0, 1],
+				),
+		);
+	const clip = (name: string, x: number, duration: number, animated: boolean) =>
+		new AnimationClip(name, duration, [
+			new NumberKeyframeTrack(".position[x]", [0, duration], [0, x]),
+			// The chest is never animated: only the lean may ever touch it.
+			...(animated ? turned(name, "Spine_JNT", "Neck_JNT", "Head_JNT") : []),
+		]);
+	const player = createGlbMotion(face, [
+		clip("motion_neutral", 0, 1, true),
+		clip("motion_speaking", 1, 1, true),
+		clip("motion_agreeing", 2, 1, true),
+		clip("motion_curious", 3, 1, true),
+		clip("emotion_enjoyment", 5, 2, true),
+		clip("emotion_sadness", 20, 4, true),
+	]);
+	let time = 0;
+	player.update(0, "neutral", 0);
+	const run = (
+		seconds: number,
+		motion: Parameters<typeof player.update>[1],
+		cue?: AvatarCue | null,
+		intensity = 1,
+	) => {
+		const end = time + seconds;
+		while (time < end - 1e-9) {
+			time += 0.05;
+			player.update(time, motion, 0, intensity, cue);
+		}
+	};
+	const pose = () => {
+		face.updateMatrixWorld(true);
+		return {
+			position: head.getWorldPosition(new Vector3()),
+			turn: head.getWorldQuaternion(new Quaternion()),
+		};
+	};
+	return {
+		face,
+		player,
+		run,
+		pose,
+		now: () => time,
+		still: () => {
+			time = 0;
+			player.update(0, "neutral", 0);
+		},
+	};
+}
+
+const apology: AvatarCue = {
+	key: "voice:1:0",
+	gestureKey: "voice:1",
+	motion: "speaking",
+	emotion: "apologetic",
+	speaking: true,
+};
+
+test("an emotion's gesture plays to its end after the cue is gone and a listening phase starts", () => {
+	const { face, run } = figure();
+	run(1, "speaking", apology);
+	run(1.5, "neutral");
+	// Still the sadness clip (x = 5t) and not a nod (at most 2) at 2.5 seconds.
+	expect(face.position.x).toBeGreaterThan(10);
+	run(1, "listening");
+	expect(face.position.x).toBeGreaterThan(14);
+	// The clip ends at 4 seconds. The nod that follows is played once: it holds near its end pose
+	// and then fades for good.
+	run(1.4, "listening");
+	expect(face.position.x).toBeGreaterThan(1.5);
+	expect(face.position.x).toBeLessThan(2.5);
+	run(0.7, "listening");
+	let previous = Infinity;
+	for (let i = 0; i < 100; i++) {
+		run(0.05, "listening");
+		expect(face.position.x).toBeLessThanOrEqual(previous + 1e-9);
+		previous = face.position.x;
+	}
+	expect(face.position.x).toBe(0);
+});
+
+test("the gesture continues through a gap and the next clause of the same utterance and emotion", () => {
+	const { face, run } = figure();
+	run(1, "speaking", apology);
+	expect(face.position.x).toBeCloseTo(5, 0);
+	run(0.5, "neutral");
+	run(0.5, "speaking", { ...apology, key: "voice:1:1" });
+	expect(face.position.x).toBeGreaterThan(9);
+	// A different emotion starts its own gesture from the beginning.
+	run(0.5, "speaking", { ...apology, key: "voice:1:2", emotion: "sadness" });
+	expect(face.position.x).toBeLessThan(7);
+});
+
+test("another utterance, thinking or a still frame cut the gesture short", () => {
+	for (const [motion, cue] of [
+		["thinking", undefined],
+		[
+			"speaking",
+			{ key: "voice:2:0", gestureKey: "voice:2", motion: "speaking" },
+		],
+	] as const) {
+		const { face, run } = figure();
+		run(1, "speaking", apology);
+		run(1, motion, cue);
+		expect(face.position.x).toBeLessThan(3.5);
+	}
+	const { face, run, still } = figure();
+	run(1, "speaking", apology);
+	still();
+	expect(face.position.x).toBe(0);
+	run(0.5, "neutral");
+	expect(face.position.x).toBe(0);
+});
+
+test("another emotion of the same utterance replaces the gesture", () => {
+	const { face, run } = figure();
+	run(1, "speaking", apology);
+	run(1, "speaking", { ...apology, emotion: "enjoyment" });
+	expect(face.position.x).toBeLessThan(5.2);
+	expect(face.position.x).toBeGreaterThan(2);
+});
+
+test("the sadness gesture leans the upper body down and returns to the idle pose", () => {
+	const { run, pose, still } = figure();
+	run(0.5, "neutral");
+	const idle = pose();
+	run(1.7, "speaking", apology);
+	const bowed = pose();
+	expect(idle.position.y - bowed.position.y).toBeGreaterThan(0.005);
+	expect(bowed.position.z).toBeGreaterThan(0.04);
+	expect(bowed.turn.angleTo(idle.turn)).toBeCloseTo((30 * Math.PI) / 180, 1);
+	// It never builds up, however long the plateau lasts.
+	run(0.3, "speaking", apology);
+	expect(pose().turn.angleTo(idle.turn)).toBeCloseTo(
+		bowed.turn.angleTo(idle.turn),
+		4,
+	);
+	run(5, "neutral");
+	const after = pose();
+	expect(after.position.distanceTo(idle.position)).toBeLessThan(1e-9);
+	expect(after.turn.angleTo(idle.turn)).toBeLessThan(1e-9);
+	still();
+	run(0.5, "neutral");
+	expect(pose().position.distanceTo(idle.position)).toBeLessThan(1e-9);
+});
+
+test("a downcast emotion leans less than an apology and the lean follows the display strength", () => {
+	const lean = (emotion: AvatarCue["emotion"], intensity: number) => {
+		const { run, pose } = figure();
+		run(0.5, "neutral");
+		const idle = pose();
+		run(1.8, "speaking", { ...apology, emotion }, intensity);
+		return pose().turn.angleTo(idle.turn);
+	};
+	const full = lean("sadness", 1);
+	expect(full).toBeCloseTo((18 * Math.PI) / 180, 1);
+	expect(lean("worry", 1)).toBeCloseTo(full, 5);
+	expect(lean("empathy", 1)).toBeCloseTo(full, 5);
+	expect(lean("sadness", 0.5)).toBeCloseTo(full / 2, 2);
+	expect(lean("apologetic", 1)).toBeGreaterThan(full);
+});
+
+test("other gestures do not lean", () => {
+	const { run, pose } = figure();
+	run(0.5, "neutral");
+	const idle = pose();
+	run(1, "speaking", { ...apology, emotion: "joy" });
+	expect(pose().turn.angleTo(idle.turn)).toBeLessThan(1e-9);
 });

@@ -131,7 +131,6 @@ test(
 			harness: {
 				markdown: drafts.archive,
 				memory: true,
-				kanban: true,
 				webNote: {},
 				claudeRunner: runner,
 				terminals: (store) =>

@@ -10,11 +10,12 @@ import {
 	SkinnedMesh,
 	Vector2,
 	Vector3,
-	type BufferAttribute,
-	type InterleavedBufferAttribute,
 	type Object3D,
 } from "three";
-import { classifyAvatarMaterial } from "../avatar-shader-core";
+import {
+	classifyAvatarMaterial,
+	smoothVertexNormals,
+} from "../avatar-shader-core";
 
 export type MangaUniforms = {
 	uMangaViewport: { value: Vector2 };
@@ -87,62 +88,6 @@ void main() {
 	#include <colorspace_fragment>
 }
 `;
-
-type PositionLike = BufferAttribute | InterleavedBufferAttribute;
-
-function computeSmoothNormals(
-	position: PositionLike,
-	normal: PositionLike,
-): Float32BufferAttribute {
-	const count = position.count;
-	const leader = new Int32Array(count);
-	const firstByKey = new Map<number, number>();
-	const out = new Float32Array(count * 3);
-
-	for (let i = 0; i < count; i++) {
-		const qx = Math.round(position.getX(i) * 1e4) + 32768;
-		const qy = Math.round(position.getY(i) * 1e4) + 32768;
-		const qz = Math.round(position.getZ(i) * 1e4) + 32768;
-		const key = (qx * 65536 + qy) * 65536 + qz;
-		let first = firstByKey.get(key);
-		if (first === undefined) {
-			first = i;
-			firstByKey.set(key, i);
-		}
-		leader[i] = first;
-		const offset = first * 3;
-		out[offset] = (out[offset] ?? 0) + normal.getX(i);
-		out[offset + 1] = (out[offset + 1] ?? 0) + normal.getY(i);
-		out[offset + 2] = (out[offset + 2] ?? 0) + normal.getZ(i);
-	}
-
-	for (let i = 0; i < count; i++) {
-		const first = leader[i] ?? i;
-		const offset = i * 3;
-		if (first === i) {
-			const nx = out[offset] ?? 0;
-			const ny = out[offset + 1] ?? 0;
-			const nz = out[offset + 2] ?? 0;
-			const len = Math.hypot(nx, ny, nz);
-			if (len > 1e-6) {
-				out[offset] = nx / len;
-				out[offset + 1] = ny / len;
-				out[offset + 2] = nz / len;
-			} else {
-				out[offset] = normal.getX(i);
-				out[offset + 1] = normal.getY(i);
-				out[offset + 2] = normal.getZ(i);
-			}
-		} else {
-			const src = first * 3;
-			out[offset] = out[src] ?? 0;
-			out[offset + 1] = out[src + 1] ?? 0;
-			out[offset + 2] = out[src + 2] ?? 0;
-		}
-	}
-
-	return new Float32BufferAttribute(out, 3);
-}
 
 function outlineParams(meshName: string, materialName: string) {
 	const part = classifyAvatarMaterial(materialName);
@@ -246,7 +191,9 @@ export function addMangaOutlines(
 	model.traverse((node) => {
 		if (
 			!(node instanceof SkinnedMesh) ||
-			!(node.material instanceof MeshStandardMaterial)
+			!(node.material instanceof MeshStandardMaterial) ||
+			// A skinned mesh hung under another mesh is some shader's helper layer, not part of the avatar.
+			node.parent instanceof SkinnedMesh
 		) {
 			return;
 		}
@@ -256,7 +203,7 @@ export function addMangaOutlines(
 		const norm = source.attributes.normal;
 		if (!pos || !norm) return;
 
-		const smoothNormal = computeSmoothNormals(pos, norm);
+		const smoothNormal = smoothVertexNormals(pos, norm);
 		const geometry = new BufferGeometry();
 		geometry.attributes = {
 			...source.attributes,

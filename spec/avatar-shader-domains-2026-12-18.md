@@ -47,19 +47,24 @@ Tier 2: conversation (単一の登録所 avatarShaderRegistry.ts のみで束ね
 2. `scripts/domains.ts` の該当ドメイン定義と `conversation.depends.web` の1項目を削除し、`bun scripts/domain-docs.ts` を実行する。
 3. `web/src/components/domains/conversation/avatarShaderRegistry.ts` から該当行を削除する。
 
-## 「印象派」シェーダー（`avatar-shader-impressionist`）の設計
+## 「印象派」シェーダー（`avatar-shader-impressionist`）の設計（専用 FBO 異方性 Kuwahara 改訂）
 
-見本画像（厚塗り筆致ダブ・Broken Color・暖色光×ラベンダー影・目と顔の可愛さ維持）を目標とし、既存制約（GLB 非変更、単一 Canvas・単一描画ループ・24fps 上限・768 角影・画面全体ポストプロセスなし・AIメイドさん＆Midnight 両対応・背景色の半球光反映・mood 対応）の中で実装する。
+マテリアル単体でのセル模様（迷彩柄化・パーツ境目の CG 感）を解消し、見本画像（`media_1797521064925_25caff7b.webp`）のような「形の流れに沿った太い平筆の塊・暖色陽光×青紫影・絵の具の厚み・柔らかな筆致エッジ」を再現するため、`avatar-shader-impressionist` 内に閉じた専用オフスクリーン FBO 後処理へ切り替える（`avatar-shader-core` や他シェーダーは一切変更せず、他シェーダー選択時は FBO を確保・実行しない）。
 
-1. **変形前モデル座標ベースの筆致ダブ（`vBindPos`）**: 動き・構図変化に追従し絵の具が滑らない 3D Voronoi 風ダブと刷毛目ノイズ。スクリーン空間フットプリントにより全身表示でのちらつきを抑える。
-2. **テクスチャ UV の微小筆致ずらし**: `#ifdef USE_MAP` 時にダブ単位でサンプリング UV を微小オフセットし、テクスチャの硬い境界を油絵の筆タッチへほぐす（目と肌アクセントは除外）。
-3. **部位別の筆致粒度と色彩設計**:
-   - **目（`AVATAR_PART_EYE`）**: 元の描き込みとハイライトを保ちつつ柔らかいツヤを載せる。
-   - **肌アクセント（`AVATAR_PART_SKIN_ACCENT`）**: まつ毛・眉・口元を読みやすく、黒ずまない暖かい絵画色にする。
-   - **肌（`AVATAR_PART_SKIN` / `AVATAR_PART_MAID_SKIN`）**: 細かめの柔らかいダブ、暖色クリームの明部と柔らかなラベンダーピンクの影、AIメイドさんの鼻影（`vNose`）と頬の赤みを保持。
-   - **髪（`AVATAR_PART_HAIR`）**: 毛流れに沿った縦長ストローク、暖色の太いハイライトダブと青紫系の影シフト。
-   - **衣装・リボン・フリル（既定 / `AVATAR_PART_DETAIL`）**: 大きめの平筆ダブと重ね塗りの2層、ダブごとの Broken Color（紺暗部への紫・青緑・コバルト混色、白布へのクリーム×ペリウィンクル青紫対比）、擬似インペスト法線摂動。
-4. **輪郭と接地影**: アニメ調の黒輪郭線は引かず、かすめ角のごく淡い筆タッチ縁と青紫寄りの柔らかい接地影を用いる。
+1. **マテリアルパス（`shader.ts`）**:
+   - 迷彩に見える細かい Voronoi セル模様を全廃し、低周波 3D 値ノイズ `impValueNoise(vec3 p)` による大きな暖寒うねりとモネ的色彩分割（暖色クリーム・ピーチ光 × 澄んだ青紫・ウルトラマリン影）に徹する。
+   - **部位別筆半径ヒントの alpha エンコード**（`#ifdef OPAQUE` 出力時）:
+     - 目（`AVATAR_PART_EYE`）・肌アクセント（`AVATAR_PART_SKIN_ACCENT`）: `0.62`（後処理で筆半径を最小に抑え、星・瞳・まつ毛を潰さない）
+     - 金属・宝石（`IMPRESSIONIST_ACCENT_HARD`）: `0.76`（星ピンやブローチを鮮やかに保つ）
+     - 肌（`AVATAR_PART_SKIN` / `AVATAR_PART_MAID_SKIN`）: `0.82`（中程度の筆致で可愛さと油絵感を両立）
+     - 髪（`AVATAR_PART_HAIR`）・衣装・細部: `1.0`（太い平筆の塊で大胆に統合）
+2. **専用 3 パス FBO ペインタリー後処理（`post.ts`）**:
+   - 遅延確保する FBO：`sceneTarget`（フル解像度リニア・depth あり・WebGL2 MSAA）および `tensorA` / `tensorB`（1/2 解像度・Structure Tensor 用）。`dispose()` 時にすべて解放する。
+   - **Pass 1 & Pass 2（Structure Tensor + 分離型 7 タップガウシアンブラー）**: 輝度とシルエットアルファの勾配から構造テンソル場を計算・平滑化し、髪の流れ・フリル・袖の丸みに沿う局所接線方向 `t` と異方性を求める。平坦部は斜め +26° の穏やかなフロー方向へ補間する。
+   - **Pass 3（8 セクター異方性 Kuwahara + 筆致エッジ崩し + インペスト + カンバス合成）**:
+     - `sceneTarget.a` の部位ヒントとカメラズーム（`uZoom`）に応じた半径で、接線方向 `1.85x`・法線方向 `0.62x` の楕円グリッド（35 タップ）から 8 セクター平均・分散を算出し、背景アルファ（`a < 0.05`）を除外して分散逆数重みで統合する。
+     - 筆致接線に沿う刷毛目・穏やかな暖寒バイブレーション・インペスト法線ハイライト・外周シルエットの筆致エッジ崩し・薄いリネンカンバス織り目を重ね、決定論的（`time` 非依存）にリニア→sRGB・プリマルチプライドアルファで出力する。
+3. **接地影**: アニメ調の黒輪郭線は引かず、青紫寄りの柔らかい接地影を用いる。
 
 ## 完了条件
 
@@ -88,3 +93,30 @@ Tier 2: conversation (単一の登録所 avatarShaderRegistry.ts のみで束ね
 - 3D Voronoi 球セルと `dFdx`/`dFdy` バンプに起因するまだら模様・顔の砂嵐ノイズを解消するため、変形前法線 `vBindNormal` を使う Triplanar 2D 異方性平筆ストローク（`impStroke2D` / `impDab`）へ全面刷新した。
 - 各ストロークは角丸矩形平筆・長手方向刷毛目・解析的な絵具盛り上がり（`ridge`）で構成し、肌の `dFdx` バンプを完全廃止、連続波形 `impUvShift` により前髪テクスチャの UV にじみも抑えた。
 - 濃紺スーツ・ドレスは迷彩化を避ける調和的色彩分割（ウルトラマリン影 × 暖色光、ターミネーター中心の上品な Broken Color）へ調整し、`bun run verify -- --domain avatar-shader-impressionist --domain avatar-shader-core`（2 ファイル 7 件合格）および消音 Chromium による AIメイドさん・Midnight 両体の実描画目視確認を完了した。
+
+### 専用 FBO 異方性 Kuwahara 改訂の検証結果（2026-12-18 追加）
+
+- **静的検査・単体試験**:
+  - `bun run verify -- --domain avatar-shader-impressionist --domain avatar-shader-core --domain avatar`: 合格（7 テストファイル・37 テスト PASS、対象範囲外の既存警告 5 件のみ）。
+  - `bun run check:guards -- --domain avatar-shader-impressionist --domain avatar-shader-core --domain avatar --domain conversation`: 合格（`failing=0, outsideWarnings=5`）。
+  - `bun x --no-install vitest run web/src/domains/avatar-shader-impressionist/test/impressionist.test.ts web/src/components/domains/conversation/HiyoriAvatarBackground.test.tsx`: 合格（2 ファイル・13 テスト PASS。FBO 遅延確保・`resize`・`dispose` 解放を含む）。
+  - `bun run deadcode`: `avatar-shader` / `impressionist` 関連の未使用ファイル・エクスポート 0 件。
+- **消音 Chromium E2E**:
+  - `bun x playwright test tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'`: 合格（1 passed / 30.7s）。
+  - スクリーンショット `test-results/maid-impressionist.png` と `test-results/midnight-impressionist.png` を目視確認し、迷彩柄・格子縞・黒縁取りを解消して、形に沿う異方性 Kuwahara 平筆ストローク・暖色光×青紫影・外周筆先エッジ・瞳の鮮明さが両立されていることを確認した。
+- **開発環境反映**:
+  - `bun run dev:apply`: 成功（`Applied API and Web changes. Both are ready.`）。
+- **未検証範囲**:
+  - 実機器での音声入出力を伴う通し受入、実運用サーバー上の WebGL 実機描画、他端末ブラウザーでの表示確認は未実施。
+
+## 印象派シェーダーの廃止（2026-12-18）
+
+利用者の指示により、`avatar-shader-impressionist`（印象派）シェーダードメインを廃止・削除する。他シェーダー（`standard`・`anime`・`plush`・`manga`・`hologram`）、`avatar-shader-core`、`avatar`、`GlbAvatarBackground`、`HiyoriViewControls` の構造・仕様は変更しない。
+
+- **削除対象**:
+  - `web/src/domains/avatar-shader-impressionist/` 一式
+  - `web/src/components/domains/conversation/avatarShaderRegistry.ts` の登録と `scripts/domains.ts` のドメイン定義・依存宣言
+  - `docs/avatar.md` および `docs/domains.md` の印象派の記載・表行
+  - 試験（`web/src/domains/avatar/test/view.test.ts`、`web/src/components/domains/conversation/HiyoriAvatarBackground.test.tsx`、`tests/browser/avatar-view.spec.ts`）の印象派向け確認項目
+- **互換挙動**:
+  - 保存済みの表示設定に `"impressionist"` が残っていた場合は `readAvatarView` により `shading` のみ破棄され、既存の構図（`zoom`・`x`・`y`）を保ったまま `standard` へフォールバックする。

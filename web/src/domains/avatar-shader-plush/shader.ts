@@ -34,6 +34,29 @@ const plushBody = /* glsl */ `
 	float footprint = max(length(dFdx(vBindPos)), length(dFdy(vBindPos)));
 	float detail = 1.0 - smoothstep(0.42, 1.15, footprint);
 	float nap = 1.0 - smoothstep(1.0, 2.7, footprint);
+	#ifdef PLUSH_PILE_SHELL
+		// One shell of the pile. Strands are columns of noise rooted on the undeformed surface,
+		// so every shell above a root agrees on where its strand stands. Clumps lean together
+		// and comb slightly downward; more of each clump drops out toward the tips.
+		float clump = plushNoise(vBindPos * 0.11 + 4.7);
+		vec3 lean = vec3(plushNoise(vBindPos * 0.13 + 9.1), -0.30, plushNoise(vBindPos * 0.13 + 2.3));
+		vec3 strandPos = vBindPos + vPileShell * lean * 2.2;
+		float strands = 0.5 + 0.85 * plushNoise(strandPos * 0.78) + 0.40 * plushNoise(strandPos * 1.7 + 13.0);
+		float pileLevel = vPileShell / (0.80 + 0.40 * (clump + 0.5));
+		float threshold = mix(0.22, 0.98, pileLevel);
+		float strandEdge = max(fwidth(strands), 0.05);
+		float pileCover = smoothstep(threshold - strandEdge, threshold + strandEdge, strands);
+		// Strands thinner than a pixel merge into a soft haze instead of flickering.
+		float haze = clamp(1.0 - pileLevel, 0.0, 1.0);
+		pileCover = mix(0.85 * haze * haze, pileCover, 1.0 - smoothstep(0.45, 1.1, footprint));
+		// Every shell is opaque where it is drawn, so the canvas stays solid behind the pile.
+		// An unstructured per-pixel dither, different on every shell, turns partial cover into
+		// soft strand edges without drawing a pattern of its own.
+		vec3 ditherAt = fract(vec3(gl_FragCoord.xy, vPileShell * 9.0) * vec3(0.1031, 0.1030, 0.0973));
+		ditherAt += dot(ditherAt, ditherAt.yzx + 33.33);
+		float dither = fract((ditherAt.x + ditherAt.y) * ditherAt.z);
+		if (pileCover <= dither) discard;
+	#endif
 	vec3 p = vBindPos;
 	float tuft = plushNoise(p * 0.36);
 	p.x += 0.31 * p.y + 1.45 * tuft;
@@ -103,6 +126,14 @@ const plushBody = /* glsl */ `
 		paint *= 1.0 + pile * mix(0.78, 0.44, pale);
 		#ifdef PLUSH_FABRIC
 			paint += sheen * smoothstep(0.05, 0.43, pile) * (0.15 + 0.32 * rim) * backGlow;
+		#endif
+		#ifdef PLUSH_PILE_SHELL
+			// Roots sit in each other's shade; tips catch the light and the soft sheen.
+			paint *= mix(0.70, 1.14, vPileShell);
+			paint += sheen * vPileShell * vPileShell * (0.10 + 0.30 * rim) * backGlow * (0.4 + 0.6 * shadow);
+		#elif defined(PLUSH_FABRIC)
+			// The backing cloth seen between the strands.
+			paint *= 0.84;
 		#endif
 	#endif
 `;

@@ -222,7 +222,11 @@ function enqueueRequestInTransaction(
 			throw new Error("terminal_prompt_invalid");
 		throw parsed.error;
 	}
-	// Kanban's single-run rule applies to every request of a card, whatever the caller sent.
+	if (
+		rt.options.workspace &&
+		!rt.options.workspace.acceptsOwner(parsed.data.owner)
+	)
+		throw new Error("terminal_request_invalid");
 	const request = {
 		...parsed.data,
 		...(parsed.data.owner.startsWith("kanban:")
@@ -493,6 +497,12 @@ export function createLedger(rt: Runtime) {
 			await rt.options.store.write((tx) => {
 				for (const row of repository.open(tx)) {
 					// A steer follows its parent; finalizing the parent settles its linked rows.
+					// Leave retired owners' requests intact for recovery, including unsent work.
+					if (
+						rt.options.workspace &&
+						!rt.options.workspace.acceptsOwner(row.owner)
+					)
+						continue;
 					if (row.steerTargetId) continue;
 					if (continues?.(row)) continue;
 					finalizeIn(

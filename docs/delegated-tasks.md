@@ -1,6 +1,6 @@
 # 委任タスクの基盤
 
-タスク保存・HTTP API・共通client・CLIを提供する。実行を持つ種別は dots 連携の `orchestration` だけで、Codex は [Codex SDK runner](coding-runner.md)（Kanbanの実行者 `codex`）、Claude Code は [terminals](terminals.md) と [Kanban](kanban.md) が扱い、この基盤の外にある。Codex CLI を直接起動する旧ランナーと監督推論は2026-10-31に削除した。
+タスク保存・HTTP API・共通client・CLIを提供する。実行を持つ種別は dots 連携の `orchestration` だけで、Claude Code への直接依頼は [端末](terminals.md)、開発監督の仕事は専用の実行基盤が扱う。[タスクボード](kanban.md)は廃止済み。Codex CLI を直接起動する旧ランナーと監督推論は2026-10-31に削除した。
 
 ## 保存と状態
 

@@ -48,8 +48,8 @@
 | --- | --- |
 | [delegated-tasks.md](delegated-tasks.md) | 委任タスクの基盤 |
 | [coding-runner.md](coding-runner.md) | Codex SDK runner（`packages/coding-runner`） |
-| [kanban.md](kanban.md) | タスクボードと会話からのカード操作。実 `claude` の通しと自然言語受入は未実施 |
-| [terminals.md](terminals.md) | Claude Code画面と作業依頼表。Kanbanと同じ送信経路 |
+| [kanban.md](kanban.md) | タスクボードの廃止範囲と保存済みの作業記録 |
+| [terminals.md](terminals.md) | Claude Code 画面と会話からの直接依頼 |
 
 ## 判断モデル・態度判定
 

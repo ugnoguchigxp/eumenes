@@ -49,7 +49,6 @@ import {
 } from "../domains/voice-dialogue";
 import { useSettings, useVoiceMute } from "../domains/settings";
 import { useWorkspaceLive } from "./useWorkspaceLive";
-import { useKanbanNotices } from "../domains/kanban/useKanbanNotices";
 import { useClaudeCodeArtifacts } from "../domains/terminals/useClaudeCodeArtifacts";
 import {
 	invalidateAllButLive,
@@ -178,7 +177,6 @@ export function useWorkspace({
 	);
 	const chime = timerAudio.chime;
 	useClaudeCodeArtifacts(client, openClaudeCode, chime);
-	const kanbanNotices = useKanbanNotices(client, chime, openById);
 	const replay = useReplay(client, settings.data?.voice, {
 		sessionAudio: voice.audio,
 		interruptLive: voice.interrupt,
@@ -331,7 +329,6 @@ export function useWorkspace({
 		runs,
 		voice,
 		timerAudio,
-		kanbanNotices,
 		replay,
 		mute,
 		automaticInput,

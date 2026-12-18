@@ -38,6 +38,12 @@ export function artifactInTransaction(
 	db: Database,
 	revisionId: string,
 ): FixedDocument<ArtifactDefinitionV1> | null {
+	// Archived launcher revisions cannot be published or used by a stale workspace.
+	if (
+		revisionId.startsWith("artifact:kanban.board@") ||
+		revisionId.startsWith("artifact:codex-tasks.settings@")
+	)
+		return null;
 	return typed(getDocument(db, revisionId), "artifact", artifactDefinitionV1);
 }
 /**

@@ -19,7 +19,7 @@ type Context = {
 		label: string;
 		toolchainId?: string;
 	}[];
-	history: (Ref & { speaker: string })[];
+	history: (Ref & { speaker: string; madeMinutesAgo?: number })[];
 	following: Ref[];
 	proposalRef?: string;
 	user: string;
@@ -158,6 +158,7 @@ export function replyIntake(
 			extraWords = extra.some((e) => e.role === "user");
 			const n = sent.length;
 			const historyRefs: Record<string, number> = {};
+			const historyMinutesAgo: Record<string, number> = {};
 			const followingRefs: Record<string, number> = {};
 			let proposal: string | undefined;
 			const own = ids.current.indexOf(owner);
@@ -188,6 +189,8 @@ export function replyIntake(
 				refs.set(alias, line.id);
 				shown.add(line.id);
 				historyRefs[alias] = index + offset;
+				if (line.madeMinutesAgo !== undefined)
+					historyMinutesAgo[alias] = line.madeMinutesAgo;
 				if (line.id === proposalRef) proposal = alias;
 			}
 			for (const [i, line] of following.entries()) {
@@ -221,6 +224,7 @@ export function replyIntake(
 			return {
 				...rest,
 				history: historyRefs,
+				...(Object.keys(historyMinutesAgo).length ? { historyMinutesAgo } : {}),
 				proposalRef: proposal,
 				user: offset + n + own,
 				following: followingRefs,

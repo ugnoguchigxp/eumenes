@@ -212,7 +212,12 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 	fireEvent.click(button("アニメ"));
 	expect(current()).toEqual({ ...defaultAvatarView, shading: "anime" });
 	fireEvent.click(button("胸上"));
-	expect(current()).toEqual({ zoom: 3, x: 0, y: 0, shading: "anime" });
+	expect(current()).toEqual({ zoom: 2.6, x: 0, y: 0, shading: "anime" });
+	expect(button("胸上").getAttribute("aria-pressed")).toBe("true");
+	// 3D models zoom in to a face close-up.
+	expect(
+		screen.getByRole("slider", { name: "ズーム" }).getAttribute("max"),
+	).toBe("800");
 	fireEvent.click(button("全身"));
 	expect(current()).toEqual({ ...defaultAvatarView, shading: "anime" });
 	fireEvent.change(screen.getByRole("slider", { name: "左右の位置" }), {
@@ -223,14 +228,6 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("true");
 	expect(button("アニメ").getAttribute("aria-pressed")).toBe("false");
 	expect(button("標準").getAttribute("aria-pressed")).toBe("false");
-	fireEvent.click(button("印象派"));
-	expect(button("印象派").getAttribute("aria-pressed")).toBe("true");
-	expect(current()).toEqual({
-		zoom: 1,
-		x: 0.12,
-		y: 0,
-		shading: "impressionist",
-	});
 	fireEvent.click(button("ホログラム"));
 	expect(button("ホログラム").getAttribute("aria-pressed")).toBe("true");
 	expect(current()).toEqual({
@@ -239,9 +236,18 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 		y: 0,
 		shading: "hologram",
 	});
-	fireEvent.click(button("標準"));
+	fireEvent.click(button("クレイ"));
+	expect(button("クレイ").getAttribute("aria-pressed")).toBe("true");
 	expect(button("ホログラム").getAttribute("aria-pressed")).toBe("false");
-	expect(button("印象派").getAttribute("aria-pressed")).toBe("false");
+	expect(current()).toEqual({
+		zoom: 1,
+		x: 0.12,
+		y: 0,
+		shading: "clay",
+	});
+	fireEvent.click(button("標準"));
+	expect(button("クレイ").getAttribute("aria-pressed")).toBe("false");
+	expect(button("ホログラム").getAttribute("aria-pressed")).toBe("false");
 	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("false");
 	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "standard" });
 	expect(createHiyori).toHaveBeenCalledTimes(1);
@@ -249,17 +255,17 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 	expect(requestAnimationFrame).not.toHaveBeenCalled();
 
 	// If a saved shader is later removed from the registry, framing is preserved and standard becomes active.
-	fireEvent.click(button("印象派"));
+	fireEvent.click(button("ホログラム"));
 	view.unmount();
-	const withoutImpressionist = avatarShaderOptions.filter(
-		(option) => option.id !== "impressionist",
+	const withoutHologram = avatarShaderOptions.filter(
+		(option) => option.id !== "hologram",
 	);
 	render(
 		<HiyoriAvatarBackground
 			active
 			interactive
 			kind="glb-maid"
-			shaders={withoutImpressionist}
+			shaders={withoutHologram}
 		/>,
 	);
 	await waitFor(() =>
@@ -273,7 +279,7 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 		),
 	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
-	expect(screen.queryByRole("button", { name: "印象派" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "ホログラム" })).toBeNull();
 	expect(
 		screen.getByRole("button", { name: "標準" }).getAttribute("aria-pressed"),
 	).toBe("true");

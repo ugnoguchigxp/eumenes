@@ -56,8 +56,6 @@ test("every builtin and bundled toolchain registers as a complete set with flat 
 		"world-query",
 		"ocr",
 		"ui-compositions",
-		"kanban",
-		"codex-tasks",
 		"model3d",
 		"browser",
 		"shell",

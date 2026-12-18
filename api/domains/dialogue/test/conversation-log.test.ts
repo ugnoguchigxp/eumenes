@@ -334,10 +334,44 @@ test("the default silent decision is stable as history grows, and recalls only t
 	}
 });
 
+test("only admitted replies carry their elapsed time into the joint intake", () => {
+	const { entry } = replyIntake(
+		{
+			user: "同じ予報を教えて",
+			history: [
+				{ id: "old", speaker: "agent", text: "古い予報", madeMinutesAgo: 60 },
+				{
+					id: "recent",
+					speaker: "agent",
+					text: "先ほどの予報",
+					madeMinutesAgo: 0,
+				},
+			],
+			following: [],
+		},
+		{ anyOf: [] },
+		{ history: ["old", "recent"], current: ["owner"] },
+		"owner",
+		["同じ予報を教えて"],
+	);
+	const data = entry.data(
+		[{ role: "assistant", content: "先ほどの予報" }],
+		[],
+		1,
+	);
+	expect(data).toMatchObject({
+		history: { h2: 1 },
+		historyMinutesAgo: { h2: 0 },
+	});
+	expect(JSON.stringify(data)).not.toContain("h1");
+});
+
 test("silent decisions expand only offered references in typed fields", () => {
 	const intake = silentIntake({
 		user: "本人の発言",
-		history: [{ id: "previous", speaker: "agent", text: "提案" }],
+		history: [
+			{ id: "previous", speaker: "agent", text: "提案", madeMinutesAgo: 59 },
+		],
 		proposalRef: "previous",
 		following: [{ id: "following", text: "訂正" }],
 		conversationOperations: {
@@ -348,6 +382,7 @@ test("silent decisions expand only offered references in typed fields", () => {
 		},
 	});
 	expect(intake.data.proposalRef).toBe("h1");
+	expect(intake.data.history).toMatchObject([{ id: "h1", madeMinutesAgo: 59 }]);
 	expect(
 		intake.expand({
 			choice: "note_read",

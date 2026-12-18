@@ -1,6 +1,5 @@
 import type { DrawingConnection } from "../../domains/excalidraw";
 import type { LarmPlayground, LarmPort, VideoClient } from "../../domains/larm";
-import type { createSettings } from "../../domains/settings";
 import type { AcquisitionPort } from "../../domains/web-research";
 import type { Step } from "./conversation-script.fixture";
 
@@ -145,13 +144,6 @@ export type HarnessOptions = {
 	terminals?: (
 		store: import("../../infrastructure/sqlite").SqliteStore,
 	) => import("../../domains/terminals").TerminalsService;
-	/** The task board over `terminals` (its runs are handed to those PTYs). */
-	kanban?: boolean;
-	kanbanComposition?: (
-		store: import("../../infrastructure/sqlite").SqliteStore,
-		settings: Awaited<ReturnType<typeof createSettings>>,
-		capabilities: () => import("../../domains/capabilities").Capabilities,
-	) => ReturnType<typeof import("../work/kanban-sdk-host").createKanbanSdkHost>;
 	settingsEnv?: Record<string, string | undefined>;
 	gate?: Promise<void>;
 	/** Holds the operation sub-agent's call (after its context is recorded) until released. */

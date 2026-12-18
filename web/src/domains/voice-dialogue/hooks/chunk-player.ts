@@ -242,6 +242,7 @@ export function queueChunks(
 							deps.setAvatarCue(() => ({
 								...cue,
 								gestureKey: `voice:${turn.utteranceId}`,
+								...(turn.runId ? { runId: turn.runId } : {}),
 								speaking: audible,
 							}));
 						else deps.setAvatarCue(() => null);

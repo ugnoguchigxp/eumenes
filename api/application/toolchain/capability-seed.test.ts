@@ -47,8 +47,6 @@ const backends = new Set([
 	"browser",
 	"shell",
 	"claude-code",
-	"kanban",
-	"codex-tasks",
 	"steward",
 	"weather",
 	"stock",
@@ -205,9 +203,13 @@ test("fresh initialization installs every repository seed and bundle without run
 			store.readSnapshot((db) =>
 				caps
 					.artifactsInTransaction(db)
-					.filter((a) => a.artifactId === "kanban.board"),
+					.filter((a) =>
+						["kanban.board", "codex-tasks.settings"].includes(a.artifactId),
+					),
 			),
-		).toHaveLength(1);
+		).toHaveLength(0);
+		expect(active).not.toContain("kanban.manage");
+		expect(active).not.toContain("codex-tasks.manage");
 		const seeded = catalogSnapshot(store);
 		await caps.seed();
 		expect(catalogSnapshot(store)).toEqual(seeded);
@@ -263,6 +265,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"capabilities/0013-retire-collaboration-task",
 		"capabilities/0014-retire-agency-todos",
 		"capabilities/0015-retire-parametric3d",
+		"capabilities/0016-retire-kanban",
 		"dialogue/0043-retire-collaboration-task",
 		"dialogue/0044-confirmation-revision",
 		"dialogue/0045-consumed-confirmation-run",
@@ -383,96 +386,206 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 	}
 });
 
-test("normal server assembly seeds toolchains and launchers without a separate import", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "eumenes-seed-startup-"));
-	try {
-		const dbPath = join(dir, "db");
-		const setup = openStore(dbPath, migrations);
-		const settings = await createSettings(setup, { dbPath, env: {} });
-		const saved = settings.get();
-		saved.world.enabled = true;
-		await settings.apply({
-			requestId: crypto.randomUUID(),
-			expectedRevision: saved.revision,
-			settings: saved,
-			keys: [],
-		});
-		await setup.close();
-		const services = await buildServices(
-			loadConfig({
-				EUMENES_DB: join(dir, "db"),
-				EUMENES_ATTITUDE_DATASET: join(dir, "dataset"),
-			}),
-		);
-		const lifecycles = createLifecycles(services, { name: "http", close() {} });
+test.each(["fresh", "upgraded"])(
+	"normal server assembly seeds available tools without restoring board operations (%s)",
+	async (variant) => {
+		const dir = mkdtempSync(join(tmpdir(), "eumenes-seed-startup-"));
 		try {
-			const caps = services.toolchain.capabilities!;
-			const ids = services.store.read((db) =>
-				caps.toolchainsInTransaction(db).map((d) => d.id),
+			const dbPath = join(dir, "db");
+			const setup = openStore(
+				dbPath,
+				variant === "fresh"
+					? migrations
+					: migrations.filter(
+							(m) => m.id !== "capabilities/0016-retire-kanban",
+						),
 			);
-			expect(ids).toContain("timers.manage");
-			expect(ids).not.toContain("canvas.app");
-			expect(ids).not.toContain("canvas.find");
-			expect(ids).not.toContain("web.search");
-			expect(ids).not.toContain("collaboration.task");
-			const artifacts = services.store.read((db) =>
-				caps.artifactsInTransaction(db).map((a) => a.artifactId),
-			);
-			expect(artifacts).toContain("timers.workspace");
-			expect(artifacts).toContain("settings.hub");
-			// Exercise the public read path too: adapter availability may require a snapshot.
-			const entries = services.toolchain.actionRequests!.artifacts();
-			expect(
-				entries.some((entry) =>
-					entry.artifactRevisionId.startsWith("artifact:collaboration.task@"),
-				),
-			).toBe(false);
-			expect(() =>
-				services.toolchain.actionRequests!.artifact(
-					"artifact:collaboration.task@1",
-				),
-			).toThrow("artifact_not_found");
-			expect(
-				entries.some((a) =>
-					a.artifactRevisionId.startsWith("artifact:settings.hub@"),
-				),
-			).toBe(true);
-			for (const entry of entries)
-				expect(
-					services.toolchain.actionRequests!.artifact(entry.artifactRevisionId)
-						.artifactRevisionId,
-				).toBe(entry.artifactRevisionId);
-			const token = "fixture-token-for-retired-artifact";
-			const app = createApp({
-				token,
-				origin: "http://127.0.0.1",
-				modules: [
-					{
-						mount: (router) =>
-							registerToolchainActions(
-								router,
-								services.toolchain.actionRequests!,
-							),
-					},
-				],
+			const archived = (store: ReturnType<typeof openStore>) =>
+				store.readSnapshot((db) => ({
+					cards: db.query("SELECT * FROM kanban_cards").all(),
+					runs: db.query("SELECT * FROM kanban_runs").all(),
+					settings: db.query("SELECT * FROM codex_task_settings").all(),
+					documents: db
+						.query(
+							"SELECT * FROM capability_documents WHERE item_id IN ('kanban.board','codex-tasks.settings') ORDER BY id",
+						)
+						.all(),
+				}));
+			if (variant === "upgraded") {
+				await setup.write((db) => {
+					db.exec(`INSERT INTO kanban_cards(id,revision,title,prompt,column_name,project_id,position,created_at,updated_at) VALUES('old',1,'fixture','test','todo','eumenes',1,1,1);
+ INSERT INTO kanban_runs(id,card_id,executor_id,executor_revision,workspace_ref,kind,state,card_revision,title,prompt,body,claude_session_id,project_id,origin,created_at)
+ VALUES('old-run','old','codex',1,'eumenes','commit_push','unknown',1,'fixture','test','fixture','old-session','eumenes','board',1);
+ UPDATE codex_task_settings SET revision=2,enabled=1,runner_id='local',workspace_id='eumenes';`);
+					for (const [id, revision] of [
+						["kanban.board", 5],
+						["codex-tasks.settings", 1],
+					] as const) {
+						const ref = `artifact:${id}@${revision}`;
+						const template = bundles
+							.flatMap((b) => b.artifacts)
+							.find((a) => a.id === "settings.conversation")!;
+						const document = { ...template, id, revision };
+						db.query(
+							"INSERT INTO capability_documents(id,kind,item_id,revision,digest,document_json,bundle_id,created_at_ms) VALUES(?,'artifact',?,?,'old',?,'fixture',1)",
+						).run(ref, id, revision, JSON.stringify(document));
+						db.query(
+							"INSERT INTO capability_artifact_pointers(artifact_id,active_revision_id,updated_at_ms) VALUES(?,?,1)",
+						).run(id, ref);
+					}
+				});
+			}
+			const before = archived(setup);
+			const settings = await createSettings(setup, { dbPath, env: {} });
+			const saved = settings.get();
+			saved.world.enabled = true;
+			await settings.apply({
+				requestId: crypto.randomUUID(),
+				expectedRevision: saved.revision,
+				settings: saved,
+				keys: [],
 			});
-			const headers = { Authorization: "Bearer " + token };
-			const staleTab = await app.request(
-				"/api/toolchain-artifacts/artifact%3Acanvas.workspace%401",
-				{ headers },
+			await setup.close();
+			const services = await buildServices(
+				loadConfig({
+					EUMENES_DB: join(dir, "db"),
+					EUMENES_ATTITUDE_DATASET: join(dir, "dataset"),
+				}),
 			);
-			expect(staleTab.status).toBe(404);
-			expect(await staleTab.json()).toEqual({ error: "artifact_not_found" });
-			expect(
-				(await app.request("/api/canvas/workbench/index.html", { headers }))
-					.status,
-			).toBe(404);
+			const lifecycles = createLifecycles(services, {
+				name: "http",
+				close() {},
+			});
+			try {
+				const caps = services.toolchain.capabilities!;
+				if (variant === "upgraded") {
+					expect(archived(services.store)).toEqual(before);
+					for (const id of ["kanban.board", "codex-tasks.settings"]) {
+						const revision = id === "kanban.board" ? 5 : 1;
+						await expect(
+							caps.publishArtifact(id, `artifact:${id}@${revision}`, null),
+						).rejects.toThrow("invalid_capability");
+					}
+					await caps.seed();
+				}
+				const ids = services.store.read((db) =>
+					caps.toolchainsInTransaction(db).map((d) => d.id),
+				);
+				expect(ids).toContain("timers.manage");
+				expect(ids).toContain("claude-code.request");
+				expect(ids).toContain("development-supervision.request");
+				expect(ids).not.toContain("kanban.manage");
+				expect(ids).not.toContain("codex-tasks.manage");
+				expect(
+					lifecycles.some((entry) => entry.name.startsWith("kanban")),
+				).toBe(false);
+				expect(ids).not.toContain("canvas.app");
+				expect(ids).not.toContain("canvas.find");
+				expect(ids).not.toContain("web.search");
+				expect(ids).not.toContain("collaboration.task");
+				const artifacts = services.store.read((db) =>
+					caps.artifactsInTransaction(db).map((a) => a.artifactId),
+				);
+				expect(artifacts).toContain("timers.workspace");
+				expect(artifacts).not.toContain("kanban.board");
+				expect(artifacts).not.toContain("codex-tasks.settings");
+				expect(artifacts).toContain("settings.hub");
+				// Exercise the public read path too: adapter availability may require a snapshot.
+				const entries = services.toolchain.actionRequests!.artifacts();
+				expect(
+					entries.some((entry) =>
+						entry.artifactRevisionId.startsWith("artifact:collaboration.task@"),
+					),
+				).toBe(false);
+				expect(() =>
+					services.toolchain.actionRequests!.artifact(
+						"artifact:collaboration.task@1",
+					),
+				).toThrow("artifact_not_found");
+				expect(
+					entries.some((a) =>
+						a.artifactRevisionId.startsWith("artifact:settings.hub@"),
+					),
+				).toBe(true);
+				for (const entry of entries)
+					expect(
+						services.toolchain.actionRequests!.artifact(
+							entry.artifactRevisionId,
+						).artifactRevisionId,
+					).toBe(entry.artifactRevisionId);
+				const token = "fixture-token-for-retired-artifact";
+				const app = createApp({
+					token,
+					origin: "http://127.0.0.1",
+					modules: [
+						{
+							mount: (router) =>
+								registerToolchainActions(
+									router,
+									services.toolchain.actionRequests!,
+								),
+						},
+					],
+				});
+				const headers = { Authorization: "Bearer " + token };
+				for (const revision of [
+					"artifact:kanban.board@2",
+					"artifact:kanban.board@5",
+					"artifact:codex-tasks.settings@1",
+				]) {
+					const path =
+						"/api/toolchain-artifacts/" + encodeURIComponent(revision);
+					expect((await app.request(path, { headers })).status).toBe(404);
+					const actions = services.toolchain.actionRequests!;
+					const board = revision.includes("kanban.board");
+					await expect(
+						actions.submit({
+							version: 1,
+							eventId: crypto.randomUUID(),
+							eventCreatedAt: new Date().toISOString(),
+							eventExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+							artifactId: "old-tab",
+							artifactRevisionId: revision,
+							source: board ? "kanban" : "codex-settings",
+							sourceRevision: 1,
+							actionId: board ? "run" : "configure",
+							scopeRef: actions.scopeRef,
+							input: board
+								? { cardId: crypto.randomUUID(), expectedRevision: 1 }
+								: { enabled: true },
+						}),
+					).rejects.toThrow("artifact_not_found");
+				}
+				// The isolated host has no executables on PATH. Seed the same catalog
+				// with the search backends available, without starting a real model.
+				const withSearch = create(services.store);
+				await withSearch.seed();
+				const offered = services.store.read((db) =>
+					withSearch.toolchainsInTransaction(db).map((d) => d.id),
+				);
+				expect(offered).toContain("web.note");
+				expect(offered).toContain("inspect.source");
+				expect(offered).not.toContain("kanban.manage");
+				expect(offered).not.toContain("codex-tasks.manage");
+				expect(archived(services.store)).toEqual(before);
+				const staleTab = await app.request(
+					"/api/toolchain-artifacts/artifact%3Acanvas.workspace%401",
+					{ headers },
+				);
+				expect(staleTab.status).toBe(404);
+				expect(await staleTab.json()).toEqual({ error: "artifact_not_found" });
+				expect(
+					(await app.request("/api/canvas/workbench/index.html", { headers }))
+						.status,
+				).toBe(404);
+			} finally {
+				expect(await createLifecycleRunner(lifecycles).closeAll(15_000)).toBe(
+					true,
+				);
+			}
 		} finally {
-			expect(await createLifecycleRunner(lifecycles).closeAll(15_000)).toBe(
-				true,
-			);
+			rmSync(dir, { recursive: true, force: true });
 		}
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-}, 30_000);
+	},
+	30_000,
+);

@@ -17,10 +17,7 @@ import {
 export const CODE_TASK_RESOURCE_KIND = "code.task";
 /** Ids of this owner's code tasks: `codex:<attempt id>` (kanban and shell own other prefixes). */
 export const CODEX_RESOURCE_PREFIX = "codex";
-/**
- * The attempt runs a card of the shared task board, and that board is the screen that shows it (this domain's own
- * screen is the settings page, which takes no target); the card id is the target.
- */
+/** Historical target metadata only. The archived result is readable without a screen. */
 export const CODEX_BOARD_ADAPTER_REF = "adapter:kanban@2";
 const READ_TOKEN_LIMIT = 600;
 const PROMPT_TOKEN_LIMIT = 150;
@@ -103,7 +100,7 @@ export function createCodexTasksResourceAdapter(deps: {
 				...refOf(found),
 				adapterRef: CODEX_BOARD_ADAPTER_REF,
 				targetRef: found.attempt.cardId,
-				actions: ["open", "read"],
+				actions: ["read"],
 				preview: stateLabel[found.attempt.state],
 			};
 		},

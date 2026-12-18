@@ -22,49 +22,8 @@ import {
 	uiWorkStep,
 } from "./ui-compositions";
 import { claudeCodeHandoff, claudeCodeRequest } from "./claude-code";
-import {
-	kanbanSharedAdd,
-	kanbanExecutorRef,
-	kanbanSelectExecutor,
-	kanbanInspect,
-	kanbanGitRequest,
-	codexTaskRequest,
-	codexTaskRef,
-	codexTaskFollowup,
-	codexTaskConfigure,
-} from "./kanban-shared";
-export {
-	kanbanSharedAdd,
-	kanbanExecutorRef,
-	kanbanSelectExecutor,
-	kanbanInspect,
-	kanbanGitRequest,
-	codexTaskRequest,
-	codexTaskRef,
-	codexTaskFollowup,
-};
 import { worldDocuments, worldFind, worldQuery } from "./world-query";
 export { claudeCodeHandoff, claudeCodeRequest };
-import {
-	KANBAN_PROMPT_MAX,
-	kanbanAdd,
-	kanbanCardAnswer,
-	kanbanCardRef,
-	kanbanEdit,
-	kanbanFollowup,
-	kanbanList,
-	kanbanMove,
-	kanbanNoticeRef,
-} from "./kanban";
-export {
-	KANBAN_PROMPT_MAX,
-	kanbanAdd,
-	kanbanCardRef,
-	kanbanEdit,
-	kanbanFollowup,
-	kanbanList,
-	kanbanMove,
-};
 export {
 	uiCompositionDelete,
 	uiSourceApply,
@@ -285,26 +244,9 @@ export const validators = {
 		request: z.string().trim().min(1).max(4000),
 		url: publicUrl.optional(),
 	}),
-	kanbanSharedAdd,
-	kanbanExecutorRef,
-	kanbanSelectExecutor,
-	kanbanInspect,
-	kanbanGitRequest,
-	codexTaskRequest,
-	codexTaskRef,
-	codexTaskFollowup,
-	codexTaskConfigure,
 	cliRun,
 	claudeCodeHandoff,
 	claudeCodeRequest,
-	kanbanAdd,
-	kanbanEdit,
-	kanbanMove,
-	kanbanCardRef,
-	kanbanCardAnswer,
-	kanbanFollowup,
-	kanbanList,
-	kanbanNoticeRef,
 	uiSourceApply,
 	uiWorkStep,
 	uiWorkSave,

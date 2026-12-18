@@ -26,6 +26,8 @@ export type TerminalWorkspaceIdentity = {
 	run: number;
 };
 export type TerminalWorkspacePort = {
+	/** Hosts only admit requests for owners they still support. */
+	acceptsOwner: (owner: string) => boolean;
 	recoverDirect: (cwd: string | undefined) => Promise<void>;
 	reserveDirect: (identity: TerminalWorkspaceIdentity) => Promise<void>;
 	releaseDirect: (

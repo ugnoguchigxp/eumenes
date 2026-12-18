@@ -1,15 +1,14 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
-	createKanban,
 	migrations,
 	reserveWorkspaceInTransaction,
 	beginWorkspaceReleaseInTransaction,
 	finishWorkspaceReleaseInTransaction,
 	readWorkspaceGuard,
-	type KanbanExecutor,
 } from "..";
-import { LEGACY_EXECUTOR } from "../contracts/shared";
+import { createKanban } from "../service";
+import { LEGACY_EXECUTOR, type KanbanExecutor } from "../contracts/shared";
 import { openKanban } from "./kanban.fixture";
 
 const executors: KanbanExecutor[] = [

@@ -160,6 +160,8 @@ export async function agendaFixture(
 							: {}),
 						servesRepliesInTransaction: (db, id) =>
 							host.dialoguePort.servesRepliesInTransaction!(db, id),
+						steeredInTransaction: (db, runId) =>
+							host.dialoguePort.steeredInTransaction!(db, runId),
 						linkReplyResourcesInTransaction: (...args) =>
 							host.dialoguePort.linkReplyResourcesInTransaction?.(...args),
 						replyInputInTransaction: (...args) =>

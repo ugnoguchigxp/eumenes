@@ -2,6 +2,9 @@ import {
 	AnimationMixer,
 	LoopOnce,
 	Mesh,
+	Quaternion,
+	Vector3,
+	type AnimationAction,
 	type AnimationClip,
 	type Object3D,
 } from "three";
@@ -64,6 +67,46 @@ function mouthTargets(root: Object3D) {
 	return targets;
 }
 
+// The sadness clip only moves the face and the head a little. While it plays, the upper body
+// leans forward about the figure's left-right axis on top of the pose the mixer wrote. The angles
+// are the total at the peak, shared by the joints from the waist up to the head; a joint the
+// model lacks is skipped. A bow drops quickly, holds and comes back; a downcast pose drops slowly.
+const leaning = [
+	{ joint: "Spine_JNT", bow: 6, lower: 3 },
+	{ joint: "Chest_JNT", bow: 7, lower: 4 },
+	{ joint: "Neck_JNT", bow: 7, lower: 5 },
+	{ joint: "Head_JNT", bow: 10, lower: 6 },
+] as const;
+const postures = {
+	bow: { rise: 0.15, hold: 0.6 },
+	lower: { rise: 0.35, hold: 0.75 },
+} as const;
+
+function smooth(x: number) {
+	const t = Math.min(1, Math.max(0, x));
+	return t * t * (3 - 2 * t);
+}
+
+function lean(progress: number, { rise, hold }: (typeof postures)[Posture]) {
+	if (progress < rise) return smooth(progress / rise);
+	if (progress < hold) return 1;
+	return smooth((1 - progress) / (1 - hold));
+}
+
+type Posture = keyof typeof postures;
+
+/** A gesture that an emotion started; it plays to its end whatever happens to the cue. */
+type HeldGesture = { action: AnimationAction; key: string; utterance?: string };
+
+function leaningJoints(root: Object3D) {
+	return leaning.flatMap(({ joint, bow, lower }) => {
+		const bone = root.getObjectByName(joint);
+		return bone?.parent
+			? [{ bone, bow, lower, base: new Quaternion(), applied: false }]
+			: [];
+	});
+}
+
 export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 	const mixer = new AnimationMixer(root);
 	const mouths = mouthTargets(root);
@@ -81,6 +124,14 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 			action.clampWhenFinished = true;
 		}
 	}
+	const sadness = actions.get(motions.downcast);
+	const joints = leaningJoints(root);
+	const frame = root.getObjectByName("Root_JNT") ?? root;
+	const axis = new Vector3();
+	const parentTurn = new Quaternion();
+	const turn = new Quaternion();
+	let posture: Posture = "lower";
+	let held: HeldGesture | undefined;
 	let lastTime = 0;
 	let lastGesture: string | undefined;
 	return {
@@ -93,23 +144,48 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 		) {
 			const dt = Math.min(0.1, Math.max(0, time - lastTime));
 			lastTime = time;
+			// The previous frame's lean is undone for a joint the mixer does not write.
+			for (const joint of joints) {
+				if (joint.applied) joint.bone.quaternion.copy(joint.base);
+				joint.applied = false;
+			}
 			const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
 			const name = motions[emotion ? emotions[emotion] : motion];
 			const gesture =
 				name !== motions.neutral && name !== motions.speaking
 					? actions.get(name)
 					: undefined;
+			const utterance = cue ? (cue.gestureKey ?? cue.key) : undefined;
+			// A still frame, another utterance or thinking cuts the emotion's gesture short.
+			if (
+				held &&
+				(time === 0 ||
+					(cue ? utterance !== held.utterance : motion === "thinking"))
+			)
+				held = undefined;
 			const key = gesture
-				? `${cue?.gestureKey ?? cue?.key ?? "phase"}:${emotion ?? motion}`
+				? `${utterance ?? "phase"}:${emotion ?? motion}`
 				: undefined;
-			if (gesture && key !== lastGesture) gesture.reset().play();
-			lastGesture = key;
+			if (gesture && emotion) {
+				if (key !== held?.key) {
+					gesture.reset().play();
+					held = { action: gesture, key: key!, utterance };
+					if (gesture === sadness)
+						posture = emotion === "apologetic" ? "bow" : "lower";
+					lastGesture = key;
+				}
+			} else if (!held?.action.isRunning()) {
+				if (gesture && key !== lastGesture) gesture.reset().play();
+				lastGesture = key;
+			}
 			const speaking = cue?.speaking ?? (motion === "speaking" || mouth > 0);
-			const target = gesture?.isRunning()
-				? gesture
-				: speaking
-					? actions.get(motions.speaking)
-					: undefined;
+			const target = held?.action.isRunning()
+				? held.action
+				: gesture?.isRunning()
+					? gesture
+					: speaking
+						? actions.get(motions.speaking)
+						: undefined;
 			if (target && !target.isRunning()) target.reset().play();
 
 			// Keep idle ticking under gestures. Blend from all remaining weights on
@@ -133,6 +209,25 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 			if (time === 0) idle.reset();
 			idle.setEffectiveWeight(Math.max(0, 1 - total));
 			mixer.update(dt);
+			if (sadness?.isScheduled()) {
+				const amount =
+					sadness.weight *
+					lean(sadness.time / sadness.getClip().duration, postures[posture]);
+				if (amount > 0) {
+					axis.set(1, 0, 0).applyQuaternion(frame.getWorldQuaternion(turn));
+					for (const joint of joints) {
+						const { bone, base } = joint;
+						base.copy(bone.quaternion);
+						joint.applied = true;
+						bone.parent!.getWorldQuaternion(parentTurn).invert();
+						turn.setFromAxisAngle(
+							axis.clone().applyQuaternion(parentTurn),
+							(amount * joint[posture] * Math.PI) / 180,
+						);
+						bone.quaternion.premultiply(turn);
+					}
+				}
+			}
 			// Authored vowels must not keep moving after playback stops. Preserve
 			// smiles, eyes and brows from the clip on every face/lip mesh.
 			for (const { weights, open, vowels } of mouths) {

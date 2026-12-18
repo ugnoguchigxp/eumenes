@@ -137,15 +137,11 @@ const rows: Row[] = [
 	{
 		kind: "code.task",
 		label: "コード作業",
-		owner: "codex-tasks",
+		owner: "claude-code",
+		revision: 2,
 		actions: ["open", "read"],
 		defaultAction: "read",
-		producedBy: [
-			"codex-tasks.manage",
-			"kanban.manage",
-			"claude-code.request",
-			"cli.run",
-		],
+		producedBy: ["claude-code.request", "cli.run"],
 		summary: "コード作業の依頼と結果",
 	},
 	{

@@ -102,7 +102,7 @@ test("the 15 builtin kinds load with their actions, default and owner", async ()
 			"compute.result": ["計算結果", "compute", "open+read", "read"],
 			capture: ["撮影", "browser", "open+read", "open"],
 			document: ["読み取った文書", "ocr", "open+read", "open"],
-			"code.task": ["コード作業", "codex-tasks", "open+read", "read"],
+			"code.task": ["コード作業", "claude-code", "open+read", "read"],
 			event: ["会話の出来事", "continuity", "read", "read"],
 			scratch: ["一時ファイル", "scratch", "open+read", "open"],
 		});
@@ -156,7 +156,9 @@ test("produces lists the kinds a toolchain creates and the candidate card carrie
 		expect(produces("music.create")).toEqual(["music.track"]);
 		expect(produces("history.research")).toEqual(["report"]);
 		expect(produces("history.research")).toEqual(["report"]);
-		expect(produces("kanban.manage")).toEqual(["code.task"]);
+		expect(produces("kanban.manage")).toEqual([]);
+		expect(produces("codex-tasks.manage")).toEqual([]);
+		expect(produces("claude-code.request")).toEqual(["code.task"]);
 		expect(produces("timers.manage")).toEqual([]);
 		const cards = store.read((db) =>
 			caps.toolchainCandidatesInTransaction(db, {

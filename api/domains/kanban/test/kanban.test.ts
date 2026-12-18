@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
-import { createKanban, migrations, type KanbanService } from "..";
+import { migrations } from "..";
+import { createKanban, type KanbanService } from "../service";
 import { openKanban, stores } from "./kanban.fixture";
 
 let req = 0;

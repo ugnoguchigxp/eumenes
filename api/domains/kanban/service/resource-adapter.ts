@@ -90,7 +90,7 @@ export function createKanbanResourceAdapter(deps: {
 				...refOf(card),
 				adapterRef: KANBAN_SCREEN_ADAPTER_REF,
 				targetRef: card.id,
-				actions: ["open", "read"],
+				actions: ["read"],
 				preview: statusOf(card),
 			};
 		},

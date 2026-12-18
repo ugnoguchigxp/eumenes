@@ -97,6 +97,7 @@ test("audio arrives while the first clause plays; the next starts only at ended 
 	expect(f.hook.result.current.avatarCue).toMatchObject({
 		key: "stream:run:0",
 		gestureKey: "run:run",
+		runId: "run",
 		speaking: false,
 	});
 	await waitFor(() => expect(f.playing).toHaveLength(2));

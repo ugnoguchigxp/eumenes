@@ -73,6 +73,11 @@ export function createWorkspaceSessions(rt: Runtime, sessions: Sessions) {
 		async restartGuarded(id: string, size: TerminalSize) {
 			if (!rt.resolveCommand()) throw new Error("terminal_unavailable");
 			const session = sessions.find(id);
+			if (
+				rt.options.workspace &&
+				!rt.options.workspace.acceptsOwner(session.owner)
+			)
+				throw new Error("terminal_unavailable");
 			const active = restarting.get(id);
 			if (active) return active;
 			if (sessions.isLive(session)) throw new Error("terminal_running");

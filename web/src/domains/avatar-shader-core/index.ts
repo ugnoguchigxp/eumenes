@@ -5,6 +5,7 @@ export {
 	rgbaHex,
 	type AvatarShaderOption,
 } from "./contracts";
+export { smoothVertexNormals } from "./geometry";
 export {
 	AMBIENT_AND_SOFT_CLIP_GLSL,
 	SHARED_LIGHTING_GLSL,

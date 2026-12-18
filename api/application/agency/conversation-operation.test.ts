@@ -294,6 +294,19 @@ test("structured registration, note reading and note display reach the goal stor
 		});
 		expect(f.h.dialogue.answerText(clarified.id)).toBe(question);
 		expect(f.h.dialogue.answerScreenOnly(clarified.id)).toBe(true);
+
+		// Reading or showing the note must not reset the age of the research.
+		const created = f.host
+			.inspect("ao")!
+			.snapshot.notes.find((n) => n.id === noteId)!.at;
+		const age = () =>
+			f.host.conversationAgent.operationContext!("ao")?.notes.find(
+				(n) => n.id === noteId,
+			)?.madeMinutesAgo;
+		await f.advance(created + 3_600_000 - 1 - f.now);
+		expect(age()).toBe(59);
+		await f.advance(1);
+		expect(age()).toBe(60);
 	} finally {
 		await f.close();
 	}

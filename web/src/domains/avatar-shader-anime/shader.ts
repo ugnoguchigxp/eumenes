@@ -4,21 +4,20 @@ import {
 } from "../avatar-shader-core";
 
 export const animeBody = /* glsl */ `
-	// Follow the silhouette with an inner ink line. Limit widening on fine strands.
+	// Silhouettes are inked by the colour-traced hull lines. Only cloth keeps a faint
+	// inner line, to trace folds that never form a silhouette.
 	float slope = fwidth(facing);
-	float edge = 0.19 + min(1.8 * slope, 0.15);
-	#if defined(AVATAR_PART_SKIN) || defined(AVATAR_PART_MAID_SKIN)
-		// More detailed faces have steep normals around the nostrils and lips.
-		edge = min(edge, 0.24);
-	#elif defined(AVATAR_PART_HAIR)
-		edge = min(edge, 0.26);
-	#endif
-	float line = 1.0 - smoothstep(edge - 0.05, edge + 0.10, facing);
+	float line = 0.0;
 	float lightAmount = 1.0;
-	float animeRim = (1.0 - smoothstep(0.22, 0.36, facing))
-		* (0.35 + 0.65 * smoothstep(-0.15, 0.55, key))
-		* smoothstep(-0.40, 0.60, normal.y);
-	vec3 animeRimColor = mix(vec3(0.88, 0.93, 1.0), ambientTint, 0.38) * (1.0 + 0.26 * uAvatarPulse);
+	// Cel rim light: one crisp band on the lit, upward-facing edge, in the hue of the surface.
+	float rimEdge = max(slope, 0.012);
+	float animeRim = (1.0 - smoothstep(0.25 - rimEdge, 0.25 + rimEdge, facing))
+		* smoothstep(0.05, 0.25, key)
+		* smoothstep(-0.10, 0.45, normal.y);
+	vec3 rimHue = base / max(max3(base), 0.05);
+	vec3 animeRimColor = mix(rimHue, vec3(1.0), 0.40)
+		* mix(vec3(0.88, 0.93, 1.0), ambientTint, 0.38)
+		* (1.0 + 0.26 * uAvatarPulse);
 	#if defined(AVATAR_PART_SKIN) || defined(AVATAR_PART_MAID_SKIN)
 		// Soft blush and drawn features come from the mesh. Keep the bridge
 		// of the nose out of the shadow band and warm the shade under the hair.
@@ -33,7 +32,6 @@ export const animeBody = /* glsl */ `
 		paint += vec3(0.055, 0.014, 0.008) * sssBand;
 		paint += animeRimColor * animeRim * 0.10;
 		paint *= mix(vec3(1.0), vec3(1.04, 0.985, 0.965), uAvatarWarmth);
-		line *= 1.0 - smoothstep(0.22, 0.55, slope);
 		#ifdef AVATAR_PART_MAID_SKIN
 			float noseShade = vNose * (1.0 - smoothstep(0.38, 0.85, key));
 			paint *= mix(vec3(1.0), vec3(0.85, 0.72, 0.70), noseShade);
@@ -42,14 +40,11 @@ export const animeBody = /* glsl */ `
 		float light = smoothstep(-0.13, 0.06, key) * smoothstep(0.23, 0.55, shadow);
 		lightAmount = light;
 		vec3 paint = base * 1.04 * mix(vec3(0.86, 0.58, 0.59), vec3(1.0), light) + totalEmissiveRadiance;
-		line = 0.0;
 	#elif defined(AVATAR_PART_EYE)
 		vec3 paint = base * 1.12 + totalEmissiveRadiance;
 		vec3 eyeHalf = normalize(normalize(vec3(-0.32, 0.50, 0.80)) + viewDir);
 		float eyeCatch = smoothstep(0.985, 0.995, max(dot(normal, eyeHalf), 0.0));
 		paint += vec3(0.26, 0.28, 0.32) * eyeCatch;
-		line = 0.0;
-		lightAmount = 1.0;
 	#elif defined(AVATAR_PART_HAIR)
 		float light = smoothstep(0.35, 0.44, key) * smoothstep(0.4, 0.6, shadow);
 		lightAmount = light;
@@ -65,9 +60,8 @@ export const animeBody = /* glsl */ `
 			* (1.0 - smoothstep(0.95, 0.975, bandPos))
 			* light;
 		paint += (base * 0.42 + vec3(0.18, 0.16, 0.15)) * (band * 0.48 + core * 0.35);
-		paint += animeRimColor * animeRim * 0.22;
+		paint += animeRimColor * animeRim * 0.26;
 		paint += totalEmissiveRadiance;
-		line *= 1.0 - smoothstep(0.28, 0.65, slope);
 	#else
 		float light = smoothstep(0.39, 0.46, key) * smoothstep(0.4, 0.6, shadow);
 		lightAmount = light;
@@ -82,23 +76,15 @@ export const animeBody = /* glsl */ `
 		paint += totalEmissiveRadiance * (1.0 + 0.25 * uAvatarPulse);
 		#ifdef AVATAR_PART_DETAIL
 			paint += animeRimColor * animeRim * 0.12;
-			line *= 0.25 * (1.0 - smoothstep(0.18, 0.45, slope));
 		#else
-			paint += animeRimColor * animeRim * 0.26;
-			line *= 1.0 - 0.65 * smoothstep(0.32, 0.72, slope);
+			paint += animeRimColor * animeRim * 0.30;
+			line = 0.40 * (1.0 - smoothstep(0.12, 0.24, facing)) * (1.0 - smoothstep(0.20, 0.55, slope));
 		#endif
 	#endif
 `;
 
 const animeOutput = /* glsl */ `
-	line *= mix(1.0, 0.72, smoothstep(0.35, 0.85, key));
-	#if defined(AVATAR_PART_SKIN) || defined(AVATAR_PART_MAID_SKIN)
-		vec3 ink = paint * vec3(0.32, 0.16, 0.14) + vec3(0.035, 0.014, 0.014);
-	#elif defined(AVATAR_PART_HAIR)
-		vec3 ink = paint * 0.14 + vec3(0.020, 0.012, 0.022);
-	#else
-		vec3 ink = paint * 0.10 + vec3(0.018, 0.010, 0.022);
-	#endif
+	vec3 ink = paint * 0.16 + vec3(0.016, 0.011, 0.026);
 	paint = mix(paint, ink, line);
 	gl_FragColor = vec4(paint, diffuseColor.a);
 `;

@@ -105,12 +105,6 @@ function createIntervalWorkers(s: Services) {
 				),
 			),
 	);
-	// Settles board runs whose result could not be applied, and prunes old runs (hourly).
-	const kanbanMaintenance = intervalLifecycle(
-		"kanban_maintenance",
-		30_000,
-		() => s.toolchain.kanbanRuns.maintain(),
-	);
 	const timerMaintenance = intervalLifecycle("timer_maintenance", 1000, () =>
 		s.timers
 			.maintenance()
@@ -136,7 +130,6 @@ function createIntervalWorkers(s: Services) {
 		reportDelivery,
 		taskMaintenance,
 		storeRetention,
-		kanbanMaintenance,
 		timerMaintenance,
 		drawingMaintenance,
 		browserSweep,
@@ -163,7 +156,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		reportDelivery,
 		taskMaintenance,
 		storeRetention,
-		kanbanMaintenance,
 		timerMaintenance,
 		drawingMaintenance,
 		browserSweep,
@@ -212,10 +204,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{
 			name: "shell_recovery",
 			recover: () => s.toolchain.shell.recover(),
-		},
-		{
-			name: "kanban_recovery",
-			recover: () => s.toolchain.kanbanRuns.recover(),
 		},
 		{
 			name: "steward_recovery",
@@ -311,10 +299,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 			start: () => timerMaintenance.start?.(),
 		},
 		{ name: "browser_sweep_start", start: () => browserSweep.start?.() },
-		{
-			name: "kanban_maintenance_start",
-			start: () => kanbanMaintenance.start?.(),
-		},
 		{ name: "memory_host_start", start: () => s.memoryHost.start() },
 		// Bring-up order of the resources; closed in reverse.
 		{ name: "store", close: () => s.store.close() },
@@ -375,7 +359,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 				s.registeredGoals.progress.close();
 			},
 		},
-		{ name: "kanban", close: () => s.toolchain.kanbanRuns.disconnect() },
 		{ name: "shell", close: () => s.toolchain.shell.closeAll() },
 		{ name: "terminals", close: () => s.toolchain.terminals.closeAll() },
 		{
@@ -398,7 +381,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "store_retention", close: () => storeRetention.idle() },
 		googleMaintenance,
 		{ name: "timer_maintenance", close: () => timerMaintenance.idle() },
-		{ name: "kanban_maintenance", close: () => kanbanMaintenance.idle() },
 		{
 			name: "timers",
 			close: () => {
@@ -406,7 +388,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 				taskMaintenance.stop();
 				storeRetention.stop();
 				timerMaintenance.stop();
-				kanbanMaintenance.stop();
 				browserSweep.stop();
 				vectorRefresh.stop();
 			},

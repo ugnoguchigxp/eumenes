@@ -9,10 +9,6 @@ import { createTerminals } from "../../domains/terminals";
 import { searchThenDelegate } from "../toolchain/conversation-script.fixture";
 import { harness } from "../toolchain/toolchain.fixture";
 import { configureDevelopmentSupervision } from "./development-supervision-host";
-import { createKanbanExecutorRegistry } from "./kanban-executors";
-import { createKanbanAdapter } from "./kanban-adapter";
-import { extendKanbanAdapter } from "./kanban-shared-adapter";
-import { supervisionOperation } from "./supervision-board";
 import type { Messages } from "../../domains/inference/contracts";
 
 export const verifyRequest = "集計の固定試験を実行して結果を確認してください。";
@@ -39,16 +35,6 @@ export type ParallelSnapshot = {
 	parents: NonNullable<
 		ReturnType<DevelopmentSupervisionService["progressInTransaction"]>
 	>[];
-	board: {
-		supervisedRows: {
-			taskId: string;
-			parentRevision: number;
-			revision: number;
-			reason: string;
-			state: string;
-			outcome?: string;
-		}[];
-	} | null;
 	previews: { id: string; markdown: string }[];
 };
 
@@ -290,7 +276,6 @@ async function launch(
 		markdown: localArchive,
 		memory: true,
 		webNote: {},
-		kanban: true,
 		terminals: (store) =>
 			createTerminals({
 				store,
@@ -382,14 +367,6 @@ async function launch(
 			supervisionSkillCurrentInTransaction: () => false,
 		},
 	});
-	const board = extendKanbanAdapter(
-		createKanbanAdapter(h.kanban!, { runnable: () => false }),
-		{
-			kanban: h.kanban!,
-			registry: createKanbanExecutorRegistry([]),
-			supervision: () => supervisor,
-		},
-	);
 	h.toolchain.claudeCode.start();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
@@ -405,16 +382,10 @@ async function launch(
 				const requestId = crypto.randomUUID();
 				return Response.json(
 					await h.store.write((db) =>
-						board.invokeInTransaction(db, {
-							operationName: supervisionOperation,
-							input,
-							requestId,
-							issuedAt: new Date().toISOString(),
-							origin: {
-								kind: "ui",
-								scope: "isolated-supervision",
-								actionRequestId: requestId,
-							},
+						supervisor.controlFromBoardInTransaction(db, {
+							...input,
+							operationId: requestId,
+							conversationId: "development",
 						}),
 					),
 				);
@@ -443,9 +414,6 @@ async function launch(
 						rows,
 						parents,
 						previews,
-						board:
-							(board.sourceInTransaction(db, "query:kanban.board@3", undefined)
-								?.data as ParallelSnapshot["board"]) ?? null,
 					};
 				}),
 			);
