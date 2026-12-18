@@ -51,6 +51,11 @@ test("a process starts with the catalog the CLI lists under the same home and lo
 			search: "this",
 		});
 		await agents.run(codexCall([user("lookup")], { nativeWebSearch: true }));
+		const starts = await codex.of("thread/start");
+		expect(starts.map((start) => start.params.config.tools)).toEqual([
+			{ experimental_request_user_input: { enabled: false } },
+			undefined,
+		]);
 		const [listed] = await codex.of("catalog");
 		expect(await codex.of("catalog")).toHaveLength(1);
 		expect(listed!.params).toEqual({

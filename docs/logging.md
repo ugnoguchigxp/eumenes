@@ -187,9 +187,11 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 
 | イベント（info） | 項目 | 内容 |
 | --- | --- | --- |
-| `inference.codex_thread` | `mode` | `new`（スレッドを作って全部を送る）・`append`（スレッドに載っている分の続きなので、増えた分だけを送る）・`reset`（スレッドを先頭まで巻き戻して全部を送る）。呼出しごとに1行 |
+| `inference.codex_thread` | `mode`・`sdkThreadSlot`・`sdkThreadIdleMs` | `new`（スレッドを作る）・`append`（続きだけを送る）・`reset`（先頭に戻して全部を送る）。呼出しごとに1行。番号は同一起動内だけの連番で、前回解放から再取得までのミリ秒は再利用時だけ記録する |
 | | `count` | その時点で生きているスレッド数（使用中を含む。上限は全体で32、同じ先頭の空きは2） |
 | | `attemptId`・`connectionId` | 呼出しの試行と保存済み接続の ID |
+| | `outcome=prepared` | 先に巻戻しを始めた本文用スレッドを取得した。接続準備の完了や入力キャッシュの読取を表す値ではない |
+| `inference.codex_reply_preparation` | `attemptId`・`sdkThreadSlot` | 着手判定の入力開始通知を受け、同じ会話の直前の本文用スレッドの巻戻しを開始。試行は着手判定側、スレッド番号は本文側。判定の結果や取消によってはそのターンでは使用しない |
 | `inference.codex_process` | `outcome` | `started`（ハンドシェイクまで終わった）・`exited` |
 | | `count` | その時点で生きているプロセス数 |
 | | `exitCode`・`processSignal` | `exited` のとき、分かる場合だけ |
@@ -208,6 +210,8 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 読み方:
 
 - `append` は同じ推論要求で、保持済みの入力と直前に返した応答・ツール呼出しが今回の先頭に一致するときに使います。別の発話で推論要求が変われば、同じ会話でも `reset` で先頭のキャッシュを使える場合があります。`new` が続く場合は、先頭（モデル・system・ツール一覧・出力 schema・思考量）と利用できるスレッドの有無を確認します。`append` の `usage` はその呼出しの消費量（スレッドの累計の差）です。
+- Codex の通常の推論では、主会話・専門担当・背景処理ともに `thread/start` で `tools.experimental_request_user_input.enabled=false` を指定し、Codex 組み込みの質問ツールを入力から外します。Eumenes の指示・ツール一覧・出力形式は維持します。主会話のスレッドは、同じ接続で指示が一致しても他の処理と分けます。
+- 組み込み Web 検索を明示した呼び出し（`nativeWebSearch: true`）は検索専用の設定を使います。別経路で SDK を直接使う `web.note` と `inspect.source` も、それぞれ検索とソース調査に必要なツールを維持します。
 - 主会話の返答で、選ばれたスレッドがその会話の前回のスレッドと異なる場合は、前のセッションまでの原文を圧縮要約に置き換えてから送ります。履歴の境界を進めた回は `dialogue.input_cut` の `reason=codex_thread_changed` と、デバッグパネルの送信入力から確認できます。`inference.input_sections` は主会話の返答でこの処理を済ませた入力を計測します。
 - 同じ `attemptId` に複数の `inference.codex_usage_updated` があれば、SDKターン内で利用量が複数回増えています。消費量は最後の累計を使い、キャッシュで引き継いだ入力を比較するときは各モデル応答の確定値を使います。Codexが報告しなかった値は省略します。
 - `exited` の直後の呼出しは、新しいプロセスで `new` から始まります（スレッドは作り直し）。`count: 0` の `exited` は最後のプロセスの終了で、そのときホームは空にされます。10分使われなかった後の `exited`（スレッドがなくなったための停止）は正常です。

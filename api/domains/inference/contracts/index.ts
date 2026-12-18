@@ -126,6 +126,10 @@ export interface BackgroundControl {
  * `auxiliary` (default): a one-shot call.
  */
 export type CallSession = {
+	/** Host-assigned input shape. Distinct from the stage that may prepare another thread. */
+	codexFrame?: "intake" | "reply";
+	/** Main conversation only. May overlap the preceding reply's revert with intake. */
+	codexStage?: "intake" | "reply";
 	/** Render the admitted conversation after fitting, including any thread change. */
 	codexLog?: {
 		render(messages: Messages): string;

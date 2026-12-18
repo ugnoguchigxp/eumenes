@@ -26,6 +26,7 @@ import type { CloudAgentCall } from "../adapters/cloud-agent-shared";
 import type { CloudAgents } from "../adapters/cloud-agents";
 import { REASONING_ALLOWANCE_TOKENS } from "../service/attempt-work";
 import type { ConnectionModelsService } from "../service/connection-models";
+import { fakeCodex } from "./codex.fixture";
 
 type CloudAgentResult = Awaited<ReturnType<CloudAgents["run"]>>;
 
@@ -52,7 +53,7 @@ const tools = [
 
 /** Settings saved as cloud-only on a Codex SDK connection (the conversation's cloud route), the request captured from them. */
 async function setup(
-	result: CloudAgentResult,
+	result: CloudAgentResult | CloudAgents["run"],
 	route: {
 		mode?: "cloud-only" | "larm-preferred";
 		localStream?: LarmPort["answerStream"];
@@ -131,7 +132,7 @@ async function setup(
 		cloudAgents: {
 			run: async (call) => {
 				calls.push(call);
-				return result;
+				return typeof result === "function" ? result(call) : result;
 			},
 		},
 	});
@@ -208,6 +209,49 @@ test("a main streamed call on a cloud-only Codex SDK route passes the saved leve
 			tools,
 		});
 	}
+});
+
+test("all ordinary Codex calls omit request_user_input while main threads stay separate", async () => {
+	const codex = await fakeCodex();
+	cleanup.push(codex.cleanup);
+	const h = await setup(codex.agents(codex.host()).run);
+	const agentSession = { conversationId: "conversation", agentId: "agent" };
+	for (const session of [
+		{ sessionRole: "subagent", taskId: "fixture-child" },
+		{ sessionRole: "main" },
+		{ sessionRole: "auxiliary", onConversation: true },
+		{ sessionRole: "auxiliary", yields: true },
+		undefined,
+		{ sessionRole: "main", agentSession, codexStage: "intake" },
+		{ sessionRole: "main", agentSession, codexStage: "reply" },
+	] as const)
+		await h.inference.executeStream(
+			await h.request(),
+			messages,
+			AbortSignal.timeout(5000),
+			() => {},
+			undefined,
+			undefined,
+			session,
+		);
+	const spawns = await codex.of("spawn");
+	expect(spawns).toHaveLength(1);
+	expect(spawns[0]!.params.argv.join(" ")).not.toContain(
+		"experimental_request_user_input",
+	);
+	const starts = await codex.of("thread/start");
+	expect(starts).toHaveLength(2);
+	for (const start of starts)
+		expect(start.params).toMatchObject({
+			baseInstructions: "system",
+			config: {
+				tools: { experimental_request_user_input: { enabled: false } },
+			},
+		});
+	const ids = (await codex.of("turn/start")).map((r) => r.params.threadId);
+	const [other, main] = ids;
+	expect(other).not.toBe(main);
+	expect(ids).toEqual([other, main, other, other, other, main, main]);
 });
 
 test("a cloud call of any role thinks at the saved level, the settings' default when none was chosen", async () => {

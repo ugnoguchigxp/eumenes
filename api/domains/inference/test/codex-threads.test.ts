@@ -865,3 +865,65 @@ test("cross-turn reset picks the idle thread with the longest matching message p
 		await codex.cleanup();
 	}
 });
+
+test("a confirmed intake can prepare only the paired reply, without another model turn, even on cancellation", async () => {
+	const events = capture();
+	const codex = await fakeCodex();
+	const cancel = new AbortController();
+	try {
+		const agents = codex.agents(codex.host());
+		const call = (
+			stage: "intake" | "reply",
+			requestId: string,
+			signal?: AbortSignal,
+		) =>
+			agents.run({
+				...codexCall([user("current " + requestId)], {
+					requestId,
+					connectionId: "test",
+					codexDialogue: { stage, conversationId: "never-transmit-this" },
+					...(signal ? { signal } : {}),
+				}),
+				messages: [
+					{ role: "system" as const, content: "instructions " + stage },
+					user("current " + requestId),
+				],
+			});
+		await call("intake", "one");
+		await call("reply", "one");
+		await codex.behave({ hang: true });
+		const pending = call("intake", "two", cancel.signal);
+		pending.catch(() => {});
+		await waitFor(async () => (await codex.of("turn/start")).length === 3);
+		const turns = await codex.of("turn/start");
+		expect(turns).toHaveLength(3);
+		expect(
+			(await codex.of("thread/revert")).map((x) => x.params.threadId),
+		).toEqual(turns.slice(0, 2).map((x) => x.params.threadId));
+		expect(events("inference.codex_reply_preparation")).toHaveLength(1);
+		cancel.abort(new Error("stopped_by_user"));
+		await expect(pending).rejects.toThrow("stopped_by_user");
+		await codex.behave({});
+		await call("intake", "three");
+		await call("reply", "three");
+		const sent = await codex.of("turn/start");
+		expect(sent).toHaveLength(5);
+		expect(sent.at(-1)!.params.threadId).toBe(turns[1]!.params.threadId);
+		expect(sentText(sent.at(-1)!)).toBe("current three");
+		expect(
+			(await codex.of("thread/revert")).filter(
+				(r) => r.params.threadId === turns[1]!.params.threadId,
+			),
+		).toHaveLength(1);
+		expect(JSON.stringify(await codex.requests())).not.toContain(
+			"never-transmit-this",
+		);
+		expect(events("inference.codex_thread").at(-1)).toMatchObject({
+			mode: "reset",
+			outcome: "prepared",
+		});
+	} finally {
+		cancel.abort();
+		await codex.cleanup();
+	}
+});

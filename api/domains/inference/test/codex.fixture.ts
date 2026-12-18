@@ -11,6 +11,7 @@ export type FakeBehavior = {
 	text?: string;
 	/** `turn/start` receives no RPC reply. */
 	ignoreStart?: boolean;
+	compact?: boolean;
 	/** The turn never ends by itself; `turn/interrupt` ends it. */
 	hang?: boolean;
 	/** With `hang`: the agent message streamed so far, as one piece. */
@@ -123,6 +124,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		const turnId = "turn-" + ++n;
 		t.turns.push(turnId);
 		out({ id: m.id, result: { turn: { id: turnId } } });
+		if (b.compact) out({method:"thread/compacted",params:{threadId:m.params.threadId,turnId}});
+		out({ method: "item/started", params: { threadId: m.params.threadId, turnId, item: { type: "userMessage" } } });
 		if (b.exit) process.exit(3);
 		if (b.hang) {
 			if (b.partial) out({ method: "item/agentMessage/delta", params: { threadId: m.params.threadId, turnId, itemId: "m", delta: b.partial } });

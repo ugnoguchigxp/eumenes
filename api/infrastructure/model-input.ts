@@ -47,6 +47,12 @@ export const modelInputSchema = z.object({
 			mode: z.enum(["new", "append", "reset", "resume"]),
 			instructions: z.string(),
 			prompt: z.string(),
+			additionalContext: z
+				.record(
+					z.string(),
+					z.object({ kind: z.literal("untrusted"), value: z.string() }),
+				)
+				.optional(),
 			carried: z.number().int().nonnegative(),
 			images: z.array(image),
 		})

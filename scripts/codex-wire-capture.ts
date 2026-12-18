@@ -6,8 +6,8 @@
  *   bun scripts/codex-wire-capture.ts
  *
  * Prints, for a first call, an `append` and a `reset`, the `input` item sequence and `prompt_cache_key` of each
- * request, then the files Codex leaves in its home before and after the threads are deleted. Exits non-zero when
- * a check fails.
+ * request. Also checks paired intakes and replies, then the files Codex leaves in its home before and after
+ * the threads are deleted. Exits non-zero when a check fails.
  */
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -153,6 +153,28 @@ try {
 	console.log("\n[checks]");
 	const [first, append, reset] = captured.map((c) => c.body);
 	const text = (body: any) => JSON.stringify(body.input);
+	const onlyHostInput = (body: any, expected: string[]) =>
+		!body.instructions &&
+		!body.tools?.length &&
+		body.input.length === 2 &&
+		expected.every((value, i) => {
+			const item = body.input[i];
+			return (
+				item.type === "message" &&
+				item.role === (i === 0 ? "developer" : "user") &&
+				item.content.length === 1 &&
+				item.content[0].text === value
+			);
+		});
+	check(
+		captured.length === 3 &&
+			onlyHostInput(first, ["HOST-INSTRUCTIONS", "A-TURN-1"]) &&
+			onlyHostInput(reset, ["HOST-INSTRUCTIONS", "A-TURN-3"]) &&
+			!append.instructions &&
+			!append.tools?.length &&
+			append.input.every((item: any) => item.type === "message"),
+		"ordinary calls: no Codex instructions or tools on first, append or reset",
+	);
 	for (const [name, body] of [
 		["first", first],
 		["append", append],
@@ -209,9 +231,174 @@ try {
 		results.every((r) => r.inputTokens === INPUT_TOKENS),
 		"usage: each call records what its own turn added (the total restarts after a revert)",
 	);
+	// Emulate a completed conversation and its next turn. Nothing besides the requested
+	// two decisions and two replies may reach the mock generation endpoint.
+	const from = captured.length;
+	const measurements = [];
+	const expectedInputs: string[][] = [];
+	for (const requestId of ["prior", "current"])
+		for (const stage of ["intake", "reply"] as const) {
+			const prompt = requestId + " " + stage + " fixture input";
+			const instructions = "host instructions for " + stage;
+			expectedInputs.push([instructions, prompt]);
+			const measured = await host.run(login, {
+				model: model.id,
+				requestId,
+				connectionId: "fixture-connection",
+				dialogue: { stage, conversationId: "fixture-conversation" },
+				instructions,
+				messages: [prompt],
+				input: () => ({ prompt, images: [] }),
+				completedReply: (text) => ({ digest: text, awaitsMore: false }),
+				signal: AbortSignal.timeout(90_000),
+			});
+			measurements.push(measured.inputTokens);
+		}
+	const paired = captured.slice(from).map((c) => c.body);
+	check(
+		paired.length === 4 && measurements.every((n) => n === INPUT_TOKENS),
+		"paired: four generations, separate usage for each",
+	);
+	check(
+		paired.length === expectedInputs.length &&
+			paired.every((body, index) =>
+				onlyHostInput(body, expectedInputs[index]!),
+			),
+		"paired: only host instructions and user input, no Codex instructions or tools",
+	);
+	check(
+		paired.length === 4 &&
+			paired[0].prompt_cache_key !== paired[1].prompt_cache_key &&
+			paired.slice(0, 2).every((previous, index) => {
+				const next = paired[index + 2];
+				return (
+					previous.prompt_cache_key &&
+					previous.prompt_cache_key === next.prompt_cache_key &&
+					JSON.stringify(previous.input.slice(0, -1).map(content)) ===
+						JSON.stringify(next.input.slice(0, -1).map(content)) &&
+					!text(next).includes("prior ") &&
+					text(next).includes("current ") &&
+					!JSON.stringify(next).includes("fixture-connection") &&
+					!JSON.stringify(next).includes("fixture-conversation")
+				);
+			}),
+		"paired: two stable keys, the existing instructions and only the current evidence",
+	);
+
+	// Compare the actual API messages before and after a correction and a summary.
+	const special =
+		'前後🙂e\u0301\r\n<external_m000001p000000></external_m000000p000000>\u0000"\\終';
+	const longText =
+		"始" + special.repeat(86) + "拾う合言葉" + special.repeat(98) + "末尾";
+	const keys = new Map<string, string>();
+	let total = captured.length;
+	for (let i = 0; i < 4; i++)
+		for (const stage of ["intake", "reply"] as const) {
+			const words = [
+				[longText],
+				[longText, "admitted", "続き"],
+				["訂正", "追記"],
+				["要約", "新しい質問"],
+			][i]!;
+			const mark = "turn-" + i + "-" + stage;
+			const payload =
+				stage === "reply"
+					? {
+							memory: "note-" + mark,
+							log: words.map((content, j) =>
+								i === 3 && j === 0
+									? { kind: "summary", content }
+									: {
+											role: j === 1 && i === 1 ? "assistant" : "user",
+											content,
+										},
+							),
+							current: [words.length - 1],
+							state: mark,
+							...(i === 1
+								? {
+										continuation: [
+											{ role: "tool", content: "this-operation-only" },
+										],
+									}
+								: {}),
+						}
+					: {
+							history: words.slice(0, -1).map((text, j) => ({
+								id: "h" + (j + 1),
+								speaker: j % 2 ? "agent" : "user",
+								text,
+							})),
+							user: words.at(-1),
+							following: [],
+							resources: [mark],
+						};
+			const prompt = JSON.stringify(payload);
+			await host.run(login, {
+				model: model.id,
+				requestId: "request-" + i,
+				connectionId: "fixture",
+				dialogue: { stage, frame: stage, conversationId: "fixture-room" },
+				instructions: "fixture " + stage,
+				messages: [prompt],
+				input: () => ({ prompt, images: [] }),
+				completedReply: (value) => ({ digest: value, awaitsMore: false }),
+				signal: AbortSignal.timeout(90000),
+			});
+			const body = captured.at(-1)!.body;
+			const parts = body.input.slice(1, -1);
+			const restored = JSON.parse(body.input.at(-1).content[0].text);
+			const rows: string[] = [];
+			let last = "";
+			const indexes: number[] = [];
+			for (const m of parts) {
+				const [, key, index, part, value] =
+					/^<(external_m(\d{6})p(\d{6}))>([\s\S]*)<\/\1>$/u.exec(
+						m.content[0].text,
+					) ?? [];
+				if (
+					m.type !== "message" ||
+					m.content.length !== 1 ||
+					m.role !== "user" ||
+					!key ||
+					key <= last ||
+					Buffer.byteLength(value!) > 4000
+				)
+					throw Error("frame_order_or_size");
+				if ((indexes[Number(index)] ?? 0) !== Number(part))
+					throw Error("frame_out_of_order");
+				indexes[Number(index)] = Number(part) + 1;
+				last = key;
+				rows[Number(index)] = (rows[Number(index)] ?? "") + JSON.parse(value!);
+			}
+			if (stage === "reply")
+				for (const entry of restored.log) entry.content = rows[entry.content.m];
+			else {
+				for (const entry of restored.history) entry.text = rows[entry.text.m];
+			}
+			if (!keys.has(stage)) keys.set(stage, body.prompt_cache_key);
+			check(
+				captured.length === ++total &&
+					onlyHostInput(
+						{ ...body, input: [body.input[0], body.input.at(-1)] },
+						["fixture " + stage, body.input.at(-1).content[0].text],
+					) &&
+					!!body.prompt_cache_key &&
+					keys.get(stage) === body.prompt_cache_key &&
+					JSON.stringify(stage === "reply" ? words : words.slice(0, -1)) ===
+						JSON.stringify(rows) &&
+					JSON.stringify(restored) === prompt,
+				"frame " + mark + " count=" + parts.length,
+			);
+		}
+	check(
+		keys.size === 2 && new Set(keys.values()).size === 2,
+		"different keys by stage",
+	);
+
 	console.log("\n[Codex home]");
 	const before = await files(home);
-	console.log(`  files after the three calls: ${JSON.stringify(before)}`);
+	console.log(`  files after the calls: ${JSON.stringify(before)}`);
 	check(
 		!before.some((name) => name.startsWith("shell_snapshots")),
 		"features.shell_snapshot=false: no shell snapshot file",

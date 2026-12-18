@@ -14,8 +14,10 @@ import { readBounded } from "../../../infrastructure/bounded-read";
 import {
 	exchangeEnd,
 	estimateMessageTokens,
+	estimateTextTokens,
 	OUTPUT_RESERVE_DEFAULT_TOKENS,
 } from "../../../infrastructure/context-budget";
+import { estimateCodexFrameTokens } from "../adapters/codex-message-frames";
 import { getLogger } from "../../../infrastructure/logger";
 import { measureSyncStage } from "../../../infrastructure/performance";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
@@ -80,6 +82,7 @@ function fitMessages(
 	resource: Resource,
 	input: Messages,
 	context?: NonNullable<CallSession["context"]>,
+	framedIntake = false,
 ) {
 	const messages = [...input];
 	const window = resource.contextWindow ?? 0;
@@ -92,6 +95,16 @@ function fitMessages(
 	if (input.some((m) => m.images?.length))
 		return { messages, reserve, context };
 	const sizes = messages.map((message) => estimateMessageTokens([message]));
+	// A silent decision has a single, indivisible user message. Count its envelopes too.
+	if (framedIntake) {
+		const prompt = messages.at(-1)!.content;
+		sizes.push(
+			Math.max(
+				0,
+				estimateCodexFrameTokens(prompt, "intake") - estimateTextTokens(prompt),
+			),
+		);
+	}
 	let tokens = sizes.reduce((sum, size) => sum + size, 0);
 	let split = context;
 	if (row.contextPolicy !== "exact") {
@@ -260,7 +273,13 @@ async function agentRequest(
 		env.contextWindows?.window(connection, resource) ?? resource.contextWindow;
 	const fit = (messages: Messages, context?: CallSession["context"]) =>
 		measureSyncStage("inference", "context_fit", () =>
-			fitMessages(row, { ...resource, contextWindow }, messages, context),
+			fitMessages(
+				row,
+				{ ...resource, contextWindow },
+				messages,
+				context,
+				connection.kind === "codex-sdk" && role?.codexFrame === "intake",
+			),
 		);
 	const fitted = fit(input, role?.context);
 	const prepare = connection.kind === "codex-sdk" && role?.prepareCodexInput;
@@ -288,6 +307,15 @@ async function agentRequest(
 		auth: connection.auth,
 		nativeWebSearch,
 		messages: fitted.messages,
+		...(connection.kind === "codex-sdk" && role?.sessionRole === "main"
+			? {
+					codexDialogue: {
+						stage: role.codexStage,
+						frame: role.codexFrame,
+						conversationId: role.agentSession?.conversationId,
+					},
+				}
+			: {}),
 		...(role?.codexLog ? { codexLog: role.codexLog } : {}),
 		...(prepare
 			? {

@@ -63,14 +63,26 @@ test("the Codex input shows tool definitions and output format before the messag
 			mode: "reset",
 			carried: 0,
 			instructions: "指示本文",
-			prompt: "以前の発言",
+			additionalContext: {
+				m000000p000000: {
+					kind: "untrusted",
+					value: JSON.stringify("以前の発言"),
+				},
+			},
+			prompt: '{"user":{"m":0}}',
 			images: [],
 		},
 	};
 
 	render(<ContextInputDetail capture={capture} />);
 	const messages = screen.getByRole("list", { name: "SDK 変換前のメッセージ" });
-	for (const label of ["ツール定義", "出力形式"]) {
+	expect(
+		screen
+			.getByText('"以前の発言"')
+			.compareDocumentPosition(screen.getByText('{"user":{"m":0}}')) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	for (const label of ["ツール定義", "出力形式", "m000000p000000"]) {
 		expect(
 			screen.getByText(label).compareDocumentPosition(messages) &
 				Node.DOCUMENT_POSITION_FOLLOWING,

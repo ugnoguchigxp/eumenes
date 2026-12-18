@@ -7,6 +7,8 @@ import type { InferenceMemoryLedger } from "./memory-ledger";
 
 /** A call's resolved session lifetime (LLM calls only). */
 export type CallSessionRole = {
+	codexStage?: CallSession["codexStage"];
+	codexFrame?: CallSession["codexFrame"];
 	codexLog?: CallSession["codexLog"];
 	observeInput?: CallSession["observeInput"];
 	prepareCodexInput?: CallSession["prepareCodexInput"];
@@ -90,6 +92,8 @@ export function resolveSession(
 			given?.taskId ||
 			given?.context ||
 			given?.codexLog ||
+			given?.codexStage ||
+			given?.codexFrame ||
 			given?.prepareCodexInput ||
 			given?.refs ||
 			given?.outputSchema !== undefined ||
@@ -129,7 +133,10 @@ export function resolveSession(
 			!controlSchemaAllowed) ||
 		(given?.target !== undefined && sessionRole !== "main") ||
 		(given?.retainRequest !== undefined && sessionRole !== "main") ||
-		((given?.codexLog || given?.prepareCodexInput !== undefined) &&
+		((given?.codexLog ||
+			given?.codexStage ||
+			given?.codexFrame ||
+			given?.prepareCodexInput !== undefined) &&
 			sessionRole !== "main") ||
 		(given?.emotionMarks !== undefined &&
 			(sessionRole !== "main" || !validMarks(given.emotionMarks))) ||
@@ -166,6 +173,8 @@ export function resolveSession(
 	return {
 		sessionRole,
 		...(given?.codexLog ? { codexLog: given.codexLog } : {}),
+		...(given?.codexStage ? { codexStage: given.codexStage } : {}),
+		...(given?.codexFrame ? { codexFrame: given.codexFrame } : {}),
 		...(given?.observeInput ? { observeInput: given.observeInput } : {}),
 		...(given?.prepareCodexInput
 			? { prepareCodexInput: given.prepareCodexInput }

@@ -30,6 +30,7 @@ export type AgentSessionCall = {
 	drop(): Promise<void>;
 };
 export type CloudAgentCall = {
+	codexDialogue?: import("./codex-app-server").CodexTurn["dialogue"];
 	codexLog?: import("../contracts").CallSession["codexLog"];
 	observeInput?: import("../../../infrastructure/model-input").ObserveModelInput;
 	onInput?: (messages: Messages) => void;

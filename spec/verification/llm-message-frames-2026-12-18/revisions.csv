@@ -1,0 +1,10 @@
+arm,probe,cancelledAfterSend,cancelledAnswer,correct,intakes,oldAnswer,oldInReplyInput,newInReplyInput,completeEditedText,mode,parts
+A,edited,1,0,1,1,0,0,1,1,reset,0
+A,recall,1,0,1,1,0,0,1,1,reset,0
+A,cleared,1,0,1,1,0,0,0,0,reset,0
+I,edited,1,0,1,1,0,0,1,1,reset,5
+I,recall,1,0,1,1,0,0,1,1,reset,7
+I,cleared,1,0,1,1,0,0,0,0,reset,1
+J,edited,1,0,1,1,0,0,1,1,reset,5
+J,recall,1,0,1,1,0,0,1,1,reset,7
+J,cleared,1,0,1,1,0,0,0,0,reset,1

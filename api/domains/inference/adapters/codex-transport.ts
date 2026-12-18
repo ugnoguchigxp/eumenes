@@ -340,7 +340,8 @@ function spawnProcess(
 			return;
 		}
 		const event = value.params as
-			{ threadId?: unknown; item?: { type?: unknown } } | undefined;
+			| { threadId?: unknown; turnId?: unknown; item?: { type?: unknown } }
+			| undefined;
 		const channel =
 			typeof event?.threadId === "string"
 				? channels.get(event.threadId)
@@ -355,6 +356,16 @@ function spawnProcess(
 				channel.echoRemaining -= bytes;
 				if (bytes > channel.echoFrameLimit || channel.echoRemaining < 0)
 					channel.handler.fail(fail("output_limit"));
+				else if (
+					value.method === "item/started" &&
+					typeof event.turnId === "string"
+				) {
+					// Keep the reflected prompt out of the output stream. Only forward its start marker.
+					channel.handler.notify("item/started", {
+						turnId: event.turnId,
+						item: { type: "userMessage" },
+					});
+				}
 				return;
 			}
 			channel.received += bytes;
@@ -424,7 +435,7 @@ function spawnProcess(
 		try {
 			await request("initialize", {
 				clientInfo: { name: "eumenes", title: "Eumenes", version: "1" },
-				capabilities: null,
+				capabilities: { experimentalApi: true },
 			});
 		} catch (error) {
 			die(error instanceof Error ? error : fail("codex_unavailable"));

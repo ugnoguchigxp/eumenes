@@ -62,6 +62,16 @@ export function ContextInputDetail({ capture }: { capture: ContextCapture }) {
 					</summary>
 					<p>適用された指示</p>
 					<pre>{input.sdk.instructions}</pre>
+					{Object.entries(input.sdk.additionalContext ?? {}).map(
+						([name, fragment]) => (
+							<div key={name}>
+								<p>
+									発言の断片 <code>{name}</code>
+								</p>
+								<pre>{fragment.value}</pre>
+							</div>
+						),
+					)}
 					<p>今回渡した文面</p>
 					<pre>{input.sdk.prompt}</pre>
 					{input.sdk.images.map(({ mime, width, height, bytes }, i) => (

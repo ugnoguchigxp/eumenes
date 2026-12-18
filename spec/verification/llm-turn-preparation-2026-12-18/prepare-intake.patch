@@ -1,0 +1,303 @@
+--- a/api/domains/inference/adapters/codex-threads.ts
++++ b/api/domains/inference/adapters/codex-threads.ts
+@@ -115,6 +115,35 @@
+ 	entry.firstTurnId = null;
+ 	entry.continuation = undefined;
+ 	entry.totals = emptyTotals;
++}
++
++/** Match before checking availability: a busy duplicate still makes the pair ambiguous. */
++function availablePeer(
++	entries: ReadonlySet<Entry>,
++	stage: DialogueUse["stage"],
++	owner: DialogueUse,
++	rpc: CodexRpc,
++) {
++	const matches = [...entries].filter(
++		(e) =>
++			e.rpc === rpc &&
++			e.lastDialogue?.stage === stage &&
++			e.lastDialogue.scope === owner.scope &&
++			e.lastDialogue.requestId === owner.requestId,
++	);
++	const peer = matches[0];
++	if (
++		!peer ||
++		matches.length !== 1 ||
++		peer.busy ||
++		peer.doomed ||
++		peer.preparing ||
++		!peer.firstTurnId ||
++		!peer.continuation ||
++		peer.continuation.awaitsMore
++	)
++		return;
++	return peer;
+ }
+ 
+ /** Keep lease selection independent of the timing of a thread's revert. */
+@@ -225,42 +254,32 @@
+ 		return done;
+ 	}
+ 
+-	/** Only the completed final reply paired with this intake's previous request.
+-	 * No user input is sent, no thread is created and normal lease selection still applies. */
+-	function prepareReply(
+-		previous: DialogueUse,
++	/** Revert only a completed peer of this exact request. The next lease must still
++	 * select the same identity and rebuild its input from current evidence. */
++	function preparePeer(
++		stage: DialogueUse["stage"],
++		owner: DialogueUse,
+ 		rpc: CodexRpc,
+ 		attemptId?: string,
+ 	) {
+-		const replies = [...entries].filter(
+-			(e) =>
+-				e.rpc === rpc &&
+-				e.lastDialogue?.stage === "reply" &&
+-				e.lastDialogue.scope === previous.scope &&
+-				e.lastDialogue.requestId === previous.requestId,
+-		);
+-		const reply = replies[0];
++		const peer = availablePeer(entries, stage, owner, rpc);
+ 		if (
+-			!reply ||
+-			replies.length !== 1 ||
+-			reply.busy ||
+-			reply.doomed ||
+-			reply.preparing ||
+-			!reply.firstTurnId ||
+-			!reply.continuation ||
+-			reply.continuation.awaitsMore ||
+-			now() - reply.idleSince >= idleMs ||
+-			now() - reply.created >= maxAgeMs
++			!peer ||
++			now() - peer.idleSince >= idleMs ||
++			now() - peer.created >= maxAgeMs
+ 		)
+ 			return;
+-		reply.continuation = undefined;
+-		reply.lastDialogue = undefined;
+-		reply.preparing = revert(reply);
+-		void reply.preparing.catch(() => retire(reply));
+-		log.info("inference.codex_reply_preparation", {
+-			attemptId,
+-			sdkThreadSlot: reply.slot,
+-		});
++		// Keep the intake's pairing with its final reply, never its answer.
++		peer.continuation = undefined;
++		if (stage === "reply") peer.lastDialogue = undefined;
++		peer.preparing = revert(peer);
++		void peer.preparing.catch(() => retire(peer));
++		log.info(
++			stage === "reply"
++				? "inference.codex_reply_preparation"
++				: "inference.codex_intake_preparation",
++			{ attemptId, sdkThreadSlot: peer.slot },
++		);
+ 	}
+ 	function enforce(entry: Entry) {
+ 		const idle = (e: Entry) => !e.busy && !e.gone;
+@@ -390,16 +409,17 @@
+ 					entry.firstTurnId ??= turnId;
+ 				},
+ 				inputStarted() {
+-					if (
+-						!entry.gone &&
+-						!entry.doomed &&
++					const current = input.dialogue;
++					if (!current || entry.gone || entry.doomed || !entry.busy) return;
++					if (current.stage === "reply") {
++						preparePeer("intake", current, entry.rpc, input.attemptId);
++					} else if (
+ 						mode === "reset" &&
+-						input.dialogue?.stage === "intake" &&
+ 						previous?.stage === "intake" &&
+-						previous.scope === input.dialogue.scope &&
+-						previous.requestId !== input.dialogue.requestId
++						previous.scope === current.scope &&
++						previous.requestId !== current.requestId
+ 					)
+-						prepareReply(previous, entry.rpc, input.attemptId);
++						preparePeer("reply", previous, entry.rpc, input.attemptId);
+ 				},
+ 				done(totals, reply, messages) {
+ 					if (entry.gone) return;
+--- a/api/domains/inference/test/codex-reply-preparation.test.ts
++++ b/api/domains/inference/test/codex-reply-preparation.test.ts
+@@ -6,9 +6,11 @@
+ import type { CodexRpc } from "../adapters/codex-transport";
+ import { emptyTotals } from "../adapters/codex-usage";
+ 
+-// Keep the reply revert open so a concurrent lease, discard or expiry can meet it.
++// Keep the requested revert open so a concurrent lease, discard or expiry can meet it.
+ async function pair(
+ 	options: {
++		holdIntake?: boolean;
++		idleMs?: number;
+ 		awaitsMore?: boolean;
+ 		otherRequest?: boolean;
+ 		duplicate?: boolean;
+@@ -26,13 +28,14 @@
+ 			if (method === "thread/start") return { thread: { id: String(++count) } };
+ 			const id = (params as { threadId: string }).threadId;
+ 			events.push(method + " " + id);
+-			if (method === "thread/revert" && id === "2") await prepared.promise;
++			if (method === "thread/revert" && id === (options.holdIntake ? "1" : "2"))
++				await prepared.promise;
+ 			return {};
+ 		},
+ 	};
+ 	const threads = createCodexThreads({
+ 		now: () => now,
+-		idleMs: 10000,
++		idleMs: options.idleMs ?? 10000,
+ 		removeRecords: async () => {},
+ 	});
+ 	const acquire = (
+@@ -57,14 +60,12 @@
+ 			["message"],
+ 		);
+ 	}
+-	finish(await acquire("intake", "prior"));
+-	const reply = await acquire(
+-		"reply",
+-		options.otherRequest ? "older" : "prior",
+-	);
+-	if (!options.busy) finish(reply);
++	const held = options.holdIntake ? "intake" : "reply";
++	if (!options.holdIntake) finish(await acquire("intake", "prior"));
++	const lease = await acquire(held, options.otherRequest ? "older" : "prior");
++	if (!options.busy) finish(lease);
+ 	if (options.duplicate)
+-		finish(await acquire("reply", "prior", "session", "other format"));
++		finish(await acquire(held, "prior", "session", "other format"));
+ 	return {
+ 		acquire,
+ 		threads,
+@@ -193,3 +194,124 @@
+ 		}
+ 	},
+ );
++
++test("reply input prepares its completed intake once and a fresh intake waits for that revert", async () => {
++	const { acquire, threads, events, prepared } = await pair({
++		holdIntake: true,
++	});
++	try {
++		const reply = await acquire("reply", "prior");
++		reply.turnStarted("answer");
++		expect(events).toEqual([]);
++		reply.inputStarted();
++		reply.inputStarted();
++		expect(events).toEqual(["thread/revert 1"]);
++		const pending = acquire("intake", "next");
++		const overlap = await acquire("intake", "another");
++		expect(overlap.mode).toBe("new");
++		prepared.resolve();
++		const next = await pending;
++		expect(next.threadId).toBe("1");
++		expect(next.mode).toBe("reset");
++		expect(next.sendFrom).toBe(0);
++		expect(next.baseline).toEqual(emptyTotals);
++		expect(events).toEqual(["thread/revert 1"]);
++	} finally {
++		prepared.resolve();
++		await threads.close();
++	}
++});
++
++test.each([
++	"busy",
++	"tool",
++	"ambiguous",
++	"another request",
++	"another scope",
++	"expired",
++	"interrupted",
++	"forget",
++	"no input notification",
++])("skips intake preparation for %s", async (reason) => {
++	const { acquire, threads, events, prepared, expire } = await pair({
++		holdIntake: true,
++		awaitsMore: reason === "tool",
++		otherRequest: reason === "another request",
++		duplicate: reason === "ambiguous",
++		busy: reason === "busy",
++	});
++	try {
++		const reply = await acquire(
++			"reply",
++			"prior",
++			reason === "another scope" ? "changed" : "session",
++		);
++		reply.turnStarted("answer");
++		if (reason === "expired") expire();
++		if (reason === "interrupted") reply.interrupted();
++		if (reason === "forget") threads.forget();
++		if (reason !== "no input notification") reply.inputStarted();
++		expect(events).not.toContain("thread/revert 1");
++	} finally {
++		prepared.resolve();
++		await threads.close();
++	}
++});
++
++test.each(["forget", "failed revert"])(
++	"a new intake never sees the old decision after %s while joining",
++	async (reason) => {
++		const { acquire, threads, events, prepared } = await pair({
++			holdIntake: true,
++		});
++		try {
++			const reply = await acquire("reply", "prior");
++			reply.turnStarted("answer");
++			reply.inputStarted();
++			reply.interrupted();
++			const pending = acquire("intake", "next");
++			if (reason === "forget") {
++				threads.forget();
++				prepared.resolve();
++			} else prepared.reject(new Error("failed revert"));
++			await expect(pending).rejects.toThrow();
++			const replacement = await acquire("intake", "other");
++			expect(replacement.mode).toBe("new");
++			expect(replacement.threadId).not.toBe("1");
++			await threads.close();
++			expect(events.filter((x) => x.endsWith(" 1"))).toEqual([
++				"thread/revert 1",
++				"thread/delete 1",
++			]);
++		} finally {
++			prepared.resolve();
++			await threads.close();
++		}
++	},
++);
++
++test("an unused intake expires on its own deadline, including when its revert is outstanding", async () => {
++	const { acquire, threads, events, prepared } = await pair({
++		holdIntake: true,
++		idleMs: 30,
++	});
++	try {
++		const reply = await acquire("reply", "prior");
++		reply.turnStarted("answer");
++		reply.inputStarted();
++		expect(events).toEqual(["thread/revert 1"]);
++		await Bun.sleep(60);
++		expect(events).not.toContain("thread/delete 1");
++		const next = acquire("intake", "next");
++		prepared.resolve();
++		expect((await next).mode).toBe("new");
++		await threads.close();
++		expect(events.filter((x) => x.endsWith(" 1"))).toEqual([
++			"thread/revert 1",
++			"thread/delete 1",
++		]);
++	} finally {
++		prepared.resolve();
++		await threads.close();
++	}
++});

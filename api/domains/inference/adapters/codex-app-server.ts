@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { getLogger } from "../../../infrastructure/logger";
 import { measureStage } from "../../../infrastructure/performance";
 import { checkImageRequest } from "../service/cloud-images";
+import {
+	frameCodexMessages,
+	type CodexMessageContext,
+} from "./codex-message-frames";
 import { readCodexModels } from "./codex-models";
 import { disabledFeatures } from "./codex-sdk";
 import type { CodexThreads, ThreadReply } from "./codex-threads";
@@ -25,6 +29,7 @@ type CodexInput = {
 	/** The text and images that send the messages from `from` on (0: all of them, in the full format). */
 	input(from: number): {
 		prompt: string;
+		additionalContext?: CodexMessageContext;
 		images: import("../../../infrastructure/chat-image-parts").MessageImage[];
 	};
 	onSend?: (
@@ -37,6 +42,12 @@ type CodexInput = {
 /** One conversation turn over `codex app-server` (stdio JSON-RPC), which streams
  * agent message deltas that `codex exec --json` only reports when complete. */
 export type CodexTurn = CodexInput & {
+	/** Present on every main conversation call. Only paired turns need a stage and conversation ID. */
+	dialogue?: {
+		frame?: "intake" | "reply";
+		stage?: "intake" | "reply";
+		conversationId?: string | null;
+	};
 	attemptId?: string;
 	connectionId?: string;
 	requestId?: string;
@@ -62,8 +73,8 @@ export type CodexTurnResult = CodexUsage & {
 	contextWindow?: number;
 };
 
-/** What makes two calls share a thread head: the model, the host's text, the output schema and the thinking level. */
-function threadIdentity(turn: CodexTurn) {
+/** Thread-level tools also affect the input prefix and cannot be changed by a revert. */
+function threadIdentity(turn: CodexTurn, config: Record<string, unknown>) {
 	return createHash("sha256")
 		.update(
 			JSON.stringify([
@@ -71,6 +82,9 @@ function threadIdentity(turn: CodexTurn) {
 				turn.instructions,
 				turn.outputSchema ?? null,
 				turn.reasoningEffort,
+				// Keep main conversation threads separate even when the tool sets match.
+				turn.dialogue !== undefined,
+				config,
 			]),
 		)
 		.digest("hex");
@@ -92,9 +106,31 @@ export async function runCodexTurn(
 			throw new Error("image_not_supported");
 		turn.signal.throwIfAborted();
 	}
+	const config = {
+		features: { ...disabledFeatures, shell_snapshot: false },
+		...(turn.nativeWebSearch
+			? {}
+			: { tools: { experimental_request_user_input: { enabled: false } } }),
+	};
 	const lease = await deps.threads.acquire({
 		rpc,
-		identity: threadIdentity(turn),
+		identity: threadIdentity(turn, config),
+		dialogue:
+			turn.dialogue?.stage &&
+			turn.dialogue.conversationId &&
+			turn.connectionId &&
+			turn.requestId
+				? {
+						stage: turn.dialogue.stage,
+						scope: JSON.stringify([
+							turn.connectionId,
+							turn.dialogue.conversationId,
+							turn.model,
+							turn.reasoningEffort,
+						]),
+						requestId: turn.requestId,
+					}
+				: undefined,
 		messages: turn.messages,
 		requestId: turn.requestId,
 		start: {
@@ -104,7 +140,7 @@ export async function runCodexTurn(
 			sandbox: "read-only",
 			baseInstructions: turn.instructions,
 			ephemeral: false,
-			config: { features: { ...disabledFeatures, shell_snapshot: false } },
+			config,
 		},
 		attemptId: turn.attemptId,
 		connectionId: turn.connectionId,
@@ -123,6 +159,11 @@ export async function runCodexTurn(
 			outgoing = (await turn.prepareInput(threadId)) ?? turn;
 		turn.signal.throwIfAborted();
 		input = outgoing.input(lease.sendFrom);
+		if (lease.sendFrom === 0 && turn.dialogue?.frame)
+			input = {
+				...input,
+				...frameCodexMessages(input.prompt, turn.dialogue.frame),
+			};
 	} catch (error) {
 		lease.untouched();
 		throw error;
@@ -148,12 +189,26 @@ export async function runCodexTurn(
 			if (params.turnId !== undefined && turnId && params.turnId !== turnId)
 				return;
 			if (
-				input.images.length &&
+				method === "item/started" &&
+				(params.item as { type?: string })?.type === "userMessage" &&
+				turnId &&
+				params.turnId === turnId &&
+				!turn.signal.aborted
+			)
+				lease.inputStarted();
+			if (
+				(input.images.length || turn.dialogue?.frame) &&
 				(method === "thread/compacted" ||
 					((method === "item/started" || method === "item/completed") &&
 						(params.item as { type?: string })?.type === "contextCompaction"))
 			) {
-				finish(new Error("image_context_compacted"));
+				finish(
+					new Error(
+						input.images.length
+							? "image_context_compacted"
+							: "context_window_exceeded",
+					),
+				);
 			} else if (method === "item/agentMessage/delta") {
 				if (params.itemId !== messageId) {
 					messageId = params.itemId as string;
@@ -238,6 +293,9 @@ export async function runCodexTurn(
 	});
 	const params = {
 		threadId,
+		...(input.additionalContext
+			? { additionalContext: input.additionalContext }
+			: {}),
 		input: [
 			{ type: "text", text: input.prompt, text_elements: [] },
 			...input.images.map((image) => ({

@@ -1,0 +1,77 @@
+--- a/api/domains/inference/adapters/codex-message-frames.ts
++++ b/api/domains/inference/adapters/codex-message-frames.ts
+@@ -75,14 +75,8 @@
+ 		if (!Array.isArray(payload.history) || !Array.isArray(payload.following))
+ 			throw new Error("invalid_session_context");
+ 		for (const item of payload.history) item.text = reference(item.text);
+-		// Keep this request and the other pending users verbatim in their original fields.
+-		if (
+-			typeof payload.user !== "string" ||
+-			payload.following.some(
+-				(item: { text: unknown }) => typeof item.text !== "string",
+-			)
+-		)
+-			throw new Error("invalid_session_context");
++		payload.user = reference(payload.user);
++		for (const item of payload.following) item.text = reference(item.text);
+ 	} else {
+ 		if (!Array.isArray(payload.log) || !Array.isArray(payload.current))
+ 			throw new Error("invalid_session_context");
+--- a/api/domains/inference/test/codex-message-frames.test.ts
++++ b/api/domains/inference/test/codex-message-frames.test.ts
+@@ -42,7 +42,7 @@
+ 	] as const) {
+ 		const text = "x".repeat(n) + tail;
+ 		const frame = frameCodexMessages(
+-			JSON.stringify({ user: "current", history: [{ text }], following: [] }),
++			JSON.stringify({ user: text, history: [], following: [] }),
+ 			"intake",
+ 		);
+ 		expect(Object.keys(frame.additionalContext)).toHaveLength(parts);
+@@ -74,10 +74,11 @@
+ 	const frame = frameCodexMessages(JSON.stringify(payload), "intake");
+ 	expect(frame.additionalContext.m000002p000010).toBeDefined();
+ 	const words = restore(frame);
+-	expect(words).toEqual(texts);
++	expect(words).toEqual([...texts, "", edge, edge]);
+ 	const meta = JSON.parse(frame.prompt);
+-	for (const item of meta.history) item.text = words[item.text.m];
+-	expect(meta.user).toBe(payload.user);
++	for (const item of [...meta.history, ...meta.following])
++		item.text = words[item.text.m];
++	meta.user = words[meta.user.m];
+ 	expect(meta).toEqual(payload);
+ 	expect(() =>
+ 		frameCodexMessages(
+@@ -221,9 +222,9 @@
+ 
+ test("the estimate covers the escaped payload and exact-fit failure cannot adopt a compacted response", async () => {
+ 	const prompt = JSON.stringify({
+-		history: [{ text: edge.repeat(70) }],
++		history: [],
+ 		following: [],
+-		user: "now",
++		user: edge.repeat(70),
+ 	});
+ 	expect(estimateCodexFrameTokens(prompt, "intake")).toBeGreaterThan(
+ 		estimateTextTokens(prompt),
+--- a/scripts/codex-wire-capture.ts
++++ b/scripts/codex-wire-capture.ts
+@@ -375,6 +375,7 @@
+ 				for (const entry of restored.log) entry.content = rows[entry.content.m];
+ 			else {
+ 				for (const entry of restored.history) entry.text = rows[entry.text.m];
++				restored.user = rows[restored.user.m];
+ 			}
+ 			if (!keys.has(stage)) keys.set(stage, body.prompt_cache_key);
+ 			check(
+@@ -385,8 +386,7 @@
+ 					) &&
+ 					!!body.prompt_cache_key &&
+ 					keys.get(stage) === body.prompt_cache_key &&
+-					JSON.stringify(stage === "reply" ? words : words.slice(0, -1)) ===
+-						JSON.stringify(rows) &&
++					JSON.stringify(words) === JSON.stringify(rows) &&
+ 					JSON.stringify(restored) === prompt,
+ 				"frame " + mark + " count=" + parts.length,
+ 			);

@@ -1,0 +1,786 @@
+diff --git a/api/domains/dialogue/service/routed-model.ts b/api/domains/dialogue/service/routed-model.ts
+--- a/api/domains/dialogue/service/routed-model.ts
++++ b/api/domains/dialogue/service/routed-model.ts
+@@ -114,6 +114,11 @@
+ 					tools,
+ 					{
+ 						...session,
++						...(input.codexLog &&
++						!decision &&
++						(dialogueStep === "intake" || dialogueStep === "reply")
++							? { codexStage: dialogueStep }
++							: {}),
+ 						...(codexLog ? { codexLog } : {}),
+ 						...(onDelta ? replySession() : {}),
+ 						...(fitted ? { context: fitted.context } : {}),
+diff --git a/api/domains/dialogue/test/conversation-log.test.ts b/api/domains/dialogue/test/conversation-log.test.ts
+--- a/api/domains/dialogue/test/conversation-log.test.ts
++++ b/api/domains/dialogue/test/conversation-log.test.ts
+@@ -406,6 +406,15 @@
+ 			"after_tool",
+ 		]);
+ 		expect(h.state.calls).toHaveLength(steps.length);
++		expect(h.state.calls.map((call) => call.session?.codexStage)).toEqual([
++			"intake",
++			"reply",
++			"intake",
++			undefined,
++			undefined,
++			"reply",
++			undefined,
++		]);
+ 		const [, , intake, recalled, repaired] = h.state.calls;
+ 		const format = (call: typeof intake) =>
+ 			JSON.stringify(call!.session!.cloudOutputSchema);
+@@ -424,6 +433,8 @@
+ 		expect(JSON.parse(repaired!.messages[1]!.content).repair).toBeTruthy();
+ 		for (const call of h.state.calls) {
+ 			expect(call.session).not.toHaveProperty("dialogueStep");
++			expect(JSON.stringify(call.messages)).not.toContain("codexStage");
++			expect(call.wire ?? "").not.toContain("codexStage");
+ 			expect(JSON.stringify(call.messages)).not.toContain("dialogueStep");
+ 			expect(call.wire ?? "").not.toContain("dialogueStep");
+ 		}
+diff --git a/api/domains/inference/adapters/cloud-agent-codex.ts b/api/domains/inference/adapters/cloud-agent-codex.ts
+--- a/api/domains/inference/adapters/cloud-agent-codex.ts
++++ b/api/domains/inference/adapters/cloud-agent-codex.ts
+@@ -355,6 +355,7 @@
+ 			...(call.attemptId ? { attemptId: call.attemptId } : {}),
+ 			...(call.connectionId ? { connectionId: call.connectionId } : {}),
+ 			requestId: call.requestId,
++			dialogue: call.codexDialogue,
+ 			model: call.model,
+ 			instructions,
+ 			...input(call.messages, call.omittedMessages, initial),
+diff --git a/api/domains/inference/adapters/cloud-agent-shared.ts b/api/domains/inference/adapters/cloud-agent-shared.ts
+--- a/api/domains/inference/adapters/cloud-agent-shared.ts
++++ b/api/domains/inference/adapters/cloud-agent-shared.ts
+@@ -30,6 +30,7 @@
+ 	drop(): Promise<void>;
+ };
+ export type CloudAgentCall = {
++	codexDialogue?: import("./codex-app-server").CodexTurn["dialogue"];
+ 	codexLog?: import("../contracts").CallSession["codexLog"];
+ 	observeInput?: import("../../../infrastructure/model-input").ObserveModelInput;
+ 	onInput?: (messages: Messages) => void;
+diff --git a/api/domains/inference/adapters/codex-app-server.ts b/api/domains/inference/adapters/codex-app-server.ts
+--- a/api/domains/inference/adapters/codex-app-server.ts
++++ b/api/domains/inference/adapters/codex-app-server.ts
+@@ -37,6 +37,7 @@
+ /** One conversation turn over `codex app-server` (stdio JSON-RPC), which streams
+  * agent message deltas that `codex exec --json` only reports when complete. */
+ export type CodexTurn = CodexInput & {
++	dialogue?: { stage: "intake" | "reply"; conversationId: string };
+ 	attemptId?: string;
+ 	connectionId?: string;
+ 	requestId?: string;
+@@ -95,6 +96,19 @@
+ 	const lease = await deps.threads.acquire({
+ 		rpc,
+ 		identity: threadIdentity(turn),
++		dialogue:
++			turn.dialogue && turn.connectionId && turn.requestId
++				? {
++						stage: turn.dialogue.stage,
++						scope: JSON.stringify([
++							turn.connectionId,
++							turn.dialogue.conversationId,
++							turn.model,
++							turn.reasoningEffort,
++						]),
++						requestId: turn.requestId,
++					}
++				: undefined,
+ 		messages: turn.messages,
+ 		requestId: turn.requestId,
+ 		start: {
+@@ -147,6 +161,14 @@
+ 		notify(method, params) {
+ 			if (params.turnId !== undefined && turnId && params.turnId !== turnId)
+ 				return;
++			if (
++				method === "item/started" &&
++				(params.item as { type?: string })?.type === "userMessage" &&
++				turnId &&
++				params.turnId === turnId &&
++				!turn.signal.aborted
++			)
++				lease.inputStarted();
+ 			if (
+ 				input.images.length &&
+ 				(method === "thread/compacted" ||
+diff --git a/api/domains/inference/adapters/codex-threads.ts b/api/domains/inference/adapters/codex-threads.ts
+--- a/api/domains/inference/adapters/codex-threads.ts
++++ b/api/domains/inference/adapters/codex-threads.ts
+@@ -28,6 +28,7 @@
+ 	/** The turn's handler; the thread's notifications and failures go to it until the turn ends. */
+ 	listen(handler: ThreadHandler): void;
+ 	turnStarted(turnId: string): void;
++	inputStarted(): void;
+ 	/**
+ 	 * The turn ended well. If the host can describe the answer it will use, a later call can prove it continues this turn.
+ 	 */
+@@ -50,12 +51,21 @@
+ 	awaitsMore: boolean;
+ };
+ 
++type DialogueUse = {
++	stage: "intake" | "reply";
++	scope: string;
++	requestId: string;
++};
++
+ type Entry = {
+ 	id: string;
+ 	slot: number;
+ 	rpc: CodexRpc;
+ 	identity: string;
+ 	continuation?: Continuation;
++	lastDialogue?: DialogueUse;
++	/** Does not lease the entry or change its idle deadline. An acquiring caller joins this revert. */
++	preparing?: Promise<void>;
+ 	/** Message digests of the last completed turn on this thread, for cross-turn reset prefix affinity. */
+ 	lastPrefix?: string[];
+ 	busy: boolean;
+@@ -96,9 +106,72 @@
+ 	return i;
+ }
+ 
++async function revert(entry: Entry) {
++	if (entry.firstTurnId)
++		await entry.rpc.request("thread/revert", {
++			threadId: entry.id,
++			beforeTurnId: entry.firstTurnId,
++		});
++	entry.firstTurnId = null;
++	entry.continuation = undefined;
++	entry.totals = emptyTotals;
++}
++
++/** Keep lease selection independent of the timing of a thread's revert. */
++function selectThread(
++	entries: ReadonlySet<Entry>,
++	input: {
++		rpc: CodexRpc;
++		identity: string;
++		messages: readonly string[];
++		requestId?: string;
++	},
++) {
++	const idle = [...entries].filter(
++		(e) =>
++			e.rpc === input.rpc &&
++			e.identity === input.identity &&
++			!e.busy &&
++			!e.gone,
++	);
++	const candidates = idle
++		.filter(
++			(e): e is Entry & { continuation: Continuation } =>
++				!!e.continuation &&
++				continues(e.continuation, input.requestId, input.messages),
++		)
++		.sort(
++			(a, b) => b.continuation.covered.length - a.continuation.covered.length,
++		);
++	// Equal matches leave the previous turn ambiguous.
++	const following =
++		candidates[1]?.continuation.covered.length ===
++		candidates[0]?.continuation.covered.length
++			? undefined
++			: candidates[0];
++	// A thread whose answer asked for something is left for the call that continues it, while there is room.
++	// Prefer the idle thread whose last completed turn shares the longest message prefix with this call.
++	const free = idle
++		.filter((e) => !e.continuation?.awaitsMore)
++		.sort(
++			(a, b) =>
++				sharedPrefixLen(b.lastPrefix, input.messages) -
++					sharedPrefixLen(a.lastPrefix, input.messages) ||
++				b.idleSince - a.idleSince,
++		)[0];
++	const reusable =
++		following ??
++		free ??
++		(idle.length >= MAX_IDLE_PER_IDENTITY
++			? idle.sort((a, b) => a.idleSince - b.idleSince)[0]
++			: undefined);
++	const mode: ThreadMode = following ? "append" : reusable ? "reset" : "new";
++	return { following, reusable, mode };
++}
++
+ /**
+  * The durable threads of the app-servers. A thread keeps one head (the Codex text, the host's instructions and the
+- * output schema), so a request that starts from it reaches the same input cache. A call either appends to a
++ * output schema), so its input prefix can be reused by the provider. A call either appends to a
+  * thread whose content it continues, or has the thread reverted to its head and sends everything, or starts a new
+  * thread. A thread runs one turn at a time.
+  */
+@@ -129,10 +202,12 @@
+ 		if (!entry.id) return Promise.resolve();
+ 		const { id, rpc } = entry;
+ 		leaving.set(rpc, (leaving.get(rpc) ?? 0) + 1);
+-		const done = (
++		const remove = () =>
+ 			rpc.alive
+ 				? rpc.request("thread/delete", { threadId: id })
+-				: Promise.reject(fail("incomplete_turn"))
++				: Promise.reject(fail("incomplete_turn"));
++		const done = (
++			entry.preparing ? entry.preparing.then(remove, remove) : remove()
+ 		)
+ 			.then(
+ 				() => undefined,
+@@ -148,6 +223,44 @@
+ 			});
+ 		deleting.add(done);
+ 		return done;
++	}
++
++	/** Only the completed final reply paired with this intake's previous request.
++	 * No user input is sent, no thread is created and normal lease selection still applies. */
++	function prepareReply(
++		previous: DialogueUse,
++		rpc: CodexRpc,
++		attemptId?: string,
++	) {
++		const replies = [...entries].filter(
++			(e) =>
++				e.rpc === rpc &&
++				e.lastDialogue?.stage === "reply" &&
++				e.lastDialogue.scope === previous.scope &&
++				e.lastDialogue.requestId === previous.requestId,
++		);
++		const reply = replies[0];
++		if (
++			!reply ||
++			replies.length !== 1 ||
++			reply.busy ||
++			reply.doomed ||
++			reply.preparing ||
++			!reply.firstTurnId ||
++			!reply.continuation ||
++			reply.continuation.awaitsMore ||
++			now() - reply.idleSince >= idleMs ||
++			now() - reply.created >= maxAgeMs
++		)
++			return;
++		reply.continuation = undefined;
++		reply.lastDialogue = undefined;
++		reply.preparing = revert(reply);
++		void reply.preparing.catch(() => retire(reply));
++		log.info("inference.codex_reply_preparation", {
++			attemptId,
++			sdkThreadSlot: reply.slot,
++		});
+ 	}
+ 	function enforce(entry: Entry) {
+ 		const idle = (e: Entry) => !e.busy && !e.gone;
+@@ -181,6 +294,7 @@
+ 	return {
+ 		async acquire(input: {
+ 			rpc: CodexRpc;
++			dialogue?: DialogueUse;
+ 			identity: string;
+ 			messages: readonly string[];
+ 			requestId?: string;
+@@ -190,50 +304,7 @@
+ 			connectionId?: string;
+ 		}): Promise<ThreadLease> {
+ 			const startedAt = performance.now();
+-			const idle = [...entries].filter(
+-				(e) =>
+-					e.rpc === input.rpc &&
+-					e.identity === input.identity &&
+-					!e.busy &&
+-					!e.gone,
+-			);
+-			const candidates = idle
+-				.filter(
+-					(e): e is Entry & { continuation: Continuation } =>
+-						!!e.continuation &&
+-						continues(e.continuation, input.requestId, input.messages),
+-				)
+-				.sort(
+-					(a, b) =>
+-						b.continuation.covered.length - a.continuation.covered.length,
+-				);
+-			// Equal matches leave the previous turn ambiguous.
+-			const following =
+-				candidates[1]?.continuation.covered.length ===
+-				candidates[0]?.continuation.covered.length
+-					? undefined
+-					: candidates[0];
+-			// A thread whose answer asked for something is left for the call that continues it, while there is room.
+-			// Prefer the idle thread whose last completed turn shares the longest message prefix with this call.
+-			const free = idle
+-				.filter((e) => !e.continuation?.awaitsMore)
+-				.sort(
+-					(a, b) =>
+-						sharedPrefixLen(b.lastPrefix, input.messages) -
+-							sharedPrefixLen(a.lastPrefix, input.messages) ||
+-						b.idleSince - a.idleSince,
+-				)[0];
+-			const reusable =
+-				following ??
+-				free ??
+-				(idle.length >= MAX_IDLE_PER_IDENTITY
+-					? idle.sort((a, b) => a.idleSince - b.idleSince)[0]
+-					: undefined);
+-			const mode: ThreadMode = following
+-				? "append"
+-				: reusable
+-					? "reset"
+-					: "new";
++			const { following, reusable, mode } = selectThread(entries, input);
+ 			const entry: Entry = reusable ?? {
+ 				id: "",
+ 				slot: ++nextThreadSlot,
+@@ -251,6 +322,8 @@
+ 			const idleDuration = reusable
+ 				? Math.max(0, now() - entry.idleSince)
+ 				: undefined;
++			const previous = entry.lastDialogue;
++			const preparing = entry.preparing;
+ 			entry.busy = true;
+ 			clearTimeout(entry.timer);
+ 			if (!reusable) entries.add(entry);
+@@ -273,14 +346,11 @@
+ 						fail: (error) => entry.handler?.fail(error),
+ 					});
+ 				} else if (mode === "reset") {
+-					if (entry.firstTurnId)
+-						await input.rpc.request("thread/revert", {
+-							threadId: entry.id,
+-							beforeTurnId: entry.firstTurnId,
+-						});
+-					entry.firstTurnId = null;
+-					entry.continuation = undefined;
+-					entry.totals = emptyTotals;
++					entry.lastDialogue = undefined;
++					await (preparing ?? revert(entry));
++					entry.preparing = undefined;
++					if (preparing && (entry.gone || entry.doomed))
++						throw fail("incomplete_turn");
+ 				}
+ 				outcome = "ok";
+ 			} catch (error) {
+@@ -299,6 +369,7 @@
+ 				...fields,
+ 				sdkThreadSlot: entry.slot,
+ 				sdkThreadIdleMs: idleDuration,
++				...(preparing ? { outcome: "prepared" } : {}),
+ 				count: entries.size,
+ 			});
+ 			return {
+@@ -318,8 +389,21 @@
+ 				turnStarted(turnId) {
+ 					entry.firstTurnId ??= turnId;
+ 				},
++				inputStarted() {
++					if (
++						!entry.gone &&
++						!entry.doomed &&
++						mode === "reset" &&
++						input.dialogue?.stage === "intake" &&
++						previous?.stage === "intake" &&
++						previous.scope === input.dialogue.scope &&
++						previous.requestId !== input.dialogue.requestId
++					)
++						prepareReply(previous, entry.rpc, input.attemptId);
++				},
+ 				done(totals, reply, messages) {
+ 					if (entry.gone) return;
++					entry.lastDialogue = input.dialogue;
+ 					entry.lastPrefix = reply
+ 						? [...messages, reply.digest]
+ 						: [...messages];
+@@ -339,6 +423,7 @@
+ 				},
+ 				interrupted() {
+ 					if (entry.gone) return;
++					entry.lastDialogue = undefined;
+ 					entry.lastPrefix = undefined;
+ 					entry.continuation = undefined;
+ 					release(entry);
+diff --git a/api/domains/inference/adapters/codex-transport.ts b/api/domains/inference/adapters/codex-transport.ts
+--- a/api/domains/inference/adapters/codex-transport.ts
++++ b/api/domains/inference/adapters/codex-transport.ts
+@@ -340,7 +340,8 @@
+ 			return;
+ 		}
+ 		const event = value.params as
+-			{ threadId?: unknown; item?: { type?: unknown } } | undefined;
++			| { threadId?: unknown; turnId?: unknown; item?: { type?: unknown } }
++			| undefined;
+ 		const channel =
+ 			typeof event?.threadId === "string"
+ 				? channels.get(event.threadId)
+@@ -355,6 +356,16 @@
+ 				channel.echoRemaining -= bytes;
+ 				if (bytes > channel.echoFrameLimit || channel.echoRemaining < 0)
+ 					channel.handler.fail(fail("output_limit"));
++				else if (
++					value.method === "item/started" &&
++					typeof event.turnId === "string"
++				) {
++					// Keep the reflected prompt out of the output stream. Only forward its start marker.
++					channel.handler.notify("item/started", {
++						turnId: event.turnId,
++						item: { type: "userMessage" },
++					});
++				}
+ 				return;
+ 			}
+ 			channel.received += bytes;
+diff --git a/api/domains/inference/contracts/index.ts b/api/domains/inference/contracts/index.ts
+--- a/api/domains/inference/contracts/index.ts
++++ b/api/domains/inference/contracts/index.ts
+@@ -126,6 +126,8 @@
+  * `auxiliary` (default): a one-shot call.
+  */
+ export type CallSession = {
++	/** Main conversation only. May overlap the preceding reply's revert with intake. */
++	codexStage?: "intake" | "reply";
+ 	/** Render the admitted conversation after fitting, including any thread change. */
+ 	codexLog?: {
+ 		render(messages: Messages): string;
+diff --git a/api/domains/inference/service/attempt-record.ts b/api/domains/inference/service/attempt-record.ts
+--- a/api/domains/inference/service/attempt-record.ts
++++ b/api/domains/inference/service/attempt-record.ts
+@@ -7,6 +7,7 @@
+ 
+ /** A call's resolved session lifetime (LLM calls only). */
+ export type CallSessionRole = {
++	codexStage?: CallSession["codexStage"];
+ 	codexLog?: CallSession["codexLog"];
+ 	observeInput?: CallSession["observeInput"];
+ 	prepareCodexInput?: CallSession["prepareCodexInput"];
+@@ -90,6 +91,7 @@
+ 			given?.taskId ||
+ 			given?.context ||
+ 			given?.codexLog ||
++			given?.codexStage ||
+ 			given?.prepareCodexInput ||
+ 			given?.refs ||
+ 			given?.outputSchema !== undefined ||
+@@ -129,7 +131,9 @@
+ 			!controlSchemaAllowed) ||
+ 		(given?.target !== undefined && sessionRole !== "main") ||
+ 		(given?.retainRequest !== undefined && sessionRole !== "main") ||
+-		((given?.codexLog || given?.prepareCodexInput !== undefined) &&
++		((given?.codexLog ||
++			given?.codexStage ||
++			given?.prepareCodexInput !== undefined) &&
+ 			sessionRole !== "main") ||
+ 		(given?.emotionMarks !== undefined &&
+ 			(sessionRole !== "main" || !validMarks(given.emotionMarks))) ||
+@@ -166,6 +170,7 @@
+ 	return {
+ 		sessionRole,
+ 		...(given?.codexLog ? { codexLog: given.codexLog } : {}),
++		...(given?.codexStage ? { codexStage: given.codexStage } : {}),
+ 		...(given?.observeInput ? { observeInput: given.observeInput } : {}),
+ 		...(given?.prepareCodexInput
+ 			? { prepareCodexInput: given.prepareCodexInput }
+diff --git a/api/domains/inference/service/cloud.ts b/api/domains/inference/service/cloud.ts
+--- a/api/domains/inference/service/cloud.ts
++++ b/api/domains/inference/service/cloud.ts
+@@ -288,6 +288,17 @@
+ 		auth: connection.auth,
+ 		nativeWebSearch,
+ 		messages: fitted.messages,
++		...(connection.kind === "codex-sdk" &&
++		role?.codexStage &&
++		role.sessionRole === "main" &&
++		role.agentSession?.conversationId
++			? {
++					codexDialogue: {
++						stage: role.codexStage,
++						conversationId: role.agentSession.conversationId,
++					},
++				}
++			: {}),
+ 		...(role?.codexLog ? { codexLog: role.codexLog } : {}),
+ 		...(prepare
+ 			? {
+diff --git a/api/domains/inference/test/codex-reply-preparation.test.ts b/api/domains/inference/test/codex-reply-preparation.test.ts
+new file mode 100644
+--- /dev/null
++++ b/api/domains/inference/test/codex-reply-preparation.test.ts
+@@ -0,0 +1,195 @@
++import { expect, test } from "bun:test";
++import {
++	createCodexThreads,
++	type ThreadLease,
++} from "../adapters/codex-threads";
++import type { CodexRpc } from "../adapters/codex-transport";
++import { emptyTotals } from "../adapters/codex-usage";
++
++// Keep the reply revert open so a concurrent lease, discard or expiry can meet it.
++async function pair(
++	options: {
++		awaitsMore?: boolean;
++		otherRequest?: boolean;
++		duplicate?: boolean;
++		busy?: boolean;
++	} = {},
++) {
++	const events: string[] = [];
++	const prepared = Promise.withResolvers<void>();
++	let count = 0,
++		now = 0;
++	const rpc: CodexRpc = {
++		alive: true,
++		attach: () => ({ beginTurn() {}, detach() {} }),
++		async request(method, params) {
++			if (method === "thread/start") return { thread: { id: String(++count) } };
++			const id = (params as { threadId: string }).threadId;
++			events.push(method + " " + id);
++			if (method === "thread/revert" && id === "2") await prepared.promise;
++			return {};
++		},
++	};
++	const threads = createCodexThreads({
++		now: () => now,
++		idleMs: 10000,
++		removeRecords: async () => {},
++	});
++	const acquire = (
++		stage: "intake" | "reply",
++		requestId: string,
++		scope = "session",
++		identity: string = stage,
++	) =>
++		threads.acquire({
++			rpc,
++			requestId,
++			identity,
++			dialogue: { stage, requestId, scope },
++			messages: ["message"],
++			start: {},
++		});
++	function finish(lease: ThreadLease) {
++		lease.turnStarted("first");
++		lease.done(
++			{ ...emptyTotals, input: 100 },
++			{ digest: "answer", awaitsMore: options.awaitsMore ?? false },
++			["message"],
++		);
++	}
++	finish(await acquire("intake", "prior"));
++	const reply = await acquire(
++		"reply",
++		options.otherRequest ? "older" : "prior",
++	);
++	if (!options.busy) finish(reply);
++	if (options.duplicate)
++		finish(await acquire("reply", "prior", "session", "other format"));
++	return {
++		acquire,
++		threads,
++		events,
++		prepared,
++		expire() {
++			now += 10001;
++		},
++	};
++}
++
++test("the next intake overlaps one revert, with no early generation, no lease reservation and no carried history", async () => {
++	const { threads, acquire, events, prepared } = await pair();
++	try {
++		const intake = await acquire("intake", "next");
++		expect(events).toEqual(["thread/revert 1"]);
++		intake.turnStarted("next");
++		expect(events).toEqual(["thread/revert 1"]);
++		intake.inputStarted();
++		expect(events).toEqual(["thread/revert 1", "thread/revert 2"]);
++		const pending = acquire("reply", "next");
++		const overlapping = await acquire("reply", "another");
++		expect(overlapping.mode).toBe("new");
++		expect(overlapping.threadId).not.toBe("2");
++		prepared.resolve();
++		const reply = await pending;
++		expect(reply.threadId).toBe("2");
++		expect(reply.mode).toBe("reset");
++		expect(reply.sendFrom).toBe(0);
++		expect(reply.baseline).toEqual(emptyTotals);
++		expect(events).toEqual(["thread/revert 1", "thread/revert 2"]);
++	} finally {
++		prepared.resolve();
++		await threads.close();
++	}
++});
++
++test.each([
++	"busy",
++	"tool",
++	"ambiguous",
++	"another request",
++	"another scope",
++	"same request",
++	"expired",
++	"no input notification",
++	"another intake format",
++])("skips reply preparation for %s", async (reason) => {
++	const { acquire, threads, events, expire, prepared } = await pair({
++		awaitsMore: reason === "tool",
++		otherRequest: reason === "another request",
++		duplicate: reason === "ambiguous",
++		busy: reason === "busy",
++	});
++	try {
++		if (reason === "expired") expire();
++		const intake = await acquire(
++			"intake",
++			reason === "same request" ? "prior" : "next",
++			reason === "another scope" ? "changed" : "session",
++			reason === "another intake format" ? "changed" : "intake",
++		);
++		intake.turnStarted("next");
++		if (reason !== "no input notification") intake.inputStarted();
++		expect(events).not.toContain("thread/revert 2");
++	} finally {
++		prepared.resolve();
++		await threads.close();
++	}
++});
++
++test("a prepared reply does not bypass the normal identity check; forgetting deletes it even if never used", async () => {
++	const { threads, acquire, events, prepared } = await pair();
++	try {
++		const intake = await acquire("intake", "next");
++		intake.turnStarted("second");
++		intake.inputStarted();
++		intake.interrupted();
++		const different = await acquire(
++			"reply",
++			"next",
++			"session",
++			"changed schema",
++		);
++		expect(different.mode).toBe("new");
++		expect(different.threadId).not.toBe("2");
++		threads.forget();
++		expect(events).not.toContain("thread/delete 2");
++		prepared.resolve();
++		await threads.close();
++		expect(events.filter((x) => x.endsWith(" 2"))).toEqual([
++			"thread/revert 2",
++			"thread/delete 2",
++		]);
++	} finally {
++		prepared.resolve();
++		await threads.close();
++	}
++});
++
++test.each(["forget", "failed revert"])(
++	"never sends on the prepared thread after %s while the reply is joining",
++	async (reason) => {
++		const { threads, acquire, events, prepared } = await pair();
++		try {
++			const intake = await acquire("intake", "next");
++			intake.turnStarted("second");
++			intake.inputStarted();
++			const pending = acquire("reply", "next");
++			if (reason === "forget") {
++				threads.forget();
++				prepared.resolve();
++			} else prepared.reject(new Error("failed revert"));
++			await expect(pending).rejects.toThrow();
++			const replacement = await acquire("reply", "other");
++			expect(replacement.mode).toBe("new");
++			expect(replacement.threadId).not.toBe("2");
++			await threads.close();
++			expect(events.filter((x) => x.endsWith(" 2"))).toEqual([
++				"thread/revert 2",
++				"thread/delete 2",
++			]);
++		} finally {
++			prepared.resolve();
++			await threads.close();
++		}
++	},
++);
+diff --git a/api/domains/inference/test/codex-threads.test.ts b/api/domains/inference/test/codex-threads.test.ts
+--- a/api/domains/inference/test/codex-threads.test.ts
++++ b/api/domains/inference/test/codex-threads.test.ts
+@@ -865,3 +865,65 @@
+ 		await codex.cleanup();
+ 	}
+ });
++
++test("a confirmed intake can prepare only the paired reply, without another model turn, even on cancellation", async () => {
++	const events = capture();
++	const codex = await fakeCodex();
++	const cancel = new AbortController();
++	try {
++		const agents = codex.agents(codex.host());
++		const call = (
++			stage: "intake" | "reply",
++			requestId: string,
++			signal?: AbortSignal,
++		) =>
++			agents.run({
++				...codexCall([user("current " + requestId)], {
++					requestId,
++					connectionId: "test",
++					codexDialogue: { stage, conversationId: "never-transmit-this" },
++					...(signal ? { signal } : {}),
++				}),
++				messages: [
++					{ role: "system" as const, content: "instructions " + stage },
++					user("current " + requestId),
++				],
++			});
++		await call("intake", "one");
++		await call("reply", "one");
++		await codex.behave({ hang: true });
++		const pending = call("intake", "two", cancel.signal);
++		pending.catch(() => {});
++		await waitFor(async () => (await codex.of("thread/revert")).length === 2);
++		const turns = await codex.of("turn/start");
++		expect(turns).toHaveLength(3);
++		expect(
++			(await codex.of("thread/revert")).map((x) => x.params.threadId),
++		).toEqual(turns.slice(0, 2).map((x) => x.params.threadId));
++		expect(events("inference.codex_reply_preparation")).toHaveLength(1);
++		cancel.abort(new Error("stopped_by_user"));
++		await expect(pending).rejects.toThrow("stopped_by_user");
++		await codex.behave({});
++		await call("intake", "three");
++		await call("reply", "three");
++		const sent = await codex.of("turn/start");
++		expect(sent).toHaveLength(5);
++		expect(sent.at(-1)!.params.threadId).toBe(turns[1]!.params.threadId);
++		expect(sentText(sent.at(-1)!)).toBe("current three");
++		expect(
++			(await codex.of("thread/revert")).filter(
++				(r) => r.params.threadId === turns[1]!.params.threadId,
++			),
++		).toHaveLength(1);
++		expect(JSON.stringify(await codex.requests())).not.toContain(
++			"never-transmit-this",
++		);
++		expect(events("inference.codex_thread").at(-1)).toMatchObject({
++			mode: "reset",
++			outcome: "prepared",
++		});
++	} finally {
++		cancel.abort();
++		await codex.cleanup();
++	}
++});
+diff --git a/api/domains/inference/test/codex.fixture.ts b/api/domains/inference/test/codex.fixture.ts
+--- a/api/domains/inference/test/codex.fixture.ts
++++ b/api/domains/inference/test/codex.fixture.ts
+@@ -123,6 +123,7 @@
+ 		const turnId = "turn-" + ++n;
+ 		t.turns.push(turnId);
+ 		out({ id: m.id, result: { turn: { id: turnId } } });
++		out({ method: "item/started", params: { threadId: m.params.threadId, turnId, item: { type: "userMessage" } } });
+ 		if (b.exit) process.exit(3);
+ 		if (b.hang) {
+ 			if (b.partial) out({ method: "item/agentMessage/delta", params: { threadId: m.params.threadId, turnId, itemId: "m", delta: b.partial } });

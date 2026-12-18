@@ -42,7 +42,10 @@ function callSession(
 }
 
 export function turnModelCall(
-	deps: Pick<DialogueDeps, "screens" | "conversationAgent"> & {
+	deps: Pick<
+		DialogueDeps,
+		"screens" | "conversationAgent" | "jointCodexIntake"
+	> & {
 		larm: AnswerInference;
 	},
 	input: GenerateInput,
@@ -114,7 +117,19 @@ export function turnModelCall(
 					tools,
 					{
 						...session,
+						...(input.codexLog &&
+						!decision &&
+						(dialogueStep === "intake" || dialogueStep === "reply")
+							? { codexStage: dialogueStep }
+							: {}),
 						...(codexLog ? { codexLog } : {}),
+						...(input.codexLog && !decision && !deps.jointCodexIntake
+							? codexLog
+								? { codexFrame: "reply" as const }
+								: dialogueStep.startsWith("intake")
+									? { codexFrame: "intake" as const }
+									: {}
+							: {}),
 						...(onDelta ? replySession() : {}),
 						...(fitted ? { context: fitted.context } : {}),
 						...(prepareCodexInput

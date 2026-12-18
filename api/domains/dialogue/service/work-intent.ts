@@ -211,7 +211,10 @@ function inputOf(
 					{
 						id,
 						speaker: found.message.role === "user" ? "user" : "agent",
-						text: found.message.text.slice(0, 1600),
+						text:
+							input.codexLog && !deps.jointCodexIntake
+								? found.message.text
+								: found.message.text.slice(0, 1600),
 						revision: found.revision,
 						runId: found.message.runId,
 						ordinal: found.ordinal,

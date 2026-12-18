@@ -1,0 +1,130 @@
+--- a/api/domains/inference/adapters/codex-app-server.ts
++++ b/api/domains/inference/adapters/codex-app-server.ts
+@@ -37,6 +37,11 @@
+ /** One conversation turn over `codex app-server` (stdio JSON-RPC), which streams
+  * agent message deltas that `codex exec --json` only reports when complete. */
+ export type CodexTurn = CodexInput & {
++	/** Offline transport experiment only. Never enable on application calls. */
++	probe?: {
++		parts?: string[];
++		context?: Record<string, { kind: "untrusted"; value: string }>;
++	};
+ 	/** Present on every main conversation call. Only paired turns need a stage and conversation ID. */
+ 	dialogue?: { stage?: "intake" | "reply"; conversationId?: string | null };
+ 	attemptId?: string;
+@@ -273,8 +278,13 @@
+ 	});
+ 	const params = {
+ 		threadId,
++		...(turn.probe?.context ? { additionalContext: turn.probe.context } : {}),
+ 		input: [
+-			{ type: "text", text: input.prompt, text_elements: [] },
++			...(turn.probe?.parts ?? [input.prompt]).map((text) => ({
++				type: "text",
++				text,
++				text_elements: [],
++			})),
+ 			...input.images.map((image) => ({
+ 				type: "image",
+ 				url: imageDataUrl(image),
+--- a/api/domains/inference/adapters/codex-transport.ts
++++ b/api/domains/inference/adapters/codex-transport.ts
+@@ -435,7 +435,7 @@
+ 		try {
+ 			await request("initialize", {
+ 				clientInfo: { name: "eumenes", title: "Eumenes", version: "1" },
+-				capabilities: null,
++				capabilities: { experimentalApi: true },
+ 			});
+ 		} catch (error) {
+ 			die(error instanceof Error ? error : fail("codex_unavailable"));
+--- a/scripts/codex-wire-capture.ts
++++ b/scripts/codex-wire-capture.ts
+@@ -285,6 +285,87 @@
+ 		"paired: two stable keys, the existing instructions and only the current evidence",
+ 	);
+ 
++	// The provider double must receive exactly this turn's input, with nothing injected earlier.
++	let historyKey: string | undefined;
++	for (const kind of ["single", "parts", "external", "long", "cleared"]) {
++		const log =
++			kind === "cleared"
++				? []
++				: [
++						{
++							role: "user",
++							content:
++								kind === "long" ? "長い発言".repeat(2000) : "source-" + kind,
++						},
++						{ role: "assistant", content: "admitted-" + kind },
++					];
++		const state = JSON.stringify({
++			current: log.length ? [log.length - 1] : [],
++			state: "state-" + kind,
++		});
++		const parts = [
++			'{"log":[',
++			...log.map((entry, index) => (index ? "," : "") + JSON.stringify(entry)),
++			"]," + state.slice(1),
++		];
++		const separate = kind === "external" || kind === "long";
++		const context = Object.fromEntries(
++			log.map((value, index) => [
++				"log" + String(index).padStart(4, "0"),
++				{ kind: "untrusted" as const, value: JSON.stringify(value) },
++			]),
++		);
++		const prompt = separate ? state : parts.join("");
++		await host.run(login, {
++			model: model.id,
++			requestId: "history-" + kind,
++			dialogue: { stage: "reply", conversationId: "fixture-history" },
++			connectionId: "fixture-connection",
++			instructions: "framing fixture",
++			messages: [kind],
++			input: () => ({ prompt, images: [] }),
++			completedReply: (text) => ({ digest: text, awaitsMore: false }),
++			probe: separate ? { context } : kind === "parts" ? { parts } : undefined,
++			signal: AbortSignal.timeout(90000),
++		});
++		const body = captured.at(-1)!.body;
++		historyKey ??= body.prompt_cache_key;
++		const actual = body.input
++			.slice(1)
++			.map((m: any) => m.content.map((x: any) => x.text).join(""));
++		const expected = [
++			...(separate
++				? Object.entries(context).map(
++						([key, item]) =>
++							"<external_" + key + ">" + item.value + "</external_" + key + ">",
++					)
++				: []),
++			prompt,
++		];
++		check(
++			!!historyKey &&
++				historyKey === body.prompt_cache_key &&
++				body.input[0].role === "developer" &&
++				body.input.slice(1).every((m: any) => m.role === "user"),
++			"framing " + kind + ": one key, untrusted user messages",
++		);
++		if (kind === "long") {
++			const clipped =
++				actual[0].includes("tokens truncated") &&
++				actual[0].length < expected[0]!.length;
++			console.log("  long external field clipped:", clipped);
++			check(
++				clipped || JSON.stringify(actual) === JSON.stringify(expected),
++				"framing: distinguish an explicit truncation from an intact field",
++			);
++		} else {
++			check(
++				JSON.stringify(actual) === JSON.stringify(expected),
++				"framing " + kind + ": only current data",
++			);
++		}
++	}
++
+ 	console.log("\n[Codex home]");
+ 	const before = await files(home);
+ 	console.log(`  files after the calls: ${JSON.stringify(before)}`);

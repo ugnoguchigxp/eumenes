@@ -1,3 +1,4 @@
+import { frameInstructions } from "./codex-message-frames";
 import { recordCodexInput } from "../service/input-sections";
 import { decisionSchema, readDecision, replyFragment } from "./codex-decision";
 import { createHash } from "node:crypto";
@@ -247,6 +248,7 @@ export async function runCodex(
 	const joint = call.codexLog?.decision;
 	const instructions =
 		initial.system +
+		(call.codexDialogue?.frame ? frameInstructions() : "") +
 		(joint
 			? "\n" +
 				systemContext("inference.contexts.cloud-agents.decision", {}) +
@@ -288,6 +290,7 @@ export async function runCodex(
 									sent.prompt,
 									sent.images.length,
 									!!call.codexLog,
+									sent.additionalContext,
 								);
 							call.onInput?.(messages);
 							observeModelInput(call.observeInput, () => ({
@@ -301,6 +304,9 @@ export async function runCodex(
 									carried,
 									instructions,
 									prompt: sent.prompt,
+									...(sent.additionalContext
+										? { additionalContext: sent.additionalContext }
+										: {}),
 									images: inputImages(sent.images),
 								},
 							}));
@@ -355,6 +361,7 @@ export async function runCodex(
 			...(call.attemptId ? { attemptId: call.attemptId } : {}),
 			...(call.connectionId ? { connectionId: call.connectionId } : {}),
 			requestId: call.requestId,
+			dialogue: call.codexDialogue,
 			model: call.model,
 			instructions,
 			...input(call.messages, call.omittedMessages, initial),

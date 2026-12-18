@@ -406,6 +406,15 @@ test("logging distinguishes history, repair, and tool continuation without enter
 			"after_tool",
 		]);
 		expect(h.state.calls).toHaveLength(steps.length);
+		expect(h.state.calls.map((call) => call.session?.codexStage)).toEqual([
+			"intake",
+			"reply",
+			"intake",
+			undefined,
+			undefined,
+			"reply",
+			undefined,
+		]);
 		const [, , intake, recalled, repaired] = h.state.calls;
 		const format = (call: typeof intake) =>
 			JSON.stringify(call!.session!.cloudOutputSchema);
@@ -424,6 +433,8 @@ test("logging distinguishes history, repair, and tool continuation without enter
 		expect(JSON.parse(repaired!.messages[1]!.content).repair).toBeTruthy();
 		for (const call of h.state.calls) {
 			expect(call.session).not.toHaveProperty("dialogueStep");
+			expect(JSON.stringify(call.messages)).not.toContain("codexStage");
+			expect(call.wire ?? "").not.toContain("codexStage");
 			expect(JSON.stringify(call.messages)).not.toContain("dialogueStep");
 			expect(call.wire ?? "").not.toContain("dialogueStep");
 		}
@@ -537,6 +548,33 @@ test("a repair after a read accepts only an offered note from that turn, with th
 			]);
 			if (index === 2 || index === 5) expect(data.repair).toBeTruthy();
 		}
+	} finally {
+		await h.close();
+	}
+});
+
+test("the separate silent decision and reply retain the entire admitted long user message", async () => {
+	const h = await setup({ agency, window: 258400, codexThread: () => "one" });
+	try {
+		const long = "長文🙂".repeat(620) + "識別子の末尾";
+		for (const text of [long, "続き"]) {
+			h.state.steps.push(
+				{ text: '{"decision":{"reply":true}}' },
+				{ text: "お返事です。" },
+			);
+			await h.say(text);
+		}
+		const [first, original, second, answer] = h.state.calls;
+		expect(h.state.calls.map((c) => c.session?.codexFrame)).toEqual([
+			"intake",
+			"reply",
+			"intake",
+			"reply",
+		]);
+		expect(JSON.parse(first!.messages[1]!.content).user).toBe(long);
+		expect(JSON.parse(original!.wire!).log[0].content).toBe(long);
+		expect(JSON.parse(second!.messages[1]!.content).history[0].text).toBe(long);
+		expect(JSON.parse(answer!.wire!).log[0].content).toBe(long);
 	} finally {
 		await h.close();
 	}

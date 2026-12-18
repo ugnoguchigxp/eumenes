@@ -278,6 +278,7 @@ export function recordCodexInput(
 	prompt: string,
 	images: number,
 	conversation: boolean,
+	additionalContext?: unknown,
 ) {
 	try {
 		const sections: InputSection[] = [];
@@ -291,6 +292,7 @@ export function recordCodexInput(
 		}
 		add("instructions", instructions);
 		add("format", JSON.stringify(schema ?? null));
+		if (additionalContext) add("messages", JSON.stringify(additionalContext));
 		if (conversation && mode !== "append") {
 			const payload = JSON.parse(prompt);
 			for (const key of ["launchers", "features", "memory"])

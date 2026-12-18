@@ -28,6 +28,7 @@ export type ThreadLease = {
 	/** The turn's handler; the thread's notifications and failures go to it until the turn ends. */
 	listen(handler: ThreadHandler): void;
 	turnStarted(turnId: string): void;
+	inputStarted(): void;
 	/**
 	 * The turn ended well. If the host can describe the answer it will use, a later call can prove it continues this turn.
 	 */
@@ -50,12 +51,21 @@ type Continuation = {
 	awaitsMore: boolean;
 };
 
+type DialogueUse = {
+	stage: "intake" | "reply";
+	scope: string;
+	requestId: string;
+};
+
 type Entry = {
 	id: string;
 	slot: number;
 	rpc: CodexRpc;
 	identity: string;
 	continuation?: Continuation;
+	lastDialogue?: DialogueUse;
+	/** Does not lease the entry or change its idle deadline. An acquiring caller joins this revert. */
+	preparing?: Promise<void>;
 	/** Message digests of the last completed turn on this thread, for cross-turn reset prefix affinity. */
 	lastPrefix?: string[];
 	busy: boolean;
@@ -96,9 +106,101 @@ function sharedPrefixLen(
 	return i;
 }
 
+async function revert(entry: Entry) {
+	if (entry.firstTurnId)
+		await entry.rpc.request("thread/revert", {
+			threadId: entry.id,
+			beforeTurnId: entry.firstTurnId,
+		});
+	entry.firstTurnId = null;
+	entry.continuation = undefined;
+	entry.totals = emptyTotals;
+}
+
+/** Match before checking availability: a busy duplicate still makes the pair ambiguous. */
+function availablePeer(
+	entries: ReadonlySet<Entry>,
+	stage: DialogueUse["stage"],
+	owner: DialogueUse,
+	rpc: CodexRpc,
+) {
+	const matches = [...entries].filter(
+		(e) =>
+			e.rpc === rpc &&
+			e.lastDialogue?.stage === stage &&
+			e.lastDialogue.scope === owner.scope &&
+			e.lastDialogue.requestId === owner.requestId,
+	);
+	const peer = matches[0];
+	if (
+		!peer ||
+		matches.length !== 1 ||
+		peer.busy ||
+		peer.doomed ||
+		peer.preparing ||
+		!peer.firstTurnId ||
+		!peer.continuation ||
+		peer.continuation.awaitsMore
+	)
+		return;
+	return peer;
+}
+
+/** Keep lease selection independent of the timing of a thread's revert. */
+function selectThread(
+	entries: ReadonlySet<Entry>,
+	input: {
+		rpc: CodexRpc;
+		identity: string;
+		messages: readonly string[];
+		requestId?: string;
+	},
+) {
+	const idle = [...entries].filter(
+		(e) =>
+			e.rpc === input.rpc &&
+			e.identity === input.identity &&
+			!e.busy &&
+			!e.gone,
+	);
+	const candidates = idle
+		.filter(
+			(e): e is Entry & { continuation: Continuation } =>
+				!!e.continuation &&
+				continues(e.continuation, input.requestId, input.messages),
+		)
+		.sort(
+			(a, b) => b.continuation.covered.length - a.continuation.covered.length,
+		);
+	// Equal matches leave the previous turn ambiguous.
+	const following =
+		candidates[1]?.continuation.covered.length ===
+		candidates[0]?.continuation.covered.length
+			? undefined
+			: candidates[0];
+	// A thread whose answer asked for something is left for the call that continues it, while there is room.
+	// Prefer the idle thread whose last completed turn shares the longest message prefix with this call.
+	const free = idle
+		.filter((e) => !e.continuation?.awaitsMore)
+		.sort(
+			(a, b) =>
+				sharedPrefixLen(b.lastPrefix, input.messages) -
+					sharedPrefixLen(a.lastPrefix, input.messages) ||
+				b.idleSince - a.idleSince,
+		)[0];
+	const reusable =
+		following ??
+		free ??
+		(idle.length >= MAX_IDLE_PER_IDENTITY
+			? idle.sort((a, b) => a.idleSince - b.idleSince)[0]
+			: undefined);
+	const mode: ThreadMode = following ? "append" : reusable ? "reset" : "new";
+	return { following, reusable, mode };
+}
+
 /**
  * The durable threads of the app-servers. A thread keeps one head (the Codex text, the host's instructions and the
- * output schema), so a request that starts from it reaches the same input cache. A call either appends to a
+ * output schema), so its input prefix can be reused by the provider. A call either appends to a
  * thread whose content it continues, or has the thread reverted to its head and sends everything, or starts a new
  * thread. A thread runs one turn at a time.
  */
@@ -129,10 +231,12 @@ export function createCodexThreads(options: {
 		if (!entry.id) return Promise.resolve();
 		const { id, rpc } = entry;
 		leaving.set(rpc, (leaving.get(rpc) ?? 0) + 1);
-		const done = (
+		const remove = () =>
 			rpc.alive
 				? rpc.request("thread/delete", { threadId: id })
-				: Promise.reject(fail("incomplete_turn"))
+				: Promise.reject(fail("incomplete_turn"));
+		const done = (
+			entry.preparing ? entry.preparing.then(remove, remove) : remove()
 		)
 			.then(
 				() => undefined,
@@ -148,6 +252,35 @@ export function createCodexThreads(options: {
 			});
 		deleting.add(done);
 		return done;
+	}
+
+	/** Revert only a completed peer of this exact request. The next lease must still
+	 * select the same identity and rebuild its input from current evidence. */
+	function preparePeer(
+		stage: DialogueUse["stage"],
+		owner: DialogueUse,
+		rpc: CodexRpc,
+		attemptId?: string,
+	) {
+		const peer = availablePeer(entries, stage, owner, rpc);
+		if (
+			!peer ||
+			now() - peer.idleSince >= idleMs ||
+			now() - peer.created >= maxAgeMs
+		)
+			return;
+		// Keep the intake's pairing with its final reply, never its answer.
+		peer.continuation = undefined;
+		if (stage === "reply") peer.lastDialogue = undefined;
+		peer.preparing = revert(peer);
+		void peer.preparing.catch(() => retire(peer));
+		log.info(
+			stage === "reply"
+				? "inference.codex_reply_preparation"
+				: "inference.codex_intake_preparation",
+			{ attemptId, sdkThreadSlot: peer.slot },
+		);
+		return true;
 	}
 	function enforce(entry: Entry) {
 		const idle = (e: Entry) => !e.busy && !e.gone;
@@ -181,6 +314,7 @@ export function createCodexThreads(options: {
 	return {
 		async acquire(input: {
 			rpc: CodexRpc;
+			dialogue?: DialogueUse;
 			identity: string;
 			messages: readonly string[];
 			requestId?: string;
@@ -190,50 +324,7 @@ export function createCodexThreads(options: {
 			connectionId?: string;
 		}): Promise<ThreadLease> {
 			const startedAt = performance.now();
-			const idle = [...entries].filter(
-				(e) =>
-					e.rpc === input.rpc &&
-					e.identity === input.identity &&
-					!e.busy &&
-					!e.gone,
-			);
-			const candidates = idle
-				.filter(
-					(e): e is Entry & { continuation: Continuation } =>
-						!!e.continuation &&
-						continues(e.continuation, input.requestId, input.messages),
-				)
-				.sort(
-					(a, b) =>
-						b.continuation.covered.length - a.continuation.covered.length,
-				);
-			// Equal matches leave the previous turn ambiguous.
-			const following =
-				candidates[1]?.continuation.covered.length ===
-				candidates[0]?.continuation.covered.length
-					? undefined
-					: candidates[0];
-			// A thread whose answer asked for something is left for the call that continues it, while there is room.
-			// Prefer the idle thread whose last completed turn shares the longest message prefix with this call.
-			const free = idle
-				.filter((e) => !e.continuation?.awaitsMore)
-				.sort(
-					(a, b) =>
-						sharedPrefixLen(b.lastPrefix, input.messages) -
-							sharedPrefixLen(a.lastPrefix, input.messages) ||
-						b.idleSince - a.idleSince,
-				)[0];
-			const reusable =
-				following ??
-				free ??
-				(idle.length >= MAX_IDLE_PER_IDENTITY
-					? idle.sort((a, b) => a.idleSince - b.idleSince)[0]
-					: undefined);
-			const mode: ThreadMode = following
-				? "append"
-				: reusable
-					? "reset"
-					: "new";
+			const { following, reusable, mode } = selectThread(entries, input);
 			const entry: Entry = reusable ?? {
 				id: "",
 				slot: ++nextThreadSlot,
@@ -251,6 +342,9 @@ export function createCodexThreads(options: {
 			const idleDuration = reusable
 				? Math.max(0, now() - entry.idleSince)
 				: undefined;
+			let paired = false;
+			const previous = entry.lastDialogue;
+			const preparing = entry.preparing;
 			entry.busy = true;
 			clearTimeout(entry.timer);
 			if (!reusable) entries.add(entry);
@@ -273,14 +367,11 @@ export function createCodexThreads(options: {
 						fail: (error) => entry.handler?.fail(error),
 					});
 				} else if (mode === "reset") {
-					if (entry.firstTurnId)
-						await input.rpc.request("thread/revert", {
-							threadId: entry.id,
-							beforeTurnId: entry.firstTurnId,
-						});
-					entry.firstTurnId = null;
-					entry.continuation = undefined;
-					entry.totals = emptyTotals;
+					entry.lastDialogue = undefined;
+					await (preparing ?? revert(entry));
+					entry.preparing = undefined;
+					if (preparing && (entry.gone || entry.doomed))
+						throw fail("incomplete_turn");
 				}
 				outcome = "ok";
 			} catch (error) {
@@ -299,6 +390,7 @@ export function createCodexThreads(options: {
 				...fields,
 				sdkThreadSlot: entry.slot,
 				sdkThreadIdleMs: idleDuration,
+				...(preparing ? { outcome: "prepared" } : {}),
 				count: entries.size,
 			});
 			return {
@@ -318,8 +410,27 @@ export function createCodexThreads(options: {
 				turnStarted(turnId) {
 					entry.firstTurnId ??= turnId;
 				},
+				inputStarted() {
+					const current = input.dialogue;
+					if (!current || entry.gone || entry.doomed || !entry.busy) return;
+					if (current.stage === "reply") {
+						paired ||= !!preparePeer(
+							"intake",
+							current,
+							entry.rpc,
+							input.attemptId,
+						);
+					} else if (
+						mode === "reset" &&
+						previous?.stage === "intake" &&
+						previous.scope === current.scope &&
+						previous.requestId !== current.requestId
+					)
+						preparePeer("reply", previous, entry.rpc, input.attemptId);
+				},
 				done(totals, reply, messages) {
 					if (entry.gone) return;
+					entry.lastDialogue = input.dialogue;
 					entry.lastPrefix = reply
 						? [...messages, reply.digest]
 						: [...messages];
@@ -333,12 +444,21 @@ export function createCodexThreads(options: {
 							: undefined;
 					entry.totals = totals ?? entry.totals;
 					release(entry);
+					if (
+						paired &&
+						!entry.gone &&
+						input.dialogue?.stage === "reply" &&
+						reply &&
+						!reply.awaitsMore
+					)
+						preparePeer("reply", input.dialogue, entry.rpc, input.attemptId);
 				},
 				untouched() {
 					if (!entry.gone) release(entry);
 				},
 				interrupted() {
 					if (entry.gone) return;
+					entry.lastDialogue = undefined;
 					entry.lastPrefix = undefined;
 					entry.continuation = undefined;
 					release(entry);

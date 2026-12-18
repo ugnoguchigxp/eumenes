@@ -78,18 +78,23 @@ function sumReported(values: (number | null | undefined)[]) {
 		: null;
 }
 
+function hasCacheCounts<
+	T extends Pick<Usage, "inputTokens" | "cacheReadTokens">,
+>(row: T): row is T & { inputTokens: number; cacheReadTokens: number } {
+	return (
+		row.inputTokens !== null &&
+		row.cacheReadTokens !== null &&
+		row.cacheReadTokens <= row.inputTokens
+	);
+}
+
 function tokens(
 	rows: (Pick<Usage, "inputTokens" | "cacheReadTokens"> &
 		Partial<Pick<Usage, "outputTokens" | "reasoningTokens">>)[],
 ) {
-	const measured = rows.filter(
-		(r) =>
-			r.inputTokens !== null &&
-			r.cacheReadTokens !== null &&
-			r.cacheReadTokens <= r.inputTokens,
-	);
-	const input = measured.reduce((n, r) => n + r.inputTokens!, 0);
-	const cached = measured.reduce((n, r) => n + r.cacheReadTokens!, 0);
+	const measured = rows.filter(hasCacheCounts);
+	const input = measured.reduce((n, r) => n + r.inputTokens, 0);
+	const cached = measured.reduce((n, r) => n + r.cacheReadTokens, 0);
 	return {
 		withCacheCounts: measured.length,
 		inputTokens: sumReported(rows.map((r) => r.inputTokens)),
@@ -408,6 +413,25 @@ function stageTimings(entries: LogEntry[]) {
 		.sort((a, b) => (b.p90 ?? 0) - (a.p90 ?? 0));
 }
 
+/** Keep the first reported read separate from any subsequent model request in the same attempt. */
+function stepUsage(
+	rows: Usage[],
+	firstOutputs: ReadonlyMap<string, number | null>,
+) {
+	const measured = rows.filter(hasCacheCounts);
+	const misses = measured.filter((r) => r.cacheReadTokens === 0);
+	const waits = (reads: Usage[]) =>
+		stats(reads.map((r) => firstOutputs.get(r.id) ?? null));
+	return {
+		...tokens(rows),
+		zeroReads: measured.length ? misses.length : null,
+		firstSdkOutputWithReadMs: waits(
+			measured.filter((r) => r.cacheReadTokens > 0),
+		),
+		firstSdkOutputZeroReadMs: waits(misses),
+	};
+}
+
 /** Number by acceptance order within the observation period, independently of warm/cold status. */
 function observedTurns(
 	runs: Map<string, LogEntry[]>,
@@ -489,33 +513,20 @@ function observedTurns(
 						batch.flatMap((t) => t.ids),
 						heads,
 					).map(({ ids, ...group }) => {
-						const rows = ids.flatMap((id) => usage.get(id) ?? []);
-						const measured = tokens(rows);
-						const wait = (hit: boolean) =>
-							stats(
-								rows.map((row) =>
-									row.inputTokens !== null &&
-									row.cacheReadTokens !== null &&
-									row.cacheReadTokens <= row.inputTokens &&
-									row.cacheReadTokens > 0 === hit
-										? (firstOutputs.get(row.id) ?? null)
-										: null,
-								),
-							);
 						return {
 							...group,
 							calls: ids.length,
 							threadIdleMs: stats(
 								ids.map((id) => attempts.get(id)?.threadIdleMs ?? null),
 							),
-							firstSdkOutputWithReadMs: wait(true),
-							firstSdkOutputZeroReadMs: wait(false),
-							zeroReads: measured.withCacheCounts
-								? rows.filter(
-										(r) => r.inputTokens !== null && r.cacheReadTokens === 0,
-									).length
-								: null,
-							...measured,
+							...stepUsage(
+								ids.flatMap((id) => usage.get(id) ?? []),
+								firstOutputs,
+							),
+							firstUsage: stepUsage(
+								ids.flatMap((id) => firstUsage.get(id) ?? []),
+								firstOutputs,
+							),
 						};
 					}),
 					streamed: delivered.length,

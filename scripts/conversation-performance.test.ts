@@ -773,6 +773,20 @@ test("a reset can use another thread, and only observed reads contribute to the 
 				attemptId,
 				durationMs: n * 7,
 			}),
+			...(n === 5
+				? [
+						event(at + 4, "inference.codex_usage_updated", {
+							...call,
+							promptTokens: 40,
+							cachedTokens: 0,
+						}),
+						event(at + 5, "inference.codex_usage_updated", {
+							...call,
+							promptTokens: 120,
+							cachedTokens: 75,
+						}),
+					]
+				: []),
 			event(at + 5, "inference.attempt_succeeded", call),
 		];
 	}
@@ -795,6 +809,7 @@ test("a reset can use another thread, and only observed reads contribute to the 
 			zeroReads: 1,
 			head: "same",
 			threadIdleMs: { p50: 22 },
+			firstUsage: { withCacheCounts: 0, zeroReads: null },
 			firstSdkOutputZeroReadMs: { p50: 14 },
 			firstSdkOutputWithReadMs: { count: 0 },
 		},
@@ -812,6 +827,13 @@ test("a reset can use another thread, and only observed reads contribute to the 
 			calls: 3,
 			withCacheCounts: 2,
 			threadIdleMs: { p50: 55 },
+			firstUsage: {
+				withCacheCounts: 1,
+				inputTokens: 40,
+				zeroReads: 1,
+				firstSdkOutputZeroReadMs: { count: 1, p50: 35 },
+				firstSdkOutputWithReadMs: { count: 0 },
+			},
 			firstSdkOutputWithReadMs: { count: 1, p50: 35 },
 			firstSdkOutputZeroReadMs: { count: 1, p50: 28 },
 		},

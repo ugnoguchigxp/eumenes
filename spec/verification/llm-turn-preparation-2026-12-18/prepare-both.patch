@@ -1,0 +1,58 @@
+--- a/api/domains/inference/adapters/codex-threads.ts
++++ b/api/domains/inference/adapters/codex-threads.ts
+@@ -280,6 +280,7 @@
+ 				: "inference.codex_intake_preparation",
+ 			{ attemptId, sdkThreadSlot: peer.slot },
+ 		);
++		return true;
+ 	}
+ 	function enforce(entry: Entry) {
+ 		const idle = (e: Entry) => !e.busy && !e.gone;
+@@ -341,6 +342,7 @@
+ 			const idleDuration = reusable
+ 				? Math.max(0, now() - entry.idleSince)
+ 				: undefined;
++			let paired = false;
+ 			const previous = entry.lastDialogue;
+ 			const preparing = entry.preparing;
+ 			entry.busy = true;
+@@ -412,7 +414,12 @@
+ 					const current = input.dialogue;
+ 					if (!current || entry.gone || entry.doomed || !entry.busy) return;
+ 					if (current.stage === "reply") {
+-						preparePeer("intake", current, entry.rpc, input.attemptId);
++						paired ||= !!preparePeer(
++							"intake",
++							current,
++							entry.rpc,
++							input.attemptId,
++						);
+ 					} else if (
+ 						mode === "reset" &&
+ 						previous?.stage === "intake" &&
+@@ -437,6 +444,14 @@
+ 							: undefined;
+ 					entry.totals = totals ?? entry.totals;
+ 					release(entry);
++					if (
++						paired &&
++						!entry.gone &&
++						input.dialogue?.stage === "reply" &&
++						reply &&
++						!reply.awaitsMore
++					)
++						preparePeer("reply", input.dialogue, entry.rpc, input.attemptId);
+ 				},
+ 				untouched() {
+ 					if (!entry.gone) release(entry);
+--- a/api/domains/inference/test/codex-threads.test.ts
++++ b/api/domains/inference/test/codex-threads.test.ts
+@@ -894,7 +894,7 @@
+ 		await codex.behave({ hang: true });
+ 		const pending = call("intake", "two", cancel.signal);
+ 		pending.catch(() => {});
+-		await waitFor(async () => (await codex.of("thread/revert")).length === 2);
++		await waitFor(async () => (await codex.of("turn/start")).length === 3);
+ 		const turns = await codex.of("turn/start");
+ 		expect(turns).toHaveLength(3);
+ 		expect(

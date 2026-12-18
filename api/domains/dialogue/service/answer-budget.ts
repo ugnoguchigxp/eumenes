@@ -9,7 +9,11 @@ import {
 	type WindowPlan,
 } from "../../../infrastructure/context-budget";
 import { getLogger } from "../../../infrastructure/logger";
-import { StaleAnswerInput, type CallSession } from "../../inference";
+import {
+	estimateCodexFrameTokens,
+	StaleAnswerInput,
+	type CallSession,
+} from "../../inference";
 import type { AgentMessage, Run } from "../contracts";
 import { byId } from "../repository";
 import { answerSessionContext } from "./answer-input";
@@ -255,7 +259,9 @@ export function createAnswerBudget(
 				logInput
 					? Math.max(
 							0,
-							estimateTextTokens(logInput.render(list)) -
+							(options.codex && !deps.jointCodexIntake && !logInput.decision
+								? estimateCodexFrameTokens(logInput.render(list), "reply")
+								: estimateTextTokens(logInput.render(list))) -
 								estimate(list.slice(1)),
 						)
 					: 0;
