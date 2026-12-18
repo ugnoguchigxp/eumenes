@@ -13,7 +13,6 @@ import type { useBackground } from "../domains/settings";
 
 // Same labels as the settings page's 会話の背景 options.
 const labels: Record<BackgroundKind, string> = {
-	"live2d-hiyori": "桃瀬ひより（Live2D）",
 	"glb-midnight": "Midnight（3D）",
 	"glb-maid": "AIメイドさん（3D）",
 	spatial: "Spatial",

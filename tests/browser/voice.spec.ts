@@ -59,17 +59,17 @@ test.beforeEach(async ({ page }) => {
 		});
 	});
 });
-test("the mobile composer stays usable and backgrounds can switch when Live2D cannot load", async ({
+test("the mobile composer stays usable and backgrounds can switch when the default 3D model cannot load", async ({
 	page,
 }) => {
-	await page.route("**/live2d/hiyori/**", (route) =>
+	await page.route("**/avatars/maid.glb", (route) =>
 		route.fulfill({ status: 404 }),
 	);
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`http://127.0.0.1:${webPort}`);
-	const avatar = page.locator(".hiyori-avatar-background");
+	const avatar = page.locator(".avatar-background");
 	await expect(avatar).toHaveAttribute("data-avatar-state", "load-failed");
-	await expect(avatar.locator(".hiyori-avatar-unavailable")).toBeVisible();
+	await expect(avatar.locator(".avatar-unavailable")).toBeVisible();
 	await expect(avatar.locator("canvas")).toHaveCount(0);
 	const message = page.getByRole("textbox", { name: "メッセージ" });
 	await message.fill("描画なしでも入力");
@@ -90,7 +90,7 @@ test("the mobile composer stays usable and backgrounds can switch when Live2D ca
 	await expect(message).toHaveValue("描画なしでも入力");
 
 	await background.click();
-	await page.getByRole("option", { name: "桃瀬ひより（Live2D）" }).click();
+	await page.getByRole("option", { name: "AIメイドさん（3D）" }).click();
 	await expect(avatar).toHaveAttribute("data-avatar-state", "load-failed");
 });
 test("exported LARM token connects the UI and CLI without browser credentials", async ({

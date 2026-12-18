@@ -34,7 +34,6 @@ test("the actual Spatial registration exposes 350 to 500 and saves through share
 });
 
 test.each([
-	["桃瀬ひより（Live2D）", "live2d-hiyori"],
 	["Midnight（3D）", "glb-midnight"],
 	["AIメイドさん（3D）", "glb-maid"],
 ])(
@@ -58,6 +57,7 @@ test.each([
 		const spatial = await screen.findByRole("button", { name: "Spatial" });
 		expect(spatial.getAttribute("aria-pressed")).toBe("true");
 		expect(screen.queryByRole("button", { name: "光の妖精" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /Live2D/ })).toBeNull();
 		expect(screen.queryByRole("tab", { name: "アニメーション" })).toBeNull();
 		fireEvent.click(await screen.findByRole("button", { name }));
 		fireEvent.click(

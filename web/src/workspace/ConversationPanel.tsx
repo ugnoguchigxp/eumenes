@@ -1,16 +1,14 @@
-import { spatialPreferences } from "../components/SpatialPreferences";
 import {
 	useVideoAdmission,
 	videoAdmissionMessage,
 } from "../domains/video/admission";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { effectiveBackground } from "../../../api/domains/settings/contracts";
 import type { EumenesClient } from "../../../client";
 import type { AudioStore } from "../domains/audio";
 import { ConversationBackground } from "../components/ConversationBackground";
 import { Subtitle } from "../components/domains/subtitle/Subtitle";
-import { useMonitoringItems } from "../domains/monitoring";
-import { useAvatarBackdrop, useAvatarRibbons } from "../domains/settings";
+import { useAvatarBackdrop, useAvatarTheme } from "../domains/settings";
 import { imageContentUrl } from "../media/use-image-library";
 import { AvatarBackdropPicker } from "./AvatarBackdropPicker";
 import { ConversationComposer } from "./ConversationComposer";
@@ -19,8 +17,14 @@ import { ConversationStatusBar } from "./ConversationStatusBar";
 import { useAnswerAvatarCue, useReplyEmotion } from "./useAnswerAvatarCue";
 import { usePanelFileDrop } from "./usePanelFileDrop";
 import type { usePanelResources } from "./usePanelResources";
-import { ScratchViewer } from "./ScratchViewer";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import type { WorkspaceState } from "./useWorkspace";
+
+const ScratchViewer = lazy(() =>
+	import("./ScratchViewer").then(({ ScratchViewer }) => ({
+		default: ScratchViewer,
+	})),
+);
 
 export function ConversationPanel({
 	client,
@@ -63,16 +67,8 @@ export function ConversationPanel({
 		messages,
 		!avatar || !!reading || state.live.playing,
 	);
-	const monitored = useMonitoringItems(
-		client,
-		backgroundKind === "spatial" && !settings.isPending,
-	);
-	const spatial = useMemo(
-		() => spatialPreferences(settings.data?.general),
-		[settings.data?.general],
-	);
 	const avatarBackdrop = useAvatarBackdrop(client);
-	const avatarRibbons = useAvatarRibbons(client);
+	const avatarTheme = useAvatarTheme(client);
 	const [backdropPicking, setBackdropPicking] = useState(false);
 	const backdrop = {
 		url: avatarBackdrop.imageId
@@ -99,13 +95,15 @@ export function ConversationPanel({
 			)}
 			<ConversationBackground
 				kind={backgroundKind}
-				spatial={spatial}
-				items={monitored}
+				client={client}
+				general={settings.data?.general}
 				interactive={chatHidden}
 				backdrop={backdrop}
-				ribbons={{
-					strength: avatarRibbons.strength,
-					onChange: (strength) => void avatarRibbons.select(strength),
+				theme={{
+					kind: avatarTheme.kind,
+					ribbons: avatarTheme.ribbons,
+					onKind: (kind) => void avatarTheme.selectKind(kind),
+					onRibbons: (strength) => void avatarTheme.selectRibbons(strength),
 				}}
 				active={!!settings.data}
 				cue={reading ?? answerCue}
@@ -150,11 +148,17 @@ export function ConversationPanel({
 				videoNotice={videoAdmissionMessage(admission)}
 				videoBusy={admission === "active" || admission === "unconfirmed"}
 			/>
-			<ScratchViewer
-				client={client}
-				id={resources.scratch.id}
-				onClose={resources.scratch.close}
-			/>
+			{resources.scratch.id && (
+				<ErrorBoundary label="一時ファイル" onReset={resources.scratch.close}>
+					<Suspense fallback={null}>
+						<ScratchViewer
+							client={client}
+							id={resources.scratch.id}
+							onClose={resources.scratch.close}
+						/>
+					</Suspense>
+				</ErrorBoundary>
+			)}
 			{subtitles?.enabled && subtitleText && (
 				<Subtitle
 					text={subtitleText}

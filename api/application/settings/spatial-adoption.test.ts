@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { workersSettingsFixture } from "./workers-ai-settings.fixture";
 
-test("Display v14 upgrades published versions immutably and reimports idempotently", async () => {
+test("Display v15 upgrades published versions immutably and reimports idempotently", async () => {
 	const h = await workersSettingsFixture();
 	try {
 		const bundle = JSON.parse(
@@ -19,7 +19,7 @@ test("Display v14 upgrades published versions immutably and reimports idempotent
 			h.caps.importBundleInTransaction(db, legacy, h.host()),
 		);
 		expect(imported.issues).toEqual([]);
-		const previousIds = [6, 7, 8, 9, 10, 11, 12, 13].map(
+		const previousIds = [6, 7, 8, 9, 10, 11, 12, 13, 14].map(
 			(revision) => `artifact:settings.display@${revision}`,
 		);
 		const previous = () =>
@@ -39,17 +39,16 @@ test("Display v14 upgrades published versions immutably and reimports idempotent
 			.read((db) => h.caps.artifactsInTransaction(db))
 			.filter((a) => a.artifactId === "settings.display");
 		expect(active.map((a) => a.artifactRevisionId)).toEqual([
-			"artifact:settings.display@14",
+			"artifact:settings.display@15",
 		]);
 		const latest = bundle.artifacts.at(-1);
 		const background = latest.fields.find(
 			(f: { fieldId: string }) => f.fieldId === "appearance.background",
 		);
-		expect(background.defaultValue).toBe("live2d-hiyori");
+		expect(background.defaultValue).toBe("glb-maid");
 		expect(background.options.map((o: { value: string }) => o.value)).toEqual([
-			"live2d-hiyori",
-			"glb-midnight",
 			"glb-maid",
+			"glb-midnight",
 			"spatial",
 		]);
 		const layout = latest.variants[0].definition;
@@ -83,7 +82,7 @@ test("Display v14 upgrades published versions immutably and reimports idempotent
 	}
 });
 
-test("Display saves different Live2D colours through the published settings action and resets to the default", async () => {
+test("Display saves different avatar colours through the published settings action and resets to the default", async () => {
 	const h = await workersSettingsFixture();
 	try {
 		const bundle = JSON.parse(
@@ -149,7 +148,7 @@ test("Display saves different Live2D colours through the published settings acti
 		}
 		const fieldId = "appearance.avatar-background-color";
 		const backgroundFieldId = "appearance.background";
-		expect((await get()).general.background).toBe("live2d-hiyori");
+		expect((await get()).general.background).toBe("glb-maid");
 		for (const value of ["glb-midnight", "glb-maid"] as const) {
 			expect(
 				(await save([{ fieldId: backgroundFieldId, value }])).background,
@@ -161,9 +160,9 @@ test("Display saves different Live2D colours through the published settings acti
 		).toBe("spatial");
 		expect(
 			(await save([{ fieldId: backgroundFieldId, unset: true }])).background,
-		).toBe("live2d-hiyori");
+		).toBe("glb-maid");
 		expect(await save([{ fieldId, value: "#e46a90" }])).toMatchObject({
-			background: "live2d-hiyori",
+			background: "glb-maid",
 			avatarBackgroundColor: "#e46a90",
 		});
 		expect(

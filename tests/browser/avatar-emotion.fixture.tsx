@@ -41,7 +41,6 @@ function Shell() {
 						onColor: async () => true,
 						onReset() {},
 					}}
-					ribbons={{ strength: "off", onChange() {} }}
 				/>
 			</section>
 		</main>

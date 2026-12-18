@@ -9,7 +9,7 @@ import {
 	Vector3,
 } from "three";
 import { expect, test } from "vitest";
-import type { AvatarCue } from "../controller";
+import type { AvatarCue } from "../contracts";
 import { createGlbMotion } from "../glb/motion";
 
 function rig() {

@@ -190,7 +190,7 @@ test("targets are required for element fields, refused for plain fields and must
 	expect(rev(h)).toBe(expectedRevision);
 });
 
-test("unset restores the Live2D default, clears the speech style and is refused for a required field", async () => {
+test("unset restores the AI maid default, clears the speech style and is refused for a required field", async () => {
 	const h = await setup();
 	await apply(h, {
 		expectedRevision: rev(h),
@@ -208,7 +208,7 @@ test("unset restores the Live2D default, clears the speech style and is refused 
 			{ fieldId: "larm.speech-style", unset: true },
 		],
 	});
-	expect(h.settings.get().general.background).toBe("live2d-hiyori");
+	expect(h.settings.get().general.background).toBe("glb-maid");
 	expect(Object.hasOwn(h.settings.get().larm, "style")).toBe(false);
 	// A required field has no unset meaning.
 	expect(

@@ -1,7 +1,7 @@
 import type { PcmFeed } from "../../audio";
 import { createPcmReceiver } from "./pcm-receiver";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
-import { deliveryAvatarCue, type AvatarCue } from "../../avatar";
+import { deliveryAvatarCue, type AvatarCue } from "../../avatar/contracts";
 import type { RunSpeechEvent } from "../../../../../api/domains/voice-dialogue/contracts";
 import { reportPlayed, speechTrace } from "./audio-timing";
 

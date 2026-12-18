@@ -187,7 +187,7 @@ export function createRibbonMotion(seed?: number) {
 	function step(
 		elapsed: number,
 		input: RibbonInput,
-		strength: Exclude<RibbonStrength, "off">,
+		strength: RibbonStrength,
 	): RibbonFrame {
 		// A value that is not a number must not get into what the frames accumulate.
 		const dt = Number.isFinite(elapsed)

@@ -219,7 +219,7 @@ test("display previews the subtitle before saving", async ({
 	expect(await savedSettings(request)).toEqual(before);
 });
 
-test("Display has Live2D by default and keeps the subtitle preview alongside its settings", async ({
+test("Display has the AI maid by default and keeps the subtitle preview alongside its settings", async ({
 	page,
 	request,
 }) => {
@@ -228,19 +228,14 @@ test("Display has Live2D by default and keeps the subtitle preview alongside its
 	await openFromHub(page, "表示");
 	const background = page.getByRole("group", { name: "会話の背景" });
 	await expect(background.getByRole("button")).toHaveText([
-		"桃瀬ひより（Live2D）",
-		"Midnight（3D）",
 		"AIメイドさん（3D）",
+		"Midnight（3D）",
 		"Spatial",
 	]);
 	await expect(
-		background.getByRole("button", { name: "桃瀬ひより（Live2D）" }),
+		background.getByRole("button", { name: "AIメイドさん（3D）" }),
 	).toHaveAttribute("aria-pressed", "true");
-	for (const name of [
-		"Midnight（3D）",
-		"AIメイドさん（3D）",
-		"桃瀬ひより（Live2D）",
-	]) {
+	for (const name of ["Midnight（3D）", "AIメイドさん（3D）"]) {
 		await background.getByRole("button", { name }).click();
 		await expect(page.getByLabel("アバターの背景色")).toBeVisible();
 	}

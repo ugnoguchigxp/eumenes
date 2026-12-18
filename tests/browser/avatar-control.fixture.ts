@@ -1,7 +1,9 @@
-import { createHiyori } from "../../web/src/domains/avatar";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import GlbAvatarBackground from "../../web/src/components/domains/conversation/GlbAvatarBackground";
+import { observeAvatar } from "./avatar-motion-observer";
 import { createAudioController } from "../../web/src/domains/audio/controller";
 import { createLivePcm, pcm16 } from "../../web/src/domains/audio/live-pcm";
-import { readAssistantMouth } from "../../web/src/domains/audio/assistant-speech";
 import type { AvatarMotion } from "../../api/domains/delivery/contracts";
 
 declare global {
@@ -11,7 +13,44 @@ declare global {
 }
 async function setup() {
 	const host = document.getElementById("avatar")!;
-	let model = await createHiyori(host, new AbortController().signal);
+	const observe = observeAvatar();
+	const root = createRoot(host);
+	let generation = 0;
+	function render(motion: AvatarMotion = "neutral") {
+		root.render(
+			createElement(GlbAvatarBackground, {
+				key: generation,
+				kind: "glb-maid",
+				active: true,
+				cue: { key: "fixture", motion },
+			}),
+		);
+	}
+	async function remount() {
+		generation++;
+		const ready = new Promise<void>((resolve, reject) => {
+			const observer = new MutationObserver(() => {
+				const state =
+					host.querySelector<HTMLElement>(".avatar-background")?.dataset
+						.avatarState;
+				if (state === "ready") {
+					observer.disconnect();
+					resolve();
+				} else if (state?.endsWith("-failed")) {
+					observer.disconnect();
+					reject(new Error(state));
+				}
+			});
+			observer.observe(host, {
+				attributes: true,
+				childList: true,
+				subtree: true,
+			});
+		});
+		render();
+		await ready;
+	}
+	await remount();
 	const tts = createAudioController(
 		() => {},
 		() => {},
@@ -20,19 +59,6 @@ async function setup() {
 	);
 	await tts.startOutput();
 	let live: Awaited<ReturnType<typeof createLivePcm>> | undefined;
-	let motion: AvatarMotion = "neutral";
-	let frame = 0;
-	let last = -Infinity;
-	let stopped = false;
-	const tick = (time: number) => {
-		if (stopped) return;
-		if (time - last >= 1000 / 24) {
-			last = time;
-			model.render(time / 1000, motion, readAssistantMouth());
-		}
-		frame = requestAnimationFrame(tick);
-	};
-	frame = requestAnimationFrame(tick);
 	const musicContext = new AudioContext();
 	await musicContext.resume();
 	let music: OscillatorNode | undefined;
@@ -88,14 +114,11 @@ async function setup() {
 	}
 	return {
 		stats: () => ({
-			...model.stats(),
-			mouthInput: readAssistantMouth(),
+			mouthOpen: observe().mouthOpen,
 			canvases: host.querySelectorAll("canvas").length,
 		}),
 		music: musicOnly,
-		expression: (value: AvatarMotion) => {
-			motion = value;
-		},
+		expression: render,
 		tts: (seconds = 1, amplitude = 0.15, assistantSpeech = true) =>
 			tts.play(wav(seconds, amplitude), () => {}, { assistantSpeech }),
 		stop: () => tts.stopPlayback(),
@@ -121,19 +144,14 @@ async function setup() {
 			live?.close();
 			live = undefined;
 		},
-		async remount() {
-			model.dispose();
-			model = await createHiyori(host, new AbortController().signal);
-		},
+		remount,
 		async close() {
-			stopped = true;
-			cancelAnimationFrame(frame);
+			root.unmount();
 			live?.close();
 			await tts.stop();
 			musicOnly(false);
 			microphone.stop();
 			await musicContext.close();
-			model.dispose();
 		},
 	};
 }

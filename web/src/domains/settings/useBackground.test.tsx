@@ -25,20 +25,20 @@ function setup(saved: Settings = settingsFixture(), fail = false) {
 	return { client, hook };
 }
 
-test.each([undefined, "light-fairy"] as const)(
-	"unset and legacy backgrounds read as Live2D (%s)",
+test.each([undefined, "light-fairy", "live2d-hiyori"] as const)(
+	"unset and legacy backgrounds read as AI maid (%s)",
 	async (background) => {
 		const saved = settingsFixture();
 		saved.general.background = background;
 		const { hook } = setup(saved);
 		await waitFor(() => expect(hook.result.current.ready).toBe(true));
-		expect(hook.result.current.selected).toBe("live2d-hiyori");
+		expect(hook.result.current.selected).toBe("glb-maid");
 	},
 );
 
 test("picking a background saves only that field and shows the saved value", async () => {
 	const saved = settingsFixture();
-	saved.general.background = "live2d-hiyori";
+	saved.general.background = "glb-maid";
 	const { client, hook } = setup(saved);
 	await waitFor(() => expect(hook.result.current.ready).toBe(true));
 	await act(() => hook.result.current.select("spatial"));
@@ -65,11 +65,11 @@ test("picking the current background does not save", async () => {
 
 test("a failed save reports an error and keeps the saved background", async () => {
 	const saved = settingsFixture();
-	saved.general.background = "live2d-hiyori";
+	saved.general.background = "glb-maid";
 	const { hook } = setup(saved, true);
 	await waitFor(() => expect(hook.result.current.ready).toBe(true));
 	await act(() => hook.result.current.select("spatial"));
 	expect(hook.result.current.error).toBe("背景を切り替えられませんでした");
-	expect(hook.result.current.selected).toBe("live2d-hiyori");
+	expect(hook.result.current.selected).toBe("glb-maid");
 	expect(hook.result.current.busy).toBe(false);
 });

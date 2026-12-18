@@ -117,7 +117,7 @@ test("an optional key is unset by sending an unset change, and the default stays
 	fireEvent.change(screen.getByLabelText("会話の背景"), {
 		target: { value: "" },
 	});
-	expect(await screen.findByLabelText("Live2Dの背景色")).toBeTruthy();
+	expect(await screen.findByLabelText("アバターの背景色")).toBeTruthy();
 	fireEvent.click(
 		screen.getByRole("button", { name: "設定の変更をすべて保存" }),
 	);
@@ -148,7 +148,7 @@ test("choices outside the registration, a foreign value type and a stale event a
 	expect(backend.sent).toHaveLength(0);
 });
 
-test("the Live2D colour shows only for the Live2D background, saves a colour and returns to the gradient by deleting its key", async () => {
+test("the avatar colour shows only for an avatar background, saves a colour and returns to the gradient by deleting its key", async () => {
 	const backend = createSettingsBackend();
 	const initial = backend.saved();
 	initial.general.background = "spatial";
@@ -156,12 +156,12 @@ test("the Live2D colour shows only for the Live2D background, saves a colour and
 		<Screens backend={backend} start="display" cache={newCache(backend)} />,
 	);
 	await screen.findByLabelText("会話の背景");
-	expect(screen.queryByLabelText("Live2Dの背景色")).toBeNull();
+	expect(screen.queryByLabelText("アバターの背景色")).toBeNull();
 	fireEvent.change(screen.getByLabelText("会話の背景"), {
-		target: { value: "live2d-hiyori" },
+		target: { value: "glb-maid" },
 	});
 	const picker = (await screen.findByLabelText(
-		"Live2Dの背景色",
+		"アバターの背景色",
 	)) as HTMLInputElement;
 	expect(picker.type).toBe("color");
 	expect(picker.value).toBe("#293347");
@@ -173,7 +173,7 @@ test("the Live2D colour shows only for the Live2D background, saves a colour and
 	);
 	await screen.findByText("変更を適用しました");
 	expect(backend.saved().general).toMatchObject({
-		background: "live2d-hiyori",
+		background: "glb-maid",
 		avatarBackgroundColor: "#f0e6d2",
 	});
 

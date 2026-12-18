@@ -1,15 +1,16 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { createClient } from "../../../client";
 import { ConversationBackground } from "./ConversationBackground";
 
+const client = createClient("http://localhost");
 const lifecycle = vi.hoisted(() => ({
 	spatial: vi.fn(),
-	hiyori: vi.fn(),
-	prepareHiyori: vi.fn(async () => vi.fn()),
+	monitor: vi.fn(),
+	glb: vi.fn(),
 }));
-vi.mock("../domains/avatar", async (original) => ({
-	...(await original<typeof import("../domains/avatar")>()),
-	prepareHiyori: lifecycle.prepareHiyori,
+vi.mock("../domains/monitoring", () => ({
+	useMonitoringItems: lifecycle.monitor,
 }));
 vi.mock("../domains/background", async () => {
 	const { useEffect } = await import("react");
@@ -20,12 +21,12 @@ vi.mock("../domains/background", async () => {
 		},
 	};
 });
-vi.mock("./domains/conversation/HiyoriAvatarBackground", async () => {
+vi.mock("./domains/conversation/GlbAvatarBackground", async () => {
 	const { useEffect } = await import("react");
 	return {
-		HiyoriAvatarBackground: () => {
-			useEffect(() => lifecycle.hiyori(), []);
-			return <div>ひより背景</div>;
+		default: () => {
+			useEffect(() => lifecycle.glb(), []);
+			return <div>3D背景</div>;
 		},
 	};
 });
@@ -35,27 +36,32 @@ afterEach(() => {
 });
 test("waiting for saved settings does not start the default model before selecting Spatial", async () => {
 	const view = render(
-		<ConversationBackground kind="live2d-hiyori" active={false} />,
+		<ConversationBackground kind="glb-maid" active={false} />,
 	);
-	view.rerender(<ConversationBackground kind="spatial" active />);
+	view.rerender(
+		<ConversationBackground kind="spatial" client={client} active />,
+	);
 	await screen.findByText("Spatial背景");
-	expect(lifecycle.prepareHiyori).not.toHaveBeenCalled();
-	expect(lifecycle.hiyori).not.toHaveBeenCalled();
+	expect(lifecycle.glb).not.toHaveBeenCalled();
 });
 
-test("switching between Live2D and Spatial releases each previous display", async () => {
+test("switching between 3D and Spatial releases each previous display", async () => {
 	const disposeSpatial = vi.fn();
-	const disposeHiyori = vi.fn();
+	const disposeGlb = vi.fn();
 	lifecycle.spatial.mockReturnValue(disposeSpatial);
-	lifecycle.hiyori.mockReturnValue(disposeHiyori);
-	const view = render(<ConversationBackground kind="live2d-hiyori" active />);
-	await screen.findByText("ひより背景");
+	lifecycle.glb.mockReturnValue(disposeGlb);
+	const view = render(<ConversationBackground kind="glb-maid" active />);
+	await screen.findByText("3D背景");
 	expect(lifecycle.spatial).not.toHaveBeenCalled();
-	view.rerender(<ConversationBackground kind="spatial" active />);
+	expect(lifecycle.monitor).not.toHaveBeenCalled();
+	view.rerender(
+		<ConversationBackground kind="spatial" client={client} active />,
+	);
 	await screen.findByText("Spatial背景");
-	expect(disposeHiyori).toHaveBeenCalledOnce();
-	expect(screen.queryByText("ひより背景")).toBeNull();
-	view.rerender(<ConversationBackground kind="live2d-hiyori" active />);
-	await screen.findByText("ひより背景");
+	expect(disposeGlb).toHaveBeenCalledOnce();
+	expect(lifecycle.monitor).toHaveBeenCalledWith(client, true);
+	expect(screen.queryByText("3D背景")).toBeNull();
+	view.rerender(<ConversationBackground kind="glb-maid" active />);
+	await screen.findByText("3D背景");
 	expect(disposeSpatial).toHaveBeenCalledOnce();
 });

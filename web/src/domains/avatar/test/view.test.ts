@@ -5,11 +5,11 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 test("saved framing is restored and resetting replaces the persisted values", () => {
-	expect(readAvatarView()).toEqual(defaultAvatarView);
-	saveAvatarView({ zoom: 2.45, x: -0.17, y: 0.09 });
-	expect(readAvatarView()).toEqual({ zoom: 2.45, x: -0.17, y: 0.09 });
-	saveAvatarView(defaultAvatarView);
-	expect(readAvatarView()).toEqual(defaultAvatarView);
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
+	saveAvatarView({ zoom: 2.45, x: -0.17, y: 0.09 }, "glb-maid");
+	expect(readAvatarView("glb-maid")).toEqual({ zoom: 2.45, x: -0.17, y: 0.09 });
+	saveAvatarView(defaultAvatarView, "glb-maid");
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 });
 
 test.each([
@@ -19,61 +19,59 @@ test.each([
 	'"text"',
 	"{}",
 	'{"zoom":"2","x":0,"y":0}',
-	'{"zoom":4,"x":0,"y":0}',
+	'{"zoom":9,"x":0,"y":0}',
 	'{"zoom":0.4,"x":0,"y":0}',
 	'{"zoom":2,"x":0.51,"y":0}',
 	'{"zoom":2,"x":0,"y":-0.51}',
 	'{"zoom":1e400,"x":0,"y":0}',
 ])("invalid browser data cannot enter the projection: %s", (raw) => {
-	saveAvatarView(defaultAvatarView);
+	saveAvatarView(defaultAvatarView, "glb-maid");
 	localStorage.setItem(localStorage.key(0)!, raw);
-	expect(readAvatarView()).toEqual(defaultAvatarView);
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 });
 
 test("blocked or full storage does not throw into the rendering lifecycle", () => {
 	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
 		throw new DOMException("full", "QuotaExceededError");
 	});
-	expect(() => saveAvatarView({ zoom: 2, x: 0.1, y: 0 })).not.toThrow();
+	expect(() =>
+		saveAvatarView({ zoom: 2, x: 0.1, y: 0 }, "glb-maid"),
+	).not.toThrow();
 	vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
 		throw new DOMException("blocked", "SecurityError");
 	});
-	expect(readAvatarView()).toEqual(defaultAvatarView);
-	expect(() => saveAvatarView(defaultAvatarView)).not.toThrow();
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
+	expect(() => saveAvatarView(defaultAvatarView, "glb-maid")).not.toThrow();
 });
 
-test("model views are independent and Live2D keeps its existing storage key", () => {
+test("3D models keep independent views and ignore retired framing", () => {
 	const chest = { zoom: 3, x: 0, y: 0 };
-	saveAvatarView(chest, "glb-midnight");
-	expect(readAvatarView("glb-midnight")).toEqual(chest);
+	localStorage.setItem(
+		"eumenes.avatar.live2d-hiyori.view.v1",
+		JSON.stringify(chest),
+	);
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
-	expect(readAvatarView()).toEqual(defaultAvatarView);
-	// 3D models zoom in to a face close-up; Live2D keeps its limit.
+	saveAvatarView(chest, "glb-midnight");
 	const face = { zoom: 8, x: 0, y: 0 };
 	saveAvatarView(face, "glb-maid");
-	saveAvatarView(face);
 	expect(readAvatarView("glb-maid")).toEqual(face);
-	expect(readAvatarView()).toEqual(defaultAvatarView);
+	expect(readAvatarView("glb-midnight")).toEqual(chest);
 	saveAvatarView({ zoom: 8.01, x: 0, y: 0 }, "glb-maid");
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 });
 
-test("only GLB views restore a recognized shader, independently of framing", () => {
+test("GLB views restore a recognized shader, independently of framing", () => {
 	const allowed = ["standard", "anime", "plush", "manga", "hologram", "clay"];
 	const frame = { zoom: 2.4, x: 0.12, y: -0.08 };
 	const anime = { ...frame, shading: "anime" } as const;
 	saveAvatarView(anime, "glb-maid");
 	saveAvatarView(frame, "glb-midnight");
-	saveAvatarView(anime);
 	expect(readAvatarView("glb-maid", allowed)).toEqual(anime);
 	expect(readAvatarView("glb-midnight", allowed)).toEqual(frame);
-	expect(readAvatarView(undefined, allowed)).toEqual(frame);
 	const plush = { ...frame, shading: "plush" } as const;
 	saveAvatarView(plush, "glb-midnight");
-	saveAvatarView(plush);
 	expect(readAvatarView("glb-midnight", allowed)).toEqual(plush);
 	expect(readAvatarView("glb-maid", allowed)).toEqual(anime);
-	expect(readAvatarView(undefined, allowed)).toEqual(frame);
 	const standard = { ...frame, shading: "standard" } as const;
 	saveAvatarView(standard, "glb-maid");
 	expect(readAvatarView("glb-maid", allowed)).toEqual(standard);

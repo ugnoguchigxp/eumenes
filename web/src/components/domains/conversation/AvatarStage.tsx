@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { readAssistantMouth } from "../../../domains/audio";
 import {
-	createHiyori,
+	type AvatarView,
 	createRibbons,
+	createSpace,
 	readAvatarView,
 	saveAvatarView,
 	type AvatarBackground,
 	type AvatarCue,
+	type AvatarThemeKind,
 	type RibbonStrength,
 	type Ribbons,
+	type Space,
 } from "../../../domains/avatar";
 import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
-import { HiyoriViewControls } from "./HiyoriViewControls";
-import "./hiyori-avatar.css";
+import { AvatarViewControls } from "./AvatarViewControls";
+import "./avatar-stage.css";
 
 /** The saved image and colour behind the model, with the operations that change them. */
 export type AvatarBackdrop = {
@@ -31,25 +34,86 @@ export type AvatarBackdrop = {
 };
 
 /**
- * The ribbons of light behind the model, chosen apart from the colour and the image: they are
- * drawn over either, and returning to the built-in background leaves them as they are.
+ * What moves behind the model, chosen apart from the colour and the image: nothing, the ribbons
+ * of light (drawn over the colour and the image) or the voyage through space (which covers
+ * them). One at a time; returning to the built-in background leaves the choice as it is.
  */
-export type AvatarRibbons = {
-	strength: RibbonStrength;
-	onChange(strength: RibbonStrength): void;
+export type AvatarTheme = {
+	kind: AvatarThemeKind;
+	/** How strongly the ribbons follow the agent; kept while another theme is chosen. */
+	ribbons: RibbonStrength;
+	onKind(kind: AvatarThemeKind): void;
+	onRibbons(strength: RibbonStrength): void;
 };
 
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
 const colorSaveDelayMs = 300;
 
-type AvatarModel = Pick<
-	Awaited<ReturnType<typeof createHiyori>>,
-	"canvas" | "resize" | "render" | "dispose"
-> & {
+type AvatarModel = {
+	canvas: HTMLCanvasElement;
+	resize(): void;
+	dispose(): void;
+	render(
+		time: number,
+		motion: AvatarCue["motion"],
+		mouth: number,
+		intensity: number | undefined,
+		view: AvatarView,
+		cue: AvatarCue | null | undefined,
+	): void;
 	setBackgroundColor?(color: AvatarBackground): void;
-	/** 3D only: the ribbons' light (r, g, b, amount) on the figure; true when its lights changed. */
+	/** The ribbons' light (r, g, b, amount) on the figure; true when its lights changed. */
 	setRibbonLight?(light: ArrayLike<number> | null): boolean;
 };
+
+/**
+ * One layer drawn behind the model in a WebGL context of its own. It is made when first drawn,
+ * made again a few times after its context was lost, and never takes the model's loop down.
+ */
+function keepLayer<Layer extends { readonly lost: boolean; dispose(): void }>(
+	make: () => Layer | null,
+	/** The layer is gone and whatever it lent the model goes with it. */
+	gone: () => void = () => {},
+) {
+	// undefined: not made (another theme is chosen); null: this browser cannot draw it.
+	let layer: Layer | null | undefined;
+	let remade = 0;
+	let drawnSince = 0;
+	const drop = () => {
+		if (layer) gone();
+		layer?.dispose();
+		layer = undefined;
+	};
+	return {
+		get made() {
+			return layer ?? undefined;
+		},
+		drop,
+		/** `paint` draws one frame and says whether the layer is still changing. */
+		draw(paint: (layer: Layer) => boolean) {
+			try {
+				// A lost context does not come back to its canvas: make the layer again, a few times at most.
+				if (layer?.lost) {
+					drop();
+					if (++remade > 3) layer = null;
+				}
+				if (layer === undefined) {
+					drawnSince = 0;
+					layer = make();
+				}
+				if (!layer) return false;
+				// A layer that has drawn for a while is healthy: an old loss no longer counts against it.
+				if (++drawnSince > 240) remade = 0;
+				return paint(layer);
+			} catch {
+				gone();
+				layer?.dispose();
+				layer = null;
+				return false;
+			}
+		},
+	};
+}
 
 /** What the ribbons are told about one frame: every value was judged elsewhere. */
 function ribbonInput(
@@ -75,35 +139,34 @@ function ribbonInput(
 }
 
 /** Animation stays outside React; unmount, tab hiding and context loss cancel its single loop. */
-export function HiyoriAvatarBackground({
+export function AvatarStage({
 	active,
 	cue = null,
 	phase = "neutral",
 	interactive = false,
 	backdrop,
-	ribbons,
-	kind = "live2d-hiyori",
+	theme,
+	kind,
 	shaders,
-	createModel = createHiyori,
+	createModel,
 	createRibbonLayer = createRibbons,
+	createSpaceLayer = createSpace,
 }: {
 	active: boolean;
 	cue?: AvatarCue | null;
 	phase?: "neutral" | "listening" | "thinking";
 	interactive?: boolean;
 	backdrop?: AvatarBackdrop;
-	/** Absent: no ribbons and no control for them. */
-	ribbons?: AvatarRibbons;
-	kind?: "live2d-hiyori" | "glb-midnight" | "glb-maid";
+	/** Absent: nothing moves behind the model and there is no control for it. */
+	theme?: AvatarTheme;
+	kind: "glb-midnight" | "glb-maid";
 	shaders?: readonly AvatarShaderOption[];
-	createModel?: (
-		host: HTMLElement,
-		signal: AbortSignal,
-	) => Promise<AvatarModel>;
+	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
 	createRibbonLayer?: (
 		host: HTMLElement,
 		onLost?: () => void,
 	) => Ribbons | null;
+	createSpaceLayer?: (host: HTMLElement, onLost?: () => void) => Space | null;
 }) {
 	const host = useRef<HTMLDivElement>(null);
 	const [view, setView] = useState(() =>
@@ -152,16 +215,18 @@ export function HiyoriAvatarBackground({
 	const lightColor = useRef(background);
 	useEffect(() => {
 		lightColor.current = background;
-		if (kind !== "live2d-hiyori") redraw.current?.();
-	}, [background, kind]);
-	const strength = ribbons?.strength ?? "off";
-	const latest = useRef({ cue, phase, strength });
-	// With reduced motion the loop rests between changes; a change the ribbons show starts it again.
+		redraw.current?.();
+	}, [background]);
+	// null: the ribbons are not the chosen theme.
+	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
+	const voyaging = theme?.kind === "space";
+	const latest = useRef({ cue, phase, strength, voyaging });
+	// With reduced motion the loop rests between changes; a change the layers show starts it again.
 	const wake = useRef<(() => void) | undefined>(undefined);
 	useEffect(() => {
-		latest.current = { cue, phase, strength };
+		latest.current = { cue, phase, strength, voyaging };
 		wake.current?.();
-	}, [cue, phase, strength]);
+	}, [cue, phase, strength, voyaging]);
 	useEffect(() => {
 		saveAvatarView(view, kind);
 		viewRef.current = view;
@@ -177,43 +242,31 @@ export function HiyoriAvatarBackground({
 		let frame = 0;
 		let previous = -Infinity;
 		let mouth = 0;
-		// undefined: not made (the choice is "off"); null: this browser cannot draw them.
-		let layer: Ribbons | null | undefined;
 		let glowing = false;
+		let travelling = false;
 		let stale = true;
-		let remade = 0;
-		let drawnSince = 0;
 		const origin = performance.now();
 		const stop = () => {
 			cancelAnimationFrame(frame);
 			frame = 0;
 		};
-		const dropRibbons = () => {
-			if (layer && model?.setRibbonLight?.(null)) stale = true;
-			layer?.dispose();
-			layer = undefined;
-		};
+		// With reduced motion the loop may be resting when a context goes: start it again.
+		const woken = () => wake.current?.();
+		const ribbonLayer = keepLayer(
+			() => createRibbonLayer(element, woken),
+			() => {
+				if (model?.setRibbonLight?.(null)) stale = true;
+			},
+		);
+		const spaceLayer = keepLayer(() => createSpaceLayer(element, woken));
 		/** The ribbons share the model's loop and never take it down with them. */
 		const drawRibbons = (timestamp: number, mouth: number) => {
 			const { cue, phase, strength } = latest.current;
-			if (strength === "off") {
-				dropRibbons();
+			if (!strength) {
+				ribbonLayer.drop();
 				return false;
 			}
-			try {
-				// A lost context does not come back to its canvas: make the ribbons again, a few times at most.
-				if (layer?.lost) {
-					dropRibbons();
-					if (++remade > 3) layer = null;
-				}
-				if (layer === undefined) {
-					drawnSince = 0;
-					// With reduced motion the loop may be resting when the context goes: start it again.
-					layer = createRibbonLayer(element, () => wake.current?.());
-				}
-				if (!layer) return false;
-				// Ribbons that have drawn for a while are healthy: an old loss no longer counts against them.
-				if (++drawnSince > 240) remade = 0;
+			return ribbonLayer.draw((layer) => {
 				const moving = layer.render(
 					timestamp / 1000,
 					ribbonInput(cue, phase, mouth, viewRef.current.x, reduced.matches),
@@ -221,16 +274,21 @@ export function HiyoriAvatarBackground({
 				);
 				if (model?.setRibbonLight?.(layer.light)) stale = true;
 				return moving;
-			} catch {
-				if (model?.setRibbonLight?.(null)) stale = true;
-				layer?.dispose();
-				layer = null;
+			});
+		};
+		const drawSpace = (timestamp: number) => {
+			if (!latest.current.voyaging) {
+				spaceLayer.drop();
 				return false;
 			}
+			return spaceLayer.draw((layer) =>
+				layer.render(timestamp / 1000, reduced.matches),
+			);
 		};
 		const release = () => {
 			stop();
-			dropRibbons();
+			ribbonLayer.drop();
+			spaceLayer.drop();
 			observer?.disconnect();
 			model?.canvas.removeEventListener("webglcontextlost", lost);
 			model?.dispose();
@@ -274,7 +332,9 @@ export function HiyoriAvatarBackground({
 					}
 				}
 			}
-			// The ribbons fly on every frame the display gives; the model keeps its own pace.
+			// The layers behind move on every frame the display gives; the model keeps its own pace.
+			if (due || (travelling && !reduced.matches))
+				travelling = drawSpace(timestamp);
 			if (due || (glowing && !reduced.matches))
 				glowing = drawRibbons(timestamp, mouth);
 			// A still model whose light the ribbons changed is drawn once more.
@@ -293,8 +353,13 @@ export function HiyoriAvatarBackground({
 		};
 		redraw.current = sync;
 		wake.current = () => {
-			// Turning the ribbons off also needs one frame, to take them away.
-			if (!model || !(layer || latest.current.strength !== "off")) return;
+			const { strength, voyaging } = latest.current;
+			// Turning a layer off also needs one frame, to take it away.
+			if (
+				!model ||
+				!(ribbonLayer.made || strength || spaceLayer.made || voyaging)
+			)
+				return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
 			glowing = true;
 			if (!frame) frame = requestAnimationFrame(draw);
@@ -310,7 +375,8 @@ export function HiyoriAvatarBackground({
 				model.canvas.addEventListener("webglcontextlost", lost);
 				observer = new ResizeObserver(() => {
 					model?.resize();
-					layer?.resize();
+					spaceLayer.made?.resize();
+					ribbonLayer.made?.resize();
 					sync();
 				});
 				observer.observe(element);
@@ -330,10 +396,10 @@ export function HiyoriAvatarBackground({
 			document.removeEventListener("visibilitychange", sync);
 			reduced.removeEventListener("change", sync);
 		};
-	}, [active, createModel, createRibbonLayer]);
+	}, [active, createModel, createRibbonLayer, createSpaceLayer]);
 	return (
 		<div
-			className="hiyori-avatar-background"
+			className="avatar-background"
 			ref={host}
 			data-avatar-kind={kind}
 			data-avatar-state={active ? "loading" : "inactive"}
@@ -341,22 +407,16 @@ export function HiyoriAvatarBackground({
 		>
 			{backdrop?.url && (
 				<div
-					className="hiyori-avatar-backdrop"
+					className="avatar-backdrop"
 					style={{ backgroundImage: `url("${backdrop.url}")` }}
 				/>
 			)}
-			<output className="hiyori-avatar-unavailable">
-				{kind === "live2d-hiyori" ? "桃瀬ひより" : "3Dモデル"}
-				を読み込めませんでした。他の背景に切り替えて引き続き利用できます。
+			<output className="avatar-unavailable">
+				3Dモデルを読み込めませんでした。他の背景に切り替えて引き続き利用できます。
 			</output>
-			{kind === "live2d-hiyori" ? (
-				<span className="hiyori-avatar-credit">桃瀬ひより © Live2D Inc.</span>
-			) : (
-				<output className="avatar-loading">3Dモデルを読み込み中…</output>
-			)}
+			<output className="avatar-loading">3Dモデルを読み込み中…</output>
 			{interactive && active && (
-				<HiyoriViewControls
-					threeD={kind !== "live2d-hiyori"}
+				<AvatarViewControls
 					shaders={shaders}
 					view={view}
 					onChange={setView}
@@ -367,7 +427,7 @@ export function HiyoriAvatarBackground({
 						backdrop?.onReset();
 					}}
 					backdrop={backdrop}
-					ribbons={ribbons}
+					theme={theme}
 				/>
 			)}
 		</div>

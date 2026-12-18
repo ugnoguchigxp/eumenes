@@ -6,7 +6,7 @@ import type {
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { ApiError } from "../../../../../client/transport";
 import type { AudioController, PcmFeed } from "../../audio";
-import { deliveryAvatarCue, type AvatarCue } from "../../avatar";
+import { deliveryAvatarCue, type AvatarCue } from "../../avatar/contracts";
 import { queryRoots } from "../../../queryKeys";
 import {
 	chunkTiming,

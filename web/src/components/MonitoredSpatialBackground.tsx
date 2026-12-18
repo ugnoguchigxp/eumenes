@@ -1,3 +1,7 @@
+import { useMemo } from "react";
+import type { EumenesClient } from "../../../client";
+import { useMonitoringItems } from "../domains/monitoring";
+import { SpatialBackground } from "../domains/background";
 import type { Settings } from "../../../api/domains/settings/contracts";
 import {
 	defaultSpatialOptions,
@@ -5,9 +9,7 @@ import {
 } from "../domains/background/options";
 
 /** Composition boundary: settings owns persistence; background owns no API or credentials. */
-export function spatialPreferences(
-	general?: Settings["general"],
-): SpatialOptions {
+function spatialPreferences(general?: Settings["general"]): SpatialOptions {
 	return {
 		scatter: general?.spatialScatter ?? defaultSpatialOptions.scatter,
 		core: general?.spatialCore ?? defaultSpatialOptions.core,
@@ -31,4 +33,26 @@ export function spatialPreferences(
 			general?.spatialDemoStrength ?? defaultSpatialOptions.demoStrength,
 		demoStale: general?.spatialDemoStale ?? defaultSpatialOptions.demoStale,
 	};
+}
+
+/** The monitoring subscription only exists while Spatial is the active background. */
+export default function MonitoredSpatialBackground({
+	client,
+	general,
+	interactive,
+}: {
+	client: EumenesClient;
+	general?: Settings["general"];
+	interactive: boolean;
+}) {
+	const items = useMonitoringItems(client, true);
+	const options = useMemo(() => spatialPreferences(general), [general]);
+	return (
+		<SpatialBackground
+			active
+			options={options}
+			items={items}
+			interactive={interactive}
+		/>
+	);
 }

@@ -341,7 +341,7 @@ export function useBackground(client: EumenesClient) {
 	return { ready: !!general, selected, busy, error, select };
 }
 
-/** The Live2D drawing area's saved image (from the image library) and colour, kept in the settings. */
+/** The avatar drawing area's saved image (from the image library) and colour, kept in the settings. */
 export function useAvatarBackdrop(client: EumenesClient) {
 	const { general, busy, error, save } = useGeneralChange(
 		client,
@@ -384,20 +384,38 @@ export function useAvatarBackdrop(client: EumenesClient) {
 	};
 }
 
-/** The ribbons of light behind the avatar: their own choice, apart from the colour and the image. */
-export function useAvatarRibbons(client: EumenesClient) {
+/**
+ * What moves behind the avatar (nothing, the ribbons of light or the voyage through space) and how
+ * strongly the ribbons follow the agent: a choice of its own, apart from the colour and the image.
+ */
+export function useAvatarTheme(client: EumenesClient) {
 	const { general, busy, error, save } = useGeneralChange(
 		client,
-		"光のリボンを保存できませんでした",
+		"背景テーマを保存できませんでした",
 	);
-	const strength = general?.avatarRibbons ?? "off";
-	async function select(next: Settings["general"]["avatarRibbons"]) {
-		if (next === strength) return;
+	const kind = general?.avatarTheme ?? "none";
+	const ribbons = general?.avatarRibbons ?? "subtle";
+	async function selectKind(next: Settings["general"]["avatarTheme"]) {
+		if (next === kind) return;
+		await save((general) => {
+			general.avatarTheme = next;
+		});
+	}
+	async function selectRibbons(next: Settings["general"]["avatarRibbons"]) {
+		if (next === ribbons) return;
 		await save((general) => {
 			general.avatarRibbons = next;
 		});
 	}
-	return { ready: !!general, strength, busy, error, select };
+	return {
+		ready: !!general,
+		kind,
+		ribbons,
+		busy,
+		error,
+		selectKind,
+		selectRibbons,
+	};
 }
 
 export { notificationSoundWav, completionVoiceWav } from "./notification-sound";

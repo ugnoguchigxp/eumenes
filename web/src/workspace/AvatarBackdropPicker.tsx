@@ -14,7 +14,7 @@ const ImagePicker = lazy(() =>
 	})),
 );
 
-/** Picks one saved image to show behind the Live2D model; the library is read only while open. */
+/** Picks one saved image to show behind the avatar; the library is read only while open. */
 export function AvatarBackdropPicker({
 	client,
 	open,
@@ -36,7 +36,7 @@ export function AvatarBackdropPicker({
 				if (!next) onClose();
 			}}
 			title="画像一覧から背景を選ぶ"
-			description="保存した画像を1枚選んで、桃瀬ひよりの後ろに表示します。"
+			description="保存した画像を1枚選んで、アバターの後ろに表示します。"
 			draggable={false}
 		>
 			{open && (

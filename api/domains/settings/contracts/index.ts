@@ -238,19 +238,18 @@ const personas = ["butler", "maid", "strategist", "sage"] as const;
 /** The development assignee of an installation that has not chosen one (the user's decision, 2026-12-05). */
 export const defaultDevelopmentAgent = "claude-code.request";
 // Published settings definitions and older clients still use the original document format.
-export const backgroundKinds = [
+export const backgroundKinds = ["glb-maid", "glb-midnight", "spatial"] as const;
+const backgroundSchema = z.enum([
+	"light-fairy",
 	"live2d-hiyori",
-	"glb-midnight",
-	"glb-maid",
-	"spatial",
-] as const;
-const backgroundSchema = z.enum(["light-fairy", ...backgroundKinds]);
+	...backgroundKinds,
+]);
 export type BackgroundKind = (typeof backgroundKinds)[number];
 export const defaultBackground = backgroundKinds[0];
 export function effectiveBackground(
 	kind: z.infer<typeof backgroundSchema> | undefined,
 ): BackgroundKind {
-	return kind === "light-fairy"
+	return kind === "light-fairy" || kind === "live2d-hiyori"
 		? defaultBackground
 		: (kind ?? defaultBackground);
 }
@@ -341,7 +340,7 @@ export const settingsSchema = z
 				theme: z.enum(["system", "light", "dark"]),
 				background: backgroundSchema.optional(),
 				/**
-				 * The saved image shown behind the Live2D model (an id from the image library); null: none.
+				 * The saved image shown behind the avatar (an id from the image library); null: none.
 				 * Only the id's form is checked: an image the library no longer holds simply does not show.
 				 */
 				avatarBackdropImageId: z
@@ -349,18 +348,19 @@ export const settingsSchema = z
 					.regex(/^[A-Za-z0-9_-]{1,128}$/)
 					.nullable()
 					.default(null),
-				/** The Live2D drawing area's `#rrggbb` colour; absent keeps the built-in gradient. Never tints the model. */
+				/** The avatar drawing area's `#rrggbb` colour; absent keeps the built-in gradient. Also affects the ambient light. */
 				avatarBackgroundColor: z
 					.string()
 					.regex(/^#[0-9a-f]{6}$/)
 					.optional(),
 				/**
-				 * Ribbons of light behind the avatar that follow the agent's feeling and tone of voice.
-				 * Chosen apart from the colour and the image, and drawn over either; "off" draws none.
+				 * What moves behind the avatar, over the colour and the image: nothing, ribbons of light
+				 * that follow the agent's feeling and tone of voice, or a voyage through space (which
+				 * covers the colour and the image). One at a time.
 				 */
-				avatarRibbons: z
-					.enum(["off", "subtle", "standard", "rich"])
-					.default("subtle"),
+				avatarTheme: z.enum(["none", "ribbons", "space"]).default("ribbons"),
+				/** How strongly the ribbons follow the agent; kept while another theme is chosen. */
+				avatarRibbons: z.enum(["subtle", "standard", "rich"]).default("subtle"),
 				...spatialSettingsShape,
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})

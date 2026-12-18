@@ -286,24 +286,6 @@ test("all additional vendored npm tarballs match their metadata, package.json, l
 	}
 });
 
-test("live2d vendor assets match assets.json sha256 (tracked files required, gitignored model optional)", () => {
-	const assets = JSON.parse(read("vendor/live2d/assets.json").toString()) as {
-		sdk: string;
-		sha256: Record<string, string>;
-	};
-	expect(assets.sdk).toBeTruthy();
-	for (const [relPath, expectedSha] of Object.entries(assets.sha256)) {
-		const full = join(root, relPath);
-		const isGitignoredModel = relPath.startsWith("web/public/live2d/hiyori/");
-		if (isGitignoredModel && !existsSync(full)) continue;
-		expect(existsSync(full)).toBe(true);
-		const actual = createHash("sha256")
-			.update(readFileSync(full))
-			.digest("hex");
-		expect(actual).toBe(expectedSha);
-	}
-});
-
 test("vendor/ contains no unreferenced tarballs outside package.json and manifest derivedFrom provenance", () => {
 	const rootPkg = JSON.parse(read("package.json").toString()) as {
 		dependencies?: Record<string, string>;

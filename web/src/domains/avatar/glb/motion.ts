@@ -12,7 +12,7 @@ import type {
 	AvatarMotion,
 	DeliveryEmotion,
 } from "../../../../../api/domains/delivery/contracts";
-import type { AvatarCue } from "../controller";
+import type { AvatarCue } from "../contracts";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
 // metadata, never the text of a conversation, to choose a gesture.

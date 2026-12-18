@@ -160,12 +160,7 @@ select:focus-visible {
 }
 /* Background mode: the chat stays mounted (draft, scroll, voice) but is hidden; the background takes input. */
 .chat-panel[data-chat-hidden]
-	> :not(
-		.hiyori-avatar-background,
-		.spatial-container,
-		.subtitle,
-		.chat-drop-target
-	) {
+	> :not(.avatar-background, .spatial-container, .subtitle, .chat-drop-target) {
 	visibility: hidden;
 }
 .model-select {

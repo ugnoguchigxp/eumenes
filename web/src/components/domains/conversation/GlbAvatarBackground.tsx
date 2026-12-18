@@ -18,7 +18,7 @@ import { createAvatarShading } from "../../../domains/avatar-shader-core";
 import { disposeObject, parseEmbeddedGlb } from "../glb-scene";
 import { createStudioLighting } from "../studioLighting";
 import { avatarShaderOptions, avatarShaders } from "./avatarShaderRegistry";
-import { HiyoriAvatarBackground } from "./HiyoriAvatarBackground";
+import { AvatarStage } from "./AvatarStage";
 
 const assets = {
 	"glb-midnight": "/avatars/midnight.glb",
@@ -226,7 +226,7 @@ async function createModel(
 }
 
 type Props = Omit<
-	ComponentProps<typeof HiyoriAvatarBackground>,
+	ComponentProps<typeof AvatarStage>,
 	"createModel" | "kind" | "shaders"
 > & { kind: keyof typeof assets };
 
@@ -236,7 +236,7 @@ export default function GlbAvatarBackground({ kind, ...props }: Props) {
 		[kind],
 	);
 	return (
-		<HiyoriAvatarBackground
+		<AvatarStage
 			{...props}
 			kind={kind}
 			shaders={avatarShaderOptions}

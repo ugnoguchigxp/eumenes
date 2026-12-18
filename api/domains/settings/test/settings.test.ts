@@ -30,11 +30,11 @@ afterEach(async () => {
 test("startup defaults and migrates backgrounds while preserving the saved document", async () => {
 	const h = await setup();
 	const original = h.settings.get();
-	expect(original.general.background).toBe("live2d-hiyori");
+	expect(original.general.background).toBe("glb-maid");
 	const cases = [
-		[undefined, "live2d-hiyori"],
-		["light-fairy", "live2d-hiyori"],
-		["live2d-hiyori", "live2d-hiyori"],
+		[undefined, "glb-maid"],
+		["light-fairy", "glb-maid"],
+		["live2d-hiyori", "glb-maid"],
 		["glb-midnight", "glb-midnight"],
 		["glb-maid", "glb-maid"],
 		["spatial", "spatial"],
@@ -46,6 +46,7 @@ test("startup defaults and migrates backgrounds while preserving the saved docum
 		settings.general.avatarBackgroundColor = "#123456";
 		settings.general.avatarBackdropImageId = "saved_backdrop";
 		settings.general.spatialScatter = 400;
+		settings.general.avatarRibbons = "rich";
 		await h.store.write((db) => save(db, settings));
 		const reopened = await createSettings(h.store, {
 			dbPath: h.dbPath,
@@ -72,47 +73,50 @@ test("startup defaults and migrates backgrounds while preserving the saved docum
 	).toBe(false);
 });
 
-test("legacy background saves and replays return Live2D without overwriting newer settings", async () => {
-	const h = await setup();
-	const settings = h.settings.get();
-	settings.general.background = "light-fairy";
-	const request = {
-		requestId: crypto.randomUUID(),
-		expectedRevision: settings.revision,
-		settings,
-		keys: [],
-	};
-	const accepted = await h.settings.apply(request);
-	expect(accepted.general.background).toBe("live2d-hiyori");
-	expect(h.settings.get()).toEqual(accepted);
-	const legacyResult = {
-		...accepted,
-		general: { ...accepted.general, background: "light-fairy" },
-	};
-	await h.store.write((db) =>
-		db
-			.query("UPDATE settings_requests SET result=? WHERE id=?")
-			.run(JSON.stringify(legacyResult), request.requestId),
-	);
-	const switched = await h.settings.apply({
-		requestId: crypto.randomUUID(),
-		expectedRevision: accepted.revision,
-		settings: {
+test.each(["light-fairy", "live2d-hiyori"] as const)(
+	"legacy %s saves and replays return the maid without overwriting newer settings",
+	async (legacy) => {
+		const h = await setup();
+		const settings = h.settings.get();
+		settings.general.background = legacy;
+		const request = {
+			requestId: crypto.randomUUID(),
+			expectedRevision: settings.revision,
+			settings,
+			keys: [],
+		};
+		const accepted = await h.settings.apply(request);
+		expect(accepted.general.background).toBe("glb-maid");
+		expect(h.settings.get()).toEqual(accepted);
+		const legacyResult = {
 			...accepted,
-			general: { ...accepted.general, background: "spatial" },
-		},
-		keys: [],
-	});
-	expect(await h.settings.apply(request)).toEqual(accepted);
-	expect(h.settings.get()).toEqual(switched);
-	await expect(
-		h.settings.apply({ ...request, settings: accepted }),
-	).rejects.toThrow("request_conflict");
-	await expect(
-		h.settings.apply({ ...request, requestId: crypto.randomUUID() }),
-	).rejects.toThrow("revision_conflict");
-});
-test("the Live2D backdrop image id defaults to none, persists, clears and rejects other forms", async () => {
+			general: { ...accepted.general, background: legacy },
+		};
+		await h.store.write((db) =>
+			db
+				.query("UPDATE settings_requests SET result=? WHERE id=?")
+				.run(JSON.stringify(legacyResult), request.requestId),
+		);
+		const switched = await h.settings.apply({
+			requestId: crypto.randomUUID(),
+			expectedRevision: accepted.revision,
+			settings: {
+				...accepted,
+				general: { ...accepted.general, background: "spatial" },
+			},
+			keys: [],
+		});
+		expect(await h.settings.apply(request)).toEqual(accepted);
+		expect(h.settings.get()).toEqual(switched);
+		await expect(
+			h.settings.apply({ ...request, settings: accepted }),
+		).rejects.toThrow("request_conflict");
+		await expect(
+			h.settings.apply({ ...request, requestId: crypto.randomUUID() }),
+		).rejects.toThrow("revision_conflict");
+	},
+);
+test("the avatar backdrop image id defaults to none, persists, clears and rejects other forms", async () => {
 	const h = await setup();
 	const original = h.settings.get();
 	expect(original.general.avatarBackdropImageId).toBeNull();
@@ -144,16 +148,26 @@ test("the Live2D backdrop image id defaults to none, persists, clears and reject
 			}).success,
 		).toBe(false);
 });
-test("the avatar's ribbons default to subtle, persist apart from the colour and the image, and reject other values", async () => {
+test("the avatar's theme defaults to the ribbons at subtle, persists apart from the colour and the image, and rejects other values", async () => {
 	const h = await setup();
 	const original = h.settings.get();
+	expect(original.general.avatarTheme).toBe("ribbons");
 	expect(original.general.avatarRibbons).toBe("subtle");
-	const legacy: { general: Record<string, unknown> } =
-		structuredClone(original);
-	delete legacy.general.avatarRibbons;
-	expect(settingsSchema.parse(legacy).general.avatarRibbons).toBe("subtle");
-	for (const strength of ["off", "standard", "rich", "subtle"] as const) {
+	const older: { general: Record<string, unknown> } = structuredClone(original);
+	delete older.general.avatarTheme;
+	delete older.general.avatarRibbons;
+	expect(settingsSchema.parse(older).general).toMatchObject({
+		avatarTheme: "ribbons",
+		avatarRibbons: "subtle",
+	});
+	const choices = [
+		["none", "standard"],
+		["space", "rich"],
+		["ribbons", "subtle"],
+	] as const;
+	for (const [theme, strength] of choices) {
 		const settings = h.settings.get();
+		settings.general.avatarTheme = theme;
 		settings.general.avatarRibbons = strength;
 		settings.general.avatarBackgroundColor = "#123456";
 		settings.general.avatarBackdropImageId = "saved_backdrop";
@@ -166,17 +180,62 @@ test("the avatar's ribbons default to subtle, persist apart from the colour and 
 		const reopened = (
 			await createSettings(h.store, { dbPath: h.dbPath, env: {} })
 		).get().general;
+		// The ribbons' strength is kept while another theme is chosen.
+		expect(reopened.avatarTheme).toBe(theme);
 		expect(reopened.avatarRibbons).toBe(strength);
 		expect(reopened.avatarBackgroundColor).toBe("#123456");
 		expect(reopened.avatarBackdropImageId).toBe("saved_backdrop");
 	}
-	for (const strength of ["", "on", "strong", null, 1])
+	for (const general of [
+		{ avatarTheme: "" },
+		{ avatarTheme: "stars" },
+		{ avatarTheme: null },
+		{ avatarRibbons: "off" },
+		{ avatarRibbons: "strong" },
+		{ avatarRibbons: 1 },
+		{ avatarSpace: true },
+	])
 		expect(
 			settingsSchema.safeParse({
 				...original,
-				general: { ...original.general, avatarRibbons: strength },
+				general: { ...original.general, ...general },
 			}).success,
 		).toBe(false);
+});
+test("stored ribbons that were off and the stored space switch become the one theme", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	const cases = [
+		[{ avatarRibbons: "off" }, "none", "subtle"],
+		[{ avatarRibbons: "rich", avatarSpace: true }, "space", "rich"],
+		[{ avatarRibbons: "standard", avatarSpace: false }, "ribbons", "standard"],
+		[{ avatarRibbons: "off", avatarSpace: true }, "space", "subtle"],
+	] as const;
+	for (const [stored, theme, strength] of cases) {
+		const { avatarTheme: _theme, ...general } = original.general;
+		const document = { ...original, general: { ...general, ...stored } };
+		await h.store.write((db) => save(db, document as never));
+		const reopened = await createSettings(h.store, {
+			dbPath: h.dbPath,
+			env: {},
+		});
+		const expected = {
+			...original,
+			general: {
+				...original.general,
+				avatarTheme: theme,
+				avatarRibbons: strength,
+			},
+		};
+		expect(reopened.get()).toEqual(expected);
+		const row = h.store.read(
+			(db) =>
+				db.query("SELECT document FROM settings_document WHERE id=1").get() as {
+					document: string;
+				},
+		);
+		expect(JSON.parse(row.document)).toEqual(expected);
+	}
 });
 test("a fresh install has no profile; the env import and saved choices survive reopening", async () => {
 	expect(defaults({}).larm.profile).toBeUndefined();

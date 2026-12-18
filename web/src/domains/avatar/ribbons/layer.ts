@@ -1,3 +1,4 @@
+import { build, createRandom, type Program } from "../backdrop-gl";
 import { RIBBON_COUNT, RIBBON_LENGTH, SPINE_STRIDE } from "./flight";
 import type { RibbonFrame } from "./motion";
 import {
@@ -24,58 +25,7 @@ const haloShrink = 4;
 const haloGain = 1.2;
 const carried = ["tilt", "pose", "shift", "lens"];
 
-type Program = {
-	program: WebGLProgram;
-	at: Record<string, WebGLUniformLocation | null>;
-};
 type Target = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
-
-function compile(gl: WebGLRenderingContext, type: number, source: string) {
-	const shader = gl.createShader(type);
-	if (!shader) throw new Error("Ribbons unavailable");
-	gl.shaderSource(shader, source);
-	gl.compileShader(shader);
-	if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-		gl.deleteShader(shader);
-		throw new Error("Ribbons unavailable");
-	}
-	return shader;
-}
-
-/** `attributes` are given in the order of the slots they are read from. */
-function build(
-	gl: WebGLRenderingContext,
-	vertex: string,
-	fragment: string,
-	attributes: string[],
-	uniforms: string[],
-): Program {
-	const program = gl.createProgram();
-	if (!program) throw new Error("Ribbons unavailable");
-	const shaders = [
-		compile(gl, gl.VERTEX_SHADER, vertex),
-		compile(gl, gl.FRAGMENT_SHADER, fragment),
-	];
-	for (const shader of shaders) gl.attachShader(program, shader);
-	attributes.forEach((name, slot) =>
-		gl.bindAttribLocation(program, slot, name),
-	);
-	gl.linkProgram(program);
-	for (const shader of shaders) gl.deleteShader(shader);
-	if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-		throw new Error("Ribbons unavailable");
-	const at: Program["at"] = {};
-	for (const name of uniforms) at[name] = gl.getUniformLocation(program, name);
-	return { program, at };
-}
-
-function createRandom(seed: number) {
-	let state = seed >>> 0;
-	return () => {
-		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-		return state / 4294967296;
-	};
-}
 
 /** Squares scattered through the flight: where each is, how it is turned, and its corners. */
 function confettiCorners() {

@@ -59,6 +59,7 @@ const settings: Settings = {
 		persona: "butler",
 		theme: "system",
 		avatarBackdropImageId: null,
+		avatarTheme: "ribbons",
 		avatarRibbons: "subtle",
 		subtitles: { enabled: false, style: "netflix", size: "large" },
 	},

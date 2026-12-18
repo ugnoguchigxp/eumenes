@@ -30,7 +30,7 @@ test.afterAll(() => {
 	if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
-const host = ".hiyori-avatar-background";
+const host = ".avatar-background";
 const ribbons = `${host} canvas.avatar-ribbons`;
 
 /**
@@ -73,7 +73,9 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		args: [
 			"--mute-audio",
 			"--use-gl=angle",
-			"--use-angle=swiftshader",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
 			"--enable-unsafe-swiftshader",
 		],
 	});
@@ -173,11 +175,11 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		await look(page, "listening");
 
 		// Over a chosen colour and over an image the ribbons are still there, and neither is replaced.
-		await scene({ color: "#f4e8d8", phase: "neutral", strength: "off" });
+		await scene({ color: "#f4e8d8", phase: "neutral", theme: "none" });
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		const bare = await look(page, "light-colour-bare");
 		// New ribbons come in see-through, in their colours: no dark bands over a light area.
-		await scene({ strength: "standard" });
+		await scene({ theme: "ribbons", strength: "standard" });
 		await page.waitForTimeout(250);
 		expect((await look(page, "light-colour-coming-in")).dark).toBeLessThan(
 			bare.dark + 400,
@@ -195,8 +197,9 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		await page.getByText("モデルの表示調整").click();
 		const choice = (name: string) =>
 			page
-				.getByRole("group", { name: "光のリボン" })
-				.getByRole("button", { name });
+				.getByRole("group", { name: "背景テーマ" })
+				.getByRole("button", { name, exact: true });
+		await expect(choice("光のリボン")).toHaveAttribute("aria-pressed", "true");
 		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
 		await page.locator('input[aria-label="背景色"]').fill("#203040");
 		await page.getByRole("button", { name: "既定の背景" }).click();
@@ -211,6 +214,7 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		expect((await look(page, "none-later")).picture.equals(none.picture)).toBe(
 			true,
 		);
+		await choice("光のリボン").click();
 		await choice("豊か").click();
 		await expect(page.locator(ribbons)).toHaveCount(1);
 		await page.waitForTimeout(2500);
@@ -246,6 +250,155 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 	}
 });
 
+const space = `${host} canvas.avatar-space`;
+
+/** The whole area: its mean colour, and how many pixels are lit and how many are all but white. */
+async function sky(page: Page, name: string) {
+	const picture = await page
+		.locator(host)
+		.screenshot({ path: `test-results/space-${name}.png` });
+	const pixels = await sharp(picture).removeAlpha().raw().toBuffer();
+	const sum = [0, 0, 0];
+	let lit = 0;
+	let white = 0;
+	for (let i = 0; i < pixels.length; i += 3) {
+		for (let c = 0; c < 3; c++) sum[c]! += pixels[i + c]!;
+		if (Math.max(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) >= 110) lit++;
+		if (Math.min(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) >= 245) white++;
+	}
+	const count = pixels.length / 3;
+	return {
+		picture,
+		lit,
+		white: white / count,
+		red: sum[0]! / count,
+		green: sum[1]! / count,
+		blue: sum[2]! / count,
+	};
+}
+
+test("the voyage through space is a theme of its own: stars and worlds, a jump to another system, never with the ribbons", async ({
+	playwright,
+}) => {
+	// A jump takes six and a half seconds, and each picture waits for its part of it.
+	test.setTimeout(180_000);
+	const browser = await playwright.chromium.launch({
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	});
+	const page = await browser.newPage({
+		viewport: { width: 1000, height: 700 },
+	});
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	try {
+		await page.route("http://127.0.0.1/**", (route) => {
+			const path = new URL(route.request().url()).pathname;
+			if (path === "/fixture.js")
+				return route.fulfill({
+					contentType: "text/javascript; charset=utf-8",
+					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+				});
+			return route.fulfill({
+				contentType: "text/html; charset=utf-8",
+				body: '<body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
+			});
+		});
+		// The same voyage every time: its first two systems are known to look different.
+		await page.goto("http://127.0.0.1/__avatar_space__?seed=1", {
+			waitUntil: "domcontentloaded",
+		});
+		await page.addStyleTag({
+			content: readFileSync(
+				join(directory, "avatar-ribbons.fixture.css"),
+				"utf8",
+			),
+		});
+		await expect(page.locator(host)).toHaveAttribute(
+			"data-avatar-state",
+			"ready",
+		);
+		const scene = (next: Parameters<Window["ribbonScene"]>[0]) =>
+			page.evaluate((value) => window.ribbonScene(value), next);
+		// A light colour is chosen, with the ribbons over it.
+		await scene({ color: "#f4e8d8", theme: "ribbons", strength: "standard" });
+		await expect(page.locator(ribbons)).toHaveCount(1);
+		const light = await sky(page, "light-colour");
+		expect(light.red).toBeGreaterThan(180);
+
+		// One theme at a time, chosen in the panel: space takes the ribbons away and covers the colour.
+		await page.getByText("モデルの表示調整").click();
+		const choice = (name: string) =>
+			page
+				.getByRole("group", { name: "背景テーマ" })
+				.getByRole("button", { name, exact: true });
+		await choice("宇宙旅行").click();
+		await expect(choice("宇宙旅行")).toHaveAttribute("aria-pressed", "true");
+		await expect(
+			page.getByRole("group", { name: "光のリボンの強さ" }),
+		).toHaveCount(0);
+		await expect(page.locator(space)).toHaveCount(1);
+		await expect(page.locator(ribbons)).toHaveCount(0);
+		await page.getByText("モデルの表示調整").click();
+		await page.waitForTimeout(1500);
+		const coasting = await sky(page, "coast");
+		// Dark space with a lit world in it, and nothing glaring.
+		expect(coasting.red + coasting.green + coasting.blue).toBeLessThan(150);
+		expect(coasting.lit).toBeGreaterThan(3000);
+		expect(coasting.white).toBeLessThan(0.002);
+		// The chosen colour is still the saved one: space only covers it.
+		expect(
+			await page
+				.locator(host)
+				.evaluate((element) => (element as HTMLElement).style.background),
+		).toContain("244, 232, 216");
+
+		// A jump: the tunnel of pale blue light fills the area, and it is never white.
+		await page.evaluate(() => window.spaceJump());
+		await page.waitForTimeout(3300);
+		const tunnel = await sky(page, "tunnel");
+		expect(tunnel.blue).toBeGreaterThan(tunnel.red + 25);
+		expect(tunnel.blue).toBeGreaterThan(coasting.blue + 50);
+		expect(tunnel.white).toBeLessThan(0.002);
+		// Then another system: the sky is dark again and the worlds are not the ones left behind.
+		await page.waitForTimeout(5200);
+		const arrived = await sky(page, "arrived");
+		expect(arrived.blue).toBeLessThan(tunnel.blue - 30);
+		expect(Math.abs(arrived.lit - coasting.lit)).toBeGreaterThan(2000);
+		expect(arrived.white).toBeLessThan(0.002);
+
+		// With reduced motion one picture stays, and no jump is shown.
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await page.waitForTimeout(800);
+		const still = await sky(page, "reduced");
+		await page.evaluate(() => window.spaceJump());
+		await page.waitForTimeout(1500);
+		expect(
+			(await sky(page, "reduced-later")).picture.equals(still.picture),
+		).toBe(true);
+		await page.emulateMedia({ reducedMotion: "no-preference" });
+
+		// The ribbons take space away; "なし" leaves the model's canvas alone.
+		await page.getByText("モデルの表示調整").click();
+		await choice("光のリボン").click();
+		await expect(page.locator(space)).toHaveCount(0);
+		await expect(page.locator(ribbons)).toHaveCount(1);
+		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
+		await choice("なし").click();
+		await expect(page.locator(ribbons)).toHaveCount(0);
+		await expect(page.locator(`${host} canvas`)).toHaveCount(1);
+		expect(errors).toEqual([]);
+	} finally {
+		await browser.close();
+	}
+});
+
 test("a 3D figure stands in front of the ribbons and picks up a little of their light", async ({
 	playwright,
 }) => {
@@ -259,7 +412,9 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 		args: [
 			"--mute-audio",
 			"--use-gl=angle",
-			"--use-angle=swiftshader",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
 			"--enable-unsafe-swiftshader",
 		],
 	});
@@ -318,13 +473,14 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 			return sum / (pixels.length / 3);
 		};
 
-		await scene({ strength: "off" });
+		await scene({ theme: "none" });
 		await page.waitForTimeout(1500);
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await expect(figure).toHaveCount(1);
 		const plain = await apron("none");
 
 		await scene({
+			theme: "ribbons",
 			strength: "rich",
 			cue: {
 				key: "voice:1",
@@ -342,7 +498,7 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 		expect(Math.abs(red(lit) - red(plain))).toBeLessThan(12);
 
 		// Without the ribbons the figure is drawn exactly as it was.
-		await scene({ strength: "off", cue: null });
+		await scene({ theme: "none", cue: null });
 		await page.waitForTimeout(1500);
 		expect((await apron("none-again")).equals(plain)).toBe(true);
 		expect(errors).toEqual([]);

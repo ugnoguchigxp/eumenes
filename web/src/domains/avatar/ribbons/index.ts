@@ -27,11 +27,7 @@ export function createRibbons(host: HTMLElement, onLost?: () => void) {
 		/** The colour and amount of the last frame's light, for a 3D figure to pick up. */
 		light,
 		/** `seconds`: a running clock. Returns whether the ribbons are still changing. */
-		render(
-			seconds: number,
-			input: RibbonInput,
-			strength: Exclude<RibbonStrength, "off">,
-		) {
+		render(seconds: number, input: RibbonInput, strength: RibbonStrength) {
 			// A display faster than about 60 frames a second gets every second frame: nothing is gained
 			// by drawing the same flight more often.
 			if (previous !== undefined && seconds - previous < minFrameSeconds)

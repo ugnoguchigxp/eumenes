@@ -1,7 +1,7 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationBackground } from "../../web/src/components/ConversationBackground";
-import { cubismCoreUrl } from "../../web/src/domains/avatar";
+import { Scene } from "three";
 import "../../web/src/app.css";
 
 declare global {
@@ -19,9 +19,7 @@ function Shell() {
 	const [hidden, setHidden] = useState(false);
 	const glb = location.search === "?glb";
 	const [selected, setSelected] = useState(!glb);
-	const [kind, setKind] = useState<
-		"live2d-hiyori" | "glb-midnight" | "glb-maid"
-	>("live2d-hiyori");
+	const [kind, setKind] = useState<"glb-midnight" | "glb-maid">("glb-maid");
 	const [backdrop, setBackdrop] = useState<string | null>(null);
 	const [color, setColor] = useState(() => localStorage.getItem(colorKey));
 	const saveColor = (next: string | null) => {
@@ -87,35 +85,20 @@ function Shell() {
 	);
 }
 
-async function mount() {
-	// Observe the Core loaded by the background so the fixture keeps its real startup path.
-	const coreLoaded = new Promise<void>((resolve) => {
-		const onLoad = ({ target }: Event) => {
-			if (
-				!(target instanceof HTMLScriptElement) ||
-				target.getAttribute("src") !== cubismCoreUrl
-			)
-				return;
-			document.removeEventListener("load", onLoad, true);
-			resolve();
-		};
-		document.addEventListener("load", onLoad, true);
-	});
-	createRoot(document.getElementById("root")!).render(
-		<StrictMode>
-			<Shell />
-		</StrictMode>,
-	);
-	await coreLoaded;
-	const sdk = await import("../../vendor/live2d/framework.js");
-	let matrix: number[] = [];
-	const set = sdk.CubismRenderer_WebGL.prototype.setMvpMatrix;
-	sdk.CubismRenderer_WebGL.prototype.setMvpMatrix = function (value) {
-		matrix = Array.from(
-			(value as unknown as { getArray(): Float32Array }).getArray(),
-		);
-		return set.call(this, value);
-	};
-	window.avatarViewMatrix = () => matrix;
-}
-void mount();
+// Observe the real projection and camera position after the model is framed.
+let matrix: number[] = [];
+const before = Scene.prototype.onBeforeRender;
+Scene.prototype.onBeforeRender = function (...args) {
+	const camera = args[2];
+	matrix = camera.projectionMatrix
+		.clone()
+		.multiply(camera.matrixWorldInverse)
+		.toArray();
+	before.apply(this, args);
+};
+window.avatarViewMatrix = () => matrix;
+createRoot(document.getElementById("root")!).render(
+	<StrictMode>
+		<Shell />
+	</StrictMode>,
+);

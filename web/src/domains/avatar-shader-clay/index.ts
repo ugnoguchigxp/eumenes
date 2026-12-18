@@ -9,6 +9,7 @@ import {
 	rgbaHex,
 	type AvatarShaderPlugin,
 } from "../avatar-shader-core";
+import { createClayPost, type ClayPost } from "./post";
 import { clayAccent, clayFragmentBody, claySurface } from "./shader";
 
 /**
@@ -42,6 +43,7 @@ export const clayAvatarShader: AvatarShaderPlugin = {
 		return `radial-gradient(ellipse ${rx * 1.06}% ${ry * 1.12}% at ${x}% ${feet}%, ${inner}, ${mid} 50%, transparent 68%)`;
 	},
 	createSession({ materials, moodUniforms }) {
+		let post: ClayPost | undefined;
 		const onBeforeCompile: Material["onBeforeCompile"] = (shader) => {
 			injectBindPosition(shader, claySurface);
 			injectClayAxes(shader);
@@ -69,6 +71,17 @@ export const clayAvatarShader: AvatarShaderPlugin = {
 				}
 			},
 			deactivate() {},
+			render(args) {
+				post ??= createClayPost();
+				post.render(args);
+			},
+			resize(width, height) {
+				post?.resize(width, height);
+			},
+			dispose() {
+				post?.dispose();
+				post = undefined;
+			},
 		};
 	},
 };

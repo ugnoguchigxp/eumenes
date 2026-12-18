@@ -37,7 +37,7 @@ test.afterAll(() => {
 	if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
-const host = ".hiyori-avatar-background";
+const host = ".avatar-background";
 const pictures = process.env.AVATAR_EMOTION_PICTURES;
 
 // The length of emotion_sadness in each export; the pose is judged in the middle of the clip.
@@ -93,7 +93,9 @@ for (const { name, label, sadness } of models) {
 			args: [
 				"--mute-audio",
 				"--use-gl=angle",
-				"--use-angle=swiftshader",
+				process.platform === "darwin"
+					? "--use-angle=metal"
+					: "--use-angle=swiftshader",
 				"--enable-unsafe-swiftshader",
 			],
 		});
@@ -150,9 +152,7 @@ for (const { name, label, sadness } of models) {
 				const url = await page.evaluate((ms) => {
 					window.advanceFrames(ms);
 					return document
-						.querySelector<HTMLCanvasElement>(
-							`${".hiyori-avatar-background"} canvas`,
-						)!
+						.querySelector<HTMLCanvasElement>(`${".avatar-background"} canvas`)!
 						.toDataURL("image/png");
 				}, seconds * 1000);
 				const picture = Buffer.from(url.split(",")[1]!, "base64");

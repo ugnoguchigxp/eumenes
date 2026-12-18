@@ -3,17 +3,15 @@ import { createRoot } from "react-dom/client";
 import { voiceDialogueClient } from "../../client/voice-dialogue";
 import { createTransport } from "../../client/transport";
 import { useReplay } from "../../web/src/domains/voice-dialogue/hooks/replay";
-import { HiyoriAvatarBackground } from "../../web/src/components/domains/conversation/HiyoriAvatarBackground";
-import type { Model } from "../../vendor/live2d/framework.js";
-import { loadCubismCore } from "../../web/src/domains/avatar/live2d/load";
+import GlbAvatarBackground from "../../web/src/components/domains/conversation/GlbAvatarBackground";
+import { observeAvatar } from "./avatar-motion-observer";
 import { MessageList } from "../../web/src/components/domains/conversation/MessageList";
 import { useAnswerAvatarCue } from "../../web/src/workspace/useAnswerAvatarCue";
 import type { Message } from "../../api/domains/conversation/contracts";
 
 declare global {
 	interface Window {
-		avatarReplayStats: () => Record<string, number> | null;
-		avatarReplayMatrix: () => number[];
+		avatarReplayStats: ReturnType<typeof observeAvatar>;
 	}
 }
 const client = voiceDialogueClient(createTransport(location.origin));
@@ -67,7 +65,7 @@ function Shell() {
 			</output>
 			<output aria-label="会話の表情">{cue?.emotion ?? "idle"}</output>
 			<div style={{ position: "relative", isolation: "isolate", height: 600 }}>
-				<HiyoriAvatarBackground active cue={cue} phase={phase} />
+				<GlbAvatarBackground kind="glb-maid" active cue={cue} phase={phase} />
 			</div>
 			<MessageList
 				conversation={{ id: "main", revision: messages.length, messages }}
@@ -75,46 +73,5 @@ function Shell() {
 		</main>
 	);
 }
-async function mount() {
-	// The Framework evaluates constants from Core, as in the product loader.
-	await loadCubismCore();
-	const sdk = await import("../../vendor/live2d/framework.js");
-	let model: Model | undefined;
-	let matrix: number[] = [];
-	const setMatrix = sdk.CubismRenderer_WebGL.prototype.setMvpMatrix;
-	sdk.CubismRenderer_WebGL.prototype.setMvpMatrix = function (value) {
-		matrix = Array.from(
-			(value as unknown as { getArray(): Float32Array }).getArray(),
-		);
-		return setMatrix.call(this, value);
-	};
-	window.avatarReplayMatrix = () => matrix;
-	const draw = sdk.CubismRenderer_WebGL.prototype.drawModel;
-	sdk.CubismRenderer_WebGL.prototype.drawModel = function (...args) {
-		model = (this as unknown as { _model: Model })._model;
-		return draw.apply(this, args);
-	};
-	window.avatarReplayStats = () => {
-		if (!model) return null;
-		return Object.fromEntries(
-			[
-				"ParamMouthOpenY",
-				"ParamMouthForm",
-				"ParamEyeLSmile",
-				"ParamBrowLY",
-				"ParamAngleX",
-				"ParamBodyAngleX",
-				"ParamBodyAngleY",
-				"ParamBodyAngleZ",
-			].map((key) => [
-				key,
-				model!.getParameterValueById(
-					sdk.CubismFramework.getIdManager().getId(key),
-				),
-			]),
-		);
-	};
-
-	createRoot(document.getElementById("root")!).render(<Shell />);
-}
-void mount();
+window.avatarReplayStats = observeAvatar();
+createRoot(document.getElementById("root")!).render(<Shell />);

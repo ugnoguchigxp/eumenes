@@ -1,4 +1,4 @@
-.hiyori-avatar-background {
+.avatar-background {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
@@ -7,14 +7,13 @@
 	background: radial-gradient(ellipse at 72% 45%, #293347, #0b1018 75%);
 }
 /* Above the area's own colour, below the canvas: a failed image leaves that colour showing. */
-.hiyori-avatar-backdrop {
+.avatar-backdrop {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
 	background: center / cover no-repeat;
 }
-.hiyori-avatar-background[data-avatar-kind^="glb-"]
-	.hiyori-avatar-backdrop::after {
+.avatar-backdrop::after {
 	content: "";
 	position: absolute;
 	inset: 0;
@@ -25,32 +24,29 @@
 		transparent 72%
 	);
 }
-.hiyori-avatar-background canvas {
+.avatar-background canvas {
 	display: block;
 	width: 100%;
 	height: 100%;
 }
-/* The ribbons of light: above the colour and the image, behind the model's own canvas. */
-.hiyori-avatar-background canvas.avatar-ribbons {
+/* The voyage through space: over the colour and the image, below the ribbons (it comes first). */
+.avatar-background canvas.avatar-space {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
 }
-.hiyori-avatar-credit {
+/* The ribbons of light: above the colour and the image, behind the model's own canvas. */
+.avatar-background canvas.avatar-ribbons {
 	position: absolute;
-	right: 12px;
-	bottom: 8px;
-	font-size: 10px;
-	color: #b9c3d5;
-	text-shadow: 0 0 3px #000c;
+	inset: 0;
+	z-index: -1;
 }
-
 .avatar-loading,
-.hiyori-avatar-unavailable {
+.avatar-unavailable {
 	display: none;
 }
 
-.hiyori-view-controls {
+.avatar-view-controls {
 	position: absolute;
 	left: max(16px, env(safe-area-inset-left));
 	bottom: max(36px, env(safe-area-inset-bottom));
@@ -66,32 +62,32 @@
 	font-size: 13px;
 	box-shadow: 0 8px 24px #0005;
 }
-.hiyori-view-controls summary {
+.avatar-view-controls summary {
 	padding: 12px 14px;
 	cursor: pointer;
 }
-.hiyori-view-fields {
+.avatar-view-fields {
 	display: grid;
 	gap: 12px;
 	padding: 0 14px 14px;
 }
-.hiyori-view-fields label {
+.avatar-view-fields label {
 	display: grid;
 	grid-template-columns: 1fr auto;
 	gap: 4px;
 }
-.hiyori-view-fields output {
+.avatar-view-fields output {
 	font-variant-numeric: tabular-nums;
 	color: #b9c3d5;
 }
-.hiyori-view-fields input {
+.avatar-view-fields input {
 	grid-column: 1 / -1;
 	width: 100%;
 	min-height: 28px;
 	margin: 0;
 	accent-color: #acd4ff;
 }
-.hiyori-view-section {
+.avatar-view-section {
 	display: grid;
 	gap: 8px;
 	margin: 0;
@@ -99,12 +95,12 @@
 	border: 0;
 	border-top: 1px solid #46536a;
 }
-.hiyori-view-section legend {
+.avatar-view-section legend {
 	float: left;
 	padding: 0;
 	color: #b9c3d5;
 }
-.hiyori-view-fields .hiyori-view-section input[type="color"] {
+.avatar-view-fields .avatar-view-section input[type="color"] {
 	min-height: 32px;
 	padding: 0;
 	border: 1px solid #52617a;
@@ -112,7 +108,7 @@
 	background: none;
 	cursor: pointer;
 }
-.hiyori-view-section button {
+.avatar-view-section button {
 	min-height: 36px;
 	border: 1px solid #52617a;
 	border-radius: 8px;
@@ -120,15 +116,21 @@
 	color: inherit;
 	cursor: pointer;
 }
-.hiyori-view-section button:disabled {
+.avatar-view-section button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
-.hiyori-view-actions {
+.avatar-view-actions {
 	display: flex;
 	gap: 8px;
 }
-.hiyori-view-actions button {
+fieldset.avatar-view-actions {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.avatar-view-actions button {
 	flex: 1;
 	min-height: 36px;
 	border: 1px solid #52617a;
@@ -137,30 +139,30 @@
 	color: inherit;
 	cursor: pointer;
 }
-.hiyori-shaders {
+.avatar-shaders {
 	flex-wrap: wrap;
 	gap: 6px;
 }
-.hiyori-shaders button {
+.avatar-shaders button {
 	flex-basis: auto;
 	padding: 0 6px;
 	white-space: nowrap;
 }
-.hiyori-view-controls :focus-visible {
+.avatar-view-controls :focus-visible {
 	outline: 2px solid #acd4ff;
 	outline-offset: 2px;
 }
-.hiyori-view-actions button[aria-pressed="true"] {
+.avatar-view-actions button[aria-pressed="true"] {
 	color: #101927;
 	background: #acd4ff;
 }
-.hiyori-avatar-background[data-avatar-state="loading"] .avatar-loading,
-.hiyori-avatar-background:is(
+.avatar-background[data-avatar-state="loading"] .avatar-loading,
+.avatar-background:is(
 		[data-avatar-state="load-failed"],
 		[data-avatar-state="render-failed"],
 		[data-avatar-state="context-lost"]
 	)
-	.hiyori-avatar-unavailable {
+	.avatar-unavailable {
 	display: block;
 	position: absolute;
 	top: 16px;

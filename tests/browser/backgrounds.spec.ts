@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFixture } from "./fixture";
@@ -9,7 +9,9 @@ test.use({
 	launchOptions: {
 		args: [
 			"--mute-audio",
-			"--use-angle=swiftshader",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
 			"--enable-unsafe-swiftshader",
 		],
 	},
@@ -46,50 +48,47 @@ test.afterAll(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-test("Live2D is the default and switching both ways persists and releases the previous canvas", async ({
+test("the AI maid is the default and switching both ways persists and releases the previous canvas", async ({
 	page,
 }) => {
-	const hiyoriName = "桃瀬ひより（Live2D）";
-	const modelInstalled = existsSync(
-		"web/public/live2d/hiyori/Hiyori.model3.json",
-	);
-	const hiyoriState = modelInstalled ? "ready" : "load-failed";
-	const hiyori = page.locator(".hiyori-avatar-background");
+	test.setTimeout(120_000);
+	const maidName = "AIメイドさん（3D）";
+	const choices = [maidName, "Midnight（3D）", "Spatial"];
+	const maid = page.locator(".avatar-background");
 	const spatial = page.locator(".spatial-background");
 	let live2dRequests = 0;
-	await page.route("**/live2d/**", (route) => route.continue());
+	const models: string[] = [];
 	page.on("request", (request) => {
-		if (new URL(request.url()).pathname.startsWith("/live2d/"))
-			live2dRequests++;
+		const path = new URL(request.url()).pathname;
+		if (path.startsWith("/avatars/")) models.push(path);
+		if (path.startsWith("/live2d/")) live2dRequests++;
 	});
 
 	await page.goto(`http://127.0.0.1:${webPort}/`);
-	await expect(hiyori).toHaveAttribute("data-avatar-state", hiyoriState);
+	await expect(maid).toHaveAttribute("data-avatar-state", "ready");
 	const menu = page.getByRole("combobox", { name: "会話の背景" });
-	await expect(menu).toContainText(hiyoriName);
-	const hiyoriCanvas = modelInstalled
-		? // The model's own canvas: the ribbons of light have theirs beside it.
-			await hiyori.locator("canvas:not(.avatar-ribbons)").elementHandle()
-		: null;
-	if (!modelInstalled)
-		await expect(hiyori.locator(".hiyori-avatar-unavailable")).toBeVisible();
+	await expect(menu).toContainText(maidName);
+	const maidCanvas = await maid
+		.locator("canvas:not(.avatar-ribbons)")
+		.elementHandle();
+	expect(maidCanvas).toBeTruthy();
 	await openSettings(page, "表示");
 	const options = page.getByRole("group", { name: "会話の背景" });
-	await expect(options.getByRole("button")).toHaveText([hiyoriName, "Spatial"]);
-	await expect(
-		options.getByRole("button", { name: hiyoriName }),
-	).toHaveAttribute("aria-pressed", "true");
+	await expect(options.getByRole("button")).toHaveText(choices);
+	await expect(options.getByRole("button", { name: maidName })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 	await options.getByRole("button", { name: "Spatial" }).click();
 	await saveSettings(page);
 	await closeArtifact(page, "表示");
 	await closeArtifact(page, "設定");
 	await expect(spatial).toHaveAttribute("data-background-state", "ready");
 	await expect(spatial.locator("canvas")).toBeVisible();
-	if (hiyoriCanvas)
-		expect(await hiyoriCanvas.evaluate((canvas) => canvas.isConnected)).toBe(
-			false,
-		);
-	await expect(hiyori).toHaveCount(0);
+	expect(await maidCanvas!.evaluate((canvas) => canvas.isConnected)).toBe(
+		false,
+	);
+	await expect(maid).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "状態を見る" })).toHaveCount(0);
 	await expect(page.getByRole("combobox", { name: "会話モデル" })).toHaveCount(
 		0,
@@ -97,24 +96,25 @@ test("Live2D is the default and switching both ways persists and releases the pr
 	await expect(spatial).toHaveAttribute("data-model-count", "14");
 	await expect(page.getByRole("textbox", { name: "メッセージ" })).toBeVisible();
 	await page.screenshot({ path: "test-results/spatial-background.png" });
-	live2dRequests = 0;
+	expect(live2dRequests).toBe(0);
 	await page.reload();
 	await expect(spatial).toHaveAttribute("data-background-state", "ready");
 	await expect(menu).toContainText("Spatial");
 	expect(live2dRequests).toBe(0);
+	expect(models).toEqual(["/avatars/maid.glb"]);
 	const spatialCanvas = await spatial.locator("canvas").elementHandle();
 	await menu.click();
-	await expect(page.getByRole("listbox").getByRole("option")).toHaveText([
-		hiyoriName,
-		"Spatial",
-	]);
-	await page.getByRole("option", { name: hiyoriName }).click();
-	await expect(hiyori).toHaveAttribute("data-avatar-state", hiyoriState);
+	await expect(page.getByRole("listbox").getByRole("option")).toHaveText(
+		choices,
+	);
+	await page.getByRole("option", { name: maidName }).click();
+	await expect(maid).toHaveAttribute("data-avatar-state", "ready");
 	await expect(spatial).toHaveCount(0);
 	expect(await spatialCanvas!.evaluate((canvas) => canvas.isConnected)).toBe(
 		false,
 	);
 	await page.reload();
-	await expect(hiyori).toHaveAttribute("data-avatar-state", hiyoriState);
-	await expect(menu).toContainText(hiyoriName);
+	await expect(maid).toHaveAttribute("data-avatar-state", "ready");
+	await expect(menu).toContainText(maidName);
+	expect(live2dRequests).toBe(0);
 });

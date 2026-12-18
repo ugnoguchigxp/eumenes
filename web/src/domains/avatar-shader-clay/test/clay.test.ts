@@ -2,10 +2,13 @@ import {
 	Group,
 	Mesh,
 	MeshPhysicalMaterial,
+	OrthographicCamera,
+	Scene,
 	ShaderLib,
+	Vector2,
 	type WebGLRenderer,
 } from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	DEFAULT_AVATAR_SHADER_ID,
 	createAvatarShading,
@@ -154,4 +157,63 @@ test("clay shader classifies materials, injects analytical 3D noise and axes, an
 	setShading("standard");
 	expect(maidSkin.defines).toBe(originalDefines);
 	expect(maidSkin.onBeforeCompile).toBe(originalCompile);
+});
+
+test("clay post-processing allocates contact SSAO passes lazily on render and disposes cleanly", () => {
+	const root = new Group();
+	root.add(new Mesh(undefined, new MeshPhysicalMaterial({ name: "navy" })));
+	const scene = new Scene();
+	const camera = new OrthographicCamera(-0.6, 0.6, 0.6, -0.6, 0.01, 5);
+
+	let activeTarget: unknown = null;
+	const renderer = {
+		capabilities: { isWebGL2: true, maxSamples: 4 },
+		extensions: { has: () => true },
+		autoClear: true,
+		getDrawingBufferSize: vi.fn((v: Vector2) => v.set(800, 600)),
+		getRenderTarget: vi.fn(() => activeTarget),
+		setRenderTarget: vi.fn((t: unknown) => {
+			activeTarget = t;
+		}),
+		getClearColor: vi.fn((c: { setHex: (h: number) => void }) => c.setHex(0)),
+		getClearAlpha: vi.fn(() => 0),
+		setClearColor: vi.fn(),
+		clear: vi.fn(),
+		render: vi.fn(),
+	} as unknown as WebGLRenderer;
+
+	const setShading = createAvatarShading(root, [
+		restoreStandard,
+		clayAvatarShader,
+	]);
+	setShading("clay");
+	setShading.render({
+		renderer,
+		scene,
+		camera,
+		time: 1.0,
+		pulse: 0.2,
+		warmth: 0.1,
+		zoom: 2.6,
+	});
+
+	// 1 linear scene + 1 half-res contact AO + 2 bilateral blur passes + 1 composite pass.
+	expect(renderer.render).toHaveBeenCalledTimes(5);
+	expect(activeTarget).toBeNull();
+	const calls = vi.mocked(renderer.setRenderTarget).mock.calls;
+	const sizes = calls.map(([target]) => target && [target.width, target.height]);
+	expect(sizes).toEqual([
+		[800, 600],
+		[400, 300],
+		[400, 300],
+		[400, 300],
+		null,
+	]);
+	const sceneTarget = calls[0]?.[0];
+	expect(sceneTarget?.resolveDepthBuffer).toBe(true);
+	expect(sceneTarget?.depthTexture).toBeDefined();
+
+	setShading.resize(1000, 800);
+	setShading.dispose();
+	expect(() => setShading.dispose()).not.toThrow();
 });

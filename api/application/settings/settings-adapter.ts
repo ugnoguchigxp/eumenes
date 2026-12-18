@@ -74,7 +74,7 @@ export const settingsConditions = [
 	"condition:settings.resource-llm@1",
 	"condition:settings.connection-workers-ai@1",
 	"condition:settings.connection-custom-url@1",
-	/** The conversation background (draft included) is the Live2D model. */
+	/** Kept for validation of immutable display revisions 12 and 13. */
 	"condition:settings.background-live2d@1",
 	"condition:settings.background-avatar@1",
 ] as const;

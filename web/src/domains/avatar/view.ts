@@ -1,12 +1,12 @@
 import type { AvatarShaderId } from "../avatar-shader-core/contracts";
-import { GLB_ZOOM_MAX, LIVE2D_ZOOM_MAX } from "./framing";
+import { GLB_ZOOM_MAX } from "./framing";
 
 /** Position offsets are fractions of the viewport; positive values move right/down. */
 export type AvatarView = Readonly<{
 	zoom: number;
 	x: number;
 	y: number;
-	/** Only GLB backgrounds offer shading. Older views use the studio lights. */
+	/** Older views use the studio lights. */
 	shading?: AvatarShaderId;
 }>;
 export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
@@ -15,7 +15,7 @@ const storageKey = (kind: string) => `eumenes.avatar.${kind}.view.v1`;
 
 /** A missing or unknown shader must not invalidate saved framing. */
 export function readAvatarView(
-	kind = "live2d-hiyori",
+	kind: "glb-maid" | "glb-midnight",
 	allowedShadingIds?: readonly AvatarShaderId[],
 ): AvatarView {
 	try {
@@ -27,7 +27,7 @@ export function readAvatarView(
 			typeof saved.zoom !== "number" ||
 			!Number.isFinite(saved.zoom) ||
 			saved.zoom < 0.5 ||
-			saved.zoom > (kind.startsWith("glb-") ? GLB_ZOOM_MAX : LIVE2D_ZOOM_MAX) ||
+			saved.zoom > GLB_ZOOM_MAX ||
 			typeof saved.x !== "number" ||
 			!Number.isFinite(saved.x) ||
 			Math.abs(saved.x) > 0.5 ||
@@ -38,7 +38,6 @@ export function readAvatarView(
 			return defaultAvatarView;
 		const framing = { zoom: saved.zoom, x: saved.x, y: saved.y };
 		if (
-			kind.startsWith("glb-") &&
 			typeof saved.shading === "string" &&
 			allowedShadingIds?.includes(saved.shading)
 		)
@@ -49,7 +48,10 @@ export function readAvatarView(
 	}
 }
 
-export function saveAvatarView(view: AvatarView, kind = "live2d-hiyori"): void {
+export function saveAvatarView(
+	view: AvatarView,
+	kind: "glb-maid" | "glb-midnight",
+): void {
 	try {
 		window.localStorage.setItem(storageKey(kind), JSON.stringify(view));
 	} catch {

@@ -1,13 +1,20 @@
 import type { EumenesClient } from "../../../client";
 import type { Message } from "../../../api/domains/conversation/contracts";
 import type { Run } from "../../../api/domains/dialogue/contracts";
-import { ResearchTaskCard } from "../domains/agent-runtime";
+import { lazy, Suspense } from "react";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import {
 	ErrorReportButton,
 	RUN_FAILURE_HEADING,
 	RunFailureNotice,
 } from "./ErrorReportDialog";
 import { describeError } from "../errorMessages";
+
+const ResearchTaskCard = lazy(() =>
+	import("../domains/agent-runtime").then(({ ResearchTaskCard }) => ({
+		default: ResearchTaskCard,
+	})),
+);
 
 /** The run that answers this input message: an edited message has one run per send, the newest answers it. */
 const answeringRun = (message: Pick<Message, "id">, runs: Run[] | undefined) =>
@@ -45,23 +52,27 @@ export function RunDetails({
 				</article>
 			)}
 			{run?.agentTaskId && (
-				<ResearchTaskCard
-					client={client}
-					rootRunId={run.id}
-					title={message.text}
-					// A research that failed ends its run as completed, with the host's fixed reply.
-					failureAction={
-						run.status === "completed"
-							? (code) => (
-									<ErrorReportButton
-										load={(signal) => client.runErrorReport(run.id, signal)}
-										heading={RUN_FAILURE_HEADING}
-										summary={failureSummary(code)}
-									/>
-								)
-							: undefined
-					}
-				/>
+				<ErrorBoundary label="調査">
+					<Suspense fallback={null}>
+						<ResearchTaskCard
+							client={client}
+							rootRunId={run.id}
+							title={message.text}
+							// A research that failed ends its run as completed, with the host's fixed reply.
+							failureAction={
+								run.status === "completed"
+									? (code) => (
+											<ErrorReportButton
+												load={(signal) => client.runErrorReport(run.id, signal)}
+												heading={RUN_FAILURE_HEADING}
+												summary={failureSummary(code)}
+											/>
+										)
+									: undefined
+							}
+						/>
+					</Suspense>
+				</ErrorBoundary>
 			)}
 			<RunFailure
 				client={client}

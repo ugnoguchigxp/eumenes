@@ -1,13 +1,20 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import GlbAvatarBackground from "../../web/src/components/domains/conversation/GlbAvatarBackground";
-import { HiyoriAvatarBackground } from "../../web/src/components/domains/conversation/HiyoriAvatarBackground";
-import type { AvatarCue, RibbonStrength } from "../../web/src/domains/avatar";
+import { AvatarStage } from "../../web/src/components/domains/conversation/AvatarStage";
+import {
+	createSpace,
+	type AvatarCue,
+	type AvatarThemeKind,
+	type RibbonStrength,
+	type Space,
+} from "../../web/src/domains/avatar";
 import "../../web/src/app.css";
 
 type Scene = {
 	cue: AvatarCue | null;
 	phase: "neutral" | "listening" | "thinking";
+	theme: AvatarThemeKind;
 	strength: RibbonStrength;
 	color: string | null;
 	image: string | null;
@@ -17,6 +24,8 @@ declare global {
 	interface Window {
 		/** Drives what the background is told, as the conversation would. */
 		ribbonScene: (next: Partial<Scene>) => void;
+		/** Sets the voyage through space off for the next system now. */
+		spaceJump: () => void;
 	}
 }
 
@@ -33,19 +42,31 @@ async function createModel(host: HTMLElement) {
 	};
 }
 
+/** The same voyage every time ("?seed=" chooses another), and one the test can send on its way. */
+function createSpaceLayer(host: HTMLElement, onLost?: () => void) {
+	const seed = Number(new URLSearchParams(location.search).get("seed") ?? 1);
+	const space: Space | null = createSpace(host, onLost, seed);
+	window.spaceJump = () => space?.depart();
+	return space;
+}
+
 type Props = Parameters<typeof GlbAvatarBackground>[0];
 /** "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in. */
-const Background =
-	location.search === "?glb"
-		? (props: Props) => <GlbAvatarBackground {...props} />
-		: ({ kind: _threeD, ...props }: Props) => (
-				<HiyoriAvatarBackground {...props} createModel={createModel} />
-			);
+const Background = new URLSearchParams(location.search).has("glb")
+	? (props: Props) => <GlbAvatarBackground {...props} />
+	: (props: Props) => (
+			<AvatarStage
+				{...props}
+				createModel={createModel}
+				createSpaceLayer={createSpaceLayer}
+			/>
+		);
 
 function Shell() {
 	const [scene, setScene] = useState<Scene>({
 		cue: null,
 		phase: "neutral",
+		theme: "ribbons",
 		strength: "standard",
 		color: null,
 		image: null,
@@ -75,9 +96,11 @@ function Shell() {
 						onReset: () =>
 							setScene((now) => ({ ...now, color: null, image: null })),
 					}}
-					ribbons={{
-						strength: scene.strength,
-						onChange: (strength) => setScene((now) => ({ ...now, strength })),
+					theme={{
+						kind: scene.theme,
+						ribbons: scene.strength,
+						onKind: (theme) => setScene((now) => ({ ...now, theme })),
+						onRibbons: (strength) => setScene((now) => ({ ...now, strength })),
 					}}
 				/>
 			</section>

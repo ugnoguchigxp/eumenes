@@ -1,5 +1,4 @@
-/** How far each avatar family can be magnified; 3D models stay sharp up to a face close-up. */
-export const LIVE2D_ZOOM_MAX = 3;
+/** 3D models stay sharp up to a face close-up. */
 export const GLB_ZOOM_MAX = 8;
 /** The 3D "胸上" preset: head to chest with room above the hair. */
 export const GLB_CHEST_UP_ZOOM = 2.6;

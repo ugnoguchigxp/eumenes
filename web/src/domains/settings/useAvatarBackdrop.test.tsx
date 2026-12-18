@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Settings } from "../../../../api/domains/settings/contracts";
-import { useAvatarBackdrop, useAvatarRibbons } from ".";
+import { useAvatarBackdrop, useAvatarTheme } from ".";
 import { settingsFixture } from "./sections/fixture";
 
 afterEach(cleanup);
@@ -114,7 +114,7 @@ test("a failed colour save reports false and keeps the saved colour", async () =
 	expect(hook.result.current.color).toBe("#123456");
 });
 
-test("the ribbons are saved as their own choice, and the background's reset leaves them", async () => {
+test("the theme and the ribbons' strength are saved as their own choice, and the background's reset leaves them", async () => {
 	const saved = settingsFixture();
 	saved.general.avatarBackgroundColor = "#123456";
 	saved.general.avatarBackdropImageId = "image_1";
@@ -129,7 +129,7 @@ test("the ribbons are saved as their own choice, and the background's reset leav
 	const queries = new QueryClient();
 	const hook = renderHook(
 		() => ({
-			ribbons: useAvatarRibbons(client as never),
+			theme: useAvatarTheme(client as never),
 			backdrop: useAvatarBackdrop(client as never),
 		}),
 		{
@@ -138,29 +138,39 @@ test("the ribbons are saved as their own choice, and the background's reset leav
 			),
 		},
 	);
-	await waitFor(() => expect(hook.result.current.ribbons.ready).toBe(true));
-	expect(hook.result.current.ribbons.strength).toBe(
-		saved.general.avatarRibbons,
+	await waitFor(() => expect(hook.result.current.theme.ready).toBe(true));
+	expect(hook.result.current.theme.kind).toBe(saved.general.avatarTheme);
+	expect(hook.result.current.theme.ribbons).toBe(saved.general.avatarRibbons);
+	await act(() =>
+		hook.result.current.theme.selectKind(saved.general.avatarTheme),
 	);
 	await act(() =>
-		hook.result.current.ribbons.select(saved.general.avatarRibbons),
+		hook.result.current.theme.selectRibbons(saved.general.avatarRibbons),
 	);
 	expect(client.applySettings).not.toHaveBeenCalled();
 
-	await act(() => hook.result.current.ribbons.select("rich"));
+	await act(() => hook.result.current.theme.selectRibbons("rich"));
 	const first = client.applySettings.mock.calls[0]![0];
 	expect(first.settings).toEqual({
 		...saved,
 		general: { ...saved.general, avatarRibbons: "rich" },
 	});
-	await waitFor(() =>
-		expect(hook.result.current.ribbons.strength).toBe("rich"),
-	);
+	await waitFor(() => expect(hook.result.current.theme.ribbons).toBe("rich"));
+	// Another theme keeps the ribbons' strength for the next time they are chosen.
+	await act(() => hook.result.current.theme.selectKind("space"));
+	const second = client.applySettings.mock.calls[1]![0];
+	expect(second.settings.general).toEqual({
+		...saved.general,
+		avatarTheme: "space",
+		avatarRibbons: "rich",
+	});
+	await waitFor(() => expect(hook.result.current.theme.kind).toBe("space"));
 	await act(() => hook.result.current.backdrop.reset());
-	const reset = client.applySettings.mock.calls[1]![0];
+	const reset = client.applySettings.mock.calls[2]![0];
 	expect(reset.settings.general.avatarBackdropImageId).toBeNull();
 	expect("avatarBackgroundColor" in reset.settings.general).toBe(false);
+	expect(reset.settings.general.avatarTheme).toBe("space");
 	expect(reset.settings.general.avatarRibbons).toBe("rich");
-	await act(() => hook.result.current.ribbons.select("off"));
-	await waitFor(() => expect(hook.result.current.ribbons.strength).toBe("off"));
+	await act(() => hook.result.current.theme.selectKind("none"));
+	await waitFor(() => expect(hook.result.current.theme.kind).toBe("none"));
 });

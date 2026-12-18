@@ -24,7 +24,9 @@ const isObject = (v: unknown): v is Json =>
  * - The removed `memory` section (the deep consolidation's time window) is dropped: the sleeping
  *   layer is gone.
  * - The removed `codingSupervision` section (instruction approval for the retired CLI runner) is dropped.
- * - The retired light fairy and older documents without a background use the Live2D default.
+ * - Retired backgrounds and older documents without a background use the current default.
+ * - The avatar's ribbons and its voyage through space became one choice, `general.avatarTheme`: ribbons that were
+ *   "off" become the theme "none", and the short-lived `general.avatarSpace` switch becomes the theme "space".
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
  * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
  * It is idempotent: a migrated document passes through unchanged.
@@ -56,9 +58,28 @@ export function migrateStoredSettings(
 		if (
 			isObject(rest.general) &&
 			(rest.general.background === undefined ||
-				rest.general.background === "light-fairy")
+				rest.general.background === "light-fairy" ||
+				rest.general.background === "live2d-hiyori")
 		)
 			rest.general = { ...rest.general, background: defaultBackground };
+		if (
+			isObject(rest.general) &&
+			(rest.general.avatarRibbons === "off" ||
+				rest.general.avatarSpace !== undefined)
+		) {
+			const { avatarSpace, avatarRibbons, ...general } = rest.general;
+			rest.general = {
+				...general,
+				...(avatarRibbons === "off" ? {} : { avatarRibbons }),
+				avatarTheme:
+					general.avatarTheme ??
+					(avatarSpace === true
+						? "space"
+						: avatarRibbons === "off"
+							? "none"
+							: "ribbons"),
+			};
+		}
 		raw = rest;
 	}
 	if (isObject(raw) && isObject(raw.larm)) {

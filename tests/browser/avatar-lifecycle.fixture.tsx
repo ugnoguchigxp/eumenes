@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { HiyoriAvatarBackground } from "../../web/src/components/domains/conversation/HiyoriAvatarBackground";
+import GlbAvatarBackground from "../../web/src/components/domains/conversation/GlbAvatarBackground";
 function Shell() {
 	const [selected, select] = useState(true);
 	const [count, setCount] = useState(0);
@@ -11,7 +11,11 @@ function Shell() {
 			<output aria-label="会話の操作回数">{count}</output>
 			<input aria-label="メッセージ" />
 			<div style={{ position: "relative", isolation: "isolate", height: 500 }}>
-				{selected ? <HiyoriAvatarBackground active /> : <div>ほかの背景</div>}
+				{selected ? (
+					<GlbAvatarBackground kind="glb-maid" active />
+				) : (
+					<div>ほかの背景</div>
+				)}
 			</div>
 		</main>
 	);

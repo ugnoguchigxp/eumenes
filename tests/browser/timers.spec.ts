@@ -479,7 +479,7 @@ test("a 90-second request opens the saved timer", async ({ page, request }) => {
 	await expect(page.getByText(/接続済み/)).toBeVisible({ timeout: 20000 });
 	// Measure clock accuracy after first-load shader work has settled, so its
 	// main-thread pause does not become part of the HTTP clock sample.
-	await expect(page.locator(".hiyori-avatar-background")).toHaveAttribute(
+	await expect(page.locator(".avatar-background")).toHaveAttribute(
 		"data-avatar-state",
 		/^(ready|load-failed|render-failed|context-lost)$/,
 		{ timeout: 20000 },

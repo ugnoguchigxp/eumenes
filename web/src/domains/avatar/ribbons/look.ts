@@ -5,8 +5,8 @@ import type {
 
 export type SpeechTone = SpeechDelivery["tone"];
 
-/** How strongly the ribbons follow the agent; "off" draws none. */
-export const ribbonStrengths = ["off", "subtle", "standard", "rich"] as const;
+/** How strongly the ribbons follow the agent. */
+export const ribbonStrengths = ["subtle", "standard", "rich"] as const;
 export type RibbonStrength = (typeof ribbonStrengths)[number];
 
 type Rgb = readonly [number, number, number];
@@ -238,7 +238,7 @@ export const tones: Record<SpeechTone, RibbonTone> = {
 
 /** The user's choice scales how much there is to see; a judgment's confidence never does. */
 export const strengths: Record<
-	Exclude<RibbonStrength, "off">,
+	RibbonStrength,
 	{
 		opacity: number;
 		motion: number;

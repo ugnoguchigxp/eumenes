@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Message } from "../../../api/domains/conversation/contracts";
-import { deliveryAvatarCue, type AvatarCue } from "../domains/avatar";
+import { deliveryAvatarCue, type AvatarCue } from "../domains/avatar/contracts";
 
 const answerExpressionMs = 2600;
 const repliesKept = 8;

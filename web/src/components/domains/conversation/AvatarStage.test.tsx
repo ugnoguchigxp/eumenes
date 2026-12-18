@@ -7,15 +7,14 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { HiyoriAvatarBackground } from "./HiyoriAvatarBackground";
+import { AvatarStage } from "./AvatarStage";
 import { avatarShaderOptions } from "./avatarShaderRegistry";
-import { createHiyori, defaultAvatarView } from "../../../domains/avatar";
+import { defaultAvatarView } from "../../../domains/avatar";
 import { readAssistantMouth } from "../../../domains/audio";
 
-vi.mock("../../../domains/avatar", async (original) => ({
-	...(await original<typeof import("../../../domains/avatar")>()),
-	createHiyori: vi.fn(),
-}));
+const createTestModel =
+	vi.fn<Parameters<typeof AvatarStage>[0]["createModel"]>();
+const modelProps = { kind: "glb-maid", createModel: createTestModel } as const;
 vi.mock("../../../domains/audio", () => ({ readAssistantMouth: vi.fn() }));
 
 beforeEach(() => localStorage.clear());
@@ -26,7 +25,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-async function fixture(reduced = false, kind?: "glb-maid") {
+async function fixture(reduced = false) {
 	vi.clearAllMocks();
 	let draw: FrameRequestCallback | undefined;
 	let time = performance.now();
@@ -52,16 +51,14 @@ async function fixture(reduced = false, kind?: "glb-maid") {
 	}));
 	const model = {
 		canvas: document.createElement("canvas"),
+		setBackgroundColor: vi.fn(),
 		resize: vi.fn(),
 		dispose: vi.fn(),
 		render: vi.fn(),
-		stats: () => ({ mouthOpen: 0, eyeOpen: 1, textures: 2 }),
 	};
-	vi.mocked(createHiyori).mockResolvedValue(model);
+	vi.mocked(createTestModel).mockResolvedValue(model);
 	vi.mocked(readAssistantMouth).mockReturnValue(0.45);
-	const view = render(
-		<HiyoriAvatarBackground active phase="thinking" kind={kind} />,
-	);
+	const view = render(<AvatarStage {...modelProps} active phase="thinking" />);
 	await waitFor(() => expect(model.render).toHaveBeenCalled());
 	return {
 		view,
@@ -81,7 +78,8 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 		null,
 	);
 	view.rerender(
-		<HiyoriAvatarBackground
+		<AvatarStage
+			{...modelProps}
 			active
 			phase="listening"
 			cue={{
@@ -102,7 +100,7 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 		expect.objectContaining({ key: "speech:1", motion: "joyful" }),
 	);
 	vi.mocked(readAssistantMouth).mockReturnValue(0);
-	view.rerender(<HiyoriAvatarBackground active phase="listening" />);
+	view.rerender(<AvatarStage {...modelProps} active phase="listening" />);
 	step();
 	expect(model.render).toHaveBeenLastCalledWith(
 		expect.any(Number),
@@ -112,7 +110,7 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 		defaultAvatarView,
 		null,
 	);
-	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(createTestModel).toHaveBeenCalledTimes(1);
 	view.unmount();
 	expect(model.dispose).toHaveBeenCalledOnce();
 });
@@ -133,7 +131,7 @@ test("reduced motion renders a still neutral reference without speech analysis",
 test("view controls only appear in background mode, preserve framing across chat toggles and reset without remounting", async () => {
 	const { view, model, step } = await fixture();
 	expect(screen.queryByText("モデルの表示調整")).toBeNull();
-	view.rerender(<HiyoriAvatarBackground active interactive />);
+	view.rerender(<AvatarStage {...modelProps} active interactive />);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	expect(screen.queryByText("シェーダー")).toBeNull();
 	fireEvent.change(screen.getByRole("slider", { name: "ズーム" }), {
@@ -150,7 +148,7 @@ test("view controls only appear in background mode, preserve framing across chat
 		x: 0.12,
 		y: -0.08,
 	});
-	view.rerender(<HiyoriAvatarBackground active />);
+	view.rerender(<AvatarStage {...modelProps} active />);
 	step();
 	expect(screen.queryByText("モデルの表示調整")).toBeNull();
 	expect(model.render.mock.lastCall?.[4]).toEqual({
@@ -158,7 +156,7 @@ test("view controls only appear in background mode, preserve framing across chat
 		x: 0.12,
 		y: -0.08,
 	});
-	view.rerender(<HiyoriAvatarBackground active interactive />);
+	view.rerender(<AvatarStage {...modelProps} active interactive />);
 	expect(
 		(
 			screen.getByRole("slider", {
@@ -168,40 +166,40 @@ test("view controls only appear in background mode, preserve framing across chat
 		).value,
 	).toBe("235");
 	fireEvent.click(screen.getByText("モデルの表示調整"));
-	fireEvent.click(screen.getByRole("button", { name: "上半身" }));
-	expect(model.render.mock.lastCall?.[4]).toEqual({ zoom: 2.2, x: 0, y: 0 });
-	fireEvent.click(screen.getByRole("button", { name: "リセット" }));
+	fireEvent.click(screen.getByRole("button", { name: "胸上" }));
+	expect(model.render.mock.lastCall?.[4]).toEqual({ zoom: 2.6, x: 0, y: 0 });
+	fireEvent.click(screen.getByRole("button", { name: "全身" }));
 	expect(model.render.mock.lastCall?.[4]).toEqual(defaultAvatarView);
-	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(createTestModel).toHaveBeenCalledTimes(1);
 	expect(model.dispose).not.toHaveBeenCalled();
 });
 
 test("manual framing redraws once in reduced motion without starting animation or reloading", async () => {
 	const { view, model } = await fixture(true);
-	view.rerender(<HiyoriAvatarBackground active interactive />);
+	view.rerender(<AvatarStage {...modelProps} active interactive />);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	const before = model.render.mock.calls.length;
-	fireEvent.click(screen.getByRole("button", { name: "上半身" }));
+	fireEvent.click(screen.getByRole("button", { name: "胸上" }));
 	expect(model.render).toHaveBeenCalledTimes(before + 1);
 	expect(model.render).toHaveBeenLastCalledWith(
 		0,
 		"neutral",
 		0,
 		undefined,
-		{ zoom: 2.2, x: 0, y: 0 },
+		{ zoom: 2.6, x: 0, y: 0 },
 		null,
 	);
 	expect(requestAnimationFrame).not.toHaveBeenCalled();
-	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(createTestModel).toHaveBeenCalledTimes(1);
 });
 
 test("changing GLB shading keeps the mounted still model and is independent of framing", async () => {
-	const { view, model } = await fixture(true, "glb-maid");
+	const { view, model } = await fixture(true);
 	view.rerender(
-		<HiyoriAvatarBackground
+		<AvatarStage
+			{...modelProps}
 			active
 			interactive
-			kind="glb-maid"
 			shaders={avatarShaderOptions}
 		/>,
 	);
@@ -250,7 +248,7 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 	expect(button("ホログラム").getAttribute("aria-pressed")).toBe("false");
 	expect(button("ぬいぐるみ").getAttribute("aria-pressed")).toBe("false");
 	expect(current()).toEqual({ zoom: 1, x: 0.12, y: 0, shading: "standard" });
-	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(createTestModel).toHaveBeenCalledTimes(1);
 	expect(model.dispose).not.toHaveBeenCalled();
 	expect(requestAnimationFrame).not.toHaveBeenCalled();
 
@@ -261,10 +259,10 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 		(option) => option.id !== "hologram",
 	);
 	render(
-		<HiyoriAvatarBackground
+		<AvatarStage
+			{...modelProps}
 			active
 			interactive
-			kind="glb-maid"
 			shaders={withoutHologram}
 		/>,
 	);
@@ -287,7 +285,7 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 
 test("framing and reset survive destroying and recreating the background", async () => {
 	const first = await fixture();
-	first.view.rerender(<HiyoriAvatarBackground active interactive />);
+	first.view.rerender(<AvatarStage {...modelProps} active interactive />);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	for (const [name, value] of [
 		["ズーム", "245"],
@@ -305,9 +303,9 @@ test("framing and reset survive destroying and recreating the background", async
 		x: -0.17,
 		y: 0.09,
 	});
-	second.view.rerender(<HiyoriAvatarBackground active interactive />);
+	second.view.rerender(<AvatarStage {...modelProps} active interactive />);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
-	fireEvent.click(screen.getByRole("button", { name: "リセット" }));
+	fireEvent.click(screen.getByRole("button", { name: "全身" }));
 	second.view.unmount();
 	const third = await fixture();
 	expect(third.model.render.mock.calls[0]?.[4]).toEqual(defaultAvatarView);
@@ -327,30 +325,30 @@ function backdropOf(color: string | null = null) {
 	};
 }
 
-test("a picked colour paints only the drawing area at once, is saved once when the picker rests, and the saved colour returns after remounting", async () => {
+test("a picked colour immediately updates the background and ambient light, is saved once when the picker rests, and the saved colour returns after remounting", async () => {
 	const first = await fixture();
-	const area = () =>
-		document.querySelector<HTMLElement>(".hiyori-avatar-background")!;
+	const area = () => document.querySelector<HTMLElement>(".avatar-background")!;
 	expect(area().style.background).toBe("");
 	const backdrop = backdropOf();
 	first.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={backdrop} />,
+		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	expect(
 		(screen.getByRole("button", { name: "既定の背景" }) as HTMLButtonElement)
 			.disabled,
 	).toBe(true);
-	fireEvent.click(screen.getByRole("button", { name: "上半身" }));
+	fireEvent.click(screen.getByRole("button", { name: "胸上" }));
 	const renders = first.model.render.mock.calls.length;
 	const picker = screen.getByLabelText("背景色", { selector: "input" });
 	fireEvent.input(picker, { target: { value: "#000000" } });
 	fireEvent.input(picker, { target: { value: "#f0e6d2" } });
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
 	expect(screen.getByText("#f0e6d2")).toBeTruthy();
-	expect(first.model.render.mock.calls.length).toBe(renders);
+	expect(first.model.render.mock.calls.length).toBe(renders + 2);
+	expect(first.model.setBackgroundColor).toHaveBeenLastCalledWith("#f0e6d2");
 	expect(first.model.render.mock.lastCall?.[4]).toEqual({
-		zoom: 2.2,
+		zoom: 2.6,
 		x: 0,
 		y: 0,
 	});
@@ -358,28 +356,29 @@ test("a picked colour paints only the drawing area at once, is saved once when t
 	expect(backdrop.onColor).toHaveBeenCalledWith("#f0e6d2");
 	const saved = { ...backdrop, color: "#f0e6d2" };
 	first.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={saved} />,
+		<AvatarStage {...modelProps} active interactive backdrop={saved} />,
 	);
-	fireEvent.click(screen.getByRole("button", { name: "リセット" }));
+	fireEvent.click(screen.getByRole("button", { name: "全身" }));
 	expect(first.model.render.mock.lastCall?.[4]).toEqual(defaultAvatarView);
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
-	first.view.rerender(<HiyoriAvatarBackground active backdrop={saved} />);
+	first.view.rerender(<AvatarStage {...modelProps} active backdrop={saved} />);
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
-	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(createTestModel).toHaveBeenCalledTimes(1);
 	first.view.unmount();
 	// The saved colour has nothing left to save on unmount.
 	expect(saved.onColor).toHaveBeenCalledTimes(1);
 
 	const second = await fixture();
 	second.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={saved} />,
+		<AvatarStage {...modelProps} active interactive backdrop={saved} />,
 	);
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	fireEvent.click(screen.getByRole("button", { name: "既定の背景" }));
 	expect(saved.onReset).toHaveBeenCalledTimes(1);
 	second.view.rerender(
-		<HiyoriAvatarBackground
+		<AvatarStage
+			{...modelProps}
 			active
 			interactive
 			backdrop={{ ...saved, color: null }}
@@ -390,12 +389,11 @@ test("a picked colour paints only the drawing area at once, is saved once when t
 
 test("a colour that is not saved falls back to the saved one, and nothing saves while another save is in flight", async () => {
 	const first = await fixture();
-	const area = () =>
-		document.querySelector<HTMLElement>(".hiyori-avatar-background")!;
+	const area = () => document.querySelector<HTMLElement>(".avatar-background")!;
 	const busy = { ...backdropOf("#123456"), busy: true };
 	busy.onColor.mockResolvedValue(false);
 	first.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={busy} />,
+		<AvatarStage {...modelProps} active interactive backdrop={busy} />,
 	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	fireEvent.input(screen.getByLabelText("背景色", { selector: "input" }), {
@@ -405,7 +403,8 @@ test("a colour that is not saved falls back to the saved one, and nothing saves 
 	await new Promise((resolve) => setTimeout(resolve, 400));
 	expect(busy.onColor).not.toHaveBeenCalled();
 	first.view.rerender(
-		<HiyoriAvatarBackground
+		<AvatarStage
+			{...modelProps}
 			active
 			interactive
 			backdrop={{ ...busy, busy: false }}
@@ -419,7 +418,7 @@ test("a colour picked just before the background is switched away is still saved
 	const first = await fixture();
 	const backdrop = backdropOf();
 	first.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={backdrop} />,
+		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	fireEvent.input(screen.getByLabelText("背景色", { selector: "input" }), {
@@ -432,15 +431,13 @@ test("a colour picked just before the background is switched away is still saved
 
 test("a saved image shows between the area's colour and the model, and is chosen and removed from the background controls", async () => {
 	const first = await fixture();
-	const layer = () =>
-		document.querySelector<HTMLElement>(".hiyori-avatar-backdrop");
-	const area = () =>
-		document.querySelector<HTMLElement>(".hiyori-avatar-background")!;
+	const layer = () => document.querySelector<HTMLElement>(".avatar-backdrop");
+	const area = () => document.querySelector<HTMLElement>(".avatar-background")!;
 	const button = (name: string) =>
 		screen.getByRole("button", { name }) as HTMLButtonElement;
 	const backdrop = backdropOf();
 	first.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={backdrop} />,
+		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));
 	expect(layer()).toBeNull();
@@ -455,7 +452,7 @@ test("a saved image shows between the area's colour and the model, and is chosen
 	const renders = first.model.render.mock.calls.length;
 	const chosen = { ...backdrop, url: "/api/images/image_1/content" };
 	first.view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={chosen} />,
+		<AvatarStage {...modelProps} active interactive backdrop={chosen} />,
 	);
 	expect(layer()!.style.backgroundImage).toBe(
 		'url("/api/images/image_1/content")',
@@ -463,7 +460,8 @@ test("a saved image shows between the area's colour and the model, and is chosen
 	// The colour stays underneath, so an image that cannot be read leaves it showing.
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
 	expect(first.model.render.mock.calls.length).toBe(renders);
-	expect(createHiyori).toHaveBeenCalledTimes(1);
+	expect(first.model.setBackgroundColor).toHaveBeenLastCalledWith("#f0e6d2");
+	expect(createTestModel).toHaveBeenCalledTimes(1);
 	fireEvent.click(button("画像を外す"));
 	expect(chosen.onClear).toHaveBeenCalledTimes(1);
 	fireEvent.click(button("既定の背景"));
@@ -473,15 +471,15 @@ test("a saved image shows between the area's colour and the model, and is chosen
 
 	// An image alone enables the reset; outside background mode it shows without controls.
 	expect(button("既定の背景").disabled).toBe(false);
-	first.view.rerender(<HiyoriAvatarBackground active backdrop={chosen} />);
+	first.view.rerender(<AvatarStage {...modelProps} active backdrop={chosen} />);
 	expect(layer()).not.toBeNull();
 	expect(screen.queryByText("モデルの表示調整")).toBeNull();
-	first.view.rerender(<HiyoriAvatarBackground active interactive />);
+	first.view.rerender(<AvatarStage {...modelProps} active interactive />);
 	expect(layer()).toBeNull();
 	expect(screen.queryByRole("button", { name: "画像を選ぶ" })).toBeNull();
 });
 
-/** The ribbons' layer as the background drives it: one render per drawn frame. */
+/** The layers behind the model as the background drives them: one render per drawn frame. */
 async function ribbonFixture(reduced = false) {
 	vi.clearAllMocks();
 	let draw: FrameRequestCallback | undefined;
@@ -522,18 +520,36 @@ async function ribbonFixture(reduced = false) {
 		dispose: vi.fn(),
 	};
 	const createRibbonLayer = vi.fn(() => layer);
+	const space = {
+		resize: vi.fn(),
+		lost: false,
+		render: vi.fn(() => false),
+		depart: vi.fn(),
+		dispose: vi.fn(),
+	};
+	const createSpaceLayer = vi.fn(() => space);
 	const createModel = vi.fn(async () => model);
 	vi.mocked(readAssistantMouth).mockReturnValue(0.35);
 	const onChange = vi.fn();
+	const onKind = vi.fn();
+	/** The theme: none ("off"), the voyage through space, or the ribbons at a strength. */
 	const element = (
-		strength: "off" | "subtle" | "standard" | "rich",
-		rest: Partial<Parameters<typeof HiyoriAvatarBackground>[0]> = {},
+		choice: "off" | "space" | "subtle" | "standard" | "rich",
+		rest: Partial<Parameters<typeof AvatarStage>[0]> = {},
 	) => (
-		<HiyoriAvatarBackground
+		<AvatarStage
+			kind="glb-maid"
 			active
 			createModel={createModel}
 			createRibbonLayer={createRibbonLayer}
-			ribbons={{ strength, onChange }}
+			createSpaceLayer={createSpaceLayer}
+			theme={{
+				kind:
+					choice === "off" ? "none" : choice === "space" ? "space" : "ribbons",
+				ribbons: choice === "off" || choice === "space" ? "subtle" : choice,
+				onKind,
+				onRibbons: onChange,
+			}}
 			{...rest}
 		/>
 	);
@@ -541,7 +557,10 @@ async function ribbonFixture(reduced = false) {
 		model,
 		layer,
 		createRibbonLayer,
+		space,
+		createSpaceLayer,
 		onChange,
+		onKind,
 		element,
 		/** Frames asked for since the last call. */
 		asked: () => {
@@ -628,7 +647,7 @@ test("the ribbons share the model's loop and are told the feeling, tone, loudnes
 	expect(model.render).toHaveBeenCalledTimes(drawn + 1);
 	expect(createRibbonLayer).toHaveBeenCalledTimes(1);
 	expect(
-		document.querySelector<HTMLElement>(".hiyori-avatar-background")!.dataset
+		document.querySelector<HTMLElement>(".avatar-background")!.dataset
 			.avatarState,
 	).toBe("ready");
 });
@@ -690,8 +709,8 @@ test("with reduced motion the loop runs only while the ribbons' colour is changi
 	expect(model.render).toHaveBeenCalledTimes(1);
 });
 
-test("the ribbons have their own choice in the panel, apart from the colour and the image", async () => {
-	const { onChange, element } = await ribbonFixture();
+test("the theme behind the model is one choice in the panel, apart from the colour and the image", async () => {
+	const { onChange, onKind, element } = await ribbonFixture();
 	const onReset = vi.fn();
 	const backdrop = {
 		url: "/image.png",
@@ -702,32 +721,119 @@ test("the ribbons have their own choice in the panel, apart from the colour and 
 		onColor: vi.fn(async () => true),
 		onReset,
 	};
+	const pressed = (group: HTMLElement) =>
+		Array.from(
+			group.querySelectorAll(
+				":scope > div:first-of-type button, :scope > button",
+			),
+			(button) => [button.textContent, button.getAttribute("aria-pressed")],
+		);
 	const view = render(element("subtle", { interactive: true, backdrop }));
-	const group = screen.getByRole("group", { name: "光のリボン" });
-	const names = Array.from(group.querySelectorAll("button"), (button) => [
-		button.textContent,
-		button.getAttribute("aria-pressed"),
-	]);
-	expect(names).toEqual([
+	const group = screen.getByRole("group", { name: "背景テーマ" });
+	expect(pressed(group)).toEqual([
 		["なし", "false"],
-		["控えめ", "true"],
-		["標準", "false"],
-		["豊か", "false"],
+		["光のリボン", "true"],
+		["宇宙旅行", "false"],
 	]);
 	// Not inside the background's own section.
 	expect(screen.getByRole("group", { name: "背景" }).contains(group)).toBe(
 		false,
 	);
+	// The ribbons' strength shows with the ribbons.
+	const strength = screen.getByRole("group", { name: "光のリボンの強さ" });
+	expect(group.contains(strength)).toBe(true);
+	expect(pressed(strength)).toEqual([
+		["控えめ", "true"],
+		["標準", "false"],
+		["豊か", "false"],
+	]);
 	fireEvent.click(screen.getByRole("button", { name: "豊か" }));
 	expect(onChange).toHaveBeenCalledExactlyOnceWith("rich");
+	fireEvent.click(screen.getByRole("button", { name: "宇宙旅行" }));
+	expect(onKind).toHaveBeenCalledExactlyOnceWith("space");
 	fireEvent.click(screen.getByRole("button", { name: "既定の背景" }));
 	expect(onReset).toHaveBeenCalledTimes(1);
 	expect(onChange).toHaveBeenCalledTimes(1);
-	// Without the ribbons' choice the panel has no such section.
+	expect(onKind).toHaveBeenCalledTimes(1);
+	// Another theme has no strength to choose.
+	view.rerender(element("space", { interactive: true, backdrop }));
+	expect(
+		screen
+			.getByRole("button", { name: "宇宙旅行" })
+			.getAttribute("aria-pressed"),
+	).toBe("true");
+	expect(screen.queryByRole("group", { name: "光のリボンの強さ" })).toBeNull();
+	// Without a theme to choose the panel has no such section.
 	view.rerender(
-		<HiyoriAvatarBackground active interactive backdrop={backdrop} />,
+		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
-	expect(screen.queryByRole("group", { name: "光のリボン" })).toBeNull();
+	expect(screen.queryByRole("group", { name: "背景テーマ" })).toBeNull();
+});
+
+test("the voyage through space and the ribbons are never drawn together, and each is released when the other is chosen", async () => {
+	const { layer, space, createRibbonLayer, createSpaceLayer, element, step } =
+		await ribbonFixture();
+	const view = render(element("space"));
+	await waitFor(() => expect(space.render).toHaveBeenCalled());
+	expect(createSpaceLayer).toHaveBeenCalledTimes(1);
+	expect(createRibbonLayer).not.toHaveBeenCalled();
+	// It follows nothing but the clock, and whether motion is reduced.
+	expect(space.render).toHaveBeenLastCalledWith(expect.any(Number), false);
+	view.rerender(element("standard"));
+	await step();
+	expect(space.dispose).toHaveBeenCalledTimes(1);
+	expect(createRibbonLayer).toHaveBeenCalledTimes(1);
+	const drawn = space.render.mock.calls.length;
+	await step();
+	expect(space.render).toHaveBeenCalledTimes(drawn);
+	view.rerender(element("space"));
+	await step();
+	expect(layer.dispose).toHaveBeenCalledTimes(1);
+	expect(createSpaceLayer).toHaveBeenCalledTimes(2);
+	view.rerender(element("off"));
+	await step();
+	expect(space.dispose).toHaveBeenCalledTimes(2);
+	view.rerender(element("space"));
+	await step();
+	view.unmount();
+	expect(space.dispose).toHaveBeenCalledTimes(3);
+	expect(layer.dispose).toHaveBeenCalledTimes(1);
+});
+
+test("the voyage through space moves on every frame of the display, rests with reduced motion, and is made again after a lost context", async () => {
+	const { model, space, createSpaceLayer, element, step, blink } =
+		await ribbonFixture();
+	space.render.mockReturnValue(true);
+	render(element("space"));
+	await waitFor(() => expect(space.render).toHaveBeenCalled());
+	await step();
+	const models = model.render.mock.calls.length;
+	const drawn = space.render.mock.calls.length;
+	await blink();
+	await blink();
+	expect(model.render).toHaveBeenCalledTimes(models);
+	expect(space.render).toHaveBeenCalledTimes(drawn + 2);
+	const state = space;
+	state.lost = true;
+	await step();
+	expect(space.dispose).toHaveBeenCalledTimes(1);
+	expect(createSpaceLayer).toHaveBeenCalledTimes(2);
+	cleanup();
+
+	// With reduced motion one still picture is drawn and the loop rests; choosing the theme wakes it.
+	const still = await ribbonFixture(true);
+	const view = render(still.element("off"));
+	await waitFor(() => expect(still.model.render).toHaveBeenCalled());
+	still.asked();
+	view.rerender(still.element("space"));
+	expect(still.asked()).toBe(1);
+	await still.step();
+	expect(still.space.render).toHaveBeenLastCalledWith(expect.any(Number), true);
+	const once = still.space.render.mock.calls.length;
+	expect(still.asked()).toBe(0);
+	await still.blink();
+	expect(still.space.render).toHaveBeenCalledTimes(once);
+	expect(still.model.render).toHaveBeenCalledTimes(1);
 });
 
 test("a 3D figure picks up the ribbons' light, and a still one is drawn again only when that light changed", async () => {

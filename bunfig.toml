@@ -20,8 +20,6 @@ bracketSpacing = true
 sortPackageJson = false
 ignorePatterns = [
 	"**/*.md",
-	"vendor/live2d/framework.js",
-	"web/public/live2d/**",
 	"node_modules/**",
 	"dist/**",
 	"dist-web/**",
