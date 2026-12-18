@@ -16,6 +16,6 @@
 - LLM・音声・画像・音楽の profile 名とモデル名は、コード（定数・分岐・既定値・エラーメッセージ）とファイル名に書かない。SQLite に保存した設定と、catalog から実行時に得た値だけを使う。
   - 例外（利用者の決定、2026-11-11）: Web の調べもの `web.note` のモデルは、会話の LLM 設定に関係なく Codex SDK の決まったモデルを使い、`api/domains/web-note/service/policy.json` の `model` だけに書く（`api/application/fixed-names.test.ts` の `decidedModelFiles`）。
 - 検証は `bun run verify -- --domain <name>` を使い、変更の影響がある利用側 domain も選んで確認する。E2E は対象 domain の試験ファイルを明示して個別に実行する。`verify:all` にブラウザE2Eは含めない。fixture、live、実機器受入の結果を分けて記録する。
-- 確認用の画像（スクリーンショット、撮影した絵、動画の一場面）はリポジトリに載せない。git 管理外の `verification-reports/images/<記録名>/` に出し、ブラウザ試験では `tests/browser/evidence.ts` の `evidencePath` を使う。`spec/` の文書には画像を貼らず、確認した場面を文章で書く。
+- 確認用・設計用の画像（スクリーンショット、撮影した絵、動画の一場面、画像生成した画面案）はリポジトリに載せない。git 管理外の `verification-reports/images/<記録名>/` に出し、ブラウザ試験では `tests/browser/evidence.ts` の `evidencePath` を使う。`spec/` の文書には画像を貼らず、確認した場面を文章で書く。
 - 実装済み、検証済み、計画を区別する。実機器の3往復受入を通すまで音声 MVP の完成を宣言しない。
 - 障害調査では `bun run logs -- --level warn` から始め、runId・jobId・HTTPの `X-Request-Id` で JSONL を絞る。手順は `docs/logging.md`。ログに会話本文・音声・認証情報・設定・Providerの生応答を渡さない。

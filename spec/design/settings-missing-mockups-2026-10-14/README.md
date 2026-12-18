@@ -4,8 +4,8 @@
 
 | 画像 | 対象 | 登録定義で指定する構成 |
 | --- | --- | --- |
-| [codex-delegation.png](codex-delegation.png) | `settings.dots` | 4区分のタブ。委任した作業は一覧と選択詳細。 |
-| [world.png](world.png) | `settings.world` | 常時表示の状態サマリー、主張の一覧と忘却の状況のタブ。 |
-| [external-work.png](external-work.png) | `settings.external-work` | 登録済みの実行前確認項目をカードに配置。 |
+| codex-delegation.png | `settings.dots` | 4区分のタブ。委任した作業は一覧と選択詳細。 |
+| world.png | `settings.world` | 常時表示の状態サマリー、主張の一覧と忘却の状況のタブ。 |
+| external-work.png | `settings.external-work` | 登録済みの実行前確認項目をカードに配置。 |
 
 共通のタブ、一覧と詳細、サマリー、設定カードを使い、画面別の配置はbundleの定義で選ぶ。画像にある登録外の操作やフィルターは追加しない。

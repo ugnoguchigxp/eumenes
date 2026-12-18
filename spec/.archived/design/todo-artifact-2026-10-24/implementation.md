@@ -51,10 +51,10 @@ backendのadapterを増やさず、既存task-execution adapterのqueryを拡張
 
 画像生成には、プロジェクトの指定に従ってLARMの保存済み接続設定と共通gatewayを使用した。catalogから画像capability/protocolを発見し、確保応答のサービス同一性・URL・descriptionを共通gatewayで検証した。生成POSTは1回で、取得後に接続解放を確認した。組み込み画像ツール・CLIは使用していない。
 
-- [生成案](concept.png) / [生成プロンプト全文](concept.prompt.txt) / [生成条件](generation.json)
-- [実装画面・横幅1100px](implemented-desktop.png)
-- [実装画面・横幅390px](implemented-narrow.png)
-- [実装画面・空状態](implemented-empty.png)
+- 生成案 / [生成プロンプト全文](concept.prompt.txt) / [生成条件](generation.json)
+- 実装画面・横幅1100px
+- 実装画面・横幅390px
+- 実装画面・空状態
 
 | 確認 | 結果 |
 | --- | --- |
@@ -83,9 +83,9 @@ context_compile 1回、compile_eval 1回。評価保存済み（runId `00000000-
 
 登録は `agency-todos-screen` bundle。revisionは `artifact:agency.todos@1`、`schema:todo-screen-query@1`、`schema:todo-screen-view@1`、`schema:todo-screen-page@1`。接続先は既存の `adapter:task-execution@1` で、新しい担当・LLM呼び出し・判断方式・固定語句での分岐は追加していない。旧専用host・opener・WorkspaceArtifacts分岐は撤去した。公開済みの旧revision本文は変更していない。今回の新規bundleは稼働DBには未投入で、隔離DBで初期化・冪等性・再公開状態の保持を確認した。
 
-- [最終実装・会話と並べた表示](implemented-desktop-v3.png)
-- [狭い画面](implemented-narrow-v3.png) / [空のアーカイブ](implemented-empty-v3.png)
-- 元の画像案は利用者が採用。修正検討中に生成した[別案](concept-v2.png)と[そのプロンプト](concept-v2.prompt.txt)も保存した。その後のtodo/done同時表示の指定は最終実装画像で確認する。
+- 最終実装・会話と並べた表示
+- 狭い画面 / 空のアーカイブ
+- 元の画像案は利用者が採用。修正検討中に生成した別案と[そのプロンプト](concept-v2.prompt.txt)も保存した。その後のtodo/done同時表示の指定は最終実装画像で確認する。
 
 | 確認 | 最終結果 |
 | --- | --- |
@@ -120,8 +120,8 @@ artifact全体gateの既存行数超過・レイアウト期待値不一致は�
 
 登録IDは前回と同じ未公開の新規bundle `agency-todos-screen`、`artifact:agency.todos@1`、`schema:todo-screen-query@1`、`schema:todo-screen-view@1`、`schema:todo-screen-page@1`。既存 `adapter:task-execution@1` → agent-runtimeの公開読み取り → 共通source API → 登録Web adapter → OpenUI → DesignSystem ServerDataTableの経路を再利用する。追加のpackage・binding・モデル呼び出しは不要。表示JSON・ソース・表示操作の契約を揃えた。
 
-- [修正後の実装画面](implemented-desktop-v4.png)
-- [狭い表示](implemented-narrow-v4.png) / [空のアーカイブ](implemented-empty-v4.png)
+- 修正後の実装画面
+- 狭い表示 / 空のアーカイブ
 
 | 段階 | 結果 |
 | --- | --- |

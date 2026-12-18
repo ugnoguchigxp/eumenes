@@ -23,7 +23,7 @@ Plateは「編集データ＋取込原文をDoclingに保存する」合意済�
 4. ブラウザーは32件成功・pageerror 0。既存OpenUIラッパーとDesignSystemの実部品をサーバーなしの固定画面で操作した。35個のtoolbarボタン、各文字装飾、色・フォント・配置・行間・見出し、3種類のリストと字下げ、チェック、表と行列操作、リンク・画像・数式・脚注・区切り線・コールアウト・折りたたみ・目次・段組み・絵文字、Undo/Redoと書式解除、保存と受付の順序、下書き復元、競合、狭い幅を確認した。
 5. Chromiumのnative composition protocolで、かな入力→変換→確定→Undo、および確定済みの追記がある状態での変換取消とAI更新の保留を確認。OSの日本語IMEそのものを操作した結果ではない。未確定入力だけを取り消して画面がcleanに戻った場合は、保留中の新しい版を読み込めることを不具合と扱わない。
 
-[ブラウザー結果](browser-results.json)、[27ケースの保持結果](preservation-results.json)。実行画面は `verification-reports/markdown-full-bundle-2026-11-07/artifact.png` と `artifact-formatted.png`、`artifact-narrow.png`（生成物のためgit対象外）。事前の[画像生成案](../../design/markdown-editor-2026-11-07/artifact-v2.png)とは区別する。
+[ブラウザー結果](browser-results.json)、[27ケースの保持結果](preservation-results.json)。実行画面は `verification-reports/markdown-full-bundle-2026-11-07/artifact.png` と `artifact-formatted.png`、`artifact-narrow.png`（生成物のためgit対象外）。事前の画像生成案とは区別する。
 
 ## 試験中に直した原因
 

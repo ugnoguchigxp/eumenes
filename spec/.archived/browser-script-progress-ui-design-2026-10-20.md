@@ -303,8 +303,8 @@ Bridgeトークンが省略するのは**接続時の手動承認だけ**であ�
 
 以下は画像生成によるレイアウト参考であり、実装や実行結果の証拠ではない。
 
-- [設定アーティファクト内のブラウザ設定案](../design/browser-workspace-2026-10-20/settings-concept-v2.png)
-- [Script・進捗主体のブラウザアーティファクト案](../design/browser-workspace-2026-10-20/artifact-concept-v2.png)
+- 設定アーティファクト内のブラウザ設定案
+- Script・進捗主体のブラウザアーティファクト案
 - 生成条件: [設定](../design/browser-workspace-2026-10-20/settings-v2.prompt.txt)、[ブラウザ](../design/browser-workspace-2026-10-20/artifact-v2.prompt.txt)
 
 v2は入力をチャットへ統一した方向の参考とする。設定画像には、今回追加する承認省略・credential項目がまだ描かれていない。画像中の選択UIやパス表示を新機能の根拠にせず、本書の契約と既存部品へ合わせる。独立したアプリ画面として描いたv1は採用しない。

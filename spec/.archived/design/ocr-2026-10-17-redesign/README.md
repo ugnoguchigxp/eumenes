@@ -39,7 +39,7 @@ API、DB、認証、LLM指示、ツールチェーン登録の変更は対象外
 
 ## 生成物
 
-![OCR結果画面のデザイン案](artifact-result-v3.png)
+OCR結果画面のデザイン案
 
 [最終案の生成プロンプト全文](prompt-v3.txt)。保存済みLARM設定のcatalogから画像生成サービスを発見し、既存のbackend共通実行機構を使用する。Profile・モデル名・生成先を固定しない。
 

@@ -165,4 +165,4 @@ fixture の必須ケースは、一覧取得で起動しないこと、全一覧
 
 画像生成には Codex 内蔵の imagegen を使用した。実行したプロンプトは [生成プロンプト](provider-playground-image-prompt-2026-10-09.txt) に保存した。
 
-![サービスを試す画面のデザイン案](../design/provider-playground-2026-10-09.png)
+サービスを試す画面のデザイン案

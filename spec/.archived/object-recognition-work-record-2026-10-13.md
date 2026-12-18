@@ -10,7 +10,7 @@
 
 既存の認証・Origin検査、settingsの暗号化、SQLite単一writer、queue、会話の公開保存操作、command型ツールチェーン、DesignSystem/OpenUIを利用する。一般の画像・動画添付保存は現状存在しないため、今回の認可付き入力保存APIを選択と撮影で共有する。新規ライブラリは不要。
 
-1. 生成した画面デザインを保存（完了）: [workspace.png](../design/object-recognition-2026-10-13/workspace.png)。imagegen組込みツール、ui-mockup、白基調・teal・左右にpreview/座標一覧・時刻列・進捗/取消/会話追加というプロンプトで生成。
+1. 生成した画面デザインを保存（完了）: workspace.png。imagegen組込みツール、ui-mockup、白基調・teal・左右にpreview/座標一覧・時刻列・進捗/取消/会話追加というプロンプトで生成。
 2. settings・API契約・保存・queueの解析/照会/取消。
 3. profile・SKILL・flat tool・package・toolchainをcommand経路へ登録。
 4. DesignSystemの入力/検出表示とOpenUIのJSON/source/actions、ブラウザhost。

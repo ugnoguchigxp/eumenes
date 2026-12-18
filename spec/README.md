@@ -4,7 +4,7 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
-確認用の画像（スクリーンショットなど）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面の名前として残っています。試験が入力として読む2枚（`object-recognition-live-2026-10-13/bus.jpg`、`docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
+確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
 2026-12-18　実装済み　[通常の音声入力と添付画像の同時送信](voice-chat-images-2026-12-18.md)・[画像の添付方法](../docs/chat-images.md)
 

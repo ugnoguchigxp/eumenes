@@ -6,7 +6,7 @@
 
 ## 目的と完了条件
 
-普段の文書編集と、共同作業collaboratorに切り替えたAIとの継続編集を、同じArtifact上で行えるようにする。本文の任意箇所を会話から指定でき、「AIが編集」のラベルや専用領域は置かない。既存Artifact枠内に収め、ツールバーはできる限りフル構成とする。[画像案](../design/markdown-editor-2026-11-07/artifact-v2.png)の利用者修正を保持する。
+普段の文書編集と、共同作業collaboratorに切り替えたAIとの継続編集を、同じArtifact上で行えるようにする。本文の任意箇所を会話から指定でき、「AIが編集」のラベルや専用領域は置かない。既存Artifact枠内に収め、ツールバーはできる限りフル構成とする。画像案の利用者修正を保持する。
 
 登録定義だけで完成としない。bundle検査、保存domain・backend adapter・Web adapter・DesignSystem部品・OpenUI登録・collaborator切替が接続され、文書の作成／編集／Docling保存・読戻し／Markdown読込み・書出しと、手入力・IME・取消・古いAI結果の保護を確認して完了とする。fixture、実LLM、OS実IMEの結果は分ける。
 
