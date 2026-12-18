@@ -1,9 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { createFixture } from "./fixture";
 import { syntheticImages } from "../../api/domains/conversation/test/image.fixture";
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { evidencePath } from "./evidence";
 test.setTimeout(60000);
 test.use({ launchOptions: { args: ["--mute-audio"] } });
 const fixture = createFixture();
@@ -204,11 +205,8 @@ test("full chat paste and drop, picker, thumbnail removal, image-only send, relo
 			() => document.documentElement.scrollWidth <= innerWidth,
 		),
 	).toBe(true);
-	mkdirSync("spec/verification/chat-image-attachments-2026-10-13", {
-		recursive: true,
-	});
 	await page.screenshot({
-		path: "spec/verification/chat-image-attachments-2026-10-13/chat-narrow.png",
+		path: evidencePath("chat-image-attachments-2026-10-13/chat-narrow.png"),
 		fullPage: true,
 	});
 	await expect(page.getByRole("alert")).toHaveCount(0);
@@ -315,11 +313,13 @@ test("cloud-only composer sends images without requiring a LARM connection", asy
 		mimeType: file.type,
 		buffer: Buffer.from(await file.arrayBuffer()),
 	});
+	await expect(page.locator(".draft-image")).toHaveCount(1);
 	await expect(
-		page.getByText("添付画像は選択中のクラウド接続先へ送ります。", {
-			exact: false,
-		}),
-	).toBeVisible();
+		page.getByRole("button", { name: "送信", exact: true }),
+	).toBeEnabled();
+	await expect(page.locator(".chat-image-input")).not.toContainText(
+		/添付画像は送信ボタンで|透明部分は白背景に|添付画像は選択中のクラウド接続先へ|画像の保持は接続先・アカウントの設定/,
+	);
 	const before = await page.locator(".message-assistant").count();
 	await input.fill("");
 	await page.getByRole("button", { name: "送信", exact: true }).click();

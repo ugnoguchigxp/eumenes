@@ -17,7 +17,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useCallback,
 	useEffect,
-	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -155,18 +154,23 @@ export function useWorkspace({
 	const cancel = useCancel(client, "main");
 	// A spoken message refers to the same item shown on screen as a typed one.
 	const viewingNow = useRef<() => RunViewing | undefined>(() => undefined);
-	const voiceClient = useVoiceClient(client, viewingNow);
 	const [screenOutput] = useState(() => createScreenOutput());
 	const [screenId] = useState(() => crypto.randomUUID());
 	const interruptReading = useRef<() => void>(() => {});
 	const voice = useVoiceDialogue(
-		voiceClient,
+		client,
 		store,
 		undefined,
 		settings.data?.voice,
 		screenOutput.noticeQuiet,
 		screenId,
 		() => interruptReading.current(),
+		{
+			viewing: () => viewingNow.current(),
+			busy: attachments.busy || submit.isPending,
+			rejected: attachments.rejected,
+			sendImages: attachments.items.length ? attachments.sendImages : undefined,
+		},
 	);
 	const sound = useScreenSound(client, screenOutput, voice, screenId);
 	const timerAudio = useNotificationAudio(
@@ -351,24 +355,3 @@ export function useWorkspace({
 }
 
 export type WorkspaceState = ReturnType<typeof useWorkspace>;
-
-function useVoiceClient(
-	client: EumenesClient,
-	viewingNow: { current: () => RunViewing | undefined },
-) {
-	return useMemo<EumenesClient>(
-		() => ({
-			...client,
-			voiceCommit: (id, revision, viewing, timing, screenId, pcm) =>
-				client.voiceCommit(
-					id,
-					revision,
-					viewing ?? viewingNow.current(),
-					timing,
-					screenId,
-					pcm,
-				),
-		}),
-		[client, viewingNow],
-	);
-}

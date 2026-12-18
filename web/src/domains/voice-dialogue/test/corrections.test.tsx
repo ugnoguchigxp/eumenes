@@ -8,7 +8,7 @@ import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { createAudioStore, type CreateAudio } from "../../audio";
 import { useVoiceDialogue } from "..";
 
-function setup() {
+function setup(draft?: Parameters<typeof useVoiceDialogue>[7]) {
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -98,7 +98,17 @@ function setup() {
 		};
 	};
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() =>
+			useVoiceDialogue(
+				client,
+				createAudioStore(),
+				createAudio,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				draft,
+			),
 		{ wrapper },
 	);
 	return {
@@ -309,3 +319,106 @@ test("late recognition stays visible without a surprise automatic send", async (
 		clock.mockRestore();
 	}
 });
+
+const readyInput = {
+	text: "ここを見て",
+	status: "input_ready",
+	revision: 2,
+} as const;
+async function speak(h: ReturnType<typeof setup>) {
+	await act(async () => h.hook.result.current.start());
+	h.speech();
+	h.segment();
+	await waitFor(() => expect(h.ids).toHaveLength(1));
+	await h.update(0, readyInput);
+}
+
+test("voice waits for image readiness and commits only the combined utterance after resumed speech", async () => {
+	const upload = Promise.withResolvers<string[]>();
+	const draft = {
+		busy: true,
+		viewing: vi.fn(() => undefined),
+		sendImages: vi.fn(
+			async (commit: (ids: string[]) => Promise<VoiceTurn | undefined>) =>
+				commit(await upload.promise),
+		),
+	};
+	const h = setup(draft);
+	try {
+		await speak(h);
+		await waitFor(() =>
+			expect(h.hook.result.current.inputStatus).toBe("ready"),
+		);
+		expect(draft.sendImages).not.toHaveBeenCalled();
+		draft.busy = false;
+		h.hook.rerender();
+		await waitFor(() => expect(draft.sendImages).toHaveBeenCalledOnce());
+		h.speech();
+		await act(async () => upload.resolve(["photo"]));
+		expect(h.voiceCommit).not.toHaveBeenCalled();
+		h.segment();
+		await waitFor(() => expect(h.ids).toHaveLength(2));
+		await h.update(1, { ...readyInput, text: "ここを見て\n何色ですか" });
+		await waitFor(() =>
+			expect(h.voiceCommit).toHaveBeenCalledExactlyOnceWith(
+				h.ids[1],
+				2,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				["photo"],
+			),
+		);
+	} finally {
+		h.done();
+	}
+});
+
+for (const action of ["pause", "takeInputOwnership", "stop"] as const)
+	test(`a late image upload after ${action} cannot commit the old transcript`, async () => {
+		const upload = Promise.withResolvers<string[]>();
+		const started = vi.fn();
+		const h = setup({
+			busy: false,
+			viewing: () => undefined,
+			sendImages: async (commit) => {
+				started();
+				return commit(await upload.promise);
+			},
+		});
+		try {
+			await speak(h);
+			await waitFor(() => expect(started).toHaveBeenCalledOnce());
+			await act(async () => {
+				await h.hook.result.current[action]();
+			});
+			await act(async () => upload.resolve(["photo"]));
+			expect(h.voiceCommit).not.toHaveBeenCalled();
+		} finally {
+			h.done();
+		}
+	});
+
+for (const reason of ["rejected", "upload"] as const)
+	test(`a failed image selection or upload keeps the transcript for manual input (${reason})`, async () => {
+		const h = setup({
+			busy: false,
+			viewing: () => undefined,
+			rejected: reason === "rejected" ? "画像を減らしてください" : undefined,
+			sendImages:
+				reason === "upload"
+					? async () => {
+							throw new Error("image_not_supported");
+						}
+					: undefined,
+		});
+		try {
+			await speak(h);
+			await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+			expect(h.hook.result.current.transcription?.text).toBe(readyInput.text);
+			expect(h.voiceCommit).not.toHaveBeenCalled();
+		} finally {
+			h.done();
+		}
+	});

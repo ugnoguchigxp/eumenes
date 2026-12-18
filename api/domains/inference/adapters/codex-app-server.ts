@@ -138,7 +138,11 @@ export async function runCodexTurn(
 			cwd: deps.cwd,
 			approvalPolicy: "never",
 			sandbox: "read-only",
-			baseInstructions: turn.instructions,
+			// The CLI sends baseInstructions again on each generate=false prewarm.
+			// Its developerInstructions become the same first developer item on generation.
+			...(turn.dialogue?.stage && !turn.nativeWebSearch
+				? { baseInstructions: "", developerInstructions: turn.instructions }
+				: { baseInstructions: turn.instructions }),
 			ephemeral: false,
 			config,
 		},

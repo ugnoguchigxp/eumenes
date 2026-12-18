@@ -240,6 +240,7 @@ export function createVoiceResponder({
 		transcriptionRequestIds: string[],
 		controller: AbortController,
 		viewing?: RunViewing,
+		images?: { ids: string[]; accepted: () => void },
 	) => {
 		controller.signal.throwIfAborted();
 		if (!transcriptionRequestIds.every((id) => turns.validRequest?.(id)))
@@ -252,6 +253,7 @@ export function createVoiceResponder({
 					utteranceId: turn.utteranceId,
 					conversationId: "main",
 					text,
+					...(images ? { attachmentIds: images.ids } : {}),
 					...(viewing ? { viewing } : {}),
 				},
 				turn.utteranceId,
@@ -266,6 +268,7 @@ export function createVoiceResponder({
 			throw error;
 		}
 
+		images?.accepted();
 		summary.linked(turn.utteranceId, run.id, run.jobId);
 		const snapshot = store.read((db) =>
 			turns.snapshotFor?.(db, turn.utteranceId),

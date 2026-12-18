@@ -164,6 +164,7 @@ export function voiceDialogueClient(transport: Transport) {
 			timing?: InputTiming,
 			screenId?: string,
 			pcm?: true,
+			attachmentIds?: string[],
 		) =>
 			callJson(
 				transport,
@@ -171,6 +172,7 @@ export function voiceDialogueClient(transport: Transport) {
 				`/api/voice/turns/${encodeURIComponent(id)}/commit`,
 				json({
 					revision,
+					attachmentIds,
 					screenId,
 					pcm,
 					...(viewing ? { viewing } : {}),

@@ -9,8 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { evidencePath } from "./evidence";
 
-const shots = "spec/verification/othello-2026-12-06";
+const shots = evidencePath("othello-2026-12-06");
 let build: string;
 test.beforeAll(() => {
 	build = mkdtempSync(join(tmpdir(), "eumenes-othello-ui-"));

@@ -44,6 +44,7 @@ export function useChatAttachments(
 	// A rejected selection has no preview to remove. Keep it separate from retryable upload errors.
 	const [rejected, setRejected] = useState<string>();
 	const [busy, setBusy] = useState(false);
+	const [sending, setSending] = useState(false);
 	const urls = useRef(new Set<string>());
 	// The saved images are read only once the library picker has been opened.
 	const [libraryWanted, setLibraryWanted] = useState(false);
@@ -216,6 +217,20 @@ export function useChatAttachments(
 			setBusy(false);
 		}
 	}
+	/** Hold the manual send button until the voice message has actually claimed these images. */
+	async function sendImages<T extends { runId: string | null }>(
+		commit: (ids: string[]) => Promise<T | undefined>,
+	) {
+		const snapshot = items;
+		setSending(true);
+		try {
+			const accepted = await commit(await upload(snapshot));
+			if (accepted?.runId) clear(snapshot);
+			return accepted;
+		} finally {
+			setSending(false);
+		}
+	}
 	function clear(snapshot: DraftImage[]) {
 		for (const item of snapshot) remove(item.id);
 	}
@@ -239,7 +254,8 @@ export function useChatAttachments(
 		remove,
 		upload,
 		clear,
-		busy: busy || checking,
+		sendImages,
+		busy: busy || checking || sending,
 		rejected,
 		discardRejected: () => setRejected(undefined),
 		error,

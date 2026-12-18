@@ -248,3 +248,62 @@ test("library images wait in the draft and become attachments only on send", asy
 	expect(revoke).not.toHaveBeenCalled();
 	vi.unstubAllGlobals();
 });
+
+test("voice reserves only its images until acceptance and leaves files and later additions alone", async () => {
+	const c = {
+		...client(),
+		attachLibraryImage: vi.fn(async (_conversation: string, id: string) => ({
+			id,
+		})),
+	};
+	const hook = renderHook(() =>
+		useChatAttachments(c as unknown as EumenesClient, "main"),
+	);
+	act(() => {
+		hook.result.current.addLibrary([{ id: "one", title: "first" }]);
+		hook.result.current.files.add([new File(["test"], "note.md")]);
+	});
+	await waitFor(() => expect(hook.result.current.busy).toBe(false));
+	const id = hook.result.current.items[0]!.id;
+	const accepted = Promise.withResolvers<{ runId: string }>();
+	const commit = vi.fn(() => accepted.promise);
+	let sent: Promise<unknown>;
+	await act(async () => {
+		sent = hook.result.current.sendImages(commit);
+	});
+	expect(commit).toHaveBeenCalledExactlyOnceWith([id]);
+	expect(canSendChat("発言", hook.result.current, true, false)).toBe(false);
+	act(() => hook.result.current.addLibrary([{ id: "two", title: "later" }]));
+	expect(hook.result.current.items).toHaveLength(2);
+	await act(async () => {
+		accepted.resolve({ runId: "run" });
+		await sent;
+	});
+	expect(hook.result.current.items.map((x) => x.name)).toEqual(["later"]);
+	expect(hook.result.current.files.items[0]?.name).toBe("note.md");
+	expect(c.attachLibraryImage).toHaveBeenCalledOnce();
+});
+
+test("an unlinked image draft remains available for a retry without another upload", async () => {
+	const c = {
+		...client(),
+		attachLibraryImage: vi.fn(async (_conversation: string, id: string) => ({
+			id,
+		})),
+	};
+	const hook = renderHook(() =>
+		useChatAttachments(c as unknown as EumenesClient, "main"),
+	);
+	act(() => hook.result.current.addLibrary([{ id: "one", title: "first" }]));
+	await waitFor(() => expect(hook.result.current.busy).toBe(false));
+	await act(async () => {
+		await hook.result.current.sendImages(async () => ({ runId: null }));
+	});
+	expect(hook.result.current.items).toHaveLength(1);
+	expect(hook.result.current.busy).toBe(false);
+	await act(async () => {
+		await hook.result.current.sendImages(async () => ({ runId: "run" }));
+	});
+	expect(c.attachLibraryImage).toHaveBeenCalledOnce();
+	expect(hook.result.current.items).toHaveLength(0);
+});

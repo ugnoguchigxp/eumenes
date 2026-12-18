@@ -1,6 +1,6 @@
 # 音声 MVP 受入記録
 
-ブラウザ試験の証跡画像は既定で `test-results/evidence` に出力する。`spec/verification` へ記録し直すときだけ `EUMENES_RECORD_EVIDENCE=1 bunx playwright test tests/browser/<対象>.spec.ts` を実行する。
+ブラウザ試験の証跡画像は `verification-reports/images/<記録名>/` に出力する（`tests/browser/evidence.ts` の `evidencePath`）。このフォルダーは git の管理外で、画像は `spec/verification` にもリポジトリにも置かない。
 
 ## 現在の状態
 

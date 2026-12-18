@@ -52,14 +52,14 @@
 - `clay.test.ts`・`view.test.ts`・`HiyoriAvatarBackground.test.tsx` に合格すること。
 - 消音 Chromium の `tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'` で AIメイドさん・Midnight 両体の「クレイ」切替・背景色反映・動作中/静止時・全身/胸上スクリーンショットの目視確認を行い、`bun run dev:apply` で開発環境へ反映すること。
 
-## 検証結果（2026-12-18・24タップ指向性 SSAO + 顔立体陰影・斑点抑止チューニング）
+## 検証結果（2026-12-18・トーンカーブ修正 + 実段差 SSAO + 粘土造形刷新）
 
 - **固定試験・ドメイン検証（fixture / Vitest）**:
   - `bun run verify -- --domain avatar-shader-clay --domain avatar-shader-core`（環境上の `node` 参照のためサンドボックス外で実行）: 合格（2 ファイル 8 テスト全 PASS、boundaries / sql-boundaries / size-budget / fixed-names / domain-docs / format / lint / typecheck の対象範囲エラー 0 件、範囲外の既存警告 5 件）。
-  - `bun x --no-install vitest run web/src/components/domains/conversation/AvatarStage.test.tsx web/src/domains/avatar-shader-clay/test/clay.test.ts web/src/domains/avatar/test/view.test.ts`（サンドボックス外で実行）: 合格（3 ファイル 38 テスト全 PASS。`clay.test.ts` にて 5 パス FBO 確保・`resolveDepthBuffer`・`resize`・`dispose` 解放を含む）。
+  - `bun x --no-install vitest run web/src/components/domains/conversation/AvatarStage.test.tsx web/src/domains/avatar-shader-clay/test/clay.test.ts web/src/domains/avatar/test/view.test.ts`（サンドボックス外で実行）: 合格（3 ファイル 39 テスト全 PASS。`clay.test.ts` にて 5 パス FBO 確保・`resolveDepthBuffer`・`resize`・`dispose` 解放を含む）。
   - `bun fmt --check web/src/domains/avatar-shader-clay/index.ts web/src/domains/avatar-shader-clay/shader.ts web/src/domains/avatar-shader-clay/post.ts web/src/domains/avatar-shader-clay/test/clay.test.ts`: 合格（`All 4 files are formatted.`）。
 - **消音 Chromium E2E**:
-  - `bun x playwright test tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'`（Metal ANGLE 使用のためサンドボックス外で実行）: 合格（1 passed / 56.6s）。AIメイドさん・Midnight 両体での「クレイ」切替、背景色 `#0044ff` 反映と復元、全身時の接地影、動作中・静止時の描画、幅 390px モバイル UI のボタン収まりを確認。
-  - 別途撮影した両モデルの胸上・全身実描画スクリーンショット（`maid-clay.png` / `maid-clay-full.png` / `midnight-clay.png` / `midnight-clay-full.png`）を見本（`media_1797567321829_f4b48ac1.jpg`）と比較目視し、顔中心の明るさと頬外側・顎・首・鼻の立体陰影、前髪下・顎下・襟・リボン・ボタン・フリル・髪束間の明確な貼り合わせ接触影（目の下の過剰陰影なし）、滑らかなワックスツヤ髪、斑点ムラのない手捏ね凹凸と細かいマット粒子を確認した。
+  - `bun x playwright test tests/browser/avatar-view.spec.ts --grep '3D chat backgrounds'`（Metal ANGLE 使用のためサンドボックス外で実行）: 合格（1 passed / 29.3s）。AIメイドさん・Midnight 両体での「クレイ」切替、背景色 `#0044ff` 反映と復元、全身時の接地影、動作中・静止時の描画、幅 390px モバイル UI のボタン収まりを確認。
+  - 横並び比較画像（`compare-maid.png`: `standard` | `clay` | 見本、`compare-midnight.png`: `standard` | `clay`）および全身画像（`maid-clay-full.png`, `midnight-clay-full.png`）を目視確認し、旧版の二重トーン圧縮による平坦さと目の下の灰色クマを解消した上で、明るく自然なアイボリーピーチ肌と立体陰影・2D アニメ斑を抑えた滑らかなワックスツヤ髪・はっきりした粘土手触りと深い下側陰影・貼り合わせ接触影が両モデルで破綻なく出ていることを確認した。
 - **未検証範囲**:
   - 実機器・実ブラウザー画面での表示および音声入力・出力を伴う通し受入は未実施。

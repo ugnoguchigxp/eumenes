@@ -1,14 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import {
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	readdirSync,
-	mkdirSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { evidencePath } from "./evidence";
 let build: string;
 test.beforeAll(() => {
 	build = mkdtempSync(join(tmpdir(), "eumenes-usage-ui-"));
@@ -20,9 +15,6 @@ test.beforeAll(() => {
 		],
 		{ stdio: "pipe" },
 	);
-	mkdirSync("spec/verification/usage-dashboard-2026-10-31", {
-		recursive: true,
-	});
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
 for (const [width, theme] of [
@@ -75,7 +67,9 @@ for (const [width, theme] of [
 			),
 		).toBe(true);
 		await page.screenshot({
-			path: `spec/verification/usage-dashboard-2026-10-31/artifact-${width}-${theme}.png`,
+			path: evidencePath(
+				`usage-dashboard-2026-10-31/artifact-${width}-${theme}.png`,
+			),
 		});
 		await page.getByRole("tab", { name: "Codex SDK" }).click();
 		await expect(page.locator("html")).toHaveAttribute(

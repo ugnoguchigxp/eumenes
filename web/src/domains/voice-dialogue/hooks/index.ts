@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { Settings } from "../../../../../api/domains/settings/contracts";
 import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
@@ -11,7 +18,7 @@ import {
 	type CreateAudio,
 	voiceDetectorErrorCode,
 } from "../../audio";
-import { commitIdleInput } from "./input-commit";
+import { commitIdleInput, type VoiceDraft } from "./input-commit";
 import { createInputLedger } from "./input-timing";
 import { createVoiceMachine, isCurrent } from "./machine";
 import { useVoicePlayback } from "./playback";
@@ -185,6 +192,7 @@ export function useVoiceDialogue(
 	noticeQuiet?: () => Promise<void>,
 	screenId?: string,
 	onBargeIn?: () => void,
+	draft?: VoiceDraft,
 ) {
 	const cache = useQueryClient();
 	const options = useRef(settings);
@@ -213,6 +221,17 @@ export function useVoiceDialogue(
 	const [turnId, setTurnId] = useState<string | null>(null);
 	const [issue, setError] = useState<VoiceIssue | null>(null);
 	const [active, setActive] = useState(false);
+	// Pause capture while leaving the accepted reply and its playback state in place.
+	function suspendInput() {
+		if (!inputEnabled.current) return;
+		inputEnabled.current = false;
+		setActive(false);
+		void candidate.current?.stream?.discard();
+		controller.current?.pauseInput?.();
+		candidate.current = null;
+		if (inputSession.isCapturing())
+			setRecognitionId(inputSession.discardCapture());
+	}
 	const connection = useVoiceSessionConnection(client, machine, suspendInput);
 	const onInputDisconnect = useCallback(() => {
 		inputSession.hold("disconnected");
@@ -245,40 +264,36 @@ export function useVoiceDialogue(
 		}, AUTOMATIC_INPUT_MS);
 	}
 
-	useEffect(() => {
-		const value = turn.data;
-		if (value && value.status !== "recognizing")
-			inputSession.receive(value.utteranceId);
-		if (
-			!value ||
-			value.utteranceId !== recognitionId ||
-			value.status !== "input_ready"
-		)
-			return;
-		if (!inputSession.canCommit(value.utteranceId)) return;
-		commitIdleInput(
+	const commitReady = useEffectEvent((value: VoiceTurn) => {
+		void commitIdleInput(
 			value,
 			client,
 			cache,
 			machine,
-			inputEnabled.current,
-			candidate.current,
-			controller.current,
+			() =>
+				inputEnabled.current &&
+				inputSession.canCommit(value.utteranceId) &&
+				!candidate.current &&
+				!controller.current?.isInputBusy?.(),
+			suspendInput,
 			inputs.current,
 			setError,
 			screen,
+			draft,
 		);
-	}, [
-		turn.data,
-		recognitionId,
-		inputVersion,
-		turnId,
-		client,
-		cache,
-		machine,
-		inputSession,
-		screen,
-	]);
+	});
+	const value = turn.data;
+	const busy = draft?.busy;
+	useEffect(() => {
+		if (!value || value.status === "recognizing") return;
+		inputSession.receive(value.utteranceId);
+		if (
+			!busy &&
+			value.status === "input_ready" &&
+			value.utteranceId === recognitionId
+		)
+			commitReady(value);
+	}, [value, recognitionId, inputVersion, turnId, inputSession, busy]);
 	async function start() {
 		const pendingCleanup = waitCleanup.current();
 		if (pendingCleanup) {
@@ -471,17 +486,6 @@ export function useVoiceDialogue(
 		inputEnabled.current = false;
 		setActive(false);
 		candidate.current = null;
-	}
-	// Pause capture while leaving the accepted reply and its playback state in place.
-	function suspendInput() {
-		if (!inputEnabled.current) return;
-		inputEnabled.current = false;
-		setActive(false);
-		void candidate.current?.stream?.discard();
-		controller.current?.pauseInput?.();
-		candidate.current = null;
-		if (inputSession.isCapturing())
-			setRecognitionId(inputSession.discardCapture());
 	}
 	useEffect(() => {
 		// Muting takes effect now: drop what is playing and release the turn.

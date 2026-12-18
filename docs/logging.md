@@ -228,6 +228,10 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 
 CLI 0.179.0 との[互換性検査](../spec/verification/llm-intake-wait-2026-12-18/README.md#互換性の検査)では、プロセス起動時と `thread/start` の両方で `incremental_tools`、`untrusted_as_tool_output`、`reasoning_effort_override` を無効にしました。ホストの指示は1回だけ送り、履歴は権限のない資料として渡します。推論強度の指定は引き続き `turn/start` の `effort` に渡します。CLI を更新したときは、上記の送信検査で指示・履歴・強度と巻戻し後の鍵を確認してください。
 
+先行準備は `bun --no-env-file scripts/codex-prewarm-capture.ts` で検査できます。実 CLI からループバックの WebSocket へ送る合成会話で、準備要求の入力が空であること、実生成の先頭に指定した developer 指示が1件だけあり、推論強度・出力形式・段階ごとの鍵が保たれることを確認します。外部のモデルは呼びません。
+
+[先行準備の実接続比較](../spec/verification/llm-prewarm-2026-12-18/README.md)では、出力を伴わない準備の入力報告量と実生成の利用量を分離しています。準備に成功したこと、準備結果を参照できたこと、実生成で入力キャッシュを読めたことは個別に判定します。準備の報告量から請求額を算出しないでください。
+
 ## 入力の区画とキャッシュの切れ目（2026-11-22追加）
 
 Codex の `inference.codex_input` は SDK 送信直前の指示、出力形式、機能、記憶、ログ各件、状態と今回の入力の推定量・起動内限定の鍵付きハッシュを残します。`count` は画像数、`mode` はスレッドの使用方法です。`inference.codex_first_output` の `durationMs` は送信から最初の SDK 出力までの時間です。`wirePrefix` は送信区画の一致、実際のキャッシュ読取は `inference.codex_usage_updated` で区別します。音声実行に付随する詳細は `debug` で記録します。

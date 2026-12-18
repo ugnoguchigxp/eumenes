@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync } from "node:fs";
 import { createFixture } from "./fixture";
+import { evidencePath } from "./evidence";
 test.setTimeout(90000);
 test.use({ actionTimeout: 20000 });
 const fixture = createFixture();
@@ -137,11 +137,8 @@ test("MacBook browser fixture: launch, edit, save, reopen, preserve failed draft
 	await expect(editor.getByRole("status").first()).toContainText(
 		"保存済み（版 4）",
 	);
-	mkdirSync("spec/verification/excalidraw-artifact-2026-10-14", {
-		recursive: true,
-	});
 	await editor.screenshot({
-		path: "spec/verification/excalidraw-artifact-2026-10-14/standalone-editor.png",
+		path: evidencePath("excalidraw-artifact-2026-10-14/standalone-editor.png"),
 	});
 	await page.bringToFront();
 	const runHeaders = {

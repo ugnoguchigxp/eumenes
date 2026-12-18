@@ -4,11 +4,12 @@ import { mkdtempSync, readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import bundle from "../../api/domains/capabilities/bundles/docling-desk.bundle.json" with { type: "json" };
+import { evidencePath } from "./evidence";
 
 let build: string;
 const publicOrigin = "http://localhost:28765";
 const status = { revision: 1, configured: true, publicOrigin };
-const evidence = "spec/verification/docling-on-demand-2026-10-27";
+const evidence = evidencePath("docling-on-demand-2026-10-27");
 test.beforeAll(() => {
 	build = mkdtempSync(join(tmpdir(), "eumenes-docling-startup-"));
 	execFileSync(

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
 import { speechDeliverySchema } from "../../delivery";
-import { runViewingSchema } from "../../dialogue/contracts";
+import { runViewingSchema, submitSchema } from "../../dialogue/contracts";
 export * from "./run-speech";
 export * from "./pcm";
 export const voiceStartSchema = z.object({
@@ -163,6 +163,7 @@ export type ChunkGap = {
 };
 export const inputCommitSchema = z
 	.object({
+		attachmentIds: submitSchema.shape.attachmentIds,
 		pcm: z.literal(true).optional(),
 		revision: z.number().int().nonnegative(),
 		screenId: z.uuid().optional(),

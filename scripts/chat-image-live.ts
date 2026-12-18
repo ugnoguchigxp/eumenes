@@ -6,6 +6,7 @@ import { createLarm } from "../api/domains/larm";
 import { liveLarmSettings } from "./live-larm";
 import { resolveLarmToken } from "../api/infrastructure/auth-config";
 import { harness } from "../api/application/toolchain/toolchain.fixture";
+import { evidencePath } from "../tests/browser/evidence";
 
 if (!process.argv.includes("--run")) throw new Error("image_live_requires_run");
 const saved = liveLarmSettings();
@@ -13,6 +14,7 @@ const token = resolveLarmToken(process.env);
 if (!saved.baseUrl || !token)
 	throw new Error("saved_larm_connection_unconfigured");
 const output = resolve("spec/verification/chat-image-attachments-2026-10-13");
+const pictures = evidencePath("chat-image-attachments-2026-10-13");
 mkdirSync(output, { recursive: true });
 const events: unknown[] = [];
 const live = createLarm({
@@ -95,7 +97,8 @@ try {
 		if (!r.ok) throw new Error("live_upload_failed");
 		const a = await r.json();
 		ids.push(a.id);
-		writeFileSync(`${output}/${name}`, bytes);
+		mkdirSync(pictures, { recursive: true });
+		writeFileSync(`${pictures}/${name}`, bytes);
 		report[`${mime}_uploaded`] = true;
 	}
 	for (const [label, text, attachmentIds] of [

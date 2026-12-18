@@ -1,6 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ChatFilePreviews, ChatImageInput } from "./ChatImageInput";
+import {
+	ChatFilePreviews,
+	ChatImageInput,
+	ChatImagePreviews,
+} from "./ChatImageInput";
 import type { WorkspaceState } from "./useWorkspace";
 
 beforeEach(() => {
@@ -44,6 +48,24 @@ function state(count = 0) {
 		} as unknown as WorkspaceState,
 	};
 }
+
+test("cloud drafts keep their preview and remove action without the two static notices", () => {
+	const s = state();
+	const remove = vi.fn();
+	Object.assign(s.attachments, {
+		items: [{ id: "image", name: "写真.png", url: "blob:preview" }],
+		capability: { primary: { source: "codex-sdk", status: "supported" } },
+		remove,
+	});
+	const view = render(<ChatImagePreviews state={s.value} />);
+	expect(screen.getByRole("img", { name: "写真.png" })).toBeTruthy();
+	expect(view.container.querySelector("small")).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "写真.pngの添付を外す" }));
+	expect(remove).toHaveBeenCalledWith("image");
+	s.attachments.busy = true;
+	view.rerender(<ChatImagePreviews state={s.value} />);
+	expect(screen.getByText("画像を送信準備中")).toBeTruthy();
+});
 
 test("the attach button offers device files and the image library", async () => {
 	const s = state(1);

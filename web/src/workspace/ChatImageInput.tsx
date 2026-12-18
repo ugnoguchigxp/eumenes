@@ -257,12 +257,8 @@ export function ChatImagePreviews({ state }: { state: WorkspaceState }) {
 					))}
 				</div>
 			)}
-			{images.items.length > 0 && (
-				<small>
-					{images.busy
-						? "画像を送信準備中"
-						: "添付画像は送信ボタンで送ります。透明部分は白背景に合成します。"}
-				</small>
+			{images.items.length > 0 && images.busy && (
+				<small>画像を送信準備中</small>
 			)}
 			{images.items.length > 0 && input?.retention.requestPayloadStored && (
 				<small>
@@ -271,13 +267,6 @@ export function ChatImagePreviews({ state }: { state: WorkspaceState }) {
 					{input.retention.encrypted ? "・暗号化" : ""}）。
 				</small>
 			)}
-			{images.items.length > 0 &&
-				capability &&
-				capability.primary.source !== "larm" && (
-					<small>
-						添付画像は選択中のクラウド接続先へ送ります。画像の保持は接続先・アカウントの設定に従います。
-					</small>
-				)}
 			{images.items.length > 0 && capability?.fallback && (
 				<small>
 					許可済みのクラウド代替先の画像入力：

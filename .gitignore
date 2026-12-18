@@ -10,6 +10,16 @@ data/
 .env.*
 !.env.example
 verification-reports/
+# Verification pictures go to verification-reports/images, never into the repository.
+/spec/verification/**/*.png
+/spec/verification/**/*.jpg
+/spec/verification/**/*.jpeg
+/spec/verification/**/*.gif
+/spec/verification/**/*.webp
+/spec/verification/**/*.bmp
+# The two pictures tests read as input.
+!/spec/verification/object-recognition-live-2026-10-13/bus.jpg
+!/spec/verification/docling-desk-2026-10-25/inputs/acceptance-scan.png
 artifacts/
 test-results/
 playwright-report/

@@ -4,11 +4,13 @@
 
 計画書・設計書・検証記録の一覧です。実装済み・終了した調査と、今後実施しない旧案は [`.archived/`](.archived/) に保管します。
 
-`verification/` の確認用の画像（スクリーンショットなど）は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面の名前として残っています。試験が入力として読む2枚（`object-recognition-live-2026-10-13/bus.jpg`、`docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
+確認用の画像（スクリーンショットなど）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面の名前として残っています。試験が入力として読む2枚（`object-recognition-live-2026-10-13/bus.jpg`、`docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
 2026-12-18　実装済み　[配布済みの移行IDと命名規則の両立](migration-id-compatibility-2026-12-18.md)　旧3Dモデリングの廃止に伴う2件の履歴を保持し、新規適用から正規のIDを使用。
 
 2026-12-18　実装済み　[会話背景の桃瀬ひよりとLive2D専用機能の廃止](avatar-live2d-retirement-2026-12-18.md)　既定はAIメイドさん。MidnightとSpatialの選択も維持。
+
+2026-12-18　準備入力の削減を実装　[先行準備の比較計画](llm-codex-prewarm-2026-12-18.md)・[準備入力と初出力の実測](verification/llm-prewarm-2026-12-18/README.md)　判定と本文を合わせた準備の入力報告量を7,764から4へ削減。実生成の速度とキャッシュは別に評価。
 
 2026-12-18　CLI 更新と互換設定を反映　[着手判定のセッション取得後の待ち](verification/llm-intake-wait-2026-12-18/README.md)・[生成要求後の待ちと着手判定の履歴配置](verification/llm-generation-and-prefix-2026-12-18/README.md)　思考段階を保ち、2回目と3〜5回目の本文開始・入力キャッシュを実接続で比較。
 

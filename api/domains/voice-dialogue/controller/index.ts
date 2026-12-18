@@ -173,6 +173,7 @@ export function registerVoiceDialogue(
 				parsed.data.screenId,
 				parsed.data.pcm,
 				parsed.data.timing,
+				parsed.data.attachmentIds,
 			),
 			202,
 		);

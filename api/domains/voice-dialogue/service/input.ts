@@ -273,6 +273,7 @@ export function createInputCollector({
 			screenId?: string,
 			pcm = false,
 			timing?: InputTiming,
+			attachmentIds?: string[],
 		) {
 			const controller = new AbortController();
 			const { turn, prepared, stream } = await store.write((db) => {
@@ -308,7 +309,11 @@ export function createInputCollector({
 				summary.committed(id, timing);
 				confirmed(turn, stream ? controller.signal : undefined);
 				controllers.set(id, controller);
-				void withLogContext(
+				// An image draft needs a receipt for the message link, before speech starts.
+				const linked = attachmentIds?.length
+					? Promise.withResolvers<void>()
+					: undefined;
+				const response = withLogContext(
 					{
 						debugComponents: [...speechDetails, "dialogue"],
 						utteranceId: id,
@@ -322,6 +327,9 @@ export function createInputCollector({
 							prepared.asrRequests,
 							controller,
 							viewing,
+							linked && attachmentIds
+								? { ids: attachmentIds, accepted: linked.resolve }
+								: undefined,
 						),
 				)
 					.catch(async (error) => {
@@ -358,6 +366,10 @@ export function createInputCollector({
 						controller.abort();
 						if (controllers.get(id) === controller) controllers.delete(id);
 					});
+				if (linked) {
+					await Promise.race([linked.promise, response]);
+					return store.read((db) => get(db, id)) ?? turn;
+				}
 			}
 			return turn;
 		},

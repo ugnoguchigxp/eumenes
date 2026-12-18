@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { createFixture } from "./fixture";
+import { evidencePath } from "./evidence";
 
 const TOKEN = "fixture-token-for-toolchain-browser";
 const TITLE = "設定";
@@ -520,7 +521,7 @@ test("service tests: selected service, input, result, and WAV control", async ({
 			.getByRole("region", { name: "結果" })
 			.getByText("生成が完了しました。"),
 	).toBeVisible();
-	const dir = "spec/verification/settings-service-tests-data-driven-2026-10-14";
+	const dir = evidencePath("settings-service-tests-data-driven-2026-10-14");
 	mkdirSync(dir, { recursive: true });
 	await screen.screenshot({ path: `${dir}/desktop.png` });
 	await page.emulateMedia({ colorScheme: "dark" });

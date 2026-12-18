@@ -891,6 +891,14 @@ test("a confirmed intake can prepare only the paired reply, without another mode
 			});
 		await call("intake", "one");
 		await call("reply", "one");
+		const starts = await codex.of("thread/start");
+		expect(starts).toHaveLength(2);
+		for (const [i, stage] of ["intake", "reply"].entries()) {
+			expect(starts[i]!.params).toMatchObject({
+				baseInstructions: "",
+				developerInstructions: "instructions " + stage,
+			});
+		}
 		await codex.behave({ hang: true });
 		const pending = call("intake", "two", cancel.signal);
 		pending.catch(() => {});

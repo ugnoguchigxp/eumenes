@@ -1,10 +1,11 @@
 import { createServer, type Server } from "node:http";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import bundle from "../../api/domains/capabilities/bundles/docling-desk.bundle.json" with { type: "json" };
+import { evidencePath } from "./evidence";
 
 let build: string;
 let gateway: Server;
@@ -141,11 +142,8 @@ for (const scenario of ["success", "auth-failed", "popup-blocked"] as const) {
 		expect(posts).toBe(0);
 		await expect(page.locator("iframe")).toHaveCount(0);
 		if (scenario === "success") {
-			mkdirSync("spec/verification/docling-desk-2026-10-25", {
-				recursive: true,
-			});
 			await page.screenshot({
-				path: "spec/verification/docling-desk-2026-10-25/fixture-artifact.png",
+				path: evidencePath("docling-desk-2026-10-25/fixture-artifact.png"),
 			});
 			const popupPromise = page.waitForEvent("popup");
 			await button.click();

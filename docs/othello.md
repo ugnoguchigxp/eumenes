@@ -89,7 +89,7 @@
 | 会話と一緒に遊ぶ | `apps/othello/domain/test/othello.test.ts`（結果文・拒否文・拒否で保存が変わらない・通知文の置ける場所非表示と読み上げ禁止・相手/場面別の指示出し分け）、`apps/othello/application/othello.test.ts`（画面の着手の通知が一度だけ届く・会話IDの無い操作は通知しない・`othello_play` で置く・古い版は置かない）、`web/src/domains/toolchain-artifacts/dispatcher.test.ts`（操作に会話ID） | 固定試験済み。実モデルでの通し確認は未実施 |
 | 会話（エージェント）と対局する・画面の状態の共有 | `apps/othello/domain/test/othello.test.ts`（空きの角の隣・次手角奪取の事実、終局通知）、`apps/othello/application/othello.test.ts`（利用者パス連続手番での途中通知抑止とまとめ通知）、`api/domains/dialogue/test/screen-presence.test.ts`、`web/src/workspace/useScreenReporter.test.tsx`、`apps/othello/web/toolchain-adapter.test.tsx`（エージェント名の反映と既定値 `Eumenes`）（内訳は[設計](../spec/othello-sharing-and-opponent-2026-12-06.md#検証)） | 固定試験済み。開発環境で実モデルとの終局、結果の保存、閉じた後のモデル入力を確認済み。[通し確認](../spec/othello-conversation-scope-and-memory-2026-12-06.md#開発環境での通し確認) |
 | 部品 | `apps/othello/components/OthelloBoard/OthelloBoard.test.tsx`（相手の選択・エージェント名表示・考え中・再試行を含む） | 固定試験済み |
-| ブラウザ | `tests/browser/othello.spec.ts`（実際のルールとAIで最後まで対局、AIのパス、利用者のパスと終局、390px・1440px の明暗）。画像は `spec/verification/othello-2026-12-06/` | 固定試験済み |
+| ブラウザ | `tests/browser/othello.spec.ts`（実際のルールとAIで最後まで対局、AIのパス、利用者のパスと終局、390px・1440px の明暗）。画像は git 管理外の `verification-reports/images/othello-2026-12-06/` | 固定試験済み |
 
 2026-12-06 の開発環境での通し確認では、最初の2回は担当検索の前に確認質問が返った。機能名で登録済みの担当を探すよう会話の指示を補い、同じ「オセロの対局画面を出してください。」で `othello.open` の選択と Web での64マス表示を確認した。表示前後で保存済みの版30と盤面データが一致した（run `fbf8bb51-6baf-48a4-acdf-0a60670a5cc4`）。
 

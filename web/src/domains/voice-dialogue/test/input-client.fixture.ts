@@ -43,8 +43,18 @@ export function inputClientFixture(
 						signal.addEventListener("abort", () => resolve(), { once: true }),
 					);
 			}),
-		async voiceCommit(id, revision, viewing, timing) {
-			const result = await fake.voiceCommit(id, revision, viewing, timing);
+		async voiceCommit(id, revision, viewing, timing, screen, pcm, ids) {
+			const result = ids
+				? await fake.voiceCommit(
+						id,
+						revision,
+						viewing,
+						timing,
+						screen,
+						pcm,
+						ids,
+					)
+				: await fake.voiceCommit(id, revision, viewing, timing);
 			return { ...accepted.get(id)!, ...(await fake.voiceTurn(id)), ...result };
 		},
 	};

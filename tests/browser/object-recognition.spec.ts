@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createFixture } from "./fixture";
+import { evidencePath } from "./evidence";
 test.setTimeout(120000);
 test.use({
 	launchOptions: {
@@ -173,9 +174,6 @@ test("recognition stays inside artifact: selected image, camera capture, video s
 	await expect(
 		workspace.getByRole("button", { name: "1.0秒 · 1件" }),
 	).toBeVisible({ timeout: 15000 });
-	mkdirSync("spec/verification/object-recognition-screen-2026-10-14", {
-		recursive: true,
-	});
 	await expect
 		.poll(() =>
 			workspace
@@ -200,11 +198,10 @@ test("recognition stays inside artifact: selected image, camera capture, video s
 		workspace.getByText("検出対象は見つかりませんでした。"),
 	).toBeVisible();
 	await workspace.getByRole("button", { name: "1.0秒 · 1件" }).click();
-	mkdirSync("spec/verification/object-recognition-screen-2026-10-14", {
-		recursive: true,
-	});
 	await panel.screenshot({
-		path: "spec/verification/object-recognition-screen-2026-10-14/artifact-video.png",
+		path: evidencePath(
+			"object-recognition-screen-2026-10-14/artifact-video.png",
+		),
 	});
 	await expect(workspace.getByLabel("画像・動画を選ぶ")).toBeEnabled();
 	await workspace.getByLabel("画像・動画を選ぶ").setInputFiles({
@@ -217,7 +214,9 @@ test("recognition stays inside artifact: selected image, camera capture, video s
 	await expect(runningButton).toHaveAttribute("aria-busy", "true");
 	await expect(runningButton.locator(".recognition-spinner")).toBeVisible();
 	await panel.screenshot({
-		path: "spec/verification/object-recognition-screen-2026-10-14/artifact-running.png",
+		path: evidencePath(
+			"object-recognition-screen-2026-10-14/artifact-running.png",
+		),
 	});
 	await workspace.getByRole("button", { name: "取消", exact: true }).click();
 	await expect(workspace.getByText("中止", { exact: true })).toBeVisible();
@@ -236,7 +235,9 @@ test("recognition stays inside artifact: selected image, camera capture, video s
 		history.getByRole("menuitem", { name: /clip.webm/ }),
 	).toBeVisible();
 	await panel.screenshot({
-		path: "spec/verification/object-recognition-screen-2026-10-14/artifact-history.png",
+		path: evidencePath(
+			"object-recognition-screen-2026-10-14/artifact-history.png",
+		),
 	});
 	await history.getByRole("menuitem", { name: /cancel.webm/ }).click();
 	await expect(workspace.getByLabel("保存した動画")).toBeVisible();
@@ -251,7 +252,9 @@ test("recognition stays inside artifact: selected image, camera capture, video s
 		.toBeGreaterThan(1);
 	await expect(workspace.getByLabel("検出枠")).toHaveCount(0);
 	await panel.screenshot({
-		path: "spec/verification/object-recognition-screen-2026-10-14/artifact-restored-cancelled.png",
+		path: evidencePath(
+			"object-recognition-screen-2026-10-14/artifact-restored-cancelled.png",
+		),
 	});
 	await workspace
 		.getByRole("button", { name: "資料一覧", exact: true })
@@ -287,7 +290,9 @@ test("recognition stays inside artifact: selected image, camera capture, video s
 	await page.mouse.move(1030, separator!.y + 100);
 	await page.mouse.up();
 	await panel.screenshot({
-		path: "spec/verification/object-recognition-screen-2026-10-14/artifact-narrow.png",
+		path: evidencePath(
+			"object-recognition-screen-2026-10-14/artifact-narrow.png",
+		),
 	});
 	expect((await workspace.boundingBox())!.width).toBeLessThanOrEqual(
 		(await panel.boundingBox())!.width,

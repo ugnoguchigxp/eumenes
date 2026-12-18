@@ -9,8 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { evidencePath } from "./evidence";
 let build: string;
-const evidence = "spec/verification/live-voice-2026-10-31";
+const evidence = evidencePath("live-voice-2026-10-31");
 test.beforeAll(() => {
 	build = mkdtempSync(join(tmpdir(), "eumenes-live-ui-"));
 	execFileSync(

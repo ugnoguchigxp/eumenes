@@ -1,0 +1,4 @@
+version,requests,warmups,generations,afterWarm,reason,itemSumMs,pollRateInfoMs,pollCreatedMs,pollItemMs
+B,27,9,18,8,reasoning_changed,24584,9661,7415,11029
+W,27,9,18,8,reasoning_changed,22523,9903,6296,9898
+H,27,9,18,8,text_changed,22924,10736,9233,7304

@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { evidencePath } from "./evidence";
 const execute = promisify(execFile);
 const enabled = process.env.EUMENES_EXCALIDRAW_LIVE === "1";
 const origin =
@@ -132,7 +133,9 @@ test("formal connection: cold start, MacBook drawing/save/reopen, physical idle 
 	expect(errors).toEqual([]);
 	const directory = "spec/verification/excalidraw-live";
 	mkdirSync(directory, { recursive: true });
-	await editor.screenshot({ path: `${directory}/editor.png` });
+	await editor.screenshot({
+		path: evidencePath("excalidraw-live/editor.png"),
+	});
 	writeFileSync(
 		`${directory}/browser.json`,
 		JSON.stringify(
@@ -221,7 +224,9 @@ test("formal artifact iframe: MacBook edit, LARM save, thumbnail, reopen and idl
 	await expect(item.locator("img")).toBeVisible();
 	const directory = "spec/verification/excalidraw-live";
 	mkdirSync(directory, { recursive: true });
-	await panel.screenshot({ path: `${directory}/artifact-menu-2026-10-14.png` });
+	await panel.screenshot({
+		path: evidencePath("excalidraw-live/artifact-menu-2026-10-14.png"),
+	});
 	await item.click();
 	await expect(panel.getByRole("menu", { name: "図一覧" })).toHaveCount(0);
 	const child = page
@@ -244,7 +249,9 @@ test("formal artifact iframe: MacBook edit, LARM save, thumbnail, reopen and idl
 	await expect(panel.getByRole("status").first()).toContainText(
 		"保存済み（版 2）",
 	);
-	await panel.screenshot({ path: `${directory}/artifact-2026-10-14.png` });
+	await panel.screenshot({
+		path: evidencePath("excalidraw-live/artifact-2026-10-14.png"),
+	});
 	expect(errors).toEqual([]);
 	writeFileSync(
 		`${directory}/artifact-2026-10-14.json`,

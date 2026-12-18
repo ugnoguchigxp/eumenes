@@ -2,9 +2,11 @@ import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createFixture } from "./fixture";
 import { openFromLauncher } from "./artifact-launcher";
+import { evidencePath } from "./evidence";
 const fixture = createFixture();
 let apiPort: number, webPort: number;
 const evidence = "spec/verification/dots-no-relay-cleanup-2026-10-25";
+const pictures = evidencePath("dots-no-relay-cleanup-2026-10-25");
 test.setTimeout(90000);
 test.use({ actionTimeout: 15000, navigationTimeout: 15000 });
 let errors: string[] = [],
@@ -35,7 +37,7 @@ test.afterEach(async ({ page }) => {
 	);
 	await page
 		.screenshot({
-			path: `${evidence}/browser-last.png`,
+			path: `${pictures}/browser-last.png`,
 			fullPage: true,
 			timeout: 5000,
 		})
@@ -92,7 +94,7 @@ test("one registered artifact supports menu selection, saved results, answers, s
 	await expect(page.getByRole("menu", { name: "依頼した仕事" })).toBeVisible();
 	await mkdir(evidence, { recursive: true });
 	await page.screenshot({
-		path: `${evidence}/workspace-browser.png`,
+		path: `${pictures}/workspace-browser.png`,
 		fullPage: true,
 	});
 	await page.keyboard.press("Escape");
@@ -112,7 +114,7 @@ test("one registered artifact supports menu selection, saved results, answers, s
 		panelBox!.x + panelBox!.width,
 	);
 	await page.screenshot({
-		path: `${evidence}/workspace-narrow-browser.png`,
+		path: `${pictures}/workspace-narrow-browser.png`,
 		fullPage: true,
 	});
 	await page.keyboard.press("Escape");
@@ -149,7 +151,7 @@ test("one registered artifact supports menu selection, saved results, answers, s
 		0,
 	);
 	await page.screenshot({
-		path: `${evidence}/settings-before-save.png`,
+		path: `${pictures}/settings-before-save.png`,
 		fullPage: true,
 	});
 	await writeFile(
@@ -171,7 +173,7 @@ test("one registered artifact supports menu selection, saved results, answers, s
 		page.getByText("未適用の変更はありません", { exact: true }),
 	).toBeVisible();
 	await page.screenshot({
-		path: `${evidence}/settings-browser.png`,
+		path: `${pictures}/settings-browser.png`,
 		fullPage: true,
 	});
 	await page.reload();
