@@ -1,0 +1,129 @@
+import { createRandom } from "../backdrop-gl";
+import { noise2, WATER, type Land } from "./land";
+import { Tree } from "./parts";
+import { mix } from "./route";
+
+/**
+ * Where trees grow and what kind. The same jittered grid serves the near trees, built whole in
+ * the town's chunks (see city.ts), and the cards further off (see ground.ts), so a tree
+ * changes how it is drawn but never where it stands. Past the cards the woods are the ground's
+ * own canopy (see land-shaders.ts).
+ */
+export { Tree } from "./parts";
+
+/** Bands back from the line, each with its own spacing: closer together near the window. */
+const bands: [number, number, number][] = [
+	[18, 60, 6],
+	[60, 120, 7],
+	[120, 250, 9],
+	[250, 500, 13],
+	[500, 850, 19],
+	[850, 1300, 28],
+];
+/** Nearer than this a tree is built whole; further, it is a card. */
+export const CARDS = 150;
+
+export type Planted = {
+	x: number;
+	z: number;
+	y: number;
+	species: number;
+	/** Height to the top, metres. */
+	tall: number;
+	seed: number;
+};
+
+/** The trees whose places lie in [from, to) along the line and [near, far) back from it. */
+export function trees(
+	land: Land,
+	from: number,
+	to: number,
+	near: number,
+	far: number,
+): Planted[] {
+	const seed = land.seed;
+	const out: Planted[] = [];
+	for (const [a, b, step] of bands) {
+		if (b <= near || a >= far) continue;
+		for (let ix = Math.ceil(from / step); ix * step < to; ix++) {
+			const column = land.column(ix * step);
+			for (let iz = Math.ceil(a / step); iz * step < b; iz++) {
+				const random = createRandom(mix(mix(seed + 101, ix * 7 + step), iz));
+				const x = (ix + random()) * step;
+				const d = (iz + random()) * step;
+				if (d < Math.max(a, near) || d >= Math.min(b, far)) continue;
+				const z = -d;
+				// Wide cells: the tree may stand well past the column's own x, by a river.
+				const at = step > 10 ? land.column(x) : column;
+				const y = land.height(x, z, at);
+				if (y < WATER + 0.4) continue;
+				const cover = land.cover(x, z, y, at);
+				// Among a village's houses the trees are drawn only from further off, as cards.
+				if (d < CARDS && cover.village > 0.2) continue;
+				// Not in the town, nor among the houses scattered on the plain by it.
+				if (cover.town > 0.35 || (cover.town > 0.1 && d < at.flat)) continue;
+				// The woods by the line are thinned, so they do not wall off the view.
+				if (
+					d < 90 &&
+					(random() > 0.2 + d / 150 || noise2(seed + 58, x / 45, d / 45) < 0.45)
+				)
+					continue;
+				const kind = plant(land, x, z, y, cover, at.look.sea, random);
+				if (kind === null) continue;
+				const [low, more] = heights[kind] ?? [8, 8];
+				const tall = low + random() * more;
+				out.push({
+					x,
+					z,
+					y,
+					species: kind,
+					tall,
+					seed: Math.floor(random() * 997),
+				});
+			}
+		}
+	}
+	return out;
+}
+
+/** Tall to and a spread over it, by kind. */
+const heights: Record<number, readonly [number, number]> = {
+	[Tree.broad]: [8, 8],
+	[Tree.cedar]: [16, 14],
+	[Tree.cherry]: [6, 4],
+	[Tree.pine]: [9, 7],
+	[Tree.bamboo]: [10, 6],
+};
+
+function plant(
+	land: Land,
+	x: number,
+	z: number,
+	y: number,
+	cover: ReturnType<Land["cover"]>,
+	sea: number,
+	random: () => number,
+): number | null {
+	const seed = land.seed;
+	const roll = random();
+	// A shrine's grove of tall cedars stands alone among the fields.
+	const shrine = noise2(seed + 55, x / 70, z / 70);
+	if (cover.farm > 0.3 && shrine > 0.88) return Tree.cedar;
+	// Round a village: a windbreak of cedar, a stand of bamboo, a few broadleaf trees.
+	if (cover.village > 0.25 && cover.village < 0.85) {
+		if (roll > 0.55) return null;
+		return roll < 0.22 ? Tree.cedar : roll < 0.38 ? Tree.bamboo : Tree.broad;
+	}
+	// Pines along the shore.
+	if (sea > 0.3 && y < 14 && cover.farm < 0.3)
+		return roll < 0.75 ? Tree.pine : null;
+	if (cover.farm > 0.25 && cover.village < 0.1) return null;
+	// Woods are close-set: crowns touch.
+	if (roll > cover.forest * 1.7) return null;
+	// Cedar is planted in blocks on the slopes; bamboo creeps from the edges of the woods.
+	if (noise2(seed + 56, x / 260, z / 260) > 0.55) return Tree.cedar;
+	if (cover.forest < 0.55 && noise2(seed + 57, x / 60, z / 60) > 0.78)
+		return Tree.bamboo;
+	if (y > 260 && roll < 0.12) return Tree.pine;
+	return random() < 0.06 ? Tree.cherry : Tree.broad;
+}

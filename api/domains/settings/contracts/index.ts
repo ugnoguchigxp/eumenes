@@ -355,12 +355,36 @@ export const settingsSchema = z
 					.optional(),
 				/**
 				 * What moves behind the avatar, over the colour and the image: nothing, ribbons of light
-				 * that follow the agent's feeling and tone of voice, or a voyage through space (which
-				 * covers the colour and the image). One at a time.
+				 * that follow the agent's feeling and tone of voice, or one full scene (space, train
+				 * window or snow globe). The saved colour and image are kept behind the scene.
 				 */
-				avatarTheme: z.enum(["none", "ribbons", "space"]).default("ribbons"),
+				avatarTheme: z
+					.enum(["none", "ribbons", "space", "train", "snow-globe"])
+					.default("ribbons"),
 				/** How strongly the ribbons follow the agent; kept while another theme is chosen. */
 				avatarRibbons: z.enum(["subtle", "standard", "rich"]).default("subtle"),
+				/** The train window's time of day: the device's clock, or one kept while the train runs on. */
+				trainTime: z
+					.enum([
+						"auto",
+						"dawn",
+						"morning",
+						"day",
+						"evening",
+						"sunset",
+						"dusk",
+						"night",
+						"midnight",
+					])
+					.default("auto"),
+				/** The train window's season: the device's date, or one chosen. */
+				trainSeason: z
+					.enum(["auto", "spring", "summer", "autumn", "winter"])
+					.default("auto"),
+				/** The train window's weather, made up on the spot; no weather service. */
+				trainWeather: z
+					.enum(["clear", "fine", "cloudy", "drizzle", "rain", "fog", "snow"])
+					.default("fine"),
 				...spatialSettingsShape,
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})

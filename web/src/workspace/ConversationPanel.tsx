@@ -104,6 +104,10 @@ export function ConversationPanel({
 					ribbons: avatarTheme.ribbons,
 					onKind: (kind) => void avatarTheme.selectKind(kind),
 					onRibbons: (strength) => void avatarTheme.selectRibbons(strength),
+					train: avatarTheme.train,
+					onTrain: (next) => void avatarTheme.selectTrain(next),
+					onTrainReset: () => void avatarTheme.resetTrain(),
+					trainError: avatarTheme.error,
 				}}
 				active={!!settings.data}
 				cue={reading ?? answerCue}

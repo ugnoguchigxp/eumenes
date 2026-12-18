@@ -1,0 +1,256 @@
+import { Scene } from "three";
+import { expect, test } from "vitest";
+import { buildChunk, Kind, landOf, STRIDE } from "../train/city";
+import { defaultTrainChoice, type TrainChoice } from "../train/environment";
+import { createGround } from "../train/ground";
+import { createLand, WATER } from "../train/land";
+import { createRoute, landscapeAt, landscapes, reliefAt } from "../train/route";
+import { atmosphere, inputsOf, lerpInputs } from "../train/sky";
+import { buildTile, far, near } from "../train/terrain";
+import { growModels, modelOf, modelsOf } from "../train/tree-models";
+import { CARDS, Tree, trees } from "../train/trees";
+
+const noon = new Date(2026, 11, 18, 12, 0);
+const choose = (choice: Partial<TrainChoice>) =>
+	atmosphere(inputsOf(noon, { ...defaultTrainChoice, ...choice }));
+
+test("a chosen time of day holds whatever the clock says", () => {
+	const night = choose({ time: "night" });
+	const midnight = choose({ time: "midnight" });
+	const day = choose({ time: "day" });
+	expect(night.night).toBe(1);
+	expect(midnight.lit).toBeLessThan(night.lit);
+	expect(day.night).toBe(0);
+	expect(choose({ time: "sunset" }).elevation).toBeLessThan(
+		choose({ time: "evening" }).elevation,
+	);
+	// The same choice at another hour gives the same sky.
+	const late = atmosphere(
+		inputsOf(new Date(2026, 11, 18, 23, 0), {
+			...defaultTrainChoice,
+			time: "day",
+		}),
+	);
+	expect(late.skyTop).toEqual(day.skyTop);
+});
+
+test("seasons change what grows, and summer's sun stands higher", () => {
+	const summer = choose({ season: "summer", time: "day" });
+	const winter = choose({ season: "winter", time: "day" });
+	const spring = choose({ season: "spring" });
+	const autumn = choose({ season: "autumn" });
+	expect(summer.elevation).toBeGreaterThan(winter.elevation + 30);
+	expect(winter.bare).toBeGreaterThan(0.5);
+	expect(summer.bare).toBe(0);
+	expect(spring.blossom).toBeGreaterThan(0.5);
+	expect(spring.water).toBeGreaterThan(0.5);
+	expect(autumn.autumn).toBeGreaterThan(0.5);
+	expect(winter.snowLine).toBeLessThan(summer.snowLine);
+	expect(summer.tower).toBeGreaterThan(0);
+	expect(winter.tower).toBe(0);
+});
+
+test("weather dims the light, shortens the view and wets or whitens the ground", () => {
+	const clear = choose({ weather: "clear" });
+	const rain = choose({ weather: "rain" });
+	const fog = choose({ weather: "fog" });
+	const snow = choose({ weather: "snow" });
+	expect(rain.sunStrength).toBeLessThan(clear.sunStrength * 0.5);
+	expect(rain.wet).toBe(1);
+	expect(rain.rain).toBe(1);
+	expect(fog.visibility).toBeLessThan(clear.visibility / 4);
+	expect(snow.cover).toBe(1);
+	expect(snow.snow).toBe(1);
+	expect(clear.cloud).toBeLessThan(rain.cloud);
+});
+
+test("a change of choice passes through the moments between", () => {
+	const day = inputsOf(noon, { ...defaultTrainChoice, time: "day" });
+	const night = inputsOf(noon, { ...defaultTrainChoice, time: "night" });
+	const half = lerpInputs(day, night, 0.5);
+	expect(half.elevation).toBeCloseTo((day.elevation + night.elevation) / 2);
+	// Winter to spring goes forward, not back through autumn and summer.
+	const winter = inputsOf(noon, { ...defaultTrainChoice, season: "winter" });
+	const spring = inputsOf(noon, { ...defaultTrainChoice, season: "spring" });
+	const between = lerpInputs(winter, spring, 0.5).season;
+	expect(between > 3.5 || between < 0.5).toBe(true);
+	const rain = inputsOf(noon, { ...defaultTrainChoice, weather: "rain" });
+	expect(lerpInputs(day, rain, 0.5).weather.wet).toBeCloseTo(0.5);
+});
+
+test("the same seed gives the same land, and tunnels go where it is hilly", () => {
+	const a = createLand(createRoute(7));
+	const b = createLand(createRoute(7));
+	for (const x of [500, 9000, 31000])
+		for (const z of [-30, -400, -2500])
+			expect(a.height(x, z)).toBe(b.height(x, z));
+	const route = createRoute(7);
+	const tunnels = route.between(0, 200000).filter((e) => e.kind === "tunnel");
+	expect(tunnels.length).toBeGreaterThan(5);
+	const hills =
+		tunnels.reduce((sum, e) => sum + reliefAt(7, e.start), 0) / tunnels.length;
+	const everywhere =
+		Array.from({ length: 400 }, (_, i) => reliefAt(7, i * 500)).reduce(
+			(sum, r) => sum + r,
+			0,
+		) / 400;
+	expect(hills).toBeGreaterThan(everywhere);
+	// The landscape runs through the city, suburbs, mountains, fields and the sea, each as likely
+	// as the others, and each looks like itself.
+	const counts = new Map<string, number>();
+	let all = 0;
+	for (let seed = 1; seed <= 12; seed++)
+		for (let x = 0; x < 100000; x += 250) {
+			const kind = landscapeAt(seed, x).kind;
+			counts.set(kind, (counts.get(kind) ?? 0) + 1);
+			all++;
+		}
+	expect([...counts.keys()].sort()).toEqual([...landscapes].sort());
+	for (const count of counts.values()) {
+		expect(count / all).toBeGreaterThan(0.14);
+		expect(count / all).toBeLessThan(0.26);
+	}
+	const middleOf = (kind: string) => {
+		for (let x = 2000; ; x += 100)
+			if (
+				landscapeAt(7, x - 600).kind === kind &&
+				landscapeAt(7, x + 600).kind === kind
+			)
+				return a.along(x);
+	};
+	expect(middleOf("sea").sea).toBeGreaterThan(0.9);
+	expect(middleOf("mountains").relief).toBeGreaterThan(0.6);
+	expect(middleOf("city").urban).toBeGreaterThan(0.6);
+	expect(middleOf("suburb").urban).toBeGreaterThan(0.18);
+	expect(middleOf("suburb").urban).toBeLessThan(0.6);
+	expect(middleOf("fields").farm).toBeGreaterThan(0.6);
+});
+
+test("ground tiles meet without a step, near and far", () => {
+	const land = createLand(createRoute(11));
+	for (const ring of [near, far]) {
+		const a = buildTile(land, ring, 4);
+		const b = buildTile(land, ring, 5);
+		for (let k = 0; k < ring.rows; k++) {
+			const last = (k * ring.columns + ring.columns - 1) * 3;
+			const first = k * ring.columns * 3;
+			expect(a.position[last + 1]).toBeCloseTo(b.position[first + 1]!, 3);
+		}
+		expect(buildTile(land, ring, 4).position).toEqual(a.position);
+	}
+});
+
+test("no tree or house stands in a paddy, and none in the water", () => {
+	const route = createRoute(42);
+	const land = landOf(route);
+	let farmed = 0;
+	let all = 0;
+	for (let x = 6000; x < 60000; x += 600) {
+		for (const tree of trees(land, x, x + 600, 0, 1300)) {
+			expect(tree.y).toBeGreaterThan(WATER);
+			all++;
+			const cover = land.cover(tree.x, tree.z, tree.y);
+			if (cover.farm > 0.3 && cover.village < 0.1) {
+				farmed++;
+				// Only the cedars of a shrine's grove stand among the fields.
+				expect(tree.species).toBe(Tree.cedar);
+			}
+		}
+	}
+	// The groves are small: a few in a hundred of the trees.
+	expect(farmed / all).toBeLessThan(0.08);
+	let houses = 0;
+	let inPaddies = 0;
+	for (let index = 0; index < 600; index++) {
+		const chunk = buildChunk(route, index);
+		for (let i = 0; i < chunk.box.length; i += STRIDE) {
+			if (chunk.box[i + 7] !== Kind.house) continue;
+			const x = index * 80 + chunk.box[i]!;
+			const z = chunk.box[i + 2]!;
+			const h = land.height(x, z);
+			expect(h).toBeGreaterThan(WATER);
+			houses++;
+			const cover = land.cover(x, z, h);
+			if (cover.farm > 0.45 && cover.village < 0.05) inPaddies++;
+		}
+	}
+	expect(houses).toBeGreaterThan(50);
+	expect(inPaddies / houses).toBeLessThan(0.03);
+});
+
+test("ground tiles are made as the train comes and freed once passed", () => {
+	const scene = new Scene();
+	const route = createRoute(3);
+	const ground = createGround(scene, landOf(route), {}, () => 10);
+	let most = 0;
+	for (let distance = 0; distance < 60000; distance += 150) {
+		ground.update(distance, 0.8, false);
+		most = Math.max(most, ground.tiles, scene.children.length / 3);
+	}
+	ground.update(60000, 0.8, true);
+	const settled = ground.tiles;
+	expect(most).toBeLessThan(settled + 4);
+	expect(settled).toBeLessThan(30);
+	ground.dispose();
+	expect(scene.children.length).toBe(0);
+	expect(CARDS).toBeGreaterThan(0);
+});
+
+test("each kind of tree has whole models: a trunk from the ground, branches, and leaves above", () => {
+	const models = growModels();
+	for (const species of Object.values(Tree)) {
+		const list = modelsOf[species]!;
+		expect(list.length).toBeGreaterThan(0);
+		for (let seed = 0; seed < 20; seed++)
+			expect(models[modelOf(species, seed)]!.species).toBe(species);
+	}
+	let vertices = 0;
+	for (const model of models) {
+		const count = model.position.length / 3;
+		vertices += count;
+		let barkLow = Infinity;
+		let leafLow = Infinity;
+		let leaves = 0;
+		for (let v = 0; v < count; v++) {
+			const y = model.position[v * 3 + 1]!;
+			if (model.part[v * 4] === 1) {
+				leaves++;
+				leafLow = Math.min(leafLow, y);
+			} else barkLow = Math.min(barkLow, y);
+		}
+		// The trunk rises from the ground (a leaning one dips a little into it).
+		expect(Math.abs(barkLow)).toBeLessThan(0.3);
+		expect(leaves).toBeGreaterThan(count / 4);
+		// Leaves grow on the branches, above the foot of the trunk.
+		expect(leafLow).toBeGreaterThan(1);
+		expect(model.height).toBeGreaterThan(7);
+		expect(model.height).toBeLessThan(15);
+	}
+	// Few enough corners that hundreds of copies cost little.
+	expect(vertices).toBeLessThan(12000);
+});
+
+test("farmhouses stand among the fields, each with its windbreak", () => {
+	const route = createRoute(42);
+	const land = landOf(route);
+	let fields = 0;
+	let farms = 0;
+	let windbreaks = 0;
+	for (let index = 0; index < 600; index++) {
+		const x = index * 80 + 40;
+		if (land.cover(x, -200, land.height(x, -200)).farm < 0.4) continue;
+		fields++;
+		const chunk = buildChunk(route, index);
+		for (let i = 0; i < chunk.box.length; i += STRIDE)
+			if (chunk.box[i + 7] === Kind.house) farms++;
+		for (let i = 0; i < chunk.trees.length; i += 8)
+			if (
+				chunk.trees[i + 6] === Tree.cedar ||
+				chunk.trees[i + 6] === Tree.bamboo
+			)
+				windbreaks++;
+	}
+	expect(fields).toBeGreaterThan(50);
+	expect(farms / fields).toBeGreaterThan(1);
+	expect(windbreaks).toBeGreaterThan(farms);
+});

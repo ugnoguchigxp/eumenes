@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import type {} from "./avatar-ribbons.fixture";
+import { evidencePath } from "./evidence";
 
 let directory: string;
 test.beforeAll(() => {
@@ -252,6 +253,7 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 
 const space = `${host} canvas.avatar-space`;
 const models = `${host} canvas.avatar-space-models`;
+const train = `${host} canvas.avatar-train`;
 
 /** With the sky hidden and the stand-in transparent, only the GLBs can light these pixels. */
 async function modelPixels(page: Page) {
@@ -525,6 +527,310 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 	}
 });
 
+test("the train window is a theme of its own: a town passing under the local sky, never with the ribbons", async ({
+	playwright,
+}) => {
+	test.setTimeout(120_000);
+	const browser = await playwright.chromium.launch({
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	});
+	const page = await browser.newPage({
+		viewport: { width: 1000, height: 700 },
+	});
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	try {
+		await page.route("http://127.0.0.1/**", (route) => {
+			if (new URL(route.request().url()).pathname === "/fixture.js")
+				return route.fulfill({
+					contentType: "text/javascript; charset=utf-8",
+					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+				});
+			return route.fulfill({
+				contentType: "text/html; charset=utf-8",
+				body: '<body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
+			});
+		});
+		// Noon in the middle of a town on a known line.
+		await page.goto("http://127.0.0.1/__avatar_train__?hour=12&start=4400", {
+			waitUntil: "domcontentloaded",
+		});
+		await page.addStyleTag({
+			content: readFileSync(
+				join(directory, "avatar-ribbons.fixture.css"),
+				"utf8",
+			),
+		});
+		await expect(page.locator(host)).toHaveAttribute(
+			"data-avatar-state",
+			"ready",
+		);
+		await page.getByText("モデルの表示調整").click();
+		const choice = (name: string) =>
+			page
+				.getByRole("group", { name: "背景テーマ" })
+				.getByRole("button", { name, exact: true });
+		await choice("車窓").click();
+		await expect(choice("車窓")).toHaveAttribute("aria-pressed", "true");
+		await expect(page.locator(train)).toHaveCount(1);
+		await expect(page.locator(ribbons)).toHaveCount(0);
+		await expect(page.locator(space)).toHaveCount(0);
+		await page.getByText("モデルの表示調整").click();
+		await page.waitForTimeout(1500);
+		const noon = await sky(page, "train-noon");
+		// A lit town, in muted colours: nothing glaring. Tall buildings near the line hide much of
+		// the sky, so the town is not as bright as an open view.
+		expect(noon.lit).toBeGreaterThan(10_000);
+		expect((noon.red + noon.green + noon.blue) / 3).toBeGreaterThan(62);
+		expect(noon.white).toBeLessThan(0.002);
+		expect(Math.max(noon.red, noon.green, noon.blue)).toBeLessThan(200);
+		// The town passes the window.
+		await page.waitForTimeout(600);
+		const later = await sky(page, "train-noon-later");
+		expect(later.picture.equals(noon.picture)).toBe(false);
+
+		// The passenger's own time and weather: night chosen at noon turns the window dark over a
+		// few seconds, and back to the clock's own light from the panel.
+		const controls = page.getByRole("button", {
+			name: "車窓の時刻・季節・天候",
+		});
+		await controls.click();
+		await page.screenshot({
+			path: evidencePath(
+				"avatar-train-landscape-2026-12-18/train-controls.png",
+			),
+		});
+		await page.getByRole("radio", { name: "夜", exact: true }).check();
+		await page.getByRole("radio", { name: "雨", exact: true }).check();
+		await page.waitForTimeout(7000);
+		const chosen = await sky(page, "train-chosen-night-rain");
+		expect(chosen.red + chosen.green + chosen.blue).toBeLessThan(
+			(noon.red + noon.green + noon.blue) * 0.65,
+		);
+		await page.getByRole("button", { name: "自動に戻す" }).click();
+		await controls.click();
+		await page.waitForTimeout(7000);
+		const back = await sky(page, "train-chosen-back");
+		expect(back.red + back.green + back.blue).toBeGreaterThan(
+			(chosen.red + chosen.green + chosen.blue) * 1.3,
+		);
+
+		// At night the same town is dark, with lit windows in it.
+		await page.evaluate(() =>
+			history.replaceState(null, "", "?hour=21&start=19200"),
+		);
+		const scene = (next: Parameters<Window["ribbonScene"]>[0]) =>
+			page.evaluate((value) => window.ribbonScene(value), next);
+		await scene({ theme: "none" });
+		await expect(page.locator(train)).toHaveCount(0);
+		await scene({ theme: "train" });
+		await page.waitForTimeout(1500);
+		const night = await sky(page, "train-night");
+		expect(night.red + night.green + night.blue).toBeLessThan(
+			(noon.red + noon.green + noon.blue) * 0.65,
+		);
+		expect(night.lit).toBeGreaterThan(2000);
+		expect(night.white).toBeLessThan(0.002);
+
+		// With reduced motion one picture stays.
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await page.waitForTimeout(800);
+		const still = await sky(page, "train-reduced");
+		await page.waitForTimeout(1200);
+		expect(
+			(await sky(page, "train-reduced-later")).picture.equals(still.picture),
+		).toBe(true);
+		// Chosen with reduced motion from the start, the one picture still shows the lit town.
+		await scene({ theme: "none" });
+		await expect(page.locator(train)).toHaveCount(0);
+		await scene({ theme: "train" });
+		await page.waitForTimeout(1500);
+		const fresh = await sky(page, "train-reduced-fresh");
+		expect(fresh.lit).toBeGreaterThan(2000);
+		expect(Math.abs(fresh.lit - night.lit)).toBeLessThan(night.lit * 0.5);
+		await page.emulateMedia({ reducedMotion: "no-preference" });
+
+		// The ribbons take the window away.
+		await page.getByText("モデルの表示調整").click();
+		await choice("光のリボン").click();
+		await expect(page.locator(train)).toHaveCount(0);
+		await expect(page.locator(ribbons)).toHaveCount(1);
+		expect(errors).toEqual([]);
+	} finally {
+		await browser.close();
+	}
+});
+
+test("snow globe reveals the hall, keeps its season and stops taking gestures over chat", async ({
+	playwright,
+}) => {
+	test.setTimeout(60_000);
+	const browser = await playwright.chromium.launch({
+		args: ["--mute-audio", "--enable-unsafe-swiftshader"],
+	});
+	const page = await browser.newPage({
+		viewport: { width: 960, height: 608 },
+		reducedMotion: "reduce",
+	});
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	try {
+		await page.route("http://127.0.0.1/**", (route) => {
+			if (new URL(route.request().url()).pathname === "/fixture.js")
+				return route.fulfill({
+					contentType: "text/javascript",
+					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+				});
+			return route.fulfill({
+				contentType: "text/html",
+				body: '<body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
+			});
+		});
+		await page.goto("http://127.0.0.1/__avatar_globe__");
+		await page.addStyleTag({
+			content: readFileSync(
+				join(directory, "avatar-ribbons.fixture.css"),
+				"utf8",
+			),
+		});
+		const globe = page.locator(host + " canvas.avatar-snow-globe");
+		const toggle = page.getByText("モデルの表示調整");
+		const controls = page.locator(".snow-globe-controls summary");
+		const button = (name: string) =>
+			page.getByRole("button", { name, exact: true });
+		const snapshot = (name: string) =>
+			page.locator(host).screenshot({
+				path: evidencePath("avatar-snow-globe/" + name + ".png"),
+			});
+		const scene = (next: Parameters<Window["ribbonScene"]>[0]) =>
+			page.evaluate((value) => window.ribbonScene(value), next);
+		await toggle.click();
+		await button("スノードーム").click();
+		await expect(button("スノードーム")).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		await expect(globe).toHaveCount(1);
+		await expect(page.locator(ribbons)).toHaveCount(0);
+		await expect(controls).toHaveCount(0);
+		await toggle.click();
+		await expect(globe).toHaveCSS("pointer-events", "auto");
+		// A bright amber tower and its reflection, without the former horizontal band of snow.
+		const sample = () =>
+			globe.evaluate((element) => {
+				const ctx = (element as HTMLCanvasElement).getContext("2d")!;
+				const tower = ctx.getImageData(406, 180, 17, 200).data;
+				const shore = ctx.getImageData(504, 481, 74, 7).data;
+				let warm = 0,
+					grey = 0;
+				for (let i = 0; i < tower.length; i += 4)
+					if (tower[i]! > 155 && tower[i + 2]! < 95) warm++;
+				for (let i = 0; i < shore.length; i += 4)
+					if (shore[i + 1]! > 90) grey++;
+				return { warm, grey };
+			});
+		await expect.poll(async () => (await sample()).warm).toBeGreaterThan(250);
+		expect((await sample()).grey).toBeLessThan(75);
+		const city = await snapshot("winter");
+		await page.waitForTimeout(240);
+		expect((await snapshot("still")).equals(city)).toBe(true);
+		const pullBack = button("視点を引く");
+		await expect(pullBack).toBeInViewport();
+		// With reduced motion a shake redistributes the snow but keeps the camera still.
+		await globe.click({ position: { x: 210, y: 180 } });
+		await page.waitForTimeout(160);
+		expect((await snapshot("winter-shaken")).equals(city)).toBe(false);
+		await expect(pullBack).toBeVisible();
+		expect((await sample()).warm).toBeGreaterThan(250);
+		// The lower edge works even to the side of the button.
+		await globe.click({ position: { x: 751, y: 584 } });
+		await expect(pullBack).toHaveCount(0);
+		await expect.poll(async () => (await sample()).warm).toBeLessThan(250);
+		const hall = await snapshot("winter-hall");
+		await globe.click({ position: { x: 90, y: 240 } });
+		await page.waitForTimeout(160);
+		expect((await snapshot("hall-shaken")).equals(hall)).toBe(false);
+		await expect(pullBack).toHaveCount(0);
+		// On the shadow, outside the actual base.
+		await globe.click({ position: { x: 480, y: 591 } });
+		await page.waitForTimeout(160);
+		await expect(pullBack).toHaveCount(0);
+		await globe.click({ position: { x: 480, y: 278 } });
+		await expect(pullBack).toBeVisible();
+		await pullBack.click();
+		await expect(pullBack).toHaveCount(0);
+		await page.waitForTimeout(160);
+		// In the brass and wood, below and to the side of the glass sphere.
+		await globe.click({ position: { x: 640, y: 551 } });
+		await expect(pullBack).toBeVisible();
+		await pullBack.click();
+		await controls.click();
+		await expect(button("街へ戻る")).toBeVisible();
+		await expect(button("冬の雪")).toHaveAttribute("aria-pressed", "true");
+		await button("春の桜").click();
+		await expect(button("春の桜")).toHaveAttribute("aria-pressed", "true");
+		await snapshot("spring-controls");
+		await page.keyboard.press("Escape");
+		const spring = await snapshot("spring");
+		expect(spring.equals(city)).toBe(false);
+		await page.mouse.move(150, 230);
+		await page.mouse.down();
+		await page.mouse.move(500, 230, { steps: 3 });
+		await page.mouse.up();
+		await page.waitForTimeout(170);
+		expect((await snapshot("turned")).equals(spring)).toBe(false);
+		await controls.click();
+		await expect(button("街へ戻る")).toBeVisible();
+		await button("街へ戻る").click();
+		await button("夏の蛍").click();
+		await button("秋の落ち葉").click();
+		await page.emulateMedia({ reducedMotion: "no-preference" });
+		await button("揺らす").click();
+		const moving = await snapshot("shaken");
+		await page.waitForTimeout(340);
+		expect((await snapshot("flying")).equals(moving)).toBe(false);
+		await button("一時停止").click();
+		await expect(button("再生")).toBeVisible();
+		await page.waitForTimeout(160);
+		const paused = await snapshot("paused");
+		await page.waitForTimeout(240);
+		expect((await snapshot("paused-later")).equals(paused)).toBe(true);
+		await button("視点を引く").click();
+		await scene({ interactive: false });
+		await expect(controls).toHaveCount(0);
+		await expect(pullBack).toHaveCount(0);
+		await expect(globe).toHaveCSS("pointer-events", "none");
+		await scene({ theme: "none" });
+		await expect(globe).toHaveCount(0);
+		await page.setViewportSize({ width: 360, height: 720 });
+		await scene({ theme: "snow-globe", interactive: true });
+		await controls.click();
+		await expect(button("秋の落ち葉")).toHaveAttribute("aria-pressed", "true");
+		await expect(button("街へ戻る")).toBeInViewport();
+		await snapshot("portrait");
+		await page.keyboard.press("Escape");
+		await globe.click({ position: { x: 180, y: 90 } });
+		await page.waitForTimeout(160);
+		await expect(pullBack).toHaveCount(0);
+		await globe.click({ position: { x: 180, y: 360 } });
+		await expect(pullBack).toBeInViewport();
+		await snapshot("portrait-city");
+		await scene({ theme: "ribbons" });
+		await expect(globe).toHaveCount(0);
+		await expect(page.locator(ribbons)).toHaveCount(1);
+		expect(errors).toEqual([]);
+	} finally {
+		await browser.close();
+	}
+});
+
 test("a 3D figure stands in front of the ribbons and picks up a little of their light", async ({
 	playwright,
 }) => {
@@ -627,6 +933,19 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 		await scene({ theme: "none", cue: null });
 		await page.waitForTimeout(1500);
 		expect((await apron("none-again")).equals(plain)).toBe(true);
+		await scene({ theme: "snow-globe" });
+		await expect(page.locator(host + " canvas.avatar-snow-globe")).toHaveCount(
+			1,
+		);
+		await page.waitForTimeout(1000);
+		const withGlobe = await page
+			.locator(host)
+			.screenshot({ path: evidencePath("avatar-snow-globe/figure.png") });
+		const foreground = await sharp(withGlobe)
+			.extract({ left: 420, top: 300, width: 60, height: 80 })
+			.raw()
+			.toBuffer();
+		expect(foreground.equals(plain)).toBe(true);
 		expect(errors).toEqual([]);
 	} finally {
 		await browser.close();

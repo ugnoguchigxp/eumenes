@@ -1,0 +1,187 @@
+import {
+	BufferAttribute,
+	BufferGeometry,
+	Float32BufferAttribute,
+	InstancedBufferAttribute,
+	InstancedBufferGeometry,
+	Mesh,
+	type Scene,
+	ShaderMaterial,
+} from "three";
+import type { Land } from "./land";
+import {
+	groundFragment,
+	groundVertex,
+	waterFragment,
+	waterVertex,
+} from "./land-shaders";
+import { buildTile, far, near, type Ring } from "./terrain";
+import { modelOf } from "./tree-models";
+import { cardFragment, cardVertex } from "./tree-shaders";
+import { CARDS, trees } from "./trees";
+
+/** The furthest a card stands; past it the woods are the ground's canopy. */
+const CARD_FAR = 1300;
+
+type Piece = { meshes: Mesh[] };
+
+/**
+ * The ground under and beyond the town: height tiles in two rings, the water over their dips, and
+ * cards for the trees on the near ring. Tiles are made as the train comes to them, nearest first
+ * and one a frame, and freed once passed.
+ */
+export function createGround(
+	scene: Scene,
+	land: Land,
+	uniforms: Record<string, { value: unknown }>,
+	/** A model's own height, so a card is scaled as the tree would be. */
+	heightOf: (model: number) => number,
+) {
+	const groundMaterial = new ShaderMaterial({
+		uniforms,
+		vertexShader: groundVertex,
+		fragmentShader: groundFragment,
+	});
+	const waterMaterial = new ShaderMaterial({
+		uniforms,
+		vertexShader: waterVertex,
+		fragmentShader: waterFragment,
+	});
+	const cardMaterial = new ShaderMaterial({
+		uniforms,
+		vertexShader: cardVertex,
+		fragmentShader: cardFragment,
+		// Soft outlines and the gaps in the crowns cover part of a pixel, without sorting the cards.
+		alphaToCoverage: true,
+		depthWrite: true,
+	});
+	const card = new BufferGeometry();
+	card.setAttribute(
+		"position",
+		new Float32BufferAttribute(
+			[-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0],
+			3,
+		),
+	);
+	card.setIndex([0, 1, 2, 0, 2, 3]);
+
+	const rings: [string, Ring][] = [
+		["near", near],
+		["far", far],
+	];
+	const pieces = new Map<string, Piece & { ring: Ring; index: number }>();
+
+	function make(ring: Ring, index: number): Piece {
+		const tile = buildTile(land, ring, index);
+		const meshes: Mesh[] = [];
+		const geometry = new BufferGeometry();
+		geometry.setAttribute("position", new BufferAttribute(tile.position, 3));
+		geometry.setAttribute("normal", new BufferAttribute(tile.normal, 3));
+		geometry.setAttribute("aLand", new BufferAttribute(tile.land, 4));
+		geometry.setAttribute("aExtra", new BufferAttribute(tile.extra, 2));
+		geometry.setIndex(new BufferAttribute(tile.indices, 1));
+		meshes.push(new Mesh(geometry, groundMaterial));
+		if (tile.water) {
+			const water = new BufferGeometry();
+			water.setAttribute(
+				"position",
+				new BufferAttribute(tile.water.position, 3),
+			);
+			water.setAttribute("aDepth", new BufferAttribute(tile.water.depth, 1));
+			water.setAttribute("aAlong", new BufferAttribute(tile.water.along, 1));
+			water.setIndex(new BufferAttribute(tile.water.indices, 1));
+			meshes.push(new Mesh(water, waterMaterial));
+		}
+		if (ring === near) {
+			const start = index * ring.length;
+			const planted = trees(land, start, start + ring.length, CARDS, CARD_FAR);
+			if (planted.length) {
+				const at = new Float32Array(planted.length * 4);
+				const kind = new Float32Array(planted.length * 4);
+				planted.forEach((tree, i) => {
+					const d = -tree.z;
+					const model = modelOf(tree.species, tree.seed);
+					// The ground between grid corners may lie a little lower than the true height: sink the
+					// card's foot further the further off it stands.
+					at.set(
+						[
+							tree.x - start,
+							tree.y - 0.3 - d * 0.004,
+							tree.z,
+							tree.tall / heightOf(model),
+						],
+						i * 4,
+					);
+					kind.set([model, tree.seed, 0.88 + (tree.seed % 25) / 100, 0], i * 4);
+				});
+				const geometry = new InstancedBufferGeometry();
+				geometry.setIndex(card.index!.clone());
+				geometry.setAttribute(
+					"position",
+					card.getAttribute("position").clone(),
+				);
+				geometry.setAttribute("aAt", new InstancedBufferAttribute(at, 4));
+				geometry.setAttribute("aKind", new InstancedBufferAttribute(kind, 4));
+				geometry.instanceCount = planted.length;
+				meshes.push(new Mesh(geometry, cardMaterial));
+			}
+		}
+		for (const mesh of meshes) {
+			mesh.frustumCulled = false;
+			scene.add(mesh);
+		}
+		return { meshes };
+	}
+	function drop(key: string) {
+		const piece = pieces.get(key);
+		if (!piece) return;
+		for (const mesh of piece.meshes) {
+			scene.remove(mesh);
+			mesh.geometry.dispose();
+		}
+		pieces.delete(key);
+	}
+
+	return {
+		/**
+		 * At `distance` along the line, seeing `spread` metres either side for each metre back:
+		 * keep the tiles in view, make the nearest missing one (all of them when `still`).
+		 */
+		update(distance: number, spread: number, still: boolean) {
+			const wanted = new Set<string>();
+			const missing: [number, Ring, number, string][] = [];
+			for (const [name, ring] of rings) {
+				const reach = -ring.to * spread + ring.length;
+				const first = Math.floor((distance - reach) / ring.length);
+				const last = Math.floor((distance + reach) / ring.length);
+				for (let index = first; index <= last; index++) {
+					const key = `${name}:${index}`;
+					wanted.add(key);
+					if (pieces.has(key)) continue;
+					const middle = (index + 0.5) * ring.length;
+					// Near tiles first, then far: the near ground is what the eye meets.
+					const order = Math.abs(middle - distance) + (ring === far ? 1e7 : 0);
+					missing.push([order, ring, index, key]);
+				}
+			}
+			for (const key of pieces.keys()) if (!wanted.has(key)) drop(key);
+			missing.sort((a, b) => a[0] - b[0]);
+			for (const [, ring, index, key] of still ? missing : missing.slice(0, 1))
+				pieces.set(key, { ...make(ring, index), ring, index });
+			for (const piece of pieces.values())
+				for (const mesh of piece.meshes)
+					mesh.position.x = piece.index * piece.ring.length - distance;
+		},
+		/** How many tiles are kept, for tests. */
+		get tiles() {
+			return pieces.size;
+		},
+		dispose() {
+			for (const key of pieces.keys()) drop(key);
+			groundMaterial.dispose();
+			waterMaterial.dispose();
+			cardMaterial.dispose();
+			card.dispose();
+		},
+	};
+}

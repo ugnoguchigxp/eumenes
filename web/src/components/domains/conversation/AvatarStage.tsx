@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { readAssistantMouth } from "../../../domains/audio";
 import {
 	type AvatarView,
 	createRibbons,
+	createSnowGlobe,
 	createSpace,
+	createTrain,
+	defaultTrainChoice,
 	readAvatarView,
 	saveAvatarView,
 	type AvatarBackground,
@@ -11,10 +14,15 @@ import {
 	type AvatarThemeKind,
 	type RibbonStrength,
 	type Ribbons,
+	type SnowGlobeView,
 	type Space,
+	type Train,
+	type TrainChoice,
 } from "../../../domains/avatar";
 import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
 import { AvatarViewControls } from "./AvatarViewControls";
+import { TrainControls } from "./TrainControls";
+import { SnowGlobeControls, useSnowGlobeView } from "./SnowGlobeControls";
 import "./avatar-stage.css";
 
 /** The saved image and colour behind the model, with the operations that change them. */
@@ -35,8 +43,7 @@ export type AvatarBackdrop = {
 
 /**
  * What moves behind the model, chosen apart from the colour and the image: nothing, the ribbons
- * of light (drawn over the colour and the image) or the voyage through space (which covers
- * them). One at a time; returning to the built-in background leaves the choice as it is.
+ * of light (drawn over the colour and the image), or a scene covering them. One at a time.
  */
 export type AvatarTheme = {
 	kind: AvatarThemeKind;
@@ -44,6 +51,14 @@ export type AvatarTheme = {
 	ribbons: RibbonStrength;
 	onKind(kind: AvatarThemeKind): void;
 	onRibbons(strength: RibbonStrength): void;
+	/** The train window's time, season and weather; kept while another theme is chosen. */
+	train?: TrainChoice;
+	/** Saves the parts given. Without it and `train` the window has no control. */
+	onTrain?(next: Partial<TrainChoice>): void;
+	/** Time and season back to automatic, the weather to fine. */
+	onTrainReset?(): void;
+	/** Why the last save of the choice failed; absent or null: none. */
+	trainError?: string | null;
 };
 
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
@@ -62,12 +77,12 @@ type AvatarModel = {
 		cue: AvatarCue | null | undefined,
 	): void;
 	setBackgroundColor?(color: AvatarBackground): void;
-	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', or the star's on the voyage; true when its lights changed. */
+	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
 	setRibbonLight?(light: ArrayLike<number> | null): boolean;
 };
 
 /**
- * One layer drawn behind the model in a WebGL context of its own. It is made when first drawn,
+ * One layer drawn behind the model in a canvas of its own. It is made when first drawn,
  * made again a few times after its context was lost, and never takes the model's loop down.
  */
 function keepLayer<Layer extends { readonly lost: boolean; dispose(): void }>(
@@ -115,6 +130,75 @@ function keepLayer<Layer extends { readonly lost: boolean; dispose(): void }>(
 	};
 }
 
+/**
+ * Only the chosen scenery is kept. Space and the train also lend the figure their light.
+ */
+function keepScenery(
+	host: HTMLElement,
+	onLost: () => void,
+	lend: (light: ArrayLike<number> | null) => void,
+	make: {
+		space: (host: HTMLElement, onLost?: () => void) => Space | null;
+		train: (host: HTMLElement, onLost?: () => void) => Train | null;
+		globe: () => ReturnType<typeof createSnowGlobe>;
+	},
+) {
+	const space = keepLayer(
+		() => make.space(host, onLost),
+		() => lend(null),
+	);
+	const train = keepLayer(
+		() => make.train(host, onLost),
+		() => lend(null),
+	);
+	const globe = keepLayer(make.globe);
+	const paint = (seconds: number, still: boolean) => (layer: Space | Train) => {
+		const moving = layer.render(seconds, still);
+		lend(layer.light);
+		return moving;
+	};
+	return {
+		get made() {
+			return space.made ?? train.made ?? globe.made;
+		},
+		drop() {
+			space.drop();
+			train.drop();
+			globe.drop();
+		},
+		/** Draws the chosen one and lets the other go; says whether it is still moving. */
+		draw(
+			chosen: AvatarThemeKind | null,
+			seconds: number,
+			still: boolean,
+			choice: TrainChoice,
+			view: SnowGlobeView,
+			interactive: boolean,
+		) {
+			if (chosen !== "space") space.drop();
+			if (chosen !== "train") train.drop();
+			if (chosen !== "snow-globe") globe.drop();
+			if (chosen === "snow-globe")
+				return globe.draw((layer) =>
+					layer.render(seconds, still, view, interactive),
+				);
+			if (chosen === "space") return space.draw(paint(seconds, still));
+			return (
+				chosen === "train" &&
+				train.draw((layer) => {
+					// Cheap and idempotent: only a changed choice starts the window's slow turn.
+					layer.environment(choice);
+					return paint(seconds, still)(layer);
+				})
+			);
+		},
+	};
+}
+
+/** The selected full-area scene, if any. */
+const sceneryOf = (kind?: AvatarThemeKind) =>
+	kind === "space" || kind === "train" || kind === "snow-globe" ? kind : null;
+
 /** What the ribbons are told about one frame: every value was judged elsewhere. */
 function ribbonInput(
 	cue: AvatarCue | null | undefined,
@@ -138,46 +222,12 @@ function ribbonInput(
 	};
 }
 
-/** Animation stays outside React; unmount, tab hiding and context loss cancel its single loop. */
-export function AvatarStage({
-	active,
-	cue = null,
-	phase = "neutral",
-	interactive = false,
-	backdrop,
-	theme,
-	kind,
-	shaders,
-	createModel,
-	createRibbonLayer = createRibbons,
-	createSpaceLayer = createSpace,
-}: {
-	active: boolean;
-	cue?: AvatarCue | null;
-	phase?: "neutral" | "listening" | "thinking";
-	interactive?: boolean;
-	backdrop?: AvatarBackdrop;
-	/** Absent: nothing moves behind the model and there is no control for it. */
-	theme?: AvatarTheme;
-	kind: "glb-midnight" | "glb-maid";
-	shaders?: readonly AvatarShaderOption[];
-	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
-	createRibbonLayer?: (
-		host: HTMLElement,
-		onLost?: () => void,
-	) => Ribbons | null;
-	createSpaceLayer?: (host: HTMLElement, onLost?: () => void) => Space | null;
-}) {
-	const host = useRef<HTMLDivElement>(null);
-	const [view, setView] = useState(() =>
-		readAvatarView(
-			kind,
-			shaders?.map((shader) => shader.id),
-		),
-	);
-	const viewRef = useRef(view);
+/**
+ * The colour being picked shows at once; it is saved once the picker rests and nothing else is
+ * saving. Switching the background away before that still saves it.
+ */
+function usePickedColor(backdrop?: AvatarBackdrop) {
 	const saved = backdrop?.color ?? null;
-	// The colour being picked shows at once; it is saved once the picker rests and nothing else is saving.
 	const [picking, setPicking] = useState<{ color: AvatarBackground } | null>(
 		null,
 	);
@@ -198,7 +248,6 @@ export function AvatarStage({
 		}, colorSaveDelayMs);
 		return () => clearTimeout(timer);
 	}, [picking, saved, busy]);
-	// Switching the background away before the picker rests still saves the picked colour.
 	const unsaved = useRef<AvatarBackground | undefined>(undefined);
 	useEffect(() => {
 		unsaved.current =
@@ -211,22 +260,113 @@ export function AvatarStage({
 		},
 		[],
 	);
+	return { background, setPicking };
+}
+
+/** Publish the latest theme inputs to the drawing loop without replacing the model. */
+function useStageInputs(
+	theme: AvatarTheme | undefined,
+	cue: AvatarCue | null,
+	phase: "neutral" | "listening" | "thinking",
+	interactive: boolean,
+) {
+	// null: the ribbons are not the chosen theme.
+	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
+	const scenery = sceneryOf(theme?.kind);
+	const { globe, changeGlobe } = useSnowGlobeView();
+	const globeInteractive = interactive && scenery === "snow-globe";
+	const { time, season, weather } = theme?.train ?? defaultTrainChoice;
+	const inputs = useMemo(
+		() => ({
+			cue,
+			phase,
+			strength,
+			scenery,
+			globe,
+			globeInteractive,
+			train: { time, season, weather },
+		}),
+		[
+			cue,
+			phase,
+			strength,
+			scenery,
+			time,
+			season,
+			weather,
+			globe,
+			globeInteractive,
+		],
+	);
+
+	return { inputs, changeGlobe };
+}
+
+/** Animation stays outside React; unmount, tab hiding and context loss cancel its single loop. */
+export function AvatarStage({
+	active,
+	cue = null,
+	phase = "neutral",
+	interactive = false,
+	backdrop,
+	theme,
+	kind,
+	shaders,
+	createModel,
+	createRibbonLayer = createRibbons,
+	createSpaceLayer = createSpace,
+	createTrainLayer = createTrain,
+}: {
+	active: boolean;
+	cue?: AvatarCue | null;
+	phase?: "neutral" | "listening" | "thinking";
+	interactive?: boolean;
+	backdrop?: AvatarBackdrop;
+	/** Absent: nothing moves behind the model and there is no control for it. */
+	theme?: AvatarTheme;
+	kind: "glb-midnight" | "glb-maid";
+	shaders?: readonly AvatarShaderOption[];
+	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
+	createRibbonLayer?: (
+		host: HTMLElement,
+		onLost?: () => void,
+	) => Ribbons | null;
+	createSpaceLayer?: (host: HTMLElement, onLost?: () => void) => Space | null;
+	createTrainLayer?: (host: HTMLElement, onLost?: () => void) => Train | null;
+}) {
+	const host = useRef<HTMLDivElement>(null);
+	/** Theme controls make way for the view panel. */
+	const [adjusting, setAdjusting] = useState(false);
+	// The panel goes away with the stage's controls; closed or not, it no longer hides anything.
+	if (adjusting && !(interactive && active)) setAdjusting(false);
+	const [view, setView] = useState(() =>
+		readAvatarView(
+			kind,
+			shaders?.map((shader) => shader.id),
+		),
+	);
+	const viewRef = useRef(view);
+	const { background, setPicking } = usePickedColor(backdrop);
 	const redraw = useRef<(() => void) | undefined>(undefined);
 	const lightColor = useRef(background);
 	useEffect(() => {
 		lightColor.current = background;
 		redraw.current?.();
 	}, [background]);
-	// null: the ribbons are not the chosen theme.
-	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
-	const voyaging = theme?.kind === "space";
-	const latest = useRef({ cue, phase, strength, voyaging });
-	// With reduced motion the loop rests between changes; a change the layers show starts it again.
+	const { inputs, changeGlobe } = useStageInputs(
+		theme,
+		cue,
+		phase,
+		interactive && active && !adjusting,
+	);
+	const { scenery, globe, globeInteractive } = inputs;
+	const latest = useRef(inputs);
+	// With reduced motion the loop rests between changes. Wake it for new controls or a cue.
 	const wake = useRef<(() => void) | undefined>(undefined);
 	useEffect(() => {
-		latest.current = { cue, phase, strength, voyaging };
+		latest.current = inputs;
 		wake.current?.();
-	}, [cue, phase, strength, voyaging]);
+	}, [inputs]);
 	useEffect(() => {
 		saveAvatarView(view, kind);
 		viewRef.current = view;
@@ -261,7 +401,11 @@ export function AvatarStage({
 			() => createRibbonLayer(element, woken),
 			unlit,
 		);
-		const spaceLayer = keepLayer(() => createSpaceLayer(element, woken), unlit);
+		const scenes = keepScenery(element, woken, lend, {
+			space: createSpaceLayer,
+			train: createTrainLayer,
+			globe: () => createSnowGlobe(element, woken, changeGlobe),
+		});
 		/** The ribbons share the model's loop and never take it down with them. */
 		const drawRibbons = (timestamp: number, mouth: number) => {
 			const { cue, phase, strength } = latest.current;
@@ -279,21 +423,10 @@ export function AvatarStage({
 				return moving;
 			});
 		};
-		const drawSpace = (timestamp: number) => {
-			if (!latest.current.voyaging) {
-				spaceLayer.drop();
-				return false;
-			}
-			return spaceLayer.draw((layer) => {
-				const moving = layer.render(timestamp / 1000, reduced.matches);
-				lend(layer.light);
-				return moving;
-			});
-		};
 		const release = () => {
 			stop();
 			ribbonLayer.drop();
-			spaceLayer.drop();
+			scenes.drop();
 			observer?.disconnect();
 			model?.canvas.removeEventListener("webglcontextlost", lost);
 			model?.dispose();
@@ -339,7 +472,14 @@ export function AvatarStage({
 			}
 			// The layers behind move on every frame the display gives; the model keeps its own pace.
 			if (due || (travelling && !reduced.matches))
-				travelling = drawSpace(timestamp);
+				travelling = scenes.draw(
+					latest.current.scenery,
+					timestamp / 1000,
+					reduced.matches,
+					latest.current.train,
+					latest.current.globe,
+					latest.current.globeInteractive,
+				);
 			if (due || (glowing && !reduced.matches))
 				glowing = drawRibbons(timestamp, mouth);
 			// A still model whose light the ribbons changed is drawn once more.
@@ -358,13 +498,10 @@ export function AvatarStage({
 		};
 		redraw.current = sync;
 		wake.current = () => {
-			const { strength, voyaging } = latest.current;
+			const { strength, scenery } = latest.current;
+			const made = ribbonLayer.made || scenes.made;
 			// Turning a layer off also needs one frame, to take it away.
-			if (
-				!model ||
-				!(ribbonLayer.made || strength || spaceLayer.made || voyaging)
-			)
-				return;
+			if (!model || !(made || strength || scenery)) return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
 			glowing = true;
 			if (!frame) frame = requestAnimationFrame(draw);
@@ -380,7 +517,7 @@ export function AvatarStage({
 				model.canvas.addEventListener("webglcontextlost", lost);
 				observer = new ResizeObserver(() => {
 					model?.resize();
-					spaceLayer.made?.resize();
+					scenes.made?.resize();
 					ribbonLayer.made?.resize();
 					sync();
 				});
@@ -401,7 +538,14 @@ export function AvatarStage({
 			document.removeEventListener("visibilitychange", sync);
 			reduced.removeEventListener("change", sync);
 		};
-	}, [active, createModel, createRibbonLayer, createSpaceLayer]);
+	}, [
+		active,
+		createModel,
+		createRibbonLayer,
+		createSpaceLayer,
+		createTrainLayer,
+		changeGlobe,
+	]);
 	return (
 		<div
 			className="avatar-background"
@@ -433,8 +577,25 @@ export function AvatarStage({
 					}}
 					backdrop={backdrop}
 					theme={theme}
+					onOpenChange={setAdjusting}
 				/>
 			)}
+			{globeInteractive && (
+				<SnowGlobeControls view={globe} onChange={changeGlobe} />
+			)}
+			{interactive &&
+				active &&
+				!adjusting &&
+				scenery === "train" &&
+				theme?.train &&
+				theme.onTrain && (
+					<TrainControls
+						choice={theme.train}
+						onChange={theme.onTrain}
+						onReset={() => theme.onTrainReset?.()}
+						error={theme.trainError}
+					/>
+				)}
 		</div>
 	);
 }

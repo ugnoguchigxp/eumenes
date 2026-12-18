@@ -61,6 +61,9 @@ const settings: Settings = {
 		avatarBackdropImageId: null,
 		avatarTheme: "ribbons",
 		avatarRibbons: "subtle",
+		trainTime: "auto",
+		trainSeason: "auto",
+		trainWeather: "fine",
 		subtitles: { enabled: false, style: "netflix", size: "large" },
 	},
 };

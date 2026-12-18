@@ -163,6 +163,8 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 	const choices = [
 		["none", "standard"],
 		["space", "rich"],
+		["train", "standard"],
+		["snow-globe", "rich"],
 		["ribbons", "subtle"],
 	] as const;
 	for (const [theme, strength] of choices) {
@@ -194,6 +196,103 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 		{ avatarRibbons: "strong" },
 		{ avatarRibbons: 1 },
 		{ avatarSpace: true },
+	])
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, ...general },
+			}).success,
+		).toBe(false);
+});
+test("the train window's time, season and weather default to auto, auto and fine, persist, and reject other values", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	expect(original.general).toMatchObject({
+		trainTime: "auto",
+		trainSeason: "auto",
+		trainWeather: "fine",
+	});
+	const older: { general: Record<string, unknown> } = structuredClone(original);
+	delete older.general.trainTime;
+	delete older.general.trainSeason;
+	delete older.general.trainWeather;
+	expect(settingsSchema.parse(older).general).toMatchObject({
+		trainTime: "auto",
+		trainSeason: "auto",
+		trainWeather: "fine",
+	});
+	const times = [
+		"auto",
+		"dawn",
+		"morning",
+		"day",
+		"evening",
+		"sunset",
+		"dusk",
+		"night",
+		"midnight",
+	] as const;
+	const seasons = ["auto", "spring", "summer", "autumn", "winter"] as const;
+	const weathers = [
+		"clear",
+		"fine",
+		"cloudy",
+		"drizzle",
+		"rain",
+		"fog",
+		"snow",
+	] as const;
+	for (const trainTime of times)
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, trainTime },
+			}).success,
+		).toBe(true);
+	for (const trainSeason of seasons)
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, trainSeason },
+			}).success,
+		).toBe(true);
+	for (const trainWeather of weathers)
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, trainWeather },
+			}).success,
+		).toBe(true);
+	const settings = h.settings.get();
+	settings.general.avatarTheme = "none";
+	settings.general.trainTime = "sunset";
+	settings.general.trainSeason = "winter";
+	settings.general.trainWeather = "snow";
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: settings.revision,
+		settings,
+		keys: [],
+	});
+	const reopened = (
+		await createSettings(h.store, { dbPath: h.dbPath, env: {} })
+	).get().general;
+	// The choice is kept while another theme is chosen.
+	expect(reopened).toMatchObject({
+		avatarTheme: "none",
+		trainTime: "sunset",
+		trainSeason: "winter",
+		trainWeather: "snow",
+	});
+	for (const general of [
+		{ trainTime: "" },
+		{ trainTime: "noon" },
+		{ trainTime: null },
+		{ trainSeason: "rainy" },
+		{ trainSeason: 1 },
+		{ trainWeather: "auto" },
+		{ trainWeather: "storm" },
+		{ trainWeather: null },
 	])
 		expect(
 			settingsSchema.safeParse({

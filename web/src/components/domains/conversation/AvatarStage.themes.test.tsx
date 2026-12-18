@@ -1,0 +1,660 @@
+import {
+	act,
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AvatarStage } from "./AvatarStage";
+import { readAssistantMouth } from "../../../domains/audio";
+import { defaultTrainChoice, type TrainChoice } from "../../../domains/avatar";
+
+/** The themes behind the model: the ribbons of light, the voyage through space and the train window. */
+const createTestModel = vi.fn<Parameters<typeof AvatarStage>[0]["createModel"]>(
+	async () => ({
+		canvas: document.createElement("canvas"),
+		resize: vi.fn(),
+		dispose: vi.fn(),
+		render: vi.fn(),
+	}),
+);
+const modelProps = { kind: "glb-maid", createModel: createTestModel } as const;
+vi.mock("../../../domains/audio", () => ({ readAssistantMouth: vi.fn() }));
+
+beforeEach(() => localStorage.clear());
+
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+/** The layers behind the model as the background drives them: one render per drawn frame. */
+async function ribbonFixture(reduced = false) {
+	vi.clearAllMocks();
+	let draw: FrameRequestCallback | undefined;
+	let pending = 0;
+	let time = performance.now();
+	vi.stubGlobal(
+		"requestAnimationFrame",
+		vi.fn((next: FrameRequestCallback) => {
+			draw = next;
+			pending++;
+			return pending;
+		}),
+	);
+	vi.stubGlobal("cancelAnimationFrame", vi.fn());
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
+	vi.stubGlobal("matchMedia", () => ({
+		matches: reduced,
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	}));
+	const model = {
+		canvas: document.createElement("canvas"),
+		resize: vi.fn(),
+		dispose: vi.fn(),
+		render: vi.fn(),
+	};
+	const layer = {
+		resize: vi.fn(),
+		light: new Float32Array(4),
+		lost: false,
+		render: vi.fn(() => false),
+		dispose: vi.fn(),
+	};
+	const createRibbonLayer = vi.fn(() => layer);
+	const space = {
+		resize: vi.fn(),
+		lost: false,
+		light: new Float32Array(4),
+		render: vi.fn(() => false),
+		depart: vi.fn(),
+		dispose: vi.fn(),
+	};
+	const createSpaceLayer = vi.fn(() => space);
+	const train = {
+		resize: vi.fn(),
+		lost: false,
+		light: new Float32Array(4),
+		render: vi.fn(() => false),
+		environment: vi.fn(),
+		dispose: vi.fn(),
+	};
+	const createTrainLayer = vi.fn(() => train);
+	const createModel = vi.fn(async () => model);
+	vi.mocked(readAssistantMouth).mockReturnValue(0.35);
+	const onChange = vi.fn();
+	const onKind = vi.fn();
+	const onTrain = vi.fn();
+	const onTrainReset = vi.fn();
+	/** The theme: none ("off"), the voyage through space, the train window, or the ribbons at a strength. */
+	const element = (
+		choice: "off" | "space" | "train" | "subtle" | "standard" | "rich",
+		rest: Partial<Parameters<typeof AvatarStage>[0]> = {},
+		/** What the settings hold for the train window. */
+		saved: TrainChoice = defaultTrainChoice,
+	) => (
+		<AvatarStage
+			kind="glb-maid"
+			active
+			createModel={createModel}
+			createRibbonLayer={createRibbonLayer}
+			createSpaceLayer={createSpaceLayer}
+			createTrainLayer={createTrainLayer}
+			theme={{
+				kind:
+					choice === "off"
+						? "none"
+						: choice === "space" || choice === "train"
+							? choice
+							: "ribbons",
+				ribbons:
+					choice === "off" || choice === "space" || choice === "train"
+						? "subtle"
+						: choice,
+				onKind,
+				onRibbons: onChange,
+				train: saved,
+				onTrain,
+				onTrainReset,
+			}}
+			{...rest}
+		/>
+	);
+	return {
+		model,
+		layer,
+		createRibbonLayer,
+		space,
+		createSpaceLayer,
+		train,
+		createTrainLayer,
+		onChange,
+		onKind,
+		onTrain,
+		onTrainReset,
+		element,
+		/** Frames asked for since the last call. */
+		asked: () => {
+			const count = pending;
+			pending = 0;
+			return count;
+		},
+		step: () => act(() => draw?.((time += 1000))),
+		/** The display's next frame, sooner than the model's own pace asks for. */
+		blink: () => act(() => draw?.((time += 8))),
+	};
+}
+
+test("the ribbons share the model's loop and are told the feeling, tone, loudness and state", async () => {
+	const { model, layer, createRibbonLayer, element, step } =
+		await ribbonFixture();
+	const view = render(element("subtle", { phase: "thinking" }));
+	await waitFor(() => expect(layer.render).toHaveBeenCalled());
+	expect(createRibbonLayer).toHaveBeenCalledTimes(1);
+	expect(layer.render).toHaveBeenLastCalledWith(
+		expect.any(Number),
+		{
+			emotion: undefined,
+			tone: undefined,
+			// The mouth is moving without a cue (a live voice): that is the agent speaking.
+			expressing: true,
+			speaking: true,
+			utterance: undefined,
+			phase: "thinking",
+			level: 0.5,
+			anchor: 0.5,
+			still: false,
+		},
+		"subtle",
+	);
+	view.rerender(
+		element("rich", {
+			phase: "listening",
+			cue: {
+				key: "voice:1:0",
+				gestureKey: "voice:1",
+				motion: "joyful",
+				emotion: "joy",
+				tone: "bright",
+				speaking: false,
+			},
+		}),
+	);
+	await step();
+	expect(layer.render).toHaveBeenLastCalledWith(
+		expect.any(Number),
+		expect.objectContaining({
+			emotion: "joy",
+			tone: "bright",
+			expressing: true,
+			speaking: false,
+			utterance: "voice:1",
+			phase: "listening",
+		}),
+		"rich",
+	);
+	// A reply that is only shown is silent, whatever its gesture is called and however the mouth reads.
+	view.rerender(
+		element("rich", {
+			cue: { key: "message:9", motion: "speaking", emotion: "joy" },
+		}),
+	);
+	await step();
+	expect(layer.render).toHaveBeenLastCalledWith(
+		expect.any(Number),
+		expect.objectContaining({ expressing: true, speaking: false }),
+		"rich",
+	);
+	// One frame, one drawing of each.
+	expect(layer.render).toHaveBeenCalledTimes(model.render.mock.calls.length);
+	// A failing layer is dropped without taking the model's loop down.
+	layer.render.mockImplementation(() => {
+		throw new Error("lost");
+	});
+	await step();
+	expect(layer.dispose).toHaveBeenCalledTimes(1);
+	const drawn = model.render.mock.calls.length;
+	await step();
+	expect(model.render).toHaveBeenCalledTimes(drawn + 1);
+	expect(createRibbonLayer).toHaveBeenCalledTimes(1);
+	expect(
+		document.querySelector<HTMLElement>(".avatar-background")!.dataset
+			.avatarState,
+	).toBe("ready");
+});
+
+test('"なし" makes no ribbons, removes them when chosen later, and unmounting releases them', async () => {
+	const { layer, createRibbonLayer, element, step } = await ribbonFixture();
+	const view = render(element("off"));
+	await step();
+	expect(createRibbonLayer).not.toHaveBeenCalled();
+	view.rerender(element("standard"));
+	await step();
+	expect(createRibbonLayer).toHaveBeenCalledTimes(1);
+	view.rerender(element("off"));
+	await step();
+	expect(layer.dispose).toHaveBeenCalledTimes(1);
+	const drawn = layer.render.mock.calls.length;
+	await step();
+	expect(layer.render).toHaveBeenCalledTimes(drawn);
+	view.rerender(element("subtle"));
+	await step();
+	expect(createRibbonLayer).toHaveBeenCalledTimes(2);
+	view.unmount();
+	expect(layer.dispose).toHaveBeenCalledTimes(2);
+});
+
+test("with reduced motion the loop runs only while the ribbons' colour is changing, and the model is drawn once", async () => {
+	const { model, layer, element, asked, step } = await ribbonFixture(true);
+	layer.render.mockReturnValue(true);
+	const view = render(element("standard"));
+	await waitFor(() => expect(layer.render).toHaveBeenCalled());
+	expect(layer.render).toHaveBeenLastCalledWith(
+		expect.any(Number),
+		expect.objectContaining({ still: true, level: 0, expressing: false }),
+		"standard",
+	);
+	expect(model.render).toHaveBeenCalledTimes(1);
+	expect(asked()).toBe(1);
+	await step();
+	await step();
+	expect(layer.render).toHaveBeenCalledTimes(3);
+	expect(model.render).toHaveBeenCalledTimes(1);
+	layer.render.mockReturnValue(false);
+	asked();
+	await step();
+	expect(asked()).toBe(0);
+	// A new feeling starts the loop again; nothing else does.
+	view.rerender(
+		element("standard", {
+			cue: { key: "message:1", motion: "joyful", emotion: "joy" },
+		}),
+	);
+	expect(asked()).toBe(1);
+	await step();
+	expect(layer.render).toHaveBeenLastCalledWith(
+		expect.any(Number),
+		expect.objectContaining({ emotion: "joy", still: true }),
+		"standard",
+	);
+	expect(model.render).toHaveBeenCalledTimes(1);
+});
+
+test("the theme behind the model is one choice in the panel, apart from the colour and the image", async () => {
+	const { onChange, onKind, element } = await ribbonFixture();
+	const onReset = vi.fn();
+	const backdrop = {
+		url: "/image.png",
+		color: "#123456",
+		busy: false,
+		onPick: vi.fn(),
+		onClear: vi.fn(),
+		onColor: vi.fn(async () => true),
+		onReset,
+	};
+	const pressed = (group: HTMLElement) =>
+		Array.from(
+			group.querySelectorAll(
+				":scope > div:first-of-type button, :scope > button",
+			),
+			(button) => [button.textContent, button.getAttribute("aria-pressed")],
+		);
+	const view = render(element("subtle", { interactive: true, backdrop }));
+	const group = screen.getByRole("group", { name: "背景テーマ" });
+	expect(pressed(group)).toEqual([
+		["なし", "false"],
+		["光のリボン", "true"],
+		["宇宙旅行", "false"],
+		["車窓", "false"],
+		["スノードーム", "false"],
+	]);
+	// Not inside the background's own section.
+	expect(screen.getByRole("group", { name: "背景" }).contains(group)).toBe(
+		false,
+	);
+	// The ribbons' strength shows with the ribbons.
+	const strength = screen.getByRole("group", { name: "光のリボンの強さ" });
+	expect(group.contains(strength)).toBe(true);
+	expect(pressed(strength)).toEqual([
+		["控えめ", "true"],
+		["標準", "false"],
+		["豊か", "false"],
+	]);
+	fireEvent.click(screen.getByRole("button", { name: "豊か" }));
+	expect(onChange).toHaveBeenCalledExactlyOnceWith("rich");
+	fireEvent.click(screen.getByRole("button", { name: "宇宙旅行" }));
+	expect(onKind).toHaveBeenCalledExactlyOnceWith("space");
+	fireEvent.click(screen.getByRole("button", { name: "既定の背景" }));
+	expect(onReset).toHaveBeenCalledTimes(1);
+	expect(onChange).toHaveBeenCalledTimes(1);
+	expect(onKind).toHaveBeenCalledTimes(1);
+	// Another theme has no strength to choose.
+	view.rerender(element("space", { interactive: true, backdrop }));
+	expect(
+		screen
+			.getByRole("button", { name: "宇宙旅行" })
+			.getAttribute("aria-pressed"),
+	).toBe("true");
+	expect(screen.queryByRole("group", { name: "光のリボンの強さ" })).toBeNull();
+	// Without a theme to choose the panel has no such section.
+	view.rerender(
+		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
+	);
+	expect(screen.queryByRole("group", { name: "背景テーマ" })).toBeNull();
+});
+
+/** The two themes that cover the area: the voyage through space and the train window. */
+const sceneries = [
+	["the voyage through space", "space"],
+	["the train window", "train"],
+] as const;
+const sceneOf = (
+	fixture: Awaited<ReturnType<typeof ribbonFixture>>,
+	choice: "space" | "train",
+) =>
+	choice === "space"
+		? { scene: fixture.space, create: fixture.createSpaceLayer }
+		: { scene: fixture.train, create: fixture.createTrainLayer };
+
+test.each(sceneries)(
+	"%s and the ribbons are never drawn together, and each is released when the other is chosen",
+	async (_, choice) => {
+		const fixture = await ribbonFixture();
+		const { layer, createRibbonLayer, element, step } = fixture;
+		const { scene, create } = sceneOf(fixture, choice);
+		const view = render(element(choice));
+		await waitFor(() => expect(scene.render).toHaveBeenCalled());
+		expect(create).toHaveBeenCalledTimes(1);
+		expect(createRibbonLayer).not.toHaveBeenCalled();
+		// It follows nothing but the clock, and whether motion is reduced.
+		expect(scene.render).toHaveBeenLastCalledWith(expect.any(Number), false);
+		view.rerender(element("standard"));
+		await step();
+		expect(scene.dispose).toHaveBeenCalledTimes(1);
+		expect(createRibbonLayer).toHaveBeenCalledTimes(1);
+		const drawn = scene.render.mock.calls.length;
+		await step();
+		expect(scene.render).toHaveBeenCalledTimes(drawn);
+		view.rerender(element(choice));
+		await step();
+		expect(layer.dispose).toHaveBeenCalledTimes(1);
+		expect(create).toHaveBeenCalledTimes(2);
+		view.rerender(element("off"));
+		await step();
+		expect(scene.dispose).toHaveBeenCalledTimes(2);
+		view.rerender(element(choice));
+		await step();
+		view.unmount();
+		expect(scene.dispose).toHaveBeenCalledTimes(3);
+		expect(layer.dispose).toHaveBeenCalledTimes(1);
+	},
+);
+
+test.each(sceneries)(
+	"%s moves on every frame of the display, rests with reduced motion, and is made again after a lost context",
+	async (_, choice) => {
+		const fixture = await ribbonFixture();
+		const { model, element, step, blink } = fixture;
+		const { scene, create } = sceneOf(fixture, choice);
+		scene.render.mockReturnValue(true);
+		render(element(choice));
+		await waitFor(() => expect(scene.render).toHaveBeenCalled());
+		await step();
+		const models = model.render.mock.calls.length;
+		const drawn = scene.render.mock.calls.length;
+		await blink();
+		await blink();
+		expect(model.render).toHaveBeenCalledTimes(models);
+		expect(scene.render).toHaveBeenCalledTimes(drawn + 2);
+		const state = scene;
+		state.lost = true;
+		await step();
+		expect(scene.dispose).toHaveBeenCalledTimes(1);
+		expect(create).toHaveBeenCalledTimes(2);
+		cleanup();
+
+		// With reduced motion one still picture is drawn and the loop rests; choosing the theme wakes it.
+		const still = await ribbonFixture(true);
+		const stillScene = sceneOf(still, choice).scene;
+		const view = render(still.element("off"));
+		await waitFor(() => expect(still.model.render).toHaveBeenCalled());
+		still.asked();
+		view.rerender(still.element(choice));
+		expect(still.asked()).toBe(1);
+		await still.step();
+		expect(stillScene.render).toHaveBeenLastCalledWith(
+			expect.any(Number),
+			true,
+		);
+		const once = stillScene.render.mock.calls.length;
+		expect(still.asked()).toBe(0);
+		await still.blink();
+		expect(stillScene.render).toHaveBeenCalledTimes(once);
+		expect(still.model.render).toHaveBeenCalledTimes(1);
+	},
+);
+
+test("the train window and the voyage replace each other, and the window lends the figure its light", async () => {
+	const { model, space, train, element, step, onKind } = await ribbonFixture();
+	const setRibbonLight = vi.fn(() => false);
+	Object.assign(model, { setRibbonLight });
+	train.light.set([0.9, 0.8, 0.7, 0.2]);
+	const view = render(element("train", { interactive: true }));
+	await waitFor(() => expect(train.render).toHaveBeenCalled());
+	expect(setRibbonLight).toHaveBeenLastCalledWith(train.light);
+	const button = (name: string) => screen.getByRole("button", { name });
+	expect(button("車窓").getAttribute("aria-pressed")).toBe("true");
+	fireEvent.click(button("宇宙旅行"));
+	expect(onKind).toHaveBeenCalledExactlyOnceWith("space");
+	view.rerender(element("space"));
+	await step();
+	expect(train.dispose).toHaveBeenCalledTimes(1);
+	expect(space.render).toHaveBeenCalled();
+	view.rerender(element("train"));
+	await step();
+	expect(space.dispose).toHaveBeenCalledTimes(1);
+	expect(setRibbonLight).toHaveBeenLastCalledWith(train.light);
+});
+
+test("a 3D figure picks up the ribbons' light, and a still one is drawn again only when that light changed", async () => {
+	const { model, layer, element, asked, step } = await ribbonFixture(true);
+	layer.light.set([1, 0.85, 0.3, 0.6]);
+	const lit = layer;
+	const setRibbonLight = vi.fn(() => true);
+	Object.assign(model, { setRibbonLight });
+	const view = render(element("standard", { kind: "glb-maid" }));
+	await waitFor(() => expect(lit.render).toHaveBeenCalled());
+	expect(setRibbonLight).toHaveBeenLastCalledWith(layer.light);
+	expect(model.render).toHaveBeenCalledTimes(1);
+	// The lights changed: one more frame draws the still figure under them.
+	expect(asked()).toBe(1);
+	setRibbonLight.mockReturnValue(false);
+	await step();
+	expect(model.render).toHaveBeenCalledTimes(2);
+	expect(asked()).toBe(0);
+	// Turning the ribbons off takes their light off the figure as well.
+	setRibbonLight.mockReturnValue(true);
+	view.rerender(element("off", { kind: "glb-maid" }));
+	await step();
+	expect(setRibbonLight).toHaveBeenLastCalledWith(null);
+	expect(lit.dispose).toHaveBeenCalledTimes(1);
+	setRibbonLight.mockReturnValue(false);
+	await step();
+	expect(model.render).toHaveBeenCalledTimes(3);
+	expect(asked()).toBe(2);
+});
+
+test("ribbons whose context was lost are made again, a few times at most", async () => {
+	const { layer, createRibbonLayer, element, step } = await ribbonFixture();
+	const state = layer;
+	render(element("standard"));
+	await waitFor(() => expect(layer.render).toHaveBeenCalled());
+	expect(createRibbonLayer).toHaveBeenCalledTimes(1);
+	state.lost = true;
+	await step();
+	expect(layer.dispose).toHaveBeenCalledTimes(1);
+	expect(createRibbonLayer).toHaveBeenCalledTimes(2);
+	// A browser that keeps taking the context away is left alone after three more tries.
+	for (let i = 0; i < 6; i++) await step();
+	expect(createRibbonLayer).toHaveBeenCalledTimes(4);
+	const drawn = layer.render.mock.calls.length;
+	await step();
+	expect(layer.render).toHaveBeenCalledTimes(drawn);
+});
+
+test("with reduced motion a lost context wakes the resting loop, which makes the ribbons again", async () => {
+	const { layer, createRibbonLayer, element, asked, step } =
+		await ribbonFixture(true);
+	const state = layer;
+	render(element("standard"));
+	await waitFor(() => expect(layer.render).toHaveBeenCalled());
+	// Settled: nothing asks for another frame.
+	expect(asked()).toBe(0);
+	const onLost = (
+		createRibbonLayer.mock.calls[0] as unknown as [HTMLElement, () => void]
+	)[1];
+	state.lost = true;
+	act(() => onLost());
+	expect(asked()).toBe(1);
+	await step();
+	expect(layer.dispose).toHaveBeenCalledTimes(1);
+	expect(createRibbonLayer).toHaveBeenCalledTimes(2);
+});
+
+test("ribbons that have drawn well for a while are forgiven an old loss", async () => {
+	const { layer, createRibbonLayer, element, step } = await ribbonFixture();
+	const state = layer;
+	render(element("standard"));
+	await waitFor(() => expect(layer.render).toHaveBeenCalled());
+	state.lost = true;
+	await step();
+	expect(createRibbonLayer).toHaveBeenCalledTimes(2);
+	state.lost = false;
+	for (let i = 0; i < 241; i++) await step();
+	// A later loss gets the full three tries again, not the two that were left.
+	state.lost = true;
+	for (let i = 0; i < 6; i++) await step();
+	expect(createRibbonLayer).toHaveBeenCalledTimes(5);
+});
+
+test("the ribbons fly on every frame of the display while the model keeps its own pace, except with reduced motion", async () => {
+	const { model, layer, element, step, blink } = await ribbonFixture();
+	layer.render.mockReturnValue(true);
+	render(element("standard"));
+	await waitFor(() => expect(layer.render).toHaveBeenCalled());
+	await step();
+	const models = model.render.mock.calls.length;
+	const ribbons = layer.render.mock.calls.length;
+	await blink();
+	await blink();
+	expect(model.render).toHaveBeenCalledTimes(models);
+	expect(layer.render).toHaveBeenCalledTimes(ribbons + 2);
+	cleanup();
+
+	const still = await ribbonFixture(true);
+	still.layer.render.mockReturnValue(true);
+	render(still.element("standard"));
+	await waitFor(() => expect(still.layer.render).toHaveBeenCalled());
+	const drawn = still.layer.render.mock.calls.length;
+	await still.blink();
+	expect(still.layer.render).toHaveBeenCalledTimes(drawn);
+});
+
+test("a 3D figure picks up the light of the voyage's star, and gives it back when another theme is chosen", async () => {
+	const { model, space, element, step } = await ribbonFixture();
+	space.light.set([0.8, 0.7, 0.5, 0.3]);
+	const setRibbonLight = vi.fn(() => false);
+	Object.assign(model, { setRibbonLight });
+	const view = render(element("space", { kind: "glb-maid" }));
+	await waitFor(() => expect(space.render).toHaveBeenCalled());
+	expect(setRibbonLight).toHaveBeenLastCalledWith(space.light);
+	view.rerender(element("off", { kind: "glb-maid" }));
+	await step();
+	expect(setRibbonLight).toHaveBeenLastCalledWith(null);
+	expect(space.dispose).toHaveBeenCalledTimes(1);
+});
+
+test("the train window's controls show only for that theme, in the interactive stage", async () => {
+	const { element, onTrain, onTrainReset } = await ribbonFixture();
+	const controls = () =>
+		screen.queryByRole("button", { name: "車窓の時刻・季節・天候" });
+	const view = render(element("train", { interactive: true }));
+	await waitFor(() => expect(controls()).not.toBeNull());
+	fireEvent.click(controls() as HTMLElement);
+	fireEvent.click(screen.getByRole("radio", { name: "夕焼け" }));
+	expect(onTrain).toHaveBeenCalledExactlyOnceWith({ time: "sunset" });
+	// The view panel open: the train's button makes way for it, and comes back when it closes.
+	const panel = document.querySelector(
+		"details.avatar-view-controls",
+	) as HTMLDetailsElement;
+	panel.open = true;
+	fireEvent(panel, new Event("toggle"));
+	expect(controls()).toBeNull();
+	panel.open = false;
+	fireEvent(panel, new Event("toggle"));
+	expect(controls()).not.toBeNull();
+	for (const choice of ["off", "space", "subtle"] as const) {
+		view.rerender(element(choice, { interactive: true }));
+		expect(controls()).toBeNull();
+	}
+	view.rerender(element("train"));
+	expect(controls()).toBeNull();
+	// No handler for it: the stage has no control for it either.
+	view.rerender(
+		<AvatarStage
+			{...modelProps}
+			active
+			interactive
+			theme={{
+				kind: "train",
+				ribbons: "subtle",
+				onKind: vi.fn(),
+				onRibbons: vi.fn(),
+			}}
+		/>,
+	);
+	expect(controls()).toBeNull();
+	expect(onTrainReset).not.toHaveBeenCalled();
+});
+
+test("the stage hands the saved choice to the train window on every frame, and a changed one wakes a resting loop", async () => {
+	const { train, element, step, asked, model } = await ribbonFixture(true);
+	const chosen: TrainChoice = {
+		time: "dusk",
+		season: "winter",
+		weather: "snow",
+	};
+	const view = render(element("train", {}, chosen));
+	await waitFor(() => expect(train.render).toHaveBeenCalled());
+	expect(train.environment).toHaveBeenLastCalledWith(chosen);
+	// It is told before it draws.
+	expect(
+		train.environment.mock.invocationCallOrder[0] ?? Infinity,
+	).toBeLessThan(train.render.mock.invocationCallOrder[0] ?? 0);
+	await step();
+	const told = train.environment.mock.calls.length;
+	expect(told).toBe(train.render.mock.calls.length);
+	asked();
+	const next: TrainChoice = { time: "dawn", season: "spring", weather: "fog" };
+	view.rerender(element("train", {}, next));
+	expect(asked()).toBe(1);
+	await step();
+	expect(train.environment).toHaveBeenLastCalledWith(next);
+	expect(model.render).toHaveBeenCalledTimes(1);
+	// The layer is not told while another theme is chosen, and the choice stays with the settings.
+	view.rerender(element("off", {}, next));
+	await step();
+	const drawn = train.environment.mock.calls.length;
+	await step();
+	expect(train.environment).toHaveBeenCalledTimes(drawn);
+});

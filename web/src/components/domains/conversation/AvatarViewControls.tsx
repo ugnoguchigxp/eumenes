@@ -18,6 +18,8 @@ const themeChoices: readonly { id: AvatarTheme["kind"]; label: string }[] = [
 	{ id: "none", label: "なし" },
 	{ id: "ribbons", label: "光のリボン" },
 	{ id: "space", label: "宇宙旅行" },
+	{ id: "train", label: "車窓" },
+	{ id: "snow-globe", label: "スノードーム" },
 ];
 const ribbonChoices: readonly { id: AvatarTheme["ribbons"]; label: string }[] =
 	[
@@ -35,6 +37,7 @@ export function AvatarViewControls({
 	onBackgroundReset,
 	backdrop,
 	theme,
+	onOpenChange,
 }: {
 	shaders?: readonly AvatarShaderOption[];
 	view: AvatarView;
@@ -46,9 +49,14 @@ export function AvatarViewControls({
 	backdrop?: AvatarBackdrop;
 	/** Its own choice: the colour, the image and "既定の背景" never change it. */
 	theme?: AvatarTheme;
+	/** Told when the panel opens or closes, so other controls can make way. */
+	onOpenChange?: (open: boolean) => void;
 }) {
 	return (
-		<details className="avatar-view-controls">
+		<details
+			className="avatar-view-controls"
+			onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
+		>
 			<summary>モデルの表示調整</summary>
 			<div className="avatar-view-fields">
 				<label>

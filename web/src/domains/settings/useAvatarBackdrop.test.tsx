@@ -174,3 +174,56 @@ test("the theme and the ribbons' strength are saved as their own choice, and the
 	await act(() => hook.result.current.theme.selectKind("none"));
 	await waitFor(() => expect(hook.result.current.theme.kind).toBe("none"));
 });
+
+test("the train window's picks made one after another are all kept, saved on the latest revision", async () => {
+	const saved = settingsFixture();
+	let release: () => void = () => {};
+	const client = {
+		identity: "test",
+		settings: vi.fn(async () => saved),
+		applySettings: vi.fn(
+			async (input: { settings: Settings; expectedRevision: number }) => {
+				// The first save is slow: the second pick arrives while it is on its way.
+				if (input.expectedRevision === saved.revision)
+					await new Promise<void>((done) => {
+						release = done;
+					});
+				return { ...input.settings, revision: input.expectedRevision + 1 };
+			},
+		),
+	};
+	const queries = new QueryClient();
+	const hook = renderHook(() => useAvatarTheme(client as never), {
+		wrapper: ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+		),
+	});
+	await waitFor(() => expect(hook.result.current.ready).toBe(true));
+	await act(() => hook.result.current.selectTrain({ time: "night" }));
+	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(1));
+	await act(() => hook.result.current.selectTrain({ weather: "rain" }));
+	// Both show at once.
+	expect(hook.result.current.train).toMatchObject({
+		time: "night",
+		weather: "rain",
+	});
+	act(() => release());
+	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(2));
+	const second = client.applySettings.mock.calls[1]?.[0] as {
+		expectedRevision: number;
+		settings: Settings;
+	};
+	expect(second.expectedRevision).toBe(saved.revision + 1);
+	expect(second.settings.general).toMatchObject({
+		trainTime: "night",
+		trainWeather: "rain",
+	});
+	await waitFor(() =>
+		expect(hook.result.current.train).toEqual({
+			time: "night",
+			season: "auto",
+			weather: "rain",
+		}),
+	);
+	expect(hook.result.current.busy).toBe(false);
+});

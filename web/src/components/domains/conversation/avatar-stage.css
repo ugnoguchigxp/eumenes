@@ -29,9 +29,11 @@
 	width: 100%;
 	height: 100%;
 }
-/* DOM order above the image: sky, ships, ribbons, then the figure. */
+/* DOM order above the image: sky (or the train window), ships, ribbons, then the figure. */
 .avatar-background canvas.avatar-space,
-.avatar-background canvas.avatar-space-models {
+.avatar-background canvas.avatar-space-models,
+.avatar-background canvas.avatar-train,
+.avatar-background canvas.avatar-snow-globe {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
@@ -172,4 +174,241 @@ fieldset.avatar-view-actions {
 	color: #c4cede;
 	font-size: 12px;
 	text-shadow: 0 0 3px #000c;
+}
+
+/* The train window's own control: a small round button at the right edge, a quiet panel to its left. */
+.train-controls {
+	position: absolute;
+	right: max(12px, env(safe-area-inset-right));
+	top: 60%;
+	pointer-events: auto;
+	color: rgba(255, 255, 255, 0.85);
+	font-size: 12px;
+}
+.train-controls-button {
+	display: grid;
+	grid-template-columns: repeat(2, 11px);
+	justify-content: center;
+	align-content: center;
+	gap: 1px 2px;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.35);
+	color: inherit;
+	cursor: pointer;
+	opacity: 0.45;
+	transition: opacity 0.2s;
+}
+.train-controls-button > svg:last-child {
+	grid-column: 1 / -1;
+	justify-self: center;
+}
+.train-controls-button:hover,
+.train-controls-button:focus-visible,
+.train-controls-button[aria-expanded="true"] {
+	opacity: 1;
+}
+.train-controls-panel {
+	position: absolute;
+	right: calc(100% + 8px);
+	top: 16px;
+	transform: translateY(-50%);
+	box-sizing: border-box;
+	width: 220px;
+	max-height: 70vh;
+	overflow: auto;
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	border-radius: 12px;
+	background: rgba(0, 0, 0, 0.55);
+	-webkit-backdrop-filter: blur(10px);
+	backdrop-filter: blur(10px);
+}
+.train-controls-row {
+	display: grid;
+	gap: 4px;
+}
+.train-controls-title {
+	color: rgba(255, 255, 255, 0.55);
+	font-size: 11px;
+	letter-spacing: 0.06em;
+}
+.train-controls-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.train-controls-choices label {
+	position: relative;
+	display: inline-flex;
+}
+.train-controls-choices input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+.train-controls-choices span,
+.train-controls-reset {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	min-height: 26px;
+	padding: 0 7px;
+	border: 1px solid transparent;
+	border-radius: 13px;
+	background: rgba(255, 255, 255, 0.08);
+	color: inherit;
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.train-controls-choices label:hover span,
+.train-controls-reset:hover:not(:disabled) {
+	background: rgba(255, 255, 255, 0.16);
+}
+.train-controls-choices input:checked + span {
+	border-color: rgba(255, 255, 255, 0.45);
+	background: rgba(255, 255, 255, 0.2);
+	color: #fff;
+}
+.train-controls-choices input:focus-visible + span {
+	outline: 2px solid rgba(255, 255, 255, 0.7);
+	outline-offset: 2px;
+}
+.train-controls-reset {
+	justify-content: center;
+}
+.train-controls-reset:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.train-controls-error {
+	margin: 0;
+	color: #e8c4bc;
+	font-size: 11px;
+}
+.train-controls :focus-visible {
+	outline: 2px solid rgba(255, 255, 255, 0.7);
+	outline-offset: 2px;
+}
+
+.avatar-background canvas.avatar-snow-globe.interactive {
+	pointer-events: auto;
+	cursor: grab;
+	touch-action: pan-y pinch-zoom;
+}
+.avatar-background canvas.avatar-snow-globe.interactive:active {
+	cursor: grabbing;
+}
+.snow-globe-pull-back {
+	position: absolute;
+	bottom: max(4px, env(safe-area-inset-bottom));
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 32px;
+	padding: 0 14px 0 10px;
+	border: 1px solid #ffffff55;
+	border-radius: 18px;
+	background: #071321b8;
+	color: #fff;
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: pointer;
+	pointer-events: auto;
+}
+.avatar-background:has(.snow-globe-pull-back) .avatar-view-controls {
+	bottom: calc(40px + env(safe-area-inset-bottom));
+}
+.snow-globe-pull-back:hover {
+	background: #0d172bef;
+}
+.snow-globe-controls {
+	position: absolute;
+	top: 50%;
+	right: max(12px, env(safe-area-inset-right));
+	transform: translateY(-50%);
+	pointer-events: auto;
+	color: #fff;
+	font-size: 13px;
+}
+.snow-globe-controls summary {
+	display: grid;
+	place-items: center;
+	width: 42px;
+	height: 42px;
+	cursor: pointer;
+	border: 1px solid #ffffff55;
+	border-radius: 50%;
+	background: #071321a8;
+}
+.snow-globe-controls fieldset {
+	position: absolute;
+	right: calc(100% + 8px);
+	top: 50%;
+	transform: translateY(-50%);
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	box-sizing: border-box;
+	width: min(210px, calc(100vw - 80px));
+	max-height: 70vh;
+	overflow: auto;
+	min-width: 0;
+	gap: 6px;
+	margin: 0;
+	padding: 10px;
+	background: #0d172bdf;
+	border: 1px solid #ffffff38;
+	border-radius: 12px;
+	backdrop-filter: blur(10px);
+}
+.snow-globe-controls button {
+	min-height: 36px;
+	font: inherit;
+	color: inherit;
+	background: #ffffff18;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	cursor: pointer;
+}
+.snow-globe-controls button:hover,
+.snow-globe-controls summary:hover {
+	border-color: #ffffff80;
+}
+.snow-globe-controls button[aria-pressed="true"] {
+	color: #101927;
+	background: #acd4ff;
+}
+.snow-globe-pull-back:focus-visible,
+.snow-globe-controls :focus-visible {
+	outline: 2px solid #acd4ff;
+	outline-offset: 2px;
+}
+.snow-globe-actions {
+	grid-column: 1/-1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.snow-globe-actions button {
+	flex: 1 0 45%;
+}
+@media (prefers-reduced-motion: reduce) {
+	.snow-globe-play {
+		display: none;
+	}
 }

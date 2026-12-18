@@ -18,8 +18,32 @@ export {
 	type Ribbons,
 } from "./ribbons";
 export { createSpace, type Space } from "./space";
-/** What moves behind the figure: nothing, the ribbons of light, or the voyage through space. One at a time. */
-export const avatarThemes = ["none", "ribbons", "space"] as const;
+export { createTrain, type Train } from "./train";
+export {
+	defaultTrainChoice,
+	trainSeasons,
+	trainTimes,
+	trainWeathers,
+	type TrainChoice,
+	type TrainSeason,
+	type TrainTime,
+	type TrainWeather,
+} from "./train/environment";
+export {
+	createSnowGlobe,
+	readSnowGlobeView,
+	saveSnowGlobeView,
+	snowGlobeSeasons,
+	type SnowGlobeView,
+} from "./snow-globe";
+/** One backdrop at a time. The image and colour remain independent of this choice. */
+export const avatarThemes = [
+	"none",
+	"ribbons",
+	"space",
+	"train",
+	"snow-globe",
+] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
 export const loadGlbMotions = () => import("./glb/motion");
 

@@ -1,0 +1,152 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { defaultTrainChoice, type TrainChoice } from "../../../domains/avatar";
+import { TrainControls } from "./TrainControls";
+
+afterEach(cleanup);
+
+function setup(
+	choice: TrainChoice = defaultTrainChoice,
+	error?: string | null,
+) {
+	const onChange = vi.fn();
+	const onReset = vi.fn();
+	const view = render(
+		<TrainControls
+			choice={choice}
+			onChange={onChange}
+			onReset={onReset}
+			error={error}
+		/>,
+	);
+	const toggle = () =>
+		screen.getByRole("button", { name: "車窓の時刻・季節・天候" });
+	const group = (name: string) => screen.getByRole("radiogroup", { name });
+	return { onChange, onReset, view, toggle, group };
+}
+const radios = (group: HTMLElement) =>
+	Array.from(group.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+
+test("a small button opens a panel of three radio groups with their labels", () => {
+	const { toggle, group } = setup();
+	expect(toggle().getAttribute("aria-expanded")).toBe("false");
+	expect(screen.queryByRole("radiogroup")).toBeNull();
+	fireEvent.click(toggle());
+	expect(toggle().getAttribute("aria-expanded")).toBe("true");
+	const names = (label: string) =>
+		radios(group(label)).map((radio) => radio.closest("label")?.textContent);
+	expect(names("時刻")).toEqual([
+		"自動",
+		"夜明け",
+		"朝",
+		"日中",
+		"夕方",
+		"夕焼け",
+		"薄暮",
+		"夜",
+		"深夜",
+	]);
+	expect(names("季節")).toEqual(["自動", "春", "夏", "秋", "冬"]);
+	expect(names("天候")).toEqual([
+		"快晴",
+		"晴れ",
+		"曇り",
+		"小雨",
+		"雨",
+		"霧",
+		"雪",
+	]);
+	// The saved choice is the checked one in each row.
+	const checked = (label: string) =>
+		radios(group(label))
+			.filter((radio) => radio.checked)
+			.map((radio) => radio.closest("label")?.textContent);
+	expect(checked("時刻")).toEqual(["自動"]);
+	expect(checked("季節")).toEqual(["自動"]);
+	expect(checked("天候")).toEqual(["晴れ"]);
+});
+
+test("choosing a value reports only that part, at once", () => {
+	const { toggle, onChange } = setup();
+	fireEvent.click(toggle());
+	fireEvent.click(screen.getByRole("radio", { name: "夕焼け" }));
+	expect(onChange).toHaveBeenLastCalledWith({ time: "sunset" });
+	fireEvent.click(screen.getByRole("radio", { name: "冬" }));
+	expect(onChange).toHaveBeenLastCalledWith({ season: "winter" });
+	fireEvent.click(screen.getByRole("radio", { name: "雪" }));
+	expect(onChange).toHaveBeenLastCalledWith({ weather: "snow" });
+	expect(onChange).toHaveBeenCalledTimes(3);
+});
+
+test("the three rows are separate groups, so one choice leaves the others alone", () => {
+	const { toggle, group, onChange } = setup({
+		time: "midnight",
+		season: "autumn",
+		weather: "clear",
+	});
+	fireEvent.click(toggle());
+	const sameName = (label: string) =>
+		new Set(radios(group(label)).map((radio) => radio.name)).size;
+	expect([sameName("時刻"), sameName("季節"), sameName("天候")]).toEqual([
+		1, 1, 1,
+	]);
+	const names = ["時刻", "季節", "天候"].map(
+		(label) => radios(group(label))[0]?.name,
+	);
+	expect(new Set(names).size).toBe(3);
+	// Choosing the one already chosen is no change.
+	fireEvent.click(screen.getByRole("radio", { name: "深夜" }));
+	expect(onChange).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("radio", { name: "秋" }));
+	expect(onChange).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("radio", { name: "雨" }));
+	expect(onChange).toHaveBeenCalledExactlyOnceWith({ weather: "rain" });
+});
+
+test("「自動に戻す」 resets the choice, and is idle while it already is the default", () => {
+	const first = setup({ time: "night", season: "auto", weather: "fine" });
+	fireEvent.click(first.toggle());
+	fireEvent.click(screen.getByRole("button", { name: "自動に戻す" }));
+	expect(first.onReset).toHaveBeenCalledTimes(1);
+	cleanup();
+	const second = setup();
+	fireEvent.click(second.toggle());
+	expect(
+		(screen.getByRole("button", { name: "自動に戻す" }) as HTMLButtonElement)
+			.disabled,
+	).toBe(true);
+});
+
+test("Esc and a press outside close the panel; a press inside does not", () => {
+	const { toggle } = setup();
+	fireEvent.click(toggle());
+	fireEvent.pointerDown(screen.getByRole("radio", { name: "朝" }));
+	expect(screen.queryByRole("group", { name: "車窓の設定" })).not.toBeNull();
+	fireEvent.keyDown(document, { key: "Escape" });
+	expect(screen.queryByRole("group", { name: "車窓の設定" })).toBeNull();
+	expect(document.activeElement).toBe(toggle());
+	fireEvent.click(toggle());
+	fireEvent.pointerDown(document.body);
+	expect(screen.queryByRole("group", { name: "車窓の設定" })).toBeNull();
+});
+
+test("a failed save is told inside the panel", () => {
+	const { toggle, view, onChange, onReset } = setup(
+		defaultTrainChoice,
+		"背景テーマを保存できませんでした",
+	);
+	expect(screen.queryByRole("alert")).toBeNull();
+	fireEvent.click(toggle());
+	expect(screen.getByRole("alert").textContent).toBe(
+		"背景テーマを保存できませんでした",
+	);
+	view.rerender(
+		<TrainControls
+			choice={defaultTrainChoice}
+			onChange={onChange}
+			onReset={onReset}
+			error={null}
+		/>,
+	);
+	expect(screen.queryByRole("alert")).toBeNull();
+});

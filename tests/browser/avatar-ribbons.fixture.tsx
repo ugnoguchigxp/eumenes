@@ -4,6 +4,9 @@ import GlbAvatarBackground from "../../web/src/components/domains/conversation/G
 import { AvatarStage } from "../../web/src/components/domains/conversation/AvatarStage";
 import {
 	createSpace,
+	createTrain,
+	defaultTrainChoice,
+	type TrainChoice,
 	type AvatarCue,
 	type AvatarThemeKind,
 	type RibbonStrength,
@@ -13,12 +16,14 @@ import { jump } from "../../web/src/domains/avatar/space/voyage";
 import "../../web/src/app.css";
 
 type Scene = {
+	interactive?: boolean;
 	cue: AvatarCue | null;
 	phase: "neutral" | "listening" | "thinking";
 	theme: AvatarThemeKind;
 	strength: RibbonStrength;
 	color: string | null;
 	image: string | null;
+	train: TrainChoice;
 };
 
 declare global {
@@ -52,6 +57,18 @@ function createSpaceLayer(host: HTMLElement, onLost?: () => void) {
 	return space;
 }
 
+/** The same line every time; "?hour=" fixes the local time and "?start=" the place on the line. */
+function createTrainLayer(host: HTMLElement, onLost?: () => void) {
+	const query = new URLSearchParams(location.search);
+	const hour = Number(query.get("hour") ?? 12);
+	const now = new Date(2026, 11, 18, Math.floor(hour), (hour % 1) * 60);
+	return createTrain(host, onLost, {
+		seed: Number(query.get("seed") ?? 42),
+		start: Number(query.get("start") ?? 0),
+		now: () => now,
+	});
+}
+
 type Props = Parameters<typeof GlbAvatarBackground>[0];
 /** "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in. */
 const Background = new URLSearchParams(location.search).has("glb")
@@ -61,6 +78,7 @@ const Background = new URLSearchParams(location.search).has("glb")
 				{...props}
 				createModel={createModel}
 				createSpaceLayer={createSpaceLayer}
+				createTrainLayer={createTrainLayer}
 			/>
 		);
 
@@ -72,17 +90,22 @@ function Shell() {
 		strength: "standard",
 		color: null,
 		image: null,
+		train: defaultTrainChoice,
 	});
 	useEffect(() => {
 		window.ribbonScene = (next) => setScene((now) => ({ ...now, ...next }));
 	}, []);
 	return (
 		<main style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-			<section className="chat-panel" data-chat-hidden style={{ flex: 1 }}>
+			<section
+				className="chat-panel"
+				data-chat-hidden={scene.interactive ?? true}
+				style={{ flex: 1 }}
+			>
 				<Background
 					kind="glb-maid"
 					active
-					interactive
+					interactive={scene.interactive ?? true}
 					cue={scene.cue}
 					phase={scene.phase}
 					backdrop={{
@@ -103,6 +126,11 @@ function Shell() {
 						ribbons: scene.strength,
 						onKind: (theme) => setScene((now) => ({ ...now, theme })),
 						onRibbons: (strength) => setScene((now) => ({ ...now, strength })),
+						train: scene.train,
+						onTrain: (next) =>
+							setScene((now) => ({ ...now, train: { ...now.train, ...next } })),
+						onTrainReset: () =>
+							setScene((now) => ({ ...now, train: defaultTrainChoice })),
 					}}
 				/>
 			</section>

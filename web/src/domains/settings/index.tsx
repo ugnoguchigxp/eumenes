@@ -384,6 +384,19 @@ export function useAvatarBackdrop(client: EumenesClient) {
 	};
 }
 
+/** The train window's time, season and weather, as the settings keep them. */
+type TrainChoice = {
+	time: Settings["general"]["trainTime"];
+	season: Settings["general"]["trainSeason"];
+	weather: Settings["general"]["trainWeather"];
+};
+/** The settings' own defaults: the clock's time, the calendar's season, fine weather. */
+const defaultTrainChoice: TrainChoice = {
+	time: "auto",
+	season: "auto",
+	weather: "fine",
+};
+
 /**
  * What moves behind the avatar (nothing, the ribbons of light or the voyage through space) and how
  * strongly the ribbons follow the agent: a choice of its own, apart from the colour and the image.
@@ -407,14 +420,55 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.avatarRibbons = next;
 		});
 	}
+	// The train window's choice is kept while another theme is chosen.
+	const saved: TrainChoice = {
+		time: general?.trainTime ?? defaultTrainChoice.time,
+		season: general?.trainSeason ?? defaultTrainChoice.season,
+		weather: general?.trainWeather ?? defaultTrainChoice.weather,
+	};
+	// Picks made while a save is on its way are not lost: the latest one shows at once and is
+	// saved when the line is free.
+	const [wanted, setWanted] = useState<TrainChoice | null>(null);
+	const same = (a: TrainChoice, b: TrainChoice) =>
+		a.time === b.time && a.season === b.season && a.weather === b.weather;
+	// Saved: nothing is waiting any more.
+	if (wanted && !busy && same(wanted, saved)) setWanted(null);
+	const train = wanted ?? saved;
+	const pending =
+		wanted && !busy && general && !same(wanted, saved) ? wanted : null;
+	useEffect(() => {
+		if (!pending) return;
+		void save((general) => {
+			general.trainTime = pending.time;
+			general.trainSeason = pending.season;
+			general.trainWeather = pending.weather;
+		}).then((done) => {
+			// A failure shows the saved choice again, with the error.
+			if (!done) setWanted((now) => (now === pending ? null : now));
+		});
+		// oxlint-disable-next-line react-hooks/exhaustive-deps -- save changes every render; the pick decides
+	}, [pending]);
+	/** Saves the parts given; the others stay as they are. */
+	async function selectTrain(next: Partial<TrainChoice>) {
+		const merged = { ...train, ...next };
+		if (same(merged, train)) return;
+		setWanted(merged);
+	}
+	/** Time and season follow the clock and the date again; the weather is fine. */
+	async function resetTrain() {
+		await selectTrain(defaultTrainChoice);
+	}
 	return {
 		ready: !!general,
 		kind,
 		ribbons,
+		train,
 		busy,
 		error,
 		selectKind,
 		selectRibbons,
+		selectTrain,
+		resetTrain,
 	};
 }
 
