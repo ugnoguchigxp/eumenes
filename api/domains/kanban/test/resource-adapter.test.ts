@@ -1,22 +1,49 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
+import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { formatResourceUri, parseResourceUri } from "../../resources";
-import { createKanbanResourceAdapter } from "..";
-import { openKanban } from "./kanban.fixture";
+import { createKanbanResourceAdapter, migrations } from "..";
+
+const dirs: string[] = [];
+const stores: SqliteStore[] = [];
+afterEach(async () => {
+	for (const store of stores.splice(0)) await store.close();
+	for (const dir of dirs.splice(0))
+		rmSync(dir, { recursive: true, force: true });
+});
 
 const signal = new AbortController().signal;
 const idOf = (uri: string) => parseResourceUri(uri)?.id;
 
 async function setup() {
-	const { store, kanban } = openKanban();
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-kanban-resource-"));
+	dirs.push(dir);
+	const store = openStore(join(dir, "db.sqlite3"), [
+		{ id: "queue/0001-init", sql: "SELECT 1" },
+		...migrations,
+	]);
+	stores.push(store);
 	const adapter = createKanbanResourceAdapter({ store });
-	let n = 0;
-	const add = async (title: string, prompt = `${title} の依頼`) =>
-		(
-			await store.write((tx) =>
-				kanban.addInTransaction(tx, { title, prompt }, `req-${++n}`),
-			)
-		).receipt.cardId;
+	let clock = Date.UTC(2026, 9, 20);
+	let position = 0;
+	const add = async (title: string, prompt = `${title} の依頼`) => {
+		const id = crypto.randomUUID();
+		const at = (clock += 1000);
+		await store.write((db) =>
+			db
+				.query(
+					`INSERT INTO kanban_cards(id,revision,title,prompt,column_name,label,reason,reviewed,
+ commit_push_reported,project_id,claude_session_id,current_run_id,last_report,files_json,
+ position,created_at,updated_at,executor_id,session_ref,has_execution_history)
+ VALUES(?,1,?,?,'todo',NULL,NULL,0,0,'eumenes',NULL,NULL,NULL,'[]',?,?,?,'claude-code',NULL,0)`,
+				)
+				.run(id, title, prompt, position++, at, at),
+		);
+		return id;
+	};
 	return { store, adapter, add };
 }
 

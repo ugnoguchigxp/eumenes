@@ -1,5 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { migrations } from "./migrations";
 import {
 	beginWorkspaceReleaseInTransaction,
@@ -103,4 +107,62 @@ test("workspace migration preserves quarantined legacy holders and only allows o
 	} finally {
 		db.close();
 	}
+});
+
+const dirs: string[] = [];
+const stores: SqliteStore[] = [];
+afterEach(async () => {
+	for (const store of stores.splice(0)) await store.close();
+	for (const dir of dirs.splice(0))
+		rmSync(dir, { recursive: true, force: true });
+});
+
+test("workspace reservation rolls back on transaction failure and guards stale release epochs", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-workspace-guard-"));
+	dirs.push(dir);
+	const store = openStore(join(dir, "db.sqlite3"), [
+		{ id: "queue/0001-init", sql: "SELECT 1" },
+		...migrations,
+	]);
+	stores.push(store);
+	const guard = {
+		workspaceRef: "canonical-cwd",
+		ownerRef: "card",
+		executorId: "codex",
+		epoch: "epoch-1",
+		state: "held" as const,
+	};
+	await expect(
+		store.write((tx) => {
+			expect(reserveWorkspaceInTransaction(tx, guard)).toBe(true);
+			throw new Error("executor_enqueue_failed");
+		}),
+	).rejects.toThrow("executor_enqueue_failed");
+	expect(
+		store.readSnapshot((tx) => readWorkspaceGuard(tx, guard.workspaceRef)),
+	).toBeNull();
+	await store.write((tx) => {
+		expect(reserveWorkspaceInTransaction(tx, guard)).toBe(true);
+		expect(
+			reserveWorkspaceInTransaction(tx, {
+				...guard,
+				executorId: "claude-code",
+				ownerRef: "other",
+			}),
+		).toBe(false);
+		expect(beginWorkspaceReleaseInTransaction(tx, guard)).toBe(true);
+		expect(reserveWorkspaceInTransaction(tx, guard)).toBe(false);
+		expect(
+			finishWorkspaceReleaseInTransaction(
+				tx,
+				{ ...guard, epoch: "stale" },
+				true,
+			),
+		).toBe(false);
+		expect(finishWorkspaceReleaseInTransaction(tx, guard, false)).toBe(false);
+	});
+	expect(
+		store.readSnapshot((tx) => readWorkspaceGuard(tx, guard.workspaceRef))
+			?.state,
+	).toBe("unknown");
 });

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { CodexAttempt, CodexSettings } from "../contracts";
+import type { CodexAttempt } from "../contracts";
 
 export function attempt(tx: Database, id: string): CodexAttempt | null {
 	const row = tx
@@ -51,29 +51,3 @@ export function attempt(tx: Database, id: string): CodexAttempt | null {
 			}
 		: null;
 }
-export function readSettings(tx: Database): CodexSettings {
-	const row = tx
-		.query(
-			"SELECT revision,enabled,runner_id,workspace_id,resource_id FROM codex_task_settings WHERE id=1",
-		)
-		.get() as {
-		revision: number;
-		enabled: number;
-		runner_id: string | null;
-		workspace_id: string | null;
-		resource_id: string | null;
-	};
-	return {
-		revision: row.revision,
-		enabled: row.enabled === 1,
-		runnerId: row.runner_id,
-		workspaceId: row.workspace_id,
-		resourceId: row.resource_id,
-	};
-}
-export const pending = (tx: Database): CodexAttempt[] =>
-	(
-		tx
-			.query("SELECT id FROM codex_task_attempts WHERE adopted=0 ORDER BY seq")
-			.all() as { id: string }[]
-	).map(({ id }) => attempt(tx, id)!);

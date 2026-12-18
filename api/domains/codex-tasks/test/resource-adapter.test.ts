@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
+import { sha256Hex } from "../../../infrastructure/digest";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
+import { codingCanonicalJSON as canonicalJSON } from "../../coding";
 import { formatResourceUri, parseResourceUri } from "../../resources";
 import { createCodexTasksResourceAdapter, migrations } from "..";
-import { createCodexTasks } from "../service";
-import type { CodexEnqueue } from "../contracts";
 
 const stores: SqliteStore[] = [];
 const dirs: string[] = [];
@@ -28,31 +28,42 @@ function setup() {
 	]);
 	stores.push(store);
 	let clock = Date.UTC(2026, 9, 20);
-	const service = createCodexTasks({ store, now: () => (clock += 1000) });
 	const adapter = createCodexTasksResourceAdapter({ store });
-	const enqueue = (runId: string, cardId: string, prompt: string) =>
-		store.write((db) =>
-			service.enqueueInTransaction(db, {
-				scope: "shared-board",
-				cardId,
-				runId,
-				requestId: `request-${runId}`,
-				runnerId: "runner",
-				executorRevision: 1,
-				workspaceRef: "shared",
-				guardEpoch: "guard-epoch",
-				workerRevision: "profile:fixture-worker@1",
-				settingsRevision: 1,
-				spec: {
-					protocol: "eumenes-codex-sdk/1",
-					executionId: runId,
-					ownerId: cardId,
-					workspaceId: "fixture",
-					prompt,
-					deadline: new Date(Date.now() + 60_000).toISOString(),
-				},
-			} satisfies CodexEnqueue),
+	const enqueue = (runId: string, cardId: string, prompt: string) => {
+		const spec = {
+			protocol: "eumenes-codex-sdk/1",
+			executionId: runId,
+			ownerId: cardId,
+			workspaceId: "fixture",
+			prompt,
+			deadline: new Date(Date.now() + 60_000).toISOString(),
+		};
+		const specJson = canonicalJSON(spec);
+		const at = (clock += 1000);
+		return store.write((db) =>
+			db
+				.query(
+					"INSERT INTO codex_task_attempts(id,scope,card_id,run_id,request_id,spec_json,input_digest,worker_revision,settings_revision,runner_id,executor_revision,workspace_ref,guard_epoch,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'accepted',?,?)",
+				)
+				.run(
+					runId,
+					"shared-board",
+					cardId,
+					runId,
+					`request-${runId}`,
+					specJson,
+					sha256Hex(specJson),
+					"profile:fixture-worker@1",
+					1,
+					"runner",
+					1,
+					"shared",
+					"guard-epoch",
+					at,
+					at,
+				),
 		);
+	};
 	return { store, adapter, enqueue };
 }
 
