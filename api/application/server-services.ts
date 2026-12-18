@@ -120,6 +120,7 @@ function buildServerAgency(
 		dbPath: string;
 		toolchains: ReturnType<typeof createToolchainRouting> | undefined;
 		steward: ReturnType<typeof assembleCuration>["steward"];
+		world: ReturnType<typeof assembleCuration>["world"];
 		resources: ReturnType<typeof buildResources>;
 		liveBridge: ReturnType<typeof createLiveBridge>;
 		noteDocuments: ReturnType<typeof createNoteDocuments>;
@@ -197,9 +198,11 @@ function buildServerAgency(
 					5,
 				),
 			cancelDiscoveryNote: toolchain.webNote.discovery.cancelInTransaction,
-			createCuriosity: () =>
+			createCuriosity: (host) =>
 				createServerCuriosity({
 					...core,
+					host,
+					...(ports.world && { world: ports.world }),
 					webNote: toolchain.webNote,
 					memory,
 					continuity,
@@ -450,6 +453,7 @@ export async function buildServices(
 			continuity,
 			markdown,
 			steward,
+			world,
 			resources,
 			liveBridge,
 			noteDocuments,

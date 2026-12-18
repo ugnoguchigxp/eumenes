@@ -207,16 +207,15 @@ export function readKnowledge(
 	const expired = journal.origins
 		.filter((o) => o.version !== valid.get(o.ref)?.version)
 		.map((o) => o.ref);
-	if (flags.external)
-		for (const link of journal.proofs ?? []) {
-			if (
-				link.operation &&
-				link.output &&
-				link.proof !== valid.get(link.output)?.version &&
-				!expired.includes(link.output)
-			)
-				expired.push(link.output);
-		}
+	for (const link of journal.proofs ?? []) {
+		if (
+			(link.world || (flags.external && link.operation)) &&
+			link.output &&
+			link.proof !== valid.get(link.output)?.version &&
+			!expired.includes(link.output)
+		)
+			expired.push(link.output);
+	}
 	const all = interestRecords(db);
 	const { stopped, excluded, versions, nextAt } = discoveryControls(
 		db,
@@ -245,6 +244,7 @@ export function readKnowledge(
 	const methods = data.methods.filter(
 		(m) =>
 			(m.type === "local" || flags.external) &&
+			(!m.workRefs || m.workRefs.some((ref) => live.has(ref))) &&
 			!m.origins.some((o) => excludedCauses.has(o)),
 	);
 	const sharing = fingerprint([flags.version, permission.version, ...versions]);
@@ -294,18 +294,22 @@ export function readKnowledge(
 		)
 		.slice(0, 8);
 	const context: DiscoveryContext = {
-		observations: visible.map(({ ref, kind, text, at, origin }) => ({
-			ref,
-			kind,
-			text,
-			at,
-			origin,
-			fresh: !seen.has(ref),
-		})),
+		observations: visible.map(
+			({ ref, kind, text, at, origin, worldTargets }) => ({
+				ref,
+				kind,
+				text,
+				at,
+				origin,
+				fresh: !seen.has(ref),
+				...(worldTargets && { worldTargets }),
+			}),
+		),
 		methods: methods
 			.filter(
 				(m) =>
 					focus.has(m.target.subject) ||
+					m.workRefs?.some((ref) => focus.has(ref)) ||
 					m.origins.some((r) => visible.some((o) => o.causes.includes(r))),
 			)
 			.slice(0, 10)

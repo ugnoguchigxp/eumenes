@@ -156,7 +156,7 @@ function shareableJudgment(
 function discoveryReaders(
 	p: DrivePorts,
 	config: (db: Database) => ReturnType<typeof options>,
-	snapshot: (db: Database) => Knowledge | null,
+	snapshot: (db: Database, conversationId?: string) => Knowledge | null,
 	ready: () => boolean,
 ): Omit<CuriosityDrive, "connect"> {
 	const { store, now } = p;
@@ -202,14 +202,10 @@ function discoveryReaders(
 			return true;
 		},
 		experienceInTransaction(db, id, words) {
-			if (
-				!ready() ||
-				!config(db)?.experience ||
-				p.experienceAllowed?.(db) === false
-			)
+			if (!id || !config(db)?.experience || p.experienceAllowed?.(db) === false)
 				return null;
 			try {
-				const state = snapshot(db);
+				const state = snapshot(db, id);
 				return state ? experienceFor(db, id, words, state, now()) : null;
 			} catch {
 				return null;
@@ -217,21 +213,33 @@ function discoveryReaders(
 		},
 	};
 }
-/** All entry points share one authority read. Optional graph code is loaded
- * only in an enabled, idle host. No worker, model or subscription in off mode. */
+/** Background investigation waits for idle. A foreground reply can recall
+ * saved experience without starting investigation. */
 export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 	let engine: GraphEngine | undefined;
 	const inFlight = new Set<string>();
 	const { store, idle, now } = p;
 	const config = (db: Database) => options(p.settings(db));
-	function snapshot(db: Database) {
+	function snapshot(db: Database, conversationId?: string) {
 		const at = now(),
 			flags = config(db);
-		if (!engine || !flags || readInitiativeControl(db, at).experience)
+		if (
+			(!engine && !conversationId) ||
+			!flags ||
+			readInitiativeControl(
+				db,
+				at,
+				conversationId ? { conversationId } : undefined,
+			).experience
+		)
 			return null;
 		const data = p.materials(db, at);
 		if (!data) return null;
-		return readKnowledge(db, engine, data, at, flags);
+		// The first reply may precede the first idle interval. Load just the
+		// graph code here without making the background worker ready.
+		const graph: GraphEngine =
+			engine ?? import.meta.require("eumenes-curiosity/graph");
+		return readKnowledge(db, graph, data, at, flags);
 	}
 	return {
 		...discoveryReaders(p, config, snapshot, () => !!engine),

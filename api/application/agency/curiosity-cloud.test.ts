@@ -15,7 +15,7 @@ const experience = "曇天の運河沿いで静かになれる条件を知りた
 test.skipIf(
 	!existsSync(join(import.meta.dir, "../../../node_modules/eumenes-curiosity")),
 )(
-	"the approved cloud connection discovers an interest and the joint reply uses it only while permitted",
+	"the cloud reply uses saved experience immediately after restart and only while permitted",
 	async () => {
 		const cloud: DiscoveryContext[] = [];
 		const f = await agendaFixture({
@@ -103,16 +103,17 @@ test.skipIf(
 				runCostLimit: 0,
 			};
 			await apply(value);
-			const drive = createServerCuriosity({
-				...h,
-				memory: h.memory!,
-				continuity: f.deps.continuity,
-				goals: f.goalStore!,
-				idle: createIdleWatch(undefined),
-				active: () => false,
-				onSpeechStart: () => () => {},
-			})!;
-			const worker = drive.connect(() => "clear");
+			const makeDrive = (active: boolean) =>
+				createServerCuriosity({
+					...h,
+					memory: h.memory!,
+					continuity: f.deps.continuity,
+					goals: f.goalStore!,
+					idle: createIdleWatch(undefined),
+					active: () => active,
+					onSpeechStart: () => () => {},
+				})!;
+			const worker = makeDrive(false).connect(() => "clear");
 			try {
 				await worker.step();
 			} finally {
@@ -123,8 +124,10 @@ test.skipIf(
 				expect.objectContaining({ text: "運河沿いを好む" }),
 			]);
 			expect(JSON.stringify(cloud)).not.toContain(quote);
-			expect(h.store.read(discoveryJournal).questions).toHaveLength(1);
-			Object.assign(f.deps, { curiosity: drive });
+			const saved = h.store.read(discoveryJournal);
+			expect(saved.questions).toHaveLength(1);
+			// Recreate the drive and hold background work through the first reply.
+			Object.assign(f.deps, { curiosity: makeDrive(true) });
 			await f.restart();
 			await f.host.attend("ao");
 			const ask = async (id: string) => {
@@ -159,6 +162,7 @@ test.skipIf(
 			);
 			expect(await ask("after-stop")).not.toContain(experience);
 			expect(cloud).toHaveLength(1);
+			expect(h.store.read(discoveryJournal)).toEqual(saved);
 		} finally {
 			await f.close();
 		}

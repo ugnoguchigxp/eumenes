@@ -139,7 +139,7 @@ export type AgencyHostDeps = {
 		| "cancelQueuedInTransaction"
 	>;
 	curiosity?: CuriosityDrive;
-	createCuriosity?: () => CuriosityDrive | undefined;
+	createCuriosity?: (host: AgencyHostDeps) => CuriosityDrive | undefined;
 	cancelDiscoveryNote?: (
 		db: import("bun:sqlite").Database,
 		operationId: string,

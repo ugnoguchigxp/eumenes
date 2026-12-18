@@ -31,8 +31,15 @@ export function checkLineage(state: Knowledge, c: Inquiry): Trail | null {
 	const sources = new Set(
 		[method.source.id, ...method.origins].map(fingerprint),
 	);
+	// A World check opens only for a live, host-selected evidence revision.
+	// A correction can be read again even when the original work already had
+	// its independent confirmation. Rephrasing the question cannot change this key.
+	const worldRoot =
+		method.type === "local" && method.world
+			? fingerprint(["world", c.questionId, method.source])
+			: null;
 	return {
-		roots: [...roots].sort(),
+		roots: worldRoot ? [worldRoot] : [...roots].sort(),
 		sources: [...sources].sort(),
 		kind: method.type,
 	};

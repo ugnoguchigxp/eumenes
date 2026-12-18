@@ -73,6 +73,8 @@ export type DiscoveryJournal = {
 		inputs: string[];
 		operation?: string;
 		output?: string;
+		world?: true;
+		dependencies?: string[];
 	}[];
 	opportunities: {
 		id: string;
@@ -385,6 +387,7 @@ export function forgetDiscoveryInTransaction(
 				withdrawn.has(link.proof) ||
 				(!lost.has(link.question) &&
 					(!link.output || !invalid.has(link.output)) &&
+					!link.dependencies?.some((id) => excluded.has(id)) &&
 					!link.inputs.some((r) => invalid.has(r)))
 			)
 				continue;

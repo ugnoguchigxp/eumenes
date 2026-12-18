@@ -27,7 +27,7 @@ export function createRebuildingAgencyHost(
 			deps.createCuriosity && deps.settings.get().agency.initiative?.curiosity;
 		return create(
 			mode && mode !== "off" && deps.createCuriosity
-				? { ...deps, curiosity: deps.createCuriosity() }
+				? { ...deps, curiosity: deps.createCuriosity(deps) }
 				: deps,
 		);
 	};

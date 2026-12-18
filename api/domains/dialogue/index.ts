@@ -67,6 +67,7 @@ export type { ToolchainRoutingPort } from "./contracts/toolchains";
 export { conversationPersona } from "./service/context-system";
 
 export {
+	agencyRecords,
 	autonomousResearchSource,
 	autonomousActionSource,
 	agencyHoldsExecution,

@@ -51,7 +51,12 @@ export function feedback(
 			...(citations && { citations }),
 			causes: method.origins.length ? method.origins : [c.source.id],
 			memoryRefs: [...new Set(related.flatMap((o) => o.memoryRefs ?? []))],
-			dependencies: [...new Set(related.flatMap((o) => o.dependencies))],
+			dependencies: [
+				...new Set([
+					...related.flatMap((o) => o.dependencies),
+					...(method.dependencies ?? []),
+				]),
+			],
 			conversationIds: [...new Set(related.flatMap((o) => o.conversationIds))],
 			at: c.observedAt,
 			origin: "check",

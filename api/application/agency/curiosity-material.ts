@@ -50,7 +50,12 @@ export type MaterialObservation = DiscoveryOrigin &
 	Pick<
 		DiscoveryContext["observations"][number],
 		"origin" | "at" | "text" | "kind"
-	> & { memoryRefs?: string[]; expiresAt?: number; citations?: string[] };
+	> & {
+		memoryRefs?: string[];
+		expiresAt?: number;
+		citations?: string[];
+		worldTargets?: { name: string; subject: string }[];
+	};
 export type SourceMethod = {
 	ref: string;
 	target: Target;
@@ -59,8 +64,10 @@ export type SourceMethod = {
 	origins: string[];
 	cost: number;
 	durationMs: number;
+	workRefs?: readonly string[];
+	dependencies?: readonly string[];
 } & (
-	| { type: "local"; read(db: Database): Answer | null }
+	| { type: "local"; world?: true; read(db: Database): Answer | null }
 	| {
 			type: "public";
 			publicRef: string;

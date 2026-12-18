@@ -12,12 +12,24 @@ import { scheduled } from "./goal-recovery";
 import { goalHasParkedWork } from "./goal-receipts";
 import type { createIdleWatch } from "./registered-goals";
 import type { CuriosityAvailability } from "./curiosity-input";
+import type { AgencyHostDeps } from "./host-types";
+import type { WorldAssembly } from "../world/world";
+import { workObservations } from "./curiosity-work";
+import { createWorkWorldMaterials } from "./curiosity-world-material";
+
+const workReflectionInstructions = [
+	"採用済みの作業結果があれば、結果と以前の理解を比べ、予想外だったことやまだ説明できないことから、自分で確かめたい問いを選びます。",
+	"worldTargets は作業結果に登場した World Model の対象です。手段があれば記録の値や関係を照合します。手段がまだなければ、同じ対象に結びつけて、答えを区別できる問いと必要な証拠を残します。World Model の記録内容を問う場合は対象の subject と「World Model の記録: 元の述語」の形式を使います。",
+	"照合で新しい答えが得られたら、以前と比べて何が分かり、どの理解や関心を見直すかを reason に書きます。記録の鮮度や適用範囲を越えて判断しません。",
+].join("\n");
 
 type ServerPorts = MaterialPorts &
 	Pick<
 		Awaited<ReturnType<typeof buildCore>>,
 		"store" | "inference" | "settings" | "queue"
 	> & {
+		host?: AgencyHostDeps;
+		world?: Pick<WorldAssembly, "service" | "claimsContext">;
 		webNote?: Pick<WebNoteService, "discovery">;
 		active(db: Database): boolean;
 		goals: GoalStore;
@@ -54,6 +66,7 @@ export function createServerCuriosity(p: ServerPorts) {
 		return undefined;
 	}
 	const { store, inference, settings, idle, queue } = p;
+	const worldMaterials = p.world && createWorkWorldMaterials(store, p.world);
 	const llm = createAgencyLlmPort({
 		store,
 		inference,
@@ -68,7 +81,16 @@ export function createServerCuriosity(p: ServerPorts) {
 	return createDiscoveryDrive({
 		store,
 		idle,
-		llm,
+		llm: {
+			complete: (request, signal) =>
+				llm.complete(
+					{
+						...request,
+						system: request.system + "\n" + workReflectionInstructions,
+					},
+					signal,
+				),
+		},
 		now: Date.now,
 		settings: (db) => settings.inTransaction(db).agency,
 		experienceAllowed(db) {
@@ -93,6 +115,11 @@ export function createServerCuriosity(p: ServerPorts) {
 		},
 		materials(db, at) {
 			const data = memoryMaterials(db, p, at);
+			if (data && p.host) {
+				const work = workObservations(db, p.host);
+				data.observations.push(...work);
+				worldMaterials?.(db, data, work);
+			}
 			if (
 				!data ||
 				!p.webNote ||

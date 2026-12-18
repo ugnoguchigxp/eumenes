@@ -418,6 +418,8 @@ function recordClaim(
 			question: c.questionId,
 			proof,
 			output: shortRef("check", [proof, claim.source]),
+			...(source.type === "local" && source.world && { world: true as const }),
+			...(source.dependencies && { dependencies: [...source.dependencies] }),
 			...(row.lineage?.owner === "web-note" && {
 				operation: row.operation,
 			}),
