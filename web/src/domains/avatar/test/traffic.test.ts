@@ -13,13 +13,23 @@ test("the voyage and system numbers pick a repeatable fleet and pose, clear of t
 	for (const seed of [0, 1, 17, 99999]) {
 		const landmarks = new Set<string>();
 		const ships = new Set<string>();
-		for (let index = 0; index < 5; index++) {
+		for (let index = 0; index < 25; index++) {
 			const system = createSystem(seed, index);
 			const plan = traffic(seed, system);
 			expect(plan).toEqual(traffic(seed, createSystem(seed, index)));
 			expect(plan.phase).not.toEqual(
 				traffic(seed + 5, createSystem(seed + 5, index)).phase,
 			);
+			if (!plan.landmark) {
+				// Nobody is in space here: nothing passes, and nothing else is about.
+				expect(["none", "grounded"]).toContain(system.life);
+				expect(plan.ship).toBeNull();
+				expect(plan.others).toEqual([]);
+				expect(
+					passage(plan, { ...frame, system, jumps: index }, 1.5),
+				).toBeNull();
+				continue;
+			}
 			landmarks.add(plan.landmark);
 			expect(plan.ship === null).toBe(plan.landmark === "Swarm");
 			if (plan.ship) ships.add(plan.ship);
@@ -230,8 +240,11 @@ test("successive encounters with the same object have different bearings, height
 		const xs = new Set<number>();
 		const ys = new Set<number>();
 		const sizes = new Set<number>();
+		let visits = 0;
 		for (let index = 0; index < 100; index += 5) {
 			const plan = traffic(seed, createSystem(seed, index));
+			if (!plan.landmark) continue;
+			visits++;
 			const view = systemForView(plan, 1.5);
 			const moment = { ...frame, system: view, jumps: index, age: 5 };
 			const pose = passage(plan, moment, 1.5)!;
@@ -240,10 +253,11 @@ test("successive encounters with the same object have different bearings, height
 			ys.add(pose.main.y);
 			sizes.add(pose.main.span);
 		}
-		expect(xs.size).toBe(20);
-		expect(ys.size).toBe(20);
+		expect(visits).toBeGreaterThan(8);
+		expect(xs.size).toBe(visits);
+		expect(ys.size).toBe(visits);
 		// After a warp exit the swarm keeps its close-up size, co-centred with the sun.
-		if (seed !== 4) expect(sizes.size).toBe(20);
+		if (seed !== 4) expect(sizes.size).toBe(visits);
 	}
 });
 

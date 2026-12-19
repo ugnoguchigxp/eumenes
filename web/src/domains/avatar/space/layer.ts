@@ -1,4 +1,4 @@
-import { build, createRandom } from "../backdrop-gl";
+import { build, createRandom, type Program } from "../backdrop-gl";
 import { DEBRIS_FAR, DEBRIS_STRIDE } from "./debris";
 import {
 	debrisFragment,
@@ -9,8 +9,8 @@ import {
 	systemFragment,
 	tunnelFragment,
 } from "./shaders";
-import { createSkins } from "./skins";
-import { WORLD_COUNT } from "./systems";
+import { createSkins, type Skin } from "./skins";
+import { WORLD_COUNT, type World } from "./systems";
 import { STAR_DEPTH, passing, place, type SpaceFrame } from "./voyage";
 
 const STARS = 4200;
@@ -40,6 +40,30 @@ function starPoints() {
 			points.set([x, y, depth, bright, end], (i * 2 + end) * STAR_STRIDE);
 	}
 	return points;
+}
+
+/**
+ * One world's ground and, where people live, its towns' lights at night with their colour. The
+ * lights' pictures take the units after the grounds'; a slot without one reads the blank picture.
+ */
+function bindPictures(
+	gl: WebGLRenderingContext,
+	at: Program["at"],
+	slot: number,
+	skin: Skin | undefined,
+	world: World | undefined,
+	blank: WebGLTexture | null,
+) {
+	gl.activeTexture(gl.TEXTURE0 + slot);
+	gl.bindTexture(gl.TEXTURE_2D, skin?.texture ?? blank);
+	gl.uniform1i(at[`skin${slot}`]!, slot);
+	gl.activeTexture(gl.TEXTURE0 + WORLD_COUNT + slot);
+	gl.bindTexture(gl.TEXTURE_2D, skin?.lamps ?? blank);
+	gl.uniform1i(at[`lamps${slot}`]!, WORLD_COUNT + slot);
+	gl.uniform3fv(
+		at[`lamp${slot}`]!,
+		(skin?.lamps && world?.towns?.light) || dark,
+	);
 }
 
 function createScene(gl: WebGLRenderingContext) {
@@ -194,17 +218,7 @@ function createScene(gl: WebGLRenderingContext) {
 		for (const slot of slots) {
 			const world = worlds[slot];
 			const skin = skins.of(slot);
-			gl.activeTexture(gl.TEXTURE0 + slot);
-			gl.bindTexture(gl.TEXTURE_2D, skin?.texture ?? skins.blank);
-			gl.uniform1i(system.at[`skin${slot}`]!, slot);
-			// The lights' pictures take the units after the grounds'.
-			gl.activeTexture(gl.TEXTURE0 + WORLD_COUNT + slot);
-			gl.bindTexture(gl.TEXTURE_2D, skin?.lamps ?? skins.blank);
-			gl.uniform1i(system.at[`lamps${slot}`]!, WORLD_COUNT + slot);
-			gl.uniform3fv(
-				system.at[`lamp${slot}`]!,
-				(skin?.lamps && world?.towns?.light) || dark,
-			);
+			bindPictures(gl, system.at, slot, skin, world, skins.blank);
 			if (!world || !skin) {
 				gl.uniform4f(system.at[`globe${slot}`]!, 0, 0, 0, 0);
 				continue;

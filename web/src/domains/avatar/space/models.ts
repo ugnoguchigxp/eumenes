@@ -8,11 +8,17 @@ import {
 	OrthographicCamera,
 	Scene,
 	WebGLRenderer,
+	type Material,
 	type Object3D,
 } from "three";
 import { disposeObject } from "../../../components/domains/glb-scene";
 import { buildCraft } from "./craft";
-import { passage, photosphereRadius, type Traffic } from "./traffic";
+import {
+	othersInView,
+	passage,
+	photosphereRadius,
+	type Traffic,
+} from "./traffic";
 import { passing, type SpaceFrame } from "./voyage";
 
 type Pose = NonNullable<ReturnType<typeof passage>>["main"];
@@ -21,6 +27,35 @@ function placeModel(model: Object3D, pose: Pose) {
 	model.rotation.set(pose.pitch, pose.yaw, pose.roll, "ZXY");
 	model.scale.setScalar(pose.span);
 }
+
+/** Every material of one craft. */
+function eachMaterial(model: Object3D, use: (material: Material) => void) {
+	model.traverse((part) => {
+		const material = (part as { material?: Material | Material[] }).material;
+		if (Array.isArray(material)) material.forEach(use);
+		else if (material) use(material);
+	});
+}
+
+/**
+ * How much of one craft shows, on top of the whole canvas's own fading. Each craft has materials
+ * of its own, so this touches nothing else. A craft that shows whole is drawn as a solid one,
+ * except one made see-through from the start (`userData.seeThrough`).
+ */
+function showModel(model: Object3D, opacity: number) {
+	model.visible = opacity > 0;
+	if (!model.visible || model.userData.opacity === opacity) return;
+	model.userData.opacity = opacity;
+	const fading = opacity < 1 || model.userData.seeThrough === true;
+	eachMaterial(model, (material) => {
+		if (material.transparent !== fading) material.needsUpdate = true;
+		material.transparent = fading;
+		material.opacity = opacity;
+	});
+}
+
+/** Built after the facility and its ship, one a frame, so that no frame waits long for them. */
+const othersPerFrame = 1;
 
 /** One transparent canvas for the current system. The sky keeps drawing without it. */
 export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
@@ -43,14 +78,19 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	let plan: Traffic | undefined;
 	let landmark: Object3D | undefined;
 	let ship: Object3D | undefined;
+	/** The rest of the system's craft, in the order of the plan; undefined until built. */
+	let others: (Object3D | undefined)[] = [];
+	let unbuilt = 0;
 
 	function release() {
-		for (const model of [landmark, ship]) {
+		for (const model of [landmark, ship, ...others]) {
 			if (!model) continue;
 			scene.remove(model);
 			disposeObject(model);
 		}
 		landmark = ship = undefined;
+		others = [];
+		unbuilt = 0;
 	}
 	function whenLost() {
 		lost = true;
@@ -77,15 +117,38 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 		if (disposed || lost || !current || !plan) return;
 		// An empty WebGL buffer may be opaque before three.js renders the first scene.
 		const pose = landmark || ship ? passage(plan, current, aspect) : null;
-		canvas.style.opacity = String(pose?.opacity ?? 0);
-		if (!pose) return;
-		if (landmark) placeModel(landmark, pose.main);
-		if (ship && pose.vessel) placeModel(ship, pose.vessel);
+		const around = othersInView(plan, current, aspect);
+		let showing = false;
+		for (const [i, model] of others.entries()) {
+			const where = around[i];
+			if (!model) continue;
+			if (where) {
+				placeModel(model, where);
+				showing = true;
+			}
+			showModel(model, where?.opacity ?? 0);
+		}
+		// The canvas fades the whole system in and out; each craft fades by itself beyond that.
+		const whole = 0.86 * current.arrival * (1 - current.leaving);
+		canvas.style.opacity = String(pose || showing ? whole : 0);
+		if (landmark) {
+			if (pose) placeModel(landmark, pose.main);
+			showModel(
+				landmark,
+				pose && whole > 0 ? Math.min(1, pose.opacity / whole) : 0,
+			);
+		}
+		if (ship) {
+			if (pose?.vessel) placeModel(ship, pose.vessel);
+			showModel(ship, pose?.vessel ? 1 : 0);
+		}
+		if (!pose && !showing) return;
 		const { sun } = current.system;
 		const scale = passing(current);
+		const lit = pose?.main ?? { x: 0, y: 0 };
 		key.position.set(
-			sun.x * aspect * scale - pose.main.x,
-			sun.y * scale - pose.main.y,
+			sun.x * aspect * scale - lit.x,
+			sun.y * scale - lit.y,
 			sun.depth,
 		);
 		key.color.setRGB(...sun.colour);
@@ -98,6 +161,9 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	}
 	/** The facility and the ship are built from the system's numbers, at once: no file is fetched. */
 	function build(next: Traffic) {
+		others = next.others.map(() => undefined);
+		unbuilt = others.length;
+		if (!next.landmark) return;
 		try {
 			landmark = buildCraft(next.landmark, next.design);
 			if (next.landmark === "Swarm") {
@@ -125,6 +191,35 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			);
 		}
 	}
+	/**
+	 * The rest of the system's craft, a few a frame; all at once for a still picture, which has no
+	 * later frame. One that cannot be built is left out.
+	 */
+	function buildOthers(all: boolean) {
+		if (!plan) return;
+		for (
+			let built = 0;
+			unbuilt > 0 && (all || built < othersPerFrame);
+			built++
+		) {
+			const i = others.length - unbuilt--;
+			const other = plan.others[i]!;
+			try {
+				const model = buildCraft(other.kind, other.design);
+				model.visible = false;
+				// These fade in and out often: see-through from the start, their shaders are not
+				// compiled again each time one begins or ends a fade.
+				model.userData.seeThrough = true;
+				eachMaterial(model, (material) => {
+					material.transparent = true;
+				});
+				others[i] = model;
+				scene.add(model);
+			} catch (error) {
+				console.error("voyage: a craft could not be built", other.kind, error);
+			}
+		}
+	}
 	canvas.addEventListener("webglcontextlost", whenLost);
 	sky.after(canvas);
 	return {
@@ -140,6 +235,7 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 				plan = next;
 				build(plan);
 			}
+			buildOthers(!frame.moving);
 			current = frame;
 			paint();
 		},

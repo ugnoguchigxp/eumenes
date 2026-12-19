@@ -143,9 +143,17 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 		if (fresh) discard(fresh);
 		painted = system;
 		sized = height;
-		fresh = system.worlds
-			.slice(0, WORLD_COUNT)
-			.map((world) => stretch(world, height));
+		const made: Skin[] = [];
+		try {
+			for (const world of system.worlds.slice(0, WORLD_COUNT))
+				made.push(stretch(world, height));
+		} catch (error) {
+			// The pictures made before the one that failed are given back too.
+			discard(made);
+			fresh = undefined;
+			throw error;
+		}
+		fresh = made;
 		waiting = fresh.flatMap((skin, slot) =>
 			[false, ...(skin.lamps ? [true] : [])].flatMap((lights) =>
 				Array.from(

@@ -108,7 +108,12 @@ export type World = {
  * them); and one that has spread through the whole system (several facilities, busy shipping,
  * domes even on bare moons).
  */
-export const lifeStages = ["none", "grounded", "spacefaring", "thriving"] as const;
+export const lifeStages = [
+	"none",
+	"grounded",
+	"spacefaring",
+	"thriving",
+] as const;
 export type Life = (typeof lifeStages)[number];
 
 export type StarSystem = {
@@ -501,7 +506,7 @@ function settle(seed: number, index: number, worlds: World[]): Life {
 	const life = lifeStages[stage]!;
 	// Most lights are warm, as sodium and filament lamps are; some peoples light their cities white.
 	const light =
-		random() < 0.75 ? tone(between(28, 44), 0.75, 0.6) : tone(205, 0.2, 0.72);
+		random() < 0.75 ? tone(between(28, 44), 0.75, 0.6) : tone(48, 0.18, 0.74);
 	const towns = (amount: number) => ({ amount, light });
 	if (life === "grounded") {
 		// A people that has not yet left its world lives on the one that suits life best.
@@ -518,9 +523,9 @@ function settle(seed: number, index: number, worlds: World[]): Life {
 		if (world.kind === "terran") world.towns = towns(between(0.6, 1));
 		else if (solid.has(world.kind) && random() < (thriving ? 0.8 : 0.4))
 			// Domes and mines: few and scattered, more where people have spread further.
-			world.towns = towns(thriving ? between(0.25, 0.55) : between(0.1, 0.3));
+			world.towns = towns(thriving ? between(0.14, 0.3) : between(0.06, 0.16));
 		else if (thriving && world.kind === "volcanic" && random() < 0.4)
-			world.towns = towns(between(0.08, 0.18));
+			world.towns = towns(between(0.05, 0.12));
 	}
 	return life;
 }

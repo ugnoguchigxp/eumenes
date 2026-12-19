@@ -284,7 +284,64 @@ async function modelPixels(page: Page) {
 			lastRow = row;
 		} else middle++;
 	}
-	return { side, below, middle, width: Math.max(0, right - left + 1) };
+	return {
+		side,
+		below,
+		middle,
+		width: Math.max(0, right - left + 1),
+		main: largestWidth(data, info.width, info.height),
+	};
+}
+
+/**
+ * The width of the largest craft in the picture: the lit pixels in blocks of 4, joined across
+ * gaps of up to one block (the collectors of a swarm stand apart), the most pixels winning. The
+ * ships and the facilities further off are smaller and stand well apart from it.
+ */
+function largestWidth(data: Buffer, width: number, height: number) {
+	const size = 4;
+	const across = Math.ceil(width / size);
+	const down = Math.ceil(height / size);
+	const lit = new Int32Array(across * down);
+	for (let i = 0; i < data.length; i += 3) {
+		if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 35) continue;
+		const pixel = i / 3;
+		const block =
+			Math.floor(pixel / width / size) * across +
+			Math.floor((pixel % width) / size);
+		lit[block]!++;
+	}
+	const seen = new Uint8Array(lit.length);
+	let best = { count: 0, width: 0 };
+	for (let start = 0; start < lit.length; start++) {
+		if (!lit[start] || seen[start]) continue;
+		seen[start] = 1;
+		const queue = [start];
+		let count = 0;
+		let left = across;
+		let right = -1;
+		while (queue.length) {
+			const block = queue.pop()!;
+			const x = block % across;
+			const y = Math.floor(block / across);
+			count += lit[block]!;
+			left = Math.min(left, x);
+			right = Math.max(right, x);
+			for (let dy = -2; dy <= 2; dy++) {
+				for (let dx = -2; dx <= 2; dx++) {
+					const nx = x + dx;
+					const ny = y + dy;
+					if (nx < 0 || ny < 0 || nx >= across || ny >= down) continue;
+					const next = ny * across + nx;
+					if (!lit[next] || seen[next]) continue;
+					seen[next] = 1;
+					queue.push(next);
+				}
+			}
+		}
+		if (count > best.count) best = { count, width: (right - left + 1) * size };
+	}
+	return best.width;
 }
 
 /** The whole area: its mean colour, and how many pixels are lit and how many are all but white. */
@@ -474,23 +531,29 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		// A different voyage starts with a gate. Its first jump ends beside the collectors.
 		await page.evaluate(() => history.replaceState(null, "", "?seed=3"));
 		await scene({ theme: "space" });
+		// Other craft of the system are about too: the gate is the largest of them.
 		await expect
-			.poll(async () => (await modelPixels(page)).side)
+			.poll(async () => {
+				const { side, below } = await modelPixels(page);
+				return side + below;
+			})
 			.toBeGreaterThan(1000);
 		const gate = await modelPixels(page);
-		expect(gate.width).toBeLessThan(150);
+		expect(gate.main).toBeLessThan(150);
 		expect(gate.middle).toBe(0);
 		await page.evaluate(() => window.spaceJump());
 		await expect(page.locator(models)).toHaveCSS("opacity", "0");
+		// Close by, the swarm is several times wider than it is far off (about 36 pixels). Only its
+		// collectors in one piece are measured: a few stand apart, beside ships of the system.
 		await expect
-			.poll(async () => (await modelPixels(page)).width)
-			.toBeGreaterThan(150);
+			.poll(async () => (await modelPixels(page)).main)
+			.toBeGreaterThan(90);
 		await page.waitForTimeout(1800);
 		const swarm = await modelPixels(page);
 		expect(swarm.middle).toBe(0);
 		// The collectors lie a little inside the swarm's outer edge: narrower than its full span.
-		expect(swarm.width).toBeGreaterThan(140);
-		expect(swarm.width).toBeLessThan(205);
+		expect(swarm.main).toBeGreaterThan(90);
+		expect(swarm.main).toBeLessThan(205);
 		// Every facility and ship, the swarm too, is built in the page: no file is fetched.
 		expect(requested).toEqual([]);
 		expect((await sky(page, "swarm")).white).toBeLessThan(0.002);

@@ -1,5 +1,4 @@
 import { createRandom } from "../backdrop-gl";
-import type { CraftKind } from "./craft";
 import { standsClear, type StarSystem, type World } from "./systems";
 import { jump, passing, place, type SpaceFrame } from "./voyage";
 
@@ -63,9 +62,13 @@ type Orbiting = {
 	kind: "Station" | "Colony";
 	design: number;
 	world: World;
-	/** Its orbit's radius in the world's radii, and how flat the orbit looks from here. */
+	/**
+	 * Its orbit's radius in the world's radii, how flat the orbit looks from here, and how far it
+	 * is tilted from level: steep orbits keep it beside its world, away from the figure.
+	 */
 	reach: number;
 	flat: number;
+	tilt: number;
 	angle: number;
 	/** Radians a second along the orbit. */
 	rate: number;
@@ -111,8 +114,8 @@ const busy = {
 
 /**
  * The rest of a people's activity in space, from its own sequence of numbers: facilities far off,
- * a station in orbit round a world, and ships on their lanes. None stands in the middle of the
- * area, where the figure is, or in front of the star.
+ * a station in orbit round a world, and ships on their lanes. None shows in the middle of the
+ * area, where the figure is; no facility stands in front of the star.
  */
 function activity(
 	seed: number,
@@ -128,7 +131,8 @@ function activity(
 ): Other[] {
 	if (system.life !== "spacefaring" && system.life !== "thriving") return [];
 	const random = createRandom(
-		(Math.imul(seed + 29, 3266489917) ^ Math.imul(system.index + 13, 668265263)) >>>
+		(Math.imul(seed + 29, 3266489917) ^
+			Math.imul(system.index + 13, 668265263)) >>>
 			0,
 	);
 	for (let i = 0; i < 4; i++) random();
@@ -198,6 +202,7 @@ function activity(
 			world,
 			reach: between(1.22, 1.55),
 			flat: between(0.18, 0.4),
+			tilt: (random() < 0.5 ? -1 : 1) * between(0.5, 1.2),
 			angle: random() * Math.PI * 2,
 			rate: between(0.005, 0.012) * (random() < 0.5 ? -1 : 1),
 			size: between(0.07, 0.11),
@@ -414,11 +419,7 @@ const fadeIn = (part: number, length: number) =>
 	Math.min(1, Math.max(0, part / length));
 
 /** One run of a ship on its lane: where it is, how large and which way it heads. */
-function onLane(
-	lane: Lane,
-	elapsed: number,
-	aspect: number,
-): OtherPose | null {
+function onLane(lane: Lane, elapsed: number, aspect: number): OtherPose | null {
 	const cycle = lane.duration + lane.pause;
 	const since = elapsed - lane.start;
 	if (since < 0) return null;
@@ -462,7 +463,8 @@ function onLane(
 	return {
 		x: at.x / at.z,
 		y: at.y / at.z,
-		// Nearer than everything else of the system while close by, behind the facilities far off.
+		// Close by, nearer than everything else of the system; far off, it passes behind the
+		// facility near by and in front of those further away.
 		z: 3.4 - 0.45 * at.z,
 		span,
 		pitch: 0.3 + 0.6 * Math.atan2(ahead.y, level),
@@ -501,8 +503,7 @@ export function othersInView(
 				pose.span *= grows;
 			}
 		} else if (other.motion === "distant") {
-			const profile =
-				other.kind === "Gate" ? null : approaches[other.kind];
+			const profile = other.kind === "Gate" ? null : approaches[other.kind];
 			const time = profile ? profile.depth / profile.speed : 360;
 			const remaining = other.distance - elapsed / time;
 			if (remaining <= 0) return null;
@@ -532,12 +533,19 @@ export function othersInView(
 			// The world's own place in this frame: the station keeps to it through the whole stay.
 			const [x, y, radius, shows] = place(other.world, frame, aspect, placed);
 			const turn = other.angle + other.rate * age;
-			const across = Math.cos(turn) * other.reach * radius!;
-			const up = Math.sin(turn) * other.reach * radius! * other.flat;
+			const along = Math.cos(turn) * other.reach * radius!;
+			const over = Math.sin(turn) * other.reach * radius! * other.flat;
+			const c = Math.cos(other.tilt);
+			const s = Math.sin(other.tilt);
+			const across = along * c - over * s;
+			const up = along * s + over * c;
 			// The far half of the orbit passes behind the world.
 			const behind =
 				Math.sin(turn) > 0
-					? Math.min(1, Math.max(0, (Math.hypot(across, up) / radius! - 1) * 25))
+					? Math.min(
+							1,
+							Math.max(0, (Math.hypot(across, up) / radius! - 1) * 25),
+						)
 					: 1;
 			const [pitch, yaw, roll] = angles[other.kind];
 			pose = {

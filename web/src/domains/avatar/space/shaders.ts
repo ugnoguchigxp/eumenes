@@ -222,22 +222,25 @@ float craters(vec3 p, float seed, float struck, out float ray) {
 	return dent;
 }
 // How built-up a place is: cities scattered through the regions where people gathered, each a
-// bright core and a sprawl round it, smaller towns between them, and the grain of the streets.
-// "suits" is how well the ground suits building; "many" how much of it is taken.
+// bright core, the larger the more crowded the region; smaller towns between them; a faint spread
+// of suburbs; and the grain of the streets. "suits" is how well the ground suits building, and
+// decides where towns stand; "many" is how much of it is taken.
 float settled(vec3 p, float seed, float suits, float many) {
 	if (suits <= 0.0 || many <= 0.0) return 0.0;
 	float region = smoothstep(0.38, 0.62, layers(p * 1.7 + seed + 101.0, 0.5));
-	float share = many * (0.15 + 0.85 * region);
+	float share = many * suits * (0.1 + 0.9 * region);
 	vec2 city = nearest(p * 24.0 + seed * 1.7 + 7.0);
-	float own = fract(city.y * 13.7);
-	float size = 0.08 + 0.26 * fract(city.y * 5.3);
-	float built = step(1.0 - share * 0.7, own)
-		* (1.0 - smoothstep(size * 0.15, size, city.x * (0.8 + 0.4 * grain(p * 90.0 + seed))));
+	float size = 0.1 + 0.3 * fract(city.y * 5.3) * share;
+	float core = step(1.0 - share * 0.9, fract(city.y * 13.7))
+		* (1.0 - smoothstep(size * 0.2, size, city.x * (0.8 + 0.4 * grain(p * 90.0 + seed))));
 	vec2 town = nearest(p * 66.0 + seed * 2.3 + 40.0);
-	built += 0.55 * step(1.0 - share * 0.55, fract(town.y * 17.1))
-		* (1.0 - smoothstep(0.02, 0.1 + 0.12 * fract(town.y * 3.1), town.x));
-	built *= 0.45 + 0.9 * grain(p * 260.0 + seed);
-	return clamp(built * suits, 0.0, 1.0);
+	float small = step(1.0 - share * 0.85, fract(town.y * 17.1))
+		* (1.0 - smoothstep(0.03, 0.1 + 0.12 * fract(town.y * 3.1), town.x));
+	float built = max(core, 0.6 * small)
+		+ 0.15 * share * smoothstep(0.55, 0.8, grain(p * 45.0 + seed + 3.0));
+	built *= 0.55 + 0.6 * grain(p * 260.0 + seed);
+	// Nothing is built on the water or the ice beside a town.
+	return clamp(built * smoothstep(0.0, 0.2, suits), 0.0, 1.0);
 }
 void main() {
 	float around = (uv.x - 0.5) * 6.2831853;
@@ -396,7 +399,7 @@ void main() {
 	}
 	// Seen from space a city is a grey smudge, its streets and roofs too small to tell apart.
 	float grey = dot(colour, vec3(0.3, 0.45, 0.25));
-	colour = mix(colour, vec3(grey * 0.75 + 0.1), built * 0.5);
+	colour = mix(colour, vec3(grey * 0.62 + 0.07), built * 0.75);
 	gl_FragColor = vec4(clamp(colour, 0.0, 1.0), clamp(extra, 0.0, 1.0));
 }`;
 
@@ -586,7 +589,7 @@ void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec2 h, vec3 ember, vec3 du
 		// The towns light up as night falls on them, dimmed where cloud lies over them.
 		if (lamp.r + lamp.g + lamp.b > 0.0) {
 			float night = 1.0 - smoothstep(-0.14, 0.06, towards);
-			body += lamp * texture2D(lamps, where).r * night * (1.0 - 0.8 * veil) * 0.8;
+			body += lamp * texture2D(lamps, where).r * night * (1.0 - 0.8 * veil) * 2.2;
 		}
 		body = body * seen + glow;
 		// Bright places roll off softly towards white and never reach it.
