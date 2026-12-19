@@ -1,12 +1,9 @@
 import { LiveComposerControls } from "./LiveComposerControls";
 import { ConversationMicrophoneButton } from "./MicrophoneButton";
 import { canSendChat } from "./chat-send";
-import { useState } from "react";
-import {
-	ChatFilePreviews,
-	ChatImageInput,
-	ChatImagePreviews,
-} from "./ChatImageInput";
+import { lazy, Suspense, useState } from "react";
+import { ChatImageInput } from "./ChatImageInput";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useStore } from "zustand";
 import type { AudioStore } from "../domains/audio";
 import { Button, Spinner, Textarea } from "../design-system";
@@ -14,6 +11,8 @@ import { describeError } from "../errorMessages";
 import type { StewardActivity } from "../../../api/domains/steward/contracts";
 import { ErrorReportButton } from "./ErrorReportDialog";
 import type { WorkspaceState } from "./useWorkspace";
+
+const ChatAttachmentPreviews = lazy(() => import("./ChatAttachmentPreviews"));
 
 const STEWARD_SLOT_LABELS: Record<StewardActivity["slots"][number], string> = {
 	reflect: "記憶の反映",
@@ -144,6 +143,11 @@ export function ConversationComposer({
 			active: !live?.active && phase === "playing",
 		},
 	];
+	const { items, error, rejected, files } = state.attachments;
+	const showAttachments =
+		!editing &&
+		!!(items.length || error || rejected || files.items.length || files.error);
+
 	return (
 		<div className="chat-bottom">
 			<div className="route-track" aria-label="回答の経路">
@@ -231,8 +235,13 @@ export function ConversationComposer({
 				className="chat-composer"
 				onSubmit={videoBusy ? (event) => event.preventDefault() : send}
 			>
-				{!editing && <ChatImagePreviews state={state} />}
-				{!editing && <ChatFilePreviews state={state} />}
+				{showAttachments && (
+					<ErrorBoundary label="添付プレビュー">
+						<Suspense fallback={<output>添付を読み込んでいます</output>}>
+							<ChatAttachmentPreviews state={state} />
+						</Suspense>
+					</ErrorBoundary>
+				)}
 				<Textarea
 					aria-label="メッセージ"
 					value={draft}

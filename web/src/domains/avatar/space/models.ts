@@ -114,8 +114,15 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 				ship = buildCraft(next.ship, next.shipDesign);
 				scene.add(ship);
 			}
-		} catch {
-			// A craft that cannot be built leaves the sky running without it.
+		} catch (error) {
+			// A craft that cannot be built leaves the sky running without it, but says why: a bug
+			// here would otherwise only show as an empty sky.
+			console.error(
+				"voyage: a craft could not be built",
+				next.landmark,
+				next.ship,
+				error,
+			);
 		}
 	}
 	canvas.addEventListener("webglcontextlost", whenLost);

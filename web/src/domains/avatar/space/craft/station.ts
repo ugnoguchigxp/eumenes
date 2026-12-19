@@ -187,10 +187,12 @@ function spindle(kit: Kit, roll: Dice, hub: number, turn: number) {
 			at: [0.03, up + 0.12, 0],
 		},
 	);
-	kit.add(new CylinderGeometry(0.07, 0.006, 0.03, 20, 1, true), "white", {
-		at: aroundY(turn, [0, up - 0.08, 0.13]),
-		turn: [Math.PI / 2.4, turn, 0],
-	});
+	// The dish leans out from the spindle first, then turns round it with its mount.
+	kit.add(
+		new CylinderGeometry(0.07, 0.006, 0.03, 20, 1, true).rotateX(Math.PI / 2.4),
+		"white",
+		{ at: aroundY(turn, [0, up - 0.08, 0.13]), turn: [0, turn, 0] },
+	);
 	kit.add(box(0.012, 0.012, 0.012), "glow", { at: [0, up + 0.05, 0] });
 	kit.add(box(0.012, 0.012, 0.012), "glow", { at: [0, -down - 0.02, 0] });
 	// Solar wings, in pairs across the spindle below the ring.

@@ -35,8 +35,9 @@ test("every craft is built to the common frame: middle at the origin, longest si
 	for (const kind of craftKinds)
 		for (let design = 0; design < 12; design++) {
 			const { craft, list } = meshes(kind, design * 7919 + 13);
-			if (kind === "Swarm") {
-				// Round its star at the origin: the farthest collector 1 away, none inside the star.
+			if (kind === "Swarm" || kind === "Gate") {
+				// Round its star or its opening at the origin: the farthest part 1 away, and of a
+				// swarm, no collector inside the star.
 				let near = Infinity;
 				let far = 0;
 				const points = corners(list);
@@ -46,8 +47,10 @@ test("every craft is built to the common frame: middle at the origin, longest si
 					far = Math.max(far, away);
 				}
 				expect(far).toBeCloseTo(1, 4);
-				expect(near).toBeGreaterThan(SWARM_INNER * 0.97);
-				expect(near).toBeGreaterThan(photosphereRadius);
+				if (kind === "Swarm") {
+					expect(near).toBeGreaterThan(SWARM_INNER * 0.97);
+					expect(near).toBeGreaterThan(photosphereRadius);
+				}
 			} else {
 				const bounds = new Box3().setFromObject(craft);
 				const size = bounds.getSize(new Vector3());
@@ -111,14 +114,15 @@ test("every kind comes in several builds, each of them in turn", () => {
 }, 60_000);
 
 test("a gate leaves its middle open for the ship that flies through it", () => {
-	for (let design = 0; design < 30; design++) {
-		const points = corners(meshes("Gate", design * 31 + 5).list);
+	// The ship passes through the origin: the opening stays round it whatever the gate's parts.
+	for (let design = 0; design < 500; design++) {
+		const points = corners(meshes("Gate", design * 2654435761 + 5).list);
 		let nearest = Infinity;
 		for (let i = 0; i < points.length; i += 3)
 			nearest = Math.min(nearest, Math.hypot(points[i]!, points[i + 1]!));
 		expect(nearest).toBeGreaterThan(0.55);
 	}
-});
+}, 60_000);
 
 test("a station's ring lies flat round the Y axis it turns about", () => {
 	for (let design = 0; design < 40; design++) {
@@ -139,10 +143,15 @@ test("a station's ring lies flat round the Y axis it turns about", () => {
 				low = Math.min(low, points[i + 1]!);
 				high = Math.max(high, points[i + 1]!);
 			}
-		expect(high - low).toBeLessThan(0.75);
+		// One ring is thin; two rings, or a torus with its mirror over it, stand taller. A ring
+		// leaned by even 20° would spread over about 0.68.
+		const { style } = craft.userData;
+		expect(high - low).toBeLessThan(
+			style === "double" || style === "torus" ? 0.66 : 0.4,
+		);
 		expect(high - low).toBeGreaterThan(0);
 	}
-});
+}, 60_000);
 
 test("ships and the cruiser are the same on both sides, with their engines at the back", () => {
 	for (const kind of [
@@ -169,4 +178,4 @@ test("ships and the cruiser are the same on both sides, with their engines at th
 			// Forward is −Z: most of the light is the engines', behind the middle.
 			expect(along / glow.count).toBeGreaterThan(0.2);
 		}
-});
+}, 60_000);

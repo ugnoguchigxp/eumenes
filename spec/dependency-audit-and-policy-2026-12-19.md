@@ -2,7 +2,7 @@
 
 2026年12月19日。[全体課題一覧（2026-12-19）](project-issues-2026-12-19.md)の EUM026 に対する初回監査結果と今後の更新ポリシー。
 
-> **更新結果（2026-12-19 実施済み）**: critical / high の全 25 件（critical 4 / high 21）を同一メジャー更新・`overrides` で解消済み（`bun audit --audit-level=high` → **0 件**）。`minimumReleaseAgeExcludes` の緩和は不要だった（下記 §5）。
+> **更新結果（2026-12-19 実施済み）**: critical / high の全 25 件（critical 4 / high 21）および同一メジャー内の moderate / low 20 件を解消済み（`bun audit --audit-level=high` → **0 件**、全体 **73 → 27 → 7 件〔moderate 6 / low 1〕**）。`minimumReleaseAgeExcludes` の緩和は不要だった（下記 §5・§6）。
 
 ## 1. 先端バージョン・併用依存の棚卸し
 
@@ -69,6 +69,24 @@
 - **検証結果**:
   - `bun audit --audit-level=high`: **25 vulnerabilities (4 critical, 21 high) → 0 vulnerabilities**（986 packages 検査、moderate/low の 27 件は定例更新対象）。
   - `bun run build:web`: **成功**（DesignSystem 264 ファイル型検査 0 エラー＋`vite@8.4.4` build 完了）。
-  - `bun run bundle:check`: **超過検出** — `entryGzip: 55,023 B`（記録値 `53,416 B` / 上限 `54,484 B`、+539 B）、`initialGzip: 312,903 B`（記録値 `299,799 B` / 上限 `305,794 B`、+7,109 B）。`zod@4.6.7` / `vite@8.4.4` および並行作業中の Web 変更を含むため、`scripts/bundle-budget.json` は無断更新せず再記録可否を確認待ちとする。
+  - `bun run bundle:check`: 更新直後は超過検出 — `entryGzip: 55,023 B`（旧記録 `53,416 B` / 上限 `54,484 B`）、`initialGzip: 312,903 B`（旧記録 `299,799 B` / 上限 `305,794 B`）。§6 に対策後の結果を記録した。
   - `bun test packages/coding-runner/test/claude-service.test.ts packages/dots-mcp/ api/domains/excalidraw/test/`: **37 pass / 0 fail**。
   - `bun x vitest run web/src/workspace/useSpecialistWorkspace.test.tsx`: **13 / 13 pass**（`vitest@4.1.12`）。
+
+## 6. 同一メジャー moderate / low 解消の実施記録（2026-12-19）
+
+`bunfig.toml` の `minimumReleaseAge = 604800`（7 日待機）を維持したまま、同一メジャーで公開後 7 日以上経過した修正版を `package.json` と `overrides` に適用した（コミット `79d4259f`）。
+
+- **更新内容**:
+  - `hono`: `4.12.34` → `4.13.24`（直接依存＋`overrides`）
+  - `overrides`: `@hono/node-server: 2.1.11`、`fast-uri: 3.1.9`、`ip-address: 10.7.7`、`qs: 6.17.2`、`semver: 7.8.6`、`@babel/core>semver: 6.3.2`
+- **検証結果**:
+  - `bun audit --audit-level=high`: **0 vulnerabilities**（986 packages 検査）。
+  - `bun audit`: **27 件 → 7 件（moderate 6 / low 1）**。残件はすべてメジャー更新必須の間接／周辺依存（下記）。
+    - `css-what@6.2.2`（moderate 3件、修正は `>=8.1.0`）
+    - `i18next@25.10.10`（moderate 1件、修正は `>=26.3.4`、`@eumenes/design-system` 経由）
+    - `minimatch@10.2.3`（moderate 2件、修正は `>=11.0.1` / `>11.0.7`、`@microsoft/api-extractor` 経由）
+    - `katex@0.16.47, 0.16.22`（low 1件、修正は `>=0.18.2`、`@eumenes/design-system` / `mermaid` 経由）
+  - `bun test api/application/app.test.ts api/application/server.test.ts`: **26 pass / 0 fail**（171 expect）。
+  - 初期 JavaScript の超過は、専用画面向けの API クライアントと会話の添付プレビューを、利用時に読み込むことで解消した。`bun run bundle:check` は既存の予算で合格（エントリ `54,336 B / 54,484 B`、初期合計 `305,092 B / 305,794 B`、gzip の実測値 / 上限）。
+  - Zod 更新に伴う公開スキーマ・文字数制限差分（`48a3e911`）の解消後、`api/application/fixed-input-size.test.ts`・`api/application/toolchain/capability-seed.test.ts`・`api/application/toolchain/requirements-toolchain.test.ts` は **16 pass / 0 fail**（680 expect）。

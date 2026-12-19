@@ -36,7 +36,8 @@
 			"ignore": [
 				"api/infrastructure/wait-for.ts",
 				"api/application/work/dots-fixture.ts",
-				"api/domains/prototype/runtime/*.{ts,tsx}"
+				"api/domains/prototype/runtime/*.{ts,tsx}",
+				"api/application/agency/curiosity-world.ts"
 			]
 		},
 		"packages/artifact-ui": {

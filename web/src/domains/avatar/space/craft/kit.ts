@@ -263,8 +263,8 @@ type MaterialLook = {
  */
 function grey(hue: number, tint: number, light: number): Rgb {
 	const [r, g, b] = tone(hue, 1, 0.5).map((channel) => (channel - 0.2) / 0.6);
-	return [r!, g!, b!].map(
-		(channel) => light * (1 - tint + tint * channel * 2),
+	return [r!, g!, b!].map((channel) =>
+		Math.min(1, light * (1 - tint + tint * channel * 2)),
 	) as unknown as Rgb;
 }
 
@@ -592,6 +592,12 @@ export class Kit {
 				...where,
 				at: [-at[0], at[1], at[2]],
 				turn: [turn[0], -turn[1], -turn[2]],
+				...(where.face && {
+					face: [-where.face[0], where.face[1], where.face[2]],
+				}),
+				...(where.along && {
+					along: [-where.along[0], where.along[1], where.along[2]],
+				}),
 			},
 			lay,
 		);

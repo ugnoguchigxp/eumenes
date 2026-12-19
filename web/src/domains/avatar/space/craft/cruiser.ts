@@ -36,10 +36,12 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 	const shares = Array.from({ length: count }, () => roll.between(0.6, 1.4));
 	const total = shares.reduce((a, b) => a + b, 0);
 	const body = 2 - bowLength - 0.15;
-	const widths = Array.from(
-		{ length: count + 1 },
-		(_, i) => roll.between(0.1, 0.2) * (0.75 + (0.5 * i) / count),
-	);
+	// Each section a little wider or narrower than the last, never a sudden step.
+	const widths = [roll.between(0.08, 0.15)];
+	for (let i = 1; i <= count; i++)
+		widths.push(
+			Math.min(0.24, Math.max(0.08, widths[i - 1]! * roll.between(0.94, 1.18))),
+		);
 	const inner = Math.cos(flat);
 	// How far the side of the hull stands out at mid height: a face, or an edge between two.
 	const flank = sides % 4 === 0 ? inner : 1;
@@ -80,7 +82,8 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 				size: [1, squash, 1],
 			},
 		);
-	const sections: { from: number; to: number; r: number }[] = [];
+	/** Where each section begins and ends, its mean radius, and how much its side leans out. */
+	const sections: { from: number; to: number; r: number; lean: number }[] = [];
 	for (let i = 0; i < count; i++) {
 		const long = (shares[i]! / total) * body;
 		const front = widths[i]!;
@@ -102,7 +105,12 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 				size: [1, squash, 1],
 			},
 		);
-		sections.push({ from: z, to: z + long, r: (front + back) / 2 });
+		sections.push({
+			from: z,
+			to: z + long,
+			r: (front + back) / 2,
+			lean: Math.atan2((back - front) * flank, long),
+		});
 		z += long;
 	}
 	const stern = widths[count]!;
@@ -179,6 +187,8 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 			"accent",
 			{
 				at: [side * stripe.r * flank * 1.005, 0, (stripe.from + stripe.to) / 2],
+				// Along the tapering side, not across it.
+				turn: [0, side * stripe.lean, 0],
 			},
 		);
 	const banded = sections[roll.whole(0, count - 1)]!;
@@ -191,9 +201,9 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 		},
 	);
 	// Windows along both sides of every section, and a hangar's dark mouth on one.
-	for (const { from, to, r } of sections)
-		for (const side of [-1, 1]) {
-			const rows = roll.whole(1, 3);
+	for (const { from, to, r, lean } of sections) {
+		const rows = roll.whole(1, 3);
+		for (const side of [-1, 1])
 			for (let row = 0; row < rows; row++)
 				kit.add(
 					box(0.003, 0.008, (to - from) * 0.8),
@@ -204,10 +214,11 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 							(row - (rows - 1) / 2) * 0.02 * squash,
 							(from + to) / 2,
 						],
+						turn: [0, side * lean, 0],
 					},
 					[1, ((to - from) * 0.8) / 0.016 / windowTile],
 				);
-		}
+	}
 	const bay = sections[Math.min(count - 1, 1)]!;
 	kit.mirrored(
 		() => box(0.006, bay.r * squash * 0.35, (bay.to - bay.from) * 0.3),
@@ -218,6 +229,7 @@ function sections(kit: Kit, roll: Dice, hammer: boolean) {
 				-bay.r * squash * 0.25,
 				(bay.from + bay.to) / 2,
 			],
+			turn: [0, bay.lean, 0],
 		},
 	);
 	// Machinery over the top and down the sides.
@@ -391,22 +403,19 @@ function spine(kit: Kit, roll: Dice) {
 		// Turned so that the ring is the same on both sides: one module straight up, or two either
 		// side of the top.
 		const start = Math.PI / 2 + roll.pick([0, Math.PI / each]);
+		// One finish for the whole ring, so that its two sides match in colour as in shape.
+		const tankFinish = roll.pick(["white", "hull"] as const);
+		const podFinish = roll.pick(["cargoA", "hull", "plate"] as const);
 		for (let j = 0; j < each; j++) {
 			const a = start + (j / each) * Math.PI * 2;
 			const [x, y] = [Math.cos(a) * out, Math.sin(a) * out];
 			const round = kind === "tanks" || (kind === "mixed" && k % 2 === 0);
 			if (round)
-				kit.add(
-					new SphereGeometry(size, 20, 12),
-					roll.pick(["white", "hull"] as const),
-					{ at: [x, y, z] },
-				);
+				kit.add(new SphereGeometry(size, 20, 12), tankFinish, {
+					at: [x, y, z],
+				});
 			else
-				kit.add(
-					tube(size, size, size * 3, 12),
-					roll.pick(["cargoA", "hull", "plate"] as const),
-					{ at: [x, y, z] },
-				);
+				kit.add(tube(size, size, size * 3, 12), podFinish, { at: [x, y, z] });
 		}
 	}
 	// Radiator fins, on both sides alike.

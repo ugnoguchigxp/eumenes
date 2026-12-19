@@ -1,10 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import {
-	ChatFilePreviews,
-	ChatImageInput,
-	ChatImagePreviews,
-} from "./ChatImageInput";
+import { ChatImageInput } from "./ChatImageInput";
+import { ChatFilePreviews, ChatImagePreviews } from "./ChatAttachmentPreviews";
 import type { WorkspaceState } from "./useWorkspace";
 
 beforeEach(() => {

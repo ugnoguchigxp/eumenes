@@ -13,6 +13,44 @@ import type { WorkspaceState } from "./useWorkspace";
 
 afterEach(cleanup);
 
+test("a newly attached image can be previewed and removed from the composer", async () => {
+	const store = createAudioStore();
+	const remove = vi.fn();
+	const state = {
+		voice: { active: false },
+		phase: "idle",
+		attachments: { items: [], files: { items: [] }, remove },
+		specialist: { addressee: { kind: "normal", label: "会話" } },
+		mute: { ready: true, muted: false, busy: false },
+		draft: "",
+		submit: { isPending: false },
+		edit: { editing: null, target: null },
+		stewardActivity: {},
+	} as unknown as WorkspaceState;
+	const view = render(<ConversationComposer state={state} store={store} />);
+	expect(screen.queryByLabelText("送信する添付画像")).toBeNull();
+	const withImage = {
+		...state,
+		attachments: {
+			...state.attachments,
+			items: [
+				{
+					id: "photo",
+					name: "写真.png",
+					url: "blob:preview",
+					source: { kind: "file" },
+				},
+			] as WorkspaceState["attachments"]["items"],
+		},
+	};
+	view.rerender(<ConversationComposer state={withImage} store={store} />);
+	expect(await screen.findByRole("img", { name: "写真.png" })).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "写真.pngの添付を外す" }));
+	expect(remove).toHaveBeenCalledExactlyOnceWith("photo");
+	view.rerender(<ConversationComposer state={state} store={store} />);
+	expect(screen.queryByLabelText("送信する添付画像")).toBeNull();
+});
+
 test("preparing is visible and cancellable until microphone frames arrive", () => {
 	const store = createAudioStore();
 	const pause = vi.fn();

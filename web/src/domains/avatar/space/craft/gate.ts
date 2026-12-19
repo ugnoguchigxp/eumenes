@@ -59,7 +59,8 @@ export function gate(kit: Kit, roll: Dice) {
 		for (let i = steps; i >= 0; i--) {
 			const t = i / steps;
 			const a = t * sweep;
-			const r = inner + 0.08 + 0.18 * t * t;
+			// The inner edge widens towards the tip but stays inside the outer one (0.88 there).
+			const r = inner + 0.08 + (0.84 - inner - 0.08) * t * t;
 			outline.push([Math.cos(a) * r, Math.sin(a) * r]);
 		}
 		for (let k = 0; k < count; k++) {
@@ -91,10 +92,18 @@ export function gate(kit: Kit, roll: Dice) {
 				[60, 1],
 			);
 			const nodes = roll.whole(3, 6);
-			for (let j = 0; j < nodes; j++)
+			for (let j = 0; j < nodes; j++) {
+				// On the ring as it is leaned: tipped about X first, then turned about Z.
+				const b = (j / nodes) * full;
+				const tipped: [number, number, number] = [
+					radius * Math.cos(b),
+					radius * Math.sin(b) * Math.cos(lean),
+					radius * Math.sin(b) * Math.sin(lean),
+				];
 				kit.add(new SphereGeometry(0.035, 12, 8), "accent", {
-					at: aroundZ(twist + (j / nodes) * full, [radius, 0, 0]),
+					at: aroundZ(twist, tipped),
 				});
+			}
 		}
 	} else if (style === "halo") {
 		const spokes = roll.whole(4, 12);
