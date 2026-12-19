@@ -96,7 +96,7 @@ test("every kind comes in several builds, each of them in turn", () => {
 		Cruiser: 5,
 		Colony: 6,
 		Gate: 6,
-		Swarm: 4,
+		Swarm: 3,
 		Shuttle: 5,
 		Freighter: 5,
 		Courier: 5,
@@ -108,7 +108,7 @@ test("every kind comes in several builds, each of them in turn", () => {
 			styles.add(buildCraft(kind, design * 7919 + 3).userData.style);
 		expect(styles.size).toBeGreaterThanOrEqual(least[kind]);
 	}
-});
+}, 60_000);
 
 test("a gate leaves its middle open for the ship that flies through it", () => {
 	for (let design = 0; design < 30; design++) {

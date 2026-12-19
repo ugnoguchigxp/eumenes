@@ -80,6 +80,8 @@ export type Place = {
 	size?: readonly [number, number, number];
 	/** Instead of `turn`: the way the part's own +Z is to face (a collector facing its star). */
 	face?: readonly [number, number, number];
+	/** With `face`: the way the part's own +X is to lie (a panel's edge along its orbit). */
+	along?: readonly [number, number, number];
 };
 
 /**
@@ -114,7 +116,12 @@ function placed(geometry: BufferGeometry, where: Place, lay: Lay) {
 	const size = where.size ?? [1, 1, 1];
 	const turn = where.turn ?? [0, 0, 0];
 	const at = where.at ?? [0, 0, 0];
-	if (where.face) {
+	if (where.face && where.along) {
+		const z = new Vector3(...where.face).normalize();
+		const x = new Vector3(...where.along);
+		x.addScaledVector(z, -x.dot(z)).normalize();
+		matrix.makeBasis(x, new Vector3().crossVectors(z, x), z);
+	} else if (where.face) {
 		facing.setFromUnitVectors(ahead, scratch.set(...where.face).normalize());
 		matrix.makeRotationFromQuaternion(facing);
 	} else {

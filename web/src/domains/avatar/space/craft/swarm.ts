@@ -1,4 +1,4 @@
-import { CircleGeometry, SphereGeometry, TorusGeometry } from "three";
+import { CircleGeometry, TorusGeometry } from "three";
 import { box, type Dice, type Kit } from "./kit";
 import { full, type Point } from "./parts";
 
@@ -33,85 +33,80 @@ function plane(axis: Point): [Point, Point] {
 
 const scaled = ([x, y, z]: Point, r: number): Point => [x * r, y * r, z * r];
 
+/** A point on the circle of radius `r` through `u` and `v`, and the way along the circle there. */
+function round(u: Point, v: Point, r: number, a: number): [Point, Point] {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	return [
+		[
+			r * (c * u[0] + s * v[0]),
+			r * (c * u[1] + s * v[1]),
+			r * (c * u[2] + s * v[2]),
+		],
+		[-s * u[0] + c * v[0], -s * u[1] + c * v[1], -s * u[2] + c * v[2]],
+	];
+}
+
 /**
  * A Dyson swarm round the system's star: collectors facing the star, which stands in the empty
- * middle (the sky draws it). Rings of collectors on crossing orbits, a partial shell of hexagons,
- * one to three wide bands, or a cloud of free-floating sails with relay stations among them.
- * Nothing comes nearer the middle than `SWARM_INNER` of the outer radius.
+ * middle (the sky draws it). The collectors always keep an order, as the swarm is a made thing:
+ * they follow orbits, edge to edge and turned along their way. Crossing orbits at many slants, an
+ * armillary of orbits turned evenly about one axis with a few at right angles to them, or one to
+ * three wide bands of panels in rows. Nothing comes nearer the middle than `SWARM_INNER` of the
+ * outer radius.
  */
 export function swarm(kit: Kit, roll: Dice) {
-	const style = roll.pick(["orbits", "shell", "bands", "cloud"] as const);
-	const sides = roll.pick([3, 4, 6, 6]);
-	const sail = (size: number) => new CircleGeometry(size, sides);
-	const collector = (at: Point, size: number) =>
-		kit.add(sail(size), "sail", { at, face: at });
+	const style = roll.pick(["orbits", "armillary", "bands"] as const);
+	// Hexagons or oblong panels, all of one kind in one swarm.
+	const hexagons = roll.chance(0.5);
+	const size = roll.between(0.022, 0.04);
+	const spacing = roll.between(1.05, 1.5);
+	const lines = roll.chance(0.6);
+	/** One orbit of collectors, with gaps between runs of them where the swarm is unfinished. */
+	function orbit(axis: Point, r: number, phase: number) {
+		const [u, v] = plane(axis);
+		const count = Math.round((full * r) / (size * 2 * spacing));
+		const run = roll.whole(6, 30);
+		const gap = roll.chance(0.6) ? roll.whole(1, 4) : 0;
+		for (let j = 0; j < count; j++) {
+			if (gap && j % (run + gap) >= run) continue;
+			const [at, along] = round(u, v, r, phase + (j / count) * full);
+			if (hexagons)
+				kit.add(new CircleGeometry(size, 6), "sail", { at, face: at, along });
+			else
+				kit.add(box(size * 1.8, size * 1.1, 0.004), "sail", {
+					at,
+					face: at,
+					along,
+				});
+		}
+		// The orbit itself, as a thread of cable the collectors hang on.
+		if (lines)
+			kit.add(new TorusGeometry(r, 0.002, 4, 128), "dark", { face: axis });
+	}
 	if (style === "orbits") {
-		const orbits = roll.whole(4, 12);
-		const lines = roll.chance(0.6);
-		for (let k = 0; k < orbits; k++) {
-			const axis = direction(roll);
-			const [u, v] = plane(axis);
-			const r = roll.between(0.86, 0.98);
-			const count = roll.whole(14, 40);
-			const size = roll.between(0.035, 0.075);
-			const start = roll() * full;
-			for (let j = 0; j < count; j++) {
-				if (roll.chance(0.08)) continue;
-				const a = start + (j / count) * full;
-				const at: Point = [
-					r * (Math.cos(a) * u[0] + Math.sin(a) * v[0]),
-					r * (Math.cos(a) * u[1] + Math.sin(a) * v[1]),
-					r * (Math.cos(a) * u[2] + Math.sin(a) * v[2]),
-				];
-				collector(at, size);
-			}
-			// The orbit itself, as a thread of light-catching cable.
-			if (lines)
-				kit.add(new TorusGeometry(r, 0.0025, 4, 96), "dark", { face: axis });
-		}
-		return style;
-	}
-	if (style === "shell") {
-		const count = roll.whole(160, 420);
+		const orbits = roll.whole(5, 12);
+		for (let k = 0; k < orbits; k++)
+			orbit(direction(roll), roll.between(0.88, 0.98), roll() * full);
+	} else if (style === "armillary") {
+		// Orbits turned evenly about one axis, like the lines of longitude, and a few round it.
+		const pole = direction(roll);
+		const [u, v] = plane(pole);
+		const rings = roll.whole(3, 8);
 		const r = roll.between(0.9, 0.97);
-		const size =
-			Math.sqrt((4 * Math.PI) / count) * r * roll.between(0.42, 0.55);
-		const cover = roll.pick(["band", "caps", "patches", "scattered"] as const);
-		const width = roll.between(0.3, 0.65);
-		const centres = Array.from({ length: roll.whole(2, 5) }, () =>
-			direction(roll),
-		);
-		const reach = roll.between(0.45, 0.8);
-		const axis = direction(roll);
-		const golden = Math.PI * (3 - Math.sqrt(5));
-		for (let i = 0; i < count; i++) {
-			const z = 1 - (2 * (i + 0.5)) / count;
-			const across = Math.sqrt(1 - z * z);
-			const a = i * golden;
-			const at: Point = [across * Math.cos(a), across * Math.sin(a), z];
-			const height = at[0] * axis[0] + at[1] * axis[1] + at[2] * axis[2];
-			const kept =
-				cover === "band"
-					? Math.abs(height) < width
-					: cover === "caps"
-						? Math.abs(height) > 1 - width
-						: cover === "patches"
-							? centres.some(
-									(c) =>
-										c[0] * at[0] + c[1] * at[1] + c[2] * at[2] >
-										Math.cos(reach),
-								)
-							: roll.chance(0.6);
-			if (kept) collector(scaled(at, r), size);
+		for (let k = 0; k < rings; k++) {
+			const a = (k / rings) * Math.PI;
+			const axis: Point = [
+				Math.cos(a) * u[0] + Math.sin(a) * v[0],
+				Math.cos(a) * u[1] + Math.sin(a) * v[1],
+				Math.cos(a) * u[2] + Math.sin(a) * v[2],
+			];
+			orbit(axis, r, roll() * full);
 		}
-		for (let k = 0; k < roll.whole(3, 8); k++) {
-			const at = scaled(direction(roll), r);
-			kit.add(new SphereGeometry(0.02, 10, 6), "plate", { at });
-			kit.add(box(0.01, 0.01, 0.01), "glow", { at: scaled(at, 1.03) });
-		}
-		return style;
-	}
-	if (style === "bands") {
+		const around = roll.whole(0, 2);
+		for (let k = 0; k < around; k++)
+			orbit(pole, r * 0.97 - k * 0.02, roll() * full);
+	} else {
 		const bands = roll.whole(1, 3);
 		for (let b = 0; b < bands; b++) {
 			const axis = direction(roll);
@@ -123,36 +118,29 @@ export function swarm(kit: Kit, roll: Dice) {
 			for (let row = 0; row < rows; row++) {
 				const lift = (row - (rows - 1) / 2) * tall * 1.15;
 				const shift = (row % 2) * 0.5;
+				const flat = Math.sqrt(r * r - lift * lift);
 				for (let j = 0; j < per; j++) {
-					if (roll.chance(0.05)) continue;
-					const a = ((j + shift) / per) * full;
-					const flat = Math.sqrt(r * r - lift * lift);
+					const [middle, along] = round(u, v, flat, ((j + shift) / per) * full);
 					const at: Point = [
-						flat * (Math.cos(a) * u[0] + Math.sin(a) * v[0]) + lift * axis[0],
-						flat * (Math.cos(a) * u[1] + Math.sin(a) * v[1]) + lift * axis[1],
-						flat * (Math.cos(a) * u[2] + Math.sin(a) * v[2]) + lift * axis[2],
+						middle[0] + lift * axis[0],
+						middle[1] + lift * axis[1],
+						middle[2] + lift * axis[2],
 					];
-					kit.add(box(((full * flat) / per) * 0.85, tall, 0.004), "sail", {
+					kit.add(box(((full * flat) / per) * 0.88, tall, 0.004), "sail", {
 						at,
 						face: at,
+						along,
 					});
 				}
 			}
 			kit.add(new TorusGeometry(r, 0.004, 4, 128), "plate", { face: axis });
 		}
-		return style;
 	}
-	// A cloud of statites: sails held up by the star's light at every height and in every way.
-	const count = roll.whole(220, 440);
-	const smallest = roll.between(0.022, 0.038);
-	for (let i = 0; i < count; i++) {
-		const r = roll.between(SWARM_INNER + 0.02, 0.98);
-		collector(scaled(direction(roll), r), smallest * roll.between(1, 2.2));
-	}
-	for (let k = 0; k < roll.whole(3, 7); k++) {
-		const at = scaled(direction(roll), roll.between(0.88, 0.95));
-		kit.add(new TorusGeometry(0.03, 0.006, 6, 16), "plate", { at, face: at });
-		kit.add(box(0.012, 0.012, 0.012), "glow", { at });
+	// Relay stations on a few of the orbits' crossings: small and quiet.
+	for (let k = 0; k < roll.whole(2, 5); k++) {
+		const at = scaled(direction(roll), roll.between(0.9, 0.95));
+		kit.add(new TorusGeometry(0.025, 0.005, 6, 16), "plate", { at, face: at });
+		kit.add(box(0.01, 0.01, 0.01), "glow", { at });
 	}
 	return style;
 }
