@@ -210,4 +210,12 @@ export const migrations: readonly Migration[] = [
 		);
 		`,
 	},
+	{
+		id: "projects/0008-remove-distillation",
+		after: ["projects/0007-folders"],
+		sql: `
+		DROP TABLE project_distillation_work;
+		DROP TABLE project_distillations;
+		`,
+	},
 ];

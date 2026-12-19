@@ -6,7 +6,7 @@ import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { replyFollowsPresentation } from "../repository";
 import { migrations } from "../repository/migrations";
 
-test("upgrading the installed Projects schema preserves records and requires new replies for old presentations", async () => {
+test("upgrading the installed Projects schema preserves project records and removes distillation tables", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-projects-migrate-"));
 	const path = join(dir, "state.sqlite");
 	const conversation = {
@@ -66,12 +66,16 @@ test("upgrading the installed Projects schema preserves records and requires new
 					)
 					.all(),
 				approvals: db.query("SELECT * FROM project_approvals").all(),
-				distillations: db.query("SELECT * FROM project_distillations").all(),
 			}));
 		const saved = data(store);
 
 		await store.close();
-		store = openStore(path, [conversation, ...migrations]);
+		store = openStore(path, [
+			conversation,
+			...migrations.filter(
+				({ id }) => id !== "projects/0008-remove-distillation",
+			),
+		]);
 		expect(history(store)).toEqual(installed);
 		expect(data(store)).toEqual(saved);
 		expect(
@@ -96,6 +100,45 @@ test("upgrading the installed Projects schema preserves records and requires new
 				db.query("SELECT ordinal FROM project_messages WHERE id='new'").get(),
 			),
 		).toEqual({ ordinal: 11 });
+
+		await store.write((db) =>
+			db.exec(`
+				INSERT INTO project_reports VALUES ('report','p','r','v','c','at','completed','verified');
+				INSERT INTO project_distillation_work(report_id,due_at) VALUES ('report',1);
+			`),
+		);
+		const projectBeforeCleanup = data(store);
+		const report = (s: SqliteStore) =>
+			s.read((db) =>
+				db.query("SELECT * FROM project_reports WHERE id='report'").get(),
+			);
+		const savedReport = report(store);
+		const distillationTables = (s: SqliteStore) =>
+			s.read((db) =>
+				db
+					.query<{ name: string }, []>(
+						`
+				SELECT name FROM sqlite_schema WHERE type='table'
+				AND name IN ('project_distillation_work', 'project_distillations') ORDER BY name
+			`,
+					)
+					.all()
+					.map(({ name }) => name),
+			);
+		expect(distillationTables(store)).toEqual([
+			"project_distillation_work",
+			"project_distillations",
+		]);
+
+		await store.close();
+		store = openStore(path, [conversation, ...migrations]);
+		expect(distillationTables(store)).toEqual([]);
+		expect(history(store)).toEqual(installed);
+		expect(data(store)).toEqual(projectBeforeCleanup);
+		expect(report(store)).toEqual(savedReport);
+		expect(
+			store.read((db) => db.query("PRAGMA foreign_key_check").all()),
+		).toEqual([]);
 	} finally {
 		await store?.close();
 		rmSync(dir, { recursive: true, force: true });
