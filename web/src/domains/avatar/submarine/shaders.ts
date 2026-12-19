@@ -1,5 +1,6 @@
 import { groundGlsl } from "./ground";
 import { noiseGlsl } from "./noise";
+import { wearGlsl } from "./wear";
 
 /** The window's glass stands this far in front of the eye: the water line runs across it. */
 export const GLASS = 0.5;
@@ -404,6 +405,7 @@ varying vec3 vEmit;
 varying vec4 vGlow;
 varying vec3 vLocal;
 varying float vSmall;
+varying float vThin;
 void main() {
 	mat4 m = modelMatrix * instanceMatrix;
 	vec4 w = m * vec4(position, 1.0);
@@ -416,6 +418,8 @@ void main() {
 	vNormal = normalize(mat3(m) * (normal / (scale * scale)));
 	vLocal = position * scale;
 	vSmall = step(max(scale.x, max(scale.y, scale.z)), 1.6);
+	// A rod, a mast or a single plank: no seams of plates or planks drawn on it.
+	vThin = step(min(scale.x, scale.z), 1.2);
 	vWorld = w.xyz;
 	vColour = instanceColor;
 	vEmit = aEmit;
@@ -434,6 +438,8 @@ varying vec3 vEmit;
 varying vec4 vGlow;
 varying vec3 vLocal;
 varying float vSmall;
+varying float vThin;
+${wearGlsl}
 void main() {
 	if (uBreach > 0.5 && aboveLine(vWorld - uEye) > 0.0) discard;
 	vec3 n = normalize(vNormal);
@@ -456,10 +462,10 @@ void main() {
 		float c = abs(sin(vLocal.x * 2.3 + sin(vLocal.y * 1.7) * 1.5) * sin(vLocal.y * 2.1 + sin(vLocal.z * 1.9) * 1.4));
 		mask = smoothstep(0.82, 0.96, c);
 	} else if (pattern > 2.5 && pattern < 3.5) {
-		float rings = smoothstep(0.9, 0.985, abs(sin(length(vLocal.xz) * 1.3)));
-		float spokes = smoothstep(0.965, 1.0, abs(sin(atan(vLocal.z, vLocal.x) * 6.0)));
-		float lines = smoothstep(0.93, 0.99, abs(sin(vLocal.x * 0.9)));
-		mask = max(vSmall, max(rings, max(spokes * 0.7, lines * 0.6)));
+		// The seams between its hull's panels: rings round its middle and spokes out from it.
+		float rings = smoothstep(0.965, 0.995, abs(sin(length(vLocal.xz) * 0.55)));
+		float spokes = smoothstep(0.985, 1.0, abs(sin(atan(vLocal.z, vLocal.x) * 12.0)));
+		mask = max(vSmall, max(rings * 0.8, spokes * 0.5));
 	} else if (pattern > 3.5 && pattern < 4.5) {
 		mask = 0.55 + 0.45 * fbm2(vLocal.xz * 0.4 + vec2(uTime * 0.03, -uTime * 0.02), 11u);
 	} else if (pattern > 4.5) {
@@ -474,7 +480,9 @@ void main() {
 		pulse = 1.0;
 	}
 	vec3 emit = vEmit * glow * mask * pulse;
-	vec3 colour = lightWater(vColour, n, vWorld, emit);
+	float wear = vGlow.w;
+	vec3 albedo = wear > 1.0 ? rotted(vColour, n, wear - 1.0) : wear > 0.0 ? rusted(vColour, n, wear) : vColour;
+	vec3 colour = lightWater(albedo, n, vWorld, emit);
 	if (uGlass > 0.5) {
 		// The glass of a dome: mostly clear, catching light at its rim.
 		vec3 view = normalize(uEye - vWorld);
@@ -502,22 +510,56 @@ varying vec3 vColour;
 varying float vMark;
 varying float vBelly;
 varying float vPhase;
+#ifdef JELLY
+varying float vAlong;
+varying vec2 vRound;
+varying float vSqueeze;
+/** How far the bell is squeezed, over one beat: quickly in, slowly open again. */
+float jellySqueeze(float c) {
+	return smoothstep(0.0, 0.2, c) * (1.0 - smoothstep(0.2, 0.85, c));
+}
+#endif
 void main() {
 	vec3 p = position;
 	float phase = aDir.w;
 #ifdef JELLY
-	float beat = sin(phase);
-	if (p.y > -0.02) {
-		p.xz *= 1.0 + 0.14 * beat;
-		p.y *= 1.0 - 0.1 * beat;
+	// A jellyfish swims with its bell: a quick squeeze that drives it on, then a slow opening.
+	// What hangs from it feels the squeeze a moment late, so it ripples and trails.
+	float cycle = fract(phase / 6.2831853);
+	float squeeze = jellySqueeze(cycle);
+	// Each one its own build: from a flat saucer with long tentacles to a tall bell.
+	float tall = mix(0.72, 1.4, aTint.w);
+	float reach = mix(1.3, 0.8, aTint.w);
+	// The angle round the bell, for the rim's wobble: whole turns of it only, so it has no seam.
+	float spin = dot(p.xz, p.xz) > 1e-8 ? atan(p.z, p.x) : 0.0;
+	if (aMark < 0.5 || aMark > 4.5) {
+		// The rim draws in most and the top hardly; a slow wobble runs round the rim.
+		float s = aAlong;
+		p.xz *= 1.0 - 0.3 * squeeze * pow(s, 1.5) + 0.018 * s * sin(spin * 3.0 + phase * 0.31);
+		p.y = (p.y > 0.0 ? p.y * tall : p.y) * (1.0 + 0.12 * squeeze * s) - 0.03 * squeeze * s * s * s;
 	} else {
-		float down = -p.y;
-		p.x += sin(phase - down * 3.5) * 0.08 * down;
-		p.z += cos(phase * 0.8 - down * 3.0) * 0.08 * down;
+		float k = aAlong;
+		float tentacle = step(aMark, 1.5);
+		float late = jellySqueeze(fract(cycle - k * 0.3));
+		p.xz *= 1.0 - mix(0.12, 0.3, tentacle) * late;
+		if (p.y > 0.0) p.y *= tall;
+		else if (p.y < -0.06) p.y = -0.06 + (p.y + 0.06) * reach * (1.0 - 0.1 * late * k);
+		p.y -= 0.03 * late * tentacle;
+		// Each strand sways on its own, by where it hangs: smooth across a frilled arm.
+		float sway = k * k * mix(0.1, 0.16, tentacle);
+		float here = position.x * 2.3 + position.z * 1.9;
+		p.x += sin(uTime * 0.7 + phase * 0.13 - k * 4.0 + here) * sway;
+		p.z += cos(uTime * 0.55 + phase * 0.11 - k * 3.4 + here * 1.3) * sway;
 	}
-	vec3 f = vec3(1.0, 0.0, 0.0);
-	vec3 u = vec3(0.0, 1.0, 0.0);
-	vec3 r = vec3(0.0, 0.0, 1.0);
+	vAlong = aAlong;
+	vRound = position.xz;
+	vSqueeze = squeeze;
+	// It leans the way it swims, and slowly rocks.
+	vec3 u = normalize(aDir.xyz + 0.1 * vec3(sin(phase * 0.05 + aAt.w * 7.0), 0.0, cos(phase * 0.043 + aAt.w * 5.0)));
+	vec3 r = normalize(cross(vec3(1.0, 0.0, 0.0), u));
+	vec3 f = cross(u, r);
+	// Each beat drives it on a little, then it coasts: the even drift is the animal's own.
+	vec3 surge = u * aAt.w * 0.3 * (smoothstep(0.05, 0.55, cycle) - cycle);
 #else
 #ifdef FLAP
 	// Rays and turtles row with their wings and flippers: the farther out, the farther they go.
@@ -537,6 +579,9 @@ void main() {
 #endif
 	mat3 turn = mat3(f, u, r);
 	vec3 world = aAt.xyz + turn * (p * aAt.w);
+#ifdef JELLY
+	world += surge;
+#endif
 	vNormal = normalize(turn * normal);
 	vBelly = normal.y;
 	vWorld = world;
@@ -555,10 +600,51 @@ varying vec3 vColour;
 varying float vMark;
 varying float vBelly;
 varying float vPhase;
+#ifdef JELLY
+varying float vAlong;
+varying vec2 vRound;
+varying float vSqueeze;
+#endif
 void main() {
 	if (uBreach > 0.5 && aboveLine(vWorld - uEye) > 0.0) discard;
 	vec3 n = normalize(vNormal);
 	if (!gl_FrontFacing) n = -n;
+#ifdef JELLY
+	// Clear glass in the middle, catching light where it turns away from the eye.
+	vec3 view = normalize(uEye - vWorld);
+	float edge = pow(1.0 - abs(dot(n, view)), 2.0);
+	vec3 pale = vec3(0.82, 0.82, 0.8);
+	vec3 albedo = vColour;
+	vec3 emit = uGlowColour * 0.2;
+	float alpha;
+	if (vMark < 0.5) {
+		// Eight canals from the top to the rim, and the ring canal round the rim.
+		// The angle is taken here from the place round the bell, so no seam runs down it.
+		float spin = dot(vRound, vRound) > 1e-8 ? atan(vRound.y, vRound.x) : 0.0;
+		float canal = smoothstep(0.9, 0.99, abs(cos(spin * 4.0))) * smoothstep(0.15, 0.4, vAlong);
+		float ring = smoothstep(0.9, 0.97, vAlong);
+		albedo = mix(albedo, pale, 0.35 * max(canal, ring));
+		alpha = 0.1 + 0.5 * edge + 0.18 * canal + 0.25 * ring;
+		emit += uGlowColour * (0.35 * ring + 0.15 * canal) * (0.7 + 0.6 * vSqueeze);
+	} else if (vMark > 5.5) {
+		// The gonads, pale through the bell.
+		albedo = mix(albedo, vec3(0.86, 0.8, 0.78), 0.6);
+		alpha = 0.55;
+		emit += uGlowColour * 0.2;
+	} else if (vMark > 4.5) {
+		// The inner wall, faintly banded with its muscle.
+		float bands = smoothstep(0.6, 1.0, sin(vAlong * 60.0));
+		albedo *= 0.75;
+		alpha = 0.06 + 0.3 * edge + 0.04 * bands;
+	} else if (vMark > 3.5) {
+		albedo = mix(albedo, pale, 0.45);
+		alpha = (0.36 + 0.35 * edge) * (1.0 - 0.45 * vAlong);
+	} else {
+		alpha = 0.34 * (1.0 - 0.75 * vAlong);
+		emit += uGlowColour * 0.15;
+	}
+	gl_FragColor = vec4(lightWater(albedo, n, vWorld, emit), alpha);
+#else
 	// Dark above and pale below, as fish and whales are.
 	vec3 albedo = vColour * mix(0.6, 1.25, smoothstep(-0.7, 0.5, -vBelly));
 	vec3 emit = vec3(0.0);
@@ -566,11 +652,6 @@ void main() {
 	else if (vMark > 2.5) albedo *= 0.25;
 	else if (vMark > 1.5) emit = uGlowColour * (0.6 + 0.4 * sin(uTime * 0.8 + vPhase * 0.1));
 	else if (vMark > 0.5) albedo *= 0.8;
-#ifdef JELLY
-	emit += uGlowColour * 0.25;
-	vec3 colour = lightWater(albedo, n, vWorld, emit);
-	gl_FragColor = vec4(colour, vMark > 0.5 ? 0.45 : 0.6);
-#else
 	gl_FragColor = vec4(lightWater(albedo, n, vWorld, emit), 1.0);
 #endif
 }

@@ -442,7 +442,7 @@ test("every sight builds from its number: the same one again, a different one fo
 		if (kind === "galleon")
 			expect(build.parts.some((p) => p.shape === "hull")).toBe(true);
 		if (kind === "warship")
-			expect(build.parts.filter((p) => p.shape === "hull").length).toBe(
+			expect(build.parts.filter((p) => p.shape.startsWith("hull")).length).toBe(
 				dive.sight.pose === 2 ? 2 : 1,
 			);
 	}
@@ -560,7 +560,8 @@ test("going round its sight the boat never runs into any part of it, nor of what
 		z: number,
 	) => {
 		local.set(x, y, z).applyMatrix4(inverse);
-		const low = part.shape === "ball" || part.shape === "disc" ? -0.5 : 0;
+		const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob"];
+		const low = centred.includes(part.shape) ? -0.5 : 0;
 		return (
 			Math.max(Math.abs(local.x), Math.abs(local.z)) < 0.5 &&
 			local.y > low &&

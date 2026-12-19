@@ -19,7 +19,14 @@ import { BufferGeometry, Float32BufferAttribute } from "three";
  * - stick: a plain six-sided rod 1 across and 1 high, with no ends, for the many coral
  *   branches and kelp stalks;
  * - knob: a plain ball of few faces, 1 across and centred, for the many small round tips
- *   (a coral branch's end, a kelp float), where a fine ball would cost too much.
+ *   (a coral branch's end, a kelp float), where a fine ball would cost too much;
+ * - saucer: the hull of a flying saucer, 1 across and 1 high, centred: a raised middle for its
+ *   canopy, a stepped upper deck sloping to a sharp rim, a groove under the rim and a round
+ *   drive housing bulging from its belly;
+ * - spindle: a long ship's hull, 1 across and 1 long up y, centred: a cut-off stern, a body
+ *   ribbed every tenth of its length and a long pointed nose at +y (`spindleRadius` gives its
+ *   radius along it);
+ * - ring: a slim band round y, 1 across and 0.08 thick, centred.
  */
 export const finerShapeNames = [
 	"brain",
@@ -35,6 +42,9 @@ export const finerShapeNames = [
 	"frond",
 	"knob",
 	"stick",
+	"saucer",
+	"spindle",
+	"ring",
 ] as const;
 export type FinerShape = (typeof finerShapeNames)[number];
 
@@ -396,6 +406,89 @@ function stick() {
 	return b.geometry();
 }
 
+/** Points (radius, height) joined in turn round y. */
+function turned(b: Builder, profile: [number, number][], around: number) {
+	b.lathe(profile.length - 1, around, (v) => {
+		const i = Math.min(
+			profile.length - 2,
+			Math.floor(v * (profile.length - 1)),
+		);
+		const s = v * (profile.length - 1) - i;
+		const [r0, y0] = profile[i]!;
+		const [r1, y1] = profile[i + 1]!;
+		return [r0 + (r1 - r0) * s, y0 + (y1 - y0) * s];
+	});
+}
+
+function saucer() {
+	const b = new Builder();
+	// From the middle of its belly out to the rim, then in over the deck to the canopy's seat.
+	turned(
+		b,
+		[
+			[0, -0.4],
+			[0.1, -0.385],
+			[0.16, -0.34],
+			[0.18, -0.26],
+			[0.2, -0.235],
+			[0.3, -0.2],
+			[0.32, -0.16],
+			[0.345, -0.16],
+			[0.36, -0.2],
+			[0.38, -0.155],
+			[0.44, -0.1],
+			[0.49, -0.04],
+			[0.5, -0.015],
+			[0.5, 0.015],
+			[0.47, 0.06],
+			[0.41, 0.13],
+			[0.36, 0.19],
+			[0.35, 0.225],
+			[0.33, 0.235],
+			[0.26, 0.3],
+			[0.2, 0.345],
+			[0.185, 0.4],
+			[0.17, 0.44],
+			[0, 0.45],
+		],
+		56,
+	);
+	return b.geometry();
+}
+
+/** The spindle's radius at `t` along it, from its stern (0) to its nose (1). */
+export function spindleRadius(t: number) {
+	const body =
+		t < 0.42
+			? 0.66 + 0.34 * Math.sin((t / 0.42) * (Math.PI / 2))
+			: Math.sqrt(Math.max(0, 1 - ((t - 0.42) / 0.58) ** 2)) ** 0.85;
+	// A shallow groove between each tenth of its length.
+	const f = (t * 10) % 1;
+	const groove = t > 0.05 && t < 0.8 ? Math.exp(-((f - 0.5) ** 2) / 0.003) : 0;
+	return 0.5 * body * (1 - 0.035 * groove);
+}
+
+function spindle() {
+	const b = new Builder();
+	const profile: [number, number][] = [[0, -0.5]];
+	const steps = 90;
+	for (let i = 0; i <= steps; i++)
+		profile.push([spindleRadius(i / steps), -0.5 + i / steps]);
+	turned(b, profile, 40);
+	return b.geometry();
+}
+
+function ring() {
+	const b = new Builder();
+	b.grid(48, 8, (u, v) => {
+		const a = v * Math.PI * 2;
+		const w = u * Math.PI * 2;
+		const r = 0.46 + Math.cos(w) * 0.04;
+		return [Math.cos(a) * r, Math.sin(w) * 0.04, Math.sin(a) * r];
+	});
+	return b.geometry();
+}
+
 /** Every finer shape, made once for the scene. */
 export function finerGeometries(): Record<FinerShape, BufferGeometry> {
 	return {
@@ -412,5 +505,8 @@ export function finerGeometries(): Record<FinerShape, BufferGeometry> {
 		frond: frond(),
 		knob: knob(),
 		stick: stick(),
+		saucer: saucer(),
+		spindle: spindle(),
+		ring: ring(),
 	};
 }

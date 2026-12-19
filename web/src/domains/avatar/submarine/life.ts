@@ -455,6 +455,8 @@ type Jelly = {
 	size: number;
 	phase: number;
 	pulse: number;
+	/** From a flat saucer with long tentacles (0) to a tall bell (1). */
+	form: number;
 };
 const jellyKinds = new Map<number, Jelly[]>();
 function jellyList(seed: number) {
@@ -468,13 +470,15 @@ function jellyList(seed: number) {
 					next() * JELLY_BOX[1],
 					next() * JELLY_BOX[2],
 				] as [number, number, number],
-				drift: [0.05 * (next() - 0.5), 0.05 * (next() - 0.5)] as [
+				drift: [0.08 * (next() - 0.5), 0.08 * (next() - 0.5)] as [
 					number,
 					number,
 				],
 				size: 0.35 + next() * 0.9,
 				phase: next() * 6.3,
-				pulse: 0.9 + next() * 0.4,
+				// A beat every two and a half to four seconds.
+				pulse: 1.6 + next() * 0.9,
+				form: next(),
 			};
 		});
 		jellyKinds.clear();
@@ -483,6 +487,8 @@ function jellyList(seed: number) {
 	return list;
 }
 const JELLY_BOX = [50, 30, 50] as const;
+/** How fast a jellyfish rises, in metres a second; it leans the way it drifts. */
+const JELLY_RISE = 0.08;
 const DRIFTING_JELLIES = 5;
 const twilightTint = muted([0.78, 0.74, 0.86]);
 const abyssTint = muted([0.62, 0.58, 0.82]);
@@ -512,7 +518,11 @@ function jellies(
 			eye.x,
 			JELLY_BOX[0],
 		);
-		const y = wrapped(jelly.base[1] + eye.time * 0.08, eye.y, JELLY_BOX[1]);
+		const y = wrapped(
+			jelly.base[1] + eye.time * JELLY_RISE,
+			eye.y,
+			JELLY_BOX[1],
+		);
 		const z = wrapped(
 			jelly.base[2] + eye.time * jelly.drift[1],
 			eye.z,
@@ -531,12 +541,12 @@ function jellies(
 			y,
 			z,
 			size,
-			0,
-			1,
-			0,
+			jelly.drift[0],
+			JELLY_RISE,
+			jelly.drift[1],
 			jelly.phase + eye.time * jelly.pulse,
 			tint,
-			1,
+			jelly.form,
 		);
 	}
 }

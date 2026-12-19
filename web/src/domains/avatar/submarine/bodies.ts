@@ -197,58 +197,200 @@ function body(spec: Spec) {
 	return geometry;
 }
 
-/** A jellyfish: a bell over trailing tentacles and frilled arms, centred on its bell. */
+type V = readonly [number, number, number];
+const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: V, b: V): V => [
+	a[1] * b[2] - a[2] * b[1],
+	a[2] * b[0] - a[0] * b[2],
+	a[0] * b[1] - a[1] * b[0],
+];
+const unit = (a: V): V => {
+	const m = Math.hypot(a[0], a[1], a[2]) || 1;
+	return [a[0] / m, a[1] / m, a[2] / m];
+};
+
+/**
+ * A jellyfish, centred on its bell. The bell is a dome that curls in at its rim, scalloped into
+ * sixteen lobes, with a thinner inner wall under it; four pale horseshoe gonads show through
+ * its top; four frilled oral arms hang from its middle and sixteen fine tentacles from its
+ * rim. `aAlong` runs from the top of the bell (0) to its rim (1) on the bell, and from the root
+ * (0) to the tip (1) on what hangs, so the shader can squeeze the rim and send the beat down the
+ * tentacles. `aMark`: 0 the bell, 5 its inner wall, 6 the gonads, 4 the oral arms, 1 the
+ * tentacles.
+ */
 function jelly() {
 	const positions: number[] = [];
 	const along: number[] = [];
 	const marks: number[] = [];
 	const index: number[] = [];
-	const rings = 7;
-	const around = 16;
-	for (let i = 0; i <= rings; i++) {
-		const v = (i / rings) * (Math.PI / 2) * 1.05;
+	const lobes = 16;
+	const point = (x: number, y: number, z: number, a: number, mark: number) => {
+		positions.push(x, y, z);
+		along.push(a);
+		marks.push(mark);
+	};
+	/** Joins a grid of `rows` + 1 by `columns` + 1 points, from `start`, into quads. */
+	const grid = (start: number, rows: number, columns: number) => {
+		for (let i = 0; i < rows; i++)
+			for (let j = 0; j < columns; j++) {
+				const a = start + i * (columns + 1) + j;
+				const b = a + columns + 1;
+				index.push(a, b, a + 1, b, b + 1, a + 1);
+			}
+	};
+	// The bell's outline, from its top (s 0) to its rim (s 1): past a quarter turn, so the rim
+	// curls in under it.
+	const bellAt = (s: number, u: number, scale: number, drop: number) => {
+		const theta = s * 1.78;
+		// The lobes stand out and hang lower towards the rim.
+		const lobe = 0.5 + 0.5 * Math.cos(u * lobes);
+		const edge = s ** 4;
+		const r = scale * 0.5 * Math.sin(theta) * (1 + 0.045 * edge * lobe);
+		const y = scale * 0.34 * Math.cos(theta) * (1 - 0.12 * s * s) - drop;
+		return [r * Math.cos(u), y - 0.035 * edge * lobe, r * Math.sin(u)] as const;
+	};
+	const around = 64;
+	for (const [scale, drop, mark, from] of [
+		[1, 0, 0, 0],
+		[0.9, 0.035, 5, 0.12],
+	] as const) {
+		const start = positions.length / 3;
+		const rings = 14;
+		for (let i = 0; i <= rings; i++) {
+			const s = from + (i / rings) * (1 - from);
+			for (let j = 0; j <= around; j++) {
+				const u = (j / around) * Math.PI * 2;
+				const [x, y, z] = bellAt(s, u, scale, drop);
+				point(x, y, z, s, mark);
+			}
+		}
+		grid(start, rings, around);
+	}
+	// The rim's edge joins the bell to its inner wall.
+	const rim = positions.length / 3;
+	for (const [scale, drop] of [
+		[1, 0],
+		[0.9, 0.035],
+	] as const)
 		for (let j = 0; j <= around; j++) {
 			const u = (j / around) * Math.PI * 2;
-			const r = 0.5 * Math.sin(v) * (1 + 0.04 * Math.sin(u * 8));
-			positions.push(r * Math.cos(u), 0.32 * Math.cos(v), r * Math.sin(u));
-			along.push(1);
-			marks.push(0);
+			const [x, y, z] = bellAt(1, u, scale, drop);
+			point(x, y, z, 1, 0);
 		}
-	}
-	for (let i = 0; i < rings; i++)
-		for (let j = 0; j < around; j++) {
-			const a = i * (around + 1) + j;
-			const b = a + around + 1;
-			index.push(a, b, a + 1, b, b + 1, a + 1);
-		}
-	const strip = (
-		angle: number,
-		radius: number,
-		length: number,
-		width: number,
+	grid(rim, 1, around);
+
+	/** A tube along a path, its radius by place along it. */
+	const tube = (
+		path: (k: number) => readonly [number, number, number],
+		radius: (k: number) => number,
+		levels: number,
+		sides: number,
 		mark: number,
+		alongOf: (k: number) => number,
 	) => {
 		const start = positions.length / 3;
-		const levels = 12;
-		const x = Math.cos(angle) * radius;
-		const z = Math.sin(angle) * radius;
-		const nx = -Math.sin(angle) * width;
-		const nz = Math.cos(angle) * width;
-		for (let k = 0; k <= levels; k++) {
-			const y = -0.03 - (k / levels) * length;
-			positions.push(x - nx, y, z - nz, x + nx, y, z + nz);
-			along.push(0, 0);
-			marks.push(mark, mark);
+		for (let i = 0; i <= levels; i++) {
+			const k = i / levels;
+			const c = path(k);
+			const t = unit(
+				minus(path(Math.min(1, k + 0.01)), path(Math.max(0, k - 0.01))),
+			);
+			// Any direction not along the path, then two across it.
+			const e1 = unit(cross(t, Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+			const e2 = cross(t, e1);
+			const r = radius(k);
+			for (let j = 0; j <= sides; j++) {
+				const w = (j / sides) * Math.PI * 2;
+				const cw = Math.cos(w) * r;
+				const sw = Math.sin(w) * r;
+				point(
+					c[0] + e1[0] * cw + e2[0] * sw,
+					c[1] + e1[1] * cw + e2[1] * sw,
+					c[2] + e1[2] * cw + e2[2] * sw,
+					alongOf(k),
+					mark,
+				);
+			}
 		}
-		for (let k = 0; k < levels; k++) {
-			const a = start + k * 2;
-			index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-		}
+		grid(start, levels, sides);
 	};
-	for (let k = 0; k < 10; k++)
-		strip((k / 10) * Math.PI * 2, 0.42, 1.6 + (k % 3) * 0.4, 0.012, 1);
-	for (let k = 0; k < 4; k++)
-		strip((k / 4) * Math.PI * 2 + 0.4, 0.08, 0.8, 0.07, 4);
+
+	// Four horseshoe gonads round the middle, under the top of the bell.
+	for (let g = 0; g < 4; g++) {
+		const centre = (g / 4) * Math.PI * 2 + Math.PI / 4;
+		const cx = Math.cos(centre) * 0.13;
+		const cz = Math.sin(centre) * 0.13;
+		tube(
+			(k) => {
+				// Open towards the middle of the bell.
+				const w = centre + Math.PI + 0.55 + k * (Math.PI * 2 - 1.1);
+				return [cx + Math.cos(w) * 0.075, 0.25, cz + Math.sin(w) * 0.075];
+			},
+			(k) => 0.016 * (0.6 + 0.4 * Math.sin(k * Math.PI)),
+			14,
+			5,
+			6,
+			() => 0.15,
+		);
+	}
+
+	// Four oral arms from the middle: long frilled curtains that twist slowly as they hang.
+	for (let a = 0; a < 4; a++) {
+		const start = positions.length / 3;
+		const angle = (a / 4) * Math.PI * 2;
+		const length = 0.95 + (a % 2) * 0.25;
+		const levels = 30;
+		const across = 4;
+		for (let i = 0; i <= levels; i++) {
+			const k = i / levels;
+			const y = 0.16 - k * length;
+			const twist = angle + k * 1.4;
+			const out = 0.03 + 0.05 * k;
+			const cx = Math.cos(twist) * out;
+			const cz = Math.sin(twist) * out;
+			// The curtain is broad at its root, then narrows; its edge ruffles in and out.
+			const half = 0.1 * (1 - 0.65 * k) + 0.012;
+			const dx = Math.cos(twist);
+			const dz = Math.sin(twist);
+			for (let j = 0; j <= across; j++) {
+				const w = j / across - 0.5;
+				const edge = Math.abs(w) * 2;
+				const ruffle =
+					Math.sin(k * 46 + w * 9) * 0.03 * edge * edge * (0.4 + k);
+				point(
+					cx + dx * w * half * 2 - dz * ruffle,
+					y + edge * edge * 0.015,
+					cz + dz * w * half * 2 + dx * ruffle,
+					k,
+					4,
+				);
+			}
+		}
+		grid(start, levels, across);
+	}
+
+	// Sixteen fine tentacles from the rim, between the lobes, of uneven lengths, each falling
+	// in a loose curl of its own.
+	for (let t = 0; t < 16; t++) {
+		const u = ((t + 0.5) / 16) * Math.PI * 2;
+		const [rx, ry, rz] = bellAt(0.985, u, 1, 0);
+		const length = 1.2 + ((t * 7) % 5) * 0.25;
+		const turns = 1.5 + ((t * 3) % 4) * 0.5;
+		const lean = t * 2.4;
+		tube(
+			(k) => {
+				const spread = 1 + 0.1 * k;
+				const curl = 0.05 * k * Math.sin(k * turns * Math.PI * 2 + lean);
+				const sway = 0.05 * k * Math.cos(k * turns * Math.PI * 2 + lean);
+				return [rx * spread + curl, ry - k * length, rz * spread + sway];
+			},
+			(k) => 0.01 * (1 - k) + 0.004,
+			20,
+			3,
+			1,
+			(k) => k,
+		);
+	}
 	const geometry = new BufferGeometry();
 	geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
 	geometry.setAttribute("aAlong", new Float32BufferAttribute(along, 1));

@@ -6,8 +6,9 @@ import { muted, type Rgb } from "./water";
  * The few unit shapes every sight is put together from. Each stands on y = 0 unless noted:
  * box 1 × 1 × 1; cylinder of diameter 1 and height 1; ball of diameter 1 centred on the origin;
  * dome, half a ball of diameter 1 (0.5 high); cone of diameter 1 and height 1; hull, a ship's
- * hull 1 long (bow at +x), 1 wide and 1 deep (keel at 0, deck at 1); disc, a lens 1 across and
- * 1 thick, centred. The finer shapes of the reef and the ruins are in shapes.ts.
+ * hull 1 long (bow at +x), 1 wide and 1 deep (keel at 0, deck at 1), and its stern and bow
+ * halves (hullAft, hullFore) each stretched to that size and closed flat where it is cut; disc,
+ * a lens 1 across and 1 thick, centred. The finer shapes of the reef and the ruins are in shapes.ts.
  */
 export const shapeNames = [
 	"box",
@@ -16,10 +17,28 @@ export const shapeNames = [
 	"dome",
 	"cone",
 	"hull",
+	"hullAft",
+	"hullFore",
 	"disc",
 	...finerShapeNames,
 ] as const;
 export type ShapeName = (typeof shapeNames)[number];
+
+/** The hull's half width at `t` along it (stern 0, bow 1), as a share of its beam. */
+export const hullWidth = (t: number) =>
+	t > 0.45
+		? 0.5 * Math.sqrt(Math.max(0, 1 - ((t - 0.45) / 0.55) ** 2))
+		: 0.5 * (0.8 + 0.2 * (t / 0.45));
+/** How far the hull reaches down from its deck at `t`, as a share of its depth. */
+export const hullDepth = (t: number) => 0.92 * (1 - 0.4 * ((t - 0.5) * 2) ** 4);
+/**
+ * The hull's half width at `t` along it and `height` up it (keel 0, deck 1), as a share of its
+ * beam: the sides come in toward the keel.
+ */
+export function hullHalfAt(t: number, height: number) {
+	const c = Math.min(1, Math.max(0, (1 - height) / hullDepth(t)) ** (1 / 0.7));
+	return hullWidth(t) * Math.sqrt(1 - c * c);
+}
 
 /** How a part glows: an even lamp, lit windows, carvings, seams of light, or molten rock. */
 export const Glow = {
@@ -47,6 +66,11 @@ export type Part = {
 	swayTop: number;
 	/** Seen through: the glass of a dome. */
 	glass: boolean;
+	/**
+	 * How worn it is: 0 not at all; above 0 up to 1, how rusted its steel (streaks, scale and
+	 * plate seams); above 1 up to 2, how rotted its wood (1 plus how far).
+	 */
+	wear: number;
 };
 
 export type Options = {
@@ -59,11 +83,17 @@ export type Options = {
 	sway?: number;
 	swayTop?: number;
 	glass?: boolean;
+	/** How rusted its steel is, 0 to 1. */
+	rust?: number;
+	/** How rotted its wood is, 0 to 1. */
+	rot?: number;
 	/** For a rod: a round cylinder, or a plain six-sided stick where there are very many. */
 	shape?: "cylinder" | "stick";
 };
 
 const zero: Rgb = [0, 0, 0];
+const wearOf = (options: Options) =>
+	options.rot ? 1 + Math.min(1, options.rot) : Math.min(1, options.rust ?? 0);
 
 /** Writes parts in a frame of its own: a ship's parts in the ship's frame, which may lie tilted. */
 export class Parts {
@@ -130,6 +160,7 @@ export class Parts {
 			sway: options.sway ?? 0,
 			swayTop: options.swayTop ?? 0,
 			glass: options.glass ?? false,
+			wear: wearOf(options),
 		});
 	}
 
@@ -165,6 +196,7 @@ export class Parts {
 			sway: options.sway ?? 0,
 			swayTop: options.swayTop ?? 0,
 			glass: options.glass ?? false,
+			wear: wearOf(options),
 		});
 	}
 }

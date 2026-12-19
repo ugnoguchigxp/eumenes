@@ -20,7 +20,7 @@ import {
 } from "three";
 import type { Dive, Leg, Pose } from "./journey";
 import { createLife, LIFE_STRIDE, species } from "./life";
-import type { Part, ShapeName } from "./parts";
+import { hullDepth, hullWidth, type Part, type ShapeName } from "./parts";
 import { finerGeometries } from "./shapes";
 import { groundShaders, partShaders } from "./shaders";
 import { setBackground, setLamps, setLight, setSpecks } from "./scene-frame";
@@ -55,26 +55,28 @@ export type SeaFrame = {
 	still: boolean;
 };
 
-/** A ship's hull: 1 long (bow at +x), 1 wide, 1 deep, keel at 0, deck at 1, closed all round. */
-function hullGeometry() {
-	const rings = 24;
-	const around = 12;
+/**
+ * A ship's hull: 1 long (bow at +x), 1 wide, 1 deep, keel at 0, deck at 1, closed all round.
+ * `from` and `to` take a stretch of it (shares of its length, stern 0, bow 1), stretched to 1
+ * long and closed flat where it is cut: the two halves of a ship broken in two.
+ */
+function hullGeometry(from = 0, to = 1) {
+	const rings = Math.round(60 * (to - from));
+	const around = 16;
 	const positions: number[] = [];
 	const index: number[] = [];
-	const width = (t: number) =>
-		t > 0.45
-			? 0.5 * Math.sqrt(Math.max(0, 1 - ((t - 0.45) / 0.55) ** 2))
-			: 0.5 * (0.8 + 0.2 * (t / 0.45));
-	const depth = (t: number) => 0.92 * (1 - 0.4 * ((t - 0.5) * 2) ** 4);
 	for (let i = 0; i <= rings; i++) {
-		const t = i / rings;
+		const t = from + (i / rings) * (to - from);
+		// The stem rakes forward from the keel to the deck.
+		const rake = 0.035 * Math.max(0, (t - 0.9) / 0.1);
 		for (let j = 0; j <= around; j++) {
 			const u = (j / around) * 2 - 1;
 			const a = (u * Math.PI) / 2;
+			const y = 1 - hullDepth(t) * Math.cos(a) ** 0.7;
 			positions.push(
-				t - 0.5,
-				1 - depth(t) * Math.cos(a) ** 0.7,
-				width(t) * Math.sin(a),
+				(t - from) / (to - from) - 0.5 - rake * (1 - y),
+				y,
+				hullWidth(t) * Math.sin(a),
 			);
 		}
 	}
@@ -93,6 +95,9 @@ function hullGeometry() {
 		index.push(l0, r0, l1, r0, r1, l1);
 	}
 	for (let j = 1; j < around; j++) index.push(0, j + 1, j);
+	// And the bow end, flat where the hull is cut.
+	const last = rings * (around + 1);
+	for (let j = 1; j < around; j++) index.push(last, last + j, last + j + 1);
 	const geometry = new BufferGeometry();
 	geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
 	geometry.setIndex(index);
@@ -121,6 +126,8 @@ function shapeGeometries(): Record<ShapeName, BufferGeometry> {
 		dome: new SphereGeometry(0.5, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2),
 		cone: new ConeGeometry(0.5, 1, 16).translate(0, 0.5, 0),
 		hull: hullGeometry(),
+		hullAft: hullGeometry(0, 0.5),
+		hullFore: hullGeometry(0.5, 1),
 		disc: new LatheGeometry(lens, 40),
 		...finerGeometries(),
 	};

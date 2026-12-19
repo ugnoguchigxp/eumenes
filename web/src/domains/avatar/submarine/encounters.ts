@@ -231,13 +231,30 @@ function bloom(
 		const ou = (next() - 0.5) * 10;
 		const size = 0.4 + next() * 0.6;
 		const phase = next() * 6.3;
+		// Each its own lean, build and beat (two and a half to four seconds).
+		const lean = (next() - 0.5) * 0.9;
+		const turn = next() * Math.PI * 2;
+		const form = next();
+		const pace = 1.6 + next() * 0.9;
 		const u = t / length;
 		const p = at(
 			forward + ox,
 			side * (-18 + u * 36) + or,
 			ou + Math.sin(t * 0.3 + phase) * 0.8 + t * 0.06,
 		);
-		write(herds.jelly, p[0], p[1], p[2], size, 0, 1, 0, phase + t, tint, 1);
+		write(
+			herds.jelly,
+			p[0],
+			p[1],
+			p[2],
+			size,
+			Math.cos(turn) * lean,
+			1,
+			Math.sin(turn) * lean,
+			phase + t * pace,
+			tint,
+			form,
+		);
 	}
 }
 

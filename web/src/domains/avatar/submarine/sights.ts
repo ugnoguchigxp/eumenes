@@ -5,7 +5,9 @@ import type { Sight } from "./journey";
 import { ancient } from "./sights-ancient";
 import { abyss } from "./sights-abyss";
 import { city } from "./sights-city";
-import { alien, galleon, warship } from "./sights-wrecks";
+import { alien } from "./sights-alien";
+import { warship } from "./sights-warship";
+import { galleon } from "./sights-wrecks";
 import {
 	stone,
 	wood,

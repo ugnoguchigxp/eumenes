@@ -384,7 +384,7 @@ export function meshParts(
 				matrix.fromArray(part.matrix);
 				mesh.setMatrixAt(i, matrix);
 				mesh.setColorAt(i, colour.setRGB(...part.colour));
-				glow.set([part.glow, part.pattern, part.pulse, 0], i * 4);
+				glow.set([part.glow, part.pattern, part.pulse, part.wear], i * 4);
 				emit.set(part.emit, i * 3);
 				sway.set([part.sway, part.swayTop], i * 2);
 			});
