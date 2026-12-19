@@ -214,8 +214,8 @@ const clayBody = /* glsl */ `
 
 		// Plasticine satin: a broad, soft, slightly milky sheen that rolls over
 		// the rounded forms. It shows on dark clay too, but never as a streak.
-		float sheenBody = mix(0.65, 1.0, smoothstep(0.02, 0.30, pigmentLuma));
-		float sheen = (pow(studioNdh, 5.0) * 0.040 + pow(studioNdh, 18.0) * 0.030)
+		float sheenBody = mix(0.85, 1.0, smoothstep(0.02, 0.30, pigmentLuma));
+		float sheen = (pow(studioNdh, 4.0) * 0.060 + pow(studioNdh, 18.0) * 0.030)
 			* clayDiff * shadow * sheenBody;
 		#ifdef CLAY_ACCENT
 			sheen *= 1.4;
