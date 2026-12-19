@@ -47,10 +47,7 @@ import {
 } from "../../domains/resources";
 import type { ShellService } from "../../domains/shell";
 import { createUiCompositionResourceAdapter } from "../../domains/ui-compositions";
-import {
-	createWebResearchResourceAdapter,
-	type WebResearchService,
-} from "../../domains/web-research";
+import { createWebResearchResourceAdapter } from "../../domains/web-research";
 import { createResourceAccess } from "./access";
 import { createEventResourceAdapter } from "./adapters/event";
 import {
@@ -74,7 +71,6 @@ export function buildResources(deps: {
 	>;
 	gateway: () => LarmPlayground;
 	events: Pick<EventStore, "eventInTransaction" | "logInTransaction">;
-	webResearch: Pick<WebResearchService, "get">;
 	shell?: Pick<ShellService, "runInTransaction" | "recentInTransaction">;
 	scratch?: ScratchStore;
 	personModel?: import("../../domains/resources").ResourceAdapter;
@@ -107,7 +103,6 @@ export function buildResources(deps: {
 	]);
 	const webReport = createWebResearchResourceAdapter({
 		store,
-		get: (runId) => deps.webResearch.get(runId),
 	});
 	const reports = combineKindAdapters(webReport.kind, [
 		{ prefix: "web-research", adapter: webReport },

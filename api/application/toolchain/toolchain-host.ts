@@ -2,7 +2,6 @@ import { modelArchive } from "../media/model-archive";
 import type { ConversationService } from "../../domains/conversation";
 import type { QueueService } from "../../domains/queue";
 import type { TimersService } from "../../domains/timers";
-import type { WebResearchService } from "../../domains/web-research";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { AppDialogue } from "../../../apps/server";
@@ -174,7 +173,6 @@ export async function createHostToolchain(
 		video?: import("../../domains/video").VideoService;
 		browser?: import("../browser/browser-composition").BrowserAssembly;
 		inference: Parameters<typeof createToolchain>[2];
-		webResearch: WebResearchService;
 		claudeRunner?: import("../../domains/claude-code").Runner;
 		worksEnabled?: boolean;
 		goalClaudeRunners?: ReadonlyMap<
@@ -189,7 +187,6 @@ export async function createHostToolchain(
 		timers?: TimersService;
 		schedules?: import("../scheduler/scheduler-adapter").SchedulerAdapterPorts;
 		history?: boolean;
-		webResearchEnabled?: boolean;
 		embed?: Embed;
 		/** The registry, ledger and screen commands, reached once the dialogue exists. */
 		resources?: LateResources;
@@ -250,55 +247,48 @@ export async function createHostToolchain(
 	});
 	// The apps' screens (the games' moves and phases) are told to the conversation once the dialogue is attached.
 	let appDialogue: AppDialogue | undefined;
-	const toolchain = await createToolchain(
-		s.store,
-		s.queue,
-		s.inference,
-		s.webResearch,
-		{
-			kakudo,
-			apps: {
-				models: modelArchive,
-				dialogue: () => appDialogue,
-				recordObservedResult: s.memory?.recordObservedResultInTransaction,
-			},
-			timers: s.timers,
-			schedules: s.schedules,
-			uiCompositions: s.uiCompositions,
-			parametric3d: s.parametric3d,
-			personModel: s.personModel,
-			markdown: s.markdown,
-			ocr: s.ocr,
-			docling: s.docling,
-			model3d: s.model3d,
-			video: s.video,
-			imageVectorization: s.imageVectorization,
-			browser: s.browser,
-			...links.options,
-			history: s.history,
-			dots: true,
-			music: true,
-			image: true,
-			excalidraw: true,
-			objectRecognition: true,
-			shell,
-			terminals,
-			claudeRunner: s.claudeRunner,
-			worksEnabled: s.worksEnabled,
-			claudeProtectedPaths:
-				s.dbPath && s.dbPath !== ":memory:" ? [dirname(resolve(s.dbPath))] : [],
-			goalClaudeRunners: s.goalClaudeRunners,
-			webResearch: s.webResearchEnabled,
-			...(s.webNote ? { webNote: s.webNote } : {}),
-			weather: {},
-			stock: {},
-			embed: s.embed,
-			...(s.resources ? { resources: s.resources } : {}),
-			...(s.scratch
-				? { scratch: s.scratch, sharedWrite: sharedWrites(s.scratch) }
-				: {}),
+	const toolchain = await createToolchain(s.store, s.queue, s.inference, {
+		kakudo,
+		apps: {
+			models: modelArchive,
+			dialogue: () => appDialogue,
+			recordObservedResult: s.memory?.recordObservedResultInTransaction,
 		},
-	);
+		timers: s.timers,
+		schedules: s.schedules,
+		uiCompositions: s.uiCompositions,
+		parametric3d: s.parametric3d,
+		personModel: s.personModel,
+		markdown: s.markdown,
+		ocr: s.ocr,
+		docling: s.docling,
+		model3d: s.model3d,
+		video: s.video,
+		imageVectorization: s.imageVectorization,
+		browser: s.browser,
+		...links.options,
+		history: s.history,
+		dots: true,
+		music: true,
+		image: true,
+		excalidraw: true,
+		objectRecognition: true,
+		shell,
+		terminals,
+		claudeRunner: s.claudeRunner,
+		worksEnabled: s.worksEnabled,
+		claudeProtectedPaths:
+			s.dbPath && s.dbPath !== ":memory:" ? [dirname(resolve(s.dbPath))] : [],
+		goalClaudeRunners: s.goalClaudeRunners,
+		...(s.webNote ? { webNote: s.webNote } : {}),
+		weather: {},
+		stock: {},
+		embed: s.embed,
+		...(s.resources ? { resources: s.resources } : {}),
+		...(s.scratch
+			? { scratch: s.scratch, sharedWrite: sharedWrites(s.scratch) }
+			: {}),
+	});
 	loadedCapabilities = toolchain.capabilities;
 	// The output API can read the recording of a specific Claude Code work by id.
 	if (toolchain.claudeCode)

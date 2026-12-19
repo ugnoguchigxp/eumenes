@@ -60,7 +60,6 @@ const schema = z.object({
 	EUMENES_LARM_PROVIDER_HOSTS: text,
 	EUMENES_TOOLCHAIN_ENABLED: flag(true),
 	EUMENES_HISTORY_TOOLS_ENABLED: flag(true),
-	EUMENES_WEB_RESEARCH_TOOLS_ENABLED: flag(true),
 	EUMENES_API_TOKEN: text,
 	EUMENES_CONTEXT_STILL_MCP_URL: text,
 	EUMENES_CONTEXT_STILL_MCP_TOKEN: text,
@@ -96,7 +95,6 @@ export type Config = {
 	larmProviderHosts: readonly string[] | undefined;
 	toolchainEnabled: boolean;
 	historyToolsEnabled: boolean;
-	webResearchToolsEnabled: boolean;
 	env: Readonly<Record<string, string | undefined>>;
 };
 
@@ -165,7 +163,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		larmProviderHosts: parseHostList(v.EUMENES_LARM_PROVIDER_HOSTS),
 		toolchainEnabled: v.EUMENES_TOOLCHAIN_ENABLED,
 		historyToolsEnabled: v.EUMENES_HISTORY_TOOLS_ENABLED,
-		webResearchToolsEnabled: v.EUMENES_WEB_RESEARCH_TOOLS_ENABLED,
 		env,
 	};
 }

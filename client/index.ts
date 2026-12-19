@@ -152,17 +152,6 @@ export function createClient(
 		...liveVoiceClient(transport),
 		...deferredClient(
 			() =>
-				import("./web-research").then((m) => m.webResearchClient(transport)),
-			{
-				submitResearch: true,
-				researchRun: true,
-				cancelResearch: true,
-				researchCacheStatus: true,
-				clearResearchCache: true,
-			},
-		),
-		...deferredClient(
-			() =>
 				import("./agent-runtime").then((m) => m.agentRuntimeClient(transport)),
 			{
 				capabilities: true,

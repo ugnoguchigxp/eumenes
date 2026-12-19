@@ -17,6 +17,7 @@ export async function seedModelUpgrade(directory: string) {
 	const skip = new Set([
 		"capabilities/0015-retire-parametric-models",
 		"capabilities/0016-retire-kanban",
+		"capabilities/0017-retire-web-research",
 		"dialogue/0063-retire-parametric-models",
 		"web-blender/0002-library",
 	]);

@@ -23,12 +23,7 @@ import {
 import { createDoclingAdapter } from "../docling/docling-adapter";
 import { createDotsMessagingAdapter } from "../work/dots-messaging-adapter";
 import { createDotsDelegationAdapter } from "../work/dots-delegation-adapter";
-import {
-	autonomousResearchSource,
-	autonomousActionSource,
-	readActionOriginInTransaction,
-} from "../../domains/dialogue";
-import { createChildOperations } from "./child-operations";
+import { autonomousResearchSource } from "../../domains/dialogue";
 import { createGoogleAccountsAdapter } from "../settings/google-accounts-adapter";
 import { createOcrAdapter } from "../media/ocr-adapter";
 import { createImageVectorizationAdapter } from "../media/image-vectorization-adapter";
@@ -45,11 +40,7 @@ import {
 	toolchainInference,
 	type ToolchainInference,
 } from "./toolchain-inference";
-import {
-	webToolArguments,
-	type WebResearchService,
-} from "../../domains/web-research";
-import { createCapabilities, hash } from "../../domains/capabilities";
+import { createCapabilities } from "../../domains/capabilities";
 import {
 	createActionRequests,
 	createToolRuntime,
@@ -144,7 +135,6 @@ type ToolchainOptions = SpecialistLinks & {
 	history?: boolean;
 	/** LARM embedding provider; without it retrieval uses full-text search only. */
 	embed?: Embed;
-	webResearch?: boolean;
 	/**
 	 * The research note task (Codex's own web search): one Codex turn and the ledger record of it. Absent: the task is
 	 * not offered.
@@ -185,7 +175,7 @@ type ToolchainOptions = SpecialistLinks & {
 		runtime: () => import("../../domains/agent-runtime").AgentRuntime,
 	) => WorldResearchPorts;
 	/** Messages memory forbids reusing; history reads drop them (absent: nothing is dropped). */
-	blockedMessages?: Parameters<typeof createReadPorts>[3];
+	blockedMessages?: Parameters<typeof createReadPorts>[2];
 	/** The World screen; the lookup returns undefined while World is OFF. */
 	world?: WorldAdapterPortsLookup;
 	/** The 動作確認 screen. */
@@ -193,53 +183,6 @@ type ToolchainOptions = SpecialistLinks & {
 	/** Key for HMAC digests of secret-bearing UI actions (absent: such actions are refused). */
 	secretKey?: () => Uint8Array | undefined;
 };
-
-/**
- * The saved user request a research tool call stands on: the execution's source, else the run's own action origin.
- * A forgotten or missing message refuses the call.
- */
-function researchSourceResolver(
-	agents: () => import("../../domains/agent-runtime").AgentRuntime,
-	options: Pick<ToolchainOptions, "browser" | "blockedMessages">,
-) {
-	return (
-		db: import("bun:sqlite").Database,
-		owner: import("../../domains/capabilities").Owner,
-	) => {
-		const autonomous = autonomousResearchSource(
-			db,
-			owner.rootRunId,
-			Date.now(),
-		);
-		if (autonomous) return { ...autonomous, digest: hash(autonomous.request) };
-		const origin =
-			agents().executionOriginInTransaction(db, owner)?.source ??
-			readActionOriginInTransaction(db, owner.rootRunId);
-		if (origin && "origin" in origin && origin.origin === "autonomous") {
-			const current = autonomousActionSource(db, origin.runId, Date.now());
-			if (!current) throw new Error("source_ref_invalid");
-			return current;
-		}
-		const request =
-			origin?.messageId &&
-			options.browser?.requests.userMessageInTransaction(db, origin.messageId);
-		if (
-			!origin?.messageId ||
-			!request ||
-			options.blockedMessages?.blockedMessageIdsInTransaction(db, [
-				origin.messageId,
-			]).size
-		)
-			throw new Error("source_ref_invalid");
-		return {
-			conversationId: origin.conversationId,
-			messageId: origin.messageId,
-			runId: origin.runId,
-			request,
-			digest: hash(request),
-		};
-	};
-}
 
 const autonomousResearchAllowed = (db: Database, root: string) =>
 	autonomousResearchSource(db, root, Date.now()) !== null;
@@ -262,7 +205,6 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.kakudo?.configured ? ["kakudo"] : []),
 		...(options.webNote?.turn ? ["web-note"] : []),
 		...(options.webNote?.inspectSource ? ["inspect-source"] : []),
-		...(options.webResearch !== false ? ["web"] : []),
 		...(options.timers ? ["timer"] : []),
 		...(options.dots ? ["dots"] : []),
 		...(options.music ? ["music"] : []),
@@ -314,7 +256,6 @@ export async function createToolchain(
 	store: SqliteStore,
 	queue: QueueService,
 	source: ToolchainInference,
-	web: WebResearchService,
 	options: ToolchainOptions = {},
 ) {
 	const { app, decision, runtime } = toolchainInference(source);
@@ -458,7 +399,6 @@ export async function createToolchain(
 	});
 	const history = createToolchainHistory(store);
 	const reads = createReadPorts(
-		web,
 		options.history === false ? undefined : options.conversation,
 		() => agents,
 		options.blockedMessages,
@@ -469,46 +409,6 @@ export async function createToolchain(
 		if (!world) throw new Error("capability_unavailable");
 		return world;
 	};
-	const researchSource = researchSourceResolver(() => agents, options);
-	const children =
-		options.browser &&
-		createChildOperations(
-			options.browser.service,
-			(db, caller) => {
-				if (caller?.kind === "execution")
-					return agents.executions.authorizeChildInTransaction(
-						db,
-						caller.child,
-					);
-				if (caller?.kind !== "research") return false;
-				try {
-					agents.authorizeReadOwnerInTransaction(db, caller.owner, "read");
-					if (hash(researchSource(db, caller.owner)) !== hash(caller.source))
-						return false;
-					const inv = tools.getInTransaction(db, caller.invocationId);
-					return (
-						!!inv &&
-						inv.state === "pending" &&
-						inv.owner_task_id === caller.owner.taskId &&
-						inv.root_run_id === caller.owner.rootRunId &&
-						inv.cancel_epoch === caller.owner.cancelEpoch &&
-						inv.deadline > Date.now()
-					);
-				} catch {
-					return false;
-				}
-			},
-			(db, caller, reservationId) =>
-				caller.kind === "research"
-					? agents.reserveExecutionCallsInTransaction(
-							db,
-							caller.owner,
-							reservationId,
-						)
-					: caller.child.modelCalls,
-		);
-	configureResearchReview(options.browser, web);
-
 	const adapter = researchToolAdapter({
 		archive:
 			options.markdown &&
@@ -516,11 +416,7 @@ export async function createToolchain(
 		reads,
 		world,
 		worldPorts,
-		web,
 		options,
-		children,
-		researchSource,
-		tools: () => tools,
 	});
 
 	const actions = registry.all().length
@@ -553,7 +449,6 @@ export async function createToolchain(
 		developmentSupervision: supervision,
 		claudeCode,
 		collaboration,
-		childOperations: children,
 		registry,
 		/** UI actions of registered artifacts: acceptance, execution and receipt in one write. */
 		actionRequests: createActionRequests({
@@ -592,28 +487,9 @@ function researchToolAdapter(deps: {
 	reads: ReturnType<typeof createReadPorts>;
 	world: ReturnType<NonNullable<ToolchainOptions["worldResearch"]>> | undefined;
 	worldPorts: () => ReturnType<NonNullable<ToolchainOptions["worldResearch"]>>;
-	web: WebResearchService;
 	options: ToolchainOptions;
-	children: ReturnType<typeof createChildOperations> | undefined;
-	researchSource: (
-		db: import("bun:sqlite").Database,
-		owner: import("../../domains/capabilities").Owner,
-	) => Extract<
-		import("../../domains/tool-runtime").ChildCaller,
-		{ kind: "research" }
-	>["source"];
-	tools: () => ReturnType<typeof createToolRuntime>;
 }): ToolAdapter {
-	const {
-		reads,
-		world,
-		worldPorts,
-		web,
-		options,
-		children,
-		researchSource,
-		archive,
-	} = deps;
+	const { reads, world, worldPorts, options, archive } = deps;
 	return {
 		...reads,
 		releaseTask(id) {
@@ -650,96 +526,15 @@ function researchToolAdapter(deps: {
 				if (!archive) throw new Error("markdown_archive_unavailable");
 				return archive.startInTransaction(db, r);
 			}
-			if (r.tool.id === "browser.research") {
-				if (!children) throw new Error("capability_unavailable");
-				const args = r.arguments as { request: string; url?: string };
-				return children.startInTransaction(db, {
-					caller: {
-						kind: "research",
-						owner: r.owner,
-						invocationId: r.invocationId,
-						source: researchSource(db, r.owner),
-					},
-					requestId: r.requestId,
-					...args,
-					deadline: r.deadline,
-					parentJobId: r.parentJobId,
-				});
-			}
-			const raw = webToolArguments(
-				r.tool.id,
-				r.arguments as Record<string, unknown>,
-				r.requestId,
-			);
-			if (raw.operation === "read")
-				raw.source = deps
-					.tools()
-					.liveSourcesInTransaction(db, r.owner.taskId)
-					.filter((s) => s.basis === "snippet" && s.url === raw.url && s.source)
-					.at(-1)?.source;
-			const op = web.submitInTransaction(db, raw, {
-				deadlineAtMs: r.deadline,
-				parentJobId: r.parentJobId,
-				lane: "background",
-				attemptTimeoutMs: r.attemptTimeoutMs,
-				availableAtMs: r.availableAtMs,
-			});
-			return { operationId: op.runId, jobId: op.jobId };
+			throw new Error("capability_unavailable");
 		},
 		get(id) {
 			if (isArchiveResearchOperation(id)) return archive?.get(id) ?? null;
-			if (id.startsWith("browser-child:")) return children?.get(id) ?? null;
-			const run = web.get(id);
-			if (!run) return null;
-			return {
-				state:
-					run.status === "queued" || run.status === "running"
-						? "pending"
-						: run.status === "completed"
-							? "succeeded"
-							: run.status,
-				result: run.result ?? undefined,
-				errorCode: run.resultExpired
-					? "result_expired"
-					: (run.errorCode ?? undefined),
-			};
+			return null;
 		},
 		cancelInTransaction: (db, id) =>
 			isArchiveResearchOperation(id)
 				? (archive?.cancelInTransaction(db, id) ?? [])
-				: id.startsWith("browser-child:")
-					? (children?.cancelInTransaction(db, id) ?? [])
-					: web.cancelInTransaction(db, id, "cancel_requested"),
+				: [],
 	};
-}
-
-function configureResearchReview(
-	browser: ToolchainOptions["browser"],
-	web: WebResearchService,
-) {
-	browser?.service.setResearchReview((page, signal) =>
-		web.reviewCollected({
-			source: {
-				kind: "web",
-				trust: "untrusted",
-				url: page.url,
-				provider: "browser",
-				retrievedAt: page.fetchedAt,
-			},
-			requestedUse:
-				page.purpose === "facts" ? "answer_with_citation" : "search_more",
-			segments: [
-				{
-					location: "visible",
-					text: JSON.stringify({
-						title: page.title,
-						text: page.text,
-						links: page.links,
-					}),
-				},
-			],
-			findings: [],
-			signal,
-		}),
-	);
 }

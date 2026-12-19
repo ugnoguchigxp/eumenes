@@ -147,7 +147,6 @@ test.each(["browser request", "bare URL request", "dedicated"] as const)(
 		let originalTab: string | undefined;
 		const f = await assignmentFixture({
 			pipelines: true,
-			webResearch: true,
 			discoveryTarget: (query) =>
 				query.includes("Collaboration")
 					? "collaborate_task"

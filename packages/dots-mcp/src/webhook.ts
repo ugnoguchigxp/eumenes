@@ -1,7 +1,7 @@
 import { request } from "node:https";
 import type { LookupFunction } from "node:net";
 import type { LookupAddress } from "node:dns";
-import { resolveSafeOutboundUrl } from "llm-fetch";
+import { resolveSafeOutboundUrl } from "./outbound-url";
 
 export type WebhookPost = (
 	url: string,

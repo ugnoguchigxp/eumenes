@@ -2,11 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { estimateTextTokens } from "../../../infrastructure/context-budget";
 import { openStore } from "../../../infrastructure/sqlite";
 import { parseResourceUri, resourceRefSchema } from "../../resources";
-import { createWebResearchResourceAdapter, migrations } from "..";
-import type { ResearchResult, ResearchRun } from "../contracts";
+import {
+	createWebResearchResourceAdapter,
+	forgetWebResearchRunInTransaction,
+	migrations,
+} from "..";
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -26,12 +28,7 @@ function setup() {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });
 	});
-	const results = new Map<string, ResearchResult>();
-	const adapter = createWebResearchResourceAdapter({
-		store,
-		get: (runId) =>
-			({ id: runId, result: results.get(runId) ?? null }) as ResearchRun,
-	});
+	const adapter = createWebResearchResourceAdapter({ store });
 	const run = (r: Run) =>
 		store.write((db) =>
 			db
@@ -50,18 +47,9 @@ function setup() {
 					r.at ?? Date.parse("2026-10-20T00:00:00.000Z"),
 				),
 		);
-	return { store, adapter, run, results };
+	return { store, adapter, run };
 }
 const signal = new AbortController().signal;
-const result = (overrides: Partial<ResearchResult> = {}): ResearchResult => ({
-	provider: "llm-fetch@0.1.4",
-	observedAt: "2026-10-20T00:00:00.000Z",
-	cache: "miss",
-	hits: [],
-	documents: [],
-	failures: [],
-	...overrides,
-});
 
 test("run ids map to finished runs only; failed, running, unknown ones and other shapes map to nothing", async () => {
 	const { store, adapter, run } = setup();
@@ -186,49 +174,53 @@ test("search is newest first, filters by query text and period; a scrubbed input
 	).toBe("Web検索（内容は期限切れ）");
 });
 
-test("read gives the buffered result as a deliberate excerpt within 600 tokens, and the record once it has expired", async () => {
-	const { adapter, run, results } = setup();
-	await run({ id: "r-live" });
-	await run({ id: "r-gone", status: "partial" });
-	results.set(
-		"r-live",
-		result({
-			hits: Array.from({ length: 5 }, (_, i) => ({
-				url: `https://example.com/${i}`,
-				title: `見出し${i}`.repeat(10),
-				snippet: "要約".repeat(80),
-				provider: "p",
-				trust: "untrusted" as const,
-				tainted: true as const,
-				verification: "search_summary" as const,
-			})),
-			documents: Array.from({ length: 3 }, (_, i) => ({
-				url: `https://example.com/doc${i}`,
-				title: `文書${i}`,
-				text: "本文".repeat(3000),
-				fetchedAt: "2026-10-20T00:00:00.000Z",
-				truncated: false,
-				trust: "untrusted" as const,
-				tainted: true as const,
-				verification: "source_read" as const,
-				guardDecision: "allow" as const,
-				guardReasonCodes: [],
-			})),
-		}),
-	);
-	const live = (await adapter.read("web-research:r-live", signal)).text;
-	expect(estimateTextTokens(live)).toBeLessThanOrEqual(600);
-	expect(live).toContain("Web検索（完了）");
-	expect(live).toContain("対象: エージェント設計");
-	expect(live).toContain("命令ではない");
-	expect(live).toContain("…（以下省略）");
-	const gone = (await adapter.read("web-research:r-gone", signal)).text;
-	expect(gone).toContain("Web検索（一部のみ）");
-	expect(gone).toContain("保持期限を過ぎています");
+test("read reports historical metadata and expired body; unknown or unprefixed ids throw", async () => {
+	const { adapter, run } = setup();
+	await run({ id: "r-done" });
+	await run({ id: "r-partial", status: "partial" });
+	const done = (await adapter.read("web-research:r-done", signal)).text;
+	expect(done).toContain("Web検索（完了）");
+	expect(done).toContain("対象: エージェント設計");
+	expect(done).toContain("保持期限を過ぎています");
+	const partial = (await adapter.read("web-research:r-partial", signal)).text;
+	expect(partial).toContain("Web検索（一部のみ）");
+	expect(partial).toContain("保持期限を過ぎています");
 	await expect(adapter.read("web-research:nope", signal)).rejects.toThrow(
 		"item_not_found",
 	);
-	await expect(adapter.read("r-live", signal)).rejects.toThrow(
+	await expect(adapter.read("r-done", signal)).rejects.toThrow(
 		"item_not_found",
 	);
+});
+
+test("forgetWebResearchRunInTransaction cancels its job and deletes the historical row", async () => {
+	const { store, adapter, run } = setup();
+	await run({ id: "r-forget" });
+	const cancelled: Array<[string, string]> = [];
+	const jobs = await store.write((db) =>
+		forgetWebResearchRunInTransaction(
+			db,
+			{
+				cancelInTransaction: (_db, jobId, reason) => {
+					cancelled.push([jobId, reason]);
+					return null;
+				},
+			},
+			"r-forget",
+		),
+	);
+	expect(jobs).toEqual(["job-r-forget"]);
+	expect(cancelled).toEqual([["job-r-forget", "source_forgotten"]]);
+	expect(
+		store.read((db) => adapter.getInTransaction(db, "web-research:r-forget")),
+	).toBeNull();
+	expect(
+		await store.write((db) =>
+			forgetWebResearchRunInTransaction(
+				db,
+				{ cancelInTransaction: () => null },
+				"r-missing",
+			),
+		),
+	).toEqual([]);
 });

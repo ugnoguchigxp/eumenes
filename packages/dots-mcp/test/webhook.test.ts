@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { request, type RequestOptions } from "node:https";
-import { resolveSafeOutboundUrl } from "llm-fetch";
+import { resolveSafeOutboundUrl } from "../src/outbound-url";
 import { createPublicHttpsTransport, publicHttpsPost } from "../src/webhook";
 function fixture(
 	addresses: Array<{ address: string; family: 4 | 6 }>,

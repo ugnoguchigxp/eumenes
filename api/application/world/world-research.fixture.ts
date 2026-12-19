@@ -25,7 +25,6 @@ import { createInference, dialogueInference } from "../../domains/inference";
 import type { LarmPort } from "../../domains/larm";
 import type { createMemoryService } from "../../domains/memory";
 import { createQueue } from "../../domains/queue";
-import { createWebResearch } from "../../domains/web-research";
 import { sourceKeyOf } from "../../domains/world";
 import type { openStore } from "../../infrastructure/sqlite";
 import { createToolchain } from "../toolchain/toolchain";
@@ -246,20 +245,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		resources: { "inference.llm": 1, "inference.aux": 2, "web.fetch": 2 },
 		pollMs: 5,
 	});
-	const web = createWebResearch({
-		store,
-		queue,
-		acquisition: {
-			close: async () => {},
-			execute: async () => {
-				throw new Error("web_unavailable");
-			},
-		},
-	});
-	open.push(
-		() => web.close(),
-		() => queue.close(100),
-	);
+	open.push(() => queue.close(100));
 	await conversation.append({
 		id: "m1",
 		conversationId: "main",
@@ -398,7 +384,7 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		world,
 		goals,
 	});
-	const toolchain = await createToolchain(store, queue, inference, web, {
+	const toolchain = await createToolchain(store, queue, inference, {
 		...links.options,
 		reconcileThrottleMs: 0,
 	});
@@ -436,7 +422,6 @@ export async function boot(steps: Step[], options: BootOptions = {}) {
 		conversation,
 		inference,
 		memory,
-		childOperations: toolchain.childOperations,
 	});
 	toolchain.agents.start();
 	queue.start();

@@ -7,6 +7,7 @@ import { createDialogueService } from "../domains/dialogue";
 import type { createMemoryService } from "../domains/memory";
 import { TERMINAL_HOST_SOCKET } from "../domains/terminals";
 import { forgetPursuitReports } from "../domains/pursuit";
+import { forgetWebResearchRunInTransaction } from "../domains/web-research";
 import {
 	createLarmCollector,
 	createLarmRepository,
@@ -45,7 +46,7 @@ import { buildAnalysisFactory } from "./media/visual-perception";
 import type { createLateResources } from "./resources/late";
 import type { buildResources } from "./resources/wiring";
 import { createSchedulerDiagnostics } from "./scheduler/scheduler-diagnostics";
-import type { buildCore, buildWebResearch } from "./server-core";
+import type { buildCore } from "./server-core";
 import { type buildMedia, buildModel3d, buildVideo } from "./server-media";
 import type { buildTasks } from "./server-tasks";
 import type { assembleCuration } from "./server-world";
@@ -148,7 +149,7 @@ export function registerForgetPurges(deps: {
 	noteDocuments: ReturnType<typeof createNoteDocuments>;
 	toolchain: HostToolchain;
 	knowledge: ReturnType<typeof createKnowledge>;
-	webResearch: ReturnType<typeof buildWebResearch>;
+	queue: CoreServices["queue"];
 	dialogue: ReturnType<typeof createDialogueService>;
 }) {
 	const { memory } = deps;
@@ -185,7 +186,7 @@ export function registerForgetPurges(deps: {
 			db,
 			runIds,
 			Date.now(),
-			(id) => deps.webResearch.forgetInTransaction(db, id),
+			(id) => forgetWebResearchRunInTransaction(db, deps.queue, id),
 			(id) => deps.dialogue.revokeExecutionNoticeInTransaction(db, id),
 		),
 	);
@@ -344,7 +345,6 @@ export function wireToolchainExecution(deps: {
 		collaboration: deps.toolchain.collaboration,
 		interact: deps.browser.interact,
 		queue: deps.queue,
-		childOperations: deps.toolchain.childOperations,
 		store: deps.store,
 		capabilities: deps.toolchain.capabilities,
 		agents: deps.toolchain.agents,
@@ -405,7 +405,6 @@ export async function buildHostToolchainService(
 		lateResources: ReturnType<typeof createLateResources>;
 		tasks: Awaited<ReturnType<typeof buildTasks>>;
 		dotsMessages: ReturnType<typeof createDotsMessages>;
-		webResearch: ReturnType<typeof buildWebResearch>;
 		memory: ReturnType<typeof createMemoryService>;
 		steward: ReturnType<typeof assembleCuration>["steward"];
 		world: ReturnType<typeof assembleCuration>["world"];
@@ -470,7 +469,6 @@ export async function buildHostToolchainService(
 		video,
 		browser,
 		inference,
-		webResearch: deps.webResearch,
 		settings,
 		conversation,
 		googleAccounts,
@@ -484,7 +482,6 @@ export async function buildHostToolchainService(
 		schedules: { scheduler: deps.scheduler },
 		log: deps.log,
 		history: config.historyToolsEnabled,
-		webResearchEnabled: config.webResearchToolsEnabled,
 		webNote,
 		claudeRunner,
 		worksEnabled: deps.worksEnabled,

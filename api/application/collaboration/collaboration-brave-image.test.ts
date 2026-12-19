@@ -155,7 +155,6 @@ test("Collaboration rereads a corrected region and takes a fresh image only when
 	let routed = 0;
 	const h = await harness({
 		pipelines: true,
-		webResearch: true,
 		discoveryTarget: () => "collaborate_task",
 		browser: (store, queue, capabilities) => {
 			service = createBrowser({

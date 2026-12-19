@@ -236,6 +236,32 @@ DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_board_keys);
 DROP TABLE retired_board_keys;
 DELETE FROM capability_artifact_pointers WHERE artifact_id IN ('kanban.board','codex-tasks.settings');`,
 	},
+	{
+		id: "capabilities/0017-retire-web-research",
+		after: ["capabilities/0016-retire-kanban"],
+		// Keep immutable definitions and documents for historical receipts. Only remove
+		// publication and discovery records of legacy web research and service search.
+		sql: `DELETE FROM capability_toolchain_vectors WHERE revision_id IN (
+	SELECT id FROM capability_revisions WHERE item_key='toolchain:web.service-search'
+);
+CREATE TEMP TABLE retired_web_research_keys (key TEXT PRIMARY KEY);
+INSERT INTO retired_web_research_keys VALUES
+	('toolchain:web.service-search'),
+	('package:web.service-search'),
+	('skill:web.service-search'),
+	('profile:web.service-search'),
+	('package:browser.service-search'),
+	('skill:browser.service-search'),
+	('tool:browser.research'),
+	('tool:browser.page.collect'),
+	('tool:web.lookup'),
+	('tool:web.read'),
+	('tool:web.find'),
+	('tool:web.read_saved');
+DELETE FROM capability_search WHERE key IN (SELECT key FROM retired_web_research_keys);
+DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_web_research_keys);
+DROP TABLE retired_web_research_keys;`,
+	},
 ];
 
 export type DocumentKind = "binding" | "artifact" | "schema";

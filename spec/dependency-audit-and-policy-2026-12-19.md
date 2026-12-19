@@ -2,7 +2,7 @@
 
 2026年12月19日。[全体課題一覧（2026-12-19）](project-issues-2026-12-19.md)の EUM026 に対する初回監査結果と今後の更新ポリシー。
 
-> **更新結果（2026-12-19 実施済み）**: critical / high の全 25 件（critical 4 / high 21）および同一メジャー内の moderate / low 20 件を解消済み（`bun audit --audit-level=high` → **0 件**、全体 **73 → 27 → 7 件〔moderate 6 / low 1〕**）。`minimumReleaseAgeExcludes` の緩和は不要だった（下記 §5・§6）。
+> **更新結果（2026-12-19 実施済み）**: critical / high の全 25 件（critical 4 / high 21）、同一メジャー内の moderate / low 20 件、および `llm-fetch` 除去による `css-what` 3 件を解消済み（`bun audit --audit-level=high` → **0 件**、全体 **73 → 27 → 7 → 4 件〔moderate 3 / low 1〕**）。`minimumReleaseAgeExcludes` は **3 → 2 件**（`vite`・`forma-3d` のみ）へ縮小済み（下記 §5〜§7）。
 
 ## 1. 先端バージョン・併用依存の棚卸し
 
@@ -90,3 +90,17 @@
   - `bun test api/application/app.test.ts api/application/server.test.ts`: **26 pass / 0 fail**（171 expect）。
   - 初期 JavaScript の超過は、専用画面向けの API クライアントと会話の添付プレビューを、利用時に読み込むことで解消した。`bun run bundle:check` は既存の予算で合格（エントリ `54,336 B / 54,484 B`、初期合計 `305,092 B / 305,794 B`、gzip の実測値 / 上限）。
   - Zod 更新に伴う公開スキーマ・文字数制限差分（`48a3e911`）の解消後、`api/application/fixed-input-size.test.ts`・`api/application/toolchain/capability-seed.test.ts`・`api/application/toolchain/requirements-toolchain.test.ts` は **16 pass / 0 fail**（680 expect）。
+
+## 7. `llm-fetch` 除去と `css-what` 解消の実施記録（2026-12-19）
+
+[llm-fetch の削除と旧 web-research 取得経路の廃止設計](llm-fetch-and-web-research-retirement-design-2026-12-19.md)（**DG-W1 = 案 B**）に基づき、`vendor/llm-fetch` と旧 `web-research` / `web.service-search` を廃止し、`packages/dots-mcp` の SSRF URL 検証を自前実装（`node:dns/promises`・`node:net` のみ）へ置換した。
+
+- `bun why llm-fetch` / `bun why cheerio` / `bun why css-what`: すべて lockfile から除去（986 → **971 packages**）。
+- `bunfig.toml` の `minimumReleaseAgeExcludes`: `["llm-fetch", "vite", "forma-3d"]` → `["vite", "forma-3d"]`。
+- `bun audit --audit-level=high`: **0 vulnerabilities**。
+- `bun audit`: **7 → 4 件（moderate 3 / low 1）**。残件はすべてメジャー更新必須の 3 パッケージのみ：
+  - `i18next@25.10.10`（moderate 1件、修正は `>=26.3.4`、`@eumenes/design-system` 経由）
+  - `minimatch@10.2.3`（moderate 2件、修正は `>=11.0.1` / `>11.0.7`、`@microsoft/api-extractor` 経由）
+  - `katex@0.16.47, 0.16.22`（low 1件、修正は `>=0.18.2`、`@eumenes/design-system` / `mermaid` 経由）
+- `bun run vendor:check`: **ok（11 tarballs verified）**。
+- `bun run build:web && bun run bundle:check`: **ok（`entry: 54,344 B`、`initial: 305,027 B` gzip）**。

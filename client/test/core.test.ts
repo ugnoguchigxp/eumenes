@@ -390,65 +390,6 @@ contracts("attitude-dataset client", [
 	},
 ]);
 
-const researchRun = {
-	id: "rr1",
-	requestId: "q1",
-	jobId: "j1",
-	operation: "lookup",
-	status: "queued",
-	createdAt: t0,
-	finishedAt: null,
-	errorCode: null,
-	result: null,
-	resultExpired: false,
-};
-contracts("web-research client", [
-	{
-		name: "submitResearch",
-		call: (c) => c.submitResearch({ requestId: "q1", query: "bun" } as never),
-		method: "POST",
-		path: "/api/web-research/runs",
-		body: { requestId: "q1", query: "bun" },
-		response: researchRun,
-	},
-	{
-		name: "researchRun",
-		call: (c) => c.researchRun("rr/1"),
-		method: "GET",
-		path: "/api/web-research/runs/rr%2F1",
-		response: researchRun,
-	},
-	{
-		name: "cancelResearch",
-		call: (c) => c.cancelResearch("rr1"),
-		method: "POST",
-		path: "/api/web-research/runs/rr1/cancel",
-		body: {},
-		response: researchRun,
-	},
-	{
-		name: "researchCacheStatus",
-		call: (c) => c.researchCacheStatus(),
-		method: "GET",
-		path: "/api/web-research/cache/status",
-		response: {
-			enabled: true,
-			entries: 0,
-			bytes: 0,
-			generation: 1,
-			lastSweepAt: null,
-		},
-	},
-	{
-		name: "clearResearchCache",
-		call: (c) => c.clearResearchCache(),
-		method: "POST",
-		path: "/api/web-research/cache/clear",
-		body: {},
-		response: { cleared: true },
-	},
-]);
-
 describe("transport", () => {
 	it("falls back to the HTTP status when a failure body is not JSON", async () => {
 		stubFetch(() => new Response("<html>", { status: 502 }));

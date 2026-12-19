@@ -13,9 +13,6 @@ export type CliArgs = {
 	positional: string[];
 	json: boolean;
 	wait: boolean;
-	fresh: boolean;
-	stable: boolean;
-	readPages: boolean;
 	errorReport: boolean;
 	context?: boolean;
 	contextCall?: number;
@@ -42,4 +39,4 @@ export type CommandRun<Client = EumenesClient> = (
 ) => Promise<number>;
 
 export const USAGE =
-	"usage: bun cli/index.ts chat [--conversation ID] [--json]|status|capabilities ...|collection ...|requirements list|requirements show <id>|requirements import <id> <file.json> <state-token-or-new>|requirements disable <id> <token>|requirements enable <id> <token>|web search|web read|web run|web cancel|web cache|web clear|toolchain-history ...|memory ...|send [text] [--wait] [--json] [--request-id UUID] [--toolchain ID]|history [id]|history-search [query] [--from ISO --until ISO --speaker user|assistant --cursor UUID --limit N]|history-read <messageRef> [--before N --after N --cursor UUID]|run <id> [--error-report | --context [--call N]]|cancel <id>|task <id>|task-cancel <id>|task-report <id>|tasks|timer ...|codex-runner ...|recent-clear [conversationId]";
+	"usage: bun cli/index.ts chat [--conversation ID] [--json]|status|capabilities ...|collection ...|requirements list|requirements show <id>|requirements import <id> <file.json> <state-token-or-new>|requirements disable <id> <token>|requirements enable <id> <token>|toolchain-history ...|memory ...|send [text] [--wait] [--json] [--request-id UUID] [--toolchain ID]|history [id]|history-search [query] [--from ISO --until ISO --speaker user|assistant --cursor UUID --limit N]|history-read <messageRef> [--before N --after N --cursor UUID]|run <id> [--error-report | --context [--call N]]|cancel <id>|task <id>|task-cancel <id>|task-report <id>|tasks|timer ...|codex-runner ...|recent-clear [conversationId]";

@@ -24,7 +24,6 @@ test("defaults are the values the server used before the config was centralised"
 		knowledgeSelectionResourceId: undefined,
 		toolchainEnabled: true,
 		historyToolsEnabled: true,
-		webResearchToolsEnabled: true,
 		env: undefined,
 	});
 });
@@ -143,16 +142,13 @@ test("the raw environment is kept for Settings", () => {
 	expect(loadConfig(env).env).toBe(env);
 });
 
-test("history and web research switches are independent typed flags", () => {
+test("history switch is a typed flag", () => {
 	const defaults = loadConfig({});
 	expect(defaults.historyToolsEnabled).toBe(true);
-	expect(defaults.webResearchToolsEnabled).toBe(true);
 	const history = loadConfig({
-		EUMENES_WEB_RESEARCH_TOOLS_ENABLED: "off",
 		EUMENES_HISTORY_TOOLS_ENABLED: "on",
 	});
 	expect(history.historyToolsEnabled).toBe(true);
-	expect(history.webResearchToolsEnabled).toBe(false);
 	expect(() =>
 		loadConfig({ EUMENES_HISTORY_TOOLS_ENABLED: "invalid" }),
 	).toThrow("config_invalid:EUMENES_HISTORY_TOOLS_ENABLED");

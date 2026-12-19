@@ -50,7 +50,6 @@ function ports(blockedIds: string[]) {
 		validateHistoryInTransaction: () => true,
 	};
 	return createReadPorts(
-		{ savedBodies: { validate: () => true } } as never,
 		conversation as never,
 		() =>
 			({

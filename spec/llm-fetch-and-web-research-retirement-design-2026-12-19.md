@@ -1,8 +1,8 @@
 # llm-fetch の削除と旧 web-research 取得経路の廃止設計
 
-2026年12月19日　第1稿（合意待ち）。
+2026年12月19日　**合意済み（DG-W1 = 案 B）・実装済み**。
 
-> **状態**: 本書は **設計案（未合意）** です。コード・パッケージ定義・設定・DB 移行の変更は、利用者の合意（特に下記 DG-W1 の選択）後に行います。
+> **状態**: 利用者合意（「`web.note` さえ残れば良い」「これだけ残して全部消して良い」）に基づき、**DG-W1 = 案 B** で実装・検証済みです（§7 参照）。
 
 ## 1. 背景と目的
 
@@ -24,13 +24,13 @@
 
 | 場所 | 役割・`llm-fetch` 依存 |
 | --- | --- |
-| [api/domains/web-research/adapters/llm-fetch.ts](../api/domains/web-research/adapters/llm-fetch.ts) | `createLlmFetch` / `createSafeHttpFetcher` / `createBuiltinContextGuard` / `duckDuckGo` / `LlmFetchError` を使用 |
-| [api/application/toolchain/codex-web-search.ts](../api/application/toolchain/codex-web-search.ts) | `duckDuckGo` / `SearchProvider` を使用 |
+| `api/domains/web-research/adapters/llm-fetch.ts`（削除済み） | `createLlmFetch` / `createSafeHttpFetcher` / `createBuiltinContextGuard` / `duckDuckGo` / `LlmFetchError` を使用 |
+| `api/application/toolchain/codex-web-search.ts`（削除済み） | `duckDuckGo` / `SearchProvider` を使用 |
 | [api/application/server-core.ts](../api/application/server-core.ts) | `createWebResearch` + `createWebAcquisition` + `cache/web-research-v2.sqlite3` を常時初期化 |
-| [api/domains/web-research/controller/index.ts](../api/domains/web-research/controller/index.ts) / [api/application/app-modules.ts](../api/application/app-modules.ts) | `/api/web-research/runs*`・`/api/web-research/cache/*` をマウント |
-| [api/domains/capabilities/builtin/web-research.ts](../api/domains/capabilities/builtin/web-research.ts) | `web.lookup` / `web.read` / `web.find` / `web.read_saved` の組み込み定義 |
-| [api/domains/capabilities/bundles/web-service-search.bundle.json](../api/domains/capabilities/bundles/web-service-search.bundle.json) | `web.service-search`（`functionName: "service_search"`）が `browser.research` 失敗時の外部補完・本文読取として `tool:web.lookup@2`・`tool:web.read@2` を参照 |
-| [client/web-research.ts](../client/web-research.ts) | 旧 `/api/web-research/*` 用クライアント |
+| `api/domains/web-research/controller/index.ts`（削除済み） / [api/application/app-modules.ts](../api/application/app-modules.ts) | `/api/web-research/runs*`・`/api/web-research/cache/*` をマウント |
+| `api/domains/capabilities/builtin/web-research.ts`（削除済み） | `web.lookup` / `web.read` / `web.find` / `web.read_saved` の組み込み定義 |
+| `api/domains/capabilities/bundles/web-service-search.bundle.json`（削除済み） | `web.service-search`（`functionName: "service_search"`）が `browser.research` 失敗時の外部補完・本文読取として `tool:web.lookup@2`・`tool:web.read@2` を参照 |
+| `client/web-research.ts`（削除済み） | 旧 `/api/web-research/*` 用クライアント |
 | [api/application/toolchain/research-history-ports.ts](../api/application/toolchain/research-history-ports.ts) / [api/application/toolchain/toolchain.ts](../api/application/toolchain/toolchain.ts) | ツールチェーン側の `web-research` 配線および `web.find` / `web.read_saved` 参照 |
 
 ### 経路 2: `packages/dots-mcp`（SSRF 防止の URL / DNS 検証のみ）
@@ -66,7 +66,7 @@
 
 ### 柱 2: `web.service-search` の扱い（要合意: DG-W1）
 
-現行の [web-service-search.bundle.json](../api/domains/capabilities/bundles/web-service-search.bundle.json) は、ブラウザでのサイト内検索が失敗・不足したときに `tool:web.lookup@2` と `tool:web.read@2` で外部補完する構成になっています。`llm-fetch` を外す際、次のどちらかを選びます。
+現行の `web-service-search.bundle.json`（削除済み） は、ブラウザでのサイト内検索が失敗・不足したときに `tool:web.lookup@2` と `tool:web.read@2` で外部補完する構成になっています。`llm-fetch` を外す際、次のどちらかを選びます。
 
 | 案 | 内容 | メリット | デメリット・影響 |
 | --- | --- | --- | --- |
@@ -108,7 +108,7 @@
 - 依存・設定: [package.json](../package.json)、[packages/dots-mcp/package.json](../packages/dots-mcp/package.json)、`bun.lock`、[bunfig.toml](../bunfig.toml)（`minimumReleaseAgeExcludes` から `"llm-fetch"` を除去）
 - `dots-mcp`: `packages/dots-mcp/src/outbound-url.ts`（新設）、[packages/dots-mcp/src/webhook.ts](../packages/dots-mcp/src/webhook.ts)、`packages/dots-mcp/test/outbound-url.test.ts`（新設）
 - 配線・起動: [api/application/server-core.ts](../api/application/server-core.ts)、[api/application/app-modules.ts](../api/application/app-modules.ts)、[api/application/resources/wiring.ts](../api/application/resources/wiring.ts)、[api/application/toolchain/toolchain.ts](../api/application/toolchain/toolchain.ts)、[api/application/toolchain/toolchain-host.ts](../api/application/toolchain/toolchain-host.ts)、[api/application/toolchain/research-history-ports.ts](../api/application/toolchain/research-history-ports.ts)
-- カタログ・DB: [api/domains/capabilities/builtin/web-research.ts](../api/domains/capabilities/builtin/web-research.ts)、[api/domains/capabilities/builtin/resource-kinds.ts](../api/domains/capabilities/builtin/resource-kinds.ts)、[api/domains/capabilities/service/builtin-seed.ts](../api/domains/capabilities/service/builtin-seed.ts)、[api/domains/capabilities/repository/index.ts](../api/domains/capabilities/repository/index.ts)（`capabilities/0017-retire-web-research` 追加）、[api/domains/capabilities/bundles/web-service-search.bundle.json](../api/domains/capabilities/bundles/web-service-search.bundle.json)（DG-W1 に応じて更新または廃止）
+- カタログ・DB: `api/domains/capabilities/builtin/web-research.ts`（削除済み）、[api/domains/capabilities/builtin/resource-kinds.ts](../api/domains/capabilities/builtin/resource-kinds.ts)、[api/domains/capabilities/service/builtin-seed.ts](../api/domains/capabilities/service/builtin-seed.ts)、[api/domains/capabilities/repository/index.ts](../api/domains/capabilities/repository/index.ts)（`capabilities/0017-retire-web-research` 追加）、`api/domains/capabilities/bundles/web-service-search.bundle.json`（削除済み）（DG-W1 に応じて更新または廃止）
 - `web-research` 残置部分: [api/domains/web-research/index.ts](../api/domains/web-research/index.ts)、[api/domains/web-research/repository/index.ts](../api/domains/web-research/repository/index.ts)（migration SQL 不変）、[api/domains/web-research/service/resource-adapter.ts](../api/domains/web-research/service/resource-adapter.ts)（読み取り専用化）、[api/domains/web-research/service/erasure.ts](../api/domains/web-research/service/erasure.ts)
 - 検査・メタデータ: [api/application/vendor.test.ts](../api/application/vendor.test.ts)、[scripts/domains.ts](../scripts/domains.ts)、[scripts/size-budget.json](../scripts/size-budget.json)
 - 既存テスト: `web.lookup` / `web.read` や `/api/web-research/*` を参照する試験（`api/domains/agent-runtime/test/*`、`api/domains/tool-runtime/test/*`、`api/domains/capabilities/test/*`、`api/application/app.test.ts`、`client/test/core.test.ts` 等）
@@ -139,6 +139,43 @@
 
 ## 6. 合意が必要な判断事項
 
-| ID | 判断内容 | 選択肢 | 推奨 |
+| ID | 判断内容 | 選択肢 | 決定 |
 | --- | --- | --- | --- |
-| DG-W1 | `web.service-search` の扱い | 案 A: ブラウザ専用として維持 / 案 B: `web.service-search` ごと廃止 | 案 A |
+| DG-W1 | `web.service-search` の扱い | 案 A: ブラウザ専用として維持 / 案 B: `web.service-search` ごと廃止 | **案 B（利用者決定、2026-12-19）** |
+
+---
+
+## 7. 実施記録と検証結果（2026-12-19）
+
+### 実施内容
+
+- **Stage 1（`dots-mcp` SSRF 検証の自前置換）**: 外部依存ゼロの [packages/dots-mcp/src/outbound-url.ts](../packages/dots-mcp/src/outbound-url.ts)（`node:dns/promises`・`node:net` の `BlockList` / `isIP` のみ）と [outbound-url.test.ts](../packages/dots-mcp/test/outbound-url.test.ts) を追加し、[webhook.ts](../packages/dots-mcp/src/webhook.ts) と [webhook.test.ts](../packages/dots-mcp/test/webhook.test.ts) を切り替え。
+- **Stage 2（`web-research` 取得経路と `web.service-search` の廃止）**:
+  - `capabilities/0017-retire-web-research`（`after: ["capabilities/0016-retire-kanban"]`、SHA-256: `f33dd574571ce0f227fa03c0b93e453f64538b56e21efd2271322f7e384ba494`）を [api/domains/capabilities/repository/index.ts](../api/domains/capabilities/repository/index.ts) に追加し、旧カタログ項目・検索索引・ベクトルのみを削除（`capability_revisions` / `capability_documents` は保持）。
+  - `api/domains/capabilities/builtin/web-research.ts`・`bundles/web-service-search.bundle.json` を削除し、`resource-kinds.ts` の `report` を `revision: 4`・`producedBy: ["history.research"]` へ更新。
+  - `web-research` の既存 migration SQL 3 件は 1 バイトも変更せず保持し、`createWebResearchResourceAdapter` を読み取り専用化、`forgetWebResearchRunInTransaction` を残置。
+  - 取得アダプター・HTTP API（`/api/web-research/*`）・`client/web-research.ts`・`cli/commands/web.ts`・`EUMENES_WEB_RESEARCH_TOOLS_ENABLED`・`child-operations.ts`・旧ブラウザ／単体試験を削除。`web-research` 専用の `api/application/control-logging.test.ts` も削除。
+  - `api/application/toolchain/capability-seed.test.ts` と `api/application/media/model-archive.fixture.ts` の移行スキップ集合に `capabilities/0017-retire-web-research` を追加。
+  - `bun run context:build` で `.s11tnext/`・`apps/.s11tnext/` カタログを再生成。
+- **Stage 3（`vendor/llm-fetch` 完全除去）**: `vendor/llm-fetch/` を削除し、ルート [package.json](../package.json)・[packages/dots-mcp/package.json](../packages/dots-mcp/package.json)・[bunfig.toml](../bunfig.toml)（`minimumReleaseAgeExcludes` 3 → 2 件）・[api/application/vendor.test.ts](../api/application/vendor.test.ts) から除去して `bun install`。
+
+### 検証結果（fixture / 静的検査）
+
+- `bun why llm-fetch` / `bun why cheerio` / `bun why css-what`: **すべて lockfile に存在しないことを確認**（総パッケージ数 986 → **971**）。
+- `bun audit --audit-level=high`: **0 vulnerabilities**。
+- `bun audit`: **7 → 4 件（moderate 3 / low 1）**（`i18next`・`minimatch`・`katex` のみ、`css-what` 3 件解消）。
+- `bun run vendor:check`: **ok（11 tarballs verified）**。
+- `bun run typecheck`: **0 エラー（4,018 ファイル）**。
+- `bun run check:guards`: **9/9 PASS（`failing=0, outsideWarnings=0`）**（`web/src/domains/avatar/space/systems.ts` の並行変更前の実行結果）。
+- `bun run build:web && bun run bundle:check`: **ok（`entry: 54,344 B`、`initial: 305,027 B` gzip）**。
+- `bun run repo:hygiene`: **ok**。`knip --include files`: 残 1 件（テスト参照ありの `web/src/domains/ui-compositions/toolchain-adapter.tsx`）。
+- 対象単体・結合試験:
+  - `packages/dots-mcp/` + `web-research` + `capabilities` + `tool-runtime` + `agent-runtime` + `web-note`: **364 pass / 0 fail**（71 ファイル、3,067 expect）
+  - `client/test/core.test.ts`（Vitest）: **77/77 pass**
+  - `collaboration-brave*.test.ts`: **4/4 pass**（144 expect）
+  - `capability-seed.test.ts`: **5/5 pass**（637 expect）
+  - `model-archive.test.ts`: **2/2 pass**（52 expect）
+  - `app.test.ts`（`/api/web-research/*` の 404 確認含む）・`vendor.test.ts`・`migrations.test.ts`・`cli.test.ts`・`cli-chat*.test.ts`・`fixed-input-size.test.ts`・`requirements-toolchain.test.ts`: 通過
+- `bun run verify -- --domain web-research --domain capabilities --domain dots --domain resources --domain agent-runtime --domain tool-runtime --domain web-note --domain dialogue`:
+  - backend **412 pass / 0 fail**（73 ファイル、3,943 expect）、Web（Vitest）**9 ファイル / 46 pass**。
+  - 実行中に別セッションによる `web/src/domains/avatar/space/systems.ts` の変更が入ったため、`Source changed during verification` でレポートは無効扱い（outside-scope warnings: 1、レポート: `verification-reports/runs/2026-12-19T02-17-33-870Z-94e46d60-f2c0-4836-b0c8-0d47f3c38ff4/report.json`）。

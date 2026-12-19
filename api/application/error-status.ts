@@ -16,7 +16,6 @@ import { errorStatus as memory } from "../domains/memory/contracts";
 import { errorStatus as settings } from "../domains/settings/contracts";
 import { errorStatus as toolRuntime } from "../domains/tool-runtime/contracts";
 import { errorStatus as toolchainHistory } from "../domains/toolchain-history/contracts";
-import { errorStatus as webResearch } from "../domains/web-research/contracts";
 import { errorStatus as image } from "../domains/image/contracts";
 import { errorStatus as googleAccounts } from "../domains/google-accounts/contracts";
 import { errorStatus as worldDocuments } from "../domains/world/contracts/documents";
@@ -92,7 +91,6 @@ const statusByCode = mergeErrorStatus(
 	settings,
 	toolRuntime,
 	toolchainHistory,
-	webResearch,
 	image,
 	googleAccounts,
 	worldDocuments,

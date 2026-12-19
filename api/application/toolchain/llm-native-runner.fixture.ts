@@ -1,6 +1,5 @@
 import { assignmentFixture } from "./assignment.fixture";
 import {
-	fixedAcquisition,
 	compareRequirementResult,
 	type RequirementsCase,
 } from "./llm-native-evaluation.fixture";
@@ -17,7 +16,6 @@ export async function evaluateRequirements(
 	const f = await assignmentFixture({
 		model,
 		history: historyFixture,
-		acquire: fixedAcquisition(c.sources),
 	});
 	const { h } = f;
 	try {

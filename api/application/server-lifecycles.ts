@@ -209,7 +209,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 			name: "steward_recovery",
 			recover: () => s.store.write((db) => recoverSteward(s.steward, db)),
 		},
-		{ name: "web_research_recovery", recover: () => s.webResearch.recover() },
 		{ name: "queue_recovery", recover: () => s.queue.recover() },
 		{ name: "kakudo_recovery", recover: () => s.toolchain.kakudo.recover() },
 		{
@@ -289,7 +288,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		// After every recovery: the feed starts at the end of the outbox, so nothing from the past is read.
 		{ name: "agency_start", start: () => s.agency.start() },
 		{ name: "prewarm_start", start: () => s.prewarm.start() },
-		{ name: "web_research_start", start: () => s.webResearch.start() },
 		{ name: "excalidraw_start", start: () => drawingMaintenance.start?.() },
 		{ name: "scheduler_start", start: () => s.scheduler.start() },
 		{ name: "task_maintenance_start", start: () => taskMaintenance.start?.() },
@@ -318,7 +316,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		},
 		{ name: "monitoring", close: () => s.monitoring.close() },
 		createSpecialistSessionsLifecycle(s.dialogue),
-		{ name: "web_research", close: () => s.webResearch.close() },
 		{ name: "kakudo", close: () => s.toolchain.kakudo.close() },
 		{ name: "queue", close: () => s.queue.close(10_000) },
 		// The MCP child stops before the queue that drives it (reverse order: closed first).

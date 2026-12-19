@@ -14,7 +14,33 @@ test("the board retirement SQL matches the applied migration byte for byte", () 
 	).toBe("fbfd2ab39465f55440cce96824b755289b371816df3af09f90e4d313ab73092e");
 });
 
+test("the web-research retirement SQL matches the applied migration byte for byte", () => {
+	const migration = migrations.find(
+		(m) => m.id === "capabilities/0017-retire-web-research",
+	)!;
+	expect(
+		new Bun.CryptoHasher("sha256").update(migration.sql).digest("hex"),
+	).toBe("f33dd574571ce0f227fa03c0b93e453f64538b56e21efd2271322f7e384ba494");
+});
+
 for (const [migration, retired] of [
+	[
+		"capabilities/0017-retire-web-research",
+		[
+			"toolchain:web.service-search",
+			"package:web.service-search",
+			"skill:web.service-search",
+			"profile:web.service-search",
+			"package:browser.service-search",
+			"skill:browser.service-search",
+			"tool:browser.research",
+			"tool:browser.page.collect",
+			"tool:web.lookup",
+			"tool:web.read",
+			"tool:web.find",
+			"tool:web.read_saved",
+		],
+	],
 	[
 		"capabilities/0016-retire-kanban",
 		[

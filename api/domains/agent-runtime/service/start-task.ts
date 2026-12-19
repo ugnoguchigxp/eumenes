@@ -106,12 +106,14 @@ export function createStartTask(ctx: RuntimeContext, ops: TaskOps) {
 			}
 			const packageId =
 				request.packageRevisionId ??
-				capabilities.activePackageRevisionInTransaction(
-					db,
-					request.kind === "history"
-						? "history.research"
-						: "web.service-search",
-				);
+				(request.kind === "history"
+					? capabilities.activePackageRevisionInTransaction(
+							db,
+							"history.research",
+						)
+					: (() => {
+							throw new Error("capability_unavailable");
+						})());
 			const workerInput = {
 				question: request.question,
 				detail: "normal",

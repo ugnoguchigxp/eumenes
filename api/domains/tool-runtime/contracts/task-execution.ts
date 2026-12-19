@@ -401,8 +401,6 @@ export type ChildResult = {
 };
 /** Composition only: the host connects domain-owned public operations. */
 export interface ToolchainExecutionPort {
-	/** Shared domain-task lifecycle, also callable by research invocation owners. */
-	childOperations?: import("./child-operation").ChildOperationPort;
 	autonomyInTransaction?(
 		db: Database,
 		revisionId: string,

@@ -1,5 +1,5 @@
-import { reportIdsInTransaction } from "../domains/dialogue";
 import { dirname, join, resolve } from "node:path";
+import { reportIdsInTransaction } from "../domains/dialogue";
 import {
 	createGoogleAccounts,
 	googleProviderFromEnv,
@@ -14,8 +14,6 @@ import { buildScratch } from "./scratch/scratch-composition";
 import { createSettings } from "../domains/settings";
 import {
 	createInference,
-	backgroundInference,
-	type BackgroundInference,
 	type InferenceLifecycle,
 	createCloudAgents,
 	createCodexHost,
@@ -25,22 +23,11 @@ import { createQueue } from "../domains/queue";
 import { createActivityRecorder } from "../domains/larm";
 import { createTtsDictionary } from "../domains/tts-dictionary";
 import { createServiceTests } from "../domains/service-tests";
-import {
-	createWebResearch,
-	createWebAcquisition,
-	createWebCache,
-	openWebCache,
-} from "../domains/web-research";
-import { getLogger } from "../infrastructure/logger";
 import { openStore } from "../infrastructure/sqlite";
 import type { Config } from "../infrastructure/config";
 import { WEB_NOTE_RESOURCE } from "../domains/web-note";
 import { createChanges } from "./events";
 import { migrations } from "./migrations";
-import { createCodexWebSearch } from "./toolchain/codex-web-search";
-import { createWebReview } from "./toolchain/web-content-review";
-
-const log = getLogger("server");
 
 /** The store and the services every other group is built on: conversation, settings, inference, queue. */
 export async function buildCore(
@@ -136,40 +123,3 @@ export async function buildCore(
 	};
 }
 export type Core = Awaited<ReturnType<typeof buildCore>>;
-
-/** Web research on its own cache database; an unopenable cache only disables caching. */
-export function buildWebResearch(
-	config: Config,
-	core: Pick<Core, "store" | "queue" | "settings"> & {
-		inference: BackgroundInference;
-	},
-) {
-	const { store, queue, settings } = core;
-	const inference = backgroundInference(core.inference);
-	// v2: named migrations. The earlier file named them by position and is not read.
-	const cachePath = resolve(
-		join(dirname(config.dbPath), "cache/web-research-v2.sqlite3"),
-	);
-	let webCache: ReturnType<typeof createWebCache> | undefined;
-	try {
-		webCache = createWebCache(openWebCache(cachePath), { path: cachePath });
-	} catch {
-		log.warn("web.cache_unavailable", { reason: "cache_open_failed" });
-	}
-	return createWebResearch({
-		store,
-		queue,
-		cache: webCache,
-		review: createWebReview(store, inference, 120000),
-		acquisition: createWebAcquisition({
-			...(config.env.EUMENES_CODEX_WEB_SEARCH === "1"
-				? {
-						search: createCodexWebSearch(store, settings, inference),
-						searchTimeoutMs: 30_000,
-					}
-				: {}),
-			review: createWebReview(store, inference, 120000),
-		}),
-		acquisitionTimeoutMs: 30000,
-	});
-}

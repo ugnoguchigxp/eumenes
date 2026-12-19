@@ -71,7 +71,6 @@ export type TaskExecutionHost = {
 	media?: import("./task-media-execution").TaskMediaPorts;
 	legacy?: import("./task-legacy-execution").TaskLegacyPorts;
 	browser?: import("../../domains/browser").BrowserService;
-	childOperations?: import("../../domains/tool-runtime").ChildOperationPort;
 	/** Resolves the `resource` references handed to sub-agents (absent: such a reference is invalid). */
 	resources?: import("../../domains/resources").ResourceRegistry;
 };
@@ -328,7 +327,6 @@ export function configureTaskExecution(host: TaskExecutionHost) {
 	const context = taskChildContext(host);
 	const { available, resolve, bound, research } = context;
 	const port: ToolchainExecutionPort = {
-		childOperations: host.childOperations,
 		autonomyInTransaction: taskAutonomy(host, context),
 		childDeadlineInTransaction(db, revisionId, deadline) {
 			const binding = capabilities.toolchainBindingInTransaction(db, revisionId)

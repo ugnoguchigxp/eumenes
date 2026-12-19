@@ -1,6 +1,5 @@
 import type { DrawingConnection } from "../../domains/excalidraw";
 import type { LarmPlayground, LarmPort, VideoClient } from "../../domains/larm";
-import type { AcquisitionPort } from "../../domains/web-research";
 import type { Step } from "./conversation-script.fixture";
 
 /** The knobs of the toolchain harness (`harness` in toolchain.fixture.ts). */
@@ -16,7 +15,6 @@ export type HarnessOptions = {
 	structuredResponse?: (
 		messages: import("../../domains/inference/contracts").Messages,
 	) => unknown;
-	webResearch?: boolean;
 	/** Keep the Web search withdrawn from selection as production seeds it (the fixtures otherwise publish its earlier revision). */
 	/** Compose the real resource registry for autonomous output delivery. */
 	resources?: boolean;
@@ -60,7 +58,6 @@ export type HarnessOptions = {
 	dots?: boolean;
 	/** The function name a search query finds; undefined leaves the query to the harness's default choice. */
 	discoveryTarget?: (query: string) => string | undefined;
-	acquisition?: AcquisitionPort;
 	taskStep?: (
 		tools: import("../../infrastructure/chat-stream").NativeTool[],
 		messages: import("../../domains/inference/contracts").Messages,
@@ -125,9 +122,6 @@ export type HarnessOptions = {
 		Partial<
 			Pick<import("../browser/browser-composition").BrowserAssembly, "interact">
 		>;
-	review?: (
-		input: import("llm-fetch").GuardReviewInput,
-	) => Promise<import("llm-fetch").GuardReviewDecision>;
 	command?: (
 		messages: import("../../domains/inference/contracts").Messages,
 	) => string;
@@ -162,8 +156,6 @@ export type HarnessOptions = {
 	control?: (
 		messages: import("../../domains/inference/contracts").Messages,
 	) => string | Promise<string> | undefined;
-	acquire?: AcquisitionPort["execute"];
-	acquisitionTimeoutMs?: number;
 	parent?: (
 		messages: import("../../domains/inference/contracts").Messages,
 	) => string | Promise<string>;

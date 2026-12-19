@@ -392,7 +392,7 @@ test.skipIf(!wired)(
 	"resource_read reads a URI a tool returned, shows it at the next step and refuses any other",
 	async () => {
 		const reads: string[] = [];
-		const h = await harness(Date.now, undefined, false, false, {
+		const h = await harness(Date.now, undefined, false, {
 			read: async (uri) => {
 				reads.push(uri);
 				return { ok: true, text: "海の絵: 青い海に白い船" };

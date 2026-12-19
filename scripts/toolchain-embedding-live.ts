@@ -29,7 +29,6 @@ function diverseFixtures(): HarnessOptions {
 	return {
 		memory: true,
 		pipelines: true,
-		webResearch: true,
 		webNote: { turn: unexpectedOperation },
 		stock: { fetch: stockFetch().fetch },
 		ocrFetcher: unexpectedFetch,

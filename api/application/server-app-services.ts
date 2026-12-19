@@ -26,7 +26,6 @@ export function appServices(s: Services) {
 		googleAccounts: s.googleAccounts,
 		memory: s.memory,
 		steward: s.steward,
-		webResearch: s.webResearch,
 		changes: s.changes,
 		serviceTests: s.serviceTests,
 		monitoring: s.monitoring,

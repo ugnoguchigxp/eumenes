@@ -14,7 +14,6 @@ import { run as status } from "./status";
 import { run as task } from "./task";
 import { run as tasks } from "./tasks";
 import { run as timer } from "./timer";
-import { run as web } from "./web";
 
 /** Command name to implementation. `task-report` and `task-cancel` share `task.ts`. */
 export const commands: Readonly<
@@ -39,5 +38,4 @@ export const commands: Readonly<
 	tasks,
 	timer,
 	"toolchain-history": toolchainHistory,
-	web,
 };

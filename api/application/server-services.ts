@@ -30,7 +30,7 @@ import { createMemoryHostConnection } from "./memory-host";
 import { createLateResources } from "./resources/late";
 import { prototypeModule } from "./prototype/wiring";
 import { buildResources } from "./resources/wiring";
-import { buildCore, buildWebResearch } from "./server-core";
+import { buildCore } from "./server-core";
 import { buildMedia } from "./server-media";
 import { buildTasks } from "./server-tasks";
 import {
@@ -312,7 +312,6 @@ export async function buildServices(
 		queue,
 	} = core;
 	const knowledge = buildKnowledgeService(core, config);
-	const webResearch = buildWebResearch(config, core);
 	const scheduler = createScheduler(store, queue);
 	const timers = createTimers(
 		store,
@@ -390,7 +389,6 @@ export async function buildServices(
 			lateResources,
 			tasks,
 			dotsMessages,
-			webResearch,
 			memory,
 			steward,
 			world,
@@ -419,7 +417,6 @@ export async function buildServices(
 		capabilities: toolchain.capabilities,
 		gateway: media.gateway,
 		events: continuity.events,
-		webResearch,
 		shell: toolchain.shell,
 		scratch: core.scratch,
 	});
@@ -523,7 +520,7 @@ export async function buildServices(
 		noteDocuments,
 		toolchain,
 		knowledge,
-		webResearch,
+		queue,
 		dialogue,
 	});
 	const { voice, liveVoice, prewarm } = liveBridge.attach({
@@ -581,7 +578,6 @@ export async function buildServices(
 		browser,
 		music: media.music,
 		queue,
-		webResearch,
 		scheduler,
 		timers,
 		...tasks,

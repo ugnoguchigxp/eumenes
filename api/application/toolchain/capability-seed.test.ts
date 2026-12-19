@@ -274,6 +274,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"dialogue/0048-assignment-images",
 		"dialogue/0049-drop-retired-todos",
 		"collaboration/0005-retire-task-works",
+		"capabilities/0017-retire-web-research",
 	]);
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-collaboration-retire-"));
 	const path = join(dir, "db");
@@ -397,7 +398,9 @@ test.each(["fresh", "upgraded"])(
 				variant === "fresh"
 					? migrations
 					: migrations.filter(
-							(m) => m.id !== "capabilities/0016-retire-kanban",
+							(m) =>
+								m.id !== "capabilities/0016-retire-kanban" &&
+								m.id !== "capabilities/0017-retire-web-research",
 						),
 			);
 			const archived = (store: ReturnType<typeof openStore>) =>

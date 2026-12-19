@@ -70,12 +70,6 @@ const tools: Readonly<Record<string, ToolRuntimeMeta>> = {
 	"timer.list": { operation: "local_action" },
 };
 const packages: Readonly<Record<string, PackageRuntimeMeta>> = {
-	"web.service-search": {
-		budget: "service",
-		report: "search",
-		context: "set",
-		researchMs: 330000,
-	},
 	"world.query": { report: "search", context: "set" },
 	"resource.research": {
 		report: "search",
@@ -89,11 +83,6 @@ const packages: Readonly<Record<string, PackageRuntimeMeta>> = {
 const toolchains: Readonly<
 	Record<string, import("./toolchains").ToolchainRuntimeMeta>
 > = {
-	"web.service-search": {
-		execution: "research",
-		route: "web",
-		autonomy: "read",
-	},
 	"history.research": {
 		execution: "research",
 		route: "history",

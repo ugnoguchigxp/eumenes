@@ -38,6 +38,27 @@ const base = { revision: 1, aliases: [], tags: [], useWhen: [], avoidWhen: [] };
 const webPackage = (batch: boolean): Definition[] => [
 	{
 		...base,
+		revision: 2,
+		kind: "tool",
+		id: "web.lookup",
+		title: "Web検索",
+		summary: "公開Webを検索して候補を取得",
+		dependencies: [],
+		backend: "web",
+		schemaKey: "lookupV2",
+	},
+	{
+		...base,
+		kind: "tool",
+		id: "web.read",
+		title: "本文読取",
+		summary: "指定した公開URLの本文を取得",
+		dependencies: [],
+		backend: "web",
+		schemaKey: "read",
+	},
+	{
+		...base,
 		kind: "profile",
 		id: "fixture.web",
 		title: "簡単なWeb確認の担当",
@@ -82,7 +103,6 @@ export async function harness(
 	actions?: ActionAdapter,
 	/** Opt in to the versioned Web bundle; archived-route tests keep their old contracts. */
 	guided = false,
-	serviceSearch = false,
 	/** Offers the sub-agent tool `resource.read` through this port. */
 	resources?: ResourceReadPort,
 ) {
@@ -105,10 +125,7 @@ export async function harness(
 	]);
 	const caps = createCapabilities(
 		store,
-		new Set([
-			...(actions ? ["web", "history", "timer"] : ["web", "history"]),
-			...(serviceSearch ? ["browser"] : []),
-		]),
+		new Set(actions ? ["web", "history", "timer"] : ["web", "history"]),
 		guided
 			? {
 					bundleHost: () => ({
@@ -122,23 +139,10 @@ export async function harness(
 			: {},
 	);
 	await caps.seed();
-	if (serviceSearch)
-		await store.write((db) => {
-			const bundle = require("../../capabilities/bundles/web-service-search.bundle.json");
-			// Domain fixture imports only the Web half; the application tests connect the actual browser child.
-			for (const d of bundle.definitions.filter(
-				(d: Definition) =>
-					(d.id === "web.service-search" && d.kind !== "toolchain") ||
-					d.id === "browser.research" ||
-					d.id === "web.read",
-			))
-				caps.registerBuiltinInTransaction(db, d);
-		});
-	if (!serviceSearch)
-		await store.write((db) => {
-			for (const d of webPackage(guided))
-				caps.registerBuiltinInTransaction(db, d);
-		});
+	await store.write((db) => {
+		for (const d of webPackage(guided))
+			caps.registerBuiltinInTransaction(db, d);
+	});
 	const queue = createQueue(store);
 	const started: Array<{
 		toolId: string;
@@ -261,7 +265,7 @@ export async function harness(
 				input: {
 					kind,
 					question,
-					...(kind === "web" && !serviceSearch
+					...(kind === "web"
 						? {
 								packageRevisionId: guided
 									? "package:fixture.web@2"

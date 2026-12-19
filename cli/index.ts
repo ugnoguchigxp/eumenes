@@ -27,9 +27,6 @@ if (args[0] === "codex-runner") {
 }
 const json = args.includes("--json");
 const wait = args.includes("--wait");
-const fresh = args.includes("--fresh");
-const stable = args.includes("--stable");
-const readPages = args.includes("--read-pages");
 const errorReport = args.includes("--error-report");
 const context = args.includes("--context");
 let contextCall: number | undefined;
@@ -53,17 +50,7 @@ for (let i = 0; i < args.length; i++) {
 		continue;
 	}
 
-	if (
-		[
-			"--json",
-			"--wait",
-			"--fresh",
-			"--stable",
-			"--read-pages",
-			"--error-report",
-			"--context",
-		].includes(value ?? "")
-	)
+	if (["--json", "--wait", "--error-report", "--context"].includes(value ?? ""))
 		continue;
 	if (
 		["--from", "--until", "--speaker", "--before", "--after"].includes(
@@ -153,10 +140,6 @@ for (let i = 0; i < args.length; i++) {
 }
 const command = positional.shift();
 
-if (command !== "web" && (fresh || stable || readPages)) {
-	console.error("--fresh, --stable and --read-pages are web options");
-	process.exit(2);
-}
 if (errorReport && command !== "run") {
 	console.error("--error-report is an option of run");
 	process.exit(2);
@@ -203,9 +186,6 @@ async function main(): Promise<number> {
 		positional,
 		json,
 		wait,
-		fresh,
-		stable,
-		readPages,
 		errorReport,
 		context,
 		contextCall,
@@ -235,14 +215,7 @@ async function main(): Promise<number> {
 try {
 	process.exitCode = await main();
 } catch (error) {
-	const failure = cliFailure(
-		error,
-		command === "web" &&
-			error instanceof Error &&
-			["TimeoutError", "AbortError"].includes(error.name)
-			? 4
-			: 2,
-	);
+	const failure = cliFailure(error, 2);
 	for (const line of failure.lines) console.error(line);
 	process.exitCode = failure.exitCode;
 }

@@ -222,12 +222,6 @@ const additionalTarballVendors = [
 		shaKey: "archiveSha256",
 	},
 	{
-		dir: "llm-fetch",
-		metaFile: "manifest.json",
-		artifactKey: "artifact",
-		shaKey: "sha256",
-	},
-	{
 		dir: "pipeline",
 		metaFile: "manifest.json",
 		artifactKey: "artifact",

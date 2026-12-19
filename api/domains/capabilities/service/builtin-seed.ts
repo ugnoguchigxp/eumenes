@@ -4,7 +4,6 @@ import { imageBuiltins } from "../builtin/image";
 import { musicBuiltins } from "../builtin/music";
 import type { Database } from "bun:sqlite";
 import { hash, validators, type Definition } from "../contracts";
-import { builtins } from "../builtin/web-research";
 import { dotsBuiltins } from "../builtin/dots";
 import { historyBuiltins } from "../builtin/history";
 import { timerBuiltins } from "../builtin/timers";
@@ -15,11 +14,7 @@ import { getLogger } from "../../../infrastructure/logger";
 import { zSchema } from "./schema";
 
 function selectedBuiltins(backends: Set<string>): Definition[] {
-	const list: Definition[] = [
-		...resourceKindBuiltins,
-		...resourceReadBuiltins,
-		...builtins.filter((d) => !d.backend || backends.has(d.backend)),
-	];
+	const list: Definition[] = [...resourceKindBuiltins, ...resourceReadBuiltins];
 	if (backends.has("excalidraw")) list.push(...excalidrawBuiltins);
 	if (backends.has("object-recognition"))
 		list.push(...objectRecognitionBuiltins);

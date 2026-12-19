@@ -17,7 +17,6 @@ import {
 import { canonicalRequirementJson } from "../../domains/capabilities";
 import { emotionSchema } from "../../domains/delivery";
 import type { Report } from "../../domains/agent-runtime";
-import type { AcquisitionPort } from "../../domains/web-research";
 const requirementsCase = z
 	.object({
 		id: z.string().min(1),
@@ -142,63 +141,6 @@ export function loadEvaluationCases(path: string) {
 		}
 	}
 	return { cases: data.cases, profiles };
-}
-/** Exact URL lookup only; no scenario or query classifier and no network access. */
-export function fixedAcquisition(
-	sources: RequirementsCase["sources"],
-): AcquisitionPort["execute"] {
-	return async (request) => {
-		const observedAt = new Date().toISOString();
-		const source =
-			request.operation === "read"
-				? sources.find((s) => s.url === request.url)
-				: null;
-		if (request.operation === "read" && !source)
-			throw new Error("fixture_source_not_found");
-		const bodies = source
-			? [
-					{
-						url: source.url,
-						title: source.title,
-						text: source.body,
-						fetchedAt: source.fetchedAt,
-						acquisitionTruncated: false,
-					},
-				]
-			: [];
-		return {
-			freshUntilMs: null,
-			bodies,
-			result: {
-				provider: "llm-fetch@0.1.3",
-				observedAt,
-				cache: "bypass",
-				hits:
-					request.operation === "lookup"
-						? sources.map((s) => ({
-								url: s.url,
-								title: s.title,
-								snippet: s.body.slice(0, 250),
-								provider: "fixture",
-								trust: "untrusted",
-								tainted: true,
-								verification: "search_summary",
-							}))
-						: [],
-				documents: bodies.map((b) => ({
-					...b,
-					text: b.text.slice(0, 12000),
-					truncated: b.text.length > 12000,
-					trust: "untrusted",
-					tainted: true,
-					verification: "source_read",
-					guardDecision: "allow",
-					guardReasonCodes: [],
-				})),
-				failures: [],
-			},
-		};
-	};
 }
 export function compareRequirementResult(
 	c: RequirementsCase,

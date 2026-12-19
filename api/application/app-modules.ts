@@ -57,10 +57,6 @@ import { registerLarmStatus } from "../domains/larm";
 import { type QueueService, registerQueue } from "../domains/queue";
 import { registerMemory, type MemoryService } from "../domains/memory";
 import { registerSteward, type StewardService } from "../domains/steward";
-import {
-	registerWebResearch,
-	type WebResearchService,
-} from "../domains/web-research";
 import { registerScheduler, type SchedulerService } from "../domains/scheduler";
 import { registerTimers, type TimersService } from "../domains/timers";
 import { registerResourceRoutes } from "./resources";
@@ -147,7 +143,6 @@ export type AppServices = {
 	connectionModels?: ConnectionModelsService;
 	memory?: MemoryService;
 	steward?: StewardService;
-	webResearch?: WebResearchService;
 	changes?: Changes;
 	serviceTests?: ServiceTests;
 	/** The Spatial background's monitoring snapshot (absent: the route does not exist). */
@@ -365,9 +360,6 @@ export function appModules(services: AppServices): AppModule[] {
 		},
 		s.memory && { mount: (app) => registerMemory(app, s.memory!) },
 		s.steward && { mount: (app) => registerSteward(app, s.steward!) },
-		s.webResearch && {
-			mount: (app) => registerWebResearch(app, s.webResearch!),
-		},
 		{ mount: (app) => registerConversation(app, s.conversation) },
 		{ mount: (app) => registerDialogue(app, s.dialogue) },
 		{ mount: (app) => registerVoiceDialogue(app, s.voice) },

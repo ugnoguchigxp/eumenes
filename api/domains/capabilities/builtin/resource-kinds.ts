@@ -99,13 +99,13 @@ const rows: Row[] = [
 	},
 	{
 		kind: "report",
-		revision: 3,
+		revision: 4,
 		label: "調査報告",
 		owner: "web-research",
 		actions: ["open", "read"],
 		defaultAction: "read",
-		producedBy: ["web.service-search", "history.research"],
-		summary: "Web調査と会話履歴調査の報告",
+		producedBy: ["history.research"],
+		summary: "会話履歴調査の報告",
 	},
 	{
 		kind: "compute.result",

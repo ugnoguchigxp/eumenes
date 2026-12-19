@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createCapabilities, migrations, bytes, type Definition } from "..";
-import { builtins } from "../builtin/web-research";
+import { historyBuiltins } from "../builtin/history";
 test("5000 capability catalogue: bounded discovery, exact aliases, immutable revisions and owner isolation", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-capabilities-"));
 	const store = openStore(join(dir, "db"), migrations);
@@ -244,10 +244,10 @@ test("seed still rejects a changed newest builtin revision", async () => {
 		join(tmpdir(), "eumenes-capabilities-newest-conflict-"),
 	);
 	const store = openStore(join(dir, "db"), migrations);
-	const caps = createCapabilities(store);
+	const caps = createCapabilities(store, new Set(["history"]));
 	try {
-		const latest = builtins.find(
-			(d) => d.kind === "tool" && d.id === "web.lookup" && d.revision === 2,
+		const latest = historyBuiltins.find(
+			(d) => d.kind === "tool" && d.id === "history.search" && d.revision === 1,
 		)!;
 		await store.write((db) =>
 			caps.registerBuiltinInTransaction(db, { ...latest, summary: "別の内容" }),

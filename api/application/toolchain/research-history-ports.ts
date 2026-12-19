@@ -6,7 +6,6 @@ import type {
 	HistoryOwner,
 } from "../../domains/conversation";
 import type { ToolAdapter, Source } from "../../domains/tool-runtime";
-import type { WebResearchService } from "../../domains/web-research";
 import {
 	autonomousResearchSource,
 	readActionOriginInTransaction,
@@ -99,7 +98,6 @@ function conversationSource(m: HistoryMessage, scopeRef: string): Source {
 	};
 }
 export function createReadPorts(
-	web: WebResearchService,
 	conversation: ConversationService | undefined,
 	runtime: () => AgentRuntime,
 	blocked?: BlockedMessages,
@@ -144,29 +142,6 @@ export function createReadPorts(
 	const historyRoots = new Map<string, Set<string>>();
 	return {
 		operationFingerprintInTransaction(db, r) {
-			if (r.tool.id === "web.find" || r.tool.id === "web.read_saved") {
-				try {
-					return web.savedBodies.fingerprint(
-						r.owner,
-						r.arguments as { sourceRef: string },
-						r.tool.id,
-					);
-				} catch (e) {
-					// Invalid saved references still consume a local attempt and settle
-					// as a failed observation; they never authorize an external fetch.
-					if (
-						e instanceof Error &&
-						[
-							"source_expired",
-							"source_ref_invalid",
-							"source_cursor_invalid",
-							"body_unavailable",
-						].includes(e.message)
-					)
-						return undefined;
-					throw e;
-				}
-			}
 			if (r.tool.id === "history.search" || r.tool.id === "history.read") {
 				try {
 					return conversation!.historyFingerprintInTransaction(
@@ -191,39 +166,6 @@ export function createReadPorts(
 				documents: [],
 				failures: [],
 			};
-			if (r.tool.id === "web.find")
-				return {
-					state: "succeeded",
-					result: {
-						...base,
-						notes: web.savedBodies.find(
-							r.owner,
-							r.arguments as {
-								sourceRef: string;
-								query: string;
-								cursor?: string;
-							},
-						),
-					},
-				};
-			if (r.tool.id === "web.read_saved")
-				return {
-					state: "succeeded",
-					result: {
-						...base,
-						readings: [
-							web.savedBodies.read(
-								r.owner,
-								r.arguments as {
-									sourceRef: string;
-									cursor?: string;
-									start?: "head";
-									characters?: number;
-								},
-							),
-						],
-					},
-				};
 			const owner = historyOwner(db, r.owner, "read");
 			const keys = historyRoots.get(r.owner.rootRunId) ?? new Set<string>();
 			keys.add(owner.key);
@@ -254,94 +196,12 @@ export function createReadPorts(
 				},
 			};
 		},
-		prepareSourcesInTransaction(db, inv, result) {
-			if (
-				result.readings ||
-				inv.operation_id.startsWith("local:") ||
-				!runtime().usesViewEvidenceInTransaction(db, inv.owner_task_id)
-			)
-				return undefined;
-			const owner = {
-				rootRunId: inv.root_run_id,
-				taskId: inv.owner_task_id,
-				cancelEpoch: inv.cancel_epoch ?? 0,
-			};
-			const root = runtime().authorizeReadOwnerInTransaction(db, owner, "read");
-			const pages = web.savedBodies.issue(
-				inv.operation_id,
-				owner,
-				root.deadline,
-				inv.deadline,
-			);
-			const snippets: Source[] = result.hits.map((h) => {
-				const query = JSON.parse(inv.args_json ?? "{}").query;
-				const sourceId = crypto.randomUUID();
-				return {
-					kind: "web_source",
-					sourceId,
-					viewId: crypto.randomUUID(),
-					viewDigest: new Bun.CryptoHasher("sha256")
-						.update(h.snippet)
-						.digest("hex"),
-					sourceRevision: sourceId,
-					url: h.url,
-					title: h.title,
-					basis: "snippet",
-					fetchedAt: result.observedAt,
-					body: h.snippet,
-					...(typeof query === "string" && h.provider
-						? {
-								source: {
-									provider: h.provider,
-									query,
-									rank: h.rank ?? 1,
-									snippet: h.snippet,
-								},
-							}
-						: {}),
-					truncated: true,
-				};
-			});
-			const unavailable = result.documents
-				.filter((d) => !pages.some((p) => p.url === d.url))
-				.map((d) => ({
-					kind: "web_source" as const,
-					sourceId: crypto.randomUUID(),
-					viewId: crypto.randomUUID(),
-					viewDigest: new Bun.CryptoHasher("sha256")
-						.update(d.text.slice(0, 2400))
-						.digest("hex"),
-					url: d.url,
-					title: d.title,
-					basis: "page" as const,
-					fetchedAt: d.fetchedAt,
-					body: d.text.slice(0, 2400),
-					truncated: true,
-					acquisitionTruncated: d.truncated,
-				}));
-			return {
-				sources: [...snippets, ...pages, ...unavailable],
-				failures: unavailable.length
-					? [
-							...result.failures,
-							...unavailable.map((s) => ({
-								url: s.url,
-								code: "body_unavailable",
-							})),
-						]
-					: undefined,
-			};
+		prepareSourcesInTransaction() {
+			return undefined;
 		},
 		validateEvidenceInTransaction(db, owner, sources, proofs) {
 			try {
 				runtime().authorizeReadOwnerInTransaction(db, owner, "adopt");
-				if (
-					!web.savedBodies.validate(
-						owner,
-						sources.filter((s) => s.sourceRef),
-					)
-				)
-					return false;
 				const history = sources.filter((s) => s.kind === "conversation_source");
 				// A message forgotten while the research ran must not support the report.
 				if (
@@ -384,9 +244,8 @@ export function createReadPorts(
 				return false;
 			}
 		},
-		releaseTask: (taskId) => web.savedBodies.releaseTask(taskId),
+		releaseTask: () => {},
 		releaseRoot(rootRunId) {
-			web.savedBodies.releaseRoot(rootRunId);
 			for (const key of historyRoots.get(rootRunId) ?? [])
 				conversation?.releaseHistory(key);
 			historyRoots.delete(rootRunId);

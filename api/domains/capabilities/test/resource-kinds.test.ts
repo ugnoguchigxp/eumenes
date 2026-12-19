@@ -399,8 +399,8 @@ test("seeding updates the stored report kind without rewriting its deployed revi
 				.get(),
 		);
 		expect(report).toEqual({
-			revision: "resource-kind:resource.report@3",
-			producers: JSON.stringify(["web.service-search", "history.research"]),
+			revision: "resource-kind:resource.report@4",
+			producers: JSON.stringify(["history.research"]),
 		});
 	});
 });
