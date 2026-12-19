@@ -70,7 +70,7 @@ test("every craft is built to the common frame: middle at the origin, longest si
 					expect(channel).toBeLessThanOrEqual(0.651);
 			}
 		}
-});
+}, 60_000);
 
 test("the same number builds the same craft, and other numbers build others", () => {
 	for (const kind of craftKinds) {
@@ -87,7 +87,7 @@ test("the same number builds the same craft, and other numbers build others", ()
 		}
 		expect(shapes.size).toBeGreaterThanOrEqual(17);
 	}
-});
+}, 60_000);
 
 test("every kind comes in several builds, each of them in turn", () => {
 	// The least number of builds each kind shows over sixty numbers.

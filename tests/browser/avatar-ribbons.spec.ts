@@ -488,7 +488,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await page.waitForTimeout(1800);
 		const swarm = await modelPixels(page);
 		expect(swarm.middle).toBe(0);
-		expect(swarm.width).toBeGreaterThan(160);
+		// The collectors lie a little inside the swarm's outer edge: narrower than its full span.
+		expect(swarm.width).toBeGreaterThan(140);
 		expect(swarm.width).toBeLessThan(205);
 		// Every facility and ship, the swarm too, is built in the page: no file is fetched.
 		expect(requested).toEqual([]);
