@@ -94,10 +94,26 @@ export type World = {
 		colour: Rgb;
 	} | null;
 	seed: number;
+	/**
+	 * Settlements on the ground, too small to show a single building: grey where they are built up
+	 * by day, and lights of this colour on the night side. `amount` is how much of the suitable
+	 * ground is taken (about 0.1, scattered domes; 1, cities everywhere). Null where nobody lives.
+	 */
+	towns: { amount: number; light: Rgb } | null;
 };
+
+/**
+ * How far life in a system has come: none at all; a people still bound to its world (towns on the
+ * ground, nothing in space); a people in space (a facility, ships, towns on the worlds that suit
+ * them); and one that has spread through the whole system (several facilities, busy shipping,
+ * domes even on bare moons).
+ */
+export const lifeStages = ["none", "grounded", "spacefaring", "thriving"] as const;
+export type Life = (typeof lifeStages)[number];
 
 export type StarSystem = {
 	index: number;
+	life: Life;
 	/**
 	 * The system's star, always in sight: where it shows (the same measure as a world's centre),
 	 * how far it stands towards the viewer, the colour of its light, and its radius in half heights.
@@ -463,6 +479,52 @@ function mainKind(seed: number, index: number): WorldKind {
 	return kinds[index % count]!;
 }
 
+/** The chances of each stage of life, in the order of `lifeStages`. */
+const lifeShares = [0.22, 0.16, 0.32, 0.3] as const;
+const solid = new Set<WorldKind>(["terran", "desert", "ice", "barren"]);
+
+/**
+ * Who lives in a system, and where. Its own sequence of numbers, so that the worlds, the star and
+ * the clouds of a system are the same whether anybody lives there or not. The voyage opens among
+ * people in space; later systems may be empty. Gives each world its towns, and returns the stage.
+ */
+function settle(seed: number, index: number, worlds: World[]): Life {
+	const random = createRandom(
+		(Math.imul(seed + 11, 2246822519) ^ Math.imul(index + 5, 3266489917)) >>> 0,
+	);
+	for (let i = 0; i < 4; i++) random();
+	const between = (from: number, to: number) => from + (to - from) * random();
+	let roll = random();
+	let stage = lifeStages.findIndex((_, i) => (roll -= lifeShares[i]!) < 0);
+	if (stage < 0) stage = lifeStages.length - 1;
+	if (index === 0) stage = Math.max(stage, 2);
+	const life = lifeStages[stage]!;
+	// Most lights are warm, as sodium and filament lamps are; some peoples light their cities white.
+	const light =
+		random() < 0.75 ? tone(between(28, 44), 0.75, 0.6) : tone(205, 0.2, 0.72);
+	const towns = (amount: number) => ({ amount, light });
+	if (life === "grounded") {
+		// A people that has not yet left its world lives on the one that suits life best.
+		const home =
+			worlds.findLast((world) => world.kind === "terran") ??
+			worlds.findLast((world) => world.kind === "desert");
+		if (!home) return "none";
+		home.towns = towns(between(0.35, 0.75));
+		return life;
+	}
+	if (life === "none") return life;
+	const thriving = life === "thriving";
+	for (const world of worlds) {
+		if (world.kind === "terran") world.towns = towns(between(0.6, 1));
+		else if (solid.has(world.kind) && random() < (thriving ? 0.8 : 0.4))
+			// Domes and mines: few and scattered, more where people have spread further.
+			world.towns = towns(thriving ? between(0.25, 0.55) : between(0.1, 0.3));
+		else if (thriving && world.kind === "volcanic" && random() < 0.4)
+			world.towns = towns(between(0.08, 0.18));
+	}
+	return life;
+}
+
 /**
  * One star system, the same for the same voyage and number: a sun, clouds of gas and one to three
  * worlds. The largest stands to one side of the figure or rises from below as a horizon.
@@ -513,6 +575,7 @@ export function createSystem(seed: number, index: number): StarSystem {
 					}
 				: null,
 			seed: between(1, 90),
+			towns: null,
 		};
 	}
 	const main = mainKind(seed, index);
@@ -568,6 +631,7 @@ export function createSystem(seed: number, index: number): StarSystem {
 		if (!standsClear(sun, [worlds[i]!])) worlds.splice(i, 1);
 	return {
 		index,
+		life: settle(seed, index, worlds),
 		sun,
 		haze: {
 			near: calm(haze[flip ? 1 : 0]),

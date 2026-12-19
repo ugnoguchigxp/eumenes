@@ -413,7 +413,7 @@ export async function prepareReturnedDevelopment(
 		const source = result.developmentSource as DevelopmentReportInput;
 		const report = await prepareDevelopmentReport(
 			llm,
-			ticket.question,
+			c.assignments.get(ticket.itemId)?.source.request ?? ticket.question,
 			source,
 			ticket.inputs,
 			AbortSignal.timeout(20_000),

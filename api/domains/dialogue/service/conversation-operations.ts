@@ -72,6 +72,9 @@ export function operationChoices(
 		choices.push(
 			development.extend({
 				developmentId: z.enum(available.development.map(({ id }) => id)),
+				change: available.development.some(({ review }) => review)
+					? development.shape.change
+					: z.enum(["continue"]),
 			}),
 		);
 	if (choices.length) choices.push(question);

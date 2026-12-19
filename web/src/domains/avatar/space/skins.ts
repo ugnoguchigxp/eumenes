@@ -16,7 +16,16 @@ const lowestArea = 16;
 /** Worlds whose pictures were finished in plain view come in over this many frames. */
 const fadeFrames = 10;
 
-export type Skin = { texture: WebGLTexture; width: number; height: number };
+/**
+ * A world's painted ground, and where people live the lights of its towns at night, painted at
+ * the same size.
+ */
+export type Skin = {
+	texture: WebGLTexture;
+	lamps: WebGLTexture | null;
+	width: number;
+	height: number;
+};
 
 /**
  * The painted surfaces of the worlds of one system: a picture for each, laid round its globe.
@@ -37,6 +46,7 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 			"shapeA",
 			"shapeB",
 			"shapeC",
+			"towns",
 		],
 	);
 	const easel = gl.createFramebuffer();
@@ -60,12 +70,15 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 	/** The pictures on show, and those being painted to take their place. */
 	let shown: Skin[] = [];
 	let fresh: Skin[] | undefined;
-	/** The strips still to paint: which world, and which strip of its picture. */
-	let waiting: [slot: number, strip: number][] = [];
+	/** The strips still to paint: which world, which strip, and whether of its lights. */
+	let waiting: [slot: number, strip: number, lights: boolean][] = [];
 	/** How far the worlds have come into view since their pictures were finished: 0 to 1. */
 	let fade = 1;
 	const discard = (skins: Skin[]) => {
-		for (const skin of skins) gl.deleteTexture(skin.texture);
+		for (const skin of skins) {
+			gl.deleteTexture(skin.texture);
+			if (skin.lamps) gl.deleteTexture(skin.lamps);
+		}
 	};
 
 	/** An empty picture for one world, as fine as the world is large on the screen. */
@@ -75,6 +88,19 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 		const most = Math.min(skinWidths[1], gl.getParameter(gl.MAX_TEXTURE_SIZE));
 		let width = skinWidths[0];
 		while (width < wanted && width < most) width *= 2;
+		const texture = canvas(width);
+		let lamps: WebGLTexture | null = null;
+		try {
+			if (world.towns) lamps = canvas(width);
+		} catch (error) {
+			gl.deleteTexture(texture);
+			throw error;
+		}
+		return { texture, lamps, width, height: width / 2 };
+	}
+
+	/** One empty picture, twice as wide as it is high, that can be painted into. */
+	function canvas(width: number) {
 		const texture = gl.createTexture();
 		if (!texture) throw new Error("Backdrop unavailable");
 		gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -105,8 +131,11 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 		const paintable =
 			gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-		if (!paintable) throw new Error("Backdrop unavailable");
-		return { texture, width, height: width / 2 };
+		if (!paintable) {
+			gl.deleteTexture(texture);
+			throw new Error("Backdrop unavailable");
+		}
+		return texture;
 	}
 
 	/** New pictures for this system, every strip of them waiting to be painted. */
@@ -117,16 +146,18 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 		fresh = system.worlds
 			.slice(0, WORLD_COUNT)
 			.map((world) => stretch(world, height));
-		waiting = fresh.flatMap((_, slot) =>
-			Array.from({ length: SKIN_STRIPS }, (_, strip): [number, number] => [
-				slot,
-				strip,
-			]),
+		waiting = fresh.flatMap((skin, slot) =>
+			[false, ...(skin.lamps ? [true] : [])].flatMap((lights) =>
+				Array.from(
+					{ length: SKIN_STRIPS },
+					(_, strip): [number, number, boolean] => [slot, strip, lights],
+				),
+			),
 		);
 	}
 
-	/** Paints one strip of one world's surface into its picture. */
-	function paint(slot: number, strip: number) {
+	/** Paints one strip of one world's surface, or of its lights, into its picture. */
+	function paint(slot: number, strip: number, lights: boolean) {
 		const world = painted!.worlds[slot]!;
 		const skin = fresh![slot]!;
 		const { shape } = world;
@@ -135,7 +166,7 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 			gl.FRAMEBUFFER,
 			gl.COLOR_ATTACHMENT0,
 			gl.TEXTURE_2D,
-			skin.texture,
+			lights ? skin.lamps! : skin.texture,
 			0,
 		);
 		const tall = skin.height / SKIN_STRIPS;
@@ -164,6 +195,7 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 			shape.craters,
 		);
 		gl.uniform2f(painter.at.shapeC!, shape.caps, world.seed);
+		gl.uniform2f(painter.at.towns!, world.towns?.amount ?? 0, lights ? 1 : 0);
 		gl.bindBuffer(gl.ARRAY_BUFFER, corners);
 		gl.enableVertexAttribArray(0);
 		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);

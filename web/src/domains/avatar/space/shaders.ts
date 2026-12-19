@@ -97,6 +97,8 @@ void main() {
  * One world's whole surface, painted once into a picture that is laid round the globe: across is
  * the way round, up is from pole to pole. The colour is the ground as it is in plain light; the
  * fourth value is the height of the ground (or, on a world of volcanoes, how brightly its vents glow).
+ * Where people live, the built-up ground is greyer, and a second picture holds the lights of the
+ * same towns for the night side ("towns": how many, and which picture: 0 the ground, 1 the lights).
  * This is worked out with care, because it is done once for a world and not for every frame.
  */
 export const skinFragment = `${precision}
@@ -109,6 +111,7 @@ uniform vec3 paintD;
 uniform vec4 shapeA;
 uniform vec4 shapeB;
 uniform vec2 shapeC;
+uniform vec2 towns;
 vec3 hash33(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
 	p += dot(p, p.yxz + 33.33);
@@ -218,6 +221,24 @@ float craters(vec3 p, float seed, float struck, out float ray) {
 	}
 	return dent;
 }
+// How built-up a place is: cities scattered through the regions where people gathered, each a
+// bright core and a sprawl round it, smaller towns between them, and the grain of the streets.
+// "suits" is how well the ground suits building; "many" how much of it is taken.
+float settled(vec3 p, float seed, float suits, float many) {
+	if (suits <= 0.0 || many <= 0.0) return 0.0;
+	float region = smoothstep(0.38, 0.62, layers(p * 1.7 + seed + 101.0, 0.5));
+	float share = many * (0.15 + 0.85 * region);
+	vec2 city = nearest(p * 24.0 + seed * 1.7 + 7.0);
+	float own = fract(city.y * 13.7);
+	float size = 0.08 + 0.26 * fract(city.y * 5.3);
+	float built = step(1.0 - share * 0.7, own)
+		* (1.0 - smoothstep(size * 0.15, size, city.x * (0.8 + 0.4 * grain(p * 90.0 + seed))));
+	vec2 town = nearest(p * 66.0 + seed * 2.3 + 40.0);
+	built += 0.55 * step(1.0 - share * 0.55, fract(town.y * 17.1))
+		* (1.0 - smoothstep(0.02, 0.1 + 0.12 * fract(town.y * 3.1), town.x));
+	built *= 0.45 + 0.9 * grain(p * 260.0 + seed);
+	return clamp(built * suits, 0.0, 1.0);
+}
 void main() {
 	float around = (uv.x - 0.5) * 6.2831853;
 	float north = (uv.y - 0.5) * 3.1415927;
@@ -227,6 +248,8 @@ void main() {
 	vec3 q = p * shapeA.x + seed;
 	vec3 colour;
 	float extra = 0.5;
+	// How well the ground suits towns: none on the cloud worlds.
+	float suits = 0.0;
 	if (kind < 0.5) {
 		// Earth. Seas, dark in the deep and paler on the shelf; land that rises from the shore to
 		// mountain chains; ice at the poles and on the heights near them.
@@ -247,8 +270,12 @@ void main() {
 		vec3 water = mix(paintA * 0.72, paintA * 1.2, smoothstep(shore - 0.06, shore, height));
 		colour = mix(water, ground, land);
 		float cold = far + 0.2 * (layers(q * 2.0 + 3.0, 0.5) - 0.5) + 0.14 * rise * land;
+		float ice = smoothstep(1.0 - caps - 0.06, 1.0 - caps, cold);
 		colour = mix(colour, paintD, smoothstep(1.0 - caps, 1.04 - caps, cold));
 		extra = 0.5 + 0.5 * rise * land;
+		// People build on low land, most of all along the coasts, and not on the ice.
+		float coast = 1.0 - smoothstep(shore + 0.01, shore + 0.09, height);
+		suits = land * (1.0 - smoothstep(0.25, 0.65, rise)) * (1.0 - ice) * (0.45 + 0.55 * coast);
 	} else if (kind < 1.5) {
 		// Mars. Bright dust in two shades, wide darker regions of bare rock, craters, white caps
 		// with ragged edges, and a canyon or two where a long break crosses one part of the world.
@@ -267,6 +294,8 @@ void main() {
 		colour = mix(colour, vec3(0.86), smoothstep(1.0 - caps, 1.03 - caps,
 			abs(p.y) + 0.14 * (height - 0.5)) * step(0.001, caps));
 		extra = 0.5 + 0.22 * (height - 0.5) - 0.2 * canyon + 0.7 * dent;
+		// Domes stand on the level plains, away from the caps and out of the canyons.
+		suits = (1.0 - smoothstep(0.75, 0.9, abs(p.y))) * (1.0 - canyon) * (1.0 - 0.6 * rock);
 	} else if (kind < 2.5) {
 		// Io. Sulphur plains in yellow and orange, paler where frost lies; dark vents scattered
 		// over them, dark flows running out of some, and round a few the ring of what they threw out.
@@ -288,6 +317,8 @@ void main() {
 		colour = mix(colour, paintC, max(pit, flow * 0.75));
 		// Half the vents are open to the molten rock below: those glow in the dark.
 		extra = pit * step(0.5, fract(vent.y * 7.9));
+		// Mines keep away from the vents and the fallout round them.
+		suits = smoothstep(wide * 2.5, wide * 4.0, vent.x) * (1.0 - fall);
 	} else if (kind < 3.5) {
 		// Europa, Enceladus, Pluto. Pale mottled ice with regions that something has stained
 		// red-brown; faint fractures that wander and cross, more of them in the stained regions;
@@ -313,6 +344,7 @@ void main() {
 		colour = mix(colour, paintD, clamp(ray * 2.0, 0.0, 1.0) * (1.0 - plains));
 		colour = mix(colour, paintD, smoothstep(1.0 - caps, 1.05 - caps, abs(p.y) + 0.1 * (height - 0.5)));
 		extra = 0.5 + 0.12 * (height - 0.5) * (1.0 - plains) + 0.6 * dent;
+		suits = (1.0 - smoothstep(0.7, 0.88, abs(p.y))) * (1.0 - cracks);
 	} else if (kind < 4.5) {
 		// The Moon, Mercury. Bare rock: rough ground, wide dark plains, and craters of every size
 		// with pale dust round the fresh ones.
@@ -324,6 +356,8 @@ void main() {
 		colour = mix(colour, paintC, plain * 0.85);
 		colour = mix(colour, paintD, clamp(ray * 2.2, 0.0, 1.0));
 		extra = 0.5 + 0.25 * (height - 0.5) * (1.0 - 0.7 * plain) + dent;
+		// On the dark level plains, as the first bases on the Moon would be.
+		suits = 0.35 + 0.65 * plain;
 	} else if (kind < 5.5) {
 		// Jupiter, Saturn. Pale zones and darker belts of uneven width that the weather bends;
 		// along the belts the cloud is torn into streaks and curls; ovals of storm lie in the
@@ -355,6 +389,14 @@ void main() {
 		colour = mix(colour, paintD,
 			(1.0 - smoothstep(0.12, 0.34, spot.x)) * step(1.0 - shapeB.z, spot.y) * 0.6);
 	}
+	float built = settled(p, seed, suits, towns.x);
+	if (towns.y > 0.5) {
+		gl_FragColor = vec4(vec3(built), 1.0);
+		return;
+	}
+	// Seen from space a city is a grey smudge, its streets and roofs too small to tell apart.
+	float grey = dot(colour, vec3(0.3, 0.45, 0.25));
+	colour = mix(colour, vec3(grey * 0.75 + 0.1), built * 0.5);
 	gl_FragColor = vec4(clamp(colour, 0.0, 1.0), clamp(extra, 0.0, 1.0));
 }`;
 
@@ -387,7 +429,9 @@ uniform vec4 air${i};
 uniform vec2 shell${i};
 uniform vec3 ember${i};
 uniform vec3 dust${i};
-uniform sampler2D skin${i};`,
+uniform vec3 lamp${i};
+uniform sampler2D skin${i};
+uniform sampler2D lamps${i};`,
 	)
 	.join("\n")}
 ${noise}
@@ -418,8 +462,10 @@ float slant(float cosine, float lowest) {
 // depth (0: no air), seed and one step across and up the painted picture. air: the colour the air
 // scatters, and how the surface shines (1: its water mirrors the star; less: all of it has a dull
 // sheen; 0: not at all). h: how fast the air thins with height, and how the top darkens to the edge.
-void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec2 h, vec3 ember, vec3 dust, sampler2D skin,
-	inout vec3 colour, inout float cover) {
+// lamp: the colour of the towns' lights on the night side, black where nobody lives; lamps: where
+// the lights are.
+void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec2 h, vec3 ember, vec3 dust, vec3 lamp,
+	sampler2D skin, sampler2D lamps, inout vec3 colour, inout float cover) {
 	if (g.w <= 0.0) return;
 	vec2 d = (at - g.xy) / g.z;
 	float span = dot(d, d);
@@ -537,6 +583,11 @@ void world(vec4 g, vec4 f, vec4 r, vec4 k, vec4 air, vec2 h, vec3 ember, vec3 du
 		}
 		// Molten rock shows in the dark.
 		body += ember * ground.a * ground.a * (1.0 - 0.85 * facing);
+		// The towns light up as night falls on them, dimmed where cloud lies over them.
+		if (lamp.r + lamp.g + lamp.b > 0.0) {
+			float night = 1.0 - smoothstep(-0.14, 0.06, towards);
+			body += lamp * texture2D(lamps, where).r * night * (1.0 - 0.8 * veil) * 0.8;
+		}
 		body = body * seen + glow;
 		// Bright places roll off softly towards white and never reach it.
 		body = 1.0 - exp(-body * 1.35);
@@ -591,7 +642,7 @@ void main() {
 ${worlds
 	.map(
 		(i) =>
-			`	world(globe${i}, form${i}, ring${i}, look${i}, air${i}, shell${i}, ember${i}, dust${i}, skin${i}, colour, cover);`,
+			`	world(globe${i}, form${i}, ring${i}, look${i}, air${i}, shell${i}, ember${i}, dust${i}, lamp${i}, skin${i}, lamps${i}, colour, cover);`,
 	)
 	.join("\n")}
 	// A grain too fine to see keeps the wide glows from showing as steps.

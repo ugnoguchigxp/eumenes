@@ -77,7 +77,9 @@ function createScene(gl: WebGLRenderingContext) {
 					"shell",
 					"ember",
 					"dust",
+					"lamp",
 					"skin",
+					"lamps",
 				].map((name) => `${name}${i}`),
 			),
 		],
@@ -195,6 +197,14 @@ function createScene(gl: WebGLRenderingContext) {
 			gl.activeTexture(gl.TEXTURE0 + slot);
 			gl.bindTexture(gl.TEXTURE_2D, skin?.texture ?? skins.blank);
 			gl.uniform1i(system.at[`skin${slot}`]!, slot);
+			// The lights' pictures take the units after the grounds'.
+			gl.activeTexture(gl.TEXTURE0 + WORLD_COUNT + slot);
+			gl.bindTexture(gl.TEXTURE_2D, skin?.lamps ?? skins.blank);
+			gl.uniform1i(system.at[`lamps${slot}`]!, WORLD_COUNT + slot);
+			gl.uniform3fv(
+				system.at[`lamp${slot}`]!,
+				(skin?.lamps && world?.towns?.light) || dark,
+			);
 			if (!world || !skin) {
 				gl.uniform4f(system.at[`globe${slot}`]!, 0, 0, 0, 0);
 				continue;

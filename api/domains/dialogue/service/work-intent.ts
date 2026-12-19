@@ -557,6 +557,58 @@ function validateOperation(
 	} as const;
 }
 
+async function chooseDevelopmentOperation(
+	turn: Turn,
+	evidence: NonNullable<ReturnType<typeof inputOf>>,
+	development: NonNullable<ConversationOperations["development"]>,
+) {
+	const available: ConversationOperations = {
+		development,
+		goalRecording: false,
+		goalRegistration: false,
+		notes: [],
+	};
+	const { data, expand } = silentIntake({
+		history: [],
+		following: [],
+		user: evidence.own.message.text,
+		conversationOperations: available,
+	});
+	const schema = z.toJSONSchema(
+		z.union([reply, ...operationChoices(available, [])]),
+	);
+	const decision = silentDecision(replyVariants(schema));
+	let repair: string | undefined;
+	for (const step of ["intake", "intake_repair"] as const) {
+		const answer = await turn.choose(
+			[
+				{
+					role: "system",
+					content: systemContext(
+						"dialogue.contexts.local.development-intake",
+						{},
+					),
+				},
+				{ role: "user", content: JSON.stringify({ ...data, repair }) },
+			],
+			decision.format,
+			decision,
+			step,
+		);
+		if (answer === "cut" || answer?.choice === "reply") return "reply";
+		const validated = validateOperation(
+			turn,
+			evidence,
+			expand(answer),
+			available,
+		);
+		if ("result" in validated) return validated.result;
+		repair = validated.rejected;
+		log.warn("dialogue.work_intent_rejected", { reason: repair });
+	}
+	return "invalid";
+}
+
 async function recallWorkSources(turn: Turn, query?: string) {
 	async function read(query?: string) {
 		const result = await turn.act("read_history", { query });
@@ -585,15 +637,24 @@ export async function prepareWorkIntake(
 	const scope = evidence.following.length
 		? undefined
 		: deps.conversationAgent.operationContext?.(input.conversationId);
+	if (!input.codexLog && scope?.development?.length) {
+		const result = await chooseDevelopmentOperation(
+			turn,
+			evidence,
+			scope.development,
+		);
+		if (result !== "reply") return result;
+	}
 	const goalRecording = !!deps.steward;
+	const development = input.codexLog ? scope?.development : undefined;
 	const operations =
 		scope &&
 		(goalRecording ||
 			scope.goalRegistration ||
 			scope.notes.length ||
-			scope.development?.length ||
+			development?.length ||
 			scope.quietSpeech)
-			? { ...scope, goalRecording }
+			? { ...scope, development, goalRecording }
 			: undefined;
 	// Only explicit retrieval can reintroduce evidence omitted from the actual first request.
 	const excluded = new Set<string>();

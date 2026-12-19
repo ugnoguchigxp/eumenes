@@ -38,15 +38,23 @@ test("a review follows its saved report and preview, and one user answer reserve
 							: undefined;
 				if (!change) return;
 				expect(input.conversationOperations.development[0]).toMatchObject({
-					id: "note-one",
+					id: "d1",
 					project: "色見本",
 					work: "色の選択を追加しました。",
 				});
+				expect(input.conversationOperations.development[0].review?.state).toBe(
+					change === "revise" ? "pending" : undefined,
+				);
 				return {
-					choice: "development_update",
-					developmentId: "note-one",
-					change,
-					authority: input.user,
+					decision: {
+						development_update: {
+							developmentId: "d1",
+							change,
+							authority: input.user,
+							contextRefs: null,
+							screenOnly: null,
+						},
+					},
 				};
 			},
 		},
