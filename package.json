@@ -71,7 +71,7 @@
 		"eumenes-world-model": "file:vendor/world/eumenes-world-model-0.0.1-2cbdf5a5b960.tgz",
 		"forma-3d": "0.4.5",
 		"google-auth-library": "11.1.0",
-		"hono": "4.12.34",
+		"hono": "4.13.24",
 		"llm-fetch": "file:vendor/llm-fetch/llm-fetch-0.1.4-eumenes.1.tgz",
 		"onnxruntime-web": "1.30.0",
 		"pino": "10.3.1",
@@ -123,6 +123,13 @@
 		"undici": "7.30.5",
 		"ws": "8.23.2",
 		"@excalidraw/excalidraw>nanoid": "3.3.20",
-		"@excalidraw/mermaid-to-excalidraw>nanoid": "5.1.16"
+		"@excalidraw/mermaid-to-excalidraw>nanoid": "5.1.16",
+		"hono": "4.13.24",
+		"@hono/node-server": "2.1.11",
+		"fast-uri": "3.1.9",
+		"ip-address": "10.7.7",
+		"qs": "6.17.2",
+		"semver": "7.8.6",
+		"@babel/core>semver": "6.3.2"
 	}
 }
