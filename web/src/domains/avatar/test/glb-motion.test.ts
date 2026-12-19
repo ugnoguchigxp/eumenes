@@ -53,6 +53,56 @@ test("the audio envelope owns opening even during a silent expressive gesture", 
 	player.dispose();
 });
 
+test("traced lips change shape with the voice and close smoothly when it stops", () => {
+	const face = new Mesh();
+	face.morphTargetDictionary = {
+		ParamMouthOpenY: 0,
+		SpeechSpread: 1,
+		SpeechRound: 2,
+		"Mouth form": 3,
+	};
+	const weights = (face.morphTargetInfluences = [0, 0, 0, 0]);
+	const clip = (name: string) =>
+		new AnimationClip(name, 1, [
+			new NumberKeyframeTrack(
+				".morphTargetInfluences",
+				[0, 1],
+				[0.5, 0.5, 0.5, 0.4, 0.5, 0.5, 0.5, 0.4],
+			),
+		]);
+	const player = createGlbMotion(face, [
+		clip("motion_neutral"),
+		clip("motion_speaking"),
+	]);
+	let frame = 0;
+	function play(level: number, frames = 24) {
+		for (let i = 0; i < frames; i++) {
+			player.update(++frame / 60, level ? "speaking" : "neutral", level);
+		}
+	}
+
+	play(0.115);
+	expect(weights[2]).toBeGreaterThan(weights[1]!);
+	play(0.245);
+	expect(weights[1]).toBeGreaterThan(weights[0]!);
+	play(0.32);
+	const beforePeak = weights[0]!;
+	play(0.7, 1);
+	expect(weights[0]!).toBeLessThan(beforePeak + 0.38);
+	play(0.7);
+	expect(weights[0]).toBeCloseTo(0.83);
+	play(0, 1);
+	expect(weights[0]).toBeGreaterThan(0);
+	play(0);
+	expect(weights.slice(0, 3)).toEqual([0, 0, 0]);
+	expect(weights[3]).toBeCloseTo(0.4);
+
+	play(0.5);
+	player.update(0, "neutral", 0);
+	expect(weights.slice(0, 3)).toEqual([0, 0, 0]);
+	player.dispose();
+});
+
 test("one emotion spans speech clauses, finishes once and fades into continuing speech", () => {
 	const { face, player } = rig();
 	for (let i = 1; i <= 18; i++) {
