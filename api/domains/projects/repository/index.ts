@@ -193,7 +193,7 @@ export function listProjects(db: Database, owner: string, query = "") {
 			`
 		SELECT id, title, purpose, updated_at AS updatedAt
 		FROM projects WHERE owner = ? AND (instr(lower(title || ' ' || purpose), lower(?)) > 0 OR
-			EXISTS(SELECT 1 FROM project_distillations d WHERE d.project_id=projects.id AND instr(lower(d.content), lower(?))>0))
+			EXISTS(SELECT 1 FROM project_reports r WHERE r.project_id=projects.id AND instr(lower(r.body), lower(?))>0))
 		ORDER BY updated_at DESC, id`,
 		)
 		.all(owner, query, query);

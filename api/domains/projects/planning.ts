@@ -6,9 +6,9 @@ import type {
 } from "./contracts";
 import type { Options } from "./ports";
 import type { createProjectFolders } from "./folders";
-import type { projectWorkflow } from "./workflow";
 import { digestOf, validatePlan } from "./plan";
 import * as rows from "./repository";
+import { reports } from "./repository/results";
 const stale = () => new Error("project_revision_changed");
 
 export function createProjectPlanning({
@@ -17,7 +17,6 @@ export function createProjectPlanning({
 	folders,
 	folderHost,
 	scope,
-	workflow,
 	time,
 }: Pick<Options, "store" | "planner" | "folderHost"> & {
 	folders: ReturnType<typeof createProjectFolders>;
@@ -27,7 +26,6 @@ export function createProjectPlanning({
 		projectId: string,
 		requestId: string,
 	): { project: ProjectSummary; request: ProjectRequest };
-	workflow: ReturnType<typeof projectWorkflow>;
 	time(): string;
 }) {
 	return async function plan(
@@ -45,20 +43,42 @@ export function createProjectPlanning({
 			const messages = rows
 				.projectMessages(db, projectId)
 				.filter((message) => message.requestId === request.id);
-			const priorVersion = request.previousId
-				? rows.readRequest(db, projectId, request.previousId)?.versionId
+			const prior = request.previousId
+				? rows.readRequest(db, projectId, request.previousId)
 				: null;
 			const previous =
 				rows
 					.versions(db, projectId)
-					.find((v) => v.id === (request.versionId ?? priorVersion)) ?? null;
+					.find((v) => v.id === (request.versionId ?? prior?.versionId)) ??
+				null;
+			const report =
+				prior &&
+				reports(db, projectId).find(
+					(entry) =>
+						entry.requestId === prior.id && entry.versionId === prior.versionId,
+				);
 			return {
 				project,
 				request,
 				messages,
 				previous,
 				workspace,
-				handoff: workflow.distillationInTransaction(db, projectId),
+				previousOutcome: prior
+					? {
+							requestId: prior.id,
+							decision: prior.presentationId
+								? (rows.decisionByPresentation(db, prior.presentationId)
+										?.decision ?? null)
+								: null,
+							report: report
+								? {
+										versionId: report.versionId,
+										status: report.status,
+										body: report.body,
+									}
+								: null,
+						}
+					: null,
 			};
 		});
 		const payload = validatePlan(await planner!.prepare(captured, signal));

@@ -109,15 +109,6 @@ export function projectsClient(transport: Transport) {
 								}),
 							)
 							.default([]),
-						handoff: z
-							.object({
-								body: z.string(),
-								sources: z.array(
-									z.object({ kind: z.string(), id: z.string() }),
-								),
-							})
-							.nullable()
-							.default(null),
 						available: z.object({ planner: z.boolean() }),
 					}),
 					projectPath(id),

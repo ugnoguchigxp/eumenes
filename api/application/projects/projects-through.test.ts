@@ -8,7 +8,11 @@ import {
 } from "../../domains/conversation";
 import type { DialogueService } from "../../domains/dialogue";
 import type { Run } from "../../domains/dialogue/contracts";
-import { createProjects, type ProjectPlan } from "../../domains/projects";
+import {
+	createProjects,
+	type PrivatePlanner,
+	type ProjectPlan,
+} from "../../domains/projects";
 import { openStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { projectDialogue } from "./dialogue";
@@ -155,17 +159,28 @@ test("ordinary input stays ordinary, while project input goes through planning, 
 		runtime,
 		dropOutput: () => {},
 	});
+	const plannerInputs: Parameters<PrivatePlanner["prepare"]>[0][] = [];
 	const projects = createProjects({
 		store,
 		execution: execution.port,
 		planner: {
 			verifiedInTransaction: () => true,
-			prepare: async () => payload,
+			async prepare(input) {
+				plannerInputs.push(input);
+				return payload;
+			},
 		},
 	});
 	const routed = projectDialogue(
 		projects,
-		async ({ text, pending }) => {
+		async ({ text, pending, conversationId, projects }) => {
+			if (conversationId === "b")
+				return {
+					action: "continue",
+					projectId: projects[0]?.id ?? null,
+					requestId: null,
+					delegations: [],
+				};
 			const context = pending[0];
 			const action =
 				text === "こんにちは"
@@ -203,9 +218,9 @@ test("ordinary input stays ordinary, while project input goes through planning, 
 		});
 		return { id } as Run;
 	};
-	const send = (text: string) =>
+	const send = (text: string, conversationId = "a") =>
 		routed.submit(
-			{ conversationId: "a", requestId: crypto.randomUUID(), text },
+			{ conversationId, requestId: crypto.randomUUID(), text },
 			ordinary,
 		);
 	try {
@@ -245,7 +260,6 @@ test("ordinary input stays ordinary, while project input goes through planning, 
 		const detail = projects.detail(owner, projects.list(owner)[0]!.id);
 		expect(detail.reports).toHaveLength(1);
 		expect(detail.reports[0]?.status).toBe("completed");
-		expect(detail.handoff).toBeNull();
 		expect(conversation.get("a").messages.map(({ text }) => text)).toEqual([
 			"こんにちは",
 		]);
@@ -255,10 +269,25 @@ test("ordinary input stays ordinary, while project input goes through planning, 
 				.messages.some((m) => m.id === detail.reports[0]?.id),
 		).toBe(true);
 		expect(
-			store.read((db) =>
-				db.query("SELECT report_id FROM project_distillation_work").all(),
-			),
-		).toEqual([]);
+			projects.list(owner, "計画の必須条件を検証しました").map(({ id }) => id),
+		).toEqual([detail.project.id]);
+		await send("この案件の続きを計画してください", "b");
+		const [priorRequest] = detail.requests;
+		const [priorVersion] = detail.versions;
+		const [priorReport] = detail.reports;
+		if (!priorRequest || !priorVersion || !priorReport)
+			throw new Error("fixture project has no completed request");
+		expect(plannerInputs[1]?.previous?.id).toBe(priorVersion.id);
+		expect(plannerInputs[1]?.previousOutcome).toEqual({
+			requestId: priorRequest.id,
+			decision: "approve",
+			report: {
+				versionId: priorVersion.id,
+				status: "completed",
+				body: priorReport.body,
+			},
+		});
+		expect(projects.workspace(owner).active).toEqual([]);
 	} finally {
 		await execution.close();
 		await store.close();

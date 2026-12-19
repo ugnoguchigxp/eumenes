@@ -10,6 +10,7 @@ import type {
 } from "./contracts";
 import type { createProjectOutput } from "./output";
 import type { ProjectFolderHost } from "./folders";
+import type { ProjectReport } from "./repository/results";
 export type ProjectStore = Pick<SqliteStore, "read" | "write" | "onCommit">;
 export type PrivatePlanner = {
 	verifiedInTransaction(
@@ -22,9 +23,10 @@ export type PrivatePlanner = {
 			messages: ProjectMessage[];
 			previous: ProjectVersion | null;
 			workspace?: { workspaceRef: string; root: string };
-			handoff?: {
-				body: string;
-				sources: Array<{ kind: string; id: string }>;
+			previousOutcome: {
+				requestId: string;
+				decision: ApprovalInput["decision"] | null;
+				report: Pick<ProjectReport, "versionId" | "status" | "body"> | null;
 			} | null;
 		},
 		signal: AbortSignal,

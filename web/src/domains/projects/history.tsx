@@ -8,12 +8,6 @@ export function ProjectHistory({
 }) {
 	return (
 		<>
-			{detail.handoff && (
-				<details open>
-					<summary>引継ぎ</summary>
-					<p className="projects-text">{detail.handoff.body}</p>
-				</details>
-			)}
 			{detail.reports.map((report) => (
 				<details id={report.id} key={report.id}>
 					<summary>

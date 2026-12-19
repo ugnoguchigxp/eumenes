@@ -210,7 +210,6 @@ export function createProjects({
 			folders,
 			folderHost,
 			scope,
-			workflow,
 			time,
 		}),
 		decide: createDecision(store, scope, execution, now),
@@ -262,7 +261,6 @@ export function createProjects({
 					versions: rows.versions(db, projectId),
 					messages: rows.projectMessages(db, projectId),
 					reports: workflow.reports(db, projectId),
-					handoff: workflow.distillationInTransaction(db, projectId),
 					available: {
 						planner: (() => {
 							const latest = rows.requests(db, projectId)[0];

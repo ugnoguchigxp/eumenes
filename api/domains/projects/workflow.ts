@@ -80,6 +80,5 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 			store.read((db) =>
 				results.conversationReports(db, owner, conversationId),
 			),
-		distillationInTransaction: results.distillation,
 	};
 }

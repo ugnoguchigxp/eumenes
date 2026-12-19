@@ -271,17 +271,3 @@ export function saveReport(
 		],
 	);
 }
-
-export function distillation(db: Database, projectId: string) {
-	const row = db
-		.query<{ content: string }, [string]>(
-			"SELECT content FROM project_distillations WHERE project_id=?",
-		)
-		.get(projectId);
-	return row
-		? (JSON.parse(row.content) as {
-				body: string;
-				sources: Array<{ kind: string; id: string }>;
-			})
-		: null;
-}
