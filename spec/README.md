@@ -6,6 +6,14 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
+2026-12-19　合意済み・Phase 1/2 実装・CLI通し検証済み　[Kakudo MCP 連携の復旧と計算・推定ツールチェーン改善の実装計画](kakudo-mcp-integration-implementation-plan-2026-12-19.md)　契約不一致による接続停止の復旧、後方互換ポリシー、toolchain 経由での計算・推定 UX 改善を実装。live 疎通・CLI 対話モード 4 ケース通過（Phase 3 は Kakudo 側設計合意待ち）。
+
+2026-12-19　合意済み・実装済み　[Web Blender・人物モデル・手順の共同編集の削除計画](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)　旧パラメトリック3D、人物モデル専用の汎用の口、Evaluator も含めて除去。適用済み migration は凍結して移し、テーブル削除と公開項目の除去を後続の migration で行う。
+
+2026-12-19　第3稿・実装中　[会話から始める開発プロジェクトの進捗管理](project-development-supervision-2026-12-19.md)　専用テーブルへの受付・履歴と、アクティブタスクの表示を実装。計画と実行の接続、通常会話での判定、報告・蒸留の状況は第13節に記録。
+
+2026-12-19　第6稿・LARM未接続時の蓄積と再開を追記　[常駐ローカルLLMによるWorldの知識抽出・グラフ整理・会話履歴の話題別整理計画](larm-background-curation-proposal-2026-12-19.md)　主会話と整理の独立したモデル設定に加え、未接続時の未処理分の保持、他モデルへの振替の禁止、再接続後の処理順と検証を定めた。
+
 2026-12-19　実装・開発環境に反映済み　[会話に添えた画像の受け取りと担当への依頼](dialogue-attached-image-intake-2026-12-19.md)　今回の添付と過去の共有資料を区別し、画像担当への受付前に1件の有効な参照を確認。[検証記録と画像認識の残課題](verification/dialogue-attached-image-intake-2026-12-19.md)
 
 2026-12-19　開発環境に反映済み　[発話しない時間の自発思考](agency-continuous-thinking-2026-12-19.md)　Agency 0.1.29 で5分ごとの検討と一度限りの見直しを分離。前回の検討結果と次回予定を表示する。
@@ -67,7 +75,7 @@
 
 2026-12-13　初回実装済み　[自発行動の改善計画](agency-initiative-improvement-plan-2026-12-13.md)・[実装と受入結果](verification/agency-initiative-implementation-2026-12-13.md)　[初回調査と修正](agency-initiative-2026-12-13.md)・[再レビュー](verification/agency-initiative-review-2026-12-13.md)。調査済みと判定された後の再検討、記憶更新時の再計画、質問待ちと伝達結果の確認。
 
-2026-12-13　[Web Blender への集約の実装計画](web-blender-implementation-plan-2026-12-13.md)・[設計と互換性確認](web-blender-consolidation-2026-12-13.md)　作品管理・旧作と下書きの引継ぎ、実測・書き出し、旧担当の廃止。[実装結果と確認範囲](verification/web-blender-consolidation-2026-12-13.md)。
+2026-12-13　[2026-12-19 廃止](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)　[Web Blender への集約の実装計画](.archived/web-blender-implementation-plan-2026-12-13.md)・[設計と互換性確認](.archived/web-blender-consolidation-2026-12-13.md)　作品管理・旧作と下書きの引継ぎ、実測・書き出し、旧担当の廃止。[実装結果と確認範囲](verification/web-blender-consolidation-2026-12-13.md)。
 
 2026-12-13　設計案　[機能別 SDK 化と独立プロジェクトへの移管](sdk-refactoring-2026-12-13/README.md)　[複数セッションの分担と開始手順](sdk-refactoring-2026-12-13/sessions.md)・[本体から除く処理と残す責務](sdk-refactoring-2026-12-13/eumenes.md)・[受入と切り戻し](sdk-refactoring-2026-12-13/release.md)。各プロジェクトの実装計画は全体計画から参照。
 
@@ -75,13 +83,13 @@
 
 アーカイブには完了した計画、旧案、2026年12月9日までの残件資料を保管します。外部依存や機器受入を追う GitHub Issues は [旧残件目録の「待ち条件と保留案」](.archived/README.md#待ち条件と保留案) から参照できます。
 
-人物モデルは、一つの toolchain で起動する専用エージェントとして初版を実装しました。採録、決定木の保存、初見の場面での再現を固定試験で確認し、本人参加の評価手順を整えています。 [人物モデルの設計と検証](.archived/person-model-domain-design-2026-12-09.md#10-初版の実装と受入)
+人物モデルは、一つの toolchain で起動する専用エージェントとして初版を実装しました（[2026-12-19 廃止](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)。作り直す予定）。採録、決定木の保存、初見の場面での再現を固定試験で確認し、本人参加の評価手順を整えています。 [人物モデルの設計と検証](.archived/person-model-domain-design-2026-12-09.md#10-初版の実装と受入)
 
 ## 実装計画（3セッションで着手）
 
 2026-12-13　第3稿　[複合依頼の完遂・自律実行の継続・Personal World・自己改善の分担表](agent-reliability-implementation-plan-2026-12-12.md)　全16票を3セッションに分け、B が通し受入を集約する。[第2稿のレビュー記録](reviews/agent-reliability-2026-12-13.md)
 
-- [A　複合依頼・3D・自己改善](agent-reliability-a-3d-improvement-2026-12-13.md)　F0、C1、C2、I1〜I3（6票）
+- [A　複合依頼・3D・自己改善](.archived/agent-reliability-a-3d-improvement-2026-12-13.md)　F0、C1、C2、I1〜I3（6票）。3D の対象は[2026-12-19 廃止](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)
 - [B　自律実行・複数担当・製品統合](agent-reliability-b-agency-integration-2026-12-13.md)　R1〜R3、C3、PW5、V1（6票）
 - [C　Personal World・WorldModel](agent-reliability-c-world-model-2026-12-13.md)　PW1〜PW4（4票）
 
@@ -89,10 +97,10 @@
 
 | 文書 | 状態 |
 | --- | --- |
-| [専用エージェントの共通基盤（記憶の共有・画面に結び付いた切替）と3Dモデリング担当の拡張](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) | 2026-12-09・第3稿・合意待ち（第2稿で独立レビュー19件を反映）。利用者の決定「専用機能ごとに専用エージェント、記憶は共有」「同じエージェントに見せる（人格の共有）」「専用の作業中の自発行動は提案まで、勝手な改修はしない」「作業の記録は引き継がず、保存した結果は記憶へ記録して会話エージェントが把握する（`recordObservedResultInTransaction`）」。session 中の発言を記憶から外す印をやめ、message 単位の宛先の記録（`dialogue_session_messages`）で会話エージェントの反応だけを外す。読み手ごとの扱いを表で定義。専門担当に出所記録・採用時検査付きの `read_memory`・`read_history`。session の結果は `## State` の担当の作業の行に載せる。`screenBound` の担当は送信時の画面で宛先が決まり（未観測は従来どおり）、宛先の検査に画面の形を足す。1発言だけ会話へ渡す形。3D担当は Forma の接触・断面・浮きの実測行、保存版の履歴と復元、画面の選択の共有、会話ごとの下書き表示 |
+| [専用エージェントの共通基盤（記憶の共有・画面に結び付いた切替）と3Dモデリング担当の拡張](.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) | 2026-12-09・第3稿・合意待ち（第2稿で独立レビュー19件を反映）。3Dモデリング担当は[2026-12-19 廃止](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)。利用者の決定「専用機能ごとに専用エージェント、記憶は共有」「同じエージェントに見せる（人格の共有）」「専用の作業中の自発行動は提案まで、勝手な改修はしない」「作業の記録は引き継がず、保存した結果は記憶へ記録して会話エージェントが把握する（`recordObservedResultInTransaction`）」。session 中の発言を記憶から外す印をやめ、message 単位の宛先の記録（`dialogue_session_messages`）で会話エージェントの反応だけを外す。読み手ごとの扱いを表で定義。専門担当に出所記録・採用時検査付きの `read_memory`・`read_history`。session の結果は `## State` の担当の作業の行に載せる。`screenBound` の担当は送信時の画面で宛先が決まり（未観測は従来どおり）、宛先の検査に画面の形を足す。1発言だけ会話へ渡す形。3D担当は Forma の接触・断面・浮きの実測行、保存版の履歴と復元、画面の選択の共有、会話ごとの下書き表示 |
 | [専門担当が作る前に確認を重ねる問題の改善提案](specialist-over-asking-improvement-2026-12-09.md) | 2026-12-09・実装済み（利用者が4点を承認）。3D担当の実会話で6往復作らず聞き返した事例から。SKILL と共通規則の調整（尋ねる規則を「仮置きして書き、後で値を伝える」に、依頼は下書きを作る許可を含む、と明記）と、設計変更（質問を行動 `ask` にして host が項目で差し戻す、自分で決めた値は question でなく assumption、状態更新だけの不備で操作を捨てない）。Claude Code の代理回答・事前許可の明示を参照 |
 | [専門担当の残りの課題の扱い](specialist-remaining-issues-2026-12-10.md) | 2026-12-10・実装済み（利用者が推奨どおりに承認）。拒否した出力の形をログ `shape` に残し文・空の出力に専用の直しの文、空の出力を1回の直しへ、閉じタグを host が除去、渡された発言の返事に別の担当へ依頼しない規則（`rules-passed`）、3D の SKILL `@5`（向きの基準と前後の値）。直しの推論だけへの schema は件数を見てから。ばらつき・「さっきの作業」の取り違えは数えるだけ |
-| [3Dモデリング担当の「部品を倒す」操作](parametric3d-tilt-operation-2026-12-10.md) | 2026-12-10・実装済み（固定試験・実会話5回。すでにある部品を倒す依頼は向きが正しい。作る依頼に傾きを含む場合は同じターンで倒せず未解決）。回転の符号と軸を host が決める道具 `parametric3d.tilt-part`。スクリプトの末尾に1行足し、上端・下端の前後の位置を Forma の実測で返す |
+| [3Dモデリング担当の「部品を倒す」操作](.archived/parametric3d-tilt-operation-2026-12-10.md) | 2026-12-10・[2026-12-19 廃止](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)。実装済み（固定試験・実会話5回。すでにある部品を倒す依頼は向きが正しい。作る依頼に傾きを含む場合は同じターンで倒せず未解決）。回転の符号と軸を host が決める道具 `parametric3d.tilt-part`。スクリプトの末尾に1行足し、上端・下端の前後の位置を Forma の実測で返す |
 | [専門担当のターンが返事なしで失敗したときの知らせ](specialist-silent-failure-notice-2026-12-10.md) | 2026-12-10・実装済み（固定試験。実会話は未確認）。時間切れも同じ失敗の文で知らせる（利用者の決定）。失敗したターンを host の固定文の返事（run は `completed`＋`error`）にして通常の採用の経路で保存・読み上げる。推論は足さない。session と宛先は担当のまま |
 | [Eumenes 上で動くアプリを本体から分ける（オセロ・チェス・連鎖ドロップ対戦）](apps-separation-2026-12-06.md) | 2026-12-06・利用者の依頼（「eumenes本体とは一線を引きたい」「chess, オセロも合わせて」）・実装済み・固定試験済み。3アプリを `apps/<app>/`（domain・application・contexts・bundle・components・web）へ移し、本体は `apps/server.ts`・`schemas.ts`・`views.ts`・`web.ts` の登録口だけを参照する。記憶の対局結果は汎用の `recordObservedResultInTransaction` に一般化（namespace・semanticKey は不変）。保存済みの能力の版は変えない。境界検査で本体→アプリ直接参照とアプリ同士の参照を拒む |
 | [オセロの画面の状態の随時共有と、会話が対戦相手になる対局](othello-sharing-and-opponent-2026-12-06.md) | 2026-12-06・利用者が推奨案で合意・実装済み・固定試験済み（実モデルでの3往復は未実施）。Web は画面の状態を変化のたびに送り、通知や自発の発話でも今の画面を使う。盤面を読む即時回答 `othello_board`。会話が相手の対局では、仕事が会話のモデルに合法手から選ばせ、domain が版・手番・合法手を確かめて置き、会話へ通知する。決められなければ止めて画面から再試行 |
@@ -107,7 +115,7 @@
 | [目標の操作を memory に統合する設計](.archived/goal-memory-tool-integration-design-2026-11-29.md) | 実装・固定試験・自然文での登録の受入済み。2026-11-29にアーカイブ。 |
 | [音声応答の次の句の先読み](.archived/voice-response-chunk-notification-2026-11-29.md) | 2026-11-29・合意待ち。確定発話の購読と再生権を結び付けて句を先読みする。 |
 | [Live音声の設計](.archived/live-voice-design-2026-10-31.md) | 製品実装・固定検証済み。実API接続・本人の機器での3往復受入は未完了。[実装・検証記録](verification/live-voice-2026-10-31/results.md) |
-| [共同作業の後続設計](.archived/collaboration-followup-design-2026-11-05.md) | 下書きと子操作連携は実装済み。一般化・通常候補への有効化・稼働受入は別扱い。 |
+| [共同作業の後続設計](.archived/collaboration-followup-design-2026-11-05.md) | 下書きと子操作連携は実装済み。一般化・通常候補への有効化・稼働受入は別扱い。手順の共同編集（下書き・評価）は[2026-12-19 廃止](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)。 |
 | [登録目標を「待機中の思考の連続」で進める再設計](.archived/goal-idle-deliberation-redesign-2026-11-26.md) | 2026-11-26・利用者合意（「本家取込を優先しましょう。このシナリオをちゃんとこなせるようにしたい」）・実装済み・固定試験済み・実稼働の確認待ち。`eumenes-thought-plan` 0.2.0 を取り込み、`decideGoalStep` を思考の1周（`goal-deliberation.ts`・`goal-thought-plan.json`）に置き換えた。待機の判定、推論しない経路、同じ方法の禁止、止まった待機の見直し間隔を実装（§9） |
 | [担当への依頼を調べものと同じ流れにする（TODO廃止）](.archived/toolchain-assignment-as-research-2026-11-25.md) | 2026-11-25・合意済み（利用者「やってみてください」「そのままtodoを廃止して…」）。**第1段・第2段とも実装済み**（コミット `c2fc0969`）: 担当への依頼を agency の `delegatedTo` 項目（状態の `assignments`）として持ち、起動前の確認なしで利用者の依頼として始め、結果を作業報告メモで返す（agency 0.1.13）。画像・音楽・Excalidraw・command・pipeline・画面のフォーム送信も同じ流れ。TODO・確認 `c<n>`・`work` ツール・TODO通知 API・TODO 画面は廃止し、起動時に開いた TODO を一度だけ閉じる。検証: domain ごとの fixture 試験は通過。全体スイートの一括実行と独立レビューはコミット時点で未了、live（実モデル・実 Claude Code・実 LARM）と実機器は未実施。残りは §12。文書は [assignments.md](../docs/assignments.md) |
 | [担当への依頼・第2段の実装設計（TODO・確認の全面廃止）](.archived/toolchain-assignment-stage2-implementation-2026-11-25.md) | 2026-11-25・上の設計の §11 の実装設計。実装済み（コミット `c2fc0969`）。新しい adapter は作らず、既存の起動口（task の持ち主・agent-runtime の選んだ実行・pipeline）へ `startKey` と依頼の詳細（`details`）を足す形にした。検証の状態は上の行と同じ（fixture のみ。live・実機器は未実施）。実施記録は上の設計の §12 |

@@ -174,7 +174,7 @@ test("the AI and external-work artifacts apply through the action ledger with st
 			eventCreatedAt: new Date(now).toISOString(),
 			eventExpiresAt: new Date(now + 60_000).toISOString(),
 			artifactId: "tab-ai",
-			artifactRevisionId: "artifact:settings.ai-connections@12",
+			artifactRevisionId: "artifact:settings.ai-connections@13",
 			source: "settings-ai",
 			sourceRevision: rev(h),
 			actionId: "apply",
@@ -185,12 +185,28 @@ test("the AI and external-work artifacts apply through the action ledger with st
 	const accepted = await send({
 		expectedRevision: rev(h),
 		structural: [structure(ADD_CONNECTION, connectionInput(connectionId))],
-		changes: [{ fieldId: "larm.audience", value: "same-host" }],
+		changes: [
+			{ fieldId: "larm.audience", value: "same-host" },
+			{ fieldId: "larm.profile", value: "fixture-main" },
+			{ fieldId: "curation.larm-profile", value: "fixture-curation" },
+		],
 		keys: [{ connectionId, value: "sk-ledger" }],
 	});
 	expect(accepted.request.status).toBe("accepted");
 	expect(h.settings.get().connections.map((c) => c.id)).toEqual([connectionId]);
 	expect(h.settings.get().larm.audience).toBe("same-host");
+	expect(h.settings.get().larm.profile).toBe("fixture-main");
+	expect(h.settings.get().curationLarmProfile).toBe("fixture-curation");
+	expect(
+		(
+			await send({
+				expectedRevision: rev(h),
+				changes: [{ fieldId: "curation.larm-profile", unset: true }],
+			})
+		).request.status,
+	).toBe("accepted");
+	expect(h.settings.get().curationLarmProfile).toBeNull();
+	expect(h.settings.get().larm.profile).toBe("fixture-main");
 	// The secret is neither in the stored result nor in the ledger row's input.
 	expect(JSON.stringify(accepted)).not.toContain("sk-ledger");
 	const row = h.store.read((db) =>

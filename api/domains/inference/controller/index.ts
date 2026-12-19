@@ -27,6 +27,7 @@ export function registerInference(
 		c.json(
 			await service.larmProfiles(
 				AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(15_000)]),
+				c.req.query("purpose") === "curation" ? "curation" : undefined,
 			),
 		),
 	);

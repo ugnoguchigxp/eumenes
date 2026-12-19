@@ -163,3 +163,13 @@ export const migrations: readonly Migration[] = [
 		after: ["voice-dialogue/0005-input-text-dedup"],
 	},
 ];
+
+export function foregroundInTransaction(db: Database): boolean {
+	return (
+		db
+			.query(
+				"SELECT 1 FROM voice_turns WHERE status IN ('recognizing','responding','synthesizing') LIMIT 1",
+			)
+			.get() !== null
+	);
+}

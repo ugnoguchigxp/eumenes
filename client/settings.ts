@@ -4,6 +4,7 @@ import {
 	type ExcalidrawConnectionInput,
 } from "../api/domains/settings/contracts";
 import { ttsVoicesSchema } from "../api/domains/larm/contracts";
+import { localCurationStatusSchema } from "../api/domains/steward/contracts";
 import {
 	connectionModelsSchema,
 	larmDetailsSchema,
@@ -56,7 +57,16 @@ export function settingsClient(t: Transport) {
 			callJson(t, lastAcceptedSchema, "/api/inference/last-accepted"),
 		larmDetails: async () =>
 			callJson(t, larmDetailsSchema, "/api/inference/larm"),
-		larmProfiles: async () =>
-			callJson(t, larmProfilesSchema, "/api/inference/larm/profiles"),
+		larmProfiles: async (purpose?: "curation", signal?: AbortSignal) =>
+			callJson(
+				t,
+				larmProfilesSchema,
+				withQuery("/api/inference/larm/profiles", { purpose }),
+				{ signal },
+			),
+		localCurationStatus: async (signal?: AbortSignal) =>
+			callJson(t, localCurationStatusSchema, "/api/steward/local-curation", {
+				signal,
+			}),
 	};
 }

@@ -169,10 +169,9 @@ import {
 } from "../compute/compute-adapter";
 import { createAdapterRegistry } from "../../domains/tool-runtime";
 import {
-	describeParametric3dAdapter,
-	PARAMETRIC3D_ADAPTER_REF,
-	parametric3dDomainSchemas,
-} from "../media/parametric3d-adapter";
+	describeProjectsAdapter,
+	PROJECTS_ADAPTER_REF,
+} from "../projects/adapter";
 import {
 	describeKakudoAdapter,
 	KAKUDO_ADAPTER,
@@ -180,12 +179,6 @@ import {
 } from "../kakudo/adapter";
 
 /** `domain:` result schemas registered by the host's adapters. */
-import {
-	describePersonModelAdapter,
-	PERSON_MODEL_ADAPTER,
-	personModelDomainSchemas,
-} from "../person-model/adapter";
-
 const domainSchemas: Readonly<Record<string, ZodType>> = {
 	...kakudoDomainSchemas,
 	...dotsWorkDomainSchemas,
@@ -200,8 +193,6 @@ const domainSchemas: Readonly<Record<string, ZodType>> = {
 		}),
 	]),
 	...uiCompositionsDomainSchemas,
-	...parametric3dDomainSchemas,
-	...personModelDomainSchemas,
 	...model3dDomainSchemas,
 	"domain:video.receipt@1": videoCommandReceipt,
 	...imageVectorizationDomainSchemas,
@@ -254,9 +245,9 @@ export function bundleHostOf(
 export const hostAdapterDescriptions: Array<
 	Pick<DomainAdapter, "ref" | "describe">
 > = [
+	{ ref: PROJECTS_ADAPTER_REF, describe: describeProjectsAdapter },
 	{ ref: KAKUDO_ADAPTER, describe: describeKakudoAdapter },
-	{ ref: PERSON_MODEL_ADAPTER, describe: describePersonModelAdapter },
-	...(["pipeline", "interact", "brave", "task"] as const).map((kind) => ({
+	...(["interact", "brave", "task"] as const).map((kind) => ({
 		ref: collaborationRef(kind),
 		describe: () => describeCollaborationAdapter(kind),
 	})),
@@ -310,7 +301,6 @@ export const hostAdapterDescriptions: Array<
 	{ ref: MUSIC_SCREEN_ADAPTER_REF, describe: describeMusicScreenAdapter },
 	{ ref: IMAGE_SCREEN_ADAPTER_REF, describe: describeImageScreenAdapter },
 	{ ref: UI_COMPOSITIONS_ADAPTER_REF, describe: describeUiCompositionsAdapter },
-	{ ref: PARAMETRIC3D_ADAPTER_REF, describe: describeParametric3dAdapter },
 	{ ref: MARKDOWN_ADAPTER_REF, describe: describeMarkdownAdapter },
 	{ ref: MARKDOWN_COMPOSE_ADAPTER, describe: describeMarkdownComposeAdapter },
 	{

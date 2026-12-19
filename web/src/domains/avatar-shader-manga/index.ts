@@ -28,8 +28,13 @@ const IRIS_MATERIAL = /^(deep_Iris|ice$|Eyes  \||36  \|  Slate iris)/;
 const SPARK_MATERIAL = /^(Pearl lights|snow|38  \|  Catchlight)$/;
 const WHITE_EYE_MATERIAL =
 	/^(snow_Sclera|Enamel  \|  internal arch|35  \|  Sclera)/;
+/**
+ * The mouth line is drawn in solid ink: it is reddish, so toning it by its
+ * brightness left a faint dotted line on batler's face.
+ */
+const MOUTH_LINE_MATERIAL = /^31  \|  Mouth seam$/;
 const INK_ACCENT_MATERIAL =
-	/^(brow$|lashes_Velvet$|rimskin$|Rosé • Smile$|Brow \||Orbital  \|  lash line|40  \|  Brows and lashes|31  \|  Mouth seam)/;
+	/^(brow$|lashes_Velvet$|rimskin$|Rosé • Smile$|Brow \||Orbital  \|  lash line|40  \|  Brows and lashes)/;
 /** The unlit iris of the AI maid; its other unlit eye parts are drawn as paper. */
 const UNLIT_IRIS_MATERIAL = /^Iris • /;
 
@@ -100,7 +105,9 @@ function applyMangaDefines(
 	}
 	if (SPARK_MATERIAL.test(material.name)) defines.MANGA_SPARK = 1;
 	if (WHITE_EYE_MATERIAL.test(material.name)) defines.MANGA_WHITE_EYE = 1;
-	if (INK_ACCENT_MATERIAL.test(material.name)) defines.MANGA_INK_ACCENT = 1;
+	if (MOUTH_LINE_MATERIAL.test(material.name)) defines.MANGA_MOUTH_LINE = 1;
+	else if (INK_ACCENT_MATERIAL.test(material.name))
+		defines.MANGA_INK_ACCENT = 1;
 	material.defines = defines;
 }
 

@@ -13,11 +13,6 @@ import { registerOcr, type OcrService } from "../domains/ocr";
 import { registerCompute, type ComputeHistory } from "../domains/compute";
 import { registerImageVectorization } from "../domains/image-vectorization";
 import { registerModel3d, type Model3dService } from "../domains/model3d";
-import {
-	registerParametric3d,
-	type Parametric3dService,
-} from "../domains/parametric3d";
-import type { SqliteStore } from "../infrastructure/sqlite";
 import { registerBrowser, type BrowserService } from "../domains/browser";
 import {
 	registerExcalidraw,
@@ -124,8 +119,8 @@ export type AppServices = {
 		live: LiveVoiceService;
 		displayed: (id: string, notice: string) => Promise<void>;
 	};
-	appsModule?: AppModule;
 	dotsModule?: AppModule;
+	projectModule?: AppModule;
 	knowledge?: Knowledge;
 	capabilities?: Capabilities;
 	searchCheck?: import("./toolchain/toolchain-search-check").SearchCheck;
@@ -163,7 +158,6 @@ export type AppServices = {
 	objectRecognition?: ObjectRecognitionService;
 	ocr?: OcrService;
 	model3d?: Model3dService;
-	parametric3d?: { store: SqliteStore; service: Parametric3dService };
 	compute?: ComputeHistory;
 	imageVectorization?: Parameters<typeof registerImageVectorization>[1];
 	browser?: BrowserService;
@@ -204,7 +198,6 @@ export function appModules(services: AppServices): AppModule[] {
 		},
 	});
 	const modules: Array<AppModule | undefined> = [
-		s.appsModule,
 		s.video && { mount: (app) => registerVideoAdmission(app, s.video!) },
 		s.agency && { mount: (app) => registerAgency(app, s.agency!) },
 		s.liveVoice && {
@@ -264,6 +257,7 @@ export function appModules(services: AppServices): AppModule[] {
 				),
 		},
 		s.dotsModule,
+		s.projectModule,
 		s.knowledge && { mount: (app) => registerKnowledge(app, s.knowledge!) },
 		s.ocr && {
 			mount: (app) =>
@@ -285,9 +279,6 @@ export function appModules(services: AppServices): AppModule[] {
 		s.model3d && {
 			mount: (app) =>
 				registerModel3d(app, s.model3d!, CONVERSATION_DEFAULT_PRINCIPAL),
-		},
-		s.parametric3d && {
-			mount: (app) => registerParametric3d(app, s.parametric3d!),
 		},
 		s.browser && {
 			mount: (app) =>

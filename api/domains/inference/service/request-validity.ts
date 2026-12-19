@@ -24,12 +24,21 @@ export function createRequestValidity({
 		);
 		return resource && connection ? { resource, connection } : null;
 	}
+	function currentBackgroundPolicy(db: Database, row: RequestRow) {
+		if (!row.subject.startsWith("background:")) return true;
+		const current = settings.inTransaction(db);
+		if (ledger.getRequest(db, row.id)?.curationRoute)
+			return (
+				(current.curationLarmEpoch ?? 0) ===
+				(row.snapshot.curationLarmEpoch ?? 0)
+			);
+		return current.revision === row.snapshot.revision;
+	}
 	function allowed(db: Database, row: RequestRow, connection?: Connection) {
 		return (
 			ledger.getRequest(db, row.id)?.status === "pending" &&
 			(!row.answerAuthority || row.answerAuthority(db) === "running") &&
-			(!row.subject.startsWith("background:") ||
-				settings.inTransaction(db).revision === row.snapshot.revision) &&
+			currentBackgroundPolicy(db, row) &&
 			row.deadline > Date.now() &&
 			settings.valid(db, row.snapshot, row.purpose, connection) &&
 			row.parents.every((id) =>
@@ -53,8 +62,7 @@ export function createRequestValidity({
 			(row.answerAuthority
 				? adoption?.requestId !== row.id
 				: row.status !== "accepted") ||
-			(row.subject.startsWith("background:") &&
-				settings.inTransaction(db).revision !== row.snapshot.revision) ||
+			!currentBackgroundPolicy(db, row) ||
 			!row.parents.every((parent) =>
 				row.purpose === "tts" ? usable(db, parent) : valid(db, parent),
 			)

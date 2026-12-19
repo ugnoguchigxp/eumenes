@@ -20,6 +20,7 @@ import {
 	createConnectionModels,
 } from "../domains/inference";
 import { createQueue } from "../domains/queue";
+import { LOCAL_CURATION_RESOURCE } from "../domains/steward";
 import { createActivityRecorder } from "../domains/larm";
 import { createTtsDictionary } from "../domains/tts-dictionary";
 import { createServiceTests } from "../domains/service-tests";
@@ -97,6 +98,7 @@ export async function buildCore(
 			"vision.perception": 1,
 			"inference.llm": 1,
 			"inference.aux": 2,
+			[LOCAL_CURATION_RESOURCE]: 1,
 			"web.fetch": 6,
 			// Research notes: Codex's own web search, a process of its own per run.
 			[WEB_NOTE_RESOURCE]: 2,

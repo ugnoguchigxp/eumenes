@@ -1,6 +1,6 @@
 # Web Blender 集約の実装と確認結果
 
-2026年12月13日　[設計](../web-blender-consolidation-2026-12-13.md)・[実装計画](../web-blender-implementation-plan-2026-12-13.md)・[使い方](../../docs/web-blender.md)
+2026年12月13日　[設計](../.archived/web-blender-consolidation-2026-12-13.md)・[実装計画](../.archived/web-blender-implementation-plan-2026-12-13.md)・使い方（`docs/web-blender.md`、[2026-12-19 廃止](../retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)）
 
 ## 変更範囲
 

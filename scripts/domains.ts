@@ -40,12 +40,9 @@ export const domains = {
 			"api/application/collaboration/collaboration-brave.test.ts",
 			"api/application/collaboration/collaboration-close.test.ts",
 			"api/application/collaboration/collaboration-interact.test.ts",
-			"api/application/collaboration/collaboration-pipeline.test.ts",
-			"api/application/collaboration/collaboration-repair.test.ts",
-			"api/application/collaboration/collaboration-review.test.ts",
 			"api/application/collaboration/collaboration-task.test.ts",
 		],
-		depends: { api: ["queue"], web: [], test: [] },
+		depends: { api: [], web: [], test: [] },
 	},
 	usage: {
 		tier: 4,
@@ -53,14 +50,6 @@ export const domains = {
 		web: "web/src/domains/usage",
 		components: "packages/design-system/src/components/UsageDashboard",
 		depends: { api: [], web: [], test: [] },
-	},
-	"web-blender": {
-		tier: 2,
-		backend: "apps/web-blender/domain",
-		web: "apps/web-blender/web",
-		components: null,
-		depends: { api: [], web: ["parametric3d"], test: [] },
-		integrationTests: ["apps/web-blender/application/adapter.test.ts"],
 	},
 	othello: {
 		tier: 0,
@@ -171,28 +160,6 @@ export const domains = {
 		depends: {
 			api: ["larm", "queue", "resources"],
 			web: ["resources"],
-			test: [],
-		},
-	},
-	parametric3d: {
-		tier: 1,
-		backend: "api/domains/parametric3d",
-		web: "web/src/domains/parametric3d",
-		components: "packages/design-system/src/components/Parametric3dWorkspace",
-		depends: {
-			api: ["resources"],
-			web: ["resources"],
-			test: [],
-		},
-	},
-	"person-model": {
-		tier: 3,
-		backend: "api/domains/person-model",
-		web: "web/src/domains/person-model",
-		components: null,
-		depends: {
-			api: ["inference", "queue", "tool-runtime"],
-			web: [],
 			test: [],
 		},
 	},
@@ -682,6 +649,14 @@ export const domains = {
 			test: [],
 		},
 	},
+	projects: {
+		tier: 3,
+		integrationTests: ["api/application/projects/projects-http.test.ts"],
+		backend: "api/domains/projects",
+		web: "web/src/domains/projects",
+		components: null,
+		depends: { api: [], web: [], test: [] },
+	},
 	"development-supervision": {
 		tier: 3,
 		integrationTests: [
@@ -914,6 +889,7 @@ export function ownedPaths(domain: Domain): string[] {
  * rules (not domain-internal rules) to `api/application/**`.
  */
 export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
+	projects: ["api/application/projects"],
 	prototype: ["api/application/prototype"],
 	"agent-runtime": [
 		"api/application/agent-attempt-purge.test.ts",
@@ -931,7 +907,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	dialogue: [
 		"api/application/agency",
 		"api/application/knowledge",
-		"api/application/review",
 		"api/application/stock",
 		"api/application/weather",
 		"api/application/conversation-prewarm.ts",
@@ -990,7 +965,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/memory-host-integration.test.ts",
 		"api/application/memory-package-integration.test.ts",
 	],
-	"person-model": ["api/application/person-model"],
 	pipelines: ["api/application/pipelines"],
 	pursuit: ["api/application/pursuit"],
 	resources: ["api/application/resources"],
@@ -1002,10 +976,6 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 	tasks: ["api/application/work"],
 	timers: ["api/application/timers"],
 	usage: ["api/application/usage"],
-	"web-blender": [
-		"apps/web-blender/application",
-		"apps/web-blender/web-blender.bundle.json",
-	],
 	othello: [
 		"apps/othello/application",
 		"apps/othello/contexts",

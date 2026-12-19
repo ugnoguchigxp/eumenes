@@ -27,6 +27,21 @@ test("catalog, claim, ASR/LLM/TTS and release use public contract", async () => 
 	expect(fake.calls.filter((x) => x.includes("/claim"))).toHaveLength(3);
 	expect(fake.calls.filter((x) => x.startsWith("DELETE"))).toHaveLength(2);
 });
+test("checking a selected curation profile only reads its catalog entry", async () => {
+	const fake = fixture(false, "test-profile-large");
+	const larm = createLarm({
+		baseUrl: "http://127.0.0.1:9810",
+		profile: "test-profile-large",
+		token: "control",
+		fetch: fake.fetcher,
+	});
+	expect(await larm.checkLlmProfile!(freshSignal())).toEqual({
+		model: expect.any(String),
+	});
+	await larm.close();
+	expect(fake.calls).toEqual(["GET /v3/agent-profiles"]);
+	expect(fake.requests).toEqual([]);
+});
 test("a caller's deadline that aborts a shared connection attempt does not fail other callers", async () => {
 	const fake = fixture();
 	let slow = true;
@@ -520,7 +535,12 @@ test("conversation profiles come from the unselected catalog and keep only defau
 		{ profile: "chat-a", model: "model-a" },
 		{ profile: "chat-b", model: "model-b" },
 	]);
-	expect(urls).toEqual(["/v3/agent-profiles"]);
+	expect(await larm.conversationProfiles!(freshSignal(), "curation")).toEqual([
+		{ profile: "chat-a", model: "model-a" },
+		{ profile: "chat-b", model: "model-b" },
+		{ profile: "background-only", model: "model-background" },
+	]);
+	expect(urls).toEqual(["/v3/agent-profiles", "/v3/agent-profiles"]);
 	await larm.close();
 });
 test("conversation profiles fall back to the saved profile without a model when the catalog fails", async () => {

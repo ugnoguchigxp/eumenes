@@ -65,7 +65,6 @@ export function createSpecialistPort(deps: {
 		return session;
 	};
 	return {
-		turnObserver: (ref) => registry.get(ref)?.session?.turnObserver,
 		agentLabel: (ref) => registry.get(ref)?.session?.agentLabel,
 		prepareRead(set, input, signal) {
 			const adapter = adapterOf(set.adapterRef);

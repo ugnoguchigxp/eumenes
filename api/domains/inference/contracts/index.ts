@@ -68,6 +68,8 @@ import type {
 import type { ChatInput, ChatMessage } from "../../larm";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
 export interface Receipt {
+	/** Runtime model reported by LARM for a curation attempt, when available. */
+	model?: string;
 	toolCalls?: NativeToolCall[];
 	requestId: string;
 	attemptId: string;
@@ -115,8 +117,9 @@ export interface BackgroundControl {
 	/**
 	 * `conversation` keeps the saved conversation route; `{ resourceId }` sends the request to that saved
 	 * cloud LLM resource (the conversation route when it can not be used); absent means LARM only.
+	 * `curation` selects the independently saved curation profile, with LARM as the only provider.
 	 */
-	route?: "conversation" | { resourceId: string; strict?: true };
+	route?: "conversation" | "curation" | { resourceId: string; strict?: true };
 	/** Enforce the control output schema as a strict provider schema; absent keeps plain JSON-object output. */
 	structuredOutput?: boolean;
 }

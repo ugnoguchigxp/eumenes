@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
 	kakudoEffortInput,
 	kakudoSloInput,
@@ -12,8 +13,10 @@ import {
 } from "../../domains/kakudo";
 import type {
 	DomainAdapter,
+	InstantIssue,
 	TaskLifecyclePort,
 } from "../../domains/tool-runtime";
+import { KakudoToolError } from "./mcp-client";
 
 export const KAKUDO_ADAPTER = "adapter:kakudo@1";
 export const kakudoDomainSchemas = {
@@ -21,6 +24,13 @@ export const kakudoDomainSchemas = {
 };
 const EFFORT = "kakudo.effort.estimate";
 const SLO = "kakudo.slo.evaluate";
+const INSTANT_SUMMARY_LIMIT = 1150;
+
+function clipSummary(text: string) {
+	return text.length > INSTANT_SUMMARY_LIMIT
+		? `${text.slice(0, INSTANT_SUMMARY_LIMIT - 1)}…`
+		: text;
+}
 
 export function describeKakudoAdapter(): ReturnType<DomainAdapter["describe"]> {
 	return {
@@ -69,12 +79,25 @@ function missingAnswer(
 				return "待つ相手と、必要な回答や承認を教えてください。";
 			return `${field} の条件を確認してください。`;
 		})
-		.join("\n")
-		.slice(0, 1900);
+		.join("\n");
 }
 
-function effortAnswer(input: EffortInput, result: EffortResult) {
-	if (result.status === "needs_input") return missingAnswer(result, input);
+function zodIssues(error: z.ZodError): InstantIssue[] {
+	return error.issues.slice(0, 8).map((issue) => ({
+		path: issue.path.map(String).join(".") || "inputs",
+		reason: issue.code,
+	}));
+}
+
+function effortAnswer(
+	input: EffortInput,
+	result: EffortResult,
+): { answer: string; needsInput?: true } {
+	if (result.status === "needs_input")
+		return {
+			answer: clipSummary(missingAnswer(result, input)),
+			needsInput: true,
+		};
 	const {
 		acceptedPersonDays: effort,
 		completionCalendarDays: days,
@@ -84,26 +107,30 @@ function effortAnswer(input: EffortInput, result: EffortResult) {
 	const p80 = acceptanceRate < 0.8 ? "未算出（到達率80%未満）" : "未算出";
 	const tasks = wbs
 		.slice(0, 5)
-		.map(({ id, name }) => (typeof name === "string" ? name : id).slice(0, 65));
+		.map(({ id, name }) => (typeof name === "string" ? name : id).slice(0, 55));
 	const scope = input.items
 		.slice(0, 5)
 		.map(
 			({ label, count }) =>
-				`${label.slice(0, 55)}（${count == null ? "件数未確認" : `${count}件`}）`,
+				`${label.slice(0, 45)}（${count == null ? "件数未確認" : `${count}件`}）`,
 		);
 	const lines = [
-		`工数の概算（従来開発、${input.teamSize} 人、${input.startDate} 起算）`,
-		`対象は ${scope.join("、")}${input.items.length > scope.length ? ` ほか ${input.items.length - scope.length} 項目` : ""}。受入条件は ${input.acceptance.slice(0, 200).replace(/[。！？\s]+$/u, "")}。`,
-		`工数は P50 ${valueWithUnit(effort.p50, "人日")}、P80 ${valueWithUnit(effort.p80, "人日", p80)}。`,
-		`期間は P50 ${valueWithUnit(days.p50, "暦日")}、P80 ${valueWithUnit(days.p80, "暦日", p80)}。受入到達率は全試行の ${number(acceptanceRate * 100)}%。`,
-		`主要作業は ${tasks.join("、")}${wbs.length > tasks.length ? ` ほか ${wbs.length - tasks.length} 件` : ""}。`,
-		"Kakudo 同梱の合成人材・単位工数による試算です。土日は休みです。",
+		`結論: 工数 P50 ${valueWithUnit(effort.p50, "人日")} / P80 ${valueWithUnit(effort.p80, "人日", p80)}、期間 P50 ${valueWithUnit(days.p50, "暦日")} / P80 ${valueWithUnit(days.p80, "暦日", p80)}（到達率 ${number(acceptanceRate * 100)}%）`,
+		`条件: 従来開発・${input.teamSize} 人・${input.startDate} 起算。対象は ${scope.join("、")}${input.items.length > scope.length ? ` ほか ${input.items.length - scope.length} 項目` : ""}。受入: ${input.acceptance.slice(0, 140).replace(/[。！？\s]+$/u, "")}。`,
 	];
+	if (tasks.length)
+		lines.push(
+			`主要作業: ${tasks.join("、")}${wbs.length > tasks.length ? ` ほか ${wbs.length - tasks.length} 件` : ""}`,
+		);
 	const assumptions = result.assumptions.filter(
 		(line) => !line.startsWith("既存の従来開発用"),
 	);
-	if (assumptions.length) lines.push(...assumptions);
-	return lines.join("\n").slice(0, 1950);
+	lines.push(
+		assumptions.length
+			? `前提・仮置き: Kakudo 同梱の合成人材・単位工数（土日休み）。${assumptions.join(" / ")}`
+			: "前提・仮置き: Kakudo 同梱の合成人材・単位工数（土日休み）。",
+	);
+	return { answer: clipSummary(lines.join("\n")) };
 }
 
 const sloLabels = {
@@ -113,14 +140,23 @@ const sloLabels = {
 	unattainable: "待ち時間がゼロでも目標に届きません",
 };
 
-function sloAnswer(input: SloInput, result: SloResult) {
-	if (result.status === "needs_input") return missingAnswer(result);
+function sloAnswer(
+	input: SloInput,
+	result: SloResult,
+): { answer: string; needsInput?: true } {
+	if (result.status === "needs_input")
+		return { answer: clipSummary(missingAnswer(result)), needsInput: true };
 	const { data } = result;
-	return [
-		`負荷 ${number(input.arrivalRps)} RPS、ワーカー ${input.workers} 基、平均占有時間 ${number(input.serviceMs)} ms、p95 目標 ${number(input.targetMs)} ms で試算しました。`,
-		`モデル上は${sloLabels[data.status]}。p95 は ${valueWithUnit(data.p95Ms, "ms", "算出不能（飽和）")}、目標を守れる負荷上限は ${valueWithUnit(data.sloLimitRps, "RPS", "達成不能")} です。`,
-		`この負荷で許容される平均占有時間は ${number(data.serviceLimitMs)} ms です。ポアソン到着・指数サービス時間を仮定しています。`,
-	].join("\n");
+	return {
+		answer: clipSummary(
+			[
+				`結論: モデル上は${sloLabels[data.status]}（p95 ${valueWithUnit(data.p95Ms, "ms", "算出不能（飽和）")}、負荷上限 ${valueWithUnit(data.sloLimitRps, "RPS", "達成不能")}）`,
+				`条件: ${number(input.arrivalRps)} RPS・ワーカー ${input.workers} 基・平均占有 ${number(input.serviceMs)} ms・p95 目標 ${number(input.targetMs)} ms`,
+				`許容値: この負荷での平均占有時間上限は ${number(data.serviceLimitMs)} ms`,
+				"前提: ポアソン到着・指数サービス時間、同等な並列ワーカーを仮定したモデル試算。",
+			].join("\n"),
+		),
+	};
 }
 
 export function createKakudoAdapter(
@@ -148,18 +184,26 @@ export function createKakudoAdapter(
 					if (operation === EFFORT) {
 						const input = kakudoEffortInput.safeParse(raw);
 						if (!input.success)
-							return { ok: false, code: "kakudo_invalid_input" };
+							return {
+								ok: false,
+								code: "kakudo_invalid_input",
+								issues: zodIssues(input.error),
+							};
 						const result = await client.effort(input.data, options);
 						context?.assertCurrent?.();
-						return { ok: true, answer: effortAnswer(input.data, result) };
+						return { ok: true, ...effortAnswer(input.data, result) };
 					}
 					if (operation === SLO) {
 						const input = kakudoSloInput.safeParse(raw);
 						if (!input.success)
-							return { ok: false, code: "kakudo_invalid_input" };
+							return {
+								ok: false,
+								code: "kakudo_invalid_input",
+								issues: zodIssues(input.error),
+							};
 						const result = await client.slo(input.data, options);
 						context?.assertCurrent?.();
-						return { ok: true, answer: sloAnswer(input.data, result) };
+						return { ok: true, ...sloAnswer(input.data, result) };
 					}
 					return { ok: false, code: "kakudo_operation_unavailable" };
 				} catch (error) {
@@ -168,7 +212,13 @@ export function createKakudoAdapter(
 						error instanceof Error && /^kakudo_[a-z_]+$/.test(error.message)
 							? error.message
 							: "kakudo_call_failed";
-					return { ok: false, code };
+					return {
+						ok: false,
+						code,
+						...(error instanceof KakudoToolError && error.issues?.length
+							? { issues: error.issues }
+							: {}),
+					};
 				}
 			},
 		},

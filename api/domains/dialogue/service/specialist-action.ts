@@ -8,10 +8,6 @@ import {
 } from "../../delivery";
 import { actionFieldViolation } from "../../inference";
 import {
-	sessionReplyProposal,
-	type SessionReplyProposal,
-} from "../../tool-runtime";
-import {
 	completionRequestSchema,
 	type CompletionRequest,
 	stateProposalSchema,
@@ -24,7 +20,6 @@ export type SpecialistAction =
 	| {
 			kind: "reply";
 			text: string;
-			proposal?: SessionReplyProposal;
 			completion?: CompletionRequest;
 	  }
 	/**
@@ -137,57 +132,9 @@ const ACTION_FIELDS = {
 	discard: { needs: [], refuses: ["tool", "forward", "reason", "assumed"] },
 } as const;
 
-const observedOutputShape = outputShape.extend({
-	action: outputShape.shape.action.describe(
-		[
-			'reply は聞き取りを含む会話への応答です。候補を実際に尋ねるときは proposal.id に候補のID、proposal.excerpt に尋ねる一文を入れます。短い返事を添える場合は preface に入れます。返答だけなら {"action":"reply","text":"そうだったんですね。"} の形で返します。',
-			"ask は作業そのものの対象・同意・値を確認するときだけに使います。この場合だけ reason は target、consent、value のどれかです。聞き取り用の質問は reply で扱います。",
-			"invoke は道具の呼び出しです。pass はこの発言だけを通常会話に渡します。return は担当を離れ、discard は本人が破棄を明示したときに使います。",
-		].join("\n"),
-	),
-	preface: z
-		.string()
-		.trim()
-		.min(1)
-		.max(SPOKEN_REPLY_MAX_CHARS)
-		.optional()
-		.describe(
-			"proposal を尋ねる直前に話す短い返事を一文で添える場合だけ使います。",
-		),
-	proposal: sessionReplyProposal
-		.optional()
-		.describe(
-			"候補を実際に尋ねるときだけ使います。excerpt が読み上げる質問文です。仮定の場面を尋ねる場合は hypothetical を true にします。",
-		),
-});
-type Shape = z.infer<typeof observedOutputShape>;
-const turnOutputShape = (observed: boolean): z.ZodType<Shape> =>
-	observed ? observedOutputShape : outputShape;
+type Shape = z.infer<typeof outputShape>;
 
-function replyText(out: Shape) {
-	if (out.action === "reply" && out.proposal && out.text === undefined)
-		return out.preface
-			? `${out.preface}\n${out.proposal.excerpt}`
-			: out.proposal.excerpt;
-	return out.text || undefined;
-}
-
-function proposalViolation(out: Shape) {
-	if (out.preface !== undefined && (!out.proposal || out.text !== undefined))
-		return { path: "preface", code: "requires_proposal_without_text" };
-	if (!out.proposal) return null;
-	if (out.action !== "reply") return { path: "proposal", code: "reply_only" };
-	const { excerpt } = out.proposal;
-	if (!excerpt.trim())
-		return { path: "proposal.excerpt", code: "empty_question" };
-	const text = replyText(out) ?? "";
-	if (out.text === undefined && !isBriefSpokenReply(text))
-		return { path: "proposal.excerpt", code: "reply_too_long" };
-	const start = text.indexOf(excerpt);
-	return start >= 0 && start === text.lastIndexOf(excerpt)
-		? null
-		: { path: "proposal.excerpt", code: "excerpt_must_match_reply" };
-}
+const replyText = (out: Shape) => out.text || undefined;
 
 /** A field counts as given when it has a value (an empty text or tool, or a null `assumed`, is none). */
 const given = (
@@ -202,24 +149,18 @@ const given = (
 };
 
 /** The object a model returned, as a typed action; null when it breaks the contract. */
-export function parseSpecialistAction(
-	value: unknown,
-	observed = false,
-): SpecialistAction | null {
-	const parsed = turnOutputShape(observed).safeParse(value);
+export function parseSpecialistAction(value: unknown): SpecialistAction | null {
+	const parsed = outputShape.safeParse(value);
 	if (!parsed.success) return null;
 	const out = parsed.data;
-	const { proposal } = out;
 	if (
-		proposalViolation(out) ||
 		actionFieldViolation(out.action, ACTION_FIELDS[out.action], (field) =>
 			given(out, field),
 		)
 	)
 		return null;
 	const text = replyText(out);
-	if (out.action === "reply")
-		return { kind: "reply", text: text!, ...(proposal ? { proposal } : {}) };
+	if (out.action === "reply") return { kind: "reply", text: text! };
 	if (out.action === "ask")
 		return {
 			kind: "ask",
@@ -251,15 +192,10 @@ const MAX_VIOLATIONS = 8;
  * schema's path and kind, the reply's measured length against its limits, or the fields the chosen action
  * lacks or must not carry. Empty when it is valid.
  */
-export function specialistViolations(
-	value: unknown,
-	observed = false,
-): SpecialistViolation[] {
-	const parsed = turnOutputShape(observed).safeParse(value);
+export function specialistViolations(value: unknown): SpecialistViolation[] {
+	const parsed = outputShape.safeParse(value);
 	if (parsed.success) {
 		const out = parsed.data;
-		const invalidProposal = proposalViolation(out);
-		if (invalidProposal) return [invalidProposal];
 		const found = actionFieldViolation(
 			out.action,
 			ACTION_FIELDS[out.action],
@@ -326,30 +262,6 @@ export const specialistActionSchema = z.toJSONSchema(outputShape);
 const statefulActionSchema = z.toJSONSchema(
 	actionShape(',"stateUpdate":{<状態更新>}'),
 );
-export function observedSpecialistActionSchema(proposalIds?: string[]) {
-	if (!proposalIds) return z.toJSONSchema(observedOutputShape);
-	if (!proposalIds.length)
-		return z.toJSONSchema(
-			observedOutputShape.omit({ proposal: true, preface: true }).extend({
-				action: outputShape.shape.action.describe(
-					"今回は聞き取りの質問候補がありません。今の話に応答するときは reply と一文の text を返します。",
-				),
-			}),
-		);
-	return z.toJSONSchema(
-		observedOutputShape.extend({
-			text: outputShape.shape.text.describe(
-				"質問候補を尋ねない場合の返事。proposal を使う場合はここを省略し、短い返事を添えるなら preface に入れます。",
-			),
-			proposal: sessionReplyProposal
-				.extend({ id: z.enum(proposalIds) })
-				.optional()
-				.describe(
-					"候補を実際に尋ねるとき、その id と読み上げる一文を excerpt に入れます。仮定を尋ねる場合は hypothetical を true にします。",
-				),
-		}),
-	);
-}
 const {
 	$schema: _dialect,
 	$defs,

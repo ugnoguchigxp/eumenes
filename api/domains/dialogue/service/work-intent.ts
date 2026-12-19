@@ -153,6 +153,20 @@ export function featureEvidenceInTransaction(
 	});
 }
 
+function parseInstantRequest(
+	request: string | undefined,
+): Record<string, unknown> | undefined {
+	if (!request) return undefined;
+	try {
+		const inputs: unknown = JSON.parse(request);
+		if (inputs && typeof inputs === "object" && !Array.isArray(inputs))
+			return inputs as Record<string, unknown>;
+	} catch {
+		// A request that was shortened in storage cannot supply exact previous conditions.
+	}
+	return undefined;
+}
+
 /** Reuse the recorded inputs of the completed calculation the current request refers to. */
 export function previousInstantInputsInTransaction(
 	deps: DialogueDeps,
@@ -177,13 +191,38 @@ export function previousInstantInputsInTransaction(
 			? [chosen.request]
 			: [];
 	});
-	if (requests.length !== 1) return undefined;
-	try {
-		const inputs: unknown = JSON.parse(requests[0]!);
-		if (inputs && typeof inputs === "object" && !Array.isArray(inputs))
-			return inputs as Record<string, unknown>;
-	} catch {
-		// A request that was shortened in storage cannot supply exact previous conditions.
+	return requests.length === 1 ? parseInstantRequest(requests[0]) : undefined;
+}
+
+/** Return the most recent completed instant call's inputs recorded in the given conversation message IDs. */
+export function latestInstantInputsInTransaction(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	messageIds: readonly string[],
+	toolchainId: string,
+): Record<string, unknown> | undefined {
+	const revokedRuns = new Set<string>();
+	for (const id of messageIds) {
+		const raw = deps.conversation.sourceInTransaction(db, id);
+		if (
+			raw.state === "available" &&
+			raw.message.runId &&
+			!source(deps, db, conversationId, id)
+		)
+			revokedRuns.add(raw.message.runId);
+	}
+	const seenRuns = new Set<string>();
+	for (let i = messageIds.length - 1; i >= 0; i--) {
+		const saved = source(deps, db, conversationId, messageIds[i]!);
+		const runId = saved?.message.runId;
+		if (!runId || seenRuns.has(runId) || revokedRuns.has(runId)) continue;
+		seenRuns.add(runId);
+		const chosen = deps.toolchains?.usageOfRunInTransaction?.(db, runId);
+		if (chosen?.toolchainId === toolchainId && chosen.outcome === "completed") {
+			const parsed = parseInstantRequest(chosen.request);
+			if (parsed) return parsed;
+		}
 	}
 	return undefined;
 }

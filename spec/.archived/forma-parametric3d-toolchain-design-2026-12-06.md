@@ -168,7 +168,7 @@ Blender・GPU を使わず、AI が直接扱う 3D エンジン Forma で、寸�
 未実施・残件:
 
 - 実 LLM の自然言語受入（§10 の凍結ケース、スマホ台座の会話3往復）。
-- ~~画面の work 表示は platform の既存方式（ui-compositions と同じく scope 内の最新 work）に従う。複数会話で同時に session を開く使い方では下書きが混線し得るため、session 紐付けは将来課題。~~ 解消済み（2026-12-09、[専用エージェントの記憶の共有と3D担当](../dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §5.3）: 画面の下書きは会話ごとの live な session の work に結び付く。
+- ~~画面の work 表示は platform の既存方式（ui-compositions と同じく scope 内の最新 work）に従う。複数会話で同時に session を開く使い方では下書きが混線し得るため、session 紐付けは将来課題。~~ 解消済み（2026-12-09、[専用エージェントの記憶の共有と3D担当](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §5.3）: 画面の下書きは会話ごとの live な session の work に結び付く。
 - Google model-viewer（§7.1）は未採用のまま。比較ゲートは Phase 2 以降。
 - `bun run verify -- --domain capabilities` と model3d の Web 試験に、本作業と無関係の既存失敗が残る（作業ツリー内の他作業起因。capability seed の kakudo 参照と `model3d-artifact.test.tsx` の読込待ちで、本実装の退避実験でも再現した）。
 

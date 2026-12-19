@@ -179,7 +179,7 @@
 ### 採否・実施範囲を決める案
 
 - **仕事の引き継ぎ。** 反映後に Codex と Claude Code の同じ仕事をどこまで継続させるか、既存の端末復旧の範囲と合わせて決める。 [反映と再起動後の引き継ぎ](development-apply-recovery-design-2026-12-06.md) · [Codex 再起動後の再開](codex-thread-resume-after-restart-2026-11-17.md)
-- **会話入力と専用エージェント。** 入力の2,000トークン案と現行の広い履歴の適用範囲、記憶を共有する専用担当と画面に結び付く切替の設計を、各文書で決める。 [入力の最適化計画](conversation-input-size-budget-design-2026-11-28.md) · [広い履歴](wide-conversation-context-design-2026-12-04.md) · [専用エージェントの共通基盤](../dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)
+- **会話入力と専用エージェント。** 入力の2,000トークン案と現行の広い履歴の適用範囲、記憶を共有する専用担当と画面に結び付く切替の設計を、各文書で決める。 [入力の最適化計画](conversation-input-size-budget-design-2026-11-28.md) · [広い履歴](wide-conversation-context-design-2026-12-04.md) · [専用エージェントの共通基盤](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)
 - **会話から育てる人物モデル。** 設計案。普段の会話で質問を動的に作り、本人が確認できる決定木を更新する。初見の場面では本人の回答と比較して再現を検証する。 [人物モデルの設計](person-model-domain-design-2026-12-09.md)
 - **新機能の候補。** MCP 公開、一時的な利用者状態、音声ファイルの受け口と分析、通常応答の感情表現の拡張は、それぞれ採用する範囲を決める。 [MCP](eumenes-toolchain-mcp-plan-2026-11-26.md) · [利用者状態](user-condition-implementation-plan-2026-10-24.md) · [生成メディア](generated-media-delivery-design-2026-11-15.md) · [感情表現](agency-emotion-design-2026-10-24.md)
 - **評価方法と接続の追加案。** 判断比較の追加指標、テスト方式、接続キャッシュの追加段階は、現行の計測と検証を確認して適用範囲を決める。 [判断モデル比較](decision-model-benchmark-design.md) · [テスト品質の候補](test-quality-improvement-options-2026-10-15.md) · [LARM 後続計画](eumenes-larm-followup-plan-2026-10-24.md)
@@ -189,7 +189,7 @@
 
 | 文書 | 備考 |
 | --- | --- |
-| [用途別サブエージェントと任意のEvaluator](specialist-evaluator-design-2026-11-13.md) | 2026-12-06。Evaluator は開発停止中。Eumenes 本体への統合案を取り下げた。 |
+| [用途別サブエージェントと任意のEvaluator](specialist-evaluator-design-2026-11-13.md) | 2026-12-06。Evaluator は開発停止中。Eumenes 本体への統合案を取り下げた。手順の共同編集の評価（`workflow-review`）も[2026-12-19 に廃止](../retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)。 |
 | [agency-integration-2026-11-07.md](agency-integration-2026-11-07.md) | Agency 0.1.5の本流統合。Memory 0.0.4・既存バンドル/サブエージェント・自動発話を出典契約で接続。固定検証と稼働反映・live受入を区別 |
 | [collaboration-state-integration-2026-11-07.md](collaboration-state-integration-2026-11-07.md) | 出所付き条件状態の実装・固定検証・実モデルと実Webを記録。副シナリオは完全消去成功ではない。 |
 | [spatial-monitoring-eumenes-design-2026-10-18.md](spatial-monitoring-eumenes-design-2026-10-18.md) | 合意済み・実装・fixture済み（§10）。ブラウザE2E・liveは未実施。設定画面の背景説明文（bundle）は未更新。Spatial背景の12対象へEumenes側の実測（推論記録・画像/楽曲ジョブ・LARM状態・ホスト計測）を接続する。LARM側APIは後続。§12（2026-10-24合意）で接続断をfaultと同じ赤・減光なしにし、LAN外でのLARM不達はunknownにする |

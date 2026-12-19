@@ -41,8 +41,6 @@ const backends = new Set([
 	"object-recognition",
 	"ocr",
 	"model3d",
-	"parametric3d",
-	"person-model",
 	"image-vectorization",
 	"browser",
 	"shell",
@@ -149,7 +147,6 @@ test("fresh initialization installs every repository seed and bundle without run
 		);
 		expect(active).toContain("model3d.studio");
 		expect(active).not.toContain("parametric3d.studio");
-		expect(active.filter((id) => id === "web-blender.studio")).toHaveLength(1);
 		expect(repair).toMatchObject({
 			functionName: "repair_error",
 			revisionId: "toolchain:claude-code.repair@7",
@@ -265,6 +262,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"capabilities/0013-retire-collaboration-task",
 		"capabilities/0014-retire-agency-todos",
 		"capabilities/0015-retire-parametric-models",
+		"parametric3d/0003-retired-drop",
 		"capabilities/0016-retire-kanban",
 		"dialogue/0043-retire-collaboration-task",
 		"dialogue/0044-confirmation-revision",
@@ -274,7 +272,9 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"dialogue/0048-assignment-images",
 		"dialogue/0049-drop-retired-todos",
 		"collaboration/0005-retire-task-works",
+		"collaboration/0006-retire-pipeline",
 		"capabilities/0017-retire-web-research",
+		"capabilities/0018-retire-modeling-person-pipeline",
 	]);
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-collaboration-retire-"));
 	const path = join(dir, "db");
@@ -332,7 +332,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 				.toolchainExamplesInTransaction(db)
 				.map((entry) => entry.id);
 			expect(ids).not.toContain("collaboration.task");
-			expect(ids).toContain("collaboration.pipeline");
+			expect(ids).toContain("collaboration.interact");
 			expect(
 				caps
 					.artifactsInTransaction(db)
@@ -400,7 +400,8 @@ test.each(["fresh", "upgraded"])(
 					: migrations.filter(
 							(m) =>
 								m.id !== "capabilities/0016-retire-kanban" &&
-								m.id !== "capabilities/0017-retire-web-research",
+								m.id !== "capabilities/0017-retire-web-research" &&
+								m.id !== "capabilities/0018-retire-modeling-person-pipeline",
 						),
 			);
 			const archived = (store: ReturnType<typeof openStore>) =>

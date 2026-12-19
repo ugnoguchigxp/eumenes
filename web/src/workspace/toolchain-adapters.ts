@@ -11,11 +11,16 @@ type AdapterLoader = {
 	load: () => Promise<readonly WebArtifactAdapter[]>;
 };
 const collaborationRefs = new Set([
-	"adapter:collaboration.pipeline@1",
 	"adapter:collaboration.interact@1",
 	"adapter:collaboration.brave@1",
 ]);
 const loaders: readonly AdapterLoader[] = [
+	{
+		match: (ref) => ref === "adapter:projects@1",
+		load: async () => [
+			(await import("../domains/projects")).projectsWebAdapter,
+		],
+	},
 	{
 		match: (ref) => collaborationRefs.has(ref),
 		load: async () =>
@@ -102,20 +107,6 @@ const loaders: readonly AdapterLoader[] = [
 		match: (ref) => ref === "adapter:model3d@1",
 		load: async () => [
 			(await import("../domains/model3d/toolchain-adapter")).model3dWebAdapter,
-		],
-	},
-	{
-		match: (ref) => ref === "adapter:person-model@1",
-		load: async () => [
-			(await import("../domains/person-model/toolchain-adapter"))
-				.personModelWebAdapter,
-		],
-	},
-	{
-		match: (ref) => ref === "adapter:parametric3d@1",
-		load: async () => [
-			(await import("../domains/parametric3d/toolchain-adapter"))
-				.parametric3dWebAdapter,
 		],
 	},
 	{

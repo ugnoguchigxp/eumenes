@@ -34,3 +34,4 @@ export { createConversationService } from "./service";
 export { migrations } from "./repository";
 
 export type { HistoryOwner } from "./contracts/history";
+export { topicResult, type TopicResult } from "./contracts/topics";

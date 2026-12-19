@@ -24,6 +24,7 @@ import { idleRetirement } from "./claude-idle";
 import { hostBoot } from "./claude-host-boot";
 import { RUNNER_CODE } from "./runner-code";
 import { readNarration, recordNarration } from "./claude-narration";
+import { authorityDigest, persistedReceipt, type PrivateRunHost } from "./claude-private";
 import {
 	effectiveInput,
 	processGone,
@@ -40,6 +41,7 @@ export class ClaudeService {
 	readonly workspace: string;
 	private readonly unlock: () => void;
 	private readonly active = new Map<string, Active>();
+	private readonly privateTerminal = new Map<string, Receipt>();
 	private readonly unknown = new Set<string>();
 	private readonly confirmStopped = new Map<string, () => boolean>();
 	private readonly recoveryCleanups = new Map<string, () => void>();
@@ -54,6 +56,7 @@ export class ClaudeService {
 		private readonly prepare: Prepare,
 		private readonly engine: Engine,
 		idle?: { ms?: number; exit(): void },
+		private readonly privateHost?: PrivateRunHost,
 	) {
 		this.retirement = idleRetirement(
 			idle,
@@ -122,12 +125,13 @@ export class ClaudeService {
 	private read(id: string) {
 		return (
 			this.active.get(id)?.receipt ??
+			this.privateTerminal.get(id) ??
 			optionalJson<Receipt>(join(this.root, id, "receipt.json"))
 		);
 	}
 
 	private save(receipt: Receipt) {
-		atomicWrite(join(this.root, receipt.spec.id, "receipt.json"), receipt);
+		atomicWrite(join(this.root, receipt.spec.id, "receipt.json"), persistedReceipt(receipt));
 	}
 
 	private tombstone(id: string) {
@@ -172,22 +176,25 @@ export class ClaudeService {
 			case "events":
 				return this.events(input.id, input.after);
 			case "narration":
-				return readNarration(join(this.root, input.id), input.after);
+				return this.read(input.id)?.spec.projectRun
+					? { items: [], next: input.after }
+					: readNarration(join(this.root, input.id), input.after);
 			case "stop": {
 				const saved = this.read(input.id);
 				const tombstone = this.tombstone(input.id);
-				if (
-					(saved || tombstone) &&
-					canonical(saved?.spec.supervised ?? tombstone?.supervised) !==
-						canonical(input.supervised)
-				)
+				const privateDigest = saved?.privateAuthorityDigest ?? tombstone?.privateAuthorityDigest;
+				if ((saved || tombstone) && (privateDigest
+					? privateDigest !== authorityDigest(input.supervised)
+					: canonical(saved?.spec.supervised ?? tombstone?.supervised) !== canonical(input.supervised)))
 					throw new Error("claude_stop_owner_mismatch");
 				// The host may cancel while the start message is still in transit.
 				if (!saved) {
 					if (!tombstone)
 						atomicWrite(join(this.root, `stopped-${input.id}.json`), {
 							stopped: true,
-							supervised: input.supervised,
+							...(input.projectRun
+								? { privateAuthorityDigest: authorityDigest(input.supervised) }
+								: { supervised: input.supervised }),
 						});
 					return stopped(input.id, input.supervised);
 				}
@@ -208,6 +215,9 @@ export class ClaudeService {
 	private start(spec: ClaudeStart): ClaudeObservation {
 		if (this.retirement.closing() || this.closing)
 			throw new Error("claude_runner_unavailable");
+		if (spec.projectRun && (!spec.supervised || spec.image || spec.priorExecutionId ||
+			!this.privateHost?.allowed(spec)))
+			throw new Error("claude_project_runner_unverified");
 		const fingerprint = digest(canonical(spec));
 		const existing = this.read(spec.id);
 		if (existing) {
@@ -217,7 +227,9 @@ export class ClaudeService {
 		}
 		const tombstone = this.tombstone(spec.id);
 		if (tombstone) {
-			if (canonical(tombstone.supervised) !== canonical(spec.supervised))
+			if (tombstone.privateAuthorityDigest
+				? tombstone.privateAuthorityDigest !== authorityDigest(spec.supervised)
+				: canonical(tombstone.supervised) !== canonical(spec.supervised))
 				throw new Error("claude_operation_conflict");
 			return stopped(spec.id, tombstone.supervised);
 		}
@@ -311,9 +323,14 @@ export class ClaudeService {
 				generation: spec.generation,
 				deadline: spec.deadline,
 				...(delegation ? { supervised: delegation } : {}),
+				...(spec.projectRun ? { projectRun: spec.projectRun } : {}),
 			},
 			digest: fingerprint,
 			boot: this.boot,
+			...(spec.projectRun ? {
+				privateLease: delegation!.lease,
+				privateAuthorityDigest: authorityDigest(delegation),
+			} : {}),
 			inputDigest:
 				input.supervisedTools?.inputDigest() ?? input.targetInputDigest,
 			observation: {
@@ -335,6 +352,12 @@ export class ClaudeService {
 		this.active.set(spec.id, active);
 		active.done = this.run(saved, input, active).finally(() => {
 			active.controller.abort();
+			if (spec.projectRun) {
+				if (this.privateTerminal.size >= 32)
+					this.privateTerminal.delete(this.privateTerminal.keys().next().value!);
+				this.privateTerminal.set(spec.id, saved);
+				setTimeout(() => this.privateTerminal.delete(spec.id), 60_000).unref();
+			}
 			this.active.delete(spec.id);
 			input.image?.cleanup();
 			const cleanup = input.supervisedTools?.cleanup;
@@ -356,6 +379,7 @@ export class ClaudeService {
 			const result = await this.engine(
 				{
 					...input,
+					...(saved.spec.projectRun ? { projectPrivate: true, canResume: false } : {}),
 					authorize: async (tool, raw) => {
 						if (!saved.spec.supervised)
 							return tool === "AskUserQuestion"
@@ -371,7 +395,7 @@ export class ClaudeService {
 						this.save(saved);
 					},
 					onSession: (sessionId) => {
-						if (input.image) return;
+						if (input.image || saved.spec.projectRun) return;
 						saved.sessionId = sessionId;
 						this.update(saved, { canResume: input.canResume ?? true });
 					},
@@ -380,8 +404,10 @@ export class ClaudeService {
 					},
 					onEvidence: (seq, text, fact) =>
 						this.recordEvidence(saved, Number(seq), text, fact),
-					onNarration: (text) =>
-						recordNarration(this.root, saved, ++narrated, text),
+					onNarration: (text) => {
+						if (saved.spec.projectRun) this.privateHost?.output(saved.spec.id, text);
+						else recordNarration(this.root, saved, ++narrated, text);
+					},
 					ask: (question, signal) => {
 						if (active.answer || signal.aborted) return Promise.resolve(null);
 						this.update(saved, {
@@ -617,8 +643,8 @@ export class ClaudeService {
 				return stopped(input.id, tombstone.supervised);
 		}
 		if (
-			!saved?.spec.supervised ||
-			canonical(saved.spec.supervised.lease) !== canonical(input.lease)
+			(!saved?.spec.supervised && !saved?.privateLease) ||
+			canonical(saved.privateLease ?? saved.spec.supervised?.lease) !== canonical(input.lease)
 		)
 			throw new Error("claude_recovery_mismatch");
 		if (saved.recovery && saved.observation.managedExecutionStopped)
@@ -663,11 +689,12 @@ export class ClaudeService {
 		const ref = `${saved.spec.id}:${seq}`;
 		const structured = fact && { ...fact, ref, executionId: saved.spec.id };
 		if (fact?.kind === "edit") saved.inputDigest = fact.inputDigest;
-		atomicWrite(join(this.root, saved.spec.id, `event-${seq}.json`), {
-			seq,
-			text,
-			structured,
-		});
+		if (saved.spec.projectRun) this.privateHost?.output(saved.spec.id, text);
+		else atomicWrite(join(this.root, saved.spec.id, `event-${seq}.json`), {
+				seq,
+				text,
+				structured,
+			});
 		this.update(saved, {
 			eventCount: seq,
 			evidence: [
@@ -686,7 +713,8 @@ export class ClaudeService {
 	}
 
 	private events(id: string, after: number) {
-		if (!this.read(id)) return { events: [], next: after };
+		const receipt = this.read(id);
+		if (!receipt || receipt.spec.projectRun) return { events: [], next: after };
 		const events: { seq: number; text: string }[] = [];
 		let bytes = 0;
 		let next = after;
@@ -708,9 +736,10 @@ export class ClaudeService {
 		if (this.closing) return this.closing;
 		this.retirement.reset();
 		const active = [...this.active.values()];
-		this.closing = Promise.allSettled(active.map(({ done }) => done)).then(() =>
-			this.unlock(),
-		);
+		this.closing = Promise.allSettled(active.map(({ done }) => done)).then(() => {
+			this.privateTerminal.clear();
+			this.unlock();
+		});
 		for (const task of active) task.controller.abort();
 		return this.closing;
 	}

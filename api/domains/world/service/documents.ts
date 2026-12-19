@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { isExcluded } from "../repository/working-set";
 import { createWorldMaintenance } from "./maintenance";
+import { createWorldReviews } from "./reviews";
 import type { WorldService } from "./world-service";
 import { sha256Hex } from "../../../infrastructure/digest";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
@@ -30,6 +31,7 @@ export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
 	};
 	const api = {
 		maintenance: createWorldMaintenance(store, world),
+		reviews: createWorldReviews(world),
 		pageInTransaction(
 			db: Database,
 			scope: WorldDocumentScope,

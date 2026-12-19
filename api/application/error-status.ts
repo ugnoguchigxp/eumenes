@@ -39,6 +39,12 @@ export type ErrorStatus = HttpErrorStatus;
  */
 const shared = {
 	request_conflict: 409,
+	project_not_found: 404,
+	project_revision_changed: 409,
+	project_planner_unverified: 503,
+	project_execution_unverified: 503,
+	project_plan_invalid: 422,
+	project_delegation_invalid: 422,
 	revision_conflict: 409,
 	queue_full: 503,
 	payload_too_large: 413,

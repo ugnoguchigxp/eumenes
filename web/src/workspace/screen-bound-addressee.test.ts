@@ -2,14 +2,14 @@ import { expect, test } from "vitest";
 import type { SpecialistSession } from "../../../api/domains/dialogue/contracts";
 import { addresseeLabel, addresseeOf } from "./screen-bound-addressee";
 
-const STUDIO = "artifact:parametric3d.workspace@2";
+const STUDIO = "artifact:othello.board@1";
 const OTHER = "artifact:timers@1";
 const entries = [
 	{
 		artifactRevisionId: STUDIO,
 		screenBound: true as const,
-		title: "3Dモデリング担当",
-		launcher: { label: "3Dモデリング" },
+		title: "オセロ担当",
+		launcher: { label: "オセロ" },
 	},
 	{ artifactRevisionId: OTHER, title: "タイマー", launcher: undefined },
 ] as Parameters<typeof addresseeOf>[0];
@@ -70,7 +70,7 @@ test("an unbound session keeps the old addressee", () => {
 test("the label on a bound screen is the same agent at that work", () => {
 	expect(addresseeLabel(entries, studioTab, null, "ルリ")).toEqual({
 		kind: "specialist",
-		label: "ルリ（3Dモデリング）",
+		label: "ルリ（オセロ）",
 	});
 	expect(addresseeLabel(entries, studioTab, session("active"), "")).toEqual({
 		kind: "specialist",

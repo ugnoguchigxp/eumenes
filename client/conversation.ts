@@ -3,6 +3,7 @@ import {
 	attachmentSchema,
 	historySearchResultSchema,
 	historyReadResultSchema,
+	historyTopicsSchema,
 	type HistorySearchInput,
 	type HistoryReadInput,
 } from "../api/domains/conversation/contracts";
@@ -69,6 +70,13 @@ export function conversationClient(transport: Transport) {
 				historyReadResultSchema,
 				`/api/conversations/${encodeURIComponent(id)}/history/read`,
 				{ ...json(input), signal },
+			),
+		historyTopics: (id: string, signal?: AbortSignal) =>
+			callJson(
+				transport,
+				historyTopicsSchema,
+				`/api/conversations/${encodeURIComponent(id)}/history/topics`,
+				{ signal },
 			),
 		identity: transport.identity,
 		conversation: async (id: string, signal?: AbortSignal) =>

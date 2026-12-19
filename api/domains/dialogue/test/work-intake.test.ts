@@ -371,6 +371,39 @@ test("the instant feature fills its inputs from the conversation history it rere
 	}
 });
 
+test("an instant feature that returns needsInput waits for the user and does not record a completed instant selection", async () => {
+	const { agency, assigned } = recorder();
+	const h = await setup({ agency, cards: [INSTANT] });
+	try {
+		const text = "登録済みの時計を使って時刻を調べてください。";
+		h.state.instantAnswer = "都市名を教えてください。";
+		h.state.instantNeedsInput = true;
+		h.state.steps.push(
+			work({
+				kind: "feature",
+				query: INSTANT.id,
+				authority: text,
+				request: "現在時刻を調べてください。",
+			}),
+			choice({ choice: INSTANT.id, inputs: { city: "不明" } }),
+		);
+		const run = await h.say(text);
+		expect(h.dialogue.answerText(run.id)).toBe("都市名を教えてください。");
+		expect(h.store.read((db) => workIntake(db, run.id))).toMatchObject({
+			state: "waiting",
+			say: "都市名を教えてください。",
+		});
+		expect(
+			h.state.selections.filter(
+				(s) => s.runId === run.id && s.decision === "toolchain",
+			),
+		).toEqual([]);
+		expect(assigned).toEqual([]);
+	} finally {
+		await h.close();
+	}
+});
+
 test("discussion and an unrelated assent do not dispatch, but assent to a proposal binds its version", async () => {
 	const { agency, assigned } = recorder();
 	const h = await setup({

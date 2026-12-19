@@ -11,6 +11,7 @@ import type { LarmPort } from "../../larm";
 import { createGenerationLanes } from "../../larm";
 import {
 	createConfiguredLarm,
+	curationLarmSettings,
 	sharesLarmClient,
 	stableLarmClient,
 } from "./configured-larm";
@@ -168,8 +169,11 @@ export function createInference(
 		() => listeners.forEach((listener) => listener()),
 	);
 	function prune() {
+		const saved = settings.get();
+		const curation = curationLarmSettings(saved);
 		const keep = new Set([
-			JSON.stringify(settings.get().larm),
+			JSON.stringify(saved.larm),
+			...(curation ? [JSON.stringify(curation)] : []),
 			...[...active.values()].map((a) => JSON.stringify(a.row.snapshot.larm)),
 		]);
 		for (const [name, p] of ports)
@@ -181,7 +185,7 @@ export function createInference(
 				const shared =
 					options.keepLarmConnection &&
 					sharesLarmClient(settings.derivedKey("larm.client"), name, [
-						settings.get().larm,
+						saved.larm,
 						...[...ports.keys()].map((o) => JSON.parse(o) as Settings["larm"]),
 					]);
 				const done = p.close(shared ? { keepConnection: true } : undefined);
@@ -323,8 +327,17 @@ export function createInference(
 				profile: settings.get().larm.profile ?? "",
 				providers: [],
 			},
-		larmProfiles: async (signal: AbortSignal) =>
-			(await port(settings.get()).conversationProfiles?.(signal)) ?? [],
+		larmProfiles: async (signal: AbortSignal, purpose?: "curation") =>
+			(await port(settings.get()).conversationProfiles?.(signal, purpose)) ??
+			[],
+		async checkCurationProfile(signal: AbortSignal) {
+			const saved = settings.get();
+			const larm = curationLarmSettings(saved);
+			if (!larm) throw new Error("larm_profile_missing");
+			const curation = port({ ...saved, larm });
+			if (!curation.checkLlmProfile) throw new Error("larm_connection_failed");
+			return curation.checkLlmProfile(signal);
+		},
 		...createVoiceAccess({ settings, port, standaloneReceipt }),
 		...createUsageReader(store, ledger),
 		...probes,

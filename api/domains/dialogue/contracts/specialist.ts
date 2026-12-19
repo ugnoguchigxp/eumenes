@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { resourceUriSchema } from "../../resources";
-import type { SessionTurnObserver, SessionWorkEnd } from "../../tool-runtime";
+import type { SessionWorkEnd } from "../../tool-runtime";
 
 /**
  * Specialist sessions (spec toolchain-specialist-dialogue 2026-10-17 §4). After the conversation
@@ -343,8 +343,6 @@ export type GuidanceSelectContext = GuidanceReadContext & {
 };
 
 export interface SpecialistPort {
-	/** Optional lifecycle observation for the session's registered adapter. */
-	turnObserver?(adapterRef: string): SessionTurnObserver | undefined;
 	agentLabel?(adapterRef: string): string | undefined;
 	prepareRead?(
 		set: SpecialistSet,

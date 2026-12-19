@@ -9,6 +9,7 @@ import { retainedChoice, switchingOf } from "./routed-search";
 import { fieldsOf } from "./routed-fields";
 import type { Turn } from "./routed-turn";
 import { ASK_STEP } from "./tool-exchange";
+import { latestInstantInputsInTransaction } from "./work-intent";
 
 /** The resources `## State` presents that go with a request, at most. */
 const RESOURCE_REFS = 8;
@@ -102,11 +103,31 @@ const answer = (value: Record<string, unknown>, end = false): Answer => ({
 	...(end ? { end: true } : {}),
 });
 
+const SAFE_ISSUE_TOKEN = /^[a-zA-Z0-9._\-[\]]+$/;
+
+/** Extract safe path/reason pairs from validation failures without forwarding raw input values. */
+function safeIssues(raw: unknown): Array<{ path: string; reason: string }> {
+	if (!Array.isArray(raw)) return [];
+	return raw.slice(0, 8).flatMap((entry) => {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+		const item = entry as { path?: unknown; reason?: unknown };
+		return typeof item.path === "string" &&
+			typeof item.reason === "string" &&
+			item.path.length <= 80 &&
+			item.reason.length <= 80 &&
+			SAFE_ISSUE_TOKEN.test(item.path) &&
+			SAFE_ISSUE_TOKEN.test(item.reason)
+			? [{ path: item.path, reason: item.reason }]
+			: [];
+	});
+}
+
 /** The talk turn's hand-over tools for one reply: `delegate` takes a toolchain this conversation has been offered. */
 export function createTalkWork(turn: Turn) {
 	const found = new Map<string, ChoiceCandidate>(
 		turn.input.offers?.map(({ card }) => [card.id, retainedChoice(turn, card)]),
 	);
+	const lastInstantInputs = new Map<string, Record<string, unknown>>();
 	const tools = TALK_WORK_TOOLS;
 
 	async function find(args: Record<string, unknown>): Promise<Answer> {
@@ -244,6 +265,19 @@ export function createTalkWork(turn: Turn) {
 				code: "invalid_arguments",
 				field: "inputs",
 			});
+		const previousInputs =
+			choice.execution === "instant"
+				? (lastInstantInputs.get(choice.id) ??
+					turn.deps.store.read((db) =>
+						latestInstantInputsInTransaction(
+							turn.deps,
+							db,
+							turn.input.conversationId,
+							(turn.input.routed?.workHistory ?? []).map(({ id }) => id),
+							choice.id,
+						),
+					))
+				: undefined;
 		const said = turn.said();
 		const filled = await fieldsOf(
 			turn,
@@ -251,7 +285,10 @@ export function createTalkWork(turn: Turn) {
 			choice,
 			request,
 			typeof args.diagnosticRef === "string",
-			{ originalRequest: turn.utterance },
+			{
+				originalRequest: turn.utterance,
+				...(previousInputs ? { previousInputs } : {}),
+			},
 		);
 		if ("step" in filled) {
 			if (filled.step !== "done")
@@ -262,27 +299,51 @@ export function createTalkWork(turn: Turn) {
 			return answer({ delegated: false, code: "request_unclear" });
 		}
 		if (choice.execution === "instant") {
+			const nextInputs = filled.fields.inputs ?? {};
 			const answered = await turn.act(TOOL_NAMES.delegate, {
 				toolchain: choice.id,
-				inputs: filled.fields.inputs ?? {},
+				inputs: nextInputs,
 			});
-			if ("refused" in answered)
+			if ("refused" in answered) {
+				const issues = safeIssues(answered.refused.issues);
 				return answer({
 					answered: false,
 					code: turn.reasonOf(answered.refused),
+					...(issues.length ? { issues } : {}),
 				});
+			}
 			const result = answered.outcome.result as {
 				answered?: unknown;
 				answer?: unknown;
+				needsInput?: unknown;
 				code?: unknown;
+				issues?: unknown;
 			};
 			// The reply tells the answer in its own words (a read's result does the same).
-			return result.answered === true && typeof result.answer === "string"
-				? answer({ answered: true, answer: result.answer })
-				: answer({
-						answered: false,
-						code: typeof result.code === "string" ? result.code : "no_answer",
-					});
+			if (result.answered === true && typeof result.answer === "string") {
+				const needsInput = result.needsInput === true;
+				if (
+					!needsInput &&
+					nextInputs &&
+					typeof nextInputs === "object" &&
+					!Array.isArray(nextInputs)
+				)
+					lastInstantInputs.set(
+						choice.id,
+						nextInputs as Record<string, unknown>,
+					);
+				return answer({
+					answered: true,
+					answer: result.answer,
+					...(needsInput ? { needsInput: true } : {}),
+				});
+			}
+			const issues = safeIssues(result.issues);
+			return answer({
+				answered: false,
+				code: typeof result.code === "string" ? result.code : "no_answer",
+				...(issues.length ? { issues } : {}),
+			});
 		}
 		const resources = turn.routed!.resources.slice(0, RESOURCE_REFS);
 		// Unsaved work is let go only by the reply's own word on a switch that waits for it (`discard` above).

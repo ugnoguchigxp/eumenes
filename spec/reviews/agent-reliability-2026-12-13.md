@@ -2,7 +2,7 @@
 
 2026年12月13日　実装計画書の初稿を、Eumenes `54dd9c1b`、WorldModel `0cfe91e` と照合した。依頼、部分成功、訂正、取消、復帰、試用停止を順にたどり、判定が分かれる箇所を修正した。
 
-第3稿では[3セッションの分担表](../agent-reliability-implementation-plan-2026-12-12.md)と [A](../agent-reliability-a-3d-improvement-2026-12-13.md)、[B](../agent-reliability-b-agency-integration-2026-12-13.md)、[C](../agent-reliability-c-world-model-2026-12-13.md) の実装計画書に分けた。以下の作業票番号は共通。旧第7節の評価指標は各計画書の「運用目標」、共通の判定方法は B の V1 にある。
+第3稿では[3セッションの分担表](../agent-reliability-implementation-plan-2026-12-12.md)と [A](../.archived/agent-reliability-a-3d-improvement-2026-12-13.md)、[B](../agent-reliability-b-agency-integration-2026-12-13.md)、[C](../agent-reliability-c-world-model-2026-12-13.md) の実装計画書に分けた。以下の作業票番号は共通。旧第7節の評価指標は各計画書の「運用目標」、共通の判定方法は B の V1 にある。
 
 以下の重要度は、初稿どおりに実装した場合の利用者への影響を表す。確度は文書とコードから指摘できる強さを表す。全項目を計画書に反映した。製品の修正・受入結果はこの記録の対象外。
 

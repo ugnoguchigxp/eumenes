@@ -287,6 +287,403 @@
 				"order": 90,
 				"description": "Worldが覚えている主張と忘却の状況（閲覧のみ）"
 			}
+		},
+		{
+			"kind": "artifact",
+			"id": "settings.world",
+			"revision": 7,
+			"title": "World",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "layout",
+						"direction": "tabs",
+						"title": "World",
+						"headerChildren": [0],
+						"tabs": [
+							{
+								"label": "資料",
+								"children": [3]
+							},
+							{
+								"label": "主張の一覧",
+								"children": [1]
+							},
+							{
+								"label": "主張の点検",
+								"children": [4]
+							},
+							{
+								"label": "忘却の状況",
+								"children": [2]
+							}
+						],
+						"children": [
+							{
+								"view": "collection-workspace",
+								"source": "world-status",
+								"title": "World",
+								"presentation": "indicator",
+								"indicator": {
+									"key": "connection",
+									"activeValue": "online"
+								}
+							},
+							{
+								"view": "collection-workspace",
+								"source": "world-claims",
+								"title": "主張の一覧",
+								"presentation": "table",
+								"tableColumns": [
+									"subject",
+									"claim",
+									"toneLabel",
+									"originLabel",
+									"freshnessLabel"
+								],
+								"detailMode": "modal"
+							},
+							{
+								"view": "collection-workspace",
+								"source": "world-forgets",
+								"title": "忘却の状況",
+								"presentation": "table",
+								"tableColumns": [
+									"displayLabel",
+									"rootCount",
+									"createdAt",
+									"updatedAt"
+								],
+								"detailMode": "modal"
+							},
+							{
+								"view": "collection-workspace",
+								"source": "world-documents",
+								"title": "資料",
+								"presentation": "table",
+								"tableColumns": ["title", "collection", "revision"],
+								"detailMode": "modal"
+							},
+							{
+								"view": "collection-workspace",
+								"source": "world-reviews",
+								"title": "主張の点検",
+								"presentation": "table",
+								"tableColumns": ["classification", "left", "right"],
+								"detailMode": "modal"
+							}
+						],
+						"headerLayout": "inline"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "world-status",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.status@2",
+					"target": "none"
+				},
+				{
+					"source": "world-claims",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.claims-page@1",
+					"target": "none",
+					"paramsSchemaRef": "schema:world-claims-page@1"
+				},
+				{
+					"source": "world-forgets",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.forgets@1",
+					"target": "none"
+				},
+				{
+					"source": "world-documents",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.documents-page@1",
+					"target": "none",
+					"paramsSchemaRef": "schema:world-documents-page@1"
+				},
+				{
+					"source": "world-reviews",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.reviews@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "review-keep",
+					"eventAction": "world-review-keep",
+					"source": "world-reviews",
+					"inputSchemaRef": "schema:world-review-choice@1",
+					"effect": "write",
+					"operationId": "world.review",
+					"label": "両方残す",
+					"rowInput": {
+						"id": "$row.id",
+						"expect": "$row.expect",
+						"choice": {
+							"literal": "keep"
+						}
+					}
+				},
+				{
+					"actionId": "review-left",
+					"eventAction": "world-review-left",
+					"source": "world-reviews",
+					"inputSchemaRef": "schema:world-review-choice@1",
+					"effect": "write",
+					"operationId": "world.review",
+					"label": "左の主張を外す",
+					"rowInput": {
+						"id": "$row.id",
+						"expect": "$row.expect",
+						"choice": {
+							"literal": "left"
+						}
+					}
+				},
+				{
+					"actionId": "review-right",
+					"eventAction": "world-review-right",
+					"source": "world-reviews",
+					"inputSchemaRef": "schema:world-review-choice@1",
+					"effect": "write",
+					"operationId": "world.review",
+					"label": "右の主張を外す",
+					"rowInput": {
+						"id": "$row.id",
+						"expect": "$row.expect",
+						"choice": {
+							"literal": "right"
+						}
+					}
+				}
+			],
+			"collections": [
+				{
+					"source": "world-status",
+					"title": "Worldの状態",
+					"rowKey": "id",
+					"rowsPath": "items",
+					"columns": [
+						{
+							"key": "connection",
+							"label": "接続",
+							"format": "text"
+						}
+					]
+				},
+				{
+					"source": "world-claims",
+					"title": "主張の一覧",
+					"rowKey": "id",
+					"rowsPath": "items",
+					"columns": [
+						{
+							"key": "subject",
+							"label": "対象",
+							"format": "text"
+						},
+						{
+							"key": "claim",
+							"label": "主張",
+							"format": "text"
+						},
+						{
+							"key": "toneLabel",
+							"label": "採用状態",
+							"format": "badge"
+						},
+						{
+							"key": "originLabel",
+							"label": "由来",
+							"format": "text"
+						},
+						{
+							"key": "freshnessLabel",
+							"label": "鮮度",
+							"format": "text"
+						},
+						{
+							"key": "condition",
+							"label": "条件",
+							"format": "text"
+						},
+						{
+							"key": "supports",
+							"label": "支持する根拠",
+							"format": "text"
+						},
+						{
+							"key": "refutations",
+							"label": "反証",
+							"format": "text"
+						},
+						{
+							"key": "sourceVersions",
+							"label": "出典の版",
+							"format": "text"
+						},
+						{
+							"key": "history",
+							"label": "履歴",
+							"format": "text"
+						},
+						{
+							"key": "revision",
+							"label": "版",
+							"format": "number"
+						}
+					],
+					"paging": true
+				},
+				{
+					"source": "world-forgets",
+					"title": "忘却の状況",
+					"rowKey": "forgetId",
+					"rowsPath": "items",
+					"columns": [
+						{
+							"key": "displayLabel",
+							"label": "状況",
+							"format": "badge"
+						},
+						{
+							"key": "rootCount",
+							"label": "対象数",
+							"format": "number"
+						},
+						{
+							"key": "createdAt",
+							"label": "受付",
+							"format": "date"
+						},
+						{
+							"key": "updatedAt",
+							"label": "更新",
+							"format": "date"
+						},
+						{
+							"key": "blocked",
+							"label": "保留の理由",
+							"format": "text"
+						}
+					],
+					"refreshWhile": {
+						"key": "inProgress",
+						"in": [true]
+					}
+				},
+				{
+					"source": "world-documents",
+					"title": "資料",
+					"description": "取り込んだ原資料です。主張として抽出・採用された件数とは異なります。",
+					"rowKey": "id",
+					"rowsPath": "items",
+					"paging": true,
+					"columns": [
+						{
+							"key": "title",
+							"label": "資料名",
+							"format": "text"
+						},
+						{
+							"key": "collection",
+							"label": "コレクション",
+							"format": "text"
+						},
+						{
+							"key": "revision",
+							"label": "版",
+							"format": "text"
+						},
+						{
+							"key": "excerpt",
+							"label": "本文（先頭2048文字）",
+							"format": "text"
+						},
+						{
+							"key": "contentLength",
+							"label": "本文の文字数",
+							"format": "number"
+						},
+						{
+							"key": "id",
+							"label": "資料ID",
+							"format": "text"
+						},
+						{
+							"key": "digest",
+							"label": "本文ハッシュ",
+							"format": "text"
+						},
+						{
+							"key": "manifestDigest",
+							"label": "シードの版",
+							"format": "text"
+						}
+					]
+				},
+				{
+					"source": "world-reviews",
+					"title": "主張の点検",
+					"rowKey": "id",
+					"rowsPath": "items",
+					"columns": [
+						{
+							"key": "classification",
+							"label": "判定",
+							"format": "text"
+						},
+						{
+							"key": "left",
+							"label": "左の主張",
+							"format": "text"
+						},
+						{
+							"key": "right",
+							"label": "右の主張",
+							"format": "text"
+						},
+						{
+							"key": "leftEvidence",
+							"label": "左の条件・期間・出典",
+							"format": "text"
+						},
+						{
+							"key": "rightEvidence",
+							"label": "右の条件・期間・出典",
+							"format": "text"
+						}
+					],
+					"rowActions": [
+						{
+							"actionId": "review-keep",
+							"confirm": "この組を確認済みにします。主張の利用状態はそのままです。"
+						},
+						{
+							"actionId": "review-left",
+							"confirm": "左の主張を通常利用から外します。右の主張と原文は保持します。"
+						},
+						{
+							"actionId": "review-right",
+							"confirm": "右の主張を通常利用から外します。左の主張と原文は保持します。"
+						}
+					]
+				}
+			],
+			"launcher": {
+				"icon": "world",
+				"label": "World",
+				"group": "管理と確認",
+				"order": 90,
+				"description": "Worldが覚えている主張と忘却の状況（閲覧のみ）"
+			}
 		}
 	],
 	"schemas": [
@@ -357,6 +754,32 @@
 					}
 				}
 			}
+		},
+		{
+			"id": "world-review-choice",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 64,
+						"maxLength": 64
+					},
+					"expect": {
+						"type": "string",
+						"minLength": 64,
+						"maxLength": 64
+					},
+					"choice": {
+						"type": "string",
+						"enum": ["keep", "left", "right"]
+					}
+				},
+				"required": ["id", "expect", "choice"],
+				"additionalProperties": false
+			},
+			"kind": "schema"
 		}
 	]
 }

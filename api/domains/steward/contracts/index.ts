@@ -5,6 +5,32 @@ import { z } from "zod";
 export const STEWARD_KIND = "steward.step.v1";
 export const STEWARD_SCOPE = "steward";
 export const STEWARD_RESOURCE = "inference.aux";
+export const LOCAL_CURATION_RESOURCE = "inference.curation";
+const curationBacklogSchema = z.object({
+	count: z.number().int().nonnegative(),
+	oldestAt: z.string().nullable(),
+});
+export const localCurationStatusSchema = z.object({
+	reason: z.enum([
+		"disabled",
+		"unconfigured",
+		"checking",
+		"ready",
+		"foreground_busy",
+		"authorization_required",
+		"profile_unavailable",
+		"capacity_unavailable",
+		"connection_unavailable",
+	]),
+	model: z.string().nullable(),
+	lastModel: z.string().nullable(),
+	active: z.boolean(),
+	extraction: curationBacklogSchema.nullable(),
+	history: curationBacklogSchema
+		.extend({ hasRevisits: z.boolean() })
+		.nullable(),
+	uncheckedReview: z.boolean(),
+});
 /** The closure delete asks no model: it holds no inference slot, a resource of its own. */
 export const FORGET_RESOURCE = "steward.forget";
 
@@ -12,6 +38,8 @@ const stepIds = [
 	"curate-memory",
 	"curate-goals",
 	"curate-world",
+	"curate-topics",
+	"review-world",
 	"forget-closure",
 ] as const;
 export type StepId = (typeof stepIds)[number];
@@ -22,14 +50,26 @@ export type LlmStepId = Exclude<StepId, ClosureStepId>;
  * `requests` is the unit of `curate-memory` and `curate-goals` whatever woke it: the user's explicit requests, the
  * conversation's new events (`targets.seqs`), or both.
  */
-const unitKinds = ["requests", "world_events", "forget"] as const;
+const unitKinds = [
+	"requests",
+	"world_events",
+	"forget",
+	"topics",
+	"world_review",
+] as const;
 export type UnitKind = (typeof unitKinds)[number];
 /**
  * Which open unit a conversation may hold at once: the steps that read the conversation (its explicit requests and
  * its new events), the World curation (the events World received), and the closure delete of a forget
  * (`maintenance`, under the `FORGET_KEY` pseudo conversation).
  */
-export const unitSlots = ["reflect", "world", "maintenance"] as const;
+export const unitSlots = [
+	"reflect",
+	"world",
+	"maintenance",
+	"topics",
+	"world-review",
+] as const;
 export type UnitSlot = (typeof unitSlots)[number];
 export type UnitState = "open" | "applied" | "stale" | "failed";
 
@@ -96,7 +136,10 @@ export const memoryRequestInput = z.strictObject({
 });
 export type MemoryRequestInput = z.infer<typeof memoryRequestInput>;
 
-export const payloadSchema = z.object({ unitId: z.string().min(1) });
+export const payloadSchema = z.object({
+	unitId: z.string().min(1),
+	localCuration: z.literal(true).optional(),
+});
 export type StewardPayload = z.infer<typeof payloadSchema>;
 
 // ---- limits (section 2.3, 2.4) ----
@@ -159,6 +202,7 @@ export interface ControlReceipt {
 	requestId: string;
 	attemptId: string;
 	value: string | Uint8Array;
+	model?: string;
 }
 export type ControlAdoption = {
 	requestId: string;
@@ -190,7 +234,7 @@ export interface InferencePort {
 			 * "conversation": keep the conversation's own route (cloud allowed) instead of forcing the local one;
 			 * `{ resourceId }`: that saved cloud LLM resource.
 			 */
-			route?: "conversation" | { resourceId: string };
+			route?: "conversation" | "curation" | { resourceId: string };
 			/** The output schema goes to the provider as a strict schema. */
 			structuredOutput?: boolean;
 		},
@@ -214,6 +258,13 @@ export interface InferencePort {
 	countControlTokens?(messages: ChatMessage[]): number | null;
 }
 export interface QueuePort {
+	openJobForResourceInTransaction(
+		db: Database,
+		resource: string,
+	): string | null;
+	resourceInUse(resource: string): boolean;
+	cancelInTransaction(db: Database, id: string, reason: string): unknown;
+	flushCancellations(ids: string[]): void;
 	enqueueInTransaction(
 		db: Database,
 		input: {

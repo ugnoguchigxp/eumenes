@@ -81,6 +81,7 @@ test("the same text sends the utterance again without a correction", async () =>
 	const first = await submit("天気は？");
 	const result = await resubmit(first.inputMessageId, "天気は？");
 	if (!result.ok) throw new Error(result.code);
+	expect(h.state.localCurationPreemptions).toBe(2);
 	expect(h.dialogue.get(first.id)?.status).toBe("cancelled");
 	expect(
 		h.store.read((db) =>

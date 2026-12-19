@@ -241,18 +241,6 @@ export const diverseCases = [
 		"保存ライブラリの会議資料を読んで、会場が書いてある箇所を教えて",
 	],
 	[
-		"workflow-explicit",
-		"機能名・用語",
-		"collaboration.pipeline",
-		"パイプラインの作業手順を共同編集して、確認してから実行したい",
-	],
-	[
-		"workflow-request",
-		"日常の依頼",
-		"collaboration.pipeline",
-		"作っている作業手順の下書きを開いて、2番目のステップを一緒に見直したい",
-	],
-	[
 		"pipeline-explicit",
 		"機能名・用語",
 		"pipeline.execute",

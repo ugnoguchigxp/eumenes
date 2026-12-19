@@ -57,6 +57,7 @@ type SendTiming = { sent: number; sentAt: number };
  * and how a settled domain receipt changes the screen.
  */
 export type AdapterState = {
+	hostViews?: import("@eumenes/artifact-ui").ArtifactRuntime["hostViews"];
 	phase: AdapterPhase;
 	/** Public facts about the rendered source, with no source text, URLs or form values. */
 	screenState?: PublicScreenState;

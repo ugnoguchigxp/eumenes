@@ -1,5 +1,4 @@
 import { reportIdsInTransaction } from "../../domains/dialogue";
-import { modelArchive } from "../media/model-archive";
 import { generatedImageInput } from "../media/generated-image-input";
 import { createVideo } from "../../domains/video";
 import { collaborationScript } from "./collaboration-script.fixture";
@@ -10,8 +9,6 @@ import { createContinuityService } from "../../domains/continuity";
 import { createAnalysisFactory } from "../media/analysis";
 import { reportShellRuns } from "../shell/shell-reports";
 import { createDotsHarness } from "../work/dots-harness.fixture";
-import { buildPersonModelHost } from "../person-model/assembly";
-import { PERSON_MODEL_RESULT_SOURCE } from "../person-model/adapter";
 
 import { createMemoryService } from "../../domains/memory";
 import { dormantBundleFile } from "../../domains/capabilities";
@@ -39,10 +36,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../infrastructure/sqlite";
-import {
-	createFormaCliExecutor,
-	createParametric3d,
-} from "../../domains/parametric3d";
 import { migrations } from "../migrations";
 import { createConversationService } from "../../domains/conversation";
 import { createSettings } from "../../domains/settings";
@@ -61,7 +54,7 @@ import { createVoiceDialogue } from "../../domains/voice-dialogue";
 import type { HarnessOptions } from "./toolchain-harness-options.fixture";
 import { createToolchain } from "./toolchain";
 import { createToolchainHostLinks } from "./toolchain-host";
-import { createTimers, DEFAULT_TIMER_SCOPE } from "../../domains/timers";
+import { createTimers } from "../../domains/timers";
 import { createKnowledge } from "../knowledge/service";
 import { createSpecialistPort } from "./specialist-port";
 import { configureTaskExecution } from "./task-execution-port";
@@ -97,7 +90,7 @@ const CONVERSATION_TOOLS = ["memory", "find_toolchain", "delegate"].map(
 	}),
 );
 import { fixtureParentReply, workerPacket } from "./toolchain-reply.fixture";
-import { appObservedSources, appRoutes } from "../../../apps/server";
+import { appObservedSources } from "../../../apps/server";
 export { workerPacket };
 export async function harness(options: HarnessOptions = {}) {
 	const dir =
@@ -218,25 +211,10 @@ export async function harness(options: HarnessOptions = {}) {
 					confidence: 0.99,
 				});
 			const system = messages[0]!.content;
-			if (
-				options.personModel &&
-				(system.includes("本人の判断の境目を根拠付きで見つける") ||
-					system.includes("本人の着眼点と言葉を手掛かりに"))
-			)
-				return JSON.stringify(
-					await options.personModel(messages, _signal, callOptions),
-				);
 			if (callOptions?.jsonSchema && options.structuredResponse) {
 				const response = options.structuredResponse(messages);
 				if (response !== undefined) return JSON.stringify(response);
 			}
-			if (
-				options.reviewSubagent &&
-				system.includes("あなたはEumenesの評価担当です")
-			)
-				return JSON.stringify(
-					await options.reviewSubagent(messages, _signal, callOptions),
-				);
 			if (
 				options.knowledgeBuild &&
 				(system.includes("coverage で充足") ||
@@ -509,9 +487,6 @@ export async function harness(options: HarnessOptions = {}) {
 	const uiCompositions = options.uiCompositions
 		? createUiCompositions()
 		: undefined;
-	const parametric3d = options.parametric3d
-		? createParametric3d({ executor: createFormaCliExecutor() })
-		: undefined;
 	const ocr = options.ocrFetcher
 		? createOcr({
 				store,
@@ -542,44 +517,16 @@ export async function harness(options: HarnessOptions = {}) {
 	// As in the server: the apps' screens reach the conversation once the dialogue exists.
 	let appDialogue: import("../../../apps/server").AppDialogue | undefined;
 	const continuity = createContinuityService();
-	let personVisible:
-		ReturnType<typeof buildPersonModelHost>["publicationVisible"] | undefined;
-	const memory =
-		options.memory || options.personModel
-			? createMemoryService(store, conversation, continuity, {
-					journalPath: join(dir, "journal.jsonl"),
-					observedSources: options.personModel
-						? new Map([
-								...appObservedSources,
-								[PERSON_MODEL_RESULT_SOURCE, "人物モデルの保存結果"],
-							])
-						: appObservedSources,
-					...(options.personModel
-						? {
-								observedResultVisible: (db, name, id) =>
-									name !== PERSON_MODEL_RESULT_SOURCE ||
-									!!personVisible?.(db, id),
-							}
-						: {}),
-				})
-			: undefined;
+	const memory = options.memory
+		? createMemoryService(store, conversation, continuity, {
+				journalPath: join(dir, "journal.jsonl"),
+				observedSources: appObservedSources,
+			})
+		: undefined;
 	if (memory) options.beforeMemoryRecovery?.({ store, memory, markdown });
 	await memory?.recover();
-	const personModel =
-		options.personModel && memory
-			? buildPersonModelHost({
-					store,
-					conversation,
-					memory,
-					inference,
-					queue,
-					uiScope: timers?.scope ?? DEFAULT_TIMER_SCOPE,
-				})
-			: undefined;
-	personVisible = personModel?.publicationVisible;
 	const toolchain = await createToolchain(store, queue, inference, {
 		apps: {
-			models: modelArchive,
 			dialogue: () => appDialogue,
 			recordObservedResult: memory?.recordObservedResultInTransaction,
 		},
@@ -602,8 +549,6 @@ export async function harness(options: HarnessOptions = {}) {
 		music: !!options.musicGateway,
 		image: !!options.imageGateway,
 		uiCompositions,
-		parametric3d,
-		personModel: personModel?.adapter,
 		markdown,
 		scratch: options.scratch,
 		excalidraw: !!options.drawingConnection,
@@ -615,17 +560,6 @@ export async function harness(options: HarnessOptions = {}) {
 		stock: options.stock,
 	});
 	activeCapabilities = toolchain.capabilities;
-	if (parametric3d) {
-		// Only the isolated Forma fixtures can still open the archived specialist.
-		const registered = await store.write((db) =>
-			toolchain.capabilities.importBundleInTransaction(
-				db,
-				dormantBundleFile("parametric3d"),
-				bundleHostOf(toolchain.registry),
-			),
-		);
-		if (registered.issues.length) throw Error("dormant_bundle_rejected");
-	}
 
 	await dotsWork?.setup();
 	const music = options.musicGateway
@@ -806,15 +740,11 @@ export async function harness(options: HarnessOptions = {}) {
 		token: "fixture-token-for-toolchain-browser",
 		origin,
 		modules: appModules({
-			appsModule: appRoutes(store, modelArchive),
 			video,
 			imageVectorization,
 			scratch: options.scratch,
 			markdown,
 			markdownObservations: store,
-			...(parametric3d
-				? { parametric3d: { store, service: parametric3d } }
-				: {}),
 			docling: options.docling,
 			changes,
 			excalidraw,
@@ -854,7 +784,6 @@ export async function harness(options: HarnessOptions = {}) {
 		});
 	return {
 		executionPort,
-		personModel,
 		resources: resources?.registry,
 		dir,
 		memory,

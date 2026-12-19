@@ -272,6 +272,46 @@ export function listExtractEventsByIds(
 	return out;
 }
 
+export function extractBacklog(
+	db: Database,
+	principal: string,
+	scopeKey: string,
+	digest: string | null,
+	conversationId?: string,
+) {
+	const id = conversationId ?? null;
+	return db
+		.query(
+			`SELECT count(*) AS count, min(received_at_ms) AS oldest
+		FROM world_host_extract_event
+		WHERE principal=? AND scope_key=? AND state='received' AND conversation_id IS NOT NULL
+		AND (? IS NULL OR conversation_id=?)
+		AND (held_context_digest IS NULL OR (? IS NOT NULL AND held_context_digest <> ?))`,
+		)
+		.get(principal, scopeKey, id, id, digest, digest) as {
+		count: number;
+		oldest: number | null;
+	};
+}
+
+/** A burst from one conversation must leave the other conversations eligible. */
+export function openExtractConversations(
+	db: Database,
+	principal: string,
+	scopeKey: string,
+	digest: string | null,
+): string[] {
+	const rows = db
+		.query(
+			`SELECT conversation_id AS id FROM world_host_extract_event
+		WHERE principal=? AND scope_key=? AND state='received' AND conversation_id IS NOT NULL
+		AND (held_context_digest IS NULL OR (? IS NOT NULL AND held_context_digest <> ?))
+		GROUP BY conversation_id ORDER BY min(seq)`,
+		)
+		.all(principal, scopeKey, digest, digest) as Array<{ id: string }>;
+	return rows.map(({ id }) => id);
+}
+
 export function listExtractEventsBySourceKeys(
 	db: Database,
 	principal: string,

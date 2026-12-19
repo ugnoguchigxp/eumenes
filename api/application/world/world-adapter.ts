@@ -2,7 +2,10 @@ import type {
 	WorldClaims,
 	WorldClaimsContext,
 	WorldDocuments,
+	WorldReviews,
 } from "../../domains/world";
+import { sha256Hex } from "../../infrastructure/digest";
+import { conditionText } from "../../domains/world";
 import { z } from "zod";
 import type {
 	ClaimContent,
@@ -19,6 +22,8 @@ const FORGETS = "query:world.forgets@1";
 const STATUS_COMPACT = "query:world.status@2";
 const CLAIMS_PAGE = "query:world.claims-page@1";
 const DOCUMENTS_PAGE = "query:world.documents-page@1";
+const REVIEWS = "query:world.reviews@1";
+const REVIEW = "world.review";
 const claimPageQuery = z.strictObject({
 	pageIndex: z.number().int().min(0).max(100000).default(0),
 	pageSize: z.union([z.literal(10), z.literal(25), z.literal(50)]).default(10),
@@ -33,6 +38,7 @@ const claimPageQuery = z.strictObject({
 export type WorldAdapterPorts = {
 	claims: Pick<WorldClaims, "status" | "list" | "detail" | "forgets">;
 	documents?: Pick<WorldDocuments, "pageInTransaction">;
+	reviews?: WorldReviews;
 	/** Who the screen shows: bound by the host, never by a request. */
 	context: () => WorldClaimsContext;
 };
@@ -187,13 +193,71 @@ const unavailableText = (what: string, code: string) => {
 	}
 };
 
+function reviewResult(
+	operationId: string,
+	receipt: { id: string; choice: string },
+) {
+	return {
+		receipt,
+		receiptRef: {
+			owner: "world",
+			operationId,
+			digest: sha256Hex(JSON.stringify(receipt)),
+		},
+		resultRefs: [],
+		replay: false,
+	};
+}
+
+function showReviews(result: ReturnType<WorldReviews["listInTransaction"]>) {
+	const display = (claim: (typeof result.items)[number]["left"]) =>
+		`${claim.target}　${claim.predicate}　${contentText(claim.value)}`;
+	const context = (claim: (typeof result.items)[number]["left"]) =>
+		[
+			conditionText(claim.condition),
+			claim.period ? JSON.stringify(claim.period) : "期間の指定なし",
+			originLabels[claim.origin],
+			...claim.originals.map(
+				(source) =>
+					`${sourceText(source.source, source.source.revision)}　${source.quote}`,
+			),
+		].join(" / ");
+	return {
+		revision: 0,
+		data: {
+			items: result.items.map((item) => ({
+				id: item.id,
+				expect: item.expect,
+				classification:
+					item.classification === "duplicate" ? "重複の候補" : "矛盾の候補",
+				left: display(item.left),
+				right: display(item.right),
+				leftEvidence: context(item.left),
+				rightEvidence: context(item.right),
+			})),
+			complete: result.complete,
+			...(!result.complete
+				? {
+						unavailableText:
+							"点検対象が未設定か、読み取れた範囲の一部を表示しています。",
+					}
+				: {}),
+		},
+	};
+}
+
 /** What the World adapter offers, without the domain (bundle checks, evaluation). View only: no operation. */
 export const describeWorldAdapter = () => ({
 	owner: "world",
 	operations: new Map<
 		string,
 		{ inputSchemaRef: string; effect: "read" | "write" }
-	>(),
+	>([
+		[
+			REVIEW,
+			{ inputSchemaRef: "schema:world-review-choice@1", effect: "write" },
+		],
+	]),
 	queries: new Set([
 		STATUS,
 		CLAIMS,
@@ -201,6 +265,7 @@ export const describeWorldAdapter = () => ({
 		STATUS_COMPACT,
 		CLAIMS_PAGE,
 		DOCUMENTS_PAGE,
+		REVIEWS,
 	]),
 	inputAdapters: new Map(),
 	projections: new Set<string>(),
@@ -224,16 +289,55 @@ export function createWorldAdapter(
 		describe: describeWorldAdapter,
 		availableInTransaction: () => lookup() !== undefined,
 		snapshotInTransaction: () => ({ items: [] }),
-		// View only: there is no operation to run and no receipt to read.
-		invokeInTransaction() {
-			throw new Error("capability_unavailable");
+		invokeInTransaction(tx, request) {
+			const port = lookup();
+			const ctx = port?.context();
+			if (
+				request.origin.kind !== "ui" ||
+				request.operationName !== REVIEW ||
+				!port?.reviews ||
+				ctx?.scopeKeys.length !== 1
+			)
+				throw new Error("capability_unavailable");
+			const receipt = port.reviews.reviewInTransaction(
+				tx,
+				{
+					principal: ctx.principal,
+					scopeKey: ctx.scopeKeys[0]!,
+				},
+				request.input,
+				request.requestId,
+			);
+			return reviewResult(request.requestId, receipt);
 		},
-		readInTransaction: () => null,
+		readInTransaction(tx, operationId) {
+			const port = lookup();
+			const ctx = port?.context();
+			if (!port?.reviews || ctx?.scopeKeys.length !== 1) return null;
+			const receipt = port.reviews.receiptInTransaction(
+				tx,
+				{
+					principal: ctx.principal,
+					scopeKey: ctx.scopeKeys[0]!,
+				},
+				operationId,
+			);
+			return receipt ? reviewResult(operationId, receipt) : null;
+		},
 		sourceInTransaction(tx, query, _target, params) {
 			const ports = lookup();
 			if (!ports) return null;
 			const ctx = ports.context();
 			switch (query) {
+				case REVIEWS:
+					return ports.reviews && ctx.scopeKeys.length === 1
+						? showReviews(
+								ports.reviews.listInTransaction(tx, {
+									principal: ctx.principal,
+									scopeKey: ctx.scopeKeys[0]!,
+								}),
+							)
+						: null;
 				case STATUS_COMPACT: {
 					const status = ports.claims.status(ctx);
 					const online = status.enabled && status.usable && status.gateOpen;

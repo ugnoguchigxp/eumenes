@@ -21,27 +21,11 @@ export type ObservedResult = {
 /** The sources whose results memory keeps, with the label their evidence is shown under. */
 export type ObservedSources = ReadonlyMap<string, string>;
 
-export type ObservedResultVisibility = (
-	db: Database,
-	source: string,
-	resultId: string,
-) => boolean;
-
 export function observedResultAccess(
 	observedSources: ObservedSources,
 	scoped: CurationDeps["scoped"],
-	resultVisible?: ObservedResultVisibility,
 ) {
-	const visible = (db: Database, item: StateItem) =>
-		!resultVisible ||
-		item.evidence.every(
-			(ref) =>
-				ref.kind !== "result" ||
-				!observedSources.has(ref.namespace) ||
-				resultVisible(db, ref.namespace, ref.id),
-		);
 	return {
-		visible,
 		stateItems(
 			db: Database,
 			includeInactive: boolean,
@@ -54,7 +38,7 @@ export function observedResultAccess(
 				suppressed,
 			});
 			if (result.status !== "ok") throw new Error("memory_blocked");
-			return result.items.filter((item) => visible(db, item));
+			return result.items;
 		},
 		/** Revocation needs exact scoped identities even with learning off and after visibility was withdrawn. */
 		observedResultItemsInTransaction(db: Database, source: string) {

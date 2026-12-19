@@ -159,6 +159,7 @@ export function createResubmit(deps: DialogueDeps) {
 			deadlineAtMs,
 		);
 		insert(db, next);
+		deps.steward?.preemptLocalCurationInTransaction?.(db);
 		bindTextAnswerAuthority(deps, db, next, requestId);
 		// The input and its new answer are one exchange (memory pairs a run's messages).
 		conversation.moveToRunInTransaction(db, messageId, runId);

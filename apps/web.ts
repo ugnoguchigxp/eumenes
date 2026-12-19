@@ -11,11 +11,6 @@ export const appWebAdapterLoaders: ReadonlyArray<{
 	load: () => Promise<WebArtifactAdapter>;
 }> = [
 	{
-		adapterRef: "adapter:web-blender@1",
-		load: async () =>
-			(await import("./web-blender/web/toolchain-adapter")).blenderWebAdapter,
-	},
-	{
 		adapterRef: "adapter:othello@1",
 		load: async () =>
 			(await import("./othello/web/toolchain-adapter")).othelloWebAdapter,
@@ -37,7 +32,6 @@ export const appWebAdapterLoaders: ReadonlyArray<{
  * (the duel's screen keeps no saved state the conversation changes).
  */
 export const appChangeRoots: readonly string[] = [
-	"web-blender",
 	othelloQueryRoot,
 	chessQueryRoot,
 ];

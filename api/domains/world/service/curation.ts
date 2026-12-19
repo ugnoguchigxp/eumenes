@@ -1,8 +1,10 @@
 import type { Database } from "bun:sqlite";
 import type { ScopeRef } from "eumenes-world-model";
 import {
+	extractBacklog,
 	listExtractEventsByIds,
 	listOpenExtractEvents,
+	openExtractConversations,
 	settleExtractEvent,
 } from "../repository/extraction";
 import { createAdoption } from "./curation-adopt";
@@ -29,6 +31,14 @@ export function createWorldCuration(options: CurationOptions) {
 	const forget = createForget(ctx);
 
 	return {
+		pendingConversationsInTransaction(db: Database, scope: ScopeRef) {
+			return openExtractConversations(
+				db,
+				scope.principal,
+				scope.scopeKey,
+				ctx.entityDigest(db, scope),
+			);
+		},
 		/**
 		 * Received, unsettled events the steward may curate now, oldest first: not held (a window
 		 * that was held is offered again only after the entities changed) and with a known conversation
@@ -57,6 +67,23 @@ export function createWorldCuration(options: CurationOptions) {
 		},
 
 		prepareCurationInTransaction: createPrepare(ctx),
+		backlogInTransaction(
+			db: Database,
+			scope: ScopeRef,
+			conversationId?: string,
+		) {
+			const { count, oldest } = extractBacklog(
+				db,
+				scope.principal,
+				scope.scopeKey,
+				ctx.entityDigest(db, scope),
+				conversationId,
+			);
+			return {
+				count,
+				oldestAt: oldest === null ? null : new Date(oldest).toISOString(),
+			};
+		},
 		settleCurationInTransaction: createSettle(ctx, adoption),
 
 		/**

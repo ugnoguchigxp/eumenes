@@ -24,10 +24,15 @@ const versions = {
 export const kakudoToolVersions = versions;
 
 const quantiles = { p50: z.number().nullable(), p80: z.number().nullable() };
-const missingInput = z.strictObject({
+const missingInput = z.object({
 	field: z.string(),
 	reason: z.string(),
-	choices: z.array(project),
+	choices: z.array(
+		z.object({
+			id: projectId,
+			name: z.string().trim().min(1).max(160),
+		}),
+	),
 });
 function envelope<V extends string, D extends z.ZodType>(version: V, data: D) {
 	const common = {
@@ -40,12 +45,12 @@ function envelope<V extends string, D extends z.ZodType>(version: V, data: D) {
 		}),
 	};
 	return z.discriminatedUnion("status", [
-		z.strictObject({
+		z.object({
 			...common,
 			status: z.literal("needs_input"),
 			data: z.null(),
 		}),
-		z.strictObject({
+		z.object({
 			...common,
 			status: z.enum(["complete", "conditional", "partial"]),
 			data,
@@ -57,11 +62,12 @@ const reportedCommand = z.looseObject({
 	command: z.string(),
 	args_file: z.string().nullable(),
 });
-const testPlanData = z.strictObject({
+const testPlanData = z.object({
 	projectId,
 	projectName: z.string(),
+	artifactId: z.string().nullable().optional(),
 	plannedTime: z
-		.strictObject({
+		.object({
 			...quantiles,
 			withinBudgetProbability: z.number().min(0).max(1).nullable(),
 			testsWithHistory: z.number().int().nonnegative(),
@@ -90,13 +96,13 @@ const testPlanData = z.strictObject({
 		pytestArgs: z.string().nullable(),
 	}),
 });
-const effortData = z.strictObject({
+const effortData = z.object({
 	wbs: z.array(z.looseObject({ id: z.string() })),
-	acceptedPersonDays: z.strictObject(quantiles),
-	completionCalendarDays: z.strictObject(quantiles),
+	acceptedPersonDays: z.object(quantiles),
+	completionCalendarDays: z.object(quantiles),
 	acceptanceRate: z.number().min(0).max(1),
 });
-const sloData = z.strictObject({
+const sloData = z.object({
 	p95Ms: z.number().nullable(),
 	sloLimitRps: z.number().nullable(),
 	serviceLimitMs: z.number(),

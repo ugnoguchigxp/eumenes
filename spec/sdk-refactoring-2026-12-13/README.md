@@ -77,4 +77,4 @@ flowchart TB
 
 [従来の A・B・C 分担](../agent-reliability-implementation-plan-2026-12-12.md)は[統合記録](../verification/agent-reliability/V1.md)と[再レビュー](../verification/agent-reliability/V1/review.md)まで確認した。登録目標の固定試験の結果を Agenda 全体に広げない。3D の限定試用、[World の正式比較](../verification/agent-reliability/PW4.md)と[新規接続](../verification/agent-reliability/PW5.md)、Live の実伝達等の未判定を引き継ぐ。これらの再開時は該当ファイルの担当を先に照合する。
 
-[専用エージェントの記憶共有](../dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)、[アプリ分離](../apps-separation-2026-12-06.md)、[依存規則](../../docs/domains.md)を維持する。Curiosity の初回受入では[既存案](../curiosity-integration-2026-12-13.md)の基準版を保ち、SDK 更新との同時採用を避ける。
+[専用エージェントの記憶共有](../.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)、[アプリ分離](../apps-separation-2026-12-06.md)、[依存規則](../../docs/domains.md)を維持する。Curiosity の初回受入では[既存案](../curiosity-integration-2026-12-13.md)の基準版を保ち、SDK 更新との同時採用を避ける。

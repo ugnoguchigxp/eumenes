@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
-import type { WorkKind, SourceRef, ReviewOutcome } from "../contracts";
+import type { WorkKind, SourceRef } from "../contracts";
 
 export const migrations: readonly Migration[] = [
 	{
@@ -47,23 +47,23 @@ ALTER TABLE collaboration_works ADD COLUMN offer_json TEXT;`,
 		sql: `UPDATE collaboration_works SET ended=1, busy_run_id=NULL
 WHERE kind='task' AND ended=0;`,
 	},
+	{
+		id: "collaboration/0006-retire-pipeline",
+		after: ["collaboration/0005-retire-task-works"],
+		// 手順の共同編集 was removed on 2026-12-19: its drafts go (sources and receipts cascade),
+		// and so do the columns only its drafts and reviews used.
+		sql: `DELETE FROM collaboration_works WHERE kind='pipeline';
+ALTER TABLE collaboration_works DROP COLUMN title;
+ALTER TABLE collaboration_works DROP COLUMN document_json;
+ALTER TABLE collaboration_works DROP COLUMN rejected_json;
+ALTER TABLE collaboration_works DROP COLUMN review_json;`,
+	},
 ];
-export type ReviewRow = {
-	id: string;
-	revision: number;
-	epoch: number;
-	runId: string;
-	jobId: string;
-	conditions?: string;
-	outcome?: ReviewOutcome;
-};
 export type WorkRow = {
 	id: string;
 	session_id: string;
 	kind: WorkKind;
 	revision: number;
-	title: string;
-	document_json: string | null;
 	source_json: string | null;
 	busy_run_id: string | null;
 	ended: number;
@@ -73,8 +73,6 @@ export type WorkRow = {
 	child_epoch: number | null;
 	child_digest: string | null;
 	child_json: string | null;
-	rejected_json: string | null;
-	review_json: string | null;
 	last_answer_message_id: string | null;
 	last_start_message_id: string | null;
 	created_at: number;
@@ -98,18 +96,6 @@ export const pending = (db: Database) =>
 		.all();
 export const sourceRef = (row: WorkRow): SourceRef | null =>
 	row.source_json ? JSON.parse(row.source_json) : null;
-export const reviewOf = (row: WorkRow): ReviewRow | null =>
-	row.review_json ? JSON.parse(row.review_json) : null;
-export function writeReview(
-	db: Database,
-	workId: string,
-	review: ReviewRow | null,
-) {
-	db.query("UPDATE collaboration_works SET review_json=? WHERE id=?").run(
-		review ? JSON.stringify(review) : null,
-		workId,
-	);
-}
 export const sources = (db: Database, workId: string) =>
 	db
 		.query<{ message_id: string; run_id: string; digest: string }, [string]>(

@@ -138,6 +138,30 @@ export async function createFakeWorld(
 	};
 
 	const curation: StewardWorldCuration = {
+		pendingConversationsInTransaction(db) {
+			const rows = db
+				.query(
+					"SELECT DISTINCT conversation_id AS id FROM fake_world_event WHERE state='received' AND held=0",
+				)
+				.all() as Array<{ id: string }>;
+			return rows.map(({ id }) => id);
+		},
+		backlogInTransaction(db, scope, conversationId) {
+			const pending = curation.pendingEventsInTransaction(
+				db,
+				scope,
+				Number.MAX_SAFE_INTEGER,
+				conversationId,
+			);
+			const first = pending[0];
+			return {
+				count: pending.length,
+				oldestAt: first
+					? (conversation.messageInTransaction(db, first.messageId)?.message
+							.createdAt ?? null)
+					: null,
+			};
+		},
 		pendingEventsInTransaction(db, _scope, limit, conversationId) {
 			return db
 				.query(

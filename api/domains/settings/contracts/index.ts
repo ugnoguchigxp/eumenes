@@ -392,6 +392,22 @@ export const settingsSchema = z
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})
 			.strict(),
+		/** Separate LARM selection for World extraction, graph review and history topics. */
+		curationLarmProfile: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.nullable()
+			.optional(),
+		/** Server-owned fence for changes to the local curation connection or profile. */
+		curationLarmEpoch: z.number().int().nonnegative().optional(),
+		historyTopicCuration: z
+			.strictObject({
+				conversationId: z.string().min(1).max(240),
+				backfillFrom: z.iso.datetime().optional(),
+			})
+			.optional(),
 		world: z
 			.object({
 				/**
@@ -404,6 +420,13 @@ export const settingsSchema = z
 				 * Read on each request: a change applies to the next World curation.
 				 */
 				curationResourceId: z.uuid().nullable().default(null),
+				localCuration: z.boolean().optional(),
+				localCurationConversationId: z.string().min(1).max(240).optional(),
+				reviewSubjects: z
+					.array(z.string().min(1).max(240))
+					.min(1)
+					.max(10)
+					.optional(),
 			})
 			.strict()
 			.default({ enabled: false, curationResourceId: null }),

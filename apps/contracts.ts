@@ -9,9 +9,6 @@ import type { ObservedResult } from "../api/domains/memory";
  * What an app on Eumenes receives from the host: the conversation's notice input, and memory's record of a result
  * its screen observed. Apps import only this from outside their own directory (besides the host's public entries).
  */
-export type ModelArchive = ReturnType<
-	typeof import("../api/domains/parametric3d").createModelArchive
->;
 export type AppDialogue = {
 	notify(notice: Notice): Promise<unknown>;
 	notifyInTransaction(db: Database, notice: Notice): unknown;

@@ -27,6 +27,78 @@ const TOOL_ERRORS = new Set([
 	"execution_failed",
 	"result_too_large",
 ]);
+const MAX_TOOL_PAGES = 10;
+const RECONNECT_DELAYS_MS = [3_000, 10_000, 30_000] as const;
+const MAX_ISSUES = 8;
+const MAX_ISSUE_TEXT = 80;
+const SAFE_ISSUE_TOKEN = /^[a-zA-Z0-9._\-[\]]+$/;
+
+export type KakudoIssue = { path: string; reason: string };
+
+export class KakudoToolError extends Error {
+	readonly issues?: readonly KakudoIssue[];
+	constructor(code: string, issues?: readonly KakudoIssue[]) {
+		super(code);
+		this.name = "KakudoToolError";
+		if (issues?.length) this.issues = issues;
+	}
+}
+
+function sanitizeIssueText(value: unknown, fallback: string) {
+	if (typeof value !== "string") return fallback;
+	const trimmed = value.trim().slice(0, MAX_ISSUE_TEXT);
+	return trimmed && SAFE_ISSUE_TOKEN.test(trimmed) ? trimmed : fallback;
+}
+
+function parseInvalidInputError(text: string): KakudoToolError | undefined {
+	if (!text.startsWith("{")) return undefined;
+	try {
+		const parsed: unknown = JSON.parse(text);
+		if (
+			!parsed ||
+			typeof parsed !== "object" ||
+			Array.isArray(parsed) ||
+			(parsed as { reason?: unknown }).reason !== "invalid_input"
+		)
+			return undefined;
+		const fields = (parsed as { fields?: unknown }).fields;
+		const issues: KakudoIssue[] = Array.isArray(fields)
+			? fields.slice(0, MAX_ISSUES).flatMap((field) => {
+					if (!field || typeof field !== "object" || Array.isArray(field))
+						return [];
+					const record = field as { path?: unknown; type?: unknown };
+					return [
+						{
+							path: sanitizeIssueText(record.path, "inputs"),
+							reason: sanitizeIssueText(record.type, "invalid_input"),
+						},
+					];
+				})
+			: [];
+		return new KakudoToolError("kakudo_invalid_input", issues);
+	} catch {
+		return undefined;
+	}
+}
+
+async function listAllTools(candidate: Client) {
+	const tools: Awaited<ReturnType<Client["listTools"]>>["tools"] = [];
+	const seenCursors = new Set<string>();
+	let cursor: string | undefined;
+	for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+		const result = await candidate.listTools(cursor ? { cursor } : {}, {
+			timeout: 5_000,
+		});
+		tools.push(...result.tools);
+		if (!result.nextCursor) return tools;
+		if (seenCursors.has(result.nextCursor))
+			throw new Error("kakudo_contract_mismatch");
+		seenCursors.add(result.nextCursor);
+		cursor = result.nextCursor;
+	}
+	throw new Error("kakudo_contract_mismatch");
+}
+
 const absolutePath = z.string().refine(isAbsolute);
 const configSchema = z.strictObject({
 	kakudoRoot: absolutePath,
@@ -48,9 +120,26 @@ export async function openKakudoClient(configPath: string) {
 	let live: Client | undefined;
 	let opening: Promise<void> | undefined;
 	let transport: StdioClientTransport | undefined;
-	let timer: ReturnType<typeof setInterval> | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let started = false;
 	let closed = false;
 	let failure: string | undefined;
+	let failureKey: string | undefined;
+	let reconnectAttempt = 0;
+
+	function scheduleReconnect() {
+		if (!started || closed || live || timer) return;
+		const delay =
+			RECONNECT_DELAYS_MS[
+				Math.min(reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
+			]!;
+		reconnectAttempt += 1;
+		timer = setTimeout(() => {
+			timer = undefined;
+			ensureConnection();
+		}, delay);
+		timer.unref();
+	}
 
 	async function connect() {
 		const candidate = new Client({ name: "eumenes-kakudo", version: "1" });
@@ -62,33 +151,74 @@ export async function openKakudoClient(configPath: string) {
 		});
 		transport = next;
 		candidate.onclose = () => {
-			if (live === candidate) live = undefined;
+			if (live === candidate) {
+				log.warn("kakudo.disconnected");
+				live = undefined;
+				failure = undefined;
+				failureKey = undefined;
+				reconnectAttempt = 0;
+				scheduleReconnect();
+			}
 		};
+		let diagnostics:
+			| {
+					toolCount: number;
+					missingTools?: string;
+					mismatchedTools?: string;
+					duplicateTools?: string;
+			  }
+			| undefined;
 		try {
 			await candidate.connect(next, { timeout: 5_000 });
-			const { tools, nextCursor } = await candidate.listTools(
-				{},
-				{ timeout: 5_000 },
-			);
+			const tools = await listAllTools(candidate);
+			const byName = new Map<string, (typeof tools)[number]>();
+			const duplicateNames = new Set<string>();
+			for (const tool of tools) {
+				if (byName.has(tool.name)) duplicateNames.add(tool.name);
+				else byName.set(tool.name, tool);
+			}
+			const missingTools: string[] = [];
+			const mismatchedTools: string[] = [];
+			for (const name of toolNames) {
+				const tool = byName.get(name);
+				if (!tool) {
+					missingTools.push(name);
+					continue;
+				}
+				const expected =
+					kakudoToolVersions[name as keyof typeof kakudoToolVersions];
+				if (
+					(
+						tool.outputSchema?.properties?.schemaVersion as
+							{ const?: string } | undefined
+					)?.const !== expected
+				)
+					mismatchedTools.push(name);
+			}
 			if (
-				nextCursor ||
-				tools.length !== toolNames.length ||
-				toolNames.some((name) => {
-					const output = tools.find((tool) => tool.name === name)?.outputSchema;
-					const expected =
-						kakudoToolVersions[name as keyof typeof kakudoToolVersions];
-					return (
-						(
-							output?.properties?.schemaVersion as
-								{ const?: string } | undefined
-						)?.const !== expected
-					);
-				})
-			)
+				missingTools.length ||
+				mismatchedTools.length ||
+				duplicateNames.size
+			) {
+				diagnostics = {
+					toolCount: tools.length,
+					...(missingTools.length
+						? { missingTools: missingTools.join(",") }
+						: {}),
+					...(mismatchedTools.length
+						? { mismatchedTools: mismatchedTools.join(",") }
+						: {}),
+					...(duplicateNames.size
+						? { duplicateTools: [...duplicateNames].join(",") }
+						: {}),
+				};
 				throw new Error("kakudo_contract_mismatch");
+			}
 			if (!closed && transport === next) {
 				live = candidate;
 				failure = undefined;
+				failureKey = undefined;
+				reconnectAttempt = 0;
 				log.info("kakudo.ready", { count: tools.length });
 			}
 		} catch (error) {
@@ -96,9 +226,14 @@ export async function openKakudoClient(configPath: string) {
 				error instanceof Error && error.message === "kakudo_contract_mismatch"
 					? error.message
 					: "kakudo_unavailable";
-			if (!closed && failure !== code)
-				log.warn("kakudo.connection_failed", { reason: code });
+			const nextKey = `${code}|${diagnostics?.toolCount ?? ""}|${diagnostics?.missingTools ?? ""}|${diagnostics?.mismatchedTools ?? ""}|${diagnostics?.duplicateTools ?? ""}`;
+			if (!closed && failureKey !== nextKey)
+				log.warn("kakudo.connection_failed", {
+					reason: code,
+					...diagnostics,
+				});
 			failure = code;
+			failureKey = nextKey;
 		} finally {
 			if (live !== candidate) await candidate.close().catch(() => {});
 		}
@@ -108,6 +243,7 @@ export async function openKakudoClient(configPath: string) {
 		if (!closed && !live && !opening) {
 			opening = connect().finally(() => {
 				opening = undefined;
+				if (!closed && !live) scheduleReconnect();
 			});
 		}
 	}
@@ -145,9 +281,10 @@ export async function openKakudoClient(configPath: string) {
 		if (response.isError) {
 			const content = response.content[0];
 			const code = content?.type === "text" ? content.text : "";
-			throw new Error(
-				TOOL_ERRORS.has(code) ? `kakudo_${code}` : "kakudo_call_failed",
-			);
+			if (TOOL_ERRORS.has(code)) throw new Error(`kakudo_${code}`);
+			const detailed = parseInvalidInputError(code);
+			if (detailed) throw detailed;
+			throw new Error("kakudo_call_failed");
 		}
 		const parsed = output.safeParse(response.structuredContent);
 		if (!parsed.success) throw new Error("kakudo_contract_mismatch");
@@ -166,14 +303,16 @@ export async function openKakudoClient(configPath: string) {
 	return {
 		port,
 		start() {
-			if (timer || closed) return;
+			if (started || closed) return;
+			started = true;
 			ensureConnection();
-			timer = setInterval(ensureConnection, 3_000);
-			timer.unref();
 		},
 		async close() {
 			closed = true;
-			if (timer) clearInterval(timer);
+			if (timer) {
+				clearTimeout(timer);
+				timer = undefined;
+			}
 			await transport?.close();
 			await opening;
 			live = undefined;

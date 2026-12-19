@@ -26,11 +26,6 @@ export type HarnessOptions = {
 	>;
 	/** A real memory service (its journal in the harness directory): what the conversation's `## Memory` shows. */
 	memory?: boolean;
-	personModel?: (
-		messages: import("../../domains/inference/contracts").Messages,
-		signal: AbortSignal,
-		options?: import("../../domains/larm").LarmCallOptions,
-	) => unknown;
 	beforeMemoryRecovery?(input: {
 		store: import("../../infrastructure/sqlite").SqliteStore;
 		memory: import("../../domains/memory").MemoryService;
@@ -95,18 +90,11 @@ export type HarnessOptions = {
 		signal: AbortSignal | undefined,
 		options: Parameters<LarmPort["answer"]>[2],
 	) => unknown | Promise<unknown>;
-	reviewSubagent?: (
-		messages: import("../../domains/inference/contracts").Messages,
-		signal: AbortSignal | undefined,
-		options: Parameters<LarmPort["answer"]>[2],
-	) => unknown | Promise<unknown>;
 	embed?: import("./toolchain-vectors").Embed;
 	musicGateway?: () => LarmPlayground;
 	imageGateway?: () => LarmPlayground;
 	observeGeneratedImages?: boolean;
 	uiCompositions?: boolean;
-	/** The parametric 3D studio (screen-bound session toolchain) on the real Forma CLI. */
-	parametric3d?: boolean;
 	scratch?: import("../../domains/scratch").ScratchStore;
 	markdown?: import("../../domains/markdown").ArchivePort;
 	routeTool?: string;

@@ -133,7 +133,7 @@ bundleには公開する役割、操作、受領結果とArtifactを記述する
    | `outputSchemaRef`・`resultProjectionRef` | domainの結果schemaと会話回答用projection |
    | `artifactRevisionId` | 表示に使うartifact。toolchainの値と一致させる |
    | `timeLimits`（任意・sessionだけ） | 長い思考や長い生成に時間のかかる担当の時間。`runMs`（専門担当に渡ってからrunが終わるまで）・`turnMs`（専門担当の1ターン）・`inferenceMs`（推論1回）。各10秒〜60分で `inferenceMs ≤ turnMs ≤ runMs`。書かなければ既定（run 180秒・1ターン120秒・推論はLARM 120秒／クラウドは出力が60秒途絶えるまで・全体は依頼の期限まで。`inferenceMs` を書くと開始からの上限になる）。値はbundleにだけ書く（[設計](../spec/.archived/toolchain-time-limits-design-2026-10-18.md)） |
-   | `session`（sessionだけ） | `targetSchemaRef`（任意・開始できる保存項目の候補）と `screenBound`（任意・`true`）。`screenBound` の担当は、その画面から送った発言を会話エージェントを経ずに受け、画面から離れた発言では中断する。会話に戻るボタンは出さない（利用者は画面を閉じて戻る）。`conversationHandoff` は付けない（[設計](../spec/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §4.4） |
+   | `session`（sessionだけ） | `targetSchemaRef`（任意・開始できる保存項目の候補）と `screenBound`（任意・`true`）。`screenBound` の担当は、その画面から送った発言を会話エージェントを経ずに受け、画面から離れた発言では中断する。会話に戻るボタンは出さない（利用者は画面を閉じて戻る）。`conversationHandoff` は付けない（[設計](../spec/.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §4.4） |
    | `questions`（任意） | command担当が確認質問に使える回答schema。`builtin:answerText`（自由文）は常に使えるので書かない。対象選択の質問は `choiceField` に候補で埋めるfieldを書き、候補はadapterの `choicesInTransaction` がhostのデータから出す（モデルは候補を作らない） |
 
 5. **artifactを書く**:
@@ -668,7 +668,7 @@ export const archiveBuiltins: Definition[] = [
 
 ## 専門担当（session 型）の共通の振る舞い
 
-[設計](../spec/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)。bundle の profile・SKILL に書かずに host が全担当へ与えるもの:
+[設計](../spec/.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)。bundle の profile・SKILL に書かずに host が全担当へ与えるもの:
 
 | 項目 | 内容 |
 | --- | --- |

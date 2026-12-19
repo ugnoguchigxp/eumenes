@@ -599,3 +599,78 @@ test("one persistent search per conversation: a new list replaces all old candid
 	expect(slots).toHaveLength(1);
 	expect(JSON.parse(slots[0]!.search_json).candidates).toEqual([]);
 });
+
+test("talk-work passes previous completed instant inputs and forwards safe parse issues", async () => {
+	const strictInstant: ToolchainCard = {
+		...INSTANT,
+		instant: {
+			...INSTANT.instant!,
+			parse: (args) =>
+				typeof (args as { city?: unknown })?.city === "string" &&
+				(args as { city: string }).city.length > 0
+					? { ok: true, value: args as Record<string, unknown> }
+					: {
+							ok: false,
+							issues: [{ path: "city", reason: "invalid_type" }],
+						},
+		},
+	};
+	h = await setup({
+		conversationAgent: handing,
+		cards: [IMAGE, strictInstant],
+	});
+	h.state.steps.push(
+		find("時刻を知る"),
+		delegate(strictInstant.id, "東京の今の時刻"),
+		choice({ choice: strictInstant.id, inputs: { city: "東京" } }),
+		delegate(strictInstant.id, "同じ条件でもう一度確認"),
+		choice({ choice: strictInstant.id, inputs: { city: "" } }),
+		{ text: "都市名を確認できませんでした。" },
+	);
+	await h.say("教えて");
+	const calls = h.state.calls;
+	// Second fill call in the same turn receives the first completed instant inputs.
+	const secondFillCall = calls.at(-2)!;
+	expect(
+		secondFillCall.messages.some((m) =>
+			m.content.includes("Previous calculation inputs"),
+		) ||
+			secondFillCall.messages.some((m) => m.content.includes('"city":"東京"')),
+	).toBe(true);
+	const toolReply = toolResults(calls.at(-1)!).at(-1);
+	expect(toolReply).toMatchObject({
+		answered: false,
+		issues: [{ path: "inputs.city", reason: "invalid_type" }],
+	});
+	expect(String(toolReply?.code)).toContain("inputs.city");
+});
+
+test("talk-work inherits completed instant inputs from previous turn via workHistory", async () => {
+	const { agency } = agencyOf();
+	h = await setup({
+		conversationAgent: handing,
+		agency: {
+			...agency,
+			assignWorkInTransaction: () => ({ status: "unavailable" as const }),
+		},
+	});
+	h.state.steps.push(
+		choice({ choice: "reply" }),
+		find("時刻を知る"),
+		delegate(INSTANT.id, "東京の今の時刻"),
+		choice({ choice: INSTANT.id, inputs: { city: "東京" } }),
+		{ text: "東京はいま12時です。" },
+	);
+	await h.say("東京の時刻を教えて");
+	h.state.steps.push(
+		choice({ choice: "reply" }),
+		delegate(INSTANT.id, "同じ条件でもう一度"),
+		choice({ choice: INSTANT.id, inputs: { city: "東京" } }),
+		{ text: "同じく12時です。" },
+	);
+	await h.say("もう一回");
+	const nextTurnFill = h.state.calls.at(-2)!;
+	expect(
+		nextTurnFill.messages.some((m) => m.content.includes('"city":"東京"')),
+	).toBe(true);
+});

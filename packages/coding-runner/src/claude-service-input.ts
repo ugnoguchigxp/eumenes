@@ -1,5 +1,5 @@
 import type { ClaudeEngineInput, runClaudeExecution } from "./claude-engine";
-import type { ClaudeObservation, ClaudeStart } from "./claude-contracts";
+import type { ClaudeLease, ClaudeObservation, ClaudeStart } from "./claude-contracts";
 import type { hostBoot } from "./claude-host-boot";
 import {
 	supervisedTools,
@@ -10,7 +10,7 @@ export type Receipt = {
 	engine?: "codex";
 	spec: Pick<
 		ClaudeStart,
-		"id" | "workId" | "readOnly" | "generation" | "supervised"
+		"id" | "workId" | "readOnly" | "generation" | "supervised" | "projectRun"
 	> & { deadline?: number };
 	digest: string;
 	observation: ClaudeObservation;
@@ -22,6 +22,9 @@ export type Receipt = {
 	inputDigest?: string;
 	/** The Claude CLI process of the execution, once spawned. */
 	processId?: number;
+	/** The recovery and stop authority of a private execution, without its code scope. */
+	privateLease?: ClaudeLease;
+	privateAuthorityDigest?: string;
 };
 
 /** Whether no process, and no process group, has this id any more (EPERM: one exists). */
@@ -40,6 +43,7 @@ export function processGone(pid: number) {
 export type StopTombstone = {
 	stopped: true;
 	supervised?: ClaudeStart["supervised"];
+	privateAuthorityDigest?: string;
 };
 
 export type Active = {

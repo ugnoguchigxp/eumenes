@@ -15,7 +15,7 @@ export function createCollaborationHost(
 	queue: QueueService,
 	schedules?: SchedulerAdapterPorts,
 ) {
-	const works = createCollaborationWorks(Date.now, queue);
+	const works = createCollaborationWorks(Date.now);
 	let taskDiscovery:
 		| {
 				store: import("../../infrastructure/sqlite").SqliteStore;
@@ -32,7 +32,7 @@ export function createCollaborationHost(
 		afterCommit(),
 	);
 	const adapters: DomainAdapter[] = (
-		["pipeline", "interact", "brave", "task"] as const
+		["interact", "brave", "task"] as const
 	).map((kind) => ({
 		...createCollaborationAdapter(
 			kind,

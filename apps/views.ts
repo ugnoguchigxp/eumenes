@@ -1,4 +1,3 @@
-import type { BlenderSnapshot } from "./web-blender/web/view";
 import type { ComponentType } from "react";
 import type { ArtifactRequest } from "@eumenes/artifact-ui/contracts";
 import type { ChessBoardResource } from "./chess/web/view";
@@ -10,7 +9,6 @@ import type { OthelloBoardResource } from "./othello/web/view";
  * title; the library names no app and takes its views, data and actions from here only.
  */
 export const appViews = {
-	"web-blender": { name: "WebBlender", label: "Web Blender" },
 	"othello-board": { name: "OthelloBoard", label: "オセロの盤面" },
 	"chess-board": { name: "ChessBoard", label: "チェスの盤面" },
 	"drop-duel": { name: "DropDuel", label: "ぷにぷにドロップ" },
@@ -21,8 +19,6 @@ type AppViewComponent = ComponentType<{ request: ArtifactRequest }>;
 /** Each app view loads on first use. */
 export const appViewLoaders: Record<AppView, () => Promise<AppViewComponent>> =
 	{
-		"web-blender": () =>
-			import("./web-blender/web/view").then((m) => m.BlenderView),
 		"othello-board": () =>
 			import("./othello/web/view").then((m) => m.OthelloBoardView),
 		"chess-board": () =>
@@ -33,16 +29,10 @@ export const appViewLoaders: Record<AppView, () => Promise<AppViewComponent>> =
 
 /** The data the apps' screens read from their sources. */
 export type AppResource =
-	| BlenderSnapshot
-	| OthelloBoardResource
-	| ChessBoardResource
-	| DropDuelResource;
+	OthelloBoardResource | ChessBoardResource | DropDuelResource;
 
 /** The screen actions the apps' views send (bound to operations in each app's bundle). */
 export type AppAction =
-	| "blender-project"
-	| "blender-review"
-	| "blender-manual"
 	| "othello-move"
 	| "othello-start"
 	| "othello-retry-opponent"

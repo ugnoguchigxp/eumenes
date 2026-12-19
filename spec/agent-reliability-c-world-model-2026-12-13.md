@@ -11,7 +11,7 @@
 | 作業 | 着手条件 | 次に渡すもの |
 | --- | --- | --- |
 | PW1 | A の F0 と並行して現行構成を確認する | `spec/verification/agent-reliability/PW1.md` に設定別の経路、試験専用の接続、未接続箇所をまとめ、A の基準測定に使えるようにする |
-| PW2 | [A の F0](agent-reliability-a-3d-improvement-2026-12-13.md#f0-基準測定と共通の完了条件) で World の比較条件が固定され、PW1 の実経路が判明した後 | 条件ごとの判断の差と、原因を再現できる試験を残す |
+| PW2 | [A の F0](.archived/agent-reliability-a-3d-improvement-2026-12-13.md#f0-基準測定と共通の完了条件) で World の比較条件が固定され、PW1 の実経路が判明した後 | 条件ごとの判断の差と、原因を再現できる試験を残す |
 | PW3 | PW2 で欠陥を再現した箇所に限る | 修正版と回帰結果を残す。再現がなければ根拠を記録し、現行版を PW4 で評価する |
 | PW4 | 評価対象版を確定し、正式比較の前提を確認する | 配布物の互換性、比較結果、製品接続の可否を [B の PW5](agent-reliability-b-agency-integration-2026-12-13.md#pw5-評価を通った範囲で仕事と登録目標へ接続する) と [V1](agent-reliability-b-agency-integration-2026-12-13.md#v1-検証と切り戻し) に渡す |
 

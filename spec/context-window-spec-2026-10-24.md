@@ -253,7 +253,7 @@ tool定義は全生成・全段階で同じ一組とし、推定2,000 token以�
 - 切替の間の利用者の発言は専門担当へ直接届く（`dialogue/service/specialist-intake.ts`）。専門担当へ渡した時点で、その発言を処理済みにする（§8.2）。会話エージェントのA2には入れない。
 - 受付から処理までの間にsessionが終わった場合は、現行の`addresseeMatches`と同じく、宛先が一致しない発言を会話エージェントの未処理の発言として扱う。
 - 切替の間の発言も出来事として`log`に残す。専門担当の発言は`said`（`by: specialist`、toolchainのID付き）とする。会話エージェントは、切替が終わった後にそれまでの流れを知っている。
-- 改訂（2026-12-09、[専用エージェントの記憶の共有](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §4.1・§4.4）: 担当が受けた発言を会話エージェントから外す仕組みは、記憶の印（`specialist_dialogue`）ではなく dialogue の宛先の記録 `dialogue_session_messages` になる。新しい発言は記憶から外さない。`session.screenBound` の担当では、送信時の画面が宛先を決め、`addresseeMatches` は `{ screen: artifactRevisionId }` の形も照合する（結果の session がその画面の担当なら一致）。担当は1発言だけを会話エージェントへ渡せる（`pass`。session は active のまま）。
+- 改訂（2026-12-09、[専用エージェントの記憶の共有](.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §4.1・§4.4）: 担当が受けた発言を会話エージェントから外す仕組みは、記憶の印（`specialist_dialogue`）ではなく dialogue の宛先の記録 `dialogue_session_messages` になる。新しい発言は記憶から外さない。`session.screenBound` の担当では、送信時の画面が宛先を決め、`addresseeMatches` は `{ screen: artifactRevisionId }` の形も照合する（結果の session がその画面の担当なら一致）。担当は1発言だけを会話エージェントへ渡せる（`pass`。session は active のまま）。
 
 ## 7. 予算と作業領域
 

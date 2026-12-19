@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { ScopeRef } from "eumenes-world-model";
 import { sha256Hex } from "../../../infrastructure/digest";
+import { invalidateReviews } from "./reviews";
 
 export const workingSetMigration = `
 CREATE TABLE world_host_use_exclusion (
@@ -56,14 +57,19 @@ export function setExcluded(
 	excluded: boolean,
 ) {
 	if (!db.inTransaction) throw new Error("transaction_required");
-	if (excluded)
-		db.query(
-			"INSERT OR IGNORE INTO world_host_use_exclusion(principal,scope_key,kind,id,revision) VALUES(?,?,?,?,?)",
-		).run(scope.principal, scope.scopeKey, ref.kind, ref.id, ref.revision);
-	else
-		db.query(
-			"DELETE FROM world_host_use_exclusion WHERE principal=? AND scope_key=? AND kind=? AND id=? AND revision=?",
-		).run(scope.principal, scope.scopeKey, ref.kind, ref.id, ref.revision);
+	const changed = excluded
+		? db
+				.query(
+					"INSERT OR IGNORE INTO world_host_use_exclusion(principal,scope_key,kind,id,revision) VALUES(?,?,?,?,?)",
+				)
+				.run(scope.principal, scope.scopeKey, ref.kind, ref.id, ref.revision)
+		: db
+				.query(
+					"DELETE FROM world_host_use_exclusion WHERE principal=? AND scope_key=? AND kind=? AND id=? AND revision=?",
+				)
+				.run(scope.principal, scope.scopeKey, ref.kind, ref.id, ref.revision);
+	if (changed.changes && ref.kind === "claim")
+		invalidateReviews(db, scope, ref.id);
 }
 
 /** Owner inventory: archived material is still stored, withdrawn material is never restorable here. */

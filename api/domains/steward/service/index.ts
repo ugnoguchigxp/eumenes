@@ -1,6 +1,7 @@
 import { createActivity } from "./activity";
 import { createInbox } from "./inbox";
 import { createKick } from "./kick";
+import { createLocalCuration } from "./local-curation";
 import { listDecisions } from "../repository";
 import { createUnitHandler } from "./units";
 import { createWake } from "./wake";
@@ -15,9 +16,10 @@ export { createWorldView } from "./world-view";
  */
 export function createStewardService(deps: StewardDeps) {
 	const wake = createWake(deps);
-	const kick = createKick(deps, wake);
-	const inbox = createInbox(deps, kick);
-	const { handler } = createUnitHandler(deps, kick, wake);
+	const local = createLocalCuration(deps, wake);
+	const kick = createKick(deps, wake, local);
+	const inbox = createInbox(deps, kick, local);
+	const { handler } = createUnitHandler(deps, kick, wake, local);
 	const { activity, errorReport } = createActivity(deps);
 	deps.memory.registerForgetPurge((db, purged) => inbox.purge(db, purged));
 	return {
@@ -28,6 +30,48 @@ export function createStewardService(deps: StewardDeps) {
 		 * (startup).
 		 */
 		kickInTransaction: kick.kickInTransaction,
+		preemptLocalCurationInTransaction: local.preempt,
+		localCurationRouteChangedInTransaction: local.routeChanged,
+		localCurationStatus() {
+			return deps.store.readSnapshot((db) => {
+				const { world } = deps;
+				const topics = deps.localTopics?.();
+				const review = deps.localReview?.();
+				const extraction =
+					world && deps.localWorldRoute?.()
+						? world.curation.backlogInTransaction(
+								db,
+								world.scope,
+								deps.localWorldConversation?.(),
+							)
+						: null;
+				const history = topics
+					? deps.conversation.topics.backlog(
+							db,
+							topics.conversationId,
+							topics.backfillFrom,
+						)
+					: null;
+				const status = local.availability.status();
+				const active = local.open(db) !== null;
+				const reason =
+					!extraction && !history && !review
+						? "disabled"
+						: status.reason === "ready" && !active && local.busy(db)
+							? "foreground_busy"
+							: status.reason;
+				return {
+					...status,
+					reason,
+					active,
+					extraction,
+					history,
+					uncheckedReview:
+						!!review && review.reviews.hasUnchecked(db, review.scope),
+				};
+			});
+		},
+		speechStarted: local.speechStarted,
 		/** The conversation agent's memory tool (dialogue calls it directly): the request waits as `pending` from the moment the action is committed. */
 		requestInTransaction: inbox.requestInTransaction,
 		reclassifyGoalInTransaction: inbox.reclassifyGoalInTransaction,

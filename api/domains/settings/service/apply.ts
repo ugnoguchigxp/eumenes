@@ -32,12 +32,13 @@ export function createApplyInTransaction(deps: {
 		const input = applySchema.parse(raw);
 		if (input.keys.some((k) => k.value) && !key)
 			throw new Error("invalid_secret_key_unavailable");
+		const { curationLarmEpoch: _epoch, ...submitted } = input.settings;
 		const digest = (
 			input.keys.some((k) => k.value)
 				? createHmac("sha256", key!)
 				: createHash("sha256")
 		)
-			.update(JSON.stringify(input))
+			.update(JSON.stringify({ ...input, settings: submitted }))
 			.digest("hex");
 		const previous = db
 			.query("SELECT digest,result FROM settings_requests WHERE id=?")
@@ -55,6 +56,17 @@ export function createApplyInTransaction(deps: {
 			throw new Error("revision_conflict");
 		const next = structuredClone(input.settings);
 		next.revision = old.revision + 1;
+		if (next.curationLarmProfile === undefined)
+			next.curationLarmProfile = old.curationLarmProfile ?? null;
+		const changedCurationRoute =
+			next.curationLarmProfile !== old.curationLarmProfile ||
+			next.larm.baseUrl !== old.larm.baseUrl ||
+			next.larm.audience !== old.larm.audience;
+		if (changedCurationRoute)
+			next.curationLarmEpoch = (old.curationLarmEpoch ?? 0) + 1;
+		else if (old.curationLarmEpoch !== undefined)
+			next.curationLarmEpoch = old.curationLarmEpoch;
+		else delete next.curationLarmEpoch;
 		// An older settings editor may omit the stage controls. A configured
 		// host then closes optional starts instead of re-entering legacy mode.
 		if (old.agency.initiative && !next.agency.initiative)

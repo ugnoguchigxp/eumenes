@@ -1,4 +1,5 @@
 import { getLogger } from "../../../infrastructure/logger";
+import { clearLocalFailure } from "../repository/local-holds";
 import type { StewardJobHandler, StewardPayload } from "../contracts";
 import {
 	closeUnit,
@@ -9,6 +10,8 @@ import {
 } from "../repository";
 import { forgetClosure } from "./forget-closure";
 import type { Kick } from "./kick";
+import { curationWaitReason } from "./curation-availability";
+import { localRouteFor, type LocalCuration } from "./local-curation";
 import { noticeInTransaction } from "./notices";
 import type { UnitEnd } from "./unit-end";
 import type {
@@ -33,8 +36,51 @@ type Settle = Parameters<
 	>["settleInTransaction"]
 >;
 
+function failLlmUnit(
+	env: StepEnv,
+	unit: UnitRow,
+	claim: Settle[1],
+	input: Settle[2],
+	outcome: Settle[3],
+	end: UnitEnd,
+	local: LocalCuration,
+) {
+	const code =
+		outcome.type === "failed" || outcome.type === "interrupted"
+			? outcome.errorCode
+			: outcome.type === "expired"
+				? claim.payload.localCuration && input?.kind === "llm"
+					? "local_timeout"
+					: "deadline_exceeded"
+				: "no_input";
+	const waiting = claim.payload.localCuration
+		? curationWaitReason(code)
+		: undefined;
+	if (
+		waiting &&
+		input?.kind === "llm" &&
+		input.localRoute &&
+		input.localRoute === localRouteFor(env.deps, unit.step, unit.conversationId)
+	)
+		local.availability.defer(waiting);
+	end.failUnit(
+		env,
+		unit,
+		claim.jobId,
+		code,
+		outcome.type === "failed" && code !== "larm_preempted" && !waiting,
+		{},
+		!!waiting,
+	);
+}
+
 /** Settle: re-checks the fences (section 6.5), then adopts the answer or drops it; every ending releases the request. */
-export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
+export function createSettle(
+	deps: StewardDeps,
+	kick: Kick,
+	end: UnitEnd,
+	local: LocalCuration,
+) {
 	const { inference, memory } = deps;
 
 	function adopt(
@@ -97,8 +143,9 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 			return "applied";
 		}
 		db.exec("RELEASE steward_apply");
+		if (input.localRoute) clearLocalFailure(db, conversationId, unit.step);
 		// A World unit changes nothing the Window carries (the answer's World context is read per answer).
-		const publishes = unit.slot !== "world";
+		const publishes = unit.slot === "reflect";
 		const before = publishes
 			? (memory.windows.storedInTransaction(db, conversationId)?.version ??
 				null)
@@ -248,21 +295,7 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 		}
 		if (outcome.type !== "success" || input?.kind !== "llm") {
 			end.release(db, held);
-			const code =
-				outcome.type === "failed" || outcome.type === "interrupted"
-					? outcome.errorCode
-					: outcome.type === "expired"
-						? "deadline_exceeded"
-						: "no_input";
-			// Only a real inference failure counts against the targets: a missed deadline (the queue was busy), a
-			// restart and the conversation taking its connection are not their fault, and a new unit follows.
-			end.failUnit(
-				env,
-				unit,
-				claim.jobId,
-				code,
-				outcome.type === "failed" && code !== "larm_preempted",
-			);
+			failLlmUnit(env, unit, claim, input, outcome, end, local);
 			return "applied" as const;
 		}
 		const result = outcome.result;
@@ -282,18 +315,22 @@ export function createSettle(deps: StewardDeps, kick: Kick, end: UnitEnd) {
 			return "applied" as const;
 		}
 		// Section 6.5: a forget since prepare means this answer stood on stale ground.
+		const route = localRouteFor(deps, unit.step, unit.conversationId);
 		const fenced =
-			unit.forgetSeq !== null &&
-			unit.forgetSeq !== memory.forgetSeqInTransaction(db)
-				? "stale_forget"
-				: result.receipt.requestId !== input.requestId
-					? "receipt_mismatch"
-					: null;
+			input.localRoute !== route || (input.localRoute && local.busy(db))
+				? "curation_deferred"
+				: unit.forgetSeq !== null &&
+					  unit.forgetSeq !== memory.forgetSeqInTransaction(db)
+					? "stale_forget"
+					: result.receipt.requestId !== input.requestId
+						? "receipt_mismatch"
+						: null;
 		if (fenced) {
 			end.release(db, held);
 			end.staleUnit(env, unit, claim.jobId, fenced);
 			return "applied" as const;
 		}
+		if (input.localRoute) local.availability.succeeded(result.receipt.model);
 		if (result.output === null) {
 			inference.rejectControlInTransaction(
 				db,

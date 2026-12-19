@@ -24,7 +24,14 @@ import type {
 	SpeechOverride,
 } from "../../inference";
 import type { VoiceTurn } from "../contracts";
-import { activeIds, activeRunIds, get, interrupt, update } from "../repository";
+import {
+	activeIds,
+	activeRunIds,
+	get,
+	interrupt,
+	update,
+	foregroundInTransaction,
+} from "../repository";
 import { createVoiceTurnOutput } from "./turn-output";
 
 function audibleRun(run: ReturnType<DialogueService["get"]>) {
@@ -384,6 +391,7 @@ export function createVoiceDialogue(
 			externalActive,
 			dispatch: input.accept,
 		}),
+		foregroundInTransaction,
 		...output,
 		cancel,
 		async stop(sessionId: string, generation: number) {

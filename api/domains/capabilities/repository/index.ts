@@ -262,6 +262,30 @@ DELETE FROM capability_search WHERE key IN (SELECT key FROM retired_web_research
 DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_web_research_keys);
 DROP TABLE retired_web_research_keys;`,
 	},
+	{
+		id: "capabilities/0018-retire-modeling-person-pipeline",
+		after: ["capabilities/0017-retire-web-research"],
+		// Web Blender, the person model and 手順の共同編集 (with its review skills) were removed on
+		// 2026-12-19. Revisions and documents stay as history; publication and discovery go.
+		sql: `DELETE FROM capability_toolchain_vectors WHERE revision_id IN (
+ SELECT id FROM capability_revisions WHERE item_key IN (
+  'toolchain:web-blender.studio','toolchain:person-model.workspace','toolchain:collaboration.pipeline'));
+CREATE TEMP TABLE retired_0018_keys (key TEXT PRIMARY KEY);
+INSERT INTO retired_0018_keys VALUES
+ ('toolchain:web-blender.studio'),('package:web-blender.studio'),('profile:web-blender.studio'),('skill:web-blender.studio'),
+ ('tool:web-blender.read'),('tool:web-blender.propose'),('tool:web-blender.inspect'),('tool:web-blender.cancel'),
+ ('resource-kind:resource.webblender.model'),('resource-kind:resource.parametric3d.model'),
+ ('toolchain:person-model.workspace'),('package:person-model.workspace'),('profile:person-model.workspace'),
+ ('skill:person-model.workspace'),('tool:person-model.status'),('resource-kind:resource.person.model'),
+ ('toolchain:collaboration.pipeline'),('package:collaboration.pipeline'),('skill:collaboration.pipeline'),
+ ('tool:collaboration.pipeline.start'),('tool:collaboration.pipeline.answer'),('tool:collaboration.pipeline.status'),
+ ('tool:collaboration.pipeline.cancel'),('tool:collaboration.pipeline.review'),('tool:collaboration.pipeline.review.cancel'),
+ ('skill:review.workflow'),('skill:review.human-factors');
+DELETE FROM capability_search WHERE key IN (SELECT key FROM retired_0018_keys);
+DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_0018_keys);
+DROP TABLE retired_0018_keys;
+DELETE FROM capability_artifact_pointers WHERE artifact_id IN ('web-blender.workspace','person-model.workspace');`,
+	},
 ];
 
 export type DocumentKind = "binding" | "artifact" | "schema";

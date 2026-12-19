@@ -108,12 +108,6 @@ export type BackgroundInference = Omit<
 > &
 	Required<Pick<InferencePort, "cancelSubject">>;
 
-export type SessionDecisionInference = DecisionInference &
-	Pick<
-		InferencePort,
-		"captureBackgroundControlInTransaction" | "releaseTaskSession"
-	>;
-
 export function planningInference(
 	source: PlanningInference,
 ): PlanningInference {

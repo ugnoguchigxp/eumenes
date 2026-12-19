@@ -2,6 +2,7 @@ import { dirname, resolve } from "node:path";
 import { createSteeringInbox } from "eumenes-steer";
 import type { Capabilities } from "../domains/capabilities";
 import { createContinuityService } from "../domains/continuity";
+import { createProjects } from "../domains/projects";
 import type { GoogleProvider } from "../domains/google-accounts";
 import {
 	REFERENCE_WINDOW_TOKENS,
@@ -48,9 +49,6 @@ import { createToolchainRouting } from "./toolchain/toolchain-routing";
 import { createSearchCheck } from "./toolchain/toolchain-search-check";
 import { createDotsMessages } from "./work/dots-messages";
 import { appObservedSources } from "../../apps/server";
-import { PARAMETRIC3D_RESULT_SOURCE } from "./media/parametric3d-adapter";
-import { buildPersonModelHost } from "./person-model/assembly";
-import { PERSON_MODEL_RESULT_SOURCE } from "./person-model/adapter";
 
 const log = getLogger("server");
 
@@ -248,9 +246,6 @@ function buildMemoryAndCuration(
 	core: Awaited<ReturnType<typeof buildCore>>,
 	continuity: ReturnType<typeof createContinuityService>,
 	embedder: Awaited<ReturnType<typeof buildCore>>["inference"]["embed"],
-	observedResultVisible: NonNullable<
-		Parameters<typeof createMemoryService>[3]["observedResultVisible"]
-	>,
 ) {
 	const { store, conversation, inference, queue, settings } = core;
 	const memoryJournalPath = resolve(config.memoryJournalPath);
@@ -258,12 +253,7 @@ function buildMemoryAndCuration(
 		journalPath: memoryJournalPath,
 		embed: () => embedder,
 		// The apps' screens whose results memory keeps (the games' ends).
-		observedSources: new Map([
-			...appObservedSources,
-			[PARAMETRIC3D_RESULT_SOURCE, "3Dモデリングの保存結果"],
-			[PERSON_MODEL_RESULT_SOURCE, "人物モデルの保存結果"],
-		]),
-		observedResultVisible,
+		observedSources: new Map(appObservedSources),
 		// The saved model's window plan (the reference window while it is not known): background work sizes from it.
 		windowPlan: () =>
 			planWindow({
@@ -312,6 +302,7 @@ export async function buildServices(
 		queue,
 	} = core;
 	const knowledge = buildKnowledgeService(core, config);
+	const projects = createProjects({ store });
 	const scheduler = createScheduler(store, queue);
 	const timers = createTimers(
 		store,
@@ -337,27 +328,8 @@ export async function buildServices(
 		commands: tasks.dots.commands,
 		events: tasks.dotsEvents,
 	});
-	let personResultVisible:
-		ReturnType<typeof buildPersonModelHost>["publicationVisible"] | undefined;
 	const { memory, stewardAssembly, steward, goals, world } =
-		buildMemoryAndCuration(
-			config,
-			core,
-			continuity,
-			embedder,
-			(db, source, id) =>
-				source !== PERSON_MODEL_RESULT_SOURCE ||
-				!!personResultVisible?.(db, id),
-		);
-	const personModel = buildPersonModelHost({
-		store,
-		conversation,
-		memory,
-		inference,
-		queue: core.queue,
-		uiScope: timers.scope,
-	});
-	personResultVisible = personModel.publicationVisible;
+		buildMemoryAndCuration(config, core, continuity, embedder);
 	let toolchainCapabilities: Capabilities | null = null;
 	const workspace = buildWorkspaceServices(config, {
 		core,
@@ -383,8 +355,8 @@ export async function buildServices(
 			core,
 			goalWorkspaces,
 			worksEnabled: !!works?.execution,
+			projects,
 			workspace,
-			personModel: personModel.adapter,
 			lateResources,
 			tasks,
 			dotsMessages,
@@ -411,7 +383,6 @@ export async function buildServices(
 		store,
 		markdown,
 		retireUiCompositions: true,
-		personModel: personModel.resource,
 		capabilities: toolchain.capabilities,
 		gateway: media.gateway,
 		events: continuity.events,
@@ -511,6 +482,9 @@ export async function buildServices(
 	}
 	lateResources.attach(resources.access.registry);
 	stewardAssembly.attachDialogue(dialogue);
+	liveBridge.onSpeechStart(() => {
+		void steward.speechStarted()?.catch(() => {});
+	});
 	registerForgetPurges({
 		memory,
 		agency,
@@ -529,6 +503,7 @@ export async function buildServices(
 		memory,
 		agency: agency.dialoguePort,
 	});
+	stewardAssembly.attachVoiceForeground(voice.foregroundInTransaction);
 	const monitoring = buildMonitoringService(config, {
 		store,
 		settings,
@@ -549,6 +524,7 @@ export async function buildServices(
 	return {
 		knowledge,
 		liveVoice,
+		projects,
 		store,
 		changes,
 		unsubscribeCommits: core.unsubscribeCommits,

@@ -88,11 +88,11 @@ import { createVideoAdapter } from "../media/video-adapter";
 import { createMusicScreenAdapter } from "../media/music-screen-adapter";
 import { createImageScreenAdapter } from "../media/image-screen-adapter";
 import { createUiCompositionsAdapter } from "../media/ui-compositions-adapter";
-import { createParametric3dAdapter } from "../media/parametric3d-adapter";
-import { parametric3dLinks, type SpecialistLinks } from "./specialist-links";
+import type { SpecialistLinks } from "./specialist-links";
 import { createObjectRecognitionScreenAdapter } from "../media/object-recognition-screen-adapter";
 import { createShellAdapter } from "../shell/shell-adapter";
 import { createTerminalsAdapter } from "../work/terminals-adapter";
+import { createProjectsAdapter } from "../projects/adapter";
 import {
 	bundleHostOf,
 	createHostAdapterRegistry,
@@ -118,8 +118,6 @@ type ToolchainOptions = SpecialistLinks & {
 	image?: boolean;
 	markdown?: import("../../domains/markdown").MarkdownService;
 	uiCompositions?: import("../../domains/ui-compositions").UiCompositionsService;
-	parametric3d?: import("../../domains/parametric3d").Parametric3dService;
-	personModel?: import("../../domains/tool-runtime").DomainAdapter;
 	objectRecognition?: boolean;
 	ocr?: import("../../domains/ocr").OcrService;
 	imageVectorization?: Parameters<typeof createImageVectorizationAdapter>[0];
@@ -131,6 +129,7 @@ type ToolchainOptions = SpecialistLinks & {
 	/** PTY sessions for the terminal screen (absent: not offered). */
 	shell?: import("../../domains/shell").ShellService;
 	terminals?: import("../../domains/terminals").TerminalsService;
+	projects?: import("../../domains/projects").Projects;
 	excalidraw?: boolean;
 	history?: boolean;
 	/** LARM embedding provider; without it retrieval uses full-text search only. */
@@ -211,8 +210,6 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.music ? ["music"] : []),
 		...(options.image ? ["image"] : []),
 		...(options.uiCompositions ? ["ui-compositions"] : []),
-		...(options.parametric3d ? ["parametric3d"] : []),
-		...(options.personModel ? ["person-model"] : []),
 		...(options.objectRecognition ? ["object-recognition"] : []),
 		...(options.shell ? ["shell"] : []),
 		...(options.claudeRunner ||
@@ -323,15 +320,6 @@ export async function createToolchain(
 					}),
 				]
 			: []),
-		...(options.parametric3d
-			? [
-					createParametric3dAdapter(
-						options.parametric3d,
-						parametric3dLinks(options),
-					),
-				]
-			: []),
-		...(options.personModel ? [options.personModel] : []),
 		...(options.ocr ? [createOcrAdapter(options.ocr)] : []),
 		...(options.model3d
 			? [createModel3dAdapter(options.model3d, options.scratch)]
@@ -361,6 +349,7 @@ export async function createToolchain(
 			: []),
 		...(options.shell ? [createShellAdapter(options.shell)] : []),
 		...(options.terminals ? [createTerminalsAdapter(options.terminals)] : []),
+		...(options.projects ? [createProjectsAdapter()] : []),
 		...(options.timers ? [createTimerAdapter(options.timers)] : []),
 		...(options.settings
 			? [

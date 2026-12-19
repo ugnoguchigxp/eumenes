@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
 
 export const retireModeling: Migration = {
@@ -18,10 +17,22 @@ export const retireModeling: Migration = {
  revision=revision+1, epoch=epoch+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
  WHERE toolchain_id='parametric3d.studio' AND state<>'ended';`,
 };
-export function retiredModelDraft(db: Database, conversationId: string) {
-	return db
-		.query<{ id: string; session: string }, [string]>(
-			"SELECT session_id AS session,work_ref AS id FROM dialogue_model_drafts WHERE conversation_id=?",
-		)
-		.get(conversationId);
-}
+
+/** Web Blender, the person model and the pipeline collaboration were removed on 2026-12-19: their open
+ * sessions end, and the old 3D drafts (read only by the removed legacy library) go with their table. */
+export const retireModelingPersonPipeline: Migration = {
+	id: "dialogue/0069-retire-modeling-person-pipeline",
+	after: [
+		"dialogue/0068-development-records",
+		"dialogue/0063-retire-parametric-models",
+	],
+	sql: `
+UPDATE dialogue_specialist_sessions
+SET state='ended', end_reason='revoked', closing_reason=NULL, close_failures=0,
+    close_blocked_reason=NULL, close_blocked_at=NULL, active_run_id=NULL, pending_switch_json=NULL,
+    revision=revision+1, epoch=epoch+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+WHERE toolchain_id IN ('web-blender.studio','person-model.workspace','collaboration.pipeline')
+  AND state<>'ended';
+DROP TABLE IF EXISTS dialogue_model_drafts;
+`,
+};

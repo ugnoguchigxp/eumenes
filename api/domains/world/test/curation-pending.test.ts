@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { addMessage, request } from "./fixture";
+import { addMessage, request, SCOPE } from "./fixture";
 import {
 	claimOf,
 	curate,
@@ -96,6 +96,11 @@ test("a conversation's pending events are read in the query: a busy neighbour do
 		// 205 events of c1 come first, yet c2's only event is found.
 		expect(pending(rig, 12, "c2").map((e) => e.messageId)).toEqual(["b1"]);
 		expect(pending(rig, 300, "c1")).toHaveLength(200);
+		const conversations = () =>
+			life.store.readSnapshot((db) =>
+				rig.curation.pendingConversationsInTransaction(db, SCOPE),
+			);
+		expect(conversations()).toEqual(["c1", "c2"]);
 		// Events received before the steward existed carry no conversation: never listed, never in the way.
 		await life.store.write((db) =>
 			db
@@ -106,6 +111,7 @@ test("a conversation's pending events are read in the query: a busy neighbour do
 		);
 		expect(pending(rig, 12, "c1")).toEqual([]);
 		expect(pending(rig, 12).map((e) => e.messageId)).toEqual(["b1"]);
+		expect(conversations()).toEqual(["c2"]);
 	} finally {
 		await life.cleanup();
 	}

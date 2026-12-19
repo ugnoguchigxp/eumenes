@@ -115,7 +115,9 @@ export type ToolchainCard = {
 		/** Check the model's arguments against that schema. */
 		parse(
 			args: unknown,
-		): { ok: true; value: Record<string, unknown> } | { ok: false };
+		):
+			| { ok: true; value: Record<string, unknown> }
+			| { ok: false; issues?: ReadonlyArray<{ path: string; reason: string }> };
 	};
 	/** Ranks and scores that placed it among the candidates; recorded in the selection trace. */
 	score: {

@@ -24,6 +24,8 @@ const SLOT_LABELS: Record<UnitSlot, string> = {
 	reflect: "記憶の依頼",
 	world: "世界の記録",
 	maintenance: "記憶の整理",
+	topics: "話題の整理",
+	"world-review": "世界の主張の点検",
 };
 
 const bySlot = (a: UnitSlot, b: UnitSlot) =>
@@ -98,7 +100,9 @@ const jstDayStart = (ms: number) =>
  * what failed last, and the diagnostic text of those failures (IDs and fixed codes only).
  */
 export function createActivity(
-	deps: Pick<StewardDeps, "store" | "queue" | "nowMs" | "logFile">,
+	deps: Pick<StewardDeps, "store" | "nowMs" | "logFile"> & {
+		queue: Pick<StewardDeps["queue"], "getInTransaction">;
+	},
 ) {
 	function activity(conversationId: string): StewardActivity {
 		return deps.store.read((db) => {

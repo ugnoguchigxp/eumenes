@@ -22,6 +22,8 @@ import {
 	imageAnswerSequencesMigration,
 } from "./image-answers";
 import type { Database } from "bun:sqlite";
+import { topicMigration } from "./topics";
+import { neutralSourceMigration } from "./delivery-migrations";
 import type { Migration } from "../../../infrastructure/sqlite";
 import { createHash } from "node:crypto";
 import { getLogger } from "../../../infrastructure/logger";
@@ -750,13 +752,6 @@ export function getMessage(
 	};
 }
 
-/** Delivery sources were named after classifier models; store the contract names instead. */
-const neutralSourceMigration = `
-UPDATE answer_deliveries
-SET delivery=json_set(delivery,'$.source',CASE json_extract(delivery,'$.source') WHEN 'ruri' THEN 'scored' ELSE 'system-one' END)
-WHERE json_extract(delivery,'$.source') IN ('laya','ruri');
-`;
-
 /** Named migrations of this domain; the SQL above is frozen once deployed. */
 export const migrations: readonly Migration[] = [
 	{ id: "conversation/0001-init", sql: migration },
@@ -797,4 +792,5 @@ export const migrations: readonly Migration[] = [
 	conversationSummaryMigration,
 	resetUnverifiedSummariesMigration,
 	...inputWindowMigrations,
+	topicMigration,
 ];

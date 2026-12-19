@@ -20,6 +20,7 @@ import { LiveVoicePanel } from "../domains/live-voice";
 import type { usePanelResources } from "./usePanelResources";
 import type { WorkspaceState } from "./useWorkspace";
 import { Button } from "../design-system";
+import { HistoryTopics } from "./HistoryTopics";
 
 const DebugDiagnostic = lazy(() =>
 	import("./DebugDiagnostic").then(({ DebugDiagnostic }) => ({
@@ -187,6 +188,9 @@ export function ConversationHistory({
 			onScroll={(event) => onHistoryScroll(event.currentTarget)}
 		>
 			<div className="chat-history-content" ref={contentRef}>
+				{settings.data?.historyTopicCuration?.conversationId === "main" && (
+					<HistoryTopics client={client} conversationId="main" />
+				)}
 				{debugMode && (
 					<p className="agency-thought">
 						デバッグモード

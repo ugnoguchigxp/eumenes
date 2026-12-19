@@ -96,4 +96,8 @@ export function registerConversation(app: Hono, service: ConversationService) {
 	historyRoute("read", historyReadInput, (id, input) =>
 		service.readHistory(id, input),
 	);
+	app.get("/api/conversations/:id/history/topics", (c) => {
+		c.header("Cache-Control", "no-store");
+		return c.json(service.topics.list(c.req.param("id")));
+	});
 }

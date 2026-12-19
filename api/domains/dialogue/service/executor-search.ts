@@ -175,13 +175,22 @@ export async function instant(
 	const { store, toolchains } = deps;
 	const parsed = card.instant!.parse(raw ?? {});
 	if (!parsed.ok)
-		throw toolRejection("invalid_tool_arguments", [
-			{
-				tool: TOOL_NAMES.delegate,
-				path: "inputs",
-				reason: "invalid_instant_inputs",
-			},
-		]);
+		throw toolRejection(
+			"invalid_tool_arguments",
+			parsed.issues?.length
+				? parsed.issues.map(({ path, reason }) => ({
+						tool: TOOL_NAMES.delegate,
+						path: path === "inputs" ? "inputs" : `inputs.${path}`,
+						reason,
+					}))
+				: [
+						{
+							tool: TOOL_NAMES.delegate,
+							path: "inputs",
+							reason: "invalid_instant_inputs",
+						},
+					],
+		);
 	// Every authority is checked before the adapter runs, not only after.
 	const authorize = (db: Database) => {
 		signal.throwIfAborted();
@@ -225,11 +234,14 @@ export async function instant(
 		answered.answer.length <= INSTANT_MAX_CHARS
 			? answered.answer.trim()
 			: null;
+	const needsInput = answered.ok && answered.needsInput === true;
 	log[answer ? "info" : "warn"]("dialogue.instant_answered", {
 		toolchainId: card.id,
 		durationMs: Date.now() - started,
 		...(answer
-			? {}
+			? needsInput
+				? { needsInput: true }
+				: {}
 			: { reason: answered.ok ? "answer_invalid" : answered.code }),
 	});
 	await store.write((tx) => {
@@ -241,14 +253,23 @@ export async function instant(
 			answered: !!answer,
 		});
 	});
-	if (answer) x.state.instant = { card, inputs: parsed.value };
+	if (answer && !needsInput) x.state.instant = { card, inputs: parsed.value };
 	return answer
-		? { result: { answered: true, answer } }
+		? {
+				result: {
+					answered: true,
+					answer,
+					...(needsInput ? { needsInput: true } : {}),
+				},
+			}
 		: {
 				result: {
 					answered: false,
 					// Why it has no answer, for the reply that takes the request over.
 					...(answered.ok ? {} : { code: answered.code }),
+					...(!answered.ok && answered.issues?.length
+						? { issues: answered.issues }
+						: {}),
 					...(prepared.instant.fallback
 						? { fallback: prepared.instant.fallback.toolchainId }
 						: {}),

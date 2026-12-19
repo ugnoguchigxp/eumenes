@@ -200,6 +200,8 @@ export type FakeInference = ReturnType<typeof createFakeInference>;
 
 export async function setupSteward(
 	options: {
+		dir?: string;
+		startMs?: number;
 		embed?: MemoryEmbed;
 		runStates?: Record<string, RunLookup>;
 		/** Replaces the memory service the steward is given (a test makes one operation refuse). */
@@ -210,6 +212,11 @@ export async function setupSteward(
 		restMs?: number;
 		/** The saved resource the World curation runs on. */
 		worldResourceId?: string;
+		localWorldRoute?: () => string | null;
+		localTopics?: NonNullable<StewardDeps["localTopics"]>;
+		localReview?: StewardDeps["localReview"];
+		localCurationConnection?: StewardDeps["localCurationConnection"];
+		checkLocalCuration?: StewardDeps["checkLocalCuration"];
 		/** The World the steward curates: built once the store and the conversation exist. */
 		world?: (parts: {
 			store: SqliteStore;
@@ -237,10 +244,14 @@ export async function setupSteward(
 ) {
 	configureLogging({ level: "silent" });
 	const dir =
-		options.host?.dir ?? mkdtempSync(join(tmpdir(), "eumenes-steward-"));
+		options.host?.dir ??
+		options.dir ??
+		mkdtempSync(join(tmpdir(), "eumenes-steward-"));
 	const store: SqliteStore =
 		options.host?.store ?? openStore(join(dir, "db.sqlite3"), migrations);
-	const time = { ms: Date.parse("2026-10-14T12:00:00.000Z") };
+	const time = {
+		ms: options.startMs ?? Date.parse("2026-10-14T12:00:00.000Z"),
+	};
 	const clock = () => new Date(time.ms).toISOString();
 	let counter = 0;
 	const conversation =
@@ -281,6 +292,14 @@ export async function setupSteward(
 		inference: inference.port,
 		conversationOnLarm: () => options.conversationOnLarm ?? true,
 		foregroundActive: (_db, conversationId) => foreground.has(conversationId),
+		localCurationForeground: () => foreground.size > 0,
+		...(options.localWorldRoute
+			? { localWorldRoute: options.localWorldRoute }
+			: {}),
+		...(options.localTopics ? { localTopics: options.localTopics } : {}),
+		localReview: options.localReview,
+		localCurationConnection: options.localCurationConnection,
+		checkLocalCuration: options.checkLocalCuration,
 		restMs: () => options.restMs ?? 10_000,
 		runStateOf: (runId) => runStates[runId] ?? "stale",
 		clock,
@@ -671,10 +690,10 @@ export async function setupSteward(
 						failures: number;
 					}>,
 			),
-		async close() {
+		async close(keepDatabase = false) {
 			if (options.host) return options.host.close();
 			await store.close().catch(() => {});
-			rmSync(dir, { recursive: true, force: true });
+			if (!keepDatabase) rmSync(dir, { recursive: true, force: true });
 		},
 	};
 	return harness;

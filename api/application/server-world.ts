@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import type { Config } from "../infrastructure/config";
+import { sha256Hex } from "../infrastructure/digest";
+import type { InferenceService } from "../domains/inference";
 import {
 	createWorldAssembly,
 	defaultWorldJournalPath,
@@ -98,7 +100,8 @@ export function assembleCuration(
 	> &
 		Omit<Parameters<typeof assembleServerWorld>[1], "steward"> & {
 			/** The saved settings the steward reads at each use: World's resource and the user's interval. */
-			settings: { get(): Settings };
+			settings: { get(): Settings; onChange?(fn: () => void): () => void };
+			inference: Pick<InferenceService, "checkCurationProfile">;
 		},
 ) {
 	const goals = createGoalsAssembly();
@@ -108,10 +111,98 @@ export function assembleCuration(
 		...deps,
 		steward: { kickInTransaction: (db, id) => kick?.(db, id) },
 	});
+	const curationSettings = () => {
+		const {
+			world,
+			larm,
+			curationLarmProfile,
+			curationLarmEpoch,
+			historyTopicCuration,
+		} = deps.settings.get();
+		const larmKey = sha256Hex(
+			JSON.stringify([
+				larm.baseUrl,
+				larm.audience,
+				curationLarmProfile,
+				curationLarmEpoch ?? 0,
+			]),
+		);
+		return { world, larm, larmKey, curationLarmProfile, historyTopicCuration };
+	};
+	const { conversation, memory } = deps;
+	const reviewSubjects = () => {
+		const settings = curationSettings().world;
+		return settings.enabled ? (settings.reviewSubjects ?? []) : [];
+	};
+	world?.documents.reviews.configure(reviewSubjects, (db, ids) =>
+		memory.blockedMessageIdsInTransaction(db, ids),
+	);
+	conversation.topics.attach({
+		ready: (db) => memory.readyInTransaction(db),
+		enabled: (id) =>
+			curationSettings().historyTopicCuration?.conversationId === id,
+		blocked: (db, ids) => memory.blockedMessageIdsInTransaction(db, ids),
+		confirmed: (db, id) => {
+			const source = conversation.sourceInTransaction(db, id);
+			return (
+				source.state === "available" &&
+				(source.message.role === "user" ||
+					isAdoptedAnswerInTransaction(db, id)) &&
+				!deps.continuity.events
+					.ofMessageInTransaction(db, id)
+					.some((event) => hypotheticalEvent(event))
+			);
+		},
+	});
+	conversation.addCorrectHook((db, id) => conversation.topics.purge(db, [id]));
+	conversation.addRetractHook((db, id) => conversation.topics.purge(db, [id]));
+	memory.registerForgetPurge((db, purge) =>
+		conversation.topics.purge(db, purge.messageIds),
+	);
 	const stewardAssembly = createStewardAssembly({
 		...deps,
 		logFile: () => config.logFile,
 		worldResourceId: () => deps.settings.get().world.curationResourceId,
+		localWorldRoute: (conversationId) => {
+			const { world, larmKey } = curationSettings();
+			return world.enabled &&
+				world.localCuration &&
+				(!conversationId ||
+					!world.localCurationConversationId ||
+					world.localCurationConversationId === conversationId)
+				? sha256Hex(
+						JSON.stringify([larmKey, world.localCurationConversationId]),
+					)
+				: null;
+		},
+		localWorldConversation: () =>
+			curationSettings().world.localCurationConversationId,
+		localTopics: () => {
+			const { historyTopicCuration, larmKey } = curationSettings();
+			return historyTopicCuration
+				? {
+						...historyTopicCuration,
+						route: sha256Hex(JSON.stringify([larmKey, historyTopicCuration])),
+					}
+				: null;
+		},
+		localReview: () => {
+			const subjects = reviewSubjects();
+			return world && subjects.length
+				? {
+						scope: WORLD_DEFAULT_SCOPE,
+						reviews: world.documents.reviews,
+						route: sha256Hex(
+							JSON.stringify([curationSettings().larmKey, subjects]),
+						),
+					}
+				: null;
+		},
+		localCurationConnection: () => {
+			const { larm, curationLarmProfile, larmKey } = curationSettings();
+			return larm.baseUrl && curationLarmProfile ? larmKey : null;
+		},
+		checkLocalCuration: (signal) => deps.inference.checkCurationProfile(signal),
 		// The conversation rests once the user's own interval between the agent's utterances is past.
 		restMs: () =>
 			agendaInterval(deps.settings.get().agency.speechIntervalSec) * 1000,
@@ -134,5 +225,28 @@ export function assembleCuration(
 	});
 	const { steward } = stewardAssembly;
 	kick = steward.kickInTransaction;
+	const curationKey = () => {
+		const { world, larmKey, historyTopicCuration } = curationSettings();
+		return JSON.stringify([
+			larmKey,
+			historyTopicCuration,
+			world.enabled,
+			world.localCuration,
+			world.localCurationConversationId,
+			world.reviewSubjects,
+		]);
+	};
+	let lastCurationKey = curationKey();
+	deps.settings.onChange?.(() => {
+		const next = curationKey();
+		if (next === lastCurationKey) return;
+		lastCurationKey = next;
+		void deps.store
+			.write((db) => {
+				steward.localCurationRouteChangedInTransaction(db);
+				steward.kickInTransaction(db);
+			})
+			.catch(() => {});
+	});
 	return { stewardAssembly, steward, goals, world };
 }

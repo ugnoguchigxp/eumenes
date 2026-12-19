@@ -209,6 +209,7 @@ export type StewardRequest = {
 	requestId?: string;
 };
 export interface StewardPort {
+	preemptLocalCurationInTransaction?(db: Database): void;
 	runEndedInTransaction(db: Database, input: StewardRunEnd): void;
 	requestInTransaction(
 		db: Database,

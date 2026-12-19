@@ -38,9 +38,6 @@ function setup() {
 		nowMs: () => NOW,
 		logFile: () => logFile,
 		queue: {
-			enqueueInTransaction: () => {
-				throw new Error("unused");
-			},
 			getInTransaction: (_db, id) => ({
 				state: running.has(id) ? "running" : "queued",
 			}),

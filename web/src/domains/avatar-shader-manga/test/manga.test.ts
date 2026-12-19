@@ -139,13 +139,14 @@ test("manga draws gold accents and unlit face paint in black and white, restorin
 	const iris = new MeshBasicMaterial({ name: "Iris • hand-coloured sapphire" });
 	const lip = new MeshBasicMaterial({ name: "Lip • soft vermilion" });
 	const sclera = new MeshBasicMaterial({ name: "Sclera • gradient" });
+	const mouth = new MeshPhysicalMaterial({ name: "31  |  Mouth seam" });
 	const originalDefines = lip.defines;
 	const originalCompile = lip.onBeforeCompile;
 	// A 10 cm box stands in for the iris: its bind-pose height is -50..50 mm.
 	root.add(
 		brooch,
 		new Mesh(new BoxGeometry(0.1, 0.1, 0.1), iris),
-		new Mesh(undefined, [lip, sclera]),
+		new Mesh(undefined, [lip, sclera, mouth]),
 	);
 
 	const setShading = createAvatarShading(root, [
@@ -166,6 +167,9 @@ test("manga draws gold accents and unlit face paint in black and white, restorin
 		MANGA_IRIS_TOP_MM: "50.000",
 	});
 	expect(sclera.defines).toMatchObject({ MANGA_WHITE_EYE: 1 });
+	// batler's reddish mouth line is solid ink, not toned by its brightness.
+	expect(mouth.defines).toMatchObject({ MANGA_MOUTH_LINE: 1 });
+	expect(mouth.defines).not.toHaveProperty("MANGA_INK_ACCENT");
 	expect(sclera.defines).not.toHaveProperty("MANGA_IRIS");
 	expect(lip.defines).not.toHaveProperty("MANGA_IRIS");
 	expect(lip.defines).not.toHaveProperty("MANGA_WHITE_EYE");

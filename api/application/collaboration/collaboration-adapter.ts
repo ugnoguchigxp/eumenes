@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import { pipelineDefinition } from "eumenes-pipeline";
 import { collaborationInputs } from "../../domains/capabilities";
 import type {
 	CollaborationKind,
@@ -19,7 +18,6 @@ const query = "query:collaboration.current@1";
 const operation = (kind: CollaborationKind, action: string) =>
 	`collaboration.${kind}.${action}`;
 const startInputs = {
-	pipeline: "collaborationPipelineStart",
 	interact: "collaborationInteractStart",
 	brave: "collaborationBraveStart",
 	task: "collaborationTaskStart",
@@ -105,39 +103,11 @@ export function describeCollaborationAdapter(kind: CollaborationKind) {
 						],
 					] as const)
 				: []),
-			...(kind === "pipeline"
-				? ([
-						[
-							operation(kind, "review"),
-							{
-								inputSchemaRef: "builtin:collaborationReviewStart",
-								effect: "write" as const,
-							},
-						],
-						[
-							operation(kind, "review.cancel"),
-							{
-								inputSchemaRef: "builtin:emptyInput",
-								effect: "write" as const,
-							},
-						],
-					] as const)
-				: []),
 		]),
 		queries: new Set([query]),
 		inputAdapters: new Map(),
 		projections: new Set<string>(),
 		availability: `availability:collaboration.${kind}@1`,
-		workspaces: new Map(
-			kind === "pipeline"
-				? [
-						[
-							"workspace:collaboration.pipeline@1",
-							{ path: "pipeline.json", mediaType: "application/json" },
-						],
-					]
-				: [],
-		),
 	};
 }
 
@@ -216,7 +186,7 @@ export function createCollaborationAdapter(
 				value = works.start(db, {
 					...bound,
 					expectedRevision,
-					value: kind === "pipeline" ? undefined : input,
+					value: input,
 				});
 				watch(db, origin.workRef, request.requestId);
 			} else if (
@@ -294,20 +264,6 @@ export function createCollaborationAdapter(
 			} else if (request.operationName === operation(kind, "cancel")) {
 				works.cancel(db, bound);
 				value = works.state(db, origin.workRef);
-			} else if (
-				kind === "pipeline" &&
-				request.operationName === operation(kind, "review")
-			) {
-				const args = collaborationInputs.collaborationReviewStart.parse(
-					request.input,
-				);
-				value = works.review(db, { ...bound, ...args });
-			} else if (
-				kind === "pipeline" &&
-				request.operationName === operation(kind, "review.cancel")
-			) {
-				works.cancelReview(db, bound);
-				value = works.state(db, origin.workRef);
 			} else if (request.operationName === operation(kind, "status"))
 				value = works.state(db, origin.workRef);
 			else throw new Error("collaboration_operation_unknown");
@@ -336,72 +292,6 @@ export function createCollaborationAdapter(
 			beginTurnInTransaction: works.begin,
 			endTurnInTransaction: works.release,
 			endInTransaction: works.end,
-			...(kind === "pipeline"
-				? {
-						document: {
-							readInTransaction: works.document,
-							check(text: string) {
-								let value: unknown;
-								try {
-									value = JSON.parse(text);
-								} catch {
-									return {
-										ok: false as const,
-										code: "collaboration_definition_invalid",
-										issues: [{ path: "", rule: "invalid_json" }],
-										fixes: [],
-									};
-								}
-								const parsed = pipelineDefinition.safeParse(value);
-								return parsed.success
-									? { ok: true as const, value: parsed.data, fixes: [] }
-									: {
-											ok: false as const,
-											code: "collaboration_definition_invalid",
-											issues: parsed.error.issues.map((issue) => ({
-												path: issue.path.map(String).join("."),
-												rule: issue.code,
-											})),
-											fixes: [],
-										};
-							},
-							commitInTransaction(
-								db: Database,
-								workRef: string,
-								input: {
-									baseRevision: number;
-									title?: string;
-									value: unknown;
-									origin: AdapterOrigin;
-								},
-							) {
-								const origin = specialist(input.origin);
-								if (origin.workRef !== workRef)
-									throw new Error("work_not_found");
-								return works.commit(db, {
-									workRef,
-									sessionId: origin.sessionId,
-									runId: origin.runId,
-									baseRevision: input.baseRevision,
-									title: input.title,
-									value: input.value,
-								});
-							},
-							rejectInTransaction: (
-								db: Database,
-								workRef: string,
-								draft: Omit<
-									import("../../domains/tool-runtime").RejectedDraft,
-									"createdAt"
-								>,
-							) =>
-								works.reject(db, workRef, {
-									...draft,
-									createdAt: new Date().toISOString(),
-								}),
-						},
-					}
-				: {}),
 		},
 	};
 }
@@ -410,10 +300,7 @@ function projectWork(
 	works: CollaborationWorks,
 	state: ReturnType<CollaborationWorks["view"]>,
 ) {
-	const draft = pipelineDefinition.safeParse(state?.document);
-	const steps = draft.success ? draft.data.steps : [];
 	const child = state?.current.child;
-	const review = state?.current.review;
 	const status = child
 		? {
 				running: "実行中",
@@ -441,36 +328,10 @@ function projectWork(
 						summary:
 							child?.question?.prompt ??
 							works.report(db, state.workRef) ??
-							(steps.length
-								? steps
-										.map((step, index) => `${index + 1}. ${step.task}`)
-										.join("\n")
-								: child
-									? "作業の状態は上に表示しています。"
-									: "会話で内容を具体化します。"),
-						sections: [
-							...(steps.length
-								? [
-										{
-											title: "現在の手順",
-											items: steps.map(
-												(step, index) =>
-													`${index + 1}. ${step.task}\n確認する結果: ${step.result}`,
-											),
-										},
-									]
-								: []),
-							...(review
-								? [
-										{
-											title: "下書きの評価",
-											items: [
-												review.status === "running" ? "評価中" : review.summary,
-											],
-										},
-									]
-								: []),
-						],
+							(child
+								? "作業の状態は上に表示しています。"
+								: "会話で内容を具体化します。"),
+						sections: [],
 					},
 				},
 			}

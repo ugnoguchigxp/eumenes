@@ -253,12 +253,19 @@ async function deliverCandidate(
 		});
 		const answer =
 			"outcome" in result
-				? (result.outcome.result as { answered?: boolean; answer?: string })
+				? (result.outcome.result as {
+						answered?: boolean;
+						answer?: string;
+						needsInput?: boolean;
+					})
 				: undefined;
 		await finish(
 			turn,
 			answer?.answered && answer.answer
-				? { state: "accepted", say: answer.answer }
+				? {
+						state: answer.needsInput ? "waiting" : "accepted",
+						say: answer.answer,
+					}
 				: {
 						state: "failed",
 						say: `「${titles(candidate)}」の実行結果を取得できませんでした。`,

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { withinJsonLimits } from "../../../infrastructure/json-limits";
 import type { Source } from "../contracts";
 import { pending, sources } from "../repository";
-import { fail, hash, json, terminal, type WorkContext } from "./work-context";
+import { fail, hash, terminal, type WorkContext } from "./work-context";
 
 export function createChildOperations(context: WorkContext) {
 	const {
@@ -52,12 +52,7 @@ export function createChildOperations(context: WorkContext) {
 			answer = response(db, row, input.runId);
 		if (answer.messageId === row.last_start_message_id)
 			fail("collaboration_confirmation_required");
-		// A separate, real user response is required before running a draft. Host events cannot grant it.
-		if (row.kind === "pipeline" && answer.messageId === source.messageId)
-			fail("collaboration_confirmation_required");
-		const value =
-			row.kind === "pipeline" ? json(row.document_json) : input.value;
-		const checked = host().check(db, row.kind, value, source);
+		const checked = host().check(db, row.kind, input.value, source);
 		if (!checked.ok) fail("collaboration_definition_invalid");
 		const history = contributionHistory(db, row.id, row.session_id);
 		const result = host().start(db, row.kind, {

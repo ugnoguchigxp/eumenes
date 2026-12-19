@@ -1,0 +1,108 @@
+import type { Hono } from "hono";
+import { z } from "zod";
+import { parseJsonBody, parseQuery } from "../../infrastructure/http";
+import { sseFrame, sseStream, SSE_HEADERS } from "../../infrastructure/sse";
+import type { Projects } from ".";
+import { conversationId, intakeInput } from "./contracts";
+
+const querySchema = z.object({ q: z.string().trim().max(120).optional() });
+const outputQuery = z.object({
+	epoch: z.uuid().optional(),
+	sequence: z
+		.string()
+		.regex(/^\d{1,15}$/)
+		.transform(Number)
+		.optional(),
+});
+const moveInput = z.strictObject({
+	conversationId,
+	generation: z.number().int().nonnegative(),
+});
+
+/** The application resolves the authenticated local principal, never a caller-supplied owner. */
+export function registerProjects(app: Hono, projects: Projects, owner: string) {
+	app.use("/api/projects/*", async (c, next) => {
+		c.header("Cache-Control", "no-store");
+		await next();
+	});
+	app.get("/api/projects", (c) => {
+		c.header("Cache-Control", "no-store");
+		const input = parseQuery(c, querySchema);
+		if (!input.ok) return input.response;
+		return c.json(projects.workspace(owner, input.data.q));
+	});
+	app.get("/api/projects/:id", (c) =>
+		c.json(projects.detail(owner, c.req.param("id"))),
+	);
+	app.get("/api/projects/conversation/:id", (c) =>
+		c.json(projects.conversation(owner, c.req.param("id"))),
+	);
+	app.get("/api/projects/:id/executions/:executionId/events", (c) => {
+		const input = parseQuery(c, outputQuery, { code: "invalid_project_input" });
+		if (!input.ok) return input.response;
+		const { epoch, sequence } = input.data;
+		const { id, executionId } = c.req.param();
+		if (!projects.canReadOutput(owner, id, executionId))
+			return c.json({ error: "project_not_found" }, 404);
+		return c.body(
+			sseStream({
+				signal: c.req.raw.signal,
+				highWaterMark: 8,
+				lagging: "disconnect",
+				open: (sink) =>
+					projects.subscribeOutput(
+						owner,
+						id,
+						executionId,
+						epoch === undefined ? null : { epoch, sequence: sequence ?? 0 },
+						(value) => {
+							const frame = sseFrame({ data: JSON.stringify(value) });
+							if (value.type === "ended") sink.end(frame);
+							else sink.send(frame);
+						},
+					),
+			}),
+			200,
+			SSE_HEADERS,
+		);
+	});
+	app.post("/api/projects/intake", async (c) => {
+		const parsed = await parseJsonBody(c, intakeInput, {
+			code: "invalid_project_input",
+		});
+		if (!parsed.ok) return parsed.response;
+		const input = parsed.data;
+		await projects.stage(owner, input);
+		const message = await projects.settleProject(owner, input.requestId);
+		return c.json(message, 201);
+	});
+	app.post("/api/projects/:id/requests/:requestId/plan", async (c) =>
+		c.json(
+			await projects.plan(
+				owner,
+				c.req.param("id"),
+				c.req.param("requestId"),
+				AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]),
+			),
+		),
+	);
+	app.post("/api/projects/:id/requests/:requestId/contact", async (c) => {
+		const parsed = await parseJsonBody(c, moveInput, {
+			code: "invalid_project_input",
+		});
+		if (!parsed.ok) return parsed.response;
+		return c.json(
+			await projects.moveContact(
+				owner,
+				c.req.param("id"),
+				c.req.param("requestId"),
+				parsed.data.conversationId,
+				parsed.data.generation,
+			),
+		);
+	});
+	app.delete("/api/projects/:id", async (c) => {
+		await projects.forget(owner, c.req.param("id"));
+		return c.body(null, 204);
+	});
+}

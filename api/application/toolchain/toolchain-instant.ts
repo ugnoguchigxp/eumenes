@@ -74,7 +74,13 @@ export function createInstantRouting(deps: {
 							const parsed = schema.safeParse(args);
 							return parsed.success
 								? { ok: true, value: parsed.data as Record<string, unknown> }
-								: { ok: false };
+								: {
+										ok: false,
+										issues: parsed.error.issues.slice(0, 8).map((issue) => ({
+											path: issue.path.map(String).join(".") || "inputs",
+											reason: issue.code,
+										})),
+									};
 						},
 					},
 				},

@@ -1,4 +1,3 @@
-import { appResources, legacyModelTarget } from "../../../apps/server";
 import {
 	createMarkdownResourceAdapter,
 	type MarkdownService,
@@ -34,7 +33,6 @@ import {
 } from "../../domains/kanban";
 import type { LarmPlayground } from "../../domains/larm";
 import { createModel3dResourceAdapter } from "../../domains/model3d";
-import { createParametric3dResourceAdapter } from "../../domains/parametric3d";
 import { createMusicResourceAdapters } from "../../domains/music";
 import { createOcrResourceAdapter } from "../../domains/ocr";
 import {
@@ -73,7 +71,6 @@ export function buildResources(deps: {
 	events: Pick<EventStore, "eventInTransaction" | "logInTransaction">;
 	shell?: Pick<ShellService, "runInTransaction" | "recentInTransaction">;
 	scratch?: ScratchStore;
-	personModel?: import("../../domains/resources").ResourceAdapter;
 	markdown?: Pick<MarkdownService, "generated"> &
 		Partial<Pick<MarkdownService, "noteSearch">>;
 }) {
@@ -122,15 +119,12 @@ export function buildResources(deps: {
 				deps.capabilities.resourceKindsInTransaction(db),
 			) as ResourceKind[],
 		adapters: [
-			...appResources(store),
 			...(deps.works ? [prototypeResource(deps.works)] : []),
 			createImageResourceAdapter({ store }),
 			createImageVectorizationResourceAdapter(store),
 			track,
 			playlist,
 			createModel3dResourceAdapter({ store, owner }),
-			createParametric3dResourceAdapter({ store, target: legacyModelTarget }),
-			...(deps.personModel ? [deps.personModel] : []),
 			createDrawingResourceAdapter({ store, conversationId: CONVERSATIONS[0] }),
 			...(deps.retireUiCompositions
 				? []

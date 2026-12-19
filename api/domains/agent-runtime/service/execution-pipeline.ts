@@ -240,9 +240,6 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 			deadline?: number;
 			references?: ExecutionReference[];
 			routedSteps?: readonly RoutedPipelineStep[];
-			/** A collaborative draft already reviewed by the user. Revalidated against the current catalog. */
-			definition?: unknown;
-			requestId?: string;
 			/** Distinguishes starts from one source (several assignments asked in one utterance). */
 			startKey?: string;
 		},
@@ -265,17 +262,9 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 			)
 		)
 			throw new Error("execution_reference_invalid");
-		if (
-			input.definition !== undefined &&
-			(!input.requestId || !input.source.specialistSessionId)
-		)
-			throw new Error("pipeline_authored_source_required");
-		const key =
-			input.definition !== undefined
-				? `pipeline-authored:${input.source.specialistSessionId}:${input.requestId}`
-				: input.startKey
-					? `pipeline:key:${input.startKey}`
-					: `pipeline:${input.source.messageId}:${input.source.digest}`;
+		const key = input.startKey
+			? `pipeline:key:${input.startKey}`
+			: `pipeline:${input.source.messageId}:${input.source.digest}`;
 		const digest = hash(input);
 		const prior = db
 			.query("SELECT * FROM agent_executions WHERE start_key=?")
@@ -311,17 +300,6 @@ export function executionPipeline(ctx: ExecutionContext, ops: ExecutionOps) {
 			catalog,
 			steps,
 		);
-		const definition = input.definition;
-		if (definition !== undefined) {
-			const checked = checkPipelineDefinition(
-				definition,
-				catalog,
-				input.source.request,
-			);
-			if (!checked.ok) throw new Error("pipeline_definition_invalid");
-			state.pipeline!.definition = checked.definition;
-			state.pipeline!.executionPlan = checked.plan;
-		}
 		db.query(
 			"INSERT INTO agent_executions(id,start_key,input_digest,conversation_id,source_json,request,state,state_json,deadline,created_at,updated_at) VALUES(?,?,?,?,?,?,'queued',?,?,?,?)",
 		).run(

@@ -220,6 +220,15 @@ export const viewRegistry = {
 			title,
 		}),
 	},
+	"projects-workspace": {
+		name: "ProjectsWorkspace",
+		label: "開発プロジェクト",
+		schema: z.strictObject({
+			view: z.literal("projects-workspace"),
+			source,
+			title,
+		}),
+	},
 	"terminal-workspace": {
 		name: "TerminalWorkspace",
 		label: "ターミナル",
@@ -395,24 +404,6 @@ export const viewRegistry = {
 		label: "3Dモデルの生成・検索・表示",
 		schema: z.strictObject({
 			view: z.literal("model3d-workspace"),
-			source,
-			title,
-		}),
-	},
-	"parametric3d-workspace": {
-		name: "Parametric3dWorkspace",
-		label: "パラメトリック3Dモデリング",
-		schema: z.strictObject({
-			view: z.literal("parametric3d-workspace"),
-			source,
-			title,
-		}),
-	},
-	"person-model-workspace": {
-		name: "PersonModelWorkspace",
-		label: "人物モデル",
-		schema: z.strictObject({
-			view: z.literal("person-model-workspace"),
 			source,
 			title,
 		}),

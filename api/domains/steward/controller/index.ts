@@ -5,6 +5,9 @@ import type { StewardService } from "../service";
 
 /** Read-only: what the steward decided and what it does now. */
 export function registerSteward(app: Hono, service: StewardService) {
+	app.get("/api/steward/local-curation", (c) =>
+		c.json(service.localCurationStatus()),
+	);
 	app.get("/api/steward/decisions", (c) => {
 		const parsed = parseQuery(c, decisionsQuerySchema, {
 			code: "invalid_steward_input",

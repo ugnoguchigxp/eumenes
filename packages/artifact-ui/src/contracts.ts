@@ -30,13 +30,9 @@ import { compositionModel, expression } from "./composition-contracts";
 import type { ImageWorkspaceResource } from "./image-components";
 export type { ImageWorkspaceResource } from "./image-components";
 export type { Model3dWorkspaceResource } from "./model3d-components";
-export type { Parametric3dWorkspaceResource } from "./parametric3d-components";
 export type { BrowserWorkspaceResource } from "./browser-components";
 import type { RecordsResource } from "./records-components";
 import type { Model3dWorkspaceResource } from "./model3d-components";
-import type { Parametric3dWorkspaceResource } from "./parametric3d-components";
-import type { PersonModelWorkspaceResource } from "./person-model-components";
-export type { PersonModelWorkspaceResource } from "./person-model-components";
 import type { BrowserWorkspaceResource } from "./browser-components";
 import type { VideoWorkspaceResource } from "./video-components";
 export type { VideoWorkspaceResource } from "./video-components";
@@ -324,6 +320,7 @@ export type SettingsResource = {
 	volume: number;
 };
 export type Resource =
+	| { kind: "projects-workspace"; revision: number }
 	| MarkdownResource
 	| UsageDashboardResource
 	| AppResource
@@ -347,8 +344,6 @@ export type Resource =
 	| ImageWorkspaceResource
 	| VideoWorkspaceResource
 	| Model3dWorkspaceResource
-	| Parametric3dWorkspaceResource
-	| PersonModelWorkspaceResource
 	| ComputeWorkspaceResource
 	| VectorizationResource
 	| BrowserWorkspaceResource

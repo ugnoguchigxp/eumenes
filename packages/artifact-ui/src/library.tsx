@@ -1,4 +1,5 @@
 import { createLibrary, defineComponent } from "./sdk";
+import { ProjectsWorkspaceView } from "./projects-components";
 import { type AppView, appViewLoaders } from "../../../apps/views";
 import {
 	SettingsSectionView,
@@ -111,12 +112,6 @@ const VideoWorkspaceView = lazyView(() =>
 );
 const Model3dWorkspaceView = lazyView(() =>
 	import("./model3d-components").then((m) => m.Model3dWorkspaceView),
-);
-const Parametric3dWorkspaceView = lazyView(() =>
-	import("./parametric3d-components").then((m) => m.Parametric3dWorkspaceView),
-);
-const PersonModelWorkspaceView = lazyView(() =>
-	import("./person-model-components").then((m) => m.PersonModelWorkspaceView),
 );
 const ComputeWorkspaceView = lazyView(() =>
 	import("./compute-components").then((m) => m.ComputeWorkspaceView),
@@ -240,6 +235,7 @@ const renderers = {
 	"ocr-media": OcrMediaView,
 	"ocr-panel": OcrPanelView,
 	"terminal-workspace": TerminalWorkspaceView,
+	"projects-workspace": ProjectsWorkspaceView,
 	"kanban-board": KanbanBoardView,
 	"activity-timeline": ActivityTimelineView,
 	"drawing-workspace": DrawingWorkspaceView,
@@ -254,8 +250,6 @@ const renderers = {
 	...appRenderers,
 	"avatar-motion-lab": AvatarMotionLabView,
 	"model3d-workspace": Model3dWorkspaceView,
-	"parametric3d-workspace": Parametric3dWorkspaceView,
-	"person-model-workspace": PersonModelWorkspaceView,
 	"video-workspace": VideoWorkspaceView,
 	"compute-workspace": ComputeWorkspaceView,
 	"vectorization-workspace": VectorizationWorkspaceView,

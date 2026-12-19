@@ -11,6 +11,8 @@ import {
 } from "../contracts";
 import { readUnit, closeUnit, takeRequests } from "../repository";
 import type { Kick } from "./kick";
+import { curationWaitReason } from "./curation-availability";
+import { localRouteFor, type LocalCuration } from "./local-curation";
 import { buildMessages, taskText } from "./messages";
 import { createUnitEnd } from "./unit-end";
 import { createPrepare } from "./unit-prepare";
@@ -43,12 +45,19 @@ function transient(error: unknown): boolean {
 	return error instanceof Error && TRANSIENT.test(error.message);
 }
 
+class CurationDeferred extends Error {}
+
 /** The queue handler of `steward.step.v1`: prepare fences the unit, execute asks the model, settle adopts or drops. */
-export function createUnitHandler(deps: StewardDeps, kick: Kick, wake: Wake) {
+export function createUnitHandler(
+	deps: StewardDeps,
+	kick: Kick,
+	wake: Wake,
+	local: LocalCuration,
+) {
 	const { inference } = deps;
 	const end = createUnitEnd(deps, kick, wake);
-	const prepareInTransaction = createPrepare(deps, kick, end, wake);
-	const settleInTransaction = createSettle(deps, kick, end);
+	const prepareInTransaction = createPrepare(deps, kick, end, wake, local);
+	const settleInTransaction = createSettle(deps, kick, end, local);
 
 	async function execute(
 		input: StewardInput,
@@ -88,26 +97,48 @@ export function createUnitHandler(deps: StewardDeps, kick: Kick, wake: Wake) {
 			: before?.data === undefined
 				? input.messages
 				: buildMessages(step, prepared, before.data);
-		const receipt = await inference.executeControl(
-			input.requestId,
-			messages,
-			AbortSignal.any([context.signal, AbortSignal.timeout(INFERENCE_MS)]),
-			{
-				instructions: step.instructions,
-				outputSchema: step.outputSchema(prepared),
-			},
-			// Either way the step yields: a call made for the user aborts it and the unit is tried again later.
-			prefix
-				? {
-						sessionRole: "auxiliary",
-						onConversation: true,
-						agentSession: {
-							conversationId: input.conversationId,
-							agentId: input.conversationId,
-						},
-					}
-				: { sessionRole: "auxiliary", yields: true },
-		);
+		if (
+			input.localRoute &&
+			deps.store.read(
+				(db) =>
+					local.busy(db) ||
+					localRouteFor(deps, step.id, input.conversationId) !==
+						input.localRoute,
+			)
+		)
+			throw new Error("larm_preempted");
+		context.signal.throwIfAborted();
+		const receipt = await inference
+			.executeControl(
+				input.requestId,
+				messages,
+				AbortSignal.any([context.signal, AbortSignal.timeout(INFERENCE_MS)]),
+				{
+					instructions: step.instructions,
+					outputSchema: step.outputSchema(prepared),
+				},
+				// Either way the step yields: a call made for the user aborts it and the unit is tried again later.
+				prefix
+					? {
+							sessionRole: "auxiliary",
+							onConversation: true,
+							agentSession: {
+								conversationId: input.conversationId,
+								agentId: input.conversationId,
+							},
+						}
+					: { sessionRole: "auxiliary", yields: true },
+			)
+			.catch((error: unknown) => {
+				if (!input.localRoute) throw error;
+				if (error instanceof Error && curationWaitReason(error.message))
+					throw new CurationDeferred(error.message);
+				if (isNetworkError(error))
+					throw new CurationDeferred("network_unavailable");
+				if (error instanceof DOMException && error.name === "TimeoutError")
+					throw new CurationDeferred("local_timeout");
+				throw error;
+			});
 		// A malformed answer is data, not a failure: settle counts it and moves on.
 		let output: unknown | null = null;
 		let content = "";
@@ -151,7 +182,10 @@ export function createUnitHandler(deps: StewardDeps, kick: Kick, wake: Wake) {
 		resourceKey: STEWARD_RESOURCE,
 		prepareInTransaction,
 		execute,
-		classify: (error) => (transient(error) ? "retry" : "fail"),
+		classify: (error) =>
+			!(error instanceof CurationDeferred) && transient(error)
+				? "retry"
+				: "fail",
 		settleInTransaction,
 		cancelInTransaction(db, job) {
 			end.release(db, takeRequests(db, job.jobId));

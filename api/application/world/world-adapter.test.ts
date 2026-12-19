@@ -89,17 +89,18 @@ const claimOf = (h: Harness, id: string) =>
 		(row) => row.id === id,
 	);
 
-test("describe offers the World queries and no operation; the shipped bundle registers with no issue and has no action", async () => {
+test("the new World bundle offers one owner review operation and keeps revision 6 read-only", async () => {
 	const d = describeWorldAdapter();
 	expect([...d.queries].sort()).toEqual([
 		"query:world.claims-page@1",
 		"query:world.claims@1",
 		"query:world.documents-page@1",
 		"query:world.forgets@1",
+		"query:world.reviews@1",
 		"query:world.status@1",
 		"query:world.status@2",
 	]);
-	expect([...d.operations.keys()]).toEqual([]);
+	expect([...d.operations.keys()]).toEqual(["world.review"]);
 	const h = await setup();
 	const host = bundleHostOf([
 		...hostAdapterDescriptions,
@@ -124,7 +125,15 @@ test("describe offers the World queries and no operation; the shipped bundle reg
 		expect(collection.rowActions).toBeUndefined();
 	expect(
 		worldBundle.schemas.map((schema: { id: string }) => schema.id),
-	).toEqual(["world-claims-page", "world-documents-page"]);
+	).toEqual([
+		"world-claims-page",
+		"world-documents-page",
+		"world-review-choice",
+	]);
+	expect(worldBundle.artifacts[1]?.actionBindings).toHaveLength(3);
+	expect(
+		await codeOf(run(h, "world.review", {}, { origin: "conversation" })),
+	).toBe("capability_unavailable");
 	// The adapter refuses the removed operations whoever asks.
 	for (const name of ["world.correct", "world.retract", "world.forget"])
 		expect(
@@ -246,7 +255,7 @@ test("the World bundle runs through the action ledger as a view: sources read, n
 		registry,
 		scope: "test-scope",
 	});
-	const revisionId = "artifact:settings.world@6";
+	const revisionId = "artifact:settings.world@7";
 	expect(ledger.artifacts().map((a) => a.artifactRevisionId)).toContain(
 		revisionId,
 	);
@@ -294,6 +303,7 @@ test("World table revision upgrades the catalog without changing the prior view 
 		bundleHost: () => host,
 	});
 	const previous = structuredClone(worldBundle);
+	previous.artifacts.splice(1);
 	previous.artifacts[0].revision = 4;
 	for (const child of previous.artifacts[0].variants[0].definition.children) {
 		if (child.source === "world-claims") child.presentation = "catalog";
@@ -321,7 +331,7 @@ test("World table revision upgrades the catalog without changing the prior view 
 		expect(archived()).toEqual(before);
 		expect(
 			ledger.artifacts().map((entry) => entry.artifactRevisionId),
-		).toContain("artifact:settings.world@6");
+		).toContain("artifact:settings.world@7");
 	}
 });
 

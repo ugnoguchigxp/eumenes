@@ -78,6 +78,21 @@ export function getJob(db: Database, id: string): JobRecord | null {
 		.get(id) as Row | null;
 	return row ? map(row) : null;
 }
+
+export function openJobForResource(
+	db: Database,
+	resourceKey: string,
+): string | null {
+	return (
+		(
+			db
+				.query(
+					`SELECT id FROM queue_jobs WHERE resource_key=? AND state IN ${OPEN} LIMIT 1`,
+				)
+				.get(resourceKey) as { id: string } | null
+		)?.id ?? null
+	);
+}
 export function findByDedupe(
 	db: Database,
 	scope: string,

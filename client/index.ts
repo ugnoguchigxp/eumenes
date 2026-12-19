@@ -26,6 +26,7 @@ import { terminalsClient } from "./terminals";
 import { toolchainActionsClient } from "./toolchain-actions";
 import { voiceDialogueClient } from "./voice-dialogue";
 import { liveVoiceClient } from "./live-voice";
+import { projectsClient } from "./projects";
 
 export { ApiError, ApiConnectionError } from "./transport";
 export { dialogueRunClient, type DialogueRunClient } from "./dialogue-run";
@@ -38,6 +39,7 @@ export function createClient(
 	const transport = createTransport(baseUrl, token, options);
 	return {
 		...agencyClient(transport),
+		...projectsClient(transport),
 		...deferredClient(
 			() => import("./docling").then((m) => m.doclingClient(transport)),
 			{ doclingStatus: true, doclingReady: true, doclingTicket: true },

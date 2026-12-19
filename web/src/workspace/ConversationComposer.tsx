@@ -18,6 +18,8 @@ const STEWARD_SLOT_LABELS: Record<StewardActivity["slots"][number], string> = {
 	reflect: "記憶の反映",
 	world: "世界の記録",
 	maintenance: "記憶の整理",
+	topics: "話題の整理",
+	"world-review": "世界の主張の点検",
 };
 
 /**

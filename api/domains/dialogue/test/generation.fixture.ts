@@ -230,6 +230,7 @@ export async function setup(options: SetupOptions = {}) {
 		/** When set, each model call waits for it before answering (to observe a run in flight). */
 		gate: null as Promise<void> | null,
 		instantAnswer: "東京は12時です。" as string | null,
+		instantNeedsInput: false,
 		stewardRequests: [] as Array<
 			Parameters<StewardPort["requestInTransaction"]>[1]
 		>,
@@ -254,6 +255,7 @@ export async function setup(options: SetupOptions = {}) {
 			Parameters<MemoryTargetPort["requestInTransaction"]>[1]
 		>,
 		runEnds: [] as Array<Parameters<StewardPort["runEndedInTransaction"]>[1]>,
+		localCurationPreemptions: 0,
 		selections: [] as Array<Record<string, unknown>>,
 		/** The context policies set on the run's requests, as `requestId:policy`. */
 		policies: [] as string[],
@@ -470,11 +472,25 @@ export async function setup(options: SetupOptions = {}) {
 				? {
 						run: async () =>
 							state.instantAnswer
-								? { ok: true as const, answer: state.instantAnswer }
+								? {
+										ok: true as const,
+										answer: state.instantAnswer,
+										...(state.instantNeedsInput ? { needsInput: true } : {}),
+									}
 								: { ok: false as const, code: "lookup_failed" },
 						fallback: null,
 					}
 				: undefined,
+		usageOfRunInTransaction: (_db: unknown, runId: string) => {
+			const matched = state.selections.findLast((s) => s.runId === runId);
+			if (!matched || matched.decision !== "toolchain") return undefined;
+			const settled = state.settled.findLast((s) => s.runId === runId);
+			return {
+				toolchainId: matched.toolchainId,
+				outcome: settled?.outcome ?? "completed",
+				request: matched.request,
+			};
+		},
 		recordSelectionInTransaction: (
 			_db: unknown,
 			input: Record<string, unknown>,
@@ -500,6 +516,9 @@ export async function setup(options: SetupOptions = {}) {
 		options.steward === null
 			? undefined
 			: (options.steward ?? {
+					preemptLocalCurationInTransaction: () => {
+						state.localCurationPreemptions++;
+					},
 					runEndedInTransaction: (_db, input) => {
 						state.runEnds.push(input);
 					},

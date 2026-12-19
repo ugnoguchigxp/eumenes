@@ -11,6 +11,7 @@ const MAX_ATTEMPTS = 1_024;
 
 export interface StoredRequest extends RequestRow {
 	backgroundBinding: string | null;
+	curationRoute?: true;
 	createdAt: number;
 	completedAt: number | null;
 }

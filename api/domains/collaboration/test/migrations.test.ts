@@ -14,7 +14,7 @@ test("the applied first migration retains its deployed checksum", () => {
 	);
 });
 
-test("upgrading an existing work preserves it and adds empty start and review slots", async () => {
+test("upgrading keeps an existing browser work, adds its start slot and removes the retired drafts", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-collaboration-upgrade-"));
 	const path = join(dir, "test.sqlite3");
 	try {
@@ -22,7 +22,8 @@ test("upgrading an existing work preserves it and adds empty start and review sl
 		await previous.write((db) =>
 			db.exec(`INSERT INTO collaboration_works
  (id, session_id, kind, title, document_json, last_answer_message_id, created_at, updated_at)
- VALUES ('w1', 's1', 'pipeline', 'kept', '{"request":"kept"}', 'answer1', 1, 2)`),
+ VALUES ('w1', 's1', 'interact', '', NULL, 'answer1', 1, 2),
+ ('w2', 's2', 'pipeline', 'draft', '{"request":"draft"}', NULL, 3, 4)`),
 		);
 		await previous.close();
 		const upgraded = openStore(path, [dependency, ...migrations]);
@@ -31,20 +32,39 @@ test("upgrading an existing work preserves it and adds empty start and review sl
 				upgraded.read((db) =>
 					db
 						.query(
-							`SELECT title, document_json, last_answer_message_id,
- last_start_message_id, review_json, created_at, updated_at FROM collaboration_works WHERE id='w1'`,
+							`SELECT id, kind, last_answer_message_id, last_start_message_id, created_at, updated_at
+ FROM collaboration_works`,
 						)
-						.get(),
+						.all(),
 				),
-			).toEqual({
-				title: "kept",
-				document_json: '{"request":"kept"}',
-				last_answer_message_id: "answer1",
-				last_start_message_id: null,
-				review_json: null,
-				created_at: 1,
-				updated_at: 2,
-			});
+			).toEqual([
+				{
+					id: "w1",
+					kind: "interact",
+					last_answer_message_id: "answer1",
+					last_start_message_id: null,
+					created_at: 1,
+					updated_at: 2,
+				},
+			]);
+			expect(
+				upgraded.read((db) =>
+					db
+						.query<{ name: string }, []>(
+							"SELECT name FROM pragma_table_info('collaboration_works')",
+						)
+						.all()
+						.map((c) => c.name)
+						.filter((name) =>
+							[
+								"title",
+								"document_json",
+								"rejected_json",
+								"review_json",
+							].includes(name),
+						),
+				),
+			).toEqual([]);
 			await upgraded.write((db) =>
 				db.exec(
 					"UPDATE collaboration_works SET last_start_message_id='start1' WHERE id='w1'",

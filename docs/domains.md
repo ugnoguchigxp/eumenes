@@ -10,9 +10,8 @@
 | `prototype` | 1 | `api/domains/prototype/index.ts` | `web/src/domains/prototype/` | なし | `coding`、`resources` | なし | なし |
 | `scratch` | 1 | `api/domains/scratch/index.ts` | なし | なし | `resources` | なし | なし |
 | `markdown` | 1 | `api/domains/markdown/index.ts` | `web/src/domains/markdown/` | `packages/design-system/src/components/MarkdownWorkspace/` | `queue`、`resources` | `resources` | なし |
-| `collaboration` | 3 | `api/domains/collaboration/index.ts` | `web/src/domains/collaboration/` | なし | `queue` | なし | なし |
+| `collaboration` | 3 | `api/domains/collaboration/index.ts` | `web/src/domains/collaboration/` | なし | なし | なし | なし |
 | `usage` | 4 | `api/domains/usage/index.ts` | `web/src/domains/usage/` | `packages/design-system/src/components/UsageDashboard/index.tsx` | なし | なし | なし |
-| `web-blender` | 2 | `apps/web-blender/domain/index.ts` | `apps/web-blender/web/` | なし | なし | `parametric3d` | なし |
 | `othello` | 0 | `apps/othello/domain/index.ts` | `apps/othello/web/` | `apps/othello/components/` | なし | なし | なし |
 | `chess` | 0 | `apps/chess/domain/index.ts` | `apps/chess/web/` | `apps/chess/components/` | なし | なし | なし |
 | `drop-duel` | 0 | `apps/drop-duel/domain/index.ts` | `apps/drop-duel/web/` | `apps/drop-duel/components/` | なし | なし | なし |
@@ -25,8 +24,6 @@
 | `image-vectorization` | 1 | `api/domains/image-vectorization/index.ts` | `web/src/domains/image-vectorization/` | `packages/design-system/src/components/VectorizationWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
 | `video` | 1 | `api/domains/video/index.ts` | `web/src/domains/video/` | `packages/design-system/src/components/VideoWorkspace/index.ts` | `larm`、`queue` | なし | なし |
 | `model3d` | 1 | `api/domains/model3d/index.ts` | `web/src/domains/model3d/index.ts` | `packages/design-system/src/components/Model3dWorkspace/index.ts` | `larm`、`queue`、`resources` | `resources` | なし |
-| `parametric3d` | 1 | `api/domains/parametric3d/index.ts` | `web/src/domains/parametric3d/index.ts` | `packages/design-system/src/components/Parametric3dWorkspace/index.ts` | `resources` | `resources` | なし |
-| `person-model` | 3 | `api/domains/person-model/index.ts` | `web/src/domains/person-model/` | なし | `inference`、`queue`、`tool-runtime` | なし | なし |
 | `browser` | 1 | `api/domains/browser/index.ts` | `web/src/domains/browser/` | `packages/design-system/src/components/BrowserWorkspace/index.ts` | `queue`、`resources` | `resources` | なし |
 | `kanban` | 1 | `api/domains/kanban/index.ts` | なし | なし | `resources` | なし | なし |
 | `codex-tasks` | 1 | `api/domains/codex-tasks/index.ts` | なし | なし | `coding`、`resources` | なし | なし |
@@ -76,6 +73,7 @@
 | `scheduler` | 1 | `api/domains/scheduler/index.ts` | `web/src/domains/scheduler/` | なし | `queue` | なし | なし |
 | `timers` | 2 | `api/domains/timers/index.ts` | `web/src/domains/timers/` | `web/src/components/domains/timers/` | `queue`、`scheduler` | なし | なし |
 | `pursuit` | 3 | `api/domains/pursuit/index.ts` | なし | なし | `capabilities`、`resources`、`tool-runtime` | なし | なし |
+| `projects` | 3 | `api/domains/projects/index.ts` | `web/src/domains/projects/index.tsx` | なし | なし | なし | なし |
 | `development-supervision` | 3 | `api/domains/development-supervision/index.ts` | なし | なし | `capabilities`、`inference`、`queue`、`tool-runtime` | なし | なし |
 | `claude-code` | 3 | `api/domains/claude-code/index.ts` | なし | なし | `capabilities`、`coding`、`inference`、`queue`、`tool-runtime` | なし | なし |
 | `web-note` | 3 | `api/domains/web-note/index.ts` | なし | なし | `capabilities`、`queue`、`tool-runtime` | なし | なし |

@@ -112,3 +112,4 @@ export type ChangeResult =
 	| { status: "retracted" };
 
 export * from "./history";
+export { historyTopicsSchema } from "./topics";

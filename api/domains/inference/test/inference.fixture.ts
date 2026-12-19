@@ -89,7 +89,7 @@ export async function setup(
 		keys: [{ connectionId, value: "fixture-key" }],
 	});
 	const calls: string[] = [];
-	const seen: Array<{ voice: string; style?: string; speed?: number }> = [];
+	const seen: Array<ReturnType<typeof settings.get>["larm"]> = [];
 	const payloads: unknown[] = [];
 	const port: LarmPort = {
 		decisionModel: () => (options.dataset ? ATTITUDE_MODEL : null),

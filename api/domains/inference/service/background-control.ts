@@ -3,6 +3,7 @@ import type { Purpose, Settings } from "../../settings";
 import { billingPath } from "../../settings/contracts";
 import { getLogger } from "../../../infrastructure/logger";
 import type { BackgroundControl } from "../contracts";
+import { curationLarmSettings } from "./configured-larm";
 import type { InferenceMemoryLedger } from "./memory-ledger";
 
 const log = getLogger("inference");
@@ -128,9 +129,15 @@ export function captureBackgroundControl(
 	}
 	const snapshot = deps.snapshot();
 	const selectedRoute = input.route;
-	if (selectedRoute === undefined) {
+	if (selectedRoute === undefined || selectedRoute === "curation") {
 		snapshot.routes.llm.mode = "larm-only";
 		snapshot.routes.llm.cloudAllowed = false;
+		if (selectedRoute === "curation") {
+			const larm = curationLarmSettings(snapshot);
+			if (!larm) throw new Error("larm_profile_missing");
+			snapshot.larm = larm;
+			snapshot.routes.llm.fallbackId = null;
+		}
 	} else if (selectedRoute !== "conversation")
 		routeToResource(
 			snapshot,
@@ -146,6 +153,7 @@ export function captureBackgroundControl(
 		parents: [],
 		structuredOutput: !!input.structuredOutput,
 		backgroundBinding: binding,
+		...(selectedRoute === "curation" ? { curationRoute: true } : {}),
 	});
 	return requestId;
 }

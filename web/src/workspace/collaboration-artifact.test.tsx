@@ -9,7 +9,7 @@ import { createWebAdapterRegistry } from "../domains/toolchain-artifacts/registr
 import { collaborationWebAdapters } from "../domains/collaboration/toolchain-adapter";
 
 afterEach(cleanup);
-test.each(["pipeline", "interact"])(
+test.each(["interact", "brave"])(
 	"registered %s artifact displays the current host state in the real renderer",
 	async (kind) => {
 		const artifact = artifactDefinitionV1.parse(

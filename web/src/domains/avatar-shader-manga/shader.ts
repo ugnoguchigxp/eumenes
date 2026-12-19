@@ -118,6 +118,9 @@ const mangaBody = /* glsl */ `
 		float lidTone = smoothstep(0.22, 0.62, shadow);
 		paint = mix(PAPER * 0.76, PAPER, lidTone);
 		lightAmount = 1.0;
+	#elif defined(MANGA_MOUTH_LINE)
+		paint = INK;
+		lightAmount = 0.4;
 	#elif defined(MANGA_INK_ACCENT)
 		float darkMask = 1.0 - smoothstep(0.14, 0.32, baseLuma);
 		float toneVal = mix(mangaHalftone(gl_FragCoord.xy, 0.34, 0.90), 0.0, darkMask);
@@ -163,6 +166,12 @@ const mangaBody = /* glsl */ `
 				hardInkShadow
 			);
 			paint = mix(INK, PAPER, toneVal);
+			// Lips painted into the skin's vertex colours (redder and darker than
+			// the skin) are drawn as a solid ink mouth; the seam mesh alone is
+			// thinner than a pixel and left only a faint dotted line.
+			float lipRed = 1.0 - smoothstep(0.36, 0.46, base.g / max(base.r, 1e-3));
+			float lipDark = 1.0 - smoothstep(0.16, 0.28, baseLuma);
+			paint = mix(paint, INK, lipRed * lipDark);
 		#endif
 		inkLine = fresnelEdge * 0.78 * (1.0 - smoothstep(0.20, 0.50, slope));
 	#elif defined(AVATAR_PART_HAIR)

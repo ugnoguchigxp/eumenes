@@ -198,14 +198,87 @@ test("seed adds the three bindings to a fresh or previously seeded catalog and r
 			expect(await sloRoute()!.run({ ...slo, workers: 0 }, signal)).toEqual({
 				ok: false,
 				code: "kakudo_invalid_input",
+				issues: [{ path: "workers", reason: "too_small" }],
 			});
 			const judged = await sloRoute()!.run(slo, signal);
 			expect(judged.ok && judged.answer).toContain("177.34 ms");
+			expect(judged.ok && judged.answer.length).toBeLessThanOrEqual(1200);
 			const estimated = await store
 				.read((db) => routing.run(db, "toolchain:kakudo.effort.estimate@3"))!
 				.run(effort, signal);
 			expect(estimated.ok && estimated.answer).toContain("P80 未算出");
 			expect(estimated.ok && estimated.answer).toContain("1・3・8件");
+			expect(estimated.ok && estimated.answer.length).toBeLessThanOrEqual(1200);
+			const needsInputClient: KakudoPort = {
+				...client,
+				async effort() {
+					return effortResult.parse({
+						...envelope,
+						status: "needs_input",
+						data: null,
+						schemaVersion: "kakudo.mcp.effort-estimate.v1",
+						missingInputs: [
+							{
+								field: "items.0.count",
+								reason: "count_or_assumption",
+								choices: [],
+							},
+						],
+					});
+				},
+			};
+			const needsInputAdapter = createKakudoAdapter(
+				{
+					startInTransaction: notCalled,
+					controlInTransaction: notCalled,
+					viewInTransaction: notCalled,
+				},
+				needsInputClient,
+			);
+			const needsInputResult = await needsInputAdapter.instant!.run(
+				"kakudo.effort.estimate",
+				{ ...effort, allowAssumptions: false },
+				signal,
+			);
+			expect(needsInputResult.ok).toBe(true);
+			expect(needsInputResult.ok && needsInputResult.needsInput).toBe(true);
+			expect(needsInputResult.ok && needsInputResult.answer).toContain(
+				"CSV出力の件数",
+			);
+			const verboseClient: KakudoPort = {
+				...client,
+				async effort() {
+					return effortResult.parse({
+						...envelope,
+						schemaVersion: "kakudo.mcp.effort-estimate.v1",
+						data: data.effort,
+						assumptions: Array.from(
+							{ length: 20 },
+							(_, index) =>
+								`長い仮定の説明項目${index + 1}：${"あ".repeat(80)}`,
+						),
+					});
+				},
+			};
+			const verboseAdapter = createKakudoAdapter(
+				{
+					startInTransaction: notCalled,
+					controlInTransaction: notCalled,
+					viewInTransaction: notCalled,
+				},
+				verboseClient,
+			);
+			const verboseResult = await verboseAdapter.instant!.run(
+				"kakudo.effort.estimate",
+				effort,
+				signal,
+			);
+			expect(verboseResult.ok).toBe(true);
+			expect(verboseResult.ok && verboseResult.answer).toContain("主要作業:");
+			expect(
+				verboseResult.ok && verboseResult.answer.length,
+			).toBeLessThanOrEqual(1150);
+			expect(verboseResult.ok && verboseResult.answer.endsWith("…")).toBe(true);
 			expect(clientCalls).toEqual([
 				[slo, 10_000],
 				[effort, 10_000],

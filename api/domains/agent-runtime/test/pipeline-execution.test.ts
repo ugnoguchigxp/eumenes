@@ -169,23 +169,6 @@ test("a model-modified request is bound to the original without a repair, and th
 	});
 });
 
-test("a reviewed collaborative draft with a changed request is still refused", async () => {
-	const h = await fixture([]);
-	const draft = (request: string, requestId: string) =>
-		h.store.write((db) =>
-			h.runtime.startPipelineInTransaction(db, {
-				source: { ...h.source, specialistSessionId: "draft-session" },
-				requestId,
-				toolchainRevisionId: "toolchain:pipeline.execute@1",
-				definition: { ...h.definition, request },
-			}),
-		);
-	expect((await draft(h.source.request, "draft-original")).id).toBeString();
-	await expect(
-		Promise.resolve().then(() => draft("changed by model", "draft-changed")),
-	).rejects.toThrow("pipeline_definition_invalid");
-});
-
 test("duplicate keys are a structural defect: one repair, then stop", async () => {
 	const h = await fixture([]);
 	const valid = JSON.stringify({ status: "ready", definition: h.definition });

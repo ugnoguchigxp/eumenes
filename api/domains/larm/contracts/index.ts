@@ -195,9 +195,12 @@ export interface LarmPort {
 		}>;
 	};
 	probe?(signal: AbortSignal): Promise<void>;
-	/** Read-only: the LLM model each selectable conversation profile publishes in the catalog. */
+	/** Checks the selected LLM catalog entry without opening a connection. */
+	checkLlmProfile?(signal: AbortSignal): Promise<{ model: string }>;
+	/** Read-only catalog. Curation can explicitly select dedicated profiles. */
 	conversationProfiles?(
 		signal: AbortSignal,
+		purpose?: "curation",
 	): Promise<Array<{ profile: string; model: string | null }>>;
 	connect(): Promise<void>;
 	/** Repeats the existing Profile request while the main chat has a live UI owner. */

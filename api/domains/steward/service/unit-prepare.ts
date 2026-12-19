@@ -1,4 +1,6 @@
 import type { Database } from "bun:sqlite";
+import { sha256Hex } from "../../../infrastructure/digest";
+import { localHold } from "../repository/local-holds";
 import {
 	CAPTURE_RETRY_MS,
 	INFERENCE_MS,
@@ -14,6 +16,8 @@ import {
 	setUnitPrepared,
 } from "../repository";
 import type { Kick } from "./kick";
+import { localRouteFor, type LocalCuration } from "./local-curation";
+import { restOf } from "./rest";
 import { buildMessages } from "./messages";
 import { forgetClosure } from "./forget-closure";
 import { steps } from "./steps";
@@ -27,6 +31,7 @@ export function createPrepare(
 	kick: Kick,
 	end: UnitEnd,
 	wake: Wake,
+	local: LocalCuration,
 ) {
 	const { inference, memory } = deps;
 
@@ -34,6 +39,7 @@ export function createPrepare(
 		db: Database,
 		claim: { jobId: string; generation: number; attempt: number },
 		step: UnitRow["step"],
+		localRoute: string | undefined,
 	) {
 		const worldResourceId =
 			step === "curate-world" ? (deps.worldResourceId?.() ?? null) : null;
@@ -49,10 +55,11 @@ export function createPrepare(
 				deadline,
 				taskDeadline: deadline,
 				maxOutputTokens: MAX_OUTPUT_TOKENS,
-				// The conversation's own route (cloud allowed), or the resource chosen for World; the schema as a strict one.
-				route: worldResourceId
-					? { resourceId: worldResourceId }
-					: "conversation",
+				route: localRoute
+					? "curation"
+					: worldResourceId
+						? { resourceId: worldResourceId }
+						: "conversation",
 				structuredOutput: true,
 			});
 			db.exec("RELEASE steward_capture");
@@ -129,6 +136,22 @@ export function createPrepare(
 			return { status: "stale" as const, reason };
 		};
 		if (!memory.readyInTransaction(db)) return close("memory_unavailable");
+		const localRoute = localRouteFor(deps, unit.step, unit.conversationId);
+		if (
+			!!localRoute !== !!claim.payload.localCuration ||
+			(localRoute && unit.targets.localRoute !== localRoute)
+		) {
+			wake.at(deps.nowMs());
+			return close("curation_route_changed");
+		}
+		if (
+			localRoute &&
+			(local.busy(db) ||
+				(unit.step !== "review-world" &&
+					!restOf(db, deps, [unit.conversationId]).rested) ||
+				!local.availability.ready())
+		)
+			return close("curation_deferred");
 		// Every step starts after the conversation's run has reported: LARM infers one call at a time and the user's call
 		// comes first. The run's end kicks the steward again.
 		if (deps.foregroundActive(db, unit.conversationId))
@@ -149,7 +172,28 @@ export function createPrepare(
 			kick.kickOne(db, unit.conversationId);
 			return prepared;
 		}
-		const requestId = capture(db, claim, unit.step);
+		const targets = { ...unit.targets, ...prepared.targets };
+		const forgetSeq = memory.forgetSeqInTransaction(db);
+		const preparedUnit: PreparedUnit = {
+			unit: { ...unit, targets, forgetSeq },
+			step: unit.step as keyof typeof steps,
+			data: prepared.data,
+			context: prepared.context,
+			targets: prepared.targets,
+		};
+		const messages = buildMessages(step, preparedUnit, prepared.data);
+		if (localRoute) {
+			targets.localInput = sha256Hex(JSON.stringify([localRoute, messages]));
+			if (localHold(db, unit.conversationId, unit.step, targets.localInput)) {
+				wake.pause(
+					unit.conversationId,
+					unit.slot,
+					deps.nowMs() + CAPTURE_RETRY_MS,
+				);
+				return close("curation_input_held");
+			}
+		}
+		const requestId = capture(db, claim, unit.step, localRoute);
 		if (requestId === null) {
 			// Not the targets' fault and not counted; but it is not left until the next run: the timer tries again.
 			wake.captureFailed(unit.conversationId, unit.slot);
@@ -162,19 +206,7 @@ export function createPrepare(
 			inference.bindAnswerAuthorityInTransaction?.(db, requestId, (tx) =>
 				controlAuthority(tx, unit.id, claim.jobId, requestId),
 			);
-		setUnitPrepared(db, unit.id, {
-			forgetSeq: memory.forgetSeqInTransaction(db),
-			// What the step reports replaces its own keys.
-			targets: { ...unit.targets, ...prepared.targets },
-		});
-		const current = readUnit(db, unit.id)!;
-		const preparedUnit: PreparedUnit = {
-			unit: current,
-			step: unit.step as keyof typeof steps,
-			data: prepared.data,
-			context: prepared.context,
-			targets: prepared.targets,
-		};
+		setUnitPrepared(db, unit.id, { forgetSeq, targets });
 		return {
 			status: "ready",
 			input: {
@@ -184,8 +216,9 @@ export function createPrepare(
 				conversationId: unit.conversationId,
 				step,
 				requestId,
+				...(localRoute ? { localRoute } : {}),
 				prepared: preparedUnit,
-				messages: buildMessages(step, preparedUnit, prepared.data),
+				messages,
 				startedAt: deps.nowMs(),
 			},
 		};

@@ -5,7 +5,7 @@ import type { ContinuityService } from "../../continuity";
 import type { ConversationService } from "../../conversation";
 import type { GoalAccess, GoalsService } from "../../goals";
 import type { MemoryService } from "../../memory";
-import type { WorldCuration } from "../../world";
+import type { WorldCuration, WorldReviews } from "../../world";
 import type { DecisionRefType } from "../repository";
 import type { WorldViewReader } from "./world-view";
 import type {
@@ -44,6 +44,8 @@ type StewardMemory = Pick<
 export type StewardWorldCuration = Pick<
 	WorldCuration,
 	| "pendingEventsInTransaction"
+	| "pendingConversationsInTransaction"
+	| "backlogInTransaction"
 	| "prepareCurationInTransaction"
 	| "settleCurationInTransaction"
 	| "settleEmptyInTransaction"
@@ -117,6 +119,24 @@ export interface StewardDeps {
 	world?: StewardWorld;
 	/** The saved cloud LLM resource the World curation runs on; absent or null keeps the conversation route. */
 	worldResourceId?(): string | null;
+	/** The opt-in route, including the saved selection's identity. */
+	localWorldRoute?(conversationId?: string): string | null;
+	localWorldConversation?(): string | undefined;
+	localTopics?(): {
+		conversationId: string;
+		route: string;
+		backfillFrom?: string;
+	} | null;
+	localReview?(): {
+		route: string;
+		scope: StewardWorld["scope"];
+		reviews: Pick<WorldReviews, "hasUnchecked" | "prepare" | "adopt">;
+	} | null;
+	/** Identity of the saved usable assignment, or null until it is configured. */
+	localCurationConnection?(): string | null;
+	checkLocalCuration?(signal: AbortSignal): Promise<{ model: string }>;
+	/** Read the host's all-conversation and audio activity. */
+	localCurationForeground?(db: Database): boolean;
 	/** Absent: no goal reflection, no goal upkeep, no goal in a forget. */
 	goals?: StewardGoals;
 	/**
@@ -227,6 +247,7 @@ export interface LlmInput {
 	conversationId: string;
 	step: StepDefinition;
 	requestId: string;
+	localRoute?: string;
 	prepared: PreparedUnit;
 	messages: ChatMessage[];
 	startedAt: number;

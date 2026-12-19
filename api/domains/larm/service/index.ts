@@ -20,7 +20,13 @@ import { createProviderLeases as createLeaseManager } from "./provider-leases";
 import { fetchCatalog } from "./connect";
 import { leasePort } from "./lease-port";
 import { type Fetcher, type Provider } from "./profiles";
-import { localEndpoint, readJson, record, untilAborted } from "./guards";
+import {
+	localEndpoint,
+	readJson,
+	record,
+	string,
+	untilAborted,
+} from "./guards";
 
 function voiceDiscovery(
 	control: ReturnType<typeof createControl>,
@@ -53,9 +59,13 @@ function voiceDiscovery(
 }
 
 /** A catalog entry as a conversation profile: generally selectable, not deprecated, with an llm provider. */
-function conversationProfile(item: unknown) {
+function selectableProfile(item: unknown, purpose?: "curation") {
 	const entry = record(item);
-	if (entry.selectionPolicy !== "default" || entry.deprecated === true)
+	if (
+		entry.deprecated === true ||
+		(entry.selectionPolicy !== "default" &&
+			!(purpose === "curation" && entry.selectionPolicy === "explicit-only"))
+	)
 		return [];
 	const llm = (
 		Array.isArray(entry.providers) ? entry.providers.map(record) : []
@@ -329,7 +339,18 @@ export function createLarm(config: LarmConfig): LarmPort {
 			}
 			await connect(["llm"], undefined, true);
 		},
-		async conversationProfiles(signal) {
+		async checkLlmProfile(signal) {
+			const { catalogProviders } = await fetchCatalog(
+				control,
+				profile,
+				["llm"],
+				signal,
+			);
+			return {
+				model: string(catalogProviders.find((p) => p.name === "llm")?.model),
+			};
+		},
+		async conversationProfiles(signal, purpose) {
 			// The unselected catalog lists every profile; only the generally selectable ones with an llm provider
 			// hold a conversation. Explicit-only profiles serve a named consumer (background work, classifiers).
 			try {
@@ -344,10 +365,10 @@ export function createLarm(config: LarmConfig): LarmPort {
 				);
 				return (
 					Array.isArray(catalog.profiles) ? catalog.profiles : []
-				).flatMap(conversationProfile);
+				).flatMap((entry) => selectableProfile(entry, purpose));
 			} catch {
 				// The catalog is unreachable; the saved choice stays visible without a model.
-				return profile ? [{ profile, model: null }] : [];
+				return !purpose && profile ? [{ profile, model: null }] : [];
 			}
 		},
 		inspect() {

@@ -24,6 +24,8 @@ import type { Kick } from "./kick";
 import { REQUEST_FAILED_NOTICE, noticeInTransaction } from "./notices";
 import type { ApplyResult, StepEnv, StewardDeps } from "./types";
 import { type Wake, retryDelay } from "./wake";
+import { recordLocalFailure } from "../repository/local-holds";
+import { localInputTooLarge } from "./local-curation";
 
 const log = getLogger("steward");
 
@@ -142,18 +144,42 @@ export function createUnitEnd(deps: StewardDeps, kick: Kick, wake: Wake) {
 		code: string,
 		count: boolean,
 		details: { durationMs?: number; outputTokens?: number | null } = {},
+		defer = false,
 	) {
 		const { db } = env;
-		if (!closeUnit(db, unit.id, "failed", deps.clock())) return;
-		releaseWorld(db, unit);
-		// The conversation took the connection: the step waits a little instead of meeting it again at once.
-		if (code === "larm_preempted")
+		if (defer) {
 			wake.pause(
 				unit.conversationId,
 				unit.slot,
 				deps.nowMs() + PREEMPTED_WAIT_MS,
 			);
-		if (count) {
+			staleUnit(env, unit, jobId, code);
+			return;
+		}
+		if (!closeUnit(db, unit.id, "failed", deps.clock())) return;
+		releaseWorld(db, unit);
+		const tooLarge = !!unit.targets.localInput && localInputTooLarge(code);
+		if (
+			unit.targets.localInput &&
+			(tooLarge ||
+				(count && (unit.kind === "topics" || unit.kind === "world_review")))
+		)
+			recordLocalFailure(
+				db,
+				unit.conversationId,
+				unit.step,
+				unit.targets.localInput,
+				code,
+				tooLarge,
+			);
+		// The conversation took the connection: the step waits a little instead of meeting it again at once.
+		if (code === "larm_preempted" || tooLarge)
+			wake.pause(
+				unit.conversationId,
+				unit.slot,
+				deps.nowMs() + PREEMPTED_WAIT_MS,
+			);
+		if (count && !tooLarge) {
 			countFailures(env, unit);
 			// The same targets wait before the next try (the timer kicks when it is over; nothing is enqueued for later).
 			wake.pause(

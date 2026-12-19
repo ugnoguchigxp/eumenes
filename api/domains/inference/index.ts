@@ -94,7 +94,6 @@ export {
 	type ReviewInference,
 	type BackgroundInference,
 	type BackgroundControlInference,
-	type SessionDecisionInference,
 	type ControlVerificationInference,
 	agentInference,
 	type AgentControlInference,

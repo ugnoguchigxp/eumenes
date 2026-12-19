@@ -100,6 +100,20 @@ export function migrateStoredSettings(
 	}
 	if (isObject(raw)) {
 		const { intent: _intent, router: _router, ...rest } = raw;
+		if (rest.curationLarmProfile === undefined) {
+			const world = rest.world;
+			const wasLocal =
+				isObject(rest.historyTopicCuration) ||
+				(isObject(world) &&
+					world.enabled === true &&
+					(world.localCuration === true ||
+						(Array.isArray(world.reviewSubjects) &&
+							world.reviewSubjects.length > 0)));
+			rest.curationLarmProfile =
+				wasLocal && isObject(rest.larm) && typeof rest.larm.profile === "string"
+					? rest.larm.profile
+					: null;
+		}
 		raw = rest;
 	}
 	if (

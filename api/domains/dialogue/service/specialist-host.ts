@@ -14,7 +14,6 @@ import {
 	specialistResultText,
 } from "./specialist-notices";
 import { forgetSessionObservations } from "../repository/specialist-observations";
-import { specialistReviewConditions } from "./collaboration-state";
 import { specialistHandoffMaterials } from "./specialist-handoff-context";
 
 /** Public host integration for session-scoped sources and child observations. */
@@ -66,10 +65,6 @@ export function createSpecialistHost(deps: DialogueDeps) {
 				messageId,
 				sessionId,
 			),
-		specialistReviewConditionsInTransaction: (
-			db: Database,
-			sessionId: string,
-		) => specialistReviewConditions(deps, db, sessionId),
 		specialistCollaborationState: (sessionId: string): unknown =>
 			deps.store.read((db) => {
 				const row = collaborationState(db, sessionId);

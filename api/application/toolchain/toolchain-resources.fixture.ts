@@ -1,5 +1,3 @@
-import { createParametric3dResourceAdapter } from "../../domains/parametric3d";
-import { appResources, legacyModelTarget } from "../../../apps/server";
 import { createMarkdownResourceAdapter } from "../../domains/markdown";
 import { createScratchResourceAdapter } from "../../domains/scratch";
 import type { HarnessOptions } from "./toolchain-harness-options.fixture";
@@ -30,11 +28,6 @@ export function fixtureResources(
 						capabilities.resourceKindsInTransaction(db),
 					) as ResourceKind[],
 				adapters: [
-					...appResources(store),
-					createParametric3dResourceAdapter({
-						store,
-						target: legacyModelTarget,
-					}),
 					...(options.works ? [options.works.resource] : []),
 					createPursuitReportResourceAdapter(store),
 					createComputeResourceAdapter({

@@ -30,8 +30,6 @@ import {
 	specialistHandoffMaterials,
 } from "./specialist-handoff-context";
 import type { TurnInput } from "./specialist-turn";
-import { observedTextTurn } from "./specialist-turn-observer";
-import { observedSpecialistActionSchema } from "./specialist-action";
 
 /** The specialist's own words for its read tools: it has no `## Memory` nor `今:` (§4.2). */
 const READ_DESCRIPTIONS: Record<SpecialistReadTool, string> = {
@@ -167,19 +165,9 @@ export function prepareSpecialistPrompt(
 					candidates,
 				}
 			: undefined;
-	const turn =
-		hostEvent === null && !delivery && !set.agent.collaborationState
-			? observedTextTurn(deps, tx, run, session)
-			: null;
-	const privateContext = turn?.observer.promptInTransaction(tx, turn.address);
-	const observedReplySchema =
-		privateContext &&
-		observedSpecialistActionSchema(privateContext.proposalIds);
 	const modelControl = delivery
 		? structuredSpecialistControl(control, verified)
-		: observedReplySchema
-			? { ...control, outputSchema: observedReplySchema }
-			: control;
+		: control;
 	const messages = specialistTurnMessages({
 		system: agentSystemMessage(modelControl),
 		utterance: hostEvent !== null ? HOST_EVENT_NOTICE : report,
@@ -209,11 +197,6 @@ export function prepareSpecialistPrompt(
 			role: "user",
 			content: "GUIDANCE_CANDIDATES=" + JSON.stringify(delivery),
 		});
-	if (privateContext)
-		messages.splice(messages.length - 1, 0, {
-			role: "user",
-			content: "WORK_DATA=" + JSON.stringify(privateContext.data),
-		});
 	// What the screen the user sent from shows now, as its own domain tells it (the selected part, §4.7).
 	const screenFacts =
 		hostEvent === null ? sentScreenFactsInTransaction(deps, tx, run) : [];
@@ -233,17 +216,6 @@ export function prepareSpecialistPrompt(
 		control: modelControl,
 		...(verified ? { verifiedRevision: document.revision } : {}),
 		messages,
-		...(privateContext && observedReplySchema
-			? {
-					observedTurn: {
-						stamp: privateContext.stamp,
-						outputSchema: observedReplySchema,
-					},
-					...(privateContext.messageIds?.length
-						? { reads: [{ messageIds: privateContext.messageIds }] }
-						: {}),
-				}
-			: {}),
 		...(materials.length ? { materials } : {}),
 		...(hostEvent !== null ? { observation: true as const } : {}),
 		observedExcerpt: observationExcerpt(hostEvent),

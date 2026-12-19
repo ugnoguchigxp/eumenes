@@ -3,7 +3,7 @@
 作成日: 2026-12-09
 状態: **実装済み（2026-12-09、利用者が §8 の4点を承認）。実会話の確認は §9**
 駆動事例: パラメトリック3Dモデリングの担当（`parametric3d.studio`）
-参照: [専用エージェントの共通基盤と3D担当の計画](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §10、[Claude Code 改善設計書](.archived/claude-code-completion-improvement-2026-11-23.md) Phase 2
+参照: [専用エージェントの共通基盤と3D担当の計画](.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md) §10、[Claude Code 改善設計書](.archived/claude-code-completion-improvement-2026-11-23.md) Phase 2
 
 ## 1. 目的と対象外
 

@@ -117,7 +117,7 @@ const wrappedBy = (schema: z.ZodType, type: string) => {
 	}
 };
 /** Values the host manages; no registered field may write them. */
-const MANAGED_KEYS = new Set(["revision", "epoch", "id"]);
+const MANAGED_KEYS = new Set(["revision", "epoch", "id", "curationLarmEpoch"]);
 
 type LeafKind = "string" | "number" | "boolean" | "array";
 type Leaf = {

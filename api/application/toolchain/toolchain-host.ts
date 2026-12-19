@@ -1,4 +1,3 @@
-import { modelArchive } from "../media/model-archive";
 import type { ConversationService } from "../../domains/conversation";
 import type { QueueService } from "../../domains/queue";
 import type { TimersService } from "../../domains/timers";
@@ -92,6 +91,7 @@ export function createToolchainHostLinks(services: {
 	const worldPorts: WorldAdapterPorts | undefined = world && {
 		claims: world.claims,
 		documents: world.documents,
+		reviews: world.documents.reviews,
 		context: world.claimsContext,
 	};
 	const worldResearch =
@@ -161,8 +161,6 @@ export async function createHostToolchain(
 		kakudoConfigPath?: string;
 		queue: QueueService;
 		uiCompositions?: UiCompositionsService;
-		parametric3d?: import("../../domains/parametric3d").Parametric3dService;
-		personModel?: import("../../domains/tool-runtime").DomainAdapter;
 		markdown?: import("../../domains/markdown").MarkdownService;
 		ocr?: import("../../domains/ocr").OcrService;
 		docling?: import("../../domains/docling").DoclingService;
@@ -179,6 +177,7 @@ export async function createHostToolchain(
 			workspaceRef: string;
 		};
 		worksEnabled?: boolean;
+		projects?: import("../../domains/projects").Projects;
 		goalClaudeRunners?: ReadonlyMap<
 			string,
 			import("../../domains/claude-code").Runner
@@ -254,15 +253,12 @@ export async function createHostToolchain(
 	const toolchain = await createToolchain(s.store, s.queue, s.inference, {
 		kakudo,
 		apps: {
-			models: modelArchive,
 			dialogue: () => appDialogue,
 			recordObservedResult: s.memory?.recordObservedResultInTransaction,
 		},
 		timers: s.timers,
 		schedules: s.schedules,
 		uiCompositions: s.uiCompositions,
-		parametric3d: s.parametric3d,
-		personModel: s.personModel,
 		markdown: s.markdown,
 		ocr: s.ocr,
 		docling: s.docling,
@@ -279,6 +275,7 @@ export async function createHostToolchain(
 		objectRecognition: true,
 		shell,
 		terminals,
+		projects: s.projects,
 		claudeRunner: s.claudeRunner,
 		codex: s.codex,
 		worksEnabled: s.worksEnabled,

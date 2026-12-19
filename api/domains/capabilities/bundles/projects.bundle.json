@@ -1,0 +1,38 @@
+{
+	"formatVersion": 1,
+	"bundleId": "projects",
+	"pins": [],
+	"definitions": [],
+	"bindings": [],
+	"schemas": [],
+	"artifacts": [
+		{
+			"kind": "artifact",
+			"id": "projects.workspace",
+			"revision": 1,
+			"title": "プロジェクト",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "projects-workspace",
+						"source": "projects",
+						"title": "プロジェクト"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "projects",
+					"adapterRef": "adapter:projects@1",
+					"query": "query:projects.workspace@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [],
+			"launcher": { "label": "プロジェクト", "order": 48 }
+		}
+	]
+}

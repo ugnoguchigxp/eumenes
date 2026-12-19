@@ -403,8 +403,8 @@ export async function buildHostToolchainService(
 		core: CoreServices;
 		goalWorkspaces?: import("./agency/goal-workspaces").GoalWorkspaceRegistry;
 		worksEnabled?: boolean;
+		projects?: import("../domains/projects").Projects;
 		workspace: ReturnType<typeof buildWorkspaceServices>;
-		personModel?: import("../domains/tool-runtime").DomainAdapter;
 		lateResources: ReturnType<typeof createLateResources>;
 		tasks: Awaited<ReturnType<typeof buildTasks>>;
 		dotsMessages: ReturnType<typeof createDotsMessages>;
@@ -473,7 +473,6 @@ export async function buildHostToolchainService(
 		store,
 		queue,
 		markdown,
-		personModel: deps.personModel,
 		ocr,
 		model3d,
 		imageVectorization,
@@ -497,6 +496,7 @@ export async function buildHostToolchainService(
 		claudeRunner,
 		codex,
 		worksEnabled: deps.worksEnabled,
+		projects: deps.projects,
 		goalClaudeRunners,
 		embed: deps.embedder,
 		terminalHooks: {

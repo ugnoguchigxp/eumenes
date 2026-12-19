@@ -50,6 +50,13 @@ const claudeDelegatedRun = z.strictObject({
 	authorization: claudeAuthorization,
 });
 
+const projectRunRef = z.strictObject({
+	projectId: z.uuid(),
+	requestId: z.uuid(),
+	versionId: z.uuid(),
+	taskId: z.uuid(),
+});
+
 export const claudeStart = z.strictObject({
 	id: z.uuid(),
 	workId: z.uuid(),
@@ -67,6 +74,7 @@ export const claudeStart = z.strictObject({
 		})
 		.optional(),
 	supervised: claudeDelegatedRun.optional(),
+	projectRun: projectRunRef.optional(),
 });
 export const claudeQuestion = z.strictObject({
 	id: z.uuid(),
@@ -207,6 +215,7 @@ export const claudeRequest = z.discriminatedUnion("operation", [
 		id: z.uuid(),
 		operationId: z.uuid(),
 		supervised: claudeDelegatedRun.optional(),
+		projectRun: projectRunRef.optional(),
 	}),
 	z.strictObject({
 		operation: z.literal("reply"),

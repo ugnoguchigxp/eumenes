@@ -1,12 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { withinJsonLimits } from "../../../infrastructure/json-limits";
-import type { QueueService } from "../../queue";
 import type {
-	Check,
 	ChildView,
 	CollaborationKind,
 	Ports,
-	RejectedDraft,
 	WorkKind,
 } from "../contracts";
 import {
@@ -20,14 +16,11 @@ import {
 import {
 	createWorkContext,
 	fail,
-	json,
-	terminal,
 	workDirty,
 	workLabel,
 	type WorkContext,
 } from "./work-context";
 import { createChildOperations } from "./work-children";
-import { createWorkReviews } from "./work-reviews";
 
 function endAutomatically(
 	context: WorkContext,
@@ -75,16 +68,10 @@ function endAutomatically(
 }
 
 /** Canonical work only. Dialogue owns sessions; existing execution domains own child work. */
-export function createCollaborationWorks(
-	now: () => number = Date.now,
-	queue?: QueueService,
-) {
+export function createCollaborationWorks(now: () => number = Date.now) {
 	let ports: Ports | undefined;
 	const host = () => ports ?? fail("collaboration_unavailable");
-	const context = createWorkContext(host, now, (db, row) =>
-		reviews.invalidate(db, row),
-	);
-	const reviews = createWorkReviews(context, queue);
+	const context = createWorkContext(host, now);
 	const { current, live, held, authority, response, purge } = context;
 	function taskTurn(
 		db: Database,
@@ -95,32 +82,13 @@ export function createCollaborationWorks(
 		authority(db, row);
 		return row;
 	}
-	const state = (db: Database, row: WorkRow) => {
-		const view = context.state(db, row);
-		const review = reviews.view(db, row);
-		return {
-			...view,
-			current: { ...view.current, review },
-			context: review
-				? {
-						...view.context,
-						review: {
-							revision: review.revision,
-							status: review.status,
-							summary: "summary" in review ? review.summary : undefined,
-						},
-					}
-				: view.context,
-		};
-	};
+	const state = context.state;
 	return {
 		configure(value: Ports) {
 			ports = value;
 		},
 		available: (db: Database, kind: CollaborationKind) =>
 			ports?.available(db, kind) ?? false,
-		review: reviews.start,
-		cancelReview: reviews.cancel,
 		taskOffers(
 			db: Database,
 			input: Parameters<typeof taskTurn>[1],
@@ -234,67 +202,6 @@ export function createCollaborationWorks(
 			purge(db, row);
 		},
 		endAutomatically: endAutomatically.bind(null, context),
-		document(db: Database, id: string) {
-			const row = work(db, id);
-			return row && !row.ended
-				? {
-						revision: row.revision,
-						title: row.title,
-						text: JSON.stringify(json(row.document_json), null, 2),
-						rejected: json(row.rejected_json) as RejectedDraft | null,
-					}
-				: null;
-		},
-		commit(
-			db: Database,
-			input: {
-				workRef: string;
-				sessionId: string;
-				runId: string;
-				baseRevision: number;
-				title?: string;
-				value: unknown;
-			},
-		) {
-			const row = held(db, input.workRef, input.sessionId, input.runId);
-			if (row.kind === "schedule" || row.kind === "task")
-				fail("work_not_found");
-			if (row.revision !== input.baseRevision) fail("revision_conflict");
-			if (row.child_id) {
-				const child = host().view(db, row.kind, current(db, row), row.child_id);
-				if (!child || !terminal(child) || child.status === "indeterminate")
-					fail("work_busy");
-			}
-			if (
-				!withinJsonLimits(input.value) ||
-				JSON.stringify(input.value).length > 65536
-			)
-				fail("collaboration_document_capacity");
-			const checked: Check = host().check(
-				db,
-				row.kind,
-				input.value,
-				current(db, row),
-			);
-			if (!checked.ok) fail("collaboration_definition_invalid");
-			reviews.invalidate(db, row);
-			db.query(
-				"UPDATE collaboration_works SET document_json=?,title=?,revision=revision+1,rejected_json=NULL,child_id=NULL,child_epoch=NULL,child_digest=NULL,child_json=NULL,updated_at=? WHERE id=?",
-			).run(
-				JSON.stringify(checked.value),
-				input.title ?? row.title,
-				now(),
-				row.id,
-			);
-			return { revision: row.revision + 1 };
-		},
-		reject(db: Database, id: string, value: RejectedDraft) {
-			if (!withinJsonLimits(value)) fail("collaboration_document_capacity");
-			db.query("UPDATE collaboration_works SET rejected_json=? WHERE id=?").run(
-				JSON.stringify(value),
-				live(db, id).id,
-			);
-		},
 		...createChildOperations(context),
 		cancel(
 			db: Database,
@@ -358,7 +265,7 @@ export function createCollaborationWorks(
 				sourceRef(row)?.conversationId !== conversationId
 			)
 				return null;
-			return { ...state(db, row), document: json(row.document_json) };
+			return state(db, row);
 		},
 		forget(db: Database, messageIds: readonly string[]) {
 			const ids = new Set(messageIds);

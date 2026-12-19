@@ -45,7 +45,8 @@ test("a past choice is ranked again from its stored vector; one the slots would 
 	const history = createToolchainHistory(store);
 	const active = store.read((db) => capabilities.toolchainsInTransaction(db));
 	expect(active.find((d) => d.id === "history.research")).toBeDefined();
-	// The music toolchain is the one a music request is close to; every other toolchain is far from both requests.
+	// The music toolchain is the one a music request is close to; every other toolchain is far from both requests,
+	// and the history toolchain is the farthest, so it ranks after the closest dedicated ones whatever the catalog holds.
 	await store.write((db) =>
 		capabilities.saveToolchainVectorsInTransaction(
 			db,
@@ -55,7 +56,12 @@ test("a past choice is ranked again from its stored vector; one the slots would 
 					revisionId: d.revisionId,
 					text,
 					item,
-					vector: d.id === "music.create" ? oneHot(0) : oneHot(3),
+					vector:
+						d.id === "music.create"
+							? oneHot(0)
+							: d.id === "history.research"
+								? oneHot(0).map((v) => -v)
+								: oneHot(3),
 				})),
 			),
 		),

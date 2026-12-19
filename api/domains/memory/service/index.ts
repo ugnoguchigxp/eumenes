@@ -59,7 +59,6 @@ import { isHistoryOnlySource } from "./curation-shared";
 import {
 	createObservedResultMemory,
 	observedResultAccess,
-	type ObservedResultVisibility,
 	type ObservedSources,
 } from "./observed-result";
 import { executionReferences } from "./execution-references";
@@ -190,8 +189,6 @@ type MemoryServiceOptions = {
 	windowPlan?: () => WindowPlan;
 	/** Sources whose observed results memory keeps (namespace → evidence label), from the apps on Eumenes. */
 	observedSources?: ObservedSources;
-	/** Optional live visibility for observed results whose source can revoke a publication. */
-	observedResultVisible?: ObservedResultVisibility;
 };
 
 export function createMemoryService(
@@ -224,17 +221,14 @@ export function createMemoryService(
 		scopeKey: PROFILE_SCOPE,
 	});
 	const atMs = () => Date.parse(clock());
-	const { visible, stateItems, observedResultItemsInTransaction } =
-		observedResultAccess(
-			observedSources,
-			scoped,
-			options.observedResultVisible,
-		);
+	const { stateItems, observedResultItemsInTransaction } = observedResultAccess(
+		observedSources,
+		scoped,
+	);
 	const windows = createContextWindowStore({
 		clock,
 		id: newId,
 		observed: (namespace) => observedSources.has(namespace),
-		visible,
 	});
 
 	const toDto = (db: Database, item: StateItem) =>
@@ -396,9 +390,7 @@ export function createMemoryService(
 					includeInactive,
 				});
 				return result.status === "ok"
-					? result.items
-							.filter((item) => visible(db, item))
-							.map((item) => toDto(db, item))
+					? result.items.map((item) => toDto(db, item))
 					: [];
 			});
 		},

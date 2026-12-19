@@ -34,7 +34,6 @@ Eumenesは、**ユーザーを継続的に理解し、任された仕事を進�
 | アバターの背景テーマ | AIメイドさん・Midnight の後ろに出すテーマを「なし」「光のリボン」「宇宙旅行」「車窓」「スノードーム」から1つ選ぶ（設定 `general.avatarTheme`）。光のリボンは感情と声の調子に連動し、宇宙旅行と車窓は時間だけで進む（車窓は空が現地時刻に合い、右脇のボタンから時刻・季節・天候を選べる。街・田園・山・海が路線に沿って入れ替わる）。スノードームは背景を押すと四季の粒が舞う。画面下部を押すと全景へ引き、ドームを押すと街へ戻る。固定試験と消音 Chromium で確認。車窓は消音 Chromium の試験まで確認済みで、開発環境での表示と実機器の見え方・負荷は未確認。[アバター](docs/avatar.md#背景テーマ) |
 | タイマー・予約 | タイマーは会話または画面から開始・一時停止・再開・取消ができ、満了時に通知する。一回・固定間隔の会話予約は会話またはAPI（`/api/schedules`）から登録し、Eumenes起動中に実行する。ランチャーの「実行予約」で会話とワークフローの予約を確認できる。 |
 | 画像・音楽・3D | 画像の生成・一覧・取得・削除、楽曲・効果音の生成、保存曲の検索・お気に入り・プレイリスト・再生を接続。LARM側の対応サービスが必要。画像の参照画像編集は未対応。3Dモデルの生成・一覧・表示・名前とタグの変更・削除は実装・固定試験済みで、端末画像のLARM取込は本番LARMで確認済み。会話の添付画像からの生成（一時ファイル経由、2026-11-07）は固定試験のみ。3D生成のliveと会話からの受入は未実施。 |
-| Web Blender | 寸法を指定して3Dモデルを作り、部品ごとの変更案を実測・比較して採用する。複数作品、保存版、復元、GLB・PNG・STL・3MF・OBJ・STEP の出力に対応。[利用手順](docs/web-blender.md)・[旧作品の引継ぎ](docs/parametric3d.md) |
 | 計算 | 数値・記号計算、統計・回帰・作図のPythonを、LARMのCPU計算サービスへジョブで送り、状態・取消・成果物を「計算」画面で扱う。実装・固定試験、実CPUでの計算・PNG/CSVの取得・画面表示を確認済み。会話の最終文までの通し受入は未完了。 |
 | オセロ | 「アーティファクトを開く」→「オセロ」で、利用者とAIが交互に打つ。置けるマスだけ押せ、挟んだ石を8方向とも返す。打てない側は自動でパスし、両者とも打てなければ石の数で勝敗（同数は引き分け）を出す。AIは角や盤面の位置の重みと着手可能数で評価する深さ4の探索。進行中の1局をSQLiteに保存する。探索AIはLLMを使わない。画面での着手は会話に通知され、会話は「d3に置いて」「選んで打って」で利用者の石を置け、「今何対何？」で盤面を読める（版・手番・合法手はbackendが確認）。新しい対局の相手に会話を選ぶと、会話のモデルが置ける場所から手を選んで打ち、その手を会話で伝える。固定試験・ブラウザE2E（実際のルールとAIで最後まで対局）済み。会話との連携と会話との対局は固定試験済み（実モデルでの通し確認は未実施）。[オセロ](docs/othello.md) |
 | チェス | 「アーティファクトを開く」→「チェス」か会話の「チェスを開いて」で、利用者と探索AI、または会話（エージェント）が交互に指す。動かせる駒を押すと行き先を示し、キャスリング・アンパッサン・成り（駒を選ぶ）を扱う。チェックメイト・ステイルメイト・駒不足・50手ルール・同一局面3回で終局する。探索AIは駒の価値と位置の重みで評価する深さ3の探索（LLMを使わない）。進行中の1局をSQLiteに保存する。画面の手は会話に通知され、会話は「e4と指して」で利用者の手を指し、「今どうなってる？」で盤面を読める。固定試験済み（ブラウザE2E・実モデルでの通し確認は未実施）。[チェス](docs/chess.md) |
@@ -77,7 +76,7 @@ Eumenesは、**ユーザーを継続的に理解し、任された仕事を進�
 ## 画面の入口
 
 - 会話で調査・履歴確認・タイマー・制作・計算・CLI実行・ブラウザ操作・作業委任を依頼します。利用可能な担当と接続設定に応じて、担当の質問が会話に出て、結果は作業報告として会話エージェントから届きます。
-- 右上の「アーティファクトを開く」から、画像生成、音楽・効果音生成、音楽プレイリスト、3Dモデル、Web Blender、図を描く・編集する、映っている物を調べる、文字を読み取る、文章ナレッジベース管理、計算、UI自由制作、ブラウザ、Claude Code、CLI、dotsの仕事・メッセージ、タイマー、オセロ、設定などを開けます。adapterが使えない入口（例: `claude`がPATHにない）は表示されません。会話とアーティファクトの表示幅を調整できます。
+- 右上の「アーティファクトを開く」から、画像生成、音楽・効果音生成、音楽プレイリスト、3Dモデル、図を描く・編集する、映っている物を調べる、文字を読み取る、文章ナレッジベース管理、計算、UI自由制作、ブラウザ、Claude Code、CLI、dotsの仕事・メッセージ、タイマー、オセロ、設定などを開けます。adapterが使えない入口（例: `claude`がPATHにない）は表示されません。会話とアーティファクトの表示幅を調整できます。
 - 設定アーティファクトでは、会話、AIと接続、音声と入力、外部作業、表示を編集し、「設定の変更をすべて保存」で共通下書きを保存します。記録、記憶、Worldの閲覧、Google連携、動作確認、読み方辞書、変更一覧、dotsの設定、ブラウザの設定はそれぞれの画面から開きます。Google連携の実アカウント受入と配布用クライアントの同梱は未実施です。
 - 「動作確認」は個別の接続テスト・生成を行い、「自己診断」は接続状態を確認します。試用ではサービス利用が発生します。
 
@@ -158,6 +157,6 @@ EUMENES_LIVE_ASR_WAV=/absolute/path/speech.wav EUMENES_LIVE_EXPECT_TEXT=こん�
 [docs索引](docs/README.md)と[domain一覧・所有境界](docs/domains.md)が文書の入口です。用途別には以下を参照してください。
 
 - 調査・拡張：[ツールチェーン](docs/toolchain.md)、[Web取得](docs/web-research.md)、[登録と拡張](docs/toolchain-extension.md)、[拡張の検証](docs/toolchain-extension-verification.md)、[リソースURI](docs/resources.md)、[一時ファイル（共有）](docs/scratch.md)
-- 制作・観測：[画像](docs/images.md)、[チャットの画像入力](docs/chat-images.md)、[音楽を含むLARMサービス](docs/larm.md)、[3Dモデル](docs/model3d.md)、[アバターと背景テーマ](docs/avatar.md)、[Web Blender](docs/web-blender.md)、[計算履歴](docs/compute.md)、[Excalidraw](docs/excalidraw.md)、[物体認識](docs/object-recognition.md)、[OCR](docs/ocr.md)、[文章ナレッジベース](docs/docling.md)、[OpenUI](docs/openui-artifact.md)
+- 制作・観測：[画像](docs/images.md)、[チャットの画像入力](docs/chat-images.md)、[音楽を含むLARMサービス](docs/larm.md)、[3Dモデル](docs/model3d.md)、[アバターと背景テーマ](docs/avatar.md)、[計算履歴](docs/compute.md)、[Excalidraw](docs/excalidraw.md)、[物体認識](docs/object-recognition.md)、[OCR](docs/ocr.md)、[文章ナレッジベース](docs/docling.md)、[OpenUI](docs/openui-artifact.md)
 - 作業：[タスクボードの廃止と履歴](docs/kanban.md)、[Claude Code画面](docs/terminals.md)、[CLI画面](docs/shell.md)、[ブラウザ](docs/browser.md)、[dots](docs/dots.md)、[委任タスクの基盤](docs/delegated-tasks.md)、[Codex SDK runner](docs/coding-runner.md)
 - 運用・設計：[設定](docs/settings.md)、[記憶](docs/memory.md)、[Google連携](docs/google-accounts.md)、[SSE通知](docs/realtime.md)、[spec索引](spec/README.md)

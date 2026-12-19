@@ -20,6 +20,7 @@ type AssemblyDeps = Omit<
 	| "newId"
 	| "conversationTask"
 	| "conversationOnLarm"
+	| "localCurationForeground"
 > & {
 	/** The route judgement reads the saved settings, so the snapshot read is required here. */
 	inference: StewardDeps["inference"] &
@@ -33,6 +34,7 @@ type StewardDialogue = Pick<
 	DialogueService,
 	| "get"
 	| "conversationHasActiveRunInTransaction"
+	| "conversationsWithActiveRunInTransaction"
 	| "conversationTaskInTransaction"
 >;
 
@@ -43,11 +45,16 @@ type StewardDialogue = Pick<
  */
 export function createStewardAssembly(deps: AssemblyDeps) {
 	let dialogue: StewardDialogue | undefined;
+	let voiceForeground: ((db: Database) => boolean) | undefined;
 	const steward = createStewardService({
 		...deps,
 		foregroundActive: (db, conversationId) =>
 			dialogue?.conversationHasActiveRunInTransaction(db, conversationId) ??
 			false,
+		localCurationForeground: (db) =>
+			!dialogue ||
+			(voiceForeground?.(db) ?? false) ||
+			dialogue.conversationsWithActiveRunInTransaction(db).size > 0,
 		conversationTask: () => dialogue?.conversationTaskInTransaction,
 		// The conversation's own route judgement, on a copy (the same one the live bridge makes).
 		conversationOnLarm: (db) => {
@@ -73,6 +80,9 @@ export function createStewardAssembly(deps: AssemblyDeps) {
 		steward,
 		attachDialogue(next: StewardDialogue) {
 			dialogue = next;
+		},
+		attachVoiceForeground(read: (db: Database) => boolean) {
+			voiceForeground = read;
 		},
 	};
 }

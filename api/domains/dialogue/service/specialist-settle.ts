@@ -11,9 +11,7 @@ import {
 	linkAnswer,
 	unfinishedSessionRuns,
 	patchSession,
-	saveRunArtifactOpen,
 	sessionById,
-	sessionEvents,
 	setRunSession,
 	transition,
 	type SessionRecord,
@@ -44,8 +42,6 @@ import { editCurrent } from "./specialist-verification";
 import type { TurnInput, TurnOutput } from "./specialist-turn";
 import { startSpecialistSession } from "./specialist-start";
 import { specialistHandoffReferences } from "./specialist-handoff-context";
-import { observedTextTurn } from "./specialist-turn-observer";
-import { artifactLaunchers } from "./artifact-open";
 
 function failTurn(
 	deps: DialogueDeps,
@@ -64,7 +60,6 @@ function appendSpecialistAnswer(
 	tx: Database,
 	run: Run,
 	text: string,
-	hypothetical = false,
 	notice = false,
 ): string | null {
 	if (deps.externalOutput?.offer(tx, run, text)) return null;
@@ -91,9 +86,6 @@ function appendSpecialistAnswer(
 		fields: {
 			text,
 			...(session ? { toolchain: session.toolchainId } : {}),
-			...(hypothetical
-				? { hypothetical: "question", memory: "history_only" }
-				: {}),
 			// The host's fixed words for a failed turn teach nothing: kept in the history, not in memory.
 			...(notice ? { memory: "history_only" } : {}),
 		},
@@ -214,7 +206,6 @@ export function settleSpecialistTurn(
 	)
 		return failTurn(deps, tx, run, "work_revision_conflict");
 	let deliveredExcerpt: string | undefined;
-	let targetUnselected: boolean;
 	try {
 		const work = deps.specialist?.workStateInTransaction(
 			tx,
@@ -222,7 +213,6 @@ export function settleSpecialistTurn(
 			session.workRef,
 		);
 		if (!work) return failTurn(deps, tx, run, "specialist_work_revoked");
-		targetUnselected = work.savedRef === null;
 		if (run.sourceKind === "notice") {
 			deliveredExcerpt = observationExcerpt(
 				specialistObservation(deps, tx, run.id, session),
@@ -266,31 +256,7 @@ export function settleSpecialistTurn(
 		screenBoundSession(deps, tx, session)
 			? ({ kind: "pass" } as const)
 			: outcome.result.action;
-	const replyText = "text" in action ? action.text : undefined;
-	// The host's failure notice is no reply to an observed turn (an interview): its observer is not told.
 	const failure = outcome.result.failure;
-	const observed =
-		replyText && !failure ? observedTextTurn(deps, tx, run, session) : null;
-	if (replyText && input.observedTurn && !failure) {
-		const proposal = action.kind === "reply" ? action.proposal : undefined;
-		const at = proposal ? replyText.indexOf(proposal.excerpt) : -1;
-		const exact =
-			!proposal || (at >= 0 && replyText.lastIndexOf(proposal.excerpt) === at);
-		if (
-			!exact ||
-			!observed?.observer.canReplyInTransaction(
-				tx,
-				observed.address,
-				input.observedTurn.stamp,
-				proposal,
-			)
-		) {
-			const retried = retryAfterStaleRead(deps, tx, run, claim.payload);
-			return retried
-				? "applied"
-				: failTurn(deps, tx, run, "specialist_context_stale");
-		}
-	}
 	const finishesHere =
 		action.kind !== "handoff" &&
 		action.kind !== "pass" &&
@@ -311,8 +277,6 @@ export function settleSpecialistTurn(
 					run,
 					deliveredExcerpt ?? action.text,
 					adoption,
-					observed,
-					action.proposal,
 					failure,
 				)
 			: action.kind === "handoff"
@@ -323,26 +287,6 @@ export function settleSpecialistTurn(
 	if (settled === "applied") {
 		saveSpecialistAdoption(tx, run.id, run.revision, proofs);
 		if (outcome.result.asked) markSpecialistAsked(tx, run.id);
-		if (
-			!failure &&
-			action.kind === "reply" &&
-			observed &&
-			input.set.screenTargetRequired &&
-			targetUnselected &&
-			sessionEvents(tx, session.id).some(
-				(event) =>
-					event.kind === "handover" &&
-					event.runId === run.id &&
-					event.source === undefined &&
-					event.previousSessionId === undefined,
-			) &&
-			artifactLaunchers(deps, tx).some(
-				({ id, toolchainId }) =>
-					id === session.artifactRevisionId &&
-					toolchainId === session.toolchainId,
-			)
-		)
-			saveRunArtifactOpen(tx, run.id, session.artifactRevisionId);
 	}
 	return settled;
 }
@@ -353,8 +297,6 @@ function settleReply(
 	run: Run,
 	text: string,
 	adoption: AnswerAdoption | null,
-	observed: ReturnType<typeof observedTextTurn>,
-	proposal: import("../../tool-runtime").SessionReplyProposal | undefined,
 	/** The turn failed and `text` is the host's notice: the code stays on the completed run. */
 	failure?: string,
 ): ReturnType<Handler["settleInTransaction"]> {
@@ -363,7 +305,6 @@ function settleReply(
 		tx,
 		run,
 		text,
-		!!observed && proposal?.hypothetical === true,
 		failure !== undefined,
 	);
 	const done = endRun(
@@ -374,18 +315,6 @@ function settleReply(
 		failure ?? null,
 		messageId,
 		adoption,
-		observed && messageId
-			? () => {
-					const source = deps.conversation.sourceInTransaction(tx, messageId);
-					if (source.state === "available")
-						observed.observer.repliedInTransaction(tx, observed.address, {
-							id: messageId,
-							revision: source.revision,
-							text,
-							...(proposal ? { proposal } : {}),
-						});
-				}
-			: undefined,
 	);
 	if (done && failure) traceFailure(deps, tx, run.id, "failed", failure);
 	else if (done) traceOutcome(deps, tx, run.id, { outcome: "completed" });

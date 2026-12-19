@@ -196,67 +196,7 @@ export interface WorkDocumentAdapter {
 export type SessionWorkEnd =
 	{ label?: string } | { blocked: "source_session_expired" };
 
-export type SessionTurnAddress = {
-	workRef: string;
-	sessionId: string;
-	epoch: number;
-	runId: string;
-	conversationId: string;
-	acceptedAt: string;
-	scopeKey: string;
-	principal: string;
-	input: { id: string; revision: string };
-	previousReplyId?: string;
-};
-
-export const sessionReplyProposal = z.strictObject({
-	id: z.string().min(1).max(80),
-	excerpt: z.string().min(1).max(300),
-	hypothetical: z.boolean().optional(),
-});
-export type SessionReplyProposal = z.infer<typeof sessionReplyProposal>;
-
-/**
- * An opted-in adapter observes addressed text turns. Acceptance includes runs queued behind a
- * busy work. Only a reply committed to the conversation reaches repliedInTransaction.
- */
-export interface SessionTurnObserver {
-	receivedInTransaction(
-		tx: Database,
-		address: SessionTurnAddress,
-	): { linkedPreviousReply: boolean } | void;
-	promptInTransaction(
-		tx: Database,
-		address: SessionTurnAddress,
-	): {
-		stamp: string;
-		data: unknown;
-		messageIds?: string[];
-		/** The offered proposal IDs. An empty list means a reply cannot deliver a proposal. */
-		proposalIds?: string[];
-	} | null;
-	canReplyInTransaction(
-		tx: Database,
-		address: SessionTurnAddress,
-		stamp: string,
-		proposal: SessionReplyProposal | undefined,
-	): boolean;
-	repliedInTransaction(
-		tx: Database,
-		address: SessionTurnAddress,
-		reply: {
-			id: string;
-			revision: string;
-			text: string;
-			proposal?: SessionReplyProposal;
-		},
-	): void;
-	/** Cleans up the acceptance on completion, transfer, cancellation, or failure. */
-	endedInTransaction(tx: Database, workRef: string, runId: string): void;
-}
-
 export interface SessionWorkAdapter {
-	turnObserver?: SessionTurnObserver;
 	/** Display name of the agent that takes over the conversation. */
 	agentLabel?: string;
 	/**
@@ -305,9 +245,12 @@ export interface SessionWorkAdapter {
 	reportInTransaction?(tx: Database, workRef: string): string | null;
 }
 
+export type InstantIssue = { path: string; reason: string };
+
 /** The outcome of an instant operation: the answer sentence, or a safe code for why there is none. */
 export type InstantResult =
-	{ ok: true; answer: string } | { ok: false; code: string };
+	| { ok: true; answer: string; needsInput?: boolean }
+	| { ok: false; code: string; issues?: readonly InstantIssue[] };
 
 export type InstantContext = {
 	conversationId: string;

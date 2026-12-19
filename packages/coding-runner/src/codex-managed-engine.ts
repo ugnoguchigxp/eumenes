@@ -390,6 +390,7 @@ export async function runCodexExecution(
 			input.cwd,
 			...permissions,
 			...configArgs([
+				...(input.projectPrivate ? ['history.persistence="none"'] : []),
 				"mcp_servers={}",
 				'web_search="disabled"',
 				"features.hooks=false",

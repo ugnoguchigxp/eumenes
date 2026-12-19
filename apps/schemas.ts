@@ -1,14 +1,3 @@
-import {
-	blenderProjectForm,
-	blenderProject,
-	blenderProposeV2,
-	blenderManualForm,
-	blenderReviewForm,
-	blenderManual,
-	blenderReview,
-	blenderCandidate,
-	blenderPropose,
-} from "./web-blender/domain/contracts";
 import { chessPlay } from "./chess/domain/contracts/play";
 import { othelloPlay } from "./othello/domain/contracts/play";
 
@@ -18,15 +7,6 @@ import { othelloPlay } from "./othello/domain/contracts/play";
  * are imported here: the host's contracts read this without loading any app.
  */
 export const appValidators = {
-	blenderProjectForm,
-	blenderProject,
-	blenderProposeV2,
-	blenderManualForm,
-	blenderReviewForm,
-	blenderManual,
-	blenderReview,
-	blenderPropose,
-	blenderCandidate,
 	othelloPlay,
 	chessPlay,
 };

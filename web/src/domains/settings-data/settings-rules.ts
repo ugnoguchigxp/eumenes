@@ -46,11 +46,13 @@ export function createRuleOf({
 	effective,
 	voice,
 	fetchedOptions,
+	curationProfiles = [],
 	liveModels = [],
 }: {
 	effective: Settings | undefined;
 	voice: VoiceTools;
 	fetchedOptions: ReadonlyMap<string, { value: string; label: string }[]>;
+	curationProfiles?: Array<{ value: string; label: string }>;
 	liveModels?: ReadonlyArray<string>;
 }) {
 	const ruleOf = (
@@ -84,6 +86,9 @@ export function createRuleOf({
 		if (field.path === "$.larm.streamVoice" && !voice.fixed) return null;
 		const value = String(readPath(effective, field.path, target) ?? "");
 		switch (field.path) {
+			case "$.curationLarmProfile":
+				rule.options = selectedOptions(curationProfiles, value, value);
+				break;
 			case "$.live.model":
 				rule.options = selectedOptions(
 					[

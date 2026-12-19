@@ -109,6 +109,7 @@ export function writeInitialSyncComplete(db: Database, done: boolean): void {
 /** Replaces the restore epoch with a new opaque token. Cursors stamped with the old one stop being used. */
 export function writeRestoreEpoch(db: Database, token: string): void {
 	requireWriteTransaction(db);
+	purgeReviews(db);
 	db.query(
 		"UPDATE world_host_state SET restore_epoch = ?, revision = revision + 1 WHERE id = 1",
 	).run(token);
@@ -134,6 +135,7 @@ export function writeForgetEpoch(
 	token: string,
 ): void {
 	requireWriteTransaction(db);
+	purgeReviews(db, { principal, scopeKey });
 	db.query(
 		`INSERT INTO world_host_forget_epoch (principal, scope_key, forget_epoch) VALUES (?, ?, ?)
 		ON CONFLICT (principal, scope_key) DO UPDATE SET forget_epoch = excluded.forget_epoch`,
@@ -199,3 +201,4 @@ function assertFeed(feed: string): void {
 	if (!(WORLD_FEEDS as readonly string[]).includes(feed))
 		throw new RangeError("invalid_world_feed");
 }
+import { purgeReviews } from "./reviews";

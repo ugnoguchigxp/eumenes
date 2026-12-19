@@ -209,6 +209,40 @@ function createReadGuard(gate: WorldHostGate | undefined) {
 	return { readBlocked, statusInTransaction };
 }
 
+function readReviewEvidence({
+	adapters,
+	guard,
+	accessOf,
+}: {
+	adapters: ReadonlyMap<string, SourceAdapter>;
+	guard: ReturnType<typeof createReadGuard>;
+	accessOf(
+		db: Database,
+		request: Pick<WorldReadRequest, "access">,
+	): AccessContext;
+}) {
+	return (db: Database, scope: ScopeRef, ref: SourceRef, purpose: string) => {
+		const request = {
+			scope,
+			asOf: Date.now(),
+			access: {
+				principal: scope.principal,
+				scopeKeys: [scope.scopeKey],
+				purpose,
+			},
+		};
+		if (
+			!guard.statusInTransaction(db, scope).usable ||
+			guard.readBlocked(db, request)
+		)
+			return null;
+		const found = adapters
+			.get(ref.namespace)
+			?.readAuthorizedContent(db, accessOf(db, request), ref);
+		return found?.status === "ok" ? found.text : null;
+	};
+}
+
 /**
  * Composition of World, the host SourceAdapters and Memory. Thin glue: all
  * World semantics and SQL stay in `eumenes-world-model`; this file builds
@@ -234,7 +268,8 @@ export function createWorldService(options: WorldServiceOptions) {
 		policyRevision: options.policyRevision(db),
 	});
 
-	const { readBlocked, statusInTransaction } = createReadGuard(options.gate);
+	const guard = createReadGuard(options.gate),
+		{ readBlocked, statusInTransaction } = guard;
 
 	/**
 	 * Entity operations applied by this process (a rolled-back one still counts). World lists one
@@ -457,6 +492,7 @@ export function createWorldService(options: WorldServiceOptions) {
 		typedFailure,
 
 		readSnapshot: readSnapshotInTransaction,
+		readReviewEvidence: readReviewEvidence({ adapters, guard, accessOf }),
 		/** Owner inventory only; still enforces scope, source and recovery checks. */
 		readStoredSnapshot: (db: Database, request: WorldReadRequest) =>
 			readSnapshotInTransaction(db, request, true),

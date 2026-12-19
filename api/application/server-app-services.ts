@@ -1,13 +1,12 @@
 import { httpInference } from "./app-modules";
-import { modelArchive } from "./media/model-archive";
-import { appRoutes } from "../../apps/server";
 import { createComputeHistory } from "../domains/compute";
 import type { Services } from "./server-services";
 import { registerDots } from "./work/dots-http";
+import { registerProjects } from "../domains/projects";
+import { CONVERSATION_DEFAULT_PRINCIPAL } from "../domains/conversation";
 
 export function appServices(s: Services) {
 	return {
-		appsModule: appRoutes(s.store, modelArchive),
 		agency: { ...s.agency, listGoals: s.registeredGoals.list },
 		knowledge: s.knowledge,
 		capabilities: s.toolchain.capabilities,
@@ -16,6 +15,10 @@ export function appServices(s: Services) {
 		attitudeDataset: s.attitudeDataset,
 		conversation: s.conversation,
 		dialogue: s.dialogue,
+		projectModule: {
+			mount: (app: import("hono").Hono) =>
+				registerProjects(app, s.projects, CONVERSATION_DEFAULT_PRINCIPAL),
+		},
 		voice: s.voice,
 		liveVoice: s.liveVoice,
 		...httpInference(s.inference),

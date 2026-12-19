@@ -28,6 +28,7 @@ import {
 	takeUnresolved,
 } from "../repository";
 import type { Kick } from "./kick";
+import type { LocalCuration } from "./local-curation";
 import type { StewardDeps } from "./types";
 
 /** Open requests a conversation may hold. */
@@ -49,7 +50,11 @@ export type RequestInput = {
  * committed, and is resolved by the curate step (or, once its targets are excluded, by the closure delete). Cancelling the generation that made it never discards it; the
  * user takes one back with a `withdraw` request. `what` and `detail` are cleared as soon as a request ends.
  */
-export function createInbox(deps: StewardDeps, kick: Kick) {
+export function createInbox(
+	deps: StewardDeps,
+	kick: Kick,
+	local: LocalCuration,
+) {
 	function requestInTransaction(
 		db: Database,
 		input: RequestInput,
@@ -84,6 +89,7 @@ export function createInbox(deps: StewardDeps, kick: Kick) {
 			detail: parsed.detail ?? null,
 			createdAt: deps.clock(),
 		});
+		local.preempt(db);
 		return { id, replay: false };
 	}
 
@@ -186,7 +192,10 @@ export function createInbox(deps: StewardDeps, kick: Kick) {
 		input: { id: string; conversationId: string; exclusion: ForgetExclusion },
 	): boolean {
 		const marked = markExcluded(db, input.id, input.exclusion);
-		if (marked) kick.kickInTransaction(db, input.conversationId);
+		if (marked) {
+			local.preempt(db);
+			kick.kickInTransaction(db, input.conversationId);
+		}
 		return marked;
 	}
 	/**
@@ -220,6 +229,7 @@ export function createInbox(deps: StewardDeps, kick: Kick) {
 			sourceRef: sourceRef!,
 			createdAt: deps.clock(),
 		});
+		local.preempt(db);
 	}
 
 	return {

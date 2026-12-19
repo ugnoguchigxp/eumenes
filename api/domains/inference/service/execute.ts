@@ -5,6 +5,7 @@ import {
 } from "../../../infrastructure/context-budget";
 import { bindLogContext, getLogger } from "../../../infrastructure/logger";
 import { modelMessages } from "../../../infrastructure/model-input";
+import { ChatStreamIncomplete } from "../../../infrastructure/chat-stream";
 import type {
 	SpeechDelivery,
 	SpeechPreparation,
@@ -125,6 +126,9 @@ async function attempt(
 	sent: Input,
 ): Promise<Receipt> {
 	const { env, row } = r;
+	const curation =
+		source === "larm" &&
+		env.ledger.getRequest(null, row.id)?.curationRoute === true;
 	if (r.signal.aborted) throw new Error("cancelled");
 	const connection = source === "cloud" ? r.selected?.connection : undefined;
 	r.running.connection = connection;
@@ -308,18 +312,35 @@ async function attempt(
 				voice: voiceAdoption(r, source, delivery),
 				delivery,
 			});
+		const curationAttempt = curation
+			? env.ledger.getAttempt(null, attemptId)
+			: null;
+		const curationModel =
+			curationAttempt?.providerDetails.findLast(
+				(exchange) =>
+					exchange.httpStatus === 200 &&
+					exchange.operation === "chat/completions",
+			)?.model ?? curationAttempt?.model;
 		return {
 			requestId: row.id,
 			attemptId,
 			value,
+			...(curationModel ? { model: curationModel } : {}),
 			...(r.toolCalls?.length ? { toolCalls: r.toolCalls } : {}),
 			...(delivery ? { delivery } : {}),
 		};
 	} catch (error) {
+		const connectionLost =
+			curation &&
+			!r.signal.aborted &&
+			error instanceof ChatStreamIncomplete &&
+			error.reason === "missing_end";
 		const code =
 			abort.signal.aborted && !r.signal.aborted
 				? "local_timeout"
-				: safeError(error, r.signal);
+				: connectionLost
+					? "network_unavailable"
+					: safeError(error, r.signal);
 		const failed = env.ledger.finishAttemptFailed(attemptId, code, Date.now());
 		if (failed && code !== "cancelled" && !env.isClosed()) {
 			try {

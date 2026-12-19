@@ -145,7 +145,6 @@ test("without vectors every available toolchain is offered; with vectors the top
 			"browser.interact",
 			"collaboration.brave",
 			"collaboration.interact",
-			"collaboration.pipeline",
 			"pipeline.execute",
 			// The dots delegation bundle (backend `dots`, offered by this setup).
 			"dots.delegate",

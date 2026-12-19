@@ -172,9 +172,11 @@ test("upgrade revokes the old outbox-only completion; interrupted initial sync r
 		path,
 		migrations.filter(
 			(m) =>
-				!["world/0012-initial-source-sync", "world/0013-working-set"].includes(
-					m.id,
-				),
+				![
+					"world/0012-initial-source-sync",
+					"world/0013-working-set",
+					"world/0014-review",
+				].includes(m.id),
 		),
 	);
 	try {

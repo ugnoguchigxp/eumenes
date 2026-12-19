@@ -4,6 +4,8 @@ import {
 	EVENTS_PER_UNIT,
 	FORGET_RESOURCE,
 	JOB_DEADLINE_MS,
+	LOCAL_CURATION_RESOURCE,
+	PREEMPTED_WAIT_MS,
 	REQUESTS_PER_UNIT,
 	FORGET_KEY,
 	STEWARD_KIND,
@@ -24,6 +26,12 @@ import {
 	setUnitJob,
 } from "../repository";
 import { kickWorld } from "./kick-world";
+import { restOf } from "./rest";
+import {
+	localRouteFor,
+	WORLD_REVIEW_SUBJECT,
+	type LocalCuration,
+} from "./local-curation";
 import { createClosureKick } from "./closure-kick";
 import { steps } from "./steps";
 import { pendingEvents } from "./steps/shared";
@@ -42,10 +50,119 @@ type UnitSpec = {
 	targets: UnitTargets;
 	/** Failed earlier attempts over the same target. */
 	attempt: number;
+	local?: boolean;
 };
 
 const slotOf = (step: StepId): UnitSlot =>
 	step === "forget-closure" ? "maintenance" : steps[step].slot;
+
+/** Shares one local slot across the three stages. Each stage reads its own durable backlog. */
+function createLocalKick(
+	deps: StewardDeps,
+	wake: Wake,
+	local: LocalCuration,
+	createUnit: (db: Database, spec: UnitSpec) => boolean,
+	worldUnit: (env: StepEnv, useLocal: boolean) => boolean,
+) {
+	let lastLocalConversation: string | undefined;
+	let nextLocalStep = 0;
+	return function kickLocal(
+		db: Database,
+		worldConversations: readonly string[],
+	) {
+		const topics = deps.localTopics?.();
+		const review = deps.localReview?.();
+		if (!deps.localWorldRoute?.() && !topics && !review) return;
+		if (topics)
+			deps.conversation.topics.start(
+				db,
+				topics.conversationId,
+				topics.backfillFrom,
+			);
+		const pendingTopics =
+			topics &&
+			deps.conversation.topics.pending(
+				db,
+				topics.conversationId,
+				topics.backfillFrom,
+			);
+		const extraction = worldConversations.filter((id) =>
+			deps.localWorldRoute?.(id),
+		);
+		// World edits and history corrections can commit without a dialogue completion.
+		if (review || (topics && !pendingTopics))
+			wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
+		if (!pendingTopics && !review && !extraction.length) return;
+		if (
+			local.occupied(db) ||
+			local.busy(db) ||
+			!deps.memory.readyInTransaction(db)
+		) {
+			wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
+			return;
+		}
+		const pendingReview =
+			review && review.reviews.hasUnchecked(db, review.scope);
+		if (!pendingTopics && !pendingReview && !extraction.length) return;
+		if (!local.availability.ready()) return;
+		const kickTopics = () => {
+			if (
+				!topics ||
+				openUnitOf(db, topics.conversationId, "topics") ||
+				!pendingTopics
+			)
+				return false;
+			const rest = restOf(db, deps, [topics.conversationId]);
+			if (!rest.rested) {
+				if (rest.restAt !== null) wake.at(rest.restAt);
+				return false;
+			}
+			return createUnit(db, {
+				step: "curate-topics",
+				kind: "topics",
+				conversationId: topics.conversationId,
+				targets: {},
+				attempt: 0,
+				local: true,
+			});
+		};
+		const kickExtraction = () => {
+			const conversations = extraction.sort();
+			const next = conversations.findIndex(
+				(id) => id > (lastLocalConversation ?? ""),
+			);
+			const after = next < 0 ? 0 : next;
+			for (const id of [
+				...conversations.slice(after),
+				...conversations.slice(0, after),
+			]) {
+				if (!worldUnit({ db, deps, conversationId: id }, true)) continue;
+				lastLocalConversation = id;
+				return true;
+			}
+			return false;
+		};
+		const kickReview = () =>
+			!!pendingReview &&
+			!openUnitOf(db, WORLD_REVIEW_SUBJECT, "world-review") &&
+			createUnit(db, {
+				step: "review-world",
+				kind: "world_review",
+				conversationId: WORLD_REVIEW_SUBJECT,
+				targets: {},
+				attempt: 0,
+				local: true,
+			});
+		const schedule = [kickExtraction, kickTopics, kickReview];
+		for (let i = 0; i < schedule.length; i++) {
+			const index = (nextLocalStep + i) % schedule.length;
+			if (schedule[index]!()) {
+				nextLocalStep = (index + 1) % schedule.length;
+				return;
+			}
+		}
+	};
+}
 
 /**
  * Making units: the unit row and its queue job are written together, so a unit never exists without its job.
@@ -57,11 +174,20 @@ const slotOf = (step: StepId): UnitSlot =>
  * the user's explicit requests (an inbox row). The closure delete of a forget is the steward's own, made by
  * `createClosureKick`.
  */
-export function createKick(deps: StewardDeps, wake: Wake) {
+export function createKick(
+	deps: StewardDeps,
+	wake: Wake,
+	local: LocalCuration,
+) {
 	function createUnit(db: Database, spec: UnitSpec) {
 		const slot = slotOf(spec.step);
 		// A failed try of this kind waits; the timer kicks again when it is over.
 		if (wake.paused(spec.conversationId, slot)) return false;
+		if (spec.local && (local.occupied(db) || local.busy(db))) return false;
+		const localRoute = spec.local
+			? localRouteFor(deps, spec.step, spec.conversationId)
+			: undefined;
+		if (spec.targets.requests?.length) local.preempt(db);
 		const id = deps.newId();
 		const availableAtMs = deps.nowMs();
 		const llmStep = spec.step === "forget-closure" ? null : steps[spec.step];
@@ -77,7 +203,7 @@ export function createKick(deps: StewardDeps, wake: Wake) {
 				kind: spec.kind,
 				step: spec.step,
 				slot,
-				targets: spec.targets,
+				targets: { ...spec.targets, ...(localRoute ? { localRoute } : {}) },
 				attempt: spec.attempt,
 				createdAt: deps.clock(),
 			});
@@ -86,13 +212,21 @@ export function createKick(deps: StewardDeps, wake: Wake) {
 				kind: STEWARD_KIND,
 				// A unit is one try; a new try is a new unit with a new id (the queue keeps finished jobs by this key).
 				dedupeKey: id,
-				payload: { unitId: id },
+				payload: { unitId: id, ...(spec.local ? { localCuration: true } : {}) },
 				subjectRef: spec.conversationId,
 				lane: "background",
 				// The closure delete asks no model: it takes no inference slot.
-				resourceKey: llmStep ? STEWARD_RESOURCE : FORGET_RESOURCE,
-				concurrencyKey: longTerm ? LONG_TERM_KEY : concurrencyKey,
-				maxAttempts: 3,
+				resourceKey: spec.local
+					? LOCAL_CURATION_RESOURCE
+					: llmStep
+						? STEWARD_RESOURCE
+						: FORGET_RESOURCE,
+				concurrencyKey: spec.local
+					? LOCAL_CURATION_RESOURCE
+					: longTerm
+						? LONG_TERM_KEY
+						: concurrencyKey,
+				maxAttempts: spec.local ? 1 : 3,
 				availableAtMs,
 				deadlineAtMs: availableAtMs + JOB_DEADLINE_MS,
 			});
@@ -110,6 +244,24 @@ export function createKick(deps: StewardDeps, wake: Wake) {
 			return false;
 		}
 	}
+
+	function worldUnit(env: StepEnv, useLocal: boolean) {
+		let created = false;
+		kickWorld(env, wake, (spec) => {
+			created = createUnit(env.db, {
+				step: "curate-world",
+				kind: "world_events",
+				conversationId: env.conversationId,
+				targets: { events: spec.events },
+				attempt: spec.attempt,
+				local: useLocal,
+			});
+			return created;
+		});
+		return created;
+	}
+
+	const kickLocal = createLocalKick(deps, wake, local, createUnit, worldUnit);
 
 	const closure = createClosureKick(deps, (db, spec) =>
 		createUnit(db, {
@@ -186,16 +338,7 @@ export function createKick(deps: StewardDeps, wake: Wake) {
 			const env: StepEnv = { db, deps, conversationId };
 			if (deps.memory.readyInTransaction(db)) {
 				kickReflect(env);
-				// World is edited only while the user leaves the conversation, never between turns.
-				kickWorld(env, wake, (spec) =>
-					createUnit(db, {
-						step: "curate-world",
-						kind: "world_events",
-						conversationId,
-						targets: { events: spec.events },
-						attempt: spec.attempt,
-					}),
-				);
+				if (!deps.localWorldRoute?.(conversationId)) worldUnit(env, false);
 			}
 		} catch (error) {
 			log.warn("steward.kick_failed", { reason: "kick_failed" }, error);
@@ -206,6 +349,12 @@ export function createKick(deps: StewardDeps, wake: Wake) {
 	function kickOne(db: Database, conversationId: string) {
 		if (conversationId !== FORGET_KEY) kickConversation(db, conversationId);
 		closure.kick(db);
+		if (
+			deps.localWorldRoute?.() ||
+			deps.localTopics?.() ||
+			deps.localReview?.()
+		)
+			wake.at(deps.nowMs());
 	}
 
 	/**
@@ -217,17 +366,16 @@ export function createKick(deps: StewardDeps, wake: Wake) {
 	function kickInTransaction(db: Database, conversationId?: string) {
 		if (conversationId !== undefined) return kickOne(db, conversationId);
 		const world = deps.world;
+		// The receipt notification is not durable. Each pending conversation remains discoverable after restart.
+		const worldConversations =
+			world?.curation.pendingConversationsInTransaction(db, world.scope) ?? [];
 		const ids = new Set([
 			...conversationsWithWork(db),
 			...deps.continuity.events.conversationsWithUncuratedInTransaction(db),
-			// Events World received that no step has touched yet (the notice that woke the steward is not durable).
-			...(world
-				? world.curation
-						.pendingEventsInTransaction(db, world.scope, 200)
-						.map((event) => event.conversationId)
-				: []),
+			...worldConversations,
 		]);
 		for (const id of ids) kickConversation(db, id);
+		kickLocal(db, worldConversations);
 		// What the library holds excluded that no request names (a restored database) is closed too.
 		closure.kick(db, { orphans: true });
 	}

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { localHoldMigration } from "./local-holds";
 import type { Migration } from "../../../infrastructure/sqlite";
 import {
 	FORGET_KEY,
@@ -110,6 +111,28 @@ export const migrations: readonly Migration[] = [
 		after: [eventFailureMigration.id],
 		sql: "ALTER TABLE steward_unit ADD COLUMN control_adoption TEXT;",
 	},
+	{
+		id: "steward/0012-local-curation",
+		after: ["steward/0011-control-adoption", "conversation/0025-topic-index"],
+		sql: `
+CREATE TABLE steward_unit_next (
+ id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('requests','world_events','sleep','forget','topics','world_review')),
+ step TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('reflect','world','maintenance','topics','world-review')),
+ targets TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, forget_seq INTEGER,
+ state TEXT NOT NULL CHECK(state IN ('open','applied','stale','failed')),
+ job_id TEXT, created_at TEXT NOT NULL, closed_at TEXT, control_adoption TEXT
+);
+INSERT INTO steward_unit_next SELECT id,conversation_id,kind,step,slot,targets,attempt,forget_seq,
+ state,job_id,created_at,closed_at,control_adoption FROM steward_unit;
+DROP TABLE steward_unit;
+ALTER TABLE steward_unit_next RENAME TO steward_unit;
+CREATE UNIQUE INDEX steward_unit_open ON steward_unit(conversation_id, slot) WHERE state = 'open';
+CREATE INDEX steward_unit_conversation ON steward_unit(conversation_id, state);
+CREATE INDEX steward_unit_last_closed ON steward_unit(conversation_id, slot, closed_at) WHERE state <> 'open' AND closed_at IS NOT NULL;
+${localHoldMigration}
+`,
+	},
 ];
 
 const CHUNK = 200;
@@ -124,6 +147,10 @@ const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
 // ---- units ----
 
 export type UnitTargets = {
+	/** Identity of the saved stage route when this local unit was queued. */
+	localRoute?: string;
+	/** Digest of a local input and selection, without the input text. */
+	localInput?: string;
 	/** The `seq` of the continuity events the memory reflection reads (the ones it settles). */
 	seqs?: number[];
 	/** Inbox ids of the requests a curate step settles (the forget closure's excluded requests too). */
@@ -189,6 +216,14 @@ export function readUnit(db: Database, id: string): UnitRow | null {
 	const row = db
 		.query(`SELECT ${unitColumns} FROM steward_unit WHERE id = ?`)
 		.get(id) as Record<string, unknown> | null;
+	return row ? mapUnit(row) : null;
+}
+export function openUnitForJob(db: Database, jobId: string): UnitRow | null {
+	const row = db
+		.query(
+			`SELECT ${unitColumns} FROM steward_unit WHERE job_id=? AND state='open'`,
+		)
+		.get(jobId) as Record<string, unknown> | null;
 	return row ? mapUnit(row) : null;
 }
 export function openUnitOf(
@@ -420,6 +455,15 @@ export function countOpenInbox(db: Database, conversationId: string): number {
 			)
 			.get(conversationId) as { n: number }
 	).n;
+}
+export function hasPriorityRequest(db: Database): boolean {
+	return (
+		db
+			.query(
+				"SELECT 1 FROM steward_inbox WHERE state IN ('pending','excluded') LIMIT 1",
+			)
+			.get() !== null
+	);
 }
 /**
  * Pending requests, oldest first. `goal` requests belong to the goal reflection, the others to curate-memory. A

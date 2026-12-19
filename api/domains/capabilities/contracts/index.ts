@@ -9,9 +9,7 @@ import { z } from "zod";
 import { dateTimeWithOffset } from "../../../infrastructure/iso-date-time";
 import { vectorizeImage } from "./image";
 import { collaborationInputs } from "./collaboration";
-import { appReviewInput } from "./review";
 export { collaborationInputs } from "./collaboration";
-export { appReviewInput } from "./review";
 import { guidedResearchInput } from "./guided-research";
 import {
 	uiCompositionDelete,
@@ -59,24 +57,6 @@ import {
 	kakudoTestPlanInput,
 } from "./kakudo";
 export * from "./kakudo";
-export {
-	parametric3dProjectDelete,
-	parametric3dProjectRename,
-	parametric3dRestoreVersion,
-	parametric3dTargetRef,
-	parametric3dTiltPart,
-	parametric3dWorkRestore,
-	parametric3dWorkSave,
-} from "./parametric3d";
-import {
-	parametric3dProjectDelete,
-	parametric3dProjectRename,
-	parametric3dRestoreVersion,
-	parametric3dTargetRef,
-	parametric3dTiltPart,
-	parametric3dWorkRestore,
-	parametric3dWorkSave,
-} from "./parametric3d";
 import { appValidators } from "../../../../apps/schemas";
 import {
 	model3dFind,
@@ -204,9 +184,7 @@ const imageRegion = z
 
 export const validators = {
 	vectorizeImage,
-	personModelTargetRef: z.uuid(),
 	...collaborationInputs,
-	appReview: appReviewInput,
 	browserInteractStart,
 	browserInteractTarget,
 	browserInteractAnswer,
@@ -255,13 +233,6 @@ export const validators = {
 	uiTargetRef,
 	uiResponseFields,
 	uiSubmitRequest,
-	parametric3dTargetRef,
-	parametric3dWorkSave,
-	parametric3dProjectDelete,
-	parametric3dProjectRename,
-	parametric3dRestoreVersion,
-	parametric3dTiltPart,
-	parametric3dWorkRestore,
 	recognitionManageV2,
 	drawingRequest,
 	drawingPlan,

@@ -19,8 +19,8 @@ function rig() {
 	for (const migration of migrations) db.exec(migration.sql);
 	const sources = new Map<string, Source>();
 	for (const [id, request] of [
-		["r1", "二つの作業の手順を作る"],
-		["r2", "この手順で実行して"],
+		["r1", "この店の予約ページを一緒に操作して"],
+		["r2", "このページから始めて"],
 		["r3", "この質問への回答です"],
 	])
 		sources.set(id!, {
@@ -44,7 +44,7 @@ function rig() {
 		source: (_db, id) => sources.get(id) ?? null,
 		authority: () => ({ conversationId: "c1", epoch, active }),
 		available: () => true,
-		context: () => ({ cards: [] }),
+		context: () => ({ available: true }),
 		forget() {},
 		check: (_db, kind, value, source) =>
 			kind === "interact" ||
@@ -83,7 +83,7 @@ function rig() {
 		},
 	};
 	works.configure(ports);
-	const work = works.open(db, "pipeline", "s1", null);
+	const work = works.open(db, "interact", "s1", null);
 	const change = <T>(fn: () => T) => db.transaction(fn)();
 	const begin = (runId: string) =>
 		change(() => works.begin(db, work.workRef, runId));
@@ -94,19 +94,13 @@ function rig() {
 		works.start(db, {
 			...bound,
 			runId: "r2",
-			expectedRevision: 1,
+			expectedRevision: 0,
 			requestId: "start-1",
+			value: { startUrl: "https://example.com/reserve" },
 		});
+	/** The originating turn records the work's source; the start comes in a later turn. */
 	const draft = () => {
 		begin("r1");
-		change(() =>
-			works.commit(db, {
-				...bound,
-				runId: "r1",
-				baseRevision: 0,
-				value: { request: sources.get("r1")!.request, steps: [] },
-			}),
-		);
 		release("r1");
 	};
 	return {
@@ -129,37 +123,15 @@ function rig() {
 	};
 }
 
-test("a draft keeps its source and revision; only a separate real user turn can launch it, with idempotent receipt", () => {
+test("a start keeps its source and is idempotent by its receipt", () => {
 	const r = rig();
 	r.draft();
-	r.begin("r1");
-	expect(() =>
-		r.change(() =>
-			r.works.start(r.db, {
-				...r.bound,
-				runId: "r1",
-				expectedRevision: 1,
-				requestId: "premature",
-			}),
-		),
-	).toThrow("collaboration_confirmation_required");
-	r.release("r1");
 	r.begin("r2");
 	expect(r.change(r.launch).status).toBe("running");
 	expect(r.change(r.launch).id).toBe("child");
 	expect(r.counts().starts).toBe(1);
-	expect(r.works.receipt(r.db, "start-1", "interact")).toBeNull();
-	expect(r.works.view(r.db, "pipeline", "another", r.work.workRef)).toBeNull();
-	expect(() =>
-		r.change(() =>
-			r.works.commit(r.db, {
-				...r.bound,
-				runId: "r2",
-				baseRevision: 2,
-				value: { request: "改変" },
-			}),
-		),
-	).toThrow("work_busy");
+	expect(r.works.receipt(r.db, "start-1", "brave")).toBeNull();
+	expect(r.works.view(r.db, "interact", "another", r.work.workRef)).toBeNull();
 });
 
 test("questions and terminal results notify once; a host event cannot answer and stale question revisions are rejected", () => {
@@ -248,7 +220,7 @@ test("epoch withdrawal cancels the owned child and forget of any contributing tu
 	expect(r.notices).toHaveLength(0);
 	r.change(() => r.works.forget(r.db, ["m-r2"]));
 	expect(r.works.read(r.db, r.work.workRef)).toBeNull();
-	expect(r.works.receipt(r.db, "start-1", "pipeline")).toBeNull();
+	expect(r.works.receipt(r.db, "start-1", "interact")).toBeNull();
 });
 
 test("a withdrawn originating source is still enough identity to cancel, without authorizing another send", () => {
@@ -294,7 +266,8 @@ test("a start input cannot approve its own question or launch a second child; su
 				...r.bound,
 				runId: "r2",
 				requestId: "again",
-				expectedRevision: 2,
+				expectedRevision: 1,
+				value: { startUrl: "https://example.com/reserve" },
 			}),
 		),
 	).toThrow("collaboration_confirmation_required");
@@ -311,7 +284,7 @@ test("a start input cannot approve its own question or launch a second child; su
 	r.change(() => r.works.refresh(r.db));
 	expect(r.cancelled).toEqual(["child"]);
 	expect(r.works.pending(r.db)).toBe(false);
-	expect(r.works.document(r.db, r.work.workRef)?.revision).toBe(2);
+	expect(r.works.read(r.db, r.work.workRef)?.revision).toBe(1);
 });
 
 test("a different session in the same conversation cannot contribute to this work", () => {

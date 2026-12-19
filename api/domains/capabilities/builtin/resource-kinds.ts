@@ -25,15 +25,6 @@ type Row = {
 
 const rows: Row[] = [
 	{
-		kind: "webblender.model",
-		label: "Web Blender 保存版",
-		owner: "web-blender",
-		actions: ["open", "read"],
-		defaultAction: "open",
-		producedBy: ["web-blender.studio"],
-		summary: "GLB のハッシュと保存版で固定した共同モデリングの成果物",
-	},
-	{
 		kind: "image",
 		label: "画像",
 		owner: "image",
@@ -69,15 +60,6 @@ const rows: Row[] = [
 		defaultAction: "open",
 		producedBy: ["model3d.studio"],
 		summary: "生成した3Dモデル",
-	},
-	{
-		kind: "parametric3d.model",
-		label: "パラメトリック3Dモデル",
-		owner: "parametric3d",
-		actions: ["open", "read"],
-		defaultAction: "open",
-		producedBy: ["parametric3d.studio"],
-		summary: "寸法を指定して作った3Dモデル",
 	},
 	{
 		kind: "drawing",

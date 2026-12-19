@@ -2,6 +2,7 @@ import { migrations as knowledgeMigrations } from "eumenes-skill-smith/sqlite";
 import { migrations as googleAccountsMigrations } from "../domains/google-accounts";
 import { migrations as pursuitMigrations } from "../domains/pursuit";
 import { migrations as developmentSupervisionMigrations } from "../domains/development-supervision";
+import { migrations as projectsMigrations } from "../domains/projects";
 import { migrations as claudeCodeMigrations } from "../domains/claude-code";
 import { migrations as webNoteMigrations } from "../domains/web-note";
 import { migrations as kakudoMigrations } from "../domains/kakudo";
@@ -19,8 +20,6 @@ import { migrations as imageMigrations } from "../domains/image";
 import { imageGrantMigrations } from "../domains/prototype";
 import { migrations as markdownMigrations } from "../domains/markdown";
 import { migrations as uiCompositionsMigrations } from "../domains/ui-compositions";
-import { migrations as parametric3dMigrations } from "../domains/parametric3d";
-import { migrations as personModelMigrations } from "../domains/person-model";
 import { migrations as pipelinesMigrations } from "../domains/pipelines";
 import { migrations as collaborationMigrations } from "../domains/collaboration";
 import { migrations as musicMigrations } from "../domains/music";
@@ -44,6 +43,7 @@ import { migrations as terminalsMigrations } from "../domains/terminals";
 import { migrations as kanbanMigrations } from "../domains/kanban";
 import { migrations as queueMigrations } from "../domains/queue";
 import { retiredAppDevelopmentMigrations } from "./retired-app-development-migrations";
+import { retiredModelingMigrations } from "./retired-modeling-migrations";
 import { retireCanvasMigration } from "./toolchain/retire-canvas-migration";
 import { retireComputeMigration } from "./compute/retire-compute-migration";
 import {
@@ -178,6 +178,7 @@ const catalog: readonly Migration[] = [
 	...kakudoMigrations,
 	...claudeCodeMigrations,
 	...developmentSupervisionMigrations,
+	...projectsMigrations,
 	...liveVoiceMigrations,
 	retiredContinuityMigration,
 	...conversationMigrations,
@@ -206,8 +207,7 @@ const catalog: readonly Migration[] = [
 	...imageMigrations,
 	...imageGrantMigrations,
 	...uiCompositionsMigrations,
-	...parametric3dMigrations,
-	...personModelMigrations,
+	...retiredModelingMigrations,
 	...markdownMigrations,
 	...pipelinesMigrations,
 	...retiredAppDevelopmentMigrations,

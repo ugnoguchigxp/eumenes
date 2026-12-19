@@ -3,6 +3,14 @@ import { createAgentLarm, createGenerationLanes } from "../../larm";
 import type { Settings } from "../../settings";
 import type { InferenceOptions } from "./execute-types";
 
+export function curationLarmSettings(
+	settings: Settings,
+): Settings["larm"] | null {
+	return settings.larm.baseUrl && settings.curationLarmProfile
+		? { ...settings.larm, profile: settings.curationLarmProfile }
+		: null;
+}
+
 /**
  * The LARM client of these saved settings, the same across restarts of this installation: LARM returns a live
  * connection of the same client and profile, with its input cache. Undefined without the settings key.

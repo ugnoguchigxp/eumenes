@@ -8,6 +8,7 @@ import {
 	insertJob,
 	listJobs,
 	openCounts,
+	openJobForResource,
 	openTotal,
 	pruneTerminal,
 	requestCancel,
@@ -176,6 +177,8 @@ export function createQueue(
 		},
 		enqueueInTransaction,
 		hasCapacityInTransaction,
+		openJobForResourceInTransaction: openJobForResource,
+		resourceInUse: (resource: string) => runner.inUse(resource) > 0,
 		async enqueue(input: EnqueueInput) {
 			const result = await store.write((tx) => enqueueInTransaction(tx, input));
 			runner.wake();

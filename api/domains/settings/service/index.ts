@@ -49,6 +49,7 @@ export function defaults(env: Record<string, string | undefined>): Settings {
 	});
 	return settingsSchema.parse({
 		revision: 0,
+		curationLarmProfile: null,
 		larm: {
 			baseUrl: null,
 			profile: env.LARM_PROFILE?.trim() || undefined,

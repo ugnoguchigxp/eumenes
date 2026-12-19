@@ -44,3 +44,5 @@ export type {
 
 export { createWorldDocuments, type WorldDocuments } from "./service/documents";
 export { registerWorldDocuments } from "./controller/documents";
+export { reviewOutput, type ReviewOutput } from "./contracts/reviews";
+export type { WorldReviews } from "./service/reviews";

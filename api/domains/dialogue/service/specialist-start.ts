@@ -14,7 +14,6 @@ import {
 } from "../repository";
 import { GENERATE_KIND, SPECIALIST_KIND, type DialogueDeps } from "./context";
 import { viewingTargetOf } from "./specialist-context";
-import { observeTurnIntake } from "./specialist-turn-observer";
 import {
 	recordSessionMessagesInTransaction,
 	deferFlush,
@@ -121,7 +120,6 @@ function addressTurn(
 	tx: Database,
 	run: Run,
 	session: SessionRecord,
-	epoch = session.epoch,
 ) {
 	setRunSession(tx, run.id, session.id);
 	deps.specialist!.beginTurnInTransaction(
@@ -133,7 +131,6 @@ function addressTurn(
 	recordSessionMessagesInTransaction(tx, session, "input", [
 		run.inputMessageId,
 	]);
-	observeTurnIntake(deps, tx, run, session, epoch);
 	patchSession(tx, session.id, { activeRunId: run.id }, deps.clock());
 }
 
@@ -209,7 +206,7 @@ function start(
 			},
 			now,
 		);
-		addressTurn(deps, tx, run, session, epoch);
+		addressTurn(deps, tx, run, session);
 		enqueueTurn(
 			deps,
 			tx,

@@ -1,15 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 import { setupSteward, type StewardHarness } from "./steward.fixture";
 import { createFakeWorld, type FakeWorld } from "./world.fake";
+import { JOB_DEADLINE_MS } from "../contracts";
 
 const harnesses: StewardHarness[] = [];
 afterEach(async () => {
 	for (const h of harnesses.splice(0)) await h.close();
 });
-async function setup() {
+async function setup(localWorldRoute?: () => string | null) {
 	let fake!: FakeWorld;
 	const h = await setupSteward({
 		goals: true,
+		...(localWorldRoute ? { localWorldRoute } : {}),
 		async world({ store, conversation, kick }) {
 			const made = await createFakeWorld(store, conversation, kick);
 			fake = made.fake;
@@ -38,6 +40,277 @@ const answerWith = (claims: unknown[]) => ({
 });
 const worldUnits = (h: StewardHarness) =>
 	h.units().filter((u) => u.step === "curate-world");
+
+test("a burst of events in a conversation that is still active cannot hide another World backlog", async () => {
+	const { h, fake } = await setup(() => "local-route");
+	const rested = await h.say("user", "先に処理できる", "rested");
+	h.time.ms += 20_000;
+	const recent = [];
+	for (let i = 0; i < 200; i++)
+		recent.push(await h.say("user", `最近の発言 ${i}`, "recent"));
+	await fake.receiveAll([...recent, rested]);
+	h.inference.script("curate-world", answerWith([claim]));
+	await h.kick();
+	await h.pump();
+	expect(worldUnits(h)).toMatchObject([
+		{ conversationId: "rested", state: "applied" },
+	]);
+});
+
+test.each(["larm_control_409", "larm_inference_500", "gateway_timeout"])(
+	"local World retains its input when LARM repeatedly returns %s",
+	async (code) => {
+		const { h, fake } = await setup(() => "local-route");
+		const message = await h.say("user", "記録はまだ処理していない");
+		await fake.receiveAll([message]);
+		h.inference.script(
+			"curate-world",
+			...Array.from({ length: 4 }, () => new Error(code)),
+		);
+		for (
+			let i = 0;
+			i < 15 && h.inference.callsOf("curate-world").length < 4;
+			i++
+		) {
+			await h.fireTimer();
+			await h.pump();
+		}
+		expect(h.inference.callsOf("curate-world")).toHaveLength(4);
+		expect(fake.events().map((event) => event.state)).toEqual(["received"]);
+		expect(worldUnits(h).every((unit) => unit.attempt === 0)).toBe(true);
+	},
+);
+
+test("local World yields to a different conversation and explicit requests, without adopting late results", async () => {
+	const { h, fake } = await setup(() => "local-route");
+	const ex = await exchangeWithEvents(h, fake);
+	await ex.receive();
+	await h.pump();
+	for (let i = 0; i < 4; i++) {
+		const late = Promise.withResolvers<Record<string, unknown>>();
+		h.inference.script("curate-world", () => late.promise);
+		for (
+			let n = 0;
+			n < 6 && h.inference.callsOf("curate-world").length <= i;
+			n++
+		) {
+			await h.fireTimer();
+			await h.pump();
+		}
+		expect(h.inference.callsOf("curate-world")).toHaveLength(i + 1);
+		h.foreground.add("other");
+		await h.store.write(h.steward.preemptLocalCurationInTransaction);
+		expect(worldUnits(h).filter((u) => u.state === "open")).toHaveLength(0);
+		if (i === 0) {
+			h.inference.script("curate-memory", {
+				resolve: [
+					{
+						request: "r1",
+						action: "remember",
+						refs: [],
+						alsoIn: [],
+						kind: "personal_fact",
+						key: "setting",
+						text: "この設定を使用する",
+					},
+				],
+			});
+			await h.run({
+				user: "この設定を覚えて",
+				end: "completed",
+				conversationId: "request",
+				requests: [{ kind: "remember", what: "設定" }],
+			});
+			await h.pump();
+			expect(
+				h.steward.decisions("request").some((d) => d.step === "curate-memory"),
+			).toBe(true);
+			expect(
+				h.memory.list().some((item) => item.text === "この設定を使用する"),
+			).toBe(true);
+		}
+		await h.fireTimer();
+		await h.pump();
+		expect(h.inference.callsOf("curate-world")).toHaveLength(i + 1);
+		late.resolve(answerWith([claim]));
+		await h.pump();
+		expect(fake.events().map((e) => e.state)).toEqual(["received", "received"]);
+		h.foreground.delete("other");
+	}
+	h.inference.script("curate-world", answerWith([claim]));
+	for (let n = 0; n < 6 && fake.events()[0]?.state === "received"; n++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(fake.events().map((e) => e.state)).toEqual(["applied", "applied"]);
+	expect(fake.callsOf("settle")).toHaveLength(1);
+	expect(worldUnits(h).every((u) => u.attempt === 0)).toBe(true);
+});
+
+test("ten conversations share one local World job; a timeout defers the input and gives other conversations a turn", async () => {
+	const { h, fake } = await setup(() => "local-route");
+	for (let i = 0; i < 10; i++) {
+		const ex = await h.settledExchange("設定を記録した", "了解", `rest-${i}`);
+		await fake.receiveAll([ex.inputMessageId, ex.answerMessageId!]);
+	}
+	const late = Promise.withResolvers<Record<string, unknown> | Error>();
+	h.inference.script("curate-world", () => late.promise);
+	await h.fireTimer();
+	await h.fireTimer();
+	await h.pump();
+	const open = worldUnits(h).filter((u) => u.state === "open");
+	expect(open).toHaveLength(1);
+	expect(h.inference.captures.at(-1)?.route).toBe("curation");
+	const job = h.store.read((db) =>
+		h.queue.openJobForResourceInTransaction(db, "inference.curation"),
+	);
+	expect(job && h.queue.get(job)?.state).toBe("running");
+	for (let n = 0; n < 4; n++) await h.fireTimer();
+	expect(worldUnits(h)).toHaveLength(1);
+	h.inference.script(
+		"curate-world",
+		...Array.from({ length: 9 }, () => answerWith([claim])),
+	);
+	late.resolve(new Error("local_timeout"));
+	await h.pump();
+	for (let n = 0; n < 25 && fake.callsOf("settle").length < 9; n++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(fake.callsOf("settle").length).toBeGreaterThanOrEqual(8);
+	expect(worldUnits(h).every((u) => u.attempt === 0)).toBe(true);
+});
+
+test("the three stages share the connection check and make progress one at a time after capacity returns", async () => {
+	let fake!: FakeWorld;
+	let pendingReview = true;
+	let online = false;
+	let checks = 0;
+	const scope = { principal: "p1", scopeKey: "s1" };
+	const h = await setupSteward({
+		localWorldRoute: () => "world-route",
+		localTopics: () => ({ conversationId: "c1", route: "history-route" }),
+		localReview: () => ({
+			scope,
+			route: "review-route",
+			reviews: {
+				hasUnchecked: () => pendingReview,
+				prepare: () =>
+					pendingReview ? { scope, pairs: new Map(), data: [] } : null,
+				adopt: () => {
+					pendingReview = false;
+					return "applied";
+				},
+			},
+		}),
+		localCurationConnection: () => "fixture-connection",
+		async checkLocalCuration() {
+			checks++;
+			if (!online) throw new Error("larm_control_503");
+			return { model: "fixture-model" };
+		},
+		async world({ store, conversation, kick }) {
+			const made = await createFakeWorld(store, conversation, kick);
+			fake = made.fake;
+			return made.world;
+		},
+	});
+	harnesses.push(h);
+	h.conversation.topics.attach({
+		ready: (db) => h.memory.readyInTransaction(db),
+		enabled: (id) => id === "c1",
+		confirmed: (db, id) =>
+			h.conversation.messageInTransaction(db, id)?.message.role === "user",
+		blocked: (db, ids) => h.memory.blockedMessageIdsInTransaction(db, ids),
+	});
+	await h.kick();
+	const event = await h.say("user", "この決定を記録する");
+	await fake.receiveAll([event]);
+	await h.fireTimer();
+	await h.pump();
+	expect(checks).toBe(1);
+	expect(h.units()).toEqual([]);
+	expect(fake.events().map((source) => source.state)).toEqual(["received"]);
+	online = true;
+	const capacity = Promise.withResolvers<Error>();
+	h.inference.script(
+		"curate-world",
+		() => capacity.promise,
+		answerWith([claim]),
+	);
+	h.inference.script("curate-topics", { entries: [] });
+	h.inference.script("review-world", {
+		pairs: [{ ref: "p1", classification: "different" }],
+	});
+	for (let n = 0; n < 4 && !h.inference.callsOf("curate-world").length; n++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(h.units().filter((unit) => unit.state === "open")).toHaveLength(1);
+	expect(h.inference.captures.map((capture) => capture.route)).toEqual([
+		"curation",
+	]);
+	capacity.resolve(new Error("larm_capacity_busy"));
+	await h.pump();
+	expect(h.steward.localCurationStatus()).toMatchObject({
+		reason: "capacity_unavailable",
+		active: false,
+		uncheckedReview: true,
+	});
+	expect(fake.events().map((source) => source.state)).toEqual(["received"]);
+	for (let n = 0; n < 12 && h.inference.captures.length < 4; n++) {
+		await h.fireTimer();
+		await h.pump();
+		expect(
+			h.units().filter((unit) => unit.state === "open").length,
+		).toBeLessThanOrEqual(1);
+	}
+	expect(h.inference.captures.map((capture) => capture.route)).toEqual(
+		Array(4).fill("curation"),
+	);
+	expect(h.units().map((unit) => unit.step)).toEqual([
+		"curate-world",
+		"curate-topics",
+		"review-world",
+		"curate-world",
+	]);
+	expect(fake.events().map((source) => source.state)).toEqual(["applied"]);
+	expect(h.units().every((unit) => unit.attempt === 0)).toBe(true);
+});
+
+test("queued expiry and five generated timeouts leave the same input pending", async () => {
+	const { h, fake } = await setup(() => "local-route");
+	const ex = await h.settledExchange("音声サービスは使える", "了解");
+	await fake.receiveAll([ex.inputMessageId, ex.answerMessageId!]);
+	await h.fireTimer();
+	await h.fireTimer();
+	expect(worldUnits(h).filter((unit) => unit.state === "open")).toHaveLength(1);
+	h.time.ms += JOB_DEADLINE_MS + 1;
+	await h.pump();
+	expect(h.inference.callsOf("curate-world")).toHaveLength(0);
+	expect(h.steward.decisions("c1")[0]?.errorCode).toBe("deadline_exceeded");
+	h.inference.script(
+		"curate-world",
+		...Array.from({ length: 5 }, () => new Error("local_timeout")),
+	);
+	for (
+		let n = 0;
+		n < 15 && h.inference.callsOf("curate-world").length < 5;
+		n++
+	) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(h.inference.callsOf("curate-world")).toHaveLength(5);
+	expect(
+		h.steward.decisions("c1").filter((d) => d.errorCode === "local_timeout"),
+	).toHaveLength(5);
+	expect(fake.events().map((event) => event.state)).toEqual([
+		"received",
+		"received",
+	]);
+	expect(worldUnits(h).every((unit) => unit.attempt === 0)).toBe(true);
+});
 
 async function exchangeWithEvents(
 	h: StewardHarness,

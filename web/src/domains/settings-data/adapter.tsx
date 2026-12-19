@@ -25,6 +25,7 @@ import { useFieldOptions, useTargets } from "./settings-sources";
 import { useModelCatalog } from "./useModelCatalog";
 import { useVoiceTools } from "./useVoiceTools";
 import { useLiveSettings, useLiveModelCatalog } from "./useLiveSettings";
+import { useLocalCuration } from "./useLocalCuration";
 
 const SETTINGS_ADAPTER_REF = "adapter:settings@1";
 export const SETTINGS_DOCUMENT = "document:settings@1";
@@ -110,11 +111,17 @@ function useSettingsArtifact(context: AdapterHostContext): AdapterState {
 		catalogActive,
 	);
 	const fetchedOptions = useFieldOptions(client, all);
+	const curation = useLocalCuration(
+		client,
+		saved,
+		own.some((f) => f.path === "$.curationLarmProfile"),
+	);
 	const liveCatalog = useLiveModelCatalog(client, saved);
 	const ruleOf = createRuleOf({
 		effective,
 		voice,
 		fetchedOptions,
+		curationProfiles: curation.options,
 		liveModels: liveCatalog.data?.models,
 	});
 	const access = createAccess({ saved, effective, voice, targetsOf, ruleOf });
@@ -157,6 +164,8 @@ function useSettingsArtifact(context: AdapterHostContext): AdapterState {
 		targetGroups,
 		credentialOf,
 	);
+	const curationGroup = groups.find((group) => group.id === "curation");
+	if (curationGroup) curationGroup.description = curation.description;
 	const snapshot = buildSnapshot({
 		effective,
 		artifact,

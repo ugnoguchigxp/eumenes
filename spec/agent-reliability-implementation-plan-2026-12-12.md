@@ -8,7 +8,7 @@ GPT 6.3 Astra Max の3セッションで分担する。第2稿の16作業票を�
 
 | 実装計画書 | 主担当の作業票 | 最初に進めること |
 | --- | --- | --- |
-| [A　複合依頼・3D・自己改善](agent-reliability-a-3d-improvement-2026-12-13.md) | F0、C1、C2、I1〜I3（6票） | 3Dの途中終了を再現し、各領域の比較条件を固定する |
+| [A　複合依頼・3D・自己改善](.archived/agent-reliability-a-3d-improvement-2026-12-13.md) | F0、C1、C2、I1〜I3（6票） | 3Dの途中終了を再現し、各領域の比較条件を固定する |
 | [B　自律実行・複数担当・製品統合](agent-reliability-b-agency-integration-2026-12-13.md) | R1〜R3、C3、PW5、V1（6票） | 進捗保存と Agenda の公開契約を調査し、現行の中断点を整理する |
 | [C　Personal World・WorldModel](agent-reliability-c-world-model-2026-12-13.md) | PW1〜PW4（4票） | 現行の読取り経路を製品と同じ構成で調べる |
 
@@ -16,9 +16,9 @@ GPT 6.3 Astra Max の3セッションで分担する。第2稿の16作業票を�
 
 | 先行する作業 | 受け手と次の作業 |
 | --- | --- |
-| A の [F0](agent-reliability-a-3d-improvement-2026-12-13.md#f0-基準測定と共通の完了条件) | 対象領域の基準を固定したら、A は C1 → C2、B は R1 → R2 → R3、C は PW1 の結果と合わせて PW2 に進む |
-| A の [C1](agent-reliability-a-3d-improvement-2026-12-13.md#c1-操作に添えた返答だけで終了しない) | B は完了・未完了の表現を受けて [C3](agent-reliability-b-agency-integration-2026-12-13.md#c3-複数担当の部分成功と依存を引き継ぐ) に進める。R3 の長時間検証を待つ必要はない |
-| A の [C2](agent-reliability-a-3d-improvement-2026-12-13.md#c2-3dの最終形状を測って不足だけを直す) | A は候補版を固定し、I1 → I2 → I3 を進める。限定試用前に停止・復帰を模擬する |
+| A の [F0](.archived/agent-reliability-a-3d-improvement-2026-12-13.md#f0-基準測定と共通の完了条件) | 対象領域の基準を固定したら、A は C1 → C2、B は R1 → R2 → R3、C は PW1 の結果と合わせて PW2 に進む |
+| A の [C1](.archived/agent-reliability-a-3d-improvement-2026-12-13.md#c1-操作に添えた返答だけで終了しない) | B は完了・未完了の表現を受けて [C3](agent-reliability-b-agency-integration-2026-12-13.md#c3-複数担当の部分成功と依存を引き継ぐ) に進める。R3 の長時間検証を待つ必要はない |
+| A の [C2](.archived/agent-reliability-a-3d-improvement-2026-12-13.md#c2-3dの最終形状を測って不足だけを直す) | A は候補版を固定し、I1 → I2 → I3 を進める。限定試用前に停止・復帰を模擬する |
 | C の [PW4](agent-reliability-c-world-model-2026-12-13.md#pw4-互換性の確認と実モデルでの正式比較) | B は製品接続条件を満たした版だけを [PW5](agent-reliability-b-agency-integration-2026-12-13.md#pw5-評価を通った範囲で仕事と登録目標へ接続する) に使う。登録目標への接続には R1・R2 の該当経路も必要 |
 | 各担当の検証記録 | B は準備できた経路から [V1](agent-reliability-b-agency-integration-2026-12-13.md#v1-検証と切り戻し) を実施し、最終結果を集約する。未判定の経路を合格に含めない |
 

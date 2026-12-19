@@ -15,27 +15,19 @@ export const terminal = (view: ChildView) =>
 	view.status !== "running" && view.status !== "waiting_user";
 
 export const workLabel = (row: WorkRow) =>
-	row.title ||
-	{
-		pipeline: "手順の共同編集",
+	({
 		interact: "ブラウザの共同作業",
 		brave: "Braveの共同作業",
 		task: "Collaboration",
 		schedule: "実行予約",
-	}[row.kind];
+	})[row.kind];
 
 export const workDirty = (row: WorkRow, child: ChildView | null) =>
-	row.document_json
-		? child?.status !== "completed"
-		: !!row.child_id &&
-			!row.child_borrowed &&
-			(!child || !terminal(child) || child.status === "indeterminate");
+	!!row.child_id &&
+	!row.child_borrowed &&
+	(!child || !terminal(child) || child.status === "indeterminate");
 
-export function createWorkContext(
-	host: () => Ports,
-	now: () => number,
-	invalidateReview?: (db: Database, row: WorkRow) => void,
-) {
+export function createWorkContext(host: () => Ports, now: () => number) {
 	function current(db: Database, row: WorkRow): Source {
 		const ref = sourceRef(row);
 		const source = ref && host().source(db, ref.runId);
@@ -176,7 +168,6 @@ export function createWorkContext(
 		return answer;
 	}
 	function purge(db: Database, row: WorkRow, erase = false) {
-		invalidateReview?.(db, row);
 		const ref = sourceRef(row),
 			source = ref && host().source(db, ref.runId);
 		if (ref && row.child_id && !row.child_borrowed && row.kind !== "schedule")

@@ -48,13 +48,14 @@ export async function fetchCatalog(
 	control: Control,
 	profile: string,
 	required: ProviderName[],
+	signal?: AbortSignal,
 ) {
 	if (!profile) throw new Error("larm_profile_missing");
 	const catalog = record(
 		await readJson(
 			await control(
 				`/v3/agent-profiles?profile=${encodeURIComponent(profile)}`,
-				{ method: "GET" },
+				{ method: "GET", signal },
 				[200],
 			),
 		),

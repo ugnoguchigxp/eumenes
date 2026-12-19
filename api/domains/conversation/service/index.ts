@@ -72,6 +72,7 @@ import {
 	stagedSummary,
 } from "../repository/summaries";
 import { createHistory } from "./history";
+import { createTopics } from "./topics";
 import { historyRange } from "../repository/history";
 import { imageReferences } from "./image-context";
 import { recordImageAnswer } from "../repository/image-answers";
@@ -151,6 +152,7 @@ export function createConversationService(
 	};
 	const clock = serviceOptions.clock ?? (() => new Date().toISOString());
 	const history = createHistory(() => Date.parse(clock()), outbox);
+	const topics = createTopics(store, (db, id) => sourceState(db, id, outbox));
 	const apiOwner = (conversationId: string): HistoryOwner => ({
 		key: "api:local:owner",
 		conversationId,
@@ -237,6 +239,7 @@ export function createConversationService(
 			retractSummariesBySourceRefsInTransaction: retractSummariesAndMarkCut,
 		},
 		historyFingerprintInTransaction: history.fingerprint,
+		topics,
 		historySearchInTransaction: history.search,
 		historyReadInTransaction: history.read,
 		historyRangeInTransaction: historyRange,

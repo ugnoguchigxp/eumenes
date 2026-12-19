@@ -24,12 +24,6 @@ export const collaborationInputs = {
 		childRevision: z.number().int().min(0),
 		request: z.string().trim().min(1).max(8000),
 	}),
-	collaborationPipelineStart: z.strictObject({
-		expectedRevision: z.number().int().min(0),
-	}),
-	collaborationReviewStart: z.strictObject({
-		expectedRevision: z.number().int().min(0),
-	}),
 	collaborationInteractStart: z.strictObject({
 		expectedRevision: z.number().int().min(0),
 		startUrl: z.url().max(2048),

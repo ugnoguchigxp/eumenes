@@ -42,6 +42,8 @@ export type ClaudeEngineInput = {
 	deferredQuestions?: boolean;
 	/** A managed turn can record a thread ID without permitting native resume. */
 	canResume?: boolean;
+	/** The project host keeps the only durable copy of the turn. */
+	projectPrivate?: boolean;
 	readOnly?: boolean;
 	protectedPaths?: readonly string[];
 	targetInputDigest?: string;
@@ -146,8 +148,11 @@ export async function runClaudeExecution(
 			abortController: controller,
 			strictMcpConfig: true,
 			settingSources: [],
-			persistSession: !input.image,
-			resume: input.sessionId,
+			persistSession: !input.image && !input.projectPrivate,
+			resume: input.projectPrivate ? undefined : input.sessionId,
+			...(input.projectPrivate ? {
+				extraArgs: { "system-prompt-snapshot": "off", "safe-mode": null },
+			} : {}),
 			model: input.model,
 			maxTurns: input.maxTurns,
 			sandbox: input.sandbox,

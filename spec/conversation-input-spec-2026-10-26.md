@@ -251,7 +251,7 @@ agency の `respondSystem` は、今は1つの文字列を返す。節に分け�
 
 ### 6.3 保存
 
-> 2026-12-09（[専用エージェントの記憶の共有](dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)）: 変更しない。専門担当が受けた発言と担当の返事は、記憶から外さなくなった後も `conversation_utterances` に入れない。担当へ渡さず会話エージェントへ戻した発言（`pass`・`forwardToMain`）は従来どおり入る。
+> 2026-12-09（[専用エージェントの記憶の共有](.archived/dedicated-agents-shared-memory-and-3d-agent-2026-12-09.md)）: 変更しない。専門担当が受けた発言と担当の返事は、記憶から外さなくなった後も `conversation_utterances` に入れない。担当へ渡さず会話エージェントへ戻した発言（`pass`・`forwardToMain`）は従来どおり入る。
 
 発言ごとに、入力に入れる文を追記だけの表に保存する（conversation domain）。完全な記録（`messages`・`dialogue_work`・continuity の台帳）は今のまま残り、この表は入力を組むための正本になる。
 

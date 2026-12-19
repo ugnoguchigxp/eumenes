@@ -104,6 +104,14 @@ const STREAM_BYTES_LIMIT = 4_000_000;
 /** Silence after the first streamed byte. Time before that byte stays on the attempt deadline. */
 const STREAM_STALL_MS = 60_000;
 
+export class ChatStreamIncomplete extends Error {
+	constructor(
+		readonly reason: "missing_end" | "output_limit" | "content_filter",
+	) {
+		super("chat_stream_incomplete");
+	}
+}
+
 /**
  * Consume provider bytes as they arrive; only answer content is projected. A `readAhead` call only reads the prompt:
  * its output stops at its bound by design and is discarded, so a stream that ended is its normal end.
@@ -293,11 +301,9 @@ export async function readChatResponse(
 		) {
 			streamFailure = truncated ?? (!done ? "missing_end" : "empty_output");
 			// A stream that ended cleanly with nothing in it is the model saying nothing, not a broken stream.
-			throw new Error(
-				streamFailure === "empty_output"
-					? "chat_output_empty"
-					: "chat_stream_incomplete",
-			);
+			if (streamFailure === "empty_output")
+				throw new Error("chat_output_empty");
+			throw new ChatStreamIncomplete(streamFailure);
 		}
 		const native = [...calls.entries()]
 			.sort(([a], [b]) => a - b)

@@ -43,7 +43,6 @@ import {
 import { addresseeMatches, sessionRunMs } from "./specialist-intake";
 import { enterSharedInTransaction, sharedInputUris } from "./shared-files";
 import { listenerOf, recordScreenHandover } from "./specialist-screen-route";
-import { observeTurnIntake } from "./specialist-turn-observer";
 import { bindTextAnswerAuthority } from "./answer-adoption";
 type ExistingInput = {
 	requestId: string;
@@ -75,7 +74,6 @@ function recordInputInTransaction(
 	messageId: string,
 	now: string,
 	toSpecialist: boolean,
-	hypothetical: boolean,
 ) {
 	const { conversation, continuity } = deps;
 	const at = jstSeconds(Date.parse(now));
@@ -128,10 +126,9 @@ function recordInputInTransaction(
 		by: "user",
 		fields: {
 			text: eventText(deps, withAttachmentNotes(input.text, attachments)),
-			...(hypothetical || historyOnlyScreen(deps, db, screen)
+			...(historyOnlyScreen(deps, db, screen)
 				? { memory: "history_only" }
 				: {}),
-			...(hypothetical ? { hypothetical: "answer" } : {}),
 			...(input.sourceKind === "schedule" ? { origin: "schedule" } : {}),
 			...(toSpecialist ? { to: "specialist" } : {}),
 		},
@@ -166,12 +163,11 @@ function recordSessionIntake(
 	text: string,
 	now: string,
 ) {
-	if (!session) return false;
+	if (!session) return;
 	setRunSession(db, run.id, session.id);
 	recordSessionMessagesInTransaction(db, session, "input", [
 		run.inputMessageId,
 	]);
-	const hypothetical = observeTurnIntake(deps, db, run, session);
 	if (opened?.id === session.id)
 		recordScreenHandover(deps, db, session, run.id, text);
 	if (session.activeRunId === null) {
@@ -184,7 +180,6 @@ function recordSessionIntake(
 		patchSession(db, session.id, { activeRunId: run.id }, now);
 	}
 	patchSession(db, session.id, { expiresAt: expiryAfter(now) }, now);
-	return hypothetical;
 }
 
 /** Input acceptance: idempotent run creation, manual/voice submit, notices and the schedule target. */
@@ -315,6 +310,7 @@ export function createIntake(deps: DialogueDeps) {
 		// A voice turn's requests were captured with the voice deadline: the toolchain's run time reaches them too.
 		if (runMs) larm.extendDeadlineInTransaction?.(db, runId, deadlineAtMs);
 		insert(db, run);
+		deps.steward?.preemptLocalCurationInTransaction?.(db);
 		bindTextAnswerAuthority(deps, db, run, textRequest);
 		deps.externalOutput?.reattach(db, runId, input.conversationId, {
 			text: input.text,
@@ -322,30 +318,14 @@ export function createIntake(deps: DialogueDeps) {
 		});
 		saveDeadlinePolicy(db, run.id, input.deadlineMs !== undefined);
 		if (input.toolchainId) savePinnedToolchain(db, runId, input.toolchainId);
-		const hypothetical = recordSessionIntake(
-			deps,
-			db,
-			run,
-			addressee,
-			opened,
-			input.text,
-			now,
-		);
+		recordSessionIntake(deps, db, run, addressee, opened, input.text, now);
 		const viewing = input.viewing;
 		if (viewing && "resource" in viewing) {
 			setRunViewingResource(db, runId, viewing.resource);
 			if (viewing.screen !== undefined)
 				setRunViewing(db, runId, { screen: viewing.screen });
 		} else if (viewing) setRunViewing(db, runId, viewing);
-		recordInputInTransaction(
-			deps,
-			db,
-			input,
-			messageId,
-			now,
-			!!addressee,
-			hypothetical,
-		);
+		recordInputInTransaction(deps, db, input, messageId, now, !!addressee);
 		if (input.sharedUris?.length)
 			enterSharedInTransaction(
 				deps,

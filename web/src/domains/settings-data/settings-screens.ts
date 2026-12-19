@@ -92,6 +92,7 @@ const groupInfo = (s: Settings): Record<string, SettingsFieldGroup> => ({
 	},
 	devices: { id: "devices", label: "機器", description: "" },
 	larm: { id: "larm", label: "LARM接続" },
+	curation: { id: "curation", label: "会話後の整理" },
 	"route-llm": { id: "route-llm", label: "会話の利用先" },
 	"route-asr": { id: "route-asr", label: "聞き取りの利用先" },
 	"route-tts": { id: "route-tts", label: "読み上げの利用先" },
@@ -120,6 +121,8 @@ function sectionDescription(fields: readonly RegisteredField[]) {
 		return "背景・字幕・Spatialの粒子と動きをタブで調整します。変更は保存後に会話の背景へ反映します。状態プレビューは実測値ではありません。";
 	if (fields.some((f) => f.path === "$.general.theme"))
 		return "会話の背景、テーマ、読み上げ字幕を設定します。背景とテーマは保存後に反映します。字幕の見本は編集中の値を表示します。";
+	if (fields.some((f) => f.path === "$.curationLarmProfile"))
+		return "主会話のモデルはチャット上部でも選べます。";
 	if (
 		fields.some(
 			(f) =>

@@ -19,10 +19,8 @@ const resource = z.object({
 	}),
 });
 
-/** Registered OpenUI components show the host's canonical draft and child result; editing continues in chat. */
-const adapter = (
-	kind: "pipeline" | "interact" | "brave",
-): WebArtifactAdapter => ({
+/** Registered OpenUI components show the host's child result; editing continues in chat. */
+const adapter = (kind: "interact" | "brave"): WebArtifactAdapter => ({
 	adapterRef: `adapter:collaboration.${kind}@1`,
 	useArtifact(context) {
 		const query = useQuery({
@@ -73,6 +71,6 @@ const adapter = (
 		};
 	},
 });
-export const collaborationWebAdapters = (
-	["pipeline", "interact", "brave"] as const
-).map(adapter);
+export const collaborationWebAdapters = (["interact", "brave"] as const).map(
+	adapter,
+);
