@@ -54,7 +54,7 @@ vec4 clayNoiseGrad(vec3 p) {
 `;
 
 // Hand-modelled puppets are never perfectly true: a smooth vector field over
-// the bind pose warps every silhouette by about a millimetre. Neighbouring
+// the bind pose warps every silhouette by up to two millimetres. Neighbouring
 // layers (eyes, lashes, lids) move together, so nothing separates or cracks.
 export const clayLumpVertex = /* glsl */ `
 float clayLumpHash(vec3 cell) {
@@ -88,7 +88,7 @@ vec3 clayLumps(vec3 mm) {
 		clayLumpNoise(p + vec3(4.1, -2.7, 9.3)),
 		clayLumpNoise(p + vec3(-6.5, 8.8, -1.4)),
 		clayLumpNoise(p + vec3(1.7, 5.2, -8.6))
-	) * 2.0;
+	) * 4.0;
 }
 `;
 
@@ -195,11 +195,11 @@ const clayBody = /* glsl */ `
 		#ifdef AVATAR_PART_HAIR
 			// Merge baked highlight locks into one solid mass of hair clay.
 			float hairLuma = dot(base, vec3(0.2126, 0.7152, 0.0722));
-			clayBase *= mix(1.0, 0.24 / max(hairLuma, 0.24), smoothstep(0.12, 0.50, hairLuma) * 0.75);
+			clayBase *= mix(1.0, 0.24 / max(hairLuma, 0.24), smoothstep(0.12, 0.50, hairLuma) * 0.90);
 		#endif
 		// One solid, slightly richer pigment per part, never pitch black.
 		float baseLuma = dot(clayBase, vec3(0.2126, 0.7152, 0.0722));
-		vec3 pigment = mix(vec3(baseLuma), clayBase, 1.08) * 0.95 + 0.012;
+		vec3 pigment = mix(vec3(baseLuma), clayBase, 1.15) * 0.95 + 0.012;
 		pigment = max(pigment, vec3(0.0));
 		float pigmentLuma = dot(pigment, vec3(0.2126, 0.7152, 0.0722));
 
@@ -215,7 +215,7 @@ const clayBody = /* glsl */ `
 		// Plasticine satin: a broad, soft, slightly milky sheen that rolls over
 		// the rounded forms. It shows on dark clay too, but never as a streak.
 		float sheenBody = mix(0.85, 1.0, smoothstep(0.02, 0.30, pigmentLuma));
-		float sheen = (pow(studioNdh, 4.0) * 0.060 + pow(studioNdh, 18.0) * 0.030)
+		float sheen = (pow(studioNdh, 4.0) * 0.075 + pow(studioNdh, 18.0) * 0.030)
 			* clayDiff * shadow * sheenBody;
 		#ifdef CLAY_ACCENT
 			sheen *= 1.4;

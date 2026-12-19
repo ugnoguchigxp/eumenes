@@ -3,6 +3,7 @@ import {
 	BoxGeometry,
 	Group,
 	Mesh,
+	MeshBasicMaterial,
 	MeshPhysicalMaterial,
 	ShaderLib,
 	ShaderMaterial,
@@ -49,7 +50,7 @@ function compile(material: MeshPhysicalMaterial) {
 	return shader;
 }
 
-test("manga shader patches ShaderLib.physical with halftone, hatching, selective eyes, and mood uniforms", () => {
+test("manga shader patches ShaderLib.physical with halftone, hatching, black-and-white eyes, and mood uniforms", () => {
 	const root = new Group();
 	const skin = new MeshPhysicalMaterial({ name: "skin" });
 	const iris = new MeshPhysicalMaterial({ name: "deep_Iris" });
@@ -75,7 +76,7 @@ test("manga shader patches ShaderLib.physical with halftone, hatching, selective
 	expect(iris.defines).toMatchObject({
 		AVATAR_MANGA: 1,
 		AVATAR_PART_EYE: 1,
-		MANGA_COLOR_EYE: 1,
+		MANGA_IRIS: 1,
 	});
 	expect(spark.defines).toMatchObject({
 		AVATAR_MANGA: 1,
@@ -109,7 +110,8 @@ test("manga shader patches ShaderLib.physical with halftone, hatching, selective
 	expect(skinShader.fragmentShader).toContain("mangaHalftone(");
 	expect(skinShader.fragmentShader).toContain("mangaHatch(");
 	expect(skinShader.fragmentShader).toContain("uMangaAnchor");
-	expect(skinShader.fragmentShader).toContain("#ifdef MANGA_COLOR_EYE");
+	expect(skinShader.fragmentShader).toContain("#ifdef MANGA_IRIS");
+	expect(skinShader.fragmentShader).not.toContain("MANGA_COLOR");
 	expect(skinShader.fragmentShader).not.toContain(
 		"#include <lights_physical_fragment>",
 	);
@@ -129,16 +131,22 @@ test("manga shader patches ShaderLib.physical with halftone, hatching, selective
 	expect(skin.onBeforeCompile).toBe(originalCompile);
 });
 
-test("manga clones shared gold/champ only for chest brooch and tiebar, restoring originals on deactivate", () => {
+test("manga draws gold accents and unlit face paint in black and white, restoring the paint afterwards", () => {
 	const root = new Group();
-	const gold = new MeshPhysicalMaterial({ name: "gold" });
+	const gold = new MeshPhysicalMaterial({ name: "Gold • vermeil" });
 	const brooch = new Mesh(undefined, gold);
 	brooch.name = "BroochLight";
-	const tieBar = new Mesh(undefined, gold);
-	tieBar.name = "TieBar_125";
-	const hairPin = new Mesh(undefined, gold);
-	hairPin.name = "NovaFrame";
-	root.add(brooch, tieBar, hairPin);
+	const iris = new MeshBasicMaterial({ name: "Iris • hand-coloured sapphire" });
+	const lip = new MeshBasicMaterial({ name: "Lip • soft vermilion" });
+	const sclera = new MeshBasicMaterial({ name: "Sclera • gradient" });
+	const originalDefines = lip.defines;
+	const originalCompile = lip.onBeforeCompile;
+	// A 10 cm box stands in for the iris: its bind-pose height is -50..50 mm.
+	root.add(
+		brooch,
+		new Mesh(new BoxGeometry(0.1, 0.1, 0.1), iris),
+		new Mesh(undefined, [lip, sclera]),
+	);
 
 	const setShading = createAvatarShading(root, [
 		restoreStandard,
@@ -146,20 +154,45 @@ test("manga clones shared gold/champ only for chest brooch and tiebar, restoring
 	]);
 	setShading("manga");
 
-	expect(brooch.material).not.toBe(gold);
-	expect(tieBar.material).not.toBe(gold);
-	expect(brooch.material).toBe(tieBar.material);
-	expect(hairPin.material).toBe(gold);
-	expect((brooch.material as MeshPhysicalMaterial).defines).toMatchObject({
+	// The brooch keeps its own material and takes the ordinary screentone path.
+	expect(brooch.material).toBe(gold);
+	expect(gold.defines).toMatchObject({ AVATAR_MANGA: 1 });
+	expect(compile(gold).fragmentShader).not.toContain("vividGold");
+	// The iris is drawn from ink at its top to paper at its bottom.
+	expect(iris.defines).toMatchObject({
 		AVATAR_MANGA: 1,
-		MANGA_COLOR_ACCENT: 1,
+		MANGA_IRIS: 1,
+		MANGA_IRIS_BOTTOM_MM: "-50.000",
+		MANGA_IRIS_TOP_MM: "50.000",
 	});
-	expect(gold.defines).not.toHaveProperty("MANGA_COLOR_ACCENT");
+	expect(sclera.defines).toMatchObject({ MANGA_WHITE_EYE: 1 });
+	expect(sclera.defines).not.toHaveProperty("MANGA_IRIS");
+	expect(lip.defines).not.toHaveProperty("MANGA_IRIS");
+	expect(lip.defines).not.toHaveProperty("MANGA_WHITE_EYE");
+
+	const shader = {
+		defines: { ...lip.defines },
+		vertexShader: ShaderLib.basic.vertexShader,
+		fragmentShader: ShaderLib.basic.fragmentShader,
+		uniforms: {} as Record<string, unknown>,
+	};
+	lip.onBeforeCompile(
+		shader as unknown as Parameters<MeshBasicMaterial["onBeforeCompile"]>[0],
+		{} as WebGLRenderer,
+	);
+	expect(shader.vertexShader).toContain("vBindPos = position * 1000.0;");
+	expect(shader.fragmentShader).toContain(
+		"mangaDrawnIris(gl_FragCoord.xy, vBindPos, paintLuma)",
+	);
+	expect(shader.fragmentShader).toContain("#include <opaque_fragment>");
+	expect(shader.fragmentShader).not.toContain(
+		"#include <tonemapping_fragment>",
+	);
+	expect(shader.uniforms).toHaveProperty("uMangaAnchor");
 
 	setShading("standard");
-	expect(brooch.material).toBe(gold);
-	expect(tieBar.material).toBe(gold);
-	expect(hairPin.material).toBe(gold);
+	expect(lip.defines).toBe(originalDefines);
+	expect(lip.onBeforeCompile).toBe(originalCompile);
 });
 
 test("manga attaches BackSide outline hulls to eligible skinned meshes and cleans up on dispose", () => {

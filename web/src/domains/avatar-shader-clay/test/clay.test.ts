@@ -1,4 +1,5 @@
 import {
+	BoxGeometry,
 	Group,
 	Mesh,
 	MeshBasicMaterial,
@@ -165,9 +166,12 @@ test("clay warps and lights unlit face paint with the clay and restores it after
 	const face = new MeshPhysicalMaterial({ name: "Porcelain • skin" });
 	const iris = new MeshBasicMaterial({ name: "Iris • hand-coloured sapphire" });
 	const lip = new MeshBasicMaterial({ name: "Lip • soft vermilion" });
+	const hair = new MeshPhysicalMaterial({ name: "Hair • contour" });
+	const blush = new MeshPhysicalMaterial({ name: "Blush • feather" });
 	const originalDefines = lip.defines;
 	const originalCompile = lip.onBeforeCompile;
-	root.add(new Mesh(undefined, [face, iris, lip]));
+	const geometry = new BoxGeometry(0.1, 0.1, 0.1);
+	root.add(new Mesh(geometry, [face, iris, lip, hair, blush]));
 	const setShading = createAvatarShading(root, [
 		restoreStandard,
 		clayAvatarShader,
@@ -176,6 +180,19 @@ test("clay warps and lights unlit face paint with the clay and restores it after
 	expect(iris.defines).toMatchObject({ AVATAR_CLAY: 1, CLAY_PAINT_EYE: 1 });
 	expect(lip.defines).toMatchObject({ AVATAR_CLAY: 1 });
 	expect(lip.defines).not.toHaveProperty("CLAY_PAINT_EYE");
+	// Hair locks swell into one mass; the face and everything on it swell together.
+	expect(hair.defines).toMatchObject({ CLAY_SWELL_MM: "6.00" });
+	expect(face.defines).toMatchObject({ CLAY_SWELL_MM: "1.00" });
+	expect(lip.defines).toMatchObject({ CLAY_SWELL_MM: "1.00" });
+	expect(blush.defines).toMatchObject({
+		CLAY_SWELL_MM: "1.00",
+		AVATAR_PART_SKIN_ACCENT: 1,
+	});
+	expect(blush.defines).not.toHaveProperty("AVATAR_PART_HAIR");
+	// A box's corner vertices share one smoothed normal, so its faces stay closed.
+	const smoothed = geometry.getAttribute("aClayNormal");
+	expect(smoothed.count).toBe(geometry.getAttribute("position").count);
+	expect(Math.abs(smoothed.getX(0))).toBeCloseTo(1 / Math.sqrt(3), 5);
 
 	const shader = {
 		defines: { ...lip.defines },
@@ -195,10 +212,14 @@ test("clay warps and lights unlit face paint with the clay and restores it after
 		"transformed += clayLumps(position * 1000.0) * 0.001;",
 	);
 	expect(shader.vertexShader).toContain("vClayPaintNormal = normalMatrix *");
-	expect(shader.fragmentShader).toContain("outgoingLight *= vec3(0.23)");
+	expect(shader.vertexShader).toContain(
+		"transformed += aClayNormal * (float(CLAY_SWELL_MM) * 0.001);",
+	);
+	expect(shader.fragmentShader).toContain("outgoingLight *= vec3(0.48 + 0.07");
 	expect(shader.fragmentShader).toContain("#include <opaque_fragment>");
 
 	setShading("standard");
+	expect(geometry.getAttribute("aClayNormal")).toBeUndefined();
 	expect(lip.defines).toBe(originalDefines);
 	expect(lip.onBeforeCompile).toBe(originalCompile);
 });

@@ -45,6 +45,36 @@ float mangaHatch(vec3 bindPos, float angleRad, float freqMm, float thickness) {
 	float vis = smoothstep(0.32, 0.78, uMangaPixelsPerMm);
 	return line * vis;
 }
+
+// A drawn manga iris, whatever colour the model gives it: paper like the eye
+// white with a light hatched tone across the top that fades to white toward
+// the bottom (screentone when the face is too small for lines). The pupil and
+// the dark rim the model paints round the iris stay solid ink, as the pupil and
+// border of a drawn eye. Returns 1 for paper and 0 for ink. MANGA_IRIS_TOP_MM
+// and MANGA_IRIS_BOTTOM_MM are the iris's bind-pose height range, so the tone
+// moves with the eye.
+float mangaDrawnIris(vec2 fragPx, vec3 bindPos, float luma) {
+	float seen = pow(clamp(luma, 0.0, 1.0), 1.0 / 2.2);
+	float ink = 1.0 - smoothstep(0.48, 0.56, seen);
+	#if defined(MANGA_IRIS_TOP_MM) && defined(MANGA_IRIS_BOTTOM_MM)
+		float bottom = float(MANGA_IRIS_BOTTOM_MM);
+		float height = max(float(MANGA_IRIS_TOP_MM) - bottom, 0.1);
+		float t = clamp((bindPos.y - bottom) / height, 0.0, 1.0);
+		float cov = 0.34 * smoothstep(0.18, 0.70, t);
+		// Straight vertical strokes: they depend on the across-the-face position
+		// only, so the domed iris does not bend them into arcs.
+		float hatchVis = smoothstep(0.32, 0.78, uMangaPixelsPerMm);
+		float strokeCoord = bindPos.x * 1.7;
+		float strokeWave = abs(fract(strokeCoord) - 0.5) * 2.0;
+		float strokeAa = max(fwidth(strokeCoord) * 1.6, 0.05);
+		float strokes = 1.0 - smoothstep(cov - strokeAa, cov + strokeAa, strokeWave);
+		strokes *= smoothstep(0.02, 0.08, cov);
+		float tone = mix(mangaHalftone(fragPx, cov, 0.75), 1.0 - strokes, hatchVis);
+		return clamp(tone, 0.0, 1.0) * (1.0 - ink);
+	#else
+		return 1.0 - ink;
+	#endif
+}
 `;
 
 const mangaBody = /* glsl */ `
@@ -64,7 +94,7 @@ const mangaBody = /* glsl */ `
 	float lightAmount = 1.0;
 	vec3 paint = PAPER;
 
-	#ifdef MANGA_COLOR_EYE
+	#ifdef MANGA_IRIS
 		float maxC = max3(base);
 		float minC = min(base.r, min(base.g, base.b));
 		float sat = maxC - minC;
@@ -73,10 +103,12 @@ const mangaBody = /* glsl */ `
 			float lidShadow = smoothstep(0.24, 0.58, shadow);
 			paint = mix(PAPER * 0.78, PAPER, lidShadow);
 		} else {
-			vec3 boosted = mix(vec3(baseLuma), base, 1.32) * 1.16 + totalEmissiveRadiance;
+			// A drawn manga iris (see mangaDrawnIris) with a white catchlight.
+			float irisToneVal = mangaDrawnIris(gl_FragCoord.xy, vBindPos, baseLuma);
+			paint = mix(INK, PAPER, irisToneVal);
 			vec3 eyeHalf = normalize(normalize(vec3(-0.32, 0.50, 0.80)) + viewDir);
 			float eyeCatch = smoothstep(0.982, 0.995, max(dot(normal, eyeHalf), 0.0));
-			paint = boosted + vec3(0.28, 0.30, 0.34) * eyeCatch + base * 0.14 * uAvatarPulse;
+			paint = mix(paint, vec3(0.97, 0.97, 0.96), eyeCatch);
 		}
 		lightAmount = 1.0;
 	#elif defined(MANGA_SPARK)
@@ -86,16 +118,6 @@ const mangaBody = /* glsl */ `
 		float lidTone = smoothstep(0.22, 0.62, shadow);
 		paint = mix(PAPER * 0.76, PAPER, lidTone);
 		lightAmount = 1.0;
-	#elif defined(MANGA_COLOR_ACCENT)
-		float accentLight = smoothstep(-0.08, 0.12, key) * smoothstep(0.26, 0.56, shadow);
-		lightAmount = accentLight;
-		vec3 vividGold = mix(vec3(baseLuma), base, 1.38);
-		vec3 litGold = vividGold * 1.24 + vec3(0.06, 0.04, 0.0);
-		vec3 shadeGold = vividGold * vec3(0.48, 0.38, 0.22);
-		paint = mix(shadeGold, litGold, accentLight);
-		float glint = smoothstep(0.945, 0.985, ndh) * accentLight;
-		paint += vec3(0.55, 0.52, 0.42) * glint + vividGold * 0.18 * uAvatarPulse;
-		inkLine = max(fresnelEdge, creaseLine * 0.75);
 	#elif defined(MANGA_INK_ACCENT)
 		float darkMask = 1.0 - smoothstep(0.14, 0.32, baseLuma);
 		float toneVal = mix(mangaHalftone(gl_FragCoord.xy, 0.34, 0.90), 0.0, darkMask);
@@ -208,14 +230,14 @@ const mangaBody = /* glsl */ `
 `;
 
 const mangaOutput = /* glsl */ `
-	#if defined(MANGA_COLOR_EYE) || defined(MANGA_SPARK)
+	#if defined(MANGA_IRIS) || defined(MANGA_SPARK)
 		float tintWeight = 0.04;
 	#else
 		float tintWeight = mix(0.12, 0.06, clamp(lightAmount, 0.0, 1.0));
 	#endif
 	paint *= mix(vec3(1.0), ambientTint, tintWeight);
 
-	#if !defined(MANGA_COLOR_EYE) && !defined(MANGA_SPARK) && !defined(MANGA_WHITE_EYE)
+	#if !defined(MANGA_IRIS) && !defined(MANGA_SPARK) && !defined(MANGA_WHITE_EYE)
 		paint = mix(paint, INK, clamp(inkLine, 0.0, 1.0));
 	#endif
 
@@ -228,3 +250,24 @@ const mangaOutput = /* glsl */ `
 `;
 
 export const mangaFragmentBody = SHARED_LIGHTING_GLSL + mangaBody + mangaOutput;
+
+// Unlit face paint (eyes, lashes, brows, mouth) is drawn in ink and screentone
+// like everything else in the manga look, so no colour is left on the page.
+export const mangaPaintFragment = /* glsl */ `
+	float paintLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+	float paintMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+	float paintMin = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));
+	#ifdef MANGA_IRIS
+		// Near-white eye parts stay paper; the iris is drawn, not toned by its colour.
+		float paintTone = paintMax - paintMin < 0.08 && paintLuma > 0.42
+			? 1.0
+			: mangaDrawnIris(gl_FragCoord.xy, vBindPos, paintLuma);
+	#elif defined(MANGA_WHITE_EYE)
+		// The rest of the eye is paper, whatever its colour; only dark lines stay ink.
+		float paintTone = mangaHalftone(gl_FragCoord.xy, 1.0 - smoothstep(0.02, 0.10, paintLuma), 0.75);
+	#else
+		float paintTone = mangaHalftone(gl_FragCoord.xy, 1.0 - smoothstep(0.08, 0.72, paintLuma), 0.75);
+	#endif
+	outgoingLight = mix(vec3(0.006, 0.006, 0.009), vec3(0.90, 0.885, 0.845), paintTone);
+	#include <opaque_fragment>
+`;

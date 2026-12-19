@@ -70,18 +70,18 @@ export function injectClayLumps(
  * modelled from plasticine. The face and everything drawn on it move together
  * by one small amount, so the eyes and mouth stay in place on the face.
  */
+const CLAY_FACE_SWELL_MM = 1.0;
+
 export function claySwellMm(
 	part: ReturnType<typeof classifyAvatarMaterial>,
 	accent: boolean,
 ): number {
-	if (part === "hair") return 3.0;
-	if (part === "detail") return 1.5;
-	if (part === "eye" || part === "skin-accent") return 0.5;
-	if (part === "skin" || part === "maid-skin") return 0.5;
-	return accent ? 1.0 : 2.0;
+	if (part === "hair") return 6.0;
+	if (part === "detail") return 3.0;
+	if (part === "eye" || part === "skin-accent") return CLAY_FACE_SWELL_MM;
+	if (part === "skin" || part === "maid-skin") return CLAY_FACE_SWELL_MM;
+	return accent ? 2.0 : 4.0;
 }
-
-const CLAY_FACE_SWELL_MM = 0.5;
 
 /**
  * Blush strokes and lacquer lie on the face and nails. The shared classifier
