@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LlmPort } from "eumenes-agency";
 import { openStore, type SqliteStore } from "../../infrastructure/sqlite";
-import { createBackgroundAdoption } from "./background-adoption";
+import {
+	acceptBackgroundAdoptions,
+	createBackgroundAdoption,
+	type BackgroundAdoptionInference,
+} from "./background-adoption";
 import { createAgencyLlmPort } from "./llm-port";
 import type {
 	BackgroundControlInference,
@@ -180,3 +184,45 @@ test("rolled-back transaction keeps held receipt unconsumed until retry or disca
 	expect(h.rejectedIds).toEqual(["req-1"]);
 	expect(adoption.count()).toBe(0);
 });
+
+test.each(["within one turn", "across checkpoint scopes"])(
+	"a later refusal leaves no earlier receipt accepted %s",
+	async (scope) => {
+		const { store } = createHarness();
+		const inference: BackgroundAdoptionInference = {
+			acceptInTransaction(db, receipt) {
+				if (receipt.requestId === "second") return false;
+				db.query("INSERT INTO items VALUES(?,?)").run(
+					receipt.requestId,
+					"accepted",
+				);
+				return true;
+			},
+		};
+		const first = createBackgroundAdoption(inference);
+		const second =
+			scope === "within one turn" ? first : createBackgroundAdoption(inference);
+		await store.write((db) => {
+			for (const [requestId, adoption] of [
+				["first", first],
+				["second", second],
+			] as const) {
+				expect(adoption.bind(db, requestId, requestId, [])).toBe(true);
+				expect(
+					adoption.receive(
+						{ requestId, attemptId: requestId, value: "ok" },
+						new AbortController().signal,
+						{},
+					),
+				).toBe(true);
+			}
+		});
+		const adoptions = first === second ? [first] : [first, second];
+		expect(
+			await store.write((db) => acceptBackgroundAdoptions(db, adoptions)),
+		).toBe(false);
+		expect(store.read((db) => db.query("SELECT * FROM items").all())).toEqual(
+			[],
+		);
+	},
+);

@@ -41,6 +41,32 @@ export type BackgroundAdoption = PendingAgencyCalls & {
 	count(): number;
 };
 
+const refused = Symbol("background_adoption_refused");
+
+function acceptTogether(db: Database, accept: () => boolean): boolean {
+	try {
+		return db.transaction(() => {
+			if (!accept()) throw refused;
+			return true;
+		})();
+	} catch (error) {
+		if (error === refused) return false;
+		throw error;
+	}
+}
+
+/** A checkpoint can adopt several scope receipts. A refusal rolls back the whole batch. */
+export function acceptBackgroundAdoptions(
+	db: Database,
+	adoptions: readonly BackgroundAdoption[],
+): boolean {
+	if (adoptions.length < 2)
+		return adoptions[0]?.acceptInTransaction(db) ?? true;
+	return acceptTogether(db, () =>
+		adoptions.every((adoption) => adoption.acceptInTransaction(db)),
+	);
+}
+
 export function createBackgroundAdoption(
 	inference: BackgroundAdoptionInference,
 ): BackgroundAdoption {
@@ -66,11 +92,13 @@ export function createBackgroundAdoption(
 		acceptInTransaction(db) {
 			if (closed) return false;
 			if (!held.size) return true;
-			for (const entry of held.values()) {
-				if (entry.signal.aborted) return false;
-				if (!inference.acceptInTransaction(db, entry.receipt)) return false;
-			}
-			return true;
+			return acceptTogether(db, () => {
+				for (const entry of held.values()) {
+					if (entry.signal.aborted) return false;
+					if (!inference.acceptInTransaction(db, entry.receipt)) return false;
+				}
+				return true;
+			});
 		},
 		markCommitted() {
 			held.clear();

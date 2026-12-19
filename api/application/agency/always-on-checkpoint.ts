@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { AgencyHostDeps } from "./host-types";
+import { acceptBackgroundAdoptions } from "./background-adoption";
 import {
 	agendaSources,
 	assignmentSources,
@@ -276,8 +277,7 @@ export function createAgendaCheckpoints(input: {
 				feed().activeId !== capturedFeed.activeId
 			)
 				return false;
-			if (stepAdoptions.some((adoption) => !adoption.acceptInTransaction(db)))
-				return false;
+			if (!acceptBackgroundAdoptions(db, stepAdoptions)) return false;
 			for (const record of records) persist(db, record);
 			deps.state!.saveFeedInTransaction(
 				db,
