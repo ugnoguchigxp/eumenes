@@ -546,7 +546,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 		};
 		let maidAnime: Buffer | undefined;
 		let maidPlush: Buffer | undefined;
-		for (const name of ["midnight", "maid"]) {
+		for (const name of ["batler", "maid"]) {
 			await page.getByRole("button", { name: "glb-" + name }).click();
 			const host = page.locator(`[data-avatar-kind="glb-${name}"]`);
 			await expect(host).toHaveAttribute("data-avatar-state", "ready", {

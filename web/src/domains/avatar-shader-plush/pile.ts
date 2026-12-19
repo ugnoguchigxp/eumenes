@@ -32,11 +32,11 @@ export function createPlushPileUniforms(): PlushPileUniforms {
 // Only textiles on the two bundled GLBs. Leave the hair's existing felt
 // shading, facial features, trim and jewellery untouched.
 export const plushFabric =
-	/^(navy|cream|pearl|Ruffle • |Bow • peacock|Sash • (ecru|warm underside)|milk_Cotton$|marine$|shade$|tights$|紺のウール|linen|cotton$|青緑のシルク|Ink blue  \|  collar)/;
+	/^(navy|cream|pearl|Ruffle • |Bow • peacock|Sash • (ecru|warm underside)|milk_Cotton$|marine$|shade$|tights$|紺のウール|linen|cotton$|青緑のシルク|Ink blue  \|  collar|\d+[a-z]?  \|  (?:Navy wool|Ivory poplin|Pressed wool|Pocket flaps|Waistcoat|Wool trousers|Socks|Collar and double cuffs|Petrol silk))/;
 
 // Thin or smooth textiles get a shorter nap than the dress and suit.
 const shortPile =
-	/^(tights$|Bow • peacock|Sash • |青緑のシルク|linen|cotton$|Ink blue  \|  collar)/;
+	/^(tights$|Bow • peacock|Sash • |青緑のシルク|linen|cotton$|Ink blue  \|  collar|\d+[a-z]?  \|  (?:Socks|Collar and double cuffs|Ivory poplin|Petrol silk))/;
 
 export function plushPileScale(materialName: string): number {
 	return shortPile.test(materialName) ? 0.5 : 1;

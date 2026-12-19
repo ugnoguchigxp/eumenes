@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { workersSettingsFixture } from "./workers-ai-settings.fixture";
 
-test("Display v15 upgrades published versions immutably and reimports idempotently", async () => {
+test("Display v16 upgrades published versions immutably and reimports idempotently", async () => {
 	const h = await workersSettingsFixture();
 	try {
 		const bundle = JSON.parse(
@@ -19,7 +19,7 @@ test("Display v15 upgrades published versions immutably and reimports idempotent
 			h.caps.importBundleInTransaction(db, legacy, h.host()),
 		);
 		expect(imported.issues).toEqual([]);
-		const previousIds = [6, 7, 8, 9, 10, 11, 12, 13, 14].map(
+		const previousIds = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(
 			(revision) => `artifact:settings.display@${revision}`,
 		);
 		const previous = () =>
@@ -39,7 +39,7 @@ test("Display v15 upgrades published versions immutably and reimports idempotent
 			.read((db) => h.caps.artifactsInTransaction(db))
 			.filter((a) => a.artifactId === "settings.display");
 		expect(active.map((a) => a.artifactRevisionId)).toEqual([
-			"artifact:settings.display@15",
+			"artifact:settings.display@16",
 		]);
 		const latest = bundle.artifacts.at(-1);
 		const background = latest.fields.find(
@@ -48,7 +48,7 @@ test("Display v15 upgrades published versions immutably and reimports idempotent
 		expect(background.defaultValue).toBe("glb-maid");
 		expect(background.options.map((o: { value: string }) => o.value)).toEqual([
 			"glb-maid",
-			"glb-midnight",
+			"glb-batler",
 			"spatial",
 		]);
 		const layout = latest.variants[0].definition;
@@ -149,7 +149,7 @@ test("Display saves different avatar colours through the published settings acti
 		const fieldId = "appearance.avatar-background-color";
 		const backgroundFieldId = "appearance.background";
 		expect((await get()).general.background).toBe("glb-maid");
-		for (const value of ["glb-midnight", "glb-maid"] as const) {
+		for (const value of ["glb-batler", "glb-maid"] as const) {
 			expect(
 				(await save([{ fieldId: backgroundFieldId, value }])).background,
 			).toBe(value);

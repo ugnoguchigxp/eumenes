@@ -324,7 +324,7 @@ export function AvatarStage({
 	backdrop?: AvatarBackdrop;
 	/** Absent: nothing moves behind the model and there is no control for it. */
 	theme?: AvatarTheme;
-	kind: "glb-midnight" | "glb-maid";
+	kind: "glb-batler" | "glb-maid";
 	shaders?: readonly AvatarShaderOption[];
 	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
 	createRibbonLayer?: (

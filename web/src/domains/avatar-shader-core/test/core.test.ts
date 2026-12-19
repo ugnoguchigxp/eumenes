@@ -11,6 +11,7 @@ import {
 	ShaderLib,
 	WebGLRenderer,
 } from "three";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { expect, test, vi } from "vitest";
 import { buildDefaultFootShadow } from "../contracts";
 import { PBR_BLOCK } from "../glsl";
@@ -47,7 +48,21 @@ function parseGlbJsonAndBin(file: string) {
 			type: string;
 			byteOffset?: number;
 		}>;
-		bufferViews: Array<{ byteOffset?: number; byteStride?: number }>;
+		bufferViews: Array<{
+			byteOffset?: number;
+			byteLength: number;
+			byteStride?: number;
+			extensions?: {
+				EXT_meshopt_compression?: {
+					byteOffset?: number;
+					byteLength: number;
+					byteStride: number;
+					count: number;
+					mode: string;
+					filter?: string;
+				};
+			};
+		}>;
 	};
 	const binOffset = 28 + jsonSize;
 	return { doc, bin: buf.subarray(binOffset) };
@@ -56,9 +71,7 @@ function parseGlbJsonAndBin(file: string) {
 test("classifyAvatarMaterial maps skin, accent, eye, hair, and detail materials across both avatars", () => {
 	expect(classifyAvatarMaterial("skin")).toBe("maid-skin");
 	expect(classifyAvatarMaterial("肌")).toBe("skin");
-	expect(classifyAvatarMaterial("Midnight  |  continuous complexion")).toBe(
-		"skin",
-	);
+	expect(classifyAvatarMaterial("27  |  Skin • painted")).toBe("skin");
 	expect(classifyAvatarMaterial("Auricle  |  soft cartilage")).toBe("skin");
 	expect(classifyAvatarMaterial("rimskin")).toBe("skin-accent");
 	expect(classifyAvatarMaterial("Dew • soft rose")).toBe("skin-accent");
@@ -106,7 +119,8 @@ test("classifyAvatarMaterial maps skin, accent, eye, hair, and detail materials 
 	expect(avatarPartDefine("detail")).toBe("AVATAR_PART_DETAIL");
 });
 
-test("bundled GLBs satisfy nose-threshold and material-classification invariants", () => {
+test("bundled GLBs satisfy nose-threshold and material-classification invariants", async () => {
+	await MeshoptDecoder.ready;
 	const { doc: maid, bin: maidBin } = parseGlbJsonAndBin(
 		"web/public/avatars/maid.glb",
 	);
@@ -122,13 +136,28 @@ test("bundled GLBs satisfy nose-threshold and material-classification invariants
 		for (const prim of mesh.primitives) {
 			if (prim.material === undefined || !skinIds.has(prim.material)) continue;
 			const acc = maid.accessors[prim.attributes.POSITION!]!;
-			const bv = maid.bufferViews[acc.bufferView]!;
-			const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-			const stride = bv.byteStride ?? 12;
+			const bufferView = maid.bufferViews[acc.bufferView]!;
+			const compressed = bufferView.extensions?.EXT_meshopt_compression;
+			let bytes: Uint8Array;
+			if (compressed) {
+				bytes = new Uint8Array(compressed.count * compressed.byteStride);
+				const start = compressed.byteOffset ?? 0;
+				MeshoptDecoder.decodeGltfBuffer(
+					bytes,
+					compressed.count,
+					compressed.byteStride,
+					maidBin.subarray(start, start + compressed.byteLength),
+					compressed.mode,
+					compressed.filter,
+				);
+			} else {
+				const start = bufferView.byteOffset ?? 0;
+				bytes = maidBin.subarray(start, start + bufferView.byteLength);
+			}
+			const stride = compressed?.byteStride ?? bufferView.byteStride ?? 12;
 			const view = new DataView(
-				maidBin.buffer,
-				maidBin.byteOffset + base,
-				acc.count * stride,
+				bytes.buffer,
+				bytes.byteOffset + (acc.byteOffset ?? 0),
 			);
 			let over = 0;
 			for (let i = 0; i < acc.count; i++) {
@@ -140,19 +169,28 @@ test("bundled GLBs satisfy nose-threshold and material-classification invariants
 	}
 	expect(faceNoseVerts).toBeGreaterThan(0);
 
-	const { doc: midnight } = parseGlbJsonAndBin(
-		"web/public/avatars/midnight.glb",
-	);
-	for (const doc of [maid, midnight]) {
-		for (const m of doc.materials) {
-			if (
-				/(Auricle|rimskin|Dew|Rosé|snow|ice|Enamel|Brushed hair|Groom|_Lustre|• strand)|^nail$/.test(
-					m.name,
-				)
-			) {
-				expect(classifyAvatarMaterial(m.name)).toBeDefined();
-			}
-		}
+	const { doc: batler } = parseGlbJsonAndBin("web/public/avatars/batler.glb");
+	for (const [label, part] of [
+		["Skin • painted", "skin"],
+		["Ear", "skin"],
+		["Brows and lashes", "skin-accent"],
+		["Mouth seam", "skin-accent"],
+		["Sclera", "eye"],
+		["Slate iris", "eye"],
+		["Catchlight", "eye"],
+		["Combed locks • pigment", "hair"],
+		["Espresso → silver", "hair"],
+		["Top stitch", "detail"],
+	] as const) {
+		const material = batler.materials.find((m) =>
+			m.name.endsWith("  |  " + label),
+		);
+		expect(material, label).toBeDefined();
+		expect(classifyAvatarMaterial(material!.name)).toBe(part);
+	}
+	for (const m of maid.materials) {
+		if (/(rimskin|snow|ice|_Lustre)|^nail$/.test(m.name))
+			expect(classifyAvatarMaterial(m.name)).toBeDefined();
 	}
 });
 

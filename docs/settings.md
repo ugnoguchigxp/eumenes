@@ -34,7 +34,7 @@ World画面は最初に「資料」を開き、取り込んだ原資料を総件
 
 「表示」は背景、テーマ、読み上げ字幕の有効化、字幕デザイン、字幕サイズを扱います。字幕のプレビューは未保存の選択を反映し、会話の背景・テーマ・読み上げ中の字幕は保存した値を使います。端末設定に合わせるテーマは端末の明暗の変更にも追従します。
 
-「表示」の「会話の背景」では、AIメイドさん（3D、既定）、Midnight（3D）、Spatialを選べます。「設定の変更をすべて保存」で会話画面に反映します。Spatialは表示中、1分ごとに `GET /api/monitoring/snapshot` を読み、Eumenes側の実測（CPU・Memory・SSD、Eumenes Backend、LLM・ASR・TTS・Embedding・態度判定・画像生成・楽曲生成）を表示します（[設計](../spec/.archived/spatial-monitoring-eumenes-design-2026-10-18.md)）。LARMホストの計測は後続です。モデルの組込みは [背景とSpatial](backgrounds.md) を参照してください。
+「表示」の「会話の背景」では、AIメイドさん（3D、既定）、batler（3D）、Spatialを選べます。「設定の変更をすべて保存」で会話画面に反映します。Spatialは表示中、1分ごとに `GET /api/monitoring/snapshot` を読み、Eumenes側の実測（CPU・Memory・SSD、Eumenes Backend、LLM・ASR・TTS・Embedding・態度判定・画像生成・楽曲生成）を表示します（[設計](../spec/.archived/spatial-monitoring-eumenes-design-2026-10-18.md)）。LARMホストの計測は後続です。モデルの組込みは [背景とSpatial](backgrounds.md) を参照してください。
 
 設定アーティファクトの「AIと接続」で LARM とクラウドの接続を登録できます。会話モデルと聞き取りモデルはチャット左上で切り替えます。以前に保存した代替先は、LARM 優先の経路で接続不能・混雑・時間切れになったとき、クラウド送信が許可されていれば使われます。認証エラーや契約不一致、取消では自動切替しません。会話の返答を作る LLM は、LARM を選んでいる間は自動でクラウドに切り替えません。
 

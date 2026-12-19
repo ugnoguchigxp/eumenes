@@ -46,7 +46,7 @@ const lighting = {
 	},
 } as const;
 
-const avatarEyeMaterial = /^(deep_Iris|Eyes  \|)/;
+const avatarEyeMaterial = /^(deep_Iris|Eyes  \||36  \|  Slate iris)/;
 
 let initialized = false;
 

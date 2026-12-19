@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { defaultBackground, settingsSchema } from "../contracts";
+import { effectiveBackground, settingsSchema } from "../contracts";
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
@@ -24,7 +24,7 @@ const isObject = (v: unknown): v is Json =>
  * - The removed `memory` section (the deep consolidation's time window) is dropped: the sleeping
  *   layer is gone.
  * - The removed `codingSupervision` section (instruction approval for the retired CLI runner) is dropped.
- * - Retired backgrounds and older documents without a background use the current default.
+ * - Midnight selections follow batler; other retired or missing backgrounds use the default.
  * - The avatar's ribbons and its voyage through space became one choice, `general.avatarTheme`: ribbons that were
  *   "off" become the theme "none", and the short-lived `general.avatarSpace` switch becomes the theme "space".
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
@@ -58,10 +58,14 @@ export function migrateStoredSettings(
 		if (
 			isObject(rest.general) &&
 			(rest.general.background === undefined ||
+				rest.general.background === "glb-midnight" ||
 				rest.general.background === "light-fairy" ||
 				rest.general.background === "live2d-hiyori")
 		)
-			rest.general = { ...rest.general, background: defaultBackground };
+			rest.general = {
+				...rest.general,
+				background: effectiveBackground(rest.general.background),
+			};
 		if (
 			isObject(rest.general) &&
 			(rest.general.avatarRibbons === "off" ||

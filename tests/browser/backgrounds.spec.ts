@@ -53,7 +53,7 @@ test("the AI maid is the default and switching both ways persists and releases t
 }) => {
 	test.setTimeout(120_000);
 	const maidName = "AIメイドさん（3D）";
-	const choices = [maidName, "Midnight（3D）", "Spatial"];
+	const choices = [maidName, "batler（3D）", "Spatial"];
 	const maid = page.locator(".avatar-background");
 	const spatial = page.locator(".spatial-background");
 	let live2dRequests = 0;

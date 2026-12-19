@@ -114,7 +114,11 @@ function leaningJoints(root: Object3D) {
 	});
 }
 
-export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
+export function createGlbMotion(
+	root: Object3D,
+	clips: AnimationClip[],
+	downcast = { leanScale: 1, chestTiltDegrees: 0 },
+) {
 	const mixer = new AnimationMixer(root);
 	const mouths = mouthTargets(root);
 	const actions = new Map(
@@ -136,6 +140,7 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 	const frame = root.getObjectByName("Root_JNT") ?? root;
 	const axis = new Vector3();
 	const parentTurn = new Quaternion();
+	const chestTiltAxis = new Vector3();
 	const turn = new Quaternion();
 	let posture: Posture = "lower";
 	let held: HeldGesture | undefined;
@@ -239,10 +244,13 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 			mixer.update(dt);
 			if (sadness?.isScheduled()) {
 				const amount =
+					(posture === "lower" ? downcast.leanScale : 1) *
 					sadness.weight *
 					lean(sadness.time / sadness.getClip().duration, postures[posture]);
 				if (amount > 0) {
-					axis.set(1, 0, 0).applyQuaternion(frame.getWorldQuaternion(turn));
+					const facing = frame.getWorldQuaternion(turn);
+					axis.set(1, 0, 0).applyQuaternion(facing);
+					chestTiltAxis.set(0, 0, 1).applyQuaternion(facing);
 					for (const joint of joints) {
 						const { bone, base } = joint;
 						base.copy(bone.quaternion);
@@ -253,6 +261,17 @@ export function createGlbMotion(root: Object3D, clips: AnimationClip[]) {
 							(amount * joint[posture] * Math.PI) / 180,
 						);
 						bone.quaternion.premultiply(turn);
+						if (
+							posture === "lower" &&
+							bone.name === "Chest_JNT" &&
+							downcast.chestTiltDegrees
+						) {
+							turn.setFromAxisAngle(
+								chestTiltAxis.applyQuaternion(parentTurn),
+								(amount * downcast.chestTiltDegrees * Math.PI) / 180,
+							);
+							bone.quaternion.premultiply(turn);
+						}
 					}
 				}
 			}

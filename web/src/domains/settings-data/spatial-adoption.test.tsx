@@ -34,7 +34,7 @@ test("the actual Spatial registration exposes 350 to 500 and saves through share
 });
 
 test.each([
-	["Midnight（3D）", "glb-midnight"],
+	["batler（3D）", "glb-batler"],
 	["AIメイドさん（3D）", "glb-maid"],
 ])(
 	"the published Display screen saves a switch from Spatial to %s",

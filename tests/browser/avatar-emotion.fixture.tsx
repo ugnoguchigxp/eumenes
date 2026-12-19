@@ -15,8 +15,8 @@ declare global {
 }
 
 const kind =
-	new URLSearchParams(location.search).get("model") === "midnight"
-		? "glb-midnight"
+	new URLSearchParams(location.search).get("model") === "batler"
+		? "glb-batler"
 		: "glb-maid";
 
 function Shell() {

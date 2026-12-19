@@ -229,13 +229,13 @@ test("Display has the AI maid by default and keeps the subtitle preview alongsid
 	const background = page.getByRole("group", { name: "会話の背景" });
 	await expect(background.getByRole("button")).toHaveText([
 		"AIメイドさん（3D）",
-		"Midnight（3D）",
+		"batler（3D）",
 		"Spatial",
 	]);
 	await expect(
 		background.getByRole("button", { name: "AIメイドさん（3D）" }),
 	).toHaveAttribute("aria-pressed", "true");
-	for (const name of ["Midnight（3D）", "AIメイドさん（3D）"]) {
+	for (const name of ["batler（3D）", "AIメイドさん（3D）"]) {
 		await background.getByRole("button", { name }).click();
 		await expect(page.getByLabel("アバターの背景色")).toBeVisible();
 	}

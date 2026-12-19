@@ -43,7 +43,7 @@ const pictures = process.env.AVATAR_EMOTION_PICTURES;
 // The length of emotion_sadness in each export; the pose is judged in the middle of the clip.
 const models = [
 	{ name: "maid", label: "AIメイドさん", sadness: 4.29 },
-	{ name: "midnight", label: "Midnight", sadness: 5.1 },
+	{ name: "batler", label: "batler", sadness: 5.1 },
 ] as const;
 
 /**

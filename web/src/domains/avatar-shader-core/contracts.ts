@@ -25,33 +25,30 @@ export function classifyAvatarMaterial(
 	name: string,
 ): AvatarMaterialPart | undefined {
 	if (name === "skin") return "maid-skin";
-	if (
-		/^(skin|肌|Midnight  \|  continuous complexion|Auricle  \|  soft cartilage)/.test(
-			name,
-		)
-	)
+	const label = name.replace(/^\d+[a-z]?(?:\.\d+)?  \|  /, "");
+	if (/^(skin|肌|Skin • painted|Ear$|Auricle  \|  soft cartilage)/.test(label))
 		return "skin";
 	if (
-		/^(rimskin|Dew • soft rose|Rosé • Smile|nail$|brow$|lashes_Velvet$|Brow \||Orbital  \|  lash line)/.test(
-			name,
+		/^(rimskin|Dew • soft rose|Rosé • Smile|nail$|brow$|lashes_Velvet$|Brow \||Orbital  \|  lash line|Brows and lashes|Nails$|Mouth seam|Nares|Waterline|Warm fold)/.test(
+			label,
 		)
 	)
 		return "skin-accent";
 	if (
-		/^(deep_Iris|snow_Sclera|Eyes  \||snow$|ice$|Enamel  \|  internal arch)/.test(
-			name,
+		/^(deep_Iris|snow_Sclera|Eyes  \||snow$|ice$|Enamel  \|  internal arch|Sclera$|Slate iris|Catchlight)/.test(
+			label,
 		)
 	)
 		return "eye";
 	if (
-		/^(hair|tea|brown|Brushed hair|Groom|Underlayer  \|  espresso)|(_Lustre| • strand)$/.test(
-			name,
+		/^(hair|tea|brown|Brushed hair|Groom|Underlayer  \|  espresso|Espresso → silver|Combed locks)|(_Lustre| • strand)$/.test(
+			label,
 		)
 	)
 		return "hair";
 	if (
-		/^(Seam • |seam$|Pressed seam|ink$|lace$)| • (rolled edge|woven edge|welt)$/.test(
-			name,
+		/^(Seam • |seam$|Pressed seam|ink$|lace$|Edge piping|Top stitch|Seam shadow|Blind stitch)| • (rolled edge|woven edge|welt)$/.test(
+			label,
 		)
 	)
 		return "detail";

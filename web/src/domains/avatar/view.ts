@@ -15,12 +15,16 @@ const storageKey = (kind: string) => `eumenes.avatar.${kind}.view.v1`;
 
 /** A missing or unknown shader must not invalidate saved framing. */
 export function readAvatarView(
-	kind: "glb-maid" | "glb-midnight",
+	kind: "glb-maid" | "glb-batler",
 	allowedShadingIds?: readonly AvatarShaderId[],
 ): AvatarView {
 	try {
 		const saved = JSON.parse(
-			window.localStorage.getItem(storageKey(kind)) ?? "null",
+			window.localStorage.getItem(storageKey(kind)) ??
+				(kind === "glb-batler"
+					? window.localStorage.getItem(storageKey("glb-midnight"))
+					: null) ??
+				"null",
 		) as Partial<AvatarView> | null;
 		if (
 			!saved ||
@@ -50,7 +54,7 @@ export function readAvatarView(
 
 export function saveAvatarView(
 	view: AvatarView,
-	kind: "glb-maid" | "glb-midnight",
+	kind: "glb-maid" | "glb-batler",
 ): void {
 	try {
 		window.localStorage.setItem(storageKey(kind), JSON.stringify(view));

@@ -35,7 +35,8 @@ test("startup defaults and migrates backgrounds while preserving the saved docum
 		[undefined, "glb-maid"],
 		["light-fairy", "glb-maid"],
 		["live2d-hiyori", "glb-maid"],
-		["glb-midnight", "glb-midnight"],
+		["glb-midnight", "glb-batler"],
+		["glb-batler", "glb-batler"],
 		["glb-maid", "glb-maid"],
 		["spatial", "spatial"],
 	] as const;
@@ -73,9 +74,13 @@ test("startup defaults and migrates backgrounds while preserving the saved docum
 	).toBe(false);
 });
 
-test.each(["light-fairy", "live2d-hiyori"] as const)(
-	"legacy %s saves and replays return the maid without overwriting newer settings",
-	async (legacy) => {
+test.each([
+	["light-fairy", "glb-maid"],
+	["live2d-hiyori", "glb-maid"],
+	["glb-midnight", "glb-batler"],
+] as const)(
+	"legacy %s saves and replays return %s and preserve newer settings",
+	async (legacy, background) => {
 		const h = await setup();
 		const settings = h.settings.get();
 		settings.general.background = legacy;
@@ -86,7 +91,7 @@ test.each(["light-fairy", "live2d-hiyori"] as const)(
 			keys: [],
 		};
 		const accepted = await h.settings.apply(request);
-		expect(accepted.general.background).toBe("glb-maid");
+		expect(accepted.general.background).toBe(background);
 		expect(h.settings.get()).toEqual(accepted);
 		const legacyResult = {
 			...accepted,

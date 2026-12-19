@@ -239,10 +239,11 @@ const personas = ["butler", "maid", "strategist", "sage"] as const;
 /** The development assignee of an installation that has not chosen one (the user's decision, 2026-12-05). */
 export const defaultDevelopmentAgent = "claude-code.request";
 // Published settings definitions and older clients still use the original document format.
-export const backgroundKinds = ["glb-maid", "glb-midnight", "spatial"] as const;
+export const backgroundKinds = ["glb-maid", "glb-batler", "spatial"] as const;
 const backgroundSchema = z.enum([
 	"light-fairy",
 	"live2d-hiyori",
+	"glb-midnight",
 	...backgroundKinds,
 ]);
 export type BackgroundKind = (typeof backgroundKinds)[number];
@@ -250,6 +251,7 @@ export const defaultBackground = backgroundKinds[0];
 export function effectiveBackground(
 	kind: z.infer<typeof backgroundSchema> | undefined,
 ): BackgroundKind {
+	if (kind === "glb-midnight") return "glb-batler";
 	return kind === "light-fairy" || kind === "live2d-hiyori"
 		? defaultBackground
 		: (kind ?? defaultBackground);

@@ -19,7 +19,7 @@ function Shell() {
 	const [hidden, setHidden] = useState(false);
 	const glb = location.search === "?glb";
 	const [selected, setSelected] = useState(!glb);
-	const [kind, setKind] = useState<"glb-midnight" | "glb-maid">("glb-maid");
+	const [kind, setKind] = useState<"glb-batler" | "glb-maid">("glb-maid");
 	const [backdrop, setBackdrop] = useState<string | null>(null);
 	const [color, setColor] = useState(() => localStorage.getItem(colorKey));
 	const saveColor = (next: string | null) => {
@@ -36,7 +36,7 @@ function Shell() {
 				背景を切り替える
 			</button>
 			{glb &&
-				(["glb-midnight", "glb-maid"] as const).map((id) => (
+				(["glb-batler", "glb-maid"] as const).map((id) => (
 					<button
 						type="button"
 						key={id}

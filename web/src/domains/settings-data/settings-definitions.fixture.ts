@@ -54,7 +54,7 @@ const displayFields: Field[] = [
 		unset: "delete-key",
 		options: [
 			{ value: "glb-maid", label: "AIメイドさん（3D）" },
-			{ value: "glb-midnight", label: "Midnight（3D）" },
+			{ value: "glb-batler", label: "batler（3D）" },
 			{ value: "spatial", label: "Spatial" },
 		],
 	}),

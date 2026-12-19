@@ -21,7 +21,7 @@ import { avatarShaderOptions, avatarShaders } from "./avatarShaderRegistry";
 import { AvatarStage } from "./AvatarStage";
 
 const assets = {
-	"glb-midnight": "/avatars/midnight.glb",
+	"glb-batler": "/avatars/batler.glb",
 	"glb-maid": "/avatars/maid.glb",
 };
 
@@ -64,7 +64,14 @@ async function createModel(
 		model.traverse((node) => {
 			if (node instanceof SkinnedMesh) node.frustumCulled = false;
 		});
-		const player = (motion = createGlbMotion(model, animations));
+		// A small sideways tilt makes batler's droop distinct from its bow.
+		const player = (motion = createGlbMotion(
+			model,
+			animations,
+			kind === "glb-batler"
+				? { leanScale: 1.25, chestTiltDegrees: 4 }
+				: undefined,
+		));
 		player.update(0, "neutral", 0);
 		const bounds = new Box3().setFromObject(model);
 		const center = bounds.getCenter(new Vector3());

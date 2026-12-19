@@ -51,11 +51,11 @@ test("3D models keep independent views and ignore retired framing", () => {
 		JSON.stringify(chest),
 	);
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
-	saveAvatarView(chest, "glb-midnight");
+	saveAvatarView(chest, "glb-batler");
 	const face = { zoom: 8, x: 0, y: 0 };
 	saveAvatarView(face, "glb-maid");
 	expect(readAvatarView("glb-maid")).toEqual(face);
-	expect(readAvatarView("glb-midnight")).toEqual(chest);
+	expect(readAvatarView("glb-batler")).toEqual(chest);
 	saveAvatarView({ zoom: 8.01, x: 0, y: 0 }, "glb-maid");
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 });
@@ -65,21 +65,33 @@ test("GLB views restore a recognized shader, independently of framing", () => {
 	const frame = { zoom: 2.4, x: 0.12, y: -0.08 };
 	const anime = { ...frame, shading: "anime" } as const;
 	saveAvatarView(anime, "glb-maid");
-	saveAvatarView(frame, "glb-midnight");
+	saveAvatarView(frame, "glb-batler");
 	expect(readAvatarView("glb-maid", allowed)).toEqual(anime);
-	expect(readAvatarView("glb-midnight", allowed)).toEqual(frame);
+	expect(readAvatarView("glb-batler", allowed)).toEqual(frame);
 	const plush = { ...frame, shading: "plush" } as const;
-	saveAvatarView(plush, "glb-midnight");
-	expect(readAvatarView("glb-midnight", allowed)).toEqual(plush);
+	saveAvatarView(plush, "glb-batler");
+	expect(readAvatarView("glb-batler", allowed)).toEqual(plush);
 	expect(readAvatarView("glb-maid", allowed)).toEqual(anime);
 	const standard = { ...frame, shading: "standard" } as const;
 	saveAvatarView(standard, "glb-maid");
 	expect(readAvatarView("glb-maid", allowed)).toEqual(standard);
 	// A shader removed from the registry drops only shading and keeps framing.
-	expect(readAvatarView("glb-midnight", ["standard", "anime"])).toEqual(frame);
+	expect(readAvatarView("glb-batler", ["standard", "anime"])).toEqual(frame);
 	localStorage.setItem(
 		"eumenes.avatar.glb-maid.view.v1",
 		JSON.stringify({ ...frame, shading: "unknown" }),
 	);
 	expect(readAvatarView("glb-maid", allowed)).toEqual(frame);
+});
+
+test("batler inherits the previous framing until its own view is saved", () => {
+	const old = { zoom: 2.6, x: 0.1, y: 0, shading: "anime" };
+	localStorage.setItem(
+		"eumenes.avatar.glb-midnight.view.v1",
+		JSON.stringify(old),
+	);
+	expect(readAvatarView("glb-batler", ["standard", "anime"])).toEqual(old);
+	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
+	saveAvatarView(defaultAvatarView, "glb-batler");
+	expect(readAvatarView("glb-batler")).toEqual(defaultAvatarView);
 });
