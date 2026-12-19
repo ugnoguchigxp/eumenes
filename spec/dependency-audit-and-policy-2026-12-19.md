@@ -2,7 +2,7 @@
 
 2026年12月19日。[全体課題一覧（2026-12-19）](project-issues-2026-12-19.md)の EUM026 に対する初回監査結果と今後の更新ポリシー。
 
-> **注記**: 本監査は読み取り専用の調査のみを実施しており、`bun audit fix` や依存バージョン変更は行っていない。
+> **更新結果（2026-12-19 実施済み）**: critical / high の全 25 件（critical 4 / high 21）を同一メジャー更新・`overrides` で解消済み（`bun audit --audit-level=high` → **0 件**）。`minimumReleaseAgeExcludes` の緩和は不要だった（下記 §5）。
 
 ## 1. 先端バージョン・併用依存の棚卸し
 
@@ -54,3 +54,21 @@
    - 更新前に作業ツリーがクリーンであること（または他セッションの WIP と分離されていること）。
    - 更新後に `bun run check:guards`、`bun run build:web`、`bun run bundle:check`（特に `zod` 更新時）、および影響 domain の試験を通す。
    - `minimumReleaseAgeExcludes` に入れたパッケージは、公開から 7 日経過後に除外を外す。
+
+## 5. critical / high 解消の実施記録（2026-12-19）
+
+`bunfig.toml` の `minimumReleaseAge = 604800`（7 日待機）を一切緩めずに、公開後 7 日以上経過した修正版へ更新した。
+
+- **直接依存の更新**:
+  - `@modelcontextprotocol/sdk`: `1.31.0` → `1.32.2`（`package.json`・`packages/coding-runner`）
+  - `zod`: `4.4.3` → `4.6.7`（`package.json`・`packages/artifact-ui`・`packages/coding-runner`・`packages/dots-mcp`）
+  - `vite`: `8.3.5` → `8.4.4`（`package.json`・`packages/design-system`）
+  - `vitest`: `4.1.8` / `4.0.16` → `4.1.12`（`package.json`・`packages/design-system`。`@vitest/coverage-istanbul` も `4.1.12` へ揃えた）
+- **`overrides`（`package.json`）**:
+  - `@modelcontextprotocol/sdk: 1.32.2`、`cross-spawn: 7.1.2`、`body-parser: 2.4.0`、`dompurify: 3.5.1`、`lodash-es: 4.18.1`、`smol-toml: 1.9.1`、`undici: 7.30.5`、`ws: 8.23.2`、`@excalidraw/excalidraw>nanoid: 3.3.20`、`@excalidraw/mermaid-to-excalidraw>nanoid: 5.1.16`
+- **検証結果**:
+  - `bun audit --audit-level=high`: **25 vulnerabilities (4 critical, 21 high) → 0 vulnerabilities**（986 packages 検査、moderate/low の 27 件は定例更新対象）。
+  - `bun run build:web`: **成功**（DesignSystem 264 ファイル型検査 0 エラー＋`vite@8.4.4` build 完了）。
+  - `bun run bundle:check`: **超過検出** — `entryGzip: 55,023 B`（記録値 `53,416 B` / 上限 `54,484 B`、+539 B）、`initialGzip: 312,903 B`（記録値 `299,799 B` / 上限 `305,794 B`、+7,109 B）。`zod@4.6.7` / `vite@8.4.4` および並行作業中の Web 変更を含むため、`scripts/bundle-budget.json` は無断更新せず再記録可否を確認待ちとする。
+  - `bun test packages/coding-runner/test/claude-service.test.ts packages/dots-mcp/ api/domains/excalidraw/test/`: **37 pass / 0 fail**。
+  - `bun x vitest run web/src/workspace/useSpecialistWorkspace.test.tsx`: **13 / 13 pass**（`vitest@4.1.12`）。

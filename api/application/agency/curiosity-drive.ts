@@ -19,6 +19,8 @@ import { PRINCIPAL } from "../../domains/memory/contracts";
 import type { Settings } from "../../domains/settings";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { initiativeLimits } from "./goal-budget";
+import type { PendingAgencyCalls } from "./llm-port";
+import type { BackgroundAdoption } from "./background-adoption";
 import type { CuriosityDrive } from "./host-types";
 import { curiosityHold, type CuriosityAvailability } from "./curiosity-input";
 import {
@@ -40,6 +42,8 @@ export type DrivePorts = {
 	store: Pick<SqliteStore, "readSnapshot" | "write" | "onCommit">;
 	now(): number;
 	llm: LlmPort;
+	beginAdoption?: () => BackgroundAdoption;
+	llmFor?: (pending: PendingAgencyCalls) => LlmPort;
 	idle: DiscoveryCheckPorts["idle"];
 	settings(db: Database): Settings["agency"];
 	available(
@@ -402,20 +406,25 @@ export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 						),
 					]);
 					const generation = idle.generation();
+					const adoption =
+						p.beginAdoption && p.llmFor ? p.beginAdoption() : undefined;
+					const discoveryLlm =
+						adoption && p.llmFor ? p.llmFor(adoption) : p.llm;
 					const decided = await idle
 						.duringTurn(timed, async (turn) => {
 							const input = await discoveryInput(state, turn);
 							if (!store.readSnapshot((db) => current(db, state, turn))) return;
-							const plan = await decideDiscovery(p.llm, input, turn);
+							const plan = await decideDiscovery(discoveryLlm, input, turn);
 							if (!plan || turn.aborted || now() >= slot.deadline) return;
 							if (!flags.record) {
 								if (store.readSnapshot((db) => current(db, state, turn)))
 									p.observe?.(plan);
 								return;
 							}
-							return store.write((db) => {
+							const saved = await store.write((db) => {
 								const live = current(db, state, turn);
 								if (!live || now() >= slot.deadline) return;
+								if (adoption && !adoption.acceptInTransaction(db)) return;
 								return rememberDiscovery(
 									db,
 									module,
@@ -425,6 +434,8 @@ export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 									flags.experience,
 								);
 							});
+							if (saved) adoption?.markCommitted();
+							return saved;
 						})
 						.catch(async (error: unknown) => {
 							if (
@@ -443,6 +454,10 @@ export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 								);
 							}
 							throw error;
+						})
+						.finally(() => {
+							if (adoption && adoption.count() > 0)
+								void adoption.discardAll(store);
 						});
 					if (!decided) return;
 					if (!flags.read) return { status: "recorded", id: decided.id };

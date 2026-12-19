@@ -47,7 +47,11 @@
   - 既存[採用設計](.archived/inference-adoption-sqlite-design-2026-12-04.md#書き込み負荷の測定)に合わせ、追加の Writer 投入・追加コミットが 0 件であること（既存保存トランザクションへの相乗り）を確認する。
 - **対象 domain**: `bun run verify -- --domain inference --domain dialogue` および `api/application/agency/` の関連試験。
 
-## 5. 合意待ち事項
+## 5. 実装記録（2026-12-19）
 
-- `assembly.ts` の各呼び出し種別のうち、保存先を持たない思考行（画面表示のみ・非保存）は採用確定ではなく `discard` 扱いで閉じる方針でよいか。
-- `curiosity-server.ts` 側の並行改修（2026-12-19 時点）が完了した後に着手する順序。
+利用者承認のもと実装・固定試験を完了した。
+
+- [background-adoption.ts](../api/application/agency/background-adoption.ts): `PendingAgencyCalls` を実装する `createBackgroundAdoption` を追加。追加 `store.write()` なしで既存保存トランザクション内に `acceptInTransaction(db)` を組み込み、コミット成功後に `markCommitted()` で消費（ロールバック・未保存時は保持または `discardAll(store)` で拒否）。
+- **Curiosity**: [curiosity-drive.ts](../api/application/agency/curiosity-drive.ts) に `beginAdoption` / `llmFor` を追加し、[curiosity-server.ts](../api/application/agency/curiosity-server.ts) から接続。`rememberDiscovery` 保存トランザクション内で採用を確定し、未記録・失効・中断時は `discardAll` で閉じる。
+- **Agenda**: [host-types.ts](../api/application/agency/host-types.ts)・[assembly.ts](../api/application/agency/assembly.ts)・[always-on-scope.ts](../api/application/agency/always-on-scope.ts)・[always-on-cycle.ts](../api/application/agency/always-on-cycle.ts)・[always-on-checkpoint.ts](../api/application/agency/always-on-checkpoint.ts)・[always-on-flow.ts](../api/application/agency/always-on-flow.ts) を接続し、ステップ中の未採用レシートを `deliverSpeak` / `host.save()` と同一トランザクションで採用する。
+- **固定試験**: [background-adoption.test.ts](../api/application/agency/background-adoption.test.ts) を追加（受領直後は未採用・同一トランザクション確定・拒否時の書込み抑止と `discardAll`・ロールバック時の未消費保持）。

@@ -39,7 +39,7 @@
 | EUM011 | 通常音声の実マイク 3 往復受入 | **継続（P1・最優先）** | 下部チェックリストで本人機器実施。[音声 MVP 受入記録](../docs/acceptance.md) |
 | EUM012 | Live 音声の実 API・実機器受入 | **継続（P1）** | EUM011 の完了後に別枠で実施 |
 | EUM013 | DB と暗号鍵を含む復元演習 | **完了** | 2026-11-06 隔離演習完了（20 検査） |
-| EUM014 | 再起動をまたぐ仕事の継続範囲 | **継続（P1・設計済み）** | [再起動をまたぐ仕事継続設計](restart-work-continuation-design-2026-12-19.md)（合意待ち） |
+| EUM014 | 再起動をまたぐ仕事の継続範囲 | **段階 1 実装済み（P1）** | `restart-classification.ts` で 4 区分分類器を実装し `always-on-recovery.ts` へ接続。[再起動をまたぐ仕事継続設計](restart-work-continuation-design-2026-12-19.md) |
 | EUM015 | 長期記憶の継続的な意味品質 | **継続（P2）** | 直接書込み移行後の複数日履歴で評価する |
 | EUM016 | World の意味品質と目標・仕事接続 | **継続（P2）** | 既定 OFF を保ち、実モデル抽出と根拠照会を評価 |
 | EUM017 | 発言撤回と派生情報の忘却の通し確認 | **継続（P1）** | 利用者操作から記憶・メモ・目標・参照 URI までの非復活を確認 |
@@ -51,7 +51,7 @@
 | EUM023 | OCR 補正の文字・数値破壊と契約拒否 | **継続（P1）** | 現行出力契約で旧 9 資料を再評価 |
 | EUM024 | 個別機能の会話〜成果物の受入 | **継続（P2）** | 機能別（a〜h）に最新受入状態を照合 |
 | EUM025 | 実モデルを含む攻撃・誤操作統合評価 | **継続（P1）** | 検証専用ページ・偽 credential で外部指示・承認境界を検査 |
-| EUM026 | 依存の脆弱性と更新判断 | **監査完了・更新計画待ち（P1）** | 2026-12-19 `bun audit` で 73 件（critical 4 / high 21）。[監査と更新方針](dependency-audit-and-policy-2026-12-19.md) |
+| EUM026 | 依存の脆弱性と更新判断 | **critical / high 全 25 件解消済み** | 2026-12-19 に同一メジャー更新・`overrides` で `bun audit --audit-level=high` を **0 件** 化（残 moderate/low 27 件）。[監査と更新方針](dependency-audit-and-policy-2026-12-19.md) |
 | EUM027 | 中心処理の肥大化と責務混在 | **完了（追加分も 12-19 解消）** | 11-06 の 11 単位完了に加え、12-19 に `claude-service.ts` と `useSpecialistWorkspace.ts` を分割 |
 | EUM028 | README・設計索引の不整合 | **進行中（一部完了）** | 12-19 に `spec/README.md` を整理・本台帳を新設。`README.md` の最新照合は残る |
 | EUM029 | 並行編集と共有生成物での検証無効化 | **継続（P1）** | 12-19 に `artifacts/` 二重実行を解消。同時編集中の `verify:all` 運用は固定コピーを使う |
@@ -62,7 +62,7 @@
 
 ### 12 月追加の実装残件（旧 EUM 番号外）
 
-- **背景制御の SQLite 採用移行**（P1・設計済み）: [Agenda・Curiosity 背景推論の SQLite 採用設計](agency-background-sqlite-adoption-design-2026-12-19.md)（合意待ち）。`registered-goals.ts` のみ移行済み、`assembly.ts` と `curiosity-server.ts` が未移行。
+- **背景制御の SQLite 採用移行**（**実装・固定試験済み**）: [Agenda・Curiosity 背景推論の SQLite 採用設計](agency-background-sqlite-adoption-design-2026-12-19.md)。`registered-goals.ts`・`assembly.ts`（Agenda）・`curiosity-server.ts`（Curiosity）のすべてで採用・取消を既存トランザクション内へ統合。
 - **`verify:all` の緑化回復**（P1）: 2026-10-15 以降未合格。他セッションの並行 WIP（`weather/*`, `memory/*`, `dialogue/*`, `avatar/space/*`, `curiosity-*`）が落ち着いた直後に全体実行して記録する。
 
 ## 音声 MVP 実機器 3 往復受入チェックリスト（EUM011 / Issue #3）

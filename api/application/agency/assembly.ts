@@ -3,6 +3,7 @@ import { createAgencyStatePort } from "../../domains/dialogue";
 import type { DialogueService } from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
 import { createRebuildingAgencyHost } from "./rebuilding-host";
+import { createBackgroundAdoption } from "./background-adoption";
 import { createAgencyLlmPort } from "./llm-port";
 
 /**
@@ -133,8 +134,10 @@ export function assembleAgency(
 			null,
 		recordSpokeInTransaction: (db, input) =>
 			dialogue().recordSpontaneousInTransaction(db, input),
-		createLlm: (next) =>
+		beginStepAdoption: () => createBackgroundAdoption(inference),
+		createLlm: (next, pending) =>
 			createAgencyLlmPort({
+				pending,
 				store,
 				inference,
 				next,

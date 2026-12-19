@@ -41,7 +41,12 @@
 3. **`vendor/skill-smith`（22 MB）**:
    - シード DB（`ruri-catalog.sqlite` 等）をパッケージ実行コードから分離し、再生成スクリプトまたは外部配布物として扱う案を別途評価する（`.git` 容量抑制にも直結）。
 
-## 4. 合意待ち事項（DG-4）
+## 4. 案 C 基盤の実装記録（2026-12-19）
+
+- [scripts/vendor-check.ts](../scripts/vendor-check.ts)（`bun run vendor:check`）を追加し、`package.json` の全 12 件の `file:vendor/.../*.tgz` について実在・`.sha256`・`manifest.json`（`sha256`・サイズ・`patchSha256`）を自動検証できるようにした。
+- 実リポジトリで `vendor-check ok (12 tarballs verified)`、`scripts/vendor-check.test.ts` で **3 pass / 0 fail** を確認。
+
+## 5. 合意待ち事項（DG-4）
 
 - `eumenes-agency` の上流リポジトリを今後も独立運用するか、Eumenes `packages/` へ統合するか（案 A vs 案 B）。
 - `eumenes-memory` / `eumenes-curiosity` も同じ方式に揃えるか、まず `eumenes-agency` 単体で先行実施するか。

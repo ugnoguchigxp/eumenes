@@ -257,6 +257,13 @@ export function createAgendaCheckpoints(input: {
 		);
 		const records = dirty.map(({ c }) => agendaRecord(c, hostDigest, now()));
 		const capturedFeed = feed();
+		const stepAdoptions = [
+			...new Set(
+				captures.flatMap(({ c }) =>
+					c.stepAdoption && c.stepAdoption.count() > 0 ? [c.stepAdoption] : [],
+				),
+			),
+		];
 		const accepted = await deps.store.write((db) => {
 			if (
 				captures.some(
@@ -269,6 +276,8 @@ export function createAgendaCheckpoints(input: {
 				feed().activeId !== capturedFeed.activeId
 			)
 				return false;
+			if (stepAdoptions.some((adoption) => !adoption.acceptInTransaction(db)))
+				return false;
 			for (const record of records) persist(db, record);
 			deps.state!.saveFeedInTransaction(
 				db,
@@ -277,11 +286,13 @@ export function createAgendaCheckpoints(input: {
 			);
 			return true;
 		});
-		if (accepted)
+		if (accepted) {
+			for (const adoption of stepAdoptions) adoption.markCommitted();
 			saved(
 				dirty.map(({ c, revision }) => ({ id: c.id, revision })),
 				capturedFeed.cursor,
 			);
+		}
 		return accepted;
 	}
 

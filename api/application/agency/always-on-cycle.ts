@@ -185,6 +185,8 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			signal = controller.signal;
 			c.controller = controller;
 			c.revision++;
+			const stepAdoption = deps.beginStepAdoption?.();
+			c.stepAdoption = stepAdoption;
 			let out: StepOutcome;
 			c.stepMemory = {};
 			try {
@@ -202,51 +204,63 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 					}),
 					controller.signal,
 				);
+			} catch (error) {
+				c.stepAdoption = undefined;
+				if (stepAdoption && stepAdoption.count() > 0)
+					void stepAdoption.discardAll(deps.store);
+				throw error;
 			} finally {
 				c.stepDiagnostic = null;
 				c.stepWork = null;
 				if (c.controller === controller) c.controller = null;
 			}
-			c.revision++;
-			keepDecisionInputs(c, out);
-			observeStep(c, out);
-			stepThoughts(c, out);
-			const current = () => on() && convs.get(c.id) === c;
-			const admits = (db: Database) => {
-				const activeControl = scopeControl(db, c.id, now());
-				return (
-					!activeControl.all &&
-					activeControl.version === control.version &&
-					agendaSettingsKey(deps.settings.inTransaction(db)) === before
+			try {
+				c.revision++;
+				keepDecisionInputs(c, out);
+				observeStep(c, out);
+				stepThoughts(c, out);
+				const current = () => on() && convs.get(c.id) === c;
+				const admits = (db: Database) => {
+					const activeControl = scopeControl(db, c.id, now());
+					return (
+						!activeControl.all &&
+						activeControl.version === control.version &&
+						agendaSettingsKey(deps.settings.inTransaction(db)) === before
+					);
+				};
+				// A line is for the conversation as the step saw it; a user who is busy only delays it.
+				const speech = (db: Database) =>
+					!current() ||
+					control.speech ||
+					!admits(db) ||
+					pausedIn(deps, db, c.id) ||
+					c.generation !== generation ||
+					controller.signal.aborted ||
+					digest() !== before ||
+					agendaSettingsKey(deps.settings.inTransaction(db)) !== before ||
+					deps.conversation.latestOrdinalInTransaction(db, c.id) !== ordinal ||
+					(diagnosis &&
+						deps.backgroundDiagnostic?.(db, c.id)?.digest !==
+							diagnosis.digest) ||
+					workObservation(deps, db, c)?.digest !== work?.digest ||
+					(onScreen && active() !== c.id)
+						? "stale"
+						: busy(c)
+							? "busy"
+							: "ok";
+				for (const ticket of out.tickets)
+					await handleTicket(host, c, ticket, current, speech, admits);
+				c.revision++;
+				await host.save().catch((error) =>
+					log.warn("agency.checkpoint_failed", {
+						reason: toErrorCode(error, "checkpoint_failed"),
+					}),
 				);
-			};
-			// A line is for the conversation as the step saw it; a user who is busy only delays it.
-			const speech = (db: Database) =>
-				!current() ||
-				control.speech ||
-				!admits(db) ||
-				pausedIn(deps, db, c.id) ||
-				c.generation !== generation ||
-				controller.signal.aborted ||
-				digest() !== before ||
-				agendaSettingsKey(deps.settings.inTransaction(db)) !== before ||
-				deps.conversation.latestOrdinalInTransaction(db, c.id) !== ordinal ||
-				(diagnosis &&
-					deps.backgroundDiagnostic?.(db, c.id)?.digest !== diagnosis.digest) ||
-				workObservation(deps, db, c)?.digest !== work?.digest ||
-				(onScreen && active() !== c.id)
-					? "stale"
-					: busy(c)
-						? "busy"
-						: "ok";
-			for (const ticket of out.tickets)
-				await handleTicket(host, c, ticket, current, speech, admits);
-			c.revision++;
-			await host.save().catch((error) =>
-				log.warn("agency.checkpoint_failed", {
-					reason: toErrorCode(error, "checkpoint_failed"),
-				}),
-			);
+			} finally {
+				c.stepAdoption = undefined;
+				if (stepAdoption && stepAdoption.count() > 0)
+					void stepAdoption.discardAll(deps.store);
+			}
 		} while (c.again && convs.get(c.id) === c);
 	} catch (error) {
 		// Called off (the user spoke, a forget): the next step follows at once. A failing step waits a little.

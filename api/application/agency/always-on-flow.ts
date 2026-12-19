@@ -603,6 +603,12 @@ export async function deliverSpeak(input: {
 			!deps.curiosity?.consumeInTransaction?.(db, c.id, finding.version)
 		)
 			throw Error("agency_origin_stale");
+		if (
+			c.stepAdoption &&
+			c.stepAdoption.count() > 0 &&
+			!c.stepAdoption.acceptInTransaction(db)
+		)
+			throw new Error("agency_origin_stale");
 		if (review?.row.review) {
 			appendAssistantMessage(deps, db, message);
 			review.row.review.deliveredBy = messageId;
@@ -620,6 +626,7 @@ export async function deliverSpeak(input: {
 			deps.goalWork!.reportedInTransaction(db, report, messageId);
 		return status;
 	});
+	c.stepAdoption?.markCommitted();
 	// A line the Live session says is a message of its own transcript: the chips go to it when it appears.
 	const findings = findingWorkRefs(c, ticket.refs);
 	if (delivered === "routed" && findings.length) {

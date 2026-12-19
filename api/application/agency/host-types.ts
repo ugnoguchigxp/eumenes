@@ -6,7 +6,8 @@ import type { MemoryService } from "../../domains/memory";
 import type { Settings } from "../../domains/settings";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { SpeechRouter } from "./speech";
-import type { AgencyCallIdentity } from "./llm-port";
+import type { BackgroundAdoption } from "./background-adoption";
+import type { AgencyCallIdentity, PendingAgencyCalls } from "./llm-port";
 import type {
 	AgencyStatePort,
 	MemoryTargetRequest,
@@ -341,7 +342,10 @@ export type AgencyHostDeps = {
 	 */
 	createLlm(
 		next: (request: LlmRequest<unknown>) => AgencyCallIdentity,
+		pending?: PendingAgencyCalls,
 	): LlmPort;
+	/** Begins a step-scoped SQLite adoption batch for background Agenda calls. */
+	beginStepAdoption?(): BackgroundAdoption;
 	/** The conversations that have a queued or running run, all in one read (inside a transaction, read-only). */
 	busyConversations(db: Database): ReadonlySet<string>;
 	/** The conversations whose background work waits (a Collaboration session runs), all in one read. */

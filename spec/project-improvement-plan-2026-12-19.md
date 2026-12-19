@@ -353,10 +353,15 @@ Phase 0 → Phase 1 → Phase 2 の順で基盤を固め、Phase 3 にリソー�
   - [`vendor/*.tgz` 統合方式の見直し設計](vendor-integration-design-2026-12-19.md)
   - [依存パッケージ監査と更新ポリシー（EUM026）](dependency-audit-and-policy-2026-12-19.md)（`bun audit` 実測 73 件: critical 4 / high 21 / moderate 40 / low 8）
 - **Phase 5-1（衛生ガード強化・索引整理）**: [scripts/check-repo-hygiene.ts](../scripts/check-repo-hygiene.ts) に `.glb`/`.gltf`/`.onnx`/`.gz`/`.wasm` と `spec/` 配下 `node_modules/` 検知を追加し、`check-repo-hygiene.test.ts`（**3 件全通過**）を作成。[spec/README.md](README.md) のアーカイブ済み一覧を [spec/.archived/README.md](.archived/README.md) へ移動し、サイズを約 **120 KB → 64 KB** へ削減。
+- **Phase 3-1（背景制御の SQLite 採用移行）**: [background-adoption.ts](../api/application/agency/background-adoption.ts) を追加し、Curiosity（`curiosity-drive.ts`・`curiosity-server.ts`）と Agenda（`host-types.ts`・`assembly.ts`・`always-on-scope.ts`・`always-on-cycle.ts`・`always-on-checkpoint.ts`・`always-on-flow.ts`）の採用・取消を既存トランザクションへ統合。Agency 関連 9 ファイル **102 件全通過**。
+- **Phase 3-5 段階 1（EUM014 再起動分類器）**: [restart-classification.ts](../api/application/agency/restart-classification.ts) で 4 区分分類器を実装し、`always-on-recovery.ts` へ接続。`restart-classification.test.ts` **5 件全通過**。
+- **Phase 4-1 案 C 基盤（vendor 検証自動化）**: [scripts/vendor-check.ts](../scripts/vendor-check.ts)（`bun run vendor:check`）を追加し、全 12 件 `vendor/*.tgz` の実在・`.sha256`・`manifest.json`・`patchSha256` 検証を通過（`vendor-check.test.ts` **3 件全通過**）。
+- **Phase 4-2（EUM026 critical / high 解消）**: `minimumReleaseAge`（7 日待機）を緩めずに `@modelcontextprotocol/sdk`・`zod`・`vite`・`vitest` 更新と `overrides` を適用し、`bun audit --audit-level=high` を **25 件（critical 4 / high 21）→ 0 件** へ解消。`bun run build:web` 成功、`dots-mcp` / `coding-runner` / `excalidraw` **37 件全通過**、`vitest` **13 件全通過**。
 
 ### 保留・待ち（理由付き）
 
-- **Phase 0-1 / `verify:all` / `bun run dev:apply`**: 別セッションの並行 WIP（`weather/*`、`memory/*`、`dialogue/*`、`avatar/space/*`、`curiosity-*`、`MicrophoneButton*` 等）が作業ツリーに残っているため、他作業の巻き込みと無効化を防ぐため保留。並行作業の確定後に全体 `verify:all` と `dev:apply` を実行する。
+- **Phase 0-1 / `verify:all` / `bun run dev:apply`**: 別セッションの並行 WIP（`weather/*`、`dialogue/*`、`memory/*`、`.s11tnext/*`、`avatar/space/*` 等）が作業ツリーに残っているため、他作業の巻き込みと無効化を防ぐため保留。並行作業の確定後に全体 `verify:all` と `dev:apply` を実行する。
+- **初期バンドル再計測・基準確認**: `zod@4.6.7` / `vite@8.4.4` および並行 Web 変更を含む `bun run bundle:check` が `entryGzip: 55,023 B`（上限 `54,484 B`）・`initialGzip: 312,903 B`（上限 `305,794 B`）で超過したため、`scripts/bundle-budget.json` の無断更新はせず確認待ちとする。
 - **Phase 3-2（EUM011 / EUM012）**: 利用者の実マイク・ヘッドホンによる 3 往復受入待ち。
 - **Phase 3-3 / 3-4（EUM007〜009・015〜018・030）**: 実接続ベンチマークおよび複数日の実利用評価待ち。
-- **Phase 3-1 / 3-5 / 4-1 の実装移行と Phase 4-2 の依存更新**: 各設計書・監査書に対する利用者合意（特に DG-4 案 A/B/C および `vite` / `zod` 等の更新承認）後に着手する。
+- **Phase 3-5 段階 2〜3 / Phase 4-1 案 A・B 移行判断（DG-4）**: 方針確定後に実施する。

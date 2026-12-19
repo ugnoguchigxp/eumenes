@@ -43,7 +43,13 @@
 - 取消・忘却後に再起動しても古い仕事が復活しないこと。
 - `(c)` で自動再送が 0 件で、排他ガードが誤解放されないこと。
 
-## 6. 合意待ち事項
+## 6. 段階 1 実装記録（2026-12-19）
 
-- 段階 1 の対象範囲（どの担当を最初に可視化対象にするか）。
+- [restart-classification.ts](../api/application/agency/restart-classification.ts): 4 区分分類器 `classifyInterruptedWork` を実装（取消・忘却・期限切れ・権限失効は常に `interrupted_terminal`、外部変更・未確認 runner は `allowAutoResend: false` かつ `requiresWorkspaceGuard: true`）。
+- [always-on-recovery.ts](../api/application/agency/always-on-recovery.ts): `recoverAgendaScope` で保存済み調査チケットの再照合判定に接続。
+- [restart-classification.test.ts](../api/application/agency/restart-classification.test.ts): 全 4 区分・優先規則・`allowAutoResend: false` 不変条件を固定試験で確認。
+
+## 7. 後続の合意待ち事項
+
+- 段階 2（計算・3D 等の外部 runner への `recover()` 横展開）の対象範囲。
 - `(b)` で外部照会がタイムアウトし続ける場合の保留上限時間と利用者通知タイミング。

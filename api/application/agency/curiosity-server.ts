@@ -6,6 +6,7 @@ import { discoveryAttention } from "../../domains/dialogue";
 import { PRINCIPAL } from "../../domains/memory/contracts";
 import type { buildCore } from "../server-core";
 import { createDiscoveryDrive } from "./curiosity-drive";
+import { createBackgroundAdoption } from "./background-adoption";
 import { createAgencyLlmPort } from "./llm-port";
 import { type MaterialPorts, memoryMaterials } from "./curiosity-material";
 import { scheduled } from "./goal-recovery";
@@ -67,30 +68,45 @@ export function createServerCuriosity(p: ServerPorts) {
 	}
 	const { store, inference, settings, idle, queue } = p;
 	const worldMaterials = p.world && createWorkWorldMaterials(store, p.world);
+	const nextIdentity = () => ({
+		independent: true as const,
+		localOnly: (db: Parameters<typeof settings.inTransaction>[0]) =>
+			settings.inTransaction(db).agency.initiative?.cloudInference !== true,
+		generation: idle.generation() + 1,
+		decisionId: "discovery." + crypto.randomUUID(),
+	});
+	const wrapLlm = (port: ReturnType<typeof createAgencyLlmPort>) => ({
+		complete: <T>(
+			request: Parameters<typeof port.complete<T>>[0],
+			signal: AbortSignal,
+		) =>
+			port.complete(
+				{
+					...request,
+					system: request.system + "\n" + workReflectionInstructions,
+				},
+				signal,
+			),
+	});
 	const llm = createAgencyLlmPort({
 		store,
 		inference,
-		next: () => ({
-			independent: true,
-			localOnly: (db) =>
-				settings.inTransaction(db).agency.initiative?.cloudInference !== true,
-			generation: idle.generation() + 1,
-			decisionId: "discovery." + crypto.randomUUID(),
-		}),
+		next: nextIdentity,
 	});
 	return createDiscoveryDrive({
 		store,
 		idle,
-		llm: {
-			complete: (request, signal) =>
-				llm.complete(
-					{
-						...request,
-						system: request.system + "\n" + workReflectionInstructions,
-					},
-					signal,
-				),
-		},
+		llm: wrapLlm(llm),
+		beginAdoption: () => createBackgroundAdoption(inference),
+		llmFor: (pending) =>
+			wrapLlm(
+				createAgencyLlmPort({
+					pending,
+					store,
+					inference,
+					next: nextIdentity,
+				}),
+			),
 		now: Date.now,
 		settings: (db) => settings.inTransaction(db).agency,
 		experienceAllowed(db) {

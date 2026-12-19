@@ -4,6 +4,7 @@ import {
 } from "../../domains/dialogue";
 import { SAID_KEPT } from "eumenes-agency/agenda";
 import { workRoot } from "./always-on-flow";
+import { classifyInterruptedWork } from "./restart-classification";
 import { wordsOf } from "./always-on-feed";
 import type { AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
@@ -33,13 +34,23 @@ export function recoverAgendaScope(
 	}
 	const pendingItems = new Set(c.agent.view().items.map((item) => item.id));
 	const alive = deps.store.read((db) =>
-		c.tickets.filter(
-			(t) =>
-				// A goal's ticket has no work of its own: it lasts while the agent's item does.
+		c.tickets.filter((t) => {
+			// A goal's ticket has no work of its own: it lasts while the agent's item does.
+			if (
 				(t.goal && pendingItems.has(t.itemId)) ||
-				(t.pendingAdmission && pendingItems.has(t.itemId)) ||
-				deps.state!.workActiveInTransaction(db, workRoot(c, t.id)),
-		),
+				(t.pendingAdmission && pendingItems.has(t.itemId))
+			)
+				return true;
+			const rootId = workRoot(c, t.id);
+			if (!deps.state!.workActiveInTransaction(db, rootId)) return false;
+			return (
+				classifyInterruptedWork({
+					kind: "readonly_research",
+					started: true,
+					executionId: rootId,
+				}).disposition !== "interrupted_terminal"
+			);
+		}),
 	);
 	if (alive.length !== c.tickets.length) {
 		c.tickets = alive;

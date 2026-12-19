@@ -27,6 +27,7 @@ import {
 	agendaSources,
 	READ_MEMORY_LIMIT,
 } from "../../domains/dialogue";
+import type { BackgroundAdoption } from "./background-adoption";
 import type { AgencyHostDeps } from "./host-types";
 import type { WorkObservation } from "./work-observation";
 import { completeBackgroundPlan } from "./background-plan";
@@ -111,6 +112,8 @@ export type AgendaScope = {
 	>;
 	/** The step out now: the user's words call it off. */
 	controller: AbortController | null;
+	/** Unaccepted LLM receipts produced during the active agenda step. */
+	stepAdoption?: BackgroundAdoption;
 	stepDiagnostic: ReturnType<
 		NonNullable<AgencyHostDeps["backgroundDiagnostic"]>
 	>;
@@ -416,7 +419,7 @@ export function createAgendaScope(input: {
 			: undefined;
 	let c: AgendaScope;
 	// The agenda's calls are short structured outputs; their thinking level is the saved one, like every call's.
-	const inner = deps.createLlm((request) => {
+	const nextCall = (request: LlmRequest<unknown>) => {
 		const finding =
 			c.finding &&
 			c.composing === c.finding.itemId &&
@@ -425,7 +428,7 @@ export function createAgendaScope(input: {
 			decisionId: crypto.randomUUID(),
 			generation: c.generation,
 			conversationId: id,
-			independent: true,
+			independent: true as const,
 			...(finding
 				? {
 						localOnly: (db: Database) =>
@@ -436,7 +439,8 @@ export function createAgendaScope(input: {
 					? { resourceId: cfg.agency.thinkResourceId }
 					: {}),
 		};
-	});
+	};
+	const inner = deps.createLlm(nextCall);
 	// A call that began before the user's words, a correction or a forget is stale when it returns.
 	const llm: LlmPort = {
 		async complete<T>(request: LlmRequest<T>, signal: AbortSignal) {
@@ -490,8 +494,11 @@ export function createAgendaScope(input: {
 					? [systemContext("dialogue.contexts.agency.work-report-speech", {})]
 					: []),
 			].join("\n");
+			const port = c.stepAdoption
+				? deps.createLlm(nextCall, c.stepAdoption)
+				: inner;
 			const result = await completeBackgroundPlan(
-				inner,
+				port,
 				{
 					...request,
 					system,
