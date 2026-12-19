@@ -5,6 +5,7 @@ import type { EumenesClient } from "../../../../client";
 import { ApiError } from "../../../../client/transport";
 import { ProjectOutput } from "./output";
 import { ProjectHistory, ProjectList } from "./history";
+import { ProjectSources } from "./sources";
 import { ProjectTasks } from "./tasks";
 import { ProjectFolders, ProjectFolderLinks } from "./folders";
 import "./workspace.css";
@@ -55,7 +56,9 @@ export function ProjectWorkspace({
 		queryFn: ({ signal }) => client.projects.detail(projectId!, signal),
 		enabled: !!projectId,
 	});
-	const latest = detail.data?.requests[0];
+	const latest = detail.data?.requests.find(
+		({ sourceState }) => !sourceState || sourceState === "current",
+	);
 	const folders = workspace.data?.folders ?? [];
 	const links = workspace.data?.folderLinks ?? [];
 	const folder = folders.find(({ id }) => id === folderId);
@@ -89,8 +92,20 @@ export function ProjectWorkspace({
 		setNotice("");
 		try {
 			await operation();
-			await workspace.refetch();
-			if (projectId) await detail.refetch();
+			const refreshed = await workspace.refetch();
+			if (
+				projectId &&
+				refreshed.data?.projects.some(({ id }) => id === projectId)
+			) {
+				await detail.refetch();
+			} else if (projectId) {
+				const refreshedDetail = await detail.refetch();
+				if (
+					refreshedDetail.error instanceof ApiError &&
+					refreshedDetail.error.message === "project_not_found"
+				)
+					select(null);
+			}
 			setNotice(success);
 			return true;
 		} catch (error) {
@@ -254,13 +269,18 @@ export function ProjectWorkspace({
 							この会話を窓口にする
 						</Button>
 					)}
-					<ul>
-						{detail.data.messages.map((line) => (
-							<li key={line.id} className="projects-text">
-								{line.text}
-							</li>
-						))}
-					</ul>
+					<ProjectSources
+						key={detail.data.project.id}
+						client={client}
+						detail={detail.data}
+						disabled={pending}
+						manage={(operation) =>
+							manageFolder(async () => {
+								await operation();
+								setExecutionId(null);
+							}, "履歴を更新しました。")
+						}
+					/>
 					<ProjectHistory detail={detail.data} />
 					{latest && detail.data.available.planner && (
 						<Button

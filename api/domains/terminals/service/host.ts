@@ -10,12 +10,12 @@ import {
 	type SpawnPty,
 } from "../../../infrastructure/pty";
 import {
+	boundedTerminalReport,
 	claudeArguments,
 	editedPath,
 	HOOK_PATH,
 	HOOK_TOKEN_HEADER,
 	hookPayloadSchema,
-	LAST_MESSAGE_CHARS,
 	newHookToken,
 	removeHookSettings,
 	sameToken,
@@ -223,10 +223,10 @@ export function createTerminalHost({
 		const payload = parsed.data;
 		const path = editedPath(payload);
 		payload.tool_input = path === undefined ? undefined : { file_path: path };
-		payload.last_assistant_message = payload.last_assistant_message?.slice(
-			0,
-			LAST_MESSAGE_CHARS,
-		);
+		if (payload.last_assistant_message)
+			payload.last_assistant_message = boundedTerminalReport(
+				payload.last_assistant_message,
+			);
 		publish({
 			seq: ++sequence,
 			kind: "hook",
@@ -245,6 +245,9 @@ export function createTerminalHost({
 	return {
 		preserve(value: boolean) {
 			preserving = value;
+		},
+		checkpointRestored() {
+			checkpointed = false;
 		},
 		async fetch(request: Request, socket: string): Promise<Response | null> {
 			const url = new URL(request.url);

@@ -61,6 +61,10 @@ const key = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/);
 const text = z.string().trim().min(1).max(4000);
 const paths = z.array(z.string().trim().min(1).max(300)).max(100);
 export const projectPlan = z.strictObject({
+	sourceCommit: z
+		.string()
+		.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+		.optional(),
 	design: text,
 	plan: text,
 	conditions: z
@@ -108,7 +112,7 @@ export const projectPlan = z.strictObject({
 				verificationTasks: z.array(key).max(50).optional(),
 				conditions: z.array(key).max(50).optional(),
 				maxAttempts: z.number().int().min(1).max(3),
-				expiresAt: z.number().int().positive(),
+				expiresAt: z.number().int().positive().max(8_640_000_000_000_000),
 			}),
 		)
 		.max(20),

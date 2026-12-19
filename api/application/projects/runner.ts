@@ -29,6 +29,28 @@ const leaseOf = (task: ProjectTaskRef): ClaudeLease => ({
 	epoch: task.executionId,
 	slot: "exclusive",
 });
+
+const projectInstruction = (
+	task: ProjectTaskRef,
+	item: Parameters<TaskRuntime["start"]>[2],
+	material: Parameters<TaskRuntime["start"]>[3],
+	answers: Parameters<TaskRuntime["start"]>[4],
+	repair: Parameters<TaskRuntime["start"]>[7],
+) => {
+	const instruction = JSON.stringify({
+		original: material.original.text,
+		design: material.version.payload.design,
+		task: item.label,
+		conditions: material.version.payload.conditions.filter(({ id }) =>
+			item.conditions.includes(id),
+		),
+		answers,
+		repair,
+	});
+	return task.assignee === "codex-cli"
+		? `If you cannot finish without a decision, end with one JSON object with question and optional conditionId and options.\n${instruction}`
+		: instruction;
+};
 export function projectRunners(
 	config: Pick<Config, "dbPath" | "env">,
 	send: (id: string, text: string) => void,
@@ -140,10 +162,13 @@ export function projectRunners(
 		return scope ? { host, scope } : null;
 	}
 	const runtime: TaskRuntime = {
-		available(item, projectId) {
+		available(item, projectId, sourceCommit) {
 			const path = rootOf(item.workspaceRef, projectId);
 			return (
 				!!path &&
+				(!sourceCommit ||
+					supervisionWorkspace(path, item.workspaceRef).registration()
+						?.targetRevision === sourceCommit) &&
 				(item.assignee !== "codex-cli" ||
 					codexWorkspaces.has(item.workspaceRef) ||
 					item.workspaceRef.startsWith("folder:")) &&
@@ -166,7 +191,13 @@ export function projectRunners(
 		},
 		async start(task, run, item, material, answers, edits, authorized, repair) {
 			const { scope, baseline, service, basis } = await (async () => {
-				if (!runtime.available(item, run.projectId))
+				if (
+					!runtime.available(
+						item,
+						run.projectId,
+						material.version.payload.sourceCommit,
+					)
+				)
 					throw new Error("project_execution_unverified");
 				const prepared = readScope(task, item, run.deadline);
 				if (!prepared) throw new Error("project_scope_unavailable");
@@ -188,25 +219,12 @@ export function projectRunners(
 			});
 			if (!authorized())
 				throw new ProjectStartRejected("project_authority_expired");
-			const instruction = JSON.stringify({
-				original: material.original.text,
-				design: material.version.payload.design,
-				task: item.label,
-				conditions: material.version.payload.conditions.filter(({ id }) =>
-					item.conditions.includes(id),
-				),
-				answers,
-				repair,
-			});
 			const spec = claudeStart.safeParse({
 				id: task.executionId,
 				workId: task.id,
 				generation: 0,
 				deadline: run.deadline,
-				instruction:
-					task.assignee === "codex-cli"
-						? `If you cannot finish without a decision, end with exactly a JSON object {"question":"your question"}.\n${instruction}`
-						: instruction,
+				instruction: projectInstruction(task, item, material, answers, repair),
 				readOnly: item.mode === "read",
 				maxTurns: 16,
 				priorExecutionId: null,
@@ -309,6 +327,11 @@ export function projectRunners(
 				if (!expected || prepared?.host.verificationFingerprint() !== expected)
 					return false;
 			}
+			if (evidence.kind === "edit" && evidence.path && evidence.fileDigest)
+				return (
+					scope.writablePaths.includes(evidence.path) &&
+					claudeInputDigest([evidence.path]) === evidence.fileDigest
+				);
 			return evidence.inputDigest === claudeInputDigest(scope.readablePaths);
 		},
 	};

@@ -44,6 +44,26 @@ export function processGone(pid: number) {
 	return true;
 }
 
+export function persistedStopProof(
+	saved: Receipt,
+	boot: ReturnType<typeof hostBoot>,
+): Receipt["recovery"] {
+	if (
+		boot &&
+		saved.boot &&
+		boot.host === saved.boot.host &&
+		boot.boot !== saved.boot.boot
+	)
+		return "host_reboot";
+	if (saved.processId !== undefined)
+		return saved.engine !== "codex" && processGone(saved.processId)
+			? "process_exit"
+			: undefined;
+	if (saved.observation.resultSubtype && !saved.observation.eventCount)
+		return "process_exit";
+	return undefined;
+}
+
 export type StopTombstone = {
 	stopped: true;
 	supervised?: ClaudeStart["supervised"];

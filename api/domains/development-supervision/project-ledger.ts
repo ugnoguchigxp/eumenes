@@ -120,12 +120,39 @@ export const projectSupervision = {
 			)
 			.all(runId);
 	},
+	completedWorkspaceTasks(
+		db: Database,
+		projectId: string,
+		requestId: string,
+		workspace: string,
+	): ProjectTaskRef[] {
+		const run = db
+			.query<{ id: string }, [string, string]>(
+				`
+			SELECT id FROM development_supervision_project_runs
+			WHERE project_id=? AND request_id=? AND settled=1 AND revoked=0
+		`,
+			)
+			.get(projectId, requestId);
+		return run
+			? projectSupervision
+					.tasks(db, run.id)
+					.filter(
+						(task) => task.workspace === workspace && task.state === "finished",
+					)
+			: [];
+	},
 	executionsForRequest(db: Database, projectId: string, requestId: string) {
-		return db.query<{ id: string }, [string, string]>(`
+		return db
+			.query<{ id: string }, [string, string]>(
+				`
 			SELECT t.execution_id AS id FROM development_supervision_project_tasks t
 			JOIN development_supervision_project_runs r ON r.id=t.run_id
 			WHERE r.project_id=? AND r.request_id=?
-		`).all(projectId, requestId).map(({ id }) => id);
+		`,
+			)
+			.all(projectId, requestId)
+			.map(({ id }) => id);
 	},
 	task(db: Database, id: string) {
 		return db

@@ -25,6 +25,7 @@ export type PrivatePlanner = {
 			workspace?: { workspaceRef: string; root: string };
 			previousOutcome: {
 				requestId: string;
+				answers: Array<{ id: string; prompt: string; answer: string }>;
 				decision: ApprovalInput["decision"] | null;
 				report: Pick<ProjectReport, "versionId" | "status" | "body"> | null;
 			} | null;
@@ -44,7 +45,11 @@ export type ExecutionPort = {
 	): string;
 	activeInTransaction(db: Database, projectId: string): ActiveTask[];
 	workspaceBusyInTransaction?(db: Database, workspaceRef: string): boolean;
-	executionsForRequestInTransaction?(db: Database, projectId: string, requestId: string): string[];
+	executionsForRequestInTransaction?(
+		db: Database,
+		projectId: string,
+		requestId: string,
+	): string[];
 	forgetInTransaction(db: Database, projectId: string): void;
 	cancelInTransaction?(
 		db: Database,

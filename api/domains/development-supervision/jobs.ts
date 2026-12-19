@@ -3,7 +3,7 @@ import { applyAudit, applyAuthority } from "./acceptance";
 import { z } from "zod";
 import { hash } from "../capabilities";
 import type { DecisionInference } from "../inference";
-import type { QueueService } from "../queue";
+import type { HandlerDefinition, QueueService } from "../queue";
 import {
 	childObservation,
 	designFor,
@@ -36,6 +36,7 @@ import { evidenceOf } from "./evidence";
 import { applyJudgement, releaseConfirmed, scopeOf } from "./work";
 
 export const jobKind = "development-supervision.advance";
+const captureJobKind = "development-supervision.capture";
 const payloadSchema = z.strictObject({
 	parentId: z.uuid(),
 	generation: z.number().int().nonnegative(),
@@ -55,7 +56,7 @@ export function enqueue(
 ) {
 	const job = queue.enqueueInTransaction(db, {
 		scope: "development-supervision",
-		kind: jobKind,
+		kind: kind === "capture" ? captureJobKind : jobKind,
 		dedupeKey: crypto.randomUUID(),
 		subjectRef: parent.id,
 		payload: {
@@ -69,7 +70,7 @@ export function enqueue(
 		concurrencyKey: `development-supervision:${parent.id}:${task?.id ?? "plan"}`,
 		...(kind !== "capture" ? { resourceKey: "inference.llm" } : {}),
 		deadlineAtMs: parent.deadline,
-		maxAttempts: 1,
+		maxAttempts: kind === "capture" ? 2 : 1,
 	}).job;
 	if (task) task.jobId = job.id;
 	else parent.jobId = job.id;
@@ -221,7 +222,7 @@ function preparePlan(
 			pending: true,
 			workspaceRef: parent.workspace.workspaceRef,
 		})
-			.filter(({ id }) => id !== parent.id)
+			.filter(({ id, forgotten }) => id !== parent.id && !forgotten)
 			.flatMap((owner) => coordinationScopes(owner.tasks)),
 		capabilities: {
 			research: (["web.note", "inspect.source"] as const).filter((kind) =>
@@ -231,6 +232,19 @@ function preparePlan(
 			development,
 		},
 	};
+}
+
+function registerHandlers<Result>(
+	queue: QueueService,
+	handler: HandlerDefinition<Payload, Prepared, Result>,
+) {
+	queue.registerHandler(handler);
+	queue.registerHandler({
+		...handler,
+		kind: captureJobKind,
+		recovery: "replay_safe",
+		schema: payloadSchema.refine(({ kind }) => kind === "capture"),
+	});
 }
 
 export function registerJobs({
@@ -248,7 +262,7 @@ export function registerJobs({
 	save: (db: Database, parent: Parent, previous: Parent) => void;
 	kick: () => void;
 }) {
-	queue.registerHandler({
+	registerHandlers(queue, {
 		kind: jobKind,
 		payloadVersions: [1],
 		schema: payloadSchema,

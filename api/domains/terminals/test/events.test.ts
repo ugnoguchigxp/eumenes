@@ -12,6 +12,8 @@ import type { TerminalEvent } from "../contracts";
 import * as repository from "../repository";
 import { hooked, requestOf } from "./terminals.fixture";
 import { waitFor } from "../../../infrastructure/wait-for";
+import { createLedger } from "../service/ledger";
+import type { Runtime } from "../service/types";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -19,6 +21,44 @@ afterEach(async () => {
 	while (cleanups.length) {
 		await cleanups.pop()!();
 	}
+});
+
+test("rolled-back terminal events are not published when their IDs and sequences are reused", async () => {
+	const h = hooked();
+	cleanups.push(() => h.close());
+	const ledger = createLedger({
+		options: { store: h.store },
+		nowIso: () => new Date().toISOString(),
+	} as Runtime);
+	const unsubscribe = h.store.onCommit(ledger.flushCommitted);
+	cleanups.push(() => {
+		unsubscribe();
+		ledger.stopObserving?.();
+	});
+	const received: string[] = [];
+	ledger.onEventCommitted((event) => received.push(event.summary ?? ""));
+	const event = {
+		id: "fixture",
+		conversationId: null,
+		terminalSessionId: "fixture",
+		terminalRun: 1,
+		kind: "completed",
+		source: "manual",
+	} as const;
+	await expect(
+		h.store.write((tx) => {
+			ledger.recordEventIn(tx, { ...event, summary: "rolled back" });
+			throw new Error("test rollback");
+		}),
+	).rejects.toThrow("test rollback");
+	await h.store.write((tx) => {
+		tx.run("SAVEPOINT record");
+		ledger.recordEventIn(tx, { ...event, summary: "rolled back to savepoint" });
+		tx.run("ROLLBACK TO SAVEPOINT record");
+		tx.run("RELEASE SAVEPOINT record");
+		ledger.recordEventIn(tx, { ...event, summary: "committed" });
+	});
+	expect(received).toEqual(["committed"]);
 });
 
 describe("terminals event ledger & detection", () => {

@@ -98,6 +98,7 @@ export function createTerminalLifecycle(
 			rt.closing = true;
 			clearInterval(sweep);
 			unsubscribe?.();
+			ledger.stopObserving?.();
 			if (!options.workspace && !options.host) return sessions.closeAll();
 			shutdown = (async () => {
 				await dispatcher.settled();

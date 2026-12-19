@@ -20,7 +20,11 @@ import {
 	optionalJson,
 	privateDirectory,
 } from "./storage";
-import { observedEvidence, stopped } from "./claude-observation";
+import {
+	observedEvidence,
+	readToolEvents,
+	stopped,
+} from "./claude-observation";
 import { idleRetirement } from "./claude-idle";
 import { hostBoot } from "./claude-host-boot";
 import { RUNNER_CODE } from "./runner-code";
@@ -32,7 +36,7 @@ import {
 } from "./claude-private";
 import {
 	effectiveInput,
-	processGone,
+	persistedStopProof,
 	workTools,
 	type Active,
 	type Engine,
@@ -101,22 +105,10 @@ export class ClaudeService {
 	 * Claude CLI process and group are gone, or it never had one (a receipt from before the pid was kept that ended
 	 * with a result and no event: the CLI could not start). The runner is then not quarantined by it.
 	 */
-	private settled(saved: Receipt) {
-		const boot = this.boot;
-		const proof =
-			boot &&
-			saved.boot &&
-			boot.host === saved.boot.host &&
-			boot.boot !== saved.boot.boot
-				? ("host_reboot" as const)
-				: saved.processId !== undefined && saved.engine !== "codex"
-					? processGone(saved.processId)
-						? ("process_exit" as const)
-						: null
-					: saved.observation.resultSubtype !== undefined &&
-						  !saved.observation.eventCount
-						? ("process_exit" as const)
-						: null;
+	private settled(
+		saved: Receipt,
+		proof = persistedStopProof(saved, this.boot),
+	) {
 		if (!proof) return false;
 		saved.recovery = proof;
 		this.update(saved, {
@@ -125,6 +117,26 @@ export class ClaudeService {
 			canResume: false,
 		});
 		return true;
+	}
+
+	private reconcileStop(saved: Receipt) {
+		const id = saved.spec.id;
+		if (saved.observation.state !== "unknown" || this.active.has(id)) return;
+		if (
+			!this.settled(
+				saved,
+				this.confirmStopped.get(id)?.() ? "process_exit" : undefined,
+			)
+		)
+			return;
+		this.releaseRecovery(id);
+	}
+
+	private releaseRecovery(id: string) {
+		this.unknown.delete(id);
+		this.confirmStopped.delete(id);
+		this.recoveryCleanups.get(id)?.();
+		this.recoveryCleanups.delete(id);
 	}
 
 	private read(id: string) {
@@ -177,8 +189,11 @@ export class ClaudeService {
 					input.instance,
 					() => !!(this.active.size || this.closing),
 				);
-			case "inspect":
-				return this.read(input.id)?.observation ?? null;
+			case "inspect": {
+				const saved = this.read(input.id);
+				if (saved) this.reconcileStop(saved);
+				return saved?.observation ?? null;
+			}
 			case "start":
 				return this.start(input.spec);
 			case "events":
@@ -223,6 +238,7 @@ export class ClaudeService {
 					return stopped(input.id, input.supervised);
 				}
 				this.active.get(input.id)?.controller.abort();
+				this.reconcileStop(saved);
 				return structuredClone(saved.observation);
 			}
 			case "reply":
@@ -717,10 +733,7 @@ export class ClaudeService {
 			managedExecutionStopped: true,
 			canResume: false,
 		});
-		this.unknown.delete(input.id);
-		this.confirmStopped.delete(input.id);
-		this.recoveryCleanups.get(input.id)?.();
-		this.recoveryCleanups.delete(input.id);
+		this.releaseRecovery(input.id);
 		return result;
 	}
 
@@ -753,6 +766,7 @@ export class ClaudeService {
 						structuredEvidence: observedEvidence(
 							saved.observation.structuredEvidence ?? [],
 							structured,
+							!!saved.spec.projectRun,
 						),
 					}
 				: {}),
@@ -761,22 +775,9 @@ export class ClaudeService {
 
 	private events(id: string, after: number) {
 		const receipt = this.read(id);
-		if (!receipt || receipt.spec.projectRun) return { events: [], next: after };
-		const events: { seq: number; text: string }[] = [];
-		let bytes = 0;
-		let next = after;
-		for (let seq = after + 1; seq <= after + 128; seq++) {
-			const event = optionalJson<{ seq: number; text: string }>(
-				join(this.root, id, `event-${seq}.json`),
-			);
-			if (!event) break;
-			const excerpt = event.text.slice(0, 4_000);
-			bytes += Buffer.byteLength(JSON.stringify(excerpt));
-			if (bytes > 30_000) break;
-			events.push({ seq, text: excerpt });
-			next = seq;
-		}
-		return { events, next };
+		return receipt && !receipt.spec.projectRun
+			? readToolEvents(join(this.root, id), after)
+			: { events: [], next: after };
 	}
 
 	close() {

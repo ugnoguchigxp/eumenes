@@ -107,6 +107,12 @@ export function saveWork(
 			markNotice(parent);
 		if (
 			!parent.result &&
+			parent.phase === "held" &&
+			(prior.phase !== "held" || parent.reason !== prior.reason)
+		)
+			markNotice(parent);
+		if (
+			!parent.result &&
 			parent.tasks.some((task) => {
 				const old = prior.tasks.find(({ id }) => id === task.id);
 				return (
@@ -114,8 +120,8 @@ export function saveWork(
 						task.result &&
 						hash(task.result) !== hash(old?.result ?? null)) ||
 					(task.state === "held" &&
-						task.blockerRef &&
-						task.blockerRef !== old?.blockerRef)
+						(task.reason !== old?.reason ||
+							task.blockerRef !== old?.blockerRef))
 				);
 			})
 		)

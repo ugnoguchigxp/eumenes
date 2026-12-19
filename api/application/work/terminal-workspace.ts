@@ -11,6 +11,8 @@ import {
 } from "../../domains/kanban";
 import {
 	latestDirectTerminalActivityInTransaction,
+	observeDirectReservation,
+	eraseDirectReservation,
 	type TerminalWorkspaceIdentity,
 	type TerminalWorkspacePort,
 	createTerminals,
@@ -76,8 +78,10 @@ async function recoverDirectTerminalWorkspace(
 		if (
 			beginWorkspaceReleaseInTransaction(tx, guard) &&
 			finishWorkspaceReleaseInTransaction(tx, guard, true)
-		)
+		) {
+			eraseDirectReservation(tx, sessionId, workspaceRef);
 			return sessionId;
+		}
 	});
 	if (released)
 		log.info("terminals.workspace_recovered", {
@@ -146,21 +150,29 @@ export function createTerminalWorkspacePort(options: {
 					})
 				)
 					throw new Error("terminal_workspace_busy");
+				observeDirectReservation(
+					tx,
+					identity.sessionId,
+					workspaceRef,
+					new Date().toISOString(),
+				);
 			}),
 		releaseDirect: (identity, isInactive) =>
 			options.store.write(
 				(tx) => {
 					if (identity.owner !== "direct" || !isInactive()) return;
-					const guard = readWorkspaceGuard(tx, ref(identity), {
+					const workspaceRef = ref(identity);
+					const guard = readWorkspaceGuard(tx, workspaceRef, {
 						ownerRef: owner(identity),
 						executorId: options.executorId,
 					});
 					if (
 						guard?.ownerRef === owner(identity) &&
 						guard.executorId === options.executorId &&
-						beginWorkspaceReleaseInTransaction(tx, guard)
+						beginWorkspaceReleaseInTransaction(tx, guard) &&
+						finishWorkspaceReleaseInTransaction(tx, guard, true)
 					)
-						finishWorkspaceReleaseInTransaction(tx, guard, true);
+						eraseDirectReservation(tx, identity.sessionId, workspaceRef);
 				},
 				{ reserved: true },
 			),
@@ -177,13 +189,21 @@ export function createTerminalWorkspacePort(options: {
 				ownerRef: owner(identity),
 				executorId: options.executorId,
 			});
-			return reserveWorkspaceInTransaction(tx, {
+			const reserved = reserveWorkspaceInTransaction(tx, {
 				workspaceRef,
 				ownerRef: owner(identity),
 				executorId: options.executorId,
 				epoch: held?.epoch ?? crypto.randomUUID(),
 				state: "held",
 			});
+			if (reserved)
+				observeDirectReservation(
+					tx,
+					identity.sessionId,
+					workspaceRef,
+					new Date().toISOString(),
+				);
+			return reserved;
 		},
 	};
 }

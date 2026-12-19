@@ -138,7 +138,11 @@ export function registerProjects(app: Hono, projects: Projects, owner: string) {
 		return c.body(null, 204);
 	});
 	app.delete("/api/projects/:id/sources/:sourceId", async (c) => {
-		await projects.forgetSource(owner, c.req.param("id"), c.req.param("sourceId"));
+		await projects.forgetSource(
+			owner,
+			c.req.param("id"),
+			c.req.param("sourceId"),
+		);
 		return c.body(null, 204);
 	});
 }

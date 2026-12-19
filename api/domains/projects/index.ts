@@ -59,6 +59,26 @@ function newRequest(
 	rows.insertRequest(db, request);
 	return request;
 }
+
+function reviseRequest(
+	db: Database,
+	project: ProjectSummary,
+	request: ProjectRequest,
+	intakeId: string,
+	execution: Options["execution"],
+	folders: ReturnType<typeof createProjectFolders>,
+) {
+	execution?.cancelInTransaction?.(db, project.id, request.id);
+	sources.closeSource(db, project.id, request.id, "superseded");
+	const revision = newRequest(db, project, {
+		conversationId: request.conversationId,
+		intakeId,
+		previousId: request.id,
+	});
+	folders.inherit(db, project.id, request.id, revision.id);
+	return revision;
+}
+
 export function createProjects({
 	store,
 	planner,
@@ -191,17 +211,15 @@ export function createProjects({
 					(reply && request.contactGeneration !== reply.contactGeneration)
 				)
 					throw stale();
-				if (reply && selection.revise && rows.executionAccepted(db, request)) {
-					execution?.cancelInTransaction?.(db, project.id, request.id);
-					sources.closeSource(db, project.id, request.id, "superseded");
-					const prior = request.id;
-					request = newRequest(db, project, {
-						conversationId: row.conversationId,
+				if (reply && selection.revise && rows.executionAccepted(db, request))
+					request = reviseRequest(
+						db,
+						project,
+						request,
 						intakeId,
-						previousId: prior,
-					});
-					folders.inherit(db, project.id, prior, request.id);
-				}
+						execution,
+						folders,
+					);
 				const message: ProjectMessage = {
 					id: crypto.randomUUID(),
 					projectId: project.id,

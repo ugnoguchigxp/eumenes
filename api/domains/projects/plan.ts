@@ -15,6 +15,23 @@ export function validatePlan(raw: unknown): ProjectPlan {
 	const parsed = projectPlan.safeParse(raw);
 	if (!parsed.success) throw new Error("project_plan_invalid");
 	const plan = parsed.data;
+	for (const task of plan.tasks) {
+		if (!task.checks) continue;
+		task.checks = task.checks.map((check) =>
+			check[0] === "test"
+				? [
+						"test",
+						...check
+							.slice(1)
+							.map((path) =>
+								/^[a-zA-Z0-9_][a-zA-Z0-9_./-]+$/.test(path)
+									? `./${path}`
+									: path,
+							),
+					]
+				: check,
+		);
+	}
 	const conditions = new Set(plan.conditions.map((condition) => condition.id));
 	const tasks = new Map(plan.tasks.map((task) => [task.id, task]));
 	const known = new Set<string>();

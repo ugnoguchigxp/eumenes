@@ -1,8 +1,40 @@
 import { codingCanonicalJSON } from "../coding";
-import { isStandardExecutionSource } from "../tool-runtime";
+import {
+	isStandardExecutionSource,
+	isSupervisedExecutionSource,
+	type ExecutionView,
+	type OwnedExecutionView,
+} from "../tool-runtime";
 import type { Observation, Work } from "./contracts";
 
 const MAX_PROGRESS_WORKS = 128;
+
+export function view(work: Work): ExecutionView {
+	const source = work.source;
+	if (typeof source.conversationId !== "string")
+		throw new Error("claude_owner_mismatch");
+	return { ...commonView(work), conversationId: source.conversationId };
+}
+export function supervisedView(work: Work): OwnedExecutionView {
+	return isSupervisedExecutionSource(work.source) &&
+		work.source.conversationId === null
+		? { ...commonView(work), conversationId: null, goal: work.source.goal }
+		: view(work);
+}
+export function commonView(work: Work): Omit<ExecutionView, "conversationId"> {
+	return {
+		id: work.id,
+		request: work.request,
+		revision: work.revision,
+		deadline: work.deadline,
+		status: work.status,
+		question: work.question,
+		result: work.result,
+		stop: work.stop,
+		progress: { summary: work.summary, observedAt: work.observedAt },
+		conversationSummary: work.conversationSummary,
+	};
+}
 
 export const workerName = (engine?: Work["engine"]) =>
 	engine === "codex" ? "Codex CLI" : "Claude Code";

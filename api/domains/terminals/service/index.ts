@@ -106,6 +106,53 @@ function scheduleInterruptPolls(
 	);
 }
 
+function serializeObservations() {
+	const observations = new WeakMap<Session, Promise<unknown>>();
+	return function observe<T>(session: Session, operation: () => Promise<T>) {
+		const previous = observations.get(session) ?? Promise.resolve();
+		const current = previous.then(operation, operation);
+		observations.set(session, current);
+		const clear = () => {
+			if (observations.get(session) === current) observations.delete(session);
+		};
+		void current.then(clear, clear);
+		return current;
+	};
+}
+
+function trackingFailure(
+	ledger: Ledger,
+	terminate: (session: Session) => Promise<boolean>,
+) {
+	/**
+	 * The run's hooks do not arrive: the PTY is ended, and only once its exit is confirmed the
+	 * request is `unknown (tracking_lost)`. An exit that cannot be confirmed leaves
+	 * `unknown (stop_unconfirmed)`, which pauses Kanban like a stop that did not work.
+	 */
+	return (session: Session) => {
+		session.stopping = true;
+		session.closing = true;
+		const flight = session.inflight;
+		void (async () => {
+			log.warn("terminals.tracking_lost", { sessionId: session.id });
+			const confirmed = await terminate(session);
+			if (!flight) return;
+			try {
+				await ledger.finalize(
+					flight.id,
+					{
+						state: "unknown",
+						reason: confirmed ? "tracking_lost" : "stop_unconfirmed",
+					},
+					session,
+				);
+			} catch {
+				log.warn("terminals.finish_save_failed", { attemptId: flight.id });
+			}
+		})();
+	};
+}
+
 export function createTerminals(options: TerminalsOptions = {}) {
 	let detectedCommand: readonly string[] | null =
 		options.command === undefined ? defaultCommand() : options.command;
@@ -150,39 +197,20 @@ export function createTerminals(options: TerminalsOptions = {}) {
 			options.store !== undefined,
 	};
 	const ledger = createLedger(rt);
-	/**
-	 * The run's hooks do not arrive: the PTY is ended, and only once its exit is confirmed the
-	 * request is `unknown (tracking_lost)`. An exit that cannot be confirmed leaves
-	 * `unknown (stop_unconfirmed)`, which pauses Kanban like a stop that did not work.
-	 */
-	const trackingLost = (session: Session) => {
-		session.stopping = true;
-		session.closing = true;
-		const flight = session.inflight;
-		void (async () => {
-			log.warn("terminals.tracking_lost", { sessionId: session.id });
-			const confirmed = await sessions.terminate(session);
-			if (!flight) return;
-			try {
-				await ledger.finalize(
-					flight.id,
-					{
-						state: "unknown",
-						reason: confirmed ? "tracking_lost" : "stop_unconfirmed",
-					},
-					session,
-				);
-			} catch {
-				log.warn("terminals.finish_save_failed", { attemptId: flight.id });
-			}
-		})();
-	};
+	const trackingLost = trackingFailure(ledger, (session) =>
+		sessions.terminate(session),
+	);
 	const sessions = createSessions(rt, ledger, trackingLost, (session) =>
 		releaseDirectWorkspace(rt, workspaceIdentity(session), session),
 	);
 	const dispatcher = createDispatcher(rt, ledger, sessions);
-	const applyHook = createHookEvents(rt, ledger, trackingLost);
-	const pollTranscriptInterrupt = createTranscriptInterruptPoller(rt, ledger);
+	const handleHook = createHookEvents(rt, ledger, trackingLost);
+	const poll = createTranscriptInterruptPoller(rt, ledger);
+	const observe = serializeObservations();
+	const applyHook: typeof handleHook = (session, payload) =>
+		observe(session, () => handleHook(session, payload));
+	const pollTranscriptInterrupt = (session: Session) =>
+		observe(session, () => poll(session));
 	const steering = createTerminalSteering(rt, ledger);
 	const interruptTimers = new WeakMap<
 		Session,

@@ -110,16 +110,13 @@ async function handleStopHook(
 	ledger: Ledger,
 	session: Session,
 	payload: HookPayload,
+	waitForMatch: (session: Session, flight: Inflight) => void,
 ) {
 	const flight = session.inflight;
 	const manual = session.manualFlight;
 	const currentPrompt =
 		flight?.phase === "started" ? flight.promptId : manual?.promptId;
-	if (
-		(currentPrompt && payload.prompt_id !== currentPrompt) ||
-		(!currentPrompt && flight)
-	)
-		return;
+	if (currentPrompt && payload.prompt_id !== currentPrompt) return;
 	session.activity = "idle";
 	session.lastUsedAtMs = rt.now();
 	rt.changed();
@@ -160,6 +157,8 @@ async function handleStopHook(
 			}
 		}
 	} finally {
+		if (flight && flight.phase !== "started" && session.inflight === flight)
+			waitForMatch(session, flight);
 		rt.kick();
 	}
 }
@@ -170,6 +169,31 @@ export function createHookEvents(
 	trackingLost: (session: Session) => void,
 ) {
 	const allowedRoot = resolveAllowedTranscriptRoot(rt.options);
+	const matchTimers = new WeakMap<Inflight, ReturnType<typeof setTimeout>>();
+	function waitForMatch(session: Session, flight: Inflight) {
+		if (matchTimers.has(flight)) return;
+		const timer = setTimeout(() => {
+			matchTimers.delete(flight);
+			if (
+				rt.closing ||
+				session.inflight !== flight ||
+				flight.phase === "started"
+			)
+				return;
+			if (session.manualFlight && session.activity !== "idle") return;
+			void ledger
+				.finalize(
+					flight.id,
+					{ state: "unknown", reason: "tracking_lost" },
+					session,
+				)
+				.catch(() =>
+					log.warn("terminals.finish_save_failed", { attemptId: flight.id }),
+				);
+		}, rt.options.trackingMs ?? 10_000);
+		timer.unref();
+		matchTimers.set(flight, timer);
+	}
 
 	/** The request this hook belongs to: by prompt_id, or the started one when the hook has none. */
 	function boundTo(
@@ -202,6 +226,8 @@ export function createHookEvents(
 			payload.prompt !== undefined &&
 			sameTurn(payload.prompt, flight.prompt)
 		) {
+			clearTimeout(matchTimers.get(flight));
+			matchTimers.delete(flight);
 			flight.phase = "started";
 			flight.promptId = promptId;
 			session.manualFlight = undefined;
@@ -216,14 +242,7 @@ export function createHookEvents(
 		}
 
 		let supersededAttemptId: string | undefined;
-		if (flight && flight.phase !== "started") {
-			supersededAttemptId = flight.id;
-			await ledger.finalize(
-				flight.id,
-				{ state: "unknown", reason: "tracking_lost" },
-				session,
-			);
-		} else if (flight) {
+		if (flight?.phase === "started") {
 			if (flight.promptId === promptId) return;
 			let interrupted = false;
 			if (
@@ -278,13 +297,15 @@ export function createHookEvents(
 			source: payload.source ?? "unknown",
 		});
 		if (payload.session_id) session.hookSessionId = payload.session_id;
+		session.transcriptPath = undefined;
+		session.transcriptOffset = undefined;
 		captureSessionTranscriptPath(session, payload, allowedRoot);
 		session.sessionStarted = true;
 		session.activity = "idle";
 		clearTimeout(session.trackingTimer);
 		rt.changed();
 		try {
-			if (flight && flight.phase !== "sending")
+			if (flight)
 				await ledger.finalize(flight.id, { state: "interrupted" }, session);
 			else if (prevManual && session.owner === "direct") {
 				await ledger.recordEvent({
@@ -388,7 +409,7 @@ export function createHookEvents(
 				return;
 			}
 			case "Stop":
-				return handleStopHook(rt, ledger, session, payload);
+				return handleStopHook(rt, ledger, session, payload, waitForMatch);
 		}
 	};
 }

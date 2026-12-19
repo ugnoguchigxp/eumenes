@@ -1,11 +1,11 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
 	query,
 	type Options,
 	type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { processTree } from "./sdk-process-tree";
+import { trackedLaunch } from "./tracked-launch";
 import type { ClaudeEvidence } from "./claude-contracts";
 import {
 	askUserQuestionInput,
@@ -104,7 +104,8 @@ export async function runClaudeExecution(
 		};
 	}
 	let child: ChildProcessWithoutNullStreams | undefined;
-	let tree: ReturnType<typeof processTree> | undefined;
+	let tree: ReturnType<typeof trackedLaunch>["tree"];
+	let launched = false;
 	let processExited = false;
 	const groupStopped = () => {
 		if (!input.supervisedTools) return true;
@@ -119,7 +120,9 @@ export async function runClaudeExecution(
 	// No process ever ran when none was spawned or the spawn got no pid (a missing executable): nothing to stop.
 	const confirmStopped = () =>
 		!child?.pid ||
-		(processExited && groupStopped() && tree?.confirmed() === true);
+		(processExited &&
+			groupStopped() &&
+			(!launched || tree?.confirmed() === true));
 	let observed = 0;
 	let evidenceBytes = 0;
 	let stderrTail = "";
@@ -127,13 +130,18 @@ export async function runClaudeExecution(
 		text: string,
 		fact?: Omit<ClaudeEvidence, "ref" | "executionId">,
 	) => {
-		const size = Buffer.byteLength(text);
-		evidenceBytes += size;
-		if (size > 256 * 1024 || evidenceBytes > 64 * 1024 * 1024) {
+		const limit = 256 * 1024;
+		const bytes = Buffer.from(text);
+		const recorded =
+			bytes.length > limit
+				? bytes.subarray(0, limit - 64).toString("utf8") + "\n（途中で省略）"
+				: text;
+		evidenceBytes += Buffer.byteLength(recorded);
+		if (evidenceBytes > 64 * 1024 * 1024) {
 			abort();
 			return;
 		}
-		input.onEvidence(String(++observed), text, fact);
+		input.onEvidence(String(++observed), recorded, fact);
 	};
 	const requests = new Map<
 		string,
@@ -172,20 +180,24 @@ export async function runClaudeExecution(
 					stderrTail = (stderrTail + chunk).slice(-2_048);
 			},
 			spawnClaudeCodeProcess(options) {
-				child = spawn(options.command, options.args, {
-					cwd: options.cwd,
-					env: options.env,
-					stdio: "pipe",
-					detached: !!input.supervisedTools,
-				});
+				const launch = trackedLaunch(
+					options.command,
+					options.args,
+					{
+						cwd: options.cwd,
+						env: options.env,
+						detached: !!input.supervisedTools,
+					},
+					["pipe", "pipe", "pipe"],
+					input.onProcess,
+				);
+				child = launch.child as ChildProcessWithoutNullStreams;
+				tree = launch.tree;
+				launched = launch.launched;
 				child.once("exit", () => {
 					processExited = true;
 				});
 				child.once("error", () => {});
-				if (child.pid) {
-					tree = processTree(child.pid, process.pid);
-					input.onProcess?.(child.pid);
-				}
 				return child;
 			},
 			hooks: createEngineHooks(input, combined, requests, evidence),

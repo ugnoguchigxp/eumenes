@@ -237,6 +237,12 @@ test("moving the window preserves the project, invalidates old answers and prese
 		contactGeneration: 1,
 	});
 	expect(moved.presentationId).not.toBe(first.presentationId);
+	expect(s.conversation(owner, "b")).toEqual([
+		expect.objectContaining({
+			id: moved.presentationId,
+			text: expect.stringContaining(plan.plan),
+		}),
+	]);
 	await expect(
 		s.moveContact(owner, projectId, requestId, "c", 0),
 	).rejects.toThrow("project_revision_changed");
@@ -268,4 +274,40 @@ test("moving the window preserves the project, invalidates old answers and prese
 			contactGeneration: 1,
 		}),
 	).resolves.toEqual({ executionRef: null });
+});
+
+test("withdrawing keeps the history available and forgetting removes the affected inputs and editions across restart", async () => {
+	const f = fixture({ planner });
+	const s = f.service();
+	const original = await enter(s, "最初の独立した記録");
+	const next = await enter(s, "検索から消える入力", original.projectId, "b");
+	await s.plan(
+		owner,
+		next.projectId,
+		next.requestId,
+		AbortSignal.timeout(1000),
+	);
+	const descendant = await enter(s, "前の変更の続き", original.projectId, "c");
+	await s.plan(
+		owner,
+		descendant.projectId,
+		descendant.requestId,
+		AbortSignal.timeout(1000),
+	);
+	await s.withdraw(owner, next.projectId, next.requestId);
+	expect(s.turns.context(owner, "b")).toEqual([]);
+	expect(s.turns.context(owner, "c")).toEqual([]);
+	expect(s.conversation(owner, "b")[0]?.text).toContain("撤回済み");
+	expect(s.detail(owner, original.projectId).versions).toHaveLength(2);
+	await s.forgetSource(owner, next.projectId, next.id);
+	const reopened = await f.restart();
+	expect(
+		reopened.detail(owner, original.projectId).requests.map(({ id }) => id),
+	).toEqual([original.requestId]);
+	expect(reopened.detail(owner, original.projectId).versions).toEqual([]);
+	expect(reopened.conversation(owner, "b")).toEqual([]);
+	expect(reopened.conversation(owner, "c")).toEqual([]);
+	expect(
+		f.store.read((db) => db.query("PRAGMA foreign_key_check").all()),
+	).toEqual([]);
 });

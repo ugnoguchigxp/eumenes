@@ -121,6 +121,10 @@ export const claudeEvidence = z.strictObject({
 	executionId: z.uuid(),
 	targetRevision: z.string().min(1).max(160),
 	inputDigest: z.string().min(1).max(160).optional(),
+	fileDigest: z
+		.string()
+		.regex(/^[a-f0-9]{64}$/)
+		.optional(),
 	text: z.string().max(1_024),
 	path: path.optional(),
 	passed: z.boolean().optional(),
@@ -160,7 +164,7 @@ export const claudeObservation = z.strictObject({
 	canResume: z.boolean().optional(),
 	managedExecutionStopped: z.boolean(),
 	supervised: claudeDelegatedRun.optional(),
-	structuredEvidence: z.array(claudeEvidence).max(64).optional(),
+	structuredEvidence: z.array(claudeEvidence).max(192).optional(),
 	toolRequests: z
 		.array(
 			z.strictObject({

@@ -221,6 +221,7 @@ async function main() {
 				api = replacement;
 				try {
 					await waitForApi(replacement, url, token, signal, true);
+					terminalHost.checkpointRestored();
 				} catch (error) {
 					await stop(replacement);
 					throw error;

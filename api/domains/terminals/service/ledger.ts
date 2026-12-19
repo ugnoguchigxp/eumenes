@@ -309,6 +309,85 @@ function flushCommittedEntries(
 	}
 }
 
+function observeLedgerRollback(
+	rt: Runtime,
+	uncommitted: TerminalRequestFinished[],
+	uncommittedEvents: TerminalEvent[],
+	uncommittedQueueChanges: Set<string>,
+) {
+	type BufferPosition = {
+		name: string;
+		events: number;
+		finished: number;
+		queued: string[];
+	};
+	const checkpoints: BufferPosition[] = [];
+	const resetTo = (position?: BufferPosition) => {
+		uncommittedEvents.length = position?.events ?? 0;
+		uncommitted.length = position?.finished ?? 0;
+		uncommittedQueueChanges.clear();
+		for (const id of position?.queued ?? []) uncommittedQueueChanges.add(id);
+	};
+	return rt.options.store?.onTransaction?.({
+		begin: () => {
+			checkpoints.length = 0;
+		},
+		savepoint(name) {
+			checkpoints.push({
+				name,
+				events: uncommittedEvents.length,
+				finished: uncommitted.length,
+				queued: [...uncommittedQueueChanges],
+			});
+		},
+		release(name) {
+			const index = checkpoints.findLastIndex((point) => point.name === name);
+			if (index >= 0) checkpoints.length = index;
+		},
+		rollbackTo(name) {
+			const index = checkpoints.findLastIndex((point) => point.name === name);
+			if (index < 0) return;
+			resetTo(checkpoints[index]);
+			checkpoints.length = index + 1;
+		},
+		commit: () => {
+			checkpoints.length = 0;
+		},
+		rollback() {
+			checkpoints.length = 0;
+			resetTo();
+		},
+	});
+}
+
+function markRequestSending(
+	rt: Runtime,
+	tx: Database,
+	id: string,
+	sessionId: string,
+	run: number,
+) {
+	const row = repository.get(tx, id);
+	if (row?.state !== "queued" || row.steerTargetId) return false;
+	if (
+		rt.options.workspace &&
+		!rt.options.workspace.reserveSending(tx, {
+			sessionId,
+			owner: row.owner,
+			cwd: rt.projects(row.projectId)?.cwd,
+			run,
+		})
+	)
+		return false;
+	return repository.transition(
+		tx,
+		id,
+		["queued"],
+		{ state: "sending", terminalSessionId: sessionId, terminalRun: run },
+		rt.nowIso(),
+	);
+}
+
 export function createLedger(rt: Runtime) {
 	const finished = new Set<FinishedListener>();
 	const waiting = new Set<WaitingListener>();
@@ -321,6 +400,12 @@ export function createLedger(rt: Runtime) {
 	let uncommitted: TerminalRequestFinished[] = [];
 	let uncommittedEvents: TerminalEvent[] = [];
 	const uncommittedQueueChanges = new Set<string>();
+	const stopObserving = observeLedgerRollback(
+		rt,
+		uncommitted,
+		uncommittedEvents,
+		uncommittedQueueChanges,
+	);
 	/** Final states whose save failed: tried once more by the next hook or sweep. */
 	const unsaved = new Map<string, { outcome: Outcome; session?: Session }>();
 	const store = () => {
@@ -399,32 +484,13 @@ export function createLedger(rt: Runtime) {
 	}
 
 	return {
+		stopObserving,
 		enqueue: (tx: Database, input: EnqueueRequest): TerminalRequestView =>
 			enqueueRequestInTransaction(rt, tx, input, uncommittedQueueChanges),
 
 		/** queued -> sending, only while still queued; false when it was cancelled first. */
 		markSending: (id: string, sessionId: string, run: number) =>
-			store().write((tx) => {
-				const row = repository.get(tx, id);
-				if (row?.state !== "queued" || row.steerTargetId) return false;
-				if (
-					rt.options.workspace &&
-					!rt.options.workspace.reserveSending(tx, {
-						sessionId,
-						owner: row.owner,
-						cwd: rt.projects(row.projectId)?.cwd,
-						run,
-					})
-				)
-					return false;
-				return repository.transition(
-					tx,
-					id,
-					["queued"],
-					{ state: "sending", terminalSessionId: sessionId, terminalRun: run },
-					rt.nowIso(),
-				);
-			}),
+			store().write((tx) => markRequestSending(rt, tx, id, sessionId, run)),
 
 		/** sending -> delivered; a request that already started stays as it is. */
 		markDelivered: (id: string) =>

@@ -399,7 +399,7 @@ export function createSessions(
 			session.lastInputAtMs = rt.now();
 			session.lastUsedAtMs = session.lastInputAtMs;
 			const written = session.pty.write(data);
-			if (data.includes("\x1b") || data.includes("\x03"))
+			if (data === "\x1b" || data.includes("\x03"))
 				rt.onInterruptInput?.(session);
 			// A request waiting for the quiet time after typing is looked at again then.
 			// One pending wake-up per PTY, however many keystrokes arrive.

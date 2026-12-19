@@ -114,6 +114,47 @@ async function outsideChanges(
 	return hash.digest("hex");
 }
 
+function verificationFingerprint(
+	root: string,
+	revision: () => string,
+	scopedPath: (path: string) => string,
+) {
+	try {
+		const head = revision();
+		const staged = git(root, [
+			"diff",
+			"--cached",
+			"--raw",
+			"--no-abbrev",
+			"-z",
+			head,
+		]);
+		const changed = git(root, [
+			"diff",
+			"--name-only",
+			"--no-renames",
+			"-z",
+			head,
+		]);
+		const untracked = git(root, [
+			"ls-files",
+			"--others",
+			"--exclude-standard",
+			"-z",
+		]);
+		const paths = (changed + untracked)
+			.split("\0")
+			.filter(Boolean)
+			.map(scopedPath);
+		const contents = claudeInputDigest(paths);
+		if (!contents) return undefined;
+		return createHash("sha256")
+			.update(JSON.stringify([head, staged, contents]))
+			.digest("hex");
+	} catch {
+		return undefined;
+	}
+}
 export function supervisionWorkspace(
 	checkout: string,
 	workspaceRef = "eumenes",
@@ -270,43 +311,6 @@ export function supervisionWorkspace(
 			? claudeInputDigest([physicalPath])
 			: undefined;
 	}
-	function verificationFingerprint() {
-		try {
-			const head = revision();
-			const staged = git(root, [
-				"diff",
-				"--cached",
-				"--raw",
-				"--no-abbrev",
-				"-z",
-				head,
-			]);
-			const changed = git(root, [
-				"diff",
-				"--name-only",
-				"--no-renames",
-				"-z",
-				head,
-			]);
-			const untracked = git(root, [
-				"ls-files",
-				"--others",
-				"--exclude-standard",
-				"-z",
-			]);
-			const paths = (changed + untracked)
-				.split("\0")
-				.filter(Boolean)
-				.map(scopedPath);
-			const contents = claudeInputDigest(paths);
-			if (!contents) return undefined;
-			return createHash("sha256")
-				.update(JSON.stringify([head, staged, contents]))
-				.digest("hex");
-		} catch {
-			return undefined;
-		}
-	}
 	async function capture(
 		...[scope, signal, baseline, inherited, projectEdits]: [
 			...Parameters<SupervisionHost["workspace"]["capture"]>,
@@ -363,7 +367,8 @@ export function supervisionWorkspace(
 		captureProject: (scope, signal, edits) =>
 			capture(scope, signal, undefined, undefined, edits),
 		projectEditDigest,
-		verificationFingerprint,
+		verificationFingerprint: () =>
+			verificationFingerprint(root, revision, scopedPath),
 		currentInTransaction(_db, scope, evidence) {
 			const frozen = resolveScope(scope);
 			try {

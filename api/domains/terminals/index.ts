@@ -1,6 +1,8 @@
 export { registerTerminals } from "./controller";
 export {
 	latestDirectTerminalActivityInTransaction,
+	observeDirectReservation,
+	eraseDirectReservation,
 	migrations,
 } from "./repository";
 export { createTerminals, type TerminalsService } from "./service";

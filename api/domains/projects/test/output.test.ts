@@ -34,3 +34,34 @@ test("the output buffer keeps only bounded, authorized execution display text", 
 	await Bun.sleep(25);
 	output.drop("second");
 });
+
+test("sensitive assignments and credentials are removed before an output frame is buffered", () => {
+	const output = createProjectOutput();
+	const frames: OutputFrame[] = [];
+	output.push(
+		"run",
+		"token listed\nAPI_KEY=fixture-secret\nAuthorization: Bearer fixture-session",
+	);
+	const close = output.subscribe("run", null, (frame) => frames.push(frame));
+	expect(frames[1]).toMatchObject({
+		type: "line",
+		text: "token listed\nAPI_KEY=[非表示]\nAuthorization: Bearer [非表示]",
+	});
+	close();
+	output.drop("run");
+});
+
+test("the first viewer is told when earlier output expired before viewing", async () => {
+	const output = createProjectOutput(512, 10);
+	output.push("run", "expired history");
+	await Bun.sleep(25);
+	output.push("run", "current output");
+	const frames: OutputFrame[] = [];
+	const close = output.subscribe("run", null, (frame) => frames.push(frame));
+	expect(frames).toMatchObject([
+		{ type: "open", gap: true },
+		{ type: "line", text: "current output" },
+	]);
+	close();
+	output.drop("run");
+});

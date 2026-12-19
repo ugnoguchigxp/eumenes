@@ -29,8 +29,19 @@ export const projectRouting = z.strictObject({
 	delegations: z.array(key).max(20),
 });
 export type ProjectRouting = z.infer<typeof projectRouting>;
+const storedRouting = projectRouting.extend({
+	questionId: z.uuid().optional(),
+});
 type ProjectTurn = NonNullable<ReturnType<Projects["turns"]["read"]>>;
 type Context = ReturnType<Projects["turns"]["context"]>;
+function replyTo(target: Context[number] | undefined) {
+	return (
+		target && {
+			requestId: target.request.id,
+			contactGeneration: target.request.contactGeneration,
+		}
+	);
+}
 export type ProjectIntent = (
 	input: {
 		conversationId: string;
@@ -158,7 +169,7 @@ export function projectDialogue(
 			.list(owner)
 			.slice(0, 30)
 			.map(({ id, title }) => ({ id, title }));
-		const prior = projectRouting.safeParse(
+		const prior = storedRouting.safeParse(
 			projects.turns.action(owner, input.requestId),
 		);
 		const intent = prior.success
@@ -200,23 +211,27 @@ export function projectDialogue(
 				: undefined);
 		if (selectedFolder && !folders.some(({ id }) => id === selectedFolder))
 			throw unavailable();
+		const questionId =
+			choice.action === "answer"
+				? prior.success
+					? prior.data.questionId
+					: target?.question?.id
+				: undefined;
 		const saved = await projects.settleProject(owner, input.requestId, {
-			action: choice,
+			action: { ...choice, questionId },
 			revise: choice.action === "revise",
 			folderId:
 				choice.action === "new" || continuing ? selectedFolder : undefined,
 			projectId:
 				choice.action === "new" ? undefined : (choice.projectId ?? undefined),
-			...(target && !continuing
-				? {
-						replyTo: {
-							requestId: target.request.id,
-							contactGeneration: target.request.contactGeneration,
-						},
-					}
-				: {}),
+			replyTo: continuing ? undefined : replyTo(target),
 		});
-		if (target && !continuing && choice.action !== "revise" && target.request.id !== saved.requestId)
+		if (
+			target &&
+			!continuing &&
+			choice.action !== "revise" &&
+			target.request.id !== saved.requestId
+		)
 			throw unavailable();
 		if (input.attachmentIds?.length || input.fileIds?.length) {
 			await projects.turns.respond(
@@ -260,11 +275,12 @@ export function projectDialogue(
 			if (stopped) options.wake();
 		} else if (choice.action === "answer") {
 			const sent =
-				target?.question &&
+				questionId &&
+				target?.question?.id === questionId &&
 				(await options.answer?.({
 					projectId: saved.projectId,
 					requestId: saved.requestId,
-					questionId: target.question.id,
+					questionId,
 					replyId: saved.id,
 					text: saved.text,
 					conversationId: input.conversationId,

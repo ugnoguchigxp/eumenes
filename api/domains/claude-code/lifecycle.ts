@@ -3,10 +3,9 @@ import {
 	isStandardExecutionSource,
 	isGoalExecutionSource,
 	isSupervisedExecutionSource,
-	type ExecutionView,
-	type OwnedExecutionView,
 } from "../tool-runtime";
 import { codingCanonicalJSON } from "../coding";
+export { view, supervisedView, commonView } from "./progress";
 import type {
 	Decision,
 	Host,
@@ -49,33 +48,6 @@ export function workWorkspace(
 		work.source.goal
 		? (host.goalWorkspace?.(authorization.workspaceRef) ?? host.workspace)
 		: host.workspace;
-}
-
-export function view(work: Work): ExecutionView {
-	const source = work.source;
-	if (typeof source.conversationId !== "string")
-		throw new Error("claude_owner_mismatch");
-	return { ...commonView(work), conversationId: source.conversationId };
-}
-export function supervisedView(work: Work): OwnedExecutionView {
-	return isSupervisedExecutionSource(work.source) &&
-		work.source.conversationId === null
-		? { ...commonView(work), conversationId: null, goal: work.source.goal }
-		: view(work);
-}
-export function commonView(work: Work): Omit<ExecutionView, "conversationId"> {
-	return {
-		id: work.id,
-		request: work.request,
-		revision: work.revision,
-		deadline: work.deadline,
-		status: work.status,
-		question: work.question,
-		result: work.result,
-		stop: work.stop,
-		progress: { summary: work.summary, observedAt: work.observedAt },
-		conversationSummary: work.conversationSummary,
-	};
 }
 
 export function closeQuestion(db: Database, host: Host, work: Work) {

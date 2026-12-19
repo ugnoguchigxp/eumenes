@@ -6,19 +6,34 @@ export function ProjectHistory({
 }: {
 	detail: Awaited<ReturnType<EumenesClient["projects"]["detail"]>>;
 }) {
+	const stateOf = (versionId: string) => {
+		const version = detail.versions.find(({ id }) => id === versionId);
+		const request = detail.requests.find(({ id }) => id === version?.requestId);
+		if (request?.sourceState === "withdrawn") return "（撤回済み）";
+		if (
+			request?.sourceState === "superseded" ||
+			(request && request.versionId !== versionId)
+		)
+			return "（旧版）";
+		return "";
+	};
 	return (
 		<>
 			{detail.reports.map((report) => (
 				<details id={report.id} key={report.id}>
 					<summary>
 						{report.status === "completed" ? "完了報告" : "作業報告と残件"}
+						{stateOf(report.versionId)}
 					</summary>
 					<p className="projects-text">{report.body}</p>
 				</details>
 			))}
 			{detail.versions.map((version, index) => (
 				<details key={version.id}>
-					<summary>設計と実装計画 第{detail.versions.length - index}版</summary>
+					<summary>
+						設計と実装計画 第{detail.versions.length - index}版
+						{stateOf(version.id)}
+					</summary>
 					<p className="projects-text">{version.payload.design}</p>
 					<p className="projects-text">{version.payload.plan}</p>
 					<ul>

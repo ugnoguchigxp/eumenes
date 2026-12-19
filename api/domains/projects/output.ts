@@ -35,17 +35,17 @@ function displayText(raw: string) {
 			/(\b(?:password|passwd|[\w-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|credential|secret))\b["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/giu,
 			"$1[非表示]",
 		)
-		.replace(
-			/(\b[a-z][a-z0-9+.-]*:\/\/[^\s\/@:]+:)[^\s\/@]+@/giu,
-			"$1[非表示]@",
-		);
+		.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:)[^\s/@]+@/giu, "$1[非表示]@");
 }
 
 /** Receives display-safe text from a managed runner. No subscription survives release. */
 export function createProjectOutput(limit = defaultLimit, idle = defaultIdle) {
 	const entries = new Map<string, Entry>();
-	function drop(id: string) {
+	const expired = new Set<string>();
+	function drop(id: string, dueToInactivity = false) {
 		const entry = entries.get(id);
+		if (dueToInactivity && entry?.sequence) expired.add(id);
+		else if (!dueToInactivity) expired.delete(id);
 		if (!entry) return;
 		entries.delete(id);
 		clearTimeout(entry.timer);
@@ -56,7 +56,7 @@ export function createProjectOutput(limit = defaultLimit, idle = defaultIdle) {
 	function hold(id: string, entry: Entry) {
 		clearTimeout(entry.timer);
 		if (!entry.listeners.size) {
-			entry.timer = setTimeout(() => drop(id), idle);
+			entry.timer = setTimeout(() => drop(id, true), idle);
 			entry.timer.unref?.();
 		}
 	}
@@ -113,6 +113,7 @@ export function createProjectOutput(limit = defaultLimit, idle = defaultIdle) {
 			const oldest = entry.lines[0]?.line.sequence ?? entry.sequence + 1;
 			const sequence = cursor?.epoch === entry.epoch ? cursor.sequence : 0;
 			const gap =
+				(cursor === null && expired.has(id)) ||
 				(cursor !== null && cursor.epoch !== entry.epoch) ||
 				sequence < oldest - 1 ||
 				sequence > entry.sequence;

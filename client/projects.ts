@@ -33,6 +33,7 @@ const request = z.object({
 	presentationId: z.uuid().nullable(),
 	versionId: z.uuid().nullable(),
 	previousId: z.uuid().nullable(),
+	sourceState: z.enum(["current", "superseded", "withdrawn"]).optional(),
 });
 const version = z.object({
 	id: z.uuid(),
@@ -163,6 +164,20 @@ export function projectsClient(transport: Transport) {
 					`${requestPath(id, requestId)}/contact`,
 					json(input),
 				),
+			async withdraw(projectId: string, requestId: string) {
+				await transport.call(`${requestPath(projectId, requestId)}/withdraw`, {
+					method: "POST",
+				});
+			},
+			async forgetSource(projectId: string, sourceId: string) {
+				await transport.call(
+					`${projectPath(projectId)}/sources/${encodeURIComponent(sourceId)}`,
+					{ method: "DELETE" },
+				);
+			},
+			async forget(projectId: string) {
+				await transport.call(projectPath(projectId), { method: "DELETE" });
+			},
 			output: (
 				projectId: string,
 				executionId: string,

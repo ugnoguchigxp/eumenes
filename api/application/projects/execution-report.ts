@@ -118,7 +118,12 @@ export function projectReporter({
 			if (!current || current.settled || !tasks.every(projectTaskTerminal))
 				return false;
 			const material = workflow().material(db, run);
-			if (material && !current.revoked) {
+			if (material && current.revoked) {
+				workflow().finishInTransaction(db, run, {
+					complete: false,
+					body: "開発作業の停止を確認しました。計画と確認済みの記録は案件から参照できます。",
+				});
+			} else if (material) {
 				if (repairInTransaction(db, current, material, tasks)) return false;
 				const plan = material.version.payload;
 				const evidence = tasks.filter((t) => {
@@ -145,6 +150,29 @@ export function projectReporter({
 				);
 				const complete =
 					!missing.length && tasks.every((t) => t.state === "finished");
+				const changed = new Set(
+					tasks.flatMap((task) => {
+						const item = plan.tasks.find(({ id }) => id === task.itemId);
+						if (item?.mode !== "edit") return [];
+						const paths = workflow()
+							.evidenceInTransaction(db, run.projectId, task.executionId)
+							.filter(({ kind }) => kind === "edit")
+							.map(({ path }) => path);
+						return item.writablePaths.filter((path) => {
+							const name = path.replace(/^\.\//u, "");
+							return paths.some(
+								(observed) =>
+									observed === name || observed?.endsWith(`/${name}`),
+							);
+						});
+					}),
+				);
+				const checks = evidence
+					.flatMap(
+						(task) =>
+							plan.tasks.find(({ id }) => id === task.itemId)?.checks ?? [],
+					)
+					.map((args) => `- 合格 Bun ${args.join(" ")}`);
 				const lines = [
 					complete
 						? "計画の必須条件を検証しました。"
@@ -154,6 +182,8 @@ export function projectReporter({
 							`- ${plan.tasks.find((item) => item.id === task.itemId)?.label ?? task.itemId} · ${projectTaskStatus[task.state]}`,
 					),
 					...missing.map((condition) => `- 未確認の条件: ${condition.text}`),
+					...Array.from(changed, (path) => `- 変更 ${path}`),
+					...checks,
 					...workflow()
 						.automaticAnswersInTransaction(db, run.projectId, run.requestId)
 						.map(

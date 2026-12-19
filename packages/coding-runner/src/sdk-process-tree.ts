@@ -37,7 +37,11 @@ const same = (a: Identity, b: Identity) =>
 	a.pid === b.pid && a.born === b.born && a.command === b.command;
 
 /** Track command descendants even when Codex's shell tools give them separate groups. */
-export function processTree(root: number, owner: number) {
+export function processTree(
+	root: number,
+	owner: number,
+	rootActive?: () => boolean,
+) {
 	const tracked = new Map<number, Identity>();
 	const initial = processes();
 	const ownerIdentity = initial.find((p) => p.pid === owner);
@@ -54,6 +58,15 @@ export function processTree(root: number, owner: number) {
 	}
 	function observe() {
 		const list = snapshot();
+		// The launch gate and the CLI use the same PID. The live child handle
+		// and recorded birth let the root change its executable after exec.
+		if (rootIdentity && rootActive?.()) {
+			const current = list.find(
+				(p) =>
+					p.pid === root && p.born === rootIdentity.born && p.parent === owner,
+			);
+			if (current) tracked.set(root, current);
+		}
 		const ancestors = new Set(
 			list
 				.filter((p) => {

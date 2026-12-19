@@ -72,8 +72,11 @@ test("upgrading the installed Projects schema preserves project records and remo
 		await store.close();
 		store = openStore(path, [
 			conversation,
-			...migrations.filter(
-				({ id }) => id !== "projects/0008-remove-distillation",
+			...migrations.slice(
+				0,
+				migrations.findIndex(
+					({ id }) => id === "projects/0008-remove-distillation",
+				),
 			),
 		]);
 		expect(history(store)).toEqual(installed);

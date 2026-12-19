@@ -220,10 +220,17 @@ export function createProjectFolders(
 					}
 				: undefined;
 		},
-		inherit(db: Database, projectId: string, sourceId: string, requestId: string) {
-			db.run(`INSERT INTO project_request_folders
+		inherit(
+			db: Database,
+			projectId: string,
+			sourceId: string,
+			requestId: string,
+		) {
+			db.run(
+				`INSERT INTO project_request_folders
 				SELECT project_id,?,folder_id FROM project_request_folders WHERE project_id=? AND request_id=?`,
-				[requestId, projectId, sourceId]);
+				[requestId, projectId, sourceId],
+			);
 		},
 		resolve(owner: string, workspaceRef: string, projectId?: string) {
 			if (!workspaceRef.startsWith("folder:")) return undefined;

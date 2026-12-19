@@ -8,7 +8,7 @@ import type { Options } from "./ports";
 import type { createProjectFolders } from "./folders";
 import { digestOf, validatePlan } from "./plan";
 import * as rows from "./repository";
-import { reports } from "./repository/results";
+import { reports, requestAnswers } from "./repository/results";
 import { requestState } from "./repository/sources";
 const stale = () => new Error("project_revision_changed");
 
@@ -44,9 +44,11 @@ export function createProjectPlanning({
 			const messages = rows
 				.projectMessages(db, projectId)
 				.filter((message) => message.requestId === request.id);
-			const prior = request.previousId && requestState(db, projectId, request.previousId) !== "withdrawn"
-				? rows.readRequest(db, projectId, request.previousId)
-				: null;
+			const prior =
+				request.previousId &&
+				requestState(db, projectId, request.previousId) !== "withdrawn"
+					? rows.readRequest(db, projectId, request.previousId)
+					: null;
 			const previous =
 				rows
 					.versions(db, projectId)
@@ -67,6 +69,7 @@ export function createProjectPlanning({
 				previousOutcome: prior
 					? {
 							requestId: prior.id,
+							answers: requestAnswers(db, projectId, prior.id),
 							decision: prior.presentationId
 								? (rows.decisionByPresentation(db, prior.presentationId)
 										?.decision ?? null)

@@ -73,6 +73,7 @@ export function createCheckSandbox(
 		writablePaths?: readonly string[];
 		protectedPaths?: readonly string[];
 		projectPrivate?: boolean;
+		projectExecutables?: readonly string[];
 		path?: string;
 		works?: {
 			runtime: string;
@@ -113,10 +114,18 @@ export function createCheckSandbox(
 				`(allow process-exec ${["/usr/bin/true", "/usr/bin/env", works.executable].map(literal).join(" ")})`,
 			]
 		: [];
+	const privateRules = options?.projectPrivate
+		? [
+				"(deny file-read-data)",
+				`(allow file-read-data ${["/", "/dev/null", "/dev/urandom", "/usr/bin/env", "/usr/bin/true", ...(options.projectExecutables ?? []).map(resolvePath)].map(literal).join(" ")} ${["/System", "/usr/lib", "/private/preboot", workspace, files].map(subpath).join(" ")})`,
+				`(deny file-read-data ${subpath(join(workspace, ".git"))} (regex #"/\\.env[^/]*($|/)"))`,
+			]
+		: [];
 	const profile = [
 		"(version 1)",
 		"(allow default)",
 		...worksRules,
+		...privateRules,
 		"(deny network*)",
 		"(deny file-write*)",
 		'(allow file-write-data (literal "/dev/null"))',
@@ -201,6 +210,7 @@ function prepareChecks(
 	const sandbox = createCheckSandbox(workspace, id, {
 		works,
 		projectPrivate: protectedPaths !== undefined,
+		projectExecutables: checks.map(({ executable }) => executable),
 		protectedPaths,
 	});
 	let unpin: (() => void) | undefined;
@@ -437,6 +447,9 @@ export function supervisedTools(
 		return {
 			...fact,
 			inputDigest: after,
+			...(spec.projectRun && fact.kind === "edit" && fact.path
+				? { fileDigest: claudeInputDigest([fact.path]) }
+				: {}),
 			text: JSON.stringify(output ?? "").slice(0, 1_024),
 		};
 	}
@@ -497,6 +510,7 @@ export function supervisedTools(
 				path,
 				targetRevision,
 				inputDigest,
+				...(spec.projectRun ? { fileDigest: claudeInputDigest([path]) } : {}),
 				text: "Codex CLI file change observed by the host",
 			};
 		},

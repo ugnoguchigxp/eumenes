@@ -14,20 +14,22 @@ export type ProjectControl = Pick<
 >;
 /** The provider schema supplies explicit empty arrays for new plans; saved older plans
  * keep the compatible, optional fields at the domain boundary. */
-export const plannedProjectSchema = projectPlan.extend({
-	tasks: z
-		.array(
-			projectPlan.shape.tasks.element.extend({
-				checks: projectPlan.shape.tasks.element.shape.checks.unwrap(),
-			}),
-		)
-		.min(1)
-		.max(50),
-	questionAnswers: projectPlan.shape.questionAnswers.unwrap(),
-	delegations: z
-		.array(projectPlan.shape.delegations.element.required())
-		.max(20),
-});
+export const plannedProjectSchema = projectPlan
+	.omit({ sourceCommit: true })
+	.extend({
+		tasks: z
+			.array(
+				projectPlan.shape.tasks.element.extend({
+					checks: projectPlan.shape.tasks.element.shape.checks.unwrap(),
+				}),
+			)
+			.min(1)
+			.max(50),
+		questionAnswers: projectPlan.shape.questionAnswers.unwrap(),
+		delegations: z
+			.array(projectPlan.shape.delegations.element.required())
+			.max(20),
+	});
 
 function control(store: SqliteStore, inference: ProjectControl) {
 	return async <T>(
@@ -102,7 +104,7 @@ export function projectModels(
 			);
 			if (!inspect) throw new Error("project_planner_unverified");
 			const commit = await inspect.resolveCommit(signal);
-			return await inspect.inspectPlan({
+			const plan = await inspect.inspectPlan({
 				commit,
 				schema: z.toJSONSchema(plannedProjectSchema),
 				signal,
@@ -110,13 +112,14 @@ export function projectModels(
 					"利用者の開発依頼を調べて、実装前に提示する計画を作ってください。",
 					"要望、関連指示、実装と既存テストの場所を確認し、設計の根拠と具体的な受入条件を示してください。",
 					`すべての workspaceRef は ${JSON.stringify(workspace.workspaceRef)}。変更を統合するタスクには依存順を付けてください。`,
-					"チェックには Bun に渡す引数だけを記載します。verify タスクで既存の試験ファイルを指定し、対象の条件IDを結び付けます。",
+					"チェックには Bun に渡す引数だけを記載します。verify タスクで既存の試験ファイルを ./ から始まる相対パスで指定し、対象の条件IDを結び付けます。",
 					"修正委任の候補には編集タスク tasks、再実行する verificationTasks、対象の conditions、期限と回数を明示します。任せる範囲を特定できない場合、delegations は空にします。",
 					"質問と回答の順序、担当、編集範囲などの実行手順と制約は design と plan に明記します。製品の受入条件は conditions に記載し、各検査が実際に観測できる条件だけを verify タスクと結び付けます。検査で確かめられない製品条件は保持し、必要な確認と保留理由を示してください。",
 					"まだ書き込まないでください。書込み先は厳密なファイル名だけ。ツールやCLIの出力を作業ツリーへ保存する指示を含めないでください。",
 					JSON.stringify(material),
 				].join("\n"),
 			});
+			return { ...plannedProjectSchema.parse(plan), sourceCommit: commit };
 		},
 	};
 	const classify: ProjectIntent = (

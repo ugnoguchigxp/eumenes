@@ -140,6 +140,18 @@ export const migrations: readonly Migration[] = [
 		sql: terminalEventsMigration,
 		after: ["terminals/0004-request-steer-missed"],
 	},
+	{
+		id: "terminals/0006-direct-reservations",
+		after: ["terminals/0005-terminal-events"],
+		sql: `
+		CREATE TABLE terminal_direct_reservations (
+			session_id TEXT NOT NULL,
+			workspace_ref TEXT NOT NULL,
+			observed_at TEXT NOT NULL,
+			PRIMARY KEY(session_id,workspace_ref)
+		);
+		`,
+	},
 ];
 
 /** A saved request, including the text to send. */
@@ -259,10 +271,37 @@ export function latestDirectTerminalActivityInTransaction(
 ): string | null {
 	return (
 		db
-			.query<{ updatedAt: string | null }, [string, string]>(
-				"SELECT MAX(updated_at) AS updatedAt FROM terminal_requests WHERE terminal_session_id=? AND project_id=? AND owner='direct'",
+			.query<{ updatedAt: string | null }, [string, string, string, string]>(
+				`SELECT MAX(observed) AS updatedAt FROM (
+					SELECT updated_at AS observed FROM terminal_requests WHERE terminal_session_id=? AND project_id=? AND owner='direct'
+					UNION ALL SELECT observed_at FROM terminal_direct_reservations WHERE session_id=? AND workspace_ref=?
+				)`,
 			)
-			.get(sessionId, workspaceRef)?.updatedAt ?? null
+			.get(sessionId, workspaceRef, sessionId, workspaceRef)?.updatedAt ?? null
+	);
+}
+
+export function observeDirectReservation(
+	db: Database,
+	sessionId: string,
+	workspaceRef: string,
+	at: string,
+) {
+	db.run(
+		`INSERT INTO terminal_direct_reservations VALUES(?,?,?)
+		ON CONFLICT(session_id,workspace_ref) DO UPDATE SET observed_at=excluded.observed_at`,
+		[sessionId, workspaceRef, at],
+	);
+}
+
+export function eraseDirectReservation(
+	db: Database,
+	sessionId: string,
+	workspaceRef: string,
+) {
+	db.run(
+		"DELETE FROM terminal_direct_reservations WHERE session_id=? AND workspace_ref=?",
+		[sessionId, workspaceRef],
 	);
 }
 

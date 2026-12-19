@@ -104,12 +104,27 @@ export function deliveredAnswers(
 	projectId: string,
 	taskId: string,
 ) {
+	return sentAnswers(db, projectId, taskId, "task_id");
+}
+export function requestAnswers(
+	db: Database,
+	projectId: string,
+	requestId: string,
+) {
+	return sentAnswers(db, projectId, requestId, "request_id");
+}
+function sentAnswers(
+	db: Database,
+	projectId: string,
+	id: string,
+	column: "task_id" | "request_id",
+) {
 	return db
 		.query<{ id: string; details: string; answer: string }, [string, string]>(
 			`SELECT q.id, q.details, COALESCE(m.text,q.automatic_answer) AS answer FROM project_questions q LEFT JOIN project_messages m ON m.id=q.reply_id
-		 WHERE q.project_id=? AND q.task_id=? AND q.delivery='sent' ORDER BY q.rowid`,
+		 WHERE q.project_id=? AND q.${column}=? AND q.delivery='sent' ORDER BY q.rowid`,
 		)
-		.all(projectId, taskId)
+		.all(projectId, id)
 		.map(({ id, details, answer }) => ({
 			id,
 			prompt: (JSON.parse(details) as { prompt: string }).prompt,

@@ -39,7 +39,7 @@ type RepairFinding = {
 	exitCode: number;
 };
 export type TaskRuntime = {
-	available(item: Item, projectId: string): boolean;
+	available(item: Item, projectId: string, sourceCommit?: string): boolean;
 	start(
 		task: ProjectTaskRef,
 		run: ProjectRunRef,
@@ -74,6 +74,9 @@ export type TaskRuntime = {
 			inputDigest?: string;
 			targetRevision: string;
 			verificationBasis?: string;
+			kind?: string;
+			path?: string;
+			fileDigest?: string;
 		},
 	): boolean;
 };
@@ -96,6 +99,8 @@ const guardOf = (t: ProjectTaskRef): WorkspaceGuard => ({
 });
 const stoppedQuestion = z.strictObject({
 	question: z.string().trim().min(1).max(2000),
+	conditionId: z.string().min(1).max(80).optional(),
+	options: z.array(z.string().min(1).max(200)).max(16).optional(),
 });
 function questionFromResult(
 	task: ProjectTaskRef,
@@ -120,7 +125,8 @@ function questionFromResult(
 					prompt: parsed.data.question,
 					expiresAt: until,
 					kind: "question" as const,
-					options: undefined,
+					options: parsed.data.options,
+					conditionId: parsed.data.conditionId,
 					multiSelect: false,
 				}
 			: null;
@@ -179,13 +185,12 @@ function observer({
 				return false;
 			const flow = workflow();
 			const material = flow.material(db, run);
-			const q =
-				observation.question ??
-				questionFromResult(
-					current,
-					observation,
-					Math.min(parent.deadline, now() + 10 * 60_000),
-				);
+			const codexQuestion = questionFromResult(
+				current,
+				observation,
+				Math.min(parent.deadline, now() + 10 * 60_000),
+			);
+			const q = observation.question ?? codexQuestion;
 			if (
 				q &&
 				!parent.revoked &&
@@ -195,11 +200,13 @@ function observer({
 			) {
 				const canonical =
 					!q.multiSelect &&
-					q.kind !== "permission" &&
+					q.kind === "question" &&
 					material.version.payload.questionAnswers?.find(
 						(answer) =>
 							answer.taskId === current.itemId &&
 							answer.prompt === q.prompt &&
+							(!codexQuestion ||
+								answer.conditionId === codexQuestion.conditionId) &&
 							JSON.stringify(answer.options) === JSON.stringify(q.options),
 					);
 				flow.questionInTransaction(db, {
@@ -272,6 +279,7 @@ function observer({
 							kind,
 							targetRevision,
 							inputDigest,
+							fileDigest,
 							path,
 							passed,
 							exitCode,
@@ -284,7 +292,7 @@ function observer({
 							path,
 							editDigest:
 								kind === "edit" && path
-									? runtime.editDigest?.(current, path)
+									? (fileDigest ?? runtime.editDigest?.(current, path))
 									: undefined,
 							verificationBasis:
 								kind === "check"
@@ -360,9 +368,22 @@ function projectStarter(
 						dependencies.has(candidate.itemId),
 				);
 			const edits = new Map<string, Handoff>();
-			for (const prior of predecessors
-				.filter(({ workspace }) => workspace === task.workspace)
-				.sort((a, b) => a.observed - b.observed))
+			const priorRequest = workflow().earlierCompletedRequest(
+				db,
+				material.request,
+			);
+			const completed = priorRequest
+				? ledger.completedWorkspaceTasks(
+						db,
+						run.projectId,
+						priorRequest,
+						task.workspace,
+					)
+				: [];
+			for (const prior of [
+				...completed,
+				...predecessors.filter(({ workspace }) => workspace === task.workspace),
+			].sort((a, b) => a.observed - b.observed))
 				for (const proof of workflow().evidenceInTransaction(
 					db,
 					run.projectId,
@@ -392,11 +413,11 @@ function projectStarter(
 							digest: proof.editDigest,
 							targetRevision: proof.targetRevision,
 						});
-			const finding =
-				repairing &&
-				workflow()
-					.evidenceInTransaction(db, run.projectId, repair.checkExecutionId)
-					.find(({ ref }) => ref === repair.checkRef);
+			const finding = repairing
+				? workflow()
+						.evidenceInTransaction(db, run.projectId, repair.checkExecutionId)
+						.find(({ ref }) => ref === repair.checkRef)
+				: undefined;
 			return {
 				answers: [...predecessors, task].flatMap(({ id }) =>
 					workflow().deliveredAnswersInTransaction(db, run.projectId, id),
@@ -486,13 +507,12 @@ export function createProjectExecution({
 	}
 	function available(version: ProjectVersion) {
 		return version.payload.tasks.every((item) =>
-			runtime.available(item, version.projectId),
+			runtime.available(item, version.projectId, version.payload.sourceCommit),
 		);
 	}
 	const port: ExecutionPort = {
 		verifiedInTransaction: (_db, version) => available(version),
 		acceptInTransaction(db, { request, version }) {
-			if (!available(version)) throw new Error("project_execution_unverified");
 			return ledger.accept(
 				db,
 				{

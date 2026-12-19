@@ -264,7 +264,7 @@ export async function recover(
 	const observation = await runner.recover(executionId, lease, proof);
 	if (
 		observation.executionId !== executionId ||
-		observation.state !== "stopped" ||
+		(observation.state !== "stopped" && observation.state !== "failed") ||
 		!observation.managedExecutionStopped ||
 		codingCanonicalJSON(observation.supervised?.lease) !==
 			codingCanonicalJSON(lease)

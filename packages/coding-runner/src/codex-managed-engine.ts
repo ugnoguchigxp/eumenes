@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	lstatSync,
@@ -19,7 +19,7 @@ import type { Prepare } from "./claude-service-input";
 import { processGone } from "./claude-service-input";
 import { claudeInputDigest } from "./claude-input-digest";
 import { defaultClaudeEnv } from "./claude-policy";
-import { processTree } from "./sdk-process-tree";
+import { trackedLaunch } from "./tracked-launch";
 import { SENSITIVE_FILE_GLOBS } from "./sdk-sensitive-files";
 import { digest, privateDirectory } from "./storage";
 
@@ -151,12 +151,14 @@ export function readCodexEvents(
 	>,
 	observe: (text: string) => void,
 	changedFile?: (path: string) => void,
+	limit = Infinity,
 ) {
 	let thread = false;
 	let completed = false;
 	let failed = false;
 	let final = "";
 	let turns = 0;
+	let overBudget = false;
 	return {
 		push(line: string) {
 			if (!line.trim()) return;
@@ -187,6 +189,16 @@ export function readCodexEvents(
 			if (event.type === "turn.failed") failed = true;
 			const item = event.item;
 			if (!item) return;
+			const tool =
+				item.type === "command_execution" || item.type === "file_change";
+			if (
+				tool &&
+				turns >= limit &&
+				(event.type === "item.started" || event.type === "item.completed")
+			) {
+				overBudget = true;
+				return;
+			}
 			if (event.type === "item.started" && item.type === "command_execution")
 				input.onToolActivity?.("command_execution");
 			if (event.type !== "item.completed") return;
@@ -214,6 +226,7 @@ export function readCodexEvents(
 			final,
 			turns,
 		}),
+		exceededBudget: () => overBudget,
 	};
 }
 
@@ -226,21 +239,20 @@ async function childOperation(
 	line?: (text: string) => void,
 ) {
 	signal.throwIfAborted();
-	const child = spawn(executable, args, {
-		cwd: input.cwd,
-		env: input.env,
-		detached: true,
-		stdio: ["pipe", line ? "pipe" : "ignore", "ignore"],
-	});
+	const { child, tree, launched } = trackedLaunch(
+		executable,
+		args,
+		{
+			cwd: input.cwd,
+			env: input.env,
+			detached: true,
+		},
+		["pipe", line ? "pipe" : "ignore", "ignore"],
+		input.onProcess,
+	);
 	const pid = child.pid;
-	if (pid) input.onProcess?.(pid);
-	let tree: ReturnType<typeof processTree> | undefined;
-	if (pid)
-		try {
-			tree = processTree(pid, process.pid);
-		} catch {}
 	const stopped = () =>
-		!pid || (processGone(pid) && tree?.confirmed() === true);
+		!pid || (processGone(pid) && (!launched || tree?.confirmed() === true));
 	const terminate = (kind: NodeJS.Signals) => {
 		tree?.kill(kind);
 		if (pid && !processGone(pid))
@@ -377,9 +389,14 @@ export async function runCodexExecution(
 			scope?.writablePaths.map((path) => [path, fileVersion(path)]),
 		);
 		const changed = new Set<string>();
-		const parser = readCodexEvents(input, observe, (path) => {
-			changed.add(isAbsolute(path) ? path : resolve(input.cwd, path));
-		});
+		const parser = readCodexEvents(
+			input,
+			observe,
+			(path) => {
+				changed.add(isAbsolute(path) ? path : resolve(input.cwd, path));
+			},
+			input.maxTurns,
+		);
 		const args = [
 			"-a",
 			"never",
@@ -431,7 +448,7 @@ export async function runCodexExecution(
 				} catch {
 					budget.abort();
 				}
-				if (parser.result().turns >= input.maxTurns) budget.abort();
+				if (parser.exceededBudget()) budget.abort();
 			},
 		);
 		confirmStopped = run.stopped;

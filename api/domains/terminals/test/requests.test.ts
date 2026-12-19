@@ -14,6 +14,25 @@ const make = (...args: Parameters<typeof hooked>) => {
 	return h;
 };
 
+test("a manual turn without a following matching hook does not leave the delivered request stuck", async () => {
+	const h = make({ trackingMs: 150 });
+	const request = await h.enqueue({
+		owner: "direct",
+		prompt: "依頼された作業",
+	});
+	await h.hook(0, { hook_event_name: "SessionStart", source: "startup" });
+	await h.hook(0, {
+		hook_event_name: "UserPromptSubmit",
+		prompt_id: "manual",
+		prompt: "手入力した作業",
+	});
+	await h.hook(0, { hook_event_name: "Stop", prompt_id: "manual" });
+	expect(h.state(request.attemptId)).toBe("delivered");
+	await until(() => h.state(request.attemptId) === "unknown");
+	expect(h.view(request.attemptId)?.reason).toBe("tracking_lost");
+	expect(h.terminals.activities()[0]?.activity).toBe("idle");
+});
+
 test("a request is saved in the caller's transaction and nothing is sent before it commits", async () => {
 	const h = make();
 	const request = requestOf();

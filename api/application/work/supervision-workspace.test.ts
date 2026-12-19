@@ -85,6 +85,39 @@ test("captures the actual checkout and keeps a user's separate staged or unstage
 		false,
 	);
 });
+test("a successor inherits only the observed contents of an approved edit", async () => {
+	const { root, workspace, target, scope, git } = fixture();
+	const signal = AbortSignal.timeout(5000);
+	writeFileSync(target, "export const sum = (a:number,b:number) => a+b;\n");
+	const frozen = workspace.resolveScope(scope)!;
+	const digest = workspace.projectEditDigest(frozen, target)!;
+	const edits = [
+		{ path: target, digest, targetRevision: scope.targetRevision },
+	];
+	const successor = { ...scope, readablePaths: ["sum.ts", "notes.txt"] };
+	expect(
+		(await workspace.captureProject(successor, signal, [])).preserved,
+	).toBe(false);
+	expect(
+		(await workspace.captureProject(successor, signal, edits)).preserved,
+	).toBe(true);
+	git("add", "sum.ts");
+	expect(
+		(await workspace.captureProject(successor, signal, edits)).preserved,
+	).toBe(false);
+	git("reset", "--", "sum.ts");
+	writeFileSync(target, "user changed the inherited edit\n");
+	expect(
+		(await workspace.captureProject(successor, signal, edits)).preserved,
+	).toBe(false);
+	const input = workspace.verificationFingerprint();
+	writeFileSync(join(root, "config.json"), "{}");
+	const untracked = workspace.verificationFingerprint();
+	expect(untracked).toBeDefined();
+	expect(untracked).not.toBe(input);
+	git("add", "config.json");
+	expect(workspace.verificationFingerprint()).not.toBe(untracked);
+});
 test("static reading tolerates an independent edit and rejects stale inputs, outside paths and broad write grants", async () => {
 	const { root, workspace, target, other, scope } = fixture();
 	const signal = new AbortController().signal;

@@ -10,8 +10,12 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		ref: { projectId: string; requestId: string; versionId: string },
 	) {
 		const request = rows.readRequest(db, ref.projectId, ref.requestId);
-		if (!request || request.versionId !== ref.versionId ||
-			requestState(db, ref.projectId, ref.requestId) !== "current") return null;
+		if (
+			!request ||
+			request.versionId !== ref.versionId ||
+			requestState(db, ref.projectId, ref.requestId) !== "current"
+		)
+			return null;
 		const version = rows
 			.versions(db, ref.projectId)
 			.find((v) => v.id === ref.versionId && v.requestId === request.id);
@@ -22,6 +26,20 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 	}
 	return {
 		material,
+		earlierCompletedRequest(
+			db: Database,
+			request: Parameters<typeof results.saveReport>[1],
+		) {
+			const prior = request.previousId;
+			if (!prior || requestState(db, request.projectId, prior) !== "current")
+				return undefined;
+			return results
+				.reports(db, request.projectId)
+				.find(
+					(report) =>
+						report.requestId === prior && report.status === "completed",
+				)?.requestId;
+		},
 		questionInTransaction: results.saveQuestion,
 		pendingInTransaction: results.pendingQuestion,
 		questionForExecution: results.questionForExecution,
