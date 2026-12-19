@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { isAbsolute, relative, sep } from "node:path";
 import type { ExecutionPort, ProjectStore } from "./ports";
 import { readProject } from "./repository";
+import type { DirectoryBaseline } from "./contracts";
 
 type Folder = { id: string; name: string; root: string; identity: string };
 type Link = { projectId: string; folderId: string; isDefault: number };
@@ -9,6 +10,7 @@ export type ProjectFolderHost = {
 	choose?(signal: AbortSignal): Promise<string | null>;
 	inspect(root: string): Omit<Folder, "id">;
 	current(folder: Folder): boolean;
+	snapshotDirectory?(root: string, signal: AbortSignal): DirectoryBaseline;
 };
 
 const missing = () => new Error("project_not_found");
@@ -239,6 +241,9 @@ export function createProjectFolders(
 						workspaceRef: `folder:${folder.id}`,
 						root: folder.root,
 						name: folder.name,
+						...(folder.identity.startsWith("directory:")
+							? { directory: true as const }
+							: {}),
 					}
 				: undefined;
 		},

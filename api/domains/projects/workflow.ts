@@ -26,6 +26,7 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 	}
 	return {
 		material,
+		directoryBaseline: rows.directoryBaseline,
 		earlierCompletedRequest(
 			db: Database,
 			request: Parameters<typeof results.saveReport>[1],

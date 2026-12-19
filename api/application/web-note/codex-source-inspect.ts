@@ -73,10 +73,11 @@ export async function createCodexProjectInspect(
 	executable: string,
 	repository: string,
 	run = runCodexTurn,
+	copyDirectory?: (destination: string, signal: AbortSignal) => void,
 ): Promise<
 	| (InspectSource & {
 			inspectPlan(input: {
-				commit: string;
+				commit?: string;
 				prompt: string;
 				schema: object;
 				signal: AbortSignal;
@@ -107,7 +108,8 @@ export async function createCodexProjectInspect(
 			outside,
 			AbortSignal.timeout(3000),
 		);
-		await resolveSourceCommit(repository, AbortSignal.timeout(3000));
+		if (!copyDirectory)
+			await resolveSourceCommit(repository, AbortSignal.timeout(3000));
 	} catch {
 		return;
 	} finally {
@@ -120,7 +122,7 @@ export async function createCodexProjectInspect(
 			prompt,
 			signal,
 		}: {
-			commit: string;
+			commit?: string;
 			prompt: string;
 			signal: AbortSignal;
 		},
@@ -144,20 +146,23 @@ export async function createCodexProjectInspect(
 			const sources = join(directory, "source");
 			const baseline = join(directory, "before");
 			const codex = await isolateCodex(temporary, selectedRuntime);
-			const previous = await copySourceSnapshot(
-				repository,
-				baseline,
-				commit,
-				signal,
-				allows,
-			);
-			const { current, removed } = await copySourceWorktree(
-				repository,
-				sources,
-				previous,
-				signal,
-				allows,
-			);
+			const previous = commit
+				? await copySourceSnapshot(repository, baseline, commit, signal, allows)
+				: new Map<string, number>();
+			if (!commit) {
+				if (!copyDirectory) throw new Error("inspect_source_git_unavailable");
+				await mkdir(sources, { recursive: true });
+				copyDirectory(sources, signal);
+			}
+			const { current, removed } = commit
+				? await copySourceWorktree(
+						repository,
+						sources,
+						previous,
+						signal,
+						allows,
+					)
+				: { current: new Map<string, number>(), removed: new Set<string>() };
 			const lineCounts = new Map(current);
 			for (const path of removed) lineCounts.set(path, previous.get(path)!);
 			const turn = await run({
@@ -185,7 +190,11 @@ export async function createCodexProjectInspect(
 					},
 				},
 				configOverrides: [...permissions(directory), "mcp_servers={}"],
-				prompt: `${prompt}\n\n現在のコードは source/、比較用の元コードは before/ にあります。\n${instruction}`,
+				prompt: `${prompt}\n\n${
+					commit
+						? "現在のコードは source/、比較用の元コードは before/ にあります。"
+						: "作業フォルダーのコードは source/ にあります。空の場合は、新しく作成するファイルを計画に記載してください。"
+				}\n${instruction}`,
 				signal,
 			});
 			if (turn.searches)

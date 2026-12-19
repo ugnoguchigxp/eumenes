@@ -50,6 +50,8 @@ const shared = {
 	project_folder_invalid: 422,
 	project_folder_unavailable: 409,
 	project_folder_required: 409,
+	project_directory_changed: 409,
+	project_directory_unavailable: 409,
 	project_folder_busy: 409,
 	project_folder_browse_busy: 409,
 	project_folder_browse_unsupported: 503,

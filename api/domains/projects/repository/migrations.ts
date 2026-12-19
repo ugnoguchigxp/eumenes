@@ -267,4 +267,9 @@ export const migrations: readonly Migration[] = [
 		after: ["projects/0010-source-state"],
 		sql: "ALTER TABLE project_turn_actions ADD COLUMN result TEXT;",
 	},
+	{
+		id: "projects/0013-directory-baseline",
+		after: ["projects/0011-turn-operation-result"],
+		sql: "ALTER TABLE project_document_versions ADD COLUMN directory_baseline TEXT;",
+	},
 ];

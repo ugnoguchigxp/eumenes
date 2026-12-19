@@ -123,7 +123,7 @@ export function ProjectFolders({
 						changePath("");
 				}}
 			>
-				<label htmlFor={pathId}>Git リポジトリの絶対パス</label>
+				<label htmlFor={pathId}>作業フォルダーの絶対パス</label>
 				<div className="projects-folder-path">
 					<Input
 						id={pathId}

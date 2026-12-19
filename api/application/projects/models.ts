@@ -1,9 +1,21 @@
 import { z } from "zod";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { InferenceService } from "../../domains/inference";
-import { projectPlan, type PrivatePlanner } from "../../domains/projects";
+import {
+	directoryBaselineDigest,
+	projectPlan,
+	type PrivatePlanner,
+} from "../../domains/projects";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { sha256Hex } from "../../infrastructure/digest";
 import { createCodexProjectInspect } from "../web-note/codex-source-inspect";
+import {
+	allowedProjectSourcePath,
+	maxFileBytes,
+	sourceLines,
+} from "../web-note/source-snapshot";
+import { snapshotProjectDirectory } from "./directory";
 import { projectRouting, type ProjectIntent } from "./dialogue";
 import type { Config } from "../../infrastructure/config";
 import type { projectRunners } from "./runner";
@@ -12,10 +24,31 @@ export type ProjectControl = Pick<
 	InferenceService,
 	"captureUserControlInTransaction" | "executeControl" | "acceptInTransaction"
 >;
+
+export function copyProjectDirectoryForPlan(
+	root: string,
+	digest: string,
+	destination: string,
+	signal: AbortSignal,
+) {
+	const files = snapshotProjectDirectory(root, signal, (path, bytes) => {
+		if (
+			!allowedProjectSourcePath(path) ||
+			bytes.length > maxFileBytes ||
+			!sourceLines(bytes)
+		)
+			return;
+		const file = join(destination, path);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, bytes, { flag: "wx", mode: 0o400 });
+	});
+	if (directoryBaselineDigest(files) !== digest)
+		throw new Error("project_directory_changed");
+}
 /** The provider schema supplies explicit empty arrays for new plans; saved older plans
  * keep the compatible, optional fields at the domain boundary. */
 export const plannedProjectSchema = projectPlan
-	.omit({ sourceCommit: true })
+	.omit({ sourceCommit: true, sourceDirectory: true })
 	.extend({
 		tasks: z
 			.array(
@@ -89,7 +122,7 @@ export function projectModels(
 			!!workspace &&
 			runners.verified("plan", runners.codexExecutable(), workspace.root),
 		async prepare(input, signal) {
-			const { workspace, ...material } = input;
+			const { workspace, directoryDigest, ...material } = input;
 			const executable = runners.codexExecutable();
 			if (
 				!workspace ||
@@ -101,9 +134,21 @@ export function projectModels(
 				config.env,
 				executable,
 				workspace.root,
+				undefined,
+				directoryDigest
+					? (destination, inspectionSignal) =>
+							copyProjectDirectoryForPlan(
+								workspace.root,
+								directoryDigest,
+								destination,
+								inspectionSignal,
+							)
+					: undefined,
 			);
 			if (!inspect) throw new Error("project_planner_unverified");
-			const commit = await inspect.resolveCommit(signal);
+			const commit = workspace.directory
+				? undefined
+				: await inspect.resolveCommit(signal);
 			const plan = await inspect.inspectPlan({
 				commit,
 				schema: z.toJSONSchema(plannedProjectSchema),
@@ -112,7 +157,8 @@ export function projectModels(
 					"利用者の開発依頼を調べて、実装前に提示する計画を作ってください。",
 					"要望、関連指示、実装と既存テストの場所を確認し、設計の根拠と具体的な受入条件を示してください。",
 					`すべての workspaceRef は ${JSON.stringify(workspace.workspaceRef)}。変更を統合するタスクには依存順を付けてください。`,
-					"チェックには Bun に渡す引数だけを記載します。verify タスクで既存の試験ファイルを ./ から始まる相対パスで指定し、対象の条件IDを結び付けます。",
+					"チェックには Bun に渡す引数だけを記載します。verify タスクで試験ファイルを ./ から始まる相対パスで指定し、対象の条件IDを結び付けます。",
+					"新規作成する場合は、作成する正確な相対ファイル名を編集タスクの readablePaths と writablePaths に含めます。新規試験は編集の後続タスクで実行します。",
 					"修正委任の候補には編集タスク tasks、再実行する verificationTasks、対象の conditions、期限と回数を明示します。任せる範囲を特定できない場合、delegations は空にします。",
 					"質問と回答の順序、担当、編集範囲などの実行手順と制約は design と plan に明記します。製品の受入条件は conditions に記載し、各検査が実際に観測できる条件だけを verify タスクと結び付けます。検査で確かめられない製品条件は保持し、必要な確認と保留理由を示してください。",
 					"まだ書き込まないでください。書込み先は厳密なファイル名だけ。ツールやCLIの出力を作業ツリーへ保存する指示を含めないでください。",

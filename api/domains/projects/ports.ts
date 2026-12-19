@@ -12,17 +12,20 @@ import type { createProjectOutput } from "./output";
 import type { ProjectFolderHost } from "./folders";
 import type { ProjectReport } from "./repository/results";
 export type ProjectStore = Pick<SqliteStore, "read" | "write" | "onCommit">;
+type PlannerWorkspace = {
+	workspaceRef: string;
+	root: string;
+	directory?: true;
+};
 export type PrivatePlanner = {
-	verifiedInTransaction(
-		db: Database,
-		workspace?: { workspaceRef: string; root: string },
-	): boolean;
+	verifiedInTransaction(db: Database, workspace?: PlannerWorkspace): boolean;
 	prepare(
 		input: {
 			project: ProjectSummary;
 			messages: ProjectMessage[];
 			previous: ProjectVersion | null;
-			workspace?: { workspaceRef: string; root: string };
+			workspace?: PlannerWorkspace;
+			directoryDigest?: string;
 			previousOutcome: {
 				requestId: string;
 				answers: Array<{ id: string; prompt: string; answer: string }>;

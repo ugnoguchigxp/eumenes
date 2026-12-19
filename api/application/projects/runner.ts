@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import type { Config } from "../../infrastructure/config";
 import { sha256Hex } from "../../infrastructure/digest";
 import { ClaudeService } from "../../../packages/coding-runner/src/claude-service";
@@ -22,6 +22,13 @@ import { supervisionWorkspace } from "../work/supervision-workspace";
 import type { ProjectTaskRef } from "../../domains/development-supervision";
 import { ProjectStartRejected, type TaskRuntime } from "./execution";
 import { verifiedProjectRunner } from "./runner-verification";
+import { directoryBaselineDigest } from "../../domains/projects";
+import {
+	directoryMatches,
+	directoryRevision,
+	projectDirectoryPath,
+	snapshotProjectDirectory,
+} from "./directory";
 
 const leaseOf = (task: ProjectTaskRef): ClaudeLease => ({
 	ownerRef: `claude-code-work:${task.id}`,
@@ -47,10 +54,100 @@ const projectInstruction = (
 		answers,
 		repair,
 	});
+	const approvedTask = [
+		"提示済みの計画に対する利用者の了承を記録しました。今回割り当てられた作業を実行してください。",
+		"新しい判断や権限が必要な場合は質問してください。",
+		instruction,
+	].join("\n");
 	return task.assignee === "codex-cli"
-		? `If you cannot finish without a decision, end with one JSON object with question and optional conditionId and options.\n${instruction}`
-		: instruction;
+		? `If you cannot finish without a decision, end with one JSON object with question and optional conditionId and options.\n${approvedTask}`
+		: approvedTask;
 };
+
+function readScope(
+	workspace: string,
+	workspaceRef: string,
+	item: Parameters<TaskRuntime["current"]>[1],
+	deadline: number,
+	directoryTarget?: string,
+) {
+	const host = supervisionWorkspace(
+		workspace,
+		workspaceRef,
+		[process.execPath],
+		true,
+	);
+	const targetRevision = directoryTarget ?? host.registration()?.targetRevision;
+	if (!targetRevision) return null;
+	const scope = host.resolveScope({
+		workspaceRef,
+		mode: item.mode,
+		targetRevision,
+		deadline,
+		readablePaths: item.readablePaths,
+		writablePaths: item.writablePaths,
+		checks: (item.checks ?? []).map((args) => ({
+			executable: process.execPath,
+			args,
+			cwd: workspace,
+		})),
+	});
+	if (
+		directoryTarget &&
+		scope?.readablePaths.some((path) => {
+			const stat = lstatSync(path, { throwIfNoEntry: false });
+			return (
+				!projectDirectoryPath(relative(workspace, path)) ||
+				(stat && (!stat.isFile() || stat.nlink !== 1))
+			);
+		})
+	)
+		return null;
+	return scope ? { host, scope } : null;
+}
+
+function directoryDigest(workspace: string) {
+	try {
+		return directoryBaselineDigest(snapshotProjectDirectory(workspace));
+	} catch {
+		return undefined;
+	}
+}
+
+function captureDirectoryInputs(
+	workspace: string,
+	readablePaths: string[],
+	digest: string,
+	baseline: Parameters<TaskRuntime["start"]>[3]["directoryBaseline"],
+	edits: Parameters<TaskRuntime["start"]>[5],
+	signal: AbortSignal,
+) {
+	const inputs = claudeInputDigest(readablePaths);
+	return inputs &&
+		baseline &&
+		directoryMatches(workspace, baseline, digest, edits, signal)
+		? inputs
+		: undefined;
+}
+
+function permittedChecks(item: Parameters<TaskRuntime["current"]>[1]) {
+	return (
+		(item.mode !== "verify" || !!item.checks?.length) &&
+		(item.checks ?? []).every(
+			(args) =>
+				args.length > 1 &&
+				args[0] === "test" &&
+				args
+					.slice(1)
+					.every(
+						(path) =>
+							/^\.\/[a-zA-Z0-9_./-]+\.(test|spec)\.[cm]?[jt]sx?$/.test(path) &&
+							!path.split("/").includes(".."),
+					),
+		)
+	);
+}
+
 export function projectRunners(
 	config: Pick<Config, "dbPath" | "env">,
 	send: (id: string, text: string) => void,
@@ -130,90 +227,67 @@ export function projectRunners(
 		runsByRegistration.set(registration, created);
 		return created;
 	}
-	function readScope(
-		task: ProjectTaskRef,
-		item: Parameters<TaskRuntime["current"]>[1],
-		deadline: number,
-	) {
-		const workspace = rootOf(task.workspace);
-		if (!workspace) return null;
-		const host = supervisionWorkspace(
-			workspace,
-			task.workspace,
-			[process.execPath],
-			true,
-		);
-		const registered = host.registration();
-		if (!registered) return null;
-		const proposal = {
-			workspaceRef: task.workspace,
-			mode: item.mode,
-			targetRevision: registered.targetRevision,
-			deadline,
-			readablePaths: item.readablePaths,
-			writablePaths: item.writablePaths,
-			checks: (item.checks ?? []).map((args) => ({
-				executable: process.execPath,
-				args,
-				cwd: workspace,
-			})),
-		};
-		const scope = host.resolveScope(proposal);
-		return scope ? { host, scope } : null;
-	}
 	const runtime: TaskRuntime = {
-		available(item, projectId, sourceCommit) {
+		available(item, projectId, source) {
 			const path = rootOf(item.workspaceRef, projectId);
+			if (
+				source?.sourceDirectory &&
+				(!path || directoryDigest(path) !== source.sourceDirectory)
+			)
+				throw new Error("project_directory_changed");
 			return (
 				!!path &&
-				(!sourceCommit ||
+				(!source?.sourceCommit ||
 					supervisionWorkspace(path, item.workspaceRef).registration()
-						?.targetRevision === sourceCommit) &&
+						?.targetRevision === source.sourceCommit) &&
 				(item.assignee !== "codex-cli" ||
 					codexWorkspaces.has(item.workspaceRef) ||
 					item.workspaceRef.startsWith("folder:")) &&
-				(item.mode !== "verify" || !!item.checks?.length) &&
-				(item.checks ?? []).every(
-					(args) =>
-						args.length > 1 &&
-						args[0] === "test" &&
-						args
-							.slice(1)
-							.every(
-								(path) =>
-									/^\.\/[a-zA-Z0-9_./-]+\.(test|spec)\.[cm]?[jt]sx?$/.test(
-										path,
-									) && !path.split("/").includes(".."),
-							),
-				) &&
+				permittedChecks(item) &&
 				verified(item.assignee, executable(item.assignee), path)
 			);
 		},
 		async start(task, run, item, material, answers, edits, authorized, repair) {
-			const { scope, baseline, service, basis } = await (async () => {
-				if (
-					!runtime.available(
-						item,
-						run.projectId,
-						material.version.payload.sourceCommit,
-					)
-				)
+			const { scope, inputDigest, service, basis } = await (async () => {
+				const { sourceCommit, sourceDirectory } = material.version.payload;
+				if (!runtime.available(item, run.projectId, { sourceCommit }))
 					throw new Error("project_execution_unverified");
-				const prepared = readScope(task, item, run.deadline);
+				const workspace = rootOf(task.workspace, run.projectId);
+				if (!workspace) throw new Error("project_workspace_unavailable");
+				const prepared = readScope(
+					workspace,
+					task.workspace,
+					item,
+					run.deadline,
+					sourceDirectory && directoryRevision(sourceDirectory),
+				);
 				if (!prepared) throw new Error("project_scope_unavailable");
 				const { scope, host } = prepared;
-				const baseline = await host.captureProject(
-					scope,
-					AbortSignal.timeout(10_000),
-					edits,
-				);
-				if (!baseline.preserved)
-					throw new Error("project_workspace_inputs_changed");
+				const signal = AbortSignal.timeout(10_000);
+				const inputDigest = sourceDirectory
+					? captureDirectoryInputs(
+							workspace,
+							scope.readablePaths,
+							sourceDirectory,
+							material.directoryBaseline,
+							edits,
+							signal,
+						)
+					: await host
+							.captureProject(scope, signal, edits)
+							.then((baseline) =>
+								baseline.preserved ? baseline.inputDigest : undefined,
+							);
+				if (!inputDigest) throw new Error("project_workspace_inputs_changed");
 				const basis =
-					item.mode === "verify" ? host.verificationFingerprint() : undefined;
+					item.mode === "verify"
+						? sourceDirectory
+							? directoryDigest(workspace)
+							: host.verificationFingerprint()
+						: undefined;
 				if (item.mode === "verify" && !basis)
 					throw new Error("project_verification_input_unavailable");
-				return { scope, baseline, service: get(task), basis };
+				return { scope, inputDigest, service: get(task), basis };
 			})().catch((cause) => {
 				throw new ProjectStartRejected("project_preflight_rejected", { cause });
 			});
@@ -238,7 +312,7 @@ export function projectRunners(
 					lease: leaseOf(task),
 					authorization: {
 						...scope,
-						baselineInputDigest: baseline.inputDigest,
+						baselineInputDigest: inputDigest,
 					},
 				},
 			});
@@ -311,7 +385,17 @@ export function projectRunners(
 			});
 		},
 		current(task, item, evidence) {
-			const prepared = readScope(task, item, Date.now() + 5000);
+			const workspace = rootOf(task.workspace);
+			const directory = evidence.targetRevision.startsWith("directory:");
+			const prepared = workspace
+				? readScope(
+						workspace,
+						task.workspace,
+						item,
+						Date.now() + 5000,
+						directory ? evidence.targetRevision : undefined,
+					)
+				: null;
 			const latest = prepared?.scope;
 			const scope = resolvedScopes.get(task.executionId) ?? latest;
 			if (
@@ -324,8 +408,11 @@ export function projectRunners(
 			if (item.mode === "verify") {
 				const expected =
 					evidence.verificationBasis ?? verification.get(task.executionId);
-				if (!expected || prepared?.host.verificationFingerprint() !== expected)
-					return false;
+				const observed =
+					directory && workspace
+						? directoryDigest(workspace)
+						: prepared?.host.verificationFingerprint();
+				if (!expected || observed !== expected) return false;
 			}
 			if (evidence.kind === "edit" && evidence.path && evidence.fileDigest)
 				return (

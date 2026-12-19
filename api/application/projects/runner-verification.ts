@@ -30,6 +30,7 @@ const launchFiles = [
 	"./runner.ts",
 	"./models.ts",
 	"./folders.ts",
+	"./directory.ts",
 	"./runner-verification.ts",
 	"../web-note/codex-source-inspect.ts",
 	"../web-note/codex-isolation.ts",

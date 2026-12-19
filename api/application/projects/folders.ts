@@ -12,6 +12,7 @@ import {
 import type { ProjectFolderHost } from "../../domains/projects";
 import type { Config } from "../../infrastructure/config";
 import { createNativePathPicker } from "../../infrastructure/native-path-picker";
+import { snapshotProjectDirectory } from "./directory";
 
 function overlaps(a: string, b: string) {
 	const contains = (left: string, right: string) => {
@@ -30,6 +31,16 @@ function physical(path: string) {
 	} catch {
 		return resolve(path);
 	}
+}
+
+function insideGit(root: string) {
+	for (
+		let parent = dirname(root);
+		parent !== dirname(parent);
+		parent = dirname(parent)
+	)
+		if (lstatSync(join(parent, ".git"), { throwIfNoEntry: false })) return true;
+	return false;
 }
 
 export function projectFolderHost(
@@ -54,18 +65,25 @@ export function projectFolderHost(
 			protectedRoots.some((entry) => overlaps(entry, root))
 		)
 			throw new Error("project_folder_invalid");
-		const gitDirectory = lstatSync(join(root, ".git"), { bigint: true });
-		if (!gitDirectory.isDirectory()) throw new Error("project_folder_invalid");
+		const gitDirectory = lstatSync(join(root, ".git"), {
+			bigint: true,
+			throwIfNoEntry: false,
+		});
+		if (gitDirectory ? !gitDirectory.isDirectory() : insideGit(root))
+			throw new Error("project_folder_invalid");
 		return {
 			root,
 			name: basename(root).slice(0, 120),
-			identity: `${status.dev}:${status.ino}:${gitDirectory.dev}:${gitDirectory.ino}`,
+			identity: gitDirectory
+				? `${status.dev}:${status.ino}:${gitDirectory.dev}:${gitDirectory.ino}`
+				: `directory:${status.dev}:${status.ino}`,
 		};
 	}
 	return {
+		snapshotDirectory: snapshotProjectDirectory,
 		choose: createNativePathPicker(
 			"folder",
-			"作業する Git リポジトリのフォルダーを選んでください",
+			"プロジェクトの作業フォルダーを選んでください",
 		),
 		protect(roots) {
 			protectedRoots.push(...roots.map(physical));
@@ -74,6 +92,7 @@ export function projectFolderHost(
 			try {
 				if (!isAbsolute(path)) throw new Error("project_folder_invalid");
 				const folder = identify(path);
+				if (folder.identity.startsWith("directory:")) return folder;
 				// Run Git with an empty environment apart from its executable search path.
 				const top = execFileSync(
 					"git",

@@ -59,7 +59,11 @@ test("upgrading the installed Projects schema preserves project records and remo
 						"SELECT rowid AS position,id,project_id,request_id,conversation_id,role,text,created_at FROM project_messages ORDER BY rowid",
 					)
 					.all(),
-				versions: db.query("SELECT * FROM project_document_versions").all(),
+				versions: db
+					.query(
+						"SELECT id,project_id,request_id,previous_id,hash,document FROM project_document_versions",
+					)
+					.all(),
 				presentations: db
 					.query(
 						"SELECT id,project_id,request_id,version_id,conversation_id,contact_generation FROM project_presentations ORDER BY id",
@@ -139,6 +143,13 @@ test("upgrading the installed Projects schema preserves project records and remo
 		expect(history(store)).toEqual(installed);
 		expect(data(store)).toEqual(projectBeforeCleanup);
 		expect(report(store)).toEqual(savedReport);
+		expect(
+			store.read((db) =>
+				db
+					.query("SELECT directory_baseline FROM project_document_versions")
+					.get(),
+			),
+		).toEqual({ directory_baseline: null });
 		expect(
 			store.read((db) => db.query("PRAGMA foreign_key_check").all()),
 		).toEqual([]);

@@ -119,15 +119,17 @@ export function projectDialogue(
 					projects.tools.presentInTransaction(db, owner, origin, planned),
 			);
 		} catch (error) {
+			const reason = error instanceof Error ? error.message : null;
 			await projects.turns.respond(
 				owner,
 				origin.intakeId,
-				error instanceof Error && error.message === "project_folder_required"
+				reason === "project_folder_required"
 					? "要望を保存しました。プロジェクト画面で使うフォルダーを登録し、対象を選んでください。"
-					: error instanceof Error &&
-						  error.message === "project_planner_unverified"
+					: reason === "project_planner_unverified"
 						? "要望を保存しました。保存条件の確認を済ませた計画用 Codex が利用できるまで保留します。"
-						: "要望を保存しました。計画が確定しなかったため、実装は始めていません。",
+						: reason === "project_directory_unavailable"
+							? "作業フォルダーの内容を確認できなかったため、計画を保留しました。"
+							: "要望を保存しました。計画が確定しなかったため、実装は始めていません。",
 			);
 		}
 	}
@@ -271,15 +273,18 @@ export function projectDialogue(
 				)
 					options.wake();
 			} catch (error) {
+				const reason = error instanceof Error ? error.message : null;
 				if (
-					!(error instanceof Error) ||
-					error.message !== "project_execution_unverified"
+					reason !== "project_execution_unverified" &&
+					reason !== "project_directory_changed"
 				)
 					throw error;
 				await projects.turns.respond(
 					owner,
 					input.requestId,
-					"保存条件を確認できた担当が揃わないため、実装の受付を保留しています。",
+					reason === "project_directory_changed"
+						? "計画を提示したときから作業フォルダーが変わったため、着手を保留しました。現在の内容で計画を作り直してください。"
+						: "保存条件を確認できた担当が揃わないため、実装の受付を保留しています。",
 				);
 			}
 		}

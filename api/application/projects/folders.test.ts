@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	renameSync,
 	rmSync,
 	symlinkSync,
@@ -16,6 +17,103 @@ import { openStore } from "../../infrastructure/sqlite";
 import { createApp } from "../app";
 import { migrations } from "../migrations";
 import { projectFolderHost } from "./folders";
+import { directoryBaselineDigest } from "../../domains/projects";
+import { claudeInputDigest } from "../../domains/coding";
+import {
+	directoryMatches,
+	directoryRevision,
+	snapshotProjectDirectory,
+} from "./directory";
+
+test("an empty folder can be registered and a later file must match approved edit evidence", async () => {
+	const temporary = mkdtempSync(join(tmpdir(), "eumenes-project-directory-"));
+	const root = join(temporary, "empty");
+	const dbPath = join(temporary, "data", "state.sqlite");
+	mkdirSync(root);
+	mkdirSync(join(temporary, "data"));
+	const store = openStore(dbPath, migrations);
+	try {
+		const owner = "owner";
+		const signal = AbortSignal.timeout(5000);
+		const folderHost = projectFolderHost({ dbPath, env: {} }, process.cwd());
+		const service = createProjects({
+			store,
+			folderHost,
+			planner: {
+				verifiedInTransaction: () => true,
+				async prepare({ workspace, directoryDigest }) {
+					expect(workspace?.directory).toBe(true);
+					expect(directoryDigest).toBe(directoryBaselineDigest([]));
+					return {
+						design: "Create the first source file",
+						plan: "Create app.ts",
+						conditions: [{ id: "C1", text: "app.ts exists" }],
+						delegations: [],
+						tasks: [
+							{
+								id: "T1",
+								label: "Create app.ts",
+								assignee: "claude-code",
+								workspaceRef: workspace!.workspaceRef,
+								mode: "edit",
+								after: [],
+								conditions: ["C1"],
+								readablePaths: ["app.ts"],
+								writablePaths: ["app.ts"],
+							},
+						],
+					};
+				},
+			},
+		});
+		const folder = await service.folders.register(owner, { root });
+		const intake = {
+			requestId: crypto.randomUUID(),
+			conversationId: "a",
+			text: "Create app.ts",
+		};
+		await service.stage(owner, intake);
+		const { projectId, requestId } = await service.settleProject(
+			owner,
+			intake.requestId,
+			{ folderId: folder.id },
+		);
+		const { version } = await service.plan(owner, projectId, requestId, signal);
+		const baseline = store.read((db) =>
+			service.workflow.directoryBaseline(db, projectId, version.id),
+		);
+		const registeredRoot = folder.root;
+		const digest = version.payload.sourceDirectory!;
+		expect(baseline).toEqual([]);
+		expect(readdirSync(root)).toEqual([]);
+		const matches = (edits: Parameters<typeof directoryMatches>[3] = []) =>
+			directoryMatches(registeredRoot, baseline!, digest, edits, signal);
+		expect(matches()).toBe(true);
+		const file = join(registeredRoot, "app.ts");
+		writeFileSync(file, "export const app = true;\n");
+		expect(matches()).toBe(false);
+		const edits = [
+			{
+				path: file,
+				digest: claudeInputDigest([file])!,
+				targetRevision: directoryRevision(digest),
+			},
+		];
+		expect(matches(edits)).toBe(true);
+		writeFileSync(file, "export const app = false;\n");
+		expect(matches(edits)).toBe(false);
+		symlinkSync(join(temporary, "data"), join(root, "external"));
+		expect(() => snapshotProjectDirectory(registeredRoot)).toThrow(
+			"project_directory_unavailable",
+		);
+		renameSync(root, join(temporary, "original"));
+		mkdirSync(root);
+		expect(service.workspace(owner).folders[0]?.available).toBe(false);
+	} finally {
+		await store.close();
+		rmSync(temporary, { recursive: true, force: true });
+	}
+});
 
 function repository(root: string) {
 	mkdirSync(root);

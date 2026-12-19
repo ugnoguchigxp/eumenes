@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { requestState } from "./sources";
 import type {
 	ApprovalInput,
+	DirectoryBaseline,
 	IntakeInput,
 	ProjectMessage,
 	ProjectRequest,
@@ -295,10 +296,14 @@ export function projectMessages(db: Database, id: string) {
 		.all(id);
 }
 
-export function insertVersion(db: Database, version: ProjectVersion) {
+export function insertVersion(
+	db: Database,
+	version: ProjectVersion,
+	directoryBaseline?: DirectoryBaseline,
+) {
 	db.run(
-		`INSERT INTO project_document_versions(id, project_id, request_id, previous_id, hash, document)
-		VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO project_document_versions(id, project_id, request_id, previous_id, hash, document, directory_baseline)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		[
 			version.id,
 			version.projectId,
@@ -306,8 +311,21 @@ export function insertVersion(db: Database, version: ProjectVersion) {
 			version.previousId,
 			version.hash,
 			JSON.stringify(version.payload),
+			directoryBaseline ? JSON.stringify(directoryBaseline) : null,
 		],
 	);
+}
+export function directoryBaseline(
+	db: Database,
+	projectId: string,
+	versionId: string,
+) {
+	const row = db
+		.query<{ files: string | null }, [string, string]>(
+			"SELECT directory_baseline AS files FROM project_document_versions WHERE project_id=? AND id=?",
+		)
+		.get(projectId, versionId);
+	return row?.files ? (JSON.parse(row.files) as DirectoryBaseline) : undefined;
 }
 export function versions(db: Database, projectId: string) {
 	return db

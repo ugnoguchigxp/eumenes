@@ -1,10 +1,17 @@
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
-import { projectPlan, type ProjectPlan } from "./contracts";
+import {
+	projectPlan,
+	type DirectoryBaseline,
+	type ProjectPlan,
+} from "./contracts";
 
 export const digestOf = (value: unknown) =>
 	sha256Hex(
 		canonicalJson(value, { keyOrder: "codeUnit", omitUndefined: true }),
 	);
+
+export const directoryBaselineDigest = (files: DirectoryBaseline) =>
+	sha256Hex(JSON.stringify(files));
 
 function unique(ids: string[]) {
 	return new Set(ids).size === ids.length;

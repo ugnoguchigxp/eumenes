@@ -65,6 +65,10 @@ export const projectPlan = z.strictObject({
 		.string()
 		.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
 		.optional(),
+	sourceDirectory: z
+		.string()
+		.regex(/^[a-f0-9]{64}$/)
+		.optional(),
 	design: text,
 	plan: text,
 	conditions: z
@@ -117,6 +121,8 @@ export const projectPlan = z.strictObject({
 		)
 		.max(20),
 });
+
+export type DirectoryBaseline = Array<[path: string, digest: string]>;
 export type ProjectPlan = z.infer<typeof projectPlan>;
 export type ProjectVersion = {
 	id: string;

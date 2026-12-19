@@ -26,10 +26,12 @@ export { createProjectOutput } from "./output";
 export type { ActiveTask } from "./contracts";
 export type {
 	ApprovalInput,
+	DirectoryBaseline,
 	ProjectPlan,
 	ProjectRequest,
 	ProjectVersion,
 } from "./contracts";
+export { directoryBaselineDigest } from "./plan";
 export {
 	projectPlan,
 	PROJECT_DOCUMENT_ADAPTER,

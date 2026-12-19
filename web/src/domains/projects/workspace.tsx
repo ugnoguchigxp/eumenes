@@ -18,11 +18,12 @@ import "./workspace.css";
 
 const errors: Record<string, string> = {
 	project_not_found: "プロジェクトを開けません。",
+	project_directory_unavailable: "作業フォルダーの内容を確認できません。",
 	project_revision_changed:
 		"プロジェクトが更新されました。内容を確認してからもう一度操作してください。",
 	project_planner_unverified: "保存条件を確認できた計画用 Codex がありません。",
 	project_folder_invalid:
-		"登録できる Git リポジトリの絶対パスを入力してください。",
+		"登録できる作業フォルダーの絶対パスを入力してください。",
 	project_folder_unavailable: "このフォルダーは利用できません。",
 	project_folder_busy:
 		"このフォルダーに関連するタスクが終了してから操作してください。",

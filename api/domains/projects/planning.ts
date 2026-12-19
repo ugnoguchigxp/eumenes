@@ -6,7 +6,7 @@ import type {
 } from "./contracts";
 import type { Options } from "./ports";
 import type { createProjectFolders } from "./folders";
-import { digestOf, validatePlan } from "./plan";
+import { digestOf, directoryBaselineDigest, validatePlan } from "./plan";
 import * as rows from "./repository";
 import { reports, requestAnswers } from "./repository/results";
 import { requestState } from "./repository/sources";
@@ -95,14 +95,29 @@ export function createProjectPlanning({
 					: null,
 			};
 		});
-		const payload = validatePlan(await planner!.prepare(captured, signal));
+		const directoryBaseline = captured.workspace?.directory
+			? folderHost?.snapshotDirectory?.(captured.workspace.root, signal)
+			: undefined;
+		if (captured.workspace?.directory && !directoryBaseline)
+			throw new Error("project_directory_unavailable");
+		const directoryDigest =
+			directoryBaseline && directoryBaselineDigest(directoryBaseline);
+		const plannedPayload = validatePlan(
+			await planner!.prepare({ ...captured, directoryDigest }, signal),
+		);
 		if (
-			captured.workspace &&
-			payload.tasks.some(
-				({ workspaceRef }) => workspaceRef !== captured.workspace?.workspaceRef,
-			)
+			plannedPayload.sourceDirectory ||
+			(directoryDigest && plannedPayload.sourceCommit) ||
+			(captured.workspace &&
+				plannedPayload.tasks.some(
+					({ workspaceRef }) =>
+						workspaceRef !== captured.workspace?.workspaceRef,
+				))
 		)
 			throw new Error("project_plan_invalid");
+		const payload = directoryDigest
+			? { ...plannedPayload, sourceDirectory: directoryDigest }
+			: plannedPayload;
 		return store.write((db) => {
 			signal.throwIfAborted();
 			const { request } = scope(db, owner, projectId, requestId);
@@ -119,6 +134,13 @@ export function createProjectPlanning({
 			)
 				throw stale();
 			if (rows.executionAccepted(db, request)) throw stale();
+			if (
+				captured.workspace?.directory &&
+				directoryBaselineDigest(
+					folderHost!.snapshotDirectory!(captured.workspace.root, signal),
+				) !== directoryDigest
+			)
+				throw stale();
 			const version: ProjectVersion = {
 				id: crypto.randomUUID(),
 				projectId,
@@ -127,7 +149,7 @@ export function createProjectPlanning({
 				hash: digestOf(payload),
 				payload,
 			};
-			rows.insertVersion(db, version);
+			rows.insertVersion(db, version, directoryBaseline);
 			const presentationId = crypto.randomUUID();
 			rows.present(db, request, version.id, presentationId);
 			rows.touchProject(db, projectId, time());

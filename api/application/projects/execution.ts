@@ -20,6 +20,7 @@ import {
 } from "../../domains/kanban";
 import type {
 	ExecutionPort,
+	DirectoryBaseline,
 	ProjectPlan,
 	ProjectVersion,
 	Projects,
@@ -31,7 +32,9 @@ import { z } from "zod";
 import { projectReporter } from "./execution-report";
 
 type Item = ProjectPlan["tasks"][number];
-type Material = NonNullable<ReturnType<Projects["workflow"]["material"]>>;
+type Material = NonNullable<ReturnType<Projects["workflow"]["material"]>> & {
+	directoryBaseline?: DirectoryBaseline;
+};
 type Handoff = { path: string; digest: string; targetRevision: string };
 type RepairFinding = {
 	ref: string;
@@ -39,7 +42,11 @@ type RepairFinding = {
 	exitCode: number;
 };
 export type TaskRuntime = {
-	available(item: Item, projectId: string, sourceCommit?: string): boolean;
+	available(
+		item: Item,
+		projectId: string,
+		source?: Pick<ProjectPlan, "sourceCommit" | "sourceDirectory">,
+	): boolean;
 	start(
 		task: ProjectTaskRef,
 		run: ProjectRunRef,
@@ -355,92 +362,102 @@ function projectStarter(
 			return ledger.update(db, current, { state: "starting" }, now());
 		});
 		if (!claimed) return;
-		const { answers, edits, repair, deadline } = store.read((db) => {
-			const dependencies = projectDependencies(
-				item,
-				material.version.payload.tasks,
-			);
-			const predecessors = ledger
-				.tasks(db, run.id)
-				.filter(
-					(candidate) =>
-						candidate.state === "finished" &&
-						dependencies.has(candidate.itemId),
+		const { answers, edits, repair, deadline, directoryBaseline } = store.read(
+			(db) => {
+				const dependencies = projectDependencies(
+					item,
+					material.version.payload.tasks,
 				);
-			const edits = new Map<string, Handoff>();
-			const priorRequest = workflow().earlierCompletedRequest(
-				db,
-				material.request,
-			);
-			const completed = priorRequest
-				? ledger.completedWorkspaceTasks(
+				const finished = ledger
+					.tasks(db, run.id)
+					.filter((candidate) => candidate.state === "finished");
+				const predecessors = finished.filter((candidate) =>
+					dependencies.has(candidate.itemId),
+				);
+				const directory = !!material.version.payload.sourceDirectory;
+				const edits = new Map<string, Handoff>();
+				const priorRequest =
+					!directory &&
+					workflow().earlierCompletedRequest(db, material.request);
+				const completed = priorRequest
+					? ledger.completedWorkspaceTasks(
+							db,
+							run.projectId,
+							priorRequest,
+							task.workspace,
+						)
+					: [];
+				for (const prior of [
+					...completed,
+					...(directory ? finished : predecessors).filter(
+						({ workspace }) => workspace === task.workspace,
+					),
+				].sort((a, b) => a.observed - b.observed))
+					for (const proof of workflow().evidenceInTransaction(
 						db,
 						run.projectId,
-						priorRequest,
-						task.workspace,
-					)
-				: [];
-			for (const prior of [
-				...completed,
-				...predecessors.filter(({ workspace }) => workspace === task.workspace),
-			].sort((a, b) => a.observed - b.observed))
-				for (const proof of workflow().evidenceInTransaction(
+						prior.executionId,
+					))
+						if (proof.kind === "edit" && proof.path && proof.editDigest)
+							edits.set(proof.path, {
+								path: proof.path,
+								digest: proof.editDigest,
+								targetRevision: proof.targetRevision,
+							});
+				const repair = workflow().repairForExecution(
 					db,
 					run.projectId,
-					prior.executionId,
-				))
-					if (proof.kind === "edit" && proof.path && proof.editDigest)
-						edits.set(proof.path, {
-							path: proof.path,
-							digest: proof.editDigest,
-							targetRevision: proof.targetRevision,
-						});
-			const repair = workflow().repairForExecution(
-				db,
-				run.projectId,
-				task.executionId,
-			);
-			const repairing = repair && item.mode === "edit";
-			if (repairing)
-				for (const proof of workflow().evidenceInTransaction(
-					db,
-					run.projectId,
-					repair.priorEditExecutionId,
-				))
-					if (proof.kind === "edit" && proof.path && proof.editDigest)
-						edits.set(proof.path, {
-							path: proof.path,
-							digest: proof.editDigest,
-							targetRevision: proof.targetRevision,
-						});
-			const finding = repairing
-				? workflow()
-						.evidenceInTransaction(db, run.projectId, repair.checkExecutionId)
-						.find(({ ref }) => ref === repair.checkRef)
-				: undefined;
-			return {
-				answers: [...predecessors, task].flatMap(({ id }) =>
-					workflow().deliveredAnswersInTransaction(db, run.projectId, id),
-				),
-				edits: [...edits.values()],
-				deadline: Math.min(run.deadline, repair?.expiresAt ?? Infinity),
-				repair:
-					finding?.check && typeof finding.exitCode === "number"
-						? {
-								ref: finding.ref,
-								check: finding.check.args,
-								exitCode: finding.exitCode,
-							}
+					task.executionId,
+				);
+				const repairing = repair && item.mode === "edit";
+				if (repairing)
+					for (const proof of workflow().evidenceInTransaction(
+						db,
+						run.projectId,
+						repair.priorEditExecutionId,
+					))
+						if (proof.kind === "edit" && proof.path && proof.editDigest)
+							edits.set(proof.path, {
+								path: proof.path,
+								digest: proof.editDigest,
+								targetRevision: proof.targetRevision,
+							});
+				const finding = repairing
+					? workflow()
+							.evidenceInTransaction(db, run.projectId, repair.checkExecutionId)
+							.find(({ ref }) => ref === repair.checkRef)
+					: undefined;
+				return {
+					answers: [...predecessors, task].flatMap(({ id }) =>
+						workflow().deliveredAnswersInTransaction(db, run.projectId, id),
+					),
+					edits: [...edits.values()],
+					directoryBaseline: directory
+						? workflow().directoryBaseline(
+								db,
+								run.projectId,
+								material.version.id,
+							)
 						: undefined,
-			};
-		});
+					deadline: Math.min(run.deadline, repair?.expiresAt ?? Infinity),
+					repair:
+						finding?.check && typeof finding.exitCode === "number"
+							? {
+									ref: finding.ref,
+									check: finding.check.args,
+									exitCode: finding.exitCode,
+								}
+							: undefined,
+				};
+			},
+		);
 		let observation: ClaudeObservation | null = null;
 		try {
 			observation = await runtime.start(
 				task,
 				{ ...run, deadline },
 				item,
-				material,
+				{ ...material, directoryBaseline },
 				answers,
 				edits,
 				() => authorized(run, task),
@@ -506,9 +523,18 @@ export function createProjectExecution({
 		});
 	}
 	function available(version: ProjectVersion) {
-		return version.payload.tasks.every((item) =>
-			runtime.available(item, version.projectId, version.payload.sourceCommit),
-		);
+		const { tasks, sourceCommit, sourceDirectory } = version.payload;
+		const checked = new Set<string>();
+		return tasks.every((item) => {
+			const verified = runtime.available(item, version.projectId, {
+				sourceCommit,
+				sourceDirectory: checked.has(item.workspaceRef)
+					? undefined
+					: sourceDirectory,
+			});
+			checked.add(item.workspaceRef);
+			return verified;
+		});
 	}
 	const port: ExecutionPort = {
 		verifiedInTransaction: (_db, version) => available(version),
