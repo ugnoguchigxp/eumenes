@@ -52,6 +52,16 @@ export type ExecutionDocument = {
 	};
 };
 export type DevelopmentSource = {
+	/** Acceptance is already decided by the parent. Keep its receipts out of free-form extraction. */
+	supervision?: {
+		remaining: string[];
+		checks: {
+			scope: string;
+			status: "passed" | "failed" | "not_run" | "unknown";
+			ref?: string;
+		}[];
+	};
+
 	attemptId: string;
 	report: string;
 	files: readonly string[];

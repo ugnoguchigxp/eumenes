@@ -111,9 +111,10 @@ export function agencyResults(
 											? ("interrupted" as const)
 											: ("failed" as const),
 							summary: revoked ? "capability_revoked" : JSON.stringify(result),
-							completionMessage: developmentSource
-								? undefined
-								: completionMessage,
+							completionMessage:
+								developmentSource && !developmentSource.supervision
+									? undefined
+									: completionMessage,
 							...(developmentSource && !revoked ? { developmentSource } : {}),
 						},
 					];

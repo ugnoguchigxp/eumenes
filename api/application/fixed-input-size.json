@@ -7,12 +7,12 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 3200,
-			"tokens": 2690
+			"chars": 3149,
+			"tokens": 2655
 		},
 		"system.alwaysOn.Role": {
-			"chars": 1599,
-			"tokens": 1355
+			"chars": 1548,
+			"tokens": 1320
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
@@ -31,8 +31,8 @@
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 4106,
-			"tokens": 3344
+			"chars": 4055,
+			"tokens": 3309
 		},
 		"tools.read": {
 			"chars": 984,

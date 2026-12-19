@@ -102,6 +102,8 @@ export function amend(
 		(task && parent.pendingTaskId && parent.pendingTaskId !== task.id)
 	)
 		throw new Error("supervision_amend_invalid");
+	delete parent.audit;
+	delete parent.repairQuote;
 	parent.controls.push({
 		mode: "amend",
 		text: request,

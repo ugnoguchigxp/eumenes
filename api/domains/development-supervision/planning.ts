@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { covers } from "./acceptance";
 import { hash } from "../capabilities";
 import { bindingCurrent, issueGrant } from "./authority";
 import type {
@@ -249,6 +250,32 @@ export function applyPlan(
 			planningHeld(parent, reason);
 		}
 		return;
+	}
+	if (!task && parent.requirements?.length) {
+		const gaps = parent.requirements.filter(
+			(condition) =>
+				condition.kind !== "human" &&
+				!plan.proposals.some((p) => covers(p, condition)),
+		);
+		if (gaps.length) {
+			const missing = gaps.map((r) => r.label);
+			const reason =
+				"計画に必要な担当または作業がありません。" + missing.join("、");
+			if (!parent.planFeedback) {
+				const mode = gaps[0]!.kind;
+				parent.planFeedback = {
+					title: plan.title,
+					mode: mode === "check" ? "verify" : mode === "edit" ? "edit" : "read",
+					reason,
+				};
+				parent.reason = reason;
+				parent.phase = "plan";
+			} else {
+				parent.result = result("partial", reason, [], missing);
+				parent.phase = "finished";
+			}
+			return;
+		}
 	}
 	delete parent.planFeedback;
 	parent.tasks = task

@@ -20,6 +20,7 @@ import type {
 	SupervisionNote,
 } from "../../domains/development-supervision/contracts";
 import { conversationSchema } from "../../domains/conversation/contracts";
+import { developmentRecords } from "../../domains/dialogue";
 import { createGoalsService } from "../../domains/goals";
 import { fixture as markdownFixture } from "../../domains/markdown/test/workspace.fixture";
 import { createTerminals } from "../../domains/terminals";
@@ -218,7 +219,29 @@ test(
 						data.callsLeft === undefined &&
 						Object.keys(data).length < 6
 					)
-						return { decision: { mode: "edit" } };
+						return {
+							decision: {
+								mode: "edit",
+								requirements: [
+									{ kind: "check", label: "回帰試験", assignee: null },
+								],
+								repairQuote: null,
+							},
+						};
+					if (data.audit)
+						return {
+							decision: {
+								matches: [
+									{
+										condition: 0,
+										task: 0,
+										ref: observed.facts.findLast((f) => f.passed)?.ref,
+									},
+								],
+								remaining: [],
+								repair: null,
+							},
+						};
 					if (data.child && data.design && !refs().length)
 						return {
 							decision: {
@@ -366,6 +389,12 @@ test(
 					.messages.filter((message) => message.id.startsWith("agency:")),
 			).toHaveLength(1);
 			expect(checks).toEqual([false, true]);
+			const records = h.store.read((db) => developmentRecords(db, "ao"));
+			expect(records).toHaveLength(1);
+			expect(records[0]?.report.checks[0]).toMatchObject({
+				status: "passed",
+				source: "observed",
+			});
 			expect(h.dialogue.get(source.runId)?.status).toBe("completed");
 			const check = observed.facts.findLast(
 				(fact) => fact.kind === "check" && fact.passed,

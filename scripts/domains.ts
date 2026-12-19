@@ -694,6 +694,7 @@ export const domains = {
 			"api/application/work/supervision-source.test.ts",
 			"api/application/work/supervision-conversation-controls.test.ts",
 			"api/application/work/supervision-through.test.ts",
+			"api/application/work/supervision-correction.test.ts",
 			"api/application/work/supervision-parallel.live.test.ts",
 		],
 		backend: "api/domains/development-supervision",

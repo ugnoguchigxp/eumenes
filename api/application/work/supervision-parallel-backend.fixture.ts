@@ -224,7 +224,12 @@ function structured(root: string, messages: Messages): unknown {
 					},
 		};
 	}
-	if (Array.isArray(data.amendments)) return { decision: { mode: "verify" } };
+	if (data.audit)
+		return { decision: { matches: [], remaining: [], repair: null } };
+	if (Array.isArray(data.amendments))
+		return {
+			decision: { mode: "verify", requirements: [], repairQuote: null },
+		};
 }
 
 async function launch(

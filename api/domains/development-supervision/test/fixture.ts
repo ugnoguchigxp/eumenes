@@ -161,7 +161,18 @@ export async function fixture(
 			return {
 				requestId,
 				attemptId: requestId,
-				value: JSON.stringify({ decision: reply(data) }),
+				value: JSON.stringify({
+					decision:
+						"audit" in data && !(data.requirements as unknown[]).length
+							? { matches: [], remaining: [], repair: null }
+							: "amendments" in data
+								? {
+										requirements: [],
+										repairQuote: null,
+										...(reply(data) as object),
+									}
+								: reply(data),
+				}),
 			};
 		},
 		acceptInTransaction: () => true,
@@ -353,7 +364,11 @@ export async function fixture(
 				const grant = service.authorizeInTransaction(db, auth(input, "start"));
 				expect(grant).not.toBeNull();
 				if (!input.source.goal) {
-					expect(grant?.scope.targetRevision).toBe("base");
+					expect(grant?.scope.targetRevision).toBe(
+						workspace
+							? workspace.inTransaction(db, source)?.targetRevision
+							: "base",
+					);
 					expect(input.request).toContain(designText);
 				}
 				const id = crypto.randomUUID();

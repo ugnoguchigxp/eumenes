@@ -153,6 +153,7 @@ test("a request to Claude Code is the agent's assignment: it reaches Claude Code
 				work: "README のセットアップ手順を更新しました。",
 				checks: [{ scope: "テスト", status: "not_run" }],
 				remaining: [],
+				requiredChecks: [],
 				decisions: [],
 				review: null,
 			};

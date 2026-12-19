@@ -22,7 +22,23 @@ import type {
 import type { Proposal } from "./decisions";
 
 export type WorkStatus = "waiting" | "running" | "held" | "finished";
+export type Requirement = {
+	kind: "edit" | "read" | "check" | "human";
+	label: string;
+	assignee: "claude" | "codex" | null;
+};
 export type Task = {
+	observed?: {
+		scope: SupervisionScope;
+		evidence: SupervisionWorkspaceEvidence;
+	};
+	priorRead?: Task["observed"];
+	correction?: {
+		feedback: string;
+		baseline: SupervisionWorkspaceEvidence;
+		inherited?: SupervisionOwnedEdit;
+	};
+
 	id: string;
 	revision: number;
 	generation: number;
@@ -62,6 +78,11 @@ export type Plan = {
 	guideQuery?: string;
 };
 export type Parent = {
+	requirements?: Requirement[];
+	repairQuote?: string | null;
+	corrections?: string[];
+	audit?: { missing: string[]; fulfilled: string[] };
+
 	id: string;
 	generation: number;
 	revision: number;

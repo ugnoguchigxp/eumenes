@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { applyAudit, applyAuthority } from "./acceptance";
 import { z } from "zod";
 import { hash } from "../capabilities";
 import type { DecisionInference } from "../inference";
@@ -17,6 +18,7 @@ import type {
 	SupervisionOwnedEdit,
 } from "./contracts";
 import {
+	auditWork,
 	captureInference,
 	coordinationScopes,
 	designInput,
@@ -30,13 +32,14 @@ import { adoptDesign, applyPlan, planningHeld } from "./planning";
 import { grantOf, grantsOf, parentOf, parents } from "./repository";
 import type { Grant, Parent, Task } from "./state";
 import { finishTask } from "./views";
-import { applyJudgement, evidenceOf, releaseConfirmed, scopeOf } from "./work";
+import { evidenceOf } from "./evidence";
+import { applyJudgement, releaseConfirmed, scopeOf } from "./work";
 
 export const jobKind = "development-supervision.advance";
 const payloadSchema = z.strictObject({
 	parentId: z.uuid(),
 	generation: z.number().int().nonnegative(),
-	kind: z.enum(["authority", "plan", "design", "capture", "judge"]),
+	kind: z.enum(["authority", "plan", "design", "capture", "judge", "audit"]),
 	taskId: z.uuid().nullable(),
 	taskGeneration: z.number().int().nonnegative().nullable(),
 });
@@ -106,6 +109,7 @@ function current(
 
 type Prepared = { host: SupervisionHost; parent: Parent } & (
 	| { kind: "authority"; requestId: string }
+	| { kind: "audit"; requestId: string }
 	| {
 			kind: "plan";
 			requestId: string;
@@ -267,7 +271,9 @@ export function registerJobs({
 							host,
 							parent,
 							scope,
-							inherited: earlierGoalEdit(db, parent, scope),
+							inherited:
+								task.correction?.inherited ??
+								earlierGoalEdit(db, parent, scope),
 						} satisfies Prepared,
 					};
 				return { status: "stale", reason: "supervision_scope_unavailable" };
@@ -284,7 +290,7 @@ export function registerJobs({
 				};
 			const requestId = captureInference(db, inference, parent, now());
 			if (!requestId) throw new Error("supervision_inference_unavailable");
-			if (kind === "authority")
+			if (kind === "authority" || kind === "audit")
 				return {
 					status: "ready",
 					input: { kind, host, parent, requestId } satisfies Prepared,
@@ -324,6 +330,11 @@ export function registerJobs({
 		async execute(input: Prepared, { signal }) {
 			const { host, parent, kind } = input;
 			switch (kind) {
+				case "audit":
+					return {
+						kind,
+						...(await auditWork(inference, input.requestId, parent, signal)),
+					};
 				case "authority":
 					return {
 						kind,
@@ -434,14 +445,20 @@ export function registerJobs({
 			) {
 				const reason =
 					"監督の判断または観測を確定できません。再開には新しい条件が必要です。";
-				if (task) finishTask(task, "partial", reason);
+				if (claim.payload.kind === "audit")
+					parent.audit = { missing: [reason], fulfilled: [] };
+				else if (task) finishTask(task, "partial", reason);
 				else planningHeld(parent, reason);
+			} else if (next.kind === "audit") {
+				if (
+					prepared?.kind !== "audit" ||
+					hash(prepared.parent.tasks) !== hash(parent.tasks) ||
+					parent.phase !== "active"
+				)
+					return "stale";
+				applyAudit(db, host, parent, next.output);
 			} else if (next.kind === "authority") {
-				const selected = parent.tasks.find(
-					({ id }) => id === parent.pendingTaskId,
-				);
-				if (selected) selected.ceiling = next.output.mode;
-				else parent.ceiling = next.output.mode;
+				applyAuthority(parent, next.output);
 				if (parent.source.origin === "goal") return "stale";
 				parent.context = (
 					host.research.contextInTransaction?.(

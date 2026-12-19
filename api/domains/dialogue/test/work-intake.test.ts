@@ -205,6 +205,44 @@ test("an explicit request is dispatched before generating any prose reply", asyn
 	}
 });
 
+for (const words of [
+	"時刻の境界をClaude Codeが直し、Codex CLIが変更を読み、回帰試験が通るまで修正して。",
+	"この不具合をClaude Codeで直して、ちゃんと動くところまで確認して。",
+])
+	test(
+		"a coordinated request keeps the named roles and verification conditions: " +
+			words,
+		async () => {
+			const { agency, assigned } = recorder();
+			const supervisor = {
+				...WEB,
+				id: "development-supervision.request",
+				revisionId: "toolchain:development-supervision.request@2",
+				title: "開発監督",
+				functionName: "development_supervision",
+			};
+			const h = await setup({
+				agency,
+				cards: [CLAUDE, supervisor],
+				developmentAgent: CLAUDE.id,
+			});
+			try {
+				h.state.steps.push(
+					work({ assignee: supervisor.id, authority: words, request: words }),
+				);
+				await h.say(words);
+				expect(assigned).toHaveLength(1);
+				expect(assigned[0]).toMatchObject({
+					toolchainId: supervisor.id,
+					request: words,
+					source: { request: words },
+				});
+			} finally {
+				await h.close();
+			}
+		},
+	);
+
 test("catalog lookup returns a verified match and usage without assigning the work", async () => {
 	const { agency, assigned } = recorder();
 	const h = await setup({

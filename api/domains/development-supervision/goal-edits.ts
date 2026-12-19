@@ -70,7 +70,7 @@ export function rememberGoalEdit(
 	];
 	const before = task.before;
 	if (
-		parent.goalScope &&
+		(parent.goalScope || parent.repairQuote) &&
 		grant.released &&
 		grant.scope.mode === "edit" &&
 		before?.preserved &&

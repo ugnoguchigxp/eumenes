@@ -1,3 +1,4 @@
+import { parentReport } from "./report";
 import { isDevelopmentGrant } from "./contracts";
 import type { Database } from "bun:sqlite";
 import { hash } from "../capabilities";
@@ -16,7 +17,7 @@ import {
 } from "./repository";
 import type { Parent } from "./state";
 import { executionView, finishTask, goalReceipt, result, rows } from "./views";
-import { hasOldWork, inspectTask, workHold } from "./work";
+import { hasOldWork, inspectTask, staleAcceptance, workHold } from "./work";
 
 export type Schedule = (
 	db: Database,
@@ -141,7 +142,12 @@ function isOpen(queue: QueueService, db: Database, id: string | null) {
 	const state = id && queue.getInTransaction(db, id)?.state;
 	return state === "queued" || state === "running" || state === "retry_wait";
 }
-function settleParent(host: SupervisionHost, db: Database, parent: Parent) {
+function settleParent(
+	host: SupervisionHost,
+	db: Database,
+	parent: Parent,
+	schedule: Schedule,
+) {
 	if (
 		parent.phase !== "active" ||
 		!parent.tasks.length ||
@@ -151,19 +157,43 @@ function settleParent(host: SupervisionHost, db: Database, parent: Parent) {
 	const tasks = parent.tasks;
 	for (const task of tasks) {
 		if (task.outcome !== "succeeded" || !task.accepted) continue;
-		const { scope, evidence } = task.accepted;
-		if (host.workspace.currentInTransaction?.(db, scope, evidence) === false)
+		if (staleAcceptance(host, db, task))
 			finishTask(
 				task,
 				"partial",
 				"対象版が変わりました。差分と検証結果の再照合が必要です。",
 			);
 	}
+	if (
+		parent.requirements &&
+		!parent.audit &&
+		!parent.jobId &&
+		tasks.some((t) => t.observed)
+	) {
+		if (parent.calls < parent.limits.calls) {
+			parent.reason = "依頼全体の達成条件と検証結果を照合中";
+			schedule(db, parent, "audit");
+			return;
+		}
+		parent.audit = {
+			missing: [
+				"監督の判断回数の上限に達したため、依頼全体の確認が残っています。",
+			],
+			fulfilled: [],
+		};
+	}
+	if (parent.jobId) return;
+	const missing = [
+		...new Set([
+			...tasks.filter((t) => t.outcome !== "succeeded").map((t) => t.reason),
+			...(parent.audit?.missing ?? []),
+		]),
+	];
 	const complete = tasks.filter(
 		({ outcome }) => outcome === "succeeded",
 	).length;
 	const status =
-		complete === tasks.length
+		complete === tasks.length && !missing.length
 			? "completed"
 			: complete || tasks.some(({ outcome }) => outcome === "partial")
 				? "partial"
@@ -172,23 +202,16 @@ function settleParent(host: SupervisionHost, db: Database, parent: Parent) {
 					: tasks.every(({ outcome }) => outcome === "interrupted")
 						? "interrupted"
 						: "failed";
+	const report = parentReport(tasks, missing, !!parent.requirements?.length);
 	parent.result = result(
 		status,
-		tasks
-			.map(({ proposal, reason, report, evidence, outcome, accepted }) => {
-				if (!proposal.assignee) return `${proposal.title} · ${reason}`;
-				const checks = evidence.filter(({ kind }) => kind === "check");
-				const verification = checks.length
-					? `検証 ${checks.map(({ passed, check }) => `${check?.args.join(" ") ?? "登録済みの検査"}（${passed ? "合格" : "不合格"}）`).join("、")}${accepted && outcome !== "succeeded" ? "。現在の版では再確認が必要" : ""}`
-					: "自動テスト未実行";
-				return `${proposal.title}（${proposal.assignee === "codex" ? "Codex CLI" : "Claude Code"}） · ${reason}${report && report !== reason ? ` · ${report.slice(0, 320)}` : ""} · ${verification}`;
-			})
-			.join("\n"),
-		tasks.flatMap(({ result }) => result?.refs ?? []),
-		tasks
-			.filter(({ outcome }) => outcome !== "succeeded")
-			.map(({ reason }) => reason),
+		report.summary,
+		tasks.flatMap((t) => t.result?.refs ?? []),
+		missing,
 	);
+	if (parent.audit && tasks.every((t) => t.outcome === "succeeded"))
+		parent.result.fulfilled = parent.audit.fulfilled;
+	if (report.answer) parent.result.answer = report.answer;
 	const workspaces = new Set(
 		tasks
 			.filter(({ proposal }) => proposal.mode === "edit")
@@ -200,6 +223,19 @@ function settleParent(host: SupervisionHost, db: Database, parent: Parent) {
 				0,
 				2_000,
 			);
+	}
+	if (!parent.goalScope && (status === "completed" || status === "partial")) {
+		parent.result.developmentSource = {
+			attemptId: parent.id,
+			projectId: parent.workspace.workspaceRef,
+			report:
+				tasks
+					.filter((t) => t.outcome === "succeeded")
+					.map((t) => t.proposal.title + " · " + t.reason)
+					.join("\n") || "依頼の確認が残っています。",
+			files: [],
+			supervision: { remaining: parent.result.missing, checks: report.checks },
+		};
 	}
 	if (tasks.some(({ proposal }) => proposal.assignee))
 		parent.result.completionMessage = parent.result.summary;
@@ -325,7 +361,7 @@ export function reconcileInTransaction(
 				}
 			}
 			syncQuestions(currentHost, db, parent, now(), markNotice);
-			settleParent(currentHost, db, parent);
+			settleParent(currentHost, db, parent, schedule);
 		}
 	}
 	if (hash(parent) !== hash(prior)) save(db, parent, prior);
@@ -366,6 +402,10 @@ export function reconcileInTransaction(
 	}
 }
 function erase(parent: Parent) {
+	delete parent.requirements;
+	delete parent.corrections;
+	delete parent.repairQuote;
+	delete parent.audit;
 	parent.stop = null;
 	parent.source =
 		parent.source.origin === "goal"

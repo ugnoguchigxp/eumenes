@@ -98,7 +98,7 @@ function developmentReply(
 	if (content.startsWith("accepted:"))
 		return change === "revise"
 			? "確認への回答を記録し、同じ作品の修正依頼を受け付けました。"
-			: "前回の開発記録を引き継いで、同じ作品の作業を受け付けました。";
+			: "前回の開発記録を引き継いで、続きの作業を受け付けました。";
 	if (content === "recorded: held") return "確認を保留として記録しました。";
 	if (content === "recorded: confirmed")
 		return "この版の確認結果を記録しました。";

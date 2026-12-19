@@ -15,6 +15,7 @@ import {
 	controlDevelopment,
 	currentReview,
 	developmentContext,
+	developmentOperations,
 } from "./development-records";
 
 test("a review follows its saved report and preview, and one user answer reserves one correction", async () => {
@@ -284,6 +285,109 @@ test("a review follows its saved report and preview, and one user answer reserve
 		expect(
 			f.h.store.read((db) => developmentRecord(db, c.id, record.id)),
 		).toBeNull();
+	} finally {
+		await f.close();
+	}
+});
+
+test("resuming repository supervision uses the new message once and keeps old permissions in history only", async () => {
+	const f = await agendaFixture({ connectAssignments: true, routeWork: true });
+	try {
+		const deps = f.deps;
+		const c = createAgendaScope({
+			deps,
+			id: "ao",
+			epoch: 0,
+			now: () => f.now,
+			text: () => null,
+			kick: () => {},
+		});
+		const previous = "境界条件を編集して試験して。";
+		const user = { id: "resume", text: "昨日の未解決点を読むだけで。" };
+		await f.user("earlier", c.id, previous);
+		await f.user(user.id, c.id, user.text);
+		const captured = f.h.store.read((db) =>
+			f.h.memory!.referenceInputs.captureInTransaction(db, {
+				messageIds: ["earlier"],
+			}),
+		);
+		const toolchainId = "development-supervision.request";
+		const id = "boundary-note";
+		await f.h.store.write((db) =>
+			saveDevelopmentRecord(db, {
+				id,
+				conversationId: c.id,
+				scope: c.scope,
+				projectId: "repo",
+				at: f.now,
+				origin: {
+					itemId: "a1",
+					toolchainId,
+					revisionId: "toolchain:" + toolchainId + "@1",
+					title: "開発監督",
+					references: [],
+					source: {
+						conversationId: c.id,
+						messageId: "earlier",
+						runId: "prior",
+						request: previous,
+						digest: "fixture",
+					},
+				},
+				request: previous,
+				result: {
+					requestId: "a1",
+					resultRef: "note:" + id,
+					resultRevision: "t1:0",
+				},
+				report: {
+					version: 1,
+					work: "時刻の比較を変更",
+					targetRevision: null,
+					remaining: ["終端の確認待ち"],
+					checks: [
+						{
+							scope: "回帰",
+							status: "unknown",
+							source: "unavailable",
+							evidenceRefs: [],
+						},
+					],
+				},
+				sources: [...captured.sources],
+			}),
+		);
+		expect(developmentOperations(deps, c)[0]?.work).toContain("終端の確認待ち");
+		expect(developmentOperations(deps, { ...c, id: "other" })).toEqual([]);
+		let count = 0;
+		const resume = () =>
+			controlDevelopment({
+				deps,
+				c,
+				ids: new Set([id]),
+				user,
+				runId: "current",
+				arguments: JSON.stringify({
+					id,
+					action: "continue",
+					request: user.text,
+				}),
+				assign(_db, request) {
+					count++;
+					expect(request.toolchainId).toBe(toolchainId);
+					expect(request.source).toMatchObject({
+						messageId: user.id,
+						request: user.text,
+					});
+					expect(request.request).toContain("終端の確認待ち");
+					expect(request.basisRefs).toEqual(["earlier"]);
+					expect(request.references).toEqual([]);
+					return { status: "accepted", id: "a2" };
+				},
+			});
+		expect((await resume()).content).toBe("accepted: a2");
+		expect((await resume()).content).toBe("accepted: a2");
+		expect(count).toBe(1);
 	} finally {
 		await f.close();
 	}
