@@ -19,7 +19,8 @@ function resultId(
 	entry: AssignmentRequest | AgendaAssignment,
 	request: string,
 ) {
-	const { source, revisionId, references, basisRefs, details } = entry;
+	const { source, revisionId, references, basisRefs, basisInputs, details } =
+		entry;
 	return (
 		"na" +
 		digest([
@@ -31,6 +32,7 @@ function resultId(
 			basisRefs ?? [],
 			references,
 			details ?? null,
+			...(basisInputs?.length ? [basisInputs] : []),
 		])
 	);
 }

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { normalize } from "eumenes-agency/agenda";
 import { sha256Hex } from "../../infrastructure/digest";
 import type { AgencyHostDeps } from "./host-types";
-import { recordPrefix, resolveReferences } from "./input";
+import { currentInput, recordPrefix, resolveReferences } from "./input";
 
 /** The public-research capability. The catalog and the user's settings are read again at admission. */
 export function researchRevision(
@@ -29,14 +29,24 @@ export function prepareResearch(
 	request: { text: string; refs: readonly string[]; delegatedTo?: string },
 	seen: readonly string[],
 	assignmentRevision?: string,
+	basisInputs: readonly string[] = [],
 ) {
 	const catalog = deps.state?.catalogInTransaction(db) ?? [];
 	const revisionId = assignmentRevision ?? researchRevision(deps, catalog);
 	const card = catalog.find((entry) => entry.revisionId === revisionId);
-	const { input: context, reason } = resolveReferences(deps, db, notes, [
-		...request.refs,
-		...seen,
-	]);
+	const { input: resolved, reason: invalidRefs } = resolveReferences(
+		deps,
+		db,
+		notes,
+		[...request.refs, ...seen],
+	);
+	const context = {
+		sources: [...new Set([...resolved.sources, ...basisInputs])],
+		complete: resolved.complete,
+	};
+	context.complete = currentInput(deps, db, context);
+	const reason =
+		invalidRefs ?? (context.complete ? undefined : "agency_reference_stale");
 	const policy = deps.settings.inTransaction(db).agency.actions;
 	const key = sha256Hex(
 		JSON.stringify([

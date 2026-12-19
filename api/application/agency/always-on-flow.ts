@@ -296,6 +296,7 @@ export async function startResearch(input: {
 				? (assignment.basisRefs ?? [])
 				: seenRefs(deps, c, input.now()),
 			assignment?.revisionId,
+			assignment?.basisInputs,
 		),
 	);
 	const discard = (held: AgendaResearchTicket | undefined) => {

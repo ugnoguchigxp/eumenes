@@ -98,6 +98,7 @@ export type AgendaAssignment = {
 	/** The user's words the request was made in: the toolchain takes the work as the user's, not the agency's. */
 	source: AssignmentSource;
 	basisRefs?: readonly string[];
+	basisInputs?: readonly string[];
 	details?: AssignmentDetails;
 	/**
 	 * The adapter whose registered screen the Web opens once the assignment has started (the user's own `delegate`
@@ -219,6 +220,7 @@ const snapshotSchema = z.strictObject({
 					digest: z.string().min(1),
 				}),
 				basisRefs: strings.optional(),
+				basisInputs: strings.optional(),
 				details: assignmentDetails.optional(),
 				adapterRef: z.string().min(1).optional(),
 			}),
@@ -260,7 +262,11 @@ export function isAgendaSnapshot(value: unknown): value is AgendaHostSnapshot {
 export const baseRef = (ref: string) => ref.replace(/:c\d+$/u, "");
 
 export const assignmentSources = (assignment: AgendaAssignment) => [
-	...new Set([assignment.source.messageId, ...(assignment.basisRefs ?? [])]),
+	...new Set([
+		assignment.source.messageId,
+		...(assignment.basisRefs ?? []),
+		...(assignment.basisInputs ?? []),
+	]),
 ];
 
 /** Every reference the checkpoint rests on (dependency registration and forgetting reach). */
