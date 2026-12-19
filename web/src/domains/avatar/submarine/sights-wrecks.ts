@@ -393,13 +393,14 @@ export function alien(c: Context) {
 					colour: [0.5, 0.58, 0.62],
 					glass: true,
 				});
-				out.put("cylinder", [0, d * 0.06, 0], [d * 0.3, d * 0.02, d * 0.3], {
+				// Standing just proud of the hull, so the hole shows through the broken glass.
+				out.put("cylinder", [0, d * 0.092, 0], [d * 0.3, d * 0.014, d * 0.3], {
 					colour: [0.1, 0.1, 0.11],
 				});
 				// A tear in the rim where it struck.
 				out.put(
 					"box",
-					[0, -d * 0.01, -d * 0.44],
+					[0, -d * 0.01, d * 0.44],
 					[d * 0.24, d * 0.09, d * 0.12],
 					{
 						turn: [0.3, 0, 0.1],
@@ -459,11 +460,11 @@ export function alien(c: Context) {
 		}
 		// Silt heaped against the low side, and growth on the hull.
 		for (let k = 0; k < 6; k++) {
-			const a = yaw + Math.PI / 2 + (k - 2.5) * 0.25;
+			const a = yaw - Math.PI / 2 + (k - 2.5) * 0.25;
 			const x = Math.cos(a) * d * 0.45;
 			const z = -Math.sin(a) * d * 0.45;
-			const s = between(next, 4, 8);
-			out.put("dome", [x, floor(x, z) - 0.3, z], [s * 1.6, s * 0.7, s], {
+			const s = between(next, 2, 3.5);
+			out.put("dome", [x, floor(x, z) - 0.3, z], [s * 1.8, s * 0.35, s], {
 				turn: [a, 0, 0],
 				colour: silt,
 			});
@@ -537,8 +538,8 @@ export function alien(c: Context) {
 		for (let k = 0; k < 5; k++) {
 			const x = (k - 2) * length * 0.18;
 			const z = length * 0.17 * (k % 2 ? 1 : -1);
-			const s = between(next, 4, 7);
-			out.put("dome", [x, floor(x, z) - 0.3, z], [s * 1.6, s * 0.6, s], {
+			const s = between(next, 2.5, 4);
+			out.put("dome", [x, floor(x, z) - 0.3, z], [s * 1.8, s * 0.35, s], {
 				turn: [next() * 6, 0, 0],
 				colour: silt,
 			});

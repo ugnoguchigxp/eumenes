@@ -31,8 +31,8 @@ function curtain(w: Writer, x: number, reach: number, lean: number) {
 	const start = w.positions.length / 3;
 	const tip = x - lean * 2;
 	for (const [px, py] of [
-		[x - 0.0015, -0.004],
-		[x + 0.0015, -0.004],
+		[x - 0.0025, -0.004],
+		[x + 0.0025, -0.004],
 		[tip, -reach],
 	] as const) {
 		w.positions.push(px, py, lean);

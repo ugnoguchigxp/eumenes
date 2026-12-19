@@ -40,8 +40,8 @@ import {
 
 const FOV = 55;
 /** The floor is a grid this wide, of this many cells a side, that follows the boat. */
-const GRID = 240;
-const CELLS = 160;
+const GRID = 320;
+const CELLS = 200;
 
 /** One frame of the voyage, as the scene draws it. */
 export type SeaFrame = {

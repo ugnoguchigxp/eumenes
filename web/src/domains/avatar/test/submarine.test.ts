@@ -179,7 +179,8 @@ test("every dive visits one sight: all eight in each round, never one twice in a
 		);
 	}
 	expect(shallow / list.length).toBeGreaterThan(0.15);
-	expect(shallow / list.length).toBeLessThan(0.45);
+	// Three of the eight sights lie only in the shallows and two may: about three in eight.
+	expect(shallow / list.length).toBeLessThan(0.5);
 	const more = dives(3, 120);
 	for (const d of more.filter((d) => d.sight.kind === "warship"))
 		warships.add(`${d.sight.variant}`).add(`pose${d.sight.pose}`);

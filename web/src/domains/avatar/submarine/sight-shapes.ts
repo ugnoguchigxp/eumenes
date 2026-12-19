@@ -22,14 +22,14 @@ const warshipLength = [150, 100, 120];
 const warshipBeam = [26, 11, 17];
 export const shapes: Record<SightKind, Shape> = {
 	city: {
-		// A city seen from far off: the boat keeps well away, looking up at its spires.
+		// A wide city looked down on: the boat glides high over its edge, above every roof.
 		half: () => 0,
-		distance: () => 100,
-		clearance: 14,
-		focus: 22,
-		flat: 64,
+		distance: () => 40,
+		clearance: 31,
+		focus: 2,
+		flat: 90,
 		mode: 0,
-		depth: { deep: [700, 1500] },
+		depth: { shallow: [70, 120] },
 	},
 	ancient: {
 		half: () => 26,

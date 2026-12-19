@@ -28,6 +28,8 @@ export const Glow = {
 	carvings: 2,
 	seams: 3,
 	lava: 4,
+	/** A round hall lit from within, its ribs dark, brightest low down. */
+	lantern: 5,
 } as const;
 
 export type Part = {

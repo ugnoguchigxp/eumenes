@@ -29,7 +29,7 @@ export type SightKind = (typeof sightKinds)[number];
 
 /** Where each sight can lie: in the shallows (above 600 m) or on the deep floor. */
 export const sightDepths: Record<SightKind, readonly ("shallow" | "deep")[]> = {
-	city: ["deep"],
+	city: ["shallow"],
 	ancient: ["shallow", "deep"],
 	abyss: ["deep"],
 	galleon: ["shallow", "deep"],

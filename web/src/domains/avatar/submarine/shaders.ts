@@ -130,7 +130,6 @@ vec3 skyAt(vec3 dir) {
 	return c;
 }
 
-/** The height of the waves, and its slope, at a point of the sea. */
 /**
  * The sea's height and slope at p: long swells under ever shorter chop, each wave moving at its
  * own deep-water speed. The footprint is how wide one pixel is there: waves much shorter than it
@@ -139,13 +138,19 @@ vec3 skyAt(vec3 dir) {
 vec3 waves(vec2 p, float footprint) {
 	float h = 0.0;
 	vec2 slope = vec2(0.0);
+	// Each wave turns 2.4 rad from the last; the turn, frequency and height step by constant
+	// factors, so no trigonometry or powers are needed to set up the next one.
+	vec2 dir = vec2(cos(1.3), sin(1.3));
+	mat2 turn = mat2(cos(2.4), sin(2.4), -sin(2.4), cos(2.4));
+	float freq = 0.3;
+	// The short waves are steep for their size: the surface is rough, not glassy.
+	float amp = 0.24;
 	for (int i = 0; i < 11; i++) {
-		float k = float(i);
-		float a = 1.3 + k * 2.4;
-		vec2 dir = vec2(cos(a), sin(a));
-		float freq = 0.3 * pow(1.55, k);
-		// The short waves are steep for their size: the surface is rough, not glassy.
-		float amp = 0.24 / pow(1.47, k);
+		if (i > 0) {
+			dir = turn * dir;
+			freq *= 1.55;
+			amp /= 1.47;
+		}
 		float wavelength = 6.2832 / freq;
 		float seen = clamp(wavelength / (footprint * 6.0) - 1.0, 0.0, 1.0);
 		if (seen <= 0.0) break;
@@ -455,8 +460,18 @@ void main() {
 		float spokes = smoothstep(0.965, 1.0, abs(sin(atan(vLocal.z, vLocal.x) * 6.0)));
 		float lines = smoothstep(0.93, 0.99, abs(sin(vLocal.x * 0.9)));
 		mask = max(vSmall, max(rings, max(spokes * 0.7, lines * 0.6)));
-	} else if (pattern > 3.5) {
+	} else if (pattern > 3.5 && pattern < 4.5) {
 		mask = 0.55 + 0.45 * fbm2(vLocal.xz * 0.4 + vec2(uTime * 0.03, -uTime * 0.02), 11u);
+	} else if (pattern > 4.5) {
+		// A lit hall: twelve dark ribs from top to bottom, its light strongest low down, the
+		// cap dark.
+		vec3 q = normalize(vLocal);
+		float rib = smoothstep(0.9, 0.985, abs(cos(atan(q.z, q.x) * 6.0)));
+		float lower = 0.6 + 0.4 * (1.0 - smoothstep(-0.4, 0.7, q.y));
+		float cap = 1.0 - 0.75 * smoothstep(0.7, 0.92, q.y);
+		// Brighter than a lamp of its size: a whole hall full of light.
+		mask = (1.0 - rib * 0.85) * lower * cap * 1.4;
+		pulse = 1.0;
 	}
 	vec3 emit = vEmit * glow * mask * pulse;
 	vec3 colour = lightWater(vColour, n, vWorld, emit);
