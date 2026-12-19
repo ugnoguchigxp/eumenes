@@ -17,6 +17,7 @@ import type { CollaborationHost } from "../collaboration/collaboration-host";
 import {
 	executionNoticeResult,
 	isStandardExecutionSource,
+	isSupervisedExecutionSource,
 } from "../../domains/tool-runtime";
 import type { AgentRuntime } from "../../domains/agent-runtime";
 import { type Capabilities } from "../../domains/capabilities";
@@ -144,7 +145,7 @@ function configureWebNote(
 					db,
 					input,
 				);
-				return grant && grant.kind !== "claude"
+				return grant && !isDevelopmentGrant(grant)
 					? { deadline: grant.scope.deadline }
 					: null;
 			},
@@ -216,7 +217,12 @@ function configureClaudeCode(
 			},
 		},
 		controlSourceInTransaction: port.controlSourceInTransaction,
-		validReferenceInTransaction: port.validReferenceInTransaction,
+		validReferenceInTransaction(db, source, ref) {
+			const owner = isSupervisedExecutionSource(source)
+				? host.developmentSupervision?.parentSourceInTransaction(db, source)
+				: source;
+			return !!owner && port.validReferenceInTransaction(db, owner, ref);
+		},
 		validSourceInTransaction: port.validSourceInTransaction,
 		revokeInTransaction(db, eventId) {
 			host.dialogue.revokeExecutionNoticeInTransaction(db, eventId);
