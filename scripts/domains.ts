@@ -651,7 +651,11 @@ export const domains = {
 	},
 	projects: {
 		tier: 3,
-		integrationTests: ["api/application/projects/projects-http.test.ts"],
+		integrationTests: [
+			"api/application/projects/folders.test.ts",
+			"api/application/projects/projects-http.test.ts",
+			"api/application/projects/projects-through.test.ts",
+		],
 		backend: "api/domains/projects",
 		web: "web/src/domains/projects",
 		components: null,

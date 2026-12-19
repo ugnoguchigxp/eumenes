@@ -119,7 +119,15 @@ export function supervisionWorkspace(
 	workspaceRef = "eumenes",
 	executables: string[] = [process.execPath],
 	exclusive = false,
-): SupervisionHost["workspace"] {
+): SupervisionHost["workspace"] & {
+	registration(): {
+		workspaceRef: string;
+		targetRevision: string;
+		rootPath: string;
+		checkExecutables: string[];
+	} | null;
+	resolveScope(scope: SupervisionScope): SupervisionScope | null;
+} {
 	const root = realpathSync(checkout);
 	const checkExecutables = [
 		...new Set(executables.map((file) => realpathSync(file))),
@@ -231,19 +239,21 @@ export function supervisionWorkspace(
 			return null;
 		}
 	}
+	function registration() {
+		try {
+			return {
+				workspaceRef,
+				targetRevision: revision(),
+				rootPath: root,
+				checkExecutables,
+			};
+		} catch {
+			return null;
+		}
+	}
 	return {
-		inTransaction() {
-			try {
-				return {
-					workspaceRef,
-					targetRevision: revision(),
-					rootPath: root,
-					checkExecutables,
-				};
-			} catch {
-				return null;
-			}
-		},
+		registration,
+		inTransaction: registration,
 		resolveScope,
 		currentInTransaction(_db, scope, evidence) {
 			const frozen = resolveScope(scope);

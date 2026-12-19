@@ -72,6 +72,7 @@ export function createCheckSandbox(
 	options?: {
 		writablePaths?: readonly string[];
 		protectedPaths?: readonly string[];
+		projectPrivate?: boolean;
 		path?: string;
 		works?: {
 			runtime: string;
@@ -119,7 +120,9 @@ export function createCheckSandbox(
 		"(deny network*)",
 		"(deny file-write*)",
 		'(allow file-write-data (literal "/dev/null"))',
-		`(allow file-write* (subpath ${JSON.stringify(files)}))`,
+		...(options?.projectPrivate
+			? []
+			: [`(allow file-write* (subpath ${JSON.stringify(files)}))`]),
 		...writable.map(
 			(path) => `(allow file-write* (subpath ${JSON.stringify(path)}))`,
 		),
@@ -170,6 +173,12 @@ export function createCheckSandbox(
 			// Only the parent wrapper can write the exit-status file. The tested process
 			// and its descendants run inside the sandbox, with writes confined to files/.
 			const statusPath = join(temporary, `${crypto.randomUUID()}.status`);
+			if (options?.projectPrivate)
+				return {
+					statusPath,
+					stderrPath: undefined,
+					command: `umask 077; if { ${check}; } >/dev/null 2>&1; then eum_claude_check_exit_code=0; else eum_claude_check_exit_code=$?; fi; printf '%s\\n' "$eum_claude_check_exit_code" > ${shellQuote(statusPath)}; exit "$eum_claude_check_exit_code"`,
+				};
 			const stderrPath = statusPath + ".stderr";
 			return {
 				statusPath,
@@ -185,14 +194,15 @@ function prepareChecks(
 	workspace: string,
 	id: string,
 	works?: NonNullable<Parameters<typeof createCheckSandbox>[2]>["works"],
+	protectedPaths?: readonly string[],
 ) {
 	const commands = new Map<string, { check: ClaudeCheck; wrapped: string }>();
 	if (!checks.length) return { commands };
-	const sandbox = createCheckSandbox(
-		workspace,
-		id,
-		works ? { works } : undefined,
-	);
+	const sandbox = createCheckSandbox(workspace, id, {
+		works,
+		projectPrivate: protectedPaths !== undefined,
+		protectedPaths,
+	});
 	let unpin: (() => void) | undefined;
 	const cleanup = () => {
 		try {
@@ -220,6 +230,7 @@ export function supervisedTools(
 	spec: DelegatedStart,
 	workspace: string,
 	priorInputDigest?: string,
+	projectProtectedPaths?: readonly string[],
 ) {
 	const { authorization } = spec.supervised;
 	const { mode, targetRevision } = authorization;
@@ -274,6 +285,7 @@ export function supervisedTools(
 		workspace,
 		spec.id,
 		works ? { runtime: works, readable, executable } : undefined,
+		spec.projectRun ? (projectProtectedPaths ?? []) : undefined,
 	);
 	function toolRequest(
 		tool: string,

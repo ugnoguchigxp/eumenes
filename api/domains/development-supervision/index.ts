@@ -37,6 +37,12 @@ import { progressOf, rows } from "./views";
 
 export { migrations } from "./repository";
 export * from "./contracts";
+export {
+	projectSupervision,
+	projectTaskTerminal,
+	type ProjectRunRef,
+	type ProjectTaskRef,
+} from "./project-ledger";
 
 const log = getLogger("development-supervision");
 

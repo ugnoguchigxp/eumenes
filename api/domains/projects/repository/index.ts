@@ -13,7 +13,7 @@ type IntakeRow = {
 	conversationId: string;
 	digest: string;
 	body: string | null;
-	route: "pending" | "project" | "forgotten";
+	route: "pending" | "general" | "project" | "forgotten";
 	projectId: string | null;
 	requestedProjectId: string | null;
 	replyTo: string | null;
@@ -67,6 +67,116 @@ export function resolveIntake(
 		[ref.projectId, ref.messageId, owner, id],
 	);
 }
+export function resolveGeneral(db: Database, owner: string, id: string) {
+	const row = intake(db, owner, id);
+	if (
+		!row ||
+		row.requestedProjectId ||
+		(row.route !== "pending" && row.route !== "general")
+	)
+		throw new Error("project_revision_changed");
+	if (row.route === "pending")
+		db.run(
+			`UPDATE project_intake SET route = 'general', body = NULL
+		WHERE owner = ? AND id = ? AND route = 'pending'`,
+			[owner, id],
+		);
+}
+export function saveTurnAction(
+	db: Database,
+	owner: string,
+	id: string,
+	action: unknown,
+) {
+	db.run("INSERT INTO project_turn_actions VALUES(?,?,?)", [
+		owner,
+		id,
+		JSON.stringify(action),
+	]);
+}
+export function turnAction(db: Database, owner: string, id: string): unknown {
+	const row = db
+		.query<{ action: string }, [string, string]>(
+			"SELECT action FROM project_turn_actions WHERE owner=? AND intake_id=?",
+		)
+		.get(owner, id);
+	return row ? JSON.parse(row.action) : null;
+}
+
+export function sendResponse(
+	db: Database,
+	owner: string,
+	intakeId: string,
+	m: ProjectMessage,
+) {
+	insertMessage(db, m);
+	db.run(
+		`INSERT INTO project_turn_responses(owner, intake_id, message_id) VALUES(?, ?, ?)`,
+		[owner, intakeId, m.id],
+	);
+}
+export function response(db: Database, owner: string, intakeId: string) {
+	const row = db
+		.query<{ id: string }, [string, string]>(
+			"SELECT message_id AS id FROM project_turn_responses WHERE owner = ? AND intake_id = ?",
+		)
+		.get(owner, intakeId);
+	return row ? message(db, owner, row.id) : null;
+}
+export function turnIds(db: Database, owner: string, conversationId: string) {
+	return db
+		.query<{ id: string }, [string, string]>(
+			`SELECT id FROM project_intake WHERE owner = ? AND conversation_id = ? AND route = 'project'
+		 ORDER BY rowid DESC LIMIT 100`,
+		)
+		.all(owner, conversationId)
+		.map(({ id }) => id);
+}
+export function linkMessageDocument(
+	db: Database,
+	message: ProjectMessage,
+	versionId: string,
+) {
+	db.run(`INSERT INTO project_message_documents VALUES(?, ?, ?)`, [
+		message.id,
+		message.projectId,
+		versionId,
+	]);
+}
+export function displayedMessage(
+	db: Database,
+	message: ProjectMessage,
+): ProjectMessage {
+	const document = db
+		.query<{ document: string }, [string, string]>(
+			`SELECT v.document FROM project_message_documents m
+		 JOIN project_document_versions v ON v.project_id = m.project_id AND v.id = m.version_id
+		 WHERE m.message_id = ? AND m.project_id = ?`,
+		)
+		.get(message.id, message.projectId);
+	if (!document) return message;
+	const plan: ProjectVersion["payload"] = JSON.parse(document.document);
+	const conditions = plan.conditions
+		.map((condition) => `- ${condition.text}`)
+		.join("\n");
+	return {
+		...message,
+		text: `${plan.plan}\n\n確認する条件\n${conditions}\n\n${message.text}`,
+	};
+}
+
+export function contexts(db: Database, owner: string, id: string) {
+	return db
+		.query<ProjectRequest, [string, string]>(
+			`SELECT r.id, r.project_id AS projectId, r.input_id AS inputId, r.conversation_id AS conversationId,
+			r.contact_generation AS contactGeneration, r.presentation_id AS presentationId,
+			r.version_id AS versionId, r.previous_id AS previousId
+		 FROM project_requests r JOIN projects p ON p.id = r.project_id
+		 WHERE p.owner = ? AND r.conversation_id = ? ORDER BY r.rowid DESC LIMIT 8`,
+		)
+		.all(owner, id);
+}
+
 export function insertProject(
 	db: Database,
 	owner: string,
@@ -79,13 +189,14 @@ export function insertProject(
 }
 export function listProjects(db: Database, owner: string, query = "") {
 	return db
-		.query<ProjectSummary, [string, string]>(
+		.query<ProjectSummary, [string, string, string]>(
 			`
 		SELECT id, title, purpose, updated_at AS updatedAt
-		FROM projects WHERE owner = ? AND instr(lower(title || ' ' || purpose), lower(?)) > 0
+		FROM projects WHERE owner = ? AND (instr(lower(title || ' ' || purpose), lower(?)) > 0 OR
+			EXISTS(SELECT 1 FROM project_distillations d WHERE d.project_id=projects.id AND instr(lower(d.content), lower(?))>0))
 		ORDER BY updated_at DESC, id`,
 		)
-		.all(owner, query);
+		.all(owner, query, query);
 }
 export function readProject(db: Database, owner: string, id: string) {
 	return db
@@ -304,6 +415,11 @@ export function insertApproval(
 	);
 }
 export function eraseProject(db: Database, id: string) {
+	db.run(
+		`DELETE FROM project_turn_actions WHERE (owner,intake_id) IN
+		(SELECT owner,id FROM project_intake WHERE project_id=? OR requested_project_id=?)`,
+		[id, id],
+	);
 	db.run(
 		`UPDATE project_intake SET route = 'forgotten', digest = '', body = NULL, message_id = NULL, reply_to = NULL,
 		requested_project_id = NULL, project_id = NULL WHERE project_id = ? OR requested_project_id = ?`,

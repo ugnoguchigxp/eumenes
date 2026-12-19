@@ -15,6 +15,8 @@ export function appServices(s: Services) {
 		attitudeDataset: s.attitudeDataset,
 		conversation: s.conversation,
 		dialogue: s.dialogue,
+		projectDialogue: s.projectHost.dialogue,
+		projectDisplay: s.projectHost.dialogue.display,
 		projectModule: {
 			mount: (app: import("hono").Hono) =>
 				registerProjects(app, s.projects, CONVERSATION_DEFAULT_PRINCIPAL),

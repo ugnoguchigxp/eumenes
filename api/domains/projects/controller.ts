@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parseJsonBody, parseQuery } from "../../infrastructure/http";
 import { sseFrame, sseStream, SSE_HEADERS } from "../../infrastructure/sse";
 import type { Projects } from ".";
-import { conversationId, intakeInput } from "./contracts";
+import { conversationId, folderRegistration, intakeInput } from "./contracts";
 
 const querySchema = z.object({ q: z.string().trim().max(120).optional() });
 const outputQuery = z.object({
@@ -18,6 +18,7 @@ const moveInput = z.strictObject({
 	conversationId,
 	generation: z.number().int().nonnegative(),
 });
+const linkInput = z.strictObject({ makeDefault: z.boolean() });
 
 /** The application resolves the authenticated local principal, never a caller-supplied owner. */
 export function registerProjects(app: Hono, projects: Projects, owner: string) {
@@ -30,6 +31,31 @@ export function registerProjects(app: Hono, projects: Projects, owner: string) {
 		const input = parseQuery(c, querySchema);
 		if (!input.ok) return input.response;
 		return c.json(projects.workspace(owner, input.data.q));
+	});
+	app.post("/api/projects/folders", async (c) => {
+		const input = await parseJsonBody(c, folderRegistration);
+		if (!input.ok) return input.response;
+		return c.json(await projects.folders.register(owner, input.data), 201);
+	});
+	app.delete("/api/projects/folders/:folderId", async (c) => {
+		await projects.folders.retire(
+			owner,
+			c.req.param("folderId"),
+			new Date().toISOString(),
+		);
+		return c.body(null, 204);
+	});
+	app.put("/api/projects/:id/folders/:folderId", async (c) => {
+		const input = await parseJsonBody(c, linkInput);
+		if (!input.ok) return input.response;
+		const { id, folderId } = c.req.param();
+		await projects.folders.set(owner, id, folderId, input.data.makeDefault);
+		return c.body(null, 204);
+	});
+	app.delete("/api/projects/:id/folders/:folderId", async (c) => {
+		const { id, folderId } = c.req.param();
+		await projects.folders.unlink(owner, id, folderId);
+		return c.body(null, 204);
 	});
 	app.get("/api/projects/:id", (c) =>
 		c.json(projects.detail(owner, c.req.param("id"))),
@@ -73,7 +99,9 @@ export function registerProjects(app: Hono, projects: Projects, owner: string) {
 		if (!parsed.ok) return parsed.response;
 		const input = parsed.data;
 		await projects.stage(owner, input);
-		const message = await projects.settleProject(owner, input.requestId);
+		const message = await projects.settleProject(owner, input.requestId, {
+			folderId: input.folderId,
+		});
 		return c.json(message, 201);
 	});
 	app.post("/api/projects/:id/requests/:requestId/plan", async (c) =>

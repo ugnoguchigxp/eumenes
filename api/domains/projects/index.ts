@@ -5,30 +5,67 @@ import {
 	type ProjectMessage,
 	type ProjectRequest,
 	type ProjectSummary,
-	type ProjectVersion,
 } from "./contracts";
-import { digestOf, validatePlan } from "./plan";
+import { digestOf } from "./plan";
+import { createProjectPlanning } from "./planning";
 import { createProjectOutput, type Cursor, type OutputFrame } from "./output";
 import { createDecision } from "./decision";
 import type { Options } from "./ports";
+import { createProjectTurns } from "./turns";
+import { projectWorkflow } from "./workflow";
+import { createProjectFolders } from "./folders";
 import * as rows from "./repository";
 
 export { migrations } from "./repository/migrations";
 export { registerProjects } from "./controller";
 export { createProjectOutput } from "./output";
 export type { ActiveTask } from "./contracts";
+export type {
+	ApprovalInput,
+	ProjectPlan,
+	ProjectRequest,
+	ProjectVersion,
+} from "./contracts";
+export { projectPlan } from "./contracts";
+export type { ExecutionPort, PrivatePlanner } from "./ports";
+export type { ProjectFolderHost } from "./folders";
 
 const missing = () => new Error("project_not_found");
 const stale = () => new Error("project_revision_changed");
 
+function newRequest(
+	db: Database,
+	project: ProjectSummary,
+	input: {
+		conversationId: string;
+		intakeId: string;
+	},
+) {
+	const previousId = rows.requests(db, project.id)[0]?.id ?? null;
+	const request: ProjectRequest = {
+		id: crypto.randomUUID(),
+		projectId: project.id,
+		conversationId: input.conversationId,
+		inputId: input.intakeId,
+		contactGeneration: 0,
+		previousId,
+		presentationId: null,
+		versionId: null,
+	};
+	rows.insertRequest(db, request);
+	return request;
+}
 export function createProjects({
 	store,
 	planner,
 	execution,
+	folderHost,
 	output = createProjectOutput(),
 	now = Date.now,
 }: Options) {
 	const time = () => new Date(now()).toISOString();
+	const workflow = projectWorkflow(store, now);
+	const folders = createProjectFolders(store, folderHost, execution);
 	const canReadOutput = (
 		owner: string,
 		projectId: string,
@@ -83,36 +120,20 @@ export function createProjects({
 			return rows.stage(db, owner, value, digest, time());
 		});
 	}
-	function newRequest(
-		db: Database,
-		project: ProjectSummary,
-		input: {
-			conversationId: string;
-			intakeId: string;
-		},
-	) {
-		const previousId = rows.requests(db, project.id)[0]?.id ?? null;
-		const request: ProjectRequest = {
-			id: crypto.randomUUID(),
-			projectId: project.id,
-			conversationId: input.conversationId,
-			inputId: input.intakeId,
-			contactGeneration: 0,
-			previousId,
-			presentationId: null,
-			versionId: null,
-		};
-		rows.insertRequest(db, request);
-		return request;
-	}
 	return {
 		stage,
+		folders,
+		turns: createProjectTurns(store, now),
+		workflow,
 		settleProject(
 			owner: string,
 			intakeId: string,
 			selection: {
 				projectId?: string;
 				title?: string;
+				folderId?: string;
+				replyTo?: IntakeInput["replyTo"];
+				action?: unknown;
 			} = {},
 		) {
 			return store.write((db) => {
@@ -142,13 +163,22 @@ export function createProjects({
 				if (!projectId) rows.insertProject(db, owner, project);
 				const reply = row.replyTo
 					? intakeInput.shape.replyTo.parse(JSON.parse(row.replyTo))
-					: undefined;
+					: selection.replyTo;
 				const request = reply
 					? scope(db, owner, project.id, reply.requestId).request
 					: newRequest(db, project, {
 							conversationId: row.conversationId,
 							intakeId,
 						});
+				if (!reply && selection.folderId)
+					folders.use(
+						db,
+						owner,
+						project.id,
+						request.id,
+						selection.folderId,
+						!projectId,
+					);
 				if (
 					request.conversationId !== row.conversationId ||
 					(reply && request.contactGeneration !== reply.contactGeneration)
@@ -169,58 +199,20 @@ export function createProjects({
 					projectId: project.id,
 					messageId: message.id,
 				});
+				if (selection.action)
+					rows.saveTurnAction(db, owner, intakeId, selection.action);
 				return message;
 			});
 		},
-		async plan(
-			owner: string,
-			projectId: string,
-			requestId: string,
-			signal: AbortSignal,
-		) {
-			const captured = store.read((db) => {
-				const { project, request } = scope(db, owner, projectId, requestId);
-				if (!planner?.verifiedInTransaction(db))
-					throw new Error("project_planner_unverified");
-				const messages = rows
-					.conversationMessages(db, owner, request.conversationId)
-					.filter((message) => message.requestId === request.id);
-				const previous =
-					rows
-						.versions(db, projectId)
-						.find((v) => v.id === request.versionId) ?? null;
-				return { project, request, messages, previous };
-			});
-			const payload = validatePlan(await planner!.prepare(captured, signal));
-			return store.write((db) => {
-				signal.throwIfAborted();
-				const { request } = scope(db, owner, projectId, requestId);
-				if (
-					request.contactGeneration !== captured.request.contactGeneration ||
-					request.versionId !== captured.request.versionId ||
-					rows
-						.conversationMessages(db, owner, request.conversationId)
-						.filter((message) => message.requestId === request.id).length !==
-						captured.messages.length ||
-					!planner!.verifiedInTransaction(db)
-				)
-					throw stale();
-				if (rows.executionAccepted(db, request)) throw stale();
-				const version: ProjectVersion = {
-					id: crypto.randomUUID(),
-					projectId,
-					requestId,
-					previousId: request.versionId,
-					hash: digestOf(payload),
-					payload,
-				};
-				rows.insertVersion(db, version);
-				const presentationId = crypto.randomUUID();
-				rows.present(db, request, version.id, presentationId);
-				rows.touchProject(db, projectId, time());
-				return { version, presentationId };
-			});
-		},
+		plan: createProjectPlanning({
+			store,
+			planner,
+			folders,
+			folderHost,
+			scope,
+			workflow,
+			time,
+		}),
 		decide: createDecision(store, scope, execution, now),
 		moveContact(
 			owner: string,
@@ -269,12 +261,28 @@ export function createProjects({
 					requests: rows.requests(db, projectId),
 					versions: rows.versions(db, projectId),
 					messages: rows.projectMessages(db, projectId),
-					available: { planner: planner?.verifiedInTransaction(db) ?? false },
+					reports: workflow.reports(db, projectId),
+					handoff: workflow.distillationInTransaction(db, projectId),
+					available: {
+						planner: (() => {
+							const latest = rows.requests(db, projectId)[0];
+							const target =
+								latest && folders.selected(db, owner, projectId, latest.id);
+							return (
+								(!folderHost || !!target) &&
+								(planner?.verifiedInTransaction(db, target) ?? false)
+							);
+						})(),
+					},
 				};
 			});
 		},
 		conversation(owner: string, id: string) {
-			return store.read((db) => rows.conversationMessages(db, owner, id));
+			return store.read((db) =>
+				rows
+					.conversationMessages(db, owner, id)
+					.map((m) => rows.displayedMessage(db, m)),
+			);
 		},
 		workspace(owner: string, query?: string) {
 			return store.read((db) => {
@@ -284,6 +292,7 @@ export function createProjects({
 						({ id }) => execution?.activeInTransaction(db, id) ?? [],
 					),
 					projects: query ? rows.listProjects(db, owner, query) : projects,
+					...folders.view(db, owner),
 					plannerAvailable: planner?.verifiedInTransaction(db) ?? false,
 				};
 			});

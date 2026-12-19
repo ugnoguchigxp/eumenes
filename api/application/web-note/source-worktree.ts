@@ -46,6 +46,7 @@ export async function copySourceWorktree(
 	directory: string,
 	previous: ReadonlyMap<string, number>,
 	signal: AbortSignal,
+	allows = allowedSourcePath,
 ) {
 	const canonical = await realpath(root);
 	const listed = await git(
@@ -64,7 +65,10 @@ export async function copySourceWorktree(
 	);
 	const paths = new Set([
 		...previous.keys(),
-		...listed.toString().split("\0").filter(allowedSourcePath),
+		...listed
+			.toString()
+			.split("\0")
+			.filter((path) => allows(path)),
 	]);
 	if (paths.size > maxFiles) throw new Error("inspect_source_limit");
 	const current = new Map<string, number>();

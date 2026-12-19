@@ -4,10 +4,18 @@ import { parseJsonBody, parseQuery } from "../../../infrastructure/http";
 import { readBounded } from "../../../infrastructure/bounded-read";
 import { attachmentLimits } from "../contracts/attachments";
 import type { Hono } from "hono";
-import { historyReadInput, historySearchInput } from "../contracts";
+import {
+	historyReadInput,
+	historySearchInput,
+	type Conversation,
+} from "../contracts";
 import type { ConversationService } from "..";
 const uploadQuery = z.object({ requestId: z.uuid() });
-export function registerConversation(app: Hono, service: ConversationService) {
+export function registerConversation(
+	app: Hono,
+	service: ConversationService,
+	display?: (conversation: Conversation) => Conversation,
+) {
 	app.post(
 		"/api/conversations/:id/attachments",
 		limitConcurrency(2, "attachment_capacity"),
@@ -55,9 +63,11 @@ export function registerConversation(app: Hono, service: ConversationService) {
 			headers: { "Content-Type": result.mime, "Cache-Control": "no-store" },
 		});
 	});
-	app.get("/api/conversations/:id", (c) =>
-		c.json(service.get(c.req.param("id"), { includeDisplay: true })),
-	);
+	app.get("/api/conversations/:id", (c) => {
+		const value = service.get(c.req.param("id"), { includeDisplay: true });
+		c.header("Cache-Control", "no-store");
+		return c.json(display?.(value) ?? value);
+	});
 	function historyRoute<T>(
 		operation: string,
 		schema: z.ZodType<T>,

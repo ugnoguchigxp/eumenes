@@ -282,7 +282,10 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "queue_start", start: () => s.queue.start() },
 		{
 			name: "task_report_delivery_start",
-			start: () => reportDelivery.start?.(),
+			start: () => {
+				reportDelivery.start?.();
+				s.projectHost.start();
+			},
 		},
 		{ name: "world_start", start: () => s.world?.start() },
 		// After every recovery: the feed starts at the end of the outbox, so nothing from the past is read.
@@ -325,7 +328,10 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "agents", close: () => s.toolchain.agents.close() },
 		{
 			name: "development_supervision",
-			close: () => s.toolchain.developmentSupervision?.close(),
+			close: async () => {
+				await s.projectHost.close();
+				s.toolchain.developmentSupervision?.close();
+			},
 		},
 		{ name: "web_note", close: () => s.toolchain.webNote.close() },
 		{

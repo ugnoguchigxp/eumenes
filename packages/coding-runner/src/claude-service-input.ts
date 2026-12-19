@@ -1,5 +1,9 @@
 import type { ClaudeEngineInput, runClaudeExecution } from "./claude-engine";
-import type { ClaudeLease, ClaudeObservation, ClaudeStart } from "./claude-contracts";
+import type {
+	ClaudeLease,
+	ClaudeObservation,
+	ClaudeStart,
+} from "./claude-contracts";
 import type { hostBoot } from "./claude-host-boot";
 import {
 	supervisedTools,
@@ -44,6 +48,8 @@ export type StopTombstone = {
 	stopped: true;
 	supervised?: ClaudeStart["supervised"];
 	privateAuthorityDigest?: string;
+	projectRun?: ClaudeStart["projectRun"];
+	privateLease?: ClaudeLease;
 };
 
 export type Active = {
@@ -99,6 +105,7 @@ export function effectiveInput(
 			{ ...spec, supervised: spec.supervised },
 			workspace,
 			priorInputDigest,
+			input.protectedPaths,
 		);
 	if (authority?.checks.length && !input.tools.includes("Bash")) {
 		scope?.cleanup?.();

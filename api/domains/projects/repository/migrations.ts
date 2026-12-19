@@ -102,4 +102,112 @@ export const migrations: readonly Migration[] = [
 		CREATE INDEX project_messages_by_conversation ON project_messages(conversation_id, created_at);
 	`,
 	},
+	{
+		id: "projects/0003-conversation-turn",
+		after: ["projects/0002-approval-reply-order"],
+		sql: `
+		CREATE TABLE project_turn_responses (
+			owner TEXT NOT NULL, intake_id TEXT NOT NULL, message_id TEXT NOT NULL,
+			PRIMARY KEY(owner, intake_id),
+			FOREIGN KEY(owner, intake_id) REFERENCES project_intake(owner,id),
+			FOREIGN KEY(message_id) REFERENCES project_messages(id) ON DELETE CASCADE
+		);
+		CREATE TABLE project_message_documents (
+			message_id TEXT PRIMARY KEY REFERENCES project_messages(id) ON DELETE CASCADE,
+			project_id TEXT NOT NULL, version_id TEXT NOT NULL,
+			FOREIGN KEY(project_id, version_id) REFERENCES project_document_versions(project_id,id) ON DELETE CASCADE
+		);
+		`,
+	},
+	{
+		id: "projects/0004-project-observations",
+		after: ["projects/0003-conversation-turn"],
+		sql: `
+		CREATE TABLE project_questions (
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
+			execution_id TEXT NOT NULL, task_id TEXT NOT NULL, details TEXT NOT NULL, deadline INTEGER NOT NULL,
+			reply_id TEXT REFERENCES project_messages(id), delivery TEXT NOT NULL DEFAULT 'waiting',
+			FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE
+		);
+		CREATE INDEX project_questions_request ON project_questions(project_id,request_id,delivery);
+		CREATE TABLE project_task_evidence (
+			project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+			execution_id TEXT NOT NULL, receipt TEXT NOT NULL,
+			PRIMARY KEY(project_id,execution_id)
+		);
+		CREATE TABLE project_reports (
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE,
+			version_id TEXT NOT NULL, conversation_id TEXT NOT NULL, created_at TEXT NOT NULL,
+			status TEXT NOT NULL, body TEXT NOT NULL,
+			FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE,
+			FOREIGN KEY(project_id,version_id) REFERENCES project_document_versions(project_id,id) ON DELETE CASCADE
+		);
+		`,
+	},
+	{
+		id: "projects/0005-question-answers",
+		after: ["projects/0004-project-observations"],
+		// project_questions was empty when its answer columns came: it is recreated with them.
+		sql: `
+		DROP INDEX project_questions_request;
+		DROP TABLE project_questions;
+		CREATE TABLE project_questions (
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
+			execution_id TEXT NOT NULL, task_id TEXT NOT NULL, details TEXT NOT NULL, deadline INTEGER NOT NULL,
+			created_at TEXT NOT NULL, answered_at TEXT, automatic_answer TEXT, condition_id TEXT,
+			reply_id TEXT REFERENCES project_messages(id), delivery TEXT NOT NULL DEFAULT 'waiting',
+			FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE
+		);
+		CREATE INDEX project_questions_request ON project_questions(project_id,request_id,delivery);
+		`,
+	},
+	{
+		id: "projects/0005-distillation-work",
+		after: ["projects/0004-project-observations"],
+		sql: `
+ CREATE TABLE project_distillation_work (
+   report_id TEXT PRIMARY KEY REFERENCES project_reports(id) ON DELETE CASCADE,
+   due_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+ );
+ `,
+	},
+	{
+		id: "projects/0006-turn-actions",
+		after: [
+			"projects/0005-question-answers",
+			"projects/0005-distillation-work",
+		],
+		sql: `
+		CREATE TABLE project_turn_actions (
+			owner TEXT NOT NULL, intake_id TEXT NOT NULL, action TEXT NOT NULL,
+			PRIMARY KEY(owner,intake_id),
+			FOREIGN KEY(owner,intake_id) REFERENCES project_intake(owner,id)
+		);
+		`,
+	},
+	{
+		id: "projects/0007-folders",
+		after: ["projects/0006-turn-actions"],
+		sql: `
+		CREATE TABLE project_folders (
+			id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, root TEXT NOT NULL,
+			identity TEXT NOT NULL, retired_at TEXT
+		);
+		CREATE UNIQUE INDEX project_folders_active_path ON project_folders(owner,root) WHERE retired_at IS NULL;
+		CREATE UNIQUE INDEX project_folders_active_identity ON project_folders(owner,identity) WHERE retired_at IS NULL;
+		CREATE TABLE project_folder_links (
+			project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+			folder_id TEXT NOT NULL REFERENCES project_folders(id),
+			is_default INTEGER NOT NULL CHECK(is_default IN (0,1)),
+			PRIMARY KEY(project_id,folder_id)
+		);
+		CREATE UNIQUE INDEX project_folders_one_default ON project_folder_links(project_id) WHERE is_default=1;
+		CREATE TABLE project_request_folders (
+			project_id TEXT NOT NULL, request_id TEXT NOT NULL,
+			folder_id TEXT NOT NULL REFERENCES project_folders(id),
+			PRIMARY KEY(project_id,request_id),
+			FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE
+		);
+		`,
+	},
 ];

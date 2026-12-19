@@ -51,5 +51,13 @@ export function validatePlan(raw: unknown): ProjectPlan {
 			if (task.after.every((id) => visited.has(id))) visited.add(task.id);
 	}
 	if (visited.size !== tasks.size) throw new Error("project_plan_invalid");
+	for (const item of plan.questionAnswers ?? []) {
+		if (
+			!tasks.get(item.taskId)?.conditions.includes(item.conditionId) ||
+			!item.options.includes(item.value) ||
+			!unique(item.options)
+		)
+			throw new Error("project_plan_invalid");
+	}
 	return plan;
 }

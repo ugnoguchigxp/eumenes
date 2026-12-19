@@ -4,6 +4,9 @@ import { useRef, useState } from "react";
 import type { EumenesClient } from "../../../../client";
 import { ApiError } from "../../../../client/transport";
 import { ProjectOutput } from "./output";
+import { ProjectHistory, ProjectList } from "./history";
+import { ProjectTasks } from "./tasks";
+import { ProjectFolders, ProjectFolderLinks } from "./folders";
 import "./workspace.css";
 
 const errors: Record<string, string> = {
@@ -11,6 +14,11 @@ const errors: Record<string, string> = {
 	project_revision_changed:
 		"プロジェクトが更新されました。内容を確認してからもう一度操作してください。",
 	project_planner_unverified: "保存条件を確認できた計画用 Codex がありません。",
+	project_folder_invalid:
+		"登録できる Git リポジトリの絶対パスを入力してください。",
+	project_folder_unavailable: "このフォルダーは利用できません。",
+	project_folder_busy:
+		"このフォルダーに関連するタスクが終了してから操作してください。",
 };
 const humanError = (err: unknown) =>
 	err instanceof ApiError
@@ -25,6 +33,7 @@ export function ProjectWorkspace({
 	conversationId: string;
 }) {
 	const [query, setQuery] = useState("");
+	const [folderId, setFolderId] = useState<string | null>(null);
 	const [projectId, setProjectId] = useState<string | null>(null);
 	const [executionId, setExecutionId] = useState<string | null>(null);
 	const [text, setText] = useState("");
@@ -33,6 +42,7 @@ export function ProjectWorkspace({
 	const receipt = useRef<{
 		text: string;
 		projectId: string | null;
+		folderId: string | null;
 		id: string;
 	} | null>(null);
 	const workspace = useQuery({
@@ -46,13 +56,49 @@ export function ProjectWorkspace({
 		enabled: !!projectId,
 	});
 	const latest = detail.data?.requests[0];
-	const opened = workspace.data?.active.find(
+	const folders = workspace.data?.folders ?? [];
+	const links = workspace.data?.folderLinks ?? [];
+	const folder = folders.find(({ id }) => id === folderId);
+	const projectLinks = links.filter((link) => link.projectId === projectId);
+	const visibleInFolder = (id: string) =>
+		!folder ||
+		links.some((link) => link.folderId === folder.id && link.projectId === id);
+	const visibleTasks = workspace.data?.active.filter(
+		(task) =>
+			(!projectId || task.projectId === projectId) &&
+			visibleInFolder(task.projectId) &&
+			(!folder ||
+				!task.workspaceRef?.startsWith("folder:") ||
+				task.workspaceRef === `folder:${folder.id}`),
+	);
+	const opened = visibleTasks?.find(
 		(task) => task.executionId === executionId && executionId,
 	);
 	function select(id: string | null) {
 		setProjectId(id);
+		setExecutionId(null);
 		setText("");
 		setNotice("");
+	}
+	function openFolder(id: string | null) {
+		setFolderId(id);
+		select(null);
+	}
+	async function manageFolder(operation: () => Promise<void>, success: string) {
+		setPending(true);
+		setNotice("");
+		try {
+			await operation();
+			await workspace.refetch();
+			if (projectId) await detail.refetch();
+			setNotice(success);
+			return true;
+		} catch (error) {
+			setNotice(humanError(error));
+			return false;
+		} finally {
+			setPending(false);
+		}
 	}
 	async function submit() {
 		if (!text.trim() || pending) return;
@@ -62,18 +108,21 @@ export function ProjectWorkspace({
 			const body = text.trim();
 			const saved = receipt.current;
 			const requestId =
-				saved?.text === body && saved.projectId === projectId
+				saved?.text === body &&
+				saved.projectId === projectId &&
+				saved.folderId === folderId
 					? saved.id
 					: (receipt.current = {
 							text: body,
 							projectId,
+							folderId,
 							id: crypto.randomUUID(),
 						}).id;
 			const result = await client.projects.submit({
 				requestId,
 				conversationId,
 				text: body,
-				...(projectId ? { projectId } : {}),
+				...(projectId ? { projectId } : folder ? { folderId: folder.id } : {}),
 			});
 			receipt.current = null;
 			setProjectId(result.projectId);
@@ -118,37 +167,44 @@ export function ProjectWorkspace({
 	}
 	return (
 		<div className="projects-workspace">
-			<section aria-label="アクティブタスク">
-				<h2>アクティブタスク</h2>
-				{workspace.isPending ? (
-					<p>読み込み中です。</p>
-				) : workspace.isError ? (
-					<p role="alert">タスク一覧を取得できません。</p>
-				) : !workspace.data.active.length ? (
-					<p>実行中のタスクはありません。</p>
-				) : (
-					<ul>
-						{workspace.data.active.map((task) => (
-							<li key={`${task.requestId}:${task.taskId}`}>
-								<Button
-									variant="ghost"
-									disabled={!task.executionId}
-									aria-pressed={
-										!!task.executionId && task.executionId === executionId
-									}
-									onClick={() => setExecutionId(task.executionId)}
-								>
-									{task.projectTitle} · {task.label} ·{" "}
-									{task.assignee === "claude-code"
-										? "Claude Code"
-										: "Codex CLI"}{" "}
-									· {task.status}
-								</Button>
-							</li>
-						))}
-					</ul>
-				)}
-			</section>
+			<div className="projects-navigation">
+				<ProjectFolders
+					folders={folders}
+					folder={folder}
+					disabled={pending}
+					open={openFolder}
+					register={(root) =>
+						manageFolder(async () => {
+							const created = await client.projects.registerFolder({ root });
+							openFolder(created.id);
+						}, "フォルダーを登録しました。")
+					}
+					retire={(id) =>
+						void manageFolder(async () => {
+							await client.projects.retireFolder(id);
+							openFolder(null);
+						}, "フォルダーの登録を解除しました。")
+					}
+				/>
+				<ProjectList
+					projects={
+						workspace.data?.projects.filter(({ id }) => visibleInFolder(id)) ??
+						[]
+					}
+					query={query}
+					queryChanged={setQuery}
+					projectId={projectId}
+					select={select}
+					disabled={pending}
+				/>
+			</div>
+			<ProjectTasks
+				tasks={visibleTasks ?? []}
+				loading={workspace.isPending}
+				error={workspace.isError}
+				executionId={executionId}
+				select={setExecutionId}
+			/>
 			{opened?.executionId && (
 				<ProjectOutput
 					key={opened.executionId}
@@ -158,45 +214,37 @@ export function ProjectWorkspace({
 					label={opened.label}
 				/>
 			)}
-			<section aria-label="プロジェクト履歴">
-				<h2>プロジェクト履歴</h2>
-				<label>
-					検索{" "}
-					<input
-						type="search"
-						value={query}
-						maxLength={120}
-						onChange={(event) => setQuery(event.target.value)}
-					/>
-				</label>
-				<ul>
-					{workspace.data?.projects.map((item) => (
-						<li key={item.id}>
-							<Button
-								variant="ghost"
-								disabled={pending}
-								aria-pressed={projectId === item.id}
-								onClick={() => select(item.id)}
-							>
-								{item.title}
-							</Button>
-						</li>
-					))}
-				</ul>
-				<Button
-					variant="secondary"
-					disabled={pending}
-					onClick={() => select(null)}
-				>
-					新しいプロジェクト
-				</Button>
-			</section>
 			{projectId && detail.isError && (
 				<p role="alert">プロジェクトを取得できません。</p>
 			)}
 			{detail.data && (
 				<section aria-label="選択中のプロジェクト">
 					<h2>{detail.data.project.title}</h2>
+					<ProjectFolderLinks
+						key={projectId}
+						folders={folders}
+						links={projectLinks}
+						disabled={pending}
+						link={(id, makeDefault) =>
+							void manageFolder(
+								() =>
+									client.projects.linkFolder(
+										detail.data.project.id,
+										id,
+										makeDefault,
+									),
+								makeDefault
+									? "既定のフォルダーを更新しました。"
+									: "作業フォルダーを追加しました。",
+							)
+						}
+						unlink={(id) =>
+							void manageFolder(async () => {
+								await client.projects.unlinkFolder(detail.data.project.id, id);
+								if (folder?.id === id) openFolder(null);
+							}, "作業フォルダーの関連付けを解除しました。")
+						}
+					/>
 					{latest && latest.conversationId !== conversationId && (
 						<Button
 							variant="secondary"
@@ -213,15 +261,7 @@ export function ProjectWorkspace({
 							</li>
 						))}
 					</ul>
-					{detail.data.versions.map((version, index) => (
-						<details key={version.id}>
-							<summary>
-								設計と実装計画 第{detail.data.versions.length - index}版
-							</summary>
-							<p className="projects-text">{version.payload.design}</p>
-							<p className="projects-text">{version.payload.plan}</p>
-						</details>
-					))}
+					<ProjectHistory detail={detail.data} />
 					{latest && detail.data.available.planner && (
 						<Button
 							variant="secondary"
@@ -253,8 +293,12 @@ export function ProjectWorkspace({
 					要望を保存
 				</Button>
 			</form>
-			{workspace.data && !workspace.data.plannerAvailable && (
-				<p>計画用 Codex は、履歴を残さない実行経路の確認待ちです。</p>
+			{detail.data && latest && !detail.data.available.planner && (
+				<p>
+					{projectLinks.length
+						? "計画を作成するには、作業フォルダーと計画用 Codex の利用条件を確認してください。"
+						: "計画を作成するには、作業フォルダーを追加してください。"}
+				</p>
 			)}
 			{notice && <output>{notice}</output>}
 		</div>

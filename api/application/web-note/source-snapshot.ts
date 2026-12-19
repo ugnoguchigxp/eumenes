@@ -5,6 +5,8 @@ import { SENSITIVE_FILE_GLOBS } from "../../../packages/coding-runner/src/sdk-se
 const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const sourcePath =
 	/^(?:(?:api|cli|client|docs|packages|scripts|web\/src)\/.+\.(?:ts|tsx|js|mjs|css|md|toml|sql)|spec\/[^/]+\.md|AGENTS\.md|README\.md)$/u;
+const projectSourcePath =
+	/(?:\.(?:[cm]?[jt]sx?|vue|svelte|css|scss|html|md|rst|toml|sql|py|rs|go|java|kt|swift|rb|php|cs|c|cc|cpp|h|hpp|sh|fish|exs?|elm|lua|dart|graphql|proto)|(?:^|\/)(?:Makefile|Dockerfile|package\.json|tsconfig\.json|go\.mod))$/u;
 const excludedPart =
 	/^(?:\.|node_modules$|dist$|testdata$|fixtures?$|secrets?$|credentials?$)/iu;
 // eslint-disable-next-line no-control-regex -- Git filenames with control characters are unsafe to cite.
@@ -17,14 +19,16 @@ export const maxSourceBytes = 32 * 1024 * 1024;
 export const maxFileBytes = 512 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-export function allowedSourcePath(path: string) {
+export function allowedSourcePath(path: string, pattern = sourcePath) {
 	return (
-		sourcePath.test(path) &&
+		pattern.test(path) &&
 		!unsafeCitationPath.test(path) &&
 		!path.split("/").some((part) => !part || excludedPart.test(part)) &&
 		!sensitivePaths.some((glob) => glob.match(path))
 	);
 }
+export const allowedProjectSourcePath = (path: string) =>
+	allowedSourcePath(path, projectSourcePath);
 
 export function sourceLines(content: Buffer) {
 	if (content.includes(0)) return null;
@@ -94,6 +98,7 @@ export async function copySourceSnapshot(
 	directory: string,
 	commit: string,
 	signal: AbortSignal,
+	allows = allowedSourcePath,
 ) {
 	if (!commitPattern.test(commit))
 		throw new Error("inspect_source_git_unavailable");
@@ -112,7 +117,7 @@ export async function copySourceSnapshot(
 			entry.slice(0, tab),
 		);
 		const path = entry.slice(tab + 1);
-		if (!fields || !allowedSourcePath(path)) continue;
+		if (!fields || !allows(path)) continue;
 		const size = Number(fields[2]);
 		if (size > maxFileBytes) throw new Error("inspect_source_limit");
 		entries.push({ path, hash: fields[1]!, size });

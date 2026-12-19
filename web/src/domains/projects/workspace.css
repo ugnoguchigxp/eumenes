@@ -28,3 +28,26 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+.projects-navigation {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: 1.25rem;
+}
+.projects-folders li {
+	overflow-wrap: anywhere;
+}
+.projects-folder-location {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-block: 0.5rem;
+}
+.projects-folder-location code {
+	overflow-wrap: anywhere;
+}
+.projects-folders input {
+	display: block;
+	width: min(100%, 26rem);
+	margin-block: 0.25rem 0.5rem;
+}

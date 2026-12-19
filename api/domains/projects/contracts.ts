@@ -6,12 +6,28 @@ export const intakeInput = z.strictObject({
 	conversationId,
 	text: z.string().trim().min(1).max(4000),
 	projectId: z.uuid().optional(),
+	folderId: z.uuid().optional(),
 	replyTo: z
 		.strictObject({
 			requestId: z.uuid(),
 			contactGeneration: z.number().int().nonnegative(),
 		})
 		.optional(),
+});
+export const folderRegistration = z.strictObject({
+	root: z.string().trim().min(1).max(4096),
+	name: z.string().trim().min(1).max(120).optional(),
+});
+export const projectFolder = z.object({
+	id: z.uuid(),
+	name: z.string(),
+	root: z.string(),
+	available: z.boolean(),
+});
+export const projectFolderLink = z.object({
+	projectId: z.uuid(),
+	folderId: z.uuid(),
+	isDefault: z.boolean(),
 });
 export type IntakeInput = z.infer<typeof intakeInput>;
 export type Route = "pending" | "general" | "project";
@@ -51,6 +67,18 @@ export const projectPlan = z.strictObject({
 		.array(z.strictObject({ id: key, text }))
 		.min(1)
 		.max(50),
+	questionAnswers: z
+		.array(
+			z.strictObject({
+				taskId: key,
+				conditionId: key,
+				prompt: z.string().min(1).max(2000),
+				options: z.array(z.string().min(1).max(200)).min(1).max(16),
+				value: z.string().min(1).max(200),
+			}),
+		)
+		.max(30)
+		.optional(),
 	tasks: z
 		.array(
 			z.strictObject({
@@ -63,6 +91,10 @@ export const projectPlan = z.strictObject({
 				conditions: z.array(key).min(1).max(50),
 				readablePaths: paths,
 				writablePaths: paths,
+				checks: z
+					.array(z.array(z.string().min(1).max(300)).min(1).max(16))
+					.max(8)
+					.optional(),
 			}),
 		)
 		.min(1)
@@ -104,6 +136,7 @@ export const approvalInput = z.strictObject({
 export type ApprovalInput = z.infer<typeof approvalInput>;
 
 export type ActiveTask = {
+	workspaceRef?: string;
 	projectId: string;
 	requestId: string;
 	taskId: string;

@@ -15,13 +15,26 @@ export const authorityDigest = (supervised: ClaudeStart["supervised"]) =>
 /** Allowlist recovery metadata at the writer so future observation fields cannot leak. */
 export function persistedReceipt(receipt: Receipt): Receipt {
 	if (!receipt.spec.projectRun) return receipt;
-	const { id, workId, projectRun, generation, readOnly, deadline } = receipt.spec;
+	const { id, workId, projectRun, generation, readOnly, deadline } =
+		receipt.spec;
 	const { observation } = receipt;
 	const {
-		executionId, seq, state, managedExecutionStopped, eventCount, turns, answerReceipt,
+		executionId,
+		seq,
+		state,
+		managedExecutionStopped,
+		eventCount,
+		turns,
+		answerReceipt,
 	} = observation;
 	const safe: ClaudeObservation = {
-		executionId, seq, state, managedExecutionStopped, eventCount, turns, answerReceipt,
+		executionId,
+		seq,
+		state,
+		managedExecutionStopped,
+		eventCount,
+		turns,
+		answerReceipt,
 		canResume: false,
 	};
 	return {

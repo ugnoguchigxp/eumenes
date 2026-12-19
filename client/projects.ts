@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { intakeInput, projectPlan } from "../api/domains/projects/contracts";
+import {
+	folderRegistration,
+	intakeInput,
+	projectFolder,
+	projectFolderLink,
+	projectPlan,
+} from "../api/domains/projects/contracts";
 import { callJson, json, type Transport } from "./transport";
 import { readSse } from "./sse";
 
@@ -38,6 +44,7 @@ const version = z.object({
 });
 const task = z.object({
 	projectId: z.uuid(),
+	workspaceRef: z.string().optional(),
 	requestId: z.uuid(),
 	taskId: z.string(),
 	executionId: z.string().nullable(),
@@ -76,6 +83,8 @@ export function projectsClient(transport: Transport) {
 					z.object({
 						projects: z.array(project),
 						active: z.array(task),
+						folders: z.array(projectFolder).default([]),
+						folderLinks: z.array(projectFolderLink).default([]),
 						plannerAvailable: z.boolean(),
 					}),
 					`/api/projects?${new URLSearchParams({ q: query })}`,
@@ -89,6 +98,26 @@ export function projectsClient(transport: Transport) {
 						requests: z.array(request),
 						versions: z.array(version),
 						messages: z.array(message),
+						reports: z
+							.array(
+								z.object({
+									id: z.uuid(),
+									versionId: z.uuid(),
+									createdAt: z.string(),
+									status: z.enum(["completed", "remaining"]),
+									body: z.string(),
+								}),
+							)
+							.default([]),
+						handoff: z
+							.object({
+								body: z.string(),
+								sources: z.array(
+									z.object({ kind: z.string(), id: z.string() }),
+								),
+							})
+							.nullable()
+							.default(null),
 						available: z.object({ planner: z.boolean() }),
 					}),
 					projectPath(id),
@@ -96,6 +125,35 @@ export function projectsClient(transport: Transport) {
 				),
 			submit: (input: z.input<typeof intakeInput>) =>
 				callJson(transport, message, "/api/projects/intake", json(input)),
+			registerFolder: (input: z.input<typeof folderRegistration>) =>
+				callJson(
+					transport,
+					projectFolder,
+					"/api/projects/folders",
+					json(input),
+				),
+			async retireFolder(id: string) {
+				await transport.call(
+					`/api/projects/folders/${encodeURIComponent(id)}`,
+					{ method: "DELETE" },
+				);
+			},
+			async linkFolder(
+				projectId: string,
+				folderId: string,
+				makeDefault: boolean,
+			) {
+				await transport.call(
+					`${projectPath(projectId)}/folders/${encodeURIComponent(folderId)}`,
+					json({ makeDefault }, "PUT"),
+				);
+			},
+			async unlinkFolder(projectId: string, folderId: string) {
+				await transport.call(
+					`${projectPath(projectId)}/folders/${encodeURIComponent(folderId)}`,
+					{ method: "DELETE" },
+				);
+			},
 			plan: (id: string, requestId: string) =>
 				callJson(
 					transport,

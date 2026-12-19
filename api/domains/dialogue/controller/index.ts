@@ -10,13 +10,41 @@ import {
 	specialistCommandSchema,
 	specialistRetargetSchema,
 	type RunProgress,
+	type PublicSubmit,
+	type Run,
 } from "../contracts";
 import { parseJsonBody } from "../../../infrastructure/http";
 import { snapshotStream } from "../../../infrastructure/snapshot-stream";
 import { SSE_HEADERS } from "../../../infrastructure/sse";
-export function registerDialogue(app: Hono, service: DialogueService) {
+type RoutedIntake = {
+	submit(
+		input: PublicSubmit,
+		ordinary: DialogueService["submit"],
+	): Promise<Run>;
+	get(id: string): Run | null;
+	list(conversationId: string): Run[];
+};
+export function registerDialogue(
+	app: Hono,
+	service: DialogueService,
+	routed?: RoutedIntake,
+) {
 	app.get("/api/runs/:id/stream", (c) => {
 		const id = c.req.param("id");
+		const projected = routed?.get(id);
+		if (projected)
+			return c.body(
+				snapshotStream<RunProgress>(
+					(listener) => {
+						listener({ runId: id, status: projected.status, text: "" });
+						return () => {};
+					},
+					() => true,
+					c.req.raw.signal,
+				),
+				200,
+				SSE_HEADERS,
+			);
 		if (!service.get(id)) return c.json({ error: "not_found" }, 404);
 		return c.body(
 			snapshotStream<RunProgress>(
@@ -67,7 +95,10 @@ export function registerDialogue(app: Hono, service: DialogueService) {
 		return result ? c.json(result) : c.json({ error: "not_found" }, 404);
 	});
 	app.get("/api/conversations/:id/runs", (c) =>
-		c.json(service.list(c.req.param("id"))),
+		c.json([
+			...service.list(c.req.param("id")),
+			...(routed?.list(c.req.param("id")) ?? []),
+		]),
 	);
 	app.get("/api/conversations/:id/resources", (c) =>
 		c.json(service.conversationResources(c.req.param("id"))),
@@ -89,7 +120,12 @@ export function registerDialogue(app: Hono, service: DialogueService) {
 		const parsed = await parseJsonBody(c, publicSubmitSchema);
 		if (!parsed.ok) return parsed.response;
 		// A specialist turn still holds the work: the screen sends again when it is free.
-		return c.json(await service.submit(parsed.data), 202);
+		return c.json(
+			await (routed
+				? routed.submit(parsed.data, service.submit)
+				: service.submit(parsed.data)),
+			202,
+		);
 	});
 	app.post(
 		"/api/conversations/:conversationId/messages/:messageId/resubmit",
@@ -134,7 +170,8 @@ export function registerDialogue(app: Hono, service: DialogueService) {
 		);
 	});
 	app.get("/api/runs/:id", (c) => {
-		const run = service.get(c.req.param("id"));
+		const run =
+			routed?.get(c.req.param("id")) ?? service.get(c.req.param("id"));
 		return run ? c.json(run) : c.json({ error: "not_found" }, 404);
 	});
 	app.get("/api/runs/:id/context", (c) => {

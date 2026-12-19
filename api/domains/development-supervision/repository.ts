@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../infrastructure/sqlite";
 import type { Grant, Parent, Question } from "./state";
+import { projectSupervisionMigration } from "./project-ledger";
 
 export const migrations: readonly Migration[] = [
 	{
@@ -55,6 +56,7 @@ ALTER TABLE development_supervision_work ADD COLUMN owner_kind TEXT NOT NULL DEF
  CHECK(owner_kind IN ('conversation','goal'));
 `,
 	},
+	projectSupervisionMigration,
 ];
 
 function decode<T>(row: { data: string } | null): T | null {

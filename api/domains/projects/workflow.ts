@@ -1,0 +1,85 @@
+import type { Database } from "bun:sqlite";
+import * as rows from "./repository";
+import * as results from "./repository/results";
+import type { ProjectStore } from "./ports";
+
+export function projectWorkflow(store: ProjectStore, now: () => number) {
+	function material(
+		db: Database,
+		ref: { projectId: string; requestId: string; versionId: string },
+	) {
+		const request = rows.readRequest(db, ref.projectId, ref.requestId);
+		if (!request || request.versionId !== ref.versionId) return null;
+		const version = rows
+			.versions(db, ref.projectId)
+			.find((v) => v.id === ref.versionId && v.requestId === request.id);
+		const original = rows
+			.projectMessages(db, ref.projectId)
+			.find((m) => m.requestId === request.id && m.role === "user");
+		return version && original ? { request, version, original } : null;
+	}
+	return {
+		material,
+		questionInTransaction: results.saveQuestion,
+		pendingInTransaction: results.pendingQuestion,
+		questionForExecution: results.questionForExecution,
+		questionCountInTransaction: results.questionCount,
+		closeQuestionInTransaction: results.closeQuestion,
+		deliveredAnswersInTransaction: results.deliveredAnswers,
+		recordEvidenceInTransaction: results.resultEvidence,
+		evidenceInTransaction: results.evidenceOf,
+		automaticAnswersInTransaction: results.automaticAnswers,
+		answer(owner: string, input: Parameters<typeof results.answerQuestion>[2]) {
+			return store.write((db) =>
+				results.answerQuestion(db, owner, input, now()),
+			);
+		},
+		cancel(
+			owner: string,
+			input: Parameters<typeof results.answerQuestion>[2],
+			stop: (db: Database, projectId: string, requestId: string) => boolean,
+		) {
+			return store.write((db) => {
+				const request = rows.readRequest(db, input.projectId, input.requestId);
+				const reply = rows.message(db, owner, input.replyId);
+				if (
+					!request ||
+					!reply ||
+					reply.requestId !== request.id ||
+					reply.conversationId !== request.conversationId ||
+					input.conversationId !== request.conversationId ||
+					input.contactGeneration !== request.contactGeneration
+				)
+					return false;
+				return stop(db, request.projectId, request.id);
+			});
+		},
+		finishInTransaction(
+			db: Database,
+			ref: Parameters<typeof material>[1],
+			data: {
+				complete: boolean;
+				body: string;
+			},
+		) {
+			const current = material(db, ref);
+			if (!current) return false;
+			results.saveReport(
+				db,
+				current.request,
+				ref.versionId,
+				data.complete ? "completed" : "remaining",
+				data.body,
+				new Date(now()).toISOString(),
+			);
+			return true;
+		},
+		reports: (db: Database, projectId: string) =>
+			results.reports(db, projectId),
+		conversationReports: (owner: string, conversationId: string) =>
+			store.read((db) =>
+				results.conversationReports(db, owner, conversationId),
+			),
+		distillationInTransaction: results.distillation,
+	};
+}

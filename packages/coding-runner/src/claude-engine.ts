@@ -150,9 +150,11 @@ export async function runClaudeExecution(
 			settingSources: [],
 			persistSession: !input.image && !input.projectPrivate,
 			resume: input.projectPrivate ? undefined : input.sessionId,
-			...(input.projectPrivate ? {
-				extraArgs: { "system-prompt-snapshot": "off", "safe-mode": null },
-			} : {}),
+			...(input.projectPrivate
+				? {
+						extraArgs: { "system-prompt-snapshot": "off", "safe-mode": null },
+					}
+				: {}),
 			model: input.model,
 			maxTurns: input.maxTurns,
 			sandbox: input.sandbox,

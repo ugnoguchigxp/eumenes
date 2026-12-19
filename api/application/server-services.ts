@@ -2,7 +2,7 @@ import { dirname, resolve } from "node:path";
 import { createSteeringInbox } from "eumenes-steer";
 import type { Capabilities } from "../domains/capabilities";
 import { createContinuityService } from "../domains/continuity";
-import { createProjects } from "../domains/projects";
+import { createProjectHost } from "./projects/host";
 import type { GoogleProvider } from "../domains/google-accounts";
 import {
 	REFERENCE_WINDOW_TOKENS,
@@ -302,7 +302,8 @@ export async function buildServices(
 		queue,
 	} = core;
 	const knowledge = buildKnowledgeService(core, config);
-	const projects = createProjects({ store });
+	const projectHost = createProjectHost(config, store, inference, conversation);
+	const { projects } = projectHost;
 	const scheduler = createScheduler(store, queue);
 	const timers = createTimers(
 		store,
@@ -370,6 +371,10 @@ export async function buildServices(
 			log,
 		});
 	toolchainCapabilities = toolchain.capabilities;
+	projectHost.register(
+		sharedWorkspace,
+		goalWorkspaces.runnerWorkspaces().map(({ root }) => root),
+	);
 	const enabled = config.toolchainEnabled;
 	const media = buildMedia(config, {
 		core,
@@ -525,6 +530,7 @@ export async function buildServices(
 		knowledge,
 		liveVoice,
 		projects,
+		projectHost,
 		store,
 		changes,
 		unsubscribeCommits: core.unsubscribeCommits,

@@ -216,6 +216,7 @@ export const claudeRequest = z.discriminatedUnion("operation", [
 		operationId: z.uuid(),
 		supervised: claudeDelegatedRun.optional(),
 		projectRun: projectRunRef.optional(),
+		projectLease: claudeLease.optional(),
 	}),
 	z.strictObject({
 		operation: z.literal("reply"),

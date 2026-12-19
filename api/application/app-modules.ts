@@ -121,6 +121,8 @@ export type AppServices = {
 	};
 	dotsModule?: AppModule;
 	projectModule?: AppModule;
+	projectDialogue?: Parameters<typeof registerDialogue>[2];
+	projectDisplay?: Parameters<typeof registerConversation>[2];
 	knowledge?: Knowledge;
 	capabilities?: Capabilities;
 	searchCheck?: import("./toolchain/toolchain-search-check").SearchCheck;
@@ -351,8 +353,11 @@ export function appModules(services: AppServices): AppModule[] {
 		},
 		s.memory && { mount: (app) => registerMemory(app, s.memory!) },
 		s.steward && { mount: (app) => registerSteward(app, s.steward!) },
-		{ mount: (app) => registerConversation(app, s.conversation) },
-		{ mount: (app) => registerDialogue(app, s.dialogue) },
+		{
+			mount: (app) =>
+				registerConversation(app, s.conversation, s.projectDisplay),
+		},
+		{ mount: (app) => registerDialogue(app, s.dialogue, s.projectDialogue) },
 		{ mount: (app) => registerVoiceDialogue(app, s.voice) },
 		{ mount: (app) => registerQueue(app, s.queue) },
 		{ mount: (app) => registerScheduler(app, s.scheduler) },

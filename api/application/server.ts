@@ -124,7 +124,18 @@ async function main() {
 			],
 		});
 		await gate.step(() => {
-			listening.reload({ fetch: app.fetch });
+			listening.reload({
+				fetch(request, server) {
+					const path = new URL(request.url).pathname;
+					if (
+						request.method === "POST" &&
+						(path === "/api/runs" ||
+							/^\/api\/projects\/[^/]+\/requests\/[^/]+\/plan$/.test(path))
+					)
+						server.timeout(request, 130);
+					return app.fetch(request);
+				},
+			});
 		});
 		if (stopping) return;
 		log.info("server.ready");

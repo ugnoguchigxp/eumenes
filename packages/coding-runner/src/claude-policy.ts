@@ -213,6 +213,7 @@ export function createDefaultClaudePrepare(config: ClaudeDaemonConfig): {
 			deadline: spec.deadline,
 			maxTurns: spec.maxTurns,
 			tools,
+			protectedPaths,
 			...(image && spec.image
 				? { image: { ...image, digest: spec.image.digest } }
 				: {}),

@@ -48,8 +48,38 @@ test("task selection starts one read-only stream and discards output when switch
 		identity: "fixture",
 		projects: {
 			workspace: async () => ({
-				projects: [],
-				active: rows,
+				projects: [
+					{ id: projectId, title: "履歴" },
+					{ id: "other-project", title: "他の案件" },
+				],
+				folders: [
+					{
+						id: "folder-a",
+						name: "履歴フォルダー",
+						root: "/projects/history",
+						available: true,
+					},
+					{
+						id: "folder-b",
+						name: "別のフォルダー",
+						root: "/projects/other",
+						available: true,
+					},
+				],
+				folderLinks: [
+					{ projectId, folderId: "folder-a", isDefault: true },
+					{ projectId: "other-project", folderId: "folder-b", isDefault: true },
+				],
+				active: [
+					...rows,
+					{
+						...rows[0],
+						projectId: "other-project",
+						projectTitle: "他の案件",
+						label: "他のタスク",
+						executionId: "other-run",
+					},
+				],
 				plannerAvailable: false,
 			}),
 			output,
@@ -64,7 +94,13 @@ test("task selection starts one read-only stream and discards output when switch
 			<ProjectWorkspace client={client} conversationId="another-conversation" />
 		</QueryClientProvider>,
 	);
-	fireEvent.click(await screen.findByRole("button", { name: /Claude Code/ }));
+	expect(
+		await screen.findByRole("button", { name: /他のタスク/ }),
+	).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "履歴フォルダー" }));
+	expect(screen.queryByRole("button", { name: /他のタスク/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: "他の案件" })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
 	await waitFor(() => expect(listeners.has("first-run")).toBe(true));
 	listeners.get("first-run")!.update({
 		type: "line",
@@ -92,4 +128,10 @@ test("task selection starts one read-only stream and discards output when switch
 	expect(await screen.findByText("SECOND_ONLY")).toBeTruthy();
 	expect(screen.queryByText("FIRST_ONLY")).toBeNull();
 	expect(screen.queryByText("LATE_FIRST")).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "別のフォルダー" }));
+	await waitFor(() =>
+		expect(listeners.get("second-run")?.signal.aborted).toBe(true),
+	);
+	expect(screen.queryByText("SECOND_ONLY")).toBeNull();
+	expect(screen.getByRole("button", { name: /他のタスク/ })).toBeTruthy();
 });
