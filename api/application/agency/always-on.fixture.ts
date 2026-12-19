@@ -414,16 +414,23 @@ export async function agendaFixture(
 					Object.is(request.schema, followUpPlanSchema)
 				) {
 					const withReview = Object.is(request.schema, followUpPlanSchema);
-					const { followUp = null, ...plainValue } = (value ?? {}) as Record<
+					const { assessment = null, ...plainValue } = (value ?? {}) as Record<
 						string,
 						unknown
 					>;
+					const { followUp = null } = plainValue;
+					if (withReview) delete plainValue.followUp;
 					// Some scripts already declare public/work. Preserve that decision on the extended wire too.
-					if (withReview) value = { ...plainValue, followUp };
-					const plain = planSchema.safeParse(withReview ? plainValue : value);
+					value = {
+						...plainValue,
+						assessment,
+						...(withReview ? { followUp } : {}),
+					};
+					const plain = planSchema.safeParse(plainValue);
 					if (plain.success)
 						value = {
 							...plain.data,
+							assessment,
 							...(withReview ? { followUp } : {}),
 							add: plain.data.add.map((item) => ({
 								...item,

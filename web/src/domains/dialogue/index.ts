@@ -12,3 +12,4 @@ export {
 	useSpecialistRetarget,
 	useSpecialistSession,
 } from "./hooks/specialist";
+export { AgendaActivity } from "./AgendaActivity";

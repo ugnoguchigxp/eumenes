@@ -85,7 +85,7 @@ export function useWorkspace({
 		if (!inboxCount) return;
 		addSavedImages(useRecognitionChatInbox.getState().take());
 	}, [inboxCount, addSavedImages]);
-	useAssignmentArtifacts(client, "main", openByAdapter);
+	const agenda = useAssignmentArtifacts(client, "main", openByAdapter);
 	const openClaudeCode = useCallback(() => {
 		void openById("terminals.workspace");
 	}, [openById]);
@@ -330,6 +330,7 @@ export function useWorkspace({
 		...historyScroll,
 		conversation,
 		thoughts,
+		agenda,
 		debugMode,
 		debugDiagnostics,
 		runs,

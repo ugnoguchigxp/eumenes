@@ -176,12 +176,19 @@ test.each(["scheduled", "dig", "decline"] as const)(
 			await f.advance(1);
 			expect(stats().reviewed).toBe(1);
 			expect(lines()).toHaveLength(mode === "decline" ? 0 : 1);
-			await pass(320000);
+			// The displayed line awaits the browser reading it for up to three seconds.
+			await pass(4000);
+			const afterReview = stats().plans;
+			const next = f.host.status("ao").agenda!.nextPlanAt!;
+			expect(next).toBe(due + 300000);
+			await pass(next - f.now - 1);
+			expect(stats().plans).toBe(afterReview);
+			await pass(1);
+			expect(stats().plans).toBe(afterReview + 1);
 			expect(stats().reviewed).toBe(1);
 			expect(stats().requested).toBe(1);
-			expect(f.host.status("ao").agenda!.nextPlanAt!).toBeGreaterThan(
-				f.now + 3000000,
-			);
+			expect(lines()).toHaveLength(mode === "decline" ? 0 : 1);
+			expect(f.host.status("ao").agenda!.nextPlanAt!).toBe(next + 300000);
 		} finally {
 			await f.close();
 		}
@@ -234,6 +241,28 @@ test.each([
 		}
 	},
 );
+test("a periodic plan does not consume or repeat a later dated review", async () => {
+	const { f, stats, lines, pass } = await trial("time", { delay: 780000 });
+	try {
+		const due = Math.floor((f.now + 774000) / 1000) * 1000;
+		const before = stats().plans;
+		await pass(620000);
+		expect(stats().plans).toBe(before + 2);
+		expect(stats().reviewed).toBe(0);
+		expect(lines()).toHaveLength(0);
+		expect(f.host.status("ao").agenda!.nextPlanAt).toBe(due);
+		await pass(due - f.now);
+		await f.advance(1);
+		expect(stats().reviewed).toBe(1);
+		expect(lines()).toHaveLength(1);
+		await pass(640000);
+		expect(stats().reviewed).toBe(1);
+		expect(lines()).toHaveLength(1);
+	} finally {
+		await f.close();
+	}
+});
+
 test("a matching plan revision supplies the time instead of five minutes", async () => {
 	const { f, stats, lines, pass } = await trial("time", { delay: 90000 });
 	try {

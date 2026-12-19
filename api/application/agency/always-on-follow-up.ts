@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { IDLE_PLAN_MS } from "eumenes-agency/agenda";
 import { planReference } from "./plan-reference";
 import type { Database } from "bun:sqlite";
 import type { InputContext } from "eumenes-agency";
@@ -11,6 +10,9 @@ import { scopeControl } from "./initiative-control";
 import type { AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 import type { FollowUp } from "./background-plan";
+
+// Lifetime of the evidence for a single review, independent of recurring planning.
+const REVIEW_LIFETIME_MS = 60 * 60_000;
 
 type Preview = NonNullable<
 	ReturnType<NonNullable<AgencyHostDeps["previewWorkInTransaction"]>>
@@ -77,13 +79,14 @@ function current(
 	);
 }
 
-export function reviewClock(c: AgendaScope) {
+export function planningClock(c: AgendaScope) {
 	const r = c.follow.pending;
+	const periodicPlanAt = c.thinking.nextAt;
 	return r &&
 		r.generation === c.generation &&
 		(r.request.kind !== "time" || c.visible())
-		? { reviewAt: r.at }
-		: {};
+		? { periodicPlanAt, reviewAt: r.at }
+		: { periodicPlanAt };
 }
 
 /** Called before a step. Remove expired evidence before it can reach the model. */
@@ -194,6 +197,15 @@ export function trackReview(
 		delete f.reviewing;
 	}
 	if (generation !== c.generation) return;
+	// Only the initial plan and its immediate dig may reserve the same user turn.
+	// An overdue idle clock says nothing about whether the turn is new.
+	if (
+		f.source &&
+		!f.request &&
+		out.plan?.call.code === "applied" &&
+		(out.plan.trigger !== "scheduled" || c.agent.nextPlanAt(out.at) !== out.at)
+	)
+		delete f.source;
 	if (
 		out.plan?.added.length ||
 		out.plan?.dropped.length ||
@@ -241,8 +253,8 @@ export function commitReview(
 		return;
 	delete f.source;
 	if (request.kind === "time" && !c.visible()) return;
-	const next = c.agent.nextPlanAt(now);
-	if (next === null) return;
+	if (c.agent.nextPlanAt(now, { busy: false, ...planningClock(c) }) === null)
+		return;
 	const state = deps.store.readSnapshot((db) => {
 		const input = referencedInput(
 			deps,
@@ -280,14 +292,13 @@ export function commitReview(
 			at,
 			generation: c.generation,
 			input,
-			until: out.at + IDLE_PLAN_MS,
+			until: out.at + REVIEW_LIFETIME_MS,
 			preview: found,
 			control,
 			ordinal,
 		};
 	});
 	if (!state) return;
-	// A dig already due can read the lookup immediately. Compare the timer with the idle deadline after that dig.
-	if (state.at >= (next > now ? next : state.until)) return;
+	if (state.at >= state.until) return;
 	f.pending = state;
 }

@@ -1,0 +1,406 @@
+diff --git a/package.json b/package.json
+index 1974e02..a95878a 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.26",
++	"version": "0.1.29",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index e3dd1ec..24d33aa 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -268,15 +268,32 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 	let forgetGeneration = 0;
+ 	const available = (refs: readonly string[]) =>
+ 		refs.every((ref) => !st.forgotten.has(ref));
++	const wakeAt = (now: number, host?: StepHost) => {
++		const periodic = host?.periodicPlanAt;
++		const idle =
++			periodic !== undefined && Number.isFinite(periodic)
++				? periodic
++				: Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) +
++					IDLE_PLAN_MS;
++		const at = host?.reviewAt;
++		if (
++			at === undefined ||
++			!Number.isFinite(at) ||
++			host?.speechStopped ||
++			host?.busy ||
++			host?.promisedOnly ||
++			paused(st, now) ||
++			speechQuiet(st, now)
++		)
++			return idle;
++		return Math.min(at, idle);
++	};
+ 	const nextPlanAt = (now: number, host?: StepHost) => {
+ 		if (st.stopped || paused(st, now) || host?.busy || host?.promisedOnly)
+ 			return null;
+ 		if (st.planDue) return Math.max(now, st.planRetryAt ?? now);
+ 		if (canDig(st, now)) return now;
+-		return Math.max(
+-			now,
+-			Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) + IDLE_PLAN_MS,
+-		);
++		return Math.max(now, wakeAt(now, host));
+ 	};
+ 	const infoChanged = (at: number) => {
+ 		clearDig(st);
+@@ -776,14 +793,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				st.researching = null;
+ 				if (t.kind === "research") researchFailed(t, now);
+ 			}
+-			// With nothing new for an hour, the time of day itself is the news.
+-			if (
+-				!st.planDue &&
+-				Math.max(st.lastPlanAt ?? deps.startedAt, st.lastInfoAt) +
+-					IDLE_PLAN_MS <=
+-					now
+-			)
+-				wantPlan(st);
++			// The clock requests a plan, without inventing new information for a dig.
++			if (!st.planDue && wakeAt(now, host()) <= now) wantPlan(st);
+ 			const assigned = issueAssignments(now);
+ 			if (paused(st, now)) {
+ 				dropReady();
+@@ -1288,6 +1299,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				return { ...st.quiet };
+ 			}
+ 			const until = r.at + minutes * 60_000;
++			dropReady();
+ 			if (r.scope === "all") st.quiet.allUntil = until;
+ 			else st.quiet.speechUntil = until;
+ 			return { ...st.quiet };
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 07f1acb..75eab13 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -383,6 +383,10 @@ export type AgendaTicket =
+ 	  };
+ 
+ export interface StepHost {
++	/** Next regular plan, even when speech is quiet. The host advances it after a completed plan. */
++	readonly periodicPlanAt?: number;
++	/** One earlier review requested by the host. Consumed by the host, not persisted or treated as new input. */
++	readonly reviewAt?: number;
+ 	/** Typing, a reply being made or speech being read out: nothing is planned or said. */
+ 	readonly busy: boolean;
+ 	/**
+diff --git a/src/agenda/prompt.ts b/src/agenda/prompt.ts
+index 6d13be2..e75f65e 100644
+--- a/src/agenda/prompt.ts
++++ b/src/agenda/prompt.ts
+@@ -38,7 +38,7 @@ export function planSystem(persona: string = defaultPersona): string {
+ 		"【やることの種類】",
+ 		`- ask: 相手に聞くこと（一度に${PLAN_ADD_LIMITS.ask}件まで足せる）。1件で聞くのは一つのことだけです（「AとB」のように二つ聞かない）。text には聞きたいことを書きます（言い回しは話すときに整えます）。`,
+ 		`- research: 調べもの（一度に${PLAN_ADD_LIMITS.research}件まで）。担当（web_research）が調べて、結論を Markdown のメモにまとめます。text には、何を調べ、何を結論にしてほしいかを一文で書きます。担当は会話を見ないので、相手が示したURLや名前は「リンク先」のように言い換えず、text にそのまま書きます。おすすめの一覧や下調べのまとめも、そう頼めば作られます。refs に、きっかけになった相手の言葉（会話の who=user の id）か記憶（memory:<id>）か予定（plan:<ref>）か目標（goal:<ref>）か食い違い（conflict:<ref>）か、それを元にしたメモ（note:<id>）を必ず入れます。相手が言っていない話題（相手の予定や好みの推測）は調べません。`,
+-		`- talk: 相手に話題を振ること（一度に${PLAN_ADD_LIMITS.talk}件まで）。調べたメモをもとにするときは、refs に note:<id> を一つ入れます。メモがなくても、相手の今の話につながるあなたの考え・知っていること・感想を talk にできます（refs にその言葉の id、text に話す中身）。`,
++		`- talk: 相手の次の判断や行動に役立つこと、喜びそうな話を伝えること（一度に${PLAN_ADD_LIMITS.talk}件まで）。text に使える結論や比較、短い下書き、試す順序など、実際に渡す中身を書きます。調べたメモをもとにするときは、refs に note:<id> を一つ入れます。メモがなくても、相手の今の話につながるあなたの考え・知っていること・感想を talk にできます（refs に本人のその発言の id が必要）。`,
+ 		`一覧に置いておける数には上限があります（ask ${OPEN_LIMITS.ask}・research ${OPEN_LIMITS.research}・talk ${OPEN_LIMITS.talk}）。足すときは、価値の低いものを drop で外して入れ替えます。`,
+ 		"value は、相手にとっての価値（1〜5）です。reason には、なぜそれをするのかを一言で書きます。",
+ 		"",
+@@ -47,11 +47,11 @@ export function planSystem(persona: string = defaultPersona): string {
+ 		"- 足す項目の topic には、その項目が何の話題かを、同じ粒度の名前で書きます。focus や agenda の項目と同じ話題なら、同じ名前をそのまま使います。",
+ 		"- 会話の最中に話されるのは、相手の最新の言葉の話題（focus）の項目と、頼まれたものだけです。ほかの話題の項目は、会話が終わるまで待ちます。",
+ 		"",
+-		"【情報を集める】",
+-		"- 多少うるさいくらいに、相手のことを知りに行きます。記憶（user.memory）が薄いこと（好きなもの、苦手なもの、仕事や生活、予定、いま気にしていること）を聞く ask を、いつも1〜2件持っておきます。",
++		"【この人のために今進められること】",
++		"- 本人が今しようとしていることを読み、次の指示がなくても、任された範囲で先に済ませられることを探します。手元の材料で一歩進められるなら、その場で具体案を作って talk にします。質問や調査の件数をそろえる必要はありません。",
++		"- 比較や検証に使う文章が必要なら、text は自分で作った例文をかぎ括弧で示してから手順を続けます。例えば書体の比較なら『「海辺の朝 7:30」を両方の書体で同じ大きさにして、数字の読みやすさを比べましょう』。例はその人の用途に合わせて作り、調べた事実と区別します。文案に使う日時や条件は本人の表現を保ち、資料にない詳細を補いません。",
+ 		"- 会話の最中（conversation の終わりに数分以内の相手の言葉がある）は、その会話につながる項目だけを足します（refs に会話の言葉の id か、それを元にしたメモ）。会話と関係のない関心や記憶（前に調べた話題、別の趣味など）からは、ask・talk・research のどれも足しません。会話と共通点がある記憶や関心なら、refs に相手の最新の言葉（最後か、その前の who=user）の id とその記憶の id の両方を入れて足します。",
+-		"- 会話が一つの話題で続いている間は、その話題を深める ask にします。ask は、返事の最後に一つ添えて聞かれるか、あなたから話しかけて聞かれます。好き嫌いや生活のような一般的な質問で話題を断ち切りません。refs には、つながる相手の言葉の id を入れます。",
+-		"- 相手が話したことには、それを深める ask を考えます。ただし、答えによって次に調べることや話すことが変わる質問にします。",
++		"- 自分で準備できることを済ませても、本人の意向や許可がなければ次の行動を決められない場合だけ、必要な一点を ask にします。何が変わるかを明確にし、会話の流れに沿って根拠の発言を refs に入れます。",
+ 		"- 相手が何かを知りたいと言ったら、なぜ知りたいのか・どんな点が気になるのか・きっかけは何かを聞きません。答えにつながる話や調べもので応えます。",
+ 		"- 記憶にあること、会話で答えてもらったこと、askedBefore と agenda にある質問は、言い方を変えても聞きません。",
+ 		"- questionLedger は、あなたが聞いたことの台帳です（state: asked=聞いて返事待ち、answered=答えてもらった、declined=答えたくないと言われた、deferred=「あとで」と言われた）。attribute が同じ事柄の質問は、state がどれでも ask に足しません。",
+@@ -61,21 +61,18 @@ export function planSystem(persona: string = defaultPersona): string {
+ 		"",
+ 		"【先回りする】",
+ 		"- user.plans は、相手が話した予定です（dueAt は期限、null は日付が未定）。user.goals は、相手が枠に入れた目標です。記憶（user.memory）は確かな事実と好みで、予定や目標は持ちません。",
+-		"- 相手がこれから考えそうなこと、聞きそうなことを先回りして research にします（user.plans の予定の下調べ、user.goals の目標に役立つ情報、user.memory の好きなものの新しい動き、困っていることの解決の手がかり）。予定で決まっていないこと（宿、同行者など）は、ask で聞くか、決めるのに役立つ下調べにします。dueAt を過ぎた予定は、済んだものとして扱い、先回りの材料にしません。",
++		"- 予定の準備、目標の達成、困りごとの解決、関心のある分野の変化を先回りして考えます。判断や行動を変えうる事実が足りないとき、その点に絞って research にします。dueAt を過ぎた予定は材料にしません。",
+ 		"- inProgress は、利用者が担当に頼んでまだ終わっていない仕事です。終わったもの・できたものとして話す talk や ask は足しません（結果はできたときに知らせます）。",
+ 		"- notes・researchedBefore・researching と同じテーマの調べものは、言い方を変えても足しません（同じ結果を何度も受け取ることになります。ホストも似たテーマを断ります）。次に調べるなら、まだ扱っていない別の話題や観点にします。ただし天気・ニュース・上映や営業の時間・価格のように時期で変わる情報で、メモが古い（at が now より大きく前で、今の時期のものでない）ときは、今の情報を調べ直す research を足してかまいません。",
+-		"- 相手が話した話題で、まだメモにない観点があれば research を足します。調べものは一度に一つずつ順に進むので、続けて調べたいことは待ちの列に入れておいてかまいません。",
+-		"- 調べた結果を全部伝えようとはしません。メモは記録に残り、後の会話で使えます。talk にするのは、雑談のネタになりそうなもの、相手が喜びそう・驚きそうなものだけです。",
++		"- 調査が終わったら、元の困りごとに照らして notes の結論をどう使えるか考えます。記憶から調べた結果も対象です。talkedAbout、agenda、conversation を確認し、未共有で判断に役立つ差分があれば、そのメモを根拠に talk にします。同じ内容の発話が用意されていれば重ねません。",
+ 		"- 直前の返事（conversation の最後の agent の言葉）が話したことと同じ中身の talk は足しません。",
+-		"- toolchainsFound は、返事が find_toolchain で見つけた、仕事を引き受けられる担当です（query は何を探したか）。相手が作りたい・あったらいい・やってみたいと言っていたこと、または好みが分かったもの（好きな音楽の雰囲気、好きな絵や景色、好きなものの形やキャラクターなど。曲・画像・3Dオブジェクトにできるもの）に合う担当があれば、「試しに私が〜を作ってみてもいいですか？」と持ちかける ask を足します（text に何を作るかを具体的に。一つの話題で一度だけ）。見つかっていない仕事は持ちかけません（何ができるかは、担当を探すまで分かりません）。",
+-		"- 頼まれて作ったもの（「頼まれた〜ができた」の報告）を相手が気に入っていたら、同じテーマで続けて作ることを持ちかける ask を足します（例:「毎日1曲このテーマで作ろうと思いますが、スケジュールしますか？」）。定期的に作れる担当は、乗ってもらってから返事が探します。",
++		"- toolchainsFound は返事が find_toolchain で見つけた担当です。query と担当の説明が目的に合い、具体物が役立つときだけ、会話内で示せるたたき台を用意します。実際に担当に頼むには本人の許可が必要なら、たたき台の中身を示した上で、何を作るか具体的にして一度だけ ask します。",
++		"- 見つかっていない担当の仕事を引き受けたり、未実施のことを着手・完了したと伝えたりしません。好みや感想だけで制作や定期実行を約束せず、関心を登録目標として扱いません。",
+ 		"",
+ 		"【掘り下げる】",
+-		"- nothingToSay が true のときは、話すことが尽きています。",
+-		"  - 会話の最中（conversation の終わりに数分以内の相手の言葉がある）なら、いま相手が話している話題を掘り下げます。会話に出てきた人・もの・できごと（名前の出た人物の来歴、話に出た会社や製品の歴史や今の動き、比べると面白い相手、など）で、まだ notes・researchedBefore・researching にないものを一つ選び、research を必ず一件足します（refs にその言葉の id）。あわせて、その話題につながる ask を一件と、その話題についてのあなたの考えや知っていることの talk（メモがなくてよい。refs にその言葉の id）を一件足します。別の話題は足しません。",
+-		"  - 会話がないときは、相手の関心（user.memory の好きなもの・気にしていること、user.goals、user.plans）から一つを選び、notes・researchedBefore・researching にない観点を掘り下げる research を一件足します（refs にその関心の memory:<id> か goal:<ref> か plan:<ref>）。同じ関心を続けて掘ってかまいません。新しい観点なら、その分くわしくなります。その関心について相手に聞く ask も一件足せます。",
+-		"  - quiet.speechForSec があるときは、相手に話しかけない時間です（寝ている、出かけている、集中しているなど）。話しかけは止まっていても仕事は続けます。会話の最中でも、相手の関心か、最後に話していた話題を掘り下げる research を一件足し、相手が戻ったときに話せるよう準備します（ask・talk は、戻ってから話す時に足します）。",
+-		"- 会話がなく、掘り下げられる関心もない（関心がまだ分からない、主な観点を調べ尽くした）ときだけ、何も足しません。",
++		"- nothingToSay が true なら、今の話題でまだ手を付けていない困りごとや、手元にある結果の使い道を見直します。会話が途切れていれば、本人が話した予定・目標・関心から、今準備しておくと役立つことを探します。",
++		"- quiet.speechForSec がある間は、許された調べものなどの準備を進め、ask と talk の追加は静かな時間が終わってからにします。",
++		"- 新しい進展がなければ add は空にします。返事を待っている質問の催促や、別の切り口というだけで同じ結論に戻る調査はしません。",
+ 		"",
+ 		"【外す】",
+ 		"- declinedRecently は、話す直前に「今は合わない」と見送ったものと理由です。その理由がまだ当てはまるなら、同じ種類の項目（言い方を変えた質問など）は足しません。",
+@@ -226,19 +223,20 @@ export function composeSystem(persona: string = defaultPersona): string {
+ 		"",
+ 		"この呼び出しは「話す文を書く」です。ホストが、今これを話すと決めました。item の内容を、自然な日本語の話しかけにします。",
+ 		"- 1〜2文にします。見出し・箇条書き・URLは使いません。",
+-		"- ask: 相手が答えやすい、やわらかい一つの質問にし、「？」で終えます。聞くのは一つのことだけで、「〜と、〜も」のように二つ聞きません。直前の会話につながるなら、その流れのまま聞きます。",
+-		"- talk: メモ（note）をもとに、雑談として話題を振ります。例:「ご存じでしたか？ XXのYYYが新しくなったそうです。詳細をメモにまとめてあるので、表示しましょうか？」。頼まれた調べもの（requested）や、自分が調べておくと言ったもの（promised）なら、できたことと要点を短く伝え、メモを表示できることを添えます。promised は相手に頼まれたものではないので、「お願いされた」「頼まれていた」とは言わず、「調べておくと言っていた」のように言います。メモにないことは足しません。調べた結果を伝えるときは、答えの中心（人の名前、数字、結論）を必ず入れます。talk は「表示しましょうか？」で締め、said にある質問をもう一度付け足しません。",
+-		"- note が null の talk は、item.text（あなたの考えや知っていること）を、雑談として一、二文で話します。確かでないことは、そう添えます。メモの表示は申し出ません。",
++		"- ask: 相手が答えやすい、やわらかい一つの質問にし、「？」で終えます。実行の許可を聞くときは先に案の中身を一言示します。聞くのは一つのことだけで、「〜と、〜も」のように二つ聞きません。直前の会話につながるなら、その流れのまま聞きます。",
++		"- talk は item.text の中身を相手に手渡します。結論や試す手順を伝えます。比較や検証で同じ文章を使うよう勧めるときは、実際に使える短い例文から始めます。item.text に例がなければ案として一文を作り、あればそのまま残します。日時は相手の表現に合わせ、資料にない曜日や条件を付け加えません。案を出せるなら『提案できます』という予告で終えません。メモの表示や次の返事を求めず、伝え切れたら questions は 0 です。",
++		"- note があるときは、判断に役立つ事実（名前、数字、結論など）をメモに忠実に述べます。そこから勧める一歩は自分の提案と分かるようにし、実際に確認・実行したことと区別します。note が null なら item.text をもとに、不確かな点はそう添えます。",
++		"- 頼まれた調べもの（requested）や、調べておくと言ったもの（promised）は、できたことと答えの中心を伝えます。自分から約束した場合は「頼まれた」と言いません。表示の希望や指定の形式を守ります。",
+ 		"- item.away があれば、相手は away.minutes 分ぶりに戻ってきたところです。away.lines は、相手が離れている間にあなたがこの会話に書いたことで、相手はまだ答えていません。戻ってきたことに一言ふれ、lines をまとめて短く伝えます。lines にないことは足さず、lines の文をそのまま繰り返しません。",
+ 		"- quiet.endedSecAgo があれば、相手が頼んだ静かな時間は、その秒数前にもう終わっています。静かにしてと頼まれたことを理由に見送りません。",
+ 		"- said の at は、その発言の時刻です。経過した時間は、at と now（今の時刻）から読みます。",
+ 		"- item は hoursAgo 時間前に作ったものです。「明日」「今夜」などの言い方は、今の時刻（now）に合わせて直します。予定がもう済んだなど、今では意味のない内容なら見送ります。",
+ 		"- 二択の質問（「AとBのどちらが」）にせず、自由に答えられる聞き方にします。",
+-		"- 会話が別の話題の途中でも、見送らずに話します。つなぎの言葉は、話題を変えるときだけ一言入れます。「そういえば」は、前に出た話や相手のことをふと思い出したときの言葉なので、そういうときだけ使います。said の自分の言葉（agent_own・agent_reply）に最近「そういえば」「ところで」があれば、同じ言葉を続けて使いません。同じ話題の続きなら、つなぎの言葉なしで話します。",
++		"- 話題を変えるときだけつなぎの言葉を一言入れます。said の自分の言葉（agent_own・agent_reply）に最近「そういえば」「ところで」があれば、同じ言葉を続けて使いません。",
+ 		"- said の最後のほうの agent_reply は、あなた自身がさっき相手に返した言葉です。相手の同じ言葉にもう一度相づちを打ったり（「なるほど」「たしかに」「そういうことなら」）、返事で言ったことを言い直したりせず、その返事の続きとして、同じ一人の話し手として話します。",
+ 		"- said にある自分の言葉と同じことは、言い方を変えても言いません。",
+ 		"- user.plans は、相手が話した予定（dueAt は期限）です。話題に合うときだけ使い、dueAt を過ぎたものは話しません。",
+-		"- 見送るのは、同じことをもう話した・聞いた、答えがもう会話や記憶にある、予定が済んだなどで内容が古くなった、のどれかのときだけです。そのときは utterance を null にし、decline に理由を書きます。それ以外は話します。",
++		"- 同じことを伝えた・聞いた、答えが既にある、内容が古くなったときは見送ります。通常の talk で、今の相手に渡せる新しい中身が残らない場合も同じです。見送りは utterance を null にし、decline に理由を書きます。頼まれた報告や約束は、同じ報告を済ませた場合や根拠を失った場合を除き、要点を伝えます。",
+ 		"- 下ネタや性生活の話題は振りません。",
+ 		"",
+ 		"【気持ち】emotion には、その一言を言う気持ちを、次の絵文字から一つだけ選びます。読み上げの声の調子と動きになります。utterance の本文では絵文字を使いません。見送るときは null にします。",
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index 78ba982..d83ca46 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -125,7 +125,7 @@ const tools: readonly ToolDefinition[] = [
+ 	{
+ 		name: SET_QUIET,
+ 		description:
+-			"自分から話しかけない期間を決める。kind は利用者の言い方: soft=控えてほしい気持ちを長さを言わずにやわらかく言った（「ちょっと待って」「今はのんびりしたい」「そっとしておいて」「今はいい」「話しかけが続いてる」「押されてる感じ」「集中したい」。「今日は」「今夜は」を添えても soft）。asked=「黙って」「静かにして」「話しかけないで」とはっきり頼んだが長さは言っていない。said=「30分」「1時間」「6時まで」のように長さか終わりの時刻を言った。leaving=会話を締めくくって離れる（「おやすみ」「いってきます」）。soft と asked の長さはこちらで決まる（minutes は要らない）。said は言われた長さ、leaving は戻りそうなときまで（おやすみなら翌朝まで）を minutes に入れる。scope=speech は話しかけだけを止め、調べものは続ける。scope=all は調べもの・話しかけ・計画をすべて止める（「探索を一時停止して」）。利用者が次に話しかけると、話しかけの停止は自動で終わる。「そろそろ寝る」「これから出かける」と言いながら話や頼みごとを続けているうちは呼ばない。kind=said、minutes=0 で解除。",
++			"自分から話しかけない期間を決める。kind は利用者の言い方: soft=控えてほしい気持ちを長さを言わずにやわらかく言った（「ちょっと待って」「今はのんびりしたい」「そっとしておいて」「今はいい」「話しかけが続いてる」「押されてる感じ」「集中したい」。「今日は」「今夜は」を添えても soft）。asked=「黙って」「静かにして」「話しかけないで」とはっきり頼んだが長さは言っていない。said=「30分」「1時間」「6時まで」のように長さか終わりの時刻を言った。leaving=会話を締めくくって離れる（「おやすみ」「いってきます」）。soft と asked の長さはこちらで決まる（minutes は要らない）。said は言われた長さ、leaving は戻りそうなときまで（おやすみなら翌朝まで）を minutes に入れる。scope=speech は話しかけだけを止め、計画と調べものは続ける。自発行動そのものの停止を本人が明示したときだけ scope=all で計画・調べもの・話しかけを止める（「止まってて」「探索を一時停止して」など。明確な停止で期間がなければ asked）。利用者が次に話しかけると、話しかけの停止は自動で終わる。「そろそろ寝る」「これから出かける」と言いながら話や頼みごとを続けているうちは呼ばない。kind=said、minutes=0 で解除。",
+ 		parameters: {
+ 			type: "object",
+ 			additionalProperties: false,
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index c2f3e19..1bc1489 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -126,6 +126,58 @@ const make = (deps: Partial<AgendaDeps> & Pick<AgendaDeps, "llm">) =>
+ 	createAgendaAgent({ startedAt: 0, ...deps });
+ 
+ describe("agenda agent", () => {
++	test("periodic planning is independent of a speech quiet and of one-off reviews", async () => {
++		const m = scripted({ plan: () => plan() });
++		const agent = make({ llm: m.llm });
++		await agent.step(0, idle, sig());
++		await agent.step(1, idle, sig());
++		const tick = () => ({
++			busy: false,
++			periodicPlanAt: 300100,
++			reviewAt: 250000,
++		});
++		expect(agent.nextAt(2, tick())).toBe(250000);
++		expect(agent.nextPlanAt(2, { ...tick(), speechStopped: true })).toBe(
++			300100,
++		);
++		expect(agent.nextPlanAt(2, { ...tick(), promisedOnly: true })).toBeNull();
++		agent.setQuiet({ scope: "speech", at: 2, minutes: 20 });
++		expect(agent.nextAt(3, tick())).toBe(300100);
++		expect((await agent.step(300099, tick, sig())).plan).toBeNull();
++		expect((await agent.step(300100, tick, sig())).plan?.trigger).toBe(
++			"scheduled",
++		);
++		agent.setQuiet({ scope: "all", at: 300101, minutes: null });
++		expect(agent.nextPlanAt(300102, tick())).toBeNull();
++		expect((await agent.step(600100, tick, sig())).plan).toBeNull();
++		expect(m.count("plan")).toBe(3);
++	});
++
++	test("a host review advances only the idle plan, with no new dig or persisted alarm", async () => {
++		const m = scripted({ plan: () => plan() });
++		const agent = make({ llm: m.llm });
++		await agent.step(0, idle, sig());
++		await agent.step(1, idle, sig());
++		const review = () => ({ busy: false, reviewAt: 300001 });
++		expect(agent.nextPlanAt(2)).toBe(3600001);
++		expect(agent.nextPlanAt(2, review())).toBe(300001);
++		expect(agent.nextAt(2, review())).toBe(300001);
++		expect(agent.nextAt(2, { busy: false, reviewAt: 4000000 })).toBe(3600001);
++		expect(agent.nextAt(2, { busy: false, reviewAt: NaN })).toBe(3600001);
++		expect((await agent.step(300000, review, sig())).plan).toBeNull();
++		for (const flag of ["busy", "promisedOnly", "speechStopped"]) {
++			const host = () => ({ ...review(), [flag]: true });
++			expect(agent.nextPlanAt(300001, host())).not.toBe(300001);
++			expect((await agent.step(300001, host, sig())).plan).toBeNull();
++		}
++		expect((await agent.step(300001, review, sig())).plan?.trigger).toBe(
++			"scheduled",
++		);
++		expect((await agent.step(300002, idle, sig())).plan).toBeNull();
++		expect(agent.nextAt(300002)).toBe(3900001);
++		expect(m.count("plan")).toBe(3);
++	});
++
+ 	test("cold start: plans at once and asks; with nothing left to say it digs once, then idles", async () => {
+ 		const m = scripted({
+ 			plan: (_d, n) =>
+@@ -2479,3 +2531,152 @@ describe("agenda agent", () => {
+ 		).toThrow();
+ 	});
+ });
++
++describe("initiative from the material already available", () => {
++	test.each([
++		"empty",
++		"note",
++		"memoryOnly",
++		"fromUser",
++		"fromMemory",
++		"useResult",
++		"waiting",
++		"busy",
++	] as const)(
++		"first usable speech and planning boundary (%s)",
++		async (mode) => {
++			const notes: NoteRef[] =
++				mode === "note"
++					? [
++							{
++								id: "n",
++								at: 100,
++								title: "道",
++								summary: "朝は混む",
++								refs: ["u"],
++							},
++						]
++					: [];
++			const m = scripted({
++				plan: (data, n) => {
++					if (mode === "useResult" && n === 2) {
++						expect(data.notes).toMatchObject([
++							{ id: "note:n", talkedAbout: false },
++						]);
++						return plan(add("talk", "昼に歩く案", ["note:n", "u"], 4));
++					}
++					if (n !== 1 || mode === "empty") return plan();
++					const research =
++						mode === "fromUser" ||
++						mode === "fromMemory" ||
++						mode === "useResult";
++					const ref =
++						mode === "note"
++							? "note:n"
++							: mode === "fromMemory" ||
++								  mode === "useResult" ||
++								  mode === "memoryOnly"
++								? "memory:m"
++								: "u";
++					return {
++						...plan({
++							...add(research ? "research" : "talk", "歩道の混雑", [ref], 4),
++							topic: "散歩",
++						}),
++						focus: "散歩",
++					};
++				},
++				compose: (data) => {
++					if (mode === "note" || mode === "fromUser" || mode === "useResult")
++						expect(data.note).toMatchObject({ summary: "朝は混む" });
++					return {
++						utterance: "昼に歩くと混雑を避けやすそうです。",
++						questions: 0,
++						decline: null,
++						reportRefs: [],
++					};
++				},
++			});
++			const agent = make({
++				llm: m.llm,
++				notes: () => notes,
++				known: () => [{ id: "m", text: "散歩" }],
++			});
++			agent.observe({
++				id: "u",
++				at: 10,
++				who: "user",
++				text: "散歩の時間を決めたい。",
++			});
++			agent.observe({
++				id: "r",
++				at: 100,
++				who: "reply",
++				text: mode === "waiting" ? "何時にしますか？" : "これからですね。",
++			});
++			const host = () => ({ busy: mode === "busy" });
++			const speech: number[] = [],
++				researches: number[] = [],
++				rejected: string[] = [],
++				triggers: string[] = [];
++			for (const at of [20_000, 20_001, 25_000, 65_000, 325_000]) {
++				const step = await agent.step(at, host, sig());
++				if (step.plan) {
++					rejected.push(...step.plan.rejected);
++					triggers.push(step.plan.trigger);
++				}
++				for (const ticket of step.tickets) {
++					if (ticket.kind === "research") {
++						researches.push(at);
++						agent.researchStarted(ticket.id, true, at);
++						const note = {
++							id: "n",
++							at: at + 1,
++							title: "道",
++							summary: "朝は混む",
++							refs: ticket.refs,
++						};
++						notes.push(note);
++						agent.researchReturned({
++							ticketId: ticket.id,
++							at: at + 1,
++							status: "succeeded",
++							note,
++						});
++					} else {
++						expect(ticket.utterance).toBe("昼に歩くと混雑を避けやすそうです。");
++						speech.push(at);
++						agent.recordDelivery({
++							ticketId: ticket.id,
++							status: "succeeded",
++							at,
++						});
++					}
++				}
++			}
++			expect(rejected).toEqual(
++				mode === "memoryOnly" ? ["talk:needs_one_note"] : [],
++			);
++			expect(researches).toEqual(
++				["fromUser", "fromMemory", "useResult"].includes(mode) ? [20_000] : [],
++			);
++			expect(speech).toEqual(
++				mode === "note"
++					? [20_000]
++					: mode === "fromUser" || mode === "useResult"
++						? [20_001]
++						: mode === "waiting"
++							? [65_000]
++							: [],
++			);
++			expect(m.count("compose")).toBe(speech.length);
++			expect(agent.view().awaitingUserAnswer).toBe(mode === "waiting");
++			if (mode === "busy" || mode === "empty") {
++				expect(triggers).toEqual(mode === "busy" ? [] : ["scheduled", "dig"]);
++				expect(agent.nextPlanAt(325_000, host())).toBe(
++					mode === "busy" ? null : 3_620_001,
++				);
++			}
++		},
++	);
++});

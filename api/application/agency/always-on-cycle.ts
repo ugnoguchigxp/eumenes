@@ -1,6 +1,7 @@
+import { finishThinking, THINK_INTERVAL_MS } from "./always-on-thinking";
 import {
 	beginReview,
-	reviewClock,
+	planningClock,
 	trackReview,
 	commitReview,
 	reviewLineCurrent,
@@ -166,6 +167,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 		return;
 	}
 	c.stepping = true;
+	const previousCheck = c.thinking.last;
 	let signal: AbortSignal | undefined;
 	try {
 		do {
@@ -177,6 +179,8 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			if (control.all) break;
 			beginReview(deps, c, now());
 			const generation = c.generation;
+			const forgetSeq = c.forgetSeq;
+			delete c.thinking.candidate;
 			const ordinal = deps.store.read((db) =>
 				deps.conversation.latestOrdinalInTransaction(db, c.id),
 			);
@@ -204,7 +208,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 				out = await c.agent.step(
 					now(),
 					() => ({
-						...reviewClock(c),
+						...planningClock(c),
 						busy: busy(c) || !on(),
 						promisedOnly:
 							control.experience || stepsPromisedOnly(c, active(), () => work),
@@ -266,6 +270,22 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 						reason: toErrorCode(error, "checkpoint_failed"),
 					}),
 				);
+				if (out.plan?.call.code === "applied") {
+					const completed = now();
+					// Even if adoption failed, never spin on an elapsed clock.
+					c.thinking.nextAt = completed + THINK_INTERVAL_MS;
+					if (
+						saved === true &&
+						current() &&
+						onScreen &&
+						active() === c.id &&
+						!controller.signal.aborted &&
+						c.generation === generation &&
+						c.forgetSeq === forgetSeq &&
+						deps.store.read(admits)
+					)
+						finishThinking(c, out.plan, completed);
+				}
 				if (
 					saved === true &&
 					c.follow.request &&
@@ -292,6 +312,8 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 		if (signal?.aborted) c.triedWhileBusy = "";
 		c.stepping = false;
 		c.controller = null;
+		delete c.thinking.candidate;
+		if (previousCheck !== c.thinking.last) c.thoughtsChanged();
 	}
 }
 

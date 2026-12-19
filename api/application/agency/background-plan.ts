@@ -36,6 +36,7 @@ const addition = planSchema.shape.add.element.extend({
 });
 export const backgroundPlanSchema = planSchema.extend({
 	add: addition.array().max(7),
+	assessment: z.string().trim().min(1).max(240).nullable(),
 });
 
 export const followUpPlanSchema = backgroundPlanSchema.extend({
@@ -64,6 +65,7 @@ export async function completeBackgroundPlan<T>(
 		review?: string;
 		unavailable?: boolean;
 	},
+	holdAssessment?: (text: string | null) => void,
 ) {
 	if (!Object.is(request.schema, planSchema))
 		return llm.complete(request, signal);
@@ -75,7 +77,8 @@ export async function completeBackgroundPlan<T>(
 		signal,
 	);
 	signal.throwIfAborted();
-	const { add: proposals, drop, focus } = result.value;
+	const { add: proposals, drop, focus, assessment } = result.value;
+	holdAssessment?.(assessment);
 	if (review?.hold && !proposals.length && !drop.length) {
 		const request = followUpPlanSchema.parse(result.value).followUp;
 		if (request) review.hold(request);

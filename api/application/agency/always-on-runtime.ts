@@ -1,4 +1,4 @@
-import { reviewClock } from "./always-on-follow-up";
+import { planningClock } from "./always-on-follow-up";
 import {
 	disposeAgendaScope,
 	invalidateAgendaScope,
@@ -357,7 +357,7 @@ export function armAgendaScope(
 		? ctx.now()
 		: Math.min(
 				c.agent.nextAt(ctx.now(), {
-					...reviewClock(c),
+					...planningClock(c),
 					busy: false,
 					speechStopped: control.speech,
 					requestsOnly: control.experience,

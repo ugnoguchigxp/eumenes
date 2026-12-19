@@ -37,4 +37,8 @@ export function useAssignmentArtifacts(
 			open(a.adapterRef, a.targetRef);
 		}
 	}, [assignments, open, loadedAt]);
+	const data = status.data;
+	return data?.actionsEnabled && data.activeConversationId === conversationId
+		? data.agenda
+		: null;
 }

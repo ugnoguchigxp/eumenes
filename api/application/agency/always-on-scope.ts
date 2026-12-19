@@ -1,3 +1,8 @@
+import {
+	THINK_INTERVAL_MS,
+	planningNote,
+	type Thinking,
+} from "./always-on-thinking";
 import { reviewInstructions, type FollowUps } from "./always-on-follow-up";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../infrastructure/system-context";
@@ -79,6 +84,7 @@ export const agendaInterval = (sec: number | undefined): SpeechIntervalSec =>
 		: (speechIntervals.find((n) => n === sec) ?? (sec >= 300 ? 300 : 10));
 
 export type AgendaScope = {
+	thinking: Thinking;
 	visible(): boolean;
 	follow: FollowUps;
 	id: string;
@@ -489,8 +495,14 @@ export function createAgendaScope(input: {
 				? reviewInstructions(c, request.prompt, now())
 				: undefined;
 			const prompt = review?.prompt ?? request.prompt;
+			const note = Object.is(request.schema, planSchema)
+				? planningNote(c, prompt, evidence)
+				: undefined;
 			const system = [
 				request.system,
+				...(note
+					? [systemContext("dialogue.contexts.agency.continuous-thinking", {})]
+					: []),
 				...(review ? [review.system] : []),
 				...(understanding
 					? [systemContext("dialogue.contexts.agency.curiosity-judgment", {})]
@@ -511,7 +523,7 @@ export function createAgendaScope(input: {
 				{
 					...request,
 					system,
-					prompt: [prompt, ...evidence].join("\n\n"),
+					prompt: [note?.prompt ?? prompt, ...evidence].join("\n\n"),
 				},
 				signal,
 				(research) =>
@@ -529,6 +541,7 @@ export function createAgendaScope(input: {
 							),
 					),
 				review,
+				note?.hold,
 			);
 			if (
 				c.generation !== started ||
@@ -604,6 +617,7 @@ export function createAgendaScope(input: {
 		scope: input.previous?.scope ?? crypto.randomUUID(),
 		visible: input.visible ?? (() => false),
 		follow: { lines: new Map() },
+		thinking: { nextAt: now() + THINK_INTERVAL_MS },
 		epoch: input.epoch,
 		generation: 1,
 		revision: restored?.revision ?? 0,

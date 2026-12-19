@@ -766,6 +766,7 @@ export const domains = {
 			"api/application/agency/always-on-pace.test.ts",
 			"api/application/agency/always-on-planning.test.ts",
 			"api/application/agency/always-on-follow-up.test.ts",
+			"api/application/agency/always-on-thinking.test.ts",
 			"api/application/agency/always-on-initiative.test.ts",
 			"api/application/agency/always-on-step-scope.test.ts",
 			"api/application/agency/curiosity-host.test.ts",

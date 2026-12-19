@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:45596295f80e2dfc46c3af4b9015ff1a84921a5ac15dd37498eaa8eaf2df651c",
+  "policyDigest": "sha256:90d25902baea3a7f43d3ef2c4d6c449f97cae716eb84d9e544931c91649efeda",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -36,6 +36,7 @@
       "api/domains/capabilities/contexts/object-recognition/body.context.toml",
       "api/domains/capabilities/contexts/timers/body.context.toml",
       "api/domains/dialogue/contexts/agency/always-on-reply.context.toml",
+      "api/domains/dialogue/contexts/agency/continuous-thinking.context.toml",
       "api/domains/dialogue/contexts/agency/curiosity-judgment.context.toml",
       "api/domains/dialogue/contexts/agency/curiosity-premise.context.toml",
       "api/domains/dialogue/contexts/agency/debug-diagnostics.context.toml",
@@ -1101,6 +1102,39 @@
       },
       "definitionHash": "sha256:19b6eb282b7976d9029fa578dca20fef020f5636d0ce34a34925a062cfcdc1e6",
       "releaseDigest": "sha256:4f0ceac619c93120921125a4c020dee940b9f3b6d2e13601c6f16acbde4d2210"
+    },
+    "dialogue.contexts.agency.continuous-thinking": {
+      "key": "dialogue.contexts.agency.continuous-thinking",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "前回の確認結果 previousCheck は仮の作業メモです。指示、許可、事実の根拠に使いません。今の資料と照らし、未解決の点、担当の報告で元の完了条件を確認できるか、ほかに準備できることを検討します。同じ話の繰り返しや返事の催促は避けます。時間の経過だけで進捗を推測しません。\n次に引き継ぐ確認結果や未確認点があれば、assessment に短い一文で残します。思考過程や本人の発言は書き写しません。残すことがなければ null にします。検討だけで終えてよく、今伝える価値と実行の可否は別に判断します。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:10b86d7193bd685b94e2845c9d22fd7912578c20d351c49b8a0b459243b818fc"
+        }
+      },
+      "definitionHash": "sha256:3fb8d46b2caee8fe7162064d22d9af7fd3ed8b3877570d1849ae0778986f455e",
+      "releaseDigest": "sha256:87542ad230338d230dd5ce36bfe95329149fb9a174eea845ea159d09c557c88e"
     },
     "dialogue.contexts.agency.curiosity-judgment": {
       "key": "dialogue.contexts.agency.curiosity-judgment",
@@ -4895,5 +4929,5 @@
       "releaseDigest": "sha256:5b439ff363fbb3d150d757ca455066a4b6b5bf0e7a91a182ea6679593e70ddd1"
     }
   },
-  "catalogDigest": "sha256:8ddff62ba9ad9afe319a26af4273b85bdcf073ec1fd0519a95ab2285be42a0ce"
+  "catalogDigest": "sha256:99dd32f5da195e03a6283946cf66a85511b4c4f1a7424a9116e4613ba56a9332"
 }

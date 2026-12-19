@@ -84,7 +84,15 @@ export const agencyStatusSchema = z.object({
 			pausedBy: z.enum(["unavailable", "collaboration", "quiet"]).nullable(),
 			pausedUntil: z.number().nullable(),
 			speechQuietUntil: z.number().nullable(),
+			speechStopped: z.boolean().optional(),
 			nextPlanAt: z.number().nullable(),
+			lastPlan: z
+				.object({
+					at: z.number(),
+					result: z.enum(["updated", "declined", "unchanged"]),
+				})
+				.nullable()
+				.optional(),
 			lastRejection: agencyRejectionSchema.nullable(),
 		})
 		.nullable()

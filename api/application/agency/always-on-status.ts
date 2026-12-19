@@ -1,4 +1,5 @@
-import { reviewClock } from "./always-on-follow-up";
+import { scopeControl } from "./initiative-control";
+import { planningClock } from "./always-on-follow-up";
 import { agencyStatusSchema } from "../../domains/dialogue/contracts";
 import { pausedIn, stepsPromisedOnly } from "./always-on-cycle";
 import {
@@ -28,31 +29,37 @@ export function buildAgendaStatus(input: AgendaStatusInput, id: string) {
 		c && view
 			? deps.store.read((db) => {
 					const until = (n: number | null) => (n !== null && n > at ? n : null);
+					const control = scopeControl(db, id, at);
 					const pausedUntil = until(view.quiet.allUntil);
 					const pausedBy = !agendaReady(deps)
 						? "unavailable"
 						: pausedIn(deps, db, id)
 							? "collaboration"
-							: pausedUntil !== null
+							: pausedUntil !== null || control.all
 								? "quiet"
 								: null;
 					const next =
 						pausedBy || c.stepping
 							? null
 							: c.agent.nextPlanAt(at, {
-									...reviewClock(c),
+									...planningClock(c),
 									busy: c.busy,
-									promisedOnly: stepsPromisedOnly(c, active(), () =>
-										workObservation(deps, db, c),
-									),
+									speechStopped: control.speech,
+									promisedOnly:
+										control.experience ||
+										stepsPromisedOnly(c, active(), () =>
+											workObservation(deps, db, c),
+										),
 								});
 					return {
 						waitingForAnswer: view.awaitingUserAnswer,
 						pausedBy,
 						pausedUntil,
 						speechQuietUntil: until(view.quiet.speechUntil),
+						speechStopped: control.speech,
 						nextPlanAt: next === null ? null : Math.max(next, c.backoffUntil),
 						lastRejection: c.lastRejection ?? null,
+						lastPlan: c.thinking.last ?? null,
 					};
 				})
 			: null;

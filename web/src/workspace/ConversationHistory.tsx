@@ -14,6 +14,7 @@ import { LiveMessageList } from "./LiveMessageList";
 import { ConversationFailures } from "./ConversationFailures";
 import { RunDetails, RunFailure } from "./RunDetails";
 import { ErrorReportButton, RUN_FAILURE_HEADING } from "./ErrorReportDialog";
+import { AgendaActivity } from "../domains/dialogue";
 import { ThinkingRow } from "./ThinkingRow";
 import { LiveVoicePanel } from "../domains/live-voice";
 import type { usePanelResources } from "./usePanelResources";
@@ -215,6 +216,7 @@ export function ConversationHistory({
 					replayingId={playingId}
 					onReplay={onReplay}
 				/>
+				{!activeRun && <AgendaActivity agenda={state.agenda} />}
 				{activeRun && <ThinkingRow state={state} run={activeRun} />}
 				{state.live && (
 					<LiveVoicePanel live={state.live} agentName={agentName} />

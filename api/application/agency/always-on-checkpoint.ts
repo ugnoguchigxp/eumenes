@@ -71,6 +71,9 @@ function createReferenceWithdrawal(deps: AgencyHostDeps, now: () => number) {
 		c.forgetSeq++;
 		// Thoughts carry no refs: any forget takes them all off the screen.
 		delete c.lastRejection;
+		delete c.thinking.note;
+		delete c.thinking.candidate;
+		delete c.thinking.last;
 		if (c.thoughts.length) {
 			c.thoughts = [];
 			c.thoughtsChanged();
