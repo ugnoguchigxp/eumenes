@@ -1,13 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@eumenes/design-system";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { EumenesClient } from "../../../../client";
 import { ApiError } from "../../../../client/transport";
-import { ProjectOutput } from "./output";
-import { ProjectHistory, ProjectList } from "./history";
+import { ProjectExecutionScreen } from "./output";
+import { ProjectHistory, ProjectList, ProjectRequestForm } from "./history";
 import { ProjectSources } from "./sources";
-import { ProjectTasks } from "./tasks";
-import { ProjectFolders, ProjectFolderLinks } from "./folders";
+import { ProjectTasks, type ProjectExecution } from "./tasks";
+import {
+	ProjectFolders,
+	ProjectFolderLinks,
+	ProjectToolbar,
+	type ProjectTools,
+} from "./folders";
 import "./workspace.css";
 
 const errors: Record<string, string> = {
@@ -26,6 +31,80 @@ const humanError = (err: unknown) =>
 		? (errors[err.message] ?? "操作を確認できませんでした。")
 		: "接続を確認してください。";
 
+function useExecutionView() {
+	const [execution, setExecution] = useState<ProjectExecution | null>(null);
+	const list = useRef<HTMLDivElement>(null);
+	const backButton = useRef<HTMLButtonElement>(null);
+	const previous = useRef<{
+		offset: number;
+		trigger: HTMLButtonElement;
+	} | null>(null);
+
+	useLayoutEffect(() => {
+		if (execution) {
+			backButton.current?.focus({ preventScroll: true });
+			return;
+		}
+		const saved = previous.current;
+		if (!saved || !list.current) return;
+		previous.current = null;
+		list.current.scrollTop = saved.offset;
+		const focus =
+			saved.trigger.isConnected && !saved.trigger.disabled
+				? saved.trigger
+				: list.current;
+		focus.focus({ preventScroll: true });
+	}, [execution]);
+
+	return {
+		execution,
+		list,
+		backButton,
+		open(next: ProjectExecution, trigger: HTMLButtonElement) {
+			previous.current = { offset: list.current?.scrollTop ?? 0, trigger };
+			setExecution(next);
+		},
+		back: () => setExecution(null),
+		resetScroll() {
+			if (list.current) list.current.scrollTop = 0;
+		},
+	};
+}
+
+function projectLists(
+	workspace:
+		Awaited<ReturnType<EumenesClient["projects"]["workspace"]>> | undefined,
+	folderId: string | null,
+	projectId: string | null,
+) {
+	const {
+		folders = [],
+		folderLinks = [],
+		active = [],
+		projects = [],
+	} = workspace ?? {};
+	const folder = folders.find(({ id }) => id === folderId);
+	const inFolder = (id: string) =>
+		!folder ||
+		folderLinks.some(
+			(link) => link.folderId === folder.id && link.projectId === id,
+		);
+	return {
+		folders,
+		folder,
+		projectLinks: folderLinks.filter((link) => link.projectId === projectId),
+		visibleProjects: projects.filter(({ id }) => inFolder(id)),
+		visibleTasks: active.filter(
+			(task) =>
+				(!projectId || task.projectId === projectId) &&
+				inFolder(task.projectId) &&
+				(!folder ||
+					!task.workspaceRef?.startsWith("folder:") ||
+					task.workspaceRef === `folder:${folder.id}`),
+		),
+	};
+}
+
 export function ProjectWorkspace({
 	client,
 	conversationId,
@@ -38,7 +117,9 @@ export function ProjectWorkspace({
 	const [query, setQuery] = useState("");
 	const [folderId, setFolderId] = useState<string | null>(null);
 	const [projectId, setProjectId] = useState<string | null>(null);
-	const [executionId, setExecutionId] = useState<string | null>(null);
+	const [tools, setTools] = useState<ProjectTools | null>(null);
+	const { execution, list, backButton, open, back, resetScroll } =
+		useExecutionView();
 	const [text, setText] = useState("");
 	const [pending, setPending] = useState(false);
 	const [notice, setNotice] = useState("");
@@ -61,33 +142,17 @@ export function ProjectWorkspace({
 	const latest = detail.data?.requests.find(
 		({ sourceState }) => !sourceState || sourceState === "current",
 	);
-	const folders = workspace.data?.folders ?? [];
-	const links = workspace.data?.folderLinks ?? [];
-	const folder = folders.find(({ id }) => id === folderId);
-	const projectLinks = links.filter((link) => link.projectId === projectId);
-	const visibleInFolder = (id: string) =>
-		!folder ||
-		links.some((link) => link.folderId === folder.id && link.projectId === id);
-	const visibleTasks = workspace.data?.active.filter(
-		(task) =>
-			(!projectId || task.projectId === projectId) &&
-			visibleInFolder(task.projectId) &&
-			(!folder ||
-				!task.workspaceRef?.startsWith("folder:") ||
-				task.workspaceRef === `folder:${folder.id}`),
-	);
-	const opened = visibleTasks?.find(
-		(task) => task.executionId === executionId && executionId,
-	);
+	const { folders, folder, projectLinks, visibleProjects, visibleTasks } =
+		projectLists(workspace.data, folderId, projectId);
 	function select(id: string | null) {
 		setProjectId(id);
-		setExecutionId(null);
 		setText("");
 		setNotice("");
 	}
 	function openFolder(id: string | null) {
 		setFolderId(id);
 		select(null);
+		resetScroll();
 	}
 	async function manageFolder(operation: () => Promise<void>, success: string) {
 		setPending(true);
@@ -95,14 +160,10 @@ export function ProjectWorkspace({
 		try {
 			await operation();
 			const refreshed = await workspace.refetch();
-			if (
-				projectId &&
-				refreshed.data?.projects.some(({ id }) => id === projectId)
-			) {
-				await detail.refetch();
-			} else if (projectId) {
+			if (projectId) {
 				const refreshedDetail = await detail.refetch();
 				if (
+					!refreshed.data?.projects.some(({ id }) => id === projectId) &&
 					refreshedDetail.error instanceof ApiError &&
 					refreshedDetail.error.message === "project_not_found"
 				)
@@ -183,146 +244,156 @@ export function ProjectWorkspace({
 		}
 	}
 	return (
-		<div className="projects-workspace">
-			<div className="projects-navigation">
-				<ProjectFolders
+		<div className="projects-surface">
+			<div className="projects-workspace" hidden={execution !== null}>
+				<ProjectToolbar
 					folders={folders}
 					folder={folder}
-					disabled={pending}
+					disabled={pending || workspace.isPending}
 					open={openFolder}
-					register={(root) =>
-						manageFolder(async () => {
-							const created = await client.projects.registerFolder({ root });
-							openFolder(created.id);
-						}, "フォルダーを登録しました。")
-					}
-					retire={(id) =>
-						void manageFolder(async () => {
-							await client.projects.retireFolder(id);
-							openFolder(null);
-						}, "フォルダーの登録を解除しました。")
-					}
+					tools={tools}
+					toggle={(next) => setTools((prior) => (prior === next ? null : next))}
 				/>
-				<ProjectList
-					projects={
-						workspace.data?.projects.filter(({ id }) => visibleInFolder(id)) ??
-						[]
-					}
-					query={query}
-					queryChanged={setQuery}
-					projectId={projectId}
-					select={select}
-					disabled={pending}
-				/>
+				<div className="projects-list-scroll" ref={list} tabIndex={-1}>
+					{tools === "folders" && (
+						<ProjectFolders
+							folder={folder}
+							disabled={pending}
+							register={(root) =>
+								manageFolder(async () => {
+									const created = await client.projects.registerFolder({
+										root,
+									});
+									openFolder(created.id);
+									setTools(null);
+								}, "フォルダーを登録しました。")
+							}
+							retire={(id) =>
+								void manageFolder(async () => {
+									await client.projects.retireFolder(id);
+									openFolder(null);
+								}, "フォルダーの登録を解除しました。")
+							}
+						/>
+					)}
+					{tools === "history" && (
+						<div className="projects-history-panel">
+							<ProjectList
+								projects={visibleProjects}
+								query={query}
+								queryChanged={setQuery}
+								projectId={projectId}
+								select={select}
+								disabled={pending}
+							/>
+							{projectId && detail.isError && (
+								<p role="alert">プロジェクトを取得できません。</p>
+							)}
+							{detail.data && !detail.isError && (
+								<section aria-label="選択中のプロジェクト">
+									<h2>{detail.data.project.title}</h2>
+									<ProjectFolderLinks
+										key={projectId}
+										folders={folders}
+										links={projectLinks}
+										disabled={pending}
+										link={(id, makeDefault) =>
+											void manageFolder(
+												() =>
+													client.projects.linkFolder(
+														detail.data.project.id,
+														id,
+														makeDefault,
+													),
+												makeDefault
+													? "既定のフォルダーを更新しました。"
+													: "作業フォルダーを追加しました。",
+											)
+										}
+										unlink={(id) =>
+											void manageFolder(async () => {
+												await client.projects.unlinkFolder(
+													detail.data.project.id,
+													id,
+												);
+												if (folder?.id === id) openFolder(null);
+											}, "作業フォルダーの関連付けを解除しました。")
+										}
+									/>
+									{latest && latest.conversationId !== conversationId && (
+										<Button
+											variant="secondary"
+											disabled={pending}
+											onClick={() => void moveContact()}
+										>
+											この会話を窓口にする
+										</Button>
+									)}
+									<ProjectSources
+										key={detail.data.project.id}
+										client={client}
+										detail={detail.data}
+										disabled={pending}
+										manage={(operation) =>
+											manageFolder(operation, "履歴を更新しました。")
+										}
+									/>
+									<ProjectHistory
+										detail={detail.data}
+										openResource={openResource}
+									/>
+									{latest && detail.data.available.planner && (
+										<Button
+											variant="secondary"
+											disabled={pending}
+											onClick={() => void plan()}
+										>
+											計画を作成
+										</Button>
+									)}
+								</section>
+							)}
+							<ProjectRequestForm
+								existing={projectId !== null}
+								text={text}
+								disabled={pending}
+								change={setText}
+								submit={submit}
+							/>
+							{detail.data && latest && !detail.data.available.planner && (
+								<p>
+									{projectLinks.length
+										? "計画を作成するには、作業フォルダーと計画用 Codex の利用条件を確認してください。"
+										: "計画を作成するには、作業フォルダーを追加してください。"}
+								</p>
+							)}
+						</div>
+					)}
+					{notice && <output className="projects-notice">{notice}</output>}
+					<ProjectTasks
+						tasks={visibleTasks}
+						loading={workspace.isPending}
+						error={workspace.isError}
+						open={open}
+					/>
+				</div>
 			</div>
-			<ProjectTasks
-				tasks={visibleTasks ?? []}
-				loading={workspace.isPending}
-				error={workspace.isError}
-				executionId={executionId}
-				select={setExecutionId}
-			/>
-			{opened?.executionId && (
-				<ProjectOutput
-					key={opened.executionId}
+			{execution && (
+				<ProjectExecutionScreen
 					client={client}
-					projectId={opened.projectId}
-					executionId={opened.executionId}
-					label={opened.label}
+					key={execution.executionId}
+					execution={execution}
+					active={
+						workspace.data?.active.some(
+							(task) =>
+								task.projectId === execution.projectId &&
+								task.executionId === execution.executionId,
+						) ?? false
+					}
+					back={back}
+					ref={backButton}
 				/>
 			)}
-			{projectId && detail.isError && (
-				<p role="alert">プロジェクトを取得できません。</p>
-			)}
-			{detail.data && !detail.isError && (
-				<section aria-label="選択中のプロジェクト">
-					<h2>{detail.data.project.title}</h2>
-					<ProjectFolderLinks
-						key={projectId}
-						folders={folders}
-						links={projectLinks}
-						disabled={pending}
-						link={(id, makeDefault) =>
-							void manageFolder(
-								() =>
-									client.projects.linkFolder(
-										detail.data.project.id,
-										id,
-										makeDefault,
-									),
-								makeDefault
-									? "既定のフォルダーを更新しました。"
-									: "作業フォルダーを追加しました。",
-							)
-						}
-						unlink={(id) =>
-							void manageFolder(async () => {
-								await client.projects.unlinkFolder(detail.data.project.id, id);
-								if (folder?.id === id) openFolder(null);
-							}, "作業フォルダーの関連付けを解除しました。")
-						}
-					/>
-					{latest && latest.conversationId !== conversationId && (
-						<Button
-							variant="secondary"
-							disabled={pending}
-							onClick={() => void moveContact()}
-						>
-							この会話を窓口にする
-						</Button>
-					)}
-					<ProjectSources
-						key={detail.data.project.id}
-						client={client}
-						detail={detail.data}
-						disabled={pending}
-						manage={(operation) =>
-							manageFolder(async () => {
-								await operation();
-								setExecutionId(null);
-							}, "履歴を更新しました。")
-						}
-					/>
-					<ProjectHistory detail={detail.data} openResource={openResource} />
-					{latest && detail.data.available.planner && (
-						<Button
-							variant="secondary"
-							disabled={pending}
-							onClick={() => void plan()}
-						>
-							計画を作成
-						</Button>
-					)}
-				</section>
-			)}
-			<form
-				onSubmit={(event) => {
-					event.preventDefault();
-					void submit();
-				}}
-			>
-				<label>
-					{projectId ? "このプロジェクトの続き" : "作りたいもの"}
-					<textarea
-						rows={4}
-						value={text}
-						maxLength={4000}
-						disabled={pending}
-						onChange={(event) => setText(event.target.value)}
-					/>
-				</label>
-				<Button type="submit" disabled={pending || !text.trim()}>
-					要望を保存
-				</Button>
-			</form>
-			{detail.data && latest && !detail.data.available.planner && (
-				<p>
-					{projectLinks.length
-						? "計画を作成するには、作業フォルダーと計画用 Codex の利用条件を確認してください。"
-						: "計画を作成するには、作業フォルダーを追加してください。"}
-				</p>
-			)}
-			{notice && <output>{notice}</output>}
 		</div>
 	);
 }

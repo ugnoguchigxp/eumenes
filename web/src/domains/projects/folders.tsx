@@ -5,51 +5,75 @@ import type { EumenesClient } from "../../../../client";
 type Workspace = Awaited<ReturnType<EumenesClient["projects"]["workspace"]>>;
 type Folder = Workspace["folders"][number];
 
-export function ProjectFolders({
+export type ProjectTools = "folders" | "history";
+
+export function ProjectToolbar({
 	folders,
 	folder,
 	disabled,
 	open,
-	register,
-	retire,
+	tools,
+	toggle,
 }: {
-	folders: Workspace["folders"];
+	folders: Folder[];
 	folder?: Folder;
 	disabled: boolean;
 	open(id: string | null): void;
+	tools: ProjectTools | null;
+	toggle(tools: ProjectTools): void;
+}) {
+	return (
+		<div className="projects-toolbar">
+			<select
+				aria-label="作業フォルダー"
+				value={folder?.id ?? ""}
+				disabled={disabled}
+				onChange={(event) => open(event.currentTarget.value || null)}
+			>
+				<option value="">すべてのプロジェクト</option>
+				{folders.map((item) => (
+					<option key={item.id} value={item.id} title={item.root}>
+						{item.name}
+						{item.available ? "" : "（利用不可）"}
+					</option>
+				))}
+			</select>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				aria-expanded={tools === "folders"}
+				onClick={() => toggle("folders")}
+			>
+				{folders.length ? "フォルダー管理" : "フォルダーを登録"}
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				aria-expanded={tools === "history"}
+				onClick={() => toggle("history")}
+			>
+				プロジェクト履歴
+			</Button>
+		</div>
+	);
+}
+
+export function ProjectFolders({
+	folder,
+	disabled,
+	register,
+	retire,
+}: {
+	folder?: Folder;
+	disabled: boolean;
 	register(root: string): Promise<boolean>;
 	retire(id: string): void;
 }) {
 	const [path, setPath] = useState("");
 	return (
 		<section aria-label="プロジェクトフォルダー" className="projects-folders">
-			<h2>フォルダー</h2>
-			<ul>
-				<li>
-					<Button
-						variant="ghost"
-						disabled={disabled}
-						aria-pressed={!folder}
-						onClick={() => open(null)}
-					>
-						すべてのプロジェクト
-					</Button>
-				</li>
-				{folders.map((item) => (
-					<li key={item.id}>
-						<Button
-							variant="ghost"
-							disabled={disabled}
-							aria-pressed={folder?.id === item.id}
-							title={item.root}
-							onClick={() => open(item.id)}
-						>
-							{item.name}
-							{item.available ? "" : "（利用不可）"}
-						</Button>
-					</li>
-				))}
-			</ul>
 			{folder && (
 				<div className="projects-folder-location">
 					<code>{folder.root}</code>
@@ -62,29 +86,26 @@ export function ProjectFolders({
 					</Button>
 				</div>
 			)}
-			<details>
-				<summary>フォルダーを登録</summary>
-				<form
-					onSubmit={async (event) => {
-						event.preventDefault();
-						if (path.trim() && (await register(path.trim()))) setPath("");
-					}}
-				>
-					<label>
-						Git リポジトリの絶対パス
-						<input
-							type="text"
-							value={path}
-							disabled={disabled}
-							onChange={(event) => setPath(event.target.value)}
-							maxLength={4096}
-						/>
-					</label>
-					<Button type="submit" disabled={disabled || !path.trim()}>
-						登録して開く
-					</Button>
-				</form>
-			</details>
+			<form
+				onSubmit={async (event) => {
+					event.preventDefault();
+					if (path.trim() && (await register(path.trim()))) setPath("");
+				}}
+			>
+				<label>
+					Git リポジトリの絶対パス
+					<input
+						type="text"
+						value={path}
+						disabled={disabled}
+						onChange={(event) => setPath(event.target.value)}
+						maxLength={4096}
+					/>
+				</label>
+				<Button type="submit" disabled={disabled || !path.trim()}>
+					登録して開く
+				</Button>
+			</form>
 		</section>
 	);
 }

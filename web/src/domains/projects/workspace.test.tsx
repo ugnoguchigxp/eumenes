@@ -12,7 +12,7 @@ import { ProjectWorkspace } from "./workspace";
 
 afterEach(cleanup);
 
-test("task selection starts one read-only stream and discards output when switching executions", async () => {
+test("the CLI screen replaces the list and restores the folder, scroll and focus on return", async () => {
 	const projectId = "a-project";
 	const rows = ["first-run", "second-run"].map((executionId, index) => ({
 		projectId,
@@ -85,22 +85,31 @@ test("task selection starts one read-only stream and discards output when switch
 			output,
 		},
 	} as unknown as EumenesClient;
-	render(
-		<QueryClientProvider
-			client={
-				new QueryClient({ defaultOptions: { queries: { retry: false } } })
-			}
-		>
+	const cache = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const { container } = render(
+		<QueryClientProvider client={cache}>
 			<ProjectWorkspace client={client} conversationId="another-conversation" />
 		</QueryClientProvider>,
 	);
 	expect(
 		await screen.findByRole("button", { name: /他のタスク/ }),
 	).toBeTruthy();
-	fireEvent.click(screen.getByRole("button", { name: "履歴フォルダー" }));
+	const folder = screen.getByRole("combobox", {
+		name: "作業フォルダー",
+	}) as HTMLSelectElement;
+	fireEvent.change(folder, { target: { value: "folder-a" } });
 	expect(screen.queryByRole("button", { name: /他のタスク/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: "他の案件" })).toBeNull();
-	fireEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
+	const list = container.querySelector<HTMLElement>(".projects-list-scroll")!;
+	const first = screen.getByRole("button", { name: /Claude Code/ });
+	list.scrollTop = 240;
+	fireEvent.click(first);
+	expect(screen.queryByRole("combobox", { name: "作業フォルダー" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Codex CLI/ })).toBeNull();
+	const back = screen.getByRole("button", { name: "一覧に戻る" });
+	expect(document.activeElement).toBe(back);
 	await waitFor(() => expect(listeners.has("first-run")).toBe(true));
 	listeners.get("first-run")!.update({
 		type: "line",
@@ -109,10 +118,17 @@ test("task selection starts one read-only stream and discards output when switch
 		text: "FIRST_ONLY",
 	});
 	expect(await screen.findByText("FIRST_ONLY")).toBeTruthy();
-	fireEvent.click(screen.getByRole("button", { name: /Codex CLI/ }));
+	list.scrollTop = 0;
+	fireEvent.click(back);
+	expect(folder.value).toBe("folder-a");
+	expect(list.scrollTop).toBe(240);
+	expect(document.activeElement).toBe(first);
+	expect(screen.queryByText("FIRST_ONLY")).toBeNull();
+	expect(screen.queryByRole("button", { name: /他のタスク/ })).toBeNull();
 	await waitFor(() =>
 		expect(listeners.get("first-run")?.signal.aborted).toBe(true),
 	);
+	fireEvent.click(screen.getByRole("button", { name: /Codex CLI/ }));
 	listeners.get("first-run")!.update({
 		type: "line",
 		epoch: "first-run",
@@ -128,10 +144,25 @@ test("task selection starts one read-only stream and discards output when switch
 	expect(await screen.findByText("SECOND_ONLY")).toBeTruthy();
 	expect(screen.queryByText("FIRST_ONLY")).toBeNull();
 	expect(screen.queryByText("LATE_FIRST")).toBeNull();
-	fireEvent.click(screen.getByRole("button", { name: "別のフォルダー" }));
+	cache.setQueryData<Awaited<ReturnType<ProjectAPI["workspace"]>>>(
+		["projects-workspace", client.identity, ""],
+		(prior) =>
+			prior && {
+				...prior,
+				active: prior.active.filter(
+					({ executionId }) => executionId !== "second-run",
+				),
+			},
+	);
 	await waitFor(() =>
 		expect(listeners.get("second-run")?.signal.aborted).toBe(true),
 	);
 	expect(screen.queryByText("SECOND_ONLY")).toBeNull();
+	expect(screen.getByRole("region", { name: "CLI表示" })).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "一覧に戻る" }));
+	expect(document.activeElement).toBe(list);
+	expect(folder.value).toBe("folder-a");
+	expect(screen.queryByRole("button", { name: /Codex CLI/ })).toBeNull();
+	fireEvent.change(folder, { target: { value: "folder-b" } });
 	expect(screen.getByRole("button", { name: /他のタスク/ })).toBeTruthy();
 });

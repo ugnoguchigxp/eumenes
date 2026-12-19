@@ -1,51 +1,187 @@
-.projects-workspace {
-	display: grid;
-	gap: 1rem;
-	padding: 1rem;
+.artifact-panel-body:has(.projects-surface) {
+	padding: 0;
+	overflow: hidden;
 }
-.projects-workspace h2 {
+
+.artifact-panel-body > .toolchain-artifact:has(.projects-surface) {
+	height: 100%;
+}
+
+.artifact-ui[data-view="projects-workspace"],
+.artifact-ui[data-view="projects-workspace"] div:has(.projects-surface),
+.projects-surface,
+.projects-workspace,
+.projects-execution {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+.projects-workspace[hidden] {
+	display: none;
+}
+
+.projects-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 0.5rem;
+	padding: 0.3rem 0.6rem;
+	border-bottom: 1px solid var(--border);
+}
+
+.projects-toolbar select {
+	min-width: 0;
+	max-width: min(100%, 16rem);
+	margin-inline-end: auto;
+}
+
+.projects-toolbar select:focus-visible,
+.projects-task-row:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+.projects-toolbar select,
+.projects-task-row {
+	color: var(--foreground);
+	background: var(--background);
+	font: inherit;
+}
+
+.projects-toolbar select {
+	padding: 0.25rem 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 0.35rem;
+}
+
+.projects-list-scroll,
+.projects-cli-output {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: var(--border) transparent;
+}
+
+.projects-task-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.projects-task-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.75rem;
+	width: 100%;
+	min-height: 2.15rem;
+	padding: 0.25rem 0.75rem;
+	border: 0;
+	border-bottom: 1px solid var(--border);
+	text-align: start;
+	cursor: pointer;
+}
+
+.projects-task-row:not(:disabled):hover {
+	background: var(--accent);
+}
+
+.projects-task-row:disabled {
+	cursor: default;
+}
+
+.projects-task-title,
+.projects-execution-toolbar h2 {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.projects-task-status,
+.projects-cli-output p,
+.projects-execution-toolbar small {
+	color: var(--muted-foreground);
+}
+
+.projects-task-status {
+	font-size: 0.875rem;
+}
+
+.projects-list-scroll > section > p,
+.projects-notice,
+.projects-history-panel,
+.projects-folders {
+	display: block;
+	padding: 0.75rem;
+}
+
+.projects-history-panel h2 {
 	font-size: 1rem;
 	margin: 0 0 0.5rem;
 }
-.projects-workspace ul {
-	padding-inline-start: 1.25rem;
-}
-.projects-workspace label,
-.projects-workspace textarea {
+
+.projects-history-panel label,
+.projects-history-panel textarea {
 	display: block;
 }
-.projects-workspace textarea {
+
+.projects-history-panel textarea {
 	width: 100%;
 	margin-block: 0.25rem 0.5rem;
 }
+
+.projects-execution-toolbar {
+	flex-shrink: 0;
+}
+
+.projects-execution-toolbar h2 {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: 1rem;
+	font-weight: 600;
+}
+
+.projects-execution-toolbar button,
+.projects-execution-assignee,
+.projects-execution-toolbar small {
+	flex-shrink: 0;
+}
+
+.projects-cli-output {
+	padding: 0.5rem 0.75rem;
+	background: var(--card);
+	color: var(--card-foreground);
+}
+
+.projects-cli-output pre {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .projects-text {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
-.projects-cli-output {
-	max-height: 24rem;
-	overflow: auto;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-.projects-navigation {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-	gap: 1.25rem;
-}
-.projects-folders li {
-	overflow-wrap: anywhere;
-}
+
 .projects-folder-location {
 	display: flex;
 	align-items: baseline;
 	flex-wrap: wrap;
 	gap: 0.5rem;
-	margin-block: 0.5rem;
+	margin-block: 0.25rem 0.5rem;
 }
+
 .projects-folder-location code {
 	overflow-wrap: anywhere;
 }
+
 .projects-folders input {
 	display: block;
 	width: min(100%, 26rem);

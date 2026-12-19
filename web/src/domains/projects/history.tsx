@@ -116,3 +116,40 @@ export function ProjectList({
 		</section>
 	);
 }
+
+export function ProjectRequestForm({
+	existing,
+	text,
+	disabled,
+	change,
+	submit,
+}: {
+	existing: boolean;
+	text: string;
+	disabled: boolean;
+	change(text: string): void;
+	submit(): Promise<void>;
+}) {
+	return (
+		<form
+			onSubmit={(event) => {
+				event.preventDefault();
+				void submit();
+			}}
+		>
+			<label>
+				{existing ? "このプロジェクトの続き" : "作りたいもの"}
+				<textarea
+					rows={4}
+					value={text}
+					maxLength={4000}
+					disabled={disabled}
+					onChange={(event) => change(event.target.value)}
+				/>
+			</label>
+			<Button type="submit" disabled={disabled || !text.trim()}>
+				要望を保存
+			</Button>
+		</form>
+	);
+}
