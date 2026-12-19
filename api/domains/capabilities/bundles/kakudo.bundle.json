@@ -46,7 +46,9 @@
 			"backend": "kakudo",
 			"schemaKey": "kakudoTestPlanInput",
 			"profileRevisionId": "profile:kakudo.test.plan@1",
-			"requiredSkillRevisionIds": ["skill:kakudo.test.plan@1"],
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.test.plan@1"
+			],
 			"toolRevisionIds": []
 		},
 		{
@@ -55,7 +57,10 @@
 			"revision": 1,
 			"title": "差分のテスト計画",
 			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
-			"aliases": ["差分テスト", "テスト選定"],
+			"aliases": [
+				"差分テスト",
+				"テスト選定"
+			],
 			"tags": [],
 			"useWhen": [
 				"今の差分で何をテストすべきかを知りたい",
@@ -66,7 +71,9 @@
 				"テストを実際に実行して結果を知りたい",
 				"作業ツリーの差分と無関係な一般的なテスト手法を質問している"
 			],
-			"dependencies": ["package:kakudo.test.plan@1"],
+			"dependencies": [
+				"package:kakudo.test.plan@1"
+			],
 			"examples": [
 				"今の差分で何をテストする？ 10分で終わりそう？",
 				"mainとの差分で実行する回帰テストを選んで",
@@ -83,8 +90,13 @@
 			"revision": 2,
 			"title": "差分のテスト計画",
 			"summary": "登録済みの作業ツリーの差分を読み、実行するテストの候補・コマンド・直列実行時間と未確認範囲を作業報告に返す。実行もしないかと聞かれた場合は計画と実行を別の操作として扱う。",
-			"aliases": ["差分テスト", "テスト選定"],
-			"tags": ["work-intake"],
+			"aliases": [
+				"差分テスト",
+				"テスト選定"
+			],
+			"tags": [
+				"work-intake"
+			],
 			"useWhen": [
 				"今の差分で何をテストすべきかを知りたい",
 				"この変更で必要な回帰テストや、予算内の実行候補を選びたい",
@@ -94,7 +106,9 @@
 				"テストを実際に実行して結果を知りたい",
 				"作業ツリーの差分と無関係な一般的なテスト手法を質問している"
 			],
-			"dependencies": ["package:kakudo.test.plan@1"],
+			"dependencies": [
+				"package:kakudo.test.plan@1"
+			],
 			"examples": [
 				"今の差分で何をテストする？ 10分で終わりそう？",
 				"mainとの差分で実行する回帰テストを選んで",
@@ -111,8 +125,14 @@
 			"revision": 3,
 			"title": "差分のテスト計画",
 			"summary": "Kakudo で登録済みの作業ツリーの差分からテスト候補・実行コマンド・所要時間の推定を作ります。「今の差分で何をテストする？ 10分で終わりそう？」のように頼めます。対象や比較基準（既定は HEAD）を指定でき、複数登録で対象が曖昧なら候補を確認します。完了時に依頼した会話へ作業報告を届け、明細 JSON と必要に応じて pytest-args.txt を添付します。テストの実行は利用者が行います。",
-			"aliases": ["差分テスト", "テスト選定", "Kakudo テスト計画"],
-			"tags": ["work-intake"],
+			"aliases": [
+				"差分テスト",
+				"テスト選定",
+				"Kakudo テスト計画"
+			],
+			"tags": [
+				"work-intake"
+			],
 			"useWhen": [
 				"今の差分で何をテストすべきかを知りたい",
 				"この変更で必要な回帰テストや、予算内の実行候補を選びたい",
@@ -122,7 +142,9 @@
 				"テストを実際に実行して結果を知りたい",
 				"作業ツリーの差分と無関係な一般的なテスト手法を質問している"
 			],
-			"dependencies": ["package:kakudo.test.plan@1"],
+			"dependencies": [
+				"package:kakudo.test.plan@1"
+			],
 			"examples": [
 				"今の差分で何をテストする？ 10分で終わりそう？",
 				"mainとの差分で実行する回帰テストを選んで",
@@ -191,8 +213,12 @@
 			"backend": "kakudo",
 			"schemaKey": "kakudoEffortInput",
 			"profileRevisionId": "profile:kakudo.effort.estimate@1",
-			"requiredSkillRevisionIds": ["skill:kakudo.effort.estimate@1"],
-			"toolRevisionIds": ["tool:kakudo.effort.estimate@1"]
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.effort.estimate@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.effort.estimate@1"
+			]
 		},
 		{
 			"kind": "toolchain",
@@ -200,7 +226,10 @@
 			"revision": 1,
 			"title": "開発工数の概算",
 			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
-			"aliases": ["開発見積", "工数見積"],
+			"aliases": [
+				"開発見積",
+				"工数見積"
+			],
 			"tags": [],
 			"useWhen": [
 				"開発・改修・連携を何人で何日かかるか概算したい",
@@ -211,7 +240,9 @@
 				"作業ツリーのテストの直列実行時間を知りたい",
 				"サービスの応答時間やRPSを評価したい"
 			],
-			"dependencies": ["package:kakudo.effort.estimate@1"],
+			"dependencies": [
+				"package:kakudo.effort.estimate@1"
+			],
 			"examples": [
 				"在庫CSVの出力を足したい。在庫一覧と明細が一致すれば受入。2人で何日？ 件数は仮置きで",
 				"在庫照会機能を3件変更する。現行の画面と結果が一致する条件で4人なら何人日？",
@@ -228,8 +259,13 @@
 			"revision": 2,
 			"title": "開発工数の概算",
 			"summary": "開発・改修・連携などの成果、受入条件、人数を受け取り、人日と暦日のP50・P80、受入到達率を即答する。概算を求められたら既知の条件を使い、不明な件数は許可の範囲で仮置きする。直前の試算から人数だけの変更にも使う。",
-			"aliases": ["開発見積", "工数見積"],
-			"tags": ["work-intake"],
+			"aliases": [
+				"開発見積",
+				"工数見積"
+			],
+			"tags": [
+				"work-intake"
+			],
 			"useWhen": [
 				"開発・改修・連携を何人で何日かかるか概算したい",
 				"人日と暦日のP50やP80を比較したい",
@@ -239,7 +275,9 @@
 				"作業ツリーのテストの直列実行時間を知りたい",
 				"サービスの応答時間やRPSを評価したい"
 			],
-			"dependencies": ["package:kakudo.effort.estimate@1"],
+			"dependencies": [
+				"package:kakudo.effort.estimate@1"
+			],
 			"examples": [
 				"在庫CSVの出力を足したい。在庫一覧と明細が一致すれば受入。2人で何日？ 件数は仮置きで",
 				"在庫照会機能を3件変更する。現行の画面と結果が一致する条件で4人なら何人日？",
@@ -256,8 +294,14 @@
 			"revision": 3,
 			"title": "開発工数の概算",
 			"summary": "Kakudo の工数見積です。開発するもの、受入条件、人数を伝えると、人日と暦日の P50・P80、受入到達率をその場で返します。「在庫CSVを足したい。在庫一覧と一致すれば受入。2人で何日？ 件数は仮置きで」のように頼めます。続けて人数だけ変えることもできます。",
-			"aliases": ["開発見積", "工数見積", "Kakudo 工数見積"],
-			"tags": ["work-intake"],
+			"aliases": [
+				"開発見積",
+				"工数見積",
+				"Kakudo 工数見積"
+			],
+			"tags": [
+				"work-intake"
+			],
 			"useWhen": [
 				"開発・改修・連携を何人で何日かかるか概算したい",
 				"人日と暦日のP50やP80を比較したい",
@@ -267,7 +311,9 @@
 				"作業ツリーのテストの直列実行時間を知りたい",
 				"サービスの応答時間やRPSを評価したい"
 			],
-			"dependencies": ["package:kakudo.effort.estimate@1"],
+			"dependencies": [
+				"package:kakudo.effort.estimate@1"
+			],
 			"examples": [
 				"在庫CSVの出力を足したい。在庫一覧と明細が一致すれば受入。2人で何日？ 件数は仮置きで",
 				"在庫照会機能を3件変更する。現行の画面と結果が一致する条件で4人なら何人日？",
@@ -336,8 +382,12 @@
 			"backend": "kakudo",
 			"schemaKey": "kakudoSloInput",
 			"profileRevisionId": "profile:kakudo.slo.evaluate@1",
-			"requiredSkillRevisionIds": ["skill:kakudo.slo.evaluate@1"],
-			"toolRevisionIds": ["tool:kakudo.slo.evaluate@1"]
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.slo.evaluate@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.slo.evaluate@1"
+			]
 		},
 		{
 			"kind": "toolchain",
@@ -345,7 +395,10 @@
 			"revision": 1,
 			"title": "p95・処理性能の試算",
 			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
-			"aliases": ["p95試算", "SLO試算"],
+			"aliases": [
+				"p95試算",
+				"SLO試算"
+			],
 			"tags": [],
 			"useWhen": [
 				"RPS・ワーカー数・平均処理時間からp95の目標を守れるか知りたい",
@@ -356,7 +409,9 @@
 				"実測値を計測することや負荷試験の実行を求めている",
 				"ソフトウェア開発の工数を知りたい"
 			],
-			"dependencies": ["package:kakudo.slo.evaluate@1"],
+			"dependencies": [
+				"package:kakudo.slo.evaluate@1"
+			],
 			"examples": [
 				"ピーク30 RPS、I/O込みの平均処理40 ms、ワーカー2台で p95 300 ms を守れる？",
 				"平均80msの処理をワーカー4台でさばく。40 RPSでp95 450msに収まりそう？",
@@ -373,8 +428,13 @@
 			"revision": 2,
 			"title": "p95・処理性能の試算",
 			"summary": "ピークのRPS、並列ワーカー数、I/O込み平均占有時間、p95目標の4条件からp95と目標内の負荷上限を即答する。前回の試算からワーカー数など一条件を変える場合も使う。",
-			"aliases": ["p95試算", "SLO試算"],
-			"tags": ["work-intake"],
+			"aliases": [
+				"p95試算",
+				"SLO試算"
+			],
+			"tags": [
+				"work-intake"
+			],
 			"useWhen": [
 				"RPS・ワーカー数・平均処理時間からp95の目標を守れるか知りたい",
 				"p95を満たす負荷の上限や許容サービス時間を知りたい",
@@ -384,7 +444,9 @@
 				"実測値を計測することや負荷試験の実行を求めている",
 				"ソフトウェア開発の工数を知りたい"
 			],
-			"dependencies": ["package:kakudo.slo.evaluate@1"],
+			"dependencies": [
+				"package:kakudo.slo.evaluate@1"
+			],
 			"examples": [
 				"ピーク30 RPS、I/O込みの平均処理40 ms、ワーカー2台で p95 300 ms を守れる？",
 				"平均80msの処理をワーカー4台でさばく。40 RPSでp95 450msに収まりそう？",
@@ -401,8 +463,14 @@
 			"revision": 3,
 			"title": "p95・処理性能の試算",
 			"summary": "Kakudo の性能試算です。ピーク RPS、ワーカー数、I/O込み平均処理時間、p95 目標を伝えると、モデル上の p95 と目標内の負荷上限をその場で返します。「ピーク30 RPS、平均40 ms、ワーカー2台で p95 300 ms を守れる？」のように頼めます。",
-			"aliases": ["p95試算", "SLO試算", "Kakudo SLO試算"],
-			"tags": ["work-intake"],
+			"aliases": [
+				"p95試算",
+				"SLO試算",
+				"Kakudo SLO試算"
+			],
+			"tags": [
+				"work-intake"
+			],
 			"useWhen": [
 				"RPS・ワーカー数・平均処理時間からp95の目標を守れるか知りたい",
 				"p95を満たす負荷の上限や許容サービス時間を知りたい",
@@ -412,7 +480,9 @@
 				"実測値を計測することや負荷試験の実行を求めている",
 				"ソフトウェア開発の工数を知りたい"
 			],
-			"dependencies": ["package:kakudo.slo.evaluate@1"],
+			"dependencies": [
+				"package:kakudo.slo.evaluate@1"
+			],
 			"examples": [
 				"ピーク30 RPS、I/O込みの平均処理40 ms、ワーカー2台で p95 300 ms を守れる？",
 				"平均80msの処理をワーカー4台でさばく。40 RPSでp95 450msに収まりそう？",
@@ -422,6 +492,615 @@
 			"redirects": [],
 			"bindingRevisionId": "binding:kakudo.slo.evaluate@1",
 			"functionName": "kakudo_evaluate_slo"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.fermi.estimate",
+			"revision": 1,
+			"title": "フェルミ推定（単位整合・モンテカルロ）",
+			"summary": "仮定レンジ（low/base/high）と四則計算の式から、単位整合を検証し三角分布モンテカルロで P10/P50/P90・感度上位・2手法比較・シナリオ比較を返します。市場規模・売上・処理量・コストなどの概算に使えます。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "単位整合を検査する四則演算グラフと三角分布モンテカルロ（P10/P50/P90）で概算・感度分析・シナリオ比較を行う。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.fermi.estimate",
+			"revision": 1,
+			"title": "フェルミ推定（単位整合・モンテカルロ）の利用手順",
+			"summary": "仮定レンジ（low/base/high）と四則計算の式から、単位整合を検証し三角分布モンテカルロで P10/P50/P90・感度上位・2手法比較・シナリオ比較を返します。市場規模・売上・処理量・コストなどの概算に使えます。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "scope に推定対象、unit に最終単位（例 円/月）、methods に1〜2件の計算モデル（assumptions の low<=base<=high と steps の op=add|subtract|multiply|divide・inputs）を渡す。scenarios を使う場合は overrides 配列に {id, low, base, high} を入れる。単位不一致やID参照エラーが返ったら issues の path/reason に従って式や単位を修正して再実行する。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.fermi.estimate",
+			"revision": 1,
+			"title": "フェルミ推定（単位整合・モンテカルロ）",
+			"summary": "仮定レンジ（low/base/high）と四則計算の式から、単位整合を検証し三角分布モンテカルロで P10/P50/P90・感度上位・2手法比較・シナリオ比較を返します。市場規模・売上・処理量・コストなどの概算に使えます。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoFermiInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.fermi.estimate",
+			"revision": 1,
+			"title": "フェルミ推定（単位整合・モンテカルロ）",
+			"summary": "仮定レンジ（low/base/high）と四則計算の式から、単位整合を検証し三角分布モンテカルロで P10/P50/P90・感度上位・2手法比較・シナリオ比較を返します。市場規模・売上・処理量・コストなどの概算に使えます。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.fermi.estimate@1",
+				"skill:kakudo.fermi.estimate@1",
+				"tool:kakudo.fermi.estimate@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoFermiInput",
+			"profileRevisionId": "profile:kakudo.fermi.estimate@1",
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.fermi.estimate@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.fermi.estimate@1"
+			]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.fermi.estimate",
+			"revision": 1,
+			"title": "フェルミ推定（単位整合・モンテカルロ）",
+			"summary": "仮定レンジ（low/base/high）と四則計算の式から、単位整合を検証し三角分布モンテカルロで P10/P50/P90・感度上位・2手法比較・シナリオ比較を返します。市場規模・売上・処理量・コストなどの概算に使えます。",
+			"aliases": [
+				"フェルミ推定",
+				"概算モデル",
+				"モンテカルロ推定"
+			],
+			"tags": [
+				"work-intake"
+			],
+			"useWhen": [
+				"不確実なレンジ（最小・基準・最大）の仮定を掛け合わせや足し算で概算したい",
+				"単位の整合をチェックしながら売上・件数・容量などの P10/P50/P90 を出したい",
+				"複数シナリオや2通りの推定手法を比較して感度要因を知りたい"
+			],
+			"avoidWhen": [
+				"ソフトウェア開発の従来工数（人日・暦日）をテンプレートで見積りたい",
+				"単一の RPS・ワーカー数から p95 応答時間を試算したい"
+			],
+			"dependencies": [
+				"package:kakudo.fermi.estimate@1"
+			],
+			"examples": [
+				"有料ユーザー800〜1500人、月額単価900〜1200円で月間売上をフェルミ推定して",
+				"1日1〜3万リクエスト、1件あたり2〜5KBで月間ストレージ増分を概算して",
+				"ボトムアップとトップダウンの2手法で年間コストを比較して"
+			],
+			"packageRevisionId": "package:kakudo.fermi.estimate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.fermi.estimate@1",
+			"functionName": "kakudo_fermi_estimate"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.information.value",
+			"revision": 1,
+			"title": "情報価値・追加調査の判断分析",
+			"summary": "選択肢・不確実な状態・事前確率・コスト表と追加調査（費用・期間・尤度）から、完全情報価値（EVPI）・調査の純便益（EVSI−費用）・今すぐ決めるか調査を先に行うかの最適方針を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "事前確率・損失/コスト行列・尤度から EVPI/EVSI と期限・予算制約下の最適逐次調査方針を計算する。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.information.value",
+			"revision": 1,
+			"title": "情報価値・追加調査の判断分析の利用手順",
+			"summary": "選択肢・不確実な状態・事前確率・コスト表と追加調査（費用・期間・尤度）から、完全情報価値（EVPI）・調査の純便益（EVSI−費用）・今すぐ決めるか調査を先に行うかの最適方針を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "title・unit・actions（id,label）・states（id,label,probability,costs）・必要に応じて studies（cost,waitCost,days,outcomes,likelihoods）を渡す。states の probability 合計と studies の各 likelihoods 行の合計は 1.0 にする。costs の長さは actions 件数、likelihoods 行数は states 件数、列数は outcomes 件数と一致させる。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.information.value",
+			"revision": 1,
+			"title": "情報価値・追加調査の判断分析",
+			"summary": "選択肢・不確実な状態・事前確率・コスト表と追加調査（費用・期間・尤度）から、完全情報価値（EVPI）・調査の純便益（EVSI−費用）・今すぐ決めるか調査を先に行うかの最適方針を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoInformationValueInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.information.value",
+			"revision": 1,
+			"title": "情報価値・追加調査の判断分析",
+			"summary": "選択肢・不確実な状態・事前確率・コスト表と追加調査（費用・期間・尤度）から、完全情報価値（EVPI）・調査の純便益（EVSI−費用）・今すぐ決めるか調査を先に行うかの最適方針を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.information.value@1",
+				"skill:kakudo.information.value@1",
+				"tool:kakudo.information.value@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoInformationValueInput",
+			"profileRevisionId": "profile:kakudo.information.value@1",
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.information.value@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.information.value@1"
+			]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.information.value",
+			"revision": 1,
+			"title": "情報価値・追加調査の判断分析",
+			"summary": "選択肢・不確実な状態・事前確率・コスト表と追加調査（費用・期間・尤度）から、完全情報価値（EVPI）・調査の純便益（EVSI−費用）・今すぐ決めるか調査を先に行うかの最適方針を返します。",
+			"aliases": [
+				"EVPI",
+				"EVSI",
+				"情報価値",
+				"調査価値"
+			],
+			"tags": [
+				"work-intake"
+			],
+			"useWhen": [
+				"意思決定の前に PoC や追加調査をする価値があるか金額ベースで比較したい",
+				"複数の調査案から費用・期限・精度を踏まえてどれを先にやるか決めたい",
+				"完全情報価値 EVPI や各調査の EVSI・純便益を算出したい"
+			],
+			"avoidWhen": [
+				"単純な売上や規模の掛け算でレンジを出したい",
+				"整数制約の矛盾や最小コスト緩和案を診断したい"
+			],
+			"dependencies": [
+				"package:kakudo.information.value@1"
+			],
+			"examples": [
+				"内製とSaaS導入でコストが変わる。簡易PoCを15万円・5日でやる価値があるかEVPIとEVSIで評価して",
+				"納期10日・予算50万円の条件で、どの検証を先にやるのが最適か計算して",
+				"事前確率60:40のとき今すぐ決める場合と調査してから決める場合の期待総コストを比べて"
+			],
+			"packageRevisionId": "package:kakudo.information.value@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.information.value@1",
+			"functionName": "kakudo_evaluate_information_value"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.constraints.check",
+			"revision": 1,
+			"title": "制約の矛盾診断・最小修正案",
+			"summary": "整数変数と要件（必須・緩和可・削除可・未確認）が同時に満たせるかを CP-SAT と Z3 で検証し、矛盾時は最小矛盾集合と最小コストの修正案・代替案を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "CP-SAT と Z3 を用いて整数制約の充足性（SAT/UNSAT）・最小矛盾集合・最小コスト修正案を算出する。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.constraints.check",
+			"revision": 1,
+			"title": "制約の矛盾診断・最小修正案の利用手順",
+			"summary": "整数変数と要件（必須・緩和可・削除可・未確認）が同時に満たせるかを CP-SAT と Z3 で検証し、矛盾時は最小矛盾集合と最小コストの修正案・代替案を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "problem に cost_unit・variables（id,unit,min,max）・requirements（id,statement,classification=hard|soft|relaxable|unconfirmed,bound または relation）を渡す。hard は relax/remove_cost を持たない。relaxable は relax 必須、soft は remove_cost 必須。bound の value と relax.limit は変数の min〜max 内にする。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.constraints.check",
+			"revision": 1,
+			"title": "制約の矛盾診断・最小修正案",
+			"summary": "整数変数と要件（必須・緩和可・削除可・未確認）が同時に満たせるかを CP-SAT と Z3 で検証し、矛盾時は最小矛盾集合と最小コストの修正案・代替案を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoConstraintCheckInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.constraints.check",
+			"revision": 1,
+			"title": "制約の矛盾診断・最小修正案",
+			"summary": "整数変数と要件（必須・緩和可・削除可・未確認）が同時に満たせるかを CP-SAT と Z3 で検証し、矛盾時は最小矛盾集合と最小コストの修正案・代替案を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.constraints.check@1",
+				"skill:kakudo.constraints.check@1",
+				"tool:kakudo.constraints.check@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoConstraintCheckInput",
+			"profileRevisionId": "profile:kakudo.constraints.check@1",
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.constraints.check@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.constraints.check@1"
+			]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.constraints.check",
+			"revision": 1,
+			"title": "制約の矛盾診断・最小修正案",
+			"summary": "整数変数と要件（必須・緩和可・削除可・未確認）が同時に満たせるかを CP-SAT と Z3 で検証し、矛盾時は最小矛盾集合と最小コストの修正案・代替案を返します。",
+			"aliases": [
+				"制約充足",
+				"矛盾診断",
+				"CP-SAT",
+				"Z3"
+			],
+			"tags": [
+				"work-intake"
+			],
+			"useWhen": [
+				"予算・人数・期間・上限下限などの整数制約が同時に成立するか確認したい",
+				"要件が矛盾している原因の組み合わせ（最小矛盾集合）を特定したい",
+				"最小コストで矛盾を解消する緩和・削除案と代替案を求めたい"
+			],
+			"avoidWhen": [
+				"ポアソン到着の p95 応答時間や RPS 上限を計算したい",
+				"確率分布で売上や規模を概算したい"
+			],
+			"dependencies": [
+				"package:kakudo.constraints.check@1"
+			],
+			"examples": [
+				"予算上限10万円（最大20万円まで1円あたりコスト1で緩和可）と最低必要額15万円（必須）の制約が両立するか検証して、修正案を教えて",
+				"人数・納期・品質要件の整数制約に矛盾があるかチェックして、最小修正コストを出して",
+				"要件R01を必須に変更したときに解があるか診断して"
+			],
+			"packageRevisionId": "package:kakudo.constraints.check@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.constraints.check@1",
+			"functionName": "kakudo_check_constraints"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.slo.scenarios",
+			"revision": 1,
+			"title": "p95・SLO 複数シナリオ比較",
+			"summary": "ベースラインと複数シナリオ（ワーカー台数・RPS・平均処理時間・p95 目標）を一括比較し、最小必要ワーカー数や処理時間レンジ感度（low/base/high）を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "M/M/c 待ち行列モデルでベースラインと複数シナリオの p95・上限 RPS・最小必要ワーカー数・処理時間感度を一括評価する。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.slo.scenarios",
+			"revision": 1,
+			"title": "p95・SLO 複数シナリオ比較の利用手順",
+			"summary": "ベースラインと複数シナリオ（ワーカー台数・RPS・平均処理時間・p95 目標）を一括比較し、最小必要ワーカー数や処理時間レンジ感度（low/base/high）を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "baseline（arrivalRps, workers, serviceMs, targetMs, 任意で serviceMsRange）と scenarios（差分だけ指定すればベースラインを継承）を渡し、最小台数が欲しければ findMinWorkers: true を設定する。単一条件1回のみなら kakudo.slo.evaluate でもよい。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.slo.scenarios",
+			"revision": 1,
+			"title": "p95・SLO 複数シナリオ比較",
+			"summary": "ベースラインと複数シナリオ（ワーカー台数・RPS・平均処理時間・p95 目標）を一括比較し、最小必要ワーカー数や処理時間レンジ感度（low/base/high）を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoSloScenariosInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.slo.scenarios",
+			"revision": 1,
+			"title": "p95・SLO 複数シナリオ比較",
+			"summary": "ベースラインと複数シナリオ（ワーカー台数・RPS・平均処理時間・p95 目標）を一括比較し、最小必要ワーカー数や処理時間レンジ感度（low/base/high）を返します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.slo.scenarios@1",
+				"skill:kakudo.slo.scenarios@1",
+				"tool:kakudo.slo.scenarios@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoSloScenariosInput",
+			"profileRevisionId": "profile:kakudo.slo.scenarios@1",
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.slo.scenarios@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.slo.scenarios@1"
+			]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.slo.scenarios",
+			"revision": 1,
+			"title": "p95・SLO 複数シナリオ比較",
+			"summary": "ベースラインと複数シナリオ（ワーカー台数・RPS・平均処理時間・p95 目標）を一括比較し、最小必要ワーカー数や処理時間レンジ感度（low/base/high）を返します。",
+			"aliases": [
+				"SLO比較",
+				"複数台数比較",
+				"最小ワーカー数"
+			],
+			"tags": [
+				"work-intake"
+			],
+			"useWhen": [
+				"ワーカー2台・3台・4台など複数条件の p95 や負荷上限を一度に比較したい",
+				"指定 RPS と p95 目標を満たす最小ワーカー数を知りたい",
+				"平均処理時間のばらつき（最小・基準・最大）に対する p95 感度を調べたい"
+			],
+			"avoidWhen": [
+				"単一条件の p95 を1回だけ確認したい（kakudo.slo.evaluate を使う）",
+				"実測負荷試験の実行を求めている"
+			],
+			"dependencies": [
+				"package:kakudo.slo.scenarios@1"
+			],
+			"examples": [
+				"ピーク30 RPS、平均処理40 ms、p95 300 ms 目標でワーカー2台・3台・4台を比較し、最小必要ワーカー数を教えて",
+				"平均処理時間が30〜60 msでぶれたときの p95 感度を3パターン比較して",
+				"負荷30 RPSと50 RPS、ワーカー3台と5台の組み合わせでSLOを守れるか一括試算して"
+			],
+			"packageRevisionId": "package:kakudo.slo.scenarios@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.slo.scenarios@1",
+			"functionName": "kakudo_evaluate_slo_scenarios"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.workload.estimate",
+			"revision": 1,
+			"title": "ワークロード・負荷需要の推定",
+			"summary": "登録済み作業ツリーのコード走査または合成API仕様から、ピーク RPS・CPU・メモリ・DB QPS・通信量・ストレージ需要の P50/P80/P90 分布を推定します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "コード走査または合成操作仕様と不確実性レンジから、モンテカルロで負荷・リソース需要分布を推定する。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.workload.estimate",
+			"revision": 1,
+			"title": "ワークロード・負荷需要の推定の利用手順",
+			"summary": "登録済み作業ツリーのコード走査または合成API仕様から、ピーク RPS・CPU・メモリ・DB QPS・通信量・ストレージ需要の P50/P80/P90 分布を推定します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "projectId（コード走査）か synthetic（name, operations）のいずれか一方を渡す。trigger が cli/background の場合は frequency 必須。limits は [{key, low, base, high}] 配列（例 key=daily_users）で渡す。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.workload.estimate",
+			"revision": 1,
+			"title": "ワークロード・負荷需要の推定",
+			"summary": "登録済み作業ツリーのコード走査または合成API仕様から、ピーク RPS・CPU・メモリ・DB QPS・通信量・ストレージ需要の P50/P80/P90 分布を推定します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoWorkloadEstimateInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.workload.estimate",
+			"revision": 1,
+			"title": "ワークロード・負荷需要の推定",
+			"summary": "登録済み作業ツリーのコード走査または合成API仕様から、ピーク RPS・CPU・メモリ・DB QPS・通信量・ストレージ需要の P50/P80/P90 分布を推定します。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.workload.estimate@1",
+				"skill:kakudo.workload.estimate@1",
+				"tool:kakudo.workload.estimate@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoWorkloadEstimateInput",
+			"profileRevisionId": "profile:kakudo.workload.estimate@1",
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.workload.estimate@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.workload.estimate@1"
+			]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.workload.estimate",
+			"revision": 1,
+			"title": "ワークロード・負荷需要の推定",
+			"summary": "登録済み作業ツリーのコード走査または合成API仕様から、ピーク RPS・CPU・メモリ・DB QPS・通信量・ストレージ需要の P50/P80/P90 分布を推定します。",
+			"aliases": [
+				"ワークロード推定",
+				"負荷見積",
+				"キャパシティ見積"
+			],
+			"tags": [
+				"work-intake"
+			],
+			"useWhen": [
+				"API 仕様や操作ごとの CPU/待ち時間レンジから負荷・リソース需要を概算したい",
+				"登録済みプロジェクトを走査して API/SQL 箇所から需要レンジを見積りたい",
+				"日次ユーザー数の不確実性を含めて P50/P90 の需要分布を出したい"
+			],
+			"avoidWhen": [
+				"既に RPS・平均処理時間・ワーカー数が決まっていて p95 を求めたい",
+				"開発工数（人日・費用）を見積りたい"
+			],
+			"dependencies": [
+				"package:kakudo.workload.estimate@1"
+			],
+			"examples": [
+				"日次ユーザー500〜2000人、注文作成API（CPU 5〜20ms、待ち 10〜60ms）の合成仕様で負荷需要を推定して",
+				"登録済みプロジェクト kakudo のワークロードを推定して",
+				"APIとバッチ処理を組み合わせた構成でピーク時の DB QPS と必要リソースの P50/P90 を試算して"
+			],
+			"packageRevisionId": "package:kakudo.workload.estimate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.workload.estimate@1",
+			"functionName": "kakudo_estimate_workload"
+		},
+		{
+			"kind": "profile",
+			"id": "kakudo.system.estimate",
+			"revision": 1,
+			"title": "システム開発費用・AIトークン見積（v2）",
+			"summary": "要件・作業項目・試験・論点・単価から、開発費用（円）・総費用・人時・AIトークン使用量とAI費用・暦日・完了予定日・成立可否を算出する v2 詳細見積です。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "要件・工程別作業・試験・論点・単価設定から、開発費用（JPY）・人時・AIトークン/費用・暦日・成立可否を決定的に算出する。"
+		},
+		{
+			"kind": "skill",
+			"id": "kakudo.system.estimate",
+			"revision": 1,
+			"title": "システム開発費用・AIトークン見積（v2）の利用手順",
+			"summary": "要件・作業項目・試験・論点・単価から、開発費用（円）・総費用・人時・AIトークン使用量とAI費用・暦日・完了予定日・成立可否を算出する v2 詳細見積です。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "title・scope・startDate（YYYY-MM-DD）・requirements（label,acceptance）・work（stage=business|design|build|environment|delivery, label, count, hoursPerItem 等）を渡し、必要に応じて tests・questions・answers・pricing を渡す。count や hoursPerItem は low<=base<=high を守る。ざっくりした従来工数（人日・暦日のみ）の概算は kakudo.effort.estimate を使う。"
+		},
+		{
+			"kind": "tool",
+			"id": "kakudo.system.estimate",
+			"revision": 1,
+			"title": "システム開発費用・AIトークン見積（v2）",
+			"summary": "要件・作業項目・試験・論点・単価から、開発費用（円）・総費用・人時・AIトークン使用量とAI費用・暦日・完了予定日・成立可否を算出する v2 詳細見積です。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"backend": "kakudo",
+			"schemaKey": "kakudoSystemEstimateInput"
+		},
+		{
+			"kind": "package",
+			"id": "kakudo.system.estimate",
+			"revision": 1,
+			"title": "システム開発費用・AIトークン見積（v2）",
+			"summary": "要件・作業項目・試験・論点・単価から、開発費用（円）・総費用・人時・AIトークン使用量とAI費用・暦日・完了予定日・成立可否を算出する v2 詳細見積です。",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:kakudo.system.estimate@1",
+				"skill:kakudo.system.estimate@1",
+				"tool:kakudo.system.estimate@1"
+			],
+			"backend": "kakudo",
+			"schemaKey": "kakudoSystemEstimateInput",
+			"profileRevisionId": "profile:kakudo.system.estimate@1",
+			"requiredSkillRevisionIds": [
+				"skill:kakudo.system.estimate@1"
+			],
+			"toolRevisionIds": [
+				"tool:kakudo.system.estimate@1"
+			]
+		},
+		{
+			"kind": "toolchain",
+			"id": "kakudo.system.estimate",
+			"revision": 1,
+			"title": "システム開発費用・AIトークン見積（v2）",
+			"summary": "要件・作業項目・試験・論点・単価から、開発費用（円）・総費用・人時・AIトークン使用量とAI費用・暦日・完了予定日・成立可否を算出する v2 詳細見積です。",
+			"aliases": [
+				"v2見積",
+				"システム開発費用",
+				"AIトークン見積",
+				"費用見積"
+			],
+			"tags": [
+				"work-intake"
+			],
+			"useWhen": [
+				"日本円での開発費用・総費用・AIトークン費用まで含めた v2 見積を作りたい",
+				"要件・工程別作業（hoursPerItem）・試験・未確定論点を明示して成立可否を見たい",
+				"役割別単価やトークン倍率を指定して詳細な人時・暦日・AI使用量を計算したい"
+			],
+			"avoidWhen": [
+				"要件や作業分解なしのざっくりした従来開発人日だけを即答してほしい（kakudo.effort.estimate を使う）",
+				"単なる四則演算レンジのフェルミ推定をしたい"
+			],
+			"dependencies": [
+				"package:kakudo.system.estimate@1"
+			],
+			"examples": [
+				"在庫CSV出力を1機能（実装4〜10時間、入力1万/出力2500トークン）で作る場合のv2開発費用とAIトークン見積を出して",
+				"要件・設計・実装・結合試験を分解して、日本円の総費用・完了予定日・予算成立可否を計算して",
+				"単価とトークン使用量を含めたv2システム見積を作成して"
+			],
+			"packageRevisionId": "package:kakudo.system.estimate@1",
+			"redirects": [],
+			"bindingRevisionId": "binding:kakudo.system.estimate@1",
+			"functionName": "kakudo_estimate_system_v2"
 		}
 	],
 	"bindings": [
@@ -474,6 +1153,96 @@
 					"toolRevisionId": "tool:kakudo.slo.evaluate@1",
 					"operationId": "kakudo.slo.evaluate",
 					"inputSchemaRef": "builtin:kakudoSloInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.fermi.estimate",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.fermi.estimate@1",
+					"operationId": "kakudo.fermi.estimate",
+					"inputSchemaRef": "builtin:kakudoFermiInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.information.value",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.information.value@1",
+					"operationId": "kakudo.information.value",
+					"inputSchemaRef": "builtin:kakudoInformationValueInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.constraints.check",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.constraints.check@1",
+					"operationId": "kakudo.constraints.check",
+					"inputSchemaRef": "builtin:kakudoConstraintCheckInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.slo.scenarios",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.slo.scenarios@1",
+					"operationId": "kakudo.slo.scenarios",
+					"inputSchemaRef": "builtin:kakudoSloScenariosInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.workload.estimate",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.workload.estimate@1",
+					"operationId": "kakudo.workload.estimate",
+					"inputSchemaRef": "builtin:kakudoWorkloadEstimateInput"
+				}
+			]
+		},
+		{
+			"kind": "binding",
+			"id": "kakudo.system.estimate",
+			"revision": 1,
+			"execution": "instant",
+			"adapterRef": "adapter:kakudo@1",
+			"availabilityRef": "availability:kakudo@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:kakudo.system.estimate@1",
+					"operationId": "kakudo.system.estimate",
+					"inputSchemaRef": "builtin:kakudoSystemEstimateInput"
 				}
 			]
 		}

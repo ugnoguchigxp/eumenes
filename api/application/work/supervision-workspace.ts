@@ -127,6 +127,13 @@ export function supervisionWorkspace(
 		checkExecutables: string[];
 	} | null;
 	resolveScope(scope: SupervisionScope): SupervisionScope | null;
+	captureProject(
+		scope: SupervisionScope,
+		signal: AbortSignal,
+		edits: readonly { path: string; digest: string; targetRevision: string }[],
+	): ReturnType<SupervisionHost["workspace"]["capture"]>;
+	projectEditDigest(scope: SupervisionScope, path: string): string | undefined;
+	verificationFingerprint(): string | undefined;
 } {
 	const root = realpathSync(checkout);
 	const checkExecutables = [
@@ -148,6 +155,7 @@ export function supervisionWorkspace(
 	function existingEdits(
 		scope: SupervisionScope,
 		owned: readonly string[] = [],
+		projectOwned: readonly string[] = [],
 	) {
 		if (scope.mode !== "edit") return false;
 		// The runner bounds Write/Edit by file. It cannot reserve just the user's existing hunks.
@@ -155,7 +163,12 @@ export function supervisionWorkspace(
 			relative(root, scopedPath(path)),
 		);
 		const ownedPaths = new Set(
-			owned.map((path) => relative(root, scopedPath(path))),
+			[...owned, ...projectOwned].map((path) =>
+				relative(root, scopedPath(path)),
+			),
+		);
+		const projectPaths = new Set(
+			projectOwned.map((path) => relative(root, scopedPath(path))),
 		);
 		if (!paths.length) return false;
 		const staged = git(root, [
@@ -188,7 +201,7 @@ export function supervisionWorkspace(
 		]);
 		return (
 			!!staged ||
-			!!untracked ||
+			untracked.split("\0").some((path) => path && !projectPaths.has(path)) ||
 			changed.split("\0").some((path) => path && !ownedPaths.has(path))
 		);
 	}
@@ -251,10 +264,106 @@ export function supervisionWorkspace(
 			return null;
 		}
 	}
+	function projectEditDigest(scope: SupervisionScope, path: string) {
+		const physicalPath = scopedPath(path);
+		return scope.writablePaths.includes(physicalPath)
+			? claudeInputDigest([physicalPath])
+			: undefined;
+	}
+	function verificationFingerprint() {
+		try {
+			const head = revision();
+			const staged = git(root, [
+				"diff",
+				"--cached",
+				"--raw",
+				"--no-abbrev",
+				"-z",
+				head,
+			]);
+			const changed = git(root, [
+				"diff",
+				"--name-only",
+				"--no-renames",
+				"-z",
+				head,
+			]);
+			const untracked = git(root, [
+				"ls-files",
+				"--others",
+				"--exclude-standard",
+				"-z",
+			]);
+			const paths = (changed + untracked)
+				.split("\0")
+				.filter(Boolean)
+				.map(scopedPath);
+			const contents = claudeInputDigest(paths);
+			if (!contents) return undefined;
+			return createHash("sha256")
+				.update(JSON.stringify([head, staged, contents]))
+				.digest("hex");
+		} catch {
+			return undefined;
+		}
+	}
+	async function capture(
+		...[scope, signal, baseline, inherited, projectEdits]: [
+			...Parameters<SupervisionHost["workspace"]["capture"]>,
+			edits?: readonly {
+				path: string;
+				digest: string;
+				targetRevision: string;
+			}[],
+		]
+	) {
+		signal.throwIfAborted();
+		const frozen = resolveScope(scope);
+		if (!frozen) throw new Error("supervision_scope_unavailable");
+		const inputDigest = claudeInputDigest(frozen.readablePaths);
+		if (!inputDigest) throw new Error("supervision_input_unavailable");
+		const targetRevision = revision();
+		const snapshotId =
+			scope.mode === "edit"
+				? await outsideChanges(root, frozen.writablePaths, signal)
+				: undefined;
+		const owned =
+			inherited &&
+			inherited.after.targetRevision === targetRevision &&
+			inherited.after.inputDigest === inputDigest &&
+			inherited.after.snapshotId === snapshotId
+				? inherited.paths
+				: [];
+		const projectOwned = projectEdits
+			?.filter(
+				({ path, digest, targetRevision: revision }) =>
+					revision === targetRevision &&
+					projectEditDigest(frozen, path) === digest,
+			)
+			.map(({ path }) => path);
+		return {
+			targetRevision,
+			inputDigest,
+			snapshotId,
+			preserved:
+				(!!baseline || !existingEdits(frozen, owned, projectOwned)) &&
+				targetRevision === scope.targetRevision &&
+				(!baseline ||
+					(baseline.targetRevision === targetRevision &&
+						(scope.mode === "edit"
+							? baseline.snapshotId === snapshotId
+							: baseline.inputDigest === inputDigest))),
+		};
+	}
 	return {
 		registration,
 		inTransaction: registration,
 		resolveScope,
+		capture,
+		captureProject: (scope, signal, edits) =>
+			capture(scope, signal, undefined, undefined, edits),
+		projectEditDigest,
+		verificationFingerprint,
 		currentInTransaction(_db, scope, evidence) {
 			const frozen = resolveScope(scope);
 			try {
@@ -319,39 +428,6 @@ export function supervisionWorkspace(
 			return busy
 				? { released, reason: slot === "read" ? "読取り枠待ち" : "編集枠待ち" }
 				: { released };
-		},
-		async capture(scope, signal, baseline, inherited) {
-			signal.throwIfAborted();
-			const frozen = resolveScope(scope);
-			if (!frozen) throw new Error("supervision_scope_unavailable");
-			const inputDigest = claudeInputDigest(frozen.readablePaths);
-			if (!inputDigest) throw new Error("supervision_input_unavailable");
-			const targetRevision = revision();
-			const snapshotId =
-				scope.mode === "edit"
-					? await outsideChanges(root, frozen.writablePaths, signal)
-					: undefined;
-			const owned =
-				inherited &&
-				inherited.after.targetRevision === targetRevision &&
-				inherited.after.inputDigest === inputDigest &&
-				inherited.after.snapshotId === snapshotId
-					? inherited.paths
-					: [];
-			const clearAtStart = !!baseline || !existingEdits(frozen, owned);
-			return {
-				targetRevision,
-				inputDigest,
-				snapshotId,
-				preserved:
-					clearAtStart &&
-					targetRevision === scope.targetRevision &&
-					(!baseline ||
-						(baseline.targetRevision === targetRevision &&
-							(scope.mode === "edit"
-								? baseline.snapshotId === snapshotId
-								: baseline.inputDigest === inputDigest))),
-			};
 		},
 	};
 }

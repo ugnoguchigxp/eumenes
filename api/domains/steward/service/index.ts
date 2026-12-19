@@ -1,8 +1,12 @@
 import { createActivity } from "./activity";
 import { createInbox } from "./inbox";
 import { createKick } from "./kick";
-import { createLocalCuration } from "./local-curation";
+import { createLocalCuration, WORLD_REVIEW_SUBJECT } from "./local-curation";
 import { listDecisions } from "../repository";
+import {
+	heldLocalTargets,
+	summarizeLocalHolds,
+} from "../repository/local-holds";
 import { createUnitHandler } from "./units";
 import { createWake } from "./wake";
 import type { StewardDeps } from "./types";
@@ -37,8 +41,9 @@ export function createStewardService(deps: StewardDeps) {
 				const { world } = deps;
 				const topics = deps.localTopics?.();
 				const review = deps.localReview?.();
+				const worldRoute = deps.localWorldRoute?.();
 				const extraction =
-					world && deps.localWorldRoute?.()
+					world && worldRoute
 						? world.curation.backlogInTransaction(
 								db,
 								world.scope,
@@ -52,22 +57,68 @@ export function createStewardService(deps: StewardDeps) {
 							topics.backfillFrom,
 						)
 					: null;
+				const skipPairs = review
+					? heldLocalTargets(
+							db,
+							WORLD_REVIEW_SUBJECT,
+							"review-world",
+							review.route,
+						)
+					: undefined;
+				const uncheckedReview =
+					!!review &&
+					review.reviews.hasUnchecked(
+						db,
+						review.scope,
+						skipPairs?.size ? { skipPairs } : undefined,
+					);
+				const activeRoutes: Array<{
+					step: "curate-world" | "review-world" | "curate-topics";
+					routeKey: string;
+					conversationId?: string;
+				}> = [];
+				if (world && worldRoute)
+					activeRoutes.push({
+						step: "curate-world",
+						routeKey: worldRoute,
+						conversationId: deps.localWorldConversation?.(),
+					});
+				if (topics)
+					activeRoutes.push({
+						step: "curate-topics",
+						routeKey: topics.route,
+						conversationId: topics.conversationId,
+					});
+				if (review)
+					activeRoutes.push({
+						step: "review-world",
+						routeKey: review.route,
+						conversationId: WORLD_REVIEW_SUBJECT,
+					});
+				const holds = summarizeLocalHolds(db, activeRoutes);
 				const status = local.availability.status();
 				const active = local.open(db) !== null;
+				const hasPending =
+					(extraction?.count ?? 0) > 0 ||
+					(history?.count ?? 0) > 0 ||
+					(history?.hasRevisits ?? false) ||
+					uncheckedReview;
 				const reason =
 					!extraction && !history && !review
 						? "disabled"
 						: status.reason === "ready" && !active && local.busy(db)
 							? "foreground_busy"
-							: status.reason;
+							: status.reason === "checking" && !active && !hasPending
+								? "idle"
+								: status.reason;
 				return {
 					...status,
 					reason,
 					active,
 					extraction,
 					history,
-					uncheckedReview:
-						!!review && review.reviews.hasUnchecked(db, review.scope),
+					uncheckedReview,
+					holds,
 				};
 			});
 		},

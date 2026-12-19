@@ -9,13 +9,14 @@ import {
 	insertTopicEntry,
 	purgeTopics,
 	topicEntries,
-	topicChanges,
 	topicPosition,
 	topicBacklog,
 	revisitTopics,
 	settledRevisits,
 	type Entry,
 } from "../repository/topics";
+
+import { scanTopicBatch, type TopicBatchOptions } from "./topic-batch";
 
 type Protection = {
 	ready(db: Database): boolean;
@@ -76,100 +77,19 @@ export function createTopics(
 		db: Database,
 		conversationId: string,
 		from: string | undefined,
+		options?: TopicBatchOptions,
 	) {
-		if (!protection?.ready(db)) return null;
-		const saved = topicPosition(db, conversationId);
-		const head = outboxHead(db);
-		const after = saved?.seq ?? (from ? 0 : head);
-		const backfillEnd = saved ? saved.backfillEnd : from ? head : null;
-		if (saved === null) advanceTopics(db, conversationId, after, backfillEnd);
-		const historical = backfillEnd !== null && after < backfillEnd;
-		const throughLimit = historical ? backfillEnd : head;
-		const revisits = revisitTopics(db, conversationId);
-		const scan = topicChanges(db, conversationId, after, throughLimit);
-		const redo = revisits.length > 0;
-		const page = redo
-			? revisits.flatMap((id) => {
-					const current = read(db, conversationId, id);
-					if (!current) {
-						settledRevisits(db, conversationId, [id]);
-						return [];
-					}
-					return [
-						{
-							seq: after,
-							sourceId: id,
-							revision: current.revision,
-							digest: current.digest,
-							occurredAt: current.message.createdAt,
-							speaker: current.message.role,
-						},
-					];
-				})
-			: scan;
-		if (!page.length) {
-			if (!redo && throughLimit > after)
-				advanceTopics(db, conversationId, throughLimit);
-			return null;
-		}
-		const blocked = protection.blocked(
+		const { batch } = scanTopicBatch(
 			db,
-			page.map((event) => event.sourceId),
+			conversationId,
+			from,
+			options,
+			true,
+			protection,
+			read,
 		);
-		const sources = new Map<string, TopicReference>();
-		const utterances: Array<{ ref: string; speaker: string; text: string }> =
-			[];
-		let through = after;
-		let bytes = 0;
-		for (const event of page) {
-			const found =
-				!blocked.has(event.sourceId) &&
-				(redo ||
-					!historical ||
-					!from ||
-					Date.parse(event.occurredAt) >= Date.parse(from))
-					? read(db, conversationId, event.sourceId)
-					: null;
-			if (
-				!found ||
-				event.revision !== found.revision ||
-				event.digest !== found.digest
-			) {
-				if (redo) settledRevisits(db, conversationId, [event.sourceId]);
-				through = event.seq;
-				continue;
-			}
-			const size = Buffer.byteLength(found.message.text);
-			if (!size) {
-				if (redo) settledRevisits(db, conversationId, [event.sourceId]);
-				through = event.seq;
-				continue;
-			}
-			if (size > 24 * 1024) {
-				// Keep the cursor here so the outbox still identifies the input for review.
-				break;
-			}
-			if (bytes + size > 24 * 1024 || utterances.length >= 8) break;
-			const ref = `e${sources.size + 1}`;
-			sources.set(ref, {
-				id: event.sourceId,
-				revision: found.revision,
-				digest: found.digest,
-				start: 0,
-				end: found.message.text.length,
-			});
-			utterances.push({
-				ref,
-				speaker: event.speaker,
-				text: found.message.text,
-			});
-			bytes += size;
-			through = event.seq;
-		}
-		if (!utterances.length) {
-			if (through > after) advanceTopics(db, conversationId, through);
-			return null;
-		}
+		if (!batch) return null;
+		const { after, through, sources, utterances, redo, targetKeys } = batch;
 		const anchors = new Map<string, Entry>();
 		const seen = new Set<string>();
 		for (const entry of visible(db, conversationId, 48)) {
@@ -185,6 +105,7 @@ export function createTopics(
 			sources,
 			anchors,
 			redo,
+			targetKeys,
 			data: {
 				utterances,
 				topics: [...anchors].map(([ref, { title }]) => ({ ref, title })),
@@ -256,6 +177,24 @@ export function createTopics(
 				const head = outboxHead(db);
 				advanceTopics(db, conversationId, from ? 0 : head, from ? head : null);
 			}
+		},
+		inspect(
+			db: Database,
+			conversationId: string,
+			from: string | undefined,
+			options: TopicBatchOptions,
+			mutate: boolean,
+		) {
+			const { batch, maintenance } = scanTopicBatch(
+				db,
+				conversationId,
+				from,
+				options,
+				mutate,
+				protection,
+				read,
+			);
+			return { ready: batch !== null, maintenance };
 		},
 		prepare,
 		adopt,

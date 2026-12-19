@@ -21,6 +21,7 @@ export type RegisteredField = DocumentFieldV1 & {
 /** The limits in force for one field right now (registered ones, narrowed by the adapter). */
 export type FieldRule = {
 	options?: ReadonlyArray<{ value: string; label: string }>;
+	searchOptions?: (value: string) => void;
 	min?: number;
 	max?: number;
 	step?: number;
@@ -128,6 +129,8 @@ export function parseWire(
 			} catch {
 				return refuse("選択の形式を確認してください");
 			}
+			if (Array.isArray(list) && list.length === 0 && field.unset)
+				return { ok: true, change: { unset: true } };
 			if (
 				!Array.isArray(list) ||
 				list.length === 0 ||
@@ -139,6 +142,8 @@ export function parseWire(
 				new Set(list).size !== list.length
 			)
 				return refuse("選択肢から1つ以上選んでください");
+			if (rule.max !== undefined && list.length > rule.max)
+				return refuse(`最大${rule.max}件まで選べます`);
 			return { ok: true, change: { value: list as string[] } };
 		}
 		case "color":

@@ -9,7 +9,9 @@ import {
 	createRibbons,
 	createSnowGlobe,
 	createSpace,
+	createSubmarine,
 	createTrain,
+	defaultSubmarineChoice,
 	defaultTrainChoice,
 	readAvatarView,
 	saveAvatarView,
@@ -20,11 +22,14 @@ import {
 	type Ribbons,
 	type SnowGlobeView,
 	type Space,
+	type Submarine,
 	type Train,
+	type SubmarineChoice,
 	type TrainChoice,
 } from "../../../domains/avatar";
 import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
 import { AvatarViewControls } from "./AvatarViewControls";
+import { SubmarineControls } from "./SubmarineControls";
 import { TrainControls } from "./TrainControls";
 import { SnowGlobeControls, useSnowGlobeView } from "./SnowGlobeControls";
 import "./avatar-stage.css";
@@ -63,6 +68,13 @@ export type AvatarTheme = {
 	onTrainReset?(): void;
 	/** Why the last save of the choice failed; absent or null: none. */
 	trainError?: string | null;
+	/** The submarine window's time, sight and water; kept while another theme is chosen. */
+	submarine?: SubmarineChoice;
+	/** Saves the parts given. Without it and `submarine` the window has no control. */
+	onSubmarine?(next: Partial<SubmarineChoice>): void;
+	/** The clock's time, each sight in turn, the water as it is. */
+	onSubmarineReset?(): void;
+	submarineError?: string | null;
 };
 
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
@@ -135,16 +147,23 @@ function keepLayer<Layer extends { readonly lost: boolean; dispose(): void }>(
 	};
 }
 
+/** Makes a theme's layer in the host, or null where it cannot be drawn. */
+type MakeLayer<Layer> = (
+	host: HTMLElement,
+	onLost?: () => void,
+) => Layer | null;
+
 /**
- * Only the chosen scenery is kept. Space and the train also lend the figure their light.
+ * Only the chosen scenery is kept. Space, the train and the sea also lend the figure their light.
  */
 function keepScenery(
 	host: HTMLElement,
 	onLost: () => void,
 	lend: (light: ArrayLike<number> | null) => void,
 	make: {
-		space: (host: HTMLElement, onLost?: () => void) => Space | null;
-		train: (host: HTMLElement, onLost?: () => void) => Train | null;
+		space: MakeLayer<Space>;
+		train: MakeLayer<Train>;
+		submarine: MakeLayer<Submarine>;
 		globe: () => ReturnType<typeof createSnowGlobe>;
 	},
 ) {
@@ -156,19 +175,25 @@ function keepScenery(
 		() => make.train(host, onLost),
 		() => lend(null),
 	);
+	const submarine = keepLayer(
+		() => make.submarine(host, onLost),
+		() => lend(null),
+	);
 	const globe = keepLayer(make.globe);
-	const paint = (seconds: number, still: boolean) => (layer: Space | Train) => {
-		const moving = layer.render(seconds, still);
-		lend(layer.light);
-		return moving;
-	};
+	const paint =
+		(seconds: number, still: boolean) => (layer: Space | Train | Submarine) => {
+			const moving = layer.render(seconds, still);
+			lend(layer.light);
+			return moving;
+		};
 	return {
 		get made() {
-			return space.made ?? train.made ?? globe.made;
+			return space.made ?? train.made ?? submarine.made ?? globe.made;
 		},
 		drop() {
 			space.drop();
 			train.drop();
+			submarine.drop();
 			globe.drop();
 		},
 		/** Draws the chosen one and lets the other go; says whether it is still moving. */
@@ -177,17 +202,24 @@ function keepScenery(
 			seconds: number,
 			still: boolean,
 			choice: TrainChoice,
+			sea: SubmarineChoice,
 			view: SnowGlobeView,
 			interactive: boolean,
 		) {
 			if (chosen !== "space") space.drop();
 			if (chosen !== "train") train.drop();
+			if (chosen !== "submarine") submarine.drop();
 			if (chosen !== "snow-globe") globe.drop();
 			if (chosen === "snow-globe")
 				return globe.draw((layer) =>
 					layer.render(seconds, still, view, interactive),
 				);
 			if (chosen === "space") return space.draw(paint(seconds, still));
+			if (chosen === "submarine")
+				return submarine.draw((layer) => {
+					layer.environment(sea);
+					return paint(seconds, still)(layer);
+				});
 			return (
 				chosen === "train" &&
 				train.draw((layer) => {
@@ -200,9 +232,43 @@ function keepScenery(
 	};
 }
 
+/** The chosen window's own control, where it has one: the train's or the submarine's. */
+function SceneryChoice({
+	scenery,
+	theme,
+}: {
+	scenery: ReturnType<typeof sceneryOf>;
+	theme?: AvatarTheme;
+}) {
+	if (scenery === "train" && theme?.train && theme.onTrain)
+		return (
+			<TrainControls
+				choice={theme.train}
+				onChange={theme.onTrain}
+				onReset={() => theme.onTrainReset?.()}
+				error={theme.trainError}
+			/>
+		);
+	if (scenery === "submarine" && theme?.submarine && theme.onSubmarine)
+		return (
+			<SubmarineControls
+				choice={theme.submarine}
+				onChange={theme.onSubmarine}
+				onReset={() => theme.onSubmarineReset?.()}
+				error={theme.submarineError}
+			/>
+		);
+	return null;
+}
+
 /** The selected full-area scene, if any. */
 const sceneryOf = (kind?: AvatarThemeKind) =>
-	kind === "space" || kind === "train" || kind === "snow-globe" ? kind : null;
+	kind === "space" ||
+	kind === "train" ||
+	kind === "snow-globe" ||
+	kind === "submarine"
+		? kind
+		: null;
 
 /** What the ribbons are told about one frame: every value was judged elsewhere. */
 function ribbonInput(
@@ -281,6 +347,7 @@ function useStageInputs(
 	const { globe, changeGlobe } = useSnowGlobeView();
 	const globeInteractive = interactive && scenery === "snow-globe";
 	const { time, season, weather } = theme?.train ?? defaultTrainChoice;
+	const sea = theme?.submarine ?? defaultSubmarineChoice;
 	const inputs = useMemo(
 		() => ({
 			cue,
@@ -290,6 +357,7 @@ function useStageInputs(
 			globe,
 			globeInteractive,
 			train: { time, season, weather },
+			submarine: { time: sea.time, sight: sea.sight, water: sea.water },
 		}),
 		[
 			cue,
@@ -299,6 +367,9 @@ function useStageInputs(
 			time,
 			season,
 			weather,
+			sea.time,
+			sea.sight,
+			sea.water,
 			globe,
 			globeInteractive,
 		],
@@ -321,6 +392,7 @@ export function AvatarStage({
 	createRibbonLayer = createRibbons,
 	createSpaceLayer = createSpace,
 	createTrainLayer = createTrain,
+	createSubmarineLayer = createSubmarine,
 }: {
 	active: boolean;
 	cue?: AvatarCue | null;
@@ -332,12 +404,10 @@ export function AvatarStage({
 	kind: "glb-batler" | "glb-maid";
 	shaders?: readonly AvatarShaderOption[];
 	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
-	createRibbonLayer?: (
-		host: HTMLElement,
-		onLost?: () => void,
-	) => Ribbons | null;
-	createSpaceLayer?: (host: HTMLElement, onLost?: () => void) => Space | null;
-	createTrainLayer?: (host: HTMLElement, onLost?: () => void) => Train | null;
+	createRibbonLayer?: MakeLayer<Ribbons>;
+	createSpaceLayer?: MakeLayer<Space>;
+	createTrainLayer?: MakeLayer<Train>;
+	createSubmarineLayer?: MakeLayer<Submarine>;
 }) {
 	const host = useRef<HTMLDivElement>(null);
 	/** Theme controls make way for the view panel. */
@@ -410,6 +480,7 @@ export function AvatarStage({
 		const scenes = keepScenery(element, woken, lend, {
 			space: createSpaceLayer,
 			train: createTrainLayer,
+			submarine: createSubmarineLayer,
 			globe: () => createSnowGlobe(element, woken, changeGlobe),
 		});
 		/** The ribbons share the model's loop and never take it down with them. */
@@ -484,6 +555,7 @@ export function AvatarStage({
 					timestamp / 1000,
 					reduced.matches,
 					latest.current.train,
+					latest.current.submarine,
 					latest.current.globe,
 					latest.current.globeInteractive,
 				);
@@ -551,6 +623,7 @@ export function AvatarStage({
 		createRibbonLayer,
 		createSpaceLayer,
 		createTrainLayer,
+		createSubmarineLayer,
 		changeGlobe,
 	]);
 	return (
@@ -590,19 +663,9 @@ export function AvatarStage({
 			{globeInteractive && (
 				<SnowGlobeControls view={globe} onChange={changeGlobe} />
 			)}
-			{interactive &&
-				active &&
-				!adjusting &&
-				scenery === "train" &&
-				theme?.train &&
-				theme.onTrain && (
-					<TrainControls
-						choice={theme.train}
-						onChange={theme.onTrain}
-						onReset={() => theme.onTrainReset?.()}
-						error={theme.trainError}
-					/>
-				)}
+			{interactive && active && !adjusting && (
+				<SceneryChoice scenery={scenery} theme={theme} />
+			)}
 		</div>
 	);
 }

@@ -162,13 +162,24 @@ export async function createFakeWorld(
 					: null,
 			};
 		},
-		pendingEventsInTransaction(db, _scope, limit, conversationId) {
+		pendingEventsInTransaction(
+			db,
+			_scope,
+			limit,
+			conversationId,
+			excludedEventIds,
+		) {
 			return db
 				.query(
 					`SELECT event_id AS eventId, message_id AS messageId, revision, digest, speaker, conversation_id AS conversationId, seq
-						 FROM fake_world_event WHERE state = 'received' AND held = 0 AND (?1 IS NULL OR conversation_id = ?1) ORDER BY seq LIMIT ?2`,
+						 FROM fake_world_event WHERE state = 'received' AND held = 0 AND (?1 IS NULL OR conversation_id = ?1)
+						 AND event_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY seq LIMIT ?3`,
 				)
-				.all(conversationId ?? null, limit) as PendingCurationEvent[];
+				.all(
+					conversationId ?? null,
+					JSON.stringify([...(excludedEventIds ?? [])]),
+					limit,
+				) as PendingCurationEvent[];
 		},
 		prepareCurationInTransaction(db, input) {
 			log("prepare", input.eventIds);

@@ -136,7 +136,9 @@ export function settingsLeaf(path: string): Leaf | null {
 	let node: z.ZodType = settingsSchema;
 	let leafSchema: z.ZodType | undefined;
 	let selects = 0;
+	let parentOptional = false;
 	for (const [index, { key, selectById }] of segments.entries()) {
+		if (index > 0 && wrappedBy(node, "optional")) parentOptional = true;
 		const object = unwrap(node);
 		const shape = defOf(object).type === "object" ? defOf(object).shape : null;
 		if (!shape || !Object.hasOwn(shape, key) || MANAGED_KEYS.has(key))
@@ -173,7 +175,7 @@ export function settingsLeaf(path: string): Leaf | null {
 	return {
 		kind,
 		schema: leafSchema,
-		optional: wrappedBy(leafSchema, "optional"),
+		optional: wrappedBy(leafSchema, "optional") || parentOptional,
 		nullable: wrappedBy(leafSchema, "nullable"),
 		selects,
 	};
@@ -377,11 +379,16 @@ function applyChanges(
 	const next = structuredClone(saved);
 	const seen = new Set<string>();
 	// A model's purpose first: it resets the purpose's own values, which later changes may set.
+	// historyTopicCuration.conversationId first so its container exists for backfillFrom or is deleted cleanly.
 	const isPurpose = (item: (typeof changes)[number]) =>
 		lookup(item.fieldId)?.path === "$.resources[id=$target].purpose";
-	const ordered = [...changes].sort(
-		(a, b) => Number(isPurpose(b)) - Number(isPurpose(a)),
-	);
+	const isHistoryConv = (item: (typeof changes)[number]) =>
+		lookup(item.fieldId)?.path === "$.historyTopicCuration.conversationId";
+	const ordered = [...changes].sort((a, b) => {
+		const pa = isPurpose(a) ? 2 : isHistoryConv(a) ? 1 : 0;
+		const pb = isPurpose(b) ? 2 : isHistoryConv(b) ? 1 : 0;
+		return pb - pa;
+	});
 	for (const item of ordered) {
 		const field = lookup(item.fieldId);
 		if (!field || field.document !== SETTINGS_DOCUMENT)
@@ -400,6 +407,26 @@ function applyChanges(
 		const slot = `${item.fieldId}:${item.target ?? ""}`;
 		if (seen.has(slot)) throw new Error("duplicate_change");
 		seen.add(slot);
+		if (field.path.startsWith("$.historyTopicCuration.")) {
+			const subKey = segments[1]!.key;
+			if (item.unset) {
+				if (subKey === "conversationId") delete next.historyTopicCuration;
+				else if (next.historyTopicCuration)
+					delete (next.historyTopicCuration as Record<string, unknown>)[subKey];
+			} else {
+				const value = decode(leaf, item.value!);
+				if (!next.historyTopicCuration) {
+					if (subKey !== "conversationId") throw new Error("path_not_found");
+					next.historyTopicCuration = {
+						conversationId: value as string,
+					};
+				} else {
+					(next.historyTopicCuration as Record<string, unknown>)[subKey] =
+						value;
+				}
+			}
+			continue;
+		}
 		if (item.unset) {
 			if (
 				!field.unset ||

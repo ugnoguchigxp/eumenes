@@ -174,7 +174,7 @@ test("the AI and external-work artifacts apply through the action ledger with st
 			eventCreatedAt: new Date(now).toISOString(),
 			eventExpiresAt: new Date(now + 60_000).toISOString(),
 			artifactId: "tab-ai",
-			artifactRevisionId: "artifact:settings.ai-connections@13",
+			artifactRevisionId: "artifact:settings.ai-connections@14",
 			source: "settings-ai",
 			sourceRevision: rev(h),
 			actionId: "apply",
@@ -189,6 +189,14 @@ test("the AI and external-work artifacts apply through the action ledger with st
 			{ fieldId: "larm.audience", value: "same-host" },
 			{ fieldId: "larm.profile", value: "fixture-main" },
 			{ fieldId: "curation.larm-profile", value: "fixture-curation" },
+			{ fieldId: "curation.world-local", value: "true" },
+			{ fieldId: "curation.world-conversation", value: "main" },
+			{ fieldId: "curation.world-review-subjects", value: '["entity-1"]' },
+			{
+				fieldId: "curation.history-backfill-from",
+				value: "2026-12-01T00:00:00Z",
+			},
+			{ fieldId: "curation.history-conversation", value: "main" },
 		],
 		keys: [{ connectionId, value: "sk-ledger" }],
 	});
@@ -197,15 +205,31 @@ test("the AI and external-work artifacts apply through the action ledger with st
 	expect(h.settings.get().larm.audience).toBe("same-host");
 	expect(h.settings.get().larm.profile).toBe("fixture-main");
 	expect(h.settings.get().curationLarmProfile).toBe("fixture-curation");
+	expect(h.settings.get().world).toMatchObject({
+		localCuration: true,
+		localCurationConversationId: "main",
+		reviewSubjects: ["entity-1"],
+	});
+	expect(h.settings.get().historyTopicCuration).toEqual({
+		conversationId: "main",
+		backfillFrom: "2026-12-01T00:00:00Z",
+	});
 	expect(
 		(
 			await send({
 				expectedRevision: rev(h),
-				changes: [{ fieldId: "curation.larm-profile", unset: true }],
+				changes: [
+					{ fieldId: "curation.larm-profile", unset: true },
+					{ fieldId: "curation.world-review-subjects", unset: true },
+					{ fieldId: "curation.history-conversation", unset: true },
+					{ fieldId: "curation.history-backfill-from", unset: true },
+				],
 			})
 		).request.status,
 	).toBe("accepted");
 	expect(h.settings.get().curationLarmProfile).toBeNull();
+	expect(h.settings.get().world.reviewSubjects).toBeUndefined();
+	expect(h.settings.get().historyTopicCuration).toBeUndefined();
 	expect(h.settings.get().larm.profile).toBe("fixture-main");
 	// The secret is neither in the stored result nor in the ledger row's input.
 	expect(JSON.stringify(accepted)).not.toContain("sk-ledger");

@@ -25,10 +25,12 @@ import {
 	resolveInbox,
 	setUnitJob,
 } from "../repository";
+import { heldLocalTargets } from "../repository/local-holds";
 import { kickWorld } from "./kick-world";
 import { restOf } from "./rest";
 import {
 	localRouteFor,
+	topicBatchOptions,
 	WORLD_REVIEW_SUBJECT,
 	type LocalCuration,
 } from "./local-curation";
@@ -66,33 +68,108 @@ function createLocalKick(
 ) {
 	let lastLocalConversation: string | undefined;
 	let nextLocalStep = 0;
-	return function kickLocal(
+
+	function inspectLocal(
 		db: Database,
 		worldConversations: readonly string[],
+		mutate: boolean,
+		pendingReview: boolean,
 	) {
 		const topics = deps.localTopics?.();
 		const review = deps.localReview?.();
-		if (!deps.localWorldRoute?.() && !topics && !review) return;
-		if (topics)
-			deps.conversation.topics.start(
+		if (!deps.localWorldRoute?.() && !topics && !review) return null;
+		let topicsNeedsWrite = false;
+		let pendingTopics = false;
+		if (topics && !openUnitOf(db, topics.conversationId, "topics")) {
+			const inspection = deps.conversation.topics.inspect(
 				db,
 				topics.conversationId,
 				topics.backfillFrom,
+				topicBatchOptions(db, topics.conversationId, topics.route, deps.clock),
+				mutate,
 			);
-		const pendingTopics =
-			topics &&
-			deps.conversation.topics.pending(
-				db,
-				topics.conversationId,
-				topics.backfillFrom,
+			topicsNeedsWrite = inspection.maintenance && !mutate;
+			pendingTopics =
+				inspection.ready && !wake.paused(topics.conversationId, "topics");
+		}
+		const extraction = worldConversations.filter((id) => {
+			const route = deps.localWorldRoute?.(id);
+			if (!route || wake.paused(id, "world")) return false;
+			if (!deps.world) return false;
+			let unheld = false;
+			kickWorld(
+				{ db, deps, conversationId: id },
+				wake,
+				() => {
+					unheld = true;
+					return false;
+				},
+				heldLocalTargets(db, id, "curate-world", route),
 			);
-		const extraction = worldConversations.filter((id) =>
-			deps.localWorldRoute?.(id),
+			return unheld;
+		});
+		return {
+			topics,
+			topicsNeedsWrite,
+			pendingTopics,
+			pendingReview,
+			extraction,
+		};
+	}
+
+	function reviewPending(db: Database) {
+		const review = deps.localReview?.();
+		if (
+			!review ||
+			wake.paused(WORLD_REVIEW_SUBJECT, "world-review") ||
+			local.occupied(db) ||
+			!deps.memory.readyInTransaction(db)
+		)
+			return false;
+		const skipPairs = heldLocalTargets(
+			db,
+			WORLD_REVIEW_SUBJECT,
+			"review-world",
+			review.route,
 		);
-		// World edits and history corrections can commit without a dialogue completion.
-		if (review || (topics && !pendingTopics))
+		return review.reviews.hasUnchecked(db, review.scope, { skipPairs });
+	}
+
+	function needsWrite(
+		db: Database,
+		worldConversations: readonly string[],
+		pendingReview: boolean,
+	) {
+		const state = inspectLocal(db, worldConversations, false, pendingReview);
+		if (!state) return false;
+		if (state.topicsNeedsWrite) return true;
+		if (
+			!state.pendingTopics &&
+			!state.pendingReview &&
+			!state.extraction.length
+		)
+			return false;
+		if (
+			local.occupied(db) ||
+			local.busy(db) ||
+			!deps.memory.readyInTransaction(db)
+		) {
 			wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
-		if (!pendingTopics && !review && !extraction.length) return;
+			return false;
+		}
+		if (!local.availability.ready()) return false;
+		return true;
+	}
+
+	function kickLocal(
+		db: Database,
+		worldConversations: readonly string[],
+		pendingReview: boolean,
+	) {
+		const state = inspectLocal(db, worldConversations, true, pendingReview);
+		if (!state) return;
+		const { topics, pendingTopics, extraction } = state;
+		if (!pendingTopics && !pendingReview && !extraction.length) return;
 		if (
 			local.occupied(db) ||
 			local.busy(db) ||
@@ -101,9 +178,6 @@ function createLocalKick(
 			wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
 			return;
 		}
-		const pendingReview =
-			review && review.reviews.hasUnchecked(db, review.scope);
-		if (!pendingTopics && !pendingReview && !extraction.length) return;
 		if (!local.availability.ready()) return;
 		const kickTopics = () => {
 			if (
@@ -143,7 +217,7 @@ function createLocalKick(
 			return false;
 		};
 		const kickReview = () =>
-			!!pendingReview &&
+			pendingReview &&
 			!openUnitOf(db, WORLD_REVIEW_SUBJECT, "world-review") &&
 			createUnit(db, {
 				step: "review-world",
@@ -161,7 +235,9 @@ function createLocalKick(
 				return;
 			}
 		}
-	};
+	}
+
+	return { kickLocal, needsWrite, reviewPending };
 }
 
 /**
@@ -247,21 +323,40 @@ export function createKick(
 
 	function worldUnit(env: StepEnv, useLocal: boolean) {
 		let created = false;
-		kickWorld(env, wake, (spec) => {
-			created = createUnit(env.db, {
-				step: "curate-world",
-				kind: "world_events",
-				conversationId: env.conversationId,
-				targets: { events: spec.events },
-				attempt: spec.attempt,
-				local: useLocal,
-			});
-			return created;
-		});
+		const localRoute = useLocal
+			? deps.localWorldRoute?.(env.conversationId)
+			: null;
+		kickWorld(
+			env,
+			wake,
+			(spec) => {
+				created = createUnit(env.db, {
+					step: "curate-world",
+					kind: "world_events",
+					conversationId: env.conversationId,
+					targets: { events: spec.events },
+					attempt: spec.attempt,
+					local: useLocal,
+				});
+				return created;
+			},
+			localRoute
+				? heldLocalTargets(
+						env.db,
+						env.conversationId,
+						"curate-world",
+						localRoute,
+					)
+				: undefined,
+		);
 		return created;
 	}
 
-	const kickLocal = createLocalKick(deps, wake, local, createUnit, worldUnit);
+	const {
+		kickLocal,
+		needsWrite: localNeedsWrite,
+		reviewPending,
+	} = createLocalKick(deps, wake, local, createUnit, worldUnit);
 
 	const closure = createClosureKick(deps, (db, spec) =>
 		createUnit(db, {
@@ -365,6 +460,11 @@ export function createKick(
 	 */
 	function kickInTransaction(db: Database, conversationId?: string) {
 		if (conversationId !== undefined) return kickOne(db, conversationId);
+		kickAll(db, false);
+		if (deps.localReview?.()) wake.at(deps.nowMs());
+	}
+
+	function kickAll(db: Database, pendingReview: boolean) {
 		const world = deps.world;
 		// The receipt notification is not durable. Each pending conversation remains discoverable after restart.
 		const worldConversations =
@@ -375,11 +475,58 @@ export function createKick(
 			...worldConversations,
 		]);
 		for (const id of ids) kickConversation(db, id);
-		kickLocal(db, worldConversations);
+		kickLocal(db, worldConversations, pendingReview);
 		// What the library holds excluded that no request names (a restored database) is closed too.
 		closure.kick(db, { orphans: true });
 	}
-	wake.onWake(() => deps.store.write((db) => kickInTransaction(db)));
+	function checkWakeNeedsWrite(db: Database, pendingReview: boolean): boolean {
+		const world = deps.world;
+		const worldConversations =
+			world?.curation.pendingConversationsInTransaction(db, world.scope) ?? [];
+		const memoryReady = deps.memory.readyInTransaction(db);
+		if (memoryReady) {
+			const ids = new Set([
+				...conversationsWithWork(db),
+				...deps.continuity.events.conversationsWithUncuratedInTransaction(db),
+				...worldConversations,
+			]);
+			for (const id of ids) {
+				if (id === FORGET_KEY) continue;
+				if (
+					!openUnitOf(db, id, "reflect") &&
+					!wake.paused(id, "reflect") &&
+					(pendingInbox(db, id, 1).length > 0 ||
+						pendingEvents({ db, deps, conversationId: id }).length > 0 ||
+						pendingInbox(db, id, 1, "goal").length > 0)
+				)
+					return true;
+				if (
+					!deps.localWorldRoute?.(id) &&
+					world &&
+					!openUnitOf(db, id, "world") &&
+					!wake.paused(id, "world") &&
+					worldConversations.includes(id)
+				)
+					return true;
+			}
+		}
+		if (closure.hasWork(db, { orphans: true })) return true;
+		return localNeedsWrite(db, worldConversations, pendingReview);
+	}
+	// World edits and history corrections can commit without a dialogue completion.
+	// Idle wakes perform 0 writes so onCommit never re-triggers while idle.
+	deps.store.onCommit(() => {
+		if (deps.localReview?.() || deps.localTopics?.())
+			wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
+	});
+	wake.onWake(async () => {
+		const state = deps.store.readSnapshot((db) => {
+			const pendingReview = reviewPending(db);
+			return { pendingReview, write: checkWakeNeedsWrite(db, pendingReview) };
+		});
+		if (state.write)
+			await deps.store.write((db) => kickAll(db, state.pendingReview));
+	});
 	return { kickInTransaction, kickOne };
 }
 export type Kick = ReturnType<typeof createKick>;

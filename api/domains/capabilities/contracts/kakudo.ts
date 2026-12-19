@@ -80,3 +80,4 @@ export const kakudoSloInput = z.strictObject({
 export type TestPlanInput = z.infer<typeof kakudoTestPlanInput>;
 export type EffortInput = z.infer<typeof kakudoEffortInput>;
 export type SloInput = z.infer<typeof kakudoSloInput>;
+export * from "./kakudo-calc";

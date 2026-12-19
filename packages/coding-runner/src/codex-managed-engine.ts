@@ -9,7 +9,11 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import type { ClaudeDaemonConfig, ClaudeEvidence } from "./claude-contracts";
+import {
+	claudeSummaryLimit,
+	type ClaudeDaemonConfig,
+	type ClaudeEvidence,
+} from "./claude-contracts";
 import type { ClaudeEngineInput, ClaudeEngineResult } from "./claude-engine";
 import type { Prepare } from "./claude-service-input";
 import { processGone } from "./claude-service-input";
@@ -189,7 +193,7 @@ export function readCodexEvents(
 			if (item.type === "agent_message" && typeof item.text === "string") {
 				if (item.phase === "commentary")
 					input.onNarration?.(item.text.slice(0, 2_000));
-				else final = item.text.trim().slice(0, 8_000);
+				else final = item.text.trim().slice(0, claudeSummaryLimit);
 			} else if (
 				item.type === "command_execution" ||
 				item.type === "file_change"

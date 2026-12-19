@@ -20,6 +20,8 @@ export type Evidence = {
 	kind: "read" | "edit" | "check" | "edit_conflict";
 	targetRevision: string;
 	inputDigest?: string;
+	editDigest?: string;
+	verificationBasis?: string;
 	path?: string;
 	passed?: boolean;
 	exitCode?: number;
@@ -91,7 +93,8 @@ export function pendingQuestion(
 	const row = db
 		.query<QuestionRow, [string, string, number]>(
 			`SELECT ${fields} FROM project_questions WHERE project_id=? AND request_id=? AND
-		 deadline>? AND delivery IN ('waiting','ready') ORDER BY rowid LIMIT 1`,
+		 deadline>? AND delivery='waiting'
+		 ORDER BY json_extract(details,'$.kind')='permission', rowid LIMIT 1`,
 		)
 		.get(projectId, requestId, now);
 	return row ? withDetails(row) : null;
@@ -131,6 +134,7 @@ export function answerQuestion(
 		replyId: string;
 		conversationId: string;
 		contactGeneration: number;
+		questionId: string;
 	},
 	now: number,
 ) {
@@ -147,6 +151,7 @@ export function answerQuestion(
 	const question = pendingQuestion(db, request.projectId, request.id, now);
 	if (
 		!question ||
+		question.id !== input.questionId ||
 		question.kind === "permission" ||
 		question.delivery !== "waiting"
 	)
@@ -204,11 +209,12 @@ export function resultEvidence(
 	projectId: string,
 	executionId: string,
 	evidence: Evidence[],
+	requestId: string,
 ) {
 	db.run(
-		`INSERT INTO project_task_evidence VALUES(?,?,?) ON CONFLICT(project_id,execution_id)
-		DO UPDATE SET receipt=excluded.receipt`,
-		[projectId, executionId, JSON.stringify(evidence)],
+		`INSERT INTO project_task_evidence(project_id,execution_id,receipt,request_id) VALUES(?,?,?,?)
+		ON CONFLICT(project_id,execution_id) DO UPDATE SET receipt=excluded.receipt,request_id=excluded.request_id`,
+		[projectId, executionId, JSON.stringify(evidence), requestId],
 	);
 }
 export function evidenceOf(
@@ -222,6 +228,84 @@ export function evidenceOf(
 		)
 		.get(projectId, executionId);
 	return row ? JSON.parse(row.receipt) : [];
+}
+
+type RepairRef = {
+	priorEditExecutionId: string;
+	checkExecutionId: string;
+	checkRef: string;
+};
+
+export function repairForExecution(
+	db: Database,
+	projectId: string,
+	executionId: string,
+) {
+	return db
+		.query<
+			RepairRef & { editExecutionId: string; expiresAt: number },
+			[string, string]
+		>(
+			`
+		SELECT prior_edit_execution_id AS priorEditExecutionId,
+			check_execution_id AS checkExecutionId, check_ref AS checkRef,
+			r.edit_execution_id AS editExecutionId, r.expires_at AS expiresAt
+		FROM project_repair_executions e JOIN project_repairs r
+		ON e.project_id=r.project_id AND e.edit_execution_id=r.edit_execution_id
+		WHERE e.project_id=? AND e.execution_id=?
+	`,
+		)
+		.get(projectId, executionId);
+}
+
+export function linkRepairExecution(
+	db: Database,
+	projectId: string,
+	editExecutionId: string,
+	executionId: string,
+) {
+	db.run("INSERT INTO project_repair_executions VALUES(?,?,?)", [
+		projectId,
+		editExecutionId,
+		executionId,
+	]);
+}
+
+export function reserveRepair(
+	db: Database,
+	run: { projectId: string; requestId: string; versionId: string },
+	delegation: { id: string; maxAttempts: number; expiresAt: number },
+	repair: RepairRef & { findingKey: string; editExecutionId: string },
+) {
+	const count =
+		db
+			.query<{ count: number }, [string, string, string, string]>(
+				`
+		SELECT count(*) AS count FROM project_repairs WHERE project_id=? AND request_id=? AND version_id=? AND delegation_id=?
+	`,
+			)
+			.get(run.projectId, run.requestId, run.versionId, delegation.id)?.count ??
+		0;
+	if (count >= delegation.maxAttempts) return false;
+	return (
+		db.run(
+			`
+		INSERT INTO project_repairs VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+	`,
+			[
+				run.projectId,
+				run.requestId,
+				run.versionId,
+				delegation.id,
+				repair.findingKey,
+				repair.editExecutionId,
+				repair.priorEditExecutionId,
+				repair.checkExecutionId,
+				repair.checkRef,
+				delegation.expiresAt,
+			],
+		).changes === 1
+	);
 }
 const reportFields = `id,project_id AS projectId,request_id AS requestId,version_id AS versionId,
 	conversation_id AS conversationId,created_at AS createdAt,status,body`;

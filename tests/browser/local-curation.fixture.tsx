@@ -43,7 +43,7 @@ const snapshot = Object.fromEntries(
 const client = createClient(location.origin);
 const adapters = createWebAdapterRegistry([settingsWebAdapter]);
 function CurationSettings() {
-	const [screen, setScreen] = useState("settings.ai-connections@13");
+	const [screen, setScreen] = useState("settings.ai-connections@14");
 	return (
 		<ToolchainArtifactHost
 			client={client}

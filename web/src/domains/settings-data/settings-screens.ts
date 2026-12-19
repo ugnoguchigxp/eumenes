@@ -214,6 +214,7 @@ export function buildInputs({
 					...(rule.max !== undefined ? { maximum: rule.max } : {}),
 					...(rule.step ? { step: rule.step } : {}),
 					...(rule.options ? { options: [...rule.options] } : {}),
+					...(rule.searchOptions ? { searchOptions: rule.searchOptions } : {}),
 					...(group ? { group } : {}),
 					...(field.detail ? { detail: true } : {}),
 					...(rule.disabled ? { disabled: true } : {}),

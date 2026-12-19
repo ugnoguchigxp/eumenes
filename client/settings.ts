@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
 	excalidrawConnectionInput,
 	excalidrawConnectionSchema,
@@ -19,6 +20,10 @@ import {
 import { callJson, json, withQuery, type Transport } from "./transport";
 
 export type { LastAccepted } from "../api/domains/inference/contracts";
+
+const worldReviewSubjectsSchema = z.object({
+	items: z.array(z.object({ id: z.string(), label: z.string() })),
+});
 
 export function settingsClient(t: Transport) {
 	return {
@@ -68,5 +73,14 @@ export function settingsClient(t: Transport) {
 			callJson(t, localCurationStatusSchema, "/api/steward/local-curation", {
 				signal,
 			}),
+		worldReviewSubjects: async (search: string, signal?: AbortSignal) =>
+			callJson(
+				t,
+				worldReviewSubjectsSchema,
+				withQuery("/api/world/review-subjects", {
+					search: search || undefined,
+				}),
+				{ signal },
+			),
 	};
 }

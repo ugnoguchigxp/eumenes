@@ -17,6 +17,30 @@ type Entry = {
 	timer?: ReturnType<typeof setTimeout>;
 };
 
+function displayText(raw: string) {
+	return Array.from(stripVTControlCharacters(raw))
+		.filter((char) => {
+			const code = char.codePointAt(0)!;
+			return (
+				code === 9 || code === 10 || (code >= 32 && (code < 127 || code > 159))
+			);
+		})
+		.join("")
+		.replace(
+			/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
+			"[非表示]",
+		)
+		.replace(/\b(Bearer|Basic)\s+[^\s,;"']+/giu, "$1 [非表示]")
+		.replace(
+			/(\b(?:password|passwd|[\w-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|credential|secret))\b["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/giu,
+			"$1[非表示]",
+		)
+		.replace(
+			/(\b[a-z][a-z0-9+.-]*:\/\/[^\s\/@:]+:)[^\s\/@]+@/giu,
+			"$1[非表示]@",
+		);
+}
+
 /** Receives display-safe text from a managed runner. No subscription survives release. */
 export function createProjectOutput(limit = defaultLimit, idle = defaultIdle) {
 	const entries = new Map<string, Entry>();
@@ -54,16 +78,7 @@ export function createProjectOutput(limit = defaultLimit, idle = defaultIdle) {
 	return {
 		push(id: string, safeText: string) {
 			const entry = get(id);
-			const text = Array.from(stripVTControlCharacters(safeText))
-				.filter((char) => {
-					const code = char.codePointAt(0)!;
-					return (
-						code === 9 ||
-						code === 10 ||
-						(code >= 32 && (code < 127 || code > 159))
-					);
-				})
-				.join("");
+			const text = displayText(safeText);
 			const line: Line = {
 				type: "line",
 				epoch: entry.epoch,

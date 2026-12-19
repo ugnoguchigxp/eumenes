@@ -1,3 +1,4 @@
+import { avatarThemes, submarineSettingsShape } from "./avatar-themes";
 import { initiativeSchema } from "./initiative";
 import { z } from "zod";
 import {
@@ -357,13 +358,10 @@ export const settingsSchema = z
 					.regex(/^#[0-9a-f]{6}$/)
 					.optional(),
 				/**
-				 * What moves behind the avatar, over the colour and the image: nothing, ribbons of light
-				 * that follow the agent's feeling and tone of voice, or one full scene (space, train
-				 * window or snow globe). The saved colour and image are kept behind the scene.
+				 * What moves behind the avatar, over the colour and the image (see avatarThemes). The
+				 * saved colour and image are kept behind the scene.
 				 */
-				avatarTheme: z
-					.enum(["none", "ribbons", "space", "train", "snow-globe"])
-					.default("ribbons"),
+				avatarTheme: z.enum(avatarThemes).default("ribbons"),
 				/** How strongly the ribbons follow the agent; kept while another theme is chosen. */
 				avatarRibbons: z.enum(["subtle", "standard", "rich"]).default("subtle"),
 				/** The train window's time of day: the device's clock, or one kept while the train runs on. */
@@ -388,6 +386,7 @@ export const settingsSchema = z
 				trainWeather: z
 					.enum(["clear", "fine", "cloudy", "drizzle", "rain", "fog", "snow"])
 					.default("fine"),
+				...submarineSettingsShape,
 				...spatialSettingsShape,
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})

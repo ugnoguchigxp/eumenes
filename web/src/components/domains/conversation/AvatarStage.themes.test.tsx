@@ -9,7 +9,12 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AvatarStage } from "./AvatarStage";
 import { readAssistantMouth } from "../../../domains/audio";
-import { defaultTrainChoice, type TrainChoice } from "../../../domains/avatar";
+import {
+	defaultSubmarineChoice,
+	defaultTrainChoice,
+	type SubmarineChoice,
+	type TrainChoice,
+} from "../../../domains/avatar";
 
 /** The themes behind the model: the ribbons of light, the voyage through space and the train window. */
 const createTestModel = vi.fn<Parameters<typeof AvatarStage>[0]["createModel"]>(
@@ -90,18 +95,38 @@ async function ribbonFixture(reduced = false) {
 		dispose: vi.fn(),
 	};
 	const createTrainLayer = vi.fn(() => train);
+	const submarine = {
+		resize: vi.fn(),
+		lost: false,
+		light: new Float32Array(4),
+		render: vi.fn(() => false),
+		environment: vi.fn(),
+		place: {
+			time: 0,
+			dive: 0,
+			stage: "shallow" as const,
+			sight: "reef" as const,
+		},
+		dispose: vi.fn(),
+	};
+	const createSubmarineLayer = vi.fn(() => submarine);
 	const createModel = vi.fn(async () => model);
 	vi.mocked(readAssistantMouth).mockReturnValue(0.35);
 	const onChange = vi.fn();
 	const onKind = vi.fn();
 	const onTrain = vi.fn();
 	const onTrainReset = vi.fn();
-	/** The theme: none ("off"), the voyage through space, the train window, or the ribbons at a strength. */
+	const onSubmarine = vi.fn();
+	const onSubmarineReset = vi.fn();
+	/** The theme: none ("off"), the voyage through space, the train window, the submarine, or the ribbons at a strength. */
 	const element = (
-		choice: "off" | "space" | "train" | "subtle" | "standard" | "rich",
+		choice:
+			"off" | "space" | "train" | "submarine" | "subtle" | "standard" | "rich",
 		rest: Partial<Parameters<typeof AvatarStage>[0]> = {},
 		/** What the settings hold for the train window. */
 		saved: TrainChoice = defaultTrainChoice,
+		/** What the settings hold for the submarine window. */
+		sea: SubmarineChoice = defaultSubmarineChoice,
 	) => (
 		<AvatarStage
 			kind="glb-maid"
@@ -110,15 +135,19 @@ async function ribbonFixture(reduced = false) {
 			createRibbonLayer={createRibbonLayer}
 			createSpaceLayer={createSpaceLayer}
 			createTrainLayer={createTrainLayer}
+			createSubmarineLayer={createSubmarineLayer}
 			theme={{
 				kind:
 					choice === "off"
 						? "none"
-						: choice === "space" || choice === "train"
+						: choice === "space" || choice === "train" || choice === "submarine"
 							? choice
 							: "ribbons",
 				ribbons:
-					choice === "off" || choice === "space" || choice === "train"
+					choice === "off" ||
+					choice === "space" ||
+					choice === "train" ||
+					choice === "submarine"
 						? "subtle"
 						: choice,
 				onKind,
@@ -126,6 +155,9 @@ async function ribbonFixture(reduced = false) {
 				train: saved,
 				onTrain,
 				onTrainReset,
+				submarine: sea,
+				onSubmarine,
+				onSubmarineReset,
 			}}
 			{...rest}
 		/>
@@ -138,10 +170,14 @@ async function ribbonFixture(reduced = false) {
 		createSpaceLayer,
 		train,
 		createTrainLayer,
+		submarine,
+		createSubmarineLayer,
 		onChange,
 		onKind,
 		onTrain,
 		onTrainReset,
+		onSubmarine,
+		onSubmarineReset,
 		element,
 		/** Frames asked for since the last call. */
 		asked: () => {
@@ -317,6 +353,7 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 		["宇宙旅行", "false"],
 		["車窓", "false"],
 		["スノードーム", "false"],
+		["海中探索", "false"],
 	]);
 	// Not inside the background's own section.
 	expect(screen.getByRole("group", { name: "背景" }).contains(group)).toBe(
@@ -353,18 +390,21 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 	expect(screen.queryByRole("group", { name: "背景テーマ" })).toBeNull();
 });
 
-/** The two themes that cover the area: the voyage through space and the train window. */
+/** The themes that cover the area: the voyage through space, the train window and the submarine. */
 const sceneries = [
 	["the voyage through space", "space"],
 	["the train window", "train"],
+	["the submarine", "submarine"],
 ] as const;
 const sceneOf = (
 	fixture: Awaited<ReturnType<typeof ribbonFixture>>,
-	choice: "space" | "train",
+	choice: "space" | "train" | "submarine",
 ) =>
 	choice === "space"
 		? { scene: fixture.space, create: fixture.createSpaceLayer }
-		: { scene: fixture.train, create: fixture.createTrainLayer };
+		: choice === "train"
+			? { scene: fixture.train, create: fixture.createTrainLayer }
+			: { scene: fixture.submarine, create: fixture.createSubmarineLayer };
 
 test.each(sceneries)(
 	"%s and the ribbons are never drawn together, and each is released when the other is chosen",
@@ -464,6 +504,29 @@ test("the train window and the voyage replace each other, and the window lends t
 	await step();
 	expect(space.dispose).toHaveBeenCalledTimes(1);
 	expect(setRibbonLight).toHaveBeenLastCalledWith(train.light);
+});
+
+test("the submarine replaces the train window and lends the figure the water's light", async () => {
+	const { model, train, submarine, element, step } = await ribbonFixture();
+	const setRibbonLight = vi.fn(() => false);
+	Object.assign(model, { setRibbonLight });
+	submarine.light.set([0.3, 0.5, 0.6, 0.4]);
+	const view = render(element("submarine", { interactive: true }));
+	await waitFor(() => expect(submarine.render).toHaveBeenCalled());
+	expect(setRibbonLight).toHaveBeenLastCalledWith(submarine.light);
+	expect(
+		screen
+			.getByRole("button", { name: "海中探索" })
+			.getAttribute("aria-pressed"),
+	).toBe("true");
+	view.rerender(element("train"));
+	await step();
+	expect(submarine.dispose).toHaveBeenCalledTimes(1);
+	expect(train.render).toHaveBeenCalled();
+	view.rerender(element("submarine"));
+	await step();
+	expect(train.dispose).toHaveBeenCalledTimes(1);
+	expect(setRibbonLight).toHaveBeenLastCalledWith(submarine.light);
 });
 
 test("a 3D figure picks up the ribbons' light, and a still one is drawn again only when that light changed", async () => {
@@ -657,4 +720,63 @@ test("the stage hands the saved choice to the train window on every frame, and a
 	const drawn = train.environment.mock.calls.length;
 	await step();
 	expect(train.environment).toHaveBeenCalledTimes(drawn);
+});
+
+test("the submarine window's controls show only for that theme, and choose its time, sight and water", async () => {
+	const { element, onSubmarine, onSubmarineReset } = await ribbonFixture();
+	const controls = () =>
+		screen.queryByRole("button", { name: "海中探索の時刻・行き先・水" });
+	const view = render(element("submarine", { interactive: true }));
+	await waitFor(() => expect(controls()).not.toBeNull());
+	expect(
+		screen.queryByRole("button", { name: "車窓の時刻・季節・天候" }),
+	).toBeNull();
+	fireEvent.click(controls() as HTMLElement);
+	fireEvent.click(screen.getByRole("radio", { name: "夜" }));
+	fireEvent.click(screen.getByRole("radio", { name: "軍艦" }));
+	fireEvent.click(screen.getByRole("radio", { name: "にごり" }));
+	expect(onSubmarine.mock.calls).toEqual([
+		[{ time: "night" }],
+		[{ sight: "warship" }],
+		[{ water: "murky" }],
+	]);
+	// All automatic already: nothing to reset.
+	expect(screen.getByRole("button", { name: "自動に戻す" })).toHaveProperty(
+		"disabled",
+		true,
+	);
+	view.rerender(
+		element("submarine", { interactive: true }, defaultTrainChoice, {
+			time: "day",
+			sight: "reef",
+			water: "clear",
+		}),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "自動に戻す" }));
+	expect(onSubmarineReset).toHaveBeenCalledTimes(1);
+	for (const choice of ["off", "train", "subtle"] as const) {
+		view.rerender(element(choice, { interactive: true }));
+		expect(controls()).toBeNull();
+	}
+	view.rerender(element("submarine"));
+	expect(controls()).toBeNull();
+});
+
+test("the stage hands the saved choice to the submarine window before it draws", async () => {
+	const { submarine, element, step } = await ribbonFixture(true);
+	const chosen: SubmarineChoice = {
+		time: "dusk",
+		sight: "alien",
+		water: "clear",
+	};
+	const view = render(element("submarine", {}, defaultTrainChoice, chosen));
+	await waitFor(() => expect(submarine.render).toHaveBeenCalled());
+	expect(submarine.environment).toHaveBeenLastCalledWith(chosen);
+	expect(
+		submarine.environment.mock.invocationCallOrder[0] ?? Infinity,
+	).toBeLessThan(submarine.render.mock.invocationCallOrder[0] ?? 0);
+	const next: SubmarineChoice = { ...chosen, sight: "volcano" };
+	view.rerender(element("submarine", {}, defaultTrainChoice, next));
+	await step();
+	expect(submarine.environment).toHaveBeenLastCalledWith(next);
 });

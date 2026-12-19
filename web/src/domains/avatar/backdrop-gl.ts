@@ -11,8 +11,10 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
 	gl.shaderSource(shader, source);
 	gl.compileShader(shader);
 	if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+		// Say why: a shader that does not compile would otherwise fail as a silent blank.
+		const log = gl.getShaderInfoLog(shader);
 		gl.deleteShader(shader);
-		throw new Error("Backdrop unavailable");
+		throw new Error(`Backdrop unavailable: ${log || "shader did not compile"}`);
 	}
 	return shader;
 }
@@ -38,7 +40,9 @@ export function build(
 	gl.linkProgram(program);
 	for (const shader of shaders) gl.deleteShader(shader);
 	if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-		throw new Error("Backdrop unavailable");
+		throw new Error(
+			`Backdrop unavailable: ${gl.getProgramInfoLog(program) || "program did not link"}`,
+		);
 	const at: Program["at"] = {};
 	for (const name of uniforms) at[name] = gl.getUniformLocation(program, name);
 	return { program, at };

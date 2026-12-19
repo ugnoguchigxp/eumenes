@@ -47,12 +47,16 @@ export function createRuleOf({
 	voice,
 	fetchedOptions,
 	curationProfiles = [],
+	reviewSubjectOptions = [],
+	searchReviewSubjects,
 	liveModels = [],
 }: {
 	effective: Settings | undefined;
 	voice: VoiceTools;
 	fetchedOptions: ReadonlyMap<string, { value: string; label: string }[]>;
 	curationProfiles?: Array<{ value: string; label: string }>;
+	reviewSubjectOptions?: Array<{ value: string; label: string }>;
+	searchReviewSubjects?: (value: string) => void;
 	liveModels?: ReadonlyArray<string>;
 }) {
 	const ruleOf = (
@@ -88,6 +92,30 @@ export function createRuleOf({
 		switch (field.path) {
 			case "$.curationLarmProfile":
 				rule.options = selectedOptions(curationProfiles, value, value);
+				break;
+			case "$.world.localCuration":
+				rule.disabled =
+					!effective.world.enabled && !effective.world.localCuration;
+				break;
+			case "$.world.localCurationConversationId":
+				rule.disabled =
+					!effective.world.enabled &&
+					!effective.world.localCurationConversationId;
+				break;
+			case "$.world.reviewSubjects": {
+				const savedSubjects = effective.world.reviewSubjects ?? [];
+				const merged = [...reviewSubjectOptions];
+				for (const id of savedSubjects)
+					if (!merged.some((o) => o.value === id))
+						merged.push({ value: id, label: `${id}（一覧で確認できません）` });
+				rule.options = merged;
+				rule.searchOptions = searchReviewSubjects;
+				rule.max = 10;
+				rule.disabled = !effective.world.enabled && savedSubjects.length === 0;
+				break;
+			}
+			case "$.historyTopicCuration.backfillFrom":
+				rule.disabled = !effective.historyTopicCuration?.conversationId;
 				break;
 			case "$.live.model":
 				rule.options = selectedOptions(
@@ -238,6 +266,16 @@ export function createAccess({
 				: [];
 		},
 		derive(field, _target, change) {
+			if (
+				field.path === "$.historyTopicCuration.conversationId" &&
+				"unset" in change
+			)
+				return [
+					{
+						path: "$.historyTopicCuration.backfillFrom",
+						change: { unset: true },
+					},
+				];
 			if (!effective || field.path !== "$.larm.voice" || "unset" in change)
 				return [];
 			const id = String(change.value);

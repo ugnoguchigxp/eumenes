@@ -107,6 +107,10 @@ export function ConversationPanel({
 					onTrain: (next) => void avatarTheme.selectTrain(next),
 					onTrainReset: () => void avatarTheme.resetTrain(),
 					trainError: avatarTheme.error,
+					submarine: avatarTheme.submarine,
+					onSubmarine: (next) => void avatarTheme.selectSubmarine(next),
+					onSubmarineReset: () => void avatarTheme.resetSubmarine(),
+					submarineError: avatarTheme.error,
 				}}
 				active={!!settings.data}
 				cue={reading ?? answerCue}

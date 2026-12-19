@@ -37,6 +37,7 @@ export type SettingsInputField = {
 	detail?: boolean;
 	disabled?: boolean;
 	searchable?: boolean;
+	searchOptions?: (value: string) => void;
 	confidential?: boolean;
 	error?: string;
 };
@@ -373,9 +374,15 @@ function SettingsField({
 		"aria-describedby": field.help ? prefix + "-help" : undefined,
 	};
 	const change = (value: string) => onChange(field.id, value);
+	const selectedValues =
+		field.control === "multiple" && field.value
+			? (JSON.parse(field.value) as string[])
+			: [];
 	const options = field.options?.filter(
 		(o) =>
+			field.searchOptions ||
 			o.value === value ||
+			selectedValues.includes(o.value) ||
 			o.label.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
 	);
 	return (
@@ -383,28 +390,43 @@ function SettingsField({
 			{field.control === "multiple" ? (
 				<fieldset disabled={field.disabled}>
 					<legend>{field.label}</legend>
+					{field.searchable && (
+						<Input
+							aria-label={field.label + "を探す"}
+							placeholder="候補を探す"
+							value={search}
+							maxLength={240}
+							onChange={(e) => {
+								const query = e.target.value;
+								setSearch(query);
+								field.searchOptions?.(query);
+							}}
+						/>
+					)}
 					<div className="ds-settings-options">
-						{field.options?.map((option) => {
-							const selected = JSON.parse(field.value) as string[];
-							return (
-								<label key={option.value}>
-									<input
-										type="checkbox"
-										checked={selected.includes(option.value)}
-										onChange={(e) =>
-											change(
-												JSON.stringify(
-													e.target.checked
-														? [...selected, option.value]
-														: selected.filter((v) => v !== option.value),
-												),
-											)
-										}
-									/>
-									{option.label}
-								</label>
-							);
-						})}
+						{options?.map((option) => (
+							<label key={option.value}>
+								<input
+									type="checkbox"
+									checked={selectedValues.includes(option.value)}
+									disabled={
+										field.maximum !== undefined &&
+										selectedValues.length >= field.maximum &&
+										!selectedValues.includes(option.value)
+									}
+									onChange={(e) =>
+										change(
+											JSON.stringify(
+												e.target.checked
+													? [...selectedValues, option.value]
+													: selectedValues.filter((v) => v !== option.value),
+											),
+										)
+									}
+								/>
+								{option.label}
+							</label>
+						))}
 					</div>
 					{field.help && (
 						<small className="ds-settings-hint">{field.help}</small>

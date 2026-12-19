@@ -43,6 +43,8 @@ export type ExecutionPort = {
 		},
 	): string;
 	activeInTransaction(db: Database, projectId: string): ActiveTask[];
+	workspaceBusyInTransaction?(db: Database, workspaceRef: string): boolean;
+	executionsForRequestInTransaction?(db: Database, projectId: string, requestId: string): string[];
 	forgetInTransaction(db: Database, projectId: string): void;
 	cancelInTransaction?(
 		db: Database,

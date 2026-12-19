@@ -20,6 +20,7 @@ export {
 } from "./ribbons";
 export { createSpace, type Space } from "./space";
 export { createTrain, type Train } from "./train";
+export { createSubmarine, type Submarine } from "./submarine";
 export {
 	defaultTrainChoice,
 	trainSeasons,
@@ -30,6 +31,15 @@ export {
 	type TrainTime,
 	type TrainWeather,
 } from "./train/environment";
+export {
+	defaultSubmarineChoice,
+	submarineSights,
+	submarineTimes,
+	submarineWaters,
+	type SubmarineChoice,
+	type SubmarineSight,
+	type SubmarineWater,
+} from "./submarine/environment";
 export {
 	createSnowGlobe,
 	readSnowGlobeView,
@@ -44,6 +54,7 @@ export const avatarThemes = [
 	"space",
 	"train",
 	"snow-globe",
+	"submarine",
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
 export const loadGlbMotions = () => import("./glb/motion");

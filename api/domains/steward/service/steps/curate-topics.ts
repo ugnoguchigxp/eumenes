@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { topicResult, type TopicResult } from "../../../conversation";
+import { topicBatchOptions } from "../local-curation";
 import type { StepDefinition, StewardDeps } from "../types";
 
 type Prepared = NonNullable<
@@ -32,10 +33,19 @@ export const curateTopics: StepDefinition = {
 			db,
 			conversationId,
 			choice.backfillFrom,
+			topicBatchOptions(db, conversationId, choice.route, deps.clock),
 		);
 		return input
-			? { status: "ready", data: input.data, context: input, targets: {} }
-			: { status: "stale", reason: "topics_no_input", retryLater: true };
+			? {
+					status: "ready",
+					data: input.data,
+					context: input,
+					targets: {
+						localTargets: input.targetKeys,
+						localBatchSize: input.targetKeys.length,
+					},
+				}
+			: { status: "stale", reason: "topics_no_input" };
 	},
 	apply({ db, deps }, { context }, output) {
 		const result = deps.conversation.topics.adopt(

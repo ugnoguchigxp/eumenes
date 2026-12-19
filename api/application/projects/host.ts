@@ -21,7 +21,9 @@ export function createProjectHost(
 	const folderHost = projectFolderHost(config, process.cwd());
 	const runners = projectRunners(
 		config,
-		output.push,
+		(id, text) => {
+			if (execution.mayPublish(id)) output.push(id, text);
+		},
 		(ref, projectId): string | undefined =>
 			projects.folders.resolve(CONVERSATION_DEFAULT_PRINCIPAL, ref, projectId),
 	);

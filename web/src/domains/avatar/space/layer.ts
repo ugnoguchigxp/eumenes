@@ -90,7 +90,12 @@ function createScene(gl: WebGLRenderingContext) {
 			"sun",
 			"sunColour",
 			"sunSize",
+			"sunExtra",
 			"sunlight",
+			"sight",
+			"sightTurn",
+			"sightNear",
+			"sightFar",
 			...slots.flatMap((i) =>
 				[
 					"globe",
@@ -214,7 +219,39 @@ function createScene(gl: WebGLRenderingContext) {
 		);
 		// Arriving, the star grows out of the point ahead with its worlds.
 		gl.uniform1f(system.at.sunSize!, sun.size * Math.min(2, scale));
+		// What stands there: 0 a star, 1 a red dwarf, 2 a white dwarf, 3 a neutron star,
+		// 4 a black hole; then its tilt, how fast its beams or disc turn, and its halo.
+		const kindCode =
+			sun.kind === "red-dwarf"
+				? 1
+				: sun.kind === "white-dwarf"
+					? 2
+					: sun.kind === "neutron-star"
+						? 3
+						: sun.kind === "black-hole"
+							? 4
+							: 0;
+		gl.uniform4f(
+			system.at.sunExtra!,
+			kindCode,
+			sun.tilt,
+			sun.spin,
+			sun.halo,
+		);
 		gl.uniform3fv(system.at.sunlight!, sunlight);
+		// A far sight behind everything, if this system has one: its place and size, what it
+		// is (1 a galaxy, 2 a bipolar nebula), how it leans, and its two colours.
+		const { sight } = frame.system;
+		gl.uniform4f(
+			system.at.sight!,
+			sight ? sight.x * aspect * scale : 0,
+			sight ? sight.y * scale : 0,
+			sight ? sight.size * Math.min(2, scale) : 0,
+			sight ? (sight.kind === "galaxy" ? 1 : 2) : 0,
+		);
+		gl.uniform1f(system.at.sightTurn!, sight?.tilt ?? 0);
+		gl.uniform3fv(system.at.sightNear!, sight?.near ?? dark);
+		gl.uniform3fv(system.at.sightFar!, sight?.far ?? dark);
 		for (const slot of slots) {
 			const world = worlds[slot];
 			const skin = skins.of(slot);

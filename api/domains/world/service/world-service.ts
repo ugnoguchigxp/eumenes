@@ -276,6 +276,7 @@ export function createWorldService(options: WorldServiceOptions) {
 	 * page of entities only; beyond it, curation follows this to see that the entities changed.
 	 */
 	let entityGeneration = 0;
+	let mutationSeq = 0;
 
 	/** Writer-side apply: throws MemoryRegistrationRejected so the caller's transaction rolls back. */
 	function applyChecked(
@@ -328,8 +329,10 @@ export function createWorldService(options: WorldServiceOptions) {
 				stage: "world",
 				...(result.restore === undefined ? {} : { restore: result.restore }),
 			};
-		if (result.status === "applied" && op.kind.startsWith("entity."))
-			entityGeneration += 1;
+		if (result.status === "applied") {
+			mutationSeq += 1;
+			if (op.kind.startsWith("entity.")) entityGeneration += 1;
+		}
 		// A replay (no_op) already registered in its own transaction.
 		if (result.status === "no_op" || planned.dependents.length === 0)
 			return result;
@@ -510,6 +513,7 @@ export function createWorldService(options: WorldServiceOptions) {
 		},
 
 		entityGeneration: (): number => entityGeneration,
+		mutationVersion: (): number => mutationSeq,
 
 		// Host epochs. Opaque tokens; the host bumps them, World only compares.
 		restoreEpoch: (db: Database): string => readHostState(db).restoreEpoch,

@@ -396,16 +396,62 @@ const defaultTrainChoice: TrainChoice = {
 	season: "auto",
 	weather: "fine",
 };
+/** The submarine window's time, sight and water, as the settings keep them. */
+type SubmarineChoice = {
+	time: Settings["general"]["submarineTime"];
+	sight: Settings["general"]["submarineSight"];
+	water: Settings["general"]["submarineWater"];
+};
+/** The settings' own defaults: the clock's time, each sight in turn, the water as it is. */
+const defaultSubmarineChoice: SubmarineChoice = {
+	time: "auto",
+	sight: "auto",
+	water: "normal",
+};
+
+const sameChoice = <C extends Record<string, string>>(a: C, b: C) =>
+	Object.keys(a).every((key) => a[key] === b[key]);
 
 /**
- * What moves behind the avatar (nothing, the ribbons of light or the voyage through space) and how
- * strongly the ribbons follow the agent: a choice of its own, apart from the colour and the image.
+ * A scene's own choice kept in the general settings. Picks made while a save is on its way are
+ * not lost: the latest one shows at once and is saved when the line is free; a failure shows
+ * the saved choice again, with the error.
+ */
+function useHeldChoice<C extends Record<string, string>>(
+	{ general, busy, save }: ReturnType<typeof useGeneralChange>,
+	saved: C,
+	write: (general: Settings["general"], choice: C) => void,
+) {
+	const [wanted, setWanted] = useState<C | null>(null);
+	// Saved: nothing is waiting any more.
+	if (wanted && !busy && sameChoice(wanted, saved)) setWanted(null);
+	const choice = wanted ?? saved;
+	const pending =
+		wanted && !busy && general && !sameChoice(wanted, saved) ? wanted : null;
+	useEffect(() => {
+		if (!pending) return;
+		void save((general) => write(general, pending)).then((done) => {
+			if (!done) setWanted((now) => (now === pending ? null : now));
+		});
+		// oxlint-disable-next-line react-hooks/exhaustive-deps -- save changes every render; the pick decides
+	}, [pending]);
+	/** Saves the parts given; the others stay as they are. */
+	function select(next: Partial<C>) {
+		const merged = { ...choice, ...next };
+		if (sameChoice(merged, choice)) return;
+		setWanted(merged);
+	}
+	return { choice, select };
+}
+
+/**
+ * What moves behind the avatar (nothing, the ribbons of light or a full scene) and how strongly
+ * the ribbons follow the agent: a choice of its own, apart from the colour and the image. The
+ * train's and the submarine's windows keep their own choices while another theme is chosen.
  */
 export function useAvatarTheme(client: EumenesClient) {
-	const { general, busy, error, save } = useGeneralChange(
-		client,
-		"背景テーマを保存できませんでした",
-	);
+	const change = useGeneralChange(client, "背景テーマを保存できませんでした");
+	const { general, busy, error, save } = change;
 	const kind = general?.avatarTheme ?? "none";
 	const ribbons = general?.avatarRibbons ?? "subtle";
 	async function selectKind(next: Settings["general"]["avatarTheme"]) {
@@ -420,55 +466,57 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.avatarRibbons = next;
 		});
 	}
-	// The train window's choice is kept while another theme is chosen.
-	const saved: TrainChoice = {
-		time: general?.trainTime ?? defaultTrainChoice.time,
-		season: general?.trainSeason ?? defaultTrainChoice.season,
-		weather: general?.trainWeather ?? defaultTrainChoice.weather,
-	};
-	// Picks made while a save is on its way are not lost: the latest one shows at once and is
-	// saved when the line is free.
-	const [wanted, setWanted] = useState<TrainChoice | null>(null);
-	const same = (a: TrainChoice, b: TrainChoice) =>
-		a.time === b.time && a.season === b.season && a.weather === b.weather;
-	// Saved: nothing is waiting any more.
-	if (wanted && !busy && same(wanted, saved)) setWanted(null);
-	const train = wanted ?? saved;
-	const pending =
-		wanted && !busy && general && !same(wanted, saved) ? wanted : null;
-	useEffect(() => {
-		if (!pending) return;
-		void save((general) => {
-			general.trainTime = pending.time;
-			general.trainSeason = pending.season;
-			general.trainWeather = pending.weather;
-		}).then((done) => {
-			// A failure shows the saved choice again, with the error.
-			if (!done) setWanted((now) => (now === pending ? null : now));
-		});
-		// oxlint-disable-next-line react-hooks/exhaustive-deps -- save changes every render; the pick decides
-	}, [pending]);
-	/** Saves the parts given; the others stay as they are. */
-	async function selectTrain(next: Partial<TrainChoice>) {
-		const merged = { ...train, ...next };
-		if (same(merged, train)) return;
-		setWanted(merged);
-	}
-	/** Time and season follow the clock and the date again; the weather is fine. */
-	async function resetTrain() {
-		await selectTrain(defaultTrainChoice);
-	}
+	const train = useHeldChoice(
+		change,
+		{
+			time: general?.trainTime ?? defaultTrainChoice.time,
+			season: general?.trainSeason ?? defaultTrainChoice.season,
+			weather: general?.trainWeather ?? defaultTrainChoice.weather,
+		},
+		(general, choice) => {
+			general.trainTime = choice.time;
+			general.trainSeason = choice.season;
+			general.trainWeather = choice.weather;
+		},
+	);
+	const submarine = useHeldChoice(
+		change,
+		{
+			time: general?.submarineTime ?? defaultSubmarineChoice.time,
+			sight: general?.submarineSight ?? defaultSubmarineChoice.sight,
+			water: general?.submarineWater ?? defaultSubmarineChoice.water,
+		},
+		(general, choice) => {
+			general.submarineTime = choice.time;
+			general.submarineSight = choice.sight;
+			general.submarineWater = choice.water;
+		},
+	);
 	return {
 		ready: !!general,
 		kind,
 		ribbons,
-		train,
+		train: train.choice,
+		submarine: submarine.choice,
 		busy,
 		error,
 		selectKind,
 		selectRibbons,
-		selectTrain,
-		resetTrain,
+		/** Saves the parts given; the others stay as they are. */
+		async selectTrain(next: Partial<TrainChoice>) {
+			train.select(next);
+		},
+		/** Time and season follow the clock and the date again; the weather is fine. */
+		async resetTrain() {
+			train.select(defaultTrainChoice);
+		},
+		async selectSubmarine(next: Partial<SubmarineChoice>) {
+			submarine.select(next);
+		},
+		/** The clock's time, each sight in turn, and the water as it is. */
+		async resetSubmarine() {
+			submarine.select(defaultSubmarineChoice);
+		},
 	};
 }
 

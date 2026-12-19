@@ -59,6 +59,7 @@ export function createDispatcher(
 		s.sessionStarted &&
 		s.activity === "idle" &&
 		!s.inflight &&
+		!s.manualFlight &&
 		s.pendingManualInputs === 0 &&
 		rt.now() - s.lastInputAtMs >= manualInputWaitMs;
 
@@ -159,27 +160,18 @@ export function createDispatcher(
 				if (!moved && session.inflight === flight) delete session.inflight;
 			}
 			if (!moved) return;
+			if (session.inflight !== flight) return;
+			if (session.manualFlight || session.activity !== "idle") {
+				await ledger.finalize(
+					row.id,
+					{ state: "interrupted", reason: "superseded_by_manual" },
+					session,
+				);
+				return;
+			}
 			if (row.owner === "direct" && row.conversationId)
 				session.conversationId = row.conversationId;
 			session.lastInterruptedAttemptId = undefined;
-			if (session.manualFlight) {
-				const manual = session.manualFlight;
-				session.manualFlight = undefined;
-				void ledger
-					.recordEvent({
-						id: `superseded-manual:${session.id}:${session.run}:${manual.promptId}`,
-						conversationId: session.conversationId ?? null,
-						terminalSessionId: session.id,
-						terminalRun: session.run,
-						kind: "stopped",
-						source: "manual",
-						attemptId: manual.supersededAttemptId ?? null,
-						promptId: manual.promptId,
-						reason: "superseded_by_manual",
-						files: manual.files,
-					})
-					.catch(() => {});
-			}
 			try {
 				if (!sessions.isLive(session)) throw new Error("terminal_not_running");
 				await sessions.paste(session, flight);

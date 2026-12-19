@@ -218,4 +218,48 @@ export const migrations: readonly Migration[] = [
 		DROP TABLE project_distillations;
 		`,
 	},
+	{
+		id: "projects/0009-repair-receipts",
+		after: ["projects/0008-remove-distillation"],
+		sql: `
+		CREATE TABLE project_repairs (
+			project_id TEXT NOT NULL,
+			request_id TEXT NOT NULL,
+			version_id TEXT NOT NULL,
+			delegation_id TEXT NOT NULL,
+			finding_key TEXT NOT NULL,
+			edit_execution_id TEXT NOT NULL,
+			prior_edit_execution_id TEXT NOT NULL,
+			check_execution_id TEXT NOT NULL,
+			check_ref TEXT NOT NULL,
+			expires_at INTEGER NOT NULL,
+			PRIMARY KEY(project_id,request_id,finding_key),
+			UNIQUE(project_id,edit_execution_id),
+			FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE
+		);
+		CREATE TABLE project_repair_executions (
+			project_id TEXT NOT NULL,
+			edit_execution_id TEXT NOT NULL,
+			execution_id TEXT NOT NULL,
+			PRIMARY KEY(project_id,execution_id),
+			FOREIGN KEY(project_id,edit_execution_id)
+				REFERENCES project_repairs(project_id,edit_execution_id) ON DELETE CASCADE
+		);
+		`,
+	},
+	{
+		id: "projects/0010-source-state",
+		after: ["projects/0009-repair-receipts"],
+		sql: `
+		CREATE TABLE project_request_controls (
+			project_id TEXT NOT NULL,
+			request_id TEXT NOT NULL,
+			state TEXT NOT NULL CHECK(state IN ('superseded','withdrawn')),
+			PRIMARY KEY(project_id,request_id),
+			FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE
+		);
+		ALTER TABLE project_task_evidence ADD COLUMN request_id TEXT;
+		CREATE INDEX project_evidence_request ON project_task_evidence(project_id,request_id);
+		`,
+	},
 ];

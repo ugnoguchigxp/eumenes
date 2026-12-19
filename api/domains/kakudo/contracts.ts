@@ -34,7 +34,10 @@ const missingInput = z.object({
 		}),
 	),
 });
-function envelope<V extends string, D extends z.ZodType>(version: V, data: D) {
+export function kakudoEnvelope<V extends string, D extends z.ZodType>(
+	version: V,
+	data: D,
+) {
 	const common = {
 		schemaVersion: z.literal(version),
 		assumptions: z.array(z.string()),
@@ -109,9 +112,12 @@ const sloData = z.object({
 	status: z.enum(["within", "exceeds", "saturated", "unattainable"]),
 });
 
-export const testPlanResult = envelope(versions[testPlanTool], testPlanData);
-export const effortResult = envelope(versions[effortTool], effortData);
-export const sloResult = envelope(versions[sloTool], sloData);
+export const testPlanResult = kakudoEnvelope(
+	versions[testPlanTool],
+	testPlanData,
+);
+export const effortResult = kakudoEnvelope(versions[effortTool], effortData);
+export const sloResult = kakudoEnvelope(versions[sloTool], sloData);
 
 export type TestPlanResult = z.infer<typeof testPlanResult>;
 export type EffortResult = z.infer<typeof effortResult>;
@@ -121,10 +127,35 @@ export type CallOptions = { signal: AbortSignal; timeout: number };
 export interface KakudoPort {
 	projects: readonly Project[];
 	ready(): boolean;
+	hasTool?(name: string): boolean;
 	testPlan(
 		input: TestPlanInput & { scanSeconds: number },
 		options: CallOptions,
 	): Promise<TestPlanResult>;
 	effort(input: EffortInput, options: CallOptions): Promise<EffortResult>;
 	slo(input: SloInput, options: CallOptions): Promise<SloResult>;
+	fermi?(
+		input: Record<string, unknown>,
+		options: CallOptions,
+	): Promise<import("./calc-contracts").FermiResult>;
+	informationValue?(
+		input: Record<string, unknown>,
+		options: CallOptions,
+	): Promise<import("./calc-contracts").InformationValueResult>;
+	checkConstraints?(
+		input: Record<string, unknown>,
+		options: CallOptions,
+	): Promise<import("./calc-contracts").ConstraintCheckResult>;
+	sloScenarios?(
+		input: Record<string, unknown>,
+		options: CallOptions,
+	): Promise<import("./calc-contracts").SloScenariosResult>;
+	workload?(
+		input: Record<string, unknown>,
+		options: CallOptions,
+	): Promise<import("./calc-contracts").WorkloadEstimateResult>;
+	systemEstimate?(
+		input: Record<string, unknown>,
+		options: CallOptions,
+	): Promise<import("./calc-contracts").SystemEstimateResult>;
 }

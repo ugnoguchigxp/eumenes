@@ -300,8 +300,8 @@ function flushCommittedEntries(
 			const exists = store.read(
 				(db) =>
 					db
-						.query("SELECT 1 FROM terminal_events WHERE seq = ?")
-						.get(event.seq) !== null,
+						.query("SELECT 1 FROM terminal_events WHERE seq = ? AND id = ?")
+						.get(event.seq, event.id) !== null,
 			);
 			if (!exists) continue;
 			for (const listener of eventCommittedListeners) listener(event);

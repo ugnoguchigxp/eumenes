@@ -39,6 +39,7 @@ export function kickWorld(
 	env: StepEnv,
 	wake: Wake,
 	make: (spec: { events: string[]; attempt: number }) => boolean,
+	excludedEventIds?: ReadonlySet<string>,
 ) {
 	const { db, deps, conversationId } = env;
 	const world = deps.world;
@@ -48,6 +49,7 @@ export function kickWorld(
 		world.scope,
 		PENDING_READ,
 		conversationId,
+		excludedEventIds,
 	);
 	const groups = new Map<
 		string,
@@ -66,13 +68,13 @@ export function kickWorld(
 		),
 	);
 	if (windows.length === 0) return;
+	const window = windows[0]!;
 	// Only a resting conversation is curated; the timer is the user's own interval running out.
 	const rest = restOf(db, deps, [conversationId]);
 	if (!rest.rested) {
 		if (rest.restAt !== null) wake.at(rest.restAt);
 		return;
 	}
-	const window = windows[0]!;
 	if (window.some(({ at }) => !ready(env, at))) return;
 	const ids = window.map((e) => e.event.eventId);
 	const counts = worldEventCounts(db, ids);

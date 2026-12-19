@@ -1,0 +1,130 @@
+import type { Atmosphere } from "../train/sky";
+
+export type Rgb = [number, number, number];
+
+/**
+ * How the water lights and colours everything at one depth: sunlight loses its red first, then
+ * its green, then its blue (Beer–Lambert, a coefficient per colour), and below a few hundred
+ * metres only the boat's own lamps light anything. Every colour is mixed with about 40 percent
+ * grey, as the train window and the ribbons are, so nothing behind the figure shouts.
+ */
+export type Optics = {
+	/** The eye is above the water. */
+	air: boolean;
+	/** The water's colour looking level: what distant things fade into. */
+	water: Rgb;
+	/** Looking straight up, and straight down. */
+	up: Rgb;
+	below: Rgb;
+	/** The sunlight that reaches this depth (lights faces turned up), and the light all round. */
+	sun: Rgb;
+	ambient: Rgb;
+	/** How much light each colour loses per metre of water. */
+	absorb: Rgb;
+	/** Metres at which most of a thing's colour has gone into the water's. */
+	visibility: number;
+	/** The boat's lamps, 0 off to 1. */
+	lamps: number;
+	caustics: number;
+	shafts: number;
+	/** The bright surface seen from below. */
+	surface: number;
+	/** The glow of plankton in shallow water at night, of the creatures of the deep, the drifting snow. */
+	plankton: number;
+	glow: number;
+	snow: number;
+	night: number;
+	/** The sky above water. */
+	sky: Atmosphere;
+};
+
+export const ABSORB: Rgb = [0.1, 0.03, 0.012];
+/** The colour the water scatters back. */
+const TINT: Rgb = [0.16, 0.42, 0.52];
+/** Even the deepest water is not quite black, so a lamp's glow has something to stand on. */
+const DARKEST: Rgb = [0.016, 0.026, 0.045];
+export const LAMP: Rgb = [0.92, 0.87, 0.78];
+/** No channel of a water colour goes above this. */
+export const BRIGHTEST = 0.62;
+
+const smooth = (a: number, b: number, x: number) => {
+	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+	return t * t * (3 - 2 * t);
+};
+
+/** Mixes about 40 percent grey into a colour and keeps it from glaring. */
+export function muted(colour: Rgb, amount = 0.4): Rgb {
+	const luma = colour[0] * 0.3 + colour[1] * 0.59 + colour[2] * 0.11;
+	return colour.map((c) => Math.min(BRIGHTEST, c + (luma - c) * amount)) as Rgb;
+}
+/** A glowing colour with 40 percent grey mixed in, kept as bright as it is. */
+export function greyed(colour: Rgb, amount = 0.4): Rgb {
+	const luma = colour[0] * 0.3 + colour[1] * 0.59 + colour[2] * 0.11;
+	return colour.map((c) => c + (luma - c) * amount) as Rgb;
+}
+/** Light to colour: dim water keeps some of its blue to the eye, as the eye adapts to it. */
+const tone = (x: number) => 0.8 * (1 - Math.exp(-1.6 * x)) ** 0.6;
+
+/** The light at `depth` metres (negative: the eye is above the water) under the given sky. */
+/** `clarity`: how far one sees against the water as it is (1). */
+export function opticsAt(depth: number, sky: Atmosphere, clarity = 1): Optics {
+	const d = Math.max(0, depth);
+	const strength = sky.sunStrength;
+	const night = sky.night;
+	const reach = ABSORB.map((k) => Math.exp(-k * d)) as Rgb;
+	const light = reach.map((r) => r * strength) as Rgb;
+	const colour = (scale: number): Rgb =>
+		muted(
+			TINT.map((t, i) =>
+				Math.max(DARKEST[i]!, tone(t * light[i]! * scale)),
+			) as Rgb,
+		);
+	const mean = (light[0] + light[1] + light[2]) / 3;
+	const sun = muted(
+		sky.sunColour.map(
+			(c, i) => c * light[i]! * (0.85 + 0.15 * reach[i]!),
+		) as Rgb,
+		0.3,
+	);
+	const water = colour(1);
+	return {
+		air: depth < 0,
+		water,
+		up: colour(2.4),
+		below: colour(0.35),
+		sun,
+		ambient: muted(water.map((c, i) => c * 0.8 + DARKEST[i]! * 0.5) as Rgb),
+		absorb: ABSORB,
+		// The deep water is clear: what hides things there is the dark, not the haze.
+		visibility: (52 + 8 * smooth(0.02, 0.45, reach[2] * strength)) * clarity,
+		// On in the dark of the deep, and in the shallows at night.
+		lamps: Math.max(smooth(0.14, 0.04, mean), night * 0.6 * smooth(2, 6, d)),
+		caustics: strength * smooth(36, 3, d) * (1 - night),
+		shafts: strength * smooth(90, 4, d) * (1 - 0.75 * night),
+		surface: strength * reach[2] * smooth(90, 0, d),
+		plankton: night * smooth(40, 4, d),
+		glow: smooth(220, 900, d),
+		// Murky water is thick with what drifts in it, clear water thin.
+		snow: Math.min(1, (0.45 + 0.55 * smooth(30, 320, d)) / clarity),
+		night,
+		sky,
+	};
+}
+
+/** What the water throws on the figure in front of it: r, g, b and an amount (0 to 1). */
+export function figureLight(optics: Optics, out: Float32Array) {
+	if (optics.air) {
+		const { sunColour, night } = optics.sky;
+		out.set([...sunColour, 0.22 + (0.1 - 0.22) * night]);
+		return out;
+	}
+	const [r, g, b] = optics.up;
+	const most = Math.max(r, g, b, 1e-3);
+	const water: Rgb = [r / most, g / most, b / most];
+	const amount = 0.3 * Math.min(1, most / 0.4);
+	const lamp = optics.lamps;
+	for (let i = 0; i < 3; i++)
+		out[i] = water[i]! + (LAMP[i]! - water[i]!) * lamp;
+	out[3] = amount + (0.16 - amount) * lamp;
+	return out;
+}

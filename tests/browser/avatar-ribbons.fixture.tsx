@@ -4,15 +4,20 @@ import GlbAvatarBackground from "../../web/src/components/domains/conversation/G
 import { AvatarStage } from "../../web/src/components/domains/conversation/AvatarStage";
 import {
 	createSpace,
+	createSubmarine,
 	createTrain,
+	defaultSubmarineChoice,
 	defaultTrainChoice,
+	type SubmarineChoice,
 	type TrainChoice,
 	type AvatarCue,
 	type AvatarThemeKind,
 	type RibbonStrength,
 	type Space,
+	type Submarine,
 } from "../../web/src/domains/avatar";
 import { jump } from "../../web/src/domains/avatar/space/voyage";
+import { createJourney } from "../../web/src/domains/avatar/submarine";
 import "../../web/src/app.css";
 
 type Scene = {
@@ -24,6 +29,7 @@ type Scene = {
 	color: string | null;
 	image: string | null;
 	train: TrainChoice;
+	submarine: SubmarineChoice;
 };
 
 declare global {
@@ -32,6 +38,15 @@ declare global {
 		ribbonScene: (next: Partial<Scene>) => void;
 		/** Sets the voyage through space off for the next system now. */
 		spaceJump: () => void;
+		/** Where the submarine's voyage is: seconds, dive, stage and sight. */
+		submarinePlace: () => Submarine["place"] | undefined;
+		/** The first dives of the voyage "?seed=" makes: each one's sight, stages and meetings. */
+		submarineDives: (count: number) => {
+			kind: string;
+			round: [number, number];
+			legs: Record<string, [number, number]>;
+			encounters: { kind: string; start: number; end: number }[];
+		}[];
 	}
 }
 
@@ -69,6 +84,47 @@ function createTrainLayer(host: HTMLElement, onLost?: () => void) {
 	});
 }
 
+/** The same voyage every time; "?start=" starts it that many seconds in, "?hour=" fixes the local time. */
+function createSubmarineLayer(host: HTMLElement, onLost?: () => void) {
+	const query = new URLSearchParams(location.search);
+	const hour = Number(query.get("hour") ?? 12);
+	const now = new Date(2026, 6, 1, Math.floor(hour), (hour % 1) * 60);
+	const submarine = createSubmarine(host, onLost, {
+		seed: Number(query.get("seed") ?? 7),
+		start: Number(query.get("start") ?? 0),
+		now: () => now,
+	});
+	window.submarinePlace = () => submarine.place;
+	return submarine;
+}
+
+window.submarineDives = (count) => {
+	const journey = createJourney(
+		Number(new URLSearchParams(location.search).get("seed") ?? 7),
+	);
+	const dives = [];
+	for (let t = 0; dives.length < count;) {
+		const dive = journey.diveAt(t);
+		dives.push({
+			kind: dive.sight.kind,
+			round: [dive.round.from, dive.round.to] as [number, number],
+			legs: Object.fromEntries(
+				dive.legs.map((leg) => [
+					leg.stage,
+					[leg.start, leg.end] as [number, number],
+				]),
+			),
+			encounters: dive.encounters.map(({ kind, start, end }) => ({
+				kind,
+				start,
+				end,
+			})),
+		});
+		t = dive.end + 0.01;
+	}
+	return dives;
+};
+
 type Props = Parameters<typeof GlbAvatarBackground>[0];
 /** "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in. */
 const Background = new URLSearchParams(location.search).has("glb")
@@ -79,6 +135,7 @@ const Background = new URLSearchParams(location.search).has("glb")
 				createModel={createModel}
 				createSpaceLayer={createSpaceLayer}
 				createTrainLayer={createTrainLayer}
+				createSubmarineLayer={createSubmarineLayer}
 			/>
 		);
 
@@ -91,6 +148,7 @@ function Shell() {
 		color: null,
 		image: null,
 		train: defaultTrainChoice,
+		submarine: defaultSubmarineChoice,
 	});
 	useEffect(() => {
 		window.ribbonScene = (next) => setScene((now) => ({ ...now, ...next }));
@@ -131,6 +189,17 @@ function Shell() {
 							setScene((now) => ({ ...now, train: { ...now.train, ...next } })),
 						onTrainReset: () =>
 							setScene((now) => ({ ...now, train: defaultTrainChoice })),
+						submarine: scene.submarine,
+						onSubmarine: (next) =>
+							setScene((now) => ({
+								...now,
+								submarine: { ...now.submarine, ...next },
+							})),
+						onSubmarineReset: () =>
+							setScene((now) => ({
+								...now,
+								submarine: defaultSubmarineChoice,
+							})),
 					}}
 				/>
 			</section>

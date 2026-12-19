@@ -1,38 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import type {} from "./avatar-ribbons.fixture";
+import { host, ribbons, sky, useAvatarFixture } from "./avatar-fixture";
 import { evidencePath } from "./evidence";
 
-let directory: string;
-test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-avatar-ribbons-"));
-	// The fixture never opens audio input/output: the ribbons' loudness is covered by the fixed tests.
-	execFileSync(
-		"bun",
-		[
-			"--eval",
-			`
- const result = await Bun.build({entrypoints:["tests/browser/avatar-ribbons.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"esm",define:{"process.env.NODE_ENV":JSON.stringify("development")},plugins:[{name:"unused-audio-workers",setup(b){
- b.onResolve({filter:/recorder.worklet.ts\\?worker&url$/},()=>({path:"recorder-url",namespace:"unused-worker"}));
- b.onResolve({filter:/vad.worker.ts\\?worker$/},()=>({path:"vad-worker",namespace:"unused-worker"}));
- b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
- b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
- }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
- `,
-		],
-		{ stdio: "pipe" },
-	);
-});
-test.afterAll(() => {
-	if (directory) rmSync(directory, { recursive: true, force: true });
-});
-
-const host = ".avatar-background";
-const ribbons = `${host} canvas.avatar-ribbons`;
+const fixture = useAvatarFixture();
 
 /**
  * The colour of the ribbons in the area (the mean of every bright, coloured pixel), how many such
@@ -91,7 +65,9 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 			if (path === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
-					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+					body: readFileSync(
+						join(fixture.directory, "avatar-ribbons.fixture.js"),
+					),
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
@@ -103,7 +79,7 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		});
 		await page.addStyleTag({
 			content: readFileSync(
-				join(directory, "avatar-ribbons.fixture.css"),
+				join(fixture.directory, "avatar-ribbons.fixture.css"),
 				"utf8",
 			),
 		});
@@ -344,31 +320,6 @@ function largestWidth(data: Buffer, width: number, height: number) {
 	return best.width;
 }
 
-/** The whole area: its mean colour, and how many pixels are lit and how many are all but white. */
-async function sky(page: Page, name: string) {
-	const picture = await page
-		.locator(host)
-		.screenshot({ path: `test-results/space-${name}.png` });
-	const pixels = await sharp(picture).removeAlpha().raw().toBuffer();
-	const sum = [0, 0, 0];
-	let lit = 0;
-	let white = 0;
-	for (let i = 0; i < pixels.length; i += 3) {
-		for (let c = 0; c < 3; c++) sum[c]! += pixels[i + c]!;
-		if (Math.max(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) >= 110) lit++;
-		if (Math.min(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) >= 245) white++;
-	}
-	const count = pixels.length / 3;
-	return {
-		picture,
-		lit,
-		white: white / count,
-		red: sum[0]! / count,
-		green: sum[1]! / count,
-		blue: sum[2]! / count,
-	};
-}
-
 test("the voyage through space is a theme of its own: stars and worlds, a jump to another system, never with the ribbons", async ({
 	playwright,
 }) => {
@@ -401,7 +352,9 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 			if (path === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
-					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+					body: readFileSync(
+						join(fixture.directory, "avatar-ribbons.fixture.js"),
+					),
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
@@ -414,7 +367,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		});
 		await page.addStyleTag({
 			content: readFileSync(
-				join(directory, "avatar-ribbons.fixture.css"),
+				join(fixture.directory, "avatar-ribbons.fixture.css"),
 				"utf8",
 			),
 		});
@@ -589,7 +542,9 @@ test("the train window is a theme of its own: a town passing under the local sky
 			if (new URL(route.request().url()).pathname === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
-					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+					body: readFileSync(
+						join(fixture.directory, "avatar-ribbons.fixture.js"),
+					),
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
@@ -602,7 +557,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 		});
 		await page.addStyleTag({
 			content: readFileSync(
-				join(directory, "avatar-ribbons.fixture.css"),
+				join(fixture.directory, "avatar-ribbons.fixture.css"),
 				"utf8",
 			),
 		});
@@ -724,7 +679,9 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 			if (new URL(route.request().url()).pathname === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript",
-					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+					body: readFileSync(
+						join(fixture.directory, "avatar-ribbons.fixture.js"),
+					),
 				});
 			return route.fulfill({
 				contentType: "text/html",
@@ -734,7 +691,7 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 		await page.goto("http://127.0.0.1/__avatar_globe__");
 		await page.addStyleTag({
 			content: readFileSync(
-				join(directory, "avatar-ribbons.fixture.css"),
+				join(fixture.directory, "avatar-ribbons.fixture.css"),
 				"utf8",
 			),
 		});
@@ -903,7 +860,9 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 			if (path === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
-					body: readFileSync(join(directory, "avatar-ribbons.fixture.js")),
+					body: readFileSync(
+						join(fixture.directory, "avatar-ribbons.fixture.js"),
+					),
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
@@ -915,7 +874,7 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 		});
 		await page.addStyleTag({
 			content: readFileSync(
-				join(directory, "avatar-ribbons.fixture.css"),
+				join(fixture.directory, "avatar-ribbons.fixture.css"),
 				"utf8",
 			),
 		});

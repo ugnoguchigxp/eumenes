@@ -196,7 +196,9 @@ test("the three stages share the connection check and make progress one at a tim
 			reviews: {
 				hasUnchecked: () => pendingReview,
 				prepare: () =>
-					pendingReview ? { scope, pairs: new Map(), data: [] } : null,
+					pendingReview
+						? { scope, pairs: new Map(), pairKeys: ["fixture-pair"], data: [] }
+						: null,
 				adopt: () => {
 					pendingReview = false;
 					return "applied";
@@ -632,4 +634,154 @@ test("a retried world_events unit gives back its registration before the next tr
 	expect(fake.callsOf("prepare")).toHaveLength(2);
 	expect(releasedIds(fake)).toHaveLength(2);
 	expect(fake.events().map((e) => e.state)).toEqual(["applied", "applied"]);
+});
+
+test("an oversized World window stays received while the next window is applied", async () => {
+	const { h, fake } = await setup(() => "local-route");
+	const first = await h.say("user", "保留する発言");
+	const later = await h.say("user", "後続の発言");
+	h.inference.script(
+		"curate-world",
+		new Error("context_budget_exceeded"),
+		answerWith([]),
+	);
+	await fake.receiveAll([first, later]);
+	for (let i = 0; i < 8; i++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(fake.events().map((event) => event.state)).toEqual([
+		"received",
+		"applied",
+	]);
+	expect(worldUnits(h).map((unit) => unit.state)).toEqual([
+		"failed",
+		"applied",
+	]);
+	expect(h.inference.callsOf("curate-world")).toHaveLength(2);
+	expect(h.steward.localCurationStatus().holds).toMatchObject([
+		{ step: "curate-world", count: 1, reason: "context_budget_exceeded" },
+	]);
+});
+
+test("an invalid review batch isolates the failing pair, applies later pairs and becomes idle without writer wakes", async () => {
+	const scope = { principal: "p1", scopeKey: "s1" };
+	const pending = new Set(["first", "second", "third"]);
+	let writes = 0;
+	const h = await setupSteward({
+		localReview: () => ({
+			scope,
+			route: "review-route",
+			reviews: {
+				hasUnchecked: (_db, _scope, options) =>
+					[...pending].some((key) => !options?.skipPairs?.has(key)),
+				prepare: (_db, _scope, options) => {
+					const pairKeys = [...pending]
+						.filter((key) => !options?.skipPairs?.has(key))
+						.slice(0, options?.maxPairs ?? 6);
+					return pairKeys.length
+						? {
+								scope,
+								pairKeys,
+								pairs: new Map(
+									pairKeys.map((_key, index) => [
+										`p${index + 1}`,
+										undefined as never,
+									]),
+								),
+								data: [],
+							}
+						: null;
+				},
+				adopt: (_db, input) => {
+					for (const key of input.pairKeys) pending.delete(key);
+					return "applied";
+				},
+			},
+		}),
+	});
+	harnesses.push(h);
+	h.inference.script(
+		"review-world",
+		{},
+		{},
+		{},
+		{},
+		{ pairs: [{ ref: "p1", classification: "different" }] },
+		{ pairs: [{ ref: "p1", classification: "different" }] },
+	);
+	await h.kick();
+	for (let i = 0; i < 12 && pending.size > 1; i++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect([...pending]).toEqual(["first"]);
+	expect(h.inference.callsOf("review-world")).toHaveLength(6);
+	expect(h.steward.localCurationStatus()).toMatchObject({
+		uncheckedReview: false,
+		holds: [{ step: "review-world", count: 1, reason: "invalid_output" }],
+	});
+	const stop = h.store.onTransaction!({
+		begin: () => {
+			writes++;
+		},
+		savepoint() {},
+		release() {},
+		rollbackTo() {},
+		commit() {},
+		rollback() {},
+	});
+	try {
+		await h.store.write((db) =>
+			db.exec("CREATE TABLE unrelated_fixture_write (n INTEGER)"),
+		);
+		writes = 0;
+		for (let i = 0; i < 4; i++) await h.fireTimer();
+		expect(writes).toBe(0);
+		expect(h.units().filter((u) => u.step === "review-world")).toHaveLength(6);
+	} finally {
+		stop();
+	}
+});
+
+test("an idle extraction reports no work, and prepare rearms when the conversation stops resting", async () => {
+	let fake!: FakeWorld;
+	let checks = 0;
+	const h = await setupSteward({
+		localWorldRoute: () => "local-route",
+		localCurationConnection: () => "fixture-connection",
+		async checkLocalCuration() {
+			checks++;
+			return { model: "fixture-model" };
+		},
+		async world({ store, conversation, kick }) {
+			const fixture = await createFakeWorld(store, conversation, kick);
+			fake = fixture.fake;
+			return fixture.world;
+		},
+	});
+	harnesses.push(h);
+	await h.kick();
+	expect(h.steward.localCurationStatus().reason).toBe("idle");
+	expect(checks).toBe(0);
+	const first = await h.say("user", "後で整理する発言");
+	await fake.receiveAll([first]);
+	await h.kick();
+	for (let i = 0; i < 6 && worldUnits(h).length === 0; i++) await h.fireTimer();
+	expect(worldUnits(h)[0]?.state).toBe("open");
+	await h.say("user", "休止の期限を延ばす発言");
+	await h.pump();
+	expect(worldUnits(h)[0]?.state).toBe("stale");
+	expect(h.inference.callsOf("curate-world")).toHaveLength(0);
+	h.inference.script("curate-world", answerWith([]));
+	for (
+		let i = 0;
+		i < 6 && h.inference.callsOf("curate-world").length === 0;
+		i++
+	) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(h.inference.callsOf("curate-world")).toHaveLength(1);
+	expect(fake.events()[0]?.state).toBe("applied");
 });

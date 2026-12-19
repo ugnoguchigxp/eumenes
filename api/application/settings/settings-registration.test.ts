@@ -35,7 +35,7 @@ test("publishes chat model selection without changing saved settings or historic
 			expect((await register(latest)).issues).toEqual([]);
 		expect(h.ledger.artifacts().map((a) => a.artifactRevisionId)).toEqual(
 			expect.arrayContaining([
-				"artifact:settings.ai-connections@13",
+				"artifact:settings.ai-connections@14",
 				"artifact:settings.voice-input@15",
 			]),
 		);

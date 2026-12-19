@@ -118,11 +118,12 @@ test("the World review shows both sources and requires confirmation before sendi
 	);
 });
 
-test("curation has an independent choice that can be applied, reloaded and cleared", async ({
+test("curation profile and all three targets can be applied, reloaded and cleared", async ({
 	page,
 }) => {
 	const saved = settingsFixture();
 	saved.larm.baseUrl = "http://127.0.0.1:9001";
+	saved.world.enabled = true;
 	const artifacts = [
 		bundle("settings.voice-and-model-selection").artifacts.at(-1)!,
 		bundle("settings").artifacts.find(
@@ -140,6 +141,15 @@ test("curation has an independent choice that can be applied, reloaded and clear
 			return route.fulfill({
 				json: [{ profile: "fixture-curation", model: "整理モデル" }],
 			});
+		if (pathname === "/api/world/review-subjects")
+			return route.fulfill({
+				json: {
+					items:
+						searchParams.get("search") === "予定"
+							? [{ id: "entity-2", label: "予定（entity-2）" }]
+							: [{ id: "entity-1", label: "知識（entity-1）" }],
+				},
+			});
 		if (pathname === "/api/steward/local-curation")
 			return route.fulfill({
 				json: {
@@ -151,6 +161,14 @@ test("curation has an independent choice that can be applied, reloaded and clear
 					active: false,
 					extraction: null,
 					uncheckedReview: true,
+					holds: [
+						{
+							step: "review-world",
+							count: 1,
+							reason: "context_budget_exceeded",
+							oldestAt: "2026-12-19T03:00:00Z",
+						},
+					],
 					history: {
 						count: 3,
 						oldestAt: "2026-12-19T03:00:00Z",
@@ -192,10 +210,34 @@ test("curation has an independent choice that can be applied, reloaded and clear
 		) {
 			const event = route.request().postDataJSON();
 			expect(event.input.expectedRevision).toBe(saved.revision);
-			expect(event.input.changes).toHaveLength(1);
-			const [change] = event.input.changes;
-			expect(change.fieldId).toBe("curation.larm-profile");
-			saved.curationLarmProfile = change.unset ? null : change.value;
+			for (const change of event.input.changes) {
+				const value = change.unset ? undefined : change.value;
+				switch (change.fieldId) {
+					case "curation.larm-profile":
+						saved.curationLarmProfile = value ?? null;
+						break;
+					case "curation.world-local":
+						saved.world.localCuration = value === "true";
+						break;
+					case "curation.world-conversation":
+						saved.world.localCurationConversationId = value;
+						break;
+					case "curation.world-review-subjects":
+						saved.world.reviewSubjects = value ? JSON.parse(value) : undefined;
+						break;
+					case "curation.history-conversation":
+						saved.historyTopicCuration = value
+							? { conversationId: value }
+							: undefined;
+						break;
+					case "curation.history-backfill-from":
+						if (saved.historyTopicCuration)
+							saved.historyTopicCuration.backfillFrom = value;
+						break;
+					default:
+						throw new Error(`Unexpected setting ${change.fieldId}`);
+				}
+			}
 			saved.revision++;
 			return route.fulfill({
 				json: {
@@ -248,17 +290,52 @@ test("curation has an independent choice that can be applied, reloaded and clear
 		await page.getByRole("button", { name: "設定の変更をすべて適用" }).click();
 		expect(await (await settled).json()).toMatchObject({ status: "accepted" });
 	};
+	const localWorld = page.getByRole("checkbox", {
+		name: "World抽出をローカル整理で行う",
+	});
+	const extraction = page.getByRole("textbox", {
+		name: "World抽出の対象会話ID",
+	});
+	const history = page.getByRole("textbox", {
+		name: "会話履歴の話題整理の対象会話ID",
+	});
+	const backfill = page.getByRole("textbox", {
+		name: "話題整理の過去分開始日時",
+	});
+	const search = page.getByRole("textbox", {
+		name: "知識グラフ点検の対象（最大10件）を探す",
+	});
 	await curation.selectOption("fixture-curation");
+	await localWorld.check();
+	await extraction.fill("main");
+	await search.fill("予定");
+	await page.getByRole("checkbox", { name: "予定（entity-2）" }).check();
+	await history.fill("main");
+	await backfill.fill("2026-12-01T00:00:00Z");
 	await apply();
 	await expect.poll(() => saved.curationLarmProfile).toBe("fixture-curation");
 	await renderFixture(page, true);
 	await openCuration();
 	await expect(curation).toHaveValue("fixture-curation");
+	await expect(localWorld).toBeChecked();
+	await expect(extraction).toHaveValue("main");
+	await expect(history).toHaveValue("main");
+	await expect(backfill).toHaveValue("2026-12-01T00:00:00Z");
+	await search.fill("予定");
+	const subject = page.getByRole("checkbox", { name: "予定（entity-2）" });
+	await expect(subject).toBeChecked();
+	await expect(page.getByText(/保留中（知識グラフ点検） 1 件/)).toBeVisible();
 	await expect(page.getByText(/LARMに再接続できるまで待機/)).toBeVisible();
 	await expect(page.getByText(/履歴の変更通知 3 件/)).toBeVisible();
 	await curation.selectOption("");
+	await localWorld.uncheck();
+	await extraction.clear();
+	await subject.uncheck();
+	await history.clear();
 	await apply();
 	await expect.poll(() => saved.curationLarmProfile).toBeNull();
+	expect(saved.world.reviewSubjects).toBeUndefined();
+	expect(saved.historyTopicCuration).toBeUndefined();
 	await renderFixture(page, true);
 	await openCuration();
 	await expect(curation).toHaveValue("");

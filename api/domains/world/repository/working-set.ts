@@ -50,6 +50,10 @@ export function isExcluded(
 	);
 }
 
+let mutationVersion = 0;
+
+export const workingSetMutationVersion = () => mutationVersion;
+
 export function setExcluded(
 	db: Database,
 	scope: ScopeRef,
@@ -68,8 +72,10 @@ export function setExcluded(
 					"DELETE FROM world_host_use_exclusion WHERE principal=? AND scope_key=? AND kind=? AND id=? AND revision=?",
 				)
 				.run(scope.principal, scope.scopeKey, ref.kind, ref.id, ref.revision);
-	if (changed.changes && ref.kind === "claim")
-		invalidateReviews(db, scope, ref.id);
+	if (changed.changes) {
+		mutationVersion += 1;
+		if (ref.kind === "claim") invalidateReviews(db, scope, ref.id);
+	}
 }
 
 /** Owner inventory: archived material is still stored, withdrawn material is never restorable here. */

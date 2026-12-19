@@ -4,6 +4,12 @@ import {
 	type ReviewOutput,
 	type WorldReviews,
 } from "../../../world";
+import {
+	heldLocalTargets,
+	localBatchLimit,
+	recordLocalTargetFailure,
+} from "../../repository/local-holds";
+import { WORLD_REVIEW_SUBJECT } from "../local-curation";
 import type { StepDefinition } from "../types";
 
 export const reviewWorld: StepDefinition = {
@@ -25,15 +31,43 @@ export const reviewWorld: StepDefinition = {
 	},
 	prepare({ db, deps }) {
 		const current = deps.localReview?.();
-		const prepared = current?.reviews.prepare(db, current.scope);
+		const skipPairs = current
+			? heldLocalTargets(
+					db,
+					WORLD_REVIEW_SUBJECT,
+					"review-world",
+					current.route,
+				)
+			: undefined;
+		const maxPairs = current
+			? localBatchLimit(db, current.route, "review-world", WORLD_REVIEW_SUBJECT)
+			: undefined;
+		const prepared = current?.reviews.prepare(db, current.scope, {
+			...(maxPairs !== undefined ? { maxPairs } : {}),
+			...(skipPairs?.size ? { skipPairs } : {}),
+			holdOversize: (targetKey) => {
+				recordLocalTargetFailure(db, {
+					conversationId: WORLD_REVIEW_SUBJECT,
+					step: "review-world",
+					routeKey: current.route,
+					targetKey,
+					reason: "body_too_large",
+					block: true,
+					now: deps.clock(),
+				});
+			},
+		});
 		return prepared
 			? {
 					status: "ready",
 					data: { pairs: prepared.data },
 					context: prepared,
-					targets: {},
+					targets: {
+						localTargets: prepared.pairKeys,
+						localBatchSize: prepared.pairs.size || prepared.data.length,
+					},
 				}
-			: { status: "stale", reason: "review_no_input", retryLater: true };
+			: { status: "stale", reason: "review_no_input" };
 	},
 	apply({ db, deps }, { context }, output) {
 		const prepared = context as NonNullable<

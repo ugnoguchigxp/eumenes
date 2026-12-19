@@ -170,6 +170,7 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 		["space", "rich"],
 		["train", "standard"],
 		["snow-globe", "rich"],
+		["submarine", "standard"],
 		["ribbons", "subtle"],
 	] as const;
 	for (const [theme, strength] of choices) {
@@ -306,6 +307,56 @@ test("the train window's time, season and weather default to auto, auto and fine
 			}).success,
 		).toBe(false);
 });
+test("the submarine window's time, sight and water default to auto, auto and normal, persist, and reject other values", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	expect(original.general).toMatchObject({
+		submarineTime: "auto",
+		submarineSight: "auto",
+		submarineWater: "normal",
+	});
+	const older: { general: Record<string, unknown> } = structuredClone(original);
+	delete older.general.submarineTime;
+	delete older.general.submarineSight;
+	delete older.general.submarineWater;
+	expect(settingsSchema.parse(older).general).toMatchObject({
+		submarineTime: "auto",
+		submarineSight: "auto",
+		submarineWater: "normal",
+	});
+	for (const general of [
+		{ submarineTime: "noon" },
+		{ submarineSight: "atlantis" },
+		{ submarineWater: "muddy" },
+	])
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, ...general },
+			}).success,
+		).toBe(false);
+	const settings = h.settings.get();
+	settings.general.avatarTheme = "none";
+	settings.general.submarineTime = "night";
+	settings.general.submarineSight = "warship";
+	settings.general.submarineWater = "murky";
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: settings.revision,
+		settings,
+		keys: [],
+	});
+	const reopened = (
+		await createSettings(h.store, { dbPath: h.dbPath, env: {} })
+	).get().general;
+	// The choice is kept while another theme is chosen.
+	expect(reopened).toMatchObject({
+		avatarTheme: "none",
+		submarineTime: "night",
+		submarineSight: "warship",
+		submarineWater: "murky",
+	});
+});
 test("stored ribbons that were off and the stored space switch become the one theme", async () => {
 	const h = await setup();
 	const original = h.settings.get();
@@ -340,6 +391,27 @@ test("stored ribbons that were off and the stored space switch become the one th
 		);
 		expect(JSON.parse(row.document)).toEqual(expected);
 	}
+});
+test("a stored retired theme, the retro shooter, opens as the default theme and keeps the rest", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	const document = {
+		...original,
+		general: {
+			...original.general,
+			avatarTheme: "retro-fps",
+			avatarRibbons: "rich",
+			avatarBackgroundColor: "#123456",
+		},
+	};
+	await h.store.write((db) => save(db, document as never));
+	const reopened = await createSettings(h.store, { dbPath: h.dbPath, env: {} });
+	expect(reopened.get().general).toEqual({
+		...original.general,
+		avatarTheme: "ribbons",
+		avatarRibbons: "rich",
+		avatarBackgroundColor: "#123456",
+	});
 });
 test("a fresh install has no profile; the env import and saved choices survive reopening", async () => {
 	expect(defaults({}).larm.profile).toBeUndefined();

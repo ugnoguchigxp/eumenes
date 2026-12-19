@@ -230,6 +230,7 @@ export function listOpenExtractEvents(
 	filter: {
 		digest: string | null;
 		conversationId?: string;
+		excludedEventIds?: ReadonlySet<string>;
 		limit: number;
 	},
 ): ExtractEventRow[] {
@@ -241,6 +242,7 @@ export function listOpenExtractEvents(
 					AND conversation_id IS NOT NULL
 					AND (? IS NULL OR conversation_id = ?)
 					AND (held_context_digest IS NULL OR (? IS NOT NULL AND held_context_digest <> ?))
+					AND event_id NOT IN (SELECT value FROM json_each(?))
 				ORDER BY seq LIMIT ?`,
 			)
 			.all(
@@ -250,6 +252,7 @@ export function listOpenExtractEvents(
 				filter.conversationId ?? null,
 				filter.digest,
 				filter.digest,
+				JSON.stringify([...(filter.excludedEventIds ?? [])]),
 				filter.limit,
 			) as Raw[]
 	).map(toRow);

@@ -393,8 +393,8 @@ export function settleSteers(
 		WHERE steer_target_id = ? AND state IN ('queued','sending','delivered')
 		RETURNING *`,
 		)
-		.all(outcome.state, outcome.reason ?? null, at, targetId) as RequestRow[];
-	return rows.filter((r) => r.state !== "queued");
+		.all(outcome.state, outcome.reason ?? null, at, targetId) as Row[];
+	return rows.filter((r) => r.state !== "queued").map(map);
 }
 
 /** Requests that are not final, oldest first (startup recovery). */

@@ -37,6 +37,11 @@ export function createClosureKick(
 	}
 
 	return {
+		hasWork(db: Database, options: { orphans?: boolean } = {}) {
+			if (openUnitOf(db, FORGET_KEY, "maintenance")) return false;
+			if (excludedInbox(db, FORGETS_PER_UNIT).length > 0) return true;
+			return options.orphans === true && orphanExclusions(db) !== null;
+		},
 		kick(db: Database, options: { orphans?: boolean } = {}) {
 			try {
 				if (openUnitOf(db, FORGET_KEY, "maintenance")) return;

@@ -504,9 +504,23 @@ export function inspectTask(
 			}
 			if (!task.designRevision) {
 				task.evidence = observed;
+				const complete =
+					grant.scope.mode === "verify"
+						? grant.scope.checks.length > 0 &&
+							grant.scope.checks.every((allowed) =>
+								observed.some(
+									(item) =>
+										item.kind === "check" &&
+										item.passed === true &&
+										item.exitCode === 0 &&
+										item.check &&
+										hash(item.check) === hash(allowed),
+								),
+							)
+						: observed.some(({ kind }) => kind === "read");
 				finishTask(
 					task,
-					observed.length ? "completed" : "partial",
+					complete ? "completed" : "partial",
 					child.view.result?.summary ?? task.reason,
 					observed.map(({ ref }) => ref),
 				);

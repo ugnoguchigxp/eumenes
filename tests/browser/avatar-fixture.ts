@@ -1,0 +1,70 @@
+import { test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+
+/**
+ * What the avatar's browser tests share: the stage's selectors, the fixture page built once per
+ * file, and the measure of the whole area's colour.
+ */
+export const host = ".avatar-background";
+export const ribbons = `${host} canvas.avatar-ribbons`;
+
+/** Builds the fixture page before the file's tests and removes it after them. */
+export function useAvatarFixture() {
+	let directory = "";
+	test.beforeAll(() => {
+		directory = mkdtempSync(join(tmpdir(), "eumenes-avatar-ribbons-"));
+		// The fixture never opens audio input/output: the ribbons' loudness is covered by the fixed tests.
+		execFileSync(
+			"bun",
+			[
+				"--eval",
+				`
+ const result = await Bun.build({entrypoints:["tests/browser/avatar-ribbons.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"esm",define:{"process.env.NODE_ENV":JSON.stringify("development")},plugins:[{name:"unused-audio-workers",setup(b){
+ b.onResolve({filter:/recorder.worklet.ts\\?worker&url$/},()=>({path:"recorder-url",namespace:"unused-worker"}));
+ b.onResolve({filter:/vad.worker.ts\\?worker$/},()=>({path:"vad-worker",namespace:"unused-worker"}));
+ b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
+ b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
+ }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
+ `,
+			],
+			{ stdio: "pipe" },
+		);
+	});
+	test.afterAll(() => {
+		if (directory) rmSync(directory, { recursive: true, force: true });
+	});
+	return {
+		get directory() {
+			return directory;
+		},
+	};
+}
+
+/** The whole area: its mean colour, and how many pixels are lit and how many are all but white. */
+export async function sky(page: Page, name: string) {
+	const picture = await page
+		.locator(host)
+		.screenshot({ path: `test-results/space-${name}.png` });
+	const pixels = await sharp(picture).removeAlpha().raw().toBuffer();
+	const sum = [0, 0, 0];
+	let lit = 0;
+	let white = 0;
+	for (let i = 0; i < pixels.length; i += 3) {
+		for (let c = 0; c < 3; c++) sum[c]! += pixels[i + c]!;
+		if (Math.max(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) >= 110) lit++;
+		if (Math.min(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) >= 245) white++;
+	}
+	const count = pixels.length / 3;
+	return {
+		picture,
+		lit,
+		white: white / count,
+		red: sum[0]! / count,
+		green: sum[1]! / count,
+		blue: sum[2]! / count,
+	};
+}

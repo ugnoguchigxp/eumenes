@@ -116,17 +116,58 @@ export const lifeStages = [
 ] as const;
 export type Life = (typeof lifeStages)[number];
 
+/**
+ * What stands at a system's heart: an ordinary star, or now and then a wonder — a red dwarf
+ * that slowly flares, a white dwarf, a neutron star with turning beams, or a black hole whose
+ * light is its accretion disc. Whatever it is, it is always in sight and lights every world.
+ */
+export const sunKinds = [
+	"star",
+	"red-dwarf",
+	"white-dwarf",
+	"neutron-star",
+	"black-hole",
+] as const;
+export type SunKind = (typeof sunKinds)[number];
+
 export type StarSystem = {
 	index: number;
 	life: Life;
 	/**
 	 * The system's star, always in sight: where it shows (the same measure as a world's centre),
 	 * how far it stands towards the viewer, the colour of its light, and its radius in half heights.
-	 * Every world is lit from it.
+	 * Every world is lit from it. For a black hole the radius is its shadow's; its disc reaches
+	 * about three times as far. `tilt` turns its disc, `spin` how fast what it throws off
+	 * hurries round it, and `halo` how strongly its light swells round it beside a star's.
 	 */
-	sun: { x: number; y: number; depth: number; colour: Rgb; size: number };
+	sun: {
+		x: number;
+		y: number;
+		depth: number;
+		colour: Rgb;
+		size: number;
+		kind: SunKind;
+		tilt: number;
+		spin: number;
+		halo: number;
+	};
 	/** The two colours of the clouds of gas between the stars, and where in them this system lies. */
 	haze: { near: Rgb; far: Rgb; seed: Rgb; amount: number };
+	/**
+	 * Now and then a far sight behind everything: a galaxy, bright at its heart with turning
+	 * arms (too far and slow for any turning to be seen), or a bipolar nebula, two lobes of
+	 * gas thrown off either way from a small bright star, blue near it and warm at the ends.
+	 * Null in most systems. Its centre is measured as a world's, its size in half heights.
+	 */
+	sight: {
+		kind: "galaxy" | "nebula";
+		x: number;
+		y: number;
+		size: number;
+		tilt: number;
+		near: Rgb;
+		far: Rgb;
+	} | null;
 	/** How the worlds slide while the viewer coasts, in half heights a second. */
 	drift: readonly [number, number];
 	/** The farthest first: a later world is drawn over an earlier one. */
@@ -429,6 +470,108 @@ function look(
 	};
 }
 
+type SunLook = Pick<
+	StarSystem["sun"],
+	"colour" | "size" | "kind" | "tilt" | "spin" | "halo"
+> & {
+	/** How far its light or its disc reaches, for keeping it clear of the worlds. */
+	clear: number;
+};
+
+/** The wonders, in the order they are drawn from: their shares of every special system. */
+const specialKinds = [
+	"red-dwarf",
+	"white-dwarf",
+	"neutron-star",
+	"black-hole",
+] as const;
+const specialShares = [0.34, 0.26, 0.2, 0.2] as const;
+/** About this share of systems have a wonder at their heart instead of a star. */
+const specialShare = 0.13;
+
+/** The wonder a system would have from its own numbers, before the one before is looked at. */
+function rawSpecial(seed: number, index: number) {
+	const random = createRandom(
+		(Math.imul(seed + 23, 2246822519) ^ Math.imul(index + 9, 3266489917)) >>>
+			0,
+	);
+	for (let i = 0; i < 4; i++) random();
+	if (random() >= specialShare) return null;
+	let roll = random();
+	const at = specialKinds.findIndex((_, i) => (roll -= specialShares[i]!) < 0);
+	return { kind: specialKinds[at < 0 ? specialKinds.length - 1 : at]!, random };
+}
+
+/**
+ * Now and then a system has a wonder at its heart instead of a star. Its own sequence of
+ * numbers, so that the worlds of a system are the same whether it has one or not; and the
+ * same wonder never stands in two systems in a row.
+ */
+function specialSun(seed: number, index: number): SunLook | null {
+	const drawn = rawSpecial(seed, index);
+	if (!drawn) return null;
+	let { kind } = drawn;
+	const { random } = drawn;
+	const before = index > 0 ? rawSpecial(seed, index - 1) : null;
+	if (before && before.kind === kind)
+		kind =
+			specialKinds[
+				(specialKinds.indexOf(kind) + 1) % specialKinds.length
+			]!;
+	const between = (from: number, to: number) => from + (to - from) * random();
+	if (kind === "red-dwarf") {
+		const size = between(0.022, 0.038);
+		return {
+			kind,
+			colour: tone(between(8, 22), between(0.55, 0.75), between(0.48, 0.58)),
+			size,
+			tilt: between(0, Math.PI * 2),
+			spin: 0,
+			halo: 0.7,
+			clear: size,
+		};
+	}
+	if (kind === "white-dwarf") {
+		const size = between(0.011, 0.019);
+		return {
+			kind,
+			colour: tone(between(210, 225), 0.25, between(0.72, 0.8)),
+			size,
+			tilt: 0,
+			spin: 0,
+			halo: 1.7,
+			clear: size,
+		};
+	}
+	if (kind === "neutron-star") {
+		const size = between(0.006, 0.011);
+		return {
+			kind,
+			colour: tone(between(215, 230), 0.35, between(0.7, 0.78)),
+			size,
+			tilt: between(-0.7, 0.7),
+			spin: between(0.12, 0.3) * (random() < 0.5 ? -1 : 1),
+			halo: 2,
+			clear: size,
+		};
+	}
+	// The shadow stands large in its system, the way the disc around it is its main sight.
+	const size = between(0.045, 0.07);
+	return {
+		kind,
+		// The disc is hot gas falling in: mostly warm, now and then blue-white.
+		colour:
+			random() < 0.65
+				? tone(between(26, 42), between(0.5, 0.65), between(0.5, 0.6))
+				: tone(between(205, 220), between(0.3, 0.45), between(0.58, 0.68)),
+		size,
+		tilt: between(-0.55, 0.55),
+		spin: between(0.03, 0.08) * (random() < 0.5 ? -1 : 1),
+		halo: 1.1,
+		clear: size * 3.4,
+	};
+}
+
 /**
  * Every system has its star, in sight in the upper part of the area, across from the largest
  * world and clear of them all: the light on the worlds is seen to come from it.
@@ -437,20 +580,24 @@ function star(
 	side: number,
 	worlds: readonly World[],
 	between: (from: number, to: number) => number,
-	kind: (typeof suns)[number],
+	look: SunLook,
 ): StarSystem["sun"] {
 	const sun = {
 		x: -side * 0.75,
 		y: 0.82,
 		depth: between(0.35, 0.8),
-		colour: calm(kind.colour),
-		size: between(kind.size[0], kind.size[1]),
+		colour: look.colour,
+		size: look.size,
+		kind: look.kind,
+		tilt: look.tilt,
+		spin: look.spin,
+		halo: look.halo,
 	};
 	for (let tries = 0; tries < 48; tries++) {
 		// Where the far side is taken up, the star may stand on the largest world's side.
 		const x = (tries < 16 || tries % 2 ? -side : side) * between(0.2, 0.8);
 		const y = between(0.3, 0.8);
-		if (!standsClear({ x, y, size: sun.size }, worlds)) continue;
+		if (!standsClear({ x, y, size: look.clear }, worlds)) continue;
 		sun.x = x;
 		sun.y = y;
 		break;
@@ -528,6 +675,67 @@ function settle(seed: number, index: number, worlds: World[]): Life {
 			world.towns = towns(between(0.05, 0.12));
 	}
 	return life;
+}
+
+/**
+ * A far sight for a system, from its own sequence of numbers: in about one system in eight a
+ * galaxy or a bipolar nebula stands far behind everything, clear of the sun (and of a black
+ * hole's disc) and of every world, and out of the middle where the figure stands.
+ */
+function farSight(
+	seed: number,
+	index: number,
+	sun: StarSystem["sun"],
+	worlds: readonly World[],
+): StarSystem["sight"] {
+	const random = createRandom(
+		(Math.imul(seed + 31, 2246822519) ^ Math.imul(index + 17, 3266489917)) >>>
+			0,
+	);
+	for (let i = 0; i < 4; i++) random();
+	const roll = random();
+	const kind = roll < 0.07 ? "galaxy" : roll < 0.12 ? "nebula" : null;
+	if (!kind) return null;
+	const between = (from: number, to: number) => from + (to - from) * random();
+	const size = kind === "galaxy" ? between(0.26, 0.42) : between(0.34, 0.5);
+	const sunReach = sun.kind === "black-hole" ? sun.size * 3.4 : sun.size;
+	for (let tries = 0; tries < 32; tries++) {
+		const x = (random() < 0.5 ? -1 : 1) * between(0.38, 0.82);
+		const y = between(-0.5, 0.78);
+		const clear = areaShapes.every((aspect) => {
+			const shrink = Math.min(1, Math.max(0.6, aspect));
+			if (
+				Math.hypot((x - sun.x) * aspect, y - sun.y) <
+				size + sunReach + 0.06
+			)
+				return false;
+			return worlds.every((world) => {
+				const wy =
+					world.y < -1 ? world.y + world.radius * (1 - shrink) : world.y;
+				return (
+					Math.hypot((x - world.x) * aspect, y - wy) >
+					size * 0.7 + world.radius * shrink + 0.04
+				);
+			});
+		});
+		if (!clear) continue;
+		return {
+			kind,
+			x,
+			y,
+			size,
+			tilt: between(-0.9, 0.9),
+			near:
+				kind === "galaxy"
+					? tone(between(35, 50), 0.3, between(0.62, 0.72))
+					: tone(between(24, 38), between(0.55, 0.7), between(0.48, 0.58)),
+			far:
+				kind === "galaxy"
+					? tone(between(205, 225), 0.3, between(0.5, 0.62))
+					: tone(between(195, 215), between(0.45, 0.6), between(0.55, 0.66)),
+		};
+	}
+	return null;
 }
 
 /**
@@ -629,11 +837,32 @@ export function createSystem(seed: number, index: number): StarSystem {
 		);
 	const haze = pick(hazes);
 	const flip = random() < 0.5;
-	const sun = star(side, worlds, between, pick(suns));
+	const wonder = specialSun(seed, index);
+	const ordinary = wonder ? null : pick(suns);
+	const ordinarySize = ordinary
+		? between(ordinary.size[0], ordinary.size[1])
+		: 0;
+	const sun = star(
+		side,
+		worlds,
+		between,
+		wonder ?? {
+			kind: "star",
+			colour: calm(ordinary!.colour),
+			size: ordinarySize,
+			tilt: 0,
+			spin: 0,
+			halo: 1,
+			clear: ordinarySize,
+		},
+	);
 	// The star comes first. Where no place was clear it stands in its corner, which the largest
 	// world and its moon never reach, and a small far world that would hide it is left out.
+	// A black hole is kept clear by its disc, not only by its shadow.
+	const reach =
+		sun.kind === "black-hole" ? { ...sun, size: sun.size * 3.4 } : sun;
 	for (let i = worlds.length - 1; i >= 0; i--)
-		if (!standsClear(sun, [worlds[i]!])) worlds.splice(i, 1);
+		if (!standsClear(reach, [worlds[i]!])) worlds.splice(i, 1);
 	return {
 		index,
 		life: settle(seed, index, worlds),
@@ -646,5 +875,6 @@ export function createSystem(seed: number, index: number): StarSystem {
 		},
 		drift: [side * between(0.0006, 0.0016), between(-0.0005, 0.0005)],
 		worlds,
+		sight: farSight(seed, index, sun, worlds),
 	};
 }

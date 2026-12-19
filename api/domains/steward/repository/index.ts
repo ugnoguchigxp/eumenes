@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { localHoldMigration } from "./local-holds";
+import {
+	localBatchLimitMigration,
+	localHoldItemMigration,
+	localHoldMigration,
+} from "./local-holds";
 import type { Migration } from "../../../infrastructure/sqlite";
 import {
 	FORGET_KEY,
@@ -133,6 +137,16 @@ CREATE INDEX steward_unit_last_closed ON steward_unit(conversation_id, slot, clo
 ${localHoldMigration}
 `,
 	},
+	{
+		id: "steward/0013-local-hold-items",
+		after: ["steward/0012-local-curation"],
+		sql: localHoldItemMigration,
+	},
+	{
+		id: "steward/0014-local-batch-limits",
+		after: ["steward/0013-local-hold-items"],
+		sql: localBatchLimitMigration,
+	},
 ];
 
 const CHUNK = 200;
@@ -151,6 +165,10 @@ export type UnitTargets = {
 	localRoute?: string;
 	/** Digest of a local input and selection, without the input text. */
 	localInput?: string;
+	/** Per-target keys covered by this local unit (for independent hold/skip/clear). */
+	localTargets?: string[];
+	/** Number of items in this local unit's batch (for dynamic shrinking on overflow/invalid output). */
+	localBatchSize?: number;
 	/** The `seq` of the continuity events the memory reflection reads (the ones it settles). */
 	seqs?: number[];
 	/** Inbox ids of the requests a curate step settles (the forget closure's excluded requests too). */

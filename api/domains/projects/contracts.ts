@@ -105,6 +105,8 @@ export const projectPlan = z.strictObject({
 				id: key,
 				description: text,
 				tasks: z.array(key).min(1).max(50),
+				verificationTasks: z.array(key).max(50).optional(),
+				conditions: z.array(key).max(50).optional(),
 				maxAttempts: z.number().int().min(1).max(3),
 				expiresAt: z.number().int().positive(),
 			}),

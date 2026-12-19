@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
 import {
 	projectSupervision as ledger,
+	projectDependencies,
+	projectVerifiedChecks,
+	projectTaskStatus,
+	projectTaskEligible,
 	projectTaskTerminal,
 	type ProjectRunRef,
 	type ProjectTaskRef,
@@ -9,6 +13,7 @@ import {
 	beginWorkspaceReleaseInTransaction,
 	finishWorkspaceReleaseInTransaction,
 	markWorkspaceUnknownInTransaction,
+	readWorkspaceGuards,
 	recoverWorkspaceReleaseInTransaction,
 	reserveWorkspaceInTransaction,
 	type WorkspaceGuard,
@@ -23,9 +28,16 @@ import type { SqliteStore } from "../../infrastructure/sqlite";
 import type { ClaudeObservation } from "../../../packages/coding-runner/src/claude-contracts";
 import { getLogger } from "../../infrastructure/logger";
 import { z } from "zod";
+import { projectReporter } from "./execution-report";
 
 type Item = ProjectPlan["tasks"][number];
 type Material = NonNullable<ReturnType<Projects["workflow"]["material"]>>;
+type Handoff = { path: string; digest: string; targetRevision: string };
+type RepairFinding = {
+	ref: string;
+	check: string[];
+	exitCode: number;
+};
 export type TaskRuntime = {
 	available(item: Item, projectId: string): boolean;
 	start(
@@ -34,8 +46,16 @@ export type TaskRuntime = {
 		item: Item,
 		material: Material,
 		answers: Array<{ prompt: string; answer: string }>,
+		edits: Handoff[],
+		authorized: () => boolean,
+		repair?: RepairFinding,
 	): Promise<ClaudeObservation>;
-	inspect(task: ProjectTaskRef): Promise<ClaudeObservation | null>;
+	inspect(
+		task: ProjectTaskRef,
+		authorized: () => boolean,
+	): Promise<ClaudeObservation | null>;
+	editDigest?(task: ProjectTaskRef, path: string): string | undefined;
+	verificationBasis?(task: ProjectTaskRef): string | undefined;
 	stop(
 		task: ProjectTaskRef,
 		run: ProjectRunRef,
@@ -50,9 +70,14 @@ export type TaskRuntime = {
 	current(
 		task: ProjectTaskRef,
 		item: Item,
-		evidence: { inputDigest?: string; targetRevision: string },
+		evidence: {
+			inputDigest?: string;
+			targetRevision: string;
+			verificationBasis?: string;
+		},
 	): boolean;
 };
+export class ProjectStartRejected extends Error {}
 type Options = {
 	store: SqliteStore;
 	projects(): Projects;
@@ -69,16 +94,6 @@ const guardOf = (t: ProjectTaskRef): WorkspaceGuard => ({
 	state: "held",
 	mode: "exclusive",
 });
-const viewState = {
-	queued: "待機中",
-	starting: "起動中",
-	running: "実行中",
-	waiting: "回答待ち",
-	unknown: "停止未確認",
-	finished: "終了",
-	failed: "失敗",
-	stopped: "中止",
-};
 const stoppedQuestion = z.strictObject({
 	question: z.string().trim().min(1).max(2000),
 });
@@ -113,47 +128,20 @@ function questionFromResult(
 		return null;
 	}
 }
-function verifiedChecks(
-	item: Item,
-	proofs: Array<{
-		kind: string;
-		passed?: boolean;
-		exitCode?: number;
-		check?: { args: string[] };
-	}>,
-) {
-	return (
-		!!item.checks?.length &&
-		item.checks.every((args) =>
-			proofs.some(
-				(proof) =>
-					proof.kind === "check" &&
-					proof.passed &&
-					proof.exitCode === 0 &&
-					JSON.stringify(proof.check?.args) === JSON.stringify(args),
-			),
-		)
-	);
-}
-
-function eligible(
-	task: ProjectTaskRef,
-	tasks: ProjectTaskRef[],
-	plan: ProjectPlan,
-) {
-	const after = plan.tasks.find((item) => item.id === task.itemId)?.after ?? [];
-	return after.every((id) =>
-		tasks.some(
-			(dependency) =>
-				dependency.itemId === id && dependency.state === "finished",
-		),
-	);
-}
-
 function release(db: Database, task: ProjectTaskRef) {
-	return beginWorkspaceReleaseInTransaction(db, guardOf(task))
-		? finishWorkspaceReleaseInTransaction(db, guardOf(task), true)
-		: recoverWorkspaceReleaseInTransaction(db, guardOf(task));
+	const guard = guardOf(task);
+	const holder = readWorkspaceGuards(db, guard.workspaceRef).find(
+		(entry) =>
+			entry.ownerRef === guard.ownerRef &&
+			entry.executorId === guard.executorId &&
+			entry.epoch === guard.epoch,
+	);
+	if (!holder) return true;
+	if (holder.state === "unknown")
+		return recoverWorkspaceReleaseInTransaction(db, guard);
+	if (holder.state === "held" && !beginWorkspaceReleaseInTransaction(db, guard))
+		return false;
+	return finishWorkspaceReleaseInTransaction(db, guard, true);
 }
 function observer({
 	store,
@@ -268,7 +256,7 @@ function observer({
 				observation.state === "finished" &&
 				item &&
 				(item.mode === "verify"
-					? verifiedChecks(item, proofs)
+					? projectVerifiedChecks(item, proofs)
 					: proofs.some(
 							(proof) =>
 								proof.kind === (item.mode === "edit" ? "edit" : "read"),
@@ -294,15 +282,24 @@ function observer({
 							targetRevision,
 							inputDigest,
 							path,
+							editDigest:
+								kind === "edit" && path
+									? runtime.editDigest?.(current, path)
+									: undefined,
+							verificationBasis:
+								kind === "check"
+									? runtime.verificationBasis?.(current)
+									: undefined,
 							passed,
 							exitCode,
 							check,
 						}),
 					),
+					run.requestId,
 				);
+			if (!release(db, current)) return false;
 			if (current.questionId)
 				flow.closeQuestionInTransaction(db, current.questionId, "closed");
-			release(db, current);
 			ledger.update(
 				db,
 				current,
@@ -323,6 +320,129 @@ function observer({
 	};
 }
 
+function projectStarter(
+	{ store, projects, runtime, now = Date.now }: Options,
+	apply: ReturnType<typeof observer>,
+	authorized: (run: ProjectRunRef, task: ProjectTaskRef) => boolean,
+) {
+	const workflow = () => projects().workflow;
+	return async function begin(
+		run: ProjectRunRef,
+		task: ProjectTaskRef,
+		item: Item,
+		material: Material,
+	) {
+		const claimed = await store.write((db) => {
+			const parent = ledger.byId(db, run.id);
+			const current = ledger.task(db, task.id);
+			if (
+				!parent ||
+				parent.revoked ||
+				!current ||
+				current.state !== "queued" ||
+				!workflow().material(db, run)
+			)
+				return false;
+			if (!reserveWorkspaceInTransaction(db, guardOf(task))) return false;
+			return ledger.update(db, current, { state: "starting" }, now());
+		});
+		if (!claimed) return;
+		const { answers, edits, repair, deadline } = store.read((db) => {
+			const dependencies = projectDependencies(
+				item,
+				material.version.payload.tasks,
+			);
+			const predecessors = ledger
+				.tasks(db, run.id)
+				.filter(
+					(candidate) =>
+						candidate.state === "finished" &&
+						dependencies.has(candidate.itemId),
+				);
+			const edits = new Map<string, Handoff>();
+			for (const prior of predecessors
+				.filter(({ workspace }) => workspace === task.workspace)
+				.sort((a, b) => a.observed - b.observed))
+				for (const proof of workflow().evidenceInTransaction(
+					db,
+					run.projectId,
+					prior.executionId,
+				))
+					if (proof.kind === "edit" && proof.path && proof.editDigest)
+						edits.set(proof.path, {
+							path: proof.path,
+							digest: proof.editDigest,
+							targetRevision: proof.targetRevision,
+						});
+			const repair = workflow().repairForExecution(
+				db,
+				run.projectId,
+				task.executionId,
+			);
+			const repairing = repair && item.mode === "edit";
+			if (repairing)
+				for (const proof of workflow().evidenceInTransaction(
+					db,
+					run.projectId,
+					repair.priorEditExecutionId,
+				))
+					if (proof.kind === "edit" && proof.path && proof.editDigest)
+						edits.set(proof.path, {
+							path: proof.path,
+							digest: proof.editDigest,
+							targetRevision: proof.targetRevision,
+						});
+			const finding =
+				repairing &&
+				workflow()
+					.evidenceInTransaction(db, run.projectId, repair.checkExecutionId)
+					.find(({ ref }) => ref === repair.checkRef);
+			return {
+				answers: [...predecessors, task].flatMap(({ id }) =>
+					workflow().deliveredAnswersInTransaction(db, run.projectId, id),
+				),
+				edits: [...edits.values()],
+				deadline: Math.min(run.deadline, repair?.expiresAt ?? Infinity),
+				repair:
+					finding?.check && typeof finding.exitCode === "number"
+						? {
+								ref: finding.ref,
+								check: finding.check.args,
+								exitCode: finding.exitCode,
+							}
+						: undefined,
+			};
+		});
+		let observation: ClaudeObservation | null = null;
+		try {
+			observation = await runtime.start(
+				task,
+				{ ...run, deadline },
+				item,
+				material,
+				answers,
+				edits,
+				() => authorized(run, task),
+				repair,
+			);
+		} catch (error) {
+			if (error instanceof ProjectStartRejected) {
+				await store.write((db) => {
+					const current = ledger.task(db, task.id);
+					if (
+						current?.state === "starting" &&
+						current.executionId === task.executionId &&
+						release(db, current)
+					)
+						ledger.update(db, current, { state: "failed" }, now());
+				});
+				return;
+			}
+		}
+		await apply(run, task, item, observation);
+	};
+}
+
 export function createProjectExecution({
 	store,
 	projects,
@@ -332,7 +452,38 @@ export function createProjectExecution({
 }: Options) {
 	const workflow = () => projects().workflow;
 	const apply = observer({ store, projects, runtime, dropOutput, now });
+	const report = projectReporter({ store, projects, runtime, now });
+	const begin = projectStarter(
+		{ store, projects, runtime, dropOutput, now },
+		apply,
+		authorized,
+	);
 	let work: Promise<void> | undefined;
+	function authorized(run: ProjectRunRef, task: ProjectTaskRef) {
+		return store.read((db) => {
+			const parent = ledger.byId(db, run.id);
+			const current = ledger.task(db, task.id);
+			const guard = guardOf(task);
+			return (
+				!!parent &&
+				!parent.revoked &&
+				parent.deadline > now() &&
+				(workflow().repairForExecution(db, run.projectId, task.executionId)
+					?.expiresAt ?? Infinity) > now() &&
+				!!workflow().material(db, parent) &&
+				!!current &&
+				!projectTaskTerminal(current) &&
+				current.executionId === task.executionId &&
+				readWorkspaceGuards(db, guard.workspaceRef).some(
+					(entry) =>
+						entry.state === "held" &&
+						entry.ownerRef === guard.ownerRef &&
+						entry.executorId === guard.executorId &&
+						entry.epoch === guard.epoch,
+				)
+			);
+		});
+	}
 	function available(version: ProjectVersion) {
 		return version.payload.tasks.every((item) =>
 			runtime.available(item, version.projectId),
@@ -373,119 +524,32 @@ export function createProjectExecution({
 									)?.label ?? task.itemId,
 								projectTitle: data.original.text.slice(0, 60),
 								assignee: task.assignee,
-								status: viewState[task.state],
+								status: projectTaskStatus[task.state],
 								observedAt: new Date(task.observed).toISOString(),
 							}))
 					: [];
 			});
 		},
 		forgetInTransaction: ledger.revoke,
+		workspaceBusyInTransaction: ledger.workspaceBusy,
+		executionsForRequestInTransaction: ledger.executionsForRequest,
 		cancelInTransaction: ledger.cancel,
 	};
-	async function begin(
-		run: ProjectRunRef,
-		task: ProjectTaskRef,
-		item: Item,
-		material: Material,
-	) {
-		const claimed = await store.write((db) => {
-			const parent = ledger.byId(db, run.id);
-			const current = ledger.task(db, task.id);
-			if (
-				!parent ||
-				parent.revoked ||
-				!current ||
-				current.state !== "queued" ||
-				!workflow().material(db, run)
-			)
-				return false;
-			if (!reserveWorkspaceInTransaction(db, guardOf(task))) return false;
-			return ledger.update(db, current, { state: "starting" }, now());
-		});
-		if (!claimed) return;
-		const answers = store.read((db) => {
-			const predecessors = ledger
-				.tasks(db, run.id)
-				.filter(
-					(candidate) =>
-						candidate.state === "finished" &&
-						item.after.includes(candidate.itemId),
-				);
-			return [...predecessors, task].flatMap(({ id }) =>
-				workflow().deliveredAnswersInTransaction(db, run.projectId, id),
-			);
-		});
-		const observation = await runtime
-			.start(task, run, item, material, answers)
-			.catch(() => null);
-		await apply(run, task, item, observation);
-	}
-	async function report(run: ProjectRunRef) {
-		await store.write((db) => {
-			const current = ledger.byId(db, run.id);
-			const tasks = ledger.tasks(db, run.id);
-			if (!current || current.settled || !tasks.every(projectTaskTerminal))
-				return false;
-			const material = workflow().material(db, run);
-			if (material && !current.revoked) {
-				const plan = material.version.payload;
-				const evidence = tasks.filter((t) => {
-					const item = plan.tasks.find((entry) => entry.id === t.itemId);
-					return (
-						t.state === "finished" &&
-						item?.mode === "verify" &&
-						verifiedChecks(
-							item,
-							workflow()
-								.evidenceInTransaction(db, run.projectId, t.executionId)
-								.filter((evidence) => runtime.current(t, item, evidence)),
-						)
-					);
-				});
-				const confirmation = new Set(
-					evidence.flatMap(
-						(t) =>
-							plan.tasks.find((item) => item.id === t.itemId)?.conditions ?? [],
-					),
-				);
-				const missing = plan.conditions.filter(
-					({ id }) => !confirmation.has(id),
-				);
-				const complete =
-					!missing.length && tasks.every((t) => t.state === "finished");
-				const lines = [
-					complete
-						? "計画の必須条件を検証しました。"
-						: "確認が残っている作業があります。",
-					...tasks.map(
-						(task) =>
-							`- ${plan.tasks.find((item) => item.id === task.itemId)?.label ?? task.itemId} · ${viewState[task.state]}`,
-					),
-					...missing.map((condition) => `- 未確認の条件: ${condition.text}`),
-					...workflow()
-						.automaticAnswersInTransaction(db, run.projectId, run.requestId)
-						.map(
-							({ answer, conditionId }) =>
-								`- ${conditionId} に基づく回答: ${answer}`,
-						),
-					"環境への反映は計画とは別の操作です。",
-				];
-				workflow().finishInTransaction(db, run, {
-					complete,
-					body: lines.join("\n"),
-				});
-			}
-			ledger.settle(db, run.id);
-		});
-	}
 	async function stepRun(run: ProjectRunRef) {
 		const snapshot = store.read((db) => ({
 			tasks: ledger.tasks(db, run.id),
 			material: workflow().material(db, run),
 		}));
-		const stopped = run.revoked || run.deadline <= now() || !snapshot.material;
 		for (const task of snapshot.tasks) {
 			if (projectTaskTerminal(task)) continue;
+			const repair = store.read((db) =>
+				workflow().repairForExecution(db, run.projectId, task.executionId),
+			);
+			const stopped =
+				run.revoked ||
+				run.deadline <= now() ||
+				!snapshot.material ||
+				(repair?.expiresAt ?? Infinity) <= now();
 			const item = snapshot.material?.version.payload.tasks.find(
 				(item) => item.id === task.itemId,
 			);
@@ -506,13 +570,17 @@ export function createProjectExecution({
 						ledger.update(db, task, { state: "stopped" }, now()),
 					);
 				} else if (
-					eligible(task, snapshot.tasks, snapshot.material!.version.payload)
+					projectTaskEligible(
+						task,
+						snapshot.tasks,
+						snapshot.material!.version.payload,
+					)
 				) {
 					await begin(run, task, item, snapshot.material!);
 				}
 				continue;
 			}
-			if (!stopped && task.state === "waiting" && task.questionId) {
+			if (task.state === "waiting" && task.questionId) {
 				const question = store.read((db) =>
 					workflow().questionForExecution(
 						db,
@@ -520,33 +588,74 @@ export function createProjectExecution({
 						task.questionId!,
 					),
 				);
+				if (task.assignee === "codex-cli") {
+					// This question was recorded only after the runner confirmed its stop.
+					// The durable row owns the wait, including after the runner evicts its output.
+					const advanced = await store.write((db) => {
+						const current = ledger.task(db, task.id);
+						const parent = ledger.byId(db, run.id);
+						if (
+							!parent ||
+							!current ||
+							current.state !== "waiting" ||
+							current.executionId !== task.executionId ||
+							current.questionId !== task.questionId
+						)
+							return false;
+						const flow = workflow();
+						const saved = flow.questionForExecution(
+							db,
+							current.executionId,
+							current.questionId!,
+						);
+						const cancelled =
+							stopped ||
+							parent.revoked ||
+							parent.deadline <= now() ||
+							!flow.material(db, parent);
+						const ready =
+							!cancelled &&
+							saved?.delivery === "ready" &&
+							!!saved.answer &&
+							saved.deadline > now();
+						if (!ready && !cancelled && saved && saved.deadline > now())
+							return false;
+						if (!release(db, current)) return false;
+						const nextExecution = ready ? crypto.randomUUID() : undefined;
+						if (
+							!ledger.update(
+								db,
+								current,
+								ready
+									? { state: "queued", seq: -1, executionId: nextExecution }
+									: { state: cancelled ? "stopped" : "failed" },
+								now(),
+							)
+						)
+							throw new Error("project_question_transition_conflict");
+						if (repair && nextExecution)
+							flow.linkRepairExecution(
+								db,
+								parent.projectId,
+								repair.editExecutionId,
+								nextExecution,
+							);
+						flow.closeQuestionInTransaction(
+							db,
+							current.questionId!,
+							ready ? "sent" : "closed",
+						);
+						return true;
+					});
+					if (advanced) dropOutput(task.executionId);
+					continue;
+				}
 				if (
+					!stopped &&
 					question?.delivery === "ready" &&
 					question.answer &&
 					question.deadline > now()
 				) {
-					if (task.assignee === "codex-cli") {
-						await store.write((db) => {
-							const current = ledger.task(db, task.id);
-							if (
-								!current ||
-								current.state !== "waiting" ||
-								current.questionId !== question.id ||
-								ledger.byId(db, run.id)?.revoked
-							)
-								return;
-							workflow().closeQuestionInTransaction(db, question.id, "sent");
-							if (!release(db, current)) return;
-							ledger.update(
-								db,
-								current,
-								{ state: "queued", seq: -1, executionId: crypto.randomUUID() },
-								now(),
-							);
-						});
-						dropOutput(task.executionId);
-						continue;
-					}
 					await runtime
 						.answer(
 							task,
@@ -568,9 +677,11 @@ export function createProjectExecution({
 						);
 				}
 			}
-			const observation = await (
-				stopped ? runtime.stop(task, run) : runtime.inspect(task)
-			).catch(() => null);
+			const observation = await (async () => {
+				if (stopped) return runtime.stop(task, run);
+				const read = await runtime.inspect(task, () => authorized(run, task));
+				return read ?? runtime.stop(task, run);
+			})().catch(() => null);
 			await apply(run, task, item, observation);
 		}
 		await report(run);
@@ -591,6 +702,14 @@ export function createProjectExecution({
 	}
 	return {
 		port,
+		mayPublish(executionId: string) {
+			return store.read((db) => {
+				const task = ledger.taskByExecution(db, executionId);
+				if (!task || projectTaskTerminal(task)) return false;
+				const run = ledger.byId(db, task.runId);
+				return !!run && !run.revoked && run.deadline > now();
+			});
+		},
 		step,
 		wake,
 		start() {

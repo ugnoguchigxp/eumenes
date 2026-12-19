@@ -27,6 +27,7 @@ const isObject = (v: unknown): v is Json =>
  * - Midnight selections follow batler; other retired or missing backgrounds use the default.
  * - The avatar's ribbons and its voyage through space became one choice, `general.avatarTheme`: ribbons that were
  *   "off" become the theme "none", and the short-lived `general.avatarSpace` switch becomes the theme "space".
+ * - The retired avatar theme "retro-fps" uses the default theme.
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
  * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
  * It is idempotent: a migrated document passes through unchanged.
@@ -83,6 +84,10 @@ export function migrateStoredSettings(
 							? "none"
 							: "ribbons"),
 			};
+		}
+		if (isObject(rest.general) && rest.general.avatarTheme === "retro-fps") {
+			const { avatarTheme: _retired, ...general } = rest.general;
+			rest.general = general;
 		}
 		raw = rest;
 	}

@@ -8,6 +8,21 @@ import {
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import {
+	constraintCheckResult,
+	constraintCheckTool,
+	fermiResult,
+	fermiTool,
+	informationValueResult,
+	informationValueTool,
+	kakudoOptionalToolVersions,
+	sloScenariosResult,
+	sloScenariosTool,
+	systemEstimateResult,
+	systemEstimateTool,
+	workloadEstimateResult,
+	workloadEstimateTool,
+} from "../../domains/kakudo/calc-contracts";
+import {
 	type KakudoPort,
 	type CallOptions,
 	effortResult,
@@ -50,32 +65,36 @@ function sanitizeIssueText(value: unknown, fallback: string) {
 	return trimmed && SAFE_ISSUE_TOKEN.test(trimmed) ? trimmed : fallback;
 }
 
-function parseInvalidInputError(text: string): KakudoToolError | undefined {
+const CONNECT_TIMEOUT_MS = 15_000;
+
+function parseStructuredToolError(text: string): KakudoToolError | undefined {
 	if (!text.startsWith("{")) return undefined;
 	try {
 		const parsed: unknown = JSON.parse(text);
-		if (
-			!parsed ||
-			typeof parsed !== "object" ||
-			Array.isArray(parsed) ||
-			(parsed as { reason?: unknown }).reason !== "invalid_input"
-		)
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+			return undefined;
+		const reason = (parsed as { reason?: unknown }).reason;
+		if (typeof reason !== "string" || !TOOL_ERRORS.has(reason))
 			return undefined;
 		const fields = (parsed as { fields?: unknown }).fields;
 		const issues: KakudoIssue[] = Array.isArray(fields)
 			? fields.slice(0, MAX_ISSUES).flatMap((field) => {
 					if (!field || typeof field !== "object" || Array.isArray(field))
 						return [];
-					const record = field as { path?: unknown; type?: unknown };
+					const record = field as {
+						path?: unknown;
+						code?: unknown;
+						type?: unknown;
+					};
 					return [
 						{
 							path: sanitizeIssueText(record.path, "inputs"),
-							reason: sanitizeIssueText(record.type, "invalid_input"),
+							reason: sanitizeIssueText(record.code ?? record.type, reason),
 						},
 					];
 				})
 			: [];
-		return new KakudoToolError("kakudo_invalid_input", issues);
+		return new KakudoToolError(`kakudo_${reason}`, issues);
 	} catch {
 		return undefined;
 	}
@@ -87,7 +106,7 @@ async function listAllTools(candidate: Client) {
 	let cursor: string | undefined;
 	for (let page = 0; page < MAX_TOOL_PAGES; page++) {
 		const result = await candidate.listTools(cursor ? { cursor } : {}, {
-			timeout: 5_000,
+			timeout: CONNECT_TIMEOUT_MS,
 		});
 		tools.push(...result.tools);
 		if (!result.nextCursor) return tools;
@@ -107,6 +126,7 @@ const configSchema = z.strictObject({
 	projects: z.array(project.extend({ root: absolutePath })).default([]),
 });
 const toolNames = Object.keys(kakudoToolVersions);
+const optionalToolNames = Object.keys(kakudoOptionalToolVersions);
 
 export async function openKakudoClient(configPath: string) {
 	const file = Bun.file(configPath);
@@ -118,6 +138,7 @@ export async function openKakudoClient(configPath: string) {
 	)
 		throw new Error("kakudo_config_invalid");
 	let live: Client | undefined;
+	let availableTools = new Set<string>();
 	let opening: Promise<void> | undefined;
 	let transport: StdioClientTransport | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -152,8 +173,9 @@ export async function openKakudoClient(configPath: string) {
 		transport = next;
 		candidate.onclose = () => {
 			if (live === candidate) {
-				log.warn("kakudo.disconnected");
+				if (!closed) log.warn("kakudo.disconnected");
 				live = undefined;
+				availableTools = new Set();
 				failure = undefined;
 				failureKey = undefined;
 				reconnectAttempt = 0;
@@ -169,7 +191,7 @@ export async function openKakudoClient(configPath: string) {
 			  }
 			| undefined;
 		try {
-			await candidate.connect(next, { timeout: 5_000 });
+			await candidate.connect(next, { timeout: CONNECT_TIMEOUT_MS });
 			const tools = await listAllTools(candidate);
 			const byName = new Map<string, (typeof tools)[number]>();
 			const duplicateNames = new Set<string>();
@@ -214,12 +236,33 @@ export async function openKakudoClient(configPath: string) {
 				};
 				throw new Error("kakudo_contract_mismatch");
 			}
+			const nextAvailable = new Set<string>(toolNames);
+			for (const name of optionalToolNames) {
+				const tool = byName.get(name);
+				if (!tool) continue;
+				const expected =
+					kakudoOptionalToolVersions[
+						name as keyof typeof kakudoOptionalToolVersions
+					];
+				if (
+					(
+						tool.outputSchema?.properties?.schemaVersion as
+							{ const?: string } | undefined
+					)?.const === expected
+				)
+					nextAvailable.add(name);
+				else log.warn("kakudo.optional_tool_mismatch", { tool: name });
+			}
 			if (!closed && transport === next) {
 				live = candidate;
+				availableTools = nextAvailable;
 				failure = undefined;
 				failureKey = undefined;
 				reconnectAttempt = 0;
-				log.info("kakudo.ready", { count: tools.length });
+				log.info("kakudo.ready", {
+					count: tools.length,
+					enabledCount: nextAvailable.size,
+				});
 			}
 		} catch (error) {
 			const code =
@@ -282,7 +325,7 @@ export async function openKakudoClient(configPath: string) {
 			const content = response.content[0];
 			const code = content?.type === "text" ? content.text : "";
 			if (TOOL_ERRORS.has(code)) throw new Error(`kakudo_${code}`);
-			const detailed = parseInvalidInputError(code);
+			const detailed = parseStructuredToolError(code);
 			if (detailed) throw detailed;
 			throw new Error("kakudo_call_failed");
 		}
@@ -291,14 +334,53 @@ export async function openKakudoClient(configPath: string) {
 		return parsed.data;
 	}
 
+	const invokeOptional = <T>(
+		name: string,
+		input: Record<string, unknown>,
+		options: CallOptions,
+		output: z.ZodType<T>,
+	) => {
+		if (!availableTools.has(name))
+			return Promise.reject(new Error("kakudo_operation_unavailable"));
+		return invoke(name, input, options, output);
+	};
+
 	const port: KakudoPort = {
 		projects: config.projects.map(({ id, name }) => ({ id, name })),
 		ready: () => live !== undefined,
+		hasTool: (name) => live !== undefined && availableTools.has(name),
 		testPlan: (input, options) =>
 			invoke(testPlanTool, input, options, testPlanResult),
 		effort: (input, options) =>
 			invoke(effortTool, input, options, effortResult),
 		slo: (input, options) => invoke(sloTool, input, options, sloResult),
+		fermi: (input, options) =>
+			invokeOptional(fermiTool, input, options, fermiResult),
+		informationValue: (input, options) =>
+			invokeOptional(
+				informationValueTool,
+				input,
+				options,
+				informationValueResult,
+			),
+		checkConstraints: (input, options) =>
+			invokeOptional(
+				constraintCheckTool,
+				input,
+				options,
+				constraintCheckResult,
+			),
+		sloScenarios: (input, options) =>
+			invokeOptional(sloScenariosTool, input, options, sloScenariosResult),
+		workload: (input, options) =>
+			invokeOptional(
+				workloadEstimateTool,
+				input,
+				options,
+				workloadEstimateResult,
+			),
+		systemEstimate: (input, options) =>
+			invokeOptional(systemEstimateTool, input, options, systemEstimateResult),
 	};
 	return {
 		port,

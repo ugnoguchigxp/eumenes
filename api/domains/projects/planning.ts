@@ -9,6 +9,7 @@ import type { createProjectFolders } from "./folders";
 import { digestOf, validatePlan } from "./plan";
 import * as rows from "./repository";
 import { reports } from "./repository/results";
+import { requestState } from "./repository/sources";
 const stale = () => new Error("project_revision_changed");
 
 export function createProjectPlanning({
@@ -43,7 +44,7 @@ export function createProjectPlanning({
 			const messages = rows
 				.projectMessages(db, projectId)
 				.filter((message) => message.requestId === request.id);
-			const prior = request.previousId
+			const prior = request.previousId && requestState(db, projectId, request.previousId) !== "withdrawn"
 				? rows.readRequest(db, projectId, request.previousId)
 				: null;
 			const previous =
@@ -109,7 +110,7 @@ export function createProjectPlanning({
 				id: crypto.randomUUID(),
 				projectId,
 				requestId,
-				previousId: request.versionId,
+				previousId: request.versionId ?? captured.previous?.id ?? null,
 				hash: digestOf(payload),
 				payload,
 			};

@@ -12,11 +12,8 @@ const INTERRUPT_PREFIX = "[Request interrupted by user";
 export function resolveAllowedTranscriptRoot(
 	options: TerminalsOptions,
 ): string {
-	const raw =
-		options.transcriptRoot ??
-		(process.env.CLAUDE_CONFIG_DIR
-			? join(process.env.CLAUDE_CONFIG_DIR, "projects")
-			: join(homedir(), ".claude", "projects"));
+	// The PTY inherits the login home and deliberately excludes CLAUDE_CONFIG_DIR.
+	const raw = options.transcriptRoot ?? join(homedir(), ".claude", "projects");
 	try {
 		return realpathSync(raw);
 	} catch {

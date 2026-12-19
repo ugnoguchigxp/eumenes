@@ -2,6 +2,7 @@ import { getLogger } from "../../../infrastructure/logger";
 import {
 	CAPTURE_RETRY_MAX_MS,
 	CAPTURE_RETRY_MS,
+	PREEMPTED_WAIT_MS,
 	RETRY_DELAYS_MS,
 	type UnitSlot,
 } from "../contracts";
@@ -55,6 +56,7 @@ export function createWake(deps: StewardDeps) {
 			await fire();
 		} catch (error) {
 			log.warn("steward.wake_failed", { reason: "kick_failed" }, error);
+			at(deps.nowMs() + PREEMPTED_WAIT_MS);
 		}
 		const next = Math.min(...pauses.values());
 		if (Number.isFinite(next)) at(next);

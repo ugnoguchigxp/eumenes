@@ -94,3 +94,88 @@ test("World reviews compare both current versions and never exclude the comparis
 		]);
 	});
 });
+
+test("World review bounds cross-predicate work and refuses missing originals at adoption and application", async () => {
+	await withHarness(async (h) => {
+		let readable = true;
+		const reviews = createWorldReviews(
+			{
+				...h.world,
+				readReviewEvidence: (...args) =>
+					readable ? h.world.readReviewEvidence(...args) : null,
+			},
+			PURPOSE,
+		);
+		reviews.configure(() => ["svc-1"]);
+		expect((await h.world.apply(entityOp())).status).toBe("applied");
+		for (let i = 0; i < 30; i++) {
+			const id = `claim-${i}`;
+			await addMessage(h, id, `状態 ${i}`);
+			expect(
+				(
+					await h.world.apply(
+						registerClaim(
+							id,
+							claim(id, [currentRef(h, id)], { predicate: `predicate-${i}` }),
+						),
+					)
+				).status,
+			).toBe("applied");
+			expect(
+				(
+					await h.world.apply(
+						request(`adopt-${i}`, {
+							kind: "assertion.transition",
+							plan: adoptPlan(id, 1),
+						}),
+					)
+				).status,
+			).toBe("applied");
+		}
+		const prepare = () =>
+			h.store.readSnapshot((db) => reviews.prepare(db, SCOPE));
+		const first = prepare()!;
+		const outputFor = (input: NonNullable<ReturnType<typeof prepare>>) => ({
+			pairs: [...input.pairs.keys()].map((ref) => ({
+				ref,
+				classification: "duplicate" as const,
+			})),
+		});
+		readable = false;
+		expect(
+			await h.store.write((db) => reviews.adopt(db, first, outputFor(first))),
+		).toBe("stale");
+		readable = true;
+		let count = 0;
+		for (let input = prepare(); input; input = prepare()) {
+			count += input.pairs.size;
+			expect(count).toBeLessThanOrEqual(30 * 3);
+			expect(
+				await h.store.write((db) =>
+					reviews.adopt(db, input!, outputFor(input!)),
+				),
+			).toBe("applied");
+		}
+		expect(count).toBe(84);
+		const list = () =>
+			h.store.readSnapshot((db) => reviews.listInTransaction(db, SCOPE).items);
+		const candidate = list()[0]!;
+		expect(candidate.left.originals).toHaveLength(1);
+		expect(
+			h.store.readSnapshot(
+				(db) => reviews.listInTransaction(db, SCOPE).complete,
+			),
+		).toBe(false);
+		readable = false;
+		expect(list()).toEqual([]);
+		await expect(
+			h.store.write((db) =>
+				reviews.reviewInTransaction(db, SCOPE, {
+					id: candidate.id,
+					expect: candidate.expect,
+					choice: "left",
+				}),
+			),
+		).rejects.toThrow("maintenance_conflict");
+	});
+});

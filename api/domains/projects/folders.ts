@@ -161,6 +161,8 @@ export function createProjectFolders(
 		retire(owner: string, folderId: string, at: string) {
 			return store.write((db) => {
 				if (!registered(db, owner, folderId)) throw missing();
+				if (execution?.workspaceBusyInTransaction?.(db, `folder:${folderId}`))
+					throw new Error("project_folder_busy");
 				for (const link of links(db, owner))
 					if (link.folderId === folderId) checkIdle(db, link.projectId);
 				db.run("DELETE FROM project_folder_links WHERE folder_id=?", [
@@ -217,6 +219,11 @@ export function createProjectFolders(
 						name: folder.name,
 					}
 				: undefined;
+		},
+		inherit(db: Database, projectId: string, sourceId: string, requestId: string) {
+			db.run(`INSERT INTO project_request_folders
+				SELECT project_id,?,folder_id FROM project_request_folders WHERE project_id=? AND request_id=?`,
+				[requestId, projectId, sourceId]);
 		},
 		resolve(owner: string, workspaceRef: string, projectId?: string) {
 			if (!workspaceRef.startsWith("folder:")) return undefined;

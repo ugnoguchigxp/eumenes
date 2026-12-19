@@ -78,6 +78,7 @@ export function projectDialogue(
 		answer?: (input: {
 			projectId: string;
 			requestId: string;
+			questionId: string;
 			replyId: string;
 			text: string;
 			conversationId: string;
@@ -201,6 +202,7 @@ export function projectDialogue(
 			throw unavailable();
 		const saved = await projects.settleProject(owner, input.requestId, {
 			action: choice,
+			revise: choice.action === "revise",
 			folderId:
 				choice.action === "new" || continuing ? selectedFolder : undefined,
 			projectId:
@@ -214,7 +216,7 @@ export function projectDialogue(
 					}
 				: {}),
 		});
-		if (target && !continuing && target.request.id !== saved.requestId)
+		if (target && !continuing && choice.action !== "revise" && target.request.id !== saved.requestId)
 			throw unavailable();
 		if (input.attachmentIds?.length || input.fileIds?.length) {
 			await projects.turns.respond(
@@ -227,6 +229,7 @@ export function projectDialogue(
 			continuing ||
 			choice.action === "revise"
 		) {
+			if (choice.action === "revise") options.wake();
 			await plan(input.requestId, saved.projectId, saved.requestId, signal);
 		} else if (choice.action === "status") {
 			const active = projects
@@ -256,14 +259,17 @@ export function projectDialogue(
 			);
 			if (stopped) options.wake();
 		} else if (choice.action === "answer") {
-			const sent = await options.answer?.({
-				projectId: saved.projectId,
-				requestId: saved.requestId,
-				replyId: saved.id,
-				text: saved.text,
-				conversationId: input.conversationId,
-				contactGeneration: target!.request.contactGeneration,
-			});
+			const sent =
+				target?.question &&
+				(await options.answer?.({
+					projectId: saved.projectId,
+					requestId: saved.requestId,
+					questionId: target.question.id,
+					replyId: saved.id,
+					text: saved.text,
+					conversationId: input.conversationId,
+					contactGeneration: target!.request.contactGeneration,
+				}));
 			await projects.turns.respond(
 				owner,
 				input.requestId,

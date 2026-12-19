@@ -1,5 +1,10 @@
 import type { Database } from "bun:sqlite";
 import {
+	isLocalTargetHeld,
+	localBatchLimit,
+	recordLocalTargetFailure,
+} from "../repository/local-holds";
+import {
 	LOCAL_CURATION_RESOURCE,
 	PREEMPTED_WAIT_MS,
 	type StepId,
@@ -24,6 +29,30 @@ export function localRouteFor(deps: StewardDeps, step: StepId, id: string) {
 		if (topics?.conversationId === id) return topics.route;
 	}
 	if (step === "review-world") return deps.localReview?.()?.route;
+}
+
+export function topicBatchOptions(
+	db: Database,
+	conversationId: string,
+	routeKey: string,
+	clock: () => string,
+) {
+	const step = "curate-topics";
+	return {
+		maxUtterances: localBatchLimit(db, routeKey, step, conversationId),
+		isHeld: (key: string) =>
+			isLocalTargetHeld(db, conversationId, step, routeKey, key),
+		holdOversize: (targetKey: string) =>
+			recordLocalTargetFailure(db, {
+				conversationId,
+				step,
+				routeKey,
+				targetKey,
+				reason: "body_too_large",
+				block: true,
+				now: clock(),
+			}),
+	};
 }
 
 export function createLocalCuration(deps: StewardDeps, wake: Wake) {

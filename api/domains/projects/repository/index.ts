@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { requestState } from "./sources";
 import type {
 	ApprovalInput,
 	IntakeInput,
@@ -154,14 +155,16 @@ export function displayedMessage(
 		 WHERE m.message_id = ? AND m.project_id = ?`,
 		)
 		.get(message.id, message.projectId);
-	if (!document) return message;
+	const state = requestState(db, message.projectId, message.requestId);
+	const historical = state === "current" ? "" : state === "withdrawn" ? "【撤回済み】\n" : "【旧版】\n";
+	if (!document) return historical ? { ...message, text: historical + message.text } : message;
 	const plan: ProjectVersion["payload"] = JSON.parse(document.document);
 	const conditions = plan.conditions
 		.map((condition) => `- ${condition.text}`)
 		.join("\n");
 	return {
 		...message,
-		text: `${plan.plan}\n\n確認する条件\n${conditions}\n\n${message.text}`,
+		text: `${historical}${plan.plan}\n\n確認する条件\n${conditions}\n\n${message.text}`,
 	};
 }
 
@@ -172,7 +175,9 @@ export function contexts(db: Database, owner: string, id: string) {
 			r.contact_generation AS contactGeneration, r.presentation_id AS presentationId,
 			r.version_id AS versionId, r.previous_id AS previousId
 		 FROM project_requests r JOIN projects p ON p.id = r.project_id
-		 WHERE p.owner = ? AND r.conversation_id = ? ORDER BY r.rowid DESC LIMIT 8`,
+		 WHERE p.owner = ? AND r.conversation_id = ? AND NOT EXISTS (
+			SELECT 1 FROM project_request_controls c WHERE c.project_id=r.project_id AND c.request_id=r.id
+		 ) ORDER BY r.rowid DESC LIMIT 8`,
 		)
 		.all(owner, id);
 }
@@ -189,14 +194,25 @@ export function insertProject(
 }
 export function listProjects(db: Database, owner: string, query = "") {
 	return db
-		.query<ProjectSummary, [string, string, string]>(
+		.query<ProjectSummary, [string, string, string, string]>(
 			`
 		SELECT id, title, purpose, updated_at AS updatedAt
-		FROM projects WHERE owner = ? AND (instr(lower(title || ' ' || purpose), lower(?)) > 0 OR
-			EXISTS(SELECT 1 FROM project_reports r WHERE r.project_id=projects.id AND instr(lower(r.body), lower(?))>0))
+		FROM projects WHERE owner = ? AND (
+			?='' OR (
+				instr(lower(title || ' ' || purpose), lower(?)) > 0 AND NOT EXISTS (
+					SELECT 1 FROM project_requests first JOIN project_request_controls c
+					ON c.project_id=first.project_id AND c.request_id=first.id
+					WHERE first.project_id=projects.id AND first.previous_id IS NULL AND c.state='withdrawn'
+				)
+			) OR EXISTS(SELECT 1 FROM project_reports r WHERE r.project_id=projects.id
+				AND instr(lower(r.body), lower(?))>0 AND NOT EXISTS (
+					SELECT 1 FROM project_request_controls c WHERE c.project_id=r.project_id AND c.request_id=r.request_id
+				)
+			)
+		)
 		ORDER BY updated_at DESC, id`,
 		)
-		.all(owner, query, query);
+		.all(owner, query, query, query);
 }
 export function readProject(db: Database, owner: string, id: string) {
 	return db
@@ -393,6 +409,21 @@ export function executionAccepted(db: Database, request: ProjectRequest) {
 	`,
 		)
 		.get(request.projectId, request.id);
+}
+export function approvedDelegations(
+	db: Database,
+	request: ProjectRequest,
+	versionId: string,
+) {
+	const row = db
+		.query<{ delegations: string }, [string, string, string]>(
+			`
+		SELECT a.delegations FROM project_approvals a JOIN project_presentations p ON p.id=a.presentation_id
+		WHERE p.project_id=? AND p.request_id=? AND p.version_id=? AND a.decision='approve'
+	`,
+		)
+		.get(request.projectId, request.id, versionId);
+	return row ? (JSON.parse(row.delegations) as string[]) : [];
 }
 export function insertApproval(
 	db: Database,

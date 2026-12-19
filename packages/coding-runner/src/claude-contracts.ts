@@ -128,6 +128,7 @@ export const claudeEvidence = z.strictObject({
 	stderr: z.string().max(1024).optional(),
 	check: claudeCheck.optional(),
 });
+export const claudeSummaryLimit = 4_000;
 export const claudeObservation = z.strictObject({
 	executionId: z.uuid(),
 	seq: z.number().int().nonnegative(),
@@ -143,7 +144,7 @@ export const claudeObservation = z.strictObject({
 	answerReceipt: z
 		.strictObject({ operationId: z.uuid(), questionId: z.uuid() })
 		.optional(),
-	summary: z.string().max(4_000).optional(),
+	summary: z.string().max(claudeSummaryLimit).optional(),
 	resultSubtype: z.string().max(80).optional(),
 	errorDetail: z.string().max(2_000).optional(),
 	stderrExcerpt: z.string().max(2_048).optional(),

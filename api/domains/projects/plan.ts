@@ -40,7 +40,13 @@ export function validatePlan(raw: unknown): ProjectPlan {
 		plan.delegations.some(
 			(item) =>
 				!unique(item.tasks) ||
-				item.tasks.some((id) => tasks.get(id)?.mode !== "edit"),
+				item.tasks.some((id) => tasks.get(id)?.mode !== "edit") ||
+				!unique(item.verificationTasks ?? []) ||
+				item.verificationTasks?.some(
+					(id) => tasks.get(id)?.mode !== "verify",
+				) ||
+				!unique(item.conditions ?? []) ||
+				item.conditions?.some((id) => !conditions.has(id)),
 		)
 	)
 		throw new Error("project_plan_invalid");

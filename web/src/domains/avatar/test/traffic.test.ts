@@ -261,6 +261,34 @@ test("successive encounters with the same object have different bearings, height
 	}
 });
 
+test("no swarm gathers round a neutron star or a black hole, though it still gathers round a star", () => {
+	let hostile = 0;
+	let swarms = 0;
+	for (const seed of [3, 9, 42, 77]) {
+		for (let index = 0; index < 200; index++) {
+			const system = createSystem(seed, index);
+			const plan = traffic(seed, system);
+			if (!plan.landmark) continue;
+			if (
+				system.sun.kind === "neutron-star" ||
+				system.sun.kind === "black-hole"
+			) {
+				hostile++;
+				expect(plan.landmark).not.toBe("Swarm");
+				// It gets a passing facility with its ship instead.
+				expect(plan.ship).not.toBeNull();
+			}
+			if (plan.landmark === "Swarm") {
+				swarms++;
+				expect(system.sun.kind).not.toBe("neutron-star");
+				expect(system.sun.kind).not.toBe("black-hole");
+			}
+		}
+	}
+	expect(hostile).toBeGreaterThan(0);
+	expect(swarms).toBeGreaterThan(0);
+});
+
 test("a distant ship stays small, moves less and can still be in sight at departure", () => {
 	const track = (seed: number) => {
 		const frame = createVoyage(seed).step(0, false);

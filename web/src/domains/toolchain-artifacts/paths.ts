@@ -66,6 +66,27 @@ export function writePath(
 ): void {
 	const segments = parsePath(path);
 	if (!segments) return;
+	if (
+		isNode(document) &&
+		segments.length === 2 &&
+		segments[0]!.key === "historyTopicCuration" &&
+		!segments[0]!.select
+	) {
+		const subKey = segments[1]!.key;
+		if ("unset" in change) {
+			if (subKey === "conversationId") delete document.historyTopicCuration;
+			else if (isNode(document.historyTopicCuration))
+				delete document.historyTopicCuration[subKey];
+			return;
+		}
+		let curation = document.historyTopicCuration;
+		if (!isNode(curation)) {
+			if (subKey !== "conversationId") return;
+			document.historyTopicCuration = curation = {};
+		}
+		(curation as Node)[subKey] = change.value;
+		return;
+	}
 	const parent = parentOf(document, segments, target);
 	if (!parent) return;
 	const key = segments.at(-1)!.key;

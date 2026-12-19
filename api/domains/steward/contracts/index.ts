@@ -14,6 +14,7 @@ export const localCurationStatusSchema = z.object({
 	reason: z.enum([
 		"disabled",
 		"unconfigured",
+		"idle",
 		"checking",
 		"ready",
 		"foreground_busy",
@@ -30,6 +31,16 @@ export const localCurationStatusSchema = z.object({
 		.extend({ hasRevisits: z.boolean() })
 		.nullable(),
 	uncheckedReview: z.boolean(),
+	holds: z
+		.array(
+			z.object({
+				step: z.enum(["curate-world", "review-world", "curate-topics"]),
+				count: z.number().int().nonnegative(),
+				reason: z.string(),
+				oldestAt: z.string().nullable(),
+			}),
+		)
+		.default([]),
 });
 /** The closure delete asks no model: it holds no inference slot, a resource of its own. */
 export const FORGET_RESOURCE = "steward.forget";

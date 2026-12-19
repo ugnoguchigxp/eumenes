@@ -174,10 +174,20 @@ export function revisitTopics(db: Database, conversationId: string) {
 	return (
 		db
 			.query(
-				"SELECT message_id AS id FROM conversation_topic_revisit WHERE conversation_id=? ORDER BY message_id LIMIT 8",
+				"SELECT message_id AS id FROM conversation_topic_revisit WHERE conversation_id=? ORDER BY message_id",
 			)
 			.all(conversationId) as Array<{ id: string }>
 	).map((row) => row.id);
+}
+
+export function deferTopicSource(
+	db: Database,
+	conversationId: string,
+	id: string,
+) {
+	db.query(
+		"INSERT OR IGNORE INTO conversation_topic_revisit (conversation_id,message_id) VALUES (?,?)",
+	).run(conversationId, id);
 }
 
 export function settledRevisits(

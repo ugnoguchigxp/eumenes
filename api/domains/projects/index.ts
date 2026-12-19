@@ -15,6 +15,8 @@ import { createProjectTurns } from "./turns";
 import { projectWorkflow } from "./workflow";
 import { createProjectFolders } from "./folders";
 import * as rows from "./repository";
+import * as sources from "./repository/sources";
+import { createProjectSourceOperations } from "./source-operations";
 
 export { migrations } from "./repository/migrations";
 export { registerProjects } from "./controller";
@@ -39,9 +41,11 @@ function newRequest(
 	input: {
 		conversationId: string;
 		intakeId: string;
+		previousId?: string;
 	},
 ) {
-	const previousId = rows.requests(db, project.id)[0]?.id ?? null;
+	const previousId =
+		input.previousId ?? rows.requests(db, project.id)[0]?.id ?? null;
 	const request: ProjectRequest = {
 		id: crypto.randomUUID(),
 		projectId: project.id,
@@ -93,6 +97,8 @@ export function createProjects({
 		const project = own(db, owner, projectId);
 		const request = rows.readRequest(db, projectId, requestId);
 		if (!request) throw missing();
+		if (sources.requestState(db, projectId, requestId) !== "current")
+			throw stale();
 		return { project, request };
 	}
 	async function stage(owner: string, input: IntakeInput) {
@@ -134,6 +140,7 @@ export function createProjects({
 				folderId?: string;
 				replyTo?: IntakeInput["replyTo"];
 				action?: unknown;
+				revise?: boolean;
 			} = {},
 		) {
 			return store.write((db) => {
@@ -164,7 +171,7 @@ export function createProjects({
 				const reply = row.replyTo
 					? intakeInput.shape.replyTo.parse(JSON.parse(row.replyTo))
 					: selection.replyTo;
-				const request = reply
+				let request = reply
 					? scope(db, owner, project.id, reply.requestId).request
 					: newRequest(db, project, {
 							conversationId: row.conversationId,
@@ -184,6 +191,17 @@ export function createProjects({
 					(reply && request.contactGeneration !== reply.contactGeneration)
 				)
 					throw stale();
+				if (reply && selection.revise && rows.executionAccepted(db, request)) {
+					execution?.cancelInTransaction?.(db, project.id, request.id);
+					sources.closeSource(db, project.id, request.id, "superseded");
+					const prior = request.id;
+					request = newRequest(db, project, {
+						conversationId: row.conversationId,
+						intakeId,
+						previousId: prior,
+					});
+					folders.inherit(db, project.id, prior, request.id);
+				}
 				const message: ProjectMessage = {
 					id: crypto.randomUUID(),
 					projectId: project.id,
@@ -237,18 +255,23 @@ export function createProjects({
 					!rows.decisionByPresentation(db, request.presentationId)
 				) {
 					next.presentationId = crypto.randomUUID();
+					const message: ProjectMessage = {
+						id: next.presentationId,
+						projectId,
+						requestId,
+						conversationId,
+						role: "assistant",
+						text: "引き継いだ計画です。この内容で実装を始めていいですか？",
+						createdAt: time(),
+					};
+					rows.insertMessage(db, message);
+					rows.linkMessageDocument(db, message, request.versionId);
 					rows.present(db, next, request.versionId, next.presentationId);
 				}
 				return next;
 			});
 		},
-		forget(owner: string, projectId: string) {
-			return store.write((db) => {
-				own(db, owner, projectId);
-				execution?.forgetInTransaction(db, projectId);
-				rows.eraseProject(db, projectId);
-			});
-		},
+		...createProjectSourceOperations(store, execution, output, time),
 		list(owner: string, query?: string) {
 			return store.read((db) => rows.listProjects(db, owner, query));
 		},
@@ -257,7 +280,10 @@ export function createProjects({
 				const project = own(db, owner, projectId);
 				return {
 					project,
-					requests: rows.requests(db, projectId),
+					requests: rows.requests(db, projectId).map((request) => ({
+						...request,
+						sourceState: sources.requestState(db, projectId, request.id),
+					})),
 					versions: rows.versions(db, projectId),
 					messages: rows.projectMessages(db, projectId),
 					reports: workflow.reports(db, projectId),
@@ -285,13 +311,21 @@ export function createProjects({
 		workspace(owner: string, query?: string) {
 			return store.read((db) => {
 				const projects = rows.listProjects(db, owner);
+				const folderView = folders.view(db, owner);
 				return {
 					active: projects.flatMap(
 						({ id }) => execution?.activeInTransaction(db, id) ?? [],
 					),
 					projects: query ? rows.listProjects(db, owner, query) : projects,
-					...folders.view(db, owner),
-					plannerAvailable: planner?.verifiedInTransaction(db) ?? false,
+					...folderView,
+					plannerAvailable: folderView.folders.some(
+						({ id, root, available }) =>
+							available &&
+							planner?.verifiedInTransaction(db, {
+								workspaceRef: `folder:${id}`,
+								root,
+							}),
+					),
 				};
 			});
 		},
@@ -305,13 +339,19 @@ export function createProjects({
 		) {
 			const allowed = () => canReadOutput(owner, projectId, executionId);
 			if (!allowed()) throw missing();
+			let ended = false;
+			const end = () => {
+				if (ended) return;
+				ended = true;
+				listener({ type: "ended" });
+			};
 			const stopOutput = output.subscribe(executionId, cursor, (frame) =>
-				listener(allowed() ? frame : { type: "ended" }),
+				frame.type === "ended" || !allowed() ? end() : listener(frame),
 			);
 			const stopCommit = store.onCommit(() => {
 				if (allowed()) return;
 				output.drop(executionId);
-				listener({ type: "ended" });
+				end();
 			});
 			return () => {
 				stopOutput();

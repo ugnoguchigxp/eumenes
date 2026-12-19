@@ -1,5 +1,5 @@
 import { getLogger } from "../../../infrastructure/logger";
-import { clearLocalFailure } from "../repository/local-holds";
+import { clearLocalTargetFailures } from "../repository/local-holds";
 import type { StewardJobHandler, StewardPayload } from "../contracts";
 import {
 	closeUnit,
@@ -143,7 +143,14 @@ export function createSettle(
 			return "applied";
 		}
 		db.exec("RELEASE steward_apply");
-		if (input.localRoute) clearLocalFailure(db, conversationId, unit.step);
+		if (input.localRoute) {
+			clearLocalTargetFailures(
+				db,
+				conversationId,
+				unit.step,
+				unit.targets.localTargets,
+			);
+		}
 		// A World unit changes nothing the Window carries (the answer's World context is read per answer).
 		const publishes = unit.slot === "reflect";
 		const before = publishes

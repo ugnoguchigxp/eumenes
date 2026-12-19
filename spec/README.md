@@ -6,7 +6,10 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
-2026-12-19　合意済み・Phase 1/2 実装・CLI通し検証済み　[Kakudo MCP 連携の復旧と計算・推定ツールチェーン改善の実装計画](kakudo-mcp-integration-implementation-plan-2026-12-19.md)　契約不一致による接続停止の復旧、後方互換ポリシー、toolchain 経由での計算・推定 UX 改善を実装。live 疎通・CLI 対話モード 4 ケース通過（Phase 3 は Kakudo 側設計合意待ち）。
+
+2026-12-19　実装済み（固定試験・消音 Chromium まで）　[会話背景のテーマ「海中探索」](avatar-submarine-theme-2026-12-19.md)　潜水艇の横の窓から海を見るテーマ。景色は車窓と逆向きに横へ流れ、チャット欄を隠すと右脇のパネルで時刻・行き先・水の澄み具合を選べる。2〜3分かけて表層・中層・深海と潜り、海底の見どころ（海底都市・海底古代都市・深海の崖・沈没船（大航海時代・第二次世界大戦・宇宙人の宇宙船）・海底火山・サンゴ礁）の横を通り過ぎて浮上し、水面で約1分休んでまた潜る。1回の潜航は約4〜7分。下りと上りの間に、イルカ・クジラ・ウミガメ・マンタ・ジンベエザメ・シュモクザメ・マンボウ・イカ・クラゲ・リュウグウノツカイ・クダクラゲ・ダイオウイカ・深海魚の13種類が次々に通る。素材ファイルなしの手続き生成。
+
+2026-12-19　合意済み・Phase 1〜3 実装・CLI通し検証済み　[Kakudo MCP 連携の復旧と計算・推定ツールチェーン改善の実装計画](kakudo-mcp-integration-implementation-plan-2026-12-19.md)　契約不一致の復旧、後方互換ポリシー、UX 改善、Kakudo `4933cfc` の新 6 計算ツール統合（計 9 ツール）を実装し、全 9 ツール live 疎通と実モデル CLI 対話検証を通過。
 
 2026-12-19　合意済み・実装済み　[Web Blender・人物モデル・手順の共同編集の削除計画](retire-web-blender-person-model-pipeline-collaboration-2026-12-19.md)　旧パラメトリック3D、人物モデル専用の汎用の口、Evaluator も含めて除去。適用済み migration は凍結して移し、テーブル削除と公開項目の除去を後続の migration で行う。
 

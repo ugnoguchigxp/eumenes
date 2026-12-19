@@ -1,4 +1,11 @@
 import { isDevelopmentGrant } from "./contracts";
+export {
+	projectDependencies,
+	projectRepairScope,
+	projectTaskEligible,
+	projectTaskStatus,
+	projectVerifiedChecks,
+} from "./project-policy";
 import type { Database } from "bun:sqlite";
 import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";

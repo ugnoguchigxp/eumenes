@@ -149,7 +149,10 @@ function activity(
 	taken.push({
 		x: sun.x,
 		y: sun.y,
-		radius: swarm ? closeSunRadius / photosphereRadius : sun.size * 2.5,
+		// A black hole is kept clear out to the edge of its disc, not only its shadow.
+		radius: swarm
+			? closeSunRadius / photosphereRadius
+			: sun.size * (sun.kind === "black-hole" ? 3.4 : 2.5),
 	});
 	// The facility passed near by, with the ship below it.
 	if (!swarm)
@@ -238,7 +241,13 @@ function activity(
 export function traffic(seed: number, system: StarSystem) {
 	const voyage = seed >>> 0;
 	const visit = voyage + system.index;
-	const landmark = landmarks[visit % landmarks.length]!;
+	// No swarm gathers round a neutron star or a black hole: their beams, radiation and tides
+	// would tear collectors apart, and there is no steady photosphere for them to circle.
+	// Such a system gets a station passing by instead, with its ship.
+	const hostile =
+		system.sun.kind === "neutron-star" || system.sun.kind === "black-hole";
+	const picked = landmarks[visit % landmarks.length]!;
+	const landmark = hostile && picked === "Swarm" ? "Station" : picked;
 	const port = visit - Math.floor(visit / landmarks.length);
 	const ship =
 		landmark === "Swarm" ? null : ships[(voyage + port) % ships.length]!;
@@ -265,7 +274,11 @@ export function traffic(seed: number, system: StarSystem) {
 	const bottom = gate ? -0.7 + radius : -0.78 + 0.54 * scale;
 	let top = (gate ? 0.7 : 0.78) - radius;
 	for (const body of [system.sun, ...system.worlds]) {
-		const size = "size" in body ? body.size : body.radius;
+		// The sun keeps its disc's reach; a world, its own radius.
+		const size =
+			"size" in body
+				? body.size * (body.kind === "black-hole" ? 3.4 : 1)
+				: body.radius;
 		if (body.y <= 0.15 || Math.abs(body.x - x) > radius + size + 0.05) continue;
 		top = Math.min(top, body.y - size - radius - 0.04);
 	}

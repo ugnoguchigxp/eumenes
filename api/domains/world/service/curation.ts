@@ -50,10 +50,12 @@ export function createWorldCuration(options: CurationOptions) {
 			scope: ScopeRef,
 			limit: number,
 			conversationId?: string,
+			excludedEventIds?: ReadonlySet<string>,
 		): PendingCurationEvent[] {
 			return listOpenExtractEvents(db, scope.principal, scope.scopeKey, {
 				digest: ctx.entityDigest(db, scope),
 				conversationId,
+				excludedEventIds,
 				limit: Math.min(PENDING_MAX, Math.max(0, limit)),
 			}).map((row) => ({
 				eventId: row.eventId,

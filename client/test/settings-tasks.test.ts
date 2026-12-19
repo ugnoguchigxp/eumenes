@@ -64,6 +64,9 @@ const settings: Settings = {
 		trainTime: "auto",
 		trainSeason: "auto",
 		trainWeather: "fine",
+		submarineTime: "auto",
+		submarineSight: "auto",
+		submarineWater: "normal",
 		subtitles: { enabled: false, style: "netflix", size: "large" },
 	},
 };

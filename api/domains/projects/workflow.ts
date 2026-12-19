@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import * as rows from "./repository";
 import * as results from "./repository/results";
 import type { ProjectStore } from "./ports";
+import { requestState } from "./repository/sources";
 
 export function projectWorkflow(store: ProjectStore, now: () => number) {
 	function material(
@@ -9,7 +10,8 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		ref: { projectId: string; requestId: string; versionId: string },
 	) {
 		const request = rows.readRequest(db, ref.projectId, ref.requestId);
-		if (!request || request.versionId !== ref.versionId) return null;
+		if (!request || request.versionId !== ref.versionId ||
+			requestState(db, ref.projectId, ref.requestId) !== "current") return null;
 		const version = rows
 			.versions(db, ref.projectId)
 			.find((v) => v.id === ref.versionId && v.requestId === request.id);
@@ -28,6 +30,10 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		deliveredAnswersInTransaction: results.deliveredAnswers,
 		recordEvidenceInTransaction: results.resultEvidence,
 		evidenceInTransaction: results.evidenceOf,
+		approvedDelegationsInTransaction: rows.approvedDelegations,
+		repairForExecution: results.repairForExecution,
+		linkRepairExecution: results.linkRepairExecution,
+		reserveRepairInTransaction: results.reserveRepair,
 		automaticAnswersInTransaction: results.automaticAnswers,
 		answer(owner: string, input: Parameters<typeof results.answerQuestion>[2]) {
 			return store.write((db) =>
@@ -36,7 +42,7 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		},
 		cancel(
 			owner: string,
-			input: Parameters<typeof results.answerQuestion>[2],
+			input: Omit<Parameters<typeof results.answerQuestion>[2], "questionId">,
 			stop: (db: Database, projectId: string, requestId: string) => boolean,
 		) {
 			return store.write((db) => {

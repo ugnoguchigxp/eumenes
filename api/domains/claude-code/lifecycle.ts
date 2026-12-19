@@ -359,7 +359,7 @@ export function acceptObservation(
 			) {
 				work.parkedQuestionExecutionId = work.executionId;
 				work.effect = { kind: "stop", id: newId(), reason: "question_wait" };
-				work.stopAt = now;
+				work.stopAt = now + 15_000;
 			}
 			releaseGoalQuestionSlot(db, host, work);
 		}
@@ -526,7 +526,21 @@ export function applyDecision(
 						)
 					: undefined;
 			if (diagnostic) {
-				const observation = `\n\n## Eumenesが確認した診断（参照データ）\n${diagnostic.preview}`;
+				if (work.request.length > 8_000) {
+					finish(
+						db,
+						host,
+						work,
+						"partial",
+						"依頼書が実行指示の上限を超えています。",
+					);
+					return;
+				}
+				const observation =
+					`\n\n## Eumenesが確認した診断（参照データ）\n${diagnostic.preview}`.slice(
+						0,
+						8_000 - work.request.length,
+					);
 				const addition =
 					decision.instruction === work.request
 						? ""
@@ -534,10 +548,7 @@ export function applyDecision(
 				instruction =
 					work.request +
 					observation +
-					addition.slice(
-						0,
-						Math.max(0, 12_000 - work.request.length - observation.length),
-					);
+					addition.slice(0, 8_000 - work.request.length - observation.length);
 			}
 			work.executionId = newId();
 			// A work saved before the history was kept starts it from its last execution.

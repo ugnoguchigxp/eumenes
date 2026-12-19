@@ -250,3 +250,97 @@ test("unconfigured and offline topic work survives a restart and resumes from va
 		history: { count: 0 },
 	});
 });
+
+test("topic batches shrink across restart and retain a held source while later sources are indexed", async () => {
+	const options = {
+		localTopics: () => ({ conversationId: "c1", route: "local" }),
+	};
+	let h = (harness = await setupSteward(options));
+	attachTopicProtection(h);
+	await h.kick();
+	const first = await h.say("user", "入力上限で保留する決定");
+	const later = await h.say("user", "後から処理できる決定");
+	h.inference.script("curate-topics", new Error("context_budget_exceeded"));
+	await h.rest();
+	expect(h.inference.callsOf("curate-topics")[0]?.data).toMatchObject({
+		utterances: [
+			{ text: "入力上限で保留する決定" },
+			{ text: "後から処理できる決定" },
+		],
+	});
+	const { dir } = h;
+	const startMs = h.time.ms + 60_000;
+	await h.close(true);
+	h = harness = await setupSteward({ ...options, dir, startMs });
+	attachTopicProtection(h);
+	h.inference.script("curate-topics", new Error("context_window_exceeded"), {
+		entries: [
+			{
+				existing: null,
+				group: "fixture",
+				title: "後続",
+				kind: "decision",
+				text: "後から処理できる決定",
+				evidence: ["e1"],
+			},
+		],
+	});
+	await h.kick();
+	for (let i = 0; i < 8; i++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(
+		h.inference.callsOf("curate-topics").map((call) => call.data.utterances),
+	).toMatchObject([
+		[{ text: "入力上限で保留する決定" }],
+		[{ text: "後から処理できる決定" }],
+	]);
+	expect(h.conversation.topics.list("c1")).toMatchObject([
+		{ sources: [{ id: later }] },
+	]);
+	expect(h.steward.localCurationStatus()).toMatchObject({
+		history: { count: 0, hasRevisits: true },
+		holds: [
+			{ step: "curate-topics", count: 1, reason: "context_window_exceeded" },
+		],
+	});
+	const source = h.store.read((db) =>
+		h.conversation.sourceInTransaction(db, first),
+	);
+	expect(source.state).toBe("available");
+});
+
+test("a single source above the static budget is retained and later sources still reach the topic index", async () => {
+	const h = (harness = await setupSteward({
+		localTopics: () => ({ conversationId: "c1", route: "local" }),
+	}));
+	attachTopicProtection(h);
+	await h.kick();
+	await h.say("user", "字".repeat(8500));
+	const later = await h.say("user", "後続の決定");
+	h.inference.script("curate-topics", {
+		entries: [
+			{
+				existing: null,
+				group: "fixture",
+				title: "後続",
+				kind: "decision",
+				text: "後続の決定",
+				evidence: ["e1"],
+			},
+		],
+	});
+	for (let i = 0; i < 6; i++) {
+		await h.fireTimer();
+		await h.pump();
+	}
+	expect(h.inference.callsOf("curate-topics")).toHaveLength(1);
+	expect(h.conversation.topics.list("c1")).toMatchObject([
+		{ sources: [{ id: later }] },
+	]);
+	expect(h.steward.localCurationStatus()).toMatchObject({
+		history: { count: 0, hasRevisits: true },
+		holds: [{ step: "curate-topics", count: 1, reason: "body_too_large" }],
+	});
+});

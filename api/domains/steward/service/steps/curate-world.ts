@@ -59,7 +59,11 @@ function prepare(
 			claims: prepared.model.claims,
 			utterances: prepared.model.utterances,
 		},
-		targets: { events: prepared.eventIds },
+		targets: {
+			events: prepared.eventIds,
+			localTargets: prepared.eventIds,
+			localBatchSize: prepared.eventIds.length,
+		},
 		context: { prepared } satisfies WorldContext,
 	};
 }

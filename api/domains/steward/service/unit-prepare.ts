@@ -1,10 +1,17 @@
 import type { Database } from "bun:sqlite";
 import { sha256Hex } from "../../../infrastructure/digest";
-import { localHold } from "../repository/local-holds";
+import {
+	clearLocalFailure,
+	isLocalTargetHeld,
+	legacyLocalHoldReason,
+	recordLocalTargetFailure,
+	shrinkLocalBatch,
+} from "../repository/local-holds";
 import {
 	CAPTURE_RETRY_MS,
 	INFERENCE_MS,
 	MAX_OUTPUT_TOKENS,
+	PREEMPTED_WAIT_MS,
 	type StewardPayload,
 } from "../contracts";
 import {
@@ -82,7 +89,11 @@ export function createPrepare(
 	):
 		| { status: "ready"; input: StewardInput }
 		| { status: "stale"; reason: string } {
-		const env: StepEnv = { db, deps, conversationId: unit.conversationId };
+		const env: StepEnv = {
+			db,
+			deps,
+			conversationId: unit.conversationId,
+		};
 		const prepared = forgetClosure.prepare(env, unit);
 		if (prepared.status === "stale") {
 			closeUnit(db, unit.id, "stale", deps.clock());
@@ -127,7 +138,11 @@ export function createPrepare(
 			closeUnit(db, unit.id, "stale", deps.clock());
 			return { status: "stale", reason: "step_removed" };
 		}
-		const env: StepEnv = { db, deps, conversationId: unit.conversationId };
+		const env: StepEnv = {
+			db,
+			deps,
+			conversationId: unit.conversationId,
+		};
 		const step = steps[unit.step as keyof typeof steps];
 		const close = (reason: string) => {
 			// A World unit that got as far as prepare has registered what its model would see: given back.
@@ -144,14 +159,20 @@ export function createPrepare(
 			wake.at(deps.nowMs());
 			return close("curation_route_changed");
 		}
-		if (
-			localRoute &&
-			(local.busy(db) ||
-				(unit.step !== "review-world" &&
-					!restOf(db, deps, [unit.conversationId]).rested) ||
-				!local.availability.ready())
-		)
-			return close("curation_deferred");
+		if (localRoute) {
+			if (local.busy(db)) {
+				wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
+				return close("curation_deferred");
+			}
+			if (unit.step !== "review-world") {
+				const rest = restOf(db, deps, [unit.conversationId]);
+				if (!rest.rested) {
+					wake.at(rest.restAt ?? deps.nowMs() + PREEMPTED_WAIT_MS);
+					return close("curation_deferred");
+				}
+			}
+			if (!local.availability.ready()) return close("curation_deferred");
+		}
 		// Every step starts after the conversation's run has reported: LARM infers one call at a time and the user's call
 		// comes first. The run's end kicks the steward again.
 		if (deps.foregroundActive(db, unit.conversationId))
@@ -184,12 +205,40 @@ export function createPrepare(
 		const messages = buildMessages(step, preparedUnit, prepared.data);
 		if (localRoute) {
 			targets.localInput = sha256Hex(JSON.stringify([localRoute, messages]));
-			if (localHold(db, unit.conversationId, unit.step, targets.localInput)) {
-				wake.pause(
-					unit.conversationId,
-					unit.slot,
-					deps.nowMs() + CAPTURE_RETRY_MS,
-				);
+			const heldItem = targets.localTargets?.some((key) =>
+				isLocalTargetHeld(db, unit.conversationId, unit.step, localRoute, key),
+			);
+			if (heldItem) return close("curation_input_held");
+			const legacy = legacyLocalHoldReason(
+				db,
+				unit.conversationId,
+				unit.step,
+				targets.localInput,
+			);
+			if (legacy) {
+				const shrunk =
+					unit.step !== "curate-world" &&
+					shrinkLocalBatch(
+						db,
+						localRoute,
+						unit.step,
+						unit.conversationId,
+						targets.localBatchSize ?? 1,
+					);
+				if (!shrunk) {
+					for (const targetKey of targets.localTargets ?? [])
+						recordLocalTargetFailure(db, {
+							conversationId: unit.conversationId,
+							step: unit.step,
+							targetKey,
+							routeKey: localRoute,
+							reason: legacy,
+							block: true,
+							now: deps.clock(),
+						});
+				}
+				clearLocalFailure(db, unit.conversationId, unit.step);
+				wake.at(deps.nowMs());
 				return close("curation_input_held");
 			}
 		}

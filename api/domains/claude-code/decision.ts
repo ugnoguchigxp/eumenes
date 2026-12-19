@@ -112,7 +112,7 @@ export async function decide(
 		skills: work.skills,
 		rules:
 			(work.engine === "codex"
-				? rules
+				? decisionRules
 						.replaceAll("Claude Code", "Codex CLI")
 						.split("\n")
 						.filter((line) => !line.includes("AskUserQuestion"))

@@ -22,6 +22,14 @@ export function registerWorldDocuments(
 	app.get("/api/world/maintenance", (c) =>
 		c.json(documents.maintenance.list(scope())),
 	);
+	app.get("/api/world/review-subjects", (c) =>
+		c.json({
+			items: documents.listReviewSubjects(
+				scope(),
+				c.req.query("search")?.trim().slice(0, 240),
+			),
+		}),
+	);
 	for (const action of ["preview", "apply"] as const)
 		app.post(`/api/world/maintenance/${action}`, async (c) => {
 			const parsed = await parseJsonBody(c, worldMaintenanceInput, {

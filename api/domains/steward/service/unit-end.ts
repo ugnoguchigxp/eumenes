@@ -24,7 +24,10 @@ import type { Kick } from "./kick";
 import { REQUEST_FAILED_NOTICE, noticeInTransaction } from "./notices";
 import type { ApplyResult, StepEnv, StewardDeps } from "./types";
 import { type Wake, retryDelay } from "./wake";
-import { recordLocalFailure } from "../repository/local-holds";
+import {
+	recordLocalTargetFailure,
+	shrinkLocalBatch,
+} from "../repository/local-holds";
 import { localInputTooLarge } from "./local-curation";
 
 const log = getLogger("steward");
@@ -158,22 +161,36 @@ export function createUnitEnd(deps: StewardDeps, kick: Kick, wake: Wake) {
 		}
 		if (!closeUnit(db, unit.id, "failed", deps.clock())) return;
 		releaseWorld(db, unit);
-		const tooLarge = !!unit.targets.localInput && localInputTooLarge(code);
-		if (
-			unit.targets.localInput &&
-			(tooLarge ||
-				(count && (unit.kind === "topics" || unit.kind === "world_review")))
-		)
-			recordLocalFailure(
+		const routeKey = unit.targets.localRoute;
+		const tooLarge = !!routeKey && localInputTooLarge(code);
+		const splittable = unit.kind === "topics" || unit.kind === "world_review";
+		const rejected = code === "invalid_output" && splittable;
+		const shrunk =
+			!!routeKey &&
+			splittable &&
+			(tooLarge || rejected) &&
+			shrinkLocalBatch(
 				db,
-				unit.conversationId,
+				routeKey,
 				unit.step,
-				unit.targets.localInput,
-				code,
-				tooLarge,
+				unit.conversationId,
+				unit.targets.localBatchSize ?? 1,
 			);
-		// The conversation took the connection: the step waits a little instead of meeting it again at once.
-		if (code === "larm_preempted" || tooLarge)
+		if (routeKey && !shrunk && (tooLarge || (count && splittable))) {
+			for (const targetKey of unit.targets.localTargets ?? [])
+				recordLocalTargetFailure(db, {
+					conversationId: unit.conversationId,
+					step: unit.step,
+					targetKey,
+					routeKey,
+					reason: code,
+					block: tooLarge,
+					now: deps.clock(),
+				});
+		}
+		// The conversation took the connection or the batch shrank: wait briefly before trying again.
+		// Permanently held items do not spin on a retry timer.
+		if (code === "larm_preempted" || (tooLarge && shrunk))
 			wake.pause(
 				unit.conversationId,
 				unit.slot,

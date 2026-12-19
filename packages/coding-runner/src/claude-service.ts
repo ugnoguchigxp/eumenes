@@ -2,6 +2,7 @@ import { readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
 	claudeRequest,
+	claudeSummaryLimit,
 	type ClaudeEvidence,
 	type ClaudeObservation,
 	type ClaudeRequest,
@@ -519,7 +520,7 @@ export class ClaudeService {
 				managedExecutionStopped: stopped,
 				question: undefined,
 				toolRequests: undefined,
-				summary: result.result?.text,
+				summary: result.result?.text.slice(0, claudeSummaryLimit),
 				resultSubtype: result.result?.subtype,
 				errorDetail: result.result?.errorDetail,
 				stderrExcerpt: result.stderrExcerpt,

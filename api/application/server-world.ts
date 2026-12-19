@@ -120,8 +120,11 @@ export function assembleCuration(
 		const settings = curationSettings().world;
 		return settings.enabled ? (settings.reviewSubjects ?? []) : [];
 	};
-	world?.documents.reviews.configure(reviewSubjects, (db, ids) =>
-		memory.blockedMessageIdsInTransaction(db, ids),
+	world?.documents.reviews.configure(
+		reviewSubjects,
+		(db, ids) => memory.blockedMessageIdsInTransaction(db, ids),
+		(db) =>
+			`${memory.forgetSeqInTransaction(db)}:${conversation.outboxHeadInTransaction(db)}`,
 	);
 	conversation.topics.attach({
 		ready: (db) => memory.readyInTransaction(db),

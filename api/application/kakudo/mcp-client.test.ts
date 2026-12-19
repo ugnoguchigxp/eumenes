@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kakudoToolVersions } from "../../domains/kakudo";
+import {
+	fermiTool,
+	kakudoOptionalToolVersions,
+	kakudoToolVersions,
+	sloScenariosTool,
+} from "../../domains/kakudo";
 import { waitFor } from "../../infrastructure/wait-for";
 import { KakudoToolError, openKakudoClient } from "./mcp-client";
 
@@ -318,6 +323,81 @@ await server.connect(new StdioServerTransport());
 		]);
 	} finally {
 		await badIssues.close();
+	}
+}, 8_000);
+
+test("stdio enables matching optional tools, disables mismatched optional tools, and parses structured code errors", async () => {
+	const required = Object.entries(kakudoToolVersions);
+	const optional = Object.entries(kakudoOptionalToolVersions);
+	const tools = [
+		...required.map(([name, version]) => ({
+			name,
+			inputSchema: { type: "object" },
+			outputSchema: {
+				type: "object",
+				properties: { schemaVersion: { const: version } },
+			},
+		})),
+		...optional.map(([name, version]) => ({
+			name,
+			inputSchema: { type: "object" },
+			outputSchema: {
+				type: "object",
+				properties: {
+					schemaVersion: {
+						const: name === sloScenariosTool ? "mismatched.v99" : version,
+					},
+				},
+			},
+		})),
+	];
+	const h = await customMcp(`
+${sdkHeader()}
+const server = new Server({ name: "kakudo-fixture", version: "1" }, { capabilities: { tools: {} } });
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: ${JSON.stringify(tools)} }));
+server.setRequestHandler(CallToolRequestSchema, async () => ({
+	isError: true,
+	content: [{
+		type: "text",
+		text: JSON.stringify({
+			reason: "invalid_input",
+			message: "unit mismatch",
+			fields: [{
+				path: "methods.0.steps.1.unit",
+				code: "unit_mismatch",
+				message: "円/月 expected",
+			}],
+		}),
+	}],
+}));
+await server.connect(new StdioServerTransport());
+`);
+	try {
+		await waitFor(h.connection.port.ready);
+		expect(h.connection.port.hasTool?.(fermiTool)).toBe(true);
+		expect(h.connection.port.hasTool?.(sloScenariosTool)).toBe(false);
+		let caught: unknown;
+		try {
+			await h.connection.port.fermi!(
+				{},
+				{ signal: new AbortController().signal, timeout: 5_000 },
+			);
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(KakudoToolError);
+		expect((caught as KakudoToolError).message).toBe("kakudo_invalid_input");
+		expect((caught as KakudoToolError).issues).toEqual([
+			{ path: "methods.0.steps.1.unit", reason: "unit_mismatch" },
+		]);
+		await expect(
+			h.connection.port.sloScenarios!(
+				{},
+				{ signal: new AbortController().signal, timeout: 5_000 },
+			),
+		).rejects.toThrow("kakudo_operation_unavailable");
+	} finally {
+		await h.close();
 	}
 }, 8_000);
 

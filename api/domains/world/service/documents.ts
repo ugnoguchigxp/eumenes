@@ -32,6 +32,10 @@ export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
 	const api = {
 		maintenance: createWorldMaintenance(store, world),
 		reviews: createWorldReviews(world),
+		listReviewSubjects: (scope: WorldDocumentScope, search?: string) =>
+			store.readSnapshot((db) =>
+				api.reviews.listSubjectsInTransaction(db, scope, search),
+			),
 		pageInTransaction(
 			db: Database,
 			scope: WorldDocumentScope,

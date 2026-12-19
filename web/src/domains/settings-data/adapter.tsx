@@ -122,6 +122,8 @@ function useSettingsArtifact(context: AdapterHostContext): AdapterState {
 		voice,
 		fetchedOptions,
 		curationProfiles: curation.options,
+		reviewSubjectOptions: curation.subjectOptions,
+		searchReviewSubjects: curation.searchSubjects,
 		liveModels: liveCatalog.data?.models,
 	});
 	const access = createAccess({ saved, effective, voice, targetsOf, ruleOf });

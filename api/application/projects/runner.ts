@@ -14,12 +14,13 @@ import {
 } from "../../../packages/coding-runner/src/codex-managed-engine";
 import {
 	claudeObservation,
+	claudeStart,
 	type ClaudeLease,
 } from "../../../packages/coding-runner/src/claude-contracts";
 import { claudeInputDigest } from "../../domains/coding";
 import { supervisionWorkspace } from "../work/supervision-workspace";
 import type { ProjectTaskRef } from "../../domains/development-supervision";
-import type { TaskRuntime } from "./execution";
+import { ProjectStartRejected, type TaskRuntime } from "./execution";
 import { verifiedProjectRunner } from "./runner-verification";
 
 const leaseOf = (task: ProjectTaskRef): ClaudeLease => ({
@@ -46,6 +47,7 @@ export function projectRunners(
 		registrations.get(ref) ?? resolveFolder(ref, projectId);
 	const instances = new Map<string, ClaudeService>();
 	const runsByRegistration = new Map<string, ClaudeService>();
+	const verification = new Map<string, string>();
 	const resolvedScopes = new Map<
 		string,
 		NonNullable<
@@ -162,16 +164,30 @@ export function projectRunners(
 				verified(item.assignee, executable(item.assignee), path)
 			);
 		},
-		async start(task, run, item, material, answers) {
-			if (!runtime.available(item, run.projectId))
-				throw new Error("project_execution_unverified");
-			const prepared = readScope(task, item, run.deadline);
-			if (!prepared) throw new Error("project_scope_unavailable");
-			const { scope, host } = prepared;
-			const baseline = await host.capture(scope, AbortSignal.timeout(10_000));
-			if (!baseline.preserved)
-				throw new Error("project_workspace_inputs_changed");
-			resolvedScopes.set(task.executionId, scope);
+		async start(task, run, item, material, answers, edits, authorized, repair) {
+			const { scope, baseline, service, basis } = await (async () => {
+				if (!runtime.available(item, run.projectId))
+					throw new Error("project_execution_unverified");
+				const prepared = readScope(task, item, run.deadline);
+				if (!prepared) throw new Error("project_scope_unavailable");
+				const { scope, host } = prepared;
+				const baseline = await host.captureProject(
+					scope,
+					AbortSignal.timeout(10_000),
+					edits,
+				);
+				if (!baseline.preserved)
+					throw new Error("project_workspace_inputs_changed");
+				const basis =
+					item.mode === "verify" ? host.verificationFingerprint() : undefined;
+				if (item.mode === "verify" && !basis)
+					throw new Error("project_verification_input_unavailable");
+				return { scope, baseline, service: get(task), basis };
+			})().catch((cause) => {
+				throw new ProjectStartRejected("project_preflight_rejected", { cause });
+			});
+			if (!authorized())
+				throw new ProjectStartRejected("project_authority_expired");
 			const instruction = JSON.stringify({
 				original: material.original.text,
 				design: material.version.payload.design,
@@ -180,45 +196,49 @@ export function projectRunners(
 					item.conditions.includes(id),
 				),
 				answers,
+				repair,
 			});
-			return claudeObservation.parse(
-				get(task).request({
-					operation: "start",
-					spec: {
-						id: task.executionId,
-						workId: task.id,
-						generation: 0,
-						deadline: run.deadline,
-						instruction:
-							task.assignee === "codex-cli"
-								? `If you cannot finish without a decision, end with exactly a JSON object {"question":"your question"}.\n${instruction}`
-								: instruction,
-						readOnly: item.mode === "read",
-						maxTurns: 16,
-						priorExecutionId: null,
-						projectRun: {
-							projectId: run.projectId,
-							requestId: run.requestId,
-							versionId: run.versionId,
-							taskId: task.id,
-						},
-						supervised: {
-							lease: leaseOf(task),
-							authorization: {
-								...scope,
-								baselineInputDigest: baseline.inputDigest,
-							},
-						},
+			const spec = claudeStart.safeParse({
+				id: task.executionId,
+				workId: task.id,
+				generation: 0,
+				deadline: run.deadline,
+				instruction:
+					task.assignee === "codex-cli"
+						? `If you cannot finish without a decision, end with exactly a JSON object {"question":"your question"}.\n${instruction}`
+						: instruction,
+				readOnly: item.mode === "read",
+				maxTurns: 16,
+				priorExecutionId: null,
+				projectRun: {
+					projectId: run.projectId,
+					requestId: run.requestId,
+					versionId: run.versionId,
+					taskId: task.id,
+				},
+				supervised: {
+					lease: leaseOf(task),
+					authorization: {
+						...scope,
+						baselineInputDigest: baseline.inputDigest,
 					},
-				}),
+				},
+			});
+			if (!spec.success)
+				throw new ProjectStartRejected("project_instruction_invalid");
+			resolvedScopes.set(task.executionId, scope);
+			if (basis) verification.set(task.executionId, basis);
+			return claudeObservation.parse(
+				service.request({ operation: "start", spec: spec.data }),
 			);
 		},
-		async inspect(task) {
+		async inspect(task, authorized) {
 			const service = get(task);
 			let observation = claudeObservation
 				.nullable()
 				.parse(service.request({ operation: "inspect", id: task.executionId }));
 			for (const tool of observation?.toolRequests ?? []) {
+				if (!authorized()) break;
 				service.request({
 					operation: "approve_tool",
 					id: task.executionId,
@@ -226,7 +246,7 @@ export function projectRunners(
 					lease: leaseOf(task),
 				});
 			}
-			if (observation?.question?.presentation === "waiting") {
+			if (observation?.question?.presentation === "waiting" && authorized()) {
 				observation = claudeObservation.parse(
 					service.request({
 						operation: "present",
@@ -241,6 +261,12 @@ export function projectRunners(
 			}
 			return observation;
 		},
+		editDigest(task, path) {
+			const scope = resolvedScopes.get(task.executionId);
+			if (!scope?.writablePaths.includes(path)) return undefined;
+			return claudeInputDigest([path]);
+		},
+		verificationBasis: ({ executionId }) => verification.get(executionId),
 		async stop(task, run) {
 			return claudeObservation.nullable().parse(
 				get(task).request({
@@ -267,7 +293,8 @@ export function projectRunners(
 			});
 		},
 		current(task, item, evidence) {
-			const latest = readScope(task, item, Date.now() + 5000)?.scope;
+			const prepared = readScope(task, item, Date.now() + 5000);
+			const latest = prepared?.scope;
 			const scope = resolvedScopes.get(task.executionId) ?? latest;
 			if (
 				!scope ||
@@ -276,6 +303,12 @@ export function projectRunners(
 				evidence.targetRevision !== scope.targetRevision
 			)
 				return false;
+			if (item.mode === "verify") {
+				const expected =
+					evidence.verificationBasis ?? verification.get(task.executionId);
+				if (!expected || prepared?.host.verificationFingerprint() !== expected)
+					return false;
+			}
 			return evidence.inputDigest === claudeInputDigest(scope.readablePaths);
 		},
 	};

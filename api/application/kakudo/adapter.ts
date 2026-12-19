@@ -1,21 +1,50 @@
 import type { z } from "zod";
 import {
+	kakudoConstraintCheckInput,
 	kakudoEffortInput,
+	kakudoFermiInput,
+	kakudoInformationValueInput,
 	kakudoSloInput,
+	kakudoSloScenariosInput,
+	kakudoSystemEstimateInput,
+	kakudoWorkloadEstimateInput,
 	type EffortInput,
 	type SloInput,
 } from "../../domains/capabilities";
 import {
+	constraintCheckTool,
+	fermiTool,
+	informationValueTool,
+	sloScenariosTool,
+	systemEstimateTool,
+	testPlanResult,
+	workloadEstimateTool,
 	type EffortResult,
 	type KakudoPort,
 	type SloResult,
-	testPlanResult,
 } from "../../domains/kakudo";
 import type {
 	DomainAdapter,
 	InstantIssue,
 	TaskLifecyclePort,
 } from "../../domains/tool-runtime";
+import {
+	clipSummary,
+	constraintCheckAnswer,
+	fermiAnswer,
+	formatNumber,
+	informationValueAnswer,
+	sloScenariosAnswer,
+	systemEstimateAnswer,
+	toConstraintCheckWire,
+	toFermiWire,
+	toInformationValueWire,
+	toSloScenariosWire,
+	toSystemEstimateWire,
+	toWorkloadWire,
+	valueWithUnit,
+	workloadAnswer,
+} from "./calc-formatters";
 import { KakudoToolError } from "./mcp-client";
 
 export const KAKUDO_ADAPTER = "adapter:kakudo@1";
@@ -24,13 +53,12 @@ export const kakudoDomainSchemas = {
 };
 const EFFORT = "kakudo.effort.estimate";
 const SLO = "kakudo.slo.evaluate";
-const INSTANT_SUMMARY_LIMIT = 1150;
-
-function clipSummary(text: string) {
-	return text.length > INSTANT_SUMMARY_LIMIT
-		? `${text.slice(0, INSTANT_SUMMARY_LIMIT - 1)}…`
-		: text;
-}
+const FERMI = "kakudo.fermi.estimate";
+const INFO_VALUE = "kakudo.information.value";
+const CONSTRAINTS = "kakudo.constraints.check";
+const SLO_SCENARIOS = "kakudo.slo.scenarios";
+const WORKLOAD = "kakudo.workload.estimate";
+const SYSTEM_ESTIMATE = "kakudo.system.estimate";
 
 export function describeKakudoAdapter(): ReturnType<DomainAdapter["describe"]> {
 	return {
@@ -39,6 +67,39 @@ export function describeKakudoAdapter(): ReturnType<DomainAdapter["describe"]> {
 		operations: new Map([
 			[EFFORT, { inputSchemaRef: "builtin:kakudoEffortInput", effect: "read" }],
 			[SLO, { inputSchemaRef: "builtin:kakudoSloInput", effect: "read" }],
+			[FERMI, { inputSchemaRef: "builtin:kakudoFermiInput", effect: "read" }],
+			[
+				INFO_VALUE,
+				{
+					inputSchemaRef: "builtin:kakudoInformationValueInput",
+					effect: "read",
+				},
+			],
+			[
+				CONSTRAINTS,
+				{
+					inputSchemaRef: "builtin:kakudoConstraintCheckInput",
+					effect: "read",
+				},
+			],
+			[
+				SLO_SCENARIOS,
+				{ inputSchemaRef: "builtin:kakudoSloScenariosInput", effect: "read" },
+			],
+			[
+				WORKLOAD,
+				{
+					inputSchemaRef: "builtin:kakudoWorkloadEstimateInput",
+					effect: "read",
+				},
+			],
+			[
+				SYSTEM_ESTIMATE,
+				{
+					inputSchemaRef: "builtin:kakudoSystemEstimateInput",
+					effect: "read",
+				},
+			],
 		]),
 		queries: new Set(),
 		inputAdapters: new Map(),
@@ -48,20 +109,7 @@ export function describeKakudoAdapter(): ReturnType<DomainAdapter["describe"]> {
 	};
 }
 
-const number = (value: number) =>
-	value !== 0 && (Math.abs(value) < 0.005 || Math.abs(value) >= 1e6)
-		? value.toPrecision(4)
-		: new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 2 }).format(
-				value,
-			);
-
-function valueWithUnit(
-	value: number | null,
-	unit: string,
-	whenNull = "未算出",
-) {
-	return value === null ? whenNull : `${number(value)} ${unit}`;
-}
+const number = formatNumber;
 
 function missingAnswer(
 	result: { missingInputs: ReadonlyArray<{ field: string; reason: string }> },
@@ -205,6 +253,85 @@ export function createKakudoAdapter(
 						context?.assertCurrent?.();
 						return { ok: true, ...sloAnswer(input.data, result) };
 					}
+					const optionalRun = async <S, R>(
+						toolName: string,
+						schema: z.ZodType<S>,
+						call:
+							| ((
+									wire: Record<string, unknown>,
+									opts: { signal: AbortSignal; timeout: number },
+							  ) => Promise<R>)
+							| undefined,
+						toWire: (data: S) => Record<string, unknown>,
+						format: (res: R) => { answer: string; needsInput?: true },
+						timeout = 15_000,
+					) => {
+						if (!call || client.hasTool?.(toolName) === false)
+							return {
+								ok: false as const,
+								code: "kakudo_operation_unavailable",
+							};
+						const parsed = schema.safeParse(raw);
+						if (!parsed.success)
+							return {
+								ok: false as const,
+								code: "kakudo_invalid_input",
+								issues: zodIssues(parsed.error),
+							};
+						const result = await call(toWire(parsed.data), { signal, timeout });
+						context?.assertCurrent?.();
+						return { ok: true as const, ...format(result) };
+					};
+					if (operation === FERMI)
+						return await optionalRun(
+							fermiTool,
+							kakudoFermiInput,
+							client.fermi,
+							toFermiWire,
+							fermiAnswer,
+						);
+					if (operation === INFO_VALUE)
+						return await optionalRun(
+							informationValueTool,
+							kakudoInformationValueInput,
+							client.informationValue,
+							toInformationValueWire,
+							informationValueAnswer,
+						);
+					if (operation === CONSTRAINTS)
+						return await optionalRun(
+							constraintCheckTool,
+							kakudoConstraintCheckInput,
+							client.checkConstraints,
+							toConstraintCheckWire,
+							constraintCheckAnswer,
+							35_000,
+						);
+					if (operation === SLO_SCENARIOS)
+						return await optionalRun(
+							sloScenariosTool,
+							kakudoSloScenariosInput,
+							client.sloScenarios,
+							toSloScenariosWire,
+							sloScenariosAnswer,
+						);
+					if (operation === WORKLOAD)
+						return await optionalRun(
+							workloadEstimateTool,
+							kakudoWorkloadEstimateInput,
+							client.workload,
+							toWorkloadWire,
+							workloadAnswer,
+							65_000,
+						);
+					if (operation === SYSTEM_ESTIMATE)
+						return await optionalRun(
+							systemEstimateTool,
+							kakudoSystemEstimateInput,
+							client.systemEstimate,
+							toSystemEstimateWire,
+							systemEstimateAnswer,
+						);
 					return { ok: false, code: "kakudo_operation_unavailable" };
 				} catch (error) {
 					signal.throwIfAborted();
@@ -212,13 +339,9 @@ export function createKakudoAdapter(
 						error instanceof Error && /^kakudo_[a-z_]+$/.test(error.message)
 							? error.message
 							: "kakudo_call_failed";
-					return {
-						ok: false,
-						code,
-						...(error instanceof KakudoToolError && error.issues?.length
-							? { issues: error.issues }
-							: {}),
-					};
+					if (error instanceof KakudoToolError && error.issues?.length)
+						return { ok: false, code, issues: error.issues };
+					return { ok: false, code };
 				}
 			},
 		},

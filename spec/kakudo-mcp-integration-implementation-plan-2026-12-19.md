@@ -1,6 +1,6 @@
 # Kakudo MCP 連携の復旧と計算・推定ツールチェーン改善の実装計画
 
-2026年12月19日　**合意済み（DG-K1 / DG-K2 / DG-K3 = 各案 A）・Phase 1 / Phase 2 実装済み**（Phase 3 は Kakudo 側設計合意待ち）
+2026年12月19日　**合意済み（DG-K1 / DG-K2 / DG-K3 = 各案 A）・Phase 1 / Phase 2 / Phase 3 実装・live/CLI 通し検証済み**
 
 ## 0. 対象と前提
 
@@ -196,4 +196,30 @@ Kakudo 側で現在依頼中の設計提案（フェルミ推定、システム 
 | 4 差分テスト計画（非同期） | `debug-kakudo-plan-20261219-a` | 今の差分で何をテストする？ 10分で終わりそう？ | 受付発言の約 1.5 秒後に自動完了報告が届く（`HEAD / 5380080bf8f3`、`standard`、候補 538 件、直列実行時間未判定、走査 `incomplete`、未解析 2 件、未確認 30 件、`kakudo-test-plan.json` 添付）。 | `579c2737-3738-492c-b2da-f5793e63d01d` |
 
 - `bun run logs -- --component kakudo --since 2026-12-19T18:06:00` は `kakudo.ready { count: 20 }` のみで失敗・再接続なし。
-- **未実施**: ブラウザー画面での `kakudo-test-plan.json` チップ表示確認および Phase 3（Kakudo 側設計合意待ち）。
+
+### 7.4 Phase 3（Kakudo コミット `4933cfc` の新 6 計算ツール統合、2026-12-19）
+
+Kakudo 側コミット `4933cfc`（24 ツール・`spec/mcp-contract-policy.md`）に合わせ、以下を実装・検証した。
+
+- **追加 6 ツール（`execution: "instant"`, `tags: ["work-intake"]`, 全件 `strictInputs()` 互換）**:
+  - `kakudo.fermi.estimate`（`kakudo_fermi_estimate`）
+  - `kakudo.information.value`（`kakudo_evaluate_information_value`）
+  - `kakudo.constraints.check`（`kakudo_check_constraints`）
+  - `kakudo.slo.scenarios`（`kakudo_evaluate_slo_scenarios`）
+  - `kakudo.workload.estimate`（`kakudo_estimate_workload`）
+  - `kakudo.system.estimate`（`kakudo_estimate_system_v2`、型付き `draft` 経路）
+- **契約・接続改善**:
+  - `mcp-client.ts`: 必須 3 ツールと任意 6 ツールを分離（任意ツールの欠落・版不一致でも必須 3 ツールを維持）、接続・一覧タイムアウトを 15s へ拡張、構造化 JSON エラー（`code ?? type` および `execution_failed` / `result_too_large`）対応、通常 `close()` 時の `kakudo.disconnected` 抑止。
+  - `calc-formatters.ts` / `kakudo-calc.ts`: `dropEmpty`（`undefined` / `null` 除去）により Pydantic 排他制約（`bound` vs `relation` 等）の誤衝突を防止し、`classification` / `bound` / `relax` / `remove_cost` に `.describe()` 制約説明を追加。
+  - `routed-work-intake.ts`: `instant` 失敗時に安全な `issues` 要約を返答へ添付。
+- **検証結果（fixture / live / CLI）**:
+  - `bun run toolchain:bundle -- check api/domains/capabilities/bundles/kakudo.bundle.json`: 登録可能。
+  - `bun fmt`・`oxlint --deny-warnings`: 0 errors / 0 warnings、全ファイル 800 行未満（最大 456 行）。
+  - 単体・結合試験（`mcp-client.test.ts`・`kakudo-integration.test.ts`・`plans.test.ts`・`instant-binding.test.ts`・`work-intake.test.ts`・`talk-work.test.ts`）: 65 pass / 1 skip / 0 fail。
+  - 実 Kakudo MCP（`count: 24`）live 検証: **全 9 ツール** 正常応答・パース・1,150 字以内フォーマット成功。`fermi` 単位不一致入力で `issues: [{ path: "methods.0.steps.0.unit", reason: "unit_mismatch" }]` を確認。
+  - 開発環境反映: `bun run dev:apply` 完了、`bun run cli -- capabilities list` で `kakudo.*` 9 ツールすべての登録を確認。
+  - 実モデル CLI 対話モード通し検証（新ツール代表 3 ケース）:
+    - フェルミ推定（`08e641b7-f9a4-47df-8ce2-b2479c3f0c16`、55 ms）: `P50 1.206e+6 円/月`（P10/P90・感度上位あり）
+    - SLO シナリオ比較（`a4dd6ff3-bf1f-47da-a5c7-f4c4eb945440`、47 ms）: 2/3/4 台比較＋`最小必要ワーカー 2台`
+    - 制約矛盾診断（初回 `64378b56-0014-4a97-a907-9602dc71bed3` は `kakudo_invalid_input`、`dropEmpty` + `.describe()` 改善後の再試行 `ad115359-49e9-4d80-99da-80a4ccf3f637` で成功）: `UNSAT`・最小矛盾集合 `[budget_cap]`・`最小コスト 50,000 budget_cap:relax`
+- **未実施**: ブラウザー画面での `kakudo-test-plan.json` チップ表示確認。

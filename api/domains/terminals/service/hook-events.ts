@@ -111,11 +111,18 @@ async function handleStopHook(
 	session: Session,
 	payload: HookPayload,
 ) {
+	const flight = session.inflight;
+	const manual = session.manualFlight;
+	const currentPrompt =
+		flight?.phase === "started" ? flight.promptId : manual?.promptId;
+	if (
+		(currentPrompt && payload.prompt_id !== currentPrompt) ||
+		(!currentPrompt && flight)
+	)
+		return;
 	session.activity = "idle";
 	session.lastUsedAtMs = rt.now();
 	rt.changed();
-	const flight = session.inflight;
-	const manual = session.manualFlight;
 	try {
 		if (
 			flight?.phase === "started" &&
@@ -182,13 +189,12 @@ export function createHookEvents(
 		rt.changed();
 		captureSessionTranscriptPath(session, payload, allowedRoot);
 		const flight = session.inflight;
-		if (!session.promptChecked) {
-			session.promptChecked = true;
-			// Without a prompt_id no turn can be told from another: the run cannot be tracked.
-			if (!payload.prompt_id && flight) return trackingLost(session);
-		}
 		const promptId = payload.prompt_id;
-		if (!promptId) return;
+		if (!promptId) {
+			if (flight) trackingLost(session);
+			return;
+		}
+		session.promptChecked = true;
 
 		if (
 			flight &&
@@ -210,7 +216,14 @@ export function createHookEvents(
 		}
 
 		let supersededAttemptId: string | undefined;
-		if (flight?.phase === "started") {
+		if (flight && flight.phase !== "started") {
+			supersededAttemptId = flight.id;
+			await ledger.finalize(
+				flight.id,
+				{ state: "unknown", reason: "tracking_lost" },
+				session,
+			);
+		} else if (flight) {
 			if (flight.promptId === promptId) return;
 			let interrupted = false;
 			if (

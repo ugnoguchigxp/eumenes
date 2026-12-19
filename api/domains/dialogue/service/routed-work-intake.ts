@@ -257,8 +257,17 @@ async function deliverCandidate(
 						answered?: boolean;
 						answer?: string;
 						needsInput?: boolean;
+						code?: string;
+						issues?: Array<{ path?: string; reason?: string }>;
 					})
 				: undefined;
+		const issueNote =
+			!answer?.answered && Array.isArray(answer?.issues) && answer.issues.length
+				? `（${answer.issues
+						.slice(0, 3)
+						.map((i) => `${i.path ?? "inputs"}: ${i.reason ?? "invalid"}`)
+						.join("、")}）`
+				: "";
 		await finish(
 			turn,
 			answer?.answered && answer.answer
@@ -268,7 +277,7 @@ async function deliverCandidate(
 					}
 				: {
 						state: "failed",
-						say: `「${titles(candidate)}」の実行結果を取得できませんでした。`,
+						say: `「${titles(candidate)}」の実行結果を取得できませんでした。${issueNote}`,
 					},
 		);
 		return { status: "done" };

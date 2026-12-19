@@ -83,17 +83,27 @@ function scheduleInterruptPolls(
 	sessions: ReturnType<typeof createSessions>,
 	pollTranscriptInterrupt: (session: Session) => Promise<boolean>,
 	session: Session,
+	timers: WeakMap<Session, ReturnType<typeof setTimeout>[]>,
 ) {
 	if (!session.transcriptPath || session.owner !== "direct") return;
 	const runAtInput = session.run;
-	for (const delayMs of [150, 500, 1200]) {
-		const timer = setTimeout(() => {
-			if (rt.closing || session.run !== runAtInput || !sessions.isLive(session))
-				return;
-			void pollTranscriptInterrupt(session);
-		}, delayMs);
-		timer.unref?.();
-	}
+	for (const previous of timers.get(session) ?? []) clearTimeout(previous);
+	timers.set(
+		session,
+		[150, 500, 1200].map((delayMs) => {
+			const timer = setTimeout(() => {
+				if (
+					rt.closing ||
+					session.run !== runAtInput ||
+					!sessions.isLive(session)
+				)
+					return;
+				void pollTranscriptInterrupt(session);
+			}, delayMs);
+			timer.unref?.();
+			return timer;
+		}),
+	);
 }
 
 export function createTerminals(options: TerminalsOptions = {}) {
@@ -174,8 +184,18 @@ export function createTerminals(options: TerminalsOptions = {}) {
 	const applyHook = createHookEvents(rt, ledger, trackingLost);
 	const pollTranscriptInterrupt = createTranscriptInterruptPoller(rt, ledger);
 	const steering = createTerminalSteering(rt, ledger);
+	const interruptTimers = new WeakMap<
+		Session,
+		ReturnType<typeof setTimeout>[]
+	>();
 	rt.onInterruptInput = (session) =>
-		scheduleInterruptPolls(rt, sessions, pollTranscriptInterrupt, session);
+		scheduleInterruptPolls(
+			rt,
+			sessions,
+			pollTranscriptInterrupt,
+			session,
+			interruptTimers,
+		);
 	const lifecycle = createTerminalLifecycle(
 		rt,
 		ledger,

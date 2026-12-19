@@ -33,6 +33,7 @@
 .avatar-background canvas.avatar-space,
 .avatar-background canvas.avatar-space-models,
 .avatar-background canvas.avatar-train,
+.avatar-background canvas.avatar-submarine,
 .avatar-background canvas.avatar-snow-globe {
 	position: absolute;
 	inset: 0;
@@ -201,8 +202,8 @@ fieldset.avatar-view-actions {
 	text-shadow: 0 0 3px #000c;
 }
 
-/* The train window's own control: a small round button at the right edge, a quiet panel to its left. */
-.train-controls {
+/* A scene's own control (the train's and the submarine's windows): a small round button at the right edge, a quiet panel to its left. */
+.scenery-controls {
 	position: absolute;
 	right: max(12px, env(safe-area-inset-right));
 	top: 60%;
@@ -210,7 +211,7 @@ fieldset.avatar-view-actions {
 	color: rgba(255, 255, 255, 0.85);
 	font-size: 12px;
 }
-.train-controls-button {
+.scenery-controls-button {
 	display: grid;
 	grid-template-columns: repeat(2, 11px);
 	justify-content: center;
@@ -227,16 +228,20 @@ fieldset.avatar-view-actions {
 	opacity: 0.45;
 	transition: opacity 0.2s;
 }
-.train-controls-button > svg:last-child {
+.scenery-controls-mark {
+	display: inline-flex;
+}
+/* Three marks: two above, the last below in the middle. */
+.scenery-controls-button > .scenery-controls-mark:last-child {
 	grid-column: 1 / -1;
 	justify-self: center;
 }
-.train-controls-button:hover,
-.train-controls-button:focus-visible,
-.train-controls-button[aria-expanded="true"] {
+.scenery-controls-button:hover,
+.scenery-controls-button:focus-visible,
+.scenery-controls-button[aria-expanded="true"] {
 	opacity: 1;
 }
-.train-controls-panel {
+.scenery-controls-panel {
 	position: absolute;
 	right: calc(100% + 8px);
 	top: 16px;
@@ -256,16 +261,16 @@ fieldset.avatar-view-actions {
 	-webkit-backdrop-filter: blur(10px);
 	backdrop-filter: blur(10px);
 }
-.train-controls-row {
+.scenery-controls-row {
 	display: grid;
 	gap: 4px;
 }
-.train-controls-title {
+.scenery-controls-title {
 	color: rgba(255, 255, 255, 0.55);
 	font-size: 11px;
 	letter-spacing: 0.06em;
 }
-.train-controls-choices {
+.scenery-controls-choices {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px;
@@ -273,19 +278,19 @@ fieldset.avatar-view-actions {
 	padding: 0;
 	border: 0;
 }
-.train-controls-choices label {
+.scenery-controls-choices label {
 	position: relative;
 	display: inline-flex;
 }
-.train-controls-choices input {
+.scenery-controls-choices input {
 	position: absolute;
 	inset: 0;
 	margin: 0;
 	opacity: 0;
 	cursor: pointer;
 }
-.train-controls-choices span,
-.train-controls-reset {
+.scenery-controls-choices span,
+.scenery-controls-reset {
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
@@ -299,32 +304,32 @@ fieldset.avatar-view-actions {
 	white-space: nowrap;
 	cursor: pointer;
 }
-.train-controls-choices label:hover span,
-.train-controls-reset:hover:not(:disabled) {
+.scenery-controls-choices label:hover span,
+.scenery-controls-reset:hover:not(:disabled) {
 	background: rgba(255, 255, 255, 0.16);
 }
-.train-controls-choices input:checked + span {
+.scenery-controls-choices input:checked + span {
 	border-color: rgba(255, 255, 255, 0.45);
 	background: rgba(255, 255, 255, 0.2);
 	color: #fff;
 }
-.train-controls-choices input:focus-visible + span {
+.scenery-controls-choices input:focus-visible + span {
 	outline: 2px solid rgba(255, 255, 255, 0.7);
 	outline-offset: 2px;
 }
-.train-controls-reset {
+.scenery-controls-reset {
 	justify-content: center;
 }
-.train-controls-reset:disabled {
+.scenery-controls-reset:disabled {
 	opacity: 0.4;
 	cursor: default;
 }
-.train-controls-error {
+.scenery-controls-error {
 	margin: 0;
 	color: #e8c4bc;
 	font-size: 11px;
 }
-.train-controls :focus-visible {
+.scenery-controls :focus-visible {
 	outline: 2px solid rgba(255, 255, 255, 0.7);
 	outline-offset: 2px;
 }

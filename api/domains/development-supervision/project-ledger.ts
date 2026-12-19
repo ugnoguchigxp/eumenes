@@ -120,6 +120,13 @@ export const projectSupervision = {
 			)
 			.all(runId);
 	},
+	executionsForRequest(db: Database, projectId: string, requestId: string) {
+		return db.query<{ id: string }, [string, string]>(`
+			SELECT t.execution_id AS id FROM development_supervision_project_tasks t
+			JOIN development_supervision_project_runs r ON r.id=t.run_id
+			WHERE r.project_id=? AND r.request_id=?
+		`).all(projectId, requestId).map(({ id }) => id);
+	},
 	task(db: Database, id: string) {
 		return db
 			.query<ProjectTaskRef, [string]>(
@@ -127,6 +134,27 @@ export const projectSupervision = {
 			FROM development_supervision_project_tasks WHERE id=?`,
 			)
 			.get(id);
+	},
+	taskByExecution(db: Database, executionId: string) {
+		return db
+			.query<ProjectTaskRef, [string]>(
+				`
+			SELECT ${taskColumns} FROM development_supervision_project_tasks WHERE execution_id=?
+		`,
+			)
+			.get(executionId);
+	},
+	workspaceBusy(db: Database, workspace: string) {
+		return !!db
+			.query(
+				`
+			SELECT 1 FROM development_supervision_project_tasks t
+			JOIN development_supervision_project_runs r ON r.id=t.run_id
+			WHERE t.workspace=? AND r.settled=0 AND t.state NOT IN ('finished','failed','stopped')
+			LIMIT 1
+		`,
+			)
+			.get(workspace);
 	},
 	update(
 		db: Database,

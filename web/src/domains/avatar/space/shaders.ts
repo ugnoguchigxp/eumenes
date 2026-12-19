@@ -421,7 +421,12 @@ uniform vec4 hazeSeed;
 uniform vec3 sun;
 uniform vec4 sunColour;
 uniform float sunSize;
+uniform vec4 sunExtra;
 uniform vec3 sunlight;
+uniform vec4 sight;
+uniform float sightTurn;
+uniform vec3 sightNear;
+uniform vec3 sightFar;
 ${worlds
 	.map(
 		(i) => `uniform vec4 globe${i};
@@ -626,22 +631,135 @@ void main() {
 	vec3 colour = (hazeNear * thick * 0.3 + hazeFar * thin * (0.12 + 0.3 * thick)) * hazeSeed.w * present
 		* (1.0 + sunColour.rgb * 2.2 * exp(-away * 2.2));
 	float cover = 0.0;
-	// The star: its disc, a little darker towards its edge and nearly white at its middle; the
-	// light that swells round it; a wide uneven glow; and four thin spikes, as a telescope shows a
-	// bright star, turned differently in every system. Together they roll off and never reach white.
-	float disc = (1.0 - smoothstep(sunSize * 0.92, sunSize * 1.08, away))
-		* (0.6 + 0.4 * sqrt(max(0.0, 1.0 - away * away / (sunSize * sunSize))))
-		// Seen large, its face is not even: it seethes slowly.
-		* (0.9 + 0.2 * fbm(vec3(from / sunSize * 3.0, clock * 0.05 + hazeSeed.z)));
-	float rays = 0.7 + 0.3 * noise(vec3(from / max(away, 0.0001) * 2.5, clock * 0.03 + hazeSeed.x));
-	float swell = 0.6 * exp(-away * away / (sunSize * sunSize * 4.0));
-	float glow = sunSize * 1.8 / (away + sunSize * 1.2) * exp(-away * 1.1) * rays;
-	float c = cos(hazeSeed.y);
-	float s = sin(hazeSeed.y);
-	vec2 arm = abs(vec2(c * from.x + s * from.y, c * from.y - s * from.x)) / sunSize;
-	float spikes = 0.45 * (exp(-arm.x * 9.0 - arm.y * 0.16) + exp(-arm.y * 9.0 - arm.x * 0.16));
-	colour += mix(sunColour.rgb, vec3(1.0), 0.55 * disc) * present
-		* (1.0 - exp(-(disc * 2.2 + swell + glow + spikes)));
+	// What stands at the system's heart (sunExtra.x): a star, a red dwarf that flares slowly,
+	// a white dwarf, a neutron star whose beams turn, or a black hole lit by its disc. Together
+	// they roll off and never reach white, and none of them flickers.
+	float kind = sunExtra.x;
+	if (kind > 3.5) {
+		// A black hole: a shadow no light leaves, a thin bright ring where light bends round it,
+		// and a tilted disc of gas falling in, brighter on the side that turns towards the
+		// viewer and hotter towards the shadow. No whole-sky bending: the disc and the ring
+		// alone are worked out, and the worlds are lit by the disc's colour from its place.
+		float tc = cos(sunExtra.y);
+		float ts = sin(sunExtra.y);
+		vec2 q = vec2(tc * from.x + ts * from.y, tc * from.y - ts * from.x);
+		vec2 squashed = vec2(q.x, q.y / 0.36);
+		float dr = length(squashed) / sunSize;
+		float ang = atan(squashed.y, squashed.x);
+		float flow = fbm(vec3(vec2(cos(ang), sin(ang)) * (1.2 + dr * 0.25),
+			dr * 1.1 - clock * sunExtra.z * 3.0 + hazeSeed.x));
+		float band = smoothstep(1.3, 1.6, dr) * (1.0 - smoothstep(2.7, 3.4, dr));
+		// The side of the disc that turns towards the viewer is the brighter one, and which
+		// side that is follows the way the disc turns.
+		float towards = clamp(-q.x / max(length(q), 0.0001), -1.0, 1.0)
+			* sign(sunExtra.z);
+		float doppler = 1.0 + 0.6 * towards;
+		float heat = mix(1.2, 0.5, smoothstep(1.3, 3.4, dr));
+		vec3 discLight = sunColour.rgb * (0.55 + 0.7 * flow) * doppler * heat * band;
+		float ring = exp(-pow((away / sunSize - 1.12) * 5.0, 2.0))
+			* (0.7 + 0.6 * abs(from.y) / max(away, 0.0001));
+		// The far side of the disc, bent by the hole's gravity: it shows as an arc over the
+		// top of the shadow and a thinner one under it, textured like the disc itself and
+		// brighter on the same side. This is the one piece of lensing that is drawn.
+		float lensR = length(vec2(from.x, from.y * 0.85)) / sunSize;
+		float arcAngle = atan(from.y, from.x);
+		float arcFlow = 0.55 + 0.65 * fbm(vec3(
+			vec2(cos(arcAngle), sin(arcAngle)) * 2.2,
+			clock * sunExtra.z * 2.0 + hazeSeed.x
+		));
+		float arcSide = 0.72 + 0.28 * (from.y / max(away, 0.0001));
+		vec3 arc = sunColour.rgb * arcFlow * arcSide * doppler
+			* exp(-pow((lensR - 1.34) * 3.0, 2.0));
+		colour += (discLight * 1.5 + sunColour.rgb * ring * 1.3 + arc * 1.5) * present;
+		float shadow = 1.0 - smoothstep(sunSize * 0.92, sunSize * 1.02, away);
+		colour = mix(colour, vec3(0.0), shadow * present * 0.98);
+		cover = max(cover, shadow * present);
+	} else {
+		// The star: its disc, a little darker towards its edge and nearly white at its middle; the
+		// light that swells round it; a wide uneven glow; and four thin spikes, as a telescope
+		// shows a bright star, turned differently in every system.
+		float flare = kind > 0.5 && kind < 1.5
+			? 0.82 + 0.3 * (0.5 + 0.5 * sin(clock * 0.06 + sunExtra.y))
+			: 1.0;
+		float disc = (1.0 - smoothstep(sunSize * 0.92, sunSize * 1.08, away))
+			* (0.6 + 0.4 * sqrt(max(0.0, 1.0 - away * away / (sunSize * sunSize))))
+			// Seen large, its face is not even: it seethes slowly.
+			* (0.9 + 0.2 * fbm(vec3(from / sunSize * 3.0, clock * 0.05 + hazeSeed.z)));
+		float rays = 0.7 + 0.3 * noise(vec3(from / max(away, 0.0001) * 2.5, clock * 0.03 + hazeSeed.x));
+		float swell = 0.6 * exp(-away * away / (sunSize * sunSize * 4.0));
+		float glow = sunSize * 1.8 / (away + sunSize * 1.2) * exp(-away * 1.1) * rays;
+		float c = cos(hazeSeed.y);
+		float s = sin(hazeSeed.y);
+		vec2 arm = abs(vec2(c * from.x + s * from.y, c * from.y - s * from.x)) / sunSize;
+		float spikes = 0.45 * (exp(-arm.x * 9.0 - arm.y * 0.16) + exp(-arm.y * 9.0 - arm.x * 0.16));
+		colour += mix(sunColour.rgb, vec3(1.0), 0.55 * disc) * present * flare
+			* (1.0 - exp(-(disc * 2.2 + (swell + glow) * sunExtra.w + spikes)));
+		if (kind > 2.5) {
+			// A neutron star: its radiation shows as a faint wind nebula round it, and its
+			// two beams are not solid searchlights but streams of particles hurrying out
+			// along its magnetic axis. The beams turn only slowly with the star — its real
+			// spin is far too fast to show — and nothing blinks.
+			float nebula = exp(-away * away / 0.012)
+				* (0.45 + 0.55 * fbm(vec3(from * 9.0, clock * 0.02 + hazeSeed.x)));
+			colour += sunColour.rgb * nebula * 0.16 * present;
+			float ba = sunExtra.y + clock * sunExtra.z;
+			float bc = cos(ba);
+			float bs = sin(ba);
+			vec2 beamAt = vec2(bc * from.x + bs * from.y, bc * from.y - bs * from.x);
+			float along = abs(beamAt.x);
+			// The stream widens a little as it leaves, and each grain runs outward.
+			float width = 0.01 + along * 0.05;
+			float grains = smoothstep(
+				0.6,
+				0.9,
+				noise(vec3(
+					beamAt.x * 34.0 - sign(beamAt.x) * clock * 2.0,
+					beamAt.y * 34.0,
+					hazeSeed.x * 7.0
+				))
+			);
+			float beam = exp(-pow(beamAt.y / width, 2.0))
+				* (1.0 - smoothstep(0.2, 0.45, along));
+			colour += sunColour.rgb * grains * beam * 1.2 * present;
+		}
+	}
+	// A far sight behind everything, where this system has one. Neither turns in any way
+	// that can be seen: a galaxy is too far and too slow, and a nebula only drifts.
+	if (sight.w > 0.5 && sight.w < 1.5) {
+		// A galaxy: a bright heart, two arms winding out of it, grain and dust between,
+		// leaning as it lies to the view. Warm at the heart, blue-grey at the rim.
+		vec2 gd = at - sight.xy;
+		float gc = cos(sightTurn);
+		float gs = sin(sightTurn);
+		vec2 gq = vec2(gc * gd.x + gs * gd.y, gc * gd.y - gs * gd.x);
+		vec2 ge = vec2(gq.x, gq.y / 0.55);
+		float gr = length(ge) / sight.z;
+		float gang = atan(ge.y, ge.x);
+		float arms = 0.5 + 0.5 * sin(gang * 2.0 - log(gr + 0.06) * 5.0 + hazeSeed.x);
+		float body = exp(-gr * 2.0)
+			* (0.3 + 0.7 * smoothstep(0.15, 0.9, arms * 0.65
+				+ 0.35 * fbm(vec3(ge / sight.z * 3.0, hazeSeed.y))))
+			* (0.7 + 0.55 * noise(vec3(at * 130.0, hazeSeed.x)));
+		vec3 gcol = mix(sightNear, sightFar, smoothstep(0.08, 0.95, gr));
+		float core = exp(-gr * gr * 16.0);
+		colour += (gcol * body * 0.85 + vec3(0.85) * core * 0.5) * present;
+	} else if (sight.w > 1.5) {
+		// A bipolar nebula: two lobes thrown off either way from a small bright star,
+		// blue near the star and warm where they end, with filaments in the gas.
+		vec2 nd = at - sight.xy;
+		float nc = cos(sightTurn);
+		float ns = sin(sightTurn);
+		vec2 nq = vec2(nc * nd.x + ns * nd.y, nc * nd.y - ns * nd.x);
+		vec2 lobeAt = vec2(
+			nq.x / (sight.z * 0.55),
+			(abs(nq.y) - sight.z * 0.48) / (sight.z * 0.52)
+		);
+		float lobe = exp(-dot(lobeAt, lobeAt) * 2.0)
+			* (0.5 + 0.75 * fbm(vec3(nq / sight.z * 4.0, hazeSeed.x)));
+		vec3 ncol = mix(sightFar, sightNear, smoothstep(0.05, 0.85, abs(nq.y) / sight.z));
+		float heart = exp(-dot(nd, nd) / (sight.z * sight.z * 0.004));
+		colour += (ncol * lobe * 1.1 + vec3(0.85) * heart * 0.55) * present;
+	}
 ${worlds
 	.map(
 		(i) =>
