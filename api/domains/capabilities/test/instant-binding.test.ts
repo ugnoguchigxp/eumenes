@@ -18,6 +18,10 @@ const host = (instant = true): BundleHost => ({
 			{
 				operations: new Map([
 					["weather.forecast", { inputSchemaRef: "builtin:weatherPlace" }],
+					[
+						"weather.forecast.context",
+						{ inputSchemaRef: "builtin:weatherPlace" },
+					],
 				]),
 				queries: new Set<string>(),
 				instant,
@@ -120,6 +124,7 @@ test("the new weather package replaces a conflicting old definition without edit
 	];
 	old.bindings[0].revision = 3;
 	old.bindings[0].tools[0].toolRevisionId = pack.toolRevisionIds[0];
+	old.bindings[0].tools[0].operationId = "weather.forecast";
 	Object.assign(definition("toolchain"), {
 		revision: 3,
 		tags: [],
@@ -134,17 +139,17 @@ test("the new weather package replaces a conflicting old definition without edit
 					.toolchainsInTransaction(db)
 					.filter((d) => d.id === "weather.forecast");
 				expect(current.map((d) => d.revisionId)).toEqual([
-					"toolchain:weather.forecast@4",
+					"toolchain:weather.forecast@5",
 				]);
 				const active = caps.toolchainSetInTransaction(
 					db,
 					current[0]!.revisionId,
 				);
-				expect(active.package.revisionId).toBe("package:weather.forecast@3");
+				expect(active.package.revisionId).toBe("package:weather.forecast@4");
 				expect(active.tools.map((t) => t.revisionId)).toEqual([
-					"tool:weather.forecast@3",
+					"tool:weather.forecast@4",
 				]);
-				expect(active.binding?.revisionId).toBe("binding:weather.forecast@4");
+				expect(active.binding?.revisionId).toBe("binding:weather.forecast@5");
 				expect(
 					caps.toolchainBindingInTransaction(
 						db,

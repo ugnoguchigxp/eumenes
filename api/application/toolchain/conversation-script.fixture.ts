@@ -328,6 +328,14 @@ export async function choiceByScript(
 		if (!call) return NONE;
 		if (call.name !== "find_toolchain") {
 			const choice = choiceOf(call, round);
+			if (
+				choice &&
+				candidatesOf(loop)?.some(
+					(candidate) =>
+						candidate.id === choice.choice && candidate.execution === "instant",
+				)
+			)
+				return JSON.stringify({ choice: choice.choice, inputs: choice.inputs });
 			return choice ? JSON.stringify(choice) : NONE;
 		}
 		const id = `script-${index}`;

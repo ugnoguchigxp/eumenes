@@ -109,6 +109,15 @@ function source(
 		deps.memory?.isSourceRevokedInTransaction(db, id)
 	)
 		return null;
+	const memory = deps.memory;
+	if (memory && found.message.role === "assistant" && found.message.runId) {
+		const refs = memory.referenceInputs.readRunInTransaction(
+			db,
+			found.message.runId,
+		);
+		if (refs && !memory.argumentSourcesCurrentInTransaction(db, refs.sources))
+			return null;
+	}
 	return found;
 }
 

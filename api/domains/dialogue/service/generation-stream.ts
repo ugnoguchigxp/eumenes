@@ -5,6 +5,7 @@ import type { generationTiming } from "./generation-timing";
 import { validateMemoryWindow } from "./memory-window";
 import { validAttachmentContext } from "./attachment-context";
 import { byId } from "../repository";
+import { argumentMemoryCurrent } from "./argument-memory";
 
 /**
  * Why a generation can no longer be adopted, or null: the run moved on, an attachment, a goal or a memory it
@@ -39,6 +40,8 @@ export function generationStale(
 		const verdict = validateMemoryWindow(deps.memory, db, run.id, input.memory);
 		if (!verdict.ok) return verdict.reason;
 	}
+	if (!argumentMemoryCurrent(db, deps.memory, input.argumentMemory))
+		return "memory_stale";
 	return null;
 }
 
@@ -79,6 +82,7 @@ export function createAnswerStream(
 	validate();
 	let body = "";
 	const delta = (text: string) => {
+		if (input.argumentMemory) validate();
 		scoped.throwIfAborted();
 		timing.firstDelta(text);
 		body += text;

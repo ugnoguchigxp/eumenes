@@ -31,11 +31,7 @@ import {
 	type TurnRecall,
 } from "../contracts";
 import type { MemorySeed } from "../contracts/seeds";
-import type {
-	MemoryInputBudget,
-	MemoryRecallInput,
-	MemoryRecallResult,
-} from "../contracts/recall";
+import type { MemoryInputBudget } from "../contracts/recall";
 import {
 	getUsage,
 	inputGeneration,
@@ -56,7 +52,7 @@ import {
 	createContextWindowStore,
 	type WindowSnapshot,
 } from "./context-window";
-import { createRecall } from "./recall";
+import { createMemoryRecallPort } from "./recall-port";
 import { createMemorySettings } from "./settings";
 import { createCuration } from "./curation";
 import { isHistoryOnlySource } from "./curation-shared";
@@ -240,7 +236,6 @@ export function createMemoryService(
 		observed: (namespace) => observedSources.has(namespace),
 		visible,
 	});
-	const recall = createRecall({ windows });
 
 	const toDto = (db: Database, item: StateItem) =>
 		itemDto(conversation, observedSources, db, item);
@@ -250,6 +245,13 @@ export function createMemoryService(
 	/** The journal's forgotten message ids: hidden from the history even while the database does not know them (memory unhealthy). */
 	const journalBlocked = new Set<string>();
 	const ledger = createLedger({ store, continuity, clock, journalBlocked });
+	const recall = createMemoryRecallPort({
+		store,
+		windows,
+		health,
+		items: (db) => stateItems(db, false, "memory.read", "omit"),
+		sourceRevoked: ledger.isSourceRevokedInTransaction,
+	});
 	const referenceInputs = createReferenceInputs({
 		access,
 		healthy: () => health.healthy,
@@ -265,6 +267,7 @@ export function createMemoryService(
 			stateItems(db, true)
 				.filter((item) => ids.has(item.itemId))
 				.map((item) => toDto(db, item)),
+		argumentFactsAllowed: recall.argumentFactsAllowed,
 		now: atMs,
 	});
 	const backfill = createBackfill({
@@ -399,16 +402,7 @@ export function createMemoryService(
 					: [];
 			});
 		},
-		/** The read tool `read_memory`'s ranked read, in a read of its own; null when memory is off or unhealthy. */
-		recall(input: MemoryRecallInput): MemoryRecallResult | null {
-			return store.read((db) =>
-				health.healthy && readSettings(db).enabled
-					? recall.recallInTransaction(db, input)
-					: null,
-			);
-		},
-		/** The marks (sensitive, about someone else) of the given records; a record with none has no entry. */
-		marksInTransaction: recall.marksInTransaction,
+		...recall.withReferences(referenceInputs),
 		/** Active (or, with `includeInactive`, every live-status) State items of the profile, as the library holds them. */
 		stateItemsInTransaction: (
 			db: Database,

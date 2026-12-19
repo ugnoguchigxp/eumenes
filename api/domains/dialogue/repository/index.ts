@@ -5,7 +5,10 @@ import { developmentMigration } from "./development";
 import { retireModeling } from "./retired-models";
 import { forgetHiddenMigration } from "./forget-hidden";
 import { curiosityRevisionMigration, curiosityMigration } from "./curiosity";
-import { workIntakeMigration } from "./work-intake";
+import {
+	workIntakeMigration,
+	workArgumentMemoryMigration,
+} from "./work-intake";
 import { sessionMessagesMigration } from "./session-messages";
 import { specialistAdoptionMigration } from "./answer-adoption";
 import { memoryRefsMigration } from "./memory-refs";
@@ -604,6 +607,7 @@ CREATE TABLE dialogue_search_offers (
 		sql: "ALTER TABLE dialogue_runs ADD COLUMN answer_adoption TEXT;",
 	},
 	workIntakeMigration,
+	workArgumentMemoryMigration,
 	{
 		id: "dialogue/0058-conversation-artifact-open",
 		after: ["dialogue/0057-conversation-work-intake"],

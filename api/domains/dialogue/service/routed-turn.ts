@@ -24,7 +24,7 @@ import type {
 	ToolExecutor,
 	ToolOutcome,
 } from "./executor-context";
-import { parseCall } from "./generation-tools";
+import { parseCall, TOOL_NAMES } from "./generation-tools";
 import { MEMORY_REQUEST_TOOL } from "./memory-tool";
 import { refusalText, toolResultText } from "./result-text";
 import { parseChoice, strictChoiceSchema } from "./routed-choice";
@@ -133,7 +133,18 @@ export async function runConversationTurn(
 	options.signal.throwIfAborted();
 	const { receipt, emotion, imageAnswer, writeOutput, replyError } =
 		turn.result();
-	const readSources = collectReadSources(turn.executed);
+	const reads = collectReadSources(turn.executed);
+	const readSources = input.argumentMemory
+		? {
+				...reads,
+				sources: [
+					...new Set([
+						...(reads?.sources ?? []),
+						...input.argumentMemory.sources,
+					]),
+				],
+			}
+		: reads;
 	return {
 		text: turn.said().trim(),
 		...(work?.screenOnly ? { screenOnly: true } : {}),
@@ -175,6 +186,7 @@ function createTurnOperation(
 	currentReceipt: () => Receipt | undefined,
 	executed: GenerationOutcome["executed"],
 	exchange: ExchangeStep[],
+	privateArguments: () => boolean,
 ) {
 	let seq = 0;
 	return async function operate(
@@ -200,7 +212,10 @@ function createTurnOperation(
 				exchange,
 			});
 			executed.push({ call: parsed, outcome });
-			if (carriesExchange(name))
+			if (
+				carriesExchange(name) &&
+				!(name === TOOL_NAMES.delegate && privateArguments())
+			)
 				exchange.push({
 					name,
 					arguments: raw.arguments,
@@ -214,7 +229,10 @@ function createTurnOperation(
 					...issue,
 					issueCount: error.issues.length,
 				});
-			if (carriesExchange(name))
+			if (
+				carriesExchange(name) &&
+				!(name === TOOL_NAMES.delegate && privateArguments())
+			)
 				exchange.push({
 					name,
 					arguments: raw.arguments,
@@ -223,6 +241,26 @@ function createTurnOperation(
 			return { refused: error };
 		}
 	};
+}
+
+function recordReplyCalls(
+	exchange: ExchangeStep[],
+	from: number,
+	calls: Parameters<typeof mergeReplyExchange>[1] | undefined,
+	input: GenerateInput,
+) {
+	const merged = mergeReplyExchange(exchange.splice(from), calls ?? []);
+	exchange.push(
+		...(input.argumentMemory
+			? merged.filter(({ name }) => name !== TOOL_NAMES.delegate)
+			: merged),
+	);
+}
+
+/** Host speech emitted from a tool follows the model's words in the adopted reply. */
+function withHostSpeech(before: string, text: string, said: string) {
+	const hosted = said.slice(before.length).trim();
+	return [before.trim(), text, hosted].filter(Boolean).join("\n");
 }
 
 function createTurn(
@@ -265,6 +303,7 @@ function createTurn(
 		() => receipt,
 		executed,
 		exchange,
+		() => !!input.argumentMemory,
 	);
 
 	return {
@@ -274,6 +313,7 @@ function createTurn(
 		routed: input.routed,
 		answered: () => answered,
 		canChoose: !!(input.requestId && deps.larm.executeStream),
+		argumentMemorySearched: false,
 		utterance: input.utterances.join("\n"),
 		executed,
 		exchange,
@@ -515,12 +555,9 @@ function createTurn(
 			}
 			if (debug.debugTarget) return;
 			emotion = reply.emotion;
-			const hostSteps = exchange.splice(exchangeBefore);
-			exchange.push(...mergeReplyExchange(hostSteps, reply.calls ?? []));
+			recordReplyCalls(exchange, exchangeBefore, reply.calls, input);
 			imageAnswer = talkImageAnswer;
-			// The host's words said inside a tool (a question back) came after what the reply had said.
-			const hosted = said.slice(saidBefore.length).trim();
-			said = [saidBefore.trim(), reply.text, hosted].filter(Boolean).join("\n");
+			said = withHostSpeech(saidBefore, reply.text, said);
 			return reply.operationApplied;
 		},
 	};

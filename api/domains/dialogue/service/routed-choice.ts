@@ -15,6 +15,11 @@ export type ChoiceCandidate = {
 	general?: true;
 	inputs?: Record<string, unknown>;
 	commandInputs?: Record<string, unknown>;
+	memoryInputs?: {
+		revisionId: string;
+		fields: readonly string[];
+		guidance?: string;
+	};
 	targets?: Array<{ ref: string; label: string }>;
 };
 
@@ -93,12 +98,44 @@ export function fillSchema(
 		resources,
 		diagnosticRefs,
 	}: Pick<RoutedInput, "resources" | "diagnosticRefs">,
+	memory?: { lookup: boolean; refs: readonly string[]; afterLookup?: boolean },
 ): Schema {
+	const inputSchema = candidate.inputs as
+		{ properties?: Record<string, Schema>; required?: string[] } | undefined;
+	const partialInputs = branch(
+		inputSchema?.properties ?? {},
+		candidate.memoryInputs?.fields ?? [],
+	);
 	return {
 		anyOf: [
 			branch({ choice: only("none") }),
 			branch({ choice: only("ask"), say: SAY }),
-			candidateBranch(candidate, resources, diagnosticRefs),
+			...(!memory?.afterLookup
+				? [candidateBranch(candidate, resources, diagnosticRefs)]
+				: []),
+			...(memory?.lookup
+				? [
+						branch({
+							choice: only("lookup_memory"),
+							query: { type: "string", minLength: 1, maxLength: 60 },
+							knownInputs: partialInputs,
+						}),
+					]
+				: []),
+			...(memory?.refs.length
+				? [
+						branch(
+							{
+								choice: only("use_memory"),
+								memoryRef: oneOf(memory.refs),
+								quote: { type: "string", minLength: 1, maxLength: 80 },
+								say: SAY,
+								...(!memory.afterLookup ? { knownInputs: partialInputs } : {}),
+							},
+							["say"],
+						),
+					]
+				: []),
 		],
 	};
 }
@@ -116,6 +153,7 @@ export type ArgumentSources = {
 		speaker: "user" | "assistant";
 		text: string;
 	}[];
+	questionMode?: "save";
 };
 
 export function fillMessages(
@@ -124,6 +162,8 @@ export function fillMessages(
 		routed: RoutedInput;
 		candidate: ChoiceCandidate;
 		utterance: string;
+		memoryContext?: string;
+		afterMemoryLookup?: boolean;
 	},
 ): ChatMessage[] {
 	const { routed } = input;
@@ -156,14 +196,20 @@ export function fillMessages(
 					`## Previous tool inputs\n${dataText(JSON.stringify(input.previousInputs))}`,
 				]
 			: []),
+		...(input.memoryContext ? [input.memoryContext] : []),
 		`${INPUT_HEADINGS.user}\n${dataText(input.utterance)}`,
 	];
 	return [
 		{
 			role: "system",
-			content: systemContext("dialogue.contexts.local.toolchain-arguments", {
-				style: input.style,
-			}),
+			content: input.afterMemoryLookup
+				? systemContext(
+						"dialogue.contexts.local.toolchain-argument-evidence",
+						{},
+					)
+				: systemContext("dialogue.contexts.local.toolchain-arguments", {
+						style: input.style,
+					}),
 		},
 		{ role: "user", content: lines.join("\n") },
 	];
@@ -200,6 +246,8 @@ export function parseChoice(
 			// Unreadable inputs are left as they are: the toolchain's own check refuses them.
 		}
 	if ("inputs" in chosen) chosen.inputs = withoutNulls(chosen.inputs);
+	if ("knownInputs" in chosen)
+		chosen.knownInputs = withoutNulls(chosen.knownInputs);
 	return chosen as Record<string, unknown> & { choice: string };
 }
 

@@ -5,6 +5,7 @@ import { byId } from "../repository";
 import {
 	cancelWorkIntake,
 	finishWorkIntake,
+	invalidateWorkArgumentMemory,
 	workIntake,
 	type AssignmentPlan,
 	type WorkIntake,
@@ -22,6 +23,8 @@ import { handWith } from "./routed-actions";
 import type { ChoiceCandidate } from "./routed-choice";
 import { fieldsOf } from "./routed-fields";
 import type { Turn } from "./routed-turn";
+import { argumentMemoryCurrent } from "./argument-memory";
+import { StaleAnswerInput } from "../../inference";
 import {
 	currentWorkSources,
 	featureEvidenceInTransaction,
@@ -70,12 +73,14 @@ async function finish(
 	const { deps, input, signal } = turn;
 	await deps.store.write((db) => {
 		signal.throwIfAborted();
+		if (!argumentMemoryCurrent(db, deps.memory, input.argumentMemory))
+			throw new StaleAnswerInput();
 		if (
 			byId(db, input.runId)?.status !== "running" ||
 			generationStale(deps, db, input)
 		)
 			throw new Error("run_changed");
-		if (!finishWorkIntake(db, input.runId, result))
+		if (!finishWorkIntake(db, input.runId, result, input.argumentMemory))
 			throw new Error("work_intake_changed");
 	});
 	turn.answer(result.say);
@@ -230,6 +235,7 @@ async function deliverCandidate(
 		!!plan.diagnosticRef,
 		{
 			originalRequest: turn.utterance,
+			questionMode: "save",
 			...evidence,
 		},
 	);
@@ -441,6 +447,18 @@ export async function routeWorkIntake(turn: Turn): Promise<{
 		return null;
 	const existing = deps.store.read((db) => workIntake(db, input.runId));
 	if (existing?.state === "cancelled") return null;
+	if (existing?.argumentMemory) {
+		const proof = existing.argumentMemory;
+		if (
+			!deps.store.read((db) => argumentMemoryCurrent(db, deps.memory, proof))
+		) {
+			await deps.store.write((db) =>
+				invalidateWorkArgumentMemory(db, input.runId),
+			);
+			return null;
+		}
+		input.argumentMemory = proof;
+	}
 	const intake = existing ?? (await prepareWorkIntake(turn));
 	if (intake === "reply") return null;
 	if (intake === "invalid") {

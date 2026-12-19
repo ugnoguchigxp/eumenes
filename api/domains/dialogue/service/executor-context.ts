@@ -18,6 +18,8 @@ import type { DialogueDeps, GenerateInput } from "./context";
 import type { ArtifactOpenRequest } from "./artifact-open";
 import { operationRejection } from "./operation-authority";
 import { consumeAnswer } from "./result-intake";
+import { argumentMemoryCurrent } from "./argument-memory";
+import { StaleAnswerInput } from "../../inference";
 
 /** Provenance of records read by read tools during a turn, so forgetting any source invalidates carried results. */
 export type ReadSources = {
@@ -112,6 +114,15 @@ export function candidateOf(
 		...(card.general ? { general: true as const } : {}),
 		...(produces.length ? { produces } : {}),
 		...(card.instant ? { inputs: card.instant.parameters } : {}),
+		...(card.instant?.memoryInputFields?.length
+			? {
+					memoryInputs: {
+						revisionId: card.revisionId,
+						fields: card.instant.memoryInputFields,
+						guidance: card.instant.memoryInputGuidance,
+					},
+				}
+			: {}),
 		...(card.read ? { inputs: card.read.parameters } : {}),
 		...(card.taskInputs ? { inputs: card.taskInputs } : {}),
 		...(card.commandInputs ? { commandInputs: card.commandInputs } : {}),
@@ -197,6 +208,8 @@ export function createExecutorContext(
 			settle: { runId: run.id },
 		});
 		if (rejected) throw new Error(rejected);
+		if (!argumentMemoryCurrent(tx, deps.memory, input.argumentMemory))
+			throw new StaleAnswerInput();
 		return run;
 	}
 

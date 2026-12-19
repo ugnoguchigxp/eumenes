@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { parseAreas } from "./weather-areas";
 import { forecastSentence } from "./weather-forecast";
 import { areasJson, forecastJson, tomorrowKamakura } from "./weather.fixture";
+import { loadWeatherTowns } from "./weather-towns";
 
 const kamakura = { name: "鎌倉市", region: "神奈川県東部" };
 const areas = () => parseAreas(areasJson);
@@ -40,6 +41,38 @@ test("the prefecture tells apart municipalities of the same name", () => {
 		id: "130010",
 	});
 	expect(areas().resolve("府中市", "東京")?.id).toBe("130010");
+});
+
+test("context resolution rejects a prefecture mismatch and keeps distinct locations", () => {
+	expect(areas().strict("府中", "神奈川県")).toEqual([]);
+	expect(
+		areas()
+			.strict("府中")
+			.map(({ id }) => id),
+	).toEqual(["130010", "340010"]);
+	expect(
+		areas()
+			.strict("府中", "広島県")
+			.map(({ id }) => id),
+	).toEqual(["340010"]);
+});
+
+test("the nationwide town master accepts kana variants and joins a unique town to its forecast area", async () => {
+	const towns = await loadWeatherTowns();
+	const locality = towns.resolve("七里ヶ浜");
+	expect(locality).toEqual([
+		{ code: "14204", prefecture: "神奈川県", city: "鎌倉市" },
+	]);
+	expect(towns.resolve("七里ガ浜")).toEqual(locality);
+	expect(towns.resolve("七里ヶ浜", "東京都")).toEqual([]);
+	expect(towns.resolve("旭ケ丘").length).toBeGreaterThan(1);
+	expect(
+		areas().strict(
+			locality[0]!.city,
+			locality[0]!.prefecture,
+			locality[0]!.code,
+		),
+	).toEqual([{ ...kamakura, id: "140010", prefecture: "神奈川県" }]);
 });
 
 test("a region, an area or a prefecture is found after the municipalities", () => {

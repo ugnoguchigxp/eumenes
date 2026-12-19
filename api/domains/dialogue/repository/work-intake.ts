@@ -21,6 +21,7 @@ export type WorkPlan =
 type StoredPlan = WorkPlan | { kind: "conversation_operation_result" };
 
 export type WorkSource = { id: string; revision: string };
+type ArgumentEvidence = { itemIds: string[]; sources: string[] };
 
 export type WorkIntake<Plan extends WorkPlan = WorkPlan> = {
 	id: string;
@@ -32,6 +33,7 @@ export type WorkIntake<Plan extends WorkPlan = WorkPlan> = {
 	state: "ready" | "waiting" | "accepted" | "failed" | "cancelled";
 	say: string | null;
 	assignment: string | null;
+	argumentMemory?: ArgumentEvidence;
 };
 
 export const workIntakeMigration: Migration = {
@@ -49,6 +51,12 @@ export const workIntakeMigration: Migration = {
 );`,
 };
 
+export const workArgumentMemoryMigration: Migration = {
+	id: "dialogue/0059-work-argument-memory",
+	after: ["dialogue/0057-conversation-work-intake"],
+	sql: "ALTER TABLE dialogue_work_intake ADD COLUMN argument_memory_json TEXT",
+};
+
 type Row = {
 	id: string;
 	run_id: string;
@@ -58,6 +66,7 @@ type Row = {
 	state: WorkIntake["state"];
 	say: string | null;
 	assignment: string | null;
+	argument_memory_json: string | null;
 };
 
 export function workIntake(db: Database, runId: string): WorkIntake | null {
@@ -78,6 +87,13 @@ export function workIntake(db: Database, runId: string): WorkIntake | null {
 		state: row.state,
 		say: row.say,
 		assignment: row.assignment,
+		...(row.argument_memory_json
+			? {
+					argumentMemory: JSON.parse(
+						row.argument_memory_json,
+					) as ArgumentEvidence,
+				}
+			: {}),
 	};
 }
 
@@ -106,7 +122,7 @@ export function saveWorkIntake(
 			db
 				.query(
 					`UPDATE dialogue_work_intake
- SET run_id=?, plan_json=?, sources_json=?, screen_only=?, state=?, say=?
+ SET run_id=?, plan_json=?, sources_json=?, screen_only=?, state=?, say=?, argument_memory_json=NULL
  WHERE id=? AND run_id=? AND state='waiting'`,
 				)
 				.run(...values, previous.id, previous.runId).changes === 1
@@ -128,11 +144,12 @@ export function finishWorkIntake(
 	result:
 		| { state: "waiting" | "failed"; say: string }
 		| { state: "accepted"; say: string; assignment?: string },
+	argumentMemory?: ArgumentEvidence,
 ) {
 	return (
 		db
 			.query(
-				`UPDATE dialogue_work_intake SET state=?, say=?, assignment=?,
+				`UPDATE dialogue_work_intake SET state=?, say=?, assignment=?, argument_memory_json=?,
  plan_json=CASE
    WHEN ?='waiting' THEN plan_json
    WHEN json_extract(plan_json,'$.kind')='conversation_operation'
@@ -145,10 +162,37 @@ export function finishWorkIntake(
 				result.state,
 				result.say,
 				result.state === "accepted" ? (result.assignment ?? null) : null,
+				argumentMemory ? JSON.stringify(argumentMemory) : null,
 				result.state,
 				runId,
 			).changes === 1
 	);
+}
+
+/** A checkpoint whose derived result can no longer be shown. */
+export function invalidateWorkArgumentMemory(db: Database, runId: string) {
+	db.query(
+		`UPDATE dialogue_work_intake SET state='cancelled', plan_json=NULL, say=NULL, argument_memory_json=NULL
+ WHERE run_id=? AND argument_memory_json IS NOT NULL`,
+	).run(runId);
+}
+
+export function forgetWorkArgumentMemory(
+	db: Database,
+	input: { messageIds: readonly string[]; itemIds?: readonly string[] },
+) {
+	const affected = [
+		...input.messageIds,
+		...(input.itemIds ?? []).map((id) => `memory:${id}`),
+	];
+	if (!affected.length) return;
+	db.query(
+		`UPDATE dialogue_work_intake SET state='cancelled', plan_json=NULL, say=NULL, argument_memory_json=NULL
+ WHERE argument_memory_json IS NOT NULL AND EXISTS (
+   SELECT 1 FROM json_each(argument_memory_json, '$.sources')
+   WHERE value IN (SELECT value FROM json_each(?))
+ )`,
+	).run(JSON.stringify(affected));
 }
 
 export function cancelWorkIntake(db: Database, runId: string) {

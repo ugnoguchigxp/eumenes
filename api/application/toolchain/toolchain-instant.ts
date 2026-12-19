@@ -52,10 +52,23 @@ export function createInstantRouting(deps: {
 				unknown
 			>;
 			if (!adapter.availableInTransaction(db)) return [];
+			const operation = adapter.describe().operations.get(tool.operationId);
+			const fields =
+				operation?.effect === "read" && adapter.instant.prepareMemoryInputs
+					? operation.memoryInputFields
+					: undefined;
+			const properties = json.properties as Record<string, unknown> | undefined;
 			return [
 				{
 					...card,
 					instant: {
+						...(fields?.length &&
+						fields.every((field) => Object.hasOwn(properties ?? {}, field))
+							? {
+									memoryInputFields: fields,
+									memoryInputGuidance: operation?.memoryInputGuidance,
+								}
+							: {}),
 						parameters: json,
 						parse(args) {
 							const parsed = schema.safeParse(args);
@@ -76,10 +89,21 @@ export function createInstantRouting(deps: {
 			if (!adapter?.instant || !adapter.availableInTransaction(db))
 				return undefined;
 			const operation = binding.tools[0]!.operationId;
+			const description = adapter.describe().operations.get(operation);
+			const prepare =
+				description?.effect === "read" && description.memoryInputFields?.length
+					? adapter.instant.prepareMemoryInputs
+					: undefined;
 			const fallback = capabilities
 				.toolchainsInTransaction(db)
 				.find((d) => d.id === binding.fallbackToolchainId);
 			return {
+				...(prepare
+					? {
+							prepareMemoryInputs: (locality, known, signal) =>
+								prepare(operation, locality, known, signal),
+						}
+					: {}),
 				run: (args, signal, context) =>
 					adapter.instant!.run(operation, args, signal, context),
 				fallback:

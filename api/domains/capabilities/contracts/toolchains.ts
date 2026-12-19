@@ -108,6 +108,8 @@ export type ToolchainCard = {
 	 * finds the candidates: the arguments its first-round function takes besides the analysis.
 	 */
 	instant?: {
+		memoryInputFields?: readonly string[];
+		memoryInputGuidance?: string;
 		/** JSON Schema (flat object) of those arguments. */
 		parameters: Record<string, unknown>;
 		/** Check the model's arguments against that schema. */

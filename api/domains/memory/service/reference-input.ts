@@ -49,6 +49,40 @@ function decode(ref: string): Stamp | null {
 	return s;
 }
 
+export const argumentFactSourcePrefix = "argument-fact:";
+
+/** Identifies the message or State item named by a captured source. */
+function referenceTargetOf(
+	ref: string,
+): { kind: "message" | "state"; id: string } | null {
+	try {
+		const stamp = decode(ref);
+		return stamp ? { kind: stamp.kind, id: stamp.id } : null;
+	} catch {
+		return null;
+	}
+}
+
+type ArgumentFactsAllowed = (
+	db: Database,
+	ids: readonly string[],
+) => ReadonlySet<string>;
+
+function revokedArgumentFacts(
+	db: Database,
+	refs: readonly string[],
+	allowed: ArgumentFactsAllowed | undefined,
+) {
+	const ids = refs
+		.filter((ref) => ref.startsWith(argumentFactSourcePrefix))
+		.map((ref) => ref.slice(argumentFactSourcePrefix.length));
+	if (!ids.length) return [];
+	const usable = allowed?.(db, ids);
+	return ids
+		.filter((id) => !usable?.has(id))
+		.map((id) => argumentFactSourcePrefix + id);
+}
+
 /** Public Memory boundary for host provenance, Records and external dependencies; no Agency state. */
 export function createReferenceInputs(deps: {
 	access(db: Database, purpose: string): AccessContext;
@@ -58,6 +92,7 @@ export function createReferenceInputs(deps: {
 	conversation: ConversationService;
 	/** The items with these ids (inactive ones included); ids without an item are left out. */
 	items(db: Database, ids: ReadonlySet<string>): readonly MemoryItemDto[];
+	argumentFactsAllowed?: ArgumentFactsAllowed;
 	now(): number;
 	forgetSeq(db: Database): number;
 	/** The version of what memory's own tables say of a captured input (see `inputGeneration`). */
@@ -221,18 +256,11 @@ export function createReferenceInputs(deps: {
 		): number | null {
 			return deps.nextValidityEnd(db, itemIds, now);
 		},
-		/** What a captured source names (a message or an item), or null for any other reference. */
-		targetOf(ref: string): { kind: "message" | "state"; id: string } | null {
-			try {
-				const stamp = decode(ref);
-				return stamp ? { kind: stamp.kind, id: stamp.id } : null;
-			} catch {
-				return null;
-			}
-		},
+		targetOf: referenceTargetOf,
 		/** Return the individual obsolete versions; unrelated inputs remain usable. */
 		staleInTransaction(db: Database, refs: readonly string[]): string[] {
 			if (!deps.healthy()) throw new Error("memory_unavailable");
+			const revoked = revokedArgumentFacts(db, refs, deps.argumentFactsAllowed);
 			const stamps = refs.flatMap((ref) => {
 				const stamp = decode(ref);
 				return stamp ? [{ ref, stamp }] : [];
@@ -250,9 +278,10 @@ export function createReferenceInputs(deps: {
 				false,
 			);
 			const current = new Set(now.sources);
-			return stamps
-				.filter(({ ref }) => !current.has(ref))
-				.map(({ ref }) => ref);
+			return [
+				...revoked,
+				...stamps.filter(({ ref }) => !current.has(ref)).map(({ ref }) => ref),
+			];
 		},
 		captureRecordInTransaction(
 			db: Database,

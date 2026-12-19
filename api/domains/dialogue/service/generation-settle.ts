@@ -326,7 +326,14 @@ export function createGenerationSettlement(
 				return "stale";
 			const stale = generationStale(deps, tx, input);
 			if (stale)
-				return retryNotAdopted(deps, tx, run, input, claim.payload)
+				return retryNotAdopted(
+					deps,
+					tx,
+					run,
+					input,
+					claim.payload,
+					stale === "memory_stale" && !!input.argumentMemory,
+				)
 					? "applied"
 					: fail(deps, tx, run, stale, input);
 			if (result.operationApplied !== undefined) {

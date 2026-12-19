@@ -251,6 +251,7 @@ export function createTalkWork(turn: Turn) {
 			choice,
 			request,
 			typeof args.diagnosticRef === "string",
+			{ originalRequest: turn.utterance },
 		);
 		if ("step" in filled) {
 			if (filled.step !== "done")

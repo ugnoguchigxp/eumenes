@@ -15,6 +15,11 @@ export type WeatherPlace = {
 };
 export type WeatherAreas = {
 	resolve(place: string, prefecture: string): WeatherPlace | undefined;
+	strict(
+		place: string,
+		prefecture?: string,
+		municipality?: string,
+	): Array<WeatherPlace & { prefecture: string }>;
 	size: number;
 };
 
@@ -165,6 +170,14 @@ export function parseAreas(text: string): WeatherAreas {
 		}
 		municipalities.set(`${code.slice(0, 2)}${name}`, place);
 	}
+	const byMunicipality = new Map<string, Candidate[]>();
+	for (const [code, { name, parent }] of Object.entries(class20s)) {
+		const key = code.slice(0, 5);
+		const entry = { ...area(areaOf15(parent)), name };
+		const found = byMunicipality.get(key) ?? [];
+		if (!found.some((item) => item.id === entry.id)) found.push(entry);
+		byMunicipality.set(key, found);
+	}
 	for (const [code, { name }] of Object.entries(class15s))
 		add(1, name, { ...area(areaOf15(code)), name });
 	for (const id of areaIds) {
@@ -180,6 +193,32 @@ export function parseAreas(text: string): WeatherAreas {
 
 	return {
 		size: areaIds.length,
+		strict(place, prefecture, municipality) {
+			const keys = [...new Set([normal(place), bare(place)])];
+			const found = municipality
+				? (byMunicipality.get(municipality) ?? [])
+				: levels
+						.flatMap(
+							(level) =>
+								keys
+									.map((key) => level.get(key))
+									.find((entries) => entries?.length) ?? [],
+						)
+						.filter(
+							(entry) =>
+								!prefecture || bare(entry.prefecture) === bare(prefecture),
+						);
+			return [
+				...new Map(
+					found
+						.filter(
+							(entry) =>
+								!prefecture || bare(entry.prefecture) === bare(prefecture),
+						)
+						.map((entry) => [`${entry.id}:${entry.name}`, entry]),
+				).values(),
+			];
+		},
 		resolve(place, prefecture) {
 			const keys = [...new Set([normal(place), bare(place)])];
 			const pref = bare(prefecture);

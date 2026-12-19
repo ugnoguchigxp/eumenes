@@ -4,9 +4,11 @@ import { getLogger } from "../../infrastructure/logger";
 import { readBounded } from "../../infrastructure/bounded-read";
 import { waitForShared } from "../../infrastructure/wait-for-shared";
 import type { WeatherAreas } from "./weather-areas";
+import { loadWeatherTowns, type WeatherTowns } from "./weather-towns";
 
 export const WEATHER_ADAPTER_REF = "adapter:weather@1";
 const FORECAST = "weather.forecast";
+const CONTEXT_FORECAST = "weather.forecast.context";
 const INPUT_SCHEMA = "builtin:weatherPlace";
 
 const log = getLogger("weather");
@@ -32,6 +34,16 @@ export const describeWeatherAdapter = () => ({
 	owner: "weather",
 	operations: new Map([
 		[FORECAST, { inputSchemaRef: INPUT_SCHEMA, effect: "read" as const }],
+		[
+			CONTEXT_FORECAST,
+			{
+				inputSchemaRef: INPUT_SCHEMA,
+				effect: "read" as const,
+				memoryInputFields: ["place", "prefecture"],
+				memoryInputGuidance:
+					"日単位の天気では、今回の行き先が示されていればそこを調べます。日常の外出に先立つ天気の依頼で行き先が示されていなければ、現在の住まいの地域を対象にします。現在の居住地域の記録が一つなら、その記録の町名を使います。",
+			},
+		],
 	]),
 	queries: new Set<string>(),
 	inputAdapters: new Map(),
@@ -95,7 +107,11 @@ async function load(
  * removes the candidate during the retry interval.
  */
 export function createWeatherAdapter(
-	options: { fetch?: typeof fetch; now?: () => number } = {},
+	options: {
+		fetch?: typeof fetch;
+		now?: () => number;
+		towns?: () => Promise<WeatherTowns>;
+	} = {},
 ): DomainAdapter & { maintain(): Promise<void> } {
 	const fetcher = options.fetch ?? fetch;
 	const now = options.now ?? Date.now;
@@ -158,8 +174,43 @@ export function createWeatherAdapter(
 		sourceInTransaction: () => null,
 		targetInput: () => ({}),
 		instant: {
+			async prepareMemoryInputs(operation, locality, known, signal) {
+				if (operation !== CONTEXT_FORECAST) return null;
+				const prefecture =
+					typeof known.prefecture === "string" ? known.prefecture : undefined;
+				await waitForShared(maintain(), signal);
+				if (!areas) return null;
+				let candidates = areas.strict(locality, prefecture);
+				if (!candidates.length) {
+					try {
+						const towns = await waitForShared(
+							(options.towns ?? loadWeatherTowns)(),
+							signal,
+						);
+						candidates = towns
+							.resolve(locality, prefecture)
+							.flatMap((town) =>
+								areas!.strict(town.city, town.prefecture, town.code),
+							);
+					} catch {
+						signal.throwIfAborted();
+						log.warn("weather.town_index_unavailable", {
+							reason: "weather_town_index_unavailable",
+						});
+						return null;
+					}
+				}
+				const [place] = candidates;
+				if (
+					!place ||
+					candidates.length !== 1 ||
+					areas.resolve(place.name, place.prefecture)?.id !== place.id
+				)
+					return null;
+				return { place: place.name, prefecture: place.prefecture };
+			},
 			async run(operationName, input, signal, context): Promise<InstantResult> {
-				if (operationName !== FORECAST)
+				if (operationName !== FORECAST && operationName !== CONTEXT_FORECAST)
 					return { ok: false, code: "unsupported_operation" };
 				const parsed = weatherPlace.safeParse(input);
 				if (!parsed.success) return { ok: false, code: "invalid_input" };

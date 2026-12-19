@@ -306,3 +306,302 @@ test("a spoken weather request is read as the answer, with no notice before it",
 		await h.close();
 	}
 });
+
+const localWeather = "今日の天気教えてよ。";
+const earlierRun = "さて、ジョギングしてきますかね。";
+const forecastToday =
+	"今日（10/18）の鎌倉市は晴れ、最高24℃、降水確率は最大0%です（神奈川県東部の予報・5時発表）。";
+
+async function rememberLocality(
+	h: Awaited<ReturnType<typeof harness>>,
+	text: string,
+	key: string,
+) {
+	const messageId = crypto.randomUUID();
+	await h.conversation.append({
+		id: messageId,
+		conversationId: "memory-source",
+		role: "user",
+		text,
+		createdAt: new Date().toISOString(),
+		runId: null,
+	});
+	const [saved] = await h.store.write((db) =>
+		h.memory!.applyCurationInTransaction(db, {
+			conversationId: "memory-source",
+			items: [
+				{
+					op: "remember",
+					kind: "personal_fact",
+					key,
+					text,
+					messageId,
+					quote: text,
+				},
+			],
+		}),
+	);
+	expect(saved?.status).toBe("applied");
+	return h.memory!.list().find((item) => item.text === text)!;
+}
+
+function localWeatherHarness(
+	route: "intake" | "talk",
+	scenario: {
+		missing?: boolean;
+		override?: "forged" | "unknown" | "overwriting";
+		beforeForecast?: () => Promise<void>;
+		unavailable?: () => boolean;
+	} = {},
+) {
+	const phases: string[] = [];
+	const service = weatherFetch();
+	const h = harness({
+		weather: {
+			fetch: (async (input, init) => {
+				const response = await service.fetch(input, init);
+				if (String(input).includes("/city/")) await scenario.beforeForecast?.();
+				return response;
+			}) as typeof fetch,
+		},
+		memory: true,
+		voiceText: localWeather,
+		...(route === "intake"
+			? {
+					agency: {
+						servesRepliesInTransaction: () => true,
+						assign() {
+							throw new Error("unexpected_assignment");
+						},
+						assignWorkInTransaction() {
+							throw new Error("unexpected_assignment");
+						},
+					},
+				}
+			: {}),
+		firstRound(_tools, question, messages) {
+			if (question !== localWeather) return { text: "いってらっしゃい。" };
+			return searchThenDelegate(isWeather, localWeather)(messages);
+		},
+		structuredResponse(messages) {
+			if (choiceRound(messages) === "request") {
+				const content = messages.at(-1)!.content;
+				if (!content.includes("変更しない入力")) {
+					phases.push("lookup");
+					expect(content).not.toContain("七里ヶ浜に住んでいる");
+					return {
+						choice: "lookup_memory",
+						query: "住んでいる地域",
+						knownInputs: { day: "today" },
+					};
+				}
+				phases.push("resolve");
+				if (scenario.missing || scenario.unavailable?.())
+					return { choice: "ask", say: "どの地域の予報を見ますか？" };
+				expect(content).toContain("引っ越す前");
+				const fact = content.match(/(fact_\d+) .*七里ヶ浜に住んでいる/)?.[1];
+				expect(fact).toBeDefined();
+				return {
+					choice: "use_memory",
+					memoryRef: scenario.override === "unknown" ? "fact_999" : fact,
+					quote: scenario.override === "forged" ? "札幌" : "七里ヶ浜",
+					...(scenario.override === "overwriting"
+						? { knownInputs: { day: "tomorrow" } }
+						: {}),
+				};
+			}
+			if (route !== "intake") return undefined;
+			const intake = JSON.parse(messages.at(-1)!.content);
+			return intake.user === localWeather
+				? {
+						choice: "execute",
+						kind: "feature",
+						query: "weather.forecast",
+						basis: "user",
+						authority: localWeather,
+						request: localWeather,
+					}
+				: { choice: "reply" };
+		},
+	});
+	return { h, service, phases };
+}
+
+async function submitText(
+	h: Awaited<ReturnType<typeof harness>>,
+	text: string,
+) {
+	const run = await h.dialogue.submit({
+		requestId: crypto.randomUUID(),
+		conversationId: "main",
+		text,
+	});
+	await h.dialogue.waitForTerminal(run.id, { timeoutMs: 5000 });
+	return run.id;
+}
+
+test.each(["intake", "talk"] as const)(
+	"%s resolves the town in memory before asking and fetches just its forecast area",
+	async (route) => {
+		const fixture = localWeatherHarness(route);
+		const h = await fixture.h;
+		try {
+			const current = await rememberLocality(
+				h,
+				"七里ヶ浜に住んでいる。",
+				"residence.current",
+			);
+			await rememberLocality(
+				h,
+				"引っ越す前は深沢に住んでいると話した。",
+				"residence.past",
+			);
+			await submitText(h, earlierRun);
+			const runId = await submitText(h, localWeather);
+			expect(h.dialogue.answerText(runId)).toBe(forecastToday);
+			expect(fixture.phases).toEqual(["lookup", "resolve"]);
+			expect(
+				fixture.service.urls.filter((url) => url.includes("/city/")),
+			).toEqual(["https://weather.tsukumijima.net/api/forecast/city/140010"]);
+			expect(
+				h.store.read((db) => h.routing.usageOfRunInTransaction?.(db, runId))
+					?.request ?? null,
+			).toBeNull();
+			const evidence = h.store.read((db) =>
+				h.memory!.referenceInputs.readRunInTransaction(db, runId),
+			);
+			expect(evidence?.sources).toContain(`memory:${current.id}`);
+			const answer = h.conversation.get("main").messages.at(-1)!;
+			const exchanges = h.store.read(
+				(db) =>
+					h.conversation.input.utterancesByMessageIdsInTransaction(db, "main", [
+						answer.id,
+					])[0]?.toolCalls,
+			);
+			expect(
+				exchanges?.some(
+					({ name }) => name === "delegate" || name === "read_memory",
+				) ?? false,
+			).toBe(false);
+		} finally {
+			await h.close();
+		}
+	},
+);
+
+test.each(["forged", "unknown", "overwriting"] as const)(
+	"rejects %s memory-derived weather inputs before any forecast request",
+	async (override) => {
+		const fixture = localWeatherHarness("intake", { override });
+		const h = await fixture.h;
+		try {
+			await rememberLocality(h, "七里ヶ浜に住んでいる。", "residence.current");
+			await rememberLocality(
+				h,
+				"引っ越す前は深沢に住んでいると話した。",
+				"residence.past",
+			);
+			const runId = await submitText(h, localWeather);
+			expect(h.dialogue.answerText(runId)).not.toBe(forecastToday);
+			expect(
+				fixture.service.urls.filter((url) => url.includes("/city/")),
+			).toEqual([]);
+			expect(fixture.phases).toEqual(["lookup", "resolve"]);
+		} finally {
+			await h.close();
+		}
+	},
+);
+
+test("asks once when no personal fact matches the weather location", async () => {
+	const fixture = localWeatherHarness("intake", { missing: true });
+	const h = await fixture.h;
+	try {
+		const runId = await submitText(h, localWeather);
+		expect(h.dialogue.answerText(runId)).toBe("どの地域の予報を見ますか？");
+		expect(fixture.phases).toEqual(["lookup", "resolve"]);
+		expect(fixture.service.urls).toEqual([]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("a memory withdrawn during forecast acquisition cannot become the answer", async () => {
+	let invalidated = false;
+	let withdraw: () => Promise<unknown>;
+	const fixture = localWeatherHarness("intake", {
+		unavailable: () => invalidated,
+		async beforeForecast() {
+			if (invalidated) return;
+			invalidated = true;
+			await withdraw();
+		},
+	});
+	const h = await fixture.h;
+	try {
+		const item = await rememberLocality(
+			h,
+			"七里ヶ浜に住んでいる。",
+			"residence.current",
+		);
+		await rememberLocality(
+			h,
+			"引っ越す前は深沢に住んでいると話した。",
+			"residence.past",
+		);
+		withdraw = () =>
+			h.memory!.maintenance.apply({
+				conversationId: "main",
+				active: false,
+				refs: [{ kind: "state", id: item.id, revision: item.revision }],
+			});
+		const run = await submitText(h, localWeather);
+		expect(invalidated).toBe(true);
+		expect(h.dialogue.answerText(run) ?? "").not.toContain("鎌倉市");
+		expect(
+			h.store.read((db) => h.routing.usageOfRunInTransaction?.(db, run))
+				?.outcome,
+		).not.toBe("completed");
+		expect(
+			fixture.service.urls.filter((url) => url.includes("/city/")),
+		).toHaveLength(1);
+	} finally {
+		await h.close();
+	}
+});
+
+test("the voice path commits the forecast from a town-only memory without a question", async () => {
+	const fixture = localWeatherHarness("intake");
+	const h = await fixture.h;
+	try {
+		await rememberLocality(h, "七里ヶ浜に住んでいる。", "residence.current");
+		await rememberLocality(
+			h,
+			"引っ越す前は深沢に住んでいると話した。",
+			"residence.past",
+		);
+		await submitText(h, earlierRun);
+		const session = crypto.randomUUID();
+		const utterance = crypto.randomUUID();
+		const wav = new Uint8Array(48);
+		wav.set(new TextEncoder().encode("RIFF"));
+		wav.set(new TextEncoder().encode("WAVE"), 8);
+		h.voice.start(session, 1);
+		await h.voice.accept(session, 1, 1, utterance, wav);
+		await waitFor(() => h.voice.get(utterance)?.status === "input_ready");
+		await h.voice.commit(utterance, h.voice.get(utterance)!.revision);
+		await waitFor(() => h.voice.get(utterance)?.status === "ready", {
+			timeout: 5000,
+		});
+		expect(h.dialogue.answerText(h.voice.get(utterance)!.runId!)).toBe(
+			forecastToday,
+		);
+		expect(h.spoken.join("")).toBe(forecastToday);
+		expect(fixture.phases).toEqual(["lookup", "resolve"]);
+		expect(
+			fixture.service.urls.filter((url) => url.includes("/city/")),
+		).toHaveLength(1);
+	} finally {
+		await h.close();
+	}
+});

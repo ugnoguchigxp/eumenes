@@ -19,7 +19,7 @@
 		{
 			"kind": "skill",
 			"id": "weather.forecast",
-			"revision": 2,
+			"revision": 3,
 			"title": "天気予報の即答の手順",
 			"summary": "場所と日の書き方、答える範囲、回答文の形",
 			"aliases": [],
@@ -27,12 +27,12 @@
 			"useWhen": [],
 			"avoidWhen": [],
 			"dependencies": [],
-			"body": "場所（place・prefecture）: placeには依頼の地名をそのまま書く（例: 鎌倉、横浜、湘南、北海道）。市区町村・地域・都道府県のどれでもよい。prefectureにはその地名がある都道府県を書く（例: 鎌倉なら神奈川県）。予報の区域はhostが地名から決める。\n日（day）: 今日はtoday、明日はtomorrow、明後日はday_after。今日から数えて3日目までが対象。\n対象外: 3日より先の予報、時刻ごとの予報、現在の気温・降水量・風、過去の天気、台風・警報・注意報の詳細は答えられない。これらは選ばず、Web調査を使う。\n回答文: 「明日（10/19）の鎌倉市は曇時々晴、最高26℃・最低19℃、降水確率は最大20%です（神奈川県東部の予報・5時発表）。」の形で、依頼の地名を主語にし、予報にある値だけを順に述べ、予報の区域と発表時刻を添える。値のない項目は省く。地名から区域が決まらないときは、同じ依頼をWeb調査に切り替える。"
+			"body": "場所（place・prefecture）: placeには依頼の地名をそのまま書く（例: 鎌倉、横浜、湘南、北海道）。市区町村・地域・都道府県のどれでもよい。prefectureにはその地名がある都道府県を書く（例: 鎌倉なら神奈川県）。予報の区域はhostが地名から決める。\n日（day）: 今日はtoday、明日はtomorrow、明後日はday_after。今日から数えて3日目までが対象。\n対象外: 3日より先の予報、時刻ごとの予報、現在の気温・降水量・風、過去の天気、台風・警報・注意報の詳細は答えられない。これらは選ばず、Web調査を使う。\n回答文: 「明日（10/19）の鎌倉市は曇時々晴、最高26℃・最低19℃、降水確率は最大20%です（神奈川県東部の予報・5時発表）。」の形で、依頼の地名を主語にし、予報にある値だけを順に述べ、予報の区域と発表時刻を添える。値のない項目は省く。地名から区域が決まらないときは、同じ依頼をWeb調査に切り替える。\nこの付近の予報で地域が省かれた場合は、今回の行き先、会話で確認した地域、現在の居住地域の順に今回の対象を確かめる。足りない場所は記憶から調べられる。検索語は「住んでいる地域」のように、必要な事実を表す言葉で書く。"
 		},
 		{
 			"kind": "tool",
 			"id": "weather.forecast",
-			"revision": 3,
+			"revision": 4,
 			"title": "天気予報の取得",
 			"summary": "指定した地名と日の予報を取得して回答文にする（読み取り専用）",
 			"aliases": [],
@@ -46,7 +46,7 @@
 		{
 			"kind": "package",
 			"id": "weather.forecast",
-			"revision": 3,
+			"revision": 4,
 			"title": "天気予報の即答",
 			"summary": "今日・明日・明後日の天気を、気象庁の予報から即答する",
 			"aliases": ["天気予報"],
@@ -58,21 +58,21 @@
 			],
 			"dependencies": [
 				"profile:weather.forecast@1",
-				"skill:weather.forecast@2",
-				"tool:weather.forecast@3"
+				"skill:weather.forecast@3",
+				"tool:weather.forecast@4"
 			],
 			"backend": "weather",
 			"schemaKey": "weatherPlace",
 			"profileRevisionId": "profile:weather.forecast@1",
-			"requiredSkillRevisionIds": ["skill:weather.forecast@2"],
-			"toolRevisionIds": ["tool:weather.forecast@3"]
+			"requiredSkillRevisionIds": ["skill:weather.forecast@3"],
+			"toolRevisionIds": ["tool:weather.forecast@4"]
 		},
 		{
 			"kind": "toolchain",
 			"id": "weather.forecast",
-			"revision": 4,
+			"revision": 5,
 			"title": "天気予報",
-			"summary": "今日・明日・明後日の日単位の天気予報を、地名から取得して即答する（天気・最高最低気温・降水確率）。朝や夜など時間帯を指定した予報、時刻別の予報、実況、期間外の予報はWeb調査に頼む。",
+			"summary": "今日・明日・明後日の日単位の天気予報を、地名から取得して即答する（天気・最高最低気温・降水確率）。朝や夜など時間帯を指定した予報、時刻別の予報、実況、期間外の予報はWeb調査に頼む。 場所が省略され、近所の天気を尋ねているときは、現在の居住地域を記憶から調べられる。",
 			"aliases": ["天気予報"],
 			"tags": ["work-intake"],
 			"useWhen": [
@@ -86,7 +86,7 @@
 				"「今の気温」「現在の降水量」など現在の観測値を質問している",
 				"過去の天気や、台風・警報・注意報の詳細を質問している"
 			],
-			"dependencies": ["package:weather.forecast@3"],
+			"dependencies": ["package:weather.forecast@4"],
 			"examples": [
 				"今日の天気を教えて",
 				"明日の横浜の天気は？",
@@ -95,9 +95,9 @@
 				"鎌倉の明日の天気と気温を教えて",
 				"明日は？"
 			],
-			"packageRevisionId": "package:weather.forecast@3",
+			"packageRevisionId": "package:weather.forecast@4",
 			"redirects": [],
-			"bindingRevisionId": "binding:weather.forecast@4",
+			"bindingRevisionId": "binding:weather.forecast@5",
 			"functionName": "weather_forecast"
 		}
 	],
@@ -105,14 +105,14 @@
 		{
 			"kind": "binding",
 			"id": "weather.forecast",
-			"revision": 4,
+			"revision": 5,
 			"execution": "instant",
 			"adapterRef": "adapter:weather@1",
 			"availabilityRef": "availability:weather@1",
 			"tools": [
 				{
-					"toolRevisionId": "tool:weather.forecast@3",
-					"operationId": "weather.forecast",
+					"toolRevisionId": "tool:weather.forecast@4",
+					"operationId": "weather.forecast.context",
 					"inputSchemaRef": "builtin:weatherPlace"
 				}
 			]

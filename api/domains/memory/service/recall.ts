@@ -22,6 +22,7 @@ export function createRecall(deps: { windows: ContextWindowStore }) {
 	function recallInTransaction(
 		db: Database,
 		input: MemoryRecallInput,
+		eligible?: (item: ProfileItem) => boolean,
 	): MemoryRecallResult {
 		const { items, docs } = windows.currentItemsInTransaction(db);
 		const terms = queryTerms(input.text);
@@ -30,6 +31,7 @@ export function createRecall(deps: { windows: ContextWindowStore }) {
 		const limit = Math.max(1, Math.min(MAX_LIMIT, Math.trunc(input.limit)));
 		const matched: { item: ProfileItem; score: number }[] = [];
 		for (const item of items) {
+			if (eligible && !eligible(item)) continue;
 			const shown = input.shown.has(item.id);
 			if (shown && input.omitShown) continue;
 			const score = ranked ? scoreOf(terms, docs.get(item.id) ?? "") : 0;

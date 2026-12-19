@@ -272,7 +272,13 @@ export function answered(
 	// is that one's decision with its request.
 	const used = x.state.instant ?? x.state.read;
 	const chosen = used
-		? { card: used.card, request: JSON.stringify(used.inputs) }
+		? {
+				card: used.card,
+				request:
+					used === x.state.instant && input.argumentMemory
+						? undefined
+						: JSON.stringify(used.inputs),
+			}
 		: x.state.assigned;
 	return {
 		conversationId: input.conversationId,

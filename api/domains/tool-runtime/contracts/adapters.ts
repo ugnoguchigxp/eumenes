@@ -322,6 +322,13 @@ export type InstantContext = {
  * any transaction, so it may use the network.
  */
 export interface InstantAdapter {
+	/** Resolve quoted context into the registered fields without invoking the operation. */
+	prepareMemoryInputs?(
+		operationName: string,
+		locality: string,
+		known: Readonly<Record<string, unknown>>,
+		signal: AbortSignal,
+	): Promise<Record<string, unknown> | null>;
 	/** Answer one validated call. Never throws for a failure of the service it asks. */
 	run(
 		operationName: string,
@@ -404,6 +411,8 @@ export interface DomainAdapter {
 			{
 				inputSchemaRef: string;
 				effect: "read" | "write";
+				memoryInputFields?: readonly string[];
+				memoryInputGuidance?: string;
 				/** Independent new output only; never modify, publish or send. */ autonomy?: "create";
 			}
 		>;

@@ -185,6 +185,11 @@ export interface ToolchainRoutingPort {
  * the arguments, and the toolchain the request goes to when the adapter cannot answer.
  */
 export type InstantRun = {
+	prepareMemoryInputs?: (
+		locality: string,
+		known: Readonly<Record<string, unknown>>,
+		signal: AbortSignal,
+	) => Promise<Record<string, unknown> | null>;
 	/** The answer sentence or a safe failure code. Rejects when the call is no longer authorized. */
 	run(
 		args: Record<string, unknown>,

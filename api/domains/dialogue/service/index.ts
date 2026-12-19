@@ -1,7 +1,11 @@
 import { createInitiativeService } from "./initiative";
 import { createScreenPresence, screenPorts } from "./screen-presence";
 import { clearOffersFromMessage } from "../repository/search-offers";
-import { forgetWorkIntake, workIntake } from "../repository/work-intake";
+import {
+	forgetWorkArgumentMemory,
+	forgetWorkIntake,
+	workIntake,
+} from "../repository/work-intake";
 import {
 	registerGeneratedImageObservation,
 	type GeneratedImagePort,
@@ -106,6 +110,7 @@ function registerCorrectionHook(deps: DialogueDeps) {
 	deps.conversation.addCorrectHook?.((db, messageId, at) => {
 		clearOffersFromMessage(db, messageId);
 		forgetWorkIntake(db, [messageId]);
+		forgetWorkArgumentMemory(db, { messageIds: [messageId] });
 		const found = deps.conversation.messageInTransaction(db, messageId);
 		if (!found) return;
 		const { message } = found;
@@ -136,6 +141,7 @@ function registerChangeHooks(deps: DialogueDeps) {
 	deps.conversation.addRetractHook?.((db, messageId) => {
 		clearOffersFromMessage(db, messageId);
 		forgetWorkIntake(db, [messageId]);
+		forgetWorkArgumentMemory(db, { messageIds: [messageId] });
 		deps.contextInputs?.invalidate();
 	});
 	registerForgetHook(deps);
@@ -151,6 +157,7 @@ function registerForgetHook(deps: DialogueDeps) {
 		deps.contextInputs?.invalidate();
 		forgetCollaborationState(db, purge.messageIds);
 		forgetWorkIntake(db, purge.messageIds);
+		forgetWorkArgumentMemory(db, purge);
 		forgetObservations(db, purge.messageIds);
 		releaseHiddenMessages(db, purge.messageIds);
 		const changed = retractForgottenInput(deps, db, purge);
