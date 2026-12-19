@@ -7,6 +7,7 @@ import {
 	type Object3D,
 	type Scene,
 	type Vector3,
+	type WebGLProgramParametersWithUniforms,
 	type WebGLRenderer,
 } from "three";
 import {
@@ -73,6 +74,37 @@ export type AvatarShadingController = ((shading?: AvatarShaderId) => void) & {
 	): string;
 };
 
+type CompileHook = Material["onBeforeCompile"];
+
+function preserveProgramUniforms() {
+	const uniformsByMaterial = new WeakMap<
+		Material,
+		WebGLProgramParametersWithUniforms["uniforms"]
+	>();
+	const hooks = new WeakMap<CompileHook, CompileHook>();
+	return (compile: CompileHook) => {
+		const existing = hooks.get(compile);
+		if (existing) return existing;
+
+		const wrapped: CompileHook = function (this: Material, shader, renderer) {
+			compile.call(this, shader, renderer);
+			// Three caches programs by variant but stores one uniforms table per
+			// material. Keep uniforms needed when an older variant renders again.
+			const uniforms = uniformsByMaterial.get(this);
+			if (uniforms) {
+				Object.assign(uniforms, shader.uniforms);
+				shader.uniforms = uniforms;
+			} else {
+				uniformsByMaterial.set(this, shader.uniforms);
+			}
+		};
+		// Three's default customProgramCacheKey uses onBeforeCompile.toString().
+		wrapped.toString = () => compile.toString();
+		hooks.set(compile, wrapped);
+		return wrapped;
+	};
+}
+
 /** Orchestrates runtime switching across registered GLB avatar shader plugins. */
 export function createAvatarShading(
 	model: Object3D,
@@ -132,10 +164,24 @@ export function createAvatarShading(
 		moodUniforms.uAvatarWarmth.value = warmth;
 	};
 	setShading.resolve = resolve;
+	const cacheUniforms = preserveProgramUniforms();
+	const compileHooks = new Map<Material, CompileHook>();
 	setShading.render = (args: AvatarShaderRenderArgs) => {
-		const active = sessions.get(currentId);
-		if (active?.render) active.render(args);
-		else args.renderer.render(args.scene, args.camera);
+		for (const material of materials.keys()) {
+			const compile = material.onBeforeCompile;
+			compileHooks.set(material, compile);
+			material.onBeforeCompile = cacheUniforms(compile);
+		}
+		try {
+			const active = sessions.get(currentId);
+			if (active?.render) active.render(args);
+			else args.renderer.render(args.scene, args.camera);
+		} finally {
+			for (const [material, compile] of compileHooks) {
+				material.onBeforeCompile = compile;
+			}
+			compileHooks.clear();
+		}
 	};
 	setShading.resize = (width: number, height: number) => {
 		for (const session of sessions.values()) session.resize?.(width, height);

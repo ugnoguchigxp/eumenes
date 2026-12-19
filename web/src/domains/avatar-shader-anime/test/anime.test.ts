@@ -61,7 +61,7 @@ test("anime shading switches each shared physical material once and restores the
 	const root = new Group();
 	const skin = new MeshPhysicalMaterial({ name: "skin" });
 	const other = new MeshPhysicalMaterial({
-		name: "Midnight  |  continuous complexion",
+		name: "27  |  Skin • painted",
 	});
 	const iris = new MeshPhysicalMaterial({ name: "deep_Iris" });
 	const cloth = new MeshPhysicalMaterial({ name: "navy" });

@@ -303,6 +303,55 @@ test("GLSL helpers inject bind position, maid nose, shadow mask, and replace PBR
 	expect(result).toContain("#include <colorspace_fragment>");
 });
 
+test("compiling another avatar shader preserves live uniforms for cached programs", () => {
+	const scene = new Scene();
+	const material = new MeshPhysicalMaterial();
+	scene.add(new Mesh(new BoxGeometry(), material));
+	const setShading = createAvatarShading(scene, [
+		{
+			id: DEFAULT_AVATAR_SHADER_ID,
+			label: "標準",
+			createSession: () => ({ activate() {}, deactivate() {} }),
+		},
+	]);
+	const renderer = { render: vi.fn() } as unknown as WebGLRenderer;
+	const camera = new OrthographicCamera();
+	const backdrop = { value: 0.2 };
+	const zoom = { value: 0.4 };
+
+	function compile(hook: MeshPhysicalMaterial["onBeforeCompile"]) {
+		material.onBeforeCompile = hook;
+		const programKey = material.customProgramCacheKey();
+		const shader = { uniforms: {} } as Parameters<typeof hook>[0];
+		vi.mocked(renderer.render).mockImplementationOnce(() => {
+			expect(material.customProgramCacheKey()).toBe(programKey);
+			material.onBeforeCompile(shader, renderer);
+		});
+		setShading.render({
+			renderer,
+			scene,
+			camera,
+			time: 0,
+			pulse: 0,
+			warmth: 0,
+			zoom: 1,
+		});
+		expect(material.onBeforeCompile).toBe(hook);
+		return shader.uniforms;
+	}
+
+	const manga = compile((shader) => {
+		shader.uniforms.uMangaZoom = zoom;
+	});
+	const standard = compile((shader) => {
+		shader.uniforms.uBackdrop = backdrop;
+	});
+	zoom.value = 0.9;
+	expect(standard).toBe(manga);
+	expect(standard.uMangaZoom?.value).toBe(0.9);
+	expect(standard.uBackdrop).toBe(backdrop);
+});
+
 test("createAvatarShading delegates render, resize, and dispose hooks and falls back to renderer.render", () => {
 	const root = new Group();
 	const scene = new Scene();
