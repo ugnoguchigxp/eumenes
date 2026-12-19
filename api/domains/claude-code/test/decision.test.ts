@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
-import { decisionSchema, type Host, type Work } from "../contracts";
+import { decisionSchema, type Decision, type Work } from "../contracts";
 import { decide } from "../decision";
 import { worksDevelopmentSource } from "../works-result";
 
@@ -130,8 +130,8 @@ test("Works completion decisions receive the reference and outcome of each regis
 			],
 		},
 	};
-	const host = { works: { sourceRevision: () => "verified-preview" } } as Host;
-	const decision = {
+	const host = { works: { sourceRevision: () => "verified-preview" } };
+	const decision: Extract<Decision, { action: "finish" }> = {
 		action: "finish",
 		status: "completed",
 		summary: "背景色を変更しました。",
@@ -139,11 +139,9 @@ test("Works completion decisions receive the reference and outcome of each regis
 		fulfilled: [],
 		missing: [],
 		refs: ["execution-1:3", "execution-1:4"],
-	} as const;
+	};
 	expect(subject.executionId).toBeNull();
-	expect(
-		worksDevelopmentSource(host, subject, { ...decision, refs: [...decision.refs], fulfilled: [], missing: [] }, true),
-	).toMatchObject({
+	expect(worksDevelopmentSource(host, subject, decision, true)).toMatchObject({
 		attemptId: "execution-1",
 		projectId: "work",
 		targetRevision: "verified-preview",

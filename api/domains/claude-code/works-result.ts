@@ -27,7 +27,7 @@ export function worksChecksPassed(work: Work) {
 	);
 }
 export function worksDevelopmentSource(
-	host: Host,
+	host: { works?: Pick<NonNullable<Host["works"]>, "sourceRevision"> },
 	work: Work,
 	decision: Extract<Decision, { action: "finish" }>,
 	verified: boolean,
