@@ -1,7 +1,7 @@
 import { SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
 
 export const clayAccent =
-	/^(gold|champ|Buckle • brass|gem|glow_Ruby|milk$|horn$|edge$|patent$|calf$|sole$|welted$|toe$)/;
+	/^(Gold • |Pin • |Buttons • |Shoes • |gold|champ|Buckle • brass|gem|glow_Ruby|milk$|horn$|edge$|patent$|calf$|sole$|welted$|toe$)/;
 
 // Sample in millimetres on the undeformed mesh; many avatar parts have no UVs,
 // so hand-kneaded undulations and fine clay grain stay anchored across poses.

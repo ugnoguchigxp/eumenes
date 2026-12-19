@@ -126,7 +126,7 @@ test("bundled GLBs satisfy nose-threshold and material-classification invariants
 	);
 	const skinIds = new Set(
 		maid.materials
-			.map((m, i) => (m.name === "skin" ? i : -1))
+			.map((m, i) => (classifyAvatarMaterial(m.name) === "maid-skin" ? i : -1))
 			.filter((i) => i >= 0),
 	);
 	expect(skinIds.size).toBeGreaterThan(0);
@@ -136,6 +136,7 @@ test("bundled GLBs satisfy nose-threshold and material-classification invariants
 		for (const prim of mesh.primitives) {
 			if (prim.material === undefined || !skinIds.has(prim.material)) continue;
 			const acc = maid.accessors[prim.attributes.POSITION!]!;
+			expect(acc.componentType).toBe(5126);
 			const bufferView = maid.bufferViews[acc.bufferView]!;
 			const compressed = bufferView.extensions?.EXT_meshopt_compression;
 			let bytes: Uint8Array;
@@ -188,9 +189,24 @@ test("bundled GLBs satisfy nose-threshold and material-classification invariants
 		expect(material, label).toBeDefined();
 		expect(classifyAvatarMaterial(material!.name)).toBe(part);
 	}
-	for (const m of maid.materials) {
-		if (/(rimskin|snow|ice|_Lustre)|^nail$/.test(m.name))
-			expect(classifyAvatarMaterial(m.name)).toBeDefined();
+	for (const [label, part] of [
+		["Porcelain • blush & rose", "maid-skin"],
+		["Porcelain • skin", "skin"],
+		["Lashes • sepia", "skin-accent"],
+		["Lip edge • muted rosewood", "skin-accent"],
+		["Iris • hand-coloured sapphire", "eye"],
+		["Sclera • gradient", "eye"],
+		["Pearl lights", "eye"],
+		["Milk tea • chestnut", "hair"],
+		["Bob • pink lining", "hair"],
+		["Hair • rose gold", "hair"],
+		["Dress • deep piping", "detail"],
+	] as const) {
+		expect(
+			maid.materials.some((m) => m.name === label),
+			label,
+		).toBe(true);
+		expect(classifyAvatarMaterial(label)).toBe(part);
 	}
 });
 

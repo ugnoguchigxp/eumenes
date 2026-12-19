@@ -47,7 +47,8 @@ void main() {
 
 const trackerFragmentShader = /* glsl */ `
 void main() {
-	discard;
+	// WebGL requires a colour output even for the offscreen tracker point.
+	gl_FragColor = vec4(0.0);
 }
 `;
 
@@ -141,6 +142,7 @@ export function addMangaTracker(
 	const material = new ShaderMaterial({
 		vertexShader: trackerVertexShader,
 		fragmentShader: trackerFragmentShader,
+		colorWrite: false,
 		depthWrite: false,
 		depthTest: false,
 	});

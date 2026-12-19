@@ -21,7 +21,8 @@ export function observeAvatar() {
 		this.traverse((node) => {
 			if (node.name === "Head_JNT") head = node.rotation.x;
 			if (!(node instanceof Mesh)) return;
-			const index = node.morphTargetDictionary?.ParamMouthOpenY;
+			const dict = node.morphTargetDictionary;
+			const index = dict?.Talk ?? dict?.ParamMouthOpenY;
 			if (index !== undefined) mouthOpen = node.morphTargetInfluences?.[index];
 		});
 		before.apply(this, args);

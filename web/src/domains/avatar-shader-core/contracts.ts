@@ -20,14 +20,31 @@ const PART_DEFINES: Record<AvatarMaterialPart, string> = {
 	detail: "AVATAR_PART_DETAIL",
 };
 
-/** Material names belong to the two bundled exports, just as in bake-avatar.py. */
+/** Material names belong to the bundled exports. */
 export function classifyAvatarMaterial(
 	name: string,
 ): AvatarMaterialPart | undefined {
-	if (name === "skin") return "maid-skin";
+	if (name === "skin" || name === "Porcelain • blush & rose")
+		return "maid-skin";
 	const label = name.replace(/^\d+[a-z]?(?:\.\d+)?  \|  /, "");
-	if (/^(skin|肌|Skin • painted|Ear$|Auricle  \|  soft cartilage)/.test(label))
+	if (
+		/^(Porcelain • skin|skin|肌|Skin • painted|Ear$|Auricle  \|  soft cartilage)/.test(
+			label,
+		)
+	)
 		return "skin";
+	if (
+		/^(Inner corner|Lashes • |Lower lash • |Warm skin crease|Brows • |Oral cavity • |Lip( edge)? • |Tongue • )/.test(
+			label,
+		)
+	)
+		return "skin-accent";
+	if (/^(Eyes • |Sclera • |Iris • |Pearl lights|Enamel • )/.test(label))
+		return "eye";
+	if (/^(Hair • |Bob • |Blush • feather|Milk tea • )/.test(label))
+		return "hair";
+	if (/^(Bow • binding|Dress • deep piping|Ecru • |Shoes • edge)/.test(label))
+		return "detail";
 	if (
 		/^(rimskin|Dew • soft rose|Rosé • Smile|nail$|brow$|lashes_Velvet$|Brow \||Orbital  \|  lash line|Brows and lashes|Nails$|Mouth seam|Nares|Waterline|Warm fold)/.test(
 			label,

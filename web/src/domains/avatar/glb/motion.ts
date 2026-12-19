@@ -266,6 +266,7 @@ export function createGlbMotion(
 		},
 		dispose() {
 			lipSync.restore();
+			lipSync.dispose();
 			mixer.stopAllAction();
 			mixer.uncacheRoot(root);
 		},

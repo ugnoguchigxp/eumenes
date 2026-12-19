@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
 	AnimationClip,
 	Bone,
@@ -8,6 +9,8 @@ import {
 	Quaternion,
 	Vector3,
 } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { expect, test } from "vitest";
 import type { AvatarCue } from "../contracts";
 import { createGlbMotion } from "../glb/motion";
@@ -104,7 +107,73 @@ test("traced lips change shape with the voice and close smoothly when it stops",
 	player.dispose();
 });
 
-test("the maid's five native vowel keys drive both surfaces and keep a separate jaw opening", () => {
+test("the bundled maid uses complete vowel poses across the face and clears the speaking clip's mouth when silent", async () => {
+	const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+	const bytes = readFileSync("web/public/avatars/maid.glb");
+	const { scene, animations } = await loader.parseAsync(
+		new Uint8Array(bytes).buffer,
+		"",
+	);
+	const player = createGlbMotion(scene, animations);
+	const parts = [
+		"Face",
+		"Face_Mouth",
+		"Face_LipEdge",
+		"Face_Lip",
+		"Face_Teeth",
+		"Face_Tongue",
+	];
+	const keys = ["Talk", "A", "I", "U", "E", "O"];
+	function check(expected: number[]) {
+		for (const name of parts) {
+			const mesh = scene.getObjectByName(name) as Mesh;
+			const weights = keys.map(
+				(key) => mesh.morphTargetInfluences![mesh.morphTargetDictionary![key]!],
+			);
+			expect(weights, name).toEqual(expected);
+		}
+	}
+	for (let i = 0; i < 5; i++) {
+		const mix: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+		mix[i] = 1;
+		player.update((i + 1) / 10, "speaking", 0.7, 1, null, mix);
+		check([0, ...mix]);
+	}
+	player.update(0.6, "speaking", 0.4);
+	check([0.4, 0, 0, 0, 0, 0]);
+	player.update(0.7, "speaking", 0);
+	check([0, 0, 0, 0, 0, 0]);
+
+	// The surprised pose already has an open mouth. During a vowel the
+	// jaw must match that vowel alone, while the eyes remain surprised.
+	const face = scene.getObjectByName("Face") as Mesh;
+	const position = face.geometry.attributes.position!;
+	const base = position.clone();
+	for (let i = 8; i <= 20; i++) {
+		player.update(i / 10, "surprised", 0.7, 1, null, [1, 0, 0, 0, 0]);
+	}
+	const dict = face.morphTargetDictionary!;
+	expect(face.morphTargetInfluences![dict.Astonished!]).toBeGreaterThan(0.7);
+	const vowel = face.geometry.morphAttributes.position![dict.A!]!;
+	const vertex = new Vector3();
+	let jawError = 0;
+	let eyeMotion = 0;
+	for (let i = 0; i < base.count; i++) {
+		// Compare before skinning so head rotation cannot affect the result.
+		Mesh.prototype.getVertexPosition.call(face, i, vertex);
+		const dy = vertex.y - base.getY(i);
+		if (base.getY(i) < 1.388)
+			jawError = Math.max(jawError, Math.abs(dy - vowel.getY(i)));
+		else eyeMotion = Math.max(eyeMotion, Math.abs(dy));
+	}
+	expect(jawError).toBeLessThan(1e-6);
+	expect(eyeMotion).toBeGreaterThan(0.001);
+	player.update(2.1, "surprised", 0);
+	expect(position.array).toEqual(base.array);
+	player.dispose();
+});
+
+test("separate jaw and lip keys drive both surfaces on older exports", () => {
 	const face = new Mesh();
 	const lips = new Mesh();
 	for (const mesh of [face, lips]) {

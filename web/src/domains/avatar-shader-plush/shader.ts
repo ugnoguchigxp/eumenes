@@ -4,7 +4,7 @@ import {
 } from "../avatar-shader-core";
 
 export const plushHard =
-	/^(gold|champ|Buckle • brass|gem|glow_Ruby|milk$|horn$|edge$|patent$|calf$|sole$|welted$|toe$)/;
+	/^(Gold • |Pin • |Buttons • |Shoes • |gold|champ|Buckle • brass|gem|glow_Ruby|milk$|horn$|edge$|patent$|calf$|sole$|welted$|toe$)/;
 
 // Sample in millimetres on the undeformed mesh. Some parts (including the
 // face and bow) have no UVs. The nap must follow the pose across UV seams.

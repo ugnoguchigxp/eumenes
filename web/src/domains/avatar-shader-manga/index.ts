@@ -22,13 +22,13 @@ import {
 import { mangaFragmentBody, mangaSurface } from "./shader";
 
 const COLOR_EYE_MATERIAL = /^(deep_Iris|ice$|Eyes  \||36  \|  Slate iris)/;
-const SPARK_MATERIAL = /^(snow|38  \|  Catchlight)$/;
+const SPARK_MATERIAL = /^(Pearl lights|snow|38  \|  Catchlight)$/;
 const WHITE_EYE_MATERIAL =
 	/^(snow_Sclera|Enamel  \|  internal arch|35  \|  Sclera)/;
 const INK_ACCENT_MATERIAL =
 	/^(brow$|lashes_Velvet$|rimskin$|Rosé • Smile$|Brow \||Orbital  \|  lash line|40  \|  Brows and lashes|31  \|  Mouth seam)/;
 const CHEST_ACCENT_MESH = /^(Brooch|TieBar|03_+Gold_+tie_+slide)/;
-const GOLD_MATERIAL = /^(gold|champ|14  \|  Brushed brass)$/;
+const GOLD_MATERIAL = /^(Gold • vermeil|gold|champ|14  \|  Brushed brass)$/;
 
 type AccentSwap = {
 	mesh: Mesh;

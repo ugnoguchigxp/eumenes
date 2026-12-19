@@ -1,13 +1,15 @@
 import { Mesh, type Object3D } from "three";
 import type { VowelMix } from "../../audio";
+import { createExpressionMask } from "./expression-mask";
 
-const vowelNames = ["VowelA", "VowelI", "VowelU", "VowelE", "VowelO"] as const;
+const vowelNames = ["A", "I", "U", "E", "O"] as const;
 // The five poses from the batler preview, in a/i/u/e/o order.
 const batlerJaw: VowelMix = [0.85, 0.008, 0.015, 0.34, 0.46];
 const batlerSpread: VowelMix = [0.09, 0.94, 0, 0.64, 0];
 const batlerRound: VowelMix = [0, 0, 0.78, 0, 0.84];
 const batlerSmile: VowelMix = [0, 0.19, 0.015, 0.07, 0];
-// The maid's vowel targets shape the lips around a separate jaw opening.
+// The older VowelA…O keys shape the lips around a separate jaw opening.
+// The rigged maid's five vowel poses already include the jaw.
 const nativeJaw: VowelMix = [0.68, 0.24, 0.16, 0.42, 0.52];
 
 function targets(root: Object3D) {
@@ -15,6 +17,8 @@ function targets(root: Object3D) {
 		weights: number[];
 		open: number;
 		native: Array<number | undefined>;
+		fullPoses: boolean;
+		mask?: (amount: number) => void;
 		batler?: {
 			spread: number;
 			round: number;
@@ -27,13 +31,23 @@ function targets(root: Object3D) {
 		if (!(mesh instanceof Mesh)) return;
 		const dict = mesh.morphTargetDictionary;
 		const weights = mesh.morphTargetInfluences;
-		if (!dict || !weights || dict.ParamMouthOpenY === undefined) return;
+		if (!dict || !weights) return;
+		const open = dict.Talk ?? dict.ParamMouthOpenY;
+		if (open === undefined) return;
+		const fullPoses = dict.Talk !== undefined;
+		const native = vowelNames.map(
+			(key) => dict[fullPoses ? key : "Vowel" + key],
+		);
 		const spread = dict.SpeechSpread;
 		const round = dict.SpeechRound;
 		items.push({
 			weights,
-			open: dict.ParamMouthOpenY,
-			native: vowelNames.map((name) => dict[name]),
+			open,
+			native,
+			fullPoses,
+			mask: fullPoses
+				? createExpressionMask(mesh, [open, ...native])
+				: undefined,
 			batler:
 				spread !== undefined && round !== undefined
 					? {
@@ -62,6 +76,9 @@ export function createMouthMotion(root: Object3D) {
 	const hasBatlerShapes = items.some(({ batler }) => batler);
 	let level = 0;
 	return {
+		dispose() {
+			for (const { mask } of items) mask?.(0);
+		},
 		restore() {
 			for (const { weights, batler } of items) {
 				if (batler?.smile !== undefined && batler.authoredSmile !== undefined) {
@@ -94,7 +111,14 @@ export function createMouthMotion(root: Object3D) {
 							vowels.reduce((sum, value) => sum + value, 0),
 						))
 				: 1;
-			for (const { weights, open: openIndex, native, batler } of items) {
+			for (const {
+				weights,
+				open: openIndex,
+				native,
+				fullPoses,
+				mask,
+				batler,
+			} of items) {
 				if (batler) {
 					weights[openIndex] = travel * jaw * 0.83 * quiet;
 					weights[batler.spread] =
@@ -120,9 +144,11 @@ export function createMouthMotion(root: Object3D) {
 							(weights[batler.surprise] ?? 0) *
 							(1 - Math.max(travel, envelope * (1 - quiet)));
 				} else {
+					mask?.(envelope);
 					const active = vowels && native.every((index) => index !== undefined);
 					weights[openIndex] = active
-						? open * quiet + envelope * blend(vowels, nativeJaw)
+						? open * quiet +
+							(fullPoses ? 0 : envelope * blend(vowels, nativeJaw))
 						: open;
 					for (const [i, index] of native.entries()) {
 						if (index !== undefined)
