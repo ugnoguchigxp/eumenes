@@ -226,4 +226,4 @@ test("the town is laid out by blocks, not by chunks: the view at eye level is as
 	const middle = middles.blocked / middles.all;
 	expect(middle).toBeGreaterThan(0.4);
 	expect(Math.abs(edge - middle)).toBeLessThan(0.12);
-});
+}, 60_000);

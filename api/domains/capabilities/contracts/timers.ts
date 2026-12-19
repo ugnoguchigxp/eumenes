@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateTimeWithOffset } from "../../../infrastructure/iso-date-time";
 
 const label = z.string().trim().min(1).max(80);
 // Frozen inputs of timers.manage@1 keep their persisted schema hashes.
@@ -57,7 +58,7 @@ export const timerResultContext = z
 			"unchanged",
 			"failed",
 		]),
-		observedAt: z.iso.datetime({ offset: true }),
+		observedAt: dateTimeWithOffset,
 		items: z
 			.array(
 				z
@@ -68,7 +69,7 @@ export const timerResultContext = z
 						state: z.enum(timerResultStates),
 						durationSeconds: z.number().int().min(1).max(86400),
 						remainingSeconds: z.number().int().min(0).max(86400),
-						dueAt: z.iso.datetime({ offset: true }),
+						dueAt: dateTimeWithOffset,
 					})
 					.strict(),
 			)

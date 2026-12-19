@@ -1,5 +1,6 @@
 import { publicUrl } from "./public-url";
 import { z } from "zod";
+import { utcDateTime } from "../../../infrastructure/iso-date-time";
 import { bytes, hash } from "./index";
 export type JsonSchema = Record<string, unknown>;
 export const jsonSchema = z.record(z.string(), z.unknown());
@@ -14,7 +15,7 @@ export const requirementSpec = z
 		valueSchema: jsonSchema,
 	})
 	.strict();
-export const utcDateTime = z.iso.datetime();
+export { utcDateTime };
 export const requirementProfileData = z
 	.object({
 		version: z.literal(1),

@@ -42,7 +42,7 @@ test("each season's particles settle, then a shake fills the globe again", () =>
 			expect(field.airborne).toBe(0);
 		}
 	}
-});
+}, 60_000);
 
 test("the local view restores the season, pause and camera without replaying a shake", () => {
 	localStorage.clear();

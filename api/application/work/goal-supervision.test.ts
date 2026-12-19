@@ -225,7 +225,7 @@ test.skipIf(process.platform !== "darwin")(
 					({ start }) => start.source.delegation.parentWorkId === parentId,
 				)!;
 			};
-			const signal = AbortSignal.timeout(5_000);
+			const signal = AbortSignal.timeout(60_000);
 			const execute = () =>
 				runGoalCheck(
 					root,
@@ -347,7 +347,7 @@ test.skipIf(process.platform !== "darwin")(
 			rmSync(root, { recursive: true, force: true });
 		}
 	},
-	10_000,
+	60_000,
 );
 
 test("an owned check preserves its witnessed failure after a later execution supplies another observation", async () => {

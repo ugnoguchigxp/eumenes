@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { dateTimeWithOffset } from "../../../infrastructure/iso-date-time";
 
 export const scheduleReadTarget = z.strictObject({
 	kind: z.enum(["schedule"]),
 	id: z.uuid().optional(),
-	at: z.iso.datetime({ offset: true }).optional(),
+	at: dateTimeWithOffset.optional(),
 });
 export type ScheduleReadTarget = z.infer<typeof scheduleReadTarget>;
 

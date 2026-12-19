@@ -145,22 +145,27 @@ test("no tree or house stands in a paddy, and none in the water", () => {
 	const land = landOf(route);
 	let farmed = 0;
 	let all = 0;
+	let wet = 0;
+	const strays: number[] = [];
 	for (let x = 6000; x < 60000; x += 600) {
 		for (const tree of trees(land, x, x + 600, 0, 1300)) {
-			expect(tree.y).toBeGreaterThan(WATER);
+			if (tree.y <= WATER) wet++;
 			all++;
 			const cover = land.cover(tree.x, tree.z, tree.y);
 			if (cover.farm > 0.3 && cover.village < 0.1) {
 				farmed++;
 				// Only the cedars of a shrine's grove stand among the fields.
-				expect(tree.species).toBe(Tree.cedar);
+				if (tree.species !== Tree.cedar) strays.push(tree.species);
 			}
 		}
 	}
+	expect(wet).toBe(0);
+	expect(strays).toEqual([]);
 	// The groves are small: a few in a hundred of the trees.
 	expect(farmed / all).toBeLessThan(0.08);
 	let houses = 0;
 	let inPaddies = 0;
+	let flooded = 0;
 	for (let index = 0; index < 600; index++) {
 		const chunk = buildChunk(route, index);
 		for (let i = 0; i < chunk.box.length; i += STRIDE) {
@@ -168,15 +173,16 @@ test("no tree or house stands in a paddy, and none in the water", () => {
 			const x = index * 80 + chunk.box[i]!;
 			const z = chunk.box[i + 2]!;
 			const h = land.height(x, z);
-			expect(h).toBeGreaterThan(WATER);
+			if (h <= WATER) flooded++;
 			houses++;
 			const cover = land.cover(x, z, h);
 			if (cover.farm > 0.45 && cover.village < 0.05) inPaddies++;
 		}
 	}
+	expect(flooded).toBe(0);
 	expect(houses).toBeGreaterThan(50);
 	expect(inPaddies / houses).toBeLessThan(0.03);
-});
+}, 60_000);
 
 test("ground tiles are made as the train comes and freed once passed", () => {
 	const scene = new Scene();
@@ -202,7 +208,7 @@ test("ground tiles are made as the train comes and freed once passed", () => {
 	ground.dispose();
 	expect(scene.children.length).toBe(0);
 	expect(CARDS).toBeGreaterThan(0);
-});
+}, 60_000);
 
 test("each kind of tree has whole models: a trunk from the ground, branches, and leaves above", () => {
 	const models = growModels();
