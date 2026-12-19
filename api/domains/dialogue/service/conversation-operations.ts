@@ -35,11 +35,18 @@ const question = z.strictObject({
 	...evidence,
 	say: z.string().trim().min(1).max(160),
 });
+const development = z.strictObject({
+	choice: z.enum(["development_update"]),
+	...evidence,
+	developmentId: z.string().min(1).max(160),
+	change: z.enum(["confirm", "hold", "revise", "continue"]),
+});
 const decision = z.discriminatedUnion("choice", [
 	recordGoal,
 	registerGoal,
 	note,
 	quietSpeech,
+	development,
 	question,
 ]);
 
@@ -61,6 +68,12 @@ export function operationChoices(
 			}),
 		);
 	}
+	if (available?.development?.length)
+		choices.push(
+			development.extend({
+				developmentId: z.enum(available.development.map(({ id }) => id)),
+			}),
+		);
 	if (choices.length) choices.push(question);
 	if (available?.quietSpeech) choices.push(quietSpeech);
 	return choices.map((choice) =>
@@ -103,6 +116,18 @@ function selectedOperation(
 				: undefined;
 		case "quiet_speech":
 			return available.quietSpeech ? { action: decided.choice } : undefined;
+		case "development_update":
+			return available.development?.some(
+				({ id, review }) =>
+					id === decided.developmentId &&
+					(decided.change === "continue" || review !== undefined),
+			)
+				? {
+						action: decided.choice,
+						id: decided.developmentId,
+						change: decided.change,
+					}
+				: undefined;
 		case "clarify_operation":
 			return { question: decided.say };
 	}

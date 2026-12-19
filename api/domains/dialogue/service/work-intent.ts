@@ -591,6 +591,7 @@ export async function prepareWorkIntake(
 		(goalRecording ||
 			scope.goalRegistration ||
 			scope.notes.length ||
+			scope.development?.length ||
 			scope.quietSpeech)
 			? { ...scope, goalRecording }
 			: undefined;

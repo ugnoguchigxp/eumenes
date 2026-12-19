@@ -506,7 +506,15 @@ export async function routeWorkIntake(turn: Turn): Promise<{
 			return {
 				screenOnly,
 				operationApplied:
-					(await turn.talk(plan.operation, screenOnly)) === true,
+					(await turn.talk(
+						plan.operation,
+						screenOnly,
+						undefined,
+						(db) =>
+							current(db) &&
+							!generationStale(deps, db, input) &&
+							byId(db, input.runId)?.status === "running",
+					)) === true,
 			};
 		}
 		if ((await deliver(turn, { ...intake, plan })) === "talk") {

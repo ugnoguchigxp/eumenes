@@ -1,6 +1,7 @@
 import {
 	prepareReplyInput,
 	compactAgendaTool,
+	conversationOperations,
 	READ_MEMORY,
 	memoryQuery,
 	remember,
@@ -41,7 +42,7 @@ import { currentInput, referencedInput } from "./input";
 import { adoptedResult } from "./assignment-references";
 import { logNoteDisplayFailure } from "./always-on-flow";
 import { agencyReplyParts } from "./system-context";
-import { quietRule, replyNoteReferences } from "./always-on-reply-state";
+import { quietRule } from "./always-on-reply-state";
 import { deliveryEmotionOf } from "./speech";
 import {
 	agendaReady,
@@ -199,6 +200,8 @@ function supportingReplyTools(options: {
 				arguments: call.arguments,
 				user: latestUser(),
 				runId: run.runId,
+				currentInTransaction: args.operationCurrentInTransaction,
+				signal,
 				assign,
 			});
 			if (result.refs?.length)
@@ -362,6 +365,8 @@ async function executeAgendaReply(
 	let ok = false;
 	const quiet = { ...c.agent.view().quiet };
 	const developmentIds = new Set(development.map(({ id }) => id));
+	if (asks && args.operation?.action === "development_update")
+		developmentIds.add(args.operation.id);
 	const otherTools = supportingReplyTools({
 		args,
 		deps,
@@ -399,7 +404,7 @@ async function executeAgendaReply(
 			tools: [
 				...args.tools.tools,
 				...offered,
-				...(development.length ? [developmentTool] : []),
+				...(developmentIds.size ? [developmentTool] : []),
 			],
 			async call(call: Parameters<typeof own.call>[0], signal: AbortSignal) {
 				const auxiliary = await otherTools(call, signal);
@@ -474,7 +479,11 @@ async function executeAgendaReply(
 		const reply = args.operation
 			? args.readOnly
 				? unavailableOperation(args.operation)
-				: await respondToOperation(respondInput, args.operation)
+				: await respondToOperation(
+						respondInput,
+						args.operation,
+						latestUser()?.text,
+					)
 			: await respondWithAssignmentRetry(
 					respondInput,
 					c.agent,
@@ -592,6 +601,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 			references: structuredClone(request.references),
 			source: { ...request.source },
 			...(request.basisRefs ? { basisRefs: [...request.basisRefs] } : {}),
+			...(request.basisInputs ? { basisInputs: [...request.basisInputs] } : {}),
 			...(request.details ? { details: structuredClone(request.details) } : {}),
 			// Its screen opens when the work starts. A screen form's assignment opens nothing: its screen is open already.
 			...(request.adapterRef && !request.userMessage
@@ -736,18 +746,7 @@ export function createAgendaPorts(input: AgendaPortsInput) {
 			const c = serving(conversationId);
 			if (!c) return;
 			input.catchUp();
-			return {
-				quietSpeech: true,
-				goalRegistration: !!input.goalAgenda,
-				notes: replyNoteReferences(deps, c).notes.map(
-					({ id, title, summary, at }) => ({
-						id,
-						title,
-						summary,
-						madeMinutesAgo: Math.max(0, Math.floor((input.now() - at) / 60000)),
-					}),
-				),
-			};
+			return conversationOperations(input, c);
 		},
 		async respond(args) {
 			const { run, signal } = args;

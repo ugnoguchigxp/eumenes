@@ -13,6 +13,7 @@ import type {
 	AssignmentResult,
 } from "../../domains/dialogue/contracts";
 import { sha256Hex } from "../../infrastructure/digest";
+import { formatResourceUri } from "../../domains/resources";
 import { requireAssignmentUser } from "./assignment-references";
 import { noteRef, type AgendaScope } from "./always-on-scope";
 import type {
@@ -64,6 +65,7 @@ function current(
 		row.scope === c.scope &&
 		origin.state === "available" &&
 		origin.message.conversationId === c.id &&
+		origin.message.text === row.origin.source.request &&
 		c.agent.available([row.result.resultRef, ...row.sources]) &&
 		currentInput(deps, db, { complete: true, sources: row.sources })
 	);
@@ -151,6 +153,36 @@ export function developmentContext(deps: AgencyHostDeps, c: AgendaScope) {
 	);
 }
 
+export function developmentOperations(deps: AgencyHostDeps, c: AgendaScope) {
+	return deps.store.readSnapshot((db) => {
+		const views = new Map<string, ReturnType<typeof preview>>();
+		return developmentRecords(db, c.id)
+			.flatMap((row) => {
+				if (row.generation === undefined || !current(deps, db, c, row))
+					return [];
+				const key = JSON.stringify([row.projectId, row.generation]);
+				if (!views.has(key)) views.set(key, preview(deps, row));
+				const view = views.get(key);
+				if (!view) return [];
+				const review =
+					row.review?.deliveredBy &&
+					(row.review.state === "pending" || row.review.state === "held")
+						? { criterion: row.review.criterion, state: row.review.state }
+						: undefined;
+				return [
+					{
+						id: row.id,
+						project: view.name,
+						request: row.origin.source.request.slice(0, 240),
+						work: row.report.work.slice(0, 240),
+						...(review ? { review } : {}),
+					},
+				];
+			})
+			.slice(0, 12);
+	});
+}
+
 type Reservation = AssignmentResult & { committed?(): void; rollback?(): void };
 export async function controlDevelopment(input: {
 	deps: AgencyHostDeps;
@@ -159,6 +191,8 @@ export async function controlDevelopment(input: {
 	arguments: string;
 	user?: { id: string; text: string };
 	runId: string;
+	currentInTransaction?: (db: Database) => boolean;
+	signal?: AbortSignal;
 	assign(db: Database, request: AssignmentRequest): Reservation;
 }) {
 	const { deps, c, user } = input;
@@ -199,6 +233,9 @@ export async function controlDevelopment(input: {
 	let reservation: Reservation | undefined;
 	try {
 		const result = await deps.store.write((db) => {
+			input.signal?.throwIfAborted();
+			if (input.currentInTransaction?.(db) === false)
+				throw new Error("development_request_changed");
 			const record = developmentRecord(db, c.id, id);
 			if (!record || !current(deps, db, c, record))
 				throw new Error("development_record_stale");
@@ -234,13 +271,17 @@ export async function controlDevelopment(input: {
 				return { content: `accepted: ${record.followups[user.id]}` };
 			if (args.action !== "continue") {
 				if (review?.answer?.messageId === user.id)
-					return { content: `recorded: ${review.state}` };
+					return {
+						content: review.answer.assignmentId
+							? `accepted: ${review.answer.assignmentId}`
+							: `recorded: ${review.state}`,
+					};
 				if (
 					!review?.deliveredBy ||
 					(review.state !== "pending" && review.state !== "held")
 				)
 					throw new Error("development_review_not_open");
-				if (!view?.ready || view.revision !== record.report.targetRevision)
+				if (!view || view.revision !== record.report.targetRevision)
 					throw new Error("development_preview_changed");
 			}
 			if (args.action === "revise" || args.action === "continue") {
@@ -253,7 +294,7 @@ export async function controlDevelopment(input: {
 				)
 					throw new Error("development_assignee_unavailable");
 				const history = JSON.stringify({
-					request: record.request.slice(0, 1200),
+					request: record.origin.source.request.slice(0, 1200),
 					previousResult: record.report,
 					decisions: record.decisions,
 					feedback: review?.answer?.text.slice(0, 600),
@@ -264,11 +305,26 @@ export async function controlDevelopment(input: {
 					toolchainId,
 					revisionId,
 					title,
-					references: [],
+					references:
+						view && record.generation !== undefined
+							? [
+									{
+										ref: formatResourceUri("prototype", record.projectId),
+										kind: "resource",
+										owner: "prototype",
+										id: record.projectId,
+										revision: new Date(record.generation).toISOString(),
+										digest: sha256Hex(view.name),
+										label: view.name,
+										preview: view.name,
+									},
+								]
+							: [],
 					basisRefs: [
 						record.origin.source.messageId,
 						...(review?.answer ? [review.answer.messageId] : []),
 					],
+					basisInputs: record.sources,
 					...(view
 						? { details: { inputs: { projectName: view.name } } }
 						: details

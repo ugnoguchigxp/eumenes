@@ -335,6 +335,8 @@ export type AssignmentRequest = {
 	details?: import("./agency-always-on").AssignmentDetails;
 	/** Source messages that supplied conditions or the version of the plan the user accepted. */
 	basisRefs?: readonly string[];
+	/** Versioned inputs already captured with the saved development result. */
+	basisInputs?: readonly string[];
 	/** The toolchain's screen opens only after the assignee starts. */
 	adapterRef?: string;
 	/** A form submit supplies user authority without adding spoken words to the conversation. */
@@ -482,6 +484,7 @@ export interface ConversationAgentPort {
 		messages: AgentMessage[];
 		/** An authorised operation to execute before any model-written reply. */
 		operation?: ConversationOperation;
+		operationCurrentInTransaction?: (db: Database) => boolean;
 		/** True once the initial response has selected a host action rather than conversation. */
 		intake?: { completed(): boolean; offeredNotes(notes: unknown): void };
 		traceInput?: true;

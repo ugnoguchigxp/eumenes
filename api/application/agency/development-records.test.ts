@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
+	agencyRecords,
 	commitReportInTransaction,
 	createAgencyStatePort,
 	developmentRecord,
@@ -17,9 +18,40 @@ import {
 } from "./development-records";
 
 test("a review follows its saved report and preview, and one user answer reserves one correction", async () => {
-	const f = await agendaFixture();
+	let revision = "v1";
+	let visible = true;
+	const f = await agendaFixture({
+		connectAssignments: true,
+		routeWork: true,
+		developmentPreview: (id, generation) =>
+			id === "project-one" && generation === 1
+				? { name: "色見本", revision, ready: visible }
+				: null,
+		harness: {
+			structuredResponse(messages) {
+				const input = JSON.parse(messages.at(-1)!.content);
+				const change =
+					input.user === "夜の本文はいいけど、ボタンに枠を付けて。"
+						? "revise"
+						: input.user === "昨日のボタン、もう少し控えめに。"
+							? "continue"
+							: undefined;
+				if (!change) return;
+				expect(input.conversationOperations.development[0]).toMatchObject({
+					id: "note-one",
+					project: "色見本",
+					work: "色の選択を追加しました。",
+				});
+				return {
+					choice: "development_update",
+					developmentId: "note-one",
+					change,
+					authority: input.user,
+				};
+			},
+		},
+	});
 	try {
-		let revision = "v1";
 		const c = createAgendaScope({
 			deps: f.deps,
 			id: "ao",
@@ -28,15 +60,15 @@ test("a review follows its saved report and preview, and one user answer reserve
 			text: () => null,
 			kick: () => {},
 		});
-		const deps = {
-			...f.deps,
-			developmentPreview: (id: string, generation: number) =>
-				id === "project-one" && generation === 1
-					? { name: "色見本", revision, ready: true }
-					: null,
-		};
+		const deps = f.deps;
 		await f.user("request-source", "ao", "色を選べるようにして。");
 		await f.user("feedback-source", "ao", "ボタンが暗いので縁を付けて。");
+		const captured = f.h.store.read((db) =>
+			f.h.memory!.referenceInputs.captureInTransaction(db, {
+				messageIds: ["request-source"],
+			}),
+		);
+		expect(captured.complete).toBe(true);
 		const record: DevelopmentRecord = {
 			id: "note-one",
 			conversationId: "ao",
@@ -78,7 +110,7 @@ test("a review follows its saved report and preview, and one user answer reserve
 					},
 				],
 			},
-			sources: ["request-source"],
+			sources: [...captured.sources],
 			review: {
 				criterion: "暗い背景での見え方",
 				instructions: "暗い色を選んでください。",
@@ -122,7 +154,15 @@ test("a review follows its saved report and preview, and one user answer reserve
 				assign(_db: Database, request) {
 					reservations++;
 					expect(request.details?.inputs?.projectName).toBe("色見本");
-					expect(request.basisRefs).toContain("request-source");
+					expect(request.references).toEqual([
+						expect.objectContaining({
+							ref: "eumenes://prototype/project-one",
+							id: "project-one",
+							revision: new Date(1).toISOString(),
+						}),
+					]);
+					expect(request.basisRefs).toEqual(["request-source"]);
+					expect(request.basisInputs).toEqual(captured.sources);
 					return { status: "accepted", id: "a2" };
 				},
 			});
@@ -133,7 +173,7 @@ test("a review follows its saved report and preview, and one user answer reserve
 		expect(reservations).toBe(0);
 		revision = "v1";
 		expect((await answer()).content).toBe("accepted: a2");
-		expect((await answer()).content).toBe("recorded: revision_requested");
+		expect((await answer()).content).toBe("accepted: a2");
 		expect(reservations).toBe(1);
 		const restored = createAgendaScope({
 			deps: f.deps,
@@ -166,6 +206,51 @@ test("a review follows its saved report and preview, and one user answer reserve
 		expect(
 			(await lookup({ action: "lookup", id: "note-one" })).content,
 		).toContain("ボタンが暗いので縁を付けて。");
+		await f.start();
+		const liveScope = f.h.store.read(
+			(db) =>
+				agencyRecords(db).find((row) => row.conversationId === c.id)!.scope,
+		);
+		await f.h.store.write((db) =>
+			saveDevelopmentRecord(db, {
+				...record,
+				scope: liveScope,
+				review: { ...record.review!, deliveredBy: "review-one" },
+			}),
+		);
+		const stored = () =>
+			f.h.store.read((db) => developmentRecord(db, c.id, record.id))!;
+		const say = async (text: string) => {
+			const run = await f.h.dialogue.submit({
+				conversationId: c.id,
+				requestId: crypto.randomUUID(),
+				text,
+			});
+			expect((await f.h.dialogue.waitForTerminal(run.id))?.status).toBe(
+				"completed",
+			);
+			return { run, answer: f.h.dialogue.answerText(run.id) };
+		};
+		visible = false;
+		const correction = "夜の本文はいいけど、ボタンに枠を付けて。";
+		const accepted = await say(correction);
+		expect(accepted.answer).toContain("同じ作品の修正依頼を受け付けました");
+		expect(stored().review).toMatchObject({
+			state: "revision_requested",
+			answer: {
+				messageId: accepted.run.inputMessageId,
+				text: correction,
+				assignmentId: expect.any(String),
+			},
+		});
+		await f.restart();
+		revision = "v2";
+		const resumed = await say("昨日のボタン、もう少し控えめに。");
+		expect(resumed.answer).toContain("前回の開発記録を引き継いで");
+		expect(stored().followups?.[resumed.run.inputMessageId]).toEqual(
+			expect.any(String),
+		);
+		expect(stored().review?.answer?.text).toBe(correction);
 		const cancelled: string[] = [];
 		const port = createAgencyStatePort({
 			now: () => f.now,

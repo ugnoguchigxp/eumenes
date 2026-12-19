@@ -130,6 +130,7 @@ export async function agendaFixture(
 		/** Run the structured work decision before generating the conversation reply. */
 		routeWork?: boolean;
 		pausedConversations?: AgencyHostDeps["pausedConversations"];
+		developmentPreview?: AgencyHostDeps["developmentPreview"];
 		goals?: Pick<
 			NonNullable<AgencyHostDeps["agendaGoals"]>,
 			"designer" | "analysisMs" | "trace"
@@ -322,6 +323,7 @@ export async function agendaFixture(
 	// The harness keeps its continuity service to itself: this one reads and writes the same tables.
 	const continuity = createContinuityService();
 	const deps = {
+		developmentPreview: options.developmentPreview,
 		...(options.curiosity ? { curiosity: options.curiosity } : {}),
 		noteDocuments,
 		...(options.screenWork

@@ -21,7 +21,10 @@ import {
 } from "./always-on-reply-state";
 
 import { type AgendaScope } from "./always-on-scope";
-import { developmentContext } from "./development-records";
+import {
+	developmentContext,
+	developmentOperations,
+} from "./development-records";
 
 import { heldMemoryRefs } from "./always-on-recall";
 
@@ -127,6 +130,27 @@ export const remember = <T>(map: Map<string, T>, key: string, value: T) => {
 		map.delete(old);
 	}
 };
+
+export function conversationOperations(
+	input: AgendaPortsInput,
+	c: AgendaScope,
+) {
+	const { deps, goalAgenda, now } = input;
+	const at = now();
+	return {
+		quietSpeech: true,
+		goalRegistration: !!goalAgenda,
+		development: developmentOperations(deps, c),
+		notes: replyNoteReferences(deps, c).notes.map(
+			({ id, title, summary, at: made }) => ({
+				id,
+				title,
+				summary,
+				madeMinutesAgo: Math.max(0, Math.floor((at - made) / 60000)),
+			}),
+		),
+	};
+}
 
 export async function prepareReplyInput(
 	input: AgendaPortsInput,

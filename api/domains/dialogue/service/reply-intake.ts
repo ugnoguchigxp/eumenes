@@ -40,6 +40,7 @@ export function replyVariants(schema: Record<string, unknown>) {
 		if (properties.authority)
 			properties.contextRefs = { type: "array", items: { type: "string" } };
 		if (properties.noteId) properties.noteId = { type: "string" };
+		if (properties.developmentId) properties.developmentId = { type: "string" };
 		if (names.includes("open_artifact") && properties.query && schemaHasNotes)
 			properties.query = {
 				...properties.query,
@@ -73,6 +74,11 @@ function expandChoice(
 		const id = resolve(value.noteId, /^n/);
 		if (!id) return null;
 		value.noteId = id;
+	}
+	if (value.developmentId !== undefined) {
+		const id = resolve(value.developmentId, /^d/);
+		if (!id) return null;
+		value.developmentId = id;
 	}
 	if (value.basisRef !== undefined) {
 		const id = resolve(value.basisRef, /^h/);
@@ -109,6 +115,9 @@ export function silentIntake(context: Context) {
 				? {
 						...conversationOperations,
 						notes: offer("n", [...conversationOperations.notes]),
+						development:
+							conversationOperations.development &&
+							offer("d", [...conversationOperations.development]),
 					}
 				: undefined,
 		},
@@ -221,6 +230,13 @@ export function replyIntake(
 					? { ...item, id: alias }
 					: { id: alias, agencyNote: same };
 			});
+			const development = conversationOperations?.development?.map(
+				({ id, ...item }, i) => {
+					const alias = "d" + (i + 1);
+					refs.set(alias, id);
+					return { ...item, id: alias };
+				},
+			);
 			return {
 				...rest,
 				history: historyRefs,
@@ -229,7 +245,7 @@ export function replyIntake(
 				user: offset + n + own,
 				following: followingRefs,
 				conversationOperations: conversationOperations
-					? { ...conversationOperations, notes }
+					? { ...conversationOperations, notes, development }
 					: undefined,
 			};
 		},

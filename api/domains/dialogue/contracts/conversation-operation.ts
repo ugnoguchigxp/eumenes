@@ -9,10 +9,22 @@ export type ConversationOperation =
 			priority?: number;
 	  }
 	| { action: "note_read" | "note_show"; id: string }
-	| { action: "quiet_speech" };
+	| { action: "quiet_speech" }
+	| {
+			action: "development_update";
+			id: string;
+			change: "confirm" | "hold" | "revise" | "continue";
+	  };
 
 export type ConversationOperationContext = {
 	quietSpeech?: boolean;
+	development?: readonly {
+		id: string;
+		project: string;
+		request: string;
+		work: string;
+		review?: { criterion: string; state: "pending" | "held" };
+	}[];
 	goalRegistration: boolean;
 	notes: readonly {
 		id: string;

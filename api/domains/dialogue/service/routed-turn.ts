@@ -406,6 +406,7 @@ function createTurn(
 			operation?: ConversationOperation,
 			screenOnly = false,
 			decision?: LogDecision,
+			operationCurrentInTransaction?: (db: Database) => boolean,
 		): Promise<boolean | undefined> {
 			signal.throwIfAborted();
 			let initial = decision;
@@ -459,7 +460,7 @@ function createTurn(
 							input.final.kind === "utterances" ? input.final.messageIds : [],
 					},
 					messages: messages as AgentMessage[],
-					...(operation ? { operation } : {}),
+					...(operation ? { operation, operationCurrentInTransaction } : {}),
 					...(decision ? { intake: decision } : {}),
 					chat: {
 						async complete(request, onDelta, chatSignal) {

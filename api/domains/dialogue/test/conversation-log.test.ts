@@ -379,6 +379,14 @@ test("silent decisions expand only offered references in typed fields", () => {
 			goalRegistration: false,
 			quietSpeech: true,
 			notes: [{ id: "note", title: "題", summary: "概要", madeMinutesAgo: 0 }],
+			development: [
+				{
+					id: "development-record",
+					project: "色見本",
+					request: "色を選ぶ",
+					work: "色の選択を追加",
+				},
+			],
 		},
 	});
 	expect(intake.data.proposalRef).toBe("h1");
@@ -396,6 +404,23 @@ test("silent decisions expand only offered references in typed fields", () => {
 		authority: "n1",
 		contextRefs: ["previous", "following"],
 	});
+	expect(intake.data.conversationOperations?.development).toMatchObject([
+		{ id: "d1", project: "色見本" },
+	]);
+	expect(
+		intake.expand({
+			choice: "development_update",
+			developmentId: "d1",
+			change: "continue",
+		}),
+	).toEqual({
+		choice: "development_update",
+		developmentId: "development-record",
+		change: "continue",
+	});
+	expect(
+		intake.expand({ choice: "development_update", developmentId: "n1" }),
+	).toBeNull();
 	expect(intake.expand({ choice: "note_read", noteId: "h1" })).toBeNull();
 	expect(intake.expand({ choice: "execute", basisRef: "f1" })).toBeNull();
 	expect(intake.expand({ choice: "execute", contextRefs: ["h2"] })).toBeNull();
