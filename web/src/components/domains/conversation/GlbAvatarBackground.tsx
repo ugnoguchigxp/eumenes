@@ -1,4 +1,5 @@
 import { useCallback, type ComponentProps } from "react";
+import type { VowelMix } from "../../../domains/audio";
 import {
 	Box3,
 	OrthographicCamera,
@@ -138,6 +139,7 @@ async function createModel(
 				intensity = 1,
 				view = defaultAvatarView,
 				cue?: AvatarCue | null,
+				vowels?: VowelMix,
 			) {
 				const resolved = setShading.resolve(view.shading);
 				setShading(resolved.id);
@@ -170,7 +172,7 @@ async function createModel(
 				}
 				activeLights.setMood(pulse, warmth);
 				setShading.setMood(pulse, warmth);
-				player.update(time, action, mouth, intensity, cue);
+				player.update(time, action, mouth, intensity, cue, vowels);
 				const aspect = canvas.width / canvas.height;
 				const frame = frameGlbFigure(view, aspect, figure);
 				const w = frame.width;

@@ -76,6 +76,7 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 		undefined,
 		defaultAvatarView,
 		null,
+		undefined,
 	);
 	view.rerender(
 		<AvatarStage
@@ -90,6 +91,11 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 			}}
 		/>,
 	);
+	const vowels = [0, 0.2, 0, 0.7, 0] as const;
+	vi.mocked(readAssistantMouth).mockImplementation((articulation) => {
+		if (articulation) articulation.vowels = vowels;
+		return 0.45;
+	});
 	step();
 	expect(model.render).toHaveBeenLastCalledWith(
 		expect.any(Number),
@@ -98,8 +104,12 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 		0.6,
 		defaultAvatarView,
 		expect.objectContaining({ key: "speech:1", motion: "joyful" }),
+		vowels,
 	);
-	vi.mocked(readAssistantMouth).mockReturnValue(0);
+	vi.mocked(readAssistantMouth).mockImplementation((articulation) => {
+		if (articulation) articulation.vowels = undefined;
+		return 0;
+	});
 	view.rerender(<AvatarStage {...modelProps} active phase="listening" />);
 	step();
 	expect(model.render).toHaveBeenLastCalledWith(
@@ -109,6 +119,7 @@ test("phase and replay cues reach the same mounted model with speech amplitude",
 		undefined,
 		defaultAvatarView,
 		null,
+		undefined,
 	);
 	expect(createTestModel).toHaveBeenCalledTimes(1);
 	view.unmount();
@@ -124,6 +135,7 @@ test("reduced motion renders a still neutral reference without speech analysis",
 		undefined,
 		defaultAvatarView,
 		null,
+		undefined,
 	);
 	expect(readAssistantMouth).not.toHaveBeenCalled();
 });
@@ -188,6 +200,7 @@ test("manual framing redraws once in reduced motion without starting animation o
 		undefined,
 		{ zoom: 2.6, x: 0, y: 0 },
 		null,
+		undefined,
 	);
 	expect(requestAnimationFrame).not.toHaveBeenCalled();
 	expect(createTestModel).toHaveBeenCalledTimes(1);
@@ -274,6 +287,7 @@ test("changing GLB shading keeps the mounted still model and is independent of f
 			undefined,
 			{ zoom: 1, x: 0.12, y: 0 },
 			null,
+			undefined,
 		),
 	);
 	fireEvent.click(screen.getByText("モデルの表示調整"));

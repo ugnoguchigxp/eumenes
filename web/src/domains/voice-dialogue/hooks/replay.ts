@@ -223,6 +223,7 @@ export function useReplay(
 						signal,
 						{
 							assistantSpeech: true,
+							speechText: sentences[i],
 							timing: { runId: runId ?? undefined, chunkIndex: i },
 							volume,
 							shouldPlay: valid,
@@ -316,6 +317,7 @@ export function useReplay(
 						{
 							pcm: chunk.pcm,
 							assistantSpeech: true,
+							speechText: chunk.text,
 							volume,
 							shouldPlay: current,
 							timing: { runId: source.runId, chunkIndex: chunk.index },

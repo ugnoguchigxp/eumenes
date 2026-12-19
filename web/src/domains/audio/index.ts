@@ -15,6 +15,7 @@ export type { SegmentTiming } from "./controller/segment-timing";
 export { createAudioStore } from "./store";
 export { createLivePcm } from "./live-pcm";
 
-export { readAssistantMouth } from "./assistant-speech";
+export { readAssistantMouth, type MouthArticulation } from "./assistant-speech";
+export type { VowelMix } from "./japanese-vowels";
 
 export { createPcmFeed, type PcmFeed } from "./controller/pcm-playback";

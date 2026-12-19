@@ -9,6 +9,7 @@ export function connectPlaybackOutput(
 	volume: number,
 	assistantSpeech: boolean,
 	ducked: boolean,
+	speechText?: string,
 ) {
 	if (!Number.isFinite(volume) || volume < 0 || volume > 1)
 		throw new Error("audio_volume_invalid");
@@ -21,7 +22,15 @@ export function connectPlaybackOutput(
 		gain.connect(context.destination);
 	} else source.connect(context.destination);
 	const release = assistantSpeech
-		? analyseAssistantSpeech(context, gain ?? source, () => true)
+		? analyseAssistantSpeech(
+				context,
+				gain ?? source,
+				() => true,
+				speechText !== undefined &&
+					/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(
+						speechText,
+					),
+			)
 		: undefined;
 	return {
 		setDucked(active: boolean) {

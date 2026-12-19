@@ -468,7 +468,11 @@ export const domains = {
 		backend: null,
 		web: "web/src/domains/avatar",
 		components: null,
-		depends: { api: [], web: ["avatar-shader-core", "delivery"], test: [] },
+		depends: {
+			api: [],
+			web: ["audio", "avatar-shader-core", "delivery"],
+			test: [],
+		},
 	},
 	settings: {
 		tier: 0,

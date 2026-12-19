@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { readAssistantMouth } from "../../../domains/audio";
+import {
+	readAssistantMouth,
+	type MouthArticulation,
+	type VowelMix,
+} from "../../../domains/audio";
 import {
 	type AvatarView,
 	createRibbons,
@@ -75,6 +79,7 @@ type AvatarModel = {
 		intensity: number | undefined,
 		view: AvatarView,
 		cue: AvatarCue | null | undefined,
+		vowels?: VowelMix,
 	): void;
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
@@ -382,6 +387,7 @@ export function AvatarStage({
 		let frame = 0;
 		let previous = -Infinity;
 		let mouth = 0;
+		const articulation: MouthArticulation = {};
 		let glowing = false;
 		let travelling = false;
 		let stale = true;
@@ -448,7 +454,7 @@ export function AvatarStage({
 			const due = timestamp - previous >= 1000 / 24;
 			if (due) {
 				previous = timestamp;
-				mouth = reduced.matches ? 0 : readAssistantMouth();
+				mouth = reduced.matches ? 0 : readAssistantMouth(articulation);
 				// With reduced motion the still model is drawn once; only the ribbons' colour goes on.
 				if (!reduced.matches || stale) {
 					stale = false;
@@ -462,6 +468,7 @@ export function AvatarStage({
 							latest.current.cue?.intensity,
 							viewRef.current,
 							reduced.matches ? null : latest.current.cue,
+							reduced.matches ? undefined : articulation.vowels,
 						);
 					} catch {
 						element.dataset.avatarState = "render-failed";

@@ -58,7 +58,7 @@
 | `avatar-shader-manga` | 1 | なし | `web/src/domains/avatar-shader-manga/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-hologram` | 1 | なし | `web/src/domains/avatar-shader-hologram/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-clay` | 1 | なし | `web/src/domains/avatar-shader-clay/index.ts` | なし | なし | `avatar-shader-core` | なし |
-| `avatar` | 1 | なし | `web/src/domains/avatar/index.ts` | なし | なし | `avatar-shader-core`、`delivery` | なし |
+| `avatar` | 1 | なし | `web/src/domains/avatar/index.ts` | なし | なし | `audio`、`avatar-shader-core`、`delivery` | なし |
 | `settings` | 0 | `api/domains/settings/index.ts` | `web/src/domains/settings/index.tsx` | なし | なし | なし | なし |
 | `live-voice` | 3 | `api/domains/live-voice/index.ts` | `web/src/domains/live-voice/index.ts` | なし | `settings` | `audio`、`settings` | `conversation` |
 | `inference` | 2 | `api/domains/inference/index.ts` | なし | なし | `attitude-dataset`、`delivery`、`larm`、`settings` | なし | なし |

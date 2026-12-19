@@ -1,7 +1,6 @@
 import {
 	AnimationMixer,
 	LoopOnce,
-	Mesh,
 	Quaternion,
 	Vector3,
 	type AnimationAction,
@@ -12,7 +11,9 @@ import type {
 	AvatarMotion,
 	DeliveryEmotion,
 } from "../../../../../api/domains/delivery/contracts";
+import type { VowelMix } from "../../audio";
 import type { AvatarCue } from "../contracts";
+import { createMouthMotion } from "./mouth";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
 // metadata, never the text of a conversation, to choose a gesture.
@@ -50,32 +51,6 @@ const emotions: Record<Exclude<DeliveryEmotion, "none">, AvatarMotion> = {
 	dislike: "distant",
 	anger: "distant",
 };
-
-function mouthTargets(root: Object3D) {
-	const targets: Array<{
-		weights: number[];
-		open: number;
-		vowels: number[];
-		trace?: { spread: number; round: number; surprise?: number };
-	}> = [];
-	root.traverse((mesh) => {
-		if (!(mesh instanceof Mesh)) return;
-		const dict = mesh.morphTargetDictionary;
-		const weights = mesh.morphTargetInfluences;
-		if (!dict || !weights || dict.ParamMouthOpenY === undefined) return;
-		const vowels = Object.entries(dict)
-			.filter(([name]) => /^Vowel[AIUEO]$/.test(name))
-			.map(([, index]) => index);
-		const spread = dict.SpeechSpread;
-		const round = dict.SpeechRound;
-		const trace =
-			spread !== undefined && round !== undefined
-				? { spread, round, surprise: dict.SoftSurprise }
-				: undefined;
-		targets.push({ weights, open: dict.ParamMouthOpenY, vowels, trace });
-	});
-	return targets;
-}
 
 // The sadness clip only moves the face and the head a little. While it plays, the upper body
 // leans forward about the figure's left-right axis on top of the pose the mixer wrote. The angles
@@ -130,8 +105,7 @@ export function createGlbMotion(
 	downcast = { leanScale: 1, chestTiltDegrees: 0 },
 ) {
 	const mixer = new AnimationMixer(root);
-	const mouths = mouthTargets(root);
-	const hasSpeechShapes = mouths.some(({ trace }) => trace);
+	const lipSync = createMouthMotion(root);
 	const actions = new Map(
 		clips.map((clip) => [clip.name, mixer.clipAction(clip)]),
 	);
@@ -157,7 +131,6 @@ export function createGlbMotion(
 	let held: HeldGesture | undefined;
 	let lastTime = 0;
 	let lastGesture: string | undefined;
-	let speechLevel = 0;
 	return {
 		update(
 			time: number,
@@ -165,6 +138,7 @@ export function createGlbMotion(
 			mouth: number,
 			intensity = 1,
 			cue?: AvatarCue | null,
+			vowels?: VowelMix,
 		) {
 			const dt = Math.min(0.1, Math.max(0, time - lastTime));
 			lastTime = time;
@@ -253,6 +227,7 @@ export function createGlbMotion(
 			}
 			if (time === 0) idle.reset();
 			idle.setEffectiveWeight(Math.max(0, 1 - total));
+			lipSync.restore();
 			mixer.update(dt);
 			if (sadness?.isScheduled()) {
 				const amount =
@@ -287,37 +262,10 @@ export function createGlbMotion(
 					}
 				}
 			}
-			const level = Number.isFinite(mouth)
-				? Math.max(0, Math.min(0.7, mouth))
-				: 0;
-			if (hasSpeechShapes) {
-				const targetLevel = level / 0.7;
-				const response = targetLevel > speechLevel ? 0.05 : 0.075;
-				speechLevel =
-					time === 0
-						? 0
-						: speechLevel +
-							(targetLevel - speechLevel) * (1 - Math.exp(-dt / response));
-			}
-			const travel = smooth((speechLevel - 0.018) / (0.78 - 0.018));
-			const jaw = smooth((speechLevel - 0.22) / (0.84 - 0.22));
-			const rounding = 1 - smooth((speechLevel - 0.08) / (0.49 - 0.08));
-			for (const { weights, open, vowels, trace } of mouths) {
-				for (const index of vowels) weights[index] = 0;
-				if (trace) {
-					// Start with a small lip shape before giving the jaw its full range.
-					weights[open] = travel * jaw * 0.83;
-					weights[trace.spread] = travel * (1 - jaw) * (1 - rounding) * 0.94;
-					weights[trace.round] = travel * (1 - jaw) * rounding;
-					if (trace.surprise !== undefined)
-						weights[trace.surprise] =
-							(weights[trace.surprise] ?? 0) * (1 - travel);
-				} else {
-					weights[open] = level;
-				}
-			}
+			lipSync.update(time, dt, mouth, vowels);
 		},
 		dispose() {
+			lipSync.restore();
 			mixer.stopAllAction();
 			mixer.uncacheRoot(root);
 		},

@@ -212,6 +212,7 @@ export function queueChunks(
 				let skipped = false;
 				await deps.controller()?.play(bytes, ended, {
 					assistantSpeech: true,
+					speechText: text,
 					pcm,
 					waitForPrevious: true,
 					timing: identity,

@@ -113,6 +113,8 @@ export function createAudioPlayback(deps: {
 			playOptions: {
 				/** Only assistant speech drives the avatar; notices and tones leave this off. */
 				assistantSpeech?: boolean;
+				/** Used only to enable vowel analysis for Japanese reading. */
+				speechText?: string;
 				pcm?: PcmFeed;
 				waitForPrevious?: boolean;
 				/** A caller can await renewed permission after decoding and before starting the sound. */
@@ -159,6 +161,7 @@ export function createAudioPlayback(deps: {
 				volume,
 				playOptions.assistantSpeech ?? false,
 				isCapturing(),
+				playOptions.speechText,
 			);
 
 			playbackAudible = volume > 0;

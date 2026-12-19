@@ -11,6 +11,7 @@ import {
 import { expect, test } from "vitest";
 import type { AvatarCue } from "../contracts";
 import { createGlbMotion } from "../glb/motion";
+import { createMouthMotion } from "../glb/mouth";
 
 function rig() {
 	const face = new Mesh();
@@ -101,6 +102,53 @@ test("traced lips change shape with the voice and close smoothly when it stops",
 	player.update(0, "neutral", 0);
 	expect(weights.slice(0, 3)).toEqual([0, 0, 0]);
 	player.dispose();
+});
+
+test("the maid's five native vowel keys drive both surfaces and keep a separate jaw opening", () => {
+	const face = new Mesh();
+	const lips = new Mesh();
+	for (const mesh of [face, lips]) {
+		mesh.morphTargetDictionary = {
+			ParamMouthOpenY: 0,
+			VowelA: 1,
+			VowelI: 2,
+			VowelU: 3,
+			VowelE: 4,
+			VowelO: 5,
+			Frown: 6,
+		};
+		mesh.morphTargetInfluences = [0, 0, 0, 0, 0, 0, 0.2];
+	}
+	const mouth = createMouthMotion(new Object3D().add(face, lips));
+	mouth.update(1, 1 / 24, 0.7, [0, 1, 0, 0, 0]);
+	expect(face.morphTargetInfluences).toEqual([0.24, 0, 1, 0, 0, 0, 0.2]);
+	expect(lips.morphTargetInfluences).toEqual(face.morphTargetInfluences);
+	mouth.update(2, 1 / 24, 0.7, [0.4, 0, 0, 0.6, 0]);
+	expect(face.morphTargetInfluences![0]).toBeCloseTo(0.524, 5);
+	expect(face.morphTargetInfluences?.slice(1, 6)).toEqual([0.4, 0, 0, 0.6, 0]);
+	mouth.update(3, 1 / 24, 0);
+	expect(face.morphTargetInfluences).toEqual([0, 0, 0, 0, 0, 0, 0.2]);
+});
+
+test("batler uses the preview's vowel poses and restores the authored smile between frames", () => {
+	const face = new Mesh();
+	face.morphTargetDictionary = {
+		ParamMouthOpenY: 0,
+		SpeechSpread: 1,
+		SpeechRound: 2,
+		"Mouth form": 3,
+	};
+	const weights = (face.morphTargetInfluences = [0, 0, 0, 0.2]);
+	const mouth = createMouthMotion(face);
+	mouth.update(1, 1 / 24, 0.7, [0, 1, 0, 0, 0]);
+	expect(weights).toEqual([0.008, 0.94, 0, 0.39]);
+	mouth.restore();
+	mouth.update(2, 1 / 24, 0.7, [0, 0, 0, 0, 1]);
+	expect(weights).toEqual([0.46, 0, 0.84, 0.2]);
+	mouth.restore();
+	mouth.update(3, 1 / 24, 0.7, [0, 0, 1, 0, 0]);
+	expect(weights[0]).toBeLessThan(0.1);
+	expect(weights[2]).toBe(0.78);
 });
 
 test("one emotion spans speech clauses, finishes once and fades into continuing speech", () => {
