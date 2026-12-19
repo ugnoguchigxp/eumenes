@@ -18,6 +18,8 @@
 
 2026-12-19　監査完了・更新計画待ち　[依存パッケージ監査と更新ポリシー（EUM026）](dependency-audit-and-policy-2026-12-19.md)　`bun audit` 実測 73 件（critical 4 / high 21 / moderate 40 / low 8）と `@typescript/typescript6` 依存 6 箇所の棚卸し。
 
+2026-12-19　第1稿・合意待ち　[llm-fetch の削除と旧 web-research 取得経路の廃止設計](llm-fetch-and-web-research-retirement-design-2026-12-19.md)　`web.lookup`/`web.read` 廃止（履歴・DB 保全）、`web.service-search` の存廃比較（案 A/B）、`dots-mcp` の SSRF URL 検証の自前置換により `vendor/llm-fetch` と間接依存 `css-what` を除去する設計。
+
 2026-12-18　実装済み　[通常の音声入力と添付画像の同時送信](voice-chat-images-2026-12-18.md)・[画像の添付方法](../docs/chat-images.md)
 
 2026-12-18　実装済み　[配布済みの移行IDと命名規則の両立](migration-id-compatibility-2026-12-18.md)　旧3Dモデリングの廃止に伴う2件の履歴を保持し、新規適用から正規のIDを使用。
