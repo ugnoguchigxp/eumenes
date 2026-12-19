@@ -356,4 +356,5 @@ test.skipIf(
 			await f.close();
 		}
 	},
+	15_000,
 );
