@@ -55,9 +55,11 @@ function namedToolchain(turn: Turn, text: string | undefined) {
 						db,
 						entry.revisionId,
 					);
-					return [toolchain.title, ...toolchain.aliases].some(
-						(alias) => nameKey(alias) === name,
-					);
+					return [
+						toolchain.title,
+						toolchain.functionName,
+						...toolchain.aliases,
+					].some((alias) => alias !== undefined && nameKey(alias) === name);
 				} catch {
 					return false;
 				}
@@ -357,6 +359,8 @@ async function deliver(
 							deps.larm.snapshotInTransaction?.(db).development?.defaultAgent,
 					);
 	if (!feature && !assignee) {
+		if (!plan.assignee && plan.kind === "development")
+			return fallbackToFeature(turn, intake);
 		await finish(turn, {
 			state: "failed",
 			say: plan.assignee

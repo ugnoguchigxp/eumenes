@@ -11,6 +11,7 @@ import { registerWorksImageRoutes, worksImages } from "./images";
 import type { ImageService } from "../../domains/image";
 import { readWorkspaceGuards } from "../../domains/kanban";
 import type { SqliteStore } from "../../infrastructure/sqlite";
+import { managedCodexExecutable } from "../work/codex-runner";
 
 export function prototypeModule(
 	config: Pick<Config, "origin" | "dbPath" | "env">,
@@ -65,14 +66,18 @@ export function prototypeModule(
 		name: "prototype_previews",
 		close: () => service.close(),
 	};
+	const claude =
+		!!Bun.which("claude") &&
+		config.env.EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART !== "0";
+	const codex = managedCodexExecutable(config);
 	const execution =
-		Bun.which("claude") &&
-		config.env.EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART !== "0"
+		claude || codex
 			? prototypeExecution(
 					service,
 					data,
 					[core, dirname(resolve(config.dbPath))],
 					source ? { source, home: runtime, works } : undefined,
+					{ claude, codex },
 				)
 			: undefined;
 	return {

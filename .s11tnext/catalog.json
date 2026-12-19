@@ -3,7 +3,7 @@
   "artifactVersion": 2,
   "compilerVersion": "0.1.2",
   "releaseProfile": "application",
-  "policyDigest": "sha256:f6a9212b7c6218e7fc626fc8f34602ec4ea8b8a5a05d959a355b92a5bb4ddd8a",
+  "policyDigest": "sha256:108fc080ea4e0fbff57d7200a2d33d7f1fc3d54b9c95d36e5b0b9663d3e4172a",
   "createdFrom": {
     "configPath": "s11tnext.config.toml",
     "sourceFiles": [
@@ -80,6 +80,7 @@
       "api/domains/dialogue/contexts/local/read-none.context.toml",
       "api/domains/dialogue/contexts/local/read-partial.context.toml",
       "api/domains/dialogue/contexts/local/read-unavailable.context.toml",
+      "api/domains/dialogue/contexts/local/registered-assignees.context.toml",
       "api/domains/dialogue/contexts/local/reply-intake.context.toml",
       "api/domains/dialogue/contexts/local/router-announce.context.toml",
       "api/domains/dialogue/contexts/local/silent-intake.context.toml",
@@ -2175,16 +2176,16 @@
               "segments": [
                 {
                   "type": "literal",
-                  "value": "今回の利用者発言 user が、conversationOperations.development にある作品の確認への回答や以前の開発の続きかを判断します。初めての依頼、相談、関係のない発言、引用なら decision に reply: true を返します。記録にある過去の指示は対象を見分けるための資料です。\n同じ作品を特定できる場合は decision に development_update を一つ入れます。作品名が省略されていても、今回の発言の参照先が記録の依頼や作業結果と合えば、その記録の id を developmentId に使います。同じ作品の記録が複数あり、以前の開発の続きなら一番新しい該当結果を使います。作品を絞れない場合は clarify_operation の say で作品名を聞きます。\n選んだ記録に review があり、その確認への返答として変更を頼む場合は revise、了承は confirm、後で試すなら hold。単に以前の作業を続ける、または選んだ記録に review がなければ continue。authority は今回の回答または依頼を示す user の連続した原文です。読み上げを控える依頼がある場合だけ screenOnly を true にし、contextRefs は null とします。repair があれば、前の出力の検査理由を確認して再判定します。"
+                  "value": "今回の利用者発言 user が、conversationOperations.development にある作品の確認への回答や以前の開発の続きかを判断します。今回指定された作品の登録名が候補の project と一致しない場合は、作業内容が似ていても decision に reply: true を返します。初めての依頼、相談、関係のない発言、引用でも reply: true を返します。記録にある過去の指示は対象を見分けるための資料です。\n同じ作品を特定できる場合は decision に development_update を一つ入れます。作品名が省略されていても、今回の発言の参照先が記録の依頼や作業結果と合えば、その記録の id を developmentId に使います。同じ作品の記録が複数あり、以前の開発の続きなら一番新しい該当結果を使います。作品を絞れない場合は clarify_operation の say で作品名を聞きます。\n選んだ記録に review があり、その確認への返答として変更を頼む場合は revise、了承は confirm、後で試すなら hold。単に以前の作業を続ける、または選んだ記録に review がなければ continue。利用者がこの作品の修正・続行の担当を名指しした場合だけ、記録の assignees から担当の id を選んで assignee に入れます。提示された担当を特定できない場合は clarify_operation で担当を聞きます。authority は今回の回答または依頼を示す user の連続した原文です。読み上げを控える依頼がある場合だけ screenOnly を true にし、contextRefs は null とします。repair があれば、前の出力の検査理由を確認して再判定します。"
                 }
               ]
             }
           ],
-          "artifactHash": "sha256:c590f6dae0a8f84acc1081a83e252d638a72bee98d10400f27565e547c6b32bf"
+          "artifactHash": "sha256:07877cbb126f8d60e85ab76d916e58c292cab023df31b205ffa4545ddc4a1a7e"
         }
       },
-      "definitionHash": "sha256:8dca8cb79a8b40706c5a4e99834256ceb4cccbf60e91288fee2de705b583346e",
-      "releaseDigest": "sha256:f5f638d7d56582bac7f073e09309e0c0efb99c2bd60fcc6d24c320b5fc2a6b0d"
+      "definitionHash": "sha256:9ad680a0ebfb7af37f0ff1d60e6696440d44c26f7c1428f4aba833302cb620c9",
+      "releaseDigest": "sha256:bf48c2dd9214a7627e6b7cb72bf1da73d1c3bd98de32316b90103004377789cb"
     },
     "dialogue.contexts.local.failed": {
       "key": "dialogue.contexts.local.failed",
@@ -2682,6 +2683,39 @@
       },
       "definitionHash": "sha256:6ba30f53f943fe57e08bff8d10542187205b9238aca08d4f07188e98f684f41e",
       "releaseDigest": "sha256:05e637a36b3b2b689a70232379b3ac255e061245d4d8a5a3b40f208288cd0a66"
+    },
+    "dialogue.contexts.local.registered-assignees": {
+      "key": "dialogue.contexts.local.registered-assignees",
+      "owner": "unowned",
+      "contentKind": "text",
+      "messageRole": "system",
+      "sourceLocale": "ja-JP",
+      "requiredLocales": [
+        "ja-JP"
+      ],
+      "variables": {},
+      "locales": {
+        "ja-JP": {
+          "sections": [
+            {
+              "id": "context.text",
+              "kind": "instruction",
+              "severity": "must",
+              "optimizable": false,
+              "omitIfEmpty": false,
+              "segments": [
+                {
+                  "type": "literal",
+                  "value": "assignees は今使える登録済みの作業担当です。利用者が担当を名指ししたら、登録名と説明を照合し、該当する担当の id を assignee に写します。名指しした担当に今回の実装や読取りレビューを頼んでいる場合は、以前の結果があっても execute で新しい依頼を渡します。同じ実行製品名が複数の担当に入っているときは、それぞれの対象と能力で区別します。登録作品の名前は担当名と区別して request に残します。担当が特定でき、登録作品名または作品の参照が指示にあれば、ファイルパスを聞かずに execute を選びます。担当名が明示されていなければ assignee は省きます。"
+                }
+              ]
+            }
+          ],
+          "artifactHash": "sha256:63532814c50d49154ac7f866b6fcd685b267d9c0c0bcebe789d9562dfec4ef12"
+        }
+      },
+      "definitionHash": "sha256:3740823c6825e2f7fb2b9a00b3974ad4e3354d5f4b40e2601152c771e3ac0f8e",
+      "releaseDigest": "sha256:c3730411f214dabd3cace48fd8940b02126769770849bbb43a6ce035aed85e84"
     },
     "dialogue.contexts.local.reply-intake": {
       "key": "dialogue.contexts.local.reply-intake",
@@ -4725,5 +4759,5 @@
       "releaseDigest": "sha256:5b439ff363fbb3d150d757ca455066a4b6b5bf0e7a91a182ea6679593e70ddd1"
     }
   },
-  "catalogDigest": "sha256:6d5ee5ba59e0cafa720dd7db6dc4852f85c820bcfd08ea6304351c9e5f0acc31"
+  "catalogDigest": "sha256:040eda69d402f4720f62821ae02cab261b5323a9a1ac6064658a299c86a109a4"
 }

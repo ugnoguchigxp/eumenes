@@ -40,6 +40,13 @@ const development = z.strictObject({
 	...evidence,
 	developmentId: z.string().min(1).max(160),
 	change: z.enum(["confirm", "hold", "revise", "continue"]),
+	assignee: z
+		.string()
+		.max(160)
+		.optional()
+		.describe(
+			"Explicitly requested Works assignee from the selected record's assignees; otherwise omit.",
+		),
 });
 const decision = z.discriminatedUnion("choice", [
 	recordGoal,
@@ -121,14 +128,18 @@ function selectedOperation(
 			return available.quietSpeech ? { action: decided.choice } : undefined;
 		case "development_update":
 			return available.development?.some(
-				({ id, review }) =>
+				({ id, review, assignees }) =>
 					id === decided.developmentId &&
-					(decided.change === "continue" || review !== undefined),
+					(decided.change === "continue" || review !== undefined) &&
+					(!decided.assignee ||
+						((decided.change === "revise" || decided.change === "continue") &&
+							assignees?.some((option) => option.id === decided.assignee))),
 			)
 				? {
 						action: decided.choice,
 						id: decided.developmentId,
 						change: decided.change,
+						...(decided.assignee ? { assignee: decided.assignee } : {}),
 					}
 				: undefined;
 		case "clarify_operation":

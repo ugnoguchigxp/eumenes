@@ -4,6 +4,9 @@ import type { Observation, Work } from "./contracts";
 
 const MAX_PROGRESS_WORKS = 128;
 
+export const workerName = (engine?: Work["engine"]) =>
+	engine === "codex" ? "Codex CLI" : "Claude Code";
+
 export function knownEvidenceRefs(work: Work, observation: Observation) {
 	const refs = new Set(work.knownEvidenceRefs ?? []);
 	for (const item of observation.evidence ?? []) refs.add(item.ref);
@@ -13,14 +16,16 @@ export function knownEvidenceRefs(work: Work, observation: Observation) {
 
 export function describeRunningProgress(
 	observation: Observation,
+	engine?: Work["engine"],
 ): string | null {
+	const name = workerName(engine);
 	const tool = observation.lastTool?.trim();
 	const count = observation.eventCount;
 	if (tool && typeof count === "number" && count > 0)
-		return `Claude Code が実行中です（直近操作: ${tool} / イベント ${count} 件）。`;
-	if (tool) return `Claude Code が実行中です（直近操作: ${tool}）。`;
+		return `${name} が実行中です（直近操作: ${tool} / イベント ${count} 件）。`;
+	if (tool) return `${name} が実行中です（直近操作: ${tool}）。`;
 	if (typeof count === "number" && count > 0)
-		return `Claude Code が実行中です（イベント ${count} 件）。`;
+		return `${name} が実行中です（イベント ${count} 件）。`;
 	return null;
 }
 
@@ -132,7 +137,7 @@ export function createProgressCache() {
 			const summary =
 				observation.seq === work.progressSeq
 					? null
-					: describeRunningProgress(observation);
+					: describeRunningProgress(observation, work.engine);
 			entries.set(work.id, {
 				executionId: work.executionId,
 				generation: work.generation,

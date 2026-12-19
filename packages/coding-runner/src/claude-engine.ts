@@ -21,6 +21,7 @@ type ToolScope = ReturnType<typeof supervisedTools>;
 export type ToolAuthorization = boolean | "ask";
 
 export type ClaudeEngineInput = {
+	engine?: "codex";
 	cwd: string;
 	executable: string;
 	env: NonNullable<Options["env"]>;
@@ -39,6 +40,12 @@ export type ClaudeEngineInput = {
 	): ToolAuthorization | Promise<ToolAuthorization>;
 	supervisedTools?: ToolScope;
 	deferredQuestions?: boolean;
+	/** A managed turn can record a thread ID without permitting native resume. */
+	canResume?: boolean;
+	readOnly?: boolean;
+	protectedPaths?: readonly string[];
+	targetInputDigest?: string;
+	codexAuthAvailable?: boolean;
 	validateAccount(
 		account: Awaited<ReturnType<ReturnType<typeof query>["accountInfo"]>>,
 	): boolean;
@@ -56,7 +63,7 @@ export type ClaudeEngineInput = {
 	ask(question: EngineQuestion, signal: AbortSignal): Promise<string | null>;
 };
 
-type ClaudeEngineResult = {
+export type ClaudeEngineResult = {
 	result?: {
 		text: string;
 		turns: number;

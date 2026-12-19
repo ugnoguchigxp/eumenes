@@ -69,7 +69,11 @@ export function claudeDaemonClient(
 			await Bun.sleep(50);
 		}
 		if (Date.now() < unavailableUntil) return false;
-		if (!resolveClaudeExecutable(config.executable)) {
+		const executable =
+			config.engine === "codex"
+				? Bun.which(config.executable ?? "codex")
+				: resolveClaudeExecutable(config.executable);
+		if (!executable) {
 			unavailableUntil = Date.now() + 30_000;
 			return false;
 		}
@@ -84,7 +88,16 @@ export function claudeDaemonClient(
 					"serve",
 					configPath,
 				],
-				{ detached: true, stdio: "ignore", env: defaultClaudeEnv() },
+				{
+					detached: true,
+					stdio: "ignore",
+					env: {
+						...defaultClaudeEnv(),
+						...(config.engine === "codex" && process.env.CODEX_HOME
+							? { CODEX_HOME: process.env.CODEX_HOME }
+							: {}),
+					},
+				},
 			);
 			let failed = false;
 			child.once("error", () => {

@@ -37,6 +37,10 @@ export const developmentTool = {
 		additionalProperties: false,
 		properties: {
 			id: { type: "string" },
+			assignee: {
+				type: "string",
+				description: "A Works assignee explicitly named by the user.",
+			},
 			action: {
 				enum: ["search", "lookup", "confirm", "hold", "revise", "continue"],
 			},
@@ -47,9 +51,21 @@ export const developmentTool = {
 };
 const control = z.strictObject({
 	id: z.string().min(1).optional(),
+	assignee: z.string().min(1).max(160).optional(),
 	action: z.enum(["search", "lookup", "confirm", "hold", "revise", "continue"]),
 	request: z.string().trim().min(1).max(4000).optional(),
 });
+
+function worksAssignees(deps: AgencyHostDeps, db: Database) {
+	return (deps.state?.catalogInTransaction(db) ?? []).flatMap(
+		({ revisionId, title }) => {
+			const id = /^toolchain:(prototype\.edit(?:-codex)?)@\d+$/.exec(
+				revisionId,
+			)?.[1];
+			return id ? [{ id, revisionId, title }] : [];
+		},
+	);
+}
 
 function current(
 	deps: AgencyHostDeps,
@@ -155,6 +171,10 @@ export function developmentContext(deps: AgencyHostDeps, c: AgendaScope) {
 
 export function developmentOperations(deps: AgencyHostDeps, c: AgendaScope) {
 	return deps.store.readSnapshot((db) => {
+		const assignees = worksAssignees(deps, db).map(({ id, title }) => ({
+			id,
+			title,
+		}));
 		const views = new Map<string, ReturnType<typeof preview>>();
 		return developmentRecords(db, c.id)
 			.flatMap((row) => {
@@ -175,6 +195,7 @@ export function developmentOperations(deps: AgencyHostDeps, c: AgendaScope) {
 						project: view.name,
 						request: row.origin.source.request.slice(0, 240),
 						work: row.report.work.slice(0, 240),
+						...(assignees.length ? { assignees } : {}),
 						...(review ? { review } : {}),
 					},
 				];
@@ -289,8 +310,12 @@ export async function controlDevelopment(input: {
 				if (record.generation !== undefined && !view)
 					throw new Error("development_project_changed");
 				if (
-					record.origin.toolchainId !== "prototype.edit" &&
-					record.origin.toolchainId !== "claude-code.request"
+					![
+						"prototype.edit",
+						"prototype.edit-codex",
+						"claude-code.request",
+						"codex-cli.request",
+					].includes(record.origin.toolchainId)
 				)
 					throw new Error("development_assignee_unavailable");
 				const history = JSON.stringify({
@@ -300,11 +325,17 @@ export async function controlDevelopment(input: {
 					feedback: review?.answer?.text.slice(0, 600),
 					currentRevision: view?.revision ?? null,
 				});
+				const selected =
+					args.assignee && view
+						? worksAssignees(deps, db).find(({ id }) => id === args.assignee)
+						: undefined;
+				if (args.assignee && !selected)
+					throw new Error("development_assignee_unavailable");
 				const { toolchainId, revisionId, title, details } = record.origin;
 				reservation = input.assign(db, {
-					toolchainId,
-					revisionId,
-					title,
+					toolchainId: selected?.id ?? toolchainId,
+					revisionId: selected?.revisionId ?? revisionId,
+					title: selected?.title ?? title,
 					references:
 						view && record.generation !== undefined
 							? [

@@ -101,7 +101,7 @@ export class ClaudeService {
 			boot.host === saved.boot.host &&
 			boot.boot !== saved.boot.boot
 				? ("host_reboot" as const)
-				: saved.processId !== undefined
+				: saved.processId !== undefined && saved.engine !== "codex"
 					? processGone(saved.processId)
 						? ("process_exit" as const)
 						: null
@@ -303,6 +303,7 @@ export class ClaudeService {
 		if (realpathSync(input.cwd) !== this.workspace)
 			throw new Error("claude_workspace_mismatch");
 		const saved: Receipt = {
+			...(input.engine ? { engine: input.engine } : {}),
 			spec: {
 				id: spec.id,
 				workId: spec.workId,
@@ -313,7 +314,8 @@ export class ClaudeService {
 			},
 			digest: fingerprint,
 			boot: this.boot,
-			inputDigest: input.supervisedTools?.inputDigest(),
+			inputDigest:
+				input.supervisedTools?.inputDigest() ?? input.targetInputDigest,
 			observation: {
 				executionId: spec.id,
 				seq: 0,
@@ -371,7 +373,7 @@ export class ClaudeService {
 					onSession: (sessionId) => {
 						if (input.image) return;
 						saved.sessionId = sessionId;
-						this.update(saved, { canResume: true });
+						this.update(saved, { canResume: input.canResume ?? true });
 					},
 					onToolActivity: (tool) => {
 						this.update(saved, { lastTool: tool.slice(0, 80) });

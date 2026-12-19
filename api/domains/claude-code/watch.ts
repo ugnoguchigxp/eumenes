@@ -7,6 +7,7 @@ import {
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { isStandardExecutionSource } from "../tool-runtime";
 import type { Runner, Work } from "./contracts";
+import { workerName } from "./progress";
 import { read, terminal } from "./repository";
 
 type Execution = {
@@ -138,12 +139,17 @@ function toolBody(
 }
 
 /** Claude's own words between tool calls. */
-export function narrationLines(text: string): string[] {
+export function narrationLines(
+	text: string,
+	engine?: Work["engine"],
+): string[] {
 	const said = lines(text.trim()).filter(Boolean);
+	const label = engine === "codex" ? "Codex: " : "Claude: ";
 	return said
 		.slice(0, 8)
 		.map(
-			(line, i) => `  ${i ? "        " : "Claude: "}${clip(line, LINE_CHARS)}`,
+			(line, i) =>
+				`  ${i ? " ".repeat(label.length) : label}${clip(line, LINE_CHARS)}`,
 		);
 }
 
@@ -153,6 +159,7 @@ const time = (at: number) =>
 /** Progress lines the owner writes on every observation; the tool lines already show them. */
 const routine = (summary: string) =>
 	summary.startsWith("Claude Code が実行中です") ||
+	summary.startsWith("Codex CLI が実行中です") ||
 	summary === "依頼を受け付けました。";
 
 const ENDED: Record<string, string> = {
@@ -232,7 +239,9 @@ export function createWatch(input: {
 				execution.opened = true;
 				write(session, [style.head(`▶ 実行 ${index + 1}`)]);
 			}
-			let drained = runner ? await drain(session, runner, execution) : true;
+			let drained = runner
+				? await drain(session, runner, execution, work.engine)
+				: true;
 			// A finished work whose record cannot be read any more still ends its pane.
 			if (!drained && terminal(work) && (execution.failures ?? 0) >= GIVE_UP) {
 				write(session, [style.dim("  …この実行の記録を読めませんでした")]);
@@ -300,7 +309,12 @@ export function createWatch(input: {
 	}
 
 	/** Reads what is new of one execution; true when nothing more is waiting. */
-	async function drain(session: Session, runner: Runner, execution: Execution) {
+	async function drain(
+		session: Session,
+		runner: Runner,
+		execution: Execution,
+		engine?: Work["engine"],
+	) {
 		if (!runner.events) return true;
 		let fetched: Awaited<ReturnType<NonNullable<Runner["events"]>>>;
 		try {
@@ -324,7 +338,7 @@ export function createWatch(input: {
 			while (said.length && said[0]!.afterSeq <= seq) {
 				const item = said.shift()!;
 				execution.narration = item.n;
-				out.push(...narrationLines(item.text));
+				out.push(...narrationLines(item.text, engine));
 			}
 		};
 		for (const event of fetched.events) {
@@ -391,7 +405,7 @@ export function createWatch(input: {
 			sessions.set(work.id, session);
 			write(session, [
 				style.head(
-					`━━ Claude Code（専任担当）  受付 ${time(work.startedAt ?? work.observedAt)}`,
+					`━━ ${workerName(work.engine)}（専任担当）  受付 ${time(work.startedAt ?? work.observedAt)}`,
 				),
 				`依頼: ${clip(lines(work.request).join(" "), 300)}`,
 			]);

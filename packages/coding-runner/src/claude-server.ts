@@ -9,14 +9,9 @@ export async function serveClaudeRunner(
 	workspace: string,
 	prepare: ConstructorParameters<typeof ClaudeService>[2],
 	idle?: { ms?: number; exit(): void },
+	engine: ConstructorParameters<typeof ClaudeService>[3] = runClaudeExecution,
 ) {
-	const service = new ClaudeService(
-		root,
-		workspace,
-		prepare,
-		runClaudeExecution,
-		idle,
-	);
+	const service = new ClaudeService(root, workspace, prepare, engine, idle);
 	try {
 		return await servePrivateRunner(
 			join(service.root, "claude.sock"),

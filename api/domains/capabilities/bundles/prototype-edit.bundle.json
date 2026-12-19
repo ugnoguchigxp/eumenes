@@ -92,6 +92,26 @@
 			"useWhen": [],
 			"avoidWhen": [],
 			"dependencies": []
+		},
+		{
+			"kind": "resource-kind",
+			"id": "resource.prototype",
+			"title": "Works",
+			"summary": "A registered Works preview",
+			"resourceKindData": {
+				"version": 1,
+				"label": "Works",
+				"owner": "prototype",
+				"actions": ["open", "read"],
+				"defaultAction": "open",
+				"producedBy": ["prototype.edit", "prototype.edit-codex"]
+			},
+			"revision": 2,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": []
 		}
 	],
 	"bindings": [

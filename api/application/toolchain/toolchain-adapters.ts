@@ -285,6 +285,14 @@ export const hostAdapterDescriptions: Array<
 		ref: "adapter:prototype-task@1",
 		describe: () => describeClaudeCodeTaskAdapter(true),
 	},
+	{
+		ref: "adapter:codex-cli-task@1",
+		describe: () => describeClaudeCodeTaskAdapter("codex"),
+	},
+	{
+		ref: "adapter:prototype-codex-task@1",
+		describe: () => describeClaudeCodeTaskAdapter("works-codex"),
+	},
 	{ ref: ARCHIVE_RESEARCH_ADAPTER, describe: describeArchiveResearchAdapter },
 	{ ref: PIPELINES_ADAPTER_REF, describe: describePipelinesAdapter },
 	{ ref: TIMER_ADAPTER_REF, describe: describeTimerAdapter },

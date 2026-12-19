@@ -2,6 +2,18 @@ import { claudeInputDigest, codingCanonicalJSON } from "../coding";
 import type { ExecutionResult } from "../tool-runtime";
 import type { Decision, Host, Work } from "./contracts";
 
+export function codexCompletionMessage(
+	work: Work,
+	status: ExecutionResult["status"],
+	summary: string,
+) {
+	if (work.engine !== "codex" || work.works) return {};
+	if (status === "partial") return { completionMessage: summary };
+	if (status !== "completed") return {};
+	const report = work.observation?.summary?.trim();
+	return { completionMessage: report?.slice(0, 3_000) || summary };
+}
+
 export function worksChecksPassed(work: Work) {
 	const scope = work.supervision?.authorization;
 	const observed = work.observation;

@@ -49,6 +49,11 @@ const goalWorkRules = [
 	"workAuthorization is the host's approval to start or resume this registered goal's current task within the stated scope and existing workspace rules.",
 	"Proceed within that scope. If pendingQuestion asks only whether to start or resume the approved work, use reply. Use ask_user for an unresolved choice or an additional permission that requires the user.",
 ].join("\n");
+const codexRules = [
+	"The worker for this request is the managed Codex CLI in its registered workspace.",
+	"Each invoke starts a new non-interactive turn. Include the user's current requirements and the relevant outcomes of earlier turns in the instruction. Use ask_user in the conversation for any decision still needed.",
+	"For Works, the host runs the two registered checks after the turn. Finish only with current matching check references. For ordinary work, distinguish reported test outcomes from tests left unrun. A completed change may have unrun tests.",
+].join("\n");
 
 export function capture(
 	db: Database,
@@ -102,9 +107,18 @@ export async function decide(
 	const control = agentControl({
 		profile: work.profile,
 		skills: work.skills,
-		rules: workAuthorization
-			? decisionRules + "\n" + goalWorkRules
-			: decisionRules,
+		rules:
+			work.engine === "codex"
+				? rules
+						.replaceAll("Claude Code", "Codex CLI")
+						.split("\n")
+						.filter((line) => !line.includes("AskUserQuestion"))
+						.join("\n") +
+					"\n" +
+					codexRules
+				: workAuthorization
+					? decisionRules + "\n" + goalWorkRules
+					: decisionRules,
 		tools: [],
 		outputSchema: schema,
 	});

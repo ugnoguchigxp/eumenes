@@ -16,6 +16,7 @@ export function prototypeExecution(
 	directory: string,
 	protectedPaths: readonly string[],
 	shared?: { source: string; home: string; works: string },
+	engines: { claude: boolean; codex?: string } = { claude: true },
 ): NonNullable<Host["works"]> {
 	const runners = new Map<string, ReturnType<typeof claudeDaemonClient>>();
 	const publish =
@@ -25,6 +26,8 @@ export function prototypeExecution(
 			shared.works,
 		]);
 	return {
+		claudeAvailable: engines.claude,
+		codexAvailable: !!engines.codex,
 		select({ name, references }) {
 			const selected = [
 				...new Set(
@@ -101,18 +104,23 @@ export function prototypeExecution(
 					},
 				}
 			: {}),
-		runner(target: WorksTarget) {
-			const key = target.id + "-" + target.generation;
+		runner(target: WorksTarget, engine) {
+			if (engine === "codex" ? !engines.codex : !engines.claude) return;
+			const prefix = engine === "codex" ? "codex-" : "runner-";
+			const key = prefix + target.id + "-" + target.generation;
 			let runner = runners.get(key);
 			if (!runner) {
 				runner = claudeDaemonClient(
 					{
 						root: join(
 							directory,
-							"runner-" + target.id.slice(0, 12) + "-" + target.generation,
+							prefix + target.id.slice(0, 12) + "-" + target.generation,
 						),
 						workspace: target.root,
 						protectedPaths: [...protectedPaths],
+						...(engine === "codex"
+							? { engine, executable: engines.codex }
+							: {}),
 					},
 					{ idleMs: 60_000 },
 				);

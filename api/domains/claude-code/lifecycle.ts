@@ -14,10 +14,18 @@ import type {
 	SupervisedAuthority,
 	Work,
 } from "./contracts";
-import { describeRunningProgress, knownEvidenceRefs } from "./progress";
+import {
+	describeRunningProgress,
+	knownEvidenceRefs,
+	workerName,
+} from "./progress";
 import { terminal } from "./repository";
 import { requestWorksDependency } from "./works-dependency";
-import { worksChecksPassed, worksDevelopmentSource } from "./works-result";
+import {
+	codexCompletionMessage,
+	worksChecksPassed,
+	worksDevelopmentSource,
+} from "./works-result";
 
 export const newId = () => crypto.randomUUID();
 
@@ -28,10 +36,14 @@ const unavailableWorkspace: Host["workspace"] = {
 
 export function workWorkspace(
 	host: Host,
-	work: Pick<Work, "source" | "supervision" | "works">,
+	work: Pick<Work, "source" | "supervision" | "works" | "codexWorkspaceRef">,
 ) {
 	if (work.works)
 		return host.works?.workspace(work.works) ?? unavailableWorkspace;
+	if (work.codexWorkspaceRef)
+		return (
+			host.codexWorkspace?.(work.codexWorkspaceRef) ?? unavailableWorkspace
+		);
 	const authorization = work.supervision?.authorization;
 	return authorization &&
 		isSupervisedExecutionSource(work.source) &&
@@ -122,6 +134,7 @@ export function finish(
 	work.status = status;
 	work.summary = summary;
 	work.result = { status, summary, ...result };
+	Object.assign(work.result, codexCompletionMessage(work, status, summary));
 	work.notice = work.forgotten ? null : newId();
 	work.effect = null;
 	work.decisionId = null;
@@ -156,7 +169,7 @@ export function requestStop(
 		work.status = "stopping";
 		work.stop = "requested";
 		work.stopAt ??= now + 15_000;
-		work.summary = "Claude Codeの停止を確認しています。";
+		work.summary = `${workerName(work.engine)}の停止を確認しています。`;
 		work.effect = { kind: "stop", id: operationId, reason };
 		return;
 	}
@@ -237,7 +250,7 @@ export function acceptObservation(
 				host,
 				work,
 				"interrupted",
-				"作業を中断しました。Claude Codeの停止は未確認です。",
+				`作業を中断しました。${workerName(work.engine)}の停止は未確認です。`,
 			);
 			return true;
 		}
@@ -364,6 +377,19 @@ export function acceptObservation(
 		if (observation?.canResume) work.previousId = work.executionId;
 		work.executionId = null;
 		work.stop = "confirmed";
+		if (
+			work.engine === "codex" &&
+			observation.resultSubtype === "codex_auth_unavailable"
+		) {
+			finish(
+				db,
+				host,
+				work,
+				"failed",
+				"Codex CLI の認証を確認できませんでした。",
+			);
+			return true;
+		}
 		if (work.image) {
 			const opened = observation.structuredEvidence?.find(
 				(evidence) =>
@@ -388,12 +414,12 @@ export function acceptObservation(
 				? "ターン上限に達したため、継続の要否を確認しています。"
 				: observation.state === "failed"
 					? "実行エラーを確認し、次の対応を判断しています。"
-					: "Claude Code の実行結果と証跡を確認しています。";
+					: `${workerName(work.engine)} の実行結果と証跡を確認しています。`;
 		if (supervised) work.notice = newId();
 	} else {
 		closeQuestion(db, host, work);
 		work.status = "waiting_child";
-		const progress = describeRunningProgress(observation);
+		const progress = describeRunningProgress(observation, work.engine);
 		if (progress && work.progressSeq !== observation.seq)
 			work.summary = progress;
 		if (supervised) work.notice = newId();
@@ -467,7 +493,7 @@ export function applyDecision(
 			}
 			const forGoal = isGoalExecutionSource(work.source);
 			let instruction = decision.instruction;
-			if (work.supervision || forGoal) {
+			if (work.supervision || forGoal || work.engine === "codex") {
 				const limit = 8_000;
 				if (work.request.length > limit) {
 					finish(
@@ -576,7 +602,7 @@ export function applyDecision(
 				after: decision.after,
 			};
 			work.status = "deciding";
-			work.summary = "Claude Code の詳細イベントを確認しています。";
+			work.summary = `${workerName(work.engine)} の詳細イベントを確認しています。`;
 			return;
 		}
 		case "reply": {

@@ -281,12 +281,13 @@ function chooseIntent(
 	repair?: string,
 ) {
 	const { deps } = turn;
-	const { launchers, features, assignmentQuestions } = deps.store.readSnapshot(
-		(db) => {
+	const { launchers, features, assignees, assignmentQuestions } =
+		deps.store.readSnapshot((db) => {
 			const snapshot = agencyRecord(db, turn.input.conversationId)?.snapshot;
 			return {
 				launchers: artifactLaunchers(deps, db),
 				features: deps.toolchains?.workIntakeFeaturesInTransaction?.(db),
+				assignees: taskAssignees(turn, db),
 				assignmentQuestions: isAgendaSnapshot(snapshot)
 					? snapshot.agent.items.flatMap((item) =>
 							item.delegatedTo &&
@@ -299,8 +300,7 @@ function chooseIntent(
 						)
 					: [],
 			};
-		},
-	);
+		});
 	// An instant answer has no research note. Date it against the new request,
 	// so re-reading the history cannot change the age halfway through the turn.
 	const askedAt = Date.parse(own.message.createdAt);
@@ -327,6 +327,7 @@ function chooseIntent(
 		launchers,
 		...(assignmentQuestions.length ? { assignmentQuestions } : {}),
 		...(features?.length ? { features } : {}),
+		...(assignees.length ? { assignees } : {}),
 		conversationOperations: operations,
 		historyRead,
 		repair,
@@ -338,6 +339,12 @@ function chooseIntent(
 		historyRead,
 		operations,
 	);
+	const rules = [
+		systemContext("dialogue.contexts.local.work-intent", {}),
+		...(assignees.length
+			? [systemContext("dialogue.contexts.local.registered-assignees", {})]
+			: []),
+	].join("\n");
 	const step = historyRead
 		? repair
 			? "intake_history_repair"
@@ -355,7 +362,7 @@ function chooseIntent(
 					{
 						role: "system",
 						content:
-							systemContext("dialogue.contexts.local.work-intent", {}) +
+							rules +
 							"\n" +
 							systemContext("dialogue.contexts.local.silent-intake", {}),
 					},
@@ -385,7 +392,7 @@ function chooseIntent(
 		[
 			{
 				role: "system",
-				content: systemContext("dialogue.contexts.local.work-intent", {}),
+				content: rules,
 			},
 			{
 				role: "user",
@@ -396,6 +403,23 @@ function chooseIntent(
 		undefined,
 		step,
 	);
+}
+
+function taskAssignees({ deps: { toolchains } }: Turn, db: Database) {
+	return (toolchains?.catalogInTransaction(db) ?? []).flatMap((entry) => {
+		const binding = entry.runtime.binding;
+		if (
+			entry.selectable === false ||
+			entry.runtime.execution !== "task" ||
+			!binding?.available ||
+			binding.requiresScreen
+		)
+			return [];
+		const card = toolchains?.cardInTransaction(db, entry.revisionId);
+		return card
+			? [{ id: entry.id, title: card.title, summary: card.summary }]
+			: [];
+	});
 }
 
 function validateSources(

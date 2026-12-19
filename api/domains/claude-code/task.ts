@@ -9,6 +9,8 @@ import {
 } from "../tool-runtime";
 import {
 	adapterRef,
+	codexAdapterRef,
+	worksCodexAdapterRef,
 	imageAdapterRef,
 	worksAdapterRef,
 	WorksSelectionRequired,
@@ -66,12 +68,27 @@ function taskBinding(
 		!binding ||
 		binding.execution !== "task" ||
 		(works
-			? binding.adapterRef !== worksAdapterRef
-			: binding.adapterRef !== adapterRef && !readsImage) ||
+			? binding.adapterRef !== worksAdapterRef &&
+				binding.adapterRef !== worksCodexAdapterRef
+			: binding.adapterRef !== adapterRef &&
+				binding.adapterRef !== codexAdapterRef &&
+				!readsImage) ||
 		set.binding?.revisionId !== input.bindingRevisionId
 	)
 		throw new Error("claude_binding_invalid");
-	return { set, binding, bindingRevision: set.binding.revisionId, readsImage };
+	return {
+		set,
+		binding,
+		bindingRevision: set.binding.revisionId,
+		readsImage,
+		readOnly:
+			readsImage ||
+			binding.id === "claude-code.repair-managed" ||
+			binding.id === "codex-cli.review",
+		codex:
+			binding.adapterRef === codexAdapterRef ||
+			binding.adapterRef === worksCodexAdapterRef,
+	};
 }
 
 function selectedImage(db: Database, input: StartInput, host: Host) {
@@ -102,11 +119,27 @@ function statusView(
 	return result;
 }
 
+function verifiedRequest(db: Database, host: Host, input: StartInput) {
+	const request = input.request.trim();
+	if (!request || request.length > 8_000)
+		throw new Error("claude_request_invalid");
+	if (
+		input.references.some(
+			(ref) =>
+				typeof input.source.conversationId !== "string" ||
+				!host.validReferenceInTransaction(db, input.source, ref),
+		)
+	)
+		throw new Error("claude_reference_invalid");
+	return request;
+}
+
 export function createTaskPort({
 	capabilities,
 	progress,
 	getHost,
 	available,
+	codexWorkspaceRef,
 	supervisedAvailable,
 	now,
 	cancel,
@@ -116,6 +149,7 @@ export function createTaskPort({
 	progress: ProgressCache;
 	getHost(): Host | undefined;
 	available(): boolean;
+	codexWorkspaceRef?(): string | undefined;
 	supervisedAvailable(goal: boolean, workspaceRef?: string): boolean;
 	now(): number;
 	queueDependency?(db: Database, work: Work): string;
@@ -136,24 +170,19 @@ export function createTaskPort({
 		choices?: readonly WorksChoice[],
 	) {
 		const revision = input.toolchainRevisionId;
-		const { set, binding, bindingRevision, readsImage } = taskBinding(
-			capabilities,
-			db,
-			input,
-			Boolean(works || choices),
-		);
-		const at = now();
-		const request = input.request.trim();
-		if (!request || request.length > 8_000)
-			throw new Error("claude_request_invalid");
+		const { set, binding, bindingRevision, readsImage, readOnly, codex } =
+			taskBinding(capabilities, db, input, Boolean(works || choices));
+		const codexWorkspace =
+			codex && !works && !choices ? codexWorkspaceRef?.() : undefined;
 		if (
-			input.references.some(
-				(ref) =>
-					typeof input.source.conversationId !== "string" ||
-					!host.validReferenceInTransaction(db, input.source, ref),
-			)
+			codex &&
+			(works || choices ? !host.works?.codexAvailable : !codexWorkspace)
 		)
-			throw new Error("claude_reference_invalid");
+			throw new Error("codex_task_unavailable");
+		if (!codex && !works && !choices && !authorization && !available())
+			throw new Error("claude_task_unavailable");
+		const at = now();
+		const request = verifiedRequest(db, host, input);
 		const image = readsImage ? selectedImage(db, input, host) : undefined;
 		const deadline = Math.min(
 			at + binding.timeLimits.runMs,
@@ -162,6 +191,8 @@ export function createTaskPort({
 		);
 		if (deadline <= at) throw new Error("claude_deadline_exceeded");
 		const work: Work = {
+			...(codex ? { engine: "codex" } : {}),
+			...(codexWorkspace ? { codexWorkspaceRef: codexWorkspace } : {}),
 			...(image ? { image } : {}),
 			...(works ? { works } : {}),
 			id: isGoalExecutionSource(input.source) ? input.source.runId : newId(),
@@ -212,11 +243,7 @@ export function createTaskPort({
 			forgotten: false,
 			holdsWorkspace: false,
 			stop: undefined,
-			mode:
-				goalMode ??
-				(image || binding.id === "claude-code.repair-managed"
-					? "analysis"
-					: "work"),
+			mode: goalMode ?? (readOnly ? "analysis" : "work"),
 			conversationSummary: binding.conversationSummary,
 			...(authorization && input.toolchainRevisionId
 				? {
@@ -235,7 +262,6 @@ export function createTaskPort({
 		startInTransaction(db, input) {
 			const host = getHost();
 			if (
-				!available() ||
 				!host ||
 				!isStandardExecutionSource(input.source) ||
 				!input.source.messageId ||
@@ -283,6 +309,10 @@ export function createTaskPort({
 				source.amendments = [...(source.amendments ?? []), authority];
 				work.amendments.push({ messageId, text: input.request });
 				cancel(db, work, "amend");
+				if (work.engine === "codex") {
+					work.summary = "追加指示を次の実行として受け付けました。";
+					save(db, work, now());
+				}
 				return view(work);
 			}
 			const answer = questionAnswer.safeParse(input.input);

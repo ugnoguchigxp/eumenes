@@ -1,5 +1,7 @@
 import {
 	adapterRef,
+	codexAdapterRef,
+	worksCodexAdapterRef,
 	imageAdapterRef,
 	worksAdapterRef,
 	type ClaudeCodeService,
@@ -17,28 +19,35 @@ import type { DomainAdapter } from "../../domains/tool-runtime";
 
 export const ordinaryClaudeWorkspaceRef = "eumenes";
 
-export function describeClaudeCodeTaskAdapter(kind: boolean | "image" = false) {
+type TaskKind = boolean | "image" | "codex" | "works-codex";
+
+export function describeClaudeCodeTaskAdapter(kind: TaskKind = false) {
 	return {
-		owner: kind === true ? "prototype" : "claude-code",
+		owner:
+			kind === true || kind === "works-codex" ? "prototype" : "claude-code",
 		operations: new Map(),
 		queries: new Set<string>(),
 		inputAdapters: new Map(),
 		projections: new Set<string>(),
 		availability:
-			kind === "image"
-				? "availability:claude-code-image-task@1"
-				: kind
-					? "availability:prototype-task@1"
-					: "availability:claude-code-task@1",
+			kind === "codex"
+				? "availability:codex-cli-task@1"
+				: kind === "works-codex"
+					? "availability:prototype-codex-task@1"
+					: kind === "image"
+						? "availability:claude-code-image-task@1"
+						: kind
+							? "availability:prototype-task@1"
+							: "availability:claude-code-task@1",
 		task: true,
 	};
 }
 
 export function createClaudeCodeTaskAdapter(
 	service: () => ClaudeCodeService | undefined,
-	kind: boolean | "image" = false,
+	kind: TaskKind = false,
 ): DomainAdapter {
-	const works = kind === true;
+	const works = kind === true || kind === "works-codex";
 	const image = kind === "image";
 	const port = () => (works ? service()?.worksTask : service()?.task);
 	const required = () => {
@@ -47,14 +56,27 @@ export function createClaudeCodeTaskAdapter(
 		return task;
 	};
 	return {
-		ref: image ? imageAdapterRef : works ? worksAdapterRef : adapterRef,
+		ref:
+			kind === "codex"
+				? codexAdapterRef
+				: kind === "works-codex"
+					? worksCodexAdapterRef
+					: image
+						? imageAdapterRef
+						: works
+							? worksAdapterRef
+							: adapterRef,
 		describe: () => describeClaudeCodeTaskAdapter(kind),
 		availableInTransaction: () =>
-			(image
-				? service()?.imageAvailableInTransaction()
-				: works
-					? service()?.worksAvailableInTransaction()
-					: service()?.availableInTransaction()) ?? false,
+			(kind === "codex"
+				? service()?.codexAvailableInTransaction()
+				: kind === "works-codex"
+					? service()?.worksCodexAvailableInTransaction()
+					: image
+						? service()?.imageAvailableInTransaction()
+						: works
+							? service()?.worksAvailableInTransaction()
+							: service()?.availableInTransaction()) ?? false,
 		artifactAvailableInTransaction: () => false,
 		task: {
 			get inputParameters() {

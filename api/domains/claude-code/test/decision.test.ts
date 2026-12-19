@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { z } from "zod";
 import { decisionSchema, type Decision, type Work } from "../contracts";
 import { decide } from "../decision";
-import { worksDevelopmentSource } from "../works-result";
+import {
+	codexCompletionMessage,
+	worksDevelopmentSource,
+} from "../works-result";
 
 /** A work whose last execution came back with a long report and many read results, as a goal's read does. */
 const work = {
@@ -36,6 +39,21 @@ const work = {
 		})),
 	},
 } as unknown as Work;
+
+test("a completed Codex review keeps the actual finding in the conversation report", () => {
+	const subject: Work = {
+		...work,
+		engine: "codex",
+		mode: "analysis",
+		observation: { ...work.observation!, summary: 'message = "現在値"' },
+	};
+	expect(codexCompletionMessage(subject, "completed", "確認しました")).toEqual({
+		completionMessage: 'message = "現在値"',
+	});
+	expect(codexCompletionMessage(subject, "partial", "確認が途中です")).toEqual({
+		completionMessage: "確認が途中です",
+	});
+});
 
 test("a long report of the last execution is shortened to its opening and end, not refused", async () => {
 	let sent = "";

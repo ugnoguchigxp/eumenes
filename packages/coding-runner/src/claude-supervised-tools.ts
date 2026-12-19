@@ -180,6 +180,42 @@ export function createCheckSandbox(
 	};
 }
 
+function prepareChecks(
+	checks: readonly ClaudeCheck[],
+	workspace: string,
+	id: string,
+	works?: NonNullable<Parameters<typeof createCheckSandbox>[2]>["works"],
+) {
+	const commands = new Map<string, { check: ClaudeCheck; wrapped: string }>();
+	if (!checks.length) return { commands };
+	const sandbox = createCheckSandbox(
+		workspace,
+		id,
+		works ? { works } : undefined,
+	);
+	let unpin: (() => void) | undefined;
+	const cleanup = () => {
+		try {
+			sandbox.cleanup();
+		} finally {
+			unpin?.();
+			unpin = undefined;
+		}
+	};
+	try {
+		if (works) unpin = pinCheckRuntime(works.runtime, checks);
+		for (const check of checks)
+			commands.set(claudeCheckRequest(check), {
+				check,
+				wrapped: sandbox.command(check),
+			});
+		return { commands, sandbox, cleanup };
+	} catch (error) {
+		cleanup();
+		throw error;
+	}
+}
+
 export function supervisedTools(
 	spec: DelegatedStart,
 	workspace: string,
@@ -233,33 +269,12 @@ export function supervisedTools(
 		(mode !== "read" && !currentDigest)
 	)
 		throw new Error(workspaceInputsChanged);
-	let commands = new Map<string, { check: ClaudeCheck; wrapped: string }>();
-	const sandbox = authorization.checks.length
-		? createCheckSandbox(
-				workspace,
-				spec.id,
-				works ? { works: { runtime: works, readable, executable } } : undefined,
-			)
-		: undefined;
-	let unpin: (() => void) | undefined;
-	if (sandbox) {
-		try {
-			if (works) unpin = pinCheckRuntime(works, authorization.checks);
-			commands = new Map(
-				authorization.checks.map((check) => [
-					claudeCheckRequest(check),
-					{ check, wrapped: sandbox.command(check) },
-				]),
-			);
-		} catch (error) {
-			try {
-				sandbox.cleanup();
-			} finally {
-				unpin?.();
-			}
-			throw error;
-		}
-	}
+	const { commands, sandbox, cleanup } = prepareChecks(
+		authorization.checks,
+		workspace,
+		spec.id,
+		works ? { runtime: works, readable, executable } : undefined,
+	);
 	function toolRequest(
 		tool: string,
 		input: Record<string, unknown>,
@@ -462,20 +477,21 @@ export function supervisedTools(
 		toolRequest,
 		toolEvidence,
 		editConflict,
+		/** The host runs the registered checks after a bounded, external editing turn. */
+		registeredChecks() {
+			currentDigest = digestInputs();
+			if (!currentDigest) throw new Error(workspaceInputsChanged);
+			return [...commands.keys()].map((command) => {
+				const request = toolRequest("Bash", { command });
+				if (!request) throw new Error(workspaceInputsChanged);
+				return request;
+			});
+		},
 		inputDigest: () => currentDigest,
 		commands: [...commands.keys()],
 		readablePaths: [...new Set(readable)],
 		writablePaths: writable,
-		cleanup: sandbox
-			? () => {
-					try {
-						sandbox.cleanup();
-					} finally {
-						unpin?.();
-						unpin = undefined;
-					}
-				}
-			: undefined,
+		cleanup,
 	};
 }
 

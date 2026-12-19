@@ -1,0 +1,287 @@
+{
+	"formatVersion": 1,
+	"bundleId": "codex-cli",
+	"pins": [],
+	"definitions": [
+		{
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "profile",
+			"id": "codex-cli.managed",
+			"revision": 1,
+			"title": "Codex CLI",
+			"summary": "Manage a local Codex CLI turn.",
+			"body": "Delegate the explicit user request to the registered isolated workspace. Read the returned evidence and report completed work and verification separately."
+		},
+		{
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "skill",
+			"id": "codex-cli.managed",
+			"revision": 1,
+			"title": "Codex CLIの作業手順",
+			"summary": "Capabilities and limits of the managed CLI.",
+			"body": "読取り・編集・検査および停止を管理する。読取り専用の担当では編集しない。途中の追加指示や回答は次の管理実行に渡す。再起動時は受付の状態を照合する。外部公開、送信、commit、pushは行わない。"
+		},
+		{
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:codex-cli.managed@1",
+				"skill:codex-cli.managed@1"
+			],
+			"kind": "package",
+			"id": "codex-cli.managed",
+			"revision": 1,
+			"title": "Codex CLI",
+			"summary": "Isolated development work using the local Codex CLI.",
+			"backend": "claude-code",
+			"schemaKey": "emptyInput",
+			"profileRevisionId": "profile:codex-cli.managed@1",
+			"requiredSkillRevisionIds": ["skill:codex-cli.managed@1"],
+			"toolRevisionIds": []
+		},
+		{
+			"kind": "toolchain",
+			"id": "codex-cli.request",
+			"revision": 1,
+			"title": "Codex CLI",
+			"aliases": ["Codex", "Codex CLI 実装"],
+			"tags": [],
+			"summary": "登録済みのCodex CLI作業場所でコードの実装・修正・検査を行う。停止可能。実行中の追加指示は次の管理実行に渡す。再起動後は受付済みの実行を照合する。",
+			"useWhen": ["通常のコード変更をCodex CLIに依頼された"],
+			"avoidWhen": [
+				"登録済みWorksの変更",
+				"読み取りだけのレビュー",
+				"既存のCodexチャットへの送信・再開"
+			],
+			"examples": [
+				"Codex CLIで既存の表示名を修正して",
+				"Codex CLIにこのプロジェクトの単体テストの追加を頼んで",
+				"登録した作業場所でCodex CLIにREADMEの修正を頼んで"
+			],
+			"dependencies": ["package:codex-cli.managed@1"],
+			"packageRevisionId": "package:codex-cli.managed@1",
+			"functionName": "codex_cli",
+			"redirects": [],
+			"bindingRevisionId": "binding:codex-cli.request@1",
+			"minImpact": "modify_existing"
+		},
+		{
+			"kind": "toolchain",
+			"id": "codex-cli.review",
+			"revision": 1,
+			"title": "Codex CLI レビュー",
+			"aliases": ["Codex CLI 読み取り専用", "Codex CLI 読取レビュー"],
+			"tags": [],
+			"summary": "登録済みのCodex CLI作業場所を読み取り専用で調査し、根拠と所見を返す。停止可能。変更や公開の権限はない。",
+			"useWhen": ["コードの読み取り専用レビューをCodex CLIに依頼された"],
+			"avoidWhen": ["コードを変更する依頼", "別のCodexチャットに送信する依頼"],
+			"examples": [
+				"Codex CLI レビューでこのファイルを読んで",
+				"読み取り専用のCodex CLIに設計を確認させて",
+				"Codex CLI レビューで今の実装を調べて所見を出して"
+			],
+			"dependencies": ["package:codex-cli.managed@1"],
+			"packageRevisionId": "package:codex-cli.managed@1",
+			"functionName": "codex_cli_review",
+			"redirects": [],
+			"bindingRevisionId": "binding:codex-cli.review@1",
+			"minImpact": "none"
+		},
+		{
+			"kind": "toolchain",
+			"id": "prototype.edit-codex",
+			"revision": 1,
+			"title": "Works の Codex CLI",
+			"aliases": ["Works Codex CLI", "Codex CLI Works", "WorksをCodex CLIで"],
+			"tags": [],
+			"summary": "登録済みWorksをCodex CLIで修正する。対象の正確な登録名または提示中の作品を指定する。型検査とビルドをホストが実行し、その結果とプレビューを返す。",
+			"useWhen": ["登録済みWorksの修正をCodex CLIで行う"],
+			"avoidWhen": [
+				"Works以外の通常のコード編集",
+				"Claude Codeが指定されたWorks編集"
+			],
+			"examples": [
+				"Works の Codex CLI で色見本のボタンを修正して",
+				"作品 a2 を Works Codex CLI で直して",
+				"同じWorks作品を、今度はCodex CLIで直して"
+			],
+			"dependencies": ["package:codex-cli.managed@1"],
+			"packageRevisionId": "package:codex-cli.managed@1",
+			"functionName": "works_edit_codex",
+			"redirects": [],
+			"bindingRevisionId": "binding:prototype.edit-codex@1",
+			"minImpact": "modify_existing"
+		}
+	],
+	"bindings": [
+		{
+			"kind": "binding",
+			"id": "codex-cli.request",
+			"revision": 1,
+			"execution": "task",
+			"adapterRef": "adapter:codex-cli-task@1",
+			"availabilityRef": "availability:codex-cli-task@1",
+			"tools": [],
+			"inputSchemaRef": "schema:codex-cli.request@1",
+			"outputSchemaRef": "schema:codex-cli.result@1",
+			"conversationSummary": "next_turn",
+			"timeLimits": {
+				"runMs": 1800000,
+				"turnMs": 120000,
+				"inferenceMs": 120000
+			},
+			"limits": {
+				"parentCalls": 24,
+				"childCalls": 8,
+				"searches": 1,
+				"modelCalls": 24
+			}
+		},
+		{
+			"kind": "binding",
+			"id": "codex-cli.review",
+			"revision": 1,
+			"execution": "task",
+			"adapterRef": "adapter:codex-cli-task@1",
+			"availabilityRef": "availability:codex-cli-task@1",
+			"tools": [],
+			"inputSchemaRef": "schema:codex-cli.request@1",
+			"outputSchemaRef": "schema:codex-cli.result@1",
+			"conversationSummary": "next_turn",
+			"timeLimits": {
+				"runMs": 1800000,
+				"turnMs": 120000,
+				"inferenceMs": 120000
+			},
+			"limits": {
+				"parentCalls": 24,
+				"childCalls": 8,
+				"searches": 1,
+				"modelCalls": 24
+			}
+		},
+		{
+			"kind": "binding",
+			"id": "prototype.edit-codex",
+			"revision": 1,
+			"execution": "task",
+			"adapterRef": "adapter:prototype-codex-task@1",
+			"availabilityRef": "availability:prototype-codex-task@1",
+			"tools": [],
+			"inputSchemaRef": "schema:codex-cli.works@1",
+			"outputSchemaRef": "schema:codex-cli.result@1",
+			"conversationSummary": "next_turn",
+			"timeLimits": {
+				"runMs": 1800000,
+				"turnMs": 120000,
+				"inferenceMs": 120000
+			},
+			"limits": {
+				"parentCalls": 24,
+				"childCalls": 8,
+				"searches": 1,
+				"modelCalls": 24
+			}
+		}
+	],
+	"artifacts": [],
+	"schemas": [
+		{
+			"kind": "schema",
+			"id": "codex-cli.request",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"properties": {
+					"request": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 8000
+					}
+				},
+				"required": ["request"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "codex-cli.works",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"properties": {
+					"request": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 8000
+					},
+					"projectName": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 100,
+						"description": "Exact registered Works project name; omit when using the project resource in refs."
+					}
+				},
+				"required": ["request"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"kind": "schema",
+			"id": "codex-cli.result",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": [
+							"completed",
+							"partial",
+							"failed",
+							"cancelled",
+							"interrupted"
+						]
+					},
+					"summary": {
+						"type": "string",
+						"maxLength": 320
+					},
+					"fulfilled": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 12
+					},
+					"missing": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 12
+					},
+					"refs": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 12
+					}
+				},
+				"required": ["status", "summary", "fulfilled", "missing", "refs"],
+				"additionalProperties": false
+			}
+		}
+	]
+}

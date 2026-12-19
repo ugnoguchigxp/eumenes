@@ -447,6 +447,14 @@ test("the registered settings bundle applies a draft through the action ledger a
 		scope: "test-scope",
 		secretKey: () => h.settings.derivedKey("test"),
 	});
+	const artifactRevisionId = h.store.read(
+		(db) =>
+			capabilities
+				.artifactsInTransaction(db)
+				.find((item) => item.artifactId === "settings.conversation")
+				?.artifactRevisionId,
+	);
+	if (!artifactRevisionId) throw new Error("settings_artifact_missing");
 	const send = (
 		revision: number,
 		changes: unknown[],
@@ -459,7 +467,7 @@ test("the registered settings bundle applies a draft through the action ledger a
 			eventCreatedAt: new Date(now).toISOString(),
 			eventExpiresAt: new Date(now + 60_000).toISOString(),
 			artifactId: "tab-1",
-			artifactRevisionId: "artifact:settings.conversation@17",
+			artifactRevisionId,
 			source,
 			sourceRevision: revision,
 			actionId: "apply",
@@ -468,12 +476,14 @@ test("the registered settings bundle applies a draft through the action ledger a
 		});
 	};
 	const revision = rev(h);
+	expect(h.settings.get().development.defaultAgent).toBe("claude-code.request");
 	const accepted = await send(revision, [
 		{ fieldId: "conversation.agent-name", value: "アルフレッド" },
 		{ fieldId: "agency.debug-mode", value: "true" },
 		{ fieldId: "agency.speech-interval", value: "60" },
 		{ fieldId: "agency.goal-work-mode", value: "confirm" },
 		{ fieldId: "conversation.persona", value: "maid" },
+		{ fieldId: "development.default-agent", value: "codex-cli.request" },
 	]);
 	expect(accepted.request.status).toBe("accepted");
 	expect(accepted.request.result?.resultRefs[0]?.revision).toBe(revision + 1);
@@ -481,6 +491,7 @@ test("the registered settings bundle applies a draft through the action ledger a
 		agentName: "アルフレッド",
 		persona: "maid",
 	});
+	expect(h.settings.get().development.defaultAgent).toBe("codex-cli.request");
 	expect(h.settings.get().agency).toMatchObject({
 		debugMode: true,
 		speechIntervalSec: 60,

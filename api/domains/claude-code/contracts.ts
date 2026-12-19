@@ -17,6 +17,8 @@ import type { GoalTaskView } from "./goal-task";
 export const adapterRef = "adapter:claude-code-task@1";
 export const imageAdapterRef = "adapter:claude-code-image-task@1";
 export const worksAdapterRef = "adapter:prototype-task@1";
+export const codexAdapterRef = "adapter:codex-cli-task@1";
+export const worksCodexAdapterRef = "adapter:prototype-codex-task@1";
 export type WorksTarget = {
 	id: string;
 	generation: number;
@@ -223,6 +225,8 @@ export type SupervisedView = {
 };
 
 export type Work = {
+	engine?: "codex";
+	codexWorkspaceRef?: string;
 	image?: NonNullable<Start["image"]>;
 	works?: WorksTarget;
 	worksChoice?: {
@@ -343,6 +347,7 @@ export type Host = Pick<
 	};
 	/** Workspace guards for goal-owned work, keyed by the pinned authorization. */
 	goalWorkspace?: (workspaceRef: string) => Host["workspace"];
+	codexWorkspace?: (workspaceRef: string) => Host["workspace"];
 	works?: {
 		select(input: {
 			name?: string;
@@ -352,7 +357,9 @@ export type Host = Pick<
 		current(target: WorksTarget): boolean;
 		sourceRevision?(target: WorksTarget): string | null;
 		workspace(target: WorksTarget): Host["workspace"];
-		runner(target: WorksTarget): Runner;
+		runner(target: WorksTarget, engine?: Work["engine"]): Runner | undefined;
+		codexAvailable?: boolean;
+		claudeAvailable?: boolean;
 		dependencies?: {
 			publish(input: {
 				target: WorksTarget;

@@ -187,6 +187,7 @@ function configureClaudeCode(
 	claude?.configure({
 		imageInTransaction: host.claudeImage,
 		works: host.works,
+		codexWorkspace: (ref) => claudeWorkspace(ref),
 		workspace: claudeWorkspace(ordinaryClaudeWorkspaceRef, {
 			parallel: !!host.developmentSupervision,
 		}),

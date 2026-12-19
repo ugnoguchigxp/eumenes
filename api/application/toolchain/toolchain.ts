@@ -141,6 +141,7 @@ type ToolchainOptions = SpecialistLinks & {
 	 */
 	webNote?: Pick<WebNoteDeps, "turn" | "record" | "inspectSource">;
 	claudeRunner?: ClaudeRunner;
+	codex?: { runner: ClaudeRunner; workspaceRef: string };
 	worksEnabled?: boolean;
 	claudeProtectedPaths?: readonly string[];
 	goalClaudeRunners?: ReadonlyMap<string, ClaudeRunner>;
@@ -214,7 +215,10 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.personModel ? ["person-model"] : []),
 		...(options.objectRecognition ? ["object-recognition"] : []),
 		...(options.shell ? ["shell"] : []),
-		...(options.claudeRunner || options.terminals || options.worksEnabled
+		...(options.claudeRunner ||
+		options.codex ||
+		options.terminals ||
+		options.worksEnabled
 			? ["claude-code"]
 			: []),
 		...(options.weather ? ["weather"] : []),
@@ -286,6 +290,8 @@ export async function createToolchain(
 		...createWebNoteAdapters(() => webNoteRuntime),
 		createClaudeCodeTaskAdapter(() => claudeCode),
 		createClaudeCodeTaskAdapter(() => claudeCode, "image"),
+		createClaudeCodeTaskAdapter(() => claudeCode, "codex"),
+		createClaudeCodeTaskAdapter(() => claudeCode, "works-codex"),
 		...(options.worksEnabled
 			? [createClaudeCodeTaskAdapter(() => claudeCode, true)]
 			: []),
@@ -393,6 +399,7 @@ export async function createToolchain(
 		...taskDeps,
 		...decision,
 		runner: options.claudeRunner,
+		codex: options.codex,
 		goalRunners: options.goalClaudeRunners,
 		root: process.cwd(),
 		protectedPaths: options.claudeProtectedPaths,

@@ -40,6 +40,7 @@ function operationCall(operation: ConversationOperation, userText?: string) {
 				args: {
 					id: operation.id,
 					action: operation.change,
+					...(operation.assignee ? { assignee: operation.assignee } : {}),
 					...(operation.change === "revise" || operation.change === "continue"
 						? { request: userText }
 						: {}),

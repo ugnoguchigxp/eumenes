@@ -102,6 +102,7 @@ export const claudeNarrationResponse = z.strictObject({
 export const claudeDaemonConfigSchema = z.strictObject({
 	root: path,
 	workspace: path,
+	engine: z.enum(["claude", "codex"]).optional(),
 	executable: path.optional(),
 	protectedPaths: z.array(path).max(32).optional(),
 	idleMs: z.number().int().positive().max(300_000).optional(),

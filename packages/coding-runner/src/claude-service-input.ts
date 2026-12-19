@@ -7,6 +7,7 @@ import {
 } from "./claude-supervised-tools";
 
 export type Receipt = {
+	engine?: "codex";
 	spec: Pick<
 		ClaudeStart,
 		"id" | "workId" | "readOnly" | "generation" | "supervised"
@@ -116,7 +117,7 @@ export function effectiveInput(
 						input.projectInstructions,
 						"Follow the registered tool scope below. The workspace reference names the registration. Use the physical working directory and the listed absolute paths for tool arguments.",
 						"Read within a listed readable directory or open a listed file directly. When only files are listed, use their exact absolute paths instead of searching the checkout root.",
-						...(authority?.worksRuntime
+						...(authority?.worksRuntime && input.engine !== "codex"
 							? [
 									"For Works, open files with Read and edit only the listed source paths. Do not install packages or use Git. After the final edit run BOTH of the exact registered verification commands below, one Bash call per command, and report their results.",
 								]
@@ -127,9 +128,11 @@ export function effectiveInput(
 							readablePaths: scope.readablePaths,
 							writablePaths: scope.writablePaths,
 						}),
-						...scope.commands.map(
-							(command) => `Approved verification Bash command: ${command}`,
-						),
+						...(input.engine === "codex"
+							? []
+							: scope.commands.map(
+									(command) => `Approved verification Bash command: ${command}`,
+								)),
 					].join("\n"),
 				}
 			: {}),

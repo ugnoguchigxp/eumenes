@@ -44,6 +44,8 @@ export { migrations } from "./repository";
 export type { GoalTaskView } from "./goal-task";
 export {
 	adapterRef,
+	codexAdapterRef,
+	worksCodexAdapterRef,
 	imageAdapterRef,
 	worksAdapterRef,
 	WorksSelectionRequired,
@@ -64,6 +66,7 @@ type Deps = {
 	capabilities: Capabilities;
 	inference: DecisionInference;
 	runner?: Runner;
+	codex?: { runner: Runner; workspaceRef: string };
 	goalRunners?: ReadonlyMap<string, Runner>;
 	/** The working folder: the watch pane shows paths inside it relative to it. */
 	root?: string;
@@ -78,17 +81,41 @@ const capableRunner = (client: Runner | undefined) =>
 	!!client.recover &&
 	!!client.approveTool;
 
+function uniqueRunners(
+	runner: Runner | undefined,
+	codex: Deps["codex"],
+	goals: Deps["goalRunners"],
+) {
+	return [
+		...new Set(
+			[runner, codex?.runner, ...(goals?.values() ?? [])].filter(
+				(client): client is Runner => !!client,
+			),
+		),
+	];
+}
+
 function runnerForWork(
 	{
 		source,
 		supervision,
 		works,
-	}: Pick<Work, "source" | "supervision" | "works">,
+		engine,
+		codexWorkspaceRef,
+	}: Pick<
+		Work,
+		"source" | "supervision" | "works" | "engine" | "codexWorkspaceRef"
+	>,
 	runner: Runner | undefined,
 	goals: ReadonlyMap<string, Runner> | undefined,
 	host: Host | undefined,
+	codex: Deps["codex"],
 ) {
-	if (works) return host?.works?.runner(works);
+	if (works) return host?.works?.runner(works, engine);
+	if (engine === "codex")
+		return codex?.workspaceRef === codexWorkspaceRef
+			? codex?.runner
+			: undefined;
 	if (isSupervisedExecutionSource(source) && source.goal)
 		return goals?.get(supervision?.authorization.workspaceRef ?? "");
 	return runner;
@@ -217,6 +244,7 @@ export function createClaudeCode({
 	capabilities,
 	inference,
 	runner,
+	codex,
 	goalRunners,
 	root,
 	protectedPaths,
@@ -238,23 +266,19 @@ export function createClaudeCode({
 		!!inference.executeControl &&
 		!!inference.acceptInTransaction;
 	const available = () => configured() && !!runner?.ready();
+	const codexAvailable = () => configured() && !!codex?.runner.ready();
 	const imageAvailable = () =>
 		available() &&
 		!!host?.imageInTransaction &&
 		!!runner?.supportsImageRead?.();
-	const runnerFor = (work: Pick<Work, "source" | "supervision" | "works">) =>
-		runnerForWork(work, runner, goalRunners, host);
-	const runners = [
-		...new Set(
-			[runner, ...(goalRunners?.values() ?? [])].filter(
-				(item): item is Runner => !!item,
-			),
-		),
-	];
+	const runnerFor = (work: Work) =>
+		runnerForWork(work, runner, goalRunners, host, codex);
+	const runners = uniqueRunners(runner, codex, goalRunners);
 	const availabilityListeners = new Set<() => void>();
 	const readiness = () =>
 		[
 			runner?.ready() ?? false,
+			codexAvailable(),
 			imageAvailable(),
 			...runners.map(capableRunner),
 		].join(",");
@@ -292,6 +316,8 @@ export function createClaudeCode({
 		progress,
 		getHost: () => host,
 		available,
+		codexWorkspaceRef: () =>
+			codexAvailable() ? codex?.workspaceRef : undefined,
 		supervisedAvailable,
 		now,
 		cancel,
@@ -461,7 +487,11 @@ export function createClaudeCode({
 	return {
 		task,
 		worksTask,
-		worksAvailableInTransaction: () => configured() && !!host?.works,
+		worksAvailableInTransaction: () =>
+			configured() && !!host?.works && host.works.claudeAvailable !== false,
+		worksCodexAvailableInTransaction: () =>
+			configured() && !!host?.works?.codexAvailable,
+		codexAvailableInTransaction: codexAvailable,
 		imageAvailableInTransaction: imageAvailable,
 		goal,
 		workingDirectory: root,

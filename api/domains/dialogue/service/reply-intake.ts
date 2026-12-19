@@ -23,6 +23,7 @@ type Context = {
 	following: Ref[];
 	proposalRef?: string;
 	user: string;
+	assignees?: readonly { id: string; title: string; summary: string }[];
 	conversationOperations?: ConversationOperations;
 	[name: string]: unknown;
 };
@@ -159,7 +160,12 @@ export function replyIntake(
 		offeredNotes(notes) {
 			if (Array.isArray(notes)) offered = notes;
 		},
-		instructions: systemContext("dialogue.contexts.local.reply-intake", {}),
+		instructions: [
+			systemContext("dialogue.contexts.local.reply-intake", {}),
+			...(context.assignees?.length
+				? [systemContext("dialogue.contexts.local.registered-assignees", {})]
+				: []),
+		].join("\n"),
 		variants: replyVariants(schema),
 		data(sent: Messages, extra: Messages, offset: number) {
 			refs.clear();

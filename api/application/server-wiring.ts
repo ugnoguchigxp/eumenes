@@ -59,6 +59,7 @@ import { createHostToolchain } from "./toolchain/toolchain-host";
 import type { createToolchainRouting } from "./toolchain/toolchain-routing";
 import { createCodexInspection } from "./web-note/codex-web-note";
 import { buildClaudeRunners } from "./work/claude-runners";
+import { buildCodexRunner } from "./work/codex-runner";
 import { configureDevelopmentSupervision } from "./work/development-supervision-host";
 import type { createDotsMessages } from "./work/dots-messages";
 import { createDotsWork } from "./work/dots-work";
@@ -445,6 +446,7 @@ export async function buildHostToolchainService(
 		process.cwd(),
 		deps.goalWorkspaces?.runnerWorkspaces() ?? [],
 	);
+	const codex = await buildCodexRunner(config, process.cwd());
 	const { toolchain, links } = await createHostToolchain({
 		resources: deps.lateResources,
 		scratch: deps.core.scratch,
@@ -484,6 +486,7 @@ export async function buildHostToolchainService(
 		history: config.historyToolsEnabled,
 		webNote,
 		claudeRunner,
+		codex,
 		worksEnabled: deps.worksEnabled,
 		goalClaudeRunners,
 		embed: deps.embedder,

@@ -174,6 +174,10 @@ export async function createHostToolchain(
 		browser?: import("../browser/browser-composition").BrowserAssembly;
 		inference: Parameters<typeof createToolchain>[2];
 		claudeRunner?: import("../../domains/claude-code").Runner;
+		codex?: {
+			runner: import("../../domains/claude-code").Runner;
+			workspaceRef: string;
+		};
 		worksEnabled?: boolean;
 		goalClaudeRunners?: ReadonlyMap<
 			string,
@@ -276,6 +280,7 @@ export async function createHostToolchain(
 		shell,
 		terminals,
 		claudeRunner: s.claudeRunner,
+		codex: s.codex,
 		worksEnabled: s.worksEnabled,
 		claudeProtectedPaths:
 			s.dbPath && s.dbPath !== ":memory:" ? [dirname(resolve(s.dbPath))] : [],

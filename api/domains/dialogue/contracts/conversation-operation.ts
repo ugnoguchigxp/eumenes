@@ -14,6 +14,7 @@ export type ConversationOperation =
 			action: "development_update";
 			id: string;
 			change: "confirm" | "hold" | "revise" | "continue";
+			assignee?: string;
 	  };
 
 export type ConversationOperationContext = {
@@ -23,6 +24,7 @@ export type ConversationOperationContext = {
 		project: string;
 		request: string;
 		work: string;
+		assignees?: readonly { id: string; title: string }[];
 		review?: { criterion: string; state: "pending" | "held" };
 	}[];
 	goalRegistration: boolean;
