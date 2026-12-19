@@ -1,3 +1,4 @@
+import { isDevelopmentGrant } from "./contracts";
 import type { Database } from "bun:sqlite";
 import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";
@@ -224,7 +225,7 @@ export function createDevelopmentSupervision({
 			return (
 				grantsOf(db, parent.id).find(
 					(grant) =>
-						grant.kind !== "claude" &&
+						!isDevelopmentGrant(grant) &&
 						grant.workId === workId &&
 						!grant.revoked &&
 						grant.source.delegation.parentGeneration === parent.generation &&
@@ -250,7 +251,7 @@ export function createDevelopmentSupervision({
 			const parent = parentOf(db, grant.source.delegation.parentWorkId);
 			if (
 				parent &&
-				grant.kind === "claude" &&
+				isDevelopmentGrant(grant) &&
 				liveGrant(host, db, grant, parent, now())
 			) {
 				const observation = childObservation(host, db, grant);

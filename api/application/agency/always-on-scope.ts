@@ -1,3 +1,4 @@
+import { reviewInstructions, type FollowUps } from "./always-on-follow-up";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../infrastructure/system-context";
 import {
@@ -78,6 +79,8 @@ export const agendaInterval = (sec: number | undefined): SpeechIntervalSec =>
 		: (speechIntervals.find((n) => n === sec) ?? (sec >= 300 ? 300 : 10));
 
 export type AgendaScope = {
+	visible(): boolean;
+	follow: FollowUps;
 	id: string;
 	scope: string;
 	epoch: number;
@@ -406,6 +409,7 @@ export function createAgendaScope(input: {
 	id: string;
 	epoch: number;
 	previous?: AgencyRecord;
+	visible?(): boolean;
 	now(): number;
 	/** Read a user's message for a steered model call (null: forgotten or not the user's). */
 	text(messageId: string): string | null;
@@ -481,8 +485,13 @@ export function createAgendaScope(input: {
 				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
 				screenWork ? `画面で進行中の作業（データ）\n${screenWork}` : "",
 			].filter(Boolean);
+			const review = Object.is(request.schema, planSchema)
+				? reviewInstructions(c, request.prompt, now())
+				: undefined;
+			const prompt = review?.prompt ?? request.prompt;
 			const system = [
 				request.system,
+				...(review ? [review.system] : []),
 				...(understanding
 					? [systemContext("dialogue.contexts.agency.curiosity-judgment", {})]
 					: []),
@@ -502,9 +511,7 @@ export function createAgendaScope(input: {
 				{
 					...request,
 					system,
-					...(evidence.length
-						? { prompt: [request.prompt, ...evidence].join("\n\n") }
-						: {}),
+					prompt: [prompt, ...evidence].join("\n\n"),
 				},
 				signal,
 				(research) =>
@@ -521,6 +528,7 @@ export function createAgendaScope(input: {
 								).key,
 							),
 					),
+				review,
 			);
 			if (
 				c.generation !== started ||
@@ -594,6 +602,8 @@ export function createAgendaScope(input: {
 	c = {
 		id,
 		scope: input.previous?.scope ?? crypto.randomUUID(),
+		visible: input.visible ?? (() => false),
+		follow: { lines: new Map() },
 		epoch: input.epoch,
 		generation: 1,
 		revision: restored?.revision ?? 0,

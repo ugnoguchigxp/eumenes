@@ -71,6 +71,7 @@ interface StewardGoals {
 		GoalsService,
 		| "applyInTransaction"
 		| "listForStewardInTransaction"
+		| "goalsOfMessageInTransaction"
 		| "proposalsInTransaction"
 		| "resolveForgetInTransaction"
 		| "forgetGoalsInTransaction"

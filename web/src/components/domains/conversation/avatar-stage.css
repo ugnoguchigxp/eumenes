@@ -69,6 +69,19 @@
 	padding: 12px 14px;
 	cursor: pointer;
 }
+/* Leave the eyes visible while adjusting the chest-up pose on a phone. */
+@media (max-width: 700px) {
+	.avatar-view-controls {
+		max-height: min(40%, calc(100% - 100px));
+		scroll-padding-top: 44px;
+	}
+	.avatar-view-controls summary {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: #101927;
+	}
+}
 .avatar-view-fields {
 	display: grid;
 	gap: 12px;
@@ -89,6 +102,18 @@
 	min-height: 28px;
 	margin: 0;
 	accent-color: #acd4ff;
+}
+.avatar-view-fields .avatar-focus {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+}
+.avatar-focus input {
+	width: 16px;
+	height: 16px;
+	min-height: 0;
+	cursor: inherit;
 }
 .avatar-view-section {
 	display: grid;

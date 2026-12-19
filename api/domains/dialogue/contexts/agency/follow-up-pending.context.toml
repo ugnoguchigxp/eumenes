@@ -1,0 +1,4 @@
+# Source: api/application/agency/always-on-follow-up.ts
+text = '''
+pending は本人が時間を置きたい用事のデータです。この用事は後で一度見直します。今はその話を出さず、確認や予告もしません。他に独立して今進められる用事がなければ空の計画にします。
+'''

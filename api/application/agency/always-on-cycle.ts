@@ -1,4 +1,11 @@
 import {
+	beginReview,
+	reviewClock,
+	trackReview,
+	commitReview,
+	reviewLineCurrent,
+} from "./always-on-follow-up";
+import {
 	collectGoalWork,
 	observeAssignments,
 } from "./always-on-assignment-results";
@@ -168,6 +175,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			if (!mayStep(host, c)) break;
 			const control = controlFor(deps, c.id, now());
 			if (control.all) break;
+			beginReview(deps, c, now());
 			const generation = c.generation;
 			const ordinal = deps.store.read((db) =>
 				deps.conversation.latestOrdinalInTransaction(db, c.id),
@@ -196,6 +204,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 				out = await c.agent.step(
 					now(),
 					() => ({
+						...reviewClock(c),
 						busy: busy(c) || !on(),
 						promisedOnly:
 							control.experience || stepsPromisedOnly(c, active(), () => work),
@@ -216,6 +225,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			}
 			try {
 				c.revision++;
+				trackReview(c, out, generation);
 				keepDecisionInputs(c, out);
 				observeStep(c, out);
 				stepThoughts(c, out);
@@ -251,11 +261,18 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 				for (const ticket of out.tickets)
 					await handleTicket(host, c, ticket, current, speech, admits);
 				c.revision++;
-				await host.save().catch((error) =>
+				const saved = await host.save().catch((error) =>
 					log.warn("agency.checkpoint_failed", {
 						reason: toErrorCode(error, "checkpoint_failed"),
 					}),
 				);
+				if (
+					saved === true &&
+					c.follow.request &&
+					onScreen &&
+					deps.store.read((db) => speech(db) === "ok")
+				)
+					commitReview(deps, c, out, now(), ordinal, control.version);
 			} finally {
 				c.stepAdoption = undefined;
 				if (stepAdoption && stepAdoption.count() > 0)
@@ -361,6 +378,7 @@ async function handleTicket(
 	const speechAllowed = (db: Database) => {
 		const state = speech(db);
 		if (state !== "ok" || promised) return state;
+		if (!reviewLineCurrent(deps, db, c, ticket.itemId, now())) return "stale";
 		const sources =
 			deps.state?.pendingWorkSourcesInTransaction?.(db, c.id) ?? [];
 		return ticket.refs.some(
@@ -373,7 +391,9 @@ async function handleTicket(
 	const plan = c.planInputs.get(ticket.itemId);
 	const draft =
 		c.draftInput?.itemId === ticket.itemId ? c.draftInput.input : undefined;
-	const memory = [plan, draft].filter((input) => input !== undefined);
+	const memory = [plan, draft, c.follow.lines.get(ticket.itemId)?.input].filter(
+		(input) => input !== undefined,
+	);
 	for (;;) {
 		const at = now();
 		try {
@@ -386,6 +406,7 @@ async function handleTicket(
 				memory,
 			});
 			deliveredAt = at;
+			c.follow.lines.delete(ticket.itemId);
 			observeSpeech(c, ticket, delivered);
 			// A routed proposal has no stored transcript ID yet. Keep the promise open across recovery.
 			if (delivered === "routed" && ticket.reportRefs?.length) {

@@ -81,6 +81,33 @@ const capableRunner = (client: Runner | undefined) =>
 	!!client.recover &&
 	!!client.approveTool;
 
+function supervisedAvailability(
+	runner: Runner | undefined,
+	goalRunners: Deps["goalRunners"],
+	codex: Deps["codex"],
+) {
+	return (
+		forGoal = false,
+		workspaceRef?: string,
+		assignee: "claude" | "codex" = "claude",
+	): boolean => {
+		if (assignee === "codex")
+			return !!(
+				!forGoal &&
+				workspaceRef &&
+				codex?.workspaceRef === workspaceRef &&
+				capableRunner(codex.runner)
+			);
+		if (forGoal && workspaceRef === undefined)
+			return [...(goalRunners?.values() ?? [])].some(capableRunner);
+		const registered =
+			forGoal || (codex && codex.workspaceRef === workspaceRef);
+		return capableRunner(
+			registered && workspaceRef ? goalRunners?.get(workspaceRef) : runner,
+		);
+	};
+}
+
 function uniqueRunners(
 	runner: Runner | undefined,
 	codex: Deps["codex"],
@@ -116,8 +143,11 @@ function runnerForWork(
 		return codex?.workspaceRef === codexWorkspaceRef
 			? codex?.runner
 			: undefined;
-	if (isSupervisedExecutionSource(source) && source.goal)
-		return goals?.get(supervision?.authorization.workspaceRef ?? "");
+	if (isSupervisedExecutionSource(source)) {
+		const workspaceRef = supervision?.authorization.workspaceRef ?? "";
+		if (source.goal || (codex && workspaceRef === codex.workspaceRef))
+			return goals?.get(workspaceRef);
+	}
 	return runner;
 }
 
@@ -282,14 +312,14 @@ export function createClaudeCode({
 			imageAvailable(),
 			...runners.map(capableRunner),
 		].join(",");
-	const supervisedAvailable = (forGoal = false, workspaceRef?: string) =>
-		configured() &&
-		!!host?.supervised &&
-		(forGoal
-			? workspaceRef === undefined
-				? [...(goalRunners?.values() ?? [])].some(capableRunner)
-				: capableRunner(goalRunners?.get(workspaceRef))
-			: capableRunner(runner));
+	const managedAvailability = supervisedAvailability(
+		runner,
+		goalRunners,
+		codex,
+	);
+	const supervisedAvailable: ReturnType<typeof supervisedAvailability> = (
+		...args
+	) => configured() && !!host?.supervised && managedAvailability(...args);
 	function cancel(
 		db: Database,
 		work: Work,
@@ -311,7 +341,7 @@ export function createClaudeCode({
 
 	registerDecisionJobs(queue, inference, () => host, now, kick);
 	registerWorksDependencyJobs(queue, store, () => host, now, kick);
-	const { task, worksTask, goal, supervised } = createTaskPort({
+	const tasks = createTaskPort({
 		capabilities,
 		progress,
 		getHost: () => host,
@@ -445,7 +475,7 @@ export function createClaudeCode({
 		return recoverAuthorized(
 			id,
 			proof,
-			(db) => !!supervised.viewInTransaction(db, source, id),
+			(db) => !!tasks.supervised.viewInTransaction(db, source, id),
 		);
 	}
 
@@ -485,18 +515,16 @@ export function createClaudeCode({
 		return recovered;
 	}
 	return {
-		task,
-		worksTask,
+		...tasks,
 		worksAvailableInTransaction: () =>
 			configured() && !!host?.works && host.works.claudeAvailable !== false,
 		worksCodexAvailableInTransaction: () =>
 			configured() && !!host?.works?.codexAvailable,
 		codexAvailableInTransaction: codexAvailable,
+		codexWorkspaceRef: codex?.workspaceRef,
 		imageAvailableInTransaction: imageAvailable,
-		goal,
 		workingDirectory: root,
 		protectedPaths,
-		supervised,
 		watch: createWatch({ store, runnerFor, root, now }),
 		onAvailabilityChange(listener: () => void) {
 			availabilityListeners.add(listener);

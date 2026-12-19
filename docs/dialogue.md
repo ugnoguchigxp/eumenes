@@ -28,6 +28,8 @@
 | `rejected` | `reason` のとおり。`quote_mismatch`（引用が発言と一致しない）、`unknown_ref`（参照が古い）、`target_changed`（参照の記録が更新された。`read_memory` で読み直す）、`target_missing`、`target_excluded`、`forget_pending`、`limit_reached`、`invalid_*`、`memory_unavailable`、`target_resolution_unavailable` など |
 
 - `remember`・`correct` の引用は、今回の run の本人の発言を新しい順に探す。
+- 現在の事実を覚える依頼は `remember` で本人確認済みとして保存する。`record_goal` は本人が目指すことの記録に使う。
+- 本人が直前の目標受付を事実の記憶として訂正した場合は `repair_goal_memory` を使う。`quote` は元の本人発言、`correctionQuote` は今回の訂正の原文を指す。直前の本人発言に紐づく目標受付が一件に定まり、対象が変更されていなければ、受付の取消と元の発言を根拠とした保存を同じトランザクションで確定する。元の受付から新規作成された目標が最初の版のままなら取り下げる。
 - `forget`（`ref` あり）は、記録を除外し、根拠の発言を履歴から隠し、steward の inbox の依頼を「除外済み・確定待ち」にする（閉包削除は記憶担当）。`ref` が無ければ依頼は pending のまま inbox に積み、同じ `requestId` で対象の解決のポートへ渡す。
 - `goal` は従来どおり steward の inbox に積む。
 

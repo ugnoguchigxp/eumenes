@@ -118,6 +118,7 @@ export function supervisionWorkspace(
 	checkout: string,
 	workspaceRef = "eumenes",
 	executables: string[] = [process.execPath],
+	exclusive = false,
 ): SupervisionHost["workspace"] {
 	const root = realpathSync(checkout);
 	const checkExecutables = [
@@ -198,9 +199,8 @@ export function supervisionWorkspace(
 				) ||
 				(input.mode !== "edit" && writablePaths.length) ||
 				(input.mode === "edit" && !writablePaths.length) ||
-				(input.mode === "read"
-					? input.checks.length > 0
-					: input.checks.length === 0)
+				(input.mode === "read" && input.checks.length > 0) ||
+				(input.mode === "verify" && input.checks.length === 0)
 			)
 				return null;
 			const readablePaths = [
@@ -245,6 +245,18 @@ export function supervisionWorkspace(
 			}
 		},
 		resolveScope,
+		currentInTransaction(_db, scope, evidence) {
+			const frozen = resolveScope(scope);
+			try {
+				return (
+					!!frozen &&
+					revision() === evidence.targetRevision &&
+					claudeInputDigest(frozen.readablePaths) === evidence.inputDigest
+				);
+			} catch {
+				return false;
+			}
+		},
 		authorizeInTransaction(_db, { scope, ceiling, design }) {
 			const levels = ["design", "read", "verify", "edit"];
 			return (
@@ -279,7 +291,7 @@ export function supervisionWorkspace(
 			const busy = guards.some(
 				(entry) =>
 					entry !== owned &&
-					(entry.mode === "exclusive" || entry.mode === slot),
+					(exclusive || entry.mode === "exclusive" || entry.mode === slot),
 			);
 			const ownedPaths =
 				inherited &&

@@ -1,3 +1,4 @@
+import { isDevelopmentGrant } from "./contracts";
 import type { Database } from "bun:sqlite";
 import { hash } from "../capabilities";
 import type { QueueService } from "../queue";
@@ -140,7 +141,7 @@ function isOpen(queue: QueueService, db: Database, id: string | null) {
 	const state = id && queue.getInTransaction(db, id)?.state;
 	return state === "queued" || state === "running" || state === "retry_wait";
 }
-function settleParent(parent: Parent) {
+function settleParent(host: SupervisionHost, db: Database, parent: Parent) {
 	if (
 		parent.phase !== "active" ||
 		!parent.tasks.length ||
@@ -148,6 +149,16 @@ function settleParent(parent: Parent) {
 	)
 		return;
 	const tasks = parent.tasks;
+	for (const task of tasks) {
+		if (task.outcome !== "succeeded" || !task.accepted) continue;
+		const { scope, evidence } = task.accepted;
+		if (host.workspace.currentInTransaction?.(db, scope, evidence) === false)
+			finishTask(
+				task,
+				"partial",
+				"対象版が変わりました。差分と検証結果の再照合が必要です。",
+			);
+	}
 	const complete = tasks.filter(
 		({ outcome }) => outcome === "succeeded",
 	).length;
@@ -164,13 +175,34 @@ function settleParent(parent: Parent) {
 	parent.result = result(
 		status,
 		tasks
-			.map(({ proposal, reason }) => `${proposal.title} · ${reason}`)
+			.map(({ proposal, reason, report, evidence, outcome, accepted }) => {
+				if (!proposal.assignee) return `${proposal.title} · ${reason}`;
+				const checks = evidence.filter(({ kind }) => kind === "check");
+				const verification = checks.length
+					? `検証 ${checks.map(({ passed, check }) => `${check?.args.join(" ") ?? "登録済みの検査"}（${passed ? "合格" : "不合格"}）`).join("、")}${accepted && outcome !== "succeeded" ? "。現在の版では再確認が必要" : ""}`
+					: "自動テスト未実行";
+				return `${proposal.title}（${proposal.assignee === "codex" ? "Codex CLI" : "Claude Code"}） · ${reason}${report && report !== reason ? ` · ${report.slice(0, 320)}` : ""} · ${verification}`;
+			})
 			.join("\n"),
 		tasks.flatMap(({ result }) => result?.refs ?? []),
 		tasks
 			.filter(({ outcome }) => outcome !== "succeeded")
 			.map(({ reason }) => reason),
 	);
+	const workspaces = new Set(
+		tasks
+			.filter(({ proposal }) => proposal.mode === "edit")
+			.map(({ workspace }) => (workspace ?? parent.workspace).workspaceRef),
+	);
+	if (workspaces.size > 1) {
+		parent.result.summary =
+			`作業場所ごとに結果を確認しました。統合版の検証は未実施です。\n${parent.result.summary}`.slice(
+				0,
+				2_000,
+			);
+	}
+	if (tasks.some(({ proposal }) => proposal.assignee))
+		parent.result.completionMessage = parent.result.summary;
 	const links = parent.designs
 		.filter(({ generation }) => generation === parent.generation)
 		.flatMap(({ documentId }) =>
@@ -231,7 +263,7 @@ export function reconcileInTransaction(
 				parent.phase = "finished";
 				if (parent.forgotten) {
 					for (const grant of grantsOf(db, parent.id)) {
-						if (grant.kind === "claude" && grant.workId)
+						if (isDevelopmentGrant(grant) && grant.workId)
 							currentHost.child.forgetInTransaction?.(
 								db,
 								grant.source,
@@ -293,7 +325,7 @@ export function reconcileInTransaction(
 				}
 			}
 			syncQuestions(currentHost, db, parent, now(), markNotice);
-			settleParent(parent);
+			settleParent(currentHost, db, parent);
 		}
 	}
 	if (hash(parent) !== hash(prior)) save(db, parent, prior);

@@ -76,6 +76,67 @@
 			"functionName": "development_supervision",
 			"redirects": [],
 			"bindingRevisionId": "binding:development-supervision.managed@1"
+		},
+		{
+			"kind": "skill",
+			"id": "development-supervision.managed",
+			"revision": 2,
+			"title": "開発監督の手順",
+			"summary": "調査、設計、作業分割、依存、証跡による受入",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"body": "調査は設計を左右する問いに絞り、版付きの根拠を示してください。設計レビューの依頼なら設計書の提示までです。作業依頼なら同じチェックアウトでの干渉と既存差分を確認し、必要な先行関係と作業範囲を定めます。静的読解と検証を分け、現行の対象版、子仕事と実行の証跡、既存差分の保持を確認して受け入れます。再試行の前に新たな根拠と変わった条件を記録してください。 複数担当を指定されたら、登録済み作業場所と各担当の権限を照合してください。実装を読取り専用レビューと分け、対象版を検証します。会話への質問と報告は監督がまとめて届けてください。"
+		},
+		{
+			"kind": "package",
+			"id": "development-supervision.managed",
+			"revision": 2,
+			"title": "開発監督",
+			"summary": "版付き設計を作成し、開発の実行と受入を監督する",
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:development-supervision.supervisor@1",
+				"skill:development-supervision.managed@2"
+			],
+			"backend": "development-supervision",
+			"schemaKey": "emptyInput",
+			"profileRevisionId": "profile:development-supervision.supervisor@1",
+			"requiredSkillRevisionIds": ["skill:development-supervision.managed@2"],
+			"toolRevisionIds": []
+		},
+		{
+			"kind": "toolchain",
+			"id": "development-supervision.request",
+			"revision": 2,
+			"title": "開発監督",
+			"summary": "設計、Claude CodeとCodex CLIへの分担、先行関係、別作業場所での並行実行、読取りレビューと検証を一つの開発依頼として管理する。設計書だけの依頼も扱う。",
+			"aliases": ["開発監督", "開発の設計と検証"],
+			"tags": [],
+			"useWhen": [
+				"リポジトリの実装に向けて現状を調べ、根拠と受入条件のある設計書を作りたい",
+				"Claude CodeとCodex CLIに別の作業を任せたい、または片方の実装をもう片方に読取りレビューしてほしい",
+				"設計、実装、回帰試験、証跡を一つの開発依頼として管理したい"
+			],
+			"avoidWhen": [
+				"一般的なプログラミングの解説や公開情報だけを教えてほしい",
+				"事前設計や複数作業の調整が不要な一件を直接Claude CodeまたはCodex CLIへ依頼したい"
+			],
+			"dependencies": ["package:development-supervision.managed@2"],
+			"examples": [
+				"設定画面の現状を調べ、互換性と試験手順を含めた設計書を作って",
+				"Claude Codeが設定を変更したあと、同じ版をCodex CLIに読取りレビューしてもらい、結果をまとめて",
+				"失敗する回帰試験と修正範囲を確認してから修正と再試験を進めて"
+			],
+			"packageRevisionId": "package:development-supervision.managed@2",
+			"functionName": "development_supervision",
+			"redirects": [],
+			"bindingRevisionId": "binding:development-supervision.managed@1"
 		}
 	],
 	"bindings": [

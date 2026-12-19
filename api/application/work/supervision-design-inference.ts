@@ -1,10 +1,16 @@
 import type { DesignInference } from "eumenes-agency/agenda/runtime";
+import { z } from "zod";
 import {
 	agentControl,
 	agentSystemMessage,
 	type ControlVerificationInference,
 } from "../../domains/inference";
 import type { SqliteStore } from "../../infrastructure/sqlite";
+
+const designReferences = z.object({
+	notes: z.array(z.object({ id: z.string() })),
+	memory: z.array(z.object({ id: z.string() })),
+});
 
 export function supervisionDesignInference(
 	store: Pick<SqliteStore, "read" | "write">,
@@ -17,12 +23,25 @@ export function supervisionDesignInference(
 			!inference.validateReceiptInTransaction
 		)
 			throw new Error("supervision_inference_unavailable");
+		const { notes, memory } = designReferences.parse(JSON.parse(data));
+		const citations = [
+			...notes.map(({ id }) => `note:${id}`),
+			...memory.map(({ id }) => `memory:${id}`),
+		];
+		const outputSchema = schema.toJSONSchema();
+		const sourceSchema = citations.length
+			? z.array(z.enum(citations))
+			: z.array(z.string()).max(0);
+		const { $schema: _draft, ...sources } = z.toJSONSchema(sourceSchema);
 		const control = agentControl({
 			profile: instructions,
 			skills: [],
 			rules: "",
 			tools: [],
-			outputSchema: schema.toJSONSchema(),
+			outputSchema: {
+				...outputSchema,
+				properties: { ...outputSchema.properties, sources },
+			},
 		});
 		const messages = [
 			agentSystemMessage(control),

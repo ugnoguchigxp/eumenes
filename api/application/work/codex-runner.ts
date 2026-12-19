@@ -23,6 +23,7 @@ function overlaps(a: string, b: string) {
 export async function buildCodexRunner(
 	config: Pick<Config, "dbPath" | "env">,
 	checkout: string,
+	otherRoots: readonly string[] = [],
 ) {
 	const executable = managedCodexExecutable(config);
 	const configured = config.env.EUMENES_CODEX_WORKSPACE;
@@ -36,7 +37,7 @@ export async function buildCodexRunner(
 	try {
 		const workspace = realpathSync(configured);
 		const data = realpathSync(dirname(resolve(config.dbPath)));
-		const protectedPaths = [data, realpathSync(checkout)];
+		const protectedPaths = [data, realpathSync(checkout), ...otherRoots];
 		for (const root of [
 			config.env.EUMENES_WORKS_DIR,
 			config.env.EUMENES_PROTOTYPE_HOME,
@@ -59,7 +60,7 @@ export async function buildCodexRunner(
 			engine: "codex",
 		});
 		await runner.probe();
-		return { runner, workspaceRef: `codex:${id}` };
+		return { runner, workspaceRef: `codex:${id}`, root: workspace };
 	} catch {
 		return undefined;
 	}

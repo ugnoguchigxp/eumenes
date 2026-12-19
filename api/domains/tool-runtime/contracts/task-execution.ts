@@ -321,6 +321,15 @@ export function isStandardExecutionSource(
 }
 /** A registered task owner. Dialogue owns the TODO; this port owns the actual work. */
 export interface TaskLifecyclePort {
+	/** A registered owner's prerequisite for accepting a conversation assignment. Recheck on start. */
+	referenceRequirement?: {
+		question: string;
+		validInTransaction(
+			db: Database,
+			conversationId: string,
+			references: readonly ExecutionReference[],
+		): boolean;
+	};
 	/** Explicit optional argument fields for conversation intake. User prose is carried separately. */
 	inputParameters?: Record<string, unknown>;
 	/** This registered owner runs its own selected package as a research worker. */

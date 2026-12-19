@@ -3,12 +3,113 @@ import { DEFAULT_QUIET_MIN } from "eumenes-agency/agenda";
 import type { ConversationAgentPort } from "../../domains/dialogue";
 import { runSchema } from "../../domains/dialogue/contracts";
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
-import { choice, setup } from "../../domains/dialogue/test/generation.fixture";
+import {
+	choice,
+	sectionLines,
+	setup,
+} from "../../domains/dialogue/test/generation.fixture";
 import { PRINCIPAL, PROFILE_SCOPE } from "../../domains/memory/contracts";
+import {
+	createStewardService,
+	migrations as stewardMigrations,
+} from "../../domains/steward";
+import { createFakeInference } from "../../domains/steward/test/steward.fixture";
 import { wav } from "../../domains/voice-dialogue/test/settings-voice.fixture";
 import { waitFor } from "../../infrastructure/wait-for";
 import { agendaFixture, composeSay, replyWith } from "./always-on.fixture";
 import { respondToOperation } from "./conversation-operation-reply";
+
+test("a mistaken goal receipt is taken back only with a grounded memory, which reaches the next turn", async () => {
+	let steward: ReturnType<typeof createStewardService>;
+	const h = await setup({
+		memory: true,
+		extraMigrations: [...stewardMigrations],
+		conversationAgent: { ...testConversationAgent, handsWork: () => false },
+		steward: {
+			requestInTransaction: (db, input) =>
+				steward.requestInTransaction(db, input),
+			reclassifyGoalInTransaction: (db, input) =>
+				steward.reclassifyGoalInTransaction(db, input),
+			runEndedInTransaction() {},
+			excludedInTransaction: () => false,
+			targetRequestInTransaction() {},
+			hasPendingForgetInTransaction: () => false,
+			takeUnresolvedTargetsInTransaction: () => [],
+		},
+	});
+	try {
+		steward = createStewardService({
+			store: h.store,
+			conversation: h.conversation,
+			continuity: h.continuity,
+			memory: h.memory!,
+			queue: h.queue,
+			inference: createFakeInference().port,
+			conversationOnLarm: () => false,
+			foregroundActive: () => false,
+			runStateOf: () => "completed",
+			clock: () => new Date().toISOString(),
+			nowMs: () => Date.now(),
+			newId: () => crypto.randomUUID(),
+			restMs: () => 10_000,
+		});
+		const fact = "青凪町に住んでいる";
+		const correction = "いや、目標じゃないんだよな。";
+		const call = (args: Record<string, unknown>) => ({
+			calls: [{ name: "memory", args }],
+		});
+		h.state.steps.push(
+			choice({ choice: "reply" }),
+			call({ action: "record_goal", what: fact }),
+			{ text: "目標の記録を受け付けました。" },
+		);
+		const original = await h.say(`${fact}ことを覚えておいてください。`);
+		const repair = {
+			action: "repair_goal_memory",
+			what: "住まい",
+			text: fact,
+			recordKind: "personal_fact",
+			semanticKey: "home.residence",
+			quote: fact,
+			correctionQuote: correction,
+		};
+		h.state.steps.push(
+			choice({ choice: "reply" }),
+			call({ ...repair, quote: "別の町に住んでいる" }),
+			call(repair),
+			{ text: "住まいとして覚えました。" },
+		);
+		await h.say(correction);
+		const toolResults = h.state.calls
+			.at(-1)!
+			.messages.filter((message) => (message.role as string) === "tool")
+			.slice(-2)
+			.map((message) => JSON.parse(message.content));
+		expect(toolResults).toMatchObject([
+			{ accepted: false, reason: "quote_mismatch" },
+			{ accepted: true, goalReceiptCancelled: true },
+		]);
+		expect(h.memory!.list()).toMatchObject([
+			{
+				text: fact,
+				kind: "personal_fact",
+				origin: "user_confirmed",
+				sourceMessageIds: [original.inputMessageId],
+			},
+		]);
+		h.state.steps.push(choice({ choice: "reply" }), { text: "青凪町です。" });
+		const next = await h.say("私の住まいはどこですか？");
+		expect(
+			h.state.calls
+				.at(-1)!
+				.messages.flatMap((message) => sectionLines(message.content, "Memory"))
+				.join("\n"),
+		).toContain(fact);
+		expect(h.dialogue.answerText(next.id)).toBe("青凪町です。");
+	} finally {
+		await h.close();
+	}
+});
 
 test.each(["text", "voice"] as const)(
 	"an explicit request for quiet stops proactive speech without a second model call (%s)",

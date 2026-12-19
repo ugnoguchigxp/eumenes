@@ -208,6 +208,22 @@ function apply(
 	const goalsDeps = deps.goals!;
 	const context = prepared.context as GoalsContext;
 	const output = raw as CurateGoalsOutput;
+	// A correction can retire a receipt while the model is working from it.
+	if (
+		Object.values(context.requests).some(
+			(id) => readInbox(db, id)?.state !== "pending",
+		)
+	)
+		return {
+			stale: "goal_request_changed",
+			applied: 0,
+			rejected: 0,
+			output: null,
+			results: [],
+			refs: [],
+			notices: [],
+			changed: false,
+		};
 	const scopeKey = goalsDeps.access.scopeKeys[0]!;
 	const results: unknown[] = [];
 	const ops: GoalOp[] = [];

@@ -110,7 +110,7 @@ type Prepared = { host: SupervisionHost; parent: Parent } & (
 			kind: "plan";
 			requestId: string;
 			others: ReturnType<typeof coordinationScopes>;
-			capabilities: { research: readonly string[]; skillSmith: boolean };
+			capabilities: Parameters<typeof planWork>[4];
 	  }
 	| { kind: "design" }
 	| {
@@ -184,6 +184,51 @@ async function captureForJudgement(
 	};
 }
 
+function preparePlan(
+	db: Database,
+	host: SupervisionHost,
+	parent: Parent,
+	requestId: string,
+): Extract<Prepared, { kind: "plan" }> {
+	const shared =
+		host.workspace.registrationsInTransaction?.(db, parent.source) ?? [];
+	const development = [parent.workspace, ...shared]
+		.map((workspace) => ({
+			workspace,
+			assignees: (["claude", "codex"] as const).filter(
+				(assignee) =>
+					(assignee === "claude" ||
+						workspace.workspaceRef !== parent.workspace.workspaceRef) &&
+					host.child.targetInTransaction(
+						db,
+						false,
+						workspace.workspaceRef,
+						assignee,
+					),
+			),
+		}))
+		.filter(({ assignees }) => assignees.length > 0);
+	return {
+		kind: "plan",
+		host,
+		parent,
+		requestId,
+		others: parents(db, {
+			pending: true,
+			workspaceRef: parent.workspace.workspaceRef,
+		})
+			.filter(({ id }) => id !== parent.id)
+			.flatMap((owner) => coordinationScopes(owner.tasks)),
+		capabilities: {
+			research: (["web.note", "inspect.source"] as const).filter((kind) =>
+				host.research.targetInTransaction(db, kind),
+			),
+			skillSmith: !!host.research.skillSmith,
+			development,
+		},
+	};
+}
+
 export function registerJobs({
 	queue,
 	inference,
@@ -247,24 +292,7 @@ export function registerJobs({
 			if (kind === "plan")
 				return {
 					status: "ready",
-					input: {
-						kind,
-						host,
-						parent,
-						requestId,
-						others: parents(db, {
-							pending: true,
-							workspaceRef: parent.workspace.workspaceRef,
-						})
-							.filter(({ id }) => id !== parent.id)
-							.flatMap((owner) => coordinationScopes(owner.tasks)),
-						capabilities: {
-							research: (["web.note", "inspect.source"] as const).filter(
-								(kind) => host.research.targetInTransaction(db, kind),
-							),
-							skillSmith: !!host.research.skillSmith,
-						},
-					} satisfies Prepared,
+					input: preparePlan(db, host, parent, requestId),
 				};
 			if (kind === "judge" && task?.grantRef) {
 				const grant = grantOf(db, task.grantRef);

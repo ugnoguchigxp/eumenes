@@ -1,3 +1,4 @@
+import { isDevelopmentGrant } from "./contracts";
 import type { Database } from "bun:sqlite";
 import { isAbsolute, relative, sep } from "node:path";
 import { hash } from "../capabilities";
@@ -39,6 +40,8 @@ export function plannedTask(
 		ceiling: previous?.ceiling ?? null,
 		proposal,
 		dependsOn,
+		dependencies: previous?.dependencies,
+		workspace: previous?.workspace,
 		designRevision: null,
 		phase: "dispatch",
 		state: "waiting",
@@ -60,7 +63,7 @@ export function scopeOf(parent: Parent, task: Task): SupervisionScope {
 	if (parent.goalScope) return parent.goalScope;
 	const { mode, readablePaths, writablePaths, checks } = task.proposal;
 	return {
-		...parent.workspace,
+		...(task.workspace ?? parent.workspace),
 		mode,
 		deadline: parent.deadline,
 		readablePaths,
@@ -69,7 +72,7 @@ export function scopeOf(parent: Parent, task: Task): SupervisionScope {
 	};
 }
 
-export function allowedScope(
+export function scopeIssue(
 	parent: Parent,
 	task: Task,
 	proposal = task.proposal,
@@ -77,25 +80,43 @@ export function allowedScope(
 	const ceiling = task.ceiling ?? parent.ceiling;
 	const modes = ["design", "read", "verify", "edit"] as const;
 	if (!ceiling || modes.indexOf(proposal.mode) > modes.indexOf(ceiling))
-		return false;
-	if (proposal.mode !== "edit" && proposal.writablePaths.length) return false;
-	if (proposal.mode === "read") return proposal.checks.length === 0;
+		return "許可された操作より広い範囲です";
+	if (proposal.mode !== "edit" && proposal.writablePaths.length)
+		return "編集以外の作業に書込み先が含まれています";
+	if (proposal.mode === "read")
+		return proposal.checks.length
+			? "読取り作業に実行コマンドが含まれています"
+			: null;
+	if (proposal.mode === "edit" && !proposal.writablePaths.length)
+		return "編集するファイルが指定されていません";
 	if (
-		!proposal.checks.length ||
-		(proposal.mode === "edit" && !proposal.writablePaths.length)
+		!proposal.checks.length &&
+		!(proposal.mode === "edit" && proposal.assignee)
 	)
-		return false;
-	if (parent.goalScope) return true;
+		return "検証コマンドが指定されていません";
+	if (parent.goalScope) return null;
 	const quote = proposal.authorityQuote.trim();
-	return (
-		!!quote &&
-		[
-			parent.source.request,
-			...parent.controls
-				.filter(({ taskId }) => !taskId || taskId === task.id)
-				.map(({ text, source }) => source?.request ?? text),
-		].some((text) => text.includes(quote))
-	);
+	const sources = [
+		parent.source.request,
+		...parent.controls
+			.filter(({ taskId }) => !taskId || taskId === task.id)
+			.map(({ text, source }) => source?.request ?? text),
+	];
+	return quote && sources.some((text) => text.includes(quote))
+		? null
+		: "許可の引用が利用者の原文と一致しません";
+}
+
+export function allowedScope(
+	parent: Parent,
+	task: Task,
+	proposal = task.proposal,
+) {
+	return scopeIssue(parent, task, proposal) === null;
+}
+
+export function dependencyIds(task: Task) {
+	return task.dependencies ?? (task.dependsOn ? [task.dependsOn] : []);
 }
 
 export function workHold(task: Task, reason: string, blockerRef?: string) {
@@ -129,7 +150,7 @@ export function revokeGrant(host: SupervisionHost, db: Database, grant: Grant) {
 		grant.stopOperationId ??= crypto.randomUUID();
 	saveGrant(db, grant);
 	if (!grant.stopOperationId || !grant.workId || grant.released) return;
-	if (grant.kind === "claude")
+	if (isDevelopmentGrant(grant))
 		host.child.cancelInTransaction(db, grant.source, grant.workId, {
 			operationId: grant.stopOperationId,
 		});
@@ -155,7 +176,7 @@ export function hasOldWork(
 			(task && grant.source.delegation.taskId !== task.id)
 		)
 			continue;
-		if (grant.kind !== "claude") continue;
+		if (!isDevelopmentGrant(grant)) continue;
 		const view = childObservation(host, db, grant);
 		if (releaseConfirmed(host, db, grant, view)) {
 			grant.released = true;
@@ -174,8 +195,24 @@ function dispatch(
 	task: Task,
 	schedule: ScheduleTask,
 ) {
-	const dependency = parent.tasks.find(({ id }) => id === task.dependsOn);
-	if (dependency && dependency.outcome !== "succeeded") {
+	const dependencies = parent.tasks.filter(({ id }) =>
+		dependencyIds(task).includes(id),
+	);
+	const failedDependency = dependencies.find(
+		({ phase, outcome }) => phase === "finished" && outcome !== "succeeded",
+	);
+	if (failedDependency && (task.proposal.assignee || task.dependencies)) {
+		finishTask(
+			task,
+			"partial",
+			`先行タスク「${failedDependency.proposal.title}」が受入条件を満たしていません。`,
+		);
+		return;
+	}
+	const dependency = dependencies.find(
+		({ outcome }) => outcome !== "succeeded",
+	);
+	if (dependency) {
 		if (dependency.phase === "finished")
 			workHold(task, "先行タスクが受入条件を満たしていません。", dependency.id);
 		else {
@@ -183,6 +220,24 @@ function dispatch(
 			task.reason = "先行タスクの受入待ち";
 			task.blockerRef = dependency.id;
 		}
+		return;
+	}
+	if (
+		dependencies.some(
+			({ accepted }) =>
+				accepted &&
+				host.workspace.currentInTransaction?.(
+					db,
+					accepted.scope,
+					accepted.evidence,
+				) === false,
+		)
+	) {
+		finishTask(
+			task,
+			"partial",
+			"先行タスクの対象版が変わりました。現在の差分の再照合が必要です。",
+		);
 		return;
 	}
 	const requiresDesign = !parent.goalScope || parent.goalScope.mode === "edit";
@@ -236,15 +291,18 @@ function dispatch(
 		task.before = null;
 		return;
 	}
+	const assignee = task.proposal.assignee ?? "claude";
 	const target = host.child.targetInTransaction(
 		db,
 		!!parent.goalScope,
-		parent.goalScope?.workspaceRef,
+		scope.workspaceRef,
+		assignee,
 	);
 	if (!target) {
-		if (parent.goalScope)
-			finishTask(task, "failed", "Claude Code の受付を確認できません。");
-		else workHold(task, "Claude Code の受付を確認できません。");
+		const reason = `${assignee === "codex" ? "Codex CLI" : "Claude Code"} の受付を確認できません。`;
+		if (parent.goalScope || task.proposal.assignee)
+			finishTask(task, "failed", reason);
+		else workHold(task, reason);
 		return;
 	}
 	if (parent.childCalls >= parent.limits.children) {
@@ -255,19 +313,45 @@ function dispatch(
 		);
 		return;
 	}
+	if (
+		task.proposal.assignee &&
+		grantsOf(db, parent.id).filter(
+			({ source }) => source.delegation.taskId === task.id,
+		).length >= 3
+	) {
+		finishTask(
+			task,
+			"partial",
+			"同じタスクを3回試行しました。新しい根拠と方針を確認してください。",
+		);
+		return;
+	}
+
 	if (!task.before) {
 		task.state = "running";
 		task.reason = "対象の版と既存差分を確認中";
 		schedule("capture", task);
 		return;
 	}
-	const request = `${design ? design.markdown + "\n\n" : ""}## 作業範囲\n${task.proposal.instruction}\n\n## 受入条件\n${task.proposal.acceptance.map((item) => `- ${item}`).join("\n")}`;
+	const priorResults = dependencies
+		.map(
+			({ proposal, result, report }) =>
+				`- ${proposal.title}: ${(report ?? result?.summary ?? "").slice(0, 350)}`,
+		)
+		.join("\n");
+	const instructions = `## 作業範囲\n${task.proposal.instruction}\n\n## 受入条件\n${task.proposal.acceptance.map((item) => `- ${item}`).join("\n")}`;
+	const priorContext = priorResults
+		? "\n\n## 先行タスクの結果（参考資料）\n" + priorResults
+		: "";
+	const request = task.proposal.assignee
+		? `この実行が担当するのは下記の作業範囲だけです。設計書にある別の担当の作業は行わず、この範囲の結果と検証状況を開発監督に返してください。\n\n${instructions}${priorContext}${design ? "\n\n## 親の設計（参考資料）\n" + design.markdown : ""}`
+		: `${design ? design.markdown + "\n\n" : ""}${instructions}${priorContext}`;
 	const previous = task.grantRef;
 	try {
 		db.transaction(() => {
 			const grant = issueGrant(db, parent, {
 				...target,
-				kind: "claude",
+				kind: assignee,
 				request,
 				scope: { ...scope, baselineInputDigest: task.before!.inputDigest },
 				design: design
@@ -302,7 +386,9 @@ function dispatch(
 		} else if (code === "queue_full") workHold(task, "実行キューの空き待ち");
 		else {
 			task.dispatchFailed = true;
-			workHold(
+			(task.proposal.assignee
+				? (item: Task, reason: string) => finishTask(item, "failed", reason)
+				: workHold)(
 				task,
 				code === "claude_request_invalid"
 					? "設計と作業範囲・受入条件を含む依頼書が実行指示の上限を超えています。範囲を分けて依頼してください。"
@@ -503,6 +589,7 @@ export function applyJudgement(
 	decision: Judgement,
 ) {
 	const evidence = evidenceOf(grant, child);
+	if (task.proposal.assignee) task.report = child.view.result?.summary;
 	task.evidence = parent.goalScope ? goalEvidenceOf(grant, child) : evidence;
 	rememberGoalEdit(parent, task, grant, observation, evidence);
 	if (decision.action === "finish") {
@@ -643,7 +730,11 @@ export function applyJudgement(
 	const sufficient =
 		read ||
 		(grant.scope.mode === "verify" && verified) ||
-		(grant.scope.mode === "edit" && edited && verified);
+		(grant.scope.mode === "edit" &&
+			edited &&
+			(verified || (!!task.proposal.assignee && !grant.scope.checks.length)));
+	if (sufficient && task.proposal.assignee)
+		task.accepted = { scope: grant.scope, evidence: observation };
 	finishTask(
 		task,
 		sufficient ? "completed" : "partial",

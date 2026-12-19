@@ -39,6 +39,7 @@ import {
 	forgetClosure,
 	getGoal,
 	getGoalByOperation,
+	goalsOfMessage,
 	insertGoal,
 	isExcluded,
 	listAdoptedByPriority,
@@ -518,6 +519,16 @@ export function createGoalsService(
 		},
 		/** Every goal of the access, any status, for the steward to review. */
 		listForStewardInTransaction: listGoalsForSteward,
+		goalsOfMessageInTransaction(
+			db: Database,
+			access: GoalAccess,
+			messageId: string,
+		) {
+			const own = parseAccess(access);
+			return own.scopeKeys.flatMap((scopeKey) =>
+				goalsOfMessage(db, own.principal, scopeKey, messageId),
+			);
+		},
 		/** Adopted goals for context: priority high first, then most recently revised. */
 		adoptedForContextInTransaction: adoptedGoalsForContext,
 		originInTransaction(db: Database, access: GoalAccess, id: string) {

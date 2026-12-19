@@ -35,7 +35,11 @@ export function createSupervisedTaskPort({
 	start,
 }: {
 	getHost(): Host | undefined;
-	available(goal: boolean, workspaceRef?: string): boolean;
+	available(
+		db: Database,
+		input: SupervisedStart,
+		workspaceRef: string,
+	): boolean;
 	now(): number;
 	cancel(db: Database, work: Work, reason: "cancel", operationId: string): void;
 	start(
@@ -98,7 +102,7 @@ export function createSupervisedTaskPort({
 			if (
 				!approval.success ||
 				approval.data.deadline <= now() ||
-				!available(!!input.source.goal, approval.data.workspaceRef)
+				!available(db, input, approval.data.workspaceRef)
 			)
 				throw new Error("claude_source_invalid");
 			if (prior) {

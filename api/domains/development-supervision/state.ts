@@ -29,6 +29,13 @@ export type Task = {
 	proposal: Proposal;
 	ceiling: SupervisionAuthority | null;
 	dependsOn: string | null;
+	dependencies?: string[];
+	workspace?: SupervisionWorkspace;
+	accepted?: {
+		scope: SupervisionScope;
+		evidence: SupervisionWorkspaceEvidence;
+	};
+	report?: string;
 	designRevision: number | null;
 	phase: "dispatch" | "child" | "evaluate" | "replan" | "finished";
 	state: WorkStatus;
@@ -85,6 +92,7 @@ export type Parent = {
 		| "finished";
 	jobId: string | null;
 	plan: Plan | null;
+	planFeedback?: { title: string; mode: SupervisionMode; reason: string };
 	pendingTaskId: string | null;
 	designs: SupervisionDesignBinding[];
 	designUris: Record<string, string>;

@@ -1,12 +1,13 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationBackground } from "../../web/src/components/ConversationBackground";
-import { Scene } from "three";
+import { Scene, Vector3 } from "three";
 import "../../web/src/app.css";
 
 declare global {
 	interface Window {
 		avatarViewMatrix: () => number[];
+		avatarFacing: () => { body: number; face: number };
 		/** The image the fixture's stand-in picker chooses. */
 		avatarBackdropUrl?: string;
 	}
@@ -87,6 +88,8 @@ function Shell() {
 
 // Observe the real projection and camera position after the model is framed.
 let matrix: number[] = [];
+let facing = { body: 0, face: 0 };
+const forward = new Vector3();
 const before = Scene.prototype.onBeforeRender;
 Scene.prototype.onBeforeRender = function (...args) {
 	const camera = args[2];
@@ -94,9 +97,18 @@ Scene.prototype.onBeforeRender = function (...args) {
 		.clone()
 		.multiply(camera.matrixWorldInverse)
 		.toArray();
+	const body = this.getObjectByName("Chest_JNT");
+	const head = this.getObjectByName("Head_JNT");
+	if (body && head) {
+		body.getWorldDirection(forward);
+		const bodyAngle = Math.atan2(forward.x, forward.z);
+		head.getWorldDirection(forward);
+		facing = { body: bodyAngle, face: Math.atan2(forward.x, forward.z) };
+	}
 	before.apply(this, args);
 };
 window.avatarViewMatrix = () => matrix;
+window.avatarFacing = () => facing;
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
 		<Shell />

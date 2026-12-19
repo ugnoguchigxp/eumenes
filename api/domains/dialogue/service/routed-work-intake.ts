@@ -283,6 +283,10 @@ async function deliverCandidate(
 		turn.answer(receipt.say);
 		return { status: "done" };
 	}
+	if (typeof result === "object" && result.question) {
+		await finish(turn, { state: "waiting", say: result.question });
+		return { status: "done" };
+	}
 	const code = typeof result === "object" ? result.code : undefined;
 	if (code === "toolchain_revision_changed" || code === "toolchain_unavailable")
 		return { status: "retry" };

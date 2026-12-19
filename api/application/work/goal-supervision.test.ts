@@ -24,7 +24,7 @@ import { fixture } from "../../domains/development-supervision/test/fixture";
 import type { GoalExecutionSource } from "../../domains/tool-runtime";
 
 const target = {
-	toolchainRevisionId: "toolchain:development-supervision.request@1",
+	toolchainRevisionId: "toolchain:development-supervision.request@2",
 	bindingRevisionId: "binding:development-supervision.managed@1",
 };
 test("a goal receipt survives restart and cannot project into a conversation or another goal", async () => {

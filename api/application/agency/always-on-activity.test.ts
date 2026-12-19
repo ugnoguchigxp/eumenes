@@ -31,15 +31,19 @@ test("activity leases respect revisions, hidden playback, independent screens an
 	expect(leases.update("a", { ...report, typing: false })).toBe(false);
 	expect(leases.busy("a")).toBe(true);
 	expect(leases.busy("b")).toBe(false);
+	expect(leases.visible("a")).toBe(true);
 	expect(leases.update("a", { ...report, revision: 2, visible: false })).toBe(
 		true,
 	);
 	expect(leases.busy("a")).toBe(false);
 	leases.update("a", { ...report, revision: 3, visible: false, playing: true });
+	expect(leases.visible("a")).toBe(false);
 	leases.update("a", { ...report, screenId: crypto.randomUUID() });
 	leases.update("a", { ...report, revision: 4, leaving: true });
 	expect(leases.busy("a")).toBe(true);
-	now += 45_000;
+	expect(leases.visible("a")).toBe(true);
+	now += 45000;
+	expect(leases.visible("a")).toBe(false);
 	const expiryCallbacks = Array.from(timers.values());
 	for (const fn of expiryCallbacks) fn();
 	expect(leases.busy("a")).toBe(false);

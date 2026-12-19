@@ -10,7 +10,36 @@ import { notesOf, type PlanDecision } from "./decisions";
 import { grantOf, saveGrant, saveParent } from "./repository";
 import { executionEnded, type Parent } from "./state";
 import { finishTask, result } from "./views";
-import { allowedScope, plannedTask } from "./work";
+import { plannedTask, scopeIssue, scopeOf } from "./work";
+import type { Task } from "./state";
+
+function conflictingWrites(
+	host: SupervisionHost,
+	parent: Parent,
+	tasks: Task[],
+) {
+	if (!tasks.some(({ proposal }) => proposal.assignee)) return false;
+	const writes = new Map<string, Set<string>>();
+	for (const task of tasks) {
+		if (task.proposal.mode !== "edit") continue;
+		const scope = scopeOf(parent, task);
+		const paths =
+			host.workspace.resolveScope?.(scope)?.writablePaths ??
+			scope.writablePaths;
+		const existing = writes.get(scope.workspaceRef) ?? new Set<string>();
+		if (paths.some((path) => existing.has(path))) return true;
+		for (const path of paths) existing.add(path);
+		writes.set(scope.workspaceRef, existing);
+	}
+	return false;
+}
+
+// Older plans used one index. Canonicalize both representations before checking and persisting the graph.
+function predecessors({ after, dependencies }: import("./decisions").Proposal) {
+	return [
+		...new Set([...(after === null ? [] : [after]), ...(dependencies ?? [])]),
+	];
+}
 
 export function planningHeld(parent: Parent, reason: string) {
 	const task = parent.tasks.find(({ id }) => id === parent.pendingTaskId);
@@ -123,8 +152,12 @@ export function applyPlan(
 				(parent.ceiling === "design" && !task?.ceiling))) ||
 		(plan.mode === "review" && (plan.proposals.length > 0 || !!task)) ||
 		(!!task &&
-			(plan.proposals.length !== 1 || plan.proposals[0]?.after !== null)) ||
-		plan.proposals.some(({ after }, index) => after !== null && after >= index)
+			(plan.proposals.length !== 1 ||
+				plan.proposals[0]?.after !== null ||
+				!!plan.proposals[0]?.dependencies?.length)) ||
+		plan.proposals.some((proposal, index) =>
+			predecessors(proposal).some((dependency) => dependency >= index),
+		)
 	) {
 		planningHeld(
 			parent,
@@ -147,27 +180,77 @@ export function applyPlan(
 	const tasks = proposals.map(({ proposal, task: prior }) =>
 		plannedTask(proposal, prior?.dependsOn ?? null, prior),
 	);
-	proposals.forEach(({ proposal }, index) => {
+	const workspaces = [
+		parent.workspace,
+		...(host.workspace.registrationsInTransaction?.(db, parent.source) ?? []),
+	];
+	for (const candidate of tasks) {
+		const proposal = candidate.proposal;
 		if (proposal.after !== null)
-			tasks[index]!.dependsOn = tasks[proposal.after]!.id;
-	});
-	if (
-		tasks.some(
-			(candidate) =>
-				!allowedScope(parent, candidate) ||
-				(candidate.proposal.verification &&
-					!allowedScope(parent, candidate, {
-						...candidate.proposal,
-						...candidate.proposal.verification,
-					})),
-		)
-	) {
+			candidate.dependsOn = tasks[proposal.after]!.id;
+		if (proposal.dependencies)
+			candidate.dependencies = predecessors(proposal).map(
+				(id) => tasks[id]!.id,
+			);
+		if (proposal.workspaceRef) {
+			candidate.workspace = workspaces.find(
+				({ workspaceRef }) => workspaceRef === proposal.workspaceRef,
+			);
+			if (!candidate.workspace) {
+				planningHeld(parent, "指定された作業場所の登録を確認できません。");
+				return;
+			}
+		}
+		if (
+			task?.accepted ||
+			(task &&
+				!parent.controls.some(({ taskId }) => !taskId || taskId === task.id) &&
+				((task.proposal.assignee ?? null) !== (proposal.assignee ?? null) ||
+					(task.proposal.workspaceRef ?? null) !==
+						(proposal.workspaceRef ?? null)))
+		) {
+			planningHeld(
+				parent,
+				"担当または作業場所の変更に必要な許可を確認できません。",
+			);
+			return;
+		}
+	}
+	if (conflictingWrites(host, parent, tasks)) {
 		planningHeld(
 			parent,
-			"元の依頼から、作業または後続の検証に必要な許可を確認できません。",
+			"編集するファイルが重複しています。差分と担当の再調整が必要です。",
 		);
 		return;
 	}
+	for (const candidate of tasks) {
+		const { proposal } = candidate;
+		const issue =
+			scopeIssue(parent, candidate) ??
+			(proposal.verification &&
+				scopeIssue(parent, candidate, {
+					...proposal,
+					...proposal.verification,
+				}));
+		if (!issue) continue;
+		const reason = `作業「${proposal.title}」の許可を確認できません。${issue}。`;
+		if (
+			tasks.some(({ proposal }) => proposal.assignee) &&
+			!parent.planFeedback
+		) {
+			parent.planFeedback = {
+				mode: proposal.mode,
+				title: proposal.title,
+				reason: issue,
+			};
+			parent.reason = reason;
+			parent.phase = "plan";
+		} else {
+			planningHeld(parent, reason);
+		}
+		return;
+	}
+	delete parent.planFeedback;
 	parent.tasks = task
 		? parent.tasks.map((entry) => (entry.id === task.id ? tasks[0]! : entry))
 		: tasks;

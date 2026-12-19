@@ -10,6 +10,7 @@ import type { BackgroundAdoption } from "./background-adoption";
 import type { AgencyCallIdentity, PendingAgencyCalls } from "./llm-port";
 import type {
 	AgencyStatePort,
+	DialogueService,
 	MemoryTargetRequest,
 } from "../../domains/dialogue";
 import type { SteeringInbox } from "eumenes-steer";
@@ -315,6 +316,7 @@ export type AgencyHostDeps = {
 		db: Database,
 		messageIds: readonly string[],
 	): ReadonlySet<string>;
+	previewWorkInTransaction?: DialogueService["previewWorkInTransaction"];
 	/**
 	 * The work the user is at on a screen-bound specialist's screen (its toolchain and label, one line), or null:
 	 * the agent's own words are then proposals about it only (spec dedicated-agents-shared-memory §4.9).

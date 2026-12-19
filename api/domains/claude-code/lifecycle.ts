@@ -40,11 +40,10 @@ export function workWorkspace(
 ) {
 	if (work.works)
 		return host.works?.workspace(work.works) ?? unavailableWorkspace;
-	if (work.codexWorkspaceRef)
-		return (
-			host.codexWorkspace?.(work.codexWorkspaceRef) ?? unavailableWorkspace
-		);
 	const authorization = work.supervision?.authorization;
+	const sharedRef = work.codexWorkspaceRef ?? authorization?.workspaceRef;
+	const shared = sharedRef ? host.codexWorkspace?.(sharedRef) : undefined;
+	if (shared || work.codexWorkspaceRef) return shared ?? unavailableWorkspace;
 	return authorization &&
 		isSupervisedExecutionSource(work.source) &&
 		work.source.goal

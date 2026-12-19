@@ -7,6 +7,7 @@ import {
 	type LlmRequest,
 	type LlmResult,
 } from "eumenes-agency";
+import { composeSchema } from "eumenes-agency/agenda";
 import { z } from "zod";
 import type { Database } from "bun:sqlite";
 import type {
@@ -21,6 +22,12 @@ import type { SqliteStore } from "../../infrastructure/sqlite";
 import { shareNullableSchemas } from "./schema";
 
 const log = getLogger("agency");
+
+// Strict cloud output requires every property. An empty array already means
+// "no report" to Agenda. Keep the original contract for local calls and validation.
+const cloudComposeSchema = shareNullableSchemas(
+	llmOutputJsonSchema(composeSchema.required({ reportRefs: true })),
+);
 
 /** The background control limits of the inference domain (`background-control.ts`). */
 export const BACKGROUND_OUTPUT_LIMIT = 2400;
@@ -231,6 +238,9 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 								sessionRole: "auxiliary",
 								independent: true,
 								outputSchema,
+								...(Object.is(request.schema, composeSchema)
+									? { cloudOutputSchema: cloudComposeSchema }
+									: {}),
 								agentSession: {
 									conversationId: conversationId ?? null,
 									agentId: identity.sessionId

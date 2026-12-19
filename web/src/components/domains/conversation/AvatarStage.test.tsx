@@ -206,6 +206,53 @@ test("manual framing redraws once in reduced motion without starting animation o
 	expect(createTestModel).toHaveBeenCalledTimes(1);
 });
 
+test("turning a still model redraws without reloading and the presets preserve focus", async () => {
+	const { view, model } = await fixture(true);
+	view.rerender(
+		<AvatarStage
+			{...modelProps}
+			active
+			interactive
+			shaders={avatarShaderOptions}
+		/>,
+	);
+	fireEvent.click(screen.getByText("モデルの表示調整"));
+	const turn = screen.getByRole("slider", { name: "モデルの回転" });
+	const focus = screen.getByRole("checkbox", {
+		name: "顔と視線をフォーカス",
+	}) as HTMLInputElement;
+	const button = (name: string) => screen.getByRole("button", { name });
+	const current = () => model.render.mock.lastCall?.[4];
+	expect(focus.checked).toBe(true);
+	expect(turn.getAttribute("min")).toBe("-60");
+	expect(turn.getAttribute("max")).toBe("60");
+	const before = model.render.mock.calls.length;
+	fireEvent.change(turn, { target: { value: "-35" } });
+	expect(current()).toEqual({ ...defaultAvatarView, yaw: -35 });
+	fireEvent.click(focus);
+	expect(model.render).toHaveBeenCalledTimes(before + 2);
+	expect(current()).toEqual({
+		...defaultAvatarView,
+		yaw: -35,
+		focusCamera: false,
+	});
+	fireEvent.click(button("胸上"));
+	fireEvent.click(button("アニメ"));
+	const turned = {
+		...defaultAvatarView,
+		yaw: -35,
+		focusCamera: false,
+		shading: "anime",
+	};
+	expect(current()).toEqual({ ...turned, zoom: 2.6 });
+	fireEvent.click(button("全身"));
+	expect(current()).toEqual(turned);
+	fireEvent.click(button("正面"));
+	expect(current()).toEqual({ ...turned, yaw: 0 });
+	expect(requestAnimationFrame).not.toHaveBeenCalled();
+	expect(createTestModel).toHaveBeenCalledTimes(1);
+});
+
 test("changing GLB shading keeps the mounted still model and is independent of framing", async () => {
 	const { view, model } = await fixture(true);
 	view.rerender(

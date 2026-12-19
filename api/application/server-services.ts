@@ -378,9 +378,8 @@ export async function buildServices(
 	// The toolchain's `resources` tool and `resource.read` reach the registry and ledger once they exist.
 	const lateResources = createLateResources(store);
 	const goalWorkspaces = createGoalWorkspaceRegistry(config.goalWorkspaces);
-	const { toolchain, links, webNote } = await buildHostToolchainService(
-		config,
-		{
+	const { toolchain, links, webNote, sharedWorkspace } =
+		await buildHostToolchainService(config, {
 			core,
 			goalWorkspaces,
 			worksEnabled: !!works?.execution,
@@ -397,8 +396,7 @@ export async function buildServices(
 			timers,
 			embedder,
 			log,
-		},
-	);
+		});
 	toolchainCapabilities = toolchain.capabilities;
 	const enabled = config.toolchainEnabled;
 	const media = buildMedia(config, {
@@ -488,6 +486,7 @@ export async function buildServices(
 		agencyExecution = wireToolchainExecution({
 			scratch: core.scratch,
 			works: works?.execution,
+			sharedWorkspace,
 			goalWorkspaces,
 			...(registeredGoals.authority
 				? { goalAuthority: registeredGoals.authority }

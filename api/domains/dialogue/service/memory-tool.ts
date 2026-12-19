@@ -11,6 +11,7 @@ import {
 const memoryKinds = [
 	"forget",
 	"remember",
+	"repair_goal_memory",
 	"correct",
 	"goal",
 	"withdraw",
@@ -42,6 +43,9 @@ const requestFields = {
 		.optional(),
 	quote: z.string().trim().min(1).max(500).optional(),
 };
+const correctionQuote = requestFields.quote;
+const savesMemory = (kind: string) =>
+	kind === "remember" || kind === "repair_goal_memory";
 
 /** The execution input, also accepted for calls made with the previous tool definition. */
 const memoryRequest = z
@@ -49,6 +53,7 @@ const memoryRequest = z
 		operation: z.literal("request"),
 		kind: z.enum(memoryKinds),
 		...requestFields,
+		correctionQuote,
 		memory: record.optional(),
 		goal: goalOperation.optional(),
 	})
@@ -60,10 +65,19 @@ const memoryRequest = z
 				ctx.addIssue({ code: "custom", path: ["goal"], message: "unexpected" });
 			else if (args.goal.action !== "list" && !args.quote) missing(["quote"]);
 		}
-		if (args.kind !== "remember" && args.kind !== "correct") return;
+		if (args.kind === "repair_goal_memory") {
+			if (!args.correctionQuote) missing(["correctionQuote"]);
+		} else if (args.correctionQuote) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["correctionQuote"],
+				message: "unexpected",
+			});
+		}
+		if (!savesMemory(args.kind) && args.kind !== "correct") return;
 		if (!args.quote) missing(["quote"]);
 		if (!args.memory) return missing(["memory"]);
-		if (args.kind === "remember") {
+		if (savesMemory(args.kind)) {
 			if (!args.memory.kind) missing(["memory", "kind"]);
 			if (!args.memory.semanticKey) missing(["memory", "semanticKey"]);
 		}
@@ -115,8 +129,10 @@ const permitFields = { permitId: "id", permitRevision: "revision" } as const;
 const permissionKeys = Object.keys(permissionFields);
 const permitKeys = Object.keys(permitFields);
 
+const rememberFields = ["what", "text", "recordKind", "semanticKey", "quote"];
 const requiredForAction = {
-	remember: ["what", "text", "recordKind", "semanticKey", "quote"],
+	remember: rememberFields,
+	repair_goal_memory: [...rememberFields, "correctionQuote"],
 	correct: ["what", "text", "quote"],
 	forget: ["what"],
 	suppress: ["what"],
@@ -150,6 +166,7 @@ const flatFields = z.strictObject({
 	action: z.enum(actions),
 	...requestFields,
 	what: requestFields.what.optional(),
+	correctionQuote,
 	...record.omit({ kind: true }).partial().shape,
 	recordKind: record.shape.kind,
 	...goalFields.pick({
@@ -190,6 +207,12 @@ const flatMemory = flatFields.superRefine((args, ctx) => {
 	const given = (key: string) => Object.hasOwn(args, key);
 	const required = new Set(requiredForAction[args.action]);
 	const goal = isRegisteredAction(args.action);
+	if (args.action !== "repair_goal_memory" && given("correctionQuote"))
+		ctx.addIssue({
+			code: "custom",
+			path: ["correctionQuote"],
+			message: "unexpected",
+		});
 	for (const key of goal ? memoryOnly : goalOnly)
 		if (given(key))
 			ctx.addIssue({ code: "custom", path: [key], message: "unexpected" });
@@ -233,6 +256,9 @@ function restore(input: z.infer<typeof flatFields>) {
 		return {
 			...request,
 			kind: action === "record_goal" ? "goal" : action,
+			...(input.correctionQuote
+				? { correctionQuote: input.correctionQuote }
+				: {}),
 			ref,
 			...(Object.keys(memory).length ? { memory } : {}),
 		};
@@ -300,6 +326,9 @@ export function memoryArgumentsForHistory(input: unknown): Data | undefined {
 				detail,
 				quote,
 				ref,
+				...("correctionQuote" in args
+					? { correctionQuote: args.correctionQuote }
+					: {}),
 				...mapped(memory, recordFields, true),
 			};
 }
@@ -324,8 +353,15 @@ function modelParameters(): Record<string, unknown> {
 	// Keep the target and registration requirements visible without repeating every operation's fields in the schema.
 	// The flat parser checks the full action requirements and reports the specific fields to repair.
 	const groups = [
+		{ actions: ["remember"], required: rememberFields },
 		{
-			actions: actions.filter((action) => !isRegisteredAction(action)),
+			actions: ["repair_goal_memory"],
+			required: requiredForAction.repair_goal_memory,
+		},
+		{
+			actions: actions.filter(
+				(action) => !isRegisteredAction(action) && !savesMemory(action),
+			),
 			required: ["what"],
 		},
 		{ actions: ["goal_register"], required: ["desiredState"] },

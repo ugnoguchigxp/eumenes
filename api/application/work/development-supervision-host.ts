@@ -1,12 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { hash, type Capabilities } from "../../domains/capabilities";
 import type { ClaudeCodeService } from "../../domains/claude-code";
-import type {
-	DevelopmentSupervisionService,
-	SupervisedGrant,
-	SupervisionHost,
+import {
+	type DevelopmentSupervisionService,
+	type SupervisedGrant,
+	type SupervisionHost,
 } from "../../domains/development-supervision";
-import type { DialogueService } from "../../domains/dialogue";
+import {
+	agencyHoldsExecution,
+	type DialogueService,
+} from "../../domains/dialogue";
 import type { ControlVerificationInference } from "../../domains/inference";
 import type { MarkdownService } from "../../domains/markdown";
 import type { ToolchainExecutionPort } from "../../domains/tool-runtime";
@@ -45,6 +48,7 @@ export function configureDevelopmentSupervision(input: {
 	>;
 	/** The same registered checkout used by inspect.source and the Claude runner. */
 	checkout: string;
+	sharedWorkspace?: { root: string; workspaceRef: string };
 	goal?: NonNullable<SupervisionHost["goal"]>;
 	goalWorkspaces?: GoalWorkspaceRegistry;
 }) {
@@ -97,14 +101,24 @@ export function configureDevelopmentSupervision(input: {
 		revokeInTransaction: dialogue.revokeExecutionNoticeInTransaction,
 		deliverInTransaction(db, view, eventId) {
 			if (!supervisor.task.viewInTransaction(db, view.id)) return false;
+			if (agencyHoldsExecution(db, view.id)) return true;
 			dialogue.notifyInTransaction(db, {
 				requestId: eventId,
 				conversationId: view.conversationId,
 				text: JSON.stringify({
-					kind: "supervised_update",
+					kind: view.question
+						? "task_question"
+						: view.result
+							? "task_result"
+							: "supervised_update",
 					workRef: view.id,
 					revision: view.revision,
-					questionId: view.question?.id,
+					status: view.status,
+					request: view.request.slice(0, 500),
+					question: view.question,
+					result: view.result,
+					progress:
+						!view.result && !view.question ? view.progress?.summary : undefined,
 				}),
 			});
 			return true;
@@ -121,7 +135,12 @@ export function configureDevelopmentSupervision(input: {
 					evidence.id,
 				);
 				const view = grant && viewResearch(db, grant);
-				if (!grant || !view || grant.kind === "claude") return false;
+				if (
+					!grant ||
+					!view ||
+					(grant.kind !== "web.note" && grant.kind !== "inspect.source")
+				)
+					return false;
 				const observed = supervisionResearchNote(grant.kind, view, Date.now());
 				return !!observed && hash(observed.evidence) === hash(evidence);
 			},
@@ -150,7 +169,8 @@ export function configureDevelopmentSupervision(input: {
 			},
 			viewInTransaction: viewResearch,
 			noteInTransaction: (_db, grant, view) =>
-				grant.kind === "claude" || view.conversationId === null
+				(grant.kind !== "web.note" && grant.kind !== "inspect.source") ||
+				view.conversationId === null
 					? null
 					: supervisionResearchNote(grant.kind, view, Date.now()),
 			cancelInTransaction(db, grant, id) {
@@ -170,15 +190,22 @@ export function configureDevelopmentSupervision(input: {
 		},
 		child: {
 			...claude.supervised,
-			targetInTransaction: (db, forGoal, workspaceRef) =>
-				claude.supervisedAvailableInTransaction(forGoal, workspaceRef)
-					? (target(
-							db,
-							"claude-code.supervised",
-							"adapter:claude-code-task@1",
-						) ??
-						target(db, "claude-code.request", "adapter:claude-code-task@1"))
-					: null,
+			targetInTransaction: (db, forGoal, workspaceRef, assignee = "claude") => {
+				if (
+					!claude.supervisedAvailableInTransaction(
+						forGoal,
+						workspaceRef,
+						assignee,
+					)
+				)
+					return null;
+				if (assignee === "codex")
+					return target(db, "codex-cli.request", "adapter:codex-cli-task@1");
+				return (
+					target(db, "claude-code.supervised", "adapter:claude-code-task@1") ??
+					target(db, "claude-code.request", "adapter:claude-code-task@1")
+				);
+			},
 		},
 		design: createSupervisionDesigns({
 			markdown,
@@ -191,10 +218,22 @@ export function configureDevelopmentSupervision(input: {
 
 function supervisionForOwners(input: {
 	checkout: string;
+	sharedWorkspace?: { root: string; workspaceRef: string };
 	goal?: NonNullable<SupervisionHost["goal"]>;
 	goalWorkspaces?: GoalWorkspaceRegistry;
 }): SupervisionHost["workspace"] {
 	const normal = supervisionWorkspace(input.checkout);
+	const registration = input.sharedWorkspace;
+	const shared =
+		registration &&
+		supervisionWorkspace(
+			registration.root,
+			registration.workspaceRef,
+			undefined,
+			true,
+		);
+	const sharedFor = (ref: string) =>
+		registration?.workspaceRef === ref ? shared : undefined;
 	const background = new Map(
 		input.goalWorkspaces
 			?.runnerWorkspaces()
@@ -210,8 +249,11 @@ function supervisionForOwners(input: {
 			NonNullable<SupervisionHost["workspace"]["resolveScope"]>
 		>[0],
 	) => {
-		const goal = background.get(scope.workspaceRef);
-		return goal?.resolveScope?.(scope) ? goal : normal;
+		return (
+			sharedFor(scope.workspaceRef) ??
+			background.get(scope.workspaceRef) ??
+			normal
+		);
 	};
 	return {
 		inTransaction(db, source) {
@@ -219,10 +261,18 @@ function supervisionForOwners(input: {
 				? (input.goal?.authorityInTransaction(db, source)?.workspace ?? null)
 				: normal.inTransaction(db, source);
 		},
+		registrationsInTransaction(db, source) {
+			const workspace = shared?.inTransaction(db, source);
+			return source.origin !== "goal" && workspace ? [workspace] : [];
+		},
+		currentInTransaction: (db, scope, evidence) =>
+			scoped(scope).currentInTransaction!(db, scope, evidence),
 		resolveScope: (scope) => scoped(scope).resolveScope!(scope),
 		authorizeInTransaction(db, request) {
 			if (request.source.origin !== "goal")
-				return normal.authorizeInTransaction(db, request);
+				return (
+					sharedFor(request.scope.workspaceRef) ?? normal
+				).authorizeInTransaction(db, request);
 			const saved = input.goal?.authorityInTransaction(db, request.source);
 			const scope =
 				saved &&

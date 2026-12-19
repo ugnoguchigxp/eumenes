@@ -11,6 +11,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import type {} from "./avatar-view.fixture";
+import { evidencePath } from "./evidence";
+
+const picture = (file: string) => evidencePath(`avatar-view/${file}`);
 
 let directory: string;
 test.beforeAll(() => {
@@ -59,7 +62,7 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 			.poll(async () => (await matrix())[0]! / original[0]!)
 			.toBeCloseTo(2.6);
 		const after = await canvas.screenshot({
-			path: "test-results/avatar-view-upper-body-canvas.png",
+			path: picture("avatar-view-upper-body-canvas.png"),
 		});
 		const beforePixels = await sharp(before).raw().toBuffer();
 		const afterPixels = await sharp(after).raw().toBuffer();
@@ -68,7 +71,7 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 		for (let i = 0; i < beforePixels.length; i++)
 			if (Math.abs(beforePixels[i]! - afterPixels[i]!) > 20) changed++;
 		expect(changed / beforePixels.length).toBeGreaterThan(0.1);
-		await page.screenshot({ path: "test-results/avatar-view-desktop.png" });
+		await page.screenshot({ path: picture("avatar-view-desktop.png") });
 		const zoom = page.getByRole("slider", { name: "ズーム", exact: true });
 		await zoom.fill("250");
 		const centered = await matrix();
@@ -108,11 +111,11 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 		const controls = await page.locator(".avatar-view-controls").boundingBox();
 		expect(controls!.x).toBeGreaterThanOrEqual(0);
 		expect(controls!.x + controls!.width).toBeLessThanOrEqual(390);
-		await page.screenshot({ path: "test-results/avatar-view-mobile.png" });
+		await page.screenshot({ path: picture("avatar-view-mobile.png") });
 		await page.getByText("モデルの表示調整").click();
 		await expect(zoom).toBeHidden();
 		await page.screenshot({
-			path: "test-results/avatar-view-mobile-collapsed.png",
+			path: picture("avatar-view-mobile-collapsed.png"),
 		});
 		expect(
 			await page.evaluate(() =>
@@ -145,7 +148,7 @@ function persistent(
 			"ready",
 		);
 	};
-	const launch = async () => {
+	const launch = async (model?: "maid" | "batler") => {
 		context = await playwright.chromium.launchPersistentContext(profile, {
 			headless: true,
 			reducedMotion: "reduce",
@@ -161,7 +164,7 @@ function persistent(
 		});
 		await context.route("http://127.0.0.1/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
-			if (path === "/avatars/maid.glb")
+			if (path === "/avatars/maid.glb" || path === "/avatars/batler.glb")
 				return route.fulfill({ path: resolve("web/public", "." + path) });
 			if (path === "/fixture.js")
 				return route.fulfill({
@@ -175,7 +178,8 @@ function persistent(
 		});
 		const page = await context.newPage();
 		page.on("pageerror", (error) => errors.push(error.message));
-		await page.goto("http://127.0.0.1/__avatar_view__");
+		await page.goto("http://127.0.0.1/__avatar_view__" + (model ? "?glb" : ""));
+		if (model) await page.getByRole("button", { name: "glb-" + model }).click();
 		await ready(page);
 		return page;
 	};
@@ -185,6 +189,101 @@ function persistent(
 	};
 	return { ready, launch, close };
 }
+
+test("turning either model can keep the face toward the viewer and restores the choice", async ({
+	playwright,
+}) => {
+	test.setTimeout(120_000);
+	const profile = mkdtempSync(join(tmpdir(), "eumenes-avatar-facing-"));
+	const errors: string[] = [];
+	const { launch, close } = persistent(playwright, profile, errors);
+	try {
+		const page = await launch("maid");
+		const turn = page.getByRole("slider", { name: "モデルの回転" });
+		const focus = page.getByRole("checkbox", { name: "顔と視線をフォーカス" });
+		const facing = () => page.evaluate(() => window.avatarFacing());
+		const canvas = page.locator("canvas");
+		const portrait = (file: string) =>
+			canvas.screenshot({
+				path: picture(file),
+				style:
+					'.chat-history, input[aria-label="メッセージ"] { visibility: hidden; }',
+			});
+		const open = async () => {
+			await page.getByText("チャットを隠す").click();
+			await page.getByText("モデルの表示調整").click();
+		};
+		const select = async (name: string) => {
+			await page.getByRole("button", { name: "glb-" + name }).click();
+			await expect(
+				page.locator(`[data-avatar-kind="glb-${name}"]`),
+			).toHaveAttribute("data-avatar-state", "ready");
+		};
+		for (const name of ["maid", "batler"]) {
+			if (name === "batler") await select(name);
+			await open();
+			await expect(turn).toHaveValue("0");
+			await expect(focus).toBeChecked();
+			await page.getByRole("button", { name: "胸上" }).click();
+			const front = await facing();
+			const degrees = name === "maid" ? 45 : -60;
+			const radians = (degrees * Math.PI) / 180;
+			const original = await canvas.evaluateHandle((element) => element);
+			await turn.fill(String(degrees));
+			await expect
+				.poll(async () => (await facing()).body - front.body)
+				.toBeCloseTo(radians, 4);
+			expect((await facing()).face).toBeCloseTo(front.face, 4);
+			await page
+				.locator(".chat-panel")
+				.screenshot({ path: picture(name + "-turn-panel.png") });
+			await page.getByText("チャットを表示").click();
+			const focused = await portrait(name + "-focused.png");
+			// Idle motion still turns the head a few degrees around the camera direction.
+			await page.emulateMedia({ reducedMotion: "no-preference" });
+			await expect
+				.poll(async () => Math.abs((await facing()).face - front.face))
+				.toBeGreaterThan(0.001);
+			expect(Math.abs((await facing()).face)).toBeLessThan(0.1);
+			await page.emulateMedia({ reducedMotion: "reduce" });
+			await expect
+				.poll(async () => (await facing()).face)
+				.toBeCloseTo(front.face, 4);
+			await open();
+			await focus.uncheck();
+			await expect
+				.poll(async () => (await facing()).face - front.face)
+				.toBeCloseTo(radians, 4);
+			expect((await facing()).body - front.body).toBeCloseTo(radians, 4);
+			await page.getByText("チャットを表示").click();
+			const turned = await portrait(name + "-turned.png");
+			expect(turned.equals(focused)).toBe(false);
+			expect(await original.evaluate((element) => element.isConnected)).toBe(
+				true,
+			);
+		}
+		await select("maid");
+		await page.setViewportSize({ width: 390, height: 740 });
+		await open();
+		await expect(turn).toHaveValue("45");
+		await expect(focus).not.toBeChecked();
+		await focus.check();
+		await expect.poll(async () => (await facing()).face).toBeCloseTo(0, 4);
+		const panel = (await page.locator(".avatar-view-controls").boundingBox())!;
+		const stage = (await canvas.boundingBox())!;
+		expect(panel.y).toBeGreaterThan(stage.y + stage.height / 2);
+		await page
+			.locator(".chat-panel")
+			.screenshot({ path: picture("maid-turn-mobile.png") });
+		await page.getByRole("button", { name: "正面" }).click();
+		await expect(turn).toHaveValue("0");
+		await expect.poll(async () => (await facing()).body).toBeCloseTo(0, 4);
+		expect(errors).toEqual([]);
+	} finally {
+		await close();
+		rmSync(profile, { recursive: true, force: true });
+	}
+});
 
 test("framing and reset survive reload, background changes and a real browser restart", async ({
 	playwright,
@@ -297,7 +396,7 @@ test("the chosen drawing-area colour shows behind the real model, stays apart fr
 		await expect.poll(() => corner(page)).toEqual([240, 230, 210]);
 		const painted = await sharp(
 			await canvas.screenshot({
-				path: "test-results/maid-background-color-canvas.png",
+				path: picture("maid-background-color-canvas.png"),
 			}),
 		)
 			.raw()
@@ -315,7 +414,7 @@ test("the chosen drawing-area colour shows behind the real model, stays apart fr
 		expect(await page.evaluate(() => window.avatarViewMatrix())).toEqual(
 			framed,
 		);
-		await page.screenshot({ path: "test-results/maid-background-color.png" });
+		await page.screenshot({ path: picture("maid-background-color.png") });
 		await page.getByRole("button", { name: "全身", exact: true }).click();
 		const reset = await page.evaluate(() => window.avatarViewMatrix());
 		expect(reset).not.toEqual(framed);
@@ -401,7 +500,7 @@ test("a chosen image fills the area behind the real model, and an unreadable one
 		await expect.poll(() => corner(page)).toEqual([200, 40, 120]);
 		const painted = await sharp(
 			await canvas.screenshot({
-				path: "test-results/maid-backdrop-image-canvas.png",
+				path: picture("maid-backdrop-image-canvas.png"),
 			}),
 		)
 			.raw()
@@ -429,7 +528,7 @@ test("a chosen image fills the area behind the real model, and an unreadable one
 		expect(await page.evaluate(() => window.avatarViewMatrix())).toEqual(
 			framed,
 		);
-		await page.screenshot({ path: "test-results/maid-backdrop-image.png" });
+		await page.screenshot({ path: picture("maid-backdrop-image.png") });
 
 		await button(page, "画像を外す").click();
 		await expect.poll(() => corner(page)).toEqual(gradient);
@@ -558,7 +657,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect(page.getByText("モデルの表示調整")).toHaveCount(0);
 			const canvas = host.locator("canvas");
 			const full = await canvas.screenshot({
-				path: `test-results/${name}-full.png`,
+				path: picture(`${name}-full.png`),
 			});
 			const footShadow = () =>
 				canvas.evaluate((element) => getComputedStyle(element).backgroundImage);
@@ -614,7 +713,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await page.getByRole("button", { name: "胸上" }).click();
 			await page.getByText("チャットを表示").click();
 			const chest = await canvas.screenshot({
-				path: `test-results/${name}-chest.png`,
+				path: picture(`${name}-chest.png`),
 			});
 			expect(chest.equals(full)).toBe(false);
 			expect(assets).toEqual(expected);
@@ -659,7 +758,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			await expect.poll(chestPixels).toEqual(fabric);
 			await page.getByText("チャットを表示").click();
-			await canvas.screenshot({ path: `test-results/${name}-plush.png` });
+			await canvas.screenshot({ path: picture(`${name}-plush.png`) });
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await manga.click();
@@ -675,13 +774,13 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await page.getByRole("button", { name: "全身" }).click();
 			await expect.poll(footShadow).toContain("radial-gradient");
 			await page.getByText("チャットを表示").click();
-			await canvas.screenshot({ path: `test-results/${name}-manga-full.png` });
+			await canvas.screenshot({ path: picture(`${name}-manga-full.png`) });
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await page.getByRole("button", { name: "胸上" }).click();
 			await expect.poll(chestPixels).toEqual(inked);
 			await page.getByText("チャットを表示").click();
-			await canvas.screenshot({ path: `test-results/${name}-manga.png` });
+			await canvas.screenshot({ path: picture(`${name}-manga.png`) });
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await hologram.click();
@@ -697,14 +796,14 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect.poll(footShadow).toContain("124, 238, 255");
 			await page.getByText("チャットを表示").click();
 			await canvas.screenshot({
-				path: `test-results/${name}-hologram-full.png`,
+				path: picture(`${name}-hologram-full.png`),
 			});
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await page.getByRole("button", { name: "胸上" }).click();
 			await expect.poll(chestPixels).toEqual(holo);
 			await page.getByText("チャットを表示").click();
-			await canvas.screenshot({ path: `test-results/${name}-hologram.png` });
+			await canvas.screenshot({ path: picture(`${name}-hologram.png`) });
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await clay.click();
@@ -722,14 +821,14 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect.poll(footShadow).toContain("radial-gradient");
 			await page.getByText("チャットを表示").click();
 			await canvas.screenshot({
-				path: `test-results/${name}-clay-full.png`,
+				path: picture(`${name}-clay-full.png`),
 			});
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await page.getByRole("button", { name: "胸上" }).click();
 			await expect.poll(chestPixels).toEqual(clayPx);
 			await page.getByText("チャットを表示").click();
-			await canvas.screenshot({ path: `test-results/${name}-clay.png` });
+			await canvas.screenshot({ path: picture(`${name}-clay.png`) });
 			await page.getByText("チャットを隠す").click();
 			await page.getByText("モデルの表示調整").click();
 			await anime.click();
@@ -738,7 +837,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 				.poll(async () => (await chestPixels()).equals(painted))
 				.toBe(true);
 			await page.getByText("チャットを表示").click();
-			await canvas.screenshot({ path: `test-results/${name}-anime.png` });
+			await canvas.screenshot({ path: picture(`${name}-anime.png`) });
 			expect(
 				await originalCanvas.evaluate((element) => element.isConnected),
 			).toBe(true);

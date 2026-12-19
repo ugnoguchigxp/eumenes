@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
 import {
+	CONVERSATION_SOURCE_KIND,
+	CONVERSATION_SOURCE_NAMESPACE,
+} from "../../conversation";
+import {
 	type MemoryRequestInput,
 	type RequestKind,
 	type RunEnd,
@@ -12,12 +16,14 @@ import {
 	countOpenInbox,
 	deleteDecisionsByRefs,
 	endInboxOfMessages,
+	goalRequestsOfSource,
 	hasPendingForget,
 	insertInbox,
 	markExcluded,
 	pendingTargets,
 	putTargetRequest,
 	readInbox,
+	reclassifyGoalRequest,
 	settleTarget,
 	takeUnresolved,
 } from "../repository";
@@ -79,6 +85,59 @@ export function createInbox(deps: StewardDeps, kick: Kick) {
 			createdAt: deps.clock(),
 		});
 		return { id, replay: false };
+	}
+
+	/** Retire a goal receipt inside the caller's memory-save transaction. */
+	function reclassifyGoalInTransaction(
+		db: Database,
+		input: { conversationId: string; sourceRef: string; correctionRef: string },
+	): boolean {
+		const { conversationId, sourceRef, correctionRef } = input;
+		const requests = goalRequestsOfSource(db, conversationId, sourceRef);
+		const request = requests[0];
+		if (
+			requests.length !== 1 ||
+			!request ||
+			request.state === "excluded" ||
+			request.resultCode === "forgotten" ||
+			request.resultCode === "reclassified_as_memory"
+		)
+			return false;
+		const goals = deps.goals;
+		if (goals) {
+			const namespace = CONVERSATION_SOURCE_NAMESPACE;
+			const kind = CONVERSATION_SOURCE_KIND;
+			const active = goals.ops
+				.goalsOfMessageInTransaction(db, goals.access, sourceRef)
+				.filter((goal) => goal.status !== "withdrawn");
+			// Changes to existing goals and later revisions require their own explicit goal operation.
+			if (
+				active.some(
+					(goal) =>
+						goal.revision !== 1 ||
+						(goal.status !== "adopted" && goal.status !== "proposed") ||
+						goal.source.namespace !== namespace ||
+						goal.source.kind !== kind ||
+						goal.source.id !== sourceRef,
+				)
+			)
+				return false;
+			const results = goals.ops.applyInTransaction(
+				db,
+				goals.access,
+				active.map((goal) => ({
+					op: "withdraw",
+					goalId: goal.id,
+					expectedRevision: goal.revision,
+					source: { namespace, kind, id: correctionRef },
+					sourceMessageIds: [correctionRef],
+					entityIds: [],
+				})),
+			);
+			if (results.some((result) => result.status !== "applied"))
+				throw new Error("goal_request_changed");
+		} else if (request.state === "done") return false;
+		return reclassifyGoalRequest(db, request, deps.clock());
 	}
 
 	/**
@@ -165,6 +224,7 @@ export function createInbox(deps: StewardDeps, kick: Kick) {
 
 	return {
 		requestInTransaction,
+		reclassifyGoalInTransaction,
 		targetRequestInTransaction,
 		/** The requests the agency has yet to resolve (of one conversation, or of all), oldest first. */
 		pendingTargetsInTransaction: (

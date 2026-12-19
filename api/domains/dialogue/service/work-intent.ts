@@ -13,6 +13,7 @@ import {
 	type WorkSource,
 } from "../repository/work-intake";
 import { artifactLaunchers } from "./artifact-open";
+import { currentImagesInTransaction } from "./shared-files";
 import type { DialogueDeps } from "./context";
 import {
 	isOperationChoice,
@@ -281,11 +282,12 @@ function chooseIntent(
 	repair?: string,
 ) {
 	const { deps } = turn;
-	const { launchers, features, assignees, assignmentQuestions } =
+	const { launchers, features, assignees, assignmentQuestions, currentImages } =
 		deps.store.readSnapshot((db) => {
 			const snapshot = agencyRecord(db, turn.input.conversationId)?.snapshot;
 			return {
 				launchers: artifactLaunchers(deps, db),
+				currentImages: currentImagesInTransaction(deps, db, turn.input),
 				features: deps.toolchains?.workIntakeFeaturesInTransaction?.(db),
 				assignees: taskAssignees(turn, db),
 				assignmentQuestions: isAgendaSnapshot(snapshot)
@@ -323,6 +325,7 @@ function chooseIntent(
 			? { request: awaiting.plan.request, question: awaiting.say }
 			: undefined,
 		resources: turn.routed?.resources ?? [],
+		currentImages,
 		diagnostics: turn.routed?.diagnosticRefs,
 		launchers,
 		...(assignmentQuestions.length ? { assignmentQuestions } : {}),
@@ -341,6 +344,7 @@ function chooseIntent(
 	);
 	const rules = [
 		systemContext("dialogue.contexts.local.work-intent", {}),
+		systemContext("dialogue.contexts.local.interaction-intent", {}),
 		...(assignees.length
 			? [systemContext("dialogue.contexts.local.registered-assignees", {})]
 			: []),

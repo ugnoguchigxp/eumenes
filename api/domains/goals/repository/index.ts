@@ -288,6 +288,23 @@ export function listGoals(
 	).map(map);
 }
 
+/** Current goals whose revision history cites the message. */
+export function goalsOfMessage(
+	db: Database,
+	principal: string,
+	scopeKey: string,
+	messageId: string,
+): Goal[] {
+	return (
+		db
+			.query(
+				`SELECT ${columns} FROM goals_ledger WHERE principal=? AND scope_key=?
+			 AND id IN (SELECT goal_id FROM goals_source WHERE message_id=?)${live}`,
+			)
+			.all(principal, scopeKey, messageId) as Record<string, unknown>[]
+	).map(map);
+}
+
 /** Adopted goals by priority (high first), then the most recently revised. */
 export function listAdoptedByPriority(
 	db: Database,

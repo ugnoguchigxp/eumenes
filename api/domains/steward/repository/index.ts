@@ -383,6 +383,35 @@ export function readInbox(db: Database, id: string): InboxRow | null {
 			.get(id) as InboxRow | null) ?? null
 	);
 }
+
+/** At most two rows are needed to detect an ambiguous goal receipt. */
+export function goalRequestsOfSource(
+	db: Database,
+	conversationId: string,
+	sourceRef: string,
+): InboxRow[] {
+	return db
+		.query(
+			`SELECT ${inboxColumns} FROM steward_inbox
+		 WHERE source_ref = ? AND conversation_id = ? AND kind = 'goal' LIMIT 2`,
+		)
+		.all(sourceRef, conversationId) as InboxRow[];
+}
+
+export function reclassifyGoalRequest(
+	db: Database,
+	request: InboxRow,
+	now: string,
+): boolean {
+	return (
+		db
+			.query(
+				`UPDATE steward_inbox SET state='none', result_code='reclassified_as_memory',
+		 what='', detail=NULL, resolved_at=? WHERE id=? AND kind='goal' AND state=?`,
+			)
+			.run(now, request.id, request.state).changes === 1
+	);
+}
 export function countOpenInbox(db: Database, conversationId: string): number {
 	return (
 		db

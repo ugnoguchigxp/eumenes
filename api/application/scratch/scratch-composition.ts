@@ -65,6 +65,7 @@ export function sharedFiles(
 	now: () => number = Date.now,
 ): SharedFilesPort {
 	return {
+		attachmentUri: scratchUri,
 		async inputUris({
 			requestId,
 			conversationId,

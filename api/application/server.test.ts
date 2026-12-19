@@ -97,6 +97,10 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		),
 	).toContain("scratch");
 	const items = createLifecycles(services, { name: "http", close: () => {} });
+	// Historical reports remain readable without bringing back the retired acquisition service.
+	expect(services).not.toHaveProperty("webResearch");
+	expect(items.map((item) => item.name)).not.toContain("web_research_recovery");
+	expect(items.map((item) => item.name)).not.toContain("web_research_start");
 	const recoveries = items
 		.filter((item) => item.recover)
 		.map((item) => item.name);
@@ -171,7 +175,6 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		"browser_sweep",
 		"queue",
 		"kakudo",
-		"web_research",
 		"specialist_sessions",
 		"monitoring",
 		"dialogue",

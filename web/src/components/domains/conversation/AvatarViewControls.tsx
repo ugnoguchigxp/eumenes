@@ -1,5 +1,6 @@
 import {
 	GLB_CHEST_UP_ZOOM,
+	GLB_YAW_MAX,
 	GLB_ZOOM_MAX,
 	defaultAvatarView,
 	type AvatarBackground,
@@ -52,6 +53,9 @@ export function AvatarViewControls({
 	/** Told when the panel opens or closes, so other controls can make way. */
 	onOpenChange?: (open: boolean) => void;
 }) {
+	const yaw = view.yaw ?? 0;
+	const direction =
+		yaw === 0 ? "0°" : `${yaw < 0 ? "左" : "右"} ${Math.abs(yaw)}°`;
 	return (
 		<details
 			className="avatar-view-controls"
@@ -127,6 +131,46 @@ export function AvatarViewControls({
 						胸上
 					</button>
 				</div>
+				<fieldset className="avatar-view-section" aria-label="モデルの向き">
+					<label>
+						モデルの回転 <output>{direction}</output>
+						<input
+							aria-label="モデルの回転"
+							aria-valuetext={direction}
+							type="range"
+							min={-GLB_YAW_MAX}
+							max={GLB_YAW_MAX}
+							step={1}
+							value={yaw}
+							onChange={(event) =>
+								onChange({ ...view, yaw: event.currentTarget.valueAsNumber })
+							}
+						/>
+					</label>
+					<div className="avatar-view-actions">
+						<label className="avatar-focus">
+							<input
+								type="checkbox"
+								checked={view.focusCamera ?? true}
+								onChange={(event) =>
+									onChange({
+										...view,
+										focusCamera: event.currentTarget.checked,
+									})
+								}
+							/>
+							顔と視線をフォーカス
+						</label>
+						<button
+							type="button"
+							title="モデルの回転を0°に戻す"
+							disabled={!yaw}
+							onClick={() => onChange({ ...view, yaw: 0 })}
+						>
+							正面
+						</button>
+					</div>
+				</fieldset>
 				{shaders && shaders.length > 0 && (
 					<fieldset className="avatar-view-section">
 						<legend>シェーダー</legend>

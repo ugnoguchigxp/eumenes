@@ -1,6 +1,7 @@
 import {
 	AnimationMixer,
 	LoopOnce,
+	MathUtils,
 	Quaternion,
 	Vector3,
 	type AnimationAction,
@@ -13,6 +14,7 @@ import type {
 } from "../../../../../api/domains/delivery/contracts";
 import type { VowelMix } from "../../audio";
 import type { AvatarCue } from "../contracts";
+import type { AvatarView } from "../view";
 import { createMouthMotion } from "./mouth";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
@@ -90,7 +92,7 @@ type HeldGesture = {
 	emotion: string;
 };
 
-function leaningJoints(root: Object3D) {
+function postureJoints(root: Object3D) {
 	return leaning.flatMap(({ joint, bow, lower }) => {
 		const bone = root.getObjectByName(joint);
 		return bone?.parent
@@ -121,7 +123,10 @@ export function createGlbMotion(
 		}
 	}
 	const sadness = actions.get(motions.downcast);
-	const joints = leaningJoints(root);
+	const joints = postureJoints(root);
+	const facingJoints = joints.filter(
+		({ bone }) => bone.name === "Neck_JNT" || bone.name === "Head_JNT",
+	);
 	const frame = root.getObjectByName("Root_JNT") ?? root;
 	const axis = new Vector3();
 	const parentTurn = new Quaternion();
@@ -139,14 +144,17 @@ export function createGlbMotion(
 			intensity = 1,
 			cue?: AvatarCue | null,
 			vowels?: VowelMix,
+			view?: Pick<AvatarView, "yaw" | "focusCamera">,
 		) {
 			const dt = Math.min(0.1, Math.max(0, time - lastTime));
 			lastTime = time;
-			// The previous frame's lean is undone for a joint the mixer does not write.
+			// Restore the pose even when the mixer skips an unchanged joint.
 			for (const joint of joints) {
 				if (joint.applied) joint.bone.quaternion.copy(joint.base);
 				joint.applied = false;
 			}
+			const yaw = MathUtils.degToRad(view?.yaw ?? 0);
+			root.rotation.y = yaw;
 			const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
 			const name = motions[emotion ? emotions[emotion] : motion];
 			const gesture =
@@ -260,6 +268,19 @@ export function createGlbMotion(
 							bone.quaternion.premultiply(turn);
 						}
 					}
+				}
+			}
+			// The camera is orthographic. Undo just the added world yaw, preserving
+			// the clip's gaze, nods and the lean above, even with tilted parents.
+			if (yaw && view?.focusCamera !== false) {
+				for (const joint of facingJoints) {
+					const { bone, base } = joint;
+					if (!joint.applied) base.copy(bone.quaternion);
+					joint.applied = true;
+					bone.parent!.getWorldQuaternion(parentTurn).invert();
+					axis.set(0, 1, 0).applyQuaternion(parentTurn);
+					turn.setFromAxisAngle(axis, -yaw / facingJoints.length);
+					bone.quaternion.premultiply(turn);
 				}
 			}
 			lipSync.update(time, dt, mouth, vowels);

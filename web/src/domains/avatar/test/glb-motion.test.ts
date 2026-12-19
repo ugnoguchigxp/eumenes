@@ -173,6 +173,78 @@ test("the bundled maid uses complete vowel poses across the face and clears the 
 	player.dispose();
 });
 
+test.each(["maid", "batler"])(
+	"%s turns its body but keeps the animated face and gaze when focused",
+	async (name) => {
+		const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+		const bytes = readFileSync(`web/public/avatars/${name}.glb`);
+		const { scene, animations } = await loader.parseAsync(
+			new Uint8Array(bytes).buffer,
+			"",
+		);
+		const player = createGlbMotion(scene, animations);
+		const rotation = (joint: string) =>
+			scene
+				.getObjectByName(joint)!
+				.getWorldQuaternion(new Quaternion())
+				.normalize();
+		const iris = scene.getObjectByName("Face_Iris") as Mesh | undefined;
+		const pose = () => {
+			scene.updateMatrixWorld(true);
+			// The maid's irises are skinned to the head. Batler has two animated eyes.
+			const gaze = iris
+				? iris
+						.localToWorld(iris.getVertexPosition(0, new Vector3()))
+						.sub(
+							scene
+								.getObjectByName("Head_JNT")!
+								.getWorldPosition(new Vector3()),
+						)
+				: undefined;
+			return {
+				chest: rotation("Chest_JNT"),
+				neck: rotation("Neck_JNT"),
+				head: rotation("Head_JNT"),
+				gaze,
+				eyes: iris ? [] : [rotation("Eye_L_JNT"), rotation("Eye_R_JNT")],
+			};
+		};
+		const bow: AvatarCue = {
+			key: "bow",
+			emotion: "apologetic",
+			motion: "downcast",
+			intensity: 1,
+			speaking: false,
+		};
+		for (let i = 0; i <= 15; i++) {
+			const draw = (yaw: number, focusCamera?: boolean) => {
+				player.update(i / 10, "neutral", 0, 1, i ? bow : null, undefined, {
+					yaw,
+					focusCamera,
+				});
+				return pose();
+			};
+			const front = draw(0);
+			const yaw = i % 2 ? -60 : 40;
+			const angle = (Math.abs(yaw) * Math.PI) / 180;
+			const focused = draw(yaw);
+			expect(focused.chest.angleTo(front.chest)).toBeCloseTo(angle, 5);
+			expect(focused.neck.angleTo(front.neck)).toBeCloseTo(angle / 2, 5);
+			expect(focused.head.angleTo(front.head)).toBeLessThan(1e-5);
+			if (name === "maid") {
+				expect(focused.gaze!.distanceTo(front.gaze!)).toBeLessThan(1e-5);
+			} else {
+				for (const [index, eye] of focused.eyes.entries())
+					expect(eye.angleTo(front.eyes[index]!)).toBeLessThan(1e-5);
+			}
+			const turned = draw(yaw, false);
+			expect(turned.head.angleTo(front.head)).toBeCloseTo(angle, 5);
+			expect(turned.chest.angleTo(focused.chest)).toBeLessThan(1e-5);
+		}
+		player.dispose();
+	},
+);
+
 test("separate jaw and lip keys drive both surfaces on older exports", () => {
 	const face = new Mesh();
 	const lips = new Mesh();

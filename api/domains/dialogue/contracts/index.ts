@@ -214,6 +214,10 @@ export interface StewardPort {
 		db: Database,
 		input: StewardRequest,
 	): { id: string; replay: boolean };
+	reclassifyGoalInTransaction?(
+		db: Database,
+		input: { conversationId: string; sourceRef: string; correctionRef: string },
+	): boolean;
 	/**
 	 * A pending forget whose targets the memory excluded at once (the immediate stage): the request waits as
 	 * "excluded" and the steward runs the closure delete. False when the request is not a pending forget.

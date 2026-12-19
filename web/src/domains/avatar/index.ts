@@ -1,5 +1,6 @@
 export { deliveryAvatarCue, type AvatarCue } from "./contracts";
 export {
+	GLB_YAW_MAX,
 	defaultAvatarView,
 	readAvatarView,
 	saveAvatarView,

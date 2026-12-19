@@ -91,16 +91,24 @@ function taskBinding(
 	};
 }
 
+function resolveTaskImage(
+	db: Database,
+	host: Host | undefined,
+	conversationId: string | null | undefined,
+	references: readonly Work["references"][number][],
+) {
+	return references.length === 1 && typeof conversationId === "string"
+		? host?.imageInTransaction?.(db, conversationId, references[0]!)
+		: undefined;
+}
+
 function selectedImage(db: Database, input: StartInput, host: Host) {
-	const image =
-		input.references.length === 1 &&
-		typeof input.source.conversationId === "string"
-			? host.imageInTransaction?.(
-					db,
-					input.source.conversationId,
-					input.references[0]!,
-				)
-			: undefined;
+	const image = resolveTaskImage(
+		db,
+		host,
+		input.source.conversationId,
+		input.references,
+	);
 	if (!image) throw new Error("claude_image_reference_invalid");
 	return image;
 }
@@ -134,6 +142,36 @@ function verifiedRequest(db: Database, host: Host, input: StartInput) {
 	return request;
 }
 
+function goalInput(
+	source: Extract<Work["source"], { origin: "goal" }>,
+): StartInput {
+	return {
+		source,
+		request: source.request,
+		references: [],
+		toolchainRevisionId: source.toolchainRevisionId,
+		bindingRevisionId: source.bindingRevisionId,
+	};
+}
+
+function requireCodexWorkspace(
+	codex: boolean,
+	host: Host,
+	works: WorksTarget | readonly WorksChoice[] | undefined,
+	workspaceRef: string | undefined,
+	authorization: NonNullable<Work["supervision"]>["authorization"] | undefined,
+) {
+	if (!codex) return;
+	if (
+		works
+			? !host.works?.codexAvailable
+			: !workspaceRef ||
+				(authorization && authorization.workspaceRef !== workspaceRef)
+	)
+		throw new Error("codex_task_unavailable");
+	return works ? undefined : workspaceRef;
+}
+
 export function createTaskPort({
 	capabilities,
 	progress,
@@ -150,7 +188,11 @@ export function createTaskPort({
 	getHost(): Host | undefined;
 	available(): boolean;
 	codexWorkspaceRef?(): string | undefined;
-	supervisedAvailable(goal: boolean, workspaceRef?: string): boolean;
+	supervisedAvailable(
+		goal: boolean,
+		workspaceRef?: string,
+		assignee?: "claude" | "codex",
+	): boolean;
 	now(): number;
 	queueDependency?(db: Database, work: Work): string;
 	cancel(
@@ -172,13 +214,13 @@ export function createTaskPort({
 		const revision = input.toolchainRevisionId;
 		const { set, binding, bindingRevision, readsImage, readOnly, codex } =
 			taskBinding(capabilities, db, input, Boolean(works || choices));
-		const codexWorkspace =
-			codex && !works && !choices ? codexWorkspaceRef?.() : undefined;
-		if (
-			codex &&
-			(works || choices ? !host.works?.codexAvailable : !codexWorkspace)
-		)
-			throw new Error("codex_task_unavailable");
+		const codexWorkspace = requireCodexWorkspace(
+			codex,
+			host,
+			works ?? choices,
+			codexWorkspaceRef?.(),
+			authorization,
+		);
 		if (!codex && !works && !choices && !authorization && !available())
 			throw new Error("claude_task_unavailable");
 		const at = now();
@@ -381,6 +423,13 @@ export function createTaskPort({
 	};
 	return {
 		task,
+		validImageInTransaction(
+			db: Database,
+			conversationId: string,
+			references: readonly Work["references"][number][],
+		) {
+			return !!resolveTaskImage(db, getHost(), conversationId, references);
+		},
 		worksTask: createWorksTaskPort(
 			task,
 			getHost,
@@ -402,25 +451,20 @@ export function createTaskPort({
 			now,
 			cancel,
 			start: (db, host, source, mode) =>
-				start(
-					db,
-					{
-						source,
-						request: source.request,
-						references: [],
-						toolchainRevisionId: source.toolchainRevisionId,
-						bindingRevisionId: source.bindingRevisionId,
-					},
-					host,
-					undefined,
-					mode,
-				),
+				start(db, goalInput(source), host, undefined, mode),
 		}),
 		supervised: createSupervisedTaskPort({
 			getHost,
 			now,
 			cancel,
-			available: supervisedAvailable,
+			available: (db, input, workspaceRef) =>
+				supervisedAvailable(
+					!!input.source.goal,
+					workspaceRef,
+					taskBinding(capabilities, db, input, false).codex
+						? "codex"
+						: "claude",
+				),
 			start,
 		}),
 	};

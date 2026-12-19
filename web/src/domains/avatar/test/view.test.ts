@@ -84,6 +84,26 @@ test("GLB views restore a recognized shader, independently of framing", () => {
 	expect(readAvatarView("glb-maid", allowed)).toEqual(frame);
 });
 
+test("rotation and camera focus persist per model, independently of the other view settings", () => {
+	const frame = { zoom: 2.6, x: 0.12, y: 0, shading: "anime" } as const;
+	const maid = { ...frame, yaw: -60, focusCamera: false };
+	const batler = { ...frame, yaw: 60, focusCamera: true };
+	saveAvatarView(maid, "glb-maid");
+	saveAvatarView(batler, "glb-batler");
+	expect(readAvatarView("glb-maid", ["anime"])).toEqual(maid);
+	expect(readAvatarView("glb-batler", ["anime"])).toEqual(batler);
+	const key = "eumenes.avatar.glb-maid.view.v1";
+	for (const yaw of [-61, 61, 0.5, "30", null]) {
+		localStorage.setItem(key, JSON.stringify({ ...maid, yaw }));
+		expect(readAvatarView("glb-maid", ["anime"])).toEqual({
+			...frame,
+			focusCamera: false,
+		});
+	}
+	localStorage.setItem(key, JSON.stringify({ ...maid, focusCamera: "false" }));
+	expect(readAvatarView("glb-maid", ["anime"])).toEqual({ ...frame, yaw: -60 });
+});
+
 test("batler inherits the previous framing until its own view is saved", () => {
 	const old = { zoom: 2.6, x: 0.1, y: 0, shading: "anime" };
 	localStorage.setItem(

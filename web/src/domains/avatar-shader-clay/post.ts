@@ -188,12 +188,12 @@ vec3 clayMultiBounceAO(float ao, vec3 albedo) {
 	return max(vec3(ao), ((ao * a + b) * ao + c) * ao);
 }
 
+// Soft exponential shoulder: bright clay never clips hard, mid tones stay light
+// and chalky; a small saturation lift offsets the shoulder's desaturation.
 vec3 clayStudioGrade(vec3 x) {
-	vec3 c = pow(max(x, vec3(0.0)), vec3(1.07));
-	vec3 num = c * (vec3(1.0) + c / (2.0 * 2.0));
-	vec3 toned = clamp(num / (vec3(1.0) + c * 0.28), 0.0, 1.0);
+	vec3 toned = vec3(1.0) - exp(-max(x, vec3(0.0)) * 1.50);
 	float luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
-	return clamp(mix(vec3(luma), toned, 1.05), 0.0, 1.0);
+	return clamp(mix(vec3(luma), toned, 1.12), 0.0, 1.0);
 }
 
 vec3 linearToSrgb(vec3 c) {
@@ -210,14 +210,15 @@ void main() {
 		return;
 	}
 	vec3 lin = max(scene.rgb / coverage, vec3(0.0));
-	float ao = clamp(texture2D(uAoTex, vUv).r, 0.12, 1.0);
+	float ao = clamp(texture2D(uAoTex, vUv).r, 0.35, 1.0);
 
-	// Blend warm direct contact shadow with Jimenez multi-bounce so bright skin/apron keep clear seams.
-	vec3 bounceAlbedo = mix(clamp(lin, 0.05, 0.88), vec3(0.80, 0.70, 0.63), 0.14);
-	vec3 multiBounce = clayMultiBounceAO(ao, bounceAlbedo);
-	vec3 warmDirect = mix(vec3(ao) * vec3(1.04, 0.90, 0.83), vec3(ao), ao);
-	vec3 coloredAo = mix(warmDirect, multiBounce, 0.42);
-	lin *= mix(vec3(1.0), coloredAo, 0.96);
+	// Contact shadow takes the hue of the clay it falls on (multi-bounce), so
+	// seams deepen without the brown cast that made bright skin look dirty.
+	vec3 multiBounce = clayMultiBounceAO(ao, clamp(lin, 0.05, 0.88));
+	float luma = max(dot(lin, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+	vec3 hue = clamp(lin / luma, 0.0, 2.0);
+	vec3 crease = mix(vec3(1.0), hue, 0.15 * (1.0 - ao));
+	lin *= mix(vec3(1.0), multiBounce * crease, 0.75);
 
 	vec3 toned = clayStudioGrade(lin);
 	vec3 srgb = clamp(linearToSrgb(toned), 0.0, 1.0);

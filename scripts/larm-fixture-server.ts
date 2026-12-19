@@ -3,7 +3,12 @@ export {};
 const port = Number(process.env.LARM_FIXTURE_PORT ?? 9822);
 const claimed = new Map<
 	string,
-	{ profile: string; providers: string[]; contextTokens: number }
+	{
+		profile: string;
+		providers: string[];
+		contextTokens: number;
+		request: string;
+	}
 >();
 let holdNext = false;
 const releaseStreams = new Set<() => void>();
@@ -397,11 +402,17 @@ const server = Bun.serve({
 				contextTokens?: number;
 			};
 			const selected = body.profile;
-			const id = crypto.randomUUID();
+			// Repeating an active profile request extends its lease, even with a fresh idempotency key.
+			const key = JSON.stringify(body);
+			const id =
+				[...claimed].find(
+					([, connection]) => connection.request === key,
+				)?.[0] ?? crypto.randomUUID();
 			const requested = body.providers ?? [...names];
 			const contextTokens =
 				body.contextTokens ?? Math.min(131072, binding(selected).maxTokens);
 			claimed.set(id, {
+				request: key,
 				profile: selected,
 				providers: requested,
 				contextTokens,

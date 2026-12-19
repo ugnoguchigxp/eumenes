@@ -310,6 +310,7 @@ export function buildDialogueService(
 export function wireToolchainExecution(deps: {
 	scratch?: CoreServices["scratch"];
 	works?: import("../domains/claude-code").Host["works"];
+	sharedWorkspace?: { root: string; workspaceRef: string };
 	goalWorkspaces?: import("./agency/goal-workspaces").GoalWorkspaceRegistry;
 	goalAuthority?: NonNullable<
 		import("../domains/development-supervision").SupervisionHost["goal"]
@@ -376,6 +377,7 @@ export function wireToolchainExecution(deps: {
 		dialogue: deps.dialogue,
 		knowledge: deps.knowledge,
 		checkout: process.cwd(),
+		sharedWorkspace: deps.sharedWorkspace,
 		...(deps.goalWorkspaces ? { goalWorkspaces: deps.goalWorkspaces } : {}),
 		...(deps.goalAuthority ? { goal: deps.goalAuthority } : {}),
 		context: {
@@ -441,12 +443,19 @@ export async function buildHostToolchainService(
 		config.researchCodexExecutable,
 		inference,
 	);
+	const goalWorkspaces = deps.goalWorkspaces?.runnerWorkspaces() ?? [];
+	const codex = await buildCodexRunner(
+		config,
+		process.cwd(),
+		goalWorkspaces.map(({ root }) => root),
+	);
 	const { claudeRunner, goalClaudeRunners } = await buildClaudeRunners(
 		config,
 		process.cwd(),
-		deps.goalWorkspaces?.runnerWorkspaces() ?? [],
+		codex
+			? [...goalWorkspaces, { ref: codex.workspaceRef, root: codex.root }]
+			: goalWorkspaces,
 	);
-	const codex = await buildCodexRunner(config, process.cwd());
 	const { toolchain, links } = await createHostToolchain({
 		resources: deps.lateResources,
 		scratch: deps.core.scratch,
@@ -496,5 +505,13 @@ export async function buildHostToolchainService(
 			socket: config.env[TERMINAL_HOST_SOCKET],
 		},
 	});
-	return { toolchain, links, webNote };
+	return {
+		toolchain,
+		links,
+		webNote,
+		sharedWorkspace: codex && {
+			root: codex.root,
+			workspaceRef: codex.workspaceRef,
+		},
+	};
 }

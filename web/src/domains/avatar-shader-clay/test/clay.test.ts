@@ -1,6 +1,7 @@
 import {
 	Group,
 	Mesh,
+	MeshBasicMaterial,
 	MeshPhysicalMaterial,
 	OrthographicCamera,
 	Scene,
@@ -157,6 +158,49 @@ test("clay shader classifies materials, injects analytical 3D noise and axes, an
 	setShading("standard");
 	expect(maidSkin.defines).toBe(originalDefines);
 	expect(maidSkin.onBeforeCompile).toBe(originalCompile);
+});
+
+test("clay warps and lights unlit face paint with the clay and restores it afterwards", () => {
+	const root = new Group();
+	const face = new MeshPhysicalMaterial({ name: "Porcelain • skin" });
+	const iris = new MeshBasicMaterial({ name: "Iris • hand-coloured sapphire" });
+	const lip = new MeshBasicMaterial({ name: "Lip • soft vermilion" });
+	const originalDefines = lip.defines;
+	const originalCompile = lip.onBeforeCompile;
+	root.add(new Mesh(undefined, [face, iris, lip]));
+	const setShading = createAvatarShading(root, [
+		restoreStandard,
+		clayAvatarShader,
+	]);
+	setShading("clay");
+	expect(iris.defines).toMatchObject({ AVATAR_CLAY: 1, CLAY_PAINT_EYE: 1 });
+	expect(lip.defines).toMatchObject({ AVATAR_CLAY: 1 });
+	expect(lip.defines).not.toHaveProperty("CLAY_PAINT_EYE");
+
+	const shader = {
+		defines: { ...lip.defines },
+		vertexShader: ShaderLib.basic.vertexShader,
+		fragmentShader: ShaderLib.basic.fragmentShader,
+		uniforms: {},
+	};
+	lip.onBeforeCompile(
+		shader as Parameters<MeshBasicMaterial["onBeforeCompile"]>[0],
+		{} as WebGLRenderer,
+	);
+	// The face and its paint share one warp of the bind pose, so they stay aligned.
+	expect(shader.vertexShader).toContain(
+		"transformed += clayLumps(position * 1000.0) * 0.001;",
+	);
+	expect(compile(face).vertexShader).toContain(
+		"transformed += clayLumps(position * 1000.0) * 0.001;",
+	);
+	expect(shader.vertexShader).toContain("vClayPaintNormal = normalMatrix *");
+	expect(shader.fragmentShader).toContain("outgoingLight *= vec3(0.23)");
+	expect(shader.fragmentShader).toContain("#include <opaque_fragment>");
+
+	setShading("standard");
+	expect(lip.defines).toBe(originalDefines);
+	expect(lip.onBeforeCompile).toBe(originalCompile);
 });
 
 test("clay post-processing allocates contact SSAO passes lazily on render and disposes cleanly", () => {

@@ -71,6 +71,7 @@ export function assembleAgency(
 		Partial<
 			Pick<
 				DialogueService,
+				| "previewWorkInTransaction"
 				| "backgroundDiagnosticInTransaction"
 				| "activeSpecialistAgentLabelsInTransaction"
 				| "sessionMessageIdsInTransaction"
@@ -117,6 +118,8 @@ export function assembleAgency(
 			targetsSettled: (conversationId) =>
 				dialogue().targetsSettled?.(conversationId),
 		},
+		previewWorkInTransaction: (...args) =>
+			dialogue().previewWorkInTransaction?.(...args) ?? null,
 		screenWorkInTransaction: (db, conversationId) =>
 			dialogue().screenWorkInTransaction?.(db, conversationId) ?? null,
 		sessionMessagesInTransaction: (db, ids) =>

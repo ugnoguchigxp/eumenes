@@ -125,6 +125,55 @@ function createBoundCommandPort(
 	};
 }
 
+function cardEnricher(
+	capabilities: Capabilities,
+	registry: AdapterRegistry,
+	schemas: SchemaProvider,
+	instant: ReturnType<typeof createInstantRouting>,
+) {
+	/** The card with the arguments its execution takes from the conversation. */
+	return (db: Database, card: Parameters<typeof instant.card>[1]) =>
+		instant.card(db, card).map((candidate) => {
+			if (candidate.execution === "command") {
+				const binding = capabilities.toolchainBindingInTransaction(
+					db,
+					candidate.revisionId,
+				)?.binding.document;
+				if (binding?.execution === "command" && binding.directRequest) {
+					const tool = binding.tools[0]!;
+					const schema = schemas.resolveInTransaction(db, tool.inputSchemaRef);
+					if (schema) {
+						const { properties, required } = z.toJSONSchema(schema);
+						const requestField = tool.conversationRequestField!;
+						return {
+							...candidate,
+							commandInputs: {
+								type: "object",
+								properties: Object.fromEntries(
+									Object.entries(properties ?? {}).filter(
+										([name]) => name !== requestField,
+									),
+								),
+								required: (required ?? []).filter(
+									(name) => name !== requestField,
+								),
+								additionalProperties: false,
+							},
+						};
+					}
+				}
+			}
+			if (candidate.execution !== "task") return candidate;
+			const declared = registeredTask(
+				capabilities,
+				registry,
+				db,
+				candidate.revisionId,
+			)?.inputParameters;
+			return declared ? { ...candidate, taskInputs: declared } : candidate;
+		});
+}
+
 /**
  * Dialogue's view of the toolchain registry and selection history. Retrieval uses
  * the current request embedding; past selections are reference data.
@@ -220,47 +269,7 @@ export function createToolchainRouting(
 			return !!runtime && (!runtime.binding || runtime.binding.available);
 		},
 	});
-	/** The card with the arguments its execution takes from the conversation. */
-	const enrich = (db: Database, card: Parameters<typeof instant.card>[1]) =>
-		instant.card(db, card).map((candidate) => {
-			if (candidate.execution === "command") {
-				const binding = capabilities.toolchainBindingInTransaction(
-					db,
-					candidate.revisionId,
-				)?.binding.document;
-				if (binding?.execution === "command" && binding.directRequest) {
-					const tool = binding.tools[0]!;
-					const schema = schemas.resolveInTransaction(db, tool.inputSchemaRef);
-					if (schema) {
-						const { properties, required } = z.toJSONSchema(schema);
-						const requestField = tool.conversationRequestField!;
-						return {
-							...candidate,
-							commandInputs: {
-								type: "object",
-								properties: Object.fromEntries(
-									Object.entries(properties ?? {}).filter(
-										([name]) => name !== requestField,
-									),
-								),
-								required: (required ?? []).filter(
-									(name) => name !== requestField,
-								),
-								additionalProperties: false,
-							},
-						};
-					}
-				}
-			}
-			if (candidate.execution !== "task") return candidate;
-			const declared = registeredTask(
-				capabilities,
-				registry,
-				db,
-				candidate.revisionId,
-			)?.inputParameters;
-			return declared ? { ...candidate, taskInputs: declared } : candidate;
-		});
+	const enrich = cardEnricher(capabilities, registry, schemas, instant);
 	const bound = createBoundCommandPort(capabilities, registry, schemas);
 	return {
 		embedQuery,
@@ -292,6 +301,17 @@ export function createToolchainRouting(
 				return undefined;
 			const card = allCards(db).find((c) => c.revisionId === revisionId);
 			return card ? enrich(db, card)[0] : undefined;
+		},
+		previewInTransaction(db, text, available) {
+			return capabilities
+				.toolchainCandidatesInTransaction(db, {
+					text,
+					available: (id) => available.has(id),
+					strict: true,
+					lexicalFallback: true,
+					limit: 3,
+				})
+				.flatMap((card) => enrich(db, card));
 		},
 		routeInTransaction(db, input) {
 			const active = capabilities

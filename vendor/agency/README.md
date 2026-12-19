@@ -4,7 +4,11 @@
 
 Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts/pack.ts --out <out>` を実行する。生成された tgz に `python3 normalize-pack.py <built.tgz> <normalized.tgz>` を実行し、正規化後の SHA-256 を `manifest.json` と `.sha256` に照合する。
 
-0.1.26 は開発の成果と検証状況を同じ報告に含め、作業の進捗と利用者による検証依頼を扱う。再現用の差分は `collaborative-development-adoption-source.patch`。直接の採用元の 0.1.25 を保持する。
+0.1.28 は、ホストが任意で渡す一度の見直し時刻を `nextPlanAt`、`nextAt` と `step` で共通に扱う。ホスト側では必要に応じて時刻と担当照会のいずれかを選べる。直接の採用元 0.1.27 を保持し、参照がなくなった 0.1.25、0.1.26 の配布物と照合ファイルを外した。再現用の `proactive-action-adoption-source.patch` は 0.1.27 の指示改訂を含む累積差分。[検証結果](../../spec/verification/agency-proactive-action-2026-12-19.md)
+
+0.1.27 は通常の計画と掘り下げで、手元の資料からまだ伝えていない結論や試せる案を作る。発話時に下書きや手順を残し、メモを表示するかを毎回尋ねる指示を外した。会話の共通指示とホスト規則の版、保存形式は同じ。
+
+0.1.26 は開発の成果と検証状況を同じ報告に含め、作業の進捗と利用者による検証依頼を扱う。再現用の差分は `collaborative-development-adoption-source.patch`。
 
 0.1.25 は依頼と報告の照合、忘却時の参照取消、目標の根拠と予約、手段のない未知を含む発案を追加した。再現用の差分は `goal-curiosity-adoption-source.patch`。運用上の復帰先は今回の必須修正を保つ機能無効状態。[設定と切り戻し](../../docs/agency.md#目標の進行関心と本人の停止)
 

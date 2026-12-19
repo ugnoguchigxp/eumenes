@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createFixture } from "./fixture";
 
+test.use({ launchOptions: { args: ["--mute-audio", "--disable-webgl"] } });
 const fixture = createFixture();
 const token = "fixture-api-token-0123456789abcdef";
 let dir: string, apiPort: number, webPort: number, larmPort: number;
@@ -55,14 +56,17 @@ for (const { microphone, external } of [
 		page,
 	}) => {
 		await page.addInitScript(() => {
-			Reflect.set(window, "speechEnded", 0);
+			Reflect.set(window, "endedSamples", 0);
+			// The fixture sends two seconds of 24 kHz PCM per clause in several buffers.
 			const start = AudioBufferSourceNode.prototype.start;
 			AudioBufferSourceNode.prototype.start = function (...args) {
+				const samples =
+					this.buffer?.sampleRate === 24000 ? this.buffer.length : 0;
 				this.addEventListener("ended", () =>
 					Reflect.set(
 						window,
-						"speechEnded",
-						Reflect.get(window, "speechEnded") + 1,
+						"endedSamples",
+						Reflect.get(window, "endedSamples") + samples,
 					),
 				);
 				return start.apply(this, args);
@@ -78,15 +82,35 @@ for (const { microphone, external } of [
 		});
 		await control("hold-next");
 		await page.goto(`http://127.0.0.1:${webPort}/`);
-		if (microphone)
+		// Editing a draft takes ownership of the microphone. Start listening after editing.
+		if (!external)
+			await page
+				.getByRole("textbox", { name: "メッセージ" })
+				.fill("こんにちは");
+		if (microphone) {
 			await page
 				.getByRole("button", { name: "音声を開始", exact: true })
 				.click();
-		await page.getByRole("textbox", { name: "メッセージ" }).fill("こんにちは");
-		const speechRequests: string[] = [];
+			await expect(page.locator(".composer-status")).toContainText(
+				"話しかけてください",
+			);
+			await expect(
+				page.getByRole("button", { name: "マイクを停止", exact: true }),
+			).toBeVisible();
+		}
+		const streams: string[] = [];
+		const played: { runId: string; index: number; audible: boolean }[] = [];
+		const replay: string[] = [];
 		page.on("request", (request) => {
-			if (new URL(request.url()).pathname === "/api/voice/replay/audio")
-				speechRequests.push(request.postDataJSON().runId);
+			const path = new URL(request.url()).pathname;
+			if (path === "/api/voice/replay/audio") replay.push(path);
+			const match =
+				/^\/api\/voice\/runs\/([^/]+)\/speech(\/[^/]+\/played)?$/.exec(path);
+			if (!match) return;
+			if (match[2]) {
+				const { index, audible } = request.postDataJSON();
+				played.push({ runId: match[1]!, index, audible });
+			} else streams.push(match[1]!);
 		});
 		try {
 			if (external) {
@@ -105,9 +129,13 @@ for (const { microphone, external } of [
 			await expect(
 				page.locator('.message-assistant[aria-busy="true"]'),
 			).toContainText("承知しました。");
-			expect((await (await control("observations")).json()).ttsInputs).toEqual(
-				[],
-			);
+			// Only the complete first clause can play while the model is held.
+			await expect
+				.poll(() => page.evaluate(() => Reflect.get(window, "endedSamples")))
+				.toBe(48000);
+			expect((await (await control("observations")).json()).ttsInputs).toEqual([
+				"承知しました。",
+			]);
 			await control("release");
 			await expect
 				.poll(
@@ -121,10 +149,18 @@ for (const { microphone, external } of [
 			const run = runs.at(-1);
 			expect(run.status).toBe("completed");
 			expect(run.sourceKind).toBe("manual");
-			expect(speechRequests).toEqual([run.id, run.id]);
+			const expected = [0, 1].map((index) => ({
+				runId: run.id,
+				index,
+				audible: true,
+			}));
+			await expect.poll(() => played).toEqual(expected);
+			expect(streams).toEqual([run.id]);
+			expect(replay).toEqual([]);
 			await expect(
 				page.getByRole("button", {
-					name: microphone ? "マイクを停止" : "音声を開始",
+					// A manual send takes input ownership. An external run leaves the mic active.
+					name: microphone && external ? "マイクを停止" : "音声を開始",
 					exact: true,
 				}),
 			).toBeVisible();
@@ -132,14 +168,20 @@ for (const { microphone, external } of [
 				page.getByRole("button", { name: "読み上げを停止" }),
 			).toHaveCount(0);
 			await expect
-				.poll(() => page.evaluate(() => Reflect.get(window, "speechEnded")))
-				.toBe(2);
+				.poll(() => page.evaluate(() => Reflect.get(window, "endedSamples")))
+				.toBe(96000);
 			// A refetch/reload must never replay the adopted history.
 			await page.reload();
 			await expect(page.locator(".message-assistant").last()).toContainText(
 				"先ほどの話を覚えています。",
 			);
-			expect(speechRequests).toHaveLength(2);
+			expect(streams).toEqual([run.id]);
+			expect(played).toEqual(expected);
+			expect(replay).toEqual([]);
+			expect((await (await control("observations")).json()).ttsInputs).toEqual([
+				"承知しました。",
+				"先ほどの話を覚えています。",
+			]);
 		} finally {
 			await control("release");
 		}

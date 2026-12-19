@@ -1,11 +1,18 @@
 import type { AvatarShaderId } from "../avatar-shader-core/contracts";
 import { GLB_ZOOM_MAX } from "./framing";
 
+/** Keep the full turn within reach of the neck and head when facing the viewer. */
+export const GLB_YAW_MAX = 60;
+
 /** Position offsets are fractions of the viewport; positive values move right/down. */
 export type AvatarView = Readonly<{
 	zoom: number;
 	x: number;
 	y: number;
+	/** Degrees toward screen right. Older views face forward. */
+	yaw?: number;
+	/** Keep the face and gaze toward the camera unless explicitly disabled. */
+	focusCamera?: boolean;
 	/** Older views use the studio lights. */
 	shading?: AvatarShaderId;
 }>;
@@ -13,7 +20,7 @@ export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
 
 const storageKey = (kind: string) => `eumenes.avatar.${kind}.view.v1`;
 
-/** A missing or unknown shader must not invalidate saved framing. */
+/** Invalid optional settings must not invalidate saved framing or each other. */
 export function readAvatarView(
 	kind: "glb-maid" | "glb-batler",
 	allowedShadingIds?: readonly AvatarShaderId[],
@@ -40,13 +47,18 @@ export function readAvatarView(
 			Math.abs(saved.y) > 0.5
 		)
 			return defaultAvatarView;
-		const framing = { zoom: saved.zoom, x: saved.x, y: saved.y };
-		if (
-			typeof saved.shading === "string" &&
-			allowedShadingIds?.includes(saved.shading)
-		)
-			return { ...framing, shading: saved.shading };
-		return framing;
+		const { zoom, x, y, yaw, focusCamera, shading } = saved;
+		return {
+			zoom,
+			x,
+			y,
+			...(typeof yaw === "number" &&
+				Number.isInteger(yaw) &&
+				Math.abs(yaw) <= GLB_YAW_MAX && { yaw }),
+			...(typeof focusCamera === "boolean" && { focusCamera }),
+			...(typeof shading === "string" &&
+				allowedShadingIds?.includes(shading) && { shading }),
+		};
 	} catch {
 		return defaultAvatarView;
 	}

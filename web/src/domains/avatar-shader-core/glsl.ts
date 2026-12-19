@@ -75,6 +75,27 @@ export function injectMaidNose(
 	shader.fragmentShader = nose + shader.fragmentShader;
 }
 
+/** Prevent the lower eyelid from self-shadowing the cheek as the head turns. */
+export function injectMaidCheekBias(
+	shader: WebGLProgramParametersWithUniforms,
+) {
+	shader.vertexShader = shader.vertexShader.replace(
+		"#include <shadowmap_vertex>",
+		`#include <shadowmap_vertex>
+		#if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_VSM) && NUM_DIR_LIGHT_SHADOWS > 0
+			// Bind-space metres. Follow the inner corners on both sides without
+			// moving the mesh or changing the shadow cast by the fringe.
+			vec3 cheek = vec3(abs(position.x), position.yz) - vec3(0.0205, 1.404, 0.082);
+			float bias = 0.00063 * (1.0 - smoothstep(0.008, 0.016, length(cheek)));
+			#ifdef USE_REVERSED_DEPTH_BUFFER
+				vDirectionalShadowCoord[0].z += bias;
+			#else
+				vDirectionalShadowCoord[0].z -= bias;
+			#endif
+		#endif`,
+	);
+}
+
 /** Binds shadow mask and mood uniforms into the physical fragment shader. */
 export function injectShadowAndMood(
 	shader: WebGLProgramParametersWithUniforms,

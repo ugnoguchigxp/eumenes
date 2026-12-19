@@ -347,7 +347,7 @@ export type Host = Pick<
 	};
 	/** Workspace guards for goal-owned work, keyed by the pinned authorization. */
 	goalWorkspace?: (workspaceRef: string) => Host["workspace"];
-	codexWorkspace?: (workspaceRef: string) => Host["workspace"];
+	codexWorkspace?: (workspaceRef: string) => Host["workspace"] | undefined;
 	works?: {
 		select(input: {
 			name?: string;

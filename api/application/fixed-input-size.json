@@ -7,12 +7,12 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 3063,
-			"tokens": 2577
+			"chars": 3200,
+			"tokens": 2690
 		},
 		"system.alwaysOn.Role": {
-			"chars": 1462,
-			"tokens": 1242
+			"chars": 1599,
+			"tokens": 1355
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
@@ -31,8 +31,8 @@
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 3969,
-			"tokens": 3231
+			"chars": 4106,
+			"tokens": 3344
 		},
 		"tools.read": {
 			"chars": 984,
@@ -79,16 +79,16 @@
 			"tokens": 429
 		},
 		"tool.memory": {
-			"chars": 3446,
-			"tokens": 1273
+			"chars": 4125,
+			"tokens": 1570
 		},
 		"agency.planSystem": {
-			"chars": 5573,
-			"tokens": 4569
+			"chars": 4820,
+			"tokens": 4010
 		},
 		"agency.composeSystem": {
-			"chars": 2588,
-			"tokens": 2189
+			"chars": 2587,
+			"tokens": 2177
 		},
 		"agency.recordsSystem": {
 			"chars": 960,

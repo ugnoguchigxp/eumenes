@@ -9,7 +9,15 @@ export function rows(parent: Parent): SupervisedRow[] {
 		const base = {
 			parentId: parent.id,
 			conversationId,
-			workspaceRef: parent.workspace.workspaceRef,
+			workspaceRef: (task.workspace ?? parent.workspace).workspaceRef,
+			...(task.proposal.assignee
+				? {
+						assignee: task.proposal.assignee,
+						targetRevision: (task.workspace ?? parent.workspace).targetRevision,
+						dependsOn:
+							task.dependencies ?? (task.dependsOn ? [task.dependsOn] : []),
+					}
+				: {}),
 			taskId: task.id,
 			title: task.proposal.title,
 			revision: task.revision,
@@ -39,7 +47,10 @@ export function executionView(parent: Parent): ExecutionView {
 	if (parent.source.origin === "goal")
 		throw new Error("supervision_owner_mismatch");
 	const summary = parent.tasks
-		.map(({ proposal, reason }) => `${proposal.title} · ${reason}`)
+		.map(
+			({ proposal, reason }) =>
+				`${proposal.title}${proposal.assignee ? `（${proposal.assignee === "codex" ? "Codex CLI" : "Claude Code"}）` : ""} · ${reason}`,
+		)
 		.join("\n");
 	const latest = parent.designs.findLast(
 		({ documentId, generation }) =>

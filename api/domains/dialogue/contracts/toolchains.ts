@@ -62,6 +62,12 @@ export interface ToolchainRoutingPort {
 		text: string,
 		signal: AbortSignal,
 	): Promise<QueryVector | undefined>;
+	/** Read only. No run, external embeddings or search history. */
+	previewInTransaction?(
+		db: Database,
+		text: string,
+		available: ReadonlySet<string>,
+	): ToolchainCard[];
 	routeInTransaction(
 		db: Database,
 		input: {

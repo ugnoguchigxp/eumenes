@@ -1,3 +1,4 @@
+import { previewWork } from "./conversation-offers";
 import { createInitiativeService } from "./initiative";
 import { createScreenPresence, screenPorts } from "./screen-presence";
 import { clearOffersFromMessage } from "../repository/search-offers";
@@ -323,6 +324,7 @@ export function createDialogueService({
 		conversationHasActiveRunInTransaction: conversationHasActiveRun,
 		/** The conversations with a queued or running run, all in one read (the agency host's commit check). */
 		conversationsWithActiveRunInTransaction: conversationsWithActiveRun,
+		previewWorkInTransaction: previewWork.bind(null, deps),
 		backgroundDiagnosticInTransaction: (db: Database, conversationId: string) =>
 			backgroundDiagnostic(deps, db, conversationId),
 		executionSourceInTransaction: executionSourceInTransaction.bind(null, deps),

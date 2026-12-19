@@ -61,6 +61,8 @@ export interface ConversationResourcePort {
  * application. Their URIs are ordinary resources; the dialogue only numbers and shows them.
  */
 export interface SharedFilesPort {
+	/** Map an attachment identity to its own shared URI, never by name or display order. */
+	attachmentUri?(attachmentId: string): string;
 	/**
 	 * Before the input's transaction: the URIs of its shared files (its image attachments, its other files, a long
 	 * paste it writes now).

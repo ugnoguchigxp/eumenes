@@ -1,3 +1,4 @@
+import { isDevelopmentGrant } from "./contracts";
 import type { Database } from "bun:sqlite";
 import { hash } from "../capabilities";
 import type { ExecutionSource } from "../tool-runtime";
@@ -202,7 +203,7 @@ export function liveGrant(
 		parent.phase === "finished"
 	)
 		return false;
-	if (grant.kind !== "claude")
+	if (!isDevelopmentGrant(grant))
 		return parent.research.some(
 			({ grantRef }) => grantRef === delegation.grantRef,
 		);
@@ -281,7 +282,7 @@ export function authorize(
 		return input.operationId === grant.operationId &&
 			(!grant.workId ||
 				input.workId === grant.workId ||
-				(grant.kind !== "claude" && grant.workId === grant.operationId))
+				(!isDevelopmentGrant(grant) && grant.workId === grant.operationId))
 			? grant
 			: null;
 	if (grant.released || !input.workId || !grant.workId) return null;
@@ -332,7 +333,7 @@ export function childObservation(
 	db: Database,
 	grant: Grant,
 ) {
-	if (grant.kind !== "claude" || !grant.workId) return null;
+	if (!isDevelopmentGrant(grant) || !grant.workId) return null;
 	const found = host.child.viewInTransaction(db, grant.source, grant.workId);
 	return found &&
 		found.view.id === grant.workId &&

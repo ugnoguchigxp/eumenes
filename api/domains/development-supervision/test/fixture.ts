@@ -85,6 +85,10 @@ export const plan = (
 	proposals,
 });
 
+const codexTarget = {
+	toolchainRevisionId: "toolchain:codex-cli.request@1",
+	bindingRevisionId: "binding:codex-cli.request@1",
+};
 const target = {
 	toolchainRevisionId: "toolchain:claude-code.request@7",
 	bindingRevisionId: "binding:claude-code.managed@1",
@@ -93,6 +97,7 @@ const designText = "# Design\nConfirm the result with the regression check.";
 
 type Child = SupervisionChildObservation & {
 	start: SupervisionStart;
+	workspaceRef: string;
 	stopped: boolean;
 };
 export async function fixture(
@@ -188,15 +193,25 @@ export async function fixture(
 		revokeInTransaction() {},
 		workspace: workspace ?? {
 			inTransaction: () => ({ workspaceRef: "test", targetRevision: "base" }),
+			registrationsInTransaction: () => [
+				{ workspaceRef: "paired", targetRevision: "base" },
+			],
 			authorizeInTransaction: () => true,
+			currentInTransaction: (_db, scope, evidence) =>
+				evidence.inputDigest ===
+				(scope.mode === "read"
+					? (readRevision ?? inputRevision)
+					: inputRevision),
 			inspectInTransaction(_db, scope, workId) {
 				const owned = workId ? children.get(workId) : undefined;
 				const released = workId
 					? (owned?.releaseConfirmed ?? false)
 					: undefined;
 				const unknown = [...children.values()].find(
-					({ view, releaseConfirmed }) =>
-						view.stop === "unconfirmed" && !releaseConfirmed,
+					({ view, releaseConfirmed, workspaceRef }) =>
+						workspaceRef === scope.workspaceRef &&
+						view.stop === "unconfirmed" &&
+						!releaseConfirmed,
 				);
 				if (unknown)
 					return {
@@ -206,7 +221,8 @@ export async function fixture(
 						blockerRef: unknown.view.id,
 					};
 				const isBusy = [...children.values()].some(
-					({ start, view, releaseConfirmed }) =>
+					({ start, view, releaseConfirmed, workspaceRef }) =>
+						workspaceRef === scope.workspaceRef &&
 						view.id !== workId &&
 						!releaseConfirmed &&
 						start.request.includes("Read the target.") ===
@@ -331,13 +347,14 @@ export async function fixture(
 			},
 		},
 		child: {
-			targetInTransaction: () => target,
+			targetInTransaction: (_db, _forGoal, _ref, assignee) =>
+				assignee === "codex" ? codexTarget : target,
 			startInTransaction(db, input) {
 				const grant = service.authorizeInTransaction(db, auth(input, "start"));
 				expect(grant).not.toBeNull();
 				if (!input.source.goal) {
 					expect(grant?.scope.targetRevision).toBe("base");
-					expect(input.request.startsWith(designText)).toBe(true);
+					expect(input.request).toContain(designText);
 				}
 				const id = crypto.randomUUID();
 				const view: OwnedExecutionView = {
@@ -354,6 +371,7 @@ export async function fixture(
 				};
 				children.set(id, {
 					start: input,
+					workspaceRef: grant!.scope.workspaceRef,
 					view,
 					executionId: crypto.randomUUID(),
 					evidence: [],
@@ -452,7 +470,7 @@ export async function fixture(
 			source,
 			request,
 			references: [],
-			toolchainRevisionId: "toolchain:development-supervision.request@1",
+			toolchainRevisionId: "toolchain:development-supervision.request@2",
 			bindingRevisionId: "binding:development-supervision.managed@1",
 		}),
 	);

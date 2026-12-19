@@ -477,6 +477,17 @@ export function supervisedTools(
 		toolRequest,
 		toolEvidence,
 		editConflict,
+		externalEditEvidence(path: string): ToolEvidence | undefined {
+			const inputDigest = digestInputs();
+			if (mode !== "edit" || !writable.includes(path) || !inputDigest) return;
+			return {
+				kind: "edit",
+				path,
+				targetRevision,
+				inputDigest,
+				text: "Codex CLI file change observed by the host",
+			};
+		},
 		/** The host runs the registered checks after a bounded, external editing turn. */
 		registeredChecks() {
 			currentDigest = digestInputs();

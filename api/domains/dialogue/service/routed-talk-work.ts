@@ -305,6 +305,12 @@ export function createTalkWork(turn: Turn) {
 		if (step === "done") return answer({ delegated: true }, true);
 		if (typeof step === "object" && "assigned" in step)
 			return answer(step.assigned);
+		if (typeof step === "object" && step.question)
+			return answer({
+				delegated: false,
+				code: step.code,
+				question: step.question,
+			});
 		return answer({
 			delegated: false,
 			code: typeof step === "object" ? step.retry : "not_delegated",

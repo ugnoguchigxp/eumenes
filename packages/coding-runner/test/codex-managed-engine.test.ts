@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,6 +8,7 @@ import {
 	runCodexExecution,
 } from "../src/codex-managed-engine";
 import type { ClaudeEngineInput } from "../src/claude-engine";
+import { supervisedTools } from "../src/claude-supervised-tools";
 
 test("Codex uses an isolated profile and requires a complete JSONL turn with a final answer", () => {
 	const permissions = codexPermissions({
@@ -115,5 +116,67 @@ test("cancelling a live Codex process confirms its stop", async () => {
 		expect(result.managedExecutionStopped).toBe(true);
 	} finally {
 		rmSync(folder, { recursive: true, force: true });
+	}
+});
+
+test("a supervised Codex review cannot expose a credential file in its prompt", async () => {
+	const dir = realpathSync(
+		mkdtempSync(join(tmpdir(), "eumenes-codex-review-")),
+	);
+	try {
+		const file = join(dir, ".env.local");
+		writeFileSync(file, "P6_TEST_TOKEN=fixture-only\n");
+		const deadline = Date.now() + 5000;
+		const scope = supervisedTools(
+			{
+				id: crypto.randomUUID(),
+				workId: crypto.randomUUID(),
+				readOnly: true,
+				generation: 0,
+				deadline,
+				maxTurns: 5,
+				instruction: "Review the source",
+				priorExecutionId: null,
+				supervised: {
+					lease: {
+						ownerRef: "test",
+						executorId: "test",
+						epoch: "test",
+						slot: "read",
+					},
+					authorization: {
+						workspaceRef: "test",
+						targetRevision: "test",
+						deadline,
+						mode: "read",
+						readablePaths: [file],
+						writablePaths: [],
+						checks: [],
+					},
+				},
+			},
+			dir,
+		);
+		try {
+			let spawned = false;
+			const result = await runCodexExecution(
+				{
+					...executionInput(),
+					cwd: dir,
+					deadline,
+					supervisedTools: scope,
+					onProcess: () => {
+						spawned = true;
+					},
+				},
+				new AbortController().signal,
+			);
+			expect(spawned).toBe(false);
+			expect(result.result?.subtype).toBe("codex_execution_failed");
+		} finally {
+			scope.cleanup?.();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

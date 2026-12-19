@@ -115,13 +115,20 @@ test("a remembered fact is saved at once with its reference, and the next uttera
 	expect(h!.dialogue.get(run.id)?.error).toBeNull();
 	expect(h!.dialogue.answerText(run.id)).toBe("覚えました。");
 	expect(h!.state.stewardRequests).toEqual([]);
+	expect(h!.memory!.list()).toMatchObject([
+		{ origin: "user_confirmed", sourceMessageIds: [run.inputMessageId] },
+	]);
 	h!.state.steps.push(
 		choice({ choice: "none" }),
 		{ calls: [{ name: "read_memory", args: { query: "鍵は靴箱" } }] },
 		{ text: "靴箱の上です。" },
 	);
 	await h!.say("鍵どこ？");
-	expect(toolResult(h!.state.calls.at(-1)!)).toContain("- m1 鍵は靴箱の上");
+	expect(memorySection().join("\n")).toMatch(/- m\d+ 鍵は靴箱の上/u);
+	// read_memory omits what is already in the input's Memory section.
+	expect(toolResult(h!.state.calls.at(-1)!)).toBe(
+		"記憶に当たる記録は見つかりませんでした。",
+	);
 });
 
 test("a quote that is not the user's words is refused with its reason, and the model repairs it in the same reply", async () => {

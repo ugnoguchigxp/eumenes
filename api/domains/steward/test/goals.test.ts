@@ -105,6 +105,85 @@ test("a goal request is ended at once when the application keeps no goals", asyn
 	]);
 });
 
+test("reclassifying a completed receipt only withdraws the goal created from its source", async () => {
+	const h = await setup();
+	await adoptGoal(h, "週に三回散歩する");
+	h.inference.script("curate-goals", {
+		goals: [change({ text: "青凪町に住んでいる", request: "r1" })],
+	});
+	const original = await h.run({
+		user: "青凪町に住んでいることを覚えて",
+		end: "completed",
+		requests: [{ kind: "goal", what: "青凪町に住んでいる" }],
+	});
+	await h.drain();
+	expect(h.inbox()).toMatchObject([{ state: "done" }]);
+	const correctionRef = await h.say("user", "目標じゃない");
+	const repair = {
+		conversationId: "c1",
+		sourceRef: original.inputMessageId,
+		correctionRef,
+	};
+	expect(
+		await h.store.write((db) =>
+			h.steward.reclassifyGoalInTransaction(db, repair),
+		),
+	).toBe(true);
+	expect(
+		await h.store.write((db) =>
+			h.steward.reclassifyGoalInTransaction(db, repair),
+		),
+	).toBe(false);
+	expect(h.inbox()).toMatchObject([
+		{ state: "none", resultCode: "reclassified_as_memory" },
+	]);
+	expect(goalsOf(h)).toMatchObject([
+		{ text: "週に三回散歩する", revision: 1, status: "adopted" },
+		{ text: "青凪町に住んでいる", revision: 2, status: "withdrawn" },
+	]);
+});
+
+test("a goal result prepared before reclassification cannot create the withdrawn goal", async () => {
+	const h = await setup();
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	h.inference.script("curate-goals", async () => {
+		started.resolve();
+		await release.promise;
+		return { goals: [change({ text: "青凪町に住んでいる", request: "r1" })] };
+	});
+	try {
+		const original = await h.run({
+			user: "青凪町に住んでいることを覚えて",
+			end: "completed",
+			requests: [{ kind: "goal", what: "青凪町に住んでいる" }],
+		});
+		await h.pump();
+		await started.promise;
+		const correctionRef = await h.say("user", "目標じゃない");
+		expect(
+			await h.store.write((db) =>
+				h.steward.reclassifyGoalInTransaction(db, {
+					conversationId: "c1",
+					sourceRef: original.inputMessageId,
+					correctionRef,
+				}),
+			),
+		).toBe(true);
+		release.resolve();
+		await h.drain();
+		expect(goalsOf(h)).toEqual([]);
+		expect(h.inbox()).toMatchObject([
+			{ state: "none", resultCode: "reclassified_as_memory" },
+		]);
+		expect(h.units().find((unit) => unit.step === "curate-goals")?.state).toBe(
+			"stale",
+		);
+	} finally {
+		release.resolve();
+	}
+});
+
 test("a goal step that fails three times gives the request up and the pipeline goes on", async () => {
 	const h = await setup();
 	h.inference.script("curate-goals", "bad", "bad", "bad");

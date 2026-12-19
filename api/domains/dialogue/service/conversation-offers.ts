@@ -157,6 +157,65 @@ function savedOffers(
 	});
 }
 
+/** A local availability check. A saved offer belongs to the turn that found it.
+ * No screen is assumed outside a run, and this creates neither a run nor an offer. */
+export function previewWork(
+	deps: DialogueDeps,
+	db: Database,
+	conversationId: string,
+	messageId: string,
+	intent: string,
+	revisions?: readonly string[],
+) {
+	const source = deps.conversation.sourceInTransaction(db, messageId);
+	if (
+		source.state !== "available" ||
+		source.message.role !== "user" ||
+		!currentSources(deps, db, conversationId, [
+			{ id: messageId, revision: source.revision },
+		])
+	)
+		return null;
+	const active = new Map(
+		readyCatalog(deps, db)
+			.filter(
+				(entry) =>
+					entry.selectable !== false && !entry.runtime.binding?.requiresScreen,
+			)
+			.map((entry) => [entry.id, entry.revisionId]),
+	);
+	const saved = savedOffers(deps, db, conversationId, active).filter((o) =>
+		o.sources.some((s) => s.id === messageId),
+	);
+	const cards = saved.length
+		? saved.map((o) => o.card)
+		: revisions
+			? revisions.flatMap(
+					(id) => deps.toolchains?.cardInTransaction(db, id) ?? [],
+				)
+			: deps.toolchains?.previewInTransaction?.(
+					db,
+					intent,
+					new Set(active.keys()),
+				);
+	if (!cards) return null;
+	return {
+		revision: source.revision,
+		origin: saved[0]?.sources ?? [],
+		candidates: cards
+			.filter((card) => !card.read && active.get(card.id) === card.revisionId)
+			.slice(0, 3)
+			.map(({ id, revisionId, title, summary, useWhen, avoidWhen }) => ({
+				id,
+				revisionId,
+				title,
+				summary,
+				useWhen,
+				avoidWhen,
+			})),
+	};
+}
+
 export function conversationOffers(
 	deps: DialogueDeps,
 	db: Database,

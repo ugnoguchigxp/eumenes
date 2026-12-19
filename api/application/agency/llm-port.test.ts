@@ -6,6 +6,7 @@ import {
 	SystemContextConfigurationError,
 	type LlmRequest,
 } from "eumenes-agency";
+import { composeSchema } from "eumenes-agency/agenda";
 import { z } from "zod";
 import type {
 	BackgroundControlInference,
@@ -18,6 +19,7 @@ import {
 	createAgencyLlmPort,
 	type AgencyLlmPortDeps,
 } from "./llm-port";
+import { shareNullableSchemas } from "./schema";
 
 type BackgroundControl = Parameters<
 	NonNullable<
@@ -29,6 +31,7 @@ const schema = z.object({ pick: z.string(), score: z.number() });
 function harness(
 	options: {
 		value?: string;
+		independent?: true;
 		execute?: (signal: AbortSignal) => Promise<Receipt>;
 		accept?: boolean;
 	} = {},
@@ -71,7 +74,11 @@ function harness(
 				calls.rejected.push(code);
 			},
 		},
-		next: () => ({ decisionId: "conv-1.opp.3", generation: 7 }),
+		next: () => ({
+			decisionId: "conv-1.opp.3",
+			generation: 7,
+			independent: options.independent,
+		}),
 		attemptUsage: () => ({
 			model: "served-model",
 			inputTokens: 120,
@@ -94,6 +101,42 @@ const request = (over: Partial<LlmRequest<unknown>> = {}) =>
 	}) as LlmRequest<z.infer<typeof schema>>;
 
 describe("agency LLM port", () => {
+	test("cloud speech requires every field, with zero or one report reference, while local speech may omit it", async () => {
+		const ref = { requestId: "r", resultRef: "note", resultRevision: "v1" };
+		const local = shareNullableSchemas(z.toJSONSchema(composeSchema));
+		const draft = {
+			utterance: "北側の歩道が使えます。",
+			emotion: null,
+			decline: null,
+			questions: 0,
+			choice: false,
+		};
+		const compose = { ...request({ purpose: "think" }), schema: composeSchema };
+		for (const reportRefs of [undefined, [], [ref]]) {
+			const value = reportRefs ? { ...draft, reportRefs } : draft;
+			const h = harness({ independent: true, value: JSON.stringify(value) });
+			const result = await h.port.complete(compose, AbortSignal.timeout(1000));
+			expect(h.calls.executed[0]!.session).toMatchObject({
+				independent: true,
+				outputSchema: local,
+				cloudOutputSchema: {
+					...local,
+					required: Object.keys(local.properties as object),
+				},
+			});
+			expect(result.value).toEqual(value);
+			expect(h.calls.accepted).toBe(1);
+		}
+		const invalid = harness({
+			independent: true,
+			value: JSON.stringify({ ...draft, reportRefs: [ref, ref] }),
+		});
+		await expect(
+			invalid.port.complete(compose, AbortSignal.timeout(1000)),
+		).rejects.toMatchObject({ reasonCode: "schema_mismatch" });
+		expect(invalid.calls.accepted).toBe(0);
+	});
+
 	test("captures a structured background control on the conversation route and returns usage and latency", async () => {
 		const h = harness();
 		const signal = new AbortController().signal;

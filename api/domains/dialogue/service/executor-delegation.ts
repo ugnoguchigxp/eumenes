@@ -1,6 +1,7 @@
 import { saveLatestSearch } from "../repository/search-offers";
 import { conversationOffers } from "./conversation-offers";
 import type { Database } from "bun:sqlite";
+import { ValidationFailure } from "../../../infrastructure/validation-log";
 import { systemContext } from "../../../infrastructure/system-context";
 import type { RoutedPipelineStep } from "../../tool-runtime";
 import { isSystemPrompt, type AgencyLayerPort } from "../contracts";
@@ -338,6 +339,24 @@ async function assignTo(
 				)
 					throw new AssignmentRefused("toolchain_revision_changed");
 			}
+			const requirement =
+				chosen.card.execution === "task"
+					? deps.toolchains!.taskInTransaction?.(tx, chosen.card.revisionId)
+							?.referenceRequirement
+					: undefined;
+			if (
+				requirement &&
+				!requirement.validInTransaction(
+					tx,
+					conversationId,
+					chosen.references ?? [],
+				)
+			)
+				throw new AssignmentRefused(
+					"references_required",
+					undefined,
+					requirement.question,
+				);
 			touchRefs(x, tx, run, chosen);
 			recordChoice(x, tx, run, chosen);
 			const adapterRef =
@@ -389,6 +408,7 @@ async function assignTo(
 					delegated: false,
 					code: error.code,
 					...(error.id ? { assignment: error.id } : {}),
+					...(error.question ? { question: error.question } : {}),
 				},
 			};
 		throw error;
@@ -410,6 +430,7 @@ class AssignmentRefused extends Error {
 	constructor(
 		readonly code: string,
 		readonly id?: string,
+		readonly question?: string,
 	) {
 		super(code);
 	}
@@ -505,12 +526,36 @@ export async function delegate(
 			result: { delegated: false, code: "diagnostic_evidence_changed" },
 		};
 	const { diagnosticRef: _reserved, ...inputs } = args.inputs ?? {};
-	const { uris, references } = await resolveDelegateRefs(
-		deps,
-		x.input.conversationId,
-		args.refs,
-		signal,
-	);
+	let resolved: Awaited<ReturnType<typeof resolveDelegateRefs>>;
+	try {
+		resolved = await resolveDelegateRefs(
+			deps,
+			x.input.conversationId,
+			args.refs,
+			signal,
+		);
+	} catch (error) {
+		if (
+			card.execution !== "task" ||
+			!(error instanceof ValidationFailure) ||
+			error.message !== "unknown_resource"
+		)
+			throw error;
+		const requirement = store.read(
+			(db) =>
+				toolchains.taskInTransaction?.(db, card.revisionId)
+					?.referenceRequirement,
+		);
+		if (!requirement) throw error;
+		return {
+			result: {
+				delegated: false,
+				code: "references_required",
+				question: requirement.question,
+			},
+		};
+	}
+	const { uris, references } = resolved;
 	const chosen: Request = {
 		card,
 		request,

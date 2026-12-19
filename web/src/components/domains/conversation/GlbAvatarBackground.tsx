@@ -172,7 +172,7 @@ async function createModel(
 				}
 				activeLights.setMood(pulse, warmth);
 				setShading.setMood(pulse, warmth);
-				player.update(time, action, mouth, intensity, cue, vowels);
+				player.update(time, action, mouth, intensity, cue, vowels, view);
 				const aspect = canvas.width / canvas.height;
 				const frame = frameGlbFigure(view, aspect, figure);
 				const w = frame.width;

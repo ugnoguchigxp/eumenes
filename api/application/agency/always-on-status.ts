@@ -1,3 +1,4 @@
+import { reviewClock } from "./always-on-follow-up";
 import { agencyStatusSchema } from "../../domains/dialogue/contracts";
 import { pausedIn, stepsPromisedOnly } from "./always-on-cycle";
 import {
@@ -39,6 +40,7 @@ export function buildAgendaStatus(input: AgendaStatusInput, id: string) {
 						pausedBy || c.stepping
 							? null
 							: c.agent.nextPlanAt(at, {
+									...reviewClock(c),
 									busy: c.busy,
 									promisedOnly: stepsPromisedOnly(c, active(), () =>
 										workObservation(deps, db, c),

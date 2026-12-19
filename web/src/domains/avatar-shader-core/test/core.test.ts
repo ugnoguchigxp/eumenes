@@ -319,6 +319,53 @@ test("GLSL helpers inject bind position, maid nose, shadow mask, and replace PBR
 	expect(result).toContain("#include <colorspace_fragment>");
 });
 
+test("only the maid face gets a separate shader for under-eye shadow depth", () => {
+	const scene = new Scene();
+	const face = new MeshPhysicalMaterial({ name: "Porcelain • blush & rose" });
+	const neck = new MeshPhysicalMaterial({ name: "Porcelain • skin" });
+	const batler = new MeshPhysicalMaterial({ name: "27  |  Skin • painted" });
+	scene.add(new Mesh(undefined, [face, neck, batler]));
+	const shading = createAvatarShading(scene, [
+		{
+			id: DEFAULT_AVATAR_SHADER_ID,
+			label: "標準",
+			createSession: () => ({ activate() {}, deactivate() {} }),
+		},
+	]);
+	const original = face.onBeforeCompile;
+	const renderer = { render: vi.fn() } as unknown as WebGLRenderer;
+	vi.mocked(renderer.render).mockImplementationOnce(() => {
+		expect(face.customProgramCacheKey()).not.toBe(neck.customProgramCacheKey());
+		for (const material of [face, neck, batler]) {
+			const shader = { ...ShaderLib.physical, uniforms: {} } as Parameters<
+				typeof original
+			>[0];
+			material.onBeforeCompile(shader, renderer);
+			if (material === face) {
+				expect(shader.vertexShader).toMatch(
+					/#include <shadowmap_vertex>[\s\S]*vDirectionalShadowCoord\[0\]\.z -= bias/,
+				);
+				expect(shader.vertexShader).toContain("abs(position.x)");
+			} else {
+				expect(shader.vertexShader).toBe(ShaderLib.physical.vertexShader);
+			}
+			expect(shader.fragmentShader).toBe(ShaderLib.physical.fragmentShader);
+		}
+	});
+	shading.render({
+		renderer,
+		scene,
+		camera: new OrthographicCamera(),
+		time: 0,
+		pulse: 0,
+		warmth: 0,
+		zoom: 2.6,
+	});
+	expect(renderer.render).toHaveBeenCalledTimes(1);
+	expect(face.onBeforeCompile).toBe(original);
+	shading.dispose();
+});
+
 test("compiling another avatar shader preserves live uniforms for cached programs", () => {
 	const scene = new Scene();
 	const material = new MeshPhysicalMaterial();

@@ -6,6 +6,10 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
+2026-12-19　実装・開発環境に反映済み　[会話に添えた画像の受け取りと担当への依頼](dialogue-attached-image-intake-2026-12-19.md)　今回の添付と過去の共有資料を区別し、画像担当への受付前に1件の有効な参照を確認。[検証記録と画像認識の残課題](verification/dialogue-attached-image-intake-2026-12-19.md)
+
+2026-12-19　実装済み・最終版は開発環境に未反映　[Eumenes が自分から仕事を進めるための実装計画](agency-proactive-action-implementation-plan-2026-12-19.md)　Agency 0.1.28 で具体案の共有、一度の見直し、発注前の担当照会を実装。[設計方針](agency-proactive-action-2026-12-19.md)・[障害修正](verification/agency-speech-2026-12-19.md)・[実モデル比較と検証](verification/agency-proactive-action-2026-12-19.md)・[見直しと担当照会の契約](agency-proactive-followup-2026-12-19.md)
+
 2026-12-19　一部実施・検証済み　[Eumenes プロジェクト全体改善計画](project-improvement-plan-2026-12-19.md)　作業ツリー分離・静的ガードとデッドコード解消・verify:all 緑化・課題棚卸し・コア受入・vendor とリポジトリ容量改善の6段階計画。Phase 0-2・1-1・1-2・1-3・2・5-1 と各設計/監査文書を完了。
 
 2026-12-19　現行正式台帳　[Eumenes 全体課題一覧（2026年12月版）](project-issues-2026-12-19.md)　EUM001〜EUM033 を現行構成（Router廃止・記憶直接書込み・単一TTS・Kanban/Live2D廃止・Agency 0.1.26）へ棚卸し。DG-2 周辺機能凍結ルールと EUM011 音声実機器3往復チェックリストを収録。

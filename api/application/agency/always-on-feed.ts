@@ -91,6 +91,10 @@ export function feedAgenda(input: {
 		c.generation++;
 		// The plan and the line out now are for words before these: called off.
 		c.controller?.abort();
+		// Restoring a conversation is not a new opportunity.
+		delete c.follow.pending;
+		delete c.follow.source;
+		if (!c.agent.view().said.some((s) => s.id === id)) c.follow.source = id;
 		c.agent.observe({ id, who: "user", text, at: when });
 		// Steering delivers only text. Taking a caption here would mark the whole message
 		// handled before the queued reply could read its images.

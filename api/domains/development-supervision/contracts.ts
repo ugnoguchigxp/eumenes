@@ -45,6 +45,7 @@ export type SupervisionTarget = {
 	toolchainRevisionId: string;
 	bindingRevisionId: string;
 };
+export type SupervisionAssignee = "claude" | "codex";
 export type ResearchKind = "web.note" | "inspect.source";
 export type SupervisionStart = SupervisionTarget & {
 	operationId: string;
@@ -74,11 +75,17 @@ export type SupervisedAuthorityRequest = SupervisionTarget & {
 export type SupervisedGrant = SupervisionTarget & {
 	source: SupervisedSource;
 	operationId: string;
-	kind: ResearchKind | "claude";
+	kind: ResearchKind | SupervisionAssignee;
 	workId: string | null;
 	scope: SupervisionScope;
 	design: { revision: number; documentId: string; digest: string } | null;
 };
+export function isDevelopmentGrant(
+	grant: SupervisedGrant,
+): grant is SupervisedGrant & { kind: SupervisionAssignee } {
+	return grant.kind === "claude" || grant.kind === "codex";
+}
+
 export type SupervisionChildEvidence = {
 	ref: string;
 	kind: "read" | "edit" | "check";
@@ -204,6 +211,16 @@ export type SupervisionHost = Pick<
 			db: Database,
 			source: SupervisionSource,
 		): SupervisionWorkspace | null;
+		/** Additional host-registered checkouts, never paths supplied by the planner. */
+		registrationsInTransaction?(
+			db: Database,
+			source: SupervisionSource,
+		): SupervisionWorkspace[];
+		currentInTransaction?(
+			db: Database,
+			scope: SupervisionScope,
+			evidence: SupervisionWorkspaceEvidence,
+		): boolean;
 		resolveScope?(scope: SupervisionScope): SupervisionScope | null;
 		authorizeInTransaction(
 			db: Database,
@@ -279,6 +296,7 @@ export type SupervisionHost = Pick<
 			db: Database,
 			forGoal?: boolean,
 			workspaceRef?: string,
+			assignee?: SupervisionAssignee,
 		): SupervisionTarget | null;
 		startInTransaction(
 			db: Database,
@@ -355,6 +373,9 @@ type SupervisionRow = {
 	conversationId: string;
 	workspaceRef: string;
 	title: string;
+	assignee?: SupervisionAssignee;
+	targetRevision?: string;
+	dependsOn?: string[];
 	revision: number;
 	parentRevision: number;
 	designRevision: number | null;

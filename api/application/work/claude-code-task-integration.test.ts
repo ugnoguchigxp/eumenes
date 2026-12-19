@@ -224,6 +224,23 @@ async function fixture(
 			}),
 		);
 	if (imageProof !== undefined) {
+		const check = imageAdapter.task!.referenceRequirement!;
+		expect(adapter.task!.referenceRequirement).toBeUndefined();
+		store.readSnapshot((db) => {
+			expect(check.validInTransaction(db, "conversation", [])).toBe(false);
+			expect(
+				check.validInTransaction(db, "conversation", [reference, reference]),
+			).toBe(false);
+			expect(check.validInTransaction(db, "other", [reference])).toBe(false);
+			expect(
+				check.validInTransaction(db, "conversation", [
+					{ ...reference, id: "other" },
+				]),
+			).toBe(false);
+			expect(check.validInTransaction(db, "conversation", [reference])).toBe(
+				true,
+			);
+		});
 		await expect(start([])).rejects.toThrow("claude_image_reference_invalid");
 		await expect(
 			start([reference, { ...reference, id: "other" }]),

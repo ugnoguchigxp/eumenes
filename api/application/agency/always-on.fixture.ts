@@ -19,7 +19,7 @@ import {
 	goalForgetDeps,
 } from "./goal-agenda";
 import { join } from "node:path";
-import { backgroundPlanSchema } from "./background-plan";
+import { backgroundPlanSchema, followUpPlanSchema } from "./background-plan";
 import { planSchema } from "eumenes-agency/agenda";
 import { createNoteDocuments } from "./note-documents";
 import type { ArchivePort } from "../../domains/markdown";
@@ -323,6 +323,7 @@ export async function agendaFixture(
 	// The harness keeps its continuity service to itself: this one reads and writes the same tables.
 	const continuity = createContinuityService();
 	const deps = {
+		previewWorkInTransaction: h.dialogue.previewWorkInTransaction,
 		developmentPreview: options.developmentPreview,
 		...(options.curiosity ? { curiosity: options.curiosity } : {}),
 		noteDocuments,
@@ -408,11 +409,22 @@ export async function agendaFixture(
 					const item = JSON.parse(request.prompt.split("\n\n")[0]!).item;
 					if (item?.report) value = { ...value, reportRefs: [item.report] };
 				}
-				if (Object.is(request.schema, backgroundPlanSchema)) {
-					const plain = planSchema.safeParse(value);
+				if (
+					Object.is(request.schema, backgroundPlanSchema) ||
+					Object.is(request.schema, followUpPlanSchema)
+				) {
+					const withReview = Object.is(request.schema, followUpPlanSchema);
+					const { followUp = null, ...plainValue } = (value ?? {}) as Record<
+						string,
+						unknown
+					>;
+					// Some scripts already declare public/work. Preserve that decision on the extended wire too.
+					if (withReview) value = { ...plainValue, followUp };
+					const plain = planSchema.safeParse(withReview ? plainValue : value);
 					if (plain.success)
 						value = {
 							...plain.data,
+							...(withReview ? { followUp } : {}),
 							add: plain.data.add.map((item) => ({
 								...item,
 								researchSource: item.kind === "research" ? "public" : null,

@@ -1,3 +1,4 @@
+import { isDevelopmentGrant } from "../../domains/development-supervision/contracts";
 import {
 	claudeWorkspace,
 	ordinaryClaudeWorkspaceRef,
@@ -187,7 +188,8 @@ function configureClaudeCode(
 	claude?.configure({
 		imageInTransaction: host.claudeImage,
 		works: host.works,
-		codexWorkspace: (ref) => claudeWorkspace(ref),
+		codexWorkspace: (ref) =>
+			ref === claude.codexWorkspaceRef ? claudeWorkspace(ref) : undefined,
 		workspace: claudeWorkspace(ordinaryClaudeWorkspaceRef, {
 			parallel: !!host.developmentSupervision,
 		}),
@@ -203,7 +205,7 @@ function configureClaudeCode(
 					db,
 					input,
 				);
-				return grant?.kind === "claude" ? grant.scope : null;
+				return grant && isDevelopmentGrant(grant) ? grant.scope : null;
 			},
 			observeInTransaction(db, source, view) {
 				return host.developmentSupervision!.observeInTransaction(

@@ -161,6 +161,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	});
 	const inquiry = connectCuriosity(runtime, deps, on, { busy, paused });
 	const { make, conv, records } = createAgendaScopeStore({
+		visible: activity.visible,
 		deps,
 		convs,
 		persisted,

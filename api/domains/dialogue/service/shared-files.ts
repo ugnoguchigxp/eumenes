@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { getLogger } from "../../../infrastructure/logger";
 import { toErrorCode } from "../../../infrastructure/error-code";
 import type { ConversationResource } from "../contracts/resources";
-import type { DialogueDeps } from "./context";
+import type { DialogueDeps, GenerateInput } from "./context";
 import { lineText } from "./input-text";
 import type { ResourceContextLine } from "./resource-context";
 import { resourceName } from "./resource-ledger";
@@ -11,6 +11,47 @@ const log = getLogger("dialogue");
 
 /** The most `共有中` lines of `## State` (spec/server-scratch-cache-design-2026-11-07.md §8.1). */
 export const SHARED_LINES = 6;
+
+/** Describe only the pictures selected by pendingInput for this reply. No image bytes go to intake. */
+export function currentImagesInTransaction(
+	deps: Pick<DialogueDeps, "resources" | "resourceLedger">,
+	db: Database,
+	input: GenerateInput,
+) {
+	if (input.final.kind !== "utterances") return;
+	const ids = input.final.messageIds;
+	const picture = input.messages.findLast(
+		(m) =>
+			m.attachments?.length &&
+			m.sourceMessageId &&
+			ids.includes(m.sourceMessageId),
+	);
+	if (!picture?.sourceMessageId || !picture.attachments) return;
+	const owner = ids.indexOf(input.inputMessageId);
+	if (owner < 0) return;
+	const visible = input.routed?.resources ?? [];
+	const byUri = new Map<string, string>();
+	for (const row of deps.resourceLedger?.ofMessageInTransaction(
+		db,
+		picture.sourceMessageId,
+	) ?? []) {
+		const ref = resourceName(row.ref);
+		if (
+			row.conversationId === input.conversationId &&
+			row.source === "attached" &&
+			visible.includes(ref)
+		)
+			byUri.set(row.uri, ref);
+	}
+	return {
+		sourceOffset: ids.indexOf(picture.sourceMessageId) - owner,
+		count: picture.attachments.length,
+		refs: picture.attachments.map(({ id }) => {
+			const uri = deps.resources?.sharedFiles?.attachmentUri?.(id);
+			return uri ? (byUri.get(uri) ?? null) : null;
+		}),
+	};
+}
 
 /**
  * The input's shared files, written before its transaction (§3 「前」). A store that cannot take them leaves the

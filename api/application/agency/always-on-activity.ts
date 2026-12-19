@@ -61,7 +61,16 @@ export function createAgencyActivity(input: {
 					(s.activity.playing || (s.activity.visible && s.activity.typing)),
 			);
 		},
-		/** A screen shows the conversation: what is said in it may be read aloud there. */
+		/** Only an unexpired, visible page can justify a timed review. */
+		visible(conversationId: string) {
+			expire();
+			return [...screens.values()].some(
+				(s) =>
+					s.conversationId === conversationId &&
+					s.activity.visible &&
+					!s.activity.leaving,
+			);
+		},
 		attended(conversationId: string) {
 			expire();
 			return [...screens.values()].some(

@@ -79,6 +79,20 @@ export function createClaudeCodeTaskAdapter(
 							: service()?.availableInTransaction()) ?? false,
 		artifactAvailableInTransaction: () => false,
 		task: {
+			...(image
+				? {
+						referenceRequirement: {
+							question:
+								"担当に確認を依頼する添付画像を1枚指定していただけますか？",
+							validInTransaction: (db, conversationId, references) =>
+								service()?.validImageInTransaction(
+									db,
+									conversationId,
+									references,
+								) ?? false,
+						},
+					}
+				: {}),
 			get inputParameters() {
 				if (image) return { type: "object", additionalProperties: false };
 				return port()?.inputParameters;

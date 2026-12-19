@@ -176,7 +176,20 @@ test.each(["active", "speech", "all", "keep_note", "covered"] as const)(
 			expect(work).toBe(1);
 			expect(f.host.inspect("ao")?.snapshot.tickets).toEqual([]);
 			for (let i = 0; i < 6; i++) await f.advance(15_000);
+			const afterResearch = f
+				.calls("plan")
+				.map((r) => planOf(r.prompt))
+				.find((p) => p.notes.length > 0);
+			expect(afterResearch?.notes).toMatchObject([
+				{ summary: "北側の歩道は利用可能です。", talkedAbout: false },
+			]);
 			if (mode === "active" || mode === "covered") {
+				const drafts = f.calls("compose");
+				expect(drafts).toHaveLength(1);
+				expect(JSON.parse(drafts[0]!.prompt.split("\n")[0]!)).toMatchObject({
+					item: { kind: "talk", text: "散歩に使える道を知らせる" },
+					note: { summary: "北側の歩道は利用可能です。" },
+				});
 				expect(ownLines(f).map((m) => m.text)).toEqual([
 					"散歩には北側の歩道を使えます。",
 				]);

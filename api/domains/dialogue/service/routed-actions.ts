@@ -4,7 +4,8 @@ import type { Turn } from "./routed-turn";
 import { ARGUMENT_CHARS, ASK_STEP } from "./tool-exchange";
 
 /** A work tool either finishes the reply, returns control to the conversation, or explains a refusal. */
-export type Step = "done" | "talk" | { retry: string; code?: string };
+export type Step =
+	"done" | "talk" | { retry: string; code?: string; question?: string };
 
 /** A hand-over's end: the reply is finished, the work is the agent's assignment (the reply goes on), or it is refused. */
 export type Handed = Step | { assigned: Record<string, unknown> };
@@ -94,9 +95,12 @@ export async function handWith(
 	const result = handed.outcome.result as {
 		delegated?: unknown;
 		code?: unknown;
+		question?: unknown;
 	};
 	if (result.delegated === true)
 		return { assigned: result as Record<string, unknown> };
 	const code = String(result.code ?? "not_delegated");
+	if (code === "references_required" && typeof result.question === "string")
+		return { retry: code, code, question: result.question };
 	return { retry: `${candidate.title}: ${code}`, code };
 }

@@ -1,3 +1,4 @@
+import { reviewClock } from "./always-on-follow-up";
 import {
 	disposeAgendaScope,
 	invalidateAgendaScope,
@@ -75,6 +76,7 @@ export function readUserMessageText(deps: AgencyHostDeps, messageId: string) {
 }
 
 export function createAgendaScopeStore(ctx: {
+	visible(id: string): boolean;
 	deps: AgencyHostDeps;
 	convs: Map<string, AgendaScope>;
 	persisted: Map<string, number>;
@@ -109,6 +111,7 @@ export function createAgendaScopeStore(ctx: {
 				previous?.epoch ??
 				ctx.deps.store.read((db) => ctx.deps.state!.epochInTransaction(db, id)),
 			...(previous ? { previous } : {}),
+			visible: () => ctx.visible(id),
 			now: ctx.now,
 			text: (messageId) => readUserMessageText(ctx.deps, messageId),
 			kick: ctx.kick,
@@ -354,6 +357,7 @@ export function armAgendaScope(
 		? ctx.now()
 		: Math.min(
 				c.agent.nextAt(ctx.now(), {
+					...reviewClock(c),
 					busy: false,
 					speechStopped: control.speech,
 					requestsOnly: control.experience,
@@ -552,8 +556,11 @@ export function createAgendaPumpScheduler(ctx: {
 				if (
 					c === memoryChanged ||
 					(c.workVersion !== undefined && c.workVersion !== version)
-				)
+				) {
+					// Let the normal change notification handle the decision once.
+					delete c.follow.pending;
 					c.agent.infoChanged(ctx.now());
+				}
 				c.workVersion = version;
 			}
 		} catch {

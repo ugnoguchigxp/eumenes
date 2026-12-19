@@ -24,8 +24,11 @@ const normalized = (text: string) =>
 	text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
 /** What a request asks, apart from its wording: the same request made again has the same key. */
 function requestKey(args: MemoryArgs): string {
-	if (args.kind === "remember" && args.memory)
-		return `remember:${args.memory.kind}:${normalized(args.memory.semanticKey ?? "")}`;
+	if (
+		(args.kind === "remember" || args.kind === "repair_goal_memory") &&
+		args.memory
+	)
+		return `${args.kind}:${args.memory.kind}:${normalized(args.memory.semanticKey ?? "")}`;
 	if (args.kind === "goal")
 		return args.goal
 			? `goal:${args.goal.action}:${args.goal.slot ?? ""}:${normalized(args.what ?? "")}`
@@ -176,12 +179,12 @@ function apply(
 					items: [{ itemId, revision }],
 				})[0]?.ref
 			: undefined;
-	const written = (outcome: {
-		itemId: string;
-		revision: number;
-	}): ToolOutcome => {
+	const written = (
+		outcome: { itemId: string; revision: number },
+		extra?: Record<string, unknown>,
+	): ToolOutcome => {
 		const ref = refOf(outcome.itemId, outcome.revision);
-		return applied(ref ? { ref } : {});
+		return applied({ ...extra, ...(ref ? { ref } : {}) });
 	};
 	const fields = () => ({
 		text: record!.text,
@@ -190,8 +193,44 @@ function apply(
 		...(record!.validUntil ? { validUntil: record!.validUntil } : {}),
 	});
 	switch (args.kind) {
-		case "remember": {
-			const outcome = grounded(messageIds, (messageId) =>
+		case "remember":
+		case "repair_goal_memory": {
+			let sources = messageIds;
+			if (args.kind === "repair_goal_memory") {
+				const correctionRef = messageIds.find((id) => {
+					const message = deps.conversation.messageInTransaction(
+						tx,
+						id,
+					)?.message;
+					return (
+						message?.role === "user" &&
+						message.conversationId === input.conversationId &&
+						!mem.isSourceRevokedInTransaction(tx, id) &&
+						message.text.includes(args.correctionQuote!)
+					);
+				});
+				if (!correctionRef) return rejected("correction_quote_mismatch");
+				const source = deps.conversation
+					.turnsBeforeInTransaction(
+						tx,
+						input.conversationId,
+						messageIds.at(-1)!,
+						16,
+					)
+					.findLast((message) => message.role === "user");
+				if (
+					!source ||
+					!deps.steward?.reclassifyGoalInTransaction?.(tx, {
+						conversationId: input.conversationId,
+						sourceRef: source.id,
+						correctionRef,
+					})
+				)
+					return rejected("goal_receipt_unavailable");
+				// The outer savepoint rolls back the reclassification if the original evidence fails validation.
+				sources = [source.id];
+			}
+			const outcome = grounded(sources, (messageId) =>
 				mem.rememberExplicitInTransaction(tx, {
 					...base,
 					messageId,
@@ -204,9 +243,16 @@ function apply(
 					...fields(),
 				}),
 			);
-			return outcome.status === "rejected"
-				? refused(outcome)
-				: written(outcome);
+			if (outcome.status === "rejected") return refused(outcome);
+			// An explicit save must be visible to the next turn without waiting for background curation or a cut.
+			if (outcome.status === "applied")
+				mem.republishWindowInTransaction(tx, input.conversationId);
+			return written(
+				outcome,
+				args.kind === "repair_goal_memory"
+					? { goalReceiptCancelled: true }
+					: undefined,
+			);
 		}
 		case "correct": {
 			if (!args.ref) return pending(x, tx, args, messageIds, requestId);

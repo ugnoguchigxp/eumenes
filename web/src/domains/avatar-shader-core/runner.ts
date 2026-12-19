@@ -13,12 +13,13 @@ import {
 import {
 	DEFAULT_AVATAR_SHADER_ID,
 	buildDefaultFootShadow,
+	classifyAvatarMaterial,
 	footShadowStrength,
 	type AvatarShaderId,
 	type AvatarShaderOption,
 	type FootShadowParams,
 } from "./contracts";
-import type { AvatarShaderMoodUniforms } from "./glsl";
+import { injectMaidCheekBias, type AvatarShaderMoodUniforms } from "./glsl";
 
 export type AvatarShaderLighting = {
 	keyDirection: Vector3;
@@ -76,7 +77,9 @@ export type AvatarShadingController = ((shading?: AvatarShaderId) => void) & {
 
 type CompileHook = Material["onBeforeCompile"];
 
-function preserveProgramUniforms() {
+function preserveProgramUniforms(
+	adjust?: (shader: WebGLProgramParametersWithUniforms) => void,
+) {
 	const uniformsByMaterial = new WeakMap<
 		Material,
 		WebGLProgramParametersWithUniforms["uniforms"]
@@ -88,6 +91,7 @@ function preserveProgramUniforms() {
 
 		const wrapped: CompileHook = function (this: Material, shader, renderer) {
 			compile.call(this, shader, renderer);
+			adjust?.(shader);
 			// Three caches programs by variant but stores one uniforms table per
 			// material. Keep uniforms needed when an older variant renders again.
 			const uniforms = uniformsByMaterial.get(this);
@@ -99,7 +103,7 @@ function preserveProgramUniforms() {
 			}
 		};
 		// Three's default customProgramCacheKey uses onBeforeCompile.toString().
-		wrapped.toString = () => compile.toString();
+		wrapped.toString = () => compile.toString() + (adjust?.toString() ?? "");
 		hooks.set(compile, wrapped);
 		return wrapped;
 	};
@@ -165,12 +169,20 @@ export function createAvatarShading(
 	};
 	setShading.resolve = resolve;
 	const cacheUniforms = preserveProgramUniforms();
+	const cacheFaceUniforms = preserveProgramUniforms(injectMaidCheekBias);
+	const surfaces = [...materials.keys()].map((material) => ({
+		material,
+		wrap:
+			classifyAvatarMaterial(material.name) === "maid-skin"
+				? cacheFaceUniforms
+				: cacheUniforms,
+	}));
 	const compileHooks = new Map<Material, CompileHook>();
 	setShading.render = (args: AvatarShaderRenderArgs) => {
-		for (const material of materials.keys()) {
+		for (const { material, wrap } of surfaces) {
 			const compile = material.onBeforeCompile;
 			compileHooks.set(material, compile);
-			material.onBeforeCompile = cacheUniforms(compile);
+			material.onBeforeCompile = wrap(compile);
 		}
 		try {
 			const active = sessions.get(currentId);

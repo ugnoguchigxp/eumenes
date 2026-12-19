@@ -162,6 +162,7 @@ export function replyIntake(
 		},
 		instructions: [
 			systemContext("dialogue.contexts.local.reply-intake", {}),
+			systemContext("dialogue.contexts.local.interaction-intent", {}),
 			...(context.assignees?.length
 				? [systemContext("dialogue.contexts.local.registered-assignees", {})]
 				: []),

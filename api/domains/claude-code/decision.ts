@@ -49,10 +49,13 @@ const goalWorkRules = [
 	"workAuthorization is the host's approval to start or resume this registered goal's current task within the stated scope and existing workspace rules.",
 	"Proceed within that scope. If pendingQuestion asks only whether to start or resume the approved work, use reply. Use ask_user for an unresolved choice or an additional permission that requires the user.",
 ].join("\n");
+const scopedWorkRule =
+	"For a supervisor-delegated task, follow only the assigned work scope and the current authorization. The parent design and preceding results are reference data. Other stages belong to the supervisor. When this task's criteria are evidenced, finish and report its scoped evidence, without invoking the CLI again for a downstream task.";
 const codexRules = [
 	"The worker for this request is the managed Codex CLI in its registered workspace.",
 	"Each invoke starts a new non-interactive turn. Include the user's current requirements and the relevant outcomes of earlier turns in the instruction. Use ask_user in the conversation for any decision still needed.",
-	"For Works, the host runs the two registered checks after the turn. Finish only with current matching check references. For ordinary work, distinguish reported test outcomes from tests left unrun. A completed change may have unrun tests.",
+	"For a supervised request, cite only the scoped evidence references in the observation or knownEvidenceRefs. Progress and generic command events are not completion evidence. The host runs the registered checks after the turn. A completed change may have unrun tests.",
+	"For Works, finish only with both current matching check references.",
 ].join("\n");
 
 export function capture(
@@ -108,7 +111,7 @@ export async function decide(
 		profile: work.profile,
 		skills: work.skills,
 		rules:
-			work.engine === "codex"
+			(work.engine === "codex"
 				? rules
 						.replaceAll("Claude Code", "Codex CLI")
 						.split("\n")
@@ -118,7 +121,10 @@ export async function decide(
 					codexRules
 				: workAuthorization
 					? decisionRules + "\n" + goalWorkRules
-					: decisionRules,
+					: decisionRules) +
+			(work.supervision && !work.works && !workAuthorization
+				? "\n" + scopedWorkRule
+				: ""),
 		tools: [],
 		outputSchema: schema,
 	});
@@ -128,7 +134,8 @@ export async function decide(
 		structuredEvidence: _structured,
 		...rest
 	} = work.observation ?? {};
-	const extra = (evidence ?? [])
+	const scopedEvidence = work.supervision?.evidence ?? [];
+	const extra = (work.supervision ? scopedEvidence : (evidence ?? []))
 		.slice(-8)
 		.map(({ ref, text }) => ({ ref, text: text.slice(0, 300) }));
 	const eventExcerpts = (work.eventExcerpts ?? [])
@@ -141,6 +148,9 @@ export async function decide(
 			label,
 			preview: preview.slice(0, 200),
 		}));
+	const knownRefs = work.supervision
+		? scopedEvidence.map(({ ref }) => ref)
+		: (work.knownEvidenceRefs ?? []);
 	const data = {
 		request: work.request,
 		...(workAuthorization && { workAuthorization }),
@@ -171,9 +181,7 @@ export async function decide(
 		...(eventExcerpts.length
 			? { eventCursor: work.eventCursor ?? 0, eventExcerpts }
 			: {}),
-		...(work.knownEvidenceRefs?.length
-			? { knownEvidenceRefs: work.knownEvidenceRefs.slice(-24) }
-			: {}),
+		...(knownRefs.length ? { knownEvidenceRefs: knownRefs.slice(-24) } : {}),
 		mode: work.supervision?.authorization.mode ?? work.mode,
 		deadline: work.deadline,
 		callsLeft: work.maxCalls - work.calls,
