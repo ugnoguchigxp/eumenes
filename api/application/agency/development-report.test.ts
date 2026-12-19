@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { LlmPort } from "eumenes-agency";
+import { llmOutputJsonSchema, type LlmPort } from "eumenes-agency";
 import { prepareDevelopmentReport } from "./development-report";
 
 test("report preparation keeps verification beyond note excerpts and labels evidence", async () => {
@@ -11,6 +11,8 @@ test("report preparation keeps verification beyond note excerpts and labels evid
 	const actual = { scope: "型検査", evidenceRef: "check-1" };
 	const llm: LlmPort = {
 		async complete(request) {
+			const schema = llmOutputJsonSchema(request.schema);
+			expect(schema.required).toEqual(Object.keys(schema.properties ?? {}));
 			const data = JSON.parse(request.prompt);
 			expect(data.report).toBe(report);
 			expect(data.observedChecks[0].evidenceRefs).toEqual(["check-1"]);
@@ -22,6 +24,7 @@ test("report preparation keeps verification beyond note excerpts and labels evid
 						{ scope: "画面操作", status: "not_run" },
 					],
 					remaining: ["担当の申告と型検査の記録が食い違っています。"],
+					decisions: [],
 					review: null,
 				}),
 				model: "fixture",

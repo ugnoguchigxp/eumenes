@@ -32,10 +32,11 @@ export function worksDevelopmentSource(
 	decision: Extract<Decision, { action: "finish" }>,
 	verified: boolean,
 ): ExecutionResult["developmentSource"] {
-	if (!work.works || !work.executionId) return undefined;
+	const attemptId = work.observation?.executionId;
+	if (!work.works || !attemptId) return undefined;
 	const revision = verified ? host.works?.sourceRevision?.(work.works) : null;
 	return {
-		attemptId: work.executionId,
+		attemptId,
 		projectId: work.works.id,
 		generation: work.works.generation,
 		report: JSON.stringify({
@@ -48,8 +49,8 @@ export function worksDevelopmentSource(
 			? {
 					targetRevision: revision,
 					checks: [
-						{ scope: "型検査", evidenceRef: work.executionId },
-						{ scope: "ビルド", evidenceRef: work.executionId },
+						{ scope: "型検査", evidenceRef: attemptId },
+						{ scope: "ビルド", evidenceRef: attemptId },
 					],
 				}
 			: {}),

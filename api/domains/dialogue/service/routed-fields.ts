@@ -72,7 +72,7 @@ async function fill(
 				candidate,
 				utterance: text,
 				...options,
-				memoryContext: memoryInputContext(candidate, facts, known),
+				memoryContext: memoryInputContext(candidate, facts, known, !!canLookup),
 				afterMemoryLookup: !!known,
 			}),
 			fillSchema(
@@ -131,6 +131,7 @@ async function fill(
 		return { step: "talk" };
 	if (
 		chosen.choice === "ask" &&
+		(!canLookup || !!known) &&
 		typeof chosen.say === "string" &&
 		chosen.say.trim() &&
 		onlyKeys(chosen, ["choice", "say"])

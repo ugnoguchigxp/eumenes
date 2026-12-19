@@ -109,7 +109,7 @@ export function fillSchema(
 	return {
 		anyOf: [
 			branch({ choice: only("none") }),
-			branch({ choice: only("ask"), say: SAY }),
+			...(!memory?.lookup ? [branch({ choice: only("ask"), say: SAY })] : []),
 			...(!memory?.afterLookup
 				? [candidateBranch(candidate, resources, diagnosticRefs)]
 				: []),
@@ -246,8 +246,12 @@ export function parseChoice(
 			// Unreadable inputs are left as they are: the toolchain's own check refuses them.
 		}
 	if ("inputs" in chosen) chosen.inputs = withoutNulls(chosen.inputs);
-	if ("knownInputs" in chosen)
-		chosen.knownInputs = withoutNulls(chosen.knownInputs);
+	if ("knownInputs" in chosen) {
+		const known = withoutNulls(chosen.knownInputs);
+		if (known && typeof known === "object" && !Object.keys(known).length)
+			delete chosen.knownInputs;
+		else chosen.knownInputs = known;
+	}
 	return chosen as Record<string, unknown> & { choice: string };
 }
 

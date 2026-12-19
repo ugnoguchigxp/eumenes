@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
-import { decisionSchema, type Work } from "../contracts";
+import { decisionSchema, type Host, type Work } from "../contracts";
 import { decide } from "../decision";
+import { worksDevelopmentSource } from "../works-result";
 
 /** A work whose last execution came back with a long report and many read results, as a goal's read does. */
 const work = {
@@ -129,6 +130,28 @@ test("Works completion decisions receive the reference and outcome of each regis
 			],
 		},
 	};
+	const host = { works: { sourceRevision: () => "verified-preview" } } as Host;
+	const decision = {
+		action: "finish",
+		status: "completed",
+		summary: "背景色を変更しました。",
+		memo: "",
+		fulfilled: [],
+		missing: [],
+		refs: ["execution-1:3", "execution-1:4"],
+	} as const;
+	expect(subject.executionId).toBeNull();
+	expect(
+		worksDevelopmentSource(host, subject, { ...decision, refs: [...decision.refs], fulfilled: [], missing: [] }, true),
+	).toMatchObject({
+		attemptId: "execution-1",
+		projectId: "work",
+		targetRevision: "verified-preview",
+		checks: [
+			{ scope: "型検査", evidenceRef: "execution-1" },
+			{ scope: "ビルド", evidenceRef: "execution-1" },
+		],
+	});
 	let checks: unknown;
 	const captured = new Error("checks captured");
 	const inference = {

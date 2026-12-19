@@ -88,6 +88,7 @@ const fallback = (kind: CallKind) =>
 				work: "担当の作業が終了しました。",
 				checks: [],
 				remaining: [],
+				decisions: [],
 				review: null,
 			}
 		: kind === "plan"

@@ -279,3 +279,46 @@ test("strict inputs: a field the answer may leave out is required and nullable, 
 	).inputs!;
 	expect(text.type).toEqual(["string", "null"]);
 });
+
+test("the supported read asks only after it can resolve the argument or search for the missing fact", () => {
+	const forecast: ChoiceCandidate = {
+		id: "forecast",
+		title: "予報",
+		execution: "instant",
+		inputs: {
+			type: "object",
+			properties: { place: { type: "string" }, day: { type: "string" } },
+			required: ["place", "day"],
+		},
+		memoryInputs: { revisionId: "toolchain:forecast@1", fields: ["place"] },
+	};
+	const routed = { resources: [] };
+	const choices = (memory: {
+		lookup: boolean;
+		refs: string[];
+		afterLookup?: boolean;
+	}) =>
+		(
+			strictChoiceSchema(fillSchema(forecast, routed, memory)).properties as {
+				choice: { enum: string[] };
+			}
+		).choice.enum;
+	expect(choices({ lookup: true, refs: ["fact_1"] })).toEqual([
+		"none",
+		"forecast",
+		"lookup_memory",
+		"use_memory",
+	]);
+	expect(
+		choices({ lookup: false, refs: ["fact_1"], afterLookup: true }),
+	).toEqual(["none", "ask", "use_memory"]);
+	expect(
+		parseChoice(
+			JSON.stringify({
+				choice: "ask",
+				say: "どの地域ですか？",
+				knownInputs: { place: null, day: null },
+			}),
+		),
+	).toEqual({ choice: "ask", say: "どの地域ですか？" });
+});

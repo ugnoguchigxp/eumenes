@@ -73,12 +73,18 @@ export function memoryInputContext(
 	candidate: ChoiceCandidate,
 	facts: ReadonlyMap<string, Fact>,
 	known?: Readonly<Record<string, unknown>>,
+	canLookup = false,
 ) {
 	const fields = candidate.memoryInputs?.fields;
 	if (!fields) return undefined;
 	return [
 		"## Argument evidence",
 		`記憶から補える入力欄: ${fields.join(", ")}`,
+		...(canLookup && !known
+			? [
+					"必要な値を今の資料で決められない場合は lookup_memory。検索結果を確認した後に質問できます。",
+				]
+			: []),
 		...(candidate.memoryInputs?.guidance
 			? [`対象を選ぶ条件: ${lineText(candidate.memoryInputs.guidance)}`]
 			: []),

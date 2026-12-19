@@ -27,6 +27,7 @@ const agenda = await assignmentAgenda({
 			work: report,
 			checks: [{ scope: "テスト", status: "not_run" }],
 			remaining: [],
+			decisions: [],
 			review: null,
 		};
 	},
