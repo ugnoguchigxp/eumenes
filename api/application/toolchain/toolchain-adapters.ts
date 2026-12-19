@@ -168,9 +168,12 @@ import {
 	describeComputeAdapter,
 } from "../compute/compute-adapter";
 import { createAdapterRegistry } from "../../domains/tool-runtime";
+import { PROJECT_DOCUMENT_ADAPTER } from "../../domains/projects";
 import {
+	describeProjectDocumentsAdapter,
 	describeProjectsAdapter,
 	PROJECTS_ADAPTER_REF,
+	projectDomainSchemas,
 } from "../projects/adapter";
 import {
 	describeKakudoAdapter,
@@ -180,6 +183,7 @@ import {
 
 /** `domain:` result schemas registered by the host's adapters. */
 const domainSchemas: Readonly<Record<string, ZodType>> = {
+	...projectDomainSchemas,
 	...kakudoDomainSchemas,
 	...dotsWorkDomainSchemas,
 	...doclingDomainSchemas,
@@ -246,6 +250,7 @@ export const hostAdapterDescriptions: Array<
 	Pick<DomainAdapter, "ref" | "describe">
 > = [
 	{ ref: PROJECTS_ADAPTER_REF, describe: describeProjectsAdapter },
+	{ ref: PROJECT_DOCUMENT_ADAPTER, describe: describeProjectDocumentsAdapter },
 	{ ref: KAKUDO_ADAPTER, describe: describeKakudoAdapter },
 	...(["interact", "brave", "task"] as const).map((kind) => ({
 		ref: collaborationRef(kind),

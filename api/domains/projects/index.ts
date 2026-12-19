@@ -16,6 +16,8 @@ import { projectWorkflow } from "./workflow";
 import { createProjectFolders } from "./folders";
 import * as rows from "./repository";
 import * as sources from "./repository/sources";
+import { createProjectToolOperations } from "./tool-operations";
+import { conversationProjectDocuments } from "./documents";
 import { createProjectSourceOperations } from "./source-operations";
 
 export { migrations } from "./repository/migrations";
@@ -28,7 +30,21 @@ export type {
 	ProjectRequest,
 	ProjectVersion,
 } from "./contracts";
-export { projectPlan } from "./contracts";
+export {
+	projectPlan,
+	PROJECT_DOCUMENT_ADAPTER,
+	PROJECT_DOCUMENT_QUERY,
+} from "./contracts";
+export {
+	createProjectDocumentResource,
+	projectDocumentInTransaction,
+} from "./documents";
+export {
+	projectOperations,
+	projectToolResult,
+	projectTurnGuard,
+	type ProjectToolOrigin,
+} from "./tool-operations";
 export type { ExecutionPort, PrivatePlanner } from "./ports";
 export type { ProjectFolderHost } from "./folders";
 
@@ -79,6 +95,72 @@ function reviseRequest(
 	return revision;
 }
 
+function projectDetail(
+	db: Database,
+	project: ProjectSummary,
+	{
+		owner,
+		planner,
+		folderHost,
+		folders,
+		workflow,
+	}: Pick<Options, "planner" | "folderHost"> & {
+		owner: string;
+		folders: ReturnType<typeof createProjectFolders>;
+		workflow: ReturnType<typeof projectWorkflow>;
+	},
+) {
+	const requests = rows.requests(db, project.id);
+	const latest = requests[0];
+	const target = latest && folders.selected(db, owner, project.id, latest.id);
+	return {
+		project,
+		requests: requests.map((request) => ({
+			...request,
+			sourceState: sources.requestState(db, project.id, request.id),
+		})),
+		versions: rows.versions(db, project.id),
+		messages: rows.projectMessages(db, project.id),
+		reports: workflow.reports(db, project.id),
+		available: {
+			planner:
+				(!folderHost || !!target) &&
+				(planner?.verifiedInTransaction(db, target) ?? false),
+		},
+	};
+}
+
+function projectWorkspace(
+	db: Database,
+	owner: string,
+	query: string | undefined,
+	{
+		folders,
+		execution,
+		planner,
+	}: Pick<Options, "execution" | "planner"> & {
+		folders: ReturnType<typeof createProjectFolders>;
+	},
+) {
+	const projects = rows.listProjects(db, owner);
+	const folderView = folders.view(db, owner);
+	return {
+		active: projects.flatMap(
+			({ id }) => execution?.activeInTransaction(db, id) ?? [],
+		),
+		projects: query ? rows.listProjects(db, owner, query) : projects,
+		...folderView,
+		plannerAvailable: folderView.folders.some(
+			({ id, root, available }) =>
+				available &&
+				planner?.verifiedInTransaction(db, {
+					workspaceRef: `folder:${id}`,
+					root,
+				}),
+		),
+	};
+}
+
 export function createProjects({
 	store,
 	planner,
@@ -90,6 +172,14 @@ export function createProjects({
 	const time = () => new Date(now()).toISOString();
 	const workflow = projectWorkflow(store, now);
 	const folders = createProjectFolders(store, folderHost, execution);
+	const decision = createDecision(store, scope, execution, now);
+	const turns = createProjectTurns(store, now);
+	const tools = createProjectToolOperations({
+		decision,
+		workflow,
+		execution,
+		turns,
+	});
 	const canReadOutput = (
 		owner: string,
 		projectId: string,
@@ -149,7 +239,8 @@ export function createProjects({
 	return {
 		stage,
 		folders,
-		turns: createProjectTurns(store, now),
+		turns,
+		tools,
 		workflow,
 		settleProject(
 			owner: string,
@@ -159,7 +250,10 @@ export function createProjects({
 				title?: string;
 				folderId?: string;
 				replyTo?: IntakeInput["replyTo"];
-				action?: unknown;
+				action?: {
+					[key: string]: unknown;
+					guard: { presentationId: string | null; versionHash: string | null };
+				};
 				revise?: boolean;
 			} = {},
 		) {
@@ -236,7 +330,13 @@ export function createProjects({
 					messageId: message.id,
 				});
 				if (selection.action)
-					rows.saveTurnAction(db, owner, intakeId, selection.action);
+					rows.saveTurnAction(db, owner, intakeId, {
+						...selection.action,
+						guard: {
+							...selection.action.guard,
+							contactGeneration: request.contactGeneration,
+						},
+					});
 				return message;
 			});
 		},
@@ -248,7 +348,7 @@ export function createProjects({
 			scope,
 			time,
 		}),
-		decide: createDecision(store, scope, execution, now),
+		decide: decision.decide,
 		moveContact(
 			owner: string,
 			projectId: string,
@@ -294,30 +394,15 @@ export function createProjects({
 			return store.read((db) => rows.listProjects(db, owner, query));
 		},
 		detail(owner: string, projectId: string) {
-			return store.read((db) => {
-				const project = own(db, owner, projectId);
-				return {
-					project,
-					requests: rows.requests(db, projectId).map((request) => ({
-						...request,
-						sourceState: sources.requestState(db, projectId, request.id),
-					})),
-					versions: rows.versions(db, projectId),
-					messages: rows.projectMessages(db, projectId),
-					reports: workflow.reports(db, projectId),
-					available: {
-						planner: (() => {
-							const latest = rows.requests(db, projectId)[0];
-							const target =
-								latest && folders.selected(db, owner, projectId, latest.id);
-							return (
-								(!folderHost || !!target) &&
-								(planner?.verifiedInTransaction(db, target) ?? false)
-							);
-						})(),
-					},
-				};
-			});
+			return store.read((db) =>
+				projectDetail(db, own(db, owner, projectId), {
+					owner,
+					planner,
+					folderHost,
+					folders,
+					workflow,
+				}),
+			);
 		},
 		conversation(owner: string, id: string) {
 			return store.read((db) =>
@@ -327,26 +412,12 @@ export function createProjects({
 			);
 		},
 		workspace(owner: string, query?: string) {
-			return store.read((db) => {
-				const projects = rows.listProjects(db, owner);
-				const folderView = folders.view(db, owner);
-				return {
-					active: projects.flatMap(
-						({ id }) => execution?.activeInTransaction(db, id) ?? [],
-					),
-					projects: query ? rows.listProjects(db, owner, query) : projects,
-					...folderView,
-					plannerAvailable: folderView.folders.some(
-						({ id, root, available }) =>
-							available &&
-							planner?.verifiedInTransaction(db, {
-								workspaceRef: `folder:${id}`,
-								root,
-							}),
-					),
-				};
-			});
+			return store.read((db) =>
+				projectWorkspace(db, owner, query, { folders, execution, planner }),
+			);
 		},
+		documents: (owner: string, conversationId: string) =>
+			conversationProjectDocuments(store, owner, conversationId),
 		canReadOutput,
 		subscribeOutput(
 			owner: string,

@@ -1,10 +1,17 @@
 import { Button } from "@eumenes/design-system";
+import {
+	PROJECT_DOCUMENT_KIND,
+	projectDocumentTarget,
+} from "../../../../api/domains/projects/contracts";
+import { formatResourceUri } from "../../../../api/domains/resources/contracts";
 import type { EumenesClient } from "../../../../client";
 
 export function ProjectHistory({
 	detail,
+	openResource,
 }: {
 	detail: Awaited<ReturnType<EumenesClient["projects"]["detail"]>>;
+	openResource?(uri: string): void;
 }) {
 	const stateOf = (versionId: string) => {
 		const version = detail.versions.find(({ id }) => id === versionId);
@@ -17,39 +24,42 @@ export function ProjectHistory({
 			return "（旧版）";
 		return "";
 	};
+	const documents = [
+		...detail.reports.map((report) => ({
+			kind: "report" as const,
+			id: report.id,
+			label:
+				(report.status === "completed" ? "完了報告" : "作業報告と残件") +
+				stateOf(report.versionId),
+		})),
+		...detail.versions.map(({ id }, index) => ({
+			kind: "plan" as const,
+			id,
+			label:
+				`設計・実装計画書 第${detail.versions.length - index}版` + stateOf(id),
+		})),
+	];
+	if (!openResource || !documents.length) return null;
 	return (
-		<>
-			{detail.reports.map((report) => (
-				<details id={report.id} key={report.id}>
-					<summary>
-						{report.status === "completed" ? "完了報告" : "作業報告と残件"}
-						{stateOf(report.versionId)}
-					</summary>
-					<p className="projects-text">{report.body}</p>
-				</details>
+		<ul aria-label="案件文書">
+			{documents.map(({ kind, id, label }) => (
+				<li key={id}>
+					<Button
+						variant="secondary"
+						onClick={() =>
+							openResource(
+								formatResourceUri(
+									PROJECT_DOCUMENT_KIND,
+									projectDocumentTarget(kind, id),
+								),
+							)
+						}
+					>
+						{label}
+					</Button>
+				</li>
 			))}
-			{detail.versions.map((version, index) => (
-				<details key={version.id}>
-					<summary>
-						設計と実装計画 第{detail.versions.length - index}版
-						{stateOf(version.id)}
-					</summary>
-					<p className="projects-text">{version.payload.design}</p>
-					<p className="projects-text">{version.payload.plan}</p>
-					<ul>
-						{version.payload.tasks.map((task) => (
-							<li key={task.id} className="projects-text">
-								{task.label} ·{" "}
-								{task.assignee === "claude-code" ? "Claude Code" : "Codex CLI"}
-								{task.checks?.map((args, i) => (
-									<code key={i}>{`\nBun ${JSON.stringify(args)}`}</code>
-								))}
-							</li>
-						))}
-					</ul>
-				</details>
-			))}
-		</>
+		</ul>
 	);
 }
 

@@ -153,3 +153,17 @@ export type ActiveTask = {
 	status: string;
 	observedAt: string;
 };
+
+export const PROJECT_DOCUMENT_KIND = "project.document";
+export const PROJECT_DOCUMENT_ADAPTER = "adapter:project-documents@1";
+export const PROJECT_DOCUMENT_QUERY = "query:projects.document@1";
+export type DocumentKind = "plan" | "report";
+
+export function projectDocumentTarget(kind: DocumentKind, id: string) {
+	return `${kind}-${id}`;
+}
+
+type DocumentState = "current" | "superseded" | "withdrawn";
+export type ProjectDocument =
+	| { kind: "plan"; state: DocumentState; plan: ProjectPlan }
+	| { kind: "report"; state: DocumentState; title: string; body: string };

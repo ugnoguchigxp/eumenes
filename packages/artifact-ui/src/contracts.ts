@@ -321,6 +321,7 @@ export type SettingsResource = {
 };
 export type Resource =
 	| { kind: "projects-workspace"; revision: number }
+	| { kind: "project-document"; revision: number }
 	| MarkdownResource
 	| UsageDashboardResource
 	| AppResource

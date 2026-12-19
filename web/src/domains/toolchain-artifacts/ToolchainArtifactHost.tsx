@@ -234,6 +234,7 @@ function AdapterScreen({
 		documentFieldsReady,
 		drafts,
 		notify,
+		openResource: onOpenResource,
 	});
 	// Documents whose shared draft has unapplied changes: row actions that need a clean one wait.
 	const dirtyKey = documents

@@ -240,7 +240,7 @@ test("moving the window preserves the project, invalidates old answers and prese
 	expect(s.conversation(owner, "b")).toEqual([
 		expect.objectContaining({
 			id: moved.presentationId,
-			text: expect.stringContaining(plan.plan),
+			text: expect.stringContaining("引き継いだ計画です。"),
 		}),
 	]);
 	await expect(

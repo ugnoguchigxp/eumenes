@@ -262,4 +262,9 @@ export const migrations: readonly Migration[] = [
 		CREATE INDEX project_evidence_request ON project_task_evidence(project_id,request_id);
 		`,
 	},
+	{
+		id: "projects/0011-turn-operation-result",
+		after: ["projects/0010-source-state"],
+		sql: "ALTER TABLE project_turn_actions ADD COLUMN result TEXT;",
+	},
 ];

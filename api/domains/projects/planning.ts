@@ -10,6 +10,11 @@ import { digestOf, validatePlan } from "./plan";
 import * as rows from "./repository";
 import { reports, requestAnswers } from "./repository/results";
 import { requestState } from "./repository/sources";
+export type PlannedProject = {
+	version: ProjectVersion;
+	presentationId: string;
+	workspaceName?: string;
+};
 const stale = () => new Error("project_revision_changed");
 
 export function createProjectPlanning({
@@ -34,6 +39,11 @@ export function createProjectPlanning({
 		projectId: string,
 		requestId: string,
 		signal: AbortSignal,
+		present?: (
+			db: Database,
+			request: ProjectRequest,
+			plan: PlannedProject,
+		) => void,
 	) {
 		const captured = store.read((db) => {
 			const { project, request } = scope(db, owner, projectId, requestId);
@@ -121,11 +131,13 @@ export function createProjectPlanning({
 			const presentationId = crypto.randomUUID();
 			rows.present(db, request, version.id, presentationId);
 			rows.touchProject(db, projectId, time());
-			return {
+			const planned = {
 				version,
 				presentationId,
 				workspaceName: captured.workspace?.name,
 			};
+			present?.(db, request, planned);
+			return planned;
 		});
 	};
 }

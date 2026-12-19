@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import type { DialogueService } from "..";
+import type { ConversationResourcesResponse } from "../../resources/contracts";
 import {
 	publicSubmitSchema,
 	reportReceiptSchema,
@@ -23,6 +24,7 @@ type RoutedIntake = {
 	): Promise<Run>;
 	get(id: string): Run | null;
 	list(conversationId: string): Run[];
+	resources?(conversationId: string): ConversationResourcesResponse;
 };
 export function registerDialogue(
 	app: Hono,
@@ -100,9 +102,20 @@ export function registerDialogue(
 			...(routed?.list(c.req.param("id")) ?? []),
 		]),
 	);
-	app.get("/api/conversations/:id/resources", (c) =>
-		c.json(service.conversationResources(c.req.param("id"))),
-	);
+	app.get("/api/conversations/:id/resources", (c) => {
+		const id = c.req.param("id");
+		const saved = service.conversationResources(id);
+		const projected = routed?.resources?.(id);
+		c.header("Cache-Control", "no-store");
+		return c.json(
+			projected
+				? {
+						resources: [...saved.resources, ...projected.resources],
+						messages: [...saved.messages, ...projected.messages],
+					}
+				: saved,
+		);
+	});
 	// The screen the Web shows now: sent when it changes and every 30 seconds while shown (memory only).
 	app.put("/api/conversations/:id/screen", async (c) => {
 		const id = c.req.param("id");

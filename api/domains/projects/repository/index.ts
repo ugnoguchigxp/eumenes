@@ -89,11 +89,10 @@ export function saveTurnAction(
 	id: string,
 	action: unknown,
 ) {
-	db.run("INSERT INTO project_turn_actions VALUES(?,?,?)", [
-		owner,
-		id,
-		JSON.stringify(action),
-	]);
+	db.run(
+		"INSERT INTO project_turn_actions(owner,intake_id,action) VALUES(?,?,?)",
+		[owner, id, JSON.stringify(action)],
+	);
 }
 export function turnAction(db: Database, owner: string, id: string): unknown {
 	const row = db
@@ -148,13 +147,6 @@ export function displayedMessage(
 	db: Database,
 	message: ProjectMessage,
 ): ProjectMessage {
-	const document = db
-		.query<{ document: string }, [string, string]>(
-			`SELECT v.document FROM project_message_documents m
-		 JOIN project_document_versions v ON v.project_id = m.project_id AND v.id = m.version_id
-		 WHERE m.message_id = ? AND m.project_id = ?`,
-		)
-		.get(message.id, message.projectId);
 	const state = requestState(db, message.projectId, message.requestId);
 	const historical =
 		state === "current"
@@ -162,34 +154,7 @@ export function displayedMessage(
 			: state === "withdrawn"
 				? "【撤回済み】\n"
 				: "【旧版】\n";
-	if (!document)
-		return historical
-			? { ...message, text: historical + message.text }
-			: message;
-	const plan: ProjectVersion["payload"] = JSON.parse(document.document);
-	const conditions = plan.conditions
-		.map((condition) => `- ${condition.text}`)
-		.join("\n");
-	const delegation = plan.delegations
-		.map((item) =>
-			[
-				`- ${item.id} ${item.description}`,
-				`  修正 ${item.tasks.join("、")}／再検査 ${item.verificationTasks?.join("、") || "指定なし"}／条件 ${item.conditions?.join("、") || "指定なし"}`,
-				`  上限 ${item.maxAttempts}回／期限 ${new Date(item.expiresAt).toISOString()}`,
-			].join("\n"),
-		)
-		.join("\n");
-	return {
-		...message,
-		text: [
-			`${historical}${plan.plan}`,
-			`確認する条件\n${conditions}`,
-			delegation && `任せられる修正\n${delegation}`,
-			message.text,
-		]
-			.filter(Boolean)
-			.join("\n\n"),
-	};
+	return historical ? { ...message, text: historical + message.text } : message;
 }
 
 export function contexts(db: Database, owner: string, id: string) {

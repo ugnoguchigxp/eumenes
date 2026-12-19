@@ -92,7 +92,10 @@ import type { SpecialistLinks } from "./specialist-links";
 import { createObjectRecognitionScreenAdapter } from "../media/object-recognition-screen-adapter";
 import { createShellAdapter } from "../shell/shell-adapter";
 import { createTerminalsAdapter } from "../work/terminals-adapter";
-import { createProjectsAdapter } from "../projects/adapter";
+import {
+	createProjectDocumentsAdapter,
+	createProjectsAdapter,
+} from "../projects/adapter";
 import {
 	bundleHostOf,
 	createHostAdapterRegistry,
@@ -199,6 +202,7 @@ const createResearchRuntime = (
 function enabledBackends(options: ToolchainOptions) {
 	return new Set([
 		...appBackends,
+		...(options.projects ? ["projects"] : []),
 		...(options.docling ? ["docling"] : []),
 		...(options.markdown ? ["markdown", "development-supervision"] : []),
 		"task-execution",
@@ -349,7 +353,12 @@ export async function createToolchain(
 			: []),
 		...(options.shell ? [createShellAdapter(options.shell)] : []),
 		...(options.terminals ? [createTerminalsAdapter(options.terminals)] : []),
-		...(options.projects ? [createProjectsAdapter()] : []),
+		...(options.projects
+			? [
+					createProjectsAdapter(options.projects),
+					createProjectDocumentsAdapter(),
+				]
+			: []),
 		...(options.timers ? [createTimerAdapter(options.timers)] : []),
 		...(options.settings
 			? [

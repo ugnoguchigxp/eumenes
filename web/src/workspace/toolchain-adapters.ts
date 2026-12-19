@@ -16,10 +16,13 @@ const collaborationRefs = new Set([
 ]);
 const loaders: readonly AdapterLoader[] = [
 	{
-		match: (ref) => ref === "adapter:projects@1",
-		load: async () => [
-			(await import("../domains/projects")).projectsWebAdapter,
-		],
+		match: (ref) =>
+			ref === "adapter:projects@1" || ref === "adapter:project-documents@1",
+		load: async () => {
+			const { projectsWebAdapter, projectDocumentsWebAdapter } =
+				await import("../domains/projects");
+			return [projectsWebAdapter, projectDocumentsWebAdapter];
+		},
 	},
 	{
 		match: (ref) => collaborationRefs.has(ref),

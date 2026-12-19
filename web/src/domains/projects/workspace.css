@@ -18,7 +18,7 @@
 	width: 100%;
 	margin-block: 0.25rem 0.5rem;
 }
-.projects-workspace .projects-text {
+.projects-text {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
@@ -50,4 +50,8 @@
 	display: block;
 	width: min(100%, 26rem);
 	margin-block: 0.25rem 0.5rem;
+}
+
+.projects-document {
+	padding: 1rem;
 }

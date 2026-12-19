@@ -5,14 +5,34 @@ import { join } from "node:path";
 import {
 	CONVERSATION_DEFAULT_PRINCIPAL,
 	createConversationService,
+	registerConversation,
 } from "../../domains/conversation";
-import type { DialogueService } from "../../domains/dialogue";
+import { registerDialogue, type DialogueService } from "../../domains/dialogue";
 import type { Run } from "../../domains/dialogue/contracts";
 import {
 	createProjects,
+	createProjectDocumentResource,
+	projectDocumentInTransaction,
+	registerProjects,
 	type PrivatePlanner,
 	type ProjectPlan,
 } from "../../domains/projects";
+import { createCapabilities } from "../../domains/capabilities";
+import { offlineBundleHost } from "../toolchain/toolchain-adapters";
+import { createProjectToolDispatch } from "./toolchain";
+import { parseResourceUri } from "../../domains/resources/contracts";
+import {
+	createActionRequests,
+	createAdapterRegistry,
+	registerToolchainActions,
+} from "../../domains/tool-runtime";
+import {
+	createProjectDocumentsAdapter,
+	createProjectsAdapter,
+} from "./adapter";
+import { registerResourceRoutes } from "../resources";
+import { createResourceAccess } from "../resources/access";
+import { createApp } from "../app";
 import { openStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { projectDialogue } from "./dialogue";
@@ -24,6 +44,7 @@ test.each([
 	"evicted",
 	"delegated",
 	"no-delegation",
+	"stale-approval",
 	"revise",
 ] as const)(
 	"project conversation preserves approval, questions and reports (%s)",
@@ -244,13 +265,17 @@ test.each([
 				},
 			},
 		});
+		const capabilities = createCapabilities(store, new Set(["projects"]), {
+			bundleHost: offlineBundleHost,
+		});
+		await capabilities.seed();
 		const routed = projectDialogue(
 			projects,
-			async ({ text, pending, conversationId, projects }) => {
+			async ({ text, pending, conversationId, projects: candidates }) => {
 				if (conversationId === "b")
 					return {
 						action: "continue",
-						projectId: projects[0]?.id ?? null,
+						projectId: candidates[0]?.id ?? null,
 						requestId: null,
 						delegations: [],
 					};
@@ -265,6 +290,13 @@ test.each([
 								: context.question
 									? "answer"
 									: "approve";
+				if (scenario === "stale-approval" && action === "approve" && context)
+					await projects.plan(
+						owner,
+						context.request.projectId,
+						context.request.id,
+						AbortSignal.timeout(2000),
+					);
 				return {
 					action,
 					projectId: context?.request.projectId ?? null,
@@ -276,7 +308,11 @@ test.each([
 			() => [],
 			{
 				wake: () => {},
-				answer: (input) => projects.workflow.answer(owner, input),
+				dispatch: createProjectToolDispatch(
+					store,
+					projects,
+					() => capabilities,
+				),
 			},
 		);
 		const ordinary: DialogueService["submit"] = async (input, accept) => {
@@ -294,10 +330,67 @@ test.each([
 			});
 			return { id } as Run;
 		};
-		const send = (text: string, conversationId = "a") =>
-			routed.submit(
-				{ conversationId, requestId: crypto.randomUUID(), text },
-				ordinary,
+		const actions = createActionRequests({
+			store,
+			scope: owner,
+			capabilities,
+			registry: createAdapterRegistry([
+				createProjectsAdapter(projects),
+				createProjectDocumentsAdapter(),
+			]),
+		});
+		const access = createResourceAccess({
+			store,
+			kinds: () => store.read(capabilities.resourceKindsInTransaction),
+			adapters: [createProjectDocumentResource(owner)],
+		});
+		const app = createApp({
+			token: "fixture-access",
+			origin: "http://localhost",
+			modules: [
+				{
+					mount(router) {
+						registerDialogue(
+							router,
+							{
+								submit: ordinary,
+								conversationResources: () => ({ messages: [], resources: [] }),
+							} as unknown as DialogueService,
+							routed,
+						);
+						registerConversation(router, conversation, routed.display);
+						registerProjects(router, projects, owner);
+						registerResourceRoutes(router, { access });
+						registerToolchainActions(router, actions);
+					},
+				},
+			],
+		});
+		const auth = { Authorization: "Bearer fixture-access" };
+		const submit = (
+			text: string,
+			conversationId: string,
+			requestId = crypto.randomUUID(),
+		) =>
+			app.request("/api/runs", {
+				method: "POST",
+				headers: { ...auth, "Content-Type": "application/json" },
+				body: JSON.stringify({ conversationId, requestId, text }),
+			});
+		const send = async (text: string, conversationId = "a") => {
+			const response = await submit(text, conversationId);
+			expect(response.status).toBe(202);
+			return (await response.json()) as Run;
+		};
+		const resolve = (uri: string) =>
+			app.request("/api/resources/resolve?uri=" + encodeURIComponent(uri), {
+				headers: auth,
+			});
+		const artifact = (target: string) =>
+			app.request(
+				"/api/toolchain-artifacts/artifact%3Aprojects.document%401/sources/document?" +
+					new URLSearchParams({ target }),
+				{ headers: auth },
 			);
 		try {
 			await send("こんにちは");
@@ -309,7 +402,47 @@ test.each([
 					.display(conversation.get("a"))
 					.messages.map((m) => m.text)
 					.join(" "),
-			).toContain(payload.plan);
+			).toContain("この計画で実装を始めていいですか？");
+			const [planChip] = routed.resources("a").resources;
+			expect(planChip).toMatchObject({
+				label: "設計・実装計画書",
+				actions: ["open"],
+			});
+			const planTarget = parseResourceUri(planChip!.uri)!.id;
+			const openedPlan = await artifact(planTarget);
+			expect(openedPlan.status).toBe(200);
+			expect(openedPlan.headers.get("cache-control")).toBe("no-store");
+			expect(await openedPlan.json()).toMatchObject({
+				data: { kind: "plan", plan: payload },
+			});
+			expect(await (await resolve(planChip!.uri)).json()).toMatchObject({
+				ok: true,
+				resource: {
+					adapterRef: "adapter:project-documents@1",
+					targetRef: planTarget,
+				},
+			});
+			expect(
+				store.read((db) => projectDocumentInTransaction(db, owner, planTarget)),
+			).toMatchObject({ kind: "plan", plan: payload });
+			expect(JSON.stringify(routed.resources("a"))).not.toContain(payload.plan);
+			if (scenario === "stale-approval") {
+				const id = crypto.randomUUID();
+				for (let delivery = 0; delivery < 2; delivery++) {
+					const rejected = await submit(
+						"その内容で実装を始めてください",
+						"a",
+						id,
+					);
+					expect(rejected.status).toBe(409);
+					expect(await rejected.json()).toEqual({
+						error: "project_revision_changed",
+					});
+				}
+				await execution.step();
+				expect(calls).toEqual([]);
+				return;
+			}
 			await send("その内容で実装を始めてください");
 			await execution.step();
 			expect(calls).toEqual(["claude-code"]);
@@ -441,6 +574,52 @@ test.each([
 					projects.workflow.earlierCompletedRequest(db, continued),
 				),
 			).toBe(priorRequest.id);
+			const [reportChip] = routed
+				.resources("a")
+				.resources.filter(({ label }) => label === "完了報告");
+			expect(routed.resources("b").resources).toEqual(
+				expect.arrayContaining([planChip!, reportChip!]),
+			);
+			const reportTarget = parseResourceUri(reportChip!.uri)!.id;
+			expect(
+				store.read((db) =>
+					projectDocumentInTransaction(db, owner, reportTarget),
+				),
+			).toMatchObject({ kind: "report", body: priorReport.body });
+			const responses = "/api/conversations/b/resources";
+			const continuedResources = await app.request(responses, {
+				headers: auth,
+			});
+			expect(await continuedResources.json()).toMatchObject({
+				resources: expect.arrayContaining([planChip!, reportChip!]),
+			});
+			expect(await (await artifact(reportTarget)).json()).toMatchObject({
+				data: { body: priorReport.body },
+			});
+			const forgotten = await app.request(
+				`/api/projects/${detail.project.id}/sources/${priorRequest.inputId}`,
+				{
+					method: "DELETE",
+					headers: auth,
+				},
+			);
+			expect(forgotten.status).toBe(204);
+			expect(
+				await (await app.request(responses, { headers: auth })).json(),
+			).toEqual({ messages: [], resources: [] });
+			for (const chip of [planChip!, reportChip!]) {
+				expect((await resolve(chip.uri)).status).toBe(404);
+				const opened = await artifact(parseResourceUri(chip.uri)!.id);
+				expect(opened.status).toBe(404);
+				expect(await opened.json()).toEqual({ error: "target_not_found" });
+			}
+			expect(routed.resources("a").resources).toEqual([]);
+			expect(routed.resources("b").resources).toEqual([]);
+			for (const ref of [planTarget, reportTarget]) {
+				expect(
+					store.read((db) => projectDocumentInTransaction(db, owner, ref)),
+				).toBeNull();
+			}
 		} finally {
 			await execution.close();
 			await store.close();

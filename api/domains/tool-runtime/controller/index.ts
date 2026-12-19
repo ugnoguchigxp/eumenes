@@ -85,6 +85,7 @@ export function registerToolchainActions(app: Hono, service: ActionRequests) {
 	app.get(
 		"/api/toolchain-artifacts/:artifactRevisionId/sources/:source",
 		(c) => {
+			c.header("Cache-Control", "no-store");
 			const id = artifactRevisionId.safeParse(
 				c.req.param("artifactRevisionId"),
 			);

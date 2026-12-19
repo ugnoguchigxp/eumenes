@@ -302,7 +302,14 @@ export async function buildServices(
 		queue,
 	} = core;
 	const knowledge = buildKnowledgeService(core, config);
-	const projectHost = createProjectHost(config, store, inference, conversation);
+	let toolchainCapabilities: Capabilities | null = null;
+	const projectHost = createProjectHost(
+		config,
+		store,
+		inference,
+		conversation,
+		() => toolchainCapabilities,
+	);
 	const { projects } = projectHost;
 	const scheduler = createScheduler(store, queue);
 	const timers = createTimers(
@@ -331,7 +338,6 @@ export async function buildServices(
 	});
 	const { memory, stewardAssembly, steward, goals, world } =
 		buildMemoryAndCuration(config, core, continuity, embedder);
-	let toolchainCapabilities: Capabilities | null = null;
 	const workspace = buildWorkspaceServices(config, {
 		core,
 		image: () => media.image,
@@ -384,6 +390,7 @@ export async function buildServices(
 	});
 	works?.attachImage(media.image);
 	const resources = buildResources({
+		projects: true,
 		works: works?.service,
 		store,
 		markdown,

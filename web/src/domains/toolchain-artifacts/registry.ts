@@ -39,6 +39,7 @@ export type AdapterHostContext = {
 	drafts: Readonly<Record<string, DraftView>>;
 	/** Shows a message in the screen's notice bar (e.g. a live link failure the adapter observed). */
 	notify(message: string): void;
+	openResource?(uri: string): void;
 };
 
 type AdapterPhase =

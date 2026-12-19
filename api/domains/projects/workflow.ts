@@ -53,30 +53,29 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		linkRepairExecution: results.linkRepairExecution,
 		reserveRepairInTransaction: results.reserveRepair,
 		automaticAnswersInTransaction: results.automaticAnswers,
-		answer(owner: string, input: Parameters<typeof results.answerQuestion>[2]) {
-			return store.write((db) =>
-				results.answerQuestion(db, owner, input, now()),
-			);
-		},
-		cancel(
+		answerInTransaction: (
+			db: Database,
+			owner: string,
+			input: Parameters<typeof results.answerQuestion>[2],
+		) => results.answerQuestion(db, owner, input, now()),
+		cancelInTransaction(
+			db: Database,
 			owner: string,
 			input: Omit<Parameters<typeof results.answerQuestion>[2], "questionId">,
 			stop: (db: Database, projectId: string, requestId: string) => boolean,
 		) {
-			return store.write((db) => {
-				const request = rows.readRequest(db, input.projectId, input.requestId);
-				const reply = rows.message(db, owner, input.replyId);
-				if (
-					!request ||
-					!reply ||
-					reply.requestId !== request.id ||
-					reply.conversationId !== request.conversationId ||
-					input.conversationId !== request.conversationId ||
-					input.contactGeneration !== request.contactGeneration
-				)
-					return false;
-				return stop(db, request.projectId, request.id);
-			});
+			const request = rows.readRequest(db, input.projectId, input.requestId);
+			const reply = rows.message(db, owner, input.replyId);
+			if (
+				!request ||
+				!reply ||
+				reply.requestId !== request.id ||
+				reply.conversationId !== request.conversationId ||
+				input.conversationId !== request.conversationId ||
+				input.contactGeneration !== request.contactGeneration
+			)
+				return false;
+			return stop(db, request.projectId, request.id);
 		},
 		finishInTransaction(
 			db: Database,

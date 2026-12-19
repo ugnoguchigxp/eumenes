@@ -1,5 +1,8 @@
 import { createLibrary, defineComponent } from "./sdk";
-import { ProjectsWorkspaceView } from "./projects-components";
+import {
+	ProjectDocumentView,
+	ProjectsWorkspaceView,
+} from "./projects-components";
 import { type AppView, appViewLoaders } from "../../../apps/views";
 import {
 	SettingsSectionView,
@@ -235,6 +238,7 @@ const renderers = {
 	"ocr-media": OcrMediaView,
 	"ocr-panel": OcrPanelView,
 	"terminal-workspace": TerminalWorkspaceView,
+	"project-document": ProjectDocumentView,
 	"projects-workspace": ProjectsWorkspaceView,
 	"kanban-board": KanbanBoardView,
 	"activity-timeline": ActivityTimelineView,

@@ -43,6 +43,7 @@ import {
 	combineKindAdapters,
 	type ResourceKind,
 } from "../../domains/resources";
+import { createProjectDocumentResource } from "../../domains/projects";
 import type { ShellService } from "../../domains/shell";
 import { createUiCompositionResourceAdapter } from "../../domains/ui-compositions";
 import { createWebResearchResourceAdapter } from "../../domains/web-research";
@@ -61,6 +62,7 @@ const CONVERSATIONS = ["main"] as const;
  */
 export function buildResources(deps: {
 	works?: PrototypeService;
+	projects?: boolean;
 	retireUiCompositions?: boolean;
 	store: SqliteStore;
 	capabilities: Pick<
@@ -120,6 +122,7 @@ export function buildResources(deps: {
 			) as ResourceKind[],
 		adapters: [
 			...(deps.works ? [prototypeResource(deps.works)] : []),
+			...(deps.projects ? [createProjectDocumentResource(owner)] : []),
 			createImageResourceAdapter({ store }),
 			createImageVectorizationResourceAdapter(store),
 			track,

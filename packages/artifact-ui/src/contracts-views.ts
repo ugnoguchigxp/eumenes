@@ -220,6 +220,15 @@ export const viewRegistry = {
 			title,
 		}),
 	},
+	"project-document": {
+		name: "ProjectDocument",
+		label: "案件文書",
+		schema: z.strictObject({
+			view: z.literal("project-document"),
+			source,
+			title,
+		}),
+	},
 	"projects-workspace": {
 		name: "ProjectsWorkspace",
 		label: "開発プロジェクト",

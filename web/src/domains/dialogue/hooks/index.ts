@@ -23,6 +23,9 @@ export function invalidateDialogueViews(
 ) {
 	void cache.invalidateQueries({ queryKey: conversationKey(identity, id) });
 	void cache.invalidateQueries({ queryKey: runsKey(identity, id) });
+	void cache.invalidateQueries({
+		queryKey: [queryRoots.resources, identity, "conversation", id],
+	});
 }
 export function useRuns(client: DialogueClient, id: string) {
 	return useQuery({

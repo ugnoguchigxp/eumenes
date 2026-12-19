@@ -5,7 +5,14 @@ import {
 } from "../../domains/conversation/contracts";
 import type { DialogueService } from "../../domains/dialogue";
 import type { PublicSubmit, Run } from "../../domains/dialogue/contracts";
-import type { Projects } from "../../domains/projects";
+import {
+	projectOperations,
+	projectTurnGuard,
+	type ProjectToolOrigin,
+	type Projects,
+} from "../../domains/projects";
+import { PROJECTS_TOOLCHAIN_ID } from "./adapter";
+import type { createProjectToolDispatch } from "./toolchain";
 import { sha256Hex } from "../../infrastructure/digest";
 
 const key = z.string().min(1).max(80);
@@ -31,6 +38,7 @@ export const projectRouting = z.strictObject({
 export type ProjectRouting = z.infer<typeof projectRouting>;
 const storedRouting = projectRouting.extend({
 	questionId: z.uuid().optional(),
+	guard: projectTurnGuard.optional(),
 });
 type ProjectTurn = NonNullable<ReturnType<Projects["turns"]["read"]>>;
 type Context = ReturnType<Projects["turns"]["context"]>;
@@ -86,22 +94,7 @@ export function projectDialogue(
 	) => ReadonlyArray<{ role: string; text: string }>,
 	options: {
 		wake(): void;
-		answer?: (input: {
-			projectId: string;
-			requestId: string;
-			questionId: string;
-			replyId: string;
-			text: string;
-			conversationId: string;
-			contactGeneration: number;
-		}) => Promise<boolean>;
-		cancel?: (input: {
-			projectId: string;
-			requestId: string;
-			replyId: string;
-			conversationId: string;
-			contactGeneration: number;
-		}) => Promise<boolean>;
+		dispatch: ReturnType<typeof createProjectToolDispatch>;
 	},
 ) {
 	const owner = CONVERSATION_DEFAULT_PRINCIPAL;
@@ -111,25 +104,24 @@ export function projectDialogue(
 	>();
 	const conversationFlights = new Map<string, Promise<Run>>();
 	async function plan(
-		intakeId: string,
+		origin: ProjectToolOrigin,
 		projectId: string,
 		requestId: string,
 		signal: AbortSignal,
 	) {
 		try {
-			const planned = await projects.plan(owner, projectId, requestId, signal);
-			await projects.turns.respond(
+			await projects.plan(
 				owner,
-				intakeId,
-				planned.workspaceName
-					? `作業フォルダーは「${planned.workspaceName}」です。この計画で実装を始めていいですか？`
-					: "この計画で実装を始めていいですか？",
-				planned.version.id,
+				projectId,
+				requestId,
+				signal,
+				(db, _request, planned) =>
+					projects.tools.presentInTransaction(db, owner, origin, planned),
 			);
 		} catch (error) {
 			await projects.turns.respond(
 				owner,
-				intakeId,
+				origin.intakeId,
 				error instanceof Error && error.message === "project_folder_required"
 					? "要望を保存しました。プロジェクト画面で使うフォルダーを登録し、対象を選んでください。"
 					: error instanceof Error &&
@@ -143,10 +135,11 @@ export function projectDialogue(
 		input: PublicSubmit,
 		ordinary: DialogueService["submit"],
 	): Promise<Run> {
-		// These explicit toolchain and media submissions have their own established routing.
+		const explicitProject = input.toolchainId === PROJECTS_TOOLCHAIN_ID;
+		// Other pinned screens and ongoing specialists keep their own intake.
 		if (
 			!input.text ||
-			input.toolchainId ||
+			(input.toolchainId && !explicitProject) ||
 			(input.addressee &&
 				("screen" in input.addressee || input.addressee.sessionId))
 		)
@@ -159,7 +152,10 @@ export function projectDialogue(
 		const beforeGeneral = (
 			db: Parameters<Projects["turns"]["generalInTransaction"]>[0],
 		) => projects.turns.generalInTransaction(db, owner, input.requestId);
-		if (staged.route === "general") return ordinary(input, beforeGeneral);
+		if (staged.route === "general") {
+			if (explicitProject) throw unavailable();
+			return ordinary(input, beforeGeneral);
+		}
 		const replay = projects.turns.read(owner, input.requestId);
 		if (replay?.answer) return run(input.requestId, replay);
 		const signal = AbortSignal.timeout(110_000);
@@ -188,11 +184,11 @@ export function projectDialogue(
 					(value) => projectRouting.safeParse(value),
 					() => null,
 				);
-		if (!intent?.success || intent.data.action === "clarify")
-			throw unavailable();
+		if (!intent?.success) throw unavailable();
 		const choice = intent.data;
+		if (choice.action === "clarify") throw unavailable();
 		if (choice.action === "ordinary") {
-			if (replay) throw unavailable();
+			if (replay || explicitProject) throw unavailable();
 			return ordinary(input, beforeGeneral);
 		}
 		const target = pending.find(
@@ -217,9 +213,21 @@ export function projectDialogue(
 					? prior.data.questionId
 					: target?.question?.id
 				: undefined;
+		const attachments = !!(
+			input.attachmentIds?.length || input.fileIds?.length
+		);
 		const saved = await projects.settleProject(owner, input.requestId, {
-			action: { ...choice, questionId },
-			revise: choice.action === "revise",
+			action: attachments
+				? undefined
+				: {
+						...choice,
+						questionId,
+						guard: {
+							presentationId: target?.request.presentationId ?? null,
+							versionHash: target?.version?.hash ?? null,
+						},
+					},
+			revise: choice.action === "revise" && !attachments,
 			folderId:
 				choice.action === "new" || continuing ? selectedFolder : undefined,
 			projectId:
@@ -233,98 +241,35 @@ export function projectDialogue(
 			target.request.id !== saved.requestId
 		)
 			throw unavailable();
-		if (input.attachmentIds?.length || input.fileIds?.length) {
+		if (attachments) {
 			await projects.turns.respond(
 				owner,
 				input.requestId,
 				"要望は案件に保存しました。添付を扱える保護実行経路の確認が必要なため保留しています。",
 			);
-		} else if (
-			choice.action === "new" ||
-			continuing ||
-			choice.action === "revise"
-		) {
-			if (choice.action === "revise") options.wake();
-			await plan(input.requestId, saved.projectId, saved.requestId, signal);
-		} else if (choice.action === "status") {
-			const active = projects
-				.workspace(owner)
-				.active.filter((task) => task.requestId === saved.requestId);
-			await projects.turns.respond(
-				owner,
-				input.requestId,
-				active.length
-					? active.map((task) => `${task.label} · ${task.status}`).join("\n")
-					: "実行中のタスクはありません。計画と過去の結果はプロジェクトから確認できます。",
-			);
-		} else if (choice.action === "cancel") {
-			const stopped = await options.cancel?.({
-				projectId: saved.projectId,
-				requestId: saved.requestId,
-				replyId: saved.id,
-				conversationId: input.conversationId,
-				contactGeneration: target!.request.contactGeneration,
-			});
-			await projects.turns.respond(
-				owner,
-				input.requestId,
-				stopped
-					? "停止を依頼しました。作業場所は担当の停止を確認してから解放します。"
-					: "停止できる実行はありません。",
-			);
-			if (stopped) options.wake();
-		} else if (choice.action === "answer") {
-			const sent =
-				questionId &&
-				target?.question?.id === questionId &&
-				(await options.answer?.({
-					projectId: saved.projectId,
-					requestId: saved.requestId,
-					questionId,
-					replyId: saved.id,
-					text: saved.text,
-					conversationId: input.conversationId,
-					contactGeneration: target!.request.contactGeneration,
-				}));
-			await projects.turns.respond(
-				owner,
-				input.requestId,
-				sent
-					? "回答を担当に渡すために受け付けました。"
-					: "回答を送れる有効な質問がありません。",
-			);
-			if (sent) options.wake();
 		} else {
-			const current = target!;
-			if (
-				!current.version ||
-				!current.request.presentationId ||
-				(choice.action !== "approve" &&
-					choice.action !== "decline" &&
-					choice.action !== "hold")
-			)
-				throw unavailable();
+			const origin = {
+				intakeId: input.requestId,
+				messageId: saved.id,
+				conversationId: input.conversationId,
+			};
+			const operation = projectOperations[choice.action];
 			try {
-				const result = await projects.decide(owner, {
-					operationId: input.requestId,
-					projectId: saved.projectId,
-					requestId: saved.requestId,
-					presentationId: current.request.presentationId,
-					versionHash: current.version.hash,
-					conversationId: input.conversationId,
-					contactGeneration: current.request.contactGeneration,
-					replyId: saved.id,
-					decision: choice.action,
-					delegations: choice.delegations,
-				});
-				await projects.turns.respond(
-					owner,
-					input.requestId,
-					result.executionRef
-						? "了承を記録し、実装を受け付けました。"
-						: "実装を開始せず、判断を保存しました。",
-				);
-				if (result.executionRef) options.wake();
+				const result = await options.dispatch(operation, origin);
+				if (
+					result.state === "planning" &&
+					result.projectId &&
+					result.requestId
+				) {
+					if (choice.action === "revise") options.wake();
+					await plan(origin, result.projectId, result.requestId, signal);
+				}
+				if (
+					result.state === "approved" ||
+					result.state === "answered" ||
+					result.state === "cancelled"
+				)
+					options.wake();
 			} catch (error) {
 				if (
 					!(error instanceof Error) ||
@@ -372,6 +317,7 @@ export function projectDialogue(
 				.list(owner, conversationId)
 				.map(({ id, ...turn }) => run(id, turn));
 		},
+		resources: (id: string) => projects.documents(owner, id),
 		display: (conversation: Conversation) =>
 			projectDisplay(projects, owner, conversation),
 	};
@@ -404,7 +350,10 @@ function projectDisplay(
 			projectId: report.projectId,
 			requestId: report.requestId,
 			conversationId: report.conversationId,
-			text: report.body,
+			text:
+				report.status === "completed"
+					? "作業が完了しました。完了報告を開けます。"
+					: "作業報告を保存しました。報告と残件を確認できます。",
 			role: "assistant",
 			createdAt: report.createdAt,
 			runId: null,

@@ -1,4 +1,6 @@
 import { Button } from "@eumenes/design-system";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryRoots } from "../../queryKeys";
 import { useState } from "react";
 import type { EumenesClient } from "../../../../client";
 
@@ -13,6 +15,7 @@ export function ProjectSources({
 	disabled: boolean;
 	manage(operation: () => Promise<void>): Promise<boolean>;
 }) {
+	const cache = useQueryClient();
 	const [confirmation, setConfirmation] = useState<{
 		label: string;
 		run(): Promise<void>;
@@ -79,7 +82,20 @@ export function ProjectSources({
 					<Button
 						disabled={disabled}
 						onClick={() =>
-							void manage(confirmation.run).then((ok) => {
+							void manage(async () => {
+								await confirmation.run();
+								await Promise.all(
+									[
+										queryRoots.projectDocuments,
+										queryRoots.resources,
+										queryRoots.conversation,
+									].map((root) =>
+										cache.invalidateQueries({
+											queryKey: [root, client.identity],
+										}),
+									),
+								);
+							}).then((ok) => {
 								if (ok) setConfirmation(null);
 							})
 						}

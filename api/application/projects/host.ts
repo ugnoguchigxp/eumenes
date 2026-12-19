@@ -3,6 +3,8 @@ import {
 	CONVERSATION_DEFAULT_PRINCIPAL,
 	type ConversationService,
 } from "../../domains/conversation";
+import type { Capabilities } from "../../domains/capabilities";
+import { createProjectToolDispatch } from "./toolchain";
 import type { Config } from "../../infrastructure/config";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { projectDialogue } from "./dialogue";
@@ -16,6 +18,7 @@ export function createProjectHost(
 	store: SqliteStore,
 	inference: ProjectControl,
 	conversation: ConversationService,
+	capabilities: () => Capabilities | null,
 ) {
 	const output = createProjectOutput();
 	const folderHost = projectFolderHost(config, process.cwd());
@@ -47,14 +50,7 @@ export function createProjectHost(
 		(id) => conversation.get(id).messages.slice(-4),
 		{
 			wake: execution.wake,
-			answer: (input) =>
-				projects.workflow.answer(CONVERSATION_DEFAULT_PRINCIPAL, input),
-			cancel: (input) =>
-				projects.workflow.cancel(
-					CONVERSATION_DEFAULT_PRINCIPAL,
-					input,
-					execution.port.cancelInTransaction!,
-				),
+			dispatch: createProjectToolDispatch(store, projects, capabilities),
 		},
 	);
 	return {

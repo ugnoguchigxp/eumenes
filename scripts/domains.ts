@@ -659,7 +659,7 @@ export const domains = {
 		backend: "api/domains/projects",
 		web: "web/src/domains/projects",
 		components: null,
-		depends: { api: [], web: [], test: [] },
+		depends: { api: ["resources"], web: ["resources"], test: [] },
 	},
 	"development-supervision": {
 		tier: 3,

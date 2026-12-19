@@ -73,7 +73,7 @@
 | `scheduler` | 1 | `api/domains/scheduler/index.ts` | `web/src/domains/scheduler/` | なし | `queue` | なし | なし |
 | `timers` | 2 | `api/domains/timers/index.ts` | `web/src/domains/timers/` | `web/src/components/domains/timers/` | `queue`、`scheduler` | なし | なし |
 | `pursuit` | 3 | `api/domains/pursuit/index.ts` | なし | なし | `capabilities`、`resources`、`tool-runtime` | なし | なし |
-| `projects` | 3 | `api/domains/projects/index.ts` | `web/src/domains/projects/index.tsx` | なし | なし | なし | なし |
+| `projects` | 3 | `api/domains/projects/index.ts` | `web/src/domains/projects/index.tsx` | なし | `resources` | `resources` | なし |
 | `development-supervision` | 3 | `api/domains/development-supervision/index.ts` | なし | なし | `capabilities`、`inference`、`queue`、`tool-runtime` | なし | なし |
 | `claude-code` | 3 | `api/domains/claude-code/index.ts` | なし | なし | `capabilities`、`coding`、`inference`、`queue`、`tool-runtime` | なし | なし |
 | `web-note` | 3 | `api/domains/web-note/index.ts` | なし | なし | `capabilities`、`queue`、`tool-runtime` | なし | なし |

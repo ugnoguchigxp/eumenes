@@ -18,6 +18,7 @@ import { appBackends } from "../apps/server";
 
 const BACKENDS = [
 	"docling",
+	"projects",
 	...appBackends,
 	"markdown",
 	"task-execution",

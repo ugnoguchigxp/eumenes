@@ -29,9 +29,11 @@ const humanError = (err: unknown) =>
 export function ProjectWorkspace({
 	client,
 	conversationId,
+	openResource,
 }: {
 	client: EumenesClient;
 	conversationId: string;
+	openResource?(uri: string): void;
 }) {
 	const [query, setQuery] = useState("");
 	const [folderId, setFolderId] = useState<string | null>(null);
@@ -232,7 +234,7 @@ export function ProjectWorkspace({
 			{projectId && detail.isError && (
 				<p role="alert">プロジェクトを取得できません。</p>
 			)}
-			{detail.data && (
+			{detail.data && !detail.isError && (
 				<section aria-label="選択中のプロジェクト">
 					<h2>{detail.data.project.title}</h2>
 					<ProjectFolderLinks
@@ -281,7 +283,7 @@ export function ProjectWorkspace({
 							}, "履歴を更新しました。")
 						}
 					/>
-					<ProjectHistory detail={detail.data} />
+					<ProjectHistory detail={detail.data} openResource={openResource} />
 					{latest && detail.data.available.planner && (
 						<Button
 							variant="secondary"

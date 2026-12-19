@@ -23,6 +23,7 @@ import { offlineBundleHost } from "./toolchain-adapters";
 
 const backends = new Set([
 	"development-supervision",
+	"projects",
 	"docling",
 	...appBackends,
 	"web",

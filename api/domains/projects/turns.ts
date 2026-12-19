@@ -11,6 +11,35 @@ export function createProjectTurns(store: ProjectStore, now: () => number) {
 		const input = rows.message(db, owner, receipt.messageId);
 		return input ? { input, answer: rows.response(db, owner, inputId) } : null;
 	}
+	function respondInTransaction(
+		db: Database,
+		owner: string,
+		inputId: string,
+		text: string,
+		versionId?: string,
+	) {
+		const turn = read(db, owner, inputId);
+		if (!turn) throw new Error("project_not_found");
+		if (turn.answer) return turn.answer;
+		const request = rows.readRequest(
+			db,
+			turn.input.projectId,
+			turn.input.requestId,
+		);
+		if (!request || request.conversationId !== turn.input.conversationId)
+			throw new Error("project_revision_changed");
+		const message: ProjectMessage = {
+			...turn.input,
+			id: crypto.randomUUID(),
+			role: "assistant",
+			text: text.slice(0, 16_000),
+			createdAt: new Date(now()).toISOString(),
+		};
+		rows.sendResponse(db, owner, inputId, message);
+		if (versionId) rows.linkMessageDocument(db, message, versionId);
+		return message;
+	}
+
 	return {
 		context(owner: string, conversationId: string) {
 			return store.read((db) =>
@@ -44,34 +73,16 @@ export function createProjectTurns(store: ProjectStore, now: () => number) {
 				}),
 			);
 		},
-		async respond(
+		readInTransaction: read,
+		respondInTransaction,
+		respond: (
 			owner: string,
 			inputId: string,
 			text: string,
 			versionId?: string,
-		) {
-			return store.write((db) => {
-				const turn = read(db, owner, inputId);
-				if (!turn) throw new Error("project_not_found");
-				if (turn.answer) return turn.answer;
-				const request = rows.readRequest(
-					db,
-					turn.input.projectId,
-					turn.input.requestId,
-				);
-				if (!request || request.conversationId !== turn.input.conversationId)
-					throw new Error("project_revision_changed");
-				const message: ProjectMessage = {
-					...turn.input,
-					id: crypto.randomUUID(),
-					role: "assistant",
-					text: text.slice(0, 16_000),
-					createdAt: new Date(now()).toISOString(),
-				};
-				rows.sendResponse(db, owner, inputId, message);
-				if (versionId) rows.linkMessageDocument(db, message, versionId);
-				return message;
-			});
-		},
+		) =>
+			store.write((db) =>
+				respondInTransaction(db, owner, inputId, text, versionId),
+			),
 	};
 }

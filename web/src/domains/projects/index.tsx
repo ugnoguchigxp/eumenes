@@ -4,7 +4,13 @@ import { ProjectWorkspace } from "./workspace";
 
 export const projectsWebAdapter: WebArtifactAdapter = {
 	adapterRef: "adapter:projects@1",
-	useArtifact({ client, artifact, conversationId = "main", visible }) {
+	useArtifact({
+		client,
+		artifact,
+		conversationId = "main",
+		visible,
+		openResource,
+	}) {
 		const source = artifact.sourceBindings[0]?.source ?? "projects";
 		const render = useCallback(
 			() =>
@@ -13,9 +19,10 @@ export const projectsWebAdapter: WebArtifactAdapter = {
 						key={conversationId}
 						client={client}
 						conversationId={conversationId}
+						openResource={openResource}
 					/>
 				),
-			[client, conversationId, visible],
+			[client, conversationId, visible, openResource],
 		);
 		return {
 			phase: { kind: "ready" },
@@ -31,3 +38,5 @@ export const projectsWebAdapter: WebArtifactAdapter = {
 		};
 	},
 };
+
+export { projectDocumentsWebAdapter } from "./document";
