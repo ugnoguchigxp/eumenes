@@ -6,11 +6,14 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { EumenesClient } from "../../../../client";
 import { ProjectWorkspace } from "./workspace";
 
 afterEach(cleanup);
+beforeAll(() => {
+	Element.prototype.scrollIntoView ??= () => {};
+});
 
 test("the CLI screen replaces the list and restores the folder, scroll and focus on return", async () => {
 	const projectId = "a-project";
@@ -96,10 +99,12 @@ test("the CLI screen replaces the list and restores the folder, scroll and focus
 	expect(
 		await screen.findByRole("button", { name: /他のタスク/ }),
 	).toBeTruthy();
-	const folder = screen.getByRole("combobox", {
-		name: "作業フォルダー",
-	}) as HTMLSelectElement;
-	fireEvent.change(folder, { target: { value: "folder-a" } });
+	const folder = screen.getByRole("combobox", { name: "作業フォルダー" });
+	const selectFolder = async (name: string) => {
+		fireEvent.keyDown(folder, { key: "ArrowDown" });
+		fireEvent.click(await screen.findByRole("option", { name }));
+	};
+	await selectFolder("履歴フォルダー");
 	expect(screen.queryByRole("button", { name: /他のタスク/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: "他の案件" })).toBeNull();
 	const list = container.querySelector<HTMLElement>(".projects-list-scroll")!;
@@ -120,7 +125,7 @@ test("the CLI screen replaces the list and restores the folder, scroll and focus
 	expect(await screen.findByText("FIRST_ONLY")).toBeTruthy();
 	list.scrollTop = 0;
 	fireEvent.click(back);
-	expect(folder.value).toBe("folder-a");
+	expect(folder.textContent).toBe("履歴フォルダー");
 	expect(list.scrollTop).toBe(240);
 	expect(document.activeElement).toBe(first);
 	expect(screen.queryByText("FIRST_ONLY")).toBeNull();
@@ -161,8 +166,8 @@ test("the CLI screen replaces the list and restores the folder, scroll and focus
 	expect(screen.getByRole("region", { name: "CLI表示" })).toBeTruthy();
 	fireEvent.click(screen.getByRole("button", { name: "一覧に戻る" }));
 	expect(document.activeElement).toBe(list);
-	expect(folder.value).toBe("folder-a");
+	expect(folder.textContent).toBe("履歴フォルダー");
 	expect(screen.queryByRole("button", { name: /Codex CLI/ })).toBeNull();
-	fireEvent.change(folder, { target: { value: "folder-b" } });
+	await selectFolder("別のフォルダー");
 	expect(screen.getByRole("button", { name: /他のタスク/ })).toBeTruthy();
 });

@@ -6,6 +6,7 @@ import { readProject } from "./repository";
 type Folder = { id: string; name: string; root: string; identity: string };
 type Link = { projectId: string; folderId: string; isDefault: number };
 export type ProjectFolderHost = {
+	choose?(signal: AbortSignal): Promise<string | null>;
 	inspect(root: string): Omit<Folder, "id">;
 	current(folder: Folder): boolean;
 };
@@ -86,9 +87,30 @@ export function createProjectFolders(
 		root,
 		available: host?.current({ id, name, root, identity }) ?? false,
 	});
+	let browsing = false;
 	return {
+		async browse(signal: AbortSignal) {
+			if (!host?.choose) throw new Error("project_folder_browse_unsupported");
+			if (browsing) throw new Error("project_folder_browse_busy");
+			if (signal.aborted) return { path: null };
+			browsing = true;
+			try {
+				const chosen = await host.choose(signal).catch(() => {
+					throw new Error("project_folder_browse_failed");
+				});
+				return {
+					path:
+						signal.aborted || chosen === null
+							? null
+							: host.inspect(chosen).root,
+				};
+			} finally {
+				browsing = false;
+			}
+		},
 		view(db: Database, owner: string) {
 			return {
+				canBrowseFolders: Boolean(host?.choose),
 				folders: folders(db, owner).map(publicFolder),
 				folderLinks: links(db, owner).map((link) => ({
 					...link,

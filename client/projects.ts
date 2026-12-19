@@ -86,6 +86,7 @@ export function projectsClient(transport: Transport) {
 						active: z.array(task),
 						folders: z.array(projectFolder).default([]),
 						folderLinks: z.array(projectFolderLink).default([]),
+						canBrowseFolders: z.boolean().default(false),
 						plannerAvailable: z.boolean(),
 					}),
 					`/api/projects?${new URLSearchParams({ q: query })}`,
@@ -117,6 +118,13 @@ export function projectsClient(transport: Transport) {
 				),
 			submit: (input: z.input<typeof intakeInput>) =>
 				callJson(transport, message, "/api/projects/intake", json(input)),
+			browseFolder: () =>
+				callJson(
+					transport,
+					z.object({ path: z.string().nullable() }),
+					"/api/projects/folders/browse",
+					{ method: "POST" },
+				),
 			registerFolder: (input: z.input<typeof folderRegistration>) =>
 				callJson(
 					transport,

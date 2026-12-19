@@ -12,6 +12,7 @@ import {
 	ProjectFolderLinks,
 	ProjectToolbar,
 	type ProjectTools,
+	type ProjectFolderBrowser,
 } from "./folders";
 import "./workspace.css";
 
@@ -109,10 +110,12 @@ export function ProjectWorkspace({
 	client,
 	conversationId,
 	openResource,
+	folderBrowser,
 }: {
 	client: EumenesClient;
 	conversationId: string;
 	openResource?(uri: string): void;
+	folderBrowser?: ProjectFolderBrowser;
 }) {
 	const [query, setQuery] = useState("");
 	const [folderId, setFolderId] = useState<string | null>(null);
@@ -258,6 +261,9 @@ export function ProjectWorkspace({
 					{tools === "folders" && (
 						<ProjectFolders
 							folder={folder}
+							browser={
+								workspace.data?.canBrowseFolders ? folderBrowser : undefined
+							}
 							disabled={pending}
 							register={(root) =>
 								manageFolder(async () => {

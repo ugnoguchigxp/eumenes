@@ -1,3 +1,4 @@
+import { Button } from "@eumenes/design-system";
 import type { ActiveTask } from "../../../../api/domains/projects/contracts";
 
 export type ProjectExecution = ActiveTask & { executionId: string };
@@ -30,7 +31,9 @@ export function ProjectTasks({
 				<ul className="projects-task-list">
 					{tasks.map((task) => (
 						<li key={`${task.requestId}:${task.taskId}`}>
-							<button
+							<Button
+								variant="ghost"
+								size="sm"
 								type="button"
 								className="projects-task-row"
 								title={`${task.projectTitle} · ${task.label} · ${projectAssignee[task.assignee]}`}
@@ -45,9 +48,11 @@ export function ProjectTasks({
 									}
 								}}
 							>
-								<span className="projects-task-title">{task.label}</span>
-								<span className="projects-task-status">{task.status}</span>
-							</button>
+								<span className="projects-task-content">
+									<span className="projects-task-title">{task.label}</span>
+									<span className="projects-task-status">{task.status}</span>
+								</span>
+							</Button>
 						</li>
 					))}
 				</ul>

@@ -32,29 +32,11 @@
 	border-bottom: 1px solid var(--border);
 }
 
-.projects-toolbar select {
+.projects-folder-select {
+	width: auto;
 	min-width: 0;
 	max-width: min(100%, 16rem);
 	margin-inline-end: auto;
-}
-
-.projects-toolbar select:focus-visible,
-.projects-task-row:focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: -2px;
-}
-
-.projects-toolbar select,
-.projects-task-row {
-	color: var(--foreground);
-	background: var(--background);
-	font: inherit;
-}
-
-.projects-toolbar select {
-	padding: 0.25rem 0.5rem;
-	border: 1px solid var(--border);
-	border-radius: 0.35rem;
 }
 
 .projects-list-scroll,
@@ -73,26 +55,22 @@
 	list-style: none;
 }
 
-.projects-task-row {
+.projects-task-list .projects-task-row {
+	display: block;
+	width: 100%;
+	min-height: 2.15rem;
+	padding: 0.25rem 0.75rem;
+	border-radius: 0;
+	border-bottom: 1px solid var(--border);
+	text-align: start;
+}
+
+.projects-task-content {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 0.75rem;
 	width: 100%;
-	min-height: 2.15rem;
-	padding: 0.25rem 0.75rem;
-	border: 0;
-	border-bottom: 1px solid var(--border);
-	text-align: start;
-	cursor: pointer;
-}
-
-.projects-task-row:not(:disabled):hover {
-	background: var(--accent);
-}
-
-.projects-task-row:disabled {
-	cursor: default;
 }
 
 .projects-task-title,
@@ -182,10 +160,15 @@
 	overflow-wrap: anywhere;
 }
 
-.projects-folders input {
-	display: block;
-	width: min(100%, 26rem);
+.projects-folder-path {
+	display: flex;
+	gap: 0.5rem;
+	max-width: 34rem;
 	margin-block: 0.25rem 0.5rem;
+}
+
+.projects-folder-path input {
+	min-width: 0;
 }
 
 .projects-document {

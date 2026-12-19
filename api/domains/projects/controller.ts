@@ -37,6 +37,9 @@ export function registerProjects(app: Hono, projects: Projects, owner: string) {
 		if (!input.ok) return input.response;
 		return c.json(await projects.folders.register(owner, input.data), 201);
 	});
+	app.post("/api/projects/folders/browse", async (c) =>
+		c.json(await projects.folders.browse(c.req.raw.signal)),
+	);
 	app.delete("/api/projects/folders/:folderId", async (c) => {
 		await projects.folders.retire(
 			owner,

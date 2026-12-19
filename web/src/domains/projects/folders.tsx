@@ -1,11 +1,27 @@
-import { Button } from "@eumenes/design-system";
-import { useState } from "react";
+import {
+	Button,
+	Input,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@eumenes/design-system";
+import { useId, useState } from "react";
 import type { EumenesClient } from "../../../../client";
 
 type Workspace = Awaited<ReturnType<EumenesClient["projects"]["workspace"]>>;
 type Folder = Workspace["folders"][number];
 
 export type ProjectTools = "folders" | "history";
+export type ProjectFolderBrowser = {
+	path: string;
+	change(path: string): void;
+	choose(): void;
+	pending: boolean;
+	message: string;
+};
+const allFolders = "all";
 
 export function ProjectToolbar({
 	folders,
@@ -24,20 +40,28 @@ export function ProjectToolbar({
 }) {
 	return (
 		<div className="projects-toolbar">
-			<select
-				aria-label="作業フォルダー"
-				value={folder?.id ?? ""}
+			<Select
+				value={folder?.id ?? allFolders}
 				disabled={disabled}
-				onChange={(event) => open(event.currentTarget.value || null)}
+				onValueChange={(value) => open(value === allFolders ? null : value)}
 			>
-				<option value="">すべてのプロジェクト</option>
-				{folders.map((item) => (
-					<option key={item.id} value={item.id} title={item.root}>
-						{item.name}
-						{item.available ? "" : "（利用不可）"}
-					</option>
-				))}
-			</select>
+				<SelectTrigger
+					aria-label="作業フォルダー"
+					size="sm"
+					className="projects-folder-select"
+				>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value={allFolders}>すべてのプロジェクト</SelectItem>
+					{folders.map((item) => (
+						<SelectItem key={item.id} value={item.id} title={item.root}>
+							{item.name}
+							{item.available ? "" : "（利用不可）"}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 			<Button
 				type="button"
 				variant="ghost"
@@ -63,15 +87,21 @@ export function ProjectToolbar({
 export function ProjectFolders({
 	folder,
 	disabled,
+	browser,
 	register,
 	retire,
 }: {
 	folder?: Folder;
 	disabled: boolean;
+	browser?: ProjectFolderBrowser;
 	register(root: string): Promise<boolean>;
 	retire(id: string): void;
 }) {
-	const [path, setPath] = useState("");
+	const [typedPath, setTypedPath] = useState("");
+	const path = browser?.path ?? typedPath;
+	const changePath = browser?.change ?? setTypedPath;
+	const pathId = useId();
+	const busy = disabled || !!browser?.pending;
 	return (
 		<section aria-label="プロジェクトフォルダー" className="projects-folders">
 			{folder && (
@@ -89,20 +119,35 @@ export function ProjectFolders({
 			<form
 				onSubmit={async (event) => {
 					event.preventDefault();
-					if (path.trim() && (await register(path.trim()))) setPath("");
+					if (!busy && path.trim() && (await register(path.trim())))
+						changePath("");
 				}}
 			>
-				<label>
-					Git リポジトリの絶対パス
-					<input
+				<label htmlFor={pathId}>Git リポジトリの絶対パス</label>
+				<div className="projects-folder-path">
+					<Input
+						id={pathId}
 						type="text"
 						value={path}
-						disabled={disabled}
-						onChange={(event) => setPath(event.target.value)}
+						disabled={busy}
+						onChange={(event) => changePath(event.target.value)}
 						maxLength={4096}
 					/>
-				</label>
-				<Button type="submit" disabled={disabled || !path.trim()}>
+					{browser && (
+						<Button
+							type="button"
+							variant="outline"
+							aria-label="参照…"
+							disabled={busy}
+							loading={browser.pending}
+							onClick={browser.choose}
+						>
+							参照…
+						</Button>
+					)}
+				</div>
+				{browser?.message && <p role="alert">{browser.message}</p>}
+				<Button type="submit" disabled={busy || !path.trim()}>
 					登録して開く
 				</Button>
 			</form>
@@ -169,21 +214,26 @@ export function ProjectFolderLinks({
 						setAddition("");
 					}}
 				>
-					<label>
-						フォルダーを追加
-						<select
-							value={addition}
-							onChange={(event) => setAddition(event.target.value)}
-							disabled={disabled}
+					<Select
+						value={addition}
+						onValueChange={setAddition}
+						disabled={disabled}
+					>
+						<SelectTrigger
+							aria-label="フォルダーを追加"
+							size="sm"
+							className="projects-folder-select"
 						>
-							<option value="">選択してください</option>
+							<SelectValue placeholder="フォルダーを追加" />
+						</SelectTrigger>
+						<SelectContent>
 							{choices.map(({ id, name }) => (
-								<option key={id} value={id}>
+								<SelectItem key={id} value={id}>
 									{name}
-								</option>
+								</SelectItem>
 							))}
-						</select>
-					</label>
+						</SelectContent>
+					</Select>
 					<Button type="submit" disabled={!addition || disabled}>
 						追加
 					</Button>

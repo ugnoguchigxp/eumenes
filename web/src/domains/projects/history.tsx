@@ -1,4 +1,4 @@
-import { Button } from "@eumenes/design-system";
+import { Button, Input, Textarea } from "@eumenes/design-system";
 import {
 	PROJECT_DOCUMENT_KIND,
 	projectDocumentTarget,
@@ -85,7 +85,7 @@ export function ProjectList({
 			<h2>プロジェクト履歴</h2>
 			<label>
 				検索{" "}
-				<input
+				<Input
 					type="search"
 					value={query}
 					maxLength={120}
@@ -139,7 +139,7 @@ export function ProjectRequestForm({
 		>
 			<label>
 				{existing ? "このプロジェクトの続き" : "作りたいもの"}
-				<textarea
+				<Textarea
 					rows={4}
 					value={text}
 					maxLength={4000}

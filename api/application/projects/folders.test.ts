@@ -45,7 +45,17 @@ test("folder registration binds a canonical external repository and survives app
 	const alias = join(workspace, "alias");
 	mkdirSync(data);
 	const dbPath = join(data, "state.sqlite");
-	const folderHost = projectFolderHost({ dbPath, env: {} }, process.cwd());
+	const releasePicker = Promise.withResolvers<string | null>();
+	const pickerOpened = Promise.withResolvers<void>();
+	const choices = [null, data, alias];
+	const folderHost = {
+		...projectFolderHost({ dbPath, env: {} }, process.cwd()),
+		async choose() {
+			if (choices.length > 0) return choices.shift() ?? null;
+			pickerOpened.resolve();
+			return releasePicker.promise;
+		},
+	};
 	try {
 		repository(first);
 		repository(second);
@@ -107,8 +117,25 @@ test("folder registration binds a canonical external repository and survives app
 			expect(
 				(await req("/api/projects/folders", "POST", { root: data })).status,
 			).toBe(422);
+			const browse = "/api/projects/folders/browse";
+			expect((await app.request(browse, { method: "POST" })).status).toBe(401);
+			expect(await (await req("/api/projects")).json()).toMatchObject({
+				folders: [],
+				canBrowseFolders: true,
+			});
+			expect(await (await req(browse, "POST")).json()).toEqual({ path: null });
+			expect((await req(browse, "POST")).status).toBe(422);
+			const selected = await (await req(browse, "POST")).json();
+			expect(selected).toEqual({ path: folderHost.inspect(first).root });
+			expect(create().workspace(owner).folders).toEqual([]);
+			const pendingPicker = req(browse, "POST");
+			await pickerOpened.promise;
+			const concurrent = await req(browse, "POST");
+			releasePicker.resolve(null);
+			expect(concurrent.status).toBe(409);
+			expect(await (await pendingPicker).json()).toEqual({ path: null });
 			const registered = await req("/api/projects/folders", "POST", {
-				root: alias,
+				root: selected.path,
 				name: "First",
 			});
 			expect(registered.status).toBe(201);

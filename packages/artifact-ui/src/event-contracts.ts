@@ -7,6 +7,7 @@ export type ArtifactEvent = {
 	source: string;
 	revision: number;
 	action:
+		| "projects-browse-folder"
 		| "markdown-files"
 		| "markdown-manage"
 		| "markdown-check"

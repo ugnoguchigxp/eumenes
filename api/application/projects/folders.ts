@@ -11,6 +11,7 @@ import {
 } from "node:path";
 import type { ProjectFolderHost } from "../../domains/projects";
 import type { Config } from "../../infrastructure/config";
+import { createNativePathPicker } from "../../infrastructure/native-path-picker";
 
 function overlaps(a: string, b: string) {
 	const contains = (left: string, right: string) => {
@@ -62,6 +63,10 @@ export function projectFolderHost(
 		};
 	}
 	return {
+		choose: createNativePathPicker(
+			"folder",
+			"作業する Git リポジトリのフォルダーを選んでください",
+		),
 		protect(roots) {
 			protectedRoots.push(...roots.map(physical));
 		},
