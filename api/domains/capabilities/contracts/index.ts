@@ -6,6 +6,7 @@ export { recognitionCommand };
 import { drawingRequest, drawingPlan } from "./excalidraw";
 export { drawingRequest, drawingPlan };
 import { z } from "zod";
+import { dateTimeWithOffset } from "../../../infrastructure/iso-date-time";
 import { vectorizeImage } from "./image";
 import { collaborationInputs } from "./collaboration";
 import { appReviewInput } from "./review";
@@ -157,8 +158,8 @@ const historyInput = z
 const historySearch = z
 	.object({
 		query: z.string().trim().max(200).default(""),
-		from: z.string().datetime({ offset: true }).optional(),
-		until: z.string().datetime({ offset: true }).optional(),
+		from: dateTimeWithOffset.optional(),
+		until: dateTimeWithOffset.optional(),
 		speaker: z.enum(["user", "assistant"]).optional(),
 		cursor: z.string().uuid().optional(),
 		limit: z.number().int().min(1).max(20).default(10),

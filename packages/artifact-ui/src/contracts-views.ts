@@ -5,6 +5,21 @@ import { computeViewRegistry } from "./compute-contracts";
 import { type AppView, appViews } from "../../../apps/views";
 
 export const title = z.string().max(480).optional();
+// Keep heading validation on the same UTF-16 length as the composition repair.
+const maxHeadingLength = 120;
+const heading = z
+	.string()
+	.min(1)
+	.superRefine((value, ctx) => {
+		if (value.length > maxHeadingLength)
+			ctx.addIssue({
+				code: "too_big",
+				origin: "string",
+				maximum: maxHeadingLength,
+				inclusive: true,
+			});
+	})
+	.meta({ maxLength: maxHeadingLength });
 const emphases = ["normal", "strong", "muted"] as const;
 export const source = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 export const field = z
@@ -157,7 +172,7 @@ export const viewRegistry = {
 		schema: z.strictObject({
 			view: z.literal("text-block"),
 			source: z.never().optional(),
-			title: z.string().min(1).max(120),
+			title: heading,
 			body: z.string().max(2000).optional(),
 			emphasis: z.enum(emphases).optional(),
 		}),
@@ -168,7 +183,7 @@ export const viewRegistry = {
 		schema: z.strictObject({
 			view: z.literal("info-card"),
 			source: z.never().optional(),
-			title: z.string().min(1).max(120),
+			title: heading,
 			body: z.string().max(1000),
 		}),
 	},

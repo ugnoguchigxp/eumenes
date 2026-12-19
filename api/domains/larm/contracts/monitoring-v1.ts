@@ -1,16 +1,15 @@
 /** LARM canonical contract, 2026-10-18. Source: packages/core/src/monitoring.ts.
- * Source SHA-256: e6ba6f526213592cefe348b6cf73b85217666b994b8ccfa9c6a6ba1a926a47ed. Only formatting and a JSON Schema lint comment changed.
+ * Source SHA-256: e6ba6f526213592cefe348b6cf73b85217666b994b8ccfa9c6a6ba1a926a47ed.
+ * The timestamp validator preserves the published v1 schema across Zod releases.
  * Producer helpers after monitoringContractJsonSchema are not imported. */
 import { z } from "zod";
+import { utcDateTime } from "../../../infrastructure/iso-date-time";
 
 export const MONITORING_VERSION = "larm-monitoring.v1" as const;
 export const monitoringIdSchema = z
 	.string()
 	.regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,191}$/);
-const time = z
-	.string()
-	.datetime()
-	.regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+const time = utcDateTime.regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const monitoringIntervalSchema = z

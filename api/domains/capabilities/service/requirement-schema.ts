@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { utcDateTimePattern } from "../../../infrastructure/iso-date-time";
 import { ValidationFailure } from "../../../infrastructure/validation-log";
 import { bytes, type JsonSchema } from "../contracts";
 const types = [
@@ -163,6 +164,11 @@ export function validateRequirementSchema(schema: JsonSchema) {
 			);
 		if (typed.type === "array")
 			typed.items = conversion(typed.items as JsonSchema);
+		// Requirement values use UTC, with optional seconds. Only this host-authored pattern enters conversion.
+		if (typed.type === "string" && typed.format === "date-time") {
+			delete typed.format;
+			typed.pattern = utcDateTimePattern.source;
+		}
 		return values === undefined ? typed : { allOf: [typed, { enum: values }] };
 	}
 	try {

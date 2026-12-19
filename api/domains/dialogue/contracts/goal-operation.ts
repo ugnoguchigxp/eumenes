@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateTimeWithOffset } from "../../../infrastructure/iso-date-time";
 
 /**
  * An operation on the registered goals (the agenda's ten slots), decoded from the `memory` tool
@@ -43,7 +44,7 @@ export const goalFields = z
 		slot: z.number().int().min(1).max(10).optional(),
 		/** What is to be reached and how it is known to be reached (`register`, `revise`). */
 		desiredState: desiredState.optional(),
-		deadline: z.iso.datetime({ offset: true }).optional(),
+		deadline: dateTimeWithOffset.optional(),
 		priority: z.number().int().min(0).max(100).optional(),
 		/** The design note the user was shown (`goal-design-…`), for `authorize_mock`. */
 		design: z.string().trim().min(1).max(160).optional(),

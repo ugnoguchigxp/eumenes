@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateTimeWithOffset } from "../../../infrastructure/iso-date-time";
 import { attributionSchema } from "./attribution";
 const ref = z.string().uuid();
 const imageAnswerEvidenceSchema = z.object({
@@ -21,8 +22,8 @@ export type ImageAnswerTrace = {
 export const historySearchInput = z
 	.object({
 		query: z.string().trim().max(200).default(""),
-		from: z.string().datetime({ offset: true }).optional(),
-		until: z.string().datetime({ offset: true }).optional(),
+		from: dateTimeWithOffset.optional(),
+		until: dateTimeWithOffset.optional(),
 		speaker: z.enum(["user", "assistant"]).optional(),
 		cursor: ref.optional(),
 		limit: z.number().int().min(1).max(20).default(10),

@@ -76,6 +76,7 @@ test("R05 standard schema conversion is strict and does not coerce, default or i
 	])
 		expect(requirementValueMatches(schema, value)).toBe(false);
 	const time = { type: "string", format: "date-time", maxLength: 40 };
+	expect(requirementValueMatches(time, "2026-10-15T09:00Z")).toBe(true);
 	expect(requirementValueMatches(time, "2026-10-15T09:00:00Z")).toBe(true);
 	expect(requirementValueMatches(time, "2026-10-15T18:00:00+09:00")).toBe(
 		false,
