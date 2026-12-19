@@ -17,10 +17,7 @@ import { createWorldView, type StewardService } from "../domains/steward";
 import type { Settings } from "../domains/settings";
 import { WORLD_CURATE_PURPOSE } from "../domains/world";
 import { agendaInterval } from "./agency/always-on-scope";
-import {
-	hypotheticalEvent,
-	type ContinuityService,
-} from "../domains/continuity";
+import { type ContinuityService } from "../domains/continuity";
 
 type WorldInput = Parameters<typeof createWorldAssembly>[0];
 
@@ -49,18 +46,7 @@ export function assembleServerWorld(
 		blockedMessageIds: (
 			db: Parameters<typeof isAdoptedAnswerInTransaction>[0],
 			ids: readonly string[],
-		) => {
-			const blocked = memory.blockedMessageIdsInTransaction(db, ids);
-			for (const id of ids) {
-				if (
-					deps.continuity.events
-						.ofMessageInTransaction(db, id)
-						.some((event) => hypotheticalEvent(event))
-				)
-					blocked.add(id);
-			}
-			return blocked;
-		},
+		) => memory.blockedMessageIdsInTransaction(db, ids),
 		onEventsReceived: (conversationIds: readonly string[]) =>
 			store.write((db) => {
 				for (const id of conversationIds) steward.kickInTransaction(db, id);
@@ -146,11 +132,7 @@ export function assembleCuration(
 			const source = conversation.sourceInTransaction(db, id);
 			return (
 				source.state === "available" &&
-				(source.message.role === "user" ||
-					isAdoptedAnswerInTransaction(db, id)) &&
-				!deps.continuity.events
-					.ofMessageInTransaction(db, id)
-					.some((event) => hypotheticalEvent(event))
+				(source.message.role === "user" || isAdoptedAnswerInTransaction(db, id))
 			);
 		},
 	});

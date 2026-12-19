@@ -1024,6 +1024,7 @@ export const applicationPaths: Partial<Record<Domain, readonly string[]>> = {
 		"api/application/migrations.test.ts",
 		"api/application/monitoring.test.ts",
 		"api/application/retired-app-development-migrations.ts",
+		"api/application/retired-modeling-migrations.ts",
 		"api/application/retired-migrations.ts",
 		"api/application/screen-presence.test.ts",
 		"api/application/server.ts",

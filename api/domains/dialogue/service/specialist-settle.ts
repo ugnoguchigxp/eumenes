@@ -2,7 +2,6 @@ import { jstSeconds } from "../../../infrastructure/jst-time";
 import { recordUtteranceInTransaction } from "./utterances";
 import type { Database } from "bun:sqlite";
 import type { HandlerDefinition } from "../../queue";
-import { hypotheticalEvent } from "../../continuity";
 import { getLogger } from "../../../infrastructure/logger";
 import type { AnswerAdoption } from "../../inference";
 import {
@@ -115,12 +114,7 @@ export function forwardToMain(
 		?.message.text;
 	for (const event of events.ofMessageInTransaction(tx, run.inputMessageId))
 		if (text !== undefined && event.conversationId === run.conversationId)
-			events.reopenInTransaction(tx, run.conversationId, event.seq, {
-				text,
-				...(hypotheticalEvent(event, "answer")
-					? { hypothetical: "answer", memory: "history_only" }
-					: {}),
-			});
+			events.reopenInTransaction(tx, run.conversationId, event.seq, { text });
 	// The words said to the specialist are the main agent's now: they join the conversation's input.
 	if (text !== undefined)
 		recordUtteranceInTransaction(deps, tx, {

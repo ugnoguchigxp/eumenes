@@ -1,6 +1,6 @@
 # Web Blender・人物モデル・手順の共同編集の削除計画
 
-2026年12月19日　第1稿・合意待ち
+2026年12月19日　合意済み・実装済み（結果は8節）
 
 利用者の決定（2026-12-19）は次の3件です。
 
@@ -235,3 +235,50 @@ DELETE FROM capability_artifact_pointers WHERE artifact_id IN ('web-blender.work
 | 空の DB でも登録されない | `capability-seed.test.ts` |
 | interact と brave、スケジュール、パイプラインの実行、model3d、他のアプリが動く | 上の domain 指定の verify |
 | 痕跡が残らない | 手順5の `rg` |
+
+## 8. 実装の結果（2026-12-19）
+
+実装は `02eae2af` に入りました。
+
+### 8.1 計画と違えた点
+
+| 項目 | 計画 | 実装 | 理由 |
+| --- | --- | --- | --- |
+| `collaboration/0006` の `title` 列 | `workLabel` が読むので残す | `ALTER TABLE collaboration_works DROP COLUMN title;` で落とした | `title` を書いていたのは手順の共同編集の `commit` だけでした。実装の途中で `workLabel` も読まなくなりました。この migration は利用者に確かめる前に稼働 DB へ適用されたため（8.3）、SQL は戻していません。 |
+| `hypotheticalEvent`（continuity） | 3.2 に記載なし | 削除した。`server-world.ts` の2か所と `specialist-settle.ts` の再開時の引き継ぎも削除 | 書き手は人物モデルの `observeTurnIntake` だけで、削除後は常に false でした。稼働 DB の `continuity_events` で `"hypothetical"` を含む行は0件です。 |
+
+### 8.2 fixture の確認
+
+- `bun run verify -- --domain collaboration --domain dialogue --domain capabilities --domain tool-runtime --domain memory --domain resources --domain agent-runtime --domain pipelines --domain inference --domain scheduler --domain model3d`
+  - bun test の4バッチがすべて通りました（489、587、572、628 件、失敗0）。
+  - Web は16ファイル89件が通りました。
+  - 実行中に別セッションがソースを変えたため、報告は「invalidated」になりました。
+- レビュー修正の後に追加で実行した試験です。
+  - 対象: `api/domains/continuity`、`dialogue`、`world`、`api/application/world`、`server-world`、`conversation`、`capability-seed.test.ts`
+  - 結果: 902件が通り、失敗は0でした。
+- `bun run check:guards` は `domain-docs` が PASS です。`retired-modeling-migrations.ts` を `scripts/domains.ts` に登録しました。
+  - `format` と `typecheck` は FAIL ですが、原因は今回の差分の外です。`packages/coding-runner`、`dialogue/service/work-intent.ts:223`、`dialogue/test/talk-work.test.ts:654` です。
+- DB の写しで、新しい6件を除いた状態から全 migration を適用しました（独立レビュー）。
+  - pipeline の work と、cascade で消える sources・receipts が消えました。interact と task は残りました。
+  - 4列が消えました。
+  - `collaboration.pipeline` と `review.workflow` の items・search・vectors が消えました。
+  - `foreign_key_check` は空、`integrity_check` は ok でした。
+
+### 8.3 稼働 DB（live）
+
+- 新しい6件の migration は、18:06（JST）に私以外の再起動で適用されました。その直前のバックアップは `data/eumenes.sqlite3.pre-migration-20261219090643622.bak` です。
+- 適用直後の照合では、適用済み412件とコードの checksum がすべて一致し、未知の id はありませんでした。
+- 3機能のテーブルはありません。
+- `capability_items` に3機能の登録は0件です。
+- 手順の共同編集で残っていた会話中の担当7件は ended になりました。
+- `collaboration_works` は task の1行だけです。
+- `agent_executions` に `pipeline-authored:` の実行は0件でした。後始末は要りません。
+
+### 8.4 開発環境への反映
+
+- `bun run dev:apply`（19:28）は、新しい API の起動で止まりました（`API stopped during startup (exit 1)`）。
+- 原因は別セッションが編集中の kakudo です。`api/domains/kakudo/contracts.ts` と、未追跡の `calc-contracts.ts` が互いを import しています。
+  - 読み込むと `ReferenceError: Cannot access 'missingInput' before initialization` で落ちます。
+- 今回の差分とは関係ありません。
+- `chat --json` での確認（6節の手順7）は、反映が通ってから行います。
+
