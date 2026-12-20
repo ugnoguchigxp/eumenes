@@ -18,6 +18,7 @@ import "./workspace.css";
 
 const errors: Record<string, string> = {
 	project_not_found: "プロジェクトを開けません。",
+	project_requirements_pending: "会話で要件の確認に回答してください。",
 	project_directory_unavailable: "作業フォルダーの内容を確認できません。",
 	project_revision_changed:
 		"プロジェクトが更新されました。内容を確認してからもう一度操作してください。",
@@ -83,6 +84,7 @@ function projectLists(
 		folders = [],
 		folderLinks = [],
 		active = [],
+		requirementsPending = [],
 		projects = [],
 	} = workspace ?? {};
 	const folder = folders.find(({ id }) => id === folderId);
@@ -96,6 +98,14 @@ function projectLists(
 		folder,
 		projectLinks: folderLinks.filter((link) => link.projectId === projectId),
 		visibleProjects: projects.filter(({ id }) => inFolder(id)),
+		visibleRequirements: requirementsPending.filter(
+			(requirement) =>
+				(!projectId || requirement.projectId === projectId) &&
+				inFolder(requirement.projectId) &&
+				(!folder ||
+					!requirement.folderId ||
+					requirement.folderId === folder.id),
+		),
 		visibleTasks: active.filter(
 			(task) =>
 				(!projectId || task.projectId === projectId) &&
@@ -105,6 +115,30 @@ function projectLists(
 					task.workspaceRef === `folder:${folder.id}`),
 		),
 	};
+}
+
+function ProjectPlanningAction({
+	available,
+	hasFolder,
+	disabled,
+	plan,
+}: {
+	available: boolean;
+	hasFolder: boolean;
+	disabled: boolean;
+	plan(): void;
+}) {
+	return available ? (
+		<Button variant="secondary" disabled={disabled} onClick={plan}>
+			計画を作成
+		</Button>
+	) : (
+		<p>
+			{hasFolder
+				? "計画を作成するには、作業フォルダーと計画用 Codex の利用条件を確認してください。"
+				: "計画を作成するには、作業フォルダーを追加してください。"}
+		</p>
+	);
 }
 
 export function ProjectWorkspace({
@@ -146,8 +180,17 @@ export function ProjectWorkspace({
 	const latest = detail.data?.requests.find(
 		({ sourceState }) => !sourceState || sourceState === "current",
 	);
-	const { folders, folder, projectLinks, visibleProjects, visibleTasks } =
-		projectLists(workspace.data, folderId, projectId);
+	const {
+		folders,
+		folder,
+		projectLinks,
+		visibleProjects,
+		visibleRequirements,
+		visibleTasks,
+	} = projectLists(workspace.data, folderId, projectId);
+	const awaitingRequirements = workspace.data?.requirementsPending?.some(
+		({ requestId }) => requestId === latest?.id,
+	);
 	function select(id: string | null) {
 		setProjectId(id);
 		setText("");
@@ -349,14 +392,13 @@ export function ProjectWorkspace({
 										detail={detail.data}
 										openResource={openResource}
 									/>
-									{latest && detail.data.available.planner && (
-										<Button
-											variant="secondary"
+									{latest && !awaitingRequirements && (
+										<ProjectPlanningAction
+											available={detail.data.available.planner}
+											hasFolder={projectLinks.length > 0}
 											disabled={pending}
-											onClick={() => void plan()}
-										>
-											計画を作成
-										</Button>
+											plan={() => void plan()}
+										/>
 									)}
 								</section>
 							)}
@@ -367,18 +409,12 @@ export function ProjectWorkspace({
 								change={setText}
 								submit={submit}
 							/>
-							{detail.data && latest && !detail.data.available.planner && (
-								<p>
-									{projectLinks.length
-										? "計画を作成するには、作業フォルダーと計画用 Codex の利用条件を確認してください。"
-										: "計画を作成するには、作業フォルダーを追加してください。"}
-								</p>
-							)}
 						</div>
 					)}
 					{notice && <output className="projects-notice">{notice}</output>}
 					<ProjectTasks
 						tasks={visibleTasks}
+						requirements={visibleRequirements}
 						loading={workspace.isPending}
 						error={workspace.isError}
 						open={open}

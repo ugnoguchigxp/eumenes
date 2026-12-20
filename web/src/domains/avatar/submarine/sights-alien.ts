@@ -1,5 +1,6 @@
 import { Glow } from "./parts";
 import { spindleRadius } from "./shapes";
+import { floorAt } from "./ground";
 import type { Rgb } from "./water";
 import { teal, between, overgrow, type Point, type Context } from "./sight-kit";
 
@@ -204,6 +205,17 @@ function saucer(c: Context, kit: AlienKit) {
 					},
 				);
 			}
+			// Growth on the upper deck between the canopy and the rim, standing upright.
+			for (let k = 0; k < 8; k++) {
+				const a = next() * Math.PI * 2;
+				const r = between(next, 0.21, 0.32);
+				const up = h * (0.235 + ((0.33 - r) * 0.11) / 0.13);
+				const at: Point = [Math.cos(a) * r * d, up, Math.sin(a) * r * d];
+				// None on the low side, where the deck has gone under the silt.
+				const w = out.world(at);
+				if (w[1] < floorAt(c.sight.ground, w[0], w[2]) + 0.1) continue;
+				out.upright(at, () => overgrow(c, 0, 0, 0, 0, 1));
+			}
 		},
 	);
 	// Glass from the canopy, scattered round it.
@@ -232,7 +244,6 @@ function saucer(c: Context, kit: AlienKit) {
 			colour: silt,
 		});
 	}
-	overgrow(c, 0, y + d * 0.08, 0, d * 0.3, 8);
 }
 
 /** A long shell ploughed into the floor. */
@@ -363,6 +374,15 @@ function shell(c: Context, kit: AlienKit) {
 					colour: trim,
 				});
 			}
+			// Growth along its back, standing upright.
+			for (let k = 0; k < 8; k++) {
+				const x = between(next, -length * 0.36, length * 0.3);
+				const [hh, hw] = girth(x);
+				const z = between(next, -0.45, 0.45) * hw;
+				out.upright([x, hh * Math.sqrt(1 - (z / hw) ** 2), z], () =>
+					overgrow(c, 0, 0, 0, 0, 1),
+				);
+			}
 		},
 	);
 	for (let k = 0; k < 5; k++) {
@@ -381,5 +401,4 @@ function shell(c: Context, kit: AlienKit) {
 		turn: [next() * 6, 0.25, 0.1],
 		colour: hull,
 	});
-	overgrow(c, 0, y + length * 0.1, 0, length * 0.3, 8);
 }

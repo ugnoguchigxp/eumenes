@@ -134,6 +134,26 @@ export class Parts {
 		}
 	}
 
+	/**
+	 * Runs `draw` at `at` of the present frame, standing upright: turned only about the vertical,
+	 * as growth stands on a wreck that lies tilted.
+	 */
+	upright(at: readonly [number, number, number], draw: () => void) {
+		const p = new Vector3(...at).applyMatrix4(this.frame);
+		const x = new Vector3(1, 0, 0).transformDirection(this.frame);
+		this.stack.push(this.frame);
+		this.frame = this.compose(
+			[p.x, p.y, p.z],
+			[Math.atan2(-x.z, x.x), 0, 0],
+			[1, 1, 1],
+		).clone();
+		try {
+			draw();
+		} finally {
+			this.frame = this.stack.pop()!;
+		}
+	}
+
 	/** Where a point of the present frame lies in the world. */
 	world(at: readonly [number, number, number]): [number, number, number] {
 		const v = new Vector3(...at).applyMatrix4(this.frame);

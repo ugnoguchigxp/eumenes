@@ -120,11 +120,14 @@ export function assembleCuration(
 		const settings = curationSettings().world;
 		return settings.enabled ? (settings.reviewSubjects ?? []) : [];
 	};
+	const reviewRoute = () =>
+		sha256Hex(JSON.stringify([curationSettings().larmKey, reviewSubjects()]));
 	world?.documents.reviews.configure(
 		reviewSubjects,
 		(db, ids) => memory.blockedMessageIdsInTransaction(db, ids),
 		(db) =>
 			`${memory.forgetSeqInTransaction(db)}:${conversation.outboxHeadInTransaction(db)}`,
+		reviewRoute,
 	);
 	conversation.topics.attach({
 		ready: (db) => memory.readyInTransaction(db),
@@ -177,9 +180,7 @@ export function assembleCuration(
 				? {
 						scope: WORLD_DEFAULT_SCOPE,
 						reviews: world.documents.reviews,
-						route: sha256Hex(
-							JSON.stringify([curationSettings().larmKey, subjects]),
-						),
+						route: reviewRoute(),
 					}
 				: null;
 		},

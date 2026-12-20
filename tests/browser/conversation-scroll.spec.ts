@@ -82,6 +82,38 @@ const anchor = (page: Page, position?: number) =>
 		};
 	}, position);
 
+for (const width of [1280, 320]) {
+	test(`the latest thought and agenda status have separate rows at ${width}px`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 640 });
+		if (width === 320)
+			await page.addStyleTag({ content: ":root { font-size: 150%; }" });
+		await page.evaluate(() => window.conversationScrollFixture.showThoughts());
+		const result = page.locator('.agency-thought[data-kind="researched"]');
+		const status = page.locator('.agency-thought[data-kind="activity"]');
+		await expect(result).toContainText("調べものは結果を得られませんでした");
+		await expect(status).toHaveText("自発思考 23:17 · 変更なし · 次回 23:22");
+		await expect(result).toBeInViewport({ ratio: 1 });
+		await expect(status).toBeInViewport({ ratio: 1 });
+		if (width === 320) {
+			const wraps = await status.evaluate(
+				(node) =>
+					node.getBoundingClientRect().height >
+					1.5 * Number.parseFloat(getComputedStyle(node).lineHeight),
+			);
+			expect(wraps).toBe(true);
+		}
+		const [resultBox, statusBox] = await Promise.all([
+			result.boundingBox(),
+			status.boundingBox(),
+		]);
+		expect(statusBox!.y - (resultBox!.y + resultBox!.height)).toBeGreaterThan(
+			0,
+		);
+	});
+}
+
 test("latest position follows streaming, delayed height, and viewport changes without stealing input focus", async ({
 	page,
 }) => {

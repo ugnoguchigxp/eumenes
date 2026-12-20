@@ -220,7 +220,7 @@ export async function runCodexTurn(
 				}
 				message += String(params.delta ?? "");
 				if (sentAt !== undefined && message.length) {
-					log.info("inference.codex_first_output", {
+					log.debug("inference.codex_first_output", {
 						...fields,
 						mode: lease.mode,
 						durationMs: Math.round(performance.now() - sentAt),
@@ -250,7 +250,7 @@ export async function runCodexTurn(
 						(next.inputTokens ?? 0) > (usage?.inputTokens ?? 0) ||
 						(next.outputTokens ?? 0) > (usage?.outputTokens ?? 0)
 					)
-						log.info("inference.codex_usage_updated", {
+						log.debug("inference.codex_usage_updated", {
 							...fields,
 							mode: lease.mode,
 							promptTokens: next.inputTokens ?? undefined,

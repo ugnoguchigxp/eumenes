@@ -24,11 +24,8 @@ export function createVectorRefresh(
 	embed?: Embed,
 ) {
 	let running: Promise<VectorSpace | undefined> | null = null;
-	let lastWarnAt = 0;
 	function warn(event: string, error: unknown) {
-		if (Date.now() - lastWarnAt < 60_000) return;
-		lastWarnAt = Date.now();
-		log.warn(event, {
+		log.warnThrottled(event, {
 			reason:
 				error instanceof Error && /^[a-z0-9_]+$/.test(error.message)
 					? error.message

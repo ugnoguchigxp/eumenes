@@ -31,10 +31,16 @@ export const localCurationStatusSchema = z.object({
 		.extend({ hasRevisits: z.boolean() })
 		.nullable(),
 	uncheckedReview: z.boolean(),
+	memoryReview: curationBacklogSchema.optional(),
 	holds: z
 		.array(
 			z.object({
-				step: z.enum(["curate-world", "review-world", "curate-topics"]),
+				step: z.enum([
+					"curate-world",
+					"review-world",
+					"curate-topics",
+					"review-memory",
+				]),
 				count: z.number().int().nonnegative(),
 				reason: z.string(),
 				oldestAt: z.string().nullable(),
@@ -51,6 +57,7 @@ const stepIds = [
 	"curate-world",
 	"curate-topics",
 	"review-world",
+	"review-memory",
 	"forget-closure",
 ] as const;
 export type StepId = (typeof stepIds)[number];
@@ -67,6 +74,7 @@ const unitKinds = [
 	"forget",
 	"topics",
 	"world_review",
+	"memory_review",
 ] as const;
 export type UnitKind = (typeof unitKinds)[number];
 /**
@@ -80,6 +88,7 @@ export const unitSlots = [
 	"maintenance",
 	"topics",
 	"world-review",
+	"memory-review",
 ] as const;
 export type UnitSlot = (typeof unitSlots)[number];
 export type UnitState = "open" | "applied" | "stale" | "failed";
@@ -181,6 +190,8 @@ export const CAPTURE_RETRY_MAX_MS = 5 * 60_000;
  * finish. The cloud fallback reserves up to 60 s of the deadline.
  */
 export const INFERENCE_MS = 300_000;
+/** One comparison has a total generation bound inclusive of reasoning. */
+export const MEMORY_REVIEW_MS = 90_000;
 export const MAX_OUTPUT_TOKENS = 1200;
 export const MAX_OUTPUT_BYTES = 32 * 1024;
 /** The queue deadline of a job: it covers waiting behind earlier jobs, the call (`INFERENCE_MS`) and a retry. */
@@ -208,7 +219,12 @@ export type ConversationSession =
 			};
 	  }
 	/** A call on a connection of its own: the host's own background work, it yields to calls made for the user. */
-	| { sessionRole: "auxiliary"; yields: true };
+	| {
+			sessionRole: "auxiliary";
+			yields: true;
+			limitIncludesReasoning?: true;
+			onGeneration?: (event: "started" | "output_limit") => void;
+	  };
 export interface ControlReceipt {
 	requestId: string;
 	attemptId: string;

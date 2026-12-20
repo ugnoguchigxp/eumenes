@@ -116,7 +116,7 @@ export function makeBlocks(brush: Painter) {
 	const plots: Plot[] = [...blocks, tower, ...trees];
 	return { blocks, plots };
 }
-function lakeDist(x: number, z: number) {
+export function lakeDist(x: number, z: number) {
 	return hypot(x / 199, (z - 170) / 126);
 }
 

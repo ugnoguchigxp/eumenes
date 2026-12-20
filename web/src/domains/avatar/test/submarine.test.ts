@@ -4,7 +4,9 @@ import { floorAt } from "../submarine/ground";
 import {
 	AFLOAT,
 	createJourney,
+	CRUISE,
 	MIDDLE_END,
+	openingAt,
 	poseAt,
 	SHALLOW_END,
 	sightDepths,
@@ -14,11 +16,20 @@ import {
 	STEP,
 	type Dive,
 } from "../submarine/journey";
-import { capacity, createLife } from "../submarine/life";
+import { mixSeed, random } from "../submarine/noise";
+import { encounter } from "../submarine/encounters";
+import { LIFE_STRIDE } from "../submarine/herd";
+import { capacity, createLife, species } from "../submarine/life";
 import { encounterKinds, roster } from "../submarine/meetings";
 import type { Part } from "../submarine/parts";
+import { LAND_SHARE, landAfloat } from "../submarine/scene-frame";
 import { buildSight, buildTile, TILE } from "../submarine/sights";
-import { BRIGHTEST, figureLight, opticsAt } from "../submarine/water";
+import {
+	BRIGHTEST,
+	figureLight,
+	opticsAt,
+	searchlights,
+} from "../submarine/water";
 import { daylight } from "../train/sky";
 
 /** The first `count` dives of a voyage. */
@@ -131,7 +142,10 @@ test("the depth changes smoothly and never runs through the floor or the sight",
 			const depth = -pose.y;
 			// Even the fastest descent through the deep changes the light gradually.
 			expect(Math.abs(pose.y - last.y)).toBeLessThan(depth * 0.25 + 2);
-			expect(Math.hypot(pose.x - last.x, pose.z - last.z)).toBeLessThan(3.5);
+			// No jump: at most the cruising pace of ten knots.
+			expect(Math.hypot(pose.x - last.x, pose.z - last.z)).toBeLessThan(
+				CRUISE + 0.1,
+			);
 			const leg = stageAt(dive, t);
 			if (leg.stage === "floor" || leg.stage === "ascent")
 				expect(
@@ -354,6 +368,39 @@ test("clear water shows farther and murky water nearer, with more drifting in it
 	expect(murky.snow).toBeLessThanOrEqual(1);
 });
 
+test("two searchlights sweep from side to side, the one against the other, a little down on the floor", () => {
+	const forward = [0, 0, 1] as const;
+	const right = [1, 0, 0] as const;
+	const samples = 900;
+	const side = [new Set<number>(), new Set<number>()];
+	let crossed = 0;
+	let apart = 0;
+	for (let k = 0; k < samples; k++) {
+		const t = k * 0.5;
+		const spots = searchlights(t, forward, right);
+		spots.forEach((s, i) => {
+			expect(Math.hypot(...s)).toBeCloseTo(1, 5);
+			// Out of the window, and below level by 10 to 25 degrees.
+			expect(s[2]).toBeGreaterThan(0.6);
+			expect(s[1]).toBeLessThan(-0.15);
+			expect(s[1]).toBeGreaterThan(-0.43);
+			if (s[0] > 0.45) side[i]!.add(Math.floor(t / 30));
+			if (s[0] < -0.45) side[i]!.add(-1 - Math.floor(t / 30));
+		});
+		const [a, b] = spots;
+		if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0.97) apart++;
+		const [later] = searchlights(t + 0.5, forward, right);
+		if (Math.sign(later[0]) !== Math.sign(a[0])) crossed++;
+	}
+	// Each reaches far to both sides again and again, in 450 seconds about seven sweeps over.
+	for (const reached of side) {
+		expect([...reached].filter((n) => n >= 0).length).toBeGreaterThan(8);
+		expect([...reached].filter((n) => n < 0).length).toBeGreaterThan(8);
+	}
+	expect(crossed).toBeGreaterThan(20);
+	expect(apart / samples).toBeGreaterThan(0.8);
+});
+
 test("the light fades red first, then green, then blue; it stays muted and the lamps come on in the dark", () => {
 	const top = opticsAt(5, noon);
 	const middle = opticsAt(150, noon);
@@ -453,6 +500,150 @@ test("every sight builds from its number: the same one again, a different one fo
 	);
 });
 
+test("growth on the wrecks rests on them: upright, with the wreck or the floor just under its foot", () => {
+	const growth = new Set(["glass", "lily", "anemone"]);
+	const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob"];
+	const local = new Vector3();
+	const up = new Vector3();
+	const floating: string[] = [];
+	let checked = 0;
+	for (const seed of [21, 5, 33]) {
+		for (const dive of dives(seed, 24)) {
+			const { sight } = dive;
+			if (!["galleon", "warship", "alien"].includes(sight.kind)) continue;
+			const parts = buildSight(sight).parts;
+			const solids = parts
+				.filter((part) => !growth.has(part.shape) && part.sway === 0)
+				.map((part) => ({
+					part,
+					inverse: new Matrix4().fromArray(part.matrix).invert(),
+				}));
+			for (const part of parts.filter((p) => growth.has(p.shape))) {
+				const m = new Matrix4().fromArray(part.matrix);
+				up.set(0, 1, 0).transformDirection(m);
+				expect(up.y).toBeGreaterThan(0.999);
+				const foot = new Vector3().setFromMatrixPosition(m);
+				foot.y -= 0.15;
+				const within = (solid: Part, inverse: Matrix4, point: Vector3) => {
+					local.copy(point).applyMatrix4(inverse);
+					const low = centred.includes(solid.shape) ? -0.5 : 0;
+					return (
+						Math.max(Math.abs(local.x), Math.abs(local.z)) < 0.5 &&
+						local.y > low &&
+						local.y < low + 1
+					);
+				};
+				const ground = floorAt(sight.ground, foot.x, foot.z);
+				// Just under its foot is the floor or a part. On the floor and on a flat-topped block
+				// (seen here as a box), not far under either: it is not buried. Curved hulls fill
+				// only part of their box, so for them the foot alone is looked at.
+				const above = foot.clone().setY(foot.y + 0.6);
+				const held =
+					(foot.y < ground && foot.y > ground - 0.6) ||
+					solids.some(
+						({ part: solid, inverse }) =>
+							within(solid, inverse, foot) &&
+							(solid.shape !== "box" || !within(solid, inverse, above)),
+					);
+				checked++;
+				if (!held)
+					floating.push(
+						`${sight.kind} v${sight.variant}p${sight.pose} ${part.shape} at ${foot.toArray().map(Math.round)}`,
+					);
+			}
+		}
+	}
+	expect(checked).toBeGreaterThan(60);
+	expect(floating.slice(0, 6)).toEqual([]);
+});
+
+test("a voyage with no set start opens somewhere on the first dive's way down or past its sight", () => {
+	const stages = new Set<string>();
+	for (const seed of [1, 2, 3, 42, 777]) {
+		const dive = createJourney(seed).diveAt(0);
+		for (const share of [0, 0.3, 0.6, 0.99, 1]) {
+			const t = openingAt(dive, share);
+			expect(t).toBeGreaterThanOrEqual(dive.start);
+			const stage = stageAt(dive, t).stage;
+			expect(["ascent", "breach", "surface"]).not.toContain(stage);
+			stages.add(stage);
+		}
+	}
+	// Not always the same opening: the shallows, the deeper water and the floor all come up.
+	expect(stages).toContain("shallow");
+	expect(stages).toContain("floor");
+	expect(stages.size).toBeGreaterThanOrEqual(3);
+});
+
+test("afloat it is the open ocean: land in sight on few surfacings, and then over part of the horizon only", () => {
+	let seen = 0;
+	const surfacings = 4000;
+	for (let i = 0; i < surfacings; i++) {
+		const land = landAfloat(random(mixSeed(31, i)));
+		if (!land.reach) {
+			expect(land.lighthouse).toBe(false);
+			continue;
+		}
+		seen++;
+		// At most about 46 degrees of the 360 round the boat.
+		expect(land.reach).toBeGreaterThanOrEqual(0.15);
+		expect(land.reach).toBeLessThanOrEqual(0.4);
+	}
+	expect(seen / surfacings).toBeGreaterThan(LAND_SHARE - 0.03);
+	expect(seen / surfacings).toBeLessThan(LAND_SHARE + 0.03);
+});
+
+test("at ten knots the boat overtakes everything it meets but the dolphins, and leaves it behind", () => {
+	const herds = Object.fromEntries(
+		species.map((kind) => [
+			kind,
+			{ data: new Float32Array(LIFE_STRIDE * 64), count: 0 },
+		]),
+	) as Parameters<typeof encounter>[0];
+	const herdOf = (e: Dive["encounters"][number]) =>
+		({
+			jellies: "jelly",
+			hammerheads: "hammerhead",
+			whale: e.variant === 0 ? "humpback" : "sperm",
+			deepfish: e.variant === 0 ? "angler" : "gulper",
+		})[e.kind as string] ?? e.kind;
+	const kinds = new Set<string>();
+	for (const dive of dives(5, 12))
+		for (const e of dive.encounters) {
+			if (e.kind === "dolphins") continue;
+			const herd = herds[herdOf(e) as keyof typeof herds];
+			const at = (time: number) => {
+				const pose = poseAt(dive, time);
+				for (const h of Object.values(herds)) h.count = 0;
+				encounter(
+					herds,
+					e,
+					{
+						...pose,
+						yaw: pose.heading + pose.look,
+						depth: -pose.y,
+						visibility: 30,
+						time,
+					},
+					dive,
+				);
+				return { pose, x: herd.data[0]!, z: herd.data[2]! };
+			};
+			const a = at(e.start + 2);
+			const b = at(e.end - 2);
+			const bx = b.pose.x - a.pose.x;
+			const bz = b.pose.z - a.pose.z;
+			const way = Math.hypot(bx, bz);
+			// Along the boat's way it goes at most half as far as the boat: never past it.
+			const along = ((b.x - a.x) * bx + (b.z - a.z) * bz) / way;
+			expect(herd.count).toBeGreaterThan(0);
+			expect(way / (e.end - e.start - 4)).toBeGreaterThan(CRUISE * 0.5);
+			expect(Math.abs(along)).toBeLessThan(way * 0.5);
+			kinds.add(e.kind);
+		}
+	expect(kinds.size).toBeGreaterThanOrEqual(10);
+});
+
 test("tiles along the way hold small things, and none on a sight's own ground", () => {
 	const dive = dives(4, 3)[1]!;
 	const { sight } = dive;
@@ -536,7 +727,74 @@ test("schools keep together round the boat, swerve from it, and go when the wate
 	);
 	expect(twilight.jelly.count).toBeGreaterThan(0);
 	expect(twilight.jelly.count).toBeLessThan(6);
+	// They drift slowly by the window as the boat dives eight metres in a second: none rushes past.
+	const before = Array.from(
+		twilight.jelly.data.slice(0, twilight.jelly.count * 12),
+	);
+	const after = life.update(
+		1,
+		{ x: 0, y: -408, z: 0, yaw: 0, depth: 408, visibility: 34, time: 201 },
+		dive,
+		[],
+		false,
+	);
+	expect(after.jelly.count).toBe(before.length / 12);
+	for (let i = 0; i < after.jelly.count; i++) {
+		const rise =
+			after.jelly.data[i * 12 + 1]! + 408 - (before[i * 12 + 1]! + 400);
+		expect(Math.abs(rise)).toBeLessThan(0.2);
+	}
 	expect(SHALLOW_END).toBe(60);
+});
+
+test("at ten knots the boat passes the small fish, another school comes up ahead, and only the tuna keep up", () => {
+	const dive = createJourney(4).diveAt(0);
+	expect(dive.index % 2).toBe(0);
+	const life = createLife(9);
+	const eyeAt = (t: number) => ({
+		x: t * CRUISE,
+		y: -20,
+		z: 0,
+		yaw: Math.PI / 2,
+		depth: 20,
+		visibility: 40,
+		time: t,
+	});
+	const near: number[] = [];
+	let herds = life.update(0, eyeAt(0), dive, [], false);
+	const fishX = () => {
+		let sum = 0;
+		for (let i = 0; i < herds.fish.count; i++) sum += herds.fish.data[i * 12]!;
+		return sum / herds.fish.count;
+	};
+	const tunaX = () => {
+		let sum = 0;
+		for (let i = 0; i < herds.tuna.count; i++) sum += herds.tuna.data[i * 12]!;
+		return sum / herds.tuna.count;
+	};
+	const fish0 = fishX();
+	for (let k = 1; k <= 1800; k++) {
+		const eye = eyeAt(k / 30);
+		herds = life.update(1 / 30, eye, dive, [], false);
+		if (k === 150) {
+			// In five seconds the boat goes 25 m; the fish milling in their place much less.
+			expect(Math.abs(fishX() - fish0)).toBeLessThan(8);
+		}
+		if (k % 150 === 0) {
+			let seen = 0;
+			for (let i = 0; i < herds.fish.count; i++) {
+				const x = herds.fish.data[i * 12]! - eye.x;
+				const z = herds.fish.data[i * 12 + 2]!;
+				if (Math.hypot(x, z) < eye.visibility) seen++;
+			}
+			near.push(seen);
+		}
+	}
+	// A minute on, 300 m away from where it began, there are still fish in sight now and then.
+	expect(near.filter((n) => n > 50).length).toBeGreaterThan(near.length / 3);
+	// The tuna keep up with the boat the whole way.
+	expect(herds.tuna.count).toBeGreaterThan(0);
+	expect(Math.abs(tunaX() - eyeAt(60).x)).toBeLessThan(45);
 });
 
 test("going round its sight the boat never runs into any part of it, nor of what lies on the way", () => {

@@ -53,7 +53,11 @@ test("upgrading the installed Projects schema preserves project records and remo
 						"SELECT owner,id,conversation_id,digest,body,route,project_id,requested_project_id,message_id,created_at FROM project_intake ORDER BY id",
 					)
 					.all(),
-				requests: db.query("SELECT * FROM project_requests").all(),
+				requests: db
+					.query(
+						"SELECT project_id,id,input_id,conversation_id,contact_generation,previous_id,presentation_id,version_id FROM project_requests",
+					)
+					.all(),
 				messages: db
 					.query(
 						"SELECT rowid AS position,id,project_id,request_id,conversation_id,role,text,created_at FROM project_messages ORDER BY rowid",
@@ -142,6 +146,11 @@ test("upgrading the installed Projects schema preserves project records and remo
 		expect(distillationTables(store)).toEqual([]);
 		expect(history(store)).toEqual(installed);
 		expect(data(store)).toEqual(projectBeforeCleanup);
+		expect(
+			store.read((db) =>
+				db.query("SELECT requirements_question_id FROM project_requests").get(),
+			),
+		).toEqual({ requirements_question_id: null });
 		expect(report(store)).toEqual(savedReport);
 		expect(
 			store.read((db) =>

@@ -18,6 +18,7 @@ import {
 	Vector4,
 	WebGLRenderer,
 } from "three";
+import { createBackdropPost } from "../post";
 import type { Dive, Leg, Pose } from "./journey";
 import { createLife, LIFE_STRIDE, species } from "./life";
 import { hullDepth, hullWidth, type Part, type ShapeName } from "./parts";
@@ -151,6 +152,7 @@ export function createSeaScene(canvas: HTMLCanvasElement, seed: number) {
 }
 
 function buildSea(renderer: WebGLRenderer, seed: number) {
+	const post = createBackdropPost(renderer);
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(FOV, 1, 0.15, 900);
 	camera.rotation.order = "YXZ";
@@ -281,6 +283,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			pixels = ratio;
 			renderer.setPixelRatio(ratio);
 			renderer.setSize(width, height, false);
+			post.resize(width, height, ratio);
 			camera.aspect = width / height;
 			camera.updateProjectionMatrix();
 			glassUniforms.uAspect.value = camera.aspect;
@@ -394,7 +397,14 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			glassUniforms.uTime.value = time;
 			glassUniforms.uDrops.value =
 				air && sinceBreach > 0 ? Math.max(0, 1 - (sinceBreach - 3) / 16) : 0;
-			renderer.render(scene, camera);
+			const bloomStrength = air ? 0.14 : 0.22 + 0.26 * optics.lamps;
+			const bloomThreshold = air ? 0.78 : 0.62;
+			post.render(
+				() => {
+					renderer.render(scene, camera);
+				},
+				{ bloomStrength, bloomThreshold },
+			);
 		},
 		/** For tests and the scene's own checks: how many fish, parts and tiles are in use. */
 		get counts() {
@@ -427,6 +437,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			(floor.material as ShaderMaterial).dispose();
 			solid.dispose();
 			glass.dispose();
+			post.dispose();
 			renderer.dispose();
 		},
 	};

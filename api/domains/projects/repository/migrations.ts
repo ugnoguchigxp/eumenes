@@ -268,6 +268,12 @@ export const migrations: readonly Migration[] = [
 		sql: "ALTER TABLE project_turn_actions ADD COLUMN result TEXT;",
 	},
 	{
+		id: "projects/0012-requirements-question",
+		after: ["projects/0011-turn-operation-result"],
+		sql: `ALTER TABLE project_requests ADD COLUMN requirements_question_id TEXT
+			REFERENCES project_messages(id) ON DELETE SET NULL;`,
+	},
+	{
 		id: "projects/0013-directory-baseline",
 		after: ["projects/0011-turn-operation-result"],
 		sql: "ALTER TABLE project_document_versions ADD COLUMN directory_baseline TEXT;",

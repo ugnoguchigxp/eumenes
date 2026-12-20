@@ -14,6 +14,7 @@ import {
 	type IntakeRow,
 } from "../repository/lifecycle";
 import { listAbandoned } from "../repository/guard";
+import { purgeConsolidationClaim } from "../repository/consolidation";
 import {
 	purgeRuntimeObservations,
 	runtimeOutcomeRootsOfSources,
@@ -134,7 +135,20 @@ export function createLifecycleCtx(options: LifecycleOptions) {
 		if ("status" in requested) return requested;
 		// World cannot reach an unsettled inbox event from its source: name the
 		// extraction events these sources fed as `candidate` roots (P4-01).
-		const roots: ForgetRoot[] = [...requested];
+		let roots: ForgetRoot[] = [...requested];
+		if (request.reasonCode === "FORGET_REQUESTED") {
+			const expanded = normalizeRoots(
+				roots.flatMap((root) =>
+					root.kind === "assertion"
+						? world.consolidation
+								.equivalentVersions(db, request.scope, root)
+								.map((ref) => ({ ...ref, kind: "assertion" as const }))
+						: [root],
+				),
+			);
+			if ("status" in expanded) return expanded;
+			roots = expanded;
+		}
 		const candidates = candidateRootsFor(
 			db,
 			request.scope,
@@ -202,6 +216,20 @@ export function createLifecycleCtx(options: LifecycleOptions) {
 		);
 		// The host's own record of the forgotten extraction inputs goes with it.
 		purgeForgotten(db, request.scope, roots);
+		if (request.reasonCode === "FORGET_REQUESTED")
+			for (const root of requested) {
+				if (root.kind === "assertion")
+					world.consolidation.stopFact(db, request.scope, root);
+			}
+		world.consolidation.forgetSources(
+			db,
+			request.scope,
+			roots.filter((root) => root.kind === "source").map((root) => root.id),
+		);
+		for (const root of roots) {
+			if (root.kind === "assertion")
+				purgeConsolidationClaim(db, request.scope, root.id);
+		}
 		purgeRuntimeObservations(
 			db,
 			request.scope.principal,

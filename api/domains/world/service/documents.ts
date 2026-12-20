@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { isExcluded } from "../repository/working-set";
 import { createWorldMaintenance } from "./maintenance";
 import { createWorldReviews } from "./reviews";
+import { saveReviewReceipt } from "../repository/reviews";
 import type { WorldService } from "./world-service";
 import { sha256Hex } from "../../../infrastructure/digest";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
@@ -32,6 +33,77 @@ export function createWorldDocuments(store: SqliteStore, world?: WorldService) {
 	const api = {
 		maintenance: createWorldMaintenance(store, world),
 		reviews: createWorldReviews(world),
+		consolidationStatus(scope: WorldDocumentScope) {
+			return store.readSnapshot((db) => ({
+				mode: world?.consolidation.mode(db, scope).mode ?? "off",
+				items: api.consolidationHistoryInTransaction(db, scope),
+			}));
+		},
+		setConsolidationMode(scope: WorldDocumentScope, mode: unknown) {
+			if (!world) throw new Error("world_unavailable");
+			return store.write((db) => {
+				world.consolidation.setMode(db, scope, mode);
+				return { mode: world.consolidation.mode(db, scope).mode };
+			});
+		},
+		bindConsolidationIdentity(
+			scope: WorldDocumentScope,
+			ref: { id: string; revision: number },
+			identity: unknown,
+			anchor: Parameters<WorldService["consolidation"]["bind"]>[4],
+		) {
+			if (!world) throw new Error("world_unavailable");
+			return store.write((db) =>
+				world.consolidation.bind(
+					db,
+					{
+						access: {
+							principal: scope.principal,
+							scopeKeys: [scope.scopeKey],
+							purpose: "dialogue.read",
+						},
+						scope,
+						asOf: Date.now(),
+					},
+					ref,
+					identity,
+					anchor,
+				),
+			);
+		},
+		consolidationHistoryInTransaction(db: Database, scope: WorldDocumentScope) {
+			return (
+				world?.consolidation.history(db, {
+					access: {
+						principal: scope.principal,
+						scopeKeys: [scope.scopeKey],
+						purpose: "dialogue.read",
+					},
+					scope,
+					asOf: Date.now(),
+				}) ?? []
+			);
+		},
+		undoConsolidationInTransaction(
+			db: Database,
+			scope: WorldDocumentScope,
+			id: string,
+			expect: string,
+			operationId: string,
+		) {
+			const entry = api
+				.consolidationHistoryInTransaction(db, scope)
+				.find(({ pair }) => pair.id === id && pair.preparedKey === expect);
+			if (!world || !entry) throw new Error("maintenance_conflict");
+			world.consolidation.keepSeparate(
+				db,
+				scope,
+				entry.left.id,
+				entry.right.id,
+			);
+			saveReviewReceipt(db, scope, operationId, id, "separate");
+			return { id, choice: "separate" };
+		},
 		listReviewSubjects: (scope: WorldDocumentScope, search?: string) =>
 			store.readSnapshot((db) =>
 				api.reviews.listSubjectsInTransaction(db, scope, search),

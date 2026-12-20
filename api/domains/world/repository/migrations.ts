@@ -1,6 +1,7 @@
 import { initialSyncMigration } from "./initial-sync";
 import { workingSetMigration } from "./working-set";
 import { reviewMigration } from "./reviews";
+import { consolidationMigration } from "./consolidation";
 import { documentsMigration } from "./documents";
 import type { Migration } from "../../../infrastructure/sqlite";
 import { extractionMigration } from "./extraction";
@@ -59,5 +60,10 @@ export const migrations: readonly Migration[] = [
 		id: "world/0014-review",
 		after: ["world/0013-working-set"],
 		sql: reviewMigration,
+	},
+	{
+		id: "world/0015-consolidation",
+		after: ["world/0014-review"],
+		sql: consolidationMigration,
 	},
 ];

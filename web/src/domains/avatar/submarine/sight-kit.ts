@@ -65,7 +65,11 @@ export type Context = {
 export const between = (next: () => number, a: number, b: number) =>
 	a + (b - a) * next();
 
-/** Growth on stone and wrecks: coral and weed in the shallows, sponges and sea lilies in the deep. */
+/**
+ * Growth on stone and wrecks: coral and weed in the shallows, glass sponges and sea lilies in
+ * the deep. `y` is the surface it grows on, over `spread` each way of the present frame; each
+ * settles a little into it, so none stands clear of it.
+ */
 export function overgrow(
 	c: Context,
 	x: number,
@@ -78,7 +82,7 @@ export function overgrow(
 	for (let i = 0; i < count; i++) {
 		const px = x + (next() * 2 - 1) * spread;
 		const pz = z + (next() * 2 - 1) * spread;
-		const py = y + next() * 0.2;
+		const py = y - next() * 0.12;
 		if (!sight.deep && sight.floorDepth < 200) {
 			const roll = next();
 			const colour = vary(
@@ -107,24 +111,34 @@ export function overgrow(
 						},
 					);
 		} else if (next() < 0.6) {
-			const h = between(next, 0.4, 1.4);
-			out.put("tube", [px, py, pz], [h * 0.45, h, h * 0.45], {
-				colour: vary([0.72, 0.66, 0.54], next),
+			const h = between(next, 0.5, 1.5);
+			out.put("glass", [px, py, pz], [h * 0.7, h, h * 0.7], {
+				turn: [next() * 6, 0, 0],
+				colour: vary(glassColour, next, 0.04),
 			});
 		} else {
 			const h = between(next, 0.8, 1.8);
-			out.rod([px, py, pz], [px, py + h, pz], 0.04, {
-				colour: [0.7, 0.6, 0.62],
-				sway: 0.02,
-				swayTop: 0.2,
-			});
-			out.put("ball", [px, py + h, pz], [0.35, 0.2, 0.35], {
-				colour: [0.78, 0.62, 0.64],
-				sway: 0.2,
+			out.put("lily", [px, py, pz], [h, h, h], {
+				turn: [next() * 6, 0, 0],
+				colour: vary(
+					lilyColours[Math.floor(next() * lilyColours.length)]!,
+					next,
+				),
+				sway: 0.01,
+				swayTop: 0.15,
 			});
 		}
 	}
 }
+
+/** The pale glass of the deep's sponges, and the sea lilies' cream, straw, rust and rose. */
+export const glassColour: Rgb = [0.78, 0.76, 0.68];
+export const lilyColours: Rgb[] = [
+	[0.8, 0.76, 0.66],
+	[0.8, 0.7, 0.5],
+	[0.76, 0.56, 0.44],
+	[0.72, 0.5, 0.52],
+];
 
 export const coralColours: Rgb[] = [
 	[0.86, 0.52, 0.56],

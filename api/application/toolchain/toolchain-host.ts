@@ -92,6 +92,24 @@ export function createToolchainHostLinks(services: {
 		claims: world.claims,
 		documents: world.documents,
 		reviews: world.documents.reviews,
+		sourceContext: (db, identity) => {
+			const context = services.conversation.sourceContextInTransaction(
+				db,
+				identity,
+			);
+			if (!context) return null;
+			const blocked = services.memory?.blockedMessageIdsInTransaction(
+				db,
+				context.messages.map((message) => message.messageId),
+			);
+			if (blocked?.has(identity.id)) return null;
+			return {
+				...context,
+				messages: context.messages.filter(
+					(message) => !blocked?.has(message.messageId),
+				),
+			};
+		},
 		context: world.claimsContext,
 	};
 	const worldResearch =

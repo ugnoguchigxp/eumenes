@@ -225,13 +225,16 @@ select:focus-visible {
 }
 /* The agent's thoughts: plain dim lines between the messages, not bubbles. */
 .agency-thought {
-	margin: -6px 0;
+	margin: 0;
 	padding: 0 4px;
 	color: var(--muted-foreground);
 	font-size: 0.75rem;
 	line-height: 1.5;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+.chat-history-content > .agency-thought {
+	margin-block: 4px;
 }
 .agency-thought[data-kind="error"] {
 	color: var(--destructive, var(--muted-foreground));

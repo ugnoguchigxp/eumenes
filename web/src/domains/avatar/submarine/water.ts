@@ -42,7 +42,7 @@ export const ABSORB: Rgb = [0.1, 0.03, 0.012];
 /** The colour the water scatters back. */
 const TINT: Rgb = [0.16, 0.42, 0.52];
 /** Even the deepest water is not quite black, so a lamp's glow has something to stand on. */
-const DARKEST: Rgb = [0.016, 0.026, 0.045];
+const DARKEST: Rgb = [0.024, 0.036, 0.06];
 export const LAMP: Rgb = [0.92, 0.87, 0.78];
 /** No channel of a water colour goes above this. */
 export const BRIGHTEST = 0.62;
@@ -98,7 +98,7 @@ export function opticsAt(depth: number, sky: Atmosphere, clarity = 1): Optics {
 		// The deep water is clear: what hides things there is the dark, not the haze.
 		visibility: (52 + 8 * smooth(0.02, 0.45, reach[2] * strength)) * clarity,
 		// On in the dark of the deep, and in the shallows at night.
-		lamps: Math.max(smooth(0.14, 0.04, mean), night * 0.6 * smooth(2, 6, d)),
+		lamps: Math.max(smooth(0.2, 0.06, mean), night * 0.6 * smooth(2, 6, d)),
 		caustics: strength * smooth(36, 3, d) * (1 - night),
 		shafts: strength * smooth(90, 4, d) * (1 - 0.75 * night),
 		surface: strength * reach[2] * smooth(90, 0, d),
@@ -109,6 +109,38 @@ export function opticsAt(depth: number, sky: Atmosphere, clarity = 1): Optics {
 		night,
 		sky,
 	};
+}
+
+/**
+ * Where the boat's two searchlights point at `time`, from the window's way `forward` and its
+ * `right`: they sweep from side to side, out to about 45 degrees either way, the one going left
+ * as the other goes right, each at a pace that slowly drifts so that the two never fall in step.
+ * Up and down they move little, a little below level, on the water and the floor below.
+ */
+export function searchlights(
+	time: number,
+	forward: readonly [number, number, number],
+	right: readonly [number, number, number],
+): [Rgb, Rgb] {
+	const aim = (i: number): Rgb => {
+		// One sweep across and back in about half a minute, a little faster or slower by turns.
+		const yaw =
+			0.78 *
+			Math.sin(
+				time * 0.21 + i * Math.PI + 0.6 * Math.sin(time * 0.037 + i * 2.3),
+			);
+		const pitch = -0.3 + 0.12 * Math.sin(time * 0.053 + i * 1.9);
+		const c = Math.cos(pitch);
+		const v: Rgb = [0, 0, 0];
+		for (let k = 0; k < 3; k++)
+			v[k] =
+				forward[k]! * c * Math.cos(yaw) +
+				right[k]! * c * Math.sin(yaw) +
+				(k === 1 ? Math.sin(pitch) : 0);
+		const m = Math.hypot(...v) || 1;
+		return [v[0] / m, v[1] / m, v[2] / m];
+	};
+	return [aim(0), aim(1)];
 }
 
 /** What the water throws on the figure in front of it: r, g, b and an amount (0 to 1). */

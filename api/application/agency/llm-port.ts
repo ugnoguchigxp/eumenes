@@ -141,7 +141,7 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 				phase: "capture" | "execute" | "output" | "accept",
 				reason: string,
 			) => {
-				log.warn("agency.llm_call_failed", {
+				log.warnThrottled("agency.llm_call_failed", {
 					subjectId: identity.conversationId ?? "agency",
 					purpose: request.purpose,
 					phase,

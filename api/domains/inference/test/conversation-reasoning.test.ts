@@ -791,7 +791,7 @@ test("provider timing records the first nonblank chunk once with its attempt, ev
 	const id = await h.request();
 	const lines: Array<Record<string, unknown>> = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(JSON.parse(line)) },
 	});
 	try {

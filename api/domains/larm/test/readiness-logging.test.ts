@@ -73,7 +73,7 @@ afterEach(() => configureLogging({ level: "silent" }));
 test("reused Provider logs readiness changes, not each request; connections stay independent", async () => {
 	const lines: string[] = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(line) },
 	});
 	const entries = () =>

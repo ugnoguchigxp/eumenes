@@ -12,17 +12,6 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { flock, LOCK_EX_NB } from "../api/infrastructure/flock";
 
-// Bun applies idleTimeout to Unix sockets, but bun-types omits it (oven-sh/bun#43816).
-declare module "bun" {
-	namespace Serve {
-		interface UnixServeOptions<
-			WebSocketData,
-		> extends BaseServeOptions<WebSocketData> {
-			idleTimeout?: number;
-		}
-	}
-}
-
 const applyUrl = "http://localhost/apply";
 const unavailable =
 	"No managed development launcher is running for this checkout.";

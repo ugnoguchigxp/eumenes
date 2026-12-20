@@ -88,7 +88,8 @@ export function callOptionsFor(
 	// room. An independent control (the agency's) sizes its limit for the thinking itself.
 	const limitHoldsThinking =
 		(r.session?.sessionRole === "main" && effort === defaultReasoningEffort) ||
-		!!r.session?.independent;
+		!!r.session?.independent ||
+		!!r.session?.limitIncludesReasoning;
 	const thinksByDefault =
 		!limitHoldsThinking && source === "larm" && r.row.purpose === "llm";
 	const observe = r.session?.observeInput;
@@ -144,6 +145,9 @@ export function callOptionsFor(
 			? { history: r.session.context }
 			: {}),
 		...sessionCallOptions(r.session),
+		...(source === "larm" && r.session?.onGeneration
+			? { onGeneration: r.session.onGeneration }
+			: {}),
 		...(r.row.purpose === "llm"
 			? {
 					agentSession:
@@ -226,7 +230,7 @@ export function decider(r: Request, attemptSignal: AbortSignal) {
 }
 
 function logDelivery(r: Request, delivery: SpeechDelivery) {
-	log.info("inference.delivery_selected", {
+	log.debug("inference.delivery_selected", {
 		inferenceId: r.row.id,
 		subjectId: r.row.subject,
 		source: delivery.source,
@@ -340,11 +344,13 @@ export async function startWork(
 		);
 	const p = env.port(row.snapshot);
 	if (row.purpose === "llm") {
-		if (args.delta && p.answerStream)
+		const delta =
+			args.delta ?? (callOptions.onGeneration ? () => {} : undefined);
+		if (delta && p.answerStream)
 			return p.answerStream(
 				r.input as Messages,
 				args.attemptSignal,
-				args.delta,
+				delta,
 				callOptions,
 			);
 		return p

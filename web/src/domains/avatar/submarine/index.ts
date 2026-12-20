@@ -11,7 +11,7 @@ import {
 	defaultSubmarineChoice,
 	type SubmarineChoice,
 } from "./environment";
-import { createJourney, poseAt, stageAt } from "./journey";
+import { createJourney, openingAt, poseAt, stageAt } from "./journey";
 import type { SeaScene } from "./scene";
 import { figureLight, opticsAt } from "./water";
 
@@ -25,7 +25,10 @@ const turnSeconds = 4;
 export type SubmarineOptions = {
 	/** Which voyage: the same number makes the same dives. A new one each time by default. */
 	seed?: number;
-	/** Seconds into the voyage to start from. */
+	/**
+	 * Seconds into the voyage to start from. By default a chance place on the first dive's way
+	 * down and past its sight.
+	 */
 	start?: number;
 	/** The local time the sky and the light in the shallows follow; the real one by default. */
 	now?: () => Date;
@@ -53,6 +56,11 @@ export function createSubmarine(
 	const now = options.now ?? (() => new Date());
 	const light = new Float32Array(4);
 	let time = options.start ?? 0;
+	/**
+	 * With no set start, where in the first dive to open (0 to 1): placed at the first picture,
+	 * once the saved sight has decided what that dive is.
+	 */
+	let opening = options.start === undefined ? Math.random() : undefined;
 	let lost = false;
 	let disposed = false;
 	let scene: SeaScene | undefined;
@@ -104,6 +112,10 @@ export function createSubmarine(
 		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
+			if (opening !== undefined) {
+				time = openingAt(journey.diveAt(0), opening);
+				opening = undefined;
+			}
 			const due = busy() ? busyFrameSeconds : frameSeconds;
 			// A little early still counts: the display's frames are not exactly 1/60 s apart.
 			if (!still && previous !== undefined && seconds - previous < due - 0.003)

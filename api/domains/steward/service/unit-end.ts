@@ -163,7 +163,13 @@ export function createUnitEnd(deps: StewardDeps, kick: Kick, wake: Wake) {
 		releaseWorld(db, unit);
 		const routeKey = unit.targets.localRoute;
 		const tooLarge = !!routeKey && localInputTooLarge(code);
-		const splittable = unit.kind === "topics" || unit.kind === "world_review";
+		const blocked =
+			tooLarge ||
+			(unit.step === "review-memory" && code === "review_insufficient");
+		const splittable =
+			unit.kind === "topics" ||
+			unit.kind === "world_review" ||
+			unit.kind === "memory_review";
 		const rejected = code === "invalid_output" && splittable;
 		const shrunk =
 			!!routeKey &&
@@ -176,7 +182,7 @@ export function createUnitEnd(deps: StewardDeps, kick: Kick, wake: Wake) {
 				unit.conversationId,
 				unit.targets.localBatchSize ?? 1,
 			);
-		if (routeKey && !shrunk && (tooLarge || (count && splittable))) {
+		if (routeKey && !shrunk && (blocked || (count && splittable))) {
 			for (const targetKey of unit.targets.localTargets ?? [])
 				recordLocalTargetFailure(db, {
 					conversationId: unit.conversationId,
@@ -184,7 +190,7 @@ export function createUnitEnd(deps: StewardDeps, kick: Kick, wake: Wake) {
 					targetKey,
 					routeKey,
 					reason: code,
-					block: tooLarge,
+					block: blocked,
 					now: deps.clock(),
 				});
 		}

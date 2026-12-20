@@ -8,6 +8,7 @@ import type {
 } from "../../api/domains/conversation/contracts";
 import type { RunProgress } from "../../api/domains/dialogue/contracts";
 import type { EumenesClient } from "../../client";
+import { AgendaActivity } from "../../web/src/domains/dialogue/AgendaActivity";
 import { LiveMessageList } from "../../web/src/workspace/LiveMessageList";
 import { useConversationScroll } from "../../web/src/workspace/useConversationScroll";
 import "../../web/src/app.css";
@@ -29,9 +30,19 @@ const message = (index: number): Message => ({
 	text: `発言 ${index}\n${"長い会話の表示と位置を確認します。".repeat(8)}`,
 	createdAt: new Date(1_790_000_000_000 + index * 1000).toISOString(),
 });
+const thoughtAt = new Date(2026, 11, 19, 23, 17).getTime();
+const thoughts = [
+	{
+		id: "research-result",
+		at: thoughtAt,
+		kind: "researched",
+		text: "調べものは結果を得られませんでした",
+	},
+];
 const controls = {
 	append: () => {},
 	grow: () => {},
+	showThoughts: () => {},
 	stream(text: string) {
 		progress({ runId: "run", status: "running", text });
 	},
@@ -53,6 +64,7 @@ function Fixture() {
 	} = useConversationScroll();
 	const [draft, setDraft] = useState("");
 	const [height, setHeight] = useState(0);
+	const [showThoughts, setShowThoughts] = useState(false);
 	const [conversation, setConversation] = useState<Conversation>({
 		id: "main",
 		revision: 1,
@@ -66,6 +78,7 @@ function Fixture() {
 				messages: [...old.messages, message(old.messages.length)],
 			}));
 		controls.grow = () => setHeight((old) => old + 220);
+		controls.showThoughts = () => setShowThoughts(true);
 	}, []);
 	return (
 		<section className="chat-panel" style={{ height: "100dvh", width: "100%" }}>
@@ -81,12 +94,26 @@ function Fixture() {
 				<div className="chat-history-content" ref={contentRef}>
 					<LiveMessageList
 						client={client}
-						activeRunId="run"
+						activeRunId={showThoughts ? undefined : "run"}
 						conversation={conversation}
+						thoughts={showThoughts ? thoughts : undefined}
 						followLatestIfPinned={followLatestIfPinned}
 						historyRef={historyRef}
 						followLatest={!showLatest}
 					/>
+					{showThoughts && (
+						<AgendaActivity
+							agenda={{
+								lastPlan: { at: thoughtAt, result: "unchanged" },
+								nextPlanAt: thoughtAt + 300_000,
+								waitingForAnswer: false,
+								pausedBy: null,
+								pausedUntil: null,
+								speechQuietUntil: null,
+								lastRejection: null,
+							}}
+						/>
+					)}
 					<div data-testid="late-content" style={{ height, flexShrink: 0 }} />
 				</div>
 			</div>

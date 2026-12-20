@@ -40,6 +40,8 @@ async function setup(options: Parameters<typeof worldHarness>[0] = {}) {
 	const ports: WorldAdapterPorts = {
 		claims: h.world.claims,
 		documents: h.world.documents,
+		reviews: h.world.documents.reviews,
+		sourceContext: h.conversation.sourceContextInTransaction,
 		context: h.world.claimsContext,
 	};
 	const adapter = createWorldAdapter(() => ports);
@@ -89,18 +91,24 @@ const claimOf = (h: Harness, id: string) =>
 		(row) => row.id === id,
 	);
 
-test("the new World bundle offers one owner review operation and keeps revision 6 read-only", async () => {
+test("the new World bundle offers owner review and undo while keeping revision 6 read-only", async () => {
 	const d = describeWorldAdapter();
 	expect([...d.queries].sort()).toEqual([
 		"query:world.claims-page@1",
 		"query:world.claims@1",
+		"query:world.consolidation-history@1",
 		"query:world.documents-page@1",
 		"query:world.forgets@1",
+		"query:world.review-context@1",
 		"query:world.reviews@1",
+		"query:world.reviews@2",
 		"query:world.status@1",
 		"query:world.status@2",
 	]);
-	expect([...d.operations.keys()]).toEqual(["world.review"]);
+	expect([...d.operations.keys()]).toEqual([
+		"world.review",
+		"world.undo-consolidation",
+	]);
 	const h = await setup();
 	const host = bundleHostOf([
 		...hostAdapterDescriptions,
@@ -126,11 +134,13 @@ test("the new World bundle offers one owner review operation and keeps revision 
 	expect(
 		worldBundle.schemas.map((schema: { id: string }) => schema.id),
 	).toEqual([
+		"world-consolidation-undo",
 		"world-claims-page",
 		"world-documents-page",
 		"world-review-choice",
+		"world-review-context",
 	]);
-	expect(worldBundle.artifacts[1]?.actionBindings).toHaveLength(3);
+	expect(worldBundle.artifacts[1]?.actionBindings).toHaveLength(4);
 	expect(
 		await codeOf(run(h, "world.review", {}, { origin: "conversation" })),
 	).toBe("capability_unavailable");
@@ -255,7 +265,7 @@ test("the World bundle runs through the action ledger as a view: sources read, n
 		registry,
 		scope: "test-scope",
 	});
-	const revisionId = "artifact:settings.world@7";
+	const revisionId = "artifact:settings.world@9";
 	expect(ledger.artifacts().map((a) => a.artifactRevisionId)).toContain(
 		revisionId,
 	);
@@ -331,8 +341,60 @@ test("World table revision upgrades the catalog without changing the prior view 
 		expect(archived()).toEqual(before);
 		expect(
 			ledger.artifacts().map((entry) => entry.artifactRevisionId),
-		).toContain("artifact:settings.world@7");
+		).toContain("artifact:settings.world@9");
 	}
+});
+
+test("World opens the current review's cited conversation without applying the review", async () => {
+	const h = await setup();
+	const reviews = h.ports.reviews!;
+	const { principal, scopeKeys } = h.world.claimsContext();
+	const scope = { principal, scopeKey: scopeKeys[0]! };
+	reviews.configure(() => ["svc-1"]);
+	const prepared = h.store.readSnapshot((db) =>
+		reviews.prepare(db, scope, { maxPairs: 1 }),
+	)!;
+	expect(prepared.data).toHaveLength(1);
+	expect(
+		await h.store.write((db) =>
+			reviews.adopt(db, prepared, {
+				pairs: [{ ref: prepared.data[0]!.ref, classification: "duplicate" }],
+			}),
+		),
+	).toBe("applied");
+	const read = (query: string, params?: unknown) =>
+		h.store.readSnapshot(
+			(db) => h.adapter.sourceInTransaction(db, query, undefined, params)?.data,
+		);
+	const list = () =>
+		read("query:world.reviews@2") as { items: Array<{ contextKey: string }> };
+	const first = list().items[0]!;
+	const context = (key: string) =>
+		read("query:world.review-context@1", { key, side: "left" });
+	expect(context(first.contextKey)).toMatchObject({
+		available: true,
+		sources: [
+			{
+				messageId: "m1",
+				context: {
+					conversationId: "main",
+					messages: [{ messageId: "m1" }, { messageId: "m2" }],
+				},
+			},
+		],
+	});
+	expect(
+		context(first.contextKey.replace(/\..+$/, "." + "0".repeat(64))),
+	).toEqual({
+		available: false,
+		sources: [],
+	});
+	expect(list().items).toEqual([first]);
+	await h.conversation.correct({
+		messageId: "m1",
+		text: "音声サービスは来年からです。",
+	});
+	expect(context(first.contextKey)).toEqual({ available: false, sources: [] });
 });
 
 test("an unavailable or partial list says why in the status row instead of passing for empty", async () => {

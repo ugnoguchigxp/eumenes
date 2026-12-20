@@ -5,6 +5,7 @@ import {
 	projectFolder,
 	projectFolderLink,
 	projectPlan,
+	requirementsPending,
 } from "../api/domains/projects/contracts";
 import { callJson, json, type Transport } from "./transport";
 import { readSse } from "./sse";
@@ -84,6 +85,7 @@ export function projectsClient(transport: Transport) {
 					z.object({
 						projects: z.array(project),
 						active: z.array(task),
+						requirementsPending: z.array(requirementsPending).default([]),
 						folders: z.array(projectFolder).default([]),
 						folderLinks: z.array(projectFolderLink).default([]),
 						canBrowseFolders: z.boolean().default(false),

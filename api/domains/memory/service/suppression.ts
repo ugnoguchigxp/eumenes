@@ -67,6 +67,8 @@ export function touchesSuppressedTerm(
  */
 export function createSuppression(deps: ImmediateDeps) {
 	const { windows, clock } = deps;
+	type FactHook = (db: Database, id: string, revision: number) => void;
+	const hooks: FactHook[] = [];
 
 	function apply(
 		db: Database,
@@ -133,6 +135,8 @@ export function createSuppression(deps: ImmediateDeps) {
 						: "conflict";
 				return rejected(reason);
 			}
+			if (op === "suppress" && result.status === "applied")
+				for (const hook of hooks) hook(db, found.itemId, found.revision);
 			// A marked item leaves what `## Memory` shows at the next re-construction. Lifting a mark only adds.
 			if (
 				op === "suppress" &&
@@ -165,6 +169,9 @@ export function createSuppression(deps: ImmediateDeps) {
 	}
 
 	return {
+		register(hook: FactHook) {
+			hooks.push(hook);
+		},
 		suppress: (db: Database, input: SuppressInput) =>
 			apply(db, input, "suppress"),
 		release: (db: Database, input: SuppressInput) =>

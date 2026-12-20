@@ -12,6 +12,62 @@ import {
 	retractionMigration,
 } from "..";
 
+test("source context follows an exact message to an older conversation and checks its revision", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-source-context-"));
+	const store = openStore(join(dir, "test.sqlite3"), [
+		migration,
+		outboxMigration,
+		retractionMigration,
+	]);
+	try {
+		const conversation = createConversationService(store);
+		for (const [id, conversationId, text] of [
+			["before", "older", "行き先は決まりましたか"],
+			["separate", "main", "別の会話"],
+			["source", "older", "変更しました"],
+			["after", "older", "いつ出発しますか"],
+		] as const) {
+			await conversation.append({
+				id,
+				conversationId,
+				text,
+				role: "user",
+				createdAt: "2026-01-01T00:00:00Z",
+				runId: null,
+			});
+		}
+		const source = store.read((db) =>
+			conversation.sourceInTransaction(db, "source"),
+		);
+		if (source.state !== "available") throw new Error("missing fixture source");
+		const read = () =>
+			store.read((db) =>
+				conversation.sourceContextInTransaction(db, {
+					id: source.message.id,
+					revision: source.revision,
+					digest: source.digest,
+				}),
+			);
+		expect(read()).toMatchObject({
+			conversationId: "older",
+			messageId: "source",
+			messages: [
+				{ messageId: "before" },
+				{ messageId: "source" },
+				{ messageId: "after" },
+			],
+		});
+		await conversation.correct({
+			messageId: "source",
+			text: "変更を取り消しました",
+		});
+		expect(read()).toBeNull();
+	} finally {
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("conversation saves and survives reopen; second writer is refused", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-conversation-"));
 	const file = join(dir, "test.sqlite3");

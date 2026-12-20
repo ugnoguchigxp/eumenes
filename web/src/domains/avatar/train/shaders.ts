@@ -127,6 +127,49 @@ vec3 room(vec2 cell, float seed) {
 	vec3 colour = tone < 0.55 ? vec3(0.86, 0.72, 0.52) : tone < 0.82 ? vec3(0.84, 0.8, 0.7) : vec3(0.7, 0.77, 0.8);
 	return colour * (0.5 + 0.5 * hash(vec3(cell.yx, seed + 22.0)));
 }
+/** Cheap analytical ray-box interior mapping for window parallax depth. */
+vec3 interiorRoom(vec2 p, vec3 view, vec3 n, vec2 cell, float seed, float on, float homes) {
+	vec3 upRef = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+	vec3 tx = normalize(cross(upRef, n));
+	vec3 ty = normalize(cross(n, tx));
+	// Ray travels from glass into the room (-z along inward normal).
+	vec3 rd = vec3(dot(-view, tx), dot(-view, ty), max(dot(view, n), 0.12));
+	float depth = 0.65 + 0.45 * hash(vec3(cell, seed + 61.0));
+	vec2 ro = clamp(p, 0.01, 0.99);
+	float tX = rd.x > 0.001 ? (1.0 - ro.x) / rd.x : rd.x < -0.001 ? -ro.x / rd.x : 1e4;
+	float tY = rd.y > 0.001 ? (1.0 - ro.y) / rd.y : rd.y < -0.001 ? -ro.y / rd.y : 1e4;
+	float tZ = depth / rd.z;
+	float tHit = min(min(tX, tY), tZ);
+	vec3 hit = vec3(ro, 0.0) + rd * tHit;
+	float ao = mix(0.62, 1.0, exp(-tHit * 0.55));
+	// Corner darkening inside the room box.
+	float edgeDist = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
+	ao *= mix(0.76, 1.0, smoothstep(0.0, 0.18, edgeDist));
+	vec3 litCol = room(cell, seed);
+	vec3 unlitCol = vec3(0.085, 0.095, 0.115) * (0.8 + 0.4 * hash(vec3(cell, seed + 40.0))) + uSkyAmbient * 0.1;
+	vec3 wallBase = mix(unlitCol, litCol * 1.1, on);
+	vec3 surf = wallBase;
+	if (tY <= tX && tY <= tZ) {
+		if (rd.y > 0.0) {
+			// Ceiling with a recessed ceiling lamp strip when lit.
+			vec2 cd = abs(hit.xz - vec2(0.5, depth * 0.48));
+			float lamp = (1.0 - smoothstep(0.14, 0.22, cd.x)) * (1.0 - smoothstep(0.08, 0.16, cd.y));
+			surf = mix(wallBase * 0.82, mix(litCol, vec3(1.0, 0.96, 0.88), 0.55) * 1.38, lamp * on);
+		} else {
+			// Darker floor.
+			surf = wallBase * 0.52;
+		}
+	} else if (tZ <= tX) {
+		// Back wall: subtle furniture/shelving silhouette band or office partitions.
+		float band = step(hit.y, mix(0.24, 0.38, hash(vec3(cell, seed + 63.0))));
+		float shelf = (1.0 - homes) * step(0.58, hit.y) * step(hit.y, 0.72) * step(0.2, fract(hit.x * 4.0));
+		surf = wallBase * (1.0 - 0.28 * band - 0.18 * shelf);
+	} else {
+		// Side walls: subtle vertical gradient.
+		surf = wallBase * (0.76 + 0.16 * hit.y);
+	}
+	return surf * ao * mix(1.0, 1.24, on);
+}
 /** A side wall in the narrow gap between two buildings: light only near its front corner. */
 float side_shade(float fromFront, float kind) {
 	float open = kind == 2.0 ? 0.75 : 0.5;
@@ -181,22 +224,40 @@ void main() {
 	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
 	vec3 light = ambient + uSunColour * sun;
 	if (kind == 6.0) {
-		// A sign: characters in a row along its longer side, each a few strokes on a 4 by 4
-		// grid; painted by day, the panel glowing at night.
+		// A sign: framed plate with structured horizontal/vertical glyph strokes, softly glowing at night.
 		float wide = side ? vSize.z : vSize.x;
 		vec2 at = metres + vec2(0.5 * wide, 0.0);
-		bool upright = vSize.y > wide;
-		float size = upright ? 0.72 * wide : 0.42 * vSize.y;
-		vec2 lane = upright ? vec2(at.x - 0.5 * (wide - size), at.y - 0.3) : vec2(at.x - 0.3, at.y - 0.5 * (vSize.y - size));
-		vec2 ch = lane / size;
+		float hSize = max(vSize.y, 0.01);
+		vec2 uvSign = vec2(at.x / max(wide, 0.01), at.y / hSize);
+		float borderX = min(uvSign.x, 1.0 - uvSign.x) * wide;
+		float borderY = min(uvSign.y, 1.0 - uvSign.y) * hSize;
+		float frameRim = 1.0 - smoothstep(0.06, 0.14, min(borderX, borderY));
+		bool upright = hSize > wide;
+		float size = upright ? 0.66 * wide : 0.42 * hSize;
+		vec2 lane = upright ? vec2(at.x - 0.5 * (wide - size), at.y - 0.35) : vec2(at.x - 0.35, at.y - 0.5 * (hSize - size));
+		vec2 ch = lane / max(size, 0.05);
 		vec2 index = floor(ch);
-		vec2 sub = floor(fract(ch) * 4.0);
-		float inRow = upright ? step(0.0, ch.x) * step(ch.x, 1.0) * step(0.0, ch.y) * step(lane.y, vSize.y - 0.6) : step(0.0, ch.y) * step(ch.y, 1.0) * step(0.0, ch.x) * step(lane.x, wide - 0.6);
-		float stroke = step(0.5, hash(vec3(index * 4.0 + sub, seed)));
-		// A face too narrow for a character (the edge of a sign standing out from a wall) is plain.
-		float ink = inRow * stroke * step(0.6, wide) * (1.0 - smoothstep(0.04, 0.1, max(fm.x, fm.y) / size));
-		vec3 panel = mix(base * light, base * 0.92, uNight * 0.9);
-		vec3 painted = mix(panel, mix(panel * 0.35, vec3(0.92, 0.9, 0.86), 0.25 * uNight), ink * 0.85);
+		vec2 lc = fract(ch);
+		float inRow = upright
+			? step(0.0, ch.x) * step(ch.x, 1.0) * step(0.0, ch.y) * step(lane.y, hSize - 0.65)
+			: step(0.0, ch.y) * step(ch.y, 1.0) * step(0.0, ch.x) * step(lane.x, wide - 0.65);
+		float gType = hash(vec3(index, seed + 71.0));
+		float barH = step(abs(lc.y - 0.52), 0.11) * step(0.14, lc.x) * step(lc.x, 0.86);
+		float barTop = step(abs(lc.y - 0.78), 0.09) * step(0.18, lc.x) * step(lc.x, 0.82);
+		float barBot = step(abs(lc.y - 0.24), 0.09) * step(0.18, lc.x) * step(lc.x, 0.82);
+		float stemC = step(abs(lc.x - 0.5), 0.1) * step(0.14, lc.y) * step(lc.y, 0.86);
+		float stemL = step(abs(lc.x - 0.26), 0.09) * step(0.16, lc.y) * step(lc.y, 0.84);
+		float stemR = step(abs(lc.x - 0.74), 0.09) * step(0.16, lc.y) * step(lc.y, 0.84);
+		float glyph = gType < 0.25 ? max(barH, stemC)
+			: gType < 0.5 ? max(max(barTop, barBot), stemL)
+			: gType < 0.75 ? max(max(barTop, barH), max(stemL, stemR))
+			: max(max(barTop, barBot), stemC);
+		float ink = inRow * glyph * step(0.65, wide) * (1.0 - smoothstep(0.05, 0.14, max(fm.x, fm.y) / max(size, 0.05)));
+		vec3 panelDay = mix(base * light, base * light * 0.72, frameRim * 0.85);
+		vec3 panelNight = mix(base * 1.18, base * 1.32, frameRim * 0.55);
+		vec3 panel = mix(panelDay, panelNight, uNight * 0.92);
+		vec3 inkCol = mix(panel * 0.3, vec3(1.0, 0.96, 0.88) * 1.24, uNight * 0.85);
+		vec3 painted = mix(panel, inkCol, ink * 0.9);
 		gl_FragColor = vec4(fogged(painted, distance * 0.8), 1.0);
 		return;
 	}
@@ -235,6 +296,10 @@ void main() {
 		vec3 wall = base * (0.95 + 0.1 * panel * detail);
 		float joint = (1.0 - smoothstep(0.0, fw.y * 1.5 + 0.02, f.y)) + (1.0 - smoothstep(0.0, fw.x * 1.5 + 0.02, fract(cellAt.x * 0.5))) * 0.6;
 		wall *= 1.0 - 0.1 * min(joint, 1.0) * detail * (1.0 - ribbon * 0.5);
+		// Subtle micro-normal relief on panel edges catching low sunlight.
+		vec3 bumpN = normalize(n + vec3(0.0, (step(f.y, 0.06) - step(0.94, f.y)) * 0.22 * detail * (1.0 - ribbon * 0.5), 0.0));
+		float wallSun = max(dot(bumpN, uSunDir), 0.0) * uSunStrength;
+		vec3 wallLight = ambient + uSunColour * wallSun;
 		// Rain streaks under each sill and down from the top, on old walls most.
 		float streakX = hash(vec3(floor(across / 0.35), seed, 8.0));
 		float fromTop = smoothstep(vSize.y - 7.0, vSize.y, vLocal.y) * step(0.6, streakX);
@@ -243,25 +308,25 @@ void main() {
 		// Shade under balcony slabs, under the eaves, and over a shop's awning.
 		float slab = 0.88 * (1.0 - 0.3 * smoothstep(0.55, 0.95, f.y));
 		float eaves = mix(1.0, 0.72, house * smoothstep(vSize.y - 1.2, vSize.y, vLocal.y));
-		vec3 lit = wall * light * gap * foot * mix(1.0, slab, balconies * step(2.5, face) * step(face, 3.5)) * eaves;
+		vec3 lit = wall * wallLight * gap * foot * mix(1.0, slab, balconies * step(2.5, face) * step(face, 3.5)) * eaves;
 		colour = lit;
 
-		// Windows. Glass shows the room behind it, a curtain or a blind, and mirrors the sky
-		// more the more slanting the look.
+		// Windows. Glass shows the interior-mapped room behind it, a curtain or a blind,
+		// and mirrors the sky more the more slanting the look.
 		float fresnel = 0.1 + 0.9 * pow(1.0 - max(dot(view, n), 0.0), 3.0);
 		vec3 r = reflect(-view, n);
 		vec3 interior = vec3(0.09, 0.1, 0.12) * (0.8 + 0.5 * hash(vec3(cell, seed + 40.0))) + uSkyAmbient * 0.12;
 		if (kind == 5.0) {
-			// Curtain wall: each pane tilted a hair, so the mirror breaks up pane by pane.
+			// Curtain wall: each pane tilted a hair, with parallax room depth behind clear glass.
 			vec3 tilt = vec3(hash(vec3(cell, seed + 50.0)) - 0.5, hash(vec3(cell.yx, seed + 51.0)) - 0.5, 0.0) * 0.08;
 			vec3 mirror = mirrored(normalize(r + tilt), seed);
 			float spandrel = step(f.y, 0.22);
-			vec3 pane = mix(interior + base * 0.25, mirror, clamp(0.45 + fresnel * 0.6, 0.0, 1.0));
-			pane = mix(pane, base * light * 0.6 + mirror * 0.2, spandrel);
 			float floorOn = step(hash(vec3(cell.y, seed, 2.0)), vGrid.z * uNight * uLit * 0.75);
 			float bayOn = floorOn * step(0.35, hash(vec3(floor(cell.x / 4.0), cell.y, seed + 3.0))) * (1.0 - spandrel);
-			pane = mix(pane, mix(vec3(0.72, 0.74, 0.7), room(vec2(floor(cell.x / 4.0), cell.y), seed), 0.4), bayOn * 0.85 * detail);
-			pane = mix(pane, mix(pane, vec3(0.7, 0.71, 0.68), vGrid.z * uNight * uLit * 0.35), 1.0 - detail);
+			vec3 depthRoom = interiorRoom(vec2(f.x, clamp((f.y - 0.22) / 0.78, 0.0, 1.0)), view, n, vec2(floor(cell.x / 4.0), cell.y), seed, bayOn, 0.0);
+			vec3 pane = mix(depthRoom + base * 0.12 * (1.0 - bayOn), mirror, clamp((0.36 + fresnel * 0.58) * (1.0 - bayOn * 0.65), 0.0, 1.0));
+			pane = mix(pane, base * light * 0.6 + mirror * 0.2, spandrel);
+			pane = mix(pane, mix(pane, vec3(0.76, 0.74, 0.66) * 1.15, vGrid.z * uNight * uLit * 0.4), 1.0 - detail);
 			vec2 frame = inside(f, vec2(0.04, 0.0), vec2(0.96, 1.0), fw);
 			colour = mix(base * light * 0.7, pane, mix(0.92, frame.x, detail));
 		} else {
@@ -287,21 +352,20 @@ void main() {
 			float curtain = step(dressing, mix(0.15, 0.5, homes)) * step(mix(0.35, 0.65, hash(vec3(cell, seed + 42.0))), abs(p.x - 0.5) * 2.0 + 0.3);
 			float blind = (1.0 - homes) * step(0.7, dressing) * step(1.0 - hash(vec3(cell, seed + 43.0)) * 0.7, p.y);
 			float slats = 0.85 + 0.15 * step(0.5, fract(p.y * 9.0));
-			vec3 glass = mix(interior, mirrored(r, seed), clamp(fresnel + 0.15, 0.0, 1.0)) * (0.65 + 0.35 * light);
-			vec3 cloth = vec3(0.76, 0.72, 0.64) * (0.4 + 0.5 * light);
-			glass = mix(glass, cloth, curtain * (1.0 - fresnel * 0.5));
-			glass = mix(glass, vec3(0.72, 0.72, 0.7) * (0.4 + 0.5 * light) * slats, blind * (1.0 - fresnel * 0.5));
+			vec3 depthRoom = interiorRoom(p, view, n, roomCell, seed, on, homes);
+			vec3 glass = mix(depthRoom, mirrored(r, seed), clamp((fresnel + 0.14) * (1.0 - on * 0.72), 0.0, 1.0)) * mix(0.72 + 0.28 * light, vec3(1.0), on);
+			vec3 cloth = mix(vec3(0.76, 0.72, 0.64) * (0.4 + 0.5 * light), depthRoom * vec3(1.05, 0.94, 0.8) * 0.82, on);
+			glass = mix(glass, cloth, curtain * (1.0 - fresnel * 0.45));
+			glass = mix(glass, mix(vec3(0.72, 0.72, 0.7) * (0.4 + 0.5 * light), depthRoom * 0.9, on) * slats, blind * (1.0 - fresnel * 0.45));
 			// The reveal: the head of the opening shades the top of the pane.
-			glass *= 1.0 - 0.35 * smoothstep(0.82, 1.0, p.y) * (1.0 - ribbon);
-			vec3 glow = room(roomCell, seed);
-			glow = mix(glow, glow * vec3(1.05, 0.95, 0.82) * 0.85, curtain);
-			glow *= mix(1.0, slats, blind);
-			vec3 window = mix(glass, glow, on);
-			window = mix(window, lit * 0.75, mullion);
-			vec3 average = mix(mix(interior, uFog, 0.3) * 0.8, glow * 0.8, vGrid.z * uNight * uLit);
+			glass *= 1.0 - 0.32 * smoothstep(0.84, 1.0, p.y) * (1.0 - ribbon) * (1.0 - on * 0.55);
+			vec3 glow = room(roomCell, seed) * 1.24;
+			vec3 window = mix(glass, lit * 0.75, mullion);
+			vec3 average = mix(mix(interior, uFog, 0.3) * 0.8, glow * 0.85, vGrid.z * uNight * uLit);
 			float meanShare = house > 0.5 ? 0.16 : ribbon > 0.5 ? 0.42 : balconies > 0.5 ? 0.4 : 0.3;
-			vec3 frameColour = mix(vec3(0.6, 0.61, 0.62), base, 0.3) * light;
-			colour = mix(colour, frameColour, frameMask * 0.8 * detail);
+			float sillRelief = mix(0.78, 1.18, step(f.y, lo.y));
+			vec3 frameColour = mix(vec3(0.6, 0.61, 0.62), base, 0.3) * wallLight * sillRelief;
+			colour = mix(colour, frameColour, frameMask * 0.84 * detail);
 			colour = mix(colour, mix(average, window, detail), mix(meanShare * there, mask, detail));
 			// The shop front along the street: panes between pillars, shade from the awning.
 			vec2 shopPane = inside(f, vec2(0.08, 0.1), vec2(0.92, 0.75), fw);
@@ -327,18 +391,17 @@ void main() {
 	gl_Position = vec4(position.xy, 0.9999, 1.0);
 }
 `;
-export const skyFragment = /* glsl */ `
-${common}
-uniform float uAspect;
-uniform float uTanHalf;
-uniform float uPitch;
-uniform float uCrop;
+/**
+ * The sky seen along a ray (y up), shared with the walk (../walk): its colours, the sun or the moon,
+ * stars, clouds, and far ridges. The ridges stay off the sea's side where uRidgeSea says there is
+ * one (uRidgeSide: the side, along z).
+ */
+export const skyAlong = /* glsl */ `
 uniform float uTravel;
 uniform float uThick;
 uniform float uTower;
 uniform float uHaze;
 uniform float uSnowLine;
-varying vec2 vScreen;
 float noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -376,13 +439,9 @@ float ridge(float x, float seed) {
 	}
 	return h;
 }
-void main() {
-	// The picture is the top of a taller one: its bottom part is cut away (see scene.ts).
-	vec2 screen = vec2(vScreen.x * uCrop, vScreen.y * uCrop + 1.0 - uCrop);
-	vec3 ray = normalize(vec3(screen.x * uTanHalf * uAspect, screen.y * uTanHalf, -1.0));
-	float c = cos(uPitch);
-	float s = sin(uPitch);
-	ray = vec3(ray.x, ray.y * c - ray.z * s, ray.y * s + ray.z * c);
+uniform float uRidgeSea;
+uniform float uRidgeSide;
+vec3 skyAlong(vec3 ray) {
 	float up = ray.y;
 	float around = atan(ray.x, -ray.z);
 	vec3 colour = mix(uFog, uSkyTop, pow(smoothstep(-0.02, 0.55, up), 0.7));
@@ -421,6 +480,11 @@ void main() {
 	float r1 = ridge(around * 2.4 + uTravel * 0.00009, 3.0) * 0.05 - 0.006;
 	float r2 = ridge(around * 3.4 + uTravel * 0.00016 + 9.0, 5.0) * 0.042 - 0.01;
 	float r3 = ridge(around * 4.6 + uTravel * 0.00026 + 21.0, 8.0) * 0.034 - 0.014;
+	// No ridges out over the open sea.
+	float landward = 1.0 - uRidgeSea * smoothstep(-0.25, 0.35, uRidgeSide * normalize(ray.xz + vec2(1e-5)).y);
+	r1 = mix(-0.03, r1, landward);
+	r2 = mix(-0.03, r2, landward);
+	r3 = mix(-0.03, r3, landward);
 	// Distant ranges are the horizon's colour, a little darker and bluer the nearer they stand.
 	// In mist, rain or snow the far ranges are lost in the air.
 	float seen = smoothstep(500.0, 1900.0, uFogDistance);
@@ -436,6 +500,25 @@ void main() {
 	if (up < r2) colour = mix(mid, snowy, step(r2 - cap * 0.8, up) * step(0.01, snowAmount) * 0.8);
 	if (up < r3) colour = near;
 	if (up < -0.014) colour = uFog;
-	gl_FragColor = vec4(colour, 1.0);
+	return colour;
+}
+`;
+
+export const skyFragment = /* glsl */ `
+${common}
+uniform float uAspect;
+uniform float uTanHalf;
+uniform float uPitch;
+uniform float uCrop;
+varying vec2 vScreen;
+${skyAlong}
+void main() {
+	// The picture is the top of a taller one: its bottom part is cut away (see scene.ts).
+	vec2 screen = vec2(vScreen.x * uCrop, vScreen.y * uCrop + 1.0 - uCrop);
+	vec3 ray = normalize(vec3(screen.x * uTanHalf * uAspect, screen.y * uTanHalf, -1.0));
+	float c = cos(uPitch);
+	float s = sin(uPitch);
+	ray = vec3(ray.x, ray.y * c - ray.z * s, ray.y * s + ray.z * c);
+	gl_FragColor = vec4(skyAlong(ray), 1.0);
 }
 `;

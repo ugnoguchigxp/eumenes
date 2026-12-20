@@ -442,7 +442,7 @@ export function createRunner(
 	}
 	async function executeLogged(a: Active) {
 		const started = performance.now();
-		log.info("queue.execution_started", { kind: a.handler.kind });
+		log.debug("queue.execution_started", { kind: a.handler.kind });
 		void heartbeat(a);
 		let result: { ok: true; value: unknown } | { ok: false; error: unknown };
 		try {

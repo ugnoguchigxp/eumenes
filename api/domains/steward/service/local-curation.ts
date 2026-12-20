@@ -20,6 +20,7 @@ export const localInputTooLarge = (code: string) =>
 		"context_window_exceeded",
 		"body_too_large",
 	].includes(code);
+export const MEMORY_REVIEW_SUBJECT = "steward:memory-review";
 export const WORLD_REVIEW_SUBJECT = "steward:world-review";
 
 export function localRouteFor(deps: StewardDeps, step: StepId, id: string) {
@@ -28,6 +29,7 @@ export function localRouteFor(deps: StewardDeps, step: StepId, id: string) {
 		const topics = deps.localTopics?.();
 		if (topics?.conversationId === id) return topics.route;
 	}
+	if (step === "review-memory") return deps.localMemoryReview?.()?.route;
 	if (step === "review-world") return deps.localReview?.()?.route;
 }
 
@@ -103,7 +105,8 @@ export function createLocalCuration(deps: StewardDeps, wake: Wake) {
 			if (
 				!deps.localWorldRoute?.() &&
 				!deps.localTopics?.() &&
-				!deps.localReview?.()
+				!deps.localReview?.() &&
+				!deps.localMemoryReview?.()
 			)
 				return;
 			voiceUntil = deps.nowMs() + PREEMPTED_WAIT_MS;

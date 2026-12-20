@@ -127,10 +127,15 @@ export interface StewardDeps {
 		route: string;
 		backfillFrom?: string;
 	} | null;
+	localMemoryReview?(): {
+		route: string;
+		review: import("../../memory").MemoryReview;
+	} | null;
 	localReview?(): {
 		route: string;
 		scope: StewardWorld["scope"];
-		reviews: Pick<WorldReviews, "hasUnchecked" | "prepare" | "adopt">;
+		reviews: Pick<WorldReviews, "hasUnchecked" | "prepare" | "adopt"> &
+			Partial<Pick<WorldReviews, "hasExact" | "applyExact">>;
 	} | null;
 	/** Identity of the saved usable assignment, or null until it is configured. */
 	localCurationConnection?(): string | null;
@@ -193,6 +198,8 @@ export interface ApplyResult {
 	stale?: string;
 	/** Nothing in the answer could be applied: it counts like an unusable answer. */
 	unusable?: boolean;
+	/** A witnessed comparison the model explicitly declined to classify. */
+	hold?: "review_insufficient";
 }
 
 export interface PreparedUnit {
@@ -214,6 +221,8 @@ export interface StepDefinition {
 	/** Writes long-term memory: serialized across conversations. */
 	longTerm: boolean;
 	instructions: string;
+	/** Omit the textual copy when the step relies on the provider's structured output. */
+	schemaInPrompt?: false;
 	/** The schema the answer must follow: strict, and bound to what this unit offers (the labels it gave). */
 	outputSchema(prepared: PreparedUnit): unknown;
 	prepare(env: StepEnv, unit: UnitRow): PrepareResult;

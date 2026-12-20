@@ -111,7 +111,7 @@ export type Weather = {
 	/** Towering summer cloud on the horizon. */
 	tower: number;
 };
-const weathers: Record<TrainWeather, Weather> = {
+const weathers: Record<Exclude<TrainWeather, "auto">, Weather> = {
 	clear: {
 		cloud: 0.02,
 		thick: 0.2,
@@ -247,6 +247,64 @@ const times: Record<
 	midnight: () => [-30, 0.5, 0.45],
 };
 
+/** How long one spell of weather lasts, in minutes, and the share of it spent turning into the next. */
+const SPELL = 30;
+const TURNING = 0.35;
+
+/** A spell's own number from 0 to 1, the same for everyone at the same time. */
+function spellRoll(spell: number) {
+	let h = Math.imul(spell ^ 0x2c1b3c6d, 0x297a2d39);
+	h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+	h ^= h >>> 13;
+	return (h >>> 0) / 4294967296;
+}
+
+/** Which weather a spell has, as likely as the season makes it: snow in winter, rain in the rainy season. */
+function spellKind(
+	spell: number,
+	season: number,
+): Exclude<TrainWeather, "auto"> {
+	const winter = Math.max(0, Math.cos((2 * Math.PI * (season - 3.5)) / 4));
+	const rainy = Math.exp(-(((season - 1.25) / 0.15) ** 2));
+	const options: [Exclude<TrainWeather, "auto">, number][] = [
+		["clear", 0.14],
+		["fine", 0.34],
+		["cloudy", 0.22],
+		["drizzle", (0.09 + 0.15 * rainy) * (1 - 0.7 * winter)],
+		["rain", (0.07 + 0.25 * rainy) * (1 - 0.7 * winter)],
+		["fog", 0.05],
+		["snow", 0.22 * winter],
+	];
+	let roll = spellRoll(spell) * options.reduce((sum, [, w]) => sum + w, 0);
+	for (const [kind, weight] of options) {
+		roll -= weight;
+		if (roll <= 0) return kind;
+	}
+	return "fine";
+}
+
+/**
+ * The weather by itself at `date`: spells of half an hour, each turning slowly into the next;
+ * snow that has fallen lies on through the spell after.
+ */
+export function weatherOn(date: Date, season: number): Weather {
+	const t = date.getTime() / 60000 / SPELL;
+	const spell = Math.floor(t);
+	const into = t - spell;
+	const now = weathers[spellKind(spell, season)];
+	const next = weathers[spellKind(spell + 1, season)];
+	const before = weathers[spellKind(spell - 1, season)];
+	const turn = Math.min(1, Math.max(0, (into - (1 - TURNING)) / TURNING));
+	const eased = turn * turn * (3 - 2 * turn);
+	const weather = { ...now };
+	for (const key of Object.keys(weather) as (keyof Weather)[])
+		weather[key] = now[key] + (next[key] - now[key]) * eased;
+	// Snow lies on: through the end of its spell, and melting away through the spell after, so the
+	// ground never whitens again at a spell's start.
+	weather.cover = Math.max(weather.cover, now.cover, before.cover * (1 - into));
+	return weather;
+}
+
 /** The numbers for `choice` at `date` (whose clock and calendar `auto` follows). */
 export function inputsOf(date: Date, choice: TrainChoice): Inputs {
 	const season =
@@ -254,7 +312,10 @@ export function inputsOf(date: Date, choice: TrainChoice): Inputs {
 			? seasonOf(date)
 			: { spring: 0.5, summer: 1.5, autumn: 2.5, winter: 3.5 }[choice.season];
 	const { length, highest } = sunOf(season);
-	const weather = { ...weathers[choice.weather] };
+	const weather =
+		choice.weather === "auto"
+			? weatherOn(date, season)
+			: { ...weathers[choice.weather] };
 	if (choice.time !== "auto") {
 		const [elevation, arc, lit] = times[choice.time](highest);
 		return { elevation, arc, season, lit, weather };

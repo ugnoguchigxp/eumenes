@@ -1,4 +1,8 @@
-import { avatarThemes, submarineSettingsShape } from "./avatar-themes";
+import {
+	avatarThemes,
+	sceneryWeathers,
+	themeSettingsShape,
+} from "./avatar-themes";
 import { initiativeSchema } from "./initiative";
 import { z } from "zod";
 import {
@@ -382,11 +386,9 @@ export const settingsSchema = z
 				trainSeason: z
 					.enum(["auto", "spring", "summer", "autumn", "winter"])
 					.default("auto"),
-				/** The train window's weather, made up on the spot; no weather service. */
-				trainWeather: z
-					.enum(["clear", "fine", "cloudy", "drizzle", "rain", "fog", "snow"])
-					.default("fine"),
-				...submarineSettingsShape,
+				/** The train window's weather, made up on the spot (auto: changing by itself). */
+				trainWeather: z.enum(sceneryWeathers).default("fine"),
+				...themeSettingsShape,
 				...spatialSettingsShape,
 				subtitles: subtitleSchema.default(defaultSubtitles),
 			})

@@ -20,7 +20,7 @@ afterEach(() => configureLogging({ level: "silent" }));
 function capture() {
 	const lines: string[] = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(line) },
 	});
 	return (event: string) =>

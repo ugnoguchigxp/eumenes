@@ -40,6 +40,14 @@ export function reviewRows(db: Database, scope: ScopeRef): ReviewRow[] {
 		.all(scope.principal, scope.scopeKey) as ReviewRow[];
 }
 
+export function reviewRow(db: Database, scope: ScopeRef, id: string) {
+	return db
+		.query(
+			`SELECT ${columns} FROM world_host_review WHERE principal=? AND scope_key=? AND id=?`,
+		)
+		.get(scope.principal, scope.scopeKey, id) as ReviewRow | null;
+}
+
 export function saveReview(db: Database, scope: ScopeRef, row: ReviewRow) {
 	db.query(
 		`INSERT INTO world_host_review VALUES (?,?,?,?,?,?,?,?)

@@ -61,7 +61,7 @@ function checkoutPipeline(dir: string) {
 	writeFileSync(source, "export const value = 0;\n");
 	writeFileSync(tests, originalTests);
 	let observed: string | null = null;
-	const runs: number[] = [];
+	const runs: (number | null)[] = [];
 	const runTests = (signal?: AbortSignal) =>
 		Bun.spawnSync(
 			[process.execPath, "--no-env-file", "test", "./value.test.ts"],

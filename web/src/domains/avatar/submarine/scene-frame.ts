@@ -1,4 +1,5 @@
 import type { Camera, Vector3 } from "three";
+import { searchlights } from "./water";
 import { poseAt, type Dive } from "./journey";
 import { mixSeed, random } from "./noise";
 import type { backgroundLayer, Shared, speckLayer } from "./scene-layers";
@@ -29,6 +30,11 @@ export function setLight(
 	shared.uAbsorb.value.set(...optics.absorb);
 	shared.uVisibility.value = optics.visibility;
 	shared.uLamps.value = optics.lamps;
+	searchlights(
+		time,
+		[forward.x, forward.y, forward.z],
+		[right.x, right.y, right.z],
+	).forEach((spot, i) => shared.uSpots.value[i]!.set(...spot));
 	shared.uCaustics.value = optics.caustics;
 }
 
@@ -47,8 +53,9 @@ export function setLamps(shared: Shared, lamps: readonly Lamp[]) {
 }
 
 /**
- * The water or the sea and sky behind everything; afloat, the dive's own island, whale spout
- * and birds, each placed from its number.
+ * The water or the sea and sky behind everything; afloat, the open ocean, now and then a
+ * stretch of land far off with sea birds near it, and a whale's spout, each placed from the
+ * dive's number.
  */
 export function setBackground(
 	backUniforms: Back,
@@ -83,12 +90,14 @@ export function setBackground(
 	// The way the boat looks as it comes up: what is out there stays put as the view turns.
 	const up = poseAt(at.dive, at.dive.breach);
 	const ahead = up.heading + up.look;
-	const lighthouse = next() < 0.45 ? 1 : 0;
+	// Land comes into sight on few surfacings: this is the open ocean over the deep.
+	const land = landAfloat(next);
+	const island = ahead + (next() - 0.5) * 1.4;
 	backUniforms.uIsland.value.set(
-		ahead + (next() - 0.5) * 1.4,
+		island,
 		next() * 40,
-		lighthouse,
-		0,
+		land.lighthouse ? 1 : 0,
+		land.reach,
 	);
 	const surfaceStart = at.dive.breach + 6;
 	const whale = at.dive.encounters.some((e) => e.kind === "whale");
@@ -99,7 +108,19 @@ export function setBackground(
 		puff,
 		whale || next() < 0.4 ? 1 : 0,
 	);
-	backUniforms.uBirds.value.set(ahead - 0.5 + next() * 0.4, 0, 0, 0);
+	// The birds keep near the land.
+	backUniforms.uBirds.value.set(island + (next() - 0.5) * 0.1, 0, 0, 0);
+}
+
+/** How often land is in sight on coming up, and how much of the horizon it takes. */
+export const LAND_SHARE = 0.15;
+/**
+ * Whether land shows on this surfacing: half the width of the one stretch of it on the
+ * horizon, in radians (0: open sea all round), and whether it has a lighthouse.
+ */
+export function landAfloat(next: () => number) {
+	if (next() >= LAND_SHARE) return { reach: 0, lighthouse: false };
+	return { reach: 0.15 + next() * 0.25, lighthouse: next() < 0.45 };
 }
 
 /** Snow, glow and plankton by depth, and the smoke and bubbles of the sight's sources. */

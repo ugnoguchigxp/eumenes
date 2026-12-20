@@ -189,7 +189,7 @@ export async function awaitReady(
 				const name = required[i]!;
 				const signature = `${status}:${states[i]}`;
 				if (previous.get(name) === signature) continue;
-				getLogger("larm").info("larm.provider_readiness", {
+				getLogger("larm").debug("larm.provider_readiness", {
 					connectionId: id,
 					kind: input.kind ?? required[i],
 					status,

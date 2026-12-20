@@ -1,6 +1,6 @@
 import { systemContext } from "../../../../infrastructure/system-context";
-import { PREFACE } from "./common";
 
-export const instructions =
-	String(PREFACE) +
-	systemContext("steward.contexts.curate-world.instructions-text", {});
+export const instructions = systemContext(
+	"steward.contexts.curate-world.instructions-text",
+	{},
+);

@@ -7,6 +7,7 @@ afterEach(() => configureLogging({ level: "silent" }));
 test("timings preserve nested request identity across concurrent work and never record values", async () => {
 	const lines: Array<Record<string, unknown>> = [];
 	configureLogging({
+		level: "debug",
 		destination: { write: (line) => void lines.push(JSON.parse(line)) },
 	});
 	await Promise.all(
@@ -35,6 +36,26 @@ test("timings preserve nested request identity across concurrent work and never 
 		expect(related[1]?.durationMs).toBeGreaterThanOrEqual(0);
 	}
 	expect(JSON.stringify(lines)).not.toContain("secret");
+});
+
+test("successful stages are debug detail and failed stages stay at info", async () => {
+	const lines: Array<Record<string, unknown>> = [];
+	configureLogging({
+		level: "info",
+		destination: { write: (line) => void lines.push(JSON.parse(line)) },
+	});
+	await measureStage("test", "provider", async () => 42);
+	expect(lines).toHaveLength(0);
+	await expect(
+		measureStage("test", "provider", async () => {
+			throw new Error("failed stage fixture");
+		}),
+	).rejects.toThrow("failed stage fixture");
+	expect(lines).toHaveLength(1);
+	expect(lines[0]).toMatchObject({
+		event: "performance.stage",
+		outcome: "error",
+	});
 });
 
 test("failure is timed once and the original error survives a broken logging sink", async () => {

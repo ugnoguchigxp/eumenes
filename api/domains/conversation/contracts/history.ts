@@ -83,6 +83,18 @@ export type HistorySearchInput = z.input<typeof historySearchInput>;
 export type HistoryReadInput = z.input<typeof historyReadInput>;
 export type HistoryView = z.infer<typeof historyViewSchema>;
 export type HistoryScope = z.infer<typeof historyScopeSchema>;
+/** A bounded window into the original conversation, with its cited message identified. */
+export type ConversationSourceContext = {
+	conversationId: string;
+	messageId: string;
+	messages: Array<{
+		messageId: string;
+		createdAt: string;
+		speaker: "user" | "assistant";
+		text: string;
+		truncated: boolean;
+	}>;
+};
 /** Host only. Agent and authenticated API scopes never exchange references. */
 export type HistoryOwner = {
 	key: string;

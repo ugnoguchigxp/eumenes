@@ -49,7 +49,7 @@ export function ancient(c: Context) {
 			if (whole && standing && next() < 0.75)
 				beam(c, standing.x, x, Math.min(standing.top, top), z, carving(0.4));
 			standing = whole ? { x, top } : null;
-			overgrow(c, x, top, z, 0.6, sight.deep ? 1 : 3);
+			overgrow(c, x, top, z, D * 0.3, sight.deep ? 1 : 3);
 		}
 	}
 	// The gate where the avenue begins: two stepped towers and the lintel between them.
@@ -131,20 +131,26 @@ export function ancient(c: Context) {
 		const yaw = next() * 3.2;
 		out.within([x, y - 0.3, z], [yaw, 0, 0], () => {
 			const courses = 1 + Math.floor(next() * 5);
+			/** The blocks of the top course, where growth takes hold. */
+			const tops: number[] = [];
 			for (let k = 0; k < courses; k++) {
 				const left = w * (1 - k * 0.12 * next());
 				for (let s = -left / 2; s < left / 2 - 0.4; s += 1.6) {
 					if (k > 0 && next() < 0.15) continue;
-					out.put(
-						"box",
-						[s + (k % 2) * 0.8 + 0.4, k * 0.9, 0],
-						[1.5, 0.86, 1.1],
-						{ colour: rock(), ...carving(0.2) },
-					);
+					const bx = s + (k % 2) * 0.8 + 0.4;
+					out.put("box", [bx, k * 0.9, 0], [1.5, 0.86, 1.1], {
+						colour: rock(),
+						...carving(0.2),
+					});
+					if (k === courses - 1) tops.push(bx);
 				}
 			}
+			const top = (courses - 1) * 0.9 + 0.86;
+			for (let k = 0; k < (sight.deep ? 1 : 4) && tops.length; k++) {
+				const bx = tops[Math.floor(next() * tops.length)]!;
+				overgrow(c, bx + (next() - 0.5) * 1.1, top, (next() - 0.5) * 0.8, 0, 1);
+			}
 		});
-		overgrow(c, x, y + 1, z, w * 0.4, sight.deep ? 1 : 4);
 	}
 	// Statues on their pedestals, one still whole, the others broken.
 	for (let i = 0; i < 3; i++) {

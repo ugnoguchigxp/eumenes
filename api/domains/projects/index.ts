@@ -15,6 +15,11 @@ import { createProjectTurns } from "./turns";
 import { projectWorkflow } from "./workflow";
 import { createProjectFolders } from "./folders";
 import * as rows from "./repository";
+import {
+	pendingRequirements,
+	requirementsQuestionId,
+	setRequirementsQuestion,
+} from "./repository/requirements";
 import * as sources from "./repository/sources";
 import { createProjectToolOperations } from "./tool-operations";
 import { conversationProjectDocuments } from "./documents";
@@ -150,6 +155,7 @@ function projectWorkspace(
 		active: projects.flatMap(
 			({ id }) => execution?.activeInTransaction(db, id) ?? [],
 		),
+		requirementsPending: pendingRequirements(db, owner),
 		projects: query ? rows.listProjects(db, owner, query) : projects,
 		...folderView,
 		plannerAvailable: folderView.folders.some(
@@ -257,6 +263,7 @@ export function createProjects({
 					guard: { presentationId: string | null; versionHash: string | null };
 				};
 				revise?: boolean;
+				requirements?: { replyTo: string | null; question: string | null };
 			} = {},
 		) {
 			return store.write((db) => {
@@ -307,6 +314,15 @@ export function createProjects({
 					(reply && request.contactGeneration !== reply.contactGeneration)
 				)
 					throw stale();
+				const requirements = selection.requirements;
+				if (
+					requirements &&
+					(requirements.replyTo !==
+						requirementsQuestionId(db, project.id, request.id) ||
+						!!reply !== !!requirements.replyTo ||
+						request.versionId)
+				)
+					throw stale();
 				if (reply && selection.revise && rows.executionAccepted(db, request))
 					request = reviseRequest(
 						db,
@@ -339,6 +355,17 @@ export function createProjects({
 							contactGeneration: request.contactGeneration,
 						},
 					});
+				if (requirements) {
+					const question = requirements.question
+						? turns.respondInTransaction(
+								db,
+								owner,
+								intakeId,
+								requirements.question,
+							)
+						: null;
+					setRequirementsQuestion(db, request, question?.id ?? null);
+				}
 				return message;
 			});
 		},
@@ -361,34 +388,12 @@ export function createProjects({
 			return store.write((db) => {
 				const { request } = scope(db, owner, projectId, requestId);
 				if (request.contactGeneration !== generation) throw stale();
-				if (request.conversationId === conversationId) return request;
-				rows.moveContact(db, request, conversationId);
-				const next: ProjectRequest = {
-					...request,
+				return turns.moveContactInTransaction(
+					db,
+					owner,
+					request,
 					conversationId,
-					contactGeneration: generation + 1,
-					presentationId: null,
-				};
-				if (
-					request.versionId &&
-					request.presentationId &&
-					!rows.decisionByPresentation(db, request.presentationId)
-				) {
-					next.presentationId = crypto.randomUUID();
-					const message: ProjectMessage = {
-						id: next.presentationId,
-						projectId,
-						requestId,
-						conversationId,
-						role: "assistant",
-						text: "引き継いだ計画です。この内容で実装を始めていいですか？",
-						createdAt: time(),
-					};
-					rows.insertMessage(db, message);
-					rows.linkMessageDocument(db, message, request.versionId);
-					rows.present(db, next, request.versionId, next.presentationId);
-				}
-				return next;
+				);
 			});
 		},
 		...createProjectSourceOperations(store, execution, output, time),

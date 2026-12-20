@@ -3,6 +3,7 @@ import type { PreparedUnit, StepDefinition } from "./types";
 
 /** The system message carries the instructions and the schema the answer must follow, the way control requests do. */
 function systemMessage(step: StepDefinition, prepared: PreparedUnit): string {
+	if (step.schemaInPrompt === false) return step.instructions;
 	return `${step.instructions}\nOUTPUT_SCHEMA=${JSON.stringify(step.outputSchema(prepared))}`;
 }
 export function buildMessages(

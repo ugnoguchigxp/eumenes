@@ -11,6 +11,7 @@ import type { projectWorkflow } from "./workflow";
 export const projectOperations = {
 	new: "projects.plan",
 	continue: "projects.plan",
+	requirements: "projects.plan",
 	revise: "projects.plan",
 	approve: "projects.decide",
 	decline: "projects.decide",
@@ -29,6 +30,7 @@ const selection = z.object({
 	action: z.enum([
 		"new",
 		"continue",
+		"requirements",
 		"revise",
 		"approve",
 		"decline",

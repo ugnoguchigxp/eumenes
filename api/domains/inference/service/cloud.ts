@@ -291,7 +291,7 @@ async function agentRequest(
 		attemptId,
 	);
 	const recorded: { last: AttemptUsage | null } = { last: null };
-	log.info("inference.agent_tools_offered", {
+	log.debug("inference.agent_tools_offered", {
 		count: options?.tools?.length ?? 0,
 		kind: options?.toolOutputFormat ?? "native",
 	});

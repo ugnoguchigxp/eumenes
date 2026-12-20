@@ -168,8 +168,10 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		for (const e of dives.flatMap((dive) => dive.encounters))
 			if (!met.has(e.kind)) met.set(e.kind, e);
 		expect(met.size).toBe(13);
+		// The boat overtakes them at ten knots: start two seconds early, as `at` waits that long
+		// to draw, so that the picture is taken in the middle.
 		for (const [kind, meeting] of met)
-			await evidence(`meet-${kind}`, (meeting.start + meeting.end) / 2);
+			await evidence(`meet-${kind}`, (meeting.start + meeting.end) / 2 - 2);
 
 		// The window's own menu: a held time of day, murky water, and a sight every dive goes to.
 		const middle = first.legs.middle![0] + 10;

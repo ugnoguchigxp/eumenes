@@ -26,7 +26,7 @@ import {
 	type Chunk,
 	type Shape,
 } from "./city";
-import { CHUNK, type Route } from "./route";
+import { CHUNK, CRUISE, type Route } from "./route";
 import { createForest } from "./forest";
 import { createGround } from "./ground";
 import { skyFragment, skyVertex, solidFragment, solidVertex } from "./shaders";
@@ -83,6 +83,29 @@ function bases(): Record<Shape, BufferGeometry> {
 		0,
 	);
 	return { box, prism: flat, cylinder, blob };
+}
+
+function shelterAt(route: Route, distance: number) {
+	const events = route.between(distance - 10, distance + 10);
+	let tunnel = 0;
+	let canopy = 0;
+	const smoothEdge = (from: number, to: number, edge: number) =>
+		Math.max(
+			0,
+			Math.min(1, Math.min((distance - from) / edge, (to - distance) / edge)),
+		);
+	for (const event of events) {
+		if (event.kind === "tunnel") {
+			tunnel = Math.max(tunnel, smoothEdge(event.start - 1, event.end + 1, 4));
+		} else if (event.kind === "station") {
+			canopy = Math.max(canopy, smoothEdge(event.start, event.end, 3));
+		}
+	}
+	return {
+		tunnel,
+		shelter: Math.max(tunnel, canopy),
+		canopyDepth: canopy > 0.05 ? 9.5 : 0,
+	};
 }
 
 /**
@@ -152,6 +175,8 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 		uThick: { value: 0 },
 		uTower: { value: 0 },
 		uHaze: { value: 0 },
+		uRidgeSea: { value: 0 },
+		uRidgeSide: { value: 1 },
 	};
 	const sky = new Mesh(
 		new PlaneGeometry(2, 2),
@@ -248,6 +273,9 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 			sway: number,
 			/** One picture that stays: every chunk in view is made now. */
 			still: boolean,
+			/** Current train speed in m/s and elapsed frame seconds. */
+			speed = CRUISE,
+			dt = 0,
 		) {
 			const first = Math.floor((distance - REACH) / CHUNK);
 			const last = Math.floor((distance + REACH) / CHUNK);
@@ -330,7 +358,14 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 				},
 			);
 			camera.position.y = EYE + sway;
-			weather.render(scene, camera, light, clock, distance);
+			weather.render(scene, camera, light, clock, {
+				origin: [distance, EYE + sway, 0],
+				velocity: [speed, 0, 0],
+				speed,
+				dt,
+				still,
+				...shelterAt(route, distance),
+			});
 		},
 		dispose() {
 			for (const index of chunks.keys()) dropChunk(index);
@@ -342,6 +377,10 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 			sky.geometry.dispose();
 			sky.material.dispose();
 			renderer.dispose();
+		},
+		/** True while raindrops remain on the window glass. */
+		get activeDrops() {
+			return weather.activeDrops;
 		},
 		renderer,
 		/** How many chunks are being drawn, for tests. */

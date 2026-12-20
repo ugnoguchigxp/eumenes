@@ -52,6 +52,7 @@ export function sharedUniforms() {
 		uVisibility: { value: 40 },
 		uLamps: { value: 0 },
 		uLampColour: { value: new Color(...LAMP) },
+		uSpots: { value: [0, 1].map(() => new Vector3(1, 0, 0)) },
 		uCaustics: { value: 0 },
 		uLights: { value: [0, 1, 2, 3].map(() => new Vector4(0, 0, 0, 0)) },
 		uLightColours: { value: [0, 1, 2, 3].map(() => new Vector3()) },

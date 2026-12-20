@@ -97,27 +97,38 @@ function tableColumns(
 function CollectionDetail({
 	data,
 	row,
+	source,
 }: {
 	data: CollectionResource;
 	row: Row;
+	source: string;
 }) {
+	const detail = useArtifactRuntime().hostViews?.["collection-detail"];
 	return (
-		<dl>
-			{data.columns.map((column) => (
-				<Fragment key={column.key}>
-					<dt>{column.label}</dt>
-					<dd>
-						{column.media ? (
-							<MediaValue row={row} column={column.key} />
-						) : (
-							row.cells[column.key]
-						)}
-					</dd>
-				</Fragment>
-			))}
-		</dl>
+		<>
+			<dl>
+				{data.columns.map((column) => (
+					<Fragment key={column.key}>
+						<dt>{column.label}</dt>
+						<dd>
+							{column.media ? (
+								<MediaValue row={row} column={column.key} />
+							) : (
+								row.cells[column.key]
+							)}
+						</dd>
+					</Fragment>
+				))}
+			</dl>
+			{detail?.({ source, rowId: row.id })}
+		</>
 	);
 }
+
+const renderDetail =
+	(data: CollectionResource, source: string) => (row: Row) => (
+		<CollectionDetail key={row.id} data={data} row={row} source={source} />
+	);
 
 function CollectionPlainTable({
 	data,
@@ -475,7 +486,7 @@ export function CollectionWorkspaceView({
 					detailMode={collectionRequest?.detailMode}
 					detail={
 						collectionRequest?.detailMode
-							? (row) => <CollectionDetail data={data} row={row} />
+							? renderDetail(data, action.source)
 							: undefined
 					}
 					onQuery={(query) =>

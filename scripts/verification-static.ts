@@ -6,6 +6,24 @@ import { relative } from "node:path";
  */
 export type Finding = { text: string; path?: string; domain?: string };
 
+/** A terminated tool can leave partial diagnostics. Fail the run regardless of their scope. */
+export function runTool(
+	root: string,
+	args: string[],
+	parse: (output: string, exitCode: number) => Finding[],
+	tailLines = 15,
+): Finding[] {
+	const result = Bun.spawnSync([process.execPath, ...args], { cwd: root });
+	const output = `${result.stdout}${result.stderr}`;
+	if (result.exitCode !== null) {
+		const findings = parse(output, result.exitCode);
+		if (result.exitCode === 0 || findings.length) return findings;
+	}
+	const reason = result.exitCode ?? result.signalCode;
+	const tail = output.trim().split("\n").slice(-tailLines).join("\n");
+	return [{ text: `${args.join(" ")} failed (${reason})\n${tail}` }];
+}
+
 /** Which findings fail a run. A full run fails on every finding; a domain run on its own. */
 export type StaticScope = {
 	all: boolean;
@@ -70,10 +88,7 @@ export function typecheckFindings(output: string): Finding[] {
 	return reconcile(findings, output, /^Found ([\d,]+) errors? /m, "typecheck");
 }
 
-/**
- * `oxlint --format unix`: `path:line:col: message [Severity/rule]`. `bun lint --format unix` (when a
- * stable bun ships it) prints the same shape.
- */
+/** `bun lint --format unix` with lint.jsonc reports repository-relative paths. */
 export function lintFindings(output: string): Finding[] {
 	const findings = output.split("\n").flatMap((line) => {
 		const match = /^(\S.*?):\d+:\d+: /.exec(line);

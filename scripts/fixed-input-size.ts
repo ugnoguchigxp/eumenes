@@ -17,4 +17,4 @@ const result = Bun.spawnSync(
 		stderr: "inherit",
 	},
 );
-process.exit(result.exitCode);
+process.exit(result.exitCode ?? 1);

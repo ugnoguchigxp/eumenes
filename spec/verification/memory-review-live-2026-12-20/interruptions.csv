@@ -1,0 +1,14 @@
+group,i,mode,unit,job,calls,accepted,stillPending,done,pending,lost,dropped,failures,duplicates,sameFirst,submitMs,afterStartMs,abortMs,cancelToFreeMs,elapsedMs,gotReceipt,modelOk,lateReturned,writeMs,writeInFlight,massDone,massPending,massLost,massDropped,at
+mass,1,abort,stale,cancelled,1,False,True,150,691,0,0,0,0,True,12,185,4,14,3365,False,,False,,,150,691,0,0,2026-12-20T01:04:33.469Z
+mass,2,abort,stale,cancelled,1,False,True,150,691,0,0,0,0,False,5,285,1,8,2196,False,,False,,,150,691,0,0,2026-12-20T01:04:35.754Z
+mass,3,abort,stale,cancelled,1,False,True,150,691,0,0,0,0,False,4,383,2,8,2386,False,,False,,,150,691,0,0,2026-12-20T01:04:38.236Z
+mass,4,abort,stale,cancelled,1,False,True,150,691,0,0,0,0,False,13,486,7,16,2513,False,,False,,,150,691,0,0,2026-12-20T01:04:40.840Z
+mass,5,late,stale,cancelled,1,False,True,150,691,0,0,0,0,False,5,6424,2,159,8480,True,True,True,,,150,691,0,0,2026-12-20T01:04:49.419Z
+mass,6,finish,applied,completed,1,True,False,151,690,0,0,0,0,False,,,,,7035,True,True,False,,,151,690,0,0,2026-12-20T01:04:56.536Z
+mass,7,finish,applied,completed,1,True,False,152,689,0,0,0,0,False,,,,,7248,True,True,False,,,152,689,0,0,2026-12-20T01:05:03.867Z
+mass,8,finish,applied,completed,1,True,False,153,688,0,0,0,0,False,,,,,14098,True,True,False,32,True,153,688,0,0,2026-12-20T01:05:18.056Z
+solo,1,abort,stale,cancelled,1,False,True,0,1,0,0,0,0,True,6,185,1,7,3373,False,,False,,,153,688,0,0,2026-12-20T01:05:21.540Z
+solo,2,abort,stale,cancelled,1,False,True,0,1,0,0,0,0,True,8,285,3,9,2265,False,,False,,,153,688,0,0,2026-12-20T01:05:23.865Z
+solo,3,abort,stale,cancelled,1,False,True,0,1,0,0,0,0,True,6,386,3,9,2416,False,,False,,,153,688,0,0,2026-12-20T01:05:26.344Z
+solo,4,abort,stale,cancelled,1,False,True,0,1,0,0,0,0,True,2,484,0,6,2494,False,,False,,,153,688,0,0,2026-12-20T01:05:28.878Z
+solo,5,finish,applied,completed,1,True,False,1,0,0,0,0,0,True,,,,,5501,True,True,False,28,True,153,688,0,0,2026-12-20T01:05:34.445Z

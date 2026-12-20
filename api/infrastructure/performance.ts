@@ -9,7 +9,10 @@ export function recordStage(
 	fields: LogFields = {},
 ) {
 	try {
-		getLogger(component).info("performance.stage", {
+		// Successful stages are detail: the settled outcome lines carry the
+		// normal path, and stage timings are measured with debug enabled.
+		const logger = getLogger(component);
+		(outcome === "error" ? logger.info : logger.debug)("performance.stage", {
 			...fields,
 			phase,
 			outcome,

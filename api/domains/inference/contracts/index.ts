@@ -129,6 +129,9 @@ export interface BackgroundControl {
  * `auxiliary` (default): a one-shot call.
  */
 export type CallSession = {
+	/** The captured bound covers all generated tokens including reasoning. */
+	limitIncludesReasoning?: true;
+	onGeneration?: (event: "started" | "output_limit") => void;
 	/** Host-assigned input shape. Distinct from the stage that may prepare another thread. */
 	codexFrame?: "intake" | "reply";
 	/** Main conversation only. May overlap the preceding reply's revert with intake. */

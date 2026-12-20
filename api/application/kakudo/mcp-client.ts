@@ -271,7 +271,7 @@ export async function openKakudoClient(configPath: string) {
 					: "kakudo_unavailable";
 			const nextKey = `${code}|${diagnostics?.toolCount ?? ""}|${diagnostics?.missingTools ?? ""}|${diagnostics?.mismatchedTools ?? ""}|${diagnostics?.duplicateTools ?? ""}`;
 			if (!closed && failureKey !== nextKey)
-				log.warn("kakudo.connection_failed", {
+				log.warnThrottled("kakudo.connection_failed", {
 					reason: code,
 					...diagnostics,
 				});

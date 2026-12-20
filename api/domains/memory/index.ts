@@ -1,3 +1,9 @@
+export {
+	createMemoryReview,
+	reviewMemoryOutput,
+	type MemoryReview,
+} from "./service/review";
+export { memoryReviewMigration, resetMemoryReview } from "./repository/review";
 export { registerMemory } from "./controller";
 export {
 	/** @public */ migration,

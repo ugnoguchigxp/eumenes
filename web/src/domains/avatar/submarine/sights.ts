@@ -17,6 +17,8 @@ import {
 	frameOf,
 	between,
 	coralColours,
+	glassColour,
+	lilyColours,
 	type Point,
 	type Build,
 	type Context,
@@ -441,9 +443,11 @@ export function buildTile(sight: Sight, ix: number, iz: number) {
 						},
 					);
 			} else {
-				const h = between(next, 0.4, 1.6);
-				out.put("cylinder", [x, y, z], [h * 0.4, h, h * 0.4], {
-					colour: vary([0.74, 0.68, 0.56], next),
+				// Glass sponges in the ooze.
+				const h = between(next, 0.5, 1.6);
+				out.put("glass", [x, y - 0.05, z], [h * 0.7, h, h * 0.7], {
+					turn: [next() * 6, 0, 0],
+					colour: vary(glassColour, next, 0.04),
 				});
 			}
 		} else if (kind < 0.9) {
@@ -452,15 +456,16 @@ export function buildTile(sight: Sight, ix: number, iz: number) {
 				colour: vary(shallow ? [0.86, 0.56, 0.42] : [0.78, 0.64, 0.66], next),
 			});
 		} else if (kind < 0.97) {
-			const h = between(next, 0.6, 1.4);
-			out.rod([x, y, z], [x, y + h, z], 0.04, {
-				colour: [0.7, 0.62, 0.62],
-				sway: 0.02,
+			// A sea lily, its feathered arms spread to the current.
+			const h = between(next, 0.8, 1.6);
+			out.put("lily", [x, y - 0.05, z], [h, h, h], {
+				turn: [next() * 6, 0, 0],
+				colour: vary(
+					lilyColours[Math.floor(next() * lilyColours.length)]!,
+					next,
+				),
+				sway: 0.01,
 				swayTop: 0.15,
-			});
-			out.put("ball", [x, y + h, z], [0.3, 0.2, 0.3], {
-				colour: [0.8, 0.66, 0.68],
-				sway: 0.15,
 			});
 		} else {
 			// Now and then something of people: a column, an anchor, a barrel, a plate of iron.

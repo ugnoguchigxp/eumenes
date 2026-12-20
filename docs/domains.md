@@ -64,7 +64,7 @@
 | `resources` | 0 | `api/domains/resources/index.ts` | `web/src/domains/resources/index.ts` | なし | なし | なし | なし |
 | `continuity` | 0 | `api/domains/continuity/index.ts` | なし | なし | なし | なし | なし |
 | `goals` | 0 | `api/domains/goals/index.ts` | なし | なし | なし | なし | なし |
-| `world` | 4 | `api/domains/world/index.ts` | なし | なし | `conversation`、`goals` | なし | `memory` |
+| `world` | 4 | `api/domains/world/index.ts` | `web/src/domains/world/` | なし | `conversation`、`goals` | `conversation` | `memory` |
 | `memory` | 3 | `api/domains/memory/index.ts` | なし | なし | `continuity`、`conversation`、`tool-runtime` | なし | なし |
 | `steward` | 5 | `api/domains/steward/index.ts` | なし | なし | `continuity`、`conversation`、`goals`、`memory`、`world` | なし | `queue` |
 | `larm` | 0 | `api/domains/larm/index.ts` | なし | なし | なし | なし | なし |

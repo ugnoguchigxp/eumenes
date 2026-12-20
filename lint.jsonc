@@ -1,11 +1,10 @@
 {
-	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	"plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
 	"categories": {
-		"correctness": "error"
+		"correctness": "error",
 	},
 	"rules": {
-		"unicorn/prefer-array-flat-map": "error"
+		"unicorn/prefer-array-flat-map": "error",
 	},
 	"ignorePatterns": [
 		"node_modules/**",
@@ -17,7 +16,7 @@
 		"verification-reports/**",
 		"test-results/**",
 		"playwright-report/**",
-		".serena/**"
+		".serena/**",
 	],
 	"overrides": [
 		{
@@ -25,7 +24,7 @@
 			// on layout elements whose CSS depends on the tag; native elements would
 			// change their rendering.
 			"files": ["packages/design-system/**", "apps/*/components/**"],
-			"rules": { "jsx-a11y/prefer-tag-over-role": "off" }
-		}
-	]
+			"rules": { "jsx-a11y/prefer-tag-over-role": "off" },
+		},
+	],
 }

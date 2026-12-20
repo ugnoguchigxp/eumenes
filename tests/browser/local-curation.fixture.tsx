@@ -19,12 +19,23 @@ import { createWebAdapterRegistry } from "../../web/src/domains/toolchain-artifa
 const artifact = artifactDefinitionV1.parse(bundle.artifacts.at(-1));
 const row = {
 	id: "pair-1",
+	contextKey: "pair-1.revision-1",
 	expect: "revision-1",
 	classification: "重複の候補",
 	left: "音声サービス　利用可能",
 	right: "音声サービス　動作可能",
 	leftEvidence: "受付中であると本人が報告した。",
 	rightEvidence: "同じ日に稼働を確認した。",
+};
+const savedPair = {
+	id: "automatically-reviewed-pair",
+	contextKey: "automatically-reviewed-pair.revision-1",
+	expect: "revision-1",
+	status: "適用済み",
+	kind: "同じ出来事の言い換え",
+	left: "引っ越し先　川崎",
+	right: "転居先　川崎",
+	representative: "引っ越し先",
 };
 const snapshot = Object.fromEntries(
 	(artifact.collections ?? []).map((collection) => [
@@ -34,7 +45,14 @@ const snapshot = Object.fromEntries(
 			revision: 1,
 			query: defaultPaging,
 			busy: false,
-			data: { items: collection.source === "world-reviews" ? [row] : [] },
+			data: {
+				items:
+					collection.source === "world-reviews"
+						? [row]
+						: collection.source === "world-consolidations"
+							? [savedPair]
+							: [],
+			},
 			bindings: artifact.actionBindings,
 		}),
 	]),

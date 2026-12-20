@@ -79,6 +79,27 @@ CREATE INDEX steward_decision_ref_target ON steward_decision_ref(ref_type, ref_i
 `;
 
 /** Named migrations of this domain; the SQL above is frozen once deployed. */
+const unitSchema = (review: boolean) => `CREATE TABLE steward_unit_next (
+ id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('requests','world_events','sleep','forget','topics','world_review'${review ? ",'memory_review'" : ""})),
+ step TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('reflect','world','maintenance','topics','world-review'${review ? ",'memory-review'" : ""})),
+ targets TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, forget_seq INTEGER,
+ state TEXT NOT NULL CHECK(state IN ('open','applied','stale','failed')),
+ job_id TEXT, created_at TEXT NOT NULL, closed_at TEXT, control_adoption TEXT
+);
+INSERT INTO steward_unit_next SELECT id,conversation_id,kind,step,slot,targets,attempt,forget_seq,
+ state,job_id,created_at,closed_at,control_adoption FROM steward_unit;
+DROP TABLE steward_unit;
+ALTER TABLE steward_unit_next RENAME TO steward_unit;
+CREATE UNIQUE INDEX steward_unit_open ON steward_unit(conversation_id, slot) WHERE state = 'open';
+CREATE INDEX steward_unit_conversation ON steward_unit(conversation_id, state);
+CREATE INDEX steward_unit_last_closed ON steward_unit(conversation_id, slot, closed_at) WHERE state <> 'open' AND closed_at IS NOT NULL;`;
+/** Opt-in only. Existing installations keep their original schema. */
+export const memoryReviewUnitMigration = {
+	id: "steward/0015-memory-review",
+	after: ["steward/0014-local-batch-limits", "memory/0020-review"],
+	sql: unitSchema(true),
+};
 export const migrations: readonly Migration[] = [
 	{
 		id: "steward/0001-init",
@@ -119,21 +140,7 @@ export const migrations: readonly Migration[] = [
 		id: "steward/0012-local-curation",
 		after: ["steward/0011-control-adoption", "conversation/0025-topic-index"],
 		sql: `
-CREATE TABLE steward_unit_next (
- id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
- kind TEXT NOT NULL CHECK(kind IN ('requests','world_events','sleep','forget','topics','world_review')),
- step TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('reflect','world','maintenance','topics','world-review')),
- targets TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, forget_seq INTEGER,
- state TEXT NOT NULL CHECK(state IN ('open','applied','stale','failed')),
- job_id TEXT, created_at TEXT NOT NULL, closed_at TEXT, control_adoption TEXT
-);
-INSERT INTO steward_unit_next SELECT id,conversation_id,kind,step,slot,targets,attempt,forget_seq,
- state,job_id,created_at,closed_at,control_adoption FROM steward_unit;
-DROP TABLE steward_unit;
-ALTER TABLE steward_unit_next RENAME TO steward_unit;
-CREATE UNIQUE INDEX steward_unit_open ON steward_unit(conversation_id, slot) WHERE state = 'open';
-CREATE INDEX steward_unit_conversation ON steward_unit(conversation_id, state);
-CREATE INDEX steward_unit_last_closed ON steward_unit(conversation_id, slot, closed_at) WHERE state <> 'open' AND closed_at IS NOT NULL;
+${unitSchema(false)}
 ${localHoldMigration}
 `,
 	},
@@ -165,6 +172,7 @@ export type UnitTargets = {
 	localRoute?: string;
 	/** Digest of a local input and selection, without the input text. */
 	localInput?: string;
+	reviewModel?: string;
 	/** Per-target keys covered by this local unit (for independent hold/skip/clear). */
 	localTargets?: string[];
 	/** Number of items in this local unit's batch (for dynamic shrinking on overflow/invalid output). */

@@ -1,5 +1,8 @@
 import { Button } from "@eumenes/design-system";
-import type { ActiveTask } from "../../../../api/domains/projects/contracts";
+import type {
+	ActiveTask,
+	RequirementsPending,
+} from "../../../../api/domains/projects/contracts";
 
 export type ProjectExecution = ActiveTask & { executionId: string };
 
@@ -10,11 +13,13 @@ export const projectAssignee = {
 
 export function ProjectTasks({
 	tasks,
+	requirements,
 	loading,
 	error,
 	open,
 }: {
 	tasks: ActiveTask[];
+	requirements: RequirementsPending[];
 	loading: boolean;
 	error: boolean;
 	open(execution: ProjectExecution, trigger: HTMLButtonElement): void;
@@ -25,10 +30,20 @@ export function ProjectTasks({
 				<p>読み込み中です。</p>
 			) : error ? (
 				<p role="alert">タスク一覧を取得できません。</p>
-			) : !tasks.length ? (
+			) : !tasks.length && !requirements.length ? (
 				<p>実行中のタスクはありません。</p>
 			) : (
 				<ul className="projects-task-list">
+					{requirements.map(({ requestId, title }) => (
+						<li key={requestId} className="projects-task-row">
+							<span className="projects-task-content">
+								<span className="projects-task-title" title={title}>
+									{title}
+								</span>
+								<span className="projects-task-status">要件確認中</span>
+							</span>
+						</li>
+					))}
 					{tasks.map((task) => (
 						<li key={`${task.requestId}:${task.taskId}`}>
 							<Button

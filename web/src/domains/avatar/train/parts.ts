@@ -118,6 +118,9 @@ export const Tree = {
 	cherry: 2,
 	pine: 3,
 	bamboo: 4,
+	maple: 5,
+	birch: 6,
+	ginkgo: 7,
 } as const;
 /** Each tree is eight numbers: x, the ground's height, z, height, turn, seed, kind, shade. */
 export const TREE_STRIDE = 8;

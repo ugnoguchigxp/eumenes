@@ -19,6 +19,7 @@ const reasons = {
 
 const holdStepLabels = {
 	"curate-world": "World抽出",
+	"review-memory": "記憶のまとめ",
 	"review-world": "知識グラフ点検",
 	"curate-topics": "会話の話題整理",
 } as const;
@@ -96,6 +97,7 @@ export function useLocalCuration(
 	);
 	const counts = [
 		detail?.extraction && `Worldの受領イベント ${detail.extraction.count} 件`,
+		detail?.memoryReview && `記憶の点検待ち ${detail.memoryReview.count} 組`,
 		detail?.history && `履歴の変更通知 ${detail.history.count} 件`,
 		detail?.history?.hasRevisits && "再確認が必要な会話履歴あり",
 		detail?.uncheckedReview && "知識グラフに未点検の範囲あり",
@@ -104,7 +106,11 @@ export function useLocalCuration(
 		(hold) =>
 			`保留中（${holdStepLabels[hold.step]}） ${hold.count} 件・${holdReasonLabel(hold.reason)}`,
 	);
-	const oldest = [detail?.extraction?.oldestAt, detail?.history?.oldestAt]
+	const oldest = [
+		detail?.extraction?.oldestAt,
+		detail?.history?.oldestAt,
+		detail?.memoryReview?.oldestAt,
+	]
 		.flatMap((at) => (at ? [Date.parse(at)] : []))
 		.filter(Number.isFinite);
 	return {

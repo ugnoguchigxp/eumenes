@@ -158,6 +158,23 @@ function readCalls(
 	const calls = new Map<string, CallAttempt>();
 	const conversations = new Map<string, string>();
 	const text = (value: unknown) => (typeof value === "string" ? value : null);
+	// `inference.attempt_started` is debug detail: on an info-level log the start of a
+	// finished attempt is derived from its terminal record and its duration instead.
+	const starts = new Map<string, number>();
+	for (const entry of entries) {
+		const id = entry.attemptId;
+		if (typeof id !== "string") continue;
+		if (entry.event === "inference.attempt_started")
+			starts.set(id, logTimeMs(entry));
+		else if (
+			(entry.event === "inference.attempt_succeeded" ||
+				entry.event === "inference.attempt_failed") &&
+			!starts.has(id)
+		) {
+			const elapsed = duration(entry.durationMs);
+			if (elapsed !== null) starts.set(id, logTimeMs(entry) - elapsed);
+		}
+	}
 	for (const entry of entries) {
 		if (
 			entry.event === "dialogue.accepted" &&
@@ -195,8 +212,7 @@ function readCalls(
 			(stage === "reply"
 				? (conversations.get(text(entry.runId) ?? "") ?? null)
 				: null);
-		if (entry.event === "inference.attempt_started")
-			call.startedAt = logTimeMs(entry);
+		call.startedAt ??= starts.get(id);
 		if (stage === "reply" && !call.step)
 			call.step =
 				dialogueSteps.find((step) => step === entry.dialogueStep) ?? null;
@@ -332,12 +348,23 @@ function runTiming(entries: LogEntry[]) {
 	const delta = entries.find(
 		(e) => e.event === "dialogue.first_delta" && e.kind === "streamed",
 	);
-	const firstAttempt = entries.find(
-		(e) =>
-			e.event === "inference.attempt_started" &&
-			e.purpose === "llm" &&
-			e.phase === "generation",
+	const isGenerationAttempt = (e: LogEntry) =>
+		e.purpose === "llm" && e.phase === "generation";
+	const firstStarted = entries.find(
+		(e) => e.event === "inference.attempt_started" && isGenerationAttempt(e),
 	);
+	const firstTerminal = entries.find(
+		(e) =>
+			(e.event === "inference.attempt_succeeded" ||
+				e.event === "inference.attempt_failed") &&
+			isGenerationAttempt(e),
+	);
+	// On an info-level log the attempt start is derived from the terminal record.
+	const firstAttemptMs = firstStarted
+		? logTimeMs(firstStarted)
+		: firstTerminal
+			? logTimeMs(firstTerminal) - (duration(firstTerminal.durationMs) ?? 0)
+			: undefined;
 	const elapsed = (entry: LogEntry | undefined, from = accepted) =>
 		entry ? duration(logTimeMs(entry) - from) : null;
 	const router = entries.filter(
@@ -354,9 +381,10 @@ function runTiming(entries: LogEntry[]) {
 			selections.length && selections.every((n) => n !== null)
 				? selections.reduce((a, b) => a + b, 0)
 				: null,
-		attemptToFirstBodyMs: firstAttempt
-			? elapsed(delta, logTimeMs(firstAttempt))
-			: null,
+		attemptToFirstBodyMs:
+			firstAttemptMs !== undefined && delta
+				? duration(logTimeMs(delta) - firstAttemptMs)
+				: null,
 		acceptToFirstBodyMs: elapsed(delta),
 		acceptToAudioReadyMs: elapsed(first("voice.first_chunk_ready")),
 		acceptToSettledMs: terminal.has(status) ? elapsed(settled) : null,
@@ -452,25 +480,26 @@ function observedTurns(
 				? (position.get(conversation) ?? 0) + 1
 				: 0;
 		if (typeof conversation === "string") position.set(conversation, ordinal);
-		const calls = entries.filter(
-			(e) =>
-				e.event === "inference.attempt_started" &&
-				e.phase === "generation" &&
-				e.purpose === "llm",
-		);
-		const counts = calls.flatMap((e) =>
-			typeof e.attemptId === "string" && usage.has(e.attemptId)
-				? [usage.get(e.attemptId)!]
-				: [],
+		// Attempts are counted from their start (debug) or terminal (info) records, once each.
+		const callIds = [
+			...new Set(
+				entries.flatMap((e) =>
+					attemptEvents.has(String(e.event)) &&
+					e.phase === "generation" &&
+					e.purpose === "llm" &&
+					typeof e.attemptId === "string"
+						? [e.attemptId]
+						: [],
+				),
+			),
+		];
+		const counts = callIds.flatMap((id) =>
+			usage.has(id) ? [usage.get(id)!] : [],
 		);
 		const starts = counts.flatMap(({ id }) =>
 			firstUsage.has(id) ? [firstUsage.get(id)!] : [],
 		);
-		const firstOutput = calls.flatMap(({ attemptId }) =>
-			typeof attemptId === "string"
-				? [firstOutputs.get(attemptId) ?? null]
-				: [],
-		);
+		const firstOutput = callIds.map((id) => firstOutputs.get(id) ?? null);
 		const measured = tokens(counts);
 		const timing = runTiming(entries);
 		return {
@@ -483,15 +512,13 @@ function observedTurns(
 							? "second"
 							: "later",
 			voice: !!first.utteranceId,
-			ids: calls.flatMap((c) =>
-				typeof c.attemptId === "string" ? [c.attemptId] : [],
-			),
-			calls: calls.length,
+			ids: callIds,
+			calls: callIds.length,
 			counts,
 			starts,
 			firstOutput,
 			measured:
-				measured.withCacheCounts === calls.length && calls.length
+				measured.withCacheCounts === callIds.length && callIds.length
 					? measured
 					: null,
 			...timing,
@@ -755,13 +782,19 @@ export function readCodexUsage(
 		ledger.set(id, call);
 	}
 	return [...ledger].flatMap(([id, { start, last, end }]) => {
-		if (!start || !last) return [];
+		// Without a debug-level `attempt_started`, the start is derived from the terminal record.
+		const startMs = start
+			? logTimeMs(start)
+			: end
+				? logTimeMs(end) - (duration(end.durationMs) ?? 0)
+				: null;
+		if (startMs === null || !last) return [];
 		const inputTokens = duration(last.promptTokens);
 		const cached = duration(last.cachedTokens);
 		return [
 			codexUsageRow.parse({
 				id,
-				started: new Date(logTimeMs(start)).toISOString(),
+				started: new Date(startMs).toISOString(),
 				ended: new Date(logTimeMs(end ?? last)).toISOString(),
 				status:
 					end?.event === "inference.attempt_succeeded"

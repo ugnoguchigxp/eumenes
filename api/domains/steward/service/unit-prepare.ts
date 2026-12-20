@@ -10,6 +10,7 @@ import {
 import {
 	CAPTURE_RETRY_MS,
 	INFERENCE_MS,
+	MEMORY_REVIEW_MS,
 	MAX_OUTPUT_TOKENS,
 	PREEMPTED_WAIT_MS,
 	type StewardPayload,
@@ -52,7 +53,9 @@ export function createPrepare(
 			step === "curate-world" ? (deps.worldResourceId?.() ?? null) : null;
 		db.exec("SAVEPOINT steward_capture");
 		try {
-			const deadline = deps.nowMs() + INFERENCE_MS;
+			const deadline =
+				deps.nowMs() +
+				(step === "review-memory" ? MEMORY_REVIEW_MS : INFERENCE_MS);
 			const requestId = inference.captureBackgroundControlInTransaction(db, {
 				taskId: "steward",
 				// One request per attempt of the job: a retry binds a new deadline.
@@ -153,6 +156,7 @@ export function createPrepare(
 		if (!memory.readyInTransaction(db)) return close("memory_unavailable");
 		const localRoute = localRouteFor(deps, unit.step, unit.conversationId);
 		if (
+			(unit.step === "review-memory" && !localRoute) ||
 			!!localRoute !== !!claim.payload.localCuration ||
 			(localRoute && unit.targets.localRoute !== localRoute)
 		) {
@@ -164,7 +168,7 @@ export function createPrepare(
 				wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
 				return close("curation_deferred");
 			}
-			if (unit.step !== "review-world") {
+			if (unit.step !== "review-world" && unit.step !== "review-memory") {
 				const rest = restOf(db, deps, [unit.conversationId]);
 				if (!rest.rested) {
 					wake.at(rest.restAt ?? deps.nowMs() + PREEMPTED_WAIT_MS);
@@ -172,6 +176,12 @@ export function createPrepare(
 				}
 			}
 			if (!local.availability.ready()) return close("curation_deferred");
+			if (
+				unit.step === "review-memory" &&
+				(!unit.targets.reviewModel ||
+					unit.targets.reviewModel !== local.availability.status().model)
+			)
+				return close("review_model_changed");
 		}
 		// Every step starts after the conversation's run has reported: LARM infers one call at a time and the user's call
 		// comes first. The run's end kicks the steward again.

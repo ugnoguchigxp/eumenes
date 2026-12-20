@@ -81,7 +81,8 @@ await createLogReader(file).read((entry) => {
 	else if (entry.event === "voice.input_prepared") input(id).prepared ??= at;
 	else if (
 		entry.purpose === "asr" &&
-		entry.event === "inference.attempt_started"
+		(entry.event === "inference.attempt_started" ||
+			entry.event === "inference.attempt_succeeded")
 	) {
 		input(id).accepted ??= at;
 		if (typeof entry.source === "string") input(id).sources.add(entry.source);

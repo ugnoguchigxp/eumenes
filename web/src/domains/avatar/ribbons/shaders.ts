@@ -36,6 +36,8 @@ uniform vec4 from;
 uniform vec4 to;
 varying vec3 at;
 varying vec3 facing;
+varying vec3 along;
+varying vec2 uvPlace;
 varying vec4 paint;
 ${carry}
 void main() {
@@ -44,21 +46,26 @@ void main() {
 	float room = smoothstep(40.0, 300.0, length(eye - carry(centre)));
 	at = carry(centre + side * (place.y * from.a * taper * room));
 	facing = tilt * normal;
+	along = tilt * normalize(cross(normal, side));
+	uvPlace = place;
 	paint = vec4(mix(from.rgb, to.rgb, place.x), to.a);
 	gl_Position = lens * vec4(at, 1.0);
 }`;
 
-/** Confetti are squares that tumble and drift upwards, in the ribbons' own colours. */
+/** Confetti are soft diamond/hex sparkles that tumble and drift upwards, in the ribbons' own colours. */
 export const confettiVertex = `
 attribute vec3 home;
 attribute vec3 spin;
 // The corner's place in the square, and which ribbon's colour it takes.
 attribute vec3 corner;
+// Normalized quad coordinates (-1..1) for smooth bevel shaping.
+attribute vec2 local;
 uniform float clock;
 uniform float bright;
 uniform vec4 palette[${RIBBON_COUNT}];
 varying vec3 at;
 varying vec3 facing;
+varying vec2 uvPlace;
 varying vec4 paint;
 ${carry}
 void main() {
@@ -74,43 +81,87 @@ void main() {
 	);
 	at = carry(point + turn * vec3(corner.xy, 0.0));
 	facing = tilt * turn[2];
+	uvPlace = local;
 	paint = vec4(palette[int(corner.z + 0.5)].rgb, bright);
 	gl_Position = lens * vec4(at, 1.0);
 }`;
 
 /**
- * A glossy surface under four lights: one in the middle of the flight, one at the viewer, one from
- * the front and one from above. Both faces are lit. Colour is multiplied by its own opacity.
+ * Silky translucent ribbon shading: edge Fresnel glow, soft feathered borders, and subtle
+ * anisotropic sheen along the ribbon spine. Output is premultiplied alpha.
  */
-export const litFragment = `${precision}
+export const ribbonFragment = `${precision}
 varying vec3 at;
 varying vec3 facing;
+varying vec3 along;
+varying vec2 uvPlace;
 varying vec4 paint;
 uniform vec3 heart;
 uniform float opacity;
 ${eye}
-const vec3 gloss = vec3(0.31, 0.28, 0.23);
-void lamp(vec3 toward, float power, vec3 normal, vec3 view, inout float lit, inout float shine) {
-	lit += power * max(dot(normal, toward), 0.0);
-	shine += power * pow(max(dot(normal, normalize(toward + view)), 0.0), 30.0);
+const vec3 silkTint = vec3(0.32, 0.29, 0.26);
+void lampSilk(vec3 toward, float power, vec3 normal, vec3 tangent, vec3 view, inout float lit, inout float shine) {
+	lit += power * (max(dot(normal, toward), 0.0) * 0.78 + 0.22);
+	vec3 h = normalize(toward + view);
+	float ndh = max(dot(normal, h), 0.0);
+	float tdh = dot(tangent, h);
+	float aniso = sqrt(max(0.0, 1.0 - tdh * tdh));
+	shine += power * (pow(aniso, 18.0) * 0.55 + pow(ndh, 28.0) * 0.45);
 }
 void main() {
 	vec3 view = normalize(eye - at);
 	vec3 normal = normalize(facing);
+	vec3 tangent = normalize(along);
 	if (dot(normal, view) < 0.0) normal = -normal;
-	float lit = 0.25;
+	float lit = 0.24;
 	float shine = 0.0;
 	vec3 toward = heart - at;
 	float far = length(toward);
-	lamp(toward / max(far, 0.001), 0.9 * max(0.0, 1.0 - far / 700.0), normal, view, lit, shine);
+	lampSilk(toward / max(far, 0.001), 0.9 * max(0.0, 1.0 - far / 700.0), normal, tangent, view, lit, shine);
 	toward = eye - at;
 	far = length(toward);
-	lamp(toward / max(far, 0.001), 0.55 * max(0.0, 1.0 - far / 1000.0), normal, view, lit, shine);
-	lamp(vec3(0.0, 0.0, 1.0), 0.45, normal, view, lit, shine);
-	lamp(vec3(0.0, 1.0, 0.0), 0.45, normal, view, lit, shine);
-	// The light is capped, so a ribbon close to a lamp keeps its calm colour and does not glare.
-	vec3 colour = min((paint.rgb * min(lit, 1.4) + gloss * min(shine, 1.0)) * paint.a, vec3(1.0));
-	gl_FragColor = vec4(colour * opacity, opacity);
+	lampSilk(toward / max(far, 0.001), 0.55 * max(0.0, 1.0 - far / 1000.0), normal, tangent, view, lit, shine);
+	lampSilk(vec3(0.0, 0.0, 1.0), 0.45, normal, tangent, view, lit, shine);
+	lampSilk(vec3(0.0, 1.0, 0.0), 0.45, normal, tangent, view, lit, shine);
+	float fresnel = pow(1.0 - abs(dot(normal, view)), 2.2);
+	float feather = 1.0 - smoothstep(0.84, 1.0, abs(uvPlace.y));
+	float core = mix(0.86, 1.12, 1.0 - abs(uvPlace.y));
+	vec3 rimGlow = mix(paint.rgb, vec3(0.92, 0.92, 0.96), 0.35) * fresnel * 0.34;
+	vec3 colour = min((paint.rgb * min(lit, 1.38) * core + silkTint * min(shine, 1.0) + rimGlow) * paint.a, vec3(0.94));
+	float a = opacity * feather * (0.86 + 0.14 * fresnel);
+	gl_FragColor = vec4(colour * a, a);
+}`;
+
+/**
+ * Beveled diamond/hex sparkle confetti with view-angle metallic glint and depth bokeh fade.
+ */
+export const confettiFragment = `${precision}
+varying vec3 at;
+varying vec3 facing;
+varying vec2 uvPlace;
+varying vec4 paint;
+uniform vec3 heart;
+uniform float opacity;
+${eye}
+void main() {
+	vec2 q = abs(uvPlace);
+	// Rounded diamond / soft hexagon silhouette instead of a sharp rectangle.
+	float shape = max(q.x * 0.866 + q.y * 0.5, q.y);
+	float edge = 1.0 - smoothstep(0.68, 0.98, shape);
+	if (edge <= 0.01) discard;
+	vec3 toEye = eye - at;
+	float far = length(toEye);
+	vec3 view = toEye / max(far, 0.001);
+	vec3 normal = normalize(facing);
+	if (dot(normal, view) < 0.0) normal = -normal;
+	vec3 h = normalize(normalize(heart - at) + view);
+	float glint = pow(max(dot(normal, h), 0.0), 16.0);
+	float lit = 0.45 + 0.7 * max(dot(normal, view), 0.0);
+	float bokeh = smoothstep(55.0, 190.0, far) * (1.0 - smoothstep(900.0, 1900.0, far));
+	float soft = mix(edge, smoothstep(1.0, 0.2, shape), 0.35 * (1.0 - bokeh));
+	vec3 colour = min((paint.rgb * lit + vec3(0.85, 0.82, 0.76) * glint * 0.65) * paint.a, vec3(0.94));
+	float a = opacity * soft * (0.45 + 0.55 * bokeh);
+	gl_FragColor = vec4(colour * a, a);
 }`;
 
 /** Stars are soft dots, larger when nearer. */

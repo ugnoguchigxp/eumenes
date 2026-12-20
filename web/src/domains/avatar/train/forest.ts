@@ -11,16 +11,20 @@ import {
 	type Scene,
 	Scene as PictureScene,
 	ShaderMaterial,
+	Vector2,
 	Vector4,
 	WebGLRenderTarget,
 	type WebGLRenderer,
 } from "three";
 import { TREE_STRIDE } from "./parts";
+import { createLeafAtlas } from "./tree-atlas";
 import { growModels, modelOf, type Model } from "./tree-models";
 import { treeFragment, treeVertex } from "./tree-shaders";
 
-/** Each model's picture on the sheet the far cards show: this many pixels wide, twice as tall. */
+/** Each model's picture on the 2-row impostor atlas (keeps total width <= 2048 px). */
 const CELL = 256;
+const CELL_H = 512;
+const ROWS = 2;
 /** Instance x is kept relative to a point this often moved, so it stays exact far down the line. */
 const ORIGIN = 4000;
 /** Trees are listed again after the train has gone this far: those out of the window's view are left out. */
@@ -46,16 +50,18 @@ function geometryOf(model: Model, capacity: number) {
 }
 
 /**
- * The near trees, built whole from the models: one instanced draw per model, refilled when the
- * town's chunks change. And the sheet of pictures of the models that the far cards show, drawn
- * again whenever the light or the season has moved on.
+ * The trees of tree-models.ts, shared by the train window and the walk: one instanced draw per
+ * model for the near trees, and the sheet of pictures of the models that far cards show (see
+ * cardVertex), drawn again whenever the light or the season has moved on.
  */
-export function createForest(
+export function createTreeKit(
 	scene: Scene,
 	renderer: WebGLRenderer,
 	uniforms: Record<string, { value: unknown }>,
 ) {
 	const models = growModels();
+	const leafAtlas = createLeafAtlas();
+	uniforms.uLeafAtlas = { value: leafAtlas };
 	const material = new ShaderMaterial({
 		uniforms,
 		vertexShader: treeVertex,
@@ -69,12 +75,14 @@ export function createForest(
 		const slot = geometryOf(model, 64);
 		const mesh = new Mesh(slot.geometry, material);
 		mesh.frustumCulled = false;
+		mesh.visible = false;
 		scene.add(mesh);
 		return { mesh, slot, model };
 	});
 
-	// The sheet: one picture per model, side on, in today's light.
-	const sheet = new WebGLRenderTarget(CELL * models.length, CELL * 2, {
+	// 2-row impostor atlas: 16 models fit inside a single 2048x1024 render target.
+	const cols = Math.ceil(models.length / ROWS);
+	const sheet = new WebGLRenderTarget(CELL * cols, CELL_H * ROWS, {
 		samples: 0,
 		depthBuffer: true,
 	});
@@ -109,24 +117,23 @@ export function createForest(
 		mesh.frustumCulled = false;
 		mesh.visible = false;
 		pictures.add(mesh);
-		// A frame twice as tall as wide, the model standing at its bottom.
-		// Some room round the model for the leaves swaying in the wind.
+		// A frame twice as tall as wide, the model standing at its bottom, with sway room.
 		const high = Math.max(model.height * 1.04, model.half * 4.4);
 		const wide = high / 2;
+		const col = i % cols;
+		const row = Math.floor(i / cols);
 		return {
 			mesh,
+			col,
+			row,
 			camera: new OrthographicCamera(-wide / 2, wide / 2, high, 0, -50, 50),
-			frame: new Vector4(
-				(i * CELL) / (CELL * models.length),
-				CELL / (CELL * models.length),
-				wide / 2,
-				high,
-			),
+			frame: new Vector4(col / cols, row / ROWS, wide / 2, high),
 		};
 	});
 	for (const frame of frames) frame.camera.position.set(0, 0, 20);
 	uniforms.uSheet = { value: sheet.texture };
 	uniforms.uFrames = { value: frames.map((frame) => frame.frame) };
+	uniforms.uCellUv = { value: new Vector2(1 / cols, 1 / ROWS) };
 
 	let drawnFor = "";
 	let paintedAt = Number.NEGATIVE_INFINITY;
@@ -141,20 +148,89 @@ export function createForest(
 		renderer.setClearAlpha(0);
 		renderer.clear(true, true, false);
 		sheet.scissorTest = true;
-		frames.forEach((frame, i) => {
-			sheet.viewport.set(i * CELL, 0, CELL, CELL * 2);
-			sheet.scissor.set(i * CELL, 0, CELL, CELL * 2);
+		for (const frame of frames) {
+			sheet.viewport.set(frame.col * CELL, frame.row * CELL_H, CELL, CELL_H);
+			sheet.scissor.set(frame.col * CELL, frame.row * CELL_H, CELL, CELL_H);
 			renderer.setRenderTarget(sheet);
 			frame.mesh.visible = true;
 			renderer.render(pictures, frame.camera);
 			frame.mesh.visible = false;
-		});
+		}
 		sheet.scissorTest = false;
 		sheet.viewport.set(0, 0, sheet.width, sheet.height);
 		renderer.setRenderTarget(before);
 		renderer.setClearAlpha(clear);
 	}
 
+	return {
+		models,
+		count: models.length,
+		/** The models' heights, so a far tree's card can be scaled like the near one. */
+		heightOf: (model: number) => models[model]!.height,
+		/** The near trees' draws, to be placed (all together) relative to the scene's origin. */
+		meshes: meshes.map((entry) => entry.mesh),
+		/**
+		 * Puts these trees up as the near ones, `PLANTED` numbers each: model (place in
+		 * growModels), x, ground, z, scale of the model, turn, seed, shade.
+		 */
+		plant(trees: ArrayLike<number>) {
+			const counts = models.map(() => 0);
+			for (let i = 0; i < trees.length; i += PLANTED) counts[trees[i]!]!++;
+			meshes.forEach((entry, m) => {
+				if (counts[m]! > entry.slot.capacity) {
+					entry.slot.geometry.dispose();
+					entry.slot = geometryOf(entry.model, Math.ceil(counts[m]! * 1.5));
+					entry.mesh.geometry = entry.slot.geometry;
+				}
+				entry.slot.geometry.instanceCount = 0;
+			});
+			for (let i = 0; i < trees.length; i += PLANTED) {
+				const { slot } = meshes[trees[i]!]!;
+				const k = slot.geometry.instanceCount++;
+				slot.tree.array.set(
+					[trees[i + 1]!, trees[i + 2]!, trees[i + 3]!, trees[i + 4]!],
+					k * 4,
+				);
+				slot.look.array.set(
+					[trees[i + 5]!, trees[i + 6]!, trees[i + 7]!, 0],
+					k * 4,
+				);
+			}
+			for (const entry of meshes) {
+				entry.slot.tree.needsUpdate = true;
+				entry.slot.look.needsUpdate = true;
+				entry.mesh.visible = entry.slot.geometry.instanceCount > 0;
+			}
+		},
+		/** Draws the sheet again if the light (`signature`) has changed, at most every REPAINT seconds while moving. */
+		paint,
+		dispose() {
+			for (const { mesh, slot } of meshes) {
+				scene.remove(mesh);
+				slot.geometry.dispose();
+			}
+			for (const frame of frames) frame.mesh.geometry.dispose();
+			material.dispose();
+			pictureMaterial.dispose();
+			leafAtlas.dispose();
+			sheet.dispose();
+		},
+	};
+}
+export type TreeKit = ReturnType<typeof createTreeKit>;
+/** Numbers for each near tree given to TreeKit.plant. */
+export const PLANTED = 8;
+
+/**
+ * The train window's near trees: those of the town's chunks in view, refilled as the train goes.
+ */
+export function createForest(
+	scene: Scene,
+	renderer: WebGLRenderer,
+	uniforms: Record<string, { value: unknown }>,
+) {
+	const kit = createTreeKit(scene, renderer, uniforms);
+	const { models } = kit;
 	let origin = 0;
 	let filledFor: unknown[] = [];
 	let filledAt = Number.NaN;
@@ -171,46 +247,30 @@ export function createForest(
 		const seen = (index: number, trees: Float32Array, i: number) =>
 			Math.abs(index * 80 + trees[i]! - distance) <
 			spread * -trees[i + 2]! + REFILL + 20;
-		const counts = models.map(() => 0);
-		for (const { index, trees } of lists)
-			for (let i = 0; i < trees.length; i += TREE_STRIDE)
-				if (seen(index, trees, i))
-					counts[modelOf(trees[i + 6]!, trees[i + 5]!)]!++;
-		meshes.forEach((entry, m) => {
-			if (counts[m]! > entry.slot.capacity) {
-				entry.slot.geometry.dispose();
-				entry.slot = geometryOf(entry.model, Math.ceil(counts[m]! * 1.5));
-				entry.mesh.geometry = entry.slot.geometry;
-			}
-			entry.slot.geometry.instanceCount = 0;
-		});
+		const planted: number[] = [];
 		for (const { index, trees } of lists)
 			for (let i = 0; i < trees.length; i += TREE_STRIDE) {
 				if (!seen(index, trees, i)) continue;
 				const m = modelOf(trees[i + 6]!, trees[i + 5]!);
-				const { slot, model } = meshes[m]!;
-				const k = slot.geometry.instanceCount++;
 				const x = index * 80 + trees[i]! - origin;
-				slot.tree.array.set(
-					[x, trees[i + 1]!, trees[i + 2]!, trees[i + 3]! / model.height],
-					k * 4,
-				);
-				slot.look.array.set(
-					[trees[i + 4]!, trees[i + 5]!, trees[i + 7]!, 0],
-					k * 4,
+				planted.push(
+					m,
+					x,
+					trees[i + 1]!,
+					trees[i + 2]!,
+					trees[i + 3]! / models[m]!.height,
+					trees[i + 4]!,
+					trees[i + 5]!,
+					trees[i + 7]!,
 				);
 			}
-		for (const { slot } of meshes) {
-			slot.tree.needsUpdate = true;
-			slot.look.needsUpdate = true;
-		}
+		kit.plant(planted);
 	}
 
 	return {
 		models,
-		count: models.length,
-		/** The models' heights, so a far tree's card can be scaled like the near one. */
-		heightOf: (model: number) => models[model]!.height,
+		count: kit.count,
+		heightOf: kit.heightOf,
 		/** Keeps the near trees those of `lists` (the chunks in view), and the sheet in today's light. */
 		update(
 			lists: { index: number; trees: Float32Array }[],
@@ -233,19 +293,10 @@ export function createForest(
 				fill(lists, from, distance, at.spread);
 				filledFor = lists;
 			}
-			for (const { mesh } of meshes) mesh.position.x = origin - distance;
-			paint(at.signature, at.clock, at.still);
+			for (const mesh of kit.meshes) mesh.position.x = origin - distance;
+			kit.paint(at.signature, at.clock, at.still);
 		},
-		dispose() {
-			for (const { mesh, slot } of meshes) {
-				scene.remove(mesh);
-				slot.geometry.dispose();
-			}
-			for (const frame of frames) frame.mesh.geometry.dispose();
-			material.dispose();
-			pictureMaterial.dispose();
-			sheet.dispose();
-		},
+		dispose: kit.dispose,
 	};
 }
 export type Forest = ReturnType<typeof createForest>;

@@ -271,6 +271,24 @@ test("usage uses the last cumulative counters, even on cancellation, and disting
 	]);
 });
 
+test("usage without an attempt_started record derives the start from the terminal record", () => {
+	const rows = readCodexUsage([
+		event(200, "inference.codex_usage_updated", {
+			attemptId: "a",
+			promptTokens: 10,
+			cachedTokens: 7,
+			completionTokens: 4,
+		}),
+		event(500, "inference.attempt_succeeded", {
+			attemptId: "a",
+			durationMs: 350,
+		}),
+	]);
+	expect(rows).toMatchObject([
+		{ id: "a", started: instant(150), status: "succeeded", inputTokens: 10 },
+	]);
+});
+
 test("call kinds count outcomes and name the section where the prefix broke", () => {
 	const section = (
 		role: string,

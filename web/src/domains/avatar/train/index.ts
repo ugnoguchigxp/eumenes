@@ -88,8 +88,14 @@ export function createTrain(
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
 			// Displays faster than this gain nothing a passing town needs.
-			// Standing at a platform only the clouds move.
-			const due = ride.waiting ? waitFrameSeconds : frameSeconds;
+			// Standing at a platform only clouds move unless rain, snow or drying drops are active.
+			const hasWeather =
+				sky.rain > 0.01 || sky.snow > 0.01 || Boolean(scene?.activeDrops);
+			const due = ride.waiting
+				? hasWeather
+					? 1 / 30
+					: waitFrameSeconds
+				: frameSeconds;
 			if (!still && previous !== undefined && seconds - previous < due)
 				return true;
 			const step = previous === undefined ? 0 : seconds - previous;
@@ -123,7 +129,7 @@ export function createTrain(
 				? 0
 				: pace * (0.018 * Math.sin(clock * 7.3) + 0.01 * Math.sin(clock * 2.9));
 			try {
-				scene.draw(ride.distance, clock, sky, sway, still);
+				scene.draw(ride.distance, clock, sky, sway, still, ride.speed, step);
 				drawn = true;
 			} catch {
 				// The context still lives: give it back now, which also marks the layer lost.

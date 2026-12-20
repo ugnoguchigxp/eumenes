@@ -7,6 +7,8 @@ import type { InferenceMemoryLedger } from "./memory-ledger";
 
 /** A call's resolved session lifetime (LLM calls only). */
 export type CallSessionRole = {
+	limitIncludesReasoning?: true;
+	onGeneration?: CallSession["onGeneration"];
 	codexStage?: CallSession["codexStage"];
 	codexFrame?: CallSession["codexFrame"];
 	codexLog?: CallSession["codexLog"];
@@ -184,6 +186,10 @@ export function resolveSession(
 		...(given?.taskId ? { taskId: given.taskId } : {}),
 		...(given?.onConversation ? { onConversation: true as const } : {}),
 		...(given?.yields ? { yields: true as const } : {}),
+		...(given?.limitIncludesReasoning
+			? { limitIncludesReasoning: true as const }
+			: {}),
+		...(given?.onGeneration ? { onGeneration: given.onGeneration } : {}),
 		...(given?.readAhead ? { readAhead: true as const } : {}),
 		...(schema ? { outputSchema: schema } : {}),
 		...(cloudSchema ? { cloudOutputSchema: cloudSchema } : {}),

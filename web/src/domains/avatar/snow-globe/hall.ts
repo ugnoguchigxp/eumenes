@@ -232,7 +232,7 @@ function pedestal(brush: Painter, outline: Path2D) {
 		brush.c.restore();
 	}
 }
-function lens(brush: Painter) {
+function lensRim(brush: Painter) {
 	const fresnel = brush.c.createRadialGradient(0, G, 217, 0, G, R);
 	for (const [pos, co] of [
 		[0, "rgba(176,224,255,0)"],
@@ -244,6 +244,8 @@ function lens(brush: Painter) {
 	] as const)
 		fresnel.addColorStop(pos, co);
 	brush.dot(0, G, R, fresnel);
+}
+function lensGleam(brush: Painter) {
 	function gleam(a: number, z: number, r: number, w: number, k: number) {
 		brush.c.beginPath();
 		for (let i = 0; i <= 60; i++) {
@@ -285,7 +287,17 @@ export function materials(brush: Painter) {
 	});
 	const glass = brush.paintLayer(672, 672, 2, () => {
 		brush.c.translate(336, -16);
-		lens(brush);
+		lensRim(brush);
+	});
+	const gleam = brush.paintLayer(672, 672, 2, () => {
+		brush.c.translate(336, -16);
+		lensGleam(brush);
+	});
+	const vignette = brush.paintLayer(W, H, 1, () => {
+		const edge = brush.c.createRadialGradient(590, 355, 218, 590, 355, 735);
+		edge.addColorStop(0, "#06132700");
+		edge.addColorStop(1, "#010b2175");
+		brush.rect(0, 0, W, H, edge);
 	});
 	const grit = brush.paintLayer(W, H, 1, () => {
 		let v = brush.c.createImageData(W, H);
@@ -297,5 +309,5 @@ export function materials(brush: Painter) {
 		brush.c.putImageData(v, 0, 0);
 	});
 
-	return { hall, plinth, glass, grit, outline };
+	return { hall, plinth, glass, gleam, vignette, grit, outline };
 }

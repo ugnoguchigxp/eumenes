@@ -14,7 +14,7 @@ export type DoctorReport = {
 		python3: ToolStatus;
 	};
 	tools: {
-		oxlint: ToolStatus;
+		bunLint: ToolStatus;
 		s11tnext: ToolStatus;
 	};
 	storage: {
@@ -109,11 +109,10 @@ export function collectDoctorReport(
 			python3: probeCommand(["python3", "--version"]),
 		},
 		tools: {
-			oxlint: probeCommand([
+			bunLint: probeCommand([
 				process.execPath,
-				"x",
-				"--bun",
-				"oxlint",
+				"lint",
+				"--no-script",
 				"--version",
 			]),
 			s11tnext: probeCommand([
@@ -152,7 +151,7 @@ if (import.meta.main) {
 			`  python3  : ${report.runtime.python3.ok ? report.runtime.python3.version : `missing (${report.runtime.python3.detail ?? "not in PATH"})`}`,
 		);
 		console.log(
-			`  oxlint   : ${report.tools.oxlint.ok ? report.tools.oxlint.version : `failed (${report.tools.oxlint.detail})`}`,
+			`  bun lint : ${report.tools.bunLint.ok ? report.tools.bunLint.version : `failed (${report.tools.bunLint.detail})`}`,
 		);
 		console.log(
 			`  s11tnext : ${report.tools.s11tnext.ok ? report.tools.s11tnext.version : `failed (${report.tools.s11tnext.detail})`}`,

@@ -241,6 +241,8 @@ export function createWorldAssembly(
 	const service = createWorldService({
 		store,
 		sources: [adapter],
+		consolidationBlocked: options.intake?.blockedMessageIds,
+		consolidationGuardPath: options.journalPath + ".consolidation",
 		// The same value the memory service's access() carries.
 		policyRevision: (db) => options.memory.policyRevisionInTransaction(db),
 		gate,

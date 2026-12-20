@@ -181,6 +181,7 @@ function preparedWindowOf(
 type MemoryServiceOptions = {
 	/** The forget journal (memory's intent rides in each entry's `hostIntent`). The block journal of earlier versions next to it (`blockJournalPathOf`) is imported once and set aside. */
 	journalPath: string;
+	onFeedResync?(db: Database): void;
 	clock?: () => string;
 	id?: () => string;
 	/** Embedding for the turn vectors; looked up at each use, so the application may create it after memory. */
@@ -320,6 +321,7 @@ export function createMemoryService(
 	});
 
 	const { recover: recoverWithRetry } = createMemoryRecovery({
+		onFeedResync: options.onFeedResync,
 		store,
 		health,
 		journalPath: options.journalPath,

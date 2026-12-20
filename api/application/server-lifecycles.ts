@@ -23,7 +23,7 @@ function createIntervalWorkers(s: Services) {
 				(await s.memory.vectors.refreshTurns(space, signal))
 			) {}
 		} catch {
-			log.warn("memory.turn_vectors_refresh_failed", {
+			log.warnThrottled("memory.turn_vectors_refresh_failed", {
 				reason: "embedding_failed",
 			});
 		}

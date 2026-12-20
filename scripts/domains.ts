@@ -556,7 +556,7 @@ export const domains = {
 	world: {
 		tier: 4,
 		backend: "api/domains/world",
-		web: null,
+		web: "web/src/domains/world",
 		components: null,
 		integrationTests: [
 			"api/application/world/world-adapter.test.ts",
@@ -568,7 +568,7 @@ export const domains = {
 		],
 		depends: {
 			api: ["conversation", "goals"],
-			web: [],
+			web: ["conversation"],
 			test: ["memory"],
 		},
 	},

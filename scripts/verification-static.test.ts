@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 import {
 	boundaryFindings,
 	contextFindings,
 	formatFindings,
 	lintFindings,
 	partition,
+	runTool,
 	sizeBudgetFindings,
 	sqlBoundaryFindings,
 	typecheckFindings,
@@ -61,7 +63,7 @@ test("tool output is attributed to files and domains", () => {
 	]);
 	expect(
 		lintFindings(
-			"$ oxlint --deny-warnings --format unix\nweb/src/workspace/ErrorReportDialog.tsx:91:8: Cannot access refs during render [Error/react(refs)]\n",
+			"$ bun lint --format unix\nweb/src/workspace/ErrorReportDialog.tsx:91:8: Cannot access refs during render [Error/react(refs)]\n1 problem\n",
 		).map((f) => f.path),
 	).toEqual(["web/src/workspace/ErrorReportDialog.tsx"]);
 	expect(
@@ -130,6 +132,51 @@ test("tool output is attributed to files and domains", () => {
 			path: ".s11tnext/catalog.json",
 		},
 	]);
+});
+
+test("a signal fails the run even after an out-of-scope lint diagnostic", () => {
+	const findings = runTool(
+		resolve(import.meta.dir, ".."),
+		[
+			"-e",
+			'console.log("other.ts:1:1: unused [Error/no-unused-vars]"); process.kill(process.pid, "SIGTERM")',
+		],
+		lintFindings,
+	);
+	expect(partition(findings, ocr).failing).toHaveLength(1);
+	expect(findings[0]!.text).toContain("failed (SIGTERM)");
+});
+
+test("Bun lint preserves domain paths and fails even on a lone warning", () => {
+	const path = "api/domains/ocr/probe.ts";
+	for (const [source, flags, rule] of [
+		[
+			"export const xs = [[1]].map(x => x).flat();",
+			[],
+			"prefer-array-flat-map",
+		],
+		["console.log(1);", ["--warn", "no-console"], "no-console"],
+	] as const) {
+		const result = Bun.spawnSync(
+			[
+				process.execPath,
+				"run",
+				"lint",
+				"--format",
+				"unix",
+				"--stdin",
+				"--stdin-filename",
+				path,
+				...flags,
+			],
+			{ cwd: resolve(import.meta.dir, ".."), stdin: Buffer.from(source) },
+		);
+		expect(result.exitCode).toBe(1);
+		const findings = lintFindings(`${result.stdout}${result.stderr}`);
+		expect(findings.map((f) => f.path)).toEqual([path]);
+		expect(findings[0]!.text).toContain(rule);
+		expect(partition(findings, ocr).failing).toHaveLength(1);
+	}
 });
 
 test("current Bun formatter paths retain domain failures, outside warnings and total-count checks", () => {

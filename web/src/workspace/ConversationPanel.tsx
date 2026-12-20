@@ -111,6 +111,10 @@ export function ConversationPanel({
 					onSubmarine: (next) => void avatarTheme.selectSubmarine(next),
 					onSubmarineReset: () => void avatarTheme.resetSubmarine(),
 					submarineError: avatarTheme.error,
+					walk: avatarTheme.walk,
+					onWalk: (next) => void avatarTheme.selectWalk(next),
+					onWalkReset: () => void avatarTheme.resetWalk(),
+					walkError: avatarTheme.error,
 				}}
 				active={!!settings.data}
 				cue={reading ?? answerCue}

@@ -176,6 +176,7 @@ test("upgrade revokes the old outbox-only completion; interrupted initial sync r
 					"world/0012-initial-source-sync",
 					"world/0013-working-set",
 					"world/0014-review",
+					"world/0015-consolidation",
 				].includes(m.id),
 		),
 	);

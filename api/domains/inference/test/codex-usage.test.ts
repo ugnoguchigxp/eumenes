@@ -45,7 +45,7 @@ out({method:"turn/completed",params:{threadId:"t",turn:{id:turnId,status:"comple
 	)!;
 	const lines: string[] = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(line) },
 	});
 	try {

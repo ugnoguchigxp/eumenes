@@ -107,7 +107,10 @@ export function startLlmTiming(
 					(value) => {
 						diagnostics = value;
 					},
-					{ readAhead: options?.readAhead === true },
+					{
+						readAhead: options?.readAhead === true,
+						onGeneration: options?.onGeneration,
+					},
 				);
 			} catch (error) {
 				emit(signal.aborted ? "aborted" : "error");

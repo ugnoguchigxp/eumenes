@@ -515,12 +515,17 @@ export function flushLogging() {
 	fileSink?.flush();
 }
 
+/** How long repeated warnings with the same component, event and reason are folded into one record. */
+const WARN_THROTTLE_MS = 60_000;
+const warnThrottle = new Map<string, { lastAt: number; suppressed: number }>();
+
 export function configureLogging(options: {
 	file?: string;
 	level?: string;
 	destination?: DestinationStream;
 	build?: BuildRevision;
 }) {
+	warnThrottle.clear();
 	const levels = ["trace", "debug", "info", "warn", "error", "fatal", "silent"];
 	const level = levels.includes(options.level ?? "")
 		? (options.level as LevelWithSilent)
@@ -624,6 +629,36 @@ export function getLogger(component: string) {
 			...(errorFrames ? { errorFrames } : {}),
 		});
 	}
+	/**
+	 * A warning that can repeat with the same reason: at most one record per
+	 * minute per component, event, reason and phase. The next record that is
+	 * let through carries `count`, the number folded into it including itself,
+	 * so a suppressed burst is still visible as a total.
+	 */
+	function warnThrottled(
+		event: string,
+		fields: LogFields = {},
+		error?: unknown,
+	) {
+		const key = [
+			component,
+			event,
+			typeof fields.reason === "string" ? fields.reason : "",
+			typeof fields.phase === "string" ? fields.phase : "",
+		].join("\0");
+		const now = Date.now();
+		const state = warnThrottle.get(key);
+		if (state && now - state.lastAt < WARN_THROTTLE_MS) {
+			state.suppressed += 1;
+			return;
+		}
+		if (warnThrottle.size > 512)
+			for (const [stale, value] of warnThrottle)
+				if (now - value.lastAt >= WARN_THROTTLE_MS) warnThrottle.delete(stale);
+		const count = (state?.suppressed ?? 0) + 1;
+		warnThrottle.set(key, { lastAt: now, suppressed: 0 });
+		log("warn", event, count > 1 ? { ...fields, count } : fields, error);
+	}
 	return {
 		isDebugEnabled: () => writer.isLevelEnabled("debug"),
 		isDetail,
@@ -632,6 +667,7 @@ export function getLogger(component: string) {
 		info: (event: string, fields?: LogFields) => log("info", event, fields),
 		warn: (event: string, fields?: LogFields, error?: unknown) =>
 			log("warn", event, fields, error),
+		warnThrottled,
 		error: (event: string, fields?: LogFields, error?: unknown) =>
 			log("error", event, fields, error),
 	};

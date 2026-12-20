@@ -91,6 +91,54 @@ const planner = {
 	prepare: async () => plan,
 };
 
+test("pending requirements survive restart and bind replies to the new contact", async () => {
+	const f = fixture({ planner });
+	const before = f.service();
+	const intakeId = crypto.randomUUID();
+	await before.stage(owner, {
+		requestId: intakeId,
+		conversationId: "a",
+		text: "検索を改善したい",
+	});
+	const { projectId, requestId } = await before.settleProject(owner, intakeId, {
+		requirements: { replyTo: null, question: "どの検索結果を変えますか？" },
+	});
+	const service = await f.restart();
+	const original = service.turns.context(owner, "a")[0]?.requirements?.question;
+	expect(original?.text).toBe("どの検索結果を変えますか？");
+	expect(service.workspace(owner).requirementsPending).toHaveLength(1);
+	expect(service.workspace("other").requirementsPending).toEqual([]);
+	await service.moveContact(owner, projectId, requestId, "b", 0);
+	expect(service.turns.context(owner, "a")).toEqual([]);
+	const delivered = service.turns.context(owner, "b")[0]?.requirements
+		?.question;
+	expect(delivered?.id).not.toBe(original?.id);
+	expect(delivered?.text).toBe(original?.text);
+	const answerId = crypto.randomUUID();
+	await service.stage(owner, {
+		requestId: answerId,
+		conversationId: "b",
+		text: "終了日当日の案件も表示してください。",
+	});
+	const reply = { projectId, replyTo: { requestId, contactGeneration: 1 } };
+	await expect(
+		service.settleProject(owner, answerId, {
+			...reply,
+			requirements: { replyTo: original!.id, question: null },
+		}),
+	).rejects.toThrow("project_revision_changed");
+	await service.settleProject(owner, answerId, {
+		...reply,
+		requirements: { replyTo: delivered!.id, question: null },
+	});
+	expect(service.workspace(owner).requirementsPending).toEqual([]);
+	await expect(
+		service.plan(owner, projectId, requestId, AbortSignal.timeout(2_000)),
+	).resolves.toMatchObject({ version: { requestId } });
+	await service.forget(owner, projectId);
+	expect(service.conversation(owner, "b")).toEqual([]);
+});
+
 test("intake survives restart, replays once and preserves only project references in ordinary storage", async () => {
 	const f = fixture();
 	const s = f.service();

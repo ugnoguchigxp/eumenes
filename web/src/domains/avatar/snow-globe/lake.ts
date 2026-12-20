@@ -179,10 +179,22 @@ export function createLake(brush: Painter) {
 				1824,
 				3.44,
 				-304 + ripple,
-				top + i - 0.05,
+				top + i - 0.14,
 				608,
-				1.16,
+				1.32,
 			);
+		}
+		// Subtle drifting particle/light shimmer glints on the lake interior when inside the globe.
+		const glintAlpha = amount * 0.14;
+		if (glintAlpha > 0.008) {
+			for (let k = 0; k < 14; k++) {
+				const ph = k * 2.39996;
+				const gx = sin(ph + t * (0.28 + (k % 3) * 0.09)) * 155;
+				const gy = top + 52 + (k % 5) * 11 + sin(t * 0.6 + ph) * 2.4;
+				const pulse = 0.5 + 0.5 * sin(t * 1.4 + ph * 1.7);
+				const col = k % 3 === 0 ? warm : white;
+				brush.rect(gx, gy, 1.8 + pulse * 2.8, 0.72, rgba(col, glintAlpha * pulse));
+			}
 		}
 		brush.c.restore();
 	}

@@ -127,7 +127,7 @@ function snapshot(
 		!world.statusInTransaction(db, scope).usable
 	)
 		return null;
-	const read = world.readSnapshot(db, {
+	const read = world.readReviewSnapshot(db, {
 		access: {
 			principal: scope.principal,
 			scopeKeys: [scope.scopeKey],

@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { instructions as worldInstructions } from "../service/prompts/curate-world";
+import { curateWorldSchema } from "../service/schemas";
 import { setupSteward, type StewardHarness } from "./steward.fixture";
 import { createFakeWorld, type FakeWorld } from "./world.fake";
 import { JOB_DEADLINE_MS } from "../contracts";
@@ -197,7 +199,13 @@ test("the three stages share the connection check and make progress one at a tim
 				hasUnchecked: () => pendingReview,
 				prepare: () =>
 					pendingReview
-						? { scope, pairs: new Map(), pairKeys: ["fixture-pair"], data: [] }
+						? {
+								scope,
+								pairs: new Map(),
+								pairKeys: ["fixture-pair"],
+								data: [],
+								route: "fixture-route",
+							}
 						: null,
 				adopt: () => {
 					pendingReview = false;
@@ -347,6 +355,17 @@ test("the events of one exchange become one world_events unit; settle, unit and 
 	expect(fake.events().map((e) => e.state)).toEqual(["applied", "applied"]);
 	// The model saw the window's utterances only, and its claim reached World in World's typed value.
 	const call = h.inference.callsOf("curate-world")[0]!;
+	expect(call.messages.map((message) => message.role)).toEqual([
+		"system",
+		"user",
+	]);
+	expect(call.messages[0]?.content).toBe(worldInstructions);
+	expect(worldInstructions).toStartWith("World整理。utterancesの発言を読み");
+	expect(worldInstructions).not.toContain("OUTPUT_SCHEMA=");
+	expect(call.schema).toEqual(curateWorldSchema);
+	expect(h.inference.captures.some((capture) => capture.structuredOutput)).toBe(
+		true,
+	);
 	expect((call.data.utterances as unknown[]).length).toBe(2);
 	expect(JSON.stringify(fake.callsOf("settle")[0]!.detail)).toContain(
 		'"value":{"type":"boolean","value":true}',
@@ -683,6 +702,7 @@ test("an invalid review batch isolates the failing pair, applies later pairs and
 						? {
 								scope,
 								pairKeys,
+								route: "review-route",
 								pairs: new Map(
 									pairKeys.map((_key, index) => [
 										`p${index + 1}`,

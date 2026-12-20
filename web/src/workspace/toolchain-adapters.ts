@@ -16,6 +16,12 @@ const collaborationRefs = new Set([
 ]);
 const loaders: readonly AdapterLoader[] = [
 	{
+		match: (ref) => ref === "adapter:world@1",
+		load: async () => [
+			(await import("../domains/world/toolchain-adapter")).worldWebAdapter,
+		],
+	},
+	{
 		match: (ref) =>
 			ref === "adapter:projects@1" || ref === "adapter:project-documents@1",
 		load: async () => {

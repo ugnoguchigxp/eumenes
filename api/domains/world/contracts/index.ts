@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { AccessContext, SourceRef } from "eumenes-memory";
+import type {
+	ConsolidationContext,
+	ConsolidationSourceStamp,
+} from "./consolidation";
 
 /**
  * Identity of one World input source. `representation` is required here (a
@@ -107,6 +111,17 @@ export interface SourceAdapter {
 		access: AccessContext,
 		ref: SourceRef,
 	): SourceContent;
+	/** A generation changes even when a correction restores the identical text. */
+	consolidationStamp?(
+		db: Database,
+		access: AccessContext,
+		ref: SourceRef,
+	): ConsolidationSourceStamp | null;
+	consolidationContext?(
+		db: Database,
+		access: AccessContext,
+		ref: SourceRef,
+	): ConsolidationContext[] | null;
 	listChanges(
 		db: Database,
 		access: AccessContext,

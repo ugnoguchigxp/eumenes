@@ -34,7 +34,7 @@ bun scripts/conversation-performance.ts --since 2026-11-21T08:17:49.629 --until 
 
 利用量も集計する場合は `--with-usage` を付ける。保存ログの `inference.codex_usage_updated` の試行ごとの最終累計を1回だけ使う。取消や失敗も対象に含め、計数が取れなかった試行は別に数える。`reply` が回答生成、`background` が背景要求、`unlinked` がログで用途を確定できなかった試行。背景と用途未確定の集計は全期間を対象にする。キャッシュ率の分母は入力とキャッシュ読取の両方を観測できた試行。欠測値は `null` で、キャッシュ読取の報告値が0の場合も計数する。
 
-`observedTurns` は観測期間・選択範囲内の受付順で、会話ごとの初回、2回目、3回目以降、会話ID不明を文字と音声に分ける。期間をまたぐ継続は、会話の最初から期間に含めて測る。失敗や未配信も受付件数に含める。時間は完了かつ逐次本文ありの実行、入力と未キャッシュ入力の分布は全試行で入力と読取を取得できた実行を対象にする。`usage` は計測できた試行全体で、読取率は読取合計を対応する入力合計で割る。試行ごとの最初の利用量報告は `firstUsage`、送信からSDKの最初の出力までの時間は `firstSdkOutputMs` で確認する。最初の報告に複数要求分が含まれる場合は分解できない。制御JSONもSDKの出力に含まれるので、利用者に届く本文には `acceptToFirstBodyMs` を使う。音声経路の詳細計測には debug ログが必要。
+`observedTurns` は観測期間・選択範囲内の受付順で、会話ごとの初回、2回目、3回目以降、会話ID不明を文字と音声に分ける。期間をまたぐ継続は、会話の最初から期間に含めて測る。失敗や未配信も受付件数に含める。時間は完了かつ逐次本文ありの実行、入力と未キャッシュ入力の分布は全試行で入力と読取を取得できた実行を対象にする。`usage` は計測できた試行全体で、読取率は読取合計を対応する入力合計で割る。試行ごとの最初の利用量報告は `firstUsage`、送信からSDKの最初の出力までの時間は `firstSdkOutputMs` で確認する。最初の報告に複数要求分が含まれる場合は分解できない。制御JSONもSDKの出力に含まれるので、利用者に届く本文には `acceptToFirstBodyMs` を使う。音声経路の詳細計測には debug ログが必要。区間時間（`performance.stage` の成功行）・入力区画（`inference.input_sections` など）・利用量（`inference.codex_usage_updated`）も debug で採取した期間のログにだけ残る。
 
 `observedTurns[].cacheByStep` は初回・2回目・3回目以降の各区分内で、SDKの送信記録がある試行を `step`（段階）、`mode`（新規・巻戻し・追記、不明は `null`）、`head`（固定部分の比較結果）、`sameThread`（同一スレッドか）ごとに示します。段階の意味は[呼出し種別の内訳](#呼出し種別ごとの内訳とキャッシュの切れ目)と共通です。
 
@@ -59,7 +59,7 @@ Codex の `usageUpdates` は、運用ログで利用量の増加を観測した�
 
 | 項目 | 内容 |
 | --- | --- |
-| `calls` | `inference.attempt_started` を観測した試行の数 |
+| `calls` | 試行の開始（debug）または終了（成功・失敗）行を観測した試行の数。重複は数えない |
 | `succeeded`・`failed`・`interrupted`・`unfinished` | `inference.attempt_succeeded`、`inference.attempt_failed`、取消・権限失効・先取り（`reason` が `cancelled`・`permission_revoked`・`larm_preempted`）、期間内に終了行がないもの |
 | `usage` | `--with-usage` のときだけ。その種別の試行の入力・キャッシュ読取・未キャッシュ入力などで、`attemptId` で結んだ Codex の利用量。付けない場合と、利用量を持たない経路は `null` か件数0 |
 | `inputSections` | `inference.input_sections` を観測した試行の数と、区画の推定トークン合計の平均 |

@@ -31,6 +31,7 @@ import { restOf } from "./rest";
 import {
 	localRouteFor,
 	topicBatchOptions,
+	MEMORY_REVIEW_SUBJECT,
 	WORLD_REVIEW_SUBJECT,
 	type LocalCuration,
 } from "./local-curation";
@@ -58,7 +59,7 @@ type UnitSpec = {
 const slotOf = (step: StepId): UnitSlot =>
 	step === "forget-closure" ? "maintenance" : steps[step].slot;
 
-/** Shares one local slot across the three stages. Each stage reads its own durable backlog. */
+/** Shares one local slot across the enabled stages. Each stage reads its own durable backlog. */
 function createLocalKick(
 	deps: StewardDeps,
 	wake: Wake,
@@ -69,6 +70,39 @@ function createLocalKick(
 	let lastLocalConversation: string | undefined;
 	let nextLocalStep = 0;
 
+	function inspectMemory(db: Database, mutate: boolean) {
+		const current = deps.localMemoryReview?.();
+		if (
+			!current ||
+			!deps.memory.readyInTransaction(db) ||
+			local.busy(db) ||
+			local.occupied(db)
+		)
+			return;
+		const { review, route } = current;
+		if (mutate) review.sync(db);
+		if (!mutate && review.dirty(db)) return { maintenance: true };
+		const boundary = review.nextBoundary(db);
+		if (boundary !== null && boundary > deps.nowMs()) wake.at(boundary);
+		if (!deps.localCurationConnection?.() || !deps.checkLocalCuration) return;
+		if (
+			wake.paused(MEMORY_REVIEW_SUBJECT, "memory-review") ||
+			openUnitOf(db, MEMORY_REVIEW_SUBJECT, "memory-review")
+		)
+			return;
+		const skip = heldLocalTargets(
+			db,
+			MEMORY_REVIEW_SUBJECT,
+			"review-memory",
+			route,
+		);
+		for (const { key, lhs, rhs } of review.pending(db)) {
+			if (skip.has(key)) continue;
+			const rest = restOf(db, deps, lhs === rhs ? [lhs] : [lhs, rhs]);
+			if (rest.rested) return { key };
+			if (rest.restAt !== null) wake.at(rest.restAt);
+		}
+	}
 	function inspectLocal(
 		db: Database,
 		worldConversations: readonly string[],
@@ -77,7 +111,8 @@ function createLocalKick(
 	) {
 		const topics = deps.localTopics?.();
 		const review = deps.localReview?.();
-		if (!deps.localWorldRoute?.() && !topics && !review) return null;
+		const memory = inspectMemory(db, mutate);
+		if (!deps.localWorldRoute?.() && !topics && !review && !memory) return null;
 		let topicsNeedsWrite = false;
 		let pendingTopics = false;
 		if (topics && !openUnitOf(db, topics.conversationId, "topics")) {
@@ -111,6 +146,7 @@ function createLocalKick(
 		return {
 			topics,
 			topicsNeedsWrite,
+			memory,
 			pendingTopics,
 			pendingReview,
 			extraction,
@@ -135,16 +171,29 @@ function createLocalKick(
 		return review.reviews.hasUnchecked(db, review.scope, { skipPairs });
 	}
 
+	function pendingExactReview(db: Database) {
+		const review = deps.localReview?.();
+		return review?.reviews.hasExact &&
+			review.reviews.applyExact &&
+			!local.busy(db) &&
+			deps.memory.readyInTransaction(db) &&
+			review.reviews.hasExact(db, review.scope)
+			? review
+			: null;
+	}
+
 	function needsWrite(
 		db: Database,
 		worldConversations: readonly string[],
 		pendingReview: boolean,
 	) {
+		if (pendingExactReview(db)) return true;
 		const state = inspectLocal(db, worldConversations, false, pendingReview);
 		if (!state) return false;
-		if (state.topicsNeedsWrite) return true;
+		if (state.topicsNeedsWrite || state.memory?.maintenance) return true;
 		if (
 			!state.pendingTopics &&
+			!state.memory?.key &&
 			!state.pendingReview &&
 			!state.extraction.length
 		)
@@ -166,10 +215,18 @@ function createLocalKick(
 		worldConversations: readonly string[],
 		pendingReview: boolean,
 	) {
+		const exact = pendingExactReview(db);
+		if (exact) exact.reviews.applyExact?.(db, exact.scope);
 		const state = inspectLocal(db, worldConversations, true, pendingReview);
 		if (!state) return;
 		const { topics, pendingTopics, extraction } = state;
-		if (!pendingTopics && !pendingReview && !extraction.length) return;
+		if (
+			!pendingTopics &&
+			!pendingReview &&
+			!extraction.length &&
+			!state.memory?.key
+		)
+			return;
 		if (
 			local.occupied(db) ||
 			local.busy(db) ||
@@ -227,7 +284,23 @@ function createLocalKick(
 				attempt: 0,
 				local: true,
 			});
-		const schedule = [kickExtraction, kickTopics, kickReview];
+		const kickMemory = () => {
+			const key = state.memory?.key,
+				reviewModel = local.availability.status().model;
+			return (
+				!!key &&
+				!!reviewModel &&
+				createUnit(db, {
+					step: "review-memory",
+					kind: "memory_review",
+					conversationId: MEMORY_REVIEW_SUBJECT,
+					targets: { localTargets: [key], localBatchSize: 1, reviewModel },
+					attempt: 0,
+					local: true,
+				})
+			);
+		};
+		const schedule = [kickExtraction, kickTopics, kickReview, kickMemory];
 		for (let i = 0; i < schedule.length; i++) {
 			const index = (nextLocalStep + i) % schedule.length;
 			if (schedule[index]!()) {
@@ -442,12 +515,17 @@ export function createKick(
 
 	/** A conversation's turn to be looked at, then the closure delete of the forgets waiting for it (a unit of its own). */
 	function kickOne(db: Database, conversationId: string) {
-		if (conversationId !== FORGET_KEY) kickConversation(db, conversationId);
+		if (
+			conversationId !== FORGET_KEY &&
+			conversationId !== MEMORY_REVIEW_SUBJECT
+		)
+			kickConversation(db, conversationId);
 		closure.kick(db);
 		if (
 			deps.localWorldRoute?.() ||
 			deps.localTopics?.() ||
-			deps.localReview?.()
+			deps.localReview?.() ||
+			deps.localMemoryReview?.()
 		)
 			wake.at(deps.nowMs());
 	}
@@ -461,7 +539,8 @@ export function createKick(
 	function kickInTransaction(db: Database, conversationId?: string) {
 		if (conversationId !== undefined) return kickOne(db, conversationId);
 		kickAll(db, false);
-		if (deps.localReview?.()) wake.at(deps.nowMs());
+		if (deps.localReview?.() || deps.localMemoryReview?.())
+			wake.at(deps.nowMs());
 	}
 
 	function kickAll(db: Database, pendingReview: boolean) {
@@ -485,9 +564,12 @@ export function createKick(
 			world?.curation.pendingConversationsInTransaction(db, world.scope) ?? [];
 		const memoryReady = deps.memory.readyInTransaction(db);
 		if (memoryReady) {
+			const uncurated = new Set(
+				deps.continuity.events.conversationsWithUncuratedInTransaction(db),
+			);
 			const ids = new Set([
 				...conversationsWithWork(db),
-				...deps.continuity.events.conversationsWithUncuratedInTransaction(db),
+				...uncurated,
 				...worldConversations,
 			]);
 			for (const id of ids) {
@@ -496,7 +578,7 @@ export function createKick(
 					!openUnitOf(db, id, "reflect") &&
 					!wake.paused(id, "reflect") &&
 					(pendingInbox(db, id, 1).length > 0 ||
-						pendingEvents({ db, deps, conversationId: id }).length > 0 ||
+						uncurated.has(id) ||
 						pendingInbox(db, id, 1, "goal").length > 0)
 				)
 					return true;
@@ -516,7 +598,11 @@ export function createKick(
 	// World edits and history corrections can commit without a dialogue completion.
 	// Idle wakes perform 0 writes so onCommit never re-triggers while idle.
 	deps.store.onCommit(() => {
-		if (deps.localReview?.() || deps.localTopics?.())
+		if (
+			deps.localReview?.() ||
+			deps.localTopics?.() ||
+			deps.localMemoryReview?.()
+		)
 			wake.at(deps.nowMs() + PREEMPTED_WAIT_MS);
 	});
 	wake.onWake(async () => {

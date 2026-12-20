@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { semanticReview } from "./consolidation";
 
 export const reviewKinds = [
 	"duplicate",
@@ -13,6 +14,7 @@ export const reviewOutput = z.strictObject({
 			z.strictObject({
 				ref: z.string().max(8),
 				classification: z.enum(reviewKinds),
+				consolidation: semanticReview.optional(),
 			}),
 		)
 		.min(1)

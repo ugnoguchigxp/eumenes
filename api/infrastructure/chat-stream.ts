@@ -121,7 +121,11 @@ export async function readChatResponse(
 	signal: AbortSignal,
 	onDelta?: TextDelta,
 	onDiagnostics?: (value: ChatDiagnostics) => void,
-	options: { readAhead?: boolean; stallMs?: number } = {},
+	options: {
+		readAhead?: boolean;
+		stallMs?: number;
+		onGeneration?: (event: "started" | "output_limit") => void;
+	} = {},
 ): Promise<{
 	text: string;
 	usage?: Record<string, unknown>;
@@ -243,6 +247,15 @@ export async function readChatResponse(
 		}
 		const part = streaming ? choice?.delta : choice?.message;
 		const thought = part?.reasoning_content ?? part?.reasoning;
+		if (
+			!reasoningChars &&
+			!text &&
+			((typeof thought === "string" && thought) ||
+				(typeof part?.content === "string" && part.content))
+		)
+			options.onGeneration?.("started");
+		if (choice?.finish_reason === "length")
+			options.onGeneration?.("output_limit");
 		if (typeof thought === "string") reasoningChars += thought.length;
 		content(part?.content);
 		toolCalls(part?.tool_calls);

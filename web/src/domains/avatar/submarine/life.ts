@@ -80,8 +80,11 @@ type School = {
 	vz: number;
 	/** Circles round its middle as one ball. */
 	ball: boolean;
-	/** Where it stays: round the boat, or at a sight. */
+	/** Where it stays: round the boat (tuna), in the open water (fish), or at a sight. */
 	home: Haunt | null;
+	/** The open-water fish's place in the water, which the boat comes up to and passes. */
+	ax: number;
+	az: number;
 	angle: number;
 	radius: number;
 	lift: number;
@@ -122,6 +125,8 @@ export function createLife(seed: number) {
 	) as Record<Species, Herd>;
 	const schools = new Map<string, School>();
 	let made = 0;
+	/** Where the boat was at the last step, for its way. */
+	let last: { x: number; y: number; z: number } | undefined;
 	let started = false;
 
 	function spawn(
@@ -198,6 +203,8 @@ export function createLife(seed: number) {
 			vz: 0,
 			ball,
 			home,
+			ax: cx,
+			az: cz,
 			angle: a,
 			radius,
 			lift: (next() - 0.5) * 6,
@@ -240,6 +247,22 @@ export function createLife(seed: number) {
 					schools.delete(school.key);
 			}
 			const step = Math.min(dt, 0.1);
+			const way: Way = { x: 0, z: 0, moving: false, dy: 0 };
+			if (last && dt > 0) {
+				const mx = eye.x - last.x;
+				const mz = eye.z - last.z;
+				const run = Math.hypot(mx, mz);
+				// A jump (a new place chosen, a long pause) is no way.
+				if (run < 40) {
+					way.moving = run > dt * 0.3;
+					if (way.moving) {
+						way.x = mx / run;
+						way.z = mz / run;
+					}
+					way.dy = Math.abs(eye.y - last.y) < 40 ? eye.y - last.y : 0;
+				}
+			}
+			if (dt > 0) last = { x: eye.x, y: eye.y, z: eye.z };
 			for (const kind of species) herds[kind].count = 0;
 			// Schools staying are written first: should there be more fish than room, the ones
 			// swimming off are the ones left out.
@@ -247,7 +270,7 @@ export function createLife(seed: number) {
 				(a, b) => Number(a.leaving) - Number(b.leaving),
 			);
 			for (const school of ordered) {
-				if (step > 0) moveSchool(school, eye, step);
+				if (step > 0) moveSchool(school, eye, step, way);
 				const herd = school.kind === "tuna" ? herds.tuna : herds.fish;
 				for (const m of school.members)
 					write(
@@ -342,13 +365,49 @@ function wanted(eye: Eye, dive: Dive, haunts: readonly Haunt[], near: boolean) {
 	return list;
 }
 
-function moveSchool(school: School, eye: Eye, dt: number) {
+/** How the boat moves: its way over the floor (a unit vector, or none afloat), and up or down. */
+type Way = { x: number; z: number; moving: boolean; dy: number };
+
+/** Whether a school keeps its place in the open water: small fish, slower than the boat. */
+const stays = (school: School) => !school.home && school.kind === "fish";
+
+/**
+ * A school of the open water that the boat has left out of sight behind it goes on ahead into
+ * the haze beyond the window, so that the boat comes up to another; it moves unseen.
+ */
+function onAhead(school: School, eye: Eye, way: Way) {
+	if (!way.moving || school.leaving) return;
+	const rx = school.ax - eye.x;
+	const rz = school.az - eye.z;
+	if (rx * way.x + rz * way.z > 0) return;
+	if (Math.hypot(rx, rz) < eye.visibility + 8) return;
+	const ahead = eye.visibility * 0.9 + 10;
+	const tx = eye.x + way.x * ahead + Math.cos(eye.yaw) * school.radius;
+	const tz = eye.z + way.z * ahead + Math.sin(eye.yaw) * school.radius;
+	const dx = tx - school.ax;
+	const dz = tz - school.az;
+	school.ax += dx;
+	school.az += dz;
+	school.x += dx;
+	school.z += dz;
+	for (const m of school.members) {
+		m.x += dx;
+		m.z += dz;
+	}
+}
+
+function moveSchool(school: School, eye: Eye, dt: number, way: Way) {
 	const { home } = school;
 	let tx: number;
 	let ty: number;
 	let tz: number;
 	if (school.leaving) {
-		// Off into the blue, away from the boat.
+		// Off into the blue, away from the boat; up and down the small fish keep with it, so that
+		// none streams past the window as the boat dives on.
+		if (school.kind === "fish" && !home) {
+			school.y += way.dy;
+			for (const m of school.members) m.y += way.dy;
+		}
 		const dx = school.x - eye.x;
 		const dz = school.z - eye.z;
 		const d = Math.hypot(dx, dz) || 1;
@@ -361,14 +420,24 @@ function moveSchool(school: School, eye: Eye, dt: number) {
 		ty = home.at[1] + Math.sin(eye.time * 0.21) * 1.2;
 		tz =
 			home.at[2] + Math.cos(eye.time * 0.11 + school.angle) * home.radius * 0.4;
+	} else if (stays(school)) {
+		// Milling slowly about its place in the water while the boat goes by at ten knots. Up and
+		// down it keeps with the boat, which dives and climbs metres a second.
+		school.y += way.dy;
+		for (const m of school.members) m.y += way.dy;
+		onAhead(school, eye, way);
+		school.angle += dt * 0.08;
+		tx = school.ax + Math.cos(school.angle) * 4;
+		tz = school.az + Math.sin(school.angle) * 4;
+		ty = eye.y + school.lift + Math.sin(eye.time * 0.07 + school.angle) * 2;
 	} else {
-		// Round the boat, slowly, so it crosses in front now and then.
-		school.angle += dt * (school.kind === "tuna" ? 0.05 : 0.035);
+		// Tuna are faster than the boat: round it, overtaking it and crossing in front now and then.
+		school.angle += dt * 0.05;
 		tx = eye.x + Math.cos(school.angle) * school.radius;
 		tz = eye.z + Math.sin(school.angle) * school.radius;
 		ty = eye.y + school.lift + Math.sin(eye.time * 0.07 + school.angle) * 2;
 	}
-	const pace = school.kind === "tuna" ? 3.2 : 2.4;
+	const pace = school.kind === "tuna" ? 7.5 : 2.4;
 	let dx = tx - school.x;
 	let dy = ty - school.y;
 	let dz = tz - school.z;
@@ -429,7 +498,7 @@ function moveSchool(school: School, eye: Eye, dt: number) {
 		m.vy += (wy - m.vy) * k;
 		m.vz += (wz - m.vz) * k;
 		const speed = Math.hypot(m.vx, m.vy, m.vz);
-		const most = school.kind === "tuna" ? 6 : 5;
+		const most = school.kind === "tuna" ? 9 : 5;
 		const least = school.kind === "tuna" ? 1.2 : 0.5;
 		const clamp =
 			speed > most
@@ -518,11 +587,14 @@ function jellies(
 			eye.x,
 			JELLY_BOX[0],
 		);
-		const y = wrapped(
-			jelly.base[1] + eye.time * JELLY_RISE,
-			eye.y,
-			JELLY_BOX[1],
-		);
+		// Up and down they keep with the boat, rising slowly past it: held in the water, they
+		// would rush past the window as the boat dives and climbs metres a second.
+		const y =
+			eye.y +
+			((((jelly.base[1] + eye.time * JELLY_RISE) % JELLY_BOX[1]) +
+				JELLY_BOX[1]) %
+				JELLY_BOX[1]) -
+			JELLY_BOX[1] / 2;
 		const z = wrapped(
 			jelly.base[2] + eye.time * jelly.drift[1],
 			eye.z,
@@ -532,8 +604,11 @@ function jellies(
 		const dx = x - eye.x;
 		const dy = y - eye.y;
 		const dz = z - eye.z;
+		// Nor does one show where it goes round from the top of its box to the bottom.
 		const size =
-			jelly.size * smooth(3, 8, Math.sqrt(dx * dx + dy * dy + dz * dz));
+			jelly.size *
+			smooth(3, 8, Math.sqrt(dx * dx + dy * dy + dz * dz)) *
+			(1 - smooth(JELLY_BOX[1] / 2 - 4, JELLY_BOX[1] / 2, Math.abs(dy)));
 		if (size < 0.02) continue;
 		write(
 			herds.jelly,

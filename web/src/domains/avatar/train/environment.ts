@@ -1,6 +1,6 @@
 /**
  * What the passenger chose for the window: the time of day, the season and the weather. `auto`
- * follows the device's clock and date. Saved with the other general settings.
+ * follows the device's clock and date; for the weather, it changes by itself as the season has it. Saved with the other general settings.
  */
 export const trainTimes = [
 	"auto",
@@ -21,6 +21,7 @@ export const trainSeasons = [
 	"winter",
 ] as const;
 export const trainWeathers = [
+	"auto",
 	"clear",
 	"fine",
 	"cloudy",

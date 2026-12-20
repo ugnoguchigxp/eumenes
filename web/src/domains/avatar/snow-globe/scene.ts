@@ -11,7 +11,8 @@ import type { SnowGlobeView } from "./index";
 /** World units match the 1200 × 760 study. Keep the globe circular on a tall or wide stage. */
 export function createScene(c: CanvasRenderingContext2D) {
 	const brush = new Painter(c);
-	const { hall, plinth, glass, grit, outline } = materials(brush);
+	const { hall, plinth, glass, gleam, vignette, grit, outline } =
+		materials(brush);
 	let globeTransform: DOMMatrix | undefined;
 	const clouds = atmosphere();
 	const { plots, blocks } = makeBlocks(brush);
@@ -27,7 +28,8 @@ export function createScene(c: CanvasRenderingContext2D) {
 		zoom = 0,
 		force = 0,
 		tilt = 0,
-		spin = 0;
+		spin = 0,
+		fluidSpin = 0;
 	let dirty = true,
 		invalid = true,
 		held = false,
@@ -66,15 +68,15 @@ export function createScene(c: CanvasRenderingContext2D) {
 		flakes.motes(true, t);
 		c.globalAlpha = u;
 		c.drawImage(glass, -336, 16, 672, 672);
+		const gx = -bound(spin * 6 + Math.sin(brush.angle) * 4, -8, 8);
+		const gy = bound(tilt * 4, -6, 6);
+		c.drawImage(gleam, -336 + gx, 16 + gy, 672, 672);
 		c.restore();
 		if (u > 0) c.drawImage(plinth, -400, 540, 800, 220);
 		c.restore();
 		c.setTransform(width / W, 0, 0, height / H, 0, 0);
 		if (dark.matches) brush.rect(0, 0, W, H, "rgba(5,13,37,.08)");
-		const edge = c.createRadialGradient(590, 355, 218, 590, 355, 735);
-		edge.addColorStop(0, "#06132700");
-		edge.addColorStop(1, "#010b2175");
-		brush.rect(0, 0, W, H, edge);
+		c.drawImage(vignette, 0, 0, W, H);
 		c.drawImage(grit, 0, 0, W, H);
 	}
 
@@ -94,7 +96,7 @@ export function createScene(c: CanvasRenderingContext2D) {
 		}
 		if (last?.season !== view.season) {
 			brush.season = view.season;
-			tilt = force = spin = 0;
+			tilt = force = spin = fluidSpin = 0;
 			buildings = buildingKit(brush);
 			distance = brush.paintLayer(672, 720, 3, () => {
 				brush.c.translate(336, 0);
@@ -111,7 +113,7 @@ export function createScene(c: CanvasRenderingContext2D) {
 		}
 		if (stop) {
 			zoom = target;
-			tilt = spin = 0;
+			tilt = spin = fluidSpin = 0;
 		} else {
 			t += dt;
 			force *= Math.exp(-1.28 * dt);
@@ -121,7 +123,14 @@ export function createScene(c: CanvasRenderingContext2D) {
 				spin *= Math.exp(-3.4 * dt);
 				dirty = true;
 			}
-			flakes.drift(dt, t, force);
+			// Liquid inside the glass lags behind the shell rotation and keeps swirling after it stops.
+			const targetFluid = spin * 0.85;
+			if (Math.abs(targetFluid) > Math.abs(fluidSpin)) {
+				fluidSpin += (targetFluid - fluidSpin) * (1 - Math.exp(-2.8 * dt));
+			} else {
+				fluidSpin *= Math.exp(-0.7 * dt);
+			}
+			flakes.drift(dt, t, force, fluidSpin);
 			zoom = bound(zoom + ((view.outside ? 1 : -1) * dt) / 2.3, 0, 1);
 		}
 		last = view;
@@ -149,6 +158,8 @@ export function createScene(c: CanvasRenderingContext2D) {
 		turn(distance: number, milliseconds: number, shake: boolean) {
 			brush.angle += distance * 3.9;
 			spin = bound((distance * 2400) / milliseconds, -1.2, 1.2);
+			// Transfer a portion of the shell's impulse into the liquid vortex.
+			fluidSpin = bound(fluidSpin + spin * 0.22, -1.4, 1.4);
 			dirty = true;
 			shaken ||= shake;
 		},

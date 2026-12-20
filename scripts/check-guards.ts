@@ -9,6 +9,7 @@ import {
 	formatFindings,
 	lintFindings,
 	partition,
+	runTool,
 	sizeBudgetFindings,
 	sqlBoundaryFindings,
 	typecheckFindings,
@@ -34,19 +35,6 @@ export function parseGuardScope(raw: string[]): StaticScope {
 		domains: selection.selected,
 		paths: selection.all ? [] : staticSelectionPaths(selection.selected),
 	};
-}
-
-function runTool(
-	root: string,
-	args: string[],
-	parse: (output: string, exitCode: number) => Finding[],
-): Finding[] {
-	const result = Bun.spawnSync([process.execPath, ...args], { cwd: root });
-	const output = `${result.stdout.toString()}${result.stderr.toString()}`;
-	const findings = parse(output, result.exitCode);
-	if (result.exitCode === 0 || findings.length) return findings;
-	const tail = output.trim().split("\n").slice(-15).join("\n");
-	return [{ text: `${args.join(" ")} failed (${result.exitCode})\n${tail}` }];
 }
 
 export function runGuards(root: string, scope: StaticScope): GuardStepResult[] {

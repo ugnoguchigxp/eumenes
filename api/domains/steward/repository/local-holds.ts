@@ -79,6 +79,7 @@ export function clearLocalFailure(db: Database, id: string, step: StepId) {
 	).run(id, step);
 }
 
+const failureLimit = `CASE WHEN step='review-memory' AND reason GLOB 'review_generation_*' THEN 2 ELSE ? END`;
 export function isLocalTargetHeld(
 	db: Database,
 	conversationId: string,
@@ -90,7 +91,7 @@ export function isLocalTargetHeld(
 		db
 			.query(
 				`SELECT 1 FROM steward_local_hold_item
-	WHERE conversation_id=? AND step=? AND target_key=? AND route_key=? AND failures>=?`,
+	WHERE conversation_id=? AND step=? AND target_key=? AND route_key=? AND failures>=${failureLimit}`,
 			)
 			.get(conversationId, step, targetKey, routeKey, MAX_FAILURES) !== null
 	);
@@ -105,7 +106,7 @@ export function heldLocalTargets(
 	const rows = db
 		.query(
 			`SELECT target_key AS targetKey FROM steward_local_hold_item
-	WHERE conversation_id=? AND step=? AND route_key=? AND failures>=?`,
+	WHERE conversation_id=? AND step=? AND route_key=? AND failures>=${failureLimit}`,
 		)
 		.all(conversationId, step, routeKey, MAX_FAILURES) as Array<{
 		targetKey: string;
@@ -131,7 +132,7 @@ export function recordLocalTargetFailure(
 	(conversation_id, step, target_key, route_key, failures, reason, updated_at)
 	VALUES (?,?,?,?,?,?,?)
 	ON CONFLICT (conversation_id, step, target_key) DO UPDATE SET
-	 failures=CASE WHEN excluded.failures>=? OR route_key<>excluded.route_key
+	 failures=CASE WHEN excluded.failures>=? OR route_key<>excluded.route_key OR (excluded.step='review-memory' AND (reason GLOB 'review_generation_*')<>(excluded.reason GLOB 'review_generation_*'))
 	   THEN excluded.failures ELSE failures+1 END,
 	 route_key=excluded.route_key,
 	 reason=excluded.reason,
@@ -165,7 +166,7 @@ export function clearLocalTargetFailures(
 }
 
 export type LocalHoldSummary = {
-	step: "curate-world" | "review-world" | "curate-topics";
+	step: "curate-world" | "review-world" | "curate-topics" | "review-memory";
 	count: number;
 	reason: string;
 	oldestAt: string | null;
@@ -185,7 +186,7 @@ export function summarizeLocalHolds(
 			.query(
 				`SELECT reason, count(*) AS count, min(updated_at) AS oldestAt
 			FROM steward_local_hold_item
-			WHERE step=? AND route_key=? AND (? IS NULL OR conversation_id=?) AND failures>=?
+			WHERE step=? AND route_key=? AND (? IS NULL OR conversation_id=?) AND failures>=${failureLimit}
 			GROUP BY reason ORDER BY oldestAt, reason`,
 			)
 			.all(step, routeKey, id, id, MAX_FAILURES) as Array<

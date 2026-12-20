@@ -171,6 +171,7 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 		["train", "standard"],
 		["snow-globe", "rich"],
 		["submarine", "standard"],
+		["walk", "rich"],
 		["ribbons", "subtle"],
 	] as const;
 	for (const [theme, strength] of choices) {
@@ -240,6 +241,7 @@ test("the train window's time, season and weather default to auto, auto and fine
 	] as const;
 	const seasons = ["auto", "spring", "summer", "autumn", "winter"] as const;
 	const weathers = [
+		"auto",
 		"clear",
 		"fine",
 		"cloudy",
@@ -296,7 +298,6 @@ test("the train window's time, season and weather default to auto, auto and fine
 		{ trainTime: null },
 		{ trainSeason: "rainy" },
 		{ trainSeason: 1 },
-		{ trainWeather: "auto" },
 		{ trainWeather: "storm" },
 		{ trainWeather: null },
 	])

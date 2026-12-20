@@ -12,7 +12,7 @@ const logCalls = (c: AgendaScope, out: StepOutcome) => {
 		out.check?.call,
 		out.compose?.call,
 	].filter((x) => x !== undefined))
-		log.info("agency.llm_call", {
+		log.debug("agency.llm_call", {
 			subjectId: c.id,
 			purpose: "think",
 			phase: call.purpose,

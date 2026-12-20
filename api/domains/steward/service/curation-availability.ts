@@ -50,7 +50,7 @@ export function curationWaitReason(code: string) {
 
 type WaitReason = NonNullable<ReturnType<typeof curationWaitReason>>;
 
-/** The retry clock is shared by the three stages. The durable backlog lives in their source domains. */
+/** The retry clock is shared by the enabled stages. The durable backlog lives in their source domains. */
 export function createCurationAvailability(deps: StewardDeps, wake: Wake) {
 	type State = {
 		key: string;
@@ -122,6 +122,10 @@ export function createCurationAvailability(deps: StewardDeps, wake: Wake) {
 
 	return {
 		ready,
+		recheck() {
+			const target = current();
+			if (target) target.retryAt = 0;
+		},
 		status() {
 			const target = current();
 			return {

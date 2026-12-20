@@ -8,6 +8,7 @@ import type { Options } from "./ports";
 import type { createProjectFolders } from "./folders";
 import { digestOf, directoryBaselineDigest, validatePlan } from "./plan";
 import * as rows from "./repository";
+import { requirementsQuestionId } from "./repository/requirements";
 import { reports, requestAnswers } from "./repository/results";
 import { requestState } from "./repository/sources";
 export type PlannedProject = {
@@ -47,6 +48,8 @@ export function createProjectPlanning({
 	) {
 		const captured = store.read((db) => {
 			const { project, request } = scope(db, owner, projectId, requestId);
+			if (requirementsQuestionId(db, projectId, requestId))
+				throw new Error("project_requirements_pending");
 			const workspace = folders.selected(db, owner, projectId, requestId);
 			if (folderHost && !workspace) throw new Error("project_folder_required");
 			if (!planner?.verifiedInTransaction(db, workspace))
@@ -122,6 +125,7 @@ export function createProjectPlanning({
 			signal.throwIfAborted();
 			const { request } = scope(db, owner, projectId, requestId);
 			if (
+				requirementsQuestionId(db, projectId, requestId) ||
 				request.contactGeneration !== captured.request.contactGeneration ||
 				request.versionId !== captured.request.versionId ||
 				rows

@@ -127,8 +127,13 @@ export type Dive = {
 };
 
 const SAMPLE = 6;
-/** The boat's speed through the open water, in metres a second. */
-const CRUISE = 2;
+/**
+ * The boat's speed through the open water, in metres a second: about ten knots. Whatever swims
+ * slower is overtaken and left behind.
+ */
+export const CRUISE = 5.1;
+/** How long the boat takes to slow to the pace it passes its sight at, and to speed up after. */
+const EASE_SECONDS = 8;
 
 /** The sights in rounds: each round has all eight in its own order, never one twice in a row. */
 export function sightOrder(seed: number, rounds: number) {
@@ -291,7 +296,12 @@ export function createJourney(seed: number) {
 		let roundFrom = 0;
 		let roundTo = 0;
 		let passUntil = 0;
-		let passSpeed = 0;
+		// The pace past the sight: through its length and its view at each end in the pass.
+		const lead = base.half + base.distance * 1.3 + 6;
+		const passSpeed = Math.min(3.2, Math.max(1.2, (2 * lead) / passSeconds));
+		/** From one pace to another over `EASE_SECONDS` from `start`. */
+		const easing = (a: number, b: number, t: number, start: number) =>
+			a + (b - a) * smooth((t - start) / EASE_SECONDS);
 		let ascentStart = 0;
 		let ascentFrom = 0;
 		let breach = 0;
@@ -311,10 +321,11 @@ export function createJourney(seed: number) {
 			if (t < descentEnd) {
 				const leg = legs.find((l) => t < l.end) ?? legs.at(-1)!;
 				heading += wander(t) * STEP;
+				// Slowing to the pace past the sight before the floor.
 				go(
 					leg.stage === "submerge"
 						? CRUISE * smooth((t - leg.start) / 6)
-						: CRUISE,
+						: easing(CRUISE, passSpeed, t, descentEnd - EASE_SECONDS),
 				);
 				y = -depthAt(t);
 				look = ease(look, sideways + 0.12 * Math.sin(t / 23 + phase[0]!), 5);
@@ -328,8 +339,6 @@ export function createJourney(seed: number) {
 				const perp: [number, number] = [-axis[1], axis[0]];
 				// The sight comes into the window from one edge and goes out at the other.
 				const view = base.distance * 0.75;
-				const lead = base.half + base.distance * 1.3 + 6;
-				passSpeed = Math.min(3.2, Math.max(1.2, (2 * lead) / passSeconds));
 				const centre: [number, number] = [
 					x + axis[0] * lead + perp[0] * base.distance * side,
 					z + axis[1] * lead + perp[1] * base.distance * side,
@@ -373,7 +382,7 @@ export function createJourney(seed: number) {
 			} else if (t < breach) {
 				const u = (t - ascentStart) / ascent;
 				// Straight on, as on the pass: a turn would bring a cliff's wall into the way.
-				go(CRUISE);
+				go(easing(passSpeed, CRUISE, t, ascentStart));
 				const depth = Math.exp(
 					Math.log(ascentFrom) +
 						(Math.log(3) - Math.log(ascentFrom)) * smooth(u),
@@ -566,6 +575,18 @@ export function poseAt(dive: Dive, time: number): Pose {
 	const v = (k: number) =>
 		p[i * SAMPLE + k]! + (p[(i + 1) * SAMPLE + k]! - p[i * SAMPLE + k]!) * f;
 	return { x: v(0), y: v(1), z: v(2), heading: v(3), look: v(4), pitch: v(5) };
+}
+
+/**
+ * Where a voyage opened with no set start begins: at `share` (0 to 1) of the first dive's way
+ * down and past its sight, never on the way up or afloat, so the window opens on the water
+ * somewhere new each time.
+ */
+export function openingAt(dive: Dive, share: number) {
+	const ascent = dive.legs.find((leg) => leg.stage === "ascent");
+	const end = (ascent?.start ?? dive.breach) - 10;
+	const u = Math.min(1, Math.max(0, share));
+	return dive.start + Math.max(0, end - dive.start) * u;
 }
 
 export function stageAt(dive: Dive, time: number) {

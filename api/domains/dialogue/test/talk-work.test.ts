@@ -337,7 +337,7 @@ test("an instant toolchain the reply asked answers into the reply, which tells i
 	h = await setup({ conversationAgent: handing });
 	const lines: Array<Record<string, unknown>> = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(JSON.parse(line)) },
 	});
 	h.state.steps.push(

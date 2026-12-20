@@ -8,6 +8,7 @@ import { station } from "./station";
 import {
 	DECK,
 	Kind,
+	Tree,
 	between,
 	createWriter,
 	tree,
@@ -212,7 +213,16 @@ function lineTrees(
 			works: 0.3,
 			country: 0.2,
 		}[lot.district];
-		if (random() < share) tree(out, x, -9 + (random() - 0.5), random, 1.05);
+		if (random() < share) {
+			const speciesPick = lot.seed % 10;
+			const species =
+				speciesPick < 4
+					? Tree.ginkgo
+					: speciesPick < 6
+						? Tree.cherry
+						: Tree.broad;
+			tree(out, x, -9 + (random() - 0.5), random, 1.05, 0, species);
+		}
 	}
 }
 

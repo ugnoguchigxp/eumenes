@@ -54,6 +54,9 @@ import {
 	registerWorldDependents,
 } from "./memory-adapter";
 import type { WorldHostGate } from "./host-gate";
+import { createWorldConsolidation } from "./consolidation";
+import { createConsolidationHost } from "./consolidation-host";
+import { createConsolidationGuards } from "./consolidation-guards";
 
 /**
  * Operations that only make World safer (stop, erase, restore). They keep
@@ -117,6 +120,11 @@ export type WorldServiceOptions = {
 	store: SqliteStore;
 	/** One adapter per source namespace. They are the scope check for every World input. */
 	sources: readonly SourceAdapter[];
+	consolidationBlocked?: (
+		db: Database,
+		ids: readonly string[],
+	) => ReadonlySet<string>;
+	consolidationGuardPath?: string;
 	/**
 	 * The policy revision of the memory service's access(): it MUST be the same
 	 * value, because World compares access, hostChecks and Memory's view of it.
@@ -243,6 +251,93 @@ function readReviewEvidence({
 	};
 }
 
+function createSnapshotReader({
+	adapters,
+	isStateItem,
+	readBlocked,
+	accessOf,
+	consolidationAccess,
+	project,
+}: {
+	adapters: ReadonlyMap<string, SourceAdapter>;
+	isStateItem: typeof isMemoryStateItem;
+	readBlocked: ReturnType<typeof createReadGuard>["readBlocked"];
+	accessOf(
+		db: Database,
+		request: Pick<WorldApplyRequest, "access">,
+	): AccessContext;
+	consolidationAccess: (
+		db: Database,
+		scope: ScopeRef,
+		purpose: string,
+	) => Parameters<ReturnType<typeof createWorldConsolidation>["project"]>[0];
+	project: ReturnType<typeof createWorldConsolidation>["project"];
+}) {
+	/** Read inside one snapshot (readonly reader or writer). Two passes, one consistent view. */
+	function readSnapshotInTransaction(
+		db: Database,
+		request: WorldReadRequest,
+		includeExcluded = false,
+		unconsolidated = false,
+	): WorldReadResult {
+		requireTransaction(db);
+		if (readBlocked(db, request))
+			return { status: "blocked", reasonCode: "WORLD_RECOVERY_REQUIRED" };
+		if (!readHostState(db).enabled)
+			return { status: "blocked", reasonCode: "WORLD_DISABLED" };
+		const access = accessOf(db, request);
+		const build = (states: HostChecks["sourceSnapshot"]["states"]) => ({
+			contractVersion: 1,
+			access,
+			scope: request.scope,
+			asOf: request.asOf,
+			...(request.focus === undefined ? {} : { focus: request.focus }),
+			...(request.budget === undefined ? {} : { budget: request.budget }),
+			hostChecks: hostChecks(db, request.scope, access, states),
+		});
+		// Pass 1 learns which sources the returned assertions stand on.
+		const first = readWorldSnapshot(db, build([]));
+		if (first.status !== "ready") return first;
+		const wanted = assertionSourceRefs(first.snapshot.assertions);
+		const visible = (result: WorldReadResult): WorldReadResult => {
+			if (result.status !== "ready") return result;
+			const excluded = new Set(
+				(includeExcluded ? [] : excludedRefs(db, request.scope))
+					.filter((r) => r.kind === "claim")
+					.map((r) => JSON.stringify([r.id, r.revision])),
+			);
+			return {
+				...result,
+				snapshot: {
+					...result.snapshot,
+					assertions: project(
+						consolidationAccess(db, request.scope, request.access.purpose),
+						result.snapshot.assertions.filter(
+							(a) => !excluded.has(JSON.stringify([a.id, String(a.revision)])),
+						),
+						includeExcluded || unconsolidated,
+					),
+				},
+			};
+		};
+		if (wanted.length === 0) return visible(first);
+		const resolved = resolveSources(
+			db,
+			adapters,
+			accessOf(db, request),
+			request.scope,
+			wanted,
+			"lenient",
+			isStateItem,
+		);
+		return visible(
+			readWorldSnapshot(db, build(resolved.ok ? resolved.states : [])),
+		);
+	}
+
+	return readSnapshotInTransaction;
+}
+
 /**
  * Composition of World, the host SourceAdapters and Memory. Thin glue: all
  * World semantics and SQL stay in `eumenes-world-model`; this file builds
@@ -270,6 +365,29 @@ export function createWorldService(options: WorldServiceOptions) {
 
 	const guard = createReadGuard(options.gate),
 		{ readBlocked, statusInTransaction } = guard;
+	const consolidation = createWorldConsolidation({
+		adapters,
+		blocked: options.consolidationBlocked,
+		guards: options.consolidationGuardPath
+			? createConsolidationGuards(options.consolidationGuardPath)
+			: undefined,
+	});
+	const consolidationAccess = (
+		db: Database,
+		scope: ScopeRef,
+		purpose: string,
+	) => ({
+		db,
+		scope,
+		access: accessOf(db, {
+			access: {
+				principal: scope.principal,
+				scopeKeys: [scope.scopeKey],
+				purpose,
+			},
+		}),
+		restoreEpoch: readHostState(db).restoreEpoch,
+	});
 
 	/**
 	 * Entity operations applied by this process (a rolled-back one still counts). World lists one
@@ -277,6 +395,28 @@ export function createWorldService(options: WorldServiceOptions) {
 	 */
 	let entityGeneration = 0;
 	let mutationSeq = 0;
+	function worldChanged(db: Database, request: WorldApplyRequest) {
+		const { operation: op, scope } = request;
+		mutationSeq += 1;
+		if (op.kind.startsWith("entity.")) entityGeneration += 1;
+		if (op.kind !== "assertion.transition") return;
+		const { plan } = op;
+		if (plan.action === "adopt")
+			consolidation.promoteIdentity(
+				db,
+				scope,
+				plan.id,
+				plan.expectedRevision,
+				plan.nextRevision,
+			);
+		if (plan.action === "supersede" || plan.action === "retract")
+			consolidation.stopFact(
+				db,
+				scope,
+				{ id: plan.id, revision: plan.expectedRevision },
+				op.replacement,
+			);
+	}
 
 	/** Writer-side apply: throws MemoryRegistrationRejected so the caller's transaction rolls back. */
 	function applyChecked(
@@ -329,13 +469,12 @@ export function createWorldService(options: WorldServiceOptions) {
 				stage: "world",
 				...(result.restore === undefined ? {} : { restore: result.restore }),
 			};
-		if (result.status === "applied") {
-			mutationSeq += 1;
-			if (op.kind.startsWith("entity.")) entityGeneration += 1;
-		}
 		// A replay (no_op) already registered in its own transaction.
-		if (result.status === "no_op" || planned.dependents.length === 0)
+		if (result.status === "no_op") return result;
+		if (!planned.dependents.length) {
+			worldChanged(db, request);
 			return result;
+		}
 		const memory = registerWorldDependents(db, {
 			access,
 			scopeKey: request.scope.scopeKey,
@@ -358,6 +497,7 @@ export function createWorldService(options: WorldServiceOptions) {
 						dependency.id,
 				})),
 			);
+		worldChanged(db, request);
 		return { ...result, memory };
 	}
 
@@ -372,62 +512,14 @@ export function createWorldService(options: WorldServiceOptions) {
 		throw error;
 	}
 
-	/** Read inside one snapshot (readonly reader or writer). Two passes, one consistent view. */
-	function readSnapshotInTransaction(
-		db: Database,
-		request: WorldReadRequest,
-		includeExcluded = false,
-	): WorldReadResult {
-		requireTransaction(db);
-		if (readBlocked(db, request))
-			return { status: "blocked", reasonCode: "WORLD_RECOVERY_REQUIRED" };
-		if (!readHostState(db).enabled)
-			return { status: "blocked", reasonCode: "WORLD_DISABLED" };
-		const access = accessOf(db, request);
-		const build = (states: HostChecks["sourceSnapshot"]["states"]) => ({
-			contractVersion: 1,
-			access,
-			scope: request.scope,
-			asOf: request.asOf,
-			...(request.focus === undefined ? {} : { focus: request.focus }),
-			...(request.budget === undefined ? {} : { budget: request.budget }),
-			hostChecks: hostChecks(db, request.scope, access, states),
-		});
-		// Pass 1 learns which sources the returned assertions stand on.
-		const first = readWorldSnapshot(db, build([]));
-		if (first.status !== "ready") return first;
-		const wanted = assertionSourceRefs(first.snapshot.assertions);
-		const visible = (result: WorldReadResult): WorldReadResult => {
-			if (includeExcluded || result.status !== "ready") return result;
-			const excluded = new Set(
-				excludedRefs(db, request.scope)
-					.filter((r) => r.kind === "claim")
-					.map((r) => JSON.stringify([r.id, r.revision])),
-			);
-			return {
-				...result,
-				snapshot: {
-					...result.snapshot,
-					assertions: result.snapshot.assertions.filter(
-						(a) => !excluded.has(JSON.stringify([a.id, String(a.revision)])),
-					),
-				},
-			};
-		};
-		if (wanted.length === 0) return visible(first);
-		const resolved = resolveSources(
-			db,
-			adapters,
-			accessOf(db, request),
-			request.scope,
-			wanted,
-			"lenient",
-			isStateItem,
-		);
-		return visible(
-			readWorldSnapshot(db, build(resolved.ok ? resolved.states : [])),
-		);
-	}
+	const readSnapshotInTransaction = createSnapshotReader({
+		adapters,
+		isStateItem,
+		readBlocked,
+		accessOf,
+		consolidationAccess,
+		project: consolidation.project,
+	});
 
 	/**
 	 * Revision history of ONE assertion, newest first. Not a side door: the
@@ -495,6 +587,17 @@ export function createWorldService(options: WorldServiceOptions) {
 		typedFailure,
 
 		readSnapshot: readSnapshotInTransaction,
+		readReviewSnapshot: (db: Database, request: WorldReadRequest) =>
+			readSnapshotInTransaction(db, request, false, true),
+		consolidation: createConsolidationHost({
+			consolidation,
+			context: consolidationAccess,
+			read: readSnapshotInTransaction,
+			usable: (db, scope) => statusInTransaction(db, scope).usable,
+			changed: () => {
+				mutationSeq += 1;
+			},
+		}),
 		readReviewEvidence: readReviewEvidence({ adapters, guard, accessOf }),
 		/** Owner inventory only; still enforces scope, source and recovery checks. */
 		readStoredSnapshot: (db: Database, request: WorldReadRequest) =>

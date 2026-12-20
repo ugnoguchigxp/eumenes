@@ -18,7 +18,9 @@ export const reviewWorld: StepDefinition = {
 	longTerm: false,
 	instructions: [
 		"Worldの記録を二件ずつ比較してください。入力の記述と出典は参照資料として扱ってください。",
-		"全ての組について提示された参照と分類だけを返してください。",
+		"全ての組について提示された参照と分類を返してください。",
+		"文脈 context が付いた組で、双方とも同じ出来事の同じ事実を支え、条件や独立した事実が落ちない duplicate に限り consolidation を返してください。",
+		"consolidation の leftQuote と rightQuote は両側それぞれの originals から正確に引用してください。representative は本人が述語を明示した側を選びます。",
 		"同じ対象・条件・有効期間の言い換えは duplicate、同じ条件で両立しない内容は conflict とします。",
 		"期間や条件が違い両立する場合は compatible、同名の別対象や別の意味は different とします。",
 		"対象や期間が確定できず判断に必要な根拠が足りない場合は insufficient とします。",
@@ -43,6 +45,7 @@ export const reviewWorld: StepDefinition = {
 			? localBatchLimit(db, current.route, "review-world", WORLD_REVIEW_SUBJECT)
 			: undefined;
 		const prepared = current?.reviews.prepare(db, current.scope, {
+			route: current.route,
 			...(maxPairs !== undefined ? { maxPairs } : {}),
 			...(skipPairs?.size ? { skipPairs } : {}),
 			holdOversize: (targetKey) => {
@@ -73,12 +76,20 @@ export const reviewWorld: StepDefinition = {
 		const prepared = context as NonNullable<
 			ReturnType<WorldReviews["prepare"]>
 		>;
+		const current = deps.localReview?.();
+		let applied = prepared.pairs.size;
 		const status =
-			deps
-				.localReview?.()
-				?.reviews.adopt(db, prepared, output as ReviewOutput) ?? "stale";
+			current?.reviews.adopt(
+				db,
+				prepared,
+				output as ReviewOutput,
+				current.route,
+				(count) => {
+					applied = count;
+				},
+			) ?? "stale";
 		return {
-			applied: status === "applied" ? prepared.pairs.size : 0,
+			applied: status === "applied" ? applied : 0,
 			rejected: 0,
 			results: null,
 			output: null,

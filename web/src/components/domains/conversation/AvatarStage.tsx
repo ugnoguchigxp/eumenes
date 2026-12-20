@@ -11,8 +11,10 @@ import {
 	createSpace,
 	createSubmarine,
 	createTrain,
+	createWalk,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
+	defaultWalkChoice,
 	readAvatarView,
 	saveAvatarView,
 	type AvatarBackground,
@@ -26,6 +28,8 @@ import {
 	type Train,
 	type SubmarineChoice,
 	type TrainChoice,
+	type Walk,
+	type WalkChoice,
 } from "../../../domains/avatar";
 import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
 import { AvatarViewControls } from "./AvatarViewControls";
@@ -75,6 +79,13 @@ export type AvatarTheme = {
 	/** The clock's time, each sight in turn, the water as it is. */
 	onSubmarineReset?(): void;
 	submarineError?: string | null;
+	/** The walk's time, season and weather; kept while another theme is chosen. */
+	walk?: WalkChoice;
+	/** Saves the parts given. Without it and `walk` the walk has no control. */
+	onWalk?(next: Partial<WalkChoice>): void;
+	/** Time and season back to automatic, the weather to fine. */
+	onWalkReset?(): void;
+	walkError?: string | null;
 };
 
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
@@ -154,7 +165,7 @@ type MakeLayer<Layer> = (
 ) => Layer | null;
 
 /**
- * Only the chosen scenery is kept. Space, the train and the sea also lend the figure their light.
+ * Only the chosen scenery is kept. Space, the train, the sea and the walk also lend the figure their light.
  */
 function keepScenery(
 	host: HTMLElement,
@@ -164,6 +175,7 @@ function keepScenery(
 		space: MakeLayer<Space>;
 		train: MakeLayer<Train>;
 		submarine: MakeLayer<Submarine>;
+		walk: MakeLayer<Walk>;
 		globe: () => ReturnType<typeof createSnowGlobe>;
 	},
 ) {
@@ -179,21 +191,29 @@ function keepScenery(
 		() => make.submarine(host, onLost),
 		() => lend(null),
 	);
+	const walk = keepLayer(
+		() => make.walk(host, onLost),
+		() => lend(null),
+	);
 	const globe = keepLayer(make.globe);
 	const paint =
-		(seconds: number, still: boolean) => (layer: Space | Train | Submarine) => {
+		(seconds: number, still: boolean) =>
+		(layer: Space | Train | Submarine | Walk) => {
 			const moving = layer.render(seconds, still);
 			lend(layer.light);
 			return moving;
 		};
 	return {
 		get made() {
-			return space.made ?? train.made ?? submarine.made ?? globe.made;
+			return (
+				space.made ?? train.made ?? submarine.made ?? walk.made ?? globe.made
+			);
 		},
 		drop() {
 			space.drop();
 			train.drop();
 			submarine.drop();
+			walk.drop();
 			globe.drop();
 		},
 		/** Draws the chosen one and lets the other go; says whether it is still moving. */
@@ -203,18 +223,25 @@ function keepScenery(
 			still: boolean,
 			choice: TrainChoice,
 			sea: SubmarineChoice,
+			walking: WalkChoice,
 			view: SnowGlobeView,
 			interactive: boolean,
 		) {
 			if (chosen !== "space") space.drop();
 			if (chosen !== "train") train.drop();
 			if (chosen !== "submarine") submarine.drop();
+			if (chosen !== "walk") walk.drop();
 			if (chosen !== "snow-globe") globe.drop();
 			if (chosen === "snow-globe")
 				return globe.draw((layer) =>
 					layer.render(seconds, still, view, interactive),
 				);
 			if (chosen === "space") return space.draw(paint(seconds, still));
+			if (chosen === "walk")
+				return walk.draw((layer) => {
+					layer.environment(walking);
+					return paint(seconds, still)(layer);
+				});
 			if (chosen === "submarine")
 				return submarine.draw((layer) => {
 					layer.environment(sea);
@@ -232,7 +259,7 @@ function keepScenery(
 	};
 }
 
-/** The chosen window's own control, where it has one: the train's or the submarine's. */
+/** The chosen scene's own control, where it has one: the train's, the submarine's or the walk's. */
 function SceneryChoice({
 	scenery,
 	theme,
@@ -258,6 +285,17 @@ function SceneryChoice({
 				error={theme.submarineError}
 			/>
 		);
+	if (scenery === "walk" && theme?.walk && theme.onWalk)
+		return (
+			<TrainControls
+				name="散歩"
+				walk
+				choice={theme.walk}
+				onChange={theme.onWalk}
+				onReset={() => theme.onWalkReset?.()}
+				error={theme.walkError}
+			/>
+		);
 	return null;
 }
 
@@ -266,7 +304,8 @@ const sceneryOf = (kind?: AvatarThemeKind) =>
 	kind === "space" ||
 	kind === "train" ||
 	kind === "snow-globe" ||
-	kind === "submarine"
+	kind === "submarine" ||
+	kind === "walk"
 		? kind
 		: null;
 
@@ -348,6 +387,7 @@ function useStageInputs(
 	const globeInteractive = interactive && scenery === "snow-globe";
 	const { time, season, weather } = theme?.train ?? defaultTrainChoice;
 	const sea = theme?.submarine ?? defaultSubmarineChoice;
+	const walk = theme?.walk ?? defaultWalkChoice;
 	const inputs = useMemo(
 		() => ({
 			cue,
@@ -358,6 +398,13 @@ function useStageInputs(
 			globeInteractive,
 			train: { time, season, weather },
 			submarine: { time: sea.time, sight: sea.sight, water: sea.water },
+			walk: {
+				time: walk.time,
+				season: walk.season,
+				weather: walk.weather,
+				pace: walk.pace,
+				land: walk.land,
+			},
 		}),
 		[
 			cue,
@@ -370,6 +417,11 @@ function useStageInputs(
 			sea.time,
 			sea.sight,
 			sea.water,
+			walk.time,
+			walk.season,
+			walk.weather,
+			walk.pace,
+			walk.land,
 			globe,
 			globeInteractive,
 		],
@@ -393,6 +445,7 @@ export function AvatarStage({
 	createSpaceLayer = createSpace,
 	createTrainLayer = createTrain,
 	createSubmarineLayer = createSubmarine,
+	createWalkLayer = createWalk,
 }: {
 	active: boolean;
 	cue?: AvatarCue | null;
@@ -408,6 +461,7 @@ export function AvatarStage({
 	createSpaceLayer?: MakeLayer<Space>;
 	createTrainLayer?: MakeLayer<Train>;
 	createSubmarineLayer?: MakeLayer<Submarine>;
+	createWalkLayer?: MakeLayer<Walk>;
 }) {
 	const host = useRef<HTMLDivElement>(null);
 	/** Theme controls make way for the view panel. */
@@ -481,6 +535,7 @@ export function AvatarStage({
 			space: createSpaceLayer,
 			train: createTrainLayer,
 			submarine: createSubmarineLayer,
+			walk: createWalkLayer,
 			globe: () => createSnowGlobe(element, woken, changeGlobe),
 		});
 		/** The ribbons share the model's loop and never take it down with them. */
@@ -556,6 +611,7 @@ export function AvatarStage({
 					reduced.matches,
 					latest.current.train,
 					latest.current.submarine,
+					latest.current.walk,
 					latest.current.globe,
 					latest.current.globeInteractive,
 				);
@@ -624,6 +680,7 @@ export function AvatarStage({
 		createSpaceLayer,
 		createTrainLayer,
 		createSubmarineLayer,
+		createWalkLayer,
 		changeGlobe,
 	]);
 	return (

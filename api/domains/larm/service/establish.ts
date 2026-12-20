@@ -122,7 +122,7 @@ export async function establishLease(
 		const { expiresAt, providers } = claimed;
 		for (const [name, p] of providers) {
 			p.startedAt = startedAt;
-			getLogger("larm").info("larm.provider_claimed", {
+			getLogger("larm").debug("larm.provider_claimed", {
 				sessionRole: deps.connectionRole,
 				maxTokens: p.contextWindow?.maxTokens,
 				connectionId: id,

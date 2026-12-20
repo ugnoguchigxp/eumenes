@@ -133,9 +133,13 @@ void main() {
 	float lights = step(hash(vec3(floor(p / 4.0), 9.0)), 0.25 * uLit) * uNight;
 	vec3 townColour = mix(paving, roofs, smoothstep(330.0, 420.0, d));
 	colour = mix(colour, townColour, smoothstep(0.25, 0.5, town));
-	// Bare rock on steep slopes; sand where the sea meets the land.
-	vec3 rock = vec3(0.47, 0.45, 0.42) * (0.75 + 0.45 * fbm2(p / 6.0));
-	colour = mix(colour, rock, smoothstep(0.42, 0.65, slope + (patchy - 0.5) * 0.2));
+	// Bare rock on steep slopes using elevation-aware strata coords; sand where the sea meets the land.
+	float steepMask = smoothstep(0.28, 0.58, slope + (patchy - 0.5) * 0.22);
+	vec2 strataUv = vec2(along * 0.18, h * 0.35);
+	float strataBand = 0.5 + 0.5 * sin(h * 0.65 + fbm2(strataUv * 0.35) * 4.5);
+	float rockGrain = fbm2(strataUv * 1.4);
+	vec3 rock = vec3(0.47, 0.45, 0.42) * (0.68 + 0.42 * rockGrain + 0.18 * strataBand);
+	colour = mix(colour, rock, steepMask);
 	float sand = smoothstep(0.1, 0.3, sea) * (1.0 - smoothstep(1.0, 2.6, h - ${WATER.toFixed(1)}));
 	colour = mix(colour, vec3(0.72, 0.68, 0.59) * (0.92 + 0.12 * patchy), sand);
 	// Snow: above the season's snow line, or lying everywhere after snowfall; less on steep rock.
@@ -145,16 +149,26 @@ void main() {
 	colour = mix(colour, vec3(0.86, 0.87, 0.9), snowy);
 	// Wet ground is darker and shines with the sky.
 	colour *= 1.0 - 0.22 * uWet * (1.0 - snowy);
-	float sun = max(dot(n, uSunDir), 0.0) * uSunStrength;
-	vec3 light = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) + uSunColour * sun;
+	// Derivative normal micro-relief hides coarse facet shading on steep mountain slopes.
+	vec3 dpdx = dFdx(vWorld);
+	vec3 dpdy = dFdy(vWorld);
+	float relief = (rockGrain * 0.7 + strataBand * 0.3) * steepMask * (1.0 - snowy * 0.65);
+	vec3 r1 = cross(dpdy, n);
+	vec3 r2 = cross(n, dpdx);
+	float det = dot(dpdx, r1);
+	vec3 shadeN = abs(det) > 1e-6
+		? normalize(abs(det) * n - sign(det) * (r1 * dFdx(relief) + r2 * dFdy(relief)) * 0.32)
+		: n;
+	float sun = max(dot(shadeN, uSunDir), 0.0) * uSunStrength;
+	vec3 light = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5) + uSunColour * sun;
 	colour *= light;
 	// Puddles on the paving and in the yards after rain: patches that mirror the sky.
 	float puddle = uWet * step(0.68, fbm2(p / 5.0)) * smoothstep(0.2, 0.5, max(town, village)) * (1.0 - snowy);
-	float sheen = uWet * pow(1.0 - max(dot(view, n), 0.0), 3.0) * (0.3 + 0.5 * town) + puddle;
-	colour = mix(colour, skyAt(reflect(-view, n)) * 0.8, sheen * 0.5);
-	// Lamps along the streets, and the far town's windows.
+	float sheen = uWet * pow(1.0 - max(dot(view, shadeN), 0.0), 3.0) * (0.3 + 0.5 * town) + puddle;
+	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.8, sheen * 0.5);
+	// Lamps along the streets, and the far town's windows (slightly HDR at night for bloom).
 	colour += vec3(0.08, 0.065, 0.04) * uNight * smoothstep(0.35, 0.8, town);
-	colour += vec3(0.8, 0.7, 0.52) * lights * smoothstep(330.0, 420.0, d) * smoothstep(0.3, 0.55, town) * 0.6;
+	colour += vec3(0.84, 0.72, 0.52) * lights * smoothstep(330.0, 420.0, d) * smoothstep(0.3, 0.55, town) * 0.81;
 	gl_FragColor = vec4(fogged(colour, distance), 1.0);
 }
 `;
@@ -201,12 +215,21 @@ void main() {
 	g += wave(p, vec2(-0.43, -0.29), 0.15, 2.3);
 	g += wave(p, vec2(0.9, 0.6), 0.05, 3.1);
 	g *= uWaves * calm;
-	// Rain makes rings that spread and fade.
-	vec2 cell = floor(p / 1.6);
-	vec2 inCell = fract(p / 1.6) - 0.5;
-	float phase = fract(uClock * 0.7 + hash(vec3(cell, 11.0)));
-	float ring = sin(length(inCell) * 40.0 - phase * 30.0) * (1.0 - phase) * step(length(inCell), phase * 0.5);
-	g += inCell * ring * 0.6 * uRain * calm;
+	// Rain makes staggered two-scale rings that spread and fade without visible grid repetition.
+	vec2 cellA = floor(p / 1.5);
+	vec2 jitterA = vec2(hash(vec3(cellA, 11.0)), hash(vec3(cellA, 12.0))) - 0.5;
+	vec2 inA = fract(p / 1.5) - 0.5 - jitterA * 0.35;
+	float phaseA = fract(uClock * 0.72 + hash(vec3(cellA, 13.0)));
+	float dA = length(inA);
+	float ringA = sin(dA * 38.0 - phaseA * 28.0) * (1.0 - phaseA) * step(dA, phaseA * 0.48);
+	vec2 qB = p + vec2(0.83, 1.37);
+	vec2 cellB = floor(qB / 2.4);
+	vec2 jitterB = vec2(hash(vec3(cellB, 17.0)), hash(vec3(cellB, 18.0))) - 0.5;
+	vec2 inB = fract(qB / 2.4) - 0.5 - jitterB * 0.35;
+	float phaseB = fract(uClock * 0.58 + hash(vec3(cellB, 19.0)));
+	float dB = length(inB);
+	float ringB = sin(dB * 34.0 - phaseB * 25.0) * (1.0 - phaseB) * step(dB, phaseB * 0.46);
+	g += (inA * ringA * 0.48 + inB * ringB * 0.38) * uRain * calm;
 	vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
 	vec3 r = reflect(-view, n);
 	r.y = abs(r.y);

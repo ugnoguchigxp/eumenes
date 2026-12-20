@@ -2,7 +2,8 @@ import { z } from "zod";
 
 /**
  * What can move behind the avatar: nothing, ribbons of light that follow the agent's feeling and
- * tone of voice, or one full scene (space, train window, snow globe or the submarine's window).
+ * tone of voice, or one full scene (space, train window, snow globe, the submarine's window, or an
+ * endless walk along a road).
  */
 export const avatarThemes = [
 	"none",
@@ -11,6 +12,7 @@ export const avatarThemes = [
 	"train",
 	"snow-globe",
 	"submarine",
+	"walk",
 ] as const;
 
 /** The submarine's window: the hours its light and sky can be held at (as the train's). */
@@ -48,4 +50,52 @@ export const submarineSettingsShape = {
 	submarineSight: z.enum(submarineSights).default("auto"),
 	/** How clear the water is. */
 	submarineWater: z.enum(submarineWaters).default("normal"),
+};
+
+/** The weathers the train window and the walk can show; auto changes by itself, as the season has it. */
+export const sceneryWeathers = [
+	"auto",
+	"clear",
+	"fine",
+	"cloudy",
+	"drizzle",
+	"rain",
+	"fog",
+	"snow",
+] as const;
+
+/** The walk's own choice in the general settings (the train window's choices, kept apart from them). */
+export const walkSettingsShape = {
+	/** The walk's time of day: the device's clock, or one held while the walk goes on. */
+	walkTime: z
+		.enum([
+			"auto",
+			"dawn",
+			"morning",
+			"day",
+			"evening",
+			"sunset",
+			"dusk",
+			"night",
+			"midnight",
+		])
+		.default("auto"),
+	/** The walk's season: the device's date, or one chosen. */
+	walkSeason: z
+		.enum(["auto", "spring", "summer", "autumn", "winter"])
+		.default("auto"),
+	/** The walk's weather, made up on the spot (auto: changing by itself); no weather service. */
+	walkWeather: z.enum(sceneryWeathers).default("fine"),
+	/** How the walk goes: on foot, jogging, or on a road bike. */
+	walkPace: z.enum(["walk", "jog", "bike"]).default("walk"),
+	/** The country walked through: any as it comes, or one kind all the way. */
+	walkLand: z
+		.enum(["auto", "coast", "hills", "forest", "plain", "mountain"])
+		.default("auto"),
+};
+
+/** Every theme's own choices in the general settings. */
+export const themeSettingsShape = {
+	...submarineSettingsShape,
+	...walkSettingsShape,
 };

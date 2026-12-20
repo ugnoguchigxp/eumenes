@@ -34,6 +34,11 @@ import type {
 	RunLookup,
 } from "../contracts";
 import { migrations as stewardMigrations } from "../repository";
+import {
+	createReviewTrial,
+	reviewTrialMigrations,
+	reviewTrialRecovery,
+} from "../../../application/world/memory-review.fixture";
 import { createStewardService } from "../service";
 import { steps } from "../service/steps";
 import type { StewardDeps, StewardWorld } from "../service/types";
@@ -84,7 +89,10 @@ export function createFakeInference() {
 		"pending" | "accepted" | "rejected" | "cancelled"
 	>();
 	let counter = 0;
-	const state = { unavailable: false };
+	const state = {
+		unavailable: false,
+		reviewModel: "fixture-model" as string | undefined,
+	};
 	/** Steps a test does not care about answer "nothing" unless scripted. */
 	const defaults: Record<string, Scripted> = {};
 	/**
@@ -156,6 +164,9 @@ export function createFakeInference() {
 			return {
 				requestId,
 				attemptId: `attempt-${calls.length}`,
+				...(step === "review-memory" && state.reviewModel
+					? { model: state.reviewModel }
+					: {}),
 				value:
 					typeof answer === "string"
 						? answer
@@ -214,6 +225,7 @@ export async function setupSteward(
 		worldResourceId?: string;
 		localWorldRoute?: () => string | null;
 		localTopics?: NonNullable<StewardDeps["localTopics"]>;
+		memoryReview?: { conversationIds: string[]; route(): string | null };
 		localReview?: StewardDeps["localReview"];
 		localCurationConnection?: StewardDeps["localCurationConnection"];
 		checkLocalCuration?: StewardDeps["checkLocalCuration"];
@@ -248,7 +260,13 @@ export async function setupSteward(
 		options.dir ??
 		mkdtempSync(join(tmpdir(), "eumenes-steward-"));
 	const store: SqliteStore =
-		options.host?.store ?? openStore(join(dir, "db.sqlite3"), migrations);
+		options.host?.store ??
+		openStore(
+			join(dir, "db.sqlite3"),
+			options.memoryReview
+				? [...migrations, ...reviewTrialMigrations]
+				: migrations,
+		);
 	const time = {
 		ms: options.startMs ?? Date.parse("2026-10-14T12:00:00.000Z"),
 	};
@@ -259,10 +277,23 @@ export async function setupSteward(
 	const continuity = createContinuityService(clock);
 	const memory = createMemoryService(store, conversation, continuity, {
 		journalPath: join(dir, "journal.jsonl"),
+		...(options.memoryReview ? reviewTrialRecovery : {}),
 		clock,
 		id: () => `id-${++counter}`,
 		...(options.embed ? { embed: () => options.embed } : {}),
 	});
+	const trial = options.memoryReview
+		? createReviewTrial(
+				{
+					memory,
+					conversation,
+					continuity,
+					now: () => time.ms,
+					...options.memoryReview,
+				},
+				options.localCurationConnection ?? (() => null),
+			)
+		: undefined;
 	if (!(await memory.recover()).healthy) throw new Error("memory_not_healthy");
 	const queue = createQueue(store, {
 		now: () => time.ms,
@@ -298,6 +329,7 @@ export async function setupSteward(
 			: {}),
 		...(options.localTopics ? { localTopics: options.localTopics } : {}),
 		localReview: options.localReview,
+		localMemoryReview: trial?.localMemoryReview,
 		localCurationConnection: options.localCurationConnection,
 		checkLocalCuration: options.checkLocalCuration,
 		restMs: () => options.restMs ?? 10_000,
@@ -329,6 +361,7 @@ export async function setupSteward(
 		conversation,
 		continuity,
 		memory,
+		review: trial?.review,
 		goals,
 		queue,
 		steward,

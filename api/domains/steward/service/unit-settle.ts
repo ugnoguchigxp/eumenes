@@ -36,6 +36,35 @@ type Settle = Parameters<
 	>["settleInTransaction"]
 >;
 
+function rejectUnverifiedModel(
+	env: StepEnv,
+	unit: UnitRow,
+	result: LlmOutput,
+	jobId: string,
+	end: UnitEnd,
+	local: LocalCuration,
+) {
+	const model = result.receipt.model;
+	if (
+		unit.step !== "review-memory" ||
+		(model && model === unit.targets.reviewModel)
+	)
+		return false;
+	env.deps.inference.rejectControlInTransaction(
+		env.db,
+		result.receipt,
+		"review_model_unverified",
+	);
+	local.availability.recheck();
+	end.failUnit(
+		env,
+		unit,
+		jobId,
+		model ? "review_model_changed" : "review_model_unknown",
+		true,
+	);
+	return true;
+}
 function failLlmUnit(
 	env: StepEnv,
 	unit: UnitRow,
@@ -129,6 +158,12 @@ export function createSettle(
 			end.failUnit(env, unit, jobId, "apply_failed", true, {
 				durationMs: result.durationMs,
 			});
+			return "applied";
+		}
+		if (applied.hold) {
+			rollback();
+			end.release(db, [result.receipt.requestId]);
+			end.failUnit(env, unit, jobId, applied.hold, false);
 			return "applied";
 		}
 		if (applied.stale !== undefined || applied.unusable === true) {
@@ -321,12 +356,13 @@ export function createSettle(
 			});
 			return "applied" as const;
 		}
-		// Section 6.5: a forget since prepare means this answer stood on stale ground.
+		// World review rechecks the current World gate and each pair's own dependencies.
 		const route = localRouteFor(deps, unit.step, unit.conversationId);
 		const fenced =
 			input.localRoute !== route || (input.localRoute && local.busy(db))
 				? "curation_deferred"
-				: unit.forgetSeq !== null &&
+				: unit.step !== "review-world" &&
+					  unit.forgetSeq !== null &&
 					  unit.forgetSeq !== memory.forgetSeqInTransaction(db)
 					? "stale_forget"
 					: result.receipt.requestId !== input.requestId
@@ -337,6 +373,8 @@ export function createSettle(
 			end.staleUnit(env, unit, claim.jobId, fenced);
 			return "applied" as const;
 		}
+		if (rejectUnverifiedModel(env, unit, result, claim.jobId, end, local))
+			return "applied" as const;
 		if (input.localRoute) local.availability.succeeded(result.receipt.model);
 		if (result.output === null) {
 			inference.rejectControlInTransaction(

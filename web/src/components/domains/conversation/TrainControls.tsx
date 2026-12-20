@@ -1,9 +1,14 @@
 import {
 	defaultTrainChoice,
+	defaultWalkChoice,
 	trainSeasons,
 	trainTimes,
 	trainWeathers,
+	walkLands,
+	walkPaces,
 	type TrainChoice,
+	type WalkLand,
+	type WalkPace,
 } from "../../../domains/avatar";
 import { SceneryControls, type SceneryRow } from "./SceneryControls";
 import { TrainIcon } from "./TrainIcons";
@@ -27,6 +32,7 @@ const seasonLabels: Record<TrainChoice["season"], string> = {
 	winter: "冬",
 };
 const weatherLabels: Record<TrainChoice["weather"], string> = {
+	auto: "自動",
 	clear: "快晴",
 	fine: "晴れ",
 	cloudy: "曇り",
@@ -34,6 +40,35 @@ const weatherLabels: Record<TrainChoice["weather"], string> = {
 	rain: "雨",
 	fog: "霧",
 	snow: "雪",
+};
+
+const paceLabels: Record<WalkPace, string> = {
+	walk: "徒歩",
+	jog: "ジョギング",
+	bike: "ロードバイク",
+};
+const paceRow: SceneryRow = {
+	key: "pace",
+	title: "移動",
+	values: walkPaces,
+	labels: paceLabels,
+	icon: (value, size) => <TrainIcon kind="pace" value={value} size={size} />,
+};
+
+const landLabels: Record<WalkLand, string> = {
+	auto: "おまかせ",
+	coast: "海岸",
+	hills: "丘",
+	forest: "森",
+	plain: "平原",
+	mountain: "山",
+};
+const landRow: SceneryRow = {
+	key: "land",
+	title: "地形",
+	values: walkLands,
+	labels: landLabels,
+	icon: (value, size) => <TrainIcon kind="land" value={value} size={size} />,
 };
 
 const rows: readonly SceneryRow[] = [
@@ -64,29 +99,47 @@ const rows: readonly SceneryRow[] = [
 	},
 ];
 
-/** The train window's own control: the time, the season and the weather it shows. */
-export function TrainControls({
+/**
+ * The train window's own control: the time, the season and the weather it shows. The walk (`walk`)
+ * has the same three choices, the country it goes through and how it goes, under its own name.
+ */
+export function TrainControls<
+	Choice extends TrainChoice & { pace?: WalkPace; land?: WalkLand },
+>({
 	choice,
 	onChange,
 	onReset,
 	error,
+	name = "車窓",
+	walk = false,
 }: {
-	choice: TrainChoice;
-	onChange(next: Partial<TrainChoice>): void;
+	choice: Choice;
+	onChange(next: Partial<Choice>): void;
 	onReset(): void;
 	/** Why the last save failed; absent or null: none. */
 	error?: string | null;
+	/** What the scene is called in the control's labels. */
+	name?: string;
+	/** The walk's: with the country (any, or one kind) and the pace (on foot, jogging or on a bike). */
+	walk?: boolean;
 }) {
 	return (
 		<SceneryControls
-			label="車窓の時刻・季節・天候"
-			panelLabel="車窓の設定"
-			rows={rows}
+			label={
+				walk
+					? `${name}の時刻・季節・天候・地形・移動`
+					: `${name}の時刻・季節・天候`
+			}
+			panelLabel={`${name}の設定`}
+			rows={walk ? [...rows, landRow, paceRow] : rows}
 			choice={choice}
 			automatic={
 				choice.time === defaultTrainChoice.time &&
 				choice.season === defaultTrainChoice.season &&
-				choice.weather === defaultTrainChoice.weather
+				choice.weather === defaultTrainChoice.weather &&
+				(!walk ||
+					(choice.pace === defaultWalkChoice.pace &&
+						choice.land === defaultWalkChoice.land))
 			}
 			onChange={onChange}
 			onReset={onReset}

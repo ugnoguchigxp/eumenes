@@ -1,4 +1,5 @@
 import { hullHalfAt, hullWidth, vary, type Options } from "./parts";
+import { floorAt } from "./ground";
 import type { Rgb } from "./water";
 import {
 	iron,
@@ -79,6 +80,7 @@ export function warship(c: Context) {
 		upperWorks(c, section, has);
 		hullSides(c, section, from, to);
 		deckFittings(c, section, from, to);
+		growth(c, section, from, to);
 		if (from > 0) tornEnd(c, section, from, -1);
 		if (to < 1) tornEnd(c, section, to, 1);
 	};
@@ -138,10 +140,41 @@ export function warship(c: Context) {
 			colour: [0.32, 0.3, 0.27],
 		});
 	}
-	for (let k = 0; k < 24; k++) {
-		const px = between(next, -length * 0.4, length * 0.4);
-		const pz = between(next, -beam * 0.4, beam * 0.4);
-		overgrow(c, px, y + depth, pz, 2, 1);
+}
+
+/**
+ * Growth on the faces of a section that look up, as the ship lies: its deck, or the side that
+ * lies uppermost when it is over on its side. Each stands upright on its face.
+ */
+function growth(c: Context, m: Hulk, from: number, to: number) {
+	const { out, next } = c;
+	const { length, depth, x, half, halfAt } = m;
+	const tries = Math.round(60 * (to - from));
+	let left = Math.round(24 * (to - from));
+	for (let k = 0; k < tries && left > 0; k++) {
+		const px = between(next, x(from) + 2, x(to) - 2);
+		const t = px / length + 0.5;
+		if (t < 0.05 || t > 0.95) continue;
+		const face = Math.floor(next() * 3);
+		const height = between(next, 0.3, 0.85);
+		const at: Point =
+			face === 0
+				? [px, depth, between(next, -0.8, 0.8) * half(t)]
+				: [px, depth * height, (face === 1 ? 1 : -1) * halfAt(t, height)];
+		// Off the narrow ends a side comes to nothing.
+		if (face !== 0 && Math.abs(at[2]) < 0.5) continue;
+		const normal: Point = face === 0 ? [0, 1, 0] : [0, 0, face === 1 ? 1 : -1];
+		const a = out.world(at);
+		// Nothing grows where the hull lies under the floor.
+		if (a[1] < floorAt(c.sight.ground, a[0], a[2]) + 0.1) continue;
+		const b = out.world([
+			at[0] + normal[0],
+			at[1] + normal[1],
+			at[2] + normal[2],
+		]);
+		if (b[1] - a[1] < 0.6) continue;
+		out.upright(at, () => overgrow(c, 0, 0, 0, 0, 1));
+		left--;
 	}
 }
 

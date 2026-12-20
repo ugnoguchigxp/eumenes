@@ -226,7 +226,7 @@ test("a boot epoch change retires the old binding before the next generation", a
 test("diagnostics expose role, capacity and connection state without bearer, cache key or conversation content", async () => {
 	const lines: string[] = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: {
 			write: (line) => {
 				lines.push(line);

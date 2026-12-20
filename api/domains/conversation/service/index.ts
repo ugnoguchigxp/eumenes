@@ -73,6 +73,7 @@ import {
 } from "../repository/summaries";
 import { createHistory } from "./history";
 import { createTopics } from "./topics";
+import { sourceContext } from "./source-context";
 import { historyRange } from "../repository/history";
 import { imageReferences } from "./image-context";
 import { recordImageAnswer } from "../repository/image-answers";
@@ -242,6 +243,12 @@ export function createConversationService(
 		topics,
 		historySearchInTransaction: history.search,
 		historyReadInTransaction: history.read,
+		sourceContextInTransaction(
+			db: Database,
+			identity: Parameters<typeof sourceContext>[1],
+		) {
+			return sourceContext(db, identity, outbox);
+		},
 		historyRangeInTransaction: historyRange,
 		validateHistoryInTransaction: history.validate,
 		releaseHistory: history.release,
@@ -315,6 +322,9 @@ export function createConversationService(
 		}),
 		sourceInTransaction(db: Database, id: string): ConversationSourceState {
 			return sourceState(db, id, outbox);
+		},
+		sourceGenerationInTransaction(db: Database, id: string): number | null {
+			return latestEvent(db, id)?.seq ?? null;
 		},
 		recordAnswerMotionInTransaction(
 			db: Database,

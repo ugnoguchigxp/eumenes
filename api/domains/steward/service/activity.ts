@@ -25,6 +25,7 @@ const SLOT_LABELS: Record<UnitSlot, string> = {
 	world: "世界の記録",
 	maintenance: "記憶の整理",
 	topics: "話題の整理",
+	"memory-review": "記憶のまとめ",
 	"world-review": "世界の主張の点検",
 };
 

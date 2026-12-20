@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import {
 	appendFileSync,
 	existsSync,
@@ -148,6 +148,31 @@ test("a summarized operation changes INFO for its own stages only", async () => 
 	expect(levels("voice")).toEqual(["debug", "warn", "error", "info"]);
 	expect(levels("other")).toEqual(["info", "warn", "error", "info"]);
 	expect(output.lines.join("")).not.toContain("debugComponents");
+});
+
+test("throttled warnings fold repeats within a minute and report the folded count", () => {
+	const output = capture("warn");
+	const now = spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+	try {
+		const log = getLogger("fixture-throttle");
+		log.warnThrottled("fixture.repeated", { reason: "same_reason" });
+		log.warnThrottled("fixture.repeated", { reason: "same_reason" });
+		log.warnThrottled("fixture.repeated", { reason: "same_reason" });
+		log.warnThrottled("fixture.repeated", { reason: "other_reason" });
+		const entries = output.entries();
+		expect(entries.map((e) => e.reason)).toEqual([
+			"same_reason",
+			"other_reason",
+		]);
+		expect(entries[0].count).toBeUndefined();
+		now.mockReturnValue(1_700_000_000_000 + 60_000);
+		log.warnThrottled("fixture.repeated", { reason: "same_reason" });
+		const after = output.entries();
+		expect(after).toHaveLength(3);
+		expect(after[2]).toMatchObject({ reason: "same_reason", count: 3 });
+	} finally {
+		now.mockRestore();
+	}
 });
 
 test("voice transport successes stay at debug and failures keep their severity", async () => {

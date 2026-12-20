@@ -238,6 +238,47 @@ export function createConversationSourceAdapter(
 		};
 	}
 
+	function consolidationStamp(
+		db: Database,
+		access: AccessContext,
+		ref: SourceRef,
+	) {
+		if (!isConversationSource(ref)) return null;
+		const current = resolveCurrent(db, access, key(ref.id));
+		const generation = conversation.sourceGenerationInTransaction(db, ref.id);
+		return current.status === "available" &&
+			generation !== null &&
+			current.revision === ref.revision &&
+			current.digest === ref.digest
+			? { ref, generation }
+			: null;
+	}
+
+	function consolidationContext(
+		db: Database,
+		access: AccessContext,
+		ref: SourceRef,
+	) {
+		if (!consolidationStamp(db, access, ref)) return null;
+		const context = conversation.sourceContextInTransaction(db, ref);
+		if (!context || !context.messages.some((item) => item.messageId === ref.id))
+			return null;
+		const result = [];
+		for (const item of context.messages) {
+			if (item.truncated) return null;
+			const current = resolveCurrent(db, access, key(item.messageId));
+			if (current.status !== "available") return null;
+			const stamp = consolidationStamp(db, access, {
+				...current.source,
+				revision: current.revision,
+				digest: current.digest,
+			});
+			if (!stamp) return null;
+			result.push({ stamp, text: item.text });
+		}
+		return result;
+	}
+
 	const toChange = (event: OutboxEvent): SourceChange => ({
 		cursor: cursors.encode(event.seq),
 		kind: event.kind,
@@ -305,6 +346,8 @@ export function createConversationSourceAdapter(
 		namespace: CONVERSATION_SOURCE_NAMESPACE,
 		resolveCurrent,
 		readAuthorizedContent,
+		consolidationStamp,
+		consolidationContext,
 		listChanges,
 	};
 }

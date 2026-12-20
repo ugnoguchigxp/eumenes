@@ -53,6 +53,7 @@ class RecoveryStepFailed extends Error {
 }
 
 export function createMemoryRecovery(deps: {
+	onFeedResync?(db: import("bun:sqlite").Database): void;
 	store: SqliteStore;
 	health: { healthy: boolean; wasUnhealthy: boolean };
 	journalPath: string;
@@ -269,6 +270,7 @@ export function createMemoryRecovery(deps: {
 				}
 				// The imported lines' messages now come from the forget journal.
 				if (imported > 0) hideJournaledMessages();
+				if (result.feedResyncRequired) deps.onFeedResync?.(db);
 				health.healthy = true;
 				// Coming back from an unhealthy spell: what was said meanwhile is not learned.
 				if (health.wasUnhealthy) {

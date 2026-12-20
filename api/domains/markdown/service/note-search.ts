@@ -304,7 +304,7 @@ export function createNoteSearch(
 			const counts = store.read(noteMigrationCounts);
 			log.info("markdown.note_index_recovered", { count: migrated });
 			for (const { reason, count } of counts)
-				log.info("markdown.note_index_skipped", { reason, count });
+				log.debug("markdown.note_index_skipped", { reason, count });
 			return { migrated, skipped: counts };
 		},
 	};

@@ -44,6 +44,10 @@ export type ArtifactRuntime = {
 	 * package never loads their renderer; without an entry the view says it is unavailable.
 	 */
 	hostViews?: {
+		"collection-detail"?: (props: {
+			source: string;
+			rowId: string;
+		}) => ReactNode;
 		"project-document"?: () => ReactNode;
 		"projects-workspace"?: () => ReactNode;
 		"image-picker-photos"?: (props: {

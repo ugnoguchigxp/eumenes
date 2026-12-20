@@ -48,6 +48,7 @@ test("a small button opens a panel of three radio groups with their labels", () 
 	]);
 	expect(names("季節")).toEqual(["自動", "春", "夏", "秋", "冬"]);
 	expect(names("天候")).toEqual([
+		"自動",
 		"快晴",
 		"晴れ",
 		"曇り",
@@ -149,4 +150,50 @@ test("a failed save is told inside the panel", () => {
 		/>,
 	);
 	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("the walk's panel has rows for the country and how one goes, and resets them with the rest", () => {
+	const onChange = vi.fn();
+	const onReset = vi.fn();
+	render(
+		<TrainControls
+			name="散歩"
+			walk
+			choice={{
+				...defaultTrainChoice,
+				weather: "auto",
+				pace: "bike",
+				land: "auto",
+			}}
+			onChange={onChange}
+			onReset={onReset}
+		/>,
+	);
+	fireEvent.click(
+		screen.getByRole("button", { name: "散歩の時刻・季節・天候・地形・移動" }),
+	);
+	const land = screen.getByRole("radiogroup", { name: "地形" });
+	expect(
+		radios(land).map((radio) => radio.closest("label")?.textContent),
+	).toEqual(["おまかせ", "海岸", "丘", "森", "平原", "山"]);
+	fireEvent.click(screen.getByRole("radio", { name: "山" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "mountain" });
+	const row = screen.getByRole("radiogroup", { name: "移動" });
+	expect(
+		radios(row).map((radio) => radio.closest("label")?.textContent),
+	).toEqual(["徒歩", "ジョギング", "ロードバイク"]);
+	expect(
+		radios(row)
+			.find((radio) => radio.checked)
+			?.closest("label")?.textContent,
+	).toBe("ロードバイク");
+	fireEvent.click(screen.getByRole("radio", { name: "ジョギング" }));
+	expect(onChange).toHaveBeenLastCalledWith({ pace: "jog" });
+	// Not the default while the bike is chosen, so 「自動に戻す」 is there to press.
+	const reset = screen.getByRole("button", {
+		name: "自動に戻す",
+	}) as HTMLButtonElement;
+	expect(reset.disabled).toBe(false);
+	fireEvent.click(reset);
+	expect(onReset).toHaveBeenCalledTimes(1);
 });

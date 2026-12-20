@@ -150,6 +150,7 @@ export function createImmediateLayer(
 			},
 			/** "Do not bring that up": marks a record's fact, or stores a topic word when no record stands for the topic. */
 			suppressInTransaction: suppression.suppress,
+			registerFactSuppression: suppression.register,
 			releaseSuppressionInTransaction: suppression.release,
 			/** The topic words and the marked facts (read-only). */
 			suppressionsInTransaction: suppression.list,

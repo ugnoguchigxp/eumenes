@@ -1,5 +1,4 @@
 import { hullWidth, vary, type Options } from "./parts";
-import type { Rgb } from "./water";
 import {
 	wood,
 	iron,
@@ -169,6 +168,12 @@ export function galleon(c: Context) {
 					},
 				);
 			}
+			// Growth on the sand that fills the hold, upright though the hull lies heeled.
+			for (let k = 0; k < (sight.deep ? 10 : 30); k++) {
+				const x = between(next, -length * 0.42, length * 0.42);
+				const z = between(next, -0.7, 0.7) * Math.min(half(x), beam * 0.4);
+				out.upright([x, low * 1.02, z], () => overgrow(c, 0, 0, 0, 0, 1));
+			}
 			// The masts: stumps, snapped and splintered; no sail or rope is left.
 			for (const x of [length * 0.24, 0, -length * 0.22]) {
 				const h = between(next, 2, 7);
@@ -265,7 +270,6 @@ export function galleon(c: Context) {
 			});
 		}
 	}
-	overgrow(c, 0, y + depth, 0, length * 0.4, sight.deep ? 10 : 30);
 	build.haunts.push({
 		at: c.world(0, y + depth + 5, 0),
 		radius: 10,

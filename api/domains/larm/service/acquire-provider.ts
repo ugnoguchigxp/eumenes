@@ -140,7 +140,7 @@ export async function acquireProvider(
 			current.providers.set(name, p);
 			current.expiresAt = claimed.expiresAt;
 			current.state = state;
-			log.info("larm.provider_claimed", {
+			log.debug("larm.provider_claimed", {
 				connectionId: current.id,
 				kind: name,
 				durationMs: Math.round(

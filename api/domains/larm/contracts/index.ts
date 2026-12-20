@@ -38,6 +38,7 @@ import type {
 } from "../../../infrastructure/chat-stream";
 import type { ObserveModelInput } from "../../../infrastructure/model-input";
 export type LarmCallOptions = {
+	onGeneration?: (event: "started" | "output_limit") => void;
 	observeInput?: ObserveModelInput;
 	/** Host-owned independent control; separate connection/lane, no cross-agent preemption. */
 	independent?: true;

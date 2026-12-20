@@ -16,7 +16,7 @@ export function providerRequest(
 	signal.throwIfAborted();
 	if (!provider.requested && provider.startedAt !== undefined) {
 		provider.requested = true;
-		getLogger("larm").info("larm.provider_first_request", {
+		getLogger("larm").debug("larm.provider_first_request", {
 			kind: provider.name,
 			durationMs: Math.round(performance.now() - provider.startedAt),
 		});

@@ -93,6 +93,9 @@ const heights: Record<number, readonly [number, number]> = {
 	[Tree.cherry]: [6, 4],
 	[Tree.pine]: [9, 7],
 	[Tree.bamboo]: [10, 6],
+	[Tree.maple]: [7, 6],
+	[Tree.birch]: [9, 6],
+	[Tree.ginkgo]: [10, 7],
 };
 
 function plant(
@@ -125,5 +128,15 @@ function plant(
 	if (cover.forest < 0.55 && noise2(seed + 57, x / 60, z / 60) > 0.78)
 		return Tree.bamboo;
 	if (y > 260 && roll < 0.12) return Tree.pine;
-	return random() < 0.06 ? Tree.cherry : Tree.broad;
+	// Mix birch and maple into higher mountain woods, and maple/ginkgo into lower hills.
+	if (y > 160) {
+		const mixRoll = random();
+		if (mixRoll < 0.24) return Tree.birch;
+		if (mixRoll < 0.44) return Tree.maple;
+	}
+	const variety = random();
+	if (variety < 0.06) return Tree.cherry;
+	if (variety < 0.22) return Tree.maple;
+	if (variety < 0.29) return Tree.ginkgo;
+	return Tree.broad;
 }

@@ -39,11 +39,13 @@ README の「検証」の詳細です。
 
 `verify:live` は明示した LARM への ASR・LLM・TTS 個別疎通であり、ブラウザと実機器を使う循環受入ではありません。
 
-型チェックは Bun 1.4.4 の `bun check` を使います。root、DesignSystem、dots MVP と domain ごとの検査は、それぞれの tsconfig を使います。DesignSystem の build 前検査も `bun check -p tsconfig.build.json` です。root と DesignSystem の `typescript` は 7.0.2、Vite は 8.3.5 に揃えています。Bun は型宣言を出力しないため、`vite-plugin-dts` 5.1.2 による `.d.ts` 生成を残します。
+Bun 1.5.0 内蔵の `bun lint`、`bun fmt`、`bun check` を使います。[bunfig.toml](../bunfig.toml) で整形と lint を設定し、[lint.jsonc](../lint.jsonc) で検査ルール、除外パス、ARIA ウィジェットの例外を指定します。`bun lint` は警告が1件でもあれば失敗します。`verify` と `check:guards` は `bun run lint --format unix` の出力から違反を domain に割り当てます。
 
-TypeScript 7.0 は従来の JavaScript Compiler API を提供しません。境界・SQL・サイズ検査と試験棚卸しの4本は、公式の `@typescript/typescript6` 互換パッケージを使います。型宣言生成も同じ互換APIを使い、API Extractor が読む標準ライブラリの場所を `getDefaultLibFilePath` から解決します。API Extractor 内部には TypeScript 5.9.3 が残ります。`@types/bun` などの型定義も引き続き必要です。Vite 8.3.5 は利用者が指定した公開後7日未満の版のため、`bunfig.toml` の待機ルールでは Vite だけを例外に追加しています。
+型検査は root と DesignSystem の各 tsconfig を使います。`bun run typecheck` はオプションの依存が未導入でも、同梱の型宣言を使って `bun check` を実行します。DesignSystem の build 前検査は `bun check -p tsconfig.build.json` です。root と DesignSystem の `typescript` は 7.0.2、Vite は 8.4.4 に揃えています。DesignSystem の `.d.ts` 生成には `vite-plugin-dts` 5.1.2 を使います。
 
-仕様と制約は [Bun 1.4.4 リリースノート](https://bun.sh/blog/bun-v1.4.4) と [型チェックの公式ドキュメント](https://bun.sh/docs/runtime/check) を参照してください。Bun の型チェックは TypeScript 7 に対応するため、TypeScript 5 と診断が異なる場合があります。CSS の副作用 import は各 workspace の `styles` export に型宣言を付け、DesignSystem の path alias は `baseUrl` を使わず相対パスで指定しています。
+TypeScript 7.0 は従来の JavaScript Compiler API を提供しません。境界・SQL・サイズ検査と試験棚卸しの4本は、公式の `@typescript/typescript6` 互換パッケージを使います。型宣言生成も同じ互換APIを使い、API Extractor が読む標準ライブラリの場所を `getDefaultLibFilePath` から解決します。API Extractor 内部には TypeScript 5.9.3 が残ります。`@types/bun` などの型定義も引き続き必要です。`bunfig.toml` の公開後7日間の待機ルールでは Vite だけを例外にしています。
+
+仕様と制約は [Bun 1.5 リリースノート](https://bun.com/blog/bun-v1.5)、[lint の公式ドキュメント](https://bun.com/docs/lint)、[型チェックの公式ドキュメント](https://bun.com/docs/runtime/check) を参照してください。Bun の型チェックは TypeScript 7 に対応するため、TypeScript 5 と診断が異なる場合があります。CSS の副作用 import は各 workspace の `styles` export に型宣言を付け、DesignSystem の path alias は `baseUrl` を使わず相対パスで指定しています。
 
 コマンドの一覧は README の「検証」を参照してください。fixture、live、実機器受入の結果は分けて記録します。
 

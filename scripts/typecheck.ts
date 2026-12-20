@@ -45,11 +45,12 @@ try {
 		dir = mkdtempSync(join(reports, "pinned-types-"));
 		args.unshift("--project", await declarations(dir));
 	}
-	process.exitCode = Bun.spawnSync([process.execPath, "check", ...args], {
+	const result = Bun.spawnSync([process.execPath, "check", ...args], {
 		cwd: root,
 		stdout: "inherit",
 		stderr: "inherit",
-	}).exitCode;
+	});
+	process.exitCode = result.exitCode ?? 1;
 } finally {
 	if (dir) rmSync(dir, { recursive: true, force: true });
 }

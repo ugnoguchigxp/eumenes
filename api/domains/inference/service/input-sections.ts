@@ -132,7 +132,7 @@ export function recordInputSections(
 ) {
 	try {
 		const sections = inputSections(input);
-		log.info("inference.input_sections", {
+		log.debug("inference.input_sections", {
 			...fields,
 			count: sections.length,
 			sections: encodeSections(sections),
@@ -142,7 +142,7 @@ export function recordInputSections(
 			fields.subjectId.startsWith("background:"),
 		);
 		if (tail.length)
-			log.info("inference.input_tail", {
+			log.debug("inference.input_tail", {
 				...fields,
 				count: tail.length,
 				sections: encodeSections(tail),
@@ -309,7 +309,7 @@ export function recordCodexInput(
 				if (payload[key] !== undefined) add(key, JSON.stringify(payload[key]));
 		}
 		add("prompt", prompt);
-		log.info("inference.codex_input", {
+		log.debug("inference.codex_input", {
 			attemptId,
 			mode,
 			count: images,

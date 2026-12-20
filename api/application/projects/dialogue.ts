@@ -21,6 +21,7 @@ export const projectRouting = z.strictObject({
 		"ordinary",
 		"new",
 		"continue",
+		"requirements",
 		"approve",
 		"revise",
 		"decline",
@@ -33,13 +34,22 @@ export const projectRouting = z.strictObject({
 	projectId: z.uuid().nullable(),
 	requestId: z.uuid().nullable(),
 	folderId: z.uuid().nullable().optional(),
+	requirementsQuestion: z
+		.string()
+		.trim()
+		.min(1)
+		.max(1200)
+		.nullable()
+		.optional(),
 	delegations: z.array(key).max(20),
 });
 export type ProjectRouting = z.infer<typeof projectRouting>;
-const storedRouting = projectRouting.extend({
-	questionId: z.uuid().optional(),
-	guard: projectTurnGuard.optional(),
-});
+const storedRouting = projectRouting
+	.omit({ requirementsQuestion: true })
+	.extend({
+		questionId: z.uuid().optional(),
+		guard: projectTurnGuard.optional(),
+	});
 type ProjectTurn = NonNullable<ReturnType<Projects["turns"]["read"]>>;
 type Context = ReturnType<Projects["turns"]["context"]>;
 function replyTo(target: Context[number] | undefined) {
@@ -187,7 +197,8 @@ export function projectDialogue(
 					() => null,
 				);
 		if (!intent?.success) throw unavailable();
-		const choice = intent.data;
+		const selected: ProjectRouting = intent.data;
+		const { requirementsQuestion: question, ...choice } = selected;
 		if (choice.action === "clarify") throw unavailable();
 		if (choice.action === "ordinary") {
 			if (replay || explicitProject) throw unavailable();
@@ -199,9 +210,14 @@ export function projectDialogue(
 				request.projectId === choice.projectId,
 		);
 		const continuing = choice.action === "continue";
+		const starting = choice.action === "new" || continuing;
 		if (continuing && !candidates.some(({ id }) => id === choice.projectId))
 			throw unavailable();
-		if (choice.action !== "new" && !continuing && !target) throw unavailable();
+		if (!starting && !target) throw unavailable();
+		const requirementsReply = choice.action === "requirements";
+		const requirementsQuestionId = target?.requirements?.question.id;
+		if (!prior.success && requirementsReply && !requirementsQuestionId)
+			throw unavailable();
 		const selectedFolder =
 			choice.folderId ??
 			(choice.action === "new" && folders.length === 1
@@ -218,6 +234,9 @@ export function projectDialogue(
 		const attachments = !!(
 			input.attachmentIds?.length || input.fileIds?.length
 		);
+		const assess =
+			!prior.success && !attachments && (starting || requirementsReply);
+		if (assess && question === undefined) throw unavailable();
 		const saved = await projects.settleProject(owner, input.requestId, {
 			action: attachments
 				? undefined
@@ -230,19 +249,27 @@ export function projectDialogue(
 						},
 					},
 			revise: choice.action === "revise" && !attachments,
+			requirements: assess
+				? {
+						question: question ?? null,
+						replyTo: requirementsReply ? requirementsQuestionId! : null,
+					}
+				: undefined,
 			folderId:
 				choice.action === "new" || continuing ? selectedFolder : undefined,
 			projectId:
 				choice.action === "new" ? undefined : (choice.projectId ?? undefined),
-			replyTo: continuing ? undefined : replyTo(target),
+			replyTo: starting ? undefined : replyTo(target),
 		});
 		if (
 			target &&
-			!continuing &&
+			!starting &&
 			choice.action !== "revise" &&
 			target.request.id !== saved.requestId
 		)
 			throw unavailable();
+		const settled = projects.turns.read(owner, input.requestId)!;
+		if (settled.answer) return run(input.requestId, settled);
 		if (attachments) {
 			await projects.turns.respond(
 				owner,

@@ -4,8 +4,9 @@ import type { RibbonFrame } from "./motion";
 import {
 	EYE_DISTANCE,
 	blurFragment,
+	confettiFragment,
 	confettiVertex,
-	litFragment,
+	ribbonFragment,
 	ribbonVertex,
 	screenVertex,
 	starFragment,
@@ -22,7 +23,9 @@ const near = 1;
 const far = 10000;
 /** The light around the ribbons is drawn at a quarter of the size and spread from there. */
 const haloShrink = 4;
-const haloGain = 1.2;
+const haloWideShrink = 8;
+const haloTightGain = 0.65;
+const haloWideGain = 0.55;
 const carried = ["tilt", "pose", "shift", "lens"];
 
 type Target = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
@@ -31,24 +34,21 @@ type Target = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
 function confettiCorners() {
 	const random = createRandom(11);
 	const span = () => random() * 2000 - 1000;
-	const values = new Float32Array(CONFETTI * 6 * 9);
+	const values = new Float32Array(CONFETTI * 6 * 11);
 	const square = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
 	for (let i = 0; i < CONFETTI; i++) {
 		const home = [span(), span(), span()];
 		const spin = [random() * 6.28, random() * 6.28, random() * 6.28];
 		// Most are small, a few large.
 		const half = 30 * (0.1 + 1.4 * random() ** 3);
-		for (let v = 0; v < 6; v++)
+		for (let v = 0; v < 6; v++) {
+			const lx = square[v * 2]!;
+			const ly = square[v * 2 + 1]!;
 			values.set(
-				[
-					...home,
-					...spin,
-					square[v * 2]! * half,
-					square[v * 2 + 1]! * half,
-					i % RIBBON_COUNT,
-				],
-				(i * 6 + v) * 9,
+				[...home, ...spin, lx * half, ly * half, i % RIBBON_COUNT, lx, ly],
+				(i * 6 + v) * 11,
 			);
+		}
 	}
 	return values;
 }
@@ -147,15 +147,15 @@ function createScene(gl: WebGLRenderingContext) {
 	const ribbon = build(
 		gl,
 		ribbonVertex,
-		litFragment,
+		ribbonFragment,
 		["centre", "side", "normal", "place"],
 		[...carried, ...lit, "from", "to"],
 	);
 	const confetti = build(
 		gl,
 		confettiVertex,
-		litFragment,
-		["home", "spin", "corner"],
+		confettiFragment,
+		["home", "spin", "corner", "local"],
 		[...carried, ...lit, "clock", "bright", "palette"],
 	);
 	const stars = build(
@@ -190,6 +190,7 @@ function createScene(gl: WebGLRenderingContext) {
 	);
 	const lens = new Float32Array(16);
 	let targets: ReturnType<typeof createTargets> = null;
+	let wideTargets: ReturnType<typeof createTargets> = null;
 	let uploaded = -1;
 	let density = 1;
 	gl.clearColor(0, 0, 0, 0);
@@ -214,17 +215,28 @@ function createScene(gl: WebGLRenderingContext) {
 			gl.disableVertexAttribArray(slot);
 	}
 
-	/** Without the two small pictures the ribbons are drawn all the same, only without their halo. */
+	/** Without the small pictures the ribbons are drawn all the same, only without their halo. */
 	function resize(width: number, height: number, pixels: number) {
 		density = pixels;
 		const small = {
 			width: Math.max(1, Math.ceil(width / haloShrink)),
 			height: Math.max(1, Math.ceil(height / haloShrink)),
 		};
-		if (targets?.width === small.width && targets.height === small.height)
-			return;
-		targets?.drop();
-		targets = createTargets(gl, small.width, small.height);
+		const wide = {
+			width: Math.max(1, Math.ceil(width / haloWideShrink)),
+			height: Math.max(1, Math.ceil(height / haloWideShrink)),
+		};
+		if (targets?.width !== small.width || targets.height !== small.height) {
+			targets?.drop();
+			targets = createTargets(gl, small.width, small.height);
+		}
+		if (
+			wideTargets?.width !== wide.width ||
+			wideTargets.height !== wide.height
+		) {
+			wideTargets?.drop();
+			wideTargets = createTargets(gl, wide.width, wide.height);
+		}
 	}
 
 	function carry(program: Program, frame: RibbonFrame, shift: number) {
@@ -264,7 +276,7 @@ function createScene(gl: WebGLRenderingContext) {
 		gl.uniform1f(confetti.at.bright!, frame.end[3]!);
 		gl.uniform4fv(confetti.at.palette!, frame.start);
 		gl.bindBuffer(gl.ARRAY_BUFFER, confettiBuffer);
-		read([3, 3, 3]);
+		read([3, 3, 3, 2]);
 		gl.drawArrays(gl.TRIANGLES, 0, CONFETTI * 6);
 	}
 
@@ -310,6 +322,7 @@ function createScene(gl: WebGLRenderingContext) {
 		const shift =
 			(frame.pose.anchor - 0.5) * 2 * EYE_DISTANCE * halfView * aspect;
 		const halo = targets && frame.halo > 0.004 ? targets : null;
+		const wideHalo = wideTargets && halo ? wideTargets : null;
 		gl.disable(gl.BLEND);
 		if (halo) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, halo.a.framebuffer);
@@ -320,6 +333,15 @@ function createScene(gl: WebGLRenderingContext) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, halo.b.framebuffer);
 			gl.clear(gl.COLOR_BUFFER_BIT);
 			spread(halo.a.texture, 1 / halo.width, 0, 1);
+			if (wideHalo) {
+				gl.bindFramebuffer(gl.FRAMEBUFFER, wideHalo.a.framebuffer);
+				gl.viewport(0, 0, wideHalo.width, wideHalo.height);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+				spread(halo.b.texture, 0, 1 / halo.height, 1);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, wideHalo.b.framebuffer);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+				spread(wideHalo.a.texture, 1.5 / wideHalo.width, 0, 1);
+			}
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, width, height);
@@ -340,7 +362,22 @@ function createScene(gl: WebGLRenderingContext) {
 			gl.drawArrays(gl.POINTS, 0, STARS);
 		}
 		gl.disable(gl.DEPTH_TEST);
-		if (halo) spread(halo.b.texture, 0, 1 / halo.height, frame.halo * haloGain);
+		if (halo) {
+			spread(
+				halo.b.texture,
+				0,
+				1 / halo.height,
+				frame.halo * (wideHalo ? haloTightGain : haloTightGain + haloWideGain),
+			);
+			if (wideHalo) {
+				spread(
+					wideHalo.b.texture,
+					0,
+					1.5 / wideHalo.height,
+					frame.halo * haloWideGain,
+				);
+			}
+		}
 		gl.depthMask(true);
 	}
 

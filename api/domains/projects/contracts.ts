@@ -147,6 +147,14 @@ export const approvalInput = z.strictObject({
 });
 export type ApprovalInput = z.infer<typeof approvalInput>;
 
+export const requirementsPending = z.object({
+	projectId: z.uuid(),
+	requestId: z.uuid(),
+	title: z.string(),
+	folderId: z.uuid().nullable(),
+});
+export type RequirementsPending = z.infer<typeof requirementsPending>;
+
 export type ActiveTask = {
 	workspaceRef?: string;
 	projectId: string;

@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { configureLogging, getLogger } from "../../../infrastructure/logger";
+import { chatRequest } from "../service/chat-request";
 import { fitContext } from "../service/context";
 import { startLlmTiming } from "../service/llm-timing";
 
@@ -18,7 +19,7 @@ const encoded = (value: unknown) =>
 function capture() {
 	const lines: Array<Record<string, unknown>> = [];
 	configureLogging({
-		level: "info",
+		level: "debug",
 		destination: { write: (line) => void lines.push(JSON.parse(line)) },
 	});
 	return lines;
@@ -456,4 +457,51 @@ test("legacy input estimation reserves the requested output under remaining-cont
 		undefined,
 	);
 	expect(timing.selected).toEqual([list[0]!, list.at(-1)!]);
+});
+
+test("reasoning counts as generation; headers, role and keepalives do not", async () => {
+	const events: string[] = [];
+	expect(
+		chatRequest(
+			{ model: "fixture", contextWindow: { outputReserveTokens: 4096 } },
+			messages,
+			true,
+			{ maxOutputTokens: 1200 },
+		).max_tokens,
+	).toBe(1200);
+	const timing = startLlmTiming(
+		"fixture",
+		messages,
+		window,
+		{ onGeneration: (event) => events.push(event) },
+		() => {},
+	);
+	const frame = (delta: Record<string, string>, finish_reason?: string) =>
+		JSON.stringify({ choices: [{ delta, finish_reason }] });
+	await expect(
+		timing.read(
+			sse(
+				frame({ role: "assistant" }),
+				frame({ reasoning_content: "..." }),
+				frame({ content: "{" }, "length"),
+				"[DONE]",
+			),
+			new AbortController().signal,
+		),
+	).rejects.toThrow("chat_stream_incomplete");
+	expect(events).toEqual(["started", "output_limit"]);
+	const noOutput = startLlmTiming(
+		"fixture",
+		messages,
+		window,
+		{ onGeneration: (event) => events.push(event) },
+		() => {},
+	);
+	await expect(
+		noOutput.read(
+			sse(frame({ role: "assistant" })),
+			new AbortController().signal,
+		),
+	).rejects.toThrow();
+	expect(events).toEqual(["started", "output_limit"]);
 });

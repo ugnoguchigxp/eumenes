@@ -43,7 +43,9 @@ export function validityBounds(item: {
 	};
 }
 
-export function createEvidence(deps: CurationDeps) {
+export function createEvidence(
+	deps: Pick<CurationDeps, "conversation" | "continuity">,
+) {
 	const { conversation, continuity } = deps;
 	const excluded = (db: Database, id: string) =>
 		isBlocked(db, id) || isHistoryOnlySource(continuity, db, id);

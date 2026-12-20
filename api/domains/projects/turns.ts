@@ -1,7 +1,11 @@
 import type { Database } from "bun:sqlite";
 import * as rows from "./repository";
 import type { ProjectStore } from "./ports";
-import type { ProjectMessage } from "./contracts";
+import type { ProjectMessage, ProjectRequest } from "./contracts";
+import {
+	requirementsQuestionId,
+	setRequirementsQuestion,
+} from "./repository/requirements";
 import { pendingQuestion } from "./repository/results";
 
 export function createProjectTurns(store: ProjectStore, now: () => number) {
@@ -40,7 +44,69 @@ export function createProjectTurns(store: ProjectStore, now: () => number) {
 		return message;
 	}
 
+	function requirements(db: Database, owner: string, request: ProjectRequest) {
+		const id = requirementsQuestionId(db, request.projectId, request.id);
+		const question = id && rows.message(db, owner, id);
+		if (!question) return null;
+		const [initial, ...exchanges] = rows
+			.projectMessages(db, request.projectId)
+			.filter((m) => m.requestId === request.id && m.id !== question.id);
+		return {
+			question,
+			history: [...(initial ? [initial] : []), ...exchanges.slice(-12)],
+		};
+	}
+
 	return {
+		moveContactInTransaction(
+			db: Database,
+			owner: string,
+			request: ProjectRequest,
+			conversationId: string,
+		) {
+			if (request.conversationId === conversationId) return request;
+			rows.moveContact(db, request, conversationId);
+			const { projectId, id: requestId, versionId, presentationId } = request;
+			const next: ProjectRequest = {
+				...request,
+				conversationId,
+				contactGeneration: request.contactGeneration + 1,
+				presentationId: null,
+			};
+			const id = requirementsQuestionId(db, projectId, requestId);
+			const question = id && rows.message(db, owner, id);
+			const createdAt = new Date(now()).toISOString();
+			if (question) {
+				const delivered = {
+					...question,
+					id: crypto.randomUUID(),
+					conversationId,
+					createdAt,
+				};
+				rows.insertMessage(db, delivered);
+				setRequirementsQuestion(db, next, delivered.id);
+			}
+			if (
+				versionId &&
+				presentationId &&
+				!rows.decisionByPresentation(db, presentationId)
+			) {
+				next.presentationId = crypto.randomUUID();
+				const message: ProjectMessage = {
+					id: next.presentationId,
+					projectId,
+					requestId,
+					conversationId,
+					role: "assistant",
+					text: "引き継いだ計画です。この内容で実装を始めていいですか？",
+					createdAt,
+				};
+				rows.insertMessage(db, message);
+				rows.linkMessageDocument(db, message, versionId);
+				rows.present(db, next, versionId, next.presentationId);
+			}
+			return next;
+		},
 		context(owner: string, conversationId: string) {
 			return store.read((db) =>
 				rows.contexts(db, owner, conversationId).map((request) => ({
@@ -55,6 +121,7 @@ export function createProjectTurns(store: ProjectStore, now: () => number) {
 								?.decision ?? null)
 						: null,
 					question: pendingQuestion(db, request.projectId, request.id, now()),
+					requirements: requirements(db, owner, request),
 				})),
 			);
 		},

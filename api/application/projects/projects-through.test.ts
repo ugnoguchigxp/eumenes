@@ -46,6 +46,7 @@ test.each([
 	"no-delegation",
 	"stale-approval",
 	"revise",
+	"requirements",
 ] as const)(
 	"project conversation preserves approval, questions and reports (%s)",
 	async (scenario) => {
@@ -54,6 +55,11 @@ test.each([
 		const owner = CONVERSATION_DEFAULT_PRINCIPAL;
 		const conversation = createConversationService(store);
 		const privateText = "fixture_approved_project_not_in_history";
+		const ambiguous = "案件検索を使いやすくして";
+		const firstQuestion = "どんな検索で、期待した案件が見つかりませんか？";
+		const firstAnswer = "終了日を指定した検索で、当日の案件が出ません。";
+		const nextQuestion = "終了日当日は、時刻を問わずすべて表示しますか？";
+		const nextAnswer = "はい、当日中の案件はすべて表示してください。";
 		const file = "example.ts";
 		let clock = Date.now();
 		const now = () => clock;
@@ -278,6 +284,7 @@ test.each([
 						projectId: candidates[0]?.id ?? null,
 						requestId: null,
 						delegations: [],
+						requirementsQuestion: null,
 					};
 				const context = pending[0];
 				const action =
@@ -285,11 +292,21 @@ test.each([
 						? "ordinary"
 						: !context
 							? "new"
-							: text === "実行中の計画を修正してください"
-								? "revise"
-								: context.question
-									? "answer"
-									: "approve";
+							: context.requirements
+								? "requirements"
+								: text === "実行中の計画を修正してください"
+									? "revise"
+									: context.question
+										? "answer"
+										: "approve";
+				if (context?.requirements && text === nextAnswer) {
+					expect(context.requirements.question.text).toBe(nextQuestion);
+					expect(context.requirements.history.map((m) => m.text)).toEqual([
+						ambiguous,
+						firstQuestion,
+						firstAnswer,
+					]);
+				}
 				if (scenario === "stale-approval" && action === "approve" && context)
 					await projects.plan(
 						owner,
@@ -301,6 +318,12 @@ test.each([
 					action,
 					projectId: context?.request.projectId ?? null,
 					requestId: context?.request.id ?? null,
+					requirementsQuestion:
+						text === ambiguous
+							? firstQuestion
+							: text === firstAnswer
+								? nextQuestion
+								: null,
 					delegations:
 						action === "approve" && scenario === "delegated" ? ["D1"] : [],
 				};
@@ -394,7 +417,82 @@ test.each([
 			);
 		try {
 			await send("こんにちは");
-			await send(privateText);
+			if (scenario === "requirements") {
+				const id = crypto.randomUUID();
+				const first = await submit(ambiguous, "a", id);
+				expect(first.status).toBe(202);
+				const firstRun = (await first.json()) as Run;
+				expect(await (await submit(ambiguous, "a", id)).json()).toEqual(
+					firstRun,
+				);
+				const [project] = projects.list(owner);
+				const [request] = projects.detail(owner, project!.id).requests;
+				const workspace = async () =>
+					(await app.request("/api/projects", { headers: auth })).json();
+				const waiting = [
+					{
+						projectId: project!.id,
+						requestId: request!.id,
+						title: ambiguous,
+						folderId: null,
+					},
+				];
+				expect(await workspace()).toMatchObject({
+					requirementsPending: waiting,
+					active: [],
+				});
+				expect(
+					routed
+						.display(conversation.get("a"))
+						.messages.find(({ id }) => id === firstRun.answerMessageId)?.text,
+				).toBe(firstQuestion);
+				const blocked = await app.request(
+					`/api/projects/${project!.id}/requests/${request!.id}/plan`,
+					{ method: "POST", headers: auth },
+				);
+				expect(blocked.status).toBe(409);
+				expect(await blocked.json()).toEqual({
+					error: "project_requirements_pending",
+				});
+				const partial = await send(firstAnswer);
+				expect(
+					routed
+						.display(conversation.get("a"))
+						.messages.find(({ id }) => id === partial.answerMessageId)?.text,
+				).toBe(nextQuestion);
+				expect(await workspace()).toMatchObject({
+					requirementsPending: waiting,
+					active: [],
+				});
+				expect(plannerInputs).toEqual([]);
+				expect(routed.resources("a").resources).toEqual([]);
+				await execution.step();
+				expect(calls).toEqual([]);
+				await send(nextAnswer);
+				expect(await workspace()).toMatchObject({
+					requirementsPending: [],
+					active: [],
+				});
+				expect(projects.detail(owner, project!.id).requests).toHaveLength(1);
+				expect(
+					plannerInputs.map(({ messages }) => messages.map(({ text }) => text)),
+				).toEqual([
+					[ambiguous, firstQuestion, firstAnswer, nextQuestion, nextAnswer],
+				]);
+				const ordinaryHistory = conversation
+					.get("a")
+					.messages.map((m) => m.text);
+				for (const body of [
+					ambiguous,
+					firstQuestion,
+					firstAnswer,
+					nextQuestion,
+					nextAnswer,
+				])
+					expect(ordinaryHistory).not.toContain(body);
+			} else {
+				await send(privateText);
+			}
 			await execution.step();
 			expect(calls).toEqual([]);
 			expect(

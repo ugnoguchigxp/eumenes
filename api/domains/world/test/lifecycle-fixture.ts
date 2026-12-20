@@ -72,7 +72,7 @@ function build(
 		requireOutbox: true,
 	});
 	const sourceAdapter = createConversationSourceAdapter(conversation, {
-		allowedPurposes: [PURPOSE],
+		allowedPurposes: [PURPOSE, "dialogue.read"],
 		cursorSecret: TEST_CURSOR_SECRET,
 	});
 	const world = createWorldFixture({
@@ -80,6 +80,7 @@ function build(
 		policyRevision: memoryPolicyRevision,
 		sources: [sourceAdapter],
 		gate,
+		consolidationGuardPath: join(dir, "consolidation-guards"),
 	});
 	const journalPath = join(dir, "world-journal.jsonl");
 	const lifecycle = createWorldLifecycle({

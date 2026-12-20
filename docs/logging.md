@@ -77,9 +77,13 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 ## 正常系の出力量
 
-既定は `info`。起動・復旧・終了、テキスト入力の受付、ジョブと推論の開始・終了を残します。通常音声は1往復に集約します。警告とエラーは終了を待たずに記録します。
+既定は `info`。起動・復旧・終了、テキスト入力の受付、ジョブと推論の終了（確定）を残します。通常音声は1往復に集約します。警告とエラーは終了を待たずに記録します。
 
-成功したGET、HTTP受付の詳細、音声の細かな状態変化、チャンク生成は `debug` のみ。障害再現時は `EUMENES_LOG_LEVEL=debug bun run dev` で起動し直します。警告以上だけを保存したい場合は `EUMENES_LOG_LEVEL=warn` にします。その場合、開始・終了と所要時間による調査材料は残りません。
+成功したGET、画面の注意ポーリング（`POST /api/agency/conversations/:id/attention`）を含むHTTP受付の詳細、音声の細かな状態変化、チャンク生成は `debug` のみ。推論の途中経過も同様で、`inference.attempt_started`、`performance.stage` の成功行、`inference.prepared`、`inference.input_sections`／`input_tail`／`codex_input`、`inference.codex_thread`／`codex_first_output`／`codex_usage_updated`、`inference.agent_tools_offered`／`delivery_selected`、LARMの `provider_claimed`／`provider_readiness`／`provider_first_request`、`agency.llm_call`、`queue.execution_started` は `debug` にだけ残します。試行の開始時刻が要る集計（[性能の集計手順](performance.md#保存済みログから会話の基準値を取る)）は、これらを採取した期間のログに対して行うか、終了行の `durationMs` から開始を復元します。障害再現時は `EUMENES_LOG_LEVEL=debug bun run dev` で起動し直します。警告以上だけを保存したい場合は `EUMENES_LOG_LEVEL=warn` にします。その場合、開始・終了と所要時間による調査材料は残りません。
+
+`sqlite.slow_operation` は200ms以上の操作だけを警告します。クラウド経路の日常の選択（`inference.cloud_selected` の `reason=cloud_only`／`cloud_requested`）は `debug` で、ローカル側の失敗を理由にクラウドへ切り替えた場合だけ警告に残します。
+
+繰り返す警告は `warnThrottled` で間引きます。component・イベント・`reason`・`phase` の組ごとに1分に1行までで、次に通した行の `count` に畳み込んだ件数（その行自体を含む）を残します。対象は `agency.llm_call_failed`、`kakudo.connection_failed`、`toolchain.query_embedding_failed`／`toolchain.vectors_refresh_failed`、`memory.turn_vectors_refresh_failed` です。失敗そのものの記録（エラー、終了行の理由）は間引きません。
 
 ブラウザの通信・再生の詳細は Console の Verbose（`console.debug`）で確認します。再生報告の送信失敗は警告です。機器側の問題は実機器受入で確認します。
 
@@ -132,7 +136,7 @@ APIが停止している状態で `bun run db:backup` を実行すると、通�
 
 ## ツールチェーンの選択と手順キャッシュのログ
 
-会話の依頼分類は会話エージェントの`respond`の分析で、選定記録(`analysis_json`)に `kind`・`freshness`・`impact`・`approved` と `next`(answer/report_unavailable)が残ります(依頼の内容は出ません)。担当へ渡した依頼は `dialogue.generation_handed_over`、ツールの構造違反は `dialogue.operation_rejected`(`reason`)です。会話の判断は `dialogue.candidates_selected`(`candidateCount`・`retrieval`=fts/embedding/hybrid/none・`durationMs`、名指しや既定の開発担当が利用できないときは `unavailable`=担当idのカンマ区切り)と `toolchain.selection_recorded`(`selectionId`・`runId`・`decision`・`toolchainId`)、終了は `toolchain.selection_settled`(`runId`・`outcome`・`reason`)に出ます。`web_search` の手順キャッシュは `recipe.saved`・`recipe.suspended`(`recipeId`・`toolchainId`)です。embeddingの失敗は `toolchain.query_embedding_failed`・`toolchain.vectors_refresh_failed`(1分に1回まで)で、その間は全ツールチェーンを提示して会話を続けます。登録できなかったツールチェーンは `toolchain.registration_failed`(`subjectId`・`reason`)です。
+会話の依頼分類は会話エージェントの`respond`の分析で、選定記録(`analysis_json`)に `kind`・`freshness`・`impact`・`approved` と `next`(answer/report_unavailable)が残ります(依頼の内容は出ません)。担当へ渡した依頼は `dialogue.generation_handed_over`、ツールの構造違反は `dialogue.operation_rejected`(`reason`)です。会話の判断は `dialogue.candidates_selected`(`candidateCount`・`retrieval`=fts/embedding/hybrid/none・`durationMs`、名指しや既定の開発担当が利用できないときは `unavailable`=担当idのカンマ区切り)と `toolchain.selection_recorded`(`selectionId`・`runId`・`decision`・`toolchainId`)、終了は `toolchain.selection_settled`(`runId`・`outcome`・`reason`)に出ます。`web_search` の手順キャッシュは `recipe.saved`・`recipe.suspended`(`recipeId`・`toolchainId`)です。embeddingの失敗は `toolchain.query_embedding_failed`・`toolchain.vectors_refresh_failed`(`warnThrottled` で1分に1回まで、畳んだ件数は `count`)で、その間は全ツールチェーンを提示して会話を続けます。登録できなかったツールチェーンは `toolchain.registration_failed`(`subjectId`・`reason`)です。
 
 専門担当のツールチェーンが時間の設定（bindingの `timeLimits`）を持つと、runを渡した時点で `dialogue.deadline_extended`（`runId`・`toolchainId`・`limitMs`=runの持ち時間）をinfoで残します。専門担当の1ターンが時間切れになると `dialogue.specialist_turn_timeout`（`runId`・`toolchainId`・`limitMs`=効いていた1ターンの上限）をwarnで残します。
 
@@ -185,9 +189,9 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 
 接続種別 `codex-sdk` は、組（API キーの有無と値・接続先・Web検索の有無）ごとに `codex app-server` を1つ常駐させ、その上の固定スレッドに会話を載せます（[設計](../spec/.archived/codex-input-cache-structure-2026-11-12.md)）。Codex のホームは SQLite と同じ場所の `codex-home/` で、backend の起動時に空にして作り直します。個人の `~/.codex` は読みません（CLI ログインの `auth.json` だけをリンクで共有します）。スレッドが1本もなくなったプロセスは止め、最後のプロセスが終わるとホームを空にします。
 
-| イベント（info） | 項目 | 内容 |
+| イベント | 項目 | 内容 |
 | --- | --- | --- |
-| `inference.codex_thread` | `mode`・`sdkThreadSlot`・`sdkThreadIdleMs` | `new`（スレッドを作る）・`append`（続きだけを送る）・`reset`（先頭に戻して全部を送る）。呼出しごとに1行。番号は同一起動内だけの連番で、前回解放から再取得までのミリ秒は再利用時だけ記録する |
+| `inference.codex_thread`（debug） | `mode`・`sdkThreadSlot`・`sdkThreadIdleMs` | `new`（スレッドを作る）・`append`（続きだけを送る）・`reset`（先頭に戻して全部を送る）。呼出しごとに1行。番号は同一起動内だけの連番で、前回解放から再取得までのミリ秒は再利用時だけ記録する |
 | | `count` | その時点で生きているスレッド数（使用中を含む。上限は全体で32、同じ先頭の空きは2） |
 | | `attemptId`・`connectionId` | 呼出しの試行と保存済み接続の ID |
 | | `outcome=prepared` | 先に巻戻しを始めた本文用スレッドを取得した。接続準備の完了や入力キャッシュの読取を表す値ではない |
@@ -199,7 +203,7 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 | `performance.stage` | `phase=codex_thread_ready` | スレッドの選択と準備。作成、巻き戻し、続きのいずれかを `mode` で確認できる |
 | `performance.stage` | `phase=codex_turn_start` | `turn/start` の送信後、開始応答または先に届いた完了を待つ時間 |
 | `performance.stage` | `phase=codex_turn_completion` | 開始待ちの後、ターンの結果を受け取るまでの時間 |
-| `inference.codex_usage_updated` | `promptTokens`・`cachedTokens`・`completionTokens` | そのSDKターンの累計。報告された入力または出力の累計が増えたときだけ記録 |
+| `inference.codex_usage_updated`（debug） | `promptTokens`・`cachedTokens`・`completionTokens` | そのSDKターンの累計。報告された入力または出力の累計が増えたときだけ記録 |
 | | `providerPromptTokens`・`providerCachedTokens`・`providerOutputTokens` | Codexが直近のモデル応答について報告した計数 |
 | | `modelContextWindow` | Codexが報告した実効コンテキスト長 |
 | `inference.codex_output_unfinished`（warn） | `kind` | 書きかけで打ち切られた（時間切れ・取消）出力の種類。`tool:<関数名>`（ツール呼出しの名前まで書いた）・`reply`（返答文を書いていた）・`tool`（どちらとも決まる前の JSON）・`text`（JSON でない） |
@@ -236,7 +240,7 @@ CLI 0.179.0 との[互換性検査](../spec/verification/llm-intake-wait-2026-12
 
 Codex の `inference.codex_input` は SDK 送信直前の指示、出力形式、機能、記憶、ログ各件、状態と今回の入力の推定量・起動内限定の鍵付きハッシュを残します。`count` は画像数、`mode` はスレッドの使用方法です。`inference.codex_first_output` の `durationMs` は送信から最初の SDK 出力までの時間です。`wirePrefix` は送信区画の一致、実際のキャッシュ読取は `inference.codex_usage_updated` で区別します。音声実行に付随する詳細は `debug` で記録します。
 
-LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `inference.input_sections` を1行記録します（`info`）。同じ種別の連続する呼出しで、入力の先頭から何トークン目までが前回と同じだったか、最初に分かれた区画はどれかを、あとから集計するための記録です（[集計](performance.md#保存済みログから会話の基準値を取る)）。
+LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `inference.input_sections` を1行記録します（`debug`）。同じ種別の連続する呼出しで、入力の先頭から何トークン目までが前回と同じだったか、最初に分かれた区画はどれかを、あとから集計するための記録です（[集計](performance.md#保存済みログから会話の基準値を取る)）。
 
 | 項目 | 内容 |
 | --- | --- |
@@ -275,7 +279,7 @@ workerは共通補正の拒否分類を `agent.control_rejected.validationCode` 
 
 ## 応答開始までの時間を調べる（2026-10-14追加）
 
-`performance.stage` は `performance.now()` による区間時間です。既存の `runId` / `utteranceId` に加え、推論のProvider呼出しと回答後の態度判定では `inferenceId` / `attemptId` を下位のLARMログにも引き継ぎます。本文、音声、URL、設定やProvider応答は追加しません。`outcome=ok` はその処理から返ったという意味で、採用済みを意味しません。`error` には取消も含み、理由は既存の推論終了ログを参照します。
+`performance.stage` は `performance.now()` による区間時間です。成功した区間は `debug`、失敗した区間（`outcome=error`）は `info` で記録します。既存の `runId` / `utteranceId` に加え、推論のProvider呼出しと回答後の態度判定では `inferenceId` / `attemptId` を下位のLARMログにも引き継ぎます。本文、音声、URL、設定やProvider応答は追加しません。`outcome=ok` はその処理から返ったという意味で、採用済みを意味しません。`error` には取消も含み、理由は既存の推論終了ログを参照します。
 
 | component / phase・event | 区間と用途 |
 | --- | --- |
@@ -306,7 +310,7 @@ workerは共通補正の拒否分類を `agent.control_rejected.validationCode` 
 
 これらの区間は**入れ子**です。`generation_respond` にモデル呼出しとツール実行が含まれ、`provider` は `provider_ready`・`token_count`・`response_headers` などを含みます。全行の `durationMs` を合計すると内側の時間を重複して数えます。`inference.delivery_selected.durationMs` は採用するdelivery内の値で、既存deliveryをTTSで再利用した場合は過去の判定時間です。
 
-特定の会話実行は `bun run logs -- --id <run-id> --event performance.stage --json` で区間だけを確認できます。複数の実行の分布は[性能の集計手順](performance.md#保存済みログから会話の基準値を取る)を参照してください。
+特定の会話実行は `bun run logs -- --id <run-id> --event performance.stage --json` で区間だけを確認できます（成功した区間は `debug` で起動した期間のログにだけあります）。複数の実行の分布は[性能の集計手順](performance.md#保存済みログから会話の基準値を取る)を参照してください。
 
 ### 音声入力：話し終えてから入力欄に表示されるまで
 

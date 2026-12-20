@@ -99,6 +99,14 @@ const seasons: Record<TrainSeason, ReactNode> = {
 };
 
 const weathers: Record<TrainWeather, ReactNode> = {
+	// A sun and a cloud going round each other: the weather changes by itself.
+	auto: (
+		<>
+			<circle cx="8.5" cy="8.5" r="2.6" />
+			<path d="M10.5 18.5a2.8 2.8 0 0 1-.3-5.6 3.9 3.9 0 0 1 7.5.9 2.4 2.4 0 0 1-.1 4.7Z" />
+			<path d="M4 15a8 8 0 0 0 4 4.5M20 9a8 8 0 0 0-4-4.5" />
+		</>
+	),
 	clear: sun,
 	fine: (
 		<>
@@ -129,8 +137,56 @@ const weathers: Record<TrainWeather, ReactNode> = {
 	),
 };
 
+/** How the walk goes: a figure walking, one running, a road bike. */
+const paces: Record<string, ReactNode> = {
+	walk: (
+		<>
+			<circle cx="12" cy="4.5" r="1.6" />
+			<path d="M12 7.5v6l-2.5 6.5M12 13.5l2.5 6.5M9 11l3-3.5 3 3.5" />
+		</>
+	),
+	jog: (
+		<>
+			<circle cx="14" cy="4.5" r="1.6" />
+			<path d="M13 7.5l-2 6-4 2M11 13.5l3.5 2.5-1 4.5M8.5 10l4.5-2.5 3 3.5 2.5-1" />
+		</>
+	),
+	bike: (
+		<>
+			<circle cx="6" cy="16" r="3.5" />
+			<circle cx="18" cy="16" r="3.5" />
+			<path d="M6 16l4-7h6l2 7M10 9l3 7h-7M15 6.5h2.5" />
+		</>
+	),
+};
+
+/** The country: chance (a die), the sea's waves, hills, trees, a plain to the horizon, peaks. */
+const lands: Record<string, ReactNode> = {
+	auto: (
+		<>
+			<rect x="5" y="5" width="14" height="14" rx="3" />
+			<circle cx="9.5" cy="9.5" r="0.9" />
+			<circle cx="14.5" cy="14.5" r="0.9" />
+			<circle cx="12" cy="12" r="0.9" />
+		</>
+	),
+	coast: (
+		<path d="M3 10c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 15c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" />
+	),
+	hills: (
+		<path d="M2.5 18.5c2.5-5 6-6.5 9-3.5 2.5-4 6.5-4.5 10 3.5M2.5 18.5h19" />
+	),
+	forest: (
+		<path d="M7 20v-3M7 17l-3.5 0L7 6l3.5 11ZM16.5 20v-3M16.5 17H13l3.5-8 3.5 8Z" />
+	),
+	plain: <path d="M3 14.5h18M5 18.5h14M9 10.5h6" />,
+	mountain: (
+		<path d="M2.5 19.5 9 8l3.5 6 2.5-4 6.5 9.5ZM7.2 11.2 9 12.5l1.8-1.3" />
+	),
+};
+
 type Icon = {
-	kind: "time" | "season" | "weather";
+	kind: "time" | "season" | "weather" | "pace" | "land";
 	value: string;
 	size: number;
 };
@@ -138,7 +194,15 @@ type Icon = {
 /** One small stroked drawing; decorative, so its name is always the label beside it. */
 export function TrainIcon({ kind, value, size }: Icon) {
 	const shapes: Record<string, ReactNode> =
-		kind === "time" ? times : kind === "season" ? seasons : weathers;
+		kind === "time"
+			? times
+			: kind === "season"
+				? seasons
+				: kind === "pace"
+					? paces
+					: kind === "land"
+						? lands
+						: weathers;
 	return (
 		<svg
 			width={size}

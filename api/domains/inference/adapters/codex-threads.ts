@@ -386,7 +386,7 @@ export function createCodexThreads(options: {
 					fields,
 				);
 			}
-			log.info("inference.codex_thread", {
+			log.debug("inference.codex_thread", {
 				...fields,
 				sdkThreadSlot: entry.slot,
 				sdkThreadIdleMs: idleDuration,

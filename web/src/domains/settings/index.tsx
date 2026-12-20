@@ -409,6 +409,21 @@ const defaultSubmarineChoice: SubmarineChoice = {
 	water: "normal",
 };
 
+/** The walk's time, season, weather, pace and country, as the settings keep them. */
+type WalkChoice = {
+	time: Settings["general"]["walkTime"];
+	season: Settings["general"]["walkSeason"];
+	weather: Settings["general"]["walkWeather"];
+	pace: Settings["general"]["walkPace"];
+	land: Settings["general"]["walkLand"];
+};
+/** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, any country. */
+const defaultWalkChoice: WalkChoice = {
+	...defaultTrainChoice,
+	pace: "walk",
+	land: "auto",
+};
+
 const sameChoice = <C extends Record<string, string>>(a: C, b: C) =>
 	Object.keys(a).every((key) => a[key] === b[key]);
 
@@ -433,7 +448,7 @@ function useHeldChoice<C extends Record<string, string>>(
 		void save((general) => write(general, pending)).then((done) => {
 			if (!done) setWanted((now) => (now === pending ? null : now));
 		});
-		// oxlint-disable-next-line react-hooks/exhaustive-deps -- save changes every render; the pick decides
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- save changes every render; the pick decides
 	}, [pending]);
 	/** Saves the parts given; the others stay as they are. */
 	function select(next: Partial<C>) {
@@ -447,7 +462,8 @@ function useHeldChoice<C extends Record<string, string>>(
 /**
  * What moves behind the avatar (nothing, the ribbons of light or a full scene) and how strongly
  * the ribbons follow the agent: a choice of its own, apart from the colour and the image. The
- * train's and the submarine's windows keep their own choices while another theme is chosen.
+ * train's and the submarine's windows and the walk keep their own choices while another theme is
+ * chosen.
  */
 export function useAvatarTheme(client: EumenesClient) {
 	const change = useGeneralChange(client, "背景テーマを保存できませんでした");
@@ -492,12 +508,30 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.submarineWater = choice.water;
 		},
 	);
+	const walk = useHeldChoice(
+		change,
+		{
+			time: general?.walkTime ?? defaultTrainChoice.time,
+			season: general?.walkSeason ?? defaultTrainChoice.season,
+			weather: general?.walkWeather ?? defaultTrainChoice.weather,
+			pace: general?.walkPace ?? defaultWalkChoice.pace,
+			land: general?.walkLand ?? defaultWalkChoice.land,
+		},
+		(general, choice) => {
+			general.walkTime = choice.time;
+			general.walkSeason = choice.season;
+			general.walkWeather = choice.weather;
+			general.walkPace = choice.pace;
+			general.walkLand = choice.land;
+		},
+	);
 	return {
 		ready: !!general,
 		kind,
 		ribbons,
 		train: train.choice,
 		submarine: submarine.choice,
+		walk: walk.choice,
 		busy,
 		error,
 		selectKind,
@@ -516,6 +550,13 @@ export function useAvatarTheme(client: EumenesClient) {
 		/** The clock's time, each sight in turn, and the water as it is. */
 		async resetSubmarine() {
 			submarine.select(defaultSubmarineChoice);
+		},
+		async selectWalk(next: Partial<WalkChoice>) {
+			walk.select(next);
+		},
+		/** Time and season follow the clock and the date again; the weather is fine; on foot. */
+		async resetWalk() {
+			walk.select(defaultWalkChoice);
 		},
 	};
 }

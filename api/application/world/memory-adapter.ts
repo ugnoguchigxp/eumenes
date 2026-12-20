@@ -73,6 +73,7 @@ const stepLabels: Record<DecisionDto["step"], string> = {
 	"curate-memory": "記憶の反映",
 	"curate-world": "World の反映",
 	"curate-topics": "話題の整理",
+	"review-memory": "記憶のまとめ",
 	"review-world": "World の主張の点検",
 	"curate-goals": "目標の依頼",
 	"forget-closure": "忘却の削除",

@@ -67,6 +67,11 @@ const settings: Settings = {
 		submarineTime: "auto",
 		submarineSight: "auto",
 		submarineWater: "normal",
+		walkTime: "auto",
+		walkSeason: "auto",
+		walkWeather: "fine",
+		walkPace: "walk",
+		walkLand: "auto",
 		subtitles: { enabled: false, style: "netflix", size: "large" },
 	},
 };

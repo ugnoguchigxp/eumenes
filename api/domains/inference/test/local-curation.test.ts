@@ -150,3 +150,66 @@ test("curation freezes its own LARM route and cannot borrow the conversation's c
 	).rejects.toThrow("network_unavailable");
 	expect(h.calls).toEqual([]);
 });
+
+test("a bounded review includes thinking in the captured limit, while normal curation keeps its allowance", async () => {
+	const limits: number[] = [];
+	const progress: string[] = [];
+	const h = await setup({
+		local: async (_messages, _signal, options) => {
+			limits.push(options?.maxOutputTokens ?? 0);
+			return "{}";
+		},
+		localStream: async (_messages, _signal, _delta, options) => {
+			limits.push(options?.maxOutputTokens ?? 0);
+			options?.onGeneration?.("started");
+			return "{}";
+		},
+	});
+	const saved = h.settings.get();
+	saved.larm.baseUrl = "http://127.0.0.1:9001";
+	saved.curationLarmProfile = "fixture-curator";
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: saved.revision,
+		settings: saved,
+		keys: [],
+	});
+	for (const bounded of [true, false]) {
+		const deadline = Date.now() + 90000;
+		const id = await h.store.write((db) =>
+			h.inference.captureBackgroundControlInTransaction(db, {
+				taskId: "steward",
+				decisionId: crypto.randomUUID(),
+				authorityEpoch: 1,
+				executionGeneration: 1,
+				deadline,
+				taskDeadline: deadline,
+				maxOutputTokens: 1200,
+				route: "curation",
+				structuredOutput: true,
+			}),
+		);
+		const receipt = await h.inference.executeControl(
+			id,
+			messages,
+			freshSignal(),
+			undefined,
+			{
+				sessionRole: "auxiliary",
+				yields: true,
+				...(bounded
+					? {
+							limitIncludesReasoning: true,
+							onGeneration: (event: string) => progress.push(event),
+						}
+					: {}),
+			},
+		);
+		expect(
+			await h.store.write((db) => h.inference.acceptInTransaction(db, receipt)),
+		).toBe(true);
+	}
+	expect(limits).toEqual([1200, 11200]);
+	expect(progress).toEqual(["started"]);
+	expect(h.calls).toEqual([]);
+});

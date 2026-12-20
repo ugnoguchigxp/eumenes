@@ -29,7 +29,12 @@ test("each season's particles settle, then a shake fills the globe again", () =>
 			let previous = capacity;
 			for (let frame = 1; frame <= 1200; frame++) {
 				const t = frame / 30;
-				field.drift(1 / 30, t, launch ? 1.2 * Math.exp(-1.28 * t) : 0);
+				field.drift(
+					1 / 30,
+					t,
+					launch ? 1.2 * Math.exp(-1.28 * t) : 0,
+					launch ? 0.6 * Math.exp(-0.7 * t) : 0,
+				);
 				if (frame % 30 !== 0) continue;
 				const count = field.airborne;
 				expect(count).toBeLessThanOrEqual(previous);
@@ -43,6 +48,30 @@ test("each season's particles settle, then a shake fills the globe again", () =>
 		}
 	}
 }, 60_000);
+
+test("liquid swirl drags particles tangentially round the globe axis", () => {
+	const brush = new Painter({} as CanvasRenderingContext2D);
+	const { blocks } = makeBlocks(brush);
+	brush.season = 3;
+	const calm = particles(brush, blocks);
+	const swirled = particles(brush, blocks);
+	calm.replenish(false, 0);
+	swirled.replenish(false, 0);
+	for (let frame = 1; frame <= 30; frame++) {
+		const t = frame / 30;
+		calm.drift(1 / 30, t, 0, 0);
+		swirled.drift(1 / 30, t, 0, 1.0);
+	}
+	// Signed horizontal angular momentum change: swirl > 0 rotates particles toward (-z, +x).
+	const torque = (field: typeof calm) =>
+		field.positions.reduce(
+			(sum, p, i) =>
+				sum +
+				(calm.positions[i]!.x * p.z - calm.positions[i]!.z * p.x),
+			0,
+		);
+	expect(torque(swirled)).toBeGreaterThan(torque(calm) + 10_000);
+});
 
 test("the local view restores the season, pause and camera without replaying a shake", () => {
 	localStorage.clear();

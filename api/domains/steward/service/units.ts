@@ -2,6 +2,7 @@ import { parseLlmJson } from "../../../infrastructure/llm-json";
 import { isNetworkError } from "../../../infrastructure/error-code";
 import {
 	INFERENCE_MS,
+	MEMORY_REVIEW_MS,
 	MAX_OUTPUT_BYTES,
 	STEWARD_KIND,
 	STEWARD_RESOURCE,
@@ -108,11 +109,21 @@ export function createUnitHandler(
 		)
 			throw new Error("larm_preempted");
 		context.signal.throwIfAborted();
+		const review = step.id === "review-memory";
+		const deadline = AbortSignal.timeout(
+			review ? MEMORY_REVIEW_MS : INFERENCE_MS,
+		);
+		let generating = false,
+			limited = false;
+		const onGeneration = (event: "started" | "output_limit") => {
+			if (event === "started") generating = true;
+			else limited = true;
+		};
 		const receipt = await inference
 			.executeControl(
 				input.requestId,
 				messages,
-				AbortSignal.any([context.signal, AbortSignal.timeout(INFERENCE_MS)]),
+				AbortSignal.any([context.signal, deadline]),
 				{
 					instructions: step.instructions,
 					outputSchema: step.outputSchema(prepared),
@@ -127,10 +138,26 @@ export function createUnitHandler(
 								agentId: input.conversationId,
 							},
 						}
-					: { sessionRole: "auxiliary", yields: true },
+					: {
+							sessionRole: "auxiliary",
+							yields: true,
+							...(review
+								? { limitIncludesReasoning: true as const, onGeneration }
+								: {}),
+						},
 			)
 			.catch((error: unknown) => {
 				if (!input.localRoute) throw error;
+				if (review && !context.signal.aborted) {
+					if (limited) throw new Error("review_generation_limit");
+					const expired =
+						deadline.aborted ||
+						(error instanceof Error &&
+							["local_timeout", "deadline_exceeded"].includes(error.message));
+					if (expired && generating)
+						throw new Error("review_generation_timeout");
+					if (expired) throw new CurationDeferred("local_timeout");
+				}
 				if (error instanceof Error && curationWaitReason(error.message))
 					throw new CurationDeferred(error.message);
 				if (isNetworkError(error))

@@ -154,7 +154,7 @@ async function attempt(
 		purpose: row.purpose,
 		source,
 	};
-	log.info("inference.attempt_started", {
+	log.debug("inference.attempt_started", {
 		...logFields,
 		reason: r.reason ?? undefined,
 	});
@@ -242,7 +242,7 @@ async function attempt(
 			});
 		const pcm = preparePcm(r, source, attemptSignal, started, () => delivery);
 		if (pcm) callOptions.pcm = pcm;
-		log.info("inference.prepared", {
+		log.debug("inference.prepared", {
 			...logFields,
 			durationMs: performance.now() - started,
 		});
@@ -431,11 +431,11 @@ async function runAttempts(r: Request): Promise<Receipt> {
 				env.cooldown.set(key, Date.now() + 30_000);
 			}
 	}
-	// A configured cloud route can be used for every clause. A local failure must still warn.
-	const logSelection =
-		log.isDetail() && (!r.reason || r.reason === "cloud_requested")
-			? log.debug
-			: log.warn;
+	// A configured cloud route can be used for every clause. A local failure must still warn,
+	// but a routine configured selection (cloud_only / cloud_requested) is detail, not a warning.
+	const routineSelection =
+		!r.reason || r.reason === "cloud_requested" || r.reason === "cloud_only";
+	const logSelection = routineSelection ? log.debug : log.warn;
 	logSelection("inference.cloud_selected", {
 		inferenceId: row.id,
 		subjectId: row.subject,

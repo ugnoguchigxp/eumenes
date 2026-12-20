@@ -297,6 +297,7 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 	world.start();
 	return {
 		app,
+		conversation,
 		world,
 		store,
 		dir,

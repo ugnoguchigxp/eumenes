@@ -1,7 +1,11 @@
 import { createActivity } from "./activity";
 import { createInbox } from "./inbox";
 import { createKick } from "./kick";
-import { createLocalCuration, WORLD_REVIEW_SUBJECT } from "./local-curation";
+import {
+	createLocalCuration,
+	WORLD_REVIEW_SUBJECT,
+	MEMORY_REVIEW_SUBJECT,
+} from "./local-curation";
 import { listDecisions } from "../repository";
 import {
 	heldLocalTargets,
@@ -41,6 +45,12 @@ export function createStewardService(deps: StewardDeps) {
 				const { world } = deps;
 				const topics = deps.localTopics?.();
 				const review = deps.localReview?.();
+				const memory = deps.localMemoryReview?.();
+				const pending = memory?.review.pending(db);
+				const oldest = pending?.reduce(
+					(min, p) => Math.min(min, p.created),
+					Infinity,
+				);
 				const worldRoute = deps.localWorldRoute?.();
 				const extraction =
 					world && worldRoute
@@ -73,7 +83,8 @@ export function createStewardService(deps: StewardDeps) {
 						skipPairs?.size ? { skipPairs } : undefined,
 					);
 				const activeRoutes: Array<{
-					step: "curate-world" | "review-world" | "curate-topics";
+					step:
+						"curate-world" | "review-world" | "curate-topics" | "review-memory";
 					routeKey: string;
 					conversationId?: string;
 				}> = [];
@@ -95,6 +106,12 @@ export function createStewardService(deps: StewardDeps) {
 						routeKey: review.route,
 						conversationId: WORLD_REVIEW_SUBJECT,
 					});
+				if (memory)
+					activeRoutes.push({
+						step: "review-memory",
+						routeKey: memory.route,
+						conversationId: MEMORY_REVIEW_SUBJECT,
+					});
 				const holds = summarizeLocalHolds(db, activeRoutes);
 				const status = local.availability.status();
 				const active = local.open(db) !== null;
@@ -102,9 +119,10 @@ export function createStewardService(deps: StewardDeps) {
 					(extraction?.count ?? 0) > 0 ||
 					(history?.count ?? 0) > 0 ||
 					(history?.hasRevisits ?? false) ||
-					uncheckedReview;
+					uncheckedReview ||
+					!!pending?.length;
 				const reason =
-					!extraction && !history && !review
+					!extraction && !history && !review && !memory
 						? "disabled"
 						: status.reason === "ready" && !active && local.busy(db)
 							? "foreground_busy"
@@ -118,6 +136,17 @@ export function createStewardService(deps: StewardDeps) {
 					extraction,
 					history,
 					uncheckedReview,
+					...(pending
+						? {
+								memoryReview: {
+									count: pending.length,
+									oldestAt:
+										oldest !== undefined && Number.isFinite(oldest)
+											? new Date(oldest).toISOString()
+											: null,
+								},
+							}
+						: {}),
 					holds,
 				};
 			});

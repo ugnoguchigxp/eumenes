@@ -223,6 +223,7 @@ export const curateWorld: StepDefinition = {
 	// World is long-term knowledge: it is written one unit at a time, like the long-term memory.
 	longTerm: true,
 	instructions,
+	schemaInPrompt: false,
 	outputSchema: () => curateWorldSchema,
 	prepare: (env, unit) => prepare(env, unit),
 	parse,

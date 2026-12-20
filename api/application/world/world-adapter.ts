@@ -14,6 +14,8 @@ import type {
 	ForgetView,
 } from "../../domains/world/contracts/view";
 import type { DomainAdapter } from "../../domains/tool-runtime";
+import type { ConversationService } from "../../domains/conversation";
+import type { Database } from "bun:sqlite";
 
 export const WORLD_ADAPTER_REF = "adapter:world@1";
 const STATUS = "query:world.status@1";
@@ -23,7 +25,19 @@ const STATUS_COMPACT = "query:world.status@2";
 const CLAIMS_PAGE = "query:world.claims-page@1";
 const DOCUMENTS_PAGE = "query:world.documents-page@1";
 const REVIEWS = "query:world.reviews@1";
+const REVIEWS_WITH_CONTEXT = "query:world.reviews@2";
+const REVIEW_CONTEXT = "query:world.review-context@1";
 const REVIEW = "world.review";
+const CONSOLIDATION_HISTORY = "query:world.consolidation-history@1";
+const UNDO_CONSOLIDATION = "world.undo-consolidation";
+const undoConsolidation = z.strictObject({
+	id: z.string().length(64),
+	expect: z.string().length(64),
+});
+const reviewContextQuery = z.strictObject({
+	key: z.string().regex(/^[a-f0-9]{64}\.[a-f0-9]{64}$/),
+	side: z.enum(["left", "right"]),
+});
 const claimPageQuery = z.strictObject({
 	pageIndex: z.number().int().min(0).max(100000).default(0),
 	pageSize: z.union([z.literal(10), z.literal(25), z.literal(50)]).default(10),
@@ -34,11 +48,17 @@ const claimPageQuery = z.strictObject({
 	desc: z.boolean().default(false),
 });
 
-/** What the World adapter reads; each is a public read operation of the World domain. */
+/** Public read operations wired into the World screen by the host. */
 export type WorldAdapterPorts = {
 	claims: Pick<WorldClaims, "status" | "list" | "detail" | "forgets">;
-	documents?: Pick<WorldDocuments, "pageInTransaction">;
+	documents?: Pick<
+		WorldDocuments,
+		| "pageInTransaction"
+		| "consolidationHistoryInTransaction"
+		| "undoConsolidationInTransaction"
+	>;
 	reviews?: WorldReviews;
+	sourceContext?: ConversationService["sourceContextInTransaction"];
 	/** Who the screen shows: bound by the host, never by a request. */
 	context: () => WorldClaimsContext;
 };
@@ -209,7 +229,10 @@ function reviewResult(
 	};
 }
 
-function showReviews(result: ReturnType<WorldReviews["listInTransaction"]>) {
+function showReviews(
+	result: ReturnType<WorldReviews["listInTransaction"]>,
+	withContext: boolean,
+) {
 	const display = (claim: (typeof result.items)[number]["left"]) =>
 		`${claim.target}　${claim.predicate}　${contentText(claim.value)}`;
 	const context = (claim: (typeof result.items)[number]["left"]) =>
@@ -228,6 +251,7 @@ function showReviews(result: ReturnType<WorldReviews["listInTransaction"]>) {
 			items: result.items.map((item) => ({
 				id: item.id,
 				expect: item.expect,
+				...(withContext ? { contextKey: `${item.id}.${item.expect}` } : {}),
 				classification:
 					item.classification === "duplicate" ? "重複の候補" : "矛盾の候補",
 				left: display(item.left),
@@ -246,6 +270,83 @@ function showReviews(result: ReturnType<WorldReviews["listInTransaction"]>) {
 	};
 }
 
+function showReviewContext(
+	tx: Database,
+	{ reviews, sourceContext, documents }: WorldAdapterPorts,
+	{ principal, scopeKeys }: WorldClaimsContext,
+	params: unknown,
+) {
+	const parsed = reviewContextQuery.safeParse(params);
+	if (!reviews || !sourceContext || scopeKeys.length !== 1 || !parsed.success)
+		return null;
+	const { key, side } = parsed.data;
+	const [id, expect] = key.split(".") as [string, string];
+	const candidate = reviews.candidateInTransaction(
+		tx,
+		{ principal, scopeKey: scopeKeys[0]! },
+		id,
+		expect,
+	);
+	const scope = { principal, scopeKey: scopeKeys[0]! };
+	const audit = candidate
+		? undefined
+		: documents
+				?.consolidationHistoryInTransaction(tx, scope)
+				.find(({ pair }) => pair.id === id && pair.preparedKey === expect);
+	const originals = candidate?.[side].originals ?? audit?.[side].evidence ?? [];
+	const sources = new Map<string, ReturnType<typeof sourceContext>>();
+	for (const { source } of originals) {
+		if (
+			source.namespace === "conversation" &&
+			source.kind === "message" &&
+			!sources.has(source.id)
+		)
+			sources.set(source.id, sourceContext(tx, source));
+	}
+	return {
+		revision: 0,
+		data: {
+			available: candidate !== null || audit !== undefined,
+			sources: Array.from(sources, ([messageId, context]) => ({
+				messageId,
+				context,
+			})),
+		},
+	};
+}
+
+function showConsolidationHistory(
+	db: Database,
+	ports: WorldAdapterPorts,
+	ctx: WorldClaimsContext,
+) {
+	const items =
+		ctx.scopeKeys.length === 1
+			? (ports.documents?.consolidationHistoryInTransaction(db, {
+					principal: ctx.principal,
+					scopeKey: ctx.scopeKeys[0]!,
+				}) ?? [])
+			: [];
+	return {
+		revision: 0,
+		data: {
+			items: items.map(
+				({ pair, left, right, mode, applied, representative }) => ({
+					id: pair.id,
+					expect: pair.preparedKey,
+					contextKey: `${pair.id}.${pair.preparedKey}`,
+					kind: pair.kind === "exact" ? "完全一致" : "同じ出来事の言い換え",
+					status:
+						mode === "preview" ? "試行" : applied ? "適用済み" : "確認待ち",
+					left: `${left.predicate}　${contentText(left.payload)}`,
+					right: `${right.predicate}　${contentText(right.payload)}`,
+					representative: representative.predicate,
+				}),
+			),
+		},
+	};
+}
+
 /** What the World adapter offers, without the domain (bundle checks, evaluation). View only: no operation. */
 export const describeWorldAdapter = () => ({
 	owner: "world",
@@ -257,6 +358,10 @@ export const describeWorldAdapter = () => ({
 			REVIEW,
 			{ inputSchemaRef: "schema:world-review-choice@1", effect: "write" },
 		],
+		[
+			UNDO_CONSOLIDATION,
+			{ inputSchemaRef: "schema:world-consolidation-undo@1", effect: "write" },
+		],
 	]),
 	queries: new Set([
 		STATUS,
@@ -266,6 +371,9 @@ export const describeWorldAdapter = () => ({
 		CLAIMS_PAGE,
 		DOCUMENTS_PAGE,
 		REVIEWS,
+		REVIEWS_WITH_CONTEXT,
+		REVIEW_CONTEXT,
+		CONSOLIDATION_HISTORY,
 	]),
 	inputAdapters: new Map(),
 	projections: new Set<string>(),
@@ -294,17 +402,29 @@ export function createWorldAdapter(
 			const ctx = port?.context();
 			if (
 				request.origin.kind !== "ui" ||
-				request.operationName !== REVIEW ||
 				!port?.reviews ||
 				ctx?.scopeKeys.length !== 1
 			)
 				throw new Error("capability_unavailable");
+			const scope = { principal: ctx.principal, scopeKey: ctx.scopeKeys[0]! };
+			if (request.operationName === UNDO_CONSOLIDATION && port.documents) {
+				const { id, expect } = undoConsolidation.parse(request.input);
+				return reviewResult(
+					request.requestId,
+					port.documents.undoConsolidationInTransaction(
+						tx,
+						scope,
+						id,
+						expect,
+						request.requestId,
+					),
+				);
+			}
+			if (request.operationName !== REVIEW)
+				throw new Error("capability_unavailable");
 			const receipt = port.reviews.reviewInTransaction(
 				tx,
-				{
-					principal: ctx.principal,
-					scopeKey: ctx.scopeKeys[0]!,
-				},
+				scope,
 				request.input,
 				request.requestId,
 			);
@@ -330,14 +450,20 @@ export function createWorldAdapter(
 			const ctx = ports.context();
 			switch (query) {
 				case REVIEWS:
+				case REVIEWS_WITH_CONTEXT:
 					return ports.reviews && ctx.scopeKeys.length === 1
 						? showReviews(
 								ports.reviews.listInTransaction(tx, {
 									principal: ctx.principal,
 									scopeKey: ctx.scopeKeys[0]!,
 								}),
+								query === REVIEWS_WITH_CONTEXT,
 							)
 						: null;
+				case REVIEW_CONTEXT:
+					return showReviewContext(tx, ports, ctx, params);
+				case CONSOLIDATION_HISTORY:
+					return showConsolidationHistory(tx, ports, ctx);
 				case STATUS_COMPACT: {
 					const status = ports.claims.status(ctx);
 					const online = status.enabled && status.usable && status.gateOpen;

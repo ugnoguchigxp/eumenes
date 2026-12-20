@@ -70,7 +70,9 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 12);
 	camera.position.z = 5;
 	const key = new DirectionalLight(0xffffff, 1.85);
-	scene.add(key, new HemisphereLight(0xd3e0fc, 0x8598bd, 1.15));
+	const hemi = new HemisphereLight(0xd3e0fc, 0x8598bd, 1.15);
+	const rim = new DirectionalLight(0x9ab8e8, 0.55);
+	scene.add(key, hemi, rim);
 	let lost = false;
 	let disposed = false;
 	let aspect = 1;
@@ -143,7 +145,7 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			showModel(ship, pose?.vessel ? 1 : 0);
 		}
 		if (!pose && !showing) return;
-		const { sun } = current.system;
+		const { sun, haze } = current.system;
 		const scale = passing(current);
 		const lit = pose?.main ?? { x: 0, y: 0 };
 		key.position.set(
@@ -152,6 +154,22 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			sun.depth,
 		);
 		key.color.setRGB(...sun.colour);
+		hemi.color.setRGB(
+			sun.colour[0] * 0.45 + haze.near[0] * 0.55,
+			sun.colour[1] * 0.45 + haze.near[1] * 0.55,
+			sun.colour[2] * 0.45 + haze.near[2] * 0.55,
+		);
+		hemi.groundColor.setRGB(
+			haze.far[0] * 0.72 + 0.14,
+			haze.far[1] * 0.72 + 0.14,
+			haze.far[2] * 0.72 + 0.18,
+		);
+		rim.position.set(-key.position.x, -key.position.y * 0.6, 2.2);
+		rim.color.setRGB(
+			haze.near[0] * 0.6 + sun.colour[0] * 0.4,
+			haze.near[1] * 0.6 + sun.colour[1] * 0.4,
+			haze.near[2] * 0.6 + sun.colour[2] * 0.4,
+		);
 		try {
 			renderer.render(scene, camera);
 		} catch {

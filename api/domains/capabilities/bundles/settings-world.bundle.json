@@ -291,7 +291,7 @@
 		{
 			"kind": "artifact",
 			"id": "settings.world",
-			"revision": 7,
+			"revision": 9,
 			"title": "World",
 			"variants": [
 				{
@@ -313,7 +313,7 @@
 							},
 							{
 								"label": "主張の点検",
-								"children": [4]
+								"children": [4, 5]
 							},
 							{
 								"label": "忘却の状況",
@@ -373,6 +373,20 @@
 								"presentation": "table",
 								"tableColumns": ["classification", "left", "right"],
 								"detailMode": "modal"
+							},
+							{
+								"view": "collection-workspace",
+								"source": "world-consolidations",
+								"title": "自動整理の履歴",
+								"presentation": "table",
+								"tableColumns": [
+									"status",
+									"kind",
+									"left",
+									"right",
+									"representative"
+								],
+								"detailMode": "modal"
 							}
 						],
 						"headerLayout": "inline"
@@ -410,11 +424,34 @@
 				{
 					"source": "world-reviews",
 					"adapterRef": "adapter:world@1",
-					"query": "query:world.reviews@1",
+					"query": "query:world.reviews@2",
+					"target": "none"
+				},
+				{
+					"source": "world-review-context",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.review-context@1",
+					"target": "none",
+					"paramsSchemaRef": "schema:world-review-context@1"
+				},
+				{
+					"source": "world-consolidations",
+					"adapterRef": "adapter:world@1",
+					"query": "query:world.consolidation-history@1",
 					"target": "none"
 				}
 			],
 			"actionBindings": [
+				{
+					"actionId": "undo-consolidation",
+					"eventAction": "world-undo-consolidation",
+					"source": "world-consolidations",
+					"inputSchemaRef": "schema:world-consolidation-undo@1",
+					"effect": "write",
+					"operationId": "world.undo-consolidation",
+					"label": "別々に保持",
+					"rowInput": { "id": "$row.id", "expect": "$row.expect" }
+				},
 				{
 					"actionId": "review-keep",
 					"eventAction": "world-review-keep",
@@ -465,6 +502,29 @@
 				}
 			],
 			"collections": [
+				{
+					"source": "world-consolidations",
+					"title": "自動整理の履歴",
+					"rowKey": "contextKey",
+					"rowsPath": "items",
+					"columns": [
+						{ "key": "status", "label": "状態", "format": "text" },
+						{ "key": "kind", "label": "判定", "format": "text" },
+						{ "key": "left", "label": "左の主張", "format": "text" },
+						{ "key": "right", "label": "右の主張", "format": "text" },
+						{
+							"key": "representative",
+							"label": "この組で選んだ代表",
+							"format": "text"
+						}
+					],
+					"rowActions": [
+						{
+							"actionId": "undo-consolidation",
+							"confirm": "この組の自動整理を止め、主張を別々に保持します。"
+						}
+					]
+				},
 				{
 					"source": "world-status",
 					"title": "Worldの状態",
@@ -632,7 +692,7 @@
 				{
 					"source": "world-reviews",
 					"title": "主張の点検",
-					"rowKey": "id",
+					"rowKey": "contextKey",
 					"rowsPath": "items",
 					"columns": [
 						{
@@ -687,6 +747,20 @@
 		}
 	],
 	"schemas": [
+		{
+			"kind": "schema",
+			"id": "world-consolidation-undo",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"properties": {
+					"id": { "type": "string", "minLength": 64, "maxLength": 64 },
+					"expect": { "type": "string", "minLength": 64, "maxLength": 64 }
+				},
+				"required": ["id", "expect"],
+				"additionalProperties": false
+			}
+		},
 		{
 			"kind": "schema",
 			"id": "world-claims-page",
@@ -780,6 +854,27 @@
 				"additionalProperties": false
 			},
 			"kind": "schema"
+		},
+		{
+			"kind": "schema",
+			"id": "world-review-context",
+			"revision": 1,
+			"schema": {
+				"type": "object",
+				"properties": {
+					"key": {
+						"type": "string",
+						"minLength": 129,
+						"maxLength": 129
+					},
+					"side": {
+						"type": "string",
+						"enum": ["left", "right"]
+					}
+				},
+				"required": ["key", "side"],
+				"additionalProperties": false
+			}
 		}
 	]
 }

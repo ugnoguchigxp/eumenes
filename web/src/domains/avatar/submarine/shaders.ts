@@ -1,84 +1,9 @@
 import { groundGlsl } from "./ground";
 import { noiseGlsl } from "./noise";
+import { GLASS, water } from "./water-glsl";
 import { wearGlsl } from "./wear";
 
-/** The window's glass stands this far in front of the eye: the water line runs across it. */
-export const GLASS = 0.5;
-
-/**
- * What every lit thing under the water shares: the light that comes down from the surface and
- * fades with depth, the boat's lamps, the sight's own lights, the water line on the glass while
- * the boat breaks the surface, and the fog of the water.
- */
-const water = /* glsl */ `
-uniform vec3 uEye;
-uniform vec3 uForward;
-uniform vec3 uRight;
-uniform float uTime;
-uniform vec3 uWater;
-uniform vec3 uSun;
-uniform vec3 uAmbient;
-uniform vec3 uAbsorb;
-uniform float uVisibility;
-uniform float uLamps;
-uniform vec3 uLampColour;
-uniform float uCaustics;
-uniform vec4 uLights[4];
-uniform vec3 uLightColours[4];
-uniform float uBreach;
-uniform float uLevel;
-
-/** Above zero where a point is seen through the part of the glass above the water line. */
-float aboveLine(vec3 offset) {
-	float f = dot(offset, uForward);
-	if (f <= 1e-4) return -1.0;
-	vec3 g = offset * (${GLASS.toFixed(2)} / f);
-	float s = dot(g, uRight);
-	float level = uLevel + 0.05 * sin(s * 7.0 + uTime * 1.6) + 0.025 * sin(s * 15.0 - uTime * 2.4);
-	return uEye.y + g.y - level;
-}
-
-/** A moving net of light, as the surface's waves focus the sun on the floor. */
-float caustic(vec2 p, float t) {
-	vec2 q = p * 0.55;
-	float a = abs(sin(q.x + sin(q.y * 1.3 + t * 0.7) * 1.2 + t * 0.4));
-	float b = abs(sin(q.y * 1.1 + sin(q.x * 0.9 - t * 0.6) * 1.3 - t * 0.3));
-	float c = abs(sin((q.x + q.y) * 0.8 + t * 0.5));
-	float n = (1.0 - a) * (1.0 - b) + (1.0 - c) * 0.35;
-	return pow(clamp(n, 0.0, 1.0), 3.0) * 1.8;
-}
-
-vec3 lightWater(vec3 albedo, vec3 n, vec3 world, vec3 emit) {
-	vec3 offset = world - uEye;
-	float d = length(offset);
-	// Sunlight falls from above, less of it the deeper the point lies than the eye.
-	vec3 sun = uSun * clamp(exp(uAbsorb * (world.y - uEye.y)), vec3(0.0), vec3(2.5));
-	float facing = max(n.y, 0.0) * 0.75 + 0.25;
-	float glints = uCaustics > 0.0 ? caustic(world.xz, uTime) * uCaustics * smoothstep(0.2, 0.9, n.y) : 0.0;
-	vec3 light = uAmbient + sun * facing * (1.0 + glints);
-	// The lamps: a cone ahead of the boat, weaker with distance.
-	if (uLamps > 0.0) {
-		vec3 dir = -offset / max(d, 1e-3);
-		float cone = smoothstep(0.5, 0.9, dot(-dir, uForward));
-		float fall = 1.0 / (1.0 + 0.0016 * d * d);
-		light += uLampColour * uLamps * cone * fall * (max(dot(n, dir), 0.0) * 0.8 + 0.2) * 1.6;
-	}
-	for (int i = 0; i < 4; i++) {
-		vec4 l = uLights[i];
-		if (l.w <= 0.0) continue;
-		vec3 to = l.xyz - world;
-		float r = length(to);
-		float fall = max(0.0, 1.0 - r / l.w);
-		light += uLightColours[i] * pow(fall, 1.5) * (max(dot(n, to / max(r, 1e-3)), 0.0) * 0.7 + 0.3) * 1.4;
-	}
-	vec3 colour = albedo * light;
-	float fog = 1.0 - exp(-d * 2.3 / uVisibility);
-	colour = mix(colour, uWater, fog);
-	// Lit things are seen from farther than lit-upon ones.
-	colour += emit * exp(-d * 0.8 / uVisibility);
-	return min(colour, vec3(0.86));
-}
-`;
+export { GLASS };
 
 const fullVertex = /* glsl */ `
 varying vec2 vNdc;
@@ -167,9 +92,13 @@ vec3 waves(vec2 p, float footprint) {
 
 vec3 airView(vec3 dir) {
 	float azimuth = atan(dir.z, dir.x);
-	// Islands on the horizon, and maybe a lighthouse on one of them.
-	float profile = max(0.0, noise2(vec2(azimuth * 3.0 + uIsland.y, 0.5), 91u) - 0.5) * 0.08;
-	profile += max(0.0, noise2(vec2(azimuth * 11.0 + uIsland.y, 4.5), 92u) - 0.6) * 0.02 * step(0.001, profile);
+	// Out on the open ocean land is rare: on a few surfacings one island or stretch of coast far
+	// off, over part of the horizon only (uIsland.w its half width; 0, none), maybe with a
+	// lighthouse in the middle of it, and sea birds only near it.
+	float along = atan(sin(azimuth - uIsland.x), cos(azimuth - uIsland.x));
+	float stretch = uIsland.w > 0.0 ? 1.0 - smoothstep(uIsland.w * 0.45, uIsland.w, abs(along)) : 0.0;
+	float profile = stretch * (0.004 + max(0.0, noise2(vec2(along * 3.0 + uIsland.y, 0.5), 91u) - 0.3) * 0.07);
+	profile += max(0.0, noise2(vec2(along * 11.0 + uIsland.y, 4.5), 92u) - 0.6) * 0.02 * stretch;
 	float elevation = asin(clamp(dir.y, -1.0, 1.0));
 	if (dir.y >= 0.0) {
 		vec3 c = skyAt(dir);
@@ -177,20 +106,22 @@ vec3 airView(vec3 dir) {
 			vec3 land = mix(vec3(0.2, 0.25, 0.22), uHorizon, 0.55) * (0.4 + 0.6 * (1.0 - uNight));
 			c = land;
 		}
-		float off = abs(atan(sin(azimuth - uIsland.x), cos(azimuth - uIsland.x)));
-		if (uIsland.z > 0.5) {
-			float baseAt = max(0.0, noise2(vec2(uIsland.x * 3.0 + uIsland.y, 0.5), 91u) - 0.5) * 0.08;
+		float off = abs(along);
+		if (uIsland.z > 0.5 && uIsland.w > 0.0) {
+			float baseAt = 0.004 + max(0.0, noise2(vec2(uIsland.y, 0.5), 91u) - 0.3) * 0.07
+				+ max(0.0, noise2(vec2(uIsland.y, 4.5), 92u) - 0.6) * 0.02;
 			if (off < 0.0016 && elevation < baseAt + 0.011)
 				c = mix(vec3(0.8, 0.78, 0.74), uHorizon, 0.35) * (0.35 + 0.65 * (1.0 - uNight));
 			float lampD = length(vec2(off, elevation - baseAt - 0.012));
 			c += vec3(1.0, 0.86, 0.6) * exp(-lampD * lampD / 0.000004) * 0.6 * uNight;
 			c += vec3(1.0, 0.86, 0.6) * exp(-lampD / 0.01) * 0.06 * uNight;
 		}
-		// Sea birds by day: small dark V shapes, slowly crossing.
-		if (uNight < 0.5) {
+		// Sea birds by day, only where land is in sight: small dark V shapes, slowly crossing.
+		if (uNight < 0.5 && uIsland.w > 0.0) {
 			for (int i = 0; i < 4; i++) {
 				float k = float(i);
-				float az = uBirds.x + k * 0.21 + uTime * (0.006 + k * 0.002);
+				// They wheel about over the land, never far out from it.
+				float az = uBirds.x + (k - 1.5) * 0.06 + sin(uTime * (0.02 + k * 0.004) + k * 1.7) * 0.1;
 				float el = 0.09 + 0.03 * sin(uTime * 0.11 + k * 2.0) + k * 0.012;
 				vec2 q = vec2(atan(sin(azimuth - az), cos(azimuth - az)), elevation - el) / 0.012;
 				float flap = sin(uTime * (5.0 + k) + k) * 0.35;
@@ -209,7 +140,7 @@ vec3 airView(vec3 dir) {
 				c = mix(c, vec3(0.78, 0.8, 0.82), puff * (1.0 - age) * 0.7 * uSpout.w);
 			}
 		}
-		return min(c, vec3(0.9));
+		return max(c, vec3(0.0));
 	}
 	// The sea: waves that take the sky's colour, glitter where the sun is, and haze far off.
 	float t = uSeaHeight / max(-dir.y, 1e-4);
@@ -227,16 +158,23 @@ vec3 airView(vec3 dir) {
 	float crest = smoothstep(0.0, 0.3, w.x) * (1.0 - fres);
 	body += vec3(0.06, 0.18, 0.16) * crest * day * smoothstep(0.0, 0.2, -dir.y + 0.1);
 	vec3 c = mix(body, skyAt(r) * 0.92, fres * 0.85);
-	// The sun's path: a bright core, and glitter off the small waves round it.
+	// The sun's path: a bright core and smooth capillary-wave micro-facet sparkle damped near horizon.
 	float sun = max(dot(r, uSunDir), 0.0);
-	float glitter = step(0.72, noise2(p * 2.3 + vec2(uTime * 0.9, -uTime * 0.6), 77u));
-	c += uSunColour * (pow(sun, 400.0) * 0.55 + pow(sun, 40.0) * glitter * 0.22) * (1.0 - uNight);
+	float capFade = 1.0 - smoothstep(0.08, 0.45, footprint);
+	vec2 capGrad = vec2(
+		noise2(p * 3.7 + vec2(uTime * 0.75, -uTime * 0.45), 77u) - 0.5,
+		noise2(p * 4.3 + vec2(-uTime * 0.6, uTime * 0.8), 79u) - 0.5
+	) * 0.24 * capFade;
+	vec3 nCap = normalize(n + vec3(capGrad.x, 0.0, capGrad.y));
+	vec3 halfVec = normalize(uSunDir - dir);
+	float micro = pow(max(dot(nCap, halfVec), 0.0), 180.0) * 0.95;
+	c += uSunColour * (pow(sun, 360.0) * 0.72 + micro * (0.35 + 0.65 * pow(sun, 12.0))) * (1.0 - uNight);
 	// White caps here and there on the highest crests, near enough to see.
 	float caps = smoothstep(0.86, 0.95, noise2(p * 1.6 + vec2(uTime * 0.3, 0.0), 78u)) * smoothstep(0.05, 0.25, w.x);
 	c = mix(c, vec3(0.74, 0.77, 0.78) * day, caps * 0.45 * exp(-t * 0.02));
 	// Haze toward the horizon.
 	c = mix(c, uHorizon * 0.9, (1.0 - smoothstep(0.0, 0.06, -dir.y)) * 0.75);
-	return min(c, vec3(0.86));
+	return max(c, vec3(0.0));
 }
 
 vec3 waterView(vec3 dir) {
@@ -267,10 +205,10 @@ vec3 waterView(vec3 dir) {
 		float shaft = pow(smoothstep(0.5, 0.95, band * 0.7 + thin * 0.3), 2.0) * smoothstep(-0.6, 0.5, toward) * (1.0 - smoothstep(0.9, 1.0, toward));
 		c += uUp * shaft * uShafts * 0.4;
 	}
-	// The lamps' beam in the water, and the glow of the sight's lights seen from far.
+	// Volumetric searchlight beams slice through open water, matching geometry in lightWater().
 	if (uLamps > 0.0) {
-		float a = max(dot(dir, uForward), 0.0);
-		c += uLampColour * uLamps * (pow(a, 14.0) * 0.05 + pow(a, 3.0) * 0.012);
+		c += spotBeam(dir, 68.0);
+		c += uLampColour * uLamps * 0.01;
 	}
 	for (int i = 0; i < 4; i++) {
 		vec4 l = uLights[i];
@@ -279,9 +217,9 @@ vec3 waterView(vec3 dir) {
 		float d = length(to);
 		float a = max(dot(dir, to / max(d, 1e-3)), 0.0);
 		float reach = exp(-d * 0.9 / uVisibility) * (l.w / 60.0);
-		c += uLightColours[i] * (pow(a, 160.0) * 0.5 + pow(a, 14.0) * 0.16) * reach;
+		c += uLightColours[i] * (pow(a, 160.0) * 0.65 + pow(a, 14.0) * 0.18) * reach;
 	}
-	return min(c, vec3(0.8));
+	return max(c, vec3(0.0));
 }
 
 void main() {
@@ -482,6 +420,9 @@ void main() {
 	vec3 emit = vEmit * glow * mask * pulse;
 	float wear = vGlow.w;
 	vec3 albedo = wear > 1.0 ? rotted(vColour, n, wear - 1.0) : wear > 0.0 ? rusted(vColour, n, wear) : vColour;
+	// Subtle downward-facing & base-contact crevice AO grounds corals and sunken structures.
+	float creviceAo = mix(0.72, 1.0, smoothstep(-0.3, 0.5, n.y)) * mix(0.78, 1.0, smoothstep(0.0, 1.2, vLocal.y));
+	albedo *= mix(1.0, creviceAo, 1.0 - min(glow, 1.0));
 	vec3 colour = lightWater(albedo, n, vWorld, emit);
 	if (uGlass > 0.5) {
 		// The glass of a dome: mostly clear, catching light at its rim.
@@ -691,7 +632,7 @@ void main() {
 		float shown = kind == 0 ? step(aSeed.w, uSnow) : kind == 1 ? step(aSeed.w, uGlow) : step(aSeed.w, uPlankton);
 		if (kind == 0) {
 			size = 0.035 + aSeed.w * 0.04;
-			float lit = 0.25 + uLamps * smoothstep(0.6, 0.95, dot(normalize(rel), uForward)) * 2.0 / (1.0 + dot(rel, rel) * 0.01);
+			float lit = 0.25 + uLamps * (spotOn(normalize(rel)) * 2.0 / (1.0 + dot(rel, rel) * 0.004) + 1.2 / (1.0 + dot(rel, rel) * 0.08));
 			colour = vec4(mix(uWater * 2.0, vec3(0.8, 0.78, 0.72), min(1.0, lit)), 0.55 * shown);
 		} else {
 			// A slow swell and fade, nine seconds or so: nothing blinks.
@@ -744,7 +685,7 @@ void main() {
 	vec2 q = gl_PointCoord * 2.0 - 1.0;
 	float r = dot(q, q);
 	if (r > 1.0) discard;
-	gl_FragColor = vec4(min(vColour.rgb, vec3(0.85)), vColour.a * (1.0 - r));
+	gl_FragColor = vec4(max(vColour.rgb, vec3(0.0)), vColour.a * (1.0 - r));
 }
 `,
 };

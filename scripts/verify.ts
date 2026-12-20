@@ -37,6 +37,7 @@ import {
 	formatFindings,
 	lintFindings,
 	partition,
+	runTool,
 	sizeBudgetFindings,
 	sqlBoundaryFindings,
 	typecheckFindings,
@@ -155,19 +156,10 @@ export function verificationPlan(
 				return { warnings: outside.map((finding) => finding.text) };
 			},
 		});
-	/** Runs a tool over the repository; a failure with no recognized finding fails as a whole. */
 	const tool =
 		(args: string[], parse: (output: string, exitCode: number) => Finding[]) =>
-		(): Finding[] => {
-			const result = Bun.spawnSync([process.execPath, ...args], { cwd: root });
-			const output = `${result.stdout.toString()}${result.stderr.toString()}`;
-			const findings = parse(output, result.exitCode);
-			if (result.exitCode === 0 || findings.length) return findings;
-			const tail = output.trim().split("\n").slice(-20).join("\n");
-			return [
-				{ text: `${args.join(" ")} failed (${result.exitCode})\n${tail}` },
-			];
-		};
+		() =>
+			runTool(root, args, parse, 20);
 	plan.push({
 		name: "inventory",
 		action() {

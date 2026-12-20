@@ -1,11 +1,15 @@
 import type { Database } from "bun:sqlite";
 import type { ProjectionEntry, ScopeRef } from "eumenes-world-model";
 import { listEntities } from "eumenes-world-model/sqlite";
+import { sha256Hex } from "../../../infrastructure/digest";
+import type { ConsolidationContext } from "../contracts/consolidation";
 import {
 	reviewRows,
+	reviewRow,
 	saveReview,
 	readReviewReceipt,
 	saveReviewReceipt,
+	type ReviewRow,
 } from "../repository/reviews";
 import {
 	setExcluded,
@@ -69,7 +73,186 @@ export type ReviewOptions = {
 	maxPairs?: number;
 	skipPairs?: ReadonlySet<string>;
 	holdOversize?: (key: string) => void;
+	route?: string;
 };
+
+type Catalog = NonNullable<ReturnType<typeof reviewCatalog>>;
+function classifyPair(
+	world: WorldService | undefined,
+	purpose: string,
+	db: Database,
+	scope: ScopeRef,
+	view: Catalog,
+	left: string,
+	right: string,
+	route: string,
+) {
+	const raw = view.pair(left, right);
+	if (!raw) return null;
+	const consolidation =
+		world?.consolidation.prepare(
+			db,
+			scope,
+			purpose,
+			raw.left.assertion,
+			raw.right.assertion,
+			route,
+		) ?? null;
+	return {
+		...raw,
+		fingerprint: consolidation
+			? consolidatedReviewFingerprint(raw.id, consolidation.pair.preparedKey)
+			: raw.fingerprint,
+		consolidation,
+	};
+}
+const consolidatedReviewFingerprint = (id: string, key: string) =>
+	sha256Hex(JSON.stringify([id, key]));
+type ReviewPair = NonNullable<ReturnType<typeof classifyPair>>;
+
+type ReviewExecution = {
+	scope: ScopeRef;
+	pairs: Map<string, ReviewPair>;
+	pairKeys: readonly string[];
+	route: string;
+};
+function createReviewExecution(
+	world: WorldService | undefined,
+	purpose: string,
+	catalog: (db: Database, scope: ScopeRef) => Catalog | null,
+	currentRoute: () => string,
+	exactPairs: (
+		db: Database,
+		scope: ScopeRef,
+		route: string,
+	) => Iterable<{ pair: ReviewPair }>,
+	dirty: () => void,
+) {
+	function adopt(
+		db: Database,
+		prepared: ReviewExecution,
+		output: ReviewOutput,
+		route = currentRoute(),
+		countApplied?: (count: number) => void,
+	) {
+		const { scope, pairs } = prepared;
+		const view = catalog(db, scope);
+		if (!view || prepared.route !== route) return "stale";
+		const seen = new Set<string>();
+		if (output.pairs.length !== pairs.size) return "invalid";
+		for (const { ref } of output.pairs) {
+			const pair = pairs.get(ref);
+			if (!pair || seen.has(ref)) return "invalid";
+			seen.add(ref);
+		}
+		dirty();
+		let applied = 0;
+		let replayed = false;
+		for (const result of output.pairs) {
+			const saved = pairs.get(result.ref)!;
+			const pair = classifyPair(
+				world,
+				purpose,
+				db,
+				scope,
+				view,
+				saved.leftId,
+				saved.rightId,
+				route,
+			);
+			if (
+				!pair ||
+				saved.fingerprint !== pair.fingerprint ||
+				!readVerifiedMaterial(world, purpose, db, scope, pair.left) ||
+				!readVerifiedMaterial(world, purpose, db, scope, pair.right)
+			)
+				continue;
+			const { id, leftId, rightId, fingerprint } = pair;
+			if (reviewRow(db, scope, id)?.fingerprint === fingerprint) {
+				replayed = true;
+				continue;
+			}
+			if (
+				saved.consolidation?.membershipKey !== pair.consolidation?.membershipKey
+			)
+				continue;
+			const consolidated =
+				world &&
+				saved.consolidation &&
+				result.classification === "duplicate" &&
+				result.consolidation &&
+				world.consolidation.adopt(
+					db,
+					scope,
+					purpose,
+					saved.consolidation,
+					pair.left.assertion,
+					pair.right.assertion,
+					route,
+					result.consolidation,
+				);
+			saveReview(db, scope, {
+				id,
+				leftId,
+				rightId,
+				fingerprint,
+				classification: result.classification,
+				reviewed:
+					consolidated &&
+					world?.consolidation.mode(db, scope).mode === "semantic"
+						? 1
+						: 0,
+			});
+			applied++;
+		}
+		countApplied?.(applied);
+		return applied || replayed ? "applied" : "stale";
+	}
+
+	function applyExact(db: Database, scope: ScopeRef) {
+		if (!world) return;
+		const route = currentRoute();
+		let n = 0;
+		for (const { pair } of exactPairs(db, scope, route)) {
+			if (n++ >= MAX_REVIEW_PAIRS) break;
+			const verified = world.consolidation.prepare(
+				db,
+				scope,
+				purpose,
+				pair.left.assertion,
+				pair.right.assertion,
+				route,
+			);
+			if (
+				!verified ||
+				!world.consolidation.adopt(
+					db,
+					scope,
+					purpose,
+					verified,
+					pair.left.assertion,
+					pair.right.assertion,
+					route,
+				)
+			)
+				continue;
+			saveReview(db, scope, {
+				id: pair.id,
+				leftId: pair.leftId,
+				rightId: pair.rightId,
+				fingerprint: consolidatedReviewFingerprint(
+					pair.id,
+					verified.pair.preparedKey,
+				),
+				classification: "duplicate",
+				reviewed:
+					world.consolidation.mode(db, scope).mode === "preview" ? 0 : 1,
+			});
+		}
+	}
+
+	return { adopt, applyExact };
+}
 
 export function createWorldReviews(
 	world?: WorldService,
@@ -81,8 +264,8 @@ export function createWorldReviews(
 		ids: readonly string[],
 	) => ReadonlySet<string> = () => new Set();
 	let sourceVersion: ((db: Database) => string) | undefined;
+	let currentRoute = () => "";
 	let lastCleanSignature: string | null = null;
-
 	function cleanSignature(
 		db: Database,
 		scope: ScopeRef,
@@ -103,6 +286,7 @@ export function createWorldReviews(
 			world.restoreEpoch(db),
 			world.mutationVersion(),
 			workingSetMutationVersion(),
+			currentRoute(),
 			sourceVersion?.(db),
 			Math.floor(Date.now() / 60_000),
 			skip,
@@ -117,12 +301,24 @@ export function createWorldReviews(
 
 	const catalog = (db: Database, scope: ScopeRef) =>
 		world ? reviewCatalog(db, scope, world, purpose, targets(), blocked) : null;
+	const pairOf = (
+		db: Database,
+		scope: ScopeRef,
+		view: Catalog,
+		left: string,
+		right: string,
+		route = currentRoute(),
+	) => classifyPair(world, purpose, db, scope, view, left, right, route);
 
 	function* unchecked(
 		db: Database,
 		scope: ScopeRef,
 		skipPairs?: ReadonlySet<string>,
+		route = currentRoute(),
+		onlyExact = false,
 	) {
+		if (onlyExact && world?.consolidation.mode(db, scope).mode === "off")
+			return;
 		const view = catalog(db, scope);
 		if (!view) return;
 		const checked = new Map(reviewRows(db, scope).map((row) => [row.id, row]));
@@ -140,9 +336,12 @@ export function createWorldReviews(
 			const [left, right] = a.id.localeCompare(b.id) < 0 ? [a, b] : [b, a];
 			if (!offered.has(left.subjectId) && !offered.has(right.subjectId))
 				continue;
-			const pair = view.pair(left.id, right.id);
+			if (world?.consolidation.isSeparate(db, scope, left.id, right.id))
+				continue;
+			const pair = pairOf(db, scope, view, left.id, right.id, route);
 			if (!pair || checked.get(pair.id)?.fingerprint === pair.fingerprint)
 				continue;
+			if ((pair.consolidation?.pair.kind === "exact") !== onlyExact) continue;
 			const pairKey = `${pair.id}:${pair.fingerprint}`;
 			if (skipPairs?.has(pairKey)) continue;
 			const leftMaterial = readMaterial(pair.left);
@@ -150,15 +349,16 @@ export function createWorldReviews(
 			const rightMaterial = readMaterial(pair.right);
 			if (!rightMaterial) continue;
 			const cost = Buffer.byteLength(
-				JSON.stringify({ ref: "p6", left: leftMaterial, right: rightMaterial }),
+				JSON.stringify({
+					ref: "p6",
+					left: leftMaterial,
+					right: rightMaterial,
+					context: pair.consolidation?.contexts,
+				}),
 			);
 			yield { pair, pairKey, leftMaterial, rightMaterial, cost };
 		}
 	}
-
-	type ReviewPair = NonNullable<
-		ReturnType<NonNullable<ReturnType<typeof catalog>>["pair"]>
-	>;
 
 	function prepare(db: Database, scope: ScopeRef, options?: ReviewOptions) {
 		const maxPairs = Math.max(
@@ -167,10 +367,12 @@ export function createWorldReviews(
 		);
 		const pairs = new Map<string, ReviewPair>();
 		const pairKeys: string[] = [];
+		const route = options?.route ?? currentRoute();
 		const data: Array<{
 			ref: string;
 			left: NonNullable<ReturnType<typeof verifiedMaterial>>;
 			right: NonNullable<ReturnType<typeof verifiedMaterial>>;
+			context?: [ConsolidationContext[], ConsolidationContext[]];
 		}> = [];
 		let bytes = 0;
 		for (const {
@@ -179,7 +381,7 @@ export function createWorldReviews(
 			leftMaterial,
 			rightMaterial,
 			cost,
-		} of unchecked(db, scope, options?.skipPairs)) {
+		} of unchecked(db, scope, options?.skipPairs, route)) {
 			if (cost > MAX_REVIEW_BYTES) {
 				options?.holdOversize?.(pairKey);
 				continue;
@@ -189,48 +391,38 @@ export function createWorldReviews(
 			bytes += cost;
 			pairs.set(ref, pair);
 			pairKeys.push(pairKey);
-			data.push({ ref, left: leftMaterial, right: rightMaterial });
-			if (pairs.size === maxPairs) return { scope, pairs, pairKeys, data };
+			data.push({
+				ref,
+				left: leftMaterial,
+				right: rightMaterial,
+				...(pair.consolidation ? { context: pair.consolidation.contexts } : {}),
+			});
+			if (pairs.size === maxPairs) break;
 		}
-		return pairs.size ? { scope, pairs, pairKeys, data } : null;
+		return pairs.size ? { scope, pairs, pairKeys, data, route } : null;
 	}
 
-	function adopt(
+	function currentCandidate(
 		db: Database,
-		prepared: NonNullable<ReturnType<typeof prepare>>,
-		output: ReviewOutput,
+		scope: ScopeRef,
+		view: NonNullable<ReturnType<typeof catalog>>,
+		row: ReviewRow,
 	) {
-		const { scope, pairs } = prepared;
-		const view = catalog(db, scope);
-		if (!view) return "stale";
-		const seen = new Set<string>();
-		if (output.pairs.length !== pairs.size) return "invalid";
-		for (const { ref } of output.pairs) {
-			const pair = pairs.get(ref);
-			if (!pair || seen.has(ref)) return "invalid";
-			seen.add(ref);
-			const current = view.pair(pair.leftId, pair.rightId);
-			if (
-				!current ||
-				pair.fingerprint !== current.fingerprint ||
-				!verifiedMaterial(db, scope, current.left) ||
-				!verifiedMaterial(db, scope, current.right)
-			)
-				return "stale";
-		}
-		lastCleanSignature = null;
-		for (const result of output.pairs) {
-			const { id, leftId, rightId, fingerprint } = pairs.get(result.ref)!;
-			saveReview(db, scope, {
-				id,
-				leftId,
-				rightId,
-				fingerprint,
-				classification: result.classification,
-				reviewed: 0,
-			});
-		}
-		return "applied";
+		if (row.reviewed || !["duplicate", "conflict"].includes(row.classification))
+			return null;
+		const pair = pairOf(db, scope, view, row.leftId, row.rightId);
+		if (!pair || pair.fingerprint !== row.fingerprint) return null;
+		const left = verifiedMaterial(db, scope, pair.left);
+		const right = verifiedMaterial(db, scope, pair.right);
+		return left && right
+			? {
+					id: row.id,
+					expect: row.fingerprint,
+					classification: row.classification,
+					left,
+					right,
+				}
+			: null;
 	}
 
 	return {
@@ -238,13 +430,27 @@ export function createWorldReviews(
 			next: () => readonly string[],
 			exclude?: typeof blocked,
 			nextSourceVersion?: (db: Database) => string,
+			nextRoute?: () => string,
 		) {
 			targets = next;
 			if (exclude) blocked = exclude;
 			if (nextSourceVersion) sourceVersion = nextSourceVersion;
+			if (nextRoute) currentRoute = nextRoute;
 			lastCleanSignature = null;
 		},
 		prepare,
+		hasExact: (db: Database, scope: ScopeRef) =>
+			!unchecked(db, scope, undefined, currentRoute(), true).next().done,
+		...createReviewExecution(
+			world,
+			purpose,
+			catalog,
+			() => currentRoute(),
+			(db, scope, route) => unchecked(db, scope, undefined, route, true),
+			() => {
+				lastCleanSignature = null;
+			},
+		),
 		hasUnchecked(
 			db: Database,
 			scope: ScopeRef,
@@ -257,7 +463,6 @@ export function createWorldReviews(
 			lastCleanSignature = hasAny ? null : signature;
 			return hasAny;
 		},
-		adopt,
 		listSubjectsInTransaction(db: Database, scope: ScopeRef, search = "") {
 			if (!world || !world.statusInTransaction(db, scope).usable) return [];
 			const result = listEntities(db, {
@@ -285,30 +490,24 @@ export function createWorldReviews(
 			const view = catalog(db, scope);
 			if (!view) return { items: [], complete: false };
 			const items = reviewRows(db, scope).flatMap((row) => {
-				if (
-					row.reviewed ||
-					!["duplicate", "conflict"].includes(row.classification)
-				)
-					return [];
-				const pair = view.pair(row.leftId, row.rightId);
-				if (!pair || pair.fingerprint !== row.fingerprint) return [];
-				const left = verifiedMaterial(db, scope, pair.left);
-				const right = verifiedMaterial(db, scope, pair.right);
-				if (!left || !right) return [];
-				return [
-					{
-						id: row.id,
-						expect: row.fingerprint,
-						classification: row.classification,
-						left,
-						right,
-					},
-				];
+				const candidate = currentCandidate(db, scope, view, row);
+				return candidate ? [candidate] : [];
 			});
 			return {
 				items,
 				complete: view.complete && !indexCandidates(view.entries).narrowed,
 			};
+		},
+		candidateInTransaction(
+			db: Database,
+			scope: ScopeRef,
+			id: string,
+			expect: string,
+		) {
+			const row = reviewRow(db, scope, id);
+			if (!row || row.fingerprint !== expect) return null;
+			const view = catalog(db, scope);
+			return view ? currentCandidate(db, scope, view, row) : null;
 		},
 		receiptInTransaction: readReviewReceipt,
 		reviewInTransaction(
@@ -318,11 +517,10 @@ export function createWorldReviews(
 			operation?: string,
 		) {
 			const { id, expect, choice } = reviewChoice.parse(input);
-			const row = reviewRows(db, scope).find(
-				(candidate) => candidate.id === id,
-			);
+			const row = reviewRow(db, scope, id);
 			const view = catalog(db, scope);
-			const pair = row && view?.pair(row.leftId, row.rightId);
+			const pair =
+				row && view && pairOf(db, scope, view, row.leftId, row.rightId);
 			if (
 				!row ||
 				row.reviewed ||
@@ -335,8 +533,10 @@ export function createWorldReviews(
 			)
 				throw new Error("maintenance_conflict");
 			lastCleanSignature = null;
-			if (choice === "keep") saveReview(db, scope, { ...row, reviewed: 1 });
-			else {
+			if (choice === "keep") {
+				world?.consolidation.keepSeparate(db, scope, row.leftId, row.rightId);
+				saveReview(db, scope, { ...row, reviewed: 1 });
+			} else {
 				const selected = pair[choice];
 				setExcluded(
 					db,

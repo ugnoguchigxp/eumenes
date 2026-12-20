@@ -102,7 +102,10 @@ test("the World review shows both sources and requires confirmation before sendi
 }) => {
 	await renderFixture(page);
 	await page.getByRole("tab", { name: "主張の点検" }).click();
-	await page.getByRole("button", { name: /の詳細/ }).click();
+	await page
+		.getByRole("table", { name: "主張の点検" })
+		.getByRole("button", { name: /の詳細/ })
+		.click();
 	const detail = page.getByRole("dialog", { name: "主張の点検の詳細" });
 	await expect(
 		detail.getByText("受付中であると本人が報告した。"),
@@ -115,6 +118,24 @@ test("the World review shows both sources and requires confirmation before sendi
 	await expect(page.locator("body")).toHaveAttribute(
 		"data-review-action",
 		/review-left/,
+	);
+});
+
+test("the automatic consolidation history offers an explicit undo through its registered action", async ({
+	page,
+}) => {
+	await renderFixture(page);
+	await page.getByRole("tab", { name: "主張の点検" }).click();
+	const history = page.getByRole("table", { name: "自動整理の履歴" });
+	await expect(
+		history.getByText("適用済み", { exact: true }).first(),
+	).toBeVisible();
+	await history.getByRole("button", { name: /^別々に保持/ }).click();
+	await expect(page.locator("body")).not.toHaveAttribute("data-review-action");
+	await page.getByRole("button", { name: "実行する" }).click();
+	await expect(page.locator("body")).toHaveAttribute(
+		"data-review-action",
+		/undo-consolidation/,
 	);
 });
 
