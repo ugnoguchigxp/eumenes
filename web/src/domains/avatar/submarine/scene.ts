@@ -397,8 +397,8 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			glassUniforms.uTime.value = time;
 			glassUniforms.uDrops.value =
 				air && sinceBreach > 0 ? Math.max(0, 1 - (sinceBreach - 3) / 16) : 0;
-			const bloomStrength = air ? 0.14 : 0.22 + 0.26 * optics.lamps;
-			const bloomThreshold = air ? 0.78 : 0.62;
+			const bloomStrength = air ? 0.24 : 0.35 + 0.32 * optics.lamps;
+			const bloomThreshold = air ? 0.82 : 0.56;
 			post.render(
 				() => {
 					renderer.render(scene, camera);

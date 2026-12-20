@@ -39,8 +39,8 @@ export function createWeather(renderer: WebGLRenderer, glass = true) {
 				(1 - light.cloud) *
 				(1 - light.night) *
 				Math.max(0, 1 - Math.abs(light.sun[1] - 0.15) * 3);
-			const bloomStrength = 0.14 + 0.34 * light.night + 0.1 * golden;
-			const bloomThreshold = 0.76 - 0.14 * light.night;
+			const bloomStrength = 0.22 + 0.48 * light.night + 0.18 * golden;
+			const bloomThreshold = 0.84 - 0.26 * light.night;
 			post.render(
 				() => {
 					renderer.autoClear = true;

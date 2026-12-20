@@ -38,8 +38,10 @@ varying vec2 vUv;
 vec3 pickBright(vec3 c) {
 	if (uPrefilter < 0.5) return c;
 	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	float mask = smoothstep(uThreshold - 0.15, uThreshold + 0.15, lum);
-	return c * mask;
+	float knee = 0.12;
+	float soft = clamp(lum - uThreshold + knee, 0.0, 2.0 * knee);
+	float contrib = max(lum - uThreshold, 0.0) + (soft * soft) / (4.0 * knee);
+	return c * (contrib / max(lum, 1e-4));
 }
 
 void main() {
@@ -86,7 +88,7 @@ vec3 filmTone(vec3 x) {
 	const float ceiling = 0.91;
 	vec3 over = max(x - knee, vec3(0.0));
 	vec3 span = vec3(ceiling - knee);
-	vec3 c = knee + span * (over / (over + span));
+	vec3 c = min(x, vec3(knee)) + span * (over / (over + span));
 	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	float desat = smoothstep(0.72, 0.90, lum) * 0.22;
 	return mix(c, vec3(lum), desat);
