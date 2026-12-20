@@ -30,7 +30,7 @@ const sceneUniforms = [
 const views: Record<ShowpieceKind, { magnification: number; roll: number }> = {
 	"black-hole": { magnification: 1.5, roll: 0.23 },
 	galaxy: { magnification: 1.35, roll: 0.45 },
-	nebula: { magnification: 2.0, roll: 0 },
+	nebula: { magnification: 1.85, roll: 0 },
 };
 /** The square is worked out at no more pixels than this a side. */
 const largestPicture = 1024;
@@ -200,6 +200,8 @@ export function createShowpiece(
 	corners: WebGLBuffer | null,
 ) {
 	const programs: Partial<Record<ShowpieceKind, Program>> = {};
+	/** A kind this device cannot draw (its program did not build): its systems show only stars. */
+	const failed = new Set<ShowpieceKind>();
 	let lay: Program | undefined;
 	let stars: Program | undefined;
 	let starBuffer: WebGLBuffer | null = null;
@@ -258,20 +260,10 @@ export function createShowpiece(
 		);
 	}
 
-	function bindSky(at: Program["at"]) {
-		if (!sky) {
-			sky = texture(gl, gl.REPEAT);
-			gl.texImage2D(
-				gl.TEXTURE_2D,
-				0,
-				gl.RGBA,
-				gl.RGBA,
-				gl.UNSIGNED_BYTE,
-				bentSky(),
-			);
-		}
+	/** Only the black hole reads the bent starfield; the others get nothing on its unit. */
+	function bindSky(at: Program["at"], kind: ShowpieceKind) {
 		gl.activeTexture(gl.TEXTURE0);
-		gl.bindTexture(gl.TEXTURE_2D, sky);
+		gl.bindTexture(gl.TEXTURE_2D, kind === "black-hole" ? sky : null);
 		gl.uniform1i(at.sky!, 0);
 	}
 
@@ -289,22 +281,65 @@ export function createShowpiece(
 		gl.uniform1f(at.roll!, view.roll);
 	}
 
+	function makeStars() {
+		if (stars) return stars;
+		const made = build(
+			gl,
+			galaxyStarVertex,
+			galaxyStarFragment,
+			["stellarPosition", "stellarColor", "stellarSize"],
+			sceneUniforms.filter((name) => name !== "sky"),
+		);
+		starBuffer = gl.createBuffer();
+		gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
+		gl.bufferData(gl.ARRAY_BUFFER, galaxyStars(), gl.STATIC_DRAW);
+		return (stars = made);
+	}
+
+	function makeSky() {
+		if (sky) return;
+		sky = texture(gl, gl.REPEAT);
+		gl.texImage2D(
+			gl.TEXTURE_2D,
+			0,
+			gl.RGBA,
+			gl.RGBA,
+			gl.UNSIGNED_BYTE,
+			bentSky(),
+		);
+	}
+
+	/**
+	 * Builds what this kind needs, once. A device that cannot build it (no high precision in
+	 * fragment shaders, say) loses only this kind, not the whole sky. Returns whether it can draw.
+	 */
+	function ready(kind: ShowpieceKind) {
+		if (failed.has(kind)) return false;
+		try {
+			program(kind);
+			if (kind === "black-hole") makeSky();
+			if (kind === "galaxy") makeStars();
+			if (!lay)
+				lay = build(
+					gl,
+					layVertex,
+					layFragment,
+					["corner"],
+					["spot", "source", "resolution", "present"],
+				);
+			return true;
+		} catch (error) {
+			failed.add(kind);
+			console.warn("Space showpiece unavailable:", kind, error);
+			return false;
+		}
+	}
+
 	function drawGalaxyStars(
 		showpiece: NonNullable<StarSystem["showpiece"]>,
 		clock: number,
 	) {
-		if (!stars) {
-			stars = build(
-				gl,
-				galaxyStarVertex,
-				galaxyStarFragment,
-				["stellarPosition", "stellarColor", "stellarSize"],
-				sceneUniforms.filter((name) => name !== "sky"),
-			);
-			starBuffer = gl.createBuffer();
-			gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
-			gl.bufferData(gl.ARRAY_BUFFER, galaxyStars(), gl.STATIC_DRAW);
-		}
+		const stars = makeStars();
 		gl.useProgram(stars.program);
 		setView(stars.at, showpiece, clock);
 		gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
@@ -324,6 +359,13 @@ export function createShowpiece(
 
 	return {
 		/**
+		 * Gets the next system's showpiece ready while the tunnel hides the sky, so that its
+		 * programs, stars and starfield are not made in the frame where it comes into sight.
+		 */
+		prepare(system: StarSystem) {
+			if (system.showpiece) ready(system.showpiece.kind);
+		},
+		/**
 		 * Draws the system's showpiece, if it has one, over what the sky layer has drawn so far.
 		 * `width` and `height` are the layer's own pixels.
 		 */
@@ -336,6 +378,7 @@ export function createShowpiece(
 			// The picture is as sharp as the square is at its own size, not while it swells.
 			const showpieceSide =
 				showpiece.size * Math.min(1, Math.max(0.6, aspect)) * height;
+			if (!ready(showpiece.kind)) return;
 			prepare(showpieceSide);
 			const scene = program(showpiece.kind);
 			gl.bindFramebuffer(gl.FRAMEBUFFER, target);
@@ -343,7 +386,7 @@ export function createShowpiece(
 			gl.disable(gl.BLEND);
 			gl.useProgram(scene.program);
 			setView(scene.at, showpiece, frame.clock);
-			if (showpiece.kind === "black-hole") bindSky(scene.at);
+			bindSky(scene.at, showpiece.kind);
 			gl.bindBuffer(gl.ARRAY_BUFFER, corners);
 			gl.enableVertexAttribArray(0);
 			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -351,23 +394,15 @@ export function createShowpiece(
 			if (showpiece.kind === "galaxy") drawGalaxyStars(showpiece, frame.clock);
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 			gl.viewport(0, 0, width, height);
-			if (!lay)
-				lay = build(
-					gl,
-					layVertex,
-					layFragment,
-					["corner"],
-					["spot", "source", "resolution", "present"],
-				);
-			gl.useProgram(lay.program);
+			gl.useProgram(lay!.program);
 			gl.enable(gl.BLEND);
 			gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 			gl.activeTexture(gl.TEXTURE0);
 			gl.bindTexture(gl.TEXTURE_2D, picture);
-			gl.uniform1i(lay.at.source!, 0);
-			gl.uniform2f(lay.at.resolution!, side, side);
-			gl.uniform1f(lay.at.present!, spot.present);
-			gl.uniform4f(lay.at.spot!, spot.x, spot.y, spot.half, aspect);
+			gl.uniform1i(lay!.at.source!, 0);
+			gl.uniform2f(lay!.at.resolution!, side, side);
+			gl.uniform1f(lay!.at.present!, spot.present);
+			gl.uniform4f(lay!.at.spot!, spot.x, spot.y, spot.half, aspect);
 			gl.bindBuffer(gl.ARRAY_BUFFER, corners);
 			gl.enableVertexAttribArray(0);
 			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);

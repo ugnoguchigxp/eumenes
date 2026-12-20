@@ -368,6 +368,6 @@ void main() {
 	vec3 premult = base.rgb * base.a + light * 0.55;
 	float alpha = max(base.a, clamp(max(light.r, max(light.g, light.b)) * 0.8, 0.0, 1.0));
 	vec2 edge = min(vUV, 1.0 - vUV);
-	float soft = smoothstep(0.0, 0.07, min(edge.x, edge.y)) * present;
+	float soft = smoothstep(0.0, 0.04, min(edge.x, edge.y)) * present;
 	gl_FragColor = vec4(premult, alpha) * soft;
 }`;

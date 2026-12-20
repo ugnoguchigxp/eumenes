@@ -363,10 +363,11 @@ function createScene(gl: WebGLRenderingContext) {
 			const brightest = Math.max(...colour);
 			for (let i = 0; i < 3; i++)
 				sunlight[i] = 0.5 + (0.5 * colour[i]!) / brightest;
+			// A showpiece system has nothing for the system's pass to draw: no gas, sun or worlds.
 			if (frame.arrival > 0) {
-				drawSystem(frame, aspect, height);
-				showpiece.draw(frame, width, height);
-			}
+				if (frame.system.showpiece) showpiece.draw(frame, width, height);
+				else drawSystem(frame, aspect, height);
+			} else showpiece.prepare(frame.system);
 			drawDebris(frame, aspect, height);
 			if (frame.tunnel <= 0) return;
 			gl.useProgram(tunnel.program);
