@@ -18,8 +18,9 @@ export function consultationGate(
 		"toolchainsInTransaction" | "toolchainBindingInTransaction"
 	> | null,
 	screen: ConsultationGate["screen"],
+	main: Pick<import("../../infrastructure/sqlite").SqliteStore,"read">,
 ): ConsultationGate {
-	function binding(db: Database) {
+	function load(db: Database) {
 		const api = catalog();
 		const active = api
 			?.toolchainsInTransaction(db)
@@ -33,6 +34,7 @@ export function consultationGate(
 			? { doc, revision: active.revisionId }
 			: null;
 	}
+	const binding=(_db:Database)=>main.read(load);
 	return {
 		artifact: (db) => binding(db)?.doc.artifactRevisionId,
 		publication: (db) => binding(db)?.revision ?? null,

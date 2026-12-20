@@ -25,6 +25,7 @@ import { createActivityRecorder } from "../domains/larm";
 import { createTtsDictionary } from "../domains/tts-dictionary";
 import { createServiceTests } from "../domains/service-tests";
 import { openStore } from "../infrastructure/sqlite";
+import { openProjectStorage } from "./projects/storage";
 import type { Config } from "../infrastructure/config";
 import { WEB_NOTE_RESOURCE } from "../domains/web-note";
 import { createChanges } from "./events";
@@ -37,8 +38,13 @@ export async function buildCore(
 ) {
 	const { dbPath } = config;
 	const store = openStore(dbPath, migrations);
+	const projectStorage=await openProjectStorage(store, dbPath).catch(async error=>{
+		await store.close();
+		throw error;
+	});
 	const changes = createChanges();
-	const unsubscribeCommits = store.onCommit(() => changes.publish());
+	const unlisten = [store,projectStorage.store].map(db=>db.onCommit(()=>changes.publish()));
+	const unsubscribeCommits=()=>{for (const stop of unlisten)stop();};
 	const scratch = buildScratch(dbPath);
 	const conversation = createConversationService(store, {
 		reportIdsInTransaction,
@@ -106,6 +112,7 @@ export async function buildCore(
 	});
 	return {
 		store,
+		projectStorage,
 		changes,
 		unsubscribeCommits,
 		conversation,

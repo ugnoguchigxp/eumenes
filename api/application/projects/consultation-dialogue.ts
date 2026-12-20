@@ -130,8 +130,12 @@ export function createConsultationDialogue(
 	gate: ConsultationGate,
 	withRead: WithRead,
 	wake: () => void,
+	main: SqliteStore,
 ) {
 	const c = projects.consultations;
+	function write<T>(voice:Voice|undefined,action:(project:Database,core:Database)=>T) {
+		return voice?main.write(db=>action(projects.transactions.writer(db),db)):store.write(db=>action(db,db));
+	}
 	const inflight = new Map<
 		string,
 		{ digest: string; promise: Promise<Run>; controller: AbortController }
@@ -184,21 +188,21 @@ export function createConsultationDialogue(
 		if (route.route === "ordinary") {
 			const run = await ordinary(
 				input,
-				(db) => c.general(db, o, gate),
-				(db, run) => c.generalRun(db, o, run.id),
+				(db) => c.general(projects.transactions.writer(db), o, gate),
+				(db, run) => c.generalRun(projects.transactions.writer(db), o, run.id),
 			);
 			accept(run);
 			return;
 		}
 		if (input.attachmentIds?.length || input.fileIds?.length)
 			throw new Error("project_attachment_unavailable");
-		const snapshot = await store.write((db) => {
-			voice?.valid(db);
+		const snapshot = await write(voice,(db,core) => {
+			voice?.valid(core);
 			c.start(db, o);
 			const captured = gate.invoke(db, o, "projects.consult", () =>
 				c.inspect(db, o, gate, route),
 			);
-			if (voice) voice.link(db, projectRun(captured.state));
+			if (voice) voice.link(core, projectRun(captured.state));
 			return captured;
 		});
 		accept(projectRun(snapshot.state));
@@ -225,9 +229,9 @@ export function createConsultationDialogue(
 			signal,
 			!!voice,
 		);
-		const committed = await store.write((db) => {
+		const committed = await write(voice,(db,core) => {
 			signal.throwIfAborted();
-			voice?.acceptAnswer(db, projectRun(snapshot.state));
+			voice?.acceptAnswer(core, projectRun(snapshot.state));
 			return c.commit(db, o, gate, route, snapshot.stamp, result);
 		});
 		if (committed.wake) wake();
@@ -293,7 +297,7 @@ export function createConsultationDialogue(
 		inflight.set(id, { digest, promise, controller });
 		const previous = conversations.get(conversationId);
 		const stage = store.write((db) => {
-			voice?.valid(db);
+			if(voice)main.read(voice.valid);
 			return c.stage(db, o, input.text, digest);
 		});
 		const done = Promise.all([stage, previous])
@@ -356,7 +360,7 @@ export function createConsultationDialogue(
 		recover: c.recover,
 		answer: (id: string) => c.state(owner, id)?.answer ?? null,
 		heard: (db: Database, id: string, full: boolean) =>
-			c.heard(db, owner, id, full),
+			c.state(owner,id)?.voice ? c.heard(projects.transactions.writer(db), owner, id, full) : false,
 		intake(id: string) {
 			const s = c.state(owner, id);
 			return s

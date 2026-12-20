@@ -305,7 +305,7 @@ export async function buildServices(
 	let toolchainCapabilities: Capabilities | null = null;
 	const projectHost = createProjectHost(
 		config,
-		store,
+		core.projectStorage,
 		inference,
 		conversation,
 		() => toolchainCapabilities,
@@ -390,7 +390,7 @@ export async function buildServices(
 	});
 	works?.attachImage(media.image);
 	const resources = buildResources({
-		projects: true,
+		projects,
 		works: works?.service,
 		store,
 		markdown,
@@ -540,6 +540,7 @@ export async function buildServices(
 		liveVoice,
 		projects,
 		projectHost,
+		projectStorage:core.projectStorage,
 		store,
 		changes,
 		unsubscribeCommits: core.unsubscribeCommits,

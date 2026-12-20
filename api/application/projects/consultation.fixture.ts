@@ -13,6 +13,7 @@ import { bundleFiles, createCapabilities } from "../../domains/capabilities";
 import { registerDialogue, type DialogueService } from "../../domains/dialogue";
 import type { Run } from "../../domains/dialogue/contracts";
 import { offlineBundleHost } from "../toolchain/toolchain-adapters";
+import {openProjectStorage} from "./storage";
 import { openStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { createApp } from "../app";
@@ -49,12 +50,13 @@ export const change = (data: Data, action: string) => ({
 });
 export async function fixture(dir: string) {
 	const store = openStore(join(dir, "data.sqlite"), migrations);
+	const storage=await openProjectStorage(store,join(dir,"data.sqlite"));
 	const conversation = createConversationService(store);
 	const accepted: string[] = [];
 	const plans: string[] = [];
 	const pending = Promise.withResolvers<void>();
 	const projects = createProjects({
-		store,
+		store:storage.store,transactions:storage.transactions,
 		planner: {
 			verifiedInTransaction: () => true,
 			async prepare(input) {
@@ -110,13 +112,13 @@ export async function fixture(dir: string) {
 		() => [],
 		{
 			wake() {},
-			dispatch: createProjectToolDispatch(store, projects, () => capabilities),
+			dispatch: createProjectToolDispatch(storage.store, projects, () => capabilities,store),
 		},
 	);
 	const gate = consultationGate(
 		projects,
 		() => capabilities,
-		() => undefined,
+		() => undefined,store,
 	);
 	const answers: Answer[] = [];
 	const errors: unknown[] = [];
@@ -124,7 +126,7 @@ export async function fixture(dir: string) {
 	let fail = false;
 	let pendingRoute: Promise<void> | undefined;
 	const host = createConsultationDialogue(
-		store,
+		storage.store,
 		projects,
 		legacy,
 		gate,
@@ -164,7 +166,7 @@ export async function fixture(dir: string) {
 					throw e;
 				}
 			}),
-		() => {},
+		() => {},store,
 	);
 	if (host.enabled() !== "toolchain:projects.manage@3")
 		throw Error("fixture_registration");
@@ -239,6 +241,7 @@ export async function fixture(dir: string) {
 		wait,
 		post,
 		store,
+		projectStore:storage.store,
 		conversation,
 		plans,
 		accepted,
@@ -254,6 +257,7 @@ export async function fixture(dir: string) {
 		},
 		async close() {
 			await host.close();
+			await storage.close();
 			await store.close();
 		},
 	};

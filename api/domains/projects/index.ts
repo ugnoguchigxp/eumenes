@@ -29,7 +29,8 @@ import { conversationProjectDocuments } from "./documents";
 import { createProjectSourceOperations } from "./source-operations";
 import { createProjectScreens } from "./screens";
 
-export { migrations } from "./repository/migrations";
+export {legacyProjectMigrations as migrations,projectStoreMigrations,legacyProjectTables} from "./repository/storage";
+export {workspaceLocks, type ProjectLock} from "./repository/workspace";
 export { registerProjects } from "./controller";
 export { createProjectOutput } from "./output";
 export type { ActiveTask } from "./contracts";
@@ -232,6 +233,7 @@ async function stageProjectInput(
 
 export function createProjects({
 	store,
+	transactions = {writer:db=>db, read:(db,operation)=>operation(db)},
 	planner,
 	execution,
 	folderHost,
@@ -408,6 +410,7 @@ export function createProjects({
 	});
 	return {
 		stage: stageProjectInput.bind(null, store, time),
+		transactions,
 		screens,
 		consultations,
 		changes: changeControl(store),

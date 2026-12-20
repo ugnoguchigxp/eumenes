@@ -10,15 +10,7 @@ import {
 	type ProjectRunRef,
 	type ProjectTaskRef,
 } from "../../domains/development-supervision";
-import {
-	beginWorkspaceReleaseInTransaction,
-	finishWorkspaceReleaseInTransaction,
-	markWorkspaceUnknownInTransaction,
-	readWorkspaceGuards,
-	recoverWorkspaceReleaseInTransaction,
-	reserveWorkspaceInTransaction,
-	type WorkspaceGuard,
-} from "../../domains/kanban";
+import {workspaceLocks, type ProjectLock} from "../../domains/projects";
 import type {
 	ExecutionPort,
 	DirectoryBaseline,
@@ -95,15 +87,14 @@ type Options = {
 	runtime: TaskRuntime;
 	dropOutput(id: string): void;
 	now?: () => number;
+	workspaceOccupied?(workspace: string): boolean;
 };
 const log = getLogger("project-supervision");
-const guardOf = (t: ProjectTaskRef): WorkspaceGuard => ({
+const guardOf = (t: ProjectTaskRef): ProjectLock => ({
 	workspaceRef: t.workspace,
 	ownerRef: `claude-code-work:${t.id}`,
-	executorId: "project-supervision",
 	epoch: t.executionId,
 	state: "held",
-	mode: "exclusive",
 });
 const stoppedQuestion = z.strictObject({
 	question: z.string().trim().min(1).max(2000),
@@ -143,19 +134,7 @@ function questionFromResult(
 	}
 }
 function release(db: Database, task: ProjectTaskRef) {
-	const guard = guardOf(task);
-	const holder = readWorkspaceGuards(db, guard.workspaceRef).find(
-		(entry) =>
-			entry.ownerRef === guard.ownerRef &&
-			entry.executorId === guard.executorId &&
-			entry.epoch === guard.epoch,
-	);
-	if (!holder) return true;
-	if (holder.state === "unknown")
-		return recoverWorkspaceReleaseInTransaction(db, guard);
-	if (holder.state === "held" && !beginWorkspaceReleaseInTransaction(db, guard))
-		return false;
-	return finishWorkspaceReleaseInTransaction(db, guard, true);
+	return workspaceLocks.release(db,guardOf(task));
 }
 function observer({
 	store,
@@ -182,7 +161,7 @@ function observer({
 			)
 				return false;
 			if (!observation || observation.state === "unknown") {
-				markWorkspaceUnknownInTransaction(db, guardOf(current));
+				workspaceLocks.unknown(db, guardOf(current));
 				ledger.update(db, current, { state: "unknown" }, now());
 				return false;
 			}
@@ -337,7 +316,7 @@ function observer({
 }
 
 function projectStarter(
-	{ store, projects, runtime, now = Date.now }: Options,
+	{ store, projects, runtime, workspaceOccupied, now = Date.now }: Options,
 	apply: ReturnType<typeof observer>,
 	authorized: (run: ProjectRunRef, task: ProjectTaskRef) => boolean,
 ) {
@@ -359,7 +338,7 @@ function projectStarter(
 				!workflow().material(db, run)
 			)
 				return false;
-			if (!reserveWorkspaceInTransaction(db, guardOf(task))) return false;
+			if (workspaceOccupied?.(task.workspace) || !workspaceLocks.reserve(db, guardOf(task))) return false;
 			return ledger.update(db, current, { state: "starting" }, now());
 		});
 		if (!claimed) return;
@@ -484,6 +463,7 @@ function projectStarter(
 
 export function createProjectExecution({
 	store,
+	workspaceOccupied,
 	projects,
 	runtime,
 	dropOutput,
@@ -493,7 +473,7 @@ export function createProjectExecution({
 	const apply = observer({ store, projects, runtime, dropOutput, now });
 	const report = projectReporter({ store, projects, runtime, now });
 	const begin = projectStarter(
-		{ store, projects, runtime, dropOutput, now },
+		{ store, projects, runtime, dropOutput, now, workspaceOccupied },
 		apply,
 		authorized,
 	);
@@ -503,6 +483,7 @@ export function createProjectExecution({
 			const parent = ledger.byId(db, run.id);
 			const current = ledger.task(db, task.id);
 			const guard = guardOf(task);
+			const held = workspaceLocks.read(db,guard.workspaceRef);
 			return (
 				!!parent &&
 				!parent.revoked &&
@@ -513,13 +494,7 @@ export function createProjectExecution({
 				!!current &&
 				!projectTaskTerminal(current) &&
 				current.executionId === task.executionId &&
-				readWorkspaceGuards(db, guard.workspaceRef).some(
-					(entry) =>
-						entry.state === "held" &&
-						entry.ownerRef === guard.ownerRef &&
-						entry.executorId === guard.executorId &&
-						entry.epoch === guard.epoch,
-				)
+				held?.state==="held" && held.ownerRef===guard.ownerRef && held.epoch===guard.epoch && !workspaceOccupied?.(guard.workspaceRef)
 			);
 		});
 	}

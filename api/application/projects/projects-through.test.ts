@@ -34,6 +34,7 @@ import { registerResourceRoutes } from "../resources";
 import { createResourceAccess } from "../resources/access";
 import { createApp } from "../app";
 import { openStore } from "../../infrastructure/sqlite";
+import {openProjectStorage} from "./storage";
 import { migrations } from "../migrations";
 import { projectDialogue } from "./dialogue";
 import { createProjectExecution, type TaskRuntime } from "./execution";
@@ -52,6 +53,7 @@ test.each([
 	async (scenario) => {
 		const dir = mkdtempSync(join(tmpdir(), "eumenes-project-through-"));
 		const store = openStore(join(dir, "data.sqlite"), migrations);
+		const storage=await openProjectStorage(store,join(dir,"data.sqlite"));
 		const owner = CONVERSATION_DEFAULT_PRINCIPAL;
 		const conversation = createConversationService(store);
 		const privateText = "fixture_approved_project_not_in_history";
@@ -252,7 +254,7 @@ test.each([
 			editDigest: () => "edited-by-fixture",
 		};
 		const execution = createProjectExecution({
-			store,
+			store:storage.store,workspaceOccupied:storage.workspaceOccupied,
 			projects: () => projects,
 			runtime,
 			dropOutput: () => {},
@@ -260,7 +262,7 @@ test.each([
 		});
 		const plannerInputs: Parameters<PrivatePlanner["prepare"]>[0][] = [];
 		const projects = createProjects({
-			store,
+			store:storage.store,transactions:storage.transactions,
 			now,
 			execution: execution.port,
 			planner: {
@@ -350,9 +352,10 @@ test.each([
 			{
 				wake: () => {},
 				dispatch: createProjectToolDispatch(
-					store,
+					storage.store,
 					projects,
 					() => capabilities,
+					store,
 				),
 			},
 		);
@@ -377,13 +380,13 @@ test.each([
 			capabilities,
 			registry: createAdapterRegistry([
 				createProjectsAdapter(projects),
-				createProjectDocumentsAdapter(),
+				createProjectDocumentsAdapter(projects),
 			]),
 		});
 		const access = createResourceAccess({
 			store,
 			kinds: () => store.read(capabilities.resourceKindsInTransaction),
-			adapters: [createProjectDocumentResource(owner)],
+			adapters: [createProjectDocumentResource(owner,storage.transactions)],
 		});
 		const app = createApp({
 			token: "fixture-access",
@@ -539,7 +542,7 @@ test.each([
 				},
 			});
 			expect(
-				store.read((db) => projectDocumentInTransaction(db, owner, planTarget)),
+				storage.store.read((db) => projectDocumentInTransaction(db, owner, planTarget)),
 			).toMatchObject({ kind: "plan", plan: payload });
 			expect(JSON.stringify(routed.resources("a"))).not.toContain(payload.plan);
 			if (scenario === "stale-approval") {
@@ -614,8 +617,8 @@ test.each([
 			}
 			await send("はい、登録済み試験を使ってください");
 			if (scenario === "evicted")
-				await store.write((db) =>
-					db.run("DELETE FROM kanban_workspace_guards"),
+				await storage.store.write((db) =>
+					db.run("DELETE FROM project_workspace_guards"),
 				);
 			await execution.step();
 			await execution.step();
@@ -686,7 +689,7 @@ test.each([
 			expect(projects.workspace(owner).active).toEqual([]);
 			const continued = projects.detail(owner, detail.project.id).requests[0]!;
 			expect(
-				store.read((db) =>
+				storage.store.read((db) =>
 					projects.workflow.earlierCompletedRequest(db, continued),
 				),
 			).toBe(priorRequest.id);
@@ -698,7 +701,7 @@ test.each([
 			);
 			const reportTarget = parseResourceUri(reportChip!.uri)!.id;
 			expect(
-				store.read((db) =>
+				storage.store.read((db) =>
 					projectDocumentInTransaction(db, owner, reportTarget),
 				),
 			).toMatchObject({ kind: "report", body: priorReport.body });
@@ -733,11 +736,12 @@ test.each([
 			expect(routed.resources("b").resources).toEqual([]);
 			for (const ref of [planTarget, reportTarget]) {
 				expect(
-					store.read((db) => projectDocumentInTransaction(db, owner, ref)),
+					storage.store.read((db) => projectDocumentInTransaction(db, owner, ref)),
 				).toBeNull();
 			}
 		} finally {
 			await execution.close();
+			await storage.close();
 			await store.close();
 			rmSync(dir, { recursive: true, force: true });
 		}

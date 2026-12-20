@@ -62,7 +62,7 @@ const CONVERSATIONS = ["main"] as const;
  */
 export function buildResources(deps: {
 	works?: PrototypeService;
-	projects?: boolean;
+	projects?: import("../../domains/projects").Projects;
 	retireUiCompositions?: boolean;
 	store: SqliteStore;
 	capabilities: Pick<
@@ -122,7 +122,7 @@ export function buildResources(deps: {
 			) as ResourceKind[],
 		adapters: [
 			...(deps.works ? [prototypeResource(deps.works)] : []),
-			...(deps.projects ? [createProjectDocumentResource(owner)] : []),
+			...(deps.projects ? [createProjectDocumentResource(owner,deps.projects.transactions)] : []),
 			createImageResourceAdapter({ store }),
 			createImageVectorizationResourceAdapter(store),
 			track,

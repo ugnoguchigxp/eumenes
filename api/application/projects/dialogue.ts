@@ -163,7 +163,7 @@ export function projectDialogue(
 		});
 		const beforeGeneral = (
 			db: Parameters<Projects["turns"]["generalInTransaction"]>[0],
-		) => projects.turns.generalInTransaction(db, owner, input.requestId);
+		) => projects.turns.generalInTransaction(projects.transactions.writer(db), owner, input.requestId);
 		if (staged.route === "general") {
 			if (explicitProject) throw unavailable();
 			return ordinary(input, beforeGeneral);

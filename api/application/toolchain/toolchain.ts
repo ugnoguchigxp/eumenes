@@ -356,7 +356,7 @@ export async function createToolchain(
 		...(options.projects
 			? [
 					createProjectsAdapter(options.projects),
-					createProjectDocumentsAdapter(),
+					createProjectDocumentsAdapter(options.projects),
 				]
 			: []),
 		...(options.timers ? [createTimerAdapter(options.timers)] : []),

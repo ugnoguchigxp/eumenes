@@ -2,6 +2,10 @@ export { migrations } from "./repository";
 export {
 	readWorkspaceGuard,
 	readWorkspaceGuards,
+	localWorkspaceGuards,
+	legacyProjectLocks,
+	retireLegacyProjectLocks,
+	observeWorkspaceOwner,
 	recoverWorkspaceReleaseInTransaction,
 	type WorkspaceGuard,
 	type WorkspaceGuardMode,

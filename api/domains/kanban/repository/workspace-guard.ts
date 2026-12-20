@@ -13,7 +13,24 @@ type Holder = Pick<WorkspaceGuard, "ownerRef" | "executorId"> & {
 	epoch?: string;
 };
 
+type ExternalGuard = (workspace: string) => WorkspaceGuard | null;
+const otherOwners = new WeakMap<Database, ExternalGuard>();
+
+/** A separate owner can veto reservations on a shared physical workspace.
+ * This domain never stores or releases that owner's reservations. */
+export function observeWorkspaceOwner(tx: Database, read: ExternalGuard) {
+	otherOwners.set(tx, read);
+	return () => otherOwners.delete(tx);
+}
+
 export function readWorkspaceGuards(tx: Database, workspaceRef: string) {
+	const guards = localWorkspaceGuards(tx, workspaceRef);
+	const other = otherOwners.get(tx)?.(workspaceRef);
+	if (other) guards.push({...other,mode:"exclusive"});
+	return guards;
+}
+
+export function localWorkspaceGuards(tx: Database, workspaceRef: string) {
 	return tx
 		.query<WorkspaceGuard & { mode: WorkspaceGuardMode }, [string]>(
 			`SELECT workspace_ref AS workspaceRef,owner_ref AS ownerRef,executor_id AS executorId,epoch,state,mode
@@ -21,6 +38,16 @@ export function readWorkspaceGuards(tx: Database, workspaceRef: string) {
 			 ORDER BY CASE state WHEN 'unknown' THEN 0 WHEN 'releasing' THEN 1 ELSE 2 END, mode`,
 		)
 		.all(workspaceRef);
+}
+
+export function legacyProjectLocks(db:Database) {
+	return db.query<{workspaceRef:string;ownerRef:string;epoch:string;state:WorkspaceGuard["state"]},[]>(
+		"SELECT workspace_ref AS workspaceRef,owner_ref AS ownerRef,epoch,state FROM kanban_workspace_guards WHERE executor_id='project-supervision'",
+	).all();
+}
+
+export function retireLegacyProjectLocks(db:Database) {
+	db.run("DELETE FROM kanban_workspace_guards WHERE executor_id='project-supervision'");
 }
 
 export function readWorkspaceGuard(

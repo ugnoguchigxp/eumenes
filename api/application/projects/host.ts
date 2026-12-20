@@ -10,7 +10,7 @@ import {
 import type { Capabilities } from "../../domains/capabilities";
 import { createProjectToolDispatch } from "./toolchain";
 import type { Config } from "../../infrastructure/config";
-import type { SqliteStore } from "../../infrastructure/sqlite";
+import type { ProjectStorage } from "./storage";
 import { projectDialogue } from "./dialogue";
 import { createProjectExecution } from "./execution";
 import { projectModels, type ProjectControl } from "./models";
@@ -19,11 +19,12 @@ import { projectFolderHost } from "./folders";
 
 export function createProjectHost(
 	config: Config,
-	store: SqliteStore,
+	storage: ProjectStorage,
 	inference: ProjectControl,
 	conversation: ConversationService,
 	capabilities: () => Capabilities | null,
 ) {
+	const {main,store,transactions,workspaceOccupied}=storage;
 	const output = createProjectOutput();
 	const folderHost = projectFolderHost(config, process.cwd());
 	const runners = projectRunners(
@@ -34,15 +35,17 @@ export function createProjectHost(
 		(ref, projectId): string | undefined =>
 			projects.folders.resolve(CONVERSATION_DEFAULT_PRINCIPAL, ref, projectId),
 	);
-	const models = projectModels(config, store, inference, runners);
+	const models = projectModels(config, main, inference, runners);
 	const execution = createProjectExecution({
 		store,
+		workspaceOccupied,
 		projects: () => projects,
 		runtime: runners.runtime,
 		dropOutput: output.drop,
 	});
 	const projects: ReturnType<typeof createProjects> = createProjects({
 		store,
+		transactions,
 		output,
 		folderHost,
 		planner: models.planner,
@@ -54,20 +57,20 @@ export function createProjectHost(
 		(id) => conversation.get(id).messages.slice(-4),
 		{
 			wake: execution.wake,
-			dispatch: createProjectToolDispatch(store, projects, capabilities),
+			dispatch: createProjectToolDispatch(store, projects, capabilities, main),
 		},
 	);
 	let screens: DialogueService["screenOf"] | undefined;
 	const gate = consultationGate(projects, capabilities, (cid, sid) =>
-		screens?.(cid, sid),
-	);
+		screens?.(cid, sid), main);
 	const dialogue = createConsultationDialogue(
 		store,
 		projects,
 		legacy,
 		gate,
-		independentReader(store, inference),
+		independentReader(main, inference),
 		execution.wake,
+		main,
 	);
 	return {
 		attach(service: DialogueService) {

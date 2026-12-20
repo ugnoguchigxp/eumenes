@@ -45,6 +45,8 @@ import { progressOf, rows } from "./views";
 export { migrations } from "./repository";
 export * from "./contracts";
 export {
+	projectSupervisionMigration,
+	projectSupervisionTables,
 	projectSupervision,
 	projectTaskTerminal,
 	type ProjectRunRef,

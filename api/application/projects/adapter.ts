@@ -97,7 +97,7 @@ export function createProjectsAdapter(
 			if (scoped?.(requestId, operationName, origin.conversationId))
 				return receipt(requestId, { state: "available" }, false);
 			const { result, replay } = projects.tools.invokeInTransaction(
-				db,
+				projects.transactions.writer(db),
 				owner,
 				{
 					intakeId: origin.runId,
@@ -111,7 +111,7 @@ export function createProjectsAdapter(
 		readInTransaction(db, operationId) {
 			if (operationId === "workspace")
 				return receipt(operationId, { state: "available" }, true);
-			const stored = projects.tools.readInTransaction(db, owner, operationId);
+			const stored = projects.transactions.read(db, tx=>projects.tools.readInTransaction(tx, owner, operationId));
 			return stored ? receipt(operationId, stored, true) : null;
 		},
 		targetInput: () => ({}),
@@ -131,7 +131,7 @@ export const describeProjectDocumentsAdapter = () => ({
 	availability: "availability:projects@1",
 });
 
-export function createProjectDocumentsAdapter(): DomainAdapter {
+export function createProjectDocumentsAdapter(projects?:Projects): DomainAdapter {
 	return {
 		ref: PROJECT_DOCUMENT_ADAPTER,
 		automaticCapture: false,
@@ -145,7 +145,7 @@ export function createProjectDocumentsAdapter(): DomainAdapter {
 		targetInput: () => ({}),
 		sourceInTransaction(db, query, target) {
 			if (query !== PROJECT_DOCUMENT_QUERY || !target) return null;
-			const data = projectDocumentInTransaction(db, owner, target);
+			const data = projects? projects.transactions.read(db,tx=>projectDocumentInTransaction(tx,owner,target)):projectDocumentInTransaction(db, owner, target);
 			return data ? { data, revision: 1 } : null;
 		},
 	};

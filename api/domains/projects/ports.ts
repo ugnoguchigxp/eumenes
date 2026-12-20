@@ -67,6 +67,10 @@ export type ExecutionPort = {
 };
 export type Options = {
 	store: ProjectStore;
+	transactions?: {
+		writer(db: Database): Database;
+		read<T>(db: Database, read: (project: Database) => T): T;
+	};
 	planner?: PrivatePlanner;
 	execution?: ExecutionPort;
 	output?: ReturnType<typeof createProjectOutput>;

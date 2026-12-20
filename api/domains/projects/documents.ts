@@ -187,12 +187,12 @@ export function conversationProjectDocuments(
 	});
 }
 
-export function createProjectDocumentResource(owner: string): ResourceAdapter {
+export function createProjectDocumentResource(owner: string, transactions?:Pick<NonNullable<import("./ports").Options["transactions"]>,"read">): ResourceAdapter {
 	return {
 		kind: PROJECT_DOCUMENT_KIND,
 		fromResultInTransaction: () => [],
 		getInTransaction(db, target) {
-			const source = metadata(db, owner, target);
+			const source = transactions ? transactions.read(db,tx=>metadata(tx,owner,target)): metadata(db, owner, target);
 			if (!source) return null;
 			return {
 				uri: formatResourceUri(PROJECT_DOCUMENT_KIND, target),

@@ -76,7 +76,7 @@ test("private advice survives restart, adoption, a shared delayed plan, approval
 		expect(f.plans).toHaveLength(1);
 		expect(f.plans[0]).not.toContain("非採用");
 		expect(f.plans[0]).not.toContain("一つ目");
-		const material = f.store.read((db) =>
+		const material = f.projectStore.read((db) =>
 			f.projects.workflow.material(db, {
 				projectId: project.id,
 				requestId: request,
@@ -132,7 +132,7 @@ test("cancellation wins over an arriving agent decision and over late plan publi
 		await Bun.sleep(20);
 		expect(f.host.get(second.id)?.status).toBe("cancelled");
 		expect(
-			f.store.read((db) =>
+			f.projectStore.read((db) =>
 				db.query("SELECT id FROM project_document_versions").all(),
 			),
 		).toHaveLength(0);
@@ -301,7 +301,7 @@ test("the private reader can fetch an issued plan once, while a stop prevents wr
 			f.host.list("main").filter((r) => r.status === "completed"),
 		).toHaveLength(0);
 		expect(
-			f.store.read((db) => db.query("PRAGMA foreign_key_check").all()),
+			[f.store,f.projectStore].flatMap(storage=>storage.read((db)=>db.query("PRAGMA foreign_key_check").all())),
 		).toHaveLength(0);
 	} finally {
 		await f.close();

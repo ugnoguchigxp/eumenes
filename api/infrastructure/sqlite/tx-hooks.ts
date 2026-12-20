@@ -9,6 +9,8 @@ export interface TransactionObserver {
 	savepoint(name: string): void;
 	release(name: string): void;
 	rollbackTo(name: string): void;
+	/** Last synchronous step before SQLite commits. Throwing rolls the transaction back. */
+	beforeCommit?(): void;
 	commit(): void;
 	rollback(): void;
 }

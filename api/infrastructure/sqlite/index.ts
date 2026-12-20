@@ -19,6 +19,8 @@ import { backupBeforeMigration } from "./pre-migration-backup";
 import { copyMigratedTemplate, shouldUseTestTemplate } from "./test-template";
 import { measureStoreStep } from "./timing";
 import { createTransactionWriter, type TransactionObserver } from "./tx-hooks";
+import {connectParticipant, type ParticipantJournal, type Participant} from "./participant";
+export type { ParticipantJournal, Participant } from "./participant";
 
 export type { TransactionObserver } from "./tx-hooks";
 
@@ -185,6 +187,10 @@ export interface SqliteStore {
 	close(): Promise<void>;
 }
 
+export interface OwnedStore extends SqliteStore {
+	participate(owner: SqliteStore, journal: ParticipantJournal): Participant;
+}
+
 /** DB, WAL and SHM are owner-only. A permissive parent directory is reported, not fatal (existing installs). */
 function restrictPermissions(canonical: string) {
 	for (const file of [canonical, `${canonical}-wal`, `${canonical}-shm`])
@@ -205,7 +211,7 @@ export function openStore(
 	options: {
 		incrementalVacuum?: boolean;
 	} = {},
-): SqliteStore {
+): OwnedStore {
 	if (filename === ":memory:")
 		throw new Error("persistent_database_path_required");
 	const requested = resolve(filename);
@@ -289,6 +295,8 @@ export function openStore(
 	let pending = 0;
 	let batchStarted = 0;
 	let closing = false;
+	let blocked = false;
+	let participant: Participant | undefined;
 	const listeners = new Map<() => void, () => void>();
 	const txObservers = new Set<TransactionObserver>();
 	const txWriter = createTransactionWriter(w, txObservers);
@@ -296,6 +304,17 @@ export function openStore(
 	const changes = w.query<{ count: number }, []>(
 		"SELECT total_changes() AS count",
 	);
+	function ensureReady() {
+		if (blocked) throw Error("database_recovery_required");
+		if (closing) throw Error("database_closing");
+	}
+	function notify() {
+		for (const listener of listeners.values()) {
+			try { listener(); } catch {
+				// Notifications cannot turn a committed write into a failure.
+			}
+		}
+	}
 	function serialized<T>(operation: () => T, reserved = false): Promise<T> {
 		if (closing) return Promise.reject(new Error("database_closing"));
 		if (
@@ -312,6 +331,7 @@ export function openStore(
 				await yieldToIo();
 				batchStarted = performance.now();
 			}
+			if (blocked) throw Error("database_recovery_required");
 			return operation();
 		});
 		tail = task
@@ -322,12 +342,21 @@ export function openStore(
 		return task;
 	}
 	return {
+		participate(owner, journal) {
+			ensureReady();
+			if (participant || activeTx) throw Error("database_participant_busy");
+			participant = connectParticipant(owner, w, journal, () => {
+				ensureReady();
+				if (activeTx || w.inTransaction) throw Error("database_participant_busy");
+			}, notify, () => { blocked = true; });
+			return participant;
+		},
 		read: (operation) => {
-			if (closing) throw new Error("database_closing");
+			ensureReady();
 			return measureStoreStep("read", () => operation(r));
 		},
 		readSnapshot: (operation) => {
-			if (closing) throw new Error("database_closing");
+			ensureReady();
 			return measureStoreStep("snapshot", () =>
 				r.transaction(() => {
 					const value = operation(r);
@@ -353,6 +382,7 @@ export function openStore(
 								void Promise.resolve(value).catch(() => {});
 								throw new Error("async_write_callback");
 							}
+							for (const observer of txObservers) observer.beforeCommit?.();
 							return value;
 						})(),
 					);
@@ -360,14 +390,7 @@ export function openStore(
 					activeTx = false;
 					for (const observer of txObservers) observer.commit();
 					// Only committed mutations notify. Idle worker scans and rollbacks do not.
-					if (changes.get()?.count !== before)
-						for (const listener of listeners.values()) {
-							try {
-								listener();
-							} catch {
-								// Notification failures cannot turn a committed write into a failure.
-							}
-						}
+					if (changes.get()?.count !== before) notify();
 					return result;
 				} finally {
 					if (!committed) {
@@ -408,6 +431,7 @@ export function openStore(
 			if (closing) return;
 			closing = true;
 			await tail;
+			participant?.close();
 			listeners.clear();
 			txObservers.clear();
 			r.close();

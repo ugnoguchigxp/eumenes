@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../infrastructure/sqlite";
 
+export const projectSupervisionTables = ["development_supervision_project_runs","development_supervision_project_tasks"] as const;
 export const projectSupervisionMigration: Migration = {
 	id: "development-supervision/0003-project",
 	after: ["development-supervision/0002-owner"],

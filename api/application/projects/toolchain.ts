@@ -14,18 +14,17 @@ export function createProjectToolDispatch(
 		Capabilities,
 		"toolchainsInTransaction" | "toolchainBindingInTransaction"
 	> | null,
+	main: Pick<SqliteStore,"read">,
 ) {
 	const adapter = createProjectsAdapter(projects);
 	return (operationName: string, origin: ProjectToolOrigin) =>
 		store.write((db) => {
 			const catalog = capabilities();
-			const active = catalog
-				?.toolchainsInTransaction(db)
-				.find(({ id }) => id === PROJECTS_TOOLCHAIN_ID);
-			const registered =
-				active &&
-				catalog?.toolchainBindingInTransaction(db, active.revisionId)?.binding
-					.document;
+			const registered = main.read(core=>{
+				const active = catalog?.toolchainsInTransaction(core)
+					.find(({id})=>id===PROJECTS_TOOLCHAIN_ID);
+				return active && catalog?.toolchainBindingInTransaction(core,active.revisionId)?.binding.document;
+			});
 			const operation = registered?.tools.find(
 				(entry) => entry.operationId === operationName,
 			);
