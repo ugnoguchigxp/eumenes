@@ -275,6 +275,24 @@ test.each([
 			bundleHost: offlineBundleHost,
 		});
 		await capabilities.seed();
+		// Reproduce the previous publication, including its document route, after upgrading.
+		await store.write((db) => {
+			capabilities.publishToolchainRevisionInTransaction(
+				db,
+				"projects.manage",
+				"toolchain:projects.manage@2",
+			);
+			capabilities.publishArtifactRevisionInTransaction(
+				db,
+				"projects.workspace",
+				"artifact:projects.workspace@2",
+			);
+			capabilities.publishArtifactRevisionInTransaction(
+				db,
+				"projects.document",
+				"artifact:projects.document@1",
+			);
+		});
 		const routed = projectDialogue(
 			projects,
 			async ({ text, pending, conversationId, projects: candidates }) => {

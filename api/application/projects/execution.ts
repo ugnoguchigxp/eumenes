@@ -1,3 +1,4 @@
+import { workspaceChanges } from "./workspace-changes";
 import type { Database } from "bun:sqlite";
 import {
 	projectSupervision as ledger,
@@ -576,6 +577,8 @@ export function createProjectExecution({
 					: [];
 			});
 		},
+		changesInTransaction: (db, id, workspace) =>
+			workspaceChanges(workflow, db, id, workspace),
 		forgetInTransaction: ledger.revoke,
 		workspaceBusyInTransaction: ledger.workspaceBusy,
 		executionsForRequestInTransaction: ledger.executionsForRequest,

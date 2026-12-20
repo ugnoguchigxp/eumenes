@@ -5,6 +5,7 @@ import type {
 	RunViewing,
 } from "../../../api/domains/dialogue/contracts";
 import type { useSubmit } from "../domains/dialogue";
+import { confirmedViewing } from "./useScreenReporter";
 export type ChatDraft = { text: string; dictated: boolean };
 
 /** The button and keyboard submission must agree, including when a rejected image has no preview. */
@@ -51,15 +52,21 @@ export function chatSend(
 		const shown = viewing();
 		const sentTo = addressee();
 		let fileIds: string[] = [];
+		const preflightId =
+			images.items.length || fileSnapshot.length
+				? crypto.randomUUID()
+				: undefined;
 		void images
 			.sendImages(
 				async (attachmentIds) => {
+					const viewing = await confirmedViewing(shown);
 					const run = await submit.mutateAsync({
 						text,
+						...(preflightId ? { preflightId } : {}),
 						attachmentIds,
 						...(images.shot ? { withCapture: true } : {}),
 						...(fileIds.length ? { fileIds } : {}),
-						...(shown ? { viewing: shown } : {}),
+						...(viewing ? { viewing } : {}),
 						...(sentTo ? { addressee: sentTo } : {}),
 					});
 					files.clear(fileSnapshot);
@@ -73,6 +80,14 @@ export function chatSend(
 					fileIds = await files.upload(fileSnapshot);
 				},
 				input,
+				preflightId
+					? async () => ({
+							text,
+							requestId: preflightId,
+							viewing: await confirmedViewing(shown),
+							addressee: sentTo,
+						})
+					: undefined,
 			)
 			.catch(() => {});
 	};

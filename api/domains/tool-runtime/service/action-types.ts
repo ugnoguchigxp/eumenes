@@ -59,6 +59,7 @@ export class ActionRequestError extends Error {
 
 type LauncherMeta = { label: string; group?: string; order?: number };
 export type ArtifactListEntry = {
+	automaticCapture?: false;
 	/** null for a standalone launcher artifact. */
 	toolchainId: string | null;
 	toolchainRevisionId: string | null;

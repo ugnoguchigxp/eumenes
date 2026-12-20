@@ -1,4 +1,4 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScreenReport } from "../../../api/domains/dialogue/contracts";
 import {
@@ -9,6 +9,7 @@ import {
 import {
 	SCREEN_REPORT_DEBOUNCE_MS,
 	SCREEN_REPORT_HEARTBEAT_MS,
+	confirmedViewing,
 	useScreenReporter,
 } from "./useScreenReporter";
 
@@ -44,6 +45,125 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
+});
+
+it("flushes the exact visible selection on send, waiting for acceptance and discarding failed or displaced references", async () => {
+	const sessionId = crypto.randomUUID();
+	const reports: ScreenReport[] = [];
+	const pending: ReturnType<
+		typeof Promise.withResolvers<{ accepted: boolean }>
+	>[] = [];
+	const client = {
+		reportScreen: async (_id: string, report: ScreenReport) => {
+			reports.push(report);
+			const p = Promise.withResolvers<{ accepted: boolean }>();
+			pending.push(p);
+			return p.promise;
+		},
+	};
+	const hook = renderHook(
+		(focus: string) => {
+			const read = useScreenReporter(client, "main", tab);
+			useScreenObservation("tab-othello", true, {
+				artifactRevisionId: revisionId,
+				phase: "ready",
+				selection: "selected",
+				sessionId,
+				focus,
+				contentRevision: 1,
+			});
+			return read;
+		},
+		{ initialProps: "a" },
+	);
+	const first = hook.result.current()!;
+	expect(first).toMatchObject({ sessionId, sequence: 1, focus: "a" });
+	expect(reports).toEqual([{ screen: first }]);
+	const received = vi.fn();
+	const waiting = confirmedViewing({ screen: first }).then(received);
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	expect(received).not.toHaveBeenCalled();
+	expect(hook.result.current()).toBe(first);
+	pending[0]!.resolve({ accepted: true });
+	await waiting;
+	expect(received).toHaveBeenCalledWith({ screen: first });
+	hook.rerender("b");
+	const second = hook.result.current()!;
+	expect(second).toMatchObject({ sessionId, sequence: 2, focus: "b" });
+	const displaced = confirmedViewing({ screen: second });
+	hook.rerender("c");
+	pending[1]!.resolve({ accepted: true });
+	expect((await displaced)?.screen?.focus).toBeUndefined();
+	const third = hook.result.current()!;
+	const failed = confirmedViewing({ screen: third });
+	pending[2]!.resolve({ accepted: false });
+	const unsafe = (await failed)?.screen;
+	expect(unsafe?.selection).toBe("error");
+	expect(unsafe).not.toHaveProperty("focus");
+	expect(unsafe).not.toHaveProperty("contentRevision");
+	const retry = hook.result.current()!;
+	expect(retry).toMatchObject({ sessionId, sequence: 4, focus: "c" });
+	pending[3]!.resolve({ accepted: true });
+	await act(() => vi.advanceTimersByTimeAsync(SCREEN_REPORT_HEARTBEAT_MS));
+	expect(hook.result.current()).toMatchObject({
+		sessionId,
+		sequence: 5,
+		focus: "c",
+	});
+	expect(await confirmedViewing({ screen: retry })).toEqual({ screen: retry });
+});
+
+it("waits for a loading selection to be reported and cannot transfer a pending send to another click", async () => {
+	const sessionId = crypto.randomUUID();
+	const reports: ScreenReport[] = [];
+	const client = {
+		reportScreen: async (_id: string, report: ScreenReport) => {
+			reports.push(report);
+			return { accepted: true };
+		},
+	};
+	const choice = Symbol();
+	const view = renderHook(
+		({ localSelection, ready }: { localSelection: symbol; ready: boolean }) => {
+			useScreenObservation("tab-othello", true, {
+				artifactRevisionId: revisionId,
+				phase: "ready",
+				sessionId,
+				localSelection,
+				...(ready
+					? {
+							selection: "selected" as const,
+							focus: "ready_ref",
+							contentRevision: 2,
+						}
+					: { selection: "loading" as const }),
+			});
+			return useScreenReporter(client, "main", tab);
+		},
+		{ initialProps: { localSelection: choice, ready: false } },
+	);
+	const done = vi.fn();
+	const first = confirmedViewing({ screen: view.result.current()! }).then(done);
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	expect(done).not.toHaveBeenCalled();
+	view.rerender({ localSelection: choice, ready: true });
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	await first;
+	expect(done).toHaveBeenCalledWith(reports.at(-1));
+	expect(reports.at(-1)).toMatchObject({
+		screen: { sessionId, sequence: 2, focus: "ready_ref" },
+	});
+	for (const report of reports)
+		expect(report).not.toHaveProperty("screen.localSelection");
+	view.rerender({ localSelection: Symbol(), ready: false });
+	const changed = confirmedViewing({ screen: view.result.current()! });
+	view.rerender({ localSelection: Symbol(), ready: true });
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	expect((await changed)?.screen?.selection).toBe("error");
+	view.rerender({ localSelection: Symbol(), ready: false });
+	const expired = confirmedViewing({ screen: view.result.current()! });
+	await act(() => vi.advanceTimersByTimeAsync(SCREEN_REPORT_HEARTBEAT_MS));
+	expect((await expired)?.screen?.selection).toBe("error");
 });
 
 it("only confirms the latest visible viewport after the server accepts its report", async () => {

@@ -303,6 +303,8 @@ export type ScreenReport = {
 };
 
 export interface DomainAdapter {
+	/** Applies to every revision that uses this adapter, including older published artifacts. */
+	automaticCapture?: false;
 	/** Work to do outside the writer before a selected command's snapshot and inference claim. */
 	commandPreparationInTransaction?(
 		tx: Database,

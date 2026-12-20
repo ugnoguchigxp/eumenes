@@ -463,6 +463,7 @@ export async function buildServices(
 		notes: noteDocuments,
 	});
 	if (composeHost) toolchain.markdownCompose?.configure(composeHost);
+	projectHost.attach(dialogue);
 	links.attachDialogue(dialogue);
 	knowledge.attachDialogue(dialogue);
 	if (enabled && toolchains) {
@@ -509,6 +510,7 @@ export async function buildServices(
 		dialogue,
 	});
 	const { voice, liveVoice, prewarm } = liveBridge.attach({
+		projectDialogue: projectHost.dialogue,
 		...core,
 		conversation,
 		dialogue,

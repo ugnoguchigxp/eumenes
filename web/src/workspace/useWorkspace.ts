@@ -14,7 +14,6 @@ import { useRecognitionArtifacts } from "../domains/object-recognition";
 import { useRecognitionChatInbox } from "../domains/object-recognition/chat-inbox";
 import type { RunViewing } from "../../../api/domains/dialogue/contracts";
 import { useCurrentViewing } from "./useCurrentViewing";
-import { useScreenReporter } from "./useScreenReporter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -57,6 +56,17 @@ import {
 	subscribeQueryRefresh,
 } from "../queryKeys";
 
+function useRecognitionInbox(
+	addSavedImages: ReturnType<typeof useChatAttachments>["addSaved"],
+) {
+	// The recognition screen's "会話に追加" lands in this chat input, not as a sent message.
+	const inboxCount = useRecognitionChatInbox((s) => s.items.length);
+	useEffect(() => {
+		if (!inboxCount) return;
+		addSavedImages(useRecognitionChatInbox.getState().take());
+	}, [inboxCount, addSavedImages]);
+}
+
 export function useWorkspace({
 	client,
 	store,
@@ -67,26 +77,20 @@ export function useWorkspace({
 	const [input, setInput] = useState({ text: "", dictated: false });
 	const draft = input.text;
 	const artifacts = useArtifactWorkspace();
-	const capture = useArtifactCapture(artifacts, "main");
+	const toolchain = useToolchainArtifacts(client, artifacts.open);
+	const capture = useArtifactCapture(artifacts, "main", toolchain.entries);
 	const attachments = useChatAttachments(client, "main", capture);
 	// Music generation and playback each own a stable screen, independent of record IDs.
 	const openDrawing = useOpenDrawing(artifacts.open);
 	useDrawingArtifacts(client, openDrawing);
 	const openPlaylist = useOpenPlaylist(artifacts.open);
 	// One launcher entry per registered artifact; the saved timer is chosen inside the screen.
-	const toolchain = useToolchainArtifacts(client, artifacts.open);
 	const { openByAdapter, openById } = toolchain;
 	const openRecognition = useCallback(() => {
 		void openById("object-recognition.workspace");
 	}, [openById]);
 	useRecognitionArtifacts(client, openRecognition);
-	// The recognition screen's "会話に追加" lands in this chat input, not as a sent message.
-	const inboxCount = useRecognitionChatInbox((s) => s.items.length);
-	const addSavedImages = attachments.addSaved;
-	useEffect(() => {
-		if (!inboxCount) return;
-		addSavedImages(useRecognitionChatInbox.getState().take());
-	}, [inboxCount, addSavedImages]);
+	useRecognitionInbox(attachments.addSaved);
 	const agenda = useAssignmentArtifacts(client, "main", openByAdapter);
 	const openClaudeCode = useCallback(() => {
 		void openById("terminals.workspace");
@@ -275,10 +279,11 @@ export function useWorkspace({
 		interruptReading.current = stopReading;
 	}, [stopReading]);
 	const currentViewing = useCurrentViewing(
+		client,
+		"main",
 		specialist.viewing,
 		artifacts.active,
 	);
-	useScreenReporter(client, "main", artifacts.active);
 	useEffect(() => {
 		viewingNow.current = currentViewing;
 	}, [currentViewing]);
@@ -314,6 +319,7 @@ export function useWorkspace({
 		watchRun: watchTimerRun,
 	});
 	return {
+		currentViewing,
 		attachments,
 		live,
 		playbackScreen: sound.playbackScreen,

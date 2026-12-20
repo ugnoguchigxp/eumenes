@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import type { useArtifactWorkspace } from "../domains/artifact";
 import type { ArtifactCapture } from "../../../api/domains/conversation/contracts";
+import type { ToolchainArtifactEntry } from "../../../client/toolchain-actions";
 
 type Observation<T> = T extends ArtifactCapture
 	? Omit<T, "settingsRevision">
@@ -15,15 +16,28 @@ export type CaptureIntent = {
 };
 type Workspace = ReturnType<typeof useArtifactWorkspace>;
 
-/** Every panel has one intent per opening. Only the send path reads its pixels. */
+/** Only a registered, eligible screen can reserve an image. The send path alone reads pixels. */
 export function useArtifactCapture(
 	workspace: Workspace,
 	conversationId: string,
+	entries: readonly Pick<
+		ToolchainArtifactEntry,
+		"artifactRevisionId" | "automaticCapture"
+	>[],
 ) {
 	const { active: tab, panelRef, tabs } = workspace;
 	const [slots, setSlots] = useState(new Map<string, CaptureIntent | null>());
 	const opening = (id: string) => conversationId + "/" + id;
-	const key = tab?.openingId ? opening(tab.openingId) : undefined;
+	const registration =
+		tab?.kind === "toolchain"
+			? entries.find(
+					(entry) => entry.artifactRevisionId === tab.artifactRevisionId,
+				)
+			: undefined;
+	const allowed =
+		tab?.kind !== "toolchain" ||
+		(registration && registration.automaticCapture !== false);
+	const key = allowed && tab?.openingId ? opening(tab.openingId) : undefined;
 	const open = new Set(
 		tabs.flatMap((t) => (t.openingId ? [opening(t.openingId)] : [])),
 	);

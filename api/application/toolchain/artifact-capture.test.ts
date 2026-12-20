@@ -10,6 +10,7 @@ import { harness } from "./toolchain.fixture";
 test("a validated initial view accompanies only the first conversation call; no arbitrary caption or stale version", async () => {
 	const f = imageLarmFixture({ webp: true });
 	const h = await harness({
+		projects: true,
 		model: { ...f.p, llmContextWindow: () => CONVERSATION_WINDOW_TOKENS },
 	});
 	try {
@@ -73,9 +74,23 @@ test("a validated initial view accompanies only the first conversation call; no 
 		const catalog = toolchainActionsClient(transport);
 		const entries = await catalog.toolchainArtifacts();
 		expect(entries.length).toBeGreaterThan(3);
-		for (const { artifactRevisionId } of entries) {
+		const privateScreens = new Set<string>();
+		for (const { artifactRevisionId, automaticCapture } of entries) {
 			const { artifact } = await catalog.toolchainArtifact(artifactRevisionId);
 			for (const { id: variantId } of artifact.variants) {
+				if (
+					artifact.id === "projects.workspace" ||
+					artifact.id === "projects.document"
+				) {
+					privateScreens.add(artifact.id);
+					expect(automaticCapture).toBe(false);
+					expect(
+						(await upload({ ...capture, artifactRevisionId, variantId }))
+							.status,
+					).toBe(409);
+					continue;
+				}
+				expect(automaticCapture).toBeUndefined();
 				const saved = await client.uploadAttachment(
 					"main",
 					crypto.randomUUID(),
@@ -93,6 +108,10 @@ test("a validated initial view accompanies only the first conversation call; no 
 				});
 			}
 		}
+		expect([...privateScreens].sort()).toEqual([
+			"projects.document",
+			"projects.workspace",
+		]);
 		for (const panelKind of ["openui", "markdown"] as const) {
 			const observed = {
 				panelKind,

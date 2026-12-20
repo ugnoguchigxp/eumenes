@@ -436,15 +436,21 @@ export function createIntake(deps: DialogueDeps) {
 			if (accepted.fresh) queue.wake();
 			return accepted.run;
 		},
-		async submit(input: Submit, beforeAccept?: (db: Tx) => void): Promise<Run> {
+		async submit(
+			input: Submit,
+			beforeAccept?: (db: Tx) => void,
+			afterAccept?: (db: Tx, run: Run) => void,
+		): Promise<Run> {
 			const sharedUris = await sharedInputUris(deps, input);
 			const accepted = await store.write((db) => {
 				beforeAccept?.(db);
-				return acceptInTransaction(db, {
+				const result = acceptInTransaction(db, {
 					...input,
 					...(sharedUris ? { sharedUris } : {}),
 					sourceKind: input.utteranceId ? "voice" : "manual",
 				});
+				afterAccept?.(db, result.run);
+				return result;
 			});
 			log.info(accepted.fresh ? "dialogue.accepted" : "dialogue.reused", {
 				requestId: accepted.run.requestId,

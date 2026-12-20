@@ -205,6 +205,11 @@ function watchSpokenAnswer({
 	return { unsubscribeBody, unsubscribe };
 }
 
+const waitFor = (deadlineAt: string | null | undefined) =>
+	deadlineAt
+		? Math.max(0, Date.parse(deadlineAt) - Date.now()) + 10_000
+		: undefined;
+
 export function createVoiceResponder({
 	summary,
 	store,
@@ -232,7 +237,12 @@ export function createVoiceResponder({
 		sequence: { generation: number; nextIndex: number },
 	) => Speech;
 	audio: Map<string, Speech>;
-	linkRunInTransaction: (db: Database, id: string, runId: string) => void;
+	linkRunInTransaction: (
+		db: Database,
+		id: string,
+		runId: string,
+		text?: string,
+	) => void;
 	clock: () => string;
 }) {
 	return async (
@@ -260,7 +270,12 @@ export function createVoiceResponder({
 				turn.utteranceId,
 				transcriptionRequestIds,
 				(db, accepted) =>
-					linkRunInTransaction(db, turn.utteranceId, accepted.id),
+					linkRunInTransaction(
+						db,
+						turn.utteranceId,
+						accepted.id,
+						accepted.projectIntake ? undefined : text,
+					),
 			);
 		} catch (error) {
 			// Cancelled meanwhile: the run was rolled back with the link.
@@ -320,12 +335,14 @@ export function createVoiceResponder({
 				controller.signal.throwIfAborted();
 				preparation = {
 					deliveryScope: "chunk",
-					collection: {
-						conversationId: run.conversationId,
-						turnId: run.id,
-						granularity: "chunk",
-						chunkOrder: null,
-					},
+					collection: run.projectIntake
+						? undefined
+						: {
+								conversationId: run.conversationId,
+								turnId: run.id,
+								granularity: "chunk",
+								chunkOrder: null,
+							},
 					context: dialogue.answerContext?.(run.id) ?? {
 						answer: "",
 						turns: [],
@@ -351,10 +368,6 @@ export function createVoiceResponder({
 					append,
 				}));
 			}
-			const waitFor = (deadlineAt: string | null | undefined) =>
-				deadlineAt
-					? Math.max(0, Date.parse(deadlineAt) - Date.now()) + 10_000
-					: undefined;
 			const responseSignal = AbortSignal.any([
 				controller.signal,
 				speechFailure.signal,

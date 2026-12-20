@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { projectsClient } from "../../../client/projects";
+import { createTransport } from "../../../client/transport";
 import {
 	CONVERSATION_DEFAULT_PRINCIPAL,
 	createConversationService,
@@ -47,6 +49,68 @@ test("the authenticated API saves and opens a project from a second conversation
 		expect(first.status).toBe(201);
 		expect(first.headers.get("cache-control")).toBe("no-store");
 		const created = await first.json();
+		const shown = {
+			conversationId: "first",
+			sessionId: crypto.randomUUID(),
+			generation: 1,
+			view: {
+				kind: "workspace" as const,
+				folderId: null,
+				project: null,
+				query: "",
+				history: [created.projectId],
+				requirements: [],
+				tasks: [],
+			},
+		};
+		const receipt = await post("/api/projects/screen", shown);
+		expect(receipt.status).toBe(200);
+		expect(receipt.headers.get("cache-control")).toBe("no-store");
+		const ref = await receipt.json();
+		expect(ref).toEqual({
+			focus: expect.stringMatching(/^[a-z0-9]{32}$/),
+			contentRevision: expect.any(Number),
+		});
+		expect(JSON.stringify(ref)).not.toContain(created.projectId);
+		expect(
+			(await post("/api/projects/screen", { ...shown, owner: "someone" }))
+				.status,
+		).toBe(400);
+		expect(
+			(
+				await post("/api/projects/screen", {
+					...shown,
+					view: { ...shown.view, history: [] },
+				})
+			).status,
+		).toBe(409);
+		const client = projectsClient({
+			...createTransport("http://localhost/"),
+			call: async (path, options) =>
+				request(path, {
+					...options,
+					headers: { ...auth, "Content-Type": "application/json" },
+				}),
+		});
+		expect(await client.projects.screen(shown)).toEqual(ref);
+		expect((await request("/api/projects/change-control")).status).toBe(401);
+		expect(await client.projects.setChangesStopped(true)).toEqual({
+			stopped: true,
+		});
+		expect(await client.projects.changeControl()).toEqual({ stopped: true });
+		expect(
+			(
+				await post("/api/projects/intake", {
+					requestId: crypto.randomUUID(),
+					conversationId: "second",
+					text: "new",
+				})
+			).status,
+		).toBe(409);
+		expect(await client.projects.screen(shown)).toEqual(ref);
+		expect(await client.projects.setChangesStopped(false)).toEqual({
+			stopped: false,
+		});
 		const second = await post("/api/projects/intake", {
 			requestId: crypto.randomUUID(),
 			conversationId: "second",

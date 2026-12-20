@@ -2,7 +2,8 @@ import { useAction } from "@eumenes/artifact-ui";
 import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import { ApiError } from "../../../../client/transport";
 import type { WebArtifactAdapter } from "../toolchain-artifacts/registry";
-import { ProjectWorkspace } from "./workspace";
+import { ProjectWorkspace, projectFocus } from "./workspace";
+import type { PublicScreenState } from "../toolchain-artifacts/screen-observation";
 
 const browseAction = "projects-browse-folder";
 
@@ -46,6 +47,7 @@ function RegisteredProjectsWorkspace({
 
 export const projectsWebAdapter: WebArtifactAdapter = {
 	adapterRef: "adapter:projects@1",
+	focus: projectFocus,
 	useArtifact({
 		client,
 		artifact,
@@ -61,12 +63,16 @@ export const projectsWebAdapter: WebArtifactAdapter = {
 				binding.effect === "local",
 		);
 		const [folderPath, setFolderPath] = useState("");
+		const [screenState, reportView] = useState<PublicScreenState>({
+			selection: "loading",
+		});
 		const render = useCallback(
 			() =>
 				visible && (
 					<RegisteredProjectsWorkspace
 						key={conversationId}
 						client={client}
+						reportView={reportView}
 						conversationId={conversationId}
 						openResource={openResource}
 						source={source}
@@ -87,6 +93,7 @@ export const projectsWebAdapter: WebArtifactAdapter = {
 		);
 		return {
 			phase: { kind: "ready" },
+			screenState,
 			snapshot: { [source]: { kind: "projects-workspace", revision: 1 } },
 			hostViews: useMemo(() => ({ "projects-workspace": render }), [render]),
 			async local(binding, event) {

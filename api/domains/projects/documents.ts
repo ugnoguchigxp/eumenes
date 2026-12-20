@@ -65,19 +65,30 @@ function metadata(
 	return row && !duplicate ? { ...row, kind } : null;
 }
 
+export function projectDocumentSource(
+	db: Database,
+	owner: string,
+	target: string,
+) {
+	const source = metadata(db, owner, target);
+	if (!source) return null;
+	const { projectId, requestId, versionId } = source;
+	const request = requestState(db, projectId, requestId);
+	const state: ProjectDocument["state"] =
+		request === "current" && source.currentVersionId !== versionId
+			? "superseded"
+			: request;
+	return { ...source, state };
+}
+
 export function projectDocumentInTransaction(
 	db: Database,
 	owner: string,
 	target: string,
 ): ProjectDocument | null {
-	const source = metadata(db, owner, target);
+	const source = projectDocumentSource(db, owner, target);
 	if (!source) return null;
-	const { projectId, requestId, versionId, id, kind, status } = source;
-	const request = requestState(db, projectId, requestId);
-	const state =
-		request === "current" && source.currentVersionId !== versionId
-			? "superseded"
-			: request;
+	const { projectId, id, kind, status, state } = source;
 	if (kind === "plan") {
 		const row = db
 			.query<{ document: string }, [string, string]>(

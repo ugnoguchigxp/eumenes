@@ -1,6 +1,12 @@
 import { ApiConnectionError, ApiError } from "../../client/transport";
 
 const messages: Record<string, string> = {
+	project_attachment_unavailable:
+		"案件には画像やファイルを添付できません。下書きは残っています。添付を外してから送信してください。",
+	project_changes_stopped:
+		"現在、案件の変更を停止しています。相談と照会は引き続き利用できます。",
+	project_intent_unavailable:
+		"送信先または対象を確認できませんでした。受付状態を確認してください。",
 	on_demand_busy:
 		"LARMでほかの処理が実行中です。処理が終了してから、もう一度お試しください。",
 	invalid_video_request:

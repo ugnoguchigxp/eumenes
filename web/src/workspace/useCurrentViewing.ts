@@ -1,5 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import type { EumenesClient } from "../../../client";
+import { useScreenReporter } from "./useScreenReporter";
 import type { ToolchainArtifactEntry } from "../../../client/toolchain-actions";
 import type {
 	RunViewing,
@@ -86,6 +88,8 @@ export function useViewingUri(
  * else the resource the visible screen shows.
  */
 export function useCurrentViewing(
+	client: Pick<EumenesClient, "reportScreen">,
+	conversationId: string,
 	specialistViewing: () => Viewing | undefined,
 	active: ActiveTab,
 	adapters: WebAdapterRegistry = toolchainWebAdapters,
@@ -102,9 +106,7 @@ export function useCurrentViewing(
 		);
 		if (entry) void prepareToolchainAdapter(entry.adapterRef);
 	}, [active, cache]);
-	const observation = useRef<{ sessionId: string; sequence: number } | null>(
-		null,
-	);
+	const reportNow = useScreenReporter(client, conversationId, active);
 	return useCallback(() => {
 		const current = tab.current;
 		const entries = catalogEntries(cache);
@@ -118,14 +120,7 @@ export function useCurrentViewing(
 			const adapter = ref ? adapters.get(ref) : undefined;
 			viewing ??= adapter?.viewingTarget?.() ?? undefined;
 			if (state) {
-				observation.current ??= { sessionId: crypto.randomUUID(), sequence: 0 };
-				const { adapterRef: _adapterRef, ...publicState } = state;
-				const screen = {
-					...publicState,
-					sessionId: observation.current.sessionId,
-					sequence: ++observation.current.sequence,
-					observedAt: new Date().toISOString(),
-				};
+				const screen = reportNow() ?? null;
 				if (viewing) return { ...viewing, screen };
 				const uri = state.phase === "ready" ? adapter?.viewing?.() : null;
 				return uri ? { resource: uri, screen } : { screen };
@@ -136,5 +131,5 @@ export function useCurrentViewing(
 			viewingUriOf(current, entries, adapters) ??
 			(!current ? worksScreen.viewing() : null);
 		return uri ? { resource: uri, screen: null } : { screen: null };
-	}, [specialistViewing, cache, adapters]);
+	}, [specialistViewing, cache, adapters, reportNow]);
 }

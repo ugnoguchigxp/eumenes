@@ -322,7 +322,17 @@ export function ConversationComposer({
 						<MicLevelMeter store={store} />
 						{!editing && <LiveComposerControls state={state} />}
 					</div>
-					{editing ? (
+					{!editing && submit.waiting ? (
+						<Button
+							type="button"
+							disabled={submit.stopIntake.isPending}
+							onClick={() => {
+								if (submit.waiting) submit.stopIntake.mutate(submit.waiting);
+							}}
+						>
+							受付を中止
+						</Button>
+					) : editing ? (
 						<Button
 							type="submit"
 							disabled={

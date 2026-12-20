@@ -1,3 +1,4 @@
+import { ensureChanges } from "./repository/control";
 import type { Database } from "bun:sqlite";
 import { isAbsolute, relative, sep } from "node:path";
 import type { ExecutionPort, ProjectStore } from "./ports";
@@ -129,6 +130,7 @@ export function createProjectFolders(
 			if (!host) throw unavailable();
 			const entry = host.inspect(input.root);
 			return store.write((db) => {
+				ensureChanges(db);
 				if (!host.current({ ...entry, id: "" })) throw unavailable();
 				const prior = db
 					.query<Folder, [string, string]>(
@@ -165,6 +167,7 @@ export function createProjectFolders(
 			makeDefault: boolean,
 		) {
 			return store.write((db) => {
+				ensureChanges(db);
 				const folder = registered(db, owner, folderId);
 				if (!readProject(db, owner, projectId) || !folder) throw missing();
 				if (!host?.current(folder)) throw unavailable();
@@ -173,6 +176,7 @@ export function createProjectFolders(
 		},
 		unlink(owner: string, projectId: string, folderId: string) {
 			return store.write((db) => {
+				ensureChanges(db);
 				if (!readProject(db, owner, projectId)) throw missing();
 				if (!linked(db, projectId, folderId)) return;
 				checkIdle(db, projectId);
@@ -184,6 +188,7 @@ export function createProjectFolders(
 		},
 		retire(owner: string, folderId: string, at: string) {
 			return store.write((db) => {
+				ensureChanges(db);
 				if (!registered(db, owner, folderId)) throw missing();
 				if (execution?.workspaceBusyInTransaction?.(db, `folder:${folderId}`))
 					throw new Error("project_folder_busy");
@@ -197,6 +202,25 @@ export function createProjectFolders(
 					[at, folderId, owner],
 				);
 			});
+		},
+		bind(
+			db: Database,
+			owner: string,
+			projectId: string,
+			requestId: string,
+			folderId: string,
+		) {
+			ensureChanges(db);
+			checkIdle(db, projectId);
+			const folder = registered(db, owner, folderId);
+			if (!folder || !host?.current(folder)) throw unavailable();
+			if (!linked(db, projectId, folderId))
+				setLink(db, projectId, folderId, false);
+			db.run(
+				"DELETE FROM project_request_folders WHERE project_id=? AND request_id=?",
+				[projectId, requestId],
+			);
+			this.use(db, owner, projectId, requestId, folderId, false);
 		},
 		use(
 			db: Database,

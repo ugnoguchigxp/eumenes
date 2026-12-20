@@ -125,6 +125,18 @@ export const runSchema = z.object({
 	pinnedToolchainId: z.string().nullable().optional(),
 	/** The public launcher revision this completed run requested the Web workspace to open. */
 	artifactOpenRevisionId: z.string().optional(),
+	projectOpen: z
+		.strictObject({
+			id: z.uuid(),
+			revisionId: z.string().optional(),
+			sessionId: z.string().optional(),
+			focus: z.string().optional(),
+			kind: z.enum(["project", "plan", "report", "task"]),
+			ref: z.string(),
+		})
+		.optional(),
+	projectPlanId: z.uuid().optional(),
+	projectIntake: z.literal(true).optional(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });

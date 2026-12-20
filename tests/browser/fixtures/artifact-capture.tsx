@@ -6,6 +6,12 @@ import "@eumenes/artifact-ui/styles";
 import "../../../web/src/app.css";
 import type { EumenesClient } from "../../../client";
 import type { ArtifactCapture } from "../../../api/domains/conversation/contracts";
+import type {
+	ScreenReport,
+	RunViewing,
+} from "../../../api/domains/dialogue/contracts";
+import type { ProjectScreenInput } from "../../../api/domains/projects/contracts";
+import { useScreenReporter } from "../../../web/src/workspace/useScreenReporter";
 import { ArtifactPanel } from "../../../web/src/components/domains/artifact/ArtifactPanel";
 import { useArtifactWorkspace } from "../../../web/src/domains/artifact";
 import { ToolchainArtifactHost } from "../../../web/src/domains/toolchain-artifacts/ToolchainArtifactHost";
@@ -30,39 +36,100 @@ import { chooseMove as chessMove } from "../../../apps/chess/domain/service/ai";
 import disks from "../../../apps/othello/othello.bundle.json";
 import pieces from "../../../apps/chess/chess.bundle.json";
 import clock from "../../../api/domains/capabilities/bundles/timers.bundle.json";
+import projects from "../../../api/domains/capabilities/bundles/projects.bundle.json";
+import {
+	projectsWebAdapter,
+	projectDocumentsWebAdapter,
+} from "../../../web/src/domains/projects";
 
 const adapters = createWebAdapterRegistry([
 	othelloWebAdapter,
 	chessWebAdapter,
 	timerWebAdapter,
 	dropDuelWebAdapter,
+	projectsWebAdapter,
+	projectDocumentsWebAdapter,
 ]);
 const entries = [
 	disks.artifacts.at(-1)!,
 	pieces.artifacts.at(-1)!,
 	clock.artifacts.at(-1)!,
 	duel.artifacts.at(-1)!,
+	projects.artifacts.findLast((a) => a.id === "projects.workspace")!,
+	projects.artifacts.findLast((a) => a.id === "projects.document")!,
 ].map((artifact) => ({
 	artifact,
 	title: artifact.title,
 	artifactId: artifact.id,
 	artifactRevisionId: `artifact:${artifact.id}@${artifact.revision}`,
 	adapterRef: artifact.sourceBindings[0]!.adapterRef,
+	...(artifact.id.startsWith("projects.")
+		? { automaticCapture: false as const }
+		: {}),
 }));
 const saved = new Map<string, string>();
 const sent: string[][] = [];
+const projectList = entries.find((e) => e.artifactId === "projects.workspace")!;
+const projectReport = entries.find(
+	(e) => e.artifactId === "projects.document",
+)!;
 const runs = [
 	{
 		id: "completed",
 		status: "completed" as const,
 		updatedAt: new Date(Date.now() + 1000).toISOString(),
-		artifactOpenRevisionId: entries[0]!.artifactRevisionId,
+		artifactOpenRevisionId: (["#projects", "#lost"].includes(location.hash)
+			? projectList
+			: entries[0]!
+		).artifactRevisionId,
 	},
 ];
 const delay = Promise.withResolvers<void>();
+const project = {
+	id: crypto.randomUUID(),
+	title: "期間解除の検査",
+	purpose: "見落としを防ぐ",
+	updatedAt: new Date().toISOString(),
+};
 const client = {
 	identity: "capture-fixture",
 	settings: async () => ({ revision: 1, general: {} }),
+	reportScreen: async (_id: string, report: ScreenReport) => {
+		if ("screen" in report && report.screen.focus)
+			document.body.dataset.observed = JSON.stringify(report.screen);
+		return { accepted: true };
+	},
+	projects: {
+		screen: async ({ view }: ProjectScreenInput) => ({
+			focus:
+				view.kind === "document"
+					? "report_ref"
+					: view.kind === "workspace" && view.project?.id === project.id
+						? "selected_ref"
+						: view.kind === "workspace" && view.history
+							? "history_ref"
+							: "workspace_ref",
+			contentRevision: 1,
+		}),
+		workspace: async () => ({
+			projects: [project],
+			active: [],
+			folders: [],
+			folderLinks: [],
+			requirementsPending: [],
+		}),
+		detail: async () => {
+			if (location.hash === "#lost") await delay.promise;
+			return {
+				project,
+				requests: [],
+				versions: [],
+				reports: [],
+				messages: [],
+				available: { planner: false },
+			};
+		},
+	},
 	toolchainArtifacts: async () => entries,
 	toolchainArtifact: async (id: string) => {
 		if (location.hash === "#delay" && id === entries[0]!.artifactRevisionId)
@@ -76,11 +143,18 @@ const client = {
 	toolchainArtifactSource: async (id: string) => ({
 		revision: 5,
 		data:
-			id === entries[3]!.artifactRevisionId
-				? { kind: "drop-duel", revision: 5 }
-				: id === entries[0]!.artifactRevisionId
-					? othello.boardData(othello.newGame("black", othelloMove), 5)
-					: chess.boardData(chess.newGame("white", chessMove), 5),
+			id === projectReport.artifactRevisionId
+				? {
+						kind: "report",
+						state: "current",
+						title: "検査の報告",
+						body: "解除後の全件表示は未確認",
+					}
+				: id === entries[3]!.artifactRevisionId
+					? { kind: "drop-duel", revision: 5 }
+					: id === entries[0]!.artifactRevisionId
+						? othello.boardData(othello.newGame("black", othelloMove), 5)
+						: chess.boardData(chess.newGame("white", chessMove), 5),
 	}),
 	imageInput: async () => {
 		document.body.dataset.activated = String(
@@ -112,7 +186,16 @@ const client = {
 		document.body.dataset.uploads = String(saved.size);
 		return { id };
 	},
-	submit: async (input: { attachmentIds?: string[] }) => {
+	submit: async (input: { attachmentIds?: string[]; viewing?: RunViewing }) => {
+		if (location.hash === "#lost") {
+			const response = await fetch("/api/runs", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(input),
+			});
+			return response.json();
+		}
+		document.body.dataset.shown = JSON.stringify(input.viewing?.screen ?? null);
 		sent.push((input.attachmentIds ?? []).map((id) => saved.get(id)!));
 		document.body.dataset.sent = JSON.stringify(sent);
 		return { id: crypto.randomUUID() };
@@ -169,11 +252,20 @@ function Fixture() {
 	const workspace = useArtifactWorkspace();
 	const launcher = useToolchainArtifacts(client, workspace.open);
 	useConversationArtifactOpens(runs, launcher.openById, () => {});
-	const capture = useArtifactCapture(workspace, "main");
+	const capture = useArtifactCapture(workspace, "main", launcher.entries);
 	const attachments = useChatAttachments(client, "main", capture);
 	const submit = useSubmit(client, "main");
+	const readScreen = useScreenReporter(client, "main", workspace.active);
 	const [draft, setDraft] = useState({ text: "", dictated: false });
-	const send = chatSend(draft, setDraft, attachments, submit, false, () => {});
+	const send = chatSend(
+		draft,
+		setDraft,
+		attachments,
+		submit,
+		false,
+		() => {},
+		() => ({ screen: readScreen() ?? null }),
+	);
 	return (
 		<>
 			<div
@@ -198,6 +290,7 @@ function Fixture() {
 								adapters={adapters}
 								artifactId={tab.id}
 								artifactRevisionId={tab.artifactRevisionId}
+								targetRef={tab.targetRef}
 								visible={visible}
 							/>
 							<div style={{ height: 800 }} />
@@ -214,7 +307,14 @@ function Fixture() {
 					<button
 						type="button"
 						key={entry.artifactId}
-						onClick={() => launcher.openEntry(entry)}
+						onClick={() =>
+							launcher.openEntry(
+								entry,
+								entry.artifactId === "projects.document"
+									? "report-fixture"
+									: undefined,
+							)
+						}
 					>
 						{entry.title}を開く
 					</button>

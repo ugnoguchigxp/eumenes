@@ -1,3 +1,5 @@
+import { consultationVoice } from "../projects/consultation-voice";
+import type { createConsultationDialogue } from "../projects/consultation-dialogue";
 import { createConversationPrewarm } from "../conversation-prewarm";
 import type { Core } from "../server-core";
 import {
@@ -56,6 +58,7 @@ export function createLiveBridge() {
 			},
 		},
 		attach({
+			projectDialogue,
 			store,
 			settings,
 			conversation,
@@ -75,6 +78,7 @@ export function createLiveBridge() {
 			| "serviceTests"
 		> & {
 			dialogue: DialogueService;
+			projectDialogue?: ReturnType<typeof createConsultationDialogue>;
 			memory: MemoryService;
 			agency?: AgencyLayerPort;
 		}) {
@@ -93,12 +97,18 @@ export function createLiveBridge() {
 				task: dialogue.conversationTaskInTransaction,
 			});
 
+			const speech = voiceInference(
+				inference satisfies Required<VoiceInferenceSource>,
+			);
 			const voice = createVoiceDialogue(
 				store,
-				dialogue,
-				voiceInference(inference satisfies Required<VoiceInferenceSource>),
+				projectDialogue
+					? consultationVoice(dialogue, projectDialogue, speech.turns)
+					: dialogue,
+				speech,
 				undefined,
 				() => liveVoice?.live.isActive("main") ?? false,
+				() => !!projectDialogue,
 			);
 			voice.onSpeechStart(speechStarted);
 			voice.onInput(() => {

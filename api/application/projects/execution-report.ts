@@ -194,6 +194,42 @@ export function projectReporter({
 				];
 				workflow().finishInTransaction(db, run, {
 					complete,
+					conditions: plan.conditions.map(({ id }) => ({
+						conditionId: id,
+						confirmed: confirmation.has(id),
+						proof: tasks.flatMap((t) => {
+							const item = plan.tasks.find((entry) => entry.id === t.itemId);
+							if (
+								item?.mode !== "verify" ||
+								!item.conditions.includes(id) ||
+								!["finished", "failed"].includes(t.state)
+							)
+								return [];
+							return workflow()
+								.evidenceInTransaction(db, run.projectId, t.executionId)
+								.flatMap((e) =>
+									e.kind === "check" &&
+									typeof e.passed === "boolean" &&
+									typeof e.exitCode === "number" &&
+									e.check &&
+									item.checks?.some(
+										(args) =>
+											JSON.stringify(args) === JSON.stringify(e.check?.args),
+									) &&
+									runtime.current(t, item, e)
+										? [
+												{
+													ref: e.ref,
+													targetRevision: e.targetRevision,
+													executionId: t.executionId,
+													passed: e.passed,
+													exitCode: e.exitCode,
+												},
+											]
+										: [],
+								);
+						}),
+					})),
 					body: lines.join("\n"),
 				});
 			}

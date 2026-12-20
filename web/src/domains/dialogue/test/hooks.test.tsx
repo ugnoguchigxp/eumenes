@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, test } from "vitest";
 import type {
@@ -16,9 +16,17 @@ afterEach(() => {
 });
 function setup() {
 	const accepted = new Map<string, Run>();
+	const submitted: Submit[] = [];
 	const resubmitted: string[] = [];
 	let loseResponse = true;
 	const api: DialogueClient = {
+		cancelProjectIntake: async () => {
+			throw Error("not_found");
+		},
+		projectIntake: async () => {
+			throw Error("not_found");
+		},
+		preflightAttachment: async () => ({ allowed: true }),
 		readInitiativeControl: async () => {
 			throw Error("not_used");
 		},
@@ -58,6 +66,7 @@ function setup() {
 			return [...accepted.values()][0]!;
 		},
 		async submit(input: Submit) {
+			submitted.push(structuredClone(input));
 			let run = accepted.get(input.requestId);
 			if (run && run.inputMessageId !== input.text)
 				throw new Error("request_conflict");
@@ -102,7 +111,10 @@ function setup() {
 		cache.clear();
 	});
 	return {
+		api,
+		hook,
 		accepted,
+		submitted,
 		resubmitted,
 		resubmit: async (text: string) => {
 			await act(async () => {
@@ -132,6 +144,35 @@ test("resending after a lost acknowledgement reuses the accepted run; a later se
 	expect(next.id).not.toBe(originalId);
 	expect(h.accepted.size).toBe(2);
 });
+test("a lost acknowledgement for the same host-issued focus keeps the initial request and screen across heartbeats", async () => {
+	const h = setup();
+	const sessionId = crypto.randomUUID();
+	const send = (sequence: number) =>
+		h.send({
+			text: "この案を要望に入れて",
+			attachmentIds: [],
+			viewing: {
+				screen: {
+					sessionId,
+					sequence,
+					observedAt: new Date(sequence * 30_000).toISOString(),
+					artifactRevisionId: "artifact:projects.workspace@2",
+					phase: "ready",
+					selection: "selected",
+					focus: "original_ref",
+					contentRevision: 7,
+				},
+			},
+		});
+	await expect(send(1)).rejects.toThrow("api_connection_failed");
+	const retried = await send(2);
+	expect(retried.id).toBe([...h.accepted.keys()][0]);
+	expect(h.accepted.size).toBe(1);
+	expect(h.submitted).toHaveLength(2);
+	expect(h.submitted[1]).toEqual(h.submitted[0]);
+	expect(h.submitted[1]?.viewing?.screen?.sequence).toBe(1);
+});
+
 test("a lost receipt for the same automatically captured image keeps its request across observations", async () => {
 	const h = setup();
 	const sessionId = crypto.randomUUID();
@@ -173,4 +214,39 @@ test("an edit resent after a lost acknowledgement keeps its requestId; a changed
 	expect(h.resubmitted[1]).toBe(h.resubmitted[0]);
 	await h.resubmit("もう一度直した");
 	expect(h.resubmitted[2]).not.toBe(h.resubmitted[0]);
+});
+
+test("a queued submission can be stopped before an answer run exists, and a new send gets a new id", async () => {
+	const { api, hook, send } = setup();
+	const gate = Promise.withResolvers<Run>();
+	const entered = Promise.withResolvers<string>();
+	api.submit = async (i) => {
+		entered.resolve(i.requestId);
+		return gate.promise;
+	};
+	api.projectIntake = async () => ({
+		conversationId: "main",
+		status: "queued",
+		runId: null,
+		planId: null,
+	});
+	api.cancelProjectIntake = async (id) => ({ id, status: "cancelled" }) as Run;
+	let work!: Promise<Run>;
+	act(() => {
+		work = hook.result.current.mutateAsync("要望を保存");
+	});
+	const id = await entered.promise;
+	await waitFor(() => expect(hook.result.current.waiting).toBe(id), {
+		timeout: 2000,
+	});
+	await act(async () => {
+		await hook.result.current.stopIntake.mutateAsync(id);
+	});
+	expect(hook.result.current.waiting).toBeNull();
+	await act(async () => {
+		gate.reject(new Error("cancelled"));
+		await expect(work).rejects.toThrow("cancelled");
+	});
+	api.submit = async (i) => ({ id: i.requestId }) as Run;
+	expect((await send("要望を保存")).id).not.toBe(id);
 });

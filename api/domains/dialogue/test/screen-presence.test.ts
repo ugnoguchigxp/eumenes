@@ -56,9 +56,27 @@ test("a late observation cannot bring a closed session back after another tab op
 	const later = crypto.randomUUID();
 	screens.report("main", screen(earlier, 1));
 	screens.report("main", screen(later, 1));
+	expect(screens.current("main", earlier)?.sessionId).toBe(earlier);
+	expect(screens.current("other", earlier)).toBeUndefined();
 	expect(
 		screens.report("main", { closed: { sessionId: earlier, sequence: 3 } }),
 	).toBe(false);
 	expect(screens.report("main", screen(earlier, 2))).toBe(false);
+	expect(screens.current("main", earlier)).toBeUndefined();
+	expect(screens.current("main", later)?.sessionId).toBe(later);
 	expect(screens.current("main")?.sessionId).toBe(later);
+});
+
+test("only the reporting window refreshes the lifetime of its own observation", () => {
+	let now = 0;
+	const screens = createScreenPresence(() => now);
+	const first = crypto.randomUUID(),
+		second = crypto.randomUUID();
+	screens.report("main", screen(first, 1));
+	now += 30_000;
+	screens.report("main", screen(second, 1));
+	now += 60_001;
+	expect(screens.current("main", first)).toBeUndefined();
+	expect(screens.current("main", second)?.sequence).toBe(1);
+	expect(screens.current("main")?.sessionId).toBe(second);
 });

@@ -5,6 +5,8 @@ import {
 	projectFolder,
 	projectFolderLink,
 	projectPlan,
+	projectScreenInput,
+	projectScreenReceipt,
 	requirementsPending,
 } from "../api/domains/projects/contracts";
 import { callJson, json, type Transport } from "./transport";
@@ -79,6 +81,52 @@ export function projectsClient(transport: Transport) {
 		`${projectPath(id)}/requests/${encodeURIComponent(requestId)}`;
 	return {
 		projects: {
+			changeControl: (signal?: AbortSignal) =>
+				callJson(
+					transport,
+					z.object({ stopped: z.boolean() }),
+					"/api/projects/change-control",
+					{ signal },
+				),
+			setChangesStopped: (stopped: boolean) =>
+				callJson(
+					transport,
+					z.object({ stopped: z.boolean() }),
+					"/api/projects/change-control",
+					{ ...json({ stopped }), method: "PUT" },
+				),
+			consultations: (conversationId: string, signal?: AbortSignal) =>
+				callJson(
+					transport,
+					z.array(
+						z.object({
+							id: z.uuid(),
+							revision: z.number(),
+							summary: z.string().optional(),
+						}),
+					),
+					`/api/projects/consultations/${encodeURIComponent(conversationId)}`,
+					{ signal },
+				),
+			discardConsultation: (
+				conversationId: string,
+				id: string,
+				revision: number,
+			) =>
+				callJson(
+					transport,
+					z.object({ ok: z.boolean() }),
+					`/api/projects/consultations/${encodeURIComponent(conversationId)}/${encodeURIComponent(id)}/discard`,
+					json({ revision }),
+				),
+			screen: (
+				input: z.input<typeof projectScreenInput>,
+				signal?: AbortSignal,
+			) =>
+				callJson(transport, projectScreenReceipt, "/api/projects/screen", {
+					...json(projectScreenInput.parse(input)),
+					signal,
+				}),
 			workspace: (query: string, signal?: AbortSignal) =>
 				callJson(
 					transport,

@@ -35,6 +35,22 @@ export function sourceRequest(
 	projectId: string,
 	sourceId: string,
 ) {
+	const source = db
+		.query<
+			{ id: string },
+			[string, string, string, string, string, string, string]
+		>(
+			`
+ SELECT coalesce(
+ (SELECT m.request_id FROM project_messages m WHERE m.id=t.input_id AND m.project_id=c.project_id),
+ (SELECT i.request_id FROM project_requirement_items i WHERE i.source_id=s.id AND i.project_id=c.project_id ORDER BY i.rowid LIMIT 1),
+ (SELECT m.request_id FROM project_consultation_turns a JOIN project_messages m ON a.input_id=m.id WHERE a.consultation_id=c.id AND a.seq>=t.seq ORDER BY a.seq LIMIT 1),
+ c.request_id) AS id FROM project_consultations c JOIN project_consultation_turns t ON t.consultation_id=c.id
+ JOIN project_run_states r ON r.seq=t.seq LEFT JOIN project_consultation_sources s ON s.seq=t.seq
+ WHERE c.owner=? AND c.project_id=? AND (t.input_id=? OR t.answer_id=? OR s.id=? OR r.intake_id=? OR c.id=?)`,
+		)
+		.get(owner, projectId, sourceId, sourceId, sourceId, sourceId, sourceId);
+	if (source) return source.id;
 	return db
 		.query<{ id: string }, [string, string, string, string, string]>(
 			`

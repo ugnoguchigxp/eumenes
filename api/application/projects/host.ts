@@ -1,3 +1,7 @@
+import { consultationGate } from "./consultation-gate";
+import { independentReader } from "./consultation-reader";
+import { createConsultationDialogue } from "./consultation-dialogue";
+import type { DialogueService } from "../../domains/dialogue";
 import { createProjectOutput, createProjects } from "../../domains/projects";
 import {
 	CONVERSATION_DEFAULT_PRINCIPAL,
@@ -44,7 +48,7 @@ export function createProjectHost(
 		planner: models.planner,
 		execution: execution.port,
 	});
-	const dialogue = projectDialogue(
+	const legacy = projectDialogue(
 		projects,
 		models.classify,
 		(id) => conversation.get(id).messages.slice(-4),
@@ -53,7 +57,22 @@ export function createProjectHost(
 			dispatch: createProjectToolDispatch(store, projects, capabilities),
 		},
 	);
+	let screens: DialogueService["screenOf"] | undefined;
+	const gate = consultationGate(projects, capabilities, (cid, sid) =>
+		screens?.(cid, sid),
+	);
+	const dialogue = createConsultationDialogue(
+		store,
+		projects,
+		legacy,
+		gate,
+		() => independentReader(store, inference),
+		execution.wake,
+	);
 	return {
+		attach(service: DialogueService) {
+			screens = service.screenOf;
+		},
 		projects,
 		dialogue,
 		register(
@@ -67,9 +86,11 @@ export function createProjectHost(
 			runners.register(workspace, allowCodex);
 		},
 		start() {
+			void dialogue.recover();
 			execution.start();
 		},
 		async close() {
+			await dialogue.close();
 			await execution.close();
 			await runners.close();
 		},

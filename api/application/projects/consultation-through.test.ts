@@ -1,0 +1,499 @@
+import { bundleFiles, createCapabilities } from "../../domains/capabilities";
+import { offlineBundleHost } from "../toolchain/toolchain-adapters";
+import { openStore } from "../../infrastructure/sqlite";
+import { migrations } from "../migrations";
+import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
+import { createVoiceDialogue } from "../../domains/voice-dialogue";
+import { withVoiceAuthority } from "../../domains/voice-dialogue/test/voice-fixture";
+import { voiceInference } from "../../domains/inference";
+import { consultationVoice } from "./consultation-voice";
+import { test, expect } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CONVERSATION_DEFAULT_PRINCIPAL as owner } from "../../domains/conversation";
+import type { DialogueService } from "../../domains/dialogue";
+import { fixture, reply, change } from "./consultation.fixture";
+test("private advice survives restart, adoption, a shared delayed plan, approval and ordinary conversation", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-through-"));
+	let f = await fixture(dir);
+	try {
+		const replyRun = await f.send("どう進める？", () => ({
+			...reply("A案は採用する境界の修正。B案は非採用の色変更。"),
+			kind: "propose",
+			options: [
+				{ text: "採用する境界の修正", conditions: [] },
+				{ text: "非採用の色変更", conditions: [] },
+			],
+			recommended: 1,
+		}));
+		expect(replyRun.status).toBe("completed");
+		expect(f.projects.list(owner)).toHaveLength(0);
+		expect(f.conversation.get("main").messages).toHaveLength(0);
+		expect(
+			(await f.host.readDisplay(f.conversation.get("main"))).messages,
+		).toHaveLength(2);
+		await f.close();
+		f = await fixture(dir);
+		const saved = await f.send("一つ目だけ保存", (d) => ({
+			...change(d, "save"),
+			optionRefs: [d.sources[0]!.ref],
+		}));
+		expect(saved.status).toBe("completed");
+		const project = f.projects.list(owner)[0]!;
+		expect(project.purpose).toBe("採用する境界の修正");
+		expect((await f.post("一つ目だけ保存", saved.id)).status).toBe(202);
+		expect((await f.post("違う入力", saved.id)).status).toBe(409);
+		const request = f.projects.turns.read(owner, saved.id)!.input.requestId;
+		f.answers.push((d) => change(d, "plan"));
+		const run = await (await f.post("計画してください")).json();
+		for (let i = 0; i < 100 && !f.plans.length; i++) await Bun.sleep(4);
+		expect(f.plans).toHaveLength(1);
+		const also = f.projects.plan(
+			owner,
+			project.id,
+			request,
+			AbortSignal.timeout(3000),
+		);
+		const during = await f.send("今どうなった？", (d) => {
+			expect(d.planning).toBeTrue();
+			return reply("計画を作成中です。");
+		});
+		expect(during.status).toBe("completed");
+		expect(f.host.get(run.id)?.status).toBe("running");
+		f.pending.resolve();
+		const planned = await also;
+		expect((await f.wait(run.id)).status).toBe("completed");
+		expect(f.plans).toHaveLength(1);
+		expect(f.plans[0]).not.toContain("非採用");
+		expect(f.plans[0]).not.toContain("一つ目");
+		const material = f.store.read((db) =>
+			f.projects.workflow.material(db, {
+				projectId: project.id,
+				requestId: request,
+				versionId: planned.version.id,
+			}),
+		);
+		expect(material?.original.text).toBe(project.purpose);
+		expect((await f.send("保留", (d) => change(d, "hold"))).status).toBe(
+			"completed",
+		);
+		expect((await f.send("再提示", (d) => change(d, "present"))).status).toBe(
+			"completed",
+		);
+		const approved = await f.send("この版で実装を了承します", (d) =>
+			change(d, "approve"),
+		);
+		expect(approved.status).toBe("completed");
+		expect(f.accepted).toHaveLength(1);
+		await f.post("この版で実装を了承します", approved.id);
+		expect(f.accepted).toHaveLength(1);
+		f.general();
+		await f.post("今日は何曜日？");
+		expect(f.conversation.get("main").messages.map((m) => m.text)).toEqual([
+			"今日は何曜日？",
+		]);
+		await f.projects.forget(owner, project.id);
+		expect(f.host.list("main")).toHaveLength(0);
+		expect((await f.post("どう進める？", replyRun.id)).status).not.toBe(202);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+test("cancellation wins over an arriving agent decision and over late plan publication", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-cancel-"));
+	const f = await fixture(dir);
+	try {
+		const release = Promise.withResolvers<void>();
+		f.answers.push(async (d) => {
+			await release.promise;
+			return { ...change(d, "save"), excerpts: [d.input.text] };
+		});
+		const run = await (await f.post("変更を保存")).json();
+		expect((await f.host.cancel(run.id))?.status).toBe("cancelled");
+		release.resolve();
+		f.answers.push((d) => ({ ...change(d, "plan"), excerpts: [d.input.text] }));
+		const second = await (await f.post("日付検索の計画")).json();
+		for (let i = 0; i < 100 && !f.plans.length; i++) await Bun.sleep(4);
+		expect(f.plans).toHaveLength(1);
+		expect(f.projects.list(owner)).toHaveLength(1);
+		expect((await f.host.cancel(second.id))?.status).toBe("cancelled");
+		f.pending.resolve();
+		await Bun.sleep(20);
+		expect(f.host.get(second.id)?.status).toBe("cancelled");
+		expect(
+			f.store.read((db) =>
+				db.query("SELECT id FROM project_document_versions").all(),
+			),
+		).toHaveLength(0);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("voice fragments and joined input never reach ordinary storage and partial playback cannot adopt the second option", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-voice-"));
+	const f = await fixture(dir);
+	const parts = ["検索案件", "何から進めますか"];
+	const control = withVoiceAuthority({
+		answer: async () => {
+			throw Error("general");
+		},
+		transcribe: async () => parts.shift()!,
+		speak: async () => {
+			throw Error("audio_disabled");
+		},
+	});
+	const snapshot = control.snapshotFor!;
+	control.snapshotFor = (db, id) => {
+		const value = snapshot(db, id)!;
+		return { ...value, voice: { ...value.voice, autoSpeak: false } };
+	};
+	const speech = voiceInference(control);
+	const wrapped = consultationVoice(
+		{ ...f.service, answerScreenOnly: () => false } as DialogueService,
+		f.host,
+		speech.turns,
+	);
+	const voice = createVoiceDialogue(
+		f.store,
+		wrapped,
+		speech,
+		undefined,
+		undefined,
+		() => true,
+	);
+	try {
+		const session = crypto.randomUUID();
+		voice.start(session, 1);
+		const ids = [crypto.randomUUID(), crypto.randomUUID()];
+		const wav = new Uint8Array(44);
+		wav.set(new TextEncoder().encode("RIFF"));
+		wav.set(new TextEncoder().encode("WAVE"), 8);
+		for (const [n, id] of ids.entries()) {
+			await voice.accept(session, 1, n + 1, id, wav);
+			for (let i = 0; i < 100 && voice.get(id)?.status === "recognizing"; i++)
+				await Bun.sleep(4);
+			expect(voice.get(id)?.status).toBe("input_ready");
+			expect(
+				f.store.read((db) =>
+					db.query("SELECT text FROM voice_turns WHERE text IS NOT NULL").all(),
+				),
+			).toHaveLength(0);
+		}
+		const id = ids[1]!;
+		expect(voice.get(id)?.text).toBe("検索案件\n何から進めますか");
+		f.answers.push((d) => {
+			expect(d.input.text).toBe("検索案件\n何から進めますか");
+			return {
+				...reply("境界を確認。次に順序を確認。"),
+				kind: "propose",
+				options: [
+					{ text: "境界を確認", conditions: [] },
+					{ text: "順序を確認", conditions: [] },
+				],
+			};
+		});
+		await voice.commit(id, voice.get(id)!.revision);
+		for (let i = 0; i < 100 && voice.get(id)?.status === "responding"; i++)
+			await Bun.sleep(5);
+		expect(voice.get(id)?.status).toBe("completed");
+		expect(f.host.get(id)?.sourceKind).toBe("voice");
+		expect(
+			f.store.read((db) =>
+				db.query("SELECT text FROM voice_turns WHERE text IS NOT NULL").all(),
+			),
+		).toHaveLength(0);
+		expect(f.conversation.get("main").messages).toHaveLength(0);
+		await f.store.write((db) =>
+			wrapped.recordHeardInTransaction(db, id, "partial", "境界"),
+		);
+		const failed = await f.send("二つ目を保存", (d) => ({
+			...change(d, "save"),
+			optionRefs: [d.sources[1]!.ref],
+		}));
+		expect(failed.status).toBe("failed");
+		expect(f.projects.list(owner)).toHaveLength(0);
+	} finally {
+		await voice.close();
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the private reader can fetch an issued plan once, while a stop prevents writes and a lost premise rejects adoption", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-reader-"));
+	const f = await fixture(dir);
+	try {
+		f.pending.resolve();
+		const plan = await f.send("計画お願いします", (d) => ({
+			...change(d, "plan"),
+			excerpts: [d.input.text],
+		}));
+		expect(plan.status).toBe("completed");
+		f.answers.push((d) => ({ read: d.version!.ref }));
+		const asked = await f.send("計画を見せて", (d) => ({
+			...reply("計画を開きます。"),
+			basis: [d.version!.ref],
+			show: d.version!.ref,
+		}));
+		expect(asked.status).toBe("completed");
+		expect(asked.projectOpen?.kind).toBe("plan");
+		await f.projects.changes.set(true);
+		const advice = await f.send("相談だけ", (d) => {
+			expect(d.operations).toHaveLength(0);
+			return reply("まず境界を確認しましょう。");
+		});
+		expect(advice.status).toBe("completed");
+		const saved = f.projects.turns.read(owner, plan.id)!;
+		await expect(
+			f.projects.plan(
+				owner,
+				saved.input.projectId,
+				saved.input.requestId,
+				AbortSignal.timeout(2000),
+			),
+		).rejects.toThrow("project_changes_stopped");
+		await f.projects.changes.set(false);
+		const proposal = await f.send("別案は？", () => ({
+			...reply("案は締め日を追加です。"),
+			options: [{ text: "締め日を追加", conditions: ["C1"] }],
+		}));
+		expect(proposal.status).toBe("completed");
+		const first = f.projects.turns.read(owner, plan.id)!.input;
+		await f.projects.plan(
+			owner,
+			first.projectId,
+			first.requestId,
+			AbortSignal.timeout(2000),
+		);
+		const attempt = await f.send("その案を要望に追加", (d) => ({
+			...change(d, "save"),
+			optionRefs: [d.sources[0]!.ref],
+		}));
+		expect(attempt.status).toBe("failed");
+		await f.projects.forgetSource(
+			owner,
+			first.projectId,
+			proposal.inputMessageId,
+		);
+		expect(f.projects.list(owner)).toHaveLength(0);
+		expect(
+			f.host.list("main").filter((r) => r.status === "completed"),
+		).toHaveLength(0);
+		expect(
+			f.store.read((db) => db.query("PRAGMA foreign_key_check").all()),
+		).toHaveLength(0);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+test("a private consultation can be discarded before it creates a project and cannot be replayed", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-discard-"));
+	const f = await fixture(dir);
+	try {
+		const run = await f.send("案を考えよう", () => ({
+			...reply("ここで相談を終了します。"),
+			kind: "finish",
+		}));
+		const thread = f.projects.consultations.threads(owner, "main")[0]!;
+		expect(f.projects.consultations.threads(owner, "other")).toEqual([]);
+		await f.projects.consultations.discard(
+			owner,
+			"main",
+			thread.id,
+			thread.revision,
+		);
+		expect(f.host.list("main")).toHaveLength(0);
+		expect((await f.post("案を考えよう", run.id)).status).not.toBe(202);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("existing project revisions are byte-stable after v2 seed, v3 upgrade and reseed", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-seed-"));
+	const store = openStore(join(dir, "seed.sqlite"), migrations);
+	try {
+		const bundle = bundleFiles().find((f) => f.name === "projects.bundle.json")!
+			.raw as {
+			definitions: unknown[];
+			bindings: unknown[];
+			artifacts: unknown[];
+		};
+		const previous = {
+			...bundle,
+			definitions: bundle.definitions.slice(0, 12),
+			bindings: bundle.bindings.slice(0, 2),
+			artifacts: bundle.artifacts.slice(0, 3),
+		};
+		expect(
+			sha256Hex(
+				canonicalJson(previous, { keyOrder: "codeUnit", omitUndefined: true }),
+			),
+		).toBe("cf5c1570fe1216df9b579fbe97675a1fe1b593b391f89b6727cfa434cd504b0b");
+		const caps = createCapabilities(store, new Set(["projects"]), {
+			bundleHost: offlineBundleHost,
+		});
+		const published = () =>
+			store.read(
+				(db) =>
+					caps
+						.toolchainsInTransaction(db)
+						.find((t) => t.id === "projects.manage")?.revisionId,
+			);
+		await store.write((db) =>
+			caps.importBundleInTransaction(db, previous, offlineBundleHost()),
+		);
+		expect(published()).toBe("toolchain:projects.manage@2");
+		await caps.seed();
+		expect(published()).toBe("toolchain:projects.manage@3");
+		await caps.seed();
+		expect(published()).toBe("toolchain:projects.manage@3");
+	} finally {
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a failed route resumes once with its original id, while the legacy endpoint cannot complete it", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-retry-"));
+	const f = await fixture(dir);
+	try {
+		const id = crypto.randomUUID();
+		const text = "要望だけを保存";
+		f.failRoute();
+		expect((await f.post(text, id)).status).toBe(409);
+		expect(f.host.intake(id)).toMatchObject({ runId: null, status: "failed" });
+		expect((await f.post("別の操作", id)).status).toBe(409);
+		await expect(
+			f.projects.stage(owner, { requestId: id, conversationId: "main", text }),
+		).rejects.toThrow("request_conflict");
+		f.answers.push((d) => ({ ...change(d, "save"), excerpts: ["要望だけ"] }));
+		expect((await f.post(text, id)).status).toBe(202);
+		expect((await f.wait(id)).status).toBe("completed");
+		expect((await f.post(text, id)).status).toBe(202);
+		expect(f.projects.list(owner)).toHaveLength(1);
+		expect(f.conversation.get("main").messages).toHaveLength(0);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("cancel a queued intake over HTTP before routing and reject its late decision and replay", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-queued-"));
+	const f = await fixture(dir);
+	const release = Promise.withResolvers<void>();
+	try {
+		const id = crypto.randomUUID();
+		const text = "保存する前に相談";
+		f.delayRoute(release.promise);
+		const posted = f.post(text, id);
+		for (let i = 0; i < 100 && !f.host.intake(id); i++) await Bun.sleep(2);
+		expect(f.host.intake(id)).toMatchObject({ status: "queued", runId: null });
+		const response = await f.app.request(
+			"/api/projects/intake/" + id + "/cancel",
+			{ method: "POST", headers: { Authorization: "Bearer fixture-access" } },
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ id, status: "cancelled" });
+		release.resolve();
+		expect((await posted).status).toBe(409);
+		expect((await f.post(text, id)).status).toBe(409);
+		expect(f.host.intake(id)?.status).toBe("cancelled");
+		expect(f.projects.list(owner)).toHaveLength(0);
+		expect(f.conversation.get("main").messages).toHaveLength(0);
+	} finally {
+		release.resolve();
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("only ordered and delivered proposals may be adopted, and a corrected goal supersedes old options", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-goal-"));
+	const f = await fixture(dir);
+	try {
+		const options = [
+			{ text: "件数を確認", conditions: [] },
+			{ text: "色を変更", conditions: [] },
+		];
+		const reversed = await f.send("案を比べて", () => ({
+			...reply("色を変更し、件数を確認"),
+			options,
+		}));
+		expect(reversed.status).toBe("failed");
+		const proposed = await f.send("ほかの案は？", () => ({
+			...reply("件数を確認するか、色を変更します。"),
+			options,
+			recommended: 1,
+			kind: "propose",
+		}));
+		expect(proposed.status).toBe("completed");
+		let ref = "";
+		const unseen = await f.send("一つ目を保存", (d) => {
+			ref = d.sources[0]!.ref;
+			expect(d.sources[0]?.available).toBe(false);
+			return { ...change(d, "save"), optionRefs: [ref] };
+		});
+		expect(unseen.status).toBe("failed");
+		await f.host.readDisplay(f.conversation.get("main"));
+		const corrected = await f.send("目標は再開時の気づきです", (d) => {
+			expect(d.sources[0]?.available).toBe(true);
+			return {
+				...reply("再開時に絞り込みが分かるか確認しましょう。"),
+				updates: [
+					{
+						kind: "goal",
+						excerpt: "再開時の気づき",
+						replaces: [],
+						conditions: [],
+					},
+				],
+			};
+		});
+		expect(corrected.status).toBe("completed");
+		const stale = await f.send("元の案で", (d) => {
+			expect(d.sources.map((s) => s.body)).toEqual(["再開時の気づき"]);
+			return { ...change(d, "save"), optionRefs: [ref] };
+		});
+		expect(stale.status).toBe("failed");
+		expect(f.projects.list(owner)).toHaveLength(0);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a fabricated instruction, or an earlier intake after withdrawal, grants no operation", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-basis-"));
+	const f = await fixture(dir);
+	try {
+		const forged = await f.send("その機能の利点は？", (d) => ({
+			...change(d, "save"),
+			excerpts: ["その機能"],
+			instruction: "保存して",
+		}));
+		expect(forged.status).toBe("failed");
+		expect(f.projects.list(owner)).toHaveLength(0);
+		const text = "期間解除を要望に保存して";
+		const run = await f.send(text, (d) => ({
+			...change(d, "save"),
+			instruction: "要望に保存して",
+			excerpts: ["期間解除"],
+		}));
+		const input = f.projects.turns.read(owner, run.id)!.input;
+		await f.projects.withdraw(owner, input.projectId, input.requestId);
+		expect((await f.post(text, run.id)).status).toBe(409);
+		expect(f.accepted).toHaveLength(0);
+		expect(f.plans).toHaveLength(0);
+	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

@@ -1,3 +1,6 @@
+import { ensureChanges, changeControl } from "./repository/control";
+import { createConsultations } from "./consultations";
+export * from "./consultation-contracts";
 import type { Database } from "bun:sqlite";
 import {
 	intakeInput,
@@ -24,6 +27,7 @@ import * as sources from "./repository/sources";
 import { createProjectToolOperations } from "./tool-operations";
 import { conversationProjectDocuments } from "./documents";
 import { createProjectSourceOperations } from "./source-operations";
+import { createProjectScreens } from "./screens";
 
 export { migrations } from "./repository/migrations";
 export { registerProjects } from "./controller";
@@ -169,6 +173,63 @@ function projectWorkspace(
 	};
 }
 
+function own(db: Database, owner: string, projectId: string) {
+	const project = rows.readProject(db, owner, projectId);
+	if (!project) throw missing();
+	return project;
+}
+function scope(
+	db: Database,
+	owner: string,
+	projectId: string,
+	requestId: string,
+) {
+	const project = own(db, owner, projectId);
+	const request = rows.readRequest(db, projectId, requestId);
+	if (!request) throw missing();
+	if (sources.requestState(db, projectId, requestId) !== "current")
+		throw stale();
+	return { project, request };
+}
+
+async function stageProjectInput(
+	store: Options["store"],
+	time: () => string,
+	owner: string,
+	input: IntakeInput,
+) {
+	const value = intakeInput.parse(input);
+	return store.write((db) => {
+		const digest = digestOf(value);
+		const prior = rows.intake(db, owner, value.requestId);
+		if (prior?.route === "forgotten") throw missing();
+		if (
+			prior &&
+			db
+				.query("SELECT 1 FROM project_run_states WHERE owner=? AND intake_id=?")
+				.get(owner, value.requestId)
+		)
+			throw new Error("request_conflict");
+		if (prior && prior.digest !== digest) throw new Error("request_conflict");
+		if (prior) return prior;
+		if (value.replyTo) {
+			if (!value.projectId) throw missing();
+			const { request } = scope(
+				db,
+				owner,
+				value.projectId,
+				value.replyTo.requestId,
+			);
+			if (
+				request.contactGeneration !== value.replyTo.contactGeneration ||
+				request.conversationId !== value.conversationId
+			)
+				throw stale();
+		} else if (value.projectId) own(db, owner, value.projectId);
+		return rows.stage(db, owner, value, digest, time());
+	});
+}
+
 export function createProjects({
 	store,
 	planner,
@@ -180,7 +241,7 @@ export function createProjects({
 	const time = () => new Date(now()).toISOString();
 	const workflow = projectWorkflow(store, now);
 	const folders = createProjectFolders(store, folderHost, execution);
-	const decision = createDecision(store, scope, execution, now);
+	const decision = createDecision(store, scope, execution, now, folders);
 	const turns = createProjectTurns(store, now);
 	const tools = createProjectToolOperations({
 		decision,
@@ -201,51 +262,155 @@ export function createProjects({
 					.some((task) => task.executionId === executionId) ??
 					false),
 		);
-	function own(db: Database, owner: string, projectId: string) {
-		const project = rows.readProject(db, owner, projectId);
-		if (!project) throw missing();
-		return project;
-	}
-	function scope(
+	function settleInTransaction(
 		db: Database,
 		owner: string,
-		projectId: string,
-		requestId: string,
+		intakeId: string,
+		selection: {
+			projectId?: string;
+			title?: string;
+			adoptedText?: string;
+			folderId?: string;
+			replyTo?: IntakeInput["replyTo"];
+			action?: {
+				[key: string]: unknown;
+				guard: { presentationId: string | null; versionHash: string | null };
+			};
+			revise?: boolean;
+			requirements?: { replyTo: string | null; question: string | null };
+		} = {},
 	) {
-		const project = own(db, owner, projectId);
-		const request = rows.readRequest(db, projectId, requestId);
-		if (!request) throw missing();
-		if (sources.requestState(db, projectId, requestId) !== "current")
+		const row = rows.intake(db, owner, intakeId);
+		if (row?.route === "project" && row.messageId) {
+			const message = rows.message(db, owner, row.messageId);
+			if (message) return message;
+		}
+		if (row?.route !== "pending" || row.body === null) throw stale();
+		if (!["cancel", "status"].includes(String(selection.action?.action)))
+			ensureChanges(db);
+		const at = time();
+		if (
+			row.requestedProjectId &&
+			selection.projectId &&
+			row.requestedProjectId !== selection.projectId
+		)
 			throw stale();
-		return { project, request };
-	}
-	async function stage(owner: string, input: IntakeInput) {
-		const value = intakeInput.parse(input);
-		return store.write((db) => {
-			const digest = digestOf(value);
-			const prior = rows.intake(db, owner, value.requestId);
-			if (prior?.route === "forgotten") throw missing();
-			if (prior && prior.digest !== digest) throw new Error("request_conflict");
-			if (prior) return prior;
-			if (value.replyTo) {
-				if (!value.projectId) throw missing();
-				const { request } = scope(
-					db,
-					owner,
-					value.projectId,
-					value.replyTo.requestId,
-				);
-				if (
-					request.contactGeneration !== value.replyTo.contactGeneration ||
-					request.conversationId !== value.conversationId
-				)
-					throw stale();
-			} else if (value.projectId) own(db, owner, value.projectId);
-			return rows.stage(db, owner, value, digest, time());
+		const projectId = row.requestedProjectId ?? selection.projectId;
+		const project = projectId
+			? own(db, owner, projectId)
+			: {
+					id: crypto.randomUUID(),
+					title:
+						selection.title?.trim().slice(0, 100) ||
+						(selection.adoptedText ?? row.body).slice(0, 60),
+					purpose: selection.adoptedText ?? row.body,
+					updatedAt: at,
+				};
+		if (!projectId) rows.insertProject(db, owner, project);
+		const reply = row.replyTo
+			? intakeInput.shape.replyTo.parse(JSON.parse(row.replyTo))
+			: selection.replyTo;
+		let request = reply
+			? scope(db, owner, project.id, reply.requestId).request
+			: newRequest(db, project, {
+					conversationId: row.conversationId,
+					intakeId,
+				});
+		if (!reply && selection.folderId)
+			folders.use(
+				db,
+				owner,
+				project.id,
+				request.id,
+				selection.folderId,
+				!projectId,
+			);
+		if (
+			request.conversationId !== row.conversationId ||
+			(reply && request.contactGeneration !== reply.contactGeneration)
+		)
+			throw stale();
+		const requirements = selection.requirements;
+		if (
+			requirements &&
+			(requirements.replyTo !==
+				requirementsQuestionId(db, project.id, request.id) ||
+				!!reply !== !!requirements.replyTo ||
+				request.versionId)
+		)
+			throw stale();
+		if (reply && selection.revise && rows.executionAccepted(db, request))
+			request = reviseRequest(
+				db,
+				project,
+				request,
+				intakeId,
+				execution,
+				folders,
+			);
+		const message: ProjectMessage = {
+			id: crypto.randomUUID(),
+			projectId: project.id,
+			requestId: request.id,
+			conversationId: row.conversationId,
+			role: "user",
+			text: row.body,
+			createdAt: at,
+		};
+		rows.insertMessage(db, message);
+		rows.touchProject(db, project.id, at);
+		rows.resolveIntake(db, owner, intakeId, {
+			projectId: project.id,
+			messageId: message.id,
 		});
+		if (selection.action)
+			rows.saveTurnAction(db, owner, intakeId, {
+				...selection.action,
+				guard: {
+					...selection.action.guard,
+					contactGeneration: request.contactGeneration,
+				},
+			});
+		if (requirements) {
+			const question = requirements.question
+				? turns.respondInTransaction(db, owner, intakeId, requirements.question)
+				: null;
+			setRequirementsQuestion(db, request, question?.id ?? null);
+		}
+		return message;
 	}
+	const plan = createProjectPlanning({
+		store,
+		planner,
+		folders,
+		folderHost,
+		scope,
+		time,
+	});
+	const screens = createProjectScreens(
+		store,
+		now,
+		(db, owner, query) =>
+			projectWorkspace(db, owner, query, { folders, execution }),
+		execution,
+	);
+	const consultations = createConsultations({
+		store,
+		now,
+		time,
+		folders,
+		plan,
+		turns,
+		tools,
+		execution,
+		screens,
+		settle: settleInTransaction,
+	});
 	return {
-		stage,
+		stage: stageProjectInput.bind(null, store, time),
+		screens,
+		consultations,
+		changes: changeControl(store),
 		folders,
 		turns,
 		tools,
@@ -253,130 +418,13 @@ export function createProjects({
 		settleProject(
 			owner: string,
 			intakeId: string,
-			selection: {
-				projectId?: string;
-				title?: string;
-				folderId?: string;
-				replyTo?: IntakeInput["replyTo"];
-				action?: {
-					[key: string]: unknown;
-					guard: { presentationId: string | null; versionHash: string | null };
-				};
-				revise?: boolean;
-				requirements?: { replyTo: string | null; question: string | null };
-			} = {},
+			selection?: Parameters<typeof settleInTransaction>[3],
 		) {
-			return store.write((db) => {
-				const row = rows.intake(db, owner, intakeId);
-				if (row?.route === "project" && row.messageId) {
-					const message = rows.message(db, owner, row.messageId);
-					if (message) return message;
-				}
-				if (row?.route !== "pending" || row.body === null) throw stale();
-				const at = time();
-				if (
-					row.requestedProjectId &&
-					selection.projectId &&
-					row.requestedProjectId !== selection.projectId
-				)
-					throw stale();
-				const projectId = row.requestedProjectId ?? selection.projectId;
-				const project = projectId
-					? own(db, owner, projectId)
-					: {
-							id: crypto.randomUUID(),
-							title:
-								selection.title?.trim().slice(0, 100) || row.body.slice(0, 60),
-							purpose: row.body,
-							updatedAt: at,
-						};
-				if (!projectId) rows.insertProject(db, owner, project);
-				const reply = row.replyTo
-					? intakeInput.shape.replyTo.parse(JSON.parse(row.replyTo))
-					: selection.replyTo;
-				let request = reply
-					? scope(db, owner, project.id, reply.requestId).request
-					: newRequest(db, project, {
-							conversationId: row.conversationId,
-							intakeId,
-						});
-				if (!reply && selection.folderId)
-					folders.use(
-						db,
-						owner,
-						project.id,
-						request.id,
-						selection.folderId,
-						!projectId,
-					);
-				if (
-					request.conversationId !== row.conversationId ||
-					(reply && request.contactGeneration !== reply.contactGeneration)
-				)
-					throw stale();
-				const requirements = selection.requirements;
-				if (
-					requirements &&
-					(requirements.replyTo !==
-						requirementsQuestionId(db, project.id, request.id) ||
-						!!reply !== !!requirements.replyTo ||
-						request.versionId)
-				)
-					throw stale();
-				if (reply && selection.revise && rows.executionAccepted(db, request))
-					request = reviseRequest(
-						db,
-						project,
-						request,
-						intakeId,
-						execution,
-						folders,
-					);
-				const message: ProjectMessage = {
-					id: crypto.randomUUID(),
-					projectId: project.id,
-					requestId: request.id,
-					conversationId: row.conversationId,
-					role: "user",
-					text: row.body,
-					createdAt: at,
-				};
-				rows.insertMessage(db, message);
-				rows.touchProject(db, project.id, at);
-				rows.resolveIntake(db, owner, intakeId, {
-					projectId: project.id,
-					messageId: message.id,
-				});
-				if (selection.action)
-					rows.saveTurnAction(db, owner, intakeId, {
-						...selection.action,
-						guard: {
-							...selection.action.guard,
-							contactGeneration: request.contactGeneration,
-						},
-					});
-				if (requirements) {
-					const question = requirements.question
-						? turns.respondInTransaction(
-								db,
-								owner,
-								intakeId,
-								requirements.question,
-							)
-						: null;
-					setRequirementsQuestion(db, request, question?.id ?? null);
-				}
-				return message;
-			});
+			return store.write((db) =>
+				settleInTransaction(db, owner, intakeId, selection),
+			);
 		},
-		plan: createProjectPlanning({
-			store,
-			planner,
-			folders,
-			folderHost,
-			scope,
-			time,
-		}),
+		plan,
 		decide: decision.decide,
 		moveContact(
 			owner: string,

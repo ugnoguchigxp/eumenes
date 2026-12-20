@@ -146,6 +146,11 @@ export function ConversationPanel({
 				state={state}
 				resourceNotice={resources.notice}
 			/>
+			{resources.openDeferred && (
+				<button type="button" onClick={resources.openDeferred}>
+					案件の資料を開く
+				</button>
+			)}
 			<ConversationHistory
 				client={client}
 				state={state}

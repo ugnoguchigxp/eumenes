@@ -98,9 +98,21 @@ export function usableArtifacts(
 ): ArtifactListEntry[] {
 	return ctx.capabilities.artifactsInTransaction(db).flatMap((entry) => {
 		const doc = definitionOf(ctx, db, entry.artifactRevisionId);
-		return doc && usableAdapters(ctx, db, entry, doc.document)
-			? [{ ...entry, launcher: entry.launcher ?? null }]
-			: [];
+		if (!doc) return [];
+		const adapters = usableAdapters(ctx, db, entry, doc.document);
+		if (!adapters) return [];
+		const privateView =
+			doc.document.automaticCapture === false ||
+			[...adapters.values()].some(
+				(adapter) => adapter.automaticCapture === false,
+			);
+		return [
+			{
+				...entry,
+				launcher: entry.launcher ?? null,
+				...(privateView ? { automaticCapture: false as const } : {}),
+			},
+		];
 	});
 }
 

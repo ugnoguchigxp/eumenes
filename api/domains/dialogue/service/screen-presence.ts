@@ -1,7 +1,7 @@
 import type { ScreenObservation, ScreenReport } from "../contracts";
 
-/** A screen the Web stopped reporting is no longer known after this long (it resends every 30 seconds). */
-export const SCREEN_PRESENCE_TTL_MS = 90_000;
+import { SCREEN_PRESENCE_TTL_MS } from "../../../infrastructure/screen-lifetime";
+export { SCREEN_PRESENCE_TTL_MS };
 
 type Latest = {
 	sessionId: string;
@@ -16,10 +16,7 @@ type Latest = {
  */
 export function createScreenPresence(now: () => number = Date.now) {
 	const latest = new Map<string, Latest>();
-	const sessions = new Map<
-		string,
-		Map<string, { sequence: number; at: number }>
-	>();
+	const sessions = new Map<string, Map<string, Latest>>();
 	return {
 		/** Takes one report; false when it is older than the one held for the same screen session. */
 		report(conversationId: string, report: ScreenReport): boolean {
@@ -33,29 +30,36 @@ export function createScreenPresence(now: () => number = Date.now) {
 					if (at - entry.at > SCREEN_PRESENCE_TTL_MS) seen.delete(session);
 				if (seen.size === 0) sessions.delete(id);
 			}
-			const seen =
-				sessions.get(conversationId) ??
-				new Map<string, { sequence: number; at: number }>();
+			const seen = sessions.get(conversationId) ?? new Map<string, Latest>();
 			if ((seen.get(sessionId)?.sequence ?? 0) >= sequence) return false;
-			seen.set(sessionId, { sequence, at });
-			sessions.set(conversationId, seen);
-			const held = latest.get(conversationId);
-			// A closing screen session only clears what it showed itself (another tab may show one now).
-			if ("closed" in report && held?.sessionId !== sessionId) return false;
-			latest.set(conversationId, {
+			const next = {
 				sessionId,
 				sequence,
 				at,
 				screen: "screen" in report ? report.screen : null,
-			});
+			};
+			// Closing an older window invalidates its own view even while another is the latest.
+			seen.set(sessionId, next);
+			sessions.set(conversationId, seen);
+			const held = latest.get(conversationId);
+			// A closing screen session only clears what it showed itself (another tab may show one now).
+			if ("closed" in report && held?.sessionId !== sessionId) return false;
+			latest.set(conversationId, next);
 			return true;
 		},
 		/** The screen shown now; undefined when none is open or the last report went stale. */
-		current(conversationId: string): ScreenObservation | undefined {
-			const held = latest.get(conversationId);
+		current(
+			conversationId: string,
+			sessionId?: string,
+		): ScreenObservation | undefined {
+			const held =
+				sessionId === undefined
+					? latest.get(conversationId)
+					: sessions.get(conversationId)?.get(sessionId);
 			if (!held) return undefined;
 			if (now() - held.at > SCREEN_PRESENCE_TTL_MS) {
-				latest.delete(conversationId);
+				if (latest.get(conversationId) === held) latest.delete(conversationId);
+				sessions.get(conversationId)?.delete(held.sessionId);
 				return undefined;
 			}
 			return held.screen ?? undefined;
@@ -70,5 +74,6 @@ export const screenPorts = (screens: ScreenPresence) => ({
 	reportScreen: (conversationId: string, report: ScreenReport) =>
 		screens.report(conversationId, report),
 	/** The screen the conversation's Web shows now, as it last reported it. */
-	screenOf: (conversationId: string) => screens.current(conversationId),
+	screenOf: (conversationId: string, sessionId?: string) =>
+		screens.current(conversationId, sessionId),
 });

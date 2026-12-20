@@ -25,6 +25,7 @@ export type ArtifactEntry = {
 	adapterRef: string | null;
 	/** Every adapter the artifact's sources (and binding) need; all must be available. */
 	adapterRefs: string[];
+	automaticCapture?: false;
 	launcher?: NonNullable<ArtifactDefinitionV1["launcher"]>;
 	/** The screen decides who listens: its session toolchain's binding follows the screen (`session.screenBound`). */
 	screenBound?: true;
@@ -87,6 +88,9 @@ export function createArtifacts(deps: {
 			toolchainRevisionId: toolchain?.revisionId ?? null,
 			adapterRef: bindingAdapter ?? null,
 			adapterRefs,
+			...(artifact.document.automaticCapture === false
+				? { automaticCapture: false as const }
+				: {}),
 			...(artifact.document.launcher
 				? { launcher: artifact.document.launcher }
 				: {}),

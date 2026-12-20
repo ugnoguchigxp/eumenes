@@ -347,6 +347,29 @@ export function conversationReports(
 		)
 		.all(owner, conversationId);
 }
+export type ReportCondition = {
+	conditionId: string;
+	confirmed: boolean;
+	proof: {
+		ref: string;
+		targetRevision?: string;
+		executionId: string;
+		passed: boolean;
+		exitCode?: number;
+	}[];
+};
+export function reportConditions(db: Database, id: string) {
+	return db
+		.query<{ conditionId: string; confirmed: number; proof: string }, [string]>(
+			"SELECT condition_id AS conditionId,confirmed,proof FROM project_report_conditions WHERE report_id=?",
+		)
+		.all(id)
+		.map((c) => ({
+			...c,
+			confirmed: !!c.confirmed,
+			proof: JSON.parse(c.proof) as ReportCondition["proof"],
+		}));
+}
 export function saveReport(
 	db: Database,
 	request: ProjectRequest,
@@ -354,9 +377,10 @@ export function saveReport(
 	status: ProjectReport["status"],
 	body: string,
 	createdAt: string,
+	conditions: ReportCondition[] = [],
 ) {
 	const id = crypto.randomUUID();
-	db.run(
+	const result = db.run(
 		`INSERT INTO project_reports VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(request_id) DO NOTHING`,
 		[
 			id,
@@ -369,4 +393,21 @@ export function saveReport(
 			body,
 		],
 	);
+	if (!result.changes) {
+		const existing = db
+			.query<{ id: string }, [string, string]>(
+				"SELECT id FROM project_reports WHERE request_id=? AND project_id=?",
+			)
+			.get(request.id, request.projectId);
+		if (!existing) throw new Error("project_revision_changed");
+		return { id: existing.id, created: false };
+	}
+	for (const c of conditions)
+		db.run("INSERT INTO project_report_conditions VALUES(?,?,?,?)", [
+			id,
+			c.conditionId,
+			Number(c.confirmed),
+			JSON.stringify(c.proof),
+		]);
+	return { id, created: true };
 }

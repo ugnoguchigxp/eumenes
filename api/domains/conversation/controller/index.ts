@@ -18,7 +18,9 @@ const uploadQuery = z.object({ requestId: z.uuid() });
 export function registerConversation(
 	app: Hono,
 	service: ConversationService,
-	display?: (conversation: Conversation) => Conversation,
+	display?: (
+		conversation: Conversation,
+	) => Conversation | Promise<Conversation>,
 	registration?: CaptureRegistration,
 ) {
 	app.post(
@@ -87,10 +89,10 @@ export function registerConversation(
 			headers: { "Content-Type": result.mime, "Cache-Control": "no-store" },
 		});
 	});
-	app.get("/api/conversations/:id", (c) => {
+	app.get("/api/conversations/:id", async (c) => {
 		const value = service.get(c.req.param("id"), { includeDisplay: true });
 		c.header("Cache-Control", "no-store");
-		return c.json(display?.(value) ?? value);
+		return c.json((await display?.(value)) ?? value);
 	});
 	function historyRoute<T>(
 		operation: string,

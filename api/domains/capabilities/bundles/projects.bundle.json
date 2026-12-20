@@ -209,6 +209,189 @@
 			"redirects": [],
 			"bindingRevisionId": "binding:projects.manage@2",
 			"artifactRevisionId": "artifact:projects.workspace@2"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.consult",
+			"title": "相談の資料を照会する",
+			"summary": "相談の資料を照会する",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.show",
+			"title": "案件の資料を表示する",
+			"summary": "案件の資料を表示する",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.save",
+			"title": "選んだ要望を保存する",
+			"summary": "選んだ要望を保存する",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.compose",
+			"title": "採用した条件から計画を作る",
+			"summary": "採用した条件から計画を作る",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.revise",
+			"title": "改訂した要件で計画を作る",
+			"summary": "改訂した要件で計画を作る",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.present",
+			"title": "保留した計画を再提示する",
+			"summary": "保留した計画を再提示する",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.contact",
+			"title": "依頼の窓口を移す",
+			"summary": "依頼の窓口を移す",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 1,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [],
+			"kind": "tool",
+			"id": "projects.link",
+			"title": "登録済みの作業先を指定する",
+			"summary": "登録済みの作業先を指定する",
+			"backend": "projects",
+			"schemaKey": "emptyInput"
+		},
+		{
+			"revision": 2,
+			"aliases": [],
+			"tags": [],
+			"useWhen": [],
+			"avoidWhen": [],
+			"dependencies": [
+				"profile:projects.manage@1",
+				"skill:projects.manage@1",
+				"tool:projects.lookup@1",
+				"tool:projects.plan@1",
+				"tool:projects.status@1",
+				"tool:projects.decide@1",
+				"tool:projects.answer@1",
+				"tool:projects.cancel@1",
+				"tool:projects.consult@1",
+				"tool:projects.show@1",
+				"tool:projects.save@1",
+				"tool:projects.compose@1",
+				"tool:projects.revise@1",
+				"tool:projects.present@1",
+				"tool:projects.contact@1",
+				"tool:projects.link@1"
+			],
+			"kind": "package",
+			"id": "projects.manage",
+			"title": "開発プロジェクト管理",
+			"summary": "案件の受付・進行・文書の閲覧",
+			"backend": "projects",
+			"schemaKey": "toolchainRequest",
+			"profileRevisionId": "profile:projects.manage@1",
+			"requiredSkillRevisionIds": ["skill:projects.manage@1"],
+			"toolRevisionIds": [
+				"tool:projects.lookup@1",
+				"tool:projects.plan@1",
+				"tool:projects.status@1",
+				"tool:projects.decide@1",
+				"tool:projects.answer@1",
+				"tool:projects.cancel@1",
+				"tool:projects.consult@1",
+				"tool:projects.show@1",
+				"tool:projects.save@1",
+				"tool:projects.compose@1",
+				"tool:projects.revise@1",
+				"tool:projects.present@1",
+				"tool:projects.contact@1",
+				"tool:projects.link@1"
+			]
+		},
+		{
+			"revision": 3,
+			"aliases": ["プロジェクト一覧", "開発案件"],
+			"tags": [],
+			"useWhen": ["登録済みの開発案件の一覧や作業フォルダーを表示したい"],
+			"avoidWhen": ["開発案件と関係のない一般の相談"],
+			"dependencies": ["package:projects.manage@2"],
+			"kind": "toolchain",
+			"id": "projects.manage",
+			"title": "開発プロジェクト管理",
+			"summary": "登録済みの開発案件を一覧で開き、計画・進捗・完了報告を確認する",
+			"examples": [
+				"プロジェクト一覧を開いて",
+				"登録済みの開発案件を一覧で見たい",
+				"プロジェクトの管理画面を表示して"
+			],
+			"packageRevisionId": "package:projects.manage@2",
+			"functionName": "projects_manage",
+			"redirects": [],
+			"bindingRevisionId": "binding:projects.manage@3",
+			"artifactRevisionId": "artifact:projects.workspace@3"
 		}
 	],
 	"bindings": [
@@ -297,6 +480,89 @@
 			"outputSchemaRef": "domain:projects.operation@1",
 			"resultProjectionRef": "projection:projects.operation@1",
 			"artifactRevisionId": "artifact:projects.workspace@2"
+		},
+		{
+			"kind": "binding",
+			"id": "projects.manage",
+			"revision": 3,
+			"execution": "command",
+			"adapterRef": "adapter:projects@1",
+			"availabilityRef": "availability:projects@1",
+			"tools": [
+				{
+					"toolRevisionId": "tool:projects.lookup@1",
+					"operationId": "projects.lookup",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.plan@1",
+					"operationId": "projects.plan",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.status@1",
+					"operationId": "projects.status",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.decide@1",
+					"operationId": "projects.decide",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.answer@1",
+					"operationId": "projects.answer",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.cancel@1",
+					"operationId": "projects.cancel",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.consult@1",
+					"operationId": "projects.consult",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.show@1",
+					"operationId": "projects.show",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.save@1",
+					"operationId": "projects.save",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.compose@1",
+					"operationId": "projects.compose",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.revise@1",
+					"operationId": "projects.revise",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.present@1",
+					"operationId": "projects.present",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.contact@1",
+					"operationId": "projects.contact",
+					"inputSchemaRef": "builtin:emptyInput"
+				},
+				{
+					"toolRevisionId": "tool:projects.link@1",
+					"operationId": "projects.link",
+					"inputSchemaRef": "builtin:emptyInput"
+				}
+			],
+			"outputSchemaRef": "domain:projects.operation@1",
+			"resultProjectionRef": "projection:projects.operation@1",
+			"artifactRevisionId": "artifact:projects.workspace@3"
 		}
 	],
 	"schemas": [],
@@ -401,6 +667,78 @@
 				"label": "案件文書",
 				"group": "projects"
 			}
+		},
+		{
+			"kind": "artifact",
+			"id": "projects.workspace",
+			"revision": 3,
+			"title": "プロジェクト",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "projects-workspace",
+						"source": "projects",
+						"title": "プロジェクト"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "projects",
+					"adapterRef": "adapter:projects@1",
+					"query": "query:projects.workspace@1",
+					"target": "none"
+				}
+			],
+			"actionBindings": [
+				{
+					"actionId": "browse-folder",
+					"eventAction": "projects-browse-folder",
+					"source": "projects",
+					"inputSchemaRef": "builtin:emptyInput",
+					"effect": "local"
+				}
+			],
+			"launcher": {
+				"label": "プロジェクト",
+				"order": 48
+			},
+			"automaticCapture": false
+		},
+		{
+			"kind": "artifact",
+			"id": "projects.document",
+			"revision": 2,
+			"title": "案件文書",
+			"variants": [
+				{
+					"id": "standard",
+					"label": "標準",
+					"definition": {
+						"view": "project-document",
+						"source": "document",
+						"title": "案件文書"
+					}
+				}
+			],
+			"defaultVariant": "standard",
+			"sourceBindings": [
+				{
+					"source": "document",
+					"adapterRef": "adapter:project-documents@1",
+					"query": "query:projects.document@1",
+					"target": "required"
+				}
+			],
+			"actionBindings": [],
+			"launcher": {
+				"label": "案件文書",
+				"group": "projects"
+			},
+			"automaticCapture": false
 		}
 	]
 }

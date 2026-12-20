@@ -11,6 +11,7 @@ import { useCurrentViewing, useViewingUri } from "./useCurrentViewing";
 import { useScreenObservation } from "../domains/toolchain-artifacts/screen-observation";
 
 afterEach(cleanup);
+const client = { reportScreen: vi.fn(async () => ({ accepted: true })) };
 
 const shown = vi.fn<() => string | null>(() => null);
 const adapter = {
@@ -91,13 +92,19 @@ test("the specialist's saved work still wins the message's viewing, then the rec
 		</QueryClientProvider>
 	);
 	const view = renderHook(
-		() => useCurrentViewing(specialist, toolchainTab("artifact:other@1")),
+		() =>
+			useCurrentViewing(
+				client,
+				"main",
+				specialist,
+				toolchainTab("artifact:other@1"),
+			),
 		{ wrapper },
 	);
 	expect(view.result.current()).toEqual({ ...saved, screen: null });
 	const none = renderHook(
 		() =>
-			useCurrentViewing(() => undefined, {
+			useCurrentViewing(client, "main", () => undefined, {
 				...toolchainTab("artifact:object-recognition.workspace@1"),
 				targetRef: "still-1",
 			}),
@@ -129,6 +136,8 @@ test("a document adapter exposes its current target to collaborator handover, wh
 	const view = renderHook(
 		() =>
 			useCurrentViewing(
+				client,
+				"main",
 				() => undefined,
 				toolchainTab("artifact:test.screen@1"),
 				adapters,
@@ -165,7 +174,13 @@ test("sending reads the visible render once and disabling the screen removes its
 				artifactRevisionId: tab.artifactRevisionId,
 				phase,
 			});
-			return useCurrentViewing(() => undefined, visible ? tab : null, adapters);
+			return useCurrentViewing(
+				client,
+				"main",
+				() => undefined,
+				visible ? tab : null,
+				adapters,
+			);
 		},
 		{ wrapper, initialProps },
 	);

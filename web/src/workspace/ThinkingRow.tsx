@@ -19,7 +19,11 @@ export function ThinkingRow({
 				<i />
 			</span>
 			<output>
-				{run.status === "queued" ? "応答を準備中" : "回答を作成中"}
+				{run.projectPlanId
+					? "計画を作成中です。中止しても保存した要望は残ります。"
+					: run.status === "queued"
+						? "応答を準備中"
+						: "回答を作成中"}
 			</output>
 			<Button
 				variant="ghost"
@@ -29,20 +33,22 @@ export function ThinkingRow({
 			>
 				中止
 			</Button>
-			{edit.target?.run.id === run.id && !edit.editing && (
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={() => {
-						replay.stop();
-						cancel.mutate(run.id);
-						edit.start();
-					}}
-					disabled={cancel.isPending}
-				>
-					止めて編集
-				</Button>
-			)}
+			{!run.projectIntake &&
+				edit.target?.run.id === run.id &&
+				!edit.editing && (
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={() => {
+							replay.stop();
+							cancel.mutate(run.id);
+							edit.start();
+						}}
+						disabled={cancel.isPending}
+					>
+						止めて編集
+					</Button>
+				)}
 		</div>
 	);
 }

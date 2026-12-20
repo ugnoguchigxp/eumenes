@@ -74,6 +74,89 @@ async function send(page: Page) {
 	await page.getByLabel("発言", { exact: true }).fill("今の画面は？");
 	await page.getByRole("button", { name: "送信", exact: true }).click();
 }
+test("the project list and its opened report send text without reading or uploading pixels", async ({
+	page,
+}) => {
+	const errors = await open(page, "#projects");
+	const body = page.locator("body");
+	await page
+		.getByRole("button", { name: "プロジェクト履歴", exact: true })
+		.click();
+	await expect(page.getByText("期間解除の検査", { exact: true })).toBeVisible();
+	await expect(body).toHaveAttribute("data-observed", /history_ref/);
+	await send(page);
+	await expect(body).toHaveAttribute("data-sent", "[[]]");
+	const history = await body.getAttribute("data-shown");
+	expect(history).toBe(await body.getAttribute("data-observed"));
+	expect(history).not.toContain("期間解除");
+	await page
+		.getByRole("button", { name: "案件文書を開く", exact: true })
+		.click();
+	await expect(
+		page.getByText("解除後の全件表示は未確認", { exact: true }),
+	).toBeVisible();
+	await expect(body).toHaveAttribute("data-observed", /report_ref/);
+	await send(page);
+	await expect(body).toHaveAttribute("data-sent", "[[],[]]");
+	const report = await body.getAttribute("data-shown");
+	expect(report).toBe(await body.getAttribute("data-observed"));
+	expect(report).not.toContain("解除後");
+	expect(JSON.parse(report!).sessionId).not.toBe(
+		JSON.parse(history!).sessionId,
+	);
+	expect(await body.getAttribute("data-shots")).toBeNull();
+	expect(await body.getAttribute("data-uploads")).toBeNull();
+	expect(await body.getAttribute("data-activated")).toBeNull();
+	expect(errors).toEqual([]);
+});
+test("a send immediately after selection waits for the detail and retries a lost response with the first request after a heartbeat", async ({
+	page,
+}) => {
+	await page.clock.install();
+	const errors = await open(page, "#lost");
+	const requests: Array<{
+		requestId: string;
+		viewing: { screen: { sequence: number; focus: string } };
+	}> = [];
+	await page.route("**/api/runs", async (route) => {
+		const payload = route.request().postDataJSON();
+		requests.push(payload);
+		if (requests.length === 1) return route.abort("connectionreset");
+		return route.fulfill({ json: { id: payload.requestId } });
+	});
+	const body = page.locator("body");
+	await page
+		.getByRole("button", { name: "プロジェクト履歴", exact: true })
+		.click();
+	await expect(body).toHaveAttribute("data-observed", /history_ref/);
+	await page
+		.getByRole("button", { name: "期間解除の検査", exact: true })
+		.click();
+	await send(page);
+	const button = page.getByRole("button", { name: "送信", exact: true });
+	await expect(button).toBeDisabled();
+	expect(requests).toHaveLength(0);
+	await page.getByRole("button", { name: "読込完了" }).click();
+	await expect(body).toHaveAttribute("data-observed", /selected_ref/);
+	await expect(button).toBeEnabled();
+	expect(requests).toHaveLength(1);
+	const first = requests[0]!;
+	expect(first.viewing.screen.focus).toBe("selected_ref");
+	await page.clock.fastForward(31_000);
+	await expect
+		.poll(
+			async () =>
+				JSON.parse((await body.getAttribute("data-observed"))!).sequence,
+		)
+		.toBeGreaterThan(first.viewing.screen.sequence);
+	await button.click();
+	await expect(page.getByLabel("発言", { exact: true })).toHaveValue("");
+	expect(requests).toEqual([first, first]);
+	expect(await body.getAttribute("data-shots")).toBeNull();
+	expect(await body.getAttribute("data-uploads")).toBeNull();
+	expect(errors).toEqual([]);
+});
+
 async function compare(page: Page, title: string) {
 	const bytes = await page.locator("body").evaluate(async (element) => {
 		const blob = await (

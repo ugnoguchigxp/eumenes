@@ -60,6 +60,26 @@ export const projectTaskTerminal = (task: ProjectTaskRef) =>
 	task.state === "stopped";
 
 export const projectSupervision = {
+	workspaceHistory(db: Database, workspace: string) {
+		return db
+			.query<
+				{
+					projectId: string;
+					requestId: string;
+					versionId: string;
+					runId: string;
+					itemId: string;
+					executionId: string;
+					state: string;
+					seq: number;
+				},
+				[string]
+			>(
+				`
+ SELECT r.project_id AS projectId,r.request_id AS requestId,r.version_id AS versionId,t.run_id AS runId,t.item_id AS itemId,t.execution_id AS executionId,t.state,t.seq FROM development_supervision_project_tasks t JOIN development_supervision_project_runs r ON r.id=t.run_id WHERE t.workspace=? ORDER BY t.rowid`,
+			)
+			.all(workspace);
+	},
 	accept(
 		db: Database,
 		input: {

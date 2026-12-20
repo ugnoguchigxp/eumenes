@@ -161,6 +161,7 @@ export function createVoiceDialogue(
 	},
 	clock: () => string = () => new Date().toISOString(),
 	externalActive: () => boolean = () => false,
+	protectedInput?: () => boolean,
 ) {
 	const summary = createTurnLog();
 	const sessions = new Map<string, number>();
@@ -237,6 +238,7 @@ export function createVoiceDialogue(
 	});
 	const advance = advanceVoiceTurn(summary, store, turns, clock);
 	const input = createInputCollector({
+		protectedInput,
 		summary,
 		store,
 		asr,
@@ -262,8 +264,8 @@ export function createVoiceDialogue(
 			advance,
 			createSpeech,
 			audio,
-			linkRunInTransaction: (db, id, runId) =>
-				linkVoiceRun(db, id, runId, sessions, clock()),
+			linkRunInTransaction: (db, id, runId, text) =>
+				linkVoiceRun(db, id, runId, sessions, clock(), text),
 			clock,
 		}),
 		clock,
@@ -300,6 +302,7 @@ export function createVoiceDialogue(
 		if (!(await cancelHeard(store, dialogue, audio, id, advanceCancelled)))
 			return null;
 		const latest = store.read((db) => get(db, id)); // After the cancel: an earlier queued run link shows.
+		input.drop(id);
 		controllers.get(id)?.abort();
 		audio.get(id)?.wake();
 		await turns.cancelSubject?.(id);
@@ -393,6 +396,12 @@ export function createVoiceDialogue(
 		}),
 		foregroundInTransaction,
 		...output,
+		get(id: string) {
+			const turn = output.get(id);
+			return turn?.status === "input_ready" && turn.text === null
+				? { ...turn, text: input.preview(id) ?? null }
+				: turn;
+		},
 		cancel,
 		async stop(sessionId: string, generation: number) {
 			if (sessions.get(sessionId) !== generation) return;
@@ -410,6 +419,7 @@ export function createVoiceDialogue(
 			});
 		},
 		async close() {
+			input.clear();
 			closing.abort();
 			runSpeech.close();
 			disconnectAnnouncementDelivery?.();

@@ -361,7 +361,11 @@ export function appModules(services: AppServices): AppModule[] {
 					s.conversation,
 					s.projectDisplay,
 					s.capabilities && s.settings
-						? captureRegistration(s.capabilities, s.settings)
+						? captureRegistration(
+								s.capabilities,
+								s.settings,
+								s.toolchainActions,
+							)
 						: undefined,
 				),
 		},

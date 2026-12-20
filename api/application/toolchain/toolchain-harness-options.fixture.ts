@@ -4,6 +4,8 @@ import type { Step } from "./conversation-script.fixture";
 
 /** The knobs of the toolchain harness (`harness` in toolchain.fixture.ts). */
 export type HarnessOptions = {
+	/** Register both project artifacts in the isolated store, without a planner or execution runtime. */
+	projects?: boolean;
 	works?: {
 		execution: NonNullable<import("../../domains/claude-code").Host["works"]>;
 		resource: import("../../domains/resources").ResourceAdapter;

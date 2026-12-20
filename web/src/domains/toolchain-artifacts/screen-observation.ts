@@ -1,14 +1,22 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { ScreenObservation } from "../../../../api/domains/dialogue/contracts";
 
+type Opening = {
+	/** A screen issuing short-lived target references binds them to this opening. */
+	sessionId?: string;
+	/** Local only. Distinguishes two consecutive selections while their details are still loading. */
+	localSelection?: symbol;
+};
 export type PublicScreenState = Pick<
 	ScreenObservation,
 	"selection" | "activity" | "contentRevision" | "dirty" | "focus" | "viewport"
->;
+> &
+	Opening;
 type MountedState = Omit<
 	ScreenObservation,
 	"sessionId" | "sequence" | "observedAt"
-> & { adapterRef?: string };
+> &
+	Opening & { adapterRef?: string };
 const visibleScreens = new Map<string, MountedState>();
 // The backend binds UI writes to a visible viewport. A rendered frame alone
 // does not establish that the matching screen report has reached the host.

@@ -1,3 +1,4 @@
+import type { PublicSubmit } from "../../../api/domains/dialogue/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { EumenesClient } from "../../../client";
 import { describeError } from "../errorMessages";
@@ -42,12 +43,30 @@ export function useImageSend(
 		commit: (ids: string[]) => Promise<T | undefined>,
 		prepareFiles?: () => Promise<void>,
 		draft?: object,
+		preflight?: () => Promise<Omit<PublicSubmit, "conversationId">>,
 	) {
 		if (reserved.current || !session.current) return;
 		reserved.current = true;
 		setSending(true);
 		const signal = session.current.signal;
 		try {
+			if (preflight && client.preflightAttachment) {
+				try {
+					const body = await preflight();
+					if (body.text) {
+						const result = await client.preflightAttachment(
+							{ ...body, conversationId },
+							signal,
+						);
+						if (!result.allowed)
+							throw new Error("project_attachment_unavailable");
+					}
+					signal.throwIfAborted();
+				} catch (error) {
+					route.setError(describeError(error));
+					throw error;
+				}
+			}
 			let ready = capture;
 			if (capture?.pending) {
 				ready = await new Promise<PendingCapture | undefined>((resolve) => {

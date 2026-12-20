@@ -1,3 +1,9 @@
+import type { Run } from "../../../api/domains/dialogue/contracts";
+import {
+	PROJECT_DOCUMENT_KIND,
+	projectDocumentTarget,
+} from "../../../api/domains/projects/contracts";
+import { formatResourceUri } from "../../../api/domains/resources/contracts";
 import { useMemo, useState } from "react";
 import { SCRATCH_ADAPTER_REF } from "../../../api/domains/scratch/contracts";
 import type { EumenesClient } from "../../../client";
@@ -77,16 +83,56 @@ export function usePanelResources(
 	const [scratchId, setScratchId] = useState<string | null>(null);
 	const launcher = useWorkspaceLauncher(state, setScratchId);
 	const notice = useResourceNotice();
-	useConversationArtifactOpens(
-		state.runs.data,
-		state.toolchain.openById,
-		notice.show,
-	);
 	const openResource = useResourceOpener({
 		client,
 		launcher,
 		notify: notice.show,
 	});
+	type Target = NonNullable<Run["projectOpen"]>;
+	const [deferred, setDeferred] = useState<Target | null>(null);
+	async function openProject(target: Target, manual = false) {
+		const screen = state.currentViewing()?.screen;
+		if (
+			!manual &&
+			(screen?.dirty ||
+				state.draft ||
+				screen?.sessionId !== target.sessionId ||
+				screen?.focus !== target.focus)
+		) {
+			setDeferred(target);
+			return;
+		}
+		setDeferred(null);
+		if (target.kind === "plan" || target.kind === "report") {
+			await openResource(
+				formatResourceUri(
+					PROJECT_DOCUMENT_KIND,
+					projectDocumentTarget(target.kind, target.ref),
+				),
+			);
+			return;
+		}
+		const adapter = "adapter:projects@1";
+		if (
+			!target.revisionId ||
+			!(await state.toolchain.openById(
+				"projects.workspace",
+				target.revisionId,
+			)) ||
+			(await prepareToolchainAdapter(adapter)) === "unavailable" ||
+			!(await launcher.screen(adapter)?.focus?.(target.ref))
+		) {
+			notice.show(
+				"対象を表示できませんでした。プロジェクトの一覧を確認してください。",
+			);
+		}
+	}
+	useConversationArtifactOpens(
+		state.runs.data,
+		state.toolchain.openById,
+		notice.show,
+		(target) => void openProject(target),
+	);
 	const resources = useConversationResources(client, CONVERSATION_ID);
 	useShownNotes(
 		state.conversation.data?.messages,
@@ -94,6 +140,7 @@ export function usePanelResources(
 		openResource,
 	);
 	return {
+		openDeferred: deferred ? () => void openProject(deferred, true) : undefined,
 		resources,
 		openResource,
 		notice,

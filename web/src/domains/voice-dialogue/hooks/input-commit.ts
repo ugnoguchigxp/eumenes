@@ -13,6 +13,13 @@ export type VoiceDraft = {
 	rejected?: string;
 	sendImages?: (
 		commit: (ids: string[]) => Promise<VoiceTurn | undefined>,
+		files?: undefined,
+		draft?: undefined,
+		preflight?: () => Promise<{
+			requestId: string;
+			text: string;
+			viewing?: RunViewing;
+		}>,
 	) => Promise<VoiceTurn | undefined>;
 };
 
@@ -59,7 +66,11 @@ export async function commitIdleInput(
 	};
 	try {
 		const accepted = await (draft?.sendImages
-			? draft.sendImages(commit)
+			? draft.sendImages(commit, undefined, undefined, async () => ({
+					requestId: id,
+					text: value.text ?? " ",
+					viewing,
+				}))
 			: commit());
 		if (!accepted || !current()) return;
 		if (draft?.sendImages && !accepted.runId)

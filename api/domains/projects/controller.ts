@@ -3,7 +3,12 @@ import { z } from "zod";
 import { parseJsonBody, parseQuery } from "../../infrastructure/http";
 import { sseFrame, sseStream, SSE_HEADERS } from "../../infrastructure/sse";
 import type { Projects } from ".";
-import { conversationId, folderRegistration, intakeInput } from "./contracts";
+import {
+	conversationId,
+	folderRegistration,
+	intakeInput,
+	projectScreenInput,
+} from "./contracts";
 
 const querySchema = z.object({ q: z.string().trim().max(120).optional() });
 const outputQuery = z.object({
@@ -31,6 +36,45 @@ export function registerProjects(app: Hono, projects: Projects, owner: string) {
 		const input = parseQuery(c, querySchema);
 		if (!input.ok) return input.response;
 		return c.json(projects.workspace(owner, input.data.q));
+	});
+	app.get("/api/projects/change-control", (c) =>
+		c.json({ stopped: projects.changes.stopped() }),
+	);
+	app.put("/api/projects/change-control", async (c) => {
+		const parsed = await parseJsonBody(
+			c,
+			z.strictObject({ stopped: z.boolean() }),
+		);
+		if (!parsed.ok) return parsed.response;
+		await projects.changes.set(parsed.data.stopped);
+		return c.json({ stopped: projects.changes.stopped() });
+	});
+	app.get("/api/projects/consultations/:conversationId", (c) =>
+		c.json(
+			projects.consultations.threads(owner, c.req.param("conversationId")),
+		),
+	);
+	app.post(
+		"/api/projects/consultations/:conversationId/:id/discard",
+		async (c) => {
+			const parsed = await parseJsonBody(
+				c,
+				z.strictObject({ revision: z.int().positive() }),
+			);
+			if (!parsed.ok) return parsed.response;
+			await projects.consultations.discard(
+				owner,
+				c.req.param("conversationId"),
+				c.req.param("id"),
+				parsed.data.revision,
+			);
+			return c.json({ ok: true });
+		},
+	);
+	app.post("/api/projects/screen", async (c) => {
+		const input = await parseJsonBody(c, projectScreenInput);
+		if (!input.ok) return input.response;
+		return c.json(projects.screens.issue(owner, input.data));
 	});
 	app.post("/api/projects/folders", async (c) => {
 		const input = await parseJsonBody(c, folderRegistration);

@@ -307,3 +307,35 @@ test("an unlinked image draft remains available for a retry without another uplo
 	expect(c.attachLibraryImage).toHaveBeenCalledOnce();
 	expect(hook.result.current.items).toHaveLength(0);
 });
+
+test("a project attachment refusal leaves both drafts intact before the first upload", async () => {
+	const api = {
+		...client(),
+		preflightAttachment: vi.fn(async () => ({ allowed: false })),
+		attachLibraryImage: vi.fn(),
+	};
+	const hook = renderHook(() =>
+		useChatAttachments(api as unknown as EumenesClient, "main"),
+	);
+	act(() => {
+		hook.result.current.addLibrary([{ id: "one", title: "private" }]);
+		hook.result.current.files.add([new File(["private"], "note.md")]);
+	});
+	await waitFor(() => expect(hook.result.current.busy).toBe(false));
+	const uploadFiles = vi.fn();
+	const submit = vi.fn();
+	await act(async () => {
+		await expect(
+			hook.result.current.sendImages(submit, uploadFiles, {}, async () => ({
+				text: "プロジェクトの相談",
+				requestId: crypto.randomUUID(),
+			})),
+		).rejects.toThrow("project_attachment_unavailable");
+	});
+	expect(api.preflightAttachment).toHaveBeenCalledOnce();
+	expect(api.attachLibraryImage).not.toHaveBeenCalled();
+	expect(submit).not.toHaveBeenCalled();
+	expect(uploadFiles).not.toHaveBeenCalled();
+	expect(hook.result.current.items).toHaveLength(1);
+	expect(hook.result.current.files.items).toHaveLength(1);
+});

@@ -1,7 +1,15 @@
+import { createLiveScreen } from "../toolchain-artifacts/registry";
+import { ConsultationHistory } from "./consultation-history";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@eumenes/design-system";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useCallback } from "react";
 import type { EumenesClient } from "../../../../client";
+import {
+	type ProjectView,
+	projectLists,
+	taskReferenceOf,
+} from "../../../../api/domains/projects/contracts";
+import { useProjectScreen, type ReportProjectView } from "./screen";
 import { ApiError } from "../../../../client/transport";
 import { ProjectExecutionScreen } from "./output";
 import { ProjectHistory, ProjectList, ProjectRequestForm } from "./history";
@@ -34,6 +42,14 @@ const humanError = (err: unknown) =>
 		? (errors[err.message] ?? "操作を確認できませんでした。")
 		: "接続を確認してください。";
 
+const mounted = createLiveScreen<{
+	show: (target: string) => boolean;
+	visible: (target: string) => boolean;
+}>();
+export async function projectFocus(ref: string) {
+	const ready = await mounted.waitFor((handle) => handle.show(ref));
+	return !!ready && !!(await mounted.waitFor((handle) => handle.visible(ref)));
+}
 function useExecutionView() {
 	const [execution, setExecution] = useState<ProjectExecution | null>(null);
 	const list = useRef<HTMLDivElement>(null);
@@ -68,52 +84,10 @@ function useExecutionView() {
 			setExecution(next);
 		},
 		back: () => setExecution(null),
+		reveal: setExecution,
 		resetScroll() {
 			if (list.current) list.current.scrollTop = 0;
 		},
-	};
-}
-
-function projectLists(
-	workspace:
-		Awaited<ReturnType<EumenesClient["projects"]["workspace"]>> | undefined,
-	folderId: string | null,
-	projectId: string | null,
-) {
-	const {
-		folders = [],
-		folderLinks = [],
-		active = [],
-		requirementsPending = [],
-		projects = [],
-	} = workspace ?? {};
-	const folder = folders.find(({ id }) => id === folderId);
-	const inFolder = (id: string) =>
-		!folder ||
-		folderLinks.some(
-			(link) => link.folderId === folder.id && link.projectId === id,
-		);
-	return {
-		folders,
-		folder,
-		projectLinks: folderLinks.filter((link) => link.projectId === projectId),
-		visibleProjects: projects.filter(({ id }) => inFolder(id)),
-		visibleRequirements: requirementsPending.filter(
-			(requirement) =>
-				(!projectId || requirement.projectId === projectId) &&
-				inFolder(requirement.projectId) &&
-				(!folder ||
-					!requirement.folderId ||
-					requirement.folderId === folder.id),
-		),
-		visibleTasks: active.filter(
-			(task) =>
-				(!projectId || task.projectId === projectId) &&
-				inFolder(task.projectId) &&
-				(!folder ||
-					!task.workspaceRef?.startsWith("folder:") ||
-					task.workspaceRef === `folder:${folder.id}`),
-		),
 	};
 }
 
@@ -141,32 +115,24 @@ function ProjectPlanningAction({
 	);
 }
 
-export function ProjectWorkspace({
-	client,
-	conversationId,
-	openResource,
-	folderBrowser,
-}: {
-	client: EumenesClient;
-	conversationId: string;
-	openResource?(uri: string): void;
-	folderBrowser?: ProjectFolderBrowser;
-}) {
-	const [query, setQuery] = useState("");
-	const [folderId, setFolderId] = useState<string | null>(null);
-	const [projectId, setProjectId] = useState<string | null>(null);
-	const [tools, setTools] = useState<ProjectTools | null>(null);
-	const { execution, list, backButton, open, back, resetScroll } =
-		useExecutionView();
-	const [text, setText] = useState("");
-	const [pending, setPending] = useState(false);
-	const [notice, setNotice] = useState("");
-	const receipt = useRef<{
-		text: string;
+function useProjectSelection(
+	client: EumenesClient,
+	conversationId: string,
+	report: ReportProjectView | undefined,
+	{
+		query,
+		projectId,
+		folderId,
+		history,
+		execution,
+	}: {
+		query: string;
 		projectId: string | null;
 		folderId: string | null;
-		id: string;
-	} | null>(null);
+		history: boolean;
+		execution: ProjectExecution | null;
+	},
+) {
 	const workspace = useQuery({
 		queryKey: ["projects-workspace", client.identity, query],
 		queryFn: ({ signal }) => client.projects.workspace(query, signal),
@@ -176,10 +142,147 @@ export function ProjectWorkspace({
 		queryKey: ["projects-detail", client.identity, projectId],
 		queryFn: ({ signal }) => client.projects.detail(projectId!, signal),
 		enabled: !!projectId,
+		refetchInterval: 5000,
 	});
 	const latest = detail.data?.requests.find(
 		({ sourceState }) => !sourceState || sourceState === "current",
 	);
+
+	const lists = projectLists(workspace.data, folderId, projectId);
+	const running =
+		execution &&
+		workspace.data?.active.find(
+			(task) =>
+				task.projectId === execution.projectId &&
+				task.executionId === execution.executionId &&
+				task.requestId === execution.requestId,
+		);
+
+	function visibleView(): ProjectView | undefined | null {
+		if (workspace.isError || (projectId && detail.isError)) return null;
+		if (!workspace.data || (projectId && detail.data?.project.id !== projectId))
+			return undefined;
+		if (execution)
+			return running
+				? {
+						kind: "execution",
+						status: running.status,
+						task: {
+							...taskReferenceOf(execution),
+							executionId: execution.executionId,
+						},
+					}
+				: null;
+		return {
+			kind: "workspace",
+			folderId,
+			query,
+			project:
+				projectId && detail.data
+					? {
+							id: projectId,
+							updatedAt: detail.data.project.updatedAt,
+							requestId: latest?.id ?? null,
+							versionId: latest?.versionId ?? null,
+							contactGeneration: latest?.contactGeneration ?? null,
+						}
+					: null,
+			history: history ? lists.visibleProjects.map((p) => p.id) : null,
+			requirements: lists.visibleRequirements.map((r) => r.requestId),
+			tasks: lists.visibleTasks.map(taskReferenceOf),
+		};
+	}
+	useProjectScreen(
+		client,
+		conversationId,
+		report,
+		visibleView(),
+		JSON.stringify([
+			projectId,
+			folderId,
+			query,
+			history,
+			execution?.executionId,
+		]),
+	);
+	const awaitingRequirements = workspace.data?.requirementsPending?.some(
+		({ requestId }) => requestId === latest?.id,
+	);
+
+	return { workspace, detail, latest, lists, awaitingRequirements, running };
+}
+
+function useProjectFocus(
+	{
+		workspace,
+		detail,
+		running,
+		lists: { visibleTasks },
+	}: Pick<
+		ReturnType<typeof useProjectSelection>,
+		"workspace" | "detail" | "running" | "lists"
+	>,
+	blocked: boolean,
+	reveal: (task: ProjectExecution | null) => void,
+	choose: (id: string) => void,
+) {
+	useLayoutEffect(() =>
+		mounted.attach({
+			show(target) {
+				if (blocked || !workspace.data) return false;
+				const task = workspace.data.active.find(
+					(t) => t.executionId === target || t.taskId === target,
+				);
+				const id = task?.projectId ?? target;
+				if (!workspace.data.projects.some((p) => p.id === id)) return false;
+				choose(id);
+				reveal(
+					task?.executionId ? { ...task, executionId: task.executionId } : null,
+				);
+				return true;
+			},
+			visible: (target) =>
+				!!(
+					running?.executionId === target ||
+					detail.data?.project.id === target ||
+					visibleTasks.some((t) => t.taskId === target)
+				),
+		}),
+	);
+}
+function useProjectNavigation(
+	client: EumenesClient,
+	conversationId: string,
+	reportView: ReportProjectView | undefined,
+	folderBrowser: ProjectFolderBrowser | undefined,
+) {
+	const [query, setQuery] = useState("");
+	const [folderId, setFolderId] = useState<string | null>(null);
+	const [projectId, setProjectId] = useState<string | null>(null);
+	const [tools, setTools] = useState<ProjectTools | null>(null);
+	const { execution, list, backButton, open, back, resetScroll, reveal } =
+		useExecutionView();
+	const [text, setText] = useState("");
+	const [pending, setPending] = useState(false);
+	const [notice, setNotice] = useState("");
+	const dirty = !!(text || folderBrowser?.path || pending);
+	const report = useCallback<ReportProjectView>(
+		(state) => reportView?.({ ...state, dirty }),
+		[reportView, dirty],
+	);
+	const { workspace, detail, latest, lists, awaitingRequirements, running } =
+		useProjectSelection(
+			client,
+			conversationId,
+			reportView ? report : undefined,
+			{
+				query,
+				projectId,
+				folderId,
+				history: tools === "history",
+				execution,
+			},
+		);
 	const {
 		folders,
 		folder,
@@ -187,9 +290,16 @@ export function ProjectWorkspace({
 		visibleProjects,
 		visibleRequirements,
 		visibleTasks,
-	} = projectLists(workspace.data, folderId, projectId);
-	const awaitingRequirements = workspace.data?.requirementsPending?.some(
-		({ requestId }) => requestId === latest?.id,
+	} = lists;
+	useProjectFocus(
+		{ workspace, detail, running, lists },
+		!!(pending || text || folderBrowser?.path),
+		reveal,
+		(id) => {
+			setFolderId(null);
+			setProjectId(id);
+			setTools("history");
+		},
 	);
 	function select(id: string | null) {
 		setProjectId(id);
@@ -201,6 +311,92 @@ export function ProjectWorkspace({
 		select(null);
 		resetScroll();
 	}
+	return {
+		query,
+		setQuery,
+		folderId,
+		projectId,
+		setProjectId,
+		tools,
+		setTools,
+		execution,
+		list,
+		backButton,
+		open,
+		back,
+		text,
+		setText,
+		pending,
+		setPending,
+		notice,
+		setNotice,
+		workspace,
+		detail,
+		latest,
+		awaitingRequirements,
+		running,
+		folders,
+		folder,
+		projectLinks,
+		visibleProjects,
+		visibleRequirements,
+		visibleTasks,
+		select,
+		openFolder,
+	};
+}
+export function ProjectWorkspace({
+	client,
+	conversationId,
+	openResource,
+	folderBrowser,
+	reportView,
+}: {
+	client: EumenesClient;
+	conversationId: string;
+	openResource?(uri: string): void;
+	folderBrowser?: ProjectFolderBrowser;
+	reportView?: ReportProjectView;
+}) {
+	const {
+		query,
+		setQuery,
+		folderId,
+		projectId,
+		setProjectId,
+		tools,
+		setTools,
+		execution,
+		list,
+		backButton,
+		open,
+		back,
+		text,
+		setText,
+		pending,
+		setPending,
+		notice,
+		setNotice,
+		workspace,
+		detail,
+		latest,
+		awaitingRequirements,
+		running,
+		folders,
+		folder,
+		projectLinks,
+		visibleProjects,
+		visibleRequirements,
+		visibleTasks,
+		select,
+		openFolder,
+	} = useProjectNavigation(client, conversationId, reportView, folderBrowser);
+	const receipt = useRef<{
+		text: string;
+		projectId: string | null;
+		folderId: string | null;
+		id: string;
+	} | null>(null);
 	async function manageFolder(operation: () => Promise<void>, success: string) {
 		setPending(true);
 		setNotice("");
@@ -328,6 +524,10 @@ export function ProjectWorkspace({
 					)}
 					{tools === "history" && (
 						<div className="projects-history-panel">
+							<ConsultationHistory
+								client={client}
+								conversationId={conversationId}
+							/>
 							<ProjectList
 								projects={visibleProjects}
 								query={query}
@@ -426,13 +626,7 @@ export function ProjectWorkspace({
 					client={client}
 					key={execution.executionId}
 					execution={execution}
-					active={
-						workspace.data?.active.some(
-							(task) =>
-								task.projectId === execution.projectId &&
-								task.executionId === execution.executionId,
-						) ?? false
-					}
+					active={!!running}
 					back={back}
 					ref={backButton}
 				/>

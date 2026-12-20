@@ -24,6 +24,7 @@ import { getLogger, withLogContext } from "../../../infrastructure/logger";
 const log = getLogger("voice-dialogue");
 
 interface InputDeps {
+	protectedInput?: () => boolean;
 	summary: TurnLog;
 	store: SqliteStore;
 	asr: Omit<AsrInference, "transcribe">;
@@ -88,7 +89,94 @@ async function transcribe(
  * A segment arriving before the previous one was committed (the speaker resumed after a
  * pause) continues that input.
  */
+/**
+ * Makes this turn the session's pending input: the previous uncommitted input (if any)
+ * followed by what was heard. Without either, the turn ends as empty.
+ */
+function stage(
+	{
+		turns,
+		clock,
+		protectedInput,
+		drop,
+		transcripts,
+	}: Pick<InputDeps, "turns" | "clock" | "protectedInput"> & {
+		drop: (id: string) => void;
+		transcripts: Map<
+			string,
+			{ text: string; timer: ReturnType<typeof setTimeout> }
+		>;
+	},
+	db: Database,
+	turn: VoiceTurn,
+	current: VoiceTurn,
+	heard: { text: string; requestId: string; asrAdoption?: AnswerAdoption },
+) {
+	const previousId = previousInputId(
+		db,
+		turn.sessionId,
+		turn.generation,
+		turn.sequence,
+	);
+	const previous = previousId ? get(db, previousId) : null;
+	const previousPrepared = previousId ? readInput(db, previousId) : null;
+	const addition = heard.text.trim();
+	if (!addition && !previous) {
+		if (
+			!update(db, turn.utteranceId, current.revision, "completed", clock(), {
+				text: "",
+				asrAdoption: heard.asrAdoption,
+			})
+		)
+			throw new Error("voice_input_stale");
+		turns.skipInTransaction?.(db, turn.utteranceId, "llm");
+		turns.skipInTransaction?.(db, turn.utteranceId, "tts");
+		return { status: "completed" as const };
+	}
+	// An empty transcript after a pause carries the pending input forward instead of stranding it
+	// behind a later sequence. (A failed segment cannot: its own ASR was never accepted.)
+	const prepared: PreparedInput = {
+		utteranceId: turn.utteranceId,
+		sources: [...(previousPrepared?.sources ?? []), turn.utteranceId],
+		asrRequests: [...(previousPrepared?.asrRequests ?? []), heard.requestId],
+	};
+	const before =
+		previous?.text ??
+		(previous ? transcripts.get(previous.utteranceId)?.text : undefined);
+	if (previous && !before) throw new Error("voice_input_stale");
+	const text = [before, addition].filter(Boolean).join("\n");
+	// A merged input is still an utterance the dialogue accepts.
+	if (prepared.sources.length > 32 || text.length > UTTERANCE_MAX_CHARS)
+		throw new Error("voice_input_capacity");
+	if (previous) {
+		if (!update(db, previous.utteranceId, previous.revision, "merged", clock()))
+			throw new Error("voice_input_stale");
+		turns.skipInTransaction?.(db, previous.utteranceId, "llm");
+		turns.skipInTransaction?.(db, previous.utteranceId, "tts");
+	}
+	saveInput(db, prepared);
+	const protect = protectedInput?.() || previous?.text === null;
+	if (protect) {
+		const timer = setTimeout(() => drop(turn.utteranceId), 1800000);
+		timer.unref?.();
+		transcripts.set(turn.utteranceId, { text, timer });
+	}
+	if (previous) drop(previous.utteranceId);
+	if (
+		!update(db, turn.utteranceId, current.revision, "input_ready", clock(), {
+			...(protect ? {} : { text }),
+			asrAdoption: heard.asrAdoption,
+		})
+	)
+		throw new Error("voice_input_stale");
+	return {
+		status: previous ? "merged" : "input_ready",
+		previousId: previous?.utteranceId,
+	};
+}
+
 export function createInputCollector({
+	protectedInput,
 	summary,
 	store,
 	asr,
@@ -101,75 +189,21 @@ export function createInputCollector({
 	observeSpeechFailure,
 	clock,
 }: InputDeps) {
+	const transcripts = new Map<
+		string,
+		{ text: string; timer: ReturnType<typeof setTimeout> }
+	>();
+	function drop(id: string) {
+		const entry = transcripts.get(id);
+		if (entry) clearTimeout(entry.timer);
+		transcripts.delete(id);
+	}
 	const tails = new Map<string, Promise<void>>();
 	const valid = (turn: VoiceTurn, signal: AbortSignal) => {
 		signal.throwIfAborted();
 		if (sessions.get(turn.sessionId) !== turn.generation)
 			throw new Error("voice_input_stale");
 	};
-	/**
-	 * Makes this turn the session's pending input: the previous uncommitted input (if any)
-	 * followed by what was heard. Without either, the turn ends as empty.
-	 */
-	function stage(
-		db: Database,
-		turn: VoiceTurn,
-		current: VoiceTurn,
-		heard: { text: string; requestId: string; asrAdoption?: AnswerAdoption },
-	) {
-		const previousId = previousInputId(
-			db,
-			turn.sessionId,
-			turn.generation,
-			turn.sequence,
-		);
-		const previous = previousId ? get(db, previousId) : null;
-		const previousPrepared = previousId ? readInput(db, previousId) : null;
-		const addition = heard.text.trim();
-		if (!addition && !previous) {
-			if (
-				!update(db, turn.utteranceId, current.revision, "completed", clock(), {
-					text: "",
-					asrAdoption: heard.asrAdoption,
-				})
-			)
-				throw new Error("voice_input_stale");
-			turns.skipInTransaction?.(db, turn.utteranceId, "llm");
-			turns.skipInTransaction?.(db, turn.utteranceId, "tts");
-			return { status: "completed" as const };
-		}
-		// An empty transcript after a pause carries the pending input forward instead of stranding it
-		// behind a later sequence. (A failed segment cannot: its own ASR was never accepted.)
-		const prepared: PreparedInput = {
-			utteranceId: turn.utteranceId,
-			sources: [...(previousPrepared?.sources ?? []), turn.utteranceId],
-			asrRequests: [...(previousPrepared?.asrRequests ?? []), heard.requestId],
-		};
-		const text = [previous?.text, addition].filter(Boolean).join("\n");
-		// A merged input is still an utterance the dialogue accepts.
-		if (prepared.sources.length > 32 || text.length > UTTERANCE_MAX_CHARS)
-			throw new Error("voice_input_capacity");
-		if (previous) {
-			if (
-				!update(db, previous.utteranceId, previous.revision, "merged", clock())
-			)
-				throw new Error("voice_input_stale");
-			turns.skipInTransaction?.(db, previous.utteranceId, "llm");
-			turns.skipInTransaction?.(db, previous.utteranceId, "tts");
-		}
-		saveInput(db, prepared);
-		if (
-			!update(db, turn.utteranceId, current.revision, "input_ready", clock(), {
-				text,
-				asrAdoption: heard.asrAdoption,
-			})
-		)
-			throw new Error("voice_input_stale");
-		return {
-			status: previous ? "merged" : "input_ready",
-			previousId: previous?.utteranceId,
-		};
-	}
 	async function collect(
 		turn: VoiceTurn,
 		audio: Uint8Array | AsrStream,
@@ -196,11 +230,17 @@ export function createInputCollector({
 				const asrAdoption = owned?.(db, receipt.requestId, receipt);
 				if (owned ? !asrAdoption : !asr.acceptInTransaction?.(db, receipt))
 					throw new Error("permission_revoked");
-				return stage(db, turn, current, {
-					text: receipt.value as string,
-					requestId: receipt.requestId,
-					asrAdoption: asrAdoption ?? undefined,
-				});
+				return stage(
+					{ turns, clock, protectedInput, drop, transcripts },
+					db,
+					turn,
+					current,
+					{
+						text: receipt.value as string,
+						requestId: receipt.requestId,
+						asrAdoption: asrAdoption ?? undefined,
+					},
+				);
 			});
 			summary.prepared(turn.utteranceId, previousId);
 			if (status === "completed") {
@@ -266,6 +306,11 @@ export function createInputCollector({
 				if (tails.get(key) === tail) tails.delete(key);
 			});
 		},
+		drop,
+		preview: (id: string) => transcripts.get(id)?.text,
+		clear() {
+			for (const id of transcripts.keys()) drop(id);
+		},
 		async commit(
 			id: string,
 			revision: number,
@@ -290,7 +335,10 @@ export function createInputCollector({
 					turn.revision !== revision
 				)
 					throw new Error("voice_input_stale");
-				if (turn.status !== "input_ready")
+				if (
+					turn.status !== "input_ready" ||
+					(!turn.text && !transcripts.has(id))
+				)
 					throw new Error("voice_input_not_ready");
 				for (const requestId of prepared.asrRequests)
 					if (!turns.validInTransaction?.(db, requestId))
@@ -303,9 +351,17 @@ export function createInputCollector({
 					const snapshot = turns.snapshotFor?.(db, id);
 					stream = !snapshot || speechTransport(snapshot) !== "wav";
 				}
-				return { turn: get(db, id)!, prepared, stream };
+				return {
+					turn: {
+						...get(db, id)!,
+						text: turn.text ?? transcripts.get(id)!.text,
+					},
+					prepared,
+					stream,
+				};
 			});
 			if (prepared) {
+				drop(id);
 				summary.committed(id, timing);
 				confirmed(turn, stream ? controller.signal : undefined);
 				controllers.set(id, controller);

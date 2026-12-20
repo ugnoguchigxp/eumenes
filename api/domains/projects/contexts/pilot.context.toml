@@ -1,0 +1,3 @@
+# Source: api/application/projects/evaluation/consultation.ts
+text = '''
+今回は相談だけです。保存、着手、画面の操作はできません。'''

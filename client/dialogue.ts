@@ -8,6 +8,7 @@ import {
 	runSchema,
 	specialistSessionResponseSchema,
 	type Resubmit,
+	type PublicSubmit,
 	type ScreenReport,
 	reportStatusSchema,
 	type ReportReceipt,
@@ -25,6 +26,32 @@ export function dialogueClient(transport: Transport) {
 	const { submit, run, cancel } = dialogueRunClient(transport);
 	return {
 		identity: transport.identity,
+		cancelProjectIntake: (id: string) =>
+			callJson(
+				transport,
+				runSchema,
+				`/api/projects/intake/${encodeURIComponent(id)}/cancel`,
+				{ method: "POST" },
+			),
+		projectIntake: (id: string, signal?: AbortSignal) =>
+			callJson(
+				transport,
+				z.object({
+					runId: z.string().nullable(),
+					conversationId: z.string(),
+					status: z.string(),
+					planId: z.uuid().nullable(),
+				}),
+				`/api/projects/intake/${encodeURIComponent(id)}`,
+				{ signal },
+			),
+		preflightAttachment: (input: PublicSubmit, signal?: AbortSignal) =>
+			callJson(
+				transport,
+				z.object({ allowed: z.boolean() }),
+				"/api/projects/attachments/preflight",
+				{ ...json(input), signal },
+			),
 		debugDiagnostics: (id: string, signal?: AbortSignal) =>
 			callJson(
 				transport,

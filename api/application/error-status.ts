@@ -41,6 +41,8 @@ const shared = {
 	request_conflict: 409,
 	project_not_found: 404,
 	project_intent_unavailable: 409,
+	project_changes_stopped: 409,
+	project_attachment_unavailable: 409,
 	project_revision_changed: 409,
 	project_operation_unavailable: 503,
 	project_planner_unverified: 503,

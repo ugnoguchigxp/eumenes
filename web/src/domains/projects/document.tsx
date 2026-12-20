@@ -1,4 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import { useProjectScreen, type ReportProjectView } from "./screen";
+import type { PublicScreenState } from "../toolchain-artifacts/screen-observation";
 import type { EumenesClient } from "../../../../client";
 import {
 	PROJECT_DOCUMENT_ADAPTER,
@@ -88,10 +91,14 @@ function DocumentReader({
 	client,
 	artifactRevisionId,
 	targetRef,
+	conversationId,
+	reportView,
 }: {
 	client: EumenesClient;
 	artifactRevisionId: string;
 	targetRef: string;
+	conversationId: string;
+	reportView: ReportProjectView;
 }) {
 	const query = useQuery({
 		queryKey: [
@@ -108,9 +115,22 @@ function DocumentReader({
 				signal,
 			),
 		staleTime: 0,
+		refetchInterval: 5000,
 		gcTime: 0,
 		retry: false,
 	});
+	const doc = query.data?.data as ProjectDocument | undefined;
+	useProjectScreen(
+		client,
+		conversationId,
+		reportView,
+		query.isError
+			? null
+			: query.isFetchedAfterMount && doc
+				? { kind: "document", target: targetRef, state: doc.state }
+				: undefined,
+		targetRef,
+	);
 	if (query.isError) return <p role="alert">この案件文書を開けません。</p>;
 	if (!query.isFetchedAfterMount || !query.data)
 		return <output>案件文書を読み込んでいます。</output>;
@@ -119,23 +139,37 @@ function DocumentReader({
 
 export const projectDocumentsWebAdapter: WebArtifactAdapter = {
 	adapterRef: PROJECT_DOCUMENT_ADAPTER,
-	useArtifact({ client, artifactRevisionId, targetRef, visible }) {
+	useArtifact({
+		client,
+		artifactRevisionId,
+		targetRef,
+		visible,
+		conversationId = "main",
+	}) {
+		const [screenState, reportView] = useState<PublicScreenState>({
+			selection: "loading",
+		});
+		const render = useCallback(
+			() =>
+				visible &&
+				targetRef && (
+					<DocumentReader
+						key={targetRef}
+						client={client}
+						artifactRevisionId={artifactRevisionId}
+						targetRef={targetRef}
+						conversationId={conversationId}
+						reportView={reportView}
+					/>
+				),
+			[visible, targetRef, client, artifactRevisionId, conversationId],
+		);
 		return {
 			phase: targetRef
 				? { kind: "ready" }
 				: { kind: "blocked", message: "この案件文書を開けません。" },
-			hostViews: {
-				"project-document": () =>
-					visible &&
-					targetRef && (
-						<DocumentReader
-							key={targetRef}
-							client={client}
-							artifactRevisionId={artifactRevisionId}
-							targetRef={targetRef}
-						/>
-					),
-			},
+			screenState,
+			hostViews: { "project-document": render },
 			snapshot: { document: { kind: "project-document", revision: 1 } },
 			targetOf: () => undefined,
 			local: async () => ({

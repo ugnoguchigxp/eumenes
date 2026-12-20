@@ -1,3 +1,4 @@
+import { ensureChanges } from "./repository/control";
 import type { Database } from "bun:sqlite";
 import * as rows from "./repository";
 import type { ProjectStore } from "./ports";
@@ -64,6 +65,7 @@ export function createProjectTurns(store: ProjectStore, now: () => number) {
 			request: ProjectRequest,
 			conversationId: string,
 		) {
+			ensureChanges(db);
 			if (request.conversationId === conversationId) return request;
 			rows.moveContact(db, request, conversationId);
 			const { projectId, id: requestId, versionId, presentationId } = request;

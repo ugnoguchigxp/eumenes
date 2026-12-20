@@ -24,6 +24,15 @@ type RoutedIntake = {
 	): Promise<Run>;
 	get(id: string): Run | null;
 	list(conversationId: string): Run[];
+	subscribe?(id: string, listener: (p: RunProgress) => void): () => void;
+	cancel?(id: string): Promise<Run | null>;
+	intake?(id: string): {
+		status: string;
+		runId: string | null;
+		conversationId: string;
+		planId: string | null;
+	} | null;
+	preflight?(input: PublicSubmit): Promise<boolean>;
 	resources?(conversationId: string): ConversationResourcesResponse;
 };
 export function registerDialogue(
@@ -38,10 +47,11 @@ export function registerDialogue(
 			return c.body(
 				snapshotStream<RunProgress>(
 					(listener) => {
+						if (routed?.subscribe) return routed.subscribe(id, listener);
 						listener({ runId: id, status: projected.status, text: "" });
 						return () => {};
 					},
-					() => true,
+					(value) => !["queued", "running"].includes(value.status),
 					c.req.raw.signal,
 				),
 				200,
@@ -129,6 +139,20 @@ export function registerDialogue(
 			return c.json({ error: "conversation_busy" }, 409);
 		return c.json({ ok: true });
 	});
+	app.get("/api/projects/intake/:id", (c) => {
+		c.header("Cache-Control", "no-store");
+		const receipt = routed?.intake?.(c.req.param("id"));
+		return receipt ? c.json(receipt) : c.json({ error: "not_found" }, 404);
+	});
+	app.post("/api/projects/intake/:id/cancel", async (c) => {
+		const result = await routed?.cancel?.(c.req.param("id"));
+		return result ? c.json(result) : c.json({ error: "not_found" }, 404);
+	});
+	app.post("/api/projects/attachments/preflight", async (c) => {
+		const input = await parseJsonBody(c, publicSubmitSchema);
+		if (!input.ok) return input.response;
+		return c.json({ allowed: (await routed?.preflight?.(input.data)) ?? true });
+	});
 	app.post("/api/runs", async (c) => {
 		const parsed = await parseJsonBody(c, publicSubmitSchema);
 		if (!parsed.ok) return parsed.response;
@@ -208,7 +232,9 @@ export function registerDialogue(
 			: c.json({ error: "error_report_not_applicable" }, 409);
 	});
 	app.post("/api/runs/:id/cancel", async (c) => {
-		const run = await service.cancel(c.req.param("id"));
+		const run =
+			(await routed?.cancel?.(c.req.param("id"))) ??
+			(await service.cancel(c.req.param("id")));
 		return run ? c.json(run) : c.json({ error: "not_found" }, 404);
 	});
 }

@@ -604,6 +604,8 @@ export const artifactDefinitionV1 = z
 		revision: revisionNumber,
 		/** Launcher and tab title. One entry per artifact, never one per saved item. */
 		title: z.string().min(1).max(80),
+		/** An artifact may opt out of the initial image. It cannot override an adapter's restriction. */
+		automaticCapture: z.literal(false).optional(),
 		variants: z.array(artifactVariantV1).min(1).max(8),
 		defaultVariant: z.string(),
 		sourceBindings: z.array(sourceBindingV1).min(1).max(16),

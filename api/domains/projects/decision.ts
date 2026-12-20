@@ -1,3 +1,6 @@
+import { ensureChanges } from "./repository/control";
+import type { createProjectFolders } from "./folders";
+import { current } from "./repository/adopted";
 import type { Database } from "bun:sqlite";
 import {
 	approvalInput,
@@ -20,6 +23,7 @@ export function createDecision(
 	scope: ResolveRequest,
 	execution: ExecutionPort | undefined,
 	now: () => number,
+	folders: ReturnType<typeof createProjectFolders>,
 ) {
 	const stale = () => new Error("project_revision_changed");
 	function decideInTransaction(
@@ -35,6 +39,7 @@ export function createDecision(
 			if (replay.digest !== digest) throw new Error("request_conflict");
 			return { executionRef: replay.executionRef };
 		}
+		ensureChanges(db);
 		const version = rows
 			.versions(db, request.projectId)
 			.find((v) => v.id === request.versionId);
@@ -44,6 +49,12 @@ export function createDecision(
 			request.conversationId !== value.conversationId ||
 			request.contactGeneration !== value.contactGeneration ||
 			!version ||
+			!current(
+				db,
+				request,
+				folders.selected(db, owner, request.projectId, request.id)
+					?.workspaceRef,
+			) ||
 			version.hash !== value.versionHash ||
 			reply?.role !== "user" ||
 			reply.requestId !== request.id ||

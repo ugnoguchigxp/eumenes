@@ -1,3 +1,5 @@
+import { ensureChanges } from "./repository/control";
+import { frozen } from "./repository/adopted";
 import type { Database } from "bun:sqlite";
 import * as rows from "./repository";
 import * as results from "./repository/results";
@@ -22,7 +24,16 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		const original = rows
 			.projectMessages(db, ref.projectId)
 			.find((m) => m.requestId === request.id && m.role === "user");
-		return version && original ? { request, version, original } : null;
+		const items = frozen(db, ref.projectId, ref.versionId)?.items;
+		return version && original
+			? {
+					request,
+					version,
+					original: items?.length
+						? { ...original, text: items.map((i) => i.body).join("\n") }
+						: original,
+				}
+			: null;
 	}
 	return {
 		material,
@@ -58,7 +69,10 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 			db: Database,
 			owner: string,
 			input: Parameters<typeof results.answerQuestion>[2],
-		) => results.answerQuestion(db, owner, input, now()),
+		) => {
+			ensureChanges(db);
+			return results.answerQuestion(db, owner, input, now());
+		},
 		cancelInTransaction(
 			db: Database,
 			owner: string,
@@ -84,6 +98,7 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 			data: {
 				complete: boolean;
 				body: string;
+				conditions?: results.ReportCondition[];
 			},
 		) {
 			const current = material(db, ref);
@@ -95,6 +110,7 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 				data.complete ? "completed" : "remaining",
 				data.body,
 				new Date(now()).toISOString(),
+				data.conditions,
 			);
 			return true;
 		},

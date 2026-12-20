@@ -14,6 +14,7 @@ import { createMemoryService } from "../../domains/memory";
 import { dormantBundleFile } from "../../domains/capabilities";
 import { bundleHostOf } from "./toolchain-adapters";
 import { createComputeHistory } from "../../domains/compute";
+import { createProjects } from "../../domains/projects";
 import { createOcr } from "../../domains/ocr";
 import {
 	createExcalidraw,
@@ -526,6 +527,7 @@ export async function harness(options: HarnessOptions = {}) {
 	if (memory) options.beforeMemoryRecovery?.({ store, memory, markdown });
 	await memory?.recover();
 	const toolchain = await createToolchain(store, queue, inference, {
+		projects: options.projects ? createProjects({ store }) : undefined,
 		apps: {
 			dialogue: () => appDialogue,
 		},

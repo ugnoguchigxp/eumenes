@@ -7,6 +7,7 @@ export function linkVoiceRun(
 	runId: string,
 	sessions: ReadonlyMap<string, number>,
 	at: string,
+	text?: string,
 ) {
 	const current = get(db, id);
 	if (
@@ -16,7 +17,7 @@ export function linkVoiceRun(
 	)
 		throw new Error("voice_turn_inactive");
 	if (current.runId === runId) return;
-	if (!update(db, id, current.revision, "responding", at, { runId }))
+	if (!update(db, id, current.revision, "responding", at, { runId, text }))
 		throw new Error("voice_turn_inactive");
 }
 /** Switching voice frontends releases all legacy generations and pending playback. */

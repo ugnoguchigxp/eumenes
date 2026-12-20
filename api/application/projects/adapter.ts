@@ -4,6 +4,7 @@ import {
 	PROJECT_DOCUMENT_QUERY,
 	projectDocumentInTransaction,
 	projectOperations,
+	consultationOperations,
 	projectToolResult,
 	type Projects,
 } from "../../domains/projects";
@@ -17,7 +18,10 @@ const inputSchemaRef = "builtin:emptyInput";
 export const projectDomainSchemas = {
 	"domain:projects.operation@1": projectToolResult,
 };
-const operationNames = new Set([
+const operationNames = new Set<string>([
+	"projects.consult",
+	"projects.show",
+	...Object.values(consultationOperations),
 	"projects.lookup",
 	...Object.values(projectOperations),
 ]);
@@ -29,10 +33,14 @@ export const describeProjectsAdapter = () => ({
 			name,
 			{
 				inputSchemaRef,
-				effect:
-					name === "projects.lookup" || name === "projects.status"
-						? ("read" as const)
-						: ("write" as const),
+				effect: [
+					"projects.lookup",
+					"projects.status",
+					"projects.consult",
+					"projects.show",
+				].includes(name)
+					? ("read" as const)
+					: ("write" as const),
 			},
 		]),
 	),
@@ -65,9 +73,13 @@ function receipt(
 	};
 }
 
-export function createProjectsAdapter(projects: Projects): DomainAdapter {
+export function createProjectsAdapter(
+	projects: Projects,
+	scoped?: (id: string, operation: string, conversation: string) => boolean,
+): DomainAdapter {
 	return {
 		ref: PROJECTS_ADAPTER_REF,
+		automaticCapture: false,
 		describe: describeProjectsAdapter,
 		availableInTransaction: () => true,
 		snapshotInTransaction: () => ({ workspace: "プロジェクトの一覧と履歴" }),
@@ -82,6 +94,8 @@ export function createProjectsAdapter(projects: Projects): DomainAdapter {
 				return receipt("workspace", { state: "available" }, false);
 			if (origin.kind !== "conversation" || origin.runId !== requestId)
 				throw new Error("project_operation_unavailable");
+			if (scoped?.(requestId, operationName, origin.conversationId))
+				return receipt(requestId, { state: "available" }, false);
 			const { result, replay } = projects.tools.invokeInTransaction(
 				db,
 				owner,
@@ -120,6 +134,7 @@ export const describeProjectDocumentsAdapter = () => ({
 export function createProjectDocumentsAdapter(): DomainAdapter {
 	return {
 		ref: PROJECT_DOCUMENT_ADAPTER,
+		automaticCapture: false,
 		describe: describeProjectDocumentsAdapter,
 		availableInTransaction: () => true,
 		snapshotInTransaction: () => ({}),

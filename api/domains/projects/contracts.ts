@@ -181,3 +181,111 @@ type DocumentState = "current" | "superseded" | "withdrawn";
 export type ProjectDocument =
 	| { kind: "plan"; state: DocumentState; plan: ProjectPlan }
 	| { kind: "report"; state: DocumentState; title: string; body: string };
+
+/** Both ends must use the same visibility rules and order for an ordinal reference. */
+export function projectLists(
+	workspace:
+		| {
+				folders: z.infer<typeof projectFolder>[];
+				folderLinks: z.infer<typeof projectFolderLink>[];
+				active: ActiveTask[];
+				projects: ProjectSummary[];
+				requirementsPending: RequirementsPending[];
+		  }
+		| undefined,
+	folderId: string | null,
+	projectId: string | null,
+) {
+	const {
+		folders = [],
+		folderLinks = [],
+		active = [],
+		requirementsPending = [],
+		projects = [],
+	} = workspace ?? {};
+	const folder = folders.find(({ id }) => id === folderId);
+	const inFolder = (id: string) =>
+		!folder ||
+		folderLinks.some(
+			(link) => link.folderId === folder.id && link.projectId === id,
+		);
+	return {
+		folders,
+		folder,
+		projectLinks: folderLinks.filter((link) => link.projectId === projectId),
+		visibleProjects: projects.filter(({ id }) => inFolder(id)),
+		visibleRequirements: requirementsPending.filter(
+			(requirement) =>
+				(!projectId || requirement.projectId === projectId) &&
+				inFolder(requirement.projectId) &&
+				(!folder ||
+					!requirement.folderId ||
+					requirement.folderId === folder.id),
+		),
+		visibleTasks: active.filter(
+			(task) =>
+				(!projectId || task.projectId === projectId) &&
+				inFolder(task.projectId) &&
+				(!folder ||
+					!task.workspaceRef?.startsWith("folder:") ||
+					task.workspaceRef === `folder:${folder.id}`),
+		),
+	};
+}
+
+const taskReference = z.strictObject({
+	projectId: z.uuid(),
+	requestId: z.uuid(),
+	taskId: z.union([key, z.uuid()]),
+	executionId: z.uuid().nullable(),
+});
+export function taskReferenceOf({
+	projectId,
+	requestId,
+	taskId,
+	executionId,
+}: ActiveTask) {
+	return { projectId, requestId, taskId, executionId };
+}
+export const projectView = z.discriminatedUnion("kind", [
+	z.strictObject({
+		kind: z.literal("workspace"),
+		folderId: z.uuid().nullable(),
+		project: z
+			.strictObject({
+				id: z.uuid(),
+				updatedAt: z.string().max(40),
+				requestId: z.uuid().nullable(),
+				versionId: z.uuid().nullable(),
+				contactGeneration: z.number().int().nonnegative().nullable(),
+			})
+			.nullable(),
+		query: z.string().trim().max(120),
+		history: z.array(z.uuid()).nullable(),
+		requirements: z.array(z.uuid()),
+		tasks: z.array(taskReference),
+	}),
+	z.strictObject({
+		kind: z.literal("execution"),
+		status: z.string().max(120),
+		task: taskReference.extend({ executionId: z.uuid() }),
+	}),
+	z.strictObject({
+		kind: z.literal("document"),
+		target: z.string().min(1).max(64),
+		state: z.enum(["current", "superseded", "withdrawn"]),
+	}),
+]);
+export type ProjectView = z.infer<typeof projectView>;
+export const projectScreenInput = z.strictObject({
+	conversationId,
+	sessionId: z.uuid(),
+	generation: z.number().int().positive(),
+	view: projectView,
+});
+export type ProjectScreenInput = z.infer<typeof projectScreenInput>;
+export const projectScreenReceipt = z.strictObject({
+	focus: z.string().regex(/^[a-z0-9_]{1,64}$/),
+	contentRevision: z.number().int().nonnegative(),
+});
+export type ProjectScreenReceipt = z.infer<typeof projectScreenReceipt>;
