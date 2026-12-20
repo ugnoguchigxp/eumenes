@@ -15,9 +15,11 @@ import type {
 import type { VowelMix } from "../../audio";
 import type { AvatarCue } from "../contracts";
 import type { AvatarView } from "../view";
+import type { LabPose } from "../ai-lab/performance";
 import { createCompanion, type AvatarGait } from "./gait";
 import { createLocomotion } from "./locomotion";
 import { createMouthMotion } from "./mouth";
+export { createLabStage } from "./lab-stage";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
 // metadata, never the text of a conversation, to choose a gesture.
@@ -157,11 +159,17 @@ export function createGlbMotion(
 			view?: Partial<Pick<AvatarView, "yaw" | "focusCamera" | "zoom">>,
 			/** The walk behind, while the walk theme goes on: the figure walks along with it. */
 			gait?: AvatarGait | null,
+			lab?: LabPose,
 		) {
 			const dt = Math.min(0.1, Math.max(0, time - lastTime));
 			lastTime = time;
 			// What the walk added last frame goes first: it was added last.
-			const away = companion.begin(dt, gait, time === 0, view?.zoom);
+			const away = companion.begin(
+				dt,
+				lab ? null : gait,
+				!!lab || time === 0,
+				view?.zoom,
+			);
 			// Restore the pose even when the mixer skips an unchanged joint.
 			for (const joint of joints) {
 				if (joint.applied) joint.bone.quaternion.copy(joint.base);
@@ -169,7 +177,7 @@ export function createGlbMotion(
 			}
 			// Walking, the figure faces the road ahead instead of the turn the viewer chose.
 			const yaw = MathUtils.degToRad(view?.yaw ?? 0) * (1 - companion.walking);
-			root.rotation.y = yaw + away;
+			root.rotation.y = lab?.yaw ?? yaw + away;
 			const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
 			const name = motions[emotion ? emotions[emotion] : motion];
 			const gesture =
@@ -251,9 +259,9 @@ export function createGlbMotion(
 			if (time === 0) idle.reset();
 			idle.setEffectiveWeight(Math.max(0, 1 - total));
 			lipSync.restore();
-			steps?.update(gait, companion.walking, idle.weight);
+			steps?.update(lab ? null : gait, companion.walking, idle.weight, lab, dt);
 			mixer.update(dt);
-			if (sadness?.isScheduled()) {
+			if ((!lab || lab.activity === "desk") && sadness?.isScheduled()) {
 				// Running, the run keeps the upper body: no bow on top of it.
 				const amount =
 					(1 - (steps?.running ?? 0)) *
@@ -288,17 +296,21 @@ export function createGlbMotion(
 					}
 				}
 			}
-			// The camera is orthographic. Undo just the added world yaw, preserving
-			// the clip's gaze, nods and the lean above, even with tilted parents.
-			if (yaw && view?.focusCamera !== false) {
-				for (const joint of facingJoints) {
+			// The studio faces the lens. In the lab follow the seated visitor
+			// with the head and lean gently from the waist at the desk.
+			const glance = lab?.gaze ?? (view?.focusCamera !== false ? -yaw : 0);
+			if (glance || lab?.tilt) {
+				for (const joint of lab?.tilt ? joints : facingJoints) {
 					const { bone, base } = joint;
 					if (!joint.applied) base.copy(bone.quaternion);
 					joint.applied = true;
-					bone.parent!.getWorldQuaternion(parentTurn).invert();
-					axis.set(0, 1, 0).applyQuaternion(parentTurn);
-					turn.setFromAxisAngle(axis, -yaw / facingJoints.length);
-					bone.quaternion.premultiply(turn);
+					if (glance && facingJoints.includes(joint)) {
+						bone.parent!.getWorldQuaternion(parentTurn).invert();
+						axis.set(0, 1, 0).applyQuaternion(parentTurn);
+						turn.setFromAxisAngle(axis, glance / facingJoints.length);
+						bone.quaternion.premultiply(turn);
+					}
+					if (lab?.tilt) bone.rotateX(lab.tilt / joints.length);
 				}
 			}
 			companion.apply(time, dt, motion, speaking, !!held?.action.isRunning());

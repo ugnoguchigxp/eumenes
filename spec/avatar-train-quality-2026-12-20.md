@@ -166,3 +166,20 @@
   - `tests/browser/avatar-ribbons.spec.ts` 5/5 合格（2.1 分、昼夜輝度・白飛び上限・reduced-motion 再現性を確認）。
   - 駅スクリーンショット（`train-station-{day,night,approach,standing,sea,wayfinding,standing-board}-v2.png`）を `verification-reports/images/avatar-train-quality-2026-12-20/` に出力し、全アトラス種別・昼夜見え方・階段内柱解消・コンソール/ページエラー 0 件を目視確認。
   - 実機器での最終表示・性能確認は未実施。
+
+### 7.1 駅サインの抽象化（非可読記号化）
+
+利用者の指示（「実在の駅名を使うほどのディテールを付けてはいけません。抽象化してください」「文字はなぞの記号だけでいいです」）を受けて、`web/src/domains/avatar/train/station-signs.ts` 内の全テキスト描画（`fillText`）を撤廃し、可読な駅名・ローマ字・英語・キャッチコピー・固定時刻・価格・数字をすべて非可読のベクター記号と図形へ置き換えた。
+
+- **駅名標・柱縦標（4 配色）**: 幾何学エンブレム付きの駅記号枠、角丸ベクター線で構成した抽象漢字風マーク（10 種）、滑らかな曲線による抽象かな風マーク（6 種）、ふりがな／ローマ字を模した角丸カプセルバー、幾何学三角形の矢印へ変更（駅構造・配色・サイズ・シェーダーは維持）。
+- **LED 発車標**: 3×3 ドットマトリクスの発光パターンとコロン記号による抽象的な種別・時刻・行先表示（固定時刻 `14:25` / `14:32` を撤廃）。
+- **吊り下げ案内サイン**: 矢印・階段ピクトグラム・幾何学ホーム記号と抽象マーク・カプセルバーに変更。
+- **駅時計**: `12/3/6/9` の数字を撤廃し、太短・細長のバーインデックスのみに変更（針は `uClock` 連動のまま）。
+- **自販機・額装ポスター**: 自販機の価格 `130` を 3 つの小さな LED バーに、ポスター 4 種のスローガンを余白の細いタイポグラフィバーに変更。
+- **検証（lint / size / unit / headless Chromium）**:
+  - `oxlint --deny-warnings`: 0 warnings / 0 errors。
+  - サイズ・バンドル: `station-signs.ts` 773 行（800 行以下、`size-budget.ts` 新規違反なし）、`train/index.ts` minify 193,420 bytes（上限 300 KB 内）。
+  - `vitest`（`train.test.ts`, `train-landscape.test.ts`）: 19/19 合格。
+  - `tests/browser/avatar-ribbons.spec.ts`: 5/5 合格（2.0 分、昼夜輝度・白飛び上限・reduced-motion 確認）。
+  - 駅 v3 スクリーンショット（`train-station-{day,night,sea,wayfinding,standing-board,pillar}-v3.png`）を `verification-reports/images/avatar-train-quality-2026-12-20/` に出力し、全サインが非可読の記号のみになり、昼夜のバランス・視認性・コンソール/ページエラー 0 件を確認（`emblem: 1` の丸穴も水平バー＋中心円に整理）。
+  - 実機器での最終表示・性能確認は未実施。

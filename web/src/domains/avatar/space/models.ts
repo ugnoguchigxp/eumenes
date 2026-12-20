@@ -4,7 +4,6 @@ import {
 	HemisphereLight,
 	Mesh,
 	MeshBasicMaterial,
-	PCFSoftShadowMap,
 	SphereGeometry,
 	OrthographicCamera,
 	Scene,
@@ -63,9 +62,6 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	const renderer = new WebGLRenderer({ alpha: true, antialias: true });
 	renderer.toneMapping = ACESFilmicToneMapping;
 	renderer.toneMappingExposure = 0.72;
-	renderer.shadowMap.enabled = true;
-	renderer.shadowMap.type = PCFSoftShadowMap;
-	renderer.shadowMap.autoUpdate = false;
 	const canvas = renderer.domElement;
 	canvas.className = "avatar-space-models";
 	canvas.setAttribute("aria-hidden", "true");
@@ -74,10 +70,6 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 12);
 	camera.position.z = 5;
 	const key = new DirectionalLight(0xffffff, 1.85);
-	key.castShadow = true;
-	key.shadow.mapSize.set(512, 512);
-	key.shadow.bias = -0.0015;
-	key.shadow.normalBias = 0.015;
 	const hemi = new HemisphereLight(0xd3e0fc, 0x8598bd, 1.15);
 	const rim = new DirectionalLight(0x9ab8e8, 0.55);
 	scene.add(key, key.target, hemi, rim);
@@ -187,18 +179,6 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			(haze.near[2] * 0.6 + sun.colour[2] * 0.4) * (1 - planetMix * 0.65) +
 				pB * planetMix * 0.65,
 		);
-		if (landmark && landmark.visible && pose?.main) {
-			const span = Math.max(0.25, pose.main.span * 1.6);
-			key.target.position.set(pose.main.x, pose.main.y, pose.main.z);
-			key.shadow.camera.left = -span;
-			key.shadow.camera.right = span;
-			key.shadow.camera.top = span;
-			key.shadow.camera.bottom = -span;
-			key.shadow.camera.near = 0.2;
-			key.shadow.camera.far = 12;
-			key.shadow.camera.updateProjectionMatrix();
-			renderer.shadowMap.needsUpdate = true;
-		}
 		try {
 			renderer.render(scene, camera);
 		} catch {
@@ -213,20 +193,12 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 		if (!next.landmark) return;
 		try {
 			landmark = buildCraft(next.landmark, next.design);
-			landmark.traverse((child) => {
-				if (child instanceof Mesh) {
-					child.castShadow = true;
-					child.receiveShadow = true;
-				}
-			});
 			if (next.landmark === "Swarm") {
 				// The sky supplies the visible star. Only depth hides collectors behind its disc.
 				const occluder = new Mesh(
 					new SphereGeometry(photosphereRadius, 32, 16),
 					new MeshBasicMaterial({ colorWrite: false }),
 				);
-				occluder.castShadow = false;
-				occluder.receiveShadow = false;
 				occluder.renderOrder = -1;
 				landmark.add(occluder);
 			}

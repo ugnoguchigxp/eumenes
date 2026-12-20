@@ -22,6 +22,7 @@ export { createSpace, type Space } from "./space";
 export { createTrain, type Train } from "./train";
 export { createSubmarine, type Submarine } from "./submarine";
 export { createAiLab, type AiLab } from "./ai-lab";
+export type { LabFrame } from "./ai-lab/scene";
 export { createWalk, type Walk } from "./walk";
 export {
 	defaultWalkChoice,

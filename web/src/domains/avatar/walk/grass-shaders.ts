@@ -303,13 +303,11 @@ float shadowAt(vec3 worldPos, vec3 n) {
 	float sa = sin(ang);
 	mat2 rot = mat2(ca, -sa, sa, ca);
 	float dist = length(cameraPosition - worldPos);
-	float r = mix(1.15, 1.8, smoothstep(10.0, 55.0, dist)) / 1024.0;
+	float r = mix(1.0, 1.4, smoothstep(10.0, 48.0, dist)) / 512.0;
 	float occ = 0.0;
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.24,  0.66) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.41,  0.54) * r).r + bias, sc.z);
-	return occ * 0.25 * fade;
+	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.55, -0.35) * r).r + bias, sc.z);
+	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.55,  0.35) * r).r + bias, sc.z);
+	return occ * 0.5 * fade;
 }
 
 void main() {
@@ -375,14 +373,18 @@ void main() {
 
 	float contactAo = mix(0.45, 1.0, smoothstep(0.0, 0.65, vUp));
 	float occ = shadowAt(vWorld, groundN);
+	float sOcc = occ * uShadowStrength;
+	float sunVis = 1.0 - sOcc * 0.92;
 	vec3 sunDir = normalize(uSunDir);
-	float sun = uSunStrength * (0.55 + 0.45 * max(sunDir.y, 0.0)) * (1.0 - occ * uShadowStrength * 0.78);
-	float lit = mix(max(dot(groundN, sunDir), 0.0), clamp(dot(n, sunDir) * 0.55 + 0.45, 0.0, 1.0), 0.45 * smoothstep(0.0, 0.35, vUp));
-	float through = pow(max(dot(-view, sunDir), 0.0), 3.5) * 0.55 * smoothstep(0.15, 0.85, vUp) * (1.0 - 0.65 * uGrassDry);
+	float sun = uSunStrength * (0.58 + 0.42 * max(sunDir.y, 0.0)) * sunVis;
+	float groundFace = max(dot(groundN, sunDir), 0.0);
+	float groundEff = groundFace + 0.16 * smoothstep(0.0, 0.25, groundFace) * (1.0 - groundFace);
+	float lit = mix(groundEff, clamp(dot(n, sunDir) * 0.55 + 0.45, 0.0, 1.0), 0.42 * smoothstep(0.0, 0.35, vUp));
+	float through = pow(max(dot(-view, sunDir), 0.0), 3.5) * 0.58 * smoothstep(0.15, 0.85, vUp) * (1.0 - 0.65 * uGrassDry);
 	vec3 h = normalize(sunDir + view);
 	float sheen = pow(max(dot(n, h), 0.0), 26.0) * (0.04 + 0.22 * uWet) * smoothstep(0.2, 0.8, vUp);
 
-	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, 0.5 + 0.5 * n.y) * contactAo;
+	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, 0.5 + 0.5 * n.y) * contactAo * mix(vec3(1.0), vec3(0.70, 0.75, 0.84), sOcc);
 	vec3 light = ambient + uSunColour * sun * (lit * contactAo + through * vec3(1.04, 1.1, 0.76));
 	vec3 colour = base * light + uSunColour * sun * sheen;
 	colour *= 1.0 - 0.24 * uWet;

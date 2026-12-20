@@ -8,6 +8,8 @@ import {
 } from "three";
 import { gaits } from "../walk/walker";
 import type { AvatarGait } from "./gait";
+import type { LabPose } from "../ai-lab/performance";
+import { labMotion } from "./lab-motion";
 
 /** Share bindings with conversation so the mixer also restores the resting
  * values of tracks that only exist in a walk (e.g. the dress morphs). */
@@ -53,6 +55,7 @@ export function createLocomotion(
 	}
 
 	const walking = steps(walk);
+	const room = labMotion(clips, mixer);
 	const runningSteps = steps(run);
 	/** Parts of each conversation clip that follow its action: the gesture's
 	 * upper body, and the rest, which fades out as we set off. */
@@ -104,7 +107,14 @@ export function createLocomotion(
 			});
 			return action;
 		},
-		update(gait: AvatarGait | null | undefined, amount: number, idle: number) {
+		update(
+			gait: AvatarGait | null | undefined,
+			amount: number,
+			idle: number,
+			lab?: LabPose,
+			dt = 0,
+		) {
+			const conversation = 1 - room(lab, dt);
 			// Both clips start on the left foot. Sample the exact step drawn by
 			// the road, even when the background and the model render at different rates.
 			if (gait) {
@@ -117,8 +127,8 @@ export function createLocomotion(
 			}
 			running = amount * jog;
 			for (const [action, { upper, rest }] of following) {
-				follow(action, upper, 1 - running);
-				follow(action, rest, 1 - amount);
+				follow(action, upper, (1 - running) * conversation);
+				follow(action, rest, (1 - amount) * conversation);
 			}
 			// The upper bodies add up to one: the gestures' share the run takes
 			// over goes to the run, on top of its share of the idle.

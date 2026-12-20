@@ -59,28 +59,28 @@ const keys: Key[] = [
 		at: 0,
 		top: [0.26, 0.34, 0.52],
 		horizon: [0.8, 0.56, 0.42],
-		sun: [0.95, 0.66, 0.49],
-		strength: 0.64,
-		sky: [0.34, 0.38, 0.49],
-		ground: [0.22, 0.19, 0.17],
+		sun: [0.97, 0.66, 0.51],
+		strength: 1.11,
+		sky: [0.22, 0.27, 0.4],
+		ground: [0.14, 0.13, 0.14],
 	},
 	{
 		at: 9,
 		top: [0.35, 0.48, 0.68],
 		horizon: [0.82, 0.71, 0.58],
-		sun: [0.97, 0.84, 0.66],
-		strength: 0.88,
-		sky: [0.43, 0.49, 0.6],
-		ground: [0.28, 0.26, 0.23],
+		sun: [0.97, 0.81, 0.6],
+		strength: 1.28,
+		sky: [0.26, 0.33, 0.46],
+		ground: [0.18, 0.17, 0.17],
 	},
 	{
 		at: 24,
 		top: [0.36, 0.52, 0.74],
 		horizon: [0.72, 0.79, 0.84],
-		sun: [0.97, 0.93, 0.84],
-		strength: 0.96,
-		sky: [0.46, 0.54, 0.66],
-		ground: [0.3, 0.29, 0.27],
+		sun: [0.97, 0.9, 0.76],
+		strength: 1.36,
+		sky: [0.28, 0.36, 0.49],
+		ground: [0.2, 0.2, 0.21],
 	},
 ];
 
@@ -590,12 +590,14 @@ export function atmosphere(inputs: Inputs): Atmosphere {
 		mist.map((c) => Math.min(0.86, c + 0.08)),
 		haze * 0.7,
 	);
-	const skyAmbient = blend(
-		blend(a.sky, b.sky, t),
-		greyed(blend(a.sky, b.sky, t), 1, 1.05),
+	const clearSky = blend(a.sky, b.sky, t);
+	const skyAmbient = blend(clearSky, greyed(clearSky, 1, 1.38), grey * 0.75);
+	const clearGround = blend(a.ground, b.ground, t);
+	const groundAmbient = blend(
+		clearGround,
+		greyed(clearGround, 1, 1.25),
 		grey * 0.6,
 	);
-	const groundAmbient = greyed(blend(a.ground, b.ground, t), grey * 0.5);
 	const clearAir = 1 + 0.15 * autumn - 0.2 * spring;
 	return {
 		sun,

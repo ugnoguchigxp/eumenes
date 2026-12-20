@@ -20,6 +20,7 @@ import {
 	readAvatarView,
 	saveAvatarView,
 	type AiLab,
+	type LabFrame,
 	type SceneryChoice as Climate,
 	type AvatarBackground,
 	type AvatarCue,
@@ -112,6 +113,7 @@ type AvatarModel = {
 		cue: AvatarCue | null | undefined,
 		vowels?: VowelMix,
 	): void;
+	setLab?(frame: LabFrame | undefined): void;
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
 	setRibbonLight?(light: ArrayLike<number> | null): boolean;
@@ -215,6 +217,7 @@ function keepScenery(
 		() => lend(null),
 	);
 	const globe = keepLayer(make.globe, () => lend(null));
+	const layers = [space, train, submarine, walk, aiLab, globe];
 	const paint =
 		(seconds: number, still: boolean) =>
 		(layer: Space | Train | Submarine | Walk | AiLab) => {
@@ -223,23 +226,14 @@ function keepScenery(
 			return moving;
 		};
 	return {
+		get perform() {
+			return aiLab.made?.perform;
+		},
 		get made() {
-			return (
-				space.made ??
-				train.made ??
-				submarine.made ??
-				walk.made ??
-				aiLab.made ??
-				globe.made
-			);
+			return layers.find((layer) => layer.made)?.made;
 		},
 		drop() {
-			space.drop();
-			train.drop();
-			submarine.drop();
-			walk.drop();
-			aiLab.drop();
-			globe.drop();
+			for (const layer of layers) layer.drop();
 		},
 		/** Draws the chosen one and lets the other go; says whether it is still moving. */
 		draw(
@@ -656,15 +650,21 @@ export function AvatarStage({
 				if (!reduced.matches || stale) {
 					stale = false;
 					try {
+						const time = reduced.matches ? 0 : (timestamp - origin) / 1000;
+						const { scenery, phase, cue } = latest.current;
+						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
+						model.setLab?.(
+							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
+								? scenes.perform?.(time, engage)
+								: undefined,
+						);
 						model.render(
-							reduced.matches ? 0 : (timestamp - origin) / 1000,
-							reduced.matches
-								? "neutral"
-								: (latest.current.cue?.motion ?? latest.current.phase),
+							time,
+							reduced.matches ? "neutral" : (cue?.motion ?? phase),
 							mouth,
-							latest.current.cue?.intensity,
+							cue?.intensity,
 							viewRef.current,
-							reduced.matches ? null : latest.current.cue,
+							reduced.matches ? null : cue,
 							reduced.matches ? undefined : articulation.vowels,
 						);
 					} catch {
@@ -736,6 +736,7 @@ export function AvatarStage({
 		};
 	}, [
 		active,
+		kind,
 		createModel,
 		createRibbonLayer,
 		createSpaceLayer,

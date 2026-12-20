@@ -48,7 +48,7 @@ float shadowAt(vec3 worldPos, vec3 n) {
 	float sa = sin(ang);
 	mat2 rot = mat2(ca, -sa, sa, ca);
 	float dist = length(cameraPosition - worldPos);
-	float r = mix(1.15, 1.8, smoothstep(10.0, 55.0, dist)) / 1024.0;
+	float r = mix(1.05, 1.45, smoothstep(10.0, 48.0, dist)) / 512.0;
 	float occ = 0.0;
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
@@ -57,7 +57,11 @@ float shadowAt(vec3 worldPos, vec3 n) {
 	return occ * 0.25 * fade;
 }
 float sunLit(vec3 worldPos, vec3 n) {
-	return 1.0 - shadowAt(worldPos, n) * uShadowStrength * 0.78;
+	return 1.0 - shadowAt(worldPos, n) * uShadowStrength * 0.92;
+}
+float sunFacing(vec3 n) {
+	float ndl = max(dot(n, uSunDir), 0.0);
+	return ndl + 0.16 * smoothstep(0.0, 0.25, ndl) * (1.0 - ndl);
 }
 /** Perturbs surface normal from a procedural scalar height field using screen-space derivatives. */
 vec3 reliefNormal(vec3 n, vec3 dpdx, vec3 dpdy, float dhx, float dhy, float strength) {
@@ -68,12 +72,16 @@ vec3 reliefNormal(vec3 n, vec3 dpdx, vec3 dpdy, float dhx, float dhy, float stre
 	vec3 grad = sign(det) * (r1 * dhx + r2 * dhy);
 	return normalize(abs(det) * n - grad * strength);
 }
-/** Diffuse light on a face with directional sun shadowing on the direct sun term. */
-vec3 lit(vec3 n, vec3 worldPos) {
-	float sun = max(dot(n, uSunDir), 0.0) * uSunStrength;
-	float occ = shadowAt(worldPos, n);
+/** Diffuse light on a face with directional sun shadowing and cool sky occlusion in shade. */
+vec3 litWith(vec3 n, float occ) {
+	float sOcc = occ * uShadowStrength;
+	float sunVis = 1.0 - sOcc * 0.92;
 	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
-	return ambient + uSunColour * sun * (1.0 - occ * uShadowStrength * 0.78);
+	ambient *= mix(vec3(1.0), vec3(0.70, 0.75, 0.84), sOcc);
+	return ambient + uSunColour * (sunFacing(n) * uSunStrength * sunVis);
+}
+vec3 lit(vec3 n, vec3 worldPos) {
+	return litWith(n, shadowAt(worldPos, n));
 }
 `;
 
@@ -328,11 +336,10 @@ void main() {
 	r.y = abs(r.y);
 	float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(view, n), 0.0), 5.0);
 	vec3 light = uSkyAmbient + uSunColour * uSunStrength * max(uSunDir.y, 0.0);
-	float sunVis = distance < 85.0 ? sunLit(vWorld, vec3(0.0, 1.0, 0.0)) : 1.0;
-	vec3 deep = mix(vec3(0.12, 0.2, 0.24), vec3(0.2, 0.3, 0.3), smoothstep(30.0, 2.0, vDepth)) * (uSkyAmbient + uSunColour * uSunStrength * max(uSunDir.y, 0.0) * sunVis);
+	vec3 deep = mix(vec3(0.12, 0.2, 0.24), vec3(0.2, 0.3, 0.3), smoothstep(30.0, 2.0, vDepth)) * light;
 	vec3 colour = mix(deep, skyAt(r), clamp(fresnel + 0.25, 0.0, 1.0));
 	float glint = pow(max(dot(r, uSunDir), 0.0), 240.0) * 3.0 + pow(max(dot(r, uSunDir), 0.0), 20.0) * 0.12;
-	colour += uSunColour * min(glint * uSunStrength, 0.5) * (1.0 - uCloud * 0.85) * sunVis;
+	colour += uSunColour * min(glint * uSunStrength, 0.5) * (1.0 - uCloud * 0.85);
 	vec3 bottom = vec3(0.6, 0.57, 0.48) * light;
 	colour = mix(bottom, colour, smoothstep(0.0, 1.6, vDepth));
 	// Surf: lines of foam that run in to the shore and fade.
@@ -414,7 +421,7 @@ void main() {
 	vec3 toEye = cameraPosition - vWorld;
 	float distance = length(toEye);
 	vec3 view = toEye / distance;
-	if (dot(n, view) < 0.0) n = -n;
+	if (!gl_FrontFacing) n = -n;
 	float u = vRoad.x;
 	float s = vRoad.y;
 	// The centre line: whole or broken, and yellow or white (two numbers that each switch cleanly).
@@ -573,9 +580,9 @@ void main() {
 	colour *= 1.0 - 0.32 * uWet * (1.0 - snowy);
 	float bumpFade = 1.0 - smoothstep(8.0, 48.0, distance);
 	vec3 shadeN = reliefNormal(n, dpdx, dpdy, dFdx(relief), dFdy(relief), 0.35 * bumpFade * (1.0 - snowy * 0.7));
-	float sunVis = sunLit(vWorld, shadeN);
-	vec3 roadAmb = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5);
-	colour *= roadAmb + uSunColour * (max(dot(shadeN, uSunDir), 0.0) * uSunStrength * sunVis);
+	float occ = shadowAt(vWorld, shadeN);
+	float sunVis = 1.0 - occ * uShadowStrength * 0.92;
+	colour *= litWith(shadeN, occ);
 	// The sun caught by a stone, a bead of paint, a polished track (occluded in shadow).
 	vec3 halfway = normalize(uSunDir + view);
 	float sparkVis = 1.0 - smoothstep(0.14, 0.32, pixel * 68.0);
@@ -624,9 +631,10 @@ void main() {
 	vec3 toEye = cameraPosition - vWorld;
 	float distance = length(toEye);
 	vec3 view = toEye / distance;
-	if (dot(n, view) < 0.0) n = -n;
-	float sunVis = sunLit(vWorld, n);
-	vec3 light = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) + uSunColour * (max(dot(n, uSunDir), 0.0) * uSunStrength * sunVis);
+	if (!gl_FrontFacing) n = -n;
+	float occ = shadowAt(vWorld, n);
+	float sunVis = 1.0 - occ * uShadowStrength * 0.92;
+	vec3 light = litWith(n, occ);
 	vec3 colour = vColour * light;
 	float kind = floor(vKind + 0.5);
 	if (kind == 1.0) {

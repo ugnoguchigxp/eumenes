@@ -304,21 +304,11 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 				rings[0]!.size,
 			);
 			kit.paint(signature, clock, still);
-			const nearbyGround: Mesh[] = [];
-			const half = rings[0]!.size * 0.5;
-			for (const piece of tiles.values()) {
-				if (piece.ring !== 0 || !piece.meshes[0]) continue;
-				const dx = piece.x + half - baseX - camera.position.x;
-				const dz = piece.z + half - baseZ - camera.position.z;
-				if (dx * dx + dz * dz <= (75 + half * 1.42) ** 2)
-					nearbyGround.push(piece.meshes[0]);
-			}
 			shadows.update(
 				camera.position,
 				forward,
 				light,
-				stretches.fixturesNear(camera.position.x, camera.position.z, 65),
-				nearbyGround,
+				stretches.fixturesNear(camera.position.x, camera.position.z, 55),
 			);
 			weather.render(scene, camera, light, clock, {
 				origin: pose.eye,

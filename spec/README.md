@@ -6,6 +6,12 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
+2026-12-20　実装済み　[AI研究室でのメイドさんの作業と移動](avatar-ai-lab-maid-2026-12-20.md)　ロボットアームとの測定、ホログラムの点検、会話に合わせた歩み寄りと作業再開。
+
+2026-12-20　第2稿・検討用・未実装　[結論に近づける間は、次の検討にすぐ進む](agency-thinking-progress-2026-12-20.md)　回数を区切らずに検討を続ける条件と、言い換えや堂々巡りを見分けて止める条件を整理する。
+
+2026-12-20　第7稿・実装前・合意待ち　[会話エージェントとプロジェクトを一手ずつ進める実装計画](project-conversation-2026-12-20.md)　目的と計画のずれを見つけ、優先順位を相談し、選んだ一手を実行して結果から方針を見直す。7工程と20項目の合格条件、[相談12組・操作4組の会話例と評価手順](project-conversation-evaluation-2026-12-20.md)を収録。
+
 2026-12-20　実装済み（固定試験・消音Chromiumで確認）　[アーティファクトを開いた後、最初の送信直前に画面を撮る](artifact-capture-for-dialogue-2026-12-20.md)　Webのすべてのアーティファクトを対象に、最初の文字送信・通常音声確定の直前に表示中の本文を静止WebPで撮り、会話LLMに添付する。
 
 2026-12-20　第3稿　[会話の休止中に長期記憶を整理する](memory-background-review-proposal-2026-12-20.md)　記憶・目標の反映はCodex Luna、保存後の整理はローカルLLMが担当する。[記憶のまとめを隔離DBで実装・検証](verification/memory-review-2026-12-20/README.md)。実機評価、重要度、可逆的な自然忘却は未着手。

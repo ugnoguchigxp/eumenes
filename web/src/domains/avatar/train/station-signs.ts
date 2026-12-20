@@ -11,10 +11,9 @@ import {
 import { common } from "./shaders";
 
 const ATLAS_SIZE = 1024;
-const FONT = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif';
 const PAPER = "#e5e7e3";
 const INK = "#1b2026";
-const MUTED_INK = "#4b5560";
+const MUTED_INK = "#4f5964";
 
 /** Station sign types stored in instance `aGrid.x`. */
 export const SignType = {
@@ -27,68 +26,246 @@ export const SignType = {
 	poster: 6,
 } as const;
 
-type StationInfo = {
-	code: string;
-	kanji: string;
-	kana: string;
-	romaji: string;
+type StationTheme = {
 	color: string;
-	prevKanji: string;
-	prevRomaji: string;
-	nextKanji: string;
-	nextRomaji: string;
+	emblem: number;
+	mainIds: readonly number[];
+	kanaIds: readonly number[];
+	prevIds: readonly number[];
+	nextIds: readonly number[];
+	codeBars: readonly number[];
+	romajiBars: readonly number[];
 };
 
-const STATIONS: readonly StationInfo[] = [
-	{
-		code: "EN 04",
-		kanji: "桜 橋",
-		kana: "さくらばし",
-		romaji: "Sakurabashi",
-		color: "#2b8055",
-		prevKanji: "新神谷",
-		prevRomaji: "Shin-Kamiya",
-		nextKanji: "高輪台",
-		nextRomaji: "Takanawadai",
-	},
-	{
-		code: "EN 09",
-		kanji: "霞ヶ岡",
-		kana: "かすみがおか",
-		romaji: "Kasumigaoka",
-		color: "#29609c",
-		prevKanji: "大手原",
-		prevRomaji: "Otehara",
-		nextKanji: "楓ヶ丘",
-		nextRomaji: "Kaedegaoka",
-	},
-	{
-		code: "EN 14",
-		kanji: "潮見ヶ浜",
-		kana: "しおみがはま",
-		romaji: "Shiomigahama",
-		color: "#be6a2b",
-		prevKanji: "白浜口",
-		prevRomaji: "Shirahamaguchi",
-		nextKanji: "七里浦",
-		nextRomaji: "Shichiriura",
-	},
-	{
-		code: "EN 19",
-		kanji: "清流台",
-		kana: "せいりゅうだい",
-		romaji: "Seiryudai",
-		color: "#3e7248",
-		prevKanji: "稲穂原",
-		prevRomaji: "Inahobara",
-		nextKanji: "霧ヶ峰口",
-		nextRomaji: "Kirigamineguchi",
-	},
+const STATION_THEMES: readonly StationTheme[] = [
+	{ color: "#2b8055", emblem: 0, mainIds: [0, 3], kanaIds: [0, 2, 4, 1, 5], prevIds: [2, 5, 7], nextIds: [4, 1, 6], codeBars: [10, 14, 9], romajiBars: [20, 12, 16, 10, 14] },
+	{ color: "#29609c", emblem: 1, mainIds: [4, 7, 1], kanaIds: [3, 0, 5, 2, 4], prevIds: [6, 2, 8], nextIds: [5, 9, 3], codeBars: [12, 12, 11], romajiBars: [16, 14, 18, 12, 16] },
+	{ color: "#be6a2b", emblem: 2, mainIds: [5, 8, 2], kanaIds: [1, 4, 3, 0, 2], prevIds: [7, 4, 6], nextIds: [1, 8, 9], codeBars: [14, 10, 12], romajiBars: [22, 12, 14, 16, 12] },
+	{ color: "#3e7248", emblem: 3, mainIds: [6, 9, 0], kanaIds: [5, 1, 2, 4, 3], prevIds: [3, 8, 5], nextIds: [2, 6, 7], codeBars: [11, 13, 10], romajiBars: [18, 14, 12, 18, 10] },
 ];
+
+type Stroke = readonly [number, number, number, number];
+/** Balanced, non-readable abstract ideograph stroke layouts on a [-0.5, 0.5] square. */
+const IDEOGRAPHS: readonly (readonly Stroke[])[] = [
+	[[-0.36, -0.32, 0.36, -0.32], [0.0, -0.42, 0.0, 0.38], [-0.28, -0.02, 0.28, -0.02], [-0.24, -0.02, -0.38, 0.34], [0.2, -0.02, 0.38, 0.34]],
+	[[-0.32, -0.36, 0.32, -0.36], [-0.32, -0.36, -0.32, 0.24], [0.32, -0.36, 0.32, 0.24], [-0.32, 0.24, 0.32, 0.24], [-0.24, -0.06, 0.24, -0.06], [-0.4, 0.4, 0.4, 0.4]],
+	[[-0.36, -0.38, -0.26, -0.28], [-0.4, -0.06, -0.28, 0.02], [-0.36, 0.38, -0.26, 0.14], [-0.08, -0.36, 0.38, -0.36], [0.14, -0.36, 0.14, 0.38], [-0.1, 0.0, 0.36, 0.0], [-0.14, 0.38, 0.4, 0.38]],
+	[[-0.38, -0.28, 0.38, -0.28], [-0.18, -0.42, -0.18, -0.1], [0.18, -0.42, 0.18, -0.1], [-0.32, 0.0, 0.32, 0.0], [-0.24, 0.0, -0.24, 0.38], [0.24, 0.0, 0.24, 0.38], [-0.24, 0.36, 0.24, 0.36]],
+	[[0.0, -0.42, 0.0, -0.26], [-0.38, -0.24, 0.38, -0.24], [-0.38, -0.24, -0.38, 0.38], [0.06, -0.06, 0.36, -0.06], [-0.18, 0.12, 0.38, 0.12], [-0.14, -0.08, -0.14, 0.38], [-0.14, 0.38, 0.36, 0.38]],
+	[[-0.36, -0.38, -0.08, -0.38], [-0.22, -0.38, -0.22, 0.36], [-0.38, 0.0, -0.06, 0.0], [0.08, -0.34, 0.38, -0.34], [0.08, -0.04, 0.38, -0.04], [0.23, -0.34, 0.23, 0.36], [0.04, 0.36, 0.4, 0.36]],
+	[[-0.34, -0.34, 0.34, -0.34], [-0.34, -0.34, -0.16, 0.36], [0.34, -0.34, 0.16, 0.36], [-0.22, -0.04, 0.22, -0.04], [0.0, -0.42, 0.0, 0.36], [-0.38, 0.38, 0.38, 0.38]],
+	[[-0.38, -0.36, 0.02, -0.36], [-0.18, -0.42, -0.18, 0.38], [-0.38, 0.16, 0.02, 0.06], [0.14, -0.36, 0.36, -0.1], [0.36, -0.36, 0.12, 0.34], [0.16, 0.14, 0.4, 0.38]],
+	[[-0.32, -0.38, 0.32, -0.38], [-0.32, -0.38, -0.32, 0.02], [0.32, -0.38, 0.32, 0.02], [-0.32, -0.18, 0.32, -0.18], [-0.32, 0.02, 0.32, 0.02], [-0.36, 0.22, 0.36, 0.22], [-0.16, 0.22, -0.34, 0.4], [0.16, 0.22, 0.36, 0.4]],
+	[[-0.08, -0.42, -0.26, -0.18], [-0.26, -0.18, 0.26, -0.18], [-0.38, 0.04, 0.38, 0.04], [0.0, -0.18, 0.0, 0.38], [-0.28, 0.24, -0.06, 0.38], [0.28, 0.24, 0.08, 0.38]],
+];
+
+function drawIdeograph(
+	ctx: CanvasRenderingContext2D,
+	cx: number,
+	cy: number,
+	size: number,
+	index: number,
+	color: string,
+	weight = 0.115,
+) {
+	const strokes = IDEOGRAPHS[Math.abs(index) % IDEOGRAPHS.length]!;
+	ctx.save();
+	ctx.strokeStyle = color;
+	ctx.lineWidth = Math.max(1.6, size * weight);
+	ctx.lineCap = "round";
+	ctx.lineJoin = "round";
+	for (const [x1, y1, x2, y2] of strokes) {
+		ctx.beginPath();
+		ctx.moveTo(cx + x1 * size, cy + y1 * size);
+		ctx.lineTo(cx + x2 * size, cy + y2 * size);
+		ctx.stroke();
+	}
+	ctx.restore();
+}
+
+function drawIdeographRow(
+	ctx: CanvasRenderingContext2D,
+	cx: number,
+	cy: number,
+	size: number,
+	gap: number,
+	ids: readonly number[],
+	color: string,
+	weight = 0.115,
+) {
+	const span = ids.length * size + (ids.length - 1) * gap;
+	const startX = cx - span / 2 + size / 2;
+	for (let i = 0; i < ids.length; i++) {
+		drawIdeograph(ctx, startX + i * (size + gap), cy, size, ids[i]!, color, weight);
+	}
+}
+
+/** Smooth curved abstract kana silhouettes for vertical pillar plates (non-readable). */
+function drawKanaMark(
+	ctx: CanvasRenderingContext2D,
+	cx: number,
+	cy: number,
+	size: number,
+	index: number,
+	color: string,
+) {
+	const s = size * 0.42;
+	ctx.save();
+	ctx.strokeStyle = color;
+	ctx.lineWidth = Math.max(2, size * 0.12);
+	ctx.lineCap = "round";
+	ctx.lineJoin = "round";
+	ctx.beginPath();
+	switch (index % 6) {
+		case 0:
+			ctx.moveTo(cx - s * 0.85, cy - s * 0.45);
+			ctx.quadraticCurveTo(cx, cy - s * 0.65, cx + s * 0.85, cy - s * 0.35);
+			ctx.moveTo(cx, cy - s * 0.85);
+			ctx.quadraticCurveTo(cx - s * 0.2, cy + s * 0.3, cx + s * 0.7, cy + s * 0.75);
+			break;
+		case 1:
+			ctx.moveTo(cx - s * 0.55, cy - s * 0.75);
+			ctx.quadraticCurveTo(cx - s * 0.85, cy + s * 0.15, cx - s * 0.35, cy + s * 0.75);
+			ctx.moveTo(cx + s * 0.25, cy - s * 0.65);
+			ctx.quadraticCurveTo(cx + s * 0.85, cy, cx + s * 0.3, cy + s * 0.65);
+			break;
+		case 2:
+			ctx.moveTo(cx - s * 0.75, cy - s * 0.35);
+			ctx.quadraticCurveTo(cx + s * 0.1, cy - s * 0.9, cx + s * 0.7, cy - s * 0.2);
+			ctx.quadraticCurveTo(cx + s * 0.75, cy + s * 0.65, cx - s * 0.25, cy + s * 0.75);
+			break;
+		case 3:
+			ctx.moveTo(cx - s * 0.65, cy - s * 0.7);
+			ctx.lineTo(cx + s * 0.65, cy - s * 0.7);
+			ctx.moveTo(cx, cy - s * 0.7);
+			ctx.quadraticCurveTo(cx - s * 0.7, cy + s * 0.15, cx + s * 0.15, cy + s * 0.75);
+			ctx.quadraticCurveTo(cx + s * 0.85, cy + s * 0.25, cx + s * 0.55, cy - s * 0.2);
+			break;
+		case 4:
+			ctx.moveTo(cx - s * 0.75, cy - s * 0.55);
+			ctx.quadraticCurveTo(cx + s * 0.1, cy - s * 0.45, cx + s * 0.65, cy - s * 0.65);
+			ctx.moveTo(cx - s * 0.6, cy + s * 0.05);
+			ctx.quadraticCurveTo(cx, cy - s * 0.05, cx + s * 0.65, cy + s * 0.05);
+			ctx.moveTo(cx + s * 0.1, cy - s * 0.85);
+			ctx.quadraticCurveTo(cx + s * 0.2, cy + s * 0.45, cx - s * 0.45, cy + s * 0.75);
+			break;
+		default:
+			ctx.moveTo(cx - s * 0.55, cy - s * 0.75);
+			ctx.quadraticCurveTo(cx + s * 0.55, cy - s * 0.45, cx - s * 0.35, cy + s * 0.1);
+			ctx.quadraticCurveTo(cx + s * 0.75, cy + s * 0.1, cx + s * 0.2, cy + s * 0.8);
+			break;
+	}
+	ctx.stroke();
+	ctx.restore();
+}
+
+/** Crisp rounded horizontal capsule bars representing caption/furigana/romaji rhythm. */
+function drawTextBars(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	widths: readonly number[],
+	height: number,
+	gap: number,
+	color: string,
+	align: "left" | "center" | "right" = "left",
+) {
+	const total =
+		widths.reduce((sum, w) => sum + w, 0) + Math.max(0, widths.length - 1) * gap;
+	let cx = align === "center" ? x - total / 2 : align === "right" ? x - total : x;
+	const r = height / 2;
+	ctx.fillStyle = color;
+	for (const w of widths) {
+		ctx.beginPath();
+		ctx.roundRect(cx, y - r, w, height, r);
+		ctx.fill();
+		cx += w + gap;
+	}
+}
+
+/** Glowing LED dot-matrix clusters representing abstract timetable/destination readouts. */
+function drawLedPattern(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	count: number,
+	cell: number,
+	gap: number,
+	color: string,
+	seed: number,
+) {
+	const dot = Math.max(2, cell * 0.26);
+	const pitch = (cell - dot) / 2;
+	ctx.fillStyle = color;
+	for (let i = 0; i < count; i++) {
+		const bx = x + i * (cell + gap);
+		for (let r = 0; r < 3; r++) {
+			for (let c = 0; c < 3; c++) {
+				const bit = ((i + 1) * 37 + r * 13 + c * 7 + seed * 19) % 11;
+				if (bit > 3) {
+					ctx.fillRect(bx + c * pitch, y - cell / 2 + r * pitch, dot, dot);
+				}
+			}
+		}
+	}
+}
+
+function drawTriangle(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	size: number,
+	dir: -1 | 1,
+	color: string,
+) {
+	ctx.fillStyle = color;
+	ctx.beginPath();
+	ctx.moveTo(x + dir * size * 0.55, y);
+	ctx.lineTo(x - dir * size * 0.45, y - size * 0.55);
+	ctx.lineTo(x - dir * size * 0.45, y + size * 0.55);
+	ctx.closePath();
+	ctx.fill();
+}
+
+function drawEmblem(
+	ctx: CanvasRenderingContext2D,
+	cx: number,
+	cy: number,
+	size: number,
+	kind: number,
+	color: string,
+) {
+	ctx.save();
+	ctx.fillStyle = color;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = Math.max(2, size * 0.14);
+	if (kind === 0) {
+		ctx.beginPath();
+		ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+		ctx.stroke();
+	} else if (kind === 1) {
+		ctx.fillRect(cx - size * 0.36, cy - size * 0.07, size * 0.72, size * 0.14);
+		ctx.beginPath();
+		ctx.arc(cx, cy, size * 0.22, 0, Math.PI * 2);
+		ctx.fill();
+	} else if (kind === 2) {
+		ctx.beginPath();
+		ctx.moveTo(cx, cy - size * 0.36);
+		ctx.lineTo(cx + size * 0.36, cy);
+		ctx.lineTo(cx, cy + size * 0.36);
+		ctx.lineTo(cx - size * 0.36, cy);
+		ctx.closePath();
+		ctx.stroke();
+	} else {
+		ctx.fillRect(cx - size * 0.34, cy - size * 0.3, size * 0.68, size * 0.16);
+		ctx.fillRect(cx - size * 0.22, cy + size * 0.08, size * 0.44, size * 0.2);
+	}
+	ctx.restore();
+}
 
 function drawNameBoard(
 	ctx: CanvasRenderingContext2D,
-	s: StationInfo,
+	t: StationTheme,
 	x: number,
 	y: number,
 ) {
@@ -96,65 +273,42 @@ function drawNameBoard(
 	const h = 160;
 	ctx.fillStyle = PAPER;
 	ctx.fillRect(x, y, w, h);
-	// Subtle dark inner acrylic frame.
 	ctx.strokeStyle = "#8a9198";
 	ctx.lineWidth = 4;
 	ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
-	// Horizontal line-colour band with directional chevrons.
+	// Horizontal line-colour band with white center marker and geometric chevrons.
 	const bandY = y + 98;
 	const bandH = 26;
-	ctx.fillStyle = s.color;
+	ctx.fillStyle = t.color;
 	ctx.fillRect(x + 4, bandY, w - 8, bandH);
 	ctx.fillStyle = PAPER;
 	ctx.fillRect(x + w / 2 - 42, bandY + 4, 84, bandH - 8);
-	// Prev / Next white arrows inside the band.
-	ctx.font = `bold 16px ${FONT}`;
-	ctx.textAlign = "left";
-	ctx.textBaseline = "middle";
-	ctx.fillText("◀", x + 14, bandY + bandH / 2 + 1);
-	ctx.textAlign = "right";
-	ctx.fillText("▶", x + w - 14, bandY + bandH / 2 + 1);
-	// Station code square badge on the left of the name.
-	const bx = x + 124;
+	drawTriangle(ctx, x + 22, bandY + bandH / 2, 14, -1, PAPER);
+	drawTriangle(ctx, x + w - 22, bandY + bandH / 2, 14, 1, PAPER);
+	// Left geometric station badge (no letters or numbers).
+	const bx = x + 126;
 	const by = y + 24;
-	ctx.fillStyle = s.color;
+	ctx.fillStyle = t.color;
 	ctx.fillRect(bx, by, 44, 52);
 	ctx.fillStyle = PAPER;
 	ctx.fillRect(bx + 4, by + 4, 36, 44);
-	const [prefix, num] = s.code.split(" ");
-	ctx.fillStyle = INK;
-	ctx.textAlign = "center";
-	ctx.font = `bold 12px ${FONT}`;
-	ctx.fillText(prefix ?? "EN", bx + 22, by + 16);
-	ctx.font = `bold 21px ${FONT}`;
-	ctx.fillText(num ?? "01", bx + 22, by + 35);
-	// Furigana & bold kanji.
-	ctx.fillStyle = INK;
-	ctx.font = `600 17px ${FONT}`;
-	ctx.fillText(s.kana, x + w / 2 + 20, y + 24);
-	ctx.font = `bold 44px ${FONT}`;
-	ctx.fillText(s.kanji, x + w / 2 + 20, y + 66);
-	// Romaji below the band.
-	ctx.fillStyle = INK;
-	ctx.font = `600 19px ${FONT}`;
-	ctx.fillText(s.romaji, x + w / 2, y + 141);
-	// Previous station (left) and next station (right).
-	ctx.textAlign = "left";
-	ctx.fillStyle = MUTED_INK;
-	ctx.font = `600 16px ${FONT}`;
-	ctx.fillText(s.prevKanji, x + 20, y + 78);
-	ctx.font = `500 12px ${FONT}`;
-	ctx.fillText(s.prevRomaji, x + 20, y + 141);
-	ctx.textAlign = "right";
-	ctx.font = `600 16px ${FONT}`;
-	ctx.fillText(s.nextKanji, x + w - 20, y + 78);
-	ctx.font = `500 12px ${FONT}`;
-	ctx.fillText(s.nextRomaji, x + w - 20, y + 141);
+	ctx.fillStyle = t.color;
+	ctx.fillRect(bx + 8, by + 8, 28, 8);
+	drawEmblem(ctx, bx + 22, by + 32, 22, t.emblem, INK);
+	// Center abstract furigana bars and primary ideographs.
+	drawTextBars(ctx, x + w / 2 + 24, y + 23, [14, 10, 16, 12, 10], 5, 5, MUTED_INK, "center");
+	drawIdeographRow(ctx, x + w / 2 + 24, y + 63, 38, 12, t.mainIds, INK, 0.13);
+	drawTextBars(ctx, x + w / 2, y + 141, t.romajiBars, 6, 6, INK, "center");
+	// Previous (left) and next (right) abstract station marks.
+	drawIdeographRow(ctx, x + 52, y + 76, 16, 6, t.prevIds, MUTED_INK, 0.13);
+	drawTextBars(ctx, x + 20, y + 141, t.codeBars, 4, 4, MUTED_INK, "left");
+	drawIdeographRow(ctx, x + w - 52, y + 76, 16, 6, t.nextIds, MUTED_INK, 0.13);
+	drawTextBars(ctx, x + w - 20, y + 141, [...t.codeBars].reverse(), 4, 4, MUTED_INK, "right");
 }
 
 function drawPillarPlate(
 	ctx: CanvasRenderingContext2D,
-	s: StationInfo,
+	t: StationTheme,
 	x: number,
 	y: number,
 ) {
@@ -165,31 +319,21 @@ function drawPillarPlate(
 	ctx.strokeStyle = "#7a828a";
 	ctx.lineWidth = 4;
 	ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
-	ctx.fillStyle = s.color;
+	// Colored header with geometric emblem (no letters).
+	ctx.fillStyle = t.color;
 	ctx.fillRect(x + 4, y + 4, w - 8, 52);
-	ctx.fillStyle = PAPER;
-	ctx.textAlign = "center";
-	ctx.textBaseline = "middle";
-	ctx.font = `bold 20px ${FONT}`;
-	ctx.fillText(s.code, x + w / 2, y + 31);
-	// Vertical kana down the center.
-	const chars = [...s.kana];
-	const step = Math.min(34, 188 / Math.max(chars.length, 1));
-	const startY = y + 68 + (188 - step * (chars.length - 1)) / 2;
-	ctx.fillStyle = INK;
-	ctx.font = `bold 28px ${FONT}`;
-	for (let i = 0; i < chars.length; i++) {
-		ctx.fillText(chars[i]!, x + w / 2, startY + i * step);
+	drawEmblem(ctx, x + w / 2, y + 30, 30, t.emblem, PAPER);
+	// Vertical column of graceful curved abstract kana marks.
+	const step = 36;
+	const startY = y + 92;
+	for (let i = 0; i < t.kanaIds.length; i++) {
+		drawKanaMark(ctx, x + w / 2, startY + i * step, 30, t.kanaIds[i]!, INK);
 	}
-	// Bottom band + kanji + romaji.
-	ctx.fillStyle = s.color;
-	ctx.fillRect(x + 12, y + 264, w - 24, 6);
-	ctx.fillStyle = INK;
-	ctx.font = `bold 18px ${FONT}`;
-	ctx.fillText(s.kanji.replace(/\s+/g, ""), x + w / 2, y + 286);
-	ctx.fillStyle = MUTED_INK;
-	ctx.font = `500 12px ${FONT}`;
-	ctx.fillText(s.romaji, x + w / 2, y + 305);
+	// Bottom line divider, compact abstract ideographs, and thin bar.
+	ctx.fillStyle = t.color;
+	ctx.fillRect(x + 14, y + 262, w - 28, 6);
+	drawIdeographRow(ctx, x + w / 2, y + 285, 18, 6, t.mainIds.slice(0, 2), INK, 0.13);
+	drawTextBars(ctx, x + w / 2, y + 306, t.codeBars, 4, 4, MUTED_INK, "center");
 }
 
 function drawDepartureBoard(
@@ -201,66 +345,45 @@ function drawDepartureBoard(
 	const h = 160;
 	ctx.fillStyle = "#121519";
 	ctx.fillRect(x, y, w, h);
-	// Header strip.
+	// Top header strip with geometric badge and muted capsule bars.
 	ctx.fillStyle = "#1d242d";
 	ctx.fillRect(x, y, w, 34);
 	ctx.fillStyle = "#2b8055";
-	ctx.fillRect(x + 12, y + 6, 62, 22);
+	ctx.fillRect(x + 12, y + 6, 48, 22);
 	ctx.fillStyle = PAPER;
-	ctx.textAlign = "center";
-	ctx.textBaseline = "middle";
-	ctx.font = `bold 14px ${FONT}`;
-	ctx.fillText("1番線", x + 43, y + 17);
-	ctx.textAlign = "left";
-	ctx.font = `600 14px ${FONT}`;
-	ctx.fillStyle = "#d2d7dc";
-	ctx.fillText("中央・海浜方面   For Chuo / Kaihin", x + 88, y + 17);
-	// Row dividers.
+	ctx.fillRect(x + 33, y + 10, 6, 14);
+	drawTextBars(ctx, x + 76, y + 17, [38, 26, 48, 24], 6, 8, "#8c98a4", "left");
 	ctx.fillStyle = "#232a33";
 	ctx.fillRect(x + 10, y + 76, w - 20, 2);
 	ctx.fillRect(x + 10, y + 120, w - 20, 2);
-	// Row 1: Rapid.
+	// Row 1: Rapid glow badge + abstract amber time slots + green destination dots.
 	ctx.fillStyle = "#d66832";
 	ctx.fillRect(x + 14, y + 44, 72, 24);
-	ctx.fillStyle = "#f2efe6";
-	ctx.textAlign = "center";
-	ctx.font = `bold 16px ${FONT}`;
-	ctx.fillText("快 速", x + 50, y + 56);
-	ctx.textAlign = "left";
+	drawLedPattern(ctx, x + 28, y + 56, 2, 14, 12, "#f2efe6", 1);
+	drawLedPattern(ctx, x + 104, y + 56, 2, 14, 4, "#e8a84a", 3);
 	ctx.fillStyle = "#e8a84a";
-	ctx.font = `bold 24px ${FONT}`;
-	ctx.fillText("14:25", x + 102, y + 56);
-	ctx.fillStyle = "#62d48c";
-	ctx.font = `bold 23px ${FONT}`;
-	ctx.fillText("桜橋・新神谷", x + 196, y + 56);
-	ctx.textAlign = "right";
-	ctx.font = `600 20px ${FONT}`;
-	ctx.fillText("10両", x + w - 18, y + 56);
-	// Row 2: Local.
+	ctx.fillRect(x + 144, y + 50, 4, 4);
+	ctx.fillRect(x + 144, y + 58, 4, 4);
+	drawLedPattern(ctx, x + 154, y + 56, 2, 14, 4, "#e8a84a", 5);
+	drawLedPattern(ctx, x + 206, y + 56, 6, 16, 8, "#62d48c", 2);
+	drawLedPattern(ctx, x + 448, y + 56, 2, 14, 6, "#62d48c", 6);
+	// Row 2: Local glow badge + abstract amber time slots + green destination dots.
 	ctx.fillStyle = "#2e8b57";
 	ctx.fillRect(x + 14, y + 86, 72, 24);
-	ctx.fillStyle = "#f2efe6";
-	ctx.textAlign = "center";
-	ctx.font = `bold 16px ${FONT}`;
-	ctx.fillText("各 停", x + 50, y + 98);
-	ctx.textAlign = "left";
+	drawLedPattern(ctx, x + 28, y + 98, 2, 14, 12, "#f2efe6", 4);
+	drawLedPattern(ctx, x + 104, y + 98, 2, 14, 4, "#e8a84a", 7);
 	ctx.fillStyle = "#e8a84a";
-	ctx.font = `bold 24px ${FONT}`;
-	ctx.fillText("14:32", x + 102, y + 98);
-	ctx.fillStyle = "#62d48c";
-	ctx.font = `bold 23px ${FONT}`;
-	ctx.fillText("潮見ヶ浜", x + 196, y + 98);
-	ctx.textAlign = "right";
-	ctx.font = `600 20px ${FONT}`;
-	ctx.fillText("8両", x + w - 18, y + 98);
-	// Bottom guidance line.
-	ctx.textAlign = "center";
-	ctx.fillStyle = "#d99b46";
-	ctx.font = `600 15px ${FONT}`;
-	ctx.fillText("黄色い点字ブロックの内側でお待ちください", x + w / 2, y + 141);
-	// Subtle LED matrix grid lines.
-	ctx.fillStyle = "rgba(0,0,0,0.22)";
+	ctx.fillRect(x + 144, y + 92, 4, 4);
+	ctx.fillRect(x + 144, y + 100, 4, 4);
+	drawLedPattern(ctx, x + 154, y + 98, 2, 14, 4, "#e8a84a", 9);
+	drawLedPattern(ctx, x + 206, y + 98, 5, 16, 8, "#62d48c", 8);
+	drawLedPattern(ctx, x + 448, y + 98, 2, 14, 6, "#62d48c", 11);
+	// Bottom dim-amber ticker dot pattern.
+	drawLedPattern(ctx, x + 98, y + 141, 14, 10, 12, "#cf9140", 13);
+	// Subtle LED pitch grid overlay.
+	ctx.fillStyle = "rgba(0,0,0,0.24)";
 	for (let gy = y + 36; gy < y + h; gy += 4) ctx.fillRect(x, gy, w, 1);
+	for (let gx = x; gx < x + w; gx += 4) ctx.fillRect(gx, y + 34, 1, h - 34);
 }
 
 function drawWayfinding(ctx: CanvasRenderingContext2D, x: number, y: number) {
@@ -268,44 +391,37 @@ function drawWayfinding(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	const h = 160;
 	ctx.fillStyle = "#1f2630";
 	ctx.fillRect(x, y, w, h);
-	// Left yellow-accent exit block.
+	// Left yellow-accent exit block: upward arrow + stair pictogram + abstract title bars.
 	ctx.fillStyle = "#d9aa2b";
 	ctx.fillRect(x + 10, y + 12, 232, h - 24);
-	ctx.fillStyle = "#1b2026";
-	ctx.textAlign = "left";
-	ctx.textBaseline = "middle";
-	ctx.font = `bold 30px ${FONT}`;
-	ctx.fillText("↑", x + 22, y + 54);
-	// Minimal stair icon.
+	ctx.strokeStyle = INK;
+	ctx.lineWidth = 5;
+	ctx.lineCap = "round";
+	ctx.lineJoin = "round";
 	ctx.beginPath();
-	ctx.moveTo(x + 56, y + 66);
-	ctx.lineTo(x + 68, y + 66);
-	ctx.lineTo(x + 68, y + 56);
-	ctx.lineTo(x + 80, y + 56);
-	ctx.lineTo(x + 80, y + 46);
-	ctx.lineTo(x + 92, y + 46);
-	ctx.lineWidth = 4;
-	ctx.strokeStyle = "#1b2026";
+	ctx.moveTo(x + 36, y + 72);
+	ctx.lineTo(x + 36, y + 38);
+	ctx.moveTo(x + 25, y + 50);
+	ctx.lineTo(x + 36, y + 38);
+	ctx.lineTo(x + 47, y + 50);
 	ctx.stroke();
-	ctx.font = `bold 24px ${FONT}`;
-	ctx.fillText("改札・北口", x + 104, y + 54);
-	ctx.font = `600 14px ${FONT}`;
-	ctx.fillText("Ticket Gate / North Exit", x + 26, y + 108);
-	// Right platform track block.
+	ctx.beginPath();
+	ctx.moveTo(x + 62, y + 70);
+	ctx.lineTo(x + 76, y + 70);
+	ctx.lineTo(x + 76, y + 58);
+	ctx.lineTo(x + 90, y + 58);
+	ctx.lineTo(x + 90, y + 46);
+	ctx.lineTo(x + 104, y + 46);
+	ctx.stroke();
+	drawIdeographRow(ctx, x + 174, y + 56, 22, 8, [3, 6, 1], INK, 0.14);
+	drawTextBars(ctx, x + 28, y + 112, [42, 28, 18, 44], 7, 8, INK, "left");
+	// Right platform track block: geometric line badge + abstract destination strokes.
 	ctx.fillStyle = "#2b8055";
 	ctx.fillRect(x + 266, y + 30, 56, 56);
 	ctx.fillStyle = PAPER;
-	ctx.textAlign = "center";
-	ctx.font = `bold 34px ${FONT}`;
-	ctx.fillText("1", x + 294, y + 59);
-	ctx.textAlign = "left";
-	ctx.font = `bold 28px ${FONT}`;
-	ctx.fillText("1番線", x + 338, y + 54);
-	ctx.fillStyle = "#cfd6dc";
-	ctx.font = `500 16px ${FONT}`;
-	ctx.fillText("Track 1", x + 422, y + 56);
-	ctx.font = `600 18px ${FONT}`;
-	ctx.fillText("桜橋・潮見ヶ浜 方面", x + 268, y + 114);
+	ctx.fillRect(x + 290, y + 40, 8, 36);
+	drawIdeographRow(ctx, x + 384, y + 56, 24, 9, [4, 0, 7], PAPER, 0.14);
+	drawTextBars(ctx, x + 268, y + 114, [34, 22, 48, 26, 30], 7, 8, "#cfd6dc", "left");
 }
 
 function drawClockFace(ctx: CanvasRenderingContext2D, x: number, y: number) {
@@ -314,12 +430,10 @@ function drawClockFace(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	const cy = y + size / 2;
 	ctx.fillStyle = "#22262b";
 	ctx.fillRect(x, y, size, size);
-	// Metallic outer bezel.
 	ctx.beginPath();
 	ctx.arc(cx, cy, 118, 0, Math.PI * 2);
 	ctx.fillStyle = "#3c424a";
 	ctx.fill();
-	// Off-white dial.
 	ctx.beginPath();
 	ctx.arc(cx, cy, 108, 0, Math.PI * 2);
 	ctx.fillStyle = "#e4e5e0";
@@ -327,36 +441,28 @@ function drawClockFace(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	ctx.strokeStyle = "#adb2b6";
 	ctx.lineWidth = 3;
 	ctx.stroke();
-	// 60 minute ticks and 12 bold hour ticks.
+	// 60 fine minute ticks and minimalist rectangular baton hour indices (no numerals).
 	for (let i = 0; i < 60; i++) {
 		const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
-		const major = i % 5 === 0;
-		const r0 = major ? 84 : 94;
+		const cardinal = i % 15 === 0;
+		const hour = i % 5 === 0;
+		const r0 = cardinal ? 74 : hour ? 82 : 95;
 		const r1 = 102;
 		ctx.beginPath();
 		ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
 		ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
 		ctx.strokeStyle = INK;
-		ctx.lineWidth = major ? 5 : 2;
+		ctx.lineCap = "butt";
+		ctx.lineWidth = cardinal ? 8 : hour ? 5 : 2;
 		ctx.stroke();
 	}
-	ctx.fillStyle = INK;
-	ctx.textAlign = "center";
-	ctx.textBaseline = "middle";
-	ctx.font = `bold 24px ${FONT}`;
-	ctx.fillText("12", cx, cy - 64);
-	ctx.fillText("3", cx + 66, cy + 2);
-	ctx.fillText("6", cx, cy + 68);
-	ctx.fillText("9", cx - 66, cy + 2);
 }
 
 function drawVending(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	const w = 256;
 	const h = 384;
-	// Cabinet base.
 	ctx.fillStyle = "#d9dbd7";
 	ctx.fillRect(x, y, w, h);
-	// Upper showcase housing.
 	ctx.fillStyle = "#262c34";
 	ctx.fillRect(x + 10, y + 12, w - 20, 224);
 	ctx.fillStyle = "#e2e5df";
@@ -373,28 +479,23 @@ function drawVending(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	];
 	for (let row = 0; row < 3; row++) {
 		const ry = y + 26 + row * 68;
-		// Shelf backdrop shadow.
 		ctx.fillStyle = "#cfd4cf";
 		ctx.fillRect(x + 20, ry + 42, w - 40, 6);
 		for (let col = 0; col < 7; col++) {
 			const cx = x + 24 + col * 30;
-			const tall = (row + col) % 2 === 0;
-			const ch = tall ? 40 : 28;
+			const ch = (row + col) % 2 === 0 ? 40 : 28;
 			ctx.fillStyle = cans[(row * 5 + col) % cans.length]!;
 			ctx.fillRect(cx + 3, ry + 42 - ch, 20, ch);
 			ctx.fillStyle = "rgba(255,255,255,0.45)";
 			ctx.fillRect(cx + 6, ry + 42 - ch + 5, 14, 7);
 		}
-		// Cold/Hot strip and round buttons.
-		const hot = row === 2;
-		ctx.fillStyle = hot ? "#b8443a" : "#2f6ea2";
+		ctx.fillStyle = row === 2 ? "#b8443a" : "#2f6ea2";
 		ctx.fillRect(x + 20, ry + 49, w - 40, 12);
 		for (let col = 0; col < 7; col++) {
 			ctx.fillStyle = "#2b3038";
 			ctx.fillRect(x + 30 + col * 30, ry + 51, 14, 8);
 		}
 	}
-	// Subtle diagonal glass glare.
 	ctx.fillStyle = "rgba(255,255,255,0.16)";
 	ctx.beginPath();
 	ctx.moveTo(x + 42, y + 18);
@@ -403,18 +504,14 @@ function drawVending(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	ctx.lineTo(x + 16, y + 230);
 	ctx.closePath();
 	ctx.fill();
-	// Lower control panel: IC reader, coin slot, digital readout, pickup flap.
+	// Lower panel: IC reader, 3 tiny green LED segments (no price numerals), pickup flap.
 	ctx.fillStyle = "#2a313a";
 	ctx.fillRect(x + 144, y + 248, 86, 52);
 	ctx.fillStyle = "#2e6ca4";
 	ctx.fillRect(x + 154, y + 258, 32, 32);
 	ctx.fillStyle = "#14181d";
 	ctx.fillRect(x + 194, y + 258, 28, 12);
-	ctx.fillStyle = "#5ad07f";
-	ctx.font = `bold 10px ${FONT}`;
-	ctx.textAlign = "center";
-	ctx.fillText("130", x + 208, y + 267);
-	// Recessed pickup flap.
+	drawTextBars(ctx, x + 198, y + 264, [5, 5, 5], 3, 2, "#5ad07f", "left");
 	ctx.fillStyle = "#23282f";
 	ctx.fillRect(x + 22, y + 312, w - 44, 52);
 	ctx.fillStyle = "#363d46";
@@ -447,27 +544,21 @@ function drawPoster(
 		ctx.lineTo(x + 256, y + 192);
 		ctx.lineTo(x, y + 192);
 		ctx.fill();
-		ctx.fillStyle = "#e5e3dc";
-		ctx.textAlign = "left";
-		ctx.font = `bold 24px ${FONT}`;
-		ctx.fillText("秋の小さな旅へ", x + 18, y + 162);
+		drawTextBars(ctx, x + 22, y + 158, [56, 32, 40], 8, 8, "#d9d8d0", "left");
+		drawTextBars(ctx, x + 22, y + 172, [28, 18, 24], 4, 6, "#a4b1bf", "left");
 	} else if (variant === 1) {
 		ctx.fillStyle = "#e2ddd2";
 		ctx.fillRect(x, y, w, h);
 		ctx.fillStyle = "#b5433b";
-		ctx.fillRect(x + 24, y + 26, 74, 110);
+		ctx.fillRect(x + 24, y + 24, 74, 110);
 		ctx.fillStyle = "#2f6b74";
 		ctx.beginPath();
-		ctx.arc(x + 132, y + 98, 42, 0, Math.PI * 2);
+		ctx.arc(x + 132, y + 96, 42, 0, Math.PI * 2);
 		ctx.fill();
 		ctx.fillStyle = "#c89634";
-		ctx.fillRect(x + 80, y + 40, 108, 16);
-		ctx.fillStyle = INK;
-		ctx.textAlign = "left";
-		ctx.font = `bold 23px ${FONT}`;
-		ctx.fillText("光と建築展", x + 24, y + 164);
-		ctx.font = `600 12px ${FONT}`;
-		ctx.fillText("LIGHT & FORM", x + 148, y + 164);
+		ctx.fillRect(x + 80, y + 38, 108, 16);
+		drawTextBars(ctx, x + 24, y + 160, [44, 28, 36], 8, 8, INK, "left");
+		drawTextBars(ctx, x + 156, y + 160, [26, 16, 28], 5, 6, MUTED_INK, "left");
 	} else if (variant === 2) {
 		ctx.fillStyle = "#e1decb";
 		ctx.fillRect(x, y, w, h);
@@ -481,10 +572,7 @@ function drawPoster(
 		ctx.beginPath();
 		ctx.arc(x + 124, y + 86, 29, 0, Math.PI * 2);
 		ctx.fill();
-		ctx.fillStyle = INK;
-		ctx.textAlign = "center";
-		ctx.font = `bold 22px ${FONT}`;
-		ctx.fillText("ひと息、深呼吸。", x + w / 2, y + 164);
+		drawTextBars(ctx, x + w / 2, y + 160, [48, 24, 52], 7, 8, INK, "center");
 	} else {
 		ctx.fillStyle = "#316d88";
 		ctx.fillRect(x, y, w, h);
@@ -498,20 +586,15 @@ function drawPoster(
 		ctx.fillRect(x, y + 114, w, 6);
 		ctx.fillStyle = "#1f4d66";
 		ctx.fillRect(x, y + 132, w, 60);
-		ctx.fillStyle = "#e6e8e4";
-		ctx.textAlign = "left";
-		ctx.font = `bold 23px ${FONT}`;
-		ctx.fillText("海へ、電車で。", x + 18, y + 158);
-		ctx.font = `600 12px ${FONT}`;
-		ctx.fillText("SEASIDE LINE", x + 18, y + 178);
+		drawTextBars(ctx, x + 22, y + 155, [48, 30, 38], 8, 8, "#e2e5e1", "left");
+		drawTextBars(ctx, x + 22, y + 171, [26, 18, 32], 4, 6, "#a4c2cf", "left");
 	}
-	// Slim aluminum border.
 	ctx.strokeStyle = "#8a9299";
 	ctx.lineWidth = 6;
 	ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
 }
 
-/** Builds a shared 1024×1024 CanvasTexture containing Japanese station signage graphics. */
+/** Builds a shared 1024×1024 CanvasTexture containing abstracted Japanese station signage. */
 export function createStationSignAtlas(renderer: WebGLRenderer): Texture {
 	if (typeof document === "undefined") {
 		const tex = new DataTexture(
@@ -540,9 +623,9 @@ export function createStationSignAtlas(renderer: WebGLRenderer): Texture {
 	ctx.fillStyle = "#22272e";
 	ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
 	for (let i = 0; i < 4; i++) {
-		const s = STATIONS[i]!;
-		drawNameBoard(ctx, s, (i % 2) * 512, Math.floor(i / 2) * 160);
-		drawPillarPlate(ctx, s, i * 128, 320);
+		const t = STATION_THEMES[i]!;
+		drawNameBoard(ctx, t, (i % 2) * 512, Math.floor(i / 2) * 160);
+		drawPillarPlate(ctx, t, i * 128, 320);
 		drawPoster(ctx, i, 512 + (i % 2) * 256, 640 + Math.floor(i / 2) * 192);
 	}
 	drawDepartureBoard(ctx, 512, 320);
@@ -643,11 +726,10 @@ void main() {
 	vec2 uv = vec2(vLocal.x / max(vSize.x, 0.01) + 0.5, vLocal.y / max(vSize.y, 0.01));
 	if (n.z < 0.0) uv.x = 1.0 - uv.x;
 
-	// Thin metallic bezel around rectangular signage; clock uses its own circular bezel.
 	bool isClock = type > 3.5 && type < 4.5;
 	bool isVending = type > 4.5 && type < 5.5;
-	float bx = isClock ? 0.0 : isVending ? 0.0 : 0.016;
-	float by = isClock ? 0.0 : isVending ? 0.0 : 0.032;
+	float bx = isClock || isVending ? 0.0 : 0.016;
+	float by = isClock || isVending ? 0.0 : 0.032;
 	if (uv.x < bx || uv.x > 1.0 - bx || uv.y < by || uv.y > 1.0 - by) {
 		gl_FragColor = vec4(sunFogged(housing, dist, view), 1.0);
 		return;

@@ -173,6 +173,7 @@ test("anime draws blush as fine lines across the cheeks in place of the GLB stro
 	]);
 	setShading("anime");
 	expect(strokes.children).toHaveLength(0);
+	expect(material.visible).toBe(false);
 	expect(material.defines).toMatchObject({ AVATAR_BLUSH_STROKE: 1 });
 	expect(compile(material).fragmentShader).toMatch(
 		/#elif defined\(AVATAR_BLUSH_STROKE\)\s*\/\/[^\n]*\n\s*discard;[\s\S]*#elif defined\(AVATAR_PART_HAIR\)/,
@@ -183,6 +184,7 @@ test("anime draws blush as fine lines across the cheeks in place of the GLB stro
 	expect(faceShader.fragmentShader).toContain("blushLines * 0.85");
 	setShading(DEFAULT_AVATAR_SHADER_ID);
 	expect(material.defines).not.toHaveProperty("AVATAR_BLUSH_STROKE");
+	expect(material.visible).toBe(true);
 	setShading.dispose();
 });
 

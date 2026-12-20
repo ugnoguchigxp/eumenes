@@ -44,6 +44,9 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 
 	return {
 		light,
+		get perform() {
+			return scene?.perform;
+		},
 		resize,
 		get lost() {
 			return lost;

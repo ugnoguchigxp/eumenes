@@ -13,11 +13,13 @@ const destination = "web/public/ai-lab";
 await mkdir(destination, { recursive: true });
 const {
 	centre,
+	base,
 	tanHalfWidth,
 	pitch,
 	layers,
 }: {
 	centre: [number, number, number];
+	base: [number, number, number];
 	tanHalfWidth: number;
 	pitch: number;
 	layers: Record<
@@ -32,6 +34,8 @@ const scene = doc
 	.setExtras({ tanHalfWidth, pitch: Math.asin(pitch) });
 const sphere = doc.createNode("sphere").setTranslation(centre);
 scene.addChild(sphere);
+const arm = doc.createNode("arm").setTranslation(base);
+scene.addChild(arm);
 for (const [name, { position, color, radius }] of Object.entries(layers)) {
 	const attribute = (values: number[], type: "VEC3" | "SCALAR") =>
 		doc
@@ -45,7 +49,7 @@ for (const [name, { position, color, radius }] of Object.entries(layers)) {
 		.setMode(
 			radius.length
 				? mode.POINTS!
-				: name === "links"
+				: name === "links" || name === "cable"
 					? mode.LINES!
 					: mode.TRIANGLES!,
 		)
@@ -55,7 +59,11 @@ for (const [name, { position, color, radius }] of Object.entries(layers)) {
 		primitive.setAttribute("_RADIUS", attribute(radius, "SCALAR"));
 	const mesh = doc.createMesh(name).addPrimitive(primitive);
 	const parent =
-		name === "city" || name === "windows" || name === "stars" ? scene : sphere;
+		name === "servo" || name === "cable"
+			? arm
+			: name === "city" || name === "windows" || name === "stars"
+				? scene
+				: sphere;
 	parent.addChild(doc.createNode(name).setMesh(mesh));
 }
 await new NodeIO().write(`${destination}/outlook.glb`, doc);

@@ -414,7 +414,15 @@ test("walking, the maid's gestures still take over her upper body over the steps
 test("the maid's curl bends through each movement and returns to the first pose at the loop", async () => {
 	const { animations } = await load("maid");
 	const actions = animations.filter((clip) => !clip.name.startsWith("face_"));
-	expect(actions).toHaveLength(12);
+	expect(actions).toHaveLength(16);
+	expect(
+		actions.filter((a) => a.name.startsWith("motion_lab_")).map((a) => a.name),
+	).toEqual([
+		"motion_lab_bench",
+		"motion_lab_inspect",
+		"motion_lab_notice",
+		"motion_lab_turn",
+	]);
 	for (const clip of actions) {
 		for (const joint of ["AhogeBend_JNT", "AhogeTip_JNT"]) {
 			const track = clip.tracks.find((t) => t.name === joint + ".quaternion")!;
@@ -428,4 +436,45 @@ test("the maid's curl bends through each movement and returns to the first pose 
 			).toBe(true);
 		}
 	}
+});
+
+test("lab clips leave mouth articulation live and release all joints on exit", async () => {
+	const { scene, animations } = await load("maid");
+	const pearl = scene.getObjectByName("Pearl_lights_head") as Mesh;
+	const pos = pearl.geometry.getAttribute("position");
+	expect(pos.count).toBe(596);
+	for (let i = 0; i < pos.count; i++)
+		expect(Math.abs(pos.getX(i))).toBeGreaterThan(0.045);
+	const player = createGlbMotion(scene, animations);
+	const arm = scene.getObjectByName("Wrist_L_JNT")!;
+	const point = () => arm.getWorldPosition(new Vector3());
+	const pose = {
+		activity: "bench",
+		x: 7.78,
+		y: 6.91,
+		sample: 2.4,
+		yaw: 0,
+		gaze: 0,
+		tilt: 0,
+	} as const;
+	player.update(0, "neutral", 0);
+	const rest = point();
+	for (let i = 1; i <= 24; i++)
+		player.update(
+			i / 24,
+			"speaking",
+			0.7,
+			1,
+			null,
+			[1, 0, 0, 0, 0],
+			undefined,
+			null,
+			pose,
+		);
+	expect(point().z).toBeGreaterThan(0.39);
+	const face = scene.getObjectByName("Face") as Mesh;
+	expect(face.morphTargetInfluences![face.morphTargetDictionary!.A!]).toBe(1);
+	player.update(0, "neutral", 0);
+	expect(point().distanceTo(rest)).toBeLessThan(0.00001);
+	player.dispose();
 });

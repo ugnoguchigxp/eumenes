@@ -7,8 +7,8 @@ import { createWorld } from "./world";
 import type { AvatarGait } from "../glb/gait";
 
 /** The light of the day on the figure, a little less by night. */
-const dayShare = 0.24;
-const nightShare = 0.1;
+const dayShare = 0.36;
+const nightShare = 0.14;
 /** A walk needs no more pictures a second than this. */
 const frameSeconds = 1 / 30;
 /** Going elsewhere: the picture fades out over this long, and in again from the new road. */

@@ -2,8 +2,8 @@ import {
 	Color,
 	DoubleSide,
 	LineSegments,
+	MathUtils,
 	Mesh,
-	PerspectiveCamera,
 	PlaneGeometry,
 	Points,
 	Scene,
@@ -19,8 +19,12 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { skyFragment, skyVertex } from "../train/shaders";
 import { createWeather } from "../train/weather";
+import { createLabPerformance } from "./performance";
+import { createLabView } from "./view";
 import type { Atmosphere } from "../train/sky";
 import {
+	armVertex,
+	armFragment,
 	cityFragment,
 	cityVertex,
 	projectionFragment,
@@ -88,16 +92,20 @@ function createScene(
 ) {
 	const { pitch, tanHalfWidth } = model.userData;
 	const sphere = model.getObjectByName("sphere")!;
-	const camera = new PerspectiveCamera(60, 1, 0.1, 160);
-	camera.rotation.x = pitch;
+	const arm = model.getObjectByName("arm")!;
+	const work = createLabPerformance();
+	const view = createLabView(pitch);
 	const outside = new Scene();
 	const inside = new Scene();
-	inside.add(sphere);
+	inside.add(sphere, arm);
 	outside.add(model);
 	const uniforms = {
 		uRoomDay: { value: day },
 		uRoomNight: { value: night },
 		uCropUV: { value: new Vector2(1, 1) },
+		uPan: { value: 0 },
+		uMeasure: { value: 0 },
+		uTrace: { value: 0 },
 		uDay: { value: 0 },
 		uWarmth: { value: 0 },
 		uFocalPx: { value: 1 },
@@ -114,6 +122,7 @@ function createScene(
 		uNight: { value: 0 },
 		uLit: { value: 0 },
 		uFogDistance: { value: 0 },
+		uGlassDepth: { value: view.exterior.near },
 		uClock: { value: 0 },
 		uCloud: { value: 0 },
 		uThick: { value: 0 },
@@ -146,7 +155,7 @@ function createScene(
 	}
 	plane(outside, skyVertex, skyFragment);
 	plane(inside, roomVertex, roomFragment);
-	for (const scene of [model, sphere]) {
+	for (const scene of [model, sphere, arm]) {
 		for (const part of scene.children) {
 			if (!(
 				part instanceof Mesh ||
@@ -156,6 +165,7 @@ function createScene(
 				continue;
 			const particle = part instanceof Points;
 			const hologram = scene === sphere;
+			const instrument = scene === arm;
 			const material = new ShaderMaterial({
 				uniforms,
 				vertexColors: true,
@@ -167,9 +177,17 @@ function createScene(
 							? { WINDOWS: 1, STARS: 1 }
 							: { WINDOWS: 1 }
 					: {},
-				vertexShader: hologram ? projectionVertex : cityVertex,
-				fragmentShader: hologram ? projectionFragment : cityFragment,
-				transparent: hologram || particle,
+				vertexShader: instrument
+					? armVertex
+					: hologram
+						? projectionVertex
+						: cityVertex,
+				fragmentShader: instrument
+					? armFragment
+					: hologram
+						? projectionFragment
+						: cityFragment,
+				transparent: instrument || hologram || particle,
 				depthWrite: !particle && !hologram,
 				depthTest: !hologram,
 			});
@@ -187,13 +205,29 @@ function createScene(
 		powerPreference: "low-power",
 	});
 	const weather = createWeather(renderer);
+	// A narrow screen can only show part of the dome. Follow the last steps
+	// beside the desk by cropping the same window in all three passes.
+	function frameRoom(near: number, resized = false) {
+		const aspect = uniforms.uAspect.value;
+		const width = uniforms.uCropUV.value.x;
+		const aisle = Math.min(0.172, Math.max(0, (1.04 - aspect) * 0.36));
+		const desk = Math.min(0.316, (1 - width) * 0.46);
+		const pan = MathUtils.lerp(aisle, desk, near);
+		if (!resized && uniforms.uPan.value === pan) return;
+		uniforms.uPan.value = pan;
+		view.resize(aspect, uniforms.uTanHalf.value, (2 * pan) / width);
+	}
 	return {
+		perform(time: number, engaged: boolean) {
+			const pose = work.step(time, engaged);
+			frameRoom(1 - MathUtils.smoothstep(pose.y, 2.58, 3.92));
+			return { pose, view: view.room };
+		},
 		resize(width: number, height: number, pixels: number) {
 			const w = Math.max(1, width),
 				h = Math.max(1, height);
 			renderer.setPixelRatio(pixels);
 			renderer.setSize(w, h, false);
-			// One centred cover crop for the rendered room, geometry and weather, also on narrow screens.
 			const aspect = w / h;
 			const ratio = aspect / (16 / 9);
 			const tan = tanHalfWidth / Math.max(aspect, 16 / 9);
@@ -201,12 +235,11 @@ function createScene(
 			uniforms.uAspect.value = aspect;
 			uniforms.uTanHalf.value = tan;
 			uniforms.uFocalPx.value = (h * pixels) / (2 * tan);
-			camera.aspect = aspect;
-			camera.fov = (360 * Math.atan(tan)) / Math.PI;
-			camera.updateProjectionMatrix();
+			frameRoom(0, true);
 			weather.resize(w, h, pixels);
 		},
 		draw(sky: Atmosphere, clock: number, dt: number, still: boolean) {
+			if (still) frameRoom(0);
 			const u = uniforms;
 			const cloud = sky.cloud * sky.thick;
 			const day = (1 - sky.night) * (1 - 0.53 * cloud);
@@ -239,6 +272,9 @@ function createScene(
 			u.uCover.value = sky.cover;
 			u.uLit.value = sky.lit;
 			u.uClock.value = clock;
+			u.uMeasure.value = still ? 0 : work.measure;
+			u.uTrace.value = still ? 0 : work.trace;
+			arm.rotation.y = 0.43 * (1 - u.uMeasure.value);
 			sphere.rotation.y = clock * 0.075;
 			// The lamps inside the glass also illuminate the falling drops and flakes.
 			const reflected = 0.22 + 0.23 * sky.night;
@@ -247,17 +283,17 @@ function createScene(
 				sky.skyAmbient[1] + reflected,
 				sky.skyAmbient[2] + reflected,
 			];
-			weather.render(outside, camera, { ...sky, skyAmbient }, clock, {
+			weather.render(outside, view.exterior, { ...sky, skyAmbient }, clock, {
 				origin: [0, 0, 0],
 				velocity: [0, 0, 0],
 				speed: 0,
 				dt,
 				still,
-				canopyDepth: 5,
 			});
 			// Refraction and precipitation finish before the mullions, screens and projector.
 			renderer.autoClear = false;
-			renderer.render(inside, camera);
+			renderer.clearDepth();
+			renderer.render(inside, view.room);
 			renderer.autoClear = true;
 		},
 		dispose() {
@@ -272,3 +308,4 @@ function createScene(
 	};
 }
 export type LabScene = ReturnType<typeof createScene>;
+export type LabFrame = ReturnType<LabScene["perform"]>;

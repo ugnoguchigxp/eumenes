@@ -4,11 +4,12 @@
 
 ## 1. 方針と軽量性予算
 
-- **追加レンダーパスの制限**:
-  - **海中探索 (`submarine`)**: 深海サーチライトシャドウ（`!air && optics.lamps > 0.08 && near` 時のみ。単一の `512×256` `DepthTexture` を左右 `256×256` に分割描画）。浅い海・中層・水面・海底から遠い場合は完全スキップ。
-  - **宇宙旅行 (`space`)**: `landmark` 1 体限定の `512×512` シャドウマップ（`autoUpdate = false`、`landmark.visible` 時のみ更新）。遠景の `others` と小型船は投影しない。
-  - **散歩 (`walk`)**: 既存の単一 `1024×1024` シャドウマップのみ維持（2 カスケード化しない）。夜間はスキップする。
-  - **車窓 (`train`)・光のリボン (`ribbons`)・スノードーム (`snow-globe`)・共通ポスト (`post.ts`)・アバター本体 (`studioLighting.ts`)**: 追加レンダーパスゼロ。
+- **追加レンダーパスの最小化**:
+  - **散歩 (`walk`)**: 単一 `512×512` シャドウマップ（`FRUSTUM_HALF = 36`、樹木と近傍道路付帯物のみ）。Ring 0 地形のシャドウキャスト・葉ピクセルの `WALK_SHADOW` 参照・近景水面のシャドウ参照は廃止し、軽量化する。夜間・濃曇天時は完全スキップする。
+  - **車窓 (`train`)**: 単一 `768×768` シャドウマップ。夜間・濃曇天時は完全スキップする。
+  - **海中探索 (`submarine`)**: 追加シャドウパス（`submarine/shadows.ts` の分割深度 FBO）を廃止し、ゼロコストの光学・原点統一改善のみ維持する。
+  - **宇宙旅行 (`space`)**: `PCFSoftShadowMap` の毎フレーム更新を廃止し、ゼロコストの Planetshine 色同期と露出整合のみ維持する。
+  - **光のリボン (`ribbons`)・スノードーム (`snow-globe`)・共通ポスト (`post.ts`)・アバター本体 (`studioLighting.ts`)**: 追加レンダーパスゼロ。
 - **純白張り付き防止**: 既存ブラウザ試験 `white < 0.002`（`min(R,G,B) >= 245`）を維持し、`post.ts` の上限 `ceiling = 0.91`・`clamp(col, 0.0, 0.95)` を守る。
 - **reduced-motion 決定性**: 静止フレームのバイト一致を保ち、ディザリングや PCF 回転角に時間を含めない。
 - **サイズ制限**: 編集・新規ファイルは 800 行以下、関数は 300 行以下を維持する。
@@ -33,34 +34,35 @@
 - 4 要素が渡された場合は `dirX = 0, dirY = 0, darkness = 0, floorShadow = 1` として扱う。
 
 ### 3.2 `studioLighting.ts` / `GlbAvatarBackground.tsx` / `avatar-shader-core`
-- `preset === "avatar"` のみ `uShadowTint`（既定 `(0.40, 0.33, 0.325)`）を背景色・`glow` 色へ最大 38% 寄せて、夜・深海では冷たい影、夕焼けでは暖かい影にする。
+- `preset === "avatar"` のみ `uShadowTint`（既定 `(0.40, 0.33, 0.325)`）を背景色・`glow` 色へ最大 38% 寄せ、`key.color`・`main` パネル色・`ambient.color` も `glow` へ緩やかに寄せて、夕方・夜・深海で人物が背景から浮かないようにする。
 - `darkness` に応じて `main` パネルと `key.intensity` を最大 22% 減衰させ、リム系ライトは輪郭を維持する。
-- `dirX` に応じて `key` の X 方向を基準位置から `±0.9 * baseRadius` の範囲で緩やかにシフト（`dirX === 0` 時は初期値と完全一致）。
+- `dirX` に応じて `key` の X 方向を基準位置から `±0.9 * baseRadius` の範囲で緩やかにシフト（`dirX === 0` 時は初期値と完全一致）。`dirX`/`dirY` の更新しきい値を `0.04` にして不要なシャドウ再描画を抑える。
 - `getBackdropShadow()` で `{ strength, shiftX, tint }` を返し、`GlbAvatarBackground.tsx` が `footShadow` へ `backdropScale` と `x` オフセットを反映する。`hologram` の投影台座は消さない。
-- `snow-globe` にも 8 要素 `light` を追加し、`AvatarStage.tsx` の `keepScenery` で照明連携を接続する。
+- `snow-globe`・`walk`・`train` にも 8 要素 `light` を接続し、`walk`/`train` の昼の反映率を `dayShare = 0.36` / `nightShare = 0.14` とする。
 
 ## 4. テーマ別の改善
 
-### 4.1 散歩 (`walk`)
-- **影貫通スペキュラ修正**: `sunLit()` を分離し、`roadFragment` の `shine` / `spark` および `fixtureFragment` のハイライトへシャドウ遮蔽を掛け、`wetMirror` も木陰で穏やかに減衰させる。
-- **夜間スキップ＆PCF 改善**: `walk/shadows.ts` の `strength` に `(1 - light.night)` を掛け夜間は影パスをスキップ。法線オフセットを傾斜連動にし、距離に応じて PCF 半径を `1.15`〜`1.8` テクセルで調整する。
-- **地形（Ring 0）のシャドウキャスト**: カメラから 75m 以内の Ring 0 地面メッシュを `FrontSide` 深度マテリアルで投影し、崖・切り通しの影を道路へ落とす。
-- **樹木と水面のシャドウ受信**: `tree-shaders.ts` に `#ifdef WALK_SHADOW` を追加（`train` は無効）し、`waterFragment` 近景（`< 85m`）にもシャドウを適用する。
-- **草と地面の拡散光整合**: `grassFragment` の直射光項を地形法線 `vGroundN` に寄せ、斜光・急斜面での浮きを抑える。
+### 4.1 散歩 (`walk`) と共通空モデル (`train/sky.ts`)
+- **日向・日陰のコントラスト修正（追加負荷ゼロ）**:
+  - `walk/shadows.ts` と `train/shadows.ts` の `strength` から `light.sunStrength` の二重乗算を外し、`max(0, 1 - light.cloud * 0.82) * (1 - light.night) * smoothstep(0.03, 0.11, light.sun[1])` で算出する（晴天の夕方・低太陽角でもしっかり影が落ちる）。
+  - `train/sky.ts` の日中・朝夕キーを暖色の強い直射光（`strength: 1.08〜1.32`）と冷たく落ち着いた空アンビエントに再バランスし、曇天時は `greyed(..., 1, 1.38)` / `1.25` で拡散光を持ち上げて暗く沈むのを防ぐ。
+  - `litWith()` で直射光を `92%` 遮蔽しつつ影側の環境光にも青みのある遮蔽色 `vec3(0.70, 0.75, 0.84)` を掛ける。
+- **上り坂の黒帯不具合修正**: `roadFragment` / `fixtureFragment` の裏面反転を `dot(n, view) < 0.0` から `!gl_FrontFacing` に変更し、上り坂が視点より高くなった際の誤反転を防ぐ。
+- **軽量シャドウ構成**: `512×512` 単一シャドウマップ（`FRUSTUM_HALF = 36`、樹木と近傍道路付帯物のみ）。Ring 0 地形キャスト・葉ピクセルの `WALK_SHADOW` 参照・水面のシャドウ参照を廃止し、草の PCF は 2 タップ回転サンプリングとする。
+- **影貫通スペキュラ修正・草と地面の拡散光整合**: `roadFragment` の `shine` / `spark`、`fixtureFragment` のハイライト、`wetMirror` に遮蔽係数を掛け、`grassFragment` の直射光項を地形法線 `vGroundN` に寄せる。
 
 ### 4.2 車窓 (`train`)
 - **太陽散乱フォグの共通化**: `train/shaders.ts` の `common` へ `sunFogged()` を移し、`solidFragment`・`land-shaders.ts`・`tree-shaders.ts` で朝夕の散乱グロウを統一する。
+- **軽量シャドウ＆明暗分離**: 単一 `768×768` シャドウマップで直射光を `90%` 遮蔽し、影側の環境光に `vec3(0.74, 0.78, 0.86)` の青みのある遮蔽を掛ける。
 - **駅キャノピー・トンネルの解析的遮蔽とローカル照明**: `uStationSpan` / `uTunnelSpan` を `shared` に追加し、駅屋根下での直射光遮蔽と周期ダウンライト、トンネル内での外光遮断と 12m 間隔壁灯の暖色減衰を描く。市街地の地面舗装にも街区 AO と夜間街灯ドット光を加える。
 
 ### 4.3 海中探索 (`submarine`)
 - **サーチライトの原点統一**: `lightWater()` の表面照射を `spotBeam()` と同じ左右 2 灯（`lampL` / `lampR`）へ統一し、体積光とスポット円の位置・立体陰影を一致させる。
 - **水中太陽光・コースティクスの傾き統一**: `uSunDir` を `shared` へ昇格し、スネル屈折近似 `subSun` を用いて直接光・コースティクス投影・マスクを傾ける。
-- **軽量深海サーチライトシャドウ (`submarine/shadows.ts`)**: `512×256` の単一 `DepthTexture` を左右 `256×256` に分割し、`!air && optics.lamps > 0.08 && near` 時のみ不透明 `solid` 見どころメッシュを描画する。WebGL2 非対応・フレームバッファ不完全時は安全に無効化する。
-- **`creviceAo` 修正・大型生物リム光**: `vLocal.y` 依存を法線下向き中心へ変更し、非クラゲの `lifeShaders` に浅中層での薄い背中リム光と濡れスペキュラを加える。
+- **`creviceAo` 修正・大型生物リム光**: `vLocal.y` 依存を法線下向き中心へ変更し、非クラゲの `lifeShaders` に浅中層での薄い背中リム光と濡れスペキュラを加える。追加の分割深度 FBO（`submarine/shadows.ts`）は負荷対効果のため廃止する。
 
 ### 4.4 宇宙旅行 (`space`)
-- **`landmark` 限定セルフシャドウ**: `512×512` `PCFSoftShadowMap`（`autoUpdate = false`）を有効化し、`landmark`（`Swarm` の透明 occluder 除く）のみ投影・受信する。
-- **Planetshine 同期・トーン整合**: 主惑星 `worlds[0]` の大気色/代表色を `hemi.groundColor` と `rim.color` に混ぜ、`toneMappingExposure` を背景の惑星トーンに馴染ませる。
+- **Planetshine 同期・トーン整合**: 主惑星 `worlds[0]` の大気色/代表色を `hemi.groundColor` と `rim.color` に混ぜ、`toneMappingExposure` を背景の惑星トーンに馴染ませる。毎フレーム更新の `PCFSoftShadowMap` は負荷対効果のため廃止する。
 
 ### 4.5 スノードーム (`snow-globe`)・光のリボン (`ribbons`)
 - **スノードーム**: 台座の床影を揺れ回転の外側（床座標系）へ分離して接地感を改善。建物の面描画時に光源方位 `lightAngle` に対する回転角シェードを重ね、足元に薄い接地影を追加する。

@@ -27,6 +27,7 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 	},
 	createSession({ model, materials, moodUniforms }) {
 		const inkUniforms = createAnimeInkUniforms();
+		const hiddenStrokes = new Set<Material>();
 		let outlines: ReturnType<typeof addAnimeOutlines> | undefined;
 		const onBeforeCompile: Material["onBeforeCompile"] = (shader) => {
 			if (
@@ -53,13 +54,21 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 						AVATAR_ANIME: 1,
 					};
 					if (part) defines[avatarPartDefine(part)] = 1;
-					if (isBlushStroke(material.name)) defines.AVATAR_BLUSH_STROKE = 1;
+					if (isBlushStroke(material.name)) {
+						defines.AVATAR_BLUSH_STROKE = 1;
+						// The anime pass draws the strokes on the face. Submitting
+						// an all-discard fragment shader can invalidate a WebGL draw.
+						if (material.visible) hiddenStrokes.add(material);
+						material.visible = false;
+					}
 					material.defines = defines;
 					material.onBeforeCompile = onBeforeCompile;
 					material.needsUpdate = true;
 				}
 			},
 			deactivate() {
+				for (const material of hiddenStrokes) material.visible = true;
+				hiddenStrokes.clear();
 				if (outlines) for (const layer of outlines) layer.visible = false;
 			},
 			render({ renderer, scene, camera }) {

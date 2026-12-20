@@ -27,10 +27,6 @@ float spotOn(vec3 dir) {
 }
 uniform float uCaustics;
 uniform vec3 uSunDir;
-uniform sampler2D uSpotShadowMap;
-uniform mat4 uSpotShadowL;
-uniform mat4 uSpotShadowR;
-uniform float uSpotShadowStrength;
 uniform vec4 uLights[4];
 uniform vec3 uLightColours[4];
 uniform float uBreach;
@@ -122,18 +118,6 @@ vec3 spotBeam(vec3 dir, float dist) {
 	return uLampColour * uLamps * acc * 0.0085;
 }
 
-float spotShadowAt(vec3 worldPos, vec3 n, mat4 mat, float halfOffset) {
-	if (uSpotShadowStrength <= 0.01) return 1.0;
-	vec4 sp = mat * vec4(worldPos + n * 0.14, 1.0);
-	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
-	if (sc.x <= 0.02 || sc.x >= 0.98 || sc.y <= 0.02 || sc.y >= 0.98 || sc.z <= 0.0 || sc.z >= 1.0) return 1.0;
-	vec2 uv = vec2(halfOffset + sc.x * 0.5, sc.y);
-	float bias = 0.0025;
-	float o1 = step(texture2D(uSpotShadowMap, uv + vec2(-0.6, -0.6) / vec2(512.0, 256.0)).r + bias, sc.z);
-	float o2 = step(texture2D(uSpotShadowMap, uv + vec2( 0.6,  0.6) / vec2(512.0, 256.0)).r + bias, sc.z);
-	return 1.0 - (o1 + o2) * 0.5 * uSpotShadowStrength * 0.85;
-}
-
 vec3 lightWater(vec3 albedo, vec3 n, vec3 world, vec3 emit) {
 	vec3 offset = world - uEye;
 	float d = length(offset);
@@ -154,17 +138,15 @@ vec3 lightWater(vec3 albedo, vec3 n, vec3 world, vec3 emit) {
 		float dL = length(vL);
 		vec3 dirL = vL / max(dL, 1e-3);
 		float coneL = smoothstep(0.955, 0.989, dot(dirL, uSpots[0])) / (1.0 + 0.0005 * dL * dL);
-		float shL = coneL > 0.001 ? spotShadowAt(world, n, uSpotShadowL, 0.0) : 1.0;
 		float faceL = max(dot(n, -dirL), 0.0) * 0.8 + 0.2;
 		vec3 vR = world - lampR;
 		float dR = length(vR);
 		vec3 dirR = vR / max(dR, 1e-3);
 		float coneR = smoothstep(0.955, 0.989, dot(dirR, uSpots[1])) / (1.0 + 0.0005 * dR * dR);
-		float shR = coneR > 0.001 ? spotShadowAt(world, n, uSpotShadowR, 0.5) : 1.0;
 		float faceR = max(dot(n, -dirR), 0.0) * 0.8 + 0.2;
 		float hullFace = max(dot(n, -rayDir), 0.0) * 0.75 + 0.25;
 		float hull = 1.0 / (1.0 + 0.03 * d * d);
-		light += uLampColour * uLamps * ((coneL * faceL * shL + coneR * faceR * shR) * 3.0 + hull * hullFace * 0.7);
+		light += uLampColour * uLamps * ((coneL * faceL + coneR * faceR) * 3.0 + hull * hullFace * 0.7);
 	}
 	for (int i = 0; i < 4; i++) {
 		vec4 l = uLights[i];

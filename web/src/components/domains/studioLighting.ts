@@ -208,6 +208,7 @@ uniform float uAvatarWarmth;`,
 	function applyReflections(moveKey = false) {
 		ambient.color.setHex(0xfff7f4);
 		ambient.groundColor.setHex(0xffdbcd);
+		key.color.setHex(0xffefe9);
 		key.intensity = 1.5;
 		avatarUniforms.uAvatarTint.value.setHex(0x9ab8e8);
 		avatarUniforms.uShadowTint.value.copy(baseShadowTint);
@@ -236,12 +237,15 @@ uniform float uAvatarWarmth;`,
 			// Blend the backdrop light gently into rim, ambient and shadow tint so dark/cool scenes feel unified.
 			if (amount > 0) {
 				avatarUniforms.uAvatarTint.value.lerp(glow, 0.42 * amount);
+				key.color.lerp(glow, 0.28 * amount);
 				ambient.groundColor.lerp(glow, 0.22 * amount);
-				ambient.color.lerp(glow, 0.14 * amount);
+				ambient.color.lerp(glow, 0.22 * amount);
 				shadowTarget.copy(glow).multiplyScalar(0.62);
 				avatarUniforms.uShadowTint.value.lerp(shadowTarget, 0.38 * amount);
 				for (const box of boxes) {
-					if (box.role === "fill") box.lamp.color.lerp(glow, 0.18 * amount);
+					if (box.role === "main") box.lamp.color.lerp(glow, 0.26 * amount);
+					else if (box.role === "fill")
+						box.lamp.color.lerp(glow, 0.18 * amount);
 					else if (box.role === "right")
 						box.lamp.color.lerp(glow, 0.2 * amount);
 				}
@@ -403,7 +407,7 @@ uniform float uAvatarWarmth;`,
 							? Math.min(1, Math.max(-1, raw))
 							: Math.min(1, Math.max(0, raw));
 				}
-				const eps = next === fallback ? 1e-6 : i === 4 || i === 5 ? 0.01 : 0.004;
+				const eps = next === fallback ? 1e-6 : i === 4 || i === 5 ? 0.04 : 0.004;
 				if (Math.abs(next - glowNow[i]!) < eps) continue;
 				glowNow[i] = next;
 				changed = true;

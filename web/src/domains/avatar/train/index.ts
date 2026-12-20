@@ -4,8 +4,8 @@ import type { TrainScene } from "./scene";
 import { createSceneryClock } from "../scenery-clock";
 
 /** The light that falls through the window on the figure: the day's, or the tunnel lamps'. */
-const dayShare = 0.22;
-const nightShare = 0.1;
+const dayShare = 0.36;
+const nightShare = 0.14;
 const tunnelLight = [0.86, 0.66, 0.44];
 /** Switching landscapes fades out over this long, rebuilds, and fades back in. */
 const fadeSeconds = 0.5;
@@ -46,7 +46,8 @@ export function createTrain(
 	let route = createRoute(seedOf(), choice.landscape);
 	let ride = createRide(route, options.start ?? 0);
 	const daylight = createSceneryClock(options.now);
-	const light = new Float32Array(4);
+	const light = new Float32Array(8);
+	light[7] = 1;
 	let lost = false;
 	let disposed = false;
 	let scene: TrainScene | undefined;
@@ -159,13 +160,23 @@ export function createTrain(
 			) {
 				// The lamps on the wall pass the window every 20 metres.
 				const pass = 0.5 + 0.5 * Math.cos((ride.distance / 20) * 2 * Math.PI);
-				light.set([...tunnelLight, 0.18 + 0.14 * pass]);
+				light.set([...tunnelLight, 0.18 + 0.14 * pass, 0, 0, 0.68, 0.35]);
 			} else {
 				// Overcast days throw less light on the figure, and a greyer one.
 				const clear = 0.45 + 0.55 * Math.min(1, sky.sunStrength / 0.86);
+				const dirX = Math.max(-1, Math.min(1, sky.sun[0]));
+				const darkness = Math.min(
+					1,
+					sky.night * 0.72 + sky.cloud * sky.thick * 0.18,
+				);
+				const floorShadow = 1 - sky.night * 0.45;
 				light.set([
 					...sky.sunColour,
 					(dayShare + (nightShare - dayShare) * sky.night) * clear,
+					dirX,
+					sky.sun[1],
+					darkness,
+					floorShadow,
 				]);
 			}
 			return !still;

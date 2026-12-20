@@ -20,7 +20,7 @@ async function difference(a: Buffer, b: Buffer, top: number, height: number) {
 	return delta / x.length;
 }
 
-test("AI lab has its own environment, keeps rain outdoors and releases the view", async ({
+test("AI lab has its own environment, keeps rain, snow and fog outdoors and releases the view", async ({
 	playwright,
 }) => {
 	test.setTimeout(100_000);
@@ -102,6 +102,8 @@ test("AI lab has its own environment, keeps rain outdoors and releases the view"
 		await stage.screenshot({ path: evidencePath("ai-lab/menu.png") });
 		await radio("雪").check();
 		const snow = await capture("snow-night");
+		await radio("霧").check();
+		const fogNight = await capture("fog-night");
 		await radio("日中").check();
 		await radio("晴れ").check();
 		const day = await capture("fine-day");
@@ -110,8 +112,10 @@ test("AI lab has its own environment, keeps rain outdoors and releases the view"
 		await radio("霧").check();
 		const fog = await capture("fog");
 		expect(errors).toEqual([]);
-		expect(await difference(night, rain, 40, 330)).toBeGreaterThan(3);
-		expect(await difference(night, rain, 520, 185)).toBeLessThan(0.05);
+		for (const weather of [rain, snow, fogNight]) {
+			expect(await difference(night, weather, 40, 330)).toBeGreaterThan(3);
+			expect(await difference(night, weather, 520, 185)).toBeLessThan(0.05);
+		}
 		expect(await difference(rain, snow, 40, 330)).toBeGreaterThan(1);
 		expect(await difference(night, day, 40, 330)).toBeGreaterThan(30);
 		expect(await difference(day, sunset, 40, 330)).toBeGreaterThan(10);

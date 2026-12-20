@@ -1,15 +1,18 @@
 /** Camera-locked exposures from Cycles. Only the windows transmit the weather pass underneath. */
 export const roomVertex = /* glsl */ `
 uniform vec2 uCropUV;
+uniform float uPan;
 varying vec2 vUv;
 void main() {
-	vUv = 0.5 + 0.5 * position.xy * uCropUV;
+	vUv = 0.5 + 0.5 * position.xy * uCropUV + vec2(uPan,0.);
 	gl_Position = vec4(position.xy, 0., 1.);
 }
 `;
 
 export const roomFragment = /* glsl */ `
 uniform sampler2D uRoomDay;
+uniform float uMeasure;
+uniform float uTrace;
 uniform sampler2D uRoomNight;
 uniform float uDay;
 uniform float uWarmth;
@@ -27,6 +30,11 @@ void main() {
 	float shade = (1. - smoothstep(.08, .19, length(p))) * .62 * uDay;
 	float a = night.a + (1. - night.a) * shade;
 	vec3 rgb = mix(vec3(.036,.128,.22), room, night.a / max(a, 0.001));
+	// The gripper on the left display, then the waveform on the right.
+	vec2 mark = (vUv-vec2(.299,.193))*vec2(1.778,1.);
+	rgb += vec3(.11,.58,.71) * uMeasure * (1.-smoothstep(.001,.005,abs(length(mark)-.024)));
+	vec2 wave = vUv-vec2(.53+.096*uTrace,.226);
+	rgb += vec3(.9,.54,.14)*uTrace*(1.-smoothstep(.0007,.0023,abs(wave.x)))*(1.-smoothstep(.058,.068,abs(wave.y)));
 	gl_FragColor = vec4(min(rgb, vec3(.95)), a);
 }
 `;
@@ -61,6 +69,7 @@ uniform float uHaze;
 uniform float uCover;
 uniform float uSunStrength;
 uniform float uFogDistance;
+uniform float uGlassDepth;
 uniform vec3 uSunDir;
 uniform vec3 uSunColour;
 uniform vec3 uSkyAmbient;
@@ -68,8 +77,9 @@ uniform vec3 uFog;
 varying vec3 vPosition;
 varying vec3 vColor;
 void main() {
-	float distance = length(vPosition);
-	float fog = 1. - exp(-distance * (3. + uHaze * 12.) / uFogDistance);
+	// Reciprocal view depth converts the glass plane to a fraction of this ray.
+	float outdoors = length(vPosition) * max(0., 1. - uGlassDepth * gl_FragCoord.w);
+	float fog = 1. - exp(-outdoors * (3. + uHaze * 12.) / uFogDistance);
 	#ifdef STARS
 	float star = 1. - smoothstep(.05, .5, length(gl_PointCoord - .5));
 	float clear = (1. - uCloud) * (1. - uHaze) * smoothstep(.7, 1., uNight);
@@ -100,6 +110,8 @@ void main() {
 /** Real strokes and point clouds from the projection. A slow pulse travels along its links. */
 export const projectionVertex = /* glsl */ `
 uniform float uClock;
+uniform float uTrace;
+uniform float uMeasure;
 uniform float uFocalPx;
 varying vec4 vTint;
 #ifdef PARTICLES
@@ -118,7 +130,8 @@ void main() {
 	gl_PointSize = max(1.65, size * 2.35);
 	a = clamp(.6 + size, .6, 1.);
 	#endif
-	vTint = vec4(rgb, a);
+	float beam = uTrace*(1.-smoothstep(.02,.20,abs(eye.y-.34-.86*uTrace)));
+	vTint = vec4(mix(rgb,vec3(1.,.87,.48),.6*beam)+.15*uMeasure, min(1.,a+.5*beam));
 }
 `;
 export const projectionFragment = /* glsl */ `
@@ -130,5 +143,38 @@ void main() {
 	tint.a *= 1. - smoothstep(.08, .235, r) + .24 * (1. - smoothstep(.12, .5, r));
 	#endif
 	gl_FragColor = tint;
+}
+`;
+
+// Pivot the end effector around the elbow. The small blend region is inside
+// the joint housing, and lets the cable follow the same arc as the links.
+export const armVertex = /* glsl */ `
+uniform float uMeasure;
+varying vec3 vPosition;
+varying vec3 vPaint;
+void main() {
+	vec3 p=position;
+	vec2 pivot=vec2(-.09,.32);
+	float theta=(1.-uMeasure)*.33*smoothstep(.09,.16,-p.x);
+	float c=cos(theta),s=sin(theta);
+	p.xy=pivot+mat2(c,-s,s,c)*(p.xy-pivot);
+	vec4 eye=modelViewMatrix*vec4(p,1.);
+	vPosition=eye.xyz;
+	vPaint=color;
+	gl_Position=projectionMatrix*eye;
+}
+`;
+export const armFragment = /* glsl */ `
+uniform float uDay;
+uniform float uMeasure;
+varying vec3 vPosition;
+varying vec3 vPaint;
+void main(){
+	vec3 n=cross(dFdx(vPosition),dFdy(vPosition));
+	n/=max(length(n),.00000001);
+	float light=.58+.55*max(0.,dot(n,vec3(-.46,.73,.48)));
+	vec3 paint=sqrt(vPaint)*light*mix(vec3(1.,.97,.92),vec3(1.07),uDay);
+	paint+=vec3(.04,.51,.79)*uMeasure*smoothstep(.04,.065,vPaint.b-vPaint.r);
+	gl_FragColor=vec4(min(paint,vec3(1.)),1.);
 }
 `;

@@ -15,6 +15,7 @@ import {
 	type AvatarCue,
 	type AvatarGait,
 	type GlbFigure,
+	type LabFrame,
 } from "../../../domains/avatar";
 import { createAvatarShading } from "../../../domains/avatar-shader-core";
 import { disposeObject, parseEmbeddedGlb } from "../glb-scene";
@@ -35,7 +36,7 @@ async function createModel(
 	// Skip the discarded StrictMode mount before starting the large transfer.
 	await Promise.resolve();
 	signal.throwIfAborted();
-	const [{ createGlbMotion }, response] = await Promise.all([
+	const [{ createGlbMotion, createLabStage }, response] = await Promise.all([
 		loadGlbMotions(),
 		fetch(assets[kind], { signal }),
 	]);
@@ -47,7 +48,9 @@ async function createModel(
 	let lights: ReturnType<typeof createStudioLighting> | undefined;
 	let motion: ReturnType<typeof createGlbMotion> | undefined;
 	let shadingController: ReturnType<typeof createAvatarShading> | undefined;
+	let laboratory: ReturnType<typeof createLabStage> | undefined;
 	function dispose() {
+		laboratory?.dispose();
 		shadingController?.dispose();
 		motion?.dispose();
 		lights?.dispose();
@@ -123,6 +126,7 @@ async function createModel(
 		let lastShadowKey = "";
 		let currentBgColor: string | null = null;
 		let gait: AvatarGait | null = null;
+		let lab: LabFrame | undefined;
 		return {
 			canvas,
 			resize,
@@ -137,6 +141,9 @@ async function createModel(
 			/** The walk behind: the figure walks along with it. */
 			setGait(next: AvatarGait | null) {
 				gait = next;
+			},
+			setLab(frame: LabFrame | undefined) {
+				lab = frame;
 			},
 			render(
 				time: number,
@@ -188,7 +195,28 @@ async function createModel(
 					vowels,
 					view,
 					view.walk ? gait : null,
+					lab?.pose,
 				);
+				if (lab) laboratory ??= createLabStage(scene);
+				const seat = laboratory?.place(lab);
+				if (seat) {
+					if (lastShadowKey !== "lab") {
+						canvas.style.backgroundImage = "none";
+						lastShadowKey = "lab";
+						lastFraming = undefined;
+						activeLights.focusShadow(null);
+					}
+					setShading.render({
+						renderer: gl,
+						scene,
+						camera: seat,
+						time,
+						pulse,
+						warmth,
+						zoom: 1,
+					});
+					return;
+				}
 				const aspect = canvas.width / canvas.height;
 				const frame = frameGlbFigure(view, aspect, figure);
 				const w = frame.width;

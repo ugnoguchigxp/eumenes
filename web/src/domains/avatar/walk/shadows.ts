@@ -16,13 +16,13 @@ import {
 import type { Atmosphere } from "../train/sky";
 import { treeShadowFragment, treeShadowVertex } from "../train/tree-shaders";
 
-const SHADOW_SIZE = 1024;
-const FRUSTUM_HALF = 44;
+const SHADOW_SIZE = 512;
+const FRUSTUM_HALF = 36;
 const FRUSTUM_WIDTH = FRUSTUM_HALF * 2;
 const TEXEL_SIZE = FRUSTUM_WIDTH / SHADOW_SIZE;
-const LIGHT_DISTANCE = 110;
+const LIGHT_DISTANCE = 95;
 const NEAR = 1;
-const FAR = 220;
+const FAR = 195;
 
 const fixtureShadowVertex = /* glsl */ `
 void main() {
@@ -44,7 +44,7 @@ function smoothstep(a: number, b: number, x: number) {
 /**
  * Single-cascade directional shadow map covering the road ahead of the walker.
  * Renders near instanced trees (with foliage alpha cutout) and nearby roadside fixtures
- * into a 1024x1024 depth texture snapped to light-space texels to prevent shimmering.
+ * into a 512x512 depth texture snapped to light-space texels to prevent shimmering.
  * Skipped entirely at night or under thick overcast.
  */
 export function createWalkShadows(
@@ -115,10 +115,6 @@ export function createWalkShadows(
 		fragmentShader: fixtureShadowFragment,
 		side: DoubleSide,
 	});
-	const groundShadowMat = new ShaderMaterial({
-		vertexShader: fixtureShadowVertex,
-		fragmentShader: fixtureShadowFragment,
-	});
 
 	const treeWrappers = treeMeshes.map((src) => {
 		const m = new Mesh(src.geometry, treeShadowMat);
@@ -128,7 +124,6 @@ export function createWalkShadows(
 		return { src, dst: m };
 	});
 	const fixtureWrappers = new Map<Mesh, Mesh>();
-	const groundWrappers = new Map<Mesh, Mesh>();
 
 	const sunDir = new Vector3();
 	const focus = new Vector3();
@@ -147,14 +142,11 @@ export function createWalkShadows(
 			forward: Vector3,
 			light: Atmosphere,
 			nearbyFixtures: Mesh[],
-			nearbyGround: Mesh[] = [],
 		) {
+			const clarity = Math.max(0, 1 - light.cloud * 0.82);
 			const strength =
-				light.sunStrength *
-				(1 - light.cloud * 0.72) *
-				(1 - light.night) *
-				smoothstep(0.06, 0.24, light.sun[1]);
-			if (!supported || !target || !depthTexture || strength < 0.02) {
+				clarity * (1 - light.night) * smoothstep(0.03, 0.11, light.sun[1]);
+			if (!supported || !target || !depthTexture || strength < 0.03) {
 				shared.uShadowStrength!.value = 0;
 				return;
 			}
@@ -162,7 +154,7 @@ export function createWalkShadows(
 			sunDir.set(light.sun[0], light.sun[1], light.sun[2]).normalize();
 			focus
 				.copy(eyeLocal)
-				.addScaledVector(forward, 26);
+				.addScaledVector(forward, 22);
 
 			lightCam.up.set(0, Math.abs(sunDir.y) > 0.96 ? 0 : 1, Math.abs(sunDir.y) > 0.96 ? 1 : 0);
 			lightPos.copy(focus).addScaledVector(sunDir, LIGHT_DISTANCE);
@@ -208,25 +200,6 @@ export function createWalkShadows(
 				dst.position.copy(src.position);
 				dst.visible = src.visible;
 			}
-			const groundSet = new Set(nearbyGround);
-			for (const [src, dst] of groundWrappers) {
-				if (!groundSet.has(src)) {
-					shadowScene.remove(dst);
-					groundWrappers.delete(src);
-				}
-			}
-			for (const src of nearbyGround) {
-				let dst = groundWrappers.get(src);
-				if (!dst) {
-					dst = new Mesh(src.geometry, groundShadowMat);
-					dst.frustumCulled = false;
-					shadowScene.add(dst);
-					groundWrappers.set(src, dst);
-				}
-				dst.geometry = src.geometry;
-				dst.position.copy(src.position);
-				dst.visible = src.visible;
-			}
 
 			const prevTarget = renderer.getRenderTarget();
 			const prevClear = renderer.autoClear;
@@ -248,12 +221,9 @@ export function createWalkShadows(
 		dispose() {
 			for (const entry of treeWrappers) shadowScene.remove(entry.dst);
 			for (const dst of fixtureWrappers.values()) shadowScene.remove(dst);
-			for (const dst of groundWrappers.values()) shadowScene.remove(dst);
 			fixtureWrappers.clear();
-			groundWrappers.clear();
 			treeShadowMat.dispose();
 			fixtureShadowMat.dispose();
-			groundShadowMat.dispose();
 			target?.dispose();
 			depthTexture?.dispose();
 		},

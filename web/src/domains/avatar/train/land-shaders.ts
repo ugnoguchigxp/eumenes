@@ -60,7 +60,7 @@ float landShadowAt(vec3 worldPos, vec3 n) {
 	float ca = cos(ang);
 	float sa = sin(ang);
 	mat2 rot = mat2(ca, -sa, sa, ca);
-	const float r = 1.4 / 1024.0;
+	const float r = 1.4 / 768.0;
 	float occ = 0.0;
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
@@ -206,8 +206,10 @@ void main() {
 		? normalize(abs(det) * n - sign(det) * (r1 * dFdx(relief) + r2 * dFdy(relief)) * 0.06)
 		: n;
 	float occ = landShadowAt(vWorld, shadeN);
-	float sun = max(dot(shadeN, uSunDir), 0.0) * uSunStrength * (1.0 - occ * uShadowStrength * 0.74);
-	vec3 light = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5) + uSunColour * sun;
+	float sOcc = occ * uShadowStrength;
+	float sun = max(dot(shadeN, uSunDir), 0.0) * uSunStrength * (1.0 - sOcc * 0.90);
+	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5) * mix(vec3(1.0), vec3(0.74, 0.78, 0.86), sOcc);
+	vec3 light = ambient + uSunColour * sun;
 	colour *= light;
 	float puddle = uWet * step(0.68, fbm2(p / 5.0)) * smoothstep(0.2, 0.5, max(town, village)) * (1.0 - snowy);
 	float sheen = uWet * pow(1.0 - max(dot(view, shadeN), 0.0), 3.0) * (0.3 + 0.5 * town) + puddle;

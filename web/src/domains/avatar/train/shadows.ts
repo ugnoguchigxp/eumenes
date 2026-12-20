@@ -16,7 +16,7 @@ import {
 import type { Atmosphere } from "./sky";
 import { treeShadowFragment, treeShadowVertex } from "./tree-shaders";
 
-const SHADOW_SIZE = 1024;
+const SHADOW_SIZE = 768;
 const FRUSTUM_HALF = 78;
 const FRUSTUM_WIDTH = FRUSTUM_HALF * 2;
 const TEXEL_SIZE = FRUSTUM_WIDTH / SHADOW_SIZE;
@@ -169,11 +169,10 @@ export function createTrainShadows(
 
 	return {
 		update(light: Atmosphere, nearbySolids: ShadowSource[]) {
+			const clarity = Math.max(0, 1 - light.cloud * 0.82);
 			const strength =
-				light.sunStrength *
-				(1 - light.cloud * 0.72) *
-				smoothstep(0.06, 0.22, light.sun[1]);
-			if (!supported || !target || !depthTexture || strength < 0.02) {
+				clarity * (1 - light.night) * smoothstep(0.03, 0.11, light.sun[1]);
+			if (!supported || !target || !depthTexture || strength < 0.03) {
 				shared.uShadowStrength!.value = 0;
 				return;
 			}

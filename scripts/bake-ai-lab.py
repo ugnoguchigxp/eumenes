@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
 
 out = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
 out.mkdir(exist_ok=True)
@@ -34,7 +35,7 @@ def bake_room():
             device.use = device.type == "METAL"
         scene.cycles.device = "GPU"
     for obj in scene.objects:
-        if part(obj) in ("city", "sky") or projection(obj):
+        if part(obj) in ("city", "sky", "arm") or projection(obj):
             obj.visible_camera = False
     # The slits between planks must reveal only dark backing, even with transparent film.
     bpy.ops.mesh.primitive_plane_add(size=10, location=(5, 5, -0.005))
@@ -79,10 +80,12 @@ def export_geometry():
         return (right.dot(v), v.z, back.dot(v))
 
     centre = coordinates(next(o for o in scene.objects if o.get("id") == "network").location)
+    base = coordinates(Vector((8.30, 6.24, 1.00)))
     layers = {}
     for obj in scene.objects:
         city = part(obj) in ("city", "sky")
-        if not city and not projection(obj):
+        arm = part(obj) == "arm"
+        if not city and not projection(obj) and not arm:
             continue
         data = obj.data
         name = ("windows" if obj.type == "POINTCLOUD" else "city") if city else {
@@ -90,6 +93,8 @@ def export_geometry():
         }[obj.type]
         if part(obj) == "sky":
             name = "stars"
+        if arm:
+            name = "servo" if obj.type == "MESH" else "cable"
         layer = layers.setdefault(name, {"position": [], "color": [], "radius": []})
         nodes = data.materials[0].node_tree.nodes
         ramp = next(n.color_ramp for n in nodes if n.type == "VALTORGB")
@@ -99,7 +104,7 @@ def export_geometry():
         def vertex(index, colour):
             position = coordinates(obj.matrix_world @ points[index].vector)
             if not city:
-                position = [x - c for x, c in zip(position, centre)]
+                position = [x - c for x, c in zip(position, base if arm else centre)]
             layer["position"].extend(position)
             layer["color"].extend(ramp.evaluate(finish[colour].value)[:3])
             if obj.type == "POINTCLOUD":
@@ -125,7 +130,7 @@ def export_geometry():
             for index in range(len(points)):
                 vertex(index, index)
 
-    result = {"centre": centre, "pitch": -camera.matrix_world.col[2].z,
+    result = {"centre": centre, "base": base, "pitch": -camera.matrix_world.col[2].z,
               "tanHalfWidth": camera.data.sensor_width / (2 * camera.data.lens),
               "layers": layers}
     (out / "model.json").write_text(json.dumps(result))

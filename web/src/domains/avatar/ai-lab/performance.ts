@@ -1,0 +1,203 @@
+import { CatmullRomCurve3, MathUtils, Vector3 } from "three";
+import { gaits } from "../walk/walker";
+
+// Blender floor coordinates in metres, increasing Y away from the viewer.
+// Enter the aisle from behind the bench. The projector's bottom step has radius 1.4 m.
+export const seat = {
+	x: 3.54,
+	y: 1.56,
+	height: 1.27,
+	yaw: -Math.atan2(1.16, 4.52),
+};
+const inspection = new Vector3(6.61, 5.21, 0);
+const path = new CatmullRomCurve3(
+	[
+		[7.78, 6.91],
+		[7.33, 7.018],
+		[7.05, 6.95],
+		[6.88, 6.67],
+		[6.86, 6.18],
+		[6.82, 5.71],
+		[inspection.x, inspection.y],
+		[6.29, 4.74],
+		[5.75, 4.12],
+		// Round the right corner of the viewer's desk, leaving the skirt
+		// clear of the edge at X=4.4 and the monitor behind the shoulder.
+		[5.16, 3.59],
+		[4.88, 3.17],
+		[4.76, 2.58],
+	].map(([x, y]) => new Vector3(x, y, 0)),
+);
+// Accumulate the distance at a control point rather than interpreting
+// the spline's nonuniform parameter as metres.
+const samplesPerSegment = 50;
+path.arcLengthDivisions = (path.points.length - 1) * samplesPerSegment;
+const stationIndex = path.points.findIndex((p) => p.equals(inspection));
+const stops = {
+	bench: 0,
+	inspect: path.getLengths()[stationIndex * samplesPerSegment]!,
+	desk: path.getLength(),
+};
+type Station = keyof typeof stops;
+type Activity = Station | "notice" | "turn" | "walk";
+const smooth = MathUtils.smoothstep;
+const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+export type LabPose = {
+	activity: Activity;
+	/** Clip seconds except for a walk, whose two-step phase is measured in cycles. */
+	sample: number;
+	x: number;
+	y: number;
+	yaw: number;
+	gaze: number;
+	tilt: number;
+};
+
+/** One clock for the experiment, the hand and the steps. No wall clock or speech text. */
+export function createLabPerformance() {
+	const at = new Vector3(),
+		direction = new Vector3();
+	let activity: Activity = "bench",
+		goal: Station = "bench",
+		resume: Station = "bench";
+	let distance = 0,
+		elapsed = 0,
+		previous: number | undefined,
+		attention = 0;
+	let yaw = 0,
+		startYaw = 0,
+		rotation = 0,
+		duration = 0,
+		gaze = 0,
+		tilt = 0;
+	let start = 0,
+		advance = 0,
+		measure = 0,
+		trace = 0;
+	const pos = () => path.getPointAt(distance / stops.desk, at);
+	const faceSeat = () => Math.atan2(seat.x - at.x, at.y - seat.y);
+	const heading = () => {
+		path.getTangentAt(distance / stops.desk, direction);
+		return (
+			Math.atan2(direction.x, -direction.y) +
+			(stops[goal] < distance ? Math.PI : 0)
+		);
+	};
+	function begin(next: Activity) {
+		activity = next;
+		elapsed = 0;
+	}
+	function pivot() {
+		const ahead = Math.abs(stops[goal] - distance) > 1e-5;
+		const target = ahead
+			? heading()
+			: goal === "desk"
+				? faceSeat()
+				: goal === "bench"
+					? 0
+					: Math.atan2(5 - at.x, at.y - 6.1);
+		startYaw = yaw;
+		rotation = angle(target - yaw);
+		duration = 0.32 + Math.abs(rotation) * 0.34;
+		begin("turn");
+	}
+	function depart(next: Station) {
+		goal = next;
+		if (goal !== "desk") resume = goal;
+		pivot();
+	}
+	function walk() {
+		start = distance;
+		advance = stops[goal] - distance;
+		duration = Math.abs(advance) / gaits.walk.speed + 0.34;
+		begin("walk");
+	}
+	return {
+		get measure() {
+			return measure;
+		},
+		get trace() {
+			return trace;
+		},
+		step(time: number, engaged: boolean): LabPose {
+			// A suspended tab mustn't skip a turn or jump across the room on resume.
+			const dt =
+				previous === undefined ? 0 : MathUtils.clamp(time - previous, 0, 0.1);
+			previous = time;
+			elapsed += dt;
+			attention = engaged ? 9 : Math.max(0, attention - dt);
+			pos();
+			if (engaged && goal !== "desk") {
+				// Stop before turning, even halfway back to the instruments.
+				goal = "desk";
+				begin("notice");
+			}
+			switch (activity) {
+				case "bench":
+					if (elapsed >= 8) depart("inspect");
+					break;
+				case "inspect":
+					if (elapsed >= 8.5) depart("bench");
+					break;
+				case "desk":
+					if (!attention && elapsed >= 3.2) depart(resume);
+					break;
+				case "notice":
+					if (elapsed >= 0.74) pivot();
+					break;
+				case "turn":
+					yaw = startYaw + rotation * smooth(elapsed / duration, 0, 1);
+					if (elapsed >= duration) {
+						if (Math.abs(distance - stops[goal]) < 1e-5) begin(goal);
+						else walk();
+					}
+					break;
+				case "walk": {
+					// Trapezoidal velocity, integrating the acceleration at both ends.
+					const ramp = Math.min(0.34, duration * 0.5);
+					const t = Math.min(duration, elapsed);
+					const run =
+						t < ramp
+							? (t * t) / (2 * ramp)
+							: t > duration - ramp
+								? duration - ramp - (duration - t) ** 2 / (2 * ramp)
+								: t - ramp / 2;
+					distance = start + (advance * run) / (duration - ramp);
+					pos();
+					if (elapsed >= duration) {
+						distance = stops[goal];
+						pivot();
+					} else yaw += angle(heading() - yaw);
+					break;
+				}
+			}
+			const looking = goal === "desk" && activity !== "desk";
+			const target = looking
+				? MathUtils.clamp(angle(faceSeat() - yaw), -1.04, 1.04)
+				: 0;
+			gaze += (target - gaze) * (1 - Math.exp(-dt / 0.128));
+			tilt +=
+				((activity === "desk" ? 0.115 : looking ? 0.039 : 0) - tilt) *
+				(1 - Math.exp(-dt / 0.23));
+			const envelope = (open: number, close: number) =>
+				smooth(elapsed, open, open + 0.35) *
+				(1 - smooth(elapsed, close - 0.44, close));
+			measure =
+				activity === "bench"
+					? envelope(4.32, 5.92)
+					: Math.max(0, measure - 3 * dt);
+			trace =
+				activity === "inspect"
+					? envelope(1.8, 5.4)
+					: Math.max(0, trace - 3 * dt);
+			const sample =
+				activity === "walk"
+					? (0.25 + Math.abs(distance - start) / (2 * gaits.walk.stride)) % 1
+					: activity === "turn"
+						? elapsed / duration
+						: elapsed;
+			return { activity, sample, x: at.x, y: at.y, yaw, gaze, tilt };
+		},
+	};
+}

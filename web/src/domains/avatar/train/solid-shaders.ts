@@ -75,7 +75,7 @@ float shadowAt(vec3 worldPos, vec3 n) {
 	float ca = cos(ang);
 	float sa = sin(ang);
 	mat2 rot = mat2(ca, -sa, sa, ca);
-	const float r = 1.4 / 1024.0;
+	const float r = 1.4 / 768.0;
 	float occ = 0.0;
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
@@ -241,8 +241,9 @@ void main() {
 	}
 	float sunRaw = max(dot(n, uSunDir), 0.0) * uSunStrength;
 	float occ = shadowAt(vWorld, n);
-	float sun = sunRaw * (1.0 - occ * uShadowStrength * 0.72);
-	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
+	float sOcc = occ * uShadowStrength;
+	float sun = sunRaw * (1.0 - sOcc * 0.90);
+	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) * mix(vec3(1.0), vec3(0.74, 0.78, 0.86), sOcc);
 	// Subtle extra upward bounce on downward station undersides so ceilings never crush to black.
 	float isStation = bit(flags, 64.0);
 	if (isStation > 0.5 && n.y < -0.3) {
