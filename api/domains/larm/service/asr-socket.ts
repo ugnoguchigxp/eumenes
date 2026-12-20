@@ -7,6 +7,8 @@ import { heard } from "./transcription";
 
 const FRAME_BYTES = 320 * 2;
 const SECTION_BYTES = 480_000 * 2;
+// A 30s section took 6.44s to correct. Leave room before Web's 10s draft deadline.
+const FINISH_TIMEOUT_MS = 8_000;
 const format = { sample_rate: 16000, channels: 1, format: "s16le" };
 
 function endpoint(provider: Provider) {
@@ -63,7 +65,7 @@ export async function transcribePcm(
 							if (buffered.length) send(buffered);
 							if (!total) throw new Error("invalid_audio");
 							buffered = new Uint8Array(0);
-							return "commit";
+							return;
 						}
 						total += next.length;
 						if (!next.length || next.length % 2 || total > SECTION_BYTES * 2)
@@ -75,14 +77,14 @@ export async function transcribePcm(
 							buffered = both;
 						} else buffered = next;
 					}
-					if (bytes === SECTION_BYTES) return "finish";
+					if (bytes === SECTION_BYTES) return;
 					while (buffered.length >= FRAME_BYTES && bytes < SECTION_BYTES) {
 						reading.throwIfAborted();
 						send(buffered.subarray(0, FRAME_BYTES));
 						buffered = buffered.subarray(FRAME_BYTES);
 						bytes += FRAME_BYTES;
 					}
-					if (bytes === SECTION_BYTES && buffered.length) return "finish";
+					if (bytes === SECTION_BYTES && buffered.length) return;
 				}
 			},
 		);
@@ -99,10 +101,7 @@ function exchange(
 	signal: AbortSignal,
 	options: LarmCallOptions | undefined,
 	update: (text: string, kind: "partial" | "correction") => void,
-	pump: (
-		signal: AbortSignal,
-		send: (pcm: Uint8Array) => void,
-	) => Promise<"commit" | "finish">,
+	pump: (signal: AbortSignal, send: (pcm: Uint8Array) => void) => Promise<void>,
 ) {
 	const id = crypto.randomUUID();
 	const reading = new AbortController();
@@ -145,9 +144,9 @@ function exchange(
 			failure = error;
 			cancel();
 		}
-		function arm() {
+		function arm(ms = 15_000) {
 			clearTimeout(timer);
-			timer = setTimeout(() => fail(new Error("larm_asr_timeout")), 15_000);
+			timer = setTimeout(() => fail(new Error("larm_asr_timeout")), ms);
 		}
 		function start() {
 			if (signal.aborted) return cancel();
@@ -213,11 +212,11 @@ function exchange(
 					arm();
 					socket.send(new Uint8Array(pcm));
 				})
-					.then((end) => {
+					.then(() => {
 						if (state !== "reading") return;
 						state = "ending";
-						arm();
-						send(end);
+						arm(FINISH_TIMEOUT_MS);
+						send("finish");
 					})
 					.catch(fail);
 				return;
@@ -228,6 +227,9 @@ function exchange(
 				throw invalid;
 			if (type === "done" && state === "ending") {
 				if (next < revision) throw invalid;
+				if (typeof message.text !== "string") throw invalid;
+				if (message.text.trim() && message.corrected !== true)
+					return close(new Error("larm_asr_uncorrected"));
 				return close(undefined, heard(message, options));
 			}
 			if (type !== "partial" && type !== "correction") throw invalid;

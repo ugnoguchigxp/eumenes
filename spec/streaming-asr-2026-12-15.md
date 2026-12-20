@@ -11,7 +11,8 @@
 ## 推論と確定
 
 - backend の既存音声用 Agent Connection から asr を claim。検証済みの文字起こし endpoint に /stream を付け、当該 Provider の Bearer 認証を使う。TTS から独立したソケットと実行枠で、LARM ASR は WAV を含め同時に1件。既存の推論期限には逐次入力に限り録音時間を加える。既存のクラウド切替条件は音声送出前に限る。送出済みの音声を再送しない。
-- start に ID、取得した model、ja、16000 Hz、mono、s16le を指定。ready 後に 320 サンプルずつヘッダーなしで送る。同一 ID の新しい revision で partial / correction を全文置換する。最大 480000 サンプルで区切り、続きがあれば前区間を finish で確定してから新 ID を開始する。無音待ち終了時の最終区間は commit で即時確定する。done の corrected が false でも最新の text を使う。取消は cancel。全区間を順に一度ずつ結合し、途中失敗では採用しない。
+- start に ID、取得した model、ja、16000 Hz、mono、s16le を指定。ready 後に 320 サンプルずつヘッダーなしで送る。同一 ID の新しい revision で partial / correction を全文置換する。最大 480000 サンプルで区切り、続きがあれば前区間の確定後に新 ID を開始する。取消は cancel。全区間を順に一度ずつ結合し、途中失敗では採用しない。
+- 2026-12-20 の利用者指定により、最終区間も内部区間と同じく残りの PCM を送り切ってから `finish` を送る。表示の更新で待ち時間を延長せず、区間ごとに最長8秒、同じ ID で古くない revision の `done` を待つ。本文が空なら新たな発話を作らず、非空なら `corrected: true` の場合に限って追加の待機なしで採用経路へ渡す。未補正、期限超過、切断時は既存の失敗処理を通す。後続の録音は既存の PCM バッファーとセッション単位の直列処理で保持する。Web の自動送信期限（録音終了から10秒）と推論期限は延長しない。
 - inference で既存の権限・設定・期限を検査し、全体に一つの receipt を返す。既存 writer の採用と input_ready、Web の voiceCommit を経て一度だけ対話へ渡す。言語の採否、発話の結合、LLM・TTS の親の検証は現行通り。
 
 ## 検証

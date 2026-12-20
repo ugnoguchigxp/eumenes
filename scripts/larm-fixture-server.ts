@@ -21,7 +21,8 @@ const asrInputs: Array<{
 	end?: string;
 }> = [];
 /** Scripted final-ASR results; `delayMs` holds the transcript, as a slow recognizer would. */
-let voiceInputs: Array<{ text: string; delayMs?: number }> = [];
+let voiceInputs: Array<{ text: string; preview?: string; delayMs?: number }> =
+	[];
 // Neutral fixture ids: the product takes profile and model names from saved settings and the catalog.
 const profile = "test-profile";
 const agentProfile = profile;
@@ -125,6 +126,7 @@ type AsrState = {
 	bytes: number;
 	revision: number;
 	text: string;
+	preview?: string;
 	delayMs: number;
 	ending?: boolean;
 };
@@ -199,7 +201,10 @@ const server = Bun.serve({
 						text: s.text.slice(0, 2),
 					});
 				if (s.revision === 1 && s.bytes >= 32000)
-					notify("correction", { revision: ++s.revision, text: s.text });
+					notify("correction", {
+						revision: ++s.revision,
+						text: s.preview ?? s.text,
+					});
 				return;
 			}
 			const event = JSON.parse(data);
@@ -215,6 +220,7 @@ const server = Bun.serve({
 					return void notify("error");
 				const scripted = voiceInputs.shift();
 				s.text = scripted?.text ?? "こんにちは";
+				s.preview = scripted?.preview;
 				s.delayMs = scripted?.delayMs ?? 0;
 				notify("ready", {
 					model: event.model,
@@ -239,12 +245,15 @@ const server = Bun.serve({
 				transport: "websocket",
 				end: event.type,
 			});
-			if (s.delayMs) await Bun.sleep(s.delayMs);
+			const finish = event.type === "finish";
+			if (finish && s.delayMs) await Bun.sleep(s.delayMs);
+			if (finish && s.preview !== undefined && ws.readyState === 1)
+				notify("correction", { revision: ++s.revision, text: s.text });
 			if (ws.readyState === 1)
 				notify("done", {
 					revision: s.revision,
-					text: s.text,
-					corrected: false,
+					text: finish ? s.text : (s.preview ?? s.text),
+					corrected: finish,
 					language: "Japanese",
 				});
 		},

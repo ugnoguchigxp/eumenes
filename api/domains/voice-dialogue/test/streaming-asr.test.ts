@@ -123,6 +123,104 @@ test("volatile full text reaches current and late subscribers, only the accepted
 	abort.abort();
 });
 
+test("speech resumed during correction preserves the next PCM and sends both complete transcripts to the LLM once", async () => {
+	const waiting = Promise.withResolvers<void>();
+	const done = Promise.withResolvers<string>();
+	const recordings: number[][] = [];
+	const prompts: string[] = [];
+	const h = await setup(undefined, {
+		status: ready,
+		transcribeStream: async (source, signal) => {
+			const bytes: number[] = [];
+			recordings.push(bytes);
+			for (;;) {
+				const part = await source.read(signal);
+				if (!part) break;
+				bytes.push(...part);
+			}
+			if (recordings.length === 1) {
+				source.update("駅まで", "correction");
+				waiting.resolve();
+				return done.promise;
+			}
+			return "そこで待ちます。";
+		},
+		answer: async (messages) => {
+			prompts.push(messages.findLast((m) => m.role === "user")!.content);
+			return "わかりました。";
+		},
+		speak: async () => wav(),
+	});
+	const first = owner();
+	const second = { ...first, sequence: 2, utteranceId: crypto.randomUUID() };
+	h.voice.start(first.sessionId, 1);
+	await h.voice.openCapture(first);
+	h.voice.appendCapture(first, 0, new Uint8Array([1, 2]));
+	h.voice.appendCapture(first, 1, null);
+	await waiting.promise;
+	await expect(h.voice.commit(first.utteranceId, 0)).rejects.toThrow(
+		"voice_input_not_ready",
+	);
+	await h.voice.openCapture(second);
+	h.voice.appendCapture(second, 0, new Uint8Array([3, 4]));
+	h.voice.appendCapture(second, 1, new Uint8Array([5, 6]));
+	h.voice.appendCapture(second, 2, null);
+	expect(recordings).toEqual([[1, 2]]);
+	expect(prompts).toHaveLength(0);
+	done.resolve("駅まで歩いて行きます。");
+	const id = second.utteranceId;
+	await until(() => h.voice.get(id)?.status === "input_ready");
+	expect(recordings).toEqual([
+		[1, 2],
+		[3, 4, 5, 6],
+	]);
+	expect(h.voice.get(first.utteranceId)?.status).toBe("merged");
+	const turn = h.voice.get(id)!;
+	const expected = "駅まで歩いて行きます。\nそこで待ちます。";
+	expect(turn.text).toBe(expected);
+	await h.voice.commit(id, turn.revision);
+	await until(() => h.voice.get(id)?.status === "ready");
+	expect(prompts).toHaveLength(1);
+	expect(prompts[0]).toContain(expected);
+	expect(h.conversation.get("main").messages.map((m) => m.text)).toEqual([
+		expected,
+		"わかりました。",
+	]);
+});
+
+for (const reason of [
+	"larm_asr_timeout",
+	"larm_asr_disconnected",
+	"larm_asr_uncorrected",
+	"empty",
+])
+	test(`a correction followed by ${reason} cannot become a conversation input`, async () => {
+		const h = await setup(undefined, {
+			status: ready,
+			transcribeStream: async (source, signal) => {
+				while (await source.read(signal)) signal.throwIfAborted();
+				source.update("途中", "correction");
+				if (reason === "empty") return "";
+				throw new Error(reason);
+			},
+		});
+		const input = owner(),
+			id = input.utteranceId;
+		h.voice.start(input.sessionId, 1);
+		await h.voice.openCapture(input);
+		h.voice.appendCapture(input, 0, packet);
+		h.voice.appendCapture(input, 320, null);
+		await until(() => h.voice.get(id)?.status !== "recognizing");
+		const turn = h.voice.get(id)!;
+		expect(turn.status).toBe(reason === "empty" ? "completed" : "failed");
+		expect(turn.text).toBe(reason === "empty" ? "" : null);
+		await expect(h.voice.commit(id, turn.revision)).rejects.toThrow(
+			"voice_input_not_ready",
+		);
+		expect(h.calls).toHaveLength(0);
+		expect(h.dialogue.list("main")).toHaveLength(0);
+	});
+
 test("owner, offsets, size bound and generation are checked and cancelled results cannot be adopted", async () => {
 	let late: AsrStream | undefined;
 	const result = Promise.withResolvers<string>();

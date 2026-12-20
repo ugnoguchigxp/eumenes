@@ -52,7 +52,11 @@ test("fragments spoken again before their transcript is sent create one conversa
 		},
 		// The speaker resumes while each earlier fragment is still being transcribed.
 		body: JSON.stringify(
-			fragments.map((text, i) => ({ text, delayMs: i < 2 ? 2000 : 0 })),
+			fragments.map((text, i) => ({
+				text,
+				preview: i === 1 ? "いえ、来週" : undefined,
+				delayMs: i < 2 ? 2000 : 0,
+			})),
 		),
 	});
 	await page.route("**/fixture-input.wav", (route) =>
@@ -183,7 +187,7 @@ test("fragments spoken again before their transcript is sent create one conversa
 		expect(item).toMatchObject({
 			rate: 16000,
 			transport: "websocket",
-			end: "commit",
+			end: "finish",
 		});
 	// A manual edit during the next recognition cancels it before end or commit.
 	await page.evaluate(() => Reflect.get(window, "triggerSpeech")());
