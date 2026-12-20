@@ -30,7 +30,7 @@
 
 ## 2. チェスの閉鎖時遮断・終局結果メモリー・読み上げ抑止
 
-### 閉鎖時遮断（[chess-adapter.ts](../api/application/chess/chess-adapter.ts)・[chess-opponent.ts](../api/application/chess/chess-opponent.ts)）
+### 閉鎖時遮断（[chess-adapter.ts](../apps/chess/application/chess-adapter.ts)・[chess-opponent.ts](../apps/chess/application/chess-opponent.ts)）
 - オセロと同様に `screenOf(conversationId)` を持ち、`screenNotice` / `opponentNotice` に `Notice.screen` を付与して `afterCommit` 時に `sessionId` 一致を再確認する（`noticeScreenClosed` で閉鎖後の遅延通知も `screen_closed` キャンセル）。
 - `instant.run` の `chess.board`（`store.read` 内）と `chess.play`（`store.write` 内）で `assertCurrent(db)` を実行し、閉鎖時は `screen_closed` を返す。
 - `chess-opponent` は `prepareInTransaction`、推論直前、`acceptInTransaction` 直前、`settleInTransaction` の4段階で `screenOf` と `sessionSessionId` を検証し、閉じていれば `stalled("screen_closed")` として結果を破棄し通知しない。
