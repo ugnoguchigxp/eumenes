@@ -22,6 +22,7 @@ import { createConsultationDialogue } from "./consultation-dialogue";
 import { consultationGate } from "./consultation-gate";
 
 type Data = ReturnType<Projects["consultations"]["inspect"]>["data"];
+type Answer = (data: Data, system: string) => unknown;
 export const reply = (text: string) => ({
 	text,
 	kind: "explain",
@@ -117,7 +118,7 @@ export async function fixture(dir: string) {
 		() => capabilities,
 		() => undefined,
 	);
-	const answers: Array<(data: Data) => unknown> = [];
+	const answers: Answer[] = [];
 	const errors: unknown[] = [];
 	let general = false;
 	let fail = false;
@@ -145,10 +146,10 @@ export async function fixture(dir: string) {
 				};
 			}
 			try {
-				const result = (await answers.shift()!(data)) as Record<
-					string,
-					unknown
-				>;
+				const result = (await answers.shift()!(
+					data,
+					messages[0]!.content,
+				)) as Record<string, unknown>;
 				return {
 					result: { actionRef: "read" in result ? "read" : "reply", ...result },
 				};
@@ -213,7 +214,7 @@ export async function fixture(dir: string) {
 		}
 		throw Error("did not finish");
 	};
-	async function send(text: string, answer: (data: Data) => unknown) {
+	async function send(text: string, answer: Answer) {
 		answers.push(answer);
 		const response = await post(text);
 		if (response.status !== 202)

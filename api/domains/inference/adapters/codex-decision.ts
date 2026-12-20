@@ -10,6 +10,26 @@ function strict(properties: Schema) {
 		required: Object.keys(properties),
 	};
 }
+
+const nonBlankReply = { type: "string", pattern: "\\S" };
+
+/** A reply owed to the user must choose text or an actual tool. A tool may carry a preamble. */
+export function codexChoiceSchema(tools: NativeTool[], replyRequired: boolean) {
+	const reply = { type: ["string", "null"] };
+	const noTool = { type: "null" };
+	const tool = strict({
+		name: { type: "string", enum: tools.map((t) => t.function.name) },
+		arguments: {
+			type: "string",
+			description: "The function arguments as one JSON object.",
+		},
+	});
+	if (!replyRequired) return strict({ reply, tool: { anyOf: [noTool, tool] } });
+	const choices = [strict({ reply: nonBlankReply })];
+	if (tools.length) choices.push(strict({ preamble: reply, tool }));
+	return strict({ answer: { anyOf: choices } });
+}
+
 /** A silent choice uses the same exclusive envelope. Only the chosen payload is generated. */
 export function silentDecision(variants: Record<string, Schema>) {
 	const choices = [
@@ -33,8 +53,11 @@ export function silentDecision(variants: Record<string, Schema>) {
 export function decisionSchema(
 	variants: Record<string, Schema>,
 	tools: NativeTool[],
+	replyRequired = false,
 ) {
-	const choices = [strict({ reply: { type: "string" } })];
+	const choices = [
+		strict({ reply: replyRequired ? nonBlankReply : { type: "string" } }),
+	];
 	if (tools.length)
 		choices.push(
 			strict({

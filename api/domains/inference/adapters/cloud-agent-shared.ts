@@ -32,6 +32,7 @@ export type AgentSessionCall = {
 export type CloudAgentCall = {
 	codexDialogue?: import("./codex-app-server").CodexTurn["dialogue"];
 	codexLog?: import("../contracts").CallSession["codexLog"];
+	replyRequired?: true;
 	observeInput?: import("../../../infrastructure/model-input").ObserveModelInput;
 	onInput?: (messages: Messages) => void;
 	omittedMessages?: number;

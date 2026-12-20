@@ -7,12 +7,12 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 3237,
-			"tokens": 2741
+			"chars": 3469,
+			"tokens": 2953
 		},
 		"system.alwaysOn.Role": {
-			"chars": 1548,
-			"tokens": 1320
+			"chars": 1697,
+			"tokens": 1450
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
@@ -23,16 +23,16 @@
 			"tokens": 150
 		},
 		"system.alwaysOn.Input": {
-			"chars": 578,
-			"tokens": 490
+			"chars": 661,
+			"tokens": 573
 		},
 		"system.alwaysOn.Facts": {
 			"chars": 615,
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 4143,
-			"tokens": 3395
+			"chars": 4375,
+			"tokens": 3607
 		},
 		"tools.read": {
 			"chars": 984,

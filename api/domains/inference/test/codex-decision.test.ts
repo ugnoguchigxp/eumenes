@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import { z } from "zod";
 import {
+	codexChoiceSchema,
+	decisionSchema,
 	readDecision,
 	replyFragment,
 	silentDecision,
@@ -7,6 +10,48 @@ import {
 import { fakeCodex, codexCall, user } from "./codex.fixture";
 
 const variants = { execute: { type: "object" } };
+
+const history = {
+	type: "function" as const,
+	function: {
+		name: "read_history",
+		description: "Read the conversation record.",
+		parameters: { type: "object", properties: {} },
+	},
+};
+
+test("a user reply schema requires nonblank text or an offered action", () => {
+	const validate = (schema: Record<string, unknown>) =>
+		z.fromJSONSchema(schema as z.core.JSONSchema.JSONSchema);
+	const format = validate(codexChoiceSchema([history], true));
+	for (const reply of [null, "", " \n　"])
+		expect(format.safeParse({ answer: { reply } }).success).toBe(false);
+	expect(
+		format.safeParse({
+			answer: { reply: "まだ結果はありません。" },
+		}).success,
+	).toBe(true);
+	const answer = {
+		preamble: null,
+		tool: { name: history.function.name, arguments: "{}" },
+	};
+	expect(format.safeParse({ answer }).success).toBe(true);
+	expect(
+		validate(codexChoiceSchema([], true)).safeParse({ answer }).success,
+	).toBe(false);
+	expect(
+		validate(codexChoiceSchema([history], false)).safeParse({
+			reply: null,
+			tool: null,
+		}).success,
+	).toBe(true);
+	const joint = validate(decisionSchema(variants, [], true));
+	expect(joint.safeParse({ decision: { reply: "  " } }).success).toBe(false);
+	expect(joint.safeParse({ decision: { reply: "確認します。" } }).success).toBe(
+		true,
+	);
+});
+
 test("rejects duplicate keys, unoffered branches, forged control and overlapping decisions", () => {
 	for (const output of [
 		'{"decision":{"reply":"a","reply":"b"}}',

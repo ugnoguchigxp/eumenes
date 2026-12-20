@@ -75,6 +75,7 @@ test.each(["chat_output_empty", "cloud_agent_empty_output"])(
 		expect(h.state.calls.map((call) => call.session?.retainRequest)).toEqual([
 			true,
 		]);
+		expect(h.state.calls[0]?.session?.replyRequired).toBe(true);
 	},
 );
 
@@ -94,11 +95,29 @@ test.each(["chat_output_empty", "cloud_agent_empty_output"])(
 		expect(run.status).toBe("completed");
 		expect(h.dialogue.answerText(run.id)).toBe("記録を確認します。");
 		expect(h.state.calls).toHaveLength(2);
+		expect(h.state.calls.map((call) => call.session?.replyRequired)).toEqual([
+			true,
+			undefined,
+		]);
 		expect(
 			h.state.calls[1]!.messages.map((message) => String(message.role)),
 		).toContain("tool");
 	},
 );
+
+test("a read tool without a preamble still owes the user's reply", async () => {
+	h = await setup();
+	h.state.steps.push(
+		{ calls: [{ name: "read_history", args: {} }] },
+		{ text: "完了した記録はありません。" },
+	);
+	const run = await h.say("前回の結果を教えてください。");
+	expect(h.dialogue.answerText(run.id)).toBe("完了した記録はありません。");
+	expect(h.state.calls.map((call) => call.session?.replyRequired)).toEqual([
+		true,
+		true,
+	]);
+});
 
 test("a pipeline keeps the conversation's request and needs no extra call to fill arguments", async () => {
 	const pipeline: ToolchainCard = {

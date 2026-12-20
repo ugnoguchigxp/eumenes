@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { runRespond } from "eumenes-agency";
+import { z } from "zod";
 import {
 	configureLogging,
 	getLogger,
@@ -10,6 +11,59 @@ import { waitFor } from "../../../infrastructure/wait-for";
 import { assistant, codexCall, fakeCodex, user } from "./codex.fixture";
 
 afterEach(() => configureLogging({ level: "silent" }));
+
+test("a required reply streams the answer body and rejects a blank provider result", async () => {
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		const deltas: string[] = [];
+		const request = codexCall([user("先ほど尋ねた資料は何ですか？")], {
+			replyRequired: true,
+			onDelta: (part) => deltas.push(part),
+		});
+		const blank = { answer: { reply: null } };
+		await codex.behave({ text: JSON.stringify(blank) });
+		await expect(agents.run(request)).rejects.toThrow(
+			"cloud_agent_empty_output",
+		);
+		expect(deltas).toEqual([]);
+		const reply = "資料の指定は確認できません。";
+		const answer = { answer: { reply } };
+		await codex.behave({ text: JSON.stringify(answer), deltas: 5 });
+		expect((await agents.run(request)).text).toBe(reply);
+		expect(deltas.join("")).toBe(reply);
+		const [, sent] = await codex.of("turn/start");
+		const format = z.fromJSONSchema(sent!.params.outputSchema);
+		expect(format.safeParse(blank).success).toBe(false);
+		expect(format.safeParse(answer).success).toBe(true);
+
+		const preamble = "記録を確認します。";
+		const tool = { name: "read_history", arguments: "{}" };
+		await codex.behave({
+			text: JSON.stringify({ answer: { preamble, tool } }),
+			deltas: 5,
+		});
+		deltas.length = 0;
+		const result = await agents.run({
+			...request,
+			tools: [
+				{
+					type: "function",
+					function: {
+						name: tool.name,
+						description: "Read the conversation record.",
+						parameters: {},
+					},
+				},
+			],
+		});
+		expect(result.toolCalls).toMatchObject([tool]);
+		expect(result.text).toBe(preamble);
+		expect(deltas.join("")).toBe(preamble);
+	} finally {
+		await codex.cleanup();
+	}
+});
 
 test("a reset on a different Codex thread sends and records the prepared input and appends to that prefix", async () => {
 	const codex = await fakeCodex();

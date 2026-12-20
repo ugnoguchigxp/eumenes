@@ -14,7 +14,7 @@ import {
 	type ConversationOperation,
 } from "../contracts";
 import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
-import { callFailed } from "./call-failures";
+import { callFailed, emptyReplyCall } from "./call-failures";
 import { conversationOutput } from "./conversation-output";
 import { imageAnswerTrace } from "./attachment-context";
 import { availableReadTools, readToolDefinitions } from "./executor-read";
@@ -411,19 +411,17 @@ function createTurn(
 			signal.throwIfAborted();
 			let initial = decision;
 			let talkImageAnswer: GenerationOutcome["imageAnswer"];
-			const { messages } = input;
+			const { final, messages } = input;
+			const userTurn = final.kind === "utterances";
 			const system =
 				input.harness.gates.systemCopy && messages[0]?.role === "system"
 					? messages[0].content
 					: undefined;
 			// Tool calls come back on the streamed call only; a port without it answers in one piece.
-			const acts = !!(
-				input.final.kind === "utterances" &&
-				input.requestId &&
-				deps.larm.executeStream
-			);
+			const acts = userTurn && !!input.requestId && !!deps.larm.executeStream;
 			// What this talk spoke, and whether it read: a call that fails after a read gets the host's words after it.
 			let spoken = "";
+			let pendingDisplay = false;
 			const replyFailure = (code: string) => {
 				this.recordReplyFailure(code);
 				said = [said, spoken.trim()].filter(Boolean).join("\n");
@@ -456,8 +454,7 @@ function createTurn(
 					run: {
 						conversationId: input.conversationId,
 						runId: input.runId,
-						messageIds:
-							input.final.kind === "utterances" ? input.final.messageIds : [],
+						messageIds: userTurn ? final.messageIds : [],
 					},
 					messages: messages as AgentMessage[],
 					...(operation ? { operation, operationCurrentInTransaction } : {}),
@@ -478,10 +475,12 @@ function createTurn(
 							try {
 								const first = initial;
 								initial = undefined;
+								const replyRequired =
+									userTurn && !said.trim() && !spoken.trim() && !pendingDisplay;
 								const { receipt: answered, messages: sent } = await call(
 									request.messages as AgentMessage[],
 									output.delta,
-									{},
+									replyRequired ? { replyRequired: true } : {},
 									first
 										? "joint"
 										: request.messages.some((m) => m.role === "tool")
@@ -505,15 +504,9 @@ function createTurn(
 								talkImageAnswer = trace;
 								return reply;
 							} catch (error) {
-								// A call that ended cleanly with nothing to say: the reply says nothing, as the system allows. So
-								// does the answer after a read that calls a tool again, when none is offered any more.
 								if (
 									!chatSignal.aborted &&
-									error instanceof Error &&
-									(error.message === "chat_output_empty" ||
-										error.message === "cloud_agent_empty_output" ||
-										(error.message === "chat_tool_calls_unexpected" &&
-											!request.tools.length))
+									emptyReplyCall(error, request.tools.length > 0)
 								)
 									return { text: output.finish(""), toolCalls: [] };
 								throw error;
@@ -524,6 +517,9 @@ function createTurn(
 					signal,
 					holdOutput: () => {
 						outputHeld = true;
+					},
+					pendingDisplay: () => {
+						pendingDisplay = true;
 					},
 					onDelta: (text) => {
 						spoken += text;
@@ -541,12 +537,7 @@ function createTurn(
 			if (decision?.completed()) return;
 			if (decision) answered = true;
 			// A user turn needs a reply, a handover announcement, or visible output that can be published at adoption.
-			if (
-				!reply.ended &&
-				!reply.text.trim() &&
-				!said.trim() &&
-				input.final.kind === "utterances"
-			) {
+			if (!reply.ended && !reply.text.trim() && !said.trim() && userTurn) {
 				writeOutput = await reply.prepareSilentOutput?.();
 				if (!writeOutput) {
 					if (!operation) throw new Error("chat_output_empty");

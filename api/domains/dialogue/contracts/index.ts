@@ -525,6 +525,8 @@ export interface ConversationAgentPort {
 		onDelta(text: string): void;
 		/** Withhold further text and speech preparation until this generation's evidence is adopted. */
 		holdOutput?(): void;
+		/** A tool prepared a user-visible display to publish when the reply is adopted. */
+		pendingDisplay?(): void;
 		/** The calls one reply may make in all, refused ones included; the next chat call offers no call. */
 		maxToolCalls: number;
 	}): Promise<{

@@ -171,6 +171,8 @@ export type CallSession = {
 	sessionRole?: "main" | "subagent" | "auxiliary";
 	/** `required`: the only valid output is a call of one of its tools. */
 	toolChoice?: "required";
+	/** A user turn still needs nonblank text or an operation that can produce its answer. */
+	replyRequired?: true;
 	/**
 	 * A control call on the conversation's prompt (the ContextWindow layout specification, section 8.2): it is sent
 	 * on the conversation's own connection, so the shared prefix is read from its cache, and it yields to the

@@ -313,6 +313,7 @@ async function executeAgendaReply(
 			remember(c.shows, run.runId, [
 				...new Set([...(c.shows.get(run.runId) ?? []), id]),
 			]);
+			args.pendingDisplay?.();
 		},
 	});
 	const hostNames = new Set(args.tools.tools.map((t) => t.name));

@@ -607,6 +607,7 @@ export async function replyWith(
 		host?: Pick<typeof f.host, "conversationAgent">;
 		/** The host's own read tools: the names it offers (each answers `host tool`). */
 		hostTools?: readonly string[];
+		pendingDisplay?: () => void;
 	} = {},
 ) {
 	let call = 0;
@@ -651,6 +652,7 @@ export async function replyWith(
 		},
 		signal: new AbortController().signal,
 		onDelta: () => {},
+		pendingDisplay: options.pendingDisplay,
 		maxToolCalls: 0,
 	});
 	return {

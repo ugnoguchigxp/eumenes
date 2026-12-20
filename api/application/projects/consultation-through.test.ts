@@ -18,15 +18,23 @@ test("private advice survives restart, adoption, a shared delayed plan, approval
 	const dir = mkdtempSync(join(tmpdir(), "consultation-through-"));
 	let f = await fixture(dir);
 	try {
-		const replyRun = await f.send("どう進める？", () => ({
-			...reply("A案は採用する境界の修正。B案は非採用の色変更。"),
-			kind: "propose",
-			options: [
-				{ text: "採用する境界の修正", conditions: [] },
-				{ text: "非採用の色変更", conditions: [] },
-			],
-			recommended: 1,
-		}));
+		const replyRun = await f.send("どう進める？", (data, system) => {
+			expect(data.question).toBeNull();
+			expect(data.workspace).toBeUndefined();
+			expect(system).toContain(
+				"担当から質問が来たと言えるのは、現在の question にその質問があるときだけ",
+			);
+			expect(system).toContain("案件の作業先は workspace で確かめます");
+			return {
+				...reply("A案は採用する境界の修正。B案は非採用の色変更。"),
+				kind: "propose",
+				options: [
+					{ text: "採用する境界の修正", conditions: [] },
+					{ text: "非採用の色変更", conditions: [] },
+				],
+				recommended: 1,
+			};
+		});
 		expect(replyRun.status).toBe("completed");
 		expect(f.projects.list(owner)).toHaveLength(0);
 		expect(f.conversation.get("main").messages).toHaveLength(0);

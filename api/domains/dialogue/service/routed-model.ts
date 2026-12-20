@@ -71,7 +71,10 @@ export function turnModelCall(
 	const streamed = async (
 		messages: ChatMessage[] | AgentMessage[],
 		onDelta: ((text: string) => void) | undefined,
-		extra: Pick<CallSession, "outputSchema" | "cloudOutputSchema">,
+		extra: Pick<
+			CallSession,
+			"outputSchema" | "cloudOutputSchema" | "replyRequired"
+		>,
 		dialogueStep: DialogueStep,
 		tools?: NativeTool[],
 		decision?: LogDecision,

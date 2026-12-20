@@ -1,6 +1,11 @@
 import { frameInstructions } from "./codex-message-frames";
 import { recordCodexInput } from "../service/input-sections";
-import { decisionSchema, readDecision, replyFragment } from "./codex-decision";
+import {
+	codexChoiceSchema,
+	decisionSchema,
+	readDecision,
+	replyFragment,
+} from "./codex-decision";
 import { createHash } from "node:crypto";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
 import { getLogger } from "../../../infrastructure/logger";
@@ -24,34 +29,6 @@ import type { CodexHost } from "./codex-host";
 import type { CodexTurn } from "./codex-app-server";
 
 const log = getLogger("inference");
-/** Codex has no host-defined functions: a strict output schema chooses reply or call. */
-function codexChoiceSchema(tools: NativeTool[]) {
-	return {
-		type: "object",
-		additionalProperties: false,
-		required: ["reply", "tool"],
-		properties: {
-			reply: { type: ["string", "null"] },
-			tool: {
-				anyOf: [
-					{ type: "null" },
-					{
-						type: "object",
-						additionalProperties: false,
-						required: ["name", "arguments"],
-						properties: {
-							name: { type: "string", enum: tools.map((t) => t.function.name) },
-							arguments: {
-								type: "string",
-								description: "The function arguments as one JSON object.",
-							},
-						},
-					},
-				],
-			},
-		},
-	};
-}
 /**
  * A JSON Schema as the type the model writes arguments to: property names, which are optional, and the values a
  * choice allows. Descriptions and bounds are left out: the host checks the arguments and names what to repair.
@@ -120,19 +97,33 @@ function codexArguments(name: string, text: string) {
 	log.warn("inference.codex_tool_arguments_invalid", { kind: name });
 	return text;
 }
-function codexChoice(final: string, tools: NativeTool[]): CloudAgentResult {
+function codexChoice(
+	final: string,
+	tools: NativeTool[],
+	replyRequired = false,
+): CloudAgentResult {
 	let value: {
 		reply?: unknown;
+		preamble?: unknown;
 		tool?: { name?: unknown; arguments?: unknown };
 	};
 	try {
-		value = JSON.parse(final);
+		const decoded = JSON.parse(final);
+		value = replyRequired ? decoded?.answer : decoded;
 	} catch {
 		throw fail("invalid_output");
 	}
-	if (value?.reply !== null && typeof value?.reply !== "string")
+	const preamble = replyRequired && Object.hasOwn(value ?? {}, "preamble");
+	if (
+		replyRequired &&
+		(preamble ? value.reply !== undefined : value?.tool !== undefined)
+	)
 		throw fail("invalid_output");
+	const reply = preamble ? value.preamble : value?.reply;
+	if (reply !== null && typeof reply !== "string") throw fail("invalid_output");
 	const call = value?.tool;
+	if (preamble && (!call || typeof call !== "object"))
+		throw fail("invalid_tool_call");
 	if (call && typeof call === "object") {
 		const name = call.name;
 		if (
@@ -143,16 +134,26 @@ function codexChoice(final: string, tools: NativeTool[]): CloudAgentResult {
 			throw fail("invalid_tool_call");
 		return {
 			// Agency already keeps and speaks a tool preamble before executing it.
-			text: typeof value.reply === "string" ? value.reply : "",
+			text: reply ?? "",
 			toolCalls: [
 				{ id: callId(), name, arguments: codexArguments(name, call.arguments) },
 			],
 		};
 	}
-	if (typeof value?.reply !== "string" || !value.reply.trim())
-		throw fail("empty_output");
-	return { text: value.reply };
+	if (!reply?.trim()) throw fail("empty_output");
+	return { text: reply };
 }
+
+function choiceBody(text: string, wrapped: boolean) {
+	if (!wrapped) return text;
+	const start = /^\s*\{\s*"answer"\s*:\s*/u.exec(text);
+	return start
+		? text
+				.slice(start[0].length)
+				.replace(/^\s*\{\s*"preamble"\s*:/u, '{"reply":')
+		: "";
+}
+
 const jsonEscapes: Record<string, string> = {
 	'"': '"',
 	"\\": "\\",
@@ -246,6 +247,8 @@ export async function runCodex(
 	const initial = prepareParts(call.messages);
 	const tools = call.tools?.length ? call.tools : undefined;
 	const joint = call.codexLog?.decision;
+	const replyRequired = call.replyRequired === true;
+	const usesChoice = !!tools || replyRequired;
 	const instructions =
 		initial.system +
 		(call.codexDialogue?.frame ? frameInstructions() : "") +
@@ -254,8 +257,8 @@ export async function runCodex(
 				systemContext("inference.contexts.cloud-agents.decision", {}) +
 				"\n" +
 				codexFunctionLines(tools ?? [])
-			: tools
-				? codexFunctions(tools)
+			: usesChoice
+				? codexFunctions(tools ?? [])
 				: call.outputSchema
 					? systemContext(
 							"inference.contexts.cloud-agents.structured-completion",
@@ -263,9 +266,9 @@ export async function runCodex(
 						)
 					: "");
 	const outputSchema = joint
-		? decisionSchema(joint.variants, tools ?? [])
-		: tools
-			? codexChoiceSchema(tools)
+		? decisionSchema(joint.variants, tools ?? [], replyRequired)
+		: usesChoice
+			? codexChoiceSchema(tools ?? [], replyRequired)
 			: call.outputSchema;
 	const input = (
 		messages: Messages,
@@ -351,7 +354,10 @@ export async function runCodex(
 				: result.decision
 					? { text: "", decision: result.decision }
 					: { text: result.text! };
-		} else completed = tools ? codexChoice(final, tools) : { text: final };
+		} else
+			completed = usesChoice
+				? codexChoice(final, tools ?? [], replyRequired)
+				: { text: final };
 		return completed;
 	};
 	const running = host.run(
@@ -418,8 +424,8 @@ export async function runCodex(
 				// With tools the turn is a JSON choice: only its reply text streams.
 				const visible = joint
 					? codexReplyPrefix(replyFragment(checkedText(text)))
-					: tools
-						? codexReplyPrefix(checkedText(text))
+					: usesChoice
+						? codexReplyPrefix(choiceBody(checkedText(text), replyRequired))
 						: text;
 				if (!call.onDelta || !visible.startsWith(streamed)) return;
 				const delta = visible.slice(streamed.length);
@@ -439,7 +445,7 @@ export async function runCodex(
 		if (call.signal.aborted && written)
 			log.warn("inference.codex_output_unfinished", {
 				...(call.attemptId ? { attemptId: call.attemptId } : {}),
-				kind: unfinishedKind(written),
+				kind: unfinishedKind(choiceBody(written, replyRequired && !joint)),
 				count: written.length,
 			});
 		throw error;

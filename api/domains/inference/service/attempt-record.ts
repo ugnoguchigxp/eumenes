@@ -12,6 +12,7 @@ export type CallSessionRole = {
 	codexStage?: CallSession["codexStage"];
 	codexFrame?: CallSession["codexFrame"];
 	codexLog?: CallSession["codexLog"];
+	replyRequired?: true;
 	observeInput?: CallSession["observeInput"];
 	prepareCodexInput?: CallSession["prepareCodexInput"];
 	independent?: true;
@@ -96,6 +97,7 @@ export function resolveSession(
 			given?.codexLog ||
 			given?.codexStage ||
 			given?.codexFrame ||
+			given?.replyRequired ||
 			given?.prepareCodexInput ||
 			given?.refs ||
 			given?.outputSchema !== undefined ||
@@ -138,6 +140,7 @@ export function resolveSession(
 		((given?.codexLog ||
 			given?.codexStage ||
 			given?.codexFrame ||
+			given?.replyRequired ||
 			given?.prepareCodexInput !== undefined) &&
 			sessionRole !== "main") ||
 		(given?.emotionMarks !== undefined &&
@@ -175,6 +178,7 @@ export function resolveSession(
 	return {
 		sessionRole,
 		...(given?.codexLog ? { codexLog: given.codexLog } : {}),
+		...(given?.replyRequired ? { replyRequired: true as const } : {}),
 		...(given?.codexStage ? { codexStage: given.codexStage } : {}),
 		...(given?.codexFrame ? { codexFrame: given.codexFrame } : {}),
 		...(given?.observeInput ? { observeInput: given.observeInput } : {}),

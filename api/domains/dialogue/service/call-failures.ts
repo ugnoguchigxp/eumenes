@@ -30,3 +30,13 @@ export const callFailed = (code: string) =>
 	/^(cloud_http|cloud_agent|larm_inference|larm_control)_[a-z0-9_]+$/.test(
 		code,
 	);
+
+/** A clean end with no words, or a tool call after the conversation ran out of offered tools. */
+export function emptyReplyCall(error: unknown, offeredTools: boolean) {
+	return (
+		error instanceof Error &&
+		(error.message === "chat_output_empty" ||
+			error.message === "cloud_agent_empty_output" ||
+			(!offeredTools && error.message === "chat_tool_calls_unexpected"))
+	);
+}

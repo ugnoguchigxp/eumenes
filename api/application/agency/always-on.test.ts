@@ -367,6 +367,10 @@ test("the reply's system holds the package's rules for the agenda, with the tool
 	try {
 		const base = f.host.conversationAgent.system().base;
 		expect(base).toContain(agendaReplyRules());
+		expect(base).toContain(
+			"assignments の「質問がある」仕事の question か、この回の操作結果で質問を確認できたときだけ",
+		);
+		expect(base).toContain("進捗や過去の返事から担当の質問");
 		expect(f.host.conversationAgent.system().facts).toContain(
 			"start_preparation",
 		);
@@ -448,6 +452,7 @@ test("a reply sees the agent's state, reads a note, asks for research and shows 
 		await waitFor(() => f.host.inspect("ao")!.snapshot.notes.length === 1);
 		const note = f.host.inspect("ao")!.snapshot.notes[0]!;
 		await f.user("user-b");
+		let pendingDisplays = 0;
 		const { seen } = await replyWith(
 			f,
 			[
@@ -458,7 +463,13 @@ test("a reply sees the agent's state, reads a note, asks for research and shows 
 				},
 				{ name: "note", arguments: { id: note.id, action: "show" } },
 			],
-			{ runId: "run-2", messageIds: ["user-b"] },
+			{
+				runId: "run-2",
+				messageIds: ["user-b"],
+				pendingDisplay: () => {
+					pendingDisplays++;
+				},
+			},
 		);
 		// The first model call: the system, then the user's last message that starts with the agent's state.
 		expect(seen[0]!.map((m) => m.role)).toEqual(["system", "user"]);
@@ -474,6 +485,7 @@ test("a reply sees the agent's state, reads a note, asks for research and shows 
 		expect(tools[0]!.content).toContain(note.title);
 		expect(tools[1]!.content).toMatch(/^(accepted|queued)/u);
 		expect(tools[2]!.content).toStartWith("shown");
+		expect(pendingDisplays).toBe(1);
 		const readOnly = await replyWith(
 			f,
 			[

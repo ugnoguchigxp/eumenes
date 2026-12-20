@@ -317,6 +317,7 @@ async function agentRequest(
 				}
 			: {}),
 		...(role?.codexLog ? { codexLog: role.codexLog } : {}),
+		...(role?.replyRequired ? { replyRequired: true as const } : {}),
 		...(prepare
 			? {
 					onInput: (messages: Messages) =>
