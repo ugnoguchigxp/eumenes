@@ -90,7 +90,6 @@ export function createScene(c: CanvasRenderingContext2D) {
 		const stop = still || view.paused;
 		if (last === view && stopped === stop && !dirty && !invalid && !shaken) {
 			if (stop) return false;
-			if (seconds - previous < 0.031) return true;
 		}
 		const dt = last && !stopped ? bound(seconds - previous, 0, 0.084) : 0;
 		previous = seconds;

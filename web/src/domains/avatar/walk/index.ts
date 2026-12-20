@@ -9,8 +9,6 @@ import type { AvatarGait } from "../glb/gait";
 /** The light of the day on the figure, a little less by night. */
 const dayShare = 0.36;
 const nightShare = 0.14;
-/** A walk needs no more pictures a second than this. */
-const frameSeconds = 1 / 30;
 /** Going elsewhere: the picture fades out over this long, and in again from the new road. */
 const fadeSeconds = 0.5;
 
@@ -101,8 +99,6 @@ export function createWalk(
 		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
-			if (!still && previous !== undefined && seconds - previous < frameSeconds)
-				return true;
 			// A long pause (a hidden tab) is not walked through at once.
 			const step =
 				previous === undefined ? 0 : Math.min(0.25, seconds - previous);

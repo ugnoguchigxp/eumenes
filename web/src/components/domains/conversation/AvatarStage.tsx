@@ -99,6 +99,8 @@ export type AvatarTheme = {
 
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
 const colorSaveDelayMs = 300;
+/** The model and every layer behind it are drawn 24 times a second. */
+const frameMs = 1000 / 24;
 
 type AvatarModel = {
 	canvas: HTMLCanvasElement;
@@ -565,7 +567,6 @@ export function AvatarStage({
 		let mouth = 0;
 		const articulation: MouthArticulation = {};
 		let glowing = false;
-		let travelling = false;
 		let stale = true;
 		const origin = performance.now();
 		const stop = () => {
@@ -624,11 +625,7 @@ export function AvatarStage({
 			release();
 		};
 		const drawScenery = (timestamp: number) => {
-			travelling = scenes.draw(
-				latest.current,
-				timestamp / 1000,
-				reduced.matches,
-			);
+			scenes.draw(latest.current, timestamp / 1000, reduced.matches);
 		};
 		const draw = (timestamp: number) => {
 			frame = 0;
@@ -638,13 +635,15 @@ export function AvatarStage({
 				document.visibilityState === "hidden"
 			)
 				return;
-			const due = timestamp - previous >= 1000 / 24;
-			// Share the heading and sway of this picture with the figure.
-			const background = due || (travelling && !reduced.matches);
+			const elapsed = timestamp - previous;
+			// A frame up to 2 ms early still counts, and the next one is due a 24th of a second after
+			// this one was: a 60 Hz display then takes turns of two and three frames, not always three.
+			const due = elapsed >= frameMs - 2;
 			const walk = latest.current.scenery === "walk";
-			if (background && walk) drawScenery(timestamp);
+			// Share the heading and sway of this picture with the figure.
+			if (due && walk) drawScenery(timestamp);
 			if (due) {
-				previous = timestamp;
+				previous = elapsed < 2 * frameMs ? previous + frameMs : timestamp;
 				mouth = reduced.matches ? 0 : readAssistantMouth(articulation);
 				// With reduced motion the still model is drawn once; only the ribbons' colour goes on.
 				if (!reduced.matches || stale) {
@@ -674,10 +673,9 @@ export function AvatarStage({
 					}
 				}
 			}
-			// The layers behind move on every frame the display gives; the model keeps its own pace.
-			if (background && !walk) drawScenery(timestamp);
-			if (due || (glowing && !reduced.matches))
-				glowing = drawRibbons(timestamp, mouth);
+			// Every layer behind is drawn with the model, 24 times a second.
+			if (due && !walk) drawScenery(timestamp);
+			if (due) glowing = drawRibbons(timestamp, mouth);
 			// A still model whose light the ribbons changed is drawn once more.
 			if (!reduced.matches || glowing || stale)
 				frame = requestAnimationFrame(draw);

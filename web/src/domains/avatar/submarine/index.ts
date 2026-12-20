@@ -17,8 +17,6 @@ import { figureLight, opticsAt } from "./water";
 
 /** The local time is read again this often; the sky changes far more slowly than that. */
 const clockSeconds = 20;
-const busyFrameSeconds = 1 / 60;
-const frameSeconds = 1 / 30;
 /** How long the light takes to turn to a newly chosen time, and the water to clear or cloud. */
 const turnSeconds = 4;
 
@@ -101,10 +99,6 @@ export function createSubmarine(
 		.catch(() => {
 			if (!disposed) whenLost();
 		});
-	/** Whether the next frames need the display's full rate: under way the view scrolls past. */
-	function busy() {
-		return stageAt(journey.diveAt(time), time).stage !== "surface";
-	}
 	return {
 		resize: size,
 		get lost() {
@@ -116,10 +110,6 @@ export function createSubmarine(
 				time = openingAt(journey.diveAt(0), opening);
 				opening = undefined;
 			}
-			const due = busy() ? busyFrameSeconds : frameSeconds;
-			// A little early still counts: the display's frames are not exactly 1/60 s apart.
-			if (!still && previous !== undefined && seconds - previous < due - 0.003)
-				return true;
 			const step =
 				previous === undefined ? 0 : Math.min(0.25, seconds - previous);
 			previous = seconds;

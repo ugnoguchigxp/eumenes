@@ -218,6 +218,11 @@ async function ribbonFixture(reduced = false) {
 		step: () => act(() => draw?.((time += 1000))),
 		/** The display's next frame, sooner than the model's own pace asks for. */
 		blink: () => act(() => draw?.((time += 8))),
+		/** One second of a 60 Hz display. */
+		second: async () => {
+			for (let frame = 0; frame < 60; frame++)
+				await act(() => draw?.((time += 1000 / 60)));
+		},
 	};
 }
 
@@ -473,10 +478,10 @@ test.each(sceneries)(
 );
 
 test.each(sceneries)(
-	"%s moves on every frame of the display, rests with reduced motion, and is made again after a lost context",
+	"%s is drawn with the model 24 times a second, rests with reduced motion, and is made again after a lost context",
 	async (_, choice) => {
 		const fixture = await ribbonFixture();
-		const { model, element, step, blink } = fixture;
+		const { model, element, step, blink, second } = fixture;
 		const { scene, create } = sceneOf(fixture, choice);
 		scene.render.mockReturnValue(true);
 		render(element(choice));
@@ -484,10 +489,14 @@ test.each(sceneries)(
 		await step();
 		const models = model.render.mock.calls.length;
 		const drawn = scene.render.mock.calls.length;
+		// Taking turns of two and three frames, not always three.
+		await second();
+		expect(model.render).toHaveBeenCalledTimes(models + 24);
+		expect(scene.render).toHaveBeenCalledTimes(drawn + 24);
 		await blink();
 		await blink();
-		expect(model.render).toHaveBeenCalledTimes(models);
-		expect(scene.render).toHaveBeenCalledTimes(drawn + 2);
+		expect(model.render).toHaveBeenCalledTimes(models + 24);
+		expect(scene.render).toHaveBeenCalledTimes(drawn + 24);
 		const state = scene;
 		state.lost = true;
 		await step();
@@ -642,18 +651,21 @@ test("ribbons that have drawn well for a while are forgiven an old loss", async 
 	expect(createRibbonLayer).toHaveBeenCalledTimes(5);
 });
 
-test("the ribbons fly on every frame of the display while the model keeps its own pace, except with reduced motion", async () => {
-	const { model, layer, element, step, blink } = await ribbonFixture();
+test("the ribbons are drawn with the model 24 times a second, and rest with reduced motion", async () => {
+	const { model, layer, element, step, blink, second } = await ribbonFixture();
 	layer.render.mockReturnValue(true);
 	render(element("standard"));
 	await waitFor(() => expect(layer.render).toHaveBeenCalled());
 	await step();
 	const models = model.render.mock.calls.length;
 	const ribbons = layer.render.mock.calls.length;
+	await second();
+	expect(model.render).toHaveBeenCalledTimes(models + 24);
+	expect(layer.render).toHaveBeenCalledTimes(ribbons + 24);
 	await blink();
 	await blink();
-	expect(model.render).toHaveBeenCalledTimes(models);
-	expect(layer.render).toHaveBeenCalledTimes(ribbons + 2);
+	expect(model.render).toHaveBeenCalledTimes(models + 24);
+	expect(layer.render).toHaveBeenCalledTimes(ribbons + 24);
 	cleanup();
 
 	const still = await ribbonFixture(true);

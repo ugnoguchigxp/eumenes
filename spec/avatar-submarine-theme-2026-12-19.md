@@ -163,7 +163,7 @@
 | 色と光 | 灰色を4割混ぜる。発光は明るさの上限を守り、点滅しない |
 | 動きを減らす設定 | 1枚の絵のまま止まる。設定が変わった時点の場面で止まる。動きを減らす設定のまま選んでも、止まった絵が描かれる |
 | 会話との関係 | 会話・音声・感情の判定には触れない。音は出さない（AGENTS.md の可聴出力の規則。効果音も作らない） |
-| 描画 | 海中探索専用の描画領域（不透明）を人物の下に置く。毎秒30回まで（魚群や生き物が近くを動く間は表示の毎フレーム）。画素の密度は1.5倍まで |
+| 描画 | 海中探索専用の描画領域（不透明）を人物の下に置く。人物と同じ毎秒24回（[背景のフレームレート](avatar-backdrop-frame-rate-2026-12-20.md)、2026-12-20）。画素の密度は1.5倍まで |
 | 失敗したとき | WebGL を使えなければ海中探索だけ出ず、人物と会話は続く。描画領域がブラウザーに回収されたときは3回まで作り直す（宇宙旅行と同じ） |
 
 ## 負荷の目安
@@ -216,7 +216,7 @@
 | `parts.ts`・`shapes.ts`・`sight-kit.ts`・`sights.ts`・`sights-city.ts`・`sights-abyss.ts`・`sights-ancient.ts`・`sights-wrecks.ts`・`sights-warship.ts`・`sights-alien.ts`・`wear.ts` | 9つの単位形（箱・円柱・球・半球・円錐・船体・その前後の半分・円盤）と細かい形（`shapes.ts`：塊状サンゴ・溝のある柱・柱頭・礎盤・壺・筒状の海綿・ウミウチワ・イソギンチャク・ウニ・ヒトデ・昆布の葉・球の粒・棒・円盤船体・紡錘形の船体・輪）から8種類の見どころと道中の散らばりを組み立てる。古代都市は `sights-ancient.ts`、遠くから眺める異文明の海底都市は `sights-city.ts`、深海の崖は `sights-abyss.ts`、帆船は `sights-wrecks.ts`、軍艦は `sights-warship.ts`、宇宙船は `sights-alien.ts`。部品の傷み（鋼の錆・木の腐り）は `Part.wear` に持ち、`wear.ts` のシェーダーで描く |
 | `life.ts`・`herd.ts`・`meetings.ts`・`encounters.ts`・`bodies.ts`・`body-specs.ts` | 魚群（群れの動きと船よけ）と漂うクラゲ（`life.ts`）、出会う生き物の予定（`meetings.ts`：種類ごとのすむ深さと窓にいる長さ）と通り道（`encounters.ts`）。体は輪郭を回した管とヒレから作り（`bodies.ts`）、種類ごとの輪郭は `body-specs.ts`、大型の生き物（マンボウ・ジンベエザメ・マンタ・ウミガメ・シュモクザメ・リュウグウノツカイ）は曲線のひれと模様（斑点・継ぎ目・隆起線）まで描く `body-big.ts`。マンタとウミガメは頂点シェーダーでひれを上下させる |
 | `shaders.ts`・`scene.ts`・`scene-layers.ts`・`scene-frame.ts` | 背景（水中・水面・空と海）、地面、部品、生き物、粒（雪・発光・プランクトン・泡・煙）、窓ガラス |
-| `index.ts`・`environment.ts` | テーマの層。three.js を遅延読み込みし、水中では毎秒60回、水上では30回で描く。`environment(choice)` で時刻・行き先・水を受け取る（選択の型と既定値は `environment.ts`） |
+| `index.ts`・`environment.ts` | テーマの層。three.js を遅延読み込みし、ステージが人物と一緒に毎秒24回描く。`environment(choice)` で時刻・行き先・水を受け取る（選択の型と既定値は `environment.ts`） |
 | `SceneryControls.tsx`・`SubmarineControls.tsx`・`SubmarineIcons.tsx`・`TrainControls.tsx` | 右脇のボタンとパネルの共通部品と、海中探索・車窓それぞれの行。見た目のクラス名は `scenery-controls-*` |
 | `web/src/domains/settings/index.tsx` | 保存中の選択を失わない仕組み（`useHeldChoice`）を車窓と海中探索で共有する |
 | `web/src/components/domains/conversation/AvatarStage.tsx` | 背景テーマに海中探索を加え、人物へ光を貸す。テーマの層を作る関数の型を `MakeLayer` にまとめた（関数の行数上限のため） |

@@ -9,7 +9,6 @@ const nightShare = 0.14;
 const tunnelLight = [0.86, 0.66, 0.44];
 /** Switching landscapes fades out over this long, rebuilds, and fades back in. */
 const fadeSeconds = 0.5;
-const frameSeconds = 1 / 60;
 const waitFrameSeconds = 1 / 15;
 
 export type TrainOptions = {
@@ -92,17 +91,17 @@ export function createTrain(
 		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
-			// Displays faster than this gain nothing a passing town needs.
-			// Standing at a platform only clouds move unless rain, snow or drying drops are active.
+			// The stage gives 24 frames a second. Standing at a platform only clouds move
+			// unless rain, snow or drying drops are active.
 			const hasWeather =
 				sky.rain > 0.01 || sky.snow > 0.01 || Boolean(scene?.activeDrops);
-			const due =
-				going || !ride.waiting
-					? frameSeconds
-					: hasWeather
-						? 1 / 30
-						: waitFrameSeconds;
-			if (!still && previous !== undefined && seconds - previous < due)
+			const resting = !going && ride.waiting && !hasWeather;
+			if (
+				!still &&
+				resting &&
+				previous !== undefined &&
+				seconds - previous < waitFrameSeconds
+			)
 				return true;
 			const step = previous === undefined ? 0 : seconds - previous;
 			previous = seconds;

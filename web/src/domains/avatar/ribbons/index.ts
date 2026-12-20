@@ -5,8 +5,6 @@ import type { RibbonStrength } from "./look";
 export { ribbonStrengths, type RibbonStrength } from "./look";
 export type { RibbonInput } from "./motion";
 
-const minFrameSeconds = 1 / 90;
-
 /**
  * Ribbons of light behind the figure. The caller's one drawing loop drives them; null where
  * WebGL is not available.
@@ -16,7 +14,6 @@ export function createRibbons(host: HTMLElement, onLost?: () => void) {
 	if (!layer) return null;
 	const motion = createRibbonMotion();
 	let previous: number | undefined;
-	let moving = false;
 	const light = new Float32Array(4);
 	layer.resize();
 	return {
@@ -28,10 +25,6 @@ export function createRibbons(host: HTMLElement, onLost?: () => void) {
 		light,
 		/** `seconds`: a running clock. Returns whether the ribbons are still changing. */
 		render(seconds: number, input: RibbonInput, strength: RibbonStrength) {
-			// A display faster than about 60 frames a second gets every second frame: nothing is gained
-			// by drawing the same flight more often.
-			if (previous !== undefined && seconds - previous < minFrameSeconds)
-				return moving;
 			const frame = motion.step(
 				previous === undefined ? 0 : seconds - previous,
 				input,
@@ -40,8 +33,7 @@ export function createRibbons(host: HTMLElement, onLost?: () => void) {
 			previous = seconds;
 			light.set(frame.light);
 			layer.draw(frame);
-			moving = frame.moving;
-			return moving;
+			return frame.moving;
 		},
 		dispose: layer.dispose,
 	};

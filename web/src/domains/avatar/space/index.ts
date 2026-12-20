@@ -3,9 +3,6 @@ import type { createModels } from "./models";
 import { systemForView, traffic, type Traffic } from "./traffic";
 import { createVoyage, type SpaceFrame } from "./voyage";
 
-/** While coasting little changes from frame to frame; a jump is drawn as often as the ribbons. */
-const coastFrameSeconds = 1 / 40;
-const jumpFrameSeconds = 1 / 90;
 /** How much of the star's light, and of the tunnel's, falls on the figure; and the tunnel's colour. */
 const starShare = 0.3;
 const tunnelShare = 0.5;
@@ -27,9 +24,7 @@ export function createSpace(
 	const voyage = createVoyage(seed);
 	const light = new Float32Array(8);
 	let previous: number | undefined;
-	let moving = false;
-	let jumping = false;
-	// A resized canvas is empty until it is drawn: the next frame is drawn whatever the pace.
+	// A resized canvas fits the system to its new shape on the next frame.
 	let emptied = true;
 	layer.resize();
 	let disposed = false;
@@ -60,13 +55,6 @@ export function createSpace(
 		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
-			if (
-				!still &&
-				!emptied &&
-				previous !== undefined &&
-				seconds - previous < (jumping ? jumpFrameSeconds : coastFrameSeconds)
-			)
-				return moving;
 			const frame = voyage.step(
 				previous === undefined ? 0 : seconds - previous,
 				still,
@@ -95,9 +83,7 @@ export function createSpace(
 			light[7] = 0;
 			lastFrame = frame;
 			models?.draw(frame, plan);
-			jumping = frame.warp > 0;
-			moving = frame.moving;
-			return moving;
+			return frame.moving;
 		},
 		/** The light the voyage throws on the figure in front of it: r, g, b and an amount (0 to 1). */
 		light,

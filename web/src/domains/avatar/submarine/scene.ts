@@ -137,7 +137,8 @@ function shapeGeometries(): Record<ShapeName, BufferGeometry> {
 export function createSeaScene(canvas: HTMLCanvasElement, seed: number) {
 	const renderer = new WebGLRenderer({
 		canvas,
-		antialias: true,
+		// The post pass smooths the edges in its own target; the canvas only takes full-screen passes.
+		antialias: false,
 		alpha: false,
 		powerPreference: "low-power",
 	});

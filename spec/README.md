@@ -6,6 +6,8 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
+2026-12-20　実装済み（固定試験・消音 Chromium の撮影まで）　[会話背景のGPU負荷とフレームレート](avatar-backdrop-frame-rate-2026-12-20.md)　人物・背景テーマ・光のリボンを同じフレームで毎秒24回描く。AI研究室は部屋で隠れる画素の空・街・雨雪を省き、散歩・車窓・海中は画面のMSAAをやめた。
+
 2026-12-20　実装済み　[AI研究室でのメイドさんの作業と移動](avatar-ai-lab-maid-2026-12-20.md)　ロボットアームとの測定、ホログラムの点検、会話に合わせた歩み寄りと作業再開。
 
 2026-12-20　第2稿・検討用・未実装　[結論に近づける間は、次の検討にすぐ進む](agency-thinking-progress-2026-12-20.md)　回数を区切らずに検討を続ける条件と、言い換えや堂々巡りを見分けて止める条件を整理する。

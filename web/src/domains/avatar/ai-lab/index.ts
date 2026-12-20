@@ -55,7 +55,6 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 		render(seconds: number, still: boolean) {
 			if (!scene || lost) return false;
 			const step = previous === undefined ? 0 : Math.max(0, seconds - previous);
-			if (!still && previous !== undefined && step < 1 / 30) return true;
 			const sky = daylight.frame(seconds, step, still, previous !== undefined);
 			previous = seconds;
 			const dt = still ? 0 : Math.min(0.25, step);

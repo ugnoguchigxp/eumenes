@@ -357,7 +357,8 @@ export type WalkScene = ReturnType<typeof createWalkScene>;
 function setUp(canvas: HTMLCanvasElement) {
 	const renderer = new WebGLRenderer({
 		canvas,
-		antialias: true,
+		// The post pass smooths the edges in its own target; the canvas only takes full-screen passes.
+		antialias: false,
 		alpha: false,
 		powerPreference: "low-power",
 	});
