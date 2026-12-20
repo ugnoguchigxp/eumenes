@@ -1,24 +1,23 @@
 import {
+	AlwaysDepth,
 	Color,
 	DoubleSide,
 	LineSegments,
-	MathUtils,
 	Mesh,
 	PlaneGeometry,
 	Points,
 	Scene,
 	ShaderMaterial,
 	Texture,
-	Vector2,
 	Vector3,
 	WebGLRenderer,
 	type BufferGeometry,
 	type Group,
 	type Material,
 } from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { skyFragment, skyVertex } from "../train/shaders";
+import { skyFragment } from "../train/shaders";
 import { createWeather } from "../train/weather";
+import { parseLabModel } from "./model";
 import { createLabPerformance } from "./performance";
 import { createLabView } from "./view";
 import type { Atmosphere } from "../train/sky";
@@ -30,18 +29,20 @@ import {
 	projectionFragment,
 	projectionVertex,
 	roomFragment,
+	roomMaskFragment,
 	roomVertex,
 } from "./shaders";
 
-async function asset(name: string, signal: AbortSignal) {
-	const response = await fetch(`/ai-lab/${name}`, { signal });
-	if (!response.ok) throw new Error(`AI lab asset unavailable: ${name}`);
+async function asset(url: URL, signal: AbortSignal) {
+	const response = await fetch(url, { signal });
+	if (!response.ok)
+		throw new Error(`AI lab asset unavailable: ${url.pathname}`);
 	return response;
 }
 
 /** The only textures are the two exposures of the same view. Drop a late decode on a theme switch. */
-async function exposure(name: string, signal: AbortSignal) {
-	const blob = await (await asset(name, signal)).blob();
+async function exposure(url: URL, signal: AbortSignal) {
+	const blob = await (await asset(url, signal)).blob();
 	const bitmap = await createImageBitmap(blob, {
 		imageOrientation: "flipY",
 		premultiplyAlpha: "none",
@@ -56,12 +57,13 @@ async function exposure(name: string, signal: AbortSignal) {
 }
 
 export async function loadLab(canvas: HTMLCanvasElement, signal: AbortSignal) {
-	const bytes = asset("outlook.glb", signal).then((r) => r.arrayBuffer());
-	const geometry = bytes.then((data) => new GLTFLoader().parseAsync(data, ""));
+	const modelUrl = new URL("./assets/outlook.glb", import.meta.url);
+	const bytes = asset(modelUrl, signal).then((r) => r.arrayBuffer());
+	const geometry = bytes.then(parseLabModel);
 	const assets = await Promise.allSettled([
 		geometry,
-		exposure("day.webp", signal),
-		exposure("night.webp", signal),
+		exposure(new URL("./assets/day.avif", import.meta.url), signal),
+		exposure(new URL("./assets/night.avif", import.meta.url), signal),
 	] as const);
 	const [model, day, night] = assets;
 	if (
@@ -76,7 +78,7 @@ export async function loadLab(canvas: HTMLCanvasElement, signal: AbortSignal) {
 		throw new Error("AI lab assets unavailable");
 	}
 	try {
-		return createScene(canvas, model.value.scene, day.value, night.value);
+		return createScene(canvas, model.value, day.value, night.value);
 	} catch (error) {
 		day.value.dispose();
 		night.value.dispose();
@@ -87,14 +89,20 @@ export async function loadLab(canvas: HTMLCanvasElement, signal: AbortSignal) {
 function createScene(
 	canvas: HTMLCanvasElement,
 	model: Group,
-	day: Texture,
-	night: Texture,
+	day: Texture<ImageBitmap>,
+	night: Texture<ImageBitmap>,
 ) {
 	const { pitch, tanHalfWidth } = model.userData;
 	const sphere = model.getObjectByName("sphere")!;
 	const arm = model.getObjectByName("arm")!;
 	const work = createLabPerformance();
-	const view = createLabView(pitch);
+	const view = createLabView(
+		pitch,
+		tanHalfWidth,
+		day.image.width / day.image.height,
+	);
+	const restAngle = arm.rotation.y;
+	const phase = sphere.rotation.y;
 	const outside = new Scene();
 	const inside = new Scene();
 	inside.add(sphere, arm);
@@ -102,8 +110,7 @@ function createScene(
 	const uniforms = {
 		uRoomDay: { value: day },
 		uRoomNight: { value: night },
-		uCropUV: { value: new Vector2(1, 1) },
-		uPan: { value: 0 },
+		uCropUV: { value: view.crop },
 		uMeasure: { value: 0 },
 		uTrace: { value: 0 },
 		uDay: { value: 0 },
@@ -137,14 +144,19 @@ function createScene(
 	const quad = new PlaneGeometry(2, 2);
 	const materials = new Set<Material>();
 	const geometries = new Set<BufferGeometry>([quad]);
-	function plane(scene: Scene, vertexShader: string, fragmentShader: string) {
+	function plane(
+		scene: Scene,
+		vertexShader: string,
+		fragmentShader: string,
+		depthTest = false,
+	) {
 		const material = new ShaderMaterial({
 			uniforms,
 			vertexShader,
 			fragmentShader,
 			defines: { STAR_CATALOGUE: 1 },
 			depthWrite: false,
-			depthTest: false,
+			depthTest,
 			transparent: scene === inside,
 		});
 		materials.add(material);
@@ -152,10 +164,20 @@ function createScene(
 		mesh.frustumCulled = false;
 		mesh.renderOrder = -1;
 		scene.add(mesh);
+		return mesh;
 	}
-	plane(outside, skyVertex, skyFragment);
+	// The room hides most of the view: only the windows need the sky, the city and the weather.
+	const roomMask = plane(outside, roomVertex, roomMaskFragment);
+	roomMask.material.colorWrite = false;
+	// Depth is only written while the test is on.
+	roomMask.material.depthTest = true;
+	roomMask.material.depthFunc = AlwaysDepth;
+	roomMask.material.depthWrite = true;
+	roomMask.renderOrder = -2;
+	// After the room's mask and the city, so that only the open windows shade the sky.
+	plane(outside, roomVertex, skyFragment, true).renderOrder = 10;
 	plane(inside, roomVertex, roomFragment);
-	for (const scene of [model, sphere, arm]) {
+	for (const scene of [model.getObjectByName("skyline")!, sphere, arm]) {
 		for (const part of scene.children) {
 			if (!(
 				part instanceof Mesh ||
@@ -205,41 +227,22 @@ function createScene(
 		powerPreference: "low-power",
 	});
 	const weather = createWeather(renderer);
-	// A narrow screen can only show part of the dome. Follow the last steps
-	// beside the desk by cropping the same window in all three passes.
-	function frameRoom(near: number, resized = false) {
-		const aspect = uniforms.uAspect.value;
-		const width = uniforms.uCropUV.value.x;
-		const aisle = Math.min(0.172, Math.max(0, (1.04 - aspect) * 0.36));
-		const desk = Math.min(0.316, (1 - width) * 0.46);
-		const pan = MathUtils.lerp(aisle, desk, near);
-		if (!resized && uniforms.uPan.value === pan) return;
-		uniforms.uPan.value = pan;
-		view.resize(aspect, uniforms.uTanHalf.value, (2 * pan) / width);
-	}
 	return {
 		perform(time: number, engaged: boolean) {
-			const pose = work.step(time, engaged);
-			frameRoom(1 - MathUtils.smoothstep(pose.y, 2.58, 3.92));
-			return { pose, view: view.room };
+			return { pose: work.step(time, engaged), view: view.room };
 		},
 		resize(width: number, height: number, pixels: number) {
 			const w = Math.max(1, width),
 				h = Math.max(1, height);
 			renderer.setPixelRatio(pixels);
 			renderer.setSize(w, h, false);
-			const aspect = w / h;
-			const ratio = aspect / (16 / 9);
-			const tan = tanHalfWidth / Math.max(aspect, 16 / 9);
-			uniforms.uCropUV.value.set(Math.min(1, ratio), Math.min(1, 1 / ratio));
-			uniforms.uAspect.value = aspect;
+			uniforms.uAspect.value = w / h;
+			const tan = view.resize(w / h);
 			uniforms.uTanHalf.value = tan;
-			uniforms.uFocalPx.value = (h * pixels) / (2 * tan);
-			frameRoom(0, true);
+			uniforms.uFocalPx.value = canvas.height / (2 * tan);
 			weather.resize(w, h, pixels);
 		},
 		draw(sky: Atmosphere, clock: number, dt: number, still: boolean) {
-			if (still) frameRoom(0);
 			const u = uniforms;
 			const cloud = sky.cloud * sky.thick;
 			const day = (1 - sky.night) * (1 - 0.53 * cloud);
@@ -274,8 +277,8 @@ function createScene(
 			u.uClock.value = clock;
 			u.uMeasure.value = still ? 0 : work.measure;
 			u.uTrace.value = still ? 0 : work.trace;
-			arm.rotation.y = 0.43 * (1 - u.uMeasure.value);
-			sphere.rotation.y = clock * 0.075;
+			arm.rotation.y = restAngle + 0.43 * (1 - u.uMeasure.value);
+			sphere.rotation.y = phase + clock * 0.075;
 			// The lamps inside the glass also illuminate the falling drops and flakes.
 			const reflected = 0.22 + 0.23 * sky.night;
 			const skyAmbient: Atmosphere["skyAmbient"] = [
@@ -283,6 +286,8 @@ function createScene(
 				sky.skyAmbient[1] + reflected,
 				sky.skyAmbient[2] + reflected,
 			];
+			// Drops on the glass refract the picture around them, the part behind the room included.
+			roomMask.visible = sky.rain <= 0.01 && !weather.activeDrops;
 			weather.render(outside, view.exterior, { ...sky, skyAmbient }, clock, {
 				origin: [0, 0, 0],
 				velocity: [0, 0, 0],

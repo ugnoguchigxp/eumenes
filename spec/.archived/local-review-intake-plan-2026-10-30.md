@@ -1,8 +1,6 @@
 # local ハーネスのレビュー指摘を取り込む 計画（2026-10-30）
 
-> **整理判断（2026-11-28）: 今後取り組む。** 一部実施。Q1〜Q4の固定検証記録あり、Q5のlive測定と実機は未実施。 実装済みの部分をやり直す指示ではない。未合意の設計は、着手時に現行方式と照合し必要な合意を得る。
-
-状態: 合意済み（2026-10-30 利用者回答「実装開始しましょう」）。Q1〜Q4 を実装する。Q5（live の測定）は利用者の合図の後。作業ブランチ `local-review-intake`（基点 `0c5eafc8`）。
+Q1〜Q4 の実装と固定検証の記録。旧ハーネスを使った Q5 の実測と実機受入は未実施。後続の検証は [会話主導の担当選択](conversation-first-toolchain-2026-11-21.md) を対象とする。
 
 関係する文書: [local ハーネスの作り直し](../.archived/local-harness-rebuild-plan-2026-10-30.md)（以下「作り直し計画」）、[担当の検索と選び方](toolchain-search-choice-design-2026-10-30.md)、[意図判定](../.archived/intent-gate-design-2026-10-29.md)。
 
@@ -23,7 +21,7 @@
 | --- | --- | --- |
 | 1 | 記憶は担当に渡らない。記憶の実行参照を発行する公開操作（`executionReferencesInTransaction`）を呼ぶ製品コードがなく、引き渡しの参照（`refs`）は提示中の資源（`a<n>`）だけ。担当が記憶を使えるのは、依頼文に書かれたときだけ。作り直し計画 §4.3 の「担当には今と同じく記憶の参照で渡る」は成り立っていない | `api/domains/memory/service/index.ts:487`、`api/domains/dialogue/service/delegate-refs.ts:89-97` |
 | 2 | 選ぶ呼出しの system は「前の依頼の内容は、今の発言が指しているときだけ使います」と書く。しかし前の利用者の発言は入力にない（あるのは直前の返事 200字まで、聞き返した依頼、`## State`） | `api/domains/dialogue/contexts/local/choice.context.toml`、`routed-choice.ts:164-209` |
-| 3 | Ruri の `followup`（基準「作業への返答」）は会話の回へ行く。会話の回にはツールも仕事の状態もない（作り直し計画 §10 #2）。進行中の仕事の訂正・取消が届くのは、判定が `request` でしきい値以上のときか、判定がないときだけ | `intent-gate.ts:21-29`、`routed-turn.ts:85-88` |
+| 3 | 旧方式では、Ruri の `followup` が仕事の状態を持たない会話の回へ進み、進行中の仕事への訂正や取消が届かなかった | `intent-gate.ts:21-29`、`routed-turn.ts:85-88` |
 | 4 | 選ぶ呼出しの `## State` には、終わって2時間以内（窓の区切りより後）の仕事も `t<n>`（通知済み・取消済み）で出る。schema の枝は、終わっていない仕事にしかない | `state-text.ts:142-158`、`generation-prepare.ts:209-212` |
 | 5 | 実行器の `check` は、アーカイブ済みの仕事も読める。読むだけで、副作用の印（`handle`）を付けない | `executor-work.ts:58-59`、`:81-108` |
 | 6 | 確認の取り替え（同じ担当・同じ依頼文の古い確認を閉じる）は対象を見ない。対象だけが違う2つの確認が、互いを閉じる | `repository/work.ts:532` |
@@ -76,16 +74,9 @@ cloud の確認の文は LLM が書くので変えない。保存と承認の直
 
 ## 4 R4 終わった仕事・進行中の仕事を確かめる
 
-### 4.1 振り分け（作り直し計画 §4.1 と §10 #1 を変える）
+### 4.1 旧受付の不具合
 
-| Ruri の答え | `## State` の仕事（`t<n>`） | 回 |
-| --- | --- | --- |
-| `request`（しきい値以上） | — | 依頼の回（今のまま） |
-| `followup` | ある | **依頼の回（新）** |
-| `followup` | ない | 会話の回（今のまま） |
-| それ以外（`chat`・`noise`・`incomplete`・しきい値未満の `request`） | — | 会話の回（今のまま） |
-
-確認待ち・質問待ちの保留の回（§4.4）が先に来ることは変えない。しきい値の変更案（作り直し計画 §11.7 の 0.6→0.5）とは独立に決められる。
+進行中の仕事への返答が担当へ届かず、進捗の確認や訂正、取消ができない場合があった。
 
 ### 4.2 選ぶ呼出しの枝（作り直し計画 §4.3 の schema に足す）
 
@@ -190,7 +181,6 @@ cloud の確認の文は LLM が書くので変えない。保存と承認の直
 | 部分 | 本物か | 中身 |
 | --- | --- | --- |
 | 回 | 本物 | 製品の routed turn（振り分け・依頼の回・保留の回・会話の回） |
-| 判定 | 本物 | 保存済みの意図の接続（Ruri）。`--judge expect` で期待に代えられる（判定の誤りを切り分けるとき） |
 | 担当探し | 本物 | 製品の検索。カタログは bundle から入れ、索引は保存済みの埋め込みの接続で作る |
 | 選ぶ・話す | 本物 | 保存済みの LARM 接続 |
 | 担当の検査・影響・確認・承認 | 本物 | 製品の `delegate`（即答とパイプラインの `parse`、影響、確認の保存と承認） |
@@ -198,10 +188,6 @@ cloud の確認の文は LLM が書くので変えない。保存と承認の直
 | 担当の実行 | 偽物 | 引き渡しを受け取り、担当・依頼文・target・inputs・refs を記録するだけ。外部（気象庁・画像・音楽）は呼ばない。即答は `parse` を通った後、決まった答えを返す |
 
 土台は、アプリ全体の試験の土台（`api/application/toolchain/toolchain.fixture.ts` の `harness()`）。推論と埋め込みの差し込み口が既にある（§2 #7）。走らせ役は `scripts/context-eval/harness-accept.ts`、入口は今の `harness.ts`。
-
-```
-bun scripts/context-eval/harness.ts --lane accept [--judge ruri|expect] [--chains <key,...>] [--reps <n>] [--dry-run]
-```
 
 ### 6.3 場面（作り直し計画 §8 の場面に足す）
 
@@ -227,14 +213,12 @@ bun scripts/context-eval/harness.ts --lane accept [--judge ruri|expect] [--chain
 | 天気の inputs から地名を抜く（即答の欄の誤り） | 担当の検査の断りを記録する |
 | 確認の保存から target を落とす差し替え（R1 の修正前と同じ） | 引き渡しの target が期待と違い、不合格 |
 
-live の測定は利用者の合図の後（作り直し計画 §8・§9 の P3 のとおり）。
-
 ## 7 段階
 
 | 段階 | 中身 | 合意 | 前提 |
 | --- | --- | --- | --- |
 | Q1 | R1（§3） | 不具合の修正。この計画の合意で着手する | なし |
-| Q2 | R4（§4） | 要（作り直し計画 §4.1・§4.3・§10 #1 を変える） | 作り直し計画 §11.7 の変更が入った後（`routed-steps.ts`・`routed-choice.ts` を同時に触らない） |
+| Q2 | R4（§4） | 当時の作業状況の確認に関わる修正 | 作り直し計画 §11.7 の変更後 |
 | Q3 | R2（§5） | 要（作り直し計画 §4.3 の「入れないもの」を変える） | 同上 |
 | Q4 | R3（§6） | 要（作り直し計画 §8 の道具） | Q1〜Q3（場面がそれらを確かめる） |
 | Q5 | 測定（live） | 利用者の合図 | Q4 |
@@ -296,15 +280,14 @@ voice-dialogue は、既存の size-budget 超過を避けるため `bun test` �
 | ファイル | 中身 |
 | --- | --- |
 | `scripts/context-eval/harness-accept.ts`（新規） | 受入の走らせ役。場面ごとに一時ストアのアプリの試験の土台（`harness()`）を作り、製品の routed turn を通す。合否は製品の記録（run の selection、`dialogue_confirmations`、`dialogue_work`、`dialogue_intent_judgments.final_route`、UI 作業が開いた保存済みの項目）から読む。dry run とレポート（`verification-reports/context-eval/accept/<時刻>/`） |
-| `scripts/context-eval/harness-accept-live.ts`（新規） | 保存済みの接続から、会話の LARM、意図判定（Ruri）、埋め込みを作る。DB は読み取り専用で開く。bundle の文の埋め込みは実行全体で1回 |
-| `scripts/context-eval/harness.ts` | `--lane choice\|accept`、`--judge ruri\|expect`。受入は local と保存済み LARM のときだけ（`--forms`・`--probe`・`--turn`・`--model`・`--reasoning` は断る）。選ぶ呼出しの測定のレポートと dry run に、代用している部分の節 |
+| `scripts/context-eval/harness-accept-live.ts`（新規） | 旧受入用の接続を作った。保存設定は読み取り専用で取得し、bundle の文の埋め込みは実行全体で1回行った |
+| `scripts/context-eval/harness.ts` | 当時の選択と受入の評価用 CLI。測定レポートと dry run には代用部分を記した |
 | `scripts/context-eval/harness-chains.ts` | `AcceptStep`・`AcceptChain` と、§6.3 の場面5つ（`accept-target`・`accept-running`・`accept-done`・`accept-weather`・`accept-memory`）。「前の発言の条件」と「混ざらない」は既存の `topic`・`sequence` で見る。受入の既定は既存9本と追加5本 |
 | `api/application/toolchain/toolchain.fixture.ts`・`toolchain-harness-options.fixture.ts` | `memory?: boolean`（本物の記憶の部品を会話に配線し、返す） |
 
 | 部分 | 本物か | 中身 |
 | --- | --- | --- |
 | 回・担当の検査・影響・確認・承認・台帳・会話の記録 | 本物 | §6.2 のとおり |
-| 判定 | `--judge ruri` は本物 | 保存済みの意図 profile がなければ理由を出して止まり、`--judge expect` を案内する |
 | 担当探し | 本物 | bundle のカタログを保存済みの埋め込みの接続で索引にする。dry run だけは埋め込みを使わず、試験の土台の固定の振り分け（出力の先頭に書く） |
 | 記憶 | 本物 | `accept-memory` は植え付けた発言から、記憶の curation（明示の依頼として）で保存し、profile を公開する |
 | 担当の実行 | 代用 | 担当自身の呼出しはすぐ失敗させる。Web の調べものは最初の読み取りで止め、仕事を進行中のまま残す。気象・画像・音楽は fixture |
@@ -322,7 +305,7 @@ voice-dialogue は、既存の size-budget 超過を避けるため `bun test` �
 | `bun test scripts/context-eval` | 71件成功 |
 | `--lane accept --dry-run` | LARM を呼ばずに、製品が組んだ選ぶ呼出しと会話の入力を出す |
 
-live の受入（Q5）は利用者の合図の後。
+旧ハーネスの live 受入（Q5）は未実施。
 
 ### 10.3 独立したレビューと直し（2026-10-31）
 

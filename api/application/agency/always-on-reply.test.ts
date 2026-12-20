@@ -473,8 +473,14 @@ test("a reply to a notice keeps four tool calls and offers no question; a failed
 				maxToolCalls: 0,
 			}),
 		).rejects.toThrow("chat_failed");
-		await f.advance(1000);
-		await waitFor(() => f.requests.length > before);
+		// Let the host register the wakeup before dispatching the due timers.
+		await settle();
+		expect(f.host.status("ao").agenda?.nextPlanAt).toBe(f.now);
+		await f.advance(0);
+		await waitFor(() => f.requests.length === before + 1);
+		expect(
+			JSON.parse(f.requests[before]!.prompt.split("\n")[0]!).nothingToSay,
+		).toBeUndefined();
 	} finally {
 		await f.close();
 	}

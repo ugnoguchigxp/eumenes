@@ -61,7 +61,7 @@ export function createLocomotion(
 	 * upper body, and the rest, which fades out as we set off. */
 	const following = new Map<
 		AnimationAction,
-		{ upper?: AnimationAction; rest?: AnimationAction }
+		{ gesture: boolean; upper?: AnimationAction; rest?: AnimationAction }
 	>();
 	let cycle = 0;
 	let jog = 0;
@@ -70,9 +70,10 @@ export function createLocomotion(
 		action: AnimationAction,
 		part: AnimationAction | undefined,
 		share: number,
+		influence = action.weight,
 	) => {
 		if (!part) return;
-		const weight = action.isScheduled() ? action.weight * share : 0;
+		const weight = action.isScheduled() ? influence * share : 0;
 		if (!weight) {
 			if (part.isScheduled()) part.stop();
 			return;
@@ -100,10 +101,9 @@ export function createLocomotion(
 			const gesture = clip.name !== neutral;
 			const action = part(clip, clip.tracks.filter(face));
 			following.set(action, {
-				upper: gesture
-					? tracks((t) => !face(t) && torso(t), "_upper")
-					: undefined,
-				rest: tracks((t) => !face(t) && (!gesture || !torso(t)), "_standing"),
+				gesture,
+				upper: tracks((t) => !face(t) && torso(t), "_upper"),
+				rest: tracks((t) => !face(t) && !torso(t), "_standing"),
 			});
 			return action;
 		},
@@ -126,9 +126,20 @@ export function createLocomotion(
 				);
 			}
 			running = amount * jog;
-			for (const [action, { upper, rest }] of following) {
-				follow(action, upper, (1 - running) * conversation);
-				follow(action, rest, (1 - amount) * conversation);
+			for (const [action, { gesture, upper, rest }] of following) {
+				if (lab) {
+					// At the desk keep both feet planted and the skirt still.
+					// Leave room for the monitor by bringing the hands closer.
+					const reach = 0.68;
+					const hands = gesture
+						? action.weight * reach
+						: 1 - (1 - idle) * reach;
+					follow(action, upper, conversation, hands);
+					follow(action, rest, conversation, gesture ? 0 : 1);
+				} else {
+					follow(action, upper, gesture ? 1 - running : 1 - amount);
+					follow(action, rest, 1 - amount);
+				}
 			}
 			// The upper bodies add up to one: the gestures' share the run takes
 			// over goes to the run, on top of its share of the idle.

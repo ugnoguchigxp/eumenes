@@ -31,6 +31,7 @@ type Review = {
 /** All three stages are transient. Only a live user turn opens an opportunity. */
 export type FollowUps = {
 	source?: string;
+	digOnly?: boolean;
 	request?: FollowUp;
 	pending?: Review;
 	reviewing?: Review;
@@ -79,14 +80,38 @@ function current(
 	);
 }
 
-export function planningClock(c: AgendaScope) {
+/** Step, timer and status must all present the same clock. The SDK latches an
+ * elapsed periodicPlanAt even during a step that can only serve a promise. */
+export function planningClock(
+	c: AgendaScope,
+	at: number,
+	host: {
+		busy: boolean;
+		promisedOnly?: boolean;
+		speechStopped?: boolean;
+		requestsOnly?: boolean;
+	},
+) {
 	const r = c.follow.pending;
-	const periodicPlanAt = c.thinking.nextAt;
-	return r &&
+	const immediate =
+		c.thinking.note?.pending &&
+		!host.busy &&
+		!host.promisedOnly &&
+		c.backoffUntil <= at &&
+		(c.agent.view().quiet.allUntil ?? 0) <= at;
+	const periodicPlanAt = immediate ? at : c.thinking.nextAt;
+	const reviewAt =
+		r &&
 		r.generation === c.generation &&
 		(r.request.kind !== "time" || c.visible())
-		? { periodicPlanAt, reviewAt: r.at }
-		: { periodicPlanAt };
+			? r.at
+			: undefined;
+	return {
+		...host,
+		periodicPlanAt,
+		allowDig: !!immediate && (reviewAt === undefined || reviewAt > at),
+		...(reviewAt === undefined ? {} : { reviewAt }),
+	};
 }
 
 /** Called before a step. Remove expired evidence before it can reach the model. */
@@ -124,9 +149,12 @@ export function reviewInstructions(
 	if (!f.source && !f.pending) return;
 	const data: {
 		refusedLastDig?: unknown;
+		nothingToSay?: boolean;
 		conversation: { id: string; who: string }[];
 		user: { plans?: { id: string }[] };
 	} = JSON.parse(prompt);
+	if (f.digOnly && (!data.nothingToSay || !c.thinking.note?.pending))
+		delete f.source;
 	if (data.refusedLastDig) return;
 	const last = data.conversation.findLast((s) => s.who === "user")?.id;
 	if (
@@ -199,13 +227,11 @@ export function trackReview(
 	if (generation !== c.generation) return;
 	// Only the initial plan and its immediate dig may reserve the same user turn.
 	// An overdue idle clock says nothing about whether the turn is new.
-	if (
-		f.source &&
-		!f.request &&
-		out.plan?.call.code === "applied" &&
-		(out.plan.trigger !== "scheduled" || c.agent.nextPlanAt(out.at) !== out.at)
-	)
-		delete f.source;
+	if (f.source && !f.request && out.plan?.call.code === "applied") {
+		if (out.plan.trigger === "scheduled" && c.thinking.candidate?.next)
+			f.digOnly = true;
+		else delete f.source;
+	}
 	if (
 		out.plan?.added.length ||
 		out.plan?.dropped.length ||
@@ -253,7 +279,7 @@ export function commitReview(
 		return;
 	delete f.source;
 	if (request.kind === "time" && !c.visible()) return;
-	if (c.agent.nextPlanAt(now, { busy: false, ...planningClock(c) }) === null)
+	if (c.agent.nextPlanAt(now, planningClock(c, now, { busy: false })) === null)
 		return;
 	const state = deps.store.readSnapshot((db) => {
 		const input = referencedInput(

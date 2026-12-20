@@ -2,7 +2,7 @@ import { drawingRatio } from "../pixels";
 import { createSceneryClock } from "../scenery-clock";
 import type { LabScene } from "./scene";
 
-/** The viewer stays seated at the desk. The stage owns the only frame loop. */
+/** The camera stays centred on the hologram. The stage owns the only frame loop. */
 export function createAiLab(host: HTMLElement, wake?: () => void) {
 	const canvas = document.createElement("canvas");
 	canvas.className = "avatar-ai-lab";

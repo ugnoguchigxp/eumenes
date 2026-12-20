@@ -296,7 +296,7 @@ export function createGlbMotion(
 					}
 				}
 			}
-			// The studio faces the lens. In the lab follow the seated visitor
+			// The studio faces the lens. In the lab follow the camera
 			// with the head and lean gently from the waist at the desk.
 			const glance = lab?.gaze ?? (view?.focusCamera !== false ? -yaw : 0);
 			if (glance || lab?.tilt) {
@@ -310,7 +310,17 @@ export function createGlbMotion(
 						turn.setFromAxisAngle(axis, glance / facingJoints.length);
 						bone.quaternion.premultiply(turn);
 					}
-					if (lab?.tilt) bone.rotateX(lab.tilt / joints.length);
+					if (lab?.tilt) {
+						// The waist brings her shoulders over the table. Counter
+						// the bend at the neck to keep her eyes level with the camera.
+						const share =
+							bone.name === "Spine_JNT"
+								? 1
+								: bone.name === "Chest_JNT"
+									? 0.5
+									: -0.75;
+						bone.rotateX(lab.tilt * share);
+					}
 				}
 			}
 			companion.apply(time, dt, motion, speaking, !!held?.action.isRunning());

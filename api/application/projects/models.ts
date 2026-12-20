@@ -22,7 +22,10 @@ import type { projectRunners } from "./runner";
 
 export type ProjectControl = Pick<
 	InferenceService,
-	"captureUserControlInTransaction" | "executeControl" | "acceptInTransaction"
+	| "captureUserControlInTransaction"
+	| "executeControl"
+	| "acceptInTransaction"
+	| "releaseTaskSession"
 >;
 
 export function copyProjectDirectoryForPlan(
@@ -77,6 +80,7 @@ function control(store: SqliteStore, inference: ProjectControl) {
 				subject: `projects:intent-${crypto.randomUUID()}`,
 				deadline: Date.now() + 60_000,
 				maxOutputTokens: 700,
+				route: "conversation",
 			}),
 		);
 		const receipt = await inference.executeControl(

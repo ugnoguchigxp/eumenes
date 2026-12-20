@@ -2,17 +2,15 @@
 
 > **整理判断（2026-11-28）: やらない。** 会話の前に独立Routerを置くLARM向け依頼は送信・再開しない。2026-11-21に通常会話の自動Routerを撤去し会話主導の担当選択へ変更した記録がある。 この判断は旧案の扱いであり、製品コードの変更や新方式の実装を意味しない。
 
-以下を LARM 担当者または LARM 側の実装エージェントへ渡してください。Eumenes 側の設計は [担当の振り分けの作り直し](toolchain-router-redesign-2026-11-01.md)、添付は [criteria の一覧](../assets/router-criteria-2026-11-01.json)（Eumenes の今の担当の説明文。LARM 側へは中身を渡してください）。Eumenes からの設定変更・再配備は行っていません。
+当時の検討資料は [担当の振り分けの作り直し](toolchain-router-redesign-2026-11-01.md) と [criteria の一覧](../assets/router-criteria-2026-11-01.json)。
 
 ---
 
-Eumenes は常駐の会話エージェントです。利用者の発言ごとに、その発言を「会話として返事をする」か、「担当（サブエージェント）に仕事を渡す」か、「進行中の仕事の確認・訂正・取消、確認待ちへの答え」かに振り分けています。この振り分けの判断を、LARM の `system-one`（今 Eumenes が Ruri の意図判定で使っている判断の口）に置きたいので、Router の profile を作ってください。モデルの選定・実行・学習は LARM 側で行い、Eumenes はモデルを持たずに `system-one` の口で呼ぶだけにします。
-
-## 1 今の振り分けと、その問題（Eumenes 側の記録）
+## 1 当時の振り分けと測定結果
 
 | 段 | 今の中身 | 所要時間（実測） |
 | --- | --- | --- |
-| 意図判定 | LARM の Ruri（`system-one`、5分類）。`request` の確率が 0.6 以上なら依頼として扱う | p50 30 ms、p95 125 ms（95回、10-29〜11-01） |
+| 意図判定 | 当時は LARM の Ruri（`system-one`、5分類）が使われていた | p50 30 ms、p95 125 ms（95回、10-29〜11-01） |
 | 担当の検索 | LARM の embedding で発言を埋め込み、担当の説明文との内積で上位を集める | p50 89 ms、p90 1.29 s |
 | 選ぶ | 会話の LLM（LARM）に、候補の一覧と JSON schema を渡して1つ選ばせる | 中央値 45.3 s、p90 68.0 s。26回中9回が考える分で出力の上限（4096 token）に届いて切れた |
 
@@ -27,8 +25,8 @@ Eumenes は常駐の会話エージェントです。利用者の発言ごとに
 | provider | `system-one` |
 | capability | `decision.system-one` |
 | protocol | `larm.system-one.v1`。下の追加（呼出しごとの criteria、`previous_user`、`scores`、`extract`）が v1 に入れられなければ、新しい protocol 名を決めて catalog に出してください |
-| 見つけ方 | 今の意図判定と同じ（`GET /v3/agent-profiles?profile=<profile>` → `POST /v1/agent-connections`（`providers: ["system-one"]`）→ claim の `endpoint`・credential・model）。Eumenes は profile 名を設定に保存し、model の名前はコードにも設定にも持ちません |
-| 既存への影響 | 今の意図判定の profile と、表情・声色の判定の profile の要求・応答・モデルは変えないでください |
+| 見つけ方 | `GET /v3/agent-profiles?profile=<profile>` → `POST /v1/agent-connections`（`providers: ["system-one"]`）→ claim の `endpoint`・credential・model |
+| 既存への影響 | 表情・声色判定の互換性 |
 
 ### 2.2 1回目の呼出し: 振り分け（choice）
 
@@ -130,7 +128,7 @@ Eumenes は常駐の会話エージェントです。利用者の発言ごとに
 | --- | --- | --- | --- | --- |
 | 1 | LiquidAI/d1-2B（2026-10-27 公開、LFM Open License v1.0） | 生成しない判断モデル。候補の説明を並べた入力を1回の forward で選ぶ | llama.cpp（GGUF Q8_0 1.85 GB、`/v1/systemone`、build b11960 以上） | 学習なしで、会話を含めた候補全体から1回で選べる見込みがある唯一の候補 |
 | 2 | hotchpotch/japanese-reranker-xsmall-v2（MIT、36.8M） | CrossEncoder | ONNX Runtime の CPU（int8 を公式に同梱） | 軽い。学習しやすい |
-| 3 | cl-nagoya/ruri-v3-reranker-310m（Apache-2.0、315M） | CrossEncoder | ONNX（int8 は変換が要る。今の Ruri と同じ形） | 公開の日本語の比較表で最上位 |
+| 3 | cl-nagoya/ruri-v3-reranker-310m（Apache-2.0、315M） | CrossEncoder | ONNX（int8 は変換が要る） | 当時の比較候補 |
 | 4 | Qwen/Qwen3-Reranker-0.6B（Apache-2.0） | decoder 型 reranker | llama.cpp `--rerank` | 比べるためだけ。日本語の公開値なし |
 
 CrossEncoder で `choice` を作る場合は、`state` を1つの query にし、criteria の説明を passage にして組ごとに採点し、sigmoid を `scores`、温度付きの softmax を `probabilities` にしてください。
@@ -173,7 +171,7 @@ Eumenes は、利用者が正解を付けた評価データを JSONL で渡し�
 | 1 | §2.2 の要求・応答の形が通る。criteria 128件まで、名前と順を保つ、`probabilities` の合計が 1、送った criteria がすべて応答にある、黙って落とさない |
 | 2 | 1回目の呼出しの CPU の warm P95 が N=40 で 1.0 s 以下（1.5 s までは可）、N=64 で 2.0 s 以下。N=128 の値も報告 |
 | 3 | 1回目の呼出しを流している間の会話の LLM の token/s の低下が 5% 以下 |
-| 4 | 今の意図判定・表情判定の要求に対する応答が変わらない |
+| 4 | 表情・声色判定の互換性 |
 | 5 | `extract` は、扱えれば schema に合う値と発言にない値の `null`、扱えなければ 400 `unsupported_question_type` |
 
 ## 6 報告してほしいこと
@@ -186,6 +184,5 @@ Eumenes は、利用者が正解を付けた評価データを JSONL で渡し�
 ## 7 制約
 
 - 調査と測定は評価用の process で行い、設定変更・再配備・Provider の再起動は担当者の承認を得てから行ってください。
-- 今の意図判定・表情判定の profile とモデルは変えないでください。
 - Eumenes 側のコード・設定は変えないでください（Eumenes の実装は別に行います）。
 - モデルの名前を Eumenes に設定させる形にしないでください（claim の model で返す）。

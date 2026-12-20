@@ -20,12 +20,11 @@ eumenes://<kind>/<id>[?action=open|play|read]
 
 | 読み手 | 見せ方 |
 | --- | --- |
-| 会話エージェント（Router の選択） | 番号 `a<n>` だけ（`## State` の提示中・共有中の行）。URI と ID は見せない。担当への引継ぎは State に出た `a<n>` を最大8件 `refs` に付ける |
-| agency | 見せない。担当の作った物は、作業を鍵にした `a<n>` で台帳に入り、作業報告の発言に資源チップとして付く（[assignments.md](assignments.md)） |
+| 会話エージェント | `## State` の提示中・共有中の行に資料名と参照番号 `a<n>` が入る。担当への引継ぎでは、State に出た `a<n>` を最大8件 `delegate` の `refs` に付ける |
 | サブエージェント | `RESOURCES` 区画に URI・種類・表示名・要約。ホストが付ける `resource.read`（一時ファイルの文書は `offset` で続き）で読み、`scratch.write` で一時ファイルに書き出し、作ったものを `finish.links` に書く |
-
-台帳の登録元には `work`（担当が作った）・`viewed`（画面に表示中だった）・`attached`（利用者の添付・長い貼り付け、2026-11-07）がある。持ち主のない内容は kind `scratch` の[一時ファイル](scratch.md)になる。
 | Web | URI（吹き出しのチップ、Markdown の `eumenes://` リンク、画面への指示） |
+
+台帳の登録元には `work`（担当が作った）・`viewed`（画面に表示中だった）・`attached`（利用者の添付・長い貼り付け、2026-11-07）がある。担当の成果物は台帳の番号で参照でき、作業報告の発言に資源チップとして付く。持ち主のない内容は kind `scratch` の一時ファイルになる。[担当への依頼と結果の報告](assignments.md)、[一時ファイル](scratch.md)
 
 ## 種類を足す
 

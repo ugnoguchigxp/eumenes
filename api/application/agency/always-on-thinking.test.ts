@@ -232,7 +232,9 @@ test("a speech pause with a concrete proposal stays silent until re-evaluation",
 			},
 		]);
 		await pass(1199999);
-		expect(calls.length).toBeGreaterThan(4);
+		// One initial check and three regular checks. No idle dig while speech is quiet.
+		expect(calls).toHaveLength(4);
+		expect(calls.some((call) => call.nothingToSay)).toBe(false);
 		expect(lines()).toHaveLength(0);
 		expect(f.calls("compose")).toHaveLength(0);
 		await pass(1);

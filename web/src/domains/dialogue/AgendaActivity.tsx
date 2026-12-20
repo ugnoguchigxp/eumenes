@@ -23,11 +23,12 @@ export function AgendaActivity({ agenda }: { agenda?: Status["agenda"] }) {
 				{pausedUntil !== null && ` · ${time.format(pausedUntil)}に再開`}
 			</p>
 		);
-	if (pausedBy || !lastPlan) return null;
+	if (pausedBy || (!lastPlan && !agenda.thinking)) return null;
 	return (
 		<p className="agency-thought" data-kind="activity">
-			自発思考 {time.format(lastPlan.at)} · {outcome[lastPlan.result]}
-			{nextPlanAt !== null && ` · 次回 ${time.format(nextPlanAt)}`}
+			{agenda.thinking || !lastPlan
+				? "自発思考 · 検討中"
+				: `自発思考 ${time.format(lastPlan.at)} · ${outcome[lastPlan.result]}${nextPlanAt === null ? "" : ` · 次回 ${time.format(nextPlanAt)}`}`}
 			{(agenda.speechStopped || speechQuietUntil !== null) && " · 発話を休止中"}
 		</p>
 	);

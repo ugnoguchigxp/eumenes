@@ -4,9 +4,12 @@ import type {
 	ConversationAgentPort,
 	AgentMessage,
 } from "../../domains/dialogue/contracts";
+import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { systemContext } from "../../infrastructure/system-context";
 import type { ProjectControl } from "./models";
+
+const log = getLogger("projects");
 
 export type Read = (
 	messages: AgentMessage[],
@@ -14,6 +17,7 @@ export type Read = (
 	signal: AbortSignal,
 	maxOutputTokens?: number,
 ) => Promise<unknown>;
+export type WithRead = <T>(use: (read: Read) => Promise<T>) => Promise<T>;
 
 export const agent: ConversationAgentPort = {
 	system: () => ({
@@ -29,41 +33,61 @@ export const agent: ConversationAgentPort = {
 export function independentReader(
 	store: SqliteStore,
 	inference: ProjectControl,
-): Read {
-	// A trial reuses one independent connection. Each request still needs its own receipt.
-	const agentId = `projects-consult:${crypto.randomUUID()}`;
-	return async (messages, outputSchema, signal, maxOutputTokens = 4096) => {
-		const id = crypto.randomUUID();
-		const requestId = await store.write((db) => {
-			signal.throwIfAborted();
-			return inference.captureUserControlInTransaction(db, {
-				subject: `projects:consult-${id}`,
-				deadline: Date.now() + 120_000,
-				attemptMs: 120_000,
-				maxOutputTokens,
-				structuredOutput: true,
-			});
-		});
-		const receipt = await inference.executeControl(
-			requestId,
+): WithRead {
+	return async (use) => {
+		// Reuse the independent connection for this consultation only.
+		const agentId = `projects-consult:${crypto.randomUUID()}`;
+		let used = false;
+		const read: Read = async (
 			messages,
+			outputSchema,
 			signal,
-			undefined,
-			{
-				independent: true,
-				sessionRole: "auxiliary",
-				agentSession: {
-					conversationId: null,
-					agentId,
+			maxOutputTokens = 4096,
+		) => {
+			const id = crypto.randomUUID();
+			const requestId = await store.write((db) => {
+				signal.throwIfAborted();
+				return inference.captureUserControlInTransaction(db, {
+					subject: `projects:consult-${id}`,
+					deadline: Date.now() + 120_000,
+					attemptMs: 120_000,
+					maxOutputTokens,
+					structuredOutput: true,
+					route: "conversation",
+				});
+			});
+			used = true;
+			const receipt = await inference.executeControl(
+				requestId,
+				messages,
+				signal,
+				undefined,
+				{
+					independent: true,
+					sessionRole: "auxiliary",
+					agentSession: {
+						conversationId: null,
+						agentId,
+					},
+					outputSchema,
 				},
-				outputSchema,
-			},
-		);
-		const accepted = await store.write((db) => {
-			signal.throwIfAborted();
-			return inference.acceptInTransaction(db, receipt);
-		});
-		if (!accepted) throw new Error("project_model_receipt_invalid");
-		return receipt.value;
+			);
+			const accepted = await store.write((db) => {
+				signal.throwIfAborted();
+				return inference.acceptInTransaction(db, receipt);
+			});
+			if (!accepted) throw new Error("project_model_receipt_invalid");
+			return receipt.value;
+		};
+		try {
+			return await use(read);
+		} finally {
+			if (used)
+				await inference
+					.releaseTaskSession(agentId)
+					.catch((error) =>
+						log.warn("projects.consultation_session_release_failed", {}, error),
+					);
+		}
 	};
 }

@@ -6,6 +6,7 @@ import {
 import { reviewInstructions, type FollowUps } from "./always-on-follow-up";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../infrastructure/system-context";
+import { recordVersion } from "./always-on-thinking-evidence";
 import {
 	composeSchema,
 	createAgendaAgent,
@@ -491,12 +492,18 @@ export function createAgendaScope(input: {
 				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
 				screenWork ? `画面で進行中の作業（データ）\n${screenWork}` : "",
 			].filter(Boolean);
-			const review = Object.is(request.schema, planSchema)
+			const planning = Object.is(request.schema, planSchema);
+			if (planning) {
+				const starting = !c.thinking.running && !c.thinking.note?.pending;
+				c.thinking.running = true;
+				if (starting) c.thoughtsChanged();
+			}
+			const review = planning
 				? reviewInstructions(c, request.prompt, now())
 				: undefined;
 			const prompt = review?.prompt ?? request.prompt;
-			const note = Object.is(request.schema, planSchema)
-				? planningNote(c, prompt, evidence)
+			const note = planning
+				? planningNote(deps, c, prompt, screenWork, understanding)
 				: undefined;
 			const system = [
 				request.system,
@@ -586,7 +593,11 @@ export function createAgendaScope(input: {
 			}
 			return known;
 		},
-		records: (call) => recordsFor(deps, call, userWordsOf(c)),
+		records: (call) => {
+			const records = recordsFor(deps, call, userWordsOf(c));
+			if (call.purpose === "plan") c.thinking.records = recordVersion(records);
+			return records;
+		},
 		marks: () => marksFor(deps, c),
 		notes: () => c.notes.map(noteRef),
 		isNoteCurrent: ({ id }) =>

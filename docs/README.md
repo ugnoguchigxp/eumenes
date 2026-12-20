@@ -35,12 +35,13 @@
 | 文書 | 内容 |
 | --- | --- |
 | [toolchain.md](toolchain.md) | 会話からのツールチェーン(capabilities・tool-runtime・agent-runtime・toolchain-history) |
+| [会話前の Ruri 意図判定の廃止記録](../spec/.archived/intent-gate-design-2026-10-29.md) | 2026-11-05に旧意図判定を撤去。後続の独立 Router は2026-11-21に撤去 |
 | [kakudo.md](kakudo.md) | 差分のテスト計画・開発工数・p95試算を会話から使う |
 | [toolchain-extension.md](toolchain-extension.md) | 追加の種類ごとの変更箇所・最小登録例・revision更新・登録漏れの確認手順 |
 | [toolchain-extension-verification.md](toolchain-extension-verification.md) | ツールチェーン追加の段階別検証・停止条件と2026年10月11日の基準記録 |
 | [web-research.md](web-research.md) | llm-fetch による Web 取得、保存と期限、検索地域 |
 | [Web検索 実装目標](../spec/.archived/web-search-target-2026-10-11.md) | Web検索経路の目標仕様と現行との差分(計画) |
-| [ツールチェーン設計](../spec/.archived/toolchain-set-routing-design-2026-10-12.md) | 定形セット・候補検索・選択の記録・手順キャッシュの設計 |
+| [ツールチェーンの旧設計](../spec/.archived/toolchain-set-routing-design-2026-10-12.md) | 2026-10-12時点の定形セット・候補検索・選択の記録・手順キャッシュ |
 
 ## 委任タスクとコーディング
 
@@ -51,13 +52,13 @@
 | [kanban.md](kanban.md) | タスクボードの廃止範囲と保存済みの作業記録 |
 | [terminals.md](terminals.md) | Claude Code 画面と会話からの直接依頼 |
 
-## 判断モデル・態度判定
+## 発話態度判定とベンチマーク
 
 | 文書 | 内容 |
 | --- | --- |
 | [decision-benchmark.md](decision-benchmark.md) | 判断モデルのベンチマーク(Python Script) |
-| [ruri-collection.md](ruri-collection.md) | Ruri 発話態度判定の収集・レビュー・export |
-| [ruri-verification.md](ruri-verification.md) | Ruri 互換・収集機能の検証記録 |
+| [ruri-collection.md](ruri-collection.md) | System One による発話態度判定の収集・レビュー・export |
+| [ruri-verification.md](ruri-verification.md) | 発話態度判定の Ruri 互換と収集機能の検証記録（2026-10） |
 
 ## 制作・観測・UI
 

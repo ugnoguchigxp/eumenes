@@ -316,8 +316,8 @@ export interface InferencePort {
 			maxOutputTokens: number;
 			/** The host's bounded attempt limit, instead of the transport's default. */
 			attemptMs?: number;
-			/** Subagents without a dialogue parent follow the currently selected conversation LLM. */
-			route?: "subagent";
+			/** Apply the main conversation model selection, or inherit the saved route for an independent subagent. */
+			route?: "conversation" | "subagent";
 			/** An explicitly selected saved cloud resource, with no automatic fallback. */
 			resourceId?: string;
 			/** The output schema goes to the provider as a strict schema. */

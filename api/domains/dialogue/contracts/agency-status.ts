@@ -85,6 +85,7 @@ export const agencyStatusSchema = z.object({
 			pausedUntil: z.number().nullable(),
 			speechQuietUntil: z.number().nullable(),
 			speechStopped: z.boolean().optional(),
+			thinking: z.boolean().optional(),
 			nextPlanAt: z.number().nullable(),
 			lastPlan: z
 				.object({

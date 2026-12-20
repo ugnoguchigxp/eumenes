@@ -1,4 +1,5 @@
 import { planningClock } from "./always-on-follow-up";
+import { cancelThinking } from "./always-on-thinking";
 import {
 	disposeAgendaScope,
 	invalidateAgendaScope,
@@ -333,14 +334,24 @@ export function armAgendaScope(
 ) {
 	if (c.timer !== undefined) ctx.clearTimer(c.timer);
 	c.timer = undefined;
-	if (ctx.state.closed || c.stepping) return;
-	const control = controlFor(ctx.cycleHost.deps, c.id, ctx.now());
+	if (ctx.state.closed) return;
+	const now = ctx.now();
+	if (c.id !== ctx.state.activeId) cancelThinking(c);
+	if (c.stepping) return;
+	const { deps } = ctx.cycleHost;
+	const control = controlFor(deps, c.id, now);
+	if (
+		control.all ||
+		(c.thinking.note && (c.agent.view().quiet.allUntil ?? 0) > now)
+	)
+		cancelThinking(c);
+	const kick = () => {
+		c.timer = undefined;
+		ctx.kick(c);
+	};
 	if (control.nextAt !== null) {
 		c.timer = ctx.setTimer(
-			() => {
-				c.timer = undefined;
-				ctx.kick(c);
-			},
+			kick,
 			Math.min(2147483647, Math.max(0, control.nextAt - ctx.now())),
 		);
 	}
@@ -350,36 +361,31 @@ export function armAgendaScope(
 		!isBusy && !ctx.state.goalStep && ctx.state.activeId === c.id
 			? ctx.goalAgenda?.nextAt()
 			: null;
-	const { deps } = ctx.cycleHost;
 	if (!isBusy && ctx.state.activeId === c.id) syncFinding(deps, c, ctx.now());
 	// The agent's next time as the next step will see it: off screen a due plan is no reason to step.
 	const next = isBusy
 		? ctx.now()
 		: Math.min(
-				c.agent.nextAt(ctx.now(), {
-					...planningClock(c),
-					busy: false,
-					speechStopped: control.speech,
-					requestsOnly: control.experience,
-					promisedOnly:
-						control.experience ||
-						stepsPromisedOnly(c, ctx.state.activeId, () =>
-							deps.store.read((db) => workObservation(deps, db, c)),
-						),
-				}) ?? Infinity,
+				c.agent.nextAt(
+					now,
+					planningClock(c, now, {
+						busy: false,
+						speechStopped: control.speech,
+						requestsOnly: control.experience,
+						promisedOnly:
+							control.experience ||
+							stepsPromisedOnly(c, ctx.state.activeId, () =>
+								deps.store.read((db) => workObservation(deps, db, c)),
+							),
+					}),
+				) ?? Infinity,
 				goalAt ?? Infinity,
 			);
 	if (!Number.isFinite(next)) return;
 	const at = Math.max(next, c.backoffUntil);
 	if (control.nextAt !== null && at >= control.nextAt) return;
 	if (c.timer !== undefined) ctx.clearTimer(c.timer);
-	c.timer = ctx.setTimer(
-		() => {
-			c.timer = undefined;
-			ctx.kick(c);
-		},
-		Math.max(0, at - ctx.now()),
-	);
+	c.timer = ctx.setTimer(kick, Math.max(0, at - ctx.now()));
 }
 
 export function createAgendaPumpScheduler(ctx: {

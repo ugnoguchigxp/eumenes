@@ -17,7 +17,7 @@ import type {
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
 import type { projectDialogue } from "./dialogue";
-import type { Read } from "./consultation-reader";
+import type { Read, WithRead } from "./consultation-reader";
 import { classifyConsultation, answerConsultation } from "./consultation-agent";
 import { PROJECTS_TOOLCHAIN_ID } from "./adapter";
 
@@ -70,6 +70,10 @@ function fingerprint(input: PublicSubmit) {
 		),
 	);
 }
+function attachmentDigest(input: PublicSubmit) {
+	const { text, requestId, conversationId, viewing, addressee } = input;
+	return fingerprint({ text, requestId, conversationId, viewing, addressee });
+}
 const bypass = (input: PublicSubmit) =>
 	!input.text ||
 	!!(input.toolchainId && input.toolchainId !== PROJECTS_TOOLCHAIN_ID) ||
@@ -83,6 +87,7 @@ const unavailable = () => new Error("project_intent_unavailable");
 type Voice = {
 	utteranceId: string;
 	link(db: Database, run: Run): void;
+	acceptAnswer(db: Database, run: Run): void;
 	valid(db: Database): void;
 };
 function projectDisplay(
@@ -123,7 +128,7 @@ export function createConsultationDialogue(
 	projects: Projects,
 	legacy: ReturnType<typeof projectDialogue>,
 	gate: ConsultationGate,
-	reader: () => Read,
+	withRead: WithRead,
 	wake: () => void,
 ) {
 	const c = projects.consultations;
@@ -136,10 +141,6 @@ export function createConsultationDialogue(
 		string,
 		{ fingerprint: string; publication: string; expires: number }
 	>();
-	function attachmentDigest(input: PublicSubmit) {
-		const { text, requestId, conversationId, viewing, addressee } = input;
-		return fingerprint({ text, requestId, conversationId, viewing, addressee });
-	}
 	const plans = new Map<string, AbortController>();
 	const enabled = () => store.read((db) => gate.publication(db));
 	const get = (id: string) => {
@@ -153,10 +154,10 @@ export function createConsultationDialogue(
 		voice: Voice | undefined,
 		controller: AbortController,
 		accept: (run: Run) => void,
+		read: Read,
 	) {
 		const id = input.requestId;
 		const candidates = store.read((db) => c.candidates(db, o, gate));
-		const read = reader();
 		const allowed = preflighted.get(id);
 		preflighted.delete(id);
 		const route =
@@ -226,8 +227,7 @@ export function createConsultationDialogue(
 		);
 		const committed = await store.write((db) => {
 			signal.throwIfAborted();
-			voice?.valid(db);
-			voice?.link(db, projectRun(snapshot.state));
+			voice?.acceptAnswer(db, projectRun(snapshot.state));
 			return c.commit(db, o, gate, route, snapshot.stamp, result);
 		});
 		if (committed.wake) wake();
@@ -297,7 +297,11 @@ export function createConsultationDialogue(
 			return c.stage(db, o, input.text, digest);
 		});
 		const done = Promise.all([stage, previous])
-			.then(() => process(input, o, ordinary, voice, controller, resolve))
+			.then(() =>
+				withRead((read) =>
+					process(input, o, ordinary, voice, controller, resolve, read),
+				),
+			)
 			.catch(async (error) => {
 				await c.cancel(owner, id, "failed").catch(() => {});
 				reject(
@@ -374,12 +378,14 @@ export function createConsultationDialogue(
 				intakeId: input.requestId,
 				screen: input.viewing?.screen ?? undefined,
 			};
-			const route = await classifyConsultation(
-				reader(),
-				input.text,
-				input.toolchainId === PROJECTS_TOOLCHAIN_ID,
-				store.read((db) => c.candidates(db, o, gate)),
-				AbortSignal.timeout(routingMs),
+			const route = await withRead((read) =>
+				classifyConsultation(
+					read,
+					input.text,
+					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
+					store.read((db) => c.candidates(db, o, gate)),
+					AbortSignal.timeout(routingMs),
+				),
 			);
 			for (const [id, entry] of preflighted)
 				if (Date.now() >= entry.expires) preflighted.delete(id);

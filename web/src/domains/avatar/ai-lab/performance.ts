@@ -1,15 +1,14 @@
 import { CatmullRomCurve3, MathUtils, Vector3 } from "three";
 import { gaits } from "../walk/walker";
+import { focus } from "./layout.json";
+import { labCamera } from "./view";
 
 // Blender floor coordinates in metres, increasing Y away from the viewer.
 // Enter the aisle from behind the bench. The projector's bottom step has radius 1.4 m.
-export const seat = {
-	x: 3.54,
-	y: 1.56,
-	height: 1.27,
-	yaw: -Math.atan2(1.16, 4.52),
-};
 const inspection = new Vector3(6.61, 5.21, 0);
+// Transfer weight toward the table with the final foot change. A walking
+// skirt needs 34 cm of space at the worktop, a settled one needs 31 cm.
+const stepIn = 0.015;
 const path = new CatmullRomCurve3(
 	[
 		[7.78, 6.91],
@@ -25,7 +24,8 @@ const path = new CatmullRomCurve3(
 		// clear of the edge at X=4.4 and the monitor behind the shoulder.
 		[5.16, 3.59],
 		[4.88, 3.17],
-		[4.76, 2.58],
+		[4.78, 2.78],
+		[4.752, 2.335],
 	].map(([x, y]) => new Vector3(x, y, 0)),
 );
 // Accumulate the distance at a control point rather than interpreting
@@ -64,7 +64,8 @@ export function createLabPerformance() {
 	let distance = 0,
 		elapsed = 0,
 		previous: number | undefined,
-		attention = 0;
+		attention = 0,
+		transfer = 0;
 	let yaw = 0,
 		startYaw = 0,
 		rotation = 0,
@@ -76,7 +77,8 @@ export function createLabPerformance() {
 		measure = 0,
 		trace = 0;
 	const pos = () => path.getPointAt(distance / stops.desk, at);
-	const faceSeat = () => Math.atan2(seat.x - at.x, at.y - seat.y);
+	const faceCamera = (inset = 0) =>
+		Math.atan2(labCamera.x - at.x + inset, at.y - labCamera.y);
 	const heading = () => {
 		path.getTangentAt(distance / stops.desk, direction);
 		return (
@@ -93,10 +95,10 @@ export function createLabPerformance() {
 		const target = ahead
 			? heading()
 			: goal === "desk"
-				? faceSeat()
+				? faceCamera(stepIn)
 				: goal === "bench"
 					? 0
-					: Math.atan2(5 - at.x, at.y - 6.1);
+					: Math.atan2(focus.x - at.x, at.y - focus.y);
 		startYaw = yaw;
 		rotation = angle(target - yaw);
 		duration = 0.32 + Math.abs(rotation) * 0.34;
@@ -163,23 +165,32 @@ export function createLabPerformance() {
 							: t > duration - ramp
 								? duration - ramp - (duration - t) ** 2 / (2 * ramp)
 								: t - ramp / 2;
-					distance = start + (advance * run) / (duration - ramp);
+					// Use the exact endpoint to keep the last sample inside the spline.
+					distance =
+						elapsed >= duration
+							? stops[goal]
+							: start + (advance * run) / (duration - ramp);
 					pos();
-					if (elapsed >= duration) {
-						distance = stops[goal];
-						pivot();
-					} else yaw += angle(heading() - yaw);
+					if (elapsed >= duration) pivot();
+					else yaw += angle(heading() - yaw);
 					break;
 				}
 			}
+			const settled =
+				distance === stops.desk &&
+				goal === "desk" &&
+				(activity === "desk" ||
+					(activity === "turn" && elapsed > duration * 0.45));
+			transfer = MathUtils.clamp(transfer + (settled ? dt : -dt) / 0.32, 0, 1);
+			const inset = stepIn * smooth(transfer, 0, 1);
 			const looking = goal === "desk" && activity !== "desk";
 			const target = looking
-				? MathUtils.clamp(angle(faceSeat() - yaw), -1.04, 1.04)
+				? MathUtils.clamp(angle(faceCamera(inset) - yaw), -1.04, 1.04)
 				: 0;
 			gaze += (target - gaze) * (1 - Math.exp(-dt / 0.128));
 			tilt +=
-				((activity === "desk" ? 0.115 : looking ? 0.039 : 0) - tilt) *
-				(1 - Math.exp(-dt / 0.23));
+				((activity === "desk" ? 0.15 : looking ? 0.039 : 0) - tilt) *
+				(1 - Math.exp(-dt / 0.29));
 			const envelope = (open: number, close: number) =>
 				smooth(elapsed, open, open + 0.35) *
 				(1 - smooth(elapsed, close - 0.44, close));
@@ -197,7 +208,7 @@ export function createLabPerformance() {
 					: activity === "turn"
 						? elapsed / duration
 						: elapsed;
-			return { activity, sample, x: at.x, y: at.y, yaw, gaze, tilt };
+			return { activity, sample, x: at.x - inset, y: at.y, yaw, gaze, tilt };
 		},
 	};
 }

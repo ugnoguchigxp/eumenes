@@ -20,6 +20,7 @@ import { LlmJsonError, parseLlmJson } from "../../infrastructure/llm-json";
 import { getLogger } from "../../infrastructure/logger";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { shareNullableSchemas } from "./schema";
+import { normalizePlanReceipt } from "./background-plan";
 
 const log = getLogger("agency");
 
@@ -287,7 +288,9 @@ export function createAgencyLlmPort(deps: AgencyLlmPortDeps): LlmPort {
 
 			let parsed: z.ZodSafeParseResult<T>;
 			try {
-				parsed = request.schema.safeParse(parseLlmJson(receipt.value));
+				parsed = request.schema.safeParse(
+					normalizePlanReceipt(request.schema, parseLlmJson(receipt.value)),
+				);
 			} catch (error) {
 				return rejectOutput(
 					error instanceof LlmJsonError ? "malformed_json" : "malformed_output",

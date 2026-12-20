@@ -103,7 +103,7 @@ export function createLiveBridge() {
 			const voice = createVoiceDialogue(
 				store,
 				projectDialogue
-					? consultationVoice(dialogue, projectDialogue, speech.turns)
+					? consultationVoice(dialogue, projectDialogue, inference)
 					: dialogue,
 				speech,
 				undefined,

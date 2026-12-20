@@ -65,6 +65,15 @@ async function trial(
 				early++;
 				return { ...planNothing(), focus: proposal.topic, add: [proposal] };
 			}
+			if (options.dig && plans === 1)
+				return {
+					...planNothing(),
+					assessment: "花壇の案内に使える素材を確認中。",
+					nextCheck: {
+						change: "紹介する当番を特定した。",
+						question: "案内を仕上げるために残る条件は何か。",
+					},
+				};
 			if (
 				Object.is(r.schema, followUpPlanSchema) &&
 				(!options.dig || data.nothingToSay)
@@ -291,11 +300,13 @@ test.each(["ready", "lost", "failure", "mixed", "dig", "empty"] as const)(
 		try {
 			await f.advance(90000);
 			expect(stats().requested).toBe(1);
-			expect(stats().reviewed).toBe(mode === "mixed" ? 0 : 1);
+			const unavailable = mode === "failure" || mode === "empty";
+			expect(stats().reviewed).toBe(mode === "mixed" || unavailable ? 0 : 1);
 			expect(stats().searches).toBe(mode === "mixed" ? 0 : 1);
-			if (mode === "failure" || mode === "empty")
+			if (unavailable) {
+				expect(stats().plans).toBe(1);
 				expect(stats().found).toHaveLength(0);
-			else if (stats().reviewed) {
+			} else if (stats().reviewed) {
 				expect(stats().found).toContain("image.create");
 				expect(stats().found.length).toBeLessThanOrEqual(3);
 			}

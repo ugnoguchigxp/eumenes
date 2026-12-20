@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
-import {
-	createLabPerformance,
-	seat,
-	type LabPose,
-} from "../ai-lab/performance";
+import { createLabPerformance, type LabPose } from "../ai-lab/performance";
 import { gaits } from "../walk/walker";
+import { labCamera, createLabView } from "../ai-lab/view";
+import layout from "../ai-lab/layout.json";
+
+// Physical desk chair in the Blender scene, independent of the viewing camera.
+const seat = { x: 3.54, y: 1.56 };
 
 const distance = (a: LabPose, b: LabPose) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -68,7 +69,7 @@ test.each([2, 5, 10, 16, 24])(
 				Math.max(0, pose.x - 4.4),
 				Math.max(0, pose.y - 3),
 			);
-			expect(edge).toBeGreaterThan(0.35);
+			expect(edge).toBeGreaterThan(pose.activity === "walk" ? 0.35 : 0.33);
 			return pose;
 		};
 		let p = step();
@@ -78,13 +79,13 @@ test.each([2, 5, 10, 16, 24])(
 		expect(distance(first, p)).toBeCloseTo(0, 5);
 		for (let i = 0; i < 24 * 10; i++) p = step(i % 24 === 0);
 		expect(p.activity).toBe("desk");
-		expect(p.x).toBeCloseTo(4.76, 4);
-		expect(p.y).toBeCloseTo(2.58, 4);
-		expect(Math.hypot(seat.x - p.x, seat.y - p.y)).toBeLessThan(1.6);
+		expect(p.x).toBeCloseTo(4.737, 4);
+		expect(p.y).toBeCloseTo(2.335, 4);
+		expect(Math.hypot(seat.x - p.x, seat.y - p.y)).toBeLessThan(1.43);
 		expect(
-			Math.cos(p.yaw - Math.atan2(seat.x - p.x, p.y - seat.y)),
+			Math.cos(p.yaw - Math.atan2(labCamera.x - p.x, p.y - labCamera.y)),
 		).toBeCloseTo(1);
-		expect(p.tilt).toBeGreaterThan(0.1);
+		expect(p.tilt).toBeGreaterThan(0.135);
 		const next = work.step(500, false);
 		expect(next.activity).toBe("desk");
 		time = 500 * 24 + 1;
@@ -95,6 +96,29 @@ test.each([2, 5, 10, 16, 24])(
 		expect(p.activity).toBe(at < 8 || at >= 22 ? "bench" : "inspect");
 	},
 );
+
+test("the full route stays inside the standard width and the last steps stay in the portrait crop", () => {
+	const work = createLabPerformance();
+	const tan = layout.sensorWidth / (2 * layout.focalLength);
+	const phone = 390 / 844;
+	const phoneWidth = createLabView(0, tan).resize(phone) * phone;
+	let visits = 0;
+	for (let i = 0; i <= 45 * 48; i++) {
+		const t = i / 48;
+		const pose = work.step(t, t >= 17.5 && t < 25);
+		const slope = (pose.x - labCamera.x) / (pose.y - labCamera.y);
+		const centre = 0.5 + slope / (2 * tan);
+		expect(centre).toBeGreaterThan(0.28);
+		expect(centre).toBeLessThan(0.88);
+		if (pose.y <= 3) {
+			const portrait = 0.5 + slope / (2 * phoneWidth);
+			expect(portrait).toBeGreaterThan(0.28);
+			expect(portrait).toBeLessThan(0.88);
+		}
+		if (pose.activity === "desk") visits++;
+	}
+	expect(visits).toBeGreaterThan(3.2 * 48);
+});
 
 test("another cue on the way back does not teleport the figure", () => {
 	const work = createLabPerformance();

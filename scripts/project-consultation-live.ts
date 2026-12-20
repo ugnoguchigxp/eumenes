@@ -71,14 +71,13 @@ for (const { id, branch } of trials) {
 			keys: [],
 		});
 		inference = createInference(store, settings, { token });
+		const withRead = independentReader(store, inference);
 		if (id === "C14") {
 			for (const sample of samples) {
 				if (selected.length && !selected.includes(sample.name)) continue;
 				const start = Date.now();
-				const result = await evaluateDecision(
-					independentReader(store, inference),
-					sample,
-					AbortSignal.timeout(160000),
+				const result = await withRead((read) =>
+					evaluateDecision(read, sample, AbortSignal.timeout(160000)),
 				);
 				writeFileSync(
 					join(results, sample.name + ".json"),
@@ -94,21 +93,22 @@ for (const { id, branch } of trials) {
 			}
 			break;
 		}
-		const read = independentReader(store, inference);
 		const start = Date.now();
-		await runScenario(
-			pairs[id](branch),
-			read,
-			(answer, index) => {
-				// These are validated synthetic answers for manual scoring. Never log the provider response.
-				writeFileSync(
-					join(results, `${id}-${branch}-${index + 1}.json`),
-					JSON.stringify(answer, null, 2),
-					{ flag: "wx", mode: 0o600 },
-				);
-				console.log(id, branch, index + 1, Date.now() - start);
-			},
-			AbortSignal.timeout(370_000),
+		await withRead((read) =>
+			runScenario(
+				pairs[id](branch),
+				read,
+				(answer, index) => {
+					// These are validated synthetic answers for manual scoring. Never log the provider response.
+					writeFileSync(
+						join(results, `${id}-${branch}-${index + 1}.json`),
+						JSON.stringify(answer, null, 2),
+						{ flag: "wx", mode: 0o600 },
+					);
+					console.log(id, branch, index + 1, Date.now() - start);
+				},
+				AbortSignal.timeout(370_000),
+			),
 		);
 	} catch (e) {
 		const code =

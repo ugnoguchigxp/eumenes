@@ -38,3 +38,38 @@ test("the latest silent check is replaced in place, and a full pause supersedes 
 	rerender(<AgendaActivity agenda={null} />);
 	expect(container.childElementCount).toBe(0);
 });
+
+test("a plan can start before the first result without showing a stale time or confusing a blocked turn with thought", () => {
+	const agenda = {
+		thinking: true,
+		nextPlanAt: Date.now(),
+		waitingForAnswer: false,
+		pausedBy: null,
+		pausedUntil: null,
+		speechQuietUntil: null,
+		lastRejection: null,
+	};
+	const { container, rerender } = render(<AgendaActivity agenda={agenda} />);
+	expect(container.textContent).toBe("自発思考 · 検討中");
+	const first = container.firstElementChild;
+	const lastPlan = { at: Date.now(), result: "unchanged" as const };
+	rerender(
+		<AgendaActivity agenda={{ ...agenda, lastPlan, speechStopped: true }} />,
+	);
+	expect(container.firstElementChild).toBe(first);
+	expect(container.textContent).toBe("自発思考 · 検討中 · 発話を休止中");
+	rerender(<AgendaActivity agenda={{ ...agenda, pausedBy: "quiet" }} />);
+	expect(container.textContent).toBe("自発思考を停止中");
+	rerender(
+		<AgendaActivity
+			agenda={{ ...agenda, lastPlan, thinking: false, nextPlanAt: null }}
+		/>,
+	);
+	expect(container.textContent).toContain("変更なし");
+	expect(container.textContent).not.toContain("検討中");
+	expect(container.textContent).not.toContain("次回");
+	rerender(
+		<AgendaActivity agenda={{ ...agenda, pausedBy: "collaboration" }} />,
+	);
+	expect(container.childElementCount).toBe(0);
+});

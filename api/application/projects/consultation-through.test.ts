@@ -4,8 +4,9 @@ import { openStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
 import { createVoiceDialogue } from "../../domains/voice-dialogue";
-import { withVoiceAuthority } from "../../domains/voice-dialogue/test/voice-fixture";
-import { voiceInference } from "../../domains/inference";
+import { createInference, voiceInference } from "../../domains/inference";
+import { createSettings } from "../../domains/settings";
+import { waitFor } from "../../infrastructure/wait-for";
 import { consultationVoice } from "./consultation-voice";
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -145,25 +146,30 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 	const dir = mkdtempSync(join(tmpdir(), "consultation-voice-"));
 	const f = await fixture(dir);
 	const parts = ["検索案件", "何から進めますか"];
-	const control = withVoiceAuthority({
-		answer: async () => {
-			throw Error("general");
-		},
-		transcribe: async () => parts.shift()!,
-		speak: async () => {
-			throw Error("audio_disabled");
-		},
+	const wav = new Uint8Array(44);
+	wav.set(new TextEncoder().encode("RIFF"));
+	wav.set(new TextEncoder().encode("WAVE"), 8);
+	const settings = await createSettings(f.store, {
+		dbPath: join(dir, "data.sqlite"),
+		env: {},
 	});
-	const snapshot = control.snapshotFor!;
-	control.snapshotFor = (db, id) => {
-		const value = snapshot(db, id)!;
-		return { ...value, voice: { ...value.voice, autoSpeak: false } };
-	};
+	const control = createInference(f.store, settings, {
+		larmFactory: () => ({
+			status: () => ({ state: "unconfigured", capabilities: [] }),
+			connect: async () => {},
+			answer: async () => {
+				throw Error("general");
+			},
+			transcribe: async () => parts.shift()!,
+			speak: async () => wav,
+			close: async () => {},
+		}),
+	});
 	const speech = voiceInference(control);
 	const wrapped = consultationVoice(
 		{ ...f.service, answerScreenOnly: () => false } as DialogueService,
 		f.host,
-		speech.turns,
+		control,
 	);
 	const voice = createVoiceDialogue(
 		f.store,
@@ -177,9 +183,6 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 		const session = crypto.randomUUID();
 		voice.start(session, 1);
 		const ids = [crypto.randomUUID(), crypto.randomUUID()];
-		const wav = new Uint8Array(44);
-		wav.set(new TextEncoder().encode("RIFF"));
-		wav.set(new TextEncoder().encode("WAVE"), 8);
 		for (const [n, id] of ids.entries()) {
 			await voice.accept(session, 1, n + 1, id, wav);
 			for (let i = 0; i < 100 && voice.get(id)?.status === "recognizing"; i++)
@@ -205,9 +208,10 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 			};
 		});
 		await voice.commit(id, voice.get(id)!.revision);
-		for (let i = 0; i < 100 && voice.get(id)?.status === "responding"; i++)
-			await Bun.sleep(5);
-		expect(voice.get(id)?.status).toBe("completed");
+		await waitFor(() =>
+			["ready", "failed"].includes(voice.get(id)?.status ?? ""),
+		);
+		expect(voice.get(id)).toMatchObject({ status: "ready", error: null });
 		expect(f.host.get(id)?.sourceKind).toBe("voice");
 		expect(
 			f.store.read((db) =>
@@ -215,9 +219,13 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 			),
 		).toHaveLength(0);
 		expect(f.conversation.get("main").messages).toHaveLength(0);
-		await f.store.write((db) =>
-			wrapped.recordHeardInTransaction(db, id, "partial", "境界"),
-		);
+		const [first, second] = voice.get(id)!.audioChunks;
+		expect(first?.text).toBe("境界を確認。");
+		expect(second?.text).toBe("次に順序を確認。");
+		expect(voice.takeAudio(id, first!.index)).toEqual(wav);
+		await voice.played(id, first!.index);
+		await voice.cancel(id);
+		expect(voice.takeAudio(id, second!.index)).toBeNull();
 		const failed = await f.send("二つ目を保存", (d) => ({
 			...change(d, "save"),
 			optionRefs: [d.sources[1]!.ref],
@@ -226,6 +234,7 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 		expect(f.projects.list(owner)).toHaveLength(0);
 	} finally {
 		await voice.close();
+		await control.close();
 		await f.close();
 		rmSync(dir, { recursive: true, force: true });
 	}

@@ -101,12 +101,16 @@ test.each(["active", "speech", "all", "keep_note", "covered"] as const)(
 						"公園",
 					);
 				}
-				if (
-					mode === "covered" &&
-					data.notes.length &&
-					data.nothingToSay &&
-					!checkedAgain
-				) {
+				if (mode === "covered" && data.notes.length && !checkedAgain) {
+					if (!data.nothingToSay)
+						return {
+							...planNothing(),
+							assessment: "北側は通行可。散歩に使える範囲を確認。",
+							nextCheck: {
+								change: "調査結果が届き、北側が使えると判明。",
+								question: "手元のメモは遊歩道のどこまでを含むか。",
+							},
+						};
 					checkedAgain = true;
 					return initiative(
 						"research",
@@ -269,9 +273,9 @@ test("while the foreground is busy, Memory writes coalesce and marked or unrelat
 			"memory:" + newest.id,
 		);
 		expect(after[0]!.user.memory).toHaveLength(2);
-		// The idle dig after the updated plan is part of its existing pacing.
 		await f.advance(1);
 		const final = f.calls("plan").length;
+		expect(final).toBe(before + 1);
 		await f.h.store.write(() => {});
 		await f.advance(120_000);
 		expect(f.calls("plan")).toHaveLength(final);
@@ -388,10 +392,13 @@ test.each([false, true])(
 		let proposed = false;
 		const question = "どの公園が好きですか？";
 		const f = await agendaFixture({
-			script: (kind) => {
+			script: (kind, request) => {
 				if (kind === "compose")
 					return { ...composeSay(question), questions: 1 };
-				if (kind !== "plan" || !ready || proposed) return undefined;
+				if (kind !== "plan" || !ready) return undefined;
+				if (request.prompt.includes('"id":"user-b"'))
+					return { ...planNothing(), focus: "公園" };
+				if (proposed) return undefined;
 				proposed = true;
 				return initiative("ask", question, ["user-a"], "公園");
 			},
@@ -417,7 +424,11 @@ test.each([false, true])(
 			expect(f.host.status("ao").idle?.blockedBy).toBeNull();
 			await f.user("user-b", "ao", "朝です。");
 			expect(f.host.status("ao").agenda?.waitingForAnswer).toBe(false);
-			await f.advance(1000);
+			await f.assistant("reply-b", "朝の散歩は気持ちよさそうですね。");
+			await waitFor(async () => {
+				await f.advance(1000);
+				return ownLines(f).length > 0;
+			});
 			expect(ownLines(f).map((m) => m.text)).toEqual([question]);
 		} finally {
 			await f.close();

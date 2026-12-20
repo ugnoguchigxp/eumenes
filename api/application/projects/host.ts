@@ -66,7 +66,7 @@ export function createProjectHost(
 		projects,
 		legacy,
 		gate,
-		() => independentReader(store, inference),
+		independentReader(store, inference),
 		execution.wake,
 	);
 	return {

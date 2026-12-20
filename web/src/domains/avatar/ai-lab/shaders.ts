@@ -1,11 +1,12 @@
 /** Camera-locked exposures from Cycles. Only the windows transmit the weather pass underneath. */
 export const roomVertex = /* glsl */ `
 uniform vec2 uCropUV;
-uniform float uPan;
 varying vec2 vUv;
+varying vec2 vScreen;
 void main() {
-	vUv = 0.5 + 0.5 * position.xy * uCropUV + vec2(uPan,0.);
-	gl_Position = vec4(position.xy, 0., 1.);
+	vScreen = position.xy;
+	vUv = 0.5 + 0.5 * position.xy * uCropUV;
+	gl_Position = vec4(position.xy, 0.9999, 1.);
 }
 `;
 
@@ -20,22 +21,39 @@ uniform vec3 uSunDir;
 varying vec2 vUv;
 void main() {
 	vec4 night = texture2D(uRoomNight, vUv);
+	// Restore opaque surfaces after AVIF encoding. The bake checks this threshold.
+	if (night.a >= 240. / 255.) night.a = 1.;
 	vec3 day = texture2D(uRoomDay, vUv).rgb;
 	// Tint reflected light on the side of the dome facing the low sun.
 	float side = 0.65 + 0.7 * (vUv.x - 0.5) * uSunDir.x;
 	vec3 room = mix(night.rgb, day, uDay);
 	room *= 1.0 + vec3(0.22, -0.09, -0.32) * uWarmth * side;
 	// Cool contrast behind the projector's fine lines even against a bright sky.
-	vec2 p = (vUv - vec2(.5246, .571)) * vec2(1.778, 1.);
-	float shade = (1. - smoothstep(.08, .19, length(p))) * .62 * uDay;
+	vec2 size = vec2(textureSize(uRoomNight, 0));
+	vec2 p = (vUv - .5) * size / size.x;
+	float shade = (1. - smoothstep(.042, .1, length(p))) * .62 * uDay;
 	float a = night.a + (1. - night.a) * shade;
 	vec3 rgb = mix(vec3(.036,.128,.22), room, night.a / max(a, 0.001));
 	// The gripper on the left display, then the waveform on the right.
-	vec2 mark = (vUv-vec2(.299,.193))*vec2(1.778,1.);
-	rgb += vec3(.11,.58,.71) * uMeasure * (1.-smoothstep(.001,.005,abs(length(mark)-.024)));
-	vec2 wave = vUv-vec2(.53+.096*uTrace,.226);
-	rgb += vec3(.9,.54,.14)*uTrace*(1.-smoothstep(.0007,.0023,abs(wave.x)))*(1.-smoothstep(.058,.068,abs(wave.y)));
+	vec2 mark = (vUv - vec2(.256,.248)) * size / size.x;
+	rgb += vec3(.11,.58,.71) * uMeasure * (1.-smoothstep(.0005,.0018,abs(length(mark)-.008)));
+	vec2 wave = vUv-vec2(.338+.035*uTrace,.256);
+	rgb += vec3(.9,.54,.14)*uTrace*(1.-smoothstep(.0004,.0018,abs(wave.x)))*(1.-smoothstep(.021,.026,abs(wave.y)));
 	gl_FragColor = vec4(min(rgb, vec3(.95)), a);
+}
+`;
+
+/**
+ * Marks the opaque room as nearest in the weather pass, so the sky, the city and the precipitation
+ * behind it are never shaded. Same opacity test as roomFragment.
+ */
+export const roomMaskFragment = /* glsl */ `
+uniform sampler2D uRoomNight;
+varying vec2 vUv;
+void main() {
+	if (texture2D(uRoomNight, vUv).a < 240. / 255.) discard;
+	gl_FragDepth = 0.;
+	gl_FragColor = vec4(0.);
 }
 `;
 

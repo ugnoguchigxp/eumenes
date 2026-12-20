@@ -27,7 +27,7 @@ export type ContextWindows = ReturnType<typeof createContextWindows>;
 
 function cloudLlm(snapshot: Settings) {
 	const route = snapshot.routes.llm;
-	if (route.mode !== "cloud-only") return null;
+	if (route.mode !== "cloud-only" || !route.fallbackId) return null;
 	const resource = snapshot.resources.find(
 		(item) => item.id === route.fallbackId && item.purpose === "llm",
 	);
@@ -39,6 +39,13 @@ function cloudLlm(snapshot: Settings) {
 				),
 			}
 		: null;
+}
+
+/** Apply the saved conversation model selection to an LLM request snapshot. */
+export function routeConversation(snapshot: Settings): void {
+	const cloud = cloudLlm(snapshot)?.connection?.enabled === true;
+	snapshot.routes.llm.mode = cloud ? "cloud-only" : "larm-only";
+	snapshot.routes.llm.cloudAllowed = cloud;
 }
 
 /**

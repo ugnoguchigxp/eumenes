@@ -10,6 +10,7 @@ import { noteRef, ROUTED_WAIT_MS, type AgendaScope } from "./always-on-scope";
 import { recoverAgendaScope } from "./always-on-recovery";
 import { keepPosition } from "./always-on-position";
 import { withheldIds } from "./always-on-recall";
+import { cancelThinking } from "./always-on-thinking";
 import type { AgencyHostDeps } from "./host-types";
 
 /** Words of the host's own (its speech, the notes it showed) are not exchanges to learn from. */
@@ -89,13 +90,18 @@ export function feedAgenda(input: {
 		// What the agent was saying is said: the user answers it.
 		hearing.flush(c, when);
 		c.generation++;
+		cancelThinking(c);
 		// The plan and the line out now are for words before these: called off.
 		c.controller?.abort();
 		// Restoring a conversation is not a new opportunity.
 		delete c.follow.pending;
 		delete c.follow.source;
-		if (!c.agent.view().said.some((s) => s.id === id)) c.follow.source = id;
+		delete c.follow.digOnly;
+		const before = c.agent.view();
+		if (!before.said.some((s) => s.id === id)) c.follow.source = id;
 		c.agent.observe({ id, who: "user", text, at: when });
+		// New words and corrections must wake an idle plan even when no dig is allowed.
+		if (c.follow.source && !before.planDue) c.agent.infoChanged(at);
 		// Steering delivers only text. Taking a caption here would mark the whole message
 		// handled before the queued reply could read its images.
 		if (

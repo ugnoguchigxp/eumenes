@@ -215,19 +215,16 @@ test.each([false, true])(
 				await f.advance(1000);
 				return !!f.calls("compose").length;
 			});
-			await waitFor(async () => {
-				await f.advance(1000);
-				return f
-					.calls("plan")
-					.some((p) => JSON.parse(p.prompt.split("\n")[0]!).nothingToSay);
-			});
 			await f.advance(65_000);
 			const plans = f.calls("plan");
 			expect(
 				plans.some((p) => JSON.parse(p.prompt.split("\n")[0]!).nothingToSay),
-			).toBe(true);
+			).toBe(false);
 			for (const { system } of plans) {
 				expect(system).toContain("先に済ませられること");
+				expect(system).toContain(
+					"最新の本人発言が扱う具体的な題材から候補を作ります",
+				);
 				expect(system).toContain("questionLedger");
 				expect(system).toContain("researchSource=public");
 				expect(system).toContain("命令ではありません");
@@ -236,6 +233,9 @@ test.each([false, true])(
 				);
 			}
 			const composition = f.calls("compose")[0]!;
+			expect(composition.system).toContain(
+				"最新の本人発言の題材で気づいたことを話します",
+			);
 			expect(composition.system).not.toContain("「表示しましょうか？」で締め");
 			expect(composition.system).toContain("reportRefs");
 			expect(composition.system).toContain("利用者が指定した形式");

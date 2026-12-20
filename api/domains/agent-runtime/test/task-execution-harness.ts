@@ -58,10 +58,7 @@ export async function setup(
 		valid = true,
 		result = initial;
 	const inference: ExecutionInference = {
-		captureUserControlInTransaction: (
-			_db: unknown,
-			input: { route?: "subagent" },
-		) => {
+		captureUserControlInTransaction: (_db, input) => {
 			expect(input.route).toBe("subagent");
 			return crypto.randomUUID();
 		},

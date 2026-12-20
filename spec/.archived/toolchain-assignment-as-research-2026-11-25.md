@@ -204,7 +204,7 @@ live（実モデル・実 Claude Code）での確認は、利用者の指示が�
 
 | 残り | 理由 |
 | --- | --- |
-| `command` 種別（画像・音楽・ブラウザーなど）、`pipeline`、`session`、保存済み対象・inputs・診断参照付きの依頼、ローカル（Ruri 振り分け）経路 | これらは TODO と確認の経路のまま。`command` の結果は、会話内の資源番号の付け方と画面への提示が TODO 行に結び付いている。依頼項目へ移すと結果の見せ方が変わるため、別に設計する |
+| `command` 種別（画像・音楽・ブラウザーなど）、`pipeline`、`session`、保存済み対象・inputs・診断参照付きの依頼 | これらは TODO と確認の経路のまま。`command` の結果は、会話内の資源番号の付け方と画面への提示が TODO 行に結び付いている。依頼項目へ移すと結果の見せ方が変わるため、別に設計する |
 | §6 の削除（`work`・確認・TODO 通知 API・Web 表示・TODO 台帳） | 上の経路が残る間は削除できない |
 | `irreversible` の依頼を担当の質問として確認する（§5） | 第1段は既存の確認 `c<n>` を通し、承認後に依頼項目にする |
 | §9 の 5（開いている TODO の移し替え） | 未実施 |
@@ -255,7 +255,7 @@ live（実モデル・実 Claude Code）での確認は、利用者の指示が�
 
 ### 11.5 担当する agency が無いとき
 
-依頼項目は agenda の agent が持つ。agenda が会話を担当していないとき（`servesRepliesInTransaction` が false）は、`delegate` は `agency_unavailable` で断る。ローカル（Ruri 振り分け）経路の `handWith` も `delegate` を同じく呼ぶだけにし、確認の分岐を消す。
+依頼項目は agenda の agent が持つ。agenda が会話を担当していないとき（`servesRepliesInTransaction` が false）は、`delegate` は `agency_unavailable` で断る。`handWith` からも同じ `delegate` を呼び、確認の分岐を消す。
 
 ### 11.6 移行
 

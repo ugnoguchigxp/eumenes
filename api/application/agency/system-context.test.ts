@@ -28,6 +28,8 @@ test("the real dialogue composes Eumenes-owned reply parts and keeps user text o
 		},
 	});
 	try {
+		h.state.steps.push(...reply("🙂その話は覚えておきます。"));
+		await h.say("EARLIER_USER_SENTINEL");
 		h.state.steps.push(...reply("🙂おはようございます。"));
 		await h.say("USER_SENTINEL");
 		const call = h.state.calls.at(-1)!;
@@ -35,6 +37,9 @@ test("the real dialogue composes Eumenes-owned reply parts and keeps user text o
 		expect(systems).toHaveLength(1);
 		const system = systems[0]!.content;
 		expect(system).toContain("パーソナルエージェント");
+		expect(system).toContain(
+			"新しい題材に移ったら、最初の一文からその題材で目に留まった点に応えます",
+		);
 		expect(system).not.toContain("Eumenes の会話を担当");
 		expect(system).toContain("ConversationEumenes");
 		expect(system).toContain("HostInterest");
@@ -47,7 +52,17 @@ test("the real dialogue composes Eumenes-owned reply parts and keeps user text o
 				.some((m) => m.content.includes("AGENCY_STATE_SENTINEL")),
 		).toBe(true);
 		expect(system).not.toContain("あなたは利用者と自然に会話する相手です。");
-		expect(call.messages.at(-1)?.content).toContain("USER_SENTINEL");
+		const current = call.messages.at(-1)?.content;
+		expect(current).toContain("## User\nUSER_SENTINEL");
+		expect(current).not.toContain("EARLIER_USER_SENTINEL");
+		expect(
+			call.messages
+				.slice(1, -1)
+				.some(
+					(m) =>
+						m.role === "user" && m.content.includes("EARLIER_USER_SENTINEL"),
+				),
+		).toBe(true);
 	} finally {
 		await h.close();
 	}

@@ -1,4 +1,8 @@
-import { finishThinking, THINK_INTERVAL_MS } from "./always-on-thinking";
+import {
+	finishThinking,
+	THINK_INTERVAL_MS,
+	validateContinuation,
+} from "./always-on-thinking";
 import {
 	beginReview,
 	planningClock,
@@ -167,7 +171,6 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 		return;
 	}
 	c.stepping = true;
-	const previousCheck = c.thinking.last;
 	let signal: AbortSignal | undefined;
 	try {
 		do {
@@ -178,6 +181,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			const control = controlFor(deps, c.id, now());
 			if (control.all) break;
 			beginReview(deps, c, now());
+			validateContinuation(deps, c, now());
 			const generation = c.generation;
 			const forgetSeq = c.forgetSeq;
 			delete c.thinking.candidate;
@@ -205,16 +209,18 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 				c.stepDiagnostic = diagnosis;
 				c.stepWork = work;
 				// Let a returned assignment reach its work report before resuming autonomous proposals.
+				const at = now();
 				out = await c.agent.step(
-					now(),
-					() => ({
-						...planningClock(c),
-						busy: busy(c) || !on(),
-						promisedOnly:
-							control.experience || stepsPromisedOnly(c, active(), () => work),
-						requestsOnly: control.experience,
-						speechStopped: control.speech,
-					}),
+					at,
+					() =>
+						planningClock(c, at, {
+							busy: busy(c) || !on(),
+							promisedOnly:
+								control.experience ||
+								stepsPromisedOnly(c, active(), () => work),
+							requestsOnly: control.experience,
+							speechStopped: control.speech,
+						}),
 					controller.signal,
 				);
 			} catch (error) {
@@ -284,7 +290,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 						c.forgetSeq === forgetSeq &&
 						deps.store.read(admits)
 					)
-						finishThinking(c, out.plan, completed);
+						finishThinking(deps, c, out, completed);
 				}
 				if (
 					saved === true &&
@@ -313,7 +319,10 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 		c.stepping = false;
 		c.controller = null;
 		delete c.thinking.candidate;
-		if (previousCheck !== c.thinking.last) c.thoughtsChanged();
+		if (c.thinking.running) {
+			delete c.thinking.running;
+			if (!c.thinking.note?.pending || c.busy) c.thoughtsChanged();
+		}
 	}
 }
 

@@ -281,6 +281,7 @@ export function createGoalAgenda(input: {
 					active: !!c,
 					busy: !c || !input.idle(c),
 					scopeKey: PROFILE_SCOPE,
+					conversationUntil: c?.agent.conversationUntil() ?? null,
 				};
 			},
 			bindings: {

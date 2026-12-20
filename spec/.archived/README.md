@@ -193,7 +193,7 @@
 | [agency-integration-2026-11-07.md](agency-integration-2026-11-07.md) | Agency 0.1.5の本流統合。Memory 0.0.4・既存バンドル/サブエージェント・自動発話を出典契約で接続。固定検証と稼働反映・live受入を区別 |
 | [collaboration-state-integration-2026-11-07.md](collaboration-state-integration-2026-11-07.md) | 出所付き条件状態の実装・固定検証・実モデルと実Webを記録。副シナリオは完全消去成功ではない。 |
 | [spatial-monitoring-eumenes-design-2026-10-18.md](spatial-monitoring-eumenes-design-2026-10-18.md) | 合意済み・実装・fixture済み（§10）。ブラウザE2E・liveは未実施。設定画面の背景説明文（bundle）は未更新。Spatial背景の12対象へEumenes側の実測（推論記録・画像/楽曲ジョブ・LARM状態・ホスト計測）を接続する。LARM側APIは後続。§12（2026-10-24合意）で接続断をfaultと同じ赤・減光なしにし、LAN外でのLARM不達はunknownにする |
-| [conversation-first-toolchain-2026-11-21.md](conversation-first-toolchain-2026-11-21.md) | 会話主導の担当検索・旧Router撤去は後続計測記録で確認。確認・TODOの旧契約は依頼項目への後続設計で変更。 |
+| [conversation-first-toolchain-2026-11-21.md](conversation-first-toolchain-2026-11-21.md) | 2026-11-21の担当振り分け用の独立 Router 撤去と会話主導の担当選択の記録。確認・TODOの旧契約は依頼項目への後続設計で変更。 |
 | [会話 ContextWindow のライブ閲覧](context-window-inspector-design-2026-11-17.md) | 実装済み・固定試験合格。デバッグモード中に送信時点の入力を一時保持し、会話画面右上のライブ追従と過去の返答からの参照を同じパネルで行う。実接続の検証は未実施 |
 | [spatial-monitor-galaxy-adoption-2026-10-18.md](spatial-monitor-galaxy-adoption-2026-10-18.md) | 色表現の実装と固定検証、途中版の実画面確認済み。追加の明るさ変更後の実画面確認は未実施。 |
 | [tts-sql-stall-and-streaming-design-2026-10-27.md](tts-sql-stall-and-streaming-design-2026-10-27.md) | SQL修正・ストリーミング実装と部分・結合固定試験済み。稼働環境のSQL適用、実音声比較、実機器3往復は未実施。 |
@@ -229,7 +229,7 @@
 | [subproject-dead-code-audit-2026-11-03.md](subproject-dead-code-audit-2026-11-03.md) | 調査は完了。A1〜A5とB1・B2は後続実装記録で実施と検証を確認。 |
 | [登録目標が待機中に止まったまま動かない問題の補修](goal-idle-stall-repair-2026-11-26.md) | 2026-11-26・実目標（Live2D背景色）が `goal_worker_unavailable` の構成待ちで停止した原因を実データで特定。文書照合の実行不能を不合格の結果に変える修正と停止ログを実装・固定試験済み。§3.1（読取ポリシーをコミットで失効させない）と §3.2（読んだ作業先の登録検査を成否によらず出す）は再設計とともに実装・固定試験済み。§3.3〜§3.5 は再設計書へ統合 |
 | [dots-permanent-delegation-design-and-plan-2026-10-25.md](dots-permanent-delegation-design-and-plan-2026-10-25.md) | 旧常設relay計画は利用者判断で撤回し、no-relay方針へ置換。停止中の結果の自動回収は別途判断。 |
-| [intent-gate-design-2026-10-29.md](intent-gate-design-2026-10-29.md) | 旧方式の履歴。後続のlocalハーネス再構築で旧ループと5分類の使い方を置換し、固定試験を実施。 |
+| [intent-gate-design-2026-10-29.md](intent-gate-design-2026-10-29.md) | 会話前の Ruri 意図判定の廃止記録。2026-11-05に呼び出しと設定を撤去した。旧テーブルの項目を記録。 |
 | [prompt-edit-design-2026-10-24.md](prompt-edit-design-2026-10-24.md) | 実装済み（fixture 検証済み、2026-10-24 合意）。直前の利用者の発言だけを、行動が確定する前に止めて編集・再送信する。メッセージの訂正（ContextWindow §13）と未処理の発言の run の作り直しで実現し、Web に「止めて編集」・吹き出しの編集・編集の状態を足す |
 | [steward-input-dedup-2026-11-08.md](steward-input-dedup-2026-11-08.md) | 入力の重複削減を比較。品質条件未達で不採用・原状復帰。検証記録を保持。 |
 | [steward-input-repeat-2026-11-08.md](steward-input-repeat-2026-11-08.md) | 上記候補の反復比較。利用者確認のうえ不採用・追加実装しないと決定。 |
@@ -259,8 +259,8 @@
 | [todo-completion-notice-design-2026-10-29.md](todo-completion-notice-design-2026-10-29.md) | **2026-11-25 に廃止**（TODO と通知 API・画面は [担当への依頼](toolchain-assignment-as-research-2026-11-25.md) で置き換えた。以下は当時の記録）。合意済み（2026-10-29）・実装済み・fixture検証済み（実機器の受入と、担当外の既存違反・並行作業による verify の停止は未解消）。TODOの完了を読み上げず、完了の取引で `archived` にして Web の通知センターに未読の通知（バナー・未読数・短い通知音・作った物を開く）を出す。会話エージェントは完了を拾わない（agency に `done` を渡さず報告枠を廃止、主会話の Host notice に結果を載せない、State は「通知済み」の一行だけ）。サブエージェントの質問は従来どおり会話で尋ねる。音声再生完了によるアーカイブ確定（replay の played を含む）を削除。TODO画面の進行中の行に「アーカイブ」ボタン（実行中は確認して止めてからアーカイブ） |
 | [todo-report-and-archive-work-record-2026-10-27.md](todo-report-and-archive-work-record-2026-10-27.md) | 旧TODOの報告・履歴の記録。後続通知設計と依頼項目設計で置換。 |
 | [todo-spoken-report-delivery-design-2026-10-27.md](todo-spoken-report-delivery-design-2026-10-27.md) | 旧TODO読み上げ・配信確定案。2026-10-29に廃止、旧経路は削除済み。 |
-| [route-context-design-2026-10-29.md](route-context-design-2026-10-29.md) | local ハーネスの作り直しの計画（2026-10-30）に置き換えた（§2.1 の `## Intent` も消した）。案・合意待ち（2026-10-29 利用者指示）。Ruri の意図判定で、その回の文脈を「会話」「ツール」「今の形」から選ぶ（local・利用者の発言の回だけ）。会話の文脈には担当とツールのことを一切入れず、ツール定義も送らない（固定部分 約2,300 token）。ツールの文脈はサブエージェントのようにツール利用に絞り、会話の履歴・`## Memory`・記憶のツールを入れない（直前の返事を1行だけ State に。固定部分 約3,000 token）。`followup`・閾値未満・判定なしは今の形。記憶の操作は担当にする（ローカル文脈の予算の設計書 §4.1）。LFM が書かない予告はホストが補い（D8）、返事なしの回はホストが一言話す（B） |
-| [single-harness-plan-2026-10-31.md](single-harness-plan-2026-10-31.md) | 合意済み（2026-10-31 利用者回答「はいその方針で構いません。coderを使って分担してください。また、レビューも行って改善も行ってください」）。会話のモデルが LARM でもクラウドでも routed の回（Ruri の判定・会話の回・選ぶ呼出し）にする。cloud のハーネス・道具を自分で呼ぶループ・`full` の system・agency の `respond`・評価の cloud 用の組み立てを消し、cloud 前提の試験（約30ファイル・約320件）を選ぶ呼出しの台本に書き直す。段階 U1〜U4 |
+| [route-context-design-2026-10-29.md](route-context-design-2026-10-29.md) | 会話用とツール用の文脈を分けていた旧案。後続の [会話主導の担当選択](conversation-first-toolchain-2026-11-21.md) に置き換わった。 |
+| [single-harness-plan-2026-10-31.md](single-harness-plan-2026-10-31.md) | 2026-10-31の会話ハーネス一本化の実装・検証記録。当時の受付方式は [会話主導の担当選択](conversation-first-toolchain-2026-11-21.md) に置き換わった。 |
 | [pipeline-p0-3-integration-2026-11-05.md](pipeline-p0-3-integration-2026-11-05.md) | 現行。検証済み配布物を取り込み、依頼ごとのrequest/steps/outputと既存親子実行へ接続。旧制作・公開・入力展開・extractの経路は撤去。固定試験・残る実環境確認は本文参照 |
 | [pursuit-productive-integration-2026-11-10.md](pursuit-productive-integration-2026-11-10.md) | Pursuit productive接続。domain・利用側固定試験と実会話・Markdown保存を確認。 |
 | [pursuit-web-research-integration-2026-11-06.md](pursuit-web-research-integration-2026-11-06.md) | Pursuit Web調査統合。実Web・APIと通常会話の追加受入を記録。 |

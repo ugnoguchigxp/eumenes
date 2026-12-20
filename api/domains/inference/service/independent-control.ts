@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Settings } from "../../settings/contracts";
 import { routeToResource } from "./background-control";
 import type { InferenceMemoryLedger } from "./memory-ledger";
+import { routeConversation } from "./snapshot-port";
 
 /** Control requests authorized by their host operation, independent of a dialogue parent. */
 export function createIndependentControls(
@@ -64,7 +65,7 @@ export function createIndependentControls(
 				deadline: number;
 				maxOutputTokens: number;
 				attemptMs?: number;
-				route?: "subagent";
+				route?: "conversation" | "subagent";
 				resourceId?: string;
 				structuredOutput?: boolean;
 			},
@@ -91,6 +92,8 @@ export function createIndependentControls(
 					input.subject,
 					"user_control_resource_unavailable",
 				);
+			} else if (input.route === "conversation") {
+				routeConversation(snapshot);
 			} else if (input.route !== "subagent") {
 				snapshot.routes.llm.mode = "larm-only";
 				snapshot.routes.llm.cloudAllowed = false;

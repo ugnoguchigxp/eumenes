@@ -128,36 +128,42 @@ export async function fixture(dir: string) {
 		projects,
 		legacy,
 		gate,
-		() => async (messages) => {
-			const data = JSON.parse(messages.find((m) => m.role === "user")!.content);
-			if (data.candidates) {
-				await pendingRoute;
-				if (fail) {
-					fail = false;
-					throw Error("deadline_exceeded");
-				}
-				const thread = data.candidates.find(
-					(c: { thread: boolean }) => c.thread,
+		(use) =>
+			use(async (messages) => {
+				const data = JSON.parse(
+					messages.find((m) => m.role === "user")!.content,
 				);
-				return {
-					route: general ? "ordinary" : "project",
-					consultation: thread && !general ? "continue" : "new",
-					targetRefs: thread && !general ? [thread.ref] : [],
-				};
-			}
-			try {
-				const result = (await answers.shift()!(
-					data,
-					messages[0]!.content,
-				)) as Record<string, unknown>;
-				return {
-					result: { actionRef: "read" in result ? "read" : "reply", ...result },
-				};
-			} catch (e) {
-				errors.push(e);
-				throw e;
-			}
-		},
+				if (data.candidates) {
+					await pendingRoute;
+					if (fail) {
+						fail = false;
+						throw Error("deadline_exceeded");
+					}
+					const thread = data.candidates.find(
+						(c: { thread: boolean }) => c.thread,
+					);
+					return {
+						route: general ? "ordinary" : "project",
+						consultation: thread && !general ? "continue" : "new",
+						targetRefs: thread && !general ? [thread.ref] : [],
+					};
+				}
+				try {
+					const result = (await answers.shift()!(
+						data,
+						messages[0]!.content,
+					)) as Record<string, unknown>;
+					return {
+						result: {
+							actionRef: "read" in result ? "read" : "reply",
+							...result,
+						},
+					};
+				} catch (e) {
+					errors.push(e);
+					throw e;
+				}
+			}),
 		() => {},
 	);
 	if (host.enabled() !== "toolchain:projects.manage@3")

@@ -1,19 +1,18 @@
 # 会話のハーネスを local の作りに一本化する 計画（2026-10-31）
 
-状態: 合意済み（2026-10-31 利用者回答「はいその方針で構いません。coderを使って分担してください。また、レビューも行って改善も行ってください」）。§4 #1 は訂正あり。利用者（2026-10-31）「いまcloud llmのハーネスをつかってみて、色々動かないので、クラウドハーネスを削除して、今あるlocal-llm用のハーネス一本化しようと思います。」
+2026-10-31 のハーネス一本化の記録。当時の受付方式は [2026-11-21 の会話主導の担当選択](conversation-first-toolchain-2026-11-21.md) に置き換わった。§4 #1 は当時の訂正を記録している。
 
 関係する文書: [local ハーネスの作り直し](local-harness-rebuild-plan-2026-10-30.md)、[会話のハーネスの設計](conversation-harness-design-2026-10-28.md)、[迷ったら検索の1位](local-choice-top-candidate-design-2026-10-31.md)。
 
-## 1 今の二本
+## 1 当時の二本
 
 | 部分 | cloud（`turn: single`） | local（`turn: routed`） |
 | --- | --- | --- |
 | 選ばれる条件 | 保存済みの会話の route が `cloud-only` で、有効なクラウド接続を指すとき（`harnessOf`） | それ以外（LARM） |
-| 回の進め方 | 会話の AI が道具（`find_toolchain`・`delegate`・`work`・`memory`）を自分で呼ぶループ（`generation-loop.ts`、agency の `respond`） | ホストが Ruri の判定と保留で振り分け、会話の回（道具なし）か、schema 付きの選ぶ呼出し1回 |
+| 回の進め方 | 会話の AI が道具（`find_toolchain`・`delegate`・`work`・`memory`）を自分で呼ぶループ（`generation-loop.ts`、agency の `respond`） | ホストが会話の回と選ぶ呼出しを切り替えていた |
 | system | `full`（担当・道具の節あり） | `talk`（担当・道具の節なし） |
 | 最近の会話 | 道具のやりとり・知らせを含む全部 | 発言と返事だけ、利用者の発言2つまで |
 | 推論・出力の上限 | low・1,024 | low・4,096（考える分を含む） |
-| Ruri の判定 | 使わない（`openIntentGate` は local だけ） | 使う |
 
 ## 2 一本化した後
 
@@ -22,7 +21,6 @@
 | ハーネス | 1つ（今の routed）。会話のモデルが LARM でもクラウドでも、回の流れは同じ。会話の route（`cloud-only` ならクラウドで推論）は今のまま |
 | 呼出しの設定 | 出力の上限4,096（考える分を含む）。推論はLARMがlow、クラウド会話はhigh。2026-11-06の実モデル確認でlow/mediumが読む道具を選ばず、highで選べたため、既存CallSessionのlarm/cloud別指定を使って調整した。詳細は[Memory本流受入](memory-integration-2026-11-05.md) |
 | 選ぶ呼出しの口 | 今ある schema の口をそのまま使う。LARM は `response_format: json_schema`、OpenAI 互換のクラウドは `json_schema`、Codex は `outputSchema`、Claude Agent SDK は `outputFormat`。schema の口がない経路では会話の回だけ（今の扱い） |
-| Ruri の判定 | クラウドのモデルでも LARM の判定を使う。LARM が使えなければ判定なし（依頼の回が決める。今の `free`） |
 | 実行器 | 残す。担当探し・引き渡し・確認と承認・仕事・記憶の処理は、routed の回が今も `turn.act` で使っている |
 | agency の自発的な話しかけ | 残す（裏の select・update と知らせの回は、ハーネスに依らない） |
 
@@ -53,7 +51,6 @@
 | # | こと | 案 |
 | --- | --- | --- |
 | 1 | agency の `respond`（会話の AI が道具を自分で呼んで返事するループ）も消す | 消す（合意）。**訂正（10-31）: 消さない。** routed の会話の回（`routed-turn.ts` の `talk`）も、道具なしの1回の呼出しを agency の `respond` を通して行っている。調べ違いだった |
-| 2 | クラウドのモデルでも Ruri の判定（LARM）を使う | 使う。LARM が使えないときは、依頼の回が選ぶ（判定なし） |
 | 3 | クラウドのモデルの出力の上限 | local と同じ 4,096（考える分を含む）。クラウドの考えるモデルで足りなければ、測ってから直す |
 
 ## 5 実施記録

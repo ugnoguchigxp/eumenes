@@ -1,4 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInference } from "../../domains/inference";
+import { capacityFixture } from "../../domains/larm/test/agent-capacity.fixture";
+import { createSettings } from "../../domains/settings";
+import { openStore } from "../../infrastructure/sqlite";
+import { migrations } from "../migrations";
+import { classifyConsultation } from "./consultation-agent";
+import { independentReader, type Read } from "./consultation-reader";
 import { pairs, pilot, type PairId } from "./evaluation/cases";
 import { consult, runScenario } from "./evaluation/consultation";
 import { expectedRouting, singleEffects } from "./evaluation/expectations";
@@ -17,6 +27,97 @@ const fixed = {
 	basis: ["r1"],
 	goalRef: null,
 };
+
+test("project routing uses the saved Codex conversation model and never falls back to LARM", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "project-consultation-route-"));
+	const dbPath = join(directory, "fixture.sqlite");
+	const store = openStore(dbPath, migrations);
+	const larm = capacityFixture();
+	const fetch = mock(larm.config.fetch);
+	const route = {
+		route: "ordinary",
+		consultation: "new",
+		targetRefs: [],
+	} satisfies Awaited<ReturnType<typeof classifyConsultation>>;
+	const run = mock(async () => ({
+		text: JSON.stringify(route),
+	}));
+	const settings = await createSettings(store, { dbPath, env: {} });
+	const saved = settings.get();
+	const connectionId = crypto.randomUUID();
+	const resourceId = crypto.randomUUID();
+	const model = "fixture-model";
+	saved.larm.baseUrl = larm.config.baseUrl;
+	saved.larm.profile = larm.config.profile;
+	saved.connections.push({
+		id: connectionId,
+		kind: "codex-sdk",
+		name: "Conversation",
+		baseUrl: "https://example.invalid/v1",
+		enabled: true,
+		epoch: 0,
+		envRef: null,
+	});
+	saved.resources.push({
+		id: resourceId,
+		connectionId,
+		purpose: "llm",
+		model,
+		contextWindow: 100_000,
+		voice: null,
+	});
+	saved.routes.llm = {
+		...saved.routes.llm,
+		mode: "cloud-only",
+		cloudAllowed: true,
+		fallbackId: resourceId,
+	};
+	await settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: saved.revision,
+		settings: saved,
+		keys: [],
+	});
+	const inference = createInference(store, settings, {
+		token: larm.config.token,
+		fetch,
+		cloudAgents: {
+			run(call) {
+				expect(call).toMatchObject({
+					kind: "codex-sdk",
+					connectionId,
+					model,
+					outputSchema: { type: "object" },
+				});
+				expect(call.codexDialogue).toBeUndefined();
+				return run();
+			},
+		},
+	});
+	const withRead = independentReader(store, inference);
+	const classify = () =>
+		withRead((read) =>
+			classifyConsultation(
+				read,
+				"こんにちは",
+				false,
+				[],
+				AbortSignal.timeout(2000),
+			),
+		);
+	try {
+		expect(await classify()).toEqual(route);
+		expect(run).toHaveBeenCalledTimes(1);
+		run.mockRejectedValueOnce(new Error("cloud_agent_codex_unavailable"));
+		await expect(classify()).rejects.toThrow("cloud_agent_codex_unavailable");
+		expect(run).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenCalledTimes(0);
+	} finally {
+		await inference.close();
+		await store.close();
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
 
 test("the frozen C14 inputs and independent routing key cover five distinct groups of ten", () => {
 	const texts = new Set<string>();
@@ -38,6 +139,79 @@ test("the frozen C14 inputs and independent routing key cover five distinct grou
 	expect(sha256Hex(JSON.stringify(snapshot))).toBe(
 		"e710838009eed82ed85f36d6a1ee2520f2d60b5a781a0d5bb5253b44015469a4",
 	);
+});
+
+test("successive consultations release their LARM connection after success, failure and cancellation", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "project-consultation-lease-"));
+	const dbPath = join(directory, "fixture.sqlite");
+	const store = openStore(dbPath, migrations);
+	const larm = capacityFixture();
+	const route = {
+		route: "ordinary",
+		consultation: "new",
+		targetRefs: [],
+	} satisfies Awaited<ReturnType<typeof classifyConsultation>>;
+	const settings = await createSettings(store, { dbPath, env: {} });
+	const saved = settings.get();
+	saved.larm.baseUrl = larm.config.baseUrl;
+	saved.larm.profile = larm.config.profile;
+	await settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: saved.revision,
+		settings: saved,
+		keys: [],
+	});
+	const inference = createInference(store, settings, {
+		token: larm.config.token,
+		async fetch(input, init) {
+			const response = await larm.config.fetch(input, init);
+			if (
+				!response.ok ||
+				new URL(String(input)).pathname !== "/v1/chat/completions"
+			)
+				return response;
+			return Response.json({
+				choices: [
+					{
+						message: { content: JSON.stringify(route) },
+						finish_reason: "stop",
+					},
+				],
+			});
+		},
+	});
+	const withRead = independentReader(store, inference);
+	const classify = (read: Read, signal = AbortSignal.timeout(2000)) =>
+		classifyConsultation(read, "こんにちは", false, [], signal);
+	try {
+		for (let turn = 0; turn < 3; turn++) {
+			await withRead(async (read) => {
+				expect(await classify(read)).toEqual(route);
+				expect(await classify(read)).toEqual(route);
+			});
+			expect(inference.inspect().agentConnections).toEqual([]);
+		}
+		expect(larm.creates).toHaveLength(3);
+		expect(larm.generations.map(({ id }) => id)).toEqual(
+			larm.creates.flatMap(({ id }) => [id, id]),
+		);
+
+		larm.controls.generationError = true;
+		await expect(withRead(classify)).rejects.toThrow("inference_failed");
+		larm.controls.generationError = false;
+		const cancelled = new AbortController();
+		larm.controls.hold = async () => cancelled.abort(new Error("cancelled"));
+		await expect(
+			withRead((read) => classify(read, cancelled.signal)),
+		).rejects.toThrow("cancelled");
+		expect(larm.bindings.size).toBe(5);
+		expect([...larm.bindings.values()].every((b) => b.released)).toBe(true);
+		expect(inference.inspect().agentConnections).toEqual([]);
+	} finally {
+		await inference.close();
+		await store.close();
+		rmSync(directory, { recursive: true, force: true });
+	}
 });
 
 test("the two sides of each pair differ in exactly one record or user turn", () => {

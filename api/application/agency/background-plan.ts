@@ -34,9 +34,17 @@ export function planningCall(call: ReplyCall): ReplyCall {
 const addition = planSchema.shape.add.element.extend({
 	researchSource: z.enum(["public", "work"]).nullable(),
 });
+const summary = z.string().trim().min(1).max(240);
+const nextCheckSchema = z.strictObject({
+	change: summary,
+	question: summary,
+});
+export type NextCheck = z.infer<typeof nextCheckSchema>;
+
 export const backgroundPlanSchema = planSchema.extend({
 	add: addition.array().max(7),
-	assessment: z.string().trim().min(1).max(240).nullable(),
+	assessment: summary.nullable(),
+	nextCheck: nextCheckSchema.nullable(),
 });
 
 export const followUpPlanSchema = backgroundPlanSchema.extend({
@@ -53,6 +61,24 @@ export type FollowUp = NonNullable<
 	z.infer<typeof followUpPlanSchema>["followUp"]
 >;
 
+/** Keep the wire schema strict. A malformed continuation alone must not lose an otherwise valid action. */
+export function normalizePlanReceipt(schema: unknown, value: unknown) {
+	if (
+		(schema !== backgroundPlanSchema && schema !== followUpPlanSchema) ||
+		!value ||
+		typeof value !== "object" ||
+		Array.isArray(value)
+	)
+		return value;
+	if (
+		"nextCheck" in value &&
+		(value.nextCheck === null ||
+			nextCheckSchema.safeParse(value.nextCheck).success)
+	)
+		return value;
+	return { ...value, nextCheck: null };
+}
+
 /** The model chooses the source. Only its public research proposals reach the external researcher. */
 export async function completeBackgroundPlan<T>(
 	llm: LlmPort,
@@ -65,7 +91,7 @@ export async function completeBackgroundPlan<T>(
 		review?: string;
 		unavailable?: boolean;
 	},
-	holdAssessment?: (text: string | null) => void,
+	holdAssessment?: (text: string | null, next: NextCheck | null) => void,
 ) {
 	if (!Object.is(request.schema, planSchema))
 		return llm.complete(request, signal);
@@ -77,11 +103,18 @@ export async function completeBackgroundPlan<T>(
 		signal,
 	);
 	signal.throwIfAborted();
-	const { add: proposals, drop, focus, assessment } = result.value;
-	holdAssessment?.(assessment);
-	if (review?.hold && !proposals.length && !drop.length) {
-		const request = followUpPlanSchema.parse(result.value).followUp;
-		if (request) review.hold(request);
+	const { add: proposals, drop, focus, assessment, nextCheck } = result.value;
+	// Decide before filtering: a refused action must not become an invitation to try again.
+	const empty = !proposals.length && !drop.length;
+	const followUp = review?.hold
+		? followUpPlanSchema.parse(result.value).followUp
+		: null;
+	holdAssessment?.(
+		assessment,
+		empty && !followUp && assessment ? nextCheck : null,
+	);
+	if (empty && followUp) {
+		review?.hold?.(followUp);
 	}
 	// The review can propose a single line. It may neither order research nor cancel other work.
 	const add = proposals

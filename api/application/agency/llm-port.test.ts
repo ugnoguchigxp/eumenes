@@ -20,6 +20,7 @@ import {
 	type AgencyLlmPortDeps,
 } from "./llm-port";
 import { shareNullableSchemas } from "./schema";
+import { backgroundPlanSchema, followUpPlanSchema } from "./background-plan";
 
 type BackgroundControl = Parameters<
 	NonNullable<
@@ -101,6 +102,55 @@ const request = (over: Partial<LlmRequest<unknown>> = {}) =>
 	}) as LlmRequest<z.infer<typeof schema>>;
 
 describe("agency LLM port", () => {
+	test("the plan requires nextCheck on the wire and tolerates only a broken continuation on receipt", async () => {
+		const check = { change: "差", question: "問".repeat(240) };
+		const plan = {
+			focus: "",
+			add: [],
+			drop: [{ id: "item", reason: "確認済み" }],
+			assessment: "確認済み",
+		};
+		for (const schema of [backgroundPlanSchema, followUpPlanSchema]) {
+			const call = { ...request({ purpose: "think" }), schema };
+			const base =
+				schema === followUpPlanSchema ? { ...plan, followUp: null } : plan;
+			for (const nextCheck of [
+				undefined,
+				null,
+				false,
+				{},
+				{ change: "差" },
+				{ question: "問" },
+				{ ...check, change: "  " },
+				{ ...check, change: 3 },
+				{ ...check, question: "問".repeat(241) },
+				{ ...check, extra: true },
+				check,
+			]) {
+				const h = harness({
+					independent: true,
+					value: JSON.stringify({ ...base, nextCheck }),
+				});
+				const result = await h.port.complete(call, AbortSignal.timeout(1000));
+				expect(h.calls.executed[0]?.session).toMatchObject({
+					outputSchema: { required: expect.arrayContaining(["nextCheck"]) },
+				});
+				expect(result.value).toEqual({
+					...base,
+					nextCheck: nextCheck === check ? check : null,
+				});
+				expect(h.calls.accepted).toBe(1);
+			}
+			for (const value of ["{", JSON.stringify({ ...base, drop: 1 })]) {
+				const h = harness({ value });
+				await expect(
+					h.port.complete(call, AbortSignal.timeout(1000)),
+				).rejects.toBeInstanceOf(LlmOutputError);
+				expect(h.calls.accepted).toBe(0);
+			}
+		}
+	});
+
 	test("cloud speech requires every field, with zero or one report reference, while local speech may omit it", async () => {
 		const ref = { requestId: "r", resultRef: "note", resultRevision: "v1" };
 		const local = shareNullableSchemas(z.toJSONSchema(composeSchema));

@@ -415,16 +415,18 @@ export async function agendaFixture(
 					Object.is(request.schema, followUpPlanSchema)
 				) {
 					const withReview = Object.is(request.schema, followUpPlanSchema);
-					const { assessment = null, ...plainValue } = (value ?? {}) as Record<
-						string,
-						unknown
-					>;
+					const {
+						assessment = null,
+						nextCheck = null,
+						...plainValue
+					} = (value ?? {}) as Record<string, unknown>;
 					const { followUp = null } = plainValue;
 					if (withReview) delete plainValue.followUp;
 					// Some scripts already declare public/work. Preserve that decision on the extended wire too.
 					value = {
 						...plainValue,
 						assessment,
+						nextCheck,
 						...(withReview ? { followUp } : {}),
 					};
 					const plain = planSchema.safeParse(plainValue);
@@ -432,6 +434,7 @@ export async function agendaFixture(
 						value = {
 							...plain.data,
 							assessment,
+							nextCheck,
 							...(withReview ? { followUp } : {}),
 							add: plain.data.add.map((item) => ({
 								...item,
@@ -553,6 +556,10 @@ export async function agendaFixture(
 				}),
 			);
 			await settle();
+		},
+		/** Time spent inside a scripted call, before control returns to the timer queue. */
+		elapse(ms: number) {
+			now += ms;
 		},
 		async advance(ms = 10_000) {
 			now += ms;

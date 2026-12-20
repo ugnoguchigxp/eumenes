@@ -1,0 +1,118 @@
+diff --git a/package.json b/package.json
+index a95878a..992f641 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.29",
++	"version": "0.1.30",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 24d33aa..cc12c38 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -292,7 +292,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 		if (st.stopped || paused(st, now) || host?.busy || host?.promisedOnly)
+ 			return null;
+ 		if (st.planDue) return Math.max(now, st.planRetryAt ?? now);
+-		if (canDig(st, now)) return now;
++		if (host?.allowDig !== false && canDig(st, now)) return now;
+ 		return Math.max(now, wakeAt(now, host));
+ 	};
+ 	const infoChanged = (at: number) => {
+@@ -793,15 +793,25 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				st.researching = null;
+ 				if (t.kind === "research") researchFailed(t, now);
+ 			}
+-			// The clock requests a plan, without inventing new information for a dig.
+-			if (!st.planDue && wakeAt(now, host()) <= now) wantPlan(st);
++			// A host can authorize one dig after it commits the preceding plan.
++			// Consume it here, before the simultaneous periodic clock requests a plan.
++			const clock = host();
++			if (
++				clock.allowDig &&
++				!clock.busy &&
++				!clock.promisedOnly &&
++				canDig(st, now)
++			) {
++				st.dig = true;
++				wantPlan(st);
++			} else if (!st.planDue && wakeAt(now, clock) <= now) wantPlan(st);
+ 			const assigned = issueAssignments(now);
+ 			if (paused(st, now)) {
+ 				dropReady();
+ 				return { ...base, tickets: assigned, skipped: null };
+ 			}
+ 			// Nothing that may be said now: this very step digs (not the next one).
+-			if (canDig(st, now)) {
++			if (clock.allowDig === undefined && canDig(st, now)) {
+ 				st.dig = true;
+ 				wantPlan(st);
+ 			}
+@@ -857,8 +867,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 					skipped: st.stopped ? "stopped" : null,
+ 				};
+ 			}
+-			// Nothing left to say and nothing on the way: the next plan digs into an interest.
+-			if (canDig(st, now)) {
++			// Never queue a host-managed dig before the host adopts this result.
++			if (clock.allowDig === undefined && canDig(st, now)) {
+ 				st.dig = true;
+ 				wantPlan(st);
+ 			}
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 75eab13..e5e1f64 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -383,6 +383,8 @@ export type AgendaTicket =
+ 	  };
+
+ export interface StepHost {
++	/** When supplied, dig only on a permitted step. Omit for automatic digging after new input. */
++	readonly allowDig?: boolean;
+ 	/** Next regular plan, even when speech is quiet. The host advances it after a completed plan. */
+ 	readonly periodicPlanAt?: number;
+ 	/** One earlier review requested by the host. Consumed by the host, not persisted or treated as new input. */
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index 1bc1489..bb7d845 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -126,6 +126,35 @@ const make = (deps: Partial<AgendaDeps> & Pick<AgendaDeps, "llm">) =>
+ 	createAgendaAgent({ startedAt: 0, ...deps });
+
+ describe("agenda agent", () => {
++	test("the host permits one eligible dig after adoption, without queuing a speculative one", async () => {
++		const m = scripted({});
++		const agent = make({ llm: m.llm });
++		const wait = () => ({
++			busy: false,
++			allowDig: false,
++			periodicPlanAt: 300000,
++		});
++		const go = () => ({ ...wait(), allowDig: true, periodicPlanAt: 1 });
++		expect((await agent.step(0, wait, sig())).plan?.trigger).toBe("scheduled");
++		expect(agent.view().planDue).toBe(false);
++		expect(agent.nextAt(1, wait())).toBe(300000);
++		expect(agent.nextPlanAt(1, wait())).toBe(300000);
++		expect((await agent.step(1, wait, sig())).plan).toBeNull();
++		expect(agent.nextAt(1, go())).toBe(1);
++		expect((await agent.step(1, go, sig())).plan?.trigger).toBe("dig");
++		expect(agent.view().planDue).toBe(false);
++		expect((await agent.step(2, go, sig())).plan?.trigger).toBe("scheduled");
++		expect((await agent.step(3, wait, sig())).plan).toBeNull();
++		expect((await agent.step(300000, wait, sig())).plan?.trigger).toBe(
++			"scheduled",
++		);
++		agent.infoChanged(300001);
++		expect((await agent.step(300001, wait, sig())).plan?.trigger).toBe(
++			"scheduled",
++		);
++		expect(m.count("plan")).toBe(5);
++	});
++
+ 	test("periodic planning is independent of a speech quiet and of one-off reviews", async () => {
+ 		const m = scripted({ plan: () => plan() });
+ 		const agent = make({ llm: m.llm });

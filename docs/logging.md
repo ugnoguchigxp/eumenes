@@ -297,14 +297,15 @@ workerは共通補正の拒否分類を `agent.control_rejected.validationCode` 
 | `larm / response_headers` | HTTP要求開始からヘッダー到着まで。body受信完了・純粋なモデル計算時間ではない。`kind` は操作名 |
 | `inference / provider` | ASR/LLM/TTSのadapter呼出し全体。接続・計数・受信も含む |
 | `inference / provider_first_delta` | adapter呼出しから、空白以外の本文差分が初めて推論層に届くまで。公開保留中でも記録し、差分なしの呼出しでは値がない |
-| `inference.router_usage` | Router の直接API呼出し1回の `durationMs` と `outcome`。報告された入力・キャッシュ読取・出力の各トークン数を記録。呼出し元の `runId` があれば、会話の `dialogue.router_selection` と照合できる |
 | `inference / answer_delivery` | 回答生成後の態度判定の実際の待ち時間。接続準備・収集処理を含みうる |
 | `voice-dialogue / asr` | 音声認識要求から結果が返るまで |
 | `voice-dialogue / input_control` | ASR後の言語・継続関係・入力完了判定。ASR自体と区別する |
-| `inference.prepared` | 推論試行開始からProvider呼出し直前まで。TTSでは言語分類・態度準備等を含む |
+| `inference.prepared` | 推論試行開始からProvider呼出し直前まで。TTSでは発話態度の準備等を含む |
 | `dialogue.body_policy` | 今回の生成が `held`（採用待ち）か `streamed` か。内容や保持理由の詳細は出さない |
 | `dialogue.first_delta` | 生成処理開始から最初の非空本文を受け取るまで。`streamed` は生成中の本文通知、旧記録の `held` は公開前の保持を示す。生成処理ごとの最初の一回で、合成・再生完了や回答採用の時刻ではない |
 | `voice.first_chunk_ready` | 合成処理作成から、最初の音声チャンクを採用・公開するまで。最初の試行が失敗しても最初に成功したチャンクで一回 |
+
+廃止前の独立 Router の記録では、`inference.router_usage` に直接API呼出しの時間・結果・入力／キャッシュ読取／出力のトークン数が残ります。呼出し元の `runId` があれば `dialogue.router_selection` と照合できます。[担当選択の移行記録](../spec/.archived/conversation-first-toolchain-2026-11-21.md)
 
 `larm.llm_timing.ttftMs` は従来どおり、接続確保後の計数等を含む最初の非空本文までの時間です。追加した `providerTtftMs` は計数完了後、生成要求の送信直前から最初の非空本文まで。通信、Provider内部待ち、応答ヘッダー後のexchange記録待ちを含むため、純粋なprefill時間ではありません。非streamのcontrol要求には本文TTFTを付けません。`totalMs` も単調増加時計に変更しています。
 

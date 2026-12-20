@@ -9,6 +9,7 @@ import {
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 import { currentRef } from "./always-on-recall";
+import { cancelThinking } from "./always-on-thinking";
 import { createSourceLooks, type LookPass } from "./always-on-looks";
 import {
 	agendaEnvelope,
@@ -71,8 +72,7 @@ function createReferenceWithdrawal(deps: AgencyHostDeps, now: () => number) {
 		c.forgetSeq++;
 		// Thoughts carry no refs: any forget takes them all off the screen.
 		delete c.lastRejection;
-		delete c.thinking.note;
-		delete c.thinking.candidate;
+		cancelThinking(c);
 		delete c.thinking.last;
 		if (c.thoughts.length) {
 			c.thoughts = [];

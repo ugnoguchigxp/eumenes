@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | `read_memory` | `query`（任意） | 今有効な記憶（State と傾向）。query があれば当たるもの（文字の2字の重なり）、なければ全部。State を先に、それぞれ新しい順 | 16件 |
 | `read_history` | `query`・`from`・`until`・`speaker`（すべて任意）。時刻は「今:」の行から解いた JST の日時、話し手は user・assistant | この会話の保存済みの発言（利用者と Eumenes）。条件がなければ新しいもの。残した分は古い順に並べる（2026-11-29。時刻は入力に見えている形 `11-28 23:43` も受ける） | 12件 |
-| `read_runs` | `count`（1〜5、既定1） | この会話の最近の回（今の回を除く）: 時刻、発言の頭（40字）、Ruri の判定と回の種類（会話・依頼・保留）、選んだ担当、結果と理由コード、その回の warn 以上の運用ログの event と reason（3件まで） | 5回 |
+| `read_runs` | `count`（1〜5、既定1） | この会話の最近の回（今の回を除く）。時刻、発言の頭（40字）、回の種類（会話・依頼・保留）、選んだ担当、結果と理由コード、その回の warn 以上の運用ログの event と reason（3件まで） | 5回 |
 | `read_agents` | `count`（1〜3、既定1） | この会話の最近の担当の仕事: 担当名、受けた依頼、使った道具（名前と、検索語・URL・操作名などの引数の要点）、状態と理由コード、報告の要約。専門担当のセッションは引き渡しの依頼と操作の結果 | 3件 |
 | `read_world` | `names`（1〜5件、必須） | World の記録: 名前で対象を探し、当たった対象のまわりの主張（snapshot、深さ1）と、名前を含む収集資料の候補（題と冒頭） | 対象5・主張20・資料3 |
 
@@ -164,7 +164,7 @@ read_world: World に記録された対象と主張、取り込んだ資料を�
 | 道具の定義と検索の文 | `api/domains/capabilities/contracts/read-tools.ts`（`READ_TOOLS`・`readToolInputs`）。関数名は担当の関数名に使えない（`registry.ts`） |
 | 検索への登録 | `capabilities/service/toolchains.ts` が読む道具を担当と同じ索引・順位・枠に入れる（埋め込みの対象・保存・候補・検索の確認）。候補は execution `read` と `read.parameters`。埋め込みがない間の「使える担当すべて」には入れない |
 | 会話の回の道具 | `routed-turn.ts` の `talk` が native tools と `maxToolCalls: 1` で agency の `respond` を呼ぶ。2回目は道具なし。道具を渡すのは利用者の発言の回で、streamed の呼出しがあるときだけ。渡していない名前の呼出しは断る |
-| 読取り | `dialogue/service/executor-read.ts`。記憶は memory の `check`（出どころと `## Memory` の印は今の `memoryItemLine`）、会話ログは conversation の `historySearchInTransaction`（今の発言より前、除外台帳を当てる）、最近の回は `recentRuns`・Ruri の判定・選択の記録（`toolchainId` を足した）・運用ログの `dialogue.turn_routed` と warn 以上、担当の作業は `agents.list`・`report`（要約と見た所）・専門担当の記録（`sessionEventsOfRun`）、World は `WorldContextPort.recordsInTransaction` |
+| 読取り | `dialogue/service/executor-read.ts`。記憶は memory の `check`（出どころと `## Memory` の印は今の `memoryItemLine`）、会話ログは conversation の `historySearchInTransaction`（今の発言より前、除外台帳を当てる）、最近の回は `recentRuns`・選択の記録（`toolchainId` を足した）・運用ログの `dialogue.turn_routed` と warn 以上、担当の作業は `agents.list`・`report`（要約と見た所）・専門担当の記録（`sessionEventsOfRun`）、World は `WorldContextPort.recordsInTransaction` |
 | 選ぶ呼出し | 固定の `memory.recall` の枝を外し、execution `read` の候補を即答と同じ枝で選ぶ。選ばれた読む道具は選択の記録に判断 toolchain として残る |
 | 外したもの | 担当 `memory_check`（同日に足したもの、DB 未登録）、同日の `conversation-history.bundle.json`（DB 未登録）、`memory` 道具の read、`contexts/local` の memory-recall・recalled・not-recalled |
 | 文書 | `docs/memory.md`、`docs/toolchain.md`、`docs/toolchain-extension.md` |

@@ -343,7 +343,7 @@
 | [.archived/image-ui-design-implementation-2026-10-13.md](../spec/.archived/image-ui-design-implementation-2026-10-13.md) | 画像UI・承認デザインの実装 |
 | [.archived/improvement-plan-2026-10-09.md](../spec/.archived/improvement-plan-2026-10-09.md) | 改善実装計画書(2026-10-09) |
 | [.archived/inspect-source-codex-sdk-design-2026-11-15.md](../spec/.archived/inspect-source-codex-sdk-design-2026-11-15.md) | 会話から Codex SDK に依頼するソース調査 |
-| [.archived/intent-gate-design-2026-10-29.md](../spec/.archived/intent-gate-design-2026-10-29.md) | Ruri のユーザー意図判定を会話の前に組み込む 設計（2026-10-29） |
+| [.archived/intent-gate-design-2026-10-29.md](../spec/.archived/intent-gate-design-2026-10-29.md) | 会話前の Ruri 意図判定の廃止記録（旧設計 2026-10-29） |
 | [.archived/kanban-implementation-assignments-2026-10-14.md](../spec/.archived/kanban-implementation-assignments-2026-10-14.md) | Kanban × Claude Code 実装の分担と固定契約（2026-10-14） |
 | [.archived/kanban-planning-ui-2026-10-17.md](../spec/.archived/kanban-planning-ui-2026-10-17.md) | タスクボードのPlanning・横並び表示（2026-10-17） |
 | [.archived/larm-agent-capacity-design-2026-11-01.md](../spec/.archived/larm-agent-capacity-design-2026-11-01.md) | 会話メイン200k・サブ既定128kの接続管理 |

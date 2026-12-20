@@ -1,8 +1,8 @@
 # 担当の振り分けを eumenes_router パッケージにする（2026-11-04）
 
-> **整理判断（2026-11-28）: やらない。** 通常会話の前段に旧eumenes_routerを復活させる統合は行わない。後続文書に自動Router撤去が記録されている。既存の検索や会話履歴は現行経路で維持する。 この判断は旧案の扱いであり、製品コードの変更や新方式の実装を意味しない。
+> 担当振り分け用の独立 Router は 2026-11-21 に撤去し、2026-11-28 に再統合を見送った。以下は導入時の設計と運用の記録。[会話主導の担当選択への移行](conversation-first-toolchain-2026-11-21.md)
 
-2026-11-06の変更と利用者合意は[全体課題の第1段階](../.archived/project-issues-first-batch-2026-11-06.md)と[取消先の構造選択](router-cancellation-structure-design-2026-11-06.md)を正本とする。2026-11-09採用版はroute契約8、structure契約6、指示 `turn-structure-v8`、DB schema 1。下表は導入時の契約2の履歴である。現在の構造経路は全文、有効な保留質問、取消可能な仕事の有限参照を受ける。packageが生成するschemaを `structuredOutput:true` とともに既存background controlへ渡し、`decision` 内の回答・新規作業・会話・確認・取消を検査する。回答・取消は全文一致を要求する。解析失敗時の全文振り分けfallbackは行わない。保存設定の切替・実モデル受入は同実施記録で区別する。
+2026-11-06の変更と利用者合意は[全体課題の第1段階](project-issues-first-batch-2026-11-06.md)と[取消先の構造選択](router-cancellation-structure-design-2026-11-06.md)に記録した。2026-11-09採用版はroute契約8、structure契約6、指示 `turn-structure-v8`、DB schema 1。下表は導入時の契約2の履歴である。当時の構造経路は全文、有効な保留質問、取消可能な仕事の有限参照を受けた。packageが生成するschemaを `structuredOutput:true` とともに既存background controlへ渡し、`decision` 内の回答・新規作業・会話・確認・取消を検査した。回答・取消は全文一致を要求し、解析失敗時は会話へ回した。保存設定の切替・実モデル受入は同実施記録で区別した。
 
 利用者の指示（2026-11-04）:「commit、pushしていいです。eumenesへの移植していいです。現在eumenesのroutingをしている箇所の実装は削除して構いません。このtarballが使われて、然るべき動きになっているか確認してください」
 
@@ -39,7 +39,7 @@
 | 検査 | 引き渡しを LLM の選ぶ呼出しの答え（`choice({...})`）で書いていた dialogue の検査は、fixture の偽の文脈判定がその手順を Router の点数に読み替える形にした（`generation.fixture.ts` の `routeBySteps`）。application の検査は `api/application/toolchain/router.fixture.ts`（偽の文脈判定が会話の台本を候補の行で読む。lexical は文字の3-gram の重なり、harness の発見の目標を上げる）。予告はホストの文、TODO の題は利用者の言葉になった。選ぶ呼出しだけを確かめていた検査（音声の選ぶ呼出しの切れ・選び直しの理由）は消した |
 | 変わった動き | `## State`（仕事・資源・専門担当の保留と終了の行）は欄埋めの呼出しだけが読む。会話に決まった回では誰も読まない（旧経路でも読むのは黙って選ぶ呼出しだけで、答えには出なかった）。即答の入力が schema に合わないときは選び直さず「うまく頼めませんでした」と言う。**2026-11-12 改訂（利用者の決定）**: 即答の担当が動いたうえで答えを出せなかったとき（銘柄が見つからない等）は、この決まり文句で終えず、会話の返事（talk）に渡す。返事には Host notice `instant-unanswered`（担当名と理由コード）を付け、依頼がまだ満たされていないことを知らせる。agenda が返事を担う会話では `start_preparation` で調べものを頼める。host が自分で別の担当や Web の調べものへ回すことはしない（従来どおり）。理由コードは即答の結果の `code` に入れる。選択の記録の `retrieval` は `hybrid`、過去の選択（`historyRefs`）は出さない |
 
-## 3 設定（SQLite が正本）
+## 3 当時の設定（廃止済み）
 
 | 欄 | 値 | 既定 |
 | --- | --- | --- |
@@ -48,12 +48,6 @@
 | `router.structureResourceId` | 構造の判断に使う保存済みのクラウド LLM 資源 | null（会話の経路） |
 | `router.structureTimeoutMs` | 構造経路の判断・埋め込み・採点に共通の上限 | 8000 |
 | `router.timeoutMs`・`accept`・`low`・`margin`・`approve`・`multi`・`feedbackNear`・`feedbackWeight` | 今と同じ | 今と同じ |
-
-```sh
-bun run cli -- router import-memory /Users/y.noguchi/Code/eumenes_router/data/best-v2-parity/memory.json
-bun run cli -- router set profile <decision.context を持つ Profile>
-bun run cli -- router set entry routeStructured   # B を試すとき
-```
 
 ## 4 検証
 

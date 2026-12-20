@@ -8,10 +8,10 @@ import {
 	ShaderMaterial,
 	type Scene,
 } from "three";
-import { seat } from "../ai-lab/performance";
+import { labCamera } from "../ai-lab/view";
 import type { LabFrame } from "../ai-lab/scene";
 
-/** Keep studio lights in the model's local space. Move the fixed seat and depth
+/** Keep studio lights in the model's local space. Move the fixed camera and depth
  * silhouettes together, exactly opposite the maid's displacement on the floor. */
 export function createLabStage(scene: Scene) {
 	const camera = new PerspectiveCamera();
@@ -66,8 +66,12 @@ export function createLabStage(scene: Scene) {
 			if (!frame) return;
 			const { pose, view } = frame;
 			room.position.set(-pose.x, 0, pose.y);
-			camera.position.set(seat.x - pose.x, seat.height, pose.y - seat.y);
-			camera.rotation.set(view.rotation.x, seat.yaw, 0, "YXZ");
+			camera.position.set(
+				labCamera.x - pose.x,
+				labCamera.height,
+				pose.y - labCamera.y,
+			);
+			camera.quaternion.copy(view.quaternion);
 			camera.projectionMatrix.copy(view.projectionMatrix);
 			camera.projectionMatrixInverse.copy(view.projectionMatrixInverse);
 			return camera;

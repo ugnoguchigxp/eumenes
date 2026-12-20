@@ -1,11 +1,17 @@
 import type { DialogueService } from "../../domains/dialogue";
-import type { VoiceTurnInference } from "../../domains/inference";
+import type { InferenceService } from "../../domains/inference";
 import type { createConsultationDialogue } from "./consultation-dialogue";
 type Host = ReturnType<typeof createConsultationDialogue>;
 export function consultationVoice(
 	service: DialogueService,
 	host: Host,
-	turns: VoiceTurnInference,
+	turns: Pick<
+		InferenceService,
+		| "bindInTransaction"
+		| "requestFor"
+		| "validInTransaction"
+		| "acceptHostAnswerInTransaction"
+	>,
 ): DialogueService {
 	return {
 		...service,
@@ -20,7 +26,6 @@ export function consultationVoice(
 			)
 				throw new Error("voice_turn_inactive");
 			const { utteranceId, ...sent } = input;
-			let linked = false;
 			return host.submit(
 				sent,
 				(_input, before, after) =>
@@ -34,14 +39,22 @@ export function consultationVoice(
 					valid(db) {
 						if (
 							!ids.length ||
-							!ids.every((id) => turns.validInTransaction?.(db, id))
+							!ids.every((id) => turns.validInTransaction(db, id))
 						)
 							throw new Error("permission_revoked");
 					},
 					link(db, run) {
+						turns.bindInTransaction(db, utteranceId, run.id, undefined, ids);
 						link(db, run);
-						if (!linked) turns.skipInTransaction?.(db, utteranceId, "llm");
-						linked = true;
+					},
+					acceptAnswer(db, run) {
+						link(db, run);
+						const requestId = turns.requestFor(db, run.id, "llm");
+						if (
+							!requestId ||
+							!turns.acceptHostAnswerInTransaction(db, requestId)
+						)
+							throw new Error("permission_revoked");
 					},
 				},
 			);

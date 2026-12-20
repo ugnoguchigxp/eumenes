@@ -1,9 +1,4 @@
-import type { DialogueInference } from "../../inference";
-
-type Snapshot = ReturnType<
-	NonNullable<DialogueInference["snapshotInTransaction"]>
->;
-type Connection = Snapshot["connections"][number];
+export { routeConversation } from "../../inference";
 
 /**
  * How the conversation is composed and called (the conversation harness design, section 4.1; the single harness plan):
@@ -58,29 +53,3 @@ export const backgroundHarness: ConversationHarness = {
 	call: { outputLimit: 4096 },
 	gates: { systemCopy: true },
 };
-
-/**
- * The connection of the saved conversation model when the saved route picks it: `cloud-only` with a `fallbackId`
- * that names an `llm` resource whose connection exists and is enabled; null otherwise.
- */
-function cloudConnection(snapshot: Snapshot): Connection | null {
-	const route = snapshot.routes.llm;
-	if (route.mode !== "cloud-only" || !route.fallbackId) return null;
-	const resource = snapshot.resources.find(
-		(r) => r.id === route.fallbackId && r.purpose === "llm",
-	);
-	const connection = snapshot.connections.find(
-		(c) => c.id === resource?.connectionId,
-	);
-	return connection?.enabled ? connection : null;
-}
-
-/**
- * Fixes the conversation model's route of a run (section 4.3): the saved cloud model when the saved route picks it,
- * LARM otherwise. Only `routes.llm` is decided here; speech recognition and synthesis keep their saved routes.
- */
-export function routeConversation(snapshot: Snapshot): void {
-	const cloud = cloudConnection(snapshot);
-	snapshot.routes.llm.mode = cloud ? "cloud-only" : "larm-only";
-	snapshot.routes.llm.cloudAllowed = !!cloud;
-}

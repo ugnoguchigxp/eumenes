@@ -1,4 +1,5 @@
 import type { createAgendaHearing } from "./always-on-heard";
+import { cancelThinking } from "./always-on-thinking";
 
 import { type AgendaScope } from "./always-on-scope";
 
@@ -20,6 +21,7 @@ export function invalidateAgendaScope(
 	c: AgendaScope,
 ) {
 	c.generation++;
+	cancelThinking(c);
 	c.controller?.abort();
 	if (state.goalStep?.scope === c) state.goalStep.controller.abort();
 	c.revision++;
@@ -50,12 +52,15 @@ export function syncAgendaBusy(ctx: {
 	let heard = false;
 	for (const c of ctx.convs.values()) heard = ctx.hearing.check(c) || heard;
 	for (const c of ctx.convs.values()) {
+		const wasBusy = c.busy;
 		c.busy =
 			ctx.busy(c) ||
 			c.id !== ctx.state.activeId ||
 			!ctx.on() ||
 			ctx.recovering.has(c.id);
 		ctx.arm(c);
+		if (wasBusy !== c.busy && (c.thinking.running || c.thinking.note?.pending))
+			c.thoughtsChanged();
 		if (c.recordsOwed && !c.recordsRun && !ctx.foreground()) ctx.records(c);
 	}
 	for (const look of ctx.idleWaiters) look();

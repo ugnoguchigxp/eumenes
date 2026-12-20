@@ -68,6 +68,7 @@ export {
 	/** @public */ parentsMigration,
 } from "./repository";
 export { createInference, type InferenceService } from "./service";
+export { routeConversation } from "./service/snapshot-port";
 export {
 	dialogueInference,
 	type DialogueInference,

@@ -1,6 +1,6 @@
-# Ruri判定の収集・レビュー
+# 発話態度判定の収集・レビュー
 
-LARMのSystem Oneは発話態度専用の分類モデルを使います。Eumenesはモデル名で判別せず、catalogのProvider `system-one`（capability `decision.system-one`、protocol `larm.system-one.v1`）を発話態度の分類器として扱い、応答が6分類のlogitとprobabilityを持つかどうかでスコア契約を判定します。接続先・モデル・認証はLARMのdiscovery/claimから取得します。スコアを返さない応答（Laya互換）は選択結果だけを採用し、`state.current_chunk` 以外は送りません。分類スコアは合成データ由来の暫定校正であり、実会話で正解する確率ではありません。instructionを変更してもRuriの固定タスクは変わりません。
+Eumenes は LARM の catalog にある Provider `system-one`（capability `decision.system-one`、protocol `larm.system-one.v1`）を使い、アシスタントの回答の表情・声色を選びます。接続先・モデル・認証は LARM の discovery/claim から取得します。全6分類の logit と probability を持つ応答はスコアの整合性を検査し、Laya互換の応答は選択結果を使います。Ruri の発話態度モデルの分類スコアは合成データ由来の暫定校正値です。
 
 ## 収集を開始・停止する
 
@@ -14,7 +14,7 @@ bun run cli -- collection status
 bun run cli -- collection stop
 ```
 
-開始前・backend再起動後は停止状態です。再開しても既存件数・重複記録は保持します。成功した異なるRuri判定が300件に達すると自動停止します。`successful`、`unreviewed`、`reviewed`、`held`、`skipped`、`skip_reasons`、`pending`、`failed`、`storage_errors`を別に表示します。300件すべてが確認済みという意味ではありません。
+開始前・backend再起動後は停止状態です。再開しても既存件数・重複記録は保持します。重複のないスコア付きの成功判定が300件に達すると自動停止します。`successful`、`unreviewed`、`reviewed`、`held`、`skipped`、`skip_reasons`、`pending`、`failed`、`storage_errors`を別に表示します。
 
 既定保存先は`data/attitude-dataset/dataset.sqlite3`です。製品DBを移動した場合、その親の`attitude-dataset/`になります。`EUMENES_ATTITUDE_DATASET`で変更でき、statusの`path`が実際の絶対パスです。backend専用の単一writer、ディレクトリ0700・DB0600で保存し、通常ログ`data/logs/api.jsonl`とは分離しています。保存先・レビュー作業ファイル・exportには会話本文があるため、Git管理外の`data/`などを使用してください。実会話本文をcommitしないでください。
 
@@ -22,13 +22,13 @@ bun run cli -- collection stop
 
 ## 何を1件と数えるか
 
-実際のdialogueの会話ID・run ID・granularity・chunk_orderからHMACでsample_idを作り、その組に対して1回だけ収集します。再試行・同じ回答の読み上げ直しは増えません。採用確度が低い例や候補外棄却も、全6logitとスコアを持つ正常なRuri応答なら、レビューすべき成功判定として数えます。失敗、timeout、Laya、malformed応答、合成fixture、接続probe、速度測定は300件に入りません。失敗した同じ単位の収集再試行は行わず、新しい実発話を収集します。
+実際のdialogueの会話ID・run ID・granularity・chunk_orderからHMACでsample_idを作り、再試行や読み上げ直しでも同じ組につき1回だけ収集します。採用確度が低い例や候補外棄却も、全6分類の logit とスコアがそろった正常な応答なら、レビューすべき成功判定として数えます。失敗、timeout、スコアなしの互換応答、malformed応答、合成fixture、接続probe、速度測定は300件に入りません。失敗した同じ単位の収集再試行は行わず、新しい実発話を収集します。
 
-通常の判定結果を再利用します。候補がなく`not-expressive`等で通常判定を実行しなかった発話だけ、全6候補で1回、非同期に判定します。テキスト接続だけでSystem One未取得の場合も、この非同期処理内でdiscovery/claimを準備します（接続準備を含む上限30秒、判定自体は通常と同じ2秒）。TTSはこの収集用判定を待ちません。通常判定を呼んだ後の失敗・低確度・候補外棄却では追加判定しません。収集用結果を演出へ採用しません。停止・再開始・取消・期限後の結果は新たに保存しません。
+通常の判定結果を再利用します。通常の判定を呼べなかった場合は、収集の条件を満たし System One を利用できれば、全6候補で1回、非同期に判定します。System One の接続をまだ確保していない場合は、この処理内で discovery/claim を準備します（接続準備を含む上限30秒、判定自体は通常と同じ2秒）。TTSはこの収集用判定を待ちません。通常判定を呼んだ後の失敗・低確度・候補外棄却では追加判定しません。収集用結果を演出へ採用しません。停止・再開始・取消・期限後の結果は新たに保存しません。
 
-Ruriへは`state.current_chunk`だけを送ります。`state.response`は互換入力として受け付けますが、user発言・conversationは送信しません。choiceの候補はnoneを含む6ラベルの範囲に限定します。全6クラスの首位が候補subset外なら棄却し、subset内の再正規化はしません。通常演出の採用条件はanswer_confidence 0.6以上を維持し、トップレベルと旧usage内の切詰め情報の両方を検査します。
+System One へ送る判定リクエストには、取得したモデル名、質問と候補、判定対象の本文を入れた `state.current_chunk` を載せます。互換入力では `current_chunk` が省略された場合に `response` の値を使います。choiceの候補はnoneを含む6ラベルの範囲に限定します。全6クラスの首位が候補subset外なら棄却し、subset内の再正規化はしません。通常演出の採用条件はanswer_confidence 0.6以上で、トップレベルと旧usage内の切詰め情報の両方を検査します。
 
-**現行の生成経路はanswer単位です。** 回答生成完了後に回答全文から最大600文字（長い場合は冒頭と末尾）を抜粋して判定します。この既存の待機を今回追加したものではありません。`granularity=answer`、`chunk_order=null`、`current_chunk=元の回答全文`、`sent_current_text=実際の抜粋`、`client_excerpted`で区別します。chunkと偽装しません。chunk単位で受け取る公開収集契約もありますが、現行の通常会話から独立したchunk学習例を自動生成するものではありません。全文answerをchunk用の学習・評価へ混ぜないでください。
+生成後に回答全体を判定する経路では `granularity=answer`、`chunk_order=null` を記録します。通常音声の句ごとの判定では `granularity=chunk` と句の順番を記録します。run ID 付きの読み上げ直しで判定するときは、再生する句を送り、収集キーは元の run の `answer` を使います。`current_chunk` は収集単位の本文、`sent_current_text` は実際に送った本文です。送る本文は最大600文字の範囲に収め、長い場合は冒頭と末尾を抜粋します。学習・評価に使うときは収集単位と実際の送信本文を確認します。
 
 ## 人手レビュー
 

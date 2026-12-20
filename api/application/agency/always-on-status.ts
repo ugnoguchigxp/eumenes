@@ -38,20 +38,27 @@ export function buildAgendaStatus(input: AgendaStatusInput, id: string) {
 							: pausedUntil !== null || control.all
 								? "quiet"
 								: null;
+					const promisedOnly =
+						control.experience ||
+						stepsPromisedOnly(c, active(), () => workObservation(deps, db, c));
+					const clock = planningClock(c, at, {
+						busy: c.busy,
+						speechStopped: control.speech,
+						promisedOnly,
+					});
 					const next =
-						pausedBy || c.stepping
-							? null
-							: c.agent.nextPlanAt(at, {
-									...planningClock(c),
-									busy: c.busy,
-									speechStopped: control.speech,
-									promisedOnly:
-										control.experience ||
-										stepsPromisedOnly(c, active(), () =>
-											workObservation(deps, db, c),
-										),
-								});
+						pausedBy || c.stepping ? null : c.agent.nextPlanAt(at, clock);
+					const thinking =
+						!pausedBy &&
+						!c.busy &&
+						!promisedOnly &&
+						(!!c.thinking.running ||
+							(!!c.thinking.note?.pending &&
+								next !== null &&
+								next <= at &&
+								c.backoffUntil <= at));
 					return {
+						thinking,
 						waitingForAnswer: view.awaitingUserAnswer,
 						pausedBy,
 						pausedUntil,

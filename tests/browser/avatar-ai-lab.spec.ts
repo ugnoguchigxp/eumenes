@@ -51,9 +51,11 @@ test("AI lab has its own environment, keeps rain, snow and fog outdoors and rele
 				return route.fulfill({
 					path: join(fixture.directory, "avatar-ribbons." + path.slice(1)),
 				});
-			if (path.startsWith("/ai-lab/")) {
+			if (path.startsWith("/assets/")) {
 				requests.push(path);
-				return route.fulfill({ path: join("web/public", path) });
+				return route.fulfill({
+					path: join("web/src/domains/avatar/ai-lab", path),
+				});
 			}
 			if (path === "/avatars/maid.glb")
 				return route.fulfill({ path: join("web/public", path) });
@@ -121,9 +123,9 @@ test("AI lab has its own environment, keeps rain, snow and fog outdoors and rele
 		expect(await difference(day, sunset, 40, 330)).toBeGreaterThan(10);
 		expect(await difference(sunset, fog, 200, 190)).toBeGreaterThan(3);
 		expect(requests.sort()).toEqual([
-			"/ai-lab/day.webp",
-			"/ai-lab/night.webp",
-			"/ai-lab/outlook.glb",
+			"/assets/day.avif",
+			"/assets/night.avif",
+			"/assets/outlook.glb",
 		]);
 		expect((await capture("still")).equals(fog)).toBe(true);
 		await page.keyboard.press("Escape");

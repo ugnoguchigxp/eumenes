@@ -282,8 +282,12 @@ test("a corrected line replaces the old words in what the agent plans from", asy
 			text: "fixture corrected words",
 		});
 		await settle();
-		await f.advance(1000);
+		expect(f.host.status("ao").agenda?.nextPlanAt).toBe(f.now);
+		await f.advance(0);
 		await waitFor(() => f.requests.length === 2);
+		expect(
+			JSON.parse(f.requests[1]!.prompt.split("\n")[0]!).nothingToSay,
+		).toBeUndefined();
 		expect(f.requests[1]!.prompt).toContain("fixture corrected words");
 		expect(f.requests[1]!.prompt).not.toContain("fixture user-a");
 	} finally {
