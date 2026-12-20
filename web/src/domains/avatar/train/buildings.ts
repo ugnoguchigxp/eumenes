@@ -667,7 +667,7 @@ export function redevelopment(out: Writer, plan: Plan, random: () => number) {
 	for (let i = 0; i < count; i++) {
 		const tx = plan.x + (count === 1 ? 0 : (i - 0.5) * plan.w * 0.45);
 		const size = 26 + random() * 14;
-		const floors = 28 + Math.floor(random() * 26);
+		const floors = 20 + Math.floor(random() * 20);
 		const top = tiers(
 			out,
 			"box",
@@ -742,9 +742,14 @@ function chooser(plan: Plan, random: () => number): [Build, number] {
 	switch (plan.district) {
 		case "office":
 			if (era === "new")
-				return roll < 0.45 ? [tower, tall + 8] : [office, tall];
-			if (era === "mid") return roll < 0.7 ? [office, tall] : [concrete, tall];
-			return [concrete, Math.min(tall, 12)];
+				return roll < 0.28 && tall >= 8
+					? [tower, tall + 5]
+					: roll < 0.68
+						? [office, tall]
+						: [concrete, Math.min(tall, 8)];
+			if (era === "mid")
+				return roll < 0.55 ? [office, tall] : [concrete, Math.min(tall, 9)];
+			return [concrete, Math.min(tall, 8)];
 		case "shopping":
 			if (plan.w < 12 && roll < 0.75) return [tenants, Math.min(tall, 9)];
 			if (roll < 0.9) return [concrete, tall];
@@ -752,7 +757,7 @@ function chooser(plan: Plan, random: () => number): [Build, number] {
 		case "dense":
 			if (roll < 0.5) return [house, 2];
 			if (roll < 0.68) return [apartment, 2];
-			if (roll < 0.86) return [flats, Math.max(6, tall)];
+			if (roll < 0.86) return [flats, Math.max(4, tall)];
 			if (roll < 0.96) return [concrete, Math.min(tall, 5)];
 			return [vacant, 0];
 		case "redevelop":

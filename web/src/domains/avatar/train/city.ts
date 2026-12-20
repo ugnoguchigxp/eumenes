@@ -15,7 +15,7 @@ import {
 	type Chunk,
 	type Writer,
 } from "./parts";
-import { CHUNK, mix, type LineEvent, type Route } from "./route";
+import { CHUNK, landscapeAt, mix, type LineEvent, type Route } from "./route";
 import { CARDS, trees } from "./trees";
 
 export {
@@ -95,24 +95,28 @@ function floorsFor(lot: Lot, random: () => number) {
 	const floors = floorsBy(lot, random);
 	// Along the line most buildings are low, so the eye sees over them; now and then a tall one
 	// stands right there and fills the window.
-	return lot.band === 0 && random() > 0.2 ? Math.round(floors * 0.55) : floors;
+	return lot.band === 0 && random() > 0.2
+		? Math.max(3, Math.round(floors * 0.6))
+		: floors;
 }
 function floorsBy(lot: Lot, random: () => number) {
 	const dense = 0.6 + 0.6 * lot.u;
 	const back = Math.min(1, -lot.front / 250);
 	switch (lot.district) {
 		case "office":
+			if (random() < 0.62 - back * 0.25)
+				return Math.round(between([4, 9], random) * (0.85 + 0.2 * lot.u));
 			return Math.round(
-				(between([6, 20], random) + back * between([0, 24], random)) * dense,
+				(between([7, 15], random) + back * between([0, 14], random)) * dense,
 			);
 		case "shopping":
-			return Math.round(between([4, 9], random) * dense);
+			return Math.round(between([3, 7], random) * (0.85 + 0.2 * lot.u));
 		case "dense":
 			return Math.round(
-				between([7, 14], random) + back * between([0, 8], random),
+				between([4, 9], random) + back * between([0, 6], random),
 			);
 		case "suburb":
-			return Math.round(between([4, 7], random));
+			return Math.round(between([3, 6], random));
 		default:
 			return 3;
 	}
@@ -369,7 +373,18 @@ export function buildChunk(route: Route, index: number): Chunk {
 	for (const event of route.between(from - 80, to + 80)) {
 		if (event.kind === "tunnel") tunnel(out, event, from, to);
 		else if (event.kind === "river") bridge(out, event, from, to);
-		else station(out, event, from, to);
+		else
+			station(
+				out,
+				event,
+				from,
+				to,
+				landscapeAt(
+					route.seed,
+					(event.start + event.end) / 2,
+					route.landscape,
+				).kind,
+			);
 	}
 	return {
 		index,

@@ -128,7 +128,7 @@ const palettes: Record<Era, number[][]> = {
 };
 const eras: Record<District, [number, number]> = {
 	// Shares of old and of mid; the rest is new.
-	office: [0.2, 0.35],
+	office: [0.32, 0.43],
 	shopping: [0.55, 0.35],
 	dense: [0.5, 0.35],
 	redevelop: [0, 0],
@@ -169,15 +169,15 @@ function districtOf(
 					? "works"
 					: "office";
 	}
-	if (station) return roll < 0.6 ? "shopping" : "office";
+	if (station) return roll < 0.65 ? "shopping" : "office";
 	const flatCore =
 		reliefAt(route.seed, from + CELL / 2, route.landscape) < 0.22 &&
 		route.urbanity(from) >= 0.55 &&
 		route.urbanity(from + CELL) >= 0.55;
-	if (roll < 0.38) return "office";
-	if (roll < 0.62) return "dense";
-	if (roll < 0.82) return "shopping";
-	return flatCore ? "redevelop" : "office";
+	if (roll < 0.28) return "office";
+	if (roll < 0.6) return "dense";
+	if (roll < 0.92) return "shopping";
+	return flatCore ? "redevelop" : "dense";
 }
 
 /** Cuts [from, to) into blocks: streets at the main roads and between blocks of the plan's size. */

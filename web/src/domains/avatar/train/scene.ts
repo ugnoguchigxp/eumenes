@@ -36,6 +36,11 @@ import { createGround } from "./ground";
 import { createTrainShadows, type ShadowSource } from "./shadows";
 import { skyFragment, skyVertex } from "./shaders";
 import { solidFragment, solidVertex } from "./solid-shaders";
+import {
+	createStationSignAtlas,
+	stationSignFragment,
+	stationSignVertex,
+} from "./station-signs";
 import type { Atmosphere } from "./sky";
 import { createWeather } from "./weather";
 
@@ -164,6 +169,7 @@ function createChunkStore(
 	shapes: Record<Shape, BufferGeometry>,
 	materials: Record<Shape, ShaderMaterial>,
 	clearMaterial: ShaderMaterial,
+	stationSignMaterial: ShaderMaterial,
 ) {
 	let route = initialRoute;
 	const chunks = new Map<
@@ -214,11 +220,16 @@ function createChunkStore(
 			if (shape === "box") {
 				const opaque: number[] = [];
 				const clear: number[] = [];
+				const signs: number[] = [];
 				for (let i = 0; i < values.length; i += STRIDE) {
-					const isClear =
-						values[i + 7] === Kind.glass &&
-						(Math.round(values[i + 15]!) & Wall.clear) !== 0;
-					const dest = isClear ? clear : opaque;
+					const kind = values[i + 7];
+					const flags = Math.round(values[i + 15]!);
+					const dest =
+						kind === Kind.glass && (flags & Wall.clear) !== 0
+							? clear
+							: kind === Kind.sign && (flags & Wall.station) !== 0
+								? signs
+								: opaque;
 					for (let k = 0; k < STRIDE; k++) dest.push(values[i + k]!);
 				}
 				const opaqueMesh = makeInstanced(
@@ -230,6 +241,13 @@ function createChunkStore(
 					meshes.push(opaqueMesh);
 					shadowSources.push({ mesh: opaqueMesh });
 				}
+				const signMesh = makeInstanced(
+					"box",
+					Float32Array.from(signs),
+					stationSignMaterial,
+					1,
+				);
+				if (signMesh) meshes.push(signMesh);
 				const clearMesh = makeInstanced(
 					"box",
 					Float32Array.from(clear),
@@ -305,6 +323,12 @@ export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route)
 		depthWrite: false,
 		side: DoubleSide,
 	});
+	const stationSignAtlas = createStationSignAtlas(renderer);
+	const stationSignMaterial = new ShaderMaterial({
+		uniforms: { ...shared, uAtlas: { value: stationSignAtlas } },
+		vertexShader: stationSignVertex,
+		fragmentShader: stationSignFragment,
+	});
 	const skyUniforms = {
 		...shared,
 		uAspect: { value: 1 },
@@ -342,7 +366,14 @@ export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route)
 		make: makeChunk,
 		drop: dropChunk,
 		restart: restartChunks,
-	} = createChunkStore(scene, route, shapes, materials, clearMaterial);
+	} = createChunkStore(
+		scene,
+		route,
+		shapes,
+		materials,
+		clearMaterial,
+		stationSignMaterial,
+	);
 
 	let width = 1;
 	let height = 1;
@@ -490,6 +521,8 @@ export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route)
 			for (const shape of Object.values(shapes)) shape.dispose();
 			for (const material of Object.values(materials)) material.dispose();
 			clearMaterial.dispose();
+			stationSignMaterial.dispose();
+			stationSignAtlas.dispose();
 			shadows.dispose();
 			ground.dispose();
 			forest.dispose();

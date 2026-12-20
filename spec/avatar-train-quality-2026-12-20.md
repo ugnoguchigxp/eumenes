@@ -115,3 +115,54 @@
   2. `nextStop(x)` に前方 60 km の探索上限を設け、未発見時は `Infinity` を返すようにした。
   3. `createRide.step()` は前方 600 m（制動距離 約 220 m に十分な余裕）だけを `route.between()` で調べ、範囲外に駅がなければ巡航を維持するようにした。
 - **回帰試験**: `train-landscape.test.ts` に全 6 景色での 120 秒走行試験、`tests/browser/avatar-ribbons.spec.ts` に「山」選択後の走行・切替確認を追加。
+
+## 6. 都市部の建物高さ・地区比率バランス調整
+
+利用者の指摘（「車窓の都市部ですが、流石に高層ビル多すぎですね。5階程度のビルもそれなりにあるべきと思います。」）を受けて、中低層（3〜7 階前後）を街の主役にし、高層ビルはアクセントとして配されるよう比率と階数を調整した。
+
+- **`layout.ts`**:
+  - `eras.office` を `[0.2, 0.35]` → `[0.32, 0.43]` に変更し、ガラス高層化しやすい `new` 時代の比率を 45% → 25% に抑制。
+  - `districtOf()`（`u >= 0.6`）の駅周辺を `shopping` 65% / `office` 35%、非駅エリアを `office` 28% / `dense` 32% / `shopping` 32% / `redevelop`（または `dense`）8% に変更。
+- **`city.ts`**:
+  - `floorsFor()` の最前列（`band === 0`）低減を下限 3 階の `0.6` 倍に調整。
+  - `floorsBy()` で `office` に 62%（後方ほど減少）の確率で 4〜9 階の中低層ビル帯を導入し、`shopping` を 3〜7 階、`dense` を 4〜9 階＋後方加算、`suburb` を 3〜6 階に調整。
+- **`buildings.ts`**:
+  - `redevelopment()` のタワー階数を `28〜53 階` → `20〜39 階` に抑制。
+  - `chooser()` の `office`（`new` 時代）の `tower` 選択率を 45% → 28%（かつ 8 階以上）に下げ、`concrete` 比率と階数上限（8〜9 階）を調整。`dense` の `flats` 下限を 6 階 → 4 階に変更。
+- **検証**:
+  - `oxlint --deny-warnings` 0 warnings / 0 errors。
+  - `vitest`（`train.test.ts`, `train-landscape.test.ts`）19/19 合格（視線通過率・丸タワー・航空障害灯の既存閾値を維持）。
+  - `tests/browser/avatar-ribbons.spec.ts` 5/5 合格（昼夜輝度・白飛び上限・reduced-motion 再現性を確認）。
+  - 都市部スクリーンショット（`train-city-midrise-{office,dense,shopping,redevelop}.png`, `train-city-fixed-{1,2,3}.png`）を `verification-reports/images/avatar-train-quality-2026-12-20/` に出力し、3〜6 階建てのビル群の合間に高層タワーがアクセントとして混ざる構図を目視確認（コンソール/ページエラー 0 件）。
+
+## 7. 駅のクオリティ・サイン刷新
+
+利用者の指摘（「あと駅のクオリティを上げてほしいです。停止することも相まってしょぼいのが丸わかりです。特に駅名のサインとかがやっつけすぎ」）を受けて、停止時の正面向きの視界を基準に、駅名標・案内板・電光掲示板・時計・自販機・ポスター・天井・床・什器を刷新した。
+
+- **共有サイネージアトラス（`web/src/domains/avatar/train/station-signs.ts`）**:
+  - `1024 × 1024` の `CanvasTexture` を `createTrainScene` で 1 回だけ生成し、専用シェーダー `stationSignVertex` / `stationSignFragment` で描画（`Kind.sign` かつ `Wall.station` の箱だけ専用バッチに分離し、既存 `common` uniform や `walk` / `submarine` には非影響）。
+  - 純白を使わないオフホワイト（`#e5e7e3`）で、夜間内照時も白飛び上限（`<= 0.92`）内に収める設計。
+  - 収録タイル:
+    1. **駅名標 4 種**（`EN 04 桜橋` / `EN 09 霞ヶ岡` / `EN 14 潮見ヶ浜` / `EN 19 清流台`、ひらがな・駅ナンバリング・ラインカラー帯・矢印・前後駅・ローマ字）。景色に応じて海は `潮見ヶ浜`、山・田園は `清流台`、都市・住宅は `桜橋` / `霞ヶ岡` を決定論的に選択。
+    2. **柱用の縦書き駅名標 4 種**（上端ラインカラー帯＋駅ナンバリング＋縦書きひらがな＋漢字・ローマ字）。
+    3. **LED 発車標**（`1番線 中央・海浜方面`、`快速 14:25 桜橋・新神谷 10両`、`各停 14:32 潮見ヶ浜 8両`、ドット格子質感、夜間自発光）。
+    4. **吊り下げ案内サイン**（`↑ 改札・北口` 階段アイコン付き＋`1番線 Track 1 桜橋・潮見ヶ浜 方面`）。
+    5. **駅時計文字盤**（12/3/6/9 数字・60 分目盛り＋シェーダーで `uClock` に連動する時針・分針・赤秒針を解析描画）。
+    6. **自動販売機フロントパネル**（3 段の飲料缶/ペットボトル陳列、冷温帯、斜めガラス反射、IC リーダー、`130` 表示、取り出し口）。
+    7. **額装ポスター 4 種**（`秋の小さな旅へ` / `光と建築展` / `ひと息、深呼吸。` / `海へ、電車で。`）。
+- **駅素材シェーダー強化（`web/src/domains/avatar/train/solid-shaders.ts`）**:
+  - `Kind.plain` + `Wall.station` のホーム床に `0.6 m` 角テラゾー舗装タイル目地・微細ノイズ、黄色い点字ブロックに `0.3 m` タイルのドット/誘導バー凹凸表現を追加。
+  - 屋根裏面（`n.y < -0.5`）にリブ付き折板・パネル目地を追加。
+  - 背面風除けガラス（`CLEAR_GLASS`）に半透明の安全すりガラス帯を追加。
+- **駅構造と停止構図の再設計（`web/src/domains/avatar/train/station.ts`, `city.ts`, `scene.ts`）**:
+  - 停止位置（`event.start + 90`）の窓枠に収まる `bay = 8`（`85..95 m`）をヒーロー構図とし、吊り下げ駅名標（`88.2`）・LED 発車標（`91.6`）・駅時計（`93.25`）・4 脚木製スラットベンチ（`88.1`）・自販機＋2 分別ゴミ箱（`92.3` / `93.4`）・額装ポスターを配置。
+  - ホーム中ほど（`z = -5.6`）に停車中の窓から見える誘導用点字ブロックを追加。
+  - 屋根下に縦方向パーリン梁 2 本と筐体付き蛍光灯器具、背面低壁に巾木と笠木、風除けにステンレス水平バー、柱にベース・キャピタル・縦型駅名標／非常停止箱を追加。
+  - 目視確認で見つかった階段吹き抜け内の柱貫通（`bay = 6, 7`）を除外し、階段屋根外の `worldX - 9.6` に案内サインを配置。
+- **検証（ヘッドレス Chromium / fixture）**:
+  - `oxlint --deny-warnings`（変更 5 ファイル）0 warnings / 0 errors。
+  - サイズ確認: 全ファイル 800 行以下（`station.ts` 567 / `station-signs.ts` 691 / `scene.ts` 552 / `solid-shaders.ts` 587 / `city.ts` 397）、`train/index.ts` minify バンドル 191,476 bytes（上限 300 KB 以内）、`size-budget.ts` 新規違反なし。
+  - `vitest`（`train.test.ts`, `train-landscape.test.ts`）19/19 合格。
+  - `tests/browser/avatar-ribbons.spec.ts` 5/5 合格（2.1 分、昼夜輝度・白飛び上限・reduced-motion 再現性を確認）。
+  - 駅スクリーンショット（`train-station-{day,night,approach,standing,sea,wayfinding,standing-board}-v2.png`）を `verification-reports/images/avatar-train-quality-2026-12-20/` に出力し、全アトラス種別・昼夜見え方・階段内柱解消・コンソール/ページエラー 0 件を目視確認。
+  - 実機器での最終表示・性能確認は未実施。

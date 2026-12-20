@@ -283,11 +283,15 @@ void main() {
 	float mullion = step(uPane, 0.032) + step(0.968, uPane);
 	float frameTop = step(vSize.y - 0.07, vLocal.y) + step(vLocal.y, 0.06);
 	float frame = clamp(max(mullion, frameTop), 0.0, 1.0);
+	float safetyBand = step(0.54, vLocal.y) * step(vLocal.y, 0.66) * step(1.2, vSize.y);
+	float bandDash = smoothstep(0.08, 0.14, abs(vLocal.y - 0.60));
+	float frost = safetyBand * mix(0.52, 0.28, bandDash);
 	float fresnel = pow(1.0 - abs(dot(view, n)), 3.0);
 	vec3 tint = mix(vec3(0.56, 0.68, 0.72), base, 0.4) * (ambient + uSunColour * sunRaw * 0.45);
 	vec3 glassCol = mix(tint, skyAt(reflect(-view, n)), 0.35 + 0.45 * fresnel);
+	glassCol = mix(glassCol, vec3(0.76, 0.79, 0.80) * light, frost * 0.7);
 	vec3 frameCol = vec3(0.46, 0.48, 0.50) * light;
-	float alpha = mix(clamp(0.18 + fresnel * 0.40, 0.18, 0.62), 1.0, frame);
+	float alpha = mix(clamp(0.18 + fresnel * 0.40 + frost * 0.25, 0.18, 0.72), 1.0, frame);
 	vec3 outCol = fogged(mix(glassCol, frameCol, frame), distance);
 	gl_FragColor = vec4(outCol, alpha);
 	return;
@@ -547,6 +551,35 @@ void main() {
 		}
 		colour *= mix(0.82, 1.0, smoothstep(0.0, 0.42, edge));
 		colour = mix(colour, wall * light * 1.08, (1.0 - below) * step(vSize.y - 0.45, vLocal.y));
+	}
+	if (kind == 1.0 && isStation > 0.5) {
+		float detailS = 1.0 - smoothstep(0.06, 0.22, max(length(fwidth(vWorld.xz)), 1e-4));
+		if (n.y > 0.5 && vWorld.y < 10.2) {
+			if (base.r > 0.65 && base.b < 0.45) {
+				// Yellow tactile paving blocks (点字ブロック): 0.3m tiles with raised studs or guide bars.
+				vec2 tUv = fract(vWorld.xz / 0.30);
+				float tJoint = 1.0 - smoothstep(0.0, 0.05, min(min(tUv.x, 1.0 - tUv.x), min(tUv.y, 1.0 - tUv.y)));
+				bool guideLine = vWorld.z < -4.5;
+				float relief = guideLine
+					? smoothstep(0.09, 0.16, abs(fract(vWorld.z / 0.075) - 0.5)) * step(0.1, tUv.x) * step(tUv.x, 0.9)
+					: (1.0 - smoothstep(0.12, 0.22, length(fract(tUv * 5.0) - 0.5))) * step(0.08, tUv.x) * step(tUv.x, 0.92) * step(0.08, tUv.y) * step(tUv.y, 0.92);
+				colour *= mix(1.0, (0.94 + 0.13 * relief) * (1.0 - 0.14 * tJoint), detailS);
+			} else {
+				// Subtle 0.6m × 0.6m anti-slip platform terrazzo paving tiles.
+				vec2 pCell = floor(vWorld.xz / 0.60);
+				vec2 pUv = fract(vWorld.xz / 0.60);
+				float pJoint = 1.0 - smoothstep(0.0, 0.03, min(min(pUv.x, 1.0 - pUv.x), min(pUv.y, 1.0 - pUv.y)));
+				float pVar = (hash(vec3(pCell, 13.0)) - 0.5) * 0.06;
+				float grit = (solidNoise(vWorld.xz * 7.5) - 0.5) * 0.035;
+				colour *= mix(1.0, (1.0 + pVar + grit) * (1.0 - 0.10 * pJoint), detailS);
+			}
+		} else if (n.y < -0.5 && vWorld.y > 11.5) {
+			// Ribbed metal-deck / acoustic ceiling panels under the canopy.
+			float rib = 0.5 + 0.5 * sin(vWorld.x * 19.63);
+			float panelJoint = 1.0 - smoothstep(0.0, 0.02, min(fract(vWorld.x / 2.5), 1.0 - fract(vWorld.x / 2.5)));
+			float seamZ = 1.0 - smoothstep(0.0, 0.02, min(fract(vWorld.z / 2.4), 1.0 - fract(vWorld.z / 2.4)));
+			colour *= mix(1.0, (0.92 + 0.11 * rib) * (1.0 - 0.14 * max(panelJoint, seamZ)), detailS);
+		}
 	}
 	colour = weathered(colour, n, view, light, kind == 5.0 ? 0.0 : 1.0);
 	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
