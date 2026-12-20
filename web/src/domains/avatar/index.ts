@@ -71,6 +71,7 @@ export const avatarThemes = [
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
 export const loadGlbMotions = () => import("./glb/motion");
+export type { AvatarGait } from "./glb/gait";
 
 /** The avatar drawing area's `#rrggbb` colour (kept in the settings); null keeps the built-in gradient. */
 export type AvatarBackground = string | null;

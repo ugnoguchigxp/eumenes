@@ -22,10 +22,11 @@ type Gait = {
 	/** How often one looks round at a view: on a bike, seldom. */
 	glances: number;
 };
+/** On foot, use the maid GLB's step lengths and cadence (animations[].extras.gait). */
 export const gaits: Record<WalkPace, Gait> = {
 	walk: {
-		speed: 1.35,
-		stride: 0.72,
+		speed: 0.655 * 1.5,
+		stride: 0.655,
 		eye: 1.6,
 		keep: KEEP,
 		bob: 0.022,
@@ -35,8 +36,8 @@ export const gaits: Record<WalkPace, Gait> = {
 		glances: 1,
 	},
 	jog: {
-		speed: 2.8,
-		stride: 1.1,
+		speed: 0.98 * 2.4,
+		stride: 0.98,
 		eye: 1.62,
 		keep: KEEP,
 		bob: 0.06,
@@ -62,6 +63,8 @@ export const gaits: Record<WalkPace, Gait> = {
 export const EYE = gaits.walk.eye;
 /** How often the walker looks round to see whether the view has opened, in metres walked. */
 const LOOK_EVERY = 4;
+/** The companion walks this many metres ahead, on the parallel pavement. */
+const COMPANION_AHEAD = 2;
 
 const wrap = (a: number) => {
 	let r = a % (2 * Math.PI);
@@ -75,6 +78,13 @@ export type Pose = {
 	eye: [number, number, number];
 	/** Which way the eyes look: turned from +x towards +z, and up from level, in radians; head roll. */
 	yaw: number;
+	/** Pavement tangent at the companion relative to the rendered view, positive to the right. */
+	roadYaw: number;
+	/** Radians from left foot contact. Two steps span one clip cycle. */
+	phase: number;
+	/** Step motion in metres, shared by the camera and the chest-up figure. */
+	bob: number;
+	sway: number;
 	pitch: number;
 	roll: number;
 	/** Metres walked. */
@@ -215,9 +225,14 @@ export function createWalker(road: Road, start = 0, pace: WalkPace = "walk") {
 				glance += (glanceAim - glance) * (1 - Math.exp(-seconds / 2.6));
 			}
 			const speed = gait.speed;
+			const viewYaw = yaw + glance;
 			return {
 				eye,
-				yaw: yaw + glance,
+				yaw: viewYaw,
+				roadYaw: wrap(road.at(walked + COMPANION_AHEAD).heading - viewYaw),
+				phase,
+				bob,
+				sway,
 				pitch: pitch + Math.abs(glance) * 0.05,
 				roll: still ? lean : lean + 0.0025 * Math.sin(phase),
 				walked,

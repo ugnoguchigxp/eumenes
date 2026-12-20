@@ -56,6 +56,9 @@ export function AvatarViewControls({
 	onOpenChange?: (open: boolean) => void;
 }) {
 	const yaw = view.yaw ?? 0;
+	// Walking, the figure faces the road ahead and turns back by itself: no turn or focus to set.
+	const walking =
+		!!view.walk && theme?.kind === "walk" && theme.walk?.pace !== "bike";
 	const direction =
 		yaw === 0 ? "0°" : `${yaw < 0 ? "左" : "右"} ${Math.abs(yaw)}°`;
 	return (
@@ -133,7 +136,21 @@ export function AvatarViewControls({
 						胸上
 					</button>
 				</div>
-				<fieldset className="avatar-view-section" aria-label="モデルの向き">
+				<div className="avatar-view-actions">
+					<button
+						type="button"
+						aria-pressed={!!view.walk}
+						title="背景テーマ「散歩」の徒歩・ジョギングで、モデルが前を歩きます"
+						onClick={() => onChange({ ...view, walk: !view.walk })}
+					>
+						モデルと歩く
+					</button>
+				</div>
+				<fieldset
+					className="avatar-view-section"
+					aria-label="モデルの向き"
+					disabled={walking}
+				>
 					<label>
 						モデルの回転 <output>{direction}</output>
 						<input

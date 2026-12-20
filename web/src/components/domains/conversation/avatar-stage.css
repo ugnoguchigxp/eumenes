@@ -150,6 +150,11 @@
 	opacity: 0.5;
 	cursor: default;
 }
+/* While the figure walks, its turn and focus are its own: shown, not to be set. */
+.avatar-view-section:disabled > label,
+.avatar-view-section:disabled .avatar-focus {
+	opacity: 0.5;
+}
 .avatar-view-actions {
 	display: flex;
 	gap: 8px;

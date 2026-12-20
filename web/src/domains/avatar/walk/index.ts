@@ -4,6 +4,7 @@ import { createRoad } from "./road";
 import type { WalkScene } from "./scene";
 import { createWalker } from "./walker";
 import { createWorld } from "./world";
+import type { AvatarGait } from "../glb/gait";
 
 /** The light of the day on the figure, a little less by night. */
 const dayShare = 0.24;
@@ -67,6 +68,7 @@ export function createWalk(
 	let from: Inputs = target;
 	let turnStarted: number | undefined;
 	let drawn = false;
+	let gait: AvatarGait | null = null;
 	/** A new country chosen: fading out from the old road, or in on the new one, since `at`. */
 	let going: { phase: "out" | "in"; at?: number } | undefined;
 	/** Starts again on a new road through the chosen country, at the chosen pace. */
@@ -159,7 +161,10 @@ export function createWalk(
 			const sky = atmosphere(shown);
 			if (!scene || lost) return !still;
 			try {
-				scene.draw(walker.pose(step, whole), seconds - begun, sky, whole, step);
+				const pose = walker.pose(step, whole);
+				scene.draw(pose, seconds - begun, sky, whole, step);
+				const { speed, roadYaw, phase, bob, sway } = pose;
+				gait = still ? null : { speed, roadYaw, phase, bob, sway };
 				drawn = true;
 			} catch {
 				// The context still lives: give it back now, which also marks the layer lost.
@@ -211,6 +216,10 @@ export function createWalk(
 		},
 		/** The light of the day on the figure in front: r, g, b and an amount (0 to 1). */
 		light,
+		/** Share the heading and step of the last rendered road. */
+		get gait(): AvatarGait | null {
+			return lost ? null : gait;
+		},
 		dispose() {
 			disposed = true;
 			canvas.removeEventListener("webglcontextlost", whenLost);

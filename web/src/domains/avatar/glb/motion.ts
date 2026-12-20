@@ -15,6 +15,8 @@ import type {
 import type { VowelMix } from "../../audio";
 import type { AvatarCue } from "../contracts";
 import type { AvatarView } from "../view";
+import { createCompanion, type AvatarGait } from "./gait";
+import { createLocomotion } from "./locomotion";
 import { createMouthMotion } from "./mouth";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
@@ -107,10 +109,18 @@ export function createGlbMotion(
 	downcast = { leanScale: 1, chestTiltDegrees: 0 },
 ) {
 	const mixer = new AnimationMixer(root);
+	const steps = createLocomotion(root, mixer, clips, motions.neutral);
+	const companion = createCompanion(root, !!steps);
 	const lipSync = createMouthMotion(root);
-	const actions = new Map(
-		clips.map((clip) => [clip.name, mixer.clipAction(clip)]),
-	);
+	const names = new Set<string>(Object.values(motions));
+	const actions = new Map<string, AnimationAction>();
+	for (const clip of clips) {
+		if (names.has(clip.name))
+			actions.set(
+				clip.name,
+				steps?.conversation(clip) ?? mixer.clipAction(clip),
+			);
+	}
 	const idle = actions.get(motions.neutral);
 	if (!idle) throw new Error("Missing neutral motion");
 	idle.play();
@@ -144,17 +154,22 @@ export function createGlbMotion(
 			intensity = 1,
 			cue?: AvatarCue | null,
 			vowels?: VowelMix,
-			view?: Pick<AvatarView, "yaw" | "focusCamera">,
+			view?: Partial<Pick<AvatarView, "yaw" | "focusCamera" | "zoom">>,
+			/** The walk behind, while the walk theme goes on: the figure walks along with it. */
+			gait?: AvatarGait | null,
 		) {
 			const dt = Math.min(0.1, Math.max(0, time - lastTime));
 			lastTime = time;
+			// What the walk added last frame goes first: it was added last.
+			const away = companion.begin(dt, gait, time === 0, view?.zoom);
 			// Restore the pose even when the mixer skips an unchanged joint.
 			for (const joint of joints) {
 				if (joint.applied) joint.bone.quaternion.copy(joint.base);
 				joint.applied = false;
 			}
-			const yaw = MathUtils.degToRad(view?.yaw ?? 0);
-			root.rotation.y = yaw;
+			// Walking, the figure faces the road ahead instead of the turn the viewer chose.
+			const yaw = MathUtils.degToRad(view?.yaw ?? 0) * (1 - companion.walking);
+			root.rotation.y = yaw + away;
 			const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
 			const name = motions[emotion ? emotions[emotion] : motion];
 			const gesture =
@@ -236,6 +251,7 @@ export function createGlbMotion(
 			if (time === 0) idle.reset();
 			idle.setEffectiveWeight(Math.max(0, 1 - total));
 			lipSync.restore();
+			steps?.update(gait, companion.walking, idle.weight);
 			mixer.update(dt);
 			if (sadness?.isScheduled()) {
 				const amount =
@@ -283,6 +299,7 @@ export function createGlbMotion(
 					bone.quaternion.premultiply(turn);
 				}
 			}
+			companion.apply(time, dt, motion, speaking, !!held?.action.isRunning());
 			lipSync.update(time, dt, mouth, vowels);
 		},
 		dispose() {

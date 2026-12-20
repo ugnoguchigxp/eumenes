@@ -12,6 +12,7 @@ import { readAssistantMouth } from "../../../domains/audio";
 import {
 	defaultSubmarineChoice,
 	defaultTrainChoice,
+	type AvatarGait,
 	type SubmarineChoice,
 	type TrainChoice,
 } from "../../../domains/avatar";
@@ -110,6 +111,22 @@ async function ribbonFixture(reduced = false) {
 		dispose: vi.fn(),
 	};
 	const createSubmarineLayer = vi.fn(() => submarine);
+	const walk = {
+		resize: vi.fn(),
+		lost: false,
+		light: new Float32Array(4),
+		gait: {
+			speed: 0.9825,
+			phase: 1.2,
+			roadYaw: 0.25,
+			bob: 0.02,
+			sway: 0.01,
+		} as AvatarGait | null,
+		render: vi.fn(() => false),
+		environment: vi.fn(),
+		dispose: vi.fn(),
+	};
+	const createWalkLayer = vi.fn(() => walk as never);
 	const createModel = vi.fn(async () => model);
 	vi.mocked(readAssistantMouth).mockReturnValue(0.35);
 	const onChange = vi.fn();
@@ -121,7 +138,14 @@ async function ribbonFixture(reduced = false) {
 	/** The theme: none ("off"), the voyage through space, the train window, the submarine, or the ribbons at a strength. */
 	const element = (
 		choice:
-			"off" | "space" | "train" | "submarine" | "subtle" | "standard" | "rich",
+			| "off"
+			| "space"
+			| "train"
+			| "submarine"
+			| "walk"
+			| "subtle"
+			| "standard"
+			| "rich",
 		rest: Partial<Parameters<typeof AvatarStage>[0]> = {},
 		/** What the settings hold for the train window. */
 		saved: TrainChoice = defaultTrainChoice,
@@ -136,18 +160,23 @@ async function ribbonFixture(reduced = false) {
 			createSpaceLayer={createSpaceLayer}
 			createTrainLayer={createTrainLayer}
 			createSubmarineLayer={createSubmarineLayer}
+			createWalkLayer={createWalkLayer}
 			theme={{
 				kind:
 					choice === "off"
 						? "none"
-						: choice === "space" || choice === "train" || choice === "submarine"
+						: choice === "space" ||
+							  choice === "train" ||
+							  choice === "submarine" ||
+							  choice === "walk"
 							? choice
 							: "ribbons",
 				ribbons:
 					choice === "off" ||
 					choice === "space" ||
 					choice === "train" ||
-					choice === "submarine"
+					choice === "submarine" ||
+					choice === "walk"
 						? "subtle"
 						: choice,
 				onKind,
@@ -172,6 +201,7 @@ async function ribbonFixture(reduced = false) {
 		createTrainLayer,
 		submarine,
 		createSubmarineLayer,
+		walk,
 		onChange,
 		onKind,
 		onTrain,
@@ -646,6 +676,62 @@ test("a 3D figure picks up the light of the voyage's star, and gives it back whe
 	await step();
 	expect(setRibbonLight).toHaveBeenLastCalledWith(null);
 	expect(space.dispose).toHaveBeenCalledTimes(1);
+});
+
+test("the walk supplies heading, phase and sway before painting the figure, and clears them when leaving", async () => {
+	const { model, walk, element, step } = await ribbonFixture();
+	const setGait = vi.fn();
+	Object.assign(model, { setGait });
+	const view = render(element("walk", { kind: "glb-maid" }));
+	await waitFor(() => expect(walk.render).toHaveBeenCalled());
+	expect(setGait).toHaveBeenLastCalledWith({
+		speed: 0.9825,
+		phase: 1.2,
+		roadYaw: 0.25,
+		bob: 0.02,
+		sway: 0.01,
+	});
+	walk.gait = {
+		speed: 0.9825,
+		phase: 1.4,
+		roadYaw: -0.15,
+		bob: 0.01,
+		sway: -0.005,
+	};
+	await step();
+	expect(setGait).toHaveBeenLastCalledWith({
+		speed: 0.9825,
+		phase: 1.4,
+		roadYaw: -0.15,
+		bob: 0.01,
+		sway: -0.005,
+	});
+	expect(setGait.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+		model.render.mock.invocationCallOrder.at(-1)!,
+	);
+	// A still picture lends no movement.
+	walk.gait = null;
+	await step();
+	expect(setGait).toHaveBeenLastCalledWith(null);
+	walk.gait = {
+		speed: 2.352,
+		phase: 3.6,
+		roadYaw: -0.1,
+		bob: 0.04,
+		sway: 0.018,
+	};
+	await step();
+	expect(setGait).toHaveBeenLastCalledWith({
+		speed: 2.352,
+		phase: 3.6,
+		roadYaw: -0.1,
+		bob: 0.04,
+		sway: 0.018,
+	});
+	view.rerender(element("off", { kind: "glb-maid" }));
+	await step();
+	expect(setGait).toHaveBeenLastCalledWith(null);
+	expect(walk.dispose).toHaveBeenCalledTimes(1);
 });
 
 test("the train window's controls show only for that theme, in the interactive stage", async () => {

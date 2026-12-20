@@ -253,6 +253,64 @@ test("turning a still model redraws without reloading and the presets preserve f
 	expect(createTestModel).toHaveBeenCalledTimes(1);
 });
 
+test("walking with the model is chosen above its turn and sets the turn and focus aside on the walk, whatever the framing", async () => {
+	const { view, model } = await fixture(true);
+	const theme = (kind: "walk" | "none") => ({
+		kind,
+		ribbons: "subtle" as const,
+		onKind: vi.fn(),
+		onRibbons: vi.fn(),
+	});
+	// The same maker each time, or the stage would load the model again.
+	const noWalk = () => null;
+	const stage = (kind: "walk" | "none") => (
+		<AvatarStage
+			{...modelProps}
+			active
+			interactive
+			theme={theme(kind)}
+			createWalkLayer={noWalk}
+		/>
+	);
+	view.rerender(stage("walk"));
+	await waitFor(() =>
+		expect(
+			document
+				.querySelector("[data-avatar-state]")
+				?.getAttribute("data-avatar-state"),
+		).toBe("ready"),
+	);
+	fireEvent.click(screen.getByText("モデルの表示調整"));
+	const walk = screen.getByRole("button", { name: "モデルと歩く" });
+	const turn = screen.getByRole("slider", { name: "モデルの回転" });
+	const focus = screen.getByRole("checkbox", { name: "顔と視線をフォーカス" });
+	// Above the turn.
+	expect(
+		walk.compareDocumentPosition(turn) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(walk.getAttribute("aria-pressed")).toBe("false");
+	expect(turn.matches(":disabled")).toBe(false);
+	const current = () => model.render.mock.lastCall?.[4];
+	fireEvent.click(walk);
+	expect(current()).toEqual({ ...defaultAvatarView, walk: true });
+	expect(walk.getAttribute("aria-pressed")).toBe("true");
+	expect(turn.matches(":disabled")).toBe(true);
+	expect(focus.matches(":disabled")).toBe(true);
+	// The framings can still be chosen, and keep the walking.
+	fireEvent.click(screen.getByRole("button", { name: "胸上" }));
+	expect(current()).toEqual({ ...defaultAvatarView, zoom: 2.6, walk: true });
+	const whole = screen.getByRole("button", { name: "全身" });
+	expect(whole.matches(":disabled")).toBe(false);
+	fireEvent.click(whole);
+	expect(current()).toEqual({ ...defaultAvatarView, walk: true });
+	expect(turn.matches(":disabled")).toBe(true);
+	// Away from the walk the choice is kept, and the turn and focus can be set.
+	view.rerender(stage("none"));
+	expect(walk.getAttribute("aria-pressed")).toBe("true");
+	expect(turn.matches(":disabled")).toBe(false);
+	expect(focus.matches(":disabled")).toBe(false);
+});
+
 test("changing GLB shading keeps the mounted still model and is independent of framing", async () => {
 	const { view, model } = await fixture(true);
 	view.rerender(

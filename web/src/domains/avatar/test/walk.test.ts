@@ -157,14 +157,15 @@ test("on foot and jogging one keeps to the pavement; on the bike to the asphalt,
 		};
 	};
 	const walk = gone("walk");
-	expect(walk.metres).toBeGreaterThan(70);
-	expect(walk.metres).toBeLessThan(95);
+	// At 300 m the existing ±4% pace variation slows the next minute slightly.
+	expect(walk.metres).toBeCloseTo(57.885, 2);
 	expect(walk.off).toBeGreaterThan(HALF + APRON);
 	expect(walk.off).toBeLessThan(edgeOf(1));
 	expect(walk.up).toBeGreaterThan(EYE);
 	expect(walk.up).toBeLessThan(EYE + 0.4);
 	expect(Math.abs(walk.pitch)).toBeLessThan(0.4);
 	const jog = gone("jog");
+	expect(jog.metres).toBeCloseTo(137.055, 2);
 	expect(jog.metres).toBeGreaterThan(walk.metres * 1.8);
 	expect(jog.off).toBeGreaterThan(HALF + APRON);
 	const bike = gone("bike");
@@ -223,6 +224,43 @@ test("the road across: asphalt, kerb and pavement on the right, the ditch on the
 	expect([...lids].sort()).toEqual([0, 1]);
 	// Broken white, whole white, whole yellow.
 	expect([...lines].sort()).toEqual(["00", "10", "11"]);
+});
+
+test("the companion follows the nearby pavement relative to the actual view, including glances and hairpins", () => {
+	for (const road of roads) {
+		const points = pointsOf(road);
+		const start = points.find((p) => p.hairpin)?.s ?? 100;
+		const walker = createWalker(road, start - 20, "jog");
+		for (let i = 0; i < 360; i++) {
+			walker.step(0.1);
+			const pose = walker.pose(0.1, false);
+			const roadAhead = road.at(pose.walked + 2);
+			const viewRelative = roadAhead.heading - pose.yaw;
+			expect(pose.roadYaw).toBeCloseTo(
+				Math.atan2(Math.sin(viewRelative), Math.cos(viewRelative)),
+				8,
+			);
+		}
+	}
+	// On the coast the eyes may turn away from the road.
+	const coast = createRoad(createWorld(1, "coast"), 1);
+	const walker = createWalker(coast);
+	// Compare a second camera at the same distance. Asking the first
+	// walker for a still pose would reset its glance on every frame.
+	const forward = createWalker(coast);
+	let largestTurn = 0;
+	for (let i = 0; i < 775; i++) {
+		walker.step(0.1);
+		forward.step(0.1);
+		const moving = walker.pose(0.1, false);
+		const still = forward.pose(0, true);
+		largestTurn = Math.max(largestTurn, Math.abs(moving.yaw - still.yaw));
+		expect(moving.roadYaw + moving.yaw).toBeCloseTo(
+			still.roadYaw + still.yaw,
+			6,
+		);
+	}
+	expect(largestTurn).toBeGreaterThan(0.1);
 });
 
 test("the walk starts in any country by chance, or keeps to the one chosen; water lies only along a coast", () => {

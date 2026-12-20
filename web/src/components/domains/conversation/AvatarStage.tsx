@@ -19,10 +19,10 @@ import {
 	saveAvatarView,
 	type AvatarBackground,
 	type AvatarCue,
+	type AvatarGait,
 	type AvatarThemeKind,
 	type RibbonStrength,
 	type Ribbons,
-	type SnowGlobeView,
 	type Space,
 	type Submarine,
 	type Train,
@@ -107,6 +107,8 @@ type AvatarModel = {
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
 	setRibbonLight?(light: ArrayLike<number> | null): boolean;
+	/** Pavement heading and camera sway, cleared when the walk ends. */
+	setGait?(gait: AvatarGait | null): void;
 };
 
 /**
@@ -165,12 +167,14 @@ type MakeLayer<Layer> = (
 ) => Layer | null;
 
 /**
- * Only the chosen scenery is kept. Space, the train, the sea and the walk also lend the figure their light.
+ * Only the chosen scenery is kept. Space, the train, the sea and the walk also lend the figure their
+ * light; the walk shares its heading and sway as well.
  */
 function keepScenery(
 	host: HTMLElement,
 	onLost: () => void,
 	lend: (light: ArrayLike<number> | null) => void,
+	walkAlong: (gait: AvatarGait | null) => void,
 	make: {
 		space: MakeLayer<Space>;
 		train: MakeLayer<Train>;
@@ -193,7 +197,10 @@ function keepScenery(
 	);
 	const walk = keepLayer(
 		() => make.walk(host, onLost),
-		() => lend(null),
+		() => {
+			lend(null);
+			walkAlong(null);
+		},
 	);
 	const globe = keepLayer(make.globe);
 	const paint =
@@ -218,15 +225,11 @@ function keepScenery(
 		},
 		/** Draws the chosen one and lets the other go; says whether it is still moving. */
 		draw(
-			chosen: AvatarThemeKind | null,
+			inputs: ReturnType<typeof useStageInputs>["inputs"],
 			seconds: number,
 			still: boolean,
-			choice: TrainChoice,
-			sea: SubmarineChoice,
-			walking: WalkChoice,
-			view: SnowGlobeView,
-			interactive: boolean,
 		) {
+			const chosen = inputs.scenery;
 			if (chosen !== "space") space.drop();
 			if (chosen !== "train") train.drop();
 			if (chosen !== "submarine") submarine.drop();
@@ -234,24 +237,26 @@ function keepScenery(
 			if (chosen !== "snow-globe") globe.drop();
 			if (chosen === "snow-globe")
 				return globe.draw((layer) =>
-					layer.render(seconds, still, view, interactive),
+					layer.render(seconds, still, inputs.globe, inputs.globeInteractive),
 				);
 			if (chosen === "space") return space.draw(paint(seconds, still));
 			if (chosen === "walk")
 				return walk.draw((layer) => {
-					layer.environment(walking);
-					return paint(seconds, still)(layer);
+					layer.environment(inputs.walk);
+					const moving = paint(seconds, still)(layer);
+					walkAlong(layer.gait);
+					return moving;
 				});
 			if (chosen === "submarine")
 				return submarine.draw((layer) => {
-					layer.environment(sea);
+					layer.environment(inputs.submarine);
 					return paint(seconds, still)(layer);
 				});
 			return (
 				chosen === "train" &&
 				train.draw((layer) => {
 					// Cheap and idempotent: only a changed choice starts the window's slow turn.
-					layer.environment(choice);
+					layer.environment(inputs.train);
 					return paint(seconds, still)(layer);
 				})
 			);
@@ -531,7 +536,8 @@ export function AvatarStage({
 			() => createRibbonLayer(element, woken),
 			unlit,
 		);
-		const scenes = keepScenery(element, woken, lend, {
+		const walkAlong = (gait: AvatarGait | null) => model?.setGait?.(gait);
+		const scenes = keepScenery(element, woken, lend, walkAlong, {
 			space: createSpaceLayer,
 			train: createTrainLayer,
 			submarine: createSubmarineLayer,
@@ -569,6 +575,13 @@ export function AvatarStage({
 			element.dataset.avatarState = "context-lost";
 			release();
 		};
+		const drawScenery = (timestamp: number) => {
+			travelling = scenes.draw(
+				latest.current,
+				timestamp / 1000,
+				reduced.matches,
+			);
+		};
 		const draw = (timestamp: number) => {
 			frame = 0;
 			if (
@@ -578,6 +591,10 @@ export function AvatarStage({
 			)
 				return;
 			const due = timestamp - previous >= 1000 / 24;
+			// Share the heading and sway of this picture with the figure.
+			const background = due || (travelling && !reduced.matches);
+			const walk = latest.current.scenery === "walk";
+			if (background && walk) drawScenery(timestamp);
 			if (due) {
 				previous = timestamp;
 				mouth = reduced.matches ? 0 : readAssistantMouth(articulation);
@@ -604,17 +621,7 @@ export function AvatarStage({
 				}
 			}
 			// The layers behind move on every frame the display gives; the model keeps its own pace.
-			if (due || (travelling && !reduced.matches))
-				travelling = scenes.draw(
-					latest.current.scenery,
-					timestamp / 1000,
-					reduced.matches,
-					latest.current.train,
-					latest.current.submarine,
-					latest.current.walk,
-					latest.current.globe,
-					latest.current.globeInteractive,
-				);
+			if (background && !walk) drawScenery(timestamp);
 			if (due || (glowing && !reduced.matches))
 				glowing = drawRibbons(timestamp, mouth);
 			// A still model whose light the ribbons changed is drawn once more.

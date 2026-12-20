@@ -13,6 +13,7 @@ import {
 	frameGlbFigure,
 	loadGlbMotions,
 	type AvatarCue,
+	type AvatarGait,
 	type GlbFigure,
 } from "../../../domains/avatar";
 import { createAvatarShading } from "../../../domains/avatar-shader-core";
@@ -121,6 +122,7 @@ async function createModel(
 		let lastAspect = 0;
 		let lastShadowKey = "";
 		let currentBgColor: string | null = null;
+		let gait: AvatarGait | null = null;
 		return {
 			canvas,
 			resize,
@@ -132,6 +134,10 @@ async function createModel(
 			/** The ribbons behind the figure lend it a little of their colour. */
 			setRibbonLight: (light: ArrayLike<number> | null) =>
 				activeLights.setBackdropGlow(light),
+			/** The walk behind: the figure walks along with it. */
+			setGait(next: AvatarGait | null) {
+				gait = next;
+			},
 			render(
 				time: number,
 				action: AvatarCue["motion"],
@@ -172,7 +178,17 @@ async function createModel(
 				}
 				activeLights.setMood(pulse, warmth);
 				setShading.setMood(pulse, warmth);
-				player.update(time, action, mouth, intensity, cue, vowels, view);
+				// The figure walks along only when the viewer has asked for it.
+				player.update(
+					time,
+					action,
+					mouth,
+					intensity,
+					cue,
+					vowels,
+					view,
+					view.walk ? gait : null,
+				);
 				const aspect = canvas.width / canvas.height;
 				const frame = frameGlbFigure(view, aspect, figure);
 				const w = frame.width;

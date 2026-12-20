@@ -30,6 +30,21 @@ test.each([
 	expect(readAvatarView("glb-maid")).toEqual(defaultAvatarView);
 });
 
+test("walking with the model is kept with the framing, and anything but a yes or no is dropped", () => {
+	saveAvatarView({ zoom: 2.6, x: 0, y: 0, walk: true }, "glb-maid");
+	expect(readAvatarView("glb-maid")).toEqual({
+		zoom: 2.6,
+		x: 0,
+		y: 0,
+		walk: true,
+	});
+	localStorage.setItem(
+		localStorage.key(0)!,
+		'{"zoom":2.6,"x":0,"y":0,"walk":"yes"}',
+	);
+	expect(readAvatarView("glb-maid")).toEqual({ zoom: 2.6, x: 0, y: 0 });
+});
+
 test("blocked or full storage does not throw into the rendering lifecycle", () => {
 	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
 		throw new DOMException("full", "QuotaExceededError");

@@ -65,7 +65,7 @@
 | --- | --- |
 | [openui-artifact.md](openui-artifact.md) | OpenUI Artifact |
 | [images.md](images.md) | 画像生成・一覧・削除 |
-| [avatar.md](avatar.md) | 会話のアバター（3Dモデルと動き、表示調整、背景テーマ「光のリボン」「宇宙旅行」「車窓」「スノードーム」「海中探索」「散歩」） |
+| [avatar.md](avatar.md) | 会話のアバター（3Dモデルと動き、表示調整、背景テーマ「光のリボン」「宇宙旅行」「車窓」「スノードーム」「海中探索」「散歩」、散歩でアバターと一緒に歩く） |
 | [model3d.md](model3d.md) | インスタント3Dモデル（LARMの3D生成・保存済みモデルの検索・表示・変更・削除）。実LARMの受入は未実施 |
 | [browser.md](browser.md) | ブラウザ（Braveのタブへの接続・ページ操作・撮影。Playwright MCP Bridge、Braveのパス、接続の手順、確定操作とページ由来の値の承認、保護のため停止したタブ、プライバシー）。実機のBraveの受入は未実施 |
 | [chat-images.md](chat-images.md) | チャット入力へのJPG・PNG・BMP添付 |

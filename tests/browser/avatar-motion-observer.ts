@@ -23,7 +23,18 @@ export function observeAvatar() {
 			if (!(node instanceof Mesh)) return;
 			const dict = node.morphTargetDictionary;
 			const index = dict?.Talk ?? dict?.ParamMouthOpenY;
-			if (index !== undefined) mouthOpen = node.morphTargetInfluences?.[index];
+			const influences = node.morphTargetInfluences;
+			if (index === undefined || !influences || !dict) return;
+			mouthOpen = influences[index];
+			// The maid's vowel poses include jaw travel. Talk can be zero
+			// throughout a clearly articulated vowel, even at full volume.
+			if (dict.Talk !== undefined) {
+				for (const key of ["A", "I", "U", "E", "O"]) {
+					const vowel = dict[key];
+					if (vowel !== undefined)
+						mouthOpen = Math.max(mouthOpen ?? 0, influences[vowel]!);
+				}
+			}
 		});
 		before.apply(this, args);
 	};

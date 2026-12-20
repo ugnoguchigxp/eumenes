@@ -15,6 +15,8 @@ export type AvatarView = Readonly<{
 	focusCamera?: boolean;
 	/** Older views use the studio lights. */
 	shading?: AvatarShaderId;
+	/** On the walk, on foot, the figure walks ahead and turns back now and then. Off by default. */
+	walk?: boolean;
 }>;
 export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
 
@@ -47,7 +49,7 @@ export function readAvatarView(
 			Math.abs(saved.y) > 0.5
 		)
 			return defaultAvatarView;
-		const { zoom, x, y, yaw, focusCamera, shading } = saved;
+		const { zoom, x, y, yaw, focusCamera, shading, walk } = saved;
 		return {
 			zoom,
 			x,
@@ -56,6 +58,7 @@ export function readAvatarView(
 				Number.isInteger(yaw) &&
 				Math.abs(yaw) <= GLB_YAW_MAX && { yaw }),
 			...(typeof focusCamera === "boolean" && { focusCamera }),
+			...(typeof walk === "boolean" && { walk }),
 			...(typeof shading === "string" &&
 				allowedShadingIds?.includes(shading) && { shading }),
 		};
