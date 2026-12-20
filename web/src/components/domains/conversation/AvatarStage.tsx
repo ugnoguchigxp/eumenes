@@ -6,17 +6,21 @@ import {
 } from "../../../domains/audio";
 import {
 	type AvatarView,
+	createAiLab,
 	createRibbons,
 	createSnowGlobe,
 	createSpace,
 	createSubmarine,
 	createTrain,
 	createWalk,
+	defaultSceneryChoice,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
 	defaultWalkChoice,
 	readAvatarView,
 	saveAvatarView,
+	type AiLab,
+	type SceneryChoice as Climate,
 	type AvatarBackground,
 	type AvatarCue,
 	type AvatarGait,
@@ -86,6 +90,10 @@ export type AvatarTheme = {
 	/** Time and season back to automatic, the weather to fine. */
 	onWalkReset?(): void;
 	walkError?: string | null;
+	aiLab?: Climate;
+	onAiLab?(next: Partial<Climate>): void;
+	onAiLabReset?(): void;
+	aiLabError?: string | null;
 };
 
 /** The picker reports every step of a drag; only the colour it rests on is saved. */
@@ -167,8 +175,7 @@ type MakeLayer<Layer> = (
 ) => Layer | null;
 
 /**
- * Only the chosen scenery is kept. Space, the train, the sea and the walk also lend the figure their
- * light; the walk shares its heading and sway as well.
+ * Only the chosen scenery is kept. It can light the figure and the walk shares its heading and sway.
  */
 function keepScenery(
 	host: HTMLElement,
@@ -180,6 +187,7 @@ function keepScenery(
 		train: MakeLayer<Train>;
 		submarine: MakeLayer<Submarine>;
 		walk: MakeLayer<Walk>;
+		aiLab: MakeLayer<AiLab>;
 		globe: () => ReturnType<typeof createSnowGlobe>;
 	},
 ) {
@@ -202,10 +210,14 @@ function keepScenery(
 			walkAlong(null);
 		},
 	);
+	const aiLab = keepLayer(
+		() => make.aiLab(host, onLost),
+		() => lend(null),
+	);
 	const globe = keepLayer(make.globe, () => lend(null));
 	const paint =
 		(seconds: number, still: boolean) =>
-		(layer: Space | Train | Submarine | Walk) => {
+		(layer: Space | Train | Submarine | Walk | AiLab) => {
 			const moving = layer.render(seconds, still);
 			lend(layer.light);
 			return moving;
@@ -213,7 +225,12 @@ function keepScenery(
 	return {
 		get made() {
 			return (
-				space.made ?? train.made ?? submarine.made ?? walk.made ?? globe.made
+				space.made ??
+				train.made ??
+				submarine.made ??
+				walk.made ??
+				aiLab.made ??
+				globe.made
 			);
 		},
 		drop() {
@@ -221,6 +238,7 @@ function keepScenery(
 			train.drop();
 			submarine.drop();
 			walk.drop();
+			aiLab.drop();
 			globe.drop();
 		},
 		/** Draws the chosen one and lets the other go; says whether it is still moving. */
@@ -234,6 +252,7 @@ function keepScenery(
 			if (chosen !== "train") train.drop();
 			if (chosen !== "submarine") submarine.drop();
 			if (chosen !== "walk") walk.drop();
+			if (chosen !== "ai-lab") aiLab.drop();
 			if (chosen !== "snow-globe") globe.drop();
 			if (chosen === "snow-globe")
 				return globe.draw((layer) => {
@@ -247,6 +266,11 @@ function keepScenery(
 					return moving;
 				});
 			if (chosen === "space") return space.draw(paint(seconds, still));
+			if (chosen === "ai-lab")
+				return aiLab.draw((layer) => {
+					layer.environment(inputs.aiLab);
+					return paint(seconds, still)(layer);
+				});
 			if (chosen === "walk")
 				return walk.draw((layer) => {
 					layer.environment(inputs.walk);
@@ -271,7 +295,7 @@ function keepScenery(
 	};
 }
 
-/** The chosen scene's own control, where it has one: the train's, the submarine's or the walk's. */
+/** The chosen scene's own control, where it has one. */
 function SceneryChoice({
 	scenery,
 	theme,
@@ -279,6 +303,16 @@ function SceneryChoice({
 	scenery: ReturnType<typeof sceneryOf>;
 	theme?: AvatarTheme;
 }) {
+	if (scenery === "ai-lab" && theme?.aiLab && theme.onAiLab)
+		return (
+			<TrainControls
+				name="AI研究室"
+				choice={theme.aiLab}
+				onChange={theme.onAiLab}
+				onReset={() => theme.onAiLabReset?.()}
+				error={theme.aiLabError}
+			/>
+		);
 	if (scenery === "train" && theme?.train && theme.onTrain)
 		return (
 			<TrainControls
@@ -317,6 +351,7 @@ const sceneryOf = (kind?: AvatarThemeKind) =>
 	kind === "train" ||
 	kind === "snow-globe" ||
 	kind === "submarine" ||
+	kind === "ai-lab" ||
 	kind === "walk"
 		? kind
 		: null;
@@ -401,6 +436,7 @@ function useStageInputs(
 		theme?.train ?? defaultTrainChoice;
 	const sea = theme?.submarine ?? defaultSubmarineChoice;
 	const walk = theme?.walk ?? defaultWalkChoice;
+	const lab = theme?.aiLab ?? defaultSceneryChoice;
 	const inputs = useMemo(
 		() => ({
 			cue,
@@ -410,6 +446,7 @@ function useStageInputs(
 			globe,
 			globeInteractive,
 			train: { time, season, weather, landscape },
+			aiLab: { time: lab.time, season: lab.season, weather: lab.weather },
 			submarine: { time: sea.time, sight: sea.sight, water: sea.water },
 			walk: {
 				time: walk.time,
@@ -436,6 +473,9 @@ function useStageInputs(
 			walk.weather,
 			walk.pace,
 			walk.land,
+			lab.time,
+			lab.season,
+			lab.weather,
 			globe,
 			globeInteractive,
 		],
@@ -443,6 +483,25 @@ function useStageInputs(
 
 	return { inputs, changeGlobe };
 }
+
+type AvatarStageProps = {
+	active: boolean;
+	cue?: AvatarCue | null;
+	phase?: "neutral" | "listening" | "thinking";
+	interactive?: boolean;
+	backdrop?: AvatarBackdrop;
+	/** Absent: nothing moves behind the model and there is no control for it. */
+	theme?: AvatarTheme;
+	kind: "glb-batler" | "glb-maid";
+	shaders?: readonly AvatarShaderOption[];
+	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
+	createRibbonLayer?: MakeLayer<Ribbons>;
+	createSpaceLayer?: MakeLayer<Space>;
+	createTrainLayer?: MakeLayer<Train>;
+	createSubmarineLayer?: MakeLayer<Submarine>;
+	createWalkLayer?: MakeLayer<Walk>;
+	createAiLabLayer?: MakeLayer<AiLab>;
+};
 
 /** Animation stays outside React; unmount, tab hiding and context loss cancel its single loop. */
 export function AvatarStage({
@@ -460,23 +519,8 @@ export function AvatarStage({
 	createTrainLayer = createTrain,
 	createSubmarineLayer = createSubmarine,
 	createWalkLayer = createWalk,
-}: {
-	active: boolean;
-	cue?: AvatarCue | null;
-	phase?: "neutral" | "listening" | "thinking";
-	interactive?: boolean;
-	backdrop?: AvatarBackdrop;
-	/** Absent: nothing moves behind the model and there is no control for it. */
-	theme?: AvatarTheme;
-	kind: "glb-batler" | "glb-maid";
-	shaders?: readonly AvatarShaderOption[];
-	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
-	createRibbonLayer?: MakeLayer<Ribbons>;
-	createSpaceLayer?: MakeLayer<Space>;
-	createTrainLayer?: MakeLayer<Train>;
-	createSubmarineLayer?: MakeLayer<Submarine>;
-	createWalkLayer?: MakeLayer<Walk>;
-}) {
+	createAiLabLayer = createAiLab,
+}: AvatarStageProps) {
 	const host = useRef<HTMLDivElement>(null);
 	/** Theme controls make way for the view panel. */
 	const [adjusting, setAdjusting] = useState(false);
@@ -551,6 +595,7 @@ export function AvatarStage({
 			train: createTrainLayer,
 			submarine: createSubmarineLayer,
 			walk: createWalkLayer,
+			aiLab: createAiLabLayer,
 			globe: () => createSnowGlobe(element, woken, changeGlobe),
 		});
 		/** The ribbons share the model's loop and never take it down with them. */
@@ -697,6 +742,7 @@ export function AvatarStage({
 		createTrainLayer,
 		createSubmarineLayer,
 		createWalkLayer,
+		createAiLabLayer,
 		changeGlobe,
 	]);
 	return (

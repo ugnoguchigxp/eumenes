@@ -232,3 +232,51 @@ test("the train window's picks made one after another are all kept, saved on the
 	);
 	expect(hook.result.current.busy).toBe(false);
 });
+
+test("AI lab environment survives a theme change, and reset leaves the train alone", async () => {
+	const saved = settingsFixture();
+	saved.general.trainWeather = "rain";
+	const client = {
+		identity: "test",
+		settings: vi.fn(async () => saved),
+		applySettings: vi.fn(async (input: { settings: Settings }) => ({
+			...input.settings,
+			revision: input.settings.revision + 1,
+		})),
+	};
+	const queries = new QueryClient();
+	const hook = renderHook(() => useAvatarTheme(client as never), {
+		wrapper: ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+		),
+	});
+	await waitFor(() => expect(hook.result.current.ready).toBe(true));
+	const theme = () => hook.result.current;
+	await act(() => theme().selectKind("ai-lab"));
+	await waitFor(() => expect(theme().kind).toBe("ai-lab"));
+	act(() =>
+		theme().selectAiLab({ time: "dusk", season: "summer", weather: "auto" }),
+	);
+	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(2));
+	await waitFor(() => expect(theme().busy).toBe(false));
+	await act(() => theme().selectKind("train"));
+	await waitFor(() => expect(theme().kind).toBe("train"));
+	await act(() => theme().selectKind("ai-lab"));
+	await waitFor(() => expect(theme().kind).toBe("ai-lab"));
+	expect(theme().aiLab).toEqual({
+		time: "dusk",
+		season: "summer",
+		weather: "auto",
+	});
+	act(() => theme().resetAiLab());
+	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(5));
+	expect(
+		client.applySettings.mock.calls.at(-1)![0].settings.general,
+	).toMatchObject({
+		avatarTheme: "ai-lab",
+		aiLabTime: "auto",
+		aiLabSeason: "auto",
+		aiLabWeather: "fine",
+		trainWeather: "rain",
+	});
+});

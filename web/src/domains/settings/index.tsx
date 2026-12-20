@@ -384,6 +384,17 @@ export function useAvatarBackdrop(client: EumenesClient) {
 	};
 }
 
+type AiLabChoice = {
+	time: Settings["general"]["aiLabTime"];
+	season: Settings["general"]["aiLabSeason"];
+	weather: Settings["general"]["aiLabWeather"];
+};
+const defaultAiLabChoice: AiLabChoice = {
+	time: "auto",
+	season: "auto",
+	weather: "fine",
+};
+
 /** The train window's time, season, weather and landscape, as the settings keep them. */
 type TrainChoice = {
 	time: Settings["general"]["trainTime"];
@@ -465,9 +476,7 @@ function useHeldChoice<C extends Record<string, string>>(
 
 /**
  * What moves behind the avatar (nothing, the ribbons of light or a full scene) and how strongly
- * the ribbons follow the agent: a choice of its own, apart from the colour and the image. The
- * train's and the submarine's windows and the walk keep their own choices while another theme is
- * chosen.
+ * the ribbons follow the agent. Each theme keeps its choices while another is shown.
  */
 export function useAvatarTheme(client: EumenesClient) {
 	const change = useGeneralChange(client, "背景テーマを保存できませんでした");
@@ -486,6 +495,19 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.avatarRibbons = next;
 		});
 	}
+	const aiLab = useHeldChoice(
+		change,
+		{
+			time: general?.aiLabTime ?? defaultAiLabChoice.time,
+			season: general?.aiLabSeason ?? defaultAiLabChoice.season,
+			weather: general?.aiLabWeather ?? defaultAiLabChoice.weather,
+		},
+		(general, choice) => {
+			general.aiLabTime = choice.time;
+			general.aiLabSeason = choice.season;
+			general.aiLabWeather = choice.weather;
+		},
+	);
 	const train = useHeldChoice(
 		change,
 		{
@@ -535,6 +557,7 @@ export function useAvatarTheme(client: EumenesClient) {
 		ready: !!general,
 		kind,
 		ribbons,
+		aiLab: aiLab.choice,
 		train: train.choice,
 		submarine: submarine.choice,
 		walk: walk.choice,
@@ -557,6 +580,8 @@ export function useAvatarTheme(client: EumenesClient) {
 		async resetSubmarine() {
 			submarine.select(defaultSubmarineChoice);
 		},
+		selectAiLab: aiLab.select,
+		resetAiLab: () => aiLab.select(defaultAiLabChoice),
 		async selectWalk(next: Partial<WalkChoice>) {
 			walk.select(next);
 		},

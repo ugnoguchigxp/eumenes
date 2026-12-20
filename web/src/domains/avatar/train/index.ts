@@ -1,16 +1,12 @@
 import { defaultTrainChoice, type TrainChoice } from "./environment";
 import { CRUISE, createRide, createRoute } from "./route";
 import type { TrainScene } from "./scene";
-import { atmosphere, inputsOf, lerpInputs, type Inputs } from "./sky";
+import { createSceneryClock } from "../scenery-clock";
 
 /** The light that falls through the window on the figure: the day's, or the tunnel lamps'. */
 const dayShare = 0.22;
 const nightShare = 0.1;
 const tunnelLight = [0.86, 0.66, 0.44];
-/** The local time is read again this often; the sky changes far more slowly than that. */
-const clockSeconds = 20;
-/** A new choice of time, season or weather comes in over this long. */
-const turnSeconds = 6;
 /** Switching landscapes fades out over this long, rebuilds, and fades back in. */
 const fadeSeconds = 0.5;
 const frameSeconds = 1 / 60;
@@ -49,22 +45,16 @@ export function createTrain(
 	let choice: TrainChoice = { ...defaultTrainChoice };
 	let route = createRoute(seedOf(), choice.landscape);
 	let ride = createRide(route, options.start ?? 0);
-	const now = options.now ?? (() => new Date());
+	const daylight = createSceneryClock(options.now);
 	const light = new Float32Array(4);
 	let lost = false;
 	let disposed = false;
 	let scene: TrainScene | undefined;
 	let previous: number | undefined;
-	let read = 0;
 	let begun: number | undefined;
-	let changed = false;
-	let target: Inputs = inputsOf(now(), choice);
-	let shown: Inputs = target;
-	let from: Inputs = target;
-	let turnStarted: number | undefined;
 	/** Whether a picture has been shown yet: the saved choice is the first one, with no turn to it. */
 	let drawn = false;
-	let sky = atmosphere(shown);
+	let sky = daylight.current;
 	/** A new landscape chosen: fading out from the old line, or in on the new one, since `at`. */
 	let going: { phase: "out" | "in"; at?: number } | undefined;
 	function goElsewhere() {
@@ -139,25 +129,7 @@ export function createTrain(
 					: "";
 			}
 			if (!still) ride.step(step);
-			read += step;
-			if (read >= clockSeconds || still || changed) {
-				read = 0;
-				target = inputsOf(now(), choice);
-				if (changed && !still && drawn) {
-					from = shown;
-					turnStarted = seconds;
-				}
-				changed = false;
-			}
-			// A new choice comes in slowly; the clock's own drift is followed at once.
-			const turned =
-				turnStarted === undefined || still
-					? 1
-					: Math.min(1, (seconds - turnStarted) / turnSeconds);
-			if (turned >= 1) turnStarted = undefined;
-			const ease = turned * turned * (3 - 2 * turned);
-			shown = turned >= 1 ? target : lerpInputs(from, target, ease);
-			sky = atmosphere(shown);
+			sky = daylight.frame(seconds, step, still, drawn);
 			if (!scene || lost) return !still;
 			const clock = seconds - begun;
 			// A carriage sways a little, more at speed.
@@ -208,19 +180,7 @@ export function createTrain(
 				if (drawn) going = { phase: "out" };
 				else goElsewhere();
 			}
-			if (
-				next.time === choice.time &&
-				next.season === choice.season &&
-				next.weather === choice.weather
-			)
-				return;
-			choice = {
-				...choice,
-				time: next.time,
-				season: next.season,
-				weather: next.weather,
-			};
-			changed = true;
+			daylight.environment(next);
 		},
 		/** The light the window throws on the figure in front of it: r, g, b and an amount (0 to 1). */
 		light,

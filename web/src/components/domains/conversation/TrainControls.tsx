@@ -119,8 +119,7 @@ const rows: readonly SceneryRow[] = [
 ];
 
 /**
- * The train window's own control: the time, the season and the weather it shows. The walk (`walk`)
- * has the same three choices, the country it goes through and how it goes, under its own name.
+ * Time, season and weather for the lab, train and walk. The moving scenes add their own choices.
  */
 export function TrainControls<
 	Choice extends SceneryChoice & {
@@ -146,15 +145,17 @@ export function TrainControls<
 	/** The walk's: with the country (any, or one kind) and the pace (on foot, jogging or on a bike). */
 	walk?: boolean;
 }) {
+	const extra = walk
+		? [landRow, paceRow]
+		: choice.landscape
+			? [landscapeRow]
+			: [];
+	const choices = [...rows, ...extra];
 	return (
 		<SceneryControls
-			label={
-				walk
-					? `${name}の時刻・季節・天候・地形・移動`
-					: `${name}の時刻・季節・天候・景色`
-			}
+			label={`${name}の${choices.map((row) => row.title).join("・")}`}
 			panelLabel={`${name}の設定`}
-			rows={walk ? [...rows, landRow, paceRow] : [...rows, landscapeRow]}
+			rows={choices}
 			choice={choice}
 			automatic={
 				choice.time === defaultTrainChoice.time &&
@@ -163,7 +164,8 @@ export function TrainControls<
 				(walk
 					? choice.pace === defaultWalkChoice.pace &&
 						choice.land === defaultWalkChoice.land
-					: choice.landscape === defaultTrainChoice.landscape)
+					: choice.landscape === undefined ||
+						choice.landscape === defaultTrainChoice.landscape)
 			}
 			onChange={onChange}
 			onReset={onReset}

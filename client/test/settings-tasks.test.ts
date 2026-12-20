@@ -73,6 +73,9 @@ const settings: Settings = {
 		walkWeather: "fine",
 		walkPace: "walk",
 		walkLand: "auto",
+		aiLabTime: "auto",
+		aiLabSeason: "auto",
+		aiLabWeather: "fine",
 		subtitles: { enabled: false, style: "netflix", size: "large" },
 	},
 };

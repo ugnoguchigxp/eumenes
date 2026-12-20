@@ -178,13 +178,13 @@ function packGlassBuffers(
  * y in [-0.5, 0.5] (-y is down). Drops never reverse toward +x when braking.
  */
 export function createGlassDropField(seed = 0x91e10d) {
-	const random = createRandom(seed);
+	let random = createRandom(seed);
 	const drops: GlassDrop[] = [];
 	const trails: TrailDrop[] = [];
 	let spawnDebt = 0;
 	let mistDebt = 0;
 	let simTime = 0;
-	let warmedStill = false;
+	let stillSupply: number | undefined;
 
 	const aDrop = new Float32Array(MAX_GLASS_INSTANCES * 4);
 	const aFlow = new Float32Array(MAX_GLASS_INSTANCES * 4);
@@ -202,9 +202,7 @@ export function createGlassDropField(seed = 0x91e10d) {
 		const x = fromEdge
 			? halfW + random() * 0.04
 			: (random() - 0.5) * (aspect + 0.06);
-		const y = fromEdge
-			? (random() - 0.42) * 1.04
-			: (random() - 0.5) * 1.04;
+		const y = fromEdge ? (random() - 0.42) * 1.04 : (random() - 0.5) * 1.04;
 		const big = random() < 0.28 + 0.14 * rain;
 		const r = big ? 0.009 + random() * 0.0065 : 0.0045 + random() * 0.0045;
 		const initVx = fromEdge ? -(0.12 + 0.34 * speedRatio) : -0.02 * speedRatio;
@@ -272,7 +270,12 @@ export function createGlassDropField(seed = 0x91e10d) {
 			spawnDebt += dt * (8 + 26 * supply) * (0.65 + 0.55 * speedRatio);
 			while (spawnDebt >= 1) {
 				spawnDebt -= 1;
-				spawnDrop(aspect, speedRatio > 0.25 && random() < 0.38, speedRatio, rain);
+				spawnDrop(
+					aspect,
+					speedRatio > 0.25 && random() < 0.38,
+					speedRatio,
+					rain,
+				);
 			}
 			mistDebt += dt * (24 + 48 * supply);
 			while (mistDebt >= 1) {
@@ -406,9 +409,16 @@ export function createGlassDropField(seed = 0x91e10d) {
 	return {
 		step(dt: number, params: GlassDropParams) {
 			if (params.still) {
-				if (!warmedStill && params.rain > 0.01 && params.shelter < 0.99) {
-					for (let k = 0; k < 120; k++) integrate(0.05, params);
-					warmedStill = true;
+				// In a still picture there is no later frame for the old rain to dry up.
+				const supply = params.rain * (1 - params.shelter);
+				if (supply !== stillSupply) {
+					stillSupply = supply;
+					drops.length = trails.length = 0;
+					spawnDebt = mistDebt = simTime = 0;
+					random = createRandom(seed);
+					if (supply > 0.01) {
+						for (let k = 0; k < 120; k++) integrate(0.05, params);
+					}
 				}
 				instanceCount = packGlassBuffers(
 					drops,
@@ -421,7 +431,7 @@ export function createGlassDropField(seed = 0x91e10d) {
 				);
 				return instanceCount;
 			}
-			warmedStill = false;
+			stillSupply = undefined;
 			const clamped = Math.min(Math.max(dt, 0), 0.1);
 			if (clamped > 0) integrate(clamped, params);
 			instanceCount = packGlassBuffers(
@@ -654,10 +664,7 @@ export function createGlassDrops(renderer: WebGLRenderer) {
 		get active() {
 			return field.count > 0;
 		},
-		render(
-			light: Atmosphere,
-			motion: WeatherMotion,
-		) {
+		render(light: Atmosphere, motion: WeatherMotion) {
 			const count = field.step(motion.dt, {
 				rain: light.rain,
 				speed: motion.speed,

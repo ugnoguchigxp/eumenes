@@ -102,4 +102,7 @@ test("sheltered glass stops receiving new rain and clears out, while still mode 
 	const c2 = frozen.step(1 / 30, stillParams);
 	expect(c2).toBe(c1);
 	expect(Array.from(frozen.buffers.aDrop.subarray(0, c2 * 4))).toEqual(snap);
+	expect(frozen.step(0, { ...stillParams, rain: 0 })).toBe(0);
+	expect(frozen.step(0, stillParams)).toBe(c1);
+	expect(Array.from(frozen.buffers.aDrop.subarray(0, c1 * 4))).toEqual(snap);
 });

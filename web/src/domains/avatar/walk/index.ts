@@ -1,4 +1,4 @@
-import { atmosphere, inputsOf, lerpInputs, type Inputs } from "../train/sky";
+import { createSceneryClock } from "../scenery-clock";
 import { defaultWalkChoice, type WalkChoice } from "./environment";
 import { createRoad } from "./road";
 import type { WalkScene } from "./scene";
@@ -9,10 +9,6 @@ import type { AvatarGait } from "../glb/gait";
 /** The light of the day on the figure, a little less by night. */
 const dayShare = 0.24;
 const nightShare = 0.1;
-/** The local time is read again this often; the sky changes far more slowly than that. */
-const clockSeconds = 20;
-/** A new choice of time, season or weather comes in over this long. */
-const turnSeconds = 6;
 /** A walk needs no more pictures a second than this. */
 const frameSeconds = 1 / 30;
 /** Going elsewhere: the picture fades out over this long, and in again from the new road. */
@@ -53,21 +49,15 @@ export function createWalk(
 	let seed = seedOf();
 	let road = createRoad(createWorld(seed), seed);
 	let walker = createWalker(road, options.start ?? 0);
-	const now = options.now ?? (() => new Date());
+	const daylight = createSceneryClock(options.now);
 	const light = new Float32Array(8);
 	light[7] = 1;
 	let lost = false;
 	let disposed = false;
 	let scene: WalkScene | undefined;
 	let previous: number | undefined;
-	let read = 0;
 	let begun: number | undefined;
 	let choice: WalkChoice = { ...defaultWalkChoice };
-	let changed = false;
-	let target: Inputs = inputsOf(now(), choice);
-	let shown: Inputs = target;
-	let from: Inputs = target;
-	let turnStarted: number | undefined;
 	let drawn = false;
 	let gait: AvatarGait | null = null;
 	/** A new country chosen: fading out from the old road, or in on the new one, since `at`. */
@@ -142,24 +132,7 @@ export function createWalk(
 					: "";
 			}
 			if (!still) walker.step(step);
-			read += step;
-			if (read >= clockSeconds || still || changed) {
-				read = 0;
-				target = inputsOf(now(), choice);
-				if (changed && !still && drawn) {
-					from = shown;
-					turnStarted = seconds;
-				}
-				changed = false;
-			}
-			const turned =
-				turnStarted === undefined || still
-					? 1
-					: Math.min(1, (seconds - turnStarted) / turnSeconds);
-			if (turned >= 1) turnStarted = undefined;
-			const ease = turned * turned * (3 - 2 * turned);
-			shown = turned >= 1 ? target : lerpInputs(from, target, ease);
-			const sky = atmosphere(shown);
+			const sky = daylight.frame(seconds, step, still, drawn);
 			if (!scene || lost) return !still;
 			try {
 				const pose = walker.pose(step, whole);
@@ -211,19 +184,7 @@ export function createWalk(
 				if (!drawn) walker.settle();
 				choice = { ...choice, pace: next.pace };
 			}
-			if (
-				next.time === choice.time &&
-				next.season === choice.season &&
-				next.weather === choice.weather
-			)
-				return;
-			choice = {
-				...choice,
-				time: next.time,
-				season: next.season,
-				weather: next.weather,
-			};
-			changed = true;
+			daylight.environment(next);
 		},
 		/** The light of the day on the figure in front: r, g, b, amount, dirX, dirY, darkness, floorShadow. */
 		light,

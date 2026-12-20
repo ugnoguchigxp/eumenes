@@ -8,6 +8,8 @@ import {
 	createTrain,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
+	defaultSceneryChoice,
+	type SceneryChoice,
 	type SubmarineChoice,
 	type TrainChoice,
 	type AvatarCue,
@@ -29,6 +31,7 @@ type Scene = {
 	color: string | null;
 	image: string | null;
 	train: TrainChoice;
+	aiLab: SceneryChoice;
 	submarine: SubmarineChoice;
 };
 
@@ -148,6 +151,7 @@ function Shell() {
 		color: null,
 		image: null,
 		train: defaultTrainChoice,
+		aiLab: defaultSceneryChoice,
 		submarine: defaultSubmarineChoice,
 	});
 	useEffect(() => {
@@ -184,6 +188,11 @@ function Shell() {
 						ribbons: scene.strength,
 						onKind: (theme) => setScene((now) => ({ ...now, theme })),
 						onRibbons: (strength) => setScene((now) => ({ ...now, strength })),
+						aiLab: scene.aiLab,
+						onAiLab: (next) =>
+							setScene((now) => ({ ...now, aiLab: { ...now.aiLab, ...next } })),
+						onAiLabReset: () =>
+							setScene((now) => ({ ...now, aiLab: defaultSceneryChoice })),
 						train: scene.train,
 						onTrain: (next) =>
 							setScene((now) => ({ ...now, train: { ...now.train, ...next } })),

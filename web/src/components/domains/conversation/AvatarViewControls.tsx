@@ -23,6 +23,7 @@ const themeChoices: readonly { id: AvatarTheme["kind"]; label: string }[] = [
 	{ id: "snow-globe", label: "スノードーム" },
 	{ id: "submarine", label: "海中探索" },
 	{ id: "walk", label: "散歩" },
+	{ id: "ai-lab", label: "AI研究室" },
 ];
 const ribbonChoices: readonly { id: AvatarTheme["ribbons"]; label: string }[] =
 	[

@@ -21,6 +21,7 @@ export {
 export { createSpace, type Space } from "./space";
 export { createTrain, type Train } from "./train";
 export { createSubmarine, type Submarine } from "./submarine";
+export { createAiLab, type AiLab } from "./ai-lab";
 export { createWalk, type Walk } from "./walk";
 export {
 	defaultWalkChoice,
@@ -34,6 +35,7 @@ export {
 	type WalkPace,
 } from "./walk/environment";
 export {
+	defaultSceneryChoice,
 	defaultTrainChoice,
 	trainLandscapes,
 	trainSeasons,
@@ -71,6 +73,7 @@ export const avatarThemes = [
 	"snow-globe",
 	"submarine",
 	"walk",
+	"ai-lab",
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
 export const loadGlbMotions = () => import("./glb/motion");

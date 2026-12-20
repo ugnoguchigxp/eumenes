@@ -385,6 +385,7 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 		["スノードーム", "false"],
 		["海中探索", "false"],
 		["散歩", "false"],
+		["AI研究室", "false"],
 	]);
 	// Not inside the background's own section.
 	expect(screen.getByRole("group", { name: "背景" }).contains(group)).toBe(

@@ -125,9 +125,11 @@ vec3 skyAlong(vec3 ray) {
 	float around = atan(ray.x, -ray.z);
 	vec3 colour = mix(uFog, uSkyTop, pow(smoothstep(-0.02, 0.55, up), 0.72));
 	// Stars at night, hidden by cloud.
+	#ifndef STAR_CATALOGUE
 	vec2 starCell = floor(vec2(around * 260.0, up * 260.0));
 	float star = step(0.994, hash(vec3(starCell, 7.0))) * smoothstep(0.03, 0.2, up) * (1.0 - uCloud);
 	colour += vec3(0.55, 0.57, 0.62) * star * uNight * (0.5 + 0.5 * hash(vec3(starCell, 8.0)));
+	#endif
 	// The sun, or the moon at night: disc + forward scatter glow, dimmed behind cloud.
 	float toward = max(dot(ray, uSunDir), 0.0);
 	vec3 disc = mix(uSunColour, vec3(0.78, 0.8, 0.84), uNight);

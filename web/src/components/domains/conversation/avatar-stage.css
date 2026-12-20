@@ -35,6 +35,7 @@
 .avatar-background canvas.avatar-train,
 .avatar-background canvas.avatar-submarine,
 .avatar-background canvas.avatar-walk,
+.avatar-background canvas.avatar-ai-lab,
 .avatar-background canvas.avatar-snow-globe {
 	position: absolute;
 	inset: 0;

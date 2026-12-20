@@ -42,7 +42,7 @@ export type TrainTime = (typeof trainTimes)[number];
 export type TrainSeason = (typeof trainSeasons)[number];
 export type TrainWeather = (typeof trainWeathers)[number];
 export type TrainLandscape = (typeof trainLandscapes)[number];
-/** Time, season and weather shared by the train window and the walk. */
+/** Time, season and weather shared by the train window, walk and lab. */
 export type SceneryChoice = {
 	time: TrainTime;
 	season: TrainSeason;
@@ -51,10 +51,13 @@ export type SceneryChoice = {
 export type TrainChoice = SceneryChoice & {
 	landscape: TrainLandscape;
 };
-/** The device's time and season, fine weather, and any landscape in turn. */
-export const defaultTrainChoice: TrainChoice = {
+/** The device's time and season, fine weather. */
+export const defaultSceneryChoice: SceneryChoice = {
 	time: "auto",
 	season: "auto",
 	weather: "fine",
+};
+export const defaultTrainChoice: TrainChoice = {
+	...defaultSceneryChoice,
 	landscape: "auto",
 };
