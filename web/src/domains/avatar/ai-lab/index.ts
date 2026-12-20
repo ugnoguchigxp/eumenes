@@ -1,3 +1,4 @@
+import { drawingRatio } from "../pixels";
 import { createSceneryClock } from "../scenery-clock";
 import type { LabScene } from "./scene";
 
@@ -19,7 +20,7 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 		scene?.resize(
 			host.clientWidth,
 			host.clientHeight,
-			Math.min(devicePixelRatio, 1.5),
+			drawingRatio(host.clientWidth, host.clientHeight, 1.5),
 		);
 	}
 	function unavailable() {

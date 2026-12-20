@@ -10,6 +10,7 @@ import {
 } from "three";
 import {
 	defaultAvatarView,
+	drawingRatio,
 	frameGlbFigure,
 	loadGlbMotions,
 	type AvatarCue,
@@ -98,7 +99,6 @@ async function createModel(
 		};
 		const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, size.y * 5);
 		const gl = (renderer = new WebGLRenderer({ alpha: true, antialias: true }));
-		gl.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 		lights = createStudioLighting(gl, scene, "y", 768, "avatar");
 		lights.enable(true);
 		lights.prepare(model);
@@ -112,6 +112,7 @@ async function createModel(
 		gl.shadowMap.autoUpdate = true;
 		const canvas = gl.domElement;
 		const resize = () => {
+			gl.setPixelRatio(drawingRatio(host.clientWidth, host.clientHeight, 1.5));
 			gl.setSize(
 				Math.max(1, host.clientWidth),
 				Math.max(1, host.clientHeight),

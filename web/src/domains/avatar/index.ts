@@ -18,6 +18,7 @@ export {
 	type RibbonStrength,
 	type Ribbons,
 } from "./ribbons";
+export { drawingRatio } from "./pixels";
 export { createSpace, type Space } from "./space";
 export { createTrain, type Train } from "./train";
 export { createSubmarine, type Submarine } from "./submarine";

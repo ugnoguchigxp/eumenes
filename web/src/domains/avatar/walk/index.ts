@@ -1,3 +1,4 @@
+import { drawingRatio } from "../pixels";
 import { createSceneryClock } from "../scenery-clock";
 import { defaultWalkChoice, type WalkChoice } from "./environment";
 import { createRoad } from "./road";
@@ -73,7 +74,7 @@ export function createWalk(
 	};
 	canvas.addEventListener("webglcontextlost", whenLost);
 	function size() {
-		const pixels = Math.min(devicePixelRatio, 1.5);
+		const pixels = drawingRatio(host.clientWidth, host.clientHeight, 1.5);
 		scene?.resize(host.clientWidth, host.clientHeight, pixels);
 	}
 	// Load three.js only for this theme; until then the area's own background shows.

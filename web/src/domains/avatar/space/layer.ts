@@ -1,3 +1,4 @@
+import { drawingRatio } from "../pixels";
 import { build, createRandom, type Program } from "../backdrop-gl";
 import { DEBRIS_FAR, DEBRIS_STRIDE } from "./debris";
 import {
@@ -418,7 +419,7 @@ export function createSpaceLayer(host: HTMLElement, onLost?: () => void) {
 		canvas,
 		/** Every pixel is worked out one by one: one and a half times the area's own size is enough. */
 		resize() {
-			const pixels = Math.min(devicePixelRatio, 1.5);
+			const pixels = drawingRatio(host.clientWidth, host.clientHeight, 1.5);
 			canvas.width = Math.max(1, Math.round(host.clientWidth * pixels));
 			canvas.height = Math.max(1, Math.round(host.clientHeight * pixels));
 			if (!lost) scene.resize(canvas.width, canvas.height, pixels);

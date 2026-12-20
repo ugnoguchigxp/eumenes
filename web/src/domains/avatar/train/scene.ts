@@ -12,7 +12,6 @@ import {
 	Matrix4,
 	Mesh,
 	PerspectiveCamera,
-	PlaneGeometry,
 	Scene,
 	ShaderMaterial,
 	Vector2,
@@ -42,6 +41,7 @@ import {
 	stationSignVertex,
 } from "./station-signs";
 import type { Atmosphere } from "./sky";
+import { createHalfSky } from "./half-sky";
 import { createWeather } from "./weather";
 
 /**
@@ -286,7 +286,10 @@ function createChunkStore(
  * The town seen from the train window, in its own WebGL canvas. Each 80 metre chunk is four
  * instanced draws (boxes, roofs, cylinders, trees and hills); the sky and the ground are one draw each.
  */
-export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route) {
+export function createTrainScene(
+	canvas: HTMLCanvasElement,
+	initialRoute: Route,
+) {
 	let route = initialRoute;
 	const renderer = new WebGLRenderer({
 		canvas,
@@ -343,20 +346,16 @@ export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route)
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
 	};
-	const sky = new Mesh(
-		new PlaneGeometry(2, 2),
+	const sky = createHalfSky(
+		renderer,
 		new ShaderMaterial({
 			uniforms: skyUniforms,
 			vertexShader: skyVertex,
 			fragmentShader: skyFragment,
-			depthWrite: false,
-			depthTest: false,
 			side: DoubleSide,
 		}),
 	);
-	sky.frustumCulled = false;
-	sky.renderOrder = -1;
-	scene.add(sky);
+	scene.add(sky.mesh);
 	const forest = createForest(scene, renderer, shared);
 	const ground = createGround(scene, landOf(route), shared, forest);
 	const shadows = createTrainShadows(renderer, shared, forest.meshes);
@@ -503,6 +502,7 @@ export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route)
 				for (const src of chunk.shadows) shadowSources.push(src);
 			shadows.update(light, shadowSources);
 			camera.position.y = EYE + sway;
+			sky.render();
 			weather.render(scene, camera, light, clock, {
 				origin: [distance, EYE + sway, 0],
 				velocity: [speed, 0, 0],
@@ -528,8 +528,7 @@ export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route)
 			ground.dispose();
 			forest.dispose();
 			weather.dispose();
-			sky.geometry.dispose();
-			sky.material.dispose();
+			sky.dispose();
 			renderer.dispose();
 		},
 		/** True while raindrops remain on the window glass. */

@@ -88,6 +88,7 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 		fixtureMaterial,
 		kit,
 		weather,
+		sky,
 	} = looks;
 
 	let baseX = 0;
@@ -310,6 +311,7 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 				light,
 				stretches.fixturesNear(camera.position.x, camera.position.z, 55),
 			);
+			sky.render();
 			weather.render(scene, camera, light, clock, {
 				origin: pose.eye,
 				velocity: pose.velocity,

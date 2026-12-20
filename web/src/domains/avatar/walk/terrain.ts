@@ -22,10 +22,10 @@ export type Ring = {
 export const rings: readonly Ring[] = [
 	{ name: "near", size: 60, cells: 40, reach: 2, stride: 1, trees: 1 },
 	{ name: "middle", size: 300, cells: 50, reach: 2, stride: 2, trees: 0.25 },
-	// Between the middle ring (to about 750 m) and the far one, fine enough that a hillside a
-	// kilometre or two off keeps its rounded shape and outline.
-	{ name: "distant", size: 1000, cells: 50, reach: 2, stride: 4, trees: 0 },
-	{ name: "far", size: 2000, cells: 50, reach: 3, stride: 6, trees: 0 },
+	// Past about 750 m only the lie of the land shows through the haze: coarse cells (40 m, then
+	// 100 m) keep the hills' outline and cost a fraction of the triangles.
+	{ name: "distant", size: 1000, cells: 25, reach: 2, stride: 4, trees: 0 },
+	{ name: "far", size: 2000, cells: 20, reach: 3, stride: 6, trees: 0 },
 ];
 
 /** What the ground shader is told about each corner. */

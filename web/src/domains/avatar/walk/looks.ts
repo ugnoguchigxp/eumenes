@@ -8,7 +8,6 @@ import {
 	Float32BufferAttribute,
 	Matrix4,
 	Mesh,
-	PlaneGeometry,
 	type Scene,
 	ShaderMaterial,
 	Vector3,
@@ -18,6 +17,7 @@ import {
 import { createTreeKit } from "../train/forest";
 import type { Atmosphere } from "../train/sky";
 import { cardFragment, cardVertex } from "../train/tree-shaders";
+import { createHalfSky } from "../train/half-sky";
 import { createWeather } from "../train/weather";
 import {
 	fixtureFragment,
@@ -118,20 +118,16 @@ export function createLooks(scene: Scene, renderer: WebGLRenderer) {
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
 	};
-	const sky = new Mesh(
-		new PlaneGeometry(2, 2),
+	const sky = createHalfSky(
+		renderer,
 		new ShaderMaterial({
 			uniforms: skyUniforms,
 			vertexShader: skyVertex,
 			fragmentShader: skyFragment,
-			depthWrite: false,
-			depthTest: false,
 			side: DoubleSide,
 		}),
 	);
-	sky.frustumCulled = false;
-	sky.renderOrder = -1;
-	scene.add(sky);
+	scene.add(sky.mesh);
 
 	// Each ring has its own hole, where the finer ring lies; the coarser rings sit a little back,
 	// so where two overlap the finer one shows.
@@ -335,8 +331,7 @@ export function createLooks(scene: Scene, renderer: WebGLRenderer) {
 			kit.dispose();
 			card.dispose();
 			weather.dispose();
-			sky.geometry.dispose();
-			sky.material.dispose();
+			sky.dispose();
 		},
 	};
 }
