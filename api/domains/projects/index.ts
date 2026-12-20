@@ -1,3 +1,4 @@
+export * from "./consultation-diagnostics";
 import { ensureChanges, changeControl } from "./repository/control";
 import { createConsultations } from "./consultations";
 export * from "./consultation-contracts";
@@ -29,8 +30,12 @@ import { conversationProjectDocuments } from "./documents";
 import { createProjectSourceOperations } from "./source-operations";
 import { createProjectScreens } from "./screens";
 
-export {legacyProjectMigrations as migrations,projectStoreMigrations,legacyProjectTables} from "./repository/storage";
-export {workspaceLocks, type ProjectLock} from "./repository/workspace";
+export {
+	legacyProjectMigrations as migrations,
+	projectStoreMigrations,
+	legacyProjectTables,
+} from "./repository/storage";
+export { workspaceLocks, type ProjectLock } from "./repository/workspace";
 export { registerProjects } from "./controller";
 export { createProjectOutput } from "./output";
 export type { ActiveTask } from "./contracts";
@@ -233,7 +238,7 @@ async function stageProjectInput(
 
 export function createProjects({
 	store,
-	transactions = {writer:db=>db, read:(db,operation)=>operation(db)},
+	transactions = { writer: (db) => db, read: (db, operation) => operation(db) },
 	planner,
 	execution,
 	folderHost,

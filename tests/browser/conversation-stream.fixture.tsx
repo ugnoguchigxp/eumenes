@@ -60,6 +60,7 @@ Object.defineProperty(window, "fetch", {
 });
 
 let adopt = (_text: string, _report = false) => {};
+let showInput = (_visible: boolean) => {};
 const controls = {
 	count: () => connections.length,
 	send(index: number, value: RunProgress) {
@@ -77,6 +78,7 @@ const controls = {
 		}
 	},
 	adopt: (text: string, report = false) => adopt(text, report),
+	showInput: (visible: boolean) => showInput(visible),
 	reports: () => [...reports],
 };
 declare global {
@@ -89,6 +91,7 @@ window.conversationStreamFixture = controls;
 const client = createClient(location.origin);
 const cache = new QueryClient();
 function Fixture() {
+	const [inputVisible, setInputVisible] = useState(true);
 	const [conversation, setConversation] = useState<Conversation>({
 		id: "main",
 		revision: 1,
@@ -104,6 +107,7 @@ function Fixture() {
 		],
 	});
 	useEffect(() => {
+		showInput = setInputVisible;
 		adopt = (text, report) =>
 			setConversation((previous) => ({
 				...previous,
@@ -123,6 +127,7 @@ function Fixture() {
 			}));
 		return () => {
 			adopt = () => {};
+			showInput = () => {};
 		};
 	}, []);
 	return (
@@ -130,7 +135,17 @@ function Fixture() {
 			<LiveMessageList
 				client={client}
 				activeRunId="run"
-				conversation={conversation}
+				awaitingInput={!inputVisible}
+				conversation={
+					inputVisible
+						? conversation
+						: {
+								...conversation,
+								messages: conversation.messages.filter(
+									({ role }) => role !== "user",
+								),
+							}
+				}
 				followLatestIfPinned={() => {}}
 			/>
 		</main>

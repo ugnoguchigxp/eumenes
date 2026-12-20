@@ -1,20 +1,155 @@
 import { bundleFiles, createCapabilities } from "../../domains/capabilities";
 import { offlineBundleHost } from "../toolchain/toolchain-adapters";
-import { openStore } from "../../infrastructure/sqlite";
+import { openStore, type SqliteStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
-import { createVoiceDialogue } from "../../domains/voice-dialogue";
-import { createInference, voiceInference } from "../../domains/inference";
+import {
+	createVoiceDialogue,
+	registerVoiceDialogue,
+} from "../../domains/voice-dialogue";
+import type { VoiceTurn } from "../../domains/voice-dialogue/contracts";
+import type { RunProgress } from "../../domains/dialogue/contracts";
+import { conversationClient } from "../../../client/conversation";
+import { dialogueClient } from "../../../client/dialogue";
+import { voiceDialogueClient } from "../../../client/voice-dialogue";
+import { Hono } from "hono";
+import {
+	createInference,
+	dialogueInference,
+	voiceInference,
+} from "../../domains/inference";
+import { createContinuityService } from "../../domains/continuity";
+import { createQueue } from "../../domains/queue";
+import { testConversationAgent } from "../../domains/voice-dialogue/test/conversation-agent.fixture";
 import { createSettings } from "../../domains/settings";
-import { waitFor } from "../../infrastructure/wait-for";
+import { settle, waitFor } from "../../infrastructure/wait-for";
 import { consultationVoice } from "./consultation-voice";
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONVERSATION_DEFAULT_PRINCIPAL as owner } from "../../domains/conversation";
-import type { DialogueService } from "../../domains/dialogue";
+import {
+	CONVERSATION_DEFAULT_PRINCIPAL as owner,
+	registerConversation,
+} from "../../domains/conversation";
+import {
+	createDialogueService,
+	registerDialogue,
+	type DialogueService,
+} from "../../domains/dialogue";
 import { fixture, reply, change } from "./consultation.fixture";
+
+test("Project classification follows the sending window's open Project artifact", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-screen-"));
+	const f = await fixture(dir);
+	const release = Promise.withResolvers<void>();
+	const text = "案件の要望を保存したい";
+	try {
+		const ordinary = async (screen: typeof f.screen | null) => {
+			const requestId = crypto.randomUUID();
+			const input = {
+				requestId,
+				conversationId: "main",
+				text,
+				viewing: { screen },
+			};
+			const preflight = await f.request(
+				"/api/projects/attachments/preflight",
+				"POST",
+				input,
+			);
+			expect(await preflight.json()).toEqual({ allowed: true });
+			expect((await f.post(text, requestId, input.viewing)).status).toBe(202);
+			expect(f.host.intake(requestId)).toBeNull();
+		};
+		const chess = {
+			...f.screen,
+			artifactRevisionId: "artifact:chess.board@1",
+			sessionId: crypto.randomUUID(),
+		};
+		await f.request("/api/conversations/main/screen", "PUT", { screen: chess });
+		await ordinary(null);
+		await ordinary(chess);
+		const older = crypto.randomUUID();
+		await f.projects.stage(owner, {
+			requestId: older,
+			conversationId: "main",
+			text,
+		});
+		expect((await f.post(text, older, { screen: null })).status).toBe(409);
+		expect(f.routeCalls()).toBe(0);
+		expect(
+			f.conversation.get("main").messages.map((message) => message.text),
+		).toEqual([text, text]);
+
+		const document = {
+			...f.screen,
+			artifactRevisionId: "artifact:projects.document@2",
+			sessionId: crypto.randomUUID(),
+		};
+		await f.request("/api/conversations/main/screen", "PUT", {
+			screen: document,
+		});
+		f.answers.push(() => reply("案件の相談を受け付けました。"));
+		const asked = await f.post(text, crypto.randomUUID(), { screen: document });
+		expect(asked.status).toBe(202);
+		const run = await asked.json();
+		expect(await f.wait(run.id)).toMatchObject({
+			status: "completed",
+			projectIntake: true,
+		});
+		expect(f.routeCalls()).toBe(1);
+
+		f.delayRoute(release.promise);
+		const pending = f.post(text);
+		await waitFor(() => f.routeCalls() === 2);
+		expect(f.routeCalls()).toBe(2);
+		const closed = {
+			sessionId: f.screen.sessionId,
+			sequence: f.screen.sequence + 1,
+		};
+		await f.request("/api/conversations/main/screen", "PUT", { closed });
+		await ordinary(null);
+		release.resolve();
+		const rejected = await pending;
+		expect(rejected.status).toBe(409);
+		expect(await rejected.json()).toMatchObject({
+			error: "project_revision_changed",
+		});
+		expect((await f.post(text)).status).toBe(409);
+		expect(f.routeCalls()).toBe(2);
+		expect(f.projects.list(owner)).toHaveLength(0);
+		expect(
+			f.conversation.get("main").messages.map((message) => message.text),
+		).toEqual([text, text, text]);
+
+		f.general();
+		const withAttachment = {
+			requestId: crypto.randomUUID(),
+			conversationId: "main",
+			text: "この写真を見てください。",
+			viewing: { screen: document },
+		};
+		const allowed = await f.request(
+			"/api/projects/attachments/preflight",
+			"POST",
+			withAttachment,
+		);
+		expect(await allowed.json()).toEqual({ allowed: true });
+		expect(f.routeCalls()).toBe(3);
+		const submitted = await f.request("/api/runs", "POST", {
+			...withAttachment,
+			attachmentIds: [crypto.randomUUID()],
+		});
+		expect(submitted.status).toBe(202);
+		expect(f.routeCalls()).toBe(3);
+	} finally {
+		release.resolve();
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("private advice survives restart, adoption, a shared delayed plan, approval and ordinary conversation", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "consultation-through-"));
 	let f = await fixture(dir);
@@ -145,7 +280,8 @@ test("cancellation wins over an arriving agent decision and over late plan publi
 test("voice fragments and joined input never reach ordinary storage and partial playback cannot adopt the second option", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "consultation-voice-"));
 	const f = await fixture(dir);
-	const parts = ["検索案件", "何から進めますか"];
+	const parts = ["検索案件", "採用しない区間", "何から進めますか"];
+	const rolledBack = crypto.randomUUID();
 	const wav = new Uint8Array(44);
 	wav.set(new TextEncoder().encode("RIFF"));
 	wav.set(new TextEncoder().encode("WAVE"), 8);
@@ -171,8 +307,22 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 		f.host,
 		control,
 	);
+	const voiceStore: SqliteStore = {
+		...f.store,
+		write: (perform, options) =>
+			f.store.write((db) => {
+				const result = perform(db);
+				const next = db
+					.query<{ status: string }, [string]>(
+						"SELECT status FROM voice_turns WHERE utterance_id = ?",
+					)
+					.get(rolledBack);
+				if (next?.status === "input_ready") throw Error("fixture_rollback");
+				return result;
+			}, options),
+	};
 	const voice = createVoiceDialogue(
-		f.store,
+		voiceStore,
 		wrapped,
 		speech,
 		undefined,
@@ -182,19 +332,23 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 	try {
 		const session = crypto.randomUUID();
 		voice.start(session, 1);
-		const ids = [crypto.randomUUID(), crypto.randomUUID()];
-		for (const [n, id] of ids.entries()) {
-			await voice.accept(session, 1, n + 1, id, wav);
-			for (let i = 0; i < 100 && voice.get(id)?.status === "recognizing"; i++)
-				await Bun.sleep(4);
-			expect(voice.get(id)?.status).toBe("input_ready");
-			expect(
-				f.store.read((db) =>
-					db.query("SELECT text FROM voice_turns WHERE text IS NOT NULL").all(),
-				),
-			).toHaveLength(0);
-		}
-		const id = ids[1]!;
+		const firstId = crypto.randomUUID();
+		const id = crypto.randomUUID();
+		await voice.accept(session, 1, 1, firstId, wav);
+		await waitFor(() => voice.get(firstId)?.status === "input_ready");
+		await voice.accept(session, 1, 2, rolledBack, wav);
+		await waitFor(() => voice.get(rolledBack)?.status === "failed");
+		expect(voice.get(firstId)).toMatchObject({
+			status: "input_ready",
+			text: "検索案件",
+		});
+		await voice.accept(session, 1, 3, id, wav);
+		await waitFor(() => voice.get(id)?.status === "input_ready");
+		expect(
+			f.store.read((db) =>
+				db.query("SELECT text FROM voice_turns WHERE text IS NOT NULL").all(),
+			),
+		).toHaveLength(0);
 		expect(voice.get(id)?.text).toBe("検索案件\n何から進めますか");
 		f.answers.push((d) => {
 			expect(d.input.text).toBe("検索案件\n何から進めますか");
@@ -207,7 +361,7 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 				],
 			};
 		});
-		await voice.commit(id, voice.get(id)!.revision);
+		await voice.commit(id, voice.get(id)!.revision, { screen: f.screen });
 		await waitFor(() =>
 			["ready", "failed"].includes(voice.get(id)?.status ?? ""),
 		);
@@ -235,6 +389,187 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 	} finally {
 		await voice.close();
 		await control.close();
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("an ASR commit shows its input during thinking and streams the latest answer while a Project turn is still running", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "consultation-ordinary-voice-"));
+	const f = await fixture(dir);
+	const projectReply = Promise.withResolvers<void>();
+	const linking = Promise.withResolvers<void>();
+	const allowLink = Promise.withResolvers<void>();
+	const firstDelta = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const lifetime = new AbortController();
+	const spoken: string[] = [];
+	const input = "次はどこを確認しますか";
+	const first = "検索を確認しましょう。";
+	const second = "終了日を含めます。";
+	const wav = new Uint8Array(44);
+	wav.set(new TextEncoder().encode("RIFF"));
+	wav.set(new TextEncoder().encode("WAVE"), 8);
+	const settings = await createSettings(f.store, {
+		dbPath: join(dir, "data.sqlite"),
+		env: {},
+	});
+	const inference = createInference(f.store, settings, {
+		larmFactory: () => ({
+			status: () => ({ state: "ready", capabilities: ["asr", "llm", "tts"] }),
+			connect: async () => {},
+			answer: async () => {
+				throw Error("expected_streaming_answer");
+			},
+			async answerStream(messages, _signal, onDelta) {
+				expect(
+					messages.filter((message) => message.role === "user").at(-1)?.content,
+				).toContain(input);
+				await firstDelta.promise;
+				onDelta(first);
+				await finish.promise;
+				onDelta(second);
+				return first + second;
+			},
+			transcribe: async () => {
+				throw Error("expected_streaming_asr");
+			},
+			async transcribeStream(source, signal) {
+				while (await source.read(signal)) signal.throwIfAborted();
+				return input;
+			},
+			speak: async (text) => {
+				spoken.push(text);
+				return wav;
+			},
+			close: async () => {},
+		}),
+	});
+	const queue = createQueue(f.store, { pollMs: 5 });
+	const dialogue = createDialogueService({
+		store: f.store,
+		conversation: f.conversation,
+		conversationAgent: testConversationAgent,
+		continuity: createContinuityService(),
+		queue,
+		larm: dialogueInference(inference),
+	});
+	const delayedDialogue: DialogueService = {
+		...dialogue,
+		async submitVoice(...args) {
+			linking.resolve();
+			await allowLink.promise;
+			return dialogue.submitVoice(...args);
+		},
+	};
+	const voice = createVoiceDialogue(
+		f.store,
+		consultationVoice(delayedDialogue, f.host, inference),
+		voiceInference(inference),
+		undefined,
+		undefined,
+		() => true,
+	);
+	const app = new Hono();
+	registerVoiceDialogue(app, voice);
+	registerDialogue(app, dialogue, f.host);
+	registerConversation(app, f.conversation, f.host.readDisplay);
+	const transport = {
+		identity: "voice-chat",
+		call: async (path: string, init?: RequestInit) => app.request(path, init),
+	};
+	const events = voiceDialogueClient(transport);
+	const chat = dialogueClient(transport);
+	const history = conversationClient(transport);
+	queue.start();
+	try {
+		f.answers.push(async () => {
+			await projectReply.promise;
+			return reply("別の案件の返答です。");
+		});
+		const older = await (await f.post("計画について相談したい")).json();
+		expect(older).toMatchObject({ status: "running", projectIntake: true });
+		const sessionId = crypto.randomUUID();
+		const id = crypto.randomUUID();
+		const capture = { sessionId, generation: 1, sequence: 1, utteranceId: id };
+		voice.start(sessionId, 1);
+		expect(await voice.openCapture(capture)).not.toBeNull();
+		const snapshots: VoiceTurn[] = [];
+		const recognized = events.watchVoiceInput(id, lifetime.signal, (turn) =>
+			snapshots.push(turn),
+		);
+		void recognized.catch(() => {});
+		voice.appendCapture(capture, 0, new Uint8Array(640));
+		voice.appendCapture(capture, 320, null);
+		await recognized;
+		const turn = snapshots.at(-1)!;
+		expect(turn).toMatchObject({ text: input, status: "input_ready" });
+		const commit = () =>
+			events.voiceCommit(id, turn.revision, { screen: null });
+		const sending = commit();
+		void sending.catch(() => {});
+		await linking.promise;
+		let duplicateResolved = false;
+		const retrying = commit().then((receipt) => {
+			duplicateResolved = true;
+			return receipt;
+		});
+		void retrying.catch(() => {});
+		await settle();
+		expect(duplicateResolved).toBe(false);
+		allowLink.resolve();
+		const [accepted, duplicate] = await Promise.all([sending, retrying]);
+		expect(accepted).toMatchObject({ runId: expect.any(String), text: input });
+		expect(duplicate.runId).toBe(accepted.runId);
+		const runId = accepted.runId!;
+		expect((await history.conversation("main")).messages).toEqual([
+			expect.objectContaining({ text: input, role: "user", runId }),
+		]);
+		const runs = await chat.runs("main");
+		expect(
+			runs.findLast((run) => ["queued", "running"].includes(run.status))?.id,
+		).toBe(runId);
+		const progress: RunProgress[] = [];
+		const watching = chat.watchRun(runId, lifetime.signal, (value) =>
+			progress.push(value),
+		);
+		void watching.catch(() => {});
+		firstDelta.resolve();
+		await waitFor(
+			() => {
+				const turn = voice.get(id)!;
+				if (turn.status === "failed")
+					throw new Error(turn.error ?? "voice_failed");
+				return turn.audioChunks.length === 1 && progress.at(-1)?.text === first;
+			},
+			{ timeout: 2000 },
+		);
+		expect(spoken).toEqual([first]);
+		expect(dialogue.get(runId)?.status).toBe("running");
+		expect(progress.at(-1)).toMatchObject({ status: "running", text: first });
+		expect(dialogue.answerText(runId)).toBeNull();
+		expect(voice.takeAudio(id, 0)).toEqual(wav);
+		expect(f.routeCalls()).toBe(1);
+		expect(f.host.intake(id)).toBeNull();
+		finish.resolve();
+		await waitFor(() => voice.get(id)?.status === "ready", { timeout: 2000 });
+		expect(voice.get(id)?.status).toBe("ready");
+		expect(spoken).toEqual([first, second]);
+		expect(dialogue.answerText(runId)).toBe(first + second);
+		await watching;
+		expect(progress.at(-1)).toMatchObject({
+			status: "completed",
+			text: first + second,
+		});
+	} finally {
+		lifetime.abort();
+		projectReply.resolve();
+		allowLink.resolve();
+		firstDelta.resolve();
+		finish.resolve();
+		await voice.close();
+		await queue.close();
+		await inference.close();
 		await f.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -301,7 +636,9 @@ test("the private reader can fetch an issued plan once, while a stop prevents wr
 			f.host.list("main").filter((r) => r.status === "completed"),
 		).toHaveLength(0);
 		expect(
-			[f.store,f.projectStore].flatMap(storage=>storage.read((db)=>db.query("PRAGMA foreign_key_check").all())),
+			[f.store, f.projectStore].flatMap((storage) =>
+				storage.read((db) => db.query("PRAGMA foreign_key_check").all()),
+			),
 		).toHaveLength(0);
 	} finally {
 		await f.close();

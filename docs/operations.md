@@ -20,7 +20,7 @@
 
 ## 保全
 
-- 既定 DB は `data/eumenes.sqlite3`（`EUMENES_DB` で変更）。DB、`data/keys/` 内の鍵、Memory/Worldの忘却journalを一緒に保全する。
+- 本体の既定 DB は `data/eumenes.sqlite3`（`EUMENES_DB` で変更）。同じディレクトリの `projects.sqlite3` が全プロジェクトを保持する。両DB、`data/keys/` 内の鍵、Memory/Worldの忘却journalを一緒に保全する。
 - `bun run db:backup` は API 停止中に DB のバックアップを作る（起動中は拒否される）。作り方は [logging.md](logging.md) の「DBの手動バックアップ」。
 - LARM の接続先は SQLite に保存済みの設定が正本。接続先の環境変数を要求したり、同じ接続先を利用者に再確認したりしない。
 
@@ -39,8 +39,8 @@ Canvasアプリの旧画面へのリンクは共通の利用不可表示にな�
 DB は WAL モードで開く。実行中の変更は `<DBパス>-wal` と `<DBパス>-shm` にあり得る。API は `<DBパス>.owner.lock` を排他で取る。ロックを取れないときは起動も `bun run db:backup` も拒否する。
 
 1. 利用者が API を止める。
-2. 今の DB と、同じパスの `-wal`・`-shm` を別名に退避する。WAL を残したまま本体だけ差し替えると、退避前の変更が復元先に載る。
-3. 戻したい `.bak` を DB のパスへ複製する。
+2. 本体とプロジェクトの両DB、それぞれの `-wal`・`-shm` を別名に退避する。WAL を残したままファイルを差し替えると、退避前の変更が復元先に載る。
+3. 同じ手動バックアップで出力された `backupPath` と `projectBackupPath` の組を、それぞれ本体のパスと同じディレクトリの `projects.sqlite3` へ複製する。別の時点のファイルを組み合わせない。分離前のバックアップに戻す場合だけ、本体のバックアップ単体を戻し、起動時に専用DBを再作成する。
 4. その DB と同じ時点の鍵（`data/keys/`、または当時の `EUMENES_KEY_DIR` / `EUMENES_SECRET_KEY`）を使う。
 5. 利用者が API を起動する。
 6. `bun run logs -- --level warn` で起動時の警告を確認する。

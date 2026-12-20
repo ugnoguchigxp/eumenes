@@ -92,7 +92,14 @@ export const resubmitSchema = z
 	})
 	.strict();
 export type Resubmit = z.infer<typeof resubmitSchema>;
+export const projectOutcomeFields = {
+	projectEffect: z.enum(["none", "committed", "unknown"]).optional(),
+	projectFailure: z
+		.enum(["target_required", "view_changed", "not_applied", "outcome_unknown"])
+		.optional(),
+};
 export const runSchema = z.object({
+	...projectOutcomeFields,
 	id: z.string(),
 	agentTaskId: z.string().nullable().optional(),
 	requestId: z.string(),

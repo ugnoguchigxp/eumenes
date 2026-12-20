@@ -15,6 +15,7 @@ import { dormantBundleFile } from "../../domains/capabilities";
 import { bundleHostOf } from "./toolchain-adapters";
 import { createComputeHistory } from "../../domains/compute";
 import { createProjects } from "../../domains/projects";
+import { openProjectStorage } from "../projects/storage";
 import { createOcr } from "../../domains/ocr";
 import {
 	createExcalidraw,
@@ -526,8 +527,11 @@ export async function harness(options: HarnessOptions = {}) {
 		: undefined;
 	if (memory) options.beforeMemoryRecovery?.({ store, memory, markdown });
 	await memory?.recover();
+	const projectStorage = options.projects
+		? await openProjectStorage(store, join(dir, "db"))
+		: undefined;
 	const toolchain = await createToolchain(store, queue, inference, {
-		projects: options.projects ? createProjects({ store }) : undefined,
+		projects: projectStorage ? createProjects(projectStorage) : undefined,
 		apps: {
 			dialogue: () => appDialogue,
 		},
@@ -863,6 +867,7 @@ export async function harness(options: HarnessOptions = {}) {
 			await voice.close();
 			await inference.close();
 			await excalidraw?.close();
+			await projectStorage?.close();
 			await store.close();
 			if (!options.directory) rmSync(dir, { recursive: true, force: true });
 		},

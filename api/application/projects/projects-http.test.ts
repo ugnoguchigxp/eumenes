@@ -13,14 +13,13 @@ import {
 	createProjects,
 	registerProjects,
 } from "../../domains/projects";
-import { openStore } from "../../infrastructure/sqlite";
+import { projectStorageFixture } from "./storage.fixture";
 import { createApp } from "../app";
-import { migrations } from "../migrations";
 
 test("the authenticated API saves and opens a project from a second conversation without indexing it in ordinary history", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "eumenes-project-route-"));
-	const store = openStore(join(directory, "state.sqlite"), migrations);
-	const projects = createProjects({ store });
+	const storage = await projectStorageFixture(join(directory, "state.sqlite"));
+	const projects = createProjects(storage);
 	const app = createApp({
 		origin: "http://localhost",
 		token: "fixture-access",
@@ -139,24 +138,24 @@ test("the authenticated API saves and opens a project from a second conversation
 				{ conversationId: "first", id: created.requestId },
 			],
 		});
-		const conversation = createConversationService(store);
+		const conversation = createConversationService(storage.main);
 		expect(conversation.get("first").messages).toEqual([]);
 		expect(conversation.get("second").messages).toEqual([]);
 	} finally {
-		await store.close();
+		await storage.close();
 		rmSync(directory, { recursive: true });
 	}
 });
 
 test("the project stream exposes only the requested active execution and closes after release", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "eumenes-project-stream-"));
-	const store = openStore(join(directory, "state.sqlite"), migrations);
+	const storage = await projectStorageFixture(join(directory, "state.sqlite"));
 	const owner = CONVERSATION_DEFAULT_PRINCIPAL;
 	const output = createProjectOutput();
 	let active = true;
 	let linkedProject = "";
 	const projects = createProjects({
-		store,
+		...storage,
 		output,
 		execution: {
 			verifiedInTransaction: () => false,
@@ -215,7 +214,7 @@ test("the project stream exposes only the requested active execution and closes 
 	} finally {
 		output.drop("test-execution");
 		output.drop("unrelated");
-		await store.close();
+		await storage.close();
 		rmSync(directory, { recursive: true });
 	}
 });

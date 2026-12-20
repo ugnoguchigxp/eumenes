@@ -1,16 +1,15 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import { sseFrame, sseStream } from "../../../infrastructure/sse";
-import { get } from "../repository";
+import type { VoiceTurn } from "../contracts";
 
 /** A current snapshot and subsequent revisions, with no replay buffer or transcript logging. */
 export function inputEvents(
 	store: SqliteStore,
-	id: string,
+	readTurn: () => VoiceTurn | null,
 	signal: AbortSignal,
 	capture?: import("./capture").PcmCapture,
 ) {
-	if (!store.read((db) => get(db, id)))
-		throw new Error("voice_input_not_ready");
+	if (!readTurn()) throw new Error("voice_input_not_ready");
 	return sseStream({
 		signal,
 		highWaterMark: 2,
@@ -19,7 +18,7 @@ export function inputEvents(
 			let revision = -1,
 				asrRevision = -1;
 			const send = () => {
-				const turn = store.read((db) => get(db, id));
+				const turn = readTurn();
 				if (!turn) return sink.end();
 				if (capture && turn.status === "recognizing")
 					Object.assign(turn, capture.snapshot());

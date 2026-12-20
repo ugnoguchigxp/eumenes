@@ -25,6 +25,7 @@ import { createActivityRecorder } from "../domains/larm";
 import { createTtsDictionary } from "../domains/tts-dictionary";
 import { createServiceTests } from "../domains/service-tests";
 import { openStore } from "../infrastructure/sqlite";
+import { projectDatabasePath } from "./projects/storage-migration";
 import { openProjectStorage } from "./projects/storage";
 import type { Config } from "../infrastructure/config";
 import { WEB_NOTE_RESOURCE } from "../domains/web-note";
@@ -37,14 +38,21 @@ export async function buildCore(
 	dependencies: { googleProvider?: GoogleProvider },
 ) {
 	const { dbPath } = config;
+	projectDatabasePath(dbPath); // Reject a collision before creating either file.
 	const store = openStore(dbPath, migrations);
-	const projectStorage=await openProjectStorage(store, dbPath).catch(async error=>{
-		await store.close();
-		throw error;
-	});
+	const projectStorage = await openProjectStorage(store, dbPath).catch(
+		async (error) => {
+			await store.close();
+			throw error;
+		},
+	);
 	const changes = createChanges();
-	const unlisten = [store,projectStorage.store].map(db=>db.onCommit(()=>changes.publish()));
-	const unsubscribeCommits=()=>{for (const stop of unlisten)stop();};
+	const unlisten = [store, projectStorage.store].map((db) =>
+		db.onCommit(() => changes.publish()),
+	);
+	const unsubscribeCommits = () => {
+		for (const stop of unlisten) stop();
+	};
 	const scratch = buildScratch(dbPath);
 	const conversation = createConversationService(store, {
 		reportIdsInTransaction,

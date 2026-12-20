@@ -12,7 +12,13 @@ function processes(): Identity[] {
 	const output = execFileSync(
 		"ps",
 		["-axo", "pid=,ppid=,lstart=,stat=,comm="],
-		{ encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+		{
+			// The five fields of lstart depend on LC_TIME (e.g. macOS ja_JP).
+			// Only ps needs the POSIX format. Keep the worker's locale intact.
+			env: { ...process.env, LC_ALL: "C" },
+			encoding: "utf8",
+			maxBuffer: 4 * 1024 * 1024,
+		},
 	);
 	return output.split("\n").flatMap((line) => {
 		const match =

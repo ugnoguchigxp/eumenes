@@ -40,7 +40,7 @@ test("project routing uses the saved Codex conversation model and never falls ba
 		targetRefs: [],
 	} satisfies Awaited<ReturnType<typeof classifyConsultation>>;
 	const run = mock(async () => ({
-		text: JSON.stringify(route),
+		text: JSON.stringify({ destination: { kind: "ordinary" } }),
 	}));
 	const settings = await createSettings(store, { dbPath, env: {} });
 	const saved = settings.get();
@@ -173,7 +173,9 @@ test("successive consultations release their LARM connection after success, fail
 			return Response.json({
 				choices: [
 					{
-						message: { content: JSON.stringify(route) },
+						message: {
+							content: JSON.stringify({ destination: { kind: "ordinary" } }),
+						},
 						finish_reason: "stop",
 					},
 				],

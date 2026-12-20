@@ -79,6 +79,12 @@ async function ribbonFixture(reduced = false) {
 	};
 	const createRibbonLayer = vi.fn(() => layer);
 	const space = {
+		flight: {
+			clip: "motion_cockpit_cruise" as const,
+			time: 0,
+			clock: 0,
+			tunnel: 0,
+		},
 		resize: vi.fn(),
 		lost: false,
 		light: new Float32Array(4),

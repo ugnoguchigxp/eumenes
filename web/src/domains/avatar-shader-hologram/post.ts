@@ -6,6 +6,7 @@ import {
 	LinearFilter,
 	Mesh,
 	NoBlending,
+	NormalBlending,
 	OrthographicCamera,
 	RGBAFormat,
 	Scene,
@@ -323,6 +324,8 @@ export function createHologramPost(): HologramPost {
 			},
 			vertexShader: fullscreenVertex,
 			fragmentShader: compositeFragment,
+			transparent: true,
+			premultipliedAlpha: true,
 			depthTest: false,
 			depthWrite: false,
 			blending: NoBlending,
@@ -405,8 +408,11 @@ export function createHologramPost(): HologramPost {
 				1,
 				Math.max(0, (zoom - 1.15) / 0.85),
 			);
+			// A caller drawing the cockpit first owns the colour buffer. The
+			// composite shader already outputs premultiplied colour and alpha.
 			renderer.setRenderTarget(prevTarget);
-			renderer.clear(true, true, false);
+			compositeMat!.blending = prevAutoClear ? NoBlending : NormalBlending;
+			if (prevAutoClear) renderer.clear(true, true, false);
 			renderer.render(compositeScene!, postCam!);
 
 			renderer.autoClear = prevAutoClear;

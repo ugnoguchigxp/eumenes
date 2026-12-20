@@ -14,7 +14,6 @@ import type { VoiceIssue } from "./index";
 import { queryRoots } from "../../../queryKeys";
 import { type AudioController } from "../../audio";
 import type { AvatarCue } from "../../avatar";
-import { invalidateDialogueViews } from "../../dialogue";
 import { clearChunkQueue, queueChunks, type ChunkQueue } from "./chunk-player";
 import { createVoiceMachine, isCurrent } from "./machine";
 import { useVoiceTurn } from "./turn";
@@ -257,8 +256,6 @@ function followVoicePlayback(deps: {
 			return;
 		}
 	}
-	if (value.runId && value.text)
-		invalidateDialogueViews(cache, client.identity, "main");
 	const active = machine.get().session;
 	const accepted = response?.();
 	const ownsResponse = () => !response || response()?.id === value.utteranceId;

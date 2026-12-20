@@ -26,7 +26,7 @@ export function observeWorkspaceOwner(tx: Database, read: ExternalGuard) {
 export function readWorkspaceGuards(tx: Database, workspaceRef: string) {
 	const guards = localWorkspaceGuards(tx, workspaceRef);
 	const other = otherOwners.get(tx)?.(workspaceRef);
-	if (other) guards.push({...other,mode:"exclusive"});
+	if (other) guards.push({ ...other, mode: "exclusive" });
 	return guards;
 }
 
@@ -40,14 +40,26 @@ export function localWorkspaceGuards(tx: Database, workspaceRef: string) {
 		.all(workspaceRef);
 }
 
-export function legacyProjectLocks(db:Database) {
-	return db.query<{workspaceRef:string;ownerRef:string;epoch:string;state:WorkspaceGuard["state"]},[]>(
-		"SELECT workspace_ref AS workspaceRef,owner_ref AS ownerRef,epoch,state FROM kanban_workspace_guards WHERE executor_id='project-supervision'",
-	).all();
+export function legacyProjectLocks(db: Database) {
+	return db
+		.query<
+			{
+				workspaceRef: string;
+				ownerRef: string;
+				epoch: string;
+				state: WorkspaceGuard["state"];
+			},
+			[]
+		>(
+			"SELECT workspace_ref AS workspaceRef,owner_ref AS ownerRef,epoch,state FROM kanban_workspace_guards WHERE executor_id='project-supervision'",
+		)
+		.all();
 }
 
-export function retireLegacyProjectLocks(db:Database) {
-	db.run("DELETE FROM kanban_workspace_guards WHERE executor_id='project-supervision'");
+export function retireLegacyProjectLocks(db: Database) {
+	db.run(
+		"DELETE FROM kanban_workspace_guards WHERE executor_id='project-supervision'",
+	);
 }
 
 export function readWorkspaceGuard(

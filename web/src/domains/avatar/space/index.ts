@@ -87,6 +87,9 @@ export function createSpace(
 		},
 		/** The light the voyage throws on the figure in front of it: r, g, b and an amount (0 to 1). */
 		light,
+		get flight() {
+			return voyage.flight;
+		},
 		/** Jumps to the next system now, without waiting for the voyage's own time. */
 		depart: voyage.depart,
 		dispose() {

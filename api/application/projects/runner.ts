@@ -330,7 +330,7 @@ export function projectRunners(
 				.nullable()
 				.parse(service.request({ operation: "inspect", id: task.executionId }));
 			for (const tool of observation?.toolRequests ?? []) {
-				if (!authorized()) break;
+				if (!authorized(tool)) break;
 				service.request({
 					operation: "approve_tool",
 					id: task.executionId,

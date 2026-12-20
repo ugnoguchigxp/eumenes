@@ -7,7 +7,11 @@ export const consultationRoute = z.strictObject({
 	consultation: z.enum(["new", "continue", "clarify"]),
 	targetRefs: refs,
 });
-export type ConsultationRoute = z.infer<typeof consultationRoute>;
+// Internal representation after resolving the model's single destination.
+export type ConsultationRoute = z.infer<typeof consultationRoute> & {
+	selectionOnly?: true;
+	targetEvidence?: string;
+};
 export const consultationReply = z.strictObject({
 	kind: z.enum(["explain", "propose", "ask", "wait", "finish"]),
 	text,
@@ -38,9 +42,14 @@ export const consultationReply = z.strictObject({
 });
 export const consultationChange = z.strictObject({
 	actionRef: ref,
-	instruction: text.describe(
-		"今回、本人がこの操作を求めた箇所の原文。候補への評価や好みは根拠にできません。",
-	),
+	instruction: z
+		.string()
+		.min(1)
+		.max(4000)
+		.refine((t) => !!t.trim())
+		.describe(
+			"今回、本人がこの操作を求めた箇所の原文。候補への評価や好みは根拠にできません。",
+		),
 	inputRef: ref,
 	targetRef: ref,
 	optionRefs: refs,
@@ -48,6 +57,16 @@ export const consultationChange = z.strictObject({
 	replace: refs,
 	folderRef: ref.nullable(),
 	delegations: refs,
+	delegationRanges: z
+		.array(
+			z.strictObject({
+				id: ref,
+				start: z.int().nonnegative(),
+				length: z.int().positive(),
+			}),
+		)
+		.max(20)
+		.optional(),
 	question: text.nullable(),
 });
 export const consultationDecision = z.union([

@@ -20,6 +20,7 @@ import {
 	readAvatarView,
 	saveAvatarView,
 	type AiLab,
+	type FlightFrame,
 	type LabFrame,
 	type SceneryChoice as Climate,
 	type AvatarBackground,
@@ -115,6 +116,7 @@ type AvatarModel = {
 		cue: AvatarCue | null | undefined,
 		vowels?: VowelMix,
 	): void;
+	setFlight?(frame: FlightFrame | undefined, redraw: () => void): void;
 	setLab?(frame: LabFrame | undefined): void;
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
@@ -228,6 +230,9 @@ function keepScenery(
 			return moving;
 		};
 	return {
+		get flight() {
+			return space.made?.flight;
+		},
 		get perform() {
 			return aiLab.made?.perform;
 		},
@@ -639,9 +644,10 @@ export function AvatarStage({
 			// A frame up to 2 ms early still counts, and the next one is due a 24th of a second after
 			// this one was: a 60 Hz display then takes turns of two and three frames, not always three.
 			const due = elapsed >= frameMs - 2;
-			const walk = latest.current.scenery === "walk";
-			// Share the heading and sway of this picture with the figure.
-			if (due && walk) drawScenery(timestamp);
+			const backdropFirst =
+				latest.current.scenery === "walk" || latest.current.scenery === "space";
+			// Share the current step or jump with the figure in this frame.
+			if (due && backdropFirst) drawScenery(timestamp);
 			if (due) {
 				previous = elapsed < 2 * frameMs ? previous + frameMs : timestamp;
 				mouth = reduced.matches ? 0 : readAssistantMouth(articulation);
@@ -652,6 +658,12 @@ export function AvatarStage({
 						const time = reduced.matches ? 0 : (timestamp - origin) / 1000;
 						const { scenery, phase, cue } = latest.current;
 						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
+						model.setFlight?.(
+							scenery === "space" && kind === "glb-maid"
+								? scenes.flight
+								: undefined,
+							sync,
+						);
 						model.setLab?.(
 							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
 								? scenes.perform?.(time, engage)
@@ -674,7 +686,7 @@ export function AvatarStage({
 				}
 			}
 			// Every layer behind is drawn with the model, 24 times a second.
-			if (due && !walk) drawScenery(timestamp);
+			if (due && !backdropFirst) drawScenery(timestamp);
 			if (due) glowing = drawRibbons(timestamp, mouth);
 			// A still model whose light the ribbons changed is drawn once more.
 			if (!reduced.matches || glowing || stale)
@@ -698,6 +710,7 @@ export function AvatarStage({
 			if (!model || !(made || strength || scenery)) return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
 			glowing = true;
+			if (reduced.matches) stale = true;
 			if (!frame) frame = requestAnimationFrame(draw);
 		};
 		element.dataset.avatarState = "loading";

@@ -24,6 +24,7 @@ export {
 } from "./repository/reports";
 export type { GeneratedImagePort } from "./service/generated-images";
 export { registerDialogue } from "./controller";
+export { createScreenPresence } from "./service/screen-presence";
 export { /** @public */ migration } from "./repository";
 export type { DialogueService } from "./service";
 export type { DiagnosticScope, DiagnosticsPort } from "./contracts/diagnostics";

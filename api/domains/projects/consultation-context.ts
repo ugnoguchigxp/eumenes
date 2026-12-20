@@ -1,4 +1,13 @@
+import {
+	rejectConsultation,
+	repeatedRequest,
+} from "./consultation-diagnostics";
 import { stopped } from "./repository/control";
+import {
+	confirmation,
+	viewOffers,
+	type Reference,
+} from "./repository/consultation-scope";
 import type { Database } from "bun:sqlite";
 import type { Options, ExecutionPort } from "./ports";
 import type { createProjectScreens } from "./screens";
@@ -47,6 +56,7 @@ function routeCandidates({ screens, now }: ContextOptions) {
 		gate: ConsultationGate,
 	) {
 		const { owner, conversationId, screen } = o;
+		const previous = confirmation(db, owner, conversationId, o);
 		const choices: Candidate[] = [];
 		for (const t of records.threads(db, owner, conversationId)) {
 			const last = records.recent(db, t.id).at(-1);
@@ -85,7 +95,6 @@ function routeCandidates({ screens, now }: ContextOptions) {
 					requestId: r.id,
 					contact: r.conversationId === conversationId,
 					pending,
-					last: adopted.effective(db, r)[0]?.body.slice(0, 100),
 				});
 			}
 		}
@@ -102,6 +111,7 @@ function routeCandidates({ screens, now }: ContextOptions) {
 						order,
 					);
 				} catch {
+					if (!order) rejectConsultation("screen_expired");
 					return null;
 				}
 			};
@@ -167,8 +177,269 @@ function routeCandidates({ screens, now }: ContextOptions) {
 				}
 			}
 		}
-		return choices;
+		// An alias is bound to one receipt. Changes outside the selected scope
+		// must not renumber it. Recheck same-title collisions for a named target.
+		const names = new Map<string, string[]>();
+		for (const item of choices) {
+			if (item.thread || item.selected || item.order || !item.requestId)
+				continue;
+			const group = names.get(item.title) ?? [];
+			group.push(item.requestId);
+			names.set(item.title, group);
+		}
+		const collisions = new Map(
+			[...names].map(([title, ids]) => [title, key(ids.sort())]),
+		);
+		return choices.map((item) => {
+			const peers =
+				item.thread || item.selected || item.order
+					? null
+					: collisions.get(item.title);
+			return {
+				...item,
+				...(peers && (names.get(item.title)?.length ?? 0) > 1
+					? { ambiguous: true }
+					: {}),
+				...(previous?.targets.some((t) =>
+					t.threadId
+						? item.thread?.id === t.threadId
+						: !!t.requestId && t.requestId === item.requestId,
+				)
+					? { asked: true }
+					: {}),
+				ref:
+					item.ref.split("-")[0] +
+					"-" +
+					key([
+						o.owner,
+						o.intakeId,
+						o.conversationId,
+						o.publication,
+						o.generation ?? 0,
+						o.screen?.sessionId,
+						o.screen?.contentRevision,
+						item.ref,
+						peers,
+					]),
+			};
+		});
 	};
+}
+function resolveDestination(
+	deps: ContextOptions,
+	candidates: ReturnType<typeof routeCandidates>,
+	db: Database,
+	o: ConsultationOrigin,
+	gate: ConsultationGate,
+	route: ConsultationRoute,
+) {
+	const { owner, conversationId, intakeId } = o;
+	const state = records.active(db, o);
+	if (gate.publication(db) !== o.publication)
+		return rejectConsultation("publication_changed");
+	const input = rows.intake(db, owner, intakeId)?.body ?? stale();
+	const shown = o.screen?.focus
+		? deps.screens.resolveInTransaction(
+				db,
+				owner,
+				conversationId,
+				o.screen,
+				gate.screen(conversationId, o.screen.sessionId),
+				false,
+			).target
+		: undefined;
+	const all = candidates(db, o, gate);
+	const chosen = route.targetRefs.map(
+		(ref) =>
+			all.find((c) => c.ref === ref) ?? rejectConsultation("unknown_reference"),
+	);
+	const prior = confirmation(db, owner, conversationId, o);
+	if ((prior?.seq ?? null) !== state.confirmationSeq)
+		rejectConsultation("confirmation_changed");
+	const clarify =
+		route.route === "clarify" ||
+		route.consultation === "clarify" ||
+		!!(prior && (!prior.valid || !chosen.length));
+	const resolve = !!prior && !clarify;
+	const targets: Reference[] = chosen.map((c) => {
+		const r =
+			c.projectId && c.requestId
+				? rows.readRequest(db, c.projectId, c.requestId)
+				: null;
+		return {
+			projectId: c.projectId,
+			requestId: c.requestId,
+			generation: r?.contactGeneration,
+			versionId: r?.versionId,
+			threadId: c.thread?.id,
+			revision: c.thread?.revision,
+		};
+	});
+	const thread = clarify ? undefined : chosen.find((c) => c.thread)?.thread;
+	if (!clarify) {
+		if (route.consultation === "continue" && !thread)
+			rejectConsultation("thread_missing");
+		if (route.consultation !== "continue" && thread)
+			rejectConsultation("thread_unexpected");
+		if (chosen.length > (thread ? 2 : 1)) {
+			if (repeatedRequest(chosen)) rejectConsultation("duplicate_target");
+			if (chosen.filter((c) => !!c.thread).length > 1)
+				rejectConsultation("multiple_threads");
+			rejectConsultation("target_ambiguous");
+		}
+		if (chosen.filter((c) => !!c.thread).length > 1)
+			rejectConsultation("multiple_threads");
+	}
+	const target = clarify
+		? undefined
+		: (chosen.find((c) => !c.thread) ?? chosen[0]);
+	if (
+		thread?.projectId &&
+		(target?.projectId !== thread.projectId ||
+			target.requestId !== thread.requestId)
+	)
+		return rejectConsultation("thread_mismatch");
+	if (target?.ambiguous) rejectConsultation("target_ambiguous");
+	if (route.selectionOnly && (!target?.selected || thread))
+		rejectConsultation("invalid_selection");
+	if (
+		!clarify &&
+		target &&
+		!target.thread &&
+		!route.selectionOnly &&
+		(!route.targetEvidence?.trim() || !input.includes(route.targetEvidence))
+	)
+		rejectConsultation("quote_mismatch");
+	if (
+		thread &&
+		!thread.requestId &&
+		target &&
+		!target.thread &&
+		(!target.contact || target.oldVersion)
+	)
+		rejectConsultation("wrong_contact");
+	const project = target?.projectId
+		? (rows.readProject(db, owner, target.projectId) ?? stale())
+		: null;
+	const request =
+		project && target?.requestId
+			? (rows.readRequest(db, project.id, target.requestId) ?? stale())
+			: null;
+	const old = target?.oldVersion;
+	if (
+		request &&
+		!old &&
+		requestState(db, request.projectId, request.id) !== "current"
+	)
+		return stale();
+	return {
+		state,
+		input,
+		shown,
+		all,
+		chosen,
+		clarify,
+		resolve,
+		targets,
+		thread,
+		target,
+		project,
+		request,
+		old,
+	};
+}
+function destinationReply(
+	chosen: Candidate[],
+	targets: Reference[],
+	clarify: boolean,
+	resolve: boolean,
+	project: { title: string } | null,
+	planState: string | null,
+	active: boolean,
+) {
+	const labels = Array.from(
+		new Set(chosen.map((c) => c.title.trim().slice(0, 38)).filter(Boolean)),
+	);
+	const ask =
+		labels.length >= 2 && labels.length <= 4
+			? "対象は" +
+				labels.map((t) => "「" + t + "」").join("、") +
+				"のどれですか？"
+			: "どの案件や相談ですか。対象を選ぶか、目的を一つ教えてください。";
+	const resolution =
+		(project ? project.title + "。" : "対象の相談を確認しました。") +
+		(planState ?? "") +
+		"操作を行う場合は、対象を確認して改めてご指示ください。" +
+		(active ? "作業を今すぐ止めるときは案件画面から停止できます。" : "");
+	return clarify
+		? { kind: "clarify" as const, targets, text: ask }
+		: resolve
+			? { kind: "resolve" as const, targets, text: resolution }
+			: null;
+}
+function describePlan(
+	db: Database,
+	request: ReturnType<typeof rows.readRequest>,
+	conversationId: string,
+	{
+		old,
+		planning,
+		accepted,
+		running,
+		reported,
+		decision,
+		canDecide,
+		currentPlan,
+	}: {
+		old: boolean;
+		planning: boolean;
+		accepted: boolean;
+		running: boolean;
+		reported: boolean;
+		decision?: string | null;
+		canDecide: boolean;
+		currentPlan: boolean;
+	},
+) {
+	const versions = request ? rows.versions(db, request.projectId) : [];
+	const currentIndex = versions.findIndex((v) => v.id === request?.versionId);
+	const currentVersion =
+		currentIndex < 0 ? undefined : versions.length - currentIndex;
+	const edition = currentVersion ? "第" + currentVersion + "版" : null;
+	return !request
+		? null
+		: [
+				old ? "表示中の計画は旧版です。現行版を確認してください。" : "",
+				edition
+					? request.presentationId
+						? edition + "を提示済みです。"
+						: edition + "が作成済みです。"
+					: request.versionId
+						? "現行版を確認できません。"
+						: planning
+							? ""
+							: "現行の計画はありません。",
+				planning ? "計画を作成中です。" : "",
+				accepted
+					? running
+						? "実行中です。"
+						: reported
+							? "担当から報告があります。"
+							: "実行を受け付けました。"
+					: decision === "hold"
+						? "保留中です。再提示を依頼できます。"
+						: decision === "decline"
+							? "実装を見送りました。"
+							: request.conversationId !== conversationId
+								? "別の会話が窓口です。"
+								: canDecide && !stopped(db)
+									? "実装は了承待ちです。"
+									: edition && !old && !planning
+										? !currentPlan
+											? "現在の要望・作業先と提示を確認し、必要なら再計画してください。"
+											: "この状態では開始できません。"
+										: "",
+			].join("");
 }
 export function consultationContext(deps: ContextOptions) {
 	const { folders, execution, now } = deps;
@@ -180,45 +451,21 @@ export function consultationContext(deps: ContextOptions) {
 		route: ConsultationRoute,
 	) {
 		const { owner, conversationId, intakeId } = o;
-		const state = records.active(db, o);
-		if (gate.publication(db) !== o.publication) return stale();
-		const all = candidates(db, o, gate);
-		const chosen = route.targetRefs.map(
-			(ref) => all.find((c) => c.ref === ref) ?? stale(),
-		);
-		const clarify =
-			route.route === "clarify" || route.consultation === "clarify";
-		const thread = clarify ? undefined : chosen.find((c) => c.thread)?.thread;
-		if (
-			!clarify &&
-			((route.consultation === "continue") !== !!thread ||
-				chosen.length > (thread ? 2 : 1) ||
-				chosen.filter((c) => !!c.thread).length > 1)
-		)
-			return stale();
-		const target = clarify
-			? undefined
-			: (chosen.find((c) => !c.thread) ?? chosen[0]);
-		if (
-			thread?.projectId &&
-			(target?.projectId !== thread.projectId ||
-				target.requestId !== thread.requestId)
-		)
-			return stale();
-		const project = target?.projectId
-			? (rows.readProject(db, owner, target.projectId) ?? stale())
-			: null;
-		const request =
-			project && target?.requestId
-				? (rows.readRequest(db, project.id, target.requestId) ?? stale())
-				: null;
-		const old = target?.oldVersion;
-		if (
-			request &&
-			!old &&
-			requestState(db, request.projectId, request.id) !== "current"
-		)
-			return stale();
+		const {
+			state,
+			input,
+			shown,
+			all,
+			chosen,
+			clarify,
+			resolve,
+			targets,
+			thread,
+			target,
+			project,
+			request,
+			old,
+		} = resolveDestination(deps, candidates, db, o, gate, route);
 		const version = request
 			? rows
 					.versions(db, request.projectId)
@@ -265,31 +512,31 @@ export function consultationContext(deps: ContextOptions) {
 					)
 					.get(request.projectId, request.id)
 			: false;
+		const currentPlan =
+			!!request &&
+			!!version &&
+			!!request.presentationId &&
+			adopted.current(db, request, workspace);
+		const canDecide =
+			currentPlan &&
+			!decision &&
+			!planning &&
+			!all.some((c) => c.selected && c.oldVersion);
 		const targetRef = target?.ref ?? "new";
 		const actions: ConsultationAction[] = [];
-		if (!clarify && !old) {
+		if (!clarify && !resolve && !old && !route.selectionOnly) {
 			if (request && request.conversationId !== conversationId)
 				actions.push("move");
 			else {
-				if (!accepted) actions.push("save", "plan");
+				if (!accepted && !planning) actions.push("save", "plan");
 				if (request) {
 					if (!accepted && !request.versionId) actions.push("link");
-					if (request.versionId) actions.push("revise");
+					if (request.versionId && !planning) actions.push("revise");
 					if (question) actions.push("answer");
 					if (accepted && tasks.length) actions.push("cancel");
-					if (
-						!accepted &&
-						version &&
-						request.presentationId &&
-						adopted.current(db, request, workspace)
-					) {
+					if (!accepted && currentPlan) {
 						if (decision === "hold") actions.push("present");
-						if (
-							!decision &&
-							!planning &&
-							!all.some((c) => c.selected && c.oldVersion)
-						)
-							actions.push("approve", "hold", "decline");
+						if (canDecide) actions.push("approve", "hold", "decline");
 					}
 				}
 			}
@@ -310,22 +557,48 @@ export function consultationContext(deps: ContextOptions) {
 		};
 		const digest = digestOf(evidence);
 		const history = thread ? records.recent(db, thread.id) : [];
-		const sources = thread
+		const sources: Array<
+			records.Source & { available: boolean; fromView?: boolean }
+		> = thread
 			? records.sources(db, thread.id).map((s) => ({
 					...s,
 					available: s.digest === digest && !!s.delivered,
 				}))
 			: [];
-		const input = rows.intake(db, owner, intakeId)?.body ?? stale();
+
+		if (
+			!thread &&
+			request &&
+			route.targetEvidence &&
+			!old &&
+			!clarify &&
+			!resolve &&
+			request.conversationId === conversationId
+		)
+			sources.push(
+				...viewOffers(
+					db,
+					owner,
+					conversationId,
+					state.seq,
+					request.projectId,
+					request.id,
+					digest,
+				),
+			);
 		const folderChoices = folders
 			.view(db, owner)
 			.folders.filter((f) => f.available)
 			.map(({ id, name }) => ({
 				ref: id,
 				name,
-				selected: target?.screenFolder === id,
+				selected:
+					(shown?.kind === "workspace"
+						? shown.folderId
+						: target?.screenFolder) === id,
 			}));
 		const operations = actions
+			.filter((a) => a !== "link" || folderChoices.length > 0)
 			.filter((a) => a === "cancel" || !stopped(db))
 			.map((action) => ({
 				action,
@@ -352,7 +625,30 @@ export function consultationContext(deps: ContextOptions) {
 					]
 				: []),
 		];
+		const planState = describePlan(db, request, conversationId, {
+			old: !!old,
+			planning,
+			accepted: !!accepted,
+			running: tasks.length > 0,
+			reported: reports.length > 0,
+			decision,
+			canDecide,
+			currentPlan,
+		});
+		const control = destinationReply(
+			chosen,
+			targets,
+			clarify,
+			resolve,
+			project,
+			planState,
+			tasks.length > 0,
+		);
+		const protectedView =
+			!!route.selectionOnly ||
+			!!(request && request.conversationId !== conversationId);
 		const data = {
+			planState,
 			input: { ref: intakeId, text: input },
 			targetRef,
 			clarify: clarify
@@ -413,7 +709,20 @@ export function consultationContext(deps: ContextOptions) {
 			thread,
 			state,
 			digest,
-			stamp: key([digest, data, documents]),
+			control,
+			protectedView,
+			targets,
+			stamp: key([
+				digest,
+				{ ...data, folders: undefined },
+				documents,
+				shown,
+				control,
+				targets,
+			]),
+			issuedFolders: new Map(
+				folderChoices.map((folder) => [folder.ref, key(folder)]),
+			),
 			evidence,
 		};
 	}

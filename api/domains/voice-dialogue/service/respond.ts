@@ -1,6 +1,6 @@
 import { playbackPosition } from "./speech-state";
 import { type TurnLog } from "./turn-log";
-import type { RunViewing } from "../../dialogue/contracts";
+import type { Run, RunViewing } from "../../dialogue/contracts";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
 import type { Database } from "bun:sqlite";
 import type { DialogueService } from "../../dialogue";
@@ -210,6 +210,30 @@ const waitFor = (deadlineAt: string | null | undefined) =>
 		? Math.max(0, Date.parse(deadlineAt) - Date.now()) + 10_000
 		: undefined;
 
+async function waitForVoiceRun(
+	dialogue: DialogueService,
+	run: Run,
+	signal: AbortSignal,
+) {
+	let final = await dialogue.waitForTerminal(run.id, {
+		signal,
+		timeoutMs: waitFor(run.deadlineAt),
+	});
+	// A toolchain may extend the deadline when it takes over the run.
+	while (
+		!signal.aborted &&
+		final &&
+		["queued", "running"].includes(final.status) &&
+		final.deadlineAt &&
+		Date.parse(final.deadlineAt) + 10_000 > Date.now()
+	)
+		final = await dialogue.waitForTerminal(run.id, {
+			signal,
+			timeoutMs: waitFor(final.deadlineAt),
+		});
+	return final;
+}
+
 export function createVoiceResponder({
 	summary,
 	store,
@@ -245,47 +269,11 @@ export function createVoiceResponder({
 	) => void;
 	clock: () => string;
 }) {
-	return async (
+	async function follow(
 		turn: VoiceTurn,
-		text: string,
-		transcriptionRequestIds: string[],
+		run: Run,
 		controller: AbortController,
-		viewing?: RunViewing,
-		images?: { ids: string[]; accepted: () => void },
-	) => {
-		controller.signal.throwIfAborted();
-		if (!transcriptionRequestIds.every((id) => turns.validRequest?.(id)))
-			throw new Error("permission_revoked");
-		let run: Awaited<ReturnType<DialogueService["submitVoice"]>>;
-		try {
-			run = await dialogue.submitVoice(
-				{
-					requestId: turn.utteranceId,
-					utteranceId: turn.utteranceId,
-					conversationId: "main",
-					text,
-					...(images ? { attachmentIds: images.ids } : {}),
-					...(viewing ? { viewing } : {}),
-				},
-				turn.utteranceId,
-				transcriptionRequestIds,
-				(db, accepted) =>
-					linkRunInTransaction(
-						db,
-						turn.utteranceId,
-						accepted.id,
-						accepted.projectIntake ? undefined : text,
-					),
-			);
-		} catch (error) {
-			// Cancelled meanwhile: the run was rolled back with the link.
-			if (error instanceof Error && error.message === "voice_turn_inactive")
-				return;
-			throw error;
-		}
-
-		images?.accepted();
-		summary.linked(turn.utteranceId, run.id, run.jobId);
+	) {
 		const snapshot = store.read((db) =>
 			turns.snapshotFor?.(db, turn.utteranceId),
 		);
@@ -372,22 +360,7 @@ export function createVoiceResponder({
 				controller.signal,
 				speechFailure.signal,
 			]);
-			let final = await dialogue.waitForTerminal(run.id, {
-				signal: responseSignal,
-				timeoutMs: waitFor(run.deadlineAt),
-			});
-			// A toolchain with its own run time moved the deadline later meanwhile: keep waiting until that one.
-			while (
-				!responseSignal.aborted &&
-				final &&
-				["queued", "running"].includes(final.status) &&
-				final.deadlineAt &&
-				Date.parse(final.deadlineAt) + 10_000 > Date.now()
-			)
-				final = await dialogue.waitForTerminal(run.id, {
-					signal: responseSignal,
-					timeoutMs: waitFor(final.deadlineAt),
-				});
+			const final = await waitForVoiceRun(dialogue, run, responseSignal);
 			if (controller.signal.aborted) return;
 			speechFailure.signal.throwIfAborted();
 			if (final && ["queued", "running"].includes(final.status)) {
@@ -506,5 +479,47 @@ export function createVoiceResponder({
 			if (heard)
 				void recordUnadopted(store, dialogue, run.id, run.deadlineAt, heard);
 		}
+	}
+	return async (
+		turn: VoiceTurn,
+		text: string,
+		transcriptionRequestIds: string[],
+		controller: AbortController,
+		viewing?: RunViewing,
+		attachmentIds?: string[],
+	) => {
+		controller.signal.throwIfAborted();
+		if (!transcriptionRequestIds.every((id) => turns.validRequest?.(id)))
+			throw new Error("permission_revoked");
+		const id = turn.utteranceId;
+		let run: Run;
+		try {
+			run = await dialogue.submitVoice(
+				{
+					requestId: id,
+					utteranceId: id,
+					conversationId: "main",
+					text,
+					...(attachmentIds?.length ? { attachmentIds } : {}),
+					...(viewing ? { viewing } : {}),
+				},
+				id,
+				transcriptionRequestIds,
+				(db, accepted) =>
+					linkRunInTransaction(
+						db,
+						id,
+						accepted.id,
+						accepted.projectIntake ? undefined : text,
+					),
+			);
+		} catch (error) {
+			// Cancellation rolls back the run and its link together.
+			if (error instanceof Error && error.message === "voice_turn_inactive")
+				return;
+			throw error;
+		}
+		summary.linked(id, run.id, run.jobId);
+		return { completion: follow(turn, run, controller) };
 	};
 }

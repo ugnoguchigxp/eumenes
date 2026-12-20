@@ -39,6 +39,7 @@ export function createVoiceIntake({
 	controllers,
 	externalActive,
 	dispatch,
+	readTurn,
 	clock,
 }: {
 	summary: TurnLog;
@@ -64,6 +65,7 @@ export function createVoiceIntake({
 		audio: Uint8Array | AsrStream,
 		controller: AbortController,
 	) => void;
+	readTurn: (id: string) => VoiceTurn | null;
 }) {
 	const sessionActive = (id: string, generation: number) =>
 		sessions.get(id) === generation;
@@ -239,7 +241,7 @@ export function createVoiceIntake({
 			if (offset === 0 && bytes) told();
 		},
 		inputEvents: (id: string, signal: AbortSignal) =>
-			inputEvents(store, id, signal, captures.get(id)),
+			inputEvents(store, () => readTurn(id), signal, captures.get(id)),
 		sessionActive,
 		/** Told when a recording reaches the server for recognition. Returns the unsubscribe function. */
 		onInput(listener: () => void) {

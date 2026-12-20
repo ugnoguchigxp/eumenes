@@ -13,6 +13,7 @@ for (const pause of [false, true])
 		const cache = new QueryClient({
 			defaultOptions: { queries: { retry: false } },
 		});
+		const refreshChat = vi.spyOn(cache, "invalidateQueries");
 		const wrapper = ({ children }: PropsWithChildren) => (
 			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
 		);
@@ -24,7 +25,7 @@ for (const pause of [false, true])
 		const status = new Map<string, string>();
 		const voiceCommit = vi.fn(async (id: string) => {
 			status.set(id, "responding");
-			return {};
+			return { runId: "voice-run" };
 		});
 		const client = inputClientFixture({
 			identity: "input-test",
@@ -107,6 +108,12 @@ for (const pause of [false, true])
 			}
 			await waitFor(() => expect(voiceCommit).toHaveBeenCalledTimes(1));
 			expect(voiceCommit).toHaveBeenCalledWith(ids[1], 2, undefined, undefined);
+			expect(refreshChat).toHaveBeenCalledWith({
+				queryKey: ["conversation", client.identity, "main"],
+			});
+			expect(refreshChat).toHaveBeenCalledWith({
+				queryKey: ["dialogue", client.identity, "main", "runs"],
+			});
 		} finally {
 			hook.unmount();
 			cache.clear();

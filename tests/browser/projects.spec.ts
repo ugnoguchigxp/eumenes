@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 test.use({ channel: "chromium", launchOptions: { args: ["--mute-audio"] } });
-test("consult, retry the same adoption, show the selected project, plan and approve", async ({
+test("consult and approve from the Project screen, then return to ordinary dialogue", async ({
 	page,
 }) => {
 	const assets = JSON.parse(
@@ -27,6 +27,9 @@ test("consult, retry the same adoption, show the selected project, plan and appr
 	let seq = 0;
 	const errors: string[] = [];
 	const inputs: string[] = [];
+	let planFocus: string | undefined;
+	let approvalFocus: string | undefined;
+	const lookedUp: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 	createInterface({ input: api.stdout }).on("line", (line) => {
 		if (!line.startsWith("fixture:")) return;
@@ -64,7 +67,20 @@ test("consult, retry the same adoption, show the selected project, plan and appr
 					);
 				},
 			);
+			if (
+				req.method() === "GET" &&
+				pathname.startsWith("/api/projects/intake/")
+			)
+				lookedUp.push(pathname.split("/").at(-1)!);
+			if (
+				pathname === "/api/projects/screen" &&
+				result.status === 200 &&
+				req.postDataJSON().view?.project?.versionId
+			)
+				planFocus = (result.data as { focus: string }).focus;
 			if (pathname === "/api/runs" && req.method() === "POST") {
+				if (inputs.length === 4)
+					approvalFocus = req.postDataJSON().viewing?.screen?.focus;
 				inputs.push(req.postDataJSON().requestId);
 				if (inputs.length === 2) return route.abort("connectionreset");
 			}
@@ -89,7 +105,12 @@ test("consult, retry the same adoption, show the selected project, plan and appr
 		).not.toContain("一つ目");
 		await button.click();
 		await expect(chat).toContainText("要望を保存しました");
-		expect(inputs[1]).toBe(inputs[2]);
+		expect(inputs).toHaveLength(2);
+		expect(lookedUp).toContain(inputs[1]);
+		expect(
+			await page.evaluate(() => JSON.stringify(sessionStorage)),
+		).not.toContain(inputs[1]!);
+		await expect(chat.locator("p")).toHaveCount(4);
 		await send("その案件を開いて");
 		await expect(
 			page.getByRole("button", { name: "期間の解除を確認", exact: true }),
@@ -99,9 +120,17 @@ test("consult, retry the same adoption, show the selected project, plan and appr
 		).toHaveCount(0);
 		await send("保存した要望で計画を作って");
 		await expect(chat).toContainText("この計画で実装を始めていいですか");
+		await expect.poll(() => planFocus, { timeout: 4000 }).toBeTruthy();
 		await send("この計画で実装を始めてください");
 		await expect(chat).toContainText("実装を受け付けました");
+		expect(approvalFocus).toBe(planFocus);
 		await expect(chat.locator("p")).toHaveCount(10);
+		await page.getByRole("button", { name: "プロジェクトを閉じる" }).click();
+		await send("この計画で実装を始めてください");
+		await expect(chat.locator("p")).toHaveCount(11);
+		await expect(chat.locator("p").last()).toHaveText(
+			"この計画で実装を始めてください",
+		);
 		expect(errors).toEqual([]);
 	} finally {
 		api.stdin.end();

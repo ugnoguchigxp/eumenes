@@ -250,3 +250,96 @@ test("a queued submission can be stopped before an answer run exists, and a new 
 	api.submit = async (i) => ({ id: i.requestId }) as Run;
 	expect((await send("要望を保存")).id).not.toBe(id);
 });
+
+const projectDraft = (focus = "one") => ({
+	text: "要望を保存",
+	attachmentIds: [],
+	viewing: {
+		screen: {
+			sessionId: "trial-window",
+			sequence: 1,
+			observedAt: new Date().toISOString(),
+			artifactRevisionId: "artifact:projects.workspace@3",
+			phase: "ready" as const,
+			selection: "selected" as const,
+			focus,
+			contentRevision: 1,
+		},
+	},
+});
+test("a changed project selection cannot post again during a failed lookup, including after reload", async () => {
+	sessionStorage.clear();
+	const h = setup();
+	h.api.runs = async () => [];
+	await expect(h.send(projectDraft())).rejects.toThrow("api_connection_failed");
+	await expect(h.send(projectDraft("new"))).rejects.toThrow(
+		"project_outcome_unknown",
+	);
+	expect(h.submitted).toHaveLength(1);
+	const other = setup();
+	await expect(other.send(projectDraft("new"))).rejects.toThrow(
+		"project_outcome_unknown",
+	);
+	expect(other.submitted).toHaveLength(0);
+	expect(JSON.stringify(sessionStorage)).not.toContain("要望を保存");
+	sessionStorage.clear();
+});
+test.each(["failed", "interrupted", "cancelled"])(
+	"project retry after %s checks the receipt before choosing the ID",
+	async (status) => {
+		sessionStorage.clear();
+		const h = setup();
+		await expect(h.send(projectDraft())).rejects.toThrow(
+			"api_connection_failed",
+		);
+		const first = h.submitted[0]!.requestId;
+		let looked = false;
+		h.api.projectIntake = async (id) => {
+			expect(id).toBe(first);
+			looked = true;
+			return {
+				status,
+				conversationId: "main",
+				runId: null,
+				planId: null,
+				projectEffect: "none",
+				projectFailure: "not_applied",
+			};
+		};
+		const again = await h.send(projectDraft());
+		expect(looked).toBe(true);
+		expect(again.requestId === first).toBe(status === "failed");
+	},
+);
+test("a committed project change is displayed without posting again", async () => {
+	sessionStorage.clear();
+	const h = setup();
+	await expect(h.send(projectDraft())).rejects.toThrow("api_connection_failed");
+	h.api.projectIntake = async (id) => ({
+		status: "failed",
+		conversationId: "main",
+		runId: id,
+		planId: crypto.randomUUID(),
+		projectEffect: "committed",
+	});
+	await h.send(projectDraft());
+	expect(h.submitted).toHaveLength(1);
+});
+
+test("a changed target with identical text keeps its draft when the first save has already committed", async () => {
+	sessionStorage.clear();
+	const h = setup();
+	await expect(h.send(projectDraft())).rejects.toThrow("api_connection_failed");
+	h.api.projectIntake = async (id) => ({
+		status: "completed",
+		conversationId: "main",
+		runId: id,
+		planId: null,
+		projectEffect: "committed",
+	});
+	await expect(h.send(projectDraft("different"))).rejects.toThrow(
+		"project_already_applied",
+	);
+	expect(h.submitted).toHaveLength(1);
+	expect(sessionStorage.length).toBe(0);
+});

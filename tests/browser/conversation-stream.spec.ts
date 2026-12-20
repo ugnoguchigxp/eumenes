@@ -62,6 +62,28 @@ const send = (page: Page, value: RunProgress, index = 0) =>
 		{ value, index },
 	);
 
+test("an early reply frame appears below the input once the conversation shows the sent transcript", async ({
+	page,
+}) => {
+	await page.evaluate(() => window.conversationStreamFixture.showInput(false));
+	await expect(page.locator("article.message-user")).toHaveCount(0);
+	await send(page, frame("先に届いた返答です。"));
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+			),
+	);
+	await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+	await page.evaluate(() => window.conversationStreamFixture.showInput(true));
+	await expect(page.locator("article.message")).toHaveText([
+		/会話の続きをお願いします。/,
+		/先に届いた返答です。/,
+	]);
+	await send(page, frame("先に届いた返答です。続きます。", 2));
+	await expect(page.locator('[aria-busy="true"]')).toContainText("続きます。");
+});
+
 test("shows text before completion, replaces generations, then displays the adopted answer exactly once", async ({
 	page,
 }) => {

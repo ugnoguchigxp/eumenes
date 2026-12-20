@@ -59,6 +59,12 @@ export function ConversationHistory({
 		onHistoryScroll,
 	} = state;
 	const { openResource } = resources;
+	const awaitingVoiceInput =
+		activeRun?.sourceKind === "voice" &&
+		!activeRun.projectIntake &&
+		!conversation.data?.messages.some(
+			(message) => message.id === activeRun.inputMessageId,
+		);
 	const resourceData = resources.resources.data;
 	const runList = runs.data;
 	const runsById = useMemo(
@@ -202,6 +208,7 @@ export function ConversationHistory({
 				<LiveMessageList
 					client={client}
 					activeRunId={activeRun?.id}
+					awaitingInput={awaitingVoiceInput}
 					announcement={activeRun?.announcement}
 					followLatestIfPinned={followLatestIfPinned}
 					historyRef={historyRef}
@@ -221,7 +228,9 @@ export function ConversationHistory({
 					onReplay={onReplay}
 				/>
 				{!activeRun && <AgendaActivity agenda={state.agenda} />}
-				{activeRun && <ThinkingRow state={state} run={activeRun} />}
+				{activeRun && !awaitingVoiceInput && (
+					<ThinkingRow state={state} run={activeRun} />
+				)}
 				{state.live && (
 					<LiveVoicePanel live={state.live} agentName={agentName} />
 				)}

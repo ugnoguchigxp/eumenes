@@ -1,3 +1,4 @@
+import { rejectConsultation } from "./consultation-diagnostics";
 import { ensureChanges } from "./repository/control";
 import type { createProjectFolders } from "./folders";
 import { current } from "./repository/adopted";
@@ -25,7 +26,6 @@ export function createDecision(
 	now: () => number,
 	folders: ReturnType<typeof createProjectFolders>,
 ) {
-	const stale = () => new Error("project_revision_changed");
 	function decideInTransaction(
 		db: Database,
 		owner: string,
@@ -44,25 +44,32 @@ export function createDecision(
 			.versions(db, request.projectId)
 			.find((v) => v.id === request.versionId);
 		const reply = rows.message(db, owner, value.replyId);
+		if (request.presentationId !== value.presentationId)
+			rejectConsultation("presentation_changed");
+		if (request.conversationId !== value.conversationId)
+			rejectConsultation("wrong_contact");
+		if (request.contactGeneration !== value.contactGeneration)
+			rejectConsultation("authority_expired");
+		if (!version) rejectConsultation("version_missing");
 		if (
-			request.presentationId !== value.presentationId ||
-			request.conversationId !== value.conversationId ||
-			request.contactGeneration !== value.contactGeneration ||
-			!version ||
 			!current(
 				db,
 				request,
 				folders.selected(db, owner, request.projectId, request.id)
 					?.workspaceRef,
-			) ||
-			version.hash !== value.versionHash ||
-			reply?.role !== "user" ||
-			reply.requestId !== request.id ||
-			reply.conversationId !== request.conversationId ||
-			!rows.replyFollowsPresentation(db, reply.id, value.presentationId) ||
-			rows.decisionByPresentation(db, value.presentationId)
+			)
 		)
-			throw stale();
+			rejectConsultation("basis_changed");
+		if (version.hash !== value.versionHash)
+			rejectConsultation("version_changed");
+		if (reply?.role !== "user") rejectConsultation("invalid_reply");
+		if (reply.requestId !== request.id) rejectConsultation("wrong_request");
+		if (reply.conversationId !== request.conversationId)
+			rejectConsultation("wrong_contact");
+		if (!rows.replyFollowsPresentation(db, reply.id, value.presentationId))
+			rejectConsultation("earlier_reply");
+		if (rows.decisionByPresentation(db, value.presentationId))
+			rejectConsultation("already_decided");
 		const allowed = new Set(
 			version.payload.delegations
 				.filter((item) => item.expiresAt > now())
@@ -76,7 +83,8 @@ export function createDecision(
 			throw new Error("project_delegation_invalid");
 		let executionRef: string | null = null;
 		if (value.decision === "approve") {
-			if (rows.executionAccepted(db, request)) throw stale();
+			if (rows.executionAccepted(db, request))
+				rejectConsultation("already_started");
 			if (!execution?.verifiedInTransaction(db, version))
 				throw new Error("project_execution_unverified");
 			executionRef = execution.acceptInTransaction(db, {

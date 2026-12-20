@@ -182,6 +182,7 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		"scratch",
 		"attitude_dataset",
 		"dataset_store",
+		"project_store",
 		"store",
 	]);
 	expect(await createLifecycleRunner(items).closeAll(15_000)).toBe(true);

@@ -126,6 +126,8 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 APIが停止している状態で `bun run db:backup` を実行すると、通常のDB所有ロック・適用済みmigrationのチェックサム検証・`PRAGMA integrity_check` を経て、`VACUUM INTO` で `eumenes.sqlite3.manual-<時刻>.bak`（権限 `0600`）をDBの隣に作ります。保存先は実行結果の `backupPath` です。APIの起動中は所有ロックで拒否され、`db_backup_failed` で終了します。
 
+プロジェクト専用DBへの移行後は、両方の所有ロックを取ってから、同じ時刻を使って `projects.sqlite3.manual-<時刻>.bak` も作ります。`backupPath` と `projectBackupPath` の組を一緒に保管します。専用DBの欠落、組の不一致、未復旧の取引があればバックアップを中止します。[復元手順](operations.md#バックアップからの復元)も参照してください。
+
 起動時のmigration前バックアップ（`pre-migration-`、最新3件を保持）とは名前が分かれていて、手動バックアップは自動では削除されません。未適用migrationは実行しません。
 
 ## 保存と取扱い

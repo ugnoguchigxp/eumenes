@@ -293,6 +293,12 @@ export function createVoiceDialogue(
 		externalActive,
 		closing: closing.signal,
 	});
+	function readTurn(id: string) {
+		const turn = output.get(id);
+		return turn?.status === "input_ready" && turn.text === null
+			? { ...turn, text: input.readText(turn) }
+			: turn;
+	}
 	async function cancel(
 		id: string,
 		reason?: "interrupted" | "playback_failed" | "disconnected",
@@ -393,15 +399,11 @@ export function createVoiceDialogue(
 			controllers,
 			externalActive,
 			dispatch: input.accept,
+			readTurn,
 		}),
 		foregroundInTransaction,
 		...output,
-		get(id: string) {
-			const turn = output.get(id);
-			return turn?.status === "input_ready" && turn.text === null
-				? { ...turn, text: input.preview(id) ?? null }
-				: turn;
-		},
+		get: readTurn,
 		cancel,
 		async stop(sessionId: string, generation: number) {
 			if (sessions.get(sessionId) !== generation) return;

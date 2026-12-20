@@ -175,9 +175,11 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 		).rejects.toThrow("database_writer_owned");
 		await close(source);
 		source = undefined;
-		const { backupPath } = await backupDatabaseOnRequest(
+		const { backupPath, projectBackupPath } = await backupDatabaseOnRequest(
 			join(sourceDir, "db.sqlite3"),
 		);
+		expect(projectBackupPath).toBeDefined();
+		copyFileSync(projectBackupPath!, join(restoreDir, "projects.sqlite3"));
 		mkdirSync(join(restoreDir, "keys"));
 		copyFileSync(
 			join(sourceDir, "keys/settings.key"),

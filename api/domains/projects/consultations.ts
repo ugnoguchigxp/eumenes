@@ -1,3 +1,6 @@
+import { rejectConsultation, type Rejection } from "./consultation-diagnostics";
+import { consume } from "./repository/consultation-scope";
+import { forgetLinkedTurns } from "./repository/consultation-links";
 import type { Database } from "bun:sqlite";
 import type { Options } from "./ports";
 import type { createProjectPlanning } from "./planning";
@@ -75,28 +78,45 @@ function validateReply(
 			r.conditions.flatMap((c) => c.proof.map((p) => p.ref)),
 		),
 	]);
+	const invalid = (reason: Rejection) =>
+		rejectConsultation(reason, "project_evidence_invalid");
+	if (d.basis.some((ref) => !refs.has(ref))) invalid("unknown_reference");
+	if (d.goalRef && !goals.includes(d.goalRef)) invalid("invalid_goal");
+	if (d.recommended && d.recommended > d.options.length)
+		invalid("invalid_recommendation");
+	if (d.show && !data.displays.some((x) => x.ref === d.show))
+		invalid("invalid_display");
+	for (const option of d.options) {
+		const at = d.text.indexOf(option.text, cursor);
+		if (at < 0) invalid("option_order");
+		cursor = at + option.text.length;
+	}
 	if (
-		d.basis.some((ref) => !refs.has(ref)) ||
-		(d.goalRef && !goals.includes(d.goalRef)) ||
-		(d.recommended && d.recommended > d.options.length) ||
-		(d.show && !data.displays.some((x) => x.ref === d.show)) ||
-		d.options.some((x) => {
-			const at = d.text.indexOf(x.text, cursor);
-			cursor = at + x.text.length;
-			return at < 0;
-		}) ||
 		[...d.options, ...d.updates].some((x) =>
 			x.conditions.some((c) => !conditions.includes(c)),
-		) ||
-		d.updates.some(
-			(x) =>
-				!data.input.text.includes(x.excerpt) ||
-				x.replaces.some((id) => !s.sources.some((src) => src.id === id)),
-		) ||
-		(data.clarify &&
-			(d.kind !== "ask" || d.options.length || d.updates.length || d.show))
+		)
 	)
-		throw new Error("project_evidence_invalid");
+		invalid("condition_changed");
+	for (const update of d.updates) {
+		if (!data.input.text.includes(update.excerpt)) invalid("excerpt_mismatch");
+		if (update.replaces.some((id) => !s.sources.some((src) => src.id === id)))
+			invalid("unknown_reference");
+	}
+	if (
+		data.clarify &&
+		(d.kind !== "ask" || d.options.length || d.updates.length || d.show)
+	)
+		invalid("invalid_payload");
+}
+
+function offerPositions(d: Extract<ConsultationDecision, { text: string }>) {
+	let cursor = 0;
+	return d.options.map(({ text, conditions }) => {
+		const start = d.text.indexOf(text, cursor);
+		if (start < 0) rejectConsultation("option_order");
+		cursor = start + text.length;
+		return { id: crypto.randomUUID(), start, length: text.length, conditions };
+	});
 }
 
 function persistTurn(
@@ -125,9 +145,12 @@ function persistTurn(
 	},
 ) {
 	const { owner, conversationId } = o;
-	const { thread, state, data } = s;
+	const { state, data } = s;
+	const isolated = "text" in d && (s.control || s.protectedView);
+	const thread = isolated ? undefined : s.thread;
+	if (isolated) request = null;
 	const revision = (thread?.revision ?? 0) + 1;
-	const closed = Number("kind" in d && d.kind === "finish");
+	const closed = Number(!!isolated || ("kind" in d && d.kind === "finish"));
 	if (!thread)
 		db.run("INSERT INTO project_consultations VALUES(?,?,?,?,?,?,?,?)", [
 			id,
@@ -153,7 +176,7 @@ function persistTurn(
 		);
 	const display = data.displays.find((x) => x.ref === show);
 	db.run(
-		"UPDATE project_run_states SET consultation_id=?,plan_id=?,status=?,presentation=?,updated_at=? WHERE seq=?",
+		"UPDATE project_run_states SET consultation_id=?,plan_id=?,status=?,presentation=?,envelope=json_set(envelope,'$.effect',?),updated_at=? WHERE seq=?",
 		[
 			id,
 			ticket?.id ?? null,
@@ -166,6 +189,7 @@ function persistTurn(
 						focus: o.screen?.focus,
 					})
 				: null,
+			action ? "committed" : "none",
 			time(),
 			state.seq,
 		],
@@ -184,6 +208,7 @@ function persistTurn(
 				action,
 				instructionStart: data.input.text.indexOf(d.instruction),
 				instructionLength: d.instruction.length,
+				delegationRanges: d.delegationRanges,
 			};
 	db.run("INSERT INTO project_consultation_turns VALUES(?,?,?,?,?,?,?,?,?,?)", [
 		state.seq,
@@ -191,13 +216,30 @@ function persistTurn(
 		message?.id ?? crypto.randomUUID(),
 		privateTurn ? data.input.text : null,
 		answer?.id ?? (privateTurn ? crypto.randomUUID() : null),
-		privateTurn ? d.text : null,
+		privateTurn && !isolated ? d.text : null,
 		revision,
-		JSON.stringify(record),
+		JSON.stringify(
+			isolated && privateTurn
+				? {
+						guard: {
+							version: 1,
+							kind: s.control?.kind ?? "view",
+							text: d.text,
+							targets: s.targets,
+							consumed: false,
+							publication: o.publication,
+							session: o.screen?.sessionId,
+							...(!s.control && d.options.length && !data.version?.old
+								? { digest: s.digest, offers: offerPositions(d) }
+								: {}),
+						},
+					}
+				: record,
+		),
 		request?.versionId ?? null,
 		0,
 	]);
-	if (privateTurn) {
+	if (privateTurn && !isolated) {
 		let ordinal = 0;
 		const save = (kind: string, body: string, conditions: string[]) =>
 			db.run(
@@ -264,23 +306,26 @@ function commitTurn(
 	o: ConsultationOrigin,
 	gate: ConsultationGate,
 	route: ConsultationRoute,
-	stamp: string,
+	initial: Pick<Snapshot, "stamp" | "issuedFolders">,
 	decision: ConsultationDecision,
 ) {
 	const { time, settle, plan, folders, tools, turns } = deps;
 	const { owner, conversationId, intakeId } = o;
 	const s = inspect(db, o, gate, route);
-	if (
-		s.stamp !== stamp ||
-		s.state.status !== "running" ||
-		s.state.consultationId
-	)
-		return stale();
+	if (s.stamp !== initial.stamp) rejectConsultation("basis_changed");
+	if (s.state.status !== "running" || s.state.consultationId) return stale();
 	const { data, thread, version } = s;
 	const d = consultationDecision.parse(decision);
+	if (
+		"folderRef" in d &&
+		d.folderRef &&
+		initial.issuedFolders.get(d.folderRef) !== s.issuedFolders.get(d.folderRef)
+	)
+		rejectConsultation("invalid_folder");
 	const action =
 		"actionRef" in d
-			? (data.operations.find((x) => x.ref === d.actionRef)?.action ?? stale())
+			? (data.operations.find((x) => x.ref === d.actionRef)?.action ??
+				rejectConsultation("operation_unavailable"))
 			: null;
 	const operation = action
 		? consultationOperations[action]
@@ -288,7 +333,20 @@ function commitTurn(
 			? "projects.show"
 			: "projects.consult";
 	return gate.invoke(db, o, operation, () => {
-		const id = thread?.id ?? crypto.randomUUID();
+		consume(db, owner, conversationId, s.state.confirmationSeq);
+		if (
+			s.control &&
+			(!("text" in d) ||
+				d.text !== s.control.text ||
+				d.updates.length ||
+				d.options.length ||
+				d.show)
+		)
+			rejectConsultation("invalid_payload");
+		const id =
+			s.control || (s.protectedView && "text" in d)
+				? crypto.randomUUID()
+				: (thread?.id ?? crypto.randomUUID());
 		let request = s.request;
 		let message: ProjectMessage | undefined;
 		let answer: ProjectMessage | null = null;
@@ -302,33 +360,80 @@ function commitTurn(
 				[owner, intakeId],
 			);
 		} else {
+			if (!action) return rejectConsultation("operation_unavailable");
+			if (!data.input.text.includes(d.instruction))
+				rejectConsultation("quote_mismatch");
+			if (d.inputRef !== intakeId) rejectConsultation("input_mismatch");
+			if (d.targetRef !== data.targetRef) rejectConsultation("target_changed");
+			const ranges = d.delegationRanges ?? [];
 			if (
-				!action ||
-				!data.input.text.includes(d.instruction) ||
-				d.inputRef !== intakeId ||
-				d.targetRef !== data.targetRef
+				d.delegations.length !== ranges.length ||
+				new Set(d.delegations).size !== ranges.length ||
+				ranges.some((range, i) => {
+					const proof = data.input.text.slice(
+						range.start,
+						range.start + range.length,
+					);
+					return (
+						d.delegations[i] !== range.id ||
+						proof.length !== range.length ||
+						!proof.trim() ||
+						data.input.text.indexOf(proof) !== range.start ||
+						data.input.text.lastIndexOf(proof) !== range.start ||
+						(range.start <
+							data.input.text.indexOf(d.instruction) + d.instruction.length &&
+							range.start + range.length >
+								data.input.text.indexOf(d.instruction)) ||
+						ranges
+							.slice(0, i)
+							.some(
+								(r) =>
+									r.start < range.start + range.length &&
+									r.start + r.length > range.start,
+							) ||
+						!data.version?.delegations.some((x) => x.id === range.id)
+					);
+				})
 			)
-				return stale();
+				rejectConsultation("invalid_delegation", "project_delegation_invalid");
 			const editing = ["save", "plan", "revise"].includes(action);
 			if (
-				(!editing &&
-					(d.optionRefs.length ||
-						d.excerpts.length ||
-						d.replace.length ||
-						d.question)) ||
-				(action !== "approve" && d.delegations.length) ||
-				(action !== "link" && !editing && d.folderRef) ||
-				(d.folderRef && !data.folders.some((f) => f.ref === d.folderRef)) ||
-				new Set(d.optionRefs).size !== d.optionRefs.length ||
-				d.excerpts.some((e) => !data.input.text.includes(e))
+				!editing &&
+				(d.optionRefs.length ||
+					d.excerpts.length ||
+					d.replace.length ||
+					d.question)
 			)
-				return stale();
+				rejectConsultation("extra_evidence");
+			if (action !== "approve" && d.delegations.length)
+				rejectConsultation("extra_delegation");
+			if (action !== "link" && !editing && d.folderRef)
+				rejectConsultation("extra_folder");
+			if (d.folderRef && !data.folders.some((f) => f.ref === d.folderRef))
+				rejectConsultation("invalid_folder");
+			if (new Set(d.optionRefs).size !== d.optionRefs.length)
+				rejectConsultation("duplicate_option");
+			if (d.excerpts.some((e) => !data.input.text.includes(e)))
+				rejectConsultation("excerpt_mismatch");
 			const additions = [
 				...d.optionRefs.map((id) => {
 					const source = s.sources.find(
 						(x) => x.kind === "option" && x.id === id && x.available,
 					);
-					if (!source) return stale();
+					if (!source) return rejectConsultation("option_expired");
+					if (source.fromView)
+						db.run(
+							"INSERT INTO project_consultation_sources VALUES(?,?,?,?,?,?,?,1)",
+							[
+								source.id,
+								source.seq,
+								source.ordinal,
+								source.kind,
+								source.body,
+								source.digest,
+								source.basis,
+							],
+						);
 					return { sourceId: id, body: source.body };
 				}),
 				...d.excerpts.map((body) => ({ sourceId: null, body })),
@@ -343,7 +448,7 @@ function commitTurn(
 				(text && request?.versionId && action === "plan") ||
 				(action === "plan" && data.requirements && !text)
 			)
-				return stale();
+				return rejectConsultation("invalid_payload");
 			if (action === "move" && request)
 				request = turns.moveContactInTransaction(
 					db,
@@ -385,6 +490,13 @@ function commitTurn(
 				rows.readRequest(db, message.projectId, message.requestId) ?? stale();
 			if (d.folderRef && previous)
 				folders.bind(db, owner, request.projectId, request.id, d.folderRef);
+			if (
+				d.folderRef &&
+				folders.selected(db, owner, request.projectId, request.id)
+					?.workspaceRef !==
+					"folder:" + d.folderRef
+			)
+				rejectConsultation("invalid_folder");
 			if (text) {
 				adopt(
 					db,
@@ -422,7 +534,13 @@ function commitTurn(
 					intakeId,
 					d.question ??
 						{
-							save: "要望を保存しました。次に、この内容で計画を作れます。",
+							save:
+								"要望を保存しました。" +
+								(text ? "\n" + text : "") +
+								"\n作業先は" +
+								(folders.selected(db, owner, request.projectId, request.id)
+									?.name ?? "未設定") +
+								"です。",
 							link: "作業先を関連付けました。",
 							move: "この会話を依頼の窓口にしました。",
 							present:
@@ -564,6 +682,11 @@ export function createConsultations(deps: Dependencies) {
 			store.read((db) => records.replayable(db, owner, state)),
 		state: (owner: string, id: string) =>
 			store.read((db) => records.state(db, owner, id)),
+		hasPrivateIntake: (owner: string, id: string) =>
+			store.read((db) => {
+				const receipt = rows.intake(db, owner, id);
+				return !!receipt && receipt.route !== "general";
+			}),
 		list: (owner: string, id: string) =>
 			store.read((db) => records.list(db, owner, id)),
 		subscribe: store.onCommit,
@@ -578,11 +701,24 @@ export function createConsultations(deps: Dependencies) {
 					records.recordDisplay(db, owner, conversationId, ids, true),
 				);
 		},
-		async cancel(owner: string, id: string, status = "cancelled") {
+		async cancel(
+			owner: string,
+			id: string,
+			status = "cancelled",
+			failure?: records.Failure,
+			generation?: number,
+			withdraw?: string,
+		) {
 			const s = await store.write((db) => {
+				if (withdraw) return records.withdraw(db, owner, id, withdraw, time());
 				const s = records.state(db, owner, id);
-				if (!s || s.route === "general") return null;
-				records.cancel(db, s, time(), status);
+				if (
+					!s ||
+					s.route === "general" ||
+					(generation !== undefined && generation !== s.generation)
+				)
+					return null;
+				records.cancel(db, s, time(), status, failure);
 				return records.state(db, owner, id);
 			});
 			if (s?.planId && s.status === "cancelled") plan.cancel(s.planId);
@@ -592,9 +728,10 @@ export function createConsultations(deps: Dependencies) {
 			const s = records.active(db, o);
 			if (s.status !== "queued" || gate.publication(db) !== o.publication)
 				return stale();
+			consume(db, o.owner, o.conversationId, s.confirmationSeq);
 			rows.resolveGeneral(db, o.owner, o.intakeId);
 			db.run(
-				"UPDATE project_run_states SET status='completed',updated_at=? WHERE seq=?",
+				"UPDATE project_run_states SET status='completed',envelope=json_set(envelope,'$.effect','none'),updated_at=? WHERE seq=?",
 				[time(), s.seq],
 			);
 		},
@@ -634,6 +771,7 @@ export function createConsultations(deps: Dependencies) {
 					).changes
 				)
 					return stale();
+				forgetLinkedTurns(db, null, undefined, id);
 			}),
 	};
 }

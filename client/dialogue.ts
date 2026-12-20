@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+	projectOutcomeFields,
 	contextCaptureSchema,
 	debugDiagnosticDetailSchema,
 	debugDiagnosticsSchema,
@@ -26,17 +27,20 @@ export function dialogueClient(transport: Transport) {
 	const { submit, run, cancel } = dialogueRunClient(transport);
 	return {
 		identity: transport.identity,
-		cancelProjectIntake: (id: string) =>
+		cancelProjectIntake: (id: string, withdrawConversationId?: string) =>
 			callJson(
 				transport,
 				runSchema,
 				`/api/projects/intake/${encodeURIComponent(id)}/cancel`,
-				{ method: "POST" },
+				withdrawConversationId
+					? json({ withdrawConversationId })
+					: { method: "POST" },
 			),
 		projectIntake: (id: string, signal?: AbortSignal) =>
 			callJson(
 				transport,
 				z.object({
+					...projectOutcomeFields,
 					runId: z.string().nullable(),
 					conversationId: z.string(),
 					status: z.string(),

@@ -4,6 +4,21 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { processTree } from "../src/sdk-process-tree";
+
+test("process ownership survives a Japanese host locale", () => {
+	const previous = process.env.LC_ALL;
+	try {
+		process.env.LC_ALL = "ja_JP.UTF-8";
+		const tree = processTree(process.pid, process.ppid);
+		expect(tree.identities().some((p) => p.pid === process.pid)).toBe(true);
+		expect(tree.ownerAlive()).toBe(true);
+		expect(process.env.LC_ALL).toBe("ja_JP.UTF-8");
+	} finally {
+		if (previous === undefined) delete process.env.LC_ALL;
+		else process.env.LC_ALL = previous;
+	}
+});
 
 const directories: string[] = [];
 afterEach(async () => {

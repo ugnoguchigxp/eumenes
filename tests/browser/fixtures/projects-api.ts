@@ -37,7 +37,8 @@ try {
 			body: body ?? undefined,
 		});
 		const data = await response.json();
-		if (path === "/api/runs" && response.status === 202) await f.wait(data.id);
+		if (path === "/api/runs" && response.status === 202 && data.projectIntake)
+			await f.wait(data.id);
 		console.log(
 			"fixture:" + JSON.stringify({ seq, status: response.status, data }),
 		);

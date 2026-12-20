@@ -34,6 +34,11 @@ export function connectParticipant(
 	let parent: Database | undefined;
 	let prepared = false;
 	let closed = false;
+	function pointIndex(name: string) {
+		const index = points.lastIndexOf(name);
+		if (index < 0) throw Error("untracked_savepoint");
+		return index;
+	}
 	function settle(committed: boolean) {
 		const publish = prepared && committed;
 		try {
@@ -53,18 +58,20 @@ export function connectParticipant(
 		if (publish) notify();
 	}
 	const observer: TransactionObserver = {
-		begin() { points.length = 0; },
+		begin() {
+			points.length = 0;
+		},
 		savepoint(name) {
 			points.push(name);
 			if (parent) writer.exec("SAVEPOINT " + savepoint(name));
 		},
 		release(name) {
 			if (parent) writer.exec("RELEASE " + savepoint(name));
-			points.length = points.lastIndexOf(name);
+			points.length = pointIndex(name);
 		},
 		rollbackTo(name) {
 			if (parent) writer.exec("ROLLBACK TO " + savepoint(name));
-			points.length = points.lastIndexOf(name) + 1;
+			points.length = pointIndex(name) + 1;
 		},
 		beforeCommit() {
 			if (!parent) return;
@@ -89,7 +96,7 @@ export function connectParticipant(
 			}
 			return writer;
 		},
-		current: (db) => parent === db ? writer : undefined,
+		current: (db) => (parent === db ? writer : undefined),
 		close() {
 			if (parent) throw Error("transaction_still_active");
 			closed = true;

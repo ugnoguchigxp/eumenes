@@ -1,12 +1,24 @@
 import { ApiConnectionError, ApiError } from "../../client/transport";
 
 const messages: Record<string, string> = {
+	project_view_changed:
+		"表示中の案件または版が変わりました。現在の計画を開いてください。",
+	project_target_required:
+		"対象の案件を特定できませんでした。画面で選び直してください。",
+	project_not_applied:
+		"今回の依頼は確定できませんでした。内容を確認して再送してください。",
+	project_outcome_unknown:
+		"前の送信結果を確認できません。受付結果を再確認してください。",
+	project_already_applied:
+		"前の依頼は受付済みです。履歴で結果を確認してください。",
 	project_attachment_unavailable:
 		"案件には画像やファイルを添付できません。下書きは残っています。添付を外してから送信してください。",
 	project_changes_stopped:
 		"現在、案件の変更を停止しています。相談と照会は引き続き利用できます。",
 	project_intent_unavailable:
 		"送信先または対象を確認できませんでした。受付状態を確認してください。",
+	project_revision_changed:
+		"プロジェクトの表示が変わりました。対象の画面を確認してから、もう一度送信してください。",
 	on_demand_busy:
 		"LARMでほかの処理が実行中です。処理が終了してから、もう一度お試しください。",
 	invalid_video_request:

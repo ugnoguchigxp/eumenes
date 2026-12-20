@@ -37,20 +37,36 @@ async function createModel(
 	// Skip the discarded StrictMode mount before starting the large transfer.
 	await Promise.resolve();
 	signal.throwIfAborted();
-	const [{ createGlbMotion, createLabStage }, response] = await Promise.all([
+	const [actors, response] = await Promise.all([
 		loadGlbMotions(),
 		fetch(assets[kind], { signal }),
 	]);
 	if (!response.ok) throw new Error("Avatar unavailable");
 	const bytes = await response.arrayBuffer();
 	signal.throwIfAborted();
-	const { scene: model, animations } = await parseEmbeddedGlb(bytes);
+	const asset = await parseEmbeddedGlb(bytes);
+	const {
+		createGlbMotion,
+		createLabStage,
+		createFlightStage,
+		maidInstance,
+		projectionFrame,
+	} = actors;
+	const { animations } = asset;
+	const flight =
+		kind === "glb-maid" &&
+		animations.some((c) => c.name === "motion_cockpit_voyage")
+			? createFlightStage(asset, avatarShaders)
+			: undefined;
+	const model = flight ? maidInstance(asset.scene) : asset.scene;
+	let incident: ArrayLike<number> | null = null;
 	let renderer: WebGLRenderer | undefined;
 	let lights: ReturnType<typeof createStudioLighting> | undefined;
 	let motion: ReturnType<typeof createGlbMotion> | undefined;
 	let shadingController: ReturnType<typeof createAvatarShading> | undefined;
 	let laboratory: ReturnType<typeof createLabStage> | undefined;
 	function dispose() {
+		flight?.dispose();
 		laboratory?.dispose();
 		shadingController?.dispose();
 		motion?.dispose();
@@ -137,8 +153,11 @@ async function createModel(
 				activeLights.setBackgroundColor(color);
 			},
 			/** The ribbons behind the figure lend it a little of their colour. */
-			setRibbonLight: (light: ArrayLike<number> | null) =>
-				activeLights.setBackdropGlow(light),
+			setRibbonLight(light: ArrayLike<number> | null) {
+				incident = light;
+				return activeLights.setBackdropGlow(light);
+			},
+			setFlight: flight?.setFlight,
 			/** The walk behind: the figure walks along with it. */
 			setGait(next: AvatarGait | null) {
 				gait = next;
@@ -155,7 +174,8 @@ async function createModel(
 				cue?: AvatarCue | null,
 				vowels?: VowelMix,
 			) {
-				const resolved = setShading.resolve(view.shading);
+				const aboard = flight?.active && incident;
+				const resolved = setShading.resolve(aboard ? "hologram" : view.shading);
 				setShading(resolved.id);
 				let pulse = 0;
 				let warmth = 0;
@@ -219,7 +239,11 @@ async function createModel(
 					return;
 				}
 				const aspect = canvas.width / canvas.height;
-				const frame = frameGlbFigure(view, aspect, figure);
+				const frame = (aboard ? projectionFrame : frameGlbFigure)(
+					view,
+					aspect,
+					figure,
+				);
 				const w = frame.width;
 				const h = frame.height;
 				camera.position.set(frame.x, frame.y, center.z + size.y * 2);
@@ -247,6 +271,34 @@ async function createModel(
 					}
 					lastFraming = { zoom: view.zoom, x: view.x, y: view.y };
 					lastAspect = aspect;
+				}
+				if (aboard) {
+					canvas.style.backgroundImage = "none";
+					lastShadowKey = "flight";
+					flight.draw(
+						gl,
+						aboard,
+						view.shading,
+						0.5 + (figure.centerX - frame.x) / w,
+						0.5 + (frame.y - figure.bottom) / h,
+						h,
+						pulse,
+					);
+					gl.autoClear = false;
+					try {
+						setShading.render({
+							renderer: gl,
+							scene,
+							camera,
+							time,
+							pulse,
+							warmth,
+							zoom: view.zoom,
+						});
+					} finally {
+						gl.autoClear = true;
+					}
+					return;
 				}
 				const backdropShadow = activeLights.getBackdropShadow();
 				const shadowKey = `${view.zoom}:${view.x}:${view.y}:${aspect}:${resolved.id}:${currentBgColor ?? ""}:${Math.round(backdropShadow.strength * 20)}:${Math.round(backdropShadow.shiftX * 10)}`;

@@ -90,6 +90,39 @@ function MicLevelMeter({ store }: { store: AudioStore }) {
 	);
 }
 
+function ProjectReceiptControls({
+	submit,
+}: {
+	submit: WorkspaceState["submit"];
+}) {
+	return submit.unknown ? (
+		<>
+			<output>受付結果が不明です。案件の履歴を確認してください。</output>
+			<Button type="button" onClick={submit.recheck}>
+				結果を再確認
+			</Button>
+			<Button
+				type="button"
+				disabled={submit.stopIntake.isPending}
+				onClick={() => {
+					if (submit.unknown) submit.stopIntake.mutate(submit.unknown);
+				}}
+			>
+				送信を取り下げる
+			</Button>
+		</>
+	) : submit.waiting ? (
+		<Button
+			type="button"
+			disabled={submit.stopIntake.isPending}
+			onClick={() => {
+				if (submit.waiting) submit.stopIntake.mutate(submit.waiting);
+			}}
+		>
+			受付を中止
+		</Button>
+	) : null;
+}
 export function ConversationComposer({
 	state,
 	store,
@@ -322,16 +355,8 @@ export function ConversationComposer({
 						<MicLevelMeter store={store} />
 						{!editing && <LiveComposerControls state={state} />}
 					</div>
-					{!editing && submit.waiting ? (
-						<Button
-							type="button"
-							disabled={submit.stopIntake.isPending}
-							onClick={() => {
-								if (submit.waiting) submit.stopIntake.mutate(submit.waiting);
-							}}
-						>
-							受付を中止
-						</Button>
+					{!editing && (submit.waiting || submit.unknown) ? (
+						<ProjectReceiptControls submit={submit} />
 					) : editing ? (
 						<Button
 							type="submit"

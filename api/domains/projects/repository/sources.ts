@@ -1,3 +1,4 @@
+import { forgetLinkedTurns } from "./consultation-links";
 import type { Database } from "bun:sqlite";
 
 type SourceState = "superseded" | "withdrawn";
@@ -51,6 +52,19 @@ export function sourceRequest(
 		)
 		.get(owner, projectId, sourceId, sourceId, sourceId, sourceId, sourceId);
 	if (source) return source.id;
+	// View offers have no thread membership. Once adopted, the requirement
+	// identifies the dependent request. A mere view must never delete an order.
+	const adopted = db
+		.query<{ id: string }, [string, string, string, string, string, string]>(
+			`SELECT i.request_id AS id FROM project_requirement_items i
+		JOIN project_consultation_sources s ON s.id=i.source_id
+		JOIN project_consultation_turns t ON t.seq=s.seq
+		JOIN project_run_states r ON r.seq=t.seq
+		WHERE r.owner=? AND i.project_id=? AND json_extract(t.record,'$.guard.kind')='view'
+		AND (s.id=? OR t.input_id=? OR t.answer_id=? OR r.intake_id=?) LIMIT 1`,
+		)
+		.get(owner, projectId, sourceId, sourceId, sourceId, sourceId);
+	if (adopted) return adopted.id;
 	return db
 		.query<{ id: string }, [string, string, string, string, string]>(
 			`
@@ -89,6 +103,7 @@ export function eraseRequests(
 	requestIds: string[],
 	legacyExecutionIds: string[],
 ) {
+	forgetLinkedTurns(db, projectId, requestIds);
 	const affected = JSON.stringify(requestIds);
 	db.run(
 		`DELETE FROM project_task_evidence WHERE project_id=? AND

@@ -13,11 +13,13 @@ import {
 	createProjects,
 	createProjectDocumentResource,
 	projectDocumentInTransaction,
+	workspaceLocks,
 	registerProjects,
 	type PrivatePlanner,
 	type ProjectPlan,
 } from "../../domains/projects";
 import { createCapabilities } from "../../domains/capabilities";
+import { localWorkspaceGuards } from "../../domains/kanban";
 import { offlineBundleHost } from "../toolchain/toolchain-adapters";
 import { createProjectToolDispatch } from "./toolchain";
 import { parseResourceUri } from "../../domains/resources/contracts";
@@ -34,7 +36,7 @@ import { registerResourceRoutes } from "../resources";
 import { createResourceAccess } from "../resources/access";
 import { createApp } from "../app";
 import { openStore } from "../../infrastructure/sqlite";
-import {openProjectStorage} from "./storage";
+import { openProjectStorage } from "./storage";
 import { migrations } from "../migrations";
 import { projectDialogue } from "./dialogue";
 import { createProjectExecution, type TaskRuntime } from "./execution";
@@ -53,7 +55,7 @@ test.each([
 	async (scenario) => {
 		const dir = mkdtempSync(join(tmpdir(), "eumenes-project-through-"));
 		const store = openStore(join(dir, "data.sqlite"), migrations);
-		const storage=await openProjectStorage(store,join(dir,"data.sqlite"));
+		const storage = await openProjectStorage(store, join(dir, "data.sqlite"));
 		const owner = CONVERSATION_DEFAULT_PRINCIPAL;
 		const conversation = createConversationService(store);
 		const privateText = "fixture_approved_project_not_in_history";
@@ -67,7 +69,7 @@ test.each([
 		const now = () => clock;
 		const failsFirst = scenario === "delegated" || scenario === "no-delegation";
 		const common = {
-			workspaceRef: "fixture",
+			workspaceRef: scenario === "normal" ? "eumenes" : "fixture",
 			conditions: ["C1"],
 			readablePaths: [file],
 			writablePaths: [],
@@ -137,6 +139,27 @@ test.each([
 				_authorized,
 				repair,
 			) {
+				if (scenario === "normal") {
+					expect(task.workspace).toBe("eumenes");
+					expect(
+						storage.store.read((db) => workspaceLocks.read(db, task.workspace)),
+					).toMatchObject({
+						epoch: task.executionId,
+						state: "held",
+					});
+					expect(
+						store.read((db) => localWorkspaceGuards(db, task.workspace)),
+					).toEqual([]);
+					expect(
+						storage.store.read((db) =>
+							db
+								.query(
+									"SELECT workspace FROM development_supervision_project_tasks WHERE execution_id=?",
+								)
+								.get(task.executionId),
+						),
+					).toEqual({ workspace: "eumenes" });
+				}
 				calls.push(task.assignee);
 				if (repair) {
 					expect(repair).toMatchObject({
@@ -254,7 +277,8 @@ test.each([
 			editDigest: () => "edited-by-fixture",
 		};
 		const execution = createProjectExecution({
-			store:storage.store,workspaceOccupied:storage.workspaceOccupied,
+			store: storage.store,
+			workspaceOccupied: storage.workspaceOccupied,
 			projects: () => projects,
 			runtime,
 			dropOutput: () => {},
@@ -262,7 +286,8 @@ test.each([
 		});
 		const plannerInputs: Parameters<PrivatePlanner["prepare"]>[0][] = [];
 		const projects = createProjects({
-			store:storage.store,transactions:storage.transactions,
+			store: storage.store,
+			transactions: storage.transactions,
 			now,
 			execution: execution.port,
 			planner: {
@@ -386,7 +411,7 @@ test.each([
 		const access = createResourceAccess({
 			store,
 			kinds: () => store.read(capabilities.resourceKindsInTransaction),
-			adapters: [createProjectDocumentResource(owner,storage.transactions)],
+			adapters: [createProjectDocumentResource(owner, storage.transactions)],
 		});
 		const app = createApp({
 			token: "fixture-access",
@@ -542,7 +567,9 @@ test.each([
 				},
 			});
 			expect(
-				storage.store.read((db) => projectDocumentInTransaction(db, owner, planTarget)),
+				storage.store.read((db) =>
+					projectDocumentInTransaction(db, owner, planTarget),
+				),
 			).toMatchObject({ kind: "plan", plan: payload });
 			expect(JSON.stringify(routed.resources("a"))).not.toContain(payload.plan);
 			if (scenario === "stale-approval") {
@@ -736,7 +763,9 @@ test.each([
 			expect(routed.resources("b").resources).toEqual([]);
 			for (const ref of [planTarget, reportTarget]) {
 				expect(
-					storage.store.read((db) => projectDocumentInTransaction(db, owner, ref)),
+					storage.store.read((db) =>
+						projectDocumentInTransaction(db, owner, ref),
+					),
 				).toBeNull();
 			}
 		} finally {

@@ -42,60 +42,129 @@ function viewingKey(viewing: RunViewing | undefined) {
 	const { sequence: _sequence, observedAt: _at, ...screen } = viewing.screen;
 	return JSON.stringify({ ...viewing, screen });
 }
-function receiptId(id?: string) {
+function receiptId(key: string, id?: string) {
 	try {
-		const key = "projects.unacknowledged";
 		if (id === undefined) return window.sessionStorage.getItem(key);
 		if (id) window.sessionStorage.setItem(key, id);
 		else window.sessionStorage.removeItem(key);
 	} catch {
-		/* Storage is optional. The open tab still owns the in-memory request. */
+		/* The current tab can still recover from memory. */
 	}
 	return null;
 }
+type Receipt = Awaited<ReturnType<DialogueClient["projectIntake"]>>;
+const active = (s: Receipt) => s.status === "queued" || s.status === "running";
+const canRestage = (s: Receipt) =>
+	s.status === "failed" &&
+	!s.runId &&
+	s.projectEffect === "none" &&
+	s.projectFailure !== "view_changed" &&
+	s.projectFailure !== "target_required";
+type Pending = { client: DialogueClient; input: Submit };
+const projectsView = (viewing?: RunViewing) =>
+	!!viewing?.screen?.artifactRevisionId.startsWith("artifact:projects.");
+
 export function useSubmit(client: DialogueClient, id: string) {
 	const cache = useQueryClient();
-	const [receipt, track] = useState(() => receiptId());
+	const key = JSON.stringify(["projects.unacknowledged", client.identity, id]);
+	const [receipt, track] = useState(() => receiptId(key));
 	const [waiting, setWaiting] = useState<string | null>(null);
+	const [unknown, setUnknown] = useState<string | null>(null);
+	const [epoch, bump] = useState(0);
+	const generation = useRef(0);
+	const pending = useRef<Pending | null>(null);
+	const inProgress = useRef(false);
+	const clear = (saved: string) => {
+		if (receiptId(key) === saved) receiptId(key, "");
+		if (pending.current?.input.requestId === saved) pending.current = null;
+		track((v) => (v === saved ? null : v));
+		setUnknown((v) => (v === saved ? null : v));
+		setWaiting((v) => (v === saved ? null : v));
+	};
+	const [loadedKey, setLoadedKey] = useState(key);
+	if (loadedKey !== key) {
+		setLoadedKey(key);
+		track(receiptId(key));
+		setWaiting(null);
+		setUnknown(null);
+	}
+	useEffect(() => {
+		generation.current++;
+		pending.current = null;
+	}, [key]);
+
 	useEffect(() => {
 		const saved = receipt;
 		if (!saved || !client.projectIntake) return;
 		const controller = new AbortController();
+		const sequence = generation.current;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		let misses = 0;
+		let knownRun: string | null = null;
 		const refresh = async () => {
-			const state = await client.projectIntake!(saved, controller.signal).catch(
-				() => null,
-			);
-			if (!state || controller.signal.aborted || state.conversationId !== id)
+			const state = await client
+				.projectIntake(saved, controller.signal)
+				.catch(() => null);
+			if (controller.signal.aborted || sequence !== generation.current) return;
+			if (!state || state.conversationId !== id) {
+				if (++misses < 4) timer = setTimeout(refresh, 500 * 2 ** misses);
+				else if (
+					receiptId(key) === saved ||
+					(pending.current?.input.requestId === saved &&
+						projectsView(pending.current.input.viewing))
+				)
+					setUnknown(saved);
 				return;
-			if (!state.runId && ["queued", "running"].includes(state.status)) {
-				setWaiting(saved);
+			}
+			if (active(state)) {
+				misses = 0;
+				setUnknown(null);
+				if (state.runId && knownRun !== state.runId) {
+					knownRun = state.runId;
+					invalidateDialogueViews(cache, client.identity, id);
+				}
+				setWaiting(state.runId ? null : saved);
 				timer = setTimeout(refresh, 1000);
 				return;
 			}
 			invalidateDialogueViews(cache, client.identity, id);
 			setWaiting(null);
-			if (receiptId() === saved) receiptId("");
+			if (state.projectEffect === "unknown") {
+				setUnknown(saved);
+				return;
+			}
+			setUnknown(null);
+			// A lost response is resolved by the explicit retry. Do not silently forget
+			// a committed action while the user's draft is still in the composer.
+			if (
+				!pending.current &&
+				state.status === "completed" &&
+				state.projectEffect === "none"
+			) {
+				if (receiptId(key) === saved) receiptId(key, "");
+				track((v) => (v === saved ? null : v));
+			}
 		};
 		timer = setTimeout(refresh, 500);
 		return () => {
 			controller.abort();
 			clearTimeout(timer);
 		};
-	}, [cache, client, id, receipt]);
-	const pending = useRef<{ client: DialogueClient; input: Submit } | null>(
-		null,
-	);
+	}, [cache, client, id, key, receipt, epoch]);
 	const stopIntake = useMutation({
-		mutationFn: async (receipt: string) => client.cancelProjectIntake(receipt),
-		onSuccess: (run, requested) => {
+		mutationFn: async (saved: string) =>
+			client.cancelProjectIntake(saved, unknown === saved ? id : undefined),
+		onSuccess: (run, saved) => {
+			if (saved !== receipt && saved !== pending.current?.input.requestId)
+				return;
 			if (
 				run.status === "cancelled" &&
-				pending.current?.input.requestId === requested
-			)
-				pending.current = null;
-			if (receiptId() === requested) receiptId("");
-			track((value) => (value === requested ? null : value));
+				run.projectEffect !== "committed" &&
+				run.projectEffect !== "unknown"
+			) {
+				generation.current++;
+				clear(saved);
+			} else if (run.projectEffect === "committed") setUnknown(null);
 			invalidateDialogueViews(cache, client.identity, id);
 		},
 	});
@@ -137,64 +206,121 @@ export function useSubmit(client: DialogueClient, id: string) {
 				(locale === "ja" || locale === "en")
 					? locale
 					: undefined;
-			const previous = pending.current;
-			const request =
-				previous?.client === client &&
-				previous.input.conversationId === id &&
-				previous.input.text === text &&
-				previous.input.guidanceLanguage === guidanceLanguage &&
-				JSON.stringify(previous.input.attachmentIds ?? []) ===
-					JSON.stringify(attachmentIds) &&
-				JSON.stringify(previous.input.fileIds ?? []) ===
-					JSON.stringify(fileIds) &&
-				((typeof value !== "string" &&
-					value.withCapture &&
-					attachmentIds.length > 0) ||
-					viewingKey(previous.input.viewing) === viewingKey(viewing)) &&
-				JSON.stringify(previous.input.addressee ?? null) ===
-					JSON.stringify(addressee ?? null)
-					? previous
-					: {
-							client,
-							input: {
-								requestId:
-									(typeof value !== "string" ? value.preflightId : undefined) ??
-									crypto.randomUUID(),
-								conversationId: id,
-								text,
-								...(guidanceLanguage ? { guidanceLanguage } : {}),
-								...(attachmentIds.length ? { attachmentIds } : {}),
-								...(fileIds.length ? { fileIds } : {}),
-								...(viewing ? { viewing } : {}),
-								...(addressee ? { addressee } : {}),
-							},
-						};
-			// A failed acknowledgement does not prove that the server rejected the request.
-			if (previous && request !== previous && client.projectIntake) {
-				const saved = await client
-					.projectIntake(previous.input.requestId)
-					.catch(() => null);
-				if (
-					saved?.conversationId === id &&
+			if (inProgress.current) throw Error("request_conflict");
+			inProgress.current = true;
+			try {
+				const previous = pending.current;
+				const unresolved =
+					receiptId(key) ??
+					(previous?.client === client && previous.input.conversationId === id
+						? previous.input.requestId
+						: null);
+				const samePayload =
+					previous?.client === client &&
+					previous.input.conversationId === id &&
 					previous.input.text === text &&
-					!saved.runId &&
-					["queued", "running"].includes(saved.status)
-				)
-					throw new Error("request_conflict");
-				if (saved?.conversationId === id && saved.runId) {
-					pending.current = null;
-					invalidateDialogueViews(cache, client.identity, id);
-					if (previous.input.text === text) throw new Error("request_conflict");
+					previous.input.guidanceLanguage === guidanceLanguage &&
+					JSON.stringify(previous.input.attachmentIds ?? []) ===
+						JSON.stringify(attachmentIds) &&
+					JSON.stringify(previous.input.fileIds ?? []) ===
+						JSON.stringify(fileIds) &&
+					((typeof value !== "string" &&
+						value.withCapture &&
+						attachmentIds.length > 0) ||
+						viewingKey(previous.input.viewing) === viewingKey(viewing)) &&
+					JSON.stringify(previous.input.addressee ?? null) ===
+						JSON.stringify(addressee ?? null);
+				let reuse = true;
+				if (unresolved && client.projectIntake) {
+					const mine = ++generation.current;
+					const state = await client
+						.projectIntake(unresolved)
+						.catch(() => null);
+					if (mine !== generation.current) throw Error("request_conflict");
+					const project =
+						projectsView(previous?.input.viewing) || !!receiptId(key);
+					if (state && state.conversationId === id) {
+						if (active(state)) {
+							bump((v) => v + 1);
+							throw Error("request_conflict");
+						}
+						if (state.projectEffect === "unknown") {
+							setUnknown(unresolved);
+							throw Error("project_outcome_unknown");
+						}
+						reuse = canRestage(state);
+						if (!reuse) {
+							clear(unresolved);
+							invalidateDialogueViews(cache, client.identity, id);
+							if (
+								state.projectEffect === "committed" ||
+								state.status === "completed" ||
+								(!state.projectEffect && !!state.runId)
+							) {
+								if (samePayload && state.runId) return client.run(state.runId);
+								throw Error("project_already_applied");
+							}
+						}
+					} else if (project) {
+						const accepted = await client
+							.runs(id)
+							.then((runs) => runs.find((r) => r.requestId === unresolved))
+							.catch(() => undefined);
+						if (mine !== generation.current) throw Error("request_conflict");
+						if (!accepted || accepted.projectIntake) {
+							setUnknown(unresolved);
+							throw Error("project_outcome_unknown");
+						}
+						// Ordinary dispatch is idempotent for the same payload.
+					}
 				}
+				const request =
+					reuse && samePayload
+						? previous
+						: {
+								client,
+								input: {
+									requestId:
+										(typeof value !== "string"
+											? value.preflightId
+											: undefined) ?? crypto.randomUUID(),
+									conversationId: id,
+									text,
+									...(guidanceLanguage ? { guidanceLanguage } : {}),
+									...(attachmentIds.length ? { attachmentIds } : {}),
+									...(fileIds.length ? { fileIds } : {}),
+									...(viewing ? { viewing } : {}),
+									...(addressee ? { addressee } : {}),
+								},
+							};
+				pending.current = request;
+				const requestId = request.input.requestId;
+				const isProject = projectsView(request.input.viewing);
+				if (isProject) receiptId(key, requestId);
+				track(requestId);
+				setUnknown(null);
+				bump((v) => v + 1);
+				try {
+					const run = await client.submit(request.input);
+					if (pending.current === request) clear(requestId);
+					return run;
+				} catch (error) {
+					if (isProject && pending.current === request) {
+						const state = await client
+							.projectIntake(requestId)
+							.catch(() => null);
+						if (
+							pending.current === request &&
+							state?.conversationId === id &&
+							state.projectFailure
+						)
+							throw Error("project_" + state.projectFailure);
+					}
+					throw error;
+				}
+			} finally {
+				inProgress.current = false;
 			}
-			pending.current = request;
-			receiptId(request.input.requestId);
-			track(request.input.requestId);
-			const run = await client.submit(request.input);
-			if (receiptId() === request.input.requestId) receiptId("");
-			track((value) => (value === request.input.requestId ? null : value));
-			if (pending.current === request) pending.current = null;
-			return run;
 		},
 		retry: false,
 		onSuccess: () => {
@@ -211,6 +337,11 @@ export function useSubmit(client: DialogueClient, id: string) {
 	return {
 		...mutation,
 		waiting: waiting === receipt ? waiting : null,
+		unknown: unknown === receipt ? unknown : null,
+		recheck: () => {
+			setUnknown(null);
+			bump((v) => v + 1);
+		},
 		stopIntake,
 	};
 }

@@ -1,9 +1,10 @@
+import { consultationOutput } from "./consultation-output";
+import { destinations } from "./consultation-destination";
 import { z } from "zod";
 import { systemContext } from "../../infrastructure/system-context";
 import {
-	consultationChange,
-	consultationReply,
-	consultationRoute,
+	rejectConsultation,
+	type ConsultationRoute,
 	type Projects,
 	type ConsultationDecision,
 } from "../../domains/projects";
@@ -18,13 +19,9 @@ export async function classifyConsultation(
 	explicit: boolean,
 	candidates: ReturnType<Consultation["candidates"]>,
 	signal: AbortSignal,
+	observe?: (route: ConsultationRoute) => void,
 ) {
-	const choices = candidates.map(
-		({ thread, projectId: _projectId, requestId: _requestId, ...c }) => ({
-			...c,
-			thread: !!thread,
-		}),
-	);
+	const { choices, schema, decode } = destinations(candidates, explicit);
 	const value = await read(
 		[
 			{
@@ -36,19 +33,13 @@ export async function classifyConsultation(
 				content: JSON.stringify({ input, explicit, candidates: choices }),
 			},
 		],
-		z.toJSONSchema(consultationRoute),
+		z.toJSONSchema(schema),
 		signal,
 		700,
 	);
 	signal.throwIfAborted();
-	const route = consultationRoute.parse(parse(value));
-	if (
-		route.targetRefs.some((ref) => !choices.some((c) => c.ref === ref)) ||
-		new Set(route.targetRefs).size !== route.targetRefs.length ||
-		(route.route === "ordinary" &&
-			(explicit || route.targetRefs.length || route.consultation !== "new"))
-	)
-		throw new Error("project_intent_unavailable");
+	const route = decode(parse(value), input);
+	observe?.(route);
 	return route;
 }
 const lookup = z.strictObject({ read: z.string().min(1) });
@@ -100,50 +91,24 @@ export async function answerConsultation(
 					used.size >= max ||
 					!data.documents.some((d) => d.ref === ref)
 				)
-					throw new Error("project_evidence_invalid");
+					rejectConsultation(
+						"document_unavailable",
+						"project_evidence_invalid",
+					);
 				used.add(ref);
 				return { content: JSON.stringify(get(ref)) };
 			},
 		},
 		chat: {
 			async complete(request, _delta, control) {
-				const choices: z.ZodType<
-					ConsultationDecision | { read: string; actionRef: string }
-				>[] = [];
-				if (data.operations.length)
-					choices.push(
-						consultationChange.extend({
-							actionRef: z.enum(data.operations.map((o) => o.ref)),
-							inputRef: z.literal(data.input.ref),
-							targetRef: z.literal(data.targetRef),
-						}),
-					);
-				if (used.size < max)
-					choices.push(
-						z.strictObject({
-							actionRef: z.literal("read"),
-							read: z.enum(
-								data.documents
-									.map((d) => d.ref)
-									.filter((ref) => !used.has(ref)),
-							),
-						}),
-					);
-				const replySchema = z.strictObject({
-					actionRef: z.literal("reply"),
-					...consultationReply.shape,
-				});
-				choices.push(replySchema);
-				const schema = z.strictObject({
-					result: choices.length === 1 ? replySchema : z.union(choices),
-				});
+				const { schema, decode } = consultationOutput(data, used, max);
 				const raw = await read(
 					request.messages,
 					z.toJSONSchema(schema),
 					control,
 				);
 				control.throwIfAborted();
-				const { result } = schema.parse(parse(raw));
+				const result = decode(parse(raw));
 				if ("read" in result)
 					return {
 						text: "",
@@ -155,14 +120,7 @@ export async function answerConsultation(
 							},
 						],
 					};
-				if ("text" in result) {
-					const { actionRef: _ref, ...value } = replySchema.parse(result);
-					final = value;
-				} else {
-					if (!data.input.text.includes(result.instruction))
-						throw new Error("project_evidence_invalid");
-					final = result;
-				}
+				final = result;
 				return {
 					text: "text" in result ? result.text : result.actionRef,
 					toolCalls: [],

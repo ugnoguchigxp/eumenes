@@ -146,6 +146,7 @@ export function projectDialogue(
 	async function submit(
 		input: PublicSubmit,
 		ordinary: DialogueService["submit"],
+		requireOpen: () => void,
 	): Promise<Run> {
 		const explicitProject = input.toolchainId === PROJECTS_TOOLCHAIN_ID;
 		// Other pinned screens and ongoing specialists keep their own intake.
@@ -156,6 +157,7 @@ export function projectDialogue(
 				("screen" in input.addressee || input.addressee.sessionId))
 		)
 			return ordinary(input);
+		requireOpen();
 		const staged = await projects.stage(owner, {
 			requestId: input.requestId,
 			conversationId: input.conversationId,
@@ -163,7 +165,12 @@ export function projectDialogue(
 		});
 		const beforeGeneral = (
 			db: Parameters<Projects["turns"]["generalInTransaction"]>[0],
-		) => projects.turns.generalInTransaction(projects.transactions.writer(db), owner, input.requestId);
+		) =>
+			projects.turns.generalInTransaction(
+				projects.transactions.writer(db),
+				owner,
+				input.requestId,
+			);
 		if (staged.route === "general") {
 			if (explicitProject) throw unavailable();
 			return ordinary(input, beforeGeneral);
@@ -196,6 +203,7 @@ export function projectDialogue(
 					(value) => projectRouting.safeParse(value),
 					() => null,
 				);
+		requireOpen();
 		if (!intent?.success) throw unavailable();
 		const selected: ProjectRouting = intent.data;
 		const { requirementsQuestion: question, ...choice } = selected;
@@ -318,7 +326,11 @@ export function projectDialogue(
 		return run(input.requestId, projects.turns.read(owner, input.requestId)!);
 	}
 	return {
-		submit(input: PublicSubmit, ordinary: DialogueService["submit"]) {
+		submit(
+			input: PublicSubmit,
+			ordinary: DialogueService["submit"],
+			requireOpen: () => void = () => {},
+		) {
 			const fingerprint = sha256Hex(JSON.stringify(input));
 			const current = inflight.get(input.requestId);
 			if (current) {
@@ -329,8 +341,10 @@ export function projectDialogue(
 			const prior = conversationFlights.get(input.conversationId);
 			const pending = (
 				prior
-					? prior.catch(() => undefined).then(() => submit(input, ordinary))
-					: submit(input, ordinary)
+					? prior
+							.catch(() => undefined)
+							.then(() => submit(input, ordinary, requireOpen))
+					: submit(input, ordinary, requireOpen)
 			).finally(() => {
 				inflight.delete(input.requestId);
 				if (conversationFlights.get(input.conversationId) === pending)

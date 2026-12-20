@@ -87,6 +87,7 @@ export async function evaluateDecision(
 				];
 	const data: Parameters<typeof answerConsultation>[1] = {
 		input: { ref: "now", text },
+		planState: plan ? "第2版を提示済みです。" : null,
 		targetRef,
 		clarify: clarify ? [] : null,
 		goal: specific

@@ -107,9 +107,13 @@ export function RunFailure({
 			runId={run.id}
 			agentName={agentName}
 			summary={
-				run.status === "interrupted"
-					? failureSummary(run.error, "回答の作成が中断されました")
-					: failureSummary(run.error)
+				run.projectEffect === "committed"
+					? "案件に保存済みの内容があります。履歴を確認してください。"
+					: run.projectFailure
+						? failureSummary("project_" + run.projectFailure)
+						: run.status === "interrupted"
+							? failureSummary(run.error, "回答の作成が中断されました")
+							: failureSummary(run.error)
 			}
 		/>
 	);

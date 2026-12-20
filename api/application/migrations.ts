@@ -181,7 +181,10 @@ const catalog: readonly Migration[] = [
 	...projectsMigrations,
 	{
 		id: "application/0001-project-storage",
-		after: ["projects/0016-conversation-notices","development-supervision/0003-project"],
+		after: [
+			"projects/0016-conversation-notices",
+			"development-supervision/0003-project",
+		],
 		sql: `CREATE TABLE eumenes_store_links(
 			name TEXT PRIMARY KEY, identity TEXT NOT NULL, migrated INTEGER NOT NULL DEFAULT 0, decision TEXT
 		);`,

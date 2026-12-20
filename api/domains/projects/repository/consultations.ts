@@ -2,12 +2,18 @@ import type { Database } from "bun:sqlite";
 import type { ConsultationOrigin } from "../consultation-contracts";
 import { digestOf } from "../plan";
 import * as rows from "./index";
+import { confirmation, readable } from "./consultation-scope";
 import { requestState } from "./sources";
 export function stale(): never {
 	throw new Error("project_revision_changed");
 }
+export type Failure =
+	"target_required" | "view_changed" | "not_applied" | "outcome_unknown";
 export type State = {
+	projectEffect: "none" | "committed" | "unknown";
+	projectFailure: Failure | null;
 	seq: number;
+	confirmationSeq: number | null;
 	id: string;
 	conversationId: string;
 	publication: string;
@@ -28,25 +34,42 @@ export type State = {
 	voice: string | null;
 	presentation: string | null;
 };
-const fields = `SELECT s.seq,s.intake_id AS id,s.conversation_id AS conversationId,s.publication,s.run_id AS runId,s.plan_id AS planId,s.consultation_id AS consultationId,s.status,s.generation,s.digest,s.created_at AS createdAt,s.updated_at AS updatedAt,s.presentation,json_extract(s.envelope,'$.voice') AS voice,
+const fields = `SELECT s.seq,json_extract(s.envelope,'$.confirmation') AS confirmationSeq,json_extract(t.record,'$.guard') AS guard,s.intake_id AS id,s.conversation_id AS conversationId,s.publication,s.run_id AS runId,s.plan_id AS planId,s.consultation_id AS consultationId,s.status,s.generation,s.digest,s.created_at AS createdAt,s.updated_at AS updatedAt,s.presentation,json_extract(s.envelope,'$.voice') AS voice,
+CASE WHEN i.message_id IS NOT NULL OR s.plan_id IS NOT NULL THEN 'committed'
+ WHEN json_extract(s.envelope,'$.effect') IN ('none','committed') THEN json_extract(s.envelope,'$.effect')
+ ELSE 'unknown' END AS projectEffect,
+ CASE WHEN json_extract(s.envelope,'$.failure') IN ('target_required','view_changed','not_applied','outcome_unknown') THEN json_extract(s.envelope,'$.failure') END AS projectFailure,
 i.route,coalesce(t.input_id,i.message_id) AS inputId,coalesce(t.answer_id,a.id) AS answerId,coalesce(t.input,m.text) AS input,coalesce(t.answer,a.text) AS answer
 FROM project_run_states s JOIN project_intake i ON i.owner=s.owner AND i.id=s.intake_id
 LEFT JOIN project_consultation_turns t ON t.seq=s.seq
 LEFT JOIN project_messages m ON m.id=i.message_id
 LEFT JOIN project_messages a ON a.id=t.answer_id
 WHERE i.route!='forgotten' AND s.owner=?`;
+type Raw = State & { guard: string | null };
+function visible(db: Database, owner: string, row: Raw | null): State | null {
+	if (!row) return null;
+	const { guard, ...s } = row;
+	if (!guard) return replayable(db, owner, s) ? s : null;
+	const value = readable(db, owner, s.conversationId, guard);
+	return value ? { ...s, answer: value.text } : null;
+}
 export function state(db: Database, owner: string, id: string) {
-	return db
-		.query<State, [string, string]>(fields + " AND s.intake_id=?")
-		.get(owner, id);
+	return visible(
+		db,
+		owner,
+		db
+			.query<Raw, [string, string]>(fields + " AND s.intake_id=?")
+			.get(owner, id),
+	);
 }
 export function list(db: Database, owner: string, id: string) {
 	return db
-		.query<State, [string, string]>(
+		.query<Raw, [string, string]>(
 			fields +
 				" AND s.conversation_id=? AND s.run_id=s.intake_id ORDER BY s.seq",
 		)
-		.all(owner, id);
+		.all(owner, id)
+		.flatMap((row) => visible(db, owner, row) ?? []);
 }
 export function replayable(db: Database, owner: string, state: State) {
 	if (!state.consultationId) return true;
@@ -79,11 +102,16 @@ export function stage(
 	at: string,
 ) {
 	const { owner, intakeId, conversationId, publication, voice } = o;
+	const confirmationSeq =
+		confirmation(db, owner, conversationId, o)?.seq ?? null;
 	const prior = state(db, owner, intakeId);
 	if (prior) {
 		if (prior.digest !== digest || prior.conversationId !== conversationId)
 			throw new Error("request_conflict");
 		if (
+			prior.confirmationSeq !== confirmationSeq ||
+			prior.projectEffect !== "none" ||
+			prior.projectFailure !== "not_applied" ||
 			prior.status !== "failed" ||
 			prior.runId ||
 			prior.consultationId ||
@@ -98,7 +126,7 @@ export function stage(
 			[text, owner, intakeId],
 		);
 		db.run(
-			"UPDATE project_run_states SET status='queued',updated_at=? WHERE seq=?",
+			"UPDATE project_run_states SET status='queued',envelope=json_remove(envelope,'$.failure','$.effect'),updated_at=? WHERE seq=?",
 			[at, prior.seq],
 		);
 		return state(db, owner, intakeId)!;
@@ -113,7 +141,7 @@ export function stage(
 			intakeId,
 			conversationId,
 			publication,
-			JSON.stringify({ voice }),
+			JSON.stringify({ voice, confirmation: confirmationSeq }),
 			digest,
 			at,
 			at,
@@ -149,7 +177,7 @@ export function threads(
 ) {
 	return db
 		.query<Thread, [string, string, number]>(
-			`SELECT c.id,c.project_id AS projectId,c.request_id AS requestId,c.generation,c.revision,max(t.seq) AS last FROM project_consultations c JOIN project_consultation_turns t ON c.id=t.consultation_id WHERE c.owner=? AND c.conversation_id=? AND (c.closed=0 OR ?=1) GROUP BY c.id ORDER BY last DESC`,
+			`SELECT c.id,c.project_id AS projectId,c.request_id AS requestId,c.generation,c.revision,max(t.seq) AS last FROM project_consultations c JOIN project_consultation_turns t ON c.id=t.consultation_id WHERE c.owner=? AND c.conversation_id=? AND (c.closed=0 OR ?=1) AND json_extract(t.record,'$.guard') IS NULL GROUP BY c.id ORDER BY last DESC`,
 		)
 		.all(owner, conversationId, Number(includeClosed))
 		.filter((t) => {
@@ -201,6 +229,7 @@ export function cancel(
 	s: State,
 	at: string,
 	status = "cancelled",
+	failure?: Failure,
 ) {
 	if (s.status !== "queued" && s.status !== "running") return;
 	if (s.planId)
@@ -213,9 +242,41 @@ export function cancel(
 		[s.seq],
 	);
 	db.run(
-		"UPDATE project_run_states SET status=?,updated_at=?,generation=generation+1 WHERE (seq=? OR plan_id=?) AND status IN ('queued','running')",
-		[status, at, s.seq, s.planId],
+		"UPDATE project_run_states SET status=?,updated_at=?,generation=generation+1,envelope=json_set(envelope,'$.effect',CASE WHEN plan_id IS NOT NULL OR consultation_id IS NOT NULL THEN 'committed' ELSE 'none' END,'$.failure',CASE WHEN plan_id IS NULL AND consultation_id IS NULL THEN ? ELSE NULL END) WHERE (seq=? OR plan_id=?) AND status IN ('queued','running')",
+		[status, at, failure ?? null, s.seq, s.planId],
 	);
+}
+// Reserve the ID even if the client's original POST is still in transit.
+// The same writer serializes this with stage(). Never replace forgotten or general IDs.
+export function withdraw(
+	db: Database,
+	owner: string,
+	id: string,
+	conversationId: string,
+	at: string,
+) {
+	const prior = rows.intake(db, owner, id);
+	if (prior) {
+		const s = state(db, owner, id);
+		if (
+			!s ||
+			s.route === "general" ||
+			s.conversationId !== conversationId ||
+			!replayable(db, owner, s)
+		)
+			return null;
+		cancel(db, s, at);
+	} else {
+		db.run(
+			"INSERT INTO project_intake(owner,id,conversation_id,digest,body,route,created_at) VALUES(?,?,?,'',NULL,'project',?)",
+			[owner, id, conversationId, at],
+		);
+		db.run(
+			"INSERT INTO project_run_states(owner,intake_id,conversation_id,publication,status,generation,envelope,digest,created_at,updated_at) VALUES(?,?,?,'','cancelled',1,?,'',?,?)",
+			[owner, id, conversationId, JSON.stringify({ effect: "none" }), at, at],
+		);
+	}
+	return state(db, owner, id);
 }
 export function interrupt(db: Database, at: string) {
 	db.run(
@@ -225,7 +286,7 @@ export function interrupt(db: Database, at: string) {
 		"UPDATE project_intake SET route='project',body=NULL WHERE route='pending' AND (owner,id) IN(SELECT owner,intake_id FROM project_run_states WHERE status IN ('queued','running'))",
 	);
 	db.run(
-		"UPDATE project_run_states SET status='interrupted',updated_at=?,generation=generation+1 WHERE status IN ('queued','running')",
+		"UPDATE project_run_states SET status='interrupted',updated_at=?,generation=generation+1,envelope=json_set(envelope,'$.effect',CASE WHEN plan_id IS NOT NULL OR consultation_id IS NOT NULL THEN 'committed' ELSE 'none' END) WHERE status IN ('queued','running')",
 		[at],
 	);
 }

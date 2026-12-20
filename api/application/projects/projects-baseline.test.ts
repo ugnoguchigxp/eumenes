@@ -8,21 +8,20 @@ import {
 } from "../../domains/conversation";
 import { registerDialogue, type DialogueService } from "../../domains/dialogue";
 import { createProjects, type ProjectPlan } from "../../domains/projects";
-import { openStore } from "../../infrastructure/sqlite";
+import { projectStorageFixture } from "./storage.fixture";
 import { createApp } from "../app";
-import { migrations } from "../migrations";
 import { projectDialogue, type ProjectIntent } from "./dialogue";
 
 // The legacy binding remains available on rollback. Exercise it separately from the new consultation path.
 test("the previous intake omits a project beyond the first 30 and a ninth request and cannot continue a clarification", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "project-baseline-"));
-	const store = openStore(join(dir, "baseline.sqlite"), migrations);
+	const storage = await projectStorageFixture(join(dir, "baseline.sqlite"));
 	try {
-		const conversation = createConversationService(store);
+		const conversation = createConversationService(storage.main);
 		let clock = Date.now();
 		let plans = 0;
 		const projects = createProjects({
-			store,
+			...storage,
 			now: () => ++clock,
 			planner: {
 				verifiedInTransaction: () => true,
@@ -80,7 +79,7 @@ test("the previous intake omits a project beyond the first 30 and a ninth reques
 			versionId: current.version.id,
 		};
 		expect(
-			await store.write((db) =>
+			await storage.store.write((db) =>
 				projects.workflow.finishInTransaction(db, ref, {
 					complete: false,
 					body: "解除後の全件表示が未確認",
@@ -96,7 +95,7 @@ test("the previous intake omits a project beyond the first 30 and a ninth reques
 			"どの項目で検索しますか？",
 		);
 		const waiting = await add("日報");
-		await store.write((db) =>
+		await storage.store.write((db) =>
 			projects.workflow.questionInTransaction(db, {
 				id: crypto.randomUUID(),
 				projectId: waiting.projectId,
@@ -193,7 +192,7 @@ test("the previous intake omits a project beyond the first 30 and a ninth reques
 			phase: "ready",
 			selection: "selected",
 		};
-		const resolved = store.read((db) =>
+		const resolved = storage.store.read((db) =>
 			projects.screens.resolveInTransaction(
 				db,
 				owner,
@@ -269,7 +268,7 @@ test("the previous intake omits a project beyond the first 30 and a ninth reques
 		expect(projects.workspace(owner).active).toHaveLength(0);
 		expect(effects).toEqual([]);
 	} finally {
-		await store.close();
+		await storage.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
 });

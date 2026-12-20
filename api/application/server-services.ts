@@ -540,7 +540,7 @@ export async function buildServices(
 		liveVoice,
 		projects,
 		projectHost,
-		projectStorage:core.projectStorage,
+		projectStorage: core.projectStorage,
 		store,
 		changes,
 		unsubscribeCommits: core.unsubscribeCommits,

@@ -84,12 +84,6 @@ async function transcribe(
 }
 
 /**
- * Serializes recognition per session, while answering stays on the existing dialogue queue.
- * A transcript is ready as heard (ASR is fixed to the language chosen from settings).
- * A segment arriving before the previous one was committed (the speaker resumed after a
- * pause) continues that input.
- */
-/**
  * Makes this turn the session's pending input: the previous uncommitted input (if any)
  * followed by what was heard. Without either, the turn ends as empty.
  */
@@ -98,14 +92,9 @@ function stage(
 		turns,
 		clock,
 		protectedInput,
-		drop,
-		transcripts,
+		readText,
 	}: Pick<InputDeps, "turns" | "clock" | "protectedInput"> & {
-		drop: (id: string) => void;
-		transcripts: Map<
-			string,
-			{ text: string; timer: ReturnType<typeof setTimeout> }
-		>;
+		readText: (turn: VoiceTurn) => string | null;
 	},
 	db: Database,
 	turn: VoiceTurn,
@@ -140,9 +129,7 @@ function stage(
 		sources: [...(previousPrepared?.sources ?? []), turn.utteranceId],
 		asrRequests: [...(previousPrepared?.asrRequests ?? []), heard.requestId],
 	};
-	const before =
-		previous?.text ??
-		(previous ? transcripts.get(previous.utteranceId)?.text : undefined);
+	const before = previous && readText(previous);
 	if (previous && !before) throw new Error("voice_input_stale");
 	const text = [before, addition].filter(Boolean).join("\n");
 	// A merged input is still an utterance the dialogue accepts.
@@ -156,12 +143,6 @@ function stage(
 	}
 	saveInput(db, prepared);
 	const protect = protectedInput?.() || previous?.text === null;
-	if (protect) {
-		const timer = setTimeout(() => drop(turn.utteranceId), 1800000);
-		timer.unref?.();
-		transcripts.set(turn.utteranceId, { text, timer });
-	}
-	if (previous) drop(previous.utteranceId);
 	if (
 		!update(db, turn.utteranceId, current.revision, "input_ready", clock(), {
 			...(protect ? {} : { text }),
@@ -172,9 +153,11 @@ function stage(
 	return {
 		status: previous ? "merged" : "input_ready",
 		previousId: previous?.utteranceId,
+		protectedText: protect ? text : undefined,
 	};
 }
 
+/** Recognitions in one session are collected in order, even while earlier runs are answering. */
 export function createInputCollector({
 	protectedInput,
 	summary,
@@ -193,12 +176,15 @@ export function createInputCollector({
 		string,
 		{ text: string; timer: ReturnType<typeof setTimeout> }
 	>();
+	const readText = (turn: VoiceTurn) =>
+		turn.text ?? transcripts.get(turn.utteranceId)?.text ?? null;
 	function drop(id: string) {
 		const entry = transcripts.get(id);
 		if (entry) clearTimeout(entry.timer);
 		transcripts.delete(id);
 	}
 	const tails = new Map<string, Promise<void>>();
+	const pendingReceipts = new Map<string, Promise<VoiceTurn>>();
 	const valid = (turn: VoiceTurn, signal: AbortSignal) => {
 		signal.throwIfAborted();
 		if (sessions.get(turn.sessionId) !== turn.generation)
@@ -219,29 +205,45 @@ export function createInputCollector({
 				controller.signal,
 			);
 			valid(turn, controller.signal);
-			const { status, previousId } = await store.write((db) => {
-				valid(turn, controller.signal);
-				const current = get(db, turn.utteranceId);
-				if (current?.status !== "recognizing")
-					throw new Error("permission_revoked");
-				const owned =
-					asr.bindAnswerAuthorityInTransaction &&
-					asr.prepareAnswerAdoptionInTransaction;
-				const asrAdoption = owned?.(db, receipt.requestId, receipt);
-				if (owned ? !asrAdoption : !asr.acceptInTransaction?.(db, receipt))
-					throw new Error("permission_revoked");
-				return stage(
-					{ turns, clock, protectedInput, drop, transcripts },
-					db,
-					turn,
-					current,
-					{
-						text: receipt.value as string,
-						requestId: receipt.requestId,
-						asrAdoption: asrAdoption ?? undefined,
-					},
-				);
-			});
+			const { status, previousId } = await store
+				.write((db) => {
+					valid(turn, controller.signal);
+					const current = get(db, turn.utteranceId);
+					if (current?.status !== "recognizing")
+						throw new Error("permission_revoked");
+					const owned =
+						asr.bindAnswerAuthorityInTransaction &&
+						asr.prepareAnswerAdoptionInTransaction;
+					const asrAdoption = owned?.(db, receipt.requestId, receipt);
+					if (owned ? !asrAdoption : !asr.acceptInTransaction?.(db, receipt))
+						throw new Error("permission_revoked");
+					const staged = stage(
+						{ turns, clock, protectedInput, readText },
+						db,
+						turn,
+						current,
+						{
+							text: receipt.value as string,
+							requestId: receipt.requestId,
+							asrAdoption: asrAdoption ?? undefined,
+						},
+					);
+					// The input event is emitted by the store's synchronous commit listeners.
+					if (staged.protectedText !== undefined) {
+						const timer = setTimeout(() => drop(turn.utteranceId), 30 * 60_000);
+						timer.unref?.();
+						transcripts.set(turn.utteranceId, {
+							text: staged.protectedText,
+							timer,
+						});
+					}
+					return staged;
+				})
+				.catch((error) => {
+					drop(turn.utteranceId);
+					throw error;
+				});
+			if (previousId) drop(previousId);
 			summary.prepared(turn.utteranceId, previousId);
 			if (status === "completed") {
 				summary.finish(turn.utteranceId, status, "empty_transcript");
@@ -291,6 +293,37 @@ export function createInputCollector({
 			controller.abort();
 		}
 	}
+	async function recordResponseFailure(
+		id: string,
+		controller: AbortController,
+		error: unknown,
+	) {
+		if (controller.signal.aborted) return;
+		const reason = toErrorCode(error, "voice_failed");
+		const runId = store.read((db) => get(db, id)?.runId);
+		log.error("voice.input_response_failed", {
+			utteranceId: id,
+			runId: runId ?? undefined,
+			reason,
+		});
+		const changed = await store.write((db) => {
+			const current = get(db, id);
+			if (
+				!current ||
+				!update(db, id, current.revision, "failed", clock(), { error: reason })
+			)
+				return false;
+			if (current.runId)
+				observeSpeechFailure?.(db, {
+					runId: current.runId,
+					utteranceId: id,
+					code: reason,
+					operation: "voice.speech",
+				});
+			return true;
+		});
+		if (changed) summary.finish(id, "failed", reason);
+	}
 	return {
 		accept(
 			turn: VoiceTurn,
@@ -307,7 +340,7 @@ export function createInputCollector({
 			});
 		},
 		drop,
-		preview: (id: string) => transcripts.get(id)?.text,
+		readText,
 		clear() {
 			for (const id of transcripts.keys()) drop(id);
 		},
@@ -335,10 +368,8 @@ export function createInputCollector({
 					turn.revision !== revision
 				)
 					throw new Error("voice_input_stale");
-				if (
-					turn.status !== "input_ready" ||
-					(!turn.text && !transcripts.has(id))
-				)
+				const text = readText(turn);
+				if (turn.status !== "input_ready" || !text)
 					throw new Error("voice_input_not_ready");
 				for (const requestId of prepared.asrRequests)
 					if (!turns.validInTransaction?.(db, requestId))
@@ -354,80 +385,57 @@ export function createInputCollector({
 				return {
 					turn: {
 						...get(db, id)!,
-						text: turn.text ?? transcripts.get(id)!.text,
+						text,
 					},
 					prepared,
 					stream,
 				};
 			});
-			if (prepared) {
-				drop(id);
-				summary.committed(id, timing);
-				confirmed(turn, stream ? controller.signal : undefined);
-				controllers.set(id, controller);
-				// An image draft needs a receipt for the message link, before speech starts.
-				const linked = attachmentIds?.length
-					? Promise.withResolvers<void>()
-					: undefined;
-				const response = withLogContext(
-					{
-						debugComponents: [...speechDetails, "dialogue"],
-						utteranceId: id,
-						sessionId: turn.sessionId,
-						generation: turn.generation,
-					},
-					() =>
-						respond(
+			if (!prepared) return pendingReceipts.get(id) ?? turn;
+			drop(id);
+			summary.committed(id, timing);
+			confirmed(turn, stream ? controller.signal : undefined);
+			controllers.set(id, controller);
+			const release = () => {
+				controller.abort();
+				if (controllers.get(id) === controller) controllers.delete(id);
+			};
+			const receipt = withLogContext(
+				{
+					debugComponents: [...speechDetails, "dialogue"],
+					utteranceId: id,
+					sessionId: turn.sessionId,
+					generation: turn.generation,
+				},
+				async () => {
+					let response: Awaited<ReturnType<typeof respond>> = undefined;
+					try {
+						response = await respond(
 							turn,
-							turn.text!,
+							turn.text,
 							prepared.asrRequests,
 							controller,
 							viewing,
-							linked && attachmentIds
-								? { ids: attachmentIds, accepted: linked.resolve }
-								: undefined,
-						),
-				)
-					.catch(async (error) => {
-						if (controller.signal.aborted) return;
-						const reason = toErrorCode(error, "voice_failed");
-						const runId = store.read((db) => get(db, id)?.runId);
-						log.error("voice.input_response_failed", {
-							utteranceId: id,
-							sessionId: turn.sessionId,
-							runId: runId ?? undefined,
-							reason,
-						});
-						const changed = await store.write((db) => {
-							const current = get(db, id);
-							if (
-								!current ||
-								!update(db, id, current.revision, "failed", clock(), {
-									error: reason,
-								})
-							)
-								return false;
-							if (current.runId)
-								observeSpeechFailure?.(db, {
-									runId: current.runId,
-									utteranceId: id,
-									code: reason,
-									operation: "voice.speech",
-								});
-							return true;
-						});
-						if (changed) summary.finish(id, "failed", reason);
-					})
-					.finally(() => {
-						controller.abort();
-						if (controllers.get(id) === controller) controllers.delete(id);
-					});
-				if (linked) {
-					await Promise.race([linked.promise, response]);
+							attachmentIds,
+						);
+					} catch (error) {
+						await recordResponseFailure(id, controller, error);
+					} finally {
+						if (!response) release();
+					}
+					void response?.completion
+						.catch((error) => recordResponseFailure(id, controller, error))
+						.finally(release)
+						.catch(() => {});
 					return store.read((db) => get(db, id)) ?? turn;
-				}
+				},
+			);
+			pendingReceipts.set(id, receipt);
+			try {
+				return await receipt;
+			} finally {
+				pendingReceipts.delete(id);
 			}
-			return turn;
 		},
 	};
 }

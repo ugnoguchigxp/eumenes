@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Hono } from "hono";
 import type { DialogueService } from "..";
 import type { ConversationResourcesResponse } from "../../resources/contracts";
@@ -25,7 +26,7 @@ type RoutedIntake = {
 	get(id: string): Run | null;
 	list(conversationId: string): Run[];
 	subscribe?(id: string, listener: (p: RunProgress) => void): () => void;
-	cancel?(id: string): Promise<Run | null>;
+	cancel?(id: string, withdrawConversationId?: string): Promise<Run | null>;
 	intake?(id: string): {
 		status: string;
 		runId: string | null;
@@ -106,12 +107,11 @@ export function registerDialogue(
 		c.header("Cache-Control", "no-store");
 		return result ? c.json(result) : c.json({ error: "not_found" }, 404);
 	});
-	app.get("/api/conversations/:id/runs", (c) =>
-		c.json([
-			...service.list(c.req.param("id")),
-			...(routed?.list(c.req.param("id")) ?? []),
-		]),
-	);
+	app.get("/api/conversations/:id/runs", (c) => {
+		const id = c.req.param("id");
+		const runs = [...service.list(id), ...(routed?.list(id) ?? [])];
+		return c.json(runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+	});
 	app.get("/api/conversations/:id/resources", (c) => {
 		const id = c.req.param("id");
 		const saved = service.conversationResources(id);
@@ -145,7 +145,25 @@ export function registerDialogue(
 		return receipt ? c.json(receipt) : c.json({ error: "not_found" }, 404);
 	});
 	app.post("/api/projects/intake/:id/cancel", async (c) => {
-		const result = await routed?.cancel?.(c.req.param("id"));
+		const id = c.req.param("id");
+		let withdraw: string | undefined;
+		if (
+			c.req.raw.body !== null &&
+			c.req.header("Content-Type")?.includes("application/json") &&
+			c.req.header("Content-Length") !== "0"
+		) {
+			const parsed = await parseJsonBody(
+				c,
+				z.strictObject({
+					withdrawConversationId: publicSubmitSchema.shape.conversationId,
+				}),
+			);
+			if (!parsed.ok) return parsed.response;
+			withdraw = parsed.data.withdrawConversationId;
+			if (!z.uuid().safeParse(id).success || service.hasRequest(id))
+				return c.json({ error: "request_conflict" }, 409);
+		}
+		const result = await routed?.cancel?.(id, withdraw);
 		return result ? c.json(result) : c.json({ error: "not_found" }, 404);
 	});
 	app.post("/api/projects/attachments/preflight", async (c) => {

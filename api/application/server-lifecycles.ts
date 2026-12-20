@@ -303,7 +303,7 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		{ name: "memory_host_start", start: () => s.memoryHost.start() },
 		// Bring-up order of the resources; closed in reverse.
 		{ name: "store", close: () => s.store.close() },
-		{ name:"project_store",close:()=>s.projectStorage.close() },
+		{ name: "project_store", close: () => s.projectStorage.close() },
 		{ name: "dataset_store", close: () => s.datasetStore.close() },
 		{ name: "attitude_dataset", close: () => s.attitudeDataset.close() },
 		// After the queue whose jobs read the files (reverse order: closed later).

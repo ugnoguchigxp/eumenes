@@ -10,7 +10,7 @@ import {
 	type ProjectRunRef,
 	type ProjectTaskRef,
 } from "../../domains/development-supervision";
-import {workspaceLocks, type ProjectLock} from "../../domains/projects";
+import { workspaceLocks, type ProjectLock } from "../../domains/projects";
 import type {
 	ExecutionPort,
 	DirectoryBaseline,
@@ -52,7 +52,7 @@ export type TaskRuntime = {
 	): Promise<ClaudeObservation>;
 	inspect(
 		task: ProjectTaskRef,
-		authorized: () => boolean,
+		authorized: (request?: { id: string; tool: string }) => boolean,
 	): Promise<ClaudeObservation | null>;
 	editDigest?(task: ProjectTaskRef, path: string): string | undefined;
 	verificationBasis?(task: ProjectTaskRef): string | undefined;
@@ -134,7 +134,7 @@ function questionFromResult(
 	}
 }
 function release(db: Database, task: ProjectTaskRef) {
-	return workspaceLocks.release(db,guardOf(task));
+	return workspaceLocks.release(db, guardOf(task));
 }
 function observer({
 	store,
@@ -338,7 +338,11 @@ function projectStarter(
 				!workflow().material(db, run)
 			)
 				return false;
-			if (workspaceOccupied?.(task.workspace) || !workspaceLocks.reserve(db, guardOf(task))) return false;
+			if (
+				workspaceOccupied?.(task.workspace) ||
+				!workspaceLocks.reserve(db, guardOf(task))
+			)
+				return false;
 			return ledger.update(db, current, { state: "starting" }, now());
 		});
 		if (!claimed) return;
@@ -483,7 +487,7 @@ export function createProjectExecution({
 			const parent = ledger.byId(db, run.id);
 			const current = ledger.task(db, task.id);
 			const guard = guardOf(task);
-			const held = workspaceLocks.read(db,guard.workspaceRef);
+			const held = workspaceLocks.read(db, guard.workspaceRef);
 			return (
 				!!parent &&
 				!parent.revoked &&
@@ -494,7 +498,10 @@ export function createProjectExecution({
 				!!current &&
 				!projectTaskTerminal(current) &&
 				current.executionId === task.executionId &&
-				held?.state==="held" && held.ownerRef===guard.ownerRef && held.epoch===guard.epoch && !workspaceOccupied?.(guard.workspaceRef)
+				held?.state === "held" &&
+				held.ownerRef === guard.ownerRef &&
+				held.epoch === guard.epoch &&
+				!workspaceOccupied?.(guard.workspaceRef)
 			);
 		});
 	}

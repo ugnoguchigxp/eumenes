@@ -19,7 +19,11 @@ import { backupBeforeMigration } from "./pre-migration-backup";
 import { copyMigratedTemplate, shouldUseTestTemplate } from "./test-template";
 import { measureStoreStep } from "./timing";
 import { createTransactionWriter, type TransactionObserver } from "./tx-hooks";
-import {connectParticipant, type ParticipantJournal, type Participant} from "./participant";
+import {
+	connectParticipant,
+	type ParticipantJournal,
+	type Participant,
+} from "./participant";
 export type { ParticipantJournal, Participant } from "./participant";
 
 export type { TransactionObserver } from "./tx-hooks";
@@ -184,11 +188,8 @@ export interface SqliteStore {
 	onTransaction?(observer: TransactionObserver): () => void;
 	/** True when `db` is the active writer handle inside `store.write()`. */
 	isWriter?(db: Database): boolean;
+	participate?(owner: SqliteStore, journal: ParticipantJournal): Participant;
 	close(): Promise<void>;
-}
-
-export interface OwnedStore extends SqliteStore {
-	participate(owner: SqliteStore, journal: ParticipantJournal): Participant;
 }
 
 /** DB, WAL and SHM are owner-only. A permissive parent directory is reported, not fatal (existing installs). */
@@ -210,8 +211,10 @@ export function openStore(
 	migrations: readonly MigrationInput[],
 	options: {
 		incrementalVacuum?: boolean;
+		/** Runs under exclusive ownership before any schema change. */
+		checkExisting?(db: Database): void;
 	} = {},
-): OwnedStore {
+): SqliteStore {
 	if (filename === ":memory:")
 		throw new Error("persistent_database_path_required");
 	const requested = resolve(filename);
@@ -237,6 +240,7 @@ export function openStore(
 		}
 		const migrationWriter = new Database(canonical, { create: true });
 		writer = migrationWriter;
+		if (!newDatabase) options.checkExisting?.(migrationWriter);
 		if (
 			newDatabase &&
 			options.incrementalVacuum &&
@@ -310,7 +314,9 @@ export function openStore(
 	}
 	function notify() {
 		for (const listener of listeners.values()) {
-			try { listener(); } catch {
+			try {
+				listener();
+			} catch {
 				// Notifications cannot turn a committed write into a failure.
 			}
 		}
@@ -345,10 +351,20 @@ export function openStore(
 		participate(owner, journal) {
 			ensureReady();
 			if (participant || activeTx) throw Error("database_participant_busy");
-			participant = connectParticipant(owner, w, journal, () => {
-				ensureReady();
-				if (activeTx || w.inTransaction) throw Error("database_participant_busy");
-			}, notify, () => { blocked = true; });
+			participant = connectParticipant(
+				owner,
+				w,
+				journal,
+				() => {
+					ensureReady();
+					if (activeTx || w.inTransaction)
+						throw Error("database_participant_busy");
+				},
+				notify,
+				() => {
+					blocked = true;
+				},
+			);
 			return participant;
 		},
 		read: (operation) => {

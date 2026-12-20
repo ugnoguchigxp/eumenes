@@ -122,7 +122,9 @@ export function buildResources(deps: {
 			) as ResourceKind[],
 		adapters: [
 			...(deps.works ? [prototypeResource(deps.works)] : []),
-			...(deps.projects ? [createProjectDocumentResource(owner,deps.projects.transactions)] : []),
+			...(deps.projects
+				? [createProjectDocumentResource(owner, deps.projects.transactions)]
+				: []),
 			createImageResourceAdapter({ store }),
 			createImageVectorizationResourceAdapter(store),
 			track,

@@ -16,7 +16,7 @@ export function consultationVoice(
 	return {
 		...service,
 		submitVoice(input, subject, ids, link) {
-			if (!host.enabled())
+			if (!input.viewing?.screen)
 				return service.submitVoice(input, subject, ids, link);
 			if (
 				input.conversationId !== "main" ||

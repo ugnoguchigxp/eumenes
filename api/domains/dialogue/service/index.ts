@@ -66,7 +66,7 @@ import type {
 	WorldContextPort,
 } from "../contracts";
 import { jstSeconds } from "../../../infrastructure/jst-time";
-import { byId, interruptUnfinished, listRuns } from "../repository";
+import { byId, byRequest, interruptUnfinished, listRuns } from "../repository";
 import { createAgentSync } from "./agent-sync";
 import { sessionMessageOps } from "./session-message-ops";
 import {
@@ -505,6 +505,9 @@ export function createDialogueService({
 					(intake.state === "accepted" || intake.conversationResult)
 				);
 			});
+		},
+		hasRequest(requestId: string) {
+			return store.read((db) => !!byRequest(db, requestId));
 		},
 		list(conversationId: string) {
 			return store.read((db) => listRuns(db, conversationId));

@@ -1,3 +1,9 @@
+import { factReply } from "./consultation-output";
+import {
+	rejectionReason,
+	routeShape,
+	rejectConsultation,
+} from "../../domains/projects";
 import type { Database } from "bun:sqlite";
 import {
 	CONVERSATION_DEFAULT_PRINCIPAL as owner,
@@ -8,24 +14,82 @@ import type {
 	Run,
 	PublicSubmit,
 	RunProgress,
+	ScreenObservation,
 } from "../../domains/dialogue/contracts";
-import type {
-	Projects,
-	ConsultationGate,
-	ConsultationOrigin,
-} from "../../domains/projects";
+import type { Projects, ConsultationOrigin } from "../../domains/projects";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
 import type { projectDialogue } from "./dialogue";
+import type { consultationGate } from "./consultation-gate";
 import type { Read, WithRead } from "./consultation-reader";
 import { classifyConsultation, answerConsultation } from "./consultation-agent";
 import { PROJECTS_TOOLCHAIN_ID } from "./adapter";
+import { getLogger } from "../../infrastructure/logger";
 
+type Trace = {
+	phase:
+		"screen" | "stage" | "route" | "inspect" | "answer" | "commit" | "delivery";
+	started: number;
+	inferenceFailed?: boolean;
+	runId?: string;
+	route?: ReturnType<typeof routeShape>;
+};
+function reportFailure(id: string, error: unknown, trace: Trace) {
+	const fields = {
+		requestId: id,
+		runId: trace.runId,
+		phase: trace.phase,
+		reason:
+			trace.inferenceFailed && rejectionReason(error) === "unexpected"
+				? ("inference_unavailable" as const)
+				: rejectionReason(error),
+		durationMs: Math.round(performance.now() - trace.started),
+		...trace.route,
+	};
+	try {
+		getLogger("projects").warn("projects.consultation_failed", fields);
+	} catch {
+		/* Diagnostic output must not change a receipt. */
+	}
+	return fields;
+}
+export type ConsultationFailure = ReturnType<typeof reportFailure>;
 type State = NonNullable<ReturnType<Projects["consultations"]["state"]>>;
+type Origin = ConsultationOrigin & { screen: ScreenObservation };
+function outcome(s: State) {
+	return {
+		projectEffect: s.projectEffect,
+		...(s.projectFailure && s.projectEffect === "none"
+			? { projectFailure: s.projectFailure }
+			: s.status === "failed" && s.projectEffect === "unknown"
+				? { projectFailure: "outcome_unknown" as const }
+				: {}),
+	};
+}
+function publicFailure(error: unknown) {
+	switch (rejectionReason(error)) {
+		case "thread_missing":
+		case "thread_mismatch":
+		case "target_ambiguous":
+		case "multiple_threads":
+		case "duplicate_target":
+			return "target_required";
+		case "confirmation_changed":
+		case "screen_expired":
+		case "order_changed":
+		case "presentation_changed":
+		case "version_changed":
+		case "publication_changed":
+			return "view_changed";
+		default:
+			return "not_applied";
+	}
+}
 function projectRun(s: State): Run {
 	const display = s.presentation ? JSON.parse(s.presentation) : null;
 	return {
 		projectIntake: true,
+		...outcome(s),
 		id: s.id,
 		requestId: s.id,
 		conversationId: s.conversationId,
@@ -74,13 +138,6 @@ function attachmentDigest(input: PublicSubmit) {
 	const { text, requestId, conversationId, viewing, addressee } = input;
 	return fingerprint({ text, requestId, conversationId, viewing, addressee });
 }
-const bypass = (input: PublicSubmit) =>
-	!input.text ||
-	!!(input.toolchainId && input.toolchainId !== PROJECTS_TOOLCHAIN_ID) ||
-	!!(
-		input.addressee &&
-		("screen" in input.addressee || input.addressee.sessionId)
-	);
 // Stay inside the HTTP idle timeout, leaving room for the receipt transaction.
 const routingMs = 55_000;
 const unavailable = () => new Error("project_intent_unavailable");
@@ -123,72 +180,131 @@ function projectDisplay(
 	return view;
 }
 
-export function createConsultationDialogue(
+function consultationAttachments(
 	store: SqliteStore,
-	projects: Projects,
-	legacy: ReturnType<typeof projectDialogue>,
-	gate: ConsultationGate,
+	c: Projects["consultations"],
+	gate: ReturnType<typeof consultationGate>,
 	withRead: WithRead,
-	wake: () => void,
-	main: SqliteStore,
 ) {
-	const c = projects.consultations;
-	function write<T>(voice:Voice|undefined,action:(project:Database,core:Database)=>T) {
-		return voice?main.write(db=>action(projects.transactions.writer(db),db)):store.write(db=>action(db,db));
-	}
-	const inflight = new Map<
-		string,
-		{ digest: string; promise: Promise<Run>; controller: AbortController }
-	>();
-	const conversations = new Map<string, Promise<void>>();
 	const preflighted = new Map<
 		string,
 		{ fingerprint: string; publication: string; expires: number }
 	>();
-	const plans = new Map<string, AbortController>();
-	const enabled = () => store.read((db) => gate.publication(db));
-	const get = (id: string) => {
-		const s = c.state(owner, id);
-		return s ? (s.runId === s.id ? projectRun(s) : null) : legacy.get(id);
+	return {
+		async preflight(input: PublicSubmit) {
+			const shown = gate.forInput(input);
+			if (!shown?.publication) return true;
+			const { publication, screen } = shown;
+			const o = {
+				owner,
+				publication,
+				conversationId: input.conversationId,
+				intakeId: input.requestId,
+				screen,
+			};
+			const route = await withRead((read) =>
+				classifyConsultation(
+					read,
+					input.text,
+					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
+					store.read((db) => c.candidates(db, o, gate)),
+					AbortSignal.timeout(routingMs),
+				),
+			);
+			gate.requireOpen(input.conversationId, screen);
+			for (const [id, entry] of preflighted)
+				if (Date.now() >= entry.expires) preflighted.delete(id);
+			if (route.route === "ordinary")
+				preflighted.set(input.requestId, {
+					fingerprint: attachmentDigest(input),
+					publication,
+					expires: Date.now() + 90000,
+				});
+			return route.route === "ordinary";
+		},
+		takePreflight(input: PublicSubmit, publication: string) {
+			const allowed = preflighted.get(input.requestId);
+			preflighted.delete(input.requestId);
+			return !!(
+				allowed &&
+				allowed.expires > Date.now() &&
+				allowed.publication === publication &&
+				allowed.fingerprint === attachmentDigest(input) &&
+				(input.attachmentIds?.length || input.fileIds?.length)
+			);
+		},
 	};
-	async function process(
+}
+
+type ActivePlans = Map<
+	string,
+	{ controller: AbortController; finished: Promise<void> }
+>;
+function consultationProcessor(
+	store: SqliteStore,
+	projects: Projects,
+	gate: ReturnType<typeof consultationGate>,
+	main: SqliteStore,
+	wake: () => void,
+	takePreflight: ReturnType<typeof consultationAttachments>["takePreflight"],
+	plans: ActivePlans,
+) {
+	const c = projects.consultations;
+	function write<T>(
+		voice: Voice | undefined,
+		action: (project: Database, core: Database) => T,
+	) {
+		return voice
+			? main.write((db) => action(projects.transactions.writer(db), db))
+			: store.write((db) => action(db, db));
+	}
+	return async function process(
 		input: PublicSubmit,
-		o: ConsultationOrigin,
+		o: Origin,
 		ordinary: DialogueService["submit"],
 		voice: Voice | undefined,
 		controller: AbortController,
 		accept: (run: Run) => void,
 		read: Read,
+		trace: Trace,
 	) {
+		const requireOpen = () => gate.requireOpen(o.conversationId, o.screen);
+		const readOnScreen: Read = async (...args) => {
+			requireOpen();
+			try {
+				return await read(...args);
+			} catch (error) {
+				trace.inferenceFailed = true;
+				throw error;
+			}
+		};
+		requireOpen();
 		const id = input.requestId;
-		const candidates = store.read((db) => c.candidates(db, o, gate));
-		const allowed = preflighted.get(id);
-		preflighted.delete(id);
-		const route =
-			allowed &&
-			allowed.expires > Date.now() &&
-			allowed.publication === o.publication &&
-			allowed.fingerprint === attachmentDigest(input) &&
-			(input.attachmentIds?.length || input.fileIds?.length)
-				? {
-						route: "ordinary" as const,
-						consultation: "new" as const,
-						targetRefs: [],
-					}
-				: await classifyConsultation(
-						read,
-						input.text,
-						input.toolchainId === PROJECTS_TOOLCHAIN_ID,
-						candidates,
-						AbortSignal.any([
-							controller.signal,
-							AbortSignal.timeout(routingMs),
-						]),
-					);
-		if (route.route === "ordinary") {
+		trace.phase = "route";
+		const preflight = takePreflight(input, o.publication);
+		const candidates = preflight
+			? []
+			: store.read((db) => c.candidates(db, o, gate));
+		trace.route = routeShape(candidates);
+		const route = preflight
+			? null
+			: await classifyConsultation(
+					readOnScreen,
+					input.text,
+					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
+					candidates,
+					AbortSignal.any([controller.signal, AbortSignal.timeout(routingMs)]),
+					(r) => {
+						trace.route = routeShape(candidates, r);
+					},
+				);
+		if (!route || route.route === "ordinary") {
 			const run = await ordinary(
 				input,
-				(db) => c.general(projects.transactions.writer(db), o, gate),
+				(db) => {
+					requireOpen();
+					c.general(projects.transactions.writer(db), o, gate);
+				},
 				(db, run) => c.generalRun(projects.transactions.writer(db), o, run.id),
 			);
 			accept(run);
@@ -196,7 +312,9 @@ export function createConsultationDialogue(
 		}
 		if (input.attachmentIds?.length || input.fileIds?.length)
 			throw new Error("project_attachment_unavailable");
-		const snapshot = await write(voice,(db,core) => {
+		trace.phase = "inspect";
+		const snapshot = await write(voice, (db, core) => {
+			requireOpen();
 			voice?.valid(core);
 			c.start(db, o);
 			const captured = gate.invoke(db, o, "projects.consult", () =>
@@ -205,91 +323,170 @@ export function createConsultationDialogue(
 			if (voice) voice.link(core, projectRun(captured.state));
 			return captured;
 		});
+		trace.runId = id;
+		trace.phase = "answer";
 		accept(projectRun(snapshot.state));
 		const signal = AbortSignal.any([
 			controller.signal,
 			AbortSignal.timeout(120000),
 		]);
-		const result = await answerConsultation(
-			read,
-			snapshot.data,
-			(ref) =>
-				store.read((db) =>
-					gate.invoke(db, o, "projects.consult", () => {
-						const latest = c.inspect(db, o, gate, route);
-						if (latest.stamp !== snapshot.stamp) throw unavailable();
-						return (
-							latest.documents.find((x) => x.ref === ref) ??
-							(() => {
-								throw unavailable();
-							})()
+		const result = snapshot.control
+			? factReply(snapshot.control.text, snapshot.control.kind === "clarify")
+			: await answerConsultation(
+					readOnScreen,
+					snapshot.data,
+					(ref) => {
+						requireOpen();
+						return store.read((db) =>
+							gate.invoke(db, o, "projects.consult", () => {
+								const latest = c.inspect(db, o, gate, route);
+								if (latest.stamp !== snapshot.stamp)
+									rejectConsultation(
+										"basis_changed",
+										"project_intent_unavailable",
+									);
+								return (
+									latest.documents.find((x) => x.ref === ref) ??
+									(() => {
+										throw unavailable();
+									})()
+								);
+							}),
 						);
-					}),
-				),
-			signal,
-			!!voice,
-		);
-		const committed = await write(voice,(db,core) => {
+					},
+					signal,
+					!!voice,
+				);
+		trace.phase = "commit";
+		const committed = await write(voice, (db, core) => {
 			signal.throwIfAborted();
+			requireOpen();
 			voice?.acceptAnswer(core, projectRun(snapshot.state));
-			return c.commit(db, o, gate, route, snapshot.stamp, result);
+			return c.commit(db, o, gate, route, snapshot, result);
 		});
+		trace.phase = "delivery";
 		if (committed.wake) wake();
 		if (committed.ticket) {
-			plans.set(id, controller);
-			void c
+			const finished = c
 				.launch(
 					o,
 					gate,
 					committed.ticket,
 					AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]),
 				)
+				.catch((error) => {
+					reportFailure(id, error, trace);
+				})
 				.finally(() => plans.delete(id));
+			plans.set(id, { controller, finished });
 		}
-	}
-	function submit(
+	};
+}
+export function createConsultationDialogue(
+	store: SqliteStore,
+	projects: Projects,
+	legacy: ReturnType<typeof projectDialogue>,
+	gate: ReturnType<typeof consultationGate>,
+	withRead: WithRead,
+	wake: () => void,
+	main: SqliteStore,
+	onFailure?: (failure: ConsultationFailure) => void,
+) {
+	const c = projects.consultations;
+	const inflight = new Map<
+		string,
+		{ digest: string; promise: Promise<Run>; controller: AbortController }
+	>();
+	const conversations = new Map<string, Promise<void>>();
+	const { preflight, takePreflight } = consultationAttachments(
+		store,
+		c,
+		gate,
+		withRead,
+	);
+	const plans = new Map<
+		string,
+		{ controller: AbortController; finished: Promise<void> }
+	>();
+	const enabled = gate.publication;
+	const get = (id: string) => {
+		const s = c.state(owner, id);
+		return s ? (s.runId === s.id ? projectRun(s) : null) : legacy.get(id);
+	};
+	const process = consultationProcessor(
+		store,
+		projects,
+		gate,
+		main,
+		wake,
+		takePreflight,
+		plans,
+	);
+	async function submit(
 		input: PublicSubmit,
 		ordinary: DialogueService["submit"],
 		voice?: Voice,
 	): Promise<Run> {
 		const { requestId: id, conversationId } = input;
-		const publication = enabled();
 		const prior = c.state(owner, id);
-		if (!prior && (!publication || bypass(input)))
-			return voice || bypass(input)
-				? ordinary(input)
-				: legacy.submit(input, ordinary);
-		const digest = fingerprint(input);
 		const current = inflight.get(id);
-		if (
-			(current && current.digest !== digest) ||
-			(prior && prior.digest !== digest)
-		)
-			return Promise.reject(new Error("request_conflict"));
+		const recorded = current ?? prior;
+		if (recorded && recorded.digest !== fingerprint(input))
+			throw new Error("request_conflict");
 		if (current) return current.promise;
 		if (prior) {
 			if (prior.route === "general") return ordinary(input);
-			if (prior.runId)
-				return c.replayable(owner, prior)
-					? Promise.resolve(projectRun(prior))
-					: Promise.reject(unavailable());
+			if (prior.runId) {
+				if (!c.replayable(owner, prior)) throw unavailable();
+				return projectRun(prior);
+			}
 			if (
 				prior.status !== "failed" ||
-				prior.publication !== publication ||
 				voice ||
 				prior.voice ||
 				prior.consultationId
 			)
-				return Promise.reject(unavailable());
+				throw unavailable();
 		}
-		if (!publication) return Promise.reject(unavailable());
-		const o: ConsultationOrigin = {
+		const trace: Trace = { phase: "screen", started: performance.now() };
+		const report = (error: unknown) => {
+			const failure = reportFailure(id, error, trace);
+			try {
+				onFailure?.(failure);
+			} catch {
+				/* Best effort only. */
+			}
+		};
+		let shown;
+		try {
+			shown = gate.forInput(input);
+		} catch (e) {
+			report(e);
+			throw e;
+		}
+		trace.phase = "stage";
+		if (!shown) {
+			if (prior) throw unavailable();
+			// Receipts created before consultations can still reserve this request ID.
+			if (c.hasPrivateIntake(owner, id)) throw new Error("request_conflict");
+			return ordinary(input);
+		}
+		const { publication, screen } = shown;
+		if (prior && prior.publication !== publication) throw unavailable();
+		if (!publication)
+			return voice
+				? ordinary(input)
+				: legacy.submit(input, ordinary, () =>
+						gate.requireOpen(conversationId, screen),
+					);
+		const digest = prior?.digest ?? fingerprint(input);
+		const o: Origin = {
 			owner,
 			conversationId,
 			intakeId: id,
 			generation: prior?.generation,
 			publication,
-			screen: input.viewing?.screen ?? undefined,
+			screen,
 			voice: voice?.utteranceId,
 		};
 		const controller = new AbortController();
@@ -297,21 +494,26 @@ export function createConsultationDialogue(
 		inflight.set(id, { digest, promise, controller });
 		const previous = conversations.get(conversationId);
 		const stage = store.write((db) => {
-			if(voice)main.read(voice.valid);
+			gate.requireOpen(conversationId, screen);
+			if (voice) main.read(voice.valid);
 			return c.stage(db, o, input.text, digest);
 		});
 		const done = Promise.all([stage, previous])
 			.then(() =>
 				withRead((read) =>
-					process(input, o, ordinary, voice, controller, resolve, read),
+					process(input, o, ordinary, voice, controller, resolve, read, trace),
 				),
 			)
 			.catch(async (error) => {
-				await c.cancel(owner, id, "failed").catch(() => {});
+				report(error);
+				await c
+					.cancel(owner, id, "failed", publicFailure(error), o.generation ?? 0)
+					.catch(() => {});
 				reject(
 					error instanceof Error &&
 						[
 							"project_attachment_unavailable",
+							"project_revision_changed",
 							"request_conflict",
 							"voice_turn_inactive",
 							"permission_revoked",
@@ -342,11 +544,18 @@ export function createConsultationDialogue(
 		send();
 		return stop;
 	}
-	async function cancel(id: string) {
-		const s = await c.cancel(owner, id);
+	async function cancel(id: string, withdrawConversationId?: string) {
+		const s = await c.cancel(
+			owner,
+			id,
+			"cancelled",
+			undefined,
+			undefined,
+			withdrawConversationId,
+		);
 		if (!s) return null;
 		inflight.get(id)?.controller.abort();
-		plans.get(id)?.abort();
+		plans.get(id)?.controller.abort();
 		return projectRun(s);
 	}
 	const display = (value: Conversation) => projectDisplay(legacy, c, value);
@@ -360,7 +569,9 @@ export function createConsultationDialogue(
 		recover: c.recover,
 		answer: (id: string) => c.state(owner, id)?.answer ?? null,
 		heard: (db: Database, id: string, full: boolean) =>
-			c.state(owner,id)?.voice ? c.heard(projects.transactions.writer(db), owner, id, full) : false,
+			c.state(owner, id)?.voice
+				? c.heard(projects.transactions.writer(db), owner, id, full)
+				: false,
 		intake(id: string) {
 			const s = c.state(owner, id);
 			return s
@@ -369,38 +580,11 @@ export function createConsultationDialogue(
 						runId: s.runId,
 						conversationId: s.conversationId,
 						planId: s.planId,
+						...outcome(s),
 					}
 				: null;
 		},
-		async preflight(input: PublicSubmit) {
-			const publication = enabled();
-			if (!publication || bypass(input)) return true;
-			const o = {
-				owner,
-				publication,
-				conversationId: input.conversationId,
-				intakeId: input.requestId,
-				screen: input.viewing?.screen ?? undefined,
-			};
-			const route = await withRead((read) =>
-				classifyConsultation(
-					read,
-					input.text,
-					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
-					store.read((db) => c.candidates(db, o, gate)),
-					AbortSignal.timeout(routingMs),
-				),
-			);
-			for (const [id, entry] of preflighted)
-				if (Date.now() >= entry.expires) preflighted.delete(id);
-			if (route.route === "ordinary")
-				preflighted.set(input.requestId, {
-					fingerprint: attachmentDigest(input),
-					publication,
-					expires: Date.now() + 90000,
-				});
-			return route.route === "ordinary";
-		},
+		preflight,
 		list(id: string) {
 			const saved = c.list(owner, id);
 			const ids = new Set(saved.map((s) => s.id));
@@ -421,8 +605,11 @@ export function createConsultationDialogue(
 		},
 		async close() {
 			for (const entry of inflight.values()) entry.controller.abort();
-			for (const controller of plans.values()) controller.abort();
+			for (const task of plans.values()) task.controller.abort();
 			await Promise.allSettled(conversations.values());
+			await Promise.allSettled(
+				Array.from(plans.values(), (task) => task.finished),
+			);
 		},
 	};
 }

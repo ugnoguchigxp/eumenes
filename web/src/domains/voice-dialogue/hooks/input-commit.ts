@@ -4,11 +4,12 @@ import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contra
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import type { VoiceIssue } from "./index";
 import { queryRoots } from "../../../queryKeys";
+import { invalidateDialogueViews } from "../../dialogue";
 import { isCurrent, type VoiceMachine } from "./machine";
 import type { InputLedger } from "./input-timing";
 
 export type VoiceDraft = {
-	viewing: () => RunViewing | undefined;
+	viewing: () => RunViewing | undefined | Promise<RunViewing | undefined>;
 	busy: boolean;
 	rejected?: string;
 	sendImages?: (
@@ -47,10 +48,11 @@ export async function commitIdleInput(
 	};
 	// Capture the screen and timing when the transcript appears, before any upload.
 	const timing = inputs.shown(id);
-	const viewing = draft?.viewing();
+	const shown = draft?.viewing();
 	const commit = async (ids?: string[]) => {
+		const viewing = await shown;
 		// A new segment, edit or stopped microphone may have superseded this draft.
-		if (ids && (!current() || !idle() || machine.get().session?.pending)) {
+		if (!current() || !idle() || machine.get().session?.pending) {
 			inputs.committing.delete(id);
 			return;
 		}
@@ -69,7 +71,7 @@ export async function commitIdleInput(
 			? draft.sendImages(commit, undefined, undefined, async () => ({
 					requestId: id,
 					text: value.text ?? " ",
-					viewing,
+					viewing: await shown,
 				}))
 			: commit());
 		if (!accepted || !current()) return;
@@ -81,6 +83,7 @@ export async function commitIdleInput(
 			(old: VoiceTurn | undefined) =>
 				old && old.revision > accepted.revision ? old : accepted,
 		);
+		if (accepted.runId) invalidateDialogueViews(cache, client.identity, "main");
 	} catch (e) {
 		// A segment that arrived meanwhile continues this input; it is sent with that one.
 		if (e instanceof Error && e.message === "voice_input_stale") return;

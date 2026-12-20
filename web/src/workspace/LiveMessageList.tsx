@@ -10,12 +10,14 @@ import { useRunProgress } from "../domains/dialogue";
 export const LiveMessageList = memo(function LiveMessageList({
 	client,
 	activeRunId,
+	awaitingInput,
 	announcement,
 	followLatestIfPinned,
 	...list
 }: Omit<ComponentProps<typeof MessageList>, "streaming"> & {
 	client: EumenesClient;
 	activeRunId: string | undefined;
+	awaitingInput?: boolean;
 	announcement?: string | null;
 	followLatestIfPinned: () => void;
 }) {
@@ -31,6 +33,7 @@ export const LiveMessageList = memo(function LiveMessageList({
 	);
 	const messageCount = list.conversation?.messages.length ?? 0;
 	const lastThought = list.thoughts?.at(-1)?.id;
+	const visibleText = adopted || awaitingInput ? "" : streaming;
 	useEffect(() => {
 		followLatestIfPinned();
 	}, [
@@ -38,14 +41,8 @@ export const LiveMessageList = memo(function LiveMessageList({
 		lastThought,
 		activeRunId,
 		announcement,
-		streaming,
+		visibleText,
 		followLatestIfPinned,
 	]);
-	return (
-		<MessageList
-			client={client}
-			streaming={adopted ? "" : streaming}
-			{...list}
-		/>
-	);
+	return <MessageList client={client} streaming={visibleText} {...list} />;
 });

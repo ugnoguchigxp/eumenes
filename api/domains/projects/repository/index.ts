@@ -1,3 +1,4 @@
+import { forgetLinkedTurns } from "./consultation-links";
 import type { Database } from "bun:sqlite";
 import { requestState } from "./sources";
 import type {
@@ -453,6 +454,7 @@ export function insertApproval(
 	);
 }
 export function eraseProject(db: Database, id: string) {
+	forgetLinkedTurns(db, id);
 	db.run(
 		`DELETE FROM project_turn_actions WHERE (owner,intake_id) IN
 		(SELECT owner,id FROM project_intake WHERE project_id=? OR requested_project_id=?)`,

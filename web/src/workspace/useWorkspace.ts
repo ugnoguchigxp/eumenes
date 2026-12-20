@@ -1,3 +1,4 @@
+import { useProjectRunRefresh } from "../domains/projects/run-refresh";
 import { confirmReport } from "../domains/conversation";
 import { useVoiceSettingsRevocation } from "./useVoiceSettingsRevocation";
 import { useConversationScroll } from "./useConversationScroll";
@@ -14,6 +15,7 @@ import { useRecognitionArtifacts } from "../domains/object-recognition";
 import { useRecognitionChatInbox } from "../domains/object-recognition/chat-inbox";
 import type { RunViewing } from "../../../api/domains/dialogue/contracts";
 import { useCurrentViewing } from "./useCurrentViewing";
+import { confirmedViewing } from "./useScreenReporter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -156,6 +158,7 @@ export function useWorkspace({
 		retry: false,
 	});
 	const runs = useRuns(client, "main");
+	useProjectRunRefresh(client.identity, runs.data);
 	const watchTimerRun = useTimerArtifacts(client, openTimer, runs.data);
 	const submit = useSubmit(client, "main");
 	const cancel = useCancel(client, "main");
@@ -173,7 +176,7 @@ export function useWorkspace({
 		screenId,
 		() => interruptReading.current(),
 		{
-			viewing: () => viewingNow.current(),
+			viewing: () => confirmedViewing(viewingNow.current()),
 			busy: attachments.busy || submit.isPending,
 			...attachments.voiceDraft,
 		},

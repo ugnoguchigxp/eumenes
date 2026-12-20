@@ -20,6 +20,9 @@ import { createCompanion, type AvatarGait } from "./gait";
 import { createLocomotion } from "./locomotion";
 import { createMouthMotion } from "./mouth";
 export { createLabStage } from "./lab-stage";
+export { createFlightStage } from "./flight-stage";
+export { maidInstance } from "./flight-rig";
+export { projectionFrame } from "./flight-view";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
 // metadata, never the text of a conversation, to choose a gesture.

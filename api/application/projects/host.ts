@@ -16,6 +16,8 @@ import { createProjectExecution } from "./execution";
 import { projectModels, type ProjectControl } from "./models";
 import { projectRunners } from "./runner";
 import { projectFolderHost } from "./folders";
+import { dirname } from "node:path";
+import { limitTrialWork } from "./first-edit-trial";
 
 export function createProjectHost(
 	config: Config,
@@ -24,7 +26,7 @@ export function createProjectHost(
 	conversation: ConversationService,
 	capabilities: () => Capabilities | null,
 ) {
-	const {main,store,transactions,workspaceOccupied}=storage;
+	const { main, store, transactions, workspaceOccupied } = storage;
 	const output = createProjectOutput();
 	const folderHost = projectFolderHost(config, process.cwd());
 	const runners = projectRunners(
@@ -40,7 +42,13 @@ export function createProjectHost(
 		store,
 		workspaceOccupied,
 		projects: () => projects,
-		runtime: runners.runtime,
+		runtime: limitTrialWork(
+			runners.runtime,
+			store,
+			dirname(config.dbPath),
+			(ref, id) =>
+				projects.folders.resolve(CONVERSATION_DEFAULT_PRINCIPAL, ref, id),
+		),
 		dropOutput: output.drop,
 	});
 	const projects: ReturnType<typeof createProjects> = createProjects({
@@ -61,8 +69,12 @@ export function createProjectHost(
 		},
 	);
 	let screens: DialogueService["screenOf"] | undefined;
-	const gate = consultationGate(projects, capabilities, (cid, sid) =>
-		screens?.(cid, sid), main);
+	const gate = consultationGate(
+		projects,
+		capabilities,
+		(cid, sid) => screens?.(cid, sid),
+		main,
+	);
 	const dialogue = createConsultationDialogue(
 		store,
 		projects,

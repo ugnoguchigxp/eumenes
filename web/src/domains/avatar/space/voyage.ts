@@ -1,3 +1,4 @@
+import { flightFrame } from "./flight";
 import { createRandom } from "../backdrop-gl";
 import { DEBRIS_COUNT, DEBRIS_STRIDE, strew } from "./debris";
 import { createSystem, type StarSystem, type World } from "./systems";
@@ -138,6 +139,9 @@ export function createVoyage(seed = 3) {
 		frame.streak = frame.warp * frame.warp * streakLength;
 	}
 	return {
+		get flight() {
+			return flightFrame(frame, phase, since, left, jump);
+		},
 		/**
 		 * Sets off for the next system at the next step, if the viewer is coasting. `through`: how
 		 * many seconds the tunnel is to last, for a caller that must know; else the voyage decides.

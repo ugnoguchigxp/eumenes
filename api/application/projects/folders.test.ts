@@ -13,9 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProjects, registerProjects } from "../../domains/projects";
-import { openStore } from "../../infrastructure/sqlite";
+import { projectStorageFixture } from "./storage.fixture";
 import { createApp } from "../app";
-import { migrations } from "../migrations";
 import { projectFolderHost } from "./folders";
 import { directoryBaselineDigest } from "../../domains/projects";
 import { claudeInputDigest } from "../../domains/coding";
@@ -31,13 +30,13 @@ test("an empty folder can be registered and a later file must match approved edi
 	const dbPath = join(temporary, "data", "state.sqlite");
 	mkdirSync(root);
 	mkdirSync(join(temporary, "data"));
-	const store = openStore(dbPath, migrations);
+	const storage = await projectStorageFixture(dbPath);
 	try {
 		const owner = "owner";
 		const signal = AbortSignal.timeout(5000);
 		const folderHost = projectFolderHost({ dbPath, env: {} }, process.cwd());
 		const service = createProjects({
-			store,
+			...storage,
 			folderHost,
 			planner: {
 				verifiedInTransaction: () => true,
@@ -79,7 +78,7 @@ test("an empty folder can be registered and a later file must match approved edi
 			{ folderId: folder.id },
 		);
 		const { version } = await service.plan(owner, projectId, requestId, signal);
-		const baseline = store.read((db) =>
+		const baseline = storage.store.read((db) =>
 			service.workflow.directoryBaseline(db, projectId, version.id),
 		);
 		const registeredRoot = folder.root;
@@ -110,7 +109,7 @@ test("an empty folder can be registered and a later file must match approved edi
 		mkdirSync(root);
 		expect(service.workspace(owner).folders[0]?.available).toBe(false);
 	} finally {
-		await store.close();
+		await storage.close();
 		rmSync(temporary, { recursive: true, force: true });
 	}
 });
@@ -161,11 +160,11 @@ test("folder registration binds a canonical external repository and survives app
 		expect(() => folderHost.inspect(process.cwd())).toThrow(
 			"project_folder_invalid",
 		);
-		const store = openStore(dbPath, migrations);
+		const storage = await projectStorageFixture(dbPath);
 		const prepared: Array<string | undefined> = [];
 		const create = () =>
 			createProjects({
-				store,
+				...storage,
 				folderHost,
 				planner: {
 					verifiedInTransaction: () => true,
@@ -309,7 +308,7 @@ test("folder registration binds a canonical external repository and survives app
 				"value = 1",
 			);
 		} finally {
-			await store.close();
+			await storage.close();
 		}
 	} finally {
 		rmSync(workspace, { recursive: true, force: true });
