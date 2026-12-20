@@ -435,7 +435,21 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await sky(page, "charge");
 		await expect(page.locator(models)).toHaveCSS("opacity", "0");
 		await page.waitForTimeout(1300);
-		const tunnel = await sky(page, "tunnel");
+		// Its streaks keep moving, so one picture of it is bluer or less blue by several steps:
+		// three pictures while it is full, taken one after another, are judged together.
+		const pictures = [
+			await sky(page, "tunnel"),
+			await sky(page, "tunnel-2"),
+			await sky(page, "tunnel-3"),
+		];
+		const mean = (channel: "red" | "blue") =>
+			pictures.reduce((sum, picture) => sum + picture[channel], 0) /
+			pictures.length;
+		const tunnel = {
+			red: mean("red"),
+			blue: mean("blue"),
+			white: Math.max(...pictures.map((picture) => picture.white)),
+		};
 		expect(tunnel.blue).toBeGreaterThan(tunnel.red + 25);
 		expect(tunnel.blue).toBeGreaterThan(coasting.blue + 50);
 		expect(tunnel.white).toBeLessThan(0.002);
