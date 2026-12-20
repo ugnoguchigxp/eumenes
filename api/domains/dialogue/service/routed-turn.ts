@@ -148,7 +148,7 @@ export async function runConversationTurn(
 	return {
 		text: turn.said().trim(),
 		...(work?.screenOnly ? { screenOnly: true } : {}),
-		...(work?.artifactOpen ? { artifactOpen: work.artifactOpen } : {}),
+		...(work?.artifactRequest ? { artifactRequest: work.artifactRequest } : {}),
 		...(work?.operationApplied === undefined
 			? {}
 			: { operationApplied: work.operationApplied }),

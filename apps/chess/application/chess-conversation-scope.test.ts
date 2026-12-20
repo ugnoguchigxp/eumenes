@@ -214,7 +214,7 @@ test("closing the screen cancels queued chess notices before generation", async 
 	}
 });
 
-test("checkmate records long-term memory once and closing collapses detailed session history into one outcome line", async () => {
+test("checkmate stays in the game after replay and restart, outside memory and subsequent conversation", async () => {
 	// Minimal mate-in-1: White K on f6, White Q on g6, Black K on h8. g6g7 is Qg7#.
 	const mateBoard = [
 		".......k",
@@ -278,7 +278,7 @@ test("checkmate records long-term memory once and closing collapses detailed ses
 			(await h.dialogue.waitForTerminal(askRun.id, { timeoutMs: 5000 }))
 				?.status,
 		).toBe("completed");
-		// User plays Qg7# on the open screen -> records memory + session outcome.
+		// User plays Qg7# on the open screen -> records only the last result in the app.
 		const move = await screenAction(
 			h,
 			"move",
@@ -290,21 +290,24 @@ test("checkmate records long-term memory once and closing collapses detailed ses
 			h.dialogue.list("main").filter((run) => run.sourceKind === "notice");
 		await waitFor(() => notices()[0]?.status === "completed");
 		const memory = h.memory!;
-		expect(memory.list()).toMatchObject([
-			{
-				text: "チェスの対局結果 利用者の勝ち（チェックメイト）",
-				sourceMessageIds: [],
-				evidence: [{ source: { namespace: "chess", kind: "result" } }],
-			},
-		]);
-		// Idempotent replay & preserved after starting a new game.
+		const latest = () =>
+			h.store.read((db) =>
+				h.routing.latestScreenResultInTransaction?.(
+					db,
+					screen.artifactRevisionId,
+				),
+			);
+		expect(memory.list()).toEqual([]);
+		expect(latest()).toBe("チェスの対局結果 利用者の勝ち（チェックメイト）");
+		// Replaying a move and starting another game preserve the last completed result.
 		expect((await move.send()).status).toBe("accepted");
 		const next = await screenAction(h, "start", {
 			expectedRevision: "2",
 			userColor: "white",
 		});
 		expect((await next.send()).status).toBe("accepted");
-		expect(memory.list()).toHaveLength(1);
+		expect(memory.list()).toHaveLength(0);
+		expect(latest()).toBe("チェスの対局結果 利用者の勝ち（チェックメイト）");
 		expect(
 			memory.recall({
 				text: "チェスの対局結果",
@@ -313,12 +316,7 @@ test("checkmate records long-term memory once and closing collapses detailed ses
 				limit: 5,
 				minScore: 0,
 			})?.items,
-		).toMatchObject([
-			{
-				text: "チェスの対局結果 利用者の勝ち（チェックメイト）",
-				source: "observed",
-			},
-		]);
+		).toEqual([]);
 		// Close the chess screen and send a normal follow-up turn.
 		expect(
 			h.dialogue.reportScreen("main", {
@@ -344,8 +342,9 @@ test("checkmate records long-term memory once and closing collapses detailed ses
 			content: string;
 		}>;
 		const history = JSON.stringify(parsed.slice(1, -1));
-		expect(history).toContain(
-			"（画面「チェス」で対局した。チェスの対局結果 利用者の勝ち（チェックメイト））",
+		expect(history).not.toContain("チェスの対局結果");
+		expect(prompt).not.toContain(
+			"チェスの対局結果 利用者の勝ち（チェックメイト）",
 		);
 		expect(history).not.toContain("今どうなってる？");
 		expect(prompt).not.toContain("チェスの盤面（保存済みの対局");

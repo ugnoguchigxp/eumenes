@@ -592,7 +592,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 		// The passenger's own time and weather: night chosen at noon turns the window dark over a
 		// few seconds, and back to the clock's own light from the panel.
 		const controls = page.getByRole("button", {
-			name: "車窓の時刻・季節・天候",
+			name: "車窓の時刻・季節・天候・景色",
 		});
 		await controls.click();
 		await page.screenshot({
@@ -607,6 +607,17 @@ test("the train window is a theme of its own: a town passing under the local sky
 		expect(chosen.red + chosen.green + chosen.blue).toBeLessThan(
 			(noon.red + noon.green + noon.blue) * 0.65,
 		);
+		await page.getByRole("radio", { name: "山", exact: true }).check();
+		await page.waitForTimeout(1600);
+		const mountainsNight = await sky(page, "train-chosen-mountains");
+		expect(mountainsNight.picture.equals(chosen.picture)).toBe(false);
+		await page.waitForTimeout(600);
+		const mountainsLater = await sky(page, "train-chosen-mountains-later");
+		expect(mountainsLater.picture.equals(mountainsNight.picture)).toBe(false);
+		await page.getByRole("radio", { name: "海", exact: true }).check();
+		await page.waitForTimeout(1600);
+		const seaNight = await sky(page, "train-chosen-sea");
+		expect(seaNight.picture.equals(mountainsLater.picture)).toBe(false);
 		await page.getByRole("button", { name: "自動に戻す" }).click();
 		await controls.click();
 		await page.waitForTimeout(7000);
@@ -942,7 +953,11 @@ test("a 3D figure stands in front of the ribbons and picks up a little of their 
 			.extract({ left: 420, top: 300, width: 60, height: 80 })
 			.raw()
 			.toBuffer();
-		expect(foreground.equals(plain)).toBe(true);
+		expect(foreground.equals(plain)).toBe(false);
+		expect(Math.abs(red(foreground) - red(plain))).toBeLessThan(12);
+		await scene({ theme: "none", cue: null });
+		await page.waitForTimeout(1500);
+		expect((await apron("none-after-globe")).equals(plain)).toBe(true);
 		expect(errors).toEqual([]);
 	} finally {
 		await browser.close();

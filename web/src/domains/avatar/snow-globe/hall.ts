@@ -145,8 +145,6 @@ function room(brush: Painter) {
 	}
 }
 function pedestal(brush: Painter, outline: Path2D) {
-	brush.ellipse(0, 700, 375, 49, "#040916aa");
-	brush.ellipse(0, 704, 300, 37, "#070918");
 	function band(y: number, w: number, h: number, colors: string[]) {
 		const grad = brush.gradient(-w, 0, w, 0, colors),
 			d = w * 0.094;

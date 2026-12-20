@@ -247,3 +247,30 @@ test("cloud-only image inspection never creates or connects a LARM port", async 
 	});
 	expect(local).toBe(0);
 });
+
+test("WebP stays on a confirmed native image route", async () => {
+	const png = (await inputImages())[1]!;
+	const webp = {
+		...png,
+		mime: "image/webp" as const,
+		bytes: await sharp(png.bytes).webp().toBuffer(),
+	};
+	const messages: Messages = [
+		{ role: "user", content: "初回", images: [webp] },
+	];
+	const send = (kind: Connection["kind"]) =>
+		cloudImages(
+			messages,
+			{ ...connection, kind },
+			resource,
+			models,
+			new AbortController().signal,
+		);
+	expect(await send("codex-sdk")).toEqual(messages);
+	await expect(send("openai-compatible")).rejects.toThrow(
+		"image_format_unsupported",
+	);
+	await expect(send("claude-agent-sdk")).rejects.toThrow(
+		"image_format_unsupported",
+	);
+});

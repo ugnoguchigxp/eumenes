@@ -37,9 +37,10 @@ export function createLocomotion(
 			tracks.filter((track) => !torso(track)),
 		);
 		const upperBody = part(clip, tracks.filter(torso), "_upper");
-		return (cycle: number, weight: number, idle: number) => {
+		/** `lead`: the upper body runs whatever the conversation does. */
+		return (cycle: number, weight: number, idle: number, lead = false) => {
 			for (const action of [lower, upperBody]) {
-				const amount = action === lower ? weight : weight * idle;
+				const amount = action === lower || lead ? weight : weight * idle;
 				if (!amount) {
 					if (action.isScheduled()) action.stop();
 					continue;
@@ -52,33 +53,58 @@ export function createLocomotion(
 	}
 
 	const walking = steps(walk);
-	const running = steps(run);
-	const standing = new Map<AnimationAction, AnimationAction>();
+	const runningSteps = steps(run);
+	/** Parts of each conversation clip that follow its action: the gesture's
+	 * upper body, and the rest, which fades out as we set off. */
+	const following = new Map<
+		AnimationAction,
+		{ upper?: AnimationAction; rest?: AnimationAction }
+	>();
 	let cycle = 0;
 	let jog = 0;
+	let running = 0;
+	const follow = (
+		action: AnimationAction,
+		part: AnimationAction | undefined,
+		share: number,
+	) => {
+		if (!part) return;
+		const weight = action.isScheduled() ? action.weight * share : 0;
+		if (!weight) {
+			if (part.isScheduled()) part.stop();
+			return;
+		}
+		part.setLoop(action.loop, action.repetitions);
+		part.clampWhenFinished = action.clampWhenFinished;
+		part.paused = action.paused;
+		part.syncWith(action).setEffectiveWeight(weight).play();
+	};
 	return {
-		/** Keep blinks and expressions, and let gestures take over the upper
-		 * body. The rest of each conversation clip fades out as we set off. */
+		/** How far the run has taken over the upper body from the conversation, 0 to 1. */
+		get running() {
+			return running;
+		},
+		/** Keep blinks and expressions. Walking, gestures take over the upper
+		 * body; running, the run keeps it. */
 		conversation(clip: AnimationClip) {
-			const keep = (track: KeyframeTrack) =>
-				face(track) || (clip.name !== neutral && torso(track));
-			const action = part(clip, clip.tracks.filter(keep));
-			const rest = clip.tracks.filter((track) => !keep(track));
-			if (rest.length) standing.set(action, part(clip, rest, "_standing"));
+			const tracks = (
+				keep: (track: KeyframeTrack) => boolean,
+				suffix: string,
+			) => {
+				const kept = clip.tracks.filter(keep);
+				return kept.length ? part(clip, kept, suffix) : undefined;
+			};
+			const gesture = clip.name !== neutral;
+			const action = part(clip, clip.tracks.filter(face));
+			following.set(action, {
+				upper: gesture
+					? tracks((t) => !face(t) && torso(t), "_upper")
+					: undefined,
+				rest: tracks((t) => !face(t) && (!gesture || !torso(t)), "_standing"),
+			});
 			return action;
 		},
 		update(gait: AvatarGait | null | undefined, amount: number, idle: number) {
-			for (const [action, rest] of standing) {
-				const weight = action.isScheduled() ? action.weight * (1 - amount) : 0;
-				if (!weight) {
-					if (rest.isScheduled()) rest.stop();
-					continue;
-				}
-				rest.setLoop(action.loop, action.repetitions);
-				rest.clampWhenFinished = action.clampWhenFinished;
-				rest.paused = action.paused;
-				rest.syncWith(action).setEffectiveWeight(weight).play();
-			}
 			// Both clips start on the left foot. Sample the exact step drawn by
 			// the road, even when the background and the model render at different rates.
 			if (gait) {
@@ -89,8 +115,15 @@ export function createLocomotion(
 					gaits.jog.speed,
 				);
 			}
+			running = amount * jog;
+			for (const [action, { upper, rest }] of following) {
+				follow(action, upper, 1 - running);
+				follow(action, rest, 1 - amount);
+			}
+			// The upper bodies add up to one: the gestures' share the run takes
+			// over goes to the run, on top of its share of the idle.
 			walking(cycle, amount * (1 - jog), idle);
-			running(cycle, amount * jog, idle);
+			runningSteps(cycle, running, idle, true);
 		},
 	};
 }

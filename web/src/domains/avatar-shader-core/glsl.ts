@@ -26,6 +26,53 @@ export const SHARED_LIGHTING_GLSL = /* glsl */ `
 	#endif
 `;
 
+/**
+ * Diffuse light on the front of the face in the standard studio lighting, in the units
+ * of the base colour. It sets how strongly the emissive dilutes the face's vertex colours;
+ * at this value the blush of the anime, plush and hologram passes stands out from the skin
+ * about as much as in the standard one.
+ */
+const FACE_IRRADIANCE = "0.8";
+
+/**
+ * After `SHARED_LIGHTING_GLSL`, for passes that paint the face from its vertex colours alone.
+ * The face's emissive lifts every vertex colour alike, so in the GLB's own material the
+ * painted blush shows only faintly against the skin. Without that emissive the blush turns
+ * into a red patch: dilute the vertex colours as the emissive would, keeping the palest skin
+ * (`AVATAR_FACE_PALE`, set by `createAvatarShading`) as it is.
+ */
+export const FACE_BLUSH_GLSL = /* glsl */ `
+	#if defined(AVATAR_PART_MAID_SKIN) && defined(AVATAR_FACE_PALE)
+		vec3 faceLift = totalEmissiveRadiance / ${FACE_IRRADIANCE};
+		base = AVATAR_FACE_PALE * (base + faceLift) / (AVATAR_FACE_PALE + faceLift);
+	#endif
+`;
+
+/**
+ * Fine diagonal lines across the blush, as blush is drawn in anime and manga (also clay): `blushLines`,
+ * 0 to 1, about a pixel wide whatever the zoom. Needs `vBindPos` (`injectBindPosition`).
+ * The lines fill the area the vertex colours blush, a little inside its soft edge, and lean
+ * as the GLB's own blush strokes do, mirrored on the two cheeks. Read the raw vertex colour
+ * from `diffuseColor`, since `FACE_BLUSH_GLSL` dilutes `base`.
+ */
+export const FACE_BLUSH_LINES_GLSL = /* glsl */ `
+	float blushLines = 0.0;
+	#if defined(AVATAR_PART_MAID_SKIN) && defined(AVATAR_FACE_PALE)
+	{
+		vec3 paleSkin = AVATAR_FACE_PALE;
+		float flush = 1.0 - (diffuseColor.g / max(diffuseColor.r, 1e-3))
+			/ (paleSkin.g / paleSkin.r);
+		// The nose tip is flushed as well; the lines stay on the cheeks.
+		float cheek = smoothstep(0.30, 0.44, flush) * smoothstep(18.0, 26.0, abs(vBindPos.x));
+		// Millimetres across the lines, which run up and outwards.
+		float across = abs(vBindPos.x) * 0.88 - vBindPos.y * 0.47;
+		float spacing = 3.0;
+		float offset = abs(fract(across / spacing + 0.5) - 0.5) * spacing;
+		blushLines = cheek * (1.0 - smoothstep(0.0, max(fwidth(across), 1e-4), offset));
+	}
+	#endif
+`;
+
 export const AMBIENT_AND_SOFT_CLIP_GLSL = /* glsl */ `
 	#ifdef AVATAR_PART_EYE
 		float tintWeight = 0.05;

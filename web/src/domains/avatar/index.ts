@@ -35,10 +35,13 @@ export {
 } from "./walk/environment";
 export {
 	defaultTrainChoice,
+	trainLandscapes,
 	trainSeasons,
 	trainTimes,
 	trainWeathers,
+	type SceneryChoice,
 	type TrainChoice,
+	type TrainLandscape,
 	type TrainSeason,
 	type TrainTime,
 	type TrainWeather,

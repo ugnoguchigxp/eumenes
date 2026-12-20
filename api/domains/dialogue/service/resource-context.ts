@@ -146,6 +146,10 @@ export function screenLinesInTransaction(
 		lines.push({
 			text: `- ${useLive ? "今の画面" : "送信時の画面"}「${lineText(registered.title)}」（表示モード「${lineText(variant)}」、${details}、観測 ${screen.observedAt}）`,
 		});
+		if (registered.description)
+			lines.push({
+				text: `- 登録概要（参考資料）「${lineText(registered.description)}」`,
+			});
 		// What the screen's own domain tells of it from its saved state: one item, its further lines indented. Given
 		// for what the user looked at when sending only; a notice or the agent's own turn carries its own facts.
 		for (const block of useLive ? [] : (registered.facts ?? [])) {

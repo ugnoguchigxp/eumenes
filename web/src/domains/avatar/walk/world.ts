@@ -1,4 +1,4 @@
-import { fbm2, mixSeed, noise2, random, ridge2 } from "../submarine/noise";
+import { fbm2, mixSeed, noise2, random } from "../submarine/noise";
 
 /**
  * The land the walk goes through, made up from a seed as far as it is wanted: a line of regions
@@ -143,6 +143,66 @@ const SHAPE_BLEND = 1200;
 const shapeKeys = ["relief", "walls", "plateau"] as const;
 /** The steepest the ground's general height changes between two regions, outside a climb. */
 const DRIFT = 0.035;
+
+/** Each octave of the land's noise turned its own way, so hills and valleys never line up with x and z. */
+const TURNS = [0.37, 1.41, 2.29, 0.93].map(
+	(a) => [Math.cos(a), Math.sin(a)] as const,
+);
+
+/**
+ * Four octaves of value noise over `scale` metres, 0 up to about 1, each turned its own way. An
+ * octave too fine for ground drawn every `cell` metres (shorter than about three cells) gives way
+ * to its middle value: drawn, it would only break into jagged facets.
+ */
+function landFbm(
+	x: number,
+	z: number,
+	seed: number,
+	scale: number,
+	cell: number,
+) {
+	let sum = 0;
+	let amplitude = 0.5;
+	let size = scale;
+	for (let i = 0; i < 4; i++) {
+		const [c, s] = TURNS[i]!;
+		const u = (x * c - z * s) / size + i * 17.3;
+		const v = (x * s + z * c) / size - i * 9.1;
+		const keep = cell > 0 ? smooth(2, 4, size / cell) : 1;
+		sum +=
+			amplitude * (keep > 0 ? 0.5 + (noise2(u, v, seed) - 0.5) * keep : 0.5);
+		size /= 2.03;
+		amplitude *= 0.5;
+	}
+	return sum / 0.9375;
+}
+
+/**
+ * Crests where the noise crosses its middle, over `scale` metres, turned off the axes. The crest
+ * is rounded a little, the more so for coarse ground, as a wide ridge is and not a fold.
+ */
+function landRidge(
+	x: number,
+	z: number,
+	seed: number,
+	scale: number,
+	cell: number,
+) {
+	const [c, s] = TURNS[1]!;
+	const u = (x * c - z * s) / scale;
+	const v = (x * s + z * c) / scale;
+	const crest = (n: number, size: number) => {
+		const round = Math.min(0.5, 0.06 + (2.5 * cell) / size);
+		return 1 - Math.sqrt(n * n + round * round) + round;
+	};
+	const n = noise2(u, v, seed) * 2 - 1;
+	const fine = smooth(2, 4, scale / 2.1 / Math.max(cell, 1e-3));
+	const m = noise2(u * 2.1 + 5.2, v * 2.1 - 3.7, seed) * 2 - 1;
+	return (
+		crest(n, scale) ** 2 * 0.7 +
+		(fine * crest(m, scale / 2.1) ** 2 + (1 - fine) * 0.3) * 0.3
+	);
+}
 
 const smooth = (a: number, b: number, x: number) => {
 	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -479,12 +539,13 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 	}
 
 	/** The natural height of the ground at (x, z), before the road cuts into it. */
-	function heightAt(x: number, z: number, place = placeAt(x)) {
+	/** The ground's height at (x, z), leaving out what is finer than points `cell` m apart can show. */
+	function heightAt(x: number, z: number, place = placeAt(x), cell = 0) {
 		const s = seeds;
 		const amp = 22 + 240 * place.relief * place.relief;
-		const hills = fbm2(x / 380, z / 380, s[0]!);
-		const crest = ridge2(x / 680, z / 680, s[1]!);
-		const detail = fbm2(x / 60, z / 60, s[2]!) - 0.5;
+		const hills = landFbm(x, z, s[0]!, 380, cell);
+		const crest = landRidge(x, z, s[1]!, 680, cell);
+		const detail = landFbm(x, z, s[2]!, 60, cell) - 0.5;
 		let h =
 			place.base +
 			amp * (1.1 * (hills - 0.5) + 0.75 * (crest - 0.42)) +
@@ -503,7 +564,7 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 		// Big mountains stand off to either side, far enough to be seen across a valley or a plain.
 		const far =
 			smooth(1000, 3000, Math.abs(z)) *
-			(160 + 560 * ridge2(x / 1900, z / 1900, s[3]!));
+			(160 + 560 * landRidge(x, z, s[3]!, 1900, cell));
 		if (place.sea > 0) {
 			// From the shore: under water, sand or the foot of a cliff, then the land rising inland.
 			const d = place.side * z + place.shore;

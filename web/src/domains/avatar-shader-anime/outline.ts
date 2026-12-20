@@ -15,6 +15,7 @@ import {
 } from "three";
 import {
 	classifyAvatarMaterial,
+	isBlushStroke,
 	smoothVertexNormals,
 } from "../avatar-shader-core";
 
@@ -125,6 +126,8 @@ type InkStyle = {
 };
 
 function inkStyle(materialName: string): InkStyle | undefined {
+	// The blush strokes are drawn as faint lines of their own, never traced in ink.
+	if (isBlushStroke(materialName)) return;
 	const part = classifyAvatarMaterial(materialName);
 	if (part === "eye" || part === "skin-accent" || part === "detail") return;
 	if (part === "maid-skin" || part === "skin") {

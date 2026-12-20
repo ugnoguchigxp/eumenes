@@ -246,7 +246,12 @@ test("the main conversation requests the saved Othello board after earlier devel
 				expect(input.history).toContainEqual(
 					expect.objectContaining({ text: external }),
 				);
-				return { choice: "open_artifact", query: revisionId, authority: text };
+				return {
+					choice: "open_artifact",
+					basis: "user",
+					query: revisionId,
+					authority: text,
+				};
 			},
 			firstRound: () => ({ text: external }),
 		},

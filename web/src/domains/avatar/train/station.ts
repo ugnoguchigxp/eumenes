@@ -1,5 +1,5 @@
 import { createRandom } from "../backdrop-gl";
-import { DECK, Kind, pick, type Writer } from "./parts";
+import { DECK, Kind, Wall, pick, type Writer } from "./parts";
 import { mix, type LineEvent } from "./route";
 
 /** The platform's top, its edge by the train, and its back. */
@@ -67,6 +67,8 @@ function stair(out: Writer, x: number) {
 		[x - long / 2 - 0.1, TOP + 1.05, z, 0],
 		[0.08, 1.55, 3.8, Kind.glass],
 		[0.6, 0.65, 0.68],
+		0,
+		[1.55, 1.9, 0, Wall.clear],
 	);
 }
 
@@ -125,21 +127,27 @@ export function station(
 		"box",
 		[mid, DECK + 4.6, -5.6, 0],
 		[length, 0.25, 8.6, Kind.plain],
-		[0.5, 0.5, 0.52],
+		[0.54, 0.54, 0.56],
+		0,
+		[3, 3, 0, Wall.station],
 	);
 	out.put(
 		"box",
 		[mid, DECK + 4.3, EDGE - 0.6, 0],
 		[length, 0.55, 0.12, Kind.plain],
 		[0.64, 0.65, 0.66],
+		0,
+		[3, 3, 0, Wall.station],
 	);
 	out.put(
 		"box",
 		[mid, DECK + 4.3, BACK + 0.6, 0],
 		[length, 0.35, 0.3, Kind.plain],
-		[0.42, 0.43, 0.45],
+		[0.44, 0.45, 0.47],
+		0,
+		[3, 3, 0, Wall.station],
 	);
-	// The windscreen along the back, glass above a low wall; beyond it, the town.
+	// The windscreen along the back, see-through glass above a low wall; beyond it, the town.
 	out.put(
 		"box",
 		[mid, TOP, BACK + 0.15, 0],
@@ -151,6 +159,8 @@ export function station(
 		[mid, TOP + 0.9, BACK + 0.15, 0],
 		[length, 1.6, 0.06, Kind.glass],
 		[0.58, 0.63, 0.66],
+		0,
+		[1.6, 2.2, 0, Wall.clear],
 	);
 	for (const end of [event.start, event.end])
 		if (end >= from && end < to)
@@ -161,6 +171,16 @@ export function station(
 				[0.66, 0.67, 0.66],
 			);
 
+	// Transverse H-beams under the canopy every 5 metres for structural depth.
+	for (let x = Math.ceil(a / 5) * 5; x < b; x += 5)
+		out.put(
+			"box",
+			[x - from, DECK + 4.44, -5.6, 0],
+			[0.24, 0.18, 8.1, Kind.plain],
+			[0.44, 0.46, 0.49],
+			0,
+			[3, 3, 0, Wall.station],
+		);
 	const stairAt = event.start + 70;
 	for (let x = Math.ceil(a / 10) * 10; x < b; x += 10) {
 		const along = x - event.start;
@@ -171,6 +191,8 @@ export function station(
 			[here, TOP, -6.8, 0],
 			[0.36, 3.5, 0.36, Kind.plain],
 			[0.52, 0.54, 0.57],
+			0,
+			[3, 3, 0, Wall.station],
 		);
 		out.put(
 			"box",
@@ -187,12 +209,18 @@ export function station(
 		if (Math.abs(along - stairAt) < 9) continue;
 		const slot = Math.round(along / 10) % 6;
 		if (slot === 1) {
-			// The station's name, large on a white board facing the train.
+			// The station's name, large on a white board facing the train, with a line-colour band.
 			out.put(
 				"box",
 				[here + 4, TOP + 1.2, -6.6, 0],
 				[3.4, 1.1, 0.12, Kind.sign],
 				[0.86, 0.86, 0.84],
+			);
+			out.put(
+				"box",
+				[here + 4, TOP + 1.38, -6.53, 0],
+				[3.36, 0.16, 0.02, Kind.plain],
+				[0.28, 0.52, 0.62],
 			);
 			out.put(
 				"box",
@@ -244,6 +272,18 @@ export function station(
 				[here + 7, TOP + 0.95, -8.31, 0],
 				[0.8, 0.7, 0.04, Kind.lamp],
 				[0.8, 0.8, 0.76],
+			);
+			out.put(
+				"box",
+				[here + 7, TOP + 1.16, -8.28, 0],
+				[0.74, 0.05, 0.02, Kind.plain],
+				[0.36, 0.38, 0.42],
+			);
+			out.put(
+				"box",
+				[here + 7, TOP + 0.22, -8.31, 0],
+				[0.72, 0.26, 0.04, Kind.plain],
+				[0.18, 0.19, 0.21],
 			);
 		} else if (slot === 5) {
 			// The departures board and a clock, hanging from the canopy.

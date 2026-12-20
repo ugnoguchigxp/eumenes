@@ -9,6 +9,7 @@ import {
 	systemFragment,
 	tunnelFragment,
 } from "./shaders";
+import { createShowpiece } from "./showpiece";
 import { createSkins, type Skin } from "./skins";
 import { WORLD_COUNT, type World } from "./systems";
 import { STAR_DEPTH, passing, place, type SpaceFrame } from "./voyage";
@@ -92,10 +93,6 @@ function createScene(gl: WebGLRenderingContext) {
 			"sunSize",
 			"sunExtra",
 			"sunlight",
-			"sight",
-			"sightTurn",
-			"sightNear",
-			"sightFar",
 			...slots.flatMap((i) =>
 				[
 					"globe",
@@ -145,6 +142,7 @@ function createScene(gl: WebGLRenderingContext) {
 	/** The star's light on what it falls on: white, half way to the star's own colour. */
 	const sunlight = [1, 1, 1];
 	const skins = createSkins(gl, corners);
+	const showpiece = createShowpiece(gl, corners);
 	function drawStars(frame: SpaceFrame, aspect: number) {
 		gl.useProgram(stars.program);
 		gl.blendFunc(gl.ONE, gl.ONE);
@@ -219,39 +217,19 @@ function createScene(gl: WebGLRenderingContext) {
 		);
 		// Arriving, the star grows out of the point ahead with its worlds.
 		gl.uniform1f(system.at.sunSize!, sun.size * Math.min(2, scale));
-		// What stands there: 0 a star, 1 a red dwarf, 2 a white dwarf, 3 a neutron star,
-		// 4 a black hole; then its tilt, how fast its beams or disc turn, and its halo.
-		const kindCode =
-			sun.kind === "red-dwarf"
+		// What stands there: 0 a star, 1 a red dwarf, 2 a white dwarf, 3 a neutron star, 4 none
+		// (a showpiece, drawn on its own); then its tilt, how fast its beams turn, and its halo.
+		const kindCode = frame.system.showpiece
+			? 4
+			: sun.kind === "red-dwarf"
 				? 1
 				: sun.kind === "white-dwarf"
 					? 2
 					: sun.kind === "neutron-star"
 						? 3
-						: sun.kind === "black-hole"
-							? 4
-							: 0;
-		gl.uniform4f(
-			system.at.sunExtra!,
-			kindCode,
-			sun.tilt,
-			sun.spin,
-			sun.halo,
-		);
+						: 0;
+		gl.uniform4f(system.at.sunExtra!, kindCode, sun.tilt, sun.spin, sun.halo);
 		gl.uniform3fv(system.at.sunlight!, sunlight);
-		// A far sight behind everything, if this system has one: its place and size, what it
-		// is (1 a galaxy, 2 a bipolar nebula), how it leans, and its two colours.
-		const { sight } = frame.system;
-		gl.uniform4f(
-			system.at.sight!,
-			sight ? sight.x * aspect * scale : 0,
-			sight ? sight.y * scale : 0,
-			sight ? sight.size * Math.min(2, scale) : 0,
-			sight ? (sight.kind === "galaxy" ? 1 : 2) : 0,
-		);
-		gl.uniform1f(system.at.sightTurn!, sight?.tilt ?? 0);
-		gl.uniform3fv(system.at.sightNear!, sight?.near ?? dark);
-		gl.uniform3fv(system.at.sightFar!, sight?.far ?? dark);
 		for (const slot of slots) {
 			const world = worlds[slot];
 			const skin = skins.of(slot);
@@ -310,7 +288,8 @@ function createScene(gl: WebGLRenderingContext) {
 	function drawDebris(frame: SpaceFrame, aspect: number, height: number) {
 		// At speed the stars' streaks take over: the pieces are gone before the jump.
 		const shows = 1 - frame.warp * 3;
-		if (frame.pieces === 0 || shows <= 0) return;
+		// A showpiece stands alone: nothing sweeps past it.
+		if (frame.pieces === 0 || shows <= 0 || frame.system.showpiece) return;
 		const { sun } = frame.system;
 		const scale = passing(frame);
 		gl.useProgram(rock.program);
@@ -384,7 +363,10 @@ function createScene(gl: WebGLRenderingContext) {
 			const brightest = Math.max(...colour);
 			for (let i = 0; i < 3; i++)
 				sunlight[i] = 0.5 + (0.5 * colour[i]!) / brightest;
-			if (frame.arrival > 0) drawSystem(frame, aspect, height);
+			if (frame.arrival > 0) {
+				drawSystem(frame, aspect, height);
+				showpiece.draw(frame, width, height);
+			}
 			drawDebris(frame, aspect, height);
 			if (frame.tunnel <= 0) return;
 			gl.useProgram(tunnel.program);

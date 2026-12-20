@@ -5,6 +5,7 @@ import {
 	injectBindPosition,
 	injectMaidNose,
 	injectShadowAndMood,
+	isBlushStroke,
 	replacePbrFragment,
 	rgbaHex,
 	type AvatarShaderPlugin,
@@ -28,7 +29,11 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 		const inkUniforms = createAnimeInkUniforms();
 		let outlines: ReturnType<typeof addAnimeOutlines> | undefined;
 		const onBeforeCompile: Material["onBeforeCompile"] = (shader) => {
-			if (shader.defines?.AVATAR_PART_HAIR) injectBindPosition(shader);
+			if (
+				shader.defines?.AVATAR_PART_HAIR ||
+				shader.defines?.AVATAR_PART_MAID_SKIN
+			)
+				injectBindPosition(shader);
 			if (shader.defines?.AVATAR_PART_MAID_SKIN) injectMaidNose(shader);
 			const withShadowMask = injectShadowAndMood(shader, moodUniforms);
 			shader.fragmentShader = replacePbrFragment(
@@ -48,6 +53,7 @@ export const animeAvatarShader: AvatarShaderPlugin = {
 						AVATAR_ANIME: 1,
 					};
 					if (part) defines[avatarPartDefine(part)] = 1;
+					if (isBlushStroke(material.name)) defines.AVATAR_BLUSH_STROKE = 1;
 					material.defines = defines;
 					material.onBeforeCompile = onBeforeCompile;
 					material.needsUpdate = true;

@@ -162,6 +162,7 @@ export type SetupOptions = {
 		"captureInTransaction" | "executeRequest"
 	>;
 	screenInTransaction?: ToolchainRoutingPort["screenInTransaction"];
+	latestScreenResultInTransaction?: ToolchainRoutingPort["latestScreenResultInTransaction"];
 	taskInTransaction?: ToolchainRoutingPort["taskInTransaction"];
 	artifactCatalog?: Parameters<
 		typeof createDialogueService
@@ -420,6 +421,7 @@ export async function setup(options: SetupOptions = {}) {
 		({ execution: cardOf(revisionId)?.execution }) as ToolchainRuntimeMeta;
 	const toolchains = {
 		screenInTransaction: options.screenInTransaction,
+		latestScreenResultInTransaction: options.latestScreenResultInTransaction,
 		taskInTransaction: options.taskInTransaction,
 		embedQuery: async () => state.vector,
 		routeInTransaction: (

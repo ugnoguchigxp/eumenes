@@ -185,8 +185,32 @@ const lands: Record<string, ReactNode> = {
 	),
 };
 
+/** The train window's landscape: chance (a die), skyline, houses, peaks, fields, waves. */
+const landscapes: Record<string, ReactNode> = {
+	auto: lands.auto,
+	city: (
+		<>
+			<path d="M4 20V8h5v12M9 20V4h6v16M15 20v-9h5v9M2 20h20" />
+			<path d="M11.5 8h1M11.5 11.5h1M11.5 15h1M6 12h1M6 15.5h1" />
+		</>
+	),
+	suburb: (
+		<>
+			<path d="M2.5 20h19M4 20v-6.5L8.5 9.5 13 13.5V20M13 20v-5l4-3.5 4 3.5V20" />
+			<path d="M7.5 16.5h2v3.5h-2z" />
+		</>
+	),
+	mountains: lands.mountain,
+	fields: (
+		<>
+			<path d="M2.5 14h19M2.5 18h19M8 10h8M6 14l-2 6M12 14v6M18 14l2 6" />
+		</>
+	),
+	sea: lands.coast,
+};
+
 type Icon = {
-	kind: "time" | "season" | "weather" | "pace" | "land";
+	kind: "time" | "season" | "weather" | "landscape" | "pace" | "land";
 	value: string;
 	size: number;
 };
@@ -198,11 +222,13 @@ export function TrainIcon({ kind, value, size }: Icon) {
 			? times
 			: kind === "season"
 				? seasons
-				: kind === "pace"
-					? paces
-					: kind === "land"
-						? lands
-						: weathers;
+				: kind === "landscape"
+					? landscapes
+					: kind === "pace"
+						? paces
+						: kind === "land"
+							? lands
+							: weathers;
 	return (
 		<svg
 			width={size}

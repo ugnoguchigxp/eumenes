@@ -124,6 +124,7 @@ export function createGlbScene(
 		if (!disposed) renderer.render(scene, camera);
 	};
 	controls.addEventListener("change", render);
+	canvas.addEventListener("eumenes:artifact-capture", render);
 	const resize = () => {
 		const width = thumbnailSize ?? Math.max(container.clientWidth, 1);
 		const height = thumbnailSize ?? Math.max(container.clientHeight, 1);
@@ -210,6 +211,7 @@ export function createGlbScene(
 			if (disposed) return;
 			disposed = true;
 			observer?.disconnect();
+			canvas.removeEventListener("eumenes:artifact-capture", render);
 			controls.dispose();
 			release();
 			studio.dispose();

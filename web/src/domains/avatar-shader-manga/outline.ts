@@ -14,6 +14,7 @@ import {
 } from "three";
 import {
 	classifyAvatarMaterial,
+	isBlushStroke,
 	smoothVertexNormals,
 } from "../avatar-shader-core";
 
@@ -106,6 +107,8 @@ function outlineParams(meshName: string, materialName: string) {
 
 function shouldOutlineMesh(meshName: string, materialName: string): boolean {
 	if (EXCLUDED_OUTLINE_MESH.test(meshName)) return false;
+	// The blush strokes are drawn as faint lines of their own, never traced in ink.
+	if (isBlushStroke(materialName)) return false;
 	const part = classifyAvatarMaterial(materialName);
 	return part !== "eye" && part !== "skin-accent" && part !== "detail";
 }

@@ -30,17 +30,31 @@ export const trainWeathers = [
 	"fog",
 	"snow",
 ] as const;
+export const trainLandscapes = [
+	"auto",
+	"city",
+	"suburb",
+	"mountains",
+	"fields",
+	"sea",
+] as const;
 export type TrainTime = (typeof trainTimes)[number];
 export type TrainSeason = (typeof trainSeasons)[number];
 export type TrainWeather = (typeof trainWeathers)[number];
-export type TrainChoice = {
+export type TrainLandscape = (typeof trainLandscapes)[number];
+/** Time, season and weather shared by the train window and the walk. */
+export type SceneryChoice = {
 	time: TrainTime;
 	season: TrainSeason;
 	weather: TrainWeather;
 };
-/** The device's time and season, and fine weather. */
+export type TrainChoice = SceneryChoice & {
+	landscape: TrainLandscape;
+};
+/** The device's time and season, fine weather, and any landscape in turn. */
 export const defaultTrainChoice: TrainChoice = {
 	time: "auto",
 	season: "auto",
 	weather: "fine",
+	landscape: "auto",
 };

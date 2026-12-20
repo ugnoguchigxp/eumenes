@@ -261,6 +261,7 @@ export function buildingKit(brush: Painter) {
 	function skyscraper(o: Block, x: number, z: number) {
 		const { w, d, h, type, id } = o,
 			a = brush.angle + o.a;
+		brush.ellipse(x + 2, B + z * pitch + 1, w * 0.62, d * pitch * 0.62, "#07132148");
 		const section = (
 			ww: number,
 			dd: number,
@@ -317,6 +318,16 @@ export function buildingKit(brush: Painter) {
 						brush.rect(-width * 0.5, y, width, 0.48, "#b8cedb83");
 				}
 				if (!roof) brush.rect(-width * 0.5, 0, width, 1.8, "#0e1729aa");
+				const lightAngle = -0.65;
+				const shade = 0.5 - 0.5 * cos(q - lightAngle);
+				if (shade > 0.02)
+					brush.rect(
+						-width * 0.5,
+						0,
+						width,
+						top - b,
+						rgba("6,16,32", shade * 0.28),
+					);
 				brush.c.restore();
 			}
 			const A = P(-ww / 2, -dd / 2),

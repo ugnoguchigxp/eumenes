@@ -201,11 +201,14 @@ test("the train window's picks made one after another are all kept, saved on the
 	await waitFor(() => expect(hook.result.current.ready).toBe(true));
 	await act(() => hook.result.current.selectTrain({ time: "night" }));
 	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(1));
-	await act(() => hook.result.current.selectTrain({ weather: "rain" }));
+	await act(() =>
+		hook.result.current.selectTrain({ weather: "rain", landscape: "sea" }),
+	);
 	// Both show at once.
 	expect(hook.result.current.train).toMatchObject({
 		time: "night",
 		weather: "rain",
+		landscape: "sea",
 	});
 	act(() => release());
 	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(2));
@@ -217,12 +220,14 @@ test("the train window's picks made one after another are all kept, saved on the
 	expect(second.settings.general).toMatchObject({
 		trainTime: "night",
 		trainWeather: "rain",
+		trainLandscape: "sea",
 	});
 	await waitFor(() =>
 		expect(hook.result.current.train).toEqual({
 			time: "night",
 			season: "auto",
 			weather: "rain",
+			landscape: "sea",
 		}),
 	);
 	expect(hook.result.current.busy).toBe(false);

@@ -54,7 +54,7 @@ export function createSubmarine(
 	const seed = options.seed ?? Math.floor(Math.random() * 100000);
 	const journey = createJourney(seed);
 	const now = options.now ?? (() => new Date());
-	const light = new Float32Array(4);
+	const light = new Float32Array(8);
 	let time = options.start ?? 0;
 	/**
 	 * With no set start, where in the first dive to open (0 to 1): placed at the first picture,

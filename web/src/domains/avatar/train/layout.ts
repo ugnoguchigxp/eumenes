@@ -1,6 +1,6 @@
 import { createRandom } from "../backdrop-gl";
 import { between, pick } from "./parts";
-import { mix, type LineEvent, type Route } from "./route";
+import { mix, reliefAt, type LineEvent, type Route } from "./route";
 
 /**
  * The town is laid out before any building is made, the way a town grows: a district, then the
@@ -170,13 +170,14 @@ function districtOf(
 					: "office";
 	}
 	if (station) return roll < 0.6 ? "shopping" : "office";
-	return roll < 0.38
-		? "office"
-		: roll < 0.62
-			? "dense"
-			: roll < 0.82
-				? "shopping"
-				: "redevelop";
+	const flatCore =
+		reliefAt(route.seed, from + CELL / 2, route.landscape) < 0.22 &&
+		route.urbanity(from) >= 0.55 &&
+		route.urbanity(from + CELL) >= 0.55;
+	if (roll < 0.38) return "office";
+	if (roll < 0.62) return "dense";
+	if (roll < 0.82) return "shopping";
+	return flatCore ? "redevelop" : "office";
 }
 
 /** Cuts [from, to) into blocks: streets at the main roads and between blocks of the plan's size. */
@@ -219,8 +220,8 @@ function layCell(route: Route, cell: number): Lot[] {
 	// One main road or none, running back from the line through every band.
 	const mains = random() < 0.6 ? [from + CELL * (0.25 + random() * 0.5)] : [];
 	const lots: Lot[] = [];
-	// Along the viaduct runs a street, its width varying from stretch to stretch.
-	let front = -(13 + random() * 9);
+	// Along the viaduct runs a street, wider now so the nearest walls breathe a little.
+	let front = -(16 + random() * 9);
 	for (let band = 0; front > FAR; band++) {
 		// Far back, blocks and plots are bigger: no one sees them one by one.
 		const scale = front < -170 ? 1.5 : 1;

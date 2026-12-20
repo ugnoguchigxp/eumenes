@@ -54,3 +54,56 @@ test("select ignores unknown ids and tab count is capped", () => {
 		state,
 	);
 });
+
+test("the opening survives a repeated launch and a target change, but not closure or eviction", () => {
+	const open = (openingId: string) => ({
+		type: "open" as const,
+		tab: {
+			id: "board",
+			kind: "toolchain" as const,
+			artifactRevisionId: "artifact:board@1",
+			title: "盤面",
+			openingId,
+		},
+	});
+	let state = reduceArtifactWorkspace(emptyArtifactWorkspace(), open("one"));
+	state = reduceArtifactWorkspace(state, {
+		type: "set-target",
+		tabId: "board",
+		targetRef: "new",
+	});
+	state = reduceArtifactWorkspace(state, open("two"));
+	expect(state.tabs[0]).toMatchObject({ openingId: "one" });
+	state = reduceArtifactWorkspace(state, { type: "close", tabId: "board" });
+	state = reduceArtifactWorkspace(state, open("three"));
+	expect(state.tabs[0]).toMatchObject({ openingId: "three" });
+	for (let i = 0; i < maxArtifactTabs; i++)
+		state = reduceArtifactWorkspace(state, {
+			type: "open",
+			tab: tab(String(i)),
+		});
+	expect(state.tabs.some((t) => t.id === "board")).toBe(false);
+	state = reduceArtifactWorkspace(state, open("four"));
+	expect(state.tabs.at(-1)).toMatchObject({ openingId: "four" });
+});
+
+test("local OpenUI and Markdown keep one opening until their own tab is closed", () => {
+	for (const local of [
+		tab("doc"),
+		{ kind: "openui" as const, id: "view", title: "編集", definition: "{}" },
+	]) {
+		const open = (openingId: string) => ({
+			type: "open" as const,
+			tab: { ...local, openingId },
+		});
+		let state = reduceArtifactWorkspace(
+			emptyArtifactWorkspace(),
+			open("first"),
+		);
+		state = reduceArtifactWorkspace(state, open("again"));
+		expect(state.tabs[0]?.openingId).toBe("first");
+		state = reduceArtifactWorkspace(state, { type: "close", tabId: local.id });
+		state = reduceArtifactWorkspace(state, open("reopened"));
+		expect(state.tabs[0]?.openingId).toBe("reopened");
+	}
+});

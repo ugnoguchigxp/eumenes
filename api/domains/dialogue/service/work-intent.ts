@@ -1,7 +1,11 @@
 import { silentDecision } from "../../inference";
 import { replyIntake, silentIntake, replyVariants } from "./reply-intake";
 import type { Database } from "bun:sqlite";
-import { z } from "zod";
+import {
+	action,
+	decisionSchema,
+	developmentSchema,
+} from "./work-intent-schema";
 import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { readToolInputs } from "../../capabilities";
@@ -14,10 +18,9 @@ import {
 } from "../repository/work-intake";
 import { artifactLaunchers } from "./artifact-open";
 import { currentImagesInTransaction } from "./shared-files";
-import type { DialogueDeps } from "./context";
+import { DISPLAY_RECEIPT, type DialogueDeps } from "./context";
 import {
 	isOperationChoice,
-	operationChoices,
 	parseOperationChoice,
 	type ConversationOperations,
 } from "./conversation-operations";
@@ -27,71 +30,10 @@ import type { Turn } from "./routed-turn";
 import { isAgendaSnapshot } from "../contracts/agency-always-on";
 import { agencyRecord } from "../repository/agency";
 
-const sourceSchema = z.string().min(1).max(160);
-const querySchema = z.string().trim().min(1).max(200);
 const log = getLogger("dialogue");
-const evidenceFields = {
-	authority: z.string().trim().min(1).max(1000),
-	contextRefs: z.array(sourceSchema).max(6).optional(),
-	screenOnly: z.boolean().optional(),
-};
-const openArtifact = z.strictObject({
-	choice: z.enum(["open_artifact"]),
-	query: querySchema,
-	...evidenceFields,
-});
-const intent = z.strictObject({
-	choice: z.enum(["execute", "ask"]),
-	kind: z.enum(["development", "research", "feature"]),
-	...evidenceFields,
-	basis: z.enum(["user", "proposal", "answer"]),
-	basisRef: sourceSchema.optional(),
-	request: z.string().trim().min(1).max(8000),
-	assignee: z.string().trim().min(1).max(160).optional(),
-	query: querySchema.optional(),
-	lookupOnly: z.boolean().optional(),
-	resources: z
-		.array(z.string().regex(/^a[0-9]+$/))
-		.max(8)
-		.optional(),
-	diagnosticRef: z
-		.string()
-		.regex(/^e[0-9]+$/)
-		.optional(),
-	say: z.string().trim().min(1).max(160).optional(),
-});
-const reply = z.strictObject({ choice: z.enum(["reply"]) });
-const historyLookup = z.strictObject({
-	choice: z.enum(["lookup_history"]),
-	query: readToolInputs.read_history.shape.query,
-});
-const action = z.union([openArtifact, intent]);
-
-function decisionSchema(
-	refs: string[],
-	historyRead: boolean,
-	operations: ConversationOperations | undefined,
-) {
-	const refsField = refs.length
-		? { contextRefs: z.array(z.enum(refs)).max(6).optional() }
-		: {};
-	const artifactDecision = openArtifact
-		.omit({ contextRefs: true })
-		.extend(refsField);
-	const workDecision = intent.omit({ contextRefs: true }).extend(refsField);
-	return z.toJSONSchema(
-		z.union([
-			reply,
-			...(historyRead ? [] : [historyLookup]),
-			artifactDecision,
-			workDecision,
-			...operationChoices(operations, refs),
-		]),
-	);
-}
 
 type ArtifactIntent = {
-	kind: "open_artifact";
+	kind: "open_artifact" | "read_screen_result";
 	query: string;
 	sources: WorkSource[];
 	screenOnly: boolean;
@@ -154,7 +96,7 @@ export function featureEvidenceInTransaction(
 }
 
 function parseInstantRequest(
-	request: string | undefined,
+	request: string | null | undefined,
 ): Record<string, unknown> | undefined {
 	if (!request) return undefined;
 	try {
@@ -242,8 +184,9 @@ function inputOf(
 		)
 			return null;
 		const recalled = new Set(recalledIds);
+		const recent = input.routed?.workHistory ?? [];
 		const ids = new Set([
-			...(input.routed?.workHistory ?? []).map(({ id }) => id),
+			...recent.map(({ id }) => id),
 			...input.final.messageIds,
 			...recalled,
 		]);
@@ -286,11 +229,21 @@ function inputOf(
 					]
 				: [];
 		});
-		// A background utterance cannot replace a proposal or a question the user was answering.
-		const previous = history.findLast((h) => h.speaker === "agent" && h.runId);
+		// A search can identify an earlier subject, but cannot turn a past answer
+		// into the current proposal. Background utterances have no run of their own.
+		const previous = history.findLast(
+			(h) =>
+				h.speaker === "agent" &&
+				h.runId &&
+				recent.some((entry) => entry.id === h.id && !entry.beforeClose),
+		);
 		const prior = previous?.runId ? workIntake(db, previous.runId) : null;
+		const displayed = previous?.runId
+			? byId(db, previous.runId)?.artifactOpenRevisionId
+			: undefined;
 		const proposal =
 			previous &&
+			!displayed &&
 			(!prior || prior.conversationResult) &&
 			deps.conversation.originalMessageInTransaction(db, previous.id)
 				? previous
@@ -302,7 +255,7 @@ function inputOf(
 			currentWorkSources(deps, db, input.conversationId, prior.sources)
 				? { ...prior, plan: prior.plan }
 				: null;
-		return { own, history, following, previous, proposal, awaiting };
+		return { own, history, following, previous, proposal, awaiting, displayed };
 	});
 }
 
@@ -312,8 +265,10 @@ function chooseIntent(
 		own,
 		history,
 		following,
+		previous,
 		proposal,
 		awaiting,
+		displayed,
 	}: NonNullable<ReturnType<typeof inputOf>>,
 	historyRead: boolean,
 	operations: ConversationOperations | undefined,
@@ -349,7 +304,9 @@ function chooseIntent(
 		history: history.map(({ id, speaker, text, createdAt }) => ({
 			id,
 			speaker,
-			text,
+			// "Will display" is the receipt for an already-issued request. Its
+			// future tense in the transcript can be mistaken for a pending offer.
+			text: displayed && id === previous?.id ? DISPLAY_RECEIPT : text,
 			...(speaker === "agent"
 				? {
 						madeMinutesAgo: Math.max(
@@ -360,6 +317,10 @@ function chooseIntent(
 				: {}),
 		})),
 		proposalRef: proposal?.id,
+		...(displayed
+			? { displayRequested: displayed, previousAction: DISPLAY_RECEIPT }
+			: {}),
+		closedScreenTitle: turn.input.routed?.closedScreenTitle,
 		waiting: awaiting?.plan
 			? { request: awaiting.plan.request, question: awaiting.say }
 			: undefined,
@@ -497,9 +458,24 @@ function validateIntent(
 	if ("rejected" in validated) return validated;
 	const { history, previous, proposal, awaiting } = evidence;
 	const { sources } = validated;
-	if (decided.choice === "open_artifact") {
+	if ("basis" in decided && decided.basis === "proposal") {
+		if (!proposal || decided.basisRef !== proposal.id)
+			return { rejected: "basis_unavailable" } as const;
+		if (!sources.some((s) => s.id === proposal.id))
+			sources.push({ id: proposal.id, revision: proposal.revision });
+	}
+	if (
+		decided.choice === "open_artifact" ||
+		decided.choice === "read_screen_result"
+	) {
+		if (
+			"basis" in decided &&
+			decided.basis === "user" &&
+			decided.basisRef !== undefined
+		)
+			return { rejected: "basis_unavailable" } as const;
 		const artifactIntent: ArtifactIntent = {
-			kind: "open_artifact",
+			kind: decided.choice,
 			query: decided.query,
 			sources,
 			screenOnly: !!decided.screenOnly,
@@ -507,14 +483,10 @@ function validateIntent(
 		return { artifactIntent } as const;
 	}
 	const usesAnswer = decided.basis === "answer";
-	const usesProposal = decided.basis === "proposal";
 	const priorPlan = usesAnswer ? awaiting?.plan : null;
 	const kind = priorPlan?.kind ?? decided.kind;
 	const query = decided.query ?? priorPlan?.query;
-	if (
-		(usesAnswer && !awaiting) ||
-		(usesProposal && (!proposal || decided.basisRef !== proposal.id))
-	)
+	if (usesAnswer && !awaiting)
 		return { rejected: "basis_unavailable" } as const;
 	if (
 		(decided.choice === "ask" && !decided.say) ||
@@ -531,7 +503,6 @@ function validateIntent(
 		[
 			...sources,
 			...(kind === "feature" ? history.filter(({ recalled }) => recalled) : []),
-			...(usesProposal && proposal ? [proposal] : []),
 			...(usesAnswer && previous ? [previous] : []),
 			...(usesAnswer ? awaiting!.sources : []),
 		].map(({ id, revision }) => [id, { id, revision }]),
@@ -641,9 +612,7 @@ async function chooseDevelopmentOperation(
 		user: evidence.own.message.text,
 		conversationOperations: available,
 	});
-	const schema = z.toJSONSchema(
-		z.union([reply, ...operationChoices(available, [])]),
-	);
+	const schema = developmentSchema(available);
 	const decision = silentDecision(replyVariants(schema));
 	let repair: string | undefined;
 	for (const step of ["intake", "intake_repair"] as const) {

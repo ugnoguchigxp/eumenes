@@ -31,10 +31,6 @@ export type ChessOpponentPorts = {
 	queue: QueueService;
 	inference: CancellablePlanningInference;
 	screenOf(conversationId: string): ScreenObservation | undefined;
-	withOutcomeConversation<T>(
-		conversationId: string | undefined,
-		fn: () => T,
-	): T;
 	/** The conversation's notice input, once the dialogue exists. */
 	notifyInTransaction: () =>
 		((db: Database, notice: Notice) => unknown) | undefined;
@@ -225,12 +221,10 @@ export function registerChessOpponent(ports: ChessOpponentPorts) {
 			}
 			let notice: string | null;
 			try {
-				notice = ports.withOutcomeConversation(conversationId, () =>
-					chess.opponentMoveInTransaction(db, {
-						revision,
-						...outcome.result,
-					}),
-				).notice;
+				notice = chess.opponentMoveInTransaction(db, {
+					revision,
+					...outcome.result,
+				}).notice;
 			} catch (error) {
 				// The game moved on while the conversation chose (a new game, a retry): its choice is dropped.
 				const code = toErrorCode(error, "chess_opponent_failed");

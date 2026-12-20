@@ -252,7 +252,7 @@ function buildMemoryAndCuration(
 	const memory = createMemoryService(store, conversation, continuity, {
 		journalPath: memoryJournalPath,
 		embed: () => embedder,
-		// The apps' screens whose results memory keeps (the games' ends).
+		// Identify legacy screen results so they stay out of ordinary memory.
 		observedSources: new Map(appObservedSources),
 		// The saved model's window plan (the reference window while it is not known): background work sizes from it.
 		windowPlan: () =>

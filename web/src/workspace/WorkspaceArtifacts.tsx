@@ -37,6 +37,7 @@ export default function WorkspaceArtifacts({
 			<ArtifactPanel
 				tabs={artifacts.tabs}
 				activeTabId={artifacts.activeTabId}
+				panelRef={artifacts.panelRef}
 				onSelect={artifacts.select}
 				onClose={onCloseTab}
 				onOpenResource={openResource}

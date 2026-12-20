@@ -211,22 +211,25 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 			}).success,
 		).toBe(false);
 });
-test("the train window's time, season and weather default to auto, auto and fine, persist, and reject other values", async () => {
+test("the train window's time, season, weather and landscape default to auto, auto, fine and auto, persist, and reject other values", async () => {
 	const h = await setup();
 	const original = h.settings.get();
 	expect(original.general).toMatchObject({
 		trainTime: "auto",
 		trainSeason: "auto",
 		trainWeather: "fine",
+		trainLandscape: "auto",
 	});
 	const older: { general: Record<string, unknown> } = structuredClone(original);
 	delete older.general.trainTime;
 	delete older.general.trainSeason;
 	delete older.general.trainWeather;
+	delete older.general.trainLandscape;
 	expect(settingsSchema.parse(older).general).toMatchObject({
 		trainTime: "auto",
 		trainSeason: "auto",
 		trainWeather: "fine",
+		trainLandscape: "auto",
 	});
 	const times = [
 		"auto",
@@ -250,6 +253,14 @@ test("the train window's time, season and weather default to auto, auto and fine
 		"fog",
 		"snow",
 	] as const;
+	const landscapes = [
+		"auto",
+		"city",
+		"suburb",
+		"mountains",
+		"fields",
+		"sea",
+	] as const;
 	for (const trainTime of times)
 		expect(
 			settingsSchema.safeParse({
@@ -271,11 +282,19 @@ test("the train window's time, season and weather default to auto, auto and fine
 				general: { ...original.general, trainWeather },
 			}).success,
 		).toBe(true);
+	for (const trainLandscape of landscapes)
+		expect(
+			settingsSchema.safeParse({
+				...original,
+				general: { ...original.general, trainLandscape },
+			}).success,
+		).toBe(true);
 	const settings = h.settings.get();
 	settings.general.avatarTheme = "none";
 	settings.general.trainTime = "sunset";
 	settings.general.trainSeason = "winter";
 	settings.general.trainWeather = "snow";
+	settings.general.trainLandscape = "sea";
 	await h.settings.apply({
 		requestId: crypto.randomUUID(),
 		expectedRevision: settings.revision,
@@ -291,6 +310,7 @@ test("the train window's time, season and weather default to auto, auto and fine
 		trainTime: "sunset",
 		trainSeason: "winter",
 		trainWeather: "snow",
+		trainLandscape: "sea",
 	});
 	for (const general of [
 		{ trainTime: "" },
@@ -300,6 +320,8 @@ test("the train window's time, season and weather default to auto, auto and fine
 		{ trainSeason: 1 },
 		{ trainWeather: "storm" },
 		{ trainWeather: null },
+		{ trainLandscape: "desert" },
+		{ trainLandscape: null },
 	])
 		expect(
 			settingsSchema.safeParse({

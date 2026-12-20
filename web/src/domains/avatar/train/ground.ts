@@ -32,11 +32,12 @@ type Piece = { meshes: Mesh[] };
  */
 export function createGround(
 	scene: Scene,
-	land: Land,
+	initialLand: Land,
 	uniforms: Record<string, { value: unknown }>,
 	/** How many tree models there are, and each one's own height, so a card is scaled as the tree. */
 	models: { count: number; heightOf: (model: number) => number },
 ) {
+	let land = initialLand;
 	const groundMaterial = new ShaderMaterial({
 		uniforms,
 		vertexShader: groundVertex,
@@ -176,6 +177,11 @@ export function createGround(
 		/** How many tiles are kept, for tests. */
 		get tiles() {
 			return pieces.size;
+		},
+		/** Drops all ground tiles and switches to a new route's land. */
+		restart(nextLand: Land) {
+			for (const key of pieces.keys()) drop(key);
+			land = nextLand;
 		},
 		dispose() {
 			for (const key of pieces.keys()) drop(key);

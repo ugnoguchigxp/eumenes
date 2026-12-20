@@ -243,20 +243,28 @@ test("when the user must pass after the conversation's move, no intermediate not
 			"利用者に、あなたが置いた手と終局の結果を一、二文で伝えてください。",
 		);
 		const memory = h.memory!;
-		expect(memory.list()).toMatchObject([
-			{
-				text: "オセロの対局結果 利用者の負け（利用者 3石、相手 6石）",
-				sourceMessageIds: [],
-				evidence: [{ source: { namespace: "othello", kind: "result" } }],
-			},
-		]);
+		const latest = () =>
+			h.store.read((db) =>
+				h.routing.latestScreenResultInTransaction?.(
+					db,
+					screen.artifactRevisionId,
+				),
+			);
+		expect(memory.list()).toEqual([]);
+		expect(latest()).toBe(
+			"オセロの対局結果 利用者の負け（利用者 3石、相手 6石）",
+		);
+		// Replaying a move and starting another game preserve the last completed result.
 		expect((await move.send()).status).toBe("accepted");
 		const next = await screenAction(h, "start", {
 			expectedRevision: "4",
 			userColor: "black",
 		});
 		expect((await next.send()).status).toBe("accepted");
-		expect(memory.list()).toHaveLength(1);
+		expect(memory.list()).toHaveLength(0);
+		expect(latest()).toBe(
+			"オセロの対局結果 利用者の負け（利用者 3石、相手 6石）",
+		);
 		expect(
 			memory.recall({
 				text: "オセロの対局結果",
@@ -265,12 +273,7 @@ test("when the user must pass after the conversation's move, no intermediate not
 				limit: 5,
 				minScore: 0,
 			})?.items,
-		).toMatchObject([
-			{
-				text: "オセロの対局結果 利用者の負け（利用者 3石、相手 6石）",
-				source: "observed",
-			},
-		]);
+		).toEqual([]);
 		expect(
 			h.dialogue.reportScreen("main", {
 				closed: { sessionId: screen.sessionId, sequence: 2 },
@@ -295,8 +298,9 @@ test("when the user must pass after the conversation's move, no intermediate not
 			content: string;
 		}>;
 		const history = JSON.stringify(parsed.slice(1, -1));
-		expect(history).toContain(
-			"（画面「オセロ」で対局した。オセロの対局結果 利用者の負け（利用者 3石、相手 6石））",
+		expect(history).not.toContain("オセロの対局結果");
+		expect(prompt).not.toContain(
+			"オセロの対局結果 利用者の負け（利用者 3石、相手 6石）",
 		);
 		expect(history).not.toContain("オセロ、今何対何？");
 		expect(prompt).not.toContain("オセロの盤面（保存済みの対局");

@@ -20,7 +20,7 @@ function setup(
 		/>,
 	);
 	const toggle = () =>
-		screen.getByRole("button", { name: "車窓の時刻・季節・天候" });
+		screen.getByRole("button", { name: "車窓の時刻・季節・天候・景色" });
 	const group = (name: string) => screen.getByRole("radiogroup", { name });
 	return { onChange, onReset, view, toggle, group };
 }
@@ -57,6 +57,14 @@ test("a small button opens a panel of three radio groups with their labels", () 
 		"霧",
 		"雪",
 	]);
+	expect(names("景色")).toEqual([
+		"おまかせ",
+		"都市部",
+		"住宅地",
+		"山",
+		"田園",
+		"海",
+	]);
 	// The saved choice is the checked one in each row.
 	const checked = (label: string) =>
 		radios(group(label))
@@ -65,6 +73,7 @@ test("a small button opens a panel of three radio groups with their labels", () 
 	expect(checked("時刻")).toEqual(["自動"]);
 	expect(checked("季節")).toEqual(["自動"]);
 	expect(checked("天候")).toEqual(["晴れ"]);
+	expect(checked("景色")).toEqual(["おまかせ"]);
 });
 
 test("choosing a value reports only that part, at once", () => {
@@ -76,36 +85,49 @@ test("choosing a value reports only that part, at once", () => {
 	expect(onChange).toHaveBeenLastCalledWith({ season: "winter" });
 	fireEvent.click(screen.getByRole("radio", { name: "雪" }));
 	expect(onChange).toHaveBeenLastCalledWith({ weather: "snow" });
-	expect(onChange).toHaveBeenCalledTimes(3);
+	fireEvent.click(screen.getByRole("radio", { name: "海" }));
+	expect(onChange).toHaveBeenLastCalledWith({ landscape: "sea" });
+	expect(onChange).toHaveBeenCalledTimes(4);
 });
 
-test("the three rows are separate groups, so one choice leaves the others alone", () => {
+test("the four rows are separate groups, so one choice leaves the others alone", () => {
 	const { toggle, group, onChange } = setup({
 		time: "midnight",
 		season: "autumn",
 		weather: "clear",
+		landscape: "city",
 	});
 	fireEvent.click(toggle());
 	const sameName = (label: string) =>
 		new Set(radios(group(label)).map((radio) => radio.name)).size;
-	expect([sameName("時刻"), sameName("季節"), sameName("天候")]).toEqual([
-		1, 1, 1,
-	]);
-	const names = ["時刻", "季節", "天候"].map(
+	expect([
+		sameName("時刻"),
+		sameName("季節"),
+		sameName("天候"),
+		sameName("景色"),
+	]).toEqual([1, 1, 1, 1]);
+	const names = ["時刻", "季節", "天候", "景色"].map(
 		(label) => radios(group(label))[0]?.name,
 	);
-	expect(new Set(names).size).toBe(3);
+	expect(new Set(names).size).toBe(4);
 	// Choosing the one already chosen is no change.
 	fireEvent.click(screen.getByRole("radio", { name: "深夜" }));
 	expect(onChange).not.toHaveBeenCalled();
 	fireEvent.click(screen.getByRole("radio", { name: "秋" }));
+	expect(onChange).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("radio", { name: "都市部" }));
 	expect(onChange).not.toHaveBeenCalled();
 	fireEvent.click(screen.getByRole("radio", { name: "雨" }));
 	expect(onChange).toHaveBeenCalledExactlyOnceWith({ weather: "rain" });
 });
 
 test("「自動に戻す」 resets the choice, and is idle while it already is the default", () => {
-	const first = setup({ time: "night", season: "auto", weather: "fine" });
+	const first = setup({
+		time: "auto",
+		season: "auto",
+		weather: "fine",
+		landscape: "sea",
+	});
 	fireEvent.click(first.toggle());
 	fireEvent.click(screen.getByRole("button", { name: "自動に戻す" }));
 	expect(first.onReset).toHaveBeenCalledTimes(1);

@@ -41,7 +41,10 @@ import {
 import { toolHistory } from "./tool-exchange";
 import { stateLinesInTransaction, stateText } from "./state-text";
 import { documentReferencesInText } from "./resource-context";
-import { collapseClosedScreenUtterances } from "./run-screen";
+import {
+	collapseClosedScreenUtterances,
+	type CollapsedUtterance,
+} from "./run-screen";
 
 export {
 	RECENT,
@@ -78,10 +81,10 @@ export const systemDigestOf = (system: string) => sha256Hex(system);
 
 /** The recent utterances in the configured window, excluding pending user input. */
 export function recentUtterances(
-	after: readonly Utterance[],
+	after: readonly CollapsedUtterance[],
 	pending: ReadonlySet<string>,
 	users?: number,
-): Utterance[] {
+): CollapsedUtterance[] {
 	const shown = after.filter(
 		(u) => !(u.speaker === "user" && u.messageId && pending.has(u.messageId)),
 	);
@@ -96,7 +99,7 @@ export function recentUtterances(
 
 /** The recent conversation with its completed calls attached as historical data. */
 export function recentMessages(
-	utterances: readonly Utterance[],
+	utterances: readonly CollapsedUtterance[],
 	imageNotes: ReadonlyMap<string, string> = new Map(),
 	/** Draw the saved calls and results. */
 	withCalls = false,
@@ -108,7 +111,10 @@ export function recentMessages(
 	const messages: ChatMessage[] = [];
 	for (const u of utterances) {
 		const role = u.speaker === "user" ? "user" : "assistant";
-		const note = u.messageId ? imageNotes.get(u.messageId) : null;
+		const note =
+			!u.collapsedMessageIds && u.messageId
+				? imageNotes.get(u.messageId)
+				: null;
 		const calls =
 			withCalls && role === "assistant" ? toolHistory(u, includeAgency) : "";
 		const text = dataText(
@@ -350,7 +356,7 @@ export type ConversationPrefix = {
 	carry: string | null;
 	carryInput?: ChatMessage;
 	cut: ConversationCut | null;
-	recent: Utterance[];
+	recent: CollapsedUtterance[];
 	/** When the newest utterance not waiting for an answer was said, behind the cut too (the gap `## State` names). */
 	lastAt: number | null;
 	/** When the recent conversation begins (its first utterance, else the cut): what came before is no record of it. */
@@ -483,7 +489,7 @@ export function conversationPrefixFrom(
 	);
 	const imageNotes = new Map<string, string>();
 	for (const utterance of recent) {
-		if (!utterance.messageId) continue;
+		if (utterance.collapsedMessageIds || !utterance.messageId) continue;
 		const references = deps.conversation
 			.imageReferencesInTransaction(tx, utterance.messageId)
 			.filter(

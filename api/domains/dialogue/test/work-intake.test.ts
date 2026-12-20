@@ -110,7 +110,12 @@ test("only a unique exact name or ID from the public launcher queues a display",
 		const open = async (query: string) => {
 			const text = `${query}を表示して`;
 			h.state.steps.push(
-				choice({ choice: "open_artifact", query, authority: text }),
+				choice({
+					choice: "open_artifact",
+					basis: "user",
+					query,
+					authority: text,
+				}),
 			);
 			return h.say(text);
 		};
@@ -166,7 +171,12 @@ test("a display decision cannot survive a change of publication before adoption"
 		};
 		const text = "日程ボードを開いて";
 		h.state.steps.push(
-			choice({ choice: "open_artifact", query: "日程ボード", authority: text }),
+			choice({
+				choice: "open_artifact",
+				basis: "user",
+				query: "日程ボード",
+				authority: text,
+			}),
 		);
 		const run = await h.say(text);
 		expect(run.artifactOpenRevisionId).toBeUndefined();

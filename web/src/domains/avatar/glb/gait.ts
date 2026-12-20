@@ -45,6 +45,8 @@ export function createCompanion(root: Object3D, hasFootsteps: boolean) {
 	const turn = new Quaternion();
 	const standing = root.position.clone();
 	let walking = 0;
+	/** 0 at a walk, 1 at a jog: running, only the face looks back. */
+	let running = 0;
 	let shoulders = 0;
 	let roadYaw = 0;
 	let halfTurn = -Math.PI;
@@ -89,6 +91,11 @@ export function createCompanion(root: Object3D, hasFootsteps: boolean) {
 				}
 			}
 			const ease = still ? 1 : 1 - Math.exp(-dt / 0.35);
+			// Without a walk the last pace is kept while the figure eases out of it.
+			if (gait)
+				running = smooth(
+					(speed - gaits.walk.speed) / (gaits.jog.speed - gaits.walk.speed),
+				);
 			walking += (goal - walking) * ease;
 			if (Math.abs(walking - goal) < 1e-3) walking = goal;
 			// Only models without walking clips need the chest-up sway. Keep
@@ -142,17 +149,18 @@ export function createCompanion(root: Object3D, hasFootsteps: boolean) {
 
 			// Aim just past the shoulder. Keep the neck and head within their authored
 			// 85° range and let the torso supply the extra turn on a straight path.
+			// Running, the body keeps running ahead and only the face turns, a little
+			// (55°): a glance over the shoulder.
 			const distance = Math.PI + shoulder * roadYaw;
 			const back = Math.min(rad(145), Math.max(0, distance - rad(25)));
-			const head = Math.min(rad(85), back * 0.68);
+			const head = Math.min(rad(85 - 30 * running), back * 0.68);
+			const torso = (back - head) * (1 - running);
 			const swing = shoulders * (1 - headBack);
 			for (const t of turners) {
 				// Counter the shoulder swing at the neck so the gaze follows the path.
 				const angle =
 					t.share *
-					(shoulder *
-						walking *
-						(t.lead ? head * headBack : (back - head) * chestBack) +
+					(shoulder * walking * (t.lead ? head * headBack : torso * chestBack) +
 						(t.lead ? -swing : swing));
 				if (!angle) continue;
 				t.base.copy(t.bone.quaternion);

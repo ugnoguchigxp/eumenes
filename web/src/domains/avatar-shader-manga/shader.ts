@@ -1,4 +1,7 @@
-import { SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
+import {
+	FACE_BLUSH_LINES_GLSL,
+	SHARED_LIGHTING_GLSL,
+} from "../avatar-shader-core";
 
 export const mangaSurface = /* glsl */ `
 varying vec3 vBindPos;
@@ -141,11 +144,7 @@ const mangaBody = /* glsl */ `
 		float midShadow = (1.0 - skinLit) * (1.0 - hardInkShadow);
 
 		#ifdef AVATAR_PART_MAID_SKIN
-			// Crisp paper face with delicate nose shade and cheek hatch marks only on blush peaks.
-			float cheekMask = smoothstep(0.56, 0.68, base.r - base.g) * smoothstep(0.55, 0.85, base.r);
-			float cheekHatch = mangaHatch(vBindPos, 1.08, 0.45, 0.16)
-				* cheekMask
-				* (0.35 + 0.40 * uAvatarWarmth);
+			// Crisp paper face with delicate nose shade and fine pencil lines across the blush.
 			float noseShade = vNose * (1.0 - smoothstep(0.36, 0.82, key));
 			float toneCov = midShadow * 0.16 + noseShade * 0.26;
 			float toneVal = mix(
@@ -154,7 +153,7 @@ const mangaBody = /* glsl */ `
 				hardInkShadow
 			);
 			paint = mix(INK, PAPER, toneVal);
-			paint = mix(paint, INK, clamp(cheekHatch * 0.45, 0.0, 0.60));
+			paint = mix(paint, mix(PAPER, INK, 0.72), blushLines * 0.85);
 		#else
 			// Midnight: paper lit planes + subtle feature tone and diagonal shadow hatching.
 			float featureTone = 1.0 - smoothstep(0.06, 0.22, baseLuma);
@@ -174,6 +173,9 @@ const mangaBody = /* glsl */ `
 			paint = mix(paint, INK, lipRed * lipDark);
 		#endif
 		inkLine = fresnelEdge * 0.78 * (1.0 - smoothstep(0.20, 0.50, slope));
+	#elif defined(AVATAR_BLUSH_STROKE)
+		// The cheeks carry their own blush lines (FACE_BLUSH_LINES_GLSL).
+		discard;
 	#elif defined(AVATAR_PART_HAIR)
 		float hairLit = smoothstep(0.26, 0.40, key) * smoothstep(0.32, 0.58, shadow);
 		lightAmount = hairLit;
@@ -258,7 +260,8 @@ const mangaOutput = /* glsl */ `
 	gl_FragColor = vec4(paint, diffuseColor.a);
 `;
 
-export const mangaFragmentBody = SHARED_LIGHTING_GLSL + mangaBody + mangaOutput;
+export const mangaFragmentBody =
+	SHARED_LIGHTING_GLSL + FACE_BLUSH_LINES_GLSL + mangaBody + mangaOutput;
 
 // Unlit face paint (eyes, lashes, brows, mouth) is drawn in ink and screentone
 // like everything else in the manga look, so no colour is left on the page.

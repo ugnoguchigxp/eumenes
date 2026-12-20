@@ -149,10 +149,7 @@ function activity(
 	taken.push({
 		x: sun.x,
 		y: sun.y,
-		// A black hole is kept clear out to the edge of its disc, not only its shadow.
-		radius: swarm
-			? closeSunRadius / photosphereRadius
-			: sun.size * (sun.kind === "black-hole" ? 3.4 : 2.5),
+		radius: swarm ? closeSunRadius / photosphereRadius : sun.size * 2.5,
 	});
 	// The facility passed near by, with the ship below it.
 	if (!swarm)
@@ -241,18 +238,21 @@ function activity(
 export function traffic(seed: number, system: StarSystem) {
 	const voyage = seed >>> 0;
 	const visit = voyage + system.index;
-	// No swarm gathers round a neutron star or a black hole: their beams, radiation and tides
-	// would tear collectors apart, and there is no steady photosphere for them to circle.
-	// Such a system gets a station passing by instead, with its ship.
-	const hostile =
-		system.sun.kind === "neutron-star" || system.sun.kind === "black-hole";
+	// No swarm gathers round a neutron star: its beams and radiation would tear collectors
+	// apart. Such a system gets a station passing by instead, with its ship. (Nobody is in
+	// space in a showpiece system, the black hole's among them.)
+	const hostile = system.sun.kind === "neutron-star";
 	const picked = landmarks[visit % landmarks.length]!;
 	const landmark = hostile && picked === "Swarm" ? "Station" : picked;
 	const port = visit - Math.floor(visit / landmarks.length);
 	const ship =
 		landmark === "Swarm" ? null : ships[(voyage + port) % ships.length]!;
-	const planet = system.worlds.reduce((a, b) => (a.radius > b.radius ? a : b));
-	const side = planet.x < 0 ? 1 : -1;
+	const planet = system.worlds.reduce<World | null>(
+		(a, b) => (a && a.radius > b.radius ? a : b),
+		null,
+	);
+	// A showpiece system has no worlds: the far side is the one the showpiece leaves free.
+	const side = (planet?.x ?? system.showpiece?.x ?? system.sun.x) < 0 ? 1 : -1;
 	const random = createRandom(
 		Math.imul(seed + 1, 2654435761) ^ Math.imul(system.index + 1, 2246822519),
 	);
@@ -274,11 +274,7 @@ export function traffic(seed: number, system: StarSystem) {
 	const bottom = gate ? -0.7 + radius : -0.78 + 0.54 * scale;
 	let top = (gate ? 0.7 : 0.78) - radius;
 	for (const body of [system.sun, ...system.worlds]) {
-		// The sun keeps its disc's reach; a world, its own radius.
-		const size =
-			"size" in body
-				? body.size * (body.kind === "black-hole" ? 3.4 : 1)
-				: body.radius;
+		const size = "size" in body ? body.size : body.radius;
 		if (body.y <= 0.15 || Math.abs(body.x - x) > radius + size + 0.05) continue;
 		top = Math.min(top, body.y - size - radius - 0.04);
 	}

@@ -7,7 +7,14 @@ import {
 	type ChessReceipt,
 	type GameState,
 } from "../contracts";
-import { currentGame, receiptOf, saveGame, saveReceipt } from "../repository";
+import {
+	currentGame,
+	lastResult,
+	saveLastResult,
+	receiptOf,
+	saveGame,
+	saveReceipt,
+} from "../repository";
 import { chooseMove } from "./ai";
 import {
 	boardAnswer,
@@ -63,18 +70,17 @@ export function createChess(
 		const revision = game.revision + 1;
 		const state = next(game.state);
 		const receipt: ChessReceipt = { id: requestId, action, revision };
-		// Roll back the board, receipt and memory together before an opponent job retries or stalls.
+		// Roll back the board, receipt and last result together before an opponent job retries or stalls.
 		db.transaction(() => {
 			saveGame(db, state, revision, clock());
 			saveReceipt(db, receipt);
-			if (
-				!game.state.outcome &&
-				state.outcome &&
-				options.recordResultInTransaction
-			) {
+			if (!game.state.outcome && state.outcome) {
 				const result = boardData(state, revision).result;
-				if (result)
-					options.recordResultInTransaction(db, { revision, ...result });
+				if (result) {
+					const finished = { revision, ...result };
+					saveLastResult(db, finished);
+					options.recordResultInTransaction?.(db, finished);
+				}
 			}
 		})();
 		return { receipt, replay: false };
@@ -94,6 +100,7 @@ export function createChess(
 	}
 	return {
 		gameInTransaction: data,
+		latestResultInTransaction: lastResult,
 		/** What the conversation may know of the game the screen reported drawing (see `conversationFacts`). */
 		conversationFactsInTransaction: (db: Database, screen: ChessScreenReport) =>
 			conversationFacts(data(db), screen),

@@ -214,3 +214,39 @@ test("the screen's facts are only the game on screen: since its start, while rec
 		"今の対戦の局面は届いていない（まだ始まっていないか、前の対戦から時間がたっている）。",
 	);
 });
+
+test("only the most recent completed match supplies a result, independent of later rounds and retries", async () => {
+	const store = database();
+	try {
+		const duel = createDropDuel();
+		const end = (id: string, score: string, matchOver: boolean) =>
+			store.write((db) =>
+				duel.recordPhaseInTransaction(db, id, {
+					kind: "end",
+					game: matchOver ? "3" : "1",
+					winner: "user",
+					winsUser: matchOver ? "2" : "1",
+					winsAgent: matchOver ? "1" : "0",
+					matchOver,
+					scoreUser: score,
+					scoreAgent: "800",
+					maxChainUser: "7",
+					maxChainAgent: "3",
+					seconds: "100",
+				}),
+			);
+		const read = () => store.read((db) => duel.latestResultInTransaction(db));
+		await end("part", "1500", false);
+		expect(read()).toBeNull();
+		await end("final-1", "2000", true);
+		expect(read()).toContain("2000");
+		await end("final-2", "3400", true);
+		await end("final-1", "2000", true);
+		await end("another", "2400", false);
+		expect(read()).toContain("3400");
+		expect(read()).not.toContain("2000");
+		expect(read()).not.toContain("連鎖");
+	} finally {
+		await store.close();
+	}
+});

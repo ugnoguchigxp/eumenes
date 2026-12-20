@@ -2,6 +2,7 @@ import { sha256Hex } from "../../infrastructure/digest";
 import {
 	createMemoryReview,
 	memoryReviewMigration,
+	reviewApplicabilityMigration,
 	resetMemoryReview,
 } from "../../domains/memory";
 import { memoryReviewUnitMigration } from "../../domains/steward";
@@ -11,6 +12,7 @@ import { memoryReviewUnitMigration } from "../../domains/steward";
  * Install before journal recovery. The normal server uses none of these additions. */
 export const reviewTrialMigrations = [
 	memoryReviewMigration,
+	reviewApplicabilityMigration,
 	memoryReviewUnitMigration,
 ];
 export const reviewTrialRecovery = { onFeedResync: resetMemoryReview };

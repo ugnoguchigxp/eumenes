@@ -1,8 +1,4 @@
-import {
-	avatarThemes,
-	sceneryWeathers,
-	themeSettingsShape,
-} from "./avatar-themes";
+import { avatarThemes, themeSettingsShape } from "./avatar-themes";
 import { initiativeSchema } from "./initiative";
 import { z } from "zod";
 import {
@@ -368,26 +364,6 @@ export const settingsSchema = z
 				avatarTheme: z.enum(avatarThemes).default("ribbons"),
 				/** How strongly the ribbons follow the agent; kept while another theme is chosen. */
 				avatarRibbons: z.enum(["subtle", "standard", "rich"]).default("subtle"),
-				/** The train window's time of day: the device's clock, or one kept while the train runs on. */
-				trainTime: z
-					.enum([
-						"auto",
-						"dawn",
-						"morning",
-						"day",
-						"evening",
-						"sunset",
-						"dusk",
-						"night",
-						"midnight",
-					])
-					.default("auto"),
-				/** The train window's season: the device's date, or one chosen. */
-				trainSeason: z
-					.enum(["auto", "spring", "summer", "autumn", "winter"])
-					.default("auto"),
-				/** The train window's weather, made up on the spot (auto: changing by itself). */
-				trainWeather: z.enum(sceneryWeathers).default("fine"),
 				...themeSettingsShape,
 				...spatialSettingsShape,
 				subtitles: subtitleSchema.default(defaultSubtitles),

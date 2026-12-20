@@ -374,6 +374,25 @@ export function createToolchainRouting(
 			};
 		},
 		catalogInTransaction: (db) => [...catalog(db)],
+		latestScreenResultInTransaction(db, revisionId) {
+			const screen = registeredScreen(capabilities, registry, db, revisionId);
+			if (screen?.memory !== "history_only") return undefined;
+			const readers = screen.adapterRefs.flatMap((ref) => {
+				const adapter = registry.get(ref);
+				const read = adapter?.conversationScreen?.latestResultInTransaction;
+				if (
+					!adapter ||
+					!read ||
+					!(
+						adapter.artifactAvailableInTransaction?.(db) ??
+						adapter.availableInTransaction(db)
+					)
+				)
+					return [];
+				return [read];
+			});
+			return readers.length === 1 ? readers[0]!(db) : undefined;
+		},
 		screenInTransaction: (db, revisionId, screen) =>
 			registeredScreen(capabilities, registry, db, revisionId, screen),
 		resolveInTransaction(db, revisionId) {
@@ -474,6 +493,9 @@ function registeredScreen(
 	});
 	return {
 		title: entry.title,
+		...(entry.launcher?.description
+			? { description: entry.launcher.description }
+			: {}),
 		variants: parsed.data.variants.map((variant) => variant.id),
 		defaultVariant: parsed.data.defaultVariant,
 		adapterRefs: entry.adapterRefs,

@@ -2,7 +2,11 @@ import { limitConcurrency } from "../../../infrastructure/concurrency";
 import { z } from "zod";
 import { parseJsonBody, parseQuery } from "../../../infrastructure/http";
 import { readBounded } from "../../../infrastructure/bounded-read";
-import { attachmentLimits } from "../contracts/attachments";
+import type { CaptureRegistration } from "../service/attachments";
+import {
+	artifactCaptureSchema,
+	attachmentLimits,
+} from "../contracts/attachments";
 import type { Hono } from "hono";
 import {
 	historyReadInput,
@@ -15,6 +19,7 @@ export function registerConversation(
 	app: Hono,
 	service: ConversationService,
 	display?: (conversation: Conversation) => Conversation,
+	registration?: CaptureRegistration,
 ) {
 	app.post(
 		"/api/conversations/:id/attachments",
@@ -41,13 +46,32 @@ export function registerConversation(
 				return c.json({ error: "invalid_attachment_input" }, 400);
 			}
 			const file = form.get("file");
-			if (!(file instanceof File) || [...form.keys()].length !== 1)
+			const field = form.get("capture");
+			let capture;
+			if (field !== null) {
+				if (!registration || typeof field !== "string" || field.length > 2048)
+					return c.json({ error: "invalid_attachment_input" }, 400);
+				try {
+					capture = {
+						observed: artifactCaptureSchema.parse(JSON.parse(field)),
+						registration,
+					};
+				} catch {
+					return c.json({ error: "invalid_attachment_input" }, 400);
+				}
+			}
+			if (
+				!(file instanceof File) ||
+				[...form.keys()].length !== (capture ? 2 : 1)
+			)
 				return c.json({ error: "invalid_attachment_input" }, 400);
 			return c.json(
 				await service.uploadAttachment(
 					c.req.param("id"),
 					query.data.requestId,
 					file,
+					undefined,
+					capture,
 				),
 				201,
 			);

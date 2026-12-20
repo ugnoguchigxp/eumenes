@@ -75,6 +75,14 @@ export function tapAction(
 	return y >= height - lowerEdge ? "pull-back" : "shake";
 }
 
+const seasonLights = [
+	[0.86, 0.72, 0.76], // spring sakura
+	[0.64, 0.72, 0.84], // summer fireflies/dusk
+	[0.86, 0.68, 0.5], // autumn amber
+	[0.72, 0.8, 0.9], // winter frost
+] as const;
+const hallLight = [0.82, 0.72, 0.58] as const;
+
 /** Mounted only while this theme is selected. AvatarStage supplies the only animation clock. */
 export function createSnowGlobe(
 	host: HTMLElement,
@@ -84,6 +92,8 @@ export function createSnowGlobe(
 	const canvas = document.createElement("canvas");
 	const context = canvas.getContext("2d", { alpha: false });
 	if (!context) return null;
+	const light = new Float32Array(8);
+	light[7] = 1;
 	canvas.className = "avatar-snow-globe";
 	canvas.setAttribute("aria-hidden", "true");
 	host.insertBefore(canvas, host.querySelector("canvas"));
@@ -221,8 +231,20 @@ export function createSnowGlobe(
 				if (!interactive) cancel();
 			}
 			view = next;
+			const base = seasonLights[next.season] ?? seasonLights[3]!;
+			const mix = next.outside ? 0.5 : 0;
+			light[0] = base[0] + (hallLight[0] - base[0]) * mix;
+			light[1] = base[1] + (hallLight[1] - base[1]) * mix;
+			light[2] = base[2] + (hallLight[2] - base[2]) * mix;
+			light[3] = next.outside ? 0.28 : 0.24;
+			light[4] = -0.35;
+			light[5] = 0.45;
+			light[6] = next.outside ? 0.34 : 0.22;
+			light[7] = next.outside ? 0.8 : 0.65;
 			return scene?.render(seconds, still, next) ?? false;
 		},
+		/** The light of the globe and hall on the figure: r, g, b, amount, dirX, dirY, darkness, floorShadow. */
+		light,
 		dispose() {
 			disposed = true;
 			listeners.abort();

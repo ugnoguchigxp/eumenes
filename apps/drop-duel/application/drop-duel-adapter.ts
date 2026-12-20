@@ -109,6 +109,7 @@ export function createDropDuelAdapter(
 		conversationScreen: {
 			instantOperations: new Set(),
 			memory: "history_only",
+			latestResultInTransaction: dropDuel.latestResultInTransaction,
 		},
 		snapshotInTransaction: () => ({}),
 		invokeInTransaction(db, request) {

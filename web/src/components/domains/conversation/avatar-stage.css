@@ -237,8 +237,8 @@ fieldset.avatar-view-actions {
 .scenery-controls-mark {
 	display: inline-flex;
 }
-/* Three marks: two above, the last below in the middle. */
-.scenery-controls-button > .scenery-controls-mark:last-child {
+/* Odd count of marks (3 or 5): the last sits below in the middle; 4 makes a 2x2 grid. */
+.scenery-controls-button > .scenery-controls-mark:nth-child(odd):last-child {
 	grid-column: 1 / -1;
 	justify-self: center;
 }

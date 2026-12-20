@@ -1,10 +1,33 @@
 import { z } from "zod";
+const attachmentMime = z.enum([
+	"image/jpeg",
+	"image/png",
+	"image/bmp",
+	"image/webp",
+]);
+/** A Web observation. Only the host supplies the registered title, description and pixel size. */
+const captureInfo = {
+	capturedAt: z.iso.datetime(),
+	settingsRevision: z.number().int().nonnegative(),
+};
+export const artifactCaptureSchema = z.union([
+	z.strictObject({
+		...captureInfo,
+		artifactRevisionId: z.string().min(1).max(200),
+		variantId: z.string().min(1).max(80),
+		contentRevision: z.number().int().nonnegative().optional(),
+	}),
+	// Local artifacts have no published revision. Never accept an arbitrary title or caption.
+	z.strictObject({ ...captureInfo, panelKind: z.enum(["openui", "markdown"]) }),
+]);
+export type ArtifactCapture = z.infer<typeof artifactCaptureSchema>;
+
 export const attachmentSchema = z.object({
 	id: z.uuid(),
 	conversationId: z.string(),
 	name: z.string(),
-	mime: z.enum(["image/jpeg", "image/png", "image/bmp"]),
-	originalMime: z.enum(["image/jpeg", "image/png", "image/bmp"]),
+	mime: attachmentMime,
+	originalMime: attachmentMime,
 	width: z.number().int().positive(),
 	height: z.number().int().positive(),
 	size: z.number().int().positive(),
@@ -34,6 +57,7 @@ export const attachmentErrors = {
 	image_count_exceeded: 413,
 	attachment_not_found: 404,
 	attachment_source_unavailable: 409,
+	artifact_capture_stale: 409,
 	attachment_capacity: 429,
 	attachment_annotation_too_large: 413,
 } as const;

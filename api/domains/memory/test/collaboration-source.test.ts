@@ -20,6 +20,7 @@ test("privacy exclusion permits session-local source use; forget and its unappli
 		const journalBlocked = new Set(["journal-only"]);
 		const ledger = createLedger({
 			store: {} as never,
+			screenIds: () => [],
 			continuity: {} as never,
 			clock: () => "",
 			journalBlocked,

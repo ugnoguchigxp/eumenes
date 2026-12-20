@@ -384,17 +384,19 @@ export function useAvatarBackdrop(client: EumenesClient) {
 	};
 }
 
-/** The train window's time, season and weather, as the settings keep them. */
+/** The train window's time, season, weather and landscape, as the settings keep them. */
 type TrainChoice = {
 	time: Settings["general"]["trainTime"];
 	season: Settings["general"]["trainSeason"];
 	weather: Settings["general"]["trainWeather"];
+	landscape: Settings["general"]["trainLandscape"];
 };
-/** The settings' own defaults: the clock's time, the calendar's season, fine weather. */
+/** The settings' own defaults: the clock's time, the calendar's season, fine weather, any landscape. */
 const defaultTrainChoice: TrainChoice = {
 	time: "auto",
 	season: "auto",
 	weather: "fine",
+	landscape: "auto",
 };
 /** The submarine window's time, sight and water, as the settings keep them. */
 type SubmarineChoice = {
@@ -419,7 +421,9 @@ type WalkChoice = {
 };
 /** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, any country. */
 const defaultWalkChoice: WalkChoice = {
-	...defaultTrainChoice,
+	time: "auto",
+	season: "auto",
+	weather: "fine",
 	pace: "walk",
 	land: "auto",
 };
@@ -488,11 +492,13 @@ export function useAvatarTheme(client: EumenesClient) {
 			time: general?.trainTime ?? defaultTrainChoice.time,
 			season: general?.trainSeason ?? defaultTrainChoice.season,
 			weather: general?.trainWeather ?? defaultTrainChoice.weather,
+			landscape: general?.trainLandscape ?? defaultTrainChoice.landscape,
 		},
 		(general, choice) => {
 			general.trainTime = choice.time;
 			general.trainSeason = choice.season;
 			general.trainWeather = choice.weather;
+			general.trainLandscape = choice.landscape;
 		},
 	);
 	const submarine = useHeldChoice(

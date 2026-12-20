@@ -202,7 +202,7 @@ function keepScenery(
 			walkAlong(null);
 		},
 	);
-	const globe = keepLayer(make.globe);
+	const globe = keepLayer(make.globe, () => lend(null));
 	const paint =
 		(seconds: number, still: boolean) =>
 		(layer: Space | Train | Submarine | Walk) => {
@@ -236,9 +236,16 @@ function keepScenery(
 			if (chosen !== "walk") walk.drop();
 			if (chosen !== "snow-globe") globe.drop();
 			if (chosen === "snow-globe")
-				return globe.draw((layer) =>
-					layer.render(seconds, still, inputs.globe, inputs.globeInteractive),
-				);
+				return globe.draw((layer) => {
+					const moving = layer.render(
+						seconds,
+						still,
+						inputs.globe,
+						inputs.globeInteractive,
+					);
+					lend(layer.light ?? null);
+					return moving;
+				});
 			if (chosen === "space") return space.draw(paint(seconds, still));
 			if (chosen === "walk")
 				return walk.draw((layer) => {
@@ -390,7 +397,8 @@ function useStageInputs(
 	const scenery = sceneryOf(theme?.kind);
 	const { globe, changeGlobe } = useSnowGlobeView();
 	const globeInteractive = interactive && scenery === "snow-globe";
-	const { time, season, weather } = theme?.train ?? defaultTrainChoice;
+	const { time, season, weather, landscape } =
+		theme?.train ?? defaultTrainChoice;
 	const sea = theme?.submarine ?? defaultSubmarineChoice;
 	const walk = theme?.walk ?? defaultWalkChoice;
 	const inputs = useMemo(
@@ -401,7 +409,7 @@ function useStageInputs(
 			scenery,
 			globe,
 			globeInteractive,
-			train: { time, season, weather },
+			train: { time, season, weather, landscape },
 			submarine: { time: sea.time, sight: sea.sight, water: sea.water },
 			walk: {
 				time: walk.time,
@@ -419,6 +427,7 @@ function useStageInputs(
 			time,
 			season,
 			weather,
+			landscape,
 			sea.time,
 			sea.sight,
 			sea.water,

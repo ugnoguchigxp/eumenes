@@ -149,7 +149,15 @@ export function ConversationComposer({
 	const { items, error, rejected, files } = state.attachments;
 	const showAttachments =
 		!editing &&
-		!!(items.length || error || rejected || files.items.length || files.error);
+		!!(
+			state.attachments.shot ||
+			state.attachments.preparing ||
+			items.length ||
+			error ||
+			rejected ||
+			files.items.length ||
+			files.error
+		);
 
 	return (
 		<div className="chat-bottom">

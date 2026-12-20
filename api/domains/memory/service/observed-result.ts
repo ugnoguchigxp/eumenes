@@ -21,6 +21,18 @@ export type ObservedResult = {
 /** The sources whose results memory keeps, with the label their evidence is shown under. */
 export type ObservedSources = ReadonlyMap<string, string>;
 
+export function isRetiredResult(
+	item: StateItem,
+	observed: (namespace: string) => boolean,
+) {
+	return (
+		item.origin === "agent_inferred" &&
+		item.evidence.some(
+			(ref) => ref.kind === "result" && observed(ref.namespace),
+		)
+	);
+}
+
 export function observedResultAccess(
 	observedSources: ObservedSources,
 	scoped: CurationDeps["scoped"],
@@ -38,7 +50,14 @@ export function observedResultAccess(
 				suppressed,
 			});
 			if (result.status !== "ok") throw new Error("memory_blocked");
-			return result.items;
+			return purpose === "memory.maintenance"
+				? result.items
+				: result.items.filter(
+						(item) =>
+							!isRetiredResult(item, (namespace) =>
+								observedSources.has(namespace),
+							),
+					);
 		},
 		/** Revocation needs exact scoped identities even with learning off and after visibility was withdrawn. */
 		observedResultItemsInTransaction(db: Database, source: string) {

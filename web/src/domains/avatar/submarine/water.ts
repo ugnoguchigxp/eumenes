@@ -143,11 +143,20 @@ export function searchlights(
 	return [aim(0), aim(1)];
 }
 
-/** What the water throws on the figure in front of it: r, g, b and an amount (0 to 1). */
+/** What the water throws on the figure: r, g, b, amount, and (when length >= 8) dirX, dirY, darkness, floorShadow. */
 export function figureLight(optics: Optics, out: Float32Array) {
 	if (optics.air) {
-		const { sunColour, night } = optics.sky;
-		out.set([...sunColour, 0.22 + (0.1 - 0.22) * night]);
+		const { sunColour, night, sun } = optics.sky;
+		out[0] = sunColour[0];
+		out[1] = sunColour[1];
+		out[2] = sunColour[2];
+		out[3] = 0.22 + (0.1 - 0.22) * night;
+		if (out.length >= 8) {
+			out[4] = Math.max(-1, Math.min(1, sun[0]));
+			out[5] = sun[1];
+			out[6] = Math.min(1, night * 0.7);
+			out[7] = 0.6;
+		}
 		return out;
 	}
 	const [r, g, b] = optics.up;
@@ -158,5 +167,11 @@ export function figureLight(optics: Optics, out: Float32Array) {
 	for (let i = 0; i < 3; i++)
 		out[i] = water[i]! + (LAMP[i]! - water[i]!) * lamp;
 	out[3] = amount + (0.16 - amount) * lamp;
+	if (out.length >= 8) {
+		out[4] = 0;
+		out[5] = 0.8;
+		out[6] = Math.min(0.85, Math.max(0.25, 0.25 + (1 - most / 0.4) * 0.65));
+		out[7] = 0;
+	}
 	return out;
 }

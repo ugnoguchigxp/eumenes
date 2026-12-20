@@ -135,6 +135,7 @@ export async function setupMemory(
 	options: {
 		clock?: string;
 		embed?: MemoryEmbed;
+		observedSources?: ReadonlyMap<string, string>;
 		extraMigrations?: Parameters<typeof openStore>[1];
 	} = {},
 ) {
@@ -153,6 +154,7 @@ export async function setupMemory(
 		journalPath: join(dir, "journal.jsonl"),
 		clock,
 		id: () => `id-${++counter}`,
+		observedSources: options.observedSources,
 		...(options.embed ? { embed: () => options.embed } : {}),
 	});
 	if (!(await memory.recover()).healthy) throw new Error("memory_not_healthy");

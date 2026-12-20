@@ -28,7 +28,6 @@ uniform float uShafts;
 uniform float uDepth;
 uniform vec3 uSkyTop;
 uniform vec3 uHorizon;
-uniform vec3 uSunDir;
 uniform vec3 uSunColour;
 uniform float uSunStrength;
 uniform float uNight;
@@ -420,8 +419,8 @@ void main() {
 	vec3 emit = vEmit * glow * mask * pulse;
 	float wear = vGlow.w;
 	vec3 albedo = wear > 1.0 ? rotted(vColour, n, wear - 1.0) : wear > 0.0 ? rusted(vColour, n, wear) : vColour;
-	// Subtle downward-facing & base-contact crevice AO grounds corals and sunken structures.
-	float creviceAo = mix(0.72, 1.0, smoothstep(-0.3, 0.5, n.y)) * mix(0.78, 1.0, smoothstep(0.0, 1.2, vLocal.y));
+	// Normal-based soft crevice AO avoids unnatural dark undersides on tilted wrecks and spheres.
+	float creviceAo = mix(0.74, 1.0, smoothstep(-0.35, 0.55, n.y));
 	albedo *= mix(1.0, creviceAo, 1.0 - min(glow, 1.0));
 	vec3 colour = lightWater(albedo, n, vWorld, emit);
 	if (uGlass > 0.5) {
@@ -593,7 +592,12 @@ void main() {
 	else if (vMark > 2.5) albedo *= 0.25;
 	else if (vMark > 1.5) emit = uGlowColour * (0.6 + 0.4 * sin(uTime * 0.8 + vPhase * 0.1));
 	else if (vMark > 0.5) albedo *= 0.8;
-	gl_FragColor = vec4(lightWater(albedo, n, vWorld, emit), 1.0);
+	vec3 litBody = lightWater(albedo, n, vWorld, emit);
+	vec3 view = normalize(uEye - vWorld);
+	float rim = pow(1.0 - abs(dot(n, view)), 2.8) * smoothstep(0.0, 0.7, n.y);
+	vec3 h = normalize(vec3(uSunDir.x * 0.72, max(uSunDir.y, 0.25), uSunDir.z * 0.72) + view);
+	float wet = pow(max(dot(n, h), 0.0), 32.0) * 0.16;
+	gl_FragColor = vec4(litBody + uSun * (rim * 0.32 + wet), 1.0);
 #endif
 }
 `,

@@ -918,11 +918,28 @@ test("a confirmed intake can prepare only the paired reply, without another mode
 		expect(sent).toHaveLength(5);
 		expect(sent.at(-1)!.params.threadId).toBe(turns[1]!.params.threadId);
 		expect(sentText(sent.at(-1)!)).toBe("current three");
-		expect(
-			(await codex.of("thread/revert")).filter(
-				(r) => r.params.threadId === turns[1]!.params.threadId,
-			),
-		).toHaveLength(1);
+		// The final reply also starts preparing its successor. The fixture may
+		// log that request before or after the awaited reply is returned.
+		const replySteps = async () =>
+			(await codex.requests()).filter(
+				(r) =>
+					r.params.threadId === turns[1]!.params.threadId &&
+					(r.method === "thread/revert" || r.method === "turn/start"),
+			);
+		await waitFor(async () => (await replySteps()).length >= 4);
+		const steps = await replySteps();
+		expect(steps.map((r) => r.method)).toEqual([
+			"turn/start",
+			"thread/revert",
+			"turn/start",
+			"thread/revert",
+		]);
+		const reverted = steps.filter((r) => r.method === "thread/revert");
+		expect(reverted[0]!.params.beforeTurnId).toBeTruthy();
+		expect(reverted[1]!.params.beforeTurnId).toBeTruthy();
+		expect(reverted[0]!.params.beforeTurnId).not.toBe(
+			reverted[1]!.params.beforeTurnId,
+		);
 		expect(JSON.stringify(await codex.requests())).not.toContain(
 			"never-transmit-this",
 		);

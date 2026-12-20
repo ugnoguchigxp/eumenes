@@ -51,6 +51,26 @@ void main() {
 export const treeFragment = /* glsl */ `
 ${common}
 uniform sampler2D uLeafAtlas;
+#if defined(WALK_SHADOW) && !defined(PICTURE)
+uniform sampler2D uShadowMap;
+uniform mat4 uShadowMatrix;
+uniform float uShadowStrength;
+float treeSunVis(vec3 worldPos, vec3 n) {
+	if (uShadowStrength <= 0.01) return 1.0;
+	vec4 sp = uShadowMatrix * vec4(worldPos + n * 0.12, 1.0);
+	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
+	if (sc.z >= 1.0 || sc.z <= 0.0) return 1.0;
+	float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
+	float fade = smoothstep(0.0, 0.08, edge);
+	if (fade <= 0.0) return 1.0;
+	float bias = 0.0022;
+	float o1 = step(texture2D(uShadowMap, sc.xy + vec2(-0.8, -0.5) / 1024.0).r + bias, sc.z);
+	float o2 = step(texture2D(uShadowMap, sc.xy + vec2( 0.8,  0.5) / 1024.0).r + bias, sc.z);
+	return 1.0 - (o1 + o2) * 0.5 * fade * uShadowStrength * 0.65;
+}
+#else
+float treeSunVis(vec3 worldPos, vec3 n) { return 1.0; }
+#endif
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -169,6 +189,7 @@ void main() {
 	vec4 tex = texture2D(uLeafAtlas, atlasUv);
 
 	float alpha = 1.0;
+	float sunVis = treeSunVis(vWorld, n);
 	vec3 colour;
 	if (leafy > 0.5) {
 		bool isTwig = tex.b < 0.08;
@@ -179,14 +200,17 @@ void main() {
 		alpha = tex.a;
 		if (alpha < 0.04) discard;
 #endif
-		// Through autumn into winter deciduous leaf sprays fall naturally, keeping fine twigs in the sheet.
-		if (deciduous && !isTwig) {
-			float dropRoll = hash(vec3(tuft, 3.0, 7.0));
+		// Through autumn into winter deciduous leaf sprays fall, all of them by deep winter.
+		// The twigs painted in the sheet go too, but for a few near the branches: on their own they
+		// hang in the air as dark scribbles, apart from the tree.
+		if (deciduous) {
 			float winterTrim = smoothstep(0.6, 0.92, uBare);
-			if (dropRoll < mix(uBare, 0.96, winterTrim)) discard;
+			if (isTwig) {
+				if (hash(vec3(tuft, 5.0, 2.0)) < 0.92 * winterTrim) discard;
+			} else if (hash(vec3(tuft, 3.0, 7.0)) < mix(uBare, 1.0, winterTrim)) discard;
 		}
 		if (isTwig) {
-			vec3 light = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) + uSunColour * max(dot(n, uSunDir), 0.0) * uSunStrength * 0.6;
+			vec3 light = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) + uSunColour * max(dot(n, uSunDir), 0.0) * uSunStrength * 0.6 * sunVis;
 			colour = speciesBark(species, vUv, vLocalY, vLook.x) * (0.72 + 0.32 * tex.r) * light;
 		} else {
 			vec3 baseLeaf = speciesLeafColor(species, tuft);
@@ -197,20 +221,20 @@ void main() {
 			vec3 varied = baseLeaf * (0.65 + 0.45 * tex.r) * vec3(1.0 + hueShift, 1.0 + hueShift * 0.3, 1.0 - hueShift);
 			varied *= vLook.y * (0.9 + 0.2 * hash(vec3(tuft, 1.0, 1.0)));
 
-			float sun = max(dot(n, uSunDir), 0.0);
-			float sss = pow(max(-dot(view, uSunDir), 0.0), 2.5) * 0.35 * tex.r * uSunStrength;
+			float sun = max(dot(n, uSunDir), 0.0) * sunVis;
+			float sss = pow(max(-dot(view, uSunDir), 0.0), 2.5) * 0.35 * tex.r * uSunStrength * sunVis;
 			float ao = 0.4 + 0.6 * vPart.z;
 			vec3 light = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) * ao + uSunColour * (sun * uSunStrength * ao);
 			colour = varied * light + mix(varied, uSunColour * vec3(1.0, 0.94, 0.72), 0.42) * sss;
 
 			// Continuous upward snow accumulation replaces blotchy per-card masks.
 			float snowMask = smoothstep(0.22, 0.72, n.y * 0.65 + tex.b * 0.45 - 0.1) * uCover;
-			vec3 snowLight = mix(uGroundAmbient, uSkyAmbient, 0.85) + uSunColour * uSunStrength * max(n.y, 0.2);
+			vec3 snowLight = mix(uGroundAmbient, uSkyAmbient, 0.85) + uSunColour * uSunStrength * max(n.y, 0.2) * sunVis;
 			colour = mix(colour, vec3(0.86, 0.88, 0.91) * snowLight, snowMask * 0.92);
 		}
 	} else {
 		float contactAo = 0.65 + 0.35 * smoothstep(0.0, 1.6, vLocalY);
-		float sun = max(dot(n, uSunDir), 0.0) * uSunStrength;
+		float sun = max(dot(n, uSunDir), 0.0) * uSunStrength * sunVis;
 		vec3 light = (mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) + uSunColour * sun) * contactAo;
 		vec3 bark = speciesBark(species, vUv, vLocalY, vLook.x) * vLook.y;
 		colour = weathered(bark * light, n, view, light, 0.55);
@@ -218,7 +242,7 @@ void main() {
 #ifdef PICTURE
 	gl_FragColor = vec4(colour * alpha, alpha);
 #else
-	gl_FragColor = vec4(fogged(colour, distance), alpha);
+	gl_FragColor = vec4(sunFogged(colour, distance, view), alpha);
 #endif
 }
 `;
@@ -335,11 +359,12 @@ void main() {
 		if (tex.a < 0.42) discard;
 		bool isTwig = tex.b < 0.08;
 		bool deciduous = species == 0.0 || species == 2.0 || species == 5.0 || species == 6.0 || species == 7.0;
-		if (deciduous && !isTwig) {
+		if (deciduous) {
 			float tuft = floor(vPart.y + 0.5) + floor(vSeed + 0.5);
-			float dropRoll = shadowHash(vec3(tuft, 3.0, 7.0));
 			float winterTrim = smoothstep(0.6, 0.92, uBare);
-			if (dropRoll < mix(uBare, 0.96, winterTrim)) discard;
+			if (isTwig) {
+				if (shadowHash(vec3(tuft, 5.0, 2.0)) < 0.92 * winterTrim) discard;
+			} else if (shadowHash(vec3(tuft, 3.0, 7.0)) < mix(uBare, 1.0, winterTrim)) discard;
 		}
 	}
 	gl_FragColor = vec4(1.0);

@@ -15,20 +15,29 @@ export function coast(
 	const middle = (from + to) / 2;
 	const edge = land.shore(middle);
 	if (Number.isFinite(edge) && edge < 900) {
-		// Rocks along the water's edge, half in it.
-		for (let x = from + random() * 12; x < to; x += 9 + random() * 16) {
+		// Rock outcrops along the water's edge: clusters of 2-4 angular boulders.
+		for (let x = from + random() * 12; x < to; x += 10 + random() * 16) {
 			const at = land.shore(x);
-			if (!Number.isFinite(at) || random() < 0.45) continue;
+			if (!Number.isFinite(at) || random() < 0.4) continue;
 			const z = -(at + (random() - 0.3) * 18);
 			const y = land.height(x, z);
 			if (y > 2 || y < WATER - 3) continue;
-			const r = 1.2 + random() * 2.6;
-			out.put(
-				"blob",
-				[x - from, Math.max(y, WATER - 1) + r * 0.2, z, random() * 3],
-				[r * 1.3, r * 0.7, r, Kind.plain],
-				shade([0.4, 0.39, 0.37], random, 0.1),
-			);
+			const count = 2 + Math.floor(random() * 3);
+			for (let k = 0; k < count; k++) {
+				const spread = k === 0 ? 0 : 1.4 + random() * 2.4;
+				const ang = random() * Math.PI * 2;
+				const rx = x + Math.cos(ang) * spread;
+				const rz = z + Math.sin(ang) * spread;
+				const ry = land.height(rx, rz);
+				const r = (k === 0 ? 1.4 + random() * 2.2 : 0.7 + random() * 1.4);
+				out.put(
+					"blob",
+					[rx - from, Math.max(ry, WATER - 0.9) + r * 0.14, rz, random() * 6],
+					[r * (1.1 + random() * 0.5), r * (0.58 + random() * 0.35), r * (0.9 + random() * 0.4), Kind.plain],
+					shade([0.38, 0.37, 0.36], random, 0.12),
+					Math.floor(random() * 997),
+				);
+			}
 		}
 		// Now and then a breakwater out in the water, with blocks heaped on its sea side.
 		if (random() < 0.3) {

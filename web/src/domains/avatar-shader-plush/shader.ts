@@ -1,5 +1,6 @@
 import {
 	AMBIENT_AND_SOFT_CLIP_GLSL,
+	FACE_BLUSH_GLSL,
 	SHARED_LIGHTING_GLSL,
 } from "../avatar-shader-core";
 
@@ -143,4 +144,8 @@ const plushOutput = /* glsl */ `
 `;
 
 export const plushFragmentBody =
-	SHARED_LIGHTING_GLSL + plushBody + AMBIENT_AND_SOFT_CLIP_GLSL + plushOutput;
+	SHARED_LIGHTING_GLSL +
+	FACE_BLUSH_GLSL +
+	plushBody +
+	AMBIENT_AND_SOFT_CLIP_GLSL +
+	plushOutput;

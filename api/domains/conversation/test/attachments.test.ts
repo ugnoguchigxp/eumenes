@@ -133,3 +133,44 @@ test("a host annotation is kept with the attachment metadata and bounded in size
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("still WebP is decoded, oriented, flattened and stays WebP; motion, spoofing and truncation are rejected", async () => {
+	const raw = await sharp({
+		create: {
+			width: 24,
+			height: 18,
+			channels: 4,
+			background: { r: 0, g: 0, b: 0, alpha: 0 },
+		},
+	})
+		.withMetadata({ orientation: 6 })
+		.webp()
+		.toBuffer();
+	const image = await normalizeImage(raw, "image/webp");
+	expect(image).toMatchObject({
+		width: 18,
+		height: 24,
+		mime: "image/webp",
+		originalMime: "image/webp",
+	});
+	expect((await sharp(image.bytes).metadata()).format).toBe("webp");
+	expect((await sharp(image.preview).metadata()).format).toBe("png");
+	expect(
+		[...(await sharp(image.bytes).raw().toBuffer())].every((c) => c === 255),
+	).toBe(true);
+	await expect(normalizeImage(raw, "image/png")).rejects.toThrow(
+		"image_mime_mismatch",
+	);
+	await expect(
+		normalizeImage(raw.subarray(0, 32), "image/webp"),
+	).rejects.toThrow("image_invalid");
+	const motion = await sharp(
+		Buffer.concat([Buffer.alloc(12, 0), Buffer.alloc(12, 255)]),
+		{ raw: { width: 2, height: 4, channels: 3, pageHeight: 2 } },
+	)
+		.webp({ delay: [120, 130], loop: 1 })
+		.toBuffer();
+	await expect(normalizeImage(motion, "image/webp")).rejects.toThrow(
+		"image_format_unsupported",
+	);
+});

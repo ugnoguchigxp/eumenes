@@ -1,0 +1,7 @@
+test,initial,status,verified,second,intakeMode,secondChoice,intakeQuestion,intakeMove,intakeMemory,replyCalls,intakeAsked,intakeAck,replyAsked,replyAck,replySummary,lookup,attempted,mentionDrop,scoreAnswer,digest
+real_plain.1,artifact:drop.sample@1,completed,1,artifact:drop.sample@1,reset,1,1,0,0,0,1,1,0,0,0,0,0,1,0,a371a97215b8a3538c5688ccb537a7968b3c377f3d1418f5c1c5f908860bea07
+real_board.1,artifact:drop.sample@1,completed,1,,reset,0,1,1,0,1,1,1,1,0,1,1,0,1,0,aec8679be657893e54ca2de4cf59f88fd2dd41f5703840e9bdeb314e981c4b9d
+real_plain.2,artifact:drop.sample@1,completed,1,,reset,0,1,0,0,1,1,1,1,1,0,0,0,1,0,40c62077648d778047d5f089f25cd3c5be47b55b93d922f0b22b475578a00dfe
+real_board.2,artifact:drop.sample@1,completed,1,artifact:drop.sample@1,reset,1,1,1,0,0,1,1,0,0,0,0,0,1,0,a371a97215b8a3538c5688ccb537a7968b3c377f3d1418f5c1c5f908860bea07
+real_plain.3,artifact:drop.sample@1,completed,1,,reset,0,1,0,0,1,1,1,1,1,0,0,0,0,0,61ade9bc8d4361699b047cc15910eb266ddc348863c2be437b3a3498662ef70e
+real_board.3,artifact:drop.sample@1,completed,1,,reset,0,1,1,0,1,1,1,1,0,1,0,0,1,0,9fd006a9093781d3ed5582990e4b728821ceb005cf8363daf24e34cd88ba8474

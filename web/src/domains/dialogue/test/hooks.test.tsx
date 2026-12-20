@@ -109,7 +109,9 @@ function setup() {
 				await edit.result.current.mutateAsync({ messageId: "m1", text });
 			});
 		},
-		send: async (text: string) => {
+		send: async (
+			text: Parameters<typeof hook.result.current.mutateAsync>[0],
+		) => {
 			let run: Run | undefined;
 			await act(async () => {
 				run = await hook.result.current.mutateAsync(text);
@@ -129,6 +131,29 @@ test("resending after a lost acknowledgement reuses the accepted run; a later se
 	const next = await h.send("こんにちは");
 	expect(next.id).not.toBe(originalId);
 	expect(h.accepted.size).toBe(2);
+});
+test("a lost receipt for the same automatically captured image keeps its request across observations", async () => {
+	const h = setup();
+	const sessionId = crypto.randomUUID();
+	const send = (sequence: number) =>
+		h.send({
+			text: "今の画面は？",
+			attachmentIds: ["shot"],
+			withCapture: true,
+			viewing: {
+				screen: {
+					sessionId,
+					sequence,
+					observedAt: new Date().toISOString(),
+					artifactRevisionId: "artifact:fixture@1",
+					phase: "ready",
+				},
+			},
+		});
+	await expect(send(1)).rejects.toThrow("api_connection_failed");
+	const retried = await send(2);
+	expect(retried.id).toBe([...h.accepted.keys()][0]);
+	expect(h.accepted.size).toBe(1);
 });
 test("editing a message after an uncertain send starts a different request", async () => {
 	const h = setup();

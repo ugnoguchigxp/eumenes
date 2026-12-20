@@ -44,13 +44,28 @@ vec3 pickBright(vec3 c) {
 	return c * (contrib / max(lum, 1e-4));
 }
 
+float karisWeight(vec3 c) {
+	return 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)));
+}
+
 void main() {
 	vec3 a = pickBright(texture2D(uSource, vUv + vec2(-1.0, -1.0) * uTexel).rgb);
 	vec3 b = pickBright(texture2D(uSource, vUv + vec2( 1.0, -1.0) * uTexel).rgb);
 	vec3 c = pickBright(texture2D(uSource, vUv + vec2(-1.0,  1.0) * uTexel).rgb);
 	vec3 d = pickBright(texture2D(uSource, vUv + vec2( 1.0,  1.0) * uTexel).rgb);
 	vec3 center = pickBright(texture2D(uSource, vUv).rgb);
-	vec3 sum = center * 0.5 + (a + b + c + d) * 0.125;
+	vec3 sum;
+	if (uPrefilter >= 0.5) {
+		float wc = 0.5 * karisWeight(center);
+		float wa = 0.125 * karisWeight(a);
+		float wb = 0.125 * karisWeight(b);
+		float wcc = 0.125 * karisWeight(c);
+		float wd = 0.125 * karisWeight(d);
+		float total = max(wc + wa + wb + wcc + wd, 1e-4);
+		sum = (center * wc + a * wa + b * wb + c * wcc + d * wd) / total;
+	} else {
+		sum = center * 0.5 + (a + b + c + d) * 0.125;
+	}
 	gl_FragColor = vec4(max(sum, vec3(0.0)), 1.0);
 }
 `;
@@ -86,9 +101,14 @@ varying vec2 vUv;
 vec3 filmTone(vec3 x) {
 	const float knee = 0.58;
 	const float ceiling = 0.91;
-	vec3 over = max(x - knee, vec3(0.0));
-	vec3 span = vec3(ceiling - knee);
-	vec3 c = min(x, vec3(knee)) + span * (over / (over + span));
+	const float span = ceiling - knee;
+	float m = max(max(x.r, x.g), x.b);
+	vec3 c = x;
+	if (m > knee) {
+		float over = m - knee;
+		float compressed = knee + span * (over / (over + span));
+		c = x * (compressed / max(m, 1e-4));
+	}
 	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	float desat = smoothstep(0.72, 0.90, lum) * 0.22;
 	return mix(c, vec3(lum), desat);

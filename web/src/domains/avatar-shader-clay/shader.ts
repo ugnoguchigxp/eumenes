@@ -1,4 +1,7 @@
-import { SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
+import {
+	FACE_BLUSH_LINES_GLSL,
+	SHARED_LIGHTING_GLSL,
+} from "../avatar-shader-core";
 
 export const clayAccent =
 	/^(Gold • |Pin • |Buttons • |Shoes • |gold|champ|Buckle • brass|gem|glow_Ruby|milk$|horn$|edge$|patent$|calf$|sole$|welted$|toe$)/;
@@ -97,6 +100,10 @@ export const clayLumpDisplace = /* glsl */ `
 `;
 
 const clayBody = /* glsl */ `
+	#ifdef AVATAR_BLUSH_STROKE
+		// The cheeks carry their own blush lines (FACE_BLUSH_LINES_GLSL).
+		discard;
+	#endif
 	float footprint = max(length(dFdx(vBindPos)), length(dFdy(vBindPos)));
 	float midFade = 1.0 - smoothstep(2.20, 6.00, footprint);
 
@@ -228,6 +235,7 @@ const clayBody = /* glsl */ `
 		#ifdef AVATAR_PART_MAID_SKIN
 			float noseShade = vNose * (1.0 - 0.80 * smoothstep(0.30, 0.90, studioNdl));
 			paint *= mix(vec3(1.0), vec3(0.92, 0.85, 0.83), noseShade);
+			paint = mix(paint, paint * vec3(0.80, 0.50, 0.52), blushLines * 0.85);
 		#endif
 		#ifdef CLAY_ACCENT
 			paint += totalEmissiveRadiance * (0.25 * uAvatarPulse);
@@ -239,7 +247,8 @@ const clayOutput = /* glsl */ `
 	gl_FragColor = vec4(paint, diffuseColor.a);
 `;
 
-export const clayFragmentBody = SHARED_LIGHTING_GLSL + clayBody + clayOutput;
+export const clayFragmentBody =
+	SHARED_LIGHTING_GLSL + FACE_BLUSH_LINES_GLSL + clayBody + clayOutput;
 
 // Unlit face paint (eyes, lashes, brows, mouth) is painted onto the clay in a
 // stop-motion puppet, so it takes the same set lighting instead of glowing

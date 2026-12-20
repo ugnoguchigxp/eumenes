@@ -115,6 +115,10 @@ export function createWalkShadows(
 		fragmentShader: fixtureShadowFragment,
 		side: DoubleSide,
 	});
+	const groundShadowMat = new ShaderMaterial({
+		vertexShader: fixtureShadowVertex,
+		fragmentShader: fixtureShadowFragment,
+	});
 
 	const treeWrappers = treeMeshes.map((src) => {
 		const m = new Mesh(src.geometry, treeShadowMat);
@@ -124,6 +128,7 @@ export function createWalkShadows(
 		return { src, dst: m };
 	});
 	const fixtureWrappers = new Map<Mesh, Mesh>();
+	const groundWrappers = new Map<Mesh, Mesh>();
 
 	const sunDir = new Vector3();
 	const focus = new Vector3();
@@ -142,10 +147,12 @@ export function createWalkShadows(
 			forward: Vector3,
 			light: Atmosphere,
 			nearbyFixtures: Mesh[],
+			nearbyGround: Mesh[] = [],
 		) {
 			const strength =
 				light.sunStrength *
 				(1 - light.cloud * 0.72) *
+				(1 - light.night) *
 				smoothstep(0.06, 0.24, light.sun[1]);
 			if (!supported || !target || !depthTexture || strength < 0.02) {
 				shared.uShadowStrength!.value = 0;
@@ -201,6 +208,25 @@ export function createWalkShadows(
 				dst.position.copy(src.position);
 				dst.visible = src.visible;
 			}
+			const groundSet = new Set(nearbyGround);
+			for (const [src, dst] of groundWrappers) {
+				if (!groundSet.has(src)) {
+					shadowScene.remove(dst);
+					groundWrappers.delete(src);
+				}
+			}
+			for (const src of nearbyGround) {
+				let dst = groundWrappers.get(src);
+				if (!dst) {
+					dst = new Mesh(src.geometry, groundShadowMat);
+					dst.frustumCulled = false;
+					shadowScene.add(dst);
+					groundWrappers.set(src, dst);
+				}
+				dst.geometry = src.geometry;
+				dst.position.copy(src.position);
+				dst.visible = src.visible;
+			}
 
 			const prevTarget = renderer.getRenderTarget();
 			const prevClear = renderer.autoClear;
@@ -222,9 +248,12 @@ export function createWalkShadows(
 		dispose() {
 			for (const entry of treeWrappers) shadowScene.remove(entry.dst);
 			for (const dst of fixtureWrappers.values()) shadowScene.remove(dst);
+			for (const dst of groundWrappers.values()) shadowScene.remove(dst);
 			fixtureWrappers.clear();
+			groundWrappers.clear();
 			treeShadowMat.dispose();
 			fixtureShadowMat.dispose();
+			groundShadowMat.dispose();
 			target?.dispose();
 			depthTexture?.dispose();
 		},

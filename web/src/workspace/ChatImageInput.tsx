@@ -38,7 +38,8 @@ export function ChatImageInput({ state }: { state: WorkspaceState }) {
 	const [libraryOpen, setLibraryOpen] = useState(false);
 	const images = state.attachments;
 	const library = images.library;
-	const remaining = attachmentLimits.maxImages - images.items.length;
+	const remaining =
+		attachmentLimits.maxImages - (images.count ?? images.items.length);
 	// A saved image already in the draft is shown but cannot be chosen again.
 	const attached = new Set(
 		images.items.flatMap((item) =>
@@ -57,7 +58,7 @@ export function ChatImageInput({ state }: { state: WorkspaceState }) {
 			<input
 				ref={picker}
 				type="file"
-				accept="image/jpeg,image/png,image/bmp,.jpg,.jpeg,.png,.bmp"
+				accept="image/jpeg,image/png,image/bmp,image/webp,.jpg,.jpeg,.png,.bmp,.webp"
 				multiple
 				hidden
 				aria-label="添付画像を選択"
@@ -122,7 +123,7 @@ export function ChatImageInput({ state }: { state: WorkspaceState }) {
 						variant="secondary"
 						size="icon"
 						aria-label="ファイルを添付"
-						title="ファイルを添付（端末のJPG・PNG・BMP画像、画像一覧、またはMarkdown・PDFなどのファイル）"
+						title="ファイルを添付（端末のJPG・PNG・BMP・WebP画像、画像一覧、またはMarkdown・PDFなどのファイル）"
 						disabled={images.busy || files.busy || state.submit.isPending}
 					>
 						<svg

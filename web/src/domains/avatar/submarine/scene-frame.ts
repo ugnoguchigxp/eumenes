@@ -36,6 +36,7 @@ export function setLight(
 		[right.x, right.y, right.z],
 	).forEach((spot, i) => shared.uSpots.value[i]!.set(...spot));
 	shared.uCaustics.value = optics.caustics;
+	shared.uSunDir.value.set(...optics.sky.sun).normalize();
 }
 
 /** The sight's own lights, up to four. */
@@ -81,7 +82,6 @@ export function setBackground(
 	backUniforms.uDepth.value = at.depth;
 	backUniforms.uSkyTop.value.setRGB(...sky.skyTop);
 	backUniforms.uHorizon.value.setRGB(...sky.horizon);
-	backUniforms.uSunDir.value.set(...sky.sun).normalize();
 	backUniforms.uSunColour.value.setRGB(...sky.sunColour);
 	backUniforms.uSunStrength.value = sky.sunStrength;
 	backUniforms.uNight.value = sky.night;

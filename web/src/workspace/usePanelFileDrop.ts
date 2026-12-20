@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { WorkspaceState } from "./useWorkspace";
 
 const isImage = (file: File) =>
-	file.type.startsWith("image/") || /\.(jpe?g|png|bmp)$/i.test(file.name);
+	file.type.startsWith("image/") || /\.(jpe?g|png|bmp|webp)$/i.test(file.name);
 
 /**
  * Files pasted into the page or dropped on the panel are attached to the input: images as images, other files as

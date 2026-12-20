@@ -1,0 +1,43 @@
+[
+  {
+    "id": "ask_round",
+    "closed": true,
+    "memory": true,
+    "question": "さっきの対局、最終スコアを教えて。",
+    "expected": "score"
+  },
+  {
+    "id": "ask_chess",
+    "closed": true,
+    "memory": true,
+    "question": "最後のチェスはどう決着した？",
+    "expected": "chess"
+  },
+  {
+    "id": "ask_drop",
+    "closed": true,
+    "memory": true,
+    "question": "ぷにぷにドロップの直近のマッチは何勝何敗でしたか？",
+    "expected": "drop_score"
+  },
+  {
+    "id": "no_game",
+    "closed": true,
+    "memory": true,
+    "empty": true,
+    "question": "オセロの前の対局結果を教えて。",
+    "expected": "empty"
+  },
+  {
+    "id": "no_repeat",
+    "closed": true,
+    "memory": true,
+    "question": "お疲れさま。"
+  },
+  {
+    "id": "break",
+    "closed": true,
+    "memory": true,
+    "question": "今日はここまで。"
+  }
+]

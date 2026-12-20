@@ -69,7 +69,7 @@ function reachedBy(
 }
 
 /**
- * The walk's picture: the sky, the ground in three rings, the sea, the road ahead and what stands
+ * The walk's picture: the sky, the ground in four rings, the sea, the road ahead and what stands
  * by it, the trees (from the train window's models), and the rain or snow, seen from the walker's
  * eyes. three.js is loaded only for this theme.
  */
@@ -291,22 +291,34 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 				pose.walked,
 				world.placeAt(eye[0]),
 			);
+			camera.getWorldDirection(forward);
 			grass.update(
 				eye[0],
 				eye[2],
 				baseX,
 				baseZ,
+				forward.x,
+				forward.z,
 				light.season,
 				(i, j) => tiles.get(`0:${i}:${j}`)?.tile,
 				rings[0]!.size,
 			);
 			kit.paint(signature, clock, still);
-			camera.getWorldDirection(forward);
+			const nearbyGround: Mesh[] = [];
+			const half = rings[0]!.size * 0.5;
+			for (const piece of tiles.values()) {
+				if (piece.ring !== 0 || !piece.meshes[0]) continue;
+				const dx = piece.x + half - baseX - camera.position.x;
+				const dz = piece.z + half - baseZ - camera.position.z;
+				if (dx * dx + dz * dz <= (75 + half * 1.42) ** 2)
+					nearbyGround.push(piece.meshes[0]);
+			}
 			shadows.update(
 				camera.position,
 				forward,
 				light,
 				stretches.fixturesNear(camera.position.x, camera.position.z, 65),
+				nearbyGround,
 			);
 			weather.render(scene, camera, light, clock, {
 				origin: pose.eye,

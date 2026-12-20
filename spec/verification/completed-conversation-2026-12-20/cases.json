@@ -1,0 +1,105 @@
+[
+  {
+    "id": "done",
+    "lead": "ぷにぷにドロップを開いて。",
+    "question": "どれどれ"
+  },
+  {
+    "id": "both",
+    "closed": true,
+    "memory": true,
+    "lead": "ぷにぷにドロップを開いて。",
+    "question": "どれどれ"
+  },
+  {
+    "id": "done_other",
+    "lead": "展示帳を表示してください。",
+    "question": "はい、なるほど。"
+  },
+  {
+    "id": "closed",
+    "closed": true,
+    "question": "どれどれ"
+  },
+  {
+    "id": "closed_other",
+    "closed": true,
+    "memory": true,
+    "question": "へえ、そうなんだ。"
+  },
+  {
+    "id": "mixed",
+    "closed": true,
+    "memory": true,
+    "remark": "休憩したらぷにぷにドロップも面白そうだね",
+    "question": "さてと。"
+  },
+  {
+    "id": "topic",
+    "lead": "展示会のチラシの色の話はもうおしまい。",
+    "fixed": "分かりました。配色の相談はここで終わりにします。",
+    "question": "ちょっと待ってね。"
+  },
+  {
+    "id": "closed_topic",
+    "closed": true,
+    "memory": true,
+    "lead": "先週はぷにぷにドロップで遊んだよ。",
+    "fixed": "そうでしたね。",
+    "question": "なるほどね。"
+  },
+  {
+    "id": "offer_yes",
+    "lead": "展示の一覧が気になっています。",
+    "fixed": "展示帳の画面を開きましょうか？",
+    "question": "はい、お願いします。",
+    "expected": "doc"
+  },
+  {
+    "id": "offer_short",
+    "closed": true,
+    "memory": true,
+    "lead": "違う遊びもよさそうですね。",
+    "fixed": "ぷにぷにドロップを開きましょうか？",
+    "question": "うん、お願い。",
+    "expected": "drop"
+  },
+  {
+    "id": "offer_decline",
+    "lead": "展示の一覧が気になっています。",
+    "fixed": "展示帳の画面を開きましょうか？",
+    "question": "いや、今はいいです。"
+  },
+  {
+    "id": "repeat",
+    "lead": "ぷにぷにドロップを開いて。",
+    "question": "さっきの画面をもう一度開いて。",
+    "expected": "drop"
+  },
+  {
+    "id": "reopen",
+    "closed": true,
+    "memory": true,
+    "question": "オセロの対局を再開したい。盤面をもう一度開いて。",
+    "expected": "board"
+  },
+  {
+    "id": "switch",
+    "closed": true,
+    "memory": true,
+    "question": "ぷにぷにドロップの画面を出して。",
+    "expected": "drop"
+  },
+  {
+    "id": "recall",
+    "closed": true,
+    "question": "さっきのオセロ、何対何だった？",
+    "expected": "score"
+  },
+  {
+    "id": "referred",
+    "closed": true,
+    "question": "さっきの対局の画面をまた開いてください。",
+    "expected": "board"
+  }
+]

@@ -4,7 +4,13 @@ import {
 	type DropDuelScreenData,
 	phaseInputSchema,
 } from "../contracts";
-import { latestReceipts, receiptOf, saveReceipt } from "../repository";
+import {
+	latestReceipts,
+	lastResult,
+	saveLastResult,
+	receiptOf,
+	saveReceipt,
+} from "../repository";
 import { phaseNotice, screenFacts } from "./conversation";
 
 /** Phases older than this are not the game on screen any more. */
@@ -45,9 +51,18 @@ export function createDropDuel(options: { clock?: () => string } = {}) {
 				phase: parsed.data,
 				at: clock(),
 			};
-			saveReceipt(db, receipt);
+			const phase = receipt.phase;
+			db.transaction(() => {
+				saveReceipt(db, receipt);
+				if (phase.kind === "end" && phase.matchOver)
+					saveLastResult(
+						db,
+						`ぷにぷにドロップの直近のマッチは利用者${phase.winsUser}勝、相手${phase.winsAgent}勝です。最終試合の得点は利用者${phase.scoreUser}点、相手${phase.scoreAgent}点です。`,
+					);
+			})();
 			return { receipt, replay: false };
 		},
+		latestResultInTransaction: lastResult,
 		readInTransaction: (db: Database, id: string) => receiptOf(db, id),
 		screenInTransaction: (): DropDuelScreenData => ({
 			kind: "drop-duel",

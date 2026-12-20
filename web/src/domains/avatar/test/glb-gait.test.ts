@@ -58,15 +58,19 @@ async function figure(name: "maid" | "batler") {
 	const turn = (joint: string) =>
 		scene.getObjectByName(joint)!.getWorldQuaternion(new Quaternion());
 	go(1);
-	const facing = turn("Head_JNT");
-	/** Which way the head faces about the upright, in degrees from the viewer (0). */
-	const headAngle = () => {
+	const facing = new Map(
+		["Head_JNT", "Chest_JNT"].map((joint) => [joint, turn(joint)]),
+	);
+	/** Which way a joint faces about the upright, in degrees from the viewer (0). */
+	const angleOf = (joint: string) => {
 		const v = new Vector3(0, 0, 1).applyQuaternion(
-			turn("Head_JNT").multiply(facing.clone().invert()),
+			turn(joint).multiply(facing.get(joint)!.clone().invert()),
 		);
 		return (Math.atan2(v.x, v.z) * 180) / Math.PI;
 	};
-	return { scene, player, go, headAngle, at };
+	const headAngle = () => angleOf("Head_JNT");
+	const chestAngle = () => angleOf("Chest_JNT");
+	return { scene, player, go, headAngle, chestAngle, at };
 }
 
 afterEach(() => {
@@ -203,6 +207,31 @@ test.each(["maid", "batler"] as const)(
 	},
 );
 
+test.each(["maid", "batler"] as const)(
+	"%s jogging keeps the body running ahead and only glances back over the shoulder",
+	async (name) => {
+		const f = await figure(name);
+		const JOG = { ...WALK, speed: gaits.jog.speed };
+		f.go(2, JOG);
+		const ahead = { head: f.headAngle(), chest: f.chestAngle() };
+		expect(Math.abs(ahead.head)).toBeGreaterThan(115);
+		f.go(1.5, JOG, "thinking");
+		// The face turns part of the way; the chest stays with the run.
+		const turned = Math.abs(f.headAngle() - ahead.head);
+		expect(turned).toBeGreaterThan(30);
+		expect(turned).toBeLessThan(65);
+		expect(Math.abs(f.headAngle())).toBeGreaterThan(60);
+		// Only the thinking gesture's own sway moves the chest, not the turn.
+		expect(Math.abs(f.chestAngle() - ahead.chest)).toBeLessThan(12);
+		expect(Math.abs(f.chestAngle())).toBeGreaterThan(115);
+		// At a walk the whole upper body turns back, as before.
+		f.go(2, WALK, "thinking");
+		expect(Math.abs(f.headAngle())).toBeLessThan(45);
+		f.player.dispose();
+	},
+	20000,
+);
+
 test("now and then the figure glances back by itself, part of the way, and looks ahead again", async () => {
 	vi.spyOn(Math, "random").mockReturnValue(0);
 	const f = await figure("maid");
@@ -333,7 +362,7 @@ test("the maid matches the two-step GLB, including the dress and ribbon, at the 
 	f.player.dispose();
 });
 
-test("the maid blends at the same step and keeps running under a greeting and a vowel", async () => {
+test("the maid blends at the same step; running, the run keeps the upper body under a greeting and a vowel", async () => {
 	const f = await figure("maid");
 	const jog = { ...WALK, speed: gaits.jog.speed, phase: 1.5 * Math.PI };
 	const walk = { ...WALK, phase: jog.phase };
@@ -350,8 +379,11 @@ test("the maid blends at the same step and keeps running under a greeting and a 
 	const arm = bone("Forearm_R_JNT");
 	const hem = bone("Hem_L_JNT");
 	const bow = bone("Ties_JNT");
+	const chest = bone("Chest_JNT");
 	f.go(1, jog, "greeting");
-	expect(bone("Forearm_R_JNT").angleTo(arm)).toBeGreaterThan(0.2);
+	// The gesture shows only in the face while she runs.
+	expect(bone("Forearm_R_JNT").angleTo(arm)).toBeLessThan(1e-4);
+	expect(bone("Chest_JNT").angleTo(chest)).toBeLessThan(1e-4);
 	expect(bone("Thigh_L_JNT")).toEqual(to);
 	expect(bone("Hem_L_JNT")).toEqual(hem);
 	expect(bone("Ties_JNT")).toEqual(bow);
@@ -362,6 +394,20 @@ test("the maid blends at the same step and keeps running under a greeting and a 
 	const face = f.scene.getObjectByName("Face") as Mesh;
 	expect(face.morphTargetInfluences![face.morphTargetDictionary!.A!]).toBe(1);
 	expect(bone("Thigh_L_JNT").angleTo(to)).toBeGreaterThan(0.3);
+	f.player.dispose();
+});
+
+test("walking, the maid's gestures still take over her upper body over the steps", async () => {
+	const f = await figure("maid");
+	const walk = { ...WALK, phase: 1.5 * Math.PI };
+	const bone = (name: string) =>
+		f.scene.getObjectByName(name)!.quaternion.clone();
+	f.go(3, walk);
+	const arm = bone("Forearm_R_JNT");
+	const thigh = bone("Thigh_L_JNT");
+	f.go(1, walk, "greeting");
+	expect(bone("Forearm_R_JNT").angleTo(arm)).toBeGreaterThan(0.2);
+	expect(bone("Thigh_L_JNT")).toEqual(thigh);
 	f.player.dispose();
 });
 

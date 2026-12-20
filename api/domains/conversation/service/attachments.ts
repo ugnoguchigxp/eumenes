@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
-import { attachmentLimits, type Attachment } from "../contracts/attachments";
+import {
+	attachmentLimits,
+	type Attachment,
+	type ArtifactCapture,
+} from "../contracts/attachments";
 import { ownedAttachment, messageAttachments } from "../repository/attachments";
 import { normalizeImage } from "./normalize-image";
 const digest = (bytes: Uint8Array) =>
@@ -16,6 +20,11 @@ export type AttachmentStored = (
 	files: { original: Uint8Array; normalized: Uint8Array },
 ) => Promise<void>;
 
+export type CaptureRegistration = (
+	db: Database,
+	capture: ArtifactCapture,
+) => { title: string; description?: string } | null;
+
 export function createAttachments(
 	store: SqliteStore,
 	principal: string,
@@ -27,6 +36,10 @@ export function createAttachments(
 			id: string,
 			file: File,
 			annotation?: Attachment["annotation"],
+			capture?: {
+				observed: ArtifactCapture;
+				registration: CaptureRegistration;
+			},
 		): Promise<Attachment> {
 			if (file.size > attachmentLimits.maxBytes)
 				throw new Error("image_too_large");
@@ -40,6 +53,21 @@ export function createAttachments(
 			const originalDigest = digest(original);
 			const normalized = await normalizeImage(original, file.type);
 			const meta = await store.write((db): Attachment => {
+				if (capture) {
+					if (normalized.mime !== "image/webp")
+						throw new Error("image_mime_mismatch");
+					const registration = capture.registration(db, capture.observed);
+					if (!registration) throw new Error("artifact_capture_stale");
+					annotation = {
+						source: "artifact.first-message",
+						data: {
+							...capture.observed,
+							...registration,
+							width: normalized.width,
+							height: normalized.height,
+						},
+					};
+				}
 				const existing = db
 					.query("SELECT id FROM conversation_attachments WHERE id=?")
 					.get(id);
@@ -47,7 +75,13 @@ export function createAttachments(
 					const row = ownedAttachment(db, id, principal, conversationId);
 					if (row.original_digest !== originalDigest)
 						throw new Error("request_conflict");
-					return JSON.parse(row.metadata);
+					const stored = JSON.parse(row.metadata) as Attachment;
+					if (
+						capture &&
+						JSON.stringify(stored.annotation) !== JSON.stringify(annotation)
+					)
+						throw new Error("request_conflict");
+					return stored;
 				}
 				db.query(
 					"DELETE FROM conversation_attachments WHERE expires_at<? AND id NOT IN(SELECT attachment_id FROM message_attachments)",
@@ -126,6 +160,10 @@ export function createAttachments(
 				if (digest(r.bytes) !== ref.digest)
 					throw new Error("attachment_source_unavailable");
 				return {
+					...(ref.annotation?.source === "artifact.first-message" &&
+					typeof ref.annotation.data.settingsRevision === "number"
+						? { captureSettingsRevision: ref.annotation.data.settingsRevision }
+						: {}),
 					bytes: r.bytes,
 					mime: ref.mime,
 					width: ref.width,

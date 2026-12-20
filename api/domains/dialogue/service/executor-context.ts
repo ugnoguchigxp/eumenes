@@ -15,7 +15,7 @@ import type {
 import type { QueryVector, ToolchainRoute } from "../contracts/toolchains";
 import { byId } from "../repository";
 import type { DialogueDeps, GenerateInput } from "./context";
-import type { ArtifactOpenRequest } from "./artifact-open";
+import type { ArtifactRequest } from "./artifact-open";
 import { operationRejection } from "./operation-authority";
 import { consumeAnswer } from "./result-intake";
 import { argumentMemoryCurrent } from "./argument-memory";
@@ -57,7 +57,7 @@ export type ToolExecutor = (
 export type GenerationOutcome = {
 	screenOnly?: boolean;
 	operationApplied?: boolean;
-	artifactOpen?: ArtifactOpenRequest;
+	artifactRequest?: ArtifactRequest;
 	/** Publishes visible output, or returns the host's spoken fallback when the write fails. */
 	finishSilentReplyInTransaction?: (db: Database) => string;
 	debugTarget?: string;

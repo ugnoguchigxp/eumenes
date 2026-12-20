@@ -4,13 +4,14 @@ import {
 	TabsTrigger,
 	TabsContent,
 } from "@eumenes/design-system";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type RefObject, type ReactNode } from "react";
 import type { ArtifactTab } from "../../../domains/artifact";
 import { renderSafeMarkdown } from "../conversation";
 
 export function ArtifactPanel({
 	tabs,
 	activeTabId,
+	panelRef,
 	onSelect,
 	onClose,
 	onOpenResource,
@@ -19,6 +20,7 @@ export function ArtifactPanel({
 }: {
 	tabs: ArtifactTab[];
 	activeTabId: string | null;
+	panelRef?: RefObject<HTMLElement | null>;
 	onSelect: (tabId: string) => void;
 	onClose: (tabId: string) => void;
 	onOpenResource?: (uri: string) => void;
@@ -30,7 +32,8 @@ export function ArtifactPanel({
 	renderOpenUI?: (definition: string) => ReactNode;
 }) {
 	const active = tabs.find((tab) => tab.id === activeTabId);
-	const panel = useRef<HTMLElement>(null);
+	const fallback = useRef<HTMLElement>(null);
+	const panel = panelRef ?? fallback;
 	function close(tabId: string) {
 		const content = [
 			...(panel.current?.querySelectorAll<HTMLElement>("[data-artifact-tab]") ??
@@ -46,7 +49,7 @@ export function ArtifactPanel({
 	useEffect(() => {
 		if (window.matchMedia("(max-width: 700px)").matches)
 			panel.current?.scrollIntoView({ block: "start" });
-	}, [activeTabId]);
+	}, [activeTabId, panel]);
 	return (
 		<Tabs value={activeTabId ?? ""} onValueChange={onSelect} asChild>
 			<aside
@@ -71,7 +74,8 @@ export function ArtifactPanel({
 				{tabs.map((tab) =>
 					tab.kind === "toolchain" ? (
 						<TabsContent
-							key={tab.id}
+							key={tab.openingId ?? tab.id}
+							data-artifact-opening={tab.openingId}
 							value={tab.id}
 							forceMount
 							className="artifact-panel-body"
@@ -82,7 +86,12 @@ export function ArtifactPanel({
 					) : null,
 				)}
 				{active?.kind === "markdown" && (
-					<TabsContent value={active.id} className="artifact-panel-body">
+					<TabsContent
+						key={active.openingId ?? active.id}
+						data-artifact-opening={active.openingId}
+						value={active.id}
+						className="artifact-panel-body"
+					>
 						{/* Native links dispatch click on Enter as well. */}
 						{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
 						<div
@@ -109,8 +118,9 @@ export function ArtifactPanel({
 					)
 					.map((tab) => (
 						<TabsContent
-							key={tab.id}
+							key={tab.openingId ?? tab.id}
 							value={tab.id}
+							data-artifact-opening={tab.openingId}
 							data-artifact-tab={tab.id}
 							forceMount
 							hidden={tab.id !== activeTabId}

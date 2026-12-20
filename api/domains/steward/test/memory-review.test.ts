@@ -4,7 +4,14 @@ import { afterEach, expect, test } from "bun:test";
 import { setupSteward, type StewardHarness } from "./steward.fixture";
 
 const step = "review-memory";
-const answer = { relation: "equivalent", left: "L1", right: "R1" };
+const answer = {
+	bounds: "same",
+	period: "same",
+	conditions: "same",
+	relation: "equivalent",
+	left: "L1",
+	right: "R1",
+};
 let h: StewardHarness;
 afterEach(async () => {
 	await h?.close();
@@ -30,6 +37,53 @@ async function untilCall(n: number) {
 	}
 	expect(h.inference.callsOf(step)).toHaveLength(n);
 }
+
+test("identical summaries retain the different limits in their original messages through review", async () => {
+	await setup();
+	const text = "別便で発送する";
+	const quotes = ["重さが2kg以上なら", "重さが2kgを超えたら"].map(
+		(condition) => condition + text,
+	);
+	for (const [i, user] of quotes.entries())
+		await h.seedMemory({ key: `shipping.${i}`, user, text });
+	h.inference.answer(step, {
+		...answer,
+		bounds: "unequal",
+		relation: "conditional",
+	});
+	await h.kick();
+	await h.drain();
+	const calls = h.inference.callsOf(step);
+	expect(calls).toHaveLength(1);
+	const call = calls[0]!;
+	// "different" is reserved for unrelated facts, not for a change in a limit.
+	const comparison = { enum: ["same", "unequal", "unknown"] };
+	expect(call.schema).toMatchObject({
+		additionalProperties: false,
+		properties: {
+			bounds: comparison,
+			period: comparison,
+			conditions: comparison,
+		},
+		required: expect.arrayContaining([
+			"bounds",
+			"period",
+			"conditions",
+			"relation",
+			"left",
+			"right",
+		]),
+	});
+	expect(call.data).toMatchObject({
+		left: { text, source: { label: "L1" } },
+		right: { text, source: { label: "R1" } },
+	});
+	for (const quote of quotes)
+		expect(JSON.stringify(call.data)).toContain(quote);
+	expect(h.store.read(h.review!.list)).toMatchObject([
+		{ relation: "conditional" },
+	]);
+});
 
 test("50 shared comparisons survive unrelated writes and only the 50 dependent pairs expire on correction", async () => {
 	await setup();

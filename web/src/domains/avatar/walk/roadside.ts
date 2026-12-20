@@ -539,18 +539,24 @@ function weedsOf(own: RoadPoint[], rel: (p: V) => V) {
 		[
 			HALF + APRON + PAVEMENT - 0.06,
 			(p) => right(p) + KERB + 0.03,
-			0.28,
+			0.38,
 			Grows.crack,
 		],
-		[-(HALF + APRON) + 0.05, (p) => left(p) - 0.02, 0.3, Grows.crack],
-		[-HALF + 0.07, (p) => surfaceAt(p, -HALF + 0.07), 0.05, Grows.crack],
+		[
+			HALF + APRON + PAVEMENT + 0.04,
+			(p) => right(p) + KERB - 0.01,
+			0.82,
+			Grows.gravel,
+		],
+		[-(HALF + APRON) + 0.05, (p) => left(p) - 0.02, 0.34, Grows.crack],
+		[-HALF + 0.07, (p) => surfaceAt(p, -HALF + 0.07), 0.06, Grows.crack],
 		[
 			(lipIn + lipOut) / 2,
 			(p) => (left(p) - 0.05 - 0.2) / 2,
-			0.7,
+			0.85,
 			Grows.gravel,
 		],
-		[lipOut + 0.05, () => -0.19, 0.6, Grows.gravel],
+		[lipOut + 0.05, () => -0.19, 0.8, Grows.gravel],
 	];
 	// The last point is the next stretch's first: its weeds are the next stretch's.
 	for (const p of own.slice(0, -1)) {

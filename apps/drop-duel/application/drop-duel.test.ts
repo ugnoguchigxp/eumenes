@@ -123,6 +123,43 @@ test("a phase of the duel is told to the conversation the screen is open in, onc
 	}
 });
 
+test("the registered duel screen answers a final result lookup without teaching memory or sending a notice", async () => {
+	const h = await harness({ memory: true });
+	try {
+		const read = (id = revisionId) =>
+			h.store.read((db) => h.routing.latestScreenResultInTransaction?.(db, id));
+		expect(read()).toBeNull();
+		const end = await phase(
+			h,
+			{
+				kind: "end",
+				game: "3",
+				winner: "user",
+				winsUser: "2",
+				winsAgent: "1",
+				matchOver: true,
+				scoreUser: "7600",
+				scoreAgent: "3500",
+				maxChainUser: "5",
+				maxChainAgent: "4",
+				seconds: "20",
+			},
+			{},
+		);
+		expect((await end.send()).status).toBe("accepted");
+		expect((await end.send()).status).toBe("accepted");
+		expect(read()).toContain("利用者2勝、相手1勝");
+		expect(read()).toContain("利用者7600点、相手3500点");
+		expect(read("artifact:drop-duel.screen@0")).toBeUndefined();
+		expect(h.memory!.list(true)).toEqual([]);
+		expect(
+			h.dialogue.list("main").filter((r) => r.sourceKind === "notice"),
+		).toHaveLength(0);
+	} finally {
+		await h.close();
+	}
+});
+
 test("a malformed phase is refused and nothing is told", async () => {
 	const h = await harness();
 	try {

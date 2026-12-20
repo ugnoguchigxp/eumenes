@@ -27,7 +27,7 @@ import {
 	finishWorkIntake,
 	workIntake,
 } from "../repository/work-intake";
-import { artifactLaunchers, type ArtifactOpenRequest } from "./artifact-open";
+import { artifactLaunchers, type ArtifactRequest } from "./artifact-open";
 import {
 	DEFAULT_DEADLINE_MS,
 	GENERATE_KIND,
@@ -54,7 +54,7 @@ const log = getLogger("dialogue");
 export type GenerationResult = {
 	screenOnly?: boolean;
 	operationApplied?: boolean;
-	artifactOpen?: GenerationOutcome["artifactOpen"];
+	artifactRequest?: GenerationOutcome["artifactRequest"];
 	finishSilentReplyInTransaction?: GenerationOutcome["finishSilentReplyInTransaction"];
 	debugTarget?: string;
 	imageAnswer?: ImageAnswerTrace;
@@ -276,17 +276,33 @@ function fail(
 	return { status: "failed" as const, errorCode: code };
 }
 
-function adoptArtifactOpen(
+function adoptArtifactRequest(
 	deps: DialogueDeps,
 	tx: Database,
 	conversationId: string,
-	request: ArtifactOpenRequest,
+	request: ArtifactRequest,
 ) {
+	const reading = request.kind === "read_screen_result";
 	if (!currentWorkSources(deps, tx, conversationId, request.sources))
-		return { text: "元の依頼が更新されたため、画面を開けませんでした。" };
+		return {
+			text: reading
+				? "元の依頼が更新されたため、結果を確認できませんでした。"
+				: "元の依頼が更新されたため、画面を開けませんでした。",
+		};
 	const launcher = artifactLaunchers(deps, tx).find(
 		({ id }) => id === request.artifactRevisionId,
 	);
+	if (reading) {
+		const value = launcher
+			? deps.toolchains?.latestScreenResultInTransaction?.(tx, launcher.id)
+			: undefined;
+		if (!launcher || value === undefined)
+			return { text: "その画面の最終結果は確認できません。" };
+		return {
+			text: value ?? "確定した結果はまだありません。",
+			resultOf: { artifactRevisionId: launcher.id, title: launcher.title },
+		};
+	}
 	return launcher
 		? {
 				text: `「${launcher.label}」の画面を表示します。`,
@@ -420,13 +436,18 @@ export function createGenerationSettlement(
 				events.handleInTransaction(tx, run.conversationId, input.final.seqs);
 				handleSteered(deps, tx, run);
 			}
-			const artifactOpen =
-				result.artifactOpen &&
-				adoptArtifactOpen(deps, tx, run.conversationId, result.artifactOpen);
-			const silent = artifactOpen
+			const artifactRequest =
+				result.artifactRequest &&
+				adoptArtifactRequest(
+					deps,
+					tx,
+					run.conversationId,
+					result.artifactRequest,
+				);
+			const silent = artifactRequest
 				? undefined
 				: result.finishSilentReplyInTransaction?.(tx);
-			const text = artifactOpen?.text ?? silent ?? result.text;
+			const text = artifactRequest?.text ?? silent ?? result.text;
 			if (result.operationApplied !== undefined)
 				finishWorkIntake(tx, run.id, {
 					state: result.operationApplied && !silent ? "accepted" : "failed",
@@ -476,6 +497,13 @@ export function createGenerationSettlement(
 					);
 				}
 				said(deps, tx, run, messageId, text, result);
+				if (artifactRequest?.resultOf)
+					conversation.input.markScreenResultInTransaction(
+						tx,
+						run.conversationId,
+						[run.inputMessageId, messageId],
+						{ ...artifactRequest.resultOf, sessionId: run.id },
+					);
 				const delivery = result.emotion
 					? hostDelivery(result.emotion)
 					: result.receipt?.delivery?.version === 2
@@ -513,8 +541,8 @@ export function createGenerationSettlement(
 				adoption,
 			);
 			if (input.storedAnswer && !done) throw new Error("answer_adoption_stale");
-			if (done && artifactOpen?.revisionId)
-				saveRunArtifactOpen(tx, run.id, artifactOpen.revisionId);
+			if (done && artifactRequest?.revisionId)
+				saveRunArtifactOpen(tx, run.id, artifactRequest.revisionId);
 			if (
 				done &&
 				(result.selection || workIntake(tx, run.id)?.state === "accepted")
@@ -609,7 +637,9 @@ function said(
 	const screen = sentScreen(tx, run.id);
 	const effectiveScreen =
 		screen === undefined ? deps.screens?.current(run.conversationId) : screen;
-	const historyOnly = historyOnlyScreen(deps, tx, effectiveScreen);
+	const historyOnly =
+		result.artifactRequest?.kind === "read_screen_result" ||
+		historyOnlyScreen(deps, tx, effectiveScreen);
 	const screenScope = historyOnlyScreenScope(deps, tx, effectiveScreen);
 	const { event } = events.appendInTransaction(tx, {
 		conversationId: run.conversationId,

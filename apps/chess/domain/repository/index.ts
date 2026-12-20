@@ -3,6 +3,7 @@ import type { Migration } from "../../../../api/infrastructure/sqlite";
 import {
 	gameStateSchema,
 	type GameState,
+	type ChessFinishedGame,
 	type ChessReceipt,
 } from "../contracts";
 
@@ -14,6 +15,11 @@ export const migrations: readonly Migration[] = [
 CREATE TABLE chess_games(id TEXT PRIMARY KEY CHECK(id='current'),state TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL);
 CREATE TABLE chess_operations(id TEXT PRIMARY KEY,receipt TEXT NOT NULL);
 `,
+	},
+	{
+		id: "chess/0002-last-result",
+		after: ["chess/0001-games"],
+		sql: `CREATE TABLE chess_last_result(id INTEGER PRIMARY KEY CHECK(id=1), result TEXT NOT NULL);`,
 	},
 ];
 
@@ -54,4 +60,18 @@ export function saveReceipt(db: Database, receipt: ChessReceipt) {
 		receipt.id,
 		JSON.stringify(receipt),
 	);
+}
+
+/** A single finished result survives the next start. Receipts and the board remain separate. */
+export function saveLastResult(db: Database, result: ChessFinishedGame) {
+	db.query(
+		"INSERT INTO chess_last_result(id,result) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET result=excluded.result",
+	).run(JSON.stringify(result));
+}
+
+export function lastResult(db: Database): ChessFinishedGame | null {
+	const row = db
+		.query("SELECT result FROM chess_last_result WHERE id=1")
+		.get() as { result: string } | null;
+	return row ? JSON.parse(row.result) : null;
 }

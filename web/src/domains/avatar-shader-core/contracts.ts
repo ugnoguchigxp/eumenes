@@ -71,6 +71,14 @@ export function classifyAvatarMaterial(
 		return "detail";
 }
 
+/**
+ * The short strokes drawn over the blush, a mesh of their own. They are classified with the
+ * hair; passes that draw the blush as lines across the cheek hide them (`AVATAR_BLUSH_STROKE`).
+ */
+export function isBlushStroke(materialName: string): boolean {
+	return materialName.startsWith("Blush • feather");
+}
+
 export function avatarPartDefine(part: AvatarMaterialPart): string {
 	return PART_DEFINES[part];
 }
@@ -82,6 +90,7 @@ export type FootShadowParams = Readonly<{
 	feet: number;
 	bgColor: string | null;
 	strength: number;
+	backdropScale?: number;
 }>;
 
 export function bgLuminance(color: string | null): number {

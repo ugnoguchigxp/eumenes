@@ -219,16 +219,24 @@ async function createModel(
 					lastFraming = { zoom: view.zoom, x: view.x, y: view.y };
 					lastAspect = aspect;
 				}
-				const shadowKey = `${view.zoom}:${view.x}:${view.y}:${aspect}:${resolved.id}:${currentBgColor ?? ""}`;
+				const backdropShadow = activeLights.getBackdropShadow();
+				const shadowKey = `${view.zoom}:${view.x}:${view.y}:${aspect}:${resolved.id}:${currentBgColor ?? ""}:${Math.round(backdropShadow.strength * 20)}:${Math.round(backdropShadow.shiftX * 10)}`;
 				if (shadowKey !== lastShadowKey) {
 					// Project the soles onto the transparent canvas's CSS background.
 					// The browser clips the shadow along with the feet on zoom.
-					const x = 100 * (0.5 + view.x);
-					const feet = 100 * (0.5 + (camera.position.y - bounds.min.y) / h);
 					const rx = (size.y * 14) / w;
 					const ry = (size.y * 2.4) / h;
+					const x = 100 * (0.5 + view.x) + backdropShadow.shiftX * rx * 0.25;
+					const feet = 100 * (0.5 + (camera.position.y - bounds.min.y) / h);
 					canvas.style.backgroundImage = setShading.footShadow(
-						{ rx, ry, x, feet, bgColor: currentBgColor },
+						{
+							rx,
+							ry,
+							x,
+							feet,
+							bgColor: currentBgColor,
+							backdropScale: backdropShadow.strength,
+						},
 						resolved.id,
 					);
 					lastShadowKey = shadowKey;

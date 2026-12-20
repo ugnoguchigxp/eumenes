@@ -438,6 +438,8 @@ export interface DomainAdapter {
 	conversationScreen?: {
 		instantOperations: ReadonlySet<string>;
 		memory?: "history_only";
+		/** Read only the most recent completed result, never the current board. */
+		latestResultInTransaction?(db: Database): string | null;
 	};
 	/** Convert a source and its current revision to the operation input fields it implies. */
 	targetInput(

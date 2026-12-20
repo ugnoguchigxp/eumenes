@@ -17,7 +17,12 @@ import {
 	type Records,
 } from "./review-sources";
 
+// Compare each aspect before the overall relation. Keep only the decision in the ledger.
+const comparison = z.enum(["same", "unequal", "unknown"]);
 export const reviewMemoryOutput = z.strictObject({
+	bounds: comparison,
+	period: comparison,
+	conditions: comparison,
 	relation: z.enum([
 		"equivalent",
 		"conditional",
@@ -232,6 +237,9 @@ export function createMemoryReview(deps: ReviewDeps) {
 		if (output.relation === "equivalent") {
 			const { left, right } = checked.data;
 			if (
+				output.bounds !== "same" ||
+				output.period !== "same" ||
+				output.conditions !== "same" ||
 				left.polarity !== right.polarity ||
 				left.from !== right.from ||
 				left.until !== right.until

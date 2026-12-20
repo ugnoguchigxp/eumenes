@@ -23,6 +23,7 @@ import { PASSED_FROM_ACTIVE_WORK } from "../contracts/specialist";
 import { withAttachmentNotes } from "./attachment-context";
 import {
 	DEFAULT_DEADLINE_MS,
+	DISPLAY_RECEIPT,
 	type ChatMessage,
 	type DialogueDeps,
 	type FinalMessage,
@@ -62,7 +63,9 @@ function logSources(
 	imageSource?: string,
 ) {
 	return {
-		history: prefix.recent.map((entry) => entry.messageId ?? null),
+		history: prefix.recent.map((entry) =>
+			entry.collapsedMessageIds ? null : entry.messageId,
+		),
 		current,
 		imageSource,
 	};
@@ -254,6 +257,25 @@ function switchingCardInTransaction(
 /** The excerpts shown to argument extraction from the agent's reply and earlier user utterances. */
 const PREVIOUS_REPLY_CHARS = 200;
 
+/** Keep the last host-confirmed state visible even when the reply uses a compacted transcript. */
+function answerStateLines(
+	lines: string[],
+	screenLines: readonly { text: string }[],
+	prefix: ConversationPrefix,
+	routed?: RoutedInput,
+) {
+	if (!routed) {
+		const viewing = screenLines.map(({ text }) => text);
+		return viewing.length
+			? [...lines.slice(0, 1), "提示中:", ...viewing]
+			: lines.slice(0, 1);
+	}
+	if (prefix.recent.at(-1)?.collapsedMessageIds)
+		return [...lines, "画面での会話は終了。返事待ちの提案や質問はありません。"];
+	if (routed.displayRequested) return [...lines, DISPLAY_RECEIPT];
+	return lines;
+}
+
 /** The host records needed by the conversation tools and argument extraction. */
 function routedInputInTransaction(
 	deps: DialogueDeps,
@@ -265,6 +287,7 @@ function routedInputInTransaction(
 		media: readonly { line: string }[];
 		diagnostics: readonly { line: string; ref: string }[];
 		lastAgent: {
+			messageId: string | null;
 			text: string;
 			at: string;
 			toolCalls?: ReadonlyArray<{ name: string; arguments: string }>;
@@ -273,6 +296,18 @@ function routedInputInTransaction(
 	},
 ): RoutedInput {
 	const { lastAgent } = input;
+	const recent = input.prefix.recent.slice(-8);
+	const lastMessage = lastAgent?.messageId
+		? deps.conversation.messageInTransaction(tx, lastAgent.messageId)?.message
+		: null;
+	const lastRun = lastMessage?.runId ? byId(tx, lastMessage.runId) : null;
+	const displayRequested =
+		lastRun?.answerMessageId === lastMessage?.id
+			? lastRun?.artifactOpenRevisionId
+			: undefined;
+	const closed = recent.findLastIndex(
+		(entry) => entry.collapsedMessageIds !== undefined,
+	);
 	const askStep = lastAgent?.toolCalls?.find((call) => call.name === ASK_STEP);
 	let asked: RoutedInput["asked"] = null;
 	if (askStep && input.nowMs - Date.parse(lastAgent!.at) <= ASKED_MS) {
@@ -286,6 +321,7 @@ function routedInputInTransaction(
 	}
 	return {
 		memory: input.prefix.memory,
+		displayRequested,
 		// Words with no text (a voice message left empty) name nothing a request could point to.
 		earlier: input.prefix.earlier
 			.map((said) => lineText(said).slice(0, PREVIOUS_REPLY_CHARS))
@@ -301,17 +337,13 @@ function routedInputInTransaction(
 			: null,
 		...(deps.agency?.assignWorkInTransaction
 			? {
-					workHistory: input.prefix.recent.slice(-8).flatMap((entry) =>
-						entry.messageId && entry.text.trim()
-							? [
-									{
-										id: entry.messageId,
-										speaker: entry.speaker,
-										text: entry.text.slice(0, 1600),
-									},
-								]
+					// A folded row retains source IDs for forgetting, never for reloading a move.
+					workHistory: recent.flatMap((entry, index) =>
+						!entry.collapsedMessageIds && entry.messageId && entry.text.trim()
+							? [{ id: entry.messageId, beforeClose: index < closed }]
 							: [],
 					),
+					closedScreenTitle: recent[closed]?.screenScope?.title,
 				}
 			: {}),
 		asked,
@@ -511,8 +543,8 @@ export function createPrepare(
 			noticeText,
 			unresolved,
 		);
-		const lastAgent =
-			[...prefix.recent].reverse().find((u) => u.speaker === "agent") ?? null;
+		const latest = prefix.recent.findLast((u) => u.speaker === "agent");
+		const lastAgent = latest?.collapsedMessageIds ? null : (latest ?? null);
 		const screenLines = screenLinesInTransaction(deps, tx, current);
 		const screenScope =
 			liveScreen &&
@@ -567,12 +599,8 @@ export function createPrepare(
 					prefix,
 				})
 			: undefined;
-		const viewing = screenLines.map(({ text }) => text);
-		const screenState = viewing.length ? ["提示中:", ...viewing] : [];
 		const messages = answerMessages(prefix, {
-			stateLines: routed
-				? state.lines
-				: [...state.lines.slice(0, 1), ...screenState],
+			stateLines: answerStateLines(state.lines, screenLines, prefix, routed),
 			askedRequest: routed?.asked?.request,
 			agencyLines: agencyStateLines(deps, tx, conversationId),
 			media,

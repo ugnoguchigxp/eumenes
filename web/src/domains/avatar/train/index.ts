@@ -11,6 +11,8 @@ const tunnelLight = [0.86, 0.66, 0.44];
 const clockSeconds = 20;
 /** A new choice of time, season or weather comes in over this long. */
 const turnSeconds = 6;
+/** Switching landscapes fades out over this long, rebuilds, and fades back in. */
+const fadeSeconds = 0.5;
 const frameSeconds = 1 / 60;
 const waitFrameSeconds = 1 / 15;
 
@@ -39,8 +41,14 @@ export function createTrain(
 	canvas.setAttribute("aria-hidden", "true");
 	// Before the ribbons' canvas and the model's, whichever was made first: later ones lie over it.
 	host.insertBefore(canvas, host.querySelector("canvas"));
-	const route = createRoute(options.seed ?? Math.floor(Math.random() * 100000));
-	const ride = createRide(route, options.start ?? 0);
+	let rides = 0;
+	const seedOf = () =>
+		options.seed !== undefined
+			? options.seed + rides++
+			: Math.floor(Math.random() * 100000);
+	let choice: TrainChoice = { ...defaultTrainChoice };
+	let route = createRoute(seedOf(), choice.landscape);
+	let ride = createRide(route, options.start ?? 0);
 	const now = options.now ?? (() => new Date());
 	const light = new Float32Array(4);
 	let lost = false;
@@ -49,7 +57,6 @@ export function createTrain(
 	let previous: number | undefined;
 	let read = 0;
 	let begun: number | undefined;
-	let choice: TrainChoice = { ...defaultTrainChoice };
 	let changed = false;
 	let target: Inputs = inputsOf(now(), choice);
 	let shown: Inputs = target;
@@ -58,6 +65,13 @@ export function createTrain(
 	/** Whether a picture has been shown yet: the saved choice is the first one, with no turn to it. */
 	let drawn = false;
 	let sky = atmosphere(shown);
+	/** A new landscape chosen: fading out from the old line, or in on the new one, since `at`. */
+	let going: { phase: "out" | "in"; at?: number } | undefined;
+	function goElsewhere() {
+		route = createRoute(seedOf(), choice.landscape);
+		ride = createRide(route, drawn ? 0 : (options.start ?? 0));
+		scene?.restart(route);
+	}
 	const whenLost = () => {
 		lost = true;
 		onLost?.();
@@ -91,16 +105,39 @@ export function createTrain(
 			// Standing at a platform only clouds move unless rain, snow or drying drops are active.
 			const hasWeather =
 				sky.rain > 0.01 || sky.snow > 0.01 || Boolean(scene?.activeDrops);
-			const due = ride.waiting
-				? hasWeather
-					? 1 / 30
-					: waitFrameSeconds
-				: frameSeconds;
+			const due =
+				going || !ride.waiting
+					? frameSeconds
+					: hasWeather
+						? 1 / 30
+						: waitFrameSeconds;
 			if (!still && previous !== undefined && seconds - previous < due)
 				return true;
 			const step = previous === undefined ? 0 : seconds - previous;
 			previous = seconds;
 			begun ??= seconds;
+			let whole = still;
+			if (going) {
+				if (still) {
+					goElsewhere();
+					going = undefined;
+				} else {
+					going.at ??= seconds;
+					const t = Math.min(1, (seconds - going.at) / fadeSeconds);
+					if (going.phase === "out" && t >= 1) {
+						goElsewhere();
+						going = { phase: "in", at: seconds };
+						whole = true;
+					} else if (going.phase === "in" && t >= 1) going = undefined;
+				}
+				const t =
+					going?.at === undefined
+						? 1
+						: Math.min(1, (seconds - going.at) / fadeSeconds);
+				canvas.style.opacity = going
+					? String(going.phase === "out" ? 1 - t : t)
+					: "";
+			}
 			if (!still) ride.step(step);
 			read += step;
 			if (read >= clockSeconds || still || changed) {
@@ -129,7 +166,7 @@ export function createTrain(
 				? 0
 				: pace * (0.018 * Math.sin(clock * 7.3) + 0.01 * Math.sin(clock * 2.9));
 			try {
-				scene.draw(ride.distance, clock, sky, sway, still, ride.speed, step);
+				scene.draw(ride.distance, clock, sky, sway, whole, ride.speed, step);
 				drawn = true;
 			} catch {
 				// The context still lives: give it back now, which also marks the layer lost.
@@ -162,17 +199,27 @@ export function createTrain(
 			return !still;
 		},
 		/**
-		 * The passenger's time, season and weather. Cheap to call every frame: only a change
-		 * starts the window's slow turn to the new light and weather.
+		 * The passenger's time, season, weather and landscape. Cheap to call every frame: only a
+		 * change starts the window's slow turn to the new light and weather, or fades to the new line.
 		 */
 		environment(next: TrainChoice) {
+			if (next.landscape !== choice.landscape) {
+				choice = { ...choice, landscape: next.landscape };
+				if (drawn) going = { phase: "out" };
+				else goElsewhere();
+			}
 			if (
 				next.time === choice.time &&
 				next.season === choice.season &&
 				next.weather === choice.weather
 			)
 				return;
-			choice = { ...next };
+			choice = {
+				...choice,
+				time: next.time,
+				season: next.season,
+				weather: next.weather,
+			};
 			changed = true;
 		},
 		/** The light the window throws on the figure in front of it: r, g, b and an amount (0 to 1). */

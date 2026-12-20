@@ -25,6 +25,7 @@ import { hullDepth, hullWidth, type Part, type ShapeName } from "./parts";
 import { finerGeometries } from "./shapes";
 import { groundShaders, partShaders } from "./shaders";
 import { setBackground, setLamps, setLight, setSpecks } from "./scene-frame";
+import { createSubmarineShadows } from "./shadows";
 import { buildSight, buildTile, TILE, type Build } from "./sights";
 import type { Optics } from "./water";
 import {
@@ -220,6 +221,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 		seed,
 	);
 	const { pane, glassUniforms } = glassPane(scene, full);
+	const spotShadows = createSubmarineShadows(renderer, shared);
 
 	let sight:
 		{ index: number; build: Build; meshes: InstancedMesh[] } | undefined;
@@ -397,8 +399,11 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			glassUniforms.uTime.value = time;
 			glassUniforms.uDrops.value =
 				air && sinceBreach > 0 ? Math.max(0, 1 - (sinceBreach - 3) / 16) : 0;
-			const bloomStrength = air ? 0.24 : 0.35 + 0.32 * optics.lamps;
-			const bloomThreshold = air ? 0.82 : 0.56;
+			const bloomStrength = air ? 0.24 : 0.32 + 0.26 * optics.lamps;
+			const bloomThreshold = air ? 0.82 : 0.64;
+			const shadowActive = !air && near && optics.lamps > 0.08;
+			const casters = shadowActive ? built.meshes.filter((m) => m.material === solid) : [];
+			spotShadows.update(eye, right, [shared.uSpots.value[0]!, shared.uSpots.value[1]!], optics.lamps, shadowActive, casters);
 			post.render(
 				() => {
 					renderer.render(scene, camera);
@@ -437,6 +442,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			(floor.material as ShaderMaterial).dispose();
 			solid.dispose();
 			glass.dispose();
+			spotShadows.dispose();
 			post.dispose();
 			renderer.dispose();
 		},

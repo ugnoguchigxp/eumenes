@@ -1,4 +1,7 @@
-export type ArtifactTab =
+export type ArtifactTab = {
+	/** Local lifetime, retained across navigation and content changes in this tab. */
+	openingId?: string;
+} & (
 	| {
 			id: string;
 			title: string;
@@ -21,7 +24,8 @@ export type ArtifactTab =
 			title: string;
 			definition: string;
 			keepMounted?: boolean;
-	  };
+	  }
+);
 
 export type ArtifactWorkspaceState = {
 	tabs: ArtifactTab[];
@@ -48,9 +52,12 @@ export function reduceArtifactWorkspace(
 ): ArtifactWorkspaceState {
 	if (action.type === "close-all") return emptyArtifactWorkspace();
 	if (action.type === "open") {
-		const exists = state.tabs.some((tab) => tab.id === action.tab.id);
-		const merged = exists
-			? state.tabs.map((tab) => (tab.id === action.tab.id ? action.tab : tab))
+		const previous = state.tabs.find((tab) => tab.id === action.tab.id);
+		const next = previous?.openingId
+			? { ...action.tab, openingId: previous.openingId }
+			: action.tab;
+		const merged = previous
+			? state.tabs.map((tab) => (tab.id === action.tab.id ? next : tab))
 			: [...state.tabs, action.tab];
 		const tabs = merged.slice(-maxArtifactTabs);
 		return { tabs, activeTabId: action.tab.id };

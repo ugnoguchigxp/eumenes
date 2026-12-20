@@ -274,6 +274,31 @@ test("manga attaches BackSide outline hulls to eligible skinned meshes and clean
 	skeleton.dispose();
 });
 
+test("manga draws blush as fine pencil lines across the cheeks in place of the GLB strokes", () => {
+	const root = new Group();
+	const skeleton = new Skeleton([new Bone()]);
+	const material = new MeshPhysicalMaterial({ name: "Blush • feather" });
+	const strokes = new SkinnedMesh(new BoxGeometry(), material);
+	strokes.bind(skeleton);
+	root.add(strokes);
+	const setShading = createAvatarShading(root, [
+		restoreStandard,
+		mangaAvatarShader,
+	]);
+	setShading("manga");
+	expect(
+		strokes.children.filter((child) => child instanceof Mesh),
+	).toHaveLength(0);
+	expect(material.defines).toMatchObject({ AVATAR_BLUSH_STROKE: 1 });
+	const fragment = compile(material).fragmentShader;
+	expect(fragment).toMatch(
+		/#elif defined\(AVATAR_BLUSH_STROKE\)\s*\/\/[^\n]*\n\s*discard;[\s\S]*#elif defined\(AVATAR_PART_HAIR\)/,
+	);
+	expect(fragment).toContain("float blushLines = 0.0;");
+	expect(fragment).toContain("mix(PAPER, INK, 0.72), blushLines * 0.85");
+	setShading.dispose();
+});
+
 test("manga footShadow produces a crisp sumi-ink radial shadow", () => {
 	const shadow = mangaAvatarShader.footShadow!({
 		rx: 10,

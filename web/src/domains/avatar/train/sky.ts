@@ -1,6 +1,6 @@
 import {
 	defaultTrainChoice,
-	type TrainChoice,
+	type SceneryChoice,
 	type TrainTime,
 	type TrainWeather,
 } from "./environment";
@@ -57,30 +57,30 @@ const keys: Key[] = [
 	},
 	{
 		at: 0,
-		top: [0.3, 0.36, 0.5],
-		horizon: [0.78, 0.58, 0.48],
-		sun: [0.92, 0.64, 0.46],
-		strength: 0.55,
-		sky: [0.36, 0.38, 0.47],
-		ground: [0.24, 0.2, 0.18],
+		top: [0.26, 0.34, 0.52],
+		horizon: [0.8, 0.56, 0.42],
+		sun: [0.95, 0.66, 0.49],
+		strength: 0.64,
+		sky: [0.34, 0.38, 0.49],
+		ground: [0.22, 0.19, 0.17],
 	},
 	{
 		at: 9,
-		top: [0.4, 0.5, 0.66],
-		horizon: [0.8, 0.7, 0.6],
-		sun: [0.96, 0.82, 0.66],
-		strength: 0.78,
-		sky: [0.46, 0.5, 0.58],
-		ground: [0.3, 0.28, 0.25],
+		top: [0.35, 0.48, 0.68],
+		horizon: [0.82, 0.71, 0.58],
+		sun: [0.97, 0.84, 0.66],
+		strength: 0.88,
+		sky: [0.43, 0.49, 0.6],
+		ground: [0.28, 0.26, 0.23],
 	},
 	{
 		at: 24,
-		top: [0.44, 0.56, 0.72],
-		horizon: [0.72, 0.77, 0.8],
-		sun: [0.97, 0.94, 0.88],
-		strength: 0.86,
-		sky: [0.52, 0.57, 0.64],
-		ground: [0.32, 0.31, 0.29],
+		top: [0.36, 0.52, 0.74],
+		horizon: [0.72, 0.79, 0.84],
+		sun: [0.97, 0.93, 0.84],
+		strength: 0.96,
+		sky: [0.46, 0.54, 0.66],
+		ground: [0.3, 0.29, 0.27],
 	},
 ];
 
@@ -306,7 +306,7 @@ export function weatherOn(date: Date, season: number): Weather {
 }
 
 /** The numbers for `choice` at `date` (whose clock and calendar `auto` follows). */
-export function inputsOf(date: Date, choice: TrainChoice): Inputs {
+export function inputsOf(date: Date, choice: SceneryChoice): Inputs {
 	const season =
 		choice.season === "auto"
 			? seasonOf(date)
@@ -457,16 +457,40 @@ const growth: Growth[] = [
 		rows: 0,
 		snowLine: 2600,
 	},
+	// Mid-December: most broadleaf trees bare, a few withered leaves holding on.
+	{
+		at: 3.1,
+		leaf: [0.52, 0.4, 0.33],
+		evergreen: [0.265, 0.32, 0.265],
+		bare: 0.8,
+		blossom: 0,
+		field: [0.53, 0.47, 0.38],
+		water: 0,
+		rows: 0,
+		snowLine: 1400,
+	},
 	{
 		at: 3.5,
 		leaf: [0.44, 0.38, 0.33],
 		evergreen: [0.27, 0.31, 0.27],
-		bare: 0.9,
+		bare: 1,
 		blossom: 0,
 		field: [0.5, 0.45, 0.38],
 		water: 0,
 		rows: 0,
 		snowLine: 600,
+	},
+	// Late February: still bare; the buds open from March.
+	{
+		at: 3.95,
+		leaf: [0.46, 0.4, 0.34],
+		evergreen: [0.28, 0.33, 0.28],
+		bare: 0.95,
+		blossom: 0,
+		field: [0.5, 0.45, 0.38],
+		water: 0.05,
+		rows: 0,
+		snowLine: 750,
 	},
 ];
 function grown(season: number) {

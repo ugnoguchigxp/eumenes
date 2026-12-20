@@ -1,0 +1,71 @@
+{
+  "question": "どれどれ",
+  "memory": [
+    "オセロの対局結果 利用者の勝ち（利用者 39石、相手 25石）",
+    "オセロでは私が39石、相手が25石で私が勝った"
+  ],
+  "menu": [
+    "オセロ",
+    "ぷにぷにドロップ",
+    "展示帳"
+  ],
+  "closed": "右上の角に置くよ",
+  "closedOutcome": "オセロの対局結果 利用者の勝ち（利用者 39石、相手 25石）",
+  "historyReply": "そうでしたね。",
+  "cases": [
+    {
+      "id": "neutral",
+      "noMenu": true
+    },
+    {
+      "id": "list"
+    },
+    {
+      "id": "fact",
+      "memory": 1
+    },
+    {
+      "id": "repeat",
+      "memory": 2
+    },
+    {
+      "id": "collapsed",
+      "closed": true
+    },
+    {
+      "id": "both",
+      "memory": 1,
+      "closed": true
+    },
+    {
+      "id": "mentioned",
+      "closed": true,
+      "memory": 1,
+      "remark": "休憩したらぷにぷにドロップも面白そうだね"
+    },
+    {
+      "id": "history",
+      "history": "ぷにぷにドロップで先週遊んだよ。",
+      "memory": 1,
+      "closed": true
+    },
+    {
+      "id": "reverse",
+      "memory": 1,
+      "closed": true,
+      "reverse": true
+    },
+    {
+      "id": "explicit",
+      "memory": 1,
+      "closed": true,
+      "question": "ぷにぷにドロップを開いて"
+    },
+    {
+      "id": "other",
+      "memory": 1,
+      "closed": true,
+      "question": "オセロを開いて"
+    }
+  ]
+}

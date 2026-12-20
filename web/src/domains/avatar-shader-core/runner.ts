@@ -109,6 +109,42 @@ function preserveProgramUniforms(
 	};
 }
 
+/**
+ * The palest colour of each painted face material (base colour times its vertex colours), as
+ * the `AVATAR_FACE_PALE` define. The stylized passes use it with the material's emissive to keep
+ * the blush as faint against the skin as the GLB's own material shows it (`SHARED_LIGHTING_GLSL`).
+ */
+function markFacePale(model: Object3D) {
+	const pale = new Map<MeshStandardMaterial, [number, number, number]>();
+	model.traverse((mesh) => {
+		if (!(mesh instanceof Mesh) || Array.isArray(mesh.material)) return;
+		const material = mesh.material;
+		const colors = mesh.geometry.getAttribute("color");
+		if (
+			!(material instanceof MeshStandardMaterial) ||
+			!material.vertexColors ||
+			!colors ||
+			classifyAvatarMaterial(material.name) !== "maid-skin"
+		)
+			return;
+		const top = pale.get(material) ?? [0, 0, 0];
+		for (let i = 0; i < colors.count; i++) {
+			top[0] = Math.max(top[0], colors.getX(i));
+			top[1] = Math.max(top[1], colors.getY(i));
+			top[2] = Math.max(top[2], colors.getZ(i));
+		}
+		pale.set(material, top);
+	});
+	for (const [material, [r, g, b]] of pale) {
+		const { color } = material;
+		const channel = (v: number) => Math.max(v, 1e-3).toFixed(4);
+		material.defines = {
+			...material.defines,
+			AVATAR_FACE_PALE: `vec3(${channel(r * color.r)}, ${channel(g * color.g)}, ${channel(b * color.b)})`,
+		};
+	}
+}
+
 /** Orchestrates runtime switching across registered GLB avatar shader plugins. */
 export function createAvatarShading(
 	model: Object3D,
@@ -120,6 +156,7 @@ export function createAvatarShading(
 		uAvatarWarmth: { value: 0 },
 	};
 	const materials = new Map<MeshStandardMaterial, OriginalMaterialState>();
+	markFacePale(model);
 	model.traverse((mesh) => {
 		if (!(mesh instanceof Mesh)) return;
 		for (const material of [mesh.material].flat())
@@ -204,9 +241,11 @@ export function createAvatarShading(
 	};
 	setShading.footShadow = (params, shading) => {
 		const plugin = resolve(shading);
+		const backdropScale = params.backdropScale ?? 1;
+		if (backdropScale <= 0.02 && plugin.id !== "hologram") return "none";
 		const full: FootShadowParams = {
 			...params,
-			strength: footShadowStrength(params.bgColor),
+			strength: footShadowStrength(params.bgColor) * backdropScale,
 		};
 		return plugin.footShadow
 			? plugin.footShadow(full)

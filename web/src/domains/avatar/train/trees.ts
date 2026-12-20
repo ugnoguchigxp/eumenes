@@ -15,10 +15,10 @@ export { Tree } from "./parts";
 const bands: [number, number, number][] = [
 	[18, 60, 6],
 	[60, 120, 7],
-	[120, 250, 9],
-	[250, 500, 13],
-	[500, 850, 19],
-	[850, 1300, 28],
+	[120, 250, 8],
+	[250, 500, 11],
+	[500, 850, 16],
+	[850, 1300, 26],
 ];
 /** Nearer than this a tree is built whole; further, it is a card. */
 export const CARDS = 150;
@@ -121,8 +121,8 @@ function plant(
 	if (sea > 0.3 && y < 14 && cover.farm < 0.3)
 		return roll < 0.75 ? Tree.pine : null;
 	if (cover.farm > 0.25 && cover.village < 0.1) return null;
-	// Woods are close-set: crowns touch.
-	if (roll > cover.forest * 1.7) return null;
+	// Woods are close-set: crowns touch, denser on mountain slopes.
+	if (roll > cover.forest * (y > 10 ? 2.1 : 1.75)) return null;
 	// Cedar is planted in blocks on the slopes; bamboo creeps from the edges of the woods.
 	if (noise2(seed + 56, x / 260, z / 260) > 0.55) return Tree.cedar;
 	if (cover.forest < 0.55 && noise2(seed + 57, x / 60, z / 60) > 0.78)

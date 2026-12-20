@@ -7,8 +7,8 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 3149,
-			"tokens": 2655
+			"chars": 3237,
+			"tokens": 2741
 		},
 		"system.alwaysOn.Role": {
 			"chars": 1548,
@@ -23,16 +23,16 @@
 			"tokens": 150
 		},
 		"system.alwaysOn.Input": {
-			"chars": 490,
-			"tokens": 404
+			"chars": 578,
+			"tokens": 490
 		},
 		"system.alwaysOn.Facts": {
 			"chars": 615,
 			"tokens": 553
 		},
 		"system.alwaysOnGoal": {
-			"chars": 4055,
-			"tokens": 3309
+			"chars": 4143,
+			"tokens": 3395
 		},
 		"tools.read": {
 			"chars": 984,

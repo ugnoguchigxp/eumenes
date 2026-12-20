@@ -113,7 +113,12 @@ const messages: Record<string, string> = {
 	reasoning_effort_unsupported:
 		"今の思考レベルをこのモデルは受け付けません。チャット画面の思考レベルを選び直してください。",
 	image_invalid: "画像を読み取れません。破損していない画像を選んでください。",
-	image_format_unsupported: "対応形式はJPG・PNG・BMPです。",
+	artifact_capture_unavailable:
+		"画面を撮影できませんでした。再度送信するか、画面の自動添付を外してください。",
+	artifact_capture_stale:
+		"画面または送信先が変わりました。画像を確認してください。",
+	image_format_unsupported:
+		"JPG・PNG・BMP・静止WebPのうち接続先が対応する画像を選んでください。",
 	image_mime_mismatch:
 		"画像の形式とデータが一致しません。保存し直して追加してください。",
 	image_not_supported:

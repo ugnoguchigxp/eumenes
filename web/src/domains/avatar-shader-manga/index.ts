@@ -10,6 +10,7 @@ import {
 import {
 	avatarPartDefine,
 	classifyAvatarMaterial,
+	isBlushStroke,
 	injectBindPosition,
 	injectMaidNose,
 	injectShadowAndMood,
@@ -103,6 +104,7 @@ function applyMangaDefines(
 		defines.MANGA_IRIS = 1;
 		Object.assign(defines, irisDefines(irisRange));
 	}
+	if (isBlushStroke(material.name)) defines.AVATAR_BLUSH_STROKE = 1;
 	if (SPARK_MATERIAL.test(material.name)) defines.MANGA_SPARK = 1;
 	if (WHITE_EYE_MATERIAL.test(material.name)) defines.MANGA_WHITE_EYE = 1;
 	if (MOUTH_LINE_MATERIAL.test(material.name)) defines.MANGA_MOUTH_LINE = 1;
@@ -201,6 +203,7 @@ export const mangaAvatarShader: AvatarShaderPlugin = {
 				if (outlines) {
 					for (const layer of outlines) layer.visible = false;
 				}
+
 				for (const [material, original] of paint) {
 					material.defines = original.defines;
 					material.onBeforeCompile = original.onBeforeCompile;

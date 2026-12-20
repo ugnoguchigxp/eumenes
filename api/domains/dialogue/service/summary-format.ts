@@ -181,6 +181,14 @@ function summarizeToolCallLine(call: Utterance["toolCalls"][number]): string {
 	return `${call.name}(${args}) -> ${res}`;
 }
 
+/** Keep the end of the exchange intact when earlier entries use up the allowance. */
+function recentLines(lines: string[], count: number, budget: number) {
+	const recent = lines.slice(-count);
+	while (recent.length > 1 && estimateTextTokens(recent.join("\n")) > budget)
+		recent.shift();
+	return headWithin(recent.join("\n"), budget).text;
+}
+
 /**
  * Deterministic 0ms fallback summary used when Hard threshold is reached before a background LLM summary is ready
  * (or when the staged summary was invalidated or still leaves the working area over Hard limit).
@@ -196,11 +204,10 @@ export function buildMechanicalSummary(
 	const userLines: string[] = [];
 	const replyLines: string[] = [];
 	for (const u of dropped) {
+		if (u.screenScope) continue;
 		if (u.text.trim()) {
-			const [who, lines] =
-				u.speaker === "user"
-					? (["利用者", userLines] as const)
-					: (["Eumenes", replyLines] as const);
+			const lines = u.speaker === "user" ? userLines : replyLines;
+			const who = u.speaker === "user" ? "利用者" : "Eumenes";
 			lines.push(
 				`- ${who}(${shortSummaryTime(u.at)}): ${headWithin(lineText(u.text), 60).text}`,
 			);
@@ -214,11 +221,14 @@ export function buildMechanicalSummary(
 	const previous = existing?.text.replace(/^対象範囲:.*\n?/u, "").trim() ?? "";
 	const maxTokens = Math.max(MECHANICAL_MAX_TOKENS, summaryLimit);
 	const available = maxTokens - estimateTextTokens(heading) - 8;
-	const newNotes = [
-		headWithin(userLines.slice(-4).join("\n"), 160).text,
-		headWithin(replyLines.slice(-3).join("\n"), 65).text,
-		headWithin(toolLines.slice(-4).join("\n"), 125).text,
-	]
+	const users = recentLines(userLines, 4, 160);
+	const tools = headWithin(toolLines.slice(-4).join("\n"), 125).text;
+	// Use spare space for the replies before clipping the latest request's outcome.
+	const replyBudget = Math.max(
+		65,
+		available - estimateTextTokens([previous, users, tools].join("\n")),
+	);
+	const newNotes = [users, recentLines(replyLines, 3, replyBudget), tools]
 		.filter(Boolean)
 		.join("\n");
 	const previousLimit = Math.max(0, available - estimateTextTokens(newNotes));
@@ -239,39 +249,15 @@ export function summaryMaterial(
 	candidates: readonly CollapsedUtterance[],
 ) {
 	const refs = new Set(existing?.sourceRefs);
+	// Active play is transient too. A compaction during a long game must not preserve it past closure.
+	const ordinary = candidates.filter((u) => !u.screenScope);
 	const withheld = excludedOnlyIn(
 		deps,
 		tx,
-		candidates.flatMap((u) =>
-			u.collapsedMessageIds
-				? [...u.collapsedMessageIds]
-				: u.messageId
-					? [u.messageId]
-					: [],
-		),
+		ordinary.flatMap((u) => (u.messageId ? [u.messageId] : [])),
 	);
 	const dropped: CollapsedUtterance[] = [];
-	for (const u of candidates) {
-		if (u.collapsedMessageIds) {
-			const validIds = u.collapsedMessageIds.filter(
-				(id) =>
-					!withheld.has(id) &&
-					!deps.memory?.isSourceRevokedInTransaction(tx, id) &&
-					deps.agency?.isCurrentInputInTransaction?.(
-						tx,
-						{ sources: [id], complete: true },
-						conversationId,
-					) !== false,
-			);
-			if (!validIds.length && !u.screenScope?.outcomes?.length) continue;
-			dropped.push(u);
-			for (const id of validIds) refs.add(id);
-			continue;
-		}
-		if (!u.messageId && u.screenScope?.outcomes?.length) {
-			dropped.push(u);
-			continue;
-		}
+	for (const u of ordinary) {
 		if (!u.messageId || withheld.has(u.messageId)) continue;
 		const sources = inheritedHistorySources(
 			deps,

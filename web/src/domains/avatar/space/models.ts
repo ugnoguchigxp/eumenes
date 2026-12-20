@@ -4,6 +4,7 @@ import {
 	HemisphereLight,
 	Mesh,
 	MeshBasicMaterial,
+	PCFSoftShadowMap,
 	SphereGeometry,
 	OrthographicCamera,
 	Scene,
@@ -61,7 +62,10 @@ const othersPerFrame = 1;
 export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	const renderer = new WebGLRenderer({ alpha: true, antialias: true });
 	renderer.toneMapping = ACESFilmicToneMapping;
-	renderer.toneMappingExposure = 0.78;
+	renderer.toneMappingExposure = 0.72;
+	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.type = PCFSoftShadowMap;
+	renderer.shadowMap.autoUpdate = false;
 	const canvas = renderer.domElement;
 	canvas.className = "avatar-space-models";
 	canvas.setAttribute("aria-hidden", "true");
@@ -70,9 +74,13 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 12);
 	camera.position.z = 5;
 	const key = new DirectionalLight(0xffffff, 1.85);
+	key.castShadow = true;
+	key.shadow.mapSize.set(512, 512);
+	key.shadow.bias = -0.0015;
+	key.shadow.normalBias = 0.015;
 	const hemi = new HemisphereLight(0xd3e0fc, 0x8598bd, 1.15);
 	const rim = new DirectionalLight(0x9ab8e8, 0.55);
-	scene.add(key, hemi, rim);
+	scene.add(key, key.target, hemi, rim);
 	let lost = false;
 	let disposed = false;
 	let aspect = 1;
@@ -145,31 +153,52 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 			showModel(ship, pose?.vessel ? 1 : 0);
 		}
 		if (!pose && !showing) return;
-		const { sun, haze } = current.system;
+		const { sun, haze, worlds } = current.system;
 		const scale = passing(current);
-		const lit = pose?.main ?? { x: 0, y: 0 };
+		const lit = pose?.main ?? { x: 0, y: 0, span: 1, z: 0 };
 		key.position.set(
 			sun.x * aspect * scale - lit.x,
 			sun.y * scale - lit.y,
 			sun.depth,
 		);
 		key.color.setRGB(...sun.colour);
+		const primary = worlds[0];
+		const planetTint = primary?.air?.colour ?? primary?.paint?.[0];
+		const pR = planetTint ? planetTint[0]! : haze.far[0];
+		const pG = planetTint ? planetTint[1]! : haze.far[1];
+		const pB = planetTint ? planetTint[2]! : haze.far[2];
+		const planetMix = planetTint ? 0.34 : 0;
 		hemi.color.setRGB(
 			sun.colour[0] * 0.45 + haze.near[0] * 0.55,
 			sun.colour[1] * 0.45 + haze.near[1] * 0.55,
 			sun.colour[2] * 0.45 + haze.near[2] * 0.55,
 		);
 		hemi.groundColor.setRGB(
-			haze.far[0] * 0.72 + 0.14,
-			haze.far[1] * 0.72 + 0.14,
-			haze.far[2] * 0.72 + 0.18,
+			(haze.far[0] * 0.72 + 0.14) * (1 - planetMix) + pR * planetMix,
+			(haze.far[1] * 0.72 + 0.14) * (1 - planetMix) + pG * planetMix,
+			(haze.far[2] * 0.72 + 0.18) * (1 - planetMix) + pB * planetMix,
 		);
 		rim.position.set(-key.position.x, -key.position.y * 0.6, 2.2);
 		rim.color.setRGB(
-			haze.near[0] * 0.6 + sun.colour[0] * 0.4,
-			haze.near[1] * 0.6 + sun.colour[1] * 0.4,
-			haze.near[2] * 0.6 + sun.colour[2] * 0.4,
+			(haze.near[0] * 0.6 + sun.colour[0] * 0.4) * (1 - planetMix * 0.65) +
+				pR * planetMix * 0.65,
+			(haze.near[1] * 0.6 + sun.colour[1] * 0.4) * (1 - planetMix * 0.65) +
+				pG * planetMix * 0.65,
+			(haze.near[2] * 0.6 + sun.colour[2] * 0.4) * (1 - planetMix * 0.65) +
+				pB * planetMix * 0.65,
 		);
+		if (landmark && landmark.visible && pose?.main) {
+			const span = Math.max(0.25, pose.main.span * 1.6);
+			key.target.position.set(pose.main.x, pose.main.y, pose.main.z);
+			key.shadow.camera.left = -span;
+			key.shadow.camera.right = span;
+			key.shadow.camera.top = span;
+			key.shadow.camera.bottom = -span;
+			key.shadow.camera.near = 0.2;
+			key.shadow.camera.far = 12;
+			key.shadow.camera.updateProjectionMatrix();
+			renderer.shadowMap.needsUpdate = true;
+		}
 		try {
 			renderer.render(scene, camera);
 		} catch {
@@ -184,12 +213,20 @@ export function createModels(sky: HTMLCanvasElement, onLost?: () => void) {
 		if (!next.landmark) return;
 		try {
 			landmark = buildCraft(next.landmark, next.design);
+			landmark.traverse((child) => {
+				if (child instanceof Mesh) {
+					child.castShadow = true;
+					child.receiveShadow = true;
+				}
+			});
 			if (next.landmark === "Swarm") {
 				// The sky supplies the visible star. Only depth hides collectors behind its disc.
 				const occluder = new Mesh(
 					new SphereGeometry(photosphereRadius, 32, 16),
 					new MeshBasicMaterial({ colorWrite: false }),
 				);
+				occluder.castShadow = false;
+				occluder.receiveShadow = false;
 				occluder.renderOrder = -1;
 				landmark.add(occluder);
 			}

@@ -1,13 +1,23 @@
 import { afterEach, expect, test, spyOn } from "bun:test";
 import { createMemoryReview, type MemoryReview } from "../service/review";
-import { memoryReviewMigration } from "../repository/review";
+import {
+	memoryReviewMigration,
+	reviewApplicabilityMigration,
+} from "../repository/review";
 import { putMarks } from "../repository/marks";
 import { saveItem, setupMemory, type MemoryHarness } from "./memory.fixture";
 
 let h: MemoryHarness;
 let review: MemoryReview;
 let route: string | null;
-const answer = { relation: "equivalent", left: "L1", right: "R1" } as const;
+const answer = {
+	bounds: "same",
+	period: "same",
+	conditions: "same",
+	relation: "equivalent",
+	left: "L1",
+	right: "R1",
+} as const;
 afterEach(async () => {
 	await h?.close();
 });
@@ -78,6 +88,101 @@ async function link(
 		throw Error("pair_missing");
 	});
 }
+
+test("a bare equivalent from the 10 o'clock regression cannot hide the inclusive boundary", async () => {
+	await setup();
+	const a = await seed("entry.after", "入館が10時より後の場合は裏口を使う");
+	const b = await seed("entry.from", "入館が10時以降の場合は裏口を使う");
+	await sync();
+	const key = pending()[0]!.key;
+	const p = h.store.read((db) => review.prepare(db, key))!;
+	// The original live answer had both genuine references, but no boundary comparison.
+	const legacy = { left: "L1", right: "R1", relation: "equivalent" };
+	const adopt = (output: unknown) =>
+		h.store.write((db) =>
+			review.adopt(db, p.ticket, output as never, "fixture-model"),
+		);
+	const status = await adopt(legacy);
+	expect((await peek([a, b])).map((r) => r.id)).toEqual([a.id, b.id]);
+	expect(status).toBe("invalid");
+	const compared = {
+		...legacy,
+		bounds: "unequal",
+		period: "same",
+		conditions: "same",
+	};
+	expect(await adopt(compared)).toBe("invalid");
+	expect(list()).toHaveLength(0);
+	expect(pending().map((r) => r.key)).toEqual([key]);
+	expect(await adopt({ ...compared, relation: "conditional" })).toBe("applied");
+	for (const surface of ["profile", "search", "agency"] as const)
+		expect((await peek([b, a], surface)).map((r) => r.id)).toEqual([
+			b.id,
+			a.id,
+		]);
+});
+
+test("only complete and matching applicability permits a paraphrase, with both witnesses", async () => {
+	await setup();
+	const a = await seed("cost.min", "税込み千円以上のときは明細を保管する");
+	const b = await seed(
+		"cost.other",
+		"税込価格がちょうど1000円かそれを超えたら明細を保管する",
+	);
+	await sync();
+	const p = h.store.read((db) => review.prepare(db, pending()[0]!.key))!;
+	const selected = answer;
+	for (const field of ["bounds", "period", "conditions"] as const) {
+		for (const mismatch of ["unequal", "unknown"] as const)
+			expect(
+				await h.store.write((db) =>
+					review.adopt(
+						db,
+						p.ticket,
+						{ ...selected, [field]: mismatch },
+						"fixture-model",
+					),
+				),
+			).toBe("invalid");
+	}
+	expect(
+		await h.store.write((db) =>
+			review.adopt(db, p.ticket, selected, "fixture-model"),
+		),
+	).toBe("applied");
+	const shown = await peek([a, b]);
+	expect(shown).toHaveLength(1);
+	expect(shown[0]!.sources.map((s) => s.source.id)).toEqual([
+		...a.sourceMessageIds,
+		...b.sourceMessageIds,
+	]);
+});
+
+test("upgrading an isolated DB rechecks old equivalents and keeps the other decisions and pending keys", async () => {
+	await setup();
+	const a = await normal(),
+		b = await alias(),
+		c = await seed("report.priority", "速報は経緯が先");
+	await sync();
+	await link(a.text, b.text);
+	await link(a.text, c.text, "conditional");
+	expect(await peek([a, b])).toHaveLength(1);
+	const original = list();
+	const key = original.find((r) => r.relation === "equivalent")!.key;
+	const waiting = pending().map((r) => r.key);
+	const state = h.memory.list();
+	await h.store.write((db) => db.exec(reviewApplicabilityMigration.sql));
+	expect(list()).toEqual(original.filter((r) => r.key !== key));
+	expect(
+		pending()
+			.map((r) => r.key)
+			.sort(),
+	).toEqual([...waiting, key].sort());
+	expect(await peek([a, b])).toHaveLength(2);
+	expect(h.memory.list()).toEqual(state);
+	await link(b.text, a.text);
+	expect(await peek([a, b])).toHaveLength(1);
+});
 
 test("one displayed synonym frees space for the exception and keeps both witnessed versions without a State merge", async () => {
 	await setup();

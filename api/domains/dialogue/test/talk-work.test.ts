@@ -651,7 +651,9 @@ test("talk-work inherits completed instant inputs from previous turn via workHis
 		conversationAgent: handing,
 		agency: {
 			...agency,
-			assignWorkInTransaction: () => ({ status: "unavailable" as const }),
+			assignWorkInTransaction() {
+				throw new Error("unexpected_assignment");
+			},
 		},
 	});
 	h.state.steps.push(

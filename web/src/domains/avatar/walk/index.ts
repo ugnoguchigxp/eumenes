@@ -54,7 +54,8 @@ export function createWalk(
 	let road = createRoad(createWorld(seed), seed);
 	let walker = createWalker(road, options.start ?? 0);
 	const now = options.now ?? (() => new Date());
-	const light = new Float32Array(4);
+	const light = new Float32Array(8);
+	light[7] = 1;
 	let lost = false;
 	let disposed = false;
 	let scene: WalkScene | undefined;
@@ -177,9 +178,19 @@ export function createWalk(
 			}
 			// Overcast days throw less light on the figure, and a greyer one.
 			const clear = 0.45 + 0.55 * Math.min(1, sky.sunStrength / 0.86);
+			const dirX = Math.max(-1, Math.min(1, sky.sun[0]));
+			const darkness = Math.min(
+				1,
+				sky.night * 0.72 + sky.cloud * sky.thick * 0.18,
+			);
+			const floorShadow = 1 - sky.night * 0.45;
 			light.set([
 				...sky.sunColour,
 				(dayShare + (nightShare - dayShare) * sky.night) * clear,
+				dirX,
+				sky.sun[1],
+				darkness,
+				floorShadow,
 			]);
 			return !still;
 		},
@@ -214,7 +225,7 @@ export function createWalk(
 			};
 			changed = true;
 		},
-		/** The light of the day on the figure in front: r, g, b and an amount (0 to 1). */
+		/** The light of the day on the figure in front: r, g, b, amount, dirX, dirY, darkness, floorShadow. */
 		light,
 		/** Share the heading and step of the last rendered road. */
 		get gait(): AvatarGait | null {

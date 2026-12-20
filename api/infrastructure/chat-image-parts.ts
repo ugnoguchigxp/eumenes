@@ -1,6 +1,6 @@
 /** Backend-only image data, already normalized and authorized by its owner. */
 export type MessageImage = {
-	mime: "image/jpeg" | "image/png" | "image/bmp";
+	mime: "image/jpeg" | "image/png" | "image/bmp" | "image/webp";
 	bytes: Uint8Array;
 	width: number;
 	height: number;

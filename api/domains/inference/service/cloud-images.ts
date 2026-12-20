@@ -99,7 +99,11 @@ export async function cloudImages(
 				if (bytes.length > CLOUD_IMAGE_LIMITS.maxBytes)
 					throw new Error("image_too_large");
 				images.push({ ...image, mime: "image/png" as const, bytes });
-			} else if (image.mime === "image/jpeg" || image.mime === "image/png")
+			} else if (
+				image.mime === "image/jpeg" ||
+				image.mime === "image/png" ||
+				(image.mime === "image/webp" && connection.kind === "codex-sdk")
+			)
 				images.push(image);
 			else throw new Error("image_format_unsupported");
 		}

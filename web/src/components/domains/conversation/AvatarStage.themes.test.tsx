@@ -737,12 +737,14 @@ test("the walk supplies heading, phase and sway before painting the figure, and 
 test("the train window's controls show only for that theme, in the interactive stage", async () => {
 	const { element, onTrain, onTrainReset } = await ribbonFixture();
 	const controls = () =>
-		screen.queryByRole("button", { name: "車窓の時刻・季節・天候" });
+		screen.queryByRole("button", { name: "車窓の時刻・季節・天候・景色" });
 	const view = render(element("train", { interactive: true }));
 	await waitFor(() => expect(controls()).not.toBeNull());
 	fireEvent.click(controls() as HTMLElement);
 	fireEvent.click(screen.getByRole("radio", { name: "夕焼け" }));
 	expect(onTrain).toHaveBeenCalledExactlyOnceWith({ time: "sunset" });
+	fireEvent.click(screen.getByRole("radio", { name: "海" }));
+	expect(onTrain).toHaveBeenLastCalledWith({ landscape: "sea" });
 	// The view panel open: the train's button makes way for it, and comes back when it closes.
 	const panel = document.querySelector(
 		"details.avatar-view-controls",
@@ -783,6 +785,7 @@ test("the stage hands the saved choice to the train window on every frame, and a
 		time: "dusk",
 		season: "winter",
 		weather: "snow",
+		landscape: "mountains",
 	};
 	const view = render(element("train", {}, chosen));
 	await waitFor(() => expect(train.render).toHaveBeenCalled());
@@ -795,7 +798,12 @@ test("the stage hands the saved choice to the train window on every frame, and a
 	const told = train.environment.mock.calls.length;
 	expect(told).toBe(train.render.mock.calls.length);
 	asked();
-	const next: TrainChoice = { time: "dawn", season: "spring", weather: "fog" };
+	const next: TrainChoice = {
+		time: "dawn",
+		season: "spring",
+		weather: "fog",
+		landscape: "sea",
+	};
 	view.rerender(element("train", {}, next));
 	expect(asked()).toBe(1);
 	await step();
@@ -816,7 +824,7 @@ test("the submarine window's controls show only for that theme, and choose its t
 	const view = render(element("submarine", { interactive: true }));
 	await waitFor(() => expect(controls()).not.toBeNull());
 	expect(
-		screen.queryByRole("button", { name: "車窓の時刻・季節・天候" }),
+		screen.queryByRole("button", { name: "車窓の時刻・季節・天候・景色" }),
 	).toBeNull();
 	fireEvent.click(controls() as HTMLElement);
 	fireEvent.click(screen.getByRole("radio", { name: "夜" }));

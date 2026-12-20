@@ -58,6 +58,7 @@ export function createTreeKit(
 	scene: Scene,
 	renderer: WebGLRenderer,
 	uniforms: Record<string, { value: unknown }>,
+	receiveShadow = false,
 ) {
 	const models = growModels();
 	const leafAtlas = createLeafAtlas();
@@ -70,6 +71,7 @@ export function createTreeKit(
 		// Leaf edges and the gaps between leaves cover part of a pixel: with the canvas's
 		// multisampling the sky shows through without sorting anything.
 		alphaToCoverage: true,
+		...(receiveShadow ? { defines: { WALK_SHADOW: "1" } } : {}),
 	});
 	const meshes = models.map((model) => {
 		const slot = geometryOf(model, 64);
@@ -271,6 +273,8 @@ export function createForest(
 		models,
 		count: kit.count,
 		heightOf: kit.heightOf,
+		/** The near tree instanced meshes, reused by the directional shadow pass. */
+		meshes: kit.meshes,
 		/** Keeps the near trees those of `lists` (the chunks in view), and the sheet in today's light. */
 		update(
 			lists: { index: number; trees: Float32Array }[],

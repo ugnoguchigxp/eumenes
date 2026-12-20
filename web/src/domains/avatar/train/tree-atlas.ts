@@ -245,32 +245,50 @@ function paintPine(ctx: Ctx, random: () => number) {
 	}
 }
 
-/** 4: Bamboo — graceful drooping sprays of long narrow lanceolate leaves. */
+/**
+ * 4: Bamboo — hanging sprays: thin twigs from the top, each ending in a loose hand of four to six
+ * long, narrow leaves that droop down and a little out. Drawn the right way up for upright cards
+ * (the top of the tile is up).
+ */
 function paintBamboo(ctx: Ctx, random: () => number) {
-	const c = TILE / 2;
-	drawBranchingTwigs(ctx, random, c, c - 14, 4, 72, 3.2);
-	const sprays = 14;
+	const sprays = 12;
 	for (let i = 0; i < sprays; i++) {
 		const layer = i / sprays;
-		const x = c + (random() - 0.5) * 110;
-		const y = c - 46 + random() * 88;
-		const count = 5 + Math.floor(random() * 3);
+		const x = 48 + random() * 160;
+		const y = 34 + random() * 120;
+		const lean = (random() - 0.5) * 0.9;
+		drawTwig(
+			ctx,
+			x - lean * 40 + (random() - 0.5) * 24,
+			Math.max(4, y - 34 - random() * 26),
+			x,
+			y,
+			2.2,
+			1.3,
+		);
+		const count = 4 + Math.floor(random() * 3);
 		const aoBase = 0.46 + 0.48 * layer;
 		for (let k = 0; k < count; k++) {
-			const spread = (k / (count - 1) - 0.5) * 1.9 + (random() - 0.5) * 0.2;
-			const ang = Math.PI * 0.5 + spread;
-			const len = 46 + random() * 34;
-			const wid = 6.2 + random() * 2.8;
+			// Straight down is π/2 here; the hand fans about ±0.55 rad round its own lean.
+			const spread = (k / (count - 1) - 0.5) * 1.1 + (random() - 0.5) * 0.18;
+			const ang = Math.PI * 0.5 + lean + spread;
+			const len = 52 + random() * 30;
+			const wid = 4.2 + random() * 2;
+			const bend = (random() - 0.5) * 8 + spread * 10;
 			const hue = 0.25 + random() * 0.5;
-			const snow = 0.28 + 0.52 * (1 - y / TILE);
+			const snow = 0.28 + 0.4 * (1 - y / TILE);
 			ctx.save();
 			ctx.translate(x, y);
 			ctx.rotate(ang);
-			ctx.fillStyle = leafColor(Math.min(1, aoBase + random() * 0.14), hue, snow);
+			ctx.fillStyle = leafColor(
+				Math.min(1, aoBase + random() * 0.14),
+				hue,
+				snow,
+			);
 			ctx.beginPath();
 			ctx.moveTo(0, 0);
-			ctx.quadraticCurveTo(len * 0.32, -wid, len, 0);
-			ctx.quadraticCurveTo(len * 0.32, wid, 0, 0);
+			ctx.quadraticCurveTo(len * 0.34, -wid + bend * 0.4, len, bend);
+			ctx.quadraticCurveTo(len * 0.38, wid + bend * 0.4, 0, 0);
 			ctx.fill();
 			ctx.restore();
 		}
@@ -299,14 +317,21 @@ function paintMaple(ctx: Ctx, random: () => number) {
 		ctx.beginPath();
 		const lobes = 7;
 		for (let l = 0; l < lobes; l++) {
-			const ang = -Math.PI * 0.85 + (l / (lobes - 1)) * Math.PI * 1.7 - Math.PI * 0.5;
+			const ang =
+				-Math.PI * 0.85 + (l / (lobes - 1)) * Math.PI * 1.7 - Math.PI * 0.5;
 			const lobeLen = r * (1 - Math.abs(l - 3) * 0.15);
 			const nextAng = ang + 0.25;
 			const prevAng = ang - 0.25;
 			if (l === 0) ctx.moveTo(0, 0);
-			ctx.lineTo(Math.cos(prevAng) * lobeLen * 0.42, Math.sin(prevAng) * lobeLen * 0.42);
+			ctx.lineTo(
+				Math.cos(prevAng) * lobeLen * 0.42,
+				Math.sin(prevAng) * lobeLen * 0.42,
+			);
 			ctx.lineTo(Math.cos(ang) * lobeLen, Math.sin(ang) * lobeLen);
-			ctx.lineTo(Math.cos(nextAng) * lobeLen * 0.42, Math.sin(nextAng) * lobeLen * 0.42);
+			ctx.lineTo(
+				Math.cos(nextAng) * lobeLen * 0.42,
+				Math.sin(nextAng) * lobeLen * 0.42,
+			);
 		}
 		ctx.closePath();
 		ctx.fill();

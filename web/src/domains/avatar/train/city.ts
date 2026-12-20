@@ -226,6 +226,107 @@ function lineTrees(
 	}
 }
 
+/** Clips [from, to) to the open intervals outside the given events. */
+function openSpans(
+	from: number,
+	to: number,
+	events: LineEvent[],
+	kinds: LineEvent["kind"][],
+): [number, number][] {
+	const blocked = events
+		.filter((e) => kinds.includes(e.kind) && e.end > from && e.start < to)
+		.map((e) => [Math.max(from, e.start), Math.min(to, e.end)] as const)
+		.sort((a, b) => a[0] - b[0]);
+	const spans: [number, number][] = [];
+	let cur = from;
+	for (const [s, e] of blocked) {
+		if (s > cur + 0.5) spans.push([cur, s]);
+		cur = Math.max(cur, e);
+	}
+	if (to > cur + 0.5) spans.push([cur, to]);
+	return spans;
+}
+
+/** Foreground viaduct parapet, catenary poles with brackets/insulators, and overhead wires. */
+function lineFurniture(
+	out: Writer,
+	events: LineEvent[],
+	from: number,
+	to: number,
+) {
+	// Low concrete parapet + handrail along open viaduct sections (well below seated eye height).
+	for (const [a, b] of openSpans(from, to, events, [
+		"tunnel",
+		"river",
+		"station",
+	])) {
+		const mid = (a + b) / 2 - from;
+		const len = b - a;
+		out.put(
+			"box",
+			[mid, DECK, -3.75, 0],
+			[len, 0.85, 0.26, Kind.plain],
+			[0.56, 0.56, 0.54],
+		);
+		out.put(
+			"box",
+			[mid, DECK + 0.86, -3.75, 0],
+			[len, 0.08, 0.14, Kind.plain],
+			[0.42, 0.44, 0.46],
+		);
+	}
+	// Contact wire and messenger wire across non-tunnel, non-station spans.
+	for (const [a, b] of openSpans(from, to, events, ["tunnel", "station"])) {
+		const mid = (a + b) / 2 - from;
+		const len = b - a;
+		out.put(
+			"box",
+			[mid, DECK + 5.05, -3.1, 0],
+			[len, 0.045, 0.045, Kind.plain],
+			[0.24, 0.25, 0.27],
+		);
+		out.put(
+			"box",
+			[mid, DECK + 5.65, -3.1, 0],
+			[len, 0.04, 0.04, Kind.plain],
+			[0.28, 0.29, 0.31],
+		);
+	}
+	// Catenary mast, upper bracket arm, lower steady arm, and ceramic insulator every 50 metres.
+	for (let x = Math.ceil(from / 50) * 50; x < to; x += 50)
+		if (
+			!within(events, "tunnel", x, 2) &&
+			!within(events, "river", x, 2) &&
+			!within(events, "station", x, 2)
+		) {
+			const px = x - from;
+			out.put(
+				"box",
+				[px, DECK, -4.6, 0],
+				[0.24, 7, 0.24, Kind.plain],
+				[0.45, 0.46, 0.48],
+			);
+			out.put(
+				"box",
+				[px, DECK + 5.62, -3.85, 0],
+				[0.12, 0.12, 1.55, Kind.plain],
+				[0.42, 0.44, 0.47],
+			);
+			out.put(
+				"box",
+				[px, DECK + 5.05, -3.85, 0],
+				[0.08, 0.08, 1.45, Kind.plain],
+				[0.44, 0.46, 0.48],
+			);
+			out.put(
+				"box",
+				[px, DECK + 5.56, -4.25, 0],
+				[0.18, 0.18, 0.22, Kind.plain],
+				[0.78, 0.78, 0.75],
+			);
+		}
+}
+
 /** The scenery of chunk `index`: the same route and index always give the same town. */
 export function buildChunk(route: Route, index: number): Chunk {
 	const from = index * CHUNK;
@@ -263,19 +364,8 @@ export function buildChunk(route: Route, index: number): Chunk {
 	)
 		mast(out, CHUNK / 2, -300 - random() * 40, random);
 
-	// The line itself: a pole every 50 metres, and whatever the train is passing.
-	for (let x = Math.ceil(from / 50) * 50; x < to; x += 50)
-		if (
-			!within(events, "tunnel", x, 2) &&
-			!within(events, "river", x, 2) &&
-			!within(events, "station", x, 2)
-		)
-			out.put(
-				"box",
-				[x - from, DECK, -4.2, 0],
-				[0.35, 7, 0.35, Kind.plain],
-				[0.45, 0.46, 0.48],
-			);
+	// The line itself: parapet, poles with arms and wires, and whatever the train is passing.
+	lineFurniture(out, events, from, to);
 	for (const event of route.between(from - 80, to + 80)) {
 		if (event.kind === "tunnel") tunnel(out, event, from, to);
 		else if (event.kind === "river") bridge(out, event, from, to);

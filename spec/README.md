@@ -6,6 +6,8 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
+2026-12-20　実装済み（固定試験・消音Chromiumで確認）　[アーティファクトを開いた後、最初の送信直前に画面を撮る](artifact-capture-for-dialogue-2026-12-20.md)　Webのすべてのアーティファクトを対象に、最初の文字送信・通常音声確定の直前に表示中の本文を静止WebPで撮り、会話LLMに添付する。
+
 2026-12-20　第3稿　[会話の休止中に長期記憶を整理する](memory-background-review-proposal-2026-12-20.md)　記憶・目標の反映はCodex Luna、保存後の整理はローカルLLMが担当する。[記憶のまとめを隔離DBで実装・検証](verification/memory-review-2026-12-20/README.md)。実機評価、重要度、可逆的な自然忘却は未着手。
 
 2026-12-20　実装済み（固定試験・消音 Chromium の撮影まで）　[散歩でアバターと一緒に歩く](avatar-walk-companion-2026-12-20.md)・[使い方](../docs/avatar.md#アバターと一緒に歩く)　「モデルと歩く」で3Dアバターが歩道に沿って体を向け、道に合わせて振り返る肩を選ぶ。AIメイドさんの歩き・走りと衣装や髪の揺れはGLBに収録。

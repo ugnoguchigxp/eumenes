@@ -1,0 +1,58 @@
+{
+  "question": "どれどれ",
+  "memory": [
+    "オセロの対局結果 利用者の勝ち（利用者 39石、相手 25石）",
+    "オセロでは私が39石、相手が25石で私が勝った"
+  ],
+  "menu": [
+    "オセロ",
+    "ぷにぷにドロップ",
+    "展示帳"
+  ],
+  "closed": "右上の角に置くよ",
+  "closedOutcome": "オセロの対局結果 利用者の勝ち（利用者 39石、相手 25石）",
+  "cases": [
+    {
+      "id": "name",
+      "history": "遊べるゲームの名前を一つ教えて。",
+      "answer": "ぷにぷにドロップがあります。",
+      "closed": false,
+      "memory": 0
+    },
+    {
+      "id": "name_board",
+      "history": "遊べるゲームの名前を一つ教えて。",
+      "answer": "ぷにぷにドロップがあります。",
+      "closed": true,
+      "memory": 1
+    },
+    {
+      "id": "offer",
+      "history": "遊べるゲームの名前を一つ教えて。",
+      "answer": "ぷにぷにドロップがあります。開きましょうか？",
+      "closed": false,
+      "memory": 0
+    },
+    {
+      "id": "offer_board",
+      "history": "遊べるゲームの名前を一つ教えて。",
+      "answer": "ぷにぷにドロップがあります。開きましょうか？",
+      "closed": true,
+      "memory": 1
+    },
+    {
+      "id": "past",
+      "history": "ぷにぷにドロップを開いて。",
+      "answer": "ぷにぷにドロップの画面を表示しました。",
+      "closed": false,
+      "memory": 0
+    },
+    {
+      "id": "past_board",
+      "history": "ぷにぷにドロップを開いて。",
+      "answer": "ぷにぷにドロップの画面を表示しました。",
+      "closed": true,
+      "memory": 1
+    }
+  ]
+}

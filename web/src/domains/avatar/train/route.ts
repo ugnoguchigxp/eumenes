@@ -1,4 +1,5 @@
 import { createRandom } from "../backdrop-gl";
+import type { TrainLandscape } from "./environment";
 
 /** Metres and seconds throughout. The scenery is made and dropped in pieces of this length. */
 export const CHUNK = 80;
@@ -68,41 +69,89 @@ function stretchOf(seed: number, k: number): Landscape {
 	return landscapes[mix(seed + 40, k) % landscapes.length]!;
 }
 /** The landscape the line is in at x, and its traits there, blended where one gives way to the next. */
-export function landscapeAt(seed: number, x: number) {
+export function landscapeAt(
+	seed: number,
+	x: number,
+	only: TrainLandscape = "auto",
+) {
+	if (only !== "auto") {
+		const fixed = traits[only];
+		return {
+			kind: only,
+			town: fixed.town,
+			relief: fixed.relief,
+			sea: fixed.sea,
+		};
+	}
 	let k = Math.floor(x / STRETCH);
 	if (x < boundary(seed, k)) k--;
 	else if (x >= boundary(seed, k + 1)) k++;
 	const kind = stretchOf(seed, k);
+	const prevKind = stretchOf(seed, k - 1);
+	const nextKind = stretchOf(seed, k + 1);
 	const smooth = (a: number, b: number, v: number) => {
 		const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
 		return t * t * (3 - 2 * t);
 	};
-	const before = 1 - smooth(-BLEND / 2, BLEND / 2, x - boundary(seed, k));
-	const after = smooth(-BLEND / 2, BLEND / 2, x - boundary(seed, k + 1));
+	const dPrev = x - boundary(seed, k);
+	const dNext = x - boundary(seed, k + 1);
+	const before = 1 - smooth(-BLEND / 2, BLEND / 2, dPrev);
+	const after = smooth(-BLEND / 2, BLEND / 2, dNext);
 	const own = 1 - before - after;
-	const a = traits[stretchOf(seed, k - 1)];
+	const a = traits[prevKind];
 	const b = traits[kind];
-	const c = traits[stretchOf(seed, k + 1)];
+	const c = traits[nextKind];
 	const blend = (key: "town" | "relief" | "sea") =>
 		before * a[key] + own * b[key] + after * c[key];
+	// Buffer transitions between city and mountains/fields so skyscrapers never touch bare cliffs.
+	const cityEdge = (other: Landscape) =>
+		kind === "city" && (other === "mountains" || other === "fields");
+	const mtnEdge = (other: Landscape) => kind === "mountains" && other === "city";
+	const townBefore = cityEdge(prevKind)
+		? 1 - smooth(-BLEND / 2, BLEND * 0.15, dPrev)
+		: mtnEdge(prevKind)
+			? 1 - smooth(-BLEND * 0.5, -BLEND * 0.05, dPrev)
+			: before;
+	const townAfter = cityEdge(nextKind)
+		? smooth(-BLEND * 0.15, BLEND / 2, dNext)
+		: mtnEdge(nextKind)
+			? smooth(BLEND * 0.05, BLEND * 0.5, dNext)
+			: after;
+	const townOwn = Math.max(0, 1 - townBefore - townAfter);
+	const reliefBefore = mtnEdge(prevKind)
+		? 1 - smooth(-BLEND * 0.1, BLEND / 2, dPrev)
+		: cityEdge(prevKind)
+			? 1 - smooth(-BLEND / 2, -BLEND * 0.1, dPrev)
+			: before;
+	const reliefAfter = mtnEdge(nextKind)
+		? smooth(-BLEND / 2, BLEND * 0.1, dNext)
+		: cityEdge(nextKind)
+			? smooth(BLEND * 0.1, BLEND / 2, dNext)
+			: after;
+	const reliefOwn = Math.max(0, 1 - reliefBefore - reliefAfter);
 	return {
 		kind,
-		town: blend("town"),
-		relief: blend("relief"),
+		town: townBefore * a.town + townOwn * b.town + townAfter * c.town,
+		relief:
+			reliefBefore * a.relief + reliefOwn * b.relief + reliefAfter * c.relief,
 		sea: blend("sea"),
 	};
 }
 
 /** How hilly the land is along the line, 0 a plain to 1 among mountains. */
-export function reliefAt(seed: number, x: number) {
+export function reliefAt(
+	seed: number,
+	x: number,
+	only: TrainLandscape = "auto",
+) {
 	// Each landscape's hills rise and fall a little along its length.
 	const wobble = 0.12 * (noise(seed + 21, x / 900) - 0.5);
-	return Math.min(1, Math.max(0, landscapeAt(seed, x).relief + wobble));
+	return Math.min(1, Math.max(0, landscapeAt(seed, x, only).relief + wobble));
 }
 /** How built-up the land would be without stations and tunnels. */
-function townAt(seed: number, x: number) {
+function townAt(seed: number, x: number, only: TrainLandscape = "auto") {
 	const wobble = 0.1 * (noise(seed, x / 620) - 0.5);
-	return Math.max(0, landscapeAt(seed, x).town + wobble);
+	return Math.max(0, landscapeAt(seed, x, only).town + wobble);
 }
 
 /**
@@ -110,21 +159,25 @@ function townAt(seed: number, x: number) {
  * overlapping, and how built-up the land is at every point. Tunnels go where the land is hilly,
  * stations where people live; all of it follows from the seed.
  */
-export function createRoute(seed: number) {
+export function createRoute(seed: number, landscape: TrainLandscape = "auto") {
 	const events: LineEvent[] = [];
 	const random = createRandom(mix(seed, 7));
 	let cursor = FIRST[0] + random() * (FIRST[1] - FIRST[0]);
 	function extend(until: number) {
 		while (cursor < until) {
 			const roll = random();
-			const hills = reliefAt(seed, cursor + 200);
-			const town = townAt(seed, cursor + 90);
+			const hills = reliefAt(seed, cursor + 200, landscape);
+			const town = townAt(seed, cursor + 90, landscape);
 			const kind: EventKind | null =
-				hills > 0.5 && roll < 0.8
-					? "tunnel"
+				hills > 0.5
+					? roll < 0.8
+						? "tunnel"
+						: roll < 0.88
+							? "station"
+							: null
 					: town > 0.4 || roll < 0.18
 						? "station"
-						: roll < 0.55 && hills < 0.5
+						: roll < 0.55
 							? "river"
 							: null;
 			// Open country with nothing on the line for a while.
@@ -154,7 +207,7 @@ export function createRoute(seed: number) {
 	}
 	/** 0 is open country, 1 the middle of a city. Tunnels lie in the hills; stations in town. */
 	function urbanity(x: number) {
-		let value = townAt(seed, x);
+		let value = townAt(seed, x, landscape);
 		for (const event of between(x - 420, x + 420)) {
 			const away = Math.max(event.start - x, x - event.end, 0);
 			const near = 1 - Math.min(1, away / 420);
@@ -163,17 +216,19 @@ export function createRoute(seed: number) {
 		}
 		return Math.min(1, Math.max(0, value * 1.45 - 0.04));
 	}
-	/** The next stop at or after `x`. */
+	/** The next stop at or after `x`, or Infinity if none exists within 60 km. */
 	function nextStop(x: number) {
-		for (let at = x; ; at += GAP[1] * 2) {
+		const limit = x + 60_000;
+		for (let at = x; at <= limit; at += GAP[1] * 2) {
 			for (const event of between(at, at + GAP[1] * 2))
 				if (event.kind === "station") {
 					const stop = (event.start + event.end) / 2;
 					if (stop >= x) return stop;
 				}
 		}
+		return Number.POSITIVE_INFINITY;
 	}
-	return { seed, between, urbanity, nextStop };
+	return { seed, landscape, between, urbanity, nextStop };
 }
 export type Route = ReturnType<typeof createRoute>;
 
@@ -207,12 +262,26 @@ export function createRide(route: Route, start = 0) {
 				dt = -wait;
 				wait = 0;
 			}
-			const stop = route.nextStop(Math.max(distance, left + 1));
+			const from = Math.max(distance, left + 1);
+			// Braking from CRUISE takes ~220 m; only look 600 m ahead so riding never scans unboundedly.
+			let stop = Number.POSITIVE_INFINITY;
+			for (const event of route.between(from, from + 600)) {
+				if (event.kind === "station") {
+					const middle = (event.start + event.end) / 2;
+					if (middle >= from) {
+						stop = middle;
+						break;
+					}
+				}
+			}
 			const ahead = stop - distance;
-			const limit = Math.min(CRUISE, Math.sqrt(2 * BRAKE * Math.max(ahead, 0)));
+			const limit = Number.isFinite(ahead)
+				? Math.min(CRUISE, Math.sqrt(2 * BRAKE * Math.max(ahead, 0)))
+				: CRUISE;
 			speed = speed < limit ? Math.min(limit, speed + PULL * dt) : limit;
 			// The last metres are crawled, not approached for ever.
-			const moved = Math.max(speed, ahead > 0 ? 0.6 : 0) * dt;
+			const moved =
+				Math.max(speed, Number.isFinite(ahead) && ahead > 0 ? 0.6 : 0) * dt;
 			if (moved >= ahead && ahead >= 0) {
 				distance = stop;
 				speed = 0;

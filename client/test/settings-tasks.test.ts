@@ -64,6 +64,7 @@ const settings: Settings = {
 		trainTime: "auto",
 		trainSeason: "auto",
 		trainWeather: "fine",
+		trainLandscape: "auto",
 		submarineTime: "auto",
 		submarineSight: "auto",
 		submarineWater: "normal",

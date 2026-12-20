@@ -5,6 +5,7 @@ import {
 	createTreeBuilder,
 	heading,
 	scale,
+	sub,
 	unit,
 	type Model,
 	type V,
@@ -20,7 +21,11 @@ export function cedar(seed: number, variant: 0 | 1): Model {
 	b.tube([0, 0.75, 0], [0, tall * 0.5, 0], 0.22, 0.14, 6);
 	b.tube([0, tall * 0.5, 0], [0, tall, 0], 0.14, 0.025, 5);
 	const low = tall * (hinoki ? 0.26 : 0.24);
-	for (let y = low; y < tall - 0.55; y += (hinoki ? 0.72 : 0.66) + random() * 0.2) {
+	for (
+		let y = low;
+		y < tall - 0.55;
+		y += (hinoki ? 0.72 : 0.66) + random() * 0.2
+	) {
 		const share = (y - low) / (tall - low);
 		const long = 0.45 + (hinoki ? 2.45 : 2.0) * (1 - share) ** 1.12;
 		const count = share > 0.75 ? 3 : 4;
@@ -57,7 +62,10 @@ export function pine(seed: number, variant: 0 | 1): Model {
 		const d = unit(
 			add(
 				[0, 1, 0],
-				scale(heading(lean + (random() - 0.5) * 1.1, 0), (red ? 0.18 : 0.28) + random() * 0.25),
+				scale(
+					heading(lean + (random() - 0.5) * 1.1, 0),
+					(red ? 0.18 : 0.28) + random() * 0.25,
+				),
 			),
 		);
 		const segLen = (red ? 2.45 : 1.95) + random() * 0.45;
@@ -93,7 +101,8 @@ export function pine(seed: number, variant: 0 | 1): Model {
 				2,
 			);
 			for (const end of [limbed.end, shoot.end]) {
-				const size = end === limbed.end ? 1.65 + random() * 0.38 : 1.25 + random() * 0.3;
+				const size =
+					end === limbed.end ? 1.65 + random() * 0.38 : 1.25 + random() * 0.3;
 				b.tuft(add(end, [0, 0.16, 0]), size, 4, random, 0.36);
 				b.tuft(add(end, [0, -0.14, 0]), size * 0.85, 2, random, 0.42);
 			}
@@ -104,29 +113,51 @@ export function pine(seed: number, variant: 0 | 1): Model {
 	return b.finish();
 }
 
-/** 4: Bamboo grove clump — 8 gracefully arching culms with airy upper sprays. */
+/**
+ * 4: Bamboo grove clump — 8 tall, thin culms bowing out a little, bare below; from about halfway up
+ * short side branches carry hanging sprays of narrow leaves, up to the drooping tip.
+ */
 export function bamboo(seed: number): Model {
 	const random = createRandom(seed);
 	const b = createTreeBuilder(Tree.bamboo);
 	const culms = 8;
 	for (let i = 0; i < culms; i++) {
-		const ring = i < 3 ? random() * 0.35 : 0.4 + random() * 0.55;
+		const ring = i < 3 ? random() * 0.3 : 0.35 + random() * 0.6;
 		const ang = (i / culms) * Math.PI * 2 + random() * 0.4;
 		const base: V = [Math.cos(ang) * ring, -0.05, Math.sin(ang) * ring];
 		const out = heading(ang + (random() - 0.5) * 0.5, 0);
+		const tall = 10 + random() * 2.5;
+		const segs = 5;
 		let at = base;
-		let d = unit(add([0, 1, 0], scale(out, 0.08 + random() * 0.09)));
-		const segs = 4;
+		let d = unit(add([0, 1, 0], scale(out, 0.05 + random() * 0.06)));
 		for (let k = 0; k < segs; k++) {
-			const next = add(at, scale(d, 2.55 + random() * 0.45));
-			b.tube(at, next, 0.068 * (1 - k * 0.09), 0.062 * (1 - k * 0.1), 5);
+			const next = add(at, scale(d, tall / segs));
+			b.tube(at, next, 0.06 * (1 - k * 0.12), 0.06 * (1 - (k + 1) * 0.12), 4);
+			// Side branches from about halfway up, every node or so, turning round the culm: too thin to
+			// model, they are the twigs painted on the hanging sprays.
 			if (k >= 2) {
-				b.tuft(add(next, scale(out, 0.42)), 1.45 + random() * 0.35, 3, random, 0.25);
+				for (let n = 0; n < 2; n++) {
+					const from = add(at, scale(sub(next, at), 0.3 + n * 0.45));
+					const side = heading(ang + random() * Math.PI * 2, 0);
+					const tip = add(
+						from,
+						add(scale(side, 0.45 + random() * 0.4), [0, 0.2, 0]),
+					);
+					b.tuft(
+						add(tip, [0, -0.3, 0]),
+						1.3 + random() * 0.35,
+						1,
+						random,
+						0,
+						true,
+					);
+				}
 			}
 			at = next;
-			d = unit(add(d, scale(out, 0.13)));
+			// Bowing out more towards the top, under the leaves' weight.
+			d = unit(add(d, scale(out, 0.06 + k * 0.025)));
 		}
-		b.tuft(add(at, [0, 0.1, 0]), 1.35, 3, random, 0.2);
+		b.tuft(add(at, scale(out, 0.2)), 1.1, 2, random, 0, true);
 	}
 	return b.finish();
 }

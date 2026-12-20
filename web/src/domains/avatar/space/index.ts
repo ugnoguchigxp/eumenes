@@ -25,7 +25,7 @@ export function createSpace(
 	const layer = createSpaceLayer(host, onLost);
 	if (!layer) return null;
 	const voyage = createVoyage(seed);
-	const light = new Float32Array(4);
+	const light = new Float32Array(8);
 	let previous: number | undefined;
 	let moving = false;
 	let jumping = false;
@@ -83,12 +83,16 @@ export function createSpace(
 			}
 			layer.draw(frame);
 			// What falls on the figure: the star's light in a system, the tunnel's pale blue in a jump.
-			const { colour } = frame.system.sun;
+			const { colour, x: sunX, y: sunY } = frame.system.sun;
 			const star =
 				starShare * Math.min(1, frame.arrival * 1.5) * (1 - frame.leaving);
 			for (let i = 0; i < 3; i++)
 				light[i] = colour[i]! + (tunnelLight[i]! - colour[i]!) * frame.tunnel;
 			light[3] = star + (tunnelShare - star) * frame.tunnel;
+			light[4] = Math.max(-1, Math.min(1, sunX));
+			light[5] = Math.max(-1, Math.min(1, sunY));
+			light[6] = 0.68 * (1 - frame.tunnel * 0.35);
+			light[7] = 0;
 			lastFrame = frame;
 			models?.draw(frame, plan);
 			jumping = frame.warp > 0;

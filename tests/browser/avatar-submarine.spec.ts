@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import sharp from "sharp";
 import type {} from "./avatar-ribbons.fixture";
 import { host, ribbons, sky, useAvatarFixture } from "./avatar-fixture";
 import { evidencePath } from "./evidence";
@@ -160,7 +161,16 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 			const [from, to] = dive.round;
 			const far = await evidence(`${dive.kind}-coming`, from + 4);
 			expect(far.place?.sight).toBe(dive.kind);
-			await evidence(`${dive.kind}-passing`, (from + to) / 2);
+			const passing = await evidence(`${dive.kind}-passing`, (from + to) / 2);
+			// Ensure split spot-shadow passes never clip the main canvas to the bottom-left corner.
+			const upperRight = await sharp(passing.picture.picture)
+				.extract({ left: 800, top: 80, width: 100, height: 100 })
+				.removeAlpha()
+				.raw()
+				.toBuffer();
+			let urSum = 0;
+			for (let i = 0; i < upperRight.length; i++) urSum += upperRight[i]!;
+			expect(urSum / upperRight.length, `${dive.kind}-passing upper-right`).toBeGreaterThan(2);
 		}
 		expect(seen.size).toBe(8);
 		// Each kind of animal met on the way, in the middle of its time in the window.

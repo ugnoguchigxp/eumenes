@@ -29,9 +29,48 @@ export function ChatImagePreviews({ state }: { state: WorkspaceState }) {
 		capability?.primary.source === "larm"
 			? capability.primary.chatInput
 			: undefined;
-	if (!images.items.length && !images.error && !images.rejected) return null;
+	const shot = images.shot;
+	if (
+		!shot &&
+		!images.preparing &&
+		!images.items.length &&
+		!images.error &&
+		!images.rejected
+	)
+		return null;
 	return (
 		<div className="chat-image-input">
+			{images.skipCapture && (
+				<div className="draft-file">
+					<small>
+						{shot
+							? `${shot.name}の画面を最初の送信直前に撮影します。通常音声も対象です。`
+							: "画面を確認中です。"}
+						{shot && capability && `送信先は${capability.primary.source}です。`}
+					</small>
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						aria-label="画面の自動添付を外す"
+						disabled={images.busy}
+						onClick={images.skipCapture}
+					>
+						×
+					</Button>
+				</div>
+			)}
+			{shot && images.preparing && <output>画面の添付を準備中です。</output>}
+			{images.confirmRoute && (
+				<Button
+					type="button"
+					size="sm"
+					variant="secondary"
+					onClick={images.confirmRoute}
+				>
+					新しい送信先で画像を使う
+				</Button>
+			)}
 			{images.items.length > 0 && (
 				<div className="draft-images" aria-label="送信する添付画像">
 					{images.items.map((item) => (
@@ -78,14 +117,15 @@ export function ChatImagePreviews({ state }: { state: WorkspaceState }) {
 			{images.items.length > 0 && images.busy && (
 				<small>画像を送信準備中</small>
 			)}
-			{images.items.length > 0 && input?.retention.requestPayloadStored && (
-				<small>
-					LARMの推論監査に画像が保存されます（最長
-					{Math.ceil(input.retention.maxRetentionSeconds / 86400)}日
-					{input.retention.encrypted ? "・暗号化" : ""}）。
-				</small>
-			)}
-			{images.items.length > 0 && capability?.fallback && (
+			{(shot || images.items.length > 0) &&
+				input?.retention.requestPayloadStored && (
+					<small>
+						LARMの推論監査に画像が保存されます（最長
+						{Math.ceil(input.retention.maxRetentionSeconds / 86400)}日
+						{input.retention.encrypted ? "・暗号化" : ""}）。
+					</small>
+				)}
+			{!shot && images.items.length > 0 && capability?.fallback && (
 				<small>
 					許可済みのクラウド代替先の画像入力：
 					{

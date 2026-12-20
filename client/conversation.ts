@@ -6,13 +6,20 @@ import {
 	historyTopicsSchema,
 	type HistorySearchInput,
 	type HistoryReadInput,
+	type ArtifactCapture,
 } from "../api/domains/conversation/contracts";
 import { callJson, json, withQuery, type Transport } from "./transport";
 export function conversationClient(transport: Transport) {
 	return {
-		uploadAttachment: async (id: string, requestId: string, file: File) => {
+		uploadAttachment: async (
+			id: string,
+			requestId: string,
+			file: File,
+			capture?: ArtifactCapture,
+		) => {
 			const body = new FormData();
 			body.set("file", file);
+			if (capture) body.set("capture", JSON.stringify(capture));
 			return callJson(
 				transport,
 				attachmentSchema,

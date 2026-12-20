@@ -232,3 +232,31 @@ test("the ribbons' light tints the avatar a little, on top of the background col
 	expect(viewer.ambient.groundColor.toArray()).toEqual(before);
 	viewer.rig.dispose();
 });
+
+test("extended 8-element backdrop light steers key, dims in darkness, tints shadow, and updates floor shadow", () => {
+	const { rig, key, panels } = setup(true);
+	const initialKeyX = key.position.x;
+	const initialKeyPower = key.intensity;
+	const mainPanel = panels[0]!;
+	const initialMainPower = mainPanel.intensity;
+	const initialShadow = rig.getBackdropShadow();
+	expect(initialShadow).toMatchObject({ strength: 1, shiftX: 0 });
+
+	expect(rig.setBackdropGlow([0.2, 0.4, 0.8, 0.6, 0.8, 0.2, 0.75, 0])).toBe(
+		true,
+	);
+	expect(key.position.x).toBeGreaterThan(initialKeyX);
+	expect(key.intensity).toBeLessThan(initialKeyPower);
+	expect(mainPanel.intensity).toBeLessThan(initialMainPower);
+	const deep = rig.getBackdropShadow();
+	expect(deep.strength).toBe(0);
+	expect(deep.shiftX).toBeCloseTo(-0.8);
+	expect(deep.tint).not.toBe(initialShadow.tint);
+
+	expect(rig.setBackdropGlow(null)).toBe(true);
+	expect(key.position.x).toBeCloseTo(initialKeyX);
+	expect(key.intensity).toBeCloseTo(initialKeyPower);
+	expect(mainPanel.intensity).toBeCloseTo(initialMainPower);
+	expect(rig.getBackdropShadow()).toEqual(initialShadow);
+	rig.dispose();
+});

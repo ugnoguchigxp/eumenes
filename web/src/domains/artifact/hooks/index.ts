@@ -1,4 +1,4 @@
-import { useCallback, useReducer } from "react";
+import { useCallback, useReducer, useRef } from "react";
 import {
 	type ArtifactTab,
 	emptyArtifactWorkspace,
@@ -13,9 +13,14 @@ export function useArtifactWorkspace() {
 	);
 	return {
 		...state,
+		panelRef: useRef<HTMLElement>(null),
 		active: state.tabs.find((tab) => tab.id === state.activeTabId) ?? null,
 		open: useCallback(
-			(tab: ArtifactTab) => dispatch({ type: "open", tab }),
+			(tab: ArtifactTab) =>
+				dispatch({
+					type: "open",
+					tab: { ...tab, openingId: crypto.randomUUID() },
+				}),
 			[],
 		),
 		select: useCallback(

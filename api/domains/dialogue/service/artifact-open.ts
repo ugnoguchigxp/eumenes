@@ -3,7 +3,8 @@ import type { WorkSource } from "../repository/work-intake";
 import type { DialogueDeps } from "./context";
 import { lineText, nameKey } from "./input-text";
 
-export type ArtifactOpenRequest = {
+export type ArtifactRequest = {
+	kind: "open_artifact" | "read_screen_result";
 	artifactRevisionId: string;
 	sources: readonly WorkSource[];
 };
@@ -25,6 +26,7 @@ type Launcher = ReturnType<typeof artifactLaunchers>[number];
 export function resolveArtifactOpen(
 	launchers: readonly Launcher[],
 	query: string,
+	readResult = false,
 ): { artifactRevisionId: string } | { say: string } {
 	const key = nameKey(query);
 	const candidates = launchers.map((entry) => ({
@@ -38,6 +40,7 @@ export function resolveArtifactOpen(
 	}));
 	const exact = candidates.filter(({ keys }) => keys.includes(key));
 	if (exact.length === 1) return { artifactRevisionId: exact[0]!.entry.id };
+	if (readResult) return { say: "どの画面の最終結果を確認しますか？" };
 	const possible = exact.length
 		? exact
 		: candidates.filter(({ keys }) => keys.some((name) => name.includes(key)));

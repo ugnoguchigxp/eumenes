@@ -6,6 +6,7 @@ import { useNotificationAudio } from "./useNotificationAudio";
 import { useAgencyAttention, useTyping } from "./useAgencyAttention";
 import { useScreenSound } from "./useScreenSound";
 import { chatSend } from "./chat-send";
+import { useArtifactCapture } from "./useArtifactCapture";
 import { useChatAttachments } from "./useChatAttachments";
 import { useDrawingArtifacts } from "../domains/excalidraw/useDrawingArtifacts";
 import { useOpenDrawing, useOpenPlaylist } from "./open-artifacts";
@@ -65,8 +66,9 @@ export function useWorkspace({
 }) {
 	const [input, setInput] = useState({ text: "", dictated: false });
 	const draft = input.text;
-	const attachments = useChatAttachments(client, "main");
 	const artifacts = useArtifactWorkspace();
+	const capture = useArtifactCapture(artifacts, "main");
+	const attachments = useChatAttachments(client, "main", capture);
 	// Music generation and playback each own a stable screen, independent of record IDs.
 	const openDrawing = useOpenDrawing(artifacts.open);
 	useDrawingArtifacts(client, openDrawing);
@@ -169,8 +171,7 @@ export function useWorkspace({
 		{
 			viewing: () => viewingNow.current(),
 			busy: attachments.busy || submit.isPending,
-			rejected: attachments.rejected,
-			sendImages: attachments.items.length ? attachments.sendImages : undefined,
+			...attachments.voiceDraft,
 		},
 	);
 	const sound = useScreenSound(client, screenOutput, voice, screenId);

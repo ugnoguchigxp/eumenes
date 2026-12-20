@@ -9,17 +9,21 @@ import {
 	InstancedBufferGeometry,
 	InstancedInterleavedBuffer,
 	InterleavedBufferAttribute,
+	Matrix4,
 	Mesh,
 	PerspectiveCamera,
 	PlaneGeometry,
 	Scene,
 	ShaderMaterial,
+	Vector2,
 	Vector3,
 	WebGLRenderer,
 } from "three";
 import {
 	EYE,
+	Kind,
 	STRIDE,
+	Wall,
 	buildChunk,
 	landOf,
 	shapes as shapeNames,
@@ -29,7 +33,9 @@ import {
 import { CHUNK, CRUISE, type Route } from "./route";
 import { createForest } from "./forest";
 import { createGround } from "./ground";
-import { skyFragment, skyVertex, solidFragment, solidVertex } from "./shaders";
+import { createTrainShadows, type ShadowSource } from "./shadows";
+import { skyFragment, skyVertex } from "./shaders";
+import { solidFragment, solidVertex } from "./solid-shaders";
 import type { Atmosphere } from "./sky";
 import { createWeather } from "./weather";
 
@@ -71,12 +77,20 @@ function bases(): Record<Shape, BufferGeometry> {
 	const flat = prism.toNonIndexed();
 	flat.computeVertexNormals();
 	prism.dispose();
-	// Round: each corner's normal points out from the middle, so rocks shade smoothly.
-	const blob = new IcosahedronGeometry(1, 2);
-	blob.setAttribute(
-		"normal",
-		new Float32BufferAttribute(blob.getAttribute("position").array, 3),
-	);
+	// Angular coastal boulders displaced by deterministic noise, flat-faceted per face.
+	const blob = new IcosahedronGeometry(1, 2).toNonIndexed();
+	const pos = blob.getAttribute("position") as Float32BufferAttribute;
+	for (let i = 0; i < pos.count; i++) {
+		const x = pos.getX(i);
+		const y = pos.getY(i);
+		const z = pos.getZ(i);
+		const n =
+			0.86 +
+			0.16 * Math.sin(x * 3.1 + y * 2.4 + z * 1.9) +
+			0.1 * Math.cos(x * 5.7 - z * 4.3 + y * 2.1);
+		pos.setXYZ(i, x * n, y * n, z * n);
+	}
+	blob.computeVertexNormals();
 	const cylinder = new CylinderGeometry(0.5, 0.5, 1, 20, 1).translate(
 		0,
 		0.5,
@@ -108,24 +122,8 @@ function shelterAt(route: Route, distance: number) {
 	};
 }
 
-/**
- * The town seen from the train window, in its own WebGL canvas. Each 80 metre chunk is four
- * instanced draws (boxes, roofs, cylinders, trees and hills); the sky and the ground are one draw each.
- */
-export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
-	const renderer = new WebGLRenderer({
-		canvas,
-		antialias: true,
-		alpha: false,
-		powerPreference: "low-power",
-	});
-	renderer.autoClear = true;
-	const scene = new Scene();
-	const camera = new PerspectiveCamera(FOV, 1, 0.5, 12000);
-	camera.position.set(0, EYE, 0);
-	camera.rotation.set(PITCH, 0, 0);
-	const shapes = bases();
-	const shared = {
+function createSharedUniforms() {
+	return {
 		uSunDir: { value: new Vector3(0, 1, 0) },
 		uSunColour: { value: new Color() },
 		uSunStrength: { value: 1 },
@@ -151,7 +149,140 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 		uSnowLine: { value: 9000 },
 		uWaves: { value: 0 },
 		uRain: { value: 0 },
+		uStationSpan: { value: new Vector2(1e5, -1e5) },
+		uTunnelSpan: { value: new Vector2(1e5, -1e5) },
+		uDistanceMod: { value: 0 },
+		uShadowMap: { value: null as unknown },
+		uShadowMatrix: { value: new Matrix4() },
+		uShadowStrength: { value: 0 },
 	};
+}
+
+function createChunkStore(
+	scene: Scene,
+	initialRoute: Route,
+	shapes: Record<Shape, BufferGeometry>,
+	materials: Record<Shape, ShaderMaterial>,
+	clearMaterial: ShaderMaterial,
+) {
+	let route = initialRoute;
+	const chunks = new Map<
+		number,
+		{ meshes: Mesh[]; shadows: ShadowSource[]; data: Chunk }
+	>();
+	function makeInstanced(
+		shape: Shape,
+		values: Float32Array,
+		material: ShaderMaterial,
+		renderOrder = 0,
+	) {
+		const count = values.length / STRIDE;
+		if (!count) return null;
+		const geometry = new InstancedBufferGeometry();
+		const base = shapes[shape];
+		if (base.index) geometry.setIndex(base.index.clone());
+		geometry.setAttribute("position", base.getAttribute("position").clone());
+		geometry.setAttribute("normal", base.getAttribute("normal").clone());
+		const buffer = new InstancedInterleavedBuffer(values, STRIDE);
+		geometry.setAttribute("aAt", new InterleavedBufferAttribute(buffer, 4, 0));
+		geometry.setAttribute(
+			"aSize",
+			new InterleavedBufferAttribute(buffer, 4, 4),
+		);
+		geometry.setAttribute(
+			"aLook",
+			new InterleavedBufferAttribute(buffer, 4, 8),
+		);
+		geometry.setAttribute(
+			"aGrid",
+			new InterleavedBufferAttribute(buffer, 4, 12),
+		);
+		geometry.instanceCount = count;
+		const mesh = new Mesh(geometry, material);
+		mesh.frustumCulled = false;
+		mesh.renderOrder = renderOrder;
+		scene.add(mesh);
+		return mesh;
+	}
+	function make(index: number) {
+		const data = buildChunk(route, index);
+		const meshes: Mesh[] = [];
+		const shadowSources: ShadowSource[] = [];
+		for (const shape of shapeNames) {
+			const values = data[shape];
+			if (!values.length) continue;
+			if (shape === "box") {
+				const opaque: number[] = [];
+				const clear: number[] = [];
+				for (let i = 0; i < values.length; i += STRIDE) {
+					const isClear =
+						values[i + 7] === Kind.glass &&
+						(Math.round(values[i + 15]!) & Wall.clear) !== 0;
+					const dest = isClear ? clear : opaque;
+					for (let k = 0; k < STRIDE; k++) dest.push(values[i + k]!);
+				}
+				const opaqueMesh = makeInstanced(
+					"box",
+					Float32Array.from(opaque),
+					materials.box,
+				);
+				if (opaqueMesh) {
+					meshes.push(opaqueMesh);
+					shadowSources.push({ mesh: opaqueMesh });
+				}
+				const clearMesh = makeInstanced(
+					"box",
+					Float32Array.from(clear),
+					clearMaterial,
+					2,
+				);
+				if (clearMesh) meshes.push(clearMesh);
+			} else {
+				const mesh = makeInstanced(shape, values, materials[shape]);
+				if (mesh) {
+					meshes.push(mesh);
+					if (shape === "prism" || shape === "cylinder")
+						shadowSources.push({ mesh, prism: shape === "prism" });
+				}
+			}
+		}
+		chunks.set(index, { meshes, shadows: shadowSources, data });
+	}
+	function drop(index: number) {
+		const chunk = chunks.get(index);
+		if (!chunk) return;
+		for (const mesh of chunk.meshes) {
+			scene.remove(mesh);
+			mesh.geometry.dispose();
+		}
+		chunks.delete(index);
+	}
+	function restart(nextRoute: Route) {
+		for (const index of chunks.keys()) drop(index);
+		route = nextRoute;
+	}
+	return { chunks, make, drop, restart };
+}
+
+/**
+ * The town seen from the train window, in its own WebGL canvas. Each 80 metre chunk is four
+ * instanced draws (boxes, roofs, cylinders, trees and hills); the sky and the ground are one draw each.
+ */
+export function createTrainScene(canvas: HTMLCanvasElement, initialRoute: Route) {
+	let route = initialRoute;
+	const renderer = new WebGLRenderer({
+		canvas,
+		antialias: true,
+		alpha: false,
+		powerPreference: "low-power",
+	});
+	renderer.autoClear = true;
+	const scene = new Scene();
+	const camera = new PerspectiveCamera(FOV, 1, 0.5, 12000);
+	camera.position.set(0, EYE, 0);
+	camera.rotation.set(PITCH, 0, 0);
+	const shapes = bases();
+	const shared = createSharedUniforms();
 	const solid = (defines: Record<string, string>) =>
 		new ShaderMaterial({
 			uniforms: shared,
@@ -163,8 +294,17 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 		box: solid({}),
 		prism: solid({ PRISM: "1" }),
 		cylinder: solid({ CYLINDER: "1" }),
-		blob: solid({}),
+		blob: solid({ ROCK: "1" }),
 	};
+	const clearMaterial = new ShaderMaterial({
+		uniforms: shared,
+		defines: { CLEAR_GLASS: "1" },
+		vertexShader: solidVertex,
+		fragmentShader: solidFragment,
+		transparent: true,
+		depthWrite: false,
+		side: DoubleSide,
+	});
 	const skyUniforms = {
 		...shared,
 		uAspect: { value: 1 },
@@ -194,56 +334,15 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 	scene.add(sky);
 	const forest = createForest(scene, renderer, shared);
 	const ground = createGround(scene, landOf(route), shared, forest);
+	const shadows = createTrainShadows(renderer, shared, forest.meshes);
 	const weather = createWeather(renderer);
 
-	const chunks = new Map<number, { meshes: Mesh[]; data: Chunk }>();
-	function makeChunk(index: number) {
-		const data = buildChunk(route, index);
-		const meshes: Mesh[] = [];
-		for (const shape of shapeNames) {
-			const values = data[shape];
-			const count = values.length / STRIDE;
-			if (!count) continue;
-			const geometry = new InstancedBufferGeometry();
-			const base = shapes[shape];
-			// Copies of the small base shape: disposing a chunk frees its own buffers only.
-			if (base.index) geometry.setIndex(base.index.clone());
-			geometry.setAttribute("position", base.getAttribute("position").clone());
-			geometry.setAttribute("normal", base.getAttribute("normal").clone());
-			const buffer = new InstancedInterleavedBuffer(values, STRIDE);
-			geometry.setAttribute(
-				"aAt",
-				new InterleavedBufferAttribute(buffer, 4, 0),
-			);
-			geometry.setAttribute(
-				"aSize",
-				new InterleavedBufferAttribute(buffer, 4, 4),
-			);
-			geometry.setAttribute(
-				"aLook",
-				new InterleavedBufferAttribute(buffer, 4, 8),
-			);
-			geometry.setAttribute(
-				"aGrid",
-				new InterleavedBufferAttribute(buffer, 4, 12),
-			);
-			geometry.instanceCount = count;
-			const mesh = new Mesh(geometry, materials[shape]);
-			mesh.frustumCulled = false;
-			meshes.push(mesh);
-			scene.add(mesh);
-		}
-		chunks.set(index, { meshes, data });
-	}
-	function dropChunk(index: number) {
-		const chunk = chunks.get(index);
-		if (!chunk) return;
-		for (const mesh of chunk.meshes) {
-			scene.remove(mesh);
-			mesh.geometry.dispose();
-		}
-		chunks.delete(index);
-	}
+	const {
+		chunks,
+		make: makeChunk,
+		drop: dropChunk,
+		restart: restartChunks,
+	} = createChunkStore(scene, route, shapes, materials, clearMaterial);
 
 	let width = 1;
 	let height = 1;
@@ -318,6 +417,16 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 			shared.uSnowLine.value = light.snowLine;
 			shared.uWaves.value = light.waves;
 			shared.uRain.value = light.rain;
+			shared.uDistanceMod.value = distance % 216;
+			const nearEvents = route.between(distance - 180, distance + 180);
+			const st = nearEvents.find((e) => e.kind === "station");
+			const tu = nearEvents.find((e) => e.kind === "tunnel");
+			if (st)
+				shared.uStationSpan.value.set(st.start - distance, st.end - distance);
+			else shared.uStationSpan.value.set(1e5, -1e5);
+			if (tu)
+				shared.uTunnelSpan.value.set(tu.start - distance, tu.end - distance);
+			else shared.uTunnelSpan.value.set(1e5, -1e5);
 			shared.uFogDistance.value = light.visibility;
 			skyUniforms.uTravel.value = distance % 1e6;
 			skyUniforms.uThick.value = light.thick;
@@ -357,6 +466,10 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 					still,
 				},
 			);
+			const shadowSources: ShadowSource[] = [];
+			for (const chunk of chunks.values())
+				for (const src of chunk.shadows) shadowSources.push(src);
+			shadows.update(light, shadowSources);
 			camera.position.y = EYE + sway;
 			weather.render(scene, camera, light, clock, {
 				origin: [distance, EYE + sway, 0],
@@ -367,10 +480,17 @@ export function createTrainScene(canvas: HTMLCanvasElement, route: Route) {
 				...shelterAt(route, distance),
 			});
 		},
+		restart(nextRoute: Route) {
+			route = nextRoute;
+			restartChunks(nextRoute);
+			ground.restart(landOf(nextRoute));
+		},
 		dispose() {
 			for (const index of chunks.keys()) dropChunk(index);
 			for (const shape of Object.values(shapes)) shape.dispose();
 			for (const material of Object.values(materials)) material.dispose();
+			clearMaterial.dispose();
+			shadows.dispose();
 			ground.dispose();
 			forest.dispose();
 			weather.dispose();

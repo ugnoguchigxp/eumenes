@@ -2,6 +2,15 @@ import { expect, test } from "bun:test";
 import { setupSteward } from "./steward.fixture";
 import { createFakeWorld, type FakeWorld } from "./world.fake";
 
+const different = {
+	bounds: "same",
+	period: "same",
+	conditions: "same",
+	left: "L1",
+	right: "R1",
+	relation: "different",
+};
+
 test("one isolated day with 1,000 existing records, short breaks, all four stages and a new correction", async () => {
 	let world!: FakeWorld;
 	let unchecked = true;
@@ -79,7 +88,7 @@ test("one isolated day with 1,000 existing records, short breaks, all four stage
 			blocked: (db, ids) => h.memory.blockedMessageIdsInTransaction(db, ids),
 		});
 		const step = "review-memory";
-		const answer = { left: "L1", right: "R1", relation: "different" };
+		const answer = different;
 		const interrupted = Promise.withResolvers<typeof answer>();
 		h.inference.script(step, () => interrupted.promise);
 		const durations = [20, 40, 60];
@@ -212,7 +221,7 @@ test("60 arrivals with four neighbors each: overload preserves the unprocessed t
 		expect(h.inference.calls).toHaveLength(0);
 		await insert(240, 60);
 		const step = "review-memory",
-			answer = { left: "L1", right: "R1", relation: "different" };
+			answer = different;
 		const at = h.time.ms,
 			stop = at + 3 * 3600_000;
 		const generate = () => {

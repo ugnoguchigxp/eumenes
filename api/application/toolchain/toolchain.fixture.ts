@@ -528,7 +528,6 @@ export async function harness(options: HarnessOptions = {}) {
 	const toolchain = await createToolchain(store, queue, inference, {
 		apps: {
 			dialogue: () => appDialogue,
-			recordObservedResult: memory?.recordObservedResultInTransaction,
 		},
 		...(options.webNote ? { webNote: options.webNote } : {}),
 		claudeRunner: options.claudeRunner,

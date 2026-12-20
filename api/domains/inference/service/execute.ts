@@ -402,7 +402,30 @@ async function runAttempts(r: Request): Promise<Receipt> {
 			? (env.options.speechText?.(r.input) ?? r.input)
 			: r.input;
 	const key = `${row.purpose}:${JSON.stringify({ larm: row.snapshot.larm, route: row.snapshot.routes[row.purpose], resource: selected?.resource, connection: selected?.connection })}`;
+	const captures = Array.isArray(sent)
+		? sent.flatMap(
+				(message) =>
+					message.images?.flatMap((image) =>
+						image.captureSettingsRevision === undefined
+							? []
+							: [image.captureSettingsRevision],
+					) ?? [],
+			)
+		: [];
 	const cloudTarget = r.session?.target === "cloud";
+	// A snapshot stays on the destination the user saw in the composer, even during local cooldown.
+	if (captures.length) {
+		if (
+			captures.some(
+				(revision) =>
+					revision !== row.snapshot.revision ||
+					revision !== env.settings.get().revision,
+			) ||
+			(cloudTarget && mode !== "cloud-only")
+		)
+			throw new Error("stale_connection_settings");
+		if (mode !== "cloud-only") return attempt(r, "larm", sent);
+	}
 	if (cloudTarget && mode !== "cloud-only") r.reason = "cloud_requested";
 	if (mode !== "cloud-only" && !cloudTarget) {
 		if (

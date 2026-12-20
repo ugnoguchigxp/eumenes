@@ -8,7 +8,9 @@ export const chatInputSchema = z.object({
 		.positive()
 		.max(64 * 1024 * 1024),
 	images: z.object({
-		mimeTypes: z.array(z.enum(["image/jpeg", "image/png", "image/bmp"])).min(1),
+		mimeTypes: z
+			.array(z.enum(["image/jpeg", "image/png", "image/bmp", "image/webp"]))
+			.min(1),
 		maxImages: z.number().int().positive().max(32),
 		maxBytes: z
 			.number()
@@ -46,7 +48,9 @@ export const chatInputSchema = z.object({
 export type ChatInput = z.infer<typeof chatInputSchema>;
 /** Backend-only decoded and normalized source; converted to ordered wire parts at send time. */
 export type ChatImage = {
-	mime: "image/jpeg" | "image/png" | "image/bmp";
+	/** Bound at preview time for an automatically attached artifact. Never part of the wire image. */
+	captureSettingsRevision?: number;
+	mime: "image/jpeg" | "image/png" | "image/bmp" | "image/webp";
 	bytes: Uint8Array;
 	width: number;
 	height: number;

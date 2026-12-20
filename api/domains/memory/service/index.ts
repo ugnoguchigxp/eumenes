@@ -239,7 +239,13 @@ export function createMemoryService(
 
 	/** The journal's forgotten message ids: hidden from the history even while the database does not know them (memory unhealthy). */
 	const journalBlocked = new Set<string>();
-	const ledger = createLedger({ store, continuity, clock, journalBlocked });
+	const ledger = createLedger({
+		store,
+		screenIds: conversation.input.screenMessageIdsInTransaction,
+		continuity,
+		clock,
+		journalBlocked,
+	});
 	const recall = createMemoryRecallPort({
 		store,
 		windows,

@@ -18,6 +18,7 @@ export function canSendChat(
 	return (
 		(carried > 0 || (!!text.trim() && !automaticInput)) &&
 		!images.rejected &&
+		!images.blocked &&
 		!pending &&
 		!images.busy &&
 		!images.files.busy
@@ -45,29 +46,34 @@ export function chatSend(
 		const text = input.text.trim();
 		const { files } = images;
 		claimDraft();
-		const snapshot = [...images.items];
 		const fileSnapshot = [...files.items];
 		// What is on screen now is what the message refers to, not what is shown after the upload.
 		const shown = viewing();
 		const sentTo = addressee();
-		void Promise.all([images.upload(snapshot), files.upload(fileSnapshot)])
-			.then(([attachmentIds, fileIds]) =>
-				submit.mutateAsync({
-					text,
-					attachmentIds,
-					...(fileIds.length ? { fileIds } : {}),
-					...(shown ? { viewing: shown } : {}),
-					...(sentTo ? { addressee: sentTo } : {}),
-				}),
+		let fileIds: string[] = [];
+		void images
+			.sendImages(
+				async (attachmentIds) => {
+					const run = await submit.mutateAsync({
+						text,
+						attachmentIds,
+						...(images.shot ? { withCapture: true } : {}),
+						...(fileIds.length ? { fileIds } : {}),
+						...(shown ? { viewing: shown } : {}),
+						...(sentTo ? { addressee: sentTo } : {}),
+					});
+					files.clear(fileSnapshot);
+					if (run?.id) watchRun(run.id);
+					setInput((current) =>
+						current === input ? { text: "", dictated: false } : current,
+					);
+					return { runId: run.id };
+				},
+				async () => {
+					fileIds = await files.upload(fileSnapshot);
+				},
+				input,
 			)
-			.then((run) => {
-				images.clear(snapshot);
-				files.clear(fileSnapshot);
-				if (run?.id) watchRun(run.id);
-				setInput((current) =>
-					current === input ? { text: "", dictated: false } : current,
-				);
-			})
 			.catch(() => {});
 	};
 }

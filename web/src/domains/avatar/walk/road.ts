@@ -584,7 +584,8 @@ export function shapeGround(
 		if (bridge) h = Math.min(h, level - 1.5 + off * 1.15);
 		// Cuttings stand steeper than embankments.
 		else {
-			const kept = level + clamp(h - level, -off * 0.7, off * 1.15);
+			const kept =
+				level + softClamp(h - level, -off * 0.7, off * 1.15, off * 0.6);
 			const t = clamp((distance - LETGO) / (REACH - 2 - LETGO), 0, 1);
 			h = kept + (h - kept) * t * t * (3 - 2 * t);
 		}
@@ -593,6 +594,20 @@ export function shapeGround(
 		shaped.side = side;
 	}
 	return h;
+}
+
+/**
+ * `v` kept between `low` and `high`, eased into them over about `ease`: the top of a cutting and
+ * the foot of a bank round over into the land, not a fold.
+ */
+function softClamp(v: number, low: number, high: number, ease: number) {
+	const k = Math.min(4, ease);
+	if (k < 1e-3) return clamp(v, low, high);
+	const below = (a: number, b: number) => {
+		const t = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1);
+		return b + (a - b) * t - k * t * (1 - t);
+	};
+	return -below(-below(v, high), -low);
 }
 
 /** The ground at one point once the road is built (see shapeGround). */

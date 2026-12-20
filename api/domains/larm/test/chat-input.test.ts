@@ -323,3 +323,42 @@ test("claim image limits cover all history and stop before counting", async () =
 		await f.p.close();
 	}
 });
+
+test("WebP needs the explicit MIME claim and uses the same data URL for counting and answering", async () => {
+	for (const webp of [false, true]) {
+		const f = imageLarmFixture({ webp });
+		try {
+			const answer = f.p.answer(
+				[
+					{
+						role: "user",
+						content: "初回",
+						images: [
+							{
+								mime: "image/webp",
+								bytes: new Uint8Array([1, 2, 3]),
+								width: 8,
+								height: 8,
+							},
+						],
+					},
+				],
+				AbortSignal.timeout(5000),
+			);
+			if (!webp) {
+				await expect(answer).rejects.toThrow("image_format_unsupported");
+				expect(f.requests).toHaveLength(0);
+			} else {
+				await answer;
+				expect(f.requests.map((r) => r.operation)).toEqual([
+					"count",
+					"generate",
+				]);
+				expect(f.requests[0]?.body).toEqual(f.requests[1]?.body);
+				expect(f.requests[0]?.body).toContain("data:image/webp;base64,AQID");
+			}
+		} finally {
+			await f.p.close();
+		}
+	}
+});

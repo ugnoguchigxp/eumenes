@@ -1,3 +1,4 @@
+import { captureRegistration } from "./toolchain/artifact-capture";
 import { registerKnowledge } from "./knowledge/routes";
 import type { Knowledge } from "./knowledge/service";
 import { registerAgency } from "./agency/routes";
@@ -355,7 +356,14 @@ export function appModules(services: AppServices): AppModule[] {
 		s.steward && { mount: (app) => registerSteward(app, s.steward!) },
 		{
 			mount: (app) =>
-				registerConversation(app, s.conversation, s.projectDisplay),
+				registerConversation(
+					app,
+					s.conversation,
+					s.projectDisplay,
+					s.capabilities && s.settings
+						? captureRegistration(s.capabilities, s.settings)
+						: undefined,
+				),
 		},
 		{ mount: (app) => registerDialogue(app, s.dialogue, s.projectDialogue) },
 		{ mount: (app) => registerVoiceDialogue(app, s.voice) },

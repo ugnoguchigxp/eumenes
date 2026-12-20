@@ -67,12 +67,6 @@ export function createToolchainHostLinks(services: {
 		Pick<
 			import("../../domains/memory").MemoryService,
 			"readyInTransaction" | "blockedMessageIdsInTransaction"
-		> &
-		Partial<
-			Pick<
-				import("../../domains/memory").MemoryService,
-				"recordObservedResultInTransaction"
-			>
 		>;
 	/** The steward the 記憶 screen reads (needs `memory`). */
 	steward?: import("../../domains/steward").StewardService;
@@ -272,7 +266,6 @@ export async function createHostToolchain(
 		kakudo,
 		apps: {
 			dialogue: () => appDialogue,
-			recordObservedResult: s.memory?.recordObservedResultInTransaction,
 		},
 		timers: s.timers,
 		schedules: s.schedules,

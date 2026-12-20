@@ -3,7 +3,6 @@ import type { DialogueDeps } from "./context";
 import type { ConversationPrefix } from "./conversation-input";
 import type { ReferenceInput } from "../../memory";
 import { liveSession } from "../repository";
-import type { CollapsedUtterance } from "./run-screen";
 
 /** Same records as the background State renderer. No interpretation of formatted text. */
 export function backgroundInput(
@@ -14,15 +13,11 @@ export function backgroundInput(
 ): ReferenceInput {
 	const sources = new Set<string>();
 	let complete = true;
-	const messages = prefix.recent.flatMap(
-		(u) =>
-			(u as CollapsedUtterance).collapsedMessageIds ??
-			(u.messageId ? [u.messageId] : []),
-	);
-	if (
-		prefix.recent.some((u) => !u.messageId && !u.screenScope?.outcomes?.length)
-	)
-		complete = false;
+	// A boundary contains no transcript. Attaching all the game's blocked sources here
+	// would invalidate unrelated replies and their summaries after the screen closes.
+	const spoken = prefix.recent.filter((u) => !u.collapsedMessageIds);
+	const messages = spoken.flatMap((u) => (u.messageId ? [u.messageId] : []));
+	if (spoken.some((u) => !u.messageId)) complete = false;
 	const include = (input: ReferenceInput | null | undefined) => {
 		if (!input) {
 			complete = false;

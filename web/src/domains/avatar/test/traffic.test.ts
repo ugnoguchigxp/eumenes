@@ -253,7 +253,7 @@ test("successive encounters with the same object have different bearings, height
 			ys.add(pose.main.y);
 			sizes.add(pose.main.span);
 		}
-		expect(visits).toBeGreaterThan(8);
+		expect(visits).toBeGreaterThan(7);
 		expect(xs.size).toBe(visits);
 		expect(ys.size).toBe(visits);
 		// After a warp exit the swarm keeps its close-up size, co-centred with the sun.
@@ -261,7 +261,7 @@ test("successive encounters with the same object have different bearings, height
 	}
 });
 
-test("no swarm gathers round a neutron star or a black hole, though it still gathers round a star", () => {
+test("no swarm gathers round a neutron star, though it still gathers round a star", () => {
 	let hostile = 0;
 	let swarms = 0;
 	for (const seed of [3, 9, 42, 77]) {
@@ -269,10 +269,7 @@ test("no swarm gathers round a neutron star or a black hole, though it still gat
 			const system = createSystem(seed, index);
 			const plan = traffic(seed, system);
 			if (!plan.landmark) continue;
-			if (
-				system.sun.kind === "neutron-star" ||
-				system.sun.kind === "black-hole"
-			) {
+			if (system.sun.kind === "neutron-star") {
 				hostile++;
 				expect(plan.landmark).not.toBe("Swarm");
 				// It gets a passing facility with its ship instead.
@@ -281,12 +278,26 @@ test("no swarm gathers round a neutron star or a black hole, though it still gat
 			if (plan.landmark === "Swarm") {
 				swarms++;
 				expect(system.sun.kind).not.toBe("neutron-star");
-				expect(system.sun.kind).not.toBe("black-hole");
 			}
 		}
 	}
 	expect(hostile).toBeGreaterThan(0);
 	expect(swarms).toBeGreaterThan(0);
+});
+
+test("nothing is in space in a showpiece system: no facility, no ship, no traffic", () => {
+	let showpieces = 0;
+	for (const seed of [3, 9, 42, 77])
+		for (let index = 1; index < 200; index++) {
+			const system = createSystem(seed, index);
+			if (!system.showpiece) continue;
+			showpieces++;
+			const plan = traffic(seed, system);
+			expect(plan.landmark).toBeNull();
+			expect(plan.ship).toBeNull();
+			expect(plan.others).toEqual([]);
+		}
+	expect(showpieces).toBeGreaterThan(0);
 });
 
 test("a distant ship stays small, moves less and can still be in sight at departure", () => {

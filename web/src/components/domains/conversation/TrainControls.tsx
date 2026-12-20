@@ -1,19 +1,21 @@
 import {
 	defaultTrainChoice,
 	defaultWalkChoice,
+	trainLandscapes,
 	trainSeasons,
 	trainTimes,
 	trainWeathers,
 	walkLands,
 	walkPaces,
-	type TrainChoice,
+	type SceneryChoice,
+	type TrainLandscape,
 	type WalkLand,
 	type WalkPace,
 } from "../../../domains/avatar";
 import { SceneryControls, type SceneryRow } from "./SceneryControls";
 import { TrainIcon } from "./TrainIcons";
 
-export const timeLabels: Record<TrainChoice["time"], string> = {
+export const timeLabels: Record<SceneryChoice["time"], string> = {
 	auto: "自動",
 	dawn: "夜明け",
 	morning: "朝",
@@ -24,14 +26,14 @@ export const timeLabels: Record<TrainChoice["time"], string> = {
 	night: "夜",
 	midnight: "深夜",
 };
-const seasonLabels: Record<TrainChoice["season"], string> = {
+const seasonLabels: Record<SceneryChoice["season"], string> = {
 	auto: "自動",
 	spring: "春",
 	summer: "夏",
 	autumn: "秋",
 	winter: "冬",
 };
-const weatherLabels: Record<TrainChoice["weather"], string> = {
+const weatherLabels: Record<SceneryChoice["weather"], string> = {
 	auto: "自動",
 	clear: "快晴",
 	fine: "晴れ",
@@ -40,6 +42,23 @@ const weatherLabels: Record<TrainChoice["weather"], string> = {
 	rain: "雨",
 	fog: "霧",
 	snow: "雪",
+};
+const landscapeLabels: Record<TrainLandscape, string> = {
+	auto: "おまかせ",
+	city: "都市部",
+	suburb: "住宅地",
+	mountains: "山",
+	fields: "田園",
+	sea: "海",
+};
+const landscapeRow: SceneryRow = {
+	key: "landscape",
+	title: "景色",
+	values: trainLandscapes,
+	labels: landscapeLabels,
+	icon: (value, size) => (
+		<TrainIcon kind="landscape" value={value} size={size} />
+	),
 };
 
 const paceLabels: Record<WalkPace, string> = {
@@ -104,7 +123,11 @@ const rows: readonly SceneryRow[] = [
  * has the same three choices, the country it goes through and how it goes, under its own name.
  */
 export function TrainControls<
-	Choice extends TrainChoice & { pace?: WalkPace; land?: WalkLand },
+	Choice extends SceneryChoice & {
+		landscape?: TrainLandscape;
+		pace?: WalkPace;
+		land?: WalkLand;
+	},
 >({
 	choice,
 	onChange,
@@ -128,18 +151,19 @@ export function TrainControls<
 			label={
 				walk
 					? `${name}の時刻・季節・天候・地形・移動`
-					: `${name}の時刻・季節・天候`
+					: `${name}の時刻・季節・天候・景色`
 			}
 			panelLabel={`${name}の設定`}
-			rows={walk ? [...rows, landRow, paceRow] : rows}
+			rows={walk ? [...rows, landRow, paceRow] : [...rows, landscapeRow]}
 			choice={choice}
 			automatic={
 				choice.time === defaultTrainChoice.time &&
 				choice.season === defaultTrainChoice.season &&
 				choice.weather === defaultTrainChoice.weather &&
-				(!walk ||
-					(choice.pace === defaultWalkChoice.pace &&
-						choice.land === defaultWalkChoice.land))
+				(walk
+					? choice.pace === defaultWalkChoice.pace &&
+						choice.land === defaultWalkChoice.land
+					: choice.landscape === defaultTrainChoice.landscape)
 			}
 			onChange={onChange}
 			onReset={onReset}

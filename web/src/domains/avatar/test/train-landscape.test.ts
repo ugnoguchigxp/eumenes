@@ -4,7 +4,13 @@ import { buildChunk, Kind, landOf, STRIDE } from "../train/city";
 import { defaultTrainChoice, type TrainChoice } from "../train/environment";
 import { createGround } from "../train/ground";
 import { createLand, WATER } from "../train/land";
-import { createRoute, landscapeAt, landscapes, reliefAt } from "../train/route";
+import {
+	createRide,
+	createRoute,
+	landscapeAt,
+	landscapes,
+	reliefAt,
+} from "../train/route";
 import { atmosphere, inputsOf, lerpInputs } from "../train/sky";
 import { buildTile, far, near } from "../train/terrain";
 import { growModels, modelOf, modelsOf } from "../train/tree-models";
@@ -267,4 +273,55 @@ test("farmhouses stand among the fields, each with its windbreak", () => {
 	expect(fields).toBeGreaterThan(50);
 	expect(farms / fields).toBeGreaterThan(1);
 	expect(windbreaks).toBeGreaterThan(farms);
+});
+
+test("a chosen landscape stays that kind along the whole line, and ground.restart switches land", () => {
+	for (const kind of landscapes) {
+		const route = createRoute(19, kind);
+		const land = landOf(route);
+		for (let x = 0; x < 30000; x += 2000) {
+			expect(landscapeAt(19, x, kind).kind).toBe(kind);
+			const look = land.along(x);
+			const nearStation = route
+				.between(x - 420, x + 420)
+				.some((e) => e.kind === "station");
+			if (kind === "sea") expect(look.sea).toBeGreaterThan(0.9);
+			if (kind === "mountains") expect(look.relief).toBeGreaterThan(0.6);
+			if (kind === "city") expect(look.urban).toBeGreaterThan(0.6);
+			if (kind === "suburb" && !nearStation) {
+				expect(look.urban).toBeGreaterThan(0.18);
+				expect(look.urban).toBeLessThan(0.6);
+			}
+			if (kind === "fields" && !nearStation)
+				expect(look.farm).toBeGreaterThan(0.6);
+		}
+	}
+	const scene = new Scene();
+	const ground = createGround(
+		scene,
+		landOf(createRoute(3, "city")),
+		{},
+		{ count: 9, heightOf: () => 10 },
+	);
+	ground.update(0, 0.8, true);
+	expect(ground.tiles).toBeGreaterThan(0);
+	ground.restart(landOf(createRoute(4, "sea")));
+	expect(ground.tiles).toBe(0);
+	ground.update(0, 0.8, true);
+	expect(ground.tiles).toBeGreaterThan(0);
+	ground.dispose();
+});
+
+test("riding progresses without hanging across every landscape including mountains", () => {
+	for (const kind of ["auto", ...landscapes] as const) {
+		const route = createRoute(19, kind);
+		const ride = createRide(route);
+		for (let i = 0; i < 3600; i++) ride.step(1 / 30);
+		expect(ride.distance).toBeGreaterThan(1000);
+		expect(Number.isFinite(ride.distance)).toBe(true);
+	}
+	// Mountain routes still allow rare stations rather than generating zero forever.
+	const mountainEvents = createRoute(42, "mountains").between(0, 100_000);
+	expect(mountainEvents.some((e) => e.kind === "tunnel")).toBe(true);
+	expect(mountainEvents.some((e) => e.kind === "station")).toBe(true);
 });

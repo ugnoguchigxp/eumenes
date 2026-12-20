@@ -1,5 +1,6 @@
 import {
 	AMBIENT_AND_SOFT_CLIP_GLSL,
+	FACE_BLUSH_GLSL,
 	SHARED_LIGHTING_GLSL,
 } from "../avatar-shader-core";
 
@@ -70,6 +71,7 @@ vec3 holoGrade(vec3 c, float amount) {
 
 export const hologramFragmentBody = /* glsl */ `
 	${SHARED_LIGHTING_GLSL}
+	${FACE_BLUSH_GLSL}
 	vec3 holoCyan = vec3(0.14, 0.78, 1.0);
 	vec3 holoIce = vec3(0.62, 0.94, 1.0);
 	vec3 holoDeep = vec3(0.025, 0.095, 0.19);

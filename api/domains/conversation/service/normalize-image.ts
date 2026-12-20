@@ -1,6 +1,9 @@
 import sharp, { type Sharp } from "sharp";
 import * as bmp from "bmp-ts";
-import { attachmentLimits as cap } from "../contracts/attachments";
+import {
+	attachmentLimits as cap,
+	type Attachment,
+} from "../contracts/attachments";
 
 function dimensions(width: number, height: number) {
 	if (
@@ -26,7 +29,7 @@ export async function normalizeImage(raw: Uint8Array, declaredMime: string) {
 	const buffer = Buffer.from(raw);
 	const isBmp = buffer.subarray(0, 2).toString() === "BM";
 	let pipeline: Sharp;
-	let originalMime: "image/jpeg" | "image/png" | "image/bmp";
+	let originalMime: Attachment["originalMime"];
 	try {
 		if (isBmp) {
 			if (buffer.length < 26) throw new Error("image_invalid");
@@ -59,10 +62,19 @@ export async function normalizeImage(raw: Uint8Array, declaredMime: string) {
 				failOn: "warning",
 			});
 			const meta = await pipeline.metadata();
-			if (meta.format !== "jpeg" && meta.format !== "png")
+			if (
+				meta.format !== "jpeg" &&
+				meta.format !== "png" &&
+				meta.format !== "webp"
+			)
 				throw new Error("image_format_unsupported");
 			dimensions(meta.width ?? 0, meta.height ?? 0);
-			originalMime = meta.format === "jpeg" ? "image/jpeg" : "image/png";
+			if (
+				meta.format === "webp" &&
+				((meta.pages ?? 1) > 1 || meta.delay?.length)
+			)
+				throw new Error("image_format_unsupported");
+			originalMime = `image/${meta.format}`;
 		}
 		if (
 			declaredMime &&
@@ -82,6 +94,8 @@ export async function normalizeImage(raw: Uint8Array, declaredMime: string) {
 		let bytes: Buffer;
 		if (originalMime === "image/jpeg")
 			bytes = await normalized.jpeg({ quality: 95 }).toBuffer();
+		else if (originalMime === "image/webp")
+			bytes = await normalized.webp({ quality: 90 }).toBuffer();
 		else if (originalMime === "image/bmp") {
 			const rgb = await normalized.raw().toBuffer();
 			const abgr = Buffer.alloc(preview.info.width * preview.info.height * 4);

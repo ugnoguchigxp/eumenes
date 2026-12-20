@@ -1,6 +1,6 @@
 import { useSettings } from "../domains/settings";
 import type { ImageInputStatus } from "../../../api/domains/inference/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EumenesClient } from "../../../client";
 import {
 	attachmentLimits,
@@ -15,10 +15,14 @@ import {
 	useImageLibrary,
 } from "../media/use-image-library";
 
-const acceptsImages = (status: ImageInputStatus | undefined) =>
-	status?.primary.status === "supported" ||
-	(status?.primary.status === "failed" &&
-		status.fallback?.status === "supported");
+import {
+	acceptsImages,
+	acceptsWebp,
+	isWebp,
+	useAttachmentRoute,
+} from "./useAttachmentRoute";
+import type { PendingCapture } from "./useArtifactCapture";
+import { useImageSend } from "./useImageSend";
 
 /** A device file is uploaded on send; a library image is converted to an attachment on send. */
 export type DraftImage = {
@@ -31,20 +35,36 @@ export type DraftImage = {
 export function useChatAttachments(
 	client: EumenesClient,
 	conversationId: string,
+	capture?: PendingCapture,
 ) {
 	const settingsRevision = useSettings(client).data?.revision;
 	// The other files a message carries are shared files, uploaded beside the images on send.
 	const files = useChatFiles(client, conversationId);
-	const [capability, setCapability] = useState<ImageInputStatus>();
-	const check = useRef<AbortController | null>(null);
-	const [checking, setChecking] = useState(false);
-	const [items, setItems] = useState<DraftImage[]>([]);
-	const current = useRef(items);
-	const [error, setError] = useState<string>();
+	const [manual, setItems] = useState<DraftImage[]>([]);
+	const current = useRef(manual);
+	const shot = capture?.item;
+	const items = manual;
+	const count = manual.length + (shot ? 1 : 0);
+	const route = useAttachmentRoute(
+		client,
+		settingsRevision,
+		manual.length,
+		capture,
+	);
+	const { capability, checking, error, setError, checkConnection } = route;
+	const { changed, confirmRoute } = route;
+	const blocked =
+		count > attachmentLimits.maxImages
+			? "画面の画像を含めて8枚までです。添付を減らしてください。"
+			: !checking && (shot || items.some(isWebp)) && !acceptsWebp(capability)
+				? "選択中の会話の接続先でWebPの画像入力を確認できません。画像を外すか、接続先を変更してください。"
+				: changed
+					? "画像の送信先の設定が変わりました。"
+					: undefined;
 	// A rejected selection has no preview to remove. Keep it separate from retryable upload errors.
 	const [rejected, setRejected] = useState<string>();
 	const [busy, setBusy] = useState(false);
-	const [sending, setSending] = useState(false);
+
 	const urls = useRef(new Set<string>());
 	// The saved images are read only once the library picker has been opened.
 	const [libraryWanted, setLibraryWanted] = useState(false);
@@ -55,47 +75,16 @@ export function useChatAttachments(
 	);
 	useEffect(
 		() => () => {
-			check.current?.abort();
 			for (const url of urls.current) URL.revokeObjectURL(url);
 		},
 		[],
 	);
-	const checkConnection = useCallback(() => {
-		check.current?.abort();
-		const controller = new AbortController();
-		check.current = controller;
-		setChecking(true);
-		setCapability(undefined);
-		setError(undefined);
-		void client
-			.imageInput(controller.signal)
-			.then((status) => {
-				if (controller.signal.aborted) return;
-				setCapability(status);
-				if (!acceptsImages(status))
-					setError(
-						"選択中の接続先の画像入力を確認できません。接続先を確認してください。",
-					);
-			})
-			.catch((e) => {
-				if (!controller.signal.aborted) setError(describeError(e));
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) setChecking(false);
-			});
-	}, [client]);
-
-	useEffect(() => {
-		if (current.current.length) checkConnection();
-		// Each revision selects a new route. Old requests are aborted by checkConnection.
-		return () => {
-			check.current?.abort();
-		};
-	}, [checkConnection, settingsRevision]);
-
 	function canAdd(count: number) {
 		if (!count) return false;
-		if (current.current.length + count <= attachmentLimits.maxImages)
+		if (
+			current.current.length + (shot ? 1 : 0) + count <=
+			attachmentLimits.maxImages
+		)
 			return true;
 		setRejected("添付は8枚までです。画像を減らしてください。");
 		return false;
@@ -115,12 +104,17 @@ export function useChatAttachments(
 		if (
 			files.some(
 				(f) =>
-					!["image/jpeg", "image/png", "image/bmp", "image/x-ms-bmp"].includes(
-						f.type,
-					) && !(f.type === "" && /\.(jpe?g|png|bmp)$/i.test(f.name)),
+					![
+						"image/jpeg",
+						"image/png",
+						"image/bmp",
+						"image/x-ms-bmp",
+						"image/webp",
+					].includes(f.type) &&
+					!(f.type === "" && /\.(jpe?g|png|bmp|webp)$/i.test(f.name)),
 			)
 		) {
-			setRejected("JPG・PNG・BMPの画像を選んでください。");
+			setRejected("JPG・PNG・BMP・WebPの画像を選んでください。");
 			return;
 		}
 		const appended = files.map((file): DraftImage => {
@@ -181,13 +175,20 @@ export function useChatAttachments(
 		setItems(current.current);
 		setError(undefined);
 	}
-	async function upload(snapshot: DraftImage[]) {
+	async function upload(
+		snapshot: DraftImage[],
+		status: ImageInputStatus | undefined = capability,
+	) {
 		setBusy(true);
 		setError(undefined);
 		try {
-			if (snapshot.length && !acceptsImages(capability))
+			if (snapshot.length > attachmentLimits.maxImages)
+				throw new Error("image_count_exceeded");
+			if (snapshot.some(isWebp) && !acceptsWebp(status))
+				throw new Error("image_format_unsupported");
+			if (snapshot.length && !acceptsImages(status))
 				throw new Error(
-					capability?.primary.status === "unsupported"
+					status?.primary.status === "unsupported"
 						? "image_not_supported"
 						: "image_capability_unknown",
 				);
@@ -217,25 +218,23 @@ export function useChatAttachments(
 			setBusy(false);
 		}
 	}
-	/** Hold the manual send button until the voice message has actually claimed these images. */
-	async function sendImages<T extends { runId: string | null }>(
-		commit: (ids: string[]) => Promise<T | undefined>,
-	) {
-		const snapshot = items;
-		setSending(true);
-		try {
-			const accepted = await commit(await upload(snapshot));
-			if (accepted?.runId) clear(snapshot);
-			return accepted;
-		} finally {
-			setSending(false);
-		}
-	}
+	const { sending, sendImages } = useImageSend(
+		client,
+		conversationId,
+		manual,
+		capture,
+		settingsRevision,
+		route,
+		upload,
+		clear,
+	);
 	function clear(snapshot: DraftImage[]) {
 		for (const item of snapshot) remove(item.id);
 	}
 	return {
 		items,
+		count,
+		shot,
 		capability,
 		add,
 		addSaved,
@@ -255,10 +254,24 @@ export function useChatAttachments(
 		upload,
 		clear,
 		sendImages,
-		busy: busy || checking || sending,
+		voiceDraft: {
+			rejected: rejected ?? blocked,
+			sendImages: count || capture?.pending ? sendImages : undefined,
+		},
+		busy: busy || (checking && !shot) || sending,
+		preparing: capture?.pending || (!!shot && (checking || sending)),
+		skipCapture:
+			capture && (capture.pending || shot)
+				? () => {
+						capture.finish();
+						setError(undefined);
+					}
+				: undefined,
+		confirmRoute,
+		blocked,
 		rejected,
 		discardRejected: () => setRejected(undefined),
-		error,
+		error: blocked ?? error,
 		files,
 	};
 }

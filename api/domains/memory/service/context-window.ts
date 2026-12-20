@@ -1,3 +1,4 @@
+import { isRetiredResult } from "./observed-result";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
 import { referenceJson } from "../../../infrastructure/reference-json";
 import { listAllState } from "./state-snapshot";
@@ -76,7 +77,7 @@ export type WindowSnapshot = {
 
 const CONTRACT_VERSION = 1 as const;
 /** 2: a State item's source follows its origin (an inference is not the user's own words). 3: the items carry their marks (sensitive, about someone else). */
-const WINDOW_FORMAT = 3;
+const WINDOW_FORMAT = 4;
 
 /** The package's change counter for the shared profile: it moves whenever State there changes. */
 function latestStateChange(db: Database, policyRevision: string): number {
@@ -155,7 +156,12 @@ function currentItems(
 	const marks = readMarks(db);
 	const docs = new Map<string, string>();
 	const states = listed.items
-		.filter((item) => isCurrentSelf(item, nowMs))
+		.filter(
+			(item) =>
+				isCurrentSelf(item, nowMs) &&
+				// Retired app-generated results remain manageable, never re-enter the profile or recall.
+				!isRetiredResult(item, observed),
+		)
 		.map((item): ProfileItem => {
 			const validity = (
 				item as {

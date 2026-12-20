@@ -47,6 +47,8 @@ export function useSubmit(client: DialogueClient, id: string) {
 				| {
 						text: string;
 						attachmentIds: string[];
+						/** A retry of the same uploaded capture keeps its original observation and request ID. */
+						withCapture?: boolean;
 						/** The user's other files, already uploaded as shared files. */
 						fileIds?: string[];
 						viewing?: RunViewing;
@@ -85,8 +87,11 @@ export function useSubmit(client: DialogueClient, id: string) {
 					JSON.stringify(attachmentIds) &&
 				JSON.stringify(previous.input.fileIds ?? []) ===
 					JSON.stringify(fileIds) &&
-				JSON.stringify(previous.input.viewing ?? null) ===
-					JSON.stringify(viewing ?? null) &&
+				((typeof value !== "string" &&
+					value.withCapture &&
+					attachmentIds.length > 0) ||
+					JSON.stringify(previous.input.viewing ?? null) ===
+						JSON.stringify(viewing ?? null)) &&
 				JSON.stringify(previous.input.addressee ?? null) ===
 					JSON.stringify(addressee ?? null)
 					? previous

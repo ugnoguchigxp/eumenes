@@ -43,6 +43,10 @@ export const Wall = {
 	weathered: 8,
 	/** Homes: curtains in many windows. */
 	homes: 16,
+	/** Clear see-through glass (station windscreens, stair heads). */
+	clear: 32,
+	/** Station structures: extra under-canopy bounce lighting. */
+	station: 64,
 } as const;
 export const shapes = ["box", "prism", "cylinder", "blob"] as const;
 export type Shape = (typeof shapes)[number];

@@ -7,7 +7,14 @@ import {
 	type OthelloFinishedGame,
 	type OthelloReceipt,
 } from "../contracts";
-import { currentGame, receiptOf, saveGame, saveReceipt } from "../repository";
+import {
+	currentGame,
+	lastResult,
+	saveLastResult,
+	receiptOf,
+	saveGame,
+	saveReceipt,
+} from "../repository";
 import { chooseMove } from "./ai";
 import {
 	boardAnswer,
@@ -63,14 +70,17 @@ export function createOthello(
 		const state = next(game.state);
 		const receipt: OthelloReceipt = { id: requestId, action, revision };
 		// The opponent's job may handle a failed write inside its own transaction. Roll back the
-		// board, receipt and memory together before it does.
+		// board, receipt and last result together before it does.
 		db.transaction(() => {
 			saveGame(db, state, revision, clock());
 			saveReceipt(db, receipt);
-			if (game.state.turn && !state.turn && options.recordResultInTransaction) {
+			if (game.state.turn && !state.turn) {
 				const result = boardData(state, revision).result;
-				if (result)
-					options.recordResultInTransaction(db, { revision, ...result });
+				if (result) {
+					const finished = { revision, ...result };
+					saveLastResult(db, finished);
+					options.recordResultInTransaction?.(db, finished);
+				}
 			}
 		})();
 		return { receipt, replay: false };
@@ -90,6 +100,7 @@ export function createOthello(
 	}
 	return {
 		gameInTransaction: data,
+		latestResultInTransaction: lastResult,
 		/** What the conversation may know of the game the screen reported drawing (see `conversationFacts`). */
 		conversationFactsInTransaction: (
 			db: Database,

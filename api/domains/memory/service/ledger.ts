@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../../infrastructure/sqlite";
+import type { ConversationService } from "../../conversation";
 import type { ContinuityService } from "../../continuity";
 import type { BlockReason } from "../contracts";
 import { isSourceRevoked } from "../repository/source-revocations";
@@ -20,6 +21,7 @@ import {
  */
 export function createLedger(deps: {
 	store: SqliteStore;
+	screenIds: ConversationService["input"]["screenMessageIdsInTransaction"];
 	continuity: ContinuityService;
 	clock: () => string;
 	/**
@@ -29,12 +31,14 @@ export function createLedger(deps: {
 	journalBlocked: ReadonlySet<string>;
 }) {
 	const { store, continuity, clock, journalBlocked } = deps;
+	const { screenIds } = deps;
 	const blockedWithJournal = (
 		db: Database,
 		messageIds: Iterable<string>,
 	): Set<string> => {
 		const ids = [...messageIds];
 		const blocked = blockedAmong(db, ids);
+		for (const id of screenIds(db, { ids })) blocked.add(id);
 		for (const id of ids) if (journalBlocked.has(id)) blocked.add(id);
 		return blocked;
 	};
@@ -49,7 +53,9 @@ export function createLedger(deps: {
 			messageIds: Iterable<string>,
 		): Set<string> => blockedWithJournal(db, messageIds),
 		isBlockedInTransaction: (db: Database, messageId: string): boolean =>
-			isBlocked(db, messageId) || journalBlocked.has(messageId),
+			isBlocked(db, messageId) ||
+			journalBlocked.has(messageId) ||
+			screenIds(db, { ids: [messageId] }).length > 0,
 		/** Every blocked message of the conversation (the exclusion list of a recall), and the block journal's. */
 		blockedMessageIdsOfConversationInTransaction: (
 			db: Database,
@@ -57,6 +63,7 @@ export function createLedger(deps: {
 		): string[] => [
 			...new Set([
 				...blockedInConversation(db, conversationId),
+				...screenIds(db, { conversationId }),
 				...journalBlocked,
 			]),
 		],

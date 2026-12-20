@@ -3,7 +3,11 @@ export {
 	reviewMemoryOutput,
 	type MemoryReview,
 } from "./service/review";
-export { memoryReviewMigration, resetMemoryReview } from "./repository/review";
+export {
+	memoryReviewMigration,
+	reviewApplicabilityMigration,
+	resetMemoryReview,
+} from "./repository/review";
 export { registerMemory } from "./controller";
 export {
 	/** @public */ migration,

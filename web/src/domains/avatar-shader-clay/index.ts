@@ -12,6 +12,7 @@ import {
 	injectBindPosition,
 	injectMaidNose,
 	injectShadowAndMood,
+	isBlushStroke,
 	replacePbrFragment,
 	rgbaHex,
 	smoothVertexNormals,
@@ -195,6 +196,7 @@ export const clayAvatarShader: AvatarShaderPlugin = {
 					};
 					if (part) defines[avatarPartDefine(part)] = 1;
 					if (accent) defines.CLAY_ACCENT = 1;
+					if (isBlushStroke(material.name)) defines.AVATAR_BLUSH_STROKE = 1;
 					material.defines = defines;
 					material.onBeforeCompile = onBeforeCompile;
 					material.needsUpdate = true;

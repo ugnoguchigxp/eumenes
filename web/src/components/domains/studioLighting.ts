@@ -69,8 +69,11 @@ export function createStudioLighting(
 	preset: keyof typeof lighting = "studio",
 ) {
 	const settings = lighting[preset];
+	const baseShadowTint = new T.Color(0.4, 0.33, 0.325);
 	const avatarUniforms = {
 		uAvatarTint: { value: new T.Color(0x9ab8e8) },
+		uShadowTint: { value: baseShadowTint.clone() },
+		uBackdropDarkness: { value: 0 },
 		uAvatarPulse: { value: 0 },
 		uAvatarWarmth: { value: 0 },
 	};
@@ -84,6 +87,8 @@ export function createStudioLighting(
 				`#include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
 uniform vec3 uAvatarTint;
+uniform vec3 uShadowTint;
+uniform float uBackdropDarkness;
 uniform float uAvatarPulse;
 uniform float uAvatarWarmth;`,
 			)
@@ -92,8 +97,8 @@ uniform float uAvatarWarmth;`,
 				`
 #ifdef TONE_MAPPING
  float shadowMask = getShadowMask();
- vec3 shadowScale = mix(vec3(0.40,0.33,0.325),vec3(1.0),shadowMask);
 #if STUDIO_AVATAR_RIM
+ vec3 shadowScale = mix(uShadowTint, vec3(1.0), shadowMask);
  gl_FragColor.rgb = max(vec3(0.0), gl_FragColor.rgb - totalEmissiveRadiance) * shadowScale + totalEmissiveRadiance;
  vec3 refl = reflect(-geometryViewDir, normal);
  float envUp = smoothstep(-0.35, 0.75, refl.y);
@@ -111,6 +116,7 @@ uniform float uAvatarWarmth;`,
  gl_FragColor.rgb += vec3(0.32, 0.34, 0.38) * catchLight;
 #endif
 #else
+ vec3 shadowScale = mix(vec3(0.40,0.33,0.325),vec3(1.0),shadowMask);
  gl_FragColor.rgb *= shadowScale;
 #endif
  #include <tonemapping_fragment>
@@ -151,6 +157,7 @@ uniform float uAvatarWarmth;`,
 		return {
 			role,
 			baseColor: color,
+			basePower: power,
 			lamp,
 			width,
 			offset: new T.Vector3(x, y, z),
@@ -168,6 +175,9 @@ uniform float uAvatarWarmth;`,
 	shadow.blurSamples = 12;
 	const baseCenter = new T.Vector3();
 	let baseRadius = 1;
+	const shadowCenter = new T.Vector3();
+	let shadowHalfRadius = 1;
+	let hasFit = false;
 	const keyDirection = new T.Vector3(...settings.key).normalize();
 	if (up === "z")
 		keyDirection.applyAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2);
@@ -179,22 +189,41 @@ uniform float uAvatarWarmth;`,
 	};
 	syncAmbientState();
 	let backgroundColor: string | null = null;
-	// The ribbons of light behind the avatar: their colour (r, g, b) and how much of it shows.
+	// Optional 8-element backdrop light: r, g, b, amount, dirX, dirY, darkness, floorShadow.
 	const glow = new T.Color();
-	const glowNow = [0, 0, 0, 0];
+	const glowNow = [0, 0, 0, 0, 0, 0, 0, 1];
 	const reflected = new T.Color();
+	const shadowTarget = new T.Color();
+	const updateKeyDirection = () => {
+		keyDirection.set(
+			settings.key[0] + (preset === "avatar" ? glowNow[4]! * 0.9 : 0),
+			settings.key[1] + (preset === "avatar" ? glowNow[5]! * 0.35 : 0),
+			settings.key[2],
+		);
+		keyDirection.normalize();
+		if (up === "z")
+			keyDirection.applyAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2);
+	};
 	/** Mix from the authored colours every time so dragging and easing never accumulate tint. */
-	function applyReflections() {
+	function applyReflections(moveKey = false) {
 		ambient.color.setHex(0xfff7f4);
 		ambient.groundColor.setHex(0xffdbcd);
+		key.intensity = 1.5;
 		avatarUniforms.uAvatarTint.value.setHex(0x9ab8e8);
-		for (const box of boxes) box.lamp.color.setHex(box.baseColor);
+		avatarUniforms.uShadowTint.value.copy(baseShadowTint);
+		avatarUniforms.uBackdropDarkness.value = 0;
+		for (const box of boxes) {
+			box.lamp.color.setHex(box.baseColor);
+			box.lamp.intensity = box.basePower;
+		}
 		if (backgroundColor) {
 			reflected.set(backgroundColor);
 			ambient.color.lerp(reflected, 0.14);
 			ambient.groundColor.lerp(reflected, 0.32);
 			if (preset === "avatar") {
 				avatarUniforms.uAvatarTint.value.lerp(reflected, 0.35);
+				shadowTarget.copy(reflected).multiplyScalar(0.58);
+				avatarUniforms.uShadowTint.value.lerp(shadowTarget, 0.28);
 				for (const box of boxes) {
 					if (box.role === "fill") box.lamp.color.lerp(reflected, 0.18);
 					else if (box.role === "right") box.lamp.color.lerp(reflected, 0.22);
@@ -202,17 +231,44 @@ uniform float uAvatarWarmth;`,
 			}
 		}
 		const amount = glowNow[3]!;
-		if (amount > 0 && preset === "avatar") {
-			// A little on the rim and from below: the figure belongs to the light behind it.
-			avatarUniforms.uAvatarTint.value.lerp(glow, 0.3 * amount);
-			ambient.groundColor.lerp(glow, 0.12 * amount);
-			ambient.color.lerp(glow, 0.05 * amount);
+		const darkness = glowNow[6]!;
+		if (preset === "avatar" && (amount > 0 || darkness > 0)) {
+			// Blend the backdrop light gently into rim, ambient and shadow tint so dark/cool scenes feel unified.
+			if (amount > 0) {
+				avatarUniforms.uAvatarTint.value.lerp(glow, 0.42 * amount);
+				ambient.groundColor.lerp(glow, 0.22 * amount);
+				ambient.color.lerp(glow, 0.14 * amount);
+				shadowTarget.copy(glow).multiplyScalar(0.62);
+				avatarUniforms.uShadowTint.value.lerp(shadowTarget, 0.38 * amount);
+				for (const box of boxes) {
+					if (box.role === "fill") box.lamp.color.lerp(glow, 0.18 * amount);
+					else if (box.role === "right")
+						box.lamp.color.lerp(glow, 0.2 * amount);
+				}
+			}
+			// Keep the figure clearly readable: cap key attenuation at 22% while keeping rim lights strong.
+			const keyAtten = 1 - 0.22 * darkness;
+			key.intensity = 1.5 * keyAtten;
+			avatarUniforms.uBackdropDarkness.value = darkness;
+			for (const box of boxes) {
+				if (box.role === "main") box.lamp.intensity = box.basePower * keyAtten;
+				else if (box.role === "fill")
+					box.lamp.intensity = box.basePower * (1 - 0.1 * darkness);
+			}
+		}
+		updateKeyDirection();
+		if (moveKey && hasFit && preset === "avatar") {
+			applyShadowFrustum(shadowCenter, shadowHalfRadius);
 		}
 		syncAmbientState();
 	}
 	function applyShadowFrustum(targetCenter: T.Vector3, halfRadius: number) {
+		shadowCenter.copy(targetCenter);
+		shadowHalfRadius = halfRadius;
+		const ox = preset === "avatar" ? glowNow[4]! * 0.9 : 0;
+		const oy = preset === "avatar" ? glowNow[5]! * 0.35 : 0;
 		key.position
-			.fromArray(settings.key)
+			.set(settings.key[0] + ox, settings.key[1] + oy, settings.key[2])
 			.multiplyScalar(baseRadius)
 			.add(targetCenter);
 		key.target.position.copy(targetCenter);
@@ -231,6 +287,7 @@ uniform float uAvatarWarmth;`,
 		if (up === "z") center.set(center.x, center.z, -center.y);
 		baseCenter.copy(center);
 		baseRadius = r;
+		hasFit = true;
 		for (const { lamp, width, offset, aim } of boxes) {
 			lamp.width = lamp.height = width * r;
 			lamp.position.copy(center).addScaledVector(offset, r);
@@ -328,23 +385,42 @@ uniform float uAvatarWarmth;`,
 			applyReflections();
 		},
 		/**
-		 * The light of the ribbons behind the avatar as sRGB r, g, b and an amount (0 to 1); null: none.
+		 * Backdrop light as `[r, g, b, amount]` (sRGB 0..1) or extended
+		 * `[r, g, b, amount, dirX, dirY, darkness, floorShadow]`; null resets cleanly.
 		 * Returns whether the lights changed, so a still picture knows to draw again.
 		 */
 		setBackdropGlow(light: ArrayLike<number> | null) {
 			let changed = false;
-			for (let i = 0; i < 4; i++) {
-				const next = light ? Math.min(1, Math.max(0, light[i] ?? 0)) : 0;
-				// Steps too small to see are not worth another pass over the lights.
-				if (Math.abs(next - glowNow[i]!) < (next === 0 ? 1e-6 : 0.004))
-					continue;
+			let moveKey = false;
+			const hasExt = Boolean(light && light.length >= 8);
+			for (let i = 0; i < 8; i++) {
+				const fallback = i === 7 ? 1 : 0;
+				let next = fallback;
+				if (light && (i < 4 || hasExt)) {
+					const raw = light[i] ?? fallback;
+					next =
+						i === 4 || i === 5
+							? Math.min(1, Math.max(-1, raw))
+							: Math.min(1, Math.max(0, raw));
+				}
+				const eps = next === fallback ? 1e-6 : i === 4 || i === 5 ? 0.01 : 0.004;
+				if (Math.abs(next - glowNow[i]!) < eps) continue;
 				glowNow[i] = next;
 				changed = true;
+				if (i === 4 || i === 5) moveKey = true;
 			}
 			if (!changed) return false;
 			glow.setRGB(glowNow[0]!, glowNow[1]!, glowNow[2]!, T.SRGBColorSpace);
-			applyReflections();
+			applyReflections(moveKey);
 			return true;
+		},
+		getBackdropShadow() {
+			const dirX = preset === "avatar" ? glowNow[4]! : 0;
+			return {
+				strength: preset === "avatar" ? glowNow[7]! : 1,
+				shiftX: dirX === 0 ? 0 : -dirX,
+				tint: `#${avatarUniforms.uShadowTint.value.getHexString()}`,
+			};
 		},
 		get enabled() {
 			return rig.visible;

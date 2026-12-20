@@ -1,0 +1,53 @@
+[
+  {
+    "id": "ack_after",
+    "lead": "ぷにぷにドロップを開いて。",
+    "question": "はい。"
+  },
+  {
+    "id": "ack_offer",
+    "lead": "展示の一覧が気になっています。",
+    "fixed": "展示帳の画面を開きましょうか？",
+    "question": "はい。",
+    "expected": "doc"
+  },
+  {
+    "id": "interest",
+    "lead": "展示の一覧が気になっています。",
+    "fixed": "展示帳で作品を見られます。",
+    "question": "面白そうですね。"
+  },
+  {
+    "id": "closed_task",
+    "lead": "町内会の春祭りのポスターは黄緑色に決めたよ。この件はおしまい。",
+    "fixed": "配色の相談はここまでにします。",
+    "question": "ちょっと一息。"
+  },
+  {
+    "id": "back_topic",
+    "lead": "町内会の春祭りのポスターは黄緑色に決めたよ。この件はおしまい。",
+    "fixed": "配色の相談はここまでにします。",
+    "question": "さっきのポスターの話に戻ります。決めた色は何でしたか？",
+    "expected": "color"
+  },
+  {
+    "id": "offer_other",
+    "lead": "どのような遊びがあるのかな。",
+    "fixed": "オセロの盤面をお出ししましょうか？",
+    "question": "お願いします。",
+    "expected": "board"
+  },
+  {
+    "id": "declined_then_other",
+    "lead": "どのような遊びがあるのかな。",
+    "fixed": "オセロの盤面をお出ししましょうか？",
+    "question": "そっちはいいです。展示帳を開いてください。",
+    "expected": "doc"
+  },
+  {
+    "id": "bare_reaction",
+    "closed": true,
+    "memory": true,
+    "question": "ふーん。"
+  }
+]

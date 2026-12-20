@@ -695,3 +695,37 @@ export function dropStates(db: Database, conversationId: string): void {
 		conversationId,
 	);
 }
+
+/** Screen-only exchanges are visible in the transcript, never evidence for automated learning or history recall. */
+export function screenMessageIds(
+	db: Database,
+	filter: { ids: readonly string[] } | { conversationId: string },
+): string[] {
+	if (("ids" in filter && !filter.ids.length) || !screenScopeReady(db))
+		return [];
+	const where =
+		"ids" in filter
+			? "message_id IN (SELECT value FROM json_each(?))"
+			: "conversation_id=?";
+	const rows = db
+		.query(
+			`SELECT message_id FROM conversation_utterances WHERE screen_scope_json IS NOT NULL AND message_id IS NOT NULL AND ${where}`,
+		)
+		.all(
+			"ids" in filter ? JSON.stringify(filter.ids) : filter.conversationId,
+		) as { message_id: string }[];
+	return rows.map((row) => row.message_id);
+}
+
+/** Keep a direct result lookup with its screen, without changing the user's visible conversation. */
+export function markScreenResult(
+	db: Database,
+	conversationId: string,
+	ids: readonly string[],
+	scope: UtteranceScreenScope,
+) {
+	if (!screenScopeReady(db)) return;
+	db.query(
+		"UPDATE conversation_utterances SET screen_scope_json=? WHERE conversation_id=? AND message_id IN (SELECT value FROM json_each(?)) AND screen_scope_json IS NULL",
+	).run(JSON.stringify(scope), conversationId, JSON.stringify(ids));
+}

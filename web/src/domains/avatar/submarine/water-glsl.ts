@@ -26,6 +26,11 @@ float spotOn(vec3 dir) {
 	return smoothstep(0.955, 0.989, dot(dir, uSpots[0])) + smoothstep(0.955, 0.989, dot(dir, uSpots[1]));
 }
 uniform float uCaustics;
+uniform vec3 uSunDir;
+uniform sampler2D uSpotShadowMap;
+uniform mat4 uSpotShadowL;
+uniform mat4 uSpotShadowR;
+uniform float uSpotShadowStrength;
 uniform vec4 uLights[4];
 uniform vec3 uLightColours[4];
 uniform float uBreach;
@@ -39,10 +44,6 @@ float aboveLine(vec3 offset) {
 	float s = dot(g, uRight);
 	float level = uLevel + 0.05 * sin(s * 7.0 + uTime * 1.6) + 0.025 * sin(s * 15.0 - uTime * 2.4);
 	return uEye.y + g.y - level;
-}
-
-float waterIgn(vec2 p) {
-	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 vec2 causticHash2(vec2 p) {
@@ -92,49 +93,78 @@ float caustic(vec2 p, float t) {
 	return dot(c, vec3(0.3, 0.59, 0.11));
 }
 
-/** 4-sample stratified volumetric scattering for the boat's twin searchlights in the water column. */
+/** Smooth 8-sample volumetric scattering for the boat's twin searchlights (no stipple). */
 vec3 spotBeam(vec3 dir, float dist) {
 	if (uLamps <= 0.001) return vec3(0.0);
-	float reach = min(dist, 68.0);
+	float reach = min(dist, 64.0);
 	if (reach <= 0.8) return vec3(0.0);
-	float jitter = waterIgn(gl_FragCoord.xy);
-	float dt = (reach - 0.8) * 0.25;
 	vec3 lampL = uEye - uRight * 0.9 - vec3(0.0, 0.35, 0.0);
 	vec3 lampR = uEye + uRight * 0.9 - vec3(0.0, 0.35, 0.0);
 	float acc = 0.0;
-	for (int i = 0; i < 4; i++) {
-		float s = 0.8 + (float(i) + jitter) * dt;
-		vec3 pos = uEye + dir * s;
+	float prev = 0.8;
+	for (int i = 1; i <= 8; i++) {
+		float u = float(i) / 8.0;
+		float s = 0.8 + (reach - 0.8) * (u * u * 0.55 + u * 0.45);
+		float ds = s - prev;
+		float mid = 0.5 * (prev + s);
+		prev = s;
+		vec3 pos = uEye + dir * mid;
 		vec3 vL = pos - lampL;
 		float dL = length(vL);
 		vec3 vR = pos - lampR;
 		float dR = length(vR);
-		float coneL = smoothstep(0.925, 0.985, dot(vL / max(dL, 1e-3), uSpots[0])) / (1.0 + 0.0012 * dL * dL);
-		float coneR = smoothstep(0.925, 0.985, dot(vR / max(dR, 1e-3), uSpots[1])) / (1.0 + 0.0012 * dR * dR);
-		// Subtle slow marine-snow density variation along the cone.
-		float dust = 0.78 + 0.22 * sin(pos.x * 0.37 + pos.z * 0.31 + uTime * 0.4) * cos(pos.y * 0.43 - uTime * 0.25);
-		float att = exp(-s * 1.15 / max(uVisibility, 1.0));
-		acc += (coneL + coneR) * dust * att;
+		float coneL = smoothstep(0.945, 0.99, dot(vL / max(dL, 1e-3), uSpots[0])) / (1.0 + 0.0022 * dL * dL);
+		float coneR = smoothstep(0.945, 0.99, dot(vR / max(dR, 1e-3), uSpots[1])) / (1.0 + 0.0022 * dR * dR);
+		float dust = 0.82 + 0.18 * sin(pos.x * 0.29 + pos.z * 0.25 + uTime * 0.35) * cos(pos.y * 0.33 - uTime * 0.2);
+		float att = exp(-mid * 1.25 / max(uVisibility, 1.0));
+		acc += (coneL + coneR) * dust * att * ds;
 	}
-	return uLampColour * uLamps * acc * dt * 0.022;
+	return uLampColour * uLamps * acc * 0.0085;
+}
+
+float spotShadowAt(vec3 worldPos, vec3 n, mat4 mat, float halfOffset) {
+	if (uSpotShadowStrength <= 0.01) return 1.0;
+	vec4 sp = mat * vec4(worldPos + n * 0.14, 1.0);
+	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
+	if (sc.x <= 0.02 || sc.x >= 0.98 || sc.y <= 0.02 || sc.y >= 0.98 || sc.z <= 0.0 || sc.z >= 1.0) return 1.0;
+	vec2 uv = vec2(halfOffset + sc.x * 0.5, sc.y);
+	float bias = 0.0025;
+	float o1 = step(texture2D(uSpotShadowMap, uv + vec2(-0.6, -0.6) / vec2(512.0, 256.0)).r + bias, sc.z);
+	float o2 = step(texture2D(uSpotShadowMap, uv + vec2( 0.6,  0.6) / vec2(512.0, 256.0)).r + bias, sc.z);
+	return 1.0 - (o1 + o2) * 0.5 * uSpotShadowStrength * 0.85;
 }
 
 vec3 lightWater(vec3 albedo, vec3 n, vec3 world, vec3 emit) {
 	vec3 offset = world - uEye;
 	float d = length(offset);
 	vec3 rayDir = offset / max(d, 1e-3);
-	// Sunlight falls from above, less of it the deeper the point lies than the eye.
+	// Refracted underwater sun direction matches the background light shafts.
+	vec3 subSun = normalize(vec3(uSunDir.x * 0.72, max(uSunDir.y, 0.25), uSunDir.z * 0.72));
+	// Sunlight falls from subSun, less of it the deeper the point lies than the eye.
 	vec3 sun = uSun * clamp(exp(uAbsorb * (world.y - uEye.y)), vec3(0.0), vec3(2.5));
-	float facing = max(n.y, 0.0) * 0.75 + 0.25;
-	vec3 glints = uCaustics > 0.0 ? causticRgb(world.xz, uTime) * uCaustics * smoothstep(0.2, 0.9, n.y) : vec3(0.0);
+	float facing = max(dot(n, subSun), 0.0) * 0.75 + 0.25;
+	vec2 cUv = world.xz - (world.y - uEye.y) * (subSun.xz / max(subSun.y, 0.3));
+	vec3 glints = uCaustics > 0.0 ? causticRgb(cUv, uTime) * uCaustics * smoothstep(0.15, 0.85, dot(n, subSun)) : vec3(0.0);
 	vec3 light = uAmbient + sun * facing * (vec3(1.0) + glints);
-	// The boat's own lights: two searchlights sweeping the water and the floor, plus hull glow.
+	// Twin searchlights share exact origins (lampL/lampR) with spotBeam() so cones align with lit surfaces.
 	if (uLamps > 0.0) {
-		vec3 dir = -rayDir;
-		float face = max(dot(n, dir), 0.0) * 0.75 + 0.25;
-		float spot = spotOn(-dir) / (1.0 + 0.0005 * d * d);
+		vec3 lampL = uEye - uRight * 0.9 - vec3(0.0, 0.35, 0.0);
+		vec3 lampR = uEye + uRight * 0.9 - vec3(0.0, 0.35, 0.0);
+		vec3 vL = world - lampL;
+		float dL = length(vL);
+		vec3 dirL = vL / max(dL, 1e-3);
+		float coneL = smoothstep(0.955, 0.989, dot(dirL, uSpots[0])) / (1.0 + 0.0005 * dL * dL);
+		float shL = coneL > 0.001 ? spotShadowAt(world, n, uSpotShadowL, 0.0) : 1.0;
+		float faceL = max(dot(n, -dirL), 0.0) * 0.8 + 0.2;
+		vec3 vR = world - lampR;
+		float dR = length(vR);
+		vec3 dirR = vR / max(dR, 1e-3);
+		float coneR = smoothstep(0.955, 0.989, dot(dirR, uSpots[1])) / (1.0 + 0.0005 * dR * dR);
+		float shR = coneR > 0.001 ? spotShadowAt(world, n, uSpotShadowR, 0.5) : 1.0;
+		float faceR = max(dot(n, -dirR), 0.0) * 0.8 + 0.2;
+		float hullFace = max(dot(n, -rayDir), 0.0) * 0.75 + 0.25;
 		float hull = 1.0 / (1.0 + 0.03 * d * d);
-		light += uLampColour * uLamps * face * (spot * 3.0 + hull * 0.7);
+		light += uLampColour * uLamps * ((coneL * faceL * shL + coneR * faceR * shR) * 3.0 + hull * hullFace * 0.7);
 	}
 	for (int i = 0; i < 4; i++) {
 		vec4 l = uLights[i];

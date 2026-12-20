@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import type { Notice } from "../../../api/domains/dialogue/contracts";
-import type { AppDialogue, RecordObservedResult } from "../../contracts";
+import type { AppDialogue } from "../../contracts";
 import type { CancellablePlanningInference } from "../../../api/domains/inference";
 import type {
 	AdapterResult,
@@ -59,7 +59,6 @@ export type OthelloPorts = {
 	inference?: CancellablePlanningInference;
 	/** The conversation's notice input, once the dialogue exists (absent: nothing is told). */
 	dialogue?: () => AppDialogue | undefined;
-	recordObservedResult?: RecordObservedResult;
 };
 
 /**
@@ -74,25 +73,12 @@ const othelloOutcomes = {
 	draw: "引き分け",
 } as const;
 
-/** Memory's source of finished Othello games (the namespace of their evidence). */
+/** Legacy source of finished Othello games (the namespace of their evidence). */
 export const OTHELLO_RESULT_SOURCE = "othello";
 const othelloOutcomeText = (finished: OthelloFinishedGame) =>
 	`オセロの対局結果 ${othelloOutcomes[finished.winner]}（利用者 ${finished.user}石、相手 ${finished.ai}石）`;
 
 export function createOthelloAdapter(ports: OthelloPorts = {}): DomainAdapter {
-	let outcomeConversationId: string | undefined;
-	const withOutcomeConversation = <T>(
-		conversationId: string | undefined,
-		fn: () => T,
-	): T => {
-		const previous = outcomeConversationId;
-		outcomeConversationId = conversationId;
-		try {
-			return fn();
-		} finally {
-			outcomeConversationId = previous;
-		}
-	};
 	function screenOf(conversationId: string) {
 		const screen = ports.dialogue?.()?.screenOf(conversationId);
 		return screen?.artifactRevisionId === artifactRevisionId &&
@@ -100,31 +86,7 @@ export function createOthelloAdapter(ports: OthelloPorts = {}): DomainAdapter {
 			? screen
 			: undefined;
 	}
-	const othello =
-		ports.othello ??
-		createOthello({
-			recordResultInTransaction(db, finished) {
-				const outcome = othelloOutcomeText(finished);
-				ports.recordObservedResult?.(db, {
-					source: OTHELLO_RESULT_SOURCE,
-					id: String(finished.revision),
-					ordinal: finished.revision,
-					text: outcome,
-				});
-				if (!outcomeConversationId) return;
-				const screen = screenOf(outcomeConversationId);
-				if (!screen) return;
-				ports
-					.dialogue?.()
-					?.recordScreenOutcomeInTransaction?.(
-						db,
-						outcomeConversationId,
-						screen,
-						"オセロ",
-						outcome,
-					);
-			},
-		});
+	const othello = ports.othello ?? createOthello();
 	// The newest othello notice of each conversation: a newer one withdraws it while it has not started.
 	const lastNotice = new Map<string, string>();
 	const opponent =
@@ -135,7 +97,6 @@ export function createOthelloAdapter(ports: OthelloPorts = {}): DomainAdapter {
 					queue: ports.queue,
 					inference: ports.inference,
 					screenOf,
-					withOutcomeConversation,
 					notifyInTransaction: () => {
 						const dialogue = ports.dialogue?.();
 						return dialogue && dialogue.notifyInTransaction.bind(dialogue);
@@ -187,9 +148,7 @@ export function createOthelloAdapter(ports: OthelloPorts = {}): DomainAdapter {
 	) {
 		switch (operationName) {
 			case "othello.move":
-				return withOutcomeConversation(conversationId, () =>
-					othello.moveInTransaction(db, requestId, input),
-				);
+				return othello.moveInTransaction(db, requestId, input);
 			case "othello.start":
 				// No job can ask the conversation for its moves here: no game against it starts.
 				return othello.startInTransaction(
@@ -211,6 +170,10 @@ export function createOthelloAdapter(ports: OthelloPorts = {}): DomainAdapter {
 		conversationScreen: {
 			instantOperations: new Set(["othello.play", "othello.board"]),
 			memory: "history_only",
+			latestResultInTransaction(db) {
+				const result = othello.latestResultInTransaction(db);
+				return result ? othelloOutcomeText(result) : null;
+			},
 		},
 		snapshotInTransaction: () => ({}),
 		invokeInTransaction(db, request) {
@@ -318,12 +281,10 @@ export function createOthelloAdapter(ports: OthelloPorts = {}): DomainAdapter {
 						return { ok: false, code: "invalid_othello_input" };
 					const answer = await store.write((db) => {
 						assertCurrent(db);
-						return withOutcomeConversation(context?.conversationId, () =>
-							othello.playInTransaction(
-								db,
-								`conversation:${crypto.randomUUID()}`,
-								parsed.data,
-							),
+						return othello.playInTransaction(
+							db,
+							`conversation:${crypto.randomUUID()}`,
+							parsed.data,
 						);
 					});
 					return { ok: true, answer };

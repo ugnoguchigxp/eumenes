@@ -8,6 +8,7 @@ import {
 import {
 	WORLD_COUNT,
 	createSystem,
+	showpieceKinds,
 	standsClear,
 	tone,
 	worldKinds,
@@ -42,13 +43,17 @@ test("a star system is the same for the same voyage and number, and differs from
 	expect(createSystem(4, 2)).not.toEqual(createSystem(5, 2));
 });
 
-test("every system has one to three worlds in calm colours, the largest beside the figure or as a horizon below", () => {
+test("every system but a showpiece has one to three worlds in calm colours, the largest beside the figure or as a horizon below", () => {
 	const kinds = new Set<string>();
 	let horizons = 0;
 	let ringed = 0;
 	for (let index = 0; index < 300; index++) {
 		const system = createSystem(9, index);
 		expect(system.index).toBe(index);
+		if (system.showpiece) {
+			expect(system.worlds).toEqual([]);
+			continue;
+		}
 		expect(system.worlds.length).toBeGreaterThanOrEqual(1);
 		expect(system.worlds.length).toBeLessThanOrEqual(WORLD_COUNT);
 		const largest = system.worlds.reduce((a, b) =>
@@ -151,16 +156,20 @@ test("of the icy worlds about one in four keeps thin air, as Pluto does; the res
 
 test("the largest world is of every kind in turn and never the same kind twice in a row", () => {
 	for (const seed of [1, 9, 4242]) {
+		// A showpiece system has no worlds: its place in the turn is left empty.
 		const kinds = Array.from({ length: 70 }, (_, index) => {
 			const { worlds } = createSystem(seed, index);
-			return worlds.reduce((a, b) => (b.radius > a.radius ? b : a)).kind;
+			return worlds.length
+				? worlds.reduce((a, b) => (b.radius > a.radius ? b : a)).kind
+				: null;
 		});
 		for (let i = 1; i < kinds.length; i++)
-			expect(kinds[i]).not.toBe(kinds[i - 1]);
-		for (let run = 0; run < 70; run += worldKinds.length)
-			expect(kinds.slice(run, run + worldKinds.length).sort()).toEqual(
-				[...worldKinds].sort(),
-			);
+			if (kinds[i]) expect(kinds[i]).not.toBe(kinds[i - 1]);
+		for (let run = 0; run < 70; run += worldKinds.length) {
+			const turn = kinds.slice(run, run + worldKinds.length);
+			const shown = turn.filter((kind) => kind !== null);
+			expect(new Set(shown).size).toBe(shown.length);
+		}
 	}
 });
 
@@ -370,7 +379,9 @@ test("every system has its star in sight, clear of every world, and the worlds a
 	const sizes = new Set<string>();
 	for (const seed of [9, 77])
 		for (let index = 0; index < 300; index++) {
-			const { sun, worlds } = createSystem(seed, index);
+			const { sun, worlds, showpiece } = createSystem(seed, index);
+			// A showpiece system's sun is not drawn: it only stands where the showpiece is.
+			if (showpiece) continue;
 			// Inside the area whatever its shape, in the upper part, off the middle where the figure stands.
 			expect(Math.abs(sun.x)).toBeGreaterThanOrEqual(0.2);
 			expect(Math.abs(sun.x) + sun.size).toBeLessThan(1);
@@ -380,15 +391,7 @@ test("every system has its star in sight, clear of every world, and the worlds a
 				expect(sun.size).toBeGreaterThanOrEqual(0.03);
 				expect(sun.size).toBeLessThanOrEqual(0.08);
 			}
-			// A black hole is kept clear by its disc, about three times its shadow.
-			expect(
-				standsClear(
-					sun.kind === "black-hole"
-						? { ...sun, size: sun.size * 3.4 }
-						: sun,
-					worlds,
-				),
-			).toBe(true);
+			expect(standsClear(sun, worlds)).toBe(true);
 			// Its light falls on the side of the worlds that the viewer sees.
 			expect(sun.depth).toBeGreaterThan(0.3);
 			for (const channel of sun.colour)
@@ -403,7 +406,6 @@ test("now and then a wonder stands at a system's heart: a red or white dwarf, a 
 		"red-dwarf": [0.022, 0.038],
 		"white-dwarf": [0.011, 0.019],
 		"neutron-star": [0.006, 0.011],
-		"black-hole": [0.045, 0.07],
 	} as const;
 	let total = 0;
 	let special = 0;
@@ -411,15 +413,21 @@ test("now and then a wonder stands at a system's heart: a red or white dwarf, a 
 	for (const seed of [9, 77, 5]) {
 		let previous = "star";
 		for (let index = 0; index < 600; index++) {
-			const { sun, worlds } = createSystem(seed, index);
+			const { sun, worlds, showpiece } = createSystem(seed, index);
 			total++;
-			expect(worlds.length).toBeGreaterThanOrEqual(1);
 			// The same wonder never stands in two systems in a row.
 			if (sun.kind !== "star") expect(sun.kind).not.toBe(previous);
 			previous = sun.kind;
 			if (sun.kind === "star") continue;
 			special++;
 			seen.add(sun.kind);
+			// A black hole is a showpiece of its own; its sun is only its light.
+			if (sun.kind === "black-hole") {
+				expect(showpiece?.kind).toBe("black-hole");
+				expect(worlds).toEqual([]);
+				continue;
+			}
+			expect(worlds.length).toBeGreaterThanOrEqual(1);
 			const [from, to] = ranges[sun.kind as keyof typeof ranges];
 			expect(sun.size).toBeGreaterThanOrEqual(from);
 			expect(sun.size).toBeLessThanOrEqual(to);
@@ -428,12 +436,7 @@ test("now and then a wonder stands at a system's heart: a red or white dwarf, a 
 			expect(sun.halo).toBeGreaterThan(0);
 			for (const channel of sun.colour)
 				expect(channel).toBeLessThanOrEqual(0.8);
-			if (sun.kind === "neutron-star" || sun.kind === "black-hole")
-				expect(sun.spin).not.toBe(0);
-			if (sun.kind === "black-hole")
-				expect(
-					standsClear({ ...sun, size: sun.size * 3.4 }, worlds),
-				).toBe(true);
+			if (sun.kind === "neutron-star") expect(sun.spin).not.toBe(0);
 		}
 	}
 	// About one system in eight, and every wonder comes up.
@@ -447,43 +450,46 @@ test("now and then a wonder stands at a system's heart: a red or white dwarf, a 
 	]);
 });
 
-test("now and then a far sight stands behind a system: a galaxy, or a bipolar nebula", () => {
+test("now and then a system is a showpiece: a black hole, a galaxy or the Butterfly alone in the view", () => {
 	let total = 0;
-	let withSight = 0;
+	let showpieces = 0;
 	const seen = new Set<string>();
 	for (const seed of [9, 77, 5]) {
+		expect(createSystem(seed, 0).showpiece).toBeNull();
 		for (let index = 0; index < 600; index++) {
 			const system = createSystem(seed, index);
 			total++;
-			const { sight, sun } = system;
-			if (!sight) continue;
-			withSight++;
-			seen.add(sight.kind);
-			expect(Math.abs(sight.x)).toBeGreaterThanOrEqual(0.38);
-			expect(sight.y).toBeGreaterThanOrEqual(-0.5);
-			expect(sight.y).toBeLessThanOrEqual(0.78);
-			if (sight.kind === "galaxy") {
-				expect(sight.size).toBeGreaterThanOrEqual(0.26);
-				expect(sight.size).toBeLessThanOrEqual(0.42);
-			} else {
-				expect(sight.size).toBeGreaterThanOrEqual(0.34);
-				expect(sight.size).toBeLessThanOrEqual(0.5);
+			const { showpiece, sun } = system;
+			if (!showpiece) {
+				expect(sun.kind).not.toBe("black-hole");
+				continue;
 			}
-			// Clear of the sun, and of a black hole's whole disc.
-			const sunReach = sun.kind === "black-hole" ? sun.size * 3.4 : sun.size;
-			expect(Math.hypot(sight.x - sun.x, sight.y - sun.y)).toBeGreaterThan(
-				sight.size + sunReach,
-			);
-			for (const colour of [sight.near, sight.far])
-				for (const channel of colour) {
-					expect(channel).toBeGreaterThanOrEqual(0.2);
-					expect(channel).toBeLessThanOrEqual(0.8);
-				}
+			showpieces++;
+			seen.add(showpiece.kind);
+			expect(showpiece.kind === "black-hole").toBe(sun.kind === "black-hole");
+			// Large, to one side of the figure, in the upper part of the area.
+			expect(Math.abs(showpiece.x)).toBeGreaterThanOrEqual(0.42);
+			expect(Math.abs(showpiece.x)).toBeLessThanOrEqual(0.6);
+			expect(showpiece.y).toBeGreaterThanOrEqual(0.05);
+			expect(showpiece.y).toBeLessThanOrEqual(0.35);
+			expect(showpiece.size).toBeGreaterThanOrEqual(0.62);
+			expect(showpiece.size).toBeLessThanOrEqual(0.85);
+			expect(showpiece.incline).toBeGreaterThan(0.2);
+			expect(showpiece.incline).toBeLessThan(0.4);
+			// Nothing else of the system: no worlds, no gas, nobody, and its light from its place.
+			expect(system.worlds).toEqual([]);
+			expect(system.haze.amount).toBe(0);
+			expect(system.life).toBe("none");
+			expect([sun.x, sun.y]).toEqual([showpiece.x, showpiece.y]);
+			for (const channel of sun.colour) {
+				expect(channel).toBeGreaterThanOrEqual(0.2);
+				expect(channel).toBeLessThanOrEqual(0.8);
+			}
 		}
 	}
-	expect(withSight / total).toBeGreaterThan(0.04);
-	expect(withSight / total).toBeLessThan(0.2);
-	expect([...seen].sort()).toEqual(["galaxy", "nebula"]);
+	expect(showpieces / total).toBeGreaterThan(0.1);
+	expect(showpieces / total).toBeLessThan(0.2);
+	expect([...seen].sort()).toEqual([...showpieceKinds].sort());
 });
 
 test("now and then debris comes from far ahead and sweeps by on one side, the same for the same voyage", () => {

@@ -1,5 +1,7 @@
 import {
 	AMBIENT_AND_SOFT_CLIP_GLSL,
+	FACE_BLUSH_GLSL,
+	FACE_BLUSH_LINES_GLSL,
 	SHARED_LIGHTING_GLSL,
 } from "../avatar-shader-core";
 
@@ -35,6 +37,7 @@ export const animeBody = /* glsl */ `
 		#ifdef AVATAR_PART_MAID_SKIN
 			float noseShade = vNose * (1.0 - smoothstep(0.38, 0.85, key));
 			paint *= mix(vec3(1.0), vec3(0.85, 0.72, 0.70), noseShade);
+			paint = mix(paint, paint * vec3(0.80, 0.50, 0.52), blushLines * 0.85);
 		#endif
 	#elif defined(AVATAR_PART_SKIN_ACCENT)
 		float light = smoothstep(-0.13, 0.06, key) * smoothstep(0.23, 0.55, shadow);
@@ -45,6 +48,10 @@ export const animeBody = /* glsl */ `
 		vec3 eyeHalf = normalize(normalize(vec3(-0.32, 0.50, 0.80)) + viewDir);
 		float eyeCatch = smoothstep(0.985, 0.995, max(dot(normal, eyeHalf), 0.0));
 		paint += vec3(0.26, 0.28, 0.32) * eyeCatch;
+	#elif defined(AVATAR_BLUSH_STROKE)
+		// The cheeks carry their own blush lines (FACE_BLUSH_LINES_GLSL).
+		discard;
+		vec3 paint = base;
 	#elif defined(AVATAR_PART_HAIR)
 		float light = smoothstep(0.35, 0.44, key) * smoothstep(0.4, 0.6, shadow);
 		lightAmount = light;
@@ -90,4 +97,9 @@ const animeOutput = /* glsl */ `
 `;
 
 export const animeFragmentBody =
-	SHARED_LIGHTING_GLSL + animeBody + AMBIENT_AND_SOFT_CLIP_GLSL + animeOutput;
+	SHARED_LIGHTING_GLSL +
+	FACE_BLUSH_GLSL +
+	FACE_BLUSH_LINES_GLSL +
+	animeBody +
+	AMBIENT_AND_SOFT_CLIP_GLSL +
+	animeOutput;

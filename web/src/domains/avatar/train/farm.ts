@@ -47,6 +47,7 @@ export function farmhouse(out: Writer, plan: Plan, random: () => number) {
 		[x, h, z, 0],
 		[w + 1.6, 2.6 + random() * 1.2, d + 1.6, Kind.plain],
 		shade(pick(tiles, random), random),
+		seedOf(random),
 	);
 	// A barn on the far side of the yard.
 	const bw = 5 + random() * 3;
@@ -63,6 +64,7 @@ export function farmhouse(out: Writer, plan: Plan, random: () => number) {
 			[bx, 3.2, z - 1, 0],
 			[bw + 0.6, 1.6, 5.6, Kind.plain],
 			shade([0.46, 0.44, 0.42], random),
+			seedOf(random),
 		);
 	}
 	// The windbreak behind the house, and a tree in the yard.

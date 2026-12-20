@@ -126,8 +126,10 @@ void main() {
 	float fresnel = pow(1.0 - abs(dot(normal, view)), 2.2);
 	float feather = 1.0 - smoothstep(0.84, 1.0, abs(uvPlace.y));
 	float core = mix(0.86, 1.12, 1.0 - abs(uvPlace.y));
+	float farEye = length(eye - at);
+	float depthAtt = mix(0.72, 1.08, 1.0 - smoothstep(180.0, 950.0, farEye));
 	vec3 rimGlow = mix(paint.rgb, vec3(0.92, 0.92, 0.96), 0.35) * fresnel * 0.34;
-	vec3 colour = min((paint.rgb * min(lit, 1.38) * core + silkTint * min(shine, 1.0) + rimGlow) * paint.a, vec3(0.94));
+	vec3 colour = min((paint.rgb * min(lit, 1.38) * core + silkTint * min(shine, 1.0) + rimGlow) * paint.a * depthAtt, vec3(0.94));
 	float a = opacity * feather * (0.86 + 0.14 * fresnel);
 	gl_FragColor = vec4(colour * a, a);
 }`;

@@ -148,6 +148,44 @@ test("anime onBeforeCompile patches ShaderLib.physical cleanly and strips unused
 	expect(hairShader.fragmentShader).toContain("bandPos");
 });
 
+test("anime draws blush as fine lines across the cheeks in place of the GLB strokes", () => {
+	const root = new Group();
+	const skeleton = new Skeleton([new Bone()]);
+	const material = new MeshPhysicalMaterial({ name: "Blush • feather" });
+	const face = new MeshPhysicalMaterial({
+		name: "Porcelain • blush & rose",
+		vertexColors: true,
+	});
+	const strokes = new SkinnedMesh(new BoxGeometry(), material);
+	strokes.bind(skeleton);
+	const cheeks = new BoxGeometry();
+	cheeks.setAttribute(
+		"color",
+		new Float32BufferAttribute(
+			new Float32Array(cheeks.attributes.position!.count * 3).fill(1),
+			3,
+		),
+	);
+	root.add(strokes, new Mesh(cheeks, face));
+	const setShading = createAvatarShading(root, [
+		restoreOriginal,
+		animeAvatarShader,
+	]);
+	setShading("anime");
+	expect(strokes.children).toHaveLength(0);
+	expect(material.defines).toMatchObject({ AVATAR_BLUSH_STROKE: 1 });
+	expect(compile(material).fragmentShader).toMatch(
+		/#elif defined\(AVATAR_BLUSH_STROKE\)\s*\/\/[^\n]*\n\s*discard;[\s\S]*#elif defined\(AVATAR_PART_HAIR\)/,
+	);
+	const faceShader = compile(face);
+	expect(faceShader.vertexShader).toContain("vBindPos = position * 1000.0;");
+	expect(faceShader.fragmentShader).toContain("float blushLines = 0.0;");
+	expect(faceShader.fragmentShader).toContain("blushLines * 0.85");
+	setShading(DEFAULT_AVATAR_SHADER_ID);
+	expect(material.defines).not.toHaveProperty("AVATAR_BLUSH_STROKE");
+	setShading.dispose();
+});
+
 test("anime footShadow uses expected tint and radii", () => {
 	const shadow = animeAvatarShader.footShadow!({
 		rx: 10,

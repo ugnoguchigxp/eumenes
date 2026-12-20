@@ -59,17 +59,22 @@ test("wide and narrow composer keeps upload below the full-width input", async (
 		expect(upload!.y).toBeGreaterThan(field!.y + field!.height - 1);
 		expect(upload!.x).toBeLessThan(frame!.x + 70);
 		expect(submit!.x).toBeGreaterThan(upload!.x);
-		await page.screenshot({ path: `test-results/composer-${width}.png` });
+		await page.screenshot({
+			path: evidencePath(
+				`chat-image-attachments-2026-10-13/composer-${width}.png`,
+			),
+		});
 	}
 	await expect(attach).toHaveAttribute(
 		"title",
-		"ファイルを添付（現在はJPG・PNG・BMP画像に対応）",
+		"ファイルを添付（端末のJPG・PNG・BMP・WebP画像、画像一覧、またはMarkdown・PDFなどのファイル）",
 	);
 	await expect(attach.locator("svg")).toBeVisible();
 	const fileChooser = page.waitForEvent("filechooser");
 	await attach.click();
+	await page.getByText("端末の画像を選ぶ…").click();
 	expect(await (await fileChooser).element().getAttribute("accept")).toBe(
-		"image/jpeg,image/png,image/bmp,.jpg,.jpeg,.png,.bmp",
+		"image/jpeg,image/png,image/bmp,image/webp,.jpg,.jpeg,.png,.bmp,.webp",
 	);
 });
 
@@ -237,7 +242,7 @@ test("bad upload preserves draft and attachment, unsupported files and count lim
 		buffer: Buffer.from("GIF89a"),
 	});
 	await expect(
-		page.getByRole("alert").filter({ hasText: "JPG・PNG・BMP" }),
+		page.getByRole("alert").filter({ hasText: "JPG・PNG・BMP・WebP" }),
 	).toBeVisible();
 	const f = (await syntheticImages())[1]!;
 	await page.getByLabel("添付画像を選択").setInputFiles(

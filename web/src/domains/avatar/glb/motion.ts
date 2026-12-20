@@ -254,7 +254,9 @@ export function createGlbMotion(
 			steps?.update(gait, companion.walking, idle.weight);
 			mixer.update(dt);
 			if (sadness?.isScheduled()) {
+				// Running, the run keeps the upper body: no bow on top of it.
 				const amount =
+					(1 - (steps?.running ?? 0)) *
 					(posture === "lower" ? downcast.leanScale : 1) *
 					sadness.weight *
 					lean(sadness.time / sadness.getClip().duration, postures[posture]);

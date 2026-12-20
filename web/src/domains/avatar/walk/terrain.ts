@@ -3,7 +3,7 @@ import { HALF, VERGE, segmentsNear, shapeGround, type Road } from "./road";
 import type { Place, World } from "./world";
 
 /**
- * The ground as tiles of a height grid in three rings round the walker: fine near the road, coarse
+ * The ground as tiles of a height grid in four rings round the walker: fine near the road, coarse
  * out to the far hills. A ring's tiles leave a hole where the finer ring lies (see shaders.ts).
  */
 export type Ring = {
@@ -22,6 +22,9 @@ export type Ring = {
 export const rings: readonly Ring[] = [
 	{ name: "near", size: 60, cells: 40, reach: 2, stride: 1, trees: 1 },
 	{ name: "middle", size: 300, cells: 50, reach: 2, stride: 2, trees: 0.25 },
+	// Between the middle ring (to about 750 m) and the far one, fine enough that a hillside a
+	// kilometre or two off keeps its rounded shape and outline.
+	{ name: "distant", size: 1000, cells: 50, reach: 2, stride: 4, trees: 0 },
 	{ name: "far", size: 2000, cells: 50, reach: 3, stride: 6, trees: 0 },
 ];
 
@@ -102,7 +105,8 @@ export function buildTile(
 		for (let a = 0; a < wide; a++) {
 			const x = x0 + (a - 1) * step;
 			const place = world.placeAt(x);
-			const natural = world.heightAt(x, z, place);
+			// Only as fine as this ring draws, so its ground does not break into facets.
+			const natural = world.heightAt(x, z, place, step);
 			const h = segments.length
 				? shapeGround(segments, x, z, natural, widen, shaped)
 				: natural;

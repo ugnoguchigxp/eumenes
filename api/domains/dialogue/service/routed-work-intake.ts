@@ -13,7 +13,7 @@ import {
 import {
 	artifactLaunchers,
 	resolveArtifactOpen,
-	type ArtifactOpenRequest,
+	type ArtifactRequest,
 } from "./artifact-open";
 import { TOOL_NAMES } from "./generation-tools";
 import { generationStale } from "./generation-stream";
@@ -458,7 +458,7 @@ async function deliver(
 /** Returns null for a normal reply, or the presentation of the work-intake result. */
 export async function routeWorkIntake(turn: Turn): Promise<{
 	screenOnly: boolean;
-	artifactOpen?: ArtifactOpenRequest;
+	artifactRequest?: ArtifactRequest;
 	operationApplied?: boolean;
 } | null> {
 	const { deps, input } = turn;
@@ -494,14 +494,19 @@ export async function routeWorkIntake(turn: Turn): Promise<{
 		const launchers = deps.store.readSnapshot((db) =>
 			artifactLaunchers(deps, db),
 		);
-		const resolved = resolveArtifactOpen(launchers, intake.query);
+		const resolved = resolveArtifactOpen(
+			launchers,
+			intake.query,
+			intake.kind === "read_screen_result",
+		);
 		if ("say" in resolved) {
 			turn.answer(resolved.say);
 			return { screenOnly: intake.screenOnly };
 		}
 		return {
 			screenOnly: intake.screenOnly,
-			artifactOpen: {
+			artifactRequest: {
+				kind: intake.kind,
 				artifactRevisionId: resolved.artifactRevisionId,
 				sources: intake.sources,
 			},

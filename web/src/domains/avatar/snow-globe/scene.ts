@@ -48,6 +48,12 @@ export function createScene(c: CanvasRenderingContext2D) {
 		c.translate(width / 2, height / 2);
 		c.scale(scale, scale);
 		c.translate(0, -(403 - 23 * u));
+		if (u > 0) {
+			// Keep floor contact shadow anchored to the hall floor plane while the globe tilts.
+			const shadowShift = tilt > 0.001 ? tilt * Math.sin(17 * t) * 4 : 0;
+			brush.ellipse(shadowShift, 700, 375, 49, "#040916aa");
+			brush.ellipse(shadowShift * 0.6, 704, 300, 37, "#070918");
+		}
 		if (tilt > 0.001) {
 			c.translate(0, 650);
 			c.rotate(0.024 * tilt * Math.sin(17 * t));

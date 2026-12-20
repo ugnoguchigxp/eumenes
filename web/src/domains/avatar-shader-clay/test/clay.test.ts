@@ -187,8 +187,14 @@ test("clay warps and lights unlit face paint with the clay and restores it after
 	expect(blush.defines).toMatchObject({
 		CLAY_SWELL_MM: "1.00",
 		AVATAR_PART_SKIN_ACCENT: 1,
+		// The cheeks draw their own blush lines in place of the GLB strokes.
+		AVATAR_BLUSH_STROKE: 1,
 	});
 	expect(blush.defines).not.toHaveProperty("AVATAR_PART_HAIR");
+	expect(compile(blush).fragmentShader).toMatch(
+		/#ifdef AVATAR_BLUSH_STROKE\s*\/\/[^\n]*\n\s*discard;/,
+	);
+	expect(compile(face).fragmentShader).toContain("float blushLines = 0.0;");
 	// A box's corner vertices share one smoothed normal, so its faces stay closed.
 	const smoothed = geometry.getAttribute("aClayNormal");
 	expect(smoothed.count).toBe(geometry.getAttribute("position").count);

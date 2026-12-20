@@ -105,6 +105,7 @@ export function house(out: Writer, plan: Plan, random: () => number) {
 			[plan.x, h, plan.z, random() < 0.35 ? 1 : 0],
 			[plan.w + 0.8, 1.6 + random() * 1.4, plan.d + 0.8, Kind.plain],
 			shade(pick(roofs, random), random),
+			seedOf(random),
 		);
 	else if (plan.near) {
 		fence(out, plan.x, plan.z, plan.w, plan.d, h + 0.4, random, 0.9);
@@ -530,6 +531,7 @@ export function apartment(out: Writer, plan: Plan, random: () => number) {
 		[plan.x, h, plan.z, 0],
 		[plan.w + 0.6, 1.2, plan.d + 0.6, Kind.plain],
 		shade(pick(roofs, random), random),
+		seedOf(random),
 	);
 }
 
@@ -618,12 +620,14 @@ export function works(out: Writer, plan: Plan, random: () => number) {
 	const teeth = Math.max(2, Math.round(plan.w / 6));
 	const tooth = plan.w / teeth;
 	const roof = shade([0.5, 0.52, 0.54], random);
+	const roofSeed = seedOf(random);
 	for (let i = 0; i < teeth; i++)
 		out.put(
 			"prism",
 			[plan.x - plan.w / 2 + tooth * (i + 0.5), h, plan.z, 1],
 			[tooth, 2.2, plan.d, Kind.plain],
 			roof,
+			roofSeed,
 		);
 	if (random() < 0.6) {
 		const r = 1.4 + random();

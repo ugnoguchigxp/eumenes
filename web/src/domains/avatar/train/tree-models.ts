@@ -87,7 +87,13 @@ export function createTreeBuilder(species: number) {
 			base[1] + (top[1] - base[1]) * 0.48,
 			(base[2] + top[2]) * 0.5,
 		];
-		tube([base[0], base[1] - 0.14, base[2]], mid, baseR * 1.28, baseR * 1.04, sides);
+		tube(
+			[base[0], base[1] - 0.14, base[2]],
+			mid,
+			baseR * 1.28,
+			baseR * 1.04,
+			sides,
+		);
 		tube(mid, top, baseR * 1.04, topR, sides);
 	}
 
@@ -138,6 +144,8 @@ export function createTreeBuilder(species: number) {
 		count: number,
 		random: () => number,
 		flat = 0,
+		/** Cards standing upright, the top of the leaf picture up: for leaves that hang. */
+		upright = false,
 	) {
 		tufts.push({ at, size });
 		const subReach = Math.max(0.25, size * 0.85);
@@ -149,7 +157,9 @@ export function createTreeBuilder(species: number) {
 			];
 			const middle = add(at, offset);
 			let facing = unit([random() - 0.5, random() - 0.45, random() - 0.5]);
-			if (flat) {
+			if (upright)
+				facing = unit([random() - 0.5, (random() - 0.5) * 0.3, random() - 0.5]);
+			else if (flat) {
 				// Mix oblique cards into flat pads so pines and maples keep full volume from level views.
 				const bias = i % 3 === 0 ? flat * 0.4 : flat;
 				facing = unit(add(scale(facing, 1 - bias), [0, bias * 1.65, 0]));
@@ -157,7 +167,9 @@ export function createTreeBuilder(species: number) {
 				// Mix in horizontal caps so crowns never read thin from above or below.
 				facing = unit(add(facing, [0, 0.9, 0]));
 			}
-			const [a, b] = across(facing);
+			const [a, down] = across(facing);
+			// Across a level facing the second axis points down; upright cards turn it up.
+			const b = upright ? scale(down, -1) : down;
 			const half = size * (0.42 + random() * 0.22);
 			const first = position.length / 3;
 			const seed = Math.floor(random() * 997);
@@ -278,12 +290,36 @@ function broadleaf(seed: number, variant: 0 | 1 | 2): Model {
 				turn + (random() - 0.5) * 1.5,
 				rise * 0.8 + (random() - 0.25) * 0.45,
 			);
-			const s = b.limb(from, side, 1.55 + random() * 1.0, 0.065, 0.025, 4, random, 0.02, 2);
+			const s = b.limb(
+				from,
+				side,
+				1.55 + random() * 1.0,
+				0.065,
+				0.025,
+				4,
+				random,
+				0.02,
+				2,
+			);
 			for (let k = 0; k < 2; k++) {
-				const td = heading(turn + (random() - 0.5) * 2.2, 0.25 + random() * 0.65);
-				b.tube(s.end, add(s.end, scale(td, 0.75 + random() * 0.55)), 0.025, 0.01, 3);
+				const td = heading(
+					turn + (random() - 0.5) * 2.2,
+					0.25 + random() * 0.65,
+				);
+				b.tube(
+					s.end,
+					add(s.end, scale(td, 0.75 + random() * 0.55)),
+					0.025,
+					0.01,
+					3,
+				);
 			}
-			b.tuft(add(s.end, [0, 0.22, 0]), (vase ? 2.1 : 1.9) + random() * 0.5, 6, random);
+			b.tuft(
+				add(s.end, [0, 0.22, 0]),
+				(vase ? 2.1 : 1.9) + random() * 0.5,
+				6,
+				random,
+			);
 			if (random() < 0.65) b.tuft(s.middle, 1.45 + random() * 0.45, 4, random);
 		}
 		b.tuft(add(p.middle, [0, 0.45, 0]), 1.65, 4, random);
@@ -302,7 +338,13 @@ function cherry(seed: number, variant: 0 | 1): Model {
 		umbrella ? 2.3 : 3.0,
 		(random() - 0.5) * 0.5,
 	];
-	b.rootFlare([0, 0, 0], [trunkTop[0] * 0.3, 0.75, trunkTop[2] * 0.3], 0.26, 0.2, 7);
+	b.rootFlare(
+		[0, 0, 0],
+		[trunkTop[0] * 0.3, 0.75, trunkTop[2] * 0.3],
+		0.26,
+		0.2,
+		7,
+	);
 	b.tube([trunkTop[0] * 0.3, 0.75, trunkTop[2] * 0.3], trunkTop, 0.2, 0.16, 6);
 
 	const limbs = umbrella ? 5 : 4;
@@ -334,7 +376,10 @@ function cherry(seed: number, variant: 0 | 1): Model {
 				0.06,
 				2,
 			);
-			const end = add(s.end, scale(heading(turn + (random() - 0.5) * 1.8, 0.15), 0.7));
+			const end = add(
+				s.end,
+				scale(heading(turn + (random() - 0.5) * 1.8, 0.15), 0.7),
+			);
 			b.tube(s.end, end, 0.022, 0.01, 3);
 			b.tuft(add(s.end, [0, 0.22, 0]), 2.0 + random() * 0.5, 6, random, 0.28);
 			b.tuft(s.middle, 1.5, 4, random, 0.25);
@@ -367,7 +412,10 @@ function maple(seed: number, variant: 0 | 1): Model {
 		const segs = trunk.points.length - 1;
 		const idx = Math.min(segs - 1, Math.floor(frac * segs));
 		const local = frac * segs - idx;
-		const anchor = add(scale(trunk.points[idx]!, 1 - local), scale(trunk.points[idx + 1]!, local));
+		const anchor = add(
+			scale(trunk.points[idx]!, 1 - local),
+			scale(trunk.points[idx + 1]!, local),
+		);
 		const arms = t === 0 ? 2 : 3;
 		for (let i = 0; i < arms; i++) {
 			const turn = (i / arms) * Math.PI * 2 + t * 0.9 + random() * 0.5;
@@ -383,11 +431,15 @@ function maple(seed: number, variant: 0 | 1): Model {
 				0.04,
 				2,
 			);
-			const twig = add(p.end, scale(heading(turn + (random() - 0.5) * 1.1, 0.12), 0.72));
+			const twig = add(
+				p.end,
+				scale(heading(turn + (random() - 0.5) * 1.1, 0.12), 0.72),
+			);
 			b.tube(p.end, twig, 0.026, 0.01, 3);
 			// Layered foliage with modest tilt so momiji stays rich from side views.
 			b.tuft(add(p.end, [0, 0.2, 0]), 1.9 + random() * 0.4, 5, random, 0.34);
-			if (random() < 0.75) b.tuft(add(p.middle, [0, 0.15, 0]), 1.5, 3, random, 0.34);
+			if (random() < 0.75)
+				b.tuft(add(p.middle, [0, 0.15, 0]), 1.5, 3, random, 0.34);
 		}
 	}
 	b.tuft(add(trunk.end, [0, 0.55, 0]), 2.0, 5, random, 0.3);
@@ -402,8 +454,11 @@ function birch(seed: number, variant: 0 | 1): Model {
 	for (let s = 0; s < stems; s++) {
 		const leanAng = (s / stems) * Math.PI * 2 + random() * 0.8;
 		const lean = stems === 1 ? 0.05 : 0.14 + random() * 0.08;
-		const base: V = stems === 1 ? [0, 0, 0] : [Math.cos(leanAng) * 0.22, 0, Math.sin(leanAng) * 0.22];
-		const height = (stems === 1 ? 10.6 : 8.8 + random() * 2.1);
+		const base: V =
+			stems === 1
+				? [0, 0, 0]
+				: [Math.cos(leanAng) * 0.22, 0, Math.sin(leanAng) * 0.22];
+		const height = stems === 1 ? 10.6 : 8.8 + random() * 2.1;
 		b.rootFlare(base, [base[0], 0.55, base[2]], 0.18, 0.15, 6);
 		const trunk = b.limb(
 			[base[0], 0.5, base[2]],
@@ -419,7 +474,10 @@ function birch(seed: number, variant: 0 | 1): Model {
 		const nodes = stems === 1 ? 5 : 4;
 		for (let i = 0; i < nodes; i++) {
 			const frac = 0.34 + (i / nodes) * 0.58;
-			const ptIdx = Math.min(trunk.points.length - 2, Math.floor(frac * (trunk.points.length - 1)));
+			const ptIdx = Math.min(
+				trunk.points.length - 2,
+				Math.floor(frac * (trunk.points.length - 1)),
+			);
 			const p0 = trunk.points[ptIdx]!;
 			const p1 = trunk.points[ptIdx + 1]!;
 			const local = frac * (trunk.points.length - 1) - ptIdx;
@@ -439,7 +497,13 @@ function birch(seed: number, variant: 0 | 1): Model {
 					0.16,
 					2,
 				);
-				b.tuft(add(br.end, [0, -0.05, 0]), 1.45 + random() * 0.35, 4, random, 0.12);
+				b.tuft(
+					add(br.end, [0, -0.05, 0]),
+					1.45 + random() * 0.35,
+					4,
+					random,
+					0.12,
+				);
 			}
 		}
 		b.tuft(add(trunk.end, [0, 0.15, 0]), 1.45, 4, random, 0.08);
@@ -453,8 +517,24 @@ function ginkgo(seed: number, variant: 0 | 1): Model {
 	const b = createTreeBuilder(Tree.ginkgo);
 	const avenue = variant === 1;
 	const tall = avenue ? 10.6 : 12.2;
-	b.rootFlare([0, 0, 0], [0, 0.65, 0], avenue ? 0.25 : 0.31, avenue ? 0.21 : 0.26, 7);
-	const trunk = b.limb([0, 0.6, 0], [0, 1, 0], tall - 0.6, avenue ? 0.21 : 0.26, 0.05, 6, random, -0.01, 4);
+	b.rootFlare(
+		[0, 0, 0],
+		[0, 0.65, 0],
+		avenue ? 0.25 : 0.31,
+		avenue ? 0.21 : 0.26,
+		7,
+	);
+	const trunk = b.limb(
+		[0, 0.6, 0],
+		[0, 1, 0],
+		tall - 0.6,
+		avenue ? 0.21 : 0.26,
+		0.05,
+		6,
+		random,
+		-0.01,
+		4,
+	);
 	const levels = avenue ? 5 : 6;
 	for (let l = 0; l < levels; l++) {
 		const share = l / (levels - 1);
@@ -474,7 +554,13 @@ function ginkgo(seed: number, variant: 0 | 1): Model {
 				-0.02,
 				2,
 			);
-			b.tuft(add(br.end, [0, 0.25, 0]), 1.65 + (1 - share) * 0.45, 5, random, 0.2);
+			b.tuft(
+				add(br.end, [0, 0.25, 0]),
+				1.65 + (1 - share) * 0.45,
+				5,
+				random,
+				0.2,
+			);
 			if (l < 3) b.tuft(add(br.middle, [0, 0.25, 0]), 1.35, 3, random, 0.2);
 		}
 	}

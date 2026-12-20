@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import type { Notice } from "../../../api/domains/dialogue/contracts";
-import type { AppDialogue, RecordObservedResult } from "../../contracts";
+import type { AppDialogue } from "../../contracts";
 import type { CancellablePlanningInference } from "../../../api/domains/inference";
 import type {
 	AdapterResult,
@@ -49,7 +49,6 @@ export type ChessPorts = {
 	inference?: CancellablePlanningInference;
 	/** The conversation's notice input, once the dialogue exists (absent: nothing is told). */
 	dialogue?: () => AppDialogue | undefined;
-	recordObservedResult?: RecordObservedResult;
 };
 
 const chessOutcomes = {
@@ -65,7 +64,7 @@ const chessDrawReasons = {
 	repetition: "同一局面3回",
 } as const;
 
-/** Memory's source of finished chess games (the namespace of their evidence). */
+/** Legacy source of finished chess games (the namespace of their evidence). */
 export const CHESS_RESULT_SOURCE = "chess";
 
 function formatChessOutcome(finished: ChessFinishedGame): string {
@@ -83,19 +82,6 @@ function formatChessOutcome(finished: ChessFinishedGame): string {
  * moves are chosen by a job (`chess-opponent.ts`) and told when placed.
  */
 export function createChessAdapter(ports: ChessPorts = {}): DomainAdapter {
-	let outcomeConversationId: string | undefined;
-	const withOutcomeConversation = <T>(
-		conversationId: string | undefined,
-		fn: () => T,
-	): T => {
-		const previous = outcomeConversationId;
-		outcomeConversationId = conversationId;
-		try {
-			return fn();
-		} finally {
-			outcomeConversationId = previous;
-		}
-	};
 	function screenOf(conversationId: string) {
 		const screen = ports.dialogue?.()?.screenOf(conversationId);
 		return screen?.artifactRevisionId === artifactRevisionId &&
@@ -103,30 +89,7 @@ export function createChessAdapter(ports: ChessPorts = {}): DomainAdapter {
 			? screen
 			: undefined;
 	}
-	const chess =
-		ports.chess ??
-		createChess({
-			recordResultInTransaction(db, finished) {
-				ports.recordObservedResult?.(db, {
-					source: CHESS_RESULT_SOURCE,
-					id: String(finished.revision),
-					ordinal: finished.revision,
-					text: formatChessOutcome(finished),
-				});
-				if (!outcomeConversationId) return;
-				const screen = screenOf(outcomeConversationId);
-				if (!screen) return;
-				ports
-					.dialogue?.()
-					?.recordScreenOutcomeInTransaction?.(
-						db,
-						outcomeConversationId,
-						screen,
-						"チェス",
-						formatChessOutcome(finished),
-					);
-			},
-		});
+	const chess = ports.chess ?? createChess();
 	// The newest chess notice of each conversation: a newer one withdraws it while it has not started.
 	const lastNotice = new Map<string, string>();
 	const opponent =
@@ -137,7 +100,6 @@ export function createChessAdapter(ports: ChessPorts = {}): DomainAdapter {
 					queue: ports.queue,
 					inference: ports.inference,
 					screenOf,
-					withOutcomeConversation,
 					notifyInTransaction: () => {
 						const dialogue = ports.dialogue?.();
 						return dialogue && dialogue.notifyInTransaction.bind(dialogue);
@@ -189,9 +151,7 @@ export function createChessAdapter(ports: ChessPorts = {}): DomainAdapter {
 	) {
 		switch (operationName) {
 			case "chess.move":
-				return withOutcomeConversation(conversationId, () =>
-					chess.moveInTransaction(db, requestId, input),
-				);
+				return chess.moveInTransaction(db, requestId, input);
 			case "chess.start":
 				// No job can ask the conversation for its moves here: no game against it starts.
 				return chess.startInTransaction(
@@ -295,6 +255,10 @@ export function createChessAdapter(ports: ChessPorts = {}): DomainAdapter {
 		conversationScreen: {
 			instantOperations: new Set(["chess.play", "chess.board"]),
 			memory: "history_only",
+			latestResultInTransaction(db) {
+				const result = chess.latestResultInTransaction(db);
+				return result ? formatChessOutcome(result) : null;
+			},
 		},
 		screenFactsInTransaction: (db, screen) =>
 			chess.conversationFactsInTransaction(db, screen),
@@ -321,12 +285,10 @@ export function createChessAdapter(ports: ChessPorts = {}): DomainAdapter {
 						return { ok: false, code: "invalid_chess_input" };
 					const answer = await store.write((db) => {
 						assertCurrent(db);
-						return withOutcomeConversation(context?.conversationId, () =>
-							chess.playInTransaction(
-								db,
-								`conversation:${crypto.randomUUID()}`,
-								parsed.data,
-							),
+						return chess.playInTransaction(
+							db,
+							`conversation:${crypto.randomUUID()}`,
+							parsed.data,
 						);
 					});
 					return { ok: true, answer };

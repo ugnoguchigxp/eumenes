@@ -10,7 +10,7 @@ import {
 	describeChessAdapter,
 } from "./chess/application/chess-adapter";
 import { migrations as chessMigrations } from "./chess/domain";
-import type { AppDialogue, RecordObservedResult } from "./contracts";
+import type { AppDialogue } from "./contracts";
 import {
 	createDropDuelAdapter,
 	describeDropDuelAdapter,
@@ -25,7 +25,7 @@ import {
 } from "./othello/application/othello-adapter";
 import { migrations as othelloMigrations } from "./othello/domain";
 
-export type { AppDialogue, RecordObservedResult } from "./contracts";
+export type { AppDialogue } from "./contracts";
 
 /**
  * The apps on Eumenes, as the host's server sees them. The host names no app: it takes the apps' migrations,
@@ -51,7 +51,7 @@ export const appAdapterDescriptions: Array<
 	{ ref: DROP_DUEL_ADAPTER_REF, describe: describeDropDuelAdapter },
 ];
 
-/** The sources of results memory keeps from the apps' screens, with the label their evidence is shown under. */
+/** Legacy game evidence, for identifying old automatically recorded results. */
 export const appObservedSources: ObservedSources = new Map([
 	[OTHELLO_RESULT_SOURCE, "オセロの終局結果"],
 	[CHESS_RESULT_SOURCE, "チェスの終局結果"],
@@ -61,7 +61,6 @@ export const appObservedSources: ObservedSources = new Map([
 export type AppHostPorts = {
 	/** The conversation's notice input, once the dialogue exists (absent: nothing is told). */
 	dialogue?: () => AppDialogue | undefined;
-	recordObservedResult?: RecordObservedResult;
 };
 type AppPorts = AppHostPorts & {
 	/** The writer, queue and inference the conversation's own moves use (absent: only the search AIs play). */

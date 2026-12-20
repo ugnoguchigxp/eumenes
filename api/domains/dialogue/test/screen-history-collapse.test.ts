@@ -96,7 +96,7 @@ test("collapseClosedScreenUtterances keeps active sessions intact and collapses 
 	expect(collapsed[1]).toMatchObject({
 		seq: 3,
 		speaker: "agent",
-		text: "（画面「オセロ」で対局した。オセロの対局結果 利用者の勝ち（利用者 40石、相手 24石））",
+		text: "【終了した画面の記録】",
 		messageId: "m3",
 		toolCalls: [],
 		collapsedMessageIds: ["m2", "m3"],
@@ -107,23 +107,22 @@ test("collapseClosedScreenUtterances keeps active sessions intact and collapses 
 	// Re-collapsing is idempotent.
 	expect(collapseClosedScreenUtterances(collapsed, active)).toEqual(collapsed);
 
-	// Once the active session also closes, both sessions are collapsed independently and mechanical summary drops tool calls.
+	// A succession of closed games is one neutral boundary, never a replay of their outcomes.
 	const allClosed = collapseClosedScreenUtterances(utterances);
-	expect(allClosed).toHaveLength(3);
-	expect(allClosed[1]!.text).toBe(
-		"（画面「オセロ」で対局した。オセロの対局結果 利用者の勝ち（利用者 40石、相手 24石））",
-	);
-	expect(allClosed[2]!.text).toBe("（画面「オセロ」で対局した）");
+	expect(allClosed).toHaveLength(2);
+	expect(allClosed[1]!.text).toBe("【終了した画面の記録】");
+	expect(allClosed[1]!.screenScope?.outcomes).toBeUndefined();
+	expect(allClosed[1]!.collapsedMessageIds).toEqual(["m2", "m3", "m4", "m5"]);
 	const summary = buildMechanicalSummary(null, allClosed);
-	expect(summary).toContain(
-		"（画面「オセロ」で対局した。オセロの対局結果 利用者の勝ち（利用者 40石、相手 24石））",
-	);
+	expect(summary).not.toContain("オセロ");
+	expect(summary).not.toContain("40石");
+	expect(summary).not.toContain("終了した画面");
 	expect(summary).not.toContain("d3に置いて");
 	expect(summary).not.toContain("オセロの盤面");
 	expect(summary).not.toContain("othello_play");
 });
 
-test("summaryMaterial tracks all collapsed messageIds and respects forgotten sources", () => {
+test("neither forgotten utterances nor old outcome-only rows can enter compaction", () => {
 	const revoked = new Set(["m2", "m3"]);
 	const deps = {
 		memory: {
@@ -180,8 +179,6 @@ test("summaryMaterial tracks all collapsed messageIds and respects forgotten sou
 	];
 	const collapsed = collapseClosedScreenUtterances(closedUtterances);
 	const material = summaryMaterial(deps, {} as never, "main", null, collapsed);
-	// Forgotten session without outcomes is dropped; synthetic outcome-only session is retained.
-	expect(material.dropped).toHaveLength(1);
-	expect(material.dropped[0]!.text).toContain("ステイルメイト");
+	expect(material.dropped).toHaveLength(0);
 	expect(material.sourceRefs).toEqual([]);
 });

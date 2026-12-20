@@ -79,11 +79,11 @@ export function createLand(route: Route) {
 	const seed = route.seed;
 	/** 1 by the sea, 0 inland: only in the sea's own stretches of the line (see route.ts). */
 	function sea(x: number) {
-		return landscapeAt(seed, x).sea;
+		return landscapeAt(seed, x, route.landscape).sea;
 	}
 	function along(x: number): Landscape {
 		const urban = route.urbanity(x);
-		const relief = reliefAt(seed, x);
+		const relief = reliefAt(seed, x, route.landscape);
 		const wild = noise(seed + 26, x / 500);
 		return {
 			urban,

@@ -29,8 +29,8 @@ export const far: Ring = {
 	length: 3000,
 	from: -1560,
 	to: -9000,
-	columns: 41,
-	rows: 41,
+	columns: 65,
+	rows: 55,
 	bunch: 1.25,
 };
 

@@ -71,6 +71,11 @@ if(m.method==="turn/start"){out({id:m.id,result:{turn:{id:"u"}}});out({method:"i
 			);
 		expect((await read()).some((m) => m.method === "thread/start")).toBe(false);
 		const image = (await inputImages())[1]!;
+		const webp = {
+			...image,
+			mime: "image/webp" as const,
+			bytes: await sharp(image.bytes).webp().toBuffer(),
+		};
 		const result = await createCloudAgents(
 			{ PATH: "" },
 			{ codexHost: host },
@@ -81,7 +86,7 @@ if(m.method==="turn/start"){out({id:m.id,result:{turn:{id:"u"}}});out({method:"i
 			credential: null,
 			messages: [
 				{ role: "system", content: "instructions" },
-				{ role: "user", content: "", images: [image, image] },
+				{ role: "user", content: "", images: [image, webp] },
 			],
 			signal: AbortSignal.timeout(5000),
 			outputSchema: { type: "object" },
@@ -97,6 +102,9 @@ if(m.method==="turn/start"){out({id:m.id,result:{turn:{id:"u"}}});out({method:"i
 		expect(sent.input[0].text).not.toContain("base64");
 		expect(sent.input[1].url).toBe(
 			`data:image/png;base64,${Buffer.from(image.bytes).toString("base64")}`,
+		);
+		expect(sent.input[2].url).toBe(
+			`data:image/webp;base64,${webp.bytes.toString("base64")}`,
 		);
 		expect(sent.outputSchema).toEqual({ type: "object" });
 		for (const [modalities, code] of [

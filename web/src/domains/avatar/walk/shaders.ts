@@ -34,24 +34,30 @@ float shadowIgn(vec2 p) {
 /** 4-tap rotated Poisson PCF shadow test, spatial-only angle for reduced-motion determinism. */
 float shadowAt(vec3 worldPos, vec3 n) {
 	if (uShadowStrength <= 0.01) return 0.0;
-	vec4 sp = uShadowMatrix * vec4(worldPos + n * 0.08, 1.0);
+	float ndl = max(dot(n, uSunDir), 0.0);
+	float nOff = 0.04 + 0.05 * (1.0 - ndl);
+	vec4 sp = uShadowMatrix * vec4(worldPos + n * nOff, 1.0);
 	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
 	if (sc.z >= 1.0 || sc.z <= 0.0) return 0.0;
 	float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
 	float fade = smoothstep(0.0, 0.06, edge);
 	if (fade <= 0.0) return 0.0;
-	float bias = max(0.0008, 0.0022 * (1.0 - max(dot(n, uSunDir), 0.0)));
+	float bias = max(0.0007, 0.002 * (1.0 - ndl));
 	float ang = shadowIgn(gl_FragCoord.xy) * 6.2831853;
 	float ca = cos(ang);
 	float sa = sin(ang);
 	mat2 rot = mat2(ca, -sa, sa, ca);
-	const float r = 1.35 / 1024.0;
+	float dist = length(cameraPosition - worldPos);
+	float r = mix(1.15, 1.8, smoothstep(10.0, 55.0, dist)) / 1024.0;
 	float occ = 0.0;
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.24,  0.66) * r).r + bias, sc.z);
 	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.41,  0.54) * r).r + bias, sc.z);
 	return occ * 0.25 * fade;
+}
+float sunLit(vec3 worldPos, vec3 n) {
+	return 1.0 - shadowAt(worldPos, n) * uShadowStrength * 0.78;
 }
 /** Perturbs surface normal from a procedural scalar height field using screen-space derivatives. */
 vec3 reliefNormal(vec3 n, vec3 dpdx, vec3 dpdy, float dhx, float dhy, float strength) {
@@ -68,13 +74,6 @@ vec3 lit(vec3 n, vec3 worldPos) {
 	float occ = shadowAt(worldPos, n);
 	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
 	return ambient + uSunColour * sun * (1.0 - occ * uShadowStrength * 0.78);
-}
-/** Aerial perspective with subtle Mie-like forward scatter toward the sun. */
-vec3 sunFogged(vec3 colour, float dist, vec3 view) {
-	vec3 base = fogged(colour, dist);
-	float haze = 1.0 - exp(-pow(dist / uFogDistance, 1.15));
-	float glow = pow(max(dot(-view, uSunDir), 0.0), 6.0) * uSunStrength * (1.0 - uCloud * 0.75) * 0.14;
-	return base + uSunColour * glow * clamp(haze, 0.0, 1.0);
 }
 `;
 
@@ -116,7 +115,23 @@ varying vec2 vPlace;
 /** The woods seen from above, far off: evergreen and broadleaf in patches, bare in winter. */
 vec3 woods(vec2 p) {
 	float broad = smoothstep(0.35, 0.65, noise2(p / 90.0));
-	vec3 leaves = broadleaf(floor(p.x / 13.0) + floor(p.y / 13.0) * 31.0);
+	// Each crown its own colour (in autumn): the nearest of points scattered about, so the crowns
+	// are round patches and not squares.
+	vec2 c = p / 11.0;
+	vec2 i = floor(c);
+	float best = 9.0;
+	float crown = 0.0;
+	for (int a = -1; a <= 1; a++)
+		for (int b = -1; b <= 1; b++) {
+			vec2 cell = i + vec2(float(a), float(b));
+			vec2 at = cell + vec2(hash(vec3(cell, 41.0)), hash(vec3(cell, 43.0)));
+			float d = dot(c - at, c - at);
+			if (d < best) {
+				best = d;
+				crown = cell.x + cell.y * 31.0;
+			}
+		}
+	vec3 leaves = broadleaf(crown);
 	return mix(uEvergreen, leaves, broad);
 }
 /** Rock seen on a plane: rc across it, h up it (the height, or a second way across on the flat). */
@@ -195,8 +210,8 @@ void main() {
 	colour = mix(colour, rock, steep);
 	float cutting = smoothstep(0.6, 1.6, cut) * (1.0 - smoothstep(14.0, 26.0, road)) * smoothstep(0.25, 0.45, slope);
 	if (cutting > 0.0) {
-		vec2 lot = floor(p / 70.0);
-		float sprayed = step(0.55, hash(vec3(lot, 31.0)));
+		// Sprayed or grassed by stretches, with rounded edges, not by squares of the map.
+		float sprayed = smoothstep(0.54, 0.58, noise2(p / 80.0 + 13.0));
 		// Most cuttings are grassed over, the earth showing through in thin places.
 		vec3 earth = vec3(0.5, 0.45, 0.38) * (0.8 + 0.3 * fine);
 		vec3 grassed = mix(grass * 0.95, earth, 0.35 * smoothstep(0.55, 0.8, fbm2(p / 4.0 + h / 3.0)));
@@ -313,10 +328,11 @@ void main() {
 	r.y = abs(r.y);
 	float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(view, n), 0.0), 5.0);
 	vec3 light = uSkyAmbient + uSunColour * uSunStrength * max(uSunDir.y, 0.0);
-	vec3 deep = mix(vec3(0.12, 0.2, 0.24), vec3(0.2, 0.3, 0.3), smoothstep(30.0, 2.0, vDepth)) * light;
+	float sunVis = distance < 85.0 ? sunLit(vWorld, vec3(0.0, 1.0, 0.0)) : 1.0;
+	vec3 deep = mix(vec3(0.12, 0.2, 0.24), vec3(0.2, 0.3, 0.3), smoothstep(30.0, 2.0, vDepth)) * (uSkyAmbient + uSunColour * uSunStrength * max(uSunDir.y, 0.0) * sunVis);
 	vec3 colour = mix(deep, skyAt(r), clamp(fresnel + 0.25, 0.0, 1.0));
 	float glint = pow(max(dot(r, uSunDir), 0.0), 240.0) * 3.0 + pow(max(dot(r, uSunDir), 0.0), 20.0) * 0.12;
-	colour += uSunColour * min(glint * uSunStrength, 0.5) * (1.0 - uCloud * 0.85);
+	colour += uSunColour * min(glint * uSunStrength, 0.5) * (1.0 - uCloud * 0.85) * sunVis;
 	vec3 bottom = vec3(0.6, 0.57, 0.48) * light;
 	colour = mix(bottom, colour, smoothstep(0.0, 1.6, vDepth));
 	// Surf: lines of foam that run in to the shore and fade.
@@ -368,20 +384,30 @@ varying vec4 vEdge;
 float band(float x, float from, float to, float blur) {
 	return smoothstep(from - blur, from + blur, x) * (1.0 - smoothstep(to - blur, to + blur, x));
 }
-/** A grid's joints along (s) and across (u): 1 on a joint, fading where they get too fine to see. */
+/** Exact box-filtered coverage of periodic joints (width on each side of joint center): zero moiré at any grazing angle. */
 float joints(float s, float period, float width, float ds) {
-	float f = abs(fract(s / period + 0.5) - 0.5) * period;
-	return (1.0 - smoothstep(width - ds, width + ds, f)) * (1.0 - smoothstep(period * 0.15, period * 0.4, ds));
+	float duty = clamp((width * 2.0) / period, 0.0, 1.0);
+	float fw = max(ds / period, 1e-4);
+	float x = s / period + 0.5 * duty;
+	float a = x - 0.5 * fw;
+	float b = x + 0.5 * fw;
+	float ia = floor(a) * duty + min(fract(a), duty);
+	float ib = floor(b) * duty + min(fract(b), duty);
+	return clamp((ib - ia) / fw, 0.0, 1.0);
 }
-/** Stones in their binder at \`scale\` a metre: the stone's own shade, and 0 in the binder between. */
-vec2 stones(vec2 q, float scale) {
+/** Stones in their binder at \`scale\` a metre: Nyquist-faded shade (x) and mask (y). */
+vec2 stones(vec2 q, float scale, float pixel) {
+	float vis = 1.0 - smoothstep(0.14, 0.34, pixel * scale);
+	if (vis <= 0.001) return vec2(0.5, 0.0);
 	vec2 g = q * scale;
 	vec2 cell = floor(g);
 	vec2 f = fract(g) - 0.5;
 	vec2 jitter = vec2(hash(vec3(cell, 11.0)), hash(vec3(cell, 12.0))) - 0.5;
-	float r = length(f - jitter * 0.35);
+	float r = length(f - jitter * 0.45);
 	float size = 0.3 + 0.16 * hash(vec3(cell, 13.0));
-	return vec2(hash(vec3(cell, 14.0)), 1.0 - smoothstep(size - 0.08, size, r));
+	float edge = max(0.08, pixel * scale * 0.85);
+	float mask = 1.0 - smoothstep(size - edge, size + edge * 0.25, r);
+	return vec2(mix(0.5, hash(vec3(cell, 14.0)), vis), mask * vis);
 }
 void main() {
 	vec3 n = normalize(vNormal);
@@ -415,14 +441,19 @@ void main() {
 		// Stretches laid at different times: faded pale with age, or still dark.
 		float age = smoothstep(0.25, 0.75, noise2(vec2(s / 380.0, 1.7)));
 		vec3 binder = mix(vec3(0.21, 0.21, 0.22), vec3(0.3, 0.3, 0.3), age);
-		vec2 big = stones(p, 70.0);
-		vec2 small = stones(p + 0.37, 160.0);
-		vec3 stone = mix(vec3(0.34, 0.33, 0.32), vec3(0.6, 0.59, 0.57), big.x) * mix(0.75, 1.0, age);
-		vec3 grains = mix(binder, stone, big.y * 0.85 * fine);
-		grains = mix(grains, mix(binder, stone * 0.9, 0.6), small.y * 0.5 * fine);
-		// Further off the stones blur into one grey; the surface's own mottling stays.
-		vec3 even = mix(binder, stone, 0.38);
-		colour = mix(even, grains, fine) * (0.9 + 0.1 * fbm2(p / 2.2) + 0.08 * (noise2(p * 3.1) - 0.5) * middling);
+		mat2 rotA = mat2(0.8, -0.6, 0.6, 0.8);
+		mat2 rotB = mat2(0.45, 0.89, -0.89, 0.45);
+		vec2 big = stones(rotA * p, 68.0, pixel);
+		vec2 small = stones(rotB * (p + 0.37), 145.0, pixel);
+		float ageTint = mix(0.75, 1.0, age);
+		vec3 stoneAvg = vec3(0.47, 0.46, 0.445) * ageTint;
+		vec3 stone = mix(vec3(0.34, 0.33, 0.32), vec3(0.6, 0.59, 0.57), big.x) * ageTint;
+		vec3 grains = mix(binder, stone, big.y * 0.85);
+		grains = mix(grains, mix(binder, stoneAvg * 0.9, 0.6), small.y * 0.5);
+		// Mean stone colour stays strictly free of cellular grid hash so distant asphalt never moirés.
+		vec3 even = mix(binder, stoneAvg, 0.38);
+		float midGrain = (noise2(p * 11.0) - 0.5) * 0.09 * (1.0 - smoothstep(0.018, 0.055, pixel));
+		colour = mix(even, grains, fine) * (0.9 + 0.1 * fbm2(p / 2.2) + 0.08 * (noise2(p * 3.1) - 0.5) * middling + midGrain);
 		// Mended patches: newer, darker asphalt with sealed edges, here and there.
 		vec2 lot = floor(vec2(s / 7.0, (u + 6.0) / 2.6));
 		float patchy = step(0.88, hash(vec3(lot, 5.0)));
@@ -440,7 +471,6 @@ void main() {
 		colour = mix(colour, colour * 0.45, crackLine * fine * age);
 		gloss += sealed * 0.4;
 		relief -= crackLine * 0.14 * fine * age;
-		relief += (big.y - 0.5) * 0.045 * fine;
 		// The tyres' tracks in each lane: darker and polished, the oil drips between them.
 		float lane = abs(u);
 		tracks = band(abs(lane - 1.48), 0.48, 1.02, du);
@@ -463,12 +493,14 @@ void main() {
 		// The gutters' concrete aprons, sand gathered against the kerb, joints every 2 m; on the
 		// pavement's side a grate every 20 m.
 		colour = vec3(0.55, 0.54, 0.51) * (0.88 + 0.12 * fbm2(p * 2.0) + 0.06 * (noise2(p * 20.0) - 0.5) * fine);
-		colour *= 1.0 - 0.25 * joints(s, 2.0, 0.006, ds);
-		relief -= joints(s, 2.0, 0.006, ds) * 0.12;
+		float gutterJoint = joints(s, 2.0, 0.006, ds);
+		float gutterVis = 1.0 - smoothstep(0.16, 0.4, ds / 2.0);
+		colour *= 1.0 - 0.25 * gutterJoint;
+		relief -= gutterJoint * 0.12 * gutterVis;
 		float sand = smoothstep(${HALF.toFixed(2)} + 0.12, ${HALF.toFixed(2)} + 0.3, abs(u));
 		colour = mix(colour, vec3(0.5, 0.47, 0.41), sand * 0.45 * noise2(p * 3.0));
 		float grate = step(0.0, u) * band(fract(s / 20.0) * 20.0, 0.0, 0.6, ds) * band(abs(u), ${(HALF + 0.03).toFixed(2)}, ${(HALF + 0.27).toFixed(2)}, du);
-		float slots = step(0.5, fract(s * 25.0)) * middling;
+		float slots = joints(s, 0.04, 0.01, ds);
 		colour = mix(colour, mix(vec3(0.22, 0.22, 0.23), vec3(0.04), slots), grate);
 		gloss += grate * 0.3;
 	} else if (part < 2.5) {
@@ -484,12 +516,16 @@ void main() {
 		float course = floor((u - ${(HALF + APRON).toFixed(2)}) / 0.1);
 		float brick = floor((s + 0.1 * mod(course, 2.0)) / 0.2);
 		float own = hash(vec3(course, brick, 21.0));
-		vec3 laid = stone * (0.86 + 0.2 * own);
-		float gap = max(joints(u - ${(HALF + APRON).toFixed(2)}, 0.1, 0.004, du), joints(s + 0.1 * mod(course, 2.0), 0.2, 0.004, ds));
+		float brickVis = (1.0 - smoothstep(0.16, 0.4, du / 0.1)) * (1.0 - smoothstep(0.16, 0.4, ds / 0.2));
+		float staggerVis = 1.0 - smoothstep(0.16, 0.36, du / 0.1);
+		vec3 laid = stone * mix(0.96, 0.86 + 0.2 * own, brickVis);
+		float uJoint = joints(u - ${(HALF + APRON).toFixed(2)}, 0.1, 0.004, du);
+		float sJoint = mix(joints(s, 0.2, 0.004, ds), joints(s + 0.1 * mod(course, 2.0), 0.2, 0.004, ds), staggerVis);
+		float gap = 1.0 - (1.0 - uJoint) * (1.0 - sJoint);
 		laid = mix(laid, mix(vec3(0.25, 0.25, 0.23), uLeaf * 0.5, 0.35), gap * 0.8);
-		relief -= gap * 0.12 * blocks;
-		vec2 grit = stones(p, 120.0);
-		vec3 fineAsphalt = mix(vec3(0.31, 0.31, 0.31), vec3(0.5, 0.49, 0.47), grit.y * 0.6 * fine) * (0.92 + 0.12 * fbm2(p / 1.6));
+		relief -= gap * 0.12 * blocks * brickVis;
+		vec2 grit = stones(mat2(0.8, -0.6, 0.6, 0.8) * p, 120.0, pixel);
+		vec3 fineAsphalt = mix(vec3(0.31, 0.31, 0.31), vec3(0.5, 0.49, 0.47), grit.y * 0.6) * (0.92 + 0.12 * fbm2(p / 1.6));
 		colour = mix(fineAsphalt, laid, blocks);
 		colour *= 0.94 + 0.08 * fbm2(p / 3.0);
 	} else if (part < 4.5 && (lidded < 0.5 || depth < 0.5)) {
@@ -502,45 +538,54 @@ void main() {
 		gloss += floorOf * (0.2 + 0.8 * uWet);
 	} else if (part > 4.5) {
 		// The lip: gravel and grit down to the verge.
-		vec2 grit = stones(p, 45.0);
-		colour = mix(vec3(0.42, 0.4, 0.36), vec3(0.58, 0.56, 0.52), grit.x * grit.y * fine + 0.3 * (1.0 - fine)) * (0.85 + 0.25 * noise2(p * 4.0));
+		vec2 grit = stones(mat2(0.8, -0.6, 0.6, 0.8) * p, 45.0, pixel);
+		colour = mix(vec3(0.42, 0.4, 0.36), vec3(0.58, 0.56, 0.52), mix(0.3, grit.x, grit.y)) * (0.85 + 0.25 * noise2(p * 4.0));
 	} else {
 		// The ditch's lids: concrete slabs of 60 cm with their lifting notches; every eighth a
 		// steel grate.
 		float slab = floor(s / 0.6);
 		float f = fract(s / 0.6) * 0.6;
-		colour = vec3(0.57, 0.56, 0.52) * (0.86 + 0.1 * fbm2(p * 2.5) + 0.08 * hash(vec3(slab, 2.0, 3.0)));
-		colour *= 1.0 - 0.45 * joints(s, 0.6, 0.006, ds);
-		relief -= joints(s, 0.6, 0.006, ds) * 0.14;
+		float slabVis = 1.0 - smoothstep(0.16, 0.4, ds / 0.6);
+		float slabJoint = joints(s, 0.6, 0.006, ds);
+		colour = vec3(0.57, 0.56, 0.52) * (0.86 + 0.1 * fbm2(p * 2.5) + mix(0.04, 0.08 * hash(vec3(slab, 2.0, 3.0)), slabVis));
+		colour *= 1.0 - 0.45 * slabJoint;
+		relief -= slabJoint * 0.14 * slabVis;
 		float notch = band(f, 0.27, 0.33, ds) * band(abs(abs(u) - ${(HALF + APRON + DITCH / 2).toFixed(2)}), 0.13, 0.17, du);
 		colour *= 1.0 - 0.6 * notch * middling;
 		float grate = step(7.5, mod(slab, 8.0));
-		float slots = step(0.55, fract(s * 30.0)) * middling;
+		float slots = joints(s, 0.0333, 0.0075, ds);
 		colour = mix(colour, mix(vec3(0.24, 0.24, 0.25), vec3(0.05), slots), grate);
 		gloss += grate * 0.3;
 	}
-	// Snow: patchy broken wheel tracks with a darkened glistening slush edge.
-	float snowNoise = fbm2(vec2(s * 0.32, u * 1.35));
-	float snowFine = noise2(vec2(s * 2.4, u * 3.8));
-	float cleared = smoothstep(0.28, 0.74, tracks * (0.72 + 0.52 * snowNoise) + (snowFine - 0.5) * 0.25);
-	float roadSnow = 1.0 - cleared * 0.92;
-	float slush = smoothstep(0.18, 0.55, cleared) * (1.0 - smoothstep(0.55, 0.92, cleared)) * uCover * (part < 0.5 ? 1.0 : 0.0);
-	float snowy = uCover * (part < 0.5 ? roadSnow * (0.86 + 0.14 * snowNoise) : 1.0) * smoothstep(0.3, 0.8, n.y);
+	// Snow: organic patchy wheel ruts warped by multi-scale noise with glistening slush edges.
+	float rutDist = abs(abs(abs(u) - 1.48) - 0.75);
+	float snowNoise = fbm2(vec2(s * 0.22, u * 0.95));
+	float snowPatch = fbm2(vec2(s * 0.08 + 4.3, u * 0.35 + 1.7));
+	float snowFine = noise2(vec2(s * 2.1, u * 3.2));
+	float rutWarp = rutDist + (snowNoise - 0.5) * 0.28;
+	float rutSoft = exp(-pow(max(rutWarp, 0.0) / 0.36, 2.0));
+	float cleared = smoothstep(0.28, 0.78, rutSoft * (0.45 + 0.95 * snowNoise) + (snowPatch - 0.48) * 0.42 + (snowFine - 0.5) * 0.18);
+	float roadSnow = 1.0 - cleared * 0.88;
+	float slush = smoothstep(0.16, 0.52, cleared) * (1.0 - smoothstep(0.52, 0.9, cleared)) * uCover * (part < 0.5 ? 1.0 : 0.0);
+	float snowy = uCover * (part < 0.5 ? roadSnow * (0.88 + 0.12 * snowNoise) : 1.0) * smoothstep(0.3, 0.8, n.y);
 	colour = mix(colour, vec3(0.86, 0.87, 0.9), clamp(snowy, 0.0, 1.0));
 	colour *= 1.0 - 0.28 * slush;
 	colour *= 1.0 - 0.32 * uWet * (1.0 - snowy);
 	float bumpFade = 1.0 - smoothstep(8.0, 48.0, distance);
 	vec3 shadeN = reliefNormal(n, dpdx, dpdy, dFdx(relief), dFdy(relief), 0.35 * bumpFade * (1.0 - snowy * 0.7));
-	colour *= lit(shadeN, vWorld);
-	// The sun caught by a stone, a bead of paint, a polished track.
+	float sunVis = sunLit(vWorld, shadeN);
+	vec3 roadAmb = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5);
+	colour *= roadAmb + uSunColour * (max(dot(shadeN, uSunDir), 0.0) * uSunStrength * sunVis);
+	// The sun caught by a stone, a bead of paint, a polished track (occluded in shadow).
 	vec3 halfway = normalize(uSunDir + view);
-	float spark = step(0.985, hash(vec3(floor(p * 70.0), 9.0))) * fine * (part < 0.5 ? 1.0 : 0.3);
+	float sparkVis = 1.0 - smoothstep(0.14, 0.32, pixel * 68.0);
+	float spark = step(0.985, hash(vec3(floor((mat2(0.8, -0.6, 0.6, 0.8) * p) * 68.0), 9.0))) * sparkVis * (part < 0.5 ? 1.0 : 0.3);
 	float shine = pow(max(dot(shadeN, halfway), 0.0), 60.0) * (gloss * 0.4 + spark * 3.0);
-	colour += uSunColour * uSunStrength * shine * (1.0 - uCloud * 0.8) * (1.0 - snowy);
+	colour += uSunColour * uSunStrength * shine * sunVis * (1.0 - uCloud * 0.8) * (1.0 - snowy);
 	// Wet ground is a dark mirror for the sky, strongest looking along it, and in slush edges.
 	float wetBase = max(uWet, slush * 0.55);
 	float wetMirror = wetBase * (0.25 + 0.75 * pow(1.0 - max(dot(view, shadeN), 0.0), 4.0)) * (1.0 - snowy * 0.85) * step(0.5, n.y);
-	wetMirror *= (0.65 + 0.35 * smoothstep(0.4, 0.7, noise2(p / 2.0))) * (part < 0.5 ? 1.0 + 0.4 * tracks : 0.7);
+	wetMirror *= (0.65 + 0.35 * smoothstep(0.4, 0.7, noise2(p / 2.0))) * (part < 0.5 ? 1.0 + 0.4 * tracks : 0.7) * mix(0.55, 1.0, sunVis);
 	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.7, clamp(wetMirror * 0.55, 0.0, 0.8));
 	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
 }
@@ -580,13 +625,14 @@ void main() {
 	float distance = length(toEye);
 	vec3 view = toEye / distance;
 	if (dot(n, view) < 0.0) n = -n;
-	vec3 light = lit(n, vWorld);
+	float sunVis = sunLit(vWorld, n);
+	vec3 light = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5) + uSunColour * (max(dot(n, uSunDir), 0.0) * uSunStrength * sunVis);
 	vec3 colour = vColour * light;
 	float kind = floor(vKind + 0.5);
 	if (kind == 1.0) {
-		// Painted steel: a soft highlight and the sky along its face.
+		// Painted steel: a soft highlight (occluded in shadow) and the sky along its face.
 		vec3 h = normalize(uSunDir + view);
-		colour += uSunColour * uSunStrength * pow(max(dot(n, h), 0.0), 40.0) * 0.25;
+		colour += uSunColour * uSunStrength * pow(max(dot(n, h), 0.0), 40.0) * 0.25 * sunVis;
 		colour = mix(colour, skyAt(reflect(-view, n)) * 0.75, 0.12 * pow(1.0 - max(dot(view, n), 0.0), 2.0));
 	} else if (kind == 2.0) {
 		// A convex mirror: the sky and the ground round it, small and bent.

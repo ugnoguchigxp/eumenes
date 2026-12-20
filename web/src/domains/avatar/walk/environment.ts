@@ -2,7 +2,7 @@ import {
 	trainSeasons,
 	trainTimes,
 	trainWeathers,
-	type TrainChoice,
+	type SceneryChoice,
 } from "../train/environment";
 import type { WalkLand } from "./world";
 
@@ -20,7 +20,7 @@ export const walkSeasons = trainSeasons;
 export const walkWeathers = trainWeathers;
 export const walkPaces = ["walk", "jog", "bike"] as const;
 export type WalkPace = (typeof walkPaces)[number];
-export type WalkChoice = TrainChoice & { pace: WalkPace; land: WalkLand };
+export type WalkChoice = SceneryChoice & { pace: WalkPace; land: WalkLand };
 /** The device's time and season, fine weather, on foot, through any country. */
 export const defaultWalkChoice: WalkChoice = {
 	time: "auto",

@@ -177,7 +177,7 @@ export function createGenerationHandler(
 						// Saying nothing completes the run (the system allows it); it is kept countable.
 						if (
 							!generated.text.trim() &&
-							!generated.artifactOpen &&
+							!generated.artifactRequest &&
 							!generated.finishSilentReplyInTransaction
 						)
 							log.info("dialogue.no_answer", {
@@ -198,8 +198,8 @@ export function createGenerationHandler(
 								? {}
 								: { operationApplied: generated.operationApplied }),
 							...(generated.screenOnly ? { screenOnly: true } : {}),
-							...(generated.artifactOpen
-								? { artifactOpen: generated.artifactOpen }
+							...(generated.artifactRequest
+								? { artifactRequest: generated.artifactRequest }
 								: {}),
 							...(generated.replyError
 								? { replyError: generated.replyError }

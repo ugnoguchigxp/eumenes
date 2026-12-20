@@ -37,6 +37,7 @@ export const imagePolicy: ChatInput = {
 export function imageLarmFixture(
 	options: {
 		fits?: boolean;
+		webp?: boolean;
 		vision?: boolean;
 		maxBody?: number;
 		countError?: boolean;
@@ -65,6 +66,14 @@ export function imageLarmFixture(
 			options.vision === false ? ["llm"] : ["llm", "llm.vision"],
 		chatInput: {
 			...imagePolicy,
+			...(options.webp
+				? {
+						images: {
+							...imagePolicy.images,
+							mimeTypes: [...imagePolicy.images.mimeTypes, "image/webp"],
+						},
+					}
+				: {}),
 			maxRequestBytes: options.maxBody ?? imagePolicy.maxRequestBytes,
 		},
 	});

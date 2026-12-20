@@ -141,7 +141,7 @@ export function correctionHandler(
 					input.bytes,
 					input.timestamp,
 					signal,
-					limits.mimeTypes,
+					limits.mimeTypes.filter((mime) => mime !== "image/webp"),
 					Math.min(limits.maxBytes, requestImageBudget),
 				);
 			} catch (error) {

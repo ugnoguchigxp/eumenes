@@ -30,6 +30,9 @@ import type { ConversationHarness } from "./harness";
 import type { ResourceAccess, ResourceLedger } from "./resource-ledger";
 import type { ChatImage } from "../../inference";
 import type { ToolchainCard } from "../../capabilities";
+/** A host receipt does not imply the client has finished displaying a screen. */
+export const DISPLAY_RECEIPT =
+	"直前の操作: 画面の表示要求は送信済み。返事待ちではありません。";
 export const GENERATE_KIND = "dialogue.generate";
 /** One turn of a specialist session: the user talks to the toolchain's specialist directly. */
 export const SPECIALIST_KIND = "dialogue.specialist_turn";
@@ -89,7 +92,11 @@ export type RoutedInput = {
 	/** The agent's last words, for 「それ」「さっきの」 (cut to their head). */
 	previousReply: string | null;
 	/** Recent delivered lines from this conversation that can supply the scope of the work. */
-	workHistory?: { id: string; speaker: "user" | "agent"; text: string }[];
+	workHistory?: { id: string; beforeClose: boolean }[];
+	/** Title only, for resolving an explicit request to reopen the last closed screen. */
+	closedScreenTitle?: string;
+	/** A display request on the preceding reply, independent of the Web client's current view. */
+	displayRequested?: string;
 	/** The request the agent asked about when that question was the last thing said, shortly before. */
 	asked: { request: string } | null;
 	/** The resources `## State` names (`a<n>`): the only ones a choice may hand over with its request. */

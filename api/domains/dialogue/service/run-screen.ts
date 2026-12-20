@@ -9,6 +9,8 @@ import {
 import { runViewing } from "../repository";
 import type { DialogueDeps, GenerateInput } from "./context";
 
+export const CLOSED_SCREEN_RECORD = "【終了した画面の記録】";
+
 export type CollapsedUtterance = Utterance & {
 	collapsedMessageIds?: readonly string[];
 };
@@ -82,93 +84,55 @@ export function historyOnlyScreenScope(
 	};
 }
 
-const sessionKey = (
-	scope: Pick<UtteranceScreenScope, "artifactRevisionId" | "sessionId">,
-) => `${scope.artifactRevisionId}\0${scope.sessionId}`;
-
-/**
- * Collapses utterances belonging to closed history-only screen sessions into one summary line per session
- * (keeping only that a game was played and any finalized outcome). Active sessions stay completely intact.
- */
+/** A closed game is a boundary, never a turn to replay. Keep only the last screen identity
+ * for explicit requests, and the source ids for withdrawal. Active sessions remain intact. */
 export function collapseClosedScreenUtterances(
 	utterances: readonly Utterance[],
 	activeScreen?: Pick<ScreenObservation, "artifactRevisionId" | "sessionId">,
 ): CollapsedUtterance[] {
-	const groups = new Map<
-		string,
-		{
-			lastIndex: number;
-			last: Utterance;
-			outcomes: string[];
-			messageIds: string[];
-		}
-	>();
-	utterances.forEach((u, index) => {
-		const scope = u.screenScope;
-		if (!scope) return;
-		if (
-			activeScreen &&
-			scope.artifactRevisionId === activeScreen.artifactRevisionId &&
-			scope.sessionId === activeScreen.sessionId
-		)
-			return;
-		const key = sessionKey(scope);
-		const existing = groups.get(key) ?? {
-			lastIndex: index,
-			last: u,
-			outcomes: [],
-			messageIds: [],
-		};
-		existing.lastIndex = index;
-		existing.last = u;
-		for (const outcome of scope.outcomes ?? [])
-			if (!existing.outcomes.includes(outcome)) existing.outcomes.push(outcome);
-		const existingCollapsed = (u as CollapsedUtterance).collapsedMessageIds;
-		if (existingCollapsed) {
-			for (const id of existingCollapsed)
-				if (!existing.messageIds.includes(id)) existing.messageIds.push(id);
-		} else if (u.messageId && !existing.messageIds.includes(u.messageId)) {
-			existing.messageIds.push(u.messageId);
-		}
-		groups.set(key, existing);
-	});
-	if (!groups.size) return [...utterances];
 	const result: CollapsedUtterance[] = [];
-	utterances.forEach((u, index) => {
+	const pendingIds = new Set<string>();
+	let last: Utterance | undefined;
+	const flush = () => {
+		if (!last?.screenScope) return;
+		const { artifactRevisionId, sessionId, title } = last.screenScope;
+		const ids = [...pendingIds];
+		result.push({
+			conversationId: last.conversationId,
+			seq: last.seq,
+			speaker: "agent",
+			text: CLOSED_SCREEN_RECORD,
+			messageId: ids.at(-1) ?? null,
+			at: last.at,
+			toolCalls: [],
+			estimatedTokens: {
+				text: estimateTextTokens(CLOSED_SCREEN_RECORD),
+				tools: 0,
+			},
+			notice: null,
+			screenScope: { artifactRevisionId, sessionId, title },
+			collapsedMessageIds: ids,
+		});
+		last = undefined;
+		pendingIds.clear();
+	};
+	for (const u of utterances) {
 		const scope = u.screenScope;
 		if (
 			!scope ||
-			(activeScreen &&
-				scope.artifactRevisionId === activeScreen.artifactRevisionId &&
-				scope.sessionId === activeScreen.sessionId)
+			(activeScreen?.artifactRevisionId === scope.artifactRevisionId &&
+				activeScreen.sessionId === scope.sessionId)
 		) {
+			flush();
 			result.push(u);
-			return;
+			continue;
 		}
-		const group = groups.get(sessionKey(scope));
-		if (!group || group.lastIndex !== index) return;
-		const text = group.outcomes.length
-			? `（画面「${scope.title}」で対局した。${group.outcomes.join(" / ")}）`
-			: `（画面「${scope.title}」で対局した）`;
-		result.push({
-			conversationId: group.last.conversationId,
-			seq: group.last.seq,
-			speaker: "agent",
-			text,
-			messageId: group.messageIds.at(-1) ?? null,
-			at: group.last.at,
-			toolCalls: [],
-			estimatedTokens: { text: estimateTextTokens(text), tools: 0 },
-			notice: null,
-			screenScope: {
-				artifactRevisionId: scope.artifactRevisionId,
-				sessionId: scope.sessionId,
-				title: scope.title,
-				...(group.outcomes.length ? { outcomes: group.outcomes } : {}),
-			},
-			collapsedMessageIds: group.messageIds,
-		});
-	});
+		last = u;
+		const ids = (u as CollapsedUtterance).collapsedMessageIds;
+		if (ids) for (const id of ids) pendingIds.add(id);
+		else if (u.messageId) pendingIds.add(u.messageId);
+	}
+	flush();
 	return result;
 }
 

@@ -29,6 +29,15 @@ export const memoryReviewMigration: Migration = {
  );
  `,
 };
+// The previous output contract did not require comparing applicability. Reuse the
+// same pair keys so that existing display holds and explicit denials still apply.
+export const reviewApplicabilityMigration: Migration = {
+	id: "memory/0021-review-applicability",
+	after: ["memory/0020-review"],
+	sql: `UPDATE memory_review_pair SET relation=NULL, route=NULL, model=NULL
+ WHERE relation='equivalent';`,
+};
+
 type Cursor = {
 	position: number;
 	generation: string;

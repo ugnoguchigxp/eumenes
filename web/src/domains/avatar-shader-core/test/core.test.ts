@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
 	BoxGeometry,
+	BufferAttribute,
 	Group,
 	Mesh,
 	MeshBasicMaterial,
@@ -14,7 +15,7 @@ import {
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { expect, test, vi } from "vitest";
 import { buildDefaultFootShadow } from "../contracts";
-import { PBR_BLOCK } from "../glsl";
+import { FACE_BLUSH_GLSL, PBR_BLOCK } from "../glsl";
 import {
 	DEFAULT_AVATAR_SHADER_ID,
 	avatarPartDefine,
@@ -364,6 +365,59 @@ test("only the maid face gets a separate shader for under-eye shadow depth", () 
 	expect(renderer.render).toHaveBeenCalledTimes(1);
 	expect(face.onBeforeCompile).toBe(original);
 	shading.dispose();
+});
+
+test("the painted face carries its palest colour so stylized passes keep the blush faint", () => {
+	const scene = new Scene();
+	const face = new MeshPhysicalMaterial({
+		name: "Porcelain • blush & rose",
+		color: 0x808080,
+		vertexColors: true,
+	});
+	const neck = new MeshPhysicalMaterial({
+		name: "Porcelain • skin",
+		vertexColors: true,
+	});
+	const geometry = () => {
+		const box = new BoxGeometry();
+		const colors = new Float32Array(box.attributes.position!.count * 3);
+		for (let i = 0; i < colors.length; i += 3) colors.set([0.7, 0.06, 0.08], i);
+		colors.set([1, 0.6, 0.5], 3);
+		box.setAttribute("color", new BufferAttribute(colors, 3));
+		return box;
+	};
+	scene.add(new Mesh(geometry(), face), new Mesh(geometry(), neck));
+	const shading = createAvatarShading(scene, [
+		{
+			id: DEFAULT_AVATAR_SHADER_ID,
+			label: "標準",
+			createSession: () => ({ activate() {}, deactivate() {} }),
+		},
+	]);
+	const pale = String(face.defines?.AVATAR_FACE_PALE)
+		.match(/\(([^)]*)\)/)![1]!
+		.split(",")
+		.map(Number);
+	expect(pale).toHaveLength(3);
+	[1, 0.6, 0.5].forEach((top, i) =>
+		expect(pale[i]).toBeCloseTo(top * face.color.toArray()[i]!, 3),
+	);
+	expect(neck.defines?.AVATAR_FACE_PALE).toBeUndefined();
+	expect(FACE_BLUSH_GLSL).toContain("totalEmissiveRadiance");
+	shading.dispose();
+});
+
+test("only the passes that paint the face from its vertex colours dilute the blush", () => {
+	const source = (domain: string) =>
+		readFileSync(
+			resolve(__dirname, `../../avatar-shader-${domain}/shader.ts`),
+			"utf8",
+		);
+	for (const domain of ["anime", "plush", "hologram"])
+		expect(source(domain)).toContain("FACE_BLUSH_GLSL");
+	// Clay already matched the standard blush; manga draws the face as paper.
+	for (const domain of ["clay", "manga"])
+		expect(source(domain)).not.toContain("FACE_BLUSH_GLSL");
 });
 
 test("compiling another avatar shader preserves live uniforms for cached programs", () => {
