@@ -119,6 +119,44 @@ vec3 woods(vec2 p) {
 	vec3 leaves = broadleaf(floor(p.x / 13.0) + floor(p.y / 13.0) * 31.0);
 	return mix(uEvergreen, leaves, broad);
 }
+/** Rock seen on a plane: rc across it, h up it (the height, or a second way across on the flat). */
+vec3 stoneOn(vec2 rc, float h, float slope, float detail) {
+	float tone = fbm2(rc / 45.0 + h / 90.0);
+	vec3 stone = mix(vec3(0.47, 0.46, 0.44), vec3(0.5, 0.45, 0.38), smoothstep(0.35, 0.7, tone));
+	// Layers, bent and broken, of harder and softer rock.
+	float bent = h / 3.6 + 2.5 * noise2(rc / 70.0);
+	float layer = noise2(vec2(rc.x / 50.0, bent));
+	stone *= 0.88 + 0.18 * layer;
+	// The face broken into blocks: dark cracks down it, and here and there along a layer.
+	float down = abs(noise2(vec2(rc.x / 2.6, h / 14.0)) - 0.5);
+	float across = abs(fract(bent) - 0.5);
+	float joint = (1.0 - smoothstep(0.0, 0.03, across)) * smoothstep(0.58, 0.7, noise2(rc / 6.0 + h / 9.0));
+	float crack = max(1.0 - smoothstep(0.0, 0.05, down), joint) * detail * smoothstep(0.3, 0.45, slope);
+	stone *= 1.0 - 0.4 * crack;
+	stone *= 0.85 + 0.3 * fbm2(vec2(rc.x, h) / 1.4) * (0.4 + 0.6 * detail);
+	// Water's dark streaks down the face.
+	stone *= 1.0 - 0.2 * smoothstep(0.55, 0.85, noise2(vec2(rc.x * 0.35, h * 0.02))) * smoothstep(0.3, 0.6, slope);
+	return stone;
+}
+
+/**
+ * A rock face: grey and brown rock in layers, cracked down its face, streaked dark where water
+ * runs, moss and a little grass on its ledges. Drawn on the two upright planes and the flat one,
+ * each as much as the face turns to it, so a cliff is not stretched up its height.
+ */
+vec3 rockFace(vec2 p, float h, vec3 n, float slope, float pixel) {
+	float detail = 1.0 - smoothstep(0.08, 0.6, pixel);
+	vec3 w = pow(abs(n), vec3(4.0));
+	w /= w.x + w.y + w.z;
+	vec3 stone = vec3(0.0);
+	if (w.x > 0.02) stone += w.x * stoneOn(vec2(p.y, 0.0), h, slope, detail);
+	if (w.z > 0.02) stone += w.z * stoneOn(vec2(p.x, 0.0), h, slope, detail);
+	if (w.y > 0.02) stone += w.y * stoneOn(vec2(p.x, 0.0), p.y + h, slope, detail);
+	stone /= max(w.x * step(0.02, w.x) + w.y * step(0.02, w.y) + w.z * step(0.02, w.z), 1e-3);
+	// Moss and grass where the face lies back into a ledge.
+	float ledge = (1.0 - smoothstep(0.3, 0.5, slope)) * smoothstep(0.45, 0.75, noise2(p / 7.0 + h / 5.0));
+	return mix(stone, grassColour(0.4) * 0.7, ledge * 0.7);
+}
 void main() {
 	if (inHole(vWorld)) discard;
 	vec3 n = normalize(vNormal);
@@ -151,8 +189,9 @@ void main() {
 	vec3 canopy = woods(p) * bump * (0.6 + 0.3 * fbm2(p / 60.0));
 	colour = mix(colour, mix(litter, canopy, smoothstep(130.0, 320.0, distance)), wooded);
 	// Rock where it is steep; sprayed mortar or grass on the cuttings by the road.
-	vec3 rock = vec3(0.46, 0.44, 0.41) * (0.72 + 0.45 * fbm2(p / 5.0 + h / 7.0));
-	float steep = smoothstep(0.38, 0.62, slope + (patchy - 0.5) * 0.25);
+	// Rock comes through in patches as the ground steepens, and is bare on a cliff.
+	float steep = smoothstep(0.27, 0.33, slope + (fbm2(p / 9.0 + h / 12.0) - 0.5) * 0.14);
+	vec3 rock = rockFace(p, h, n, slope, pixel);
 	colour = mix(colour, rock, steep);
 	float cutting = smoothstep(0.6, 1.6, cut) * (1.0 - smoothstep(14.0, 26.0, road)) * smoothstep(0.25, 0.45, slope);
 	if (cutting > 0.0) {
@@ -170,6 +209,20 @@ void main() {
 	vec3 weeds = grassColour(0.5) * 0.85 * (0.8 + 0.35 * fbm2(p * 1.7));
 	float verge = 1.0 - smoothstep(edge, edge + 3.0, road);
 	colour = mix(colour, weeds, verge * (1.0 - steep));
+	// Near by, the ground among the grass's blades: shaded under them, a mat of fine leaves and dead
+	// straws lying every way, bare earth showing in the gaps.
+	float close = (1.0 - smoothstep(0.02, 0.12, pixel)) * (1.0 - steep) * (1.0 - wooded);
+	if (close > 0.0) {
+		vec2 q = p * 14.0;
+		vec2 r = vec2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8);
+		float mat = noise2(q) * 0.5 + noise2(r * vec2(2.5, 0.35)) * 0.3 + noise2(q * 3.1) * 0.2;
+		float straw = smoothstep(0.62, 0.78, noise2(r * vec2(0.3, 3.0) + 5.0)) * (0.35 + 0.65 * uGrassDry);
+		float gap = smoothstep(0.6, 0.85, noise2(p * 3.3 + 9.0)) * (1.0 - 0.5 * uGrassYoung);
+		vec3 among = colour * (0.62 + 0.45 * mat);
+		among = mix(among, vec3(0.55, 0.5, 0.4), straw * 0.6);
+		among = mix(among, vec3(0.4, 0.35, 0.29) * (0.8 + 0.3 * mat), gap * 0.5);
+		colour = mix(colour, among, close);
+	}
 	// Sand where the sea meets the land, darker where the waves wet it.
 	float sand = smoothstep(0.15, 0.4, sea) * (1.0 - smoothstep(1.5, 3.6, h + (patchy - 0.5) * 1.5)) * (1.0 - steep);
 	vec3 beach = vec3(0.72, 0.68, 0.59) * (0.9 + 0.14 * patchy);

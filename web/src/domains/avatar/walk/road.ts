@@ -460,7 +460,13 @@ export type Road = ReturnType<typeof createRoad>;
 /** Eight numbers a segment: ax, az, ay, bx, bz, by, bridge, the stretch it belongs to. */
 export const SEGMENT = 8;
 /** How far the road reshapes the ground beside it, at most. */
-export const REACH = 64;
+export const REACH = 84;
+/**
+ * From this far out the reshaped ground gives way to the land as it lies, all the way by REACH:
+ * a cutting into a steep mountainside rises on as a steep slope (rock, see groundFragment), and
+ * does not end in a wall where the road's reach does.
+ */
+const LETGO = 40;
 
 /**
  * The road's segments near a box (by `stride` points: coarser for far ground), for working out the
@@ -577,7 +583,11 @@ export function shapeGround(
 		// Under a bridge the ground stays as it lies, kept only clear of the deck.
 		if (bridge) h = Math.min(h, level - 1.5 + off * 1.15);
 		// Cuttings stand steeper than embankments.
-		else h = level + clamp(h - level, -off * 0.7, off * 1.15);
+		else {
+			const kept = level + clamp(h - level, -off * 0.7, off * 1.15);
+			const t = clamp((distance - LETGO) / (REACH - 2 - LETGO), 0, 1);
+			h = kept + (h - kept) * t * t * (3 - 2 * t);
+		}
 		shaped.distance = distance;
 		shaped.level = y;
 		shaped.side = side;

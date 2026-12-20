@@ -144,7 +144,8 @@ export function buildTile(
 			const forest =
 				woodsAt(world, place, wx, wz) *
 				smooth(1.2, 4, heights[k]!) *
-				(1 - smooth(0.4, 0.62, slope)) *
+				// None on a cliff: the trees thin out on the steep and are gone where rock shows.
+				(1 - smooth(0.2, 0.32, slope)) *
 				smooth(HALF + VERGE + 1, HALF + VERGE + 6, near[k]!) *
 				(1 - smooth(1500, 1800, heights[k]!));
 			woods[v] = forest;

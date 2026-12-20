@@ -8,6 +8,7 @@ import {
 	edgeOf,
 	groundAt,
 	HALF,
+	REACH,
 	STEP,
 } from "../walk/road";
 import { buildStretch, FOLD, Grows, Part } from "../walk/roadside";
@@ -264,6 +265,23 @@ test("the walk starts in any country by chance, or keeps to the one chosen; wate
 	const road = createRoad(createWorld(5, "mountain"), 5);
 	road.extend(4000);
 	expect(road.last.s).toBeGreaterThanOrEqual(4000);
+});
+
+test("the ground shaped to the road gives way to the land's own slope, with no wall where the road's reach ends", () => {
+	const road = createRoad(createWorld(12, "mountain"), 12);
+	road.extend(4000);
+	let worst = 0;
+	for (let n = 20; n < 1900; n += 15) {
+		const p = road.point(n)!;
+		const side = [-Math.sin(p.heading), Math.cos(p.heading)] as const;
+		for (const u of [-1, 1]) {
+			const at = (d: number) =>
+				groundAt(road, p.x + side[0] * u * d, p.z + side[1] * u * d);
+			worst = Math.max(worst, Math.abs(at(REACH + 1.5) - at(REACH - 1.5)));
+		}
+	}
+	// Before, the cutting stopped short and the hillside stood up beside it, up to 35 m sheer.
+	expect(worst).toBeLessThan(6);
 });
 
 test("weeds grow in the road's cracks and on the gravel beside it, never on a bridge", () => {

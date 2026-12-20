@@ -134,6 +134,13 @@ const LENGTHS: Record<Exclude<RegionKind, "climb">, [number, number]> = {
 const LOWEST = 3;
 /** Regions blend into each other over this many metres. */
 const BLEND = 420;
+/**
+ * The land's shape (its relief, a climb's valley walls, a plateau's edges) changes from one region
+ * to the next over this many metres, or a short region's length: over less it stands up as a wall
+ * across the road.
+ */
+const SHAPE_BLEND = 1200;
+const shapeKeys = ["relief", "walls", "plateau"] as const;
 /** The steepest the ground's general height changes between two regions, outside a climb. */
 const DRIFT = 0.035;
 
@@ -194,8 +201,18 @@ function keep(
 		case "plain":
 			return push("plain", at, between(22, 45));
 		case "mountain":
-			// Up from below; then among the peaks, never back down to the lowlands.
+			// Up from below; then among the peaks, never back down to the lowlands. Out of a
+			// climb the land goes on at the height it reached.
 			if (height < 220) return climb(between(260, 380));
+			if (last.kind === "climb")
+				return push(
+					pick<RegionKind>([
+						["mountain", 0.6],
+						["highland", 0.4],
+					]),
+					at,
+					height,
+				);
 			return pick<() => void>([
 				[
 					() => push("mountain", at, Math.max(240, height + between(-60, 60))),
@@ -407,6 +424,37 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 			blendWith(regions[i + 1], 1 - smooth(-BLEND / 2, BLEND / 2, intoEnd));
 		else if (intoStart < BLEND / 2)
 			blendWith(regions[i - 1], 1 - smooth(-BLEND / 2, BLEND / 2, intoStart));
+		// The shape over a longer reach (or a short region's own), the same from either side of
+		// the boundary, and only so.
+		// A short climb's valley walls and a short plateau's edges stand lower: they have less
+		// room to rise and fall in.
+		const shapeOf = (r: Region) => {
+			const c = characters[r.kind];
+			const room = Math.min(1, (r.end - r.start) / 1000);
+			return {
+				relief: c.relief,
+				walls: c.walls * room,
+				plateau: c.plateau * room,
+			};
+		};
+		const mine = shapeOf(region);
+		for (const key of shapeKeys) mixed[key] = mine[key];
+		const reshape = (other: Region | undefined, into: number) => {
+			if (!other) return false;
+			const reach = Math.min(
+				SHAPE_BLEND,
+				region.end - region.start,
+				other.end - other.start,
+			);
+			if (into >= reach / 2) return false;
+			const t = 1 - smooth(-reach / 2, reach / 2, into);
+			const theirs = shapeOf(other);
+			for (const key of shapeKeys)
+				mixed[key] = mine[key] + (theirs[key] - mine[key]) * t;
+			return true;
+		};
+		if (intoEnd < intoStart) reshape(regions[i + 1], intoEnd);
+		else reshape(regions[i - 1], intoStart);
 		// The sea's side: that of the coast in play here.
 		const coast =
 			region.kind === "coast"
