@@ -10,9 +10,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AvatarStage } from "./AvatarStage";
 import { readAssistantMouth } from "../../../domains/audio";
 import {
+	defaultFlightChoice,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
 	type AvatarGait,
+	type FlightChoice,
 	type SubmarineChoice,
 	type TrainChoice,
 } from "../../../domains/avatar";
@@ -133,6 +135,17 @@ async function ribbonFixture(reduced = false) {
 		dispose: vi.fn(),
 	};
 	const createWalkLayer = vi.fn(() => walk as never);
+	const aerial = {
+		resize: vi.fn(),
+		lost: false,
+		light: new Float32Array(4),
+		render: vi.fn(() => false),
+		environment: vi.fn(),
+		dispose: vi.fn(),
+	};
+	const createFlightLayer = vi.fn(() => aerial as never);
+	const onFlight = vi.fn();
+	const onFlightReset = vi.fn();
 	const createModel = vi.fn(async () => model);
 	vi.mocked(readAssistantMouth).mockReturnValue(0.35);
 	const onChange = vi.fn();
@@ -149,6 +162,7 @@ async function ribbonFixture(reduced = false) {
 			| "train"
 			| "submarine"
 			| "walk"
+			| "flight"
 			| "subtle"
 			| "standard"
 			| "rich",
@@ -157,6 +171,8 @@ async function ribbonFixture(reduced = false) {
 		saved: TrainChoice = defaultTrainChoice,
 		/** What the settings hold for the submarine window. */
 		sea: SubmarineChoice = defaultSubmarineChoice,
+		/** What the settings hold for the flight. */
+		air: FlightChoice = defaultFlightChoice,
 	) => (
 		<AvatarStage
 			kind="glb-maid"
@@ -167,6 +183,7 @@ async function ribbonFixture(reduced = false) {
 			createTrainLayer={createTrainLayer}
 			createSubmarineLayer={createSubmarineLayer}
 			createWalkLayer={createWalkLayer}
+			createFlightLayer={createFlightLayer}
 			theme={{
 				kind:
 					choice === "off"
@@ -174,7 +191,8 @@ async function ribbonFixture(reduced = false) {
 						: choice === "space" ||
 							  choice === "train" ||
 							  choice === "submarine" ||
-							  choice === "walk"
+							  choice === "walk" ||
+							  choice === "flight"
 							? choice
 							: "ribbons",
 				ribbons:
@@ -182,7 +200,8 @@ async function ribbonFixture(reduced = false) {
 					choice === "space" ||
 					choice === "train" ||
 					choice === "submarine" ||
-					choice === "walk"
+					choice === "walk" ||
+					choice === "flight"
 						? "subtle"
 						: choice,
 				onKind,
@@ -193,6 +212,9 @@ async function ribbonFixture(reduced = false) {
 				submarine: sea,
 				onSubmarine,
 				onSubmarineReset,
+				flight: air,
+				onFlight,
+				onFlightReset,
 			}}
 			{...rest}
 		/>
@@ -208,6 +230,10 @@ async function ribbonFixture(reduced = false) {
 		submarine,
 		createSubmarineLayer,
 		walk,
+		aerial,
+		createFlightLayer,
+		onFlight,
+		onFlightReset,
 		onChange,
 		onKind,
 		onTrain,
@@ -397,6 +423,7 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 		["海中探索", "false"],
 		["散歩", "false"],
 		["AI研究室", "false"],
+		["飛行", "false"],
 	]);
 	// Not inside the background's own section.
 	expect(screen.getByRole("group", { name: "背景" }).contains(group)).toBe(
@@ -893,4 +920,44 @@ test("the stage hands the saved choice to the submarine window before it draws",
 	view.rerender(element("submarine", {}, defaultTrainChoice, next));
 	await step();
 	expect(submarine.environment).toHaveBeenLastCalledWith(next);
+});
+
+test("the flight's controls choose its time and country, and the saved choice reaches the layer before it draws", async () => {
+	const { aerial, createFlightLayer, element, onFlight, onFlightReset, step } =
+		await ribbonFixture();
+	const chosen: FlightChoice = { time: "sunset", land: "desert" };
+	const view = render(
+		element(
+			"flight",
+			{ interactive: true },
+			defaultTrainChoice,
+			defaultSubmarineChoice,
+			chosen,
+		),
+	);
+	await waitFor(() => expect(aerial.render).toHaveBeenCalled());
+	expect(createFlightLayer).toHaveBeenCalledTimes(1);
+	expect(aerial.environment).toHaveBeenLastCalledWith(chosen);
+	expect(
+		aerial.environment.mock.invocationCallOrder[0] ?? Infinity,
+	).toBeLessThan(aerial.render.mock.invocationCallOrder[0] ?? 0);
+	const controls = screen.getByRole("button", { name: "飛行の時刻・飛ぶ所" });
+	fireEvent.click(controls);
+	// No weather or season for the flight.
+	expect(screen.queryByRole("radiogroup", { name: "天候" })).toBeNull();
+	expect(screen.queryByRole("radiogroup", { name: "季節" })).toBeNull();
+	fireEvent.click(screen.getByRole("radio", { name: "夜" }));
+	fireEvent.click(screen.getByRole("radio", { name: "氷河" }));
+	expect(onFlight.mock.calls).toEqual([
+		[{ time: "night" }],
+		[{ land: "glacier" }],
+	]);
+	fireEvent.click(screen.getByRole("button", { name: "自動に戻す" }));
+	expect(onFlightReset).toHaveBeenCalledTimes(1);
+	view.rerender(element("train", { interactive: true }));
+	await step();
+	expect(aerial.dispose).toHaveBeenCalledTimes(1);
+	expect(
+		screen.queryByRole("button", { name: "飛行の時刻・飛ぶ所" }),
+	).toBeNull();
 });

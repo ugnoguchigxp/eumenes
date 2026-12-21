@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * What can move behind the avatar: nothing, ribbons of light that follow the agent's feeling and
  * tone of voice, or one full scene (space, train window, snow globe, the submarine's window, an
- * endless walk along a road, or the AI lab).
+ * endless walk along a road, the AI lab, or an endless flight over clouds, ocean, desert or ice).
  */
 export const avatarThemes = [
 	"none",
@@ -14,6 +14,7 @@ export const avatarThemes = [
 	"submarine",
 	"walk",
 	"ai-lab",
+	"flight",
 ] as const;
 
 /** Hours shared by the scenery controls. */
@@ -96,6 +97,15 @@ export const walkSettingsShape = {
 		.default("auto"),
 };
 
+/** The flight's own choice: the time of day and the country flown over (no weather or season). */
+export const flightSettingsShape = {
+	flightTime: time,
+	/** Any country in turn, or one all the way. */
+	flightLand: z
+		.enum(["auto", "clouds", "ocean", "desert", "glacier"])
+		.default("auto"),
+};
+
 /** The train window's own choice in the general settings, kept while another theme is chosen. */
 export const trainSettingsShape = {
 	/** The train window's time of day: the device's clock, or one kept while the train runs on. */
@@ -111,6 +121,7 @@ export const themeSettingsShape = {
 	...trainSettingsShape,
 	...submarineSettingsShape,
 	...walkSettingsShape,
+	...flightSettingsShape,
 	aiLabTime: time,
 	aiLabSeason: season,
 	aiLabWeather: weather,

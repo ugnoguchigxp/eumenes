@@ -439,6 +439,14 @@ const defaultWalkChoice: WalkChoice = {
 	land: "auto",
 };
 
+/** The flight's time and country, as the settings keep them. */
+type FlightChoice = {
+	time: Settings["general"]["flightTime"];
+	land: Settings["general"]["flightLand"];
+};
+/** The settings' own defaults for the flight: the clock's time, any country in turn. */
+const defaultFlightChoice: FlightChoice = { time: "auto", land: "auto" };
+
 const sameChoice = <C extends Record<string, string>>(a: C, b: C) =>
 	Object.keys(a).every((key) => a[key] === b[key]);
 
@@ -553,11 +561,23 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.walkLand = choice.land;
 		},
 	);
+	const flight = useHeldChoice(
+		change,
+		{
+			time: general?.flightTime ?? defaultFlightChoice.time,
+			land: general?.flightLand ?? defaultFlightChoice.land,
+		},
+		(general, choice) => {
+			general.flightTime = choice.time;
+			general.flightLand = choice.land;
+		},
+	);
 	return {
 		ready: !!general,
 		kind,
 		ribbons,
 		aiLab: aiLab.choice,
+		flight: flight.choice,
 		train: train.choice,
 		submarine: submarine.choice,
 		walk: walk.choice,
@@ -580,6 +600,9 @@ export function useAvatarTheme(client: EumenesClient) {
 		async resetSubmarine() {
 			submarine.select(defaultSubmarineChoice);
 		},
+		selectFlight: flight.select,
+		/** The clock's time again, and any country in turn. */
+		resetFlight: () => flight.select(defaultFlightChoice),
 		selectAiLab: aiLab.select,
 		resetAiLab: () => aiLab.select(defaultAiLabChoice),
 		async selectWalk(next: Partial<WalkChoice>) {

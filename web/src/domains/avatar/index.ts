@@ -37,6 +37,14 @@ export {
 	type WalkLand,
 	type WalkPace,
 } from "./walk/environment";
+export { createAerial, type Aerial } from "./flight";
+export {
+	defaultFlightChoice,
+	flightLands,
+	flightTimes,
+	type FlightChoice,
+	type FlightLand,
+} from "./flight/environment";
 export {
 	defaultSceneryChoice,
 	defaultTrainChoice,
@@ -77,6 +85,7 @@ export const avatarThemes = [
 	"submarine",
 	"walk",
 	"ai-lab",
+	"flight",
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
 export const loadGlbMotions = () => import("./glb/motion");

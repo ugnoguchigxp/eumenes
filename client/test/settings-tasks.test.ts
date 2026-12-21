@@ -73,6 +73,8 @@ const settings: Settings = {
 		walkWeather: "fine",
 		walkPace: "walk",
 		walkLand: "auto",
+		flightTime: "auto",
+		flightLand: "auto",
 		aiLabTime: "auto",
 		aiLabSeason: "auto",
 		aiLabWeather: "fine",

@@ -3,12 +3,15 @@ import { createRoot } from "react-dom/client";
 import GlbAvatarBackground from "../../web/src/components/domains/conversation/GlbAvatarBackground";
 import { AvatarStage } from "../../web/src/components/domains/conversation/AvatarStage";
 import {
+	createAerial,
 	createSpace,
 	createSubmarine,
 	createTrain,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
 	defaultSceneryChoice,
+	defaultFlightChoice,
+	type FlightChoice,
 	type SceneryChoice,
 	type SubmarineChoice,
 	type TrainChoice,
@@ -33,6 +36,7 @@ type Scene = {
 	train: TrainChoice;
 	aiLab: SceneryChoice;
 	submarine: SubmarineChoice;
+	flight: FlightChoice;
 };
 
 declare global {
@@ -103,6 +107,19 @@ function createSubmarineLayer(host: HTMLElement, onLost?: () => void) {
 	return submarine;
 }
 
+/** The same flight every time ("?seed="); "?hour=" fixes the local time. */
+function createFlightLayer(host: HTMLElement, onLost?: () => void) {
+	const query = new URLSearchParams(location.search);
+	const hour = Number(query.get("hour") ?? 12);
+	const now = new Date(2026, 6, 1, Math.floor(hour), (hour % 1) * 60);
+	let order = Number(query.get("seed") ?? 5);
+	return createAerial(host, onLost, {
+		seed: Number(query.get("seed") ?? 5),
+		now: () => now,
+		random: () => ((order = (order * 16807) % 2147483647) % 1000) / 1000,
+	});
+}
+
 window.submarineDives = (count) => {
 	const journey = createJourney(
 		Number(new URLSearchParams(location.search).get("seed") ?? 7),
@@ -143,6 +160,7 @@ const Background = new URLSearchParams(location.search).has("glb")
 				createSpaceLayer={createSpaceLayer}
 				createTrainLayer={createTrainLayer}
 				createSubmarineLayer={createSubmarineLayer}
+				createFlightLayer={createFlightLayer}
 			/>
 		);
 
@@ -157,6 +175,7 @@ function Shell() {
 		train: defaultTrainChoice,
 		aiLab: defaultSceneryChoice,
 		submarine: defaultSubmarineChoice,
+		flight: defaultFlightChoice,
 	});
 	useEffect(() => {
 		window.ribbonScene = (next) => setScene((now) => ({ ...now, ...next }));
@@ -201,6 +220,14 @@ function Shell() {
 							setScene((now) => ({ ...now, aiLab: { ...now.aiLab, ...next } })),
 						onAiLabReset: () =>
 							setScene((now) => ({ ...now, aiLab: defaultSceneryChoice })),
+						flight: scene.flight,
+						onFlight: (next) =>
+							setScene((now) => ({
+								...now,
+								flight: { ...now.flight, ...next },
+							})),
+						onFlightReset: () =>
+							setScene((now) => ({ ...now, flight: defaultFlightChoice })),
 						train: scene.train,
 						onTrain: (next) =>
 							setScene((now) => ({ ...now, train: { ...now.train, ...next } })),
