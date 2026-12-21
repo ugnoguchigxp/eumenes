@@ -90,6 +90,7 @@ export function createCodexCloudImage(
 			const key = settings.credential(connection);
 			if (!key) throw new Error("cloud_image_credential_required");
 			signal.throwIfAborted();
+			if (Date.now() >= deadline) throw new Error("deadline_exceeded");
 			recovered ??= temporaries.recover().catch(() => {});
 			await recovered;
 			const directory = await temporaries.prepare();
@@ -100,6 +101,8 @@ export function createCodexCloudImage(
 					JSON.stringify({ model: choice.model, prompt, format, deadline }),
 					{ mode: 0o600, flag: "wx" },
 				);
+				signal.throwIfAborted();
+				if (Date.now() >= deadline) throw new Error("deadline_exceeded");
 				const turn = await run({
 					command: codex.command,
 					env: {

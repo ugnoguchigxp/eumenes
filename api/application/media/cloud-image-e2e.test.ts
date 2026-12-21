@@ -104,6 +104,15 @@ test("the registered image assignment uses LARM online, the saved default offlin
 				uri: `eumenes://image/${image.artifactId}`,
 			}),
 		);
+		await a.h.store.write((db) =>
+			a.h.image!.purgeCallInTransaction(db, image.id),
+		);
+		const forgotten = await a.h.request(path);
+		expect(forgotten.status).toBe(404);
+		expect(await forgotten.json()).toEqual({ error: "image_not_found" });
+		expect(
+			larm.requests.some(({ path }) => path.includes(image.artifactId!)),
+		).toBe(false);
 		online = true;
 		await ask(a, "image.create", imageQuestion);
 		await until(a, () => ended(a, 3));

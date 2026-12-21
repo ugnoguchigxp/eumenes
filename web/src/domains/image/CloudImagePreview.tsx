@@ -1,5 +1,26 @@
+import { useState } from "react";
 import { Button, Modal } from "../../design-system";
 import { imageContentUrl } from "../../media/use-image-library";
+
+function CloudImageContent({ url }: { url: string }) {
+	const [failed, setFailed] = useState(false);
+	if (failed) return <p role="alert">画像を読み込めませんでした。</p>;
+	return (
+		<>
+			<img
+				className="scratch-viewer-image"
+				src={url}
+				alt="生成した画像"
+				onError={() => setFailed(true)}
+			/>
+			<Button asChild variant="secondary">
+				<a href={url} download>
+					ダウンロード
+				</a>
+			</Button>
+		</>
+	);
+}
 
 export function CloudImagePreview({
 	id,
@@ -8,7 +29,6 @@ export function CloudImagePreview({
 	id: string;
 	close(): void;
 }) {
-	const url = imageContentUrl(id);
 	return (
 		<Modal
 			open
@@ -18,12 +38,7 @@ export function CloudImagePreview({
 			title="生成した画像"
 			draggable={false}
 		>
-			<img className="scratch-viewer-image" src={url} alt="生成した画像" />
-			<Button asChild variant="secondary">
-				<a href={url} download>
-					ダウンロード
-				</a>
-			</Button>
+			<CloudImageContent key={id} url={imageContentUrl(id)} />
 		</Modal>
 	);
 }

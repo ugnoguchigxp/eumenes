@@ -59,7 +59,9 @@ export function registerImage(
 					"Content-Disposition": `inline; filename="image-${id.data}.${a.mime === "image/png" ? "png" : "webp"}"`,
 				},
 			});
-		} catch {
+		} catch (error) {
+			if (error instanceof Error && error.message === "image_not_found")
+				return c.json({ error: "image_not_found" }, 404);
 			return c.json({ error: "image_content_unavailable" }, 502);
 		}
 	});

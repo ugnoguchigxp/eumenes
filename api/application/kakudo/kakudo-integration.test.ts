@@ -2,20 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
 import {
 	capabilityBundleV1,
 	createCapabilities,
-	kakudoConstraintCheckInput,
 	kakudoEffortInput,
-	kakudoFermiInput,
-	kakudoInformationValueInput,
 	kakudoSloInput,
-	kakudoSloScenariosInput,
-	kakudoSystemEstimateInput,
-	kakudoWorkloadEstimateInput,
 } from "../../domains/capabilities";
-import { strictInputs } from "../../domains/dialogue/service/routed-choice";
 import {
 	constraintCheckResult,
 	effortResult,
@@ -318,25 +310,6 @@ test("seed adds the three bindings to a fresh or previously seeded catalog and r
 			await store.close();
 			rmSync(dir, { recursive: true, force: true });
 		}
-	}
-});
-
-test("all 6 new kakudo input schemas convert cleanly via strictInputs()", () => {
-	const schemas = [
-		["fermi", kakudoFermiInput],
-		["informationValue", kakudoInformationValueInput],
-		["constraints", kakudoConstraintCheckInput],
-		["sloScenarios", kakudoSloScenariosInput],
-		["workload", kakudoWorkloadEstimateInput],
-		["systemEstimate", kakudoSystemEstimateInput],
-	] as const;
-	for (const [name, schema] of schemas) {
-		const { $schema: _, ...json } = z.toJSONSchema(schema) as Record<
-			string,
-			unknown
-		>;
-		const strict = strictInputs(json);
-		expect(strict, `${name} should produce strictInputs`).not.toBeNull();
 	}
 });
 

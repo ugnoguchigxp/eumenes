@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { imageRequest } from "../../domains/capabilities";
 import type { ConversationService } from "../../domains/conversation";
-import type { ImageService } from "../../domains/image";
+import { cloudImageModelCalls, type ImageService } from "../../domains/image";
 import type { AdapterResult, DomainAdapter } from "../../domains/tool-runtime";
 import { sha256Hex } from "../../infrastructure/digest";
 
@@ -117,7 +117,7 @@ export function createImageGenerationAdapter(
 					summary: JSON.stringify(
 						view ?? { errorCode: "generation_missing" },
 					).slice(0, 2000),
-					modelCalls: view?.provider === "openai" ? 2 : 1,
+					modelCalls: view?.provider === "openai" ? cloudImageModelCalls : 1,
 					references: [],
 					...(view?.errorCode ? { code: view.errorCode } : {}),
 				};

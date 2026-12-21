@@ -10,6 +10,7 @@ export const imageRequestFile = imageToolInput.extend({
 	deadline: z.number().int().positive(),
 });
 export const imageError = z.enum([
+	"deadline_exceeded",
 	"cloud_image_authentication_failed",
 	"cloud_image_model_unavailable",
 	"cloud_image_rate_limited",
@@ -37,8 +38,10 @@ export async function requestOpenAiImage(
 	request: z.infer<typeof imageRequestFile>,
 	key: string,
 	signal: AbortSignal,
-	fetcher: typeof fetch = fetch,
+	fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ) {
+	signal.throwIfAborted();
+	if (Date.now() >= request.deadline) throw new Error("deadline_exceeded");
 	const response = await fetcher(
 		"https://api.openai.com/v1/images/generations",
 		{

@@ -35,13 +35,12 @@ test("the cloud detail model requires an explicit reference and uses that saved 
 			plan: { ...plan, model },
 			signal: new AbortController().signal,
 		});
-	expect(await run(`${model} で描いて`)).toMatchObject({
+	expect(await run(`${model.toUpperCase()}で描いて`)).toMatchObject({
 		provider: "openai",
 		choice,
 	});
-	await expect(run("イラストを描いて")).rejects.toThrow(
-		"image_model_not_in_request",
-	);
+	for (const request of ["イラストを描いて", `${model}-previewで描いて`])
+		await expect(run(request)).rejects.toThrow("image_model_not_in_request");
 });
 
 test("an unknown explicit cloud model is refused before either service is called", async () => {
@@ -50,7 +49,7 @@ test("an unknown explicit cloud model is refused before either service is called
 			gateway: () => {
 				throw new Error("unexpected LARM request");
 			},
-			originalRequest: "unregistered で描いて",
+			originalRequest: "OpenAI の unregistered で描いて",
 			automaticProvider: true,
 			plan: { ...plan, provider: "openai", model: "unregistered" },
 			signal: new AbortController().signal,
@@ -58,7 +57,7 @@ test("an unknown explicit cloud model is refused before either service is called
 	).rejects.toThrow("cloud_image_model_unregistered");
 });
 
-test("an online LARM authentication rejection never resolves a cloud default", async () => {
+test("a planner-only cloud override cannot bypass a LARM authentication rejection", async () => {
 	const gateway = {
 		catalog: async () => ({
 			targets: [],
@@ -71,7 +70,7 @@ test("an online LARM authentication rejection never resolves a cloud default", a
 			gateway: () => gateway,
 			originalRequest: "描いて",
 			automaticProvider: true,
-			plan,
+			plan: { ...plan, provider: "openai" },
 			signal: new AbortController().signal,
 		}),
 	).rejects.toThrow("larm_http_401");

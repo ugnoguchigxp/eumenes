@@ -9,7 +9,7 @@ import type { PlanningInference } from "../../inference";
 import type { LarmImageGateway, LarmTestTarget } from "../../larm";
 import { createQueue, migrations as queueMigrations } from "../../queue";
 import type { ChildExecution } from "../../tool-runtime";
-import { migrations, registerImage } from "..";
+import { migrations, registerImage, type CloudImagePort } from "..";
 import { createImage, imageListInTransaction } from "../service";
 import { waitFor as until } from "../../../infrastructure/wait-for";
 import {
@@ -77,6 +77,9 @@ const libraryImage = (id: string): LibraryImage => ({
 type Options = {
 	planValue?: string;
 	targets?: LarmTestTarget[];
+	cloud?: CloudImagePort;
+	automaticProvider?: true;
+	modelCalls?: number;
 	output?: { bytes?: Uint8Array; mime?: string; artifactId?: string };
 	validate?: () => void;
 	accept?: boolean;
@@ -159,7 +162,11 @@ function setup(options: Options = {}) {
 		store,
 		queue,
 		inference,
-		capabilities: imageCapabilities(options.validate),
+		capabilities: imageCapabilities(
+			options.validate,
+			options.automaticProvider,
+		),
+		cloud: options.cloud,
 		gateway: () => gateway,
 		validateExecutionInTransaction: () => true,
 	});
@@ -176,7 +183,13 @@ function setup(options: Options = {}) {
 				question: "森の画像を作って",
 				originalRequest: "森の画像を作って",
 				deadline: Date.now() + 120_000,
-				execution: execution(callId, runId, conversationId),
+				automaticProvider: options.automaticProvider,
+				execution: {
+					...execution(callId, runId, conversationId),
+					...(options.modelCalls !== undefined
+						? { modelCalls: options.modelCalls }
+						: {}),
+				},
 			}),
 		);
 	return { store, queue, image, executed, planningCalls, start };
@@ -228,6 +241,56 @@ test("plan then generate completes the record with the artifact ", async () => {
 		h.store.read((db) => h.image.resultForCallInTransaction(db, "other")),
 	).toBeNull();
 	await h.queue.close(100);
+});
+
+test("planning cannot start without a model call allowance", async () => {
+	const h = setup({ modelCalls: 0 });
+	try {
+		await expect(h.start()).rejects.toThrow("execution_budget_exceeded");
+		expect(h.image.list("main")).toEqual([]);
+		expect(h.planningCalls).toEqual([]);
+	} finally {
+		await h.queue.close(100);
+	}
+});
+
+test("cloud fallback cannot spend a model call reserved for planning", async () => {
+	let calls = 0;
+	const h = setup({
+		automaticProvider: true,
+		modelCalls: 1,
+		targets: [],
+		cloud: {
+			resolve: () => ({
+				model: "fixture-cloud-image",
+				connectionId: "fixture-cloud-connection",
+				epoch: 0,
+			}),
+			current: () => true,
+			async generate() {
+				calls++;
+				return {
+					bytes: new Uint8Array([1, 2, 3]),
+					mime: "image/png",
+					width: 256,
+					height: 256,
+				};
+			},
+		},
+	});
+	try {
+		const { id } = await h.start();
+		await until(settled(h, id));
+		expect(h.image.get(id)).toMatchObject({
+			state: "failed",
+			errorCode: "execution_budget_exceeded",
+			artifactId: null,
+		});
+		expect(h.planningCalls).toEqual(["capture", "execute", "accept"]);
+		expect(calls).toBe(0);
+	} finally {
+		await h.queue.close(100);
+	}
 });
 
 test("a studio plan completes without calling the generation service", async () => {

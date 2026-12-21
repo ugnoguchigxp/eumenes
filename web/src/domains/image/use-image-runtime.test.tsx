@@ -148,6 +148,30 @@ test("host passes precise edited input through authenticated submission, rejects
 	r.cache.clear();
 });
 
+test("the LARM studio only reuses the prompt from the latest cloud result", async () => {
+	const studio = setup(undefined, null, {
+		provider: "openai",
+		model: "fixture-cloud-model",
+		artifactId: "cloud-image",
+		width: 1536,
+		height: 1024,
+		seed: null,
+	});
+	await waitFor(() =>
+		expect(studio.resource().defaults.prompt).toBe("a forest"),
+	);
+	expect(studio.resource().defaults).toEqual({
+		prompt: "a forest",
+		model: undefined,
+		width: 512,
+		height: 512,
+		format: "webp",
+		seed: 0,
+	});
+	await waitFor(() => expect(studio.resource().selectedId).toBe("old-image"));
+	studio.cache.clear();
+});
+
 test("image creation can retry an unacknowledged request and cancel with only the dialogue run client", async () => {
 	let run = { ...queuedRun };
 	const client = {

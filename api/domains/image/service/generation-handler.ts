@@ -22,6 +22,8 @@ import {
 	type Row,
 } from "../repository";
 import {
+	cloudImageIdPrefix,
+	cloudImageModelCalls,
 	cloudImageStorage,
 	type CloudImageModel,
 	type CloudImageOutput,
@@ -112,6 +114,7 @@ export function registerGenerationHandler(deps: ImageHandlerDependencies) {
 		id: string;
 		plan: z.infer<typeof imagePlanV3>;
 		deadline: number;
+		modelCalls: number;
 		automaticProvider: boolean;
 		originalRequest: string;
 		selected?: "openai" | "larm";
@@ -143,6 +146,7 @@ export function registerGenerationHandler(deps: ImageHandlerDependencies) {
 				input: {
 					id: r.id,
 					deadline: r.deadline,
+					modelCalls: request.execution?.modelCalls ?? 0,
 					plan: imagePlanV3.parse(JSON.parse(r.plan_json)),
 					automaticProvider:
 						r.origin === "conversation" && request.automaticProvider === true,
@@ -164,6 +168,11 @@ export function registerGenerationHandler(deps: ImageHandlerDependencies) {
 					cloud: deps.cloud,
 					signal,
 				});
+				if (
+					route.provider === "openai" &&
+					input.modelCalls < cloudImageModelCalls
+				)
+					throw new Error("execution_budget_exceeded");
 				await store.write((db) => {
 					const r = row(db, input.id);
 					if (!r || record(r).state !== "generating")
@@ -286,7 +295,7 @@ export function registerGenerationHandler(deps: ImageHandlerDependencies) {
 					fail(db, r.id, "cloud_image_connection_changed");
 					return "applied";
 				}
-				const artifactId = `cloud-${r.id}`;
+				const artifactId = `${cloudImageIdPrefix}${r.id}`;
 				saveCloudImage(db, {
 					id: artifactId,
 					generationId: r.id,

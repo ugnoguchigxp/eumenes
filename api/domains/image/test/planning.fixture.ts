@@ -52,15 +52,27 @@ const prepared = {
 
 export function imageCapabilities(
 	validate?: () => void,
+	conversation = false,
 ): CapabilityBindingPort {
+	const binding = conversation
+		? {
+				...prepared,
+				package: {
+					...prepared.package,
+					id: "image.plan",
+					revision: 1,
+					revisionId: "package:image.plan@1",
+				},
+			}
+		: prepared;
 	return {
 		prepareActiveByIdInTransaction(_db, _owner, revisionId, input) {
-			if (revisionId !== prepared.package.revisionId)
+			if (revisionId !== binding.package.revisionId)
 				throw new Error("fixture_unexpected_image_capability");
-			return { ...prepared, input };
+			return { ...binding, input };
 		},
-		validateInTransaction(_db, binding) {
-			if (binding.package.revisionId !== prepared.package.revisionId)
+		validateInTransaction(_db, active) {
+			if (active.package.revisionId !== binding.package.revisionId)
 				throw new Error("fixture_unexpected_image_binding");
 			validate?.();
 		},

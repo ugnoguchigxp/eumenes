@@ -21,8 +21,6 @@ import {
 	systemEstimateTool,
 	workloadEstimateResult,
 	workloadEstimateTool,
-} from "../../domains/kakudo/calc-contracts";
-import {
 	type KakudoPort,
 	type CallOptions,
 	effortResult,
@@ -33,7 +31,7 @@ import {
 	sloTool,
 	testPlanResult,
 	testPlanTool,
-} from "../../domains/kakudo/contracts";
+} from "../../domains/kakudo";
 import { getLogger } from "../../infrastructure/logger";
 
 const log = getLogger("kakudo");
@@ -185,9 +183,7 @@ export async function openKakudoClient(configPath: string) {
 		let diagnostics:
 			| {
 					toolCount: number;
-					missingTools?: string;
-					mismatchedTools?: string;
-					duplicateTools?: string;
+					signature: string;
 			  }
 			| undefined;
 		try {
@@ -224,15 +220,11 @@ export async function openKakudoClient(configPath: string) {
 			) {
 				diagnostics = {
 					toolCount: tools.length,
-					...(missingTools.length
-						? { missingTools: missingTools.join(",") }
-						: {}),
-					...(mismatchedTools.length
-						? { mismatchedTools: mismatchedTools.join(",") }
-						: {}),
-					...(duplicateNames.size
-						? { duplicateTools: [...duplicateNames].join(",") }
-						: {}),
+					signature: JSON.stringify([
+						missingTools,
+						mismatchedTools,
+						duplicateNames.size,
+					]),
 				};
 				throw new Error("kakudo_contract_mismatch");
 			}
@@ -251,7 +243,7 @@ export async function openKakudoClient(configPath: string) {
 					)?.const === expected
 				)
 					nextAvailable.add(name);
-				else log.warn("kakudo.optional_tool_mismatch", { tool: name });
+				else log.warn("kakudo.optional_tool_mismatch", { kind: name });
 			}
 			if (!closed && transport === next) {
 				live = candidate;
@@ -269,11 +261,11 @@ export async function openKakudoClient(configPath: string) {
 				error instanceof Error && error.message === "kakudo_contract_mismatch"
 					? error.message
 					: "kakudo_unavailable";
-			const nextKey = `${code}|${diagnostics?.toolCount ?? ""}|${diagnostics?.missingTools ?? ""}|${diagnostics?.mismatchedTools ?? ""}|${diagnostics?.duplicateTools ?? ""}`;
+			const nextKey = `${code}|${diagnostics?.toolCount ?? ""}|${diagnostics?.signature ?? ""}`;
 			if (!closed && failureKey !== nextKey)
 				log.warnThrottled("kakudo.connection_failed", {
 					reason: code,
-					...diagnostics,
+					toolCount: diagnostics?.toolCount,
 				});
 			failure = code;
 			failureKey = nextKey;

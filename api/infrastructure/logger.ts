@@ -96,6 +96,9 @@ export interface LogFields {
 	nextInMs?: number;
 	bytes?: number;
 	count?: number;
+	/** Counts only. Provider tool descriptions and unverified names stay out of logs. */
+	toolCount?: number;
+	enabledCount?: number;
 	/** Process-local sequence of a Codex thread, unrelated to the provider's id. */
 	sdkThreadSlot?: number;
 	/** Time between a lease ending and the next acquisition, before any revert. */
@@ -325,6 +328,8 @@ const keys = new Set<keyof LogFields>([
 	"nextInMs",
 	"bytes",
 	"count",
+	"toolCount",
+	"enabledCount",
 	"sdkThreadSlot",
 	"sdkThreadIdleMs",
 	"mode",
@@ -584,6 +589,10 @@ function metadata(fields: LogFields) {
 			.filter(
 				([key, value]) =>
 					keys.has(key as keyof LogFields) &&
+					((key !== "toolCount" && key !== "enabledCount") ||
+						(typeof value === "number" &&
+							Number.isSafeInteger(value) &&
+							value >= 0)) &&
 					((typeof value === "string" &&
 						(key === "sections" || value.length <= 256)) ||
 						(typeof value === "number" && Number.isFinite(value))),

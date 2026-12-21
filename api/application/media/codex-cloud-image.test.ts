@@ -107,7 +107,7 @@ test("a Codex answer cannot replace a missing or mismatched image receipt", asyn
 test("the Images API receives the resolved model once and its error body stays private", async () => {
 	const request = { ...call(), model };
 	let requests = 0;
-	const fetcher = (async (_url, init) => {
+	const fetcher = async (_url: string, init: RequestInit) => {
 		requests++;
 		expect(init?.method).toBe("POST");
 		expect(JSON.parse(String(init?.body))).toEqual({
@@ -120,9 +120,22 @@ test("the Images API receives the resolved model once and its error body stays p
 			{ error: { message: "fixture provider body" } },
 			{ status: 403 },
 		);
-	}) as typeof fetch;
+	};
 	await expect(
 		requestOpenAiImage(request, "fixture-images-key", request.signal, fetcher),
 	).rejects.toThrow("cloud_image_authentication_failed");
 	expect(requests).toBe(1);
+});
+
+test("an expired image request is rejected before any Images API call", async () => {
+	const request = { ...call(), model, deadline: Date.now() - 1 };
+	let requests = 0;
+	const fetcher = async () => {
+		requests++;
+		return Response.json({ data: [] });
+	};
+	await expect(
+		requestOpenAiImage(request, "fixture-images-key", request.signal, fetcher),
+	).rejects.toThrow("deadline_exceeded");
+	expect(requests).toBe(0);
 });

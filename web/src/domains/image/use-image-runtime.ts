@@ -43,6 +43,9 @@ export function useImageRuntime(
 		(targetRef
 			? items.find((item) => item.artifactId === targetRef)
 			: undefined) ?? latest;
+	const larmSettings = shown?.provider === "openai" ? undefined : shown;
+	const latestLibraryId =
+		latest?.provider === "openai" ? undefined : latest?.artifactId;
 	const creation = useImageCreation(client, conversationId, items, latest);
 	const library = useImageLibrary(client, creation.busy ? 2000 : false);
 	const [selection, select] = useState<{ id?: string; latestId?: string }>();
@@ -74,11 +77,11 @@ export function useImageRuntime(
 		title: "画像生成",
 		defaults: {
 			prompt: shown?.prompt ?? "",
-			model: shown?.model ?? defaults.model,
-			width: shown?.width ?? defaults.width,
-			height: shown?.height ?? defaults.height,
-			format: shown?.format ?? defaults.format,
-			seed: shown?.seed ?? defaults.seed,
+			model: larmSettings?.model ?? defaults.model,
+			width: larmSettings?.width ?? defaults.width,
+			height: larmSettings?.height ?? defaults.height,
+			format: larmSettings?.format ?? defaults.format,
+			seed: larmSettings?.seed ?? defaults.seed,
 		},
 		images,
 		selectedId:
@@ -87,7 +90,7 @@ export function useImageRuntime(
 				: selection?.latestId === latest?.id
 					? selection?.id
 					: latest?.state === "completed"
-						? (latest.artifactId ?? images[0]?.id)
+						? (latestLibraryId ?? images[0]?.id)
 						: undefined,
 		busy: creation.busy,
 		status: creation.creation.status,

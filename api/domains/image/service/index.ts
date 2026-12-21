@@ -5,7 +5,11 @@ import type { PlanningInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { LarmImageGateway } from "../../larm";
 import type { ImageRecord } from "../contracts";
-import { cloudImageStorage, type CloudImagePort } from "../contracts/cloud";
+import {
+	cloudImageIdPrefix,
+	cloudImageStorage,
+	type CloudImagePort,
+} from "../contracts/cloud";
 import {
 	row,
 	record,
@@ -101,8 +105,18 @@ export function createImage(deps: {
 		libraryBinding: () => deps.gateway().mediaBinding,
 		async content(id: string, signal: AbortSignal) {
 			signal.throwIfAborted();
-			const cloud = store.read((db) => cloudImageContent(db, id));
-			return cloud ?? readContent(deps.gateway(), id, signal);
+			if (id.startsWith(cloudImageIdPrefix)) {
+				const local = store.read((db) => {
+					const generation = row(db, id.slice(cloudImageIdPrefix.length));
+					if (generation && record(generation).provider === "openai")
+						return { content: cloudImageContent(db, id) };
+				});
+				if (local) {
+					if (!local.content) throw new Error("image_not_found");
+					return local.content;
+				}
+			}
+			return readContent(deps.gateway(), id, signal);
 		},
 		generatedVersionInTransaction(
 			db: Database,
@@ -167,6 +181,8 @@ export function createImage(deps: {
 			const request = imageRequest.parse({ question: input.question });
 			if (!deps.validateExecutionInTransaction?.(db, input.execution))
 				throw new Error("execution_changed");
+			if (input.execution.modelCalls < 1)
+				throw new Error("execution_budget_exceeded");
 			const prepared = capabilities.prepareActiveByIdInTransaction(
 				db,
 				{ rootRunId: input.runId, taskId: id, cancelEpoch: 0 },

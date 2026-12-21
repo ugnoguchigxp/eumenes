@@ -4,8 +4,16 @@ import {
 	findServiceTarget,
 	type LarmImageGateway,
 } from "../../larm";
-import type { CloudImagePort } from "../contracts/cloud";
+import type { CloudImageModel, CloudImagePort } from "../contracts/cloud";
 import type { z } from "zod";
+
+/** Keep a shorter name from matching inside an API model identifier. */
+function mentionsName(request: string, name: string) {
+	return new RegExp(
+		`(?<![\\w-])(?<![\\w-]\\.)${RegExp.escape(name)}(?![\\w-]|\\.[\\w-])`,
+		"i",
+	).test(request);
+}
 
 /** Intent is carried by the plan. Only the host decides what is currently reachable. */
 export async function imageGenerationProvider(input: {
@@ -17,39 +25,40 @@ export async function imageGenerationProvider(input: {
 	selected?: "openai" | "larm";
 	signal: AbortSignal;
 }) {
-	const { plan, cloud, signal } = input;
+	const { plan, cloud, signal, originalRequest } = input;
+	signal.throwIfAborted();
 	const model = plan.model;
-	function cloudChoice() {
-		if (
-			model &&
-			!input.originalRequest.toLowerCase().includes(model.toLowerCase())
-		)
-			throw new Error("image_model_not_in_request");
-		const choice = cloud?.resolve(model);
+	if (input.automaticProvider && model && !mentionsName(originalRequest, model))
+		throw new Error("image_model_not_in_request");
+
+	const larmRequested =
+		plan.provider === "larm" && mentionsName(originalRequest, "LARM");
+	const automatic =
+		input.automaticProvider && input.selected !== "larm" && !larmRequested;
+	function cloudChoice(choice: CloudImageModel | null | undefined) {
 		if (!choice || !cloud)
 			throw new Error(
 				model ? "cloud_image_model_unregistered" : "cloud_image_unconfigured",
 			);
 		return { provider: "openai" as const, cloud, choice };
 	}
-	if (
-		input.automaticProvider &&
-		input.selected !== "larm" &&
-		plan.provider !== "larm" &&
-		(plan.provider === "openai" || (model && cloud?.resolve(model)))
-	)
-		return cloudChoice();
+	if (automatic) {
+		const namedCloudModel = model ? cloud?.resolve(model) : null;
+		const cloudRequested =
+			plan.provider === "openai" &&
+			(model ||
+				mentionsName(originalRequest, "OpenAI") ||
+				originalRequest.includes("クラウド"));
+		if (input.selected === "openai" || cloudRequested || namedCloudModel)
+			return cloudChoice(model ? namedCloudModel : cloud?.resolve());
+	}
 
 	const gateway = input.gateway();
-	if (
-		input.automaticProvider &&
-		input.selected !== "larm" &&
-		plan.provider !== "larm"
-	) {
+	if (automatic) {
 		const result = await discoverImageService(gateway, signal);
 		if (result.status === "ready")
 			return { provider: "larm" as const, gateway, target: result.target };
-		return cloudChoice();
+		return cloudChoice(cloud?.resolve(model));
 	}
 	const catalog = await gateway.catalog(signal);
 	signal.throwIfAborted();

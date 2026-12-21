@@ -1,4 +1,6 @@
 export const cloudImageStorage = "cloud";
+export const cloudImageIdPrefix = "cloud-";
+export const cloudImageModelCalls = 2;
 export const cloudImagePreviewAdapterRef = "adapter:cloud-image-preview@1";
 
 export type CloudImageModel = {
