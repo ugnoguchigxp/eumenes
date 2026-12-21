@@ -1,105 +1,31 @@
 import { executionCallSession, type ChildExecution } from "../../tool-runtime";
 import { parseLlmJson } from "../../../infrastructure/llm-json";
-import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { imagePlanV2, type Prepared } from "../../capabilities";
+import { imagePlanV2, imagePlanV3, type Prepared } from "../../capabilities";
 import type { Receipt } from "../../inference";
 import type { HandlerDefinition } from "../../queue";
-import {
-	findServiceTarget,
-	isCapacityBusy,
-	LARM_CAPACITY_TIMEOUT,
-	LARM_CAPACITY_WAITING,
-	settleCapacityWait,
-	type TestOutput,
-} from "../../larm";
-import { MEDIA_GENERATION_TIMEOUT_MS } from "../../capabilities";
-import type { StoredImage } from "../repository";
-import { generatedImageVersion } from "./version";
-import {
-	row,
-	record,
-	patch,
-	stampGeneratedVersion,
-	type Row,
-} from "../repository";
+import { row, record, patch } from "../repository";
 import { imageContext } from "./context";
-import type { createImage } from "./index";
+import {
+	registerGenerationHandler,
+	type ImageHandlerDependencies,
+} from "./generation-handler";
+
 const payload = z.object({ id: z.string() });
-const active = (r: StoredImage) =>
-	r.state === "planning" || r.state === "generating";
-const safeError = (error: unknown) =>
-	error instanceof Error && /^[a-z_0-9]{1,80}$/.test(error.message)
-		? error.message
-		: "image_generation_failed";
-/** LARM had no free memory: schedules the same generate stage later, or fails once the wait cannot go on. */
-function waitForCapacity(
-	db: Database,
-	r: Row,
-	retryAfterMs: number | null,
-	ports: {
-		enqueue: (
-			db: Database,
-			id: string,
-			deadline: number,
-			stage: "generate",
-			wait: { at: number; count: number },
-		) => string;
-		fail: (db: Database, id: string, code: string) => void;
-	},
-) {
-	// The execution's deadline is fixed by its caller; the wait ends at it.
-	settleCapacityWait({
-		domain: "image",
-		subjectId: r.id,
-		now: Date.now(),
-		previous: record(r).capacityWait,
-		retryAfterMs,
-		budgetMs: MEDIA_GENERATION_TIMEOUT_MS,
-		limitAt: r.hard_deadline ?? r.deadline,
-		expire: () => ports.fail(db, r.id, LARM_CAPACITY_TIMEOUT),
-		schedule(plan) {
-			if (r.origin === "prototype")
-				db.query("UPDATE image_generations SET deadline=? WHERE id=?").run(
-					plan.deadline,
-					r.id,
-				);
-			patch(db, r.id, {
-				phase: LARM_CAPACITY_WAITING,
-				capacityWait: { startedAt: plan.startedAt, count: plan.count },
-			});
-			return ports.enqueue(db, r.id, plan.deadline, "generate", {
-				at: plan.at,
-				count: plan.count,
-			});
-		},
-	});
-}
-export function registerImageHandlers(
-	deps: Parameters<typeof createImage>[0] & {
-		enqueue: (
-			db: Database,
-			id: string,
-			deadline: number,
-			stage: "plan" | "generate",
-			wait?: { at: number; count: number },
-		) => string;
-		fail: (db: Database, id: string, code: string) => void;
-		cancel: (db: Database, job: { payload: { id: string } }) => void;
-	},
-) {
-	const { store, queue, inference, capabilities, enqueue, fail, cancel } = deps;
+export function registerImageHandlers(deps: ImageHandlerDependencies) {
+	const { queue, inference, capabilities, enqueue, fail, cancel } = deps;
 	type PlanInput = {
 		id: string;
 		requestId: string;
 		prepared: Prepared;
 		execution: ChildExecution;
 		context: ReturnType<typeof imageContext>;
+		automaticProvider: boolean;
 	};
 	const planHandler: HandlerDefinition<
 		{ id: string },
 		PlanInput,
-		{ receipt: Receipt; plan: z.infer<typeof imagePlanV2> }
+		{ receipt: Receipt; plan: z.infer<typeof imagePlanV3> }
 	> = {
 		kind: "image.plan",
 		payloadVersions: [1],
@@ -117,7 +43,9 @@ export function registerImageHandlers(
 				throw new Error("image_inference_unavailable");
 			const prepared = JSON.parse(r.bindings_json) as Prepared;
 			capabilities.validateInTransaction(db, prepared);
-			const execution = JSON.parse(r.request_json).execution as ChildExecution;
+			const request = JSON.parse(r.request_json);
+			const execution = request.execution as ChildExecution;
+			const automaticProvider = request.automaticProvider === true;
 			if (!deps.validateExecutionInTransaction?.(db, execution))
 				throw new Error("execution_changed");
 			const capture = {
@@ -129,6 +57,7 @@ export function registerImageHandlers(
 			const requestId = inference.captureUserControlInTransaction(db, {
 				...capture,
 				subject: `image-task:${r.id}-plan`,
+				...(automaticProvider ? { route: "conversation" as const } : {}),
 			});
 			return {
 				status: "ready",
@@ -137,7 +66,12 @@ export function registerImageHandlers(
 					requestId,
 					execution,
 					prepared,
-					context: imageContext(prepared, JSON.parse(r.request_json)),
+					context: imageContext(
+						prepared,
+						request,
+						automaticProvider ? imagePlanV3 : imagePlanV2,
+					),
+					automaticProvider,
 				},
 			};
 		},
@@ -155,7 +89,7 @@ export function registerImageHandlers(
 			} catch {
 				throw new Error("image_plan_invalid_json");
 			}
-			const schema = imagePlanV2;
+			const schema = input.automaticProvider ? imagePlanV3 : imagePlanV2;
 			const parsed = schema.safeParse(value);
 			if (!parsed.success) throw new Error("image_plan_invalid_contract");
 			if (parsed.data.action === "generate" && !parsed.data.prompt.trim())
@@ -189,8 +123,9 @@ export function registerImageHandlers(
 				JSON.stringify(plan),
 				r.id,
 			);
+			const { provider: _requestedProvider, ...view } = plan;
 			patch(db, r.id, {
-				...plan,
+				...view,
 				state: plan.action === "generate" ? "generating" : "completed",
 				phase: plan.action === "generate" ? "queued" : "completed",
 			});
@@ -199,178 +134,6 @@ export function registerImageHandlers(
 		},
 		cancelInTransaction: cancel,
 	};
-	const authorized = (db: Database, r: Row) => {
-		if (r.origin === "prototype") {
-			if (!deps.prototypeGuard?.(db, r.prototype_id!, r.grant_revision!))
-				throw new Error("prototype_grant_revoked");
-		} else
-			capabilities.validateInTransaction(
-				db,
-				JSON.parse(r.bindings_json) as Prepared,
-			);
-	};
-	type GenerateInput = {
-		id: string;
-		plan: z.infer<typeof imagePlanV2>;
-		deadline: number;
-	};
-	/** LARM had no free memory: the generate stage waits and is queued again, never sent from here. */
-	type CapacityWait = { capacityWait: number | null };
-	const generateHandler: HandlerDefinition<
-		{ id: string },
-		GenerateInput,
-		{ output: TestOutput; version: string } | CapacityWait
-	> = {
-		kind: "image.generate",
-		payloadVersions: [1],
-		schema: payload,
-		recovery: "interrupt",
-		resourceKey: "image.generate",
-		prepareInTransaction(db, claim) {
-			const r = row(db, claim.payload.id);
-			if (!r || record(r).state !== "generating" || !r.plan_json)
-				return { status: "stale", reason: "image_not_generating" };
-			authorized(db, r);
-			if (record(r).phase === LARM_CAPACITY_WAITING)
-				patch(db, r.id, { phase: "queued" });
-			return {
-				status: "ready",
-				input: {
-					id: r.id,
-					deadline: r.deadline,
-					plan: {
-						...imagePlanV2.parse(JSON.parse(r.plan_json)),
-					},
-				},
-			};
-		},
-		async execute(input, { signal }) {
-			try {
-				if (Date.now() >= input.deadline - 15000)
-					throw new Error("deadline_exceeded");
-				const gateway = deps.gateway();
-				const catalog = await gateway.catalog(signal);
-				const target = findServiceTarget(
-					catalog.targets,
-					"media.image.generate",
-					"larm.image-generation.v1",
-				);
-				if (!target || !target.description?.trim())
-					throw new Error("image_service_unavailable");
-				store.read((db) => {
-					const r = row(db, input.id);
-					if (!r || !active(record(r))) throw new Error("image_not_generating");
-					authorized(db, r);
-				});
-				signal.throwIfAborted();
-				const output = await gateway.execute(
-					target,
-					{
-						text: input.plan.prompt,
-						...(input.plan.model ? { model: input.plan.model } : {}),
-						width: input.plan.width,
-						height: input.plan.height,
-						format: input.plan.format,
-						seed: input.plan.seed,
-					},
-					signal,
-					async (p) => {
-						await store.write((db) => {
-							const r = row(db, input.id);
-							if (!r || !active(record(r)) || signal.aborted) return;
-							authorized(db, r);
-							patch(db, input.id, {
-								phase: p.phase,
-								...(p.artifact
-									? {
-											artifactId: p.artifact.id,
-											mime: p.artifact.mime,
-											actualModel:
-												p.artifact.actualModel ??
-												input.plan.model ??
-												target.model,
-										}
-									: {}),
-							});
-						});
-					},
-				);
-				if (
-					!output.artifact ||
-					!output.bytes?.length ||
-					!output.mime?.startsWith("image/")
-				)
-					throw new Error("image_content_missing");
-				// Bound image reads; persistent media remains owned by LARM.
-				if (output.bytes.length > 32 * 1024 * 1024)
-					throw new Error("image_content_too_large");
-				return {
-					output,
-					version: generatedImageVersion(gateway.mediaBinding, output.bytes),
-				};
-			} catch (e) {
-				if (isCapacityBusy(e)) return { capacityWait: e.retryAfterMs };
-				throw new Error(safeError(e));
-			}
-		},
-		classify: () => "fail",
-		settleInTransaction(db, claim, input, outcome) {
-			const r = row(db, claim.payload.id);
-			if (!r || record(r).state !== "generating") return "stale";
-			if (
-				outcome.type === "success" &&
-				input &&
-				"capacityWait" in outcome.result
-			) {
-				try {
-					authorized(db, r);
-				} catch {
-					fail(db, r.id, "capability_revoked");
-					return "applied";
-				}
-				waitForCapacity(db, r, outcome.result.capacityWait, {
-					enqueue,
-					fail,
-				});
-				return "applied";
-			}
-			if (outcome.type !== "success" || !input) {
-				fail(
-					db,
-					r.id,
-					"errorCode" in outcome
-						? outcome.errorCode
-						: "image_generation_interrupted",
-				);
-				return "applied";
-			}
-			try {
-				authorized(db, r);
-			} catch {
-				fail(db, r.id, "capability_revoked");
-				return "applied";
-			}
-			if (Date.now() >= r.deadline - 15000) {
-				fail(db, r.id, "deadline_exceeded");
-				return "applied";
-			}
-			if ("capacityWait" in outcome.result) return "stale";
-			const { output, version } = outcome.result;
-			stampGeneratedVersion(db, r.id, version);
-			patch(db, r.id, {
-				state: "completed",
-				phase: "completed",
-				artifactId: output.artifact!.id,
-				mime: output.mime!,
-				actualModel:
-					output.actualModel ??
-					output.artifact?.actualModel ??
-					record(r).actualModel,
-			});
-			return "applied";
-		},
-		cancelInTransaction: cancel,
-	};
 	queue.registerHandler(planHandler);
-	queue.registerHandler(generateHandler);
+	registerGenerationHandler(deps);
 }

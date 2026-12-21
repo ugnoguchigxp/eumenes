@@ -13,6 +13,7 @@ import {
 	IMAGE_SCREEN_ADAPTER_REF,
 } from "./image-screen-adapter";
 import { offlineBundleHost } from "../toolchain/toolchain-adapters";
+import { imageGenerationAdapterRef } from "./image-generation-adapter";
 
 test("image screen bundle seeds one registered screen and reads the image domain source", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-image-screen-"));
@@ -28,7 +29,8 @@ test("image screen bundle seeds one registered screen and reads the image domain
 		).toEqual([
 			expect.objectContaining({
 				artifactRevisionId: "artifact:image.generation@3",
-				adapterRefs: [IMAGE_SCREEN_ADAPTER_REF],
+				adapterRefs: [imageGenerationAdapterRef, IMAGE_SCREEN_ADAPTER_REF],
+				toolchainRevisionId: "toolchain:image.create@5",
 				title: "画像生成",
 			}),
 		]);

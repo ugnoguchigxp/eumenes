@@ -87,6 +87,10 @@ import {
 import { createVideoAdapter } from "../media/video-adapter";
 import { createMusicScreenAdapter } from "../media/music-screen-adapter";
 import { createImageScreenAdapter } from "../media/image-screen-adapter";
+import {
+	createImageGenerationAdapter,
+	type ImageGenerationAdapterPorts,
+} from "../media/image-generation-adapter";
 import { createUiCompositionsAdapter } from "../media/ui-compositions-adapter";
 import type { SpecialistLinks } from "./specialist-links";
 import { createObjectRecognitionScreenAdapter } from "../media/object-recognition-screen-adapter";
@@ -119,6 +123,7 @@ type ToolchainOptions = SpecialistLinks & {
 	dots?: boolean;
 	music?: boolean;
 	image?: boolean;
+	imageGeneration?: ImageGenerationAdapterPorts;
 	markdown?: import("../../domains/markdown").MarkdownService;
 	uiCompositions?: import("../../domains/ui-compositions").UiCompositionsService;
 	objectRecognition?: boolean;
@@ -317,6 +322,9 @@ export async function createToolchain(
 		...(options.music ? [createMusicScreenAdapter()] : []),
 		...(options.video ? [createVideoAdapter(options.video)] : []),
 		...(options.image ? [createImageScreenAdapter()] : []),
+		...(options.imageGeneration
+			? [createImageGenerationAdapter(options.imageGeneration)]
+			: []),
 		...(options.uiCompositions
 			? [
 					createUiCompositionsAdapter(options.uiCompositions, {

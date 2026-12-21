@@ -23,6 +23,7 @@ import {
 } from "../domains/object-recognition";
 import type { Config } from "../infrastructure/config";
 import type { Core } from "./server-core";
+import { createCodexCloudImage } from "./media/codex-cloud-image";
 
 /** Music, image, drawing and object recognition. */
 export function buildMedia(
@@ -57,6 +58,11 @@ export function buildMedia(
 	const image = createImage({
 		...mediaDependencies,
 		gateway: mediaGateway,
+		cloud: createCodexCloudImage(
+			config.env,
+			config.researchCodexExecutable,
+			settings,
+		),
 		prototypeGuard: deps.prototypeGuard,
 	});
 	const excalidraw = createExcalidraw({

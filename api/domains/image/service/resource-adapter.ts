@@ -10,6 +10,7 @@ import {
 	type ResourceView,
 } from "../../resources";
 import type { ImageRecord } from "../contracts";
+import { cloudImagePreviewAdapterRef } from "../contracts/cloud";
 import { imageByArtifact, imageGenerations } from "../repository";
 import { importedArtifact, importedArtifacts } from "../repository/imports";
 
@@ -69,7 +70,12 @@ const refOf = (found: Found): ResourceRef => ({
 	kind: IMAGE_RESOURCE_KIND,
 	label:
 		found.source === "generation"
-			? labelOf(found.record.title, "画像")
+			? labelOf(
+					found.record.provider === "openai" && found.record.actualModel
+						? `${found.record.actualModel} · ${found.record.title}`
+						: found.record.title,
+					"画像",
+				)
 			: importLabel(found.createdAt),
 	createdAt:
 		found.source === "generation"
@@ -96,7 +102,10 @@ export function createImageResourceAdapter(deps: {
 			if (!found) return null;
 			return {
 				...refOf(found),
-				adapterRef: IMAGE_SCREEN_ADAPTER_REF,
+				adapterRef:
+					found.source === "generation" && found.record.provider === "openai"
+						? cloudImagePreviewAdapterRef
+						: IMAGE_SCREEN_ADAPTER_REF,
 				targetRef: found.imageRef,
 				actions: ["open", "read"],
 				preview: contentUrl(found.imageRef),

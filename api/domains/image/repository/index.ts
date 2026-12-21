@@ -85,7 +85,38 @@ CREATE UNIQUE INDEX image_prototype_operation ON image_generations(prototype_id,
  WHERE origin = 'prototype';
 `,
 	},
+	{
+		id: "image/0006-cloud-artifacts",
+		after: ["image/0005-prototype-origin"],
+		sql: `CREATE TABLE image_cloud_artifacts (
+ id TEXT PRIMARY KEY,
+ generation_id TEXT NOT NULL UNIQUE REFERENCES image_generations(id) ON DELETE CASCADE,
+ mime TEXT NOT NULL CHECK(mime IN ('image/png','image/webp')),
+ bytes BLOB NOT NULL
+);`,
+	},
 ];
+
+export function saveCloudImage(
+	db: Database,
+	input: { id: string; generationId: string; bytes: Uint8Array; mime: string },
+) {
+	db.query(
+		"INSERT INTO image_cloud_artifacts(id,generation_id,mime,bytes) VALUES(?,?,?,?)",
+	).run(input.id, input.generationId, input.mime, input.bytes);
+}
+
+export function cloudImageContent(db: Database, id: string) {
+	return db
+		.query<{ mime: string; bytes: Uint8Array }, [string]>(
+			"SELECT mime, bytes FROM image_cloud_artifacts WHERE id=?",
+		)
+		.get(id);
+}
+
+export function removeCloudImageForGeneration(db: Database, id: string) {
+	db.query("DELETE FROM image_cloud_artifacts WHERE generation_id=?").run(id);
+}
 export function stampGeneratedVersion(
 	db: Database,
 	id: string,

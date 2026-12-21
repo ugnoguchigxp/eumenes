@@ -133,6 +133,8 @@ export function applyStructures(
 				doc.connections = doc.connections.filter(
 					(x) => x.id !== c.data.connectionId,
 				);
+				if (doc.cloudImage?.connectionId === c.data.connectionId)
+					doc.cloudImage = null;
 				doc.resources = doc.resources.filter(
 					(r) => r.connectionId !== c.data.connectionId,
 				);

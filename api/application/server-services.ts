@@ -357,9 +357,11 @@ export async function buildServices(
 	// The toolchain's `resources` tool and `resource.read` reach the registry and ledger once they exist.
 	const lateResources = createLateResources(store);
 	const goalWorkspaces = createGoalWorkspaceRegistry(config.goalWorkspaces);
+	let image: ReturnType<typeof buildMedia>["image"] | undefined;
 	const { toolchain, links, webNote, sharedWorkspace } =
 		await buildHostToolchainService(config, {
 			core,
+			image: () => image,
 			goalWorkspaces,
 			worksEnabled: !!works?.execution,
 			projects,
@@ -388,6 +390,7 @@ export async function buildServices(
 		agents: toolchain.agents,
 		capabilities: toolchain.capabilities,
 	});
+	image = media.image;
 	works?.attachImage(media.image);
 	const resources = buildResources({
 		projects,

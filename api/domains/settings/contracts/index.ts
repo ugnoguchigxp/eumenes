@@ -2,6 +2,10 @@ import { avatarThemes, themeSettingsShape } from "./avatar-themes";
 import { initiativeSchema } from "./initiative";
 import { z } from "zod";
 import {
+	cloudImageSettings,
+	validateCloudImageConnection,
+} from "./cloud-image";
+import {
 	completionVoiceIds,
 	notificationSoundIds,
 } from "./notification-sounds";
@@ -305,6 +309,7 @@ export const settingsSchema = z
 			.strict(),
 		connections: z.array(connectionSchema).max(32),
 		resources: z.array(resourceSchema).max(128),
+		cloudImage: cloudImageSettings.nullable().optional(),
 		routes: z
 			.object({ llm: routeSchema, asr: routeSchema, tts: routeSchema })
 			.strict(),
@@ -623,6 +628,7 @@ export const applySchema = z
 	})
 	.strict()
 	.superRefine((input, ctx) => {
+		validateCloudImageConnection(input.settings, ctx);
 		input.settings.connections.forEach((connection, index) => {
 			if (!cloudEndpoint.safeParse(connection.baseUrl).success)
 				ctx.addIssue({

@@ -7,5 +7,6 @@ export { registerImage } from "./controller";
 export { migrations } from "./repository";
 export { createImageResourceAdapter } from "./service/resource-adapter";
 export { prepareImageUpload } from "./service/prepare-upload";
+export type { CloudImagePort } from "./contracts/cloud";
 
 export type { PrototypeImageGuard } from "./service/prototype";

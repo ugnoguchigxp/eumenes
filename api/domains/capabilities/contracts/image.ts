@@ -28,3 +28,8 @@ export const imagePlan = z.strictObject({
 export const imagePlanV2 = imagePlan.extend({
 	model: z.string().trim().min(1).max(200).optional(),
 });
+
+/** The planner carries explicit user choices; availability is determined by the image service. */
+export const imagePlanV3 = imagePlanV2.extend({
+	provider: z.enum(["larm", "openai"]).optional(),
+});

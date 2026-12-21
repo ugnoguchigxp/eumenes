@@ -13,6 +13,7 @@ import {
 } from "../contracts";
 import { read, save } from "../repository";
 import { isAllowedEnvRef, providerKeyHosts } from "./env-ref";
+import { cloudImageConnection } from "../contracts/cloud-image";
 
 /**
  * `apply` inside the caller's writer transaction (a UI action's savepoint). The caller runs
@@ -56,6 +57,15 @@ export function createApplyInTransaction(deps: {
 			throw new Error("revision_conflict");
 		const next = structuredClone(input.settings);
 		next.revision = old.revision + 1;
+		if (
+			next.cloudImage === undefined &&
+			old.cloudImage &&
+			cloudImageConnection({
+				cloudImage: old.cloudImage,
+				connections: next.connections,
+			})
+		)
+			next.cloudImage = old.cloudImage;
 		if (next.curationLarmProfile === undefined)
 			next.curationLarmProfile = old.curationLarmProfile ?? null;
 		const changedCurationRoute =

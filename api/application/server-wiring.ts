@@ -41,6 +41,7 @@ import { buildMarkdown } from "./markdown/markdown-composition";
 import { generatedImageInput } from "./media/generated-image-input";
 import { buildImageVectorization } from "./media/image-vectorization-composition";
 import type { ImageService } from "../domains/image";
+import { imageGenerationAdapterPorts } from "./media/image-generation-adapter";
 import type { createLiveBridge } from "./media/live-bridge";
 import { buildAnalysisFactory } from "./media/visual-perception";
 import type { createLateResources } from "./resources/late";
@@ -401,6 +402,7 @@ export async function buildHostToolchainService(
 	config: Config,
 	deps: {
 		core: CoreServices;
+		image(): ImageService | undefined;
 		goalWorkspaces?: import("./agency/goal-workspaces").GoalWorkspaceRegistry;
 		worksEnabled?: boolean;
 		projects?: import("../domains/projects").Projects;
@@ -479,6 +481,7 @@ export async function buildHostToolchainService(
 		video,
 		browser,
 		inference,
+		imageGeneration: imageGenerationAdapterPorts(deps.image, conversation),
 		settings,
 		conversation,
 		googleAccounts,

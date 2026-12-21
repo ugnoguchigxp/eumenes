@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { HttpErrorStatus } from "../../../infrastructure/http";
+export { cloudImagePreviewAdapterRef } from "./cloud";
 export const imageRecord = z.object({
 	id: z.string().uuid(),
 	runId: z.string(),
@@ -18,6 +19,7 @@ export const imageRecord = z.object({
 	mime: z.string().nullable(),
 	model: z.string().optional(),
 	actualModel: z.string().nullable(),
+	provider: z.enum(["larm", "openai"]).optional(),
 	errorCode: z.string().nullable(),
 	/** Set while LARM's free-memory wait is running: when it began and how many tries were scheduled. */
 	capacityWait: z

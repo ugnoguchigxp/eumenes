@@ -5,6 +5,7 @@ import type { PlanningInference } from "../../inference";
 import type { QueueService } from "../../queue";
 import type { LarmImageGateway } from "../../larm";
 import type { ImageRecord } from "../contracts";
+import { cloudImageStorage, type CloudImagePort } from "../contracts/cloud";
 import {
 	row,
 	record,
@@ -13,6 +14,8 @@ import {
 	activity,
 	generatedVersion,
 	conversationRecord,
+	cloudImageContent,
+	removeCloudImageForGeneration,
 	type StoredImage,
 } from "../repository";
 import { registerImageHandlers } from "./handlers";
@@ -43,6 +46,7 @@ export function createImage(deps: {
 	inference: PlanningInference;
 	capabilities: CapabilityBindingPort;
 	gateway: () => LarmImageGateway;
+	cloud?: CloudImagePort;
 	prototypeGuard?: PrototypeImageGuard;
 	validateExecutionInTransaction?: (
 		db: Database,
@@ -95,8 +99,11 @@ export function createImage(deps: {
 		prototype: prototypeImages({ ...deps, enqueue, cancel, readContent }),
 		library: () => deps.gateway().images,
 		libraryBinding: () => deps.gateway().mediaBinding,
-		content: (id: string, signal: AbortSignal) =>
-			readContent(deps.gateway(), id, signal),
+		async content(id: string, signal: AbortSignal) {
+			signal.throwIfAborted();
+			const cloud = store.read((db) => cloudImageContent(db, id));
+			return cloud ?? readContent(deps.gateway(), id, signal);
+		},
 		generatedVersionInTransaction(
 			db: Database,
 			query: {
@@ -113,9 +120,22 @@ export function createImage(deps: {
 			);
 		},
 		isGeneratedConnectionCurrent(version: string) {
-			return version.startsWith(`${deps.gateway().mediaBinding}:`);
+			return (
+				version.startsWith(`${cloudImageStorage}:`) ||
+				version.startsWith(`${deps.gateway().mediaBinding}:`)
+			);
 		},
 		async generatedContent(id: string, version: string, signal: AbortSignal) {
+			if (version.startsWith(`${cloudImageStorage}:`)) {
+				signal.throwIfAborted();
+				const content = store.read((db) => cloudImageContent(db, id));
+				if (
+					!content ||
+					generatedImageVersion(cloudImageStorage, content.bytes) !== version
+				)
+					throw new Error("image_version_unavailable");
+				return content;
+			}
 			const gateway = deps.gateway();
 			if (!version.startsWith(`${gateway.mediaBinding}:`))
 				throw new Error("image_version_unavailable");
@@ -138,6 +158,7 @@ export function createImage(deps: {
 				originalRequest: string;
 				deadline: number;
 				execution: ChildExecution;
+				automaticProvider?: true;
 			},
 		) {
 			const id = input.execution.id;
@@ -149,7 +170,9 @@ export function createImage(deps: {
 			const prepared = capabilities.prepareActiveByIdInTransaction(
 				db,
 				{ rootRunId: input.runId, taskId: id, cancelEpoch: 0 },
-				"package:image.create@2",
+				input.automaticProvider
+					? "package:image.plan@1"
+					: "package:image.create@2",
 				request,
 			);
 			const now = Date.now();
@@ -184,6 +207,7 @@ export function createImage(deps: {
 				JSON.stringify({
 					...request,
 					originalRequest: input.originalRequest,
+					...(input.automaticProvider ? { automaticProvider: true } : {}),
 					execution: input.execution,
 					references: input.execution.refs,
 				}),
@@ -196,6 +220,11 @@ export function createImage(deps: {
 			};
 		},
 		purgeCallInTransaction(db: Database, id: string) {
+			const found = row(db, id);
+			if (found && record(found).provider === "openai") {
+				removeCloudImageForGeneration(db, id);
+				patch(db, id, { artifactId: null });
+			}
 			db.query(
 				"UPDATE image_generations SET request_json=json_object('execution',json_object('id',id,'erased',1)) WHERE id=? AND json_extract(request_json,'$.execution') IS NOT NULL",
 			).run(id);

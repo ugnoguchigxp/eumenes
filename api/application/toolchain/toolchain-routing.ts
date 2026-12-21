@@ -145,15 +145,15 @@ function cardEnricher(
 					if (schema) {
 						const { properties, required } = z.toJSONSchema(schema);
 						const requestField = tool.conversationRequestField!;
+						const extraFields = Object.entries(properties ?? {}).filter(
+							([name]) => name !== requestField,
+						);
+						if (!extraFields.length) return candidate;
 						return {
 							...candidate,
 							commandInputs: {
 								type: "object",
-								properties: Object.fromEntries(
-									Object.entries(properties ?? {}).filter(
-										([name]) => name !== requestField,
-									),
-								),
+								properties: Object.fromEntries(extraFields),
 								required: (required ?? []).filter(
 									(name) => name !== requestField,
 								),

@@ -6,6 +6,7 @@ import {
 import { formatResourceUri } from "../../../api/domains/resources/contracts";
 import { useMemo, useState } from "react";
 import { SCRATCH_ADAPTER_REF } from "../../../api/domains/scratch/contracts";
+import { cloudImagePreviewAdapterRef } from "../../../api/domains/image/contracts";
 import type { EumenesClient } from "../../../client";
 import {
 	MUSIC_PLAYLIST_ADAPTER_REF,
@@ -41,6 +42,7 @@ const NO_VIEWER = () => {};
 export function useWorkspaceLauncher(
 	state: Pick<WorkspaceState, "toolchain" | "openPlaylist" | "openDrawing">,
 	openScratch: (id: string) => void = NO_VIEWER,
+	openCloudImage: (id: string) => void = NO_VIEWER,
 ): ResourceLauncher {
 	const { openByAdapter } = state.toolchain;
 	const { openPlaylist, openDrawing } = state;
@@ -51,6 +53,10 @@ export function useWorkspaceLauncher(
 					return worksScreen.focus(targetRef);
 				if (adapterRef === SCRATCH_ADAPTER_REF) {
 					openScratch(targetRef);
+					return true;
+				}
+				if (adapterRef === cloudImagePreviewAdapterRef) {
+					openCloudImage(targetRef);
 					return true;
 				}
 				if (adapterRef === MUSIC_PLAYLIST_ADAPTER_REF) {
@@ -71,7 +77,7 @@ export function useWorkspaceLauncher(
 						? drawingScreen
 						: toolchainWebAdapters.get(adapterRef),
 		}),
-		[openByAdapter, openPlaylist, openDrawing, openScratch],
+		[openByAdapter, openPlaylist, openDrawing, openScratch, openCloudImage],
 	);
 }
 
@@ -81,7 +87,8 @@ export function usePanelResources(
 	state: WorkspaceState,
 ) {
 	const [scratchId, setScratchId] = useState<string | null>(null);
-	const launcher = useWorkspaceLauncher(state, setScratchId);
+	const [cloudImageId, setCloudImageId] = useState<string | null>(null);
+	const launcher = useWorkspaceLauncher(state, setScratchId, setCloudImageId);
 	const notice = useResourceNotice();
 	const openResource = useResourceOpener({
 		client,
@@ -146,5 +153,6 @@ export function usePanelResources(
 		notice,
 		/** The shared file open in the viewer, if any. */
 		scratch: { id: scratchId, close: () => setScratchId(null) },
+		cloudImage: { id: cloudImageId, close: () => setCloudImageId(null) },
 	};
 }

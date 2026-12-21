@@ -6,6 +6,7 @@ import { ConversationBackground } from "../components/ConversationBackground";
 import { Subtitle } from "../components/domains/subtitle/Subtitle";
 import { useAvatarBackdrop, useAvatarTheme } from "../domains/settings";
 import { imageContentUrl } from "../media/use-image-library";
+import { CloudImagePreview } from "../domains/image/CloudImagePreview";
 import { AvatarBackdropPicker } from "./AvatarBackdropPicker";
 import { ConversationComposer } from "./ConversationComposer";
 import { ConversationHistory } from "./ConversationHistory";
@@ -178,6 +179,12 @@ export function ConversationPanel({
 						/>
 					</Suspense>
 				</ErrorBoundary>
+			)}
+			{resources.cloudImage.id && (
+				<CloudImagePreview
+					id={resources.cloudImage.id}
+					close={resources.cloudImage.close}
+				/>
 			)}
 			{subtitles?.enabled && subtitleText && (
 				<Subtitle

@@ -95,6 +95,7 @@ export type HarnessOptions = {
 	embed?: import("./toolchain-vectors").Embed;
 	musicGateway?: () => LarmPlayground;
 	imageGateway?: () => LarmPlayground;
+	cloudImage?: import("../../domains/image").CloudImagePort;
 	observeGeneratedImages?: boolean;
 	uiCompositions?: boolean;
 	scratch?: import("../../domains/scratch").ScratchStore;

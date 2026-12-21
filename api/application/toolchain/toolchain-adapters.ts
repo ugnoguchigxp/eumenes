@@ -148,6 +148,11 @@ import {
 	IMAGE_SCREEN_ADAPTER_REF,
 } from "../media/image-screen-adapter";
 import {
+	describeImageGenerationAdapter,
+	imageGenerationAdapterRef,
+	imageGenerationDomainSchemas,
+} from "../media/image-generation-adapter";
+import {
 	describeObjectRecognitionScreenAdapter,
 	OBJECT_RECOGNITION_SCREEN_ADAPTER_REF,
 } from "../media/object-recognition-screen-adapter";
@@ -200,6 +205,7 @@ const domainSchemas: Readonly<Record<string, ZodType>> = {
 	...model3dDomainSchemas,
 	"domain:video.receipt@1": videoCommandReceipt,
 	...imageVectorizationDomainSchemas,
+	...imageGenerationDomainSchemas,
 	...browserDomainSchemas,
 	...interactDomainSchemas,
 	...terminalsDomainSchemas,
@@ -305,6 +311,7 @@ export const hostAdapterDescriptions: Array<
 	{ ref: INFERENCE_ADAPTER_REF, describe: describeInferenceAdapter },
 	{ ref: MUSIC_SCREEN_ADAPTER_REF, describe: describeMusicScreenAdapter },
 	{ ref: IMAGE_SCREEN_ADAPTER_REF, describe: describeImageScreenAdapter },
+	{ ref: imageGenerationAdapterRef, describe: describeImageGenerationAdapter },
 	{ ref: UI_COMPOSITIONS_ADAPTER_REF, describe: describeUiCompositionsAdapter },
 	{ ref: MARKDOWN_ADAPTER_REF, describe: describeMarkdownAdapter },
 	{ ref: MARKDOWN_COMPOSE_ADAPTER, describe: describeMarkdownComposeAdapter },

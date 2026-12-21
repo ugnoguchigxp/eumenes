@@ -36,6 +36,7 @@ export type {
 	TestArtifact,
 } from "./contracts/playground";
 export { findServiceTarget } from "./service/playground-select";
+export { discoverImageService } from "./service/image-service-discovery";
 export {
 	capacityRetryMs,
 	LARM_CAPACITY_BUSY,

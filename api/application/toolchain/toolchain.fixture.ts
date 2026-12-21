@@ -23,7 +23,8 @@ import {
 } from "../../domains/excalidraw";
 import { createObjectRecognition } from "../../domains/object-recognition";
 import { CONVERSATION_DEFAULT_PRINCIPAL } from "../../domains/conversation/contracts";
-import { createImage } from "../../domains/image";
+import { createImage, type ImageService } from "../../domains/image";
+import { imageGenerationAdapterPorts } from "../media/image-generation-adapter";
 import { createMarkdown } from "../../domains/markdown";
 import { createUiCompositions } from "../../domains/ui-compositions";
 import { createMusic } from "../../domains/music";
@@ -530,6 +531,7 @@ export async function harness(options: HarnessOptions = {}) {
 	const projectStorage = options.projects
 		? await openProjectStorage(store, join(dir, "db"))
 		: undefined;
+	let image: ImageService | undefined;
 	const toolchain = await createToolchain(store, queue, inference, {
 		projects: projectStorage ? createProjects(projectStorage) : undefined,
 		apps: {
@@ -553,6 +555,9 @@ export async function harness(options: HarnessOptions = {}) {
 		reconcileThrottleMs: 0,
 		music: !!options.musicGateway,
 		image: !!options.imageGateway,
+		imageGeneration: options.imageGateway
+			? imageGenerationAdapterPorts(() => image, conversation)
+			: undefined,
 		uiCompositions,
 		markdown,
 		scratch: options.scratch,
@@ -578,7 +583,7 @@ export async function harness(options: HarnessOptions = {}) {
 				gateway: options.musicGateway,
 			})
 		: undefined;
-	const image = options.imageGateway
+	image = options.imageGateway
 		? createImage({
 				validateExecutionInTransaction:
 					toolchain.agents.executions.authorizeChildInTransaction,
@@ -587,6 +592,7 @@ export async function harness(options: HarnessOptions = {}) {
 				inference,
 				capabilities: toolchain.capabilities,
 				gateway: options.imageGateway,
+				cloud: options.cloudImage,
 			})
 		: undefined;
 	const excalidraw = options.drawingConnection

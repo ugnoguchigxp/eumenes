@@ -176,6 +176,7 @@ export async function createHostToolchain(
 		markdown?: import("../../domains/markdown").MarkdownService;
 		ocr?: import("../../domains/ocr").OcrService;
 		docling?: import("../../domains/docling").DoclingService;
+		imageGeneration?: import("../media/image-generation-adapter").ImageGenerationAdapterPorts;
 		imageVectorization?: Parameters<
 			typeof import("../media/image-vectorization-adapter").createImageVectorizationAdapter
 		>[0];
@@ -282,6 +283,7 @@ export async function createHostToolchain(
 		dots: true,
 		music: true,
 		image: true,
+		imageGeneration: s.imageGeneration,
 		excalidraw: true,
 		objectRecognition: true,
 		shell,

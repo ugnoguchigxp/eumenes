@@ -31,8 +31,8 @@ export {
 	uiWorkSave,
 	uiWorkStep,
 };
-import { imageRequest, imagePlan, imagePlanV2 } from "./image";
-export { imageRequest, imagePlan, imagePlanV2 };
+import { imageRequest, imagePlan, imagePlanV2, imagePlanV3 } from "./image";
+export { imageRequest, imagePlan, imagePlanV2, imagePlanV3 };
 import { musicRequest, musicPlanV3 } from "./music";
 export { musicRequest, musicPlanV3 };
 import {
@@ -245,6 +245,7 @@ export const validators = {
 	imageRequest,
 	imagePlan,
 	imagePlanV2,
+	imagePlanV3,
 	musicRequest,
 	musicPlanV3,
 	dotsDelegation: z.strictObject({}),
