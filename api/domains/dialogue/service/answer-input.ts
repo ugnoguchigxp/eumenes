@@ -5,6 +5,7 @@ import {
 } from "../../../infrastructure/model-input";
 import { estimateMessageTokens } from "../../inference";
 import { exchangeEnd } from "../../../infrastructure/context-budget";
+import { imageReferenceText } from "../../conversation";
 import type { ChatMessage } from "./context";
 import { withLastMessage, type ConversationPrefix } from "./conversation-input";
 import { INPUT_HEADINGS, dataText, joinSections, section } from "./input-text";
@@ -61,6 +62,37 @@ export function answerMessages(
 		stateLines.push(
 			`- 直前の質問が確認している依頼 ${dataText(input.askedRequest)}`,
 		);
+	const { sourceMessageId, attachments } = input.attachments;
+	const historyImages = prefix.imageReferencesByMessage;
+	if (sourceMessageId && attachments?.length) {
+		stateLines.push(
+			imageReferenceText(
+				[
+					{
+						messageId: sourceMessageId,
+						attachmentIds: attachments.map(({ id }) => id),
+					},
+				],
+				"今回の実画像（添付順）",
+			),
+		);
+	} else if (input.texts.length && historyImages?.size) {
+		stateLines.push("今回の実画像: なし");
+		const previousReply = prefix.recent.findLast((u) => u.speaker === "agent");
+		const references = previousReply?.messageId
+			? historyImages.get(previousReply.messageId)
+			: undefined;
+		if (references)
+			stateLines.push(
+				imageReferenceText(
+					references.map(({ messageId, attachmentIds }) => ({
+						messageId,
+						attachmentIds,
+					})),
+					"直前の返答に対応する添付画像",
+				),
+			);
+	}
 	const mediaLines = media.length
 		? ["受領した生成画像:", ...media.map(({ line }) => line)]
 		: [];

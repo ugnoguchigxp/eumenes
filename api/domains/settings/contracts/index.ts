@@ -106,6 +106,8 @@ const connectionSchema = z
 			.length(32)
 			.regex(/^[a-fA-F0-9]{32}$/)
 			.optional(),
+		/** Resource IDs and their labels in the manual TTS selectors. */
+		ttsMenu: z.record(z.uuid(), z.string().trim().min(1).max(80)).optional(),
 		enabled: z.boolean(),
 		epoch: z.number().int().nonnegative(),
 		envRef: z
@@ -503,7 +505,23 @@ export const settingsSchema = z
 			)
 				ctx.addIssue({ code: "custom", message: "読み上げ音声が必要です" });
 		}
-		for (const c of s.connections) {
+		for (const [index, c] of s.connections.entries()) {
+			if (
+				c.ttsMenu &&
+				Object.keys(c.ttsMenu).some(
+					(id) =>
+						!s.resources.some(
+							(r) =>
+								r.id === id && r.connectionId === c.id && r.purpose === "tts",
+						),
+				)
+			)
+				ctx.addIssue({
+					code: "custom",
+					message:
+						"読み上げの選択肢には同じ接続の読み上げモデルを指定してください",
+					path: ["connections", index, "ttsMenu"],
+				});
 			if (
 				c.kind === googleCloudTts.kind &&
 				(c.baseUrl !== googleCloudTts.baseUrl ||

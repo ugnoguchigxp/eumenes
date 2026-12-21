@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { consultationOutput } from "./consultation-output";
 import { destinations } from "./consultation-destination";
 import { consentCases } from "./evaluation/consent";
 import { expect, test } from "bun:test";
@@ -521,4 +523,66 @@ test("same names cannot select a request, aliases keep their origin and a 31st r
 			c.candidates(db, { ...o, intakeId: crypto.randomUUID() }, f.gate),
 		);
 		expect(request(other[0]!.ref)).toBe(false);
+	}));
+
+test("the operation evidence is bounded by this utterance and extra references never become approval", () =>
+	trial(async (f) => {
+		f.pending.resolve();
+		const initial = await f.send("写真館の撮影を計画", (data) => ({
+			...change(data, "plan"),
+			excerpts: ["写真館の撮影"],
+		}));
+		expect(initial.status).toBe("completed");
+		const text =
+			"選択中の案件の提示済み計画を了承します。実装を開始してください。";
+		const bad = await f.send(text, (data, system) => {
+			expect(system).not.toContain("materials は古い順");
+			const op = change(data, "approve");
+			const wire = consultationOutput(data, new Set(), 0);
+			const approval = expect.objectContaining({
+				properties: expect.objectContaining({
+					actionRef: expect.objectContaining({ const: op.actionRef }),
+					instruction: expect.objectContaining({ maxLength: text.length }),
+				}),
+			});
+			expect(z.toJSONSchema(wire.schema)).toMatchObject({
+				properties: { result: { anyOf: expect.arrayContaining([approval]) } },
+			});
+			expect(
+				wire.schema.safeParse({ result: { ...op, instruction: text + " " } })
+					.success,
+			).toBe(false);
+			expect(wire.schema.safeParse({ result: op }).success).toBe(true);
+			return {
+				...op,
+				instruction:
+					text +
+					"inputRef: " +
+					data.input.ref +
+					", goalRef: " +
+					data.goal!.ref +
+					", basis: [" +
+					data.input.ref +
+					", " +
+					data.version!.ref +
+					"]",
+			};
+		});
+		expect(bad.status).toBe("failed");
+		expect(bad.projectEffect).toBe("none");
+		expect(f.failures.at(-1)?.reason).toBe("quote_mismatch");
+		expect(f.accepted).toHaveLength(0);
+		const forged = await f.send(text, (d) => ({
+			...change(d, "approve"),
+			instruction: "作業を開始してください。",
+		}));
+		expect(forged.status).toBe("failed");
+		expect(f.failures.at(-1)?.reason).toBe("quote_mismatch");
+		expect(f.accepted).toHaveLength(0);
+		const valid = await f.send(text, (d) => ({
+			...change(d, "approve"),
+			instruction: "実装を開始してください。",
+		}));
+		expect(valid.status).toBe("completed");
+		expect(f.accepted).toHaveLength(1);
 	}));

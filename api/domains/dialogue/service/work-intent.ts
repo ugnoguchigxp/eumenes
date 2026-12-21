@@ -1,3 +1,4 @@
+import { SET_QUIET } from "eumenes-agency/agenda";
 import { silentDecision } from "../../inference";
 import { replyIntake, silentIntake, replyVariants } from "./reply-intake";
 import type { Database } from "bun:sqlite";
@@ -241,13 +242,25 @@ function inputOf(
 		const displayed = previous?.runId
 			? byId(db, previous.runId)?.artifactOpenRevisionId
 			: undefined;
-		const proposal =
+		const proposalCandidate =
 			previous &&
 			!displayed &&
 			(!prior || prior.conversationResult) &&
 			deps.conversation.originalMessageInTransaction(db, previous.id)
 				? previous
 				: null;
+		let previousAction = displayed ? DISPLAY_RECEIPT : undefined;
+		if (proposalCandidate && prior?.conversationResult) {
+			const [utterance] =
+				deps.conversation.input.utterancesByMessageIdsInTransaction(
+					db,
+					input.conversationId,
+					[proposalCandidate.id],
+				);
+			if (utterance?.toolCalls.some(({ name }) => name === SET_QUIET))
+				previousAction = "直前の話しかけを控える依頼には応答済みです。";
+		}
+		const proposal = previousAction ? null : proposalCandidate;
 		const awaiting =
 			prior?.state === "waiting" &&
 			prior.plan &&
@@ -255,7 +268,16 @@ function inputOf(
 			currentWorkSources(deps, db, input.conversationId, prior.sources)
 				? { ...prior, plan: prior.plan }
 				: null;
-		return { own, history, following, previous, proposal, awaiting, displayed };
+		return {
+			own,
+			history,
+			following,
+			previous,
+			proposal,
+			awaiting,
+			displayed,
+			previousAction,
+		};
 	});
 }
 
@@ -269,6 +291,7 @@ function chooseIntent(
 		proposal,
 		awaiting,
 		displayed,
+		previousAction,
 	}: NonNullable<ReturnType<typeof inputOf>>,
 	historyRead: boolean,
 	operations: ConversationOperations | undefined,
@@ -304,9 +327,7 @@ function chooseIntent(
 		history: history.map(({ id, speaker, text, createdAt }) => ({
 			id,
 			speaker,
-			// "Will display" is the receipt for an already-issued request. Its
-			// future tense in the transcript can be mistaken for a pending offer.
-			text: displayed && id === previous?.id ? DISPLAY_RECEIPT : text,
+			text: previousAction && id === previous?.id ? previousAction : text,
 			...(speaker === "agent"
 				? {
 						madeMinutesAgo: Math.max(
@@ -317,9 +338,8 @@ function chooseIntent(
 				: {}),
 		})),
 		proposalRef: proposal?.id,
-		...(displayed
-			? { displayRequested: displayed, previousAction: DISPLAY_RECEIPT }
-			: {}),
+		displayRequested: displayed,
+		previousAction,
 		closedScreenTitle: turn.input.routed?.closedScreenTitle,
 		waiting: awaiting?.plan
 			? { request: awaiting.plan.request, question: awaiting.say }

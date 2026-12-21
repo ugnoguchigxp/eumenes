@@ -239,7 +239,7 @@ export async function createSettings(
 		settings.connections.push({
 			id,
 			kind: googleCloudTts.kind,
-			name: "Google Cloud（日本語・女性）",
+			name: "Google Cloud（日本語）",
 			baseUrl: googleCloudTts.baseUrl,
 			envRef: googleCloudTts.envRef,
 			enabled: true,

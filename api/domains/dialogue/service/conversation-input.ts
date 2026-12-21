@@ -18,6 +18,7 @@ import type {
 	Utterance,
 } from "../../conversation";
 import { imageReferenceText } from "../../conversation";
+import type { ImageReference } from "../../conversation/contracts";
 import type { WindowSnapshot } from "../../memory";
 import { latestConversationId, readMemoryRefs } from "../repository";
 import { assignWindowRefs, excludedOnlyIn } from "./memory-refs";
@@ -100,7 +101,10 @@ export function recentUtterances(
 /** The recent conversation with its completed calls attached as historical data. */
 export function recentMessages(
 	utterances: readonly CollapsedUtterance[],
-	imageNotes: ReadonlyMap<string, string> = new Map(),
+	imageReferencesByMessage: ReadonlyMap<
+		string,
+		readonly ImageReference[]
+	> = new Map(),
 	/** Draw the saved calls and results. */
 	withCalls = false,
 	originOf?: (utterance: Utterance) => InputOrigin,
@@ -111,10 +115,10 @@ export function recentMessages(
 	const messages: ChatMessage[] = [];
 	for (const u of utterances) {
 		const role = u.speaker === "user" ? "user" : "assistant";
-		const note =
+		const images =
 			!u.collapsedMessageIds && u.messageId
-				? imageNotes.get(u.messageId)
-				: null;
+				? imageReferencesByMessage.get(u.messageId)
+				: undefined;
 		const calls =
 			withCalls && role === "assistant" ? toolHistory(u, includeAgency) : "";
 		const text = dataText(
@@ -122,7 +126,7 @@ export function recentMessages(
 				layout?.utteranceLimit === undefined
 					? u.text
 					: headWithin(u.text, layout.utteranceLimit).text,
-				note,
+				images && imageReferenceText(images),
 				calls,
 			]
 				.filter(Boolean)
@@ -357,6 +361,8 @@ export type ConversationPrefix = {
 	carryInput?: ChatMessage;
 	cut: ConversationCut | null;
 	recent: CollapsedUtterance[];
+	/** Image sources of the admitted recent messages, without loading image bytes. */
+	imageReferencesByMessage?: ReadonlyMap<string, readonly ImageReference[]>;
 	/** When the newest utterance not waiting for an answer was said, behind the cut too (the gap `## State` names). */
 	lastAt: number | null;
 	/** When the recent conversation begins (its first utterance, else the cut): what came before is no record of it. */
@@ -487,7 +493,7 @@ export function conversationPrefixFrom(
 		INPUT_HEADINGS.memory,
 		lines.length ? lines : ["- なし"],
 	);
-	const imageNotes = new Map<string, string>();
+	const imageReferencesByMessage = new Map<string, readonly ImageReference[]>();
 	for (const utterance of recent) {
 		if (utterance.collapsedMessageIds || !utterance.messageId) continue;
 		const references = deps.conversation
@@ -496,7 +502,7 @@ export function conversationPrefixFrom(
 				(ref) => !deps.memory?.isSourceRevokedInTransaction(tx, ref.messageId),
 			);
 		if (references.length)
-			imageNotes.set(utterance.messageId, imageReferenceText(references));
+			imageReferencesByMessage.set(utterance.messageId, references);
 	}
 	const conversation = recentMessages(
 		recent.map((utterance) =>
@@ -512,7 +518,7 @@ export function conversationPrefixFrom(
 					}
 				: utterance,
 		),
-		imageNotes,
+		imageReferencesByMessage,
 		input.harness.history.withCalls ?? serves,
 		input.traceInput
 			? (u) => ({
@@ -607,6 +613,7 @@ export function conversationPrefixFrom(
 		...(input.traceInput && hasCarry ? { carryInput: memoryFrame } : {}),
 		cut,
 		recent,
+		imageReferencesByMessage,
 		lastAt: last ? Date.parse(last.at) : null,
 		// A cut at the start drops nothing: only a moved cut leaves earlier words behind.
 		since: recent[0]

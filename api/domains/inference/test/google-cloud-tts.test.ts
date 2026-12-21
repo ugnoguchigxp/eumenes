@@ -9,10 +9,11 @@ afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });
 
-test("selects a Japanese female catalog voice and synthesizes through the cloud TTS route", async () => {
+test("lists Japanese female and male voices and synthesizes the named male voice", async () => {
 	const language = googleCloudTts.language;
 	const firstVoice = `${language}-Chirp3-HD-AFixture`;
-	const voice = `${language}-Chirp3-HD-ZFixture`;
+	const maleVoice = `${language}-Chirp3-HD-MFixture`;
+	const lastVoice = `${language}-Chirp3-HD-ZFixture`;
 	const describeVoice = (
 		name: string,
 		ssmlGender = "FEMALE",
@@ -35,8 +36,8 @@ test("selects a Japanese female catalog voice and synthesizes through the cloud 
 			expect(url.searchParams.get("languageCode")).toBe(language);
 			return Response.json({
 				voices: [
-					describeVoice(voice),
-					describeVoice(`${language}-Chirp3-HD-0Fixture`, "MALE"),
+					describeVoice(lastVoice),
+					describeVoice(maleVoice, "MALE"),
 					describeVoice(`${language}-Chirp3-HD-0English`, "FEMALE", "en-US"),
 					describeVoice(`${language}-Other-Female`),
 					describeVoice(firstVoice),
@@ -66,7 +67,8 @@ test("selects a Japanese female catalog voice and synthesizes through the cloud 
 	).list(connection.id, freshSignal());
 	expect(list?.models.map((model) => [model.id, model.displayName])).toEqual([
 		[firstVoice, "AFixture"],
-		[voice, "ZFixture"],
+		[maleVoice, "MFixture"],
+		[lastVoice, "ZFixture"],
 	]);
 	const model = list!.models[1]!;
 	const resourceId = crypto.randomUUID();
@@ -95,7 +97,7 @@ test("selects a Japanese female catalog voice and synthesizes through the cloud 
 	expect(sent).toEqual([
 		{
 			input: { text: "読み上げの確認です。" },
-			voice: { name: voice, languageCode: language, ssmlGender: "FEMALE" },
+			voice: { name: maleVoice, languageCode: language },
 			audioConfig: { audioEncoding: Bun.which("ffmpeg") ? "MP3" : "LINEAR16" },
 		},
 	]);

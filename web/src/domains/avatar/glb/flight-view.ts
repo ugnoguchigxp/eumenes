@@ -11,7 +11,7 @@ export function projectionFrame(
 ) {
 	const frame = frameGlbFigure(view, aspect, figure);
 	const full = Math.max(0, Math.min(1, (1.6 - view.zoom) / 0.6));
-	const narrow = Math.max(0, Math.min(1, (1.5 - aspect) / 1.0));
+	const narrow = Math.max(0, Math.min(1, (1.35 - aspect) / 0.55));
 	const scale = 1 + (0.25 + narrow * 0.12) * full;
 	const height = frame.height * scale;
 	const width = height * aspect;
@@ -24,8 +24,12 @@ export function projectionFrame(
 		y:
 			frame.y +
 			view.y * (height - frame.height) -
-			narrow * 0.04 * full * height,
+			narrow * 0.125 * full * height,
 	};
+}
+
+export function projectorScale(aspect: number) {
+	return Math.min(0.86, 1.22 * aspect);
 }
 
 export function flightCameras() {
@@ -46,8 +50,18 @@ export function flightCameras() {
 			origin: Vector3,
 		) {
 			const aspect = width / height;
-			const side = horizontal < 0.5 ? -1 : 1;
-			const scale = Math.min(1, Math.max(0.45, aspect / 1.7));
+			// Ignore the small shift to centre the eyes on a zoom. Reserve the
+			// projector's half-width, or shoulder room when the base is offscreen.
+			const side = horizontal < 0.49 ? -1 : 1;
+			const distance = (side > 0 ? horizontal : 1 - horizontal) * aspect;
+			const margin =
+				feet > 1.05 ? 0.18 * aspect : (0.51 * projectorScale(aspect)) / span;
+			// At zoom 1 the open console extends 0.88 screen heights from the edge.
+			const scale = Math.min(
+				1,
+				Math.max(0.34, Math.min(aspect / 1.7, (distance - margin) / 0.88)),
+			);
+
 			const edge = Math.min(0.222, (0.207 * (16 / 9) * scale) / aspect);
 			pilot.position
 				.set(

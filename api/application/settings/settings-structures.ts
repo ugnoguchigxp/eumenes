@@ -2,7 +2,9 @@ import { z } from "zod";
 import { prepareConnectionRegistration } from "../../domains/settings/contracts";
 import {
 	purposeSchema,
+	type Connection,
 	type Purpose,
+	type Resource,
 	type Settings,
 } from "../../domains/settings/contracts";
 
@@ -71,6 +73,13 @@ function releaseFallbacks(doc: Settings, resourceIds: ReadonlySet<string>) {
 	const curation = doc.world.curationResourceId;
 	if (curation && resourceIds.has(curation))
 		doc.world.curationResourceId = null;
+}
+
+function removeTtsChoice(doc: Settings, resource: Resource) {
+	const menu = doc.connections.find(
+		(c) => c.id === resource.connectionId,
+	)?.ttsMenu;
+	if (menu) delete menu[resource.id];
 }
 
 export type StructuralResult = {
@@ -153,8 +162,9 @@ export function applyStructures(
 			case structureRefs.deleteResource: {
 				const r = deleteResource.safeParse(input);
 				if (!r.success) throw new Error("invalid_input");
-				if (!doc.resources.some((x) => x.id === r.data.resourceId))
-					throw new Error("target_not_found");
+				const resource = doc.resources.find((x) => x.id === r.data.resourceId);
+				if (!resource) throw new Error("target_not_found");
+				removeTtsChoice(doc, resource);
 				releaseFallbacks(doc, new Set([r.data.resourceId]));
 				doc.resources = doc.resources.filter((x) => x.id !== r.data.resourceId);
 				break;
@@ -231,6 +241,7 @@ export function followPurposeChange(
 	const was = before.resources.find((r) => r.id === resourceId);
 	const now = doc.resources.find((r) => r.id === resourceId);
 	if (!was || !now || was.purpose === now.purpose) return;
+	if (was.purpose === "tts") removeTtsChoice(doc, was);
 	now.contextWindow = now.purpose === "llm" ? 8192 : null;
 	now.voice = now.purpose === "tts" ? "" : null;
 	const route = doc.routes[was.purpose];
@@ -243,8 +254,11 @@ export function followPurposeChange(
 // ---- target lists ---------------------------------------------------------------------------
 
 type Credential = { id: string; credentialAvailable: boolean; source?: string };
-const modelLabel = (doc: Settings, r: Settings["resources"][number]) =>
-	`${doc.connections.find((c) => c.id === r.connectionId)?.name ?? "登録モデル"} / ${r.model}`;
+function modelLabel(connection: Connection | undefined, resource: Resource) {
+	const label =
+		resource.purpose === "tts" ? connection?.ttsMenu?.[resource.id] : undefined;
+	return `${connection?.name ?? "登録モデル"} / ${label ?? resource.model}`;
+}
 
 /** Connections as targets: names and states only, never a credential. */
 export function connectionTargets(
@@ -278,21 +292,24 @@ export function connectionTargets(
 export function resourceTargets(doc: Settings, purpose?: Purpose) {
 	return doc.resources
 		.filter((r) => !purpose || r.purpose === purpose)
-		.map((r) => {
+		.flatMap((r) => {
+			const connection = doc.connections.find((c) => c.id === r.connectionId);
+			if (purpose === "tts" && connection?.ttsMenu && !connection.ttsMenu[r.id])
+				return [];
 			const assigned = doc.routes[r.purpose].fallbackId === r.id;
-			const label = modelLabel(doc, r);
-			return {
-				id: r.id,
-				label,
-				selectLabel: `${label}${assigned ? "（割当済み）" : "（未割当）"}`,
-				connectionId: r.connectionId,
-				connection:
-					doc.connections.find((c) => c.id === r.connectionId)?.name ??
-					"登録モデル",
-				purpose: r.purpose,
-				model: r.model,
-				assigned,
-			};
+			const label = modelLabel(connection, r);
+			return [
+				{
+					id: r.id,
+					label,
+					selectLabel: `${label}${assigned ? "（割当済み）" : "（未割当）"}`,
+					connectionId: r.connectionId,
+					connection: connection?.name ?? "登録モデル",
+					purpose: r.purpose,
+					model: r.model,
+					assigned,
+				},
+			];
 		});
 }
 
@@ -302,13 +319,16 @@ export function routeSummaries(doc: Settings) {
 		purposeSchema.options.map((purpose) => {
 			const route = doc.routes[purpose];
 			const fallback = doc.resources.find((r) => r.id === route.fallbackId);
+			const connection = doc.connections.find(
+				(c) => c.id === fallback?.connectionId,
+			);
 			return [
 				purpose,
 				{
 					mode: route.mode,
 					cloudAllowed: route.cloudAllowed,
 					fallbackId: route.fallbackId,
-					fallbackLabel: fallback ? modelLabel(doc, fallback) : null,
+					fallbackLabel: fallback ? modelLabel(connection, fallback) : null,
 					resourceCount: doc.resources.filter((r) => r.purpose === purpose)
 						.length,
 				},

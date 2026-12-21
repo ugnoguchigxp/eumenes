@@ -12,6 +12,7 @@ afterEach(cleanup);
 
 const model = {
 	selected: "larm",
+	selectedLabel: "LARM",
 	options: [
 		{ id: "larm", label: "LARM" },
 		{ id: "cloud", label: "登録音声モデル" },

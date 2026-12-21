@@ -76,7 +76,7 @@ export async function googleCloudTtsModels(
 		.filter(
 			(v) =>
 				v.languageCodes.includes(language) &&
-				v.ssmlGender === "FEMALE" &&
+				(v.ssmlGender === "FEMALE" || v.ssmlGender === "MALE") &&
 				v.name.startsWith(prefix),
 		)
 		.map((v) => v.name)
@@ -123,7 +123,6 @@ export async function googleCloudSpeech(
 			voice: {
 				name: resource.model,
 				languageCode: resource.language,
-				ssmlGender: "FEMALE",
 			},
 			audioConfig: {
 				audioEncoding: decoder ? "MP3" : "LINEAR16",

@@ -71,9 +71,9 @@ async function fixture(route: "local" | "silent" | "joint" = "local") {
 		}),
 	});
 	h = harness;
-	async function attach(shared = true) {
+	async function attach(shared = true, background = "red") {
 		const png = await sharp({
-			create: { width: 2, height: 2, channels: 3, background: "red" },
+			create: { width: 2, height: 2, channels: 3, background },
 		})
 			.png()
 			.toBuffer();
@@ -148,6 +148,87 @@ test("the joint reply gets matching attachment numbers in its one model call", a
 	expect(call.messages.flatMap((m) => m.images ?? [])).toHaveLength(2);
 	expect(assigned).toHaveLength(0);
 });
+
+test.each(["local", "silent", "joint"] as const)(
+	"the reply distinguishes this turn's pixels from descriptions of identically named attachments (%s)",
+	async (route) => {
+		const { h, assigned, attach, say } = await fixture(route);
+		const previous = [await attach(), await attach(true, "yellow")];
+		const newest = await attach(false, "blue");
+		const caption = "この画像を見てください";
+		const description = "赤と黄色の画像です。";
+		function reply(text: string) {
+			if (route === "local") h.state.steps.push(choice({ choice: "reply" }));
+			if (route === "silent")
+				h.state.steps.push(choice({ decision: { reply: true } }));
+			h.state.steps.push({ text });
+		}
+		const sent = () => h.state.calls.at(-1)!;
+		const currentImageLine = (text: string) =>
+			text.split("\n").find((line) => line.includes("今回の実画像（添付順）"));
+		reply(description);
+		const firstRun = h.dialogue.get(await say(caption, previous))!;
+		expect(
+			sent().messages.flatMap((message) => message.images ?? []),
+		).toHaveLength(2);
+		expect(currentImageLine(sent().messages.at(-1)!.content)).toContain(
+			`添付画像="${previous[0]}", "${previous[1]}"`,
+		);
+
+		reply("青い画像です。");
+		const latestRun = h.dialogue.get(await say(caption, [newest]))!;
+		const pictured = sent().messages.filter(
+			(message) => message.images?.length,
+		);
+		expect(pictured).toHaveLength(1);
+		expect(pictured[0]!.sourceMessageId).toBe(latestRun.inputMessageId);
+		expect(pictured[0]!.images).toHaveLength(1);
+		const pixels = await sharp(pictured[0]!.images![0]!.bytes).raw().toBuffer();
+		expect([...pixels]).toEqual([0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255]);
+		const current = currentImageLine(pictured[0]!.content);
+		expect(current).toContain(latestRun.inputMessageId);
+		expect(current).toContain(newest);
+		for (const id of previous) expect(current).not.toContain(id);
+		const oldAnswer = sent().messages.find(
+			(message) =>
+				message.role === "assistant" && message.content.includes(description),
+		);
+		expect(oldAnswer?.content).toContain(firstRun.inputMessageId);
+		for (const id of previous) expect(oldAnswer?.content).toContain(id);
+		expect(oldAnswer?.content).not.toContain(newest);
+		if (route !== "local") {
+			const wire = JSON.parse(sent().wire!);
+			expect(currentImageLine(wire.state)).toBe(current);
+			expect(wire.imageReferences).toEqual([
+				{ log: wire.current[0], images: [1] },
+			]);
+		}
+
+		reply("前は赤と黄色で、直前は青でした。");
+		await say("さっきの画像はそれぞれ何色でしたか", []);
+		expect(sent().messages.flatMap((message) => message.images ?? [])).toEqual(
+			[],
+		);
+		const followUp = sent().messages.at(-1)!.content;
+		expect(currentImageLine(followUp)).toBeUndefined();
+		expect(followUp).toContain("今回の実画像: なし");
+		expect(
+			followUp
+				.split("\n")
+				.filter((line) => line.startsWith("直前の返答に対応する添付画像:")),
+		).toEqual([
+			`直前の返答に対応する添付画像: 元発言="${latestRun.inputMessageId}" 添付画像="${newest}"`,
+		]);
+		expect(
+			sent().messages.find(
+				(message) =>
+					message.role === "assistant" &&
+					message.content.includes("青い画像です。"),
+			)?.content,
+		).toContain(`元発言="${latestRun.inputMessageId}" 添付画像="${newest}"`);
+		expect(assigned).toHaveLength(0);
+	},
+);
 
 function request(text: string, refs?: readonly string[], basis = "user") {
 	return choice({

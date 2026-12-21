@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SET_QUIET } from "eumenes-agency/agenda";
 import { waitFor } from "../../../infrastructure/wait-for";
 import type { ConversationAgentPort } from "../contracts";
 import { workIntake } from "../repository/work-intake";
@@ -26,6 +27,66 @@ function operationFixture(respond: ConversationAgentPort["respond"]) {
 		},
 	});
 }
+
+test("a greeting after a completed quiet request receives a reply with no pending proposal", async () => {
+	const receipt = "しばらく、こちらからの話しかけを控えます。";
+	const h = await setup({
+		agency,
+		conversationAgent: {
+			...testConversationAgent,
+			operationContext: () => ({
+				goalRegistration: false,
+				notes: [],
+				quietSpeech: true,
+			}),
+			async respond(input) {
+				if (!input.operation) return testConversationAgent.respond(input);
+				expect(input.operation).toEqual({ action: "quiet_speech" });
+				return {
+					text: receipt,
+					ended: false,
+					operationApplied: true,
+					calls: [
+						{
+							name: SET_QUIET,
+							arguments: '{"scope":"speech","kind":"asked"}',
+							content: "done:",
+						},
+					],
+				};
+			},
+		},
+	});
+	try {
+		const greeting = "おはようございます。";
+		const request = `${greeting}しばらく私に話しかけないでください。`;
+		const stop = choice({ choice: "quiet_speech", authority: request });
+		h.state.steps.push(stop);
+		const previous = await h.say(request);
+		const callStart = h.state.calls.length;
+		h.state.steps.push(stop, choice({ choice: "reply" }), { text: greeting });
+		const run = await h.say(greeting);
+		const [first, repair] = h.state.calls.slice(callStart);
+		const intake = JSON.parse(first!.messages.at(-1)!.content);
+		expect(intake.user).toBe(greeting);
+		expect(intake.proposalRef).toBeUndefined();
+		expect(intake.history).toContainEqual(
+			expect.objectContaining({
+				id: previous.answerMessageId,
+				text: intake.previousAction,
+			}),
+		);
+		expect(JSON.parse(repair!.messages.at(-1)!.content)).toMatchObject({
+			user: greeting,
+			repair: "authority_quote_mismatch",
+		});
+		expect(h.dialogue.answerText(previous.id)).toBe(receipt);
+		expect(h.dialogue.answerText(run.id)).toBe(greeting);
+		expect(h.store.read((db) => workIntake(db, run.id))).toBeNull();
+	} finally {
+		await h.close();
+	}
+});
 
 test("a screen-only note answer keeps every streamed fragment out of speech", async () => {
 	const answering = Promise.withResolvers<void>();

@@ -32,7 +32,7 @@ function setup(
 						kind: provider,
 						name:
 							provider === "google-cloud-tts"
-								? "Google Cloud（日本語・女性）"
+								? "Google Cloud（日本語）"
 								: "Workers",
 						baseUrl: "https://workers.test",
 						enabled: true,
@@ -209,8 +209,8 @@ test("keeps the saved Google voice and offers another voice as a separate TTS op
 		expect(hook.result.current.tts.options.map((o) => o.label)).toEqual([
 			"LARM",
 			"音声接続 / test-tts",
-			"Google Cloud（日本語・女性） / FixtureA",
-			"Google Cloud（日本語・女性） / FixtureB",
+			"Google Cloud（日本語） / FixtureA",
+			"Google Cloud（日本語） / FixtureB",
 		]),
 	);
 	expect(hook.result.current.tts.selected).toBe("current-google-voice");
@@ -231,6 +231,68 @@ test("keeps the saved Google voice and offers another voice as a separate TTS op
 		mode: "cloud-only",
 		fallbackId: resources.at(-1)!.id,
 	});
+});
+
+test("configured TTS menus show only the named resources and keep their voice IDs for synthesis", async () => {
+	const { saved, hook, client } = setup(
+		[
+			{
+				id: "unregistered",
+				displayName: "Unregistered",
+				purpose: "tts",
+				contextWindow: null,
+				speech: speech(),
+			},
+		],
+		"google-cloud-tts",
+	);
+	saved.connections[0]!.ttsMenu = { tts: "First", "local-second": "Second" };
+	saved.connections[1]!.ttsMenu = { "google-shown": "Shown" };
+	const local = saved.resources.find((r) => r.id === "tts")!;
+	local.voice = "first-voice-id";
+	saved.resources.push(
+		{ ...local, id: "local-second", voice: "second-voice-id" },
+		{
+			...local,
+			id: "google-shown",
+			connectionId: "workers",
+			model: "fixture-shown",
+			voice: "fixture-shown",
+		},
+		{
+			...local,
+			id: "google-hidden",
+			connectionId: "workers",
+			model: "fixture-hidden",
+			voice: "fixture-hidden",
+		},
+	);
+	saved.routes.tts.mode = "cloud-only";
+	saved.routes.tts.fallbackId = "google-hidden";
+	await waitFor(() => expect(hook.result.current.ready).toBe(true));
+	expect(hook.result.current.tts.options).toEqual([
+		{ id: "larm", label: "LARM" },
+		{ id: "tts", label: "音声接続 / First" },
+		{ id: "local-second", label: "音声接続 / Second" },
+		{ id: "google-shown", label: "Google Cloud（日本語） / Shown" },
+	]);
+	expect(hook.result.current.tts.selectedLabel).toBe(
+		"Google Cloud（日本語） / fixture-hidden",
+	);
+	expect(client.connectionModels).not.toHaveBeenCalled();
+	expect(hook.result.current.asr.options.map(({ id }) => id)).toEqual([
+		"larm",
+		"asr",
+	]);
+	await act(() => hook.result.current.select("tts", "local-second"));
+	const { resources, routes } = client.applySettings.mock.calls[0]![0].settings;
+	expect(routes.tts).toMatchObject({
+		mode: "cloud-only",
+		fallbackId: "local-second",
+	});
+	expect(resources.find((r) => r.id === routes.tts.fallbackId)?.voice).toBe(
+		"second-voice-id",
+	);
 });
 
 const speech = (overrides: Record<string, unknown> = {}) => ({

@@ -53,6 +53,15 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 `inference.attempt_succeeded` や `dialogue.generation_completed` は生成の終了を示します。結果の採用・保存の確定は `queue.settled` の状態、実行記録API、音声の状態で確認します。取消や権限変更で破棄された結果を成功として扱いません。SSEのHTTPログは接続応答の開始までの時間で、接続寿命やブラウザでの再生時間ではありません。
 
+## 案件の相談で受付や操作が失敗したとき
+
+まず `bun run logs -- --level warn --component projects --json` で `projects.consultation_failed` を探します。送信IDは `requestId`、実行の受付後は `runId` でも追えます。`httpRequestId` は個々のHTTP要求に付く別のIDです。
+
+- `phase` は画面の検査、受付、宛先判定、対象の照合、返答、確定、配信の順に `screen`、`stage`、`route`、`inspect`、`answer`、`commit`、`delivery` です。`reason` は内部の固定分類です。`durationMs` は受付処理開始からその時点までの時間です。
+- `shape` は相談・選択中・一覧順・名前の参照数をこの順にスラッシュで区切ります。別名もそれぞれ1件に数えるため、案件数とは異なります。宛先が確定した後は `actualType` が選択された参照の内訳、`issueCount` が一致しない参照の数、`expectedType` が同一依頼の重複の有無です。`kind` と `controlAction` は解析後の宛先と相談の扱いです。
+- `quote_mismatch` なら指定箇所の原文照合、`excerpt_mismatch` なら要望や更新の抜粋、`basis_changed` なら読取後の前提の変化を調べます。推論の期限超過は同じHTTP要求の推論記録と照合します。会話本文、引用内容、候補名、作業パス、モデルの生出力を診断に追加しません。
+- 確定後の配信失敗もあるため、ログの失敗だけで変更の有無を決めません。元の送信IDで受付を照会し、`projectEffect` と実行結果を確認します。
+
 ## 調査失敗の原因
 
 `bun run logs -- --id <会話のrunId> --json` で、検索と報告作成を分けて確認します。`agent.tool_failed` は検索・読取りなどの操作の失敗で、`reason` に `web_timeout` などの理由を残します。続く `agent.tool_completed` があれば再取得は成功しています。同じ行の `operationId` はWeb取得のrunId、`jobId` はWeb取得のjobIdです。これらで絞ると、`web.failed` の失敗理由と `web.completed` の取得件数を確認できます。`queue.settled.reason` にも保存された失敗理由を残します。会話runとWeb取得runのIDを混同しないでください。

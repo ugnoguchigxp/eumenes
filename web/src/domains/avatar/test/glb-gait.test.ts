@@ -383,7 +383,12 @@ test("the maid blends at the same step; running, the run keeps the upper body un
 	f.go(1, jog, "greeting");
 	// The gesture shows only in the face while she runs.
 	expect(bone("Forearm_R_JNT").angleTo(arm)).toBeLessThan(1e-4);
-	expect(bone("Chest_JNT").angleTo(chest)).toBeLessThan(1e-4);
+	const runningChest = bone("Chest_JNT");
+	// The Float32 track can have length slightly below one. angleTo expects unit inputs.
+	expect(runningChest).toEqual(chest);
+	expect(runningChest.normalize().angleTo(chest.normalize())).toBeLessThan(
+		1e-4,
+	);
 	expect(bone("Thigh_L_JNT")).toEqual(to);
 	expect(bone("Hem_L_JNT")).toEqual(hem);
 	expect(bone("Ties_JNT")).toEqual(bow);
@@ -413,7 +418,12 @@ test("walking, the maid's gestures still take over her upper body over the steps
 
 test("the maid's curl bends through each movement and returns to the first pose at the loop", async () => {
 	const { animations } = await load("maid");
-	const actions = animations.filter((clip) => !clip.name.startsWith("face_"));
+	const body = animations.filter((clip) => !clip.name.startsWith("face_"));
+	expect(body).toHaveLength(26);
+	// Single cockpit actions such as closing the hood end in a new pose.
+	const actions = body.filter(
+		(clip) => !clip.name.startsWith("motion_cockpit_"),
+	);
 	expect(actions).toHaveLength(16);
 	expect(
 		actions.filter((a) => a.name.startsWith("motion_lab_")).map((a) => a.name),

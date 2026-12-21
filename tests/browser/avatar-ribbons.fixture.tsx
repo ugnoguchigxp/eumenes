@@ -41,6 +41,7 @@ declare global {
 		ribbonScene: (next: Partial<Scene>) => void;
 		/** Sets the voyage through space off for the next system now. */
 		spaceJump: () => void;
+		spaceFlight: () => Space["flight"] | undefined;
 		/** Where the submarine's voyage is: seconds, dive, stage and sight. */
 		submarinePlace: () => Submarine["place"] | undefined;
 		/** The first dives of the voyage "?seed=" makes: each one's sight, stages and meetings. */
@@ -72,6 +73,7 @@ function createSpaceLayer(host: HTMLElement, onLost?: () => void) {
 	const space: Space | null = createSpace(host, onLost, seed);
 	// The shortest tunnel: the test knows when the next system has arrived.
 	window.spaceJump = () => space?.depart(jump.tunnel);
+	window.spaceFlight = () => space?.flight;
 	return space;
 }
 
@@ -131,7 +133,9 @@ window.submarineDives = (count) => {
 type Props = Parameters<typeof GlbAvatarBackground>[0];
 /** "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in. */
 const Background = new URLSearchParams(location.search).has("glb")
-	? (props: Props) => <GlbAvatarBackground {...props} />
+	? (props: Props) => (
+			<GlbAvatarBackground {...props} createSpaceLayer={createSpaceLayer} />
+		)
 	: (props: Props) => (
 			<AvatarStage
 				{...props}
@@ -165,7 +169,11 @@ function Shell() {
 				style={{ flex: 1 }}
 			>
 				<Background
-					kind="glb-maid"
+					kind={
+						new URLSearchParams(location.search).has("batler")
+							? "glb-batler"
+							: "glb-maid"
+					}
 					active
 					interactive={scene.interactive ?? true}
 					cue={scene.cue}

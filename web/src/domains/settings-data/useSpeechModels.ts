@@ -52,7 +52,8 @@ export function useSpeechModels(client: EumenesClient) {
 	const speechConnections = (value?.connections ?? []).filter(
 		(c) =>
 			c.enabled &&
-			(c.kind === "cloudflare-workers-ai" || c.kind === "google-cloud-tts"),
+			(c.kind === "cloudflare-workers-ai" ||
+				(c.kind === "google-cloud-tts" && !c.ttsMenu)),
 	);
 	const modelLists = useQueries({
 		queries: speechConnections.map((c) => ({
@@ -81,6 +82,13 @@ export function useSpeechModels(client: EumenesClient) {
 				: larmVoice.selected
 					? [...localTtsOptions]
 					: [local, ...localTtsOptions];
+		const selected =
+			route?.mode === "cloud-only"
+				? (route.fallbackId ?? "")
+				: purpose === "tts" && larmVoice.selected
+					? larmVoicePrefix + larmVoice.selected.id
+					: "larm";
+		let hiddenSelection: string | undefined;
 		for (const connection of value?.connections ?? []) {
 			if (!connection.enabled) continue;
 			if (purpose === "tts" && connection.kind === "cloudflare-workers-ai")
@@ -91,11 +99,17 @@ export function useSpeechModels(client: EumenesClient) {
 			const registered = value!.resources.filter(
 				(r) => r.purpose === purpose && r.connectionId === connection.id,
 			);
-			for (const r of registered)
-				options.push({
-					id: r.id,
-					label: `${connection.name} / ${listed.find((m) => m.id === r.model)?.displayName ?? r.model}`,
-				});
+			const menu = purpose === "tts" ? connection.ttsMenu : undefined;
+			for (const r of registered) {
+				const label = menu
+					? menu[r.id]
+					: (listed.find((m) => m.id === r.model)?.displayName ?? r.model);
+				if (label)
+					options.push({ id: r.id, label: `${connection.name} / ${label}` });
+				else if (r.id === selected)
+					hiddenSelection = `${connection.name} / ${r.model}`;
+			}
+			if (menu) continue;
 			for (const m of listed) {
 				if (
 					!registrable(m, purpose) ||
@@ -113,12 +127,9 @@ export function useSpeechModels(client: EumenesClient) {
 		}
 		return {
 			options,
-			selected:
-				route?.mode === "cloud-only"
-					? (route.fallbackId ?? "")
-					: purpose === "tts" && larmVoice.selected
-						? larmVoicePrefix + larmVoice.selected.id
-						: "larm",
+			selected,
+			selectedLabel:
+				options.find((o) => o.id === selected)?.label ?? hiddenSelection,
 		};
 	}
 	const asr = model("asr");

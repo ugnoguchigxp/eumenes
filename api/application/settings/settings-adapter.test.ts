@@ -366,7 +366,7 @@ test("keys go through to the settings domain and never into the result or an err
 
 test("sources give the saved document, the TTS models as targets and the ASR languages", async () => {
 	const h = await setup();
-	const { resources } = await withModels(h);
+	const { connectionId, resources } = await withModels(h);
 	const read = (query: string) =>
 		h.store.read((db) => h.adapter.sourceInTransaction(db, query, undefined));
 	const document = read("query:settings.document@1")!;
@@ -393,6 +393,24 @@ test("sources give the saved document, the TTS models as targets and the ASR lan
 		[resources[0]!, "クラウド音声 / tts-0", true],
 		[resources[1]!, "クラウド音声 / tts-1", false],
 	]);
+	const curated = h.settings.get();
+	curated.connections.find((c) => c.id === connectionId)!.ttsMenu = {
+		[resources[0]!]: "声の表示名",
+	};
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: curated.revision,
+		settings: curated,
+		keys: [],
+	});
+	expect(read("query:settings.tts-resources@1")!.data).toMatchObject({
+		options: [
+			{ value: resources[0], label: "クラウド音声 / 声の表示名（割当済み）" },
+		],
+	});
+	expect(read("query:settings.resources@1")!.data).toMatchObject({
+		targets: [{ id: resources[0] }, { id: resources[1] }],
+	});
 	expect(read("query:settings.unknown@1")).toBeNull();
 });
 
@@ -601,6 +619,10 @@ test("row deletions save at once against the saved document, release the routes 
 	const { connectionId, resources } = await withModels(h);
 	const assigned = h.settings.get();
 	assigned.routes.tts.fallbackId = resources[0]!;
+	assigned.connections.find((c) => c.id === connectionId)!.ttsMenu = {
+		[resources[0]!]: "最初の声",
+		[resources[1]!]: "次の声",
+	};
 	await h.settings.apply({
 		requestId: crypto.randomUUID(),
 		expectedRevision: assigned.revision,
@@ -617,6 +639,11 @@ test("row deletions save at once against the saved document, release the routes 
 	expect(rev(h)).toBe(before + 1);
 	expect(h.settings.get().resources.map((r) => r.id)).toEqual([resources[1]!]);
 	expect(h.settings.get().routes.tts.fallbackId).toBeNull();
+	expect(
+		h.settings.get().connections.find((c) => c.id === connectionId)?.ttsMenu,
+	).toEqual({
+		[resources[1]!]: "次の声",
+	});
 	expect((removed.receipt as { structural: string[] }).structural).toEqual([
 		"structure:settings.delete-resource@1",
 	]);

@@ -68,7 +68,7 @@ function bindPictures(
 	);
 }
 
-function createScene(gl: WebGLRenderingContext) {
+function buildPrograms(gl: WebGLRenderingContext) {
 	const stars = build(
 		gl,
 		starVertex,
@@ -125,6 +125,11 @@ function createScene(gl: WebGLRenderingContext) {
 		["corner"],
 		["aspect", "clock", "tunnel"],
 	);
+	return { stars, system, rock, tunnel };
+}
+
+function createScene(gl: WebGLRenderingContext) {
+	const { stars, system, rock, tunnel } = buildPrograms(gl);
 	const starBuffer = gl.createBuffer();
 	gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
 	gl.bufferData(gl.ARRAY_BUFFER, starPoints(), gl.STATIC_DRAW);

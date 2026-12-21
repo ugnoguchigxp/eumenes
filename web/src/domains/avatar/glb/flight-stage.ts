@@ -19,7 +19,7 @@ import {
 	type AvatarShaderPlugin,
 } from "../../avatar-shader-core";
 import type { FlightFrame } from "../space/flight";
-import { flightCameras } from "./flight-view";
+import { flightCameras, projectorScale } from "./flight-view";
 import { flightRig, type FlightAsset } from "./flight-rig";
 
 function createDeck(
@@ -76,7 +76,7 @@ function createDeck(
 			const { width, height } = renderer.domElement;
 			const { tunnel, clock } = sample;
 			rig.pose(sample);
-			base.scene.scale.setScalar(Math.min(0.86, (1.22 * width) / height));
+			base.scene.scale.setScalar(projectorScale(width / height));
 			anchor.getWorldPosition(origin);
 			cameras.place(width, height, horizontal, feet, span, origin);
 			star.setRGB(light[0]!, light[1]!, light[2]!);
@@ -124,7 +124,7 @@ export function createFlightStage(
 	let deck: ReturnType<typeof createDeck> | undefined;
 	let frame: FlightFrame | undefined;
 	const props = new Set<FlightAsset>();
-	function dispose() {
+	function release() {
 		controller?.abort();
 		controller = undefined;
 		deck?.dispose();
@@ -150,15 +150,16 @@ export function createFlightStage(
 			return !!deck;
 		},
 		setFlight(next: FlightFrame | undefined, redraw: () => void) {
+			const previous = frame;
 			frame = next;
 			if (!next) {
-				if (controller) dispose();
+				if (previous) release();
 				return;
 			}
-			if (controller) return;
+			// Request once on entry, even when a prop is unavailable.
+			if (previous) return;
 			controller = new AbortController();
-			const loading = controller;
-			const { signal } = loading;
+			const { signal } = controller;
 			void Promise.all([load("cockpit", signal), load("hologram-base", signal)])
 				.then(([controls, base]) => {
 					if (signal.aborted) return;
@@ -166,10 +167,7 @@ export function createFlightStage(
 					redraw();
 				})
 				.catch(() => {
-					if (signal.aborted) return;
-					dispose();
-					// Do not start a new request every frame on an unavailable asset.
-					controller = loading;
+					if (!signal.aborted) release();
 				});
 		},
 		draw(
@@ -184,6 +182,9 @@ export function createFlightStage(
 			if (frame)
 				deck?.draw(renderer, frame, light, shading, x, feet, span, pulse);
 		},
-		dispose,
+		dispose() {
+			frame = undefined;
+			release();
+		},
 	};
 }

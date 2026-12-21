@@ -230,9 +230,7 @@ function keepScenery(
 			return moving;
 		};
 	return {
-		get flight() {
-			return space.made?.flight;
-		},
+		flight: () => space.made?.flight,
 		get perform() {
 			return aiLab.made?.perform;
 		},
@@ -644,8 +642,8 @@ export function AvatarStage({
 			// A frame up to 2 ms early still counts, and the next one is due a 24th of a second after
 			// this one was: a 60 Hz display then takes turns of two and three frames, not always three.
 			const due = elapsed >= frameMs - 2;
-			const backdropFirst =
-				latest.current.scenery === "walk" || latest.current.scenery === "space";
+			const inSpace = latest.current.scenery === "space" && kind === "glb-maid";
+			const backdropFirst = latest.current.scenery === "walk" || inSpace;
 			// Share the current step or jump with the figure in this frame.
 			if (due && backdropFirst) drawScenery(timestamp);
 			if (due) {
@@ -658,12 +656,7 @@ export function AvatarStage({
 						const time = reduced.matches ? 0 : (timestamp - origin) / 1000;
 						const { scenery, phase, cue } = latest.current;
 						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
-						model.setFlight?.(
-							scenery === "space" && kind === "glb-maid"
-								? scenes.flight
-								: undefined,
-							sync,
-						);
+						model.setFlight?.(inSpace ? scenes.flight() : undefined, sync);
 						model.setLab?.(
 							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
 								? scenes.perform?.(time, engage)
@@ -710,7 +703,12 @@ export function AvatarStage({
 			if (!model || !(made || strength || scenery)) return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
 			glowing = true;
-			if (reduced.matches) stale = true;
+			if (
+				reduced.matches &&
+				model.setFlight &&
+				(scenery === "space" || scenes.flight())
+			)
+				stale = true;
 			if (!frame) frame = requestAnimationFrame(draw);
 		};
 		element.dataset.avatarState = "loading";

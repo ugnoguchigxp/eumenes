@@ -38,12 +38,19 @@ export function factReply(text: string, ask = false): ConsultationDecision {
 	});
 }
 function operationTypes(data: Data) {
+	// The wire format can never need more characters than the source.
+	// Keep exact substring validation below, including for providers that ignore maxLength.
+	const quote = change.instruction
+		.max(data.input.text.length)
+		.describe(
+			"input.text の連続した抜粋。原文の末尾で閉じ、参照IDや理由を付け足さない。",
+		);
 	const folderIds = data.folders.map((f) => f.ref);
 	const delegations = data.version?.delegations.map((d) => d.id) ?? [];
 	return data.operations.map(({ ref, action }) => {
 		const operation = {
 			actionRef: z.literal(ref),
-			instruction: change.instruction,
+			instruction: quote,
 		};
 		if (action === "link")
 			return z.strictObject({ ...operation, folderRef: z.enum(folderIds) });
@@ -68,7 +75,7 @@ function operationTypes(data: Data) {
 					.array(
 						z.strictObject({
 							id: z.enum(delegations),
-							evidence: change.instruction,
+							evidence: quote,
 						}),
 					)
 					.max(20),
@@ -104,6 +111,13 @@ export function consultationOutput(data: Data, used: Set<string>, max: number) {
 			const raw = z
 				.object({ result: z.looseObject({ actionRef: z.string() }) })
 				.safeParse(wire).data?.result;
+			if (
+				raw &&
+				typeof raw.instruction === "string" &&
+				raw.instruction.length > data.input.text.length &&
+				data.operations.some((o) => o.ref === raw.actionRef)
+			)
+				rejectConsultation("quote_mismatch", "project_evidence_invalid");
 			if (
 				raw &&
 				data.operations.some(

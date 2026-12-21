@@ -22,9 +22,7 @@ export function SpeechModelSelect({
 	return (["asr", "tts"] as const).map((purpose) => {
 		const model = models[purpose];
 		const label = purpose.toUpperCase();
-		const selected = model.options.find(
-			(option) => option.id === model.selected,
-		);
+		const selected = model.selectedLabel;
 		return (
 			<Select
 				key={purpose}
@@ -43,10 +41,10 @@ export function SpeechModelSelect({
 					size="sm"
 					className="model-select"
 					aria-label={`${label}モデル`}
-					title={`${label}: ${selected?.label ?? "未設定"}`}
+					title={`${label}: ${selected ?? "未設定"}`}
 				>
 					<SelectValue placeholder={`${label}モデル`}>
-						{label}: {selected ? shortModelName(selected.label) : "未設定"}
+						{label}: {selected ? shortModelName(selected) : "未設定"}
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>

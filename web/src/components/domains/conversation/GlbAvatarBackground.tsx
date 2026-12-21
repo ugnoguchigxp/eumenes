@@ -29,6 +29,42 @@ const assets = {
 	"glb-maid": "/avatars/maid.glb",
 };
 
+function avatarMood(
+	time: number,
+	action: AvatarCue["motion"],
+	mouth: number,
+	intensity: number,
+	cue?: AvatarCue | null,
+) {
+	let pulse = 0;
+	let warmth = 0;
+	if (time > 0 || cue) {
+		const clampedIntensity = Number.isFinite(intensity)
+			? Math.min(1, Math.max(0, intensity))
+			: 1;
+		const speaking = cue?.speaking ?? (action === "speaking" || mouth > 0.02);
+		if (action === "thinking" || speaking) {
+			const wave = 0.5 - 0.5 * Math.cos(time * 2.2);
+			pulse = speaking ? Math.min(1, wave * 0.65 + mouth * 0.8) : wave;
+		}
+		const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
+		const warmEmotion =
+			emotion === "warmth" ||
+			emotion === "joy" ||
+			emotion === "enjoyment" ||
+			emotion === "shy" ||
+			emotion === "relief" ||
+			emotion === "admiration" ||
+			action === "shy" ||
+			action === "joyful";
+		if (warmEmotion) {
+			const scale = emotion === "shy" || action === "shy" ? 1 : 0.65;
+			warmth = scale * clampedIntensity;
+		}
+	}
+	return { pulse, warmth };
+}
+
 async function createModel(
 	host: HTMLElement,
 	signal: AbortSignal,
@@ -177,33 +213,13 @@ async function createModel(
 				const aboard = flight?.active && incident;
 				const resolved = setShading.resolve(aboard ? "hologram" : view.shading);
 				setShading(resolved.id);
-				let pulse = 0;
-				let warmth = 0;
-				if (time > 0 || cue) {
-					const clampedIntensity = Number.isFinite(intensity)
-						? Math.min(1, Math.max(0, intensity))
-						: 1;
-					const speaking =
-						cue?.speaking ?? (action === "speaking" || mouth > 0.02);
-					if (action === "thinking" || speaking) {
-						const wave = 0.5 - 0.5 * Math.cos(time * 2.2);
-						pulse = speaking ? Math.min(1, wave * 0.65 + mouth * 0.8) : wave;
-					}
-					const emotion = cue?.emotion === "none" ? undefined : cue?.emotion;
-					const warmEmotion =
-						emotion === "warmth" ||
-						emotion === "joy" ||
-						emotion === "enjoyment" ||
-						emotion === "shy" ||
-						emotion === "relief" ||
-						emotion === "admiration" ||
-						action === "shy" ||
-						action === "joyful";
-					if (warmEmotion) {
-						const scale = emotion === "shy" || action === "shy" ? 1 : 0.65;
-						warmth = scale * clampedIntensity;
-					}
-				}
+				const { pulse, warmth } = avatarMood(
+					time,
+					action,
+					mouth,
+					intensity,
+					cue,
+				);
 				activeLights.setMood(pulse, warmth);
 				setShading.setMood(pulse, warmth);
 				// The figure walks along only when the viewer has asked for it.
@@ -272,7 +288,17 @@ async function createModel(
 					lastFraming = { zoom: view.zoom, x: view.x, y: view.y };
 					lastAspect = aspect;
 				}
-				if (aboard) {
+				const drawFigure = () =>
+					setShading.render({
+						renderer: gl,
+						scene,
+						camera,
+						time,
+						pulse,
+						warmth,
+						zoom: view.zoom,
+					});
+				if (aboard && flight) {
 					canvas.style.backgroundImage = "none";
 					lastShadowKey = "flight";
 					flight.draw(
@@ -284,19 +310,12 @@ async function createModel(
 						h,
 						pulse,
 					);
+					const clear = gl.autoClear;
 					gl.autoClear = false;
 					try {
-						setShading.render({
-							renderer: gl,
-							scene,
-							camera,
-							time,
-							pulse,
-							warmth,
-							zoom: view.zoom,
-						});
+						drawFigure();
 					} finally {
-						gl.autoClear = true;
+						gl.autoClear = clear;
 					}
 					return;
 				}
@@ -322,15 +341,7 @@ async function createModel(
 					);
 					lastShadowKey = shadowKey;
 				}
-				setShading.render({
-					renderer: gl,
-					scene,
-					camera,
-					time,
-					pulse,
-					warmth,
-					zoom: view.zoom,
-				});
+				drawFigure();
 			},
 		};
 	} catch (error) {

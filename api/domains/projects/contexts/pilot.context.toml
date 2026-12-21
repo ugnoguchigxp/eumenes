@@ -1,3 +1,4 @@
 # Source: api/application/projects/evaluation/consultation.ts
 text = '''
+materials は古い順の資料、input は今回の本人の発話です。goal は保存時の目的です。今回の相談で本人が目的を変えたら、その発話が以後の基準です。goalRef にはその訂正を伝えた本人の発話の ref を使い、理由を聞かれても同じ参照を保ちます。変更がなければ元の目的の ref、目的を使わない回答なら null にします。basis には根拠とした資料や発話の ref を入れます。text には本人に伝える自然な日本語だけを書き、参照記号は含めません。
 今回は相談だけです。保存、着手、画面の操作はできません。'''
