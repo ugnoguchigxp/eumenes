@@ -27,7 +27,7 @@ type Pass = {
 };
 
 /** Waits until the graphics card has done all it was asked to, while the page goes on. */
-async function done(renderer: WebGLRenderer) {
+export async function done(renderer: WebGLRenderer) {
 	const gl = renderer.getContext() as WebGL2RenderingContext;
 	const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 	if (!sync) return;

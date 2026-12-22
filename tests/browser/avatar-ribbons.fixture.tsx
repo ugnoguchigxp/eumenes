@@ -22,7 +22,10 @@ import {
 	type Submarine,
 } from "../../web/src/domains/avatar";
 import { jump } from "../../web/src/domains/avatar/space/voyage";
-import { createJourney } from "../../web/src/domains/avatar/submarine";
+import {
+	createJourney,
+	shoalsMet,
+} from "../../web/src/domains/avatar/submarine";
 import "../../web/src/app.css";
 
 type Scene = {
@@ -50,10 +53,15 @@ declare global {
 		submarinePlace: () => Submarine["place"] | undefined;
 		/** The first dives of the voyage "?seed=" makes: each one's sight, stages and meetings. */
 		submarineDives: (count: number) => {
+			index: number;
 			kind: string;
+			/** The depth of its floor. */
+			depth: number;
 			round: [number, number];
 			legs: Record<string, [number, number]>;
 			encounters: { kind: string; start: number; end: number }[];
+			/** When the craft is level with each shoal it meets, and whether it goes through. */
+			shoals: { level: number; through: boolean }[];
 		}[];
 	}
 }
@@ -128,7 +136,9 @@ window.submarineDives = (count) => {
 	for (let t = 0; dives.length < count;) {
 		const dive = journey.diveAt(t);
 		dives.push({
+			index: dive.index,
 			kind: dive.sight.kind,
+			depth: dive.sight.floorDepth,
 			round: [dive.round.from, dive.round.to] as [number, number],
 			legs: Object.fromEntries(
 				dive.legs.map((leg) => [
@@ -140,6 +150,10 @@ window.submarineDives = (count) => {
 				kind,
 				start,
 				end,
+			})),
+			shoals: shoalsMet(dive).map(({ level, through }) => ({
+				level,
+				through,
 			})),
 		});
 		t = dive.end + 0.01;

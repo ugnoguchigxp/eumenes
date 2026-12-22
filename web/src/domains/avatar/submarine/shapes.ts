@@ -1,11 +1,9 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
-import { random } from "./noise";
 
 /**
  * The finer unit shapes of the reef and the ruins, each standing on y = 0 and about one unit
  * across, made as grids of points (a surface given by two parameters, from 0 to 1):
  *
- * - brain: a low mound of coral furrowed with winding grooves, 1 across and 0.5 high;
  * - fluted: a column's shaft, 1 across at its foot, narrowing a little upward, its 20 flutes
  *   cut down its length, 1 high;
  * - capital: the swelling cap of a column, its neck 0.88 across to sit on a shaft's top, 0.46 high;
@@ -17,10 +15,8 @@ import { random } from "./noise";
  * - lily: a stalked sea lily, about 1 high and 1 across: a jointed stalk with whorls of cirri,
  *   a small cup and ten feathered arms spread from it, their tips bending down;
  * - fan: a sea fan, a flat lattice of fine branches in the x–y plane, 1.2 across and 1 high;
- * - anemone: a short stalk under a crown of curling tentacles, 1 across;
  * - urchin: a round shell bristling with spines, 1 across;
  * - star: a five-armed starfish lying flat, 1 across;
- * - frond: a kelp blade with a rippling edge, 1 long up y and 0.3 wide;
  * - stick: a plain six-sided rod 1 across and 1 high, with no ends, for the many coral
  *   branches and kelp stalks;
  * - knob: a plain ball of few faces, 1 across and centred, for the many small round tips
@@ -31,11 +27,9 @@ import { random } from "./noise";
  * - spindle: a long ship's hull, 1 across and 1 long up y, centred: a cut-off stern, a body
  *   ribbed every tenth of its length and a long pointed nose at +y (`spindleRadius` gives its
  *   radius along it);
- * - ring: a slim band round y, 1 across and 0.08 thick, centred;
- * - rock: a boulder with broken faces, 1 across, centred.
+ * - ring: a slim band round y, 1 across and 0.08 thick, centred.
  */
 export const finerShapeNames = [
-	"brain",
 	"fluted",
 	"capital",
 	"base",
@@ -44,16 +38,13 @@ export const finerShapeNames = [
 	"glass",
 	"lily",
 	"fan",
-	"anemone",
 	"urchin",
 	"star",
-	"frond",
 	"knob",
 	"stick",
 	"saucer",
 	"spindle",
 	"ring",
-	"rock",
 ] as const;
 export type FinerShape = (typeof finerShapeNames)[number];
 
@@ -155,27 +146,6 @@ function steady(seed: number) {
 		s = (s * 16807) % 2147483647;
 		return s / 2147483647;
 	};
-}
-
-function brain() {
-	const b = new Builder();
-	b.grid(22, 56, (u, v) => {
-		const a = u * Math.PI * 2;
-		const up = v * (Math.PI / 2);
-		const x = Math.cos(a) * Math.cos(up);
-		const z = Math.sin(a) * Math.cos(up);
-		const y = Math.sin(up);
-		// Winding ridges, the grooves between them cut in.
-		const wind =
-			Math.sin(19 * x + 4 * Math.sin(13 * z + 2 * y)) *
-			Math.cos(19 * z + 4 * Math.sin(11 * x));
-		const r =
-			0.5 *
-			(1 +
-				0.045 * Math.sign(wind) * Math.abs(wind) ** 0.5 * Math.min(1, v * 6));
-		return [x * r, y * r, z * r];
-	});
-	return b.geometry();
 }
 
 function fluted() {
@@ -428,29 +398,6 @@ function fan() {
 	return b.geometry();
 }
 
-function anemone() {
-	const b = new Builder();
-	b.lathe(4, 16, (v) => [0.2 + 0.08 * v * v, v * 0.3]);
-	b.lathe(1, 16, (v) => [0.28 * (1 - v), 0.3]);
-	const ring = 26;
-	for (let k = 0; k < ring; k++) {
-		const a = (k / ring) * Math.PI * 2;
-		const inner = k % 2 ? 0.16 : 0.25;
-		const reach = 0.3 + (k % 3) * 0.05;
-		b.tube(
-			(v) => {
-				const out = inner + v * reach * 0.8;
-				const y = 0.3 + Math.sin(v * Math.PI * 0.7) * reach * 0.7;
-				return [Math.cos(a) * out, y, Math.sin(a) * out];
-			},
-			(v) => 0.05 * (1 - v * 0.7),
-			5,
-			4,
-		);
-	}
-	return b.geometry();
-}
-
 function urchin() {
 	const b = new Builder();
 	b.grid(8, 16, (u, v) => {
@@ -501,17 +448,6 @@ function star() {
 	return b.geometry();
 }
 
-function frond() {
-	const b = new Builder();
-	b.grid(16, 2, (u, v) => {
-		const width = 0.15 * Math.sin(Math.min(1, v * 1.1) * Math.PI) ** 0.6 + 0.01;
-		const across = (u * 2 - 1) * width;
-		const ripple = 0.035 * Math.sin(v * 38) * Math.abs(u * 2 - 1) ** 2;
-		return [across, v, ripple + 0.04 * Math.sin(v * 3)];
-	});
-	return b.geometry();
-}
-
 function knob() {
 	const b = new Builder();
 	b.grid(4, 6, (u, v) => {
@@ -522,35 +458,6 @@ function knob() {
 			Math.sin(up) * 0.5,
 			Math.sin(a) * Math.cos(up) * 0.5,
 		];
-	});
-	return b.geometry();
-}
-
-/** A ball that flat faces have been struck off, pitted a little. */
-function rock() {
-	const next = random(40);
-	const faces = Array.from({ length: 15 }, (_, i) => {
-		// Spread evenly round it, each a little off.
-		const y = 1 - (2 * (i + 0.5)) / 15 + (next() - 0.5) * 0.16;
-		const a = i * 2.4 + (next() - 0.5) * 0.7;
-		const r = Math.sqrt(Math.max(0, 1 - y * y));
-		return [r * Math.cos(a), y, r * Math.sin(a), 0.33 + next() * 0.13];
-	});
-	const b = new Builder();
-	b.grid(11, 18, (u, v) => {
-		const a = u * Math.PI * 2;
-		const up = (v - 0.5) * Math.PI;
-		const way: V = [
-			Math.cos(a) * Math.cos(up),
-			Math.sin(up),
-			Math.sin(a) * Math.cos(up),
-		];
-		let far = 0.5;
-		for (const [x, y, z, off] of faces) {
-			const facing = way[0] * x! + way[1] * y! + way[2] * z!;
-			if (facing > 0.1) far = Math.min(far, off! / facing);
-		}
-		return way.map((c) => c * far) as V;
 	});
 	return b.geometry();
 }
@@ -647,7 +554,6 @@ function ring() {
 /** Every finer shape, made once for the scene. */
 export function finerGeometries(): Record<FinerShape, BufferGeometry> {
 	return {
-		brain: brain(),
 		fluted: fluted(),
 		capital: capital(),
 		base: base(),
@@ -656,15 +562,12 @@ export function finerGeometries(): Record<FinerShape, BufferGeometry> {
 		glass: glass(),
 		lily: lily(),
 		fan: fan(),
-		anemone: anemone(),
 		urchin: urchin(),
 		star: star(),
-		frond: frond(),
 		knob: knob(),
 		stick: stick(),
 		saucer: saucer(),
 		spindle: spindle(),
 		ring: ring(),
-		rock: rock(),
 	};
 }

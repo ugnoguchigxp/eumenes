@@ -15,8 +15,11 @@ import {
 } from "../submarine/optics/kinds";
 import { lampRig, LAMPS, lampWater } from "../submarine/optics/lamps";
 import { figureLight, opticsAt } from "../submarine/optics/optics";
+import { shaftsGlsl } from "../submarine/optics/shafts";
+import { groundShaders } from "../submarine/shaders/ground";
+import { partShaders } from "../submarine/shaders/parts";
 import { submarineWaters } from "../submarine/environment";
-import { daylight } from "../train/sky";
+import { daylight } from "../climate/atmosphere";
 
 const noon = daylight(new Date(2026, 6, 1, 12));
 const night = daylight(new Date(2026, 6, 1, 23));
@@ -219,4 +222,14 @@ test("the figure takes the sun's light afloat, the water's below and the lamps' 
 	figureLight(opticsAt(2000, noon, normal, null), light);
 	expect(light[0]!).toBeGreaterThan(0.85);
 	expect(light[3]!).toBeLessThan(0.2);
+});
+
+test("what grows on the floor and on the parts is written once in each shader, and the sea grass's floor", () => {
+	const defined = (source: string, name: string) =>
+		source.match(new RegExp(`^(?:vec3|float|void) ${name}\\(`, "gm"))?.length ??
+		0;
+	expect(defined(partShaders.fragment, "skinned")).toBe(1);
+	expect(defined(groundShaders.fragment, "skinned")).toBe(1);
+	expect(defined(groundShaders.fragment, "meadowAt")).toBe(1);
+	expect(defined(shaftsGlsl, "beamAt")).toBe(1);
 });

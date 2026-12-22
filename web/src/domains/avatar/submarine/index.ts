@@ -1,12 +1,12 @@
 import { drawingRatio } from "../pixels";
-import { defaultTrainChoice } from "../train/environment";
+import { defaultSceneryChoice } from "../climate/choice";
 import {
 	atmosphere,
 	inputsOf,
 	lerpInputs,
 	type Atmosphere,
 	type Inputs,
-} from "../train/sky";
+} from "../climate/atmosphere";
 import { defaultSubmarineChoice, type SubmarineChoice } from "./environment";
 import { floorAt } from "./ground";
 import {
@@ -69,7 +69,7 @@ export function createSubmarine(
 	let read = clockSeconds;
 	let choice: SubmarineChoice = { ...defaultSubmarineChoice };
 	const inputs = () =>
-		inputsOf(now(), { ...defaultTrainChoice, time: choice.time });
+		inputsOf(now(), { ...defaultSceneryChoice, time: choice.time });
 	let target: Inputs = inputs();
 	/** The light and the water as last shown, and where a turn to a new choice began. */
 	let shown: Inputs = target;
@@ -126,21 +126,25 @@ export function createSubmarine(
 			const made = createSeaScene(canvas, seed);
 			made.resize(16, 16, 1);
 			const gone = () => disposed || lost;
-			const raised = await new Promise<boolean>((done) => {
-				making = () => done(false);
-				if (gone()) done(false);
-				else
-					made.raise(
-						() => done(true),
-						() => done(false),
-					);
-			});
-			if (raised && !gone()) {
+			/** Everything it needs before its first picture; whether it is to be shown. */
+			async function prepare() {
+				const raised = await new Promise<boolean>((done) => {
+					making = () => done(false);
+					if (gone()) done(false);
+					else
+						made.raise(
+							() => done(true),
+							() => done(false),
+						);
+				});
+				if (!raised || gone()) return false;
 				const voyage = open();
 				await breath();
+				if (!gone()) await made.fill();
 				if (!gone()) await made.compile(frameAt(voyage, 0, true).frame);
+				return !gone();
 			}
-			if (!raised || gone()) {
+			if (!(await prepare().catch(() => false))) {
 				made.dispose();
 				if (!lost) made.renderer.forceContextLoss();
 				if (!gone()) whenLost();
@@ -251,3 +255,4 @@ export function createSubmarine(
 export type Submarine = ReturnType<typeof createSubmarine>;
 export { createJourney } from "./journey";
 export { sightKinds, type SightKind } from "./order";
+export { shoalsMet } from "./shoal/plan";

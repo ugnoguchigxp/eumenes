@@ -1,4 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { growthShapeNames } from "./growth/kinds";
 import { finerShapeNames } from "./shapes";
 import type { Rgb } from "./optics/kinds";
 
@@ -21,6 +22,7 @@ export const shapeNames = [
 	"hullFore",
 	"disc",
 	...finerShapeNames,
+	...growthShapeNames,
 ] as const;
 export type ShapeName = (typeof shapeNames)[number];
 
@@ -71,6 +73,9 @@ export type Part = {
 	 * plate seams); above 1 up to 2, how rotted its wood (1 plus how far).
 	 */
 	wear: number;
+	/** How thickly its surface is grown over, 0 to 1, and with what (`Skin` in ./growth/kinds.ts). */
+	crust: number;
+	skin: number;
 };
 
 export type Options = {
@@ -87,6 +92,8 @@ export type Options = {
 	rust?: number;
 	/** How rotted its wood is, 0 to 1. */
 	rot?: number;
+	crust?: number;
+	skin?: number;
 	/** For a rod: a round cylinder, or a plain six-sided stick where there are very many. */
 	shape?: "cylinder" | "stick";
 };
@@ -181,6 +188,8 @@ export class Parts {
 			swayTop: options.swayTop ?? 0,
 			glass: options.glass ?? false,
 			wear: wearOf(options),
+			crust: options.crust ?? 0,
+			skin: options.skin ?? 0,
 		});
 	}
 
@@ -217,6 +226,8 @@ export class Parts {
 			swayTop: options.swayTop ?? 0,
 			glass: options.glass ?? false,
 			wear: wearOf(options),
+			crust: options.crust ?? 0,
+			skin: options.skin ?? 0,
 		});
 	}
 }

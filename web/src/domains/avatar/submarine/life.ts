@@ -34,6 +34,9 @@ export const species = [
 	"oarfish",
 ] as const;
 export type Species = (typeof species)[number];
+/** Those with bodies of their own; the tuna are drawn with the fish of the shoals (./shoal/layer.ts). */
+export type Bodied = Exclude<Species, "tuna">;
+export const bodied = species.filter((kind) => kind !== "tuna");
 export const capacity: Record<Species, number> = {
 	tuna: 24,
 	dolphin: 14,
@@ -163,6 +166,7 @@ export function createLife(seed: number) {
 		});
 	}
 
+	let was: Dive | undefined;
 	return {
 		herds,
 		/** Moves every animal on by `dt` seconds (0: one still picture as it is). */
@@ -170,6 +174,9 @@ export function createLife(seed: number) {
 			const first = !started;
 			started = true;
 			const n = dive.index;
+			// Chosen anew before it was shown, the boat is somewhere else.
+			if (was !== dive && was?.index === n) schools.clear();
+			was = dive;
 			const wanted =
 				eye.depth > 3 && eye.depth < MIDDLE_END && n % 2 === 0 ? `t${n}` : "";
 			if (wanted && !schools.has(wanted))
@@ -286,7 +293,8 @@ function moveSchool(
 		m.vy += (wy - m.vy) * k;
 		m.vz += (wz - m.vz) * k;
 		const speed = Math.hypot(m.vx, m.vy, m.vz);
-		const clamp = speed > 9 ? 9 / speed : speed < 1.2 && speed > 1e-4 ? 1.2 / speed : 1;
+		const clamp =
+			speed > 9 ? 9 / speed : speed < 1.2 && speed > 1e-4 ? 1.2 / speed : 1;
 		m.vx *= clamp;
 		m.vy *= clamp * 0.6;
 		m.vz *= clamp;

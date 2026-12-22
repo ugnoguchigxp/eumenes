@@ -1,9 +1,10 @@
 import type { Dive } from "../dive";
+import { CRUISE } from "../course";
 import { floorAt } from "../ground";
 import { poseAt } from "../journey";
 import { mixSeed, random } from "../noise";
 import type { Haunt } from "../sight-kit";
-import type { ShoalFloor, ShoalPlan } from "./rules";
+import type { ShoalFish, ShoalFloor, ShoalPlan } from "./rules";
 
 /**
  * Where the shoals of a dive are: those that live at its sight, and those of the open water, laid
@@ -14,6 +15,12 @@ import type { ShoalFloor, ShoalPlan } from "./rules";
 /** A shoal of the open water: as it is made, when the craft is level with it, and whether it goes through. */
 export type Passing = { plan: ShoalPlan; level: number; through: boolean };
 
+/** A shoal is there from this far off, metres over the ground, past anything seen. */
+export const THERE = 80;
+/** The most fish of the open water there at once: a shoal the craft goes through, and one beside it. */
+export const MOST = 4000;
+/** Two shoals met within so many seconds may be there at once. */
+const BESIDE = (2 * THERE) / CRUISE;
 /** No longer than this without a living thing in sight, seconds. */
 const EMPTY = 26;
 /** How long before and after the craft is level with it a shoal is in sight. */
@@ -102,19 +109,26 @@ export function shoalsMet(dive: Dive): Passing[] {
 	const free = (level: number, room: number) =>
 		level > from &&
 		level < to &&
-		!busy.some(
-			({ start, end }) => level > start - room && level < end + room,
-		);
-	const meets = (level: number, through: boolean) => {
+		!busy.some(({ start, end }) => level > start - room && level < end + room);
+	const meets = (level: number, through: boolean): boolean => {
 		const found = passing(dive, level, through);
 		if (!found) return false;
+		const beside = met.reduce(
+			(sum, { level: other, plan }) =>
+				Math.abs(other - level) < BESIDE ? sum + plan.count : sum,
+			0,
+		);
+		// Too many together: a small one the craft goes past, or none.
+		if (beside + found.plan.count > MOST) return through && meets(level, false);
 		met.push(found);
 		busy.push({ start: level - COMES, end: level + GOES });
 		return true;
 	};
 	if (dive.shoal !== undefined) meets(dive.shoal, true);
 	// The rest where it would be empty for too long, at most one more of them met head on.
+	const last = Math.min(dive.breach, dive.end);
 	let since = dive.start;
+	let wait = next();
 	for (let t = dive.start; t < to; t += 1) {
 		const now = busy.find(({ start, end }) => t >= start && t <= end);
 		if (now) {
@@ -122,36 +136,60 @@ export function shoalsMet(dive: Dive): Passing[] {
 			t = Math.max(t, now.end);
 			continue;
 		}
-		if (t - since < EMPTY * 0.6) continue;
+		const ahead = busy.reduce(
+			(first, { start }) => (start > t ? Math.min(first, start) : first),
+			last,
+		);
+		if (ahead - since < EMPTY) continue;
+		// Some way into it; where little time is left, in its middle.
+		if (
+			t - since <
+			Math.min(EMPTY * (0.3 + 0.3 * wait), (ahead - since) / 2 - COMES)
+		)
+			continue;
 		const level = t + COMES;
 		const again = met.filter(({ through }) => through).length < 2;
-		if (free(level, 2) && meets(level, again && next() < 0.4))
+		if (free(level, 2) && meets(level, again && next() < 0.4)) {
 			since = level + GOES;
+			wait = next();
+		}
 	}
 	return met.sort((a, b) => a.level - b.level);
 }
 
-/** The shoals that live at a dive's sight. */
+/** How long the fish are that live somewhere, by kind, where its place does not say. */
+const homeSize: Record<ShoalFish, number> = {
+	sardine: 0.2,
+	lantern: 0.12,
+	reef: 0.17,
+	bream: 0.34,
+	rattail: 0.62,
+};
+
+/** The shoals that live at a dive's sight and in the gardens by its way. */
 export function shoalsAt(dive: Dive, haunts: readonly Haunt[]): ShoalPlan[] {
-	return haunts.flatMap(({ at, radius, count, reef }, i) =>
+	/** The way the current comes from, the same all over the dive: those that hover head into it. */
+	const stream = random(mixSeed(dive.seed, 8500))() * Math.PI * 2;
+	const course: [number, number] = [Math.cos(stream), Math.sin(stream)];
+	return haunts.flatMap(({ at, radius, count, fish, mood, size }, i) =>
 		count
 			? [
 					{
 						key: `${dive.index}.home${i}`,
-						fish: reef ? ("reef" as const) : ("sardine" as const),
-						mood: "reef" as const,
+						fish,
+						mood,
 						count,
 						seed: mixSeed(dive.seed, 8600 + i),
 						at,
 						when: 0,
-						course: [1, 0] as [number, number],
+						course,
 						half: [radius, radius * 0.4, radius * 0.7] as [
 							number,
 							number,
 							number,
 						],
 						axis: dive.sight.axis,
-						size: reef ? 0.17 : 0.2,
+						size: size ?? homeSize[fish],
 						apart: 1.6,
 					},
 				]
@@ -164,7 +202,10 @@ const FLOOR_STEP = 2;
 const FLOOR_CELLS = 27;
 
 /** The floor under a shoal; none where it lies far below. */
-export function floorUnder(dive: Dive, plan: ShoalPlan): ShoalFloor | undefined {
+export function floorUnder(
+	dive: Dive,
+	plan: ShoalPlan,
+): ShoalFloor | undefined {
 	const [x, y, z] = plan.at;
 	if (y - floorAt(dive.floor, x, z) > 60) return;
 	const half = ((FLOOR_CELLS - 1) * FLOOR_STEP) / 2;

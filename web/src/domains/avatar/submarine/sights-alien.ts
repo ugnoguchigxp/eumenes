@@ -2,7 +2,16 @@ import { Glow } from "./parts";
 import { spindleRadius } from "./shapes";
 import { heightAt } from "./ground";
 import type { Rgb } from "./optics/kinds";
-import { teal, between, overgrow, type Point, type Context } from "./sight-kit";
+import {
+	teal,
+	between,
+	dwell,
+	fromWay,
+	lowOver,
+	overgrow,
+	type Point,
+	type Context,
+} from "./sight-kit";
 
 /**
  * A ship from somewhere else, long sunk: a saucer crashed edge-first into the floor or a long
@@ -30,6 +39,47 @@ export function alien(c: Context) {
 		);
 	}
 	build.lamps.push({ at: c.world(0, y + 6, 0), colour: teal, reach: 26 });
+	// Lanternfish wheel about the lamp still lit that is nearest the boat's way; rattails rest
+	// by the hull.
+	const way = -c.sight.side;
+	const boat = c.world(0, y, way * c.sight.distance);
+	const lit = build.parts
+		.filter((part) => part.glow > 0.5)
+		.map((part): Point => [
+			part.matrix[12]!,
+			part.matrix[13]!,
+			part.matrix[14]!,
+		])
+		.sort(
+			(a, b) =>
+				Math.hypot(a[0] - boat[0], a[2] - boat[2]) -
+				Math.hypot(b[0] - boat[0], b[2] - boat[2]),
+		)[0];
+	// Over that lamp, but drawn in toward the way where it lies too far off to be picked out.
+	const about = lit
+		? ([lit[0], lit[1] + 1.5, lit[2]] as Point)
+		: c.world(0, y + 5, way * 12);
+	const [ax, az] = c.sight.axis;
+	/** Metres it lies from the boat's way. */
+	const off = -way * ((about[2] - boat[2]) * ax - (about[0] - boat[0]) * az);
+	const drawn = Math.max(0, off - 13) * way;
+	const at: Point = [about[0] - az * drawn, about[1], about[2] + ax * drawn];
+	// Never down in the floor where it has been drawn to.
+	const [cx, cz] = c.sight.centre;
+	const along = (at[0] - cx) * ax + (at[2] - cz) * az;
+	const across = (at[2] - cz) * ax - (at[0] - cx) * az;
+	at[1] = Math.max(
+		at[1],
+		c.world(along, floor(along, across), across)[1] + 2.5,
+	);
+	build.haunts.push({
+		at,
+		radius: 6,
+		count: 70,
+		fish: "lantern",
+		mood: "ball",
+	});
+	dwell(c, lowOver(c, 4, fromWay(c, 8), 4), 5, 8, "rattail", "hover");
 }
 
 /** What both of the alien ships are made of: their metals, the faint seams and the lamps. */
@@ -213,7 +263,11 @@ function saucer(c: Context, kit: AlienKit) {
 				const at: Point = [Math.cos(a) * r * d, up, Math.sin(a) * r * d];
 				// None on the low side, where the deck has gone under the silt.
 				const w = out.world(at);
-				if (w[1] < c.sight.ground.base + heightAt(c.sight.ground, w[0], w[2]) + 0.1) continue;
+				if (
+					w[1] <
+					c.sight.ground.base + heightAt(c.sight.ground, w[0], w[2]) + 0.1
+				)
+					continue;
 				out.upright(at, () => overgrow(c, 0, 0, 0, 0, 1));
 			}
 		},

@@ -14,33 +14,40 @@ import { poseAt } from "../journey";
 import type { Lit } from "../scene-layers";
 import { shoalShaders } from "../shaders/shoal";
 import type { Haunt } from "../sight-kit";
-import { shoalBody } from "./body";
-import { floorUnder, shoalsAt, shoalsMet, type Passing } from "./plan";
+import { LIFE_STRIDE, type Herd } from "../herd";
+import { finned, shoalBody, type Finned } from "./body";
+import {
+	floorUnder,
+	MOST,
+	shoalsAt,
+	shoalsMet,
+	THERE,
+	type Passing,
+} from "./plan";
 import {
 	createShoal,
 	FISH_STRIDE,
 	shoalFish,
 	type Craft,
-	type ShoalFish,
 	type ShoalPlan,
 } from "./rules";
-import type { Shown, Tide } from "./worker";
+import type { Shown, Tide } from "./shoal-worker";
 
-/** The most fish of each kind that are there at once. */
-const ROOM: Record<ShoalFish, number> = {
-	sardine: 4200,
-	lantern: 3300,
+/** The most fish of each kind that are there at once: the open water's, and those that live close by. */
+export const ROOM: Record<Finned, number> = {
+	sardine: MOST + 300,
+	lantern: MOST + 200,
 	reef: 800,
+	bream: 400,
+	rattail: 96,
+	tuna: 64,
 };
-/** A shoal is there from this far off, metres over the ground, past anything seen. */
-const THERE = 80;
-
 const openWorker = () =>
-	new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+	new Worker(new URL("./shoal-worker.ts", import.meta.url), { type: "module" });
 
 /** The shoals, moved on a thread of their own: the page takes each picture's fish as they come. */
 export function createShoals(scene: Scene, shared: Lit) {
-	const meshes = shoalFish.map((fish, i) => {
+	const meshes = finned.map((fish) => {
 		const body = shoalBody(fish);
 		const geometry = new InstancedBufferGeometry();
 		geometry.setIndex(body.index);
@@ -62,7 +69,8 @@ export function createShoals(scene: Scene, shared: Lit) {
 			geometry,
 			new ShaderMaterial({
 				uniforms: shared,
-				defines: { FISH: i },
+				// (By name, for its own skin and stroke.)
+				defines: { [fish.toUpperCase()]: "" },
 				vertexShader: shoalShaders.vertex,
 				fragmentShader: shoalShaders.fragment,
 				side: DoubleSide,
@@ -82,6 +90,34 @@ export function createShoals(scene: Scene, shared: Lit) {
 		geometry.instanceCount = count;
 		mesh.visible = count > 0;
 	};
+	const swimmers = new Float32Array(ROOM.tuna * FISH_STRIDE);
+	/** Draws the tuna; gives the place of each. */
+	function hunt({ data, count }: Herd) {
+		const places = new Float32Array(count * 3);
+		for (let i = 0; i < count; i++) {
+			const [x, y, z, size, vx, vy, vz, phase] = data.subarray(
+				i * LIFE_STRIDE,
+				i * LIFE_STRIDE + 8,
+			) as unknown as [
+				number,
+				number,
+				number,
+				number,
+				number,
+				number,
+				number,
+				number,
+			];
+			const l = Math.hypot(vx, vy, vz) || 1;
+			places.set([x, y, z], i * 3);
+			swimmers.set(
+				[x, y, z, size, vx / l, vy / l, vz / l, phase, 0, 0, 1, (i * 0.37) % 1],
+				i * FISH_STRIDE,
+			);
+		}
+		fill(finned.indexOf("tuna"), swimmers, count);
+		return places;
+	}
 	let worker: Worker | undefined;
 	/** Memory the thread is not using. */
 	let spare: Float32Array[] | undefined = shoalFish.map(
@@ -91,13 +127,16 @@ export function createShoals(scene: Scene, shared: Lit) {
 	let given = new Set<string>();
 	/** Seconds gone since the thread was last asked. */
 	let waiting = 0;
-	let known:
-		{ index: number; met: Passing[]; homes: ShoalPlan[] } | undefined;
+	let known: { dive: Dive; met: Passing[]; homes: ShoalPlan[] } | undefined;
 	/** Asked for while the shoals of another place were still being worked out: not to be shown. */
 	let stale = false;
 	const ask = () => {
 		if (worker) return worker;
-		worker = openWorker();
+		try {
+			worker = openWorker();
+		} catch {
+			return;
+		}
 		worker.onmessage = ({ data }: MessageEvent<Shown>) => {
 			spare = data.into;
 			if (stale) {
@@ -117,7 +156,7 @@ export function createShoals(scene: Scene, shared: Lit) {
 	return {
 		/**
 		 * For one picture, `step` seconds after the last (0: a still one). `near`: the sight's own
-		 * fish may be in view; `hunters`: x, y, z of each fish that hunts them.
+		 * fish may be in view; `tuna`: the fish that hunt them.
 		 */
 		update(at: {
 			dive: Dive;
@@ -126,12 +165,13 @@ export function createShoals(scene: Scene, shared: Lit) {
 			time: number;
 			step: number;
 			near: boolean;
-			hunters: Float32Array;
+			tuna: Herd;
 		}) {
 			const { dive, eye, time, step } = at;
-			if (known?.index !== dive.index)
+			const hunters = hunt(at.tuna);
+			if (known?.dive !== dive)
 				known = {
-					index: dive.index,
+					dive,
 					met: shoalsMet(dive),
 					homes: shoalsAt(dive, at.haunts),
 				};
@@ -149,12 +189,12 @@ export function createShoals(scene: Scene, shared: Lit) {
 				shoalFish.forEach((fish, i) => {
 					const data = new Float32Array(ROOM[fish] * FISH_STRIDE);
 					let count = 0;
-					for (const plan of here)
-						if (plan.fish === fish)
-							count += createShoal(plan, floorUnder(dive, plan)).write(
-								data,
-								count * FISH_STRIDE,
-							);
+					for (const plan of here) {
+						if (plan.fish !== fish) continue;
+						const shoal = createShoal(plan, floorUnder(dive, plan));
+						shoal.part(eye.x, eye.y, eye.z);
+						count += shoal.write(data, count * FISH_STRIDE);
+					}
 					fill(i, data, count);
 				});
 				return;
@@ -178,8 +218,10 @@ export function createShoals(scene: Scene, shared: Lit) {
 				vy: speed.y,
 				vz: speed.z,
 			};
+			const thread = ask();
 			const into = spare;
 			spare = undefined;
+			if (!thread) return;
 			const tide: Tide = {
 				come: here
 					.filter(({ key }) => !given.has(key))
@@ -188,12 +230,12 @@ export function createShoals(scene: Scene, shared: Lit) {
 				time,
 				step: waiting,
 				craft,
-				hunters: at.hunters,
+				hunters,
 				into,
 			};
 			given = new Set(keys);
 			waiting = 0;
-			ask().postMessage(
+			thread.postMessage(
 				tide,
 				into.map(({ buffer }) => buffer),
 			);

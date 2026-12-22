@@ -24,9 +24,9 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { createBodies } from "./bodies";
-import { capacity, LIFE_STRIDE, species, type Species } from "./life";
+import { bodied, capacity, LIFE_STRIDE, type Bodied } from "./life";
 import { mixSeed, random } from "./noise";
-import { shapeNames, type Part, type ShapeName } from "./parts";
+import type { ShapeName } from "./parts";
 import type { SkyState } from "../sky/lamps";
 import { createSceneSky, createSceneStars, type SceneSky } from "../sky/three";
 import { LAMPS } from "./optics/lamps";
@@ -157,7 +157,7 @@ export function moverLayer(
 	);
 	moverGeometry.setAttribute(
 		"aSway",
-		new InstancedBufferAttribute(new Float32Array(MOVERS * 2), 2),
+		new InstancedBufferAttribute(new Float32Array(MOVERS * 4), 4),
 	);
 	const movers = new InstancedMesh(moverGeometry, solid, MOVERS);
 	movers.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -172,7 +172,7 @@ export function moverLayer(
 export function lifeLayer(scene: Scene, casters: Scene, shared: Lit) {
 	const bodies = createBodies();
 	const lifeMeshes = {} as Record<
-		Species,
+		Bodied,
 		{
 			mesh: Mesh;
 			geometry: InstancedBufferGeometry;
@@ -181,8 +181,7 @@ export function lifeLayer(scene: Scene, casters: Scene, shared: Lit) {
 			shadow: Mesh<InstancedBufferGeometry, ShaderMaterial> | undefined;
 		}
 	>;
-	const glowColours: Record<Species, [number, number, number]> = {
-		tuna: [0, 0, 0],
+	const glowColours: Record<Bodied, [number, number, number]> = {
 		dolphin: [0, 0, 0],
 		humpback: [0, 0, 0],
 		sperm: [0, 0, 0],
@@ -199,7 +198,7 @@ export function lifeLayer(scene: Scene, casters: Scene, shared: Lit) {
 		siphonophore: [0.46, 0.6, 0.78],
 		oarfish: [0, 0, 0],
 	};
-	for (const kind of species) {
+	for (const kind of bodied) {
 		const geometry = new InstancedBufferGeometry();
 		const base = bodies[kind];
 		geometry.setIndex(base.index);
@@ -326,6 +325,9 @@ export function glassPane(scene: Scene, full: PlaneGeometry) {
 	const glassUniforms = {
 		uTime: { value: 0 },
 		uDrops: { value: 0 },
+		uAspect: { value: 1 },
+		uAbove: { value: new Vector3() },
+		uBelow: { value: new Vector3() },
 	};
 	const pane = new Mesh(
 		full,
@@ -418,71 +420,3 @@ export function moveMovers(
 	glow.needsUpdate = true;
 	emit.needsUpdate = true;
 }
-
-/**
- * A set of parts drawn as one instanced mesh per shape (and per glass), all but the glass thrown
- * into the shadows' maps too.
- */
-export function meshParts(
-	scene: Scene,
-	casters: Scene,
-	shapes: Record<ShapeName, BufferGeometry>,
-	materials: Record<"solid" | "glass" | "shadow", ShaderMaterial>,
-	parts: readonly Part[],
-) {
-	const meshes: InstancedMesh[] = [];
-	for (const shape of shapeNames)
-		for (const seeThrough of [false, true]) {
-			const chosen = parts.filter(
-				(p) => p.shape === shape && p.glass === seeThrough,
-			);
-			if (!chosen.length) continue;
-			const geometry = shapes[shape].clone();
-			const count = chosen.length;
-			const glow = new Float32Array(count * 4);
-			const emit = new Float32Array(count * 3);
-			const sway = new Float32Array(count * 2);
-			const mesh = new InstancedMesh(
-				geometry,
-				seeThrough ? materials.glass : materials.solid,
-				count,
-			);
-			const matrix = new Matrix4();
-			const colour = new Color();
-			chosen.forEach((part, i) => {
-				matrix.fromArray(part.matrix);
-				mesh.setMatrixAt(i, matrix);
-				mesh.setColorAt(i, colour.setRGB(...part.colour));
-				glow.set([part.glow, part.pattern, part.pulse, part.wear], i * 4);
-				emit.set(part.emit, i * 3);
-				sway.set([part.sway, part.swayTop], i * 2);
-			});
-			geometry.setAttribute("aGlow", new InstancedBufferAttribute(glow, 4));
-			geometry.setAttribute("aEmit", new InstancedBufferAttribute(emit, 3));
-			geometry.setAttribute("aSway", new InstancedBufferAttribute(sway, 2));
-			mesh.frustumCulled = false;
-			if (seeThrough) mesh.renderOrder = 2;
-			meshes.push(mesh);
-			scene.add(mesh);
-			if (seeThrough) continue;
-			const shadow = new InstancedMesh(geometry, materials.shadow, count);
-			shadow.instanceMatrix = mesh.instanceMatrix;
-			shadow.instanceColor = mesh.instanceColor;
-			shadow.frustumCulled = false;
-			mesh.userData.shadow = shadow;
-			casters.add(shadow);
-		}
-	return meshes;
-}
-/** What a mesh of parts throws into the shadows' maps. */
-export const shadowOf = (mesh: InstancedMesh) =>
-	mesh.userData.shadow as InstancedMesh | undefined;
-/** Takes a set of part meshes out of the scene and frees them. */
-export const dropParts = (scene: Scene, meshes: InstancedMesh[]) => {
-	for (const mesh of meshes) {
-		scene.remove(mesh);
-		shadowOf(mesh)?.removeFromParent();
-		mesh.geometry.dispose();
-		mesh.dispose();
-	}
-};

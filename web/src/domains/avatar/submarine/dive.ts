@@ -8,21 +8,38 @@ import {
 	startTrack,
 	straight,
 	swing,
-	TURNING,
 	type Track,
 } from "./course";
-import { floorAt, hillsAt, type Floor, type Ground } from "./ground";
-import { meet, type Encounter } from "./meetings";
+import {
+	AFLOAT,
+	SAMPLE,
+	smooth,
+	STEP,
+	wrap,
+	type Dive,
+	type Leg,
+	type Sight,
+	type Stage,
+	type Start,
+} from "./dive-plan";
+import { eyeAlong } from "./gaze";
+import { floorAt, hillsAt, type Floor } from "./ground";
+import { meet } from "./meetings";
 import type { Layout } from "../mountains";
 import { mixSeed, random } from "./noise";
-import {
-	floorDepth,
-	MIDDLE_END,
-	SHALLOW_END,
-	type Call,
-	type SightKind,
-} from "./order";
+import { floorDepth, MIDDLE_END, SHALLOW_END, type Call } from "./order";
 import { shapes } from "./sight-shapes";
+
+export {
+	AFLOAT,
+	SAMPLE,
+	STEP,
+	type Dive,
+	type Leg,
+	type Sight,
+	type Stage,
+	type Start,
+} from "./dive-plan";
 
 /**
  * One dive: from where the boat left the last sight (or the surface) to where it has passed the
@@ -30,114 +47,14 @@ import { shapes } from "./sight-shapes";
  * looks is all worked out at once, from the voyage's number and where it starts.
  */
 
-/** Seconds between the samples of a dive's path. */
-export const STEP = 0.5;
-
-export type Stage =
-	| "submerge"
-	| "shallow"
-	| "middle"
-	| "deep"
-	| "cruise"
-	| "floor"
-	| "ascent"
-	| "breach"
-	| "surface";
-
-/**
- * The eye's height above the mean surface while afloat (from the top of the boat's tower, so the
- * sea is seen going away to the horizon), and its depth when it has gone under.
- */
-export const AFLOAT = 2.4;
-const UNDER = 4;
-
-export type Sight = {
-	kind: SightKind;
-	seed: number;
-	deep: boolean;
-	/** Depth of the floor's mean level. */
-	floorDepth: number;
-	/** The middle of the sight, and the direction of its long axis (the way the boat came in). */
-	centre: [number, number];
-	axis: [number, number];
-	/** Half the length of the sight's long axis; the boat keeps `distance` from it. */
-	half: number;
-	distance: number;
-	/** Which side of the way in the sight lies (1: to the left). */
-	side: number;
-	/** How high above the floor the boat looks. */
-	focus: number;
-	/**
-	 * What kind of this sight: for the warship 0 battleship, 1 destroyer, 2 transport; for the
-	 * alien ship 0 a disc, 1 a shell; otherwise a free number for the builder.
-	 */
-	variant: number;
-	/** The warship's lie: 0 upright, 1 on its side, 2 broken in two. */
-	pose: number;
-	/** An ancient city whose carvings still glow. */
-	sleeping: boolean;
-	ground: Ground;
-};
-
-export type Leg = {
-	stage: Stage;
-	start: number;
-	end: number;
-};
-
-/** Where a dive starts: enough to make it again. */
-export type Start = {
-	index: number;
-	start: number;
-	x: number;
-	y: number;
-	z: number;
-	heading: number;
-	/** How fast the boat goes. */
-	speed: number;
-	/** Where the eye looked at the end of the last dive: away from straight ahead, and up. */
-	look: number;
-	pitch: number;
-	/** Dives since the last whale. */
-	whaleless: number;
-	/** The sight it has just passed; none when it starts from the surface. */
-	left?: Sight;
-};
-
-export type Dive = {
-	index: number;
-	seed: number;
-	start: number;
-	end: number;
-	legs: Leg[];
-	sight: Sight;
-	/** The floor from the last sight to this one and past it. */
-	floor: Floor;
-	encounters: Encounter[];
-	/** When it breaks right through a shoal of fish; undefined where there is no room for one. */
-	shoal: number | undefined;
-	/** Each STEP: x, y, z, heading, look (yaw from the heading), pitch. */
-	path: Float32Array;
-	/** When the boat has the sight beside it. */
-	round: { from: number; to: number };
-	/** Whether it comes up at the end, and when it comes out of the water; its end if it does not. */
-	surfaces: boolean;
-	breach: number;
-	next: Start;
-};
-
-/** Numbers to a sample of a dive's path. */
-export const SAMPLE = 6;
-/** The bow goes up and down, and the eye turns to a sight, no faster than this: radians a second. */
-const TILTING = 0.052;
-const GLANCING = 0.105;
-const degrees = Math.PI / 180;
 /** How long the boat takes to slow to the pace it passes its sight at, and to speed up after. */
 const EASE_SECONDS = 8;
 /** Straight on for the last metres before a sight: what it is made of keeps clear of that line. */
 const STRAIGHT = 80;
 /** As far ahead as the floor is seen, with some to spare: past a sight left behind it lies as before. */
 const SEEN = 80;
+/** The eye's depth when it has gone under. */
+const UNDER = 4;
 /** Metres the floor falls for each metre out from the shelf's edge. */
 const SHELF = 2.5;
 /** No higher than this under the surface, whatever stands on the floor. */
@@ -145,11 +62,6 @@ const HIGHEST = -3.4;
 
 const between = (next: () => number, [a, b]: readonly [number, number]) =>
 	a + (b - a) * next();
-const smooth = (t: number) => {
-	const u = Math.min(1, Math.max(0, t));
-	return u * u * (3 - 2 * u);
-};
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** The higher of two heights, meeting over a few metres. */
 const higher = (a: number, b: number) =>
 	Math.max(a, b) + 1.5 * Math.max(0, 1 - Math.abs(a - b) / 6) ** 2;
@@ -305,7 +217,15 @@ export function makeDive(
 			steep: SHELF,
 		};
 	} else {
-		({ sight, floor } = alongFloor(track, plain, left!, layout, seed, side, next));
+		({ sight, floor } = alongFloor(
+			track,
+			plain,
+			left!,
+			layout,
+			seed,
+			side,
+			next,
+		));
 	}
 	const entry = lengthOf(track);
 	straight(track, leadOf(plain) + behindOf(plain) + 40);
@@ -345,7 +265,16 @@ export function makeDive(
 		upAndOut(at, clock.speed, breach - floorEnd, end - breach);
 	}
 
-	const heights = heightsOver(floor, track, at, entry, plain, shape.clearance, fall ? clock.entry : 0, next);
+	const heights = heightsOver(
+		floor,
+		track,
+		at,
+		entry,
+		plain,
+		shape.clearance,
+		fall ? clock.entry : 0,
+		next,
+	);
 	const legs: Leg[] = fall
 		? [...fall.legs]
 		: [{ stage: "cruise", start: from.start, end: floorStart }];
@@ -377,23 +306,36 @@ export function makeDive(
 		const off = from.y - y[0]!;
 		for (let i = 0; i < 16; i++) y[i]! += off * (1 - smooth(i / 14));
 	}
-	const { path, look, pitch } = eyeAlong(from, track, at, y, legs, sight, !!fall && target < -from.y);
+	const { path, look, pitch } = eyeAlong(
+		from,
+		track,
+		at,
+		y,
+		legs,
+		sight,
+		!!fall && target < -from.y,
+	);
 
 	const roundTimes = roundOf(plain, passSpeed, floorStart);
 	const depthAt = (t: number) =>
-		-y[Math.max(0, Math.min(y.length - 1, Math.round((t - from.start) / STEP)))]!;
+		-y[
+			Math.max(0, Math.min(y.length - 1, Math.round((t - from.start) / STEP)))
+		]!;
 	const shoal = shoalOn(diveSeed, legs, depthAt, roundTimes);
 	const encounters = meet(
 		diveSeed,
 		legs,
 		depthAt,
-		from.whaleless,
+		from,
 		roundTimes,
 		shoal === undefined ? [] : [{ start: shoal - 9, end: shoal + 3 }],
 		(t) => {
 			const p =
 				SAMPLE *
-				Math.min(y.length - 1, Math.max(0, Math.round((t - from.start) / STEP)));
+				Math.min(
+					y.length - 1,
+					Math.max(0, Math.round((t - from.start) / STEP)),
+				);
 			const [ax, az] = [Math.sin(path[p + 3]!), Math.cos(path[p + 3]!)];
 			return [-15, 15].every(
 				(out) =>
@@ -427,6 +369,11 @@ export function makeDive(
 			speed: surfaces ? 0 : clock.speed,
 			look,
 			pitch,
+			lately: [
+				...new Set(
+					[...from.lately, ...encounters.map((e) => e.kind)].toReversed(),
+				),
+			].toReversed(),
 			whaleless: encounters.some((e) => e.kind === "whale")
 				? 0
 				: from.whaleless + 1,
@@ -582,7 +529,8 @@ function timeOf(
 	const n = Math.round(long / STEP);
 	for (let i = 0; i < n; i++)
 		metres.push(
-			metres[i]! + paceAt(speed, passSpeed, i * STEP, long, sinks) * exact * STEP,
+			metres[i]! +
+				paceAt(speed, passSpeed, i * STEP, long, sinks) * exact * STEP,
 		);
 	const lead = leadOf(plain);
 	const behind = behindOf(plain);
@@ -651,121 +599,6 @@ function heightsOver(
 		metres[i]! <= past ? Math.min(y, HIGHEST) : y,
 	);
 }
-
-/** A step on toward a value, no faster than `most` a second. */
-function ease(value: number, toward: number, tau: number, most: number) {
-	const step = (toward - value) * (1 - Math.exp(-STEP / tau));
-	return value + Math.max(-most * STEP, Math.min(most * STEP, step));
-}
-
-/** Where the eye is and how it looks at each sample. */
-function eyeAlong(
-	from: Start,
-	track: Track,
-	metres: readonly number[],
-	y: readonly number[],
-	legs: readonly Leg[],
-	sight: Sight,
-	climbs: boolean,
-) {
-	const path = new Float32Array(metres.length * SAMPLE);
-	// On from where the last dive looked, so that the view does not jump.
-	let { look, pitch } = from;
-	let k = 0;
-	const here = metres.map((s) => along(track, s));
-	for (let i = 0; i < metres.length; i++) {
-		const t = from.start + i * STEP;
-		while (k < legs.length - 1 && t >= legs[k]!.end) k++;
-		const { stage, start } = legs[k]!;
-		const { x, z, heading } = here[i]!;
-		const j = Math.min(metres.length - 1, i + 1);
-		const climb = Math.atan2(
-			y[j]! - y[i]!,
-			Math.max(0.6, metres[j]! - metres[i]!),
-		);
-		let turn = 0;
-		let tilt = 0;
-		let slow = 2;
-		let slowly = 3;
-		if (stage === "cruise") {
-			// Into the turn a little, and up and down with the ground it follows.
-			const ahead = here[Math.min(here.length - 1, i + 4)]!.heading;
-			turn = Math.max(-0.12, Math.min(0.12, (ahead - heading) * 1.5));
-			tilt = Math.max(
-				-0.3,
-				Math.min(0.3, nodding(t - from.start, -y[i]!) + climb * 0.7),
-			);
-			slow = 2.5;
-		} else if (stage === "floor") {
-			const focus = nearest(sight, x, z);
-			const toward = wrap(Math.atan2(focus[1] - z, focus[0] - x) - heading);
-			// A little toward it as it comes, and ahead again once it is well abeam.
-			const share = 0.3 * (1 - smooth((Math.abs(toward) - 1.3) / 0.7));
-			turn = Math.max(-0.44, Math.min(0.44, toward * share));
-			tilt = pitchTo(sight, x, y[i]!, z, focus) + climb * 0.5;
-			slow = 3;
-		} else if (stage === "ascent") {
-			tilt = 10 * degrees;
-			slow = 5;
-			slowly = 4;
-		} else if (stage === "surface") {
-			// Afloat and still, like a train at a station; the boat swings a little on the swell.
-			turn = 0.2 * Math.sin((t - start + 6) / 30);
-			slow = 3;
-			slowly = 10;
-		} else if (stage !== "submerge" && stage !== "breach")
-			tilt = climbs
-				? (9 + 3 * Math.sin((t * 2 * Math.PI) / 23)) * degrees
-				: downward(stage, t - start);
-		look = ease(look, turn, slowly, GLANCING);
-		pitch = ease(pitch, tilt, slow, TILTING);
-		path.set([x, y[i]!, z, heading, look, pitch], i * SAMPLE);
-	}
-	return { path, look, pitch };
-}
-
-/** The point of the sight's long axis nearest (x, z): the boat looks there. */
-export function nearest(sight: Sight, x: number, z: number): [number, number] {
-	const [ax, az] = sight.axis;
-	const on = Math.max(
-		-sight.half,
-		Math.min(
-			sight.half,
-			(x - sight.centre[0]) * ax + (z - sight.centre[1]) * az,
-		),
-	);
-	return [sight.centre[0] + ax * on, sight.centre[1] + az * on];
-}
-
-function pitchTo(
-	sight: Sight,
-	x: number,
-	y: number,
-	z: number,
-	focus: [number, number],
-) {
-	const height = -sight.floorDepth + sight.focus - y;
-	const flat = Math.hypot(focus[0] - x, focus[1] - z);
-	return Math.max(-0.3, Math.min(0.31, Math.atan2(height, flat) * 0.7));
-}
-
-/**
- * Where the bow points on the way down, `t` seconds into a stage of it: a little down, slowly
- * nodding; in the bright water every forty seconds up to the surface overhead for a while.
- */
-function downward(stage: Stage, t: number) {
-	const nod = 4 * Math.sin((t * 2 * Math.PI) / 23);
-	if (stage !== "shallow") return (-12 + nod) * degrees;
-	return (-6 + nod + (24 - nod) * upward(t + 6)) * degrees;
-}
-/** Along the floor: ahead and a little down, over the shallows now and then up to the bright surface. */
-function nodding(t: number, depth: number) {
-	const nod = -5 + 2.5 * Math.sin((t * 2 * Math.PI) / 27);
-	const bright = 1 - smooth((depth - 30) / 20);
-	return (nod + (15 - nod) * bright * upward(t)) * degrees;
-}
-const upward = (t: number) =>
-	smooth(((t % 40) - 18) / 8) - smooth(((t % 40) - 31) / 8);
 
 /** Seconds the boat takes through each band of the water on its way down or up. */
 const bands = [
@@ -838,4 +671,3 @@ function descend(
 	}
 	return { legs, end: clock, depthAt };
 }
-

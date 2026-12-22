@@ -42,6 +42,8 @@ export function createSeaLight(renderer: WebGLRenderer, own: Shared) {
 		},
 		/** The picture's size in pixels. */
 		picture: shafts.uniforms.uPicture.value,
+		/** Makes the swell the webs come from, ahead. */
+		make: () => webs.move(0),
 		/** Draws them for one picture of the scene; `floorDepth`: metres down to the floor below. */
 		draw(at: {
 			camera: PerspectiveCamera;
@@ -95,7 +97,6 @@ export function createSeaLight(renderer: WebGLRenderer, own: Shared) {
 					camera.projectionMatrixInverse,
 				),
 				optics.caustics,
-				optics.caustics > 0.01 || optics.lamps > 0.02,
 			);
 		},
 		dispose() {

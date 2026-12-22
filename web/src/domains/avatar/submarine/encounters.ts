@@ -342,6 +342,9 @@ export function encounter(
 		);
 	if (e.kind === "dolphins") {
 		const pod = 4 + Math.floor(next() * 11);
+		// They point the way they go through the water: the boat's way and their own beside it.
+		const [now, soon] = [poseAt(dive, eye.time), poseAt(dive, eye.time + 0.1)];
+		const gone = [soon.x - now.x, soon.y - now.y, soon.z - now.z] as const;
 		for (let i = 0; i < pod; i++) {
 			const ox = (next() - 0.5) * 8;
 			const oy = (next() - 0.5) * 4;
@@ -374,9 +377,9 @@ export function encounter(
 				p[1],
 				p[2],
 				size,
-				q[0] - p[0],
-				q[1] - p[1],
-				q[2] - p[2],
+				q[0] - p[0] + gone[0],
+				q[1] - p[1] + gone[1],
+				q[2] - p[2] + gone[2],
 				phase + t * 5,
 				[0.55, 0.6, 0.66],
 				1,

@@ -16,7 +16,11 @@ import { bubbleShaders, SPRINGS } from "./shaders/bubbles";
 import type { Source } from "./sights";
 
 /** A place on the floor that bubbles rise from: how wide its mouths lie apart, and how strongly. */
-export type Spring = { at: [number, number, number]; spread: number; strong: number };
+export type Spring = {
+	at: [number, number, number];
+	spread: number;
+	strong: number;
+};
 
 /** Metres along the way from one spring to the next, and out to its side. */
 const APART = [55, 85] as const;
@@ -24,8 +28,10 @@ const ASIDE = [3, 11] as const;
 /** The dive's first and last this many metres have none: none comes or goes in sight where two dives meet. */
 const CLEAR = 62;
 /** Those about in the water, and those of each spring. */
-const ABOUT = 1500;
+const ABOUT = 2600;
 const EACH = 420;
+/** How many of those about in the water keep together. */
+const STRING = 8;
 
 const smooth = (a: number, b: number, x: number) => {
 	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -99,7 +105,7 @@ export function bubblesAbout(
 					: 0;
 	return Math.min(
 		1,
-		Math.max(blown, burst, 0.35 + 0.35 * smooth(2, 14, 16 - depth)),
+		Math.max(blown, burst, 0.5 + 0.3 * smooth(2, 14, 16 - depth)),
 	);
 }
 
@@ -109,9 +115,25 @@ export function bubbleLayer(scene: Scene, shared: Lit, seed: number) {
 	const total = ABOUT + SPRINGS * EACH;
 	const seeds = new Float32Array(total * 4);
 	const springs = new Float32Array(total);
+	let [x, y, z] = [0, 0, 0];
 	for (let i = 0; i < total; i++) {
-		seeds.set([next(), next(), next(), next()], i * 4);
-		springs[i] = i < ABOUT ? -1 : Math.floor((i - ABOUT) / EACH);
+		if (i >= ABOUT) {
+			seeds.set([next(), next(), next(), next()], i * 4);
+			springs[i] = Math.floor((i - ABOUT) / EACH);
+			continue;
+		}
+		// Those about in the water come in strings: a handful near one another, one over the other.
+		if (i % STRING === 0) [x, y, z] = [next(), next(), next()];
+		seeds.set(
+			[
+				(x + (next() - 0.5) * 0.035 + 1) % 1,
+				(y + (next() - 0.5) * 0.16 + 1) % 1,
+				(z + (next() - 0.5) * 0.035 + 1) % 1,
+				next(),
+			],
+			i * 4,
+		);
+		springs[i] = -1;
 	}
 	const geometry = new InstancedBufferGeometry();
 	geometry.setAttribute(
@@ -148,7 +170,7 @@ export function bubbleLayer(scene: Scene, shared: Lit, seed: number) {
 	mesh.frustumCulled = false;
 	mesh.renderOrder = 4;
 	scene.add(mesh);
-	let known: { index: number; springs: Spring[] } | undefined;
+	let known: { dive: Dive; springs: Spring[] } | undefined;
 	return {
 		mesh,
 		uniforms,
@@ -159,9 +181,9 @@ export function bubbleLayer(scene: Scene, shared: Lit, seed: number) {
 			about: number,
 			near: boolean,
 		) {
-			if (known?.index !== dive.index)
+			if (known?.dive !== dive)
 				known = {
-					index: dive.index,
+					dive,
 					springs: [
 						...sources
 							.filter(({ kind }) => kind === "bubbles")

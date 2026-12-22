@@ -47,9 +47,18 @@ const DEEPS = [1400, 2100] as const;
 
 /** Where a kind that lies in both may be this time. */
 export const depthOf = (kind: SightKind, roll: number) =>
-	sightDepths[kind].length === 1
-		? sightDepths[kind][0] === "deep"
-		: roll < 0.5;
+	sightDepths[kind].length === 1 ? sightDepths[kind][0] === "deep" : roll < 0.5;
+
+/** Another sight at the depths of `call`, neither its own kind nor `after`. */
+export function standIn(call: Call, after: SightKind, number: number): Call {
+	const others = sightKinds.filter(
+		(kind) =>
+			kind !== call.kind &&
+			kind !== after &&
+			sightDepths[kind].includes(call.deep ? "deep" : "shallow"),
+	);
+	return { kind: others[number % others.length]!, deep: call.deep };
+}
 
 /** The sights in rounds: each round has all eight in its own order, never one twice in a row. */
 export function sightOrder(seed: number, rounds: number) {

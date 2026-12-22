@@ -15,7 +15,7 @@ import { REPEAT } from "../waters/kinds";
 import { createSceneWaters } from "../waters/three";
 import type { Lit } from "./scene-layers";
 import { openSea, surfaceShaders } from "./shaders/surface";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 
 /** The fan of rings: how many, how many spokes, and how far it opens to either side, radians. */
 const RINGS = 250;
@@ -88,7 +88,10 @@ export function surfaceLayer(
 		...own,
 	};
 	const geometry = fan();
-	const side = (fragmentShader: string, seen: typeof FrontSide | typeof BackSide) => {
+	const side = (
+		fragmentShader: string,
+		seen: typeof FrontSide | typeof BackSide,
+	) => {
 		const mesh = new Mesh(
 			geometry,
 			new ShaderMaterial({
@@ -106,6 +109,8 @@ export function surfaceLayer(
 	const above = side(surfaceShaders.above, FrontSide);
 	const below = side(surfaceShaders.below, BackSide);
 	return {
+		/** Makes its waves and foam ahead: long enough to show as a jerk on the first way up. */
+		make: () => waters.move(openSea, 0),
 		/** For one picture: the eye, the way it faces, and whether any of the view is in the air. */
 		update(
 			eye: Vector3,

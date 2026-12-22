@@ -2,7 +2,9 @@ import { hullWidth, vary, type Options } from "./parts";
 import {
 	wood,
 	iron,
+	sand,
 	between,
+	dwellers,
 	overgrow,
 	type Point,
 	type Context,
@@ -17,7 +19,7 @@ import {
  * and rigging are long gone, its masts are stumps, its upper decks fallen in.
  */
 export function galleon(c: Context) {
-	const { out, next, floor, build, sight } = c;
+	const { out, next, floor, sight } = c;
 	const length = between(next, 32, 38);
 	const beam = length * 0.27;
 	const depth = length * 0.18;
@@ -43,7 +45,7 @@ export function galleon(c: Context) {
 				[0, low * 0.9, 0],
 				[length * 0.86, low * 0.12, beam * 0.8],
 				{
-					colour: [0.36, 0.33, 0.28],
+					colour: sand,
 				},
 			);
 			// The keelson and the stem and stern posts.
@@ -270,10 +272,16 @@ export function galleon(c: Context) {
 			});
 		}
 	}
-	build.haunts.push({
-		at: c.world(0, y + depth + 5, 0),
-		radius: 10,
-		count: sight.deep ? 0 : 140,
-		reef: false,
+	// Fish about it: a shoal over it, others low along the side the boat passes.
+	const way = -sight.side;
+	dwellers(c, 140, 14, {
+		open: [0, y + depth + 5, 0],
+		among: [-length * 0.2, floor(0, 0) + 3, way * beam * 0.7],
+		foot: [
+			length * 0.15,
+			floor(length * 0.15, way * beam) + 1.5,
+			way * (beam * 0.5 + 3),
+		],
+		lights: [0, y + depth + 2, way * 3],
 	});
 }

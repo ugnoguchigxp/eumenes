@@ -11,11 +11,11 @@
 import { chromium } from "@playwright/test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { buildAvatarFixture } from "./avatar-fixture";
+import { buildAvatarFixture, workerAt } from "./avatar-fixture";
 import type {} from "./avatar-ribbons.fixture";
 
 const [
-	start = 474,
+	start = 722,
 	hour = 12,
 	seed = 7,
 	seconds = 12,
@@ -104,6 +104,8 @@ try {
 			return route.fulfill({
 				path: join(directory, `avatar-ribbons.${path.slice(1)}`),
 			});
+		const worker = workerAt(directory, path);
+		if (worker) return route.fulfill(worker);
 		if (path.startsWith("/avatars/"))
 			return route.fulfill({ path: join("web/public", path) });
 		return route.fulfill({

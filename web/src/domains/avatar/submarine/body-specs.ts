@@ -1,6 +1,6 @@
 import { bigSpecs } from "./body-big";
 import type { Spec, Writer } from "./bodies";
-import type { Species } from "./life";
+import type { Bodied } from "./life";
 
 /**
  * The outline of each animal, one unit long along +x (tail at -0.5, head at +0.5): its height
@@ -88,41 +88,7 @@ function squid(arms: number, tentacles: number): Spec {
 	};
 }
 
-export const specs: Record<Exclude<Species, "jelly">, Spec> = {
-	tuna: {
-		height: [
-			[0, 0.012],
-			[0.1, 0.025],
-			[0.35, 0.12],
-			[0.65, 0.135],
-			[0.88, 0.09],
-			[1, 0.03],
-		],
-		width: [
-			[0, 0.6],
-			[1, 0.65],
-		],
-		fins: [
-			...tail(0.2, 0.08, false),
-			{
-				points: [
-					[0.16, 0.12, 0],
-					[0.06, 0.2, 0],
-					[0.02, 0.11, 0],
-				],
-				mark: 1,
-			},
-			{
-				points: [
-					[0.2, -0.06, 0.06],
-					[0.05, -0.12, 0.16],
-					[0.14, -0.07, 0.05],
-				],
-				mark: 1,
-				mirror: true,
-			},
-		],
-	},
+export const specs: Record<Exclude<Bodied, "jelly">, Spec> = {
 	dolphin: {
 		// A long beak under the round melon of the forehead, a body that thickens behind the
 		// head and narrows to a deep, flattened tail stock, a hooked dorsal fin, curved

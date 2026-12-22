@@ -6,6 +6,9 @@ import {
 	steel,
 	rust,
 	between,
+	dwell,
+	fromWay,
+	lowOver,
 	overgrow,
 	type Point,
 	type Context,
@@ -130,6 +133,22 @@ export function warship(c: Context) {
 			ship(0, 1),
 		);
 	}
+	// Fish of the dark, most where the boat's lamps reach: rattails on the floor by its way
+	// and at the stern's foot, lanternfish beside the way and over the deck.
+	const way = -sight.side;
+	dwell(c, lowOver(c, -7, fromWay(c, 7), 4), 5, 11, "rattail", "hover");
+	const stern = lowOver(c, length * 0.4, way * (beam * 0.5 + 4), 4);
+	dwell(c, stern, 6, 11, "rattail", "hover");
+	const beside = fromWay(c, 12);
+	dwell(
+		c,
+		[length * 0.1, floor(length * 0.1, beside) + 6, beside],
+		7,
+		50,
+		"lantern",
+		"reef",
+	);
+	dwell(c, [0, y + depth + 2, way * beam * 0.3], 10, 30, "lantern", "reef");
 	// Silt banked against its sides, and growth over it.
 	for (let k = 0; k < 10; k++) {
 		const px = between(next, -length * 0.42, length * 0.42);
@@ -166,7 +185,8 @@ function growth(c: Context, m: Hulk, from: number, to: number) {
 		const normal: Point = face === 0 ? [0, 1, 0] : [0, 0, face === 1 ? 1 : -1];
 		const a = out.world(at);
 		// Nothing grows where the hull lies under the floor.
-		if (a[1] < c.sight.ground.base + heightAt(c.sight.ground, a[0], a[2]) + 0.1) continue;
+		if (a[1] < c.sight.ground.base + heightAt(c.sight.ground, a[0], a[2]) + 0.1)
+			continue;
 		const b = out.world([
 			at[0] + normal[0],
 			at[1] + normal[1],

@@ -5,14 +5,15 @@ import {
 	WebGLRenderer,
 	type ShaderMaterial,
 } from "three";
-import { drawAhead } from "../compile-ahead";
+import { done, drawAhead, pause } from "../compile-ahead";
 import { createSceneRange } from "../mountains/three";
 import { createBackdropPost } from "../post";
 import { bubbleLayer, bubblesAbout } from "./bubbles";
 import { floorAt } from "./ground";
 import type { Dive, Leg } from "./dive";
+import { drawPictures } from "./growth/cards";
 import { poseAt, type Pose } from "./journey";
-import { createLife, LIFE_STRIDE, species } from "./life";
+import { bodied, createLife, LIFE_STRIDE } from "./life";
 import type { Optics } from "./optics/optics";
 import { seaStock, setSeaMassif } from "./relief";
 import { createSeaFloor } from "./scene-floor";
@@ -30,6 +31,8 @@ import { createShoals } from "./shoal/layer";
 import { surfaceLayer } from "./surface";
 
 const FOV = 55;
+/** Milliseconds of making pictures and shapes before the page gets its turn. */
+const MAKING = 8;
 /** One frame of the voyage, as the scene draws it. */
 export type SeaFrame = {
 	time: number;
@@ -79,6 +82,22 @@ function highestNear(dive: Dive, eye: Vector3, forward: Vector3) {
 			),
 		);
 	return most;
+}
+
+/** Runs `work` to its end, the page getting its turn every few milliseconds. */
+async function inTurns<T>(work: Generator<unknown, T>) {
+	// Its first step comes after a turn too, so that nothing before adds to it.
+	await pause();
+	let since = performance.now();
+	let step = work.next();
+	while (!step.done) {
+		if (performance.now() - since > MAKING) {
+			await pause();
+			since = performance.now();
+		}
+		step = work.next();
+	}
+	return step.value;
 }
 
 function buildSea(renderer: WebGLRenderer, seed: number) {
@@ -161,6 +180,19 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 		renderer,
 		/** Has the floor's hills made off the page's thread: nothing is drawn, nor any dive worked out, before. */
 		raise: hills.make,
+		/**
+		 * Draws the pictures of the soft growth and makes its shapes, then the waves seen and those
+		 * that bend the light, the page going on meanwhile.
+		 */
+		async fill() {
+			floor.plant(await inTurns(drawPictures()));
+			await inTurns(floor.grow());
+			await pause();
+			for (const { make } of [surface, light]) {
+				make();
+				await done(renderer);
+			}
+		},
 		resize(w: number, h: number, ratio: number) {
 			width = Math.max(1, w);
 			height = Math.max(1, h);
@@ -181,7 +213,9 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 		 * Builds every program `frame` needs before the first picture, beside the browser's other
 		 * work where it can: the page does not stand still for them.
 		 */
-		compile(frame: SeaFrame) {
+		async compile(frame: SeaFrame) {
+			// The tiles first, a step at a time, not all in the drawing that follows.
+			await inTurns(floor.lay(frame.dive, frame.pose.x, frame.pose.z));
 			return drawAhead(renderer, () => this.draw(frame));
 		},
 		draw(frame: SeaFrame) {
@@ -221,7 +255,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			// As far as anything is seen, and the lamps' light comes.
 			const seen = Math.min(60, optics.silhouette[1] * 1.25);
 			const near = !air && above < seen + 70;
-			floor.show(dive, eye, near, near && above < seen + 30, time);
+			floor.show(dive, eye, near, near && above < seen + 30, time, frame.still);
 
 			// The animals: none while afloat.
 			const herds = life.update(
@@ -238,7 +272,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 				dive,
 				near && above < seen + 20,
 			);
-			for (const kind of species) {
+			for (const kind of bodied) {
 				const { mesh, geometry, buffer, shadow: cast } = lifeMeshes[kind];
 				const herd = herds[kind];
 				mesh.visible = !air && herd.count > 0;
@@ -254,11 +288,6 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 
 			if (air) shoals.hide();
 			else {
-				const tuna = herds.tuna;
-				const hunters = new Float32Array(tuna.count * 3);
-				for (let i = 0; i < tuna.count; i++)
-					for (let k = 0; k < 3; k++)
-						hunters[i * 3 + k] = tuna.data[i * LIFE_STRIDE + k]!;
 				shoals.update({
 					dive,
 					haunts: build.haunts,
@@ -266,7 +295,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 					time,
 					step: frame.step,
 					near,
-					hunters,
+					tuna: herds.tuna,
 				});
 			}
 
@@ -292,6 +321,9 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 				near,
 			);
 			glassUniforms.uTime.value = time;
+			glassUniforms.uAspect.value = camera.aspect;
+			glassUniforms.uAbove.value.set(...optics.sky.horizon);
+			glassUniforms.uBelow.value.set(...optics.sky.skyTop).multiplyScalar(0.3);
 			glassUniforms.uDrops.value =
 				air && sinceBreach > 0 ? Math.max(0, 1 - (sinceBreach - 3) / 16) : 0;
 			if (!air)
@@ -325,7 +357,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			hills.dispose();
 			floor.dispose();
 			light.dispose();
-			for (const kind of species) {
+			for (const kind of bodied) {
 				lifeMeshes[kind].geometry.dispose();
 				(lifeMeshes[kind].mesh.material as ShaderMaterial).dispose();
 				lifeMeshes[kind].shadow?.material.dispose();

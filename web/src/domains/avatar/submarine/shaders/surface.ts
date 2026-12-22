@@ -154,7 +154,7 @@ void main() {
 		sky += uSunColour * uSunStrength * (pow(sun, 700.0) * 30.0 + pow(sun, 24.0) * 1.2);
 		light = mix(sky * uSeen, light, fresnel);
 	}
-	vec3 c = light * exp(-uSees * far) + waterLight(way, far, shaftAt(far)) + beamAt(min(far, 80.0)) + hazeOfLights(way, far);
+	vec3 c = light * exp(-uSees * far) + waterLight(way, far, shaftAt(far)) + beamAt(way, min(far, 80.0)) + hazeOfLights(way, far);
 	c = seaOut(c);
 	if (uBreach > 0.5) c += vec3(0.5, 0.6, 0.62) * exp(-abs(aboveLine(vRel)) * 90.0) * 0.25;
 	gl_FragColor = vec4(c, 1.0);

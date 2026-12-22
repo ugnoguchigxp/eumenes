@@ -1,5 +1,6 @@
+import { boulders, lying } from "./growth/lay-stone";
 import { vary } from "./parts";
-import { bone, between, type Point, type Context } from "./sight-kit";
+import { bone, between, dwell, type Point, type Context } from "./sight-kit";
 
 /** Down a cliff to the bones of a whale on the floor of the deep, with crabs about them. */
 export function abyss(c: Context) {
@@ -100,9 +101,16 @@ export function abyss(c: Context) {
 		const x = between(next, -30, 30);
 		const z = between(next, -24, 24);
 		const r = between(next, 0.8, 3);
-		out.put("ball", [x, floor(x, z) + r * 0.2, z], [r * 1.4, r, r * 1.2], {
-			turn: [next() * 6, 0, 0],
+		const size = [r * 1.4, r * 0.85, r * 1.2] as const;
+		const { at, turn } = lying(floor, x, z, size, next() * 6);
+		out.put(boulders[i % boulders.length]!, at, size, {
+			turn,
 			colour: vary([0.3, 0.29, 0.28], next),
 		});
 	}
+	// The cliff stands beyond the boat's way: lanternfish along its face, rattails at its foot.
+	const way = -c.sight.side;
+	const wall = way * (c.sight.distance + 6);
+	dwell(c, [2, floor(2, way * 14) + 6, wall], 10, 50, "lantern", "reef");
+	dwell(c, [6, floor(6, wall) + 1.5, wall], 6, 10, "rattail", "hover");
 }

@@ -11,27 +11,30 @@ import {
 	ShaderMaterial,
 	SphereGeometry,
 	Vector2,
+	Vector3,
 	Vector4,
-	type InstancedMesh,
 	type Scene,
-	type Vector3,
 } from "three";
 import type { createSceneRange } from "../mountains/three";
 import type { Dive } from "./dive";
 import { groundValues } from "./ground";
-import { hullDepth, hullWidth, type Part, type ShapeName } from "./parts";
-import {
-	dropParts,
-	meshParts,
-	moveMovers,
-	moverLayer,
-	shadowOf,
-	type Lit,
-} from "./scene-layers";
+import { hullDepth, hullWidth, type ShapeName } from "./parts";
+import { moveMovers, moverLayer, type Lit } from "./scene-layers";
 import { groundShaders } from "./shaders/ground";
 import { depthOnly, partShaders } from "./shaders/parts";
 import { finerGeometries } from "./shapes";
-import { buildSight, buildTile, TILE, type Build } from "./sights";
+import { growingShapes } from "./growth/forms";
+import type { PictureStock } from "./growth/cards";
+import type { GrowthShape, Site, Tile } from "./growth/kinds";
+import {
+	createPartLayer,
+	packParts,
+	type PartChunk,
+} from "./growth/parts-layer";
+import { gardenHaunts, siteOf } from "./growth/site";
+import { buildTile, TILE } from "./growth/tile";
+import { createTufts, type TuftChunk, type Tufts } from "./growth/tufts-layer";
+import { buildSight, type Build } from "./sights";
 
 /** The floor's coarse grid: metres a side of a cell, and how many a side. The fine one lies in a hole in it. */
 const STEP = 1.6;
@@ -41,8 +44,14 @@ const FINE = 60;
 const CUT = 3;
 /** The hole is a cell narrower all round than the fine grid, whose rim goes down under the coarse one. */
 const HOLE = FINE - 2;
+/** Tiles each way of the one under the eye. */
+const AROUND = 2;
+/** The eye goes on so many metres before what is near and what is far are told apart again. */
+const RESPLIT = 8;
 
 type SceneRange = ReturnType<typeof createSceneRange>;
+/** What one tile, or the sight, has on it, packed for the two layers that draw it. */
+type Chunk = { parts: PartChunk; tufts: TuftChunk | undefined };
 
 /**
  * A ship's hull: 1 long (bow at +x), 1 wide, 1 deep, keel at 0, deck at 1, closed all round.
@@ -123,7 +132,32 @@ function gridGeometries() {
 	return { coarse, fine };
 }
 
-function shapeGeometries(): Record<ShapeName, BufferGeometry> {
+/**
+ * `shapes`, each with what the parts' shader reads of every corner: how it is shaded (what grows)
+ * and how open it lies (stones). Nothing for the shapes that have no say.
+ */
+function whole<T extends Record<string, BufferGeometry>>(shapes: T) {
+	for (const shape of Object.values(shapes))
+		for (const [name, width] of [
+			["aShade", 3],
+			["aOpen", 1],
+		] as const)
+			if (!shape.getAttribute(name))
+				shape.setAttribute(
+					name,
+					new Float32BufferAttribute(
+						shape.getAttribute("position").count * width,
+						width,
+					),
+				);
+	return shapes;
+}
+
+/** The unit shapes of what is built, all at once: what grows takes longer and is made after. */
+function builtShapes(): Record<
+	Exclude<ShapeName, GrowthShape>,
+	BufferGeometry
+> {
 	const lens: Vector2[] = [];
 	for (let k = 0; k <= 16; k++) {
 		const a = -Math.PI / 2 + (k / 16) * Math.PI;
@@ -135,7 +169,7 @@ function shapeGeometries(): Record<ShapeName, BufferGeometry> {
 			),
 		);
 	}
-	return {
+	return whole({
 		box: new BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
 		cylinder: new CylinderGeometry(0.5, 0.5, 1, 16, 1).translate(0, 0.5, 0),
 		ball: new SphereGeometry(0.5, 16, 10),
@@ -146,7 +180,7 @@ function shapeGeometries(): Record<ShapeName, BufferGeometry> {
 		hullFore: hullGeometry(0.5, 1),
 		disc: new LatheGeometry(lens, 40),
 		...finerGeometries(),
-	};
+	});
 }
 
 /** The floor of the sea, the sight that stands on it and the small things on the way there. */
@@ -156,7 +190,8 @@ export function createSeaFloor(
 	shared: Lit,
 	hills: SceneRange,
 ) {
-	const shapes = shapeGeometries();
+	// What grows joins them in `grow`.
+	const shapes = builtShapes() as Record<ShapeName, BufferGeometry>;
 	const two = () => ({ value: [new Vector4(), new Vector4()] });
 	const ground = {
 		uGround0: two(),
@@ -220,67 +255,142 @@ export function createSeaFloor(
 		side: DoubleSide,
 	});
 
-	const partMeshes = (parts: readonly Part[]) =>
-		meshParts(scene, casters, shapes, { solid, glass, shadow }, parts);
-	const dropMeshes = (meshes: InstancedMesh[]) => dropParts(scene, meshes);
+	const layer = createPartLayer(scene, casters, shapes, {
+		solid,
+		glass,
+		shadow,
+	});
 
 	const { movers, moverGeometry } = moverLayer(scene, shapes, solid);
 
-	let sight:
-		{ index: number; build: Build; meshes: InstancedMesh[] } | undefined;
-	const tiles = new Map<string, Part[]>();
-	let tileKey = "";
-	let scatter: InstancedMesh[] = [];
+	/** The cards of soft growth, once their pictures are drawn. */
+	let tufts: Tufts | undefined;
+	const chunkOf = (grown: Tile, ofSight: boolean): Chunk => ({
+		parts: packParts(grown.parts, ofSight),
+		tufts: tufts?.pack(grown.tufts),
+	});
+
+	let sight: { dive: Dive; build: Build; site: Site; chunk: Chunk } | undefined;
+	/** The tiles round the eye, by their place, and the dive each was made for. */
+	const tiles = new Map<string, { dive: Dive; chunk: Chunk }>();
+	/** Where the eye was at the last picture, and where near and far were last told apart. */
+	const last = new Vector3(Number.POSITIVE_INFINITY, 0, 0);
+	const split = new Vector3();
+	/** Whether what is shown has changed since the meshes were filled; whether with tiles. */
+	let stale = true;
+	let tiled = false;
+	let made = 0;
 
 	function use(dive: Dive) {
-		if (sight?.index === dive.index) return sight;
-		if (sight) dropMeshes(sight.meshes);
-		dropMeshes(scatter);
-		scatter = [];
-		tiles.clear();
-		tileKey = "";
+		// (By the dive itself: chosen anew before it is shown, another has the same number.)
+		if (sight?.dive === dive) return sight;
 		const build = buildSight(dive.sight);
-		sight = { index: dive.index, build, meshes: partMeshes(build.parts) };
+		const site = siteOf(dive, build.parts);
+		// The fish of its gardens live as the sight's own do.
+		build.haunts.push(...gardenHaunts(site));
+		sight = { dive, build, site, chunk: chunkOf(build, true) };
+		stale = true;
 		groundValues(dive.floor).forEach((values, i) => {
-			for (const name of ["uGround0", "uGround1", "uGround2", "uGround3"] as const)
+			for (const name of [
+				"uGround0",
+				"uGround1",
+				"uGround2",
+				"uGround3",
+			] as const)
 				ground[name].value[i]!.fromArray(values[name]);
 		});
 		ground.uSeed.value = dive.floor.to.seed;
 		return sight;
 	}
 
-	function updateTiles(dive: Dive, x: number, z: number, near: boolean) {
+	/**
+	 * Keeps the tiles round the eye: those left behind are dropped, and of those not yet made for
+	 * this dive the nearest is made, or with `all` every one. Until it is made again, a tile of the
+	 * dive before goes on standing. Returns how many are still to be made.
+	 */
+	function updateTiles(site: Site, x: number, z: number, all: boolean) {
 		const ix = Math.floor(x / TILE);
 		const iz = Math.floor(z / TILE);
-		const key = near ? `${ix},${iz}` : "";
-		if (key === tileKey) return;
-		tileKey = key;
-		dropMeshes(scatter);
-		scatter = [];
-		if (!near) return;
-		const all: Part[] = [];
-		const keep = new Set<string>();
-		for (let dx = -2; dx <= 2; dx++)
-			for (let dz = -2; dz <= 2; dz++) {
-				const k = `${ix + dx},${iz + dz}`;
-				keep.add(k);
-				let parts = tiles.get(k);
-				if (!parts) {
-					parts = buildTile(dive.floor, ix + dx, iz + dz);
-					tiles.set(k, parts);
-				}
-				all.push(...parts);
+		const wanted = new Set<string>();
+		const missing: { key: string; x: number; z: number; far: number }[] = [];
+		for (let dx = -AROUND; dx <= AROUND; dx++)
+			for (let dz = -AROUND; dz <= AROUND; dz++) {
+				const [tx, tz] = [ix + dx, iz + dz];
+				const key = `${tx},${tz}`;
+				wanted.add(key);
+				const have = tiles.get(key);
+				if (have?.dive === site.dive) continue;
+				const far = Math.hypot((tx + 0.5) * TILE - x, (tz + 0.5) * TILE - z);
+				// Bare ground is filled before what stands for now is made anew.
+				missing.push({ key, x: tx, z: tz, far: far + (have ? 1e4 : 0) });
 			}
-		for (const k of tiles.keys()) if (!keep.has(k)) tiles.delete(k);
-		scatter = partMeshes(all);
+		for (const key of tiles.keys())
+			if (!wanted.has(key)) {
+				tiles.delete(key);
+				stale = true;
+			}
+		missing.sort((a, b) => a.far - b.far);
+		const now = all ? missing : missing.slice(0, 1);
+		for (const tile of now) {
+			const grown = buildTile(site, tile.x, tile.z);
+			tiles.set(tile.key, { dive: site.dive, chunk: chunkOf(grown, false) });
+			made++;
+			stale = true;
+		}
+		return missing.length - now.length;
+	}
+
+	/** Fills the meshes anew from the sight and, with `close`, the tiles: the nearest of them first. */
+	function fill(chunk: Chunk, eye: Vector3, close: boolean) {
+		const far = (key: string) => {
+			const [x, z] = key.split(",").map(Number);
+			return Math.hypot((x! + 0.5) * TILE - eye.x, (z! + 0.5) * TILE - eye.z);
+		};
+		const near = close
+			? [...tiles]
+					.map(([key, tile]) => ({ tile, far: far(key) }))
+					.sort((a, b) => a.far - b.far)
+					.map(({ tile }) => tile.chunk)
+			: [];
+		const shown = [chunk, ...near];
+		layer.fill(
+			shown.map((each) => each.parts),
+			eye,
+		);
+		tufts?.fill(
+			shown.flatMap((each) => each.tufts ?? []),
+			eye,
+			RESPLIT,
+		);
+		split.copy(eye);
+		tiled = close;
+		stale = false;
 	}
 
 	return {
+		/** Makes the shapes of what grows, a step at a time: before the floor is first shown. */
+		*grow() {
+			Object.assign(shapes, whole(yield* growingShapes()));
+		},
+		/** Takes the pictures of the soft growth: before the first picture of the scene. */
+		plant(pictures: PictureStock) {
+			tufts = createTufts(scene, shared, pictures);
+		},
 		/** The sight of the dive, built when it is first asked for. */
 		use: (dive: Dive) => use(dive).build,
 		/**
+		 * Builds the sight and the tiles round (x, z), a step at a time: what the first picture
+		 * would else do all at once.
+		 */
+		*lay(dive: Dive, x: number, z: number) {
+			const { site } = use(dive);
+			do yield;
+			while (updateTiles(site, x, z, false));
+		},
+		/**
 		 * Shows the floor and the sight round the eye when they are `near`, and the small things on
-		 * the way when it is `close` above them.
+		 * the way when it is `close` above them. All that is wanted of them is made at once for a
+		 * `still` picture, at the first one and after a jump; else one tile a picture.
 		 */
 		show(
 			dive: Dive,
@@ -288,30 +398,43 @@ export function createSeaFloor(
 			near: boolean,
 			close: boolean,
 			time: number,
+			still: boolean,
 		) {
-			const { build, meshes } = use(dive);
+			const { build, site, chunk } = use(dive);
 			for (const floor of floors) floor.visible = near;
 			gridAt.value.set(
 				Math.round(eye.x / STEP) * STEP,
 				Math.round(eye.z / STEP) * STEP,
 			);
 			if (near) hills.aim(dive.floor.layout, eye.x, eye.z, 0, 0);
-			for (const mesh of meshes) {
-				mesh.visible = near;
-				const cast = shadowOf(mesh);
-				if (cast) cast.visible = near;
-			}
-			updateTiles(dive, eye.x, eye.z, close);
+			const all = still || eye.distanceTo(last) > TILE;
+			last.copy(eye);
+			if (near && close) updateTiles(site, eye.x, eye.z, all);
+			if (near && (stale || close !== tiled || eye.distanceTo(split) > RESPLIT))
+				fill(chunk, eye, close);
+			layer.visible = near;
+			if (tufts) tufts.visible = near;
 			movers.visible = near;
 			if (near) moveMovers(movers, moverGeometry, build, time);
 		},
-		/** How many parts and tiles are in use. */
+		/** Parts of the sight, tiles held and made so far, and what is drawn of them. */
 		get counts() {
-			return { parts: sight?.build.parts.length ?? 0, tiles: tiles.size };
+			const { parts: drawn, shades, triangles, remade } = layer.counts;
+			const cards = tufts?.counts;
+			return {
+				parts: sight?.build.parts.length ?? 0,
+				tiles: tiles.size,
+				made,
+				drawn,
+				shades,
+				tufts: cards?.tufts ?? 0,
+				triangles: triangles + (cards?.triangles ?? 0),
+				remade: remade + (cards?.remade ?? 0),
+			};
 		},
 		dispose() {
-			if (sight) dropMeshes(sight.meshes);
-			dropMeshes(scatter);
+			layer.dispose();
+			tufts?.dispose();
 			for (const shape of Object.values(shapes)) shape.dispose();
 			moverGeometry.dispose();
 			movers.dispose();

@@ -77,7 +77,11 @@ export function meet(
 	seed: number,
 	legs: readonly Leg[],
 	depthAt: (t: number) => number,
-	whaleless: number,
+	/** Dives since the last whale; the kinds met so far, the latest last. */
+	{
+		whaleless,
+		lately,
+	}: { whaleless: number; lately: readonly EncounterKind[] },
 	round: { from: number; to: number },
 	/** Times kept for something else. */
 	kept: readonly { start: number; end: number }[],
@@ -91,9 +95,9 @@ export function meet(
 		(leg) => leg.stage !== "surface" && leg.stage !== "breach",
 	);
 	const under = { start: below[0]!.start, end: below.at(-1)!.end };
-	// After two dives without one, a whale for certain; dolphins on most dives.
+	// After two dives without one, a whale wherever there is room for it; dolphins on some.
 	const wantWhale = next() < 0.45 || whaleless >= 2;
-	const wantDolphins = next() < 0.7;
+	const wantDolphins = next() < 0.4;
 	/**
 	 * The animals swim at the boat's own height a little way to its side: near the floor
 	 * they would pass through it or the sight, so they come in the open water before and after
@@ -172,8 +176,12 @@ export function meet(
 		let kind: EncounterKind | undefined;
 		if (wantDolphins && can("dolphins")) kind = "dolphins";
 		else {
-			const able = optional.filter(can);
-			if (able.length) kind = able[Math.floor(next() * able.length)];
+			// One of the two not met for longest.
+			const able = optional
+				.filter(can)
+				.sort((a, b) => lately.indexOf(a) - lately.indexOf(b));
+			if (able.length)
+				kind = able[Math.floor(next() * Math.min(2, able.length))];
 		}
 		if (!kind) {
 			// Past an animal already in the window, or on a little.

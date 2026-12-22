@@ -1,5 +1,5 @@
 import { Glow, vary } from "./parts";
-import { between, type Point, type Context } from "./sight-kit";
+import { between, dwell, type Point, type Context } from "./sight-kit";
 import type { Rgb } from "./optics/kinds";
 
 /**
@@ -132,6 +132,20 @@ export function city(c: Context) {
 			colour: cream,
 			reach: 30 + radius * 4,
 		});
+	// Sardines over the roofs of two of the bright halls on the side the boat looks down from.
+	const way = -c.sight.side;
+	for (const { at, radius } of halls
+		.filter(({ at }) => at[2] * way > 0)
+		.toSorted((a, b) => b.radius - a.radius)
+		.slice(0, 2))
+		dwell(
+			c,
+			[at[0], at[1] + radius + 3, at[2]],
+			radius + 3,
+			140,
+			"sardine",
+			"reef",
+		);
 	// Lights going along the walkways, out and back.
 	for (let i = 0; i < 20; i++) {
 		const path = paths[i % ways]!;

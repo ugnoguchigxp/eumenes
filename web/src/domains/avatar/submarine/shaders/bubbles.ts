@@ -35,7 +35,7 @@ void main() {
 	if (aSpring < -0.5) {
 		const vec3 box = vec3(26.0, 14.0, 26.0);
 		size = 0.018 + 0.075 * pow(aSeed.w, 3.0);
-		float rise = uTime * (0.2 + 0.16 * fract(aSeed.w * 5.3));
+		float rise = uTime * 0.27;
 		vec3 at = aSeed.xyz * box + vec3(0.0, rise, 0.0) - uAnchor;
 		rel = vec3(wrap(at.x, box.x), wrap(at.y, box.y), wrap(at.z, box.z));
 		vec3 edge = abs(rel) / box;
@@ -92,7 +92,7 @@ void main() {
 		}
 	vec3 left = exp(-uSees * far);
 	vec3 between = waterLight(way, far, 1.0);
-	vRim = seaOut((day * 0.55 * left + lamps * 0.4) + between);
+	vRim = seaOut((day * 0.8 * left + lamps * 0.5) + between);
 	vGlint = seaOut((day * 2.2 * left + lamps * 2.0) + between);
 }
 `,

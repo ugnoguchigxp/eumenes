@@ -1,4 +1,4 @@
-import type { Atmosphere } from "../../train/sky";
+import type { Atmosphere } from "../../climate/atmosphere";
 import {
 	daylightAt,
 	eyeAt,
@@ -94,9 +94,9 @@ export function opticsAt(
 		) as Rgb,
 		veil: veilOf(kind),
 		silhouette: silhouetteOf(kind),
-		// Never out under water: whole in the dark of the deep and at night, over half by day.
+		// Never out under water: whole in the dark of the deep and at night, about a third by day.
 		lamps:
-			depth < 0 ? 0 : Math.max(dark, 0.55 + 0.45 * night) * smooth(0, 1.5, d),
+			depth < 0 ? 0 : Math.max(dark, 0.3 + 0.7 * night) * smooth(0, 1.5, d),
 		shadows: 1 - smooth(30, 45, d),
 		caustics: clear * (1 - smooth(45, 65, d)),
 		plankton: night * smooth(40, 4, d),

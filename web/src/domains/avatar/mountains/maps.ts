@@ -32,6 +32,16 @@ export function half(value: number) {
 	);
 }
 
+/**
+ * All of them as half floats. (Not by `Uint16Array.from`, which lists every number before it
+ * turns the first: a second for a picture of four million.)
+ */
+export function halves(values: Float32Array) {
+	const out = new Uint16Array(values.length);
+	for (let i = 0; i < values.length; i++) out[i] = half(values[i]!);
+	return out;
+}
+
 /** Each four cells' mean, `parts` numbers a cell: the next smaller level. */
 export function halved(from: Float32Array, n: number, parts: number) {
 	const m = n / 2;
@@ -66,7 +76,7 @@ export function mapsOf({ size: n, height: h }: Massif): MassifMaps {
 		}
 	const levels: Uint16Array[] = [];
 	for (let m = n; ; m /= 2) {
-		levels.push(Uint16Array.from(level, half));
+		levels.push(halves(level));
 		if (m === 1) break;
 		level = halved(level, m, 4);
 	}

@@ -50,9 +50,9 @@ export function swing(track: Track, metres: number, phase: readonly number[]) {
 	for (let i = 0; i < n; i++) {
 		const t = i / CRUISE;
 		heading +=
-			((TURNING / CRUISE) *
-				(0.62 * Math.sin(t / 19 + phase[0]!) +
-					0.38 * Math.sin(t / 8.3 + phase[1]!))) *
+			(TURNING / CRUISE) *
+			(0.62 * Math.sin(t / 19 + phase[0]!) +
+				0.38 * Math.sin(t / 8.3 + phase[1]!)) *
 			smooth(i / 20) *
 			smooth((n - i) / 20);
 		step(track, heading);
@@ -89,8 +89,9 @@ export function curveTo(
 	const dz = to.z - from.z;
 	const far = Math.hypot(dx, dz);
 	const side = [-dz / far, dx / far] as const;
-	const pulls = new Array<number>(Math.max(1, Math.round(far / PULLS) - 3)).fill(
-		0,
+	const pulls = Array.from(
+		{ length: Math.max(1, Math.round(far / PULLS) - 3) },
+		() => 0,
 	);
 	const apart = 1 / (pulls.length + 3);
 	const at = (u: number) => {
@@ -145,25 +146,38 @@ export function curveTo(
 				if (now < least) least = now;
 				else pulls[i]! -= way;
 			}
-	// Walked along in steps of a metre.
+	// Walked along in steps of a metre, or so nearly that the last ends right at `to`.
 	const fine = Math.ceil(far * 4);
-	let [px, pz] = at(0);
+	const points = Array.from({ length: fine + 1 }, (_, i) => at(i / fine));
+	const long = points.reduce(
+		(sum, [x, z], i) =>
+			i ? sum + Math.hypot(x - points[i - 1]![0], z - points[i - 1]![1]) : 0,
+		0,
+	);
+	const steps = Math.round(long);
+	const pace = long / steps;
+	const first = lengthOf(track);
 	let gone = 0;
 	let { heading } = from;
 	for (let i = 1; i <= fine; i++) {
-		const [x, z] = at(i / fine);
+		const [px, pz] = points[i - 1]!;
+		const [x, z] = points[i]!;
 		const run = Math.hypot(x - px, z - pz);
 		const way = Math.atan2(z - pz, x - px);
 		heading += Math.atan2(Math.sin(way - heading), Math.cos(way - heading));
-		if (gone + run >= 1) {
-			const share = (1 - gone) / run;
+		if (gone + run >= pace) {
+			const share = (pace - gone) / run;
 			track.x.push(px + (x - px) * share);
 			track.z.push(pz + (z - pz) * share);
 			track.heading.push(heading);
 			gone = run * (1 - share);
 		} else gone += run;
-		px = x;
-		pz = z;
+	}
+	// The last step may miss the end by a hair of rounding.
+	if (lengthOf(track) - first < steps) {
+		track.x.push(to.x);
+		track.z.push(to.z);
+		track.heading.push(heading);
 	}
 }
 
@@ -201,7 +215,8 @@ export function over(
 	// The highest within reach of the evening out first, so that nothing is evened out from under it.
 	const top = y.map((_, i) => {
 		let most = -Infinity;
-		for (let k = -EVEN; k <= EVEN; k++) most = Math.max(most, y[i + k] ?? -Infinity);
+		for (let k = -EVEN; k <= EVEN; k++)
+			most = Math.max(most, y[i + k] ?? -Infinity);
 		return most;
 	});
 	return top.map((_, i) => {

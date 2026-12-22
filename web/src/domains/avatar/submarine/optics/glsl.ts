@@ -170,9 +170,10 @@ vec3 lampsOn(vec3 world, vec3 n, float far) {
 			vec3 to;
 			float r;
 			vec3 light = lampLight(i, world, far, to, r);
-			// The first gives things their shape; the rest go softly round them.
+			// The first gives things their shape; the rest go softly round them. What the lit floor and
+			// the water throw back reaches into every hollow.
 			float face = dot(n, to);
-			sum += light * (i == 0 ? max(face, 0.0) * lampShadowAt(world, n, to, r) : max((face + 0.2) / 1.2, 0.0));
+			sum += light * (i == 0 ? max(face, 0.0) * lampShadowAt(world, n, to, r) + 0.09 : max((face + 0.2) / 1.2, 0.0));
 		}
 	for (int i = 0; i < 4; i++) {
 		vec4 l = uLights[i];
@@ -206,7 +207,7 @@ vec3 litThrough(vec3 albedo, vec3 n, vec3 world, vec3 emit) {
 		+ albedo * lampsOn(world, n, far)
 		+ emit * glowLeft(far)
 		+ waterLight(way, far, shaftAt(far))
-		+ beamAt(far)
+		+ beamAt(way, far)
 		+ hazeOfLights(way, far);
 }
 /** The same for the screen, from colours as they look on it. */

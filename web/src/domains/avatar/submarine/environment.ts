@@ -1,4 +1,4 @@
-import { trainTimes, type TrainTime } from "../train/environment";
+import { sceneryTimes, type SceneryTime } from "../climate/choice";
 import { sightKinds, type SightKind } from "./order";
 
 /**
@@ -6,13 +6,13 @@ import { sightKinds, type SightKind } from "./order";
  * held at (`auto` follows the device's clock), the sight every dive goes to (`auto`: each in
  * turn), and how clear the water is. Saved with the other general settings.
  */
-export const submarineTimes = trainTimes;
+export const submarineTimes = sceneryTimes;
 export const submarineSights = ["auto", ...sightKinds] as const;
 export const submarineWaters = ["clear", "normal", "murky"] as const;
 export type SubmarineSight = "auto" | SightKind;
 export type SubmarineWater = (typeof submarineWaters)[number];
 export type SubmarineChoice = {
-	time: TrainTime;
+	time: SceneryTime;
 	sight: SubmarineSight;
 	water: SubmarineWater;
 };

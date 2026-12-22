@@ -1,12 +1,13 @@
-import {
-	makeDive,
-	SAMPLE,
-	STEP,
-	type Dive,
-	type Start,
-} from "./dive";
+import { makeDive, SAMPLE, STEP, type Dive, type Start } from "./dive";
 import { mixSeed, random } from "./noise";
-import { depthOf, ROUND, sightOrder, type Call, type SightKind } from "./order";
+import {
+	depthOf,
+	ROUND,
+	sightOrder,
+	standIn,
+	type Call,
+	type SightKind,
+} from "./order";
 import { seaLayout } from "./relief";
 
 /**
@@ -39,6 +40,7 @@ export function createJourney(seed: number) {
 			look: 0,
 			pitch: 0,
 			whaleless: 0,
+			lately: [],
 		},
 	];
 	let made = 0;
@@ -73,16 +75,17 @@ export function createJourney(seed: number) {
 					const roll = random(mixSeed(seed, 8000 + index))();
 					call = {
 						kind: held,
-						deep: depthOf(
-							held,
-							before === undefined ? roll : before ? 0 : 1,
-						),
+						deep: depthOf(held, before === undefined ? roll : before ? 0 : 1),
 					};
 				}
-				// Each in turn again after a held sight: never the same sight twice running (the
-				// round never repeats one, so the one after it differs from both).
-				else if (index > 0 && callOf(index - 1).kind === call.kind)
-					call = inOrder(index + 1);
+				// Each in turn again after a held sight. Where that one's turn is now, another of the
+				// same depths takes its place this once: the round goes on in its order.
+				else if (
+					index === chosen[k]!.from &&
+					index > 0 &&
+					callOf(index - 1).kind === call.kind
+				)
+					call = standIn(call, inOrder(index + 1).kind, seed + index);
 				break;
 			}
 		calls.set(index, call);

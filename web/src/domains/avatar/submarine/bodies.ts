@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
 import { specs } from "./body-specs";
-import type { Species } from "./life";
+import type { Bodied } from "./life";
 
 /**
  * The animals' bodies, one unit long along +x (tail at -0.5, head at +0.5), made from a profile:
@@ -401,9 +401,9 @@ function jelly() {
 }
 
 export function createBodies() {
-	const geometries = {} as Record<Species, BufferGeometry>;
+	const geometries = {} as Record<Bodied, BufferGeometry>;
 	for (const [kind, spec] of Object.entries(specs))
-		geometries[kind as Species] = body(spec);
+		geometries[kind as Bodied] = body(spec);
 	geometries.jelly = jelly();
 	return geometries;
 }

@@ -88,7 +88,7 @@ vec3 airView(vec3 dir) {
 vec3 waterView(vec3 dir) {
 	float far = dir.y > 0.0 ? min(uDepth / dir.y, 300.0) : 300.0;
 	vec3 c = waterLight(dir, far, shaftAt(far));
-	return seaOut(c + beamAt(min(far, 80.0)) + hazeOfLights(dir, far));
+	return seaOut(c + beamAt(dir, min(far, 80.0)) + hazeOfLights(dir, far));
 }
 
 void main() {

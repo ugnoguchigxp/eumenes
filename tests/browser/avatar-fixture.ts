@@ -27,12 +27,21 @@ export function buildAvatarFixture() {
  b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
  b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
  }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
- const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","mountains/skyline-worker.ts","flight/dunes/dune-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
+ const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","mountains/skyline-worker.ts","flight/dunes/dune-worker.ts","submarine/shoal/shoal-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
  `,
 		],
 		{ stdio: "pipe" },
 	);
 	return directory;
+}
+
+/** The workers of the themes, asked for beside the page's own script: what to answer. */
+export function workerAt(directory: string, path: string) {
+	if (!/^\/[a-z]+-worker\.ts$/.test(path)) return;
+	return {
+		contentType: "text/javascript",
+		path: join(directory, path.slice(1).replace(".ts", ".js")),
+	};
 }
 
 /** Builds the fixture page before the file's tests and removes it after them. */
@@ -48,14 +57,7 @@ export function useAvatarFixture() {
 		get directory() {
 			return directory;
 		},
-		/** The workers that make a theme's land, asked for beside the page's own script: what to answer. */
-		workerAt(path: string) {
-			if (!/^\/[a-z]+-worker\.ts$/.test(path)) return;
-			return {
-				contentType: "text/javascript",
-				path: join(directory, path.slice(1).replace(".ts", ".js")),
-			};
-		},
+		workerAt: (path: string) => workerAt(directory, path),
 	};
 }
 

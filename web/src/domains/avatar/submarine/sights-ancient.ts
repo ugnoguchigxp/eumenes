@@ -1,5 +1,15 @@
 import { Glow, vary, type Options } from "./parts";
-import { stone, teal, between, overgrow, type Context } from "./sight-kit";
+import {
+	stone,
+	teal,
+	between,
+	dwellers,
+	fromWay,
+	lowOver,
+	overgrow,
+	type Context,
+	type Point,
+} from "./sight-kit";
 
 /**
  * A city of old under the sea: an avenue of fluted columns on their bases, capped and carrying
@@ -119,8 +129,18 @@ export function ancient(c: Context) {
 		}
 	}
 	// The temple (on its steps, under its gable) or a stepped pyramid with its stair, at the far end.
-	if (sight.variant % 2 === 0) pyramid(c, 66, carving);
-	else temple(c, 66, carving);
+	const far =
+		sight.variant % 2 === 0 ? pyramid(c, 66, carving) : temple(c, 66, carving);
+	// Fish about it: shoals by the far end and among the columns, others low by the stones.
+	const way = -sight.side;
+	// Those low and those in the dark keep near the boat's way, where its lamps reach.
+	const lit = fromWay(c, 12);
+	dwellers(c, 160, 16, {
+		open: far,
+		among: [-8, floor(-8, 0) + 3, way * 5],
+		foot: lowOver(c, -6, fromWay(c, 8), 4),
+		lights: [12, floor(12, lit) + 5, lit],
+	});
 	// Ruined walls of houses beyond the columns: courses of blocks, the top ones gone.
 	const walls = 8 + Math.floor(next() * 6);
 	for (let i = 0; i < walls; i++) {
@@ -311,7 +331,11 @@ function beam(
 }
 
 /** A temple on three steps: columns all round its hall, the beams on them and a gabled roof. */
-function temple(c: Context, x: number, carving: (strength: number) => Options) {
+function temple(
+	c: Context,
+	x: number,
+	carving: (strength: number) => Options,
+): Point {
 	const { out, build, next, floor, sight } = c;
 	const rock = () => vary(stone, next, 0.05);
 	const y = floor(x, 0) - 0.5;
@@ -372,12 +396,7 @@ function temple(c: Context, x: number, carving: (strength: number) => Options) {
 			);
 	if (sight.sleeping)
 		build.lamps.push({ at: c.world(x, top + 3, 0), colour: teal, reach: 38 });
-	build.haunts.push({
-		at: c.world(x - 6, top * 0.7, 0),
-		radius: 9,
-		count: sight.deep ? 0 : 160,
-		reef: false,
-	});
+	return [x - 6, top * 0.7, 0];
 }
 
 /** A stepped pyramid with a stair up its face to the shrine on top. */
@@ -385,7 +404,7 @@ function pyramid(
 	c: Context,
 	x: number,
 	carving: (strength: number) => Options,
-) {
+): Point {
 	const { out, build, next, floor, sight } = c;
 	const rock = () => vary(stone, next, 0.05);
 	const y = floor(x, 0) - 0.5;
@@ -431,12 +450,7 @@ function pyramid(
 	out.put("box", [x, top + 4, 0], [5.8, 0.5, 5.8], { colour: rock() });
 	if (sight.sleeping)
 		build.lamps.push({ at: c.world(x, top + 3, 0), colour: teal, reach: 38 });
-	build.haunts.push({
-		at: c.world(x - 6, top * 0.7, 0),
-		radius: 9,
-		count: sight.deep ? 0 : 160,
-		reef: false,
-	});
+	return [x - 6, top * 0.7, 0];
 }
 
 /** A statue on its pedestal: a robed figure, whole or with its head and arm gone. */

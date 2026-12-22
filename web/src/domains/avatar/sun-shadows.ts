@@ -12,7 +12,7 @@ import {
 	WebGLRenderTarget,
 	type WebGLRenderer,
 } from "three";
-import type { Atmosphere } from "./train/sky";
+import type { Atmosphere } from "./climate/atmosphere";
 
 /** A square of land seen from the sun: how the map lies, and how its shadows' edges look. */
 export type ShadowMap = {
