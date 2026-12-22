@@ -170,8 +170,8 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		);
 		await scene({ color: null });
 
-		// Their own choice in the panel: the background's reset leaves it alone.
-		await page.getByText("モデルの表示調整").click();
+		// Their own choice in the menu: the background's reset leaves it alone.
+		await page.getByText("背景テーマ").click();
 		const choice = (name: string) =>
 			page
 				.getByRole("group", { name: "背景テーマ" })
@@ -198,7 +198,7 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 		const rich = await look(page, "joy-rich");
 		expect(rich.lit).toBeGreaterThan(none.lit + 1500);
 		expect(rich.red).toBeGreaterThan(rich.blue + 25);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 
 		// Reduced motion: nothing flows, yet the colour still follows the feeling and then rests.
 		await page.emulateMedia({ reducedMotion: "reduce" });
@@ -234,7 +234,7 @@ const train = `${host} canvas.avatar-train`;
 /** With the sky hidden and the stand-in transparent, only the GLBs can light these pixels. */
 async function modelPixels(page: Page) {
 	const picture = await page.locator(host).screenshot({
-		style: `${space}, .avatar-view-controls {visibility:hidden !important} ${host} {background:black !important}`,
+		style: `${space}, .avatar-menus {visibility:hidden !important} ${host} {background:black !important}`,
 	});
 	const { data, info } = await sharp(picture)
 		.removeAlpha()
@@ -385,8 +385,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		expect(requested).toEqual([]);
 		await expect(page.locator(models)).toHaveCount(0);
 
-		// One theme at a time, chosen in the panel: space takes the ribbons away and covers the colour.
-		await page.getByText("モデルの表示調整").click();
+		// One theme at a time, chosen in the menu: space takes the ribbons away and covers the colour.
+		await page.getByText("背景テーマ").click();
 		const choice = (name: string) =>
 			page
 				.getByRole("group", { name: "背景テーマ" })
@@ -398,7 +398,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		).toHaveCount(0);
 		await expect(page.locator(space)).toHaveCount(1);
 		await expect(page.locator(ribbons)).toHaveCount(0);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		await page.waitForTimeout(1500);
 		await expect(
 			page.locator(`${space} + canvas.avatar-space-models`),
@@ -484,7 +484,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await page.emulateMedia({ reducedMotion: "no-preference" });
 
 		// The ribbons take space away; "なし" leaves the model's canvas alone.
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		await choice("光のリボン").click();
 		await expect(page.locator(space)).toHaveCount(0);
 		await expect(page.locator(models)).toHaveCount(0);
@@ -493,7 +493,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await choice("なし").click();
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await expect(page.locator(`${host} canvas`)).toHaveCount(1);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 
 		// A different voyage starts with a gate. Its first jump ends beside the collectors.
 		await page.evaluate(() => history.replaceState(null, "", "?seed=3"));
@@ -589,7 +589,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 			"data-avatar-state",
 			"ready",
 		);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		const choice = (name: string) =>
 			page
 				.getByRole("group", { name: "背景テーマ" })
@@ -599,7 +599,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 		await expect(page.locator(train)).toHaveCount(1);
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await expect(page.locator(space)).toHaveCount(0);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		await shown();
 		const noon = await sky(page, "train-noon");
 		// A lit town, in muted colours: nothing glaring. Tall buildings near the line hide much of
@@ -614,10 +614,8 @@ test("the train window is a theme of its own: a town passing under the local sky
 		expect(later.picture.equals(noon.picture)).toBe(false);
 
 		// The passenger's own time and weather: night chosen at noon turns the window dark over a
-		// few seconds, and back to the clock's own light from the panel.
-		const controls = page.getByRole("button", {
-			name: "車窓の時刻・季節・天候・景色",
-		});
+		// few seconds, and back to the clock's own light from the menu.
+		const controls = page.getByText("背景テーマ");
 		await controls.click();
 		await page.screenshot({
 			path: evidencePath(
@@ -692,7 +690,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 		await page.emulateMedia({ reducedMotion: "no-preference" });
 
 		// The ribbons take the window away.
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		await choice("光のリボン").click();
 		await expect(page.locator(train)).toHaveCount(0);
 		await expect(page.locator(ribbons)).toHaveCount(1);
@@ -737,8 +735,7 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 			),
 		});
 		const globe = page.locator(host + " canvas.avatar-snow-globe");
-		const toggle = page.getByText("モデルの表示調整");
-		const controls = page.locator(".snow-globe-controls summary");
+		const toggle = page.getByText("背景テーマ");
 		const button = (name: string) =>
 			page.getByRole("button", { name, exact: true });
 		const snapshot = (name: string) =>
@@ -755,7 +752,6 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 		);
 		await expect(globe).toHaveCount(1);
 		await expect(page.locator(ribbons)).toHaveCount(0);
-		await expect(controls).toHaveCount(0);
 		await toggle.click();
 		await expect(globe).toHaveCSS("pointer-events", "auto");
 		// A bright amber tower and its reflection, without the former horizontal band of snow.
@@ -807,7 +803,7 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 		await globe.click({ position: { x: 640, y: 551 } });
 		await expect(pullBack).toBeVisible();
 		await pullBack.click();
-		await controls.click();
+		await toggle.click();
 		await expect(button("街へ戻る")).toBeVisible();
 		await expect(button("冬の雪")).toHaveAttribute("aria-pressed", "true");
 		await button("春の桜").click();
@@ -822,7 +818,7 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 		await page.mouse.up();
 		await page.waitForTimeout(170);
 		expect((await snapshot("turned")).equals(spring)).toBe(false);
-		await controls.click();
+		await toggle.click();
 		await expect(button("街へ戻る")).toBeVisible();
 		await button("街へ戻る").click();
 		await button("夏の蛍").click();
@@ -840,14 +836,14 @@ test("snow globe reveals the hall, keeps its season and stops taking gestures ov
 		expect((await snapshot("paused-later")).equals(paused)).toBe(true);
 		await button("視点を引く").click();
 		await scene({ interactive: false });
-		await expect(controls).toHaveCount(0);
+		await expect(toggle).toHaveCount(0);
 		await expect(pullBack).toHaveCount(0);
 		await expect(globe).toHaveCSS("pointer-events", "none");
 		await scene({ theme: "none" });
 		await expect(globe).toHaveCount(0);
 		await page.setViewportSize({ width: 360, height: 720 });
 		await scene({ theme: "snow-globe", interactive: true });
-		await controls.click();
+		await toggle.click();
 		await expect(button("秋の落ち葉")).toHaveAttribute("aria-pressed", "true");
 		await expect(button("街へ戻る")).toBeInViewport();
 		await snapshot("portrait");

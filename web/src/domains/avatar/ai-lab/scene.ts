@@ -163,7 +163,7 @@ function createScene(
 			uniforms,
 			vertexShader,
 			fragmentShader,
-			defines: { STAR_CATALOGUE: 1 },
+			defines: { STAR_CATALOGUE: 1, PAINTED_CLOUDS: 1 },
 			depthWrite: false,
 			depthTest,
 			transparent: scene === inside,

@@ -2,7 +2,7 @@
  * The showpieces of the voyage — a black hole, a spiral galaxy and the Butterfly nebula — after
  * the user's VOID observatory (VOID-v4, `cosmic-renderer.js` and `phenomena.js`). Each is worked
  * out in three dimensions from a camera that circles it, into a square picture of its own; the
- * picture is then laid on the sky with VOID's bloom (see `showpiece.ts`).
+ * picture is then laid on the sky (see `showpiece.ts`).
  *
  * Changed from VOID: the scene number became the kind of program and a `roll` uniform, the
  * picture has no offset, the companion star of the black hole's scene is left out, and the
@@ -153,11 +153,6 @@ void main() {
 
 /** A spiral galaxy: stars and absorbing dust through a thick disc, turning slowly. */
 export const galaxyFragment = `${common}
-vec3 galaxyFrame(vec3 p) {
-	float c = cos(0.35);
-	float s = sin(0.35);
-	return vec3(p.x, p.y * c + p.z * s, -p.y * s + p.z * c);
-}
 vec3 rotateGalaxy(vec3 p) {
 	float a = -time * 0.025;
 	float c = cos(a);
@@ -165,8 +160,8 @@ vec3 rotateGalaxy(vec3 p) {
 	return vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
 }
 void main() {
-	vec3 ro = galaxyFrame(camera(26.0));
-	vec3 rd = galaxyFrame(ray(camera(26.0)));
+	vec3 ro = camera(26.0);
+	vec3 rd = ray(ro);
 	float b = dot(ro, rd);
 	float h = b * b - dot(ro, ro) + 169.0;
 	if (h < 0.0) { gl_FragColor = vec4(0.0); return; }
@@ -228,6 +223,8 @@ void main() {
 	float dustLane = exp(-pow(sin(a + 0.30 + (detail - 0.5) * 0.9), 2.0) * 20.0);
 	float dustMask = (veins * 0.75 + dustLane * 0.48) * smoothstep(0.8, 2.8, r) * smoothstep(12.0, 8.0, r);
 	col *= exp(-vec3(0.85, 1.25, 1.70) * dustMask * 1.15);
+	// The lower it is seen, the longer the way through its disc: that light is taken out again.
+	col /= clamp(sin(inclination) / 0.70710678, 0.35, 1.0);
 	gl_FragColor = outputLight(col, 0.0);
 }`;
 
@@ -252,9 +249,6 @@ void main() {
 		* clamp(0.5 + 0.25 * sin(p.x * 1.5) * sin(p.z * 1.3), 0.1, 0.8) * smoothstep(2.0, 4.0, r);
 	mat2 spin = mat2(cos(a), sin(a), -sin(a), cos(a));
 	p.xz = spin * p.xz;
-	float c = cos(0.35);
-	float s = sin(0.35);
-	p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
 	vec3 ro = vec3(sin(azimuth) * cos(inclination), sin(inclination), cos(azimuth) * cos(inclination)) * 26.0;
 	vec3 forward = normalize(-ro);
 	vec3 right = normalize(cross(forward, vec3(0, 1, 0)));
@@ -314,7 +308,8 @@ void main() {
 		float h = abs(p.y);
 		float r = length(p.xz);
 		float opening = 0.20 + pow(h, 0.88) * 0.64;
-		float envelope = smoothstep(6.7, 5.2, h) * smoothstep(0.15, 0.7, h);
+		// The wings thin out over their last part, inside the picture.
+		float envelope = smoothstep(6.4, 4.6, h) * smoothstep(0.15, 0.7, h);
 		float ripple = 0.13 * sin(h * 6.5 - time * 0.22) + 0.18 * (fbm(p * 1.1) - 0.5);
 		float wall = exp(-pow((r - opening - ripple) / (0.19 + h * 0.035), 2.0));
 		float interior = exp(-r * r / (opening * opening)) * 0.12;
@@ -333,41 +328,20 @@ void main() {
 }`;
 
 /**
- * The picture laid on the sky where the showpiece stands, with VOID's bloom: the bright parts
- * spill a little light round them. Premultiplied, faded in with the system, and softened at
- * the square's edges so that it never shows as a square.
+ * The picture laid on the sky where the showpiece stands: faded in with the system, and softened
+ * at the square's edges so that it never shows as a square.
  */
-export const layVertex = `
-attribute vec2 corner;
-uniform vec4 spot;
-varying vec2 vUV;
-void main() {
-	vUV = corner * 0.5 + 0.5;
-	gl_Position = vec4((spot.x + corner.x * spot.z) / spot.w, spot.y + corner.y * spot.z, 0.0, 1.0);
-}`;
-
-export const layFragment = `precision highp float;
-varying vec2 vUV;
+export const layFragment = `
 uniform sampler2D source;
-uniform vec2 resolution;
-uniform float present;
-vec3 highlight(vec4 s) {
-	return s.rgb * s.a * smoothstep(0.38, 0.88, max(s.r, max(s.g, s.b)) * s.a);
-}
+uniform sampler2D points;
+uniform float pointed;
+uniform vec4 spot;
 void main() {
-	vec4 base = texture2D(source, vUV);
-	vec2 pixel = 1.0 / resolution;
-	vec3 light = vec3(0.0);
-	for (int i = 0; i < 8; i++) {
-		float a = float(i) * 0.78539816;
-		vec2 v = vec2(cos(a), sin(a)) * pixel;
-		light += highlight(texture2D(source, vUV + v * 3.5)) * 0.040;
-		light += highlight(texture2D(source, vUV + v * 8.0)) * 0.025;
-		light += highlight(texture2D(source, vUV + v * 17.0)) * 0.014;
-	}
-	vec3 premult = base.rgb * base.a + light * 0.55;
-	float alpha = max(base.a, clamp(max(light.r, max(light.g, light.b)) * 0.8, 0.0, 1.0));
-	vec2 edge = min(vUV, 1.0 - vUV);
-	float soft = smoothstep(0.0, 0.04, min(edge.x, edge.y)) * present;
-	gl_FragColor = vec4(premult, alpha) * soft;
+	vec2 where = (at - spot.xy) / spot.z * 0.5 + 0.5;
+	vec4 base = texture(source, where);
+	if (pointed > 0.5) base += texture(points, where);
+	base.a = min(base.a, 1.0);
+	vec2 edge = min(where, 1.0 - where);
+	float soft = smoothstep(0.0, 0.08, min(edge.x, edge.y)) * spot.w;
+	result = vec4(base.rgb * base.a, base.a) * soft;
 }`;

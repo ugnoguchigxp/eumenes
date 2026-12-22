@@ -254,8 +254,18 @@ type MaterialLook = {
 	rough: number;
 	/** Light of its own, each channel at most 0.65; with a picture, only where the picture is lit. */
 	shine?: Rgb;
+	/** How much brighter that light is than the screen can show. */
+	glare?: number;
 	picture?: "plates" | "windows" | "cells" | "land";
 };
+
+/** No hull throws back more than this share of the light. */
+const mostThrown = 0.6;
+function paint(colour: Rgb) {
+	const made = new Color().setRGB(...colour, SRGBColorSpace);
+	const most = Math.max(made.r, made.g, made.b);
+	return most > mostThrown ? made.multiplyScalar(mostThrown / most) : made;
+}
 
 /**
  * A pale or grey finish, barely tinted. Grey is mixed into strong colours to calm them; a white or
@@ -301,8 +311,8 @@ export function palette(roll: Dice): Palette {
 	return {
 		hull: {
 			colour: grey(hue, tint, pale),
-			metal: 0.35,
-			rough: 0.55,
+			metal: 0.2,
+			rough: 0.68,
 			picture: "plates",
 		},
 		plate: {
@@ -311,14 +321,14 @@ export function palette(roll: Dice): Palette {
 				tint + 0.02,
 				pale > 0.55 ? pale - 0.22 : pale + 0.2,
 			),
-			metal: 0.45,
-			rough: 0.5,
+			metal: 0.3,
+			rough: 0.6,
 			picture: "plates",
 		},
 		dark: {
-			colour: grey(hue, 0.05, roll.between(0.14, 0.22)),
-			metal: 0.6,
-			rough: 0.45,
+			colour: grey(hue, 0.05, roll.between(0.2, 0.3)),
+			metal: 0.4,
+			rough: 0.5,
 		},
 		accent: {
 			colour: tone(accentHue, accentStrength, accentLight),
@@ -329,10 +339,11 @@ export function palette(roll: Dice): Palette {
 		glass: {
 			colour: tone(220, 0.15, 0.1),
 			metal: 0.2,
-			rough: 0.25,
+			rough: 0.35,
 			shine: dimmed(
 				warm ? tone(roll.between(34, 46), 0.7, 0.62) : tone(195, 0.4, 0.7),
 			),
+			glare: 2.5,
 			picture: "windows",
 		},
 		glow: {
@@ -340,20 +351,21 @@ export function palette(roll: Dice): Palette {
 			metal: 0,
 			rough: 0.8,
 			shine: dimmed(tone(engine, 0.8, 0.75)),
+			glare: 2.5,
 		},
-		// The collectors of a swarm: gold, copper or bronze foil, or bright mirror. So near their
-		// star they glow with the light they catch, even on the side turned from it.
+		// The collectors of a swarm: gold, copper or bronze foil, or bright mirror. They shine on
+		// the side that faces their star; the back only glows dully with the heat.
 		sail: {
 			colour: tone(sail[0], sail[1], sail[2]),
-			metal: 0.5,
-			rough: 0.4,
-			shine: dimmed(tone(sail[0], sail[1], sail[2]), 0.85),
+			metal: 0.35,
+			rough: 0.42,
+			shine: dimmed(tone(sail[0], sail[1], sail[2]), 0.16),
 			picture: "cells",
 		},
 		solar: {
 			colour: tone(roll.between(215, 235), 0.45, 0.2),
-			metal: 0.55,
-			rough: 0.3,
+			metal: 0.4,
+			rough: 0.36,
 			picture: "cells",
 		},
 		white: {
@@ -363,14 +375,15 @@ export function palette(roll: Dice): Palette {
 		},
 		// A colony's mirrors: they show the dark sky more than the star.
 		mirror: {
-			colour: grey(215, 0.08, 0.78),
-			metal: 0.7,
-			rough: 0.25,
+			colour: grey(215, 0.08, 0.6),
+			metal: 0.5,
+			rough: 0.36,
+			picture: "cells",
 		},
 		green: {
 			colour: tone(110, 0.3, 0.42),
 			metal: 0.1,
-			rough: 0.25,
+			rough: 0.35,
 			shine: dimmed(tone(105, 0.35, 0.5), 0.55),
 			picture: "land",
 		},
@@ -421,10 +434,16 @@ function picture(
 	return texture;
 }
 
-/** Hull plating: panels of uneven size, each a little lighter or darker, with dark seams and vents. */
+/**
+ * Hull plating: panels of uneven size, each a little lighter or darker, with dark seams and vents.
+ * Three pictures of the same panels: their colour, how they catch the light at their edges, and
+ * how dull each is.
+ */
 function plates(roll: Dice) {
 	const size = 128;
 	const shade = new Float32Array(size * size).fill(1);
+	const lift = new Float32Array(size * size);
+	const dull = new Float32Array(size * size).fill(0.5);
 	function split(x: number, y: number, w: number, h: number, depth: number) {
 		if (depth > 0 && (w > 10 || h > 10) && (depth > 2 || roll.chance(0.85))) {
 			const across = w > h ? true : h > w ? false : roll.chance(0.5);
@@ -438,7 +457,9 @@ function plates(roll: Dice) {
 			}
 			return;
 		}
-		const tint = roll.between(0.84, 1);
+		const tint = roll.between(0.8, 1);
+		const raised = roll.between(0.4, 1);
+		const matt = roll.between(0.15, 0.85);
 		const vent = w > 6 && h > 6 && roll.chance(0.12);
 		for (let j = 0; j < h; j++)
 			for (let i = 0; i < w; i++) {
@@ -451,18 +472,45 @@ function plates(roll: Dice) {
 					j < h - 2 &&
 					(j & 1) === 0 &&
 					j < Math.min(h - 2, 8);
-				shade[(y + j) * size + x + i] = seam ? 0.62 : grille ? 0.55 : tint;
+				const at = (y + j) * size + x + i;
+				shade[at] = seam ? 0.55 : grille ? 0.5 : tint;
+				lift[at] = seam ? 0 : grille ? raised - 0.35 : raised;
+				dull[at] = seam || grille ? 1 : matt;
 			}
 	}
 	split(0, 0, size, size, 7);
-	return picture(
-		size,
-		(x, y) => {
-			const v = shade[y * size + x]!;
-			return [v, v, v];
-		},
-		true,
-	);
+	const height = (x: number, y: number) =>
+		lift[((y + size) % size) * size + ((x + size) % size)]!;
+	return {
+		colour: picture(
+			size,
+			(x, y) => {
+				const v = shade[y * size + x]!;
+				return [v, v, v];
+			},
+			true,
+		),
+		normal: picture(
+			size,
+			(x, y) => {
+				const across = (height(x - 1, y) - height(x + 1, y)) * 0.7;
+				const up = (height(x, y - 1) - height(x, y + 1)) * 0.7;
+				const length = Math.hypot(across, up, 1);
+				return [
+					0.5 + (0.5 * across) / length,
+					0.5 + (0.5 * up) / length,
+					0.5 + 0.5 / length,
+				];
+			},
+			false,
+		),
+		// How rough: the second channel, as the material reads it.
+		rough: picture(
+			size,
+			(x, y) => [1, 0.7 + 0.3 * dull[y * size + x]!, 1],
+			false,
+		),
+	};
 }
 
 /** Rows of windows, most of them lit, some dark, a few in a warmer or paler light. */
@@ -617,6 +665,8 @@ export class Kit {
 			for (const geometry of merged.values()) geometry.dispose();
 			for (const material of materials) {
 				material.map?.dispose();
+				material.normalMap?.dispose();
+				material.roughnessMap?.dispose();
 				material.emissiveMap?.dispose();
 				material.dispose();
 			}
@@ -663,18 +713,26 @@ export class Kit {
 			scale = 1 / farthest;
 		}
 		const pictures = new Map<string, Texture>();
+		let plating: ReturnType<typeof plates> | undefined;
+		const panels = (which: keyof ReturnType<typeof plates>) => {
+			if (!plating) {
+				plating = plates(roll);
+				for (const [name, made] of Object.entries(plating))
+					pictures.set(name, made);
+			}
+			// Each material holds its own copy, so that disposing one leaves the others' pictures.
+			return plating[which].clone();
+		};
 		const make = (kind: NonNullable<MaterialLook["picture"]>) => {
+			if (kind === "plates") return panels("colour");
 			const made =
 				pictures.get(kind) ??
-				(kind === "plates"
-					? plates(roll)
-					: kind === "windows"
-						? windows(roll)
-						: kind === "cells"
-							? cells()
-							: land(roll));
+				(kind === "windows"
+					? windows(roll)
+					: kind === "cells"
+						? cells()
+						: land(roll));
 			pictures.set(kind, made);
-			// Each material holds its own copy, so that disposing one leaves the others' pictures.
 			return made.clone();
 		};
 		const group = new Group();
@@ -687,7 +745,7 @@ export class Kit {
 			geometry.computeBoundingSphere();
 			const spec = look[finish];
 			const material = new MeshStandardMaterial({
-				color: new Color().setRGB(...spec.colour, SRGBColorSpace),
+				color: paint(spec.colour),
 				metalness: spec.metal,
 				roughness: spec.rough,
 				// Open tubes and bells are seen from inside too.
@@ -698,8 +756,15 @@ export class Kit {
 			// Windows are dark glass by day: only their light has a picture.
 			if (spec.picture && spec.picture !== "windows")
 				material.map = make(spec.picture);
+			if (spec.picture === "plates") {
+				material.normalMap = panels("normal");
+				material.normalScale.set(0.55, 0.55);
+				material.roughnessMap = panels("rough");
+			}
 			if (spec.shine) {
 				material.emissive.setRGB(...spec.shine, SRGBColorSpace);
+				// Brighter than the screen can show: the light spills over round it.
+				material.emissiveIntensity = spec.glare ?? 1;
 				if (spec.picture === "windows" || spec.picture === "land")
 					material.emissiveMap = make(spec.picture);
 			}

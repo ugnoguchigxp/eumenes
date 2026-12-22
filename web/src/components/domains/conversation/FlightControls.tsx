@@ -49,8 +49,7 @@ export function FlightControls({
 }) {
 	return (
 		<SceneryControls
-			label="飛行の時刻・飛ぶ所"
-			panelLabel="飛行の設定"
+			label="飛行の設定"
 			rows={rows}
 			choice={choice}
 			automatic={

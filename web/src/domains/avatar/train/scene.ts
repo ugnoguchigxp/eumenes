@@ -348,7 +348,6 @@ export function createTrainScene(
 		uPitch: { value: PITCH },
 		uCrop: { value: CROP },
 		uThick: { value: 0 },
-		uTower: { value: 0 },
 		uHaze: { value: 0 },
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
@@ -363,6 +362,8 @@ export function createTrainScene(
 		}),
 	);
 	scene.add(sky.mesh);
+	const skyRay = new Matrix4();
+	const turned = new Matrix4();
 	const forest = createForest(scene, renderer, shared, trees);
 	const ground = createGround(
 		scene,
@@ -480,7 +481,6 @@ export function createTrainScene(
 			skyUniforms.uTravel.value = distance % 1e6;
 			skyline.come(clock, still);
 			skyUniforms.uThick.value = light.thick;
-			skyUniforms.uTower.value = light.tower;
 			skyUniforms.uHaze.value = light.haze;
 			// How far either side the window sees, for each metre back.
 			const spread =
@@ -518,7 +518,19 @@ export function createTrainScene(
 				for (const src of chunk.shadows) shadowSources.push(src);
 			shadows.update(distance, light, shadowSources);
 			camera.position.y = EYE + sway;
-			sky.render();
+			// The ray through each point of the picture, the top of a taller one (see skyFragment).
+			const tan = Math.tan((FOV * Math.PI) / 360);
+			skyRay.makeScale(tan * camera.aspect * CROP, tan * CROP, -1);
+			skyRay.elements[9] = tan * (1 - CROP);
+			skyRay.premultiply(turned.makeRotationX(PITCH));
+			sky.render({
+				light,
+				ray: skyRay,
+				eye: [distance, EYE + sway, 0],
+				seed: route.seed,
+				clock,
+				still,
+			});
 			weather.render(scene, camera, light, clock, {
 				origin: [distance, EYE + sway, 0],
 				velocity: [speed, 0, 0],

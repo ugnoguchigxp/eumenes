@@ -1,3 +1,4 @@
+import { cloudsOverSky } from "../clouds/sky";
 import { TOP, skylineGlsl } from "../mountains/skyline";
 
 /** Fog and the sky's colours, shared by everything in the scene (train, walk, grass). */
@@ -36,7 +37,8 @@ vec3 fogged(vec3 colour, float distance) {
 	return mix(colour, haze, clamp(amount, 0.0, 1.0));
 }
 /**
- * A closed sky is dimmer than the horizon's air: how much of the haze's light is missing before it, along a ray rising by up. Without this
+ * A closed sky is dimmer than the horizon's air, which it thins into low down (../clouds/sky.ts):
+ * how much of the haze's light is missing before it, along a ray rising by up. Without this
  * a far mountain would shine against the clouds.
  */
 float dimmed(float up) {
@@ -88,9 +90,14 @@ void main() {
 /**
  * The sky seen along a ray (y up), shared with the walk (../walk): its colours, the sun or the moon,
  * stars, clouds, and the mountains many kilometres off (../mountains/skyline.ts), which stay off the
- * sea's side where uRidgeSea says there is one (uRidgeSide: the side, along z).
+ * sea's side where uRidgeSea says there is one (uRidgeSide: the side, along z). The clouds are the shared volume (../clouds), already drawn
+ * for the whole picture, which vScreen runs over from -1 to 1; with PAINTED_CLOUDS (the AI lab's
+ * small windows) they are painted here instead.
  */
 export const skyAlong = /* glsl */ `
+#ifndef PAINTED_CLOUDS
+${cloudsOverSky}
+#endif
 ${skylineGlsl}
 uniform float uThick;
 uniform float uTower;
@@ -131,17 +138,27 @@ vec3 skyAlong(vec3 ray) {
 	// The sun, or the moon at night: disc + forward scatter glow, dimmed behind cloud.
 	float toward = max(dot(ray, uSunDir), 0.0);
 	vec3 disc = mix(uSunColour, vec3(0.78, 0.8, 0.84), uNight);
+	#ifndef PAINTED_CLOUDS
+	// The clouds themselves hide it; but no disc comes through where a closed sky thins into the haze.
+	float veil = 1.0 - smoothstep(0.4, 0.8, uCloud);
+	float halo = 0.35 + 0.65 * veil;
+	#else
 	float veil = 1.0 - uCloud * uThick * 0.9;
+	float halo = 1.0;
+	#endif
 	float mie = pow(toward, 10.0) * 0.14 * (1.0 - uCloud * 0.65) * (1.0 - uNight * 0.75);
-	colour += disc * (smoothstep(0.9993, 0.9997, toward) * 0.8 * veil + pow(toward, 56.0) * 0.28 * (1.0 - uNight * 0.6) + mie);
+	colour += disc * (smoothstep(0.9993, 0.9997, toward) * 0.8 * veil + pow(toward, 56.0) * 0.28 * halo * (1.0 - uNight * 0.6) + mie);
+	#ifndef PAINTED_CLOUDS
+	colour = cloudsOverSky(colour, vScreen * 0.5 + 0.5);
+	#else
 	// High wispy cirrus layer on clearer days.
 	float height = max(up, 0.0) + 0.04;
-	vec2 cirrusUv = vec2(ray.x, -ray.z) / (height + 0.08) * 0.62 + vec2(uClock * 0.002 + uTravel * 0.000018, 0.0);
+	vec2 cirrusUv = vec2(ray.x, -ray.z) / (height + 0.08) * 0.62 + vec2(uClock * 0.002, 0.0);
 	float cirrus = smoothstep(0.58, 0.84, fbm(cirrusUv * vec2(1.0, 2.8))) * smoothstep(0.04, 0.24, up) * (1.0 - uThick * 0.75);
 	vec3 cirrusCol = mix(uSkyAmbient * 1.18, uSunColour * 1.02, 0.4 * (1.0 - uNight));
 	colour = mix(colour, cirrusCol, cirrus * 0.34);
 	// Main clouds with 3-tap sunward self-shadowing for brighter rims and deeper bellies.
-	vec2 deck = vec2(ray.x, -ray.z) / height * 0.35 + vec2(uClock * 0.006 + uTravel * 0.00004, 0.0);
+	vec2 deck = vec2(ray.x, -ray.z) / height * 0.35 + vec2(uClock * 0.006, 0.0);
 	float shape = fbm(deck * 1.3);
 	vec2 sunStep = normalize(uSunDir.xz + vec2(1e-4)) * 0.09;
 	float shadowA = fbm(deck * 1.3 + sunStep);
@@ -159,12 +176,13 @@ vec3 skyAlong(vec3 ray) {
 	float fade = smoothstep(-0.03, 0.02, up);
 	colour = mix(colour, cloudColour, cover * fade * mix(0.75, 0.95, uThick));
 	// Towering summer cloud standing on the horizon (positive offset avoids negative-zero fract seams).
-	float column = fbm(vec2(around * 3.0 + uTravel * 0.00005 + 50.0, 12.0));
+	float column = fbm(vec2(around * 3.0 + 50.0, 12.0));
 	float towerTop = 0.05 + 0.3 * smoothstep(0.45, 0.8, column) * uTower;
 	float billow = fbm(vec2(around * 14.0, up * 14.0) + uClock * 0.002);
 	float towerShape = (1.0 - smoothstep(towerTop - 0.05, towerTop, up - billow * 0.06)) * smoothstep(0.0, 0.03, up) * step(0.01, uTower);
 	vec3 towerColour = mix(uSkyAmbient * 1.1, uSunColour * 1.1, clamp(billow + ray.x * uSunDir.x, 0.2, 1.0));
 	colour = mix(colour, towerColour, towerShape * 0.9);
+	#endif
 	// The mountains many kilometres off, sunk out of sight on the sea's side.
 	float landward = 1.0 - uRidgeSea * smoothstep(-0.25, 0.35, uRidgeSide * normalize(ray.xz + vec2(1e-5)).y);
 	float over = up + 0.09 * (1.0 - landward);

@@ -312,7 +312,14 @@ export function createWalkScene(
 				light,
 				stretches.fixturesNear(camera.position.x, camera.position.z, 55),
 			);
-			sky.render();
+			sky.render({
+				light,
+				ray: unproject,
+				eye,
+				seed: world.seed,
+				clock,
+				still,
+			});
 			weather.render(scene, camera, light, clock, {
 				origin: pose.eye,
 				velocity: pose.velocity,

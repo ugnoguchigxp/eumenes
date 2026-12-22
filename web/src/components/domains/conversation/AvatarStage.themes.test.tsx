@@ -39,6 +39,8 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+const openTheme = () => fireEvent.click(screen.getByText("背景テーマ"));
+
 /** The layers behind the model as the background drives them: one render per drawn frame. */
 async function ribbonFixture(reduced = false) {
 	vi.clearAllMocks();
@@ -393,7 +395,7 @@ test("with reduced motion the loop runs only while the ribbons' colour is changi
 	expect(model.render).toHaveBeenCalledTimes(1);
 });
 
-test("the theme behind the model is one choice in the panel, apart from the colour and the image", async () => {
+test("the theme behind the model is one choice in a menu of its own, apart from the colour and the image", async () => {
 	const { onChange, onKind, element } = await ribbonFixture();
 	const onReset = vi.fn();
 	const backdrop = {
@@ -413,6 +415,11 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 			(button) => [button.textContent, button.getAttribute("aria-pressed")],
 		);
 	const view = render(element("subtle", { interactive: true, backdrop }));
+	// The model's own menu has nothing of what is behind it.
+	fireEvent.click(screen.getByText("モデルの表示調整"));
+	expect(screen.queryByRole("group", { name: "背景テーマ" })).toBeNull();
+	expect(screen.queryByRole("group", { name: "背景色と画像" })).toBeNull();
+	openTheme();
 	const group = screen.getByRole("group", { name: "背景テーマ" });
 	expect(pressed(group)).toEqual([
 		["なし", "false"],
@@ -425,10 +432,10 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 		["AI研究室", "false"],
 		["飛行", "false"],
 	]);
-	// Not inside the background's own section.
-	expect(screen.getByRole("group", { name: "背景" }).contains(group)).toBe(
-		false,
-	);
+	// Not inside the colour's and the image's own section.
+	expect(
+		screen.getByRole("group", { name: "背景色と画像" }).contains(group),
+	).toBe(false);
 	// The ribbons' strength shows with the ribbons.
 	const strength = screen.getByRole("group", { name: "光のリボンの強さ" });
 	expect(group.contains(strength)).toBe(true);
@@ -453,7 +460,7 @@ test("the theme behind the model is one choice in the panel, apart from the colo
 			.getAttribute("aria-pressed"),
 	).toBe("true");
 	expect(screen.queryByRole("group", { name: "光のリボンの強さ" })).toBeNull();
-	// Without a theme to choose the panel has no such section.
+	// Without a theme to choose the menu has no such section.
 	view.rerender(
 		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
@@ -475,6 +482,9 @@ const sceneOf = (
 		: choice === "train"
 			? { scene: fixture.train, create: fixture.createTrainLayer }
 			: { scene: fixture.submarine, create: fixture.createSubmarineLayer };
+/** What a theme is told besides the clock and whether motion is reduced: the voyage, of the ship (none here). */
+const toldOf = (choice: "space" | "train" | "submarine") =>
+	choice === "space" ? [null] : [];
 
 test.each(sceneries)(
 	"%s and the ribbons are never drawn together, and each is released when the other is chosen",
@@ -487,7 +497,11 @@ test.each(sceneries)(
 		expect(create).toHaveBeenCalledTimes(1);
 		expect(createRibbonLayer).not.toHaveBeenCalled();
 		// It follows nothing but the clock, and whether motion is reduced.
-		expect(scene.render).toHaveBeenLastCalledWith(expect.any(Number), false);
+		expect(scene.render).toHaveBeenLastCalledWith(
+			expect.any(Number),
+			false,
+			...toldOf(choice),
+		);
 		view.rerender(element("standard"));
 		await step();
 		expect(scene.dispose).toHaveBeenCalledTimes(1);
@@ -549,6 +563,7 @@ test.each(sceneries)(
 		expect(stillScene.render).toHaveBeenLastCalledWith(
 			expect.any(Number),
 			true,
+			...toldOf(choice),
 		);
 		const once = stillScene.render.mock.calls.length;
 		expect(still.asked()).toBe(0);
@@ -566,6 +581,7 @@ test("the train window and the voyage replace each other, and the window lends t
 	const view = render(element("train", { interactive: true }));
 	await waitFor(() => expect(train.render).toHaveBeenCalled());
 	expect(setRibbonLight).toHaveBeenLastCalledWith(train.light);
+	openTheme();
 	const button = (name: string) => screen.getByRole("button", { name });
 	expect(button("車窓").getAttribute("aria-pressed")).toBe("true");
 	fireEvent.click(button("宇宙旅行"));
@@ -588,6 +604,7 @@ test("the submarine replaces the train window and lends the figure the water's l
 	const view = render(element("submarine", { interactive: true }));
 	await waitFor(() => expect(submarine.render).toHaveBeenCalled());
 	expect(setRibbonLight).toHaveBeenLastCalledWith(submarine.light);
+	openTheme();
 	expect(
 		screen
 			.getByRole("button", { name: "海中探索" })
@@ -780,34 +797,27 @@ test("the walk supplies heading, phase and sway before painting the figure, and 
 	expect(walk.dispose).toHaveBeenCalledTimes(1);
 });
 
-test("the train window's controls show only for that theme, in the interactive stage", async () => {
+test("the train window's options are in the theme menu, only for that theme and in the interactive stage", async () => {
 	const { element, onTrain, onTrainReset } = await ribbonFixture();
-	const controls = () =>
-		screen.queryByRole("button", { name: "車窓の時刻・季節・天候・景色" });
+	const options = () => screen.queryByRole("group", { name: "車窓の設定" });
 	const view = render(element("train", { interactive: true }));
-	await waitFor(() => expect(controls()).not.toBeNull());
-	fireEvent.click(controls() as HTMLElement);
+	expect(options()).toBeNull();
+	openTheme();
+	expect(options()).not.toBeNull();
 	fireEvent.click(screen.getByRole("radio", { name: "夕焼け" }));
 	expect(onTrain).toHaveBeenCalledExactlyOnceWith({ time: "sunset" });
 	fireEvent.click(screen.getByRole("radio", { name: "海" }));
 	expect(onTrain).toHaveBeenLastCalledWith({ landscape: "sea" });
-	// The view panel open: the train's button makes way for it, and comes back when it closes.
-	const panel = document.querySelector(
-		"details.avatar-view-controls",
-	) as HTMLDetailsElement;
-	panel.open = true;
-	fireEvent(panel, new Event("toggle"));
-	expect(controls()).toBeNull();
-	panel.open = false;
-	fireEvent(panel, new Event("toggle"));
-	expect(controls()).not.toBeNull();
 	for (const choice of ["off", "space", "subtle"] as const) {
 		view.rerender(element(choice, { interactive: true }));
-		expect(controls()).toBeNull();
+		expect(options()).toBeNull();
 	}
+	// The menu goes away with the stage's controls, and is closed when they come back.
 	view.rerender(element("train"));
-	expect(controls()).toBeNull();
-	// No handler for it: the stage has no control for it either.
+	expect(screen.queryByText("背景テーマ")).toBeNull();
+	view.rerender(element("train", { interactive: true }));
+	expect(options()).toBeNull();
+	// No handler for it: the menu has no options for it either.
 	view.rerender(
 		<AvatarStage
 			{...modelProps}
@@ -821,7 +831,9 @@ test("the train window's controls show only for that theme, in the interactive s
 			}}
 		/>,
 	);
-	expect(controls()).toBeNull();
+	openTheme();
+	expect(screen.getByRole("button", { name: "車窓" })).toBeTruthy();
+	expect(options()).toBeNull();
 	expect(onTrainReset).not.toHaveBeenCalled();
 });
 
@@ -863,16 +875,13 @@ test("the stage hands the saved choice to the train window on every frame, and a
 	expect(train.environment).toHaveBeenCalledTimes(drawn);
 });
 
-test("the submarine window's controls show only for that theme, and choose its time, sight and water", async () => {
+test("the submarine window's options show only for that theme, and choose its time, sight and water", async () => {
 	const { element, onSubmarine, onSubmarineReset } = await ribbonFixture();
-	const controls = () =>
-		screen.queryByRole("button", { name: "海中探索の時刻・行き先・水" });
+	const options = () => screen.queryByRole("group", { name: "海中探索の設定" });
 	const view = render(element("submarine", { interactive: true }));
-	await waitFor(() => expect(controls()).not.toBeNull());
-	expect(
-		screen.queryByRole("button", { name: "車窓の時刻・季節・天候・景色" }),
-	).toBeNull();
-	fireEvent.click(controls() as HTMLElement);
+	openTheme();
+	expect(options()).not.toBeNull();
+	expect(screen.queryByRole("group", { name: "車窓の設定" })).toBeNull();
 	fireEvent.click(screen.getByRole("radio", { name: "夜" }));
 	fireEvent.click(screen.getByRole("radio", { name: "軍艦" }));
 	fireEvent.click(screen.getByRole("radio", { name: "にごり" }));
@@ -897,10 +906,10 @@ test("the submarine window's controls show only for that theme, and choose its t
 	expect(onSubmarineReset).toHaveBeenCalledTimes(1);
 	for (const choice of ["off", "train", "subtle"] as const) {
 		view.rerender(element(choice, { interactive: true }));
-		expect(controls()).toBeNull();
+		expect(options()).toBeNull();
 	}
 	view.rerender(element("submarine"));
-	expect(controls()).toBeNull();
+	expect(options()).toBeNull();
 });
 
 test("the stage hands the saved choice to the submarine window before it draws", async () => {
@@ -922,7 +931,7 @@ test("the stage hands the saved choice to the submarine window before it draws",
 	expect(submarine.environment).toHaveBeenLastCalledWith(next);
 });
 
-test("the flight's controls choose its time and country, and the saved choice reaches the layer before it draws", async () => {
+test("the flight's options choose its time and country, and the saved choice reaches the layer before it draws", async () => {
 	const { aerial, createFlightLayer, element, onFlight, onFlightReset, step } =
 		await ribbonFixture();
 	const chosen: FlightChoice = { time: "sunset", land: "desert" };
@@ -941,8 +950,8 @@ test("the flight's controls choose its time and country, and the saved choice re
 	expect(
 		aerial.environment.mock.invocationCallOrder[0] ?? Infinity,
 	).toBeLessThan(aerial.render.mock.invocationCallOrder[0] ?? 0);
-	const controls = screen.getByRole("button", { name: "飛行の時刻・飛ぶ所" });
-	fireEvent.click(controls);
+	openTheme();
+	expect(screen.getByRole("group", { name: "飛行の設定" })).toBeTruthy();
 	// No weather or season for the flight.
 	expect(screen.queryByRole("radiogroup", { name: "天候" })).toBeNull();
 	expect(screen.queryByRole("radiogroup", { name: "季節" })).toBeNull();
@@ -957,7 +966,5 @@ test("the flight's controls choose its time and country, and the saved choice re
 	view.rerender(element("train", { interactive: true }));
 	await step();
 	expect(aerial.dispose).toHaveBeenCalledTimes(1);
-	expect(
-		screen.queryByRole("button", { name: "飛行の時刻・飛ぶ所" }),
-	).toBeNull();
+	expect(screen.queryByRole("group", { name: "飛行の設定" })).toBeNull();
 });

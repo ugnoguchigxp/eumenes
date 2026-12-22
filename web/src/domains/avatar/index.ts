@@ -21,6 +21,7 @@ export {
 export { drawingRatio } from "./pixels";
 export type { FlightFrame } from "./space/flight";
 export { createSpace, type Space } from "./space";
+export { solveBridge, type Bridge } from "./bridge";
 export { createTrain, type Train } from "./train";
 export { createSubmarine, type Submarine } from "./submarine";
 export { createAiLab, type AiLab } from "./ai-lab";

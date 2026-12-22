@@ -19,20 +19,16 @@ function setup(
 			error={error}
 		/>,
 	);
-	const toggle = () =>
-		screen.getByRole("button", { name: "車窓の時刻・季節・天候・景色" });
 	const group = (name: string) => screen.getByRole("radiogroup", { name });
-	return { onChange, onReset, view, toggle, group };
+	return { onChange, onReset, view, group };
 }
 const radios = (group: HTMLElement) =>
 	Array.from(group.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
 
-test("a small button opens a panel of three radio groups with their labels", () => {
-	const { toggle, group } = setup();
-	expect(toggle().getAttribute("aria-expanded")).toBe("false");
-	expect(screen.queryByRole("radiogroup")).toBeNull();
-	fireEvent.click(toggle());
-	expect(toggle().getAttribute("aria-expanded")).toBe("true");
+test("the section is named after the scene and has four radio groups with their labels", () => {
+	const { group } = setup();
+	expect(screen.getByRole("group", { name: "車窓の設定" })).toBeTruthy();
+	expect(screen.getAllByRole("radiogroup")).toHaveLength(4);
 	const names = (label: string) =>
 		radios(group(label)).map((radio) => radio.closest("label")?.textContent);
 	expect(names("時刻")).toEqual([
@@ -77,8 +73,7 @@ test("a small button opens a panel of three radio groups with their labels", () 
 });
 
 test("choosing a value reports only that part, at once", () => {
-	const { toggle, onChange } = setup();
-	fireEvent.click(toggle());
+	const { onChange } = setup();
 	fireEvent.click(screen.getByRole("radio", { name: "夕焼け" }));
 	expect(onChange).toHaveBeenLastCalledWith({ time: "sunset" });
 	fireEvent.click(screen.getByRole("radio", { name: "冬" }));
@@ -91,13 +86,12 @@ test("choosing a value reports only that part, at once", () => {
 });
 
 test("the four rows are separate groups, so one choice leaves the others alone", () => {
-	const { toggle, group, onChange } = setup({
+	const { group, onChange } = setup({
 		time: "midnight",
 		season: "autumn",
 		weather: "clear",
 		landscape: "city",
 	});
-	fireEvent.click(toggle());
 	const sameName = (label: string) =>
 		new Set(radios(group(label)).map((radio) => radio.name)).size;
 	expect([
@@ -128,38 +122,25 @@ test("「自動に戻す」 resets the choice, and is idle while it already is t
 		weather: "fine",
 		landscape: "sea",
 	});
-	fireEvent.click(first.toggle());
 	fireEvent.click(screen.getByRole("button", { name: "自動に戻す" }));
 	expect(first.onReset).toHaveBeenCalledTimes(1);
+	// The button is about to be disabled: the focus stays in the section.
+	expect(document.activeElement).toBe(
+		screen.getByRole("group", { name: "車窓の設定" }),
+	);
 	cleanup();
-	const second = setup();
-	fireEvent.click(second.toggle());
+	setup();
 	expect(
 		(screen.getByRole("button", { name: "自動に戻す" }) as HTMLButtonElement)
 			.disabled,
 	).toBe(true);
 });
 
-test("Esc and a press outside close the panel; a press inside does not", () => {
-	const { toggle } = setup();
-	fireEvent.click(toggle());
-	fireEvent.pointerDown(screen.getByRole("radio", { name: "朝" }));
-	expect(screen.queryByRole("group", { name: "車窓の設定" })).not.toBeNull();
-	fireEvent.keyDown(document, { key: "Escape" });
-	expect(screen.queryByRole("group", { name: "車窓の設定" })).toBeNull();
-	expect(document.activeElement).toBe(toggle());
-	fireEvent.click(toggle());
-	fireEvent.pointerDown(document.body);
-	expect(screen.queryByRole("group", { name: "車窓の設定" })).toBeNull();
-});
-
-test("a failed save is told inside the panel", () => {
-	const { toggle, view, onChange, onReset } = setup(
+test("a failed save is told inside the section", () => {
+	const { view, onChange, onReset } = setup(
 		defaultTrainChoice,
 		"背景テーマを保存できませんでした",
 	);
-	expect(screen.queryByRole("alert")).toBeNull();
-	fireEvent.click(toggle());
 	expect(screen.getByRole("alert").textContent).toBe(
 		"背景テーマを保存できませんでした",
 	);
@@ -174,7 +155,7 @@ test("a failed save is told inside the panel", () => {
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("the walk's panel has rows for the country and how one goes, and resets them with the rest", () => {
+test("the walk's section has rows for the country and how one goes, and resets them with the rest", () => {
 	const onChange = vi.fn();
 	const onReset = vi.fn();
 	render(
@@ -191,9 +172,7 @@ test("the walk's panel has rows for the country and how one goes, and resets the
 			onReset={onReset}
 		/>,
 	);
-	fireEvent.click(
-		screen.getByRole("button", { name: "散歩の時刻・季節・天候・地形・移動" }),
-	);
+	expect(screen.getByRole("group", { name: "散歩の設定" })).toBeTruthy();
 	const land = screen.getByRole("radiogroup", { name: "地形" });
 	expect(
 		radios(land).map((radio) => radio.closest("label")?.textContent),

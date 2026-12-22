@@ -662,7 +662,9 @@ void main() {
 export const skyVertex = /* glsl */ `
 uniform mat4 uUnproject;
 varying vec3 vRay;
+varying vec2 vScreen;
 void main() {
+	vScreen = position.xy;
 	vec4 far = uUnproject * vec4(position.xy, 1.0, 1.0);
 	vRay = far.xyz / far.w;
 	gl_Position = vec4(position.xy, 0.9999, 1.0);
@@ -671,6 +673,7 @@ void main() {
 
 export const skyFragment = /* glsl */ `
 ${common}
+varying vec2 vScreen;
 ${skyAlong}
 varying vec3 vRay;
 void main() {

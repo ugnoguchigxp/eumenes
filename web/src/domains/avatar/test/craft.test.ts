@@ -13,7 +13,7 @@ import {
 	craftKinds,
 	type CraftKind,
 } from "../space/craft";
-import { photosphereRadius } from "../space/traffic";
+import { SWARM_STAR } from "../space/layout";
 
 function meshes(kind: CraftKind, design: number) {
 	const craft = buildCraft(kind, design);
@@ -49,7 +49,7 @@ test("every craft is built to the common frame: middle at the origin, longest si
 				expect(far).toBeCloseTo(1, 4);
 				if (kind === "Swarm") {
 					expect(near).toBeGreaterThan(SWARM_INNER * 0.97);
-					expect(near).toBeGreaterThan(photosphereRadius);
+					expect(near).toBeGreaterThan(SWARM_STAR);
 				}
 			} else {
 				const bounds = new Box3().setFromObject(craft);
@@ -64,7 +64,8 @@ test("every craft is built to the common frame: middle at the origin, longest si
 				(sum, mesh) => sum + mesh.geometry.getAttribute("position").count / 3,
 				0,
 			);
-			expect(faces).toBeLessThan(30000);
+			// A swarm is many thousand collectors: it is not held to the others' number.
+			if (kind !== "Swarm") expect(faces).toBeLessThan(30000);
 			expect(corners(list).every(Number.isFinite)).toBe(true);
 			for (const mesh of list) {
 				const material = mesh.material as MeshStandardMaterial;
@@ -73,6 +74,27 @@ test("every craft is built to the common frame: middle at the origin, longest si
 					expect(channel).toBeLessThanOrEqual(0.651);
 			}
 		}
+}, 60_000);
+
+test("a hull throws back at most six tenths of the light; only windows and engines glare", () => {
+	const glaring = new Set<string>();
+	let bright = 0;
+	for (const kind of craftKinds)
+		for (let design = 0; design < 8; design++)
+			for (const mesh of meshes(kind, design * 7919 + 13).list) {
+				const material = mesh.material as MeshStandardMaterial;
+				const { r, g, b } = material.color;
+				for (const channel of [r, g, b]) {
+					expect(channel).toBeLessThanOrEqual(0.6 + 1e-6);
+					bright = Math.max(bright, channel);
+				}
+				expect(material.metalness).toBeLessThanOrEqual(1);
+				expect(material.roughness).toBeGreaterThanOrEqual(0.35);
+				expect(material.roughness).toBeLessThanOrEqual(0.8);
+				if (material.emissiveIntensity > 1) glaring.add(mesh.name);
+			}
+	expect(bright).toBeGreaterThan(0.4);
+	expect([...glaring].sort()).toEqual(["glass", "glow"]);
 }, 60_000);
 
 test("the same number builds the same craft, and other numbers build others", () => {

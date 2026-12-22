@@ -150,12 +150,10 @@ export function TrainControls<
 		: choice.landscape
 			? [landscapeRow]
 			: [];
-	const choices = [...rows, ...extra];
 	return (
 		<SceneryControls
-			label={`${name}の${choices.map((row) => row.title).join("・")}`}
-			panelLabel={`${name}の設定`}
-			rows={choices}
+			label={`${name}の設定`}
+			rows={[...rows, ...extra]}
 			choice={choice}
 			automatic={
 				choice.time === defaultTrainChoice.time &&

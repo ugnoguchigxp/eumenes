@@ -17,6 +17,7 @@ import {
 	withRock,
 	type DesertHeights,
 } from "./dunes";
+import { bottomOf, isleHeight, isleStock, islesOver, seabed } from "./isles";
 import { OASIS_CELL, oasisAt, withOasis, type Oasis } from "./oasis";
 
 /**
@@ -155,12 +156,19 @@ const massifHeights: Float32Array[] = [];
 export function setMassif(index: number, height: Float32Array) {
 	massifHeights[index] = height;
 }
+const isleHeights: Float32Array[] = [];
+/** Takes the heights of one of the islands' mountains (./isles.ts), once made. */
+export function setIsle(index: number, height: Float32Array) {
+	isleHeights[index] = height;
+}
 /** Whether the country's ground is known: the mountains and the dunes take a moment to be made. */
-export const groundReady = (land: FlightCountry) =>
-	land === "desert"
-		? made !== undefined
-		: !isMountainous(land) ||
-			stock.every((_, i) => massifHeights[i] !== undefined);
+export const groundReady = (land: FlightCountry) => {
+	if (land === "desert") return made !== undefined;
+	const [of, heights] = isMountainous(land)
+		? [stock, massifHeights]
+		: [isleStock, isleHeights];
+	return of.every((_, i) => heights[i] !== undefined);
+};
 
 function mountainAt(
 	land: MountainCountry,
@@ -239,7 +247,7 @@ export const clouds = {
 };
 
 /**
- * The open ocean's swell and its islands. The swell is whole waves to a tile (no seam between
+ * The open ocean's swell (its islands: ./isles.ts). The swell is whole waves to a tile (no seam between
  * tiles): `n` waves along x and z, `a` metres high, crests the sharper the higher `s`. A long
  * swell from a far storm in three near lengths, so it comes in groups, and a cross swell from
  * another quarter. The wind's own sea on it is drawn from a spectrum (./ocean.ts), higher where
@@ -261,20 +269,21 @@ export const ocean = {
 	 * the shallows over the banks it is lower still.
 	 */
 	roughSea: { m: [2, 5] as const, low: 0.6, high: 1.6 },
-	island: [
-		{ m: 4, a: 1 },
-		{ m: 11, a: 0.45 },
-		{ m: 29, a: 0.2 },
-		{ m: 71, a: 0.08 },
-		{ m: 181, a: 0.035 },
-		{ m: 457, a: 0.014 },
-	] as Octave[],
-	/** Sea level in the island noise, and metres of height for each unit above it: an island now and then. */
-	shore: 0.4,
-	rise: 520,
-	/** Metres of depth for each unit below it: shallow banks and reefs spread wide round the islands. */
-	fall: 100,
 };
+
+/** The sea's bottom, its large shapes, `x`, `z` metres into the tile: metres over the sea. */
+const bottomAt = (x: number, z: number, tx: number, tz: number) =>
+	bottomOf(
+		seabed.octaves
+			.slice(0, 3)
+			.reduce((sum, o) => sum + o.a * noise(x, z, tx, tz, o.m), 0),
+	);
+/** Where the islands stand. */
+export const isles = islesOver((x, z) => {
+	const tx = Math.floor(x / TILE);
+	const tz = Math.floor(z / TILE);
+	return bottomAt(x - tx * TILE, z - tz * TILE, tx, tz);
+});
 
 /**
  * A sand sea: dunes laid across the wind (./dunes), with rock standing out of them here and there
@@ -409,10 +418,12 @@ export function heightAt(
 		return water + deep * bergAt(x, z, tx, tz);
 	}
 	if (land === "ocean") {
-		const e = ocean.island
-			.slice(0, 3)
-			.reduce((sum, o) => sum + o.a * n(o.m), 0);
-		return Math.max(ocean.surface, (e - ocean.shore) * ocean.rise);
+		if (!groundReady(land)) throw new Error("The islands are not made yet");
+		const bottom = bottomAt(x, z, tx, tz);
+		return Math.max(
+			ocean.surface,
+			isleHeight(isles, isleHeights, tx * TILE + x, tz * TILE + z, bottom),
+		);
 	}
 	return desertAt(tx * TILE + x, tz * TILE + z);
 }

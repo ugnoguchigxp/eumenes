@@ -10,7 +10,11 @@ import type { Atmosphere } from "../train/sky";
 import { cloudLayers, wisps } from "./cloud-layers";
 import type { FlightPose } from "./course";
 import { flightCountries, type FlightCountry } from "./environment";
-import { createDesertTextures, desertUniforms } from "./dunes";
+import {
+	createDesertTextures,
+	desertUniforms,
+	type DesertTextures,
+} from "./dunes";
 import {
 	TILE,
 	desertOasis,
@@ -18,12 +22,14 @@ import {
 	footing,
 	groundReady,
 	desertAt,
-	isMountainous,
+	isles,
 	plans,
 	setDesert,
+	setIsle,
 	setMassif,
 	stock,
 } from "./ground";
+import { ISLES_HIGH, isleStock } from "./isles";
 import {
 	FFT_SIZE,
 	SEA_CHOP,
@@ -32,6 +38,7 @@ import {
 	cascades,
 	evolveFragment,
 	resolveFragment,
+	seaFoam,
 	spectrumOf,
 } from "./ocean";
 import { oasesAround } from "./oasis";
@@ -45,6 +52,7 @@ import {
 	shadeVertex,
 } from "./palms";
 import { sunOf } from "./sun";
+import { FROTH_SIZE, frothPattern } from "./foam";
 import {
 	MAP_SIZE,
 	MAP_SPAN,
@@ -161,15 +169,16 @@ const airUniforms = [
 	"uGlare",
 	"uFog",
 ] as const;
-/** The country's mountains for a program that draws them, on units 9 and 10. */
+/** The country's mountains, or its islands', for a program that draws them, on units 9 and 10. */
 function setRange(
 	range: RangeTextures,
 	at: Program["at"],
 	land: FlightCountry,
 	{ tile, x, z }: FlightPose,
 ) {
-	if (!isMountainous(land)) return;
-	range.set(at, plans[land], x, z, tile[0] * TILE, tile[1] * TILE, 9);
+	if (land === "desert") return;
+	const standing = land === "ocean" ? isles : plans[land];
+	range.set(at, standing, x, z, tile[0] * TILE, tile[1] * TILE, 9);
 }
 const groundUniforms = [
 	"uViewProj",
@@ -194,6 +203,7 @@ const groundUniforms = [
 	"uShadeAt",
 	"uGroveAt",
 	...cascades.flatMap((_, i) => [`uShift${i}`, `uSlope${i}`]),
+	"uFroth",
 	...airUniforms,
 	...cloudUniforms,
 ] as const;
@@ -294,7 +304,7 @@ function grid(half: number) {
  */
 const groundSpan: Record<FlightCountry, readonly [number, number]> = {
 	clouds: [-340, 3000],
-	ocean: [-30, 200],
+	ocean: [-30, ISLES_HIGH],
 	desert: [-50, 230],
 	glacier: [0, 3600],
 };
@@ -474,9 +484,10 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	 * The wind's sea (./ocean.ts), made the first time the ocean is drawn: each patch's starting
 	 * spectrum; two pairs of float pictures the FFT passes go back and forth between; and each
 	 * patch's fields for drawing, with their smaller levels, the shift in two that take turns so
-	 * the foam can be carried on from the last picture.
+	 * the foam can be carried on from the last picture; and the pattern the foam tears into.
 	 */
 	type Sea = {
+		froth: WebGLTexture;
 		starts: WebGLTexture[];
 		work: { textures: WebGLTexture[]; frame: WebGLFramebuffer }[];
 		shifts: WebGLTexture[][];
@@ -496,10 +507,10 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		resolve: start(gl, fullVertex, resolveFragment),
 	};
 	const anisotropy = gl.getExtension("EXT_texture_filter_anisotropic");
-	const seaTexture = (format: number, levels: number) => {
+	const seaTexture = (format: number, levels: number, size = FFT_SIZE) => {
 		const texture = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texStorage2D(gl.TEXTURE_2D, levels, format, FFT_SIZE, FFT_SIZE);
+		gl.texStorage2D(gl.TEXTURE_2D, levels, format, size, size);
 		const filtered = levels > 1;
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
@@ -575,7 +586,21 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
 			}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		const froth = seaTexture(gl.RG8, Math.log2(FROTH_SIZE) + 1, FROTH_SIZE);
+		gl.texSubImage2D(
+			gl.TEXTURE_2D,
+			0,
+			0,
+			0,
+			FROTH_SIZE,
+			FROTH_SIZE,
+			gl.RG,
+			gl.UNSIGNED_BYTE,
+			frothPattern(),
+		);
+		gl.generateMipmap(gl.TEXTURE_2D);
 		return {
+			froth,
 			starts,
 			work,
 			shifts,
@@ -596,13 +621,19 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			last: Number.NaN,
 		};
 	}
-	/** Moves the wind's sea on to `seconds`: for each patch, the sea then, back from the frequencies, and its fields. */
+	/** Moves the wind's sea on to `seconds`. */
 	function moveSea(seconds: number) {
 		sea ??= makeSea();
-		const s = sea;
-		const step = Number.isFinite(s.last)
-			? Math.min(0.25, Math.max(0, seconds - s.last))
-			: 0;
+		const { last } = sea;
+		// Come upon anew, it already has the foam of the waves that broke before: gathered over the
+		// last few seconds at once, so that the first picture (and a still one) shows it.
+		if (!(seconds >= last && seconds - last < seaFoam.lasts))
+			for (let back = seaFoam.lasts * 2; back > 0; back -= 0.25)
+				stepSea(sea, seconds - back, 0.25);
+		stepSea(sea, seconds, Math.min(0.25, Math.max(0, seconds - last) || 0));
+	}
+	/** For each patch, the sea at `seconds`, back from the frequencies, and its fields; its foam `step` seconds on. */
+	function stepSea(s: Sea, seconds: number, step: number) {
 		s.last = seconds;
 		s.turn = 1 - s.turn;
 		gl.disable(gl.DEPTH_TEST);
@@ -643,11 +674,9 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.uniform1i(s.resolve.at.uA!, 0);
 			gl.uniform1i(s.resolve.at.uB!, 1);
 			gl.uniform1i(s.resolve.at.uFoam!, 2);
-			// Foam fades to a third in four seconds; a breaking crest (about one point in five of the
-			// sea at the spectrum's own height) adds to it quickly.
-			gl.uniform1f(s.resolve.at.uFade!, Math.exp(-step / 4));
-			gl.uniform1f(s.resolve.at.uAdd!, step * 2.5);
-			gl.uniform1f(s.resolve.at.uBias!, 0.8);
+			gl.uniform1f(s.resolve.at.uFade!, Math.exp(-step / seaFoam.lasts));
+			gl.uniform1f(s.resolve.at.uAdd!, step * seaFoam.gathers);
+			gl.uniform1f(s.resolve.at.uBias!, cascade.breaks);
 			gl.uniform1f(s.resolve.at.uChop!, SEA_CHOP);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
 			for (const texture of [s.shifts[i]![s.turn]!, s.slopes[i]!]) {
@@ -658,7 +687,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	}
-	/** The sea's fields for the ground's program, on units 4 and up. */
+	/** The sea's fields for the ground's program, on units 4 and up, and the foam's pattern on 11. */
 	function setSea(at: Program["at"]) {
 		if (!sea || !at.uShift0) return;
 		cascades.forEach((_, i) => {
@@ -669,6 +698,9 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.bindTexture(gl.TEXTURE_2D, sea!.slopes[i]!);
 			gl.uniform1i(at[`uSlope${i}`]!, 5 + i * 2);
 		});
+		gl.activeTexture(gl.TEXTURE11);
+		gl.bindTexture(gl.TEXTURE_2D, sea.froth);
+		gl.uniform1i(at.uFroth!, 11);
 		gl.activeTexture(gl.TEXTURE0);
 	}
 	function dropSea() {
@@ -680,6 +712,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			return;
 		}
 		for (const texture of [
+			sea.froth,
 			...sea.starts,
 			...sea.work.flatMap((w) => w.textures),
 			...sea.shifts.flat(),
@@ -694,7 +727,15 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	}
 
 	const range = createRangeTextures(gl, stock, anisotropy, setMassif);
+	const drowned = createRangeTextures(gl, isleStock, anisotropy, setIsle);
 	const dunes = createDesertTextures(gl, anisotropy, setDesert);
+	/** What a country's ground is made of, off the page's thread, before it can be drawn. */
+	const groundsOf: Record<FlightCountry, RangeTextures | DesertTextures> = {
+		clouds: range,
+		glacier: range,
+		ocean: drowned,
+		desert: dunes,
+	};
 	/** The desert for a program that draws it, on units 9 to 12. */
 	function setDunes(at: Program["at"], { tile, x, z }: FlightPose) {
 		const from = [tile[0] * TILE, tile[1] * TILE] as const;
@@ -882,14 +923,10 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	return {
 		/** Has the country's mountains or dunes made, if they are not yet: some seconds' work, off the page's thread. */
 		raise(done: () => void, failed: () => void, land: FlightCountry) {
-			if (land === "desert") dunes.make(done, failed);
-			else if (isMountainous(land)) range.make(done, failed);
+			groundsOf[land].make(done, failed);
 		},
-		/** Whether this country can be drawn: its mountains or dunes, if it has any, are made. */
-		ready: (land: FlightCountry) =>
-			land === "desert"
-				? groundReady(land) && dunes.whole
-				: !isMountainous(land) || (groundReady(land) && range.whole),
+		/** Whether this country can be drawn: its mountains or dunes are made. */
+		ready: (land: FlightCountry) => groundReady(land) && groundsOf[land].whole,
 		/** `pixels`: device pixels per CSS pixel. */
 		resize(cssWidth: number, cssHeight: number, pixels: number) {
 			width = Math.max(1, Math.round(cssWidth * pixels));
@@ -973,7 +1010,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 					start[1]! - pose.tile[1] * perTile,
 				);
 				gl.uniform2i(map.at.uNoiseTile!, pose.tile[0], pose.tile[1]);
-				setRange(range, map.at, land, pose);
+				setRange(land === "ocean" ? drowned : range, map.at, land, pose);
 				if (land === "desert") setDunes(map.at, pose);
 				gl.bindVertexArray(empty);
 				if (whole) gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1082,7 +1119,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				}
 				gl.useProgram(ground.program);
 				place(at);
-				setRange(range, at, land, pose);
+				setRange(land === "ocean" ? drowned : range, at, land, pose);
 				if (land === "desert") {
 					setDunes(at, pose);
 					gl.activeTexture(gl.TEXTURE13);
@@ -1290,11 +1327,9 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.getExtension("WEBGL_lose_context")?.loseContext();
 		},
 		dispose() {
-			range.stop();
-			dunes.stop();
+			for (const ground of [range, drowned, dunes]) ground.stop();
 			if (gl.isContextLost()) return;
-			range.dispose();
-			dunes.dispose();
+			for (const ground of [range, drowned, dunes]) ground.dispose();
 			palms.dispose();
 			iceMesh.dispose();
 			for (const program of programs.values())

@@ -13,8 +13,11 @@ import {
 	drawingRatio,
 	frameGlbFigure,
 	loadGlbMotions,
+	solveBridge,
 	type AvatarCue,
 	type AvatarGait,
+	type AvatarView,
+	type Bridge,
 	type GlbFigure,
 	type LabFrame,
 } from "../../../domains/avatar";
@@ -180,6 +183,22 @@ async function createModel(
 		let currentBgColor: string | null = null;
 		let gait: AvatarGait | null = null;
 		let lab: LabFrame | undefined;
+		/** The ship under the hologram, for this framing. */
+		const bridgeFor = (view: AvatarView): Bridge => {
+			const { clientWidth: width, clientHeight: height } = host;
+			const frame = projectionFrame(
+				view,
+				Math.max(1, width) / Math.max(1, height),
+				figure,
+			);
+			return solveBridge({
+				width,
+				height,
+				horizontal: 0.5 + (figure.centerX - frame.x) / frame.width,
+				feet: 0.5 + (frame.y - figure.bottom) / frame.height,
+				span: frame.height,
+			});
+		};
 		return {
 			canvas,
 			resize,
@@ -194,6 +213,9 @@ async function createModel(
 				return activeLights.setBackdropGlow(light);
 			},
 			setFlight: flight?.setFlight,
+			bridge: flight
+				? (view: AvatarView) => (flight.missing ? null : bridgeFor(view))
+				: undefined,
 			/** The walk behind: the figure walks along with it. */
 			setGait(next: AvatarGait | null) {
 				gait = next;
@@ -301,15 +323,7 @@ async function createModel(
 				if (aboard && flight) {
 					canvas.style.backgroundImage = "none";
 					lastShadowKey = "flight";
-					flight.draw(
-						gl,
-						aboard,
-						view.shading,
-						0.5 + (figure.centerX - frame.x) / w,
-						0.5 + (frame.y - figure.bottom) / h,
-						h,
-						pulse,
-					);
+					flight.draw(gl, aboard, view.shading, bridgeFor(view), pulse);
 					const clear = gl.autoClear;
 					gl.autoClear = false;
 					try {

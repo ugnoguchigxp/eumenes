@@ -1,18 +1,24 @@
-import type { AvatarThemeKind } from "../../../domains/avatar";
+import type { AvatarThemeKind, SnowGlobeView } from "../../../domains/avatar";
 import type { AvatarTheme } from "./AvatarStage";
 import { FlightControls } from "./FlightControls";
+import { SnowGlobeControls } from "./SnowGlobeControls";
 import { SubmarineControls } from "./SubmarineControls";
 import { TrainControls } from "./TrainControls";
 
-/** The chosen scene's own control, where it has one. */
+/** The chosen scene's own options, where it has any. */
 export function SceneryChoice({
-	scenery,
 	theme,
+	globe,
+	onGlobeChange,
 }: {
-	scenery: ReturnType<typeof sceneryOf>;
-	theme?: AvatarTheme;
+	theme: AvatarTheme;
+	globe: SnowGlobeView;
+	onGlobeChange(patch: Partial<SnowGlobeView>): void;
 }) {
-	if (scenery === "ai-lab" && theme?.aiLab && theme.onAiLab)
+	const { kind } = theme;
+	if (kind === "snow-globe")
+		return <SnowGlobeControls view={globe} onChange={onGlobeChange} />;
+	if (kind === "ai-lab" && theme.aiLab && theme.onAiLab)
 		return (
 			<TrainControls
 				name="AI研究室"
@@ -22,7 +28,7 @@ export function SceneryChoice({
 				error={theme.aiLabError}
 			/>
 		);
-	if (scenery === "train" && theme?.train && theme.onTrain)
+	if (kind === "train" && theme.train && theme.onTrain)
 		return (
 			<TrainControls
 				choice={theme.train}
@@ -31,7 +37,7 @@ export function SceneryChoice({
 				error={theme.trainError}
 			/>
 		);
-	if (scenery === "submarine" && theme?.submarine && theme.onSubmarine)
+	if (kind === "submarine" && theme.submarine && theme.onSubmarine)
 		return (
 			<SubmarineControls
 				choice={theme.submarine}
@@ -40,7 +46,7 @@ export function SceneryChoice({
 				error={theme.submarineError}
 			/>
 		);
-	if (scenery === "flight" && theme?.flight && theme.onFlight)
+	if (kind === "flight" && theme.flight && theme.onFlight)
 		return (
 			<FlightControls
 				choice={theme.flight}
@@ -49,7 +55,7 @@ export function SceneryChoice({
 				error={theme.flightError}
 			/>
 		);
-	if (scenery === "walk" && theme?.walk && theme.onWalk)
+	if (kind === "walk" && theme.walk && theme.onWalk)
 		return (
 			<TrainControls
 				name="散歩"

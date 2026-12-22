@@ -63,7 +63,7 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 			"data-avatar-state",
 			"ready",
 		);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		const choice = (name: string) =>
 			page
 				.getByRole("group", { name: "背景テーマ" })
@@ -73,7 +73,7 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		await expect(page.locator(submarine)).toHaveCount(1);
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await expect(page.locator(train)).toHaveCount(0);
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		await page.waitForTimeout(1500);
 		const shallow = await sky(page, "submarine-shallow");
 		// Blue-green water in muted colours, nothing glaring.
@@ -170,7 +170,10 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 				.toBuffer();
 			let urSum = 0;
 			for (let i = 0; i < upperRight.length; i++) urSum += upperRight[i]!;
-			expect(urSum / upperRight.length, `${dive.kind}-passing upper-right`).toBeGreaterThan(2);
+			expect(
+				urSum / upperRight.length,
+				`${dive.kind}-passing upper-right`,
+			).toBeGreaterThan(2);
 		}
 		expect(seen.size).toBe(8);
 		// Each kind of animal met on the way, in the middle of its time in the window.
@@ -183,22 +186,23 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		for (const [kind, meeting] of met)
 			await evidence(`meet-${kind}`, (meeting.start + meeting.end) / 2 - 2);
 
-		// The window's own menu: a held time of day, murky water, and a sight every dive goes to.
+		// Its options in the theme menu: a held time of day, murky water, and a sight every dive goes to.
 		const middle = first.legs.middle![0] + 10;
 		const before = await evidence("menu-auto", middle);
-		const menu = page.getByRole("button", {
-			name: "海中探索の時刻・行き先・水",
-		});
+		const menu = page.getByText("背景テーマ");
 		await menu.click();
 		await page.getByRole("radio", { name: "夜", exact: true }).check();
 		await page.waitForTimeout(5000);
 		await page.locator(host).screenshot({
 			path: evidencePath("avatar-submarine-2026-12-19/menu-open.png"),
 		});
+		// The water is measured without the menu over it.
+		await page.keyboard.press("Escape");
 		const dark = await sky(page, "submarine-menu-night");
 		expect(dark.red + dark.green + dark.blue).toBeLessThan(
 			(before.picture.red + before.picture.green + before.picture.blue) * 0.7,
 		);
+		await menu.click();
 		await page.getByRole("radio", { name: "にごり" }).check();
 		await page.getByRole("radio", { name: "軍艦" }).check();
 		await page.keyboard.press("Escape");
@@ -212,7 +216,7 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		expect((await at(middle))?.sight).toBe(first.kind);
 
 		// The ribbons take the sea away.
-		await page.getByText("モデルの表示調整").click();
+		await page.getByText("背景テーマ").click();
 		await choice("光のリボン").click();
 		await expect(page.locator(submarine)).toHaveCount(0);
 		await expect(page.locator(ribbons)).toHaveCount(1);

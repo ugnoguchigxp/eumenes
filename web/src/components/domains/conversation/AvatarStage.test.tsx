@@ -169,15 +169,12 @@ test("view controls only appear in background mode, preserve framing across chat
 		y: -0.08,
 	});
 	view.rerender(<AvatarStage {...modelProps} active interactive />);
-	expect(
-		(
-			screen.getByRole("slider", {
-				name: "ズーム",
-				hidden: true,
-			}) as HTMLInputElement
-		).value,
-	).toBe("235");
+	// Closed again, with the framing kept.
+	expect(screen.queryByRole("slider", { name: "ズーム" })).toBeNull();
 	fireEvent.click(screen.getByText("モデルの表示調整"));
+	expect(
+		(screen.getByRole("slider", { name: "ズーム" }) as HTMLInputElement).value,
+	).toBe("235");
 	fireEvent.click(screen.getByRole("button", { name: "胸上" }));
 	expect(model.render.mock.lastCall?.[4]).toEqual({ zoom: 2.6, x: 0, y: 0 });
 	fireEvent.click(screen.getByRole("button", { name: "全身" }));
@@ -452,12 +449,16 @@ test("a picked colour immediately updates the background and ambient light, is s
 	first.view.rerender(
 		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
-	fireEvent.click(screen.getByText("モデルの表示調整"));
+	fireEvent.click(screen.getByText("背景テーマ"));
 	expect(
 		(screen.getByRole("button", { name: "既定の背景" }) as HTMLButtonElement)
 			.disabled,
 	).toBe(true);
+	fireEvent.click(screen.getByText("モデルの表示調整"));
 	fireEvent.click(screen.getByRole("button", { name: "胸上" }));
+	// One menu at a time: the background's own takes the view's place.
+	fireEvent.click(screen.getByText("背景テーマ"));
+	expect(screen.queryByRole("button", { name: "胸上" })).toBeNull();
 	const renders = first.model.render.mock.calls.length;
 	const picker = screen.getByLabelText("背景色", { selector: "input" });
 	fireEvent.input(picker, { target: { value: "#000000" } });
@@ -477,6 +478,7 @@ test("a picked colour immediately updates the background and ambient light, is s
 	first.view.rerender(
 		<AvatarStage {...modelProps} active interactive backdrop={saved} />,
 	);
+	fireEvent.click(screen.getByText("モデルの表示調整"));
 	fireEvent.click(screen.getByRole("button", { name: "全身" }));
 	expect(first.model.render.mock.lastCall?.[4]).toEqual(defaultAvatarView);
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
@@ -492,7 +494,7 @@ test("a picked colour immediately updates the background and ambient light, is s
 		<AvatarStage {...modelProps} active interactive backdrop={saved} />,
 	);
 	expect(area().style.background).toBe("rgb(240, 230, 210)");
-	fireEvent.click(screen.getByText("モデルの表示調整"));
+	fireEvent.click(screen.getByText("背景テーマ"));
 	fireEvent.click(screen.getByRole("button", { name: "既定の背景" }));
 	expect(saved.onReset).toHaveBeenCalledTimes(1);
 	second.view.rerender(
@@ -514,7 +516,7 @@ test("a colour that is not saved falls back to the saved one, and nothing saves 
 	first.view.rerender(
 		<AvatarStage {...modelProps} active interactive backdrop={busy} />,
 	);
-	fireEvent.click(screen.getByText("モデルの表示調整"));
+	fireEvent.click(screen.getByText("背景テーマ"));
 	fireEvent.input(screen.getByLabelText("背景色", { selector: "input" }), {
 		target: { value: "#654321" },
 	});
@@ -539,7 +541,7 @@ test("a colour picked just before the background is switched away is still saved
 	first.view.rerender(
 		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
-	fireEvent.click(screen.getByText("モデルの表示調整"));
+	fireEvent.click(screen.getByText("背景テーマ"));
 	fireEvent.input(screen.getByLabelText("背景色", { selector: "input" }), {
 		target: { value: "#abcdef" },
 	});
@@ -558,7 +560,7 @@ test("a saved image shows between the area's colour and the model, and is chosen
 	first.view.rerender(
 		<AvatarStage {...modelProps} active interactive backdrop={backdrop} />,
 	);
-	fireEvent.click(screen.getByText("モデルの表示調整"));
+	fireEvent.click(screen.getByText("背景テーマ"));
 	expect(layer()).toBeNull();
 	expect(button("画像を外す").disabled).toBe(true);
 	expect(button("既定の背景").disabled).toBe(true);
@@ -592,8 +594,9 @@ test("a saved image shows between the area's colour and the model, and is chosen
 	expect(button("既定の背景").disabled).toBe(false);
 	first.view.rerender(<AvatarStage {...modelProps} active backdrop={chosen} />);
 	expect(layer()).not.toBeNull();
-	expect(screen.queryByText("モデルの表示調整")).toBeNull();
+	expect(screen.queryByText("背景テーマ")).toBeNull();
 	first.view.rerender(<AvatarStage {...modelProps} active interactive />);
 	expect(layer()).toBeNull();
+	fireEvent.click(screen.getByText("背景テーマ"));
 	expect(screen.queryByRole("button", { name: "画像を選ぶ" })).toBeNull();
 });

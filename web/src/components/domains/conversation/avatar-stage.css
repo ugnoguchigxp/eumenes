@@ -53,43 +53,57 @@
 	display: none;
 }
 
-.avatar-view-controls {
+/* The two menus' names stay in a row at the lower left; the open one's panel stands above them. */
+.avatar-menus {
 	position: absolute;
-	left: max(16px, env(safe-area-inset-left));
-	bottom: max(36px, env(safe-area-inset-bottom));
+	inset: 64px max(16px, env(safe-area-inset-right))
+		max(36px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	pointer-events: none;
+	color: #e4eaf4;
+	font-size: 13px;
+}
+.avatar-menu > summary,
+.avatar-view-fields {
 	box-sizing: border-box;
-	width: min(260px, calc(100% - 32px));
-	max-height: calc(100% - 100px);
-	overflow: auto;
 	pointer-events: auto;
 	border: 1px solid #46536a;
 	border-radius: 12px;
 	background: #101927ed;
-	color: #e4eaf4;
-	font-size: 13px;
 	box-shadow: 0 8px 24px #0005;
 }
-.avatar-view-controls summary {
+.avatar-menu > summary {
 	padding: 12px 14px;
+	white-space: nowrap;
 	cursor: pointer;
 }
-/* Leave the eyes visible while adjusting the chest-up pose on a phone. */
-@media (max-width: 700px) {
-	.avatar-view-controls {
-		max-height: min(40%, calc(100% - 100px));
-		scroll-padding-top: 44px;
-	}
-	.avatar-view-controls summary {
-		position: sticky;
-		top: 0;
-		z-index: 1;
-		background: #101927;
-	}
+.avatar-menu[open] > summary {
+	border-color: #acd4ff;
 }
 .avatar-view-fields {
+	position: absolute;
+	left: 0;
+	bottom: 54px;
+	width: min(260px, 100%);
+	max-height: calc(100% - 54px);
+	overflow: auto;
 	display: grid;
 	gap: 12px;
-	padding: 0 14px 14px;
+	padding: 14px;
+}
+.avatar-theme-controls > .avatar-view-fields {
+	width: min(300px, 100%);
+}
+/* Leave the eyes visible while adjusting the chest-up pose on a phone, and the scene while choosing it. */
+@media (max-width: 700px) {
+	.avatar-view-fields {
+		max-height: min(40%, calc(100% - 54px));
+	}
+	.avatar-theme-controls > .avatar-view-fields {
+		max-height: min(55%, calc(100% - 54px));
+	}
 }
 .avatar-view-fields label {
 	display: grid;
@@ -127,6 +141,10 @@
 	border: 0;
 	border-top: 1px solid #46536a;
 }
+.avatar-view-section:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
 .avatar-view-section legend {
 	float: left;
 	padding: 0;
@@ -161,12 +179,6 @@
 	display: flex;
 	gap: 8px;
 }
-fieldset.avatar-view-actions {
-	min-width: 0;
-	margin: 0;
-	padding: 0;
-	border: 0;
-}
 .avatar-view-actions button {
 	flex: 1;
 	min-height: 36px;
@@ -185,7 +197,7 @@ fieldset.avatar-view-actions {
 	padding: 0 6px;
 	white-space: nowrap;
 }
-.avatar-view-controls :focus-visible {
+.avatar-menu :focus-visible {
 	outline: 2px solid #acd4ff;
 	outline-offset: 2px;
 }
@@ -210,65 +222,7 @@ fieldset.avatar-view-actions {
 	text-shadow: 0 0 3px #000c;
 }
 
-/* A scene's own control (the train's and the submarine's windows): a small round button at the right edge, a quiet panel to its left. */
-.scenery-controls {
-	position: absolute;
-	right: max(12px, env(safe-area-inset-right));
-	top: 60%;
-	pointer-events: auto;
-	color: rgba(255, 255, 255, 0.85);
-	font-size: 12px;
-}
-.scenery-controls-button {
-	display: grid;
-	grid-template-columns: repeat(2, 11px);
-	justify-content: center;
-	align-content: center;
-	gap: 1px 2px;
-	width: 32px;
-	height: 32px;
-	padding: 0;
-	border: 1px solid rgba(255, 255, 255, 0.25);
-	border-radius: 50%;
-	background: rgba(0, 0, 0, 0.35);
-	color: inherit;
-	cursor: pointer;
-	opacity: 0.45;
-	transition: opacity 0.2s;
-}
-.scenery-controls-mark {
-	display: inline-flex;
-}
-/* Odd count of marks (3 or 5): the last sits below in the middle; 4 makes a 2x2 grid. */
-.scenery-controls-button > .scenery-controls-mark:nth-child(odd):last-child {
-	grid-column: 1 / -1;
-	justify-self: center;
-}
-.scenery-controls-button:hover,
-.scenery-controls-button:focus-visible,
-.scenery-controls-button[aria-expanded="true"] {
-	opacity: 1;
-}
-.scenery-controls-panel {
-	position: absolute;
-	right: calc(100% + 8px);
-	top: 16px;
-	transform: translateY(-50%);
-	box-sizing: border-box;
-	width: 220px;
-	max-height: 70vh;
-	overflow: auto;
-	display: grid;
-	gap: 10px;
-	min-width: 0;
-	margin: 0;
-	padding: 12px;
-	border: 1px solid rgba(255, 255, 255, 0.14);
-	border-radius: 12px;
-	background: rgba(0, 0, 0, 0.55);
-	-webkit-backdrop-filter: blur(10px);
-	backdrop-filter: blur(10px);
-}
+/* The chosen scene's rows of choices in the theme menu. */
 .scenery-controls-row {
 	display: grid;
 	gap: 4px;
@@ -293,12 +247,12 @@ fieldset.avatar-view-actions {
 .scenery-controls-choices input {
 	position: absolute;
 	inset: 0;
+	min-height: 0;
 	margin: 0;
 	opacity: 0;
 	cursor: pointer;
 }
-.scenery-controls-choices span,
-.scenery-controls-reset {
+.scenery-controls-choices span {
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
@@ -308,12 +262,11 @@ fieldset.avatar-view-actions {
 	border-radius: 13px;
 	background: rgba(255, 255, 255, 0.08);
 	color: inherit;
-	font: inherit;
+	font-size: 12px;
 	white-space: nowrap;
 	cursor: pointer;
 }
-.scenery-controls-choices label:hover span,
-.scenery-controls-reset:hover:not(:disabled) {
+.scenery-controls-choices label:hover span {
 	background: rgba(255, 255, 255, 0.16);
 }
 .scenery-controls-choices input:checked + span {
@@ -325,23 +278,11 @@ fieldset.avatar-view-actions {
 	outline: 2px solid rgba(255, 255, 255, 0.7);
 	outline-offset: 2px;
 }
-.scenery-controls-reset {
-	justify-content: center;
-}
-.scenery-controls-reset:disabled {
-	opacity: 0.4;
-	cursor: default;
-}
 .scenery-controls-error {
 	margin: 0;
 	color: #e8c4bc;
 	font-size: 11px;
 }
-.scenery-controls :focus-visible {
-	outline: 2px solid rgba(255, 255, 255, 0.7);
-	outline-offset: 2px;
-}
-
 .avatar-background canvas.avatar-snow-globe.interactive {
 	pointer-events: auto;
 	cursor: grab;
@@ -369,81 +310,15 @@ fieldset.avatar-view-actions {
 	cursor: pointer;
 	pointer-events: auto;
 }
-.avatar-background:has(.snow-globe-pull-back) .avatar-view-controls {
+.avatar-background:has(.snow-globe-pull-back) .avatar-menus {
 	bottom: calc(40px + env(safe-area-inset-bottom));
 }
 .snow-globe-pull-back:hover {
 	background: #0d172bef;
 }
-.snow-globe-controls {
-	position: absolute;
-	top: 50%;
-	right: max(12px, env(safe-area-inset-right));
-	transform: translateY(-50%);
-	pointer-events: auto;
-	color: #fff;
-	font-size: 13px;
-}
-.snow-globe-controls summary {
-	display: grid;
-	place-items: center;
-	width: 42px;
-	height: 42px;
-	cursor: pointer;
-	border: 1px solid #ffffff55;
-	border-radius: 50%;
-	background: #071321a8;
-}
-.snow-globe-controls fieldset {
-	position: absolute;
-	right: calc(100% + 8px);
-	top: 50%;
-	transform: translateY(-50%);
-	display: grid;
-	grid-template-columns: repeat(2, 1fr);
-	box-sizing: border-box;
-	width: min(210px, calc(100vw - 80px));
-	max-height: 70vh;
-	overflow: auto;
-	min-width: 0;
-	gap: 6px;
-	margin: 0;
-	padding: 10px;
-	background: #0d172bdf;
-	border: 1px solid #ffffff38;
-	border-radius: 12px;
-	backdrop-filter: blur(10px);
-}
-.snow-globe-controls button {
-	min-height: 36px;
-	font: inherit;
-	color: inherit;
-	background: #ffffff18;
-	border: 1px solid transparent;
-	border-radius: 8px;
-	cursor: pointer;
-}
-.snow-globe-controls button:hover,
-.snow-globe-controls summary:hover {
-	border-color: #ffffff80;
-}
-.snow-globe-controls button[aria-pressed="true"] {
-	color: #101927;
-	background: #acd4ff;
-}
-.snow-globe-pull-back:focus-visible,
-.snow-globe-controls :focus-visible {
+.snow-globe-pull-back:focus-visible {
 	outline: 2px solid #acd4ff;
 	outline-offset: 2px;
-}
-.snow-globe-actions {
-	grid-column: 1/-1;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-.snow-globe-actions button {
-	flex: 1 0 45%;
 }
 @media (prefers-reduced-motion: reduce) {
 	.snow-globe-play {

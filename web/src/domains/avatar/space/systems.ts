@@ -1,12 +1,19 @@
 import { createRandom } from "../backdrop-gl";
 
+import { unit, type Vec3 } from "./camera";
 import {
+	WORLD_COUNT,
+	landmarkKinds,
 	lifeStages,
 	worldKinds,
+	type CompositionKind,
 	type Life,
+	type Lighting,
 	type Rgb,
 	type ShowpieceKind,
+	type Sky,
 	type StarSystem,
+	type SunKind,
 	type World,
 	type WorldKind,
 	type WorldShape,
@@ -49,35 +56,6 @@ const suns = [
 	{ colour: "#c4d8ff", size: [0.05, 0.075] },
 	{ colour: "#a8c8ff", size: [0.055, 0.08] },
 ] as const;
-/** The star keeps this far from every world's edge, whatever the shape of the area. */
-const sunMargin = 0.14;
-const areaShapes = [0.6, 1, 1.8];
-
-/** Whether a star here stands clear of every world, in a narrow area and a wide one alike. */
-export function standsClear(
-	sun: { x: number; y: number; size: number },
-	worlds: readonly World[],
-) {
-	return areaShapes.every((aspect) => {
-		const size = Math.min(1, Math.max(0.6, aspect));
-		return worlds.every((world) => {
-			const y = world.y < -1 ? world.y + world.radius * (1 - size) : world.y;
-			return (
-				Math.hypot((sun.x - world.x) * aspect, sun.y - y) >
-				world.radius * size + sun.size + sunMargin
-			);
-		});
-	});
-}
-const hazes: [string, string][] = [
-	["#3f5fb0", "#8a3f9a"],
-	["#2a8a8a", "#3f5fb0"],
-	["#9a4f3f", "#b08a3f"],
-	["#5a3f9a", "#2a6a9a"],
-	["#3f8a5a", "#2a5f8a"],
-	["#9a3f6a", "#4f3f9a"],
-];
-
 /**
  * The colours, the air and the surface of one kind of world, each drawn afresh. The colours stay
  * within what worlds of that kind are seen to have: each kind follows worlds that are known.
@@ -312,10 +290,7 @@ function look(
 type SunLook = Pick<
 	StarSystem["sun"],
 	"colour" | "size" | "kind" | "tilt" | "spin" | "halo"
-> & {
-	/** How far its light or its disc reaches, for keeping it clear of the worlds. */
-	clear: number;
-};
+>;
 
 /** The wonders, in the order they are drawn from: their shares of every special system. */
 const specialKinds = [
@@ -364,7 +339,6 @@ function specialSun(seed: number, index: number): SunLook | null {
 			tilt: between(0, Math.PI * 2),
 			spin: 0,
 			halo: 0.7,
-			clear: size,
 		};
 	}
 	if (kind === "white-dwarf") {
@@ -376,7 +350,6 @@ function specialSun(seed: number, index: number): SunLook | null {
 			tilt: 0,
 			spin: 0,
 			halo: 1.7,
-			clear: size,
 		};
 	}
 	if (kind === "neutron-star") {
@@ -388,7 +361,6 @@ function specialSun(seed: number, index: number): SunLook | null {
 			tilt: between(-0.7, 0.7),
 			spin: between(0.12, 0.3) * (random() < 0.5 ? -1 : 1),
 			halo: 2,
-			clear: size,
 		};
 	}
 	// A black hole is a showpiece: its sun is only the warm light of the disc round it.
@@ -399,45 +371,13 @@ function specialSun(seed: number, index: number): SunLook | null {
 		tilt: 0,
 		spin: 0,
 		halo: 0,
-		clear: 0,
 	};
 }
 
-/**
- * Every system has its star, in sight in the upper part of the area, across from the largest
- * world and clear of them all: the light on the worlds is seen to come from it.
- */
-function star(
-	side: number,
-	worlds: readonly World[],
-	between: (from: number, to: number) => number,
-	look: SunLook,
-): StarSystem["sun"] {
-	const sun = {
-		x: -side * 0.75,
-		y: 0.82,
-		depth: between(0.35, 0.8),
-		colour: look.colour,
-		size: look.size,
-		kind: look.kind,
-		tilt: look.tilt,
-		spin: look.spin,
-		halo: look.halo,
-	};
-	for (let tries = 0; tries < 48; tries++) {
-		// Where the far side is taken up, the star may stand on the largest world's side.
-		const x = (tries < 16 || tries % 2 ? -side : side) * between(0.2, 0.8);
-		const y = between(0.3, 0.8);
-		if (!standsClear({ x, y, size: look.clear }, worlds)) continue;
-		sun.x = x;
-		sun.y = y;
-		break;
-	}
-	return sun;
-}
+const cloudy = (kind: WorldKind) => kind === "gas" || kind === "haze";
 
 /**
- * The kind of a system's largest world. Every kind comes once in each run of systems, in an order
+ * The kind of a system's own world. Every kind comes once in each run of systems, in an order
  * the voyage has for that run, and never twice in a row: a viewer soon sees them all.
  */
 function mainKind(seed: number, index: number): WorldKind {
@@ -451,6 +391,11 @@ function mainKind(seed: number, index: number): WorldKind {
 		for (let i = count - 1; i > 0; i--) {
 			const other = Math.floor(random() * (i + 1));
 			[kinds[i], kinds[other]] = [kinds[other]!, kinds[i]!];
+		}
+		// The voyage opens on a world with ground to see.
+		if (run === 0 && cloudy(kinds[0]!)) {
+			const first = kinds.findIndex((kind) => !cloudy(kind));
+			[kinds[0], kinds[first]] = [kinds[first]!, kinds[0]!];
 		}
 		return kinds;
 	};
@@ -466,22 +411,28 @@ function mainKind(seed: number, index: number): WorldKind {
 const lifeShares = [0.22, 0.16, 0.32, 0.3] as const;
 const solid = new Set<WorldKind>(["terran", "desert", "ice", "barren"]);
 
+/** The system's own numbers for who lives in it, and how far they have come where a world suits them. */
+function people(seed: number, index: number) {
+	const random = createRandom(
+		(Math.imul(seed + 11, 2246822519) ^ Math.imul(index + 5, 3266489917)) >>> 0,
+	);
+	for (let i = 0; i < 4; i++) random();
+	let roll = random();
+	let stage = lifeStages.findIndex((_, i) => (roll -= lifeShares[i]!) < 0);
+	if (stage < 0) stage = lifeStages.length - 1;
+	// The voyage opens among people in space.
+	if (index === 0) stage = Math.max(stage, 2);
+	return { life: lifeStages[stage]!, random };
+}
+
 /**
  * Who lives in a system, and where. Its own sequence of numbers, so that the worlds, the star and
  * the clouds of a system are the same whether anybody lives there or not. The voyage opens among
  * people in space; later systems may be empty. Gives each world its towns, and returns the stage.
  */
 function settle(seed: number, index: number, worlds: World[]): Life {
-	const random = createRandom(
-		(Math.imul(seed + 11, 2246822519) ^ Math.imul(index + 5, 3266489917)) >>> 0,
-	);
-	for (let i = 0; i < 4; i++) random();
+	const { life, random } = people(seed, index);
 	const between = (from: number, to: number) => from + (to - from) * random();
-	let roll = random();
-	let stage = lifeStages.findIndex((_, i) => (roll -= lifeShares[i]!) < 0);
-	if (stage < 0) stage = lifeStages.length - 1;
-	if (index === 0) stage = Math.max(stage, 2);
-	const life = lifeStages[stage]!;
 	// Most lights are warm, as sodium and filament lamps are; some peoples light their cities white.
 	const light =
 		random() < 0.75 ? tone(between(28, 44), 0.75, 0.6) : tone(48, 0.18, 0.74);
@@ -513,25 +464,33 @@ const showpieceLight = {
 	galaxy: tone(40, 0.3, 0.7),
 	nebula: tone(205, 0.35, 0.66),
 } as const;
+const degrees = Math.PI / 180;
 
-/**
- * Whether a system is a showpiece, and where it stands: a black hole where the system has one
- * at its heart; otherwise, from the system's own sequence of numbers, about one system in
- * fourteen is a spiral galaxy and one in twenty a bipolar nebula. Never the first system. It stands large to one side
- * of the figure, in the upper part of the area, and is seen a little from above.
- */
-function showpieceOf(
-	seed: number,
-	index: number,
-	side: number,
-	blackHole: boolean,
-): StarSystem["showpiece"] {
+function showpieceDice(seed: number, index: number) {
 	const random = createRandom(
 		(Math.imul(seed + 31, 2246822519) ^ Math.imul(index + 17, 3266489917)) >>>
 			0,
 	);
 	for (let i = 0; i < 4; i++) random();
+	return random;
+}
+
+/**
+ * Whether a system is a showpiece: a black hole where the system has one at its heart; otherwise,
+ * from the system's own sequence of numbers, about one system in fourteen is a spiral galaxy and
+ * one in twenty a bipolar nebula. Never the first system.
+ */
+function showpieceOf(
+	seed: number,
+	index: number,
+	blackHole: boolean,
+): StarSystem["showpiece"] {
+	if (index === 0) return null;
+	const random = showpieceDice(seed, index);
 	const roll = random();
+	// Two never follow each other: what is rare stays rare.
+	if (!blackHole && index > 1 && showpieceDice(seed, index - 1)() < 0.12)
+		return null;
 	const kind: ShowpieceKind | null = blackHole
 		? "black-hole"
 		: roll < 0.07
@@ -541,27 +500,219 @@ function showpieceOf(
 				: null;
 	if (!kind) return null;
 	const between = (from: number, to: number) => from + (to - from) * random();
-	const degrees = Math.PI / 180;
 	return {
 		kind,
-		x: side * between(0.42, 0.6),
-		y: kind === "nebula" ? between(0.05, 0.25) : between(0.15, 0.35),
-		size:
-			kind === "galaxy"
-				? between(0.7, 0.85)
-				: kind === "nebula"
-					? between(0.62, 0.75)
-					: between(0.65, 0.8),
 		turn: between(-Math.PI, Math.PI),
-		incline: between(12, 22) * degrees,
+		// The black hole's disc is seen nearly from its edge, as it bends round the hole; a galaxy
+		// from well above its plane, where its arms show.
+		incline: (kind === "galaxy" ? between(25, 70) : between(12, 22)) * degrees,
+	};
+}
+
+/** The facility whose turn it is; a swarm only where one can gather (see `swarmAt`). */
+export function landmarkTurn(seed: number, index: number) {
+	return landmarkKinds[((seed >>> 0) + index) % landmarkKinds.length]!;
+}
+
+/**
+ * Whether collectors gather round this system's star. Not in the first system, whose star is out
+ * of sight; nor round a neutron star, whose beams and radiation would tear them apart.
+ */
+function swarmAt(seed: number, index: number, sun: SunKind | undefined) {
+	if (index === 0 || sun === "neutron-star" || sun === "black-hole")
+		return false;
+	if (landmarkTurn(seed, index) !== "Swarm") return false;
+	const { life } = people(seed, index);
+	return life === "spacefaring" || life === "thriving";
+}
+
+type Plan = { composition: CompositionKind; lighting: Lighting };
+type Share = Plan & { share: number };
+const shares = (
+	list: readonly [CompositionKind, Lighting, number][],
+): readonly Share[] =>
+	list.map(([composition, lighting, share]) => ({
+		composition,
+		lighting,
+		share: share / 100,
+	}));
+/** How often each picture comes up, of a hundred systems that are no showpiece. */
+const wideShares = shares([
+	["crescent", "back", 15],
+	["side-lit", "side", 35],
+	["horizon", "back", 6],
+	["horizon", "side", 12],
+	["ringed", "back", 6],
+	["ringed", "side", 6],
+	["pair", "back", 3],
+	["pair", "side", 7],
+	["far", "back", 10],
+]);
+/** In a tall area a star in sight leaves the world almost black: most stand out of sight. */
+const tallShares = shares([
+	["crescent", "back", 5],
+	["side-lit", "side", 45],
+	["horizon", "back", 4],
+	["horizon", "side", 16],
+	["ringed", "back", 4],
+	["ringed", "side", 6],
+	["pair", "side", 8],
+	["far", "back", 12],
+]);
+/** Of a hundred systems, at most this many show a world of cloud as a horizon. */
+const cloudHorizons = 0.055;
+/** Areas at least this wide for their height count as wide. */
+export const WIDE = 1.2;
+
+type Plans = {
+	made: (Plan | null)[];
+	counts: number[];
+	ordinary: number;
+	clouds: number;
+	last: CompositionKind | null;
+};
+/** The plans of the voyages looked at last: each system's follows from those before it. */
+const planned = new Map<string, Plans>();
+const voyagesKept = 6;
+
+/**
+ * What the picture of a system is made of; null for a showpiece. The shares above are kept closely
+ * and no picture comes twice in a row, so each is chosen by what the voyage has shown so far.
+ */
+export function planOf(seed: number, index: number, wide: boolean) {
+	const key = `${seed} ${wide}`;
+	const list = wide ? wideShares : tallShares;
+	let plans = planned.get(key);
+	if (!plans) {
+		plans = {
+			made: [],
+			counts: list.map(() => 0),
+			ordinary: 0,
+			clouds: 0,
+			last: null,
+		};
+		if (planned.size >= voyagesKept)
+			planned.delete(planned.keys().next().value!);
+		planned.set(key, plans);
+	}
+	for (let at = plans.made.length; at <= index; at++) {
+		const sun = at === 0 ? undefined : specialSun(seed, at)?.kind;
+		if (showpieceOf(seed, at, sun === "black-hole")) {
+			plans.made.push(null);
+			continue;
+		}
+		const random = createRandom(
+			(Math.imul(seed + 41, 3266489917) ^ Math.imul(at + 21, 668265263)) >>> 0,
+		);
+		for (let i = 0; i < 4; i++) random();
+		const kind = mainKind(seed, at);
+		const clouds = cloudy(kind);
+		const airy = clouds || kind === "terran" || kind === "desert";
+		// A wonder and a swarm's star are there to be seen: they stand in sight.
+		const inSight = !!sun || swarmAt(seed, at, sun);
+		plans.ordinary++;
+		let best = -1;
+		let most = -Infinity;
+		list.forEach(({ composition, lighting, share }, i) => {
+			const urge = share * plans.ordinary - plans.counts[i]! + 0.9 * random();
+			if (composition === plans.last || (inSight && lighting === "side"))
+				return;
+			if (composition === "ringed" && !clouds) return;
+			// With the star behind it a near world without air would only be black.
+			if (composition === "horizon" && lighting === "back" && !airy) return;
+			if (
+				composition === "horizon" &&
+				clouds &&
+				plans.clouds + 1 > cloudHorizons * plans.ordinary
+			)
+				return;
+			// The voyage opens on a world lit from the side, its ground in plain view.
+			if (at === 0 && composition !== "side-lit") return;
+			if (urge > most) {
+				most = urge;
+				best = i;
+			}
+		});
+		const { composition, lighting } = list[best]!;
+		plans.counts[best]!++;
+		plans.last = composition;
+		if (composition === "horizon" && clouds) plans.clouds++;
+		plans.made.push({ composition, lighting });
+	}
+	return plans.made[index]!;
+}
+
+/** The colours of the gas: its own light, and the star's thrown back by its dust. */
+const gases: [string, string][] = [
+	["#8a3f9a", "#3f5fb0"],
+	["#2a8a8a", "#3f5fb0"],
+	["#b0563f", "#b08a3f"],
+	["#5a3f9a", "#2a6a9a"],
+	["#3f8a6a", "#2a5f8a"],
+	["#9a3f5a", "#4f5f9a"],
+];
+
+/** The sky of a system: the band of the galaxy across it and up to three clouds of gas. */
+function skyOf(
+	seed: number,
+	index: number,
+	composition: CompositionKind | null,
+): Sky {
+	const random = createRandom(
+		(Math.imul(seed + 53, 2246822519) ^ Math.imul(index + 33, 668265263)) >>> 0,
+	);
+	for (let i = 0; i < 4; i++) random();
+	const between = (from: number, to: number) => from + (to - from) * random();
+	// The band crosses the view aslant in most systems: its axis lies nearly across the way ahead.
+	const slant = (random() < 0.5 ? -1 : 1) * between(20, 70) * degrees;
+	const band = {
+		pole: unit([Math.sin(slant), Math.cos(slant), between(-0.3, 0.3)]) as Vec3,
+		glow: between(0.6, 1),
+		width: between(0.12, 0.24),
+		dust: between(0.5, 1),
+	};
+	const roll = random();
+	const drawn = roll < 0.25 ? 0 : roll < 0.6 ? 1 : roll < 0.85 ? 2 : 3;
+	// Where nothing stands near, the gas is what there is to see; a showpiece stands alone.
+	const count =
+		composition === null ? 0 : Math.max(composition === "far" ? 1 : 0, drawn);
+	const gas = gases[Math.floor(random() * gases.length)]!;
+	const clouds = Array.from({ length: count }, (_, i) => {
+		const other = i ? gases[Math.floor(random() * gases.length)]! : gas;
+		return {
+			towards: unit([between(-0.5, 0.5), between(-0.16, 0.3), 1]) as Vec3,
+			reach: between(0.16, 0.42) * (composition === "far" && !i ? 1.25 : 1),
+			emission: calm(other[0]),
+			reflection: calm(other[1]),
+			density: between(0.55, 1),
+			filaments: between(0.3, 1),
+		};
+	});
+	// However many clouds there are, they never fill the whole sky with light.
+	const filled = clouds.reduce(
+		(sum, { reach, density }) => sum + reach * density,
+		0,
+	);
+	for (const cloud of clouds) cloud.density *= Math.min(1, 0.3 / filled);
+	// Where there is little gas, the band itself is what lights the sky.
+	if (composition) band.glow += 0.55 * (1 - Math.min(1, filled / 0.3));
+	return {
+		seed: between(0, 64),
+		band,
+		clouds,
+		dustGlow: between(0.4, 1),
 	};
 }
 
 /**
- * One star system, the same for the same voyage and number: a sun, clouds of gas and one to three
- * worlds. The largest stands to one side of the figure or rises from below as a horizon.
+ * One star system, the same for the same voyage, number and shape of the area: a star, a sky, and
+ * one to three worlds in one of six pictures, or a showpiece alone.
  */
-export function createSystem(seed: number, index: number): StarSystem {
+export function createSystem(
+	seed: number,
+	index: number,
+	wide = true,
+): StarSystem {
 	const random = createRandom(
 		(Math.imul(seed, 2654435761) ^ Math.imul(index + 1, 40503)) >>> 0,
 	);
@@ -570,25 +721,54 @@ export function createSystem(seed: number, index: number): StarSystem {
 	const between = (from: number, to: number) => from + (to - from) * random();
 	const pick = <T>(list: readonly T[]) =>
 		list[Math.floor(random() * list.length)]!;
-	const side = random() < 0.5 ? -1 : 1;
-	const cloudy = (kind: WorldKind) => kind === "gas" || kind === "haze";
+	// The voyage opens on an ordinary star, out of sight: a wonder there would not be seen.
+	const wonder = index === 0 ? null : specialSun(seed, index);
+	const showpiece = showpieceOf(seed, index, wonder?.kind === "black-hole");
+	const plan = planOf(seed, index, wide);
+	const sky = skyOf(seed, index, plan?.composition ?? null);
+	const ordinary = pick(suns);
+	const size = between(ordinary.size[0], ordinary.size[1]);
+	const sun: SunLook = wonder ?? {
+		kind: "star",
+		colour: calm(ordinary.colour),
+		size,
+		tilt: 0,
+		spin: 0,
+		halo: 1,
+	};
+	if (showpiece || !plan)
+		return {
+			index,
+			life: "none",
+			composition: "far",
+			lighting: "back",
+			swarm: false,
+			sun: {
+				...sun,
+				// Where a galaxy or a nebula is shown, no wonder stands at the system's heart.
+				kind: showpiece!.kind === "black-hole" ? "black-hole" : "star",
+				colour:
+					showpiece!.kind === "black-hole"
+						? sun.colour
+						: showpieceLight[showpiece!.kind],
+			},
+			sky,
+			worlds: [],
+			showpiece,
+		};
+	const { composition, lighting } = plan;
 	function world(
 		kind: WorldKind,
-		x: number,
-		y: number,
-		radius: number,
+		role: World["role"],
 		/** Turned on its side: what shows of a horizon is then its middle, not the ice at its pole. */
 		sideways = false,
+		ringed = !sideways && cloudy(kind) && random() < 0.6,
 	): World {
 		const made = look(kind, random, between);
-		// Only worlds of cloud have rings, as the giants do.
-		const ringed = !sideways && cloudy(kind) && random() < 0.6;
 		const inner = between(1.25, 1.5);
 		return {
 			kind,
-			x,
-			y,
-			radius,
+			role,
 			...made,
 			spin: between(0.01, 0.035) * (random() < 0.5 ? -1 : 1),
 			lean: between(-0.45, 0.45) + (sideways ? Math.PI / 2 : 0),
@@ -610,118 +790,45 @@ export function createSystem(seed: number, index: number): StarSystem {
 			towns: null,
 		};
 	}
+	const moons = ["barren", "barren", "ice", "volcanic", "desert"] as const;
 	const main = mainKind(seed, index);
 	const worlds: World[] = [];
-	// A small far world on the other side of the figure, in most systems.
-	if (random() < 0.75)
-		worlds.push(
-			world(
-				pick(worldKinds),
-				-side * between(0.35, 0.8),
-				between(0.25, 0.75),
-				between(0.05, 0.13),
-			),
-		);
-	const horizon = random() < 0.35;
-	if (horizon) {
-		// So large that only its edge shows, across the bottom of the area.
-		const radius = between(1.5, 2.3);
-		worlds.push(
-			world(
-				main,
-				side * between(0.1, 0.5),
-				-radius - between(0.15, 0.45),
-				radius,
-				!cloudy(main),
-			),
-		);
-	} else {
-		const radius = between(0.42, 0.8);
-		worlds.push(
-			world(main, side * between(0.5, 0.85), between(-0.45, 0.3), radius),
-		);
-	}
-	const largest = worlds[worlds.length - 1]!;
-	// A moon close to the largest world, in front of it.
-	if (random() < 0.6)
-		worlds.push(
-			world(
-				pick(["barren", "barren", "ice", "volcanic", "desert"] as const),
-				horizon
-					? -side * between(0.3, 0.7)
-					: largest.x - side * between(0.28, 0.45),
-				horizon ? between(-0.3, 0.1) : largest.y + between(0.3, 0.55),
-				between(0.035, 0.08),
-			),
-		);
-	const haze = pick(hazes);
-	const flip = random() < 0.5;
-	// The voyage opens among people in space: its first system is never a showpiece, so a
-	// black hole there gives way to an ordinary star.
-	const drawn = specialSun(seed, index);
-	const wonder = index === 0 && drawn?.kind === "black-hole" ? null : drawn;
-	const showpiece =
-		index === 0
-			? null
-			: showpieceOf(seed, index, side, wonder?.kind === "black-hole");
-	const ordinary = wonder ? null : pick(suns);
-	const ordinarySize = ordinary
-		? between(ordinary.size[0], ordinary.size[1])
-		: 0;
-	const sun = star(
-		side,
-		worlds,
-		between,
-		wonder ?? {
-			kind: "star",
-			colour: calm(ordinary!.colour),
-			size: ordinarySize,
-			tilt: 0,
-			spin: 0,
-			halo: 1,
-			clear: ordinarySize,
-		},
+	// A small world far beyond, on the other side of the figure, where there is room for one.
+	if (
+		composition === "far" ||
+		((composition === "crescent" ||
+			composition === "side-lit" ||
+			composition === "horizon") &&
+			random() < 0.7)
+	)
+		worlds.push(world(pick(worldKinds), "far"));
+	worlds.push(
+		world(
+			main,
+			"main",
+			composition === "horizon" && !cloudy(main),
+			composition === "ringed" ||
+				(composition !== "horizon" && cloudy(main) && random() < 0.5),
+		),
 	);
-	// The star comes first. Where no place was clear it stands in its corner, which the largest
-	// world and its moon never reach, and a small far world that would hide it is left out.
-	for (let i = worlds.length - 1; i >= 0; i--)
-		if (!standsClear(sun, [worlds[i]!])) worlds.splice(i, 1);
-	const hazeSeed: Rgb = [between(0, 40), between(0, 40), between(0, 40)];
-	const hazeAmount = between(0.55, 1);
-	const drift: [number, number] = [
-		side * between(0.0006, 0.0016),
-		between(-0.0005, 0.0005),
-	];
-	const near = calm(haze[flip ? 1 : 0]);
-	const far = calm(haze[flip ? 0 : 1]);
-	if (showpiece)
-		// A showpiece stands alone: its sun stands where it is, in the colour of its light, and
-		// there are no worlds, no gas and nobody in space.
-		return {
-			index,
-			life: "none",
-			sun: {
-				...sun,
-				// Where a galaxy or a nebula is shown, no wonder stands at the system's heart.
-				kind: showpiece.kind === "black-hole" ? "black-hole" : "star",
-				x: showpiece.x,
-				y: showpiece.y,
-				colour:
-					showpiece.kind === "black-hole"
-						? sun.colour
-						: showpieceLight[showpiece.kind],
-			},
-			haze: { near, far, seed: hazeSeed, amount: 0 },
-			drift,
-			worlds: [],
-			showpiece,
-		};
+	const near =
+		composition === "ringed"
+			? 2
+			: composition === "pair"
+				? 1
+				: composition === "far"
+					? Number(random() < 0.6)
+					: Number(random() < 0.65);
+	for (let i = 0; i < near && worlds.length < WORLD_COUNT; i++)
+		worlds.push(world(pick(moons), "moon"));
 	return {
 		index,
 		life: settle(seed, index, worlds),
+		composition,
+		lighting,
+		swarm: swarmAt(seed, index, wonder?.kind),
 		sun,
-		haze: { near, far, seed: hazeSeed, amount: hazeAmount },
-		drift,
+		sky,
 		worlds,
 		showpiece: null,
 	};

@@ -1,3 +1,5 @@
+import type { Vec3 } from "./camera";
+
 export type Rgb = readonly [number, number, number];
 
 /** A system shows at most this many worlds at once. */
@@ -63,11 +65,11 @@ export type Air = {
 
 export type World = {
 	kind: WorldKind;
-	/** The centre: 1 is the edge of the area, across and up. Beyond 1 it is off the screen. */
-	x: number;
-	y: number;
-	/** In half heights of the area. */
-	radius: number;
+	/**
+	 * What it is to the view: the system's own world, a moon near it, or another world far beyond.
+	 * Where it stands and how large it is follow from the shape of the area (see `compose`).
+	 */
+	role: "main" | "moon" | "far";
 	/** The four colours the surface is painted from; what each is for depends on the kind. */
 	paint: readonly [Rgb, Rgb, Rgb, Rgb];
 	shape: WorldShape;
@@ -114,11 +116,22 @@ export const lifeStages = [
 ] as const;
 export type Life = (typeof lifeStages)[number];
 
+/** The facilities a people in space may have, one near the viewer's way in each system, in turn. */
+export const landmarkKinds = [
+	"Station",
+	"Cruiser",
+	"Colony",
+	"Gate",
+	"Swarm",
+] as const;
+export type LandmarkKind = (typeof landmarkKinds)[number];
+
 /**
  * What stands at a system's heart: an ordinary star, or now and then a wonder — a red dwarf
  * that slowly flares, a white dwarf, a neutron star with turning beams, or a black hole. The
  * black hole is a showpiece of its own (see `StarSystem["showpiece"]`): its sun only stands for
- * the light of its disc. Any other is always in sight and lights every world.
+ * the light of its disc. Any other wonder is always in sight; an ordinary star may stand beside
+ * the area, where it lights more of the worlds.
  */
 export const sunKinds = [
 	"star",
@@ -132,21 +145,57 @@ export type SunKind = (typeof sunKinds)[number];
 export const showpieceKinds = ["black-hole", "galaxy", "nebula"] as const;
 export type ShowpieceKind = (typeof showpieceKinds)[number];
 
+/**
+ * What a system's picture is made of: a crescent against its star, a world lit from the side by a
+ * star out of sight, the edge of a near world as a horizon, a ringed giant whole, a world with a
+ * large moon, or nothing near at all.
+ */
+export const compositionKinds = [
+	"crescent",
+	"side-lit",
+	"horizon",
+	"ringed",
+	"pair",
+	"far",
+] as const;
+export type CompositionKind = (typeof compositionKinds)[number];
+
+/** back: the star is in sight, behind the worlds. side: it stands out of sight beside the area. */
+export type Lighting = "back" | "side";
+
+/** The sky behind everything: it is worked out once for a system and then only looked at. */
+export type Sky = {
+	seed: number;
+	/** The band of the galaxy: the axis it lies round, how bright and how wide it is, how much dust crosses it. */
+	band: { pole: Vec3; glow: number; width: number; dust: number };
+	/** Clouds of gas: which way they lie, how far they reach (radians), their own light and the star's on them. */
+	clouds: {
+		towards: Vec3;
+		reach: number;
+		emission: Rgb;
+		reflection: Rgb;
+		density: number;
+		filaments: number;
+	}[];
+	/** The light of the dust round the star. */
+	dustGlow: number;
+};
+export const CLOUD_COUNT = 3;
+
 export type StarSystem = {
 	index: number;
 	life: Life;
+	composition: CompositionKind;
+	lighting: Lighting;
+	/** Collectors gather round the star: it is seen from near by. */
+	swarm: boolean;
 	/**
-	 * The system's star, always in sight: where it shows (the same measure as a world's centre),
-	 * how far it stands towards the viewer, the colour of its light, and its radius in half heights.
-	 * Every world is lit from it. `tilt` turns a neutron star's beams and `spin` how fast they
-	 * turn; `halo` is how strongly its light swells round it beside a star's. In a showpiece
-	 * system it is not drawn: it stands where the showpiece is, in its colour, for the light
-	 * that falls on the figure.
+	 * The system's star, which lights everything: its colour, and its radius in half heights. `tilt`
+	 * turns a neutron star's beams and `spin` how fast they turn; `halo` is how strongly its light
+	 * swells round it beside a star's. In a showpiece system it is not drawn: it stands for the
+	 * showpiece's light.
 	 */
 	sun: {
-		x: number;
-		y: number;
-		depth: number;
 		colour: Rgb;
 		size: number;
 		kind: SunKind;
@@ -154,26 +203,14 @@ export type StarSystem = {
 		spin: number;
 		halo: number;
 	};
-	/** The two colours of the clouds of gas between the stars, and where in them this system lies. */
-	haze: { near: Rgb; far: Rgb; seed: Rgb; amount: number };
+	sky: Sky;
 	/**
 	 * Now and then a system is a showpiece: a black hole, a spiral galaxy or a bipolar nebula as
 	 * the Butterfly, worked out in three dimensions and large in the view. Nothing else of the
 	 * system is drawn then: no worlds, no star, no clouds of gas, nobody in space, no debris; only
-	 * the stars behind. Its centre is measured as a world's; `size` is half the side of the square
-	 * it is drawn in, in half heights; `turn` and `incline` are where it is seen from (radians).
-	 * Null in most systems.
+	 * the stars behind. `turn` and `incline` are where it is seen from (radians). Null in most.
 	 */
-	showpiece: {
-		kind: ShowpieceKind;
-		x: number;
-		y: number;
-		size: number;
-		turn: number;
-		incline: number;
-	} | null;
-	/** How the worlds slide while the viewer coasts, in half heights a second. */
-	drift: readonly [number, number];
-	/** The farthest first: a later world is drawn over an earlier one. */
+	showpiece: { kind: ShowpieceKind; turn: number; incline: number } | null;
+	/** One to three; the system's own is always among them, but in a showpiece system there is none. */
 	worlds: World[];
 };

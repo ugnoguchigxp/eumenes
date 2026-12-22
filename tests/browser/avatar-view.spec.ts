@@ -39,6 +39,10 @@ test.afterAll(() => {
 	if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
+/** The two menus of the stage; one is open at a time. */
+const viewMenu = (page: Page) => page.getByText("モデルの表示調整").click();
+const themeMenu = (page: Page) => page.getByText("背景テーマ").click();
+
 test("background mode adjusts real WebGL framing, keeps it across chat toggles, and works on mobile with reduced motion", async ({
 	playwright,
 }) => {
@@ -108,7 +112,7 @@ test("background mode adjusts real WebGL framing, keeps it across chat toggles, 
 		await expect
 			.poll(async () => (await matrix())[0]! / (await matrix())[5]!)
 			.toBeCloseTo((await canvas.boundingBox())!.height / 390);
-		const controls = await page.locator(".avatar-view-controls").boundingBox();
+		const controls = await page.locator(".avatar-view-fields").boundingBox();
 		expect(controls!.x).toBeGreaterThanOrEqual(0);
 		expect(controls!.x + controls!.width).toBeLessThanOrEqual(390);
 		await page.screenshot({ path: picture("avatar-view-mobile.png") });
@@ -269,7 +273,7 @@ test("turning either model can keep the face toward the viewer and restores the 
 		await expect(focus).not.toBeChecked();
 		await focus.check();
 		await expect.poll(async () => (await facing()).face).toBeCloseTo(0, 4);
-		const panel = (await page.locator(".avatar-view-controls").boundingBox())!;
+		const panel = (await page.locator(".avatar-view-fields").boundingBox())!;
 		const stage = (await canvas.boundingBox())!;
 		expect(panel.y).toBeGreaterThan(stage.y + stage.height / 2);
 		await page
@@ -373,7 +377,7 @@ test("the chosen drawing-area colour shows behind the real model, stays apart fr
 	};
 	const open = async (page: Page) => {
 		await page.getByRole("button", { name: "チャットを隠す" }).click();
-		await page.getByText("モデルの表示調整").click();
+		await themeMenu(page);
 	};
 	const near = (actual: number[], expected: number[]) =>
 		actual.every((value, i) => Math.abs(value - expected[i]!) <= 3);
@@ -386,7 +390,9 @@ test("the chosen drawing-area colour shows behind the real model, stays apart fr
 		await expect(
 			page.getByRole("button", { name: "既定の背景", exact: true }),
 		).toBeDisabled();
+		await viewMenu(page);
 		await page.getByRole("button", { name: "胸上", exact: true }).click();
+		await themeMenu(page);
 		const framed = await page.evaluate(() => window.avatarViewMatrix());
 		const canvas = page.locator("canvas");
 		const before = await sharp(await canvas.screenshot())
@@ -415,6 +421,7 @@ test("the chosen drawing-area colour shows behind the real model, stays apart fr
 			framed,
 		);
 		await page.screenshot({ path: picture("maid-background-color.png") });
+		await viewMenu(page);
 		await page.getByRole("button", { name: "全身", exact: true }).click();
 		const reset = await page.evaluate(() => window.avatarViewMatrix());
 		expect(reset).not.toEqual(framed);
@@ -434,7 +441,9 @@ test("the chosen drawing-area colour shows behind the real model, stays apart fr
 		await expect(page.getByLabel("背景色", { exact: true })).toHaveValue(
 			"#f0e6d2",
 		);
+		await viewMenu(page);
 		await page.getByRole("button", { name: "胸上", exact: true }).click();
+		await themeMenu(page);
 		const kept = await page.evaluate(() => window.avatarViewMatrix());
 		await page.getByRole("button", { name: "既定の背景", exact: true }).click();
 		await expect.poll(() => corner(page)).toEqual(gradient);
@@ -488,9 +497,10 @@ test("a chosen image fills the area behind the real model, and an unreadable one
 		);
 		const gradient = await corner(page);
 		await button(page, "チャットを隠す").click();
-		await page.getByText("モデルの表示調整").click();
-		await expect(button(page, "画像を外す")).toBeDisabled();
+		await viewMenu(page);
 		await button(page, "胸上").click();
+		await themeMenu(page);
+		await expect(button(page, "画像を外す")).toBeDisabled();
 		const canvas = page.locator("canvas");
 		const before = await sharp(await canvas.screenshot())
 			.raw()
@@ -615,12 +625,15 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			exact: true,
 		});
 		const clay = page.getByRole("button", { name: "クレイ", exact: true });
+		// Right of the open theme menu and the soft edge of its shadow.
 		const chestPixels = async () =>
 			sharp(await page.locator("canvas").screenshot())
-				.extract({ left: 340, top: 425, width: 40, height: 40 })
+				.extract({ left: 350, top: 425, width: 30, height: 40 })
 				.raw()
 				.toBuffer();
+		/** Called with the model's menu open, and leaves it open. */
 		const checkTint = async (neutral: Buffer) => {
+			await themeMenu(page);
 			await page.getByLabel("背景色", { exact: true }).fill("#0044ff");
 			await expect
 				.poll(async () => (await chestPixels()).equals(neutral))
@@ -641,6 +654,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			await expect
 				.poll(async () => (await chestPixels()).equals(neutral))
 				.toBe(true);
+			await viewMenu(page);
 			return outline;
 		};
 		let maidAnime: Buffer | undefined;
@@ -876,7 +890,7 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 		await page.getByText("モデルの表示調整").click();
 		await expect(plush).toHaveAttribute("aria-pressed", "true");
 		await page.setViewportSize({ width: 390, height: 740 });
-		const controls = await page.locator(".avatar-view-controls").boundingBox();
+		const controls = await page.locator(".avatar-view-fields").boundingBox();
 		expect(controls!.x).toBeGreaterThanOrEqual(0);
 		expect(controls!.x + controls!.width).toBeLessThanOrEqual(390);
 		for (const button of [standard, anime, plush, manga, hologram, clay]) {

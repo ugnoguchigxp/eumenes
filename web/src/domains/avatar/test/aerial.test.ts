@@ -11,6 +11,7 @@ import {
 	heightAt,
 	noise,
 	plans,
+	setIsle,
 	setMassif,
 	stock,
 	unseen,
@@ -19,6 +20,7 @@ import { MASSIF, erode } from "../mountains/erosion";
 import { HEIGHTS, mapsOf } from "../mountains/maps";
 import { groundGlsl } from "../flight/heights";
 import { groundFragment, groundVertex } from "../flight/shaders";
+import { isleStock } from "../flight/isles";
 import { cloudLayers } from "../flight/cloud-layers";
 import {
 	COVER,
@@ -30,6 +32,7 @@ import {
 	shapeFragment,
 } from "../clouds/volume";
 import { coarseDesert } from "./coarse-desert";
+import { raiseCoarse } from "./coarse-mountains";
 
 const massifHeights: Float32Array[] = [];
 // In the page workers make the mountains; here they are made in place.
@@ -38,6 +41,7 @@ beforeAll(() => {
 		massifHeights[i] = mapsOf(erode(kind, seed, cells)).height;
 		setMassif(i, massifHeights[i]!);
 	});
+	raiseCoarse(isleStock, setIsle);
 	coarseDesert();
 	// (Seconds alone; minutes with every other test at work beside it.)
 }, 180_000);

@@ -89,7 +89,6 @@ export function createLooks(
 		uFog: { value: new Color() },
 		uUnproject: { value: new Matrix4() },
 		uThick: { value: 0 },
-		uTower: { value: 0 },
 		uHaze: { value: 0 },
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
@@ -239,7 +238,8 @@ export function createLooks(
 			shared.uSunStrength.value = light.sunStrength;
 			shared.uSkyAmbient.value.setRGB(...light.skyAmbient);
 			shared.uGroundAmbient.value.setRGB(...light.groundAmbient);
-			// The far land fades into the horizon's colour, less the blue that fogged() gives the air by day.
+			// The far land fades into the horizon's colour, which the sky shows low down whatever the
+			// clouds (they thin away into it): so less the blue that fogged() gives the air by day.
 			skyUniforms.uFog.value.setRGB(...light.horizon);
 			const air = light.horizon;
 			const blue = [0.92, 0.98, 1.07].map(
@@ -271,7 +271,6 @@ export function createLooks(
 			const clear = Math.min(1, Math.max(0, (light.visibility - 800) / 1200));
 			shared.uFogDistance.value = light.visibility * (1 + 0.9 * clear);
 			skyUniforms.uThick.value = light.thick;
-			skyUniforms.uTower.value = light.tower;
 			skyUniforms.uHaze.value = light.haze;
 			skyUniforms.uRidgeSea.value = here.sea;
 			skyUniforms.uRidgeSide.value = here.side;

@@ -70,8 +70,7 @@ export function SubmarineControls({
 }) {
 	return (
 		<SceneryControls
-			label="海中探索の時刻・行き先・水"
-			panelLabel="海中探索の設定"
+			label="海中探索の設定"
 			rows={rows}
 			choice={choice}
 			automatic={

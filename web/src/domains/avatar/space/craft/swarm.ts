@@ -51,15 +51,15 @@ function round(u: Point, v: Point, r: number, a: number): [Point, Point] {
  * A Dyson swarm round the system's star: collectors facing the star, which stands in the empty
  * middle (the sky draws it). The collectors always keep an order, as the swarm is a made thing:
  * they follow orbits, edge to edge and turned along their way. Crossing orbits at many slants, an
- * armillary of orbits turned evenly about one axis with a few at right angles to them, or one to
- * three wide bands of panels in rows. Nothing comes nearer the middle than `SWARM_INNER` of the
+ * armillary of orbits turned evenly about one axis with a few at right angles to them, or five to
+ * eight narrow bands of panels in rows. Nothing comes nearer the middle than `SWARM_INNER` of the
  * outer radius.
  */
 export function swarm(kit: Kit, roll: Dice) {
 	const style = roll.pick(["orbits", "armillary", "bands"] as const);
 	// Hexagons or oblong panels, all of one kind in one swarm.
 	const hexagons = roll.chance(0.5);
-	const size = roll.between(0.022, 0.04);
+	const size = roll.between(0.013, 0.022);
 	const spacing = roll.between(1.05, 1.5);
 	const lines = roll.chance(0.6);
 	/** One orbit of collectors, with gaps between runs of them where the swarm is unfinished. */
@@ -82,17 +82,17 @@ export function swarm(kit: Kit, roll: Dice) {
 		}
 		// The orbit itself, as a thread of cable the collectors hang on.
 		if (lines)
-			kit.add(new TorusGeometry(r, 0.002, 4, 128), "dark", { face: axis });
+			kit.add(new TorusGeometry(r, 0.0012, 4, 128), "dark", { face: axis });
 	}
 	if (style === "orbits") {
-		const orbits = roll.whole(5, 12);
+		const orbits = roll.whole(12, 20);
 		for (let k = 0; k < orbits; k++)
 			orbit(direction(roll), roll.between(0.88, 0.98), roll() * full);
 	} else if (style === "armillary") {
 		// Orbits turned evenly about one axis, like the lines of longitude, and a few round it.
 		const pole = direction(roll);
 		const [u, v] = plane(pole);
-		const rings = roll.whole(3, 8);
+		const rings = roll.whole(7, 13);
 		const r = roll.between(0.9, 0.97);
 		for (let k = 0; k < rings; k++) {
 			const a = (k / rings) * Math.PI;
@@ -103,18 +103,18 @@ export function swarm(kit: Kit, roll: Dice) {
 			];
 			orbit(axis, r, roll() * full);
 		}
-		const around = roll.whole(0, 2);
+		const around = roll.whole(1, 4);
 		for (let k = 0; k < around; k++)
 			orbit(pole, r * 0.97 - k * 0.02, roll() * full);
 	} else {
-		const bands = roll.whole(1, 3);
+		const bands = roll.whole(5, 8);
 		for (let b = 0; b < bands; b++) {
 			const axis = direction(roll);
 			const [u, v] = plane(axis);
-			const rows = roll.whole(2, 4);
-			const per = roll.whole(36, 72);
+			const rows = roll.whole(1, 2);
+			const per = roll.whole(90, 140);
 			const r = roll.between(0.86, 0.96);
-			const tall = roll.between(0.04, 0.08);
+			const tall = roll.between(0.018, 0.032);
 			for (let row = 0; row < rows; row++) {
 				const lift = (row - (rows - 1) / 2) * tall * 1.15;
 				const shift = (row % 2) * 0.5;
@@ -133,7 +133,7 @@ export function swarm(kit: Kit, roll: Dice) {
 					});
 				}
 			}
-			kit.add(new TorusGeometry(r, 0.004, 4, 128), "plate", { face: axis });
+			kit.add(new TorusGeometry(r, 0.0025, 4, 128), "plate", { face: axis });
 		}
 	}
 	// Relay stations on a few of the orbits' crossings: small and quiet.

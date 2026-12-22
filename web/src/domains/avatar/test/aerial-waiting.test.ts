@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createAerial } from "../flight";
-import { setMassif, stock } from "../flight/ground";
+import { setIsle, setMassif, stock } from "../flight/ground";
+import { isleStock } from "../flight/isles";
 import { HEIGHTS } from "../mountains/maps";
 
 /** A scene that draws nothing: only the waiting for the mountains is looked at. */
@@ -47,6 +48,7 @@ async function flight(random?: () => number) {
 }
 function finish() {
 	stock.forEach((_, i) => setMassif(i, new Float32Array(HEIGHTS * HEIGHTS)));
+	isleStock.forEach((_, i) => setIsle(i, new Float32Array(HEIGHTS * HEIGHTS)));
 	scene.made = true;
 	scene.done!();
 }

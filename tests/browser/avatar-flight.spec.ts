@@ -90,9 +90,9 @@ test("the flight draws each country, at day and at sunset, flies on and leaves n
 		await page.waitForTimeout(1000);
 		const after = await stage.screenshot();
 		expect(before.equals(after)).toBe(false);
-		// The control chooses the country; leaving the theme takes the canvas away.
+		// The theme menu chooses the country; leaving the theme takes the canvas away.
 		await page.evaluate(() => window.ribbonScene({ interactive: true }));
-		await page.getByRole("button", { name: "飛行の時刻・飛ぶ所" }).click();
+		await page.getByText("背景テーマ").click();
 		await page.getByRole("radio", { name: "海", exact: true }).click();
 		await expect(
 			page.getByRole("radio", { name: "海", exact: true }),

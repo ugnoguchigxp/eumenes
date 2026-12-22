@@ -1,10 +1,35 @@
 import { expect, test } from "vitest";
-import { createSystem, lifeStages } from "../space/systems";
-import { othersInView, passage, traffic } from "../space/traffic";
-import { createVoyage } from "../space/voyage";
+import { SPACE_FOCAL, type SpaceCamera } from "../space/camera";
+import { MIDDLE, compose, eye, shown } from "../space/layout";
+import {
+	WIDE,
+	createSystem,
+	lifeStages,
+	type StarSystem,
+} from "../space/systems";
+import {
+	SMALLEST,
+	othersInView,
+	passage,
+	spotOf,
+	traffic,
+	type Pose,
+} from "../space/traffic";
+import { coast, createVoyage, type SpaceFrame } from "../space/voyage";
 
 const systems = (seed: number, count: number) =>
 	Array.from({ length: count }, (_, index) => createSystem(seed, index));
+/** Everybody who is about in a system, and where they show in an area of this shape. */
+function about(seed: number, system: StarSystem, aspect = 1.5) {
+	const camera: SpaceCamera = { aspect, focal: SPACE_FOCAL, pitch: 0 };
+	const layout = compose(seed, system, camera, []);
+	return {
+		camera,
+		layout,
+		plan: traffic(seed, system, layout, camera),
+		spot: (pose: Pose) => spotOf(camera, pose)!,
+	};
+}
 
 test("some systems are empty, some have a people on the ground only, others are busy in space", () => {
 	const seen = new Map<string, number>();
@@ -56,7 +81,7 @@ test("a people that has spread through its system has more about than one just i
 	const kinds = new Set<string>();
 	for (const seed of [1, 2, 5]) {
 		for (const system of systems(seed, 60)) {
-			const plan = traffic(seed, system);
+			const { plan } = about(seed, system);
 			if (system.life !== "spacefaring" && system.life !== "thriving") continue;
 			expect(plan.landmark).not.toBeNull();
 			counts[system.life].push(plan.others.length);
@@ -89,54 +114,72 @@ test("a people that has spread through its system has more about than one just i
 
 test("the rest of the activity keeps out of the figure's way, and is the same for the same moment", () => {
 	const frame = createVoyage().step(0, false);
-	let shown = 0;
+	let seen = 0;
 	let together = 0;
-	for (const seed of [0, 1, 17]) {
-		for (const system of systems(seed, 30)) {
-			const plan = traffic(seed, system);
-			for (const aspect of [0.55, 1.43, 2.4]) {
+	for (const seed of [0, 1, 17])
+		for (const aspect of [420 / 820, 1.43, 2.4])
+			for (let index = 0; index < 30; index++) {
+				const system = createSystem(seed, index, aspect >= WIDE);
+				const { plan, spot } = about(seed, system, aspect);
 				for (const age of [0, 12, 30, 55, 80]) {
-					const moment = { ...frame, system: plan.system, age, jumps: 0 };
-					const poses = othersInView(plan, moment, aspect);
-					expect(poses).toEqual(othersInView(plan, moment, aspect));
+					const moment = { ...frame, system, age, jumps: 0 };
+					const poses = othersInView(plan, moment);
+					expect(poses).toEqual(othersInView(plan, moment));
 					expect(poses.length).toBe(plan.others.length);
-					const visible = poses.filter((pose) => pose);
+					const visible = poses.filter((pose) => pose !== null);
 					if (visible.length >= 3) together++;
 					for (const pose of visible) {
-						shown++;
-						expect(Math.abs(pose!.x) - pose!.span).toBeGreaterThan(
-							0.4 * aspect,
-						);
-						expect(pose!.opacity).toBeGreaterThan(0);
-						expect(pose!.opacity).toBeLessThanOrEqual(1);
-						expect(Number.isFinite(pose!.yaw + pose!.pitch + pose!.roll)).toBe(
+						seen++;
+						const { x, y, span, depth } = spot(pose);
+						expect(Math.abs(x) - span).toBeGreaterThan(MIDDLE * aspect);
+						// Some of it is in the area, ahead of the viewer and more than a speck.
+						expect(Math.abs(x) - 1.4 * span).toBeLessThan(aspect);
+						expect(Math.abs(y) - 1.4 * span).toBeLessThan(1);
+						expect(depth).toBeGreaterThan(pose.half);
+						expect(span).toBeGreaterThan(SMALLEST);
+						expect(Number.isFinite(pose.yaw + pose.pitch + pose.roll)).toBe(
 							true,
 						);
-						// Behind the facility the viewer passes, and in front of the worlds.
-						expect(pose!.z).toBeGreaterThan(-7);
-						expect(pose!.z).toBeLessThan(4.9);
+						expect(pose.facing.every(Number.isFinite)).toBe(true);
 					}
 				}
 			}
-		}
-	}
-	expect(shown).toBeGreaterThan(500);
+	expect(seen).toBeGreaterThan(500);
 	expect(together).toBeGreaterThan(50);
+});
+
+test("a facility far off is smaller than one near by, and comes nearer as slowly as its distance says", () => {
+	const frame = createVoyage().step(0, false);
+	let checked = 0;
+	for (const seed of [0, 1, 17])
+		for (const system of systems(seed, 40)) {
+			const { plan, spot } = about(seed, system);
+			for (const [i, other] of plan.others.entries()) {
+				if (other.motion !== "distant") continue;
+				expect(other.distance).toBeGreaterThan(2.4);
+				const at = (age: number) =>
+					spot(othersInView(plan, { ...frame, system, age, jumps: 0 })[i]!);
+				const [first, later] = [at(0), at(60)];
+				checked++;
+				expect(first.span).toBeLessThan(0.2);
+				expect(later.span).toBeGreaterThan(first.span);
+				expect(later.span / first.span).toBeLessThan(1.45);
+			}
+		}
+	expect(checked).toBeGreaterThan(20);
 });
 
 test("a ship on its lane runs from the edge into the distance, or out of it, and comes again", () => {
 	const frame = createVoyage().step(0, false);
 	let checked = 0;
 	for (const system of systems(5, 40)) {
-		const plan = traffic(5, system);
+		const { plan, spot } = about(5, system);
 		for (const [i, other] of plan.others.entries()) {
 			if (other.motion !== "lane") continue;
-			const at = (age: number) =>
-				othersInView(
-					plan,
-					{ ...frame, system: plan.system, age, jumps: 0 },
-					1.5,
-				)[i];
+			const at = (age: number) => {
+				const pose = othersInView(plan, { ...frame, system, age, jumps: 0 })[i];
+				return pose ? spot(pose) : null;
+			};
 			const cycle = other.duration + other.pause;
 			// The same moment of a run, in the first run that begins after the stay began.
 			const run = (part: number) => {
@@ -158,7 +201,7 @@ test("a ship on its lane runs from the edge into the distance, or out of it, and
 			}
 			expect(Math.sign(first.x)).toBe(other.side);
 			// Between two runs it is out of sight, and the next run takes another route.
-			expect(at(run(other.duration + other.pause / 2))).toBeFalsy();
+			expect(at(run(other.duration + other.pause / 2))).toBeNull();
 			const next = at(begin + cycle);
 			if (next) expect(next).not.toEqual(first);
 		}
@@ -169,48 +212,100 @@ test("a ship on its lane runs from the edge into the distance, or out of it, and
 test("a station in orbit goes behind its world, and nothing shows in the tunnel or before arrival", () => {
 	const frame = createVoyage().step(0, false);
 	let hidden = 0;
+	let inFront = 0;
+	let partly = 0;
 	let orbits = 0;
-	for (const system of systems(2, 60)) {
-		const plan = traffic(2, system);
+	for (const system of systems(2, 300)) {
+		const { plan, layout, camera, spot } = about(2, system);
 		const i = plan.others.findIndex((other) => other.motion === "orbit");
 		if (i < 0) continue;
 		orbits++;
 		const orbit = plan.others[i]!;
 		if (orbit.motion !== "orbit") continue;
-		for (let age = 0; age < 600; age += 7) {
+		// As long as the longest stay in a system.
+		for (let age = 0; age <= coast.later[1]; age += 5) {
+			const moment: SpaceFrame = { ...frame, system, age };
+			const pose = othersInView(plan, moment)[i];
 			const turn = orbit.angle + orbit.rate * age;
-			const pose = othersInView(
-				plan,
-				{ ...frame, system: plan.system, age },
-				1.5,
-			)[i];
-			// On the far half, across the face of the world, it is hidden.
+			// Across the face of the world, about as far from its middle as this: a world beside the
+			// figure is seen a little aslant, and its far side is shifted inwards.
 			const out = Math.hypot(
 				Math.cos(turn) * orbit.reach,
 				Math.sin(turn) * orbit.reach * orbit.flat,
 			);
-			if (Math.sin(turn) > 0.2 && out < 0.95) {
+			if (Math.sin(turn) > 0.2 && out < 0.5) {
 				expect(pose).toBeNull();
 				hidden++;
 			}
+			if (Math.sin(turn) < -0.2) {
+				// On the near half nothing hides it, unless its world has carried it out of the area.
+				if (pose) {
+					expect(pose.behind).toBeNull();
+					inFront++;
+				}
+			}
+			if (!pose?.behind) continue;
+			// On the far half it is told which disc to hide behind: that of its own world.
+			partly++;
+			const disc = shown(
+				camera,
+				layout.worlds[orbit.world]!,
+				eye(layout, moment),
+			)!;
+			expect(pose.behind).toEqual(disc);
+			const { x, y, span } = spot(pose);
+			expect(Math.hypot(x - disc.x, y - disc.y) + span).toBeGreaterThanOrEqual(
+				disc.r,
+			);
 		}
-		for (const moment of [
-			{ ...frame, tunnel: 0.5 },
-			{ ...frame, arrival: 0 },
-			{ ...frame, leaving: 1 },
-		])
-			expect(othersInView(plan, moment, 1.5).every((pose) => !pose)).toBe(true);
+		for (const change of [{ tunnel: 0.5 }, { arrival: 0 }, { leaving: 1 }])
+			expect(
+				othersInView(plan, { ...frame, system, ...change }).every(
+					(pose) => !pose,
+				),
+			).toBe(true);
 	}
-	expect(orbits).toBeGreaterThan(5);
+	expect(orbits).toBeGreaterThan(25);
 	expect(hidden).toBeGreaterThan(10);
+	expect(inFront).toBeGreaterThan(10);
+	expect(partly).toBeGreaterThan(10);
+});
+
+test("setting off, the facilities far off and the ships rush past sooner than the worlds do", () => {
+	const frame = createVoyage().step(0, false);
+	let facilities = 0;
+	let ships = 0;
+	for (const system of systems(1, 40)) {
+		const { plan, spot } = about(1, system);
+		const at = (leaving: number) =>
+			othersInView(plan, { ...frame, system, age: 20, leaving });
+		const [resting, soon, later] = [at(0), at(0.01), at(0.4)];
+		plan.others.forEach(({ motion }, i) => {
+			const before = resting[i];
+			if (!before || motion === "orbit") return;
+			const next = soon[i];
+			if (next) expect(spot(next).span).toBeGreaterThan(spot(before).span);
+			const last = later[i];
+			if (motion === "distant") {
+				// The worlds still fill the view when these are gone.
+				facilities++;
+				expect(last).toBeNull();
+			} else {
+				ships++;
+				if (last) expect(spot(last).depth).toBeLessThan(spot(before).depth);
+			}
+		});
+	}
+	expect(facilities).toBeGreaterThan(8);
+	expect(ships).toBeGreaterThan(15);
 });
 
 test("reduced motion holds the rest of the activity still", () => {
 	const voyage = createVoyage(0);
+	const { plan } = about(0, createSystem(0, 0), 1.4);
 	const still = () => {
 		const frame = voyage.step(1, true);
-		const plan = traffic(0, frame.system);
-		return [passage(plan, frame, 1.4), othersInView(plan, frame, 1.4)];
+		return [passage(plan, frame), othersInView(plan, frame)];
 	};
 	const first = still();
 	for (let i = 0; i < 20; i++) expect(still()).toEqual(first);

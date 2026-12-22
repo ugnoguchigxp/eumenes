@@ -1,13 +1,14 @@
 import {
 	Color,
 	DirectionalLight,
+	Group,
 	HemisphereLight,
 	Mesh,
 	MeshBasicMaterial,
+	PerspectiveCamera,
 	PointLight,
 	Scene,
 	SpotLight,
-	Vector3,
 	type WebGLRenderer,
 } from "three";
 import {
@@ -18,8 +19,9 @@ import {
 	createAvatarShading,
 	type AvatarShaderPlugin,
 } from "../../avatar-shader-core";
+import { PROJECTOR, type Bridge } from "../bridge";
+import { SPACE_FOV } from "../space/camera";
 import type { FlightFrame } from "../space/flight";
-import { flightCameras, projectorScale } from "./flight-view";
 import { flightRig, type FlightAsset } from "./flight-rig";
 
 function createDeck(
@@ -31,7 +33,14 @@ function createDeck(
 	const rig = flightRig(maid, controls, base);
 	const stage = new Scene();
 	const projection = new Scene();
-	const cameras = flightCameras();
+	// The camera space and the deck are drawn with: all of it stands on the one ship.
+	const camera = new PerspectiveCamera(
+		(SPACE_FOV * 180) / Math.PI,
+		1,
+		0.1,
+		120,
+	);
+	const cockpit = new Group();
 	const paint = createAvatarShading(rig.pilot, shaders);
 	const cabin = new HemisphereLight(0xedf1ff, 0xc7b4da, 0.87);
 	const sun = new DirectionalLight(0xffe2cc, 1.7);
@@ -41,7 +50,10 @@ function createDeck(
 	const star = new Color();
 	panels.position.set(0.025, 1.1, 0.5);
 	rim.position.set(1, 2.4, 3.6);
-	stage.add(controls.scene, rig.pilot, cabin, sun, rim, panels);
+	// Its lights turn with the cockpit.
+	cockpit.add(controls.scene, rig.pilot, sun, sun.target, rim, rim.target);
+	cockpit.add(panels);
+	stage.add(cabin, cockpit);
 	const fill = new DirectionalLight(0xffead8, 2.15);
 	fill.position.set(-0.8, 2.12, 1.05);
 	projection.add(
@@ -50,8 +62,6 @@ function createDeck(
 		fill,
 		rim.clone(),
 	);
-	const origin = new Vector3();
-	const anchor = base.scene.getObjectByName("ProjectionOrigin")!;
 	const beam = base.scene.getObjectByName("ApertureLight");
 	const glow = new Set<MeshBasicMaterial>();
 	base.scene.traverse((node) => {
@@ -68,17 +78,22 @@ function createDeck(
 			sample: FlightFrame,
 			light: ArrayLike<number>,
 			shading: string | undefined,
-			horizontal: number,
-			feet: number,
-			span: number,
+			{ camera: view, eye, seat, pad }: Bridge,
 			pulse: number,
 		) {
-			const { width, height } = renderer.domElement;
 			const { tunnel, clock } = sample;
 			rig.pose(sample);
-			base.scene.scale.setScalar(projectorScale(width / height));
-			anchor.getWorldPosition(origin);
-			cameras.place(width, height, horizontal, feet, span, origin);
+			camera.aspect = view.aspect;
+			camera.position.y = eye;
+			camera.rotation.x = view.pitch;
+			camera.updateProjectionMatrix();
+			cockpit.position.set(seat.x, 0, -seat.z);
+			cockpit.rotation.y = Math.PI - seat.yaw;
+			base.scene.visible = !!pad;
+			if (pad) {
+				base.scene.position.set(pad.x, 0, -pad.z);
+				base.scene.scale.setScalar(pad.radius / PROJECTOR.radius);
+			}
 			star.setRGB(light[0]!, light[1]!, light[2]!);
 			sun.color.copy(amber).lerp(star, light[3]!);
 			sun.position.set(-2 - (light[4] ?? 0), 3.2 + (light[5] ?? 0), -2.4);
@@ -91,18 +106,18 @@ function createDeck(
 			paint.render({
 				renderer,
 				scene: stage,
-				camera: cameras.pilot,
+				camera,
 				time: clock,
 				zoom: 1,
 				pulse: 0,
 				warmth: 0,
 			});
-			// Keep the cabin, but use a fresh depth buffer for the orthographic projector.
 			const clear = renderer.autoClear;
 			renderer.autoClear = false;
 			try {
+				renderer.render(projection, camera);
+				// The hologram has a camera of its own and hangs before all of it.
 				renderer.clearDepth();
-				renderer.render(projection, cameras.projector);
 			} finally {
 				renderer.autoClear = clear;
 			}
@@ -123,6 +138,7 @@ export function createFlightStage(
 	let controller: AbortController | undefined;
 	let deck: ReturnType<typeof createDeck> | undefined;
 	let frame: FlightFrame | undefined;
+	let missing = false;
 	const props = new Set<FlightAsset>();
 	function release() {
 		controller?.abort();
@@ -149,6 +165,10 @@ export function createFlightStage(
 		get active() {
 			return !!deck;
 		},
+		/** The props could not be loaded: the figure stands before space without a ship. */
+		get missing() {
+			return missing;
+		},
 		setFlight(next: FlightFrame | undefined, redraw: () => void) {
 			const previous = frame;
 			frame = next;
@@ -158,6 +178,7 @@ export function createFlightStage(
 			}
 			// Request once on entry, even when a prop is unavailable.
 			if (previous) return;
+			missing = false;
 			controller = new AbortController();
 			const { signal } = controller;
 			void Promise.all([load("cockpit", signal), load("hologram-base", signal)])
@@ -167,20 +188,20 @@ export function createFlightStage(
 					redraw();
 				})
 				.catch(() => {
-					if (!signal.aborted) release();
+					if (signal.aborted) return;
+					release();
+					missing = true;
+					redraw();
 				});
 		},
 		draw(
 			renderer: WebGLRenderer,
 			light: ArrayLike<number>,
 			shading: string | undefined,
-			x: number,
-			feet: number,
-			span: number,
+			bridge: Bridge,
 			pulse: number,
 		) {
-			if (frame)
-				deck?.draw(renderer, frame, light, shading, x, feet, span, pulse);
+			if (frame) deck?.draw(renderer, frame, light, shading, bridge, pulse);
 		},
 		dispose() {
 			frame = undefined;

@@ -5,9 +5,11 @@ import {
 	desertOasis,
 	footing,
 	heightAt,
+	isles,
 	ocean,
 	unseen,
 } from "./ground";
+import { greatIsles } from "./isles";
 import { OASIS_CELL } from "./oasis";
 
 /**
@@ -16,11 +18,24 @@ import { OASIS_CELL } from "./oasis";
  * and the steepest descent as a share of the speed
  * and how many seconds the descent takes to settle; how many seconds ahead it looks for rising
  * ground; and how it leans toward lower ground: how far it may go from its heading, how fast
- * (radians, and a second), and how far ahead it compares the two sides (metres). Among mountains it
+ * (radians, and a second), how far ahead it compares the two sides, and how much higher one must
+ * be for that (metres). Among mountains it
  * looks farther and leans harder, so it goes by a peak rather than over every one.
  */
-const gentle = { most: 0.7, rate: 0.04, sides: [700, 1400] };
-const amongPeaks = { most: 0.9, rate: 0.075, sides: [800, 1600, 2600] };
+const gentle = { most: 0.7, rate: 0.04, sides: [700, 1400], per: 600 };
+const amongPeaks = {
+	most: 0.9,
+	rate: 0.075,
+	sides: [800, 1600, 2600],
+	per: 600,
+};
+/** (Round the great islands, and rather by the low ones than over them.) */
+const roundIsles = {
+	most: 0.9,
+	rate: 0.055,
+	sides: [600, 1200, 1900, 2700, 3500],
+	per: 160,
+};
 /** (Between the ice-cut peaks it follows the valleys instead, see `ways`; only how far it may turn counts.) */
 const amongHorns = { ...amongPeaks, most: 1.15 };
 export const flying: Record<
@@ -34,7 +49,12 @@ export const flying: Record<
 		sink: number;
 		settle: number;
 		ahead: number;
-		lean: { most: number; rate: number; sides: readonly number[] };
+		lean: {
+			most: number;
+			rate: number;
+			sides: readonly number[];
+			per: number;
+		};
 	}
 > = {
 	clouds: {
@@ -57,7 +77,7 @@ export const flying: Record<
 		sink: 0.2,
 		settle: 8,
 		ahead: 22,
-		lean: gentle,
+		lean: roundIsles,
 	},
 	desert: {
 		speed: 48,
@@ -167,35 +187,71 @@ const forOasis = {
 	rises: 2600,
 };
 /**
- * The turn that takes the flight past an oasis ahead, on the side it already lies, and how much
- * it counts against the lean toward lower ground: more the nearer it is, until it is passed.
- * And how far the flight has risen for it (0 to 1).
+ * A great island is passed too, not flown over: metres from which the flight turns aside for one
+ * it would come too near, how far off its middle it passes (of its square's side, and metres
+ * more), the most it turns for it, and how many cells of the islands round it that takes in.
  */
+const forIsles = { from: 6500, beside: [0.34, 420], rate: 0.055, cells: 2 };
+/** Where a place lies: metres on along the heading, and to its right. */
+const from = (
+	x: number,
+	z: number,
+	yaw: number,
+	to: { x: number; z: number },
+) => {
+	const dx = to.x - x;
+	const dz = to.z - z;
+	return {
+		on: dx * Math.sin(yaw) - dz * Math.cos(yaw),
+		side: dx * Math.cos(yaw) + dz * Math.sin(yaw),
+	};
+};
+/** The turn, at most `rate`, that takes the flight by a place `beside` metres off, on the side it already lies. */
+const turnBy = (on: number, side: number, beside: number, rate: number) =>
+	Math.max(
+		-rate,
+		Math.min(
+			rate,
+			0.3 * Math.atan2(side - (side < 0 ? -beside : beside), Math.max(on, 900)),
+		),
+	);
+/**
+ * What the flight goes by on its way, if anything: the turn for it, how much that counts against
+ * the lean toward lower ground (more the nearer it is, until it is passed), and how far the
+ * flight has risen for it (0 to 1).
+ */
+type Passing = { turn: number; share: number; near: number } | undefined;
 function pastOasis(x: number, z: number, yaw: number) {
 	const i0 = Math.round(x / OASIS_CELL) - 1;
 	const j0 = Math.round(z / OASIS_CELL) - 1;
-	let best: { turn: number; share: number; near: number } | undefined;
+	let best: Passing;
 	for (let n = 0; n < 4; n++) {
 		const oasis = desertOasis(i0 + (n & 1), j0 + (n >> 1));
 		if (!oasis) continue;
-		const dx = oasis.x - x;
-		const dz = oasis.z - z;
-		const on = dx * Math.sin(yaw) - dz * Math.cos(yaw);
-		const side = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+		const { on, side } = from(x, z, yaw, oasis);
 		const [close, wider] = forOasis.reach as [number, number];
 		if (on < 0 || on > forOasis.from || Math.abs(side) > close + wider * on)
 			continue;
 		const share = Math.min(1, (forOasis.from - on) / 1500);
 		if (best && best.share >= share) continue;
-		const wrong = Math.atan2(
-			side - Math.sign(side) * forOasis.beside,
-			Math.max(on, 900),
-		);
 		best = {
-			turn: Math.max(-forOasis.rate, Math.min(forOasis.rate, 0.3 * wrong)),
+			turn: turnBy(on, side, forOasis.beside, forOasis.rate),
 			share,
 			near: Math.min(1, Math.max(0, (forOasis.rises - on) / 800)),
 		};
+	}
+	return best;
+}
+function pastIsle(x: number, z: number, yaw: number) {
+	let best: Passing;
+	for (const isle of greatIsles(isles, x, z, forIsles.cells)) {
+		const { on, side } = from(x, z, yaw, isle);
+		const [wide, more] = forIsles.beside as [number, number];
+		const beside = wide * isle.across + more;
+		if (on < 0 || on > forIsles.from || Math.abs(side) > beside) continue;
+		const share = Math.min(1, (forIsles.from - on) / 1500);
+		if (best && best.share >= share) continue;
+		best = { turn: turnBy(on, side, beside, forIsles.rate), share, near: 0 };
 	}
 	return best;
 }
@@ -270,7 +326,7 @@ export function createCourse(land: FlightCountry, seed: number) {
 	// side (./sun.ts): the dunes are seen by their light and shade.
 	let yaw = land === "desert" ? -swung : (((seed % 1000) / 1000) * 2 - 1) * 0.5;
 	let time = 0;
-	/** The wander's own time, which stands still while the flight goes by an oasis; how far it is held. */
+	/** The wander's own time, which stands still while the flight goes by an oasis or a great island; how far it is held. */
 	let swing = 0;
 	let held = 0;
 	/** How far it has risen for that oasis. */
@@ -424,15 +480,20 @@ export function createCourse(land: FlightCountry, seed: number) {
 						0,
 					);
 				const lean = () =>
-					Math.max(-1, Math.min(1, (side(-0.35) - side(0.35)) / 600));
+					Math.max(-1, Math.min(1, (side(-0.35) - side(0.35)) / leaning.per));
 				let toward =
 					land === "glacier"
 						? Math.max(-valleyTurn, Math.min(valleyTurn, intoValley() * 0.3))
 						: leaning.rate * lean() - 0.06 * off;
-				const oasis = land === "desert" ? pastOasis(x, z, yaw) : undefined;
-				if (oasis) toward += (oasis.turn - toward) * oasis.share;
-				held += ((oasis?.share ?? 0) - held) * (1 - Math.exp(-step * 0.6));
-				risen += ((oasis?.near ?? 0) - risen) * (1 - Math.exp(-step * 0.25));
+				const passing =
+					land === "desert"
+						? pastOasis(x, z, yaw)
+						: land === "ocean"
+							? pastIsle(x, z, yaw)
+							: undefined;
+				if (passing) toward += (passing.turn - toward) * passing.share;
+				held += ((passing?.share ?? 0) - held) * (1 - Math.exp(-step * 0.6));
+				risen += ((passing?.near ?? 0) - risen) * (1 - Math.exp(-step * 0.25));
 				steer += (toward - steer) * (1 - Math.exp(-step * 0.8));
 				off = Math.max(
 					-leaning.most,

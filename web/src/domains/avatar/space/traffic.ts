@@ -1,53 +1,32 @@
 import { createRandom } from "../backdrop-gl";
-import { standsClear, type StarSystem, type World } from "./systems";
-import { jump, passing, place, type SpaceFrame } from "./voyage";
+import {
+	add,
+	fromView,
+	minus,
+	project,
+	times,
+	type SpaceCamera,
+	type Vec3,
+} from "./camera";
+import {
+	SWARM_STAR,
+	coasting,
+	eye,
+	shown,
+	type Layout,
+	type Placed,
+} from "./layout";
+import { landmarkTurn, type LandmarkKind, type StarSystem } from "./systems";
+import type { SpaceFrame } from "./voyage";
 
-const landmarks = ["Station", "Cruiser", "Colony", "Gate", "Swarm"] as const;
 const ships = ["Shuttle", "Freighter", "Courier", "Tug"] as const;
-type Landmark = (typeof landmarks)[number];
 type Ship = (typeof ships)[number];
-
-// The star's radius inside the swarm, whose farthest collector is 1 away: no collector is nearer
-// than `SWARM_INNER` (craft/swarm.ts), so the star never cuts through one.
-export const photosphereRadius = 0.78;
-const closeSunRadius = 0.26 * photosphereRadius;
-
-/** Keep the system's one sun and its light together, out of the figure's silhouette. */
-function withRoomForSwarm(
-	system: StarSystem,
-	side: number,
-	random: () => number,
-): StarSystem {
-	const { sun, worlds } = system;
-	// A jump ends near the star. Opening directly in this system still shows it far away.
-	const close = system.index > 0;
-	const size = close ? closeSunRadius : sun.size;
-	const top = close ? 0.68 : 0.8;
-	// Sample the free area instead of snapping the star to a few repeated positions.
-	const longitude = () =>
-		side * (close ? 0.66 + 0.09 * random() : 0.61 + 0.19 * random());
-	for (let attempt = 0; attempt < 32; attempt++) {
-		const candidate = {
-			...sun,
-			x: longitude(),
-			y: 0.3 + (top - 0.3) * random(),
-			size,
-		};
-		if (standsClear(candidate, worlds)) return { ...system, sun: candidate };
-	}
-	// As in createSystem, leave out a small world if it would hide the star.
-	const corner = { ...sun, x: longitude(), y: top - 0.08 * random(), size };
-	return {
-		...system,
-		sun: corner,
-		worlds: worlds.filter((world) => standsClear(corner, [world])),
-	};
-}
+type Passing = Exclude<LandmarkKind, "Swarm">;
 
 /** A facility parked far off: it comes nearer as slowly as its distance says. */
 type Distant = {
 	motion: "distant";
-	kind: Exclude<Landmark, "Swarm">;
+	kind: Passing;
 	design: number;
 	x: number;
 	y: number;
@@ -61,7 +40,8 @@ type Orbiting = {
 	motion: "orbit";
 	kind: "Station" | "Colony";
 	design: number;
-	world: World;
+	/** Which of the system's worlds. */
+	world: number;
 	/**
 	 * Its orbit's radius in the world's radii, how flat the orbit looks from here, and how far it
 	 * is tilted from level: steep orbits keep it beside its world, away from the figure.
@@ -91,7 +71,7 @@ type Lane = {
 	start: number;
 	duration: number;
 	pause: number;
-	/** Its length near by, in half heights, against the shortest side of the area. */
+	/** Its length near by, against that of a ship of its kind. */
 	size: number;
 	route: number;
 };
@@ -106,11 +86,44 @@ const shipSizes: Record<Ship, number> = {
 };
 const distantKinds = ["Station", "Colony", "Cruiser", "Gate"] as const;
 
+/**
+ * Half the length of each facility in kilometres, how large it may show where the coasting begins
+ * at its nearest (of the area's width, and in half heights), and the seconds it would then take
+ * to reach the viewer. The cruiser is much smaller and passes nearer than the others.
+ */
+const approaches: Record<
+	Passing,
+	{ half: number; share: number; most: number; seconds: number }
+> = {
+	Station: { half: 10, share: 0.26, most: 0.46, seconds: 88 },
+	Colony: { half: 15, share: 0.26, most: 0.46, seconds: 88 },
+	Cruiser: { half: 1.5, share: 0.26, most: 0.46, seconds: 83 },
+	Gate: { half: 9, share: 0.19, most: 0.31, seconds: 360 },
+};
+/** How large a facility shows at distance 1, in half heights from its middle. */
+const nearSpan = (kind: Passing, aspect: number) =>
+	Math.min(approaches[kind].most, approaches[kind].share * aspect);
+/** The same for the small ships. */
+const shipSpan = (aspect: number) => Math.min(0.082 * aspect, 0.128);
+/** How far off a facility at distance 1 is (kilometres), for it to show that large. */
+const nearDepth = (kind: Passing, { aspect, focal }: SpaceCamera) =>
+	(approaches[kind].half * focal) / nearSpan(kind, aspect);
+
+/** Local forward is -Z. Pitch, yaw and bank show the decks and leave the engines visible. */
+const angles: Record<Passing, readonly [number, number, number]> = {
+	Station: [0.39, 0.04, -0.09],
+	Cruiser: [0.23, 1.14, 0.1],
+	Colony: [0.08, 1.06, -0.21],
+	Gate: [-0.18, 0.49, 0.21],
+};
+
 /** How much there is to see besides the facility the viewer passes, by how far life has come. */
 const busy = {
 	spacefaring: { distant: [0, 1], orbit: 0.35, lanes: [2, 3] },
 	thriving: { distant: [1, 2], orbit: 0.8, lanes: [4, 6] },
 } as const;
+
+type Spot = { x: number; y: number; radius: number };
 
 /**
  * The rest of a people's activity in space, from its own sequence of numbers: facilities far off,
@@ -120,16 +133,13 @@ const busy = {
 function activity(
 	seed: number,
 	system: StarSystem,
-	main: {
-		landmark: Landmark;
-		x: number;
-		y: number;
-		radius: number;
-		side: number;
-		design: number;
-	},
+	layout: Layout,
+	camera: SpaceCamera,
+	taken: Spot[],
+	near: LandmarkKind,
 ): Other[] {
-	if (system.life !== "spacefaring" && system.life !== "thriving") return [];
+	const { life } = system;
+	if (life !== "spacefaring" && life !== "thriving") return [];
 	const random = createRandom(
 		(Math.imul(seed + 29, 3266489917) ^
 			Math.imul(system.index + 13, 668265263)) >>>
@@ -140,44 +150,32 @@ function activity(
 	const whole = ([from, to]: readonly [number, number]) =>
 		Math.floor(between(from, to + 1 - 1e-9));
 	const number = () => Math.floor(random() * 2 ** 31);
-	const amounts = busy[system.life];
+	const amounts = busy[life];
+	const { aspect } = camera;
 	const others: Other[] = [];
-	// What is taken already, across and up as a facility is placed, with its radius.
-	const taken: { x: number; y: number; radius: number }[] = [];
-	const { sun } = system;
-	const swarm = main.landmark === "Swarm";
-	taken.push({
-		x: sun.x,
-		y: sun.y,
-		radius: swarm ? closeSunRadius / photosphereRadius : sun.size * 2.5,
-	});
-	// The facility passed near by, with the ship below it.
-	if (!swarm)
-		taken.push({ x: main.x, y: main.y - 0.06, radius: main.radius + 0.1 });
 	const clear = (x: number, y: number, radius: number) =>
 		taken.every(
 			(other) =>
-				Math.hypot((x - other.x) * 1.5, y - other.y) >
-				radius + other.radius + 0.05,
+				Math.hypot(x - other.x, y - other.y) > radius + other.radius + 0.05,
 		);
 	// Other kinds than the facility near by come first.
-	const kinds = distantKinds.filter((kind) => kind !== main.landmark);
+	const kinds = distantKinds.filter((kind) => kind !== near);
 	const offset = Math.floor(random() * kinds.length);
 	for (let i = 0, count = whole(amounts.distant); i < count; i++) {
 		const kind = kinds[(offset + i) % kinds.length]!;
 		const distance = between(2.5, 8.5);
-		const radius = (kind === "Gate" ? 0.18 : 0.26) / distance;
+		const radius = nearSpan(kind, aspect) / distance;
 		for (let attempt = 0; attempt < 24; attempt++) {
 			const side = random() < 0.5 ? -1 : 1;
-			const x = side * between(0.44 + radius, 0.96 - radius);
-			const y = between(-0.75 + radius, 0.75 - radius);
+			const x = side * between(0.44 * aspect + radius, 0.96 * aspect - radius);
+			const y = between(-0.4 + radius, 0.85 - radius);
 			if (!clear(x, y, radius)) continue;
 			taken.push({ x, y, radius });
 			others.push({
 				motion: "distant",
 				kind,
 				design: number(),
-				x,
+				x: x / aspect,
 				y,
 				distance,
 				side,
@@ -188,26 +186,49 @@ function activity(
 		}
 	}
 	// A station in orbit round a world that shows whole: most often round one where people live.
-	const worlds = system.worlds.filter(
-		(world) => world.y > -1 && world.radius >= 0.2,
-	);
-	if (worlds.length && random() < amounts.orbit) {
-		const world =
-			worlds.find((candidate) => candidate.towns) ??
-			worlds[Math.floor(random() * worlds.length)]!;
-		others.push({
-			motion: "orbit",
-			kind: random() < 0.7 ? "Station" : "Colony",
-			design: number(),
+	const round = system.worlds
+		.map((world, at) => ({
 			world,
-			reach: between(1.22, 1.55),
-			flat: between(0.18, 0.4),
-			tilt: (random() < 0.5 ? -1 : 1) * between(0.5, 1.2),
+			at,
+			spot: shown(camera, layout.worlds[at]!),
+		}))
+		.filter(
+			({ spot }) =>
+				spot && spot.r >= 0.2 && spot.r < 1 && system.composition !== "horizon",
+		);
+	if (round.length && random() < amounts.orbit) {
+		const chosen =
+			round.find(({ world }) => world.towns) ??
+			round[Math.floor(random() * round.length)]!;
+		const base = {
+			motion: "orbit" as const,
+			kind: random() < 0.7 ? ("Station" as const) : ("Colony" as const),
+			design: number(),
+			world: chosen.at,
 			angle: random() * Math.PI * 2,
 			rate: between(0.005, 0.012) * (random() < 0.5 ? -1 : 1),
 			size: between(0.07, 0.11),
 			bank: (random() - 0.5) * 0.4,
-		});
+		};
+		for (let attempt = 0; attempt < 24; attempt++) {
+			const orbit: Orbiting = {
+				...base,
+				reach: between(1.22, 1.55),
+				flat: between(0.18, 0.4),
+				tilt: (random() < 0.5 ? -1 : 1) * between(0.7, 1.4),
+			};
+			const body = layout.worlds[chosen.at]!;
+			// Round the whole orbit it stays out of the figure's way.
+			const passes = Array.from({ length: 32 }, (_, i) =>
+				project(camera, onOrbit(orbit, body, camera, (i / 32) * Math.PI * 2)),
+			).every(
+				(at) =>
+					at && Math.abs(at.x) - orbit.size * chosen.spot!.r > 0.42 * aspect,
+			);
+			if (!passes) continue;
+			others.push(orbit);
+			break;
+		}
 	}
 	const firstShip = Math.floor(random() * ships.length);
 	for (let i = 0, count = whole(amounts.lanes); i < count; i++) {
@@ -233,26 +254,24 @@ function activity(
  * What a system holds in space: where people are in space, one facility that the viewer passes
  * (with a ship of its own, except at the swarm) and more of their activity round it (`others`);
  * where nobody is in space, nothing. The facility and its ship advance through their kinds
- * together, from system to system, except at the swarm.
+ * together, from system to system. What is built, and from which number, does not depend on the
+ * shape of the area; where it stands does.
  */
-export function traffic(seed: number, system: StarSystem) {
+export function traffic(
+	seed: number,
+	system: StarSystem,
+	layout: Layout,
+	camera: SpaceCamera,
+) {
 	const voyage = seed >>> 0;
 	const visit = voyage + system.index;
-	// No swarm gathers round a neutron star: its beams and radiation would tear collectors
-	// apart. Such a system gets a station passing by instead, with its ship. (Nobody is in
-	// space in a showpiece system, the black hole's among them.)
-	const hostile = system.sun.kind === "neutron-star";
-	const picked = landmarks[visit % landmarks.length]!;
-	const landmark = hostile && picked === "Swarm" ? "Station" : picked;
-	const port = visit - Math.floor(visit / landmarks.length);
+	const turn = landmarkTurn(seed, system.index);
+	// Where no swarm can gather a station passes by instead, with its ship.
+	const landmark = turn === "Swarm" && !system.swarm ? "Station" : turn;
+	const port = visit - Math.floor(visit / 5);
 	const ship =
 		landmark === "Swarm" ? null : ships[(voyage + port) % ships.length]!;
-	const planet = system.worlds.reduce<World | null>(
-		(a, b) => (a && a.radius > b.radius ? a : b),
-		null,
-	);
-	// A showpiece system has no worlds: the far side is the one the showpiece leaves free.
-	const side = (planet?.x ?? system.showpiece?.x ?? system.sun.x) < 0 ? 1 : -1;
+	const side = -layout.side;
 	const random = createRandom(
 		Math.imul(seed + 1, 2654435761) ^ Math.imul(system.index + 1, 2246822519),
 	);
@@ -264,35 +283,47 @@ export function traffic(seed: number, system: StarSystem) {
 	const up = random();
 	const u = random();
 	const distance = 1 + u ** 4 / (1 - u);
-	const scale = 1 / distance;
-	const gate = landmark === "Gate";
-	// Reserve the projected width of the object and the approaching ship.
-	const inner = 0.42 + (gate ? 0.15 : 0.19) * scale;
-	const outer = 0.96 - (gate ? 0.37 : 0.32) * scale;
-	const x = side * (inner + (outer - inner) * across);
-	const radius = (gate ? 0.18 : 0.26) * scale;
-	const bottom = gate ? -0.7 + radius : -0.78 + 0.54 * scale;
-	let top = (gate ? 0.7 : 0.78) - radius;
-	for (const body of [system.sun, ...system.worlds]) {
-		const size = "size" in body ? body.size : body.radius;
-		if (body.y <= 0.15 || Math.abs(body.x - x) > radius + size + 0.05) continue;
-		top = Math.min(top, body.y - size - radius - 0.04);
-	}
-	const y = bottom + up * Math.max(0.04, top - bottom);
 	// Which facility and which ship of their kinds: each is built from its own number.
 	const design = Math.floor(random() * 2 ** 31);
 	const shipDesign = Math.floor(random() * 2 ** 31);
 	const inSpace = system.life === "spacefaring" || system.life === "thriving";
-	const room =
-		inSpace && landmark === "Swarm"
-			? withRoomForSwarm(system, side, random)
-			: system;
-	const base = { landmark, x, y, radius, side, design };
+	const { aspect } = camera;
+	const bodies = [layout.sun, ...layout.worlds].flatMap((body, i) => {
+		const spot = i || layout.sun.inFrame ? shown(camera, body) : null;
+		if (!spot) return [];
+		const own = !i && system.swarm ? spot.r / SWARM_STAR : spot.r;
+		return [{ x: spot.x, y: spot.y, radius: own }];
+	});
+	let x = 0;
+	let y = 0;
+	const taken = [...bodies];
+	if (landmark !== "Swarm") {
+		const span = nearSpan(landmark, aspect) / distance;
+		const wide = span / aspect;
+		// Reserve the projected width of the facility and of the ship beside it.
+		const inner = 0.42 + wide;
+		const outer = Math.max(inner, 0.98 - wide * 1.05);
+		x = side * (inner + (outer - inner) * across);
+		// Its ship flies below it.
+		const bottom = -0.42 + 0.5 / distance;
+		let top = 0.92 - 0.7 * span;
+		for (const body of bodies) {
+			if (body.y < 0.1 || Math.abs(body.x - x * aspect) > span + body.radius)
+				continue;
+			top = Math.min(top, body.y - body.radius - 0.75 * span - 0.03);
+		}
+		y = bottom + up * Math.max(0.04, top - bottom);
+		taken.push({ x: x * aspect, y: y - 0.1 / distance, radius: span + 0.12 });
+	}
 	return {
-		system: room,
+		system,
+		layout,
+		camera,
 		landmark: inSpace ? landmark : null,
 		ship: inSpace ? ship : null,
-		others: inSpace ? activity(seed, room, base) : [],
+		others: inSpace
+			? activity(seed, system, layout, camera, taken, landmark)
+			: [],
 		side,
 		phase,
 		bank,
@@ -306,129 +337,190 @@ export function traffic(seed: number, system: StarSystem) {
 
 export type Traffic = ReturnType<typeof traffic>;
 
-/** Fit the whole swarm on narrow screens. The sky and panels share this projected sun. */
-export function systemForView(plan: Traffic, aspect: number): StarSystem {
-	const { system } = plan;
-	if (!plan.landmark) return system;
-	if (plan.landmark !== "Swarm" || system.index === 0) return system;
-	const size = Math.min(closeSunRadius, aspect * 0.22 * photosphereRadius);
-	if (size === system.sun.size) return system;
-	return { ...system, sun: { ...system.sun, size } };
+/**
+ * One craft in this moment: its middle in kilometres from the eye along the viewer's way, half its
+ * length, and how it is turned for an eye that sees it in the direction `facing`: that direction
+ * stays while the craft passes, so that its other sides come into view. `behind` is the world's
+ * disc on the screen that hides it, where it goes round the back of one.
+ */
+export type Pose = {
+	at: Vec3;
+	half: number;
+	facing: Vec3;
+	pitch: number;
+	yaw: number;
+	roll: number;
+	behind: { x: number; y: number; r: number } | null;
+};
+
+/** Smaller than this in half heights (three pixels in all) a craft is gone. */
+export const SMALLEST = 0.0033;
+/** Things as far as worlds are drawn on this shell, in front of nothing but the sky (kilometres). */
+const shell = 4000;
+
+/** Where a craft shows and how large, in half heights; null behind the eye. */
+export function spotOf(camera: SpaceCamera, pose: Pose) {
+	const spot = project(camera, pose.at);
+	return spot && { ...spot, span: (camera.focal * pose.half) / spot.depth };
+}
+/** Whether any of it can be in the area. */
+function inView(camera: SpaceCamera, pose: Pose) {
+	const spot = spotOf(camera, pose);
+	return (
+		!!spot &&
+		spot.depth > pose.half * 1.1 &&
+		spot.span > SMALLEST &&
+		Math.abs(spot.x) - 1.4 * spot.span < camera.aspect &&
+		Math.abs(spot.y) - 1.4 * spot.span < 1
+	);
 }
 
-/** Local forward is -Z. Pitch, yaw and bank show the decks and leave the engines visible. */
-const angles: Record<
-	Exclude<Landmark, "Swarm">,
-	readonly [number, number, number]
-> = {
-	Station: [0.39, 0.04, -0.09],
-	Cruiser: [0.23, 1.14, 0.1],
-	Colony: [0.08, 1.06, -0.21],
-	Gate: [-0.18, 0.49, 0.21],
-};
+/**
+ * How much nearer everything of the system's own size is because the viewer sets off or is still
+ * braking, in units of a thing's own distance: the craft rush past before the worlds do.
+ */
+const rushed = (frame: SpaceFrame) =>
+	5 * frame.leaving - 40 * (1 - frame.arrival);
+const hidden = ({ tunnel, arrival, leaving }: SpaceFrame) =>
+	tunnel > 0 || arrival <= 0 || leaving >= 1;
 
-// Length and nearest starting depth in kilometres, closing speed in km/s.
-// The cruiser is much smaller and passes nearer than either inhabited structure.
-const approaches = {
-	Station: { length: 20, depth: 70, speed: 0.8 },
-	Colony: { length: 30, depth: 110, speed: 1.25 },
-	Cruiser: { length: 3, depth: 10, speed: 0.12 },
-};
-const halfView = Math.tan(Math.PI / 6); // Same 60 degree field of view as the stars.
+/** A facility on its straight way past the viewer, from where it stood when the coasting began. */
+function approach(
+	kind: Passing,
+	x: number,
+	y: number,
+	distance: number,
+	frame: SpaceFrame,
+	camera: SpaceCamera,
+) {
+	const depth = nearDepth(kind, camera);
+	const first = depth * distance;
+	const at = fromView(camera, [
+		(x * camera.aspect * first) / camera.focal,
+		(y * first) / camera.focal,
+		first,
+	]);
+	const passed = coasting(frame) / approaches[kind].seconds;
+	return {
+		at: minus(at, [0, 0, depth * (passed + rushed(frame) * distance)]),
+		facing: at,
+		/** One half height at its distance when the coasting began at distance 1. */
+		unit: depth / camera.focal,
+	};
+}
 
-/** Positions and half-spans are in half heights, as in place(). The clock never advances here. */
-export function passage(plan: Traffic, frame: SpaceFrame, aspect: number) {
-	const { side, phase, bank, landmark } = plan;
-	const { age, arrival, leaving, tunnel } = frame;
-	if (!landmark || tunnel > 0 || arrival <= 0 || leaving >= 1) return null;
+/** The facility the viewer passes and its ship, where they are in this moment. */
+export function passage(plan: Traffic, frame: SpaceFrame) {
+	const { side, phase, bank, landmark, camera, layout } = plan;
+	const { age } = frame;
+	if (!landmark || hidden(frame)) return null;
 	if (landmark === "Swarm") {
-		// Match the sky's projection of this sun, including the two ends of a jump.
-		const { sun } = frame.system;
-		const scale = passing(frame);
-		const x = sun.x * aspect * scale;
-		const span = (sun.size * Math.min(2, scale)) / photosphereRadius;
-		const clearance = (Math.abs(x) - span) / aspect - 0.4;
-		if (clearance <= 0) return null;
-		return {
-			main: {
-				x,
-				y: sun.y * scale,
-				z: 0,
-				span,
-				pitch: 0.08,
-				yaw: phase + age * 0.028,
-				roll: bank + 0.23,
-			},
-			vessel: null,
-			opacity: 0.86 * arrival * (1 - leaving) * Math.min(1, clearance * 12),
+		// Round the star, however near or far it is in this moment of the voyage.
+		const from = eye(layout, frame);
+		const star = shown(camera, layout.sun, from);
+		if (!star) return null;
+		const way = minus(layout.sun.at, from);
+		const at = times(way, shell / Math.hypot(...way));
+		const depth = project(camera, at)!.depth;
+		const main: Pose = {
+			at,
+			half: (star.r / SWARM_STAR / camera.focal) * depth,
+			facing: layout.sun.at,
+			pitch: 0.08,
+			yaw: phase + age * 0.028,
+			roll: bank + 0.23,
+			behind: null,
 		};
+		return inView(camera, main) ? { main, vessel: null } : null;
 	}
-	const drift = Math.sin(phase + age * 0.049);
-	const outward = 1 + 1.15 * leaving * leaving;
-	// The gate stays far off. The other objects pass us, with no loop or stop at the edge.
-	const gate = landmark === "Gate";
-	// The system clock includes the variable tunnel. Only cruising closes the distance.
-	const elapsed = Math.max(
-		0,
-		age - (frame.jumps ? frame.through + jump.arrive : 0),
+	const { at, facing, unit } = approach(
+		landmark,
+		plan.x,
+		plan.y,
+		plan.distance,
+		frame,
+		camera,
 	);
-	const profile = gate ? null : approaches[landmark];
-	const time = profile ? profile.depth / profile.speed : 360;
-	const remaining = plan.distance - elapsed / time;
-	if (remaining <= 0) return null;
-	const approach = plan.distance / remaining;
-	const growth = (arrival * (1 + 0.36 * leaving)) / remaining;
-	const x = plan.x * aspect * approach * outward;
-	const y = plan.y * approach * outward;
-	const span =
-		growth *
-		(profile
-			? Math.min(
-					0.176 * aspect,
-					profile.length / (2 * halfView * profile.depth),
-				)
-			: Math.min(0.1275 * aspect, 0.18));
-	// Allow for the projected corners of a banked model before dropping the whole group.
-	if (Math.abs(x) - 1.4 * span > aspect) return null;
+	const gate = landmark === "Gate";
+	const drift = Math.sin(phase + age * 0.049);
 	const [pitch, yaw, roll] = angles[landmark];
-	const main = {
-		x,
-		y,
-		z: 0,
-		span,
+	const { half } = approaches[landmark];
+	const main: Pose = {
+		at,
+		half,
+		facing,
 		pitch: pitch + 0.045 * drift,
 		yaw: -side * yaw + (landmark === "Station" ? age * 0.028 : 0.11 * drift),
 		roll: side * roll + bank,
+		behind: null,
 	};
-	// Approach from the inside lane and recede past the gate. No wrap or change of direction.
-	const along = 1 - 2 * Math.exp(-elapsed / 24);
-	const vessel = plan.ship && {
-		x:
-			x + (side * along * (gate ? 0.12 : 0.128) * aspect * outward) / remaining,
-		y: gate
-			? y - (0.06 * along) / remaining
-			: y - span - (0.144 + 0.076 * along) / remaining,
-		z: -along * 0.62,
-		span: gate ? span * 0.18 : Math.min(0.0536 * aspect, 0.0824) * growth,
+	const vessel: Pose | null = plan.ship && {
+		...escort(plan, frame, at, unit, gate, half),
+		facing,
 		pitch: 0.35,
 		yaw: -side * 1.11,
 		roll: bank - 0.14 * side,
+		behind: null,
 	};
-	return { main, vessel, opacity: 0.86 * arrival * (1 - leaving) };
+	const shows = [main, vessel].map((pose) =>
+		pose && inView(camera, pose) ? pose : null,
+	);
+	return shows[0] || shows[1] ? { main: shows[0]!, vessel: shows[1]! } : null;
 }
 
-export type OtherPose = Pose & { opacity: number };
-type Pose = NonNullable<ReturnType<typeof passage>>["main"];
-
-/** The area's middle stays clear for the figure: what nears it fades out first. */
-function besideFigure(x: number, span: number, aspect: number) {
-	return Math.min(1, Math.max(0, (Math.abs(x) - span - 0.4 * aspect) * 12));
+/** The ship beside a facility: from the inside lane outwards and away; at a gate, through its middle. */
+function escort(
+	plan: Traffic,
+	frame: SpaceFrame,
+	at: Vec3,
+	unit: number,
+	gate: boolean,
+	half: number,
+) {
+	const { side, camera } = plan;
+	const along = 1 - 2 * Math.exp(-coasting(frame) / 24);
+	const span = nearSpan(plan.landmark as Passing, camera.aspect);
+	const offset: Vec3 = gate
+		? [side * along * 0.12 * camera.aspect, -0.06 * along, along * span * 1.6]
+		: [
+				side * along * 0.13 * camera.aspect,
+				-(0.62 * span + 0.13 + 0.06 * along),
+				along * span,
+			];
+	return {
+		at: add(at, fromView(camera, times(offset, unit))),
+		half: gate ? half * 0.2 : shipSpan(camera.aspect) * unit,
+	};
 }
-const fadeIn = (part: number, length: number) =>
-	Math.min(1, Math.max(0, part / length));
+
+/** A place on a station's orbit round its world, in kilometres as the world's own. */
+function onOrbit(
+	orbit: Orbiting,
+	body: Placed,
+	camera: SpaceCamera,
+	turn: number,
+): Vec3 {
+	const along = Math.cos(turn) * orbit.reach * body.radius;
+	const over = Math.sin(turn) * orbit.reach * body.radius;
+	const c = Math.cos(orbit.tilt);
+	const s = Math.sin(orbit.tilt);
+	const rise = over * orbit.flat;
+	return add(
+		body.at,
+		fromView(camera, [
+			along * c - rise * s,
+			along * s + rise * c,
+			over * Math.sqrt(1 - orbit.flat ** 2),
+		]),
+	);
+}
+
+/** Where a lane's ships are nearest, and how many times further they fly before they are lost to sight. */
+const laneDepth = 30;
+const laneReach = 56;
 
 /** One run of a ship on its lane: where it is, how large and which way it heads. */
-function onLane(lane: Lane, elapsed: number, aspect: number): OtherPose | null {
+function onLane(lane: Lane, elapsed: number, camera: SpaceCamera): Pose | null {
 	const cycle = lane.duration + lane.pause;
 	const since = elapsed - lane.start;
 	if (since < 0) return null;
@@ -439,140 +531,107 @@ function onLane(lane: Lane, elapsed: number, aspect: number): OtherPose | null {
 		(Math.imul(lane.route, 2654435761) ^ Math.imul(run + 1, 40503)) >>> 0,
 	);
 	for (let i = 0; i < 3; i++) route();
+	const { aspect, focal } = camera;
 	// Near by it is just past the edge of the area; far off it is beside the figure.
-	const near = {
-		x: lane.side * (1.04 + 0.16 * route()) * aspect,
-		y: -0.7 + 1.3 * route(),
-		z: 1,
-	};
-	const depth = 5 + 7 * route();
-	const far = {
-		x: lane.side * (0.5 + 0.3 * route()) * aspect * depth,
-		y: (-0.6 + 1.3 * route()) * depth,
-		z: depth,
-	};
-	const [from, to] = lane.inbound ? [near, far] : [far, near];
-	const at = {
-		x: from.x + (to.x - from.x) * part,
-		y: from.y + (to.y - from.y) * part,
-		z: from.z + (to.z - from.z) * part,
-	};
-	// Across and up are in half heights at distance 1: the true way it heads is that much flatter.
-	const ahead = {
-		x: (to.x - from.x) * halfView,
-		y: (to.y - from.y) * halfView,
-		z: to.z - from.z,
-	};
-	const level = Math.hypot(ahead.x, ahead.z);
-	const span =
-		(Math.min(0.0536 * aspect, 0.0824) * shipSizes[lane.kind] * lane.size) /
-		at.z;
-	// Far off it fades as it comes out of the distance, or goes into it.
-	const away = lane.inbound ? 1 - part : part;
+	const near: Vec3 = [
+		lane.side * (1.06 + 0.16 * route()) * aspect,
+		-0.45 + 1.2 * route(),
+		1,
+	];
+	const far: Vec3 = [
+		lane.side * (0.5 + 0.3 * route()) * aspect * laneReach,
+		(-0.12 + 0.8 * route()) * laneReach,
+		laneReach,
+	];
+	// It gathers speed as it goes: as many times further in every second.
+	const depth = laneReach ** (lane.inbound ? part : 1 - part);
+	const share = (depth - 1) / (laneReach - 1);
+	const spot = add(near, times(minus(far, near), share));
+	const flat = laneDepth / focal;
+	const place = (at: Vec3): Vec3 => [
+		at[0] * flat,
+		at[1] * flat,
+		at[2] * laneDepth,
+	];
+	const ahead = times(place(minus(far, near)), lane.inbound ? 1 : -1);
 	return {
-		x: at.x / at.z,
-		y: at.y / at.z,
-		// Close by, nearer than everything else of the system; far off, it passes behind the
-		// facility near by and in front of those further away.
-		z: 3.4 - 0.45 * at.z,
-		span,
-		pitch: 0.3 + 0.6 * Math.atan2(ahead.y, level),
-		yaw: Math.atan2(-ahead.x, ahead.z),
+		at: fromView(camera, place(spot)),
+		half: shipSpan(aspect) * shipSizes[lane.kind] * lane.size * flat,
+		facing: fromView(camera, [0, 0, 1]),
+		pitch: 0.3 + 0.6 * Math.atan2(ahead[1], Math.hypot(ahead[0], ahead[2])),
+		yaw: Math.atan2(-ahead[0], ahead[2]),
 		roll: (route() - 0.5) * 0.3,
-		opacity: fadeIn(away, 0.12),
+		behind: null,
 	};
 }
 
 /**
- * Where the rest of the system's activity shows in this frame, in the order of `plan.others`; null
- * for what is out of sight. Measured as in `passage`, and gone in the tunnel as everything is.
+ * Where the rest of the system's activity shows in this moment, in the order of `plan.others`; null
+ * for what is out of sight, and gone in the tunnel as everything is.
  */
 export function othersInView(
 	plan: Traffic,
 	frame: SpaceFrame,
-	aspect: number,
-): (OtherPose | null)[] {
-	const { age, arrival, leaving, tunnel } = frame;
-	if (tunnel > 0 || arrival <= 0 || leaving >= 1)
-		return plan.others.map(() => null);
-	const outward = 1 + 1.15 * leaving * leaving;
-	const grows = arrival * (1 + 0.36 * leaving);
-	const elapsed = Math.max(
-		0,
-		age - (frame.jumps ? frame.through + jump.arrive : 0),
-	);
-	const placed = [0, 0, 0, 0];
-	return plan.others.map((other): OtherPose | null => {
-		let pose: OtherPose | null;
+): (Pose | null)[] {
+	const { camera, layout } = plan;
+	if (hidden(frame)) return plan.others.map(() => null);
+	const { age } = frame;
+	const elapsed = coasting(frame);
+	return plan.others.map((other): Pose | null => {
+		let pose: Pose | null;
 		if (other.motion === "lane") {
-			pose = onLane(other, elapsed, aspect);
-			if (pose) {
-				pose.x *= outward;
-				pose.y *= outward;
-				pose.span *= grows;
-			}
+			pose = onLane(other, elapsed, camera);
+			if (pose) pose.at = minus(pose.at, [0, 0, laneDepth * 2 * rushed(frame)]);
 		} else if (other.motion === "distant") {
-			const profile = other.kind === "Gate" ? null : approaches[other.kind];
-			const time = profile ? profile.depth / profile.speed : 360;
-			const remaining = other.distance - elapsed / time;
-			if (remaining <= 0) return null;
-			const approach = other.distance / remaining;
 			const drift = Math.sin(other.phase + age * 0.049);
 			const [pitch, yaw, roll] = angles[other.kind];
+			const { at, facing } = approach(
+				other.kind,
+				other.x,
+				other.y,
+				other.distance,
+				frame,
+				camera,
+			);
 			pose = {
-				x: other.x * aspect * approach * outward,
-				y: other.y * approach * outward,
-				z: -2 - 0.3 * other.distance,
-				span:
-					(grows / remaining) *
-					(profile
-						? Math.min(
-								0.176 * aspect,
-								profile.length / (2 * halfView * profile.depth),
-							)
-						: Math.min(0.1275 * aspect, 0.18)),
+				at,
+				facing,
+				half: approaches[other.kind].half,
 				pitch: pitch + 0.045 * drift,
 				yaw:
 					-other.side * yaw +
 					(other.kind === "Station" ? age * 0.028 : 0.11 * drift),
 				roll: other.side * roll + other.bank,
-				opacity: 1,
+				behind: null,
 			};
 		} else {
-			// The world's own place in this frame: the station keeps to it through the whole stay.
-			const [x, y, radius, shows] = place(other.world, frame, aspect, placed);
+			const from = eye(layout, frame);
+			const body = layout.worlds[other.world]!;
+			const disc = shown(camera, body, from);
+			if (!disc) return null;
 			const turn = other.angle + other.rate * age;
-			const along = Math.cos(turn) * other.reach * radius!;
-			const over = Math.sin(turn) * other.reach * radius! * other.flat;
-			const c = Math.cos(other.tilt);
-			const s = Math.sin(other.tilt);
-			const across = along * c - over * s;
-			const up = along * s + over * c;
-			// The far half of the orbit passes behind the world.
-			const behind =
-				Math.sin(turn) > 0
-					? Math.min(
-							1,
-							Math.max(0, (Math.hypot(across, up) / radius! - 1) * 25),
-						)
-					: 1;
+			const way = minus(onOrbit(other, body, camera, turn), from);
+			const distance = Math.hypot(...way);
+			const nearer = shell / distance;
 			const [pitch, yaw, roll] = angles[other.kind];
 			pose = {
-				x: x! + across,
-				y: y! + up,
-				z: -6,
-				span: other.size * radius!,
+				at: times(way, nearer),
+				half: other.size * body.radius * nearer,
+				facing: body.at,
 				pitch,
 				yaw: other.kind === "Station" ? age * 0.028 : yaw - turn,
 				roll: roll + other.bank,
-				opacity: shows! * behind,
+				// On the far half of its orbit the world hides what is behind its disc.
+				behind: distance > Math.hypot(...minus(body.at, from)) ? disc : null,
 			};
 		}
-		if (!pose) return null;
-		pose.opacity *= besideFigure(pose.x, pose.span, aspect);
-		// Off the area altogether, or too small to be seen.
-		if (Math.abs(pose.x) - 1.4 * pose.span > aspect) return null;
-		if (Math.abs(pose.y) - 1.4 * pose.span > 1) return null;
-		return pose.opacity > 0 ? pose : null;
+		if (!pose || !inView(camera, pose)) return null;
+		// Whole behind the world's disc: nothing of it to draw.
+		if (pose.behind) {
+			const spot = spotOf(camera, pose)!;
+			const { x, y, r } = pose.behind;
+			if (Math.hypot(spot.x - x, spot.y - y) + spot.span < r) return null;
+		}
+		return pose;
 	});
 }

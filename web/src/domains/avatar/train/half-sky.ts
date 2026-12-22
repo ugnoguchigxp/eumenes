@@ -10,6 +10,7 @@ import {
 	WebGLRenderTarget,
 	type WebGLRenderer,
 } from "three";
+import { createSkyClouds, type SkyView } from "../clouds/sky";
 
 const displayVertex = /* glsl */ `
 void main() {
@@ -27,14 +28,17 @@ void main() {
 
 /**
  * The sky (shared with the walk), worked out at half the picture's width and height and drawn
- * from that: its clouds, its glow and the far ridges are soft, and the sky is the costliest pass.
- * `material` draws it over a quad covering the picture. `mesh` goes into the scene; `render`
- * comes before each picture, once the sky's values are set.
+ * from that: its glow and the far ridges are soft. Its clouds are the flight's (../clouds), drawn
+ * first, smaller still. `material` draws the sky over a quad covering the picture, the clouds in
+ * its `uClouds`. `mesh` goes into the scene; `render` comes before each picture, once the sky's
+ * values are set.
  */
 export function createHalfSky(
 	renderer: WebGLRenderer,
 	material: ShaderMaterial,
 ) {
+	const clouds = createSkyClouds(renderer);
+	material.uniforms.uClouds = { value: clouds.texture };
 	material.depthTest = false;
 	material.depthWrite = false;
 	const target = new WebGLRenderTarget(1, 1, {
@@ -71,8 +75,9 @@ export function createHalfSky(
 	};
 	return {
 		mesh,
-		render() {
+		render(view: SkyView) {
 			renderer.getDrawingBufferSize(drawing);
+			clouds.render(view, drawing.x, drawing.y);
 			const w = Math.max(1, Math.ceil(drawing.x / 2));
 			const h = Math.max(1, Math.ceil(drawing.y / 2));
 			if (target.width !== w || target.height !== h) target.setSize(w, h);
@@ -82,6 +87,7 @@ export function createHalfSky(
 			renderer.setRenderTarget(previous);
 		},
 		dispose() {
+			clouds.dispose();
 			target.dispose();
 			quad.dispose();
 			material.dispose();

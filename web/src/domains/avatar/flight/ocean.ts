@@ -30,10 +30,24 @@ export type Cascade = {
 	reach: number;
 	/** How strongly its waves show in the sea's light: the short ones less, so the sea does not look all ripples. */
 	lit: number;
+	/**
+	 * How far the waves must have drawn the surface together to break (its Jacobian below this)
+	 * and leave foam. At the spectrum's own height it hardly ever goes below 0.6, or 0.7 for the
+	 * short waves: these are where about one point in ten breaks.
+	 */
+	breaks: number;
 };
 
 export const cascades: readonly Cascade[] = [
-	{ size: TILE / 16, turn: [1, 0, 1], from: 1e9, to: 4.5, reach: 1800, lit: 1 },
+	{
+		size: TILE / 16,
+		turn: [1, 0, 1],
+		from: 1e9,
+		to: 4.5,
+		reach: 1800,
+		lit: 1,
+		breaks: 0.8,
+	},
 	{
 		size: TILE / 60,
 		turn: [3, 4, 5],
@@ -41,8 +55,16 @@ export const cascades: readonly Cascade[] = [
 		to: 1.1,
 		reach: 500,
 		lit: 0.5,
+		breaks: 0.85,
 	},
 ];
+
+/**
+ * The foam the breaking waves leave: how fast it gathers (a second, for each 1 the surface is
+ * drawn together past breaking), and the seconds in which it thins to a third. So about one point
+ * in a hundred of the sea holds 1.3, one in ten 0.7, half of it under 0.25.
+ */
+export const seaFoam = { gathers: 7, lasts: 6.5 };
 
 /**
  * The mean square slope (along both axes) of the wind's waves from `from` down to `to` metres

@@ -3,6 +3,7 @@ import { cloudLayers } from "./cloud-layers";
 import type { FlightCountry } from "./environment";
 import { groundGlsl, noiseGlsl } from "./heights";
 import { iceSurfaceGlsl } from "./ice";
+import { ISLES_HIGH } from "./isles";
 import { bendGlsl, surfaceGlsl } from "./surfaces";
 
 /**
@@ -37,7 +38,7 @@ precision highp sampler2DArray;
 const ceiling: Record<FlightCountry, number> = {
 	clouds: 3000,
 	glacier: 3600,
-	ocean: 320,
+	ocean: ISLES_HIGH,
 	desert: 230,
 };
 

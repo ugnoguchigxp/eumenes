@@ -7,7 +7,7 @@ import { evidencePath } from "./evidence";
 
 const fixture = useAvatarFixture();
 const folder = "avatar-space-cockpit-2026-12-20/";
-const noControls = ".avatar-view-controls {visibility:hidden !important}";
+const noControls = ".avatar-menus {visibility:hidden !important}";
 
 async function foreground(picture: Buffer) {
 	const {
@@ -104,12 +104,13 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 		const panel = page.getByText("モデルの表示調整");
 		await expect(stage).toHaveAttribute("data-avatar-state", "ready");
 		expect(requests).toEqual(["/avatars/maid.glb"]);
-		await panel.click();
+		const menu = page.getByText("背景テーマ");
+		await menu.click();
 		await page
 			.getByRole("group", { name: "背景テーマ" })
 			.getByRole("button", { name: "宇宙旅行", exact: true })
 			.click();
-		await panel.click();
+		await menu.click();
 		await expect(stage.locator("canvas")).toHaveCount(3);
 		await expect
 			.poll(() => requests.filter((p) => p.endsWith("cockpit.glb")).length)

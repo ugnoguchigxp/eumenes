@@ -4,7 +4,9 @@ import { expect, test, vi } from "vitest";
 import { parseEmbeddedGlb } from "../../../components/domains/glb-scene";
 import { flightRig, maidInstance } from "../glb/flight-rig";
 import { createFlightStage } from "../glb/flight-stage";
-import { flightCameras, projectionFrame } from "../glb/flight-view";
+import { PROJECTOR, SEAT_TARGET, solveBridge } from "../bridge";
+import { projectionFrame } from "../glb/flight-view";
+import { project } from "../space/camera";
 import { createGlbMotion } from "../glb/motion";
 import { createVoyage, jump } from "../space/voyage";
 
@@ -251,15 +253,19 @@ test.each([
 	const frame = projectionFrame({ x: x!, y: 0, zoom: 1 }, w! / h!, figure);
 	const horizontal = 0.5 - frame.x / frame.width,
 		feet = 0.5 + frame.y / frame.height;
-	const origin = new Vector3(0, 0.12, 0);
-	const cameras = flightCameras();
-	cameras.place(w!, h!, horizontal, feet, frame.height, origin);
-	cameras.projector.updateMatrixWorld();
-	cameras.pilot.updateMatrixWorld();
-	const light = origin.clone().project(cameras.projector);
-	expect((light.x + 1) / 2).toBeCloseTo(horizontal, 5);
+	const { camera, eye, seat, pad } = solveBridge({
+		width: w!,
+		height: h!,
+		horizontal,
+		feet,
+		span: frame.height,
+	});
+	const shown = (at: { x: number; z: number }, height: number) =>
+		project(camera, [at.x, height - eye, at.z])!;
+	const light = shown(pad!, (PROJECTOR.light / PROJECTOR.radius) * pad!.radius);
+	expect((light.x / camera.aspect + 1) / 2).toBeCloseTo(horizontal, 5);
 	expect((1 - light.y) / 2).toBeCloseTo(feet, 5);
-	const seat = new Vector3(0, 1.062, 0.125).project(cameras.pilot);
-	expect(seat.y).toBeLessThan(-0.6);
-	expect(seat.x * light.x).toBeLessThan(0);
+	const pilot = shown(seat, SEAT_TARGET.height);
+	expect(pilot.y).toBeLessThan(-0.6);
+	expect(pilot.x * light.x).toBeLessThan(0);
 });

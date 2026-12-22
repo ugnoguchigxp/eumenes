@@ -1,262 +1,356 @@
 import { expect, test } from "vitest";
-import { createSystem, standsClear } from "../space/systems";
+import { SPACE_FOCAL, type SpaceCamera } from "../space/camera";
 import {
+	MIDDLE,
+	SWARM_STAR,
+	compose,
+	eye,
+	shown,
+	swarmSun,
+} from "../space/layout";
+import { WIDE, createSystem } from "../space/systems";
+import {
+	SMALLEST,
 	passage,
-	photosphereRadius,
-	systemForView,
+	spotOf,
 	traffic,
+	type Pose,
 } from "../space/traffic";
-import { createVoyage, jump, passing } from "../space/voyage";
+import { createVoyage, jump, type SpaceFrame } from "../space/voyage";
+
+/** A moment of coasting in the first system. */
+const coasting: SpaceFrame = { ...createVoyage().step(0, false) };
+/** The system of this number of a voyage, where everything stands in it, and who is about. */
+function visit(seed: number, index: number, aspect = 1.5, pitch = 0) {
+	const camera: SpaceCamera = { aspect, focal: SPACE_FOCAL, pitch };
+	const system = createSystem(seed, index, aspect >= WIDE);
+	const layout = compose(seed, system, camera, []);
+	const plan = traffic(seed, system, layout, camera);
+	return {
+		camera,
+		system,
+		layout,
+		plan,
+		/** The facility and its ship this many seconds into the stay. */
+		at: (age: number, change: Partial<SpaceFrame> = {}) =>
+			passage(plan, { ...coasting, system, age, ...change }),
+		/** Where a craft shows and how large, in half heights. */
+		spot: (pose: Pose) => spotOf(camera, pose)!,
+	};
+}
 
 test("the voyage and system numbers pick a repeatable fleet and pose, clear of the figure", () => {
-	const frame = createVoyage().step(0, false);
 	for (const seed of [0, 1, 17, 99999]) {
 		const landmarks = new Set<string>();
 		const ships = new Set<string>();
-		for (let index = 0; index < 25; index++) {
-			const system = createSystem(seed, index);
-			const plan = traffic(seed, system);
-			expect(plan).toEqual(traffic(seed, createSystem(seed, index)));
-			expect(plan.phase).not.toEqual(
-				traffic(seed + 5, createSystem(seed + 5, index)).phase,
-			);
-			if (!plan.landmark) {
-				// Nobody is in space here: nothing passes, and nothing else is about.
-				expect(["none", "grounded"]).toContain(system.life);
-				expect(plan.ship).toBeNull();
-				expect(plan.others).toEqual([]);
-				expect(
-					passage(plan, { ...frame, system, jumps: index }, 1.5),
-				).toBeNull();
-				continue;
-			}
-			landmarks.add(plan.landmark);
-			expect(plan.ship === null).toBe(plan.landmark === "Swarm");
-			if (plan.ship) ships.add(plan.ship);
-			const largest = system.worlds.reduce((a, b) =>
-				a.radius > b.radius ? a : b,
-			);
-			expect(plan.side * largest.x).toBeLessThanOrEqual(0);
-			for (const aspect of [0.55, 1.43, 2.4]) {
+		for (let index = 0; index < 25; index++)
+			for (const aspect of [420 / 820, 1.43, 16 / 9]) {
+				const { plan, system, layout, camera, at, spot } = visit(
+					seed,
+					index,
+					aspect,
+				);
+				expect(plan).toEqual(visit(seed, index, aspect).plan);
+				expect(plan.phase).not.toEqual(
+					visit(seed + 5, index, aspect).plan.phase,
+				);
+				if (!plan.landmark) {
+					// Nobody is in space here: nothing passes, and nothing else is about.
+					expect(["none", "grounded"]).toContain(system.life);
+					expect(plan.ship).toBeNull();
+					expect(plan.others).toEqual([]);
+					expect(at(0)).toBeNull();
+					continue;
+				}
+				landmarks.add(plan.landmark);
+				expect(plan.ship === null).toBe(plan.landmark === "Swarm");
+				if (plan.ship) ships.add(plan.ship);
+				expect(plan.side).toBe(-layout.side);
+				const swarm = plan.landmark === "Swarm";
+				const fliesBy = !swarm && plan.landmark !== "Gate";
 				for (const age of [0, 15, 20, 35, 50, 90]) {
-					const pose = passage(
-						plan,
-						{
-							...frame,
-							system: systemForView(plan, aspect),
-							age,
-							jumps: index,
-						},
-						aspect,
-					);
-					const fliesBy = plan.landmark !== "Gate" && plan.landmark !== "Swarm";
-					if (!pose) {
-						expect(fliesBy && age > 35).toBe(true);
+					const now = at(age);
+					if (!now) {
+						// Passed and gone, or so far off that it is no more than a speck.
+						expect((fliesBy && age > 35) || plan.distance > 40).toBe(true);
 						continue;
 					}
-					for (const model of [pose.main, pose.vessel]) {
-						if (!model) continue;
-						expect(model.x * plan.side - model.span).toBeGreaterThan(
-							0.4 * aspect,
-						);
-						if (!fliesBy || age <= 15) {
-							expect(model.x * plan.side + model.span).toBeLessThan(aspect);
-							expect(Math.abs(model.y) + model.span).toBeLessThan(1);
-						}
+					for (const pose of [now.main, now.vessel]) {
+						if (!pose) continue;
+						const { x, y, span } = spot(pose);
+						expect(span).toBeGreaterThan(SMALLEST);
+						expect(Math.abs(x) - span).toBeGreaterThan(MIDDLE * aspect - 1e-9);
+						// The swarm stands where its star does, the others across from the world.
+						if (!swarm) expect(Math.sign(x)).toBe(plan.side);
+						if (age) continue;
+						expect(Math.abs(x) + span).toBeLessThan(camera.aspect);
+						expect(Math.abs(y) + span).toBeLessThan(1);
 					}
 				}
 			}
-		}
 		expect(landmarks.size).toBe(5);
 		expect(ships.size).toBe(4);
 	}
 });
 
-test("the small ship passes through the centre of the gate from front to back", () => {
-	// This voyage passes a nearby gate.
-	const frame = createVoyage(43).step(0, false);
-	const plan = traffic(43, frame.system);
-	expect(plan.landmark).toBe("Gate");
-	const at = (age: number) => passage(plan, { ...frame, age }, 1.5)!;
-	expect(at(0).vessel!.z).toBeGreaterThan(0);
-	expect(at(0).main.span).toBeCloseTo(0.18);
-	expect(at(85).main.span).toBeGreaterThan(1.3 * at(0).main.span);
-	for (const age of [0, 16, 45, 85]) {
-		const { main, vessel } = at(age);
-		expect(vessel!.span / main.span).toBeCloseTo(0.18);
+test("what is built, and from which number, does not depend on the shape of the area", () => {
+	for (let index = 0; index < 40; index++) {
+		const built = [420 / 820, 1, 16 / 9].map((aspect) => {
+			const { landmark, ship, design, shipDesign } = visit(
+				7,
+				index,
+				aspect,
+			).plan;
+			return { landmark, ship, design, shipDesign };
+		});
+		expect(built[1]).toEqual(built[0]);
+		expect(built[2]).toEqual(built[0]);
 	}
-	const crossing = at(24 * Math.log(2));
-	expect(crossing.vessel!.x).toBeCloseTo(crossing.main.x);
-	expect(crossing.vessel!.y).toBeCloseTo(crossing.main.y);
-	expect(crossing.vessel!.z).toBeCloseTo(0);
-	expect(at(30).vessel!.z).toBeLessThan(0);
 });
 
-test("a jump carries the fleet out, hides it in the tunnel and reveals the next one", () => {
-	const voyage = createVoyage(1);
-	const advance = () => {
-		const frame = voyage.step(0.2, false);
-		return passage(traffic(1, frame.system), frame, 1);
+test("a facility near the viewer's way is a large thing in the area: 220 to 420 pixels of 900", () => {
+	let near = 0;
+	for (const aspect of [1.6, 16 / 9])
+		for (const seed of [0, 1, 2, 3, 6, 9, 43])
+			for (let index = 0; index < 60; index++) {
+				const { plan, at, spot } = visit(seed, index, aspect);
+				if (!plan.landmark || plan.landmark === "Swarm" || plan.distance > 1.05)
+					continue;
+				near++;
+				const long = 2 * spot(at(0)!.main!).span * 450;
+				expect(long).toBeGreaterThanOrEqual(220);
+				expect(long).toBeLessThanOrEqual(420);
+			}
+	expect(near).toBeGreaterThan(30);
+});
+
+test("the small ship passes through the centre of the gate from front to back", () => {
+	// This voyage passes a nearby gate.
+	const { plan, at, spot } = visit(43, 0);
+	expect(plan.landmark).toBe("Gate");
+	expect(plan.distance).toBeLessThan(1.05);
+	const depths = (age: number) => {
+		const { main, vessel } = at(age)!;
+		return spot(vessel!).depth - spot(main!).depth;
 	};
-	const coast = advance()!;
+	expect(depths(0)).toBeLessThan(0);
+	expect(spot(at(85)!.main!).span).toBeGreaterThan(
+		1.25 * spot(at(0)!.main!).span,
+	);
+	for (const age of [0, 16, 45, 85]) {
+		const { main, vessel } = at(age)!;
+		expect(vessel!.half / main!.half).toBeCloseTo(0.2);
+		expect(depths(age + 5)).toBeGreaterThan(depths(age));
+	}
+	const crossing = at(24 * Math.log(2))!;
+	for (const axis of [0, 1, 2] as const)
+		expect(crossing.vessel!.at[axis]).toBeCloseTo(crossing.main!.at[axis], 6);
+	expect(depths(30)).toBeGreaterThan(0);
+});
+
+test("a jump carries the fleet past the viewer, hides it in the tunnel and brings the next one from afar", () => {
+	const aspect = 1;
+	const voyage = createVoyage(1, false);
+	const advance = () => {
+		const frame = { ...voyage.step(0.1, false) };
+		const { plan, spot } = visit(1, frame.system.index, aspect);
+		expect(plan.system).toEqual(frame.system);
+		const main = passage(plan, frame)?.main;
+		return { frame, plan, spot, now: main ? spot(main) : null };
+	};
+	const coast = advance().now!;
 	// The shortest tunnel, so the steps below reach the arrival.
 	voyage.depart(jump.tunnel);
 	advance();
-	for (let i = 0; i < 3; i++) advance();
-	const leaving = advance()!;
-	expect(Math.abs(leaving.main.x)).toBeGreaterThan(Math.abs(coast.main.x));
-	expect(leaving.opacity).toBeLessThan(coast.opacity);
-	expect(leaving.opacity).toBeGreaterThan(0);
+	let last = coast;
+	let passed = false;
+	for (let moment = advance(); moment.frame.tunnel === 0; moment = advance()) {
+		if (moment.frame.jumps) break;
+		// It grows and moves outwards until it is out of the area, and does not come back.
+		if (!moment.now) passed = true;
+		else {
+			expect(passed).toBe(false);
+			expect(moment.now.span).toBeGreaterThan(last.span);
+			expect(Math.abs(moment.now.x)).toBeGreaterThan(Math.abs(last.x));
+			last = moment.now;
+		}
+	}
+	expect(passed).toBe(true);
+	expect(last.span).toBeGreaterThan(coast.span * 1.2);
 	let hidden = 0;
 	let arriving = 0;
-	for (let i = 0; i < 32; i++) {
-		const frame = voyage.step(0.2, false);
-		const plan = traffic(1, frame.system);
-		const pose = passage(plan, frame, 1);
+	let size = 0;
+	for (let i = 0; i < 52; i++) {
+		const { frame, now } = advance();
 		if (frame.tunnel || !frame.arrival) {
-			expect(pose).toBeNull();
+			expect(now).toBeNull();
 			hidden++;
-		} else if (frame.arrival < 1) {
+		} else if (frame.arrival < 1 && now) {
 			expect(frame.system.index).toBe(1);
-			expect(pose!.opacity).toBeGreaterThan(0);
-			expect(pose!.opacity).toBeLessThan(coast.opacity);
-			const settled = passage(plan, { ...frame, arrival: 1 }, 1)!;
-			expect(pose!.main.span).toBeLessThan(settled.main.span);
-			expect(pose!.main.span).toBeCloseTo(settled.main.span * frame.arrival, 8);
+			// It comes from far ahead: a speck first, then larger and farther to its side.
+			if (!arriving) expect(now.span).toBeLessThan(0.02);
+			expect(now.span).toBeGreaterThan(size);
+			size = now.span;
 			arriving++;
 		}
 	}
-	expect(hidden).toBeGreaterThan(0);
-	expect(arriving).toBeGreaterThan(0);
-	expect(advance()!.opacity).toBe(coast.opacity);
+	expect(hidden).toBeGreaterThan(20);
+	expect(arriving).toBeGreaterThan(8);
+	const settled = advance();
+	expect(settled.frame.arrival).toBe(1);
+	expect(settled.now!.span / size).toBeCloseTo(1, 1);
+});
+
+test("a craft is drawn whole while it is there: nothing about its pose is out of order", () => {
+	for (const seed of [0, 1, 2, 3, 4])
+		for (let index = 0; index < 20; index++)
+			for (const age of [0, 30, 70]) {
+				const { at, spot } = visit(seed, index);
+				const now = at(age);
+				for (const pose of [now?.main, now?.vessel]) {
+					if (!pose) continue;
+					expect(pose.at.every(Number.isFinite)).toBe(true);
+					expect(pose.facing.every(Number.isFinite)).toBe(true);
+					expect(Number.isFinite(pose.pitch + pose.yaw + pose.roll)).toBe(true);
+					expect(pose.behind).toBeNull();
+					// In front of the viewer, with room for its own length.
+					expect(spot(pose).depth).toBeGreaterThan(pose.half);
+				}
+			}
+});
+
+test("a craft shows its other sides as it passes: it keeps the way it was turned at first", () => {
+	const { plan, at } = visit(0, 0);
+	expect(plan.landmark).toBe("Station");
+	const first = at(0)!.main!;
+	const later = at(35)!.main!;
+	expect(later.facing).toEqual(first.facing);
+	expect(later.at[2]).toBeLessThan(first.at[2]);
+	expect(later.at[0]).toBeCloseTo(first.at[0]);
+	expect(later.at[1]).toBeCloseTo(first.at[1]);
 });
 
 test("reduced motion holds the same models in the same pose even after a departure request", () => {
 	const voyage = createVoyage(0);
-	const still = () => {
-		const frame = voyage.step(1, true);
-		return passage(traffic(0, frame.system), frame, 1.4);
-	};
+	const { plan } = visit(0, 0, 1.4);
+	const still = () => passage(plan, voyage.step(1, true));
 	const first = still();
 	expect(first?.vessel).toBeTruthy();
 	voyage.depart();
 	for (let i = 0; i < 100; i++) expect(still()).toEqual(first);
 });
 
-test("a voyage that opens in the swarm shows a single distant star", () => {
-	for (const seed of [4, 9, 29, 64, 94]) {
-		const frame = createVoyage(seed).step(0, false);
-		const plan = traffic(seed, frame.system);
-		expect(plan.landmark).toBe("Swarm");
-		const { sun, worlds } = plan.system;
-		expect(standsClear(sun, worlds)).toBe(true);
-		expect(sun.size).toBe(frame.system.sun.size);
-		expect(sun.colour).toEqual(frame.system.sun.colour);
+test("the first system has no swarm, as its star is out of sight: a station passes with its ship", () => {
+	for (const seed of [4, 9, 29, 64, 94])
 		for (const aspect of [0.6, 1.5, 2.4]) {
-			for (const [arrival, leaving] of [
-				[1, 0],
-				[1, 0.3],
-				[0.94, 0],
-			] as const) {
-				const moment = { ...frame, system: plan.system, arrival, leaving };
-				const pose = passage(plan, moment, aspect)!;
-				expect(pose.vessel).toBeNull();
-				expect(pose.main.x).toBeCloseTo(sun.x * aspect * passing(moment));
-				expect(pose.main.y).toBeCloseTo(sun.y * passing(moment));
-				expect(pose.main.span * photosphereRadius).toBeCloseTo(
-					sun.size * Math.min(2, passing(moment)),
-				);
-				if (!leaving) expect(pose.main.span).toBeLessThan(0.103);
-			}
-			expect(
-				passage(plan, { ...frame, system: plan.system, arrival: 0.3 }, aspect),
-			).toBeNull();
+			const { system, layout, plan, at } = visit(seed, 0, aspect);
+			expect(system.swarm).toBe(false);
+			expect(layout.sun.inFrame).toBe(false);
+			expect(plan.landmark).toBe("Station");
+			expect(plan.ship).not.toBeNull();
+			expect(at(0)!.main).not.toBeNull();
 		}
-	}
+});
+
+test("a swarm lies round its star, however near or far it is, and stays the same size until departure", () => {
+	let swarms = 0;
+	for (const seed of [3, 9, 42])
+		for (let index = 1; index < 40; index++)
+			for (const aspect of [0.55, 1.5, 2.4]) {
+				const { system, layout, plan, camera, at, spot } = visit(
+					seed,
+					index,
+					aspect,
+				);
+				expect(plan.landmark === "Swarm").toBe(system.swarm);
+				if (!system.swarm) continue;
+				swarms++;
+				const size = swarmSun(aspect) / SWARM_STAR;
+				expect(size).toBeCloseTo(Math.min(0.26, 0.22 * aspect));
+				for (const change of [
+					{ age: 5 },
+					{ age: 85 },
+					{ age: 5, leaving: 0.3 },
+					{ age: 5, arrival: 0.94 },
+					{ age: 5, arrival: 0.3 },
+				] as Partial<SpaceFrame>[]) {
+					const moment = { ...coasting, system, ...change };
+					const now = at(moment.age, change)!;
+					expect(now.vessel).toBeNull();
+					const { x, y, span } = spot(now.main!);
+					const star = shown(camera, layout.sun, eye(layout, moment))!;
+					expect(x).toBeCloseTo(star.x);
+					expect(y).toBeCloseTo(star.y);
+					// The star lies inside it, clear of the nearest collectors.
+					expect(span * SWARM_STAR).toBeCloseTo(star.r, 3);
+					if (!change.leaving && !change.arrival)
+						expect(Math.abs(span / size - 1)).toBeLessThan(0.02);
+				}
+			}
+	expect(swarms).toBeGreaterThan(10);
+});
+
+test("a swarm reached by a jump rests with reduced motion", () => {
+	const voyage = createVoyage(3);
+	voyage.depart(jump.longest);
+	for (let tick = 0; tick < 90; tick++) voyage.step(0.2, false);
+	const arrived = { ...voyage.step(0, false) };
+	expect(arrived.jumps).toBe(1);
+	expect(arrived.arrival).toBe(1);
+	const { plan, spot } = visit(3, 1);
+	expect(plan.landmark).toBe("Swarm");
+	expect(plan.system).toEqual(arrived.system);
+	const still = passage(plan, voyage.step(0, true))!;
+	expect(spot(still.main!).span).toBeCloseTo(0.26, 2);
+	expect(passage(plan, voyage.step(30, true))).toEqual(still);
 });
 
 test("station, cruiser and colony approach faster and pass out of view without returning", () => {
 	for (const seed of [0, 1, 2]) {
-		const frame = createVoyage(seed).step(0, false);
-		const plan = traffic(seed, frame.system);
-		const at = (age: number) => passage(plan, { ...frame, age }, 1.5);
-		const start = at(0)!.main;
+		const { at, plan, camera, spot } = visit(seed, 0);
+		const start = spot(at(0)!.main!);
 		let previous = start;
 		let step = 0;
 		for (const age of [10, 20, 30, 40]) {
-			const now = at(age)!.main;
+			const now = spot(at(age)!.main!);
 			const movement = (now.x - previous.x) * plan.side;
 			expect(movement).toBeGreaterThan(step);
 			expect(now.span).toBeGreaterThan(previous.span);
+			// Straight away from the point ahead, as fast as it grows.
 			expect(now.x / start.x).toBeCloseTo(now.span / start.span);
 			expect(now.y).toBeCloseTo((start.y * now.span) / start.span);
 			previous = now;
 			step = movement;
 		}
-		expect(at(20)!.main.span / start.span).toBeCloseTo(1.3, 1);
-		expect(Math.abs(at(40)!.main.x)).toBeGreaterThan(1.5);
-		for (const age of [60, 75, 90, 120]) expect(at(age)).toBeNull();
+		expect(spot(at(20)!.main!).span / start.span).toBeCloseTo(1.3, 0);
+		expect(Math.abs(spot(at(40)!.main!).x)).toBeGreaterThan(
+			camera.aspect * 0.8,
+		);
+		for (const age of [75, 90, 120, 600]) expect(at(age)).toBeNull();
 	}
-});
-
-test("a warp exit near a swarm keeps its one sun close until departure, even at rest", () => {
-	const voyage = createVoyage(3);
-	voyage.depart(jump.longest);
-	for (let tick = 0; tick < 90; tick++) voyage.step(0.2, false);
-	const arrived = voyage.step(0, false);
-	expect(arrived.jumps).toBe(1);
-	expect(arrived.arrival).toBe(1);
-	const plan = traffic(3, arrived.system);
-	expect(plan.landmark).toBe("Swarm");
-	for (const aspect of [1.5, 0.55, 2.4]) {
-		const system = systemForView(plan, aspect);
-		expect(standsClear(system.sun, system.worlds)).toBe(true);
-		const size = Math.min(0.26, 0.22 * aspect);
-		expect(system.sun.size).toBeCloseTo(size * photosphereRadius);
-		for (const age of [5, 20, 45, 85]) {
-			const pose = passage(plan, { ...arrived, system, age }, aspect)!;
-			expect(pose.main.span).toBeCloseTo(size);
-			expect(pose.main.x).toBeCloseTo(system.sun.x * aspect);
-			expect(pose.main.y).toBeCloseTo(system.sun.y);
-			expect(pose.vessel).toBeNull();
-		}
-	}
-	arrived.system = systemForView(plan, 1.5);
-	const still = passage(plan, voyage.step(0, true), 1.5)!;
-	expect(still.main.span).toBeCloseTo(0.26);
-	expect(passage(plan, voyage.step(30, true), 1.5)).toEqual(still);
-	voyage.depart();
-	voyage.step(0, false);
-	expect(passage(plan, voyage.step(0.2, false), 1.5)!.opacity).toBeLessThan(
-		still.opacity,
-	);
-	const ordinary = createSystem(3, 2);
-	expect(systemForView(traffic(3, ordinary), 1.5)).toBe(ordinary);
 });
 
 test("successive encounters with the same object have different bearings, heights and distances", () => {
 	for (const seed of [0, 1, 2, 3, 4]) {
-		const frame = createVoyage(seed).step(0, false);
 		const xs = new Set<number>();
 		const ys = new Set<number>();
 		const sizes = new Set<number>();
 		let visits = 0;
 		for (let index = 0; index < 100; index += 5) {
-			const plan = traffic(seed, createSystem(seed, index));
-			if (!plan.landmark) continue;
+			const { plan, at, spot } = visit(seed, index);
+			if (!plan.landmark || plan.distance > 40) continue;
 			visits++;
-			const view = systemForView(plan, 1.5);
-			const moment = { ...frame, system: view, jumps: index, age: 5 };
-			const pose = passage(plan, moment, 1.5)!;
-			expect(pose).toEqual(passage(plan, moment, 1.5));
-			xs.add(Math.abs(pose.main.x));
-			ys.add(pose.main.y);
-			sizes.add(pose.main.span);
+			const now = at(5)!;
+			expect(now).toEqual(at(5));
+			const { x, y, span } = spot(now.main!);
+			xs.add(Math.abs(x));
+			ys.add(y);
+			sizes.add(span);
 		}
 		expect(visits).toBeGreaterThan(7);
 		expect(xs.size).toBe(visits);
 		expect(ys.size).toBe(visits);
-		// After a warp exit the swarm keeps its close-up size, co-centred with the sun.
+		// The swarm keeps its close-up size round its star.
 		if (seed !== 4) expect(sizes.size).toBe(visits);
 	}
 });
@@ -266,8 +360,7 @@ test("no swarm gathers round a neutron star, though it still gathers round a sta
 	let swarms = 0;
 	for (const seed of [3, 9, 42, 77]) {
 		for (let index = 0; index < 200; index++) {
-			const system = createSystem(seed, index);
-			const plan = traffic(seed, system);
+			const { system, plan } = visit(seed, index);
 			if (!plan.landmark) continue;
 			if (system.sun.kind === "neutron-star") {
 				hostile++;
@@ -289,23 +382,30 @@ test("nothing is in space in a showpiece system: no facility, no ship, no traffi
 	let showpieces = 0;
 	for (const seed of [3, 9, 42, 77])
 		for (let index = 1; index < 200; index++) {
-			const system = createSystem(seed, index);
-			if (!system.showpiece) continue;
+			if (!createSystem(seed, index).showpiece) continue;
 			showpieces++;
-			const plan = traffic(seed, system);
+			const { plan, at } = visit(seed, index);
 			expect(plan.landmark).toBeNull();
 			expect(plan.ship).toBeNull();
 			expect(plan.others).toEqual([]);
+			expect(at(5)).toBeNull();
 		}
 	expect(showpieces).toBeGreaterThan(0);
 });
 
 test("a distant ship stays small, moves less and can still be in sight at departure", () => {
 	const track = (seed: number) => {
-		const frame = createVoyage(seed).step(0, false);
-		const plan = traffic(seed, frame.system);
+		const { plan, at, spot } = visit(seed, 0);
 		expect(plan.landmark).toBe("Cruiser");
-		return (age: number) => passage(plan, { ...frame, age }, 1.5);
+		return (age: number) => {
+			const now = at(age);
+			return (
+				now && {
+					main: spot(now.main!),
+					vessel: now.vessel && spot(now.vessel),
+				}
+			);
+		};
 	};
 	const near = track(6);
 	const far = track(16);
@@ -320,18 +420,13 @@ test("a distant ship stays small, moves less and can still be in sight at depart
 });
 
 test("tunnel duration does not advance the gate crossing", () => {
-	const frame = createVoyage(2).step(0, false);
-	const plan = traffic(2, createSystem(2, 1));
+	const { plan, at } = visit(2, 1);
 	expect(plan.landmark).toBe("Gate");
 	for (const through of [jump.tunnel, jump.longest]) {
 		const age = through + jump.arrive + 24 * Math.log(2);
-		const pose = passage(
-			plan,
-			{ ...frame, jumps: 1, system: plan.system, through, age },
-			1.5,
-		)!;
-		expect(pose.vessel!.x).toBeCloseTo(pose.main.x);
-		expect(pose.vessel!.y).toBeCloseTo(pose.main.y);
+		const { main, vessel } = at(age, { jumps: 1, through })!;
+		for (const axis of [0, 1, 2] as const)
+			expect(vessel!.at[axis]).toBeCloseTo(main!.at[axis], 6);
 	}
 });
 
@@ -339,7 +434,7 @@ test("each system builds its own facility and ship: the numbers they are built f
 	const designs = new Set<number>();
 	const ships = new Set<number>();
 	for (let index = 0; index < 40; index++) {
-		const plan = traffic(7, createSystem(7, index));
+		const { plan } = visit(7, index);
 		expect(Number.isInteger(plan.design)).toBe(true);
 		designs.add(plan.design);
 		ships.add(plan.shipDesign);

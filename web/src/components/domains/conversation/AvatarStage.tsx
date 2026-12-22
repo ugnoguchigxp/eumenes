@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	readAssistantMouth,
 	type MouthArticulation,
@@ -31,6 +31,7 @@ import {
 	type AvatarCue,
 	type AvatarGait,
 	type AvatarThemeKind,
+	type Bridge,
 	type RibbonStrength,
 	type Ribbons,
 	type Space,
@@ -42,9 +43,10 @@ import {
 	type WalkChoice,
 } from "../../../domains/avatar";
 import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
+import { AvatarThemeControls } from "./AvatarThemeControls";
 import { AvatarViewControls } from "./AvatarViewControls";
-import { SceneryChoice, sceneryOf } from "./SceneryChoice";
-import { SnowGlobeControls, useSnowGlobeView } from "./SnowGlobeControls";
+import { sceneryOf } from "./SceneryChoice";
+import { SnowGlobePullBack, useSnowGlobeView } from "./SnowGlobeControls";
 import "./avatar-stage.css";
 
 /** The saved image and colour behind the model, with the operations that change them. */
@@ -127,6 +129,8 @@ type AvatarModel = {
 		vowels?: VowelMix,
 	): void;
 	setFlight?(frame: FlightFrame | undefined, redraw: () => void): void;
+	/** How the voyage's own ship lies under the figure; null for a figure without a cockpit. */
+	bridge?(view: AvatarView): Bridge | null;
 	setLab?(frame: LabFrame | undefined): void;
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
@@ -198,6 +202,7 @@ function keepScenery(
 	onLost: () => void,
 	lend: (light: ArrayLike<number> | null) => void,
 	walkAlong: (gait: AvatarGait | null) => void,
+	bridge: () => Bridge | null,
 	make: {
 		space: MakeLayer<Space>;
 		train: MakeLayer<Train>;
@@ -239,7 +244,7 @@ function keepScenery(
 	const layers = [space, train, submarine, walk, aiLab, flight, globe];
 	const paint =
 		(seconds: number, still: boolean) =>
-		(layer: Space | Train | Submarine | Walk | AiLab | Aerial) => {
+		(layer: Train | Submarine | Walk | AiLab | Aerial) => {
 			const moving = layer.render(seconds, still);
 			lend(layer.light);
 			return moving;
@@ -280,7 +285,12 @@ function keepScenery(
 					lend(layer.light ?? null);
 					return moving;
 				});
-			if (chosen === "space") return space.draw(paint(seconds, still));
+			if (chosen === "space")
+				return space.draw((layer) => {
+					const moving = layer.render(seconds, still, bridge());
+					lend(layer.light);
+					return moving;
+				});
 			if (chosen === "ai-lab")
 				return aiLab.draw((layer) => {
 					layer.environment(inputs.aiLab);
@@ -376,7 +386,30 @@ function usePickedColor(backdrop?: AvatarBackdrop) {
 		},
 		[],
 	);
-	return { background, setPicking };
+	return {
+		background,
+		pickColor: (color: AvatarBackground) => setPicking({ color }),
+		/** The image goes with the colour. */
+		resetBackground: () => {
+			setPicking(null);
+			backdrop?.onReset();
+		},
+	};
+}
+
+/** The model's view or what is behind it: one menu is open at a time, and none without controls. */
+function useStageMenu(available: boolean) {
+	const [menu, setMenu] = useState<"view" | "theme" | null>(null);
+	if (menu && !available) setMenu(null);
+	const openView = useCallback(
+		(open: boolean) => setMenu(open ? "view" : null),
+		[],
+	);
+	const openTheme = useCallback(
+		(open: boolean) => setMenu(open ? "theme" : null),
+		[],
+	);
+	return { menu, openView, openTheme };
 }
 
 /** Publish the latest theme inputs to the drawing loop without replacing the model. */
@@ -487,10 +520,7 @@ export function AvatarStage({
 	createFlightLayer = createAerial,
 }: AvatarStageProps) {
 	const host = useRef<HTMLDivElement>(null);
-	/** Theme controls make way for the view panel. */
-	const [adjusting, setAdjusting] = useState(false);
-	// The panel goes away with the stage's controls; closed or not, it no longer hides anything.
-	if (adjusting && !(interactive && active)) setAdjusting(false);
+	const { menu, openView, openTheme } = useStageMenu(interactive && active);
 	const [view, setView] = useState(() =>
 		readAvatarView(
 			kind,
@@ -498,7 +528,7 @@ export function AvatarStage({
 		),
 	);
 	const viewRef = useRef(view);
-	const { background, setPicking } = usePickedColor(backdrop);
+	const { background, pickColor, resetBackground } = usePickedColor(backdrop);
 	const redraw = useRef<(() => void) | undefined>(undefined);
 	const lightColor = useRef(background);
 	useEffect(() => {
@@ -509,9 +539,9 @@ export function AvatarStage({
 		theme,
 		cue,
 		phase,
-		interactive && active && !adjusting,
+		interactive && active && menu !== "view",
 	);
-	const { scenery, globe, globeInteractive } = inputs;
+	const { globe, globeInteractive } = inputs;
 	const latest = useRef(inputs);
 	// With reduced motion the loop rests between changes. Wake it for new controls or a cue.
 	const wake = useRef<(() => void) | undefined>(undefined);
@@ -554,7 +584,8 @@ export function AvatarStage({
 			unlit,
 		);
 		const walkAlong = (gait: AvatarGait | null) => model?.setGait?.(gait);
-		const scenes = keepScenery(element, woken, lend, walkAlong, {
+		const bridge = () => model?.bridge?.(viewRef.current) ?? null;
+		const scenes = keepScenery(element, woken, lend, walkAlong, bridge, {
 			space: createSpaceLayer,
 			train: createTrainLayer,
 			submarine: createSubmarineLayer,
@@ -742,26 +773,30 @@ export function AvatarStage({
 			</output>
 			<output className="avatar-loading">3Dモデルを読み込み中…</output>
 			{interactive && active && (
-				<AvatarViewControls
-					shaders={shaders}
-					view={view}
-					onChange={setView}
-					background={background}
-					onBackgroundChange={(color) => setPicking({ color })}
-					onBackgroundReset={() => {
-						setPicking(null);
-						backdrop?.onReset();
-					}}
-					backdrop={backdrop}
-					theme={theme}
-					onOpenChange={setAdjusting}
-				/>
+				<div className="avatar-menus">
+					<AvatarViewControls
+						open={menu === "view"}
+						onOpenChange={openView}
+						shaders={shaders}
+						view={view}
+						onChange={setView}
+						theme={theme}
+					/>
+					<AvatarThemeControls
+						open={menu === "theme"}
+						onOpenChange={openTheme}
+						theme={theme}
+						globe={globe}
+						onGlobeChange={changeGlobe}
+						background={background}
+						onBackgroundChange={pickColor}
+						onBackgroundReset={resetBackground}
+						backdrop={backdrop}
+					/>
+				</div>
 			)}
 			{globeInteractive && (
-				<SnowGlobeControls view={globe} onChange={changeGlobe} />
-			)}
-			{interactive && active && !adjusting && (
-				<SceneryChoice scenery={scenery} theme={theme} />
+				<SnowGlobePullBack view={globe} onChange={changeGlobe} />
 			)}
 		</div>
 	);

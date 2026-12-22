@@ -72,30 +72,28 @@ test("AI lab has its own environment, keeps rain, snow and fog outdoors and rele
 		await expect(stage).toHaveAttribute("data-avatar-state", "ready");
 		expect(requests).toEqual([]);
 		const choose = async (name: string) => {
-			const panel = page.getByText("モデルの表示調整");
-			await panel.click();
+			const menu = page.getByText("背景テーマ");
+			await menu.click();
 			const choice = page
 				.getByRole("group", { name: "背景テーマ" })
 				.getByRole("button", { name, exact: true });
 			await choice.click();
 			await expect(choice).toHaveAttribute("aria-pressed", "true");
-			await panel.click();
+			await menu.click();
 		};
 		await choose("AI研究室");
 		await expect(canvas).toHaveAttribute("width", "1280");
 		await expect(stage.locator("canvas")).toHaveCount(2);
-		const controls = page.getByRole("button", {
-			name: "AI研究室の時刻・季節・天候",
-		});
-		await controls.click();
+		const options = page.getByRole("group", { name: "AI研究室の設定" });
+		await page.getByText("背景テーマ").click();
+		await expect(options).toBeVisible();
 		await expect(page.getByRole("radiogroup")).toHaveCount(3);
 		const radio = (name: string) =>
 			page.getByRole("radio", { name, exact: true });
 		const capture = (name: string) =>
 			stage.screenshot({
 				path: evidencePath(`ai-lab/${name}.png`),
-				style:
-					".scenery-controls,.avatar-view-controls{visibility:hidden!important}",
+				style: ".avatar-menus{visibility:hidden!important}",
 			});
 		await radio("冬").check();
 		await radio("夜").check();
@@ -133,10 +131,12 @@ test("AI lab has its own environment, keeps rain, snow and fog outdoors and rele
 		await page.keyboard.press("Escape");
 		await choose("車窓");
 		await expect(canvas).toHaveCount(0);
-		await expect(controls).toHaveCount(0);
+		await page.getByText("背景テーマ").click();
+		await expect(options).toHaveCount(0);
+		await page.keyboard.press("Escape");
 		await choose("AI研究室");
 		await expect(canvas).toHaveAttribute("width", "1280");
-		await controls.click();
+		await page.getByText("背景テーマ").click();
 		await expect(radio("霧")).toBeChecked();
 		await page.getByRole("button", { name: "自動に戻す" }).click();
 		await expect(radio("晴れ")).toBeChecked();

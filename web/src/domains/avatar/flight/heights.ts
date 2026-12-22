@@ -2,6 +2,7 @@ import { rangeGlsl } from "../mountains";
 import type { FlightCountry } from "./environment";
 import { SEA_CHOP, oceanSampleGlsl } from "./ocean";
 import { iceShapeGlsl } from "./ice";
+import { isleGlsl } from "./isles";
 import { outcropGlsl, sandGlsl } from "./dunes";
 import { oasisGlsl } from "./oasis";
 import {
@@ -12,7 +13,6 @@ import {
 	ocean,
 	plans,
 	type MountainCountry,
-	type Octave,
 } from "./ground";
 
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
@@ -78,16 +78,6 @@ float keep(int m, float spacing) {
 	return smoothstep(3.0, 6.0, TILE / float(m) / spacing);
 }
 `;
-
-/** Plain octaves summed into `name`, each left out once too fine for the grid. */
-function plain(name: string, octaves: Octave[], kept = true) {
-	return octaves
-		.map(
-			(o) =>
-				`${name} += ${f(o.a)} * ${kept ? `keep(${o.m}, sEff) * ` : ""}noised(q, ${o.m});`,
-		)
-		.join("\n\t");
-}
 
 /**
  * The mountains with the flat land at their feet: `vec4 landAt(p, dx, dy)`, read as finely as the
@@ -186,34 +176,25 @@ uniform float uTime;
 ${swellGlsl("swellOf", (l) => `smoothstep(3.0, 6.0, ${l} / size)`)}
 ${seaStateGlsl}
 ${oceanSampleGlsl}
-float islandOf(vec2 q, float sEff, out vec2 slope) {
-	vec3 e = vec3(0.0);
-	${plain("e", ocean.island)}
-	slope = e.yz;
-	return e.x - ${f(ocean.shore)};
-}
-/**
- * The swell and the wind's sea on it, or an island above them. mark.x: the island's height in
- * noise units, below 0 under water; mark.zw: how far the waves have shifted this point of the
- * sea sideways (metres).
- */
+${isleGlsl}
 /** How much of the sea's waves show here: set for each point of the grid by its distance. */
 float seaNear = 1.0;
+/**
+ * The swell and the wind's sea on it, or an island above them. mark.x: how far the island stands
+ * over the sea, or the bottom lies under it (below 0), metres; mark.zw: how far the waves have
+ * shifted this point of the sea sideways (metres).
+ */
 vec3 ground(vec2 p, float sEff, out vec4 mark) {
-	vec2 slope;
-	float e = islandOf(p, sEff, slope);
-	vec3 land = vec3(e, slope) * ${f(ocean.rise)};
+	vec3 land = isleAt(p, vec2(sEff, 0.0), vec2(0.0, sEff), sEff, true).xyz;
 	vec3 sea = swellOf(p, sEff) * seaNear;
-	vec3 shift = seaNear > 0.0 ? seaShift(p, sEff, seaAmount(seaState(p), -e * ${f(ocean.fall)}) * seaNear) : vec3(0.0);
+	vec3 shift = seaNear > 0.0 ? seaShift(p, sEff, seaAmount(seaState(p), -land.x) * seaNear) : vec3(0.0);
 	sea.x += shift.y;
 	bool dry = land.x > sea.x;
-	mark = vec4(e, 0.0, dry ? vec2(0.0) : shift.xz * ${f(SEA_CHOP)});
+	mark = vec4(land.x, 0.0, dry ? vec2(0.0) : shift.xz * ${f(SEA_CHOP)});
 	return dry ? land : sea;
 }
 float coarse(vec2 q) {
-	vec3 e = vec3(0.0);
-	${plain("e", ocean.island.slice(0, 4), false)}
-	return max(0.0, (e.x - ${f(ocean.shore)}) * ${f(ocean.rise)});
+	return max(0.0, isleAt(q, vec2(16.0, 0.0), vec2(0.0, 16.0), 1.0, false).x);
 }
 `;
 

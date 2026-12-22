@@ -320,5 +320,9 @@ void main() {
 	// Seen from space a city is a grey smudge, its streets and roofs too small to tell apart.
 	float grey = dot(colour, vec3(0.3, 0.45, 0.25));
 	colour = mix(colour, vec3(grey * 0.62 + 0.07), built * 0.75);
-	gl_FragColor = vec4(clamp(colour, 0.0, 1.0), clamp(extra, 0.0, 1.0));
+	// The picture holds heights in 256 steps: strewn a little, they never show as contour lines.
+	vec3 lot = fract(gl_FragCoord.xyx * 0.1031);
+	lot += dot(lot, lot.yzx + 33.33);
+	float strewn = fract((lot.x + lot.y) * lot.z) - 0.5;
+	gl_FragColor = vec4(clamp(colour, 0.0, 1.0), clamp(extra + strewn / 255.0, 0.0, 1.0));
 }`;

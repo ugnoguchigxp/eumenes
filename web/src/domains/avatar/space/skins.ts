@@ -1,5 +1,23 @@
-import { build } from "../backdrop-gl";
-import { skinFragment, skinVertex } from "./shaders";
+import {
+	ClampToEdgeWrapping,
+	LinearFilter,
+	LinearMipmapLinearFilter,
+	Mesh,
+	NoBlending,
+	RGBAFormat,
+	RawShaderMaterial,
+	RepeatWrapping,
+	Scene,
+	UnsignedByteType,
+	Vector2,
+	Vector3,
+	Vector4,
+	WebGLRenderTarget,
+	type BufferGeometry,
+	type Camera,
+	type WebGLRenderer,
+} from "three";
+import { skinFragment, skinVertex } from "./skin-shader";
 import {
 	WORLD_COUNT,
 	worldKinds,
@@ -7,10 +25,10 @@ import {
 	type World,
 } from "./systems";
 
-/** A world's surface is painted in this many strips, one a frame, so no frame waits long for it. */
-const SKIN_STRIPS = 8;
+/** This many places of a picture are painted a frame, so that no frame waits long for it. */
+const STRIP = 262144;
 /** The painted picture is at least and at most this wide; it is half as high. */
-const skinWidths = [256, 2048] as const;
+const skinWidths = [256, 4096] as const;
 /** An area lower than this has not been laid out yet: nothing is painted for it. */
 const lowestArea = 16;
 /** Worlds whose pictures were finished in plain view come in over this many frames. */
@@ -21,235 +39,170 @@ const fadeFrames = 10;
  * the same size.
  */
 export type Skin = {
-	texture: WebGLTexture;
-	lamps: WebGLTexture | null;
+	ground: WebGLRenderTarget;
+	lamps: WebGLRenderTarget | null;
 	width: number;
-	height: number;
 };
 
-/**
- * The painted surfaces of the worlds of one system: a picture for each, laid round its globe.
- * "corners" is the buffer of the four corners of the whole area.
- */
-export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
-	const painter = build(
-		gl,
-		skinVertex,
-		skinFragment,
-		["corner"],
-		[
-			"kind",
-			"paintA",
-			"paintB",
-			"paintC",
-			"paintD",
-			"shapeA",
-			"shapeB",
-			"shapeC",
-			"towns",
-		],
-	);
-	const easel = gl.createFramebuffer();
-	/** What a slot without a world reads: its shader never looks, but a sampler needs a texture. */
-	const blank = gl.createTexture();
-	gl.bindTexture(gl.TEXTURE_2D, blank);
-	gl.texImage2D(
-		gl.TEXTURE_2D,
-		0,
-		gl.RGBA,
-		1,
-		1,
-		0,
-		gl.RGBA,
-		gl.UNSIGNED_BYTE,
-		new Uint8Array(4),
-	);
+/** One empty picture, twice as wide as it is high, that can be painted into. */
+function canvas(width: number) {
+	return new WebGLRenderTarget(width, width / 2, {
+		type: UnsignedByteType,
+		format: RGBAFormat,
+		minFilter: LinearMipmapLinearFilter,
+		magFilter: LinearFilter,
+		// Round the world the picture meets itself; at the poles it ends.
+		wrapS: RepeatWrapping,
+		wrapT: ClampToEdgeWrapping,
+		anisotropy: 4,
+		// The coarser copies are made once, when the last strip is painted.
+		generateMipmaps: false,
+		depthBuffer: false,
+	});
+}
+
+/** An empty picture for one world, as fine as the world is large on the screen. */
+function stretch(world: World, shown: number, height: number): Skin {
+	// One step of the picture for each pixel, where the world faces the viewer.
+	const wanted = shown * height * Math.PI;
+	let width: number = skinWidths[0];
+	while (width < wanted * 0.8 && width < skinWidths[1]) width *= 2;
+	return {
+		ground: canvas(width),
+		lamps: world.towns ? canvas(width) : null,
+		width,
+	};
+}
+
+/** The painted surfaces of the worlds of one system: a picture for each, laid round its ball. */
+export function createSkins(
+	renderer: WebGLRenderer,
+	plane: BufferGeometry,
+	camera: Camera,
+) {
+	const material = new RawShaderMaterial({
+		vertexShader: skinVertex,
+		fragmentShader: skinFragment,
+		uniforms: {
+			kind: { value: 0 },
+			paintA: { value: new Vector3() },
+			paintB: { value: new Vector3() },
+			paintC: { value: new Vector3() },
+			paintD: { value: new Vector3() },
+			shapeA: { value: new Vector4() },
+			shapeB: { value: new Vector4() },
+			shapeC: { value: new Vector2() },
+			towns: { value: new Vector2() },
+		},
+		depthTest: false,
+		depthWrite: false,
+		blending: NoBlending,
+	});
+	const easel = new Scene();
+	const board = new Mesh(plane, material);
+	board.frustumCulled = false;
+	easel.add(board);
 	let painted: StarSystem | undefined;
 	/** The height of the area the pictures were sized for. */
 	let sized = 0;
 	/** The pictures on show, and those being painted to take their place. */
 	let shown: Skin[] = [];
 	let fresh: Skin[] | undefined;
-	/** The strips still to paint: which world, which strip, and whether of its lights. */
-	let waiting: [slot: number, strip: number, lights: boolean][] = [];
+	/** The strips still to paint: which world, from which row, and whether of its lights. */
+	let waiting: { slot: number; from: number; rows: number; lights: boolean }[] =
+		[];
 	/** How far the worlds have come into view since their pictures were finished: 0 to 1. */
 	let fade = 1;
 	const discard = (skins: Skin[]) => {
 		for (const skin of skins) {
-			gl.deleteTexture(skin.texture);
-			if (skin.lamps) gl.deleteTexture(skin.lamps);
+			skin.ground.dispose();
+			skin.lamps?.dispose();
 		}
 	};
 
-	/** An empty picture for one world, as fine as the world is large on the screen. */
-	function stretch(world: World, height: number): Skin {
-		// One step of the picture for each pixel, where the world faces the viewer.
-		const wanted = world.radius * height * Math.PI;
-		const most = Math.min(skinWidths[1], gl.getParameter(gl.MAX_TEXTURE_SIZE));
-		let width = skinWidths[0];
-		while (width < wanted && width < most) width *= 2;
-		const texture = canvas(width);
-		let lamps: WebGLTexture | null = null;
-		try {
-			if (world.towns) lamps = canvas(width);
-		} catch (error) {
-			gl.deleteTexture(texture);
-			throw error;
-		}
-		return { texture, lamps, width, height: width / 2 };
-	}
-
-	/** One empty picture, twice as wide as it is high, that can be painted into. */
-	function canvas(width: number) {
-		const texture = gl.createTexture();
-		if (!texture) throw new Error("Backdrop unavailable");
-		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texImage2D(
-			gl.TEXTURE_2D,
-			0,
-			gl.RGBA,
-			width,
-			width / 2,
-			0,
-			gl.RGBA,
-			gl.UNSIGNED_BYTE,
-			null,
-		);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-		// Round the world the picture meets itself; at the poles it ends.
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, easel);
-		gl.framebufferTexture2D(
-			gl.FRAMEBUFFER,
-			gl.COLOR_ATTACHMENT0,
-			gl.TEXTURE_2D,
-			texture,
-			0,
-		);
-		const paintable =
-			gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-		if (!paintable) {
-			gl.deleteTexture(texture);
-			throw new Error("Backdrop unavailable");
-		}
-		return texture;
-	}
-
 	/** New pictures for this system, every strip of them waiting to be painted. */
-	function begin(system: StarSystem, height: number) {
+	function begin(system: StarSystem, sizes: readonly number[], height: number) {
 		if (fresh) discard(fresh);
 		painted = system;
 		sized = height;
-		const made: Skin[] = [];
-		try {
-			for (const world of system.worlds.slice(0, WORLD_COUNT))
-				made.push(stretch(world, height));
-		} catch (error) {
-			// The pictures made before the one that failed are given back too.
-			discard(made);
-			fresh = undefined;
-			throw error;
-		}
-		fresh = made;
-		waiting = fresh.flatMap((skin, slot) =>
-			[false, ...(skin.lamps ? [true] : [])].flatMap((lights) =>
-				Array.from(
-					{ length: SKIN_STRIPS },
-					(_, strip): [number, number, boolean] => [slot, strip, lights],
-				),
-			),
-		);
+		fresh = system.worlds
+			.slice(0, WORLD_COUNT)
+			.map((world, slot) => stretch(world, sizes[slot]!, height));
+		waiting = fresh.flatMap(({ lamps, width }, slot) => {
+			const rows = Math.min(width / 2, STRIP / width);
+			return [false, ...(lamps ? [true] : [])].flatMap((lights) =>
+				Array.from({ length: width / 2 / rows }, (_, strip) => ({
+					slot,
+					from: strip * rows,
+					rows,
+					lights,
+				})),
+			);
+		});
 	}
 
 	/** Paints one strip of one world's surface, or of its lights, into its picture. */
-	function paint(slot: number, strip: number, lights: boolean) {
+	function paint({ slot, from, rows, lights }: (typeof waiting)[number]) {
 		const world = painted!.worlds[slot]!;
 		const skin = fresh![slot]!;
+		const target = lights ? skin.lamps! : skin.ground;
 		const { shape } = world;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, easel);
-		gl.framebufferTexture2D(
-			gl.FRAMEBUFFER,
-			gl.COLOR_ATTACHMENT0,
-			gl.TEXTURE_2D,
-			lights ? skin.lamps! : skin.texture,
-			0,
-		);
-		const tall = skin.height / SKIN_STRIPS;
-		gl.viewport(0, 0, skin.width, skin.height);
-		gl.enable(gl.SCISSOR_TEST);
-		gl.scissor(0, strip * tall, skin.width, tall);
-		gl.disable(gl.BLEND);
-		gl.useProgram(painter.program);
-		gl.uniform1f(painter.at.kind!, worldKinds.indexOf(world.kind));
-		gl.uniform3fv(painter.at.paintA!, world.paint[0]);
-		gl.uniform3fv(painter.at.paintB!, world.paint[1]);
-		gl.uniform3fv(painter.at.paintC!, world.paint[2]);
-		gl.uniform3fv(painter.at.paintD!, world.paint[3]);
-		gl.uniform4f(
-			painter.at.shapeA!,
-			shape.scale,
-			shape.warp,
-			shape.level,
-			shape.rough,
-		);
-		gl.uniform4f(
-			painter.at.shapeB!,
-			shape.bands,
-			shape.twist,
-			shape.storms,
-			shape.craters,
-		);
-		gl.uniform2f(painter.at.shapeC!, shape.caps, world.seed);
-		gl.uniform2f(painter.at.towns!, world.towns?.amount ?? 0, lights ? 1 : 0);
-		gl.bindBuffer(gl.ARRAY_BUFFER, corners);
-		gl.enableVertexAttribArray(0);
-		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-		gl.disable(gl.SCISSOR_TEST);
-		gl.enable(gl.BLEND);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		const at = material.uniforms;
+		at.kind!.value = worldKinds.indexOf(world.kind);
+		at.paintA!.value.set(...world.paint[0]);
+		at.paintB!.value.set(...world.paint[1]);
+		at.paintC!.value.set(...world.paint[2]);
+		at.paintD!.value.set(...world.paint[3]);
+		at.shapeA!.value.set(shape.scale, shape.warp, shape.level, shape.rough);
+		at.shapeB!.value.set(shape.bands, shape.twist, shape.storms, shape.craters);
+		at.shapeC!.value.set(shape.caps, world.seed);
+		at.towns!.value.set(world.towns?.amount ?? 0, lights ? 1 : 0);
+		target.scissorTest = true;
+		target.scissor.set(0, from, target.width, rows);
+		target.texture.generateMipmaps = from + rows >= target.height;
+		renderer.setRenderTarget(target);
+		renderer.render(easel, camera);
+		renderer.setRenderTarget(null);
 	}
 
 	return {
-		blank,
-		/** The picture of the world in this place of the system; none where there is no world, or none yet. */
+		material,
+		/** The pictures of the world in this place of the system; none where there are none yet. */
 		of: (slot: number) => shown[slot],
 		/** How much of the worlds shows: they come in softly when their pictures were finished in plain view. */
 		get fade() {
 			return fade;
 		},
 		/**
-		 * Keeps the pictures those of this system, painting a strip or two a frame so that no frame
-		 * waits long. The tunnel hides the sky while a new system's are painted; where the worlds
-		 * are to show before their pictures are finished (the first system) they come in once they
-		 * are. With `hurry` everything is painted at once: a still picture has no later frame.
-		 * It leaves the viewport for the caller to set again.
+		 * Keeps the pictures those of this system, painting a strip or two a frame. The tunnel hides
+		 * the sky while a new system's are painted; where the worlds are to show before their
+		 * pictures are finished (the first system) they come in once they are. With `hurry`
+		 * everything is painted at once: a still picture has no later frame. `sizes`: how large each
+		 * world shows, in half heights; `height`: of the area in pixels.
 		 */
 		follow(
 			system: StarSystem,
+			sizes: readonly number[],
 			height: number,
 			showing: boolean,
 			hurry: boolean,
 		) {
-			gl.activeTexture(gl.TEXTURE0);
 			if (height < lowestArea) return;
 			// The same system may come as a new object, its worlds placed for another shape of the
 			// area: their surfaces are the same, and the pictures stay.
 			if (
 				system.index !== painted?.index ||
-				system.worlds.length !== painted.worlds.length
+				system.worlds.length !== painted.worlds.length ||
+				system.composition !== painted.composition
 			) {
 				discard(shown);
 				shown = [];
 				fade = 1;
-				begin(system, height);
+				begin(system, sizes, height);
 			}
 			// An area that has grown much since shows the pictures too coarse: finer ones are
 			// painted while the old stay on show.
-			else if (!fresh && height > sized * 1.5) begin(system, height);
+			else if (!fresh && height > sized * 1.5) begin(system, sizes, height);
 			painted = system;
 			fade = Math.min(1, fade + 1 / fadeFrames);
 			if (!fresh) return;
@@ -258,12 +211,17 @@ export function createSkins(gl: WebGLRenderingContext, corners: WebGLBuffer) {
 				strips > 0 && waiting.length;
 				strips--
 			)
-				paint(...waiting.shift()!);
+				paint(waiting.shift()!);
 			if (waiting.length) return;
 			if (showing && !hurry && !shown.length) fade = 0;
 			discard(shown);
 			shown = fresh;
 			fresh = undefined;
+		},
+		dispose() {
+			discard(shown);
+			if (fresh) discard(fresh);
+			material.dispose();
 		},
 	};
 }
